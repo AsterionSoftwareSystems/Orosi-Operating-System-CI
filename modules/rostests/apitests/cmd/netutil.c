@@ -150,6 +150,71 @@ static BOOL GetDefaultRoute(DWORD *Gateway, DWORD *IfAddr, DWORD *IfMask)
     return FALSE;
 }
 
+/* The line of s_Run.Text that holds Needle, copied into Line, or FALSE */
+static BOOL FindLine(const char *Needle, char *Line, size_t Size)
+{
+    const char *Start = strstr(s_Run.Text, Needle), *End;
+
+    if (!Start)
+        return FALSE;
+    while (Start > s_Run.Text && Start[-1] != '\n')
+        Start--;
+    End = strchr(Start, '\n');
+    if (!End)
+        End = Start + strlen(Start);
+    _snprintf(Line, Size - 1, "%.*s", (int)(End - Start), Start);
+    Line[Size - 1] = 0;
+    return TRUE;
+}
+
+/* netstat -q lists a TCP socket that is bound but neither listens nor connects; -a does not */
+static void TestNetstatBound(void)
+{
+    WSADATA Data;
+    SOCKET Socket;
+    struct sockaddr_in Address = { 0 };
+    int Length = sizeof(Address);
+    char Endpoint[64], Pid[32], Line[512];
+
+    if (WSAStartup(MAKEWORD(2, 2), &Data) != 0)
+    {
+        skip("WSAStartup failed\n");
+        return;
+    }
+    Socket = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    Address.sin_family = AF_INET;
+    Address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    if (Socket == INVALID_SOCKET ||
+        bind(Socket, (struct sockaddr *)&Address, sizeof(Address)) != 0 ||
+        getsockname(Socket, (struct sockaddr *)&Address, &Length) != 0)
+    {
+        skip("Cannot bind a TCP socket: %d\n", WSAGetLastError());
+        if (Socket != INVALID_SOCKET)
+            closesocket(Socket);
+        WSACleanup();
+        return;
+    }
+    sprintf(Endpoint, "127.0.0.1:%u ", ntohs(Address.sin_port));
+    sprintf(Pid, " %lu", GetCurrentProcessId());
+
+    Expect("netstat", "-anq", 0);
+    ok(FindLine(Endpoint, Line, sizeof(Line)) && strstr(Line, "BOUND"),
+       "netstat -anq does not list %sas BOUND: %.600s\n", Endpoint, s_Run.Text);
+    Expect("netstat", "-anqo", 0);
+    ok(FindLine(Endpoint, Line, sizeof(Line)) && strstr(Line, Pid),
+       "netstat -anqo: no process id%s on the line of %s: %.600s\n", Pid, Endpoint, s_Run.Text);
+    Expect("netstat", "-anq -p tcp", 0);
+    ok(FindLine(Endpoint, Line, sizeof(Line)) && strstr(Line, "BOUND"),
+       "netstat -anq -p tcp does not list %s: %.600s\n", Endpoint, s_Run.Text);
+    Expect("netstat", "-an", 0);
+    ok(!Has(Endpoint), "netstat -an lists the bound-only %s: %.600s\n", Endpoint, s_Run.Text);
+
+    closesocket(Socket);
+    Expect("netstat", "-anq", 0);
+    ok(!Has(Endpoint), "netstat -anq still lists %safter closesocket: %.600s\n", Endpoint, s_Run.Text);
+    WSACleanup();
+}
+
 static void TestNetstat(void)
 {
     Expect("netstat", "-an", 0);
@@ -160,7 +225,10 @@ static void TestNetstat(void)
     Expect("netstat", "-p", 0);
     ok(Has("Proto"), "netstat -p printed no table header: %.400s\n", s_Run.Text);
     Expect("netstat", "-p bogus", 1);
-    Expect("netstat", "-q", 1);
+    Expect("netstat", "-s -p", 0);
+    ok(Has("TCP Statistics") && Has("UDP Statistics") && Has("Proto"),
+       "netstat -s -p: expected all statistics and the table header: %.400s\n", s_Run.Text);
+    TestNetstatBound();
 }
 
 static void TestArp(DWORD IfAddr, DWORD IfMask)
@@ -174,7 +242,7 @@ static void TestArp(DWORD IfAddr, DWORD IfMask)
     Expect("arp", "-a", 0);
     Expect("arp", "-s 300.1.1.1 00-11-22-33-44-55", 1);
     _snprintf(Args, sizeof(Args) - 1, "-s %s 00-11-22-33-44-5", Probe);
-    Expect("arp", Args, 1);
+    Expect("arp", Args, 0);
     _snprintf(Args, sizeof(Args) - 1, "-s %s 00:11:22:33:44:55", Probe);
     Expect("arp", Args, 1);
     _snprintf(Args, sizeof(Args) - 1, "-s %s 0011-22-33-44-55-", Probe);
@@ -191,11 +259,9 @@ static void TestArp(DWORD IfAddr, DWORD IfMask)
 
     _snprintf(Args, sizeof(Args) - 1, "-a %s", Probe);
     Expect("arp", Args, 0);
+    ok(Has("00-11-22-33-44-55"), "arp -s stored no entry for %s: %.400s\n", Probe, s_Run.Text);
     if (!Has("00-11-22-33-44-55"))
-    {
-        skip("arp -s reported success but the stack stored no entry for %s; static entry checks skipped\n", Probe);
         return;
-    }
 
     _snprintf(Args, sizeof(Args) - 1, "-a -N %s", Iface);
     Expect("arp", Args, 0);
@@ -208,7 +274,17 @@ static void TestArp(DWORD IfAddr, DWORD IfMask)
     ok(!Has("00-11-22-33-44-55"), "entry %s still listed after -d: %.400s\n", Probe, s_Run.Text);
 
     _snprintf(Args, sizeof(Args) - 1, "-d %s", Probe);
-    Expect("arp", Args, 1);
+    Expect("arp", Args, 0);
+    ok(Has("The specified entry was not found."), "second -d: %.400s\n", s_Run.Text);
+
+    /* -d * flushes the cache of every interface, static entries included */
+    _snprintf(Args, sizeof(Args) - 1, "-s %s 00-11-22-33-44-55", Probe);
+    Expect("arp", Args, 0);
+    Expect("arp", "-d *", 0);
+    ok(!Has("failed"), "-d *: %.400s\n", s_Run.Text);
+    _snprintf(Args, sizeof(Args) - 1, "-a %s", Probe);
+    RunTool("arp", Args);
+    ok(!Has("00-11-22-33-44-55"), "entry %s still listed after -d *: %.400s\n", Probe, s_Run.Text);
 }
 
 static BOOL PersistentValueExists(const char *Name)
@@ -232,29 +308,38 @@ static void TestRoute(DWORD Gateway)
     Expect("route", "print", 0);
     ok(Has("IPv6 Route Table"), "route print stopped before the IPv6 table: %.400s\n", s_Run.Text);
 
-    Expect("route", "add 10.251.0.0 mask 255.255.0.0 bogus", 1);
+    /* Windows: a bad address or a failed addition reports the error and exits with 0 */
+    Expect("route", "add 10.251.0.0 mask 255.255.0.0 bogus", 0);
+    ok(Has("The route addition failed:"), "bogus gateway: %.400s\n", s_Run.Text);
     Expect("route", "add 10.251.0.0 mask 255.255.0.0", 1);
-    Expect("route", "add 10.251.0.0x mask 255.255.0.0 10.0.0.1", 1);
+    Expect("route", "add 10.251.0.0x mask 255.255.0.0 10.0.0.1", 0);
+    ok(Has("The route addition failed:"), "bad destination: %.400s\n", s_Run.Text);
     _snprintf(Args, sizeof(Args) - 1, "add 10.251.0.0 mask 255.255.0.0 %s metric abc", Gw);
     Expect("route", Args, 1);
+    ok(Has("route: bad metric value abc"), "bad metric: %.400s\n", s_Run.Text);
     _snprintf(Args, sizeof(Args) - 1, "add 10.251.1.0 mask 255.255.0.0 %s", Gw);
-    Expect("route", Args, 1);
+    Expect("route", Args, 0);
+    ok(Has("The route addition failed:"), "destination outside the mask: %.400s\n", s_Run.Text);
     _snprintf(Args, sizeof(Args) - 1, "add 10.251.0.0 mask 255.255.0.0 %s if 1x", Gw);
-    Expect("route", Args, 1);
+    Expect("route", Args, 0);
+    RunTool("route", "delete 10.251.0.0");
 
     _snprintf(Args, sizeof(Args) - 1, "-p add 10.251.0.0 mask 255.255.0.0 %s", Gw);
     Expect("route", Args, 0);
+    ok(Has(" OK!"), "route -p add printed no OK: %.400s\n", s_Run.Text);
     _snprintf(Value, sizeof(Value) - 1, "10.251.0.0,255.255.0.0,%s,1", Gw);
     ok(PersistentValueExists(Value), "persistent value %s missing\n", Value);
     Expect("route", "print -4 10.251.*", 0);
     ok(Has("10.251.0.0"), "route -p add made no active route: %.600s\n", s_Run.Text);
 
     Expect("route", "delete 10.251.0.0", 0);
+    ok(Has(" OK!"), "route delete printed no OK: %.400s\n", s_Run.Text);
     ok(!PersistentValueExists(Value), "persistent value %s left after delete\n", Value);
     Expect("route", "print -4 10.251.*", 0);
     ok(!Has("10.251.0.0"), "route still listed after delete: %.600s\n", s_Run.Text);
 
-    Expect("route", "delete 10.251.0.0", 1);
+    Expect("route", "delete 10.251.0.0", 0);
+    ok(Has("The route deletion failed:"), "second delete: %.400s\n", s_Run.Text);
 }
 
 /* Best-effort removal of what an earlier, interrupted run may have left on a reused disk */

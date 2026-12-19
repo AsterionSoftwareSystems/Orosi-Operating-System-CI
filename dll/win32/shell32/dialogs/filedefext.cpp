@@ -26,6 +26,7 @@
 #include <ndk/obfuncs.h>
 #include <aclapi.h>
 #include <aclui.h>
+#include <lm.h>
 
 WINE_DEFAULT_DEBUG_CHANNEL(shell);
 
@@ -1588,39 +1589,50 @@ CFileDefExt::GetCommandString(UINT_PTR idCmd, UINT uType, UINT *pwReserved, LPST
  */
 namespace
 {
-const GUID IID_FileSecurityInformation =
-    { 0x965FC360, 0x16FF, 0x11d0, { 0x91, 0xCB, 0x00, 0xAA, 0x00, 0xBB, 0xB7, 0x23 } };
 GENERIC_MAPPING FileGenericMapping =
     { FILE_GENERIC_READ, FILE_GENERIC_WRITE, FILE_GENERIC_EXECUTE, FILE_ALL_ACCESS };
 
-const GUID IID_FileSecurityObjectTypeInfo =
-    { 0xfc3066eb, 0x79ef, 0x444b, { 0x91, 0x11, 0xd1, 0x8a, 0x75, 0xeb, 0xf2, 0xfa } };
-
-class CFileSecurityInformation : public ISecurityInformation, public ISecurityObjectTypeInfo
+class CFileSecurityInformation : public ISecurityInformation, public ISecurityObjectTypeInfo,
+                                 public ISecurityInformation4
 {
     LONG m_Refs;
     WCHAR m_Path[MAX_PATH];
     BOOL m_bDir;
+    /* the share's DACL, asked for once: a slow or unreachable server must not stall every Effective Access view */
+    BOOL m_ShareQueried;
+    PSECURITY_DESCRIPTOR m_ShareSd;
+    DWORD m_cbShareSd;
 
 public:
-    CFileSecurityInformation(LPCWSTR Path, BOOL bDir) : m_Refs(1), m_bDir(bDir)
+    CFileSecurityInformation(LPCWSTR Path, BOOL bDir)
+        : m_Refs(1), m_bDir(bDir), m_ShareQueried(FALSE), m_ShareSd(NULL), m_cbShareSd(0)
     {
         StringCchCopyW(m_Path, _countof(m_Path), Path);
     }
-    virtual ~CFileSecurityInformation() {}
+    virtual ~CFileSecurityInformation()
+    {
+        LocalFree(m_ShareSd);
+    }
 
     STDMETHODIMP QueryInterface(REFIID riid, void **ppv) override
     {
-        if (IsEqualIID(riid, IID_IUnknown) || IsEqualIID(riid, IID_FileSecurityInformation))
+        if (IsEqualIID(riid, IID_IUnknown) || IsEqualIID(riid, IID_ISecurityInformation))
         {
             *ppv = static_cast<ISecurityInformation *>(this);
             AddRef();
             return S_OK;
         }
         /* where the inherited entries come from, for the Inherited from column */
-        if (IsEqualIID(riid, IID_FileSecurityObjectTypeInfo))
+        if (IsEqualIID(riid, IID_ISecurityObjectTypeInfo))
         {
             *ppv = static_cast<ISecurityObjectTypeInfo *>(this);
+            AddRef();
+            return S_OK;
+        }
+        /* names this object's own permissions in Effective Access */
+        if (IsEqualIID(riid, IID_ISecurityInformation4))
+        {
+            *ppv = static_cast<ISecurityInformation4 *>(this);
             AddRef();
             return S_OK;
         }
@@ -1637,6 +1649,134 @@ public:
         if (!Refs)
             delete this;
         return Refs;
+    }
+
+    /* \\server\share\..., \\?\UNC\server\share\... or a mapped drive letter -> server and share; FALSE otherwise */
+    BOOL SplitUncShare(LPWSTR Server, SIZE_T cchServer, LPWSTR Share, SIZE_T cchShare)
+    {
+        WCHAR Unc[MAX_PATH + 16], Root[4];
+        BYTE Buffer[sizeof(UNIVERSAL_NAME_INFOW) + (MAX_PATH + 16) * sizeof(WCHAR)];
+        DWORD cbBuffer = sizeof(Buffer);
+        LPCWSTR p = m_Path, s, e;
+
+        if (!_wcsnicmp(p, L"\\\\?\\UNC\\", 8))
+        {
+            StringCchPrintfW(Unc, _countof(Unc), L"\\\\%s", p + 8);
+            p = Unc;
+        }
+        else if (iswalpha(p[0]) && p[1] == L':')
+        {
+            StringCchPrintfW(Root, _countof(Root), L"%c:\\", p[0]);
+            if (GetDriveTypeW(Root) != DRIVE_REMOTE ||
+                WNetGetUniversalNameW(m_Path, UNIVERSAL_NAME_INFO_LEVEL, Buffer, &cbBuffer) != NO_ERROR)
+                return FALSE;
+            StringCchCopyW(Unc, _countof(Unc), ((UNIVERSAL_NAME_INFOW *)Buffer)->lpUniversalName);
+            p = Unc;
+        }
+        if (p[0] != L'\\' || p[1] != L'\\' || p[2] == L'?' || p[2] == L'.')
+            return FALSE;
+        s = p + 2;
+        e = wcschr(s, L'\\');
+        if (!e || e == s || (SIZE_T)(e - s) >= cchServer)
+            return FALSE;
+        StringCchCopyNW(Server, cchServer, s, e - s);
+        s = e + 1;
+        e = wcschr(s, L'\\');
+        if (!e)
+            e = s + wcslen(s);
+        if (e == s || (SIZE_T)(e - s) >= cchShare)
+            return FALSE;
+        StringCchCopyNW(Share, cchShare, s, e - s);
+        return TRUE;
+    }
+
+    /* A LocalAlloc copy of the share's DACL for a UNC path, or NULL (local path, no access, no SD). */
+    PSECURITY_DESCRIPTOR GetShareSecurity(PDWORD pcb)
+    {
+        WCHAR Server[MAX_PATH], Share[NNLEN + 1];
+        PSHARE_INFO_502 Info = NULL;
+        PSECURITY_DESCRIPTOR Copy = NULL;
+        DWORD cb;
+
+        *pcb = 0;
+        if (!SplitUncShare(Server, _countof(Server), Share, _countof(Share)))
+            return NULL;
+        if (NetShareGetInfo(Server, Share, 502, (LPBYTE *)&Info) != NERR_Success || !Info)
+            return NULL;
+        if (Info->shi502_security_descriptor && IsValidSecurityDescriptor(Info->shi502_security_descriptor))
+        {
+            PSECURITY_DESCRIPTOR Sd = Info->shi502_security_descriptor;
+            SECURITY_DESCRIPTOR_CONTROL Control = 0;
+            DWORD Revision;
+
+            GetSecurityDescriptorControl(Sd, &Control, &Revision);
+            cb = (Control & SE_SELF_RELATIVE) ? GetSecurityDescriptorLength(Sd) : 0;
+            if (!cb)
+                MakeSelfRelativeSD(Sd, NULL, &cb);
+            if (cb && (Copy = LocalAlloc(LMEM_FIXED, cb)) != NULL)
+            {
+                if (Control & SE_SELF_RELATIVE)
+                    CopyMemory(Copy, Sd, cb);
+                else if (!MakeSelfRelativeSD(Sd, Copy, &cb))
+                {
+                    LocalFree(Copy);
+                    Copy = NULL;
+                }
+                if (Copy)
+                    *pcb = cb;
+            }
+        }
+        NetApiBufferFree(Info);
+        return Copy;
+    }
+
+    /* The caller owns the array and its strings and frees them with LocalFree. */
+    STDMETHODIMP GetSecondarySecurity(PSECURITY_OBJECT *pSecurityObjects, PULONG pSecurityObjectCount) override
+    {
+        WCHAR Name[64];
+        PSECURITY_OBJECT Obj;
+        PSECURITY_DESCRIPTOR ShareSd;
+        DWORD cbShare;
+        SIZE_T cch;
+
+        if (!pSecurityObjects || !pSecurityObjectCount)
+            return E_POINTER;
+        *pSecurityObjects = NULL;
+        *pSecurityObjectCount = 0;
+        if (!LoadStringW(shell32_hInstance, IDS_FILE_SECURITY_OBJECT, Name, _countof(Name)))
+            return E_FAIL;
+        cch = wcslen(Name) + 1;
+        Obj = (PSECURITY_OBJECT)LocalAlloc(LPTR, 2 * sizeof(*Obj));
+        if (!Obj)
+            return E_OUTOFMEMORY;
+        Obj[0].pwszName = (PWSTR)LocalAlloc(LMEM_FIXED, cch * sizeof(WCHAR));
+        if (!Obj[0].pwszName)
+        {
+            LocalFree(Obj);
+            return E_OUTOFMEMORY;
+        }
+        StringCchCopyW(Obj[0].pwszName, cch, Name);
+        Obj[0].Id = SECURITY_OBJECT_ID_OBJECT_SD;
+        *pSecurityObjectCount = 1;
+
+        /* aclui names an unnamed share entry itself ("Share"); the caller frees its copy */
+        if (!m_ShareQueried)
+        {
+            m_ShareSd = GetShareSecurity(&m_cbShareSd);
+            m_ShareQueried = TRUE;
+        }
+        ShareSd = m_ShareSd ? LocalAlloc(LMEM_FIXED, m_cbShareSd) : NULL;
+        cbShare = m_cbShareSd;
+        if (ShareSd)
+        {
+            CopyMemory(ShareSd, m_ShareSd, cbShare);
+            Obj[1].pData = ShareSd;
+            Obj[1].cbData = cbShare;
+            Obj[1].Id = SECURITY_OBJECT_ID_SHARE;
+            *pSecurityObjectCount = 2;
+        }
+        *pSecurityObjects = Obj;
+        return S_OK;
     }
 
     STDMETHODIMP GetInheritSource(SECURITY_INFORMATION si, PACL pACL, PINHERITED_FROM *ppInheritArray) override
@@ -1693,8 +1833,9 @@ public:
         ZeroMemory(pObjectInfo, sizeof(*pObjectInfo));
         /* as on Windows: the owner can be changed, and a folder can pass its
            inheritable entries down in place of its descendants' own */
-        pObjectInfo->dwFlags = SI_EDIT_PERMS | SI_EDIT_OWNER | SI_ADVANCED |
-                               (m_bDir ? (SI_CONTAINER | SI_RESET_DACL_TREE | SI_OWNER_RECURSE) : 0);
+        pObjectInfo->dwFlags = SI_EDIT_PERMS | SI_EDIT_OWNER | SI_EDIT_AUDITS | SI_ADVANCED |
+                               (m_bDir ? (SI_CONTAINER | SI_RESET_DACL_TREE | SI_RESET_SACL_TREE |
+                                          SI_OWNER_RECURSE) : 0);
         pObjectInfo->hInstance = shell32_hInstance;
         pObjectInfo->pszObjectName = m_Path;
         return S_OK;
@@ -1702,8 +1843,14 @@ public:
     STDMETHODIMP GetSecurity(SECURITY_INFORMATION RequestedInformation,
                              PSECURITY_DESCRIPTOR *ppSecurityDescriptor, BOOL) override
     {
-        return HRESULT_FROM_WIN32(GetNamedSecurityInfoW(m_Path, SE_FILE_OBJECT, RequestedInformation,
-                                                        NULL, NULL, NULL, NULL, ppSecurityDescriptor));
+        /* the SACL is readable only with SeSecurityPrivilege enabled */
+        PRIVILEGE_STATE Token = { NULL, NULL };
+        if (RequestedInformation & SACL_SECURITY_INFORMATION)
+            Token = EnableSecurityPrivilege();
+        DWORD Error = GetNamedSecurityInfoW(m_Path, SE_FILE_OBJECT, RequestedInformation,
+                                            NULL, NULL, NULL, NULL, ppSecurityDescriptor);
+        RestorePrivileges(Token);
+        return HRESULT_FROM_WIN32(Error);
     }
     STDMETHODIMP SetSecurity(SECURITY_INFORMATION SecurityInformation,
                              PSECURITY_DESCRIPTOR pSecurityDescriptor) override
@@ -1721,10 +1868,10 @@ public:
                 return E_INVALIDARG;
             /* taking ownership, or giving it to another account, uses the caller's
                privileges when it holds them, as Windows does */
-            HANDLE Token = EnableOwnerPrivileges();
+            PRIVILEGE_STATE Token = EnableOwnerPrivileges();
             /* Replace owner on subcontainers and objects: every descendant takes it too */
             if (m_bDir && (SecurityInformation & SI_OWNER_RECURSE))
-                Error = TreeReset(OWNER_SECURITY_INFORMATION, Owner, NULL);
+                Error = TreeReset(OWNER_SECURITY_INFORMATION, Owner, NULL, NULL);
             else
                 Error = SetNamedSecurityInfoW(m_Path, SE_FILE_OBJECT, OWNER_SECURITY_INFORMATION,
                                               Owner, NULL, NULL, NULL);
@@ -1733,23 +1880,45 @@ public:
                 return HRESULT_FROM_WIN32(Error);
         }
 
-        if (!(SecurityInformation & DACL_SECURITY_INFORMATION))
-            return S_OK;
         GetSecurityDescriptorControl(pSecurityDescriptor, &Control, &Revision);
-        GetSecurityDescriptorDacl(pSecurityDescriptor, &Present, &Dacl, &Defaulted);
-        SECURITY_INFORMATION DaclInformation = DACL_SECURITY_INFORMATION |
-            ((Control & SE_DACL_PROTECTED) ? PROTECTED_DACL_SECURITY_INFORMATION
-                                           : UNPROTECTED_DACL_SECURITY_INFORMATION);
-
-        /* Replace all child object permission entries: the descendants drop their
-           own entries and inherit from this folder */
-        if (m_bDir && (SecurityInformation & SI_RESET_DACL_TREE))
+        if (SecurityInformation & DACL_SECURITY_INFORMATION)
         {
-            Error = TreeReset(DaclInformation, NULL, Dacl);
-            return HRESULT_FROM_WIN32(Error);
+            GetSecurityDescriptorDacl(pSecurityDescriptor, &Present, &Dacl, &Defaulted);
+            SECURITY_INFORMATION DaclInformation = DACL_SECURITY_INFORMATION |
+                ((Control & SE_DACL_PROTECTED) ? PROTECTED_DACL_SECURITY_INFORMATION
+                                               : UNPROTECTED_DACL_SECURITY_INFORMATION);
+
+            /* Replace all child object permission entries: the descendants drop their
+               own entries and inherit from this folder */
+            if (m_bDir && (SecurityInformation & SI_RESET_DACL_TREE))
+                Error = TreeReset(DaclInformation, NULL, Dacl, NULL);
+            else
+                Error = SetNamedSecurityInfoW(m_Path, SE_FILE_OBJECT, DaclInformation, NULL, NULL, Dacl, NULL);
+            if (Error != ERROR_SUCCESS)
+                return HRESULT_FROM_WIN32(Error);
         }
-        return HRESULT_FROM_WIN32(SetNamedSecurityInfoW(m_Path, SE_FILE_OBJECT, DaclInformation,
-                                                        NULL, NULL, Dacl, NULL));
+
+        if (SecurityInformation & SACL_SECURITY_INFORMATION)
+        {
+            PACL Sacl = NULL;
+
+            Present = FALSE;
+            GetSecurityDescriptorSacl(pSecurityDescriptor, &Present, &Sacl, &Defaulted);
+            SECURITY_INFORMATION SaclInformation = SACL_SECURITY_INFORMATION |
+                ((Control & SE_SACL_PROTECTED) ? PROTECTED_SACL_SECURITY_INFORMATION
+                                               : UNPROTECTED_SACL_SECURITY_INFORMATION);
+            PRIVILEGE_STATE Token = EnableSecurityPrivilege();
+
+            /* Replace all child object auditing entries, the same way as the permissions */
+            if (m_bDir && (SecurityInformation & SI_RESET_SACL_TREE))
+                Error = TreeReset(SaclInformation, NULL, NULL, Sacl);
+            else
+                Error = SetNamedSecurityInfoW(m_Path, SE_FILE_OBJECT, SaclInformation, NULL, NULL, NULL, Sacl);
+            RestorePrivileges(Token);
+            if (Error != ERROR_SUCCESS)
+                return HRESULT_FROM_WIN32(Error);
+        }
+        return S_OK;
     }
 
     static INT_PTR CALLBACK TreeErrorProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
@@ -1795,49 +1964,96 @@ public:
         }
     }
 
-    DWORD TreeReset(SECURITY_INFORMATION Information, PSID Owner, PACL Dacl)
+    DWORD TreeReset(SECURITY_INFORMATION Information, PSID Owner, PACL Dacl, PACL Sacl)
     {
         BOOL Cancelled = FALSE;
         DWORD Error = TreeResetNamedSecurityInfoW(m_Path, SE_FILE_OBJECT, Information,
-                                                  Owner, NULL, Dacl, NULL, FALSE,
+                                                  Owner, NULL, Dacl, Sacl, FALSE,
                                                   TreeResetProgress, ProgressInvokeOnError, &Cancelled);
         return Cancelled ? ERROR_CANCELLED : Error;
     }
 
-    /* SeTakeOwnershipPrivilege and SeRestorePrivilege for the owner change;
-       returns the thread token to restore, or NULL */
-    static HANDLE EnableOwnerPrivileges()
+    struct PRIVILEGE_STATE
     {
-        HANDLE Token = NULL;
+        HANDLE Token;   /* the copy this thread runs on while the privileges are enabled */
+        HANDLE Prior;   /* the impersonation token the thread had before, or NULL */
+    };
+
+    /* enables the named privileges on a copy of the identity this thread runs as:
+       its impersonation token when it has one, otherwise the process token */
+    static PRIVILEGE_STATE EnablePrivileges(LPCWSTR First, LPCWSTR Second)
+    {
+        PRIVILEGE_STATE State = { NULL, NULL };
         struct { DWORD Count; LUID_AND_ATTRIBUTES Privileges[2]; } Wanted;
 
-        if (!ImpersonateSelf(SecurityImpersonation))
-            return NULL;
-        if (!OpenThreadToken(GetCurrentThread(), TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, FALSE, &Token))
+        if (OpenThreadToken(GetCurrentThread(), TOKEN_DUPLICATE | TOKEN_IMPERSONATE | TOKEN_QUERY, TRUE, &State.Prior))
         {
-            RevertToSelf();
-            return NULL;
+            if (!DuplicateTokenEx(State.Prior, TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY | TOKEN_IMPERSONATE, NULL,
+                                  SecurityImpersonation, TokenImpersonation, &State.Token) ||
+                !SetThreadToken(NULL, State.Token))
+            {
+                if (State.Token)
+                    CloseHandle(State.Token);
+                CloseHandle(State.Prior);
+                return { NULL, NULL };
+            }
+        }
+        else if (GetLastError() != ERROR_NO_TOKEN)
+        {
+            /* the thread has a token it may not copy: enable nothing */
+            return { NULL, NULL };
+        }
+        else
+        {
+            State.Prior = NULL;
+            if (!ImpersonateSelf(SecurityImpersonation))
+                return State;
+            if (!OpenThreadToken(GetCurrentThread(), TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, FALSE, &State.Token))
+            {
+                RevertToSelf();
+                return { NULL, NULL };
+            }
         }
         /* only the privileges the system could name go in */
         Wanted.Count = 0;
-        if (LookupPrivilegeValueW(NULL, SE_TAKE_OWNERSHIP_NAME, &Wanted.Privileges[Wanted.Count].Luid))
+        if (First && LookupPrivilegeValueW(NULL, First, &Wanted.Privileges[Wanted.Count].Luid))
             Wanted.Privileges[Wanted.Count++].Attributes = SE_PRIVILEGE_ENABLED;
-        if (LookupPrivilegeValueW(NULL, SE_RESTORE_NAME, &Wanted.Privileges[Wanted.Count].Luid))
+        if (Second && LookupPrivilegeValueW(NULL, Second, &Wanted.Privileges[Wanted.Count].Luid))
             Wanted.Privileges[Wanted.Count++].Attributes = SE_PRIVILEGE_ENABLED;
         /* privileges the caller does not hold are left out (ERROR_NOT_ALL_ASSIGNED) */
         if (Wanted.Count != 0)
-            AdjustTokenPrivileges(Token, FALSE, (PTOKEN_PRIVILEGES)&Wanted, 0, NULL, NULL);
-        return Token;
+            AdjustTokenPrivileges(State.Token, FALSE, (PTOKEN_PRIVILEGES)&Wanted, 0, NULL, NULL);
+        return State;
     }
 
-    /* the privileges were enabled on a copy of the token for this thread only */
-    static void RestorePrivileges(HANDLE Token)
+    /* SeTakeOwnershipPrivilege and SeRestorePrivilege for the owner change */
+    static PRIVILEGE_STATE EnableOwnerPrivileges()
     {
-        if (Token)
+        return EnablePrivileges(SE_TAKE_OWNERSHIP_NAME, SE_RESTORE_NAME);
+    }
+
+    /* SeSecurityPrivilege for reading and writing the SACL */
+    static PRIVILEGE_STATE EnableSecurityPrivilege()
+    {
+        return EnablePrivileges(SE_SECURITY_NAME, NULL);
+    }
+
+    /* puts back the identity the thread had before EnablePrivileges */
+    static void RestorePrivileges(PRIVILEGE_STATE State)
+    {
+        if (!State.Token)
+            return;
+        if (State.Prior)
         {
-            CloseHandle(Token);
+            if (!SetThreadToken(NULL, State.Prior))
+                ERR("SetThreadToken failed: %lu\n", GetLastError());
+            CloseHandle(State.Prior);
+        }
+        else
+        {
             RevertToSelf();
         }
+        CloseHandle(State.Token);
     }
     STDMETHODIMP GetAccessRights(GUID *, DWORD, PSI_ACCESS *ppAccess, ULONG *pcAccesses,
                                  ULONG *piDefaultAccess) override

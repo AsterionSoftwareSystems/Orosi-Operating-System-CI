@@ -27,6 +27,8 @@
 /* Defaults from the Windows "Eventlog Key" documentation */
 #define CLASSIC_SDDL L"O:BAG:SYD:(A;;0xf0007;;;SY)(A;;0x7;;;BA)(A;;0x7;;;SO)(A;;0x3;;;IU)(A;;0x3;;;SU)(A;;0x3;;;S-1-5-3)(A;;0x3;;;S-1-5-33)(A;;0x1;;;S-1-5-32-573)"
 #define SECURITY_SDDL L"O:BAG:SYD:(A;;0xf0005;;;SY)(A;;0x5;;;BA)(A;;0x1;;;S-1-5-32-573)"
+#define SYSTEM_SDDL L"O:BAG:SYD:(A;;0xf0007;;;SY)(A;;0x7;;;BA)(A;;0x3;;;BO)(A;;0x5;;;SO)(A;;0x1;;;IU)(A;;0x3;;;SU)" \
+                    L"(A;;0x1;;;S-1-5-3)(A;;0x2;;;S-1-5-33)(A;;0x1;;;S-1-5-32-573)"
 
 #define MAX_TEXT_FILE           (16 * 1024 * 1024)
 #define MAX_POSITIONAL          2
@@ -792,6 +794,19 @@ static PCWSTR IsolationName(ULONGLONG Isolation)
     }
 }
 
+static BOOL ParseIsolation(PCWSTR Text, PULONGLONG Isolation)
+{
+    if (!_wcsicmp(Text, L"Application"))
+        *Isolation = 0;
+    else if (!_wcsicmp(Text, L"System"))
+        *Isolation = 1;
+    else if (!_wcsicmp(Text, L"Custom"))
+        *Isolation = 2;
+    else
+        return FALSE;
+    return TRUE;
+}
+
 static VOID GetChannelAccess(PCWSTR Name, PWSTR Buffer, SIZE_T Count)
 {
     WCHAR KeyName[512];
@@ -802,7 +817,8 @@ static VOID GetChannelAccess(PCWSTR Name, PWSTR Buffer, SIZE_T Count)
     {
         return;
     }
-    StringCchCopyW(Buffer, Count, _wcsicmp(Name, L"Security") ? CLASSIC_SDDL : SECURITY_SDDL);
+    StringCchCopyW(Buffer, Count, !_wcsicmp(Name, L"Security") ? SECURITY_SDDL :
+                                  !_wcsicmp(Name, L"System") ? SYSTEM_SDDL : CLASSIC_SDDL);
 }
 
 static DWORD CmdGetLog(int ArgCount, PWSTR *Args)
@@ -904,22 +920,28 @@ static DWORD CmdSetLog(int ArgCount, PWSTR *Args)
     EVT_HANDLE Config;
     EVT_VARIANT Value;
     DWORD Error = ERROR_SUCCESS;
-    BOOL Retention;
+    BOOL Retention, Enabled, AutoBackup;
+    ULONGLONG Isolation;
 
     UNREFERENCED_PARAMETER(ArgCount);
 
-    /* TODO: /e, /i, /lfn, /ab, /l, /k, /ca and /c need channel properties the API does not expose yet */
-    if (OptionValues[OPT_ENABLED] || OptionValues[OPT_ISOLATION] || OptionValues[OPT_LOGFILENAME] ||
-        OptionValues[OPT_AUTOBACKUP] || OptionValues[OPT_LEVEL] || OptionValues[OPT_KEYWORDS] ||
-        OptionValues[OPT_CHANNELACCESS] || OptionValues[OPT_CONFIG])
-    {
+    if (OptionValues[OPT_CONFIG])
         return FailWith(IDS_ERR_SAVE_CONFIG, Name, ERROR_CALL_NOT_IMPLEMENTED);
-    }
+    /* Windows refuses level and keywords on a log channel at save time */
+    if (OptionValues[OPT_LEVEL] || OptionValues[OPT_KEYWORDS])
+        return FailWith(IDS_ERR_SAVE_CONFIG, Name, ERROR_INVALID_PARAMETER);
+
     memset(&Value, 0, sizeof(Value));
     if (OptionValues[OPT_MAXSIZE] && !ParseUInt64(OptionValues[OPT_MAXSIZE], &Value.UInt64Val))
         return UsageError(IDS_ERR_INVALID_VALUE, OptionTyped[OPT_MAXSIZE]);
     if (!GetBoolOption(OPT_RETENTION, FALSE, &Retention, &Error))
         return Error;
+    if (!GetBoolOption(OPT_ENABLED, FALSE, &Enabled, &Error))
+        return Error;
+    if (!GetBoolOption(OPT_AUTOBACKUP, FALSE, &AutoBackup, &Error))
+        return Error;
+    if (OptionValues[OPT_ISOLATION] && !ParseIsolation(OptionValues[OPT_ISOLATION], &Isolation))
+        return UsageError(IDS_ERR_INVALID_ISOLATION, OptionValues[OPT_ISOLATION]);
 
     Config = EvtOpenChannelConfig(Session, Name, 0);
     if (!Config)
@@ -937,6 +959,46 @@ static DWORD CmdSetLog(int ArgCount, PWSTR *Args)
         Value.Type = EvtVarTypeBoolean;
         Value.BooleanVal = Retention;
         if (!EvtSetChannelConfigProperty(Config, EvtChannelLoggingConfigRetention, 0, &Value))
+            Error = GetLastError();
+    }
+    if (!Error && OptionValues[OPT_ENABLED])
+    {
+        memset(&Value, 0, sizeof(Value));
+        Value.Type = EvtVarTypeBoolean;
+        Value.BooleanVal = Enabled;
+        if (!EvtSetChannelConfigProperty(Config, EvtChannelConfigEnabled, 0, &Value))
+            Error = GetLastError();
+    }
+    if (!Error && OptionValues[OPT_LOGFILENAME])
+    {
+        memset(&Value, 0, sizeof(Value));
+        Value.Type = EvtVarTypeString;
+        Value.StringVal = OptionValues[OPT_LOGFILENAME];
+        if (!EvtSetChannelConfigProperty(Config, EvtChannelLoggingConfigLogFilePath, 0, &Value))
+            Error = GetLastError();
+    }
+    if (!Error && OptionValues[OPT_AUTOBACKUP])
+    {
+        memset(&Value, 0, sizeof(Value));
+        Value.Type = EvtVarTypeBoolean;
+        Value.BooleanVal = AutoBackup;
+        if (!EvtSetChannelConfigProperty(Config, EvtChannelLoggingConfigAutoBackup, 0, &Value))
+            Error = GetLastError();
+    }
+    if (!Error && OptionValues[OPT_ISOLATION])
+    {
+        memset(&Value, 0, sizeof(Value));
+        Value.Type = EvtVarTypeUInt64;
+        Value.UInt64Val = Isolation;
+        if (!EvtSetChannelConfigProperty(Config, EvtChannelConfigIsolation, 0, &Value))
+            Error = GetLastError();
+    }
+    if (!Error && OptionValues[OPT_CHANNELACCESS])
+    {
+        memset(&Value, 0, sizeof(Value));
+        Value.Type = EvtVarTypeString;
+        Value.StringVal = OptionValues[OPT_CHANNELACCESS];
+        if (!EvtSetChannelConfigProperty(Config, EvtChannelConfigAccess, 0, &Value))
             Error = GetLastError();
     }
     if (!Error && !EvtSaveChannelConfig(Config, 0))

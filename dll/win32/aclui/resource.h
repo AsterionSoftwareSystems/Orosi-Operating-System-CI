@@ -43,6 +43,9 @@
 #define IDD_ADV_ENTRY           204
 #define IDD_ADV_BLOCK           205
 #define IDD_ADV_EFFECTIVE       206
+#define IDD_ADV_SHARE           207
+#define IDD_ADV_AUDITING        208
+#define IDD_ADV_AUDIT_BLOCK     209
 
 #define IDC_ADV_NAME            1101
 #define IDC_ADV_OWNER           1102
@@ -83,6 +86,15 @@
 #define IDC_EFF_LINE            1155
 #define IDC_EFF_VIEW            1156
 #define IDC_EFF_LIST            1157
+#define IDC_EFF_REMOTE          1158
+#define IDC_SHR_INFO            1171
+#define IDC_SHR_LOCLABEL        1172
+#define IDC_SHR_LOCATION        1173
+#define IDC_SHR_ENTRIESLABEL    1174
+#define IDC_SHR_LIST            1175
+#define IDC_SHR_ADD             1176
+#define IDC_SHR_REMOVE          1177
+#define IDC_SHR_VIEW            1178
 
 #define IDS_ADV_CAPTION         1060
 #define IDS_ADV_TAB_PERMISSIONS 1061
@@ -118,6 +130,18 @@
 #define IDS_EFF_COL_LIMITED     1163
 #define IDS_EFF_LIMITED_OBJECT  1164
 #define IDS_EFF_FAILED          1165
+#define IDS_EFF_LIMITED_SHARE   1166 /* also the Share tab */
+#define IDS_EFF_INTRO           1167
+#define IDS_EFF_REMOTE          1168
+#define IDS_SHR_FULL            1181
+#define IDS_SHR_CHANGE          1182
+#define IDS_SHR_READ            1183
+#define IDS_ADV_AUDIT_SUCCESS   1184
+#define IDS_ADV_AUDIT_FAIL      1185
+#define IDS_ADV_AUDIT_ALL       1186
+#define IDS_ADV_AUDIT_ENTRY_CAPTION 1187
+#define IDS_ADV_AUDIT_NOPROPAGATE 1188
+#define IDS_ADV_AUDIT_RESET_CONFIRM 1189
 #define IDS_ACL_TOO_LARGE       1089
 #define IDS_ADV_APPLIES_0       1090 /* This folder only; 1090-1096 follow APPLIES_FLAGS in advanced.c */
 

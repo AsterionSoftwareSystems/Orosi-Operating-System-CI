@@ -1134,10 +1134,10 @@ AccpSetFileSecurity(HANDLE Handle,
 {
     GENERIC_MAPPING Mapping = {FILE_GENERIC_READ, FILE_GENERIC_WRITE,
                                FILE_GENERIC_EXECUTE, FILE_ALL_ACCESS};
-    PSECURITY_DESCRIPTOR Current = NULL, Parent = NULL, Inherited = NULL;
+    PSECURITY_DESCRIPTOR Current = NULL, Parent = NULL, Inherited = NULL, Converted = NULL;
     POBJECT_NAME_INFORMATION Name = NULL;
     SECURITY_DESCRIPTOR Creator, Result, Published;
-    SECURITY_DESCRIPTOR_CONTROL Control, InheritedControl;
+    SECURITY_DESCRIPTOR_CONTROL Control, InheritedControl, CurrentControl = 0;
     const SECURITY_DESCRIPTOR_CONTROL DaclControl = SE_DACL_PRESENT | SE_DACL_DEFAULTED |
         SE_DACL_AUTO_INHERIT_REQ | SE_DACL_AUTO_INHERITED | SE_DACL_PROTECTED;
     FILE_STANDARD_INFORMATION Standard;
@@ -1187,12 +1187,12 @@ AccpSetFileSecurity(HANDLE Handle,
         Descriptor = &Published;
     }
 
-    if (!(Information & DACL_SECURITY_INFORMATION) ||
-        (Information & PROTECTED_DACL_SECURITY_INFORMATION))
+    if (!(Information & DACL_SECURITY_INFORMATION))
     {
         Status = NtSetSecurityObject(Handle, Information, Descriptor);
         goto Cleanup;
     }
+    if (Information & PROTECTED_DACL_SECURITY_INFORMATION) goto Protected;
 
     Status = RtlGetDaclSecurityDescriptor(Descriptor, &Present, &Dacl, &Defaulted);
     if (!NT_SUCCESS(Status)) goto Cleanup;
@@ -1211,8 +1211,9 @@ AccpSetFileSecurity(HANDLE Handle,
     }
     Status = RtlGetControlSecurityDescriptor(Current, &Control, &Revision);
     if (!NT_SUCCESS(Status)) goto Cleanup;
+    CurrentControl = Control;
     if ((Control & SE_DACL_PROTECTED) &&
-        !(Information & UNPROTECTED_DACL_SECURITY_INFORMATION)) goto Direct;
+        !(Information & UNPROTECTED_DACL_SECURITY_INFORMATION)) goto Protected;
 
     Status = NtQueryInformationFile(Handle, &IoStatus, &Standard,
                                     sizeof(Standard), FileStandardInformation);
@@ -1264,6 +1265,19 @@ AccpSetFileSecurity(HANDLE Handle,
     if (!NT_SUCCESS(Status)) goto Cleanup;
     Creator.Dacl = Dacl;
     Creator.Control |= SE_DACL_PRESENT | SE_SACL_PRESENT | SE_SACL_PROTECTED;
+    if (!(CurrentControl & SE_DACL_AUTO_INHERITED) && Dacl->AceCount)
+    {
+        /* A legacy DACL holds plain copies of what the parent gives: mark them inherited
+           so they are re-inherited below instead of kept as explicit duplicates */
+        PACL ConvertedDacl;
+
+        if (!ConvertToAutoInheritPrivateObjectSecurity(Parent, &Creator, &Converted, NULL,
+                                                       Standard.Directory, &Mapping))
+            Converted = NULL;
+        else if (NT_SUCCESS(RtlGetDaclSecurityDescriptor(Converted, &Present, &ConvertedDacl,
+                                                         &Defaulted)) && Present && ConvertedDacl)
+            Creator.Dacl = ConvertedDacl;
+    }
     Status = RtlNewSecurityObjectEx(Parent, &Creator, &Inherited, NULL, Standard.Directory,
                                     SEF_DACL_AUTO_INHERIT | SEF_AVOID_OWNER_CHECK |
                                     SEF_AVOID_PRIVILEGE_CHECK | SEF_AVOID_OWNER_RESTRICTION,
@@ -1289,6 +1303,25 @@ AccpSetFileSecurity(HANDLE Handle,
     Status = NtSetSecurityObject(Handle, Information, &Result);
     goto Cleanup;
 
+Protected:
+    /* A protected DACL keeps the auto-inherit bit, so its children inherit with D:AI */
+    RtlCreateSecurityDescriptor(&Result, SECURITY_DESCRIPTOR_REVISION);
+    Status = RtlGetControlSecurityDescriptor(Descriptor, &Control, &Revision);
+    if (!NT_SUCCESS(Status)) goto Cleanup;
+    Result.Control = (Control & ~SE_SELF_RELATIVE) |
+                     SE_DACL_AUTO_INHERIT_REQ | SE_DACL_AUTO_INHERITED;
+    Result.Sbz1 = ((PISECURITY_DESCRIPTOR)Descriptor)->Sbz1;
+    Status = RtlGetOwnerSecurityDescriptor(Descriptor, &Result.Owner, &Defaulted);
+    if (!NT_SUCCESS(Status)) goto Cleanup;
+    Status = RtlGetGroupSecurityDescriptor(Descriptor, &Result.Group, &Defaulted);
+    if (!NT_SUCCESS(Status)) goto Cleanup;
+    Status = RtlGetDaclSecurityDescriptor(Descriptor, &Present, &Result.Dacl, &Defaulted);
+    if (!NT_SUCCESS(Status)) goto Cleanup;
+    Status = RtlGetSaclSecurityDescriptor(Descriptor, &Present, &Result.Sacl, &Defaulted);
+    if (!NT_SUCCESS(Status)) goto Cleanup;
+    Status = NtSetSecurityObject(Handle, Information, &Result);
+    goto Cleanup;
+
 Direct:
     if (Status == STATUS_INSUFFICIENT_RESOURCES || Status == STATUS_NO_MEMORY ||
         Status == STATUS_BUFFER_TOO_SMALL || Status == STATUS_INFO_LENGTH_MISMATCH)
@@ -1296,6 +1329,7 @@ Direct:
     Status = NtSetSecurityObject(Handle, Information, Descriptor);
 Cleanup:
     if (Inherited) RtlDeleteSecurityObject(&Inherited);
+    if (Converted) DestroyPrivateObjectSecurity(&Converted);
     if (ParentHandle) NtClose(ParentHandle);
     HeapFree(GetProcessHeap(), 0, Name);
     HeapFree(GetProcessHeap(), 0, Parent);
@@ -1639,6 +1673,7 @@ AccpSetAndPropagateFileSecurity(HANDLE Handle,
     UNICODE_STRING Empty = {0};
     IO_STATUS_BLOCK IoStatus;
     HANDLE DirectoryHandle = NULL;
+    BOOLEAN Applied = FALSE;
     NTSTATUS Status;
     DWORD Ret;
     /* The DACL and the SACL parts that were set (audit ACEs, the label, or both) are pushed down to children */
@@ -1671,12 +1706,27 @@ AccpSetAndPropagateFileSecurity(HANDLE Handle,
         Status = AccpSetFileSecurity(Handle, Information, Descriptor);
         goto Failed;
     }
+    if (Status == STATUS_ACCESS_DENIED)
+    {
+        /* The owner of an empty DACL may rewrite it but not list the directory: set first, then list */
+        Status = AccpSetFileSecurity(Handle, Information, Descriptor);
+        if (!NT_SUCCESS(Status)) goto Failed;
+        Applied = TRUE;
+        Status = NtOpenFile(&DirectoryHandle, FILE_LIST_DIRECTORY | FILE_READ_ATTRIBUTES |
+                            SYNCHRONIZE, &Attributes, &IoStatus,
+                            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                            FILE_DIRECTORY_FILE | FILE_OPEN_REPARSE_POINT |
+                            FILE_SYNCHRONOUS_IO_NONALERT);
+    }
     if (!NT_SUCCESS(Status)) goto Failed;
     Status = NtQueryInformationFile(DirectoryHandle, &IoStatus, &Basic,
                                     sizeof(Basic), FileBasicInformation);
     if (!NT_SUCCESS(Status)) goto Failed;
-    Status = AccpSetFileSecurity(Handle, Information, Descriptor);
-    if (!NT_SUCCESS(Status)) goto Failed;
+    if (!Applied)
+    {
+        Status = AccpSetFileSecurity(Handle, Information, Descriptor);
+        if (!NT_SUCCESS(Status)) goto Failed;
+    }
     if (Basic.FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)
     {
         Ret = ERROR_NOT_SUPPORTED;

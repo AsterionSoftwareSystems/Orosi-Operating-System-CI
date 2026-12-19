@@ -739,7 +739,7 @@ NetUseEnum(
             break;
 
         default:
-            return ERROR_INVALID_PARAMETER;
+            return ERROR_INVALID_LEVEL;
     }
 
     RpcTryExcept

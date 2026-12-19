@@ -1441,12 +1441,20 @@ BOOL SeiGetShimData(PUNICODE_STRING ProcessImage, PVOID pShimData, HSDB* pHsdb, 
         }
     }
 
-    /* We should probably load all db's here, but since we do not support that yet... */
-    hsdb = SdbInitDatabase(HID_DOS_PATHS | SDB_DATABASE_MAIN_SHIM, NULL);
+    hsdb = SdbpOpenRegisteredShimDatabases(NULL);
     if (hsdb)
     {
         if (SdbUnpackAppCompatData(hsdb, ProcessImage->Buffer, pShimData, pQuery))
         {
+            /* The packed TAGREFs index the database set the parent opened;
+               this process re-opened it with its own token and hive, so
+               drop any match whose database is not the recorded one. */
+            if (!SdbpVerifyQueryResultDatabases(hsdb, pQuery))
+            {
+                SHIMENG_FAIL("No verifiable shim data left\n");
+                SdbReleaseDatabase(hsdb);
+                return FALSE;
+            }
             *pHsdb = hsdb;
             return TRUE;
         }

@@ -870,13 +870,53 @@ BOOL WINAPI EvtGetChannelConfigProperty(EVT_HANDLE handle, EVT_CHANNEL_CONFIG_PR
 }
 
 /* A log file the service may be pointed at: a local absolute path (environment strings allowed) */
+/* The service expands the stored path in its own environment: only system-wide variables */
+static BOOL valid_path_variables(const WCHAR *raw)
+{
+    static const WCHAR *const allowed[] = { L"SystemRoot", L"windir", L"SystemDrive", L"ProgramData" };
+    const WCHAR *p = raw, *end;
+    unsigned int i;
+
+    while ((p = wcschr(p, '%')))
+    {
+        if (!(end = wcschr(p + 1, '%')))
+            return FALSE;
+        for (i = 0; i < ARRAY_SIZE(allowed); i++)
+        {
+            if (end - p - 1 == lstrlenW(allowed[i]) && !_wcsnicmp(p + 1, allowed[i], end - p - 1))
+                break;
+        }
+        if (i == ARRAY_SIZE(allowed))
+            return FALSE;
+        p = end + 1;
+    }
+    return TRUE;
+}
+
+/* CON, PRN, AUX, NUL, COM1-9, LPT1-9, with or without an extension */
+static BOOL is_dos_device_name(const WCHAR *name, size_t len)
+{
+    size_t base = 0;
+
+    while (base < len && name[base] != '.')
+        base++;
+    while (base && name[base - 1] == ' ')
+        base--;
+    if (base == 3)
+        return !_wcsnicmp(name, L"CON", 3) || !_wcsnicmp(name, L"PRN", 3) ||
+               !_wcsnicmp(name, L"AUX", 3) || !_wcsnicmp(name, L"NUL", 3);
+    if (base == 4 && name[3] >= '1' && name[3] <= '9')
+        return !_wcsnicmp(name, L"COM", 3) || !_wcsnicmp(name, L"LPT", 3);
+    return FALSE;
+}
+
 static BOOL valid_log_file_path(const WCHAR *raw)
 {
     WCHAR path[MAX_PATH];
     DWORD len;
-    const WCHAR *p;
+    const WCHAR *p, *part;
 
-    if (!raw || !*raw || lstrlenW(raw) >= MAX_PATH)
+    if (!raw || !*raw || lstrlenW(raw) >= MAX_PATH || !valid_path_variables(raw))
         return FALSE;
     len = ExpandEnvironmentStringsW(raw, path, ARRAY_SIZE(path));
     if (!len || len > ARRAY_SIZE(path))
@@ -885,8 +925,16 @@ static BOOL valid_log_file_path(const WCHAR *raw)
         return FALSE;
     if (wcsstr(path, L"\\..\\") || !wcscmp(path + lstrlenW(path) - 3, L"\\.."))
         return FALSE;
-    for (p = path + 3; *p; p++)
+    for (p = part = path + 3; ; p++)
     {
+        if (*p == '\\' || !*p)
+        {
+            if (is_dos_device_name(part, p - part))
+                return FALSE;
+            part = p + 1;
+        }
+        if (!*p)
+            break;
         if (*p < 32 || wcschr(L"*?\"<>|:/", *p))
             return FALSE;
     }

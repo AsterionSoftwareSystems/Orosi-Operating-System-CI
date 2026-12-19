@@ -1833,8 +1833,9 @@ public:
         ZeroMemory(pObjectInfo, sizeof(*pObjectInfo));
         /* as on Windows: the owner can be changed, and a folder can pass its
            inheritable entries down in place of its descendants' own */
-        pObjectInfo->dwFlags = SI_EDIT_PERMS | SI_EDIT_OWNER | SI_ADVANCED |
-                               (m_bDir ? (SI_CONTAINER | SI_RESET_DACL_TREE | SI_OWNER_RECURSE) : 0);
+        pObjectInfo->dwFlags = SI_EDIT_PERMS | SI_EDIT_OWNER | SI_EDIT_AUDITS | SI_ADVANCED |
+                               (m_bDir ? (SI_CONTAINER | SI_RESET_DACL_TREE | SI_RESET_SACL_TREE |
+                                          SI_OWNER_RECURSE) : 0);
         pObjectInfo->hInstance = shell32_hInstance;
         pObjectInfo->pszObjectName = m_Path;
         return S_OK;
@@ -1842,8 +1843,12 @@ public:
     STDMETHODIMP GetSecurity(SECURITY_INFORMATION RequestedInformation,
                              PSECURITY_DESCRIPTOR *ppSecurityDescriptor, BOOL) override
     {
-        return HRESULT_FROM_WIN32(GetNamedSecurityInfoW(m_Path, SE_FILE_OBJECT, RequestedInformation,
-                                                        NULL, NULL, NULL, NULL, ppSecurityDescriptor));
+        /* the SACL is readable only with SeSecurityPrivilege enabled */
+        HANDLE Token = (RequestedInformation & SACL_SECURITY_INFORMATION) ? EnableSecurityPrivilege() : NULL;
+        DWORD Error = GetNamedSecurityInfoW(m_Path, SE_FILE_OBJECT, RequestedInformation,
+                                            NULL, NULL, NULL, NULL, ppSecurityDescriptor);
+        RestorePrivileges(Token);
+        return HRESULT_FROM_WIN32(Error);
     }
     STDMETHODIMP SetSecurity(SECURITY_INFORMATION SecurityInformation,
                              PSECURITY_DESCRIPTOR pSecurityDescriptor) override
@@ -1864,7 +1869,7 @@ public:
             HANDLE Token = EnableOwnerPrivileges();
             /* Replace owner on subcontainers and objects: every descendant takes it too */
             if (m_bDir && (SecurityInformation & SI_OWNER_RECURSE))
-                Error = TreeReset(OWNER_SECURITY_INFORMATION, Owner, NULL);
+                Error = TreeReset(OWNER_SECURITY_INFORMATION, Owner, NULL, NULL);
             else
                 Error = SetNamedSecurityInfoW(m_Path, SE_FILE_OBJECT, OWNER_SECURITY_INFORMATION,
                                               Owner, NULL, NULL, NULL);
@@ -1873,23 +1878,45 @@ public:
                 return HRESULT_FROM_WIN32(Error);
         }
 
-        if (!(SecurityInformation & DACL_SECURITY_INFORMATION))
-            return S_OK;
         GetSecurityDescriptorControl(pSecurityDescriptor, &Control, &Revision);
-        GetSecurityDescriptorDacl(pSecurityDescriptor, &Present, &Dacl, &Defaulted);
-        SECURITY_INFORMATION DaclInformation = DACL_SECURITY_INFORMATION |
-            ((Control & SE_DACL_PROTECTED) ? PROTECTED_DACL_SECURITY_INFORMATION
-                                           : UNPROTECTED_DACL_SECURITY_INFORMATION);
-
-        /* Replace all child object permission entries: the descendants drop their
-           own entries and inherit from this folder */
-        if (m_bDir && (SecurityInformation & SI_RESET_DACL_TREE))
+        if (SecurityInformation & DACL_SECURITY_INFORMATION)
         {
-            Error = TreeReset(DaclInformation, NULL, Dacl);
-            return HRESULT_FROM_WIN32(Error);
+            GetSecurityDescriptorDacl(pSecurityDescriptor, &Present, &Dacl, &Defaulted);
+            SECURITY_INFORMATION DaclInformation = DACL_SECURITY_INFORMATION |
+                ((Control & SE_DACL_PROTECTED) ? PROTECTED_DACL_SECURITY_INFORMATION
+                                               : UNPROTECTED_DACL_SECURITY_INFORMATION);
+
+            /* Replace all child object permission entries: the descendants drop their
+               own entries and inherit from this folder */
+            if (m_bDir && (SecurityInformation & SI_RESET_DACL_TREE))
+                Error = TreeReset(DaclInformation, NULL, Dacl, NULL);
+            else
+                Error = SetNamedSecurityInfoW(m_Path, SE_FILE_OBJECT, DaclInformation, NULL, NULL, Dacl, NULL);
+            if (Error != ERROR_SUCCESS)
+                return HRESULT_FROM_WIN32(Error);
         }
-        return HRESULT_FROM_WIN32(SetNamedSecurityInfoW(m_Path, SE_FILE_OBJECT, DaclInformation,
-                                                        NULL, NULL, Dacl, NULL));
+
+        if (SecurityInformation & SACL_SECURITY_INFORMATION)
+        {
+            PACL Sacl = NULL;
+
+            Present = FALSE;
+            GetSecurityDescriptorSacl(pSecurityDescriptor, &Present, &Sacl, &Defaulted);
+            SECURITY_INFORMATION SaclInformation = SACL_SECURITY_INFORMATION |
+                ((Control & SE_SACL_PROTECTED) ? PROTECTED_SACL_SECURITY_INFORMATION
+                                               : UNPROTECTED_SACL_SECURITY_INFORMATION);
+            HANDLE Token = EnableSecurityPrivilege();
+
+            /* Replace all child object auditing entries, the same way as the permissions */
+            if (m_bDir && (SecurityInformation & SI_RESET_SACL_TREE))
+                Error = TreeReset(SaclInformation, NULL, NULL, Sacl);
+            else
+                Error = SetNamedSecurityInfoW(m_Path, SE_FILE_OBJECT, SaclInformation, NULL, NULL, NULL, Sacl);
+            RestorePrivileges(Token);
+            if (Error != ERROR_SUCCESS)
+                return HRESULT_FROM_WIN32(Error);
+        }
+        return S_OK;
     }
 
     static INT_PTR CALLBACK TreeErrorProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
@@ -1935,18 +1962,18 @@ public:
         }
     }
 
-    DWORD TreeReset(SECURITY_INFORMATION Information, PSID Owner, PACL Dacl)
+    DWORD TreeReset(SECURITY_INFORMATION Information, PSID Owner, PACL Dacl, PACL Sacl)
     {
         BOOL Cancelled = FALSE;
         DWORD Error = TreeResetNamedSecurityInfoW(m_Path, SE_FILE_OBJECT, Information,
-                                                  Owner, NULL, Dacl, NULL, FALSE,
+                                                  Owner, NULL, Dacl, Sacl, FALSE,
                                                   TreeResetProgress, ProgressInvokeOnError, &Cancelled);
         return Cancelled ? ERROR_CANCELLED : Error;
     }
 
-    /* SeTakeOwnershipPrivilege and SeRestorePrivilege for the owner change;
+    /* enables the named privileges on a copy of the token for this thread;
        returns the thread token to restore, or NULL */
-    static HANDLE EnableOwnerPrivileges()
+    static HANDLE EnablePrivileges(LPCWSTR First, LPCWSTR Second)
     {
         HANDLE Token = NULL;
         struct { DWORD Count; LUID_AND_ATTRIBUTES Privileges[2]; } Wanted;
@@ -1960,14 +1987,26 @@ public:
         }
         /* only the privileges the system could name go in */
         Wanted.Count = 0;
-        if (LookupPrivilegeValueW(NULL, SE_TAKE_OWNERSHIP_NAME, &Wanted.Privileges[Wanted.Count].Luid))
+        if (First && LookupPrivilegeValueW(NULL, First, &Wanted.Privileges[Wanted.Count].Luid))
             Wanted.Privileges[Wanted.Count++].Attributes = SE_PRIVILEGE_ENABLED;
-        if (LookupPrivilegeValueW(NULL, SE_RESTORE_NAME, &Wanted.Privileges[Wanted.Count].Luid))
+        if (Second && LookupPrivilegeValueW(NULL, Second, &Wanted.Privileges[Wanted.Count].Luid))
             Wanted.Privileges[Wanted.Count++].Attributes = SE_PRIVILEGE_ENABLED;
         /* privileges the caller does not hold are left out (ERROR_NOT_ALL_ASSIGNED) */
         if (Wanted.Count != 0)
             AdjustTokenPrivileges(Token, FALSE, (PTOKEN_PRIVILEGES)&Wanted, 0, NULL, NULL);
         return Token;
+    }
+
+    /* SeTakeOwnershipPrivilege and SeRestorePrivilege for the owner change */
+    static HANDLE EnableOwnerPrivileges()
+    {
+        return EnablePrivileges(SE_TAKE_OWNERSHIP_NAME, SE_RESTORE_NAME);
+    }
+
+    /* SeSecurityPrivilege for reading and writing the SACL */
+    static HANDLE EnableSecurityPrivilege()
+    {
+        return EnablePrivileges(SE_SECURITY_NAME, NULL);
     }
 
     /* the privileges were enabled on a copy of the token for this thread only */

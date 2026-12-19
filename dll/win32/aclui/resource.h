@@ -44,6 +44,8 @@
 #define IDD_ADV_BLOCK           205
 #define IDD_ADV_EFFECTIVE       206
 #define IDD_ADV_SHARE           207
+#define IDD_ADV_AUDITING        208
+#define IDD_ADV_AUDIT_BLOCK     209
 
 #define IDC_ADV_NAME            1101
 #define IDC_ADV_OWNER           1102
@@ -134,6 +136,12 @@
 #define IDS_SHR_FULL            1181
 #define IDS_SHR_CHANGE          1182
 #define IDS_SHR_READ            1183
+#define IDS_ADV_AUDIT_SUCCESS   1184
+#define IDS_ADV_AUDIT_FAIL      1185
+#define IDS_ADV_AUDIT_ALL       1186
+#define IDS_ADV_AUDIT_ENTRY_CAPTION 1187
+#define IDS_ADV_AUDIT_NOPROPAGATE 1188
+#define IDS_ADV_AUDIT_RESET_CONFIRM 1189
 #define IDS_ACL_TOO_LARGE       1089
 #define IDS_ADV_APPLIES_0       1090 /* This folder only; 1090-1096 follow APPLIES_FLAGS in advanced.c */
 

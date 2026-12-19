@@ -72,6 +72,8 @@
 @ stdcall SdbGetLayerTagRef(ptr wstr)
 @ stub SdbGetLocalPDB
 @ stdcall SdbGetMatchingExe(ptr wstr wstr wstr long ptr)
+@ stdcall ApphelpQueryRegisteredMatch(wstr ptr)
+@ stdcall ApphelpQueryRegisteredMatchEx(wstr ptr ptr)
 @ stub SdbGetMsiPackageInformation
 @ stub SdbGetNamedLayer
 @ stdcall SdbGetNextChild(ptr long long)

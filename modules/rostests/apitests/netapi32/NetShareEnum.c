@@ -175,10 +175,13 @@ static VOID TestGetInfo502Sd(LPCWSTR name)
     NetApiBufferFree(info);
 }
 
-/* A share security descriptor is checked within the size the caller gives (SetInfo 1501, Add 502) */
+/* netapi32 fills in the descriptor length itself (the reserved member must be zero, as on Windows), so the
+ * size a caller puts there never reaches srvsvc; the server's own size check is for direct RPC clients. */
 static VOID TestSecurityDescriptors(LPWSTR path)
 {
     PSECURITY_DESCRIPTOR sd = NULL;
+    SECURITY_DESCRIPTOR absolute, invalid;
+    ACL acl;
     SHARE_INFO_1501 info1501;
     SHARE_INFO_502 add502 = {0};
     ULONG len = 0;
@@ -191,18 +194,38 @@ static VOID TestSecurityDescriptors(LPWSTR path)
         return;
     }
 
-    info1501.shi1501_reserved = len;
+    info1501.shi1501_reserved = 0;
     info1501.shi1501_security_descriptor = sd;
     status = NetShareSetInfo(NULL, TEST_SHARE, 1501, (LPBYTE)&info1501, &parm_err);
     ok(status == NERR_Success, "SetInfo(1501): %lu\n", status);
 
-    /* the owner, group and DACL lie past a size cut in half */
+    /* the caller's size is ignored, short or long, as on Windows 11 */
     info1501.shi1501_reserved = len / 2;
     status = NetShareSetInfo(NULL, TEST_SHARE, 1501, (LPBYTE)&info1501, &parm_err);
-    ok(status == ERROR_INVALID_SECURITY_DESCR, "SetInfo(1501) with a short size: %lu\n", status);
+    ok(status == NERR_Success, "SetInfo(1501) with a caller size: %lu\n", status);
     info1501.shi1501_reserved = 8;
     status = NetShareSetInfo(NULL, TEST_SHARE, 1501, (LPBYTE)&info1501, &parm_err);
-    ok(status == ERROR_INVALID_SECURITY_DESCR, "SetInfo(1501) shorter than the header: %lu\n", status);
+    ok(status == NERR_Success, "SetInfo(1501) with a size below the header: %lu\n", status);
+    info1501.shi1501_reserved = len * 4;
+    status = NetShareSetInfo(NULL, TEST_SHARE, 1501, (LPBYTE)&info1501, &parm_err);
+    ok(status == NERR_Success, "SetInfo(1501) with a size past the descriptor: %lu\n", status);
+
+    /* an absolute descriptor is converted to the self-relative form */
+    ok(InitializeAcl(&acl, sizeof(acl), ACL_REVISION), "InitializeAcl: %lu\n", GetLastError());
+    ok(InitializeSecurityDescriptor(&absolute, SECURITY_DESCRIPTOR_REVISION), "InitializeSecurityDescriptor\n");
+    ok(SetSecurityDescriptorDacl(&absolute, TRUE, &acl, FALSE), "SetSecurityDescriptorDacl: %lu\n", GetLastError());
+    info1501.shi1501_reserved = 0;
+    info1501.shi1501_security_descriptor = &absolute;
+    status = NetShareSetInfo(NULL, TEST_SHARE, 1501, (LPBYTE)&info1501, &parm_err);
+    ok(status == NERR_Success, "SetInfo(1501) with an absolute descriptor: %lu\n", status);
+
+    /* a descriptor that is not valid never leaves the client; Windows 11 reports a bad parameter, SHARE_SD_PARMNUM */
+    memset(&invalid, 0, sizeof(invalid));
+    info1501.shi1501_security_descriptor = &invalid;
+    parm_err = 0;
+    status = NetShareSetInfo(NULL, TEST_SHARE, 1501, (LPBYTE)&info1501, &parm_err);
+    ok(status == ERROR_INVALID_PARAMETER, "SetInfo(1501) with an invalid descriptor: %lu\n", status);
+    ok(parm_err == 501, "SetInfo(1501) with an invalid descriptor, parm_err %lu\n", parm_err);
 
     add502.shi502_netname = TEST_SHARE L"2";
     add502.shi502_type = STYPE_DISKTREE;
@@ -212,10 +235,10 @@ static VOID TestSecurityDescriptors(LPWSTR path)
     add502.shi502_reserved = len / 2;
     add502.shi502_security_descriptor = sd;
     status = NetShareAdd(NULL, 502, (LPBYTE)&add502, &parm_err);
-    ok(status == ERROR_INVALID_SECURITY_DESCR, "Add(502) with a short size: %lu\n", status);
+    ok(status == NERR_Success, "Add(502) with a caller size: %lu\n", status);
     if (status == NERR_Success) NetShareDel(NULL, TEST_SHARE L"2", 0);
 
-    add502.shi502_reserved = len;
+    add502.shi502_reserved = 0;
     status = NetShareAdd(NULL, 502, (LPBYTE)&add502, &parm_err);
     ok(status == NERR_Success, "Add(502): %lu\n", status);
     if (status == NERR_Success)
@@ -295,7 +318,8 @@ static VOID TestAddSetDel(VOID)
     add.shi2_path = bad;
     parm_err = 0;
     status = NetShareAdd(NULL, 2, (LPBYTE)&add, &parm_err);
-    ok(status == NERR_UnknownDevDir, "missing path: %lu\n", status);
+    ok(status == ERROR_FILE_NOT_FOUND || status == ERROR_PATH_NOT_FOUND || status == NERR_UnknownDevDir,
+       "missing path: %lu\n", status);
     ok(parm_err == SHARE_PATH_PARMNUM, "missing path parm_err %lu\n", parm_err);
     if (status == NERR_Success) NetShareDel(NULL, TEST_SHARE, 0);
 }

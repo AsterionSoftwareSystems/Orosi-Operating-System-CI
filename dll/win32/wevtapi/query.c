@@ -1009,7 +1009,7 @@ BOOL evt_filter_match(const struct evt_filter *f, const EVENTLOGRECORD *r, ULONG
  * Event objects
  * -------------------------------------------------------------------------- */
 
-EVT_HANDLE evt_create_event(const EVENTLOGRECORD *record, const WCHAR *channel)
+EVT_HANDLE evt_create_event(const EVENTLOGRECORD *record, const WCHAR *channel, const WCHAR *xml)
 {
     struct evt_event *event;
 
@@ -1017,10 +1017,12 @@ EVT_HANDLE evt_create_event(const EVENTLOGRECORD *record, const WCHAR *channel)
         return NULL;
     event->record = heap_alloc(record->Length);
     event->channel = evt_strdupW(channel);
-    if (!event->record || !event->channel)
+    event->xml = xml ? evt_strdupW(xml) : NULL;
+    if (!event->record || !event->channel || (xml && !event->xml))
     {
         heap_free(event->record);
         heap_free(event->channel);
+        heap_free(event->xml);
         heap_free(event);
         SetLastError(ERROR_OUTOFMEMORY);
         return NULL;
@@ -1033,6 +1035,7 @@ void evt_free_event(struct evt_event *event)
 {
     heap_free(event->record);
     heap_free(event->channel);
+    heap_free(event->xml);
 }
 
 /* A record as read from the service: bounds-checked before any use */
@@ -1317,6 +1320,7 @@ static const EVENTLOGRECORD *evtx_reader_next(struct evt_result_set *set, ULONGL
         set->next = set->reverse ? index - 1 : index + 1;   /* wraps past 0 to "done" */
         r = log->records[index];
         set->record_channel = log->channels[index];
+        set->record_xml = log->xmls[index];
         if (evt_filter_match(set->filter, r, now))
             return r;
     }
@@ -1408,6 +1412,13 @@ const EVENTLOGRECORD *evt_set_next(struct evt_result_set *set, ULONGLONG now, co
     return best;
 }
 
+/* The stored Event element of the record evt_set_next returned last, if it came from a .evtx file */
+const WCHAR *evt_set_last_xml(const struct evt_result_set *set)
+{
+    const struct evt_result_set *part = set->merged ? set->parts[set->last_part] : set;
+    return part->evtx ? part->record_xml : NULL;
+}
+
 /* Puts back the record evt_set_next returned last: the next call returns it again */
 void evt_set_unread(struct evt_result_set *set, const EVENTLOGRECORD *r)
 {
@@ -1468,7 +1479,7 @@ BOOL WINAPI EvtNext(EVT_HANDLE handle, DWORD size, EVT_HANDLE *events, DWORD tim
             err = GetLastError();
             break;
         }
-        if (!(events[n] = evt_create_event(r, channel)))
+        if (!(events[n] = evt_create_event(r, channel, evt_set_last_xml(set))))
         {
             /* Not consumed: the next call reads this record again */
             err = GetLastError();

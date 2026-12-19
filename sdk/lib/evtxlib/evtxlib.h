@@ -57,6 +57,8 @@ DWORD EvtxChunkValidEnd(const BYTE *Chunk, BOOL *Intact);
 BOOL EvtxChunkNextRecord(const BYTE *Chunk, DWORD End, DWORD *Offset, DWORD *Size, ULONGLONG *RecordId,
                          ULONGLONG *WrittenTime);
 EVENTLOGRECORD *EvtxDecodeRecord(const BYTE *Chunk, DWORD End, DWORD Offset, PWSTR *Channel);
+/* As EvtxDecodeRecord, and the Event element as stored (free with EvtxFree; NULL if it cannot be rendered) */
+EVENTLOGRECORD *EvtxDecodeRecordXml(const BYTE *Chunk, DWORD End, DWORD Offset, PWSTR *Channel, PWSTR *Xml);
 VOID EvtxFree(PVOID Ptr);
 
 /* Time helpers: classic seconds since 1970 <-> FILETIME */

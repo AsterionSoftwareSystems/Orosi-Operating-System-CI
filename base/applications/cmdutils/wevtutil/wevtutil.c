@@ -1237,12 +1237,12 @@ static DWORD CmdExportLog(int ArgCount, PWSTR *Args)
     }
     if (Structured && OptionValues[OPT_QUERY])
         return UsageError(IDS_ERR_INVALID_OPTION, OptionTyped[OPT_QUERY]);
-    /* TODO: filtered export (/q, /sq) needs an event file writer; the API exports whole logs only */
-    if (Structured || OptionValues[OPT_QUERY])
+    /* TODO: a structured query file (/sq) is not read yet */
+    if (Structured)
         return FailWith(IDS_ERR_EXPORT_LOG, Path, ERROR_NOT_SUPPORTED);
 
     Flags = (LogFile ? EvtExportLogFilePath : EvtExportLogChannelPath) | (Overwrite ? EvtExportLogOverwrite : 0);
-    if (!EvtExportLog(Session, Path, NULL, Target, Flags))
+    if (!EvtExportLog(Session, Path, OptionValues[OPT_QUERY], Target, Flags))
         Error = FailWith(IDS_ERR_EXPORT_LOG, Path, GetLastError());
     return Error;
 }

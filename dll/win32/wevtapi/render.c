@@ -174,6 +174,9 @@ static WCHAR *event_xml(const struct evt_event *event)
     DWORD i, data_length = evt_record_data_length(r);
     PSID sid;
 
+    /* A record read from a .evtx file renders as stored: nothing is lost in the classic form */
+    if (event->xml)
+        return evt_strdupW(event->xml);
     sb_append(&sb, L"<Event xmlns='http://schemas.microsoft.com/win/2004/08/events/event'><System><Provider Name='");
     sb_append_escaped(&sb, record_source(r), TRUE);
     sb_printf(&sb, L"'/><EventID Qualifiers='%u'>%u</EventID>", (r->EventID >> 16) & 0xFFFF, r->EventID & 0xFFFF);

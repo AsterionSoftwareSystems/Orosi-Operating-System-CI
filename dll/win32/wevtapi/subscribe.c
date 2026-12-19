@@ -79,7 +79,7 @@ static void deliver_push(struct evt_subscription *sub)
         EnterCriticalSection(&sub->reader.cs);
         r = evt_set_next(&sub->reader, evt_now_filetime(), &channel);
         err = r ? ERROR_SUCCESS : GetLastError();
-        event = r ? evt_create_event(r, channel) : NULL;
+        event = r ? evt_create_event(r, channel, NULL) : NULL;
         if (r && !event) err = GetLastError();
         LeaveCriticalSection(&sub->reader.cs);
 
@@ -292,7 +292,7 @@ BOOL evt_subscription_next(struct evt_subscription *sub, DWORD size, EVT_HANDLE 
             err = GetLastError();
             break;
         }
-        if (!(events[n] = evt_create_event(r, channel)))
+        if (!(events[n] = evt_create_event(r, channel, NULL)))
         {
             err = GetLastError();
             break;

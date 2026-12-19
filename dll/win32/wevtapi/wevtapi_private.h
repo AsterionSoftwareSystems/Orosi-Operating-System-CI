@@ -158,6 +158,7 @@ struct evt_event
     struct evt_object hdr;
     EVENTLOGRECORD *record;
     WCHAR *channel;
+    WCHAR *xml;                  /* the stored Event element of a .evtx record, else NULL */
 };
 
 /* evtx.c: a whole .evtx file, loaded as classic records */
@@ -165,6 +166,7 @@ struct evtx_log
 {
     EVENTLOGRECORD **records;
     WCHAR **channels;            /* the Channel each record names */
+    WCHAR **xmls;                /* each record's Event element as stored, or NULL */
     DWORD count;
     DWORD capacity;
 };
@@ -186,6 +188,7 @@ struct evt_result_set
     DWORD buffer_pos;
     struct evtx_log *evtx;       /* a .evtx file query: next/started index records[] */
     const WCHAR *record_channel; /* channel of the record evt_reader_next returned (evtx) */
+    const WCHAR *record_xml;     /* its stored Event element (evtx), or NULL */
     /* A QueryList over several channels: one reader per channel, merged by time */
     BOOL merged;
     DWORD part_count;
@@ -278,7 +281,8 @@ BOOL evt_channel_exists(const WCHAR *server, const WCHAR *channel);
 HANDLE evt_open_classic(const WCHAR *server, const WCHAR *path, BOOL is_file);
 
 /* query.c */
-EVT_HANDLE evt_create_event(const EVENTLOGRECORD *record, const WCHAR *channel);
+EVT_HANDLE evt_create_event(const EVENTLOGRECORD *record, const WCHAR *channel, const WCHAR *xml);
+const WCHAR *evt_set_last_xml(const struct evt_result_set *set);
 void evt_free_event(struct evt_event *event);
 void evt_free_result_set(struct evt_result_set *set);
 BOOL evt_log_range(HANDLE log, DWORD *oldest, DWORD *count);

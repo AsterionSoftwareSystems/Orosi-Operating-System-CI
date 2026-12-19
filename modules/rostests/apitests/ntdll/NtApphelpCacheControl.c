@@ -197,6 +197,19 @@ static void RunApphelpCacheControlTests(SC_HANDLE service_handle)
         and that the NtApphelpCacheControl function expects the struct layout we use. */
     CheckValidation(&ntPath);
 
+    /* Everything below adds entries through a service and so needs the same
+       rights the kernel now enforces; without them the denials above are the
+       entire observable surface. */
+    if (!CurrentProcessMayModifyCache())
+    {
+        skip("adding cache entries needs the TCB privilege or an administrator\n\");
+        if (Result)
+        {
+            RtlFreeHeap(RtlGetProcessHeap(), 0, ntPath.Buffer);
+        }
+        return;
+    }
+
     /* We expect not to find it */
     Status = CallCacheControl(&ntPath, TRUE, ApphelpCacheServiceLookup);
     ok_ntstatus(Status, STATUS_NOT_FOUND);

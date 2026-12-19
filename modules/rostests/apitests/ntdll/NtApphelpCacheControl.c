@@ -18,6 +18,47 @@ enum ServiceCommands
 
 static NTSTATUS (NTAPI *pNtApphelpCacheControl)(APPHELPCACHESERVICECLASS, PAPPHELP_CACHE_SERVICE_LOOKUP);
 
+/* Modifying the cache needs the TCB privilege or an administrator; plain lookups
+   stay open to any caller. The expectations below follow the caller\s rights. */
+static BOOLEAN CurrentProcessMayModifyCache(VOID)
+{
+    SID_IDENTIFIER_AUTHORITY NtAuthority = { SECURITY_NT_AUTHORITY };
+    PSID AdministratorsGroup;
+    BOOLEAN MayModify = FALSE;
+    HANDLE Token;
+    PRIVILEGE_SET Privileges = { 0 };
+    PRIVILEGE_AND_ATTRIBUTES PrivilegeArray[1];
+    BOOL Result;
+
+    if (AllocateAndInitializeSid(&NtAuthority, 2,
+                                 SECURITY_BUILTIN_DOMAIN_RID,
+                                 DOMAIN_ALIAS_RID_ADMINS,
+                                 0, 0, 0, 0, 0, 0,
+                                 &AdministratorsGroup))
+    {
+        if (!CheckTokenMembership(NULL, AdministratorsGroup, &Result))
+            Result = FALSE;
+        MayModify = (BOOLEAN)Result;
+        FreeSid(AdministratorsGroup);
+    }
+    if (!MayModify && OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &Token))
+    {
+        LUID Luid;
+        if (LookupPrivilegeValueW(NULL, SE_TCB_NAME, &Luid))
+        {
+            Privileges.PrivilegeCount = 1;
+            Privileges.Control = 0;
+            PrivilegeArray[0].Luid = Luid;
+            PrivilegeArray[0].Attributes = SE_PRIVILEGE_ENABLED;
+            Privileges.Privilege = PrivilegeArray;
+            if (PrivilegeCheck(Token, &Privileges, &Result))
+                MayModify = (BOOLEAN)Result;
+        }
+        CloseHandle(Token);
+    }
+    return MayModify;
+}
+
 NTSTATUS CallCacheControl(UNICODE_STRING* PathName, BOOLEAN WithMapping, APPHELPCACHESERVICECLASS Service)
 {
     APPHELP_CACHE_SERVICE_LOOKUP CacheEntry = { {0} };
@@ -54,8 +95,8 @@ int InitEnv(UNICODE_STRING* PathName)
         /* Windows Vista+ has a different layout for APPHELP_CACHE_SERVICE_LOOKUP */
         return 0;
     }
-    ok(Status == STATUS_SUCCESS || Status == STATUS_NOT_FOUND,
-        "Wrong value for Status, expected: SUCCESS or NOT_FOUND, got: 0x%lx\n",
+    ok(Status == STATUS_SUCCESS || Status == STATUS_NOT_FOUND || Status == STATUS_ACCESS_DENIED,
+        "Wrong value for Status, expected: SUCCESS, NOT_FOUND or ACCESS_DENIED, got: 0x%lx\n",
         Status);
     return 1;
 }
@@ -64,22 +105,51 @@ void CheckValidation(UNICODE_STRING* PathName)
 {
     APPHELP_CACHE_SERVICE_LOOKUP CacheEntry = { {0} };
     NTSTATUS Status;
+    BOOLEAN MayModify = CurrentProcessMayModifyCache();
+    NTSTATUS Denied = MayModify ? STATUS_INVALID_PARAMETER : STATUS_ACCESS_DENIED;
 
     /* Validate the handling of a NULL pointer */
     Status = pNtApphelpCacheControl(ApphelpCacheServiceRemove, NULL);
-    ok_ntstatus(Status, STATUS_INVALID_PARAMETER);
+    ok_ntstatus(Status, Denied);
     Status = pNtApphelpCacheControl(ApphelpCacheServiceLookup, NULL);
     ok_ntstatus(Status, STATUS_INVALID_PARAMETER);
 
     /* Validate the handling of a NULL pointer inside the struct */
     Status = pNtApphelpCacheControl(ApphelpCacheServiceRemove, &CacheEntry);
-    ok_ntstatus(Status, STATUS_INVALID_PARAMETER);
+    ok_ntstatus(Status, Denied);
     Status = pNtApphelpCacheControl(ApphelpCacheServiceLookup, &CacheEntry);
     ok_ntstatus(Status, STATUS_INVALID_PARAMETER);
 
+    /* Modifications without the required rights are denied; the lookup
+       service stays open so the cache remains usable as a read cache. */
+    if (!MayModify)
+    {
+        CacheEntry.ImageName = *PathName;
+        CacheEntry.ImageHandle = INVALID_HANDLE_VALUE;
+        Status = pNtApphelpCacheControl(ApphelpCacheServiceRemove, &CacheEntry);
+        ok_ntstatus(Status, STATUS_ACCESS_DENIED);
+        Status = pNtApphelpCacheControl(ApphelpCacheServiceUpdate, &CacheEntry);
+        ok_ntstatus(Status, STATUS_ACCESS_DENIED);
+        Status = pNtApphelpCacheControl(ApphelpCacheServiceFlush, NULL);
+        ok_ntstatus(Status, STATUS_ACCESS_DENIED);
+        Status = pNtApphelpCacheControl(ApphelpCacheServiceDump, NULL);
+        ok_ntstatus(Status, STATUS_ACCESS_DENIED);
+        Status = CallCacheControl(PathName, TRUE, ApphelpCacheServiceLookup);
+        ok_ntstatus(Status, STATUS_NOT_FOUND);
+    }
+
+    /* An oversized length is rejected, not trusted */
+    CacheEntry.ImageName = *PathName;
+    CacheEntry.ImageName.Length = 0xFFFF;
+    CacheEntry.ImageHandle = INVALID_HANDLE_VALUE;
+    Status = pNtApphelpCacheControl(ApphelpCacheServiceLookup, &CacheEntry);
+    ok(Status == STATUS_INVALID_PARAMETER || Status == STATUS_ACCESS_VIOLATION,
+       "oversized length: 0x%lx
+", Status);
+
     /* Just call the dump function */
     Status = pNtApphelpCacheControl(ApphelpCacheServiceDump, NULL);
-    ok_ntstatus(Status, STATUS_SUCCESS);
+    ok_ntstatus(Status, MayModify ? STATUS_SUCCESS : STATUS_ACCESS_DENIED);
 
     /* Validate the handling of an invalid handle inside the struct */
     CacheEntry.ImageName = *PathName;

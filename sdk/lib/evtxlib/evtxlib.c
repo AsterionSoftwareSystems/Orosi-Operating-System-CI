@@ -793,7 +793,7 @@ static void value_text(struct bxml *b, struct xnode *n, const struct bxml_value 
         return;
     case 0x0F:
         if (v->size < 16) break;
-        sprintf(buf, "{%08lX-%04X-%04X-%02X%02X-%02X%02X%02X%02X%02X%02X}", get32(d), get16(d + 4), get16(d + 6),
+        sprintf(buf, "{%08lx-%04x-%04x-%02x%02x-%02x%02x%02x%02x%02x%02x}", get32(d), get16(d + 4), get16(d + 6),
                 d[8], d[9], d[10], d[11], d[12], d[13], d[14], d[15]);
         break;
     case 0x10:
@@ -1392,10 +1392,9 @@ static void xb_escaped(struct xbuf *x, const WCHAR *s, SIZE_T n, BOOL attribute)
     xb_put(x, s + run, n - run);
 }
 
-/* An element as Win11 renders stored events: single-quoted attributes, <x/> only for elements closed empty */
-static void tree_xml(struct xbuf *x, const struct xnode *n)
+static void tree_open(struct xbuf *x, const struct xnode *n)
 {
-    const struct xnode *a, *c;
+    const struct xnode *a;
 
     xb_str(x, L"<");
     xb_str(x, n->name);
@@ -1407,18 +1406,49 @@ static void tree_xml(struct xbuf *x, const struct xnode *n)
         if (a->text) xb_escaped(x, a->text, a->text_len, TRUE);
         xb_str(x, L"'");
     }
+}
+
+static void tree_close(struct xbuf *x, const struct xnode *n)
+{
+    xb_str(x, L"</");
+    xb_str(x, n->name);
+    xb_str(x, L">");
+}
+
+/* An element as Win11 renders stored events: single-quoted attributes, <x/> only for elements closed empty */
+static void tree_xml(struct xbuf *x, const struct xnode *n)
+{
+    const struct xnode *c;
+    SIZE_T i, start;
+
+    tree_open(x, n);
     if (n->empty && !n->text_len && !n->children)
     {
         xb_str(x, L"/>");
         return;
     }
     xb_str(x, L">");
+    if (n->text && !n->children && wmemchr(n->text, 0, n->text_len))
+    {
+        /* A string array substitution: one element per item, as Win11 renders it */
+        for (i = start = 0; i <= n->text_len; i++)
+        {
+            if (i < n->text_len && n->text[i]) continue;
+            if (start)
+            {
+                tree_open(x, n);
+                xb_str(x, L">");
+            }
+            xb_escaped(x, n->text + start, i - start, FALSE);
+            tree_close(x, n);
+            start = i + 1;
+        }
+        return;
+    }
     if (n->text) xb_escaped(x, n->text, n->text_len, FALSE);
     for (c = n->children; c; c = c->next)
         if (c->name) tree_xml(x, c);
-    xb_str(x, L"</");
-    xb_str(x, n->name);
-    xb_str(x, L">");
+    tree_close(x, n);
 }
 
 EVENTLOGRECORD *EvtxDecodeRecordXml(const BYTE *c, DWORD end, DWORD off, PWSTR *channel, PWSTR *xml)

@@ -6,6 +6,9 @@
  */
 
 #define WIN32_NO_STATUS
+/* winnt.h event types are not in the psdk this file sees;
+   the value matches xdk/winnt_old.h and the Windows SDK. */
+#define SEI_EVENTLOG_INFORMATION_TYPE 0x0004
 #include "windef.h"
 #include "winbase.h"
 #include "ntndk.h"
@@ -1493,7 +1496,7 @@ SeiReportShimAppliedThread(PVOID Parameter)
     Log = RegisterSource(NULL, L"AppHelp");
     if (Log)
     {
-        ReportEvent(Log, EVENTLOG_INFORMATION_TYPE, 0, 1, NULL, (WORD)Count, 0, Strings, NULL);
+        ReportEvent(Log, SEI_EVENTLOG_INFORMATION_TYPE, 0, 1, NULL, (WORD)Count, 0, Strings, NULL);
         DeregisterSource(Log);
     }
     return 0;

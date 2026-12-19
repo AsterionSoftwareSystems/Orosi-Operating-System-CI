@@ -8,6 +8,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <wchar.h>
+#include <wctype.h>
 
 #define WIN32_NO_STATUS
 #include <windef.h>
@@ -914,19 +915,204 @@ static DWORD CmdGetLog(int ArgCount, PWSTR *Args)
     return ERROR_SUCCESS;
 }
 
+/* The first <Name ...>text</Name> of the configuration: where its attributes start, and its text */
+static BOOL XmlElement(PCWSTR Xml, PCWSTR Name, PCWSTR *Attributes, PCWSTR *Text, SIZE_T *TextLength)
+{
+    SIZE_T NameLength = wcslen(Name);
+    PCWSTR Open = Xml, Close;
+
+    while ((Open = wcschr(Open, L'<')) != NULL)
+    {
+        Open++;
+        if (wcsncmp(Open, Name, NameLength) || (Open[NameLength] != L'>' && Open[NameLength] != L'/' &&
+                                                 !iswspace(Open[NameLength])))
+            continue;
+
+        *Attributes = Open + NameLength;
+        Close = wcschr(*Attributes, L'>');
+        if (!Close)
+            return FALSE;
+        if (Close[-1] == L'/')
+        {
+            *Text = Close;
+            *TextLength = 0;
+            return TRUE;
+        }
+        *Text = Close + 1;
+        for (Open = *Text; (Open = wcschr(Open, L'<')) != NULL; Open++)
+        {
+            if (Open[1] == L'/' && !wcsncmp(Open + 2, Name, NameLength))
+            {
+                *TextLength = Open - *Text;
+                return TRUE;
+            }
+        }
+        return FALSE;
+    }
+    return FALSE;
+}
+
+/* The five predefined entities, which is all a channel value can carry */
+static VOID XmlCopyUnescaped(PWSTR Buffer, SIZE_T Count, PCWSTR Source, SIZE_T Length)
+{
+    static const struct { PCWSTR Entity; WCHAR Character; } Entities[] =
+    {
+        { L"&amp;", L'&' }, { L"&lt;", L'<' }, { L"&gt;", L'>' }, { L"&quot;", L'"' }, { L"&apos;", L'\'' },
+    };
+    SIZE_T Out = 0, i;
+
+    while (Length && Out + 1 < Count)
+    {
+        for (i = 0; i < ARRAYSIZE(Entities); i++)
+        {
+            SIZE_T EntityLength = wcslen(Entities[i].Entity);
+
+            if (Length >= EntityLength && !wcsncmp(Source, Entities[i].Entity, EntityLength))
+            {
+                Buffer[Out++] = Entities[i].Character;
+                Source += EntityLength;
+                Length -= EntityLength;
+                break;
+            }
+        }
+        if (i == ARRAYSIZE(Entities))
+        {
+            Buffer[Out++] = *Source++;
+            Length--;
+        }
+    }
+    Buffer[Out] = UNICODE_NULL;
+}
+
+/* name="value" in a start tag that begins at Attributes */
+static BOOL XmlAttribute(PCWSTR Attributes, PCWSTR Name, PWSTR Buffer, SIZE_T Count)
+{
+    SIZE_T NameLength = wcslen(Name);
+    PCWSTR End = wcschr(Attributes, L'>'), p = Attributes, Value;
+    WCHAR Quote;
+
+    while (End && p < End)
+    {
+        if (iswspace(p[-1]) && !wcsncmp(p, Name, NameLength))
+        {
+            Value = p + NameLength;
+            while (iswspace(*Value))
+                Value++;
+            if (*Value == L'=')
+            {
+                Value++;
+                while (iswspace(*Value))
+                    Value++;
+                Quote = *Value;
+                if ((Quote == L'"' || Quote == L'\'') && wcschr(Value + 1, Quote) && wcschr(Value + 1, Quote) < End)
+                {
+                    XmlCopyUnescaped(Buffer, Count, Value + 1, wcschr(Value + 1, Quote) - (Value + 1));
+                    return TRUE;
+                }
+            }
+        }
+        p++;
+    }
+    return FALSE;
+}
+
+static WCHAR ConfigValues[OPT_MAX][1024];
+
+/* Options a configuration file leaves unsaid are the file's; what the command line said stays */
+static VOID TakeConfigValue(OPTION_ID Id, PCWSTR Value)
+{
+    if (!OptionValues[Id])
+    {
+        StringCchCopyW(ConfigValues[Id], ARRAYSIZE(ConfigValues[Id]), Value);
+        OptionValues[Id] = ConfigValues[Id];
+    }
+}
+
+/* sl /c:<file>: the channel the file names, and the settings it carries */
+static DWORD LoadConfigFile(PCWSTR Path, PWSTR Name, SIZE_T Count)
+{
+    static const struct { PCWSTR Element; OPTION_ID Id; } Logging[] =
+    {
+        { L"retention", OPT_RETENTION }, { L"autoBackup", OPT_AUTOBACKUP },
+        { L"maxSize", OPT_MAXSIZE }, { L"logFileName", OPT_LOGFILENAME },
+    };
+    static const struct { PCWSTR Attribute; OPTION_ID Id; } Channel[] =
+    {
+        { L"enabled", OPT_ENABLED }, { L"isolation", OPT_ISOLATION }, { L"access", OPT_CHANNELACCESS },
+    };
+    PCWSTR Attributes, Text, SectionAttributes, Section;
+    SIZE_T Length, SectionLength, i;
+    WCHAR Value[1024];
+    PWSTR Xml;
+    DWORD Error;
+
+    Xml = ReadTextFile(Path);
+    if (!Xml)
+        return FailWith(IDS_ERR_READ_FILE, Path, GetLastError());
+
+    if (!XmlElement(Xml, L"channel", &Attributes, &Section, &SectionLength) ||
+        !XmlAttribute(Attributes, L"name", Name, Count) || !Name[0])
+    {
+        Error = FailWith(IDS_ERR_READ_FILE, Path, ERROR_INVALID_DATA);
+        Free(Xml);
+        return Error;
+    }
+
+    for (i = 0; i < ARRAYSIZE(Channel); i++)
+    {
+        if (XmlAttribute(Attributes, Channel[i].Attribute, Value, ARRAYSIZE(Value)))
+            TakeConfigValue(Channel[i].Id, Value);
+    }
+
+    if (XmlElement(Xml, L"logging", &SectionAttributes, &Text, &SectionLength))
+    {
+        WCHAR *Part = Alloc((SectionLength + 1) * sizeof(WCHAR));
+
+        if (Part)
+        {
+            memcpy(Part, Text, SectionLength * sizeof(WCHAR));
+            Part[SectionLength] = UNICODE_NULL;
+            for (i = 0; i < ARRAYSIZE(Logging); i++)
+            {
+                if (XmlElement(Part, Logging[i].Element, &SectionAttributes, &Text, &Length))
+                {
+                    XmlCopyUnescaped(Value, ARRAYSIZE(Value), Text, Length);
+                    TakeConfigValue(Logging[i].Id, Value);
+                }
+            }
+            Free(Part);
+        }
+    }
+
+    Free(Xml);
+    return ERROR_SUCCESS;
+}
+
 static DWORD CmdSetLog(int ArgCount, PWSTR *Args)
 {
-    PCWSTR Name = Args[0];
+    PCWSTR Name;
+    WCHAR ConfigName[256];
     EVT_HANDLE Config;
     EVT_VARIANT Value;
     DWORD Error = ERROR_SUCCESS;
     BOOL Retention, Enabled, AutoBackup;
     ULONGLONG Isolation;
 
-    UNREFERENCED_PARAMETER(ArgCount);
-
+    /* A configuration file names its channel; without one the log is the argument */
     if (OptionValues[OPT_CONFIG])
-        return FailWith(IDS_ERR_SAVE_CONFIG, Name, ERROR_CALL_NOT_IMPLEMENTED);
+    {
+        if (ArgCount)
+            return UsageError(IDS_ERR_EXTRA_ARG, Args[0]);
+        Error = LoadConfigFile(OptionValues[OPT_CONFIG], ConfigName, ARRAYSIZE(ConfigName));
+        if (Error)
+            return Error;
+        Name = ConfigName;
+    }
+    else if (!ArgCount)
+        return UsageError(IDS_ERR_MISSING_ARGS, NULL);
+    else
+        Name = Args[0];
+
     /* Windows refuses level and keywords on a log channel at save time */
     if (OptionValues[OPT_LEVEL] || OptionValues[OPT_KEYWORDS])
         return FailWith(IDS_ERR_SAVE_CONFIG, Name, ERROR_INVALID_PARAMETER);
@@ -1288,7 +1474,7 @@ static const COMMAND Commands[] =
 {
     { L"el",  L"enum-logs",          IDS_HELP_EL,  0, 0, NoOptions,      CmdEnumLogs },
     { L"gl",  L"get-log",            IDS_HELP_GL,  1, 1, GetLogOptions,  CmdGetLog },
-    { L"sl",  L"set-log",            IDS_HELP_SL,  1, 1, SetLogOptions,  CmdSetLog },
+    { L"sl",  L"set-log",            IDS_HELP_SL,  0, 1, SetLogOptions,  CmdSetLog },
     { L"ep",  L"enum-publishers",    IDS_HELP_NOT_SUPPORTED, 0, 0, NoOptions, CmdNotAvailable },
     { L"gp",  L"get-publisher",      IDS_HELP_NOT_SUPPORTED, 1, 1, NoOptions, CmdNotAvailable },
     { L"im",  L"install-manifest",   IDS_HELP_NOT_SUPPORTED, 1, 1, NoOptions, CmdNotAvailable },

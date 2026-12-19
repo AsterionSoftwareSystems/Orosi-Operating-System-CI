@@ -97,6 +97,7 @@ list(APPEND SOURCE
     TokenDefaultPrivileges.c
     TokenIntegrity.c
     TokenIntegrityLevel.c
+    TokenSplitLogon.c
     TokenUac.c
     UacPolicy.c
     TraceGuids.c

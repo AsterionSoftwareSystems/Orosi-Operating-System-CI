@@ -624,6 +624,7 @@ struct xnode
     WCHAR *text;                 /* character content */
     SIZE_T text_len;
     BOOL empty;                  /* closed with the empty-element token: rendered as <x/> */
+    BOOL omit;                   /* only content was an empty optional substitution: not rendered */
 };
 
 struct bxml_value
@@ -968,6 +969,8 @@ static struct xnode *parse_element(struct bxml *b, BYTE token, DWORD *pos, DWORD
         t = b->chunk[(*pos)++];
         if (t == 0x04)                                  /* end element */
         {
+            /* an element whose only content was an empty optional value is dropped, as on Win11 */
+            if (n->omit && (n->text_len || n->children)) n->omit = FALSE;
             b->depth--;
             return n;
         }
@@ -981,6 +984,7 @@ static struct xnode *parse_element(struct bxml *b, BYTE token, DWORD *pos, DWORD
         else if ((t & 0x1F) == 0x0E && optional_empty(b, *pos - 1, end, values, nvalues))
         {
             *pos += 3;
+            n->omit = TRUE;
         }
         else if (is_value_token(t))
         {
@@ -1447,7 +1451,7 @@ static void tree_xml(struct xbuf *x, const struct xnode *n)
     }
     if (n->text) xb_escaped(x, n->text, n->text_len, FALSE);
     for (c = n->children; c; c = c->next)
-        if (c->name) tree_xml(x, c);
+        if (c->name && !c->omit) tree_xml(x, c);
     tree_close(x, n);
 }
 

@@ -6,6 +6,8 @@
  */
 
 #define WIN32_NO_STATUS
+#include "windef.h"
+#include "winbase.h"
 #include "ntndk.h"
 #define IN_APPHELP
 #include "shimlib.h"
@@ -1407,6 +1409,77 @@ VOID SeiInit(LPCWSTR ProcessImage, HSDB hsdb, SDBQUERYRESULT* pQuery, BOOLEAN Pr
     g_bShimEngInitialized = TRUE;
 }
 
+/* One Application-log event per process when a registered compatibility
+   database applies, so operators can see the shim fire. advapi32 is resolved
+   lazily: no static import, and any failure leaves process creation
+   untouched. The one-shot flag doubles as the re-entrancy guard for a
+   shim-matched eventlog path. */
+static VOID
+SeiReportShimApplied(PUNICODE_STRING ProcessImage, SDBQUERYRESULT* Result)
+{
+    typedef HANDLE (WINAPI *PREGISTER_SOURCE)(LPCWSTR, LPCWSTR);
+    typedef BOOL (WINAPI *PREPORT_EVENT)(HANDLE, WORD, WORD, DWORD, PVOID, WORD, DWORD, LPCWSTR *, PVOID);
+    typedef BOOL (WINAPI *PDEREGISTER_SOURCE)(HANDLE);
+    static LONG Reported;
+    HMODULE Advapi32;
+    PREGISTER_SOURCE RegisterSource;
+    PREPORT_EVENT ReportEvent;
+    PDEREGISTER_SOURCE DeregisterSource;
+    HANDLE Log;
+    const WCHAR *Strings[1 + SDB_MAX_SDBS];
+    WCHAR GuidText[SDB_MAX_SDBS][64];
+    WCHAR *ImageName;
+    ULONG i, Count = 0;
+
+    if (InterlockedCompareExchange(&Reported, 1, 0) != 0)
+        return;
+    if (!ProcessImage || !Result || !ProcessImage->Buffer)
+        return;
+
+    Advapi32 = LoadLibraryW(L"advapi32.dll");
+    if (!Advapi32)
+        return;
+    RegisterSource = (PREGISTER_SOURCE)GetProcAddress(Advapi32, "RegisterEventSourceW");
+    ReportEvent = (PREPORT_EVENT)GetProcAddress(Advapi32, "ReportEventW");
+    DeregisterSource = (PDEREGISTER_SOURCE)GetProcAddress(Advapi32, "DeregisterEventSource");
+    if (!RegisterSource || !ReportEvent || !DeregisterSource)
+    {
+        FreeLibrary(Advapi32);
+        return;
+    }
+
+    ImageName = RtlAllocateHeap(RtlGetProcessHeap(), 0, ProcessImage->Length + sizeof(WCHAR));
+    if (!ImageName)
+    {
+        FreeLibrary(Advapi32);
+        return;
+    }
+    RtlCopyMemory(ImageName, ProcessImage->Buffer, ProcessImage->Length);
+    ImageName[ProcessImage->Length / sizeof(WCHAR)] = UNICODE_NULL;
+    Strings[Count++] = ImageName;
+
+    for (i = 0; i < SDB_MAX_SDBS; i++)
+    {
+        if (Result->dwCustomSDBMap & (1 << i))
+        {
+            if (SdbGUIDToString(&Result->rgGuidDB[i], GuidText[Count - 1], RTL_NUMBER_OF(GuidText[0])))
+            {
+                Strings[Count] = GuidText[Count - 1];
+                Count++;
+            }
+        }
+    }
+
+    Log = RegisterSource(NULL, L"AppHelp");
+    if (Log)
+    {
+        ReportEvent(Log, EVENTLOG_INFORMATION_TYPE, 0, 1, NULL, (WORD)Count, 0, Strings, NULL);
+        DeregisterSource(Log);
+    }
+    RtlFreeHeap(RtlGetProcessHeap(), 0, ImageName);
+    FreeLibrary(Advapi32);
+}
+
 
 /* Load the database + unpack the shim data (if this process is allowed) */
 BOOL SeiGetShimData(PUNICODE_STRING ProcessImage, PVOID pShimData, HSDB* pHsdb, SDBQUERYRESULT* pQuery)
@@ -1456,6 +1529,7 @@ BOOL SeiGetShimData(PUNICODE_STRING ProcessImage, PVOID pShimData, HSDB* pHsdb, 
                 return FALSE;
             }
             *pHsdb = hsdb;
+            SeiReportShimApplied(ProcessImage, pQuery);
             return TRUE;
         }
         SdbReleaseDatabase(hsdb);

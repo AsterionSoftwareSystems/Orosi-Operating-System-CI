@@ -1450,7 +1450,7 @@ SeiImageIsEventLogHost(PUNICODE_STRING ProcessImage)
     if (!ProcessImage || !ProcessImage->Buffer)
         return FALSE;
     BaseName = ProcessImage->Buffer + ProcessImage->Length / sizeof(WCHAR);
-    while (BaseName > ProcessImage->Buffer && BaseName[-1] != L\\)
+    while (BaseName > ProcessImage->Buffer && BaseName[-1] != L'\\')
         BaseName--;
     return !_wcsicmp(BaseName, L"services.exe") || !_wcsicmp(BaseName, L"svchost.exe");
 }

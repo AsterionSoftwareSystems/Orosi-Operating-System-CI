@@ -24,7 +24,7 @@
 #define USE_NOFORCE         0
 #define USE_LOTS_OF_FORCE   2
 
-#define USE_DEVICE_PREFIX   L"\\Device\\smb2rdr\;"
+#define USE_DEVICE_PREFIX   L"\\Device\\smb2rdr\\;"
 #define USE_PREFIX_LEN      (ARRAYSIZE(USE_DEVICE_PREFIX) - 1)
 
 typedef struct _USE_ENTRY

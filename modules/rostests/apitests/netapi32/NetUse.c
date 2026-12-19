@@ -13,7 +13,7 @@
 #include <lm.h>
 
 #define TEST_DRIVE      L"Y:"
-#define TEST_TARGET     L"\Device\smb2rdr\;Y:\orosihost\orosishare"
+#define TEST_TARGET     L"\\Device\\smb2rdr\\;Y:\\orosihost\\orosishare"
 
 static BOOL DriveFree(VOID)
 {
@@ -72,7 +72,7 @@ START_TEST(NetUse)
     ok(status == ERROR_INVALID_PARAMETER, "NetUseAdd without a remote name returned %lu\n", status);
 
     /* A connection to a server that does not exist fails and leaves no drive behind */
-    add1.ui1_remote = L"\\orosi-no-such-host\share";
+    add1.ui1_remote = L"\\\\orosi-no-such-host\\share";
     add1.ui1_asg_type = USE_DISKDEV;
     status = NetUseAdd(NULL, 1, (LPBYTE)&add1, &parm);
     ok(status != NERR_Success, "NetUseAdd to a missing server succeeded\n");
@@ -95,12 +95,12 @@ START_TEST(NetUse)
 
         for (i = 0; i < read; i++)
         {
-            if (!_wcsicmp(p[i].ui2_ui1.ui1_local, TEST_DRIVE))
+            if (!_wcsicmp(p[i].ui2_local, TEST_DRIVE))
             {
                 found = TRUE;
-                ok(!_wcsicmp(p[i].ui2_ui1.ui1_remote, L"\\orosihost\orosishare"), "remote %S\n", p[i].ui2_ui1.ui1_remote);
-                ok(p[i].ui2_ui1.ui1_status == USE_OK, "status %lu\n", p[i].ui2_ui1.ui1_status);
-                ok(p[i].ui2_ui1.ui1_asg_type == USE_DISKDEV, "type %lu\n", p[i].ui2_ui1.ui1_asg_type);
+                ok(!_wcsicmp(p[i].ui2_remote, L"\\\\orosihost\\orosishare"), "remote %S\n", p[i].ui2_remote);
+                ok(p[i].ui2_status == USE_OK, "status %lu\n", p[i].ui2_status);
+                ok(p[i].ui2_asg_type == USE_DISKDEV, "type %lu\n", p[i].ui2_asg_type);
             }
         }
         ok(found, "%S is missing from NetUseEnum\n", TEST_DRIVE);
@@ -112,7 +112,7 @@ START_TEST(NetUse)
     ok(status == NERR_Success, "NetUseGetInfo returned %lu\n", status);
     if (status == NERR_Success)
     {
-        ok(!_wcsicmp(((USE_INFO_0 *)buf)->ui0_remote, L"\\orosihost\orosishare"), "remote %S\n", ((USE_INFO_0 *)buf)->ui0_remote);
+        ok(!_wcsicmp(((USE_INFO_0 *)buf)->ui0_remote, L"\\\\orosihost\\orosishare"), "remote %S\n", ((USE_INFO_0 *)buf)->ui0_remote);
         NetApiBufferFree(buf);
     }
 

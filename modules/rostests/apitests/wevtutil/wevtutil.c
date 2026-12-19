@@ -477,6 +477,57 @@ static void test_set_config(void)
     DeleteFileA(file);
 }
 
+/* sl /l and /k on a WINEVT channel: set, read back by gl, bad values refused, then put back */
+static void test_set_level_keywords(void)
+{
+    static const char channel[] = "Microsoft-Windows-TaskScheduler/Operational";
+    DWORD code, length;
+    char args[128], *output;
+
+    output = run_wevtutil("el", &code, &length);
+    if (!output || !has_line(output, channel))
+    {
+        skip("%s is not a channel here\n", channel);
+        free_output(output);
+        return;
+    }
+    free_output(output);
+
+    snprintf(args, sizeof(args), "sl %s /l:3 /k:0x10", channel);
+    output = run_wevtutil(args, &code, &length);
+    if (code == ERROR_ACCESS_DENIED)
+    {
+        skip("sl %s: access denied\n", channel);
+        free_output(output);
+        return;
+    }
+    ok(code == 0, "sl /l /k: exit %lu: %s\n", code, output ? output : "(none)");
+    free_output(output);
+
+    snprintf(args, sizeof(args), "gl %s", channel);
+    output = run_wevtutil(args, &code, &length);
+    ok(output && has_line(output, "  level: 3"), "gl does not show level 3: %s\n", output ? output : "(none)");
+    ok(output && has_line(output, "  keywords: 0x10"), "gl does not show keywords 0x10: %s\n", output ? output : "(none)");
+    free_output(output);
+
+    /* A level is a byte and keywords are a number */
+    snprintf(args, sizeof(args), "sl %s /l:300", channel);
+    check_exit(args, ERROR_INVALID_PARAMETER);
+    snprintf(args, sizeof(args), "sl %s /k:zz", channel);
+    check_exit(args, ERROR_INVALID_PARAMETER);
+
+    /* A classic log has neither */
+    check_exit("sl Application /l:3", ERROR_INVALID_PARAMETER);
+
+    snprintf(args, sizeof(args), "sl %s /l:0 /k:0", channel);
+    check_exit(args, 0);
+    snprintf(args, sizeof(args), "gl %s", channel);
+    output = run_wevtutil(args, &code, &length);
+    ok(output && !strstr(output, "level:") && !strstr(output, "keywords:"), "gl still shows level or keywords: %s\n",
+       output ? output : "(none)");
+    free_output(output);
+}
+
 START_TEST(wevtutil)
 {
     test_usage();
@@ -485,4 +536,5 @@ START_TEST(wevtutil)
     test_query_events();
     test_export();
     test_set_config();
+    test_set_level_keywords();
 }

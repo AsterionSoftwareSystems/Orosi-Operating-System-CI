@@ -517,7 +517,7 @@ ApphelpValidateData(
             if (LocalImageName.Length && LocalImageName.Buffer)
             {
                 ProbeForRead(LocalImageName.Buffer,
-                             LocalImageName.Length * sizeof(WCHAR),
+                             LocalImageName.Length,
                              1);
                 ApphelpDuplicateUnicodeString(ImageName, &LocalImageName);
                 Status = STATUS_SUCCESS;

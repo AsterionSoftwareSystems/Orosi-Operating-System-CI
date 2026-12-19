@@ -222,9 +222,56 @@ TestAsFilteredUser(VOID)
     CloseHandle(hToken);
 }
 
+/* A CustomSD written while the service runs is the one the next open is checked against */
+static VOID
+TestCustomSdIsLive(VOID)
+{
+    static const WCHAR Key[] = L"SYSTEM\\CurrentControlSet\\Services\\EventLog\\Application";
+    static const WCHAR AdminsOnly[] = L"O:BAG:SYD:(A;;0xf0007;;;SY)(A;;0x7;;;BA)";
+    WCHAR Old[1024];
+    DWORD Size = sizeof(Old), Error;
+    HKEY hKey;
+    HANDLE hToken, hLog;
+
+    if (!InAlias(DOMAIN_ALIAS_RID_ADMINS) ||
+        RegOpenKeyExW(HKEY_LOCAL_MACHINE, Key, 0, KEY_QUERY_VALUE | KEY_SET_VALUE, &hKey) != ERROR_SUCCESS)
+    {
+        skip("Cannot edit the Application log's CustomSD\n");
+        return;
+    }
+    if (RegQueryValueExW(hKey, L"CustomSD", NULL, NULL, (LPBYTE)Old, &Size) != ERROR_SUCCESS ||
+        RegSetValueExW(hKey, L"CustomSD", 0, REG_SZ, (const BYTE *)AdminsOnly, sizeof(AdminsOnly)) != ERROR_SUCCESS)
+    {
+        skip("No CustomSD to edit\n");
+        RegCloseKey(hKey);
+        return;
+    }
+
+    hToken = CreateFilteredToken();
+    if (hToken && ImpersonateLoggedOnUser(hToken))
+    {
+        SetLastError(0xdeadbeef);
+        hLog = OpenEventLogW(NULL, L"Application");
+        Error = GetLastError();
+        ok(hLog == NULL, "OpenEventLogW(Application) as a standard user after CustomSD became admin-only succeeded\n");
+        ok(Error == ERROR_ACCESS_DENIED, "OpenEventLogW error %lu, expected ERROR_ACCESS_DENIED\n", Error);
+        if (hLog != NULL)
+            CloseEventLog(hLog);
+        RevertToSelf();
+    }
+    else
+        skip("No standard user token: %lu\n", GetLastError());
+    if (hToken)
+        CloseHandle(hToken);
+
+    RegSetValueExW(hKey, L"CustomSD", 0, REG_SZ, (const BYTE *)Old, Size);
+    RegCloseKey(hKey);
+}
+
 START_TEST(EventLogSecurity)
 {
     TestAsAdministrator();
     TestClearBackupOwner();
     TestAsFilteredUser();
+    TestCustomSdIsLive();
 }

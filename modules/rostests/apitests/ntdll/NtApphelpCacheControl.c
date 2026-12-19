@@ -19,7 +19,9 @@ enum ServiceCommands
 static NTSTATUS (NTAPI *pNtApphelpCacheControl)(APPHELPCACHESERVICECLASS, PAPPHELP_CACHE_SERVICE_LOOKUP);
 
 /* Modifying the cache needs the TCB privilege or an administrator; plain lookups
-   stay open to any caller. The expectations below follow the caller\s rights. */
+   stay open to any caller. The expectations below follow the caller\s rights.
+   "Administrator" means an enabled membership: a filtered (non-elevated)
+   admin token has the group deny-only and fails closed, as the kernel checks. */
 static BOOLEAN CurrentProcessMayModifyCache(VOID)
 {
     SID_IDENTIFIER_AUTHORITY NtAuthority = { SECURITY_NT_AUTHORITY };

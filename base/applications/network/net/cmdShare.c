@@ -243,6 +243,12 @@ INT
 ReportStatus(
     NET_API_STATUS Status)
 {
+    if (Status == 3952)
+    {
+        PrintMessageStringV(3952, L"/GRANT");
+        return 2;
+    }
+
     if (Status != NERR_Success)
     {
         PrintErrorMessage(Status);

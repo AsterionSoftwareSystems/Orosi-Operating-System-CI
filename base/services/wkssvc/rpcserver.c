@@ -961,8 +961,15 @@ NetrUseAdd(
     LPUSE_INFO InfoStruct,
     unsigned long *ErrorParameter)
 {
-    UNIMPLEMENTED;
-    return 0;
+    DWORD dwError = RpcImpersonateClient(NULL);
+
+    if (dwError != NERR_Success)
+        return dwError;
+
+    dwError = UseAdd(Level, InfoStruct, ErrorParameter);
+
+    RpcRevertToSelf();
+    return dwError;
 }
 
 
@@ -975,8 +982,15 @@ NetrUseGetInfo(
     unsigned long Level,
     LPUSE_INFO InfoStruct)
 {
-    UNIMPLEMENTED;
-    return 0;
+    DWORD dwError = RpcImpersonateClient(NULL);
+
+    if (dwError != NERR_Success)
+        return dwError;
+
+    dwError = UseGetInfo(UseName, Level, InfoStruct);
+
+    RpcRevertToSelf();
+    return dwError;
 }
 
 
@@ -988,8 +1002,15 @@ NetrUseDel(
     wchar_t *UseName,
     unsigned long ForceLevel)
 {
-    UNIMPLEMENTED;
-    return 0;
+    DWORD dwError = RpcImpersonateClient(NULL);
+
+    if (dwError != NERR_Success)
+        return dwError;
+
+    dwError = UseDel(UseName, ForceLevel);
+
+    RpcRevertToSelf();
+    return dwError;
 }
 
 
@@ -1003,8 +1024,15 @@ NetrUseEnum(
     unsigned long *TotalEntries,
     unsigned long *ResumeHandle)
 {
-    UNIMPLEMENTED;
-    return 0;
+    DWORD dwError = RpcImpersonateClient(NULL);
+
+    if (dwError != NERR_Success)
+        return dwError;
+
+    dwError = UseEnum(InfoStruct, PreferredMaximumLength, TotalEntries, ResumeHandle);
+
+    RpcRevertToSelf();
+    return dwError;
 }
 
 

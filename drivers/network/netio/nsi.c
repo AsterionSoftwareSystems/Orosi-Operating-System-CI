@@ -230,17 +230,37 @@ NsiCsqCompleteCanceledIrp(
     IoCompleteRequest(Irp, IO_NO_INCREMENT);
 }
 
+/* How many change requests are queued now: a change completes these and no request queued after it */
+static ULONG
+NsiCountPendingIrps(
+    _In_ PNSI_PROVIDER Provider)
+{
+    PLIST_ENTRY Entry;
+    KIRQL OldIrql;
+    ULONG Count = 0;
+
+    KeAcquireSpinLock(&Provider->PendingLock, &OldIrql);
+    for (Entry = Provider->PendingIrps.Flink; Entry != &Provider->PendingIrps; Entry = Entry->Flink)
+        Count++;
+    KeReleaseSpinLock(&Provider->PendingLock, OldIrql);
+    return Count;
+}
+
+/* Completes at most Limit queued requests. A consumer that queues its next request from its
+ * completion routine would otherwise be completed again by the same call, without end. */
 static VOID
 NsiDrainPendingIrps(
     _In_ PNSI_PROVIDER Provider,
     _In_opt_ PFILE_OBJECT FileObject,
     _In_ NTSTATUS Status,
-    _In_ ULONG_PTR Information)
+    _In_ ULONG_PTR Information,
+    _In_ ULONG Limit)
 {
     PIRP Irp;
 
-    while ((Irp = IoCsqRemoveNextIrp(&Provider->Csq, FileObject)) != NULL)
+    while (Limit != 0 && (Irp = IoCsqRemoveNextIrp(&Provider->Csq, FileObject)) != NULL)
     {
+        Limit--;
         Irp->IoStatus.Status = Status;
         Irp->IoStatus.Information = Information;
         IoCompleteRequest(Irp, IO_NETWORK_INCREMENT);
@@ -319,7 +339,7 @@ NsiDeregisterProvider(
 
     NsiDereferenceProvider(Provider);
     KeWaitForSingleObject(&Provider->Released, Executive, KernelMode, FALSE, NULL);
-    NsiDrainPendingIrps(Provider, NULL, STATUS_CANCELLED, 0);
+    NsiDrainPendingIrps(Provider, NULL, STATUS_CANCELLED, 0, MAXULONG);
 
     /* Do not free the provider. The CSQ library contract is that the queue object
      * outlives every IRP ever queued on it: a cancel routine reaches the embedded Csq
@@ -347,7 +367,7 @@ NsiNotifyChange(
     if (!NsiReferenceRegisteredProvider(Provider))
         return;
     /* The request has no output: the completion itself is the news */
-    NsiDrainPendingIrps(Provider, NULL, STATUS_SUCCESS, 0);
+    NsiDrainPendingIrps(Provider, NULL, STATUS_SUCCESS, 0, NsiCountPendingIrps(Provider));
     NsiDereferenceProvider(Provider);
 }
 

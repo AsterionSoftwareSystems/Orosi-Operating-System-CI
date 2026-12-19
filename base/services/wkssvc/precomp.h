@@ -39,6 +39,32 @@ extern ULONG LsaAuthenticationPackage;
 extern WKSTA_INFO_502 WkstaInfo502;
 
 
+/* use.c */
+
+DWORD
+UseAdd(
+    DWORD Level,
+    LPUSE_INFO InfoStruct,
+    PDWORD pParmError);
+
+DWORD
+UseGetInfo(
+    PCWSTR pszUseName,
+    DWORD Level,
+    LPUSE_INFO InfoStruct);
+
+DWORD
+UseDel(
+    PCWSTR pszUseName,
+    DWORD ForceLevel);
+
+DWORD
+UseEnum(
+    LPUSE_ENUM_STRUCT InfoStruct,
+    DWORD PreferredMaximumLength,
+    PDWORD pTotalEntries,
+    PDWORD pResumeHandle);
+
 /* domain.c */
 
 NET_API_STATUS

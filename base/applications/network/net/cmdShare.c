@@ -252,6 +252,161 @@ ReportStatus(
     return 0;
 }
 
+#define MAX_GRANTS 32
+
+#define SHARE_MASK_READ     0x001200A9
+#define SHARE_MASK_CHANGE   0x001301BF
+#define SHARE_MASK_FULL     0x001F01FF
+
+/* A /grant:account,permission value; the permission is READ, CHANGE or FULL */
+static
+BOOL
+ParseGrant(
+    PCWSTR pszGrant,
+    PWSTR pszAccount,
+    DWORD cchAccount,
+    PDWORD pdwMask)
+{
+    PCWSTR pComma = wcsrchr(pszGrant, L',');
+    SIZE_T cch;
+
+    if (pComma == NULL || pComma == pszGrant)
+        return FALSE;
+
+    cch = (SIZE_T)(pComma - pszGrant);
+    if (cch >= cchAccount)
+        return FALSE;
+
+    if (_wcsicmp(pComma + 1, L"READ") == 0)
+        *pdwMask = SHARE_MASK_READ;
+    else if (_wcsicmp(pComma + 1, L"CHANGE") == 0)
+        *pdwMask = SHARE_MASK_CHANGE;
+    else if (_wcsicmp(pComma + 1, L"FULL") == 0)
+        *pdwMask = SHARE_MASK_FULL;
+    else
+        return FALSE;
+
+    CopyMemory(pszAccount, pszGrant, cch * sizeof(WCHAR));
+    pszAccount[cch] = UNICODE_NULL;
+    return TRUE;
+}
+
+/*
+ * Builds the share's security descriptor from the /grant values. Returns NERR_Success, 3952 for a
+ * malformed value, or the error of the account lookup (1332 for an unknown account).
+ */
+static
+DWORD
+BuildShareSd(
+    PCWSTR *ppszGrants,
+    DWORD cGrants,
+    PSECURITY_DESCRIPTOR *ppSd,
+    PACL *ppAcl,
+    PSID *ppSids)
+{
+    PSECURITY_DESCRIPTOR pSd;
+    PACL pAcl = NULL;
+    DWORD i, dwMask, cbAcl = sizeof(ACL), cbSid, cbDomain, dwError = NERR_Success;
+    WCHAR szAccount[256], szDomain[256];
+    SID_NAME_USE Use;
+    DWORD adwMask[MAX_GRANTS];
+
+    *ppSd = NULL;
+    *ppAcl = NULL;
+
+    for (i = 0; i < cGrants; i++)
+    {
+        ppSids[i] = NULL;
+        if (!ParseGrant(ppszGrants[i], szAccount, ARRAYSIZE(szAccount), &dwMask))
+            dwError = 3952;
+        else
+            adwMask[i] = dwMask;
+        if (dwError != NERR_Success)
+            goto fail;
+    }
+
+    for (i = 0; i < cGrants; i++)
+    {
+        ParseGrant(ppszGrants[i], szAccount, ARRAYSIZE(szAccount), &dwMask);
+        cbSid = 0;
+        cbDomain = ARRAYSIZE(szDomain);
+        LookupAccountNameW(NULL, szAccount, NULL, &cbSid, szDomain, &cbDomain, &Use);
+        if (cbSid == 0)
+        {
+            dwError = GetLastError();
+            goto fail;
+        }
+
+        ppSids[i] = HeapAlloc(GetProcessHeap(), 0, cbSid);
+        if (ppSids[i] == NULL)
+        {
+            dwError = ERROR_NOT_ENOUGH_MEMORY;
+            goto fail;
+        }
+
+        cbDomain = ARRAYSIZE(szDomain);
+        if (!LookupAccountNameW(NULL, szAccount, ppSids[i], &cbSid, szDomain, &cbDomain, &Use))
+        {
+            dwError = GetLastError();
+            goto fail;
+        }
+
+        cbAcl += sizeof(ACCESS_ALLOWED_ACE) - sizeof(DWORD) + GetLengthSid(ppSids[i]);
+    }
+
+    pSd = HeapAlloc(GetProcessHeap(), 0, SECURITY_DESCRIPTOR_MIN_LENGTH);
+    pAcl = HeapAlloc(GetProcessHeap(), 0, (cbAcl + 3) & ~3);
+    if (pSd == NULL || pAcl == NULL)
+    {
+        if (pSd != NULL)
+            HeapFree(GetProcessHeap(), 0, pSd);
+        dwError = ERROR_NOT_ENOUGH_MEMORY;
+        goto fail;
+    }
+
+    if (!InitializeSecurityDescriptor(pSd, SECURITY_DESCRIPTOR_REVISION) ||
+        !InitializeAcl(pAcl, (cbAcl + 3) & ~3, ACL_REVISION))
+    {
+        dwError = GetLastError();
+        HeapFree(GetProcessHeap(), 0, pSd);
+        goto fail;
+    }
+
+    for (i = 0; i < cGrants; i++)
+    {
+        if (!AddAccessAllowedAce(pAcl, ACL_REVISION, adwMask[i], ppSids[i]))
+        {
+            dwError = GetLastError();
+            HeapFree(GetProcessHeap(), 0, pSd);
+            goto fail;
+        }
+    }
+
+    if (!SetSecurityDescriptorDacl(pSd, TRUE, pAcl, FALSE))
+    {
+        dwError = GetLastError();
+        HeapFree(GetProcessHeap(), 0, pSd);
+        goto fail;
+    }
+
+    *ppSd = pSd;
+    *ppAcl = pAcl;
+    return NERR_Success;
+
+fail:
+    if (pAcl != NULL)
+        HeapFree(GetProcessHeap(), 0, pAcl);
+    for (i = 0; i < cGrants; i++)
+    {
+        if (ppSids[i] != NULL)
+        {
+            HeapFree(GetProcessHeap(), 0, ppSids[i]);
+            ppSids[i] = NULL;
+        }
+    }
+    return dwError;
+}
+
 INT
 cmdShare(
     INT argc,
@@ -265,6 +420,8 @@ cmdShare(
     PWSTR ptr;
     BOOL bDelete = FALSE, bUsers = FALSE, bRemark = FALSE;
     DWORD dwCache = (DWORD)-1;
+    PCWSTR apszGrants[MAX_GRANTS];
+    DWORD cGrants = 0;
     INT i, result = 0;
     NET_API_STATUS Status;
 
@@ -323,6 +480,11 @@ cmdShare(
         {
             dwMaxUses = (DWORD)-1;
             bUsers = TRUE;
+        }
+        else if (_wcsnicmp(argv[i], L"/grant:", 7) == 0)
+        {
+            if (cGrants < MAX_GRANTS)
+                apszGrants[cGrants++] = &argv[i][7];
         }
         else if (_wcsnicmp(argv[i], L"/cache:", 7) == 0)
         {
@@ -400,16 +562,47 @@ cmdShare(
     }
     else if (pszShareName != NULL && pszSharePath != NULL)
     {
-        ZeroMemory(&ShareInfo, sizeof(SHARE_INFO_2));
-        ShareInfo.shi2_netname = pszShareName;
-        ShareInfo.shi2_path = pszSharePath;
-        ShareInfo.shi2_remark = pszRemark;
-        ShareInfo.shi2_max_uses = dwMaxUses;
+        if (cGrants != 0)
+        {
+            PSECURITY_DESCRIPTOR pSd = NULL;
+            PACL pAcl = NULL;
+            PSID apSids[MAX_GRANTS];
+            SHARE_INFO_502 Info502;
+            DWORD k;
 
-        Status = NetShareAdd(NULL,
-                             2,
-                             (LPBYTE)&ShareInfo,
-                             NULL);
+            ZeroMemory(apSids, sizeof(apSids));
+            Status = BuildShareSd(apszGrants, cGrants, &pSd, &pAcl, apSids);
+            if (Status == NERR_Success)
+            {
+                ZeroMemory(&Info502, sizeof(Info502));
+                Info502.shi502_netname = pszShareName;
+                Info502.shi502_type = STYPE_DISKTREE;
+                Info502.shi502_remark = pszRemark;
+                Info502.shi502_max_uses = dwMaxUses;
+                Info502.shi502_path = pszSharePath;
+                Info502.shi502_security_descriptor = pSd;
+
+                Status = NetShareAdd(NULL, 502, (LPBYTE)&Info502, NULL);
+
+                for (k = 0; k < cGrants; k++)
+                    HeapFree(GetProcessHeap(), 0, apSids[k]);
+                HeapFree(GetProcessHeap(), 0, pAcl);
+                HeapFree(GetProcessHeap(), 0, pSd);
+            }
+        }
+        else
+        {
+            ZeroMemory(&ShareInfo, sizeof(SHARE_INFO_2));
+            ShareInfo.shi2_netname = pszShareName;
+            ShareInfo.shi2_path = pszSharePath;
+            ShareInfo.shi2_remark = pszRemark;
+            ShareInfo.shi2_max_uses = dwMaxUses;
+
+            Status = NetShareAdd(NULL,
+                                 2,
+                                 (LPBYTE)&ShareInfo,
+                                 NULL);
+        }
         if (Status == NERR_Success && dwCache != (DWORD)-1)
         {
             NET_SHARE_INFO_1005 Info = { dwCache };

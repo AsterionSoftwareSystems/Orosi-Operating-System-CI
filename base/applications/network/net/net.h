@@ -82,6 +82,15 @@ OpenServiceByAnyName(
     DWORD dwDesiredAccess);
 
 VOID
+NetSvcDisplayName(SC_HANDLE hService, PCWSTR pszFallback, PWSTR pszOut, DWORD cchOut);
+
+INT
+NetSvcError(DWORD dwError, PCWSTR pszDisplay);
+
+BOOL
+NetSvcWaitState(SC_HANDLE hService, DWORD dwWanted, DWORD dwMsg, PCWSTR pszDisplay, PDWORD pdwError);
+
+VOID
 PrintNetMessage(
     DWORD dwMessage);
 

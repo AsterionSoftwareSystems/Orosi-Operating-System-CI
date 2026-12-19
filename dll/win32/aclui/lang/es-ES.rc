@@ -80,6 +80,20 @@ BEGIN
     AUTOCHECKBOX "Ree&mplazar todas las entradas de permisos de objetos secundarios por entradas de permisos heredables de este objeto", IDC_ADV_RESETTREE, 6, 184, 388, 10
 END
 
+IDD_ADV_AUDITING DIALOGEX 0, 0, 400, 200
+STYLE DS_SHELLFONT | DS_CONTROL | WS_CHILD
+FONT 8, "MS Shell Dlg", 0, 0, 0x0
+BEGIN
+    LTEXT "Para obtener información adicional, haga doble clic en una entrada de auditoría. Para modificar una entrada de auditoría, selecciónela y haga clic en Editar (si está disponible).", IDC_ADV_INFO, 6, 6, 388, 16
+    LTEXT "Entradas de auditoría:", IDC_ADV_ENTRIESLABEL, 6, 26, 200, 8
+    CONTROL "", IDC_ADV_LIST, "SysListView32", LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | WS_BORDER | WS_TABSTOP, 6, 36, 388, 104
+    PUSHBUTTON "&Agregar", IDC_ADV_ADD, 6, 144, 56, 14
+    PUSHBUTTON "&Quitar", IDC_ADV_REMOVE, 66, 144, 56, 14
+    PUSHBUTTON "&Ver", IDC_ADV_EDIT, 126, 144, 56, 14
+    PUSHBUTTON "Deshabilitar &herencia", IDC_ADV_INHERITANCE, 6, 164, 96, 14
+    AUTOCHECKBOX "Reem&plazar todas las entradas de auditoría de los objetos secundarios por entradas de auditoría heredables de este objeto", IDC_ADV_RESETTREE, 6, 184, 388, 10
+END
+
 IDD_ADV_STUB DIALOGEX 0, 0, 400, 200
 STYLE DS_SHELLFONT | DS_CONTROL | WS_CHILD
 FONT 8, "MS Shell Dlg", 0, 0, 0x0
@@ -148,6 +162,18 @@ BEGIN
     PUSHBUTTON "Cancelar", IDCANCEL, 210, 114, 50, 14
 END
 
+IDD_ADV_AUDIT_BLOCK DIALOGEX 0, 0, 270, 132
+STYLE DS_SHELLFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Bloquear herencia"
+FONT 8, "MS Shell Dlg", 0, 0, 0x0
+BEGIN
+    ICON "", IDC_BLOCK_ICON, 10, 8, 20, 20
+    LTEXT "¿Qué desea hacer con las entradas de auditoría heredadas actuales?\n\nEstá a punto de bloquear la herencia en este objeto, lo que significa que las entradas de auditoría heredables ya no se propagarán a este objeto.", -1, 36, 8, 224, 44
+    PUSHBUTTON "&Convertir y agregar las entradas de auditoría heredadas como entradas de auditoría explícitas en este objeto.", IDC_BLOCK_CONVERT, 10, 56, 250, 24, BS_LEFT | BS_MULTILINE
+    PUSHBUTTON "&Quitar todas las entradas de auditoría heredadas de este objeto.", IDC_BLOCK_REMOVE, 10, 84, 250, 24, BS_LEFT | BS_MULTILINE
+    PUSHBUTTON "Cancelar", IDCANCEL, 210, 114, 50, 14
+END
+
 STRINGTABLE
 BEGIN
     IDS_ADV_CAPTION "Configuración de seguridad avanzada para %1"
@@ -166,7 +192,7 @@ BEGIN
     IDS_ADV_ENABLE_INHERIT "Habilitar &herencia"
     IDS_ADV_EDIT "&Editar"
     IDS_ADV_VIEW "&Ver"
-    IDS_ADV_AUDIT_STUB "Esta versión del editor no muestra las entradas de auditoría."
+    IDS_ADV_AUDIT_STUB "Debe ser administrador o tener los privilegios adecuados para ver las propiedades de auditoría de este objeto."
     IDS_ADV_EFFECTIVE_STUB "Esta versión del editor no muestra el acceso efectivo."
     IDS_ADV_ENTRY_CAPTION "Entrada de permiso para %1"
     IDS_ADV_SHOW_ADVANCED "<a>Mostrar permisos avanzados</a>"
@@ -177,6 +203,12 @@ BEGIN
     IDS_ADV_OWNER_FAILED "No se pudo cambiar el propietario.\n\n%1"
     IDS_ADV_CLOSE "Cerrar"
     IDS_ADV_RESET_CONFIRM "Esto reemplazará los permisos definidos explícitamente en todos los descendientes de este objeto por permisos heredables de %1.\n\n¿Desea continuar?"
+    IDS_ADV_AUDIT_SUCCESS "Correcto"
+    IDS_ADV_AUDIT_FAIL "Error"
+    IDS_ADV_AUDIT_ALL "Todo"
+    IDS_ADV_AUDIT_ENTRY_CAPTION "Entrada de auditoría para %1"
+    IDS_ADV_AUDIT_NOPROPAGATE "Aplicar es&tas configuraciones de auditoría solo a objetos o contenedores dentro de este contenedor"
+    IDS_ADV_AUDIT_RESET_CONFIRM "Esto reemplazará las entradas de auditoría definidas explícitamente en todos los descendientes de este objeto por entradas de auditoría heredables de %1.\n\n¿Desea continuar?"
     IDS_ADV_SECURITY_TITLE "Seguridad"
     IDS_ADV_RELOAD_FAILED "Los cambios se guardaron, pero no se pudieron volver a leer los permisos, así que se muestran como antes y ya no se pueden cambiar aquí. Cierre esta ventana y vuelva a abrirla.\n\n%1"
     IDS_EFF_COL_ACCESS "Acceso efectivo"

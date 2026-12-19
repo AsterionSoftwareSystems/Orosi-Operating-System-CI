@@ -219,6 +219,17 @@ ElfClientAccessCheck(PLOGFILE LogFile, ACCESS_MASK Desired, PACCESS_MASK Granted
     NTSTATUS Status = STATUS_ACCESS_DENIED;
 
     *Granted = 0;
+    /* sl /ca edits CustomSD while the service runs; the check reads the current value */
+    if (LogFile->LogName && !ElfIsSecurityLog(LogFile))
+    {
+        WCHAR Path[MAX_PATH], Sddl[1024];
+        DWORD Size = sizeof(Sddl);
+
+        StringCchPrintfW(Path, ARRAYSIZE(Path), L"SYSTEM\\CurrentControlSet\\Services\\EventLog\\%s", LogFile->LogName);
+        if (RegGetValueW(HKEY_LOCAL_MACHINE, Path, L"CustomSD", RRF_RT_REG_SZ, NULL, Sddl, &Size) == ERROR_SUCCESS &&
+            ConvertStringSecurityDescriptorToSecurityDescriptorW(Sddl, SDDL_REVISION_1, &Default, NULL))
+            Sd = Default;
+    }
     if (!Sd)
     {
         if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(ElfDefaultLogSecurity(LogFile->LogName),

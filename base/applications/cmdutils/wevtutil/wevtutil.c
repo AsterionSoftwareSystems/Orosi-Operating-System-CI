@@ -1038,7 +1038,7 @@ static DWORD LoadConfigFile(PCWSTR Path, PWSTR Name, SIZE_T Count)
     };
     static const struct { PCWSTR Attribute; OPTION_ID Id; } Channel[] =
     {
-        { L"enabled", OPT_ENABLED }, { L"isolation", OPT_ISOLATION }, { L"access", OPT_CHANNELACCESS },
+        { L"enabled", OPT_ENABLED }, { L"access", OPT_CHANNELACCESS },
     };
     PCWSTR Attributes, Text, SectionAttributes, Section;
     SIZE_T Length, SectionLength, i;

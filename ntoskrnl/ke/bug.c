@@ -1408,9 +1408,6 @@ KiCrashDrawFrame(VOID)
         return KiCrashTierSerialOnly;
     if (KiCrashProfile.Mode == KiCrashModeText)
         return KiCrashTierG3;
-    /* TODO: developer layout in KiCrashRenderFrame (parameters, incident); until then G3 shows the parameters */
-    if (KiCrashProfile.Mode == KiCrashModeDeveloper)
-        return KiCrashTierG3;
     if (!VidQueryCrashSurface(&VidSurface))
         return KiCrashTierG3;
 

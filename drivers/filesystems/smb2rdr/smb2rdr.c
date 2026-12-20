@@ -509,6 +509,8 @@ static NTSTATUS NTAPI Smb2CreateVNetRoot(IN OUT PMRX_CREATENETROOT_CONTEXT Conte
     PSMB2RDR_TREE_CONNECT_REQ req = NULL;
     PUCHAR cursor;
     ULONG serverBytes, shareBytes, total = 0, replyLen = 0;
+    PWCHAR shareBuffer;
+    UNICODE_STRING prefix;
     NTSTATUS status;
     SECURITY_CLIENT_CONTEXT client;
     BOOLEAN haveClient = FALSE;
@@ -519,9 +521,18 @@ static NTSTATUS NTAPI Smb2CreateVNetRoot(IN OUT PMRX_CREATENETROOT_CONTEXT Conte
         status = STATUS_NOT_SUPPORTED;
         goto done;
     }
-    /* "\server" + "\share" -> "server\share" */
+    /* "\server" + "\share" -> "server\share". RDBSS names the net root "\server\share", with the
+     * srv call name in front: the share is what follows it. */
     serverBytes = srvcall->pSrvCallName->Length - sizeof(WCHAR);
+    shareBuffer = netroot->pNetRootName->Buffer;
     shareBytes = netroot->pNetRootName->Length;
+    prefix.Length = prefix.MaximumLength = srvcall->pSrvCallName->Length;
+    prefix.Buffer = shareBuffer;
+    if (shareBytes > srvcall->pSrvCallName->Length && RtlEqualUnicodeString(srvcall->pSrvCallName, &prefix, TRUE))
+    {
+        shareBuffer += srvcall->pSrvCallName->Length / sizeof(WCHAR);
+        shareBytes -= srvcall->pSrvCallName->Length;
+    }
     if (srvcall->pSrvCallName->Length < 2 * sizeof(WCHAR) || shareBytes < 2 * sizeof(WCHAR) ||
         serverBytes + shareBytes > 2 * SMB2RDR_MAX_SERVER_NAME * sizeof(WCHAR))
     {
@@ -568,7 +579,7 @@ static NTSTATUS NTAPI Smb2CreateVNetRoot(IN OUT PMRX_CREATENETROOT_CONTEXT Conte
     cursor = (PUCHAR)(req + 1);
     RtlCopyMemory(cursor, srvcall->pSrvCallName->Buffer + 1, serverBytes);
     cursor += serverBytes;
-    RtlCopyMemory(cursor, netroot->pNetRootName->Buffer, shareBytes);
+    RtlCopyMemory(cursor, shareBuffer, shareBytes);
     cursor += shareBytes;
     if (creds.UserLength)
         RtlCopyMemory(cursor, creds.User, creds.UserLength);

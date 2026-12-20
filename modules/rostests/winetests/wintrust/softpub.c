@@ -1739,6 +1739,54 @@ static void test_wintrust_digest(void)
     }
 }
 
+#ifdef __REACTOS__
+/* Firefox verifies a finished download with WTD_STATEACTION_VERIFY and an
+ * hFile of NULL, and closes the state only when the verify succeeds. Then it
+ * renames the ".part" file to the final name. A signed file whose verify
+ * fails after it was opened must therefore not stay open. */
+static void test_verify_failure_releases_file(void)
+{
+    static GUID WVTPolicyGUID = WINTRUST_ACTION_GENERIC_VERIFY_V2;
+    WINTRUST_FILE_INFO file_info = { sizeof(file_info), 0 };
+    WINTRUST_DATA data = { sizeof(data), 0 };
+    WCHAR dir[MAX_PATH], path[MAX_PATH], moved[MAX_PATH + 8];
+    HANDLE file;
+    DWORD written;
+    LONG ret;
+    BOOL moved_ok;
+
+    GetTempPathW(MAX_PATH, dir);
+    GetTempFileNameW(dir, L"wvt", 0, path);
+    file = CreateFileW(path, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL);
+    ok(file != INVALID_HANDLE_VALUE, "CreateFileW failed: %lu\n", GetLastError());
+    if (file == INVALID_HANDLE_VALUE)
+        return;
+    WriteFile(file, SelfSignedFile32, sizeof(SelfSignedFile32), &written, NULL);
+    CloseHandle(file);
+
+    file_info.pcwszFilePath = path;
+    data.dwUIChoice = WTD_UI_NONE;
+    data.fdwRevocationChecks = WTD_REVOKE_NONE;
+    data.dwUnionChoice = WTD_CHOICE_FILE;
+    data.pFile = &file_info;
+    data.dwStateAction = WTD_STATEACTION_VERIFY;
+    data.dwProvFlags = WTD_CACHE_ONLY_URL_RETRIEVAL;
+    ret = WinVerifyTrust(NULL, &WVTPolicyGUID, &data);
+    ok(ret != S_OK, "a self-signed file must not verify\n");
+
+    /* The state is still held, as Firefox holds it. */
+    wsprintfW(moved, L"%s.mv", path);
+    moved_ok = MoveFileExW(path, moved, MOVEFILE_REPLACE_EXISTING);
+    ok(moved_ok, "the failed verify kept the file open: MoveFileExW error %lu\n", GetLastError());
+
+    data.dwStateAction = WTD_STATEACTION_CLOSE;
+    ret = WinVerifyTrust(NULL, &WVTPolicyGUID, &data);
+    ok(ret == S_OK, "WinVerifyTrust CLOSE failed: %08lx\n", ret);
+
+    DeleteFileW(moved_ok ? moved : path);
+}
+#endif
+
 static void test_get_known_usages(void)
 {
     BOOL ret;
@@ -1953,6 +2001,9 @@ START_TEST(softpub)
     test_sip_create_indirect_data();
     test_wintrust();
     test_wintrust_digest();
+#ifdef __REACTOS__
+    test_verify_failure_releases_file();
+#endif
     test_get_known_usages();
     test_multiple_signatures();
     test_pe_image_hash();

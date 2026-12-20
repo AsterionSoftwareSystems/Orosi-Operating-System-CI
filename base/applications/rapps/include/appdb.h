@@ -14,6 +14,8 @@ class CAppDB
 
     BOOL
     EnumerateFiles();
+    BOOL
+    SeedFromBundledCatalog();
 
     static CInstalledApplicationInfo *
     EnumerateRegistry(CAtlList<CAppInfo *> *List, LPCWSTR Name);
@@ -34,7 +36,7 @@ class CAppDB
     FindByPackageName(const CStringW &name) { return FindAvailableByPackageName(name); }
 
     VOID
-    UpdateAvailable();
+    UpdateAvailable(BOOL bOnline = FALSE);
     VOID
     UpdateInstalled();
     VOID

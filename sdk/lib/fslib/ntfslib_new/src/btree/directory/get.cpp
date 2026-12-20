@@ -54,10 +54,13 @@ AddKeyToBothDirInfo(_In_     PBTreeKey Key,
     if (ShortNameKey)
     {
         ShortNameData = GetFileName(ShortNameKey);
-        Info.ShortNameLength = (UCHAR)GetWStrLength(ShortNameData->NameLength);
-        RtlCopyMemory(Info.ShortName,
-                      ShortNameData->Name,
-                      GetWStrLength(ShortNameData->NameLength));
+        if (ShortNameData->NameLength <= RTL_NUMBER_OF(Info.ShortName))
+        {
+            Info.ShortNameLength = (UCHAR)GetWStrLength(ShortNameData->NameLength);
+            RtlCopyMemory(Info.ShortName,
+                          ShortNameData->Name,
+                          GetWStrLength(ShortNameData->NameLength));
+        }
     }
 
     Status = NtfsDirectoryStoreInfo(InformationClass,

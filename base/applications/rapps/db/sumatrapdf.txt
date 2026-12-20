@@ -1,0 +1,17 @@
+; Orosi Store catalog entry (UTF-8 here, UTF-16 in rappmgr2.cab). Downloads come from the vendor only.
+[Section]
+Name = SumatraPDF
+Version = 3.6.1
+License = GNU GPLv3
+LicenseType = 1
+Description = Small, fast reader for PDF, EPUB, MOBI, XPS, DjVu, CHM and comic book files.
+Category = 6
+URLSite = https://www.sumatrapdfreader.org/
+
+[Section.0a]
+Description = Lector pequeño y rápido de PDF, EPUB, MOBI, XPS, DjVu, CHM y cómics.
+
+[Section.amd64]
+URLDownload = https://www.sumatrapdfreader.org/dl/rel/3.6.1/SumatraPDF-3.6.1-64-install.exe
+SizeBytes = 11075960
+SHA1 = 64d30ed08e7875ce65b3355947c3c5377e1d1b76

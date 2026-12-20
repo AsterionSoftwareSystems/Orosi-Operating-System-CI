@@ -1,0 +1,17 @@
+; Orosi Store catalog entry (UTF-8 here, UTF-16 in rappmgr2.cab). Downloads come from the vendor only.
+[Section]
+Name = Python
+Version = 3.14.11
+License = PSF License
+LicenseType = 1
+Description = The Python programming language: interpreter, standard library, IDLE and pip.
+Category = 7
+URLSite = https://www.python.org/
+
+[Section.0a]
+Description = El lenguaje de programación Python: intérprete, biblioteca estándar, IDLE y pip.
+
+[Section.amd64]
+URLDownload = https://www.python.org/ftp/python/3.14.11/python-3.14.11-amd64.exe
+SizeBytes = 33396784
+SHA1 = 1f8bd4a76ffabdd9375c857926d063f8a6c48e57

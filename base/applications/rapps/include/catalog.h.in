@@ -1,0 +1,3 @@
+/* Generated from catalog.h.in at configure time: the online copy of the Orosi Store catalog (CMake OROSI_STORE_CATALOG_URL). */
+#pragma once
+#define APPLICATION_DATABASE_URL    L"@OROSI_STORE_CATALOG_URL@"

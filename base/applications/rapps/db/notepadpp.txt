@@ -1,0 +1,17 @@
+; Orosi Store catalog entry (UTF-8 here, UTF-16 in rappmgr2.cab). Downloads come from the vendor only.
+[Section]
+Name = Notepad++
+Version = 8.9.9.1
+License = GNU GPLv3
+LicenseType = 1
+Description = Source code and text editor with syntax highlighting, tabs and plugins.
+Category = 7
+URLSite = https://notepad-plus-plus.org/
+
+[Section.0a]
+Description = Editor de texto y código fuente con resaltado de sintaxis, pestañas y complementos.
+
+[Section.amd64]
+URLDownload = https://github.com/notepad-plus-plus/notepad-plus-plus/releases/download/v8.9.9.1/npp.8.9.9.1.Installer.x64.exe
+SizeBytes = 7048536
+SHA1 = 0591cbbce71dac34fac1e1e3d73273861493d105

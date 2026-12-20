@@ -1,0 +1,15 @@
+; Orosi Store catalog entry (UTF-8 here, UTF-16 in rappmgr2.cab). Downloads come from the vendor only.
+[Section]
+Name = Wine Mono
+Version = 11.3.0
+License = MIT, LGPL and MS-PL (Mono)
+LicenseType = 1
+Description = .NET Framework replacement (Mono) for programs that need .NET 4.x; one package serves 32-bit and 64-bit programs.
+Category = 14
+URLSite = https://wiki.winehq.org/Mono
+URLDownload = https://dl.winehq.org/wine/wine-mono/11.3.0/wine-mono-11.3.0-x86.msi
+SizeBytes = 83348992
+SHA1 = 27a794e4fd7e9372eef8ee5aa25625d4003d3b4d
+
+[Section.0a]
+Description = Sustituto de .NET Framework (Mono) para programas que necesitan .NET 4.x; un solo paquete sirve a programas de 32 y 64 bits.

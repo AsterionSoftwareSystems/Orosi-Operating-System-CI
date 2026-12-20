@@ -1,0 +1,17 @@
+; Orosi Store catalog entry (UTF-8 here, UTF-16 in rappmgr2.cab). Downloads come from the vendor only.
+[Section]
+Name = Git for Windows
+Version = 2.56.1.2
+License = GNU GPLv2
+LicenseType = 1
+Description = The Git version control system with Git Bash, Git GUI and shell integration.
+Category = 7
+URLSite = https://gitforwindows.org/
+
+[Section.0a]
+Description = El sistema de control de versiones Git con Git Bash, Git GUI e integración con el shell.
+
+[Section.amd64]
+URLDownload = https://github.com/git-for-windows/git/releases/download/v2.56.1.windows.2/Git-2.56.1.2-64-bit.exe
+SizeBytes = 75244576
+SHA1 = d5a3b10ae583a8bab81921751cb7d08d97f549cc

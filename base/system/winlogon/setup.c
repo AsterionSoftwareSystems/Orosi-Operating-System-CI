@@ -225,4 +225,16 @@ WlRunSetupAccountRetire(VOID)
     CloseHandle(ProcessInfo.hProcess);
 }
 
+/* Stale once setup is over: its only reader is syssetup IsUpgradeSession during the session. Caller gates on GetSetupType()==0. */
+VOID
+WlClearStaleUpgradeMarker(VOID)
+{
+    HKEY hKey;
+
+    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"SYSTEM\\Setup", 0, KEY_SET_VALUE, &hKey) != ERROR_SUCCESS)
+        return;
+    RegDeleteValueW(hKey, L"OrosiUpgradeSetupSession");
+    RegCloseKey(hKey);
+}
+
 /* EOF */

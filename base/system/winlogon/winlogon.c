@@ -524,7 +524,10 @@ WinMain(
      * it is unaffected by the per-user LUA token filter. Launcher only; it always
      * returns to the logon path, and does nothing unless msoobe left the marker. */
     if (SetupType == 0)
+    {
         WlRunSetupAccountRetire();
+        WlClearStaleUpgradeMarker();
+    }
 
 #if 0
     /* Connect to NetLogon service (lsass.exe) */

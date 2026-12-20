@@ -1,74 +1,304 @@
 /*
- * COPYRIGHT:       See COPYING in the top level directory
- * PROJECT:         ReactOS net command
- * FILE:            base/applications/network/net/cmdUse.c
- * PURPOSE:
+ * PROJECT:     net command
+ * LICENSE:     GPL-2.0-or-later (https://spdx.org/licenses/GPL-2.0-or-later)
+ * PURPOSE:     net use: list, show, add and delete network connections
  *
- * PROGRAMMERS:     Pierre Schweitzer
+ * Follows Windows 11 net.exe: the table and the "no entries" notice come from the workstation service
+ * (NetUseEnum), every failure is exit code 2 and a syntax error is exit code 1.
  */
 
 #include "net.h"
 
-static
-DWORD
-EnumerateConnections(LPCWSTR Local)
+#define USE_ERROR_EXIT  2
+#define USE_SYNTAX_EXIT 1
+
+typedef struct _USE_ARGS
 {
-    DWORD dRet;
-    HANDLE hEnum;
-    LPNETRESOURCE lpRes;
-    DWORD dSize = 0x1000;
-    DWORD dCount = -1;
-    LPNETRESOURCE lpCur;
+    BOOL Delete;
+    BOOL Home;
+    BOOL HavePersistent;
+    PCWSTR Positional[3];
+    INT PositionalCount;
+} USE_ARGS;
 
-    ConPrintf(StdOut, L"%s\t\t\t%s\t\t\t\t%s\n", L"Local", L"Remote", L"Provider");
-
-    dRet = WNetOpenEnum(RESOURCE_CONNECTED, RESOURCETYPE_DISK, 0, NULL, &hEnum);
-    if (dRet != WN_SUCCESS)
-    {
-        return 1;
-    }
-
-    lpRes = HeapAlloc(GetProcessHeap(), 0, dSize);
-    if (!lpRes)
-    {
-        WNetCloseEnum(hEnum);
-        return 1;
-    }
-
-    do
-    {
-        dSize = 0x1000;
-        dCount = -1;
-
-        memset(lpRes, 0, dSize);
-        dRet = WNetEnumResource(hEnum, &dCount, lpRes, &dSize);
-        if (dRet == WN_SUCCESS || dRet == WN_MORE_DATA)
-        {
-            lpCur = lpRes;
-            for (; dCount; dCount--)
-            {
-                if (!Local || _wcsicmp(lpCur->lpLocalName, Local) == 0)
-                {
-                    ConPrintf(StdOut, L"%s\t\t\t%s\t\t%s\n", lpCur->lpLocalName, lpCur->lpRemoteName, lpCur->lpProvider);
-                }
-
-                lpCur++;
-            }
-        }
-    } while (dRet != WN_NO_MORE_ENTRIES);
-
-    HeapFree(GetProcessHeap(), 0, lpRes);
-    WNetCloseEnum(hEnum);
-
-    return 0;
+static
+BOOL
+IsDriveName(PCWSTR psz)
+{
+    return psz[0] != L'\0' && psz[0] < 0x80 && iswalpha(psz[0]) && psz[1] == L':' && psz[2] == L'\0';
 }
 
 static
 BOOL
-ValidateDeviceName(PWSTR DevName)
+IsUncName(PCWSTR psz)
 {
-    /* Check for "X:" format */
-    return (DevName[0] && iswalpha(DevName[0]) && DevName[1] == L':' && !DevName[2]);
+    return psz[0] == L'\\' && psz[1] == L'\\' && psz[2] != L'\0';
+}
+
+static
+VOID
+PrintStatusName(DWORD dwStatus)
+{
+    DWORD dwMsg;
+
+    switch (dwStatus)
+    {
+        case 0:  dwMsg = 4715; break;   /* OK */
+        case 1:  dwMsg = 4717; break;   /* Paused */
+        case 2:  dwMsg = 4718; break;   /* Disconnected */
+        case 5:  dwMsg = 4721; break;   /* Reconnecting */
+        default: dwMsg = 4719; break;   /* Error */
+    }
+    PrintPaddedMessageString(dwMsg, 13);
+}
+
+/* The connections the workstation service knows; *ppInfo is NULL when there are none. */
+static
+DWORD
+EnumerateUses(
+    USE_INFO_1 **ppInfo,
+    PDWORD pdwCount)
+{
+    DWORD dwTotal = 0, dwResume = 0, dwError;
+
+    *ppInfo = NULL;
+    *pdwCount = 0;
+    dwError = NetUseEnum(NULL, 1, (LPBYTE *)ppInfo, MAX_PREFERRED_LENGTH, pdwCount, &dwTotal, &dwResume);
+    if (dwError == NERR_Success || dwError == ERROR_MORE_DATA)
+        return NERR_Success;
+    *ppInfo = NULL;
+    return dwError;
+}
+
+static
+INT
+ListUses(VOID)
+{
+    USE_INFO_1 *pInfo;
+    DWORD dwCount, dwError, i;
+
+    dwError = EnumerateUses(&pInfo, &dwCount);
+    if (dwError != NERR_Success)
+    {
+        PrintErrorMessage(dwError);
+        return USE_ERROR_EXIT;
+    }
+
+    PrintMessageString(3676);       /* New connections will be remembered. */
+    ConPuts(StdOut, L"\n");
+
+    if (dwCount == 0)
+    {
+        PrintMessageString(3683);   /* There are no entries in the list. */
+        ConPuts(StdOut, L"\n");
+        if (pInfo)
+            NetApiBufferFree(pInfo);
+        return 0;
+    }
+
+    PrintMessageString(4714);       /* Status       Local     Remote                    Network */
+    ConPuts(StdOut, L"\n");
+    PrintPadding(L'-', 79);
+    ConPuts(StdOut, L"\n");
+
+    for (i = 0; i < dwCount; i++)
+    {
+        PrintStatusName(pInfo[i].ui1_status);
+        ConPrintf(StdOut, L"%-10s%-26s", pInfo[i].ui1_local ? pInfo[i].ui1_local : L"",
+                  pInfo[i].ui1_remote ? pInfo[i].ui1_remote : L"");
+        ConPuts(StdOut, L"Microsoft Windows Network\n");
+    }
+    NetApiBufferFree(pInfo);
+
+    PrintErrorMessage(ERROR_SUCCESS);
+    return 0;
+}
+
+static
+INT
+ShowUse(PCWSTR pszName)
+{
+    USE_INFO_1 *pInfo = NULL;
+    DWORD dwError;
+
+    dwError = NetUseGetInfo(NULL, (LPWSTR)pszName, 1, (LPBYTE *)&pInfo);
+    if (dwError != NERR_Success)
+    {
+        PrintErrorMessage(dwError);
+        return USE_ERROR_EXIT;
+    }
+
+    PrintPaddedMessageString(4723, 18);     /* Local name */
+    ConPrintf(StdOut, L"%s\n", pInfo->ui1_local ? pInfo->ui1_local : L"");
+    PrintPaddedMessageString(4724, 18);     /* Remote name */
+    ConPrintf(StdOut, L"%s\n", pInfo->ui1_remote ? pInfo->ui1_remote : L"");
+    PrintPaddedMessageString(4725, 18);     /* Resource type */
+    PrintMessageString(4710);               /* Disk */
+    PrintPaddedMessageString(4722, 18);     /* Status */
+    PrintStatusName(pInfo->ui1_status);
+    ConPuts(StdOut, L"\n");
+    PrintPaddedMessageString(4726, 18);     /* # Opens */
+    ConPrintf(StdOut, L"%lu\n", pInfo->ui1_usecount);
+    PrintPaddedMessageString(4727, 18);     /* # Connections */
+    ConPrintf(StdOut, L"%lu\n", pInfo->ui1_refcount);
+    NetApiBufferFree(pInfo);
+
+    PrintErrorMessage(ERROR_SUCCESS);
+    return 0;
+}
+
+static
+INT
+DeleteUse(PCWSTR pszName)
+{
+    DWORD dwError = NetUseDel(NULL, (LPWSTR)pszName, USE_LOTS_OF_FORCE);
+
+    if (dwError != NERR_Success)
+    {
+        PrintErrorMessage(dwError);
+        return USE_ERROR_EXIT;
+    }
+
+    PrintErrorMessage(ERROR_SUCCESS);
+    return 0;
+}
+
+static
+INT
+DeleteAllUses(VOID)
+{
+    USE_INFO_1 *pInfo;
+    DWORD dwCount, dwError, i;
+    INT nResult = 0;
+
+    dwError = EnumerateUses(&pInfo, &dwCount);
+    if (dwError != NERR_Success)
+    {
+        PrintErrorMessage(dwError);
+        return USE_ERROR_EXIT;
+    }
+
+    if (dwCount == 0)
+    {
+        PrintMessageString(3683);   /* There are no entries in the list. */
+        ConPuts(StdOut, L"\n");
+        if (pInfo)
+            NetApiBufferFree(pInfo);
+        return 0;
+    }
+
+    for (i = 0; i < dwCount; i++)
+    {
+        dwError = NetUseDel(NULL, pInfo[i].ui1_local, USE_LOTS_OF_FORCE);
+        if (dwError != NERR_Success)
+        {
+            PrintErrorMessage(dwError);
+            nResult = USE_ERROR_EXIT;
+        }
+    }
+    NetApiBufferFree(pInfo);
+
+    if (nResult == 0)
+        PrintErrorMessage(ERROR_SUCCESS);
+    return nResult;
+}
+
+static
+INT
+AddUse(
+    PCWSTR pszLocal,
+    PCWSTR pszRemote,
+    PCWSTR pszPassword,
+    BOOL bPersist)
+{
+    NETRESOURCEW Net = { 0 };
+    WCHAR szAccess[MAX_PATH];
+    DWORD dwSize = ARRAYSIZE(szAccess), dwFlags = 0, dwError;
+
+    Net.dwType = RESOURCETYPE_DISK;
+    Net.lpLocalName = (pszLocal && pszLocal[0] != L'*') ? (LPWSTR)pszLocal : NULL;
+    Net.lpRemoteName = (LPWSTR)pszRemote;
+    Net.lpComment = L"";
+
+    dwError = WNetUseConnectionW(NULL, &Net, (LPWSTR)pszPassword, NULL,
+                                 CONNECT_REDIRECT | (bPersist ? CONNECT_UPDATE_PROFILE : 0),
+                                 szAccess, &dwSize, &dwFlags);
+    if (dwError != NO_ERROR)
+    {
+        PrintErrorMessage(dwError);
+        return USE_ERROR_EXIT;
+    }
+
+    if (pszLocal && pszLocal[0] == L'*' && dwFlags == CONNECT_LOCALDRIVE)
+        PrintMessageStringV(3919, pszRemote, szAccess);     /* Drive Z: is now connected to \\server\share. */
+    else
+        PrintErrorMessage(ERROR_SUCCESS);
+    return 0;
+}
+
+/* Split the command line: options are matched by name, whatever the case, and may come anywhere. */
+static
+INT
+ParseUseArgs(
+    INT argc,
+    WCHAR **argv,
+    USE_ARGS *pArgs,
+    PBOOL pbPersist)
+{
+    INT i;
+
+    ZeroMemory(pArgs, sizeof(*pArgs));
+    *pbPersist = FALSE;
+
+    for (i = 2; i < argc; i++)
+    {
+        PCWSTR psz = argv[i];
+
+        if (psz[0] != L'/')
+        {
+            if (pArgs->PositionalCount >= ARRAYSIZE(pArgs->Positional))
+                return PrintUnknownOption(psz, MSG_USE_SYNTAX);
+            pArgs->Positional[pArgs->PositionalCount++] = psz;
+        }
+        else if (_wcsicmp(psz, L"/DELETE") == 0 || _wcsicmp(psz, L"/D") == 0)
+        {
+            pArgs->Delete = TRUE;
+        }
+        else if (_wcsicmp(psz, L"/HOME") == 0)
+        {
+            pArgs->Home = TRUE;
+        }
+        else if (_wcsnicmp(psz, L"/PERSISTENT:", 12) == 0)
+        {
+            pArgs->HavePersistent = TRUE;
+            if (_wcsicmp(psz + 12, L"YES") == 0)
+            {
+                *pbPersist = TRUE;
+            }
+            else if (_wcsicmp(psz + 12, L"NO") != 0)
+            {
+                PrintNetErrorV(3952, L"/PERSISTENT");
+                return USE_ERROR_EXIT;
+            }
+        }
+        else if (_wcsicmp(psz, L"/Y") == 0 || _wcsicmp(psz, L"/N") == 0 || _wcsicmp(psz, L"/GLOBAL") == 0 ||
+                 _wcsicmp(psz, L"/SMARTCARD") == 0 || _wcsicmp(psz, L"/SAVECRED") == 0 ||
+                 _wcsicmp(psz, L"/REQUIREINTEGRITY") == 0 || _wcsicmp(psz, L"/REQUIREPRIVACY") == 0 ||
+                 _wcsicmp(psz, L"/WRITETHROUGH") == 0 || _wcsicmp(psz, L"/BLOCKNTLM") == 0 ||
+                 _wcsicmp(psz, L"/SKIPCERTCHECK") == 0 || _wcsnicmp(psz, L"/USER:", 6) == 0 ||
+                 _wcsnicmp(psz, L"/TCPPORT:", 9) == 0 || _wcsnicmp(psz, L"/QUICPORT:", 10) == 0 ||
+                 _wcsnicmp(psz, L"/RDMAPORT:", 10) == 0 || _wcsnicmp(psz, L"/TRANSPORT:", 11) == 0 ||
+                 _wcsnicmp(psz, L"/REQUESTCOMPRESSION:", 20) == 0)
+        {
+            /* Accepted; the SMB2 redirector has no use for them yet */
+        }
+        else
+        {
+            return PrintUnknownOption(psz, MSG_USE_SYNTAX);
+        }
+    }
+
+    return -1;
 }
 
 INT
@@ -76,139 +306,65 @@ cmdUse(
     INT argc,
     WCHAR **argv)
 {
-    DWORD Status, Delete;
+    USE_ARGS Args;
+    BOOL bPersist;
+    INT nResult;
+    PCWSTR pszFirst;
 
-    if (argc == 2)
-    {
-        Status = EnumerateConnections(NULL);
-        if (Status == NO_ERROR)
-            PrintErrorMessage(ERROR_SUCCESS);
-        else
-            PrintErrorMessage(Status);
+    nResult = ParseUseArgs(argc, argv, &Args, &bPersist);
+    if (nResult >= 0)
+        return nResult;
 
-        return 0;
-    }
-    else if (argc == 3)
+    if (Args.PositionalCount == 0)
     {
-        if (!ValidateDeviceName(argv[2]))
+        if (Args.Delete || Args.Home)
         {
-            PrintMessageStringV(3952, L"DeviceName");
-            return 1;
+            PrintCommandSyntax(MSG_USE_SYNTAX);
+            return USE_SYNTAX_EXIT;
         }
-
-        Status = EnumerateConnections(argv[2]);
-        if (Status == NO_ERROR)
-            PrintErrorMessage(ERROR_SUCCESS);
-        else
-            PrintErrorMessage(Status);
-
-        return 0;
+        return ListUses();
     }
 
-    Delete = 0;
-    if (_wcsicmp(argv[2], L"/DELETE") == 0)
+    pszFirst = Args.Positional[0];
+
+    if (Args.Delete)
     {
-        Delete = 3;
+        if (Args.PositionalCount != 1)
+        {
+            PrintCommandSyntax(MSG_USE_SYNTAX);
+            return USE_SYNTAX_EXIT;
+        }
+        if (_wcsicmp(pszFirst, L"*") == 0)
+            return DeleteAllUses();
+        if (!IsDriveName(pszFirst) && !IsUncName(pszFirst))
+        {
+            PrintErrorMessage(ERROR_BAD_NET_NAME);
+            return USE_ERROR_EXIT;
+        }
+        return DeleteUse(pszFirst);
     }
-    else
+
+    if (Args.PositionalCount == 1)
     {
-        if ((argv[2][0] != '*' && argv[2][1] != 0) &&
-            !ValidateDeviceName(argv[2]))
-        {
-            PrintMessageStringV(3952, L"DeviceName");
-            return 1;
-        }
+        if (IsDriveName(pszFirst))
+            return ShowUse(pszFirst);
+        if (IsUncName(pszFirst))
+            return AddUse(NULL, pszFirst, NULL, bPersist);
+        PrintErrorMessage(ERROR_BAD_NET_NAME);
+        return USE_ERROR_EXIT;
     }
 
-    if (_wcsicmp(argv[3], L"/DELETE") == 0)
+    /* device remote [password] */
+    if (!IsDriveName(pszFirst) && _wcsicmp(pszFirst, L"*") != 0)
     {
-        Delete = 2;
+        PrintNetErrorV(3952, L"DeviceName");
+        return USE_ERROR_EXIT;
     }
-
-    if (Delete != 0)
+    if (!IsUncName(Args.Positional[1]))
     {
-        if (!ValidateDeviceName(argv[Delete]) || argv[Delete][0] == L'*')
-        {
-            PrintMessageStringV(3952, L"DeviceName");
-            return 1;
-        }
-
-        Status = WNetCancelConnection2(argv[Delete], CONNECT_UPDATE_PROFILE, FALSE);
-        if (Status != NO_ERROR)
-            PrintErrorMessage(Status);
-
-        return Status;
+        PrintErrorMessage(ERROR_BAD_NET_NAME);
+        return USE_ERROR_EXIT;
     }
-    else
-    {
-        BOOL Persist = FALSE;
-        NETRESOURCE lpNet = { 0 };
-        WCHAR Access[256];
-        DWORD OutFlags = 0, Size = ARRAYSIZE(Access);
-        size_t Len;
 
-        Len = wcslen(argv[3]);
-        if (Len < 4)
-        {
-            PrintMessageStringV(3952, L"Name");
-            return 1;
-        }
-
-        if (argv[3][0] != L'\\' || argv[3][1] != L'\\')
-        {
-            PrintMessageStringV(3952, L"Name");
-            return 1;
-        }
-
-        if (argc > 4)
-        {
-            LPWSTR Cpy;
-            Len = wcslen(argv[4]);
-            if (Len > 12)
-            {
-                Cpy = HeapAlloc(GetProcessHeap(), 0, (Len + 1) * sizeof(WCHAR));
-                if (Cpy)
-                {
-                    size_t i;
-                    for (i = 0; i < Len; ++i)
-                        Cpy[i] = towupper(argv[4][i]);
-
-                    if (wcsstr(Cpy, L"/PERSISTENT:") == Cpy)
-                    {
-                        LPWSTR Arg = Cpy + 12;
-                        if (Len == 14 && Arg[0] == 'N' && Arg[1] == 'O')
-                        {
-                            Persist = FALSE;
-                        }
-                        else if (Len == 15 && Arg[0] == 'Y' && Arg[1] == 'E' && Arg[2] == 'S')
-                        {
-                            Persist = TRUE;
-                        }
-                        else
-                        {
-                            HeapFree(GetProcessHeap(), 0, Cpy);
-                            PrintMessageStringV(3952, L"Persistent");
-                            return 1;
-                        }
-                    }
-                    HeapFree(GetProcessHeap(), 0, Cpy);
-                }
-            }
-
-        }
-
-        lpNet.dwType = RESOURCETYPE_DISK;
-        lpNet.lpLocalName = (argv[2][0] != L'*') ? argv[2] : NULL;
-        lpNet.lpRemoteName = argv[3];
-        lpNet.lpComment = L"";
-        lpNet.lpProvider = NULL;
-
-        Status = WNetUseConnection(NULL, &lpNet, NULL, NULL, CONNECT_REDIRECT | (Persist ? CONNECT_UPDATE_PROFILE : 0), Access, &Size, &OutFlags);
-        if (argv[2][0] == L'*' && Status == NO_ERROR && OutFlags == CONNECT_LOCALDRIVE)
-            PrintMessageStringV(3919, argv[3], Access);
-        else if (Status != NO_ERROR)
-            PrintErrorMessage(Status);
-
-        return Status;
-    }
+    return AddUse(pszFirst, Args.Positional[1], Args.PositionalCount > 2 ? Args.Positional[2] : NULL, bPersist);
 }

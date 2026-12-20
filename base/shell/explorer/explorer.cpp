@@ -266,7 +266,38 @@ StartWithCommandLine(IN HINSTANCE hInstance)
     EXPLORER_CMDLINE_PARSE_RESULTS parseResults = { 0 };
 
     if (SHExplorerParseCmdLine(&parseResults))
-        b = SHCreateFromDesktop(&parseResults);
+    {
+        /* A file on the command line is opened with its associated program, as on Windows */
+        DWORD attributes = INVALID_FILE_ATTRIBUTES;
+        WCHAR szFile[MAX_PATH] = L"";
+
+        if (!(parseResults.dwFlags & SH_EXPLORER_CMDLINE_FLAG_SELECT))
+        {
+            /* an existing path is parsed to an ID list, any other text stays a string */
+            if (parseResults.pidlPath)
+                SHGetPathFromIDListW(parseResults.pidlPath, szFile);
+            else if ((parseResults.dwFlags & SH_EXPLORER_CMDLINE_FLAG_STRING) && parseResults.strPath)
+                StringCchCopyW(szFile, _countof(szFile), parseResults.strPath);
+            if (szFile[0])
+                attributes = GetFileAttributesW(szFile);
+        }
+
+        if (attributes != INVALID_FILE_ATTRIBUTES && !(attributes & FILE_ATTRIBUTE_DIRECTORY))
+        {
+            SHELLEXECUTEINFOW sei = { sizeof(sei) };
+            HRESULT hrInit = CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
+            sei.fMask = SEE_MASK_NOASYNC;
+            sei.lpFile = szFile;
+            sei.nShow = SW_SHOWNORMAL;
+            b = ShellExecuteExW(&sei);
+            if (SUCCEEDED(hrInit))
+                CoUninitialize();
+        }
+        else
+        {
+            b = SHCreateFromDesktop(&parseResults);
+        }
+    }
 
     if (parseResults.strPath)
         SHFree(parseResults.strPath);

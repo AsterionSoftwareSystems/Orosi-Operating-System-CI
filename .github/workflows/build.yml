@@ -55,7 +55,7 @@ jobs:
             arch: amd64
       fail-fast: false
     runs-on: ubuntu-24.04
-    timeout-minutes: 180
+    timeout-minutes: 240
     env:
       # LRM-RS special pool is the amd64 default (owner order 2026-11-14). ON unless an explicit opt-out.
       LRM_RS: ${{ (github.event_name == 'workflow_dispatch' && inputs.lrm_rs == 'off' && !inputs.force_panic) && 'OFF' || 'ON' }}
@@ -187,7 +187,7 @@ jobs:
         ninja -C ${{steps.configure.outputs.outdir}} submodules
 
     - name: Build images
-      timeout-minutes: 120
+      timeout-minutes: 200  # a cold ccache (new branch, image cache evicted) needs ~135 min; warm runs stay far below
       run: |
         . "$HOME/.local/opt/rosbe/rosbe-env.sh"
         ninja -C ${{steps.configure.outputs.outdir}} -j$(nproc) bootcd liberntimg liberntvhd -k0

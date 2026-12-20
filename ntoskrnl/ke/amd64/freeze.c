@@ -30,6 +30,7 @@
 /* INCLUDES *******************************************************************/
 
 #include <ntoskrnl.h>
+#include <drivers/serial/ns16550.h>
 #define NDEBUG
 #include <debug.h>
 
@@ -115,6 +116,37 @@ KiFreezeWaitExpired(KI_FREEZE_WAIT *Wait)
     return (Wait->Now - Wait->Start) / Wait->Frequency >= 10;
 }
 
+static volatile LONG KiFreezeFailureReported;
+
+static VOID
+KiReportFreezeFailure(BOOLEAN StopKnown)
+{
+    CHAR Line[96];
+    PUCHAR Port = KdComPortInUse;
+    ULONG Index, Spin;
+
+    if (Port == NULL)
+        return;
+
+    if (InterlockedCompareExchange(&KiFreezeFailureReported, TRUE, FALSE) != FALSE)
+        return;
+
+    if (StopKnown)
+        RtlStringCbPrintfA(Line, sizeof(Line), "\r\n*** STOP: 0x%08lX: processor freeze failed\r\n", (ULONG)KiBugCheckData[0]);
+    else
+        RtlStringCbCopyA(Line, sizeof(Line), "\r\n*** Processor freeze failed\r\n");
+
+    for (Index = 0; Line[Index] != ANSI_NULL; Index++)
+    {
+        for (Spin = 0; Spin < 100000; Spin++)
+        {
+            if (READ_PORT_UCHAR(Port + LINE_STATUS_REGISTER) & SERIAL_LSR_THRE)
+                break;
+        }
+        WRITE_PORT_UCHAR(Port + TRANSMIT_HOLDING_REGISTER, (UCHAR)Line[Index]);
+    }
+}
+
 static BOOLEAN
 KiFreezeWaitFailed(PKPRCB Prcb, KI_FREEZE_WAIT *Wait)
 {
@@ -128,6 +160,7 @@ KiFreezeWaitFailed(PKPRCB Prcb, KI_FREEZE_WAIT *Wait)
     }
 
     KiSetFreezeFailure();
+    KiReportFreezeFailure(KiIsBugCheckEntryOwner(Prcb));
     if (KiIsBugCheckEntryOwner(Prcb))
         return TRUE;
 
@@ -537,6 +570,7 @@ KxFreezeExecution(
             if (StopOwnerPending)
             {
                 KiSetFreezeFailure();
+                KiReportFreezeFailure(FALSE);
                 if (KiFreezeFailureRequiresReturn(CurrentPrcb))
                     return;
             }

@@ -72,6 +72,12 @@ InbvGetGopFrameBufferInfo(
     _Out_ PLOADER_PARAMETER_FRAMEBUFFER FrameBufferInfo
 );
 
+VOID
+NTAPI
+InbvSuppressScreenText(
+    _In_ BOOLEAN Suppress
+);
+
 BOOLEAN
 NTAPI
 InbvGetGopFrameBufferTransform(

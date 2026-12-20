@@ -27,6 +27,31 @@ VidSetVirtualFrameBuffer(
     return VirtualFrameBuffer == NULL ? STATUS_SUCCESS : STATUS_NOT_SUPPORTED;
 }
 
+BOOLEAN
+NTAPI
+VidQueryCrashSurface(
+    _Out_ PVID_CRASH_SURFACE Surface)
+{
+    RtlZeroMemory(Surface, sizeof(*Surface));
+    return FALSE;
+}
+
+VOID
+NTAPI
+VidFlushCrashSurface(
+    _In_opt_ PVOID Context,
+    _In_ ULONG Left,
+    _In_ ULONG Top,
+    _In_ ULONG Right,
+    _In_ ULONG Bottom)
+{
+    UNREFERENCED_PARAMETER(Context);
+    UNREFERENCED_PARAMETER(Left);
+    UNREFERENCED_PARAMETER(Top);
+    UNREFERENCED_PARAMETER(Right);
+    UNREFERENCED_PARAMETER(Bottom);
+}
+
 /* PRIVATE FUNCTIONS **********************************************************/
 
 static BOOLEAN

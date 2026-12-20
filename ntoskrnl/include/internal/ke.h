@@ -175,6 +175,29 @@ BOOLEAN KiClaimBugCheckEntry(PKPRCB Prcb);
 BOOLEAN KiIsBugCheckEntryOwner(PKPRCB Prcb);
 VOID KiSetFreezeFailure(VOID);
 BOOLEAN KiHasFreezeFailure(VOID);
+
+/* Bugcheck (crash screen) configuration, Phase I step S7 (ke/crashcfg.c). */
+#define CRASH_SCREEN_MODE_NORMAL    0
+#define CRASH_SCREEN_MODE_DEVELOPER 1
+#define CRASH_SCREEN_MODE_TEXT      2
+#define CRASH_SCREEN_STYLE_AUTO     0
+#define CRASH_SCREEN_STYLE_OROSI    1
+#define CRASH_SCREEN_STYLE_OBSIDIAN 2
+#define CRASH_SCREEN_STYLE_SERVER   3
+#define CRASH_SCREEN_LANG_EN        0
+#define CRASH_SCREEN_LANG_ES        1
+extern ULONG KiCrashScreenMode;
+extern ULONG KiCrashScreenStyle;
+extern ULONG KiCrashScreenLang;
+extern ULONG KiCrashDisplayParameters;
+extern ULONG KiCrashScreenStyleReg;
+extern ULONG KiCrashScreenLangReg;
+VOID NTAPI KeResolveCrashScreenConfig(VOID);
+struct _CR_RESOURCES;
+VOID NTAPI KiCacheCrashResources(_In_opt_ const struct _CR_RESOURCES *Resources);
+ULONG NTAPI KeGetCrashScreenMode(VOID);
+ULONG NTAPI KeGetCrashScreenStyle(VOID);
+ULONG NTAPI KeGetCrashScreenLang(VOID);
 extern PKPRCB KiProcessorBlock[];
 #ifdef KI_CORE_PARKING
 extern KSCHEDULER_SUBNODE KiNode0SubNode;

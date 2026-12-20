@@ -7,6 +7,7 @@
 
 #include <ntoskrnl.h>
 #include <internal/dump.h>
+#include <internal/crashscr.h>
 #include <ntdddisk.h>
 #include <ntddstor.h>
 #define NDEBUG
@@ -43,6 +44,7 @@
 static LONG KdpCrashDumpActive;
 static volatile NTSTATUS KdpCrashDumpInitializationStatus = STATUS_DEVICE_NOT_READY;
 static volatile PCSTR KdpCrashDumpInitializationStage = "initialization not started";
+static BOOLEAN KdpCrashDumpDisabledByPolicy;
 
 typedef struct _KDP_RAW_LOG_HEADER
 {
@@ -200,6 +202,14 @@ static VOID KdpDisplayCrashDumpProgress(_In_ ULONG Percent)
     CHAR ProgressText[64];
 
     Percent = min(Percent, 100);
+    if (Percent == 0)
+        KiCrashScreenProgress(KiCrashDumpPreparing, 0, STATUS_SUCCESS);
+    else if (Percent < 95)
+        KiCrashScreenProgress(KiCrashDumpWriting, Percent, STATUS_SUCCESS);
+    else if (Percent < 100)
+        KiCrashScreenProgress(KiCrashDumpFinalizing, Percent, STATUS_SUCCESS);
+    else
+        KiCrashScreenProgress(KiCrashDumpWrittenUnverified, Percent, STATUS_SUCCESS);
     RtlStringCbPrintfA(ProgressText, sizeof(ProgressText), "\rDumping memory to storage: %3lu%% complete", Percent);
     DbgPrint("%s", ProgressText);
     InbvDisplayString(ProgressText);
@@ -210,6 +220,8 @@ static VOID KdpDisplayCrashDumpFailure(_In_ NTSTATUS Status)
     CHAR FailureText[128];
     PCSTR Reason = KdpGetCrashDumpFailureReason(Status);
 
+    if (Status != STATUS_DEVICE_BUSY)
+        KiCrashScreenProgress(KiCrashDumpFailed, 0, Status);
     RtlStringCbPrintfA(FailureText, sizeof(FailureText), "\nMemory dump failed: %s (0x%08lx).\n", Reason, Status);
     DbgPrint("%s", FailureText);
     RtlStringCbPrintfA(FailureText, sizeof(FailureText), "\r\nMemory dump failed: %s (0x%08lx).\r\n", Reason, Status);
@@ -234,6 +246,7 @@ static VOID KdpDisplayCrashLogFailure(_In_ NTSTATUS Status)
     CHAR FailureText[128];
     PCSTR Reason = (Status == STATUS_NOT_FOUND) ? "no crash log data was available" : KdpGetCrashDumpFailureReason(Status);
 
+    KiCrashScreenProgress(KiCrashDumpWrittenUnverified, 100, Status);
     RtlStringCbPrintfA(FailureText, sizeof(FailureText), "\nCrash log failed: %s (0x%08lx); memory dump saved.\n", Reason, Status);
     DbgPrint("%s", FailureText);
     RtlStringCbPrintfA(FailureText, sizeof(FailureText), "\r\nCrash log failed: %s (0x%08lx).\r\nMemory dump was saved.\r\n", Reason, Status);
@@ -518,6 +531,7 @@ static NTSTATUS KdpAllocateCrashDumpCoreResources(VOID)
     if (KdpCrashDumpState.DumpType == (ULONG)DUMP_TYPE_INVALID)
     {
         DPRINT1("KD: Crash dumps disabled by CrashControl!CrashDumpEnabled\n");
+        KdpCrashDumpDisabledByPolicy = TRUE;
         return STATUS_NOT_SUPPORTED;
     }
 
@@ -1496,6 +1510,10 @@ NTSTATUS NTAPI KdpWriteCrashDump(VOID)
             InbvDisplayString("\r\nCrash log saved to lastboot.log on the boot volume.\r\n");
         else if (BootLogStatus != STATUS_NOT_FOUND)
             DbgPrint("KD: Boot log tail write failed with status 0x%08lx.\n", BootLogStatus);
+        if (KdpCrashDumpDisabledByPolicy)
+            KiCrashScreenProgress(KiCrashDumpDisabled, 0, Status);
+        else
+            KiCrashScreenProgress(NT_SUCCESS(BootLogStatus) ? KiCrashDumpNoTarget : KiCrashDumpNoTargetNoRecord, 0, Status);
         return Status;
     }
 
@@ -1778,6 +1796,7 @@ VOID NTAPI KdpPublishCrashDumpArtifacts(VOID)
 
 NTSTATUS NTAPI KdpWriteCrashDump(VOID)
 {
+    KiCrashScreenProgress(KiCrashDumpUnsupported, 0, STATUS_NOT_SUPPORTED);
     if (NT_SUCCESS(KdpWriteBootLogAtCrash(NULL, NULL)))
         InbvDisplayString("\r\nCrash log saved to lastboot.log on the boot volume.\r\n");
     return STATUS_NOT_SUPPORTED;

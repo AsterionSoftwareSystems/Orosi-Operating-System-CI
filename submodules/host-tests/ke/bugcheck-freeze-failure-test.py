@@ -73,6 +73,12 @@ static PKPRCB KeGetCurrentPrcb(void) { return Current; }
 static int KeGetCurrentIrql(void) { return 0; }
 static void HalHaltSystem(void) { longjmp(Jump, 1); }
 static void Disable(void) { Disabled++; }
+static int NestedEntries;
+static void KiHandleNestedBugCheck(ULONG c, ULONG_PTR p1, ULONG_PTR p2, ULONG_PTR p3, ULONG_PTR p4) {
+    (void)c; (void)p1; (void)p2; (void)p3; (void)p4;
+    NestedEntries++;
+    HalHaltSystem();
+}
 #define _disable() Disable()
 static BOOLEAN KiClaimBugCheckEntry(PKPRCB Prcb) { @CLAIM@ }
 static BOOLEAN KiIsBugCheckEntryOwner(PKPRCB Prcb) { @OWNER@ }

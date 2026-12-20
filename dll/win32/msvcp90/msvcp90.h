@@ -38,6 +38,42 @@ void __cdecl _invalid_parameter_noinfo(void);
 #ifdef __REACTOS__
 void __cdecl _invalid_parameter(const wchar_t *expr, const wchar_t *func, const wchar_t *file,
                                 unsigned int line, uintptr_t arg);
+#if _MSVCP_VER >= 140
+/* msvcp140 is built with the classic CRT headers but runs on ucrtbase: take the streams,
+ * MB_CUR_MAX and _scprintf from the ucrtbase entry points instead of msvcrt's data. */
+#include <stdarg.h>
+#include <ctype.h>
+#include <malloc.h>
+#ifndef alloca
+#define alloca _alloca
+#endif
+int __cdecl _callnewh(size_t);
+typedef unsigned int (__stdcall *_beginthreadex_start_routine_t)(void *);
+FILE * __cdecl __acrt_iob_func(unsigned int);
+#undef stdin
+#undef stdout
+#undef stderr
+#define stdin  (__acrt_iob_func(0))
+#define stdout (__acrt_iob_func(1))
+#define stderr (__acrt_iob_func(2))
+#undef ___mb_cur_max_func
+int __cdecl ___mb_cur_max_func(void);
+#undef MB_CUR_MAX
+#define MB_CUR_MAX (___mb_cur_max_func())
+int __cdecl __stdio_common_vsprintf(unsigned __int64, char *, size_t, const char *, _locale_t, va_list);
+static inline int msvcp_scprintf(const char *fmt, ...)
+{
+    va_list args;
+    int ret;
+
+    va_start(args, fmt);
+    ret = __stdio_common_vsprintf(2 /* _CRT_INTERNAL_PRINTF_STANDARD_SNPRINTF_BEHAVIOR */,
+                                  NULL, 0, fmt, NULL, args);
+    va_end(args);
+    return ret < 0 ? -1 : ret;
+}
+#define _scprintf msvcp_scprintf
+#endif
 #endif
 BOOL __cdecl __uncaught_exception(void);
 

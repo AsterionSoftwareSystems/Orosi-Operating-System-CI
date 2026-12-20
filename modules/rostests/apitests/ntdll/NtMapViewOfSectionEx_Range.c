@@ -124,7 +124,7 @@ TestNearNtdll(HANDLE Process)
     }
 
     Pivot = (ULONG_PTR)GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "NtMapViewOfSection");
-    Lowest = (Pivot - 0x7fff0000 + 0xffff) & ~(ULONG_PTR)0xffff;
+    Lowest = Pivot > 0x7fff0000 ? ((Pivot - 0x7fff0000 + 0xffff) & ~(ULONG_PTR)0xffff) : 0x10000;
     Highest = ((Pivot + 0x7fff0000) & ~(ULONG_PTR)0xffff) - 1;
     /* An upper bound past user space is invalid: clamp it as Firefox does when ntdll loads high */
     GetSystemInfo(&SystemInfo);

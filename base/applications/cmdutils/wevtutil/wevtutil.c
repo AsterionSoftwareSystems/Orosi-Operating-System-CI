@@ -1487,12 +1487,63 @@ static DWORD CmdClearLog(int ArgCount, PWSTR *Args)
     return ERROR_SUCCESS;
 }
 
+static DWORD CmdArchiveLog(int ArgCount, PWSTR *Args)
+{
+    static const BYTE Magic[4] = { 'M', 'T', 'A', 'F' };
+    PCWSTR Path = Args[0], Locale = OptionValues[OPT_LOCALE];
+    WCHAR Full[MAX_PATH], Base[MAX_PATH], Target[MAX_PATH * 2];
+    PWSTR Name = NULL, Dot;
+    DWORD Attributes, Version = 1, Written, Error = ERROR_SUCCESS;
+    LCID Lcid;
+    HANDLE File;
+
+    UNREFERENCED_PARAMETER(ArgCount);
+
+    if (!GetFullPathNameW(Path, ARRAYSIZE(Full), Full, &Name) || !Name)
+        return FailWith(IDS_ERR_ARCHIVE_LOG, Path, ERROR_FILE_NOT_FOUND);
+    Attributes = GetFileAttributesW(Full);
+    if (Attributes == INVALID_FILE_ATTRIBUTES || (Attributes & FILE_ATTRIBUTE_DIRECTORY))
+        return FailWith(IDS_ERR_ARCHIVE_LOG, Path, ERROR_FILE_NOT_FOUND);
+
+    /* no locale (or an empty one) means the console locale */
+    Lcid = (Locale && *Locale) ? LocaleNameToLCID(Locale, 0) : GetUserDefaultLCID();
+    if (!Lcid)
+        return FailWith(IDS_ERR_ARCHIVE_LOG, Path, ERROR_INVALID_PARAMETER);
+
+    StringCchCopyW(Base, ARRAYSIZE(Base), Name);
+    Dot = wcsrchr(Base, L'.');
+    if (Dot)
+        *Dot = UNICODE_NULL;
+    *Name = UNICODE_NULL; /* Full is now the directory of the log file, with its trailing backslash */
+
+    StringCchPrintfW(Target, ARRAYSIZE(Target), L"%lsLocaleMetaData", Full);
+    if (!CreateDirectoryW(Target, NULL) && GetLastError() != ERROR_ALREADY_EXISTS)
+        return FailWith(IDS_ERR_ARCHIVE_LOG, Path, GetLastError());
+
+    StringCchPrintfW(Target, ARRAYSIZE(Target), L"%lsLocaleMetaData\\%ls_%lu.MTA", Full, Base, (ULONG)Lcid);
+    File = CreateFileW(Target, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (File == INVALID_HANDLE_VALUE)
+        return FailWith(IDS_ERR_ARCHIVE_LOG, Path, GetLastError());
+
+    /* TODO: the publisher message tables are not embedded yet; the file carries the container header and the locale */
+    if (!WriteFile(File, Magic, sizeof(Magic), &Written, NULL) ||
+        !WriteFile(File, &Version, sizeof(Version), &Written, NULL) ||
+        !WriteFile(File, &Lcid, sizeof(DWORD), &Written, NULL))
+    {
+        Error = GetLastError();
+    }
+    CloseHandle(File);
+    if (Error)
+        return FailWith(IDS_ERR_ARCHIVE_LOG, Path, Error);
+    return ERROR_SUCCESS;
+}
+
 static DWORD CmdNotAvailable(int ArgCount, PWSTR *Args)
 {
     UNREFERENCED_PARAMETER(ArgCount);
     UNREFERENCED_PARAMETER(Args);
 
-    /* TODO: ep, gp, im, um and al need publisher enumeration and manifest support in wevtapi */
+    /* TODO: ep, gp, im and um need publisher enumeration and manifest support in wevtapi */
     return FailWith(IDS_ERR_COMMAND_UNAVAILABLE, CurrentCommand->Short, ERROR_CALL_NOT_IMPLEMENTED);
 }
 
@@ -1512,6 +1563,7 @@ static const OPTION_ID QueryOptions[] =
 static const OPTION_ID LogInfoOptions[] = { OPT_LOGFILE, OPT_MAX };
 static const OPTION_ID ExportOptions[] = { OPT_LOGFILE, OPT_STRUCTURED, OPT_QUERY, OPT_OVERWRITE, OPT_MAX };
 static const OPTION_ID ClearOptions[] = { OPT_BACKUP, OPT_MAX };
+static const OPTION_ID ArchiveOptions[] = { OPT_LOCALE, OPT_MAX };
 
 static const COMMAND Commands[] =
 {
@@ -1526,7 +1578,7 @@ static const COMMAND Commands[] =
     { L"gli", L"get-log-info",       IDS_HELP_GLI, 1, 1, LogInfoOptions, CmdGetLogInfo },
     { L"gli", L"get-loginfo",        IDS_HELP_GLI, 1, 1, LogInfoOptions, CmdGetLogInfo },
     { L"epl", L"export-log",         IDS_HELP_EPL, 2, 2, ExportOptions,  CmdExportLog },
-    { L"al",  L"archive-log",        IDS_HELP_NOT_SUPPORTED, 1, 1, NoOptions, CmdNotAvailable },
+    { L"al",  L"archive-log",        IDS_HELP_AL,  1, 1, ArchiveOptions, CmdArchiveLog },
     { L"cl",  L"clear-log",          IDS_HELP_CL,  1, 1, ClearOptions,   CmdClearLog },
 };
 

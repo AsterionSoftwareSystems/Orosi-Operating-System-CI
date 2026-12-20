@@ -5,6 +5,7 @@
  *              power manager, the taskbar and Settings can be exercised on a machine with no battery.
  *              HKLM\SYSTEM\CurrentControlSet\Services\testbatt\Parameters: Percent (REG_DWORD, default 63),
  *              OnLine (REG_DWORD, 1 = AC plugged in, default 0), Charging (REG_DWORD, default 0).
+ *              Lab only, never in an image: it has no remove or unload path, so once started it stays until reboot.
  * COPYRIGHT:   Copyright 2026 Leeway Open Software
  */
 
@@ -352,7 +353,6 @@ DriverEntry(
     TestBattReadParameters(Battery, RegistryPath);
     Fdo->Flags |= DO_BUFFERED_IO | DO_POWER_PAGABLE;
     Fdo->Flags &= ~DO_DEVICE_INITIALIZING;
-    Pdo->Flags &= ~DO_DEVICE_INITIALIZING;
 
     RtlZeroMemory(&Miniport, sizeof(Miniport));
     Miniport.MajorVersion = BATTERY_CLASS_MAJOR_VERSION;

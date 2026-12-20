@@ -849,6 +849,24 @@ BOOL WINAPI EvtGetChannelConfigProperty(EVT_HANDLE handle, EVT_CHANNEL_CONFIG_PR
         heap_free(sddl);
         return ok;
     }
+    case EvtChannelPublishingConfigLevel:
+    {
+        DWORD value = 0;
+
+        bytes = sizeof(value);
+        if (!config->winevt || RegGetValueW(HKEY_LOCAL_MACHINE, config->keyname, L"Level", RRF_RT_REG_DWORD, NULL, &value, &bytes))
+            value = 0;
+        return put_uint64(buffer, size, used, value, EvtVarTypeUInt32);
+    }
+    case EvtChannelPublishingConfigKeywords:
+    {
+        ULONGLONG value = 0;
+
+        bytes = sizeof(value);
+        if (!config->winevt || RegGetValueW(HKEY_LOCAL_MACHINE, config->keyname, L"Keywords", RRF_RT_REG_QWORD, NULL, &value, &bytes))
+            value = 0;
+        return put_uint64(buffer, size, used, value, EvtVarTypeUInt64);
+    }
     case EvtChannelConfigIsolation:
     {
         DWORD value;
@@ -1037,6 +1055,31 @@ BOOL WINAPI EvtSetChannelConfigProperty(EVT_HANDLE handle, EVT_CHANNEL_CONFIG_PR
             return FALSE;
         config->dirty = TRUE;
         return TRUE;
+    case EvtChannelPublishingConfigLevel:
+        /* A level is a byte: 0 means every level */
+        if (value->Type == EvtVarTypeUInt32 && value->UInt32Val <= 255)
+            config->level = value->UInt32Val;
+        else if (value->Type == EvtVarTypeUInt64 && value->UInt64Val <= 255)
+            config->level = (DWORD)value->UInt64Val;
+        else
+        {
+            SetLastError(ERROR_INVALID_PARAMETER);
+            return FALSE;
+        }
+        config->level_set = config->dirty = TRUE;
+        return TRUE;
+    case EvtChannelPublishingConfigKeywords:
+        if (value->Type == EvtVarTypeUInt64)
+            config->keywords = value->UInt64Val;
+        else if (value->Type == EvtVarTypeUInt32)
+            config->keywords = value->UInt32Val;
+        else
+        {
+            SetLastError(ERROR_INVALID_PARAMETER);
+            return FALSE;
+        }
+        config->keywords_set = config->dirty = TRUE;
+        return TRUE;
     case EvtChannelConfigIsolation:
         if (value->Type == EvtVarTypeUInt32)
             config->isolation = value->UInt32Val;
@@ -1076,7 +1119,8 @@ BOOL WINAPI EvtSaveChannelConfig(EVT_HANDLE handle, DWORD flags)
     /* Refused before anything is written, so a failed save changes nothing. Classic logs have a
      * fixed isolation and are always on (Win11 gives 87); the path and SDDL checks are stricter than
      * Win11, which stores any string: the service runs as SYSTEM and opens that file. */
-    if ((!config->winevt && (config->isolation_set || config->classic_enabled_set)) ||
+    if ((!config->winevt && (config->isolation_set || config->classic_enabled_set || config->level_set ||
+                             config->keywords_set)) ||
         (config->isolation_set && config->isolation > 2 /* EvtChannelIsolationTypeCustom */) ||
         (config->file && !valid_log_file_path(config->file)) ||
         (config->access && !valid_sddl(config->access)))
@@ -1108,6 +1152,10 @@ BOOL WINAPI EvtSaveChannelConfig(EVT_HANDLE handle, DWORD flags)
                                  (lstrlenW(config->access) + 1) * sizeof(WCHAR));
         if (!err && config->isolation_set)
             err = RegSetValueExW(key, L"Isolation", 0, REG_DWORD, (BYTE *)&config->isolation, sizeof(DWORD));
+        if (!err && config->level_set)
+            err = RegSetValueExW(key, L"Level", 0, REG_DWORD, (BYTE *)&config->level, sizeof(DWORD));
+        if (!err && config->keywords_set)
+            err = RegSetValueExW(key, L"Keywords", 0, REG_QWORD, (BYTE *)&config->keywords, sizeof(ULONGLONG));
         RegCloseKey(key);
     }
     if (err)
@@ -1115,7 +1163,7 @@ BOOL WINAPI EvtSaveChannelConfig(EVT_HANDLE handle, DWORD flags)
         SetLastError(err);
         return FALSE;
     }
-    config->dirty = config->enabled_dirty = config->isolation_set = FALSE;
+    config->dirty = config->enabled_dirty = config->isolation_set = config->level_set = config->keywords_set = FALSE;
     heap_free(config->file);
     heap_free(config->access);
     config->file = config->access = NULL;

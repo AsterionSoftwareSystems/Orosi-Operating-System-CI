@@ -126,6 +126,9 @@ struct evt_channel_config
     DWORD isolation;
     BOOL isolation_set;
     BOOL classic_enabled_set;    /* Enabled on a classic log: refused at save, as on Win11 */
+    DWORD level;                 /* pending publishing Level, saved as Level (WINEVT channels) */
+    ULONGLONG keywords;          /* pending publishing Keywords, saved as Keywords */
+    BOOL level_set, keywords_set;
 };
 
 /* query.c: parsed structured query (XPath subset) */

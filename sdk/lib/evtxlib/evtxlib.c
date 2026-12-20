@@ -544,6 +544,9 @@ EVTX_ADD_RESULT EvtxChunkAddRecord(EVTX_CHUNK_WRITER *w, const EVENTLOGRECORD *r
     put64(w, id);
     put64(w, written);
     put_event(w, r, channel ? channel : L"");
+    put8(w, 0x00);
+    while ((w->pos + 4 - start) & 7)
+        put8(w, 0);
     put32(w, w->pos + 4 - start);        /* trailing copy of the size */
     if (!w->overflow)
     {

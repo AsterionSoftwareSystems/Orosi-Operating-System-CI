@@ -14,4 +14,5 @@ Description = El lenguaje de programación Python: intérprete, biblioteca está
 [Section.amd64]
 URLDownload = https://www.python.org/ftp/python/3.14.11/python-3.14.11-amd64.exe
 SizeBytes = 33396784
+SHA256 = 6151191bc5710e215e92edd214056313415330105e563c8028b78054539dabae
 SHA1 = 1f8bd4a76ffabdd9375c857926d063f8a6c48e57

@@ -647,21 +647,36 @@ static void w11_layout_navpane(FileDialogImpl *This, int x, int y, int w, int h)
         SetWindowPos(This->w11_navpane, NULL, x, y, w, max(1, h), SWP_NOZORDER | SWP_NOACTIVATE);
 }
 
+/* Work area (monitor minus taskbar) of the monitor the dialog is on */
+static void w11_work_area(HWND hwnd, RECT *work)
+{
+    MONITORINFO mi = { sizeof(mi) };
+    HMONITOR mon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+
+    if (mon && GetMonitorInfoW(mon, &mi))
+        *work = mi.rcWork;
+    else if (!SystemParametersInfoW(SPI_GETWORKAREA, 0, work, 0))
+        SetRect(work, 0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
+}
+
 static void w11_default_size(FileDialogImpl *This)
 {
     HWND owner = GetParent(This->dlg_hwnd);
-    RECT area, cur;
+    RECT area, work, cur;
     int w = w11_px(This, 940), h = w11_px(This, 620), x, y;
 
-    if (!owner || !GetWindowRect(owner, &area))
-        SystemParametersInfoW(SPI_GETWORKAREA, 0, &area, 0);
+    w11_work_area(This->dlg_hwnd, &work);
+    if (!owner || IsIconic(owner) || !GetWindowRect(owner, &area))
+        area = work;
     GetWindowRect(This->dlg_hwnd, &cur);
-    if (cur.right - cur.left >= w && cur.bottom - cur.top >= h)
-        return;
+    w = max(w, cur.right - cur.left);
+    h = max(h, cur.bottom - cur.top);
+    w = min(w, work.right - work.left);
+    h = min(h, work.bottom - work.top);
     x = area.left + ((area.right - area.left) - w) / 2;
     y = area.top + ((area.bottom - area.top) - h) / 2;
-    if (x < 0) x = 0;
-    if (y < 0) y = 0;
+    x = max(work.left, min(x, work.right - w));
+    y = max(work.top, min(y, work.bottom - h));
     SetWindowPos(This->dlg_hwnd, NULL, x, y, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
 }
 

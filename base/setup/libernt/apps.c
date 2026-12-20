@@ -816,7 +816,7 @@ InstallOobeApp(
  * and names install.cmd. Nothing runs unless the list, every file in it and install.cmd hash as
  * recorded: no volume is scanned and removable media and network paths are refused.
  */
-#define PACKAGE_LIST_MAX    0x10000
+#define PACKAGE_LIST_MAX    0x100000
 
 static VOID
 PackageLog(

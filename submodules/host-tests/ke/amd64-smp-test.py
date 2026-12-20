@@ -187,6 +187,7 @@ static BOOLEAN KiIsFreezeActive(void) { @ACTIVE@ }
 static BOOLEAN KiFreezeFailureRequiresReturn(PKPRCB Prcb) { (void)Prcb; return FALSE; }
 static BOOLEAN __attribute__((unused)) KiIsBugCheckEntryOwner(PKPRCB Prcb) { (void)Prcb; return FALSE; }
 static void __attribute__((unused)) KiSetFreezeFailure(void) { assert(!"a freeze failed"); }
+static void __attribute__((unused)) KiReportFreezeFailure(BOOLEAN StopKnown) { (void)StopKnown; }
 static BOOLEAN KiFreezeWaitExpired(KI_FREEZE_WAIT *Wait) { (void)Wait; return FALSE; }
 static BOOLEAN KiFreezeWaitFailed(PKPRCB Prcb, KI_FREEZE_WAIT *Wait) { (void)Prcb; (void)Wait; return FALSE; }
 static void KiFreezeIfRequested(void) { assert(0); }

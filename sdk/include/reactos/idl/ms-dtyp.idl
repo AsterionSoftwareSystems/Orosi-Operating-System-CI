@@ -78,13 +78,9 @@ cpp_quote("#ifndef _WINNT_")
 typedef BYTE BOOLEAN, *PBOOLEAN;
 cpp_quote("#endif")
 cpp_quote("#ifndef _BASETSD_H_")
-#ifdef _WIN64
-typedef __int64 LONG_PTR;
-typedef unsigned __int64 ULONG_PTR;
-#else
-typedef LONG LONG_PTR;
-typedef ULONG ULONG_PTR;
-#endif
+/* MS-DTYP 2.2.39/2.2.43: 32 bits on the wire for either caller bitness, widened on receipt */
+typedef __int3264 LONG_PTR;
+typedef unsigned __int3264 ULONG_PTR;
 typedef ULONG_PTR SIZE_T;
 typedef ULONG_PTR DWORD_PTR;
 cpp_quote("#endif")

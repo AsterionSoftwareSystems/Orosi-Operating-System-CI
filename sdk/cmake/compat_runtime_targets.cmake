@@ -197,6 +197,11 @@ set(COMPAT_RUNTIME_MODULES
     mstask
     msutb
     msvcirt
+    msvcp140
+    msvcp140_1
+    msvcp140_2
+    msvcp140_atomic_wait
+    msvcp140_codecvt_ids
     msvcrt
     msvfw32
     msvidc32
@@ -313,6 +318,7 @@ set(COMPAT_RUNTIME_MODULES
     utildll
     uxtheme
     vbscript
+    vcruntime140
     verifier
     version
     vssapi

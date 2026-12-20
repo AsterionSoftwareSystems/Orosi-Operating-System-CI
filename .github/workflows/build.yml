@@ -231,21 +231,23 @@ jobs:
         (cd applier-out && sha256sum OrosiUpdatePending.exe | tee OrosiUpdatePending.exe.sha256 && wc -c < OrosiUpdatePending.exe)
 
     - name: Collect image file list
-      continue-on-error: true
       run: |
         mkdir -p filelist-out
         outdir=${{steps.configure.outputs.outdir}}
-        lst=$(find "$outdir" -name 'livecd*.lst' | head -n1)
-        if [ -n "$lst" ]; then
-          cp "$lst" filelist-out/
-          # install path, sha256, size of every host file the list copies into the image
-          grep -v '^[#;]' "$lst" | grep '=' | while IFS='=' read -r dest src; do
-            f="$src"; [ -f "$f" ] || f="$outdir/$src"
-            if [ -f "$f" ]; then printf '%s\t%s\t%s\n' "$dest" "$(sha256sum "$f" | cut -d' ' -f1)" "$(wc -c < "$f")"; fi
-          done > filelist-out/image-files.tsv
-        else
-          echo 'no livecd*.lst under outdir' | tee filelist-out/NO-LST.txt
-        fi
+        # Orosi.img (liberntimg) is built from boot/preinstall.effective.lst; the livecd*.lst
+        # lists belong to other images (livecd.optional.<config>.lst is often empty).
+        lst="$outdir/boot/preinstall.effective.lst"
+        [ -s "$lst" ] || { echo "::error::image file list $lst is missing or empty"; exit 1; }
+        cp "$lst" filelist-out/
+        inv="$outdir/boot/preinstall.files"; [ -f "$inv" ] && cp "$inv" filelist-out/
+        # install path, sha256, size of every host file the list copies into the image
+        grep -v '^[#;]' "$lst" | grep '=' | while IFS='=' read -r dest src; do
+          f="$src"; [ -f "$f" ] || f="$outdir/$src"
+          if [ -f "$f" ]; then printf '%s\t%s\t%s\n' "$dest" "$(sha256sum "$f" | cut -d' ' -f1)" "$(wc -c < "$f")"; fi
+        done > filelist-out/image-files.tsv
+        n=$(wc -l < filelist-out/image-files.tsv)
+        [ "$n" -gt 0 ] || { echo "::error::image-files.tsv is empty: no entry of $lst resolved to a host file"; exit 1; }
+        echo "image-files.tsv: $n files from $lst"
 
     - name: Print ccache statistics
       if: ${{ always() && steps.ccache_restore.outcome == 'success' }}

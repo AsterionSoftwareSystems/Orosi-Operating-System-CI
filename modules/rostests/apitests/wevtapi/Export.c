@@ -134,6 +134,8 @@ static DWORD check_format(const WCHAR *path, DWORD *chunks_out)
             ok(rsize >= 28 && off + rsize <= free_off && *(DWORD *)(c + off + rsize - 4) == rsize,
                "chunk %lu record at %lu size %lu\n", i, off, rsize);
             if (rsize < 28 || off + rsize > free_off) break;
+            ok(!(rsize & 7) && !c[off + rsize - 5], "chunk %lu record at %lu size %lu: not 8-aligned or no end of stream\n",
+               i, off, rsize);
             records++;
         }
         ok(off == free_off, "chunk %lu records end at %lu, free space at %lu\n", i, off, free_off);

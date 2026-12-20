@@ -1,1 +1,6 @@
 #include <windows.h>
+
+/* Microsoft-Windows-GroupPolicy provider: compiled manifest and message table (RT_MESSAGETABLE = 11); mkwevt.py writes both */
+LANGUAGE 0, 0
+1 WEVT_TEMPLATE "gpsvc_evt.wevt"
+1 11 "gpsvc_evt.msg"

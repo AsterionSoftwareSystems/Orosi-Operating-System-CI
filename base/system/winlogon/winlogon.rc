@@ -12,6 +12,12 @@ LANGUAGE LANG_NEUTRAL, SUBLANG_NEUTRAL
 
 IDI_WINLOGON ICON "res/winlogon.ico"
 
+/* Microsoft-Windows-User Profile Service provider and the Winlogon System log messages (RT_MESSAGETABLE = 11); mkwevt.py writes both */
+LANGUAGE 0, 0
+1 WEVT_TEMPLATE "winlogon_evt.wevt"
+1 11 "winlogon_evt.msg"
+LANGUAGE LANG_NEUTRAL, SUBLANG_NEUTRAL
+
 /* UTF-8 */
 #pragma code_page(65001)
 

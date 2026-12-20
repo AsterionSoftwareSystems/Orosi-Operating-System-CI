@@ -262,6 +262,30 @@ HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Publishers\{de7b24ea-73c8
 HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Publishers\{de7b24ea-73c8-4a09-985d-5bdadcfa9017}\ChannelReferences\0","Id",0x00010001,0x00000010
 HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Publishers\{de7b24ea-73c8-4a09-985d-5bdadcfa9017}\ChannelReferences\0","Flags",0x00010001,0x00000000
 
+; Group Policy and User Profile Service history, enabled as on Windows
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Channels\Microsoft-Windows-GroupPolicy/Operational","Enabled",0x00010001,0x00000001
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Channels\Microsoft-Windows-GroupPolicy/Operational","Type",0x00010001,0x00000001
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Channels\Microsoft-Windows-GroupPolicy/Operational","Isolation",0x00010001,0x00000000
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Channels\Microsoft-Windows-GroupPolicy/Operational","OwningPublisher",0x00000000,"{aea1b4fa-97d1-45f2-a64c-4d69fffd92c9}"
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Publishers\{aea1b4fa-97d1-45f2-a64c-4d69fffd92c9}",,0x00000000,"Microsoft-Windows-GroupPolicy"
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Publishers\{aea1b4fa-97d1-45f2-a64c-4d69fffd92c9}","ResourceFileName",0x00020000,"%SystemRoot%\system32\gpsvc.dll"
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Publishers\{aea1b4fa-97d1-45f2-a64c-4d69fffd92c9}","MessageFileName",0x00020000,"%SystemRoot%\system32\gpsvc.dll"
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Publishers\{aea1b4fa-97d1-45f2-a64c-4d69fffd92c9}\ChannelReferences","Count",0x00010001,0x00000001
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Publishers\{aea1b4fa-97d1-45f2-a64c-4d69fffd92c9}\ChannelReferences\0",,0x00000000,"Microsoft-Windows-GroupPolicy/Operational"
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Publishers\{aea1b4fa-97d1-45f2-a64c-4d69fffd92c9}\ChannelReferences\0","Id",0x00010001,0x00000010
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Publishers\{aea1b4fa-97d1-45f2-a64c-4d69fffd92c9}\ChannelReferences\0","Flags",0x00010001,0x00000000
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Channels\Microsoft-Windows-User Profile Service/Operational","Enabled",0x00010001,0x00000001
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Channels\Microsoft-Windows-User Profile Service/Operational","Type",0x00010001,0x00000001
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Channels\Microsoft-Windows-User Profile Service/Operational","Isolation",0x00010001,0x00000000
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Channels\Microsoft-Windows-User Profile Service/Operational","OwningPublisher",0x00000000,"{89b1e9f0-5aff-44a6-9b44-0a07a4c4bd19}"
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Publishers\{89b1e9f0-5aff-44a6-9b44-0a07a4c4bd19}",,0x00000000,"Microsoft-Windows-User Profile Service"
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Publishers\{89b1e9f0-5aff-44a6-9b44-0a07a4c4bd19}","ResourceFileName",0x00020000,"%SystemRoot%\system32\winlogon.exe"
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Publishers\{89b1e9f0-5aff-44a6-9b44-0a07a4c4bd19}","MessageFileName",0x00020000,"%SystemRoot%\system32\winlogon.exe"
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Publishers\{89b1e9f0-5aff-44a6-9b44-0a07a4c4bd19}\ChannelReferences","Count",0x00010001,0x00000001
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Publishers\{89b1e9f0-5aff-44a6-9b44-0a07a4c4bd19}\ChannelReferences\0",,0x00000000,"Microsoft-Windows-User Profile Service/Operational"
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Publishers\{89b1e9f0-5aff-44a6-9b44-0a07a4c4bd19}\ChannelReferences\0","Id",0x00010001,0x00000010
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Publishers\{89b1e9f0-5aff-44a6-9b44-0a07a4c4bd19}\ChannelReferences\0","Flags",0x00010001,0x00000000
+
 HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Internet Settings\5.0\User Agent\Post Platform",".NET CLR 1.1.4322",0x00000000,""
 HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Internet Settings\5.0\User Agent\Post Platform",".NET CLR 2.0.50727",0x00000000,""
 HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths",,0x00000012

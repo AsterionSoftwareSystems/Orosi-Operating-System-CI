@@ -2870,7 +2870,7 @@ ScmLoadService(PSERVICE Service,
     PSERVICE_GROUP Group = Service->lpGroup;
     DWORD dwError = ERROR_SUCCESS;
     LPCWSTR lpLogStrings[2];
-    WCHAR szLogBuffer[80];
+    WCHAR szLogBuffer[256];
 
     DPRINT("ScmLoadService() called\n");
     DPRINT("Start Service %p (%S)\n", Service, Service->lpServiceName);
@@ -2965,9 +2965,16 @@ ScmLoadService(PSERVICE Service,
         if (Service->dwErrorControl != SERVICE_ERROR_IGNORE)
         {
             /* Log a failed service start */
-            StringCchPrintfW(szLogBuffer, ARRAYSIZE(szLogBuffer),
-                             L"%lu", dwError);
-            lpLogStrings[0] = Service->lpServiceName;
+            if (FormatMessageW(FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS,
+                               NULL, dwError, 0, szLogBuffer, ARRAYSIZE(szLogBuffer), NULL) == 0)
+                StringCchPrintfW(szLogBuffer, ARRAYSIZE(szLogBuffer), L"%lu", dwError);
+            else
+            {
+                size_t cch = wcslen(szLogBuffer);
+                while (cch > 0 && (szLogBuffer[cch - 1] == L'\r' || szLogBuffer[cch - 1] == L'\n' || szLogBuffer[cch - 1] == L' '))
+                    szLogBuffer[--cch] = UNICODE_NULL;
+            }
+            lpLogStrings[0] = Service->lpDisplayName ? Service->lpDisplayName : Service->lpServiceName;
             lpLogStrings[1] = szLogBuffer;
             ScmLogEvent(EVENT_SERVICE_START_FAILED,
                         EVENTLOG_ERROR_TYPE,

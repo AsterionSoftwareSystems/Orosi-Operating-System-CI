@@ -366,6 +366,7 @@ VOID ScmLogEvent(DWORD dwEventId,
                  WORD wType,
                  WORD wStrings,
                  LPCWSTR *lpStrings);
+VOID ScmLogKernelGeneral(DWORD dwEventId);
 VOID ScmWaitForLsa(VOID);
 
 #endif /* _SERVICES_H */

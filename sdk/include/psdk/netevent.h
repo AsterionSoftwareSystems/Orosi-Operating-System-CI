@@ -440,6 +440,9 @@ extern "C" {
 #define EVENT_SERVICE_RECOVERY_FAILED                            0xC0001B78L
 #define EVENT_SERVICE_SCESRV_FAILED                              0xC0001B79L
 #define EVENT_SERVICE_SHUTDOWN_FAILED                            0xC0001B83L
+#define EVENT_SERVICE_INSTALLED                                  0x40001B85L
+#define EVENT_OS_STARTED                                         0x4000000CL
+#define EVENT_OS_SHUTTING_DOWN                                   0x4000000DL
 #define EVENT_SERVICE_START_AT_BOOT_FAILED                       0xC0001B71L
 #define EVENT_SERVICE_START_FAILED                               0xC0001B58L
 #define EVENT_SERVICE_START_FAILED_GROUP                         0xC0001B5AL

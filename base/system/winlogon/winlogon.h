@@ -701,4 +701,12 @@ WlBootSpinnerStop(VOID);
 VOID
 WlApplyUacUpgradeRule(VOID);
 
+/* events.c */
+VOID
+WlEventLogonReceived(DWORD SessionId);
+VOID
+WlEventLogonFinished(DWORD SessionId);
+VOID
+WlEventLogoff(DWORD SessionId);
+
 #endif /* __WINLOGON_MAIN_H__ */

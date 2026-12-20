@@ -23,6 +23,7 @@
 #define W11_HELP           0x5a25
 #define W11_PROPERTIES     0x5a26
 #define W11_VIEW_FIRST     0x5a30 /* + FOLDERVIEWMODE */
+#define W11_HIDEFOLDERS    0x5a40
 #define W11_NAVPANE_WIDTH  200
 #define W11_CRUMB_MAX      16
 #define W11_DWMWA_DARK     20
@@ -31,6 +32,7 @@
 #endif
 
 static IFolderView *w11_folder_view(FileDialogImpl *This);
+static void update_layout(FileDialogImpl *This);
 
 static inline FileDialogImpl *impl_from_w11_events(INameSpaceTreeControlEvents *iface)
 {
@@ -412,6 +414,14 @@ static void w11_create(FileDialogImpl *This, HWND hwnd)
             This->w11_nstc = NULL;
         }
     }
+
+    /* Windows 11: the "Hide Folders" / "Browse Folders" toggle at the left of the button row */
+    This->w11_folders_hidden = FALSE;
+    This->w11_hidefolders = CreateWindowExW(0, WC_BUTTONW, L"Hide Folders",
+                                            WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON,
+                                            0, 0, 0, 0, hwnd, (HMENU)W11_HIDEFOLDERS, COMDLG32_hInstance, NULL);
+    if (This->w11_hidefolders)
+        SendMessageW(This->w11_hidefolders, WM_SETFONT, SendMessageW(GetDlgItem(hwnd, IDCANCEL), WM_GETFONT, 0, 0), 0);
 
     w11_set_fonts(This);
     w11_apply_theme(This);
@@ -798,6 +808,13 @@ static BOOL w11_on_command(FileDialogImpl *This, UINT id)
     }
     switch (id)
     {
+    case W11_HIDEFOLDERS:
+        This->w11_folders_hidden = !This->w11_folders_hidden;
+        if (This->w11_navpane)
+            ShowWindow(This->w11_navpane, This->w11_folders_hidden ? SW_HIDE : SW_SHOW);
+        SetWindowTextW(This->w11_hidefolders, This->w11_folders_hidden ? L"Browse Folders" : L"Hide Folders");
+        update_layout(This);
+        return TRUE;
     case W11_REFRESH:    w11_refresh_view(This); return TRUE;
     case W11_NEWFOLDER:  w11_new_folder(This); return TRUE;
     case W11_PROPERTIES: w11_folder_properties(This); return TRUE;

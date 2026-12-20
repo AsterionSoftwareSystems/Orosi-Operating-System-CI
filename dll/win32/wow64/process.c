@@ -593,11 +593,13 @@ static void put_thread_attributes( PS_ATTRIBUTE_LIST32 *attr32, HANDLE process, 
 {
     THREAD_BASIC_INFORMATION tbi;
     CLIENT_ID32 id32;
-    ULONG i, size, teb32;
+    ULONG i, count, size, teb32;
     LONG offset;
 
-    if (!attr32) return;
-    for (i = 0; i < (attr32->TotalLength - sizeof(attr32->TotalLength)) / sizeof(PS_ATTRIBUTE32); i++)
+    /* TotalLength comes from the caller: never let it wrap or run past a sane list */
+    if (!attr32 || attr32->TotalLength < sizeof(attr32->TotalLength)) return;
+    count = min( (attr32->TotalLength - sizeof(attr32->TotalLength)) / sizeof(PS_ATTRIBUTE32), 32 );
+    for (i = 0; i < count; i++)
     {
         PS_ATTRIBUTE32 *a = &attr32->Attributes[i];
 
@@ -660,11 +662,14 @@ NTSTATUS WINAPI wow64_NtCreateThreadEx( UINT *args )
         CLIENT_ID id;
         SIZE_T size = 0;
 
+        if (flags & ~THREAD_CREATE_FLAGS_CREATE_SUSPENDED)
+            FIXME( "create flags %#lx not carried to the 32-bit thread\n", flags & ~THREAD_CREATE_FLAGS_CREATE_SUSPENDED );
         status = create_stack32( process, zero_bits, stack_commit, stack_reserve, &teb );
         if (NT_SUCCESS(status))
         {
             memset( &ctx, 0, sizeof(ctx) );
             ctx.ContextFlags = CONTEXT_FULL;
+            /* the 32-bit ntdll is at the same base in every WoW64 process, so this entry is valid in the target too */
             ctx.Rip = pLdrSystemDllInitBlock->pRtlUserThreadStart;
             ctx.Rax = PtrToUlong( start );
             ctx.Rbx = PtrToUlong( param );

@@ -285,6 +285,8 @@ BEGIN
     IDS_OOBE_EXPAND_RESTART "ドライブ C: を拡張するため Orosi を再起動します"
     IDS_OOBE_EXPAND_RESTART_TEXT "ドライブ C: をストレージ デバイス全体に広げた後、Orosi が再起動します。再起動後、このセットアップがもう一度開きます。"
     IDS_OOBE_EXPAND_FAILED "ドライブ C: を拡張できませんでした (lntexpandstorage の終了コード %lu)。セットアップは続行します。後でコマンド プロンプトから lntexpandstorage を実行して、もう一度試すことができます。"
+    IDS_OOBE_STORAGE_CHECK_FAILED "Orosi could not check whether the storage device has room for drive C: (lntexpandstorage exit code %lu). Run lntexpandstorage in Command Prompt to see why."
+    IDS_OOBE_STORAGE_CHECK_NOTRUN "Orosi could not start lntexpandstorage to check the storage device (error %lu)."
     IDS_OOBE_APPS_SPACE "選んだコンポーネントには約 %lu MB 必要です。ドライブ C: の空きは %I64u MB です。"
     IDS_OOBE_APPS_NOSPACE "選んだコンポーネントに必要な空き領域が足りません"
     IDS_OOBE_APPS_NOSPACE_TEXT "約 %lu MB 必要ですが、ドライブ C: の空きは %I64u MB です。続行するには、いくつかのチェックを外してください。後でインストールするには、コマンド プロンプトで lntexpandstorage を実行してドライブ C: を拡張してから、%%SystemRoot%%\\system32\\oobe\\msoobe.exe /components を実行してください。"

@@ -286,6 +286,8 @@ BEGIN
     IDS_OOBE_EXPAND_RESTART "Orosi redémarre pour agrandir le lecteur C:"
     IDS_OOBE_EXPAND_RESTART_TEXT "Le lecteur C: s'agrandit pour remplir le périphérique de stockage, puis Orosi redémarre. Cette configuration s'ouvre à nouveau après le redémarrage."
     IDS_OOBE_EXPAND_FAILED "Orosi n'a pas pu agrandir le lecteur C: (code de sortie de lntexpandstorage : %lu). La configuration continue ; vous pourrez réessayer plus tard avec lntexpandstorage dans l'invite de commandes."
+    IDS_OOBE_STORAGE_CHECK_FAILED "Orosi could not check whether the storage device has room for drive C: (lntexpandstorage exit code %lu). Run lntexpandstorage in Command Prompt to see why."
+    IDS_OOBE_STORAGE_CHECK_NOTRUN "Orosi could not start lntexpandstorage to check the storage device (error %lu)."
     IDS_OOBE_APPS_SPACE "Les composants sélectionnés nécessitent environ %lu Mo. Le lecteur C: dispose de %I64u Mo libres."
     IDS_OOBE_APPS_NOSPACE "Espace libre insuffisant pour les composants sélectionnés"
     IDS_OOBE_APPS_NOSPACE_TEXT "Ils nécessitent environ %lu Mo, et le lecteur C: dispose de %I64u Mo libres. Décochez des cases pour continuer. Pour les installer plus tard, agrandissez le lecteur C: avec lntexpandstorage dans l'invite de commandes, puis exécutez %%SystemRoot%%\\system32\\oobe\\msoobe.exe /components."

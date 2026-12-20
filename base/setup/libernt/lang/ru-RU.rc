@@ -286,6 +286,8 @@ BEGIN
     IDS_OOBE_EXPAND_RESTART "Orosi перезагрузится, чтобы расширить диск C:"
     IDS_OOBE_EXPAND_RESTART_TEXT "Диск C: увеличится на все устройство хранения, затем Orosi перезагрузится. После перезагрузки эта программа настройки откроется снова."
     IDS_OOBE_EXPAND_FAILED "Orosi не удалось расширить диск C: (код выхода lntexpandstorage: %lu). Настройка продолжается; позже можно повторить попытку с помощью lntexpandstorage в командной строке."
+    IDS_OOBE_STORAGE_CHECK_FAILED "Orosi could not check whether the storage device has room for drive C: (lntexpandstorage exit code %lu). Run lntexpandstorage in Command Prompt to see why."
+    IDS_OOBE_STORAGE_CHECK_NOTRUN "Orosi could not start lntexpandstorage to check the storage device (error %lu)."
     IDS_OOBE_APPS_SPACE "Выбранным компонентам нужно около %lu МБ. На диске C: свободно %I64u МБ."
     IDS_OOBE_APPS_NOSPACE "Недостаточно свободного места для выбранных компонентов"
     IDS_OOBE_APPS_NOSPACE_TEXT "Им нужно около %lu МБ, а на диске C: свободно %I64u МБ. Снимите некоторые флажки, чтобы продолжить. Чтобы установить их позже, расширьте диск C: с помощью lntexpandstorage в командной строке, затем запустите %%SystemRoot%%\\system32\\oobe\\msoobe.exe /components."

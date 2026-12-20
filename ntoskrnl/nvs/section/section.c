@@ -2215,7 +2215,7 @@ MiMapView(
     _In_ ULONG Protection,
     _In_ ULONG AllocationType)
 {
-    return MiMapViewEx(Space, Segment, BaseAddress, SectionOffset, ViewSize, Protection, AllocationType, ~0ULL, 0, 0, TRUE);
+    return MiMapViewEx(Space, Segment, BaseAddress, SectionOffset, ViewSize, Protection, AllocationType, ~0ULL, 0, TRUE);
 }
 
 static
@@ -2375,6 +2375,23 @@ Fail:
 
 NTSTATUS
 MiMapViewEx(
+    _Inout_ PMI_ADDRESS_SPACE Space,
+    _Inout_ PMI_SEGMENT Segment,
+    _Inout_ PULONG64 BaseAddress,
+    _In_ ULONG64 SectionOffset,
+    _Inout_ PULONG64 ViewSize,
+    _In_ ULONG Protection,
+    _In_ ULONG AllocationType,
+    _In_ ULONG64 HighestAddress,
+    _In_ ULONG MaximumProtection,
+    _In_ BOOLEAN Inherit)
+{
+    return MiMapViewInternal(Space, Segment, BaseAddress, SectionOffset, ViewSize,
+                             Protection, AllocationType, HighestAddress, 0, MaximumProtection, Inherit, FALSE);
+}
+
+NTSTATUS
+MiMapViewExRange(
     _Inout_ PMI_ADDRESS_SPACE Space,
     _Inout_ PMI_SEGMENT Segment,
     _Inout_ PULONG64 BaseAddress,

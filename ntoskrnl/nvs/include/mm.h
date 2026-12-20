@@ -663,15 +663,14 @@ NTSTATUS MiReplaceImagePages(_Inout_ PMI_SEGMENT Segment, _In_reads_(PageCount) 
 NTSTATUS MiMapView(_Inout_ PMI_ADDRESS_SPACE Space, _Inout_ PMI_SEGMENT Segment, _Inout_ PULONG64 BaseAddress,
                    _In_ ULONG64 SectionOffset, _Inout_ PULONG64 ViewSize, _In_ ULONG Protection,
                    _In_ ULONG AllocationType);
-NTSTATUS MiCaptureAddressRequirements(_In_reads_(Count) PMEM_EXTENDED_PARAMETER Parameters, _In_ ULONG Count,
-                                      _Out_ PULONG64 LowestAddress, _Out_ PULONG64 HighestEndingAddress,
-                                      _Out_ PULONG64 Alignment, _Out_ PBOOLEAN EcCode, _Out_ PBOOLEAN NumaNodePresent,
-                                      _Out_ PULONG64 NumaNode, _Out_opt_ PUSHORT ImageMachine);
 NTSTATUS MiMapViewEx(_Inout_ PMI_ADDRESS_SPACE Space, _Inout_ PMI_SEGMENT Segment, _Inout_ PULONG64 BaseAddress,
                      _In_ ULONG64 SectionOffset, _Inout_ PULONG64 ViewSize, _In_ ULONG Protection,
-                     _In_ ULONG AllocationType, _In_ ULONG64 HighestAddress, _In_ ULONG64 LowestAddress,
-                     _In_ ULONG MaximumProtection,
+                     _In_ ULONG AllocationType, _In_ ULONG64 HighestAddress, _In_ ULONG MaximumProtection,
                      _In_ BOOLEAN Inherit);
+NTSTATUS MiMapViewExRange(_Inout_ PMI_ADDRESS_SPACE Space, _Inout_ PMI_SEGMENT Segment, _Inout_ PULONG64 BaseAddress,
+                          _In_ ULONG64 SectionOffset, _Inout_ PULONG64 ViewSize, _In_ ULONG Protection,
+                          _In_ ULONG AllocationType, _In_ ULONG64 HighestAddress, _In_ ULONG64 LowestAddress,
+                          _In_ ULONG MaximumProtection, _In_ BOOLEAN Inherit);
 NTSTATUS MiUnmapView(_Inout_ PMI_ADDRESS_SPACE Space, _In_ ULONG64 BaseAddress);
 NTSTATUS MiUnmapViewEx(_Inout_ PMI_ADDRESS_SPACE Space, _In_ ULONG64 BaseAddress, _In_ BOOLEAN PreservePlaceholder);
 NTSTATUS MiMapCacheView(_Inout_ PMI_SEGMENT Segment, _Inout_ PULONG64 BaseAddress,

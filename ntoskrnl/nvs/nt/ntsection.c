@@ -2008,7 +2008,7 @@ MiMapSectionView(
         ULONG64 TryBase = Base;
         ULONG64 TrySize = Size;
 
-        Status = MiMapViewEx(Space, Control->Segment, &TryBase, Offset, &TrySize, Protection,
+        Status = MiMapViewExRange(Space, Control->Segment, &TryBase, Offset, &TrySize, Protection,
                              (AllocationType & (MEM_TOP_DOWN | MEM_RESERVE | MEM_LARGE_PAGES)) |
                              ((AllocationType & MEM_REPLACE_PLACEHOLDER) ? MI_MEM_REPLACE_PLACEHOLDER : 0) |
                              ((AllocationType & MEM_DOS_LIM) ? MI_MEM_PAGE_GRANULAR : 0),
@@ -2675,6 +2675,19 @@ NtOpenSection(
 
     return Status;
 }
+
+/* ntvm.c */
+NTSTATUS
+MiCaptureAddressRequirements(
+    _In_reads_(Count) PMEM_EXTENDED_PARAMETER Parameters,
+    _In_ ULONG Count,
+    _Out_ PULONG64 LowestAddress,
+    _Out_ PULONG64 HighestEndingAddress,
+    _Out_ PULONG64 Alignment,
+    _Out_ PBOOLEAN EcCode,
+    _Out_ PBOOLEAN NumaNodePresent,
+    _Out_ PULONG64 NumaNode,
+    _Out_opt_ PUSHORT ImageMachine);
 
 static
 BOOLEAN

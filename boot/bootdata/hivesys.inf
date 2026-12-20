@@ -1971,6 +1971,8 @@ HKLM,"SYSTEM\CurrentControlSet\Services\EventLog\System\Service Control Manager"
 HKLM,"SYSTEM\CurrentControlSet\Services\EventLog\System\Service Control Manager","TypesSupported",0x00010003,0x00000007
 HKLM,"SYSTEM\CurrentControlSet\Services\EventLog\System\Microsoft-Windows-Kernel-General","EventMessageFile",0x00020000,"%SystemRoot%\system32\netevent.dll"
 HKLM,"SYSTEM\CurrentControlSet\Services\EventLog\System\Microsoft-Windows-Kernel-General","TypesSupported",0x00010003,0x00000007
+HKLM,"SYSTEM\CurrentControlSet\Services\EventLog\System\Microsoft-Windows-Winlogon","EventMessageFile",0x00020000,"%SystemRoot%\system32\winlogon.exe"
+HKLM,"SYSTEM\CurrentControlSet\Services\EventLog\System\Microsoft-Windows-Winlogon","TypesSupported",0x00010003,0x00000007
 HKLM,"SYSTEM\CurrentControlSet\Services\EventLog\System\LsaSrv","EventMessageFile",0x00020000,"%SystemRoot%\system32\lsasrv.dll"
 HKLM,"SYSTEM\CurrentControlSet\Services\EventLog\System\LsaSrv","TypesSupported",0x00010003,0x00000007
 

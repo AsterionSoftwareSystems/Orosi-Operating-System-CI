@@ -169,4 +169,60 @@ RunSetup(VOID)
     return hThread != NULL;
 }
 
+
+/*
+ * Retire the preinstall setup account from a SYSTEM context before logon, when a
+ * first-boot retirement could not finish (marker SYSTEM\Setup\SetupAccountRetirePending,
+ * written only by msoobe). winlogon runs as LocalSystem with a full token, so the SAM
+ * work succeeds even when EnableLUA would filter the interactive user's token. This is a
+ * launcher only: it never reads a command line from the registry, never touches the
+ * marker (msoobe clears it on success), and ALWAYS returns to the normal logon path -
+ * on a launch failure, crash, timeout or error exit alike - so a retry can never leave
+ * the machine stuck before logon. The caller gates this on GetSetupType()==0, so a real
+ * setup boot never runs it; on a fresh install and a preinstall boot the marker is
+ * absent, so it does nothing there either.
+ */
+VOID
+WlRunSetupAccountRetire(VOID)
+{
+    HKEY hKey;
+    DWORD Pending = 0, Type = 0, Size = sizeof(Pending), Error;
+    WCHAR SystemDir[MAX_PATH];
+    WCHAR CommandLine[MAX_PATH + 32];
+    STARTUPINFOW StartupInfo;
+    PROCESS_INFORMATION ProcessInfo;
+    UINT Len;
+
+    /* Presence check only: the marker is the sole trigger. */
+    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"SYSTEM\\Setup", 0, KEY_QUERY_VALUE, &hKey) != ERROR_SUCCESS)
+        return;
+    Error = RegQueryValueExW(hKey, L"SetupAccountRetirePending", NULL, &Type, (LPBYTE)&Pending, &Size);
+    RegCloseKey(hKey);
+    if (Error != ERROR_SUCCESS || Type != REG_DWORD || Pending == 0)
+        return;
+
+    /* Build the path ourselves; never take a command line from the registry. */
+    Len = GetSystemDirectoryW(SystemDir, ARRAYSIZE(SystemDir));
+    if (Len == 0 || Len >= ARRAYSIZE(SystemDir))
+        return;
+    if (FAILED(StringCchPrintfW(CommandLine, ARRAYSIZE(CommandLine),
+                                L"\"%s\\oobe\\msoobe.exe\" /retire", SystemDir)))
+        return;
+
+    ZeroMemory(&StartupInfo, sizeof(StartupInfo));
+    StartupInfo.cb = sizeof(StartupInfo);
+    if (!CreateProcessW(NULL, CommandLine, NULL, NULL, FALSE, CREATE_NO_WINDOW,
+                        NULL, NULL, &StartupInfo, &ProcessInfo))
+    {
+        WARN("WL: setup-account retire launch failed (%lu); logon continues, marker kept\n", GetLastError());
+        return;
+    }
+
+    /* Bounded wait, then continue to logon no matter the outcome. Never TerminateProcess
+       it - a mid-SAM-write kill is worse than letting it finish on its own. */
+    (VOID)WaitForSingleObject(ProcessInfo.hProcess, 120 * 1000);
+    CloseHandle(ProcessInfo.hThread);
+    CloseHandle(ProcessInfo.hProcess);
+}
+
 /* EOF */

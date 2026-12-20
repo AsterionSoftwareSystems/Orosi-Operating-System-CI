@@ -156,7 +156,10 @@ static void ApplyBootPolicy(void)
     if (EventRegister(&gp_provider, NULL, NULL, &prov) != ERROR_SUCCESS)
         prov = 0;
     EventActivityIdControl(EVENT_ACTIVITY_CTRL_CREATE_ID, &activity);
-    StringFromGUID2(&activity, act, ARRAYSIZE(act));
+    StringCchPrintfW(act, ARRAYSIZE(act), L"{%08lX-%04X-%04X-%02X%02X-%02X%02X%02X%02X%02X%02X}",
+                     activity.Data1, activity.Data2, activity.Data3,
+                     activity.Data4[0], activity.Data4[1], activity.Data4[2], activity.Data4[3],
+                     activity.Data4[4], activity.Data4[5], activity.Data4[6], activity.Data4[7]);
 
     start[0] = act; start[1] = who; start[2] = L"1"; start[3] = L"false"; start[4] = L"false"; start[5] = L"true";
     if (prov)

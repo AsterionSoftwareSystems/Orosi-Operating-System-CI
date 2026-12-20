@@ -802,8 +802,9 @@ done:
  * a password), so there is nothing to undo. When it was disabled before, restore
  * that FIRST (keeping its password), and only then drop the markers, so a failed
  * restore leaves them to retry from. SetupAccountRid goes last, so the setup
- * autologon cannot fire on a later boot either way. */
-static VOID
+ * autologon cannot fire on a later boot either way. Returns TRUE once nothing
+ * is left owed, FALSE when the re-disable did not take and a retry is needed. */
+static BOOL
 RetireUpgradeSetupAccount(VOID)
 {
     LSA_OBJECT_ATTRIBUTES ObjectAttributes;
@@ -877,6 +878,8 @@ RetireUpgradeSetupAccount(VOID)
         RegCloseKey(hKey);
         DPRINT1("RetireUpgradeSetupAccount: SetupAccountRid dropped; PrevDisabled kept=%d\n", !RestoreDone);
     }
+
+    return RestoreDone;
 }
 
 static VOID
@@ -1245,6 +1248,136 @@ ScheduleFirstBootSetup(VOID)
     RegCloseKey(hKey);
 }
 
+/* A setup-account retirement that could not complete on first boot is retried on the
+ * next boot. The owed retirement is recorded under SYSTEM\Setup: SetupAccountRetirePending
+ * is 1 for a fresh install (DisableSetupAccount, vouched for by the just-created admin named
+ * in SetupAccountRetireUser) or 2 for an upgrade (RetireUpgradeSetupAccount). Both markers
+ * are non-volatile, so they survive the reboot the retry rides on. */
+#define SETUP_ACCOUNT_RETIRE_KIND L"SetupAccountRetirePending"
+#define SETUP_ACCOUNT_RETIRE_USER L"SetupAccountRetireUser"
+#define SETUP_ACCOUNT_RETIRE_FRESH   1
+#define SETUP_ACCOUNT_RETIRE_UPGRADE 2
+
+static BOOL
+IsSetupAccountRidPresent(VOID)
+{
+    DWORD Rid = 0, Size = sizeof(Rid);
+
+    return RegGetValueW(HKEY_LOCAL_MACHINE, L"SYSTEM\\Setup", L"SetupAccountRid",
+                        RRF_RT_REG_DWORD, NULL, &Rid, &Size) == ERROR_SUCCESS && Rid != 0;
+}
+
+static VOID
+ArmSetupAccountRetireRetry(
+    _In_ DWORD Kind,
+    _In_opt_ PCWSTR UserName)
+{
+    HKEY hKey;
+
+    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"SYSTEM\\Setup", 0, KEY_SET_VALUE, &hKey) == ERROR_SUCCESS)
+    {
+        RegSetValueExW(hKey, SETUP_ACCOUNT_RETIRE_KIND, 0, REG_DWORD, (const BYTE *)&Kind, sizeof(Kind));
+        if (Kind == SETUP_ACCOUNT_RETIRE_FRESH && UserName != NULL && UserName[0] != UNICODE_NULL)
+            SetStringValue(hKey, SETUP_ACCOUNT_RETIRE_USER, UserName);
+        RegCloseKey(hKey);
+    }
+    /* Bring msoobe back on the next boot to re-attempt the retirement. */
+    ScheduleFirstBootSetup();
+    DPRINT1("Setup account retirement deferred to next boot (kind %lu)\n", Kind);
+}
+
+static VOID
+ClearSetupAccountRetireRetry(VOID)
+{
+    HKEY hKey;
+
+    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"SYSTEM\\Setup", 0, KEY_SET_VALUE, &hKey) == ERROR_SUCCESS)
+    {
+        RegDeleteValueW(hKey, SETUP_ACCOUNT_RETIRE_KIND);
+        RegDeleteValueW(hKey, SETUP_ACCOUNT_RETIRE_USER);
+        RegCloseKey(hKey);
+    }
+}
+
+static DWORD
+GetSetupAccountRetireRetry(
+    _Out_writes_opt_(UserChars) PWSTR UserName,
+    _In_ DWORD UserChars)
+{
+    DWORD Kind = 0, Size = sizeof(Kind), dwType;
+    HKEY hKey;
+
+    if (UserName != NULL && UserChars != 0)
+        UserName[0] = UNICODE_NULL;
+    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"SYSTEM\\Setup", 0, KEY_QUERY_VALUE, &hKey) != ERROR_SUCCESS)
+        return 0;
+    if (RegQueryValueExW(hKey, SETUP_ACCOUNT_RETIRE_KIND, NULL, &dwType,
+                         (PBYTE)&Kind, &Size) != ERROR_SUCCESS || dwType != REG_DWORD)
+        Kind = 0;
+    if (Kind == SETUP_ACCOUNT_RETIRE_FRESH && UserName != NULL && UserChars != 0)
+    {
+        DWORD cb = UserChars * sizeof(WCHAR);
+        if (RegQueryValueExW(hKey, SETUP_ACCOUNT_RETIRE_USER, NULL, &dwType,
+                             (PBYTE)UserName, &cb) != ERROR_SUCCESS || dwType != REG_SZ)
+            UserName[0] = UNICODE_NULL;
+    }
+    RegCloseKey(hKey);
+    return Kind;
+}
+
+/* On the boot after a retirement that did not complete, re-attempt it with the same
+ * fail-closed guarantee: on success drop the retry markers, otherwise reschedule for the
+ * boot after. The setup account cannot sign in silently in between - the installed-system
+ * boot is not MiniNT, so the CD setup autologon never fires, and the blank-password logon
+ * is refused while SetupAccountRid is present. */
+static VOID
+TrySetupAccountRetire(VOID)
+{
+    WCHAR User[UNLEN + 1];
+    DWORD Kind;
+    BOOL Done;
+
+    Kind = GetSetupAccountRetireRetry(User, ARRAYSIZE(User));
+    if (Kind == 0)
+    {
+        ClearSetupAccountRetireRetry();
+        return;
+    }
+
+    if (Kind == SETUP_ACCOUNT_RETIRE_UPGRADE)
+    {
+        Done = RetireUpgradeSetupAccount();
+    }
+    else
+    {
+        SETUPDATA RetryData;
+
+        if (User[0] == UNICODE_NULL)
+        {
+            /* No recorded admin to vouch for lockout safety: do not risk disabling the
+               only administrator; reschedule and try again rather than lock anyone out. */
+            ScheduleFirstBootSetup();
+            DPRINT1("Setup account retry (fresh) has no recorded user; rescheduled\n");
+            return;
+        }
+        ZeroMemory(&RetryData, sizeof(RetryData));
+        StringCchCopyW(RetryData.UserName, ARRAYSIZE(RetryData.UserName), User);
+        DisableSetupAccount(&RetryData);
+        Done = !IsSetupAccountRidPresent();
+    }
+
+    if (Done)
+    {
+        ClearSetupAccountRetireRetry();
+        DPRINT1("Setup account retirement retry succeeded (kind %lu)\n", Kind);
+    }
+    else
+    {
+        ScheduleFirstBootSetup();
+        DPRINT1("Setup account retirement still pending (kind %lu); rescheduled\n", Kind);
+    }
+}
+
 static BOOL
 ExpandStorageAndRestart(
     _In_ HWND hwndDlg)
@@ -1444,6 +1577,15 @@ wWinMain(
         return OOBE_SKIPPED;
     }
 
+    /* A retirement that failed on an earlier boot owes a retry; do only that and leave,
+     * without re-running the wizard or the upgrade. The marker is the authority, so this
+     * holds even if msoobe was launched some other way than the rescheduled Run value. */
+    if (!ComponentsOnly && GetSetupAccountRetireRetry(NULL, 0) != 0)
+    {
+        TrySetupAccountRetire();
+        return OOBE_SKIPPED;
+    }
+
     iccx.dwSize = sizeof(iccx);
     iccx.dwICC = ICC_LISTVIEW_CLASSES | ICC_PROGRESS_CLASS;
     InitCommonControlsEx(&iccx);
@@ -1462,8 +1604,8 @@ wWinMain(
 
     if (!ComponentsOnly && UpgradeInstalledCopy())
     {
-        if (FirstBootRun)
-            RetireUpgradeSetupAccount();
+        if (FirstBootRun && !RetireUpgradeSetupAccount())
+            ArmSetupAccountRetireRetry(SETUP_ACCOUNT_RETIRE_UPGRADE, NULL);
         if (SUCCEEDED(hrCom))
             CoUninitialize();
         return OOBE_SKIPPED;
@@ -1488,6 +1630,12 @@ wWinMain(
         PostponeFirstBootSetup();
         if (FirstBootRun)
             ScheduleFirstBootSetup();
+    }
+    else if (FirstBootRun && IsSetupAccountRidPresent())
+    {
+        /* The account was created but DisableSetupAccount could not retire the setup
+         * account this boot; retry on the next boot instead of leaving it armed. */
+        ArmSetupAccountRetireRetry(SETUP_ACCOUNT_RETIRE_FRESH, SetupData.UserName);
     }
     return SetupData.bInstalled ? ERROR_SUCCESS : OOBE_SKIPPED;
 }

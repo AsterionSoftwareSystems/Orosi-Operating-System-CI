@@ -418,9 +418,11 @@ static void w11_create(FileDialogImpl *This, HWND hwnd)
     /* Windows 11: the "Hide Folders" / "Browse Folders" toggle at the left of the button row */
     This->w11_folders_hidden = FALSE;
     This->w11_savedh = 0;
-    This->w11_hidefolders = CreateWindowExW(0, WC_BUTTONW, L"Hide Folders",
-                                            WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON,
-                                            0, 0, 0, 0, hwnd, (HMENU)W11_HIDEFOLDERS, COMDLG32_hInstance, NULL);
+    This->w11_hidefolders = NULL;
+    if (This->dlg_type == ITEMDLG_TYPE_SAVE) /* the Win11 Open dialog has no such button */
+        This->w11_hidefolders = CreateWindowExW(0, WC_BUTTONW, L"Hide Folders",
+                                                WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON,
+                                                0, 0, 0, 0, hwnd, (HMENU)W11_HIDEFOLDERS, COMDLG32_hInstance, NULL);
     if (This->w11_hidefolders)
         SendMessageW(This->w11_hidefolders, WM_SETFONT, SendMessageW(GetDlgItem(hwnd, IDCANCEL), WM_GETFONT, 0, 0), 0);
 
@@ -669,6 +671,12 @@ static void w11_layout_navpane(FileDialogImpl *This, int x, int y, int w, int h)
         SetWindowPos(This->w11_navpane, NULL, x, y, w, max(1, h), SWP_NOZORDER | SWP_NOACTIVATE);
 }
 
+/* Navigation pane width: 154 on Save As (Win11 golden), 200 on the Open dialog */
+static int w11_navw(FileDialogImpl *This)
+{
+    return w11_px(This, This->dlg_type == ITEMDLG_TYPE_SAVE ? W11_NAVPANE_WIDTH : 200);
+}
+
 /* Work area (monitor minus taskbar) of the monitor the dialog is on */
 static void w11_work_area(HWND hwnd, RECT *work)
 {
@@ -685,7 +693,8 @@ static void w11_default_size(FileDialogImpl *This)
 {
     HWND owner = GetParent(This->dlg_hwnd);
     RECT area, work, cur;
-    int w = w11_px(This, 640), h = w11_px(This, 480), x, y;
+    BOOL sv = This->dlg_type == ITEMDLG_TYPE_SAVE;
+    int w = sv ? w11_px(This, 640) : w11_px(This, 940), h = sv ? w11_px(This, 480) : w11_px(This, 620), x, y;
 
     w11_work_area(This->dlg_hwnd, &work);
     if (!owner || IsIconic(owner) || !GetWindowRect(owner, &area))

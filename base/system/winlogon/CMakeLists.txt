@@ -11,6 +11,7 @@ add_rpc_files(server
 list(APPEND SOURCE
     bootspinner.c
     environment.c
+    events.c
     hostlaunch.c
     hostlogon.c
     reminder.c
@@ -33,7 +34,7 @@ list(APPEND SOURCE
     ${CMAKE_CURRENT_BINARY_DIR}/wlui_s.c
     ${CMAKE_CURRENT_BINARY_DIR}/wlsecdesk_s.c)
 
-add_rc_deps(winlogon.rc ${CMAKE_CURRENT_SOURCE_DIR}/res/winlogon.ico)
+add_rc_deps(winlogon.rc ${CMAKE_CURRENT_SOURCE_DIR}/res/winlogon.ico ${CMAKE_CURRENT_SOURCE_DIR}/winlogon_evt.wevt ${CMAKE_CURRENT_SOURCE_DIR}/winlogon_evt.msg)
 add_executable(winlogon ${SOURCE} winlogon.rc)
 target_link_libraries(winlogon wine win32ksys wluiauth wlimgcheck wlrecovery credser uuid ${PSEH_LIB})
 set_module_type(winlogon win32gui)

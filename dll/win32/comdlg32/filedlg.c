@@ -1570,6 +1570,27 @@ INT_PTR CALLBACK FileOpenDlgProc95(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM l
          FILEDLG95_AddRemoveTranslate(NULL, hwnd);
          LeaveCriticalSection(&COMDLG32_OpenFileLock);
 #endif
+         /* keep the whole dialog, buttons included, inside the work area */
+         {
+             MONITORINFO mi = { sizeof(mi) };
+             HMONITOR mon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+             int w, h, x, y;
+
+             GetWindowRect(hwnd, &rc);
+             if (mon && GetMonitorInfoW(mon, &mi))
+             {
+                 w = rc.right - rc.left;
+                 h = rc.bottom - rc.top;
+                 if (fodInfos->ofnInfos->Flags & OFN_ENABLESIZING)
+                 {
+                     w = min(w, mi.rcWork.right - mi.rcWork.left);
+                     h = min(h, mi.rcWork.bottom - mi.rcWork.top);
+                 }
+                 x = max(mi.rcWork.left, min(rc.left, mi.rcWork.right - w));
+                 y = max(mi.rcWork.top, min(rc.top, mi.rcWork.bottom - h));
+                 SetWindowPos(hwnd, NULL, x, y, w, h, SWP_NOACTIVATE | SWP_NOZORDER);
+             }
+         }
          return 0;
        }
     case WM_SIZE:

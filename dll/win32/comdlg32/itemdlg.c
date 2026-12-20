@@ -2294,11 +2294,14 @@ static LRESULT on_wm_size(FileDialogImpl *This)
 static LRESULT on_wm_getminmaxinfo(FileDialogImpl *This, LPARAM lparam)
 {
     MINMAXINFO *mmi = (MINMAXINFO*)lparam;
+    RECT work;
+
     TRACE("%p (%p)\n", This, mmi);
 
-    /* FIXME */
-    mmi->ptMinTrackSize.x = w11_px(This, 640);
-    mmi->ptMinTrackSize.y = w11_px(This, 420);
+    /* the minimum never exceeds the work area, so the bottom panel stays reachable on small screens */
+    w11_work_area(This->dlg_hwnd, &work);
+    mmi->ptMinTrackSize.x = min(w11_px(This, 640), work.right - work.left);
+    mmi->ptMinTrackSize.y = min(w11_px(This, 420), work.bottom - work.top);
 
     return FALSE;
 }

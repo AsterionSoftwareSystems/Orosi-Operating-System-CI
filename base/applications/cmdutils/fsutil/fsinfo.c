@@ -108,7 +108,8 @@ static int
 VolumeInfoMain(int argc, const TCHAR *argv[])
 {
     DWORD Serial, MaxComponentLen, Flags;
-    TCHAR VolumeName[MAX_PATH + 1], FileSystem[MAX_PATH + 1];
+    TCHAR VolumeName[MAX_PATH + 1], FileSystem[MAX_PATH + 1], RootPath[MAX_PATH + 1];
+    size_t Length;
 
 #define HANDLE_FLAG(Flags, Flag, Desc) \
     if (Flags & Flag)                  \
@@ -122,8 +123,19 @@ VolumeInfoMain(int argc, const TCHAR *argv[])
         return 1;
     }
 
+    /* GetVolumeInformation wants the root with its trailing separator; Windows' fsutil accepts "C:" too */
+    Length = _tcslen(argv[1]);
+    if (Length == 0 || Length >= MAX_PATH)
+    {
+        PrintErrorMessage(ERROR_INVALID_NAME);
+        return 1;
+    }
+    _tcscpy(RootPath, argv[1]);
+    if (RootPath[Length - 1] != _T('\\') && RootPath[Length - 1] != _T('/'))
+        _tcscat(RootPath, _T("\\"));
+
     /* Gather information */
-    if (!GetVolumeInformation(argv[1], VolumeName,  MAX_PATH + 1, &Serial,
+    if (!GetVolumeInformation(RootPath, VolumeName,  MAX_PATH + 1, &Serial,
                               &MaxComponentLen, &Flags, FileSystem, MAX_PATH + 1))
     {
         PrintErrorMessage(GetLastError());

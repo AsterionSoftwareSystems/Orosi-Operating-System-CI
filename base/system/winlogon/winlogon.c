@@ -519,6 +519,13 @@ WinMain(
                                    : WLSession->WinlogonDesktop,
                          IDS_REACTOSISSTARTINGUP);
 
+    /* On a normal boot (never a setup boot), finish any setup-account retirement that
+     * could not complete on an earlier boot, from this SYSTEM context before logon, so
+     * it is unaffected by the per-user LUA token filter. Launcher only; it always
+     * returns to the logon path, and does nothing unless msoobe left the marker. */
+    if (SetupType == 0)
+        WlRunSetupAccountRetire();
+
 #if 0
     /* Connect to NetLogon service (lsass.exe) */
     /* Real winlogon uses "Winlogon" */

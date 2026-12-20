@@ -802,7 +802,7 @@ done:
  * a password), so there is nothing to undo. When it was disabled before, restore
  * that FIRST (keeping its password), and only then drop the markers, so a failed
  * restore leaves them to retry from. While the restore has not taken, SetupAccountRid
- * is kept too, so the blank-password logon guard stays up until RID 500 is actually
+ * is kept too, so the automatic blank sign-in stays suppressed until RID 500 is actually
  * disabled; the installed-system boot is not MiniNT, so the CD setup autologon cannot
  * fire from it regardless. Returns TRUE once nothing is left owed, FALSE when the
  * re-disable did not take and a retry is needed. */
@@ -875,7 +875,7 @@ RetireUpgradeSetupAccount(VOID)
     {
         /* While the re-disable has not taken, keep both SetupAccountPrevDisabled (so the
            next boot retries it) and SetupAccountRid: dropping SetupAccountRid while RID 500
-           is still enabled would lift the blank-password logon guard. The installed-system
+           is still enabled would lift the automatic blank sign-in suppression. The installed-system
            boot is not MiniNT, so the CD setup autologon cannot fire from it regardless. */
         if (RestoreDone)
         {
@@ -1276,6 +1276,30 @@ IsSetupAccountRidPresent(VOID)
                         RRF_RT_REG_DWORD, NULL, &Rid, &Size) == ERROR_SUCCESS && Rid != 0;
 }
 
+/* TRUE only when this process runs as the LocalSystem account. The /retire pass does the
+ * SAM work that needs a full token, so it must run from winlogon's SYSTEM context and do
+ * nothing if a user happened to launch msoobe /retire. */
+static BOOL
+IsLocalSystem(VOID)
+{
+    HANDLE Token = NULL;
+    BYTE Buffer[SECURITY_MAX_SID_SIZE + sizeof(TOKEN_USER)];
+    PTOKEN_USER User = (PTOKEN_USER)Buffer;
+    BYTE SystemSid[SECURITY_MAX_SID_SIZE];
+    DWORD Size = sizeof(SystemSid), Returned = 0;
+    BOOL Result = FALSE;
+
+    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &Token))
+        return FALSE;
+    if (GetTokenInformation(Token, TokenUser, User, sizeof(Buffer), &Returned) &&
+        CreateWellKnownSid(WinLocalSystemSid, NULL, SystemSid, &Size))
+    {
+        Result = EqualSid(User->User.Sid, SystemSid);
+    }
+    CloseHandle(Token);
+    return Result;
+}
+
 static VOID
 ArmSetupAccountRetireRetry(
     _In_ DWORD Kind,
@@ -1290,8 +1314,10 @@ ArmSetupAccountRetireRetry(
             SetStringValue(hKey, SETUP_ACCOUNT_RETIRE_USER, UserName);
         RegCloseKey(hKey);
     }
-    /* Bring msoobe back on the next boot to re-attempt the retirement. */
-    ScheduleFirstBootSetup();
+    /* The marker is the only trigger: winlogon runs the retire-only msoobe as SYSTEM on
+       the next normal boot while it is present. No Run value is armed here - the retry
+       must run as SYSTEM, and a Run entry would both fail under LUA and clobber the
+       /components Run\OOBE value. */
     DPRINT1("Setup account retirement deferred to next boot (kind %lu)\n", Kind);
 }
 
@@ -1334,11 +1360,14 @@ GetSetupAccountRetireRetry(
     return Kind;
 }
 
-/* On the boot after a retirement that did not complete, re-attempt it with the same
- * fail-closed guarantee: on success drop the retry markers, otherwise reschedule for the
- * boot after. The setup account cannot sign in silently in between - the installed-system
- * boot is not MiniNT, so the CD setup autologon never fires, and the blank-password logon
- * is refused while SetupAccountRid is present. */
+/* The retire-only pass. winlogon runs this (via msoobe /retire) from its SYSTEM context
+ * before logon whenever the marker is present, so the SAM work has a full token even
+ * under EnableLUA. On success it drops the markers; otherwise it leaves them, and winlogon
+ * runs it again on the next boot. The setup account cannot sign in silently in between -
+ * the installed-system boot is not MiniNT, so the CD setup autologon never fires, and the
+ * automatic blank sign-in stays suppressed while SetupAccountRid is present (a password typed
+ * at the console is not blocked by it). Runs only as LocalSystem
+ * (the caller enforces this); a user-launched /retire does nothing. */
 static VOID
 TrySetupAccountRetire(VOID)
 {
@@ -1364,9 +1393,9 @@ TrySetupAccountRetire(VOID)
         if (User[0] == UNICODE_NULL)
         {
             /* No recorded admin to vouch for lockout safety: do not risk disabling the
-               only administrator; reschedule and try again rather than lock anyone out. */
-            ScheduleFirstBootSetup();
-            DPRINT1("Setup account retry (fresh) has no recorded user; rescheduled\n");
+               only administrator; leave the marker so the next boot retries, rather than
+               lock anyone out. */
+            DPRINT1("Setup account retry (fresh) has no recorded user; marker kept\n");
             return;
         }
         ZeroMemory(&RetryData, sizeof(RetryData));
@@ -1382,8 +1411,8 @@ TrySetupAccountRetire(VOID)
     }
     else
     {
-        ScheduleFirstBootSetup();
-        DPRINT1("Setup account retirement still pending (kind %lu); rescheduled\n", Kind);
+        /* Leave the marker; winlogon runs this pass again as SYSTEM on the next boot. */
+        DPRINT1("Setup account retirement still pending (kind %lu); marker kept\n", Kind);
     }
 }
 
@@ -1553,9 +1582,23 @@ wWinMain(
     ULONG FirstPage;
     HANDLE hInstanceMutex;
 
-    ComponentsOnly = (wcsstr(lpszCmdLine, L"/components") != NULL);
     ProcessHeap = GetProcessHeap();
     SetupData.hInstance = hInst;
+
+    /* winlogon launches "/retire" from its SYSTEM context before logon to finish a
+     * setup-account retirement that could not complete earlier. Do only that and leave,
+     * with no mutex, no wizard, no COM and no Run\OOBE handling. Refuse to do anything
+     * unless this process really is LocalSystem, so a user-launched /retire is a no-op. */
+    if (wcsstr(lpszCmdLine, L"/retire") != NULL)
+    {
+        if (IsLocalSystem())
+            TrySetupAccountRetire();
+        else
+            DPRINT1("msoobe /retire ignored: not running as LocalSystem\n");
+        return OOBE_SKIPPED;
+    }
+
+    ComponentsOnly = (wcsstr(lpszCmdLine, L"/components") != NULL);
 
     /* One first-boot wizard per session, whoever starts it */
     if (!ComponentsOnly)
@@ -1575,19 +1618,6 @@ wWinMain(
         return OOBE_SKIPPED;
     }
     FirstBootRun = EndFirstBootSetup();
-
-    /* A retirement that failed on an earlier boot owes a retry; do only that and leave,
-     * without re-running the wizard or the upgrade. This runs before the storage-expansion
-     * pass and before the automation and unattend early returns on purpose: the retry needs
-     * no network or BITS, and a retry boot that happens to carry an automation payload or an
-     * unattend file would otherwise return OOBE_SKIPPED with the rescheduled Run value already
-     * consumed and the marker untouched, stranding the setup account armed forever. The marker
-     * is the authority, so this holds however msoobe was launched. */
-    if (!ComponentsOnly && GetSetupAccountRetireRetry(NULL, 0) != 0)
-    {
-        TrySetupAccountRetire();
-        return OOBE_SKIPPED;
-    }
 
     if (!ComponentsOnly)
         DPRINT1("Disk signature check finished with exit code %lu\n", RunExpandStorage(L"/u", NULL));

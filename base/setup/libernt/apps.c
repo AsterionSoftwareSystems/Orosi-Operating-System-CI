@@ -853,7 +853,8 @@ PackageNameOk(
 {
     SIZE_T Index, Length = wcslen(Name);
 
-    if (Length == 0 || Length > 64)
+    /* the name becomes a directory name: no "." or "..", no leading or trailing dot, no ".." inside */
+    if (Length == 0 || Length > 64 || Name[0] == L'.' || Name[Length - 1] == L'.' || wcsstr(Name, L".."))
         return FALSE;
     for (Index = 0; Index < Length; Index++)
     {
@@ -1209,16 +1210,48 @@ PackageRun(
     WCHAR Shell[MAX_PATH], CommandLine[2 * MAX_PATH];
     STARTUPINFOW StartupInfo;
     PROCESS_INFORMATION ProcessInfo;
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION Limits;
+    HANDLE hJob;
     DWORD ExitCode = ERROR_GEN_FAILURE;
 
     if (!GetSystemDirectoryW(Shell, ARRAYSIZE(Shell)) ||
-        FAILED(StringCchCatW(Shell, ARRAYSIZE(Shell), L"\\cmd.exe")) ||
-        FAILED(StringCchPrintfW(CommandLine, ARRAYSIZE(CommandLine), L"\"%s\" /c \"\"%s\\install.cmd\"\"", Shell, Directory)))
+        FAILED(StringCchCatW(Shell, ARRAYSIZE(Shell), L"\cmd.exe")) ||
+        FAILED(StringCchPrintfW(CommandLine, ARRAYSIZE(CommandLine), L"\"%s\" /c \"\"%s\install.cmd\"\"", Shell, Directory)))
         return ERROR_BUFFER_OVERFLOW;
+
+    /* everything the package starts belongs to one job: a timeout or the end of the run stops all of it */
+    hJob = CreateJobObjectW(NULL, NULL);
+    if (!hJob)
+        return GetLastError();
+    ZeroMemory(&Limits, sizeof(Limits));
+    Limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+    if (!SetInformationJobObject(hJob, JobObjectExtendedLimitInformation, &Limits, sizeof(Limits)))
+    {
+        ExitCode = GetLastError();
+        CloseHandle(hJob);
+        return ExitCode;
+    }
+
     ZeroMemory(&StartupInfo, sizeof(StartupInfo));
     StartupInfo.cb = sizeof(StartupInfo);
-    if (!CreateProcessW(Shell, CommandLine, NULL, NULL, FALSE, CREATE_NO_WINDOW, NULL, Directory, &StartupInfo, &ProcessInfo))
-        return GetLastError();
+    if (!CreateProcessW(Shell, CommandLine, NULL, NULL, FALSE, CREATE_NO_WINDOW | CREATE_SUSPENDED, NULL, Directory,
+                        &StartupInfo, &ProcessInfo))
+    {
+        ExitCode = GetLastError();
+        CloseHandle(hJob);
+        return ExitCode;
+    }
+    if (!AssignProcessToJobObject(hJob, ProcessInfo.hProcess))
+    {
+        ExitCode = GetLastError();
+        TerminateProcess(ProcessInfo.hProcess, ExitCode);
+        CloseHandle(ProcessInfo.hThread);
+        CloseHandle(ProcessInfo.hProcess);
+        CloseHandle(hJob);
+        return ExitCode;
+    }
+    ResumeThread(ProcessInfo.hThread);
+
     if (WaitForSingleObject(ProcessInfo.hProcess, 30 * 60 * 1000) == WAIT_OBJECT_0)
     {
         GetExitCodeProcess(ProcessInfo.hProcess, &ExitCode);
@@ -1226,11 +1259,12 @@ PackageRun(
     else
     {
         PackageLog(Name, L"install.cmd did not finish in 30 minutes and was stopped", 0);
-        TerminateProcess(ProcessInfo.hProcess, WAIT_TIMEOUT);
+        TerminateJobObject(hJob, WAIT_TIMEOUT);
         ExitCode = WAIT_TIMEOUT;
     }
     CloseHandle(ProcessInfo.hThread);
     CloseHandle(ProcessInfo.hProcess);
+    CloseHandle(hJob);
     return ExitCode;
 }
 
@@ -1257,6 +1291,12 @@ PackageInstallEntry(
         FAILED(StringCchCatW(Staging, ARRAYSIZE(Staging), L"\\SetupPackages\\")) ||
         FAILED(StringCchCatW(Staging, ARRAYSIZE(Staging), Name)))
         return;
+    /* the tree below Staging is deleted as SYSTEM: it must be exactly one level below SetupPackages */
+    if (wcsstr(Name, L"\\") || wcsstr(Name, L"/") || _wcsicmp(wcsrchr(Staging, L'\\') + 1, Name) != 0)
+    {
+        PackageLog(Name, L"entry refused (staging path)", 0);
+        return;
+    }
     if (!PackageStage(Name, Directory, Hash, Staging))
     {
         PackageLog(Name, L"not installed: verification failed", 0);

@@ -1812,8 +1812,12 @@ PopQueryBatteryInterfaces(
     }
     ExFreePool(SymbolicLinkList);
 
-    if (BatteryState->Discharging && BatteryState->Rate < 0)
-        BatteryState->EstimatedTime = (ULONG)((3600ULL * BatteryState->RemainingCapacity) / (ULONG)(-BatteryState->Rate));
+    /* Rate is a DWORD holding a signed mW figure: negative while discharging */
+    if (BatteryState->Discharging && (LONG)BatteryState->Rate < 0 && BatteryState->RemainingCapacity)
+    {
+        BatteryState->EstimatedTime =
+            (ULONG)((3600ULL * BatteryState->RemainingCapacity) / (ULONG)(-(LONG)BatteryState->Rate));
+    }
     return STATUS_SUCCESS;
 }
 

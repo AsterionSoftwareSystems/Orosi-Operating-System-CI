@@ -17,6 +17,7 @@
 #include <evtchannel.h>
 #include <ntwmi.h>
 #include <ndk/kefuncs.h>
+#include <sddl.h>
 
 #define NDEBUG
 #include <debug.h>
@@ -73,16 +74,30 @@ static WCHAR ComputerName[MAX_COMPUTERNAME_LENGTH + 1];
 /* ------------------------------------------------------------------------ */
 /* Channel names and files                                                  */
 
-static VOID
-ChannelCreateLogDirectory(VOID)
+/*
+ * winevt is created with the Win11 DACL: full control for the EventLog service SID, SYSTEM
+ * and Administrators, and read for Authenticated Users on the folders (CI, not OI).
+ * winevt\Logs inherits it.
+ */
+#define WINEVT_DIR_SDDL L"D:P(A;OICI;FA;;;S-1-5-80-880578595-1860270145-482643319-2788375705-1540778122)" \
+                        L"(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;CI;FR;;;AU)"
+
+VOID
+EvtPrepareLogDirectory(VOID)
 {
+    SECURITY_ATTRIBUTES Sa = { sizeof(Sa), NULL, FALSE };
     WCHAR Path[MAX_PATH];
     DWORD Length;
 
     Length = ExpandEnvironmentStringsW(L"%SystemRoot%\\System32\\winevt", Path, ARRAYSIZE(Path));
     if (!Length || Length > ARRAYSIZE(Path))
         return;
-    CreateDirectoryW(Path, NULL);
+    if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(WINEVT_DIR_SDDL, SDDL_REVISION_1,
+                                                              &Sa.lpSecurityDescriptor, NULL))
+        Sa.lpSecurityDescriptor = NULL;
+    CreateDirectoryW(Path, Sa.lpSecurityDescriptor ? &Sa : NULL);
+    if (Sa.lpSecurityDescriptor)
+        LocalFree(Sa.lpSecurityDescriptor);
     if (SUCCEEDED(StringCchCatW(Path, ARRAYSIZE(Path), L"\\Logs")))
         CreateDirectoryW(Path, NULL);
 }
@@ -178,27 +193,24 @@ ChannelCopyRecords(PCWSTR Name, PCWSTR Legacy, PCWSTR Target, PULONG Copied)
 }
 
 /*
- * EVT-2 stored hosted channels as <name>.evt. Such a file is migrated in steps that each
- * leave one valid log, so a crash at any point is redone or finished at the next start:
+ * A classic .evt log (an EVT-2 hosted channel's <name>.evt, or a classic log's
+ * config\*.Evt) is migrated to EvtxPath in steps that each leave one valid log, so a
+ * crash at any point is redone or finished at the next start:
  *   1. copy the records into Logs\Migration\<name>.evtx (the same file name keeps the
  *      channel name the store derives from it), with the old file's security;
  *   2. rename it to Logs\<name>.evtx;
- *   3. rename the old file to <name>.evt.migrated (kept, never deleted).
- * A copy left in Logs\Migration is incomplete and is redone. With both <name>.evtx and
- * <name>.evt present, step 3 is finished. If the copy fails the channel stays on its .evt
- * file: then FALSE, and Legacy is the path to use.
+ *   3. rename the old file to <old name>.migrated (kept, never deleted).
+ * A copy left in Logs\Migration is incomplete and is redone. With both the .evtx and the
+ * old file present, step 3 is finished. TRUE: use EvtxPath (migrated now or before, or
+ * there was nothing to migrate). FALSE: the copy failed and the log stays on Legacy.
  */
-static BOOL
-ChannelMigrateLegacyFile(PCWSTR Name, PCWSTR EvtxPath, PWSTR Legacy, DWORD LegacyCount)
+BOOL
+EvtMigrateLogFile(PCWSTR Name, PCWSTR Legacy, PCWSTR EvtxPath)
 {
     WCHAR Kept[MAX_PATH + 16], Staging[MAX_PATH + 16];
     PCWSTR Base;
-    SIZE_T Length = wcslen(EvtxPath);
     ULONG Copied;
 
-    if (Length < 6 || FAILED(StringCchCopyW(Legacy, LegacyCount, EvtxPath)))
-        return TRUE;
-    Legacy[Length - 1] = 0;                         /* "x.evtx" -> "x.evt" */
     if (FAILED(StringCchPrintfW(Kept, ARRAYSIZE(Kept), L"%s.migrated", Legacy)))
         return TRUE;
     Base = wcsrchr(EvtxPath, L'\\');
@@ -235,8 +247,20 @@ ChannelMigrateLegacyFile(PCWSTR Name, PCWSTR EvtxPath, PWSTR Legacy, DWORD Legac
         return FALSE;
     }
     MoveFileExW(Legacy, Kept, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
-    DPRINT1("Channel %S: %lu records migrated from %S to %S\n", Name, Copied, Legacy, EvtxPath);
+    DPRINT1("Log %S: %lu records migrated from %S to %S\n", Name, Copied, Legacy, EvtxPath);
     return TRUE;
+}
+
+/* EVT-2 stored hosted channels as <name>.evt next to <name>.evtx. FALSE: stay on Legacy. */
+static BOOL
+ChannelMigrateLegacyFile(PCWSTR Name, PCWSTR EvtxPath, PWSTR Legacy, DWORD LegacyCount)
+{
+    SIZE_T Length = wcslen(EvtxPath);
+
+    if (Length < 6 || FAILED(StringCchCopyW(Legacy, LegacyCount, EvtxPath)))
+        return TRUE;
+    Legacy[Length - 1] = 0;                         /* "x.evtx" -> "x.evt" */
+    return EvtMigrateLogFile(Name, Legacy, EvtxPath);
 }
 
 static NTSTATUS
@@ -789,7 +813,7 @@ ChannelInitialize(VOID)
     if (!GetComputerNameW(ComputerName, &Length))
         ComputerName[0] = 0;
 
-    ChannelCreateLogDirectory();
+    EvtPrepareLogDirectory();
     Error = ChannelStartSession();
     if (Error != ERROR_SUCCESS)
         DPRINT1("Cannot start the %S session: %lu (channel logs get no events)\n", CHANNEL_SESSION, Error);

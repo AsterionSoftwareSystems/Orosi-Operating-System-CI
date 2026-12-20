@@ -12,6 +12,10 @@
  *
  * EVT5_PHASE=write registers the store channel, writes marked events and leaves it
  * installed; EVT5_PHASE=read (after a reboot) finds those events again and removes it.
+ *
+ * EVT-5b: the classic Application and System logs are winevt\Logs\<log>.evtx.
+ * EVT5_PHASE=write also leaves a classic log on a config\*.Evt file; EVT5_PHASE=read checks
+ * that the boot in between migrated it with every record, its DACL and its registry File.
  */
 
 #include <apitest.h>
@@ -19,6 +23,8 @@
 #include <winevt.h>
 #include <evntprov.h>
 #include <stdio.h>
+#include <sddl.h>
+#include <aclapi.h>
 
 #include "evtxcraft.h"
 
@@ -342,6 +348,188 @@ static void test_migration(void)
     trace("migrated %lu records\n", n);
 }
 
+/* EVT-5b: Application and System live in winevt\Logs\<log>.evtx, as on Win11 */
+#define CLASSIC_KEY     L"SYSTEM\\CurrentControlSet\\Services\\EventLog\\"
+#define CLASSIC_MIG     L"OrosiTestEvt5bClassic"
+
+static void test_classic_files(void)
+{
+    static const WCHAR *logs[] = { L"Application", L"System" };
+    WCHAR value[MAX_PATH], want[MAX_PATH], path[MAX_PATH];
+    DWORD size, i;
+
+    for (i = 0; i < ARRAYSIZE(logs); i++)
+    {
+        size = sizeof(value);
+        _snwprintf(want, ARRAYSIZE(want), L"\\winevt\\Logs\\%s.evtx", logs[i]);
+        _snwprintf(path, ARRAYSIZE(path), CLASSIC_KEY L"%s", logs[i]);
+        ok(!RegGetValueW(HKEY_LOCAL_MACHINE, path, L"File", RRF_RT_REG_EXPAND_SZ | RRF_NOEXPAND, NULL, value, &size) &&
+           wcslen(value) > wcslen(want) && !_wcsicmp(value + wcslen(value) - wcslen(want), want),
+           "%ls File is %ls, expected ...%ls\n", logs[i], value, want);
+        log_path(logs[i], L".evtx", path);
+        ok(is_evtx_file(path, NULL), "%ls is not an .evtx file\n", path);
+    }
+
+    /* winevt has the Win11 DACL: protected, and Authenticated Users read the folders only (CI) */
+    {
+        PSECURITY_DESCRIPTOR sd = NULL;
+        SECURITY_DESCRIPTOR_CONTROL control = 0;
+        WCHAR *text = NULL;
+        DWORD revision;
+
+        GetEnvironmentVariableW(L"SystemRoot", path, MAX_PATH);
+        wcscat(path, L"\\System32\\winevt");
+        ok(!GetNamedSecurityInfoW(path, SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, NULL, NULL, NULL, NULL, &sd) &&
+           GetSecurityDescriptorControl(sd, &control, &revision) && (control & SE_DACL_PROTECTED),
+           "winevt DACL is not protected (control 0x%x)\n", control);
+        if (sd && ConvertSecurityDescriptorToStringSecurityDescriptorW(sd, SDDL_REVISION_1, DACL_SECURITY_INFORMATION,
+                                                                       &text, NULL))
+        {
+            ok(wcsstr(text, L"(A;OICI;FA;;;SY)") && wcsstr(text, L"(A;OICI;FA;;;BA)") &&
+               wcsstr(text, L"(A;CI;FR;;;AU)") && !wcsstr(text, L";BU)"),
+               "winevt DACL is not the Win11 one: %ls\n", text);
+            trace("winevt DACL %ls\n", text);
+            LocalFree(text);
+        }
+        LocalFree(sd);
+    }
+}
+
+static void classic_legacy_path(const WCHAR *ext, WCHAR *out)
+{
+    WCHAR root[MAX_PATH];
+    GetEnvironmentVariableW(L"SystemRoot", root, MAX_PATH);
+    _snwprintf(out, MAX_PATH, L"%s\\System32\\config\\" CLASSIC_MIG L".Evt%s", root, ext);
+}
+
+/*
+ * Before a reboot: a classic log as an older Orosi left it, File = config\<log>.Evt holding
+ * the records of a backup of Application, with a protected DACL (SYSTEM and Administrators).
+ * The service only loads classic logs at start, so the migration happens on the next boot.
+ */
+static void prepare_classic_migration(void)
+{
+    WCHAR evt[MAX_PATH];
+    PSECURITY_DESCRIPTOR sd = NULL;
+    HANDLE app;
+    HKEY key;
+    DWORD count = 0;
+
+    classic_legacy_path(L"", evt);
+    DeleteFileW(evt);
+    app = OpenEventLogW(NULL, L"Application");
+    ok(app != NULL, "OpenEventLog(Application) failed: %lu\n", GetLastError());
+    if (!app) return;
+    ok(BackupEventLogW(app, evt), "BackupEventLog(Application -> %ls) failed: %lu\n", evt, GetLastError());
+    CloseEventLog(app);
+    app = OpenBackupEventLogW(NULL, evt);
+    ok(app && GetNumberOfEventLogRecords(app, &count) && count, "the legacy .Evt holds %lu records\n", count);
+    if (app) CloseEventLog(app);
+    ok(ConvertStringSecurityDescriptorToSecurityDescriptorW(L"D:P(A;;FA;;;SY)(A;;FA;;;BA)", SDDL_REVISION_1, &sd, NULL) &&
+       SetFileSecurityW(evt, DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION, sd),
+       "cannot set the legacy file's DACL: %lu\n", GetLastError());
+    LocalFree(sd);
+
+    ok(!RegCreateKeyExW(HKEY_LOCAL_MACHINE, CLASSIC_KEY CLASSIC_MIG, 0, NULL, 0, KEY_ALL_ACCESS, NULL, &key, NULL),
+       "cannot create the classic log key\n");
+    ok(!RegSetValueExW(key, L"File", 0, REG_EXPAND_SZ, (BYTE *)L"%SystemRoot%\\System32\\config\\" CLASSIC_MIG L".Evt",
+                       sizeof(L"%SystemRoot%\\System32\\config\\" CLASSIC_MIG L".Evt")) &&
+       set_dword(key, L"MaxSize", 0x1000000) && set_dword(key, L"OrosiTestRecords", count),
+       "cannot configure the classic log\n");
+    RegCloseKey(key);
+    trace("classic log %ls prepared with %lu records\n", CLASSIC_MIG, count);
+}
+
+static BOOL same_dacl(WCHAR *a, WCHAR *b)
+{
+    PSECURITY_DESCRIPTOR sa = NULL, sb = NULL;
+    WCHAR *ta = NULL, *tb = NULL;
+    BOOL ret;
+
+    ret = !GetNamedSecurityInfoW(a, SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, NULL, NULL, NULL, NULL, &sa) &&
+          !GetNamedSecurityInfoW(b, SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, NULL, NULL, NULL, NULL, &sb) &&
+          ConvertSecurityDescriptorToStringSecurityDescriptorW(sa, SDDL_REVISION_1, DACL_SECURITY_INFORMATION, &ta, NULL) &&
+          ConvertSecurityDescriptorToStringSecurityDescriptorW(sb, SDDL_REVISION_1, DACL_SECURITY_INFORMATION, &tb, NULL) &&
+          !wcscmp(ta, tb);
+    trace("DACL %ls / %ls\n", ta ? ta : L"?", tb ? tb : L"?");
+    LocalFree(ta); LocalFree(tb); LocalFree(sa); LocalFree(sb);
+    return ret;
+}
+
+static BOOL same_strings(const EVENTLOGRECORD *a, const EVENTLOGRECORD *b)
+{
+    const WCHAR *sa = (const WCHAR *)((const BYTE *)a + a->StringOffset);
+    const WCHAR *sb = (const WCHAR *)((const BYTE *)b + b->StringOffset);
+    WORD i;
+
+    for (i = 0; i < a->NumStrings; i++)
+    {
+        if (wcscmp(sa, sb)) return FALSE;
+        sa += wcslen(sa) + 1;
+        sb += wcslen(sb) + 1;
+    }
+    return TRUE;
+}
+
+/* After the reboot: the classic log moved to winevt\Logs with every record, its DACL and its registry File */
+static void check_classic_migration(void)
+{
+    static BYTE old_buf[0x10000], new_buf[0x10000];
+    WCHAR evt[MAX_PATH], kept[MAX_PATH], evtx[MAX_PATH], value[MAX_PATH], want[MAX_PATH];
+    EVENTLOGRECORD *o = (EVENTLOGRECORD *)old_buf, *n = (EVENTLOGRECORD *)new_buf;
+    DWORD size = sizeof(value), expected = 0, count = 0, same = 0, read, needed, oldest = 0, total = 0, number;
+    HANDLE old_log, new_log;
+
+    classic_legacy_path(L"", evt);
+    classic_legacy_path(L".migrated", kept);
+    log_path(CLASSIC_MIG, L".evtx", evtx);
+    _snwprintf(want, ARRAYSIZE(want), L"%%SystemRoot%%\\System32\\winevt\\Logs\\%s.evtx", CLASSIC_MIG);
+    ok(!RegGetValueW(HKEY_LOCAL_MACHINE, CLASSIC_KEY CLASSIC_MIG, L"File", RRF_RT_REG_EXPAND_SZ | RRF_NOEXPAND, NULL,
+                     value, &size) && !_wcsicmp(value, want), "File is %ls, expected %ls\n", value, want);
+    size = sizeof(expected);
+    RegGetValueW(HKEY_LOCAL_MACHINE, CLASSIC_KEY CLASSIC_MIG, L"OrosiTestRecords", RRF_RT_REG_DWORD, NULL, &expected, &size);
+    ok(is_evtx_file(evtx, NULL), "no %ls after the reboot\n", evtx);
+    ok(GetFileAttributesW(evt) == INVALID_FILE_ATTRIBUTES, "the legacy .Evt is still in place\n");
+    ok(GetFileAttributesW(kept) != INVALID_FILE_ATTRIBUTES, "the legacy file was not kept as .Evt.migrated\n");
+    ok(same_dacl(kept, evtx), "the migrated file does not carry the legacy file's DACL\n");
+
+    new_log = OpenEventLogW(NULL, CLASSIC_MIG);
+    ok(new_log && GetNumberOfEventLogRecords(new_log, &count) && expected && count == expected,
+       "the migrated log has %lu records, the legacy file had %lu\n", count, expected);
+    old_log = OpenBackupEventLogW(NULL, kept);
+    ok(old_log != NULL, "cannot open the kept legacy file: %lu\n", GetLastError());
+    /* record by record: number, times, id, type, strings and data are the legacy ones */
+    if (old_log && new_log && GetOldestEventLogRecord(old_log, &oldest) && GetNumberOfEventLogRecords(old_log, &total))
+    for (number = oldest; number < oldest + total; number++)
+    {
+        /* a seek read returns the record asked for first */
+        if (!ReadEventLogW(old_log, EVENTLOG_SEEK_READ | EVENTLOG_FORWARDS_READ, number, o, sizeof(old_buf), &read, &needed))
+        {
+            ok(0, "cannot read legacy record %lu: %lu\n", number, GetLastError());
+            continue;
+        }
+        if (!ReadEventLogW(new_log, EVENTLOG_SEEK_READ | EVENTLOG_FORWARDS_READ, number, n, sizeof(new_buf), &read, &needed))
+        {
+            ok(0, "record %lu is missing from the migrated log: %lu\n", number, GetLastError());
+            continue;
+        }
+        if (n->RecordNumber == o->RecordNumber && n->TimeGenerated == o->TimeGenerated &&
+            n->TimeWritten == o->TimeWritten && n->EventID == o->EventID && n->EventType == o->EventType &&
+            n->NumStrings == o->NumStrings && n->DataLength == o->DataLength &&
+            !memcmp((BYTE *)n + n->DataOffset, (BYTE *)o + o->DataOffset, o->DataLength) &&
+            n->UserSidLength == o->UserSidLength &&
+            !memcmp((BYTE *)n + n->UserSidOffset, (BYTE *)o + o->UserSidOffset, o->UserSidLength) &&
+            same_strings(n, o))
+            same++;
+        else
+            ok(0, "record %lu differs after the migration\n", o->RecordNumber);
+    }
+    ok(same == expected, "%lu of %lu records identical after the migration\n", same, expected);
+    trace("classic migration: %lu of %lu records identical\n", same, expected);
+    if (old_log) CloseEventLog(old_log);
+    if (new_log) CloseEventLog(new_log);
+}
+
 /* A hostile .evtx parsed inside the service (OpenBackupEventLog): bad records skipped, service alive */
 static void test_malformed_backup(void)
 {
@@ -400,6 +588,8 @@ START_TEST(Storage)
         ok(n == 5, "after the reboot the channel has %lu of 5 marked events\n", n);
         trace("persisted marked events: %lu\n", n);
         test_file_and_readers(MARK, 5);
+        test_classic_files();
+        check_classic_migration();
         unregister_all();
         return;
     }
@@ -421,6 +611,7 @@ START_TEST(Storage)
         }
         ok(wait_count(MARK, 5) == 5, "the 5 marked events were not stored\n");
         test_file_and_readers(MARK, 5);
+        prepare_classic_migration();
         EventUnregister(reg);
         return;                                  /* left installed for the read phase */
     }
@@ -432,6 +623,7 @@ START_TEST(Storage)
     test_file_and_readers(text, 5);
     test_wrap_and_clear(reg);
     test_migration();
+    test_classic_files();
     test_malformed_backup();
 
     EventUnregister(reg);

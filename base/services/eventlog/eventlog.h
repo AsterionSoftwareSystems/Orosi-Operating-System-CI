@@ -188,6 +188,8 @@ LogfReportEvent(USHORT wType,
 /* channel.c */
 VOID ChannelInitialize(VOID);
 VOID ChannelShutdown(VOID);
+VOID EvtPrepareLogDirectory(VOID);
+BOOL EvtMigrateLogFile(PCWSTR Name, PCWSTR Legacy, PCWSTR EvtxPath);
 
 /* logport.c */
 NTSTATUS WINAPI PortThreadRoutine(PVOID Param);

@@ -15,6 +15,10 @@
 #include <netevent.h>
 #include <sddl.h>
 
+/* Where a classic log's file lives (Win11): winevt\Logs\<log>.evtx. Security keeps its file for now. */
+#define CLASSIC_LOG_DIR L"%SystemRoot%\\System32\\winevt\\Logs\\"
+#define CLASSIC_LOG_OLD L"%SystemRoot%\\System32\\Config\\"
+
 #define NDEBUG
 #include <debug.h>
 
@@ -333,7 +337,9 @@ static PLOGFILE
 LoadLogFile(HKEY hKey, PWSTR LogName)
 {
     DWORD MaxValueLen, ValueLen, Type, ExpandedLen;
-    PWSTR Buf = NULL, Expanded = NULL;
+    PWSTR Buf = NULL, Expanded = NULL, Migrated;
+    WCHAR Value[MAX_PATH], Target[MAX_PATH];
+    SIZE_T Length;
     LONG Result;
     PLOGFILE pLogf = NULL;
     UNICODE_STRING FileName;
@@ -372,8 +378,9 @@ LoadLogFile(HKEY hKey, PWSTR LogName)
      */
     if ((Result != ERROR_SUCCESS) || (Type != REG_EXPAND_SZ && Type != REG_SZ))
     {
-        MaxValueLen = (wcslen(L"%SystemRoot%\\System32\\Config\\") +
-                       wcslen(LogName) + wcslen(L".evt") + 1) * sizeof(WCHAR);
+        BOOL Moved = _wcsicmp(LogName, L"Security") != 0;
+
+        MaxValueLen = (wcslen(CLASSIC_LOG_DIR) + wcslen(LogName) + wcslen(L".evtx") + 1) * sizeof(WCHAR);
 
         Expanded = HeapReAlloc(GetProcessHeap(), 0, Buf, MaxValueLen);
         if (!Expanded)
@@ -384,9 +391,9 @@ LoadLogFile(HKEY hKey, PWSTR LogName)
         }
         Buf = Expanded;
 
-        StringCbCopyW(Buf, MaxValueLen, L"%SystemRoot%\\System32\\Config\\");
+        StringCbCopyW(Buf, MaxValueLen, Moved ? CLASSIC_LOG_DIR : CLASSIC_LOG_OLD);
         StringCbCatW(Buf, MaxValueLen, LogName);
-        StringCbCatW(Buf, MaxValueLen, L".evt");
+        StringCbCatW(Buf, MaxValueLen, Moved ? L".evtx" : L".evt");
 
         ValueLen = MaxValueLen;
         Result = RegSetValueExW(hKey,
@@ -413,6 +420,26 @@ LoadLogFile(HKEY hKey, PWSTR LogName)
     }
 
     ExpandEnvironmentStringsW(Buf, Expanded, ExpandedLen);
+
+    /* A log still on a classic .evt file moves to winevt\Logs\<log>.evtx, as on Win11 */
+    Length = wcslen(Expanded);
+    if (Length > 4 && !_wcsicmp(Expanded + Length - 4, L".evt") && _wcsicmp(LogName, L"Security") &&
+        SUCCEEDED(StringCchPrintfW(Value, ARRAYSIZE(Value), L"%s%s.evtx", CLASSIC_LOG_DIR, LogName)) &&
+        ExpandEnvironmentStringsW(Value, Target, ARRAYSIZE(Target)) - 1 < ARRAYSIZE(Target) &&
+        EvtMigrateLogFile(LogName, Expanded, Target))
+    {
+        Result = RegSetValueExW(hKey, L"File", 0, REG_EXPAND_SZ, (LPBYTE)Value,
+                                (wcslen(Value) + 1) * sizeof(WCHAR));
+        if (Result != ERROR_SUCCESS)
+            DPRINT1("Log %S: cannot record its new file %S (%lu)\n", LogName, Value, Result);
+        Migrated = HeapAlloc(GetProcessHeap(), 0, (wcslen(Target) + 1) * sizeof(WCHAR));
+        if (Migrated)
+        {
+            StringCchCopyW(Migrated, wcslen(Target) + 1, Target);
+            HeapFree(GetProcessHeap(), 0, Expanded);
+            Expanded = Migrated;
+        }
+    }
 
     if (!RtlDosPathNameToNtPathName_U(Expanded, &FileName, NULL, NULL))
     {
@@ -499,6 +526,9 @@ LoadLogFiles(HKEY eventlogKey)
     }
 
     MaxLognameLen++;
+
+    /* the classic logs live in winevt\Logs (Win11): the folder exists, with its DACL, before they open */
+    EvtPrepareLogDirectory();
 
     Buf = HeapAlloc(GetProcessHeap(), 0, MaxLognameLen * sizeof(WCHAR));
     if (!Buf)

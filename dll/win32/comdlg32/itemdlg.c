@@ -149,6 +149,7 @@ typedef struct FileDialogImpl {
     UINT w11_crumb_count;
     BOOL w11_dark, w11_syncing, w11_folders_hidden;
     HWND w11_hidefolders;
+    int w11_savedh;
     HBRUSH w11_bg, w11_field, w11_line;
     HFONT w11_font;
     UINT w11_viewmode;
@@ -1833,7 +1834,7 @@ static void update_layout(FileDialogImpl *This)
         return;
     }
 
-    if(dialog_rc.right < min_width || dialog_rc.bottom < min_height)
+    if(dialog_rc.right < min_width || dialog_rc.bottom < (This->w11_folders_hidden ? 100 : min_height))
     {
         TRACE("Dialog size (%ld, %ld) too small, not updating layout\n", dialog_rc.right, dialog_rc.bottom);
         return;
@@ -1924,7 +1925,7 @@ static void update_layout(FileDialogImpl *This)
         filetypelabel_width = filenamelabel_rc.right - filenamelabel_rc.left;
         filetypelabel_height = filenamelabel_rc.bottom - filenamelabel_rc.top;
 
-        filenamelabel_rc.left = max(hspacing, (int)(hspacing + w11_px(This, W11_NAVPANE_WIDTH)) - filetypelabel_width - hspacing); /* right-aligned to the navigation pane edge, as on Windows */
+        filenamelabel_rc.left = dialog_rc.left + w11_px(This, 18); /* Windows: labels at x=18, the boxes at x=133 */
         filenamelabel_rc.top = filetype_rc.top;
         filenamelabel_rc.right = filenamelabel_rc.left + filetypelabel_width;
         filenamelabel_rc.bottom = filenamelabel_rc.top + filetypelabel_height;
@@ -1937,10 +1938,10 @@ static void update_layout(FileDialogImpl *This)
         int filename_width, filename_height;
         GetWindowRect(hwnd, &filename_rc);
 
-        filename_width = cancel_rc.right - filenamelabel_rc.right - hspacing;
+        filename_rc.left = dialog_rc.left + w11_px(This, 133);
+        filename_width = cancel_rc.right - filename_rc.left;
         filename_height = filename_rc.bottom - filename_rc.top;
 
-        filename_rc.left = filenamelabel_rc.right + hspacing;
         filename_rc.top = (This->filterspec_count ? filetype_rc.top : cancel_rc.top) - filename_height - vspacing;
         filename_rc.right = filename_rc.left + filename_width;
         filename_rc.bottom = filename_rc.top + filename_height;
@@ -1959,8 +1960,8 @@ static void update_layout(FileDialogImpl *This)
             label_w = typelabel_rc.right - typelabel_rc.left;
             label_h = typelabel_rc.bottom - typelabel_rc.top;
         }
-        typelabel_rc.right = filenamelabel_rc.right;
-        typelabel_rc.left = typelabel_rc.right - label_w;
+        typelabel_rc.left = filenamelabel_rc.left;
+        typelabel_rc.right = typelabel_rc.left + label_w;
         typelabel_rc.top = filetype_rc.top;
         typelabel_rc.bottom = typelabel_rc.top + label_h;
         filetype_rc.left = filename_rc.left;
@@ -1999,6 +2000,8 @@ static void update_layout(FileDialogImpl *This)
     ebrowser_rc.right = dialog_rc.right - hspacing;
     ebrowser_rc.bottom = filename_rc.top - vspacing;
     w11_layout_navpane(This, dialog_rc.left + hspacing, ebrowser_rc.top, w11_px(This, W11_NAVPANE_WIDTH), ebrowser_rc.bottom - ebrowser_rc.top);
+    if(This->w11_folders_hidden)
+        SetRectEmpty(&ebrowser_rc);
 
     /****
      * Move everything to the right place.
@@ -2348,7 +2351,7 @@ static LRESULT on_wm_getminmaxinfo(FileDialogImpl *This, LPARAM lparam)
     /* the minimum never exceeds the work area, so the bottom panel stays reachable on small screens */
     w11_work_area(This->dlg_hwnd, &work);
     mmi->ptMinTrackSize.x = min(w11_px(This, 640), work.right - work.left);
-    mmi->ptMinTrackSize.y = min(w11_px(This, 420), work.bottom - work.top);
+    mmi->ptMinTrackSize.y = This->w11_folders_hidden ? w11_px(This, 100) : min(w11_px(This, 420), work.bottom - work.top);
 
     return FALSE;
 }

@@ -978,7 +978,7 @@ Return Value:
 
     // Keep the system-wide CDROM count accurate, as programs use this info to
     // know when they have found all the cdroms in a system.
-    IoGetConfigurationInformation()->CdRomCount--;
+    InterlockedDecrement((volatile LONG *)&IoGetConfigurationInformation()->CdRomCount);
 
     deviceExtension->PartitionLength.QuadPart = 0;
 

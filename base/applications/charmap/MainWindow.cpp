@@ -50,7 +50,8 @@ static std::wstring resource(UINT id) {
 }
 
 void CCharMapWindow::init() {
-    ListView_SetExtendedListViewStyle(item(IDC_FONTMAP),LVS_EX_DOUBLEBUFFER|LVS_EX_INFOTIP);
+    ListView_SetExtendedListViewStyle(item(IDC_FONTMAP),LVS_EX_DOUBLEBUFFER);
+    SetWindowSubclass(item(IDC_FONTMAP),gridProc,0,reinterpret_cast<DWORD_PTR>(this));
     if (SUCCEEDED(accessibility.CoCreateInstance(CLSID_AccPropServices,IID_IAccPropServices))) {
         accessibility->SetHwndPropStr(item(Subgroup),static_cast<DWORD>(OBJID_CLIENT),CHILDID_SELF,PROPID_ACC_NAME,L"Character subgroup");
         accessibility->SetHwndPropStr(item(IDC_DISPLAY),static_cast<DWORD>(OBJID_CLIENT),CHILDID_SELF,PROPID_ACC_DESCRIPTION,L"Selected glyph preview");
@@ -268,7 +269,7 @@ void CCharMapWindow::filter() {
         if (inCodePage(c,page)) result.push_back(c);
     }
     catalog.search(result,q);
-    rebuilding=true; shown.swap(result);
+    rebuilding=true; shown.swap(result); hot=-1;
     auto grid=item(IDC_FONTMAP);
     ListView_SetItemState(grid,-1,0,LVIS_SELECTED|LVIS_FOCUSED);
     ListView_SetItemCountEx(grid,static_cast<int>(shown.size()),0);
@@ -394,6 +395,75 @@ void CCharMapWindow::copy() {
 void CCharMapWindow::help() {
     MessageBoxW(L"Choose a font and browse with the arrow keys. Double-click a glyph or press Enter in the grid to insert it. Copy transfers the composed text and its formatting.\n\nAdvanced view filters by name, U+1F600, block, category or character set. Collections show favorites or recent characters covered by the selected font.\n\nUse Tab and Shift+Tab to move between controls.",L"Orosi Character Map Help",MB_OK);
 }
+LRESULT CCharMapWindow::customDraw(LPNMLVCUSTOMDRAW cd) {
+    if (cd->nmcd.dwDrawStage==CDDS_PREPAINT) return CDRF_NOTIFYITEMDRAW;
+    if (cd->nmcd.dwDrawStage!=CDDS_ITEMPREPAINT) return CDRF_DODEFAULT;
+    int i=static_cast<int>(cd->nmcd.dwItemSpec);
+    if (i<0 || static_cast<size_t>(i)>=shown.size()) return CDRF_DODEFAULT;
+    auto grid=item(IDC_FONTMAP);
+    RECT rc{};
+    if (!ListView_GetItemRect(grid,i,&rc,LVIR_BOUNDS)) return CDRF_DODEFAULT;
+    HDC dc=cd->nmcd.hdc;
+    bool sel=(ListView_GetItemState(grid,i,LVIS_SELECTED)&LVIS_SELECTED)!=0;
+    bool hover=(i==hot) && !sel;
+    COLORREF bg=dark?RGB(32,32,32):GetSysColor(COLOR_WINDOW);
+    COLORREF text=sel?GetSysColor(COLOR_HIGHLIGHTTEXT):(dark?RGB(245,245,245):GetSysColor(COLOR_WINDOWTEXT));
+    COLORREF fill=sel?GetSysColor(COLOR_HIGHLIGHT):hover?(dark?RGB(60,60,60):RGB(0xE8,0xE8,0xE8)):bg;
+    HBRUSH brush=CreateSolidBrush(fill);
+    FillRect(dc,&rc,brush); DeleteObject(brush);
+    if (sel) {
+        HBRUSH edge=CreateSolidBrush(dark?RGB(255,255,255):GetSysColor(COLOR_HIGHLIGHT));
+        RECT f=rc;
+        for (int k=0;k<2;++k) { FrameRect(dc,&f,edge); InflateRect(&f,-1,-1); }
+        DeleteObject(edge);
+    }
+    int oldMode=SetBkMode(dc,TRANSPARENT);
+    COLORREF oldText=SetTextColor(dc,text);
+    HFONT old=static_cast<HFONT>(SelectObject(dc,glyphFont));
+    auto s=glyph(shown[i]);
+    DrawTextW(dc,s.c_str(),static_cast<int>(s.size()),&rc,DT_CENTER|DT_VCENTER|DT_SINGLELINE|DT_NOPREFIX);
+    SelectObject(dc,old); SetTextColor(dc,oldText); SetBkMode(dc,oldMode);
+    if ((ListView_GetItemState(grid,i,LVIS_FOCUSED)&LVIS_FOCUSED) && GetFocus()==grid) {
+        RECT fr=rc; InflateRect(&fr,-2,-2); DrawFocusRect(dc,&fr);
+    }
+    return CDRF_SKIPDEFAULT;
+}
+void CCharMapWindow::track(int itemIdx) {
+    if (itemIdx==hot) return;
+    auto grid=item(IDC_FONTMAP);
+    RECT rc{};
+    if (hot>=0 && static_cast<size_t>(hot)<shown.size() && ListView_GetItemRect(grid,hot,&rc,LVIR_BOUNDS))
+        ::InvalidateRect(grid,&rc,FALSE);
+    hot=itemIdx;
+    if (hot>=0 && static_cast<size_t>(hot)<shown.size() && ListView_GetItemRect(grid,hot,&rc,LVIR_BOUNDS))
+        ::InvalidateRect(grid,&rc,FALSE);
+}
+LRESULT CALLBACK CCharMapWindow::gridProc(HWND h,UINT msg,WPARAM w,LPARAM l,UINT_PTR,DWORD_PTR ref) {
+    auto self=reinterpret_cast<CCharMapWindow*>(ref);
+    switch (msg) {
+    case WM_MOUSEMOVE: {
+        LVHITTESTINFO ht{};
+        ht.pt.x=static_cast<short>(LOWORD(l)); ht.pt.y=static_cast<short>(HIWORD(l));
+        self->track(ListView_HitTest(h,&ht));
+        TRACKMOUSEEVENT tme{sizeof(tme),TME_LEAVE,h,0};
+        TrackMouseEvent(&tme);
+        break;
+    }
+    case WM_MOUSEWHEEL:
+    case WM_VSCROLL:
+    case WM_HSCROLL: {
+        LRESULT r=DefSubclassProc(h,msg,w,l);
+        POINT pt; ::GetCursorPos(&pt); ::ScreenToClient(h,&pt);
+        RECT cr; ::GetClientRect(h,&cr);
+        LVHITTESTINFO ht{}; ht.pt=pt;
+        self->track(PtInRect(&cr,pt)?ListView_HitTest(h,&ht):-1);
+        return r;
+    }
+    case WM_MOUSELEAVE: self->track(-1); break;
+    case WM_NCDESTROY: RemoveWindowSubclass(h,gridProc,0); break;
+    }
+    return DefSubclassProc(h,msg,w,l);
+}
 LRESULT CCharMapWindow::dispatch(UINT msg,WPARAM w,LPARAM l,BOOL& handled) {
     try {
         switch (msg) {
@@ -470,6 +540,7 @@ LRESULT CCharMapWindow::dispatch(UINT msg,WPARAM w,LPARAM l,BOOL& handled) {
             auto hdr=reinterpret_cast<NMHDR*>(l);
             if (hdr->idFrom!=IDC_FONTMAP) break;
             switch(hdr->code) {
+            case NM_CUSTOMDRAW: return customDraw(reinterpret_cast<LPNMLVCUSTOMDRAW>(l));
             case LVN_GETDISPINFOW: {
                 auto& info=reinterpret_cast<NMLVDISPINFOW*>(l)->item;
                 if ((info.mask&LVIF_TEXT) && info.pszText && info.cchTextMax>0 &&
@@ -487,7 +558,16 @@ LRESULT CCharMapWindow::dispatch(UINT msg,WPARAM w,LPARAM l,BOOL& handled) {
                 }
                 return 0;
             }
-            case LVN_ITEMCHANGED: if (!rebuilding) preview(); return 0;
+            case LVN_ITEMCHANGED: {
+                auto nlv=reinterpret_cast<NMLISTVIEW*>(l);
+                if ((nlv->uChanged&LVIF_STATE) && ((nlv->uOldState^nlv->uNewState)&LVIS_SELECTED) && nlv->iItem>=0) {
+                    RECT rc{};
+                    if (ListView_GetItemRect(item(IDC_FONTMAP),nlv->iItem,&rc,LVIR_BOUNDS))
+                        ::InvalidateRect(item(IDC_FONTMAP),&rc,FALSE);
+                }
+                if (!rebuilding) preview();
+                return 0;
+            }
             case NM_DBLCLK:
                 if (reinterpret_cast<NMITEMACTIVATE*>(l)->iItem>=0) insert();
                 return 0;

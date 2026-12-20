@@ -20,6 +20,6 @@ target_compile_definitions(cryptdlg_apitest PRIVATE $<$<COMPILE_LANGUAGE:CXX>:NO
 target_include_directories(cryptdlg_apitest PRIVATE ${_cryptdlg})
 target_link_libraries(cryptdlg_apitest wine cppstl17 cpprt)
 set_module_type(cryptdlg_apitest win32cui)
-add_importlibs(cryptdlg_apitest crypt32 wintrust ncrypt bcrypt advapi32 user32 msvcrt kernel32 ntdll)
+add_importlibs(cryptdlg_apitest crypt32 wintrust ncrypt bcrypt advapi32 user32 ucrtbase kernel32 ntdll)
 add_dependencies(cryptdlg_apitest psdk)
 add_rostests_file(TARGET cryptdlg_apitest)

@@ -38,7 +38,7 @@ Options:\n\
     IDS_BAD_PARAMETER "Bad parameter %s.\n"
     IDS_BAD_VALUE "Bad value for option %s, valid range is from %u to %u.\n"
     IDS_WRONG_FAMILY "The option %s is only supported for %s.\n"
-    IDS_UNKNOWN_HOST "Ping could not find host %s. Please check the name and try again.\n"
+    IDS_UNKNOWN_HOST "Ping request could not find host %s. Please check the name and try again.\n"
     IDS_PINGING_ADDRESS "\nPinging %s "
     IDS_PINGING_HOSTNAME "\nPinging %s [%s] "
     IDS_SOURCE_ADDRESS "from %s %s"
@@ -57,9 +57,9 @@ Options:\n\
 
     IDS_STATISTICS "\n\
 Ping statistics for %s:\n\
-    Packets: Sent = %d, Received = %d, Lost %d (%d%% loss),\n"
+    Packets: Sent = %d, Received = %d, Lost = %d (%d%% loss),\n"
 
-    IDS_APPROXIMATE_RTT "Approximate round-trip time in milliseconds:\n\
+    IDS_APPROXIMATE_RTT "Approximate round trip times in milli-seconds:\n\
     Minimum = %lums, Maximum = %lums, Average = %lums\n"
 
     IDS_WINSOCK_FAIL "Failed to initialize WinSock: %i\n"

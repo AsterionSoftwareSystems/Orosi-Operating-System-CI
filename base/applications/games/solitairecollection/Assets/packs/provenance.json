@@ -1,0 +1,920 @@
+{
+  "collection": "LiberNT-v3-assets-2026-11-18",
+  "files_scanned": 48536,
+  "folders": {
+    "CONTINUAR_ICONOS.md": 1,
+    "LEEME.md": 1,
+    "orosi-banner-2000x667.png": 1,
+    "PROMPT_INTEGRACION_OROSI_FORMA.md": 1,
+    "01_barra_de_tareas": 21,
+    "02_boton_inicio": 31,
+    "03_botones_de_titulo": 381,
+    "04_marco_ventana": 77,
+    "05_piezas_prioritarias": 117,
+    "06_winver": 11,
+    "07_arranque": 103,
+    "08_iconos": 18471,
+    "09_fuentes": 23071,
+    "10_graficos_pendientes": 6241,
+    "cursores": 8
+  },
+  "verified_manifest_entries": 272,
+  "imported": [
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/clasica_renovada/default/Background_1.bmp",
+      "source_sha256": "6eeaa0ec918db41122c22ced968de59d026845ad6c6cb62532dfba2f9926594f",
+      "resource_id": 54,
+      "installed": "Assets/packs/clasica_renovada/backs/Background_1.png",
+      "installed_sha256": "f0104c8db1a7513ea37c432ed9b6615696ed85b6a92e4474cb7d1686ee2f4989"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/clasica_renovada/default/Background_10.bmp",
+      "source_sha256": "8ed2a69f767afea9faef9d82926ced3d3a663a1e8b2fd0338ab4412cc3f0dc35",
+      "resource_id": 63,
+      "installed": "Assets/packs/clasica_renovada/backs/Background_10.png",
+      "installed_sha256": "20233754bf6b822f41c4c63027d733b42b8371276613afbaf51457da67ee8e17"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/clasica_renovada/default/Background_11.bmp",
+      "source_sha256": "c0be79d2605a195320533f2ae9a7689d632a1f7218114fcc8ba167463014e8f9",
+      "resource_id": 64,
+      "installed": "Assets/packs/clasica_renovada/backs/Background_11.png",
+      "installed_sha256": "a3f0b742f53f8da4b293f7bb92fffdb8d7b1f25c1f1b5eeda5a42775b4dbb853"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/clasica_renovada/default/Background_12.bmp",
+      "source_sha256": "6ba948b55b5dc010206777a1a77c15fc396bb5cd7f7d1a94115aee93a545f7b5",
+      "resource_id": 65,
+      "installed": "Assets/packs/clasica_renovada/backs/Background_12.png",
+      "installed_sha256": "3e940009d2e6a9f09c207c7cb0aa021a156ee7653b0fcbfb7f431982b73eea06"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/clasica_renovada/default/Background_2.bmp",
+      "source_sha256": "521dae9b3f954ccc3412939f485ad06996ee7e591c07eaade21d5b06439f6c32",
+      "resource_id": 55,
+      "installed": "Assets/packs/clasica_renovada/backs/Background_2.png",
+      "installed_sha256": "3bddd5524b1d0a17f8cc8b2719f2707e5dcef38db0cf87b7d53df01f93efe7f7"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/clasica_renovada/default/Background_3.bmp",
+      "source_sha256": "0c8e3ddc531c3eae4c1f47e9270b7d9947fca823177cb952a28d2e06c21cbef9",
+      "resource_id": 56,
+      "installed": "Assets/packs/clasica_renovada/backs/Background_3.png",
+      "installed_sha256": "a8c1beb7f2c06ff0f92d262216a4da0c11af988b5f8e945fdefc8fe02efad6e7"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/clasica_renovada/default/Background_4.bmp",
+      "source_sha256": "e4c88bebb17b81711989d9e0b992c9f9403b58d393fa4933e6634cfa1338eace",
+      "resource_id": 57,
+      "installed": "Assets/packs/clasica_renovada/backs/Background_4.png",
+      "installed_sha256": "eb815e3fd49124f8d7d8de007d9406da18daac59f397bca25ddc7edee9504e35"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/clasica_renovada/default/Background_5.bmp",
+      "source_sha256": "911465d9c3654b624ba2fc83f59cecb926c69024d9d09effc6757c9c2aa29b81",
+      "resource_id": 58,
+      "installed": "Assets/packs/clasica_renovada/backs/Background_5.png",
+      "installed_sha256": "77c55700c06af8ae5623b364e76a2bf12be6fce9b41e3772c39a98c1caa6eb43"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/clasica_renovada/default/Background_6.bmp",
+      "source_sha256": "9fdcc44f1e021484b7d95756e1138497fa8727f0075c43f4ee908f8c74169438",
+      "resource_id": 59,
+      "installed": "Assets/packs/clasica_renovada/backs/Background_6.png",
+      "installed_sha256": "800e7365ae6e43d16922ce8fc0653a87df65081713c79557eb3820a28089fb39"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/clasica_renovada/default/Background_7.bmp",
+      "source_sha256": "078866a583aed85b0c501d0f91e48bbfe102582f8b525ce9a0d8d826d66b5126",
+      "resource_id": 60,
+      "installed": "Assets/packs/clasica_renovada/backs/Background_7.png",
+      "installed_sha256": "5d0b0819b2770e51cfd9868f88245f312484d6eff6f99f61a34d1f5d3d61cd7b"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/clasica_renovada/default/Background_8.bmp",
+      "source_sha256": "93a7547ecdde2f89749218a159ddbfb88d255289409602a327d16474a2177c66",
+      "resource_id": 61,
+      "installed": "Assets/packs/clasica_renovada/backs/Background_8.png",
+      "installed_sha256": "cb7217fa8f462e0aadd4d085790512657c8bb922a64f5c79d5fd2c32c19500c9"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/clasica_renovada/default/Background_9.bmp",
+      "source_sha256": "23453bfd337d63318ac1e817b5312e71ae37b61f131c55fed92cc187c7e81d32",
+      "resource_id": 62,
+      "installed": "Assets/packs/clasica_renovada/backs/Background_9.png",
+      "installed_sha256": "69bb44f9c42498995dc2404435df9b325ec62d9cd00315e3b8071a7460ce0162"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/clasica_renovada/default/Clubs_Ace.bmp",
+      "source_sha256": "bc7d36cbccb4257ef8f64e240559d7b04548ecfa1b5fa02c83e26853e2dd3b08",
+      "resource_id": 1,
+      "installed": "Assets/packs/clasica_renovada/faces/26.png",
+      "installed_sha256": "8f7a510ae25dd4a740abf9a08e68fed79020cd8e389e2c35ac8e38ce7c9135df"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/clasica_renovada/default/Clubs_Eight.bmp",
+      "source_sha256": "b4a00e98d991a9cc09a8f8ad6061d9dc5b51a0f11af1fb049e91e46b65a0967b",
+      "resource_id": 8,
+      "installed": "Assets/packs/clasica_renovada/faces/33.png",
+      "installed_sha256": "676f3ba9943fc89d4b17a02e2bfb317865bf11d6c63267e2cf10f15d000b07c5"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/clasica_renovada/default/Clubs_Five.bmp",
+      "source_sha256": "a262cde3cb31a041ac882818fd1eb2471f230a5dd81618b92510e1de0798a28c",
+      "resource_id": 5,
+      "installed": "Assets/packs/clasica_renovada/faces/30.png",
+      "installed_sha256": "42677aca089b94794604ad208cfbf63cb4f43231cf052038b98ef9e1d408473b"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/clasica_renovada/default/Clubs_Four.bmp",
+      "source_sha256": "174dce4fe6e43a2569bd508fbc08b82124309fd7e1cbcca3dae37cfdb09fc9ff",
+      "resource_id": 4,
+      "installed": "Assets/packs/clasica_renovada/faces/29.png",
+      "installed_sha256": "ec3b40c48c7d4dc9e27b332cd2e3947cd0b57db55c83ba1460a3c8f8a16177ea"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/clasica_renovada/default/Clubs_Jack.bmp",
+      "source_sha256": "ab91b2291b1a37b263444f122d061e6fb8b333c25fc2eed50fbc179083ca9b13",
+      "resource_id": 11,
+      "installed": "Assets/packs/clasica_renovada/faces/36.png",
+      "installed_sha256": "d59d8e8da9c7418881b386423d4493446be5e79ed6355c0ebb6c5ad3df011def"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/clasica_renovada/default/Clubs_King.bmp",
+      "source_sha256": "455d38e94b2f7f0f68840b49c1caa33a057553a56049d835d9641c330248e73d",
+      "resource_id": 13,
+      "installed": "Assets/packs/clasica_renovada/faces/38.png",
+      "installed_sha256": "71991a641688f05f551a4e6272705a44f5af0cc0f90a90185fb09c53d41eb69b"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/clasica_renovada/default/Clubs_Nine.bmp",
+      "source_sha256": "232d1c4331d3bef19397bf5d3b072e33baeb6184f7718b4ed778c0e453674435",
+      "resource_id": 9,
+      "installed": "Assets/packs/clasica_renovada/faces/34.png",
+      "installed_sha256": "5243d7ed9d25a0548047cc97a32f0603f603e9f8cdd3fdf4feb8a5ab4c6f5477"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/clasica_renovada/default/Clubs_Queen.bmp",
+      "source_sha256": "cea59fc1a6379561e48a78dbd5333803536a78aa7fc59bf74318c7ea22b71a26",
+      "resource_id": 12,
+      "installed": "Assets/packs/clasica_renovada/faces/37.png",
+      "installed_sha256": "9533eb4692f3f4f7f07f17223a9b2047f9d09d28d103593f7e7fd8c23ca2a093"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/clasica_renovada/default/Clubs_Seven.bmp",
+      "source_sha256": "9c80c5c767427abf247c20b316eebfdf572da9e7f946fc8abc0fb9e9560e7790",
+      "resource_id": 7,
+      "installed": "Assets/packs/clasica_renovada/faces/32.png",
+      "installed_sha256": "253473b12ed204bc68c05ab74e6abf4a36fc6bc5e847282cbae5b772e92c65dc"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/clasica_renovada/default/Clubs_Six.bmp",
+      "source_sha256": "6e0a56dc58fe935b72bd7cca1fdf56bc74fde52bac5621869c3e2d7dc756b438",
+      "resource_id": 6,
+      "installed": "Assets/packs/clasica_renovada/faces/31.png",
+      "installed_sha256": "de01847f544883e508ce0f66b063a3e00425bc8b10fbff002dd6baba4f8ce401"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/clasica_renovada/default/Clubs_Ten.bmp",
+      "source_sha256": "708f43a530c91c2452ec213ce100cc40546c31ad29deed672d2458d55cab1902",
+      "resource_id": 10,
+      "installed": "Assets/packs/clasica_renovada/faces/35.png",
+      "installed_sha256": "95beba1bf2bc4023ecb0aab43870373a0153748bb8158683af02dd8b1016846f"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/clasica_renovada/default/Clubs_Three.bmp",
+      "source_sha256": "255b209daac3605eae3df0a4ee4e8d9eb1c1a1ae83b229253e58ffd0cdb7ae1f",
+      "resource_id": 3,
+      "installed": "Assets/packs/clasica_renovada/faces/28.png",
+      "installed_sha256": "1f6de55328e7b210f9761d5d8aa7d420579b3c240f73cd6c51283bf2fc599e05"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/clasica_renovada/default/Clubs_Two.bmp",
+      "source_sha256": "9264d0796d160122a1c748842db9c8cb98abbd31ea2b89270a26bcc1c462d71c",
+      "resource_id": 2,
+      "installed": "Assets/packs/clasica_renovada/faces/27.png",
+      "installed_sha256": "33192c1a0a3b5d3d1b4ecce6cc94be0ef820d95e29a24aa49641ab04a4d3e833"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/clasica_renovada/default/Diamonds_Ace.bmp",
+      "source_sha256": "4669dc0fee0d4466a3d8b57cfcb3dd855312119292a05b8ee098f4d9dbb35521",
+      "resource_id": 14,
+      "installed": "Assets/packs/clasica_renovada/faces/39.png",
+      "installed_sha256": "1c44faf398e49fbad6eea2e624b4a22a17f6f638dcc0c0add52d63d7c2555eea"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/clasica_renovada/default/Diamonds_Eight.bmp",
+      "source_sha256": "227f38ceda4fed65ed2e6757451e95e05cbdf38111ac368873692bb04b42854a",
+      "resource_id": 21,
+      "installed": "Assets/packs/clasica_renovada/faces/46.png",
+      "installed_sha256": "d58fe45f4b378f67c694c9ee9f150dfeadc2a44e3e2ab413d5ddb86a2808ace5"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/clasica_renovada/default/Diamonds_Five.bmp",
+      "source_sha256": "45554f9d125be093c862943271c1382b652d033e875d1a0cb6958cbbceb22afb",
+      "resource_id": 18,
+      "installed": "Assets/packs/clasica_renovada/faces/43.png",
+      "installed_sha256": "1eefae35e59faf1cb1b5bd01bdf32bdf809049f7d6e1ecb05b50f8bf985656aa"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/clasica_renovada/default/Diamonds_Four.bmp",
+      "source_sha256": "893444d0412427ea18ab920bfa41ced01aa896e2256ce372e476642ecad2afc5",
+      "resource_id": 17,
+      "installed": "Assets/packs/clasica_renovada/faces/42.png",
+      "installed_sha256": "00043ceebc3fd8ec39369a74a04938cf2df714f52ade9d6a74619e9318de0295"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/clasica_renovada/default/Diamonds_Jack.bmp",
+      "source_sha256": "9e7d9323cf2ca407a3c3e05c335b50176d7b978f4e591d4de803b163d58027ae",
+      "resource_id": 24,
+      "installed": "Assets/packs/clasica_renovada/faces/49.png",
+      "installed_sha256": "1c634a7b433baba8a0821104e19a283ed266e3683369a02a909b166a1a9eb029"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/clasica_renovada/default/Diamonds_King.bmp",
+      "source_sha256": "5171ab3d4e3aecdc531ecb51ec2485c0aaf40ba150805e62d3e37aadce111cce",
+      "resource_id": 26,
+      "installed": "Assets/packs/clasica_renovada/faces/51.png",
+      "installed_sha256": "a12874d0bfee03239079831a857346dbd281c8e6027a96006516a1accc3dafa9"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/clasica_renovada/default/Diamonds_Nine.bmp",
+      "source_sha256": "1951424e91609ee1aef6fadb3822c5d0238c04bb00c34a5652b6e7a575a57252",
+      "resource_id": 22,
+      "installed": "Assets/packs/clasica_renovada/faces/47.png",
+      "installed_sha256": "19b5ad85f2f929ea34aa29ad415e3c48cbd3b27f2bfdf700a4290aa47756fc16"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/clasica_renovada/default/Diamonds_Queen.bmp",
+      "source_sha256": "7ae7375b8983b5c139a01ffbc63b8001d579a5fbbf7016811822b5f159b71ce1",
+      "resource_id": 25,
+      "installed": "Assets/packs/clasica_renovada/faces/50.png",
+      "installed_sha256": "a99bdca7a6a1c14261ac79aa10929e5a842c2aada0302026f96d8aa05922ecdd"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/clasica_renovada/default/Diamonds_Seven.bmp",
+      "source_sha256": "6f874e2e92e7002dc0b6b41988a418ce5ee1b1288d0b45f8289da1827fb26253",
+      "resource_id": 20,
+      "installed": "Assets/packs/clasica_renovada/faces/45.png",
+      "installed_sha256": "9e9cfb4576b7d87d735a1691c0f096a74a01ee352079ccfebb7c65aa5ae64480"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/clasica_renovada/default/Diamonds_Six.bmp",
+      "source_sha256": "6f503feba6eaa0b5db856b86d678657ca6ee7e2e2f7c0bcf94ef2178dc363ddc",
+      "resource_id": 19,
+      "installed": "Assets/packs/clasica_renovada/faces/44.png",
+      "installed_sha256": "da8cf5892bd79b065f41b6ef7bd660009f43868d482d33b520970f1c9ba8e06c"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/clasica_renovada/default/Diamonds_Ten.bmp",
+      "source_sha256": "c6d9ac7e8cac560aaeecf503ccb25637435bc60c767a7ec99add88af53a424f7",
+      "resource_id": 23,
+      "installed": "Assets/packs/clasica_renovada/faces/48.png",
+      "installed_sha256": "b6fd6386c86512a652146742b28cd1f06e7361f2e8d3ecfa712727358d676700"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/clasica_renovada/default/Diamonds_Three.bmp",
+      "source_sha256": "d19c7f6d982efe29a213d65487d1e867480e3cafef64cbcf0303d13279a8abb3",
+      "resource_id": 16,
+      "installed": "Assets/packs/clasica_renovada/faces/41.png",
+      "installed_sha256": "de10200875ba8bd3815df87e4d62a41f27e504bdb9dbef578b6451bad55a7a4b"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/clasica_renovada/default/Diamonds_Two.bmp",
+      "source_sha256": "0296f2481488aa27c6a5c1365f8eb2af146a594fe8c121662f40e45c502bfeae",
+      "resource_id": 15,
+      "installed": "Assets/packs/clasica_renovada/faces/40.png",
+      "installed_sha256": "b80dd70aa9e085e27208556639e51d34b250333e80dd3060cd0ad39f2b7c3a87"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/clasica_renovada/default/Hearts_Ace.bmp",
+      "source_sha256": "c1625543b24346d0609535fe7a0e4711049f4a33b51aa1a2c2c2008bb71e0d62",
+      "resource_id": 27,
+      "installed": "Assets/packs/clasica_renovada/faces/13.png",
+      "installed_sha256": "69483581fe3074a63b03f6398129fa828a8413a836fbebc4f9a5b9141c351e6c"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/clasica_renovada/default/Hearts_Eight.bmp",
+      "source_sha256": "3b6d7252a82c235bda1379fd08106b39c1487427e9538990c2a6fdbe2b76fb1a",
+      "resource_id": 34,
+      "installed": "Assets/packs/clasica_renovada/faces/20.png",
+      "installed_sha256": "f973788270e590655890bc3ae0b4cf9b476c58f86dfc5cb3395a94e378771746"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/clasica_renovada/default/Hearts_Five.bmp",
+      "source_sha256": "d4ad0c66c79391df8692322a9b2a12a0f1739a3e5fee0113a3be930b5e145bc0",
+      "resource_id": 31,
+      "installed": "Assets/packs/clasica_renovada/faces/17.png",
+      "installed_sha256": "d105911cc9ebe358ca12aec09f4d1d244a336b091ab1c027964aca8744a5e72d"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/clasica_renovada/default/Hearts_Four.bmp",
+      "source_sha256": "9e87906053c43ed8c4c09027ca6ad493ac677d0c6206751b1554b91b15c4228e",
+      "resource_id": 30,
+      "installed": "Assets/packs/clasica_renovada/faces/16.png",
+      "installed_sha256": "43f17cb648670eaae5c10e39759de774e482e2d6893cba335b23c64d5a494763"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/clasica_renovada/default/Hearts_Jack.bmp",
+      "source_sha256": "b21c0a5b07c7b21cbf10b743504bf2c56e064025c60771663bda46f2217e0447",
+      "resource_id": 37,
+      "installed": "Assets/packs/clasica_renovada/faces/23.png",
+      "installed_sha256": "37aaba9eef35486428e5c4b7c6e8d93b7e8c439a83005d2492ce3e58ecb57876"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/clasica_renovada/default/Hearts_King.bmp",
+      "source_sha256": "24d803af8fde35096a628eca7f80624d935f6f366de929df2fa6a9d866e22ac1",
+      "resource_id": 39,
+      "installed": "Assets/packs/clasica_renovada/faces/25.png",
+      "installed_sha256": "08163bab295c2ebc2adf3daddab6c14716353dbfa25fbd0481f30559a06591d0"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/clasica_renovada/default/Hearts_Nine.bmp",
+      "source_sha256": "1273a3f145085ee8fcf9bd3b2c647c5e21f20c2e94e8f16861244cbc75e8708c",
+      "resource_id": 35,
+      "installed": "Assets/packs/clasica_renovada/faces/21.png",
+      "installed_sha256": "301a374c3202ca44a8afc599048427ededffe280be07d06816a2e0329026df7a"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/clasica_renovada/default/Hearts_Queen.bmp",
+      "source_sha256": "bacf14410e29fc37cb510305dc159c54eb8a3711e6a0613ef797e86c9252aea1",
+      "resource_id": 38,
+      "installed": "Assets/packs/clasica_renovada/faces/24.png",
+      "installed_sha256": "85906dcef0e74e78cf9519f95f0aba25d00f73ef788d42f853f1383deb79fd67"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/clasica_renovada/default/Hearts_Seven.bmp",
+      "source_sha256": "e10b08cf727fdfc48e470f15a8d2f8e1bda2abf895a3f54614879b78040ae883",
+      "resource_id": 33,
+      "installed": "Assets/packs/clasica_renovada/faces/19.png",
+      "installed_sha256": "bbc13e4d275d750dea7f28ffcecbaeef1999d3b4a54f9e2e4c99f1bb41104a21"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/clasica_renovada/default/Hearts_Six.bmp",
+      "source_sha256": "42fbae0686cdc5968c157395275f9c771c859c4147999e93fe0aa668bfbdce98",
+      "resource_id": 32,
+      "installed": "Assets/packs/clasica_renovada/faces/18.png",
+      "installed_sha256": "d2498bd7f01ced7f7e16d8725006f9a27e3097cceee9b566dc2dc508ea73619c"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/clasica_renovada/default/Hearts_Ten.bmp",
+      "source_sha256": "052437a76803010821aa8b2d5c0c2afb68dd480fca8cc483570d6f85bd1cb89d",
+      "resource_id": 36,
+      "installed": "Assets/packs/clasica_renovada/faces/22.png",
+      "installed_sha256": "4d80f3d35b1b88a7ce55e1d452a32a6985b434676fa9942d8993f21d76c34ea9"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/clasica_renovada/default/Hearts_Three.bmp",
+      "source_sha256": "b5fde5d1f3004ad7cebd8e227679ffb6cc8ba53f8bbcf39c85495b84fb7f2440",
+      "resource_id": 29,
+      "installed": "Assets/packs/clasica_renovada/faces/15.png",
+      "installed_sha256": "68d702ac56c281f9ed0b6c03a710f310d86eaf2740db715373b8550dd862c9d7"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/clasica_renovada/default/Hearts_Two.bmp",
+      "source_sha256": "162225435cae29ab191f34110f985798d3b703c9efad7831f4e483c26a494954",
+      "resource_id": 28,
+      "installed": "Assets/packs/clasica_renovada/faces/14.png",
+      "installed_sha256": "7e8c0cf4f93678ce284146863b2ee73d5bbaf104bd1da8f57e375351375bc058"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/clasica_renovada/default/Spades_Ace.bmp",
+      "source_sha256": "491187b1482ede7cfaffb363e210eb28d171e9fa1f48df6384750d22a11f9d26",
+      "resource_id": 40,
+      "installed": "Assets/packs/clasica_renovada/faces/00.png",
+      "installed_sha256": "b4750952022b8b68ac2a890d94660b568ad79f5ed31929fe7ad4d24b404dc3ac"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/clasica_renovada/default/Spades_Eight.bmp",
+      "source_sha256": "bd4a2fb895fa042dc89f05bc5483d1a989003c429024616a200aac2640e1b49e",
+      "resource_id": 47,
+      "installed": "Assets/packs/clasica_renovada/faces/07.png",
+      "installed_sha256": "6754e6e04d706c0e10f2e8fd5c7bbaebb9a97279828aab7d323bb1d5cbce4f2e"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/clasica_renovada/default/Spades_Five.bmp",
+      "source_sha256": "88998250f039a50a8c550ab9ac9ceb9bc3defbd80082cce264c8300a7831aebe",
+      "resource_id": 44,
+      "installed": "Assets/packs/clasica_renovada/faces/04.png",
+      "installed_sha256": "6a703395fff9753e800d2444aa129c95944d9d467716ddd6f5cd24c8589474f2"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/clasica_renovada/default/Spades_Four.bmp",
+      "source_sha256": "53c4607a2071adb6440cfee96633ba6cafce1868436b07ab1fcb1545ecc01ac8",
+      "resource_id": 43,
+      "installed": "Assets/packs/clasica_renovada/faces/03.png",
+      "installed_sha256": "3458ebc2505e2343ef74a0aea86fb8b7502248b6f57aba51fcc9c67ce6d4275b"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/clasica_renovada/default/Spades_Jack.bmp",
+      "source_sha256": "63b01778c6434deff7c20f4ab9c30f3d72ec251d8a5dd036fc68d8c63deac355",
+      "resource_id": 50,
+      "installed": "Assets/packs/clasica_renovada/faces/10.png",
+      "installed_sha256": "5fec1c951e8aad0fc5f02771d3e079cb184a4174223e393e6c62f1d6774d041c"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/clasica_renovada/default/Spades_King.bmp",
+      "source_sha256": "78499814ba0651af2a447f9c13707704aa53442dac5ee670bac72de2182b7b48",
+      "resource_id": 52,
+      "installed": "Assets/packs/clasica_renovada/faces/12.png",
+      "installed_sha256": "e127e03b48348f86dbf73e2423e98d4b625f018f82ce66adcc5b24df6006ad46"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/clasica_renovada/default/Spades_Nine.bmp",
+      "source_sha256": "360178798cc4e7ff194824c3271a5a8da43721d2c9c68cc113a6fd4e60833215",
+      "resource_id": 48,
+      "installed": "Assets/packs/clasica_renovada/faces/08.png",
+      "installed_sha256": "d7bc4fba1a40d03cb74e3d0a82bbd4006bd66f357a62e6fbad2da2e7fad8beb9"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/clasica_renovada/default/Spades_Queen.bmp",
+      "source_sha256": "70a7ffdddd57371b9dd540cbb261f0427d05fd024baeb52509f46013a78b8fcc",
+      "resource_id": 51,
+      "installed": "Assets/packs/clasica_renovada/faces/11.png",
+      "installed_sha256": "e073b803e97d6a2d30791990951a5fa6f752754a6a28eabd98ab1ce2c2a20fed"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/clasica_renovada/default/Spades_Seven.bmp",
+      "source_sha256": "6167a0860be4f4291d9ba10d1751506af0db3d7bd598176f2811492b3c9c1b05",
+      "resource_id": 46,
+      "installed": "Assets/packs/clasica_renovada/faces/06.png",
+      "installed_sha256": "4a190dd7c783177979bdcc56534e74a1a151813ef6de1d449af516ba4ffd8327"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/clasica_renovada/default/Spades_Six.bmp",
+      "source_sha256": "8b94455c228585b69b3285f402f1cd925b973a5a2455e47cc20c216ecac85c2d",
+      "resource_id": 45,
+      "installed": "Assets/packs/clasica_renovada/faces/05.png",
+      "installed_sha256": "c28d686b3a9b40ad65ee178c113af63f241c7d07df30e442fd4e60dc481ae479"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/clasica_renovada/default/Spades_Ten.bmp",
+      "source_sha256": "d295f8dbd63218afbe49b01084b69d6a4349e2446c33e7eb8230844601e3f9f4",
+      "resource_id": 49,
+      "installed": "Assets/packs/clasica_renovada/faces/09.png",
+      "installed_sha256": "9f1240bc0443ea3fccf0d24b3a1c513e418a6386237aac03bc301fa5b7f73987"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/clasica_renovada/default/Spades_Three.bmp",
+      "source_sha256": "3b1ddb86ceaad3e3677277b00750e5a0e1e4e134539fd4eb864df5bc26dc8fb8",
+      "resource_id": 42,
+      "installed": "Assets/packs/clasica_renovada/faces/02.png",
+      "installed_sha256": "12019d0a24c2976987ecf858f5ee4b403b68478eb71acbe474378413277488c9"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/clasica_renovada/default/Spades_Two.bmp",
+      "source_sha256": "db6ac6d9ab381e0bff3f2aa6d772c68befbb118de316d2d3efc642c9541c3da8",
+      "resource_id": 41,
+      "installed": "Assets/packs/clasica_renovada/faces/01.png",
+      "installed_sha256": "1d56bdbafa6682574df790b58d83648cc0728d3402e9c59170e1e26b6dd0d0a8"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/orosi_geometrica/default/Background_1.bmp",
+      "source_sha256": "26d056f538fc05c2d3c961c5a1d56d702e52ccd519cf9d3f307635de253ac43a",
+      "resource_id": 54,
+      "installed": "Assets/packs/orosi_geometrica/backs/Background_1.png",
+      "installed_sha256": "ef60da50925445a29e642abcae305904f7a19de7678de001587b31f141282e95"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/orosi_geometrica/default/Background_10.bmp",
+      "source_sha256": "58919fc54307ce56f22c954b332db1710e21a143a30e02a94da85f5d8abde9ee",
+      "resource_id": 63,
+      "installed": "Assets/packs/orosi_geometrica/backs/Background_10.png",
+      "installed_sha256": "a5bf0715be4b01cb67568bf4748bbb87a32cc9c41038bf755da1dd565fa31e6d"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/orosi_geometrica/default/Background_11.bmp",
+      "source_sha256": "538527edbee017a3ed71616352d466548099a70d1e9dd957a992e43bd633074f",
+      "resource_id": 64,
+      "installed": "Assets/packs/orosi_geometrica/backs/Background_11.png",
+      "installed_sha256": "987df3dcd9eed6a76205a856ff169030ce10a3ee075d1df77f6e169c47f05024"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/orosi_geometrica/default/Background_12.bmp",
+      "source_sha256": "87647ab51af3f3545bd9eaffa99e48e10c80eddcb4ce47993adc3cb0230732e6",
+      "resource_id": 65,
+      "installed": "Assets/packs/orosi_geometrica/backs/Background_12.png",
+      "installed_sha256": "ab7eb59a3144c61cb73d13e3e1d50b32e38c5816e67437f0853d0167838ffc63"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/orosi_geometrica/default/Background_2.bmp",
+      "source_sha256": "41c3ac4ed5c229a8ca5ffd3f09a0a52fda131946e1f1713d953fd2dc844d09b7",
+      "resource_id": 55,
+      "installed": "Assets/packs/orosi_geometrica/backs/Background_2.png",
+      "installed_sha256": "ae1dba0aa870294cebd983e79b1bea8d97ee43c0e086fd185fdb3de6efdbad53"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/orosi_geometrica/default/Background_3.bmp",
+      "source_sha256": "cd8f86a76ccad6e03b71f112361840bf87c498d938a8c971fd77900e242a58a2",
+      "resource_id": 56,
+      "installed": "Assets/packs/orosi_geometrica/backs/Background_3.png",
+      "installed_sha256": "53a9f7e15901297eb73c5722d1cfb534dc470b27737ccb3d34ef6c42e6f162ac"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/orosi_geometrica/default/Background_4.bmp",
+      "source_sha256": "3394d5f555e6f640052c834a266898ddbb8456f10ce9039b9dc08571bbda89f9",
+      "resource_id": 57,
+      "installed": "Assets/packs/orosi_geometrica/backs/Background_4.png",
+      "installed_sha256": "514914f65687908b8fb24d9425493ca9adf608d74922161135dd87cfb613d1be"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/orosi_geometrica/default/Background_5.bmp",
+      "source_sha256": "91895f6d6be6292b50d2da2912014a940f62e3c53124c9657116ef1c6bdbaa50",
+      "resource_id": 58,
+      "installed": "Assets/packs/orosi_geometrica/backs/Background_5.png",
+      "installed_sha256": "07954c54a8dd5476de82c846665ca421dce336223a38815f025713d0f3933b25"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/orosi_geometrica/default/Background_6.bmp",
+      "source_sha256": "c9ac215c56648b5d2cfb5a2ce166baf69ab7f0fa8b53766ae5788d3f5d6b1f4b",
+      "resource_id": 59,
+      "installed": "Assets/packs/orosi_geometrica/backs/Background_6.png",
+      "installed_sha256": "d813a31950d96815201c7a7405e4d0dc2b38c278548f699ac030fc0f6cce081f"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/orosi_geometrica/default/Background_7.bmp",
+      "source_sha256": "9e939d971216035f2fcaee30a678940941e0b0cc2503b29276876d073255624d",
+      "resource_id": 60,
+      "installed": "Assets/packs/orosi_geometrica/backs/Background_7.png",
+      "installed_sha256": "351c59a62f08fc0162d72ff775a7e1b67a54eb58d17c798c98dcbc3cfffd262d"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/orosi_geometrica/default/Background_8.bmp",
+      "source_sha256": "fcd1003d0f9c2b5e056f2f27eb3a27c79db8c497196f7430fe8a3bab00b8b525",
+      "resource_id": 61,
+      "installed": "Assets/packs/orosi_geometrica/backs/Background_8.png",
+      "installed_sha256": "90eff8e046b29441532632f39d6c741185c4dcc559a6570ca573b8eccec1305e"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/orosi_geometrica/default/Background_9.bmp",
+      "source_sha256": "b5efbe667048c39008640667c6d304bb7cef805373a099f7aa3543bb079c9a0d",
+      "resource_id": 62,
+      "installed": "Assets/packs/orosi_geometrica/backs/Background_9.png",
+      "installed_sha256": "d3766e46ea3f6557013d909acb78554690962776c3b5069544f8f30845a0b044"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/orosi_geometrica/default/Clubs_Ace.bmp",
+      "source_sha256": "6ca8c3061f240b1ea5a6a4f528af121d1898f8c75d084152ae59a5f9b34a823f",
+      "resource_id": 1,
+      "installed": "Assets/packs/orosi_geometrica/faces/26.png",
+      "installed_sha256": "72344b0d97bb02e3d094cdb3c375bbd6f4beaf232a3d3db0f01687626a43ac97"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/orosi_geometrica/default/Clubs_Eight.bmp",
+      "source_sha256": "95bb550ceb290907f2df5019bcc961c54e2f7bedd6ae3daf57f3e7682d2a96ba",
+      "resource_id": 8,
+      "installed": "Assets/packs/orosi_geometrica/faces/33.png",
+      "installed_sha256": "bf98292cbd7006a10d5dbecf0f8e7e332a1533aaeb733f3e747409455ce0d179"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/orosi_geometrica/default/Clubs_Five.bmp",
+      "source_sha256": "e755103b91b2c84e1690eb8fcfc27595fc5e874aeae9ac410b3f19c436525edf",
+      "resource_id": 5,
+      "installed": "Assets/packs/orosi_geometrica/faces/30.png",
+      "installed_sha256": "011e91bb77e0be2c2756634a9f4a5bb05b7038178697784f76d53b83f2f1f507"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/orosi_geometrica/default/Clubs_Four.bmp",
+      "source_sha256": "80cbe3095310c841c5045c7c33152814cc06baf6fd8411675c2faeb186c3b0c1",
+      "resource_id": 4,
+      "installed": "Assets/packs/orosi_geometrica/faces/29.png",
+      "installed_sha256": "f58894079b401414f1f62a485adf33cabf7a2bf57d37328c564f21f5f002671a"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/orosi_geometrica/default/Clubs_Jack.bmp",
+      "source_sha256": "1853591b3d5504b4df689b8ed8f0661cb2503507b5711fee1c44bc2c918f5ef6",
+      "resource_id": 11,
+      "installed": "Assets/packs/orosi_geometrica/faces/36.png",
+      "installed_sha256": "261e5f642bf7ecf89dc5cceb110a27db677568f094934f4c6acdeabde2869e88"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/orosi_geometrica/default/Clubs_King.bmp",
+      "source_sha256": "cbd1609ec0d2dd82c7638ba132ef443cc08ce11a6ec3aa18f7127beab53d7eb1",
+      "resource_id": 13,
+      "installed": "Assets/packs/orosi_geometrica/faces/38.png",
+      "installed_sha256": "07b51b56b239025f2b61e0d764238f52f9650e0b99ab685386cb1d68b353dbdc"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/orosi_geometrica/default/Clubs_Nine.bmp",
+      "source_sha256": "f453e5665c51a1e85aaab36391ba6f49525b9115abf99410d5ab112409b67c7b",
+      "resource_id": 9,
+      "installed": "Assets/packs/orosi_geometrica/faces/34.png",
+      "installed_sha256": "0243ea43d54b6c5d3101044cb3073618f60b22a32af5bb3650ed50aa25c50e9c"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/orosi_geometrica/default/Clubs_Queen.bmp",
+      "source_sha256": "4c93f9cb438c3181acf84652ad4c8a57230152d99d26c2fe20ac613c4dd1cb3b",
+      "resource_id": 12,
+      "installed": "Assets/packs/orosi_geometrica/faces/37.png",
+      "installed_sha256": "70237d2305535f61b2546d35b8df1d0174a518ca3359608b1b7d028efb3a1364"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/orosi_geometrica/default/Clubs_Seven.bmp",
+      "source_sha256": "cf9fbd0d3a9a34505d0c0b0782c260b83a0b98fd972a684e6433fa7543e2ede0",
+      "resource_id": 7,
+      "installed": "Assets/packs/orosi_geometrica/faces/32.png",
+      "installed_sha256": "de9ac1102207cc5683e4728ecddd614b7d6250e050e400bd98cc71b9182e76df"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/orosi_geometrica/default/Clubs_Six.bmp",
+      "source_sha256": "abe5dd9d69fc0d6de3269798a1d90a64a494e66ed69f49c901c2db06b0509862",
+      "resource_id": 6,
+      "installed": "Assets/packs/orosi_geometrica/faces/31.png",
+      "installed_sha256": "e6a44eb2aa0465613c4d2e54a0503c4fa78a979fea62e8f0882b10111890dd38"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/orosi_geometrica/default/Clubs_Ten.bmp",
+      "source_sha256": "271f911f5ca84c2e88d662c54b05ff836f99704db634c22020db5908dcda3f54",
+      "resource_id": 10,
+      "installed": "Assets/packs/orosi_geometrica/faces/35.png",
+      "installed_sha256": "98104299560a2608651c87f2fa3d36203026c175d5e9f3f1593c82a7efe247c2"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/orosi_geometrica/default/Clubs_Three.bmp",
+      "source_sha256": "eea30948038a346d92fad97440ff06e1d6bbc6773134086e8228f9b874dbb7e1",
+      "resource_id": 3,
+      "installed": "Assets/packs/orosi_geometrica/faces/28.png",
+      "installed_sha256": "af8da30e0f821d52eceeb49415268401a29a329614496c8bc254ab0182b3ab37"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/orosi_geometrica/default/Clubs_Two.bmp",
+      "source_sha256": "9300c9429ba7bbdb11e894bb627212ab887de81bb1b2fac730e472ca0296e90e",
+      "resource_id": 2,
+      "installed": "Assets/packs/orosi_geometrica/faces/27.png",
+      "installed_sha256": "b66e0e04e5f47ea1691f5d73fbf832041c8a660d8ef5c186b9808d6694ad4a60"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/orosi_geometrica/default/Diamonds_Ace.bmp",
+      "source_sha256": "bf3b9fcc566fbf8280b2fc7db653e2ee78990cad516228429d629032bbf1b342",
+      "resource_id": 14,
+      "installed": "Assets/packs/orosi_geometrica/faces/39.png",
+      "installed_sha256": "5777a7f9c3f4ae385b50d86fd3f9b24bc51d919d8af922d80c188a8c3920929e"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/orosi_geometrica/default/Diamonds_Eight.bmp",
+      "source_sha256": "cb80952c919a1d934939cf5c7f78d3487f669b9e12bc11a0672882a3c5795869",
+      "resource_id": 21,
+      "installed": "Assets/packs/orosi_geometrica/faces/46.png",
+      "installed_sha256": "9c3991b35d0865ff4a05d3225948c4b584898d7be8496ab6a84e5e6eec23f746"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/orosi_geometrica/default/Diamonds_Five.bmp",
+      "source_sha256": "e0b98d10b53e8ef02c033f000f374645677a41f4c5166d78715a9a3ad8cd5a46",
+      "resource_id": 18,
+      "installed": "Assets/packs/orosi_geometrica/faces/43.png",
+      "installed_sha256": "ab1ddbe335bc53594568e8a5c479669aa45dd29e641a670c2bd46d345bac4450"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/orosi_geometrica/default/Diamonds_Four.bmp",
+      "source_sha256": "56da10304b10ef5279438714b0118ecac12ceac6fe05af093f24ef9eb2fc2711",
+      "resource_id": 17,
+      "installed": "Assets/packs/orosi_geometrica/faces/42.png",
+      "installed_sha256": "1dc53f360f9d6ec959c9cbc60f689faf7eb83183268bcb7b533cb8c91942ffcd"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/orosi_geometrica/default/Diamonds_Jack.bmp",
+      "source_sha256": "198be722ccb7f66f2cbf8f645334a64749796675acd79c360d4f83c880821211",
+      "resource_id": 24,
+      "installed": "Assets/packs/orosi_geometrica/faces/49.png",
+      "installed_sha256": "55146bfb62ba9acb5cca55aac560b50f40bfdbbf8d24c057a3b2f3833e8aa4d4"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/orosi_geometrica/default/Diamonds_King.bmp",
+      "source_sha256": "d0c019a39602f4b8957713f2a95ce46c8bb17337c11e778b5fb6309f93052a88",
+      "resource_id": 26,
+      "installed": "Assets/packs/orosi_geometrica/faces/51.png",
+      "installed_sha256": "8904526ad7806a7667f73f4c96ce52c49b9599daec20cb6eb85eadb5fe6f768b"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/orosi_geometrica/default/Diamonds_Nine.bmp",
+      "source_sha256": "50878cdbfe5bfb48837678a3c82aef4eefc0f3b6ae92c8947ac3781f81eb2169",
+      "resource_id": 22,
+      "installed": "Assets/packs/orosi_geometrica/faces/47.png",
+      "installed_sha256": "57f1275ca09446c392eee0e8d4371f70c3a3e3ba82bc384c2f2f93b9997552d1"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/orosi_geometrica/default/Diamonds_Queen.bmp",
+      "source_sha256": "8199fc24cf1c1108eed69f866f47cb11afeb74e1e205a16ad0482515c37b8e2f",
+      "resource_id": 25,
+      "installed": "Assets/packs/orosi_geometrica/faces/50.png",
+      "installed_sha256": "6df9f376b8205560d6efd8b59e16c861d33c2b881e73361ac8a266a5af2c1e54"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/orosi_geometrica/default/Diamonds_Seven.bmp",
+      "source_sha256": "4d3fe04948d3205c2892bad848007f8b3d8685c7c129537a524b6182866760d1",
+      "resource_id": 20,
+      "installed": "Assets/packs/orosi_geometrica/faces/45.png",
+      "installed_sha256": "31b59e50d16a65c6b755f2ed2a68fa96e6155ba18a49ab0488ac6e8a36fe4b1b"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/orosi_geometrica/default/Diamonds_Six.bmp",
+      "source_sha256": "17255f10b6983569d84ab96e38cee220c97437afdce08b455995d728196fb87a",
+      "resource_id": 19,
+      "installed": "Assets/packs/orosi_geometrica/faces/44.png",
+      "installed_sha256": "22b094eb8d07d70512735ae0044b18cef1d86a4b9be04680619c67076e09b242"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/orosi_geometrica/default/Diamonds_Ten.bmp",
+      "source_sha256": "27a8320b0d17ab3e408ce6a0cfdd62d4bace4bd24909692be47e15ee163f63b5",
+      "resource_id": 23,
+      "installed": "Assets/packs/orosi_geometrica/faces/48.png",
+      "installed_sha256": "04f7c6c525ecda241d2fefd3eb425eb6dcd2cb013b70db3b40a5a83aaa55a212"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/orosi_geometrica/default/Diamonds_Three.bmp",
+      "source_sha256": "18fa549084e169c3f9e29e7d5efa11fcc5e322c3bbbb37c1d316ae2a651b2fa7",
+      "resource_id": 16,
+      "installed": "Assets/packs/orosi_geometrica/faces/41.png",
+      "installed_sha256": "d19c22037d32b31db2c5e03adb0140a2b0e4db3571633dd1ba3ab70d07b70663"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/orosi_geometrica/default/Diamonds_Two.bmp",
+      "source_sha256": "f987f1ff17c9aa020c71327fefa36a43275637aa4b51e78664cf7b36dc8ad715",
+      "resource_id": 15,
+      "installed": "Assets/packs/orosi_geometrica/faces/40.png",
+      "installed_sha256": "57c41cee79a5ee4ad6a24ccbd98fa8d41dbf5563dd9ada635b18babf00b1bcff"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/orosi_geometrica/default/Hearts_Ace.bmp",
+      "source_sha256": "bad83baccd8f3e7c083d3464317d88d03b360b4542f8c57bdb438dd91859a9f1",
+      "resource_id": 27,
+      "installed": "Assets/packs/orosi_geometrica/faces/13.png",
+      "installed_sha256": "c127178e5d025d5590c18548efd7af4a99f9a0adbb4c5631270a6fe391536dcd"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/orosi_geometrica/default/Hearts_Eight.bmp",
+      "source_sha256": "751d2d96b7653f68a76f9358d59a23a46f9b4a98abfd4c0364ed40a04fd5eb28",
+      "resource_id": 34,
+      "installed": "Assets/packs/orosi_geometrica/faces/20.png",
+      "installed_sha256": "e5878e3c7a9db58d3ef8732a11177907230b206c689070eecd917fb577a87daa"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/orosi_geometrica/default/Hearts_Five.bmp",
+      "source_sha256": "989413c92cc86014e59b9b069e1d59fe0379c045632f90408c8f4606283f6d67",
+      "resource_id": 31,
+      "installed": "Assets/packs/orosi_geometrica/faces/17.png",
+      "installed_sha256": "fede25315dab88d52c53762c6912b2dd00978ae837ce8ced992c1c4bff955e88"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/orosi_geometrica/default/Hearts_Four.bmp",
+      "source_sha256": "7e806f021e2cd3a710cd7811fa0f73d6c0a9985db7d2782792a906cae2318ffe",
+      "resource_id": 30,
+      "installed": "Assets/packs/orosi_geometrica/faces/16.png",
+      "installed_sha256": "3951c14f79181745bde487e3c55d4bc1bb8d02aadbea327654c90f230c2449a5"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/orosi_geometrica/default/Hearts_Jack.bmp",
+      "source_sha256": "d6de11ff9738f96c06de32e4f3a6755b767b594383932fcb038c94d6c5ecebdb",
+      "resource_id": 37,
+      "installed": "Assets/packs/orosi_geometrica/faces/23.png",
+      "installed_sha256": "bd25c3510069bbb495ad6d3e1a24ae9ef0e48fd018e038bbf3595ddab257a865"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/orosi_geometrica/default/Hearts_King.bmp",
+      "source_sha256": "503b5281cffceee997dfb1b9c060fcd4403f65c3bc0ac3c46514e3930e00a3c7",
+      "resource_id": 39,
+      "installed": "Assets/packs/orosi_geometrica/faces/25.png",
+      "installed_sha256": "e6f0ab9e05490be9c57b74e1a1edcbb4c9bec3f55be92fa81c41392010ecedea"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/orosi_geometrica/default/Hearts_Nine.bmp",
+      "source_sha256": "2e812ed32f7d0c60d1c446f88f32ce80aea4c7d43e6e6d39324e9762f2b602b4",
+      "resource_id": 35,
+      "installed": "Assets/packs/orosi_geometrica/faces/21.png",
+      "installed_sha256": "a4c108de3ee27dea8026b22a6eef0968ac0051bc39e954794710bb1a1f770c37"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/orosi_geometrica/default/Hearts_Queen.bmp",
+      "source_sha256": "ccf5d0ec442b5d190a878f136bb4841afd9c8da2c0ae20de7ca09d1558bf6878",
+      "resource_id": 38,
+      "installed": "Assets/packs/orosi_geometrica/faces/24.png",
+      "installed_sha256": "0e2db741cbab2a15b94a4365a2124b8760cf751d92ae12146256332afa0bb079"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/orosi_geometrica/default/Hearts_Seven.bmp",
+      "source_sha256": "e13207556cb0132c8858c273731e1a55e08f39d6f1aaf77bc515a60e3d784306",
+      "resource_id": 33,
+      "installed": "Assets/packs/orosi_geometrica/faces/19.png",
+      "installed_sha256": "e6ea637224db6e5d7f163fcaf79646d4abe8e76ec1ec9e09735aee7d20bfb6fc"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/orosi_geometrica/default/Hearts_Six.bmp",
+      "source_sha256": "6198d80e1bc64ff24f8abc2551a10e0e9e4488f19e86ff45ca8417cd3bf13f99",
+      "resource_id": 32,
+      "installed": "Assets/packs/orosi_geometrica/faces/18.png",
+      "installed_sha256": "3531d86eff33694f15a069ced7636f0b780bb6c9196e272fc34250d64dcce6d6"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/orosi_geometrica/default/Hearts_Ten.bmp",
+      "source_sha256": "3dce55fb4b778f055907dc0f253c8fba025f269086a8e97a7f80ae767c080d64",
+      "resource_id": 36,
+      "installed": "Assets/packs/orosi_geometrica/faces/22.png",
+      "installed_sha256": "5b1577fd04a52203fd7f7844c88516add6d41daa2d44c66db5f2ceaee1835577"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/orosi_geometrica/default/Hearts_Three.bmp",
+      "source_sha256": "355fdda6d6abcdaf779a3a3aee558a64b6c3adf6e71887edf1f7ae4b0b8c67c1",
+      "resource_id": 29,
+      "installed": "Assets/packs/orosi_geometrica/faces/15.png",
+      "installed_sha256": "8ebfa37165c648b2fa816fccc02507f507bc84724c545db5d6dc035f79b31423"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/orosi_geometrica/default/Hearts_Two.bmp",
+      "source_sha256": "2d4962830f06a96ee6b0f78e8293dcf4b9aa60c0ad2970afdbb897ca9b201a0d",
+      "resource_id": 28,
+      "installed": "Assets/packs/orosi_geometrica/faces/14.png",
+      "installed_sha256": "43f52f99172f8a85f5be8994ff852130446bbc20e6504c1c23b27cabb4cd7906"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/orosi_geometrica/default/Spades_Ace.bmp",
+      "source_sha256": "65a2b711b9d4148f403a77736ad97f109c1423624d7f827ca77ade3e5572de9e",
+      "resource_id": 40,
+      "installed": "Assets/packs/orosi_geometrica/faces/00.png",
+      "installed_sha256": "419e61196343ccf84c5e48c36a98fb6a9bd63f7f25c0e817f2d1da9089f228a5"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/orosi_geometrica/default/Spades_Eight.bmp",
+      "source_sha256": "13e075f626a7f64a1c54c171cd6040cb7e7408462b004d4ad89eb5a78d127f78",
+      "resource_id": 47,
+      "installed": "Assets/packs/orosi_geometrica/faces/07.png",
+      "installed_sha256": "10d7df5783efe47d378afce16fd0b9b38ae7d5119d49e2274d6e65845739a705"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/orosi_geometrica/default/Spades_Five.bmp",
+      "source_sha256": "5f57c4cf430737614e3415d2e20ff5bb80ca842fb8412118a0a7de32cb3d037c",
+      "resource_id": 44,
+      "installed": "Assets/packs/orosi_geometrica/faces/04.png",
+      "installed_sha256": "51432f897bc7a53402386ff4f175dc435bf0eb2f00d4e7880e24731de6dcf5b9"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/orosi_geometrica/default/Spades_Four.bmp",
+      "source_sha256": "142a99745909dbd36d9fa19535ed8ddc4f9b6799ff46c62545a021986bcef575",
+      "resource_id": 43,
+      "installed": "Assets/packs/orosi_geometrica/faces/03.png",
+      "installed_sha256": "c9ba1464752fb7cbf1634a0a0e6dedf5bde5264c3b4146132d9a12961bf02b48"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/orosi_geometrica/default/Spades_Jack.bmp",
+      "source_sha256": "a566afd114ed6ed43cec1c0554d5f60ed8164a29b22cb00c682edec297c8c7d2",
+      "resource_id": 50,
+      "installed": "Assets/packs/orosi_geometrica/faces/10.png",
+      "installed_sha256": "de1ccce0440c5801e0f696c9bf1145934948a5b2e213d7de8f3428f667ca90f9"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/orosi_geometrica/default/Spades_King.bmp",
+      "source_sha256": "27fdbf35c4fc9c5fdf0b64fab40e7815ea322c7570d3b600e89defe031c5b509",
+      "resource_id": 52,
+      "installed": "Assets/packs/orosi_geometrica/faces/12.png",
+      "installed_sha256": "01a467fbf29fa8dacc2c8818c5cf9b7101c1dcd895c3b5752dc44ef34bfb2012"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/orosi_geometrica/default/Spades_Nine.bmp",
+      "source_sha256": "4dbed5cf746bd54cd72119d13a95895c3306d5069655214d6b43b8f266dfce11",
+      "resource_id": 48,
+      "installed": "Assets/packs/orosi_geometrica/faces/08.png",
+      "installed_sha256": "50b94baa3dcf6cd1d4e54497b094ae45b84874fe89c7032694fbbe1667f8867b"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/orosi_geometrica/default/Spades_Queen.bmp",
+      "source_sha256": "b9b7976a8cd809884922bea8cdfe243c330a172fa4248d2f332a96ffe7bdd6b8",
+      "resource_id": 51,
+      "installed": "Assets/packs/orosi_geometrica/faces/11.png",
+      "installed_sha256": "577eeef1714d0e8f24c1424a2da39dbf6845e5c7bc20b978974cc10fa035b653"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/orosi_geometrica/default/Spades_Seven.bmp",
+      "source_sha256": "9f77fc2c181e5770b202043ede9a1494648486998cc33592096648d592a9905d",
+      "resource_id": 46,
+      "installed": "Assets/packs/orosi_geometrica/faces/06.png",
+      "installed_sha256": "7338ef90827ba571978768df27a982c82cf994e7fe2c9c301a564a44d7841206"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/orosi_geometrica/default/Spades_Six.bmp",
+      "source_sha256": "e7c174d12aafa0239400ca478f7a5c8afc604032301ed57908abe1983157ed76",
+      "resource_id": 45,
+      "installed": "Assets/packs/orosi_geometrica/faces/05.png",
+      "installed_sha256": "d38f8d0addaf6941c66179dad8797c315163eb36a2a4ddb1b2867071b52b0b5a"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/orosi_geometrica/default/Spades_Ten.bmp",
+      "source_sha256": "de543806720eb448227456378b807f391301ce31c2852c7e5a6202162cef7874",
+      "resource_id": 49,
+      "installed": "Assets/packs/orosi_geometrica/faces/09.png",
+      "installed_sha256": "54e0583bcf041a3dba89a31060b7a06902e60ebf28feac1a4d44280eca9c6083"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/orosi_geometrica/default/Spades_Three.bmp",
+      "source_sha256": "3de74e8d8ba45c10298896aba8bf33d36dd9d2ba4ec277d7981efdc5d7b654a2",
+      "resource_id": 42,
+      "installed": "Assets/packs/orosi_geometrica/faces/02.png",
+      "installed_sha256": "3736c73da3264a0794187e64e65a8f1c9048a1936d290e5290a0d73fac489823"
+    },
+    {
+      "source": "10_graficos_pendientes/cards/propuestas_orosi/finales/orosi_geometrica/default/Spades_Two.bmp",
+      "source_sha256": "699eb12324c97e65f19eb544b4142c6eec6afa5bff80728780d9bdd3a34b844e",
+      "resource_id": 41,
+      "installed": "Assets/packs/orosi_geometrica/faces/01.png",
+      "installed_sha256": "a838d9e635ea009957e867f374ad0fef4a9fa19dc479ae8fe45c704b9421a15c"
+    }
+  ]
+}

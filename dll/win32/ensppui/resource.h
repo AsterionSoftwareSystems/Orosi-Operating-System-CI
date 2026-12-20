@@ -11,3 +11,4 @@
 #define IDB_30994 30994
 #define IDB_30996 30996
 #define IDPNG_3000 3000
+#define IDPNG_3002 3002

@@ -10,3 +10,6 @@
 #include <reactos/version.rc>
 
 LANGUAGE LANG_NEUTRAL, SUBLANG_NEUTRAL
+
+/* Orosi Forma v3 B5 (lote 107): the recovery QR placeholder stays white until the official Orosi site exists (TODO QR) */
+IDB_BOOTUX_RECOVERY_QR BITMAP "res/1053.bmp"

@@ -32,8 +32,8 @@ WINE_DEFAULT_DEBUG_CHANNEL(pdh);
 
 #define PERFREG_MAX_DATA (16 * 1024 * 1024)
 
-/* Name table "Counter 009": index, name, index, name, ... */
-static WCHAR *load_names( void )
+/* Name tables "Counter 009" and "Help 009": index, text, index, text, ... */
+static WCHAR *load_table( const WCHAR *value )
 {
     DWORD size = 64 * 1024, got, type;
     WCHAR *text = NULL, *bigger;
@@ -44,7 +44,7 @@ static WCHAR *load_names( void )
         if (!(bigger = realloc( text, size + 2 * sizeof(WCHAR) ))) break;
         text = bigger;
         got = size;
-        err = RegQueryValueExW( HKEY_PERFORMANCE_DATA, L"Counter 009", NULL, &type, (BYTE *)text, &got );
+        err = RegQueryValueExW( HKEY_PERFORMANCE_DATA, value, NULL, &type, (BYTE *)text, &got );
         if (err == ERROR_MORE_DATA && size < PERFREG_MAX_DATA) { size *= 2; continue; }
         if (err || type != REG_MULTI_SZ) break;
         text[got / sizeof(WCHAR)] = 0;
@@ -53,6 +53,11 @@ static WCHAR *load_names( void )
     }
     free( text );
     return NULL;
+}
+
+static WCHAR *load_names( void )
+{
+    return load_table( L"Counter 009" );
 }
 
 static const WCHAR *name_of( const WCHAR *names, DWORD index )
@@ -671,6 +676,30 @@ PDH_STATUS perfreg_enum_items( const WCHAR *object, WCHAR *counters, DWORD *coun
 }
 
 /* The first index the name table gives a name, as Windows returns it */
+/* Explain text of a counter: the Help table entry that follows its name index */
+PDH_STATUS perfreg_explain( DWORD index, WCHAR *buffer, DWORD *chars )
+{
+    PDH_STATUS status = PDH_STRING_NOT_FOUND;
+    const WCHAR *text;
+    WCHAR *help;
+    DWORD len;
+
+    if (!(help = load_table( L"Help 009" ))) return status;
+    if ((text = name_of( help, index + 1 )))
+    {
+        len = wcslen( text ) + 1;
+        if (buffer && *chars >= len)
+        {
+            memcpy( buffer, text, len * sizeof(WCHAR) );
+            status = ERROR_SUCCESS;
+        }
+        else status = PDH_MORE_DATA;
+        *chars = len;
+    }
+    free( help );
+    return status;
+}
+
 PDH_STATUS perfreg_lookup_index( const WCHAR *name, DWORD *index )
 {
     PDH_STATUS status = PDH_STRING_NOT_FOUND;

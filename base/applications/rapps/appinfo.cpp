@@ -396,7 +396,9 @@ VOID
 CAvailableApplicationInfo::GetDownloadInfo(CStringW &Url, CStringW &Sha1, ULONG &SizeInBytes) const
 {
     Url = m_szUrlDownload;
-    m_Parser->GetString(L"SHA1", Sha1);
+    /* SHA256 is preferred; SHA1 stays readable for older catalogs */
+    if (!m_Parser->GetString(L"SHA256", Sha1))
+        m_Parser->GetString(L"SHA1", Sha1);
     INT iSizeBytes;
 
     if (m_Parser->GetInt(L"SizeBytes", iSizeBytes))

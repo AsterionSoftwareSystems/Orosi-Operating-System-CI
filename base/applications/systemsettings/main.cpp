@@ -159,6 +159,7 @@ public:
         m_NavTree(NULL),
         m_Crumbs(NULL),
         m_NavImages(NULL),
+        m_Chevron(NULL),
         m_PageBrush(NULL),
         m_PageColor(CLR_NONE),
         m_Search(NULL),
@@ -229,6 +230,7 @@ public:
 
 protected:
     int CaptionHeight() const override { return m_Theme.Scale(48); }
+    int Scale(int value) const override { return m_Theme.Scale(value); }
     int GlassWidth() const override { return PanelLeft() + PanelRadius(); }
     int GlassTop() const override { return CaptionHeight() + PanelRadius(); }
 
@@ -537,7 +539,18 @@ protected:
                 int index = ControlIndex(item->hwndItem);
                 if (item->CtlType == ODT_BUTTON && index >= 0)
                 {
-                    DrawRowButton(index, item);
+                    const RowPlace &where = m_Places[m_Controls[index].Place];
+                    RowKind kind = m_Groups[where.Group].Rows[where.Row].Kind;
+
+                    /* theme tiles carry their index as the action too; they are not push buttons */
+                    if (kind == RowKind::Preview || kind == RowKind::Tiles)
+                        DrawRowButton(index, item);
+                    else if (m_Controls[index].Action >= 0)
+                        DrawElevatedButton(index, item);
+                    else if (kind == RowKind::Toggle)
+                        DrawRowSwitch(index, item);
+                    else
+                        DrawRowButton(index, item);
                     return TRUE;
                 }
                 break;
@@ -786,6 +799,12 @@ private:
                 if (m_Groups[g].Rows[r].Image)
                     DestroyIcon(m_Groups[g].Rows[r].Image);
                 m_Groups[g].Rows[r].Image = NULL;
+                for (HICON image : m_Groups[g].Rows[r].Images)
+                {
+                    if (image)
+                        DestroyIcon(image);
+                }
+                m_Groups[g].Rows[r].Images.clear();
             }
         }
     }
@@ -899,6 +918,23 @@ private:
         {
             case RowKind::Hero:
                 return m_Theme.Scale(96);
+            case RowKind::Preview:
+            {
+                RECT rc = { 0, 0, width, 0 };
+                std::vector<RECT> tiles;
+
+                PreviewTiles(row, rc, tiles);
+                return tiles.empty() ? m_Theme.Scale(PREVIEW_HEIGHT)
+                                     : max(m_Theme.Scale(PREVIEW_HEIGHT), (int)tiles.back().bottom);
+            }
+            case RowKind::Tiles:
+            {
+                RECT rc = { 0, 0, width, 0 };
+                std::vector<RECT> tiles;
+
+                GridTiles(row, rc, tiles);
+                return tiles.empty() ? m_Theme.Scale(68) : (int)tiles.back().bottom + m_Theme.Scale(20);
+            }
             case RowKind::Text:
             {
                 RECT rc = { 0, 0, width - m_Theme.Scale(32), 0 };
@@ -927,6 +963,105 @@ private:
         return size.cx;
     }
 
+    static void FlowTiles(size_t count, int left, int top, int tw, int th, int gap, int columns,
+                          std::vector<RECT> &tiles)
+    {
+        tiles.clear();
+        for (size_t i = 0; i < count; i++)
+        {
+            RECT tile;
+
+            tile.left = left + (int)(i % columns) * (tw + gap);
+            tile.top = top + (int)(i / columns) * (th + gap);
+            tile.right = tile.left + tw;
+            tile.bottom = tile.top + th;
+            tiles.push_back(tile);
+        }
+    }
+
+    /* Beside the preview (Windows 11): theme tiles, three to a row under the "Select a theme" title, or the
+       Themes page's 2x2 summary cells; under the preview when the page is too narrow for one beside it */
+    void PreviewTiles(const SettingRow &row, const RECT &rc, std::vector<RECT> &tiles) const
+    {
+        bool cells = !row.CellIcons.empty();
+        int gap = m_Theme.Scale(8), tw = m_Theme.Scale(TILE_WIDTH), th = m_Theme.Scale(TILE_HEIGHT);
+        int left = rc.left + m_Theme.Scale(PREVIEW_WIDTH) + m_Theme.Scale(40);
+        int top = rc.top + (cells ? m_Theme.Scale(16) : m_Theme.Scale(32)), columns;
+
+        if (cells)
+        {
+            th = m_Theme.Scale(64);
+            tw = (int)(rc.right - left - gap) / 2;
+            if (tw < m_Theme.Scale(150))
+                tw = (int)(rc.right - left);
+        }
+        if (rc.right - left < tw || (cells && tw < m_Theme.Scale(120)))
+        {
+            left = rc.left;
+            top = rc.top + m_Theme.Scale(PREVIEW_HEIGHT) + (cells ? m_Theme.Scale(16) : m_Theme.Scale(44));
+            if (cells)
+                tw = (int)(rc.right - rc.left - gap) / 2;
+        }
+        if (cells && (rc.right - left) >= 2 * tw + gap)
+        {
+            CellColumns(row, left, top, (int)(rc.right - left), th, gap, tiles);
+            return;
+        }
+        columns = cells ? 1 : max(1, min(3, (int)(rc.right - left + gap) / (tw + gap)));
+        FlowTiles(row.Options.size(), left, top, cells ? (int)(rc.right - left) : tw, th, gap, columns, tiles);
+    }
+
+    /* Room a summary cell needs: icon, its name or value (whichever is wider), padding */
+    int CellWidth(const SettingRow &row, size_t i) const
+    {
+        SettingsWindow *self = const_cast<SettingsWindow *>(this);
+        HFONT font = self->m_Theme.Font(TextStyle::Body);
+        int text = 0;
+
+        if (i < row.Options.size())
+            text = self->MeasureWidth(row.Options[i], font);
+        if (i < row.CellValues.size())
+            text = max(text, self->MeasureWidth(row.CellValues[i], font));
+        return m_Theme.Scale(10 + 24 + 14 + 8) + text;
+    }
+
+    /* Two columns of cells: an even split, unless a long value (a wallpaper's file name) needs more of it */
+    void CellColumns(const SettingRow &row, int left, int top, int width, int th, int gap, std::vector<RECT> &tiles) const
+    {
+        int half = (width - gap) / 2, first = half;
+        int need0 = max(CellWidth(row, 0), CellWidth(row, 2)), need1 = max(CellWidth(row, 1), CellWidth(row, 3));
+
+        if (need0 > half)
+            first = max(half, min(need0, width - gap - min(need1, half)));
+        tiles.clear();
+        for (size_t i = 0; i < row.Options.size(); i++)
+        {
+            RECT tile;
+
+            tile.left = (i % 2) ? left + first + gap : left;
+            tile.right = (i % 2) ? left + width : left + first;
+            tile.top = top + (int)(i / 2) * (th + gap);
+            tile.bottom = tile.top + th;
+            tiles.push_back(tile);
+        }
+    }
+
+    /* The Themes page's "Current theme" card: a title and the installed themes as a grid of tiles under it */
+    void GridTiles(const SettingRow &row, const RECT &rc, std::vector<RECT> &tiles) const
+    {
+        int gap = m_Theme.Scale(12), tw = m_Theme.Scale(GRID_TILE_WIDTH), th = m_Theme.Scale(GRID_TILE_HEIGHT);
+        int left = rc.left + m_Theme.Scale(24), width = rc.right - rc.left - m_Theme.Scale(48);
+        int columns;
+
+        if (width < tw)
+        {
+            th = th * max(1, width) / tw;
+            tw = max(1, width);
+        }
+        columns = max(1, (width + gap) / (tw + gap));
+        FlowTiles(row.Options.size(), left, rc.top + m_Theme.Scale(68), tw, th, gap, columns, tiles);
+    }
+
     int HeaderBottom() const
     {
         return ContentTop() + m_Theme.Scale(72);
@@ -942,14 +1077,21 @@ private:
         m_GroupBoxes.clear();
         m_GroupTitles.clear();
         m_GroupIcons.clear();
+        m_GroupCards.clear();
         for (size_t g = 0; g < m_Groups.size(); g++)
         {
             SettingGroup &group = m_Groups[g];
             RECT box, title = { left, y, right, y };
-            bool icons = false;
+            bool icons = false, cards = !group.Rows.empty();
+
+            /* a list of pages is one card per page with a gap between them, as on Windows 11 */
+            for (size_t r = 0; r < group.Rows.size(); r++)
+                cards = cards && group.Rows[r].Kind == RowKind::Navigate;
+            m_GroupCards.push_back(cards);
 
             for (size_t r = 0; r < group.Rows.size(); r++)
-                icons = icons || ((group.Rows[r].Icon || group.Rows[r].Image) && group.Rows[r].Kind != RowKind::Hero);
+                icons = icons || ((group.Rows[r].Icon || group.Rows[r].Image) && group.Rows[r].Kind != RowKind::Hero &&
+                                   group.Rows[r].Kind != RowKind::Preview);
             m_GroupIcons.push_back(icons);
 
             if (!group.Title.empty())
@@ -978,6 +1120,8 @@ private:
                             right - m_Theme.Scale(16), y + height - m_Theme.Scale(12));
                 m_Places.push_back(place);
                 y += height;
+                if (cards && r + 1 < group.Rows.size())
+                    y += m_Theme.Scale(4);
             }
             box.bottom = y;
             m_GroupBoxes.push_back(box);
@@ -1002,8 +1146,12 @@ private:
         switch (row.Kind)
         {
             case RowKind::Toggle:
-                SetRect(&control, right - m_Theme.Scale(20), middle - m_Theme.Scale(10), right, middle + m_Theme.Scale(10));
+            {
+                /* Toggle switch with its On/Off label on the left (Windows 11 Settings) */
+                int width = SwitchWidth() + m_Theme.Scale(12) + SwitchLabelWidth() + m_Theme.Scale(8);
+                SetRect(&control, right - width, middle - m_Theme.Scale(14), right, middle + m_Theme.Scale(14));
                 break;
+            }
             case RowKind::Choice:
             {
                 int width = m_Theme.Scale(120);
@@ -1042,6 +1190,12 @@ private:
             case RowKind::Link:
                 SetRect(&control, rc.left + m_Theme.Scale(4), rc.top + m_Theme.Scale(4), rc.right - m_Theme.Scale(4),
                         rc.bottom - m_Theme.Scale(4));
+                break;
+            case RowKind::Preview:
+                PreviewTiles(row, rc, place.Actions);
+                break;
+            case RowKind::Tiles:
+                GridTiles(row, rc, place.Actions);
                 break;
             default:
                 break;
@@ -1228,10 +1382,25 @@ private:
             if (!m_Groups[g].Title.empty())
                 canvas.Text(m_Groups[g].Title.c_str(), title, m_Theme.Font(TextStyle::BodyStrong), c.Text,
                             DT_SINGLELINE | DT_BOTTOM | DT_LEFT | DT_END_ELLIPSIS);
-            if (m_Groups[g].Rows.empty())
+            if (m_Groups[g].Rows.empty() || m_Groups[g].Rows[0].Kind == RowKind::Preview)
                 continue;
-            canvas.FillRound(box, m_Theme.ScaleF(8.0f), c.Card);
-            canvas.FrameRound(box, m_Theme.ScaleF(8.0f), c.CardBorder);
+            if (m_GroupCards[g])
+            {
+                for (const RowPlace &place : m_Places)
+                {
+                    RECT card = ScreenBox(place.Box);
+
+                    if (place.Group != (int)g)
+                        continue;
+                    canvas.FillRound(card, m_Theme.ScaleF(8.0f), c.Card);
+                    canvas.FrameRound(card, m_Theme.ScaleF(8.0f), c.CardBorder);
+                }
+            }
+            else
+            {
+                canvas.FillRound(box, m_Theme.ScaleF(8.0f), c.Card);
+                canvas.FrameRound(box, m_Theme.ScaleF(8.0f), c.CardBorder);
+            }
             if (!m_Groups[g].Footer.empty())
             {
                 RECT footer = { box.left + m_Theme.Scale(4), box.bottom + m_Theme.Scale(6), box.right, box.bottom + m_Theme.Scale(28) };
@@ -1265,6 +1434,23 @@ private:
         if (row.Kind == RowKind::Hero)
         {
             PaintHero(canvas, place, row, rc);
+            return;
+        }
+        if (row.Kind == RowKind::Preview)
+        {
+            PaintPreview(canvas, place, row, rc);
+            return;
+        }
+        if (row.Kind == RowKind::Tiles)
+        {
+            SetRect(&text, rc.left + m_Theme.Scale(24), rc.top + m_Theme.Scale(14), rc.right - m_Theme.Scale(24),
+                    rc.top + m_Theme.Scale(36));
+            canvas.Text(row.Title.c_str(), text, m_Theme.Font(TextStyle::Body), c.Text,
+                        DT_SINGLELINE | DT_BOTTOM | DT_LEFT | DT_END_ELLIPSIS);
+            SetRect(&text, rc.left + m_Theme.Scale(24), rc.top + m_Theme.Scale(37), rc.right - m_Theme.Scale(24),
+                    rc.top + m_Theme.Scale(56));
+            canvas.Text(row.Detail.c_str(), text, m_Theme.Font(TextStyle::Caption), c.TextSecondary,
+                        DT_SINGLELINE | DT_TOP | DT_LEFT | DT_END_ELLIPSIS);
             return;
         }
         if (row.Kind == RowKind::Text)
@@ -1339,6 +1525,50 @@ private:
         }
     }
 
+    /* Bezel, desktop, and a window in the current mode with text lines and an accent button (Windows 11 preview) */
+    void PaintPreview(Canvas &canvas, int place, SettingRow &row, const RECT &rc)
+    {
+        const Palette &c = m_Theme.Colors();
+        int height = m_Theme.Scale(PREVIEW_HEIGHT), width = m_Theme.Scale(PREVIEW_WIDTH), inset = m_Theme.Scale(PREVIEW_INSET);
+        RECT frame = { rc.left, rc.top, rc.left + width, rc.top + height };
+
+        if (!row.Title.empty() && row.CellIcons.empty() && !m_Places[place].Actions.empty())
+        {
+            RECT title = ScreenBox(m_Places[place].Actions.front());
+
+            title.right = rc.right;
+            title.bottom = title.top - m_Theme.Scale(8);
+            title.top = title.bottom - m_Theme.Scale(24);
+            canvas.Text(row.Title.c_str(), title, m_Theme.Font(TextStyle::BodyStrong), c.Text,
+                        DT_SINGLELINE | DT_BOTTOM | DT_LEFT | DT_END_ELLIPSIS);
+        }
+        RECT screen = { frame.left + inset, frame.top + inset, frame.right - inset, frame.bottom - inset };
+        int sw = screen.right - screen.left, sh = screen.bottom - screen.top;
+        RECT window = { screen.left + sw * 55 / 100, screen.top + sh * 15 / 100, screen.left + sw * 94 / 100,
+                        screen.top + sh * 85 / 100 };
+        int ww = window.right - window.left, wh = window.bottom - window.top;
+
+        canvas.FillRound(frame, m_Theme.ScaleF(14.0f), RGB(0x14, 0x14, 0x14));
+        if (row.Image)
+        {
+            canvas.Graphics().Flush(Gdiplus::FlushIntentionSync);
+            DrawIconEx(canvas.Dc(), screen.left, screen.top, row.Image, sw, sh, 0, NULL, DI_NORMAL);
+        }
+        else
+            canvas.Fill(screen, (COLORREF)row.Position);
+        canvas.FillRound(window, m_Theme.ScaleF(4.0f), c.Card);
+        for (int i = 0; i < 4; i++)
+        {
+            int y = window.top + wh * 18 / 100 + i * wh * 11 / 100;
+            RECT line = { window.left + ww * 15 / 100, y, window.left + ww * (i == 3 ? 55 : 85) / 100,
+                          y + max(1, m_Theme.Scale(1)) };
+            canvas.Fill(line, c.TextSecondary);
+        }
+        RECT button = { window.right - ww * 40 / 100, window.bottom - wh * 20 / 100, window.right - ww * 15 / 100,
+                        window.bottom - wh * 12 / 100 };
+        canvas.FillRound(button, m_Theme.ScaleF(2.0f), c.Accent);
+    }
+
     void PaintHero(Canvas &canvas, int place, SettingRow &row, const RECT &rc)
     {
         const Palette &c = m_Theme.Colors();
@@ -1360,11 +1590,18 @@ private:
         if (!m_Places[place].Actions.empty())
             textRight = ScreenBox(m_Places[place].Actions.front()).left - m_Theme.Scale(16);
         SetRect(&text, badge.right + m_Theme.Scale(16), rc.top + m_Theme.Scale(20), textRight, rc.top + m_Theme.Scale(50));
+        /* A long detail (an error sentence with its code) wraps on two lines instead of being cut */
+        BOOL wrap = MeasureWidth(row.Detail, m_Theme.Font(TextStyle::Body)) > textRight - text.left;
+        if (wrap)
+        {
+            text.top -= m_Theme.Scale(8);
+            text.bottom -= m_Theme.Scale(8);
+        }
         canvas.Text(row.Title.c_str(), text, m_Theme.Font(TextStyle::Subtitle), c.Text,
                     DT_SINGLELINE | DT_VCENTER | DT_LEFT | DT_END_ELLIPSIS);
-        SetRect(&text, text.left, text.bottom, textRight, rc.bottom - m_Theme.Scale(16));
+        SetRect(&text, text.left, text.bottom, textRight, rc.bottom - m_Theme.Scale(wrap ? 6 : 16));
         canvas.Text(row.Detail.c_str(), text, m_Theme.Font(TextStyle::Body), c.TextSecondary,
-                    DT_SINGLELINE | DT_TOP | DT_LEFT | DT_END_ELLIPSIS);
+                    wrap ? (DT_WORDBREAK | DT_EDITCONTROL | DT_TOP | DT_LEFT | DT_END_ELLIPSIS) : (DT_SINGLELINE | DT_TOP | DT_LEFT | DT_END_ELLIPSIS));
     }
 
     void SetHot(BOOL account)
@@ -1573,6 +1810,197 @@ private:
         SelectObject(hdc, old);
     }
 
+    int SwitchWidth() const { return m_Theme.Scale(40); }
+    int SwitchHeight() const { return m_Theme.Scale(20); }
+
+    int SwitchLabelWidth()
+    {
+        return max(MeasureWidth(Str(IDS_ON), m_Theme.Font(TextStyle::Body)),
+                   MeasureWidth(Str(IDS_OFF), m_Theme.Font(TextStyle::Body)));
+    }
+
+    static COLORREF Mix(COLORREF from, COLORREF to, int percent)
+    {
+        return RGB(GetRValue(from) + (GetRValue(to) - GetRValue(from)) * percent / 100,
+                   GetGValue(from) + (GetGValue(to) - GetGValue(from)) * percent / 100,
+                   GetBValue(from) + (GetBValue(to) - GetBValue(from)) * percent / 100);
+    }
+
+    /* Windows 11 toggle switch: 40x20 pill with a 1 px stroke when off, accent fill when on, a round knob
+       (12 px, 14 px while hot or pressed) and the On/Off label on the left; drawn by us, no theme part */
+    void DrawRowSwitch(int index, const DRAWITEMSTRUCT *item)
+    {
+        const Palette &c = m_Theme.Colors();
+        const RowControl &control = m_Controls[index];
+        const RowPlace &where = m_Places[control.Place];
+        const SettingRow &row = m_Groups[where.Group].Rows[where.Row];
+        HDC hdc = item->hDC;
+        RECT rc = item->rcItem, track, inner, knob, label;
+        BOOL enabled = !(item->itemState & ODS_DISABLED), on = row.Checked;
+        BOOL hot = enabled && item->hwndItem == m_HotRow, pressed = enabled && (item->itemState & ODS_SELECTED);
+        int width = SwitchWidth(), height = SwitchHeight(), middle = (rc.top + rc.bottom) / 2;
+        int size = m_Theme.Scale(hot || pressed ? 14 : 12), inset = (height - size) / 2;
+        COLORREF fill, stroke, dot;
+
+        FillRect(hdc, &rc, CardBrush());
+        SetRect(&track, rc.right - m_Theme.Scale(2) - width, middle - height / 2, rc.right - m_Theme.Scale(2),
+                middle - height / 2 + height);
+        if (on)
+        {
+            fill = !enabled ? c.ControlStrongStroke : pressed ? Mix(c.Accent, c.Card, 25) : hot ? Mix(c.Accent, c.Card, 12)
+                                                                                                : c.Accent;
+            stroke = fill;
+            dot = enabled ? c.AccentText : c.Card;
+        }
+        else
+        {
+            fill = !enabled ? c.Card : pressed ? c.SubtlePressed : hot ? c.CardHover : c.Card;
+            stroke = enabled ? c.ControlStrongStroke : c.ControlStroke;
+            dot = enabled ? c.TextSecondary : c.TextDisabled;
+        }
+        FillRoundSmooth(hdc, track, m_Theme.ScaleF(10.0f), stroke);
+        inner = track;
+        InflateRect(&inner, -m_Theme.Scale(1), -m_Theme.Scale(1));
+        FillRoundSmooth(hdc, inner, m_Theme.ScaleF(9.0f), fill);
+        if (on)
+            SetRect(&knob, track.right - inset - size, middle - size / 2, track.right - inset, middle - size / 2 + size);
+        else
+            SetRect(&knob, track.left + inset, middle - size / 2, track.left + inset + size, middle - size / 2 + size);
+        FillRoundSmooth(hdc, knob, size / 2.0f, dot);
+        SetBkMode(hdc, TRANSPARENT);
+        SetRect(&label, rc.left, rc.top, track.left - m_Theme.Scale(12), rc.bottom);
+        DrawLabel(hdc, Str(on ? IDS_ON : IDS_OFF), label, m_Theme.Font(TextStyle::Body), enabled ? c.Text : c.TextDisabled,
+                 DT_SINGLELINE | DT_VCENTER | DT_RIGHT);
+        if ((item->itemState & ODS_FOCUS) && !(item->itemState & ODS_NOFOCUSRECT))
+        {
+            RECT focus = track;
+            InflateRect(&focus, m_Theme.Scale(3), m_Theme.Scale(3));
+            DrawFocusRect(hdc, &focus);
+        }
+    }
+
+    /* An action button that needs administrator rights: the UAC shield, then the label (Windows model) */
+    void DrawElevatedButton(int index, const DRAWITEMSTRUCT *item)
+    {
+        const Palette &c = m_Theme.Colors();
+        const RowControl &control = m_Controls[index];
+        const RowPlace &where = m_Places[control.Place];
+        const SettingRow &row = m_Groups[where.Group].Rows[where.Row];
+        HDC hdc = item->hDC;
+        RECT rc = item->rcItem, text;
+        BOOL enabled = !(item->itemState & ODS_DISABLED);
+        BOOL primary = row.Accent || row.Kind == RowKind::Hero;
+        std::vector<std::wstring> actions = row.Actions;
+        std::wstring label;
+        int size = m_Theme.Scale(16), gap = m_Theme.Scale(8), width;
+        COLORREF fill, ink;
+
+        if (!row.Action.empty())
+            actions.insert(actions.begin(), row.Action);
+        if (control.Action >= 0 && control.Action < (int)actions.size())
+            label = actions[control.Action];
+        FillRect(hdc, &rc, CardBrush());
+        if (primary)
+        {
+            fill = (item->itemState & ODS_SELECTED) ? c.SubtlePressed : c.Accent;
+            ink = c.AccentText;
+        }
+        else
+        {
+            fill = (item->itemState & ODS_SELECTED) ? c.SubtlePressed : (item->itemState & ODS_HOTLIGHT) ? c.CardHover : c.Card;
+            ink = c.Text;
+        }
+        if (!enabled)
+            ink = c.TextDisabled;
+        FillRoundSmooth(hdc, rc, m_Theme.ScaleF(4.0f), fill);
+        SetBkMode(hdc, TRANSPARENT);
+        width = MeasureWidth(label, m_Theme.Font(TextStyle::Body)) + (control.Image ? size + gap : 0);
+        SetRect(&text, (rc.left + rc.right - width) / 2, rc.top, (rc.left + rc.right + width) / 2, rc.bottom);
+        if (control.Image)
+        {
+            DrawIconEx(hdc, text.left, (rc.top + rc.bottom - size) / 2, control.Image, size, size, 0, NULL, DI_NORMAL);
+            text.left += size + gap;
+        }
+        DrawLabel(hdc, label, text, m_Theme.Font(TextStyle::Body), ink, DT_SINGLELINE | DT_VCENTER | DT_LEFT);
+        if (item->itemState & ODS_FOCUS)
+        {
+            RECT focus = rc;
+
+            InflateRect(&focus, -m_Theme.Scale(3), -m_Theme.Scale(3));
+            DrawFocusRect(hdc, &focus);
+        }
+    }
+
+    /* The theme's wallpaper with a small window and accent bar; the current theme has an accent border */
+    void DrawThemeTile(const RowControl &control, const SettingRow &row, const DRAWITEMSTRUCT *item)
+    {
+        const Palette &c = m_Theme.Colors();
+        HDC hdc = item->hDC;
+        RECT rc = item->rcItem, screen = rc, window, bar;
+        bool current = control.Action == row.Selected;
+        bool hot = item->hwndItem == m_HotRow || (item->itemState & ODS_SELECTED);
+        HICON image = control.Action < (int)row.Images.size() ? row.Images[control.Action] : NULL;
+        bool dark = control.Action < (int)row.TilesDark.size() && row.TilesDark[control.Action];
+        COLORREF fill = control.Action < (int)row.TileColors.size() ? row.TileColors[control.Action] : c.ControlFill;
+        int ww, wh;
+
+        FillRect(hdc, &rc, PageBrush());
+        if (current || hot)
+            FillRoundSmooth(hdc, rc, m_Theme.ScaleF(6.0f), current ? c.Accent : c.ControlStrongStroke);
+        InflateRect(&screen, -m_Theme.Scale(TILE_INSET), -m_Theme.Scale(TILE_INSET));
+        if (image)
+            DrawIconEx(hdc, screen.left, screen.top, image, screen.right - screen.left, screen.bottom - screen.top, 0,
+                       NULL, DI_NORMAL);
+        else
+            FillRoundSmooth(hdc, screen, m_Theme.ScaleF(4.0f), fill);
+        ww = screen.right - screen.left;
+        wh = screen.bottom - screen.top;
+        SetRect(&window, screen.right - ww * 44 / 100, screen.bottom - wh * 50 / 100, screen.right - ww * 8 / 100,
+                screen.bottom - wh * 10 / 100);
+        FillRoundSmooth(hdc, window, m_Theme.ScaleF(3.0f), dark ? RGB(0x2B, 0x2B, 0x2B) : RGB(0xF9, 0xF9, 0xF9));
+        SetRect(&bar, window.left + (window.right - window.left) / 5, window.bottom - (window.bottom - window.top) * 35 / 100,
+                window.right - (window.right - window.left) / 5, window.bottom - (window.bottom - window.top) * 18 / 100);
+        FillRoundSmooth(hdc, bar, m_Theme.ScaleF(1.5f), c.Accent);
+        if ((item->itemState & ODS_FOCUS) && !(item->itemState & ODS_NOFOCUSRECT))
+        {
+            RECT focus = rc;
+            InflateRect(&focus, -m_Theme.Scale(1), -m_Theme.Scale(1));
+            DrawFocusRect(hdc, &focus);
+        }
+    }
+
+    /* Themes page: what the current theme uses, an icon with the part's name and its value; a click opens its page */
+    void DrawSummaryCell(const RowControl &control, const SettingRow &row, const DRAWITEMSTRUCT *item)
+    {
+        const Palette &c = m_Theme.Colors();
+        HDC hdc = item->hDC;
+        RECT rc = item->rcItem, text;
+        int size = m_Theme.Scale(24), left = rc.left + m_Theme.Scale(10), middle = (rc.top + rc.bottom) / 2;
+        size_t i = (size_t)max(0, control.Action);
+
+        FillRect(hdc, &rc, PageBrush());
+        if ((item->itemState & ODS_SELECTED) || item->hwndItem == m_HotRow)
+            FillRoundSmooth(hdc, rc, m_Theme.ScaleF(4.0f), (item->itemState & ODS_SELECTED) ? c.SubtlePressed : c.CardHover);
+        SetBkMode(hdc, TRANSPARENT);
+        if (control.Image)
+            DrawIconEx(hdc, left, middle - size / 2, control.Image, size, size, 0, NULL, DI_NORMAL);
+        left += size + m_Theme.Scale(14);
+        SetRect(&text, left, middle - m_Theme.Scale(22), rc.right - m_Theme.Scale(8), middle);
+        if (i < row.Options.size())
+            DrawLabel(hdc, row.Options[i], text, m_Theme.Font(TextStyle::Body), c.Text,
+                      DT_SINGLELINE | DT_BOTTOM | DT_LEFT | DT_END_ELLIPSIS);
+        SetRect(&text, left, middle + m_Theme.Scale(1), rc.right - m_Theme.Scale(8), middle + m_Theme.Scale(22));
+        if (i < row.CellValues.size())
+            DrawLabel(hdc, row.CellValues[i], text, m_Theme.Font(TextStyle::Body), c.TextSecondary,
+                      DT_SINGLELINE | DT_TOP | DT_LEFT | DT_END_ELLIPSIS);
+        if ((item->itemState & ODS_FOCUS) && !(item->itemState & ODS_NOFOCUSRECT))
+        {
+            RECT focus = rc;
+            InflateRect(&focus, -m_Theme.Scale(2), -m_Theme.Scale(2));
+            DrawFocusRect(hdc, &focus);
+        }
+    }
+
     void DrawRowButton(int index, const DRAWITEMSTRUCT *item)
     {
         const Palette &c = m_Theme.Colors();
@@ -1582,6 +2010,17 @@ private:
         HDC hdc = item->hDC;
         RECT rc = item->rcItem, text;
         BOOL enabled = !(item->itemState & ODS_DISABLED);
+
+        if ((row.Kind == RowKind::Preview && row.CellIcons.empty()) || row.Kind == RowKind::Tiles)
+        {
+            DrawThemeTile(control, row, item);
+            return;
+        }
+        if (row.Kind == RowKind::Preview)
+        {
+            DrawSummaryCell(control, row, item);
+            return;
+        }
         HICON icon = row.Image ? row.Image : control.Image;
         COLORREF title = enabled ? c.Text : c.TextDisabled, detail = enabled ? c.TextSecondary : c.TextDisabled;
         int left = rc.left + m_Theme.Scale(14), right = rc.right - m_Theme.Scale(12), size = m_Theme.Scale(20);
@@ -1596,6 +2035,13 @@ private:
                        DI_NORMAL);
         if (icon || m_GroupIcons[where.Group])
             left += size + m_Theme.Scale(18);
+        if (row.Kind == RowKind::Navigate && m_Chevron)
+        {
+            int chevron = m_Theme.Scale(16);
+
+            DrawIconEx(hdc, right - chevron, middle - chevron / 2, m_Chevron, chevron, chevron, 0, NULL, DI_NORMAL);
+            right -= chevron + m_Theme.Scale(12);
+        }
         if (!row.Value.empty())
         {
             int width = min(MeasureWidth(row.Value, m_Theme.Font(TextStyle::Body)), (right - left) / 2);
@@ -1741,6 +2187,9 @@ private:
 
     void DestroyControls()
     {
+        if (m_Chevron)
+            DestroyIcon(m_Chevron);
+        m_Chevron = NULL;
         for (const RowControl &control : m_Controls)
         {
             DestroyWindow(control.Window);
@@ -1755,6 +2204,7 @@ private:
         const Palette &c = m_Theme.Colors();
 
         DestroyControls();
+        m_Chevron = CreateGlyphIcon(L"chevron_right_16_regular", m_Theme.Scale(16), c.TextSecondary);
         for (size_t i = 0; i < m_Places.size(); i++)
         {
             const RowPlace &where = m_Places[i];
@@ -1767,16 +2217,19 @@ private:
             for (size_t a = 0; a < where.Actions.size() && a < actions.size(); a++)
             {
                 HWND button = AddControl(WC_BUTTONW, actions[a].c_str(), WS_TABSTOP |
-                                         (row.Accent && a == 0 ? BS_DEFPUSHBUTTON : BS_PUSHBUTTON), (int)i, (int)a);
+                                         (row.Elevate ? BS_OWNERDRAW :
+                                          (row.Accent && a == 0 ? BS_DEFPUSHBUTTON : BS_PUSHBUTTON)), (int)i, (int)a);
+                if (button && row.Elevate)
+                    m_Controls.back().Image = CreateGlyphIcon(L"shield_20_regular", m_Theme.Scale(16), c.Glyph);
                 if (button && !row.Enabled)
                     EnableWindow(button, FALSE);
             }
             switch (row.Kind)
             {
                 case RowKind::Toggle:
-                    hwnd = AddControl(WC_BUTTONW, L"", WS_TABSTOP | BS_CHECKBOX, (int)i, -1);
+                    hwnd = AddControl(WC_BUTTONW, row.Title.c_str(), WS_TABSTOP | BS_OWNERDRAW, (int)i, -1);
                     if (hwnd)
-                        SendMessageW(hwnd, BM_SETCHECK, row.Checked ? BST_CHECKED : BST_UNCHECKED, 0);
+                        SetWindowSubclass(hwnd, RowButtonProc, 0, (DWORD_PTR)this);
                     break;
                 case RowKind::Choice:
                     hwnd = AddControl(WC_COMBOBOXW, L"", WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST, (int)i, -1);
@@ -1800,6 +2253,19 @@ private:
                         SendMessageW(hwnd, TBM_SETRANGEMAX, FALSE, row.Max);
                         SendMessageW(hwnd, TBM_SETPAGESIZE, 0, max(1, (row.Max - row.Min) / 10));
                         SendMessageW(hwnd, TBM_SETPOS, TRUE, row.Position);
+                    }
+                    break;
+                case RowKind::Preview:
+                case RowKind::Tiles:
+                    for (size_t t = 0; t < where.Actions.size() && t < row.Options.size(); t++)
+                    {
+                        HWND tile = AddControl(WC_BUTTONW, row.Options[t].c_str(), WS_TABSTOP | BS_OWNERDRAW, (int)i, (int)t);
+
+                        if (!tile)
+                            continue;
+                        if (t < row.CellIcons.size() && row.CellIcons[t])
+                            m_Controls.back().Image = CreateGlyphIcon(row.CellIcons[t], m_Theme.Scale(24), c.Glyph);
+                        SetWindowSubclass(tile, RowButtonProc, 0, (DWORD_PTR)this);
                     }
                     break;
                 case RowKind::Navigate:
@@ -2081,7 +2547,8 @@ private:
                 for (size_t r = 0; r < page.Groups[g].Rows.size(); r++)
                 {
                     const SettingRow &row = page.Groups[g].Rows[r];
-                    if (row.Kind == RowKind::Text || row.Kind == RowKind::Hero || row.Title.empty() || row.Image)
+                    if (row.Kind == RowKind::Text || row.Kind == RowKind::Hero || row.Kind == RowKind::Preview || row.Kind == RowKind::Tiles ||
+                        row.Title.empty() || row.Image)
                         continue;
                     entry.Title = row.Title;
                     entry.Detail = row.Detail;
@@ -2191,6 +2658,8 @@ private:
     HWND m_HotRow = NULL;
     HWND m_Crumbs;
     HIMAGELIST m_NavImages;
+    HICON m_Chevron;
+    std::vector<bool> m_GroupCards;
     HBRUSH m_PageBrush;
     COLORREF m_PageColor;
     std::vector<RowControl> m_Controls;
@@ -2322,6 +2791,8 @@ wWinMain(HINSTANCE instance, HINSTANCE previous, LPWSTR commandLine, int showCmd
     UNREFERENCED_PARAMETER(previous);
     Instance = instance;
     argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+    if (argv && argc >= 6 && !lstrcmpiW(argv[1], L"/ou-run"))
+        return OrosiUpdateHelperMain(argc, argv);
     if (argv && argc >= 3 && !lstrcmpiW(argv[1], L"/selftest"))
     {
         int failures;

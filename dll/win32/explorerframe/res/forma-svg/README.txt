@@ -1,0 +1,1 @@
+Orosi Forma SVG masters, packaged (the ICO/BMP in ../ derive from them, same ids and sizes). Source: Orosi Forma\1-listos\Graficos por componente (Orosi original, Leeway Open Software); licence Forma.

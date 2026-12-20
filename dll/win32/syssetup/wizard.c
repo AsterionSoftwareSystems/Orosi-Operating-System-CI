@@ -69,9 +69,9 @@ static const WCHAR* s_DefaultSoundEvents[][2] =
     { L"AppGPFault", L"" },
     { L"Close", L"" },
     { L"CriticalBatteryAlarm", L"" },
-    { L"DeviceConnect",  L"" },
-    { L"DeviceDisconnect", L"" },
-    { L"DeviceFail", L"" },
+    { L"DeviceConnect", L"%SystemRoot%\\media\\Orosi connect.wav" },
+    { L"DeviceDisconnect", L"%SystemRoot%\\media\\Orosi disconnect.wav" },
+    { L"DeviceFail", L"%SystemRoot%\\media\\Orosi error device.wav" },
     { L"LowBatteryAlarm", L"" },
     { L"MailBeep", L"" },
     { L"Maximize", L"" },
@@ -82,15 +82,18 @@ static const WCHAR* s_DefaultSoundEvents[][2] =
     { L"PrintComplete", L"" },
     { L"RestoreDown", L"" },
     { L"RestoreUp", L"" },
-    { L"SystemAsterisk", L"" },
-    { L"SystemExclamation", L"" },
-    { L"SystemExit", L"" },
-    { L"SystemHand", L"" },
+    { L"SystemAsterisk", L"%SystemRoot%\\media\\Orosi information.wav" },
+    { L"SystemExclamation", L"%SystemRoot%\\media\\Orosi warning.wav" },
+    { L"SystemExit", L"%SystemRoot%\\media\\Orosi shutdown -logoff.wav" },
+    { L"SystemHand", L"%SystemRoot%\\media\\Orosi critical stop.wav" },
     { L"SystemNotification", L"" },
     { L"SystemQuestion", L"" },
-    { L"SystemStart", L"" },
-    { L"WindowsLogoff", L"" }
-/* Logon sound is already set by default for both Server and Workstation */
+    { L"SystemStart", L"%SystemRoot%\\media\\Orosi startup.wav" },
+    { L"WindowsLogoff", L"%SystemRoot%\\media\\Orosi shutdown -logoff.wav" },
+    { L"WindowsLogon", L"%SystemRoot%\\media\\Orosi login.wav" },
+    { L"WindowsUAC", L"%SystemRoot%\\media\\Orosi uac.wav" },
+    { L"WindowsUnlock", L"%SystemRoot%\\media\\Orosi change sesion.wav" }
+/* Orosi scheme (.Default); hivedef.inf makes only SystemStart active in .Current */
 };
 
 static const WCHAR* s_ExplorerSoundEvents[][2] = 

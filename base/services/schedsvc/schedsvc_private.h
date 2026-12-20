@@ -63,4 +63,13 @@ HRESULT engine_runtimes(const WCHAR *path, const SYSTEMTIME *start, const SYSTEM
 /* TRUE when the RPC caller is a local administrator or LocalSystem. */
 BOOL schedsvc_caller_is_admin(void);
 
+void events_start(void);
+void events_stop(void);
+void event_task_registered(const WCHAR *path, const WCHAR *user, BOOL updated);
+void event_task_deleted(const WCHAR *path, const WCHAR *user);
+void event_task_triggered(const WCHAR *path, const GUID *instance, BOOL by_user, HANDLE token);
+void event_task_started(const WCHAR *path, const GUID *instance, HANDLE token, BOOL completed);
+void event_action_started(const WCHAR *path, const GUID *instance, const WCHAR *image, DWORD pid);
+void event_action_completed(const WCHAR *path, const GUID *instance, const WCHAR *image, DWORD result);
+
 #endif /* __WINE_SCHEDSVC_PRIVATE_H__ */

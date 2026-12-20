@@ -296,6 +296,9 @@ CreateJob(PLOCAL_PRINTER_HANDLE pPrinterHandle)
     pJob->pDevMode = DuplicateDevMode(pPrinterHandle->pDevMode);
     GetSystemTime(&pJob->stSubmitted);
 
+    // Remember who submitted the Job, so only that user (or an administrator) can open it.
+    pJob->pOwnerSid = GetCallerSid();
+
     // Get the user name for the Job.
     cchUserName = UNLEN + 1;
     pJob->pwszUserName = DllAllocSplMem(cchUserName * sizeof(WCHAR));
@@ -1176,6 +1179,13 @@ LocalScheduleJob(HANDLE hPrinter, DWORD dwJobID)
     // We don't need the thread handle. Keeping it open blocks the thread from terminating.
     CloseHandle(hThread);
 
+    // The print thread owns the job now, so closing this handle must not free it.
+    if (pPrinterHandle->pJob == pJob)
+    {
+        pPrinterHandle->pJob = NULL;
+        pPrinterHandle->bStartedDoc = FALSE;
+    }
+
     // ScheduleJob has done its job. The rest happens inside the thread.
     dwErrorCode = ERROR_SUCCESS;
 
@@ -1321,7 +1331,7 @@ WriteJobShadowFile(PWSTR pwszFilePath, const PLOCAL_JOB pJob)
     TRACE("WriteJobShadowFile(%S, %p)\n", pwszFilePath, pJob);
 
     // Try to open the SHD file.
-    hSHDFile = CreateFileW(pwszFilePath, GENERIC_WRITE, FILE_SHARE_READ, NULL, CREATE_ALWAYS, 0, NULL);
+    hSHDFile = SpoolerCreateFileW(pwszFilePath, GENERIC_WRITE, FILE_SHARE_READ, CREATE_ALWAYS, 0);
     if (hSHDFile == INVALID_HANDLE_VALUE)
     {
         ERR("CreateFileW failed with error %lu for file \"%S\"!\n", GetLastError(), pwszFilePath);
@@ -1365,7 +1375,7 @@ WriteJobShadowFile(PWSTR pwszFilePath, const PLOCAL_JOB pJob)
 
     // Determine the file size of the .SPL file
     wcscpy(wcsrchr(pwszFilePath, L'.'), L".SPL");
-    hSPLFile = CreateFileW(pwszFilePath, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
+    hSPLFile = SpoolerCreateFileW(pwszFilePath, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, OPEN_EXISTING, 0);
     if (hSPLFile != INVALID_HANDLE_VALUE)
         pShadowFile->dwSPLSize = GetFileSize(hSPLFile, NULL);
 
@@ -1463,7 +1473,7 @@ FreeJob(PLOCAL_JOB pJob)
     // Try to delete the corresponding .SHD file.
     pwszSHDFile = DllAllocSplMem(GetJobFilePath(L"SHD", 0, NULL));
     if (pwszSHDFile && GetJobFilePath(L"SHD", pJob->dwJobID, pwszSHDFile))
-        DeleteFileW(pwszSHDFile);
+        SpoolerDeleteFileW(pwszSHDFile);
 
     // Free memory for the mandatory fields.
     DllFreeSplMem(pJob->pDevMode);
@@ -1472,10 +1482,15 @@ FreeJob(PLOCAL_JOB pJob)
     DllFreeSplStr(pJob->pwszMachineName);
     DllFreeSplStr(pJob->pwszNotifyName);
     DllFreeSplStr(pJob->pwszUserName);
+    if (pJob->pOwnerSid)
+        DllFreeSplMem(pJob->pOwnerSid);
 
     // Free memory for the optional fields if they are present.
     if (pJob->pwszOutputFile)
         DllFreeSplStr(pJob->pwszOutputFile);
+
+    if (pJob->hOutputToken)
+        CloseHandle(pJob->hOutputToken);
 
     if (pJob->pwszPrintProcessorParameters)
         DllFreeSplStr(pJob->pwszPrintProcessorParameters);

@@ -1,59 +1,106 @@
 LANGUAGE LANG_SPANISH, SUBLANG_NEUTRAL
 
-IDD_DATETIMEPAGE DIALOGEX 0, 0, 252, 146
+IDD_DATETIMEMAIN DIALOGEX 0, 0, 262, 218
 STYLE DS_SHELLFONT | WS_CHILD | WS_DISABLED | WS_CAPTION
-CAPTION "Fecha y Hora"
+CAPTION "Fecha y hora"
 FONT 8, "MS Shell Dlg", 0, 0, 0x0
 BEGIN
-    GROUPBOX "&Fecha ", -1, 4, 2, 122, 125
-    COMBOBOX IDC_MONTHCB, 11, 17, 50, 120, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
-    EDITTEXT IDC_YEARTEXT, 65, 17, 55, 12, ES_LEFT | WS_GROUP | ES_READONLY
+    CONTROL "", IDC_CLOCKWND, "ClockWndClass", WS_CHILD | WS_VISIBLE, 12, 12, 86, 86
+    LTEXT "Fecha:", IDC_DATELABEL, 112, 22, 140, 8
+    LTEXT "", IDC_DATEVALUE, 112, 33, 140, 10
+    LTEXT "Hora:", IDC_TIMELABEL, 112, 52, 140, 8
+    LTEXT "", IDC_TIMEVALUE, 112, 63, 140, 10
+    PUSHBUTTON "&Cambiar fecha y hora...", IDC_CHANGEDATETIME, 143, 80, 109, 14
+    LTEXT "Zona horaria", IDC_TIMEZONELABEL, 12, 108, 56, 8
+    CONTROL "", IDC_TIMEZONELINE, "Static", SS_ETCHEDHORZ, 70, 111, 182, 2
+    LTEXT "", IDC_TIMEZONENAME, 12, 122, 240, 10
+    PUSHBUTTON "Cambiar &zona horaria...", IDC_CHANGETIMEZONE, 143, 136, 109, 14
+    LTEXT "", IDC_DSTTEXT, 12, 158, 240, 20
+    AUTOCHECKBOX "&Notificarme cuando cambie el reloj", IDC_DSTNOTIFY, 12, 186, 240, 10
+END
+
+IDD_DATETIMESETTINGS DIALOGEX 0, 0, 262, 172
+STYLE DS_SHELLFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Configuración de fecha y hora"
+FONT 8, "MS Shell Dlg", 0, 0, 0x0
+BEGIN
+    LTEXT "Establezca la fecha y la hora:", IDC_SETDATETIMETEXT, 7, 7, 248, 8
+    GROUPBOX "&Fecha", -1, 7, 20, 122, 125
+    COMBOBOX IDC_MONTHCB, 14, 35, 50, 120, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    EDITTEXT IDC_YEARTEXT, 68, 35, 55, 12, ES_LEFT | WS_GROUP | ES_READONLY
     CONTROL "", IDC_YEAR, UPDOWN_CLASS, UDS_SETBUDDYINT | UDS_NOTHOUSANDS |
-            UDS_ALIGNRIGHT | UDS_AUTOBUDDY | UDS_ARROWKEYS | WS_BORDER | WS_GROUP, 120, 17, 50, 12
-    CONTROL "", IDC_MONTHCALENDAR, "MonthCalWnd", WS_CHILD | WS_VISIBLE | WS_TABSTOP, 11, 37, 108, 80, WS_EX_CLIENTEDGE
-    GROUPBOX "&Hora ", -1, 132, 2, 113, 125
-    CONTROL "", IDC_TIMEPICKER, "SysDateTimePick32", DTS_TIMEFORMAT | WS_CHILD | WS_VISIBLE | WS_TABSTOP, 144, 105, 90, 12
-    LTEXT "", IDC_TIMEZONE, 6, 132, 242, 11
-    CONTROL "", IDC_CLOCKWND, "ClockWndClass", WS_CHILD | WS_VISIBLE, 138, 12, 102, 89
+            UDS_ALIGNRIGHT | UDS_AUTOBUDDY | UDS_ARROWKEYS | WS_BORDER | WS_GROUP, 123, 35, 50, 12
+    CONTROL "", IDC_MONTHCALENDAR, "MonthCalWnd", WS_CHILD | WS_VISIBLE | WS_TABSTOP, 14, 55, 108, 80, WS_EX_CLIENTEDGE
+    GROUPBOX "&Hora", -1, 135, 20, 120, 125
+    CONTROL "", IDC_CLOCKWND, "ClockWndClass", WS_CHILD | WS_VISIBLE, 152, 33, 86, 86
+    CONTROL "", IDC_TIMEPICKER, "SysDateTimePick32", DTS_TIMEFORMAT | WS_CHILD | WS_VISIBLE | WS_TABSTOP, 150, 124, 90, 12
+    DEFPUSHBUTTON "Aceptar", IDOK, 151, 151, 50, 14
+    PUSHBUTTON "Cancelar", IDCANCEL, 205, 151, 50, 14
 END
 
-IDD_TIMEZONEPAGE DIALOGEX 0, 0, 252, 146
-STYLE DS_SHELLFONT | WS_CHILD | WS_DISABLED | WS_CAPTION
-CAPTION "Zona horaria"
+IDD_TIMEZONESETTINGS DIALOGEX 0, 0, 280, 112
+STYLE DS_SHELLFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Configuración de zona horaria"
 FONT 8, "MS Shell Dlg", 0, 0, 0x0
 BEGIN
-    COMBOBOX IDC_TIMEZONELIST, 5, 4, 241, 136, CBS_DROPDOWNLIST | CBS_NOINTEGRALHEIGHT | WS_VSCROLL | WS_VISIBLE | WS_TABSTOP
-    CONTROL "", IDC_WORLD_BACKGROUND, "Static", SS_OWNERDRAW, 5, 20, 240, 110, WS_EX_STATICEDGE
-    AUTOCHECKBOX "Cam&biar la hora automáticamente según el horario de verano",
-                 IDC_AUTODAYLIGHT, 6, 132, 242, 11, WS_VISIBLE | WS_GROUP | WS_TABSTOP
+    LTEXT "Establezca la zona horaria:", -1, 7, 7, 266, 8
+    LTEXT "&Zona horaria:", -1, 7, 27, 266, 8
+    COMBOBOX IDC_TIMEZONELIST, 7, 38, 266, 136, CBS_DROPDOWNLIST | CBS_NOINTEGRALHEIGHT | WS_VSCROLL | WS_TABSTOP
+    AUTOCHECKBOX "Cam&biar la hora automáticamente según el horario de verano", IDC_AUTODAYLIGHT, 7, 58, 266, 10
+    LTEXT "Fecha y hora actuales:", -1, 7, 76, 84, 8
+    LTEXT "", IDC_CURRENTDATETIME, 95, 76, 178, 8
+    DEFPUSHBUTTON "Aceptar", IDOK, 169, 91, 50, 14
+    PUSHBUTTON "Cancelar", IDCANCEL, 223, 91, 50, 14
 END
 
-IDD_INETTIMEPAGE DIALOGEX 0, 0, 252, 146
+IDD_ADDCLOCKSPAGE DIALOGEX 0, 0, 262, 218
+STYLE DS_SHELLFONT | WS_CHILD | WS_DISABLED | WS_CAPTION
+CAPTION "Relojes adicionales"
+FONT 8, "MS Shell Dlg", 0, 0, 0x0
+BEGIN
+    LTEXT "Los relojes adicionales muestran la hora de otras zonas horarias. Puede verlos al hacer clic o al situar el puntero sobre el reloj de la barra de tareas.", IDC_ADDCLOCKSTEXT, 12, 10, 240, 18
+    AUTOCHECKBOX "&Mostrar este reloj", IDC_CLOCK1_ENABLE, 12, 40, 240, 10
+    LTEXT "Seleccione la zona horaria:", IDC_CLOCK1_TZTEXT, 24, 56, 228, 8
+    COMBOBOX IDC_CLOCK1_TZ, 24, 67, 228, 136, CBS_DROPDOWNLIST | CBS_NOINTEGRALHEIGHT | WS_VSCROLL | WS_TABSTOP
+    LTEXT "Escriba el nombre para mostrar:", IDC_CLOCK1_NMTEXT, 24, 86, 228, 8
+    EDITTEXT IDC_CLOCK1_NAME, 24, 97, 120, 12, ES_AUTOHSCROLL
+    AUTOCHECKBOX "M&ostrar este reloj", IDC_CLOCK2_ENABLE, 12, 122, 240, 10
+    LTEXT "Seleccione la zona horaria:", IDC_CLOCK2_TZTEXT, 24, 138, 228, 8
+    COMBOBOX IDC_CLOCK2_TZ, 24, 149, 228, 136, CBS_DROPDOWNLIST | CBS_NOINTEGRALHEIGHT | WS_VSCROLL | WS_TABSTOP
+    LTEXT "Escriba el nombre para mostrar:", IDC_CLOCK2_NMTEXT, 24, 168, 228, 8
+    EDITTEXT IDC_CLOCK2_NAME, 24, 179, 120, 12, ES_AUTOHSCROLL
+END
+
+IDD_INETTIMEPAGE DIALOGEX 0, 0, 262, 218
 STYLE DS_SHELLFONT | WS_CHILD | WS_DISABLED | WS_CAPTION
 CAPTION "Hora de Internet"
 FONT 8, "MS Shell Dlg", 0, 0, 0x0
 BEGIN
-    COMBOBOX IDC_SERVERLIST, 65, 22, 117, 136, CBS_DROPDOWN | WS_VSCROLL | WS_TABSTOP
     AUTOCHECKBOX "Sincronizar automáticamente con un servidor horario de Internet",
-                 IDC_AUTOSYNC, 11, 7, 241, 10, BS_AUTOCHECKBOX | WS_GROUP | WS_TABSTOP
-    LTEXT "Servidor:", IDC_SERVERTEXT, 34, 22, 28, 13
-    PUSHBUTTON "Actualizar ahora", IDC_UPDATEBUTTON, 187, 22, 58, 14
-    LTEXT "", IDC_SUCSYNC, 12, 54, 214, 23
-    LTEXT "", IDC_NEXTSYNC, 12, 96, 137, 12
-    LTEXT "La sincronización sólo se puede realizar cuando su equipo esté conectado a Internet.", -1, 12, 114, 225, 25
+                 IDC_AUTOSYNC, 12, 12, 240, 10, BS_AUTOCHECKBOX | WS_GROUP | WS_TABSTOP
+    LTEXT "Servidor:", IDC_SERVERTEXT, 24, 30, 30, 13
+    COMBOBOX IDC_SERVERLIST, 57, 28, 125, 136, CBS_DROPDOWN | WS_VSCROLL | WS_TABSTOP
+    PUSHBUTTON "Actualizar ahora", IDC_UPDATEBUTTON, 188, 27, 64, 14
+    LTEXT "", IDC_SUCSYNC, 12, 56, 240, 23
+    LTEXT "", IDC_NEXTSYNC, 12, 86, 240, 12
+    LTEXT "La sincronización sólo se puede realizar cuando su equipo esté conectado a Internet.", -1, 12, 104, 240, 25
 END
 
 STRINGTABLE
 BEGIN
     IDS_CPLNAME "Fecha y hora"
     IDS_CPLDESCRIPTION "Establecer la información de fecha, hora y la zona horaria de su equipo."
-    IDS_TIMEZONETEXT "Zona horaria actual: %s"
-    IDS_TIMEZONEINVALID "Invalido"
-    IDS_TIMEZONEUNKNOWN "Desconocido"
+    IDS_TIMEZONEINVALID "No válida"
+    IDS_TIMEZONEUNKNOWN "Desconocida"
     IDS_INETTIMESUCSYNC "La hora ha sido sincronizada satisfactoriamente con %s el %s a las %s"
     IDS_INETTIMENEXTSYNC "Próxima sincronización: %s a las %s"
     IDS_INETTIMESYNCING "Por favor espere mientras Orosi sincroniza la hora con %s"
     IDS_INETTIMEERROR "Ha ocurrido un error mientras Orosi se sincronizaba con %s"
-    IDS_INETTIMESUCFILL "Please type an NTP server name in order to synchronize the time"
-    IDS_INETTIMEWELCOME "Select an NTP server from the list or type an NTP server name to synchronize the computer's time"
+    IDS_INETTIMESUCFILL "Escriba el nombre de un servidor NTP para sincronizar la hora"
+    IDS_INETTIMEWELCOME "Seleccione un servidor NTP de la lista o escriba el nombre de uno para sincronizar la hora del equipo"
+    IDS_DST_ENDS "El horario de verano termina el %s a las %s. El reloj se retrasará %u hora en ese momento."
+    IDS_DST_BEGINS "El horario de verano empieza el %s a las %s. El reloj se adelantará %u hora en ese momento."
+    IDS_DST_NONE "En esta zona horaria no se aplica el horario de verano."
+    IDS_DST_OFF "El reloj no está configurado para cambiar automáticamente al horario de verano."
+    IDS_CLOCK_DEFAULTNAME "Reloj adicional"
 END

@@ -17,7 +17,9 @@
 
 #include <windows.h>
 #include <strsafe.h>
+#include <sddl.h>
 #include <gpedit.h> /* ApplyLocalPolicy (extern "C" export of gpedit.dll) */
+#include <evntprov.h>
 
 /* Event names shared with userenv (RefreshPolicy OpenEventW+SetEvent them; we
  * own their lifetime by creating them). Must match userenv/gpolicy.c exactly. */
@@ -124,6 +126,56 @@ static void ApplySection(BOOL machine)
     }
 }
 
+/* {AEA1B4FA-97D1-45F2-A64C-4D69FFFD92C9} Microsoft-Windows-GroupPolicy; Operational is channel 16 */
+static const GUID gp_provider = {0xaea1b4fa, 0x97d1, 0x45f2, {0xa6, 0x4c, 0x4d, 0x69, 0xff, 0xfd, 0x92, 0xc9}};
+
+static void GpWrite(REGHANDLE prov, USHORT id, UCHAR opcode, const GUID *activity, ULONG count, const WCHAR **text)
+{
+    EVENT_DESCRIPTOR desc;
+    EVENT_DATA_DESCRIPTOR data[6];
+    ULONG i;
+
+    for (i = 0; i < count; i++)
+        EventDataDescCreate(&data[i], text[i], (ULONG)((wcslen(text[i]) + 1) * sizeof(WCHAR)));
+    EventDescCreate(&desc, id, 1, 16, 4, 0, opcode, 0x4000000000000000ULL);
+    EventWriteTransfer(prov, &desc, activity, NULL, count, data);
+}
+
+/* Machine policy at boot, bracketed by the Operational events 4000 (start) and 8000 (completed) */
+static void ApplyBootPolicy(void)
+{
+    REGHANDLE prov = 0;
+    GUID activity = {0};
+    WCHAR host[MAX_COMPUTERNAME_LENGTH + 1], who[MAX_COMPUTERNAME_LENGTH + 16], act[40], secs[16];
+    DWORD len = ARRAYSIZE(host), t0 = GetTickCount();
+    const WCHAR *start[6], *done[5];
+
+    if (!GetComputerNameW(host, &len))
+        host[0] = UNICODE_NULL;
+    StringCchPrintfW(who, ARRAYSIZE(who), L"WORKGROUP\\%s$", host);
+    if (EventRegister(&gp_provider, NULL, NULL, &prov) != ERROR_SUCCESS)
+        prov = 0;
+    EventActivityIdControl(EVENT_ACTIVITY_CTRL_CREATE_ID, &activity);
+    StringCchPrintfW(act, ARRAYSIZE(act), L"{%08lX-%04X-%04X-%02X%02X-%02X%02X%02X%02X%02X%02X}",
+                     activity.Data1, activity.Data2, activity.Data3,
+                     activity.Data4[0], activity.Data4[1], activity.Data4[2], activity.Data4[3],
+                     activity.Data4[4], activity.Data4[5], activity.Data4[6], activity.Data4[7]);
+
+    start[0] = act; start[1] = who; start[2] = L"1"; start[3] = L"false"; start[4] = L"false"; start[5] = L"true";
+    if (prov)
+        GpWrite(prov, 4000, 1, &activity, 6, start);
+
+    ApplySection(TRUE);
+
+    StringCchPrintfW(secs, ARRAYSIZE(secs), L"%lu", (GetTickCount() - t0) / 1000);
+    done[0] = secs; done[1] = L"0"; done[2] = who; done[3] = L"1"; done[4] = L"false";
+    if (prov)
+    {
+        GpWrite(prov, 8000, 2, &activity, 5, done);
+        EventUnregister(prov);
+    }
+}
+
 VOID WINAPI SvcEntry_gpsvc(DWORD argc, LPWSTR *argv)
 {
     UNREFERENCED_PARAMETER(argc);
@@ -134,12 +186,26 @@ VOID WINAPI SvcEntry_gpsvc(DWORD argc, LPWSTR *argv)
         return;
     SetState(SERVICE_START_PENDING, 3000);
 
-    /* Auto-reset events, created so userenv's RefreshPolicy OpenEventW succeeds. */
-    HANDLE mR = CreateEventW(NULL, FALSE, FALSE, szMachineRefresh);
-    HANDLE mF = CreateEventW(NULL, FALSE, FALSE, szMachineForce);
-    HANDLE uR = CreateEventW(NULL, FALSE, FALSE, szUserRefresh);
-    HANDLE uF = CreateEventW(NULL, FALSE, FALSE, szUserForce);
+    /* Auto-reset events, created so userenv's RefreshPolicy OpenEventW succeeds.
+     * Administrators and authenticated users get EVENT_MODIFY_STATE|SYNCHRONIZE so
+     * gpupdate and RefreshPolicy from a logged-on administrator can signal them;
+     * with the default (LocalSystem-only) DACL their OpenEventW failed silently. */
+    SECURITY_ATTRIBUTES sa = { sizeof(sa), NULL, FALSE };
+    PSECURITY_DESCRIPTOR sd = NULL;
+    LPSECURITY_ATTRIBUTES psa = NULL;
+    if (ConvertStringSecurityDescriptorToSecurityDescriptorW(L"D:(A;;GA;;;SY)(A;;GA;;;BA)(A;;0x100002;;;AU)",
+                                                             SDDL_REVISION_1, &sd, NULL))
+    {
+        sa.lpSecurityDescriptor = sd;
+        psa = &sa;
+    }
+    HANDLE mR = CreateEventW(psa, FALSE, FALSE, szMachineRefresh);
+    HANDLE mF = CreateEventW(psa, FALSE, FALSE, szMachineForce);
+    HANDLE uR = CreateEventW(psa, FALSE, FALSE, szUserRefresh);
+    HANDLE uF = CreateEventW(psa, FALSE, FALSE, szUserForce);
     g_hStop = CreateEventW(NULL, TRUE, FALSE, NULL);
+    if (sd)
+        LocalFree(sd);
     if (!mR || !mF || !uR || !uF || !g_hStop)
     {
         SetState(SERVICE_STOPPED, 0);
@@ -147,7 +213,7 @@ VOID WINAPI SvcEntry_gpsvc(DWORD argc, LPWSTR *argv)
     }
 
     SetState(SERVICE_RUNNING, 0);
-    ApplySection(TRUE); /* machine policy at service start (boot) */
+    ApplyBootPolicy(); /* machine policy at service start (boot) */
 
     HANDLE waits[5] = {mR, mF, uR, uF, g_hStop};
     for (;;)

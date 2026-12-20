@@ -19,10 +19,25 @@
 
 #include "precomp.h"
 
+typedef enum _ACL_OP_TYPE
+{
+    AclOpGrant,
+    AclOpReplace,
+    AclOpDeny,
+    AclOpRevoke
+} ACL_OP_TYPE;
+
+typedef struct _ACL_OP
+{
+    ACL_OP_TYPE Type;
+    LPCTSTR User;
+    TCHAR Perm;
+} ACL_OP;
+
 /* command line options */
 BOOL OptionT = FALSE, OptionE = FALSE, OptionC = FALSE;
-BOOL OptionG = FALSE, OptionR = FALSE, OptionP = FALSE, OptionD = FALSE;
-LPCTSTR GUser, GPerm, RUser, PUser, PPerm, DUser;
+static ACL_OP *AclOps = NULL;
+static SIZE_T AclOpCount = 0, AclOpCapacity = 0;
 
 static GENERIC_MAPPING FileGenericMapping =
 {
@@ -44,25 +59,147 @@ PrintError(DWORD dwError)
 }
 
 static BOOL
-PrintFileDacl(IN LPTSTR FilePath,
-              IN LPTSTR FileName)
+AddAclOp(ACL_OP_TYPE Type, LPCTSTR User, TCHAR Perm)
 {
-    SIZE_T Length;
-    PSECURITY_DESCRIPTOR SecurityDescriptor;
-    DWORD SDSize = 0;
-    TCHAR FullFileName[MAX_PATH + 1];
-    BOOL Error = FALSE, Ret = FALSE;
-
-    Length = _tcslen(FilePath) + _tcslen(FileName);
-    if (Length > MAX_PATH)
+    if (AclOpCount == AclOpCapacity)
     {
-        /* file name too long */
-        SetLastError(ERROR_FILE_NOT_FOUND);
+        SIZE_T NewCapacity = (AclOpCapacity == 0 ? 8 : AclOpCapacity * 2);
+        ACL_OP *NewOps;
+
+        if (AclOps != NULL)
+            NewOps = (ACL_OP *)HeapReAlloc(GetProcessHeap(), 0, AclOps, NewCapacity * sizeof(*NewOps));
+        else
+            NewOps = (ACL_OP *)HeapAlloc(GetProcessHeap(), 0, NewCapacity * sizeof(*NewOps));
+        if (NewOps == NULL)
+            return FALSE;
+
+        AclOps = NewOps;
+        AclOpCapacity = NewCapacity;
+    }
+
+    AclOps[AclOpCount].Type = Type;
+    AclOps[AclOpCount].User = User;
+    AclOps[AclOpCount].Perm = Perm;
+    AclOpCount++;
+    return TRUE;
+}
+
+static LPCTSTR
+DupUserAndPerm(LPCTSTR Arg, PTCHAR Perm)
+{
+    LPCTSTR Colon = _tcschr(Arg, _T(':'));
+    SIZE_T Length;
+    LPTSTR Copy;
+
+    if (Colon == NULL || Colon == Arg || Colon[1] == _T('\0') || Colon[2] != _T('\0'))
+        return NULL;
+
+    Length = (SIZE_T)(Colon - Arg);
+    Copy = (LPTSTR)HeapAlloc(GetProcessHeap(), 0, (Length + 1) * sizeof(TCHAR));
+    if (Copy == NULL)
+        return NULL;
+
+    CopyMemory(Copy, Arg, Length * sizeof(TCHAR));
+    Copy[Length] = _T('\0');
+    *Perm = Colon[1];
+    return Copy;
+}
+
+static BOOL
+ParsePermission(TCHAR Perm, BOOL AllowNone, PDWORD AccessMask)
+{
+    switch (_totupper(Perm))
+    {
+        case _T('R'):
+            *AccessMask = FILE_GENERIC_READ | FILE_EXECUTE;
+            return TRUE;
+        case _T('W'):
+            *AccessMask = FILE_GENERIC_WRITE;
+            return TRUE;
+        case _T('C'):
+            *AccessMask = FILE_GENERIC_READ | FILE_GENERIC_WRITE | FILE_EXECUTE | DELETE;
+            return TRUE;
+        case _T('F'):
+            *AccessMask = FILE_ALL_ACCESS;
+            return TRUE;
+        case _T('N'):
+            if (AllowNone)
+            {
+                *AccessMask = 0;
+                return TRUE;
+            }
+            break;
+    }
+    return FALSE;
+}
+
+static BOOL
+ConfirmReplaceDacl(VOID)
+{
+    TCHAR Buffer[16];
+
+    if (!ConResPuts(StdOut, IDS_CONFIRM_REPLACE))
+        ConPuts(StdOut, L"Are you sure (Y/N)?");
+    ConPuts(StdOut, L" ");
+
+    if (!fgetws(Buffer, ARRAYSIZE(Buffer), stdin))
+        return FALSE;
+
+    return (Buffer[0] == _T('Y') || Buffer[0] == _T('y') ||
+            Buffer[0] == _T('S') || Buffer[0] == _T('s'));
+}
+
+static BOOL
+LookupUserSid(LPCTSTR User, PSID *pSid)
+{
+    SID_NAME_USE Use;
+    TCHAR DummyDomain[2];
+    DWORD SidSize = 0, DomainSize = 0;
+    LPTSTR Domain = NULL;
+    PSID Sid;
+    BOOL Ok;
+
+    if (!LookupAccountName(NULL, User, NULL, &SidSize, DummyDomain, &DomainSize, &Use) &&
+        GetLastError() != ERROR_INSUFFICIENT_BUFFER)
+    {
         return FALSE;
     }
 
-    _tcscpy(FullFileName, FilePath);
-    _tcscat(FullFileName, FileName);
+    Domain = (LPTSTR)HeapAlloc(GetProcessHeap(), 0, max(1, DomainSize) * sizeof(TCHAR));
+    Sid = (PSID)HeapAlloc(GetProcessHeap(), 0, max(1, SidSize));
+    if (Domain == NULL || Sid == NULL)
+    {
+        if (Domain != NULL)
+            HeapFree(GetProcessHeap(), 0, Domain);
+        if (Sid != NULL)
+            HeapFree(GetProcessHeap(), 0, Sid);
+        SetLastError(ERROR_NOT_ENOUGH_MEMORY);
+        return FALSE;
+    }
+
+    Ok = LookupAccountName(NULL, User, Sid, &SidSize, Domain, &DomainSize, &Use);
+    HeapFree(GetProcessHeap(), 0, Domain);
+    if (!Ok)
+    {
+        DWORD Error = GetLastError();
+        HeapFree(GetProcessHeap(), 0, Sid);
+        SetLastError(Error);
+        return FALSE;
+    }
+
+    *pSid = Sid;
+    return TRUE;
+}
+
+static BOOL
+PrintDaclOfPath(IN LPTSTR FullFileName)
+{
+    PSECURITY_DESCRIPTOR SecurityDescriptor;
+    DWORD SDSize = 0;
+    TCHAR DisplayName[MAX_PATH + 1];
+    BOOL Error = FALSE, Ret = FALSE;
+
+    StringCchCopy(DisplayName, ARRAYSIZE(DisplayName), FullFileName);
 
     /* find out how much memory we need */
     if (!GetFileSecurity(FullFileName,
@@ -95,7 +232,7 @@ PrintFileDacl(IN LPTSTR FilePath,
                                           &Dacl,
                                           &DaclDefaulted))
             {
-                if (DaclPresent)
+                if (DaclPresent && Dacl != NULL)
                 {
                     PACCESS_ALLOWED_ACE Ace;
                     DWORD AceIndex = 0;
@@ -178,7 +315,7 @@ BuildSidString:
                         }
 
                         /* print the file name or space */
-                        ConPrintf(StdOut, L"%s ", FullFileName);
+                        ConPrintf(StdOut, L"%s ", DisplayName);
 
                         /* attempt to map the SID to a user name */
                         if (AceIndex == 0)
@@ -187,8 +324,8 @@ BuildSidString:
 
                             /* overwrite the full file name with spaces so we
                                only print the file name once */
-                            while (FullFileName[i] != _T('\0'))
-                                FullFileName[i++] = _T(' ');
+                            while (DisplayName[i] != _T('\0'))
+                                DisplayName[i++] = _T(' ');
                         }
 
                         /* print the domain and/or user if possible, or the SID string */
@@ -206,13 +343,13 @@ BuildSidString:
                         }
 
                         /* print the ACE Flags */
-                        if (Ace->Header.AceFlags & CONTAINER_INHERIT_ACE)
-                        {
-                            IndentAccess += (size_t)ConResPuts(StdOut, IDS_ABBR_CI);
-                        }
                         if (Ace->Header.AceFlags & OBJECT_INHERIT_ACE)
                         {
                             IndentAccess += (size_t)ConResPuts(StdOut, IDS_ABBR_OI);
+                        }
+                        if (Ace->Header.AceFlags & CONTAINER_INHERIT_ACE)
+                        {
+                            IndentAccess += (size_t)ConResPuts(StdOut, IDS_ABBR_CI);
                         }
                         if (Ace->Header.AceFlags & INHERIT_ONLY_ACE)
                         {
@@ -224,7 +361,7 @@ BuildSidString:
                         /* print the access rights */
                         MapGenericMask(&AccessMask,
                                        &FileGenericMapping);
-                        if (Ace->Header.AceType & ACCESS_DENIED_ACE_TYPE)
+                        if (Ace->Header.AceType == ACCESS_DENIED_ACE_TYPE)
                         {
                             if (AccessMask == FILE_ALL_ACCESS)
                             {
@@ -238,7 +375,11 @@ BuildSidString:
                         }
                         else
                         {
-                            if (AccessMask == FILE_ALL_ACCESS)
+                            if (AccessMask == 0)
+                            {
+                                ConResPuts(StdOut, IDS_ABBR_NONE);
+                            }
+                            else if (AccessMask == FILE_ALL_ACCESS)
                             {
                                 ConResPuts(StdOut, IDS_ABBR_FULL);
                             }
@@ -304,7 +445,7 @@ PrintSpecialAccess:
                                 {
                                     if ((Ace->Mask & AccessRights[x].Access) == AccessRights[x].Access)
                                     {
-                                        ConPrintf(StdOut, L"\n%s ", FullFileName);
+                                        ConPrintf(StdOut, L"\n%s ", DisplayName);
                                         ConPrintf(StdOut, L"%*s", IndentAccess, L"");
                                         ConResPuts(StdOut, AccessRights[x].uID);
                                     }
@@ -335,9 +476,13 @@ PrintSpecialAccess:
                     if (!Error)
                         Ret = TRUE;
                 }
-                else
+                else if (!DaclPresent)
                 {
                     SetLastError(ERROR_NO_SECURITY_ON_OBJECT);
+                }
+                else
+                {
+                    Ret = TRUE;
                 }
             }
         }
@@ -354,15 +499,37 @@ PrintSpecialAccess:
     return Ret;
 }
 
-/* Add a backslash at the end of a path string if necessary */
-static VOID
-AddBackslash(LPTSTR FilePath)
+static BOOL
+PrintFileDacl(IN LPTSTR FilePath,
+              IN LPTSTR FileName)
+{
+    SIZE_T Length;
+    TCHAR FullFileName[MAX_PATH + 1];
+
+    Length = _tcslen(FilePath) + _tcslen(FileName);
+    if (Length > MAX_PATH)
+    {
+        /* file name too long */
+        SetLastError(ERROR_FILE_NOT_FOUND);
+        return FALSE;
+    }
+
+    StringCchCopy(FullFileName, ARRAYSIZE(FullFileName), FilePath);
+    StringCchCat(FullFileName, ARRAYSIZE(FullFileName), FileName);
+    return PrintDaclOfPath(FullFileName);
+}
+
+/* Add a backslash at the end of a path string if necessary.
+ * Returns FALSE if the separator does not fit (the path was left as is). */
+static BOOL
+AddBackslash(LPTSTR FilePath, SIZE_T cchPath)
 {
     /* Find the last backslash. If there is none, or if it doesn't
      * terminate the string, then append a backslash. */
     LPTSTR pch = _tcsrchr(FilePath, _T('\\'));
     if (!pch || *(pch+1))
-        _tcscat(FilePath, _T("\\"));
+        return SUCCEEDED(StringCchCat(FilePath, cchPath, _T("\\")));
+    return TRUE;
 }
 
 static BOOL
@@ -382,7 +549,7 @@ GetPathOfFile(LPTSTR FilePath, LPCTSTR pszFiles)
             /* a bare drive letter names the volume root; asking
              * GetFullPathName for it would return the drive's current
              * directory instead */
-            _tcscat(FilePath, _T("\\"));
+            StringCchCat(FilePath, MAX_PATH, _T("\\"));
         }
         else
         {
@@ -407,17 +574,121 @@ GetPathOfFile(LPTSTR FilePath, LPCTSTR pszFiles)
         return FALSE;
     }
 
-    AddBackslash(FilePath);
+    if (!AddBackslash(FilePath, MAX_PATH))
+    {
+        PrintError(ERROR_FILENAME_EXCED_RANGE);
+        return FALSE;
+    }
     return TRUE;
+}
+
+static BOOL
+PrintDaclsRecursive(LPCTSTR pszDir)
+{
+    TCHAR SearchPath[MAX_PATH];
+    WIN32_FIND_DATA FindData;
+    HANDLE hFind;
+    DWORD LastError;
+    BOOL Ret = TRUE;
+
+    if (_tcslen(pszDir) + 3 > MAX_PATH)
+    {
+        SetLastError(ERROR_FILENAME_EXCED_RANGE);
+        return FALSE;
+    }
+    StringCchCopy(SearchPath, ARRAYSIZE(SearchPath), pszDir);
+    if (!AddBackslash(SearchPath, ARRAYSIZE(SearchPath)))
+    {
+        SetLastError(ERROR_FILENAME_EXCED_RANGE);
+        return FALSE;
+    }
+    StringCchCat(SearchPath, ARRAYSIZE(SearchPath), _T("*"));
+
+    hFind = FindFirstFile(SearchPath, &FindData);
+    if (hFind == INVALID_HANDLE_VALUE)
+    {
+        PrintError(GetLastError());
+        return FALSE;
+    }
+
+    do
+    {
+        TCHAR ChildPath[MAX_PATH];
+
+        if (_tcscmp(FindData.cFileName, _T(".")) == 0 ||
+            _tcscmp(FindData.cFileName, _T("..")) == 0)
+            continue;
+
+        if (_tcslen(pszDir) + _tcslen(FindData.cFileName) + 2 > MAX_PATH)
+            continue;
+        StringCchCopy(ChildPath, ARRAYSIZE(ChildPath), pszDir);
+        if (!AddBackslash(ChildPath, ARRAYSIZE(ChildPath)))
+            continue;
+        StringCchCat(ChildPath, ARRAYSIZE(ChildPath), FindData.cFileName);
+
+        if (!PrintDaclOfPath(ChildPath))
+        {
+            LastError = GetLastError();
+            PrintError(LastError);
+            if (LastError != ERROR_ACCESS_DENIED || !OptionC)
+            {
+                SetLastError(LastError);
+                Ret = FALSE;
+                break;
+            }
+        }
+        else
+        {
+            ConPuts(StdOut, L"\n");
+        }
+
+        if ((FindData.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) &&
+            !PrintDaclsRecursive(ChildPath))
+        {
+            Ret = FALSE;
+            break;
+        }
+    } while (FindNextFile(hFind, &FindData));
+    FindClose(hFind);
+    return Ret;
 }
 
 static BOOL
 PrintDaclsOfFiles(LPCTSTR pszFiles)
 {
     TCHAR FilePath[MAX_PATH];
+    TCHAR FullPath[MAX_PATH];
     WIN32_FIND_DATA FindData;
     HANDLE hFind;
-    DWORD LastError;
+    DWORD LastError, attrs;
+
+    attrs = GetFileAttributes(pszFiles);
+    if (attrs != INVALID_FILE_ATTRIBUTES && (attrs & FILE_ATTRIBUTE_DIRECTORY) &&
+        _tcschr(pszFiles, _T('*')) == NULL && _tcschr(pszFiles, _T('?')) == NULL)
+    {
+        if (!GetFullPathName(pszFiles, MAX_PATH, FullPath, NULL))
+        {
+            PrintError(GetLastError());
+            return FALSE;
+        }
+        if (!PrintDaclOfPath(FullPath))
+        {
+            LastError = GetLastError();
+            PrintError(LastError);
+            if (LastError != ERROR_ACCESS_DENIED || !OptionC)
+            {
+                SetLastError(LastError);
+                return FALSE;
+            }
+        }
+        else
+        {
+            ConPuts(StdOut, L"\n");
+        }
+        if (OptionT)
+            return PrintDaclsRecursive(FullPath);
+        return TRUE;
+    }
 
     /*
      * get the file path
@@ -442,18 +713,12 @@ PrintDaclsOfFiles(LPCTSTR pszFiles)
         if (!PrintFileDacl(FilePath, FindData.cFileName))
         {
             LastError = GetLastError();
-            if (LastError == ERROR_ACCESS_DENIED)
+            PrintError(LastError);
+            if (LastError != ERROR_ACCESS_DENIED || !OptionC)
             {
-                PrintError(LastError);
-                if (!OptionC)
-                {
-                    FindClose(hFind);
-                    return FALSE;
-                }
-            }
-            else
-            {
-                break;
+                FindClose(hFind);
+                SetLastError(LastError);
+                return FALSE;
             }
         }
         else
@@ -470,298 +735,438 @@ PrintDaclsOfFiles(LPCTSTR pszFiles)
         return FALSE;
     }
 
-    return TRUE;
-}
-
-static BOOL
-GrantUserAccessRights(LPCTSTR FilePath, LPCTSTR File, LPCTSTR User, TCHAR Perm)
-{
-    /* TODO & FIXME */
-    switch(Perm)
+    if (OptionT)
     {
-        case _T('R'): // Read
-            break;
-        case _T('W'): // Write
-            break;
-        case _T('C'): // Change (write)
-            break;
-        case _T('F'): // Full control
-            break;
-        default:
-            break;
-    }
-    return FALSE;
-}
-
-static BOOL
-ReplaceUserAccessRights(
-    LPCTSTR FilePath,
-    LPCTSTR File,
-    LPCTSTR User,
-    TCHAR Perm)
-{
-    /* TODO & FIXME */
-    switch(Perm)
-    {
-        case _T('N'): // None
-            break;
-        case _T('R'): // Read
-            break;
-        case _T('W'): // Write
-            break;
-        case _T('C'): // Change (write)
-            break;
-        case _T('F'): // Full control
-            break;
-        default:
-            break;
-    }
-    return FALSE;
-}
-
-static BOOL
-EditUserAccessRights(
-    LPCTSTR FilePath,
-    LPCTSTR File,
-    LPCTSTR User,
-    TCHAR Perm)
-{
-    /* TODO & FIXME */
-    switch(Perm)
-    {
-        case _T('N'): // None
-            break;
-        case _T('R'): // Read
-            break;
-        case _T('W'): // Write
-            break;
-        case _T('C'): // Change (write)
-            break;
-        case _T('F'): // Full control
-            break;
-        default:
-            break;
-    }
-    return FALSE;
-}
-
-static BOOL
-DenyUserAccess(LPCTSTR FilePath, LPCTSTR File, LPCTSTR User)
-{
-    /* TODO & FIXME */
-    return FALSE;
-}
-
-static BOOL
-RevokeUserAccessRights(LPCTSTR FilePath, LPCTSTR File, LPCTSTR User)
-{
-    /* TODO & FIXME */
-    return FALSE;
-}
-
-static BOOL
-ChangeFileACL(LPCTSTR FilePath, LPCTSTR File)
-{
-    if (OptionG)
-    {
-        /* Grant specified user access rights. */
-        GrantUserAccessRights(FilePath, File, GUser, *GPerm);
-    }
-
-    if (OptionP)
-    {
-        if (!OptionE)
+        hFind = FindFirstFile(_T("*"), &FindData);
+        if (hFind == INVALID_HANDLE_VALUE)
+            return TRUE;
+        do
         {
-            /* Replace specified user's access rights. */
-            ReplaceUserAccessRights(FilePath, File, PUser, *PPerm);
-        }
-        else
-        {
-            /* Edit ACL instead of replacing it. */
-            EditUserAccessRights(FilePath, File, PUser, *PPerm);
-        }
-    }
+            TCHAR ChildPath[MAX_PATH];
 
-    if (OptionD)
-    {
-        /* Deny specified user access. */
-        DenyUserAccess(FilePath, File, DUser);
-    }
+            if (_tcscmp(FindData.cFileName, _T(".")) == 0 ||
+                _tcscmp(FindData.cFileName, _T("..")) == 0 ||
+                !(FindData.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY))
+                continue;
 
-    if (OptionR)
-    {
-        /* Revoke specified user's access rights. */
-        RevokeUserAccessRights(FilePath, File, RUser);
+            if (_tcslen(FilePath) + _tcslen(FindData.cFileName) + 1 > MAX_PATH)
+                continue;
+            StringCchCopy(ChildPath, ARRAYSIZE(ChildPath), FilePath);
+            StringCchCat(ChildPath, ARRAYSIZE(ChildPath), FindData.cFileName);
+            if (!PrintDaclsRecursive(ChildPath))
+                return FALSE;
+        } while (FindNextFile(hFind, &FindData));
+        FindClose(hFind);
     }
 
     return TRUE;
 }
 
 static BOOL
-ChangeACLsOfFiles(LPCTSTR pszFiles)
+IsDeniedAceType(BYTE AceType)
 {
-    TCHAR FilePath[MAX_PATH];
-    HANDLE hFind;
-    WIN32_FIND_DATA FindData;
-    DWORD LastError;
+    return AceType == ACCESS_DENIED_ACE_TYPE ||
+           AceType == ACCESS_DENIED_OBJECT_ACE_TYPE ||
+           AceType == ACCESS_DENIED_CALLBACK_ACE_TYPE ||
+           AceType == ACCESS_DENIED_CALLBACK_OBJECT_ACE_TYPE;
+}
 
-    /*
-     * get the file path
-     */
-    if (!GetPathOfFile(FilePath, pszFiles))
-        return FALSE;
+static BOOL
+IsAllowedAceType(BYTE AceType)
+{
+    return AceType == ACCESS_ALLOWED_ACE_TYPE ||
+           AceType == ACCESS_ALLOWED_OBJECT_ACE_TYPE ||
+           AceType == ACCESS_ALLOWED_CALLBACK_ACE_TYPE ||
+           AceType == ACCESS_ALLOWED_CALLBACK_OBJECT_ACE_TYPE;
+}
 
-    /*
-     * search for files in current directory
-     */
-    hFind = FindFirstFile(pszFiles, &FindData);
-    if (hFind == INVALID_HANDLE_VALUE)
+static DWORD
+ModifyPathDacl(LPCTSTR FullPath, BOOL IsDirectory)
+{
+    PSECURITY_DESCRIPTOR Sd = NULL;
+    DWORD SdSize = 0;
+    PACL OldDacl = NULL, NewDacl = NULL;
+    BOOL DaclPresent = FALSE, DaclDefaulted = FALSE;
+    BOOL *KeepAce = NULL;
+    PSID *OpSids = NULL;
+    PDWORD OpMasks = NULL;
+    DWORD AceCount = 0, NewSize = sizeof(ACL), Revision = ACL_REVISION;
+    DWORD InheritFlags = (IsDirectory ? (CONTAINER_INHERIT_ACE | OBJECT_INHERIT_ACE) : 0);
+    DWORD Err = ERROR_SUCCESS;
+    SIZE_T i, j;
+
+    if (AclOpCount == 0)
+        return ERROR_SUCCESS;
+
+    OpSids = (PSID *)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, AclOpCount * sizeof(PSID));
+    OpMasks = (PDWORD)HeapAlloc(GetProcessHeap(), 0, AclOpCount * sizeof(DWORD));
+    if (OpSids == NULL || OpMasks == NULL)
     {
-        PrintError(GetLastError());
-        return FALSE;
+        Err = ERROR_NOT_ENOUGH_MEMORY;
+        goto Cleanup;
     }
-    do
-    {
-        if (FindData.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
-            continue;
 
-        if (!ChangeFileACL(FilePath, FindData.cFileName))
+    for (i = 0; i < AclOpCount; i++)
+    {
+        if (!LookupUserSid(AclOps[i].User, &OpSids[i]))
         {
-            LastError = GetLastError();
-            if (LastError == ERROR_ACCESS_DENIED)
+            Err = GetLastError();
+            goto Cleanup;
+        }
+        if (AclOps[i].Type == AclOpDeny)
+            OpMasks[i] = FILE_ALL_ACCESS;
+        else if (AclOps[i].Type == AclOpRevoke)
+            OpMasks[i] = 0;
+        else if (!ParsePermission(AclOps[i].Perm, AclOps[i].Type == AclOpReplace, &OpMasks[i]))
+        {
+            Err = ERROR_INVALID_PARAMETER;
+            goto Cleanup;
+        }
+    }
+
+    if (!GetFileSecurity(FullPath,
+                         DACL_SECURITY_INFORMATION | OWNER_SECURITY_INFORMATION | GROUP_SECURITY_INFORMATION,
+                         NULL, 0, &SdSize) &&
+        GetLastError() != ERROR_INSUFFICIENT_BUFFER)
+    {
+        Err = GetLastError();
+        goto Cleanup;
+    }
+
+    Sd = (PSECURITY_DESCRIPTOR)HeapAlloc(GetProcessHeap(), 0, SdSize);
+    if (Sd == NULL)
+    {
+        Err = ERROR_NOT_ENOUGH_MEMORY;
+        goto Cleanup;
+    }
+
+    if (!GetFileSecurity(FullPath,
+                         DACL_SECURITY_INFORMATION | OWNER_SECURITY_INFORMATION | GROUP_SECURITY_INFORMATION,
+                         Sd, SdSize, &SdSize) ||
+        !GetSecurityDescriptorDacl(Sd, &DaclPresent, &OldDacl, &DaclDefaulted))
+    {
+        Err = GetLastError();
+        goto Cleanup;
+    }
+
+    if (DaclPresent && OldDacl != NULL)
+    {
+        ACL_SIZE_INFORMATION Info;
+        if (!GetAclInformation(OldDacl, &Info, sizeof(Info), AclSizeInformation))
+        {
+            Err = GetLastError();
+            goto Cleanup;
+        }
+        AceCount = Info.AceCount;
+        Revision = max(Revision, OldDacl->AclRevision);
+        if (OptionE)
+            NewSize = Info.AclBytesInUse;
+        KeepAce = (BOOL *)HeapAlloc(GetProcessHeap(), 0, max(1, AceCount) * sizeof(BOOL));
+        if (KeepAce == NULL)
+        {
+            Err = ERROR_NOT_ENOUGH_MEMORY;
+            goto Cleanup;
+        }
+        for (j = 0; j < AceCount; j++)
+            KeepAce[j] = OptionE;
+    }
+
+    for (i = 0; i < AclOpCount; i++)
+    {
+        if (OptionE)
+        {
+            for (j = 0; j < AceCount; j++)
             {
-                PrintError(LastError);
-                if (!OptionC)
+                PACE_HEADER Ace;
+                PSID AceSid;
+
+                if (!KeepAce[j] || !GetAce(OldDacl, j, (PVOID *)&Ace))
+                    continue;
+                if (Ace->AceType != ACCESS_ALLOWED_ACE_TYPE && Ace->AceType != ACCESS_DENIED_ACE_TYPE)
+                    continue;
+                if (AclOps[i].Type == AclOpGrant && Ace->AceType != ACCESS_ALLOWED_ACE_TYPE)
+                    continue;
+                if (AclOps[i].Type == AclOpDeny && Ace->AceType != ACCESS_DENIED_ACE_TYPE)
+                    continue;
+
+                AceSid = (PSID)&((PACCESS_ALLOWED_ACE)Ace)->SidStart;
+                if (EqualSid(OpSids[i], AceSid))
                 {
-                    FindClose(hFind);
-                    return FALSE;
+                    KeepAce[j] = FALSE;
+                    NewSize -= Ace->AceSize;
                 }
             }
-            else
-                break;
         }
-    } while (FindNextFile(hFind, &FindData));
-    LastError = GetLastError();
-    FindClose(hFind);
 
-    if (LastError != ERROR_NO_MORE_FILES)
-    {
-        PrintError(LastError);
-        return FALSE;
+        if (AclOps[i].Type != AclOpRevoke)
+            NewSize += sizeof(ACCESS_ALLOWED_ACE) - sizeof(DWORD) + GetLengthSid(OpSids[i]);
     }
 
-    return TRUE;
+    NewSize = (NewSize + 3) & ~3;
+    NewDacl = (PACL)HeapAlloc(GetProcessHeap(), 0, NewSize);
+    if (NewDacl == NULL)
+    {
+        Err = ERROR_NOT_ENOUGH_MEMORY;
+        goto Cleanup;
+    }
+    if (!InitializeAcl(NewDacl, NewSize, Revision))
+    {
+        Err = GetLastError();
+        goto Cleanup;
+    }
+
+    for (i = 0; i < AclOpCount; i++)
+    {
+        if (AclOps[i].Type == AclOpDeny &&
+            !AddAccessDeniedAceEx(NewDacl, Revision, InheritFlags, OpMasks[i], OpSids[i]))
+        {
+            Err = GetLastError();
+            goto Cleanup;
+        }
+    }
+    for (j = 0; j < AceCount; j++)
+    {
+        PACE_HEADER Ace;
+        if (KeepAce[j] && GetAce(OldDacl, j, (PVOID *)&Ace) &&
+            IsDeniedAceType(Ace->AceType) && !(Ace->AceFlags & INHERITED_ACE) &&
+            !AddAce(NewDacl, Revision, MAXDWORD, Ace, Ace->AceSize))
+        {
+            Err = GetLastError();
+            goto Cleanup;
+        }
+    }
+
+    for (i = 0; i < AclOpCount; i++)
+    {
+        if ((AclOps[i].Type == AclOpGrant || AclOps[i].Type == AclOpReplace) &&
+            !AddAccessAllowedAceEx(NewDacl, Revision, InheritFlags, OpMasks[i], OpSids[i]))
+        {
+            Err = GetLastError();
+            goto Cleanup;
+        }
+    }
+    for (j = 0; j < AceCount; j++)
+    {
+        PACE_HEADER Ace;
+        if (KeepAce[j] && GetAce(OldDacl, j, (PVOID *)&Ace) &&
+            IsAllowedAceType(Ace->AceType) && !(Ace->AceFlags & INHERITED_ACE) &&
+            !AddAce(NewDacl, Revision, MAXDWORD, Ace, Ace->AceSize))
+        {
+            Err = GetLastError();
+            goto Cleanup;
+        }
+    }
+    for (j = 0; j < AceCount; j++)
+    {
+        PACE_HEADER Ace;
+        if (KeepAce[j] && GetAce(OldDacl, j, (PVOID *)&Ace) &&
+            !(Ace->AceFlags & INHERITED_ACE) &&
+            !IsDeniedAceType(Ace->AceType) && !IsAllowedAceType(Ace->AceType) &&
+            !AddAce(NewDacl, Revision, MAXDWORD, Ace, Ace->AceSize))
+        {
+            Err = GetLastError();
+            goto Cleanup;
+        }
+    }
+    for (j = 0; j < AceCount; j++)
+    {
+        PACE_HEADER Ace;
+        if (KeepAce[j] && GetAce(OldDacl, j, (PVOID *)&Ace) &&
+            (Ace->AceFlags & INHERITED_ACE) &&
+            !AddAce(NewDacl, Revision, MAXDWORD, Ace, Ace->AceSize))
+        {
+            Err = GetLastError();
+            goto Cleanup;
+        }
+    }
+
+    {
+        SECURITY_DESCRIPTOR AbsSd;
+        PSID Owner = NULL, Group = NULL;
+        BOOL OwnerDefaulted = FALSE, GroupDefaulted = FALSE;
+        WORD Control = 0;
+        DWORD ControlSize = sizeof(Control), RelSdSize = 0;
+        PSECURITY_DESCRIPTOR RelSd;
+
+        if (!InitializeSecurityDescriptor(&AbsSd, SECURITY_DESCRIPTOR_REVISION) ||
+            !GetSecurityDescriptorOwner(Sd, &Owner, &OwnerDefaulted) ||
+            !GetSecurityDescriptorGroup(Sd, &Group, &GroupDefaulted) ||
+            !GetSecurityDescriptorControl(Sd, &Control, &ControlSize))
+        {
+            Err = GetLastError();
+            goto Cleanup;
+        }
+        if (Owner != NULL && !SetSecurityDescriptorOwner(&AbsSd, Owner, OwnerDefaulted))
+        {
+            Err = GetLastError();
+            goto Cleanup;
+        }
+        if (Group != NULL && !SetSecurityDescriptorGroup(&AbsSd, Group, GroupDefaulted))
+        {
+            Err = GetLastError();
+            goto Cleanup;
+        }
+        SetSecurityDescriptorControl(&AbsSd,
+                                      SE_DACL_PROTECTED | SE_DACL_AUTO_INHERITED | SE_DACL_AUTO_INHERIT_REQ,
+                                      Control & (SE_DACL_PROTECTED | SE_DACL_AUTO_INHERITED | SE_DACL_AUTO_INHERIT_REQ));
+        if (!SetSecurityDescriptorDacl(&AbsSd, TRUE, NewDacl, FALSE))
+        {
+            Err = GetLastError();
+            goto Cleanup;
+        }
+        if (!MakeSelfRelativeSD(&AbsSd, NULL, &RelSdSize) &&
+            GetLastError() != ERROR_INSUFFICIENT_BUFFER)
+        {
+            Err = GetLastError();
+            goto Cleanup;
+        }
+        RelSd = (PSECURITY_DESCRIPTOR)HeapAlloc(GetProcessHeap(), 0, RelSdSize);
+        if (RelSd == NULL)
+        {
+            Err = ERROR_NOT_ENOUGH_MEMORY;
+            goto Cleanup;
+        }
+        if (!MakeSelfRelativeSD(&AbsSd, RelSd, &RelSdSize))
+            Err = GetLastError();
+        else if (!SetFileSecurity(FullPath, DACL_SECURITY_INFORMATION, RelSd))
+            Err = GetLastError();
+        HeapFree(GetProcessHeap(), 0, RelSd);
+    }
+
+Cleanup:
+    if (NewDacl != NULL)
+        HeapFree(GetProcessHeap(), 0, NewDacl);
+    if (KeepAce != NULL)
+        HeapFree(GetProcessHeap(), 0, KeepAce);
+    if (Sd != NULL)
+        HeapFree(GetProcessHeap(), 0, Sd);
+    if (OpSids != NULL)
+    {
+        for (i = 0; i < AclOpCount; i++)
+        {
+            if (OpSids[i] != NULL)
+                HeapFree(GetProcessHeap(), 0, OpSids[i]);
+        }
+        HeapFree(GetProcessHeap(), 0, OpSids);
+    }
+    if (OpMasks != NULL)
+        HeapFree(GetProcessHeap(), 0, OpMasks);
+    return Err;
 }
 
-static BOOL
-ChangeACLsOfFilesInCurDir(LPCTSTR pszFiles)
+static DWORD
+ChangeDaclsInDir(LPCTSTR pszDir, LPCTSTR pszPattern)
 {
-    HANDLE hFind;
+    TCHAR SearchPath[MAX_PATH];
     WIN32_FIND_DATA FindData;
-    TCHAR szCurDir[MAX_PATH];
-    DWORD LastError;
+    HANDLE hFind;
+    DWORD Error, Result = ERROR_SUCCESS;
+    BOOL bAll = (_tcscmp(pszPattern, _T("*")) == 0 || _tcscmp(pszPattern, _T("*.*")) == 0);
 
-    /*
-     * get the file path (current directory)
-     */
-    GetCurrentDirectory(MAX_PATH, szCurDir);
-    AddBackslash(szCurDir);
+    if (_tcslen(pszDir) + _tcslen(pszPattern) + 2 > MAX_PATH)
+        return ERROR_FILENAME_EXCED_RANGE;
+    StringCchCopy(SearchPath, ARRAYSIZE(SearchPath), pszDir);
+    if (!AddBackslash(SearchPath, ARRAYSIZE(SearchPath)))
+        return ERROR_FILENAME_EXCED_RANGE;
+    StringCchCat(SearchPath, ARRAYSIZE(SearchPath), pszPattern);
 
-    /*
-     * search for files in current directory
-     */
-    hFind = FindFirstFile(pszFiles, &FindData);
+    hFind = FindFirstFile(SearchPath, &FindData);
     if (hFind == INVALID_HANDLE_VALUE)
-    {
-        PrintError(GetLastError());
-        return FALSE;
-    }
+        return GetLastError();
+
     do
     {
-        if (FindData.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
-            continue;
+        TCHAR ChildPath[MAX_PATH];
 
-        if (!ChangeFileACL(szCurDir, FindData.cFileName))
-        {
-            LastError = GetLastError();
-            if (LastError == ERROR_ACCESS_DENIED)
-            {
-                PrintError(LastError);
-                if (!OptionC)
-                {
-                    FindClose(hFind);
-                    return FALSE;
-                }
-            }
-            else
-                break;
-        }
-    } while (FindNextFile(hFind, &FindData));
-    LastError = GetLastError();
-    FindClose(hFind);
-
-    if (LastError != ERROR_NO_MORE_FILES)
-    {
-        PrintError(LastError);
-        return FALSE;
-    }
-
-    /*
-     * search for subdirectory in current directory
-     */
-    hFind = FindFirstFile(_T("*"), &FindData);
-    if (hFind == INVALID_HANDLE_VALUE)
-    {
-        PrintError(GetLastError());
-        return FALSE;
-    }
-    do
-    {
         if (_tcscmp(FindData.cFileName, _T(".")) == 0 ||
             _tcscmp(FindData.cFileName, _T("..")) == 0)
             continue;
 
+        if (_tcslen(pszDir) + _tcslen(FindData.cFileName) + 2 > MAX_PATH)
+            continue;
+        StringCchCopy(ChildPath, ARRAYSIZE(ChildPath), pszDir);
+        if (!AddBackslash(ChildPath, ARRAYSIZE(ChildPath)))
+            continue;
+        StringCchCat(ChildPath, ARRAYSIZE(ChildPath), FindData.cFileName);
+
         if (FindData.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
         {
-            GetCurrentDirectory(MAX_PATH, szCurDir);
-            if (SetCurrentDirectory(FindData.cFileName))
+            if (!OptionT)
+                continue;
+            if (bAll)
             {
-                ChangeACLsOfFilesInCurDir(pszFiles);
-                SetCurrentDirectory(szCurDir);
-            }
-            else
-            {
-                LastError = GetLastError();
-                if (LastError == ERROR_ACCESS_DENIED)
+                Error = ModifyPathDacl(ChildPath, TRUE);
+                if (Error != ERROR_SUCCESS)
                 {
-                    PrintError(LastError);
+                    PrintError(Error);
+                    Result = Error;
                     if (!OptionC)
-                    {
-                        FindClose(hFind);
-                        return FALSE;
-                    }
+                        break;
                 }
-                else
+            }
+            Error = ChangeDaclsInDir(ChildPath, pszPattern);
+            if (Error != ERROR_SUCCESS)
+            {
+                Result = Error;
+                if (!OptionC)
+                    break;
+            }
+        }
+        else
+        {
+            Error = ModifyPathDacl(ChildPath, FALSE);
+            if (Error != ERROR_SUCCESS)
+            {
+                PrintError(Error);
+                Result = Error;
+                if (!OptionC)
                     break;
             }
         }
     } while (FindNextFile(hFind, &FindData));
-    LastError = GetLastError();
     FindClose(hFind);
+    return Result;
+}
 
-    if (LastError != ERROR_NO_MORE_FILES)
+static DWORD
+ChangeACLsOfFiles(LPCTSTR pszFiles)
+{
+    TCHAR FilePath[MAX_PATH];
+    TCHAR FullPath[MAX_PATH];
+    LPCTSTR Pattern;
+    DWORD attrs, Error;
+
+    attrs = GetFileAttributes(pszFiles);
+    if (attrs != INVALID_FILE_ATTRIBUTES && (attrs & FILE_ATTRIBUTE_DIRECTORY) &&
+        _tcschr(pszFiles, _T('*')) == NULL && _tcschr(pszFiles, _T('?')) == NULL)
     {
-        PrintError(LastError);
-        return FALSE;
+        if (!GetFullPathName(pszFiles, MAX_PATH, FullPath, NULL))
+            return GetLastError();
+        Error = ModifyPathDacl(FullPath, TRUE);
+        if (Error != ERROR_SUCCESS)
+        {
+            PrintError(Error);
+            if (!OptionC)
+                return Error;
+        }
+        if (OptionT)
+            return ChangeDaclsInDir(FullPath, _T("*"));
+        return Error;
     }
-    return TRUE;
+
+    if (!GetPathOfFile(FilePath, pszFiles))
+        return GetLastError();
+
+    Pattern = _tcsrchr(pszFiles, _T('\\'));
+    Pattern = (Pattern != NULL ? Pattern + 1 : pszFiles);
+    return ChangeDaclsInDir(FilePath, Pattern);
 }
 
 int _tmain(int argc, const TCHAR *argv[])
 {
     INT i;
-    LPTSTR pch;
-    BOOL InvalidParameter = FALSE;
+    DWORD Error = ERROR_SUCCESS;
+    BOOL InvalidParameter = FALSE, HasRevoke = FALSE;
 
     /* Initialize the Console Standard Streams */
     ConInitStdStreams();
@@ -791,61 +1196,68 @@ int _tmain(int argc, const TCHAR *argv[])
         {
             OptionC = TRUE;
         }
-        else if (_tcsicmp(argv[i], _T("/G")) == 0)
+        else if (_tcsicmp(argv[i], _T("/G")) == 0 ||
+                 _tcsicmp(argv[i], _T("/P")) == 0)
         {
-            if (i + 1 < argc)
+            ACL_OP_TYPE Type = (_tcsicmp(argv[i], _T("/G")) == 0 ? AclOpGrant : AclOpReplace);
+            INT First = i + 1;
+
+            while (i + 1 < argc && argv[i + 1][0] != _T('/'))
             {
-                pch = _tcschr(argv[++i], _T(':'));
-                if (pch != NULL)
+                LPCTSTR User;
+                TCHAR Perm;
+                DWORD Mask;
+
+                User = DupUserAndPerm(argv[++i], &Perm);
+                if (User == NULL || !ParsePermission(Perm, Type == AclOpReplace, &Mask))
                 {
-                    OptionG = TRUE;
-                    *pch = 0;
-                    GUser = argv[i];
-                    GPerm = pch + 1;
-                    continue;
+                    if (User != NULL)
+                        HeapFree(GetProcessHeap(), 0, (LPVOID)User);
+                    InvalidParameter = TRUE;
+                    break;
+                }
+                if (!AddAclOp(Type, User, Perm))
+                {
+                    HeapFree(GetProcessHeap(), 0, (LPVOID)User);
+                    PrintError(ERROR_NOT_ENOUGH_MEMORY);
+                    Error = ERROR_NOT_ENOUGH_MEMORY;
+                    goto Exit;
                 }
             }
-            InvalidParameter = TRUE;
-            break;
-        }
-        else if (_tcsicmp(argv[i], _T("/R")) == 0)
-        {
-            if (i + 1 < argc)
+            if (InvalidParameter || i == First - 1)
             {
-                RUser = argv[++i];
-                OptionR = TRUE;
-                continue;
+                InvalidParameter = TRUE;
+                break;
             }
-            InvalidParameter = TRUE;
-            break;
         }
-        else if (_tcsicmp(argv[i], _T("/P")) == 0)
+        else if (_tcsicmp(argv[i], _T("/R")) == 0 ||
+                 _tcsicmp(argv[i], _T("/D")) == 0)
         {
-            if (i + 1 < argc)
+            ACL_OP_TYPE Type = (_tcsicmp(argv[i], _T("/R")) == 0 ? AclOpRevoke : AclOpDeny);
+            INT First = i + 1;
+
+            if (Type == AclOpRevoke)
+                HasRevoke = TRUE;
+            while (i + 1 < argc && argv[i + 1][0] != _T('/'))
             {
-                pch = _tcschr(argv[++i], _T(':'));
-                if (pch != NULL)
+                LPCTSTR User = argv[++i];
+                if (_tcslen(User) == 0)
                 {
-                    OptionP = TRUE;
-                    *pch = 0;
-                    PUser = argv[i];
-                    PPerm = pch + 1;
-                    continue;
+                    InvalidParameter = TRUE;
+                    break;
+                }
+                if (!AddAclOp(Type, User, 0))
+                {
+                    PrintError(ERROR_NOT_ENOUGH_MEMORY);
+                    Error = ERROR_NOT_ENOUGH_MEMORY;
+                    goto Exit;
                 }
             }
-            InvalidParameter = TRUE;
-            break;
-        }
-        else if (_tcsicmp(argv[i], _T("/D")) == 0)
-        {
-            if (i + 1 < argc)
+            if (InvalidParameter || i == First - 1)
             {
-                OptionD = TRUE;
-                DUser = argv[++i];
-                continue;
+                InvalidParameter = TRUE;
+                break;
             }
-            InvalidParameter = TRUE;
-            break;
         }
         else
         {
@@ -854,29 +1266,42 @@ int _tmain(int argc, const TCHAR *argv[])
         }
     }
 
+    /* /R is only valid with /E */
+    if (HasRevoke && !OptionE)
+        InvalidParameter = TRUE;
+
     if (InvalidParameter)
     {
         PrintError(ERROR_INVALID_PARAMETER);
         ConResPuts(StdOut, IDS_HELP);
-        return 1;
+        Error = ERROR_INVALID_PARAMETER;
+        goto Exit;
     }
 
-    /* /R is only valid with /E */
-    if (OptionR && !OptionE)
+    if (!PrintDaclsOfFiles(argv[1]))
     {
-        OptionR = FALSE;
+        Error = GetLastError();
+        goto Exit;
     }
 
-    PrintDaclsOfFiles(argv[1]);
-
-    if (OptionT)
+    if (AclOpCount > 0)
     {
-        ChangeACLsOfFilesInCurDir(argv[1]);
-    }
-    else
-    {
-        ChangeACLsOfFiles(argv[1]);
+        if (!OptionE && !ConfirmReplaceDacl())
+        {
+            Error = ERROR_SUCCESS;
+            goto Exit;
+        }
+        Error = ChangeACLsOfFiles(argv[1]);
     }
 
-    return 0;
+Exit:
+    for (i = 0; i < (INT)AclOpCount; i++)
+    {
+        if (AclOps[i].Type == AclOpGrant || AclOps[i].Type == AclOpReplace)
+            HeapFree(GetProcessHeap(), 0, (LPVOID)AclOps[i].User);
+    }
+    if (AclOps != NULL)
+        HeapFree(GetProcessHeap(), 0, AclOps);
+
+    return (INT)Error;
 }

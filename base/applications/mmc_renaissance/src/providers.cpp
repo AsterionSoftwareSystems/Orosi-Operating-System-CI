@@ -1,4 +1,9 @@
 #include "console.hpp"
+#include "certmgr.hpp"
+#include "secpol.hpp"
+#include "lusrmgr.hpp"
+#include "event_views.hpp"
+#include "msinfo.hpp"
 #include <wbemidl.h>
 #include <wrl/client.h>
 #include <comdef.h>
@@ -16,6 +21,10 @@
 #include <userenv.h>
 #include <initguid.h>
 #include <gpedit.h>
+#include "admx.hpp"
+#include "gpo_files.hpp"
+#include <set>
+#include <map>
 #include <memory>
 #include <algorithm>
 #include <chrono>
@@ -132,37 +141,78 @@ Rows net(const Target& t,Module module,const Cancel& stop){
         }while(true);
     }return out;
 }
-Rows certificates(const Target& t,const Cancel& stop){
-    Rows out;for(auto name:{L"MY",L"ROOT",L"CA",L"TrustedPublisher",L"Disallowed"}){
-        checkpoint(stop);Text path=t.machine.empty()?Text(name):unc(t)+L"\\"+name;
-        if(!t.machine.empty()&&!t.machineCertificates)throw Failure{L"Remote current-user certificate store",ERROR_NOT_SUPPORTED,false};
-        DWORD scope=t.machineCertificates?CERT_SYSTEM_STORE_LOCAL_MACHINE:CERT_SYSTEM_STORE_CURRENT_USER;
-        HCERTSTORE store=CertOpenStore(CERT_STORE_PROV_SYSTEM_W,0,0,scope|CERT_STORE_READONLY_FLAG|CERT_STORE_OPEN_EXISTING_FLAG,path.c_str());
-        if(!store){DWORD e=GetLastError();if(e==ERROR_FILE_NOT_FOUND)continue;throw Failure{L"Open certificate store "+path,e,false};}
+Rows certificates(const Target& t,const Cancel& stop){ // the Windows 11 logical stores; row.type is the system store name (the tree node category)
+    Rows out;if(!t.machine.empty()&&!t.machineCertificates)throw Failure{L"Remote current-user certificate store",ERROR_NOT_SUPPORTED,false};
+    DWORD scope=(t.machineCertificates?CERT_SYSTEM_STORE_LOCAL_MACHINE:CERT_SYSTEM_STORE_CURRENT_USER)|CERT_STORE_READONLY_FLAG|CERT_STORE_OPEN_EXISTING_FLAG|(t.certArchived?CERT_STORE_ENUM_ARCHIVED_FLAG:0);
+    for(auto& s:certmgr::stores(t.machineCertificates)){checkpoint(stop);Text path=t.machine.empty()?Text(s.system):unc(t)+L"\\"+s.system;
+        HCERTSTORE store=CertOpenStore(CERT_STORE_PROV_SYSTEM_W,0,0,scope,path.c_str());
+        if(!store){DWORD e=GetLastError();if(e==ERROR_FILE_NOT_FOUND||e==ERROR_PATH_NOT_FOUND)continue;throw Failure{L"Open certificate store "+path,e,false};}
         struct Close{HCERTSTORE h;~Close(){CertCloseStore(h,0);}} close{store};
-        struct Context{PCCERT_CONTEXT p=nullptr;~Context(){if(p)CertFreeCertificateContext(p);}} ctx;
+        struct Context{PCCERT_CONTEXT p=nullptr;~Context(){if(p)CertFreeCertificateContext(p);}} ctx;certmgr::Hashes ro=certmgr::readOnlyCertificates(t,s.system);
         while(out.size()<limit){checkpoint(stop);ctx.p=CertEnumCertificatesInStore(store,ctx.p);if(!ctx.p){
             DWORD e=GetLastError();if(e!=DWORD(CRYPT_E_NOT_FOUND)&&e!=ERROR_NO_MORE_ITEMS)throw Failure{L"Enumerate certificates",e,false};break;}
-            CCert cert(ctx.p);
-            DWORD size=20;std::vector<BYTE> hash(size);
-            wincheck(CertGetCertificateContextProperty(ctx.p,CERT_SHA1_HASH_PROP_ID,hash.data(),&size)!=FALSE,L"Certificate identity");
-            hash.resize(size);
-            out.push_back({cert.GetSubjectName().GetString(),name,cert.GetIssuerName().GetString(),std::move(hash)});
-        }
+            out.push_back(certmgr::certificateRow(ctx.p,s.system,&ro));}
+        struct Crl{PCCRL_CONTEXT p=nullptr;~Crl(){if(p)CertFreeCRLContext(p);}} crl;
+        while(out.size()<limit){checkpoint(stop);crl.p=CertEnumCRLsInStore(store,crl.p);if(!crl.p)break;out.push_back(certmgr::crlRow(crl.p,s.system));}
     }return out;
 }
+Text logSize(ULONGLONG bytes){ // as Event Viewer shows it: whole KB below 1 MB, otherwise MB with two decimals
+    if(bytes<1024*1024)return std::to_wstring((bytes+1023)/1024)+L" KB";
+    wchar_t s[32]{};swprintf_s(s,L"%.2f MB",double(bytes)/(1024.0*1024.0));return s;}
+Text logCount(ULONGLONG n){ // thousands separators of the user's locale
+    Text digits=std::to_wstring(n);wchar_t dec[8]{},thou[8]{},out[64]{};
+    GetLocaleInfoW(LOCALE_USER_DEFAULT,LOCALE_SDECIMAL,dec,8);GetLocaleInfoW(LOCALE_USER_DEFAULT,LOCALE_STHOUSAND,thou,8);
+    NUMBERFMTW fmt{};fmt.NumDigits=0;fmt.LeadingZero=1;fmt.Grouping=3;fmt.lpDecimalSep=dec;fmt.lpThousandSep=thou;fmt.NegativeOrder=1;
+    return GetNumberFormatW(LOCALE_USER_DEFAULT,0,digits.c_str(),&fmt,out,64)?Text(out):digits;}
+// A folder node of the Event Viewer tree ("@folder", "@folder|Windows Logs", "@folder|Microsoft|Windows"): one row per log or sub-folder it holds,
+// with the columns Event Viewer shows there (Name, Type, Number of Events, Size). Counts and sizes come from the logs themselves; nothing is cached.
+Rows eventFolderRows(const Target& t,const Cancel& stop){
+    Text key=t.channel.substr(7);std::vector<Text> want;
+    for(size_t a=0;a<key.size();){auto b=key.find(L'|',a+1);want.push_back(key.substr(a+1,b==Text::npos?Text::npos:b-a-1));a=b==Text::npos?key.size():b;}
+    struct Entry{Text title,channel;};std::vector<Entry> entries;
+    auto classic=[](const Text& c){return c==L"Application"||c==L"Security"||c==L"Setup"||c==L"System"||c==L"ForwardedEvents";};
+    if(want.size()==1&&want[0]==L"Windows Logs"){for(auto c:{L"Application",L"Security",L"Setup",L"System",L"ForwardedEvents"})entries.push_back({wcscmp(c,L"ForwardedEvents")?Text(c):Text(L"Forwarded Events"),c});}
+    else{std::map<Text,size_t> index; // lower-case title -> entry
+        for(auto& c:eventChannels(t)){checkpoint(stop);if(classic(c))continue;auto parts=eventChannelPath(c);if(parts.size()<=want.size())continue;
+            bool under=true;for(size_t i=0;i<want.size()&&under;++i)under=!_wcsicmp(parts[i].c_str(),want[i].c_str());if(!under)continue;
+            Text title=parts[want.size()],lower=title;for(auto& ch:lower)ch=towlower(ch);bool leaf=parts.size()==want.size()+1;
+            auto found=index.find(lower);
+            if(found==index.end()){index[lower]=entries.size();entries.push_back({title,leaf?c:Text{}});}
+            else if(leaf)entries[found->second].channel=c; // a channel that is also a folder: the row is the log
+            if(entries.size()>=4096)break;}}
+    std::sort(entries.begin(),entries.end(),[](const Entry& a,const Entry& b){return _wcsicmp(a.title.c_str(),b.title.c_str())<0;});
+    EVT_HANDLE session=nullptr;if(!t.machine.empty()){
+        EVT_RPC_LOGIN login{};login.Server=const_cast<LPWSTR>(t.machine.c_str());login.Flags=EvtRpcLoginAuthDefault;
+        session=EvtOpenSession(EvtRpcLogin,&login,0,0);wincheck(session!=nullptr,L"Open remote event session");}
+    Owner<EVT_HANDLE,EvtClose> connection(session);Rows out;
+    for(auto& e:entries){checkpoint(stop);Row row{e.title,e.channel.empty()?L"Folder":L"Event log",e.channel};Text type,count,size;
+        if(!e.channel.empty()){
+            Owner<EVT_HANDLE,EvtClose> cfg(EvtOpenChannelConfig(session,e.channel.c_str(),0));BYTE buf[sizeof(EVT_VARIANT)+64]{};DWORD used=0;auto v=reinterpret_cast<EVT_VARIANT*>(buf);
+            if(cfg.p&&EvtGetChannelConfigProperty(cfg.p,EvtChannelConfigType,0,sizeof(buf),v,&used)&&v->Type==EvtVarTypeUInt32&&v->UInt32Val<4){
+                static const wchar_t* types[]={L"Administrative",L"Operational",L"Analytic",L"Debug"};type=types[v->UInt32Val];}
+            Owner<EVT_HANDLE,EvtClose> log(EvtOpenLog(session,e.channel.c_str(),EvtOpenChannelPath));
+            if(log.p){if(EvtGetLogInfo(log.p,EvtLogNumberOfLogRecords,sizeof(buf),v,&used))count=logCount(v->UInt64Val);
+                if(EvtGetLogInfo(log.p,EvtLogFileSize,sizeof(buf),v,&used))size=logSize(v->UInt64Val);}
+            if(count.empty())count=L"0";}
+        row.cells={e.title,type,count,size};out.push_back(std::move(row));}
+    return out;}
 Rows events(const Target& t,const Cancel& stop){
+    if(t.channel==L"@overview"&&t.view.empty()&&!t.logFile){Row r;r.name=L"Overview";r.type=L"Overview";r.value=eventOverview(t,stop);return {std::move(r)};}
+    if(t.channel.rfind(L"@folder",0)==0&&t.view.empty()&&!t.logFile)return eventFolderRows(t,stop);
     EVT_HANDLE session=nullptr;if(!t.machine.empty()){
         EVT_RPC_LOGIN login{};login.Server=const_cast<LPWSTR>(t.machine.c_str());login.Flags=EvtRpcLoginAuthDefault;
         session=EvtOpenSession(EvtRpcLogin,&login,0,0);wincheck(session!=nullptr,L"Open remote event session");}
     Owner<EVT_HANDLE,EvtClose> connection(session);
-    Owner<EVT_HANDLE,EvtClose> q(EvtQuery(session,t.channel.c_str(),L"*",(t.logFile?EvtQueryFilePath:EvtQueryChannelPath)|EvtQueryReverseDirection));
-    wincheck(q.p!=nullptr,L"Query System event log");
+    Owner<EVT_HANDLE,EvtClose> q(!t.view.empty()?EvtQuery(session,nullptr,t.view.c_str(),EvtQueryChannelPath|EvtQueryReverseDirection)
+        :EvtQuery(session,t.channel.c_str(),t.query.empty()?L"*":t.query.c_str(),(t.logFile?EvtQueryFilePath:EvtQueryChannelPath)|EvtQueryReverseDirection));
+    if(!q.p&&GetLastError()==ERROR_EVT_CHANNEL_NOT_FOUND&&t.view.empty()&&!t.logFile&&t.channel==L"ForwardedEvents")return {}; // Windows lists Forwarded Events as an empty log until a subscription feeds it
+    wincheck(q.p!=nullptr,(L"Query event log "+t.channel).c_str());
     Owner<EVT_HANDLE,EvtClose> context(EvtCreateRenderContext(0,nullptr,EvtRenderContextSystem));
     wincheck(context.p!=nullptr,L"Create event render context");Rows out;
-    while(out.size()<128){checkpoint(stop);EVT_HANDLE e=nullptr;DWORD count=0;
-        if(!EvtNext(q.p,1,&e,2000,0,&count)){if(GetLastError()==ERROR_NO_MORE_ITEMS)break;wincheck(false,L"Read System event");}
-        Owner<EVT_HANDLE,EvtClose> entry(e);DWORD bytes=0,n=0;EvtRender(context.p,e,EvtRenderEventValues,0,nullptr,&bytes,&n);
+    struct Batch{EVT_HANDLE h[64]{};DWORD n=0;~Batch(){for(DWORD i=0;i<n;++i)if(h[i])EvtClose(h[i]);}};
+    while(out.size()<1000){checkpoint(stop);Batch batch;DWORD want=1000-DWORD(out.size());if(want>64)want=64;
+        if(!EvtNext(q.p,want,batch.h,2000,0,&batch.n)){batch.n=0;if(GetLastError()==ERROR_NO_MORE_ITEMS)break;wincheck(false,L"Read event log");}
+        for(DWORD k=0;k<batch.n;++k){EVT_HANDLE e=batch.h[k];DWORD bytes=0,n=0;EvtRender(context.p,e,EvtRenderEventValues,0,nullptr,&bytes,&n);
         if(GetLastError()!=ERROR_INSUFFICIENT_BUFFER||bytes>4*1024*1024)wincheck(false,L"Read event properties");
         std::vector<BYTE> buffer(bytes);wincheck(EvtRender(context.p,e,EvtRenderEventValues,bytes,buffer.data(),&bytes,&n)!=0,L"Render event properties");
         auto p=reinterpret_cast<EVT_VARIANT*>(buffer.data());
@@ -172,12 +222,16 @@ Rows events(const Target& t,const Cancel& stop){
             FILETIME ft{timestamp.LowPart,timestamp.HighPart};SYSTEMTIME utc{};wchar_t date[40]{};
             if(FileTimeToSystemTime(&ft,&utc)){swprintf_s(date,L"  %04u-%02u-%02u %02u:%02u:%02u UTC",utc.wYear,utc.wMonth,utc.wDay,utc.wHour,utc.wMinute,utc.wSecond);description+=date;}
             auto record=p[EvtSystemEventRecordId].UInt64Val;std::vector<BYTE> identity(sizeof(record));memcpy(identity.data(),&record,sizeof(record));
+            if(!t.view.empty()&&n>EvtSystemChannel&&p[EvtSystemChannel].Type==EvtVarTypeString&&p[EvtSystemChannel].StringVal){ // a custom view spans logs: the row remembers its own
+                Text channel=p[EvtSystemChannel].StringVal;description=channel+L" record "+std::to_wstring(record);
+                auto bytes=reinterpret_cast<const BYTE*>(channel.data());identity.insert(identity.end(),bytes,bytes+channel.size()*sizeof(wchar_t));}
             Text source=p[EvtSystemProviderName].Type==EvtVarTypeString&&p[EvtSystemProviderName].StringVal?p[EvtSystemProviderName].StringVal:L"";
             BYTE level=p[EvtSystemLevel].Type==EvtVarTypeByte?p[EvtSystemLevel].ByteVal:0;USHORT task=p[EvtSystemTask].Type==EvtVarTypeUInt16?p[EvtSystemTask].UInt16Val:0;
             const wchar_t* levels[]={L"Information",L"Critical",L"Error",L"Warning",L"Information",L"Verbose"};
             Row row{source,L"Event "+std::to_wstring(p[EvtSystemEventID].UInt16Val),description,std::move(identity)};
             row.cells={level<6?levels[level]:std::to_wstring(level),localTime(ft),source,std::to_wstring(p[EvtSystemEventID].UInt16Val),task?L"("+std::to_wstring(task)+L")":L"None"};
             out.push_back(std::move(row));
+        }
         }
     }return out;
 }
@@ -191,6 +245,22 @@ Text taskResult(DWORD result){
     if(result==0x00041301)return L"running";if(result==0x00041303)return L"has not run";
     swprintf_s(text,result?L"result 0x%08lX":L"success",result);return text;
 }
+// Windows 11 Task Scheduler list columns: Name, Status, Triggers, Next Run Time, Last Run Time, Last Run Result, Author, Created
+Text listTime(DATE d){SYSTEMTIME st{};if(d<=0||!VariantTimeToSystemTime(d,&st))return {};wchar_t date[64]{},time[64]{};
+    GetDateFormatEx(LOCALE_NAME_USER_DEFAULT,DATE_SHORTDATE,&st,nullptr,date,64,nullptr);GetTimeFormatEx(LOCALE_NAME_USER_DEFAULT,0,&st,nullptr,time,64);return Text(date)+L" "+time;}
+Text lastResult(DWORD code){wchar_t hex[24]{};swprintf_s(hex,L"(0x%lX)",code);
+    if(code==0)return Text(L"The operation completed successfully. ")+hex;if(code==0x00041303)return Text(L"The task has not yet run. ")+hex;
+    if(code==0x00041301)return Text(L"The task is currently running. ")+hex;wchar_t* msg=nullptr;
+    if(FormatMessageW(FORMAT_MESSAGE_ALLOCATE_BUFFER|FORMAT_MESSAGE_FROM_SYSTEM|FORMAT_MESSAGE_IGNORE_INSERTS,nullptr,code,0,reinterpret_cast<wchar_t*>(&msg),0,nullptr)&&msg){
+        Text t=msg;LocalFree(msg);while(!t.empty()&&(t.back()==L'\n'||t.back()==L'\r'||t.back()==L' '))t.pop_back();return t+L" "+hex;}return hex;}
+std::vector<Text> taskCells(const Row& row,IRegisteredTask* item){
+    Text leaf=row.name.substr(row.name.rfind(L'\\')+1),triggers,author,created;DATE next=0,last=0;LONG code=0x00041303;
+    _bstr_t xml;if(item->get_Xml(xml.GetAddress())==S_OK&&xml.length())try{auto m=taskFromXml(static_cast<const wchar_t*>(xml));triggers=triggerSummary(m);author=m.author;
+        SYSTEMTIME st{};if(swscanf(m.date.c_str(),L"%hu-%hu-%huT%hu:%hu:%hu",&st.wYear,&st.wMonth,&st.wDay,&st.wHour,&st.wMinute,&st.wSecond)>=5){DATE d=0;SystemTimeToVariantTime(&st,&d);created=listTime(d);}}
+        catch(const Failure&){}
+    item->get_NextRunTime(&next);item->get_LastRunTime(&last);item->get_LastTaskResult(&code);
+    // a task that never ran shows the scheduler's epoch, 11/30/1999, as Windows 11 does
+    return {leaf,row.value,triggers,listTime(next),last>0?listTime(last):listTime(36494.0),lastResult(DWORD(code)),author,created};}
 // Last/next run from the task object, then the bounded history the Schedule service keeps for it (local only, newest first).
 void appendTaskHistory(Rows& out,const Text& path,IRegisteredTask* item){
     struct Entry{ULONGLONG start,end;DWORD result,reserved;};
@@ -222,114 +292,75 @@ Rows tasks(const Target& t,const Cancel& stop){
         for(LONG i=1;i<=n&&out.size()<limit;++i){checkpoint(stop);ComPtr<IRegisteredTask> item;checked(list->get_Item(_variant_t(i),&item),L"Read task");
             _bstr_t path;checked(item->get_Path(path.GetAddress()),L"Task path");TASK_STATE state;checked(item->get_State(&state),L"Task state");
             const wchar_t* states[]={L"Unknown",L"Disabled",L"Queued",L"Ready",L"Running"};
-            out.push_back({static_cast<const wchar_t*>(path),L"Scheduled task",state>=0&&state<=4?states[state]:L"Unknown"});
+            Row row{static_cast<const wchar_t*>(path),L"Scheduled task",state>=0&&state<=4?states[state]:L"Unknown"};row.cells=taskCells(row,item.Get());
+            out.push_back(std::move(row));
             if(t.machine.empty())appendTaskHistory(out,static_cast<const wchar_t*>(path),item.Get());}
         ComPtr<ITaskFolderCollection> folders;checked(folder->GetFolders(0,&folders),L"Enumerate task folders");checked(folders->get_Count(&n),L"Folder count");
         for(LONG i=1;i<=n&&pending.size()<limit;++i){ComPtr<ITaskFolder> child;checked(folders->get_Item(_variant_t(i),&child),L"Read folder");
             _bstr_t folderPath;if(child->get_Path(folderPath.GetAddress())==S_OK)out.push_back({static_cast<const wchar_t*>(folderPath),L"Task folder",{}});pending.push_back(child);}
     }return out;
 }
-// Local Security Policy read tree. Each row's type is the navigation category (views.cpp)
-// and cells carries the Policy / Scope / Security Setting columns (columnsFor(Module::Security)).
-Row secRow(const wchar_t* category,Text name,Text setting){
-    Row r;r.name=std::move(name);r.type=category;r.value=std::move(setting);r.cells={r.name,r.type,r.value};return r;}
-// Account Policies: Password Policy (USER_MODALS_INFO_0) and Account Lockout Policy (level 3).
-Rows accountPolicies(const Target& t){
-    Rows out;auto hostStr=unc(t);const wchar_t* server=hostStr.empty()?nullptr:hostStr.c_str();
-    auto days=[](DWORD secs)->Text{return(secs==TIMEQ_FOREVER)?Text(L"Never"):std::to_wstring(secs/86400)+L" days";};
-    BYTE* d0=nullptr;DWORD e0=NetUserModalsGet(server,0,&d0);Owner<BYTE*,NetApiBufferFree> o0(d0);
-    if(e0==NERR_Success){auto m=reinterpret_cast<USER_MODALS_INFO_0*>(d0);
-        out.push_back(secRow(L"Password Policy",L"Enforce password history",std::to_wstring(m->usrmod0_password_hist_len)+L" passwords remembered"));
-        out.push_back(secRow(L"Password Policy",L"Maximum password age",days(m->usrmod0_max_passwd_age)));
-        out.push_back(secRow(L"Password Policy",L"Minimum password age",days(m->usrmod0_min_passwd_age)));
-        out.push_back(secRow(L"Password Policy",L"Minimum password length",std::to_wstring(m->usrmod0_min_passwd_len)+L" characters"));}
-    else out.push_back(secRow(L"Password Policy",L"Password policy",L"Unavailable: "+describe({L"NetUserModalsGet",e0,false})));
-    BYTE* d3=nullptr;DWORD e3=NetUserModalsGet(server,3,&d3);Owner<BYTE*,NetApiBufferFree> o3(d3);
-    auto mins=[](DWORD secs)->Text{return(secs==TIMEQ_FOREVER)?Text(L"Never"):std::to_wstring(secs/60)+L" minutes";};
-    if(e3==NERR_Success){auto m=reinterpret_cast<USER_MODALS_INFO_3*>(d3);
-        out.push_back(secRow(L"Account Lockout Policy",L"Account lockout threshold",m->usrmod3_lockout_threshold?std::to_wstring(m->usrmod3_lockout_threshold)+L" invalid logon attempts":L"0 (account will not lock out)"));
-        out.push_back(secRow(L"Account Lockout Policy",L"Account lockout duration",mins(m->usrmod3_lockout_duration)));
-        out.push_back(secRow(L"Account Lockout Policy",L"Reset account lockout counter after",mins(m->usrmod3_lockout_observation_window)));}
-    else out.push_back(secRow(L"Account Lockout Policy",L"Account lockout policy",L"Unavailable: "+describe({L"NetUserModalsGet",e3,false})));
-    return out;
 }
-// Local Policies > Audit Policy (read): LSA PolicyAuditEventsInformation.
-Rows auditPolicy(const Target& t){
-    LSA_OBJECT_ATTRIBUTES attr{};attr.Length=sizeof(attr);LSA_UNICODE_STRING host{};auto server=unc(t);host.Buffer=server.data();host.Length=USHORT(server.size()*sizeof(wchar_t));host.MaximumLength=host.Length;
-    LSA_HANDLE h=nullptr;auto check=[](NTSTATUS s){if(s)throw Failure{L"Read LSA audit policy",LsaNtStatusToWinError(s),false};};
-    check(LsaOpenPolicy(t.machine.empty()?nullptr:&host,&attr,POLICY_VIEW_AUDIT_INFORMATION,&h));Owner<LSA_HANDLE,LsaClose> policy(h);
-    PVOID data=nullptr;check(LsaQueryInformationPolicy(h,PolicyAuditEventsInformation,&data));Owner<PVOID,LsaFreeMemory> owned(data);
-    auto info=static_cast<POLICY_AUDIT_EVENTS_INFO*>(data);
-    Rows out;out.push_back(secRow(L"Audit Policy",L"Auditing mode",info->AuditingMode?L"Enabled":L"Disabled"));
-    const wchar_t* types[]={L"Audit system events",L"Audit logon events",L"Audit object access",L"Audit privilege use",L"Audit process tracking",L"Audit policy change",L"Audit account management",L"Audit directory service access",L"Audit account logon events"};
-    for(ULONG i=0;i<info->MaximumAuditEventCount;++i){auto flags=info->EventAuditingOptions[i];
-        out.push_back(secRow(L"Audit Policy",i<std::size(types)?types[i]:std::to_wstring(i),flags&1?(flags&2?L"Success, Failure":L"Success"):(flags&2?L"Failure":L"No auditing")));}
-    return out;
-}
-// Local Policies > User Rights Assignment (read): the holders of each privilege/logon right.
-Rows userRights(const Target& t){
-    LSA_OBJECT_ATTRIBUTES attr{};attr.Length=sizeof(attr);LSA_UNICODE_STRING host{};auto server=unc(t);host.Buffer=server.data();host.Length=USHORT(server.size()*sizeof(wchar_t));host.MaximumLength=host.Length;
-    LSA_HANDLE h=nullptr;NTSTATUS s=LsaOpenPolicy(t.machine.empty()?nullptr:&host,&attr,POLICY_VIEW_LOCAL_INFORMATION|POLICY_LOOKUP_NAMES,&h); // LsaEnumerateAccountsWithUserRight requires POLICY_LOOKUP_NAMES
-    if(s)throw Failure{L"Open LSA policy for user rights",LsaNtStatusToWinError(s),false};
-    Owner<LSA_HANDLE,LsaClose> policy(h);
-    static const wchar_t* rights[]={L"SeInteractiveLogonRight",L"SeNetworkLogonRight",L"SeRemoteInteractiveLogonRight",L"SeBatchLogonRight",L"SeServiceLogonRight",
-        L"SeDenyInteractiveLogonRight",L"SeDenyNetworkLogonRight",L"SeDenyRemoteInteractiveLogonRight",L"SeDenyBatchLogonRight",L"SeDenyServiceLogonRight",
-        L"SeBackupPrivilege",L"SeRestorePrivilege",L"SeShutdownPrivilege",L"SeRemoteShutdownPrivilege",L"SeTakeOwnershipPrivilege",L"SeDebugPrivilege",
-        L"SeSystemtimePrivilege",L"SeTimeZonePrivilege",L"SeSecurityPrivilege",L"SeLoadDriverPrivilege",L"SeManageVolumePrivilege",L"SeIncreaseQuotaPrivilege",
-        L"SeAssignPrimaryTokenPrivilege",L"SeCreatePagefilePrivilege",L"SeChangeNotifyPrivilege",L"SeProfileSingleProcessPrivilege",L"SeSystemProfilePrivilege",
-        L"SeCreateGlobalPrivilege",L"SeImpersonatePrivilege"};
+std::vector<Text> taskFolders(const Target& t){
+    ComPtr<ITaskService> svc;checked(CoCreateInstance(CLSID_TaskScheduler,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&svc)),L"Task Scheduler");
+    _variant_t empty,server;if(!t.machine.empty())server=t.machine.c_str();checked(svc->Connect(server,empty,empty,empty),L"Connect Task Scheduler");
+    ComPtr<ITaskFolder> root;checked(svc->GetFolder(_bstr_t(L"\\"),&root),L"Task root");std::vector<Text> out;std::vector<ComPtr<ITaskFolder>> pending{root};
+    while(!pending.empty()&&out.size()<limit){auto f=pending.back();pending.pop_back();ComPtr<ITaskFolderCollection> list;if(f->GetFolders(0,&list)!=S_OK)continue;
+        LONG n=0;list->get_Count(&n);std::vector<ComPtr<ITaskFolder>> children;
+        for(LONG i=1;i<=n;++i){ComPtr<ITaskFolder> c;if(list->get_Item(_variant_t(i),&c)!=S_OK)continue;_bstr_t p;if(c->get_Path(p.GetAddress())==S_OK)out.push_back(static_cast<const wchar_t*>(p));children.push_back(c);}
+        for(auto it=children.rbegin();it!=children.rend();++it)pending.push_back(*it);}
+    return out;}
+// gpedit Administrative Templates: one row per ADMX policy, typed by its class+parent category so the
+// navigation tree filters it under the right node; the value is the policy's current state read from the GPO.
+Rows adminTemplates(const Target& t){
+    auto defs=policyDefinitions();const AdmxBundle& bundle=*defs;
     Rows out;
-    for(auto name:rights){
-        LSA_UNICODE_STRING right{};right.Length=USHORT(wcslen(name)*sizeof(wchar_t));right.MaximumLength=right.Length;right.Buffer=const_cast<PWSTR>(name);
-        PVOID list=nullptr;ULONG count=0;NTSTATUS e=LsaEnumerateAccountsWithUserRight(h,&right,&list,&count);
-        Text holders;
-        if(!e&&list){Owner<PVOID,LsaFreeMemory> owned(list);auto items=static_cast<LSA_ENUMERATION_INFORMATION*>(list);
-            for(ULONG i=0;i<count;++i){wchar_t acct[256]{},dom[256]{};DWORD a=256,b=256;SID_NAME_USE use{};
-                if(!holders.empty())holders+=L", ";
-                if(LookupAccountSidW(t.machine.empty()?nullptr:t.machine.c_str(),items[i].Sid,acct,&a,dom,&b,&use))holders+=(*dom?Text(dom)+L"\\":Text{})+acct;
-                else{LPWSTR sid=nullptr;if(ConvertSidToStringSidW(items[i].Sid,&sid)){holders+=sid;LocalFree(sid);}else holders+=L"(unresolved SID)";}}}
-        out.push_back(secRow(L"User Rights Assignment",name,holders));
+    // A template that failed to load is reported as a row of its own (type "!" keeps it out of
+    // every node); the templates that loaded are still shown.
+    for(auto& e:bundle.errors){Row r{L"Template error: "+e.file,L"!",describe(Failure{e.where,e.code,e.hresult})};r.cells={r.name,L"Error",r.value,L""};out.push_back(r);}
+    auto catDisplay=[&](const Text& id)->Text{const AdmxCategory* c=bundle.category(id);if(c&&!c->displayName.empty())return c->displayName;size_t colon=id.find(L':');return colon==Text::npos?id:id.substr(colon+1);};
+    auto parentOf=[&](const Text& id)->Text{const AdmxCategory* c=bundle.category(id);return c?c->parent:Text{};};
+    // A folder row opens the tree node whose category is its identity (double-click, Enter, Properties).
+    auto folder=[&](const Text& where,const Text& name,const Text& target){Row r{name,where,L"folder"};r.cells={name,L"",L"",L""};
+        r.identity.assign(reinterpret_cast<const BYTE*>(target.data()),reinterpret_cast<const BYTE*>(target.data()+target.size()));out.push_back(r);};
+    Microsoft::WRL::ComPtr<IGroupPolicyObject> gpo;
+    checked(CoCreateInstance(CLSID_GroupPolicyObject,nullptr,CLSCTX_INPROC_SERVER,IID_IGroupPolicyObject,reinterpret_cast<void**>(gpo.GetAddressOf())),L"Create Group Policy object");
+    checked(t.machine.empty()?gpo->OpenLocalMachineGPO(GPO_OPEN_LOAD_REGISTRY|GPO_OPEN_READ_ONLY):gpo->OpenRemoteMachineGPO(const_cast<LPWSTR>(t.machine.c_str()),GPO_OPEN_LOAD_REGISTRY|GPO_OPEN_READ_ONLY),L"Open Group Policy object");
+    folder(L"root",L"Computer Configuration",L"M:cfg");folder(L"root",L"User Configuration",L"U:cfg"); // the root lists the two configuration folders, as Windows does
+    struct Section{DWORD id;const wchar_t* prefix;bool machine;HKEY root=nullptr;std::map<Text,Text> comments;~Section(){if(root)RegCloseKey(root);}};
+    Section sections[2]={{GPO_SECTION_MACHINE,L"M:",true},{GPO_SECTION_USER,L"U:",false}};
+    for(auto& s:sections){
+        checked(gpo->GetRegistryKey(s.id,&s.root),L"Open Group Policy section");
+        wchar_t path[1024]{};if(gpo->GetFileSysPath(s.id,path,1024)==S_OK){try{s.comments=readPolicyComments(path);}catch(const Failure&){}}
+        Text p=s.prefix;PolicyClass cls=s.machine?PolicyClass::Machine:PolicyClass::User;
+        folder(p+L"cfg",L"Software Settings",p+L"software");folder(p+L"cfg",L"Windows Settings",p+L"windows");folder(p+L"cfg",L"Administrative Templates",p+L"templates");
+        folder(p+L"windows",s.machine?L"Scripts (Startup/Shutdown)":L"Scripts (Logon/Logoff)",p+L"scripts");if(s.machine)folder(p+L"windows",L"Security Settings",L"security");
+        for(auto name:{s.machine?L"Startup":L"Logon",s.machine?L"Shutdown":L"Logoff"}){Row r{name,p+L"scripts",L"script"};r.cells={name,L"",L"",L""};out.push_back(r);}
+        std::set<Text> need;for(auto& pol:bundle.policies){if(!(pol.policyClass==cls||pol.policyClass==PolicyClass::Both))continue;Text c=pol.parentCategory;while(!c.empty()&&need.insert(c).second)c=parentOf(c);}
+        for(auto& cn:need){Text par=parentOf(cn);folder(p+(par.empty()||!need.count(par)?Text(L"templates"):par),catDisplay(cn),p+cn);}
+        folder(p+L"templates",L"All Settings",p+L"*");
+        for(auto& pol:bundle.policies){
+            if(!(pol.policyClass==cls||pol.policyClass==PolicyClass::Both))continue;
+            Text name=policyDisplayName(pol);Text state;try{state=policyState(s.root,pol,false);}catch(const Failure& f){state=describe(f);}
+            auto c=s.comments.find(pol.identity());Text comment=c==s.comments.end()?L"No":L"Yes";
+            Row r{name,p+pol.parentCategory,policySupportedOn(bundle,pol)+L"\n"+pol.explainText};r.identity=policyIdentity(pol);
+            r.cells={name,state,comment,policyPath(bundle,pol)};
+            out.push_back(r);Row all=r;all.type=p+L"*";out.push_back(all); // the same setting under All Settings
+        }
     }
     return out;
-}
-}
-// System Information's Windows 11 category tree: each page is one CIMV2 query (INFO-1 classes); a
-// container page has no query. Fields a, b, c fill the Item, Category and Value columns.
-const std::vector<InfoCategory>& infoCategories(){
-    static const std::vector<InfoCategory> list={
-        {L"hw",L"Hardware Resources",nullptr,nullptr,nullptr,nullptr,nullptr},
-        {L"hw.dma",L"DMA",L"hw",L"SELECT Name,DMAChannel,Status FROM Win32_DMAChannel",L"Name",L"DMAChannel",L"Status"},
-        {L"hw.io",L"I/O",L"hw",L"SELECT Name,StartingAddress,Status FROM Win32_PortResource",L"Name",L"StartingAddress",L"Status"},
-        {L"hw.irq",L"IRQs",L"hw",L"SELECT Name,IRQNumber,Shareable FROM Win32_IRQResource",L"Name",L"IRQNumber",L"Shareable"},
-        {L"hw.mem",L"Memory",L"hw",L"SELECT Name,StartingAddress,Status FROM Win32_DeviceMemoryAddress",L"Name",L"StartingAddress",L"Status"},
-        {L"comp",L"Components",nullptr,nullptr,nullptr,nullptr,nullptr},
-        {L"comp.display",L"Display",L"comp",L"SELECT Name,VideoProcessor,CurrentHorizontalResolution FROM Win32_VideoController",L"Name",L"VideoProcessor",L"CurrentHorizontalResolution"},
-        {L"comp.sound",L"Sound Device",L"comp",L"SELECT Name,Manufacturer,Status FROM Win32_SoundDevice",L"Name",L"Manufacturer",L"Status"},
-        {L"comp.input",L"Input",L"comp",nullptr,nullptr,nullptr,nullptr},
-        {L"comp.input.kbd",L"Keyboard",L"comp.input",L"SELECT Name,Description,Layout FROM Win32_Keyboard",L"Name",L"Description",L"Layout"},
-        {L"comp.input.mouse",L"Pointing Device",L"comp.input",L"SELECT Name,HardwareType,PNPDeviceID FROM Win32_PointingDevice",L"Name",L"HardwareType",L"PNPDeviceID"},
-        {L"comp.network",L"Network Adapter",L"comp",L"SELECT Name,AdapterType,MACAddress FROM Win32_NetworkAdapter",L"Name",L"AdapterType",L"MACAddress"},
-        {L"comp.storage",L"Storage",L"comp",nullptr,nullptr,nullptr,nullptr},
-        {L"comp.storage.drives",L"Drives",L"comp.storage",L"SELECT DeviceID,FileSystem,Size FROM Win32_LogicalDisk",L"DeviceID",L"FileSystem",L"Size"},
-        {L"comp.storage.disks",L"Disks",L"comp.storage",L"SELECT Model,InterfaceType,Size FROM Win32_DiskDrive",L"Model",L"InterfaceType",L"Size"},
-        {L"comp.cdrom",L"CD-ROM",L"comp",L"SELECT Name,Drive,MediaLoaded FROM Win32_CDROMDrive",L"Name",L"Drive",L"MediaLoaded"},
-        {L"comp.usb",L"USB",L"comp",L"SELECT Name,Manufacturer,PNPDeviceID FROM Win32_USBController",L"Name",L"Manufacturer",L"PNPDeviceID"},
-        {L"sw",L"Software Environment",nullptr,nullptr,nullptr,nullptr,nullptr},
-        {L"sw.drivers",L"System Drivers",L"sw",L"SELECT Name,State,PathName FROM Win32_SystemDriver",L"Name",L"State",L"PathName"},
-        {L"sw.env",L"Environment Variables",L"sw",L"SELECT Name,UserName,VariableValue FROM Win32_Environment",L"Name",L"UserName",L"VariableValue"},
-        {L"sw.tasks",L"Running Tasks",L"sw",L"SELECT Name,ProcessId,ExecutablePath FROM Win32_Process",L"Name",L"ProcessId",L"ExecutablePath"},
-        {L"sw.services",L"Services",L"sw",L"SELECT Name,State,StartMode FROM Win32_Service",L"Name",L"State",L"StartMode"},
-        {L"sw.startup",L"Startup Programs",L"sw",L"SELECT Name,Location,Command FROM Win32_StartupCommand",L"Name",L"Location",L"Command"},
-    };
-    return list;
 }
 Rows inspect(Module m,const Target& t,const Cancel& stop){
     if(!validMachine(t.machine))throw Failure{L"Invalid computer name",ERROR_INVALID_NAME,false};
     checkpoint(stop);
     switch(m){
     case Module::Information:
-        for(auto& c:infoCategories())if(t.channel==c.key)return c.query?wmi(t,L"ROOT\\CIMV2",c.query,c.a,c.b,c.c,stop):Rows{};
-        if(t.machine.empty())return localSummary();return wmi(t,L"ROOT\\CIMV2",L"SELECT Caption,Version,CSName FROM Win32_OperatingSystem",L"CSName",L"Caption",L"Version",stop);
+        // msinfo32 has its own window and tables (msinfo_collect.cpp); here a page is folded into Item/Category/Value rows
+        for(size_t i=0;i<msinfo::pages().size();++i)if(t.channel==msinfo::pages()[i].key){
+            auto table=msinfo::collect(i,t,stop);Rows rows;
+            for(auto& r:table.rows){Row row;row.name=r.empty()?Text{}:r[0];row.type=msinfo::pages()[i].title;row.value=r.size()>1?r[1]:Text{};row.cells=r;rows.push_back(std::move(row));}
+            return rows;}
+        return {};
     case Module::Computer:{
         auto rows=wmi(t,L"ROOT\\CIMV2",L"SELECT Name,Manufacturer,Model FROM Win32_ComputerSystem",L"Name",L"Manufacturer",L"Model",stop);
         if(t.machine.empty())appendRegistrations(rows);return rows;}
@@ -343,24 +374,11 @@ Rows inspect(Module m,const Target& t,const Cancel& stop){
         // PDH has no remote machine path on Orosi yet; a remote target keeps the WMI processor view
         if(t.machine.empty())return perfSample();
         return wmi(t,L"ROOT\\CIMV2",L"SELECT Name,PercentProcessorTime,PercentIdleTime FROM Win32_PerfFormattedData_PerfOS_Processor",L"Name",L"PercentProcessorTime",L"PercentIdleTime",stop);
-    case Module::Policy:{
-        ComPtr<IGroupPolicyObject> gpo;
-        checked(CoCreateInstance(CLSID_GroupPolicyObject,nullptr,CLSCTX_INPROC_SERVER,IID_IGroupPolicyObject,reinterpret_cast<void**>(gpo.GetAddressOf())),L"Create Group Policy object");
-        checked(t.machine.empty()?gpo->OpenLocalMachineGPO(GPO_OPEN_READ_ONLY):gpo->OpenRemoteMachineGPO(const_cast<LPWSTR>(t.machine.c_str()),GPO_OPEN_READ_ONLY),L"Open Group Policy read-only");
-        wchar_t name[512]{};checked(gpo->GetDisplayName(name,512),L"Read Group Policy display name");Rows out;
-        for(auto section:{GPO_SECTION_MACHINE,GPO_SECTION_USER}){wchar_t path[1024]{};checked(gpo->GetFileSysPath(section,path,1024),L"Read Group Policy path");out.push_back({name,section==GPO_SECTION_MACHINE?L"Computer configuration":L"User configuration",path});}
-        return out;}
+    case Module::Policy:return adminTemplates(t);
     case Module::Devices:return devices(t,stop);case Module::Events:return events(t,stop);case Module::Services:return services(t,stop);
-    case Module::Certificates:return certificates(t,stop);case Module::Shares:case Module::Users:return net(t,m,stop);
+    case Module::Certificates:return certificates(t,stop);case Module::Shares:return net(t,m,stop);case Module::Users:return localAccounts(t,stop); // lusrmgr.cpp
     case Module::Tasks:return tasks(t,stop);
-    case Module::Security:{
-        Rows rows=accountPolicies(t);checkpoint(stop);
-        try{auto audit=auditPolicy(t);rows.insert(rows.end(),audit.begin(),audit.end());}
-        catch(const Failure& f){rows.push_back(secRow(L"Audit Policy",L"Audit policy",L"Unavailable: "+describe(f)));}
-        checkpoint(stop);
-        try{auto rights=userRights(t);rows.insert(rows.end(),rights.begin(),rights.end());}
-        catch(const Failure& f){rows.push_back(secRow(L"User Rights Assignment",L"User rights assignment",L"Unavailable: "+describe(f)));}
-        return rows;}
+    case Module::Security:return securityRows(t,stop); // secpol.cpp: the Windows 11 policy table
     }throw Failure{L"Unknown module",ERROR_NOT_SUPPORTED,false};
 }
 void changeService(const Target& t,const Text& name,bool start){

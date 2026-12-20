@@ -105,6 +105,8 @@ Retry:
 
     if (CharCount)
     {
+        /* The drive exists; a stale insufficient-buffer error must not survive the retry */
+        Result = ERROR_INVALID_DRIVE;
         if ( wcsncmp(lpTargetPath, L"\\??\\", 4) == 0 &&
              ( (lpTargetPath[4] >= L'A' && lpTargetPath[4] <= L'Z') ||
                (lpTargetPath[4] >= L'a' && lpTargetPath[4] <= L'z') ) )
@@ -204,7 +206,7 @@ Quit:
 
         default:
         {
-            PrintError(GetLastError());
+            PrintError(dwResult);
             return 1;
         }
     }
@@ -285,7 +287,7 @@ Quit:
 
         default:
         {
-            PrintError(GetLastError());
+            PrintError(dwResult);
             return 1;
         }
     }
@@ -313,7 +315,12 @@ int wmain(int argc, WCHAR* argv[])
     {
         if (argc >= 2)
         {
-            ConResPrintf(StdErr, IDS_INVALID_PARAMETER, argv[1]);
+            /* Win11 echoes the offending argument upper-cased as "Invalid parameter" */
+            WCHAR szArg[MAX_PATH];
+            wcsncpy(szArg, argv[1], ARRAYSIZE(szArg) - 1);
+            szArg[ARRAYSIZE(szArg) - 1] = UNICODE_NULL;
+            _wcsupr(szArg);
+            ConResPrintf(StdErr, IDS_INVALID_PARAMETER2, szArg);
             return 1;
         }
         DumpSubstedDrives();

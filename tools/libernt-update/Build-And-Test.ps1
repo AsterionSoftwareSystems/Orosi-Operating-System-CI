@@ -85,6 +85,9 @@ if (-not $SkipFixtures) {
     $mk = Join-Path $here 'New-FixturePackage.ps1'
     $good = @(@{ Target = 'Windows\System32\lnfixture.dll'; Content = 'version one' })
     & $mk -OutDir "$fx\good1" -PackageId ln.fixture -Version 1.0 -Items $good -KeyDir $KeyDir | Out-Null
+    # a package that only deletes a system file (the locked and unlocked delete tests)
+    $del = @(@{ Target = 'Windows\System32\lnfixture.dll'; Delete = $true })
+    & $mk -OutDir "$fx\del1" -PackageId ln.fixture.del -Version 1.0 -Items $del -KeyDir $KeyDir | Out-Null
     # standalone package .exe fixtures (LNPK): good, damaged in each way, and the applicability pair
     $mkexe = Join-Path $here 'New-UpdatePackageExe.ps1'
     & $mkexe -OutFile "$fx\kb-good.exe" -Stub $stub -PackageDir "$fx\good1" | Out-Null
@@ -244,13 +247,17 @@ if ($SkipFixtures) { Write-Host '  skipped (-SkipFixtures)' } else {
     Wcheck 'wusa with bad arguments -> 87' ((Run-Gui $wusaT @('/bogus', '/quiet')) -eq 87)
     $xd = Join-Path $w 'extract'
     Wcheck 'wusa /extract writes the container files' (((Run-Gui $wusaT @($kb, "/extract:$xd")) -eq 0) -and (Test-Path (Join-Path $xd 'manifest.json')) -and (Test-Path (Join-Path $xd 'manifest.sig')))
-    # (c) a KB built from two install trees: changed PE files only, boot-class routed, the rest refused with a list
+    # (c) a KB built from two install trees: changed PE files only, boot-class routed, the rest refused with a list;
+    #     a PE file gone from the new tree is a delete item, a removed driver or non-PE file is left in place
     $old = Join-Path $w 'tree-old'; $new = Join-Path $w 'tree-new'
     foreach ($r in $old, $new) {
         New-Item -ItemType Directory -Force -Path "$r\Windows\System32\drivers", "$r\Windows\System32\config", "$r\Program Files\App" | Out-Null
         foreach ($f in 'Windows\System32\same.dll', 'Windows\System32\a.dll', 'Windows\System32\hal.dll', 'Windows\System32\drivers\usbstor.sys', 'Windows\System32\drivers\lan.sys', 'Program Files\App\app.exe') {
             [IO.File]::WriteAllText("$r\$f", 'old')
         }
+    }
+    foreach ($f in 'Windows\System32\gone.cpl', 'Windows\System32\gone.txt', 'Windows\System32\drivers\gone.sys') {
+        [IO.File]::WriteAllText("$old\$f", 'old')
     }
     foreach ($f in 'Windows\System32\a.dll', 'Windows\System32\hal.dll', 'Windows\System32\drivers\usbstor.sys', 'Windows\System32\drivers\lan.sys', 'Program Files\App\app.exe') {
         [IO.File]::WriteAllText("$new\$f", 'new')
@@ -272,7 +279,9 @@ if ($SkipFixtures) { Write-Host '  skipped (-SkipFixtures)' } else {
         Run-Gui $wusaT @($kb2, "/extract:$xd2") | Out-Null
         $m = Get-Content -Raw (Join-Path $xd2 'manifest.json') | ConvertFrom-Json
         $targets = @($m.payloads | ForEach-Object { $_.target })
-        Wcheck 'image diff: manifest carries exactly the five changed packageable files' ($targets.Count -eq 5 -and ($targets -notcontains 'Windows\System32\same.dll'))
+        Wcheck 'image diff: manifest carries the five changed packageable files and one delete' ($targets.Count -eq 6 -and ($targets -notcontains 'Windows\System32\same.dll'))
+        Wcheck 'image diff: the removed gone.cpl is the only delete item' ((@($m.payloads | Where-Object { $_.action -eq 'delete' } | ForEach-Object { $_.target }) -join '|') -eq 'Windows\System32\gone.cpl')
+        Wcheck 'image diff: the removed gone.sys and gone.txt are left in place' (($targets -notcontains 'Windows\System32\drivers\gone.sys') -and ($targets -notcontains 'Windows\System32\gone.txt'))
         Wcheck 'image diff: hal.dll and usbstor.sys (Start 0) are class boot, a.dll and lan.sys are not' (
             (@($m.payloads | Where-Object { $_.class -eq 'boot' } | ForEach-Object { $_.target } | Sort-Object) -join '|') -eq 'Windows\System32\drivers\usbstor.sys|Windows\System32\hal.dll')
         Wcheck 'image diff: lan.sys defaults to demand start 3, usbstor.sys keeps 0' ((@($m.payloads | Where-Object { $_.target -like '*lan.sys' })[0].driverStart -eq 3) -and (@($m.payloads | Where-Object { $_.target -like '*usbstor.sys' })[0].driverStart -eq 0))

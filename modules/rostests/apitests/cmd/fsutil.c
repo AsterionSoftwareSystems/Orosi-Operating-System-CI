@@ -280,6 +280,197 @@ static void TestOptionalQueries(const char *Path)
            s_Run.ExitCode, s_Run.Out, s_Run.Err);
 }
 
+/* Mount-point reparse buffer (an ntifs type; user mode carries its own copy, naturally aligned) */
+typedef struct _TEST_MOUNT_POINT
+{
+    ULONG ReparseTag;
+    USHORT ReparseDataLength;
+    USHORT Reserved;
+    USHORT SubstituteNameOffset;
+    USHORT SubstituteNameLength;
+    USHORT PrintNameOffset;
+    USHORT PrintNameLength;
+    WCHAR PathBuffer[1];
+} TEST_MOUNT_POINT;
+#ifndef IO_REPARSE_TAG_MOUNT_POINT
+#define IO_REPARSE_TAG_MOUNT_POINT 0xA0000003
+#endif
+
+/* Creates a junction Link -> Target the way mklink /J does (no privilege needed); FALSE when the volume refuses */
+static BOOL MakeJunction(const char *Link, const char *Target)
+{
+    char Buffer[16 * 1024];
+    TEST_MOUNT_POINT *Reparse = (TEST_MOUNT_POINT *)Buffer;
+    WCHAR Full[MAX_PATH], Substitute[MAX_PATH + 4];
+    HANDLE Handle;
+    DWORD Returned;
+    USHORT SubstituteBytes, PrintBytes;
+    BOOL Ok;
+
+    MultiByteToWideChar(CP_ACP, 0, Target, -1, Full, MAX_PATH);
+    wcscpy(Substitute, L"\\??\\");
+    wcscat(Substitute, Full);
+    SubstituteBytes = (USHORT)(wcslen(Substitute) * sizeof(WCHAR));
+    PrintBytes = (USHORT)(wcslen(Full) * sizeof(WCHAR));
+
+    if (!CreateDirectoryA(Link, NULL))
+        return FALSE;
+    Handle = CreateFileA(Link, GENERIC_WRITE, 0, NULL, OPEN_EXISTING,
+                         FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, NULL);
+    if (Handle == INVALID_HANDLE_VALUE)
+        return FALSE;
+
+    memset(Buffer, 0, sizeof(Buffer));
+    Reparse->ReparseTag = IO_REPARSE_TAG_MOUNT_POINT;
+    Reparse->SubstituteNameOffset = 0;
+    Reparse->SubstituteNameLength = SubstituteBytes;
+    Reparse->PrintNameOffset = SubstituteBytes + sizeof(WCHAR);
+    Reparse->PrintNameLength = PrintBytes;
+    memcpy(Reparse->PathBuffer, Substitute, SubstituteBytes + sizeof(WCHAR));
+    memcpy((char *)Reparse->PathBuffer + SubstituteBytes + sizeof(WCHAR), Full, PrintBytes + sizeof(WCHAR));
+    Reparse->ReparseDataLength = 8 + SubstituteBytes + sizeof(WCHAR) + PrintBytes + sizeof(WCHAR);
+
+    /* 8 = the reparse header before the data */
+    Ok = DeviceIoControl(Handle, FSCTL_SET_REPARSE_POINT, Buffer, 8 + Reparse->ReparseDataLength,
+                         NULL, 0, &Returned, NULL);
+    CloseHandle(Handle);
+    if (!Ok)
+        RemoveDirectoryA(Link);
+    return Ok;
+}
+
+static void TestReparsePoint(void)
+{
+    char Link[MAX_PATH], Target[MAX_PATH], Args[MAX_PATH + 64], Expected[MAX_PATH + 64];
+    DWORD Attributes;
+
+    run_ok("reparsepoint", 0);
+    ok(strstr(s_Run.Err, "---- REPARSEPOINT Commands Supported ----") != NULL, "header: '%s'\n", s_Run.Err);
+    ok(strstr(s_Run.Err, "query") != NULL && strstr(s_Run.Err, "delete") != NULL, "list: '%s'\n", s_Run.Err);
+    run_ok("reparsepoint bogus", 1);
+    ok(strstr(s_Run.Err, "bogus is an invalid parameter.") != NULL, "unknown: '%s'\n", s_Run.Err);
+    run_ok("reparsepoint query", 0);
+    ok(!strncmp(s_Run.Out, "Usage: fsutil reparsepoint query", 32), "usage: '%s'\n", s_Run.Out);
+    run_ok("reparsepoint delete", 0);
+    ok(!strncmp(s_Run.Out, "Usage: fsutil reparsepoint delete", 33), "usage: '%s'\n", s_Run.Out);
+
+    sprintf(Target, "%s\\target", s_Dir);
+    sprintf(Link, "%s\\junction", s_Dir);
+    CreateDirectoryA(Target, NULL);
+
+    /* Missing file and a plain directory */
+    sprintf(Args, "reparsepoint query %s\\missing", s_Dir);
+    run_ok(Args, 1);
+    ok(!strncmp(s_Run.Err, "Error 2: ", 9), "missing: '%s'\n", s_Run.Err);
+    sprintf(Args, "reparsepoint query %s", Target);
+    RunFsutil(Args);
+    ok(s_Run.ExitCode == 1 && (!strncmp(s_Run.Err, "Error 4390: ", 12) || Unsupported()),
+       "plain dir: %lu '%s' '%s'\n", s_Run.ExitCode, s_Run.Out, s_Run.Err);
+
+    if (!MakeJunction(Link, Target))
+    {
+        skip("cannot create a junction here (%lu)\n", GetLastError());
+        RemoveDirectoryA(Target);
+        return;
+    }
+
+    /* query: Windows 11 layout for a mount point */
+    sprintf(Args, "reparsepoint query %s", Link);
+    if (run_ok(Args, 0))
+    {
+        size_t PrintChars = strlen(Target), SubstituteChars = PrintChars + 4;
+
+        ok(!strncmp(s_Run.Out, "Reparse Tag Value : 0xa0000003\r\n", 32), "tag line: '%s'\n", s_Run.Out);
+        ok(strstr(s_Run.Out, "Tag value: Microsoft\r\nTag value: Name Surrogate\r\nTag value: Mount Point\r\n") != NULL,
+           "tag values: '%s'\n", s_Run.Out);
+        sprintf(Expected, "Substitute Name offset: 0\r\nSubstitute Name length: %u\r\nPrint Name offset:      %u\r\n"
+                          "Print Name Length:      %u\r\n",
+                (unsigned)(SubstituteChars * 2), (unsigned)(SubstituteChars * 2 + 2), (unsigned)(PrintChars * 2));
+        ok(strstr(s_Run.Out, Expected) != NULL, "name block: '%s' expected '%s'\n", s_Run.Out, Expected);
+        sprintf(Expected, "Substitute Name:        \\??\\%s\r\nPrint Name:             %s\r\n\r\nReparse Data Length: 0x%-8x\r\nReparse Data:\r\n0000:  00 00 ",
+                Target, Target, (unsigned)(8 + SubstituteChars * 2 + 2 + PrintChars * 2 + 2));
+        ok(strstr(s_Run.Out, Expected) != NULL, "names and data: '%s' expected '%s'\n", s_Run.Out, Expected);
+        ok(s_Run.Err[0] == 0, "stderr: '%s'\n", s_Run.Err);
+    }
+
+    /* delete: silent, the directory stays, the attribute goes */
+    sprintf(Args, "reparsepoint delete %s", Link);
+    if (run_ok(Args, 0))
+        ok(s_Run.Out[0] == 0 && s_Run.Err[0] == 0, "delete output: '%s' '%s'\n", s_Run.Out, s_Run.Err);
+    Attributes = GetFileAttributesA(Link);
+    ok(Attributes != INVALID_FILE_ATTRIBUTES && (Attributes & FILE_ATTRIBUTE_DIRECTORY) &&
+       !(Attributes & FILE_ATTRIBUTE_REPARSE_POINT), "after delete: attributes 0x%lx\n", Attributes);
+    sprintf(Args, "reparsepoint query %s", Link);
+    RunFsutil(Args);
+    ok(s_Run.ExitCode == 1 && (!strncmp(s_Run.Err, "Error 4390: ", 12) || Unsupported()),
+       "query after delete: %lu '%s'\n", s_Run.ExitCode, s_Run.Err);
+    sprintf(Args, "reparsepoint delete %s", Link);
+    RunFsutil(Args);
+    ok(s_Run.ExitCode == 1, "delete twice: %lu '%s'\n", s_Run.ExitCode, s_Run.Err);
+
+    RemoveDirectoryA(Link);
+    RemoveDirectoryA(Target);
+}
+
+/* A mount point whose PrintNameOffset points past the data: fsutil must print the tag lines and the dump
+ * but never the name block (an out-of-bounds read otherwise); some file systems refuse to store it. */
+static void TestReparsePointBounds(void)
+{
+    char Buffer[1024], Link[MAX_PATH], Args[MAX_PATH + 64];
+    TEST_MOUNT_POINT *Reparse = (TEST_MOUNT_POINT *)Buffer;
+    static const WCHAR Substitute[] = L"\\??\\C:\\x";
+    USHORT SubstituteBytes = sizeof(Substitute) - sizeof(WCHAR);
+    HANDLE Handle;
+    DWORD Returned;
+    BOOL Ok;
+
+    sprintf(Link, "%s\\crafted", s_Dir);
+    if (!CreateDirectoryA(Link, NULL))
+    {
+        skip("cannot create %s (%lu)\n", Link, GetLastError());
+        return;
+    }
+    Handle = CreateFileA(Link, GENERIC_WRITE, 0, NULL, OPEN_EXISTING,
+                         FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, NULL);
+    if (Handle == INVALID_HANDLE_VALUE)
+    {
+        skip("cannot open %s for a reparse point (%lu)\n", Link, GetLastError());
+        RemoveDirectoryA(Link);
+        return;
+    }
+    memset(Buffer, 0, sizeof(Buffer));
+    Reparse->ReparseTag = IO_REPARSE_TAG_MOUNT_POINT;
+    Reparse->SubstituteNameOffset = 0;
+    Reparse->SubstituteNameLength = SubstituteBytes;
+    Reparse->PrintNameOffset = 2000;            /* far past the data */
+    Reparse->PrintNameLength = 20;
+    memcpy(Reparse->PathBuffer, Substitute, sizeof(Substitute));
+    Reparse->ReparseDataLength = 8 + SubstituteBytes + sizeof(WCHAR) + sizeof(WCHAR);
+    Ok = DeviceIoControl(Handle, FSCTL_SET_REPARSE_POINT, Buffer, 8 + Reparse->ReparseDataLength,
+                         NULL, 0, &Returned, NULL);
+    CloseHandle(Handle);
+    if (!Ok)
+    {
+        /* NTFS on Windows validates mount-point buffers: ERROR_INVALID_REPARSE_DATA */
+        trace("the file system refuses a malformed mount point (%lu)\n", GetLastError());
+        skip("malformed mount point not storable here\n");
+        RemoveDirectoryA(Link);
+        return;
+    }
+
+    sprintf(Args, "reparsepoint query %s", Link);
+    if (run_ok(Args, 0))
+    {
+        ok(!strncmp(s_Run.Out, "Reparse Tag Value : 0xa0000003\r\n", 32), "tag line: '%s'\n", s_Run.Out);
+        ok(strstr(s_Run.Out, "Substitute Name:") == NULL && strstr(s_Run.Out, "Print Name:") == NULL,
+           "name block printed from a malformed buffer: '%s'\n", s_Run.Out);
+        ok(strstr(s_Run.Out, "Reparse Data:\r\n0000:  00 00 ") != NULL, "dump: '%s'\n", s_Run.Out);
+    }
+    sprintf(Args, "reparsepoint delete %s", Link);
+    run_ok(Args, 0);
+    RemoveDirectoryA(Link);
+}
+
 START_TEST(fsutil)
 {
     char Path[MAX_PATH];
@@ -295,6 +486,8 @@ START_TEST(fsutil)
     TestFileId(Path);
     TestExtentsAndRanges(Path);
     TestOptionalQueries(Path);
+    TestReparsePoint();
+    TestReparsePointBounds();
 
     DeleteFileA(Path);
     RemoveDirectoryA(s_Dir);

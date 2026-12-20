@@ -249,6 +249,42 @@ HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Channels\Security","Enabl
 HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Channels\Security","Type",0x00010001,0x00000000
 HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Channels\System","Enabled",0x00010001,0x00000001
 HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Channels\System","Type",0x00010001,0x00000000
+; Task Scheduler history: Microsoft-Windows-TaskScheduler/Operational, disabled until Enable All Tasks History, as on Windows
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Channels\Microsoft-Windows-TaskScheduler/Operational","Enabled",0x00010001,0x00000000
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Channels\Microsoft-Windows-TaskScheduler/Operational","Type",0x00010001,0x00000001
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Channels\Microsoft-Windows-TaskScheduler/Operational","Isolation",0x00010001,0x00000000
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Channels\Microsoft-Windows-TaskScheduler/Operational","OwningPublisher",0x00000000,"{de7b24ea-73c8-4a09-985d-5bdadcfa9017}"
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Publishers\{de7b24ea-73c8-4a09-985d-5bdadcfa9017}",,0x00000000,"Microsoft-Windows-TaskScheduler"
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Publishers\{de7b24ea-73c8-4a09-985d-5bdadcfa9017}","ResourceFileName",0x00020000,"%SystemRoot%\system32\schedsvc.dll"
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Publishers\{de7b24ea-73c8-4a09-985d-5bdadcfa9017}","MessageFileName",0x00020000,"%SystemRoot%\system32\schedsvc.dll"
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Publishers\{de7b24ea-73c8-4a09-985d-5bdadcfa9017}\ChannelReferences","Count",0x00010001,0x00000001
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Publishers\{de7b24ea-73c8-4a09-985d-5bdadcfa9017}\ChannelReferences\0",,0x00000000,"Microsoft-Windows-TaskScheduler/Operational"
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Publishers\{de7b24ea-73c8-4a09-985d-5bdadcfa9017}\ChannelReferences\0","Id",0x00010001,0x00000010
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Publishers\{de7b24ea-73c8-4a09-985d-5bdadcfa9017}\ChannelReferences\0","Flags",0x00010001,0x00000000
+
+; Group Policy and User Profile Service history, enabled as on Windows
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Channels\Microsoft-Windows-GroupPolicy/Operational","Enabled",0x00010001,0x00000001
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Channels\Microsoft-Windows-GroupPolicy/Operational","Type",0x00010001,0x00000001
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Channels\Microsoft-Windows-GroupPolicy/Operational","Isolation",0x00010001,0x00000000
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Channels\Microsoft-Windows-GroupPolicy/Operational","OwningPublisher",0x00000000,"{aea1b4fa-97d1-45f2-a64c-4d69fffd92c9}"
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Publishers\{aea1b4fa-97d1-45f2-a64c-4d69fffd92c9}",,0x00000000,"Microsoft-Windows-GroupPolicy"
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Publishers\{aea1b4fa-97d1-45f2-a64c-4d69fffd92c9}","ResourceFileName",0x00020000,"%SystemRoot%\system32\gpsvc.dll"
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Publishers\{aea1b4fa-97d1-45f2-a64c-4d69fffd92c9}","MessageFileName",0x00020000,"%SystemRoot%\system32\gpsvc.dll"
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Publishers\{aea1b4fa-97d1-45f2-a64c-4d69fffd92c9}\ChannelReferences","Count",0x00010001,0x00000001
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Publishers\{aea1b4fa-97d1-45f2-a64c-4d69fffd92c9}\ChannelReferences\0",,0x00000000,"Microsoft-Windows-GroupPolicy/Operational"
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Publishers\{aea1b4fa-97d1-45f2-a64c-4d69fffd92c9}\ChannelReferences\0","Id",0x00010001,0x00000010
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Publishers\{aea1b4fa-97d1-45f2-a64c-4d69fffd92c9}\ChannelReferences\0","Flags",0x00010001,0x00000000
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Channels\Microsoft-Windows-User Profile Service/Operational","Enabled",0x00010001,0x00000001
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Channels\Microsoft-Windows-User Profile Service/Operational","Type",0x00010001,0x00000001
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Channels\Microsoft-Windows-User Profile Service/Operational","Isolation",0x00010001,0x00000000
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Channels\Microsoft-Windows-User Profile Service/Operational","OwningPublisher",0x00000000,"{89b1e9f0-5aff-44a6-9b44-0a07a4c4bd19}"
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Publishers\{89b1e9f0-5aff-44a6-9b44-0a07a4c4bd19}",,0x00000000,"Microsoft-Windows-User Profile Service"
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Publishers\{89b1e9f0-5aff-44a6-9b44-0a07a4c4bd19}","ResourceFileName",0x00020000,"%SystemRoot%\system32\winlogon.exe"
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Publishers\{89b1e9f0-5aff-44a6-9b44-0a07a4c4bd19}","MessageFileName",0x00020000,"%SystemRoot%\system32\winlogon.exe"
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Publishers\{89b1e9f0-5aff-44a6-9b44-0a07a4c4bd19}\ChannelReferences","Count",0x00010001,0x00000001
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Publishers\{89b1e9f0-5aff-44a6-9b44-0a07a4c4bd19}\ChannelReferences\0",,0x00000000,"Microsoft-Windows-User Profile Service/Operational"
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Publishers\{89b1e9f0-5aff-44a6-9b44-0a07a4c4bd19}\ChannelReferences\0","Id",0x00010001,0x00000010
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Publishers\{89b1e9f0-5aff-44a6-9b44-0a07a4c4bd19}\ChannelReferences\0","Flags",0x00010001,0x00000000
 
 HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Internet Settings\5.0\User Agent\Post Platform",".NET CLR 1.1.4322",0x00000000,""
 HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Internet Settings\5.0\User Agent\Post Platform",".NET CLR 2.0.50727",0x00000000,""
@@ -367,17 +403,24 @@ HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Control Panel\Cpls","Input",0x00
 HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Control Panel\don't load",,0x00000012
 HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Control Panel\don't load","access.cpl",0x00000000,"No"
 HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Control Panel\don't load","appwiz.cpl",0x00000000,"No"
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Control Panel\don't load","credmgr.cpl",0x00000000,"No"
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Control Panel\don't load","colorcpl.cpl",0x00000000,"No"
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Control Panel\don't load","autoplaycpl.cpl",0x00000000,"No"
 HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Control Panel\don't load","desk.cpl",0x00000000,"No"
 HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Control Panel\don't load","hdwwiz.cpl",0x00000000,"No"
 HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Control Panel\don't load","inetcpl.cpl",0x00000000,"No"
 HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Control Panel\don't load","intl.cpl",0x00000000,"No"
 HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Control Panel\don't load","main.cpl",0x00000000,"No"
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Control Panel\don't load","mblctr.cpl",0x00000000,"No"
 HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Control Panel\don't load","mmsys.cpl",0x00000000,"No"
 HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Control Panel\don't load","ncpa.cpl",0x00000000,"No"
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Control Panel\don't load","pentouch.cpl",0x00000000,"No"
 HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Control Panel\don't load","powercfg.cpl",0x00000000,"No"
 HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Control Panel\don't load","sysdm.cpl",0x00000000,"No"
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Control Panel\don't load","tabletpc.cpl",0x00000000,"No"
 HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Control Panel\don't load","telephon.cpl",0x00000000,"No"
 HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Control Panel\don't load","timedate.cpl",0x00000000,"No"
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Control Panel\don't load","troubleshoot.cpl",0x00000000,"No"
 HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Control Panel\don't load","usrmgr.cpl",0x00000000,"No"
 
 ; Control Panel categories of legacy applets
@@ -387,7 +430,7 @@ HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Control Panel\Extended Propertie
 HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Control Panel\Extended Properties\{305CA226-D286-468e-B848-2B2E8E697B74} 2","hotplug.dll",0x00010001,2
 HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Control Panel\Extended Properties\{305CA226-D286-468e-B848-2B2E8E697B74} 2","input.dll",0x00010001,6
 HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Control Panel\Extended Properties\{305CA226-D286-468e-B848-2B2E8E697B74} 2","joy.cpl",0x00010001,2
-HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Control Panel\Extended Properties\{305CA226-D286-468e-B848-2B2E8E697B74} 2","odbccp32i.cpl",0x00010001,5
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Control Panel\Extended Properties\{305CA226-D286-468e-B848-2B2E8E697B74} 2","odbccp32.cpl",0x00010001,5
 
 ; Cursors Schemes
 ; Orosi Default: the built-in pointers as a file scheme (media/cursors). Field order: Arrow, Help, AppStarting, Wait,
@@ -1059,6 +1102,14 @@ HKLM,"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Network\Shared Parameters",,0
 HKLM,"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Network\SMAddOns",,0x00000012
 HKLM,"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Network\UMAddOns",,0x00000012
 HKLM,"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Network\World Full Access Shared Parameters",,0x00000012
+
+; Color management: WCS default viewing conditions and per-intent gamut maps
+HKLM,"SOFTWARE\Microsoft\Windows NT\CurrentVersion\ICM\RegisteredProfiles","camp",0x00000000,"D65.camp"
+HKLM,"SOFTWARE\Microsoft\Windows NT\CurrentVersion\ICM\RegisteredProfiles","ri",0x00010001,0x00000000
+HKLM,"SOFTWARE\Microsoft\Windows NT\CurrentVersion\ICM\RegisteredProfiles","riac",0x00000000,"MediaSim.gmmp"
+HKLM,"SOFTWARE\Microsoft\Windows NT\CurrentVersion\ICM\RegisteredProfiles","rip",0x00000000,"Photo.gmmp"
+HKLM,"SOFTWARE\Microsoft\Windows NT\CurrentVersion\ICM\RegisteredProfiles","rirc",0x00000000,"Proofing.gmmp"
+HKLM,"SOFTWARE\Microsoft\Windows NT\CurrentVersion\ICM\RegisteredProfiles","ris",0x00000000,"Graphics.gmmp"
 
 ; INI File Mappings
 HKLM,"SOFTWARE\Microsoft\Windows NT\CurrentVersion\IniFileMapping",,0x00000012
@@ -6112,6 +6163,7 @@ HKLM,"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Time Zones\Yukon Standard Tim
 HKLM,"SOFTWARE\ReactOS\ReactOS\CurrentVersion\IFS","FAT",0x00000000,"ufat.dll"
 HKLM,"SOFTWARE\ReactOS\ReactOS\CurrentVersion\IFS","FAT32",0x00000000,"ufat.dll"
 HKLM,"SOFTWARE\ReactOS\ReactOS\CurrentVersion\IFS","FATX",0x00000000,"ufatx.dll"
+HKLM,"SOFTWARE\ReactOS\ReactOS\CurrentVersion\IFS","EXFAT",0x00000000,"uexfat.dll"
 HKLM,"SOFTWARE\ReactOS\ReactOS\CurrentVersion\IFS","EXT2",0x00000000,"uext2.dll"
 HKLM,"SOFTWARE\ReactOS\ReactOS\CurrentVersion\IFS","BtrFS",0x00000000,"ubtrfs.dll"
 HKLM,"SOFTWARE\ReactOS\ReactOS\CurrentVersion\IFS","NTFS",0x00000000,"untfs.dll"

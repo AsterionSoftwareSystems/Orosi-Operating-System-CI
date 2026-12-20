@@ -65,3 +65,4 @@ IDI_SETUPAPI_ERROR ICON "res/161.ico"
 IDI_SETUPAPI_WARN_OVERLAY ICON "res/500.ico"
 IDI_SETUPAPI_ERR_OVERLAY ICON "res/501.ico"
 IDI_SETUPAPI_INFO_OVERLAY ICON "res/502.ico"
+46 ICON "res/46.ico"  /* Orosi Forma v3 B5: Windows slot 46 (language-neutral, shipped in setupapi.dll.mun) */

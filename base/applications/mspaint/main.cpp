@@ -44,56 +44,6 @@ void ShowOutOfMemory(void)
     mainWindow.MessageBox(szText, NULL, MB_ICONERROR);
 }
 
-// get file name extension from filter string
-static BOOL
-FileExtFromFilter(LPWSTR pExt, OPENFILENAME *pOFN)
-{
-    LPWSTR pchExt = pExt;
-    *pchExt = 0;
-
-    DWORD nIndex = 1;
-    for (LPCWSTR pch = pOFN->lpstrFilter; *pch; ++nIndex)
-    {
-        pch += lstrlen(pch) + 1;
-        if (pOFN->nFilterIndex == nIndex)
-        {
-            for (++pch; *pch && *pch != L';'; ++pch)
-            {
-                *pchExt++ = *pch;
-            }
-            *pchExt = 0;
-            CharLower(pExt);
-            return TRUE;
-        }
-        pch += wcslen(pch) + 1;
-    }
-    return FALSE;
-}
-
-// Hook procedure for OPENFILENAME to change the file name extension
-static UINT_PTR APIENTRY
-OFNHookProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
-{
-    HWND hParent;
-    OFNOTIFYW *pon;
-    WCHAR Path[MAX_PATH];
-    switch (uMsg)
-    {
-    case WM_NOTIFY:
-        pon = (OFNOTIFYW *)lParam;
-        if (pon->hdr.code == CDN_TYPECHANGE)
-        {
-            hParent = GetParent(hwnd);
-            SendMessageW(hParent, CDM_GETFILEPATH, _countof(Path), (LPARAM)Path);
-            FileExtFromFilter(PathFindExtensionW(Path), pon->lpOFN);
-            SendMessageW(hParent, CDM_SETCONTROLTEXT, cmb13, (LPARAM)PathFindFileNameW(Path));
-            StringCchCopyW(pon->lpOFN->lpstrFile, pon->lpOFN->nMaxFile, Path);
-        }
-        break;
-    }
-    return 0;
-}
-
 typedef ULONG (WINAPI *FN_MAPISendMail)(LHANDLE, ULONG_PTR, lpMapiMessage, FLAGS, ULONG);
 typedef ULONG (WINAPI *FN_MAPISendMailW)(LHANDLE, ULONG_PTR, lpMapiMessageW, FLAGS, ULONG);
 
@@ -255,8 +205,8 @@ BOOL CMainWindow::GetSaveFileName(IN OUT LPWSTR pszFile, INT cchMaxFile)
         sfn.hwndOwner   = m_hWnd;
         sfn.hInstance   = g_hinstExe;
         sfn.lpstrFilter = strFilter;
-        sfn.Flags       = OFN_EXPLORER | OFN_OVERWRITEPROMPT | OFN_ENABLEHOOK;
-        sfn.lpfnHook    = OFNHookProc;
+        // Orosi: no hook, the Common Item Dialog switches the extension with the type by itself
+        sfn.Flags       = OFN_EXPLORER | OFN_OVERWRITEPROMPT;
         sfn.lpstrDefExt = L"png";
 
         LPWSTR pchDotExt = PathFindExtensionW(pszFile);

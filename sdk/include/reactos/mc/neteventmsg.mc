@@ -33,6 +33,49 @@ LanguageNames=(English=0x409:MSG00409
 ; Facility=System
 
 ;
+; kernel general events
+;
+
+MessageId=12
+Severity=Informational
+Facility=System
+SymbolicName=EVENT_OS_STARTED
+Language=English
+The operating system started at system time %1.
+.
+Language=Russian
+The operating system started at system time %1.
+.
+Language=French
+The operating system started at system time %1.
+.
+Language=Polish
+The operating system started at system time %1.
+.
+Language=Romanian
+The operating system started at system time %1.
+.
+
+MessageId=13
+Severity=Informational
+Facility=System
+SymbolicName=EVENT_OS_SHUTTING_DOWN
+Language=English
+The operating system is shutting down at system time %1.
+.
+Language=Russian
+The operating system is shutting down at system time %1.
+.
+Language=French
+The operating system is shutting down at system time %1.
+.
+Language=Polish
+The operating system is shutting down at system time %1.
+.
+Language=Romanian
+The operating system is shutting down at system time %1.
+.
+
 ; eventlog events 6000-6099
 ;
 
@@ -1340,6 +1383,26 @@ Usługa %1 nie została poprawnie wyłączona po otrzymaniu kodu sterownika prze
 .
 Language=Romanian
 Serviciul %1 s-a oprit corect după primirea controlului de preoprire.
+.
+
+MessageId=7045
+Severity=Informational
+Facility=System
+SymbolicName=EVENT_SERVICE_INSTALLED
+Language=English
+A service was installed in the system.%n%nService Name:  %1%nService File Name:  %2%nService Type:  %3%nService Start Type:  %4%nService Account:  %5
+.
+Language=Russian
+A service was installed in the system.%n%nService Name:  %1%nService File Name:  %2%nService Type:  %3%nService Start Type:  %4%nService Account:  %5
+.
+Language=French
+A service was installed in the system.%n%nService Name:  %1%nService File Name:  %2%nService Type:  %3%nService Start Type:  %4%nService Account:  %5
+.
+Language=Polish
+A service was installed in the system.%n%nService Name:  %1%nService File Name:  %2%nService Type:  %3%nService Start Type:  %4%nService Account:  %5
+.
+Language=Romanian
+A service was installed in the system.%n%nService Name:  %1%nService File Name:  %2%nService Type:  %3%nService Start Type:  %4%nService Account:  %5
 .
 
 ;

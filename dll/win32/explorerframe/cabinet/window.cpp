@@ -101,6 +101,7 @@ static HBRUSH PaneWindowBrush()
 #define WM_CABINET_FOCUSVIEW (WM_APP + 3)
 #define WM_CABINET_DETAILS_START (WM_APP + 4)
 #define WM_CABINET_DETAILS_READY (WM_APP + 5)
+#define WM_CABINET_QUICKACCESS (WM_APP + 6)
 #define IDT_CABINET_STATUS 1
 #define IDT_CABINET_SEARCH 2
 #define IDT_CABINET_SELECTION 3
@@ -254,6 +255,7 @@ CCabinetWindow::CCabinetWindow() :
     m_DetailsType(NULL),
     m_Navigation(NULL),
     m_NavigationWindow(NULL),
+    m_NavigationCompactMode(MAXDWORD),
     m_NavigationRootCount(0),
     m_PinnedCount(0),
     m_PinIcon(NULL),
@@ -271,6 +273,7 @@ CCabinetWindow::CCabinetWindow() :
     m_JobRunning(FALSE),
     m_InHistoryNavigation(FALSE),
     m_FocusViewOnNavigate(FALSE),
+    m_KeepPaneFocus(FALSE),
     m_NavigationDepth(0),
     m_ClosePending(FALSE),
     m_ChangeNotify(0),
@@ -870,8 +873,10 @@ CCabinetWindow::LayoutChildren(HDWP *hdwp)
         ShowWindow(m_NavigationWindow, NavigationShown() ? SW_SHOW : SW_HIDE);
         if (NavigationShown())
         {
-            left = Scale(160);
-            PlaceChild(hdwp,m_NavigationWindow, Scale(2), top, Scale(154), max(0, bottom - top));
+            /* Windows 11 default at 96 dpi: the pane ends where the view begins at x = 158
+             * (informes/EXPLORER-PROPORTIONS.md), against 222 before; same 2 px lead and 4 px gap */
+            left = Scale(158);
+            PlaceChild(hdwp,m_NavigationWindow, Scale(2), top, Scale(152), max(0, bottom - top));
         }
     }
     SetRect(&m_PanelRect, left ? left : -Scale(8), top, client.right, bottom);
@@ -901,6 +906,9 @@ CCabinetWindow::OnSize()
         EndDeferWindowPos(hdwp);
     else if (batched)
         LayoutChildren(&hdwp);
+    /* The batched move leaves the view bar under the status bar, which then covers its buttons */
+    if (m_ViewBar)
+        SetWindowPos(m_ViewBar, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
     PlacePanes();
     GetClientRect(m_hwnd, &client);
     {
@@ -2158,41 +2166,31 @@ CCabinetWindow::WatchFolder()
 }
 
 void
-CCabinetWindow::CreateNavigationPane()
+CCabinetWindow::PopulateNavigationRoots()
 {
-    static const KNOWNFOLDERID *QuickAccess[] =
-    {
-        &FOLDERID_Desktop, &FOLDERID_Downloads, &FOLDERID_Documents, &FOLDERID_Pictures, &FOLDERID_Music,
-        &FOLDERID_Videos
-    };
     static const KNOWNFOLDERID *Locations[] = { &FOLDERID_ComputerFolder, &FOLDERID_NetworkFolder };
-    IUnknown *events = NULL;
-    DWORD cookie = 0;
-    IOleWindow *window = NULL;
-    RECT rc = { 0, 0, 0, 0 };
+    QuickAccess::EntryList *pins = (QuickAccess::EntryList *)HeapAlloc(GetProcessHeap(), 0, sizeof(*pins));
 
-    if (FAILED(CoCreateInstance(CLSID_NamespaceTreeControl, NULL, CLSCTX_INPROC_SERVER,
-                                IID_PPV_ARG(INameSpaceTreeControl, &m_Navigation))))
-        return;
-    if (FAILED(m_Navigation->Initialize(m_hwnd, &rc, NSTCS_HASEXPANDOS | NSTCS_ROOTHASEXPANDO |
-                                        NSTCS_SINGLECLICKEXPAND | NSTCS_FULLROWSELECT |
-                                        NSTCS_SHOWSELECTIONALWAYS | NSTCS_AUTOHSCROLL)))
+    m_Navigation->RemoveAllRoots();
+    for (UINT i = 0; i < m_NavigationRootCount; i++)
+        m_NavigationRoots[i]->Release();
+    m_NavigationRootCount = 0;
+    /* Quick access: the user's pinned folders (per-user store; the six defaults until changed) */
+    if (pins)
     {
-        m_Navigation->Release();
-        m_Navigation = NULL;
-        return;
-    }
-    m_Navigation->SetTheme(L"Explorer");
-    for (UINT i = 0; i < _countof(QuickAccess); i++)
-    {
-        IShellItem *item;
-        if (SUCCEEDED(SHGetKnownFolderItem(*QuickAccess[i], KF_FLAG_DEFAULT, NULL, IID_PPV_ARG(IShellItem, &item))))
+        QuickAccess::Load(pins);
+        for (UINT i = 0; i < pins->Count && m_NavigationRootCount < QUICKACCESS_MAX_PINS; i++)
         {
-            if (SUCCEEDED(m_Navigation->AppendRoot(item, 0, NSTCRS_VISIBLE, NULL)))
-                m_NavigationRoots[m_NavigationRootCount++] = item;
-            else
-                item->Release();
+            IShellItem *item;
+            if (SUCCEEDED(QuickAccess::EntryToItem(pins->Entries[i], &item)))
+            {
+                if (SUCCEEDED(m_Navigation->AppendRoot(item, 0, NSTCRS_VISIBLE, NULL)))
+                    m_NavigationRoots[m_NavigationRootCount++] = item;
+                else
+                    item->Release();
+            }
         }
+        HeapFree(GetProcessHeap(), 0, pins);
     }
     m_PinnedCount = m_NavigationRootCount;
     for (UINT i = 0; i < _countof(Locations); i++)
@@ -2208,6 +2206,29 @@ CCabinetWindow::CreateNavigationPane()
                 item->Release();
         }
     }
+}
+
+void
+CCabinetWindow::CreateNavigationPane()
+{
+    IUnknown *events = NULL;
+    DWORD cookie = 0;
+    IOleWindow *window = NULL;
+    RECT rc = { 0, 0, 0, 0 };
+
+    if (FAILED(CoCreateInstance(CLSID_NamespaceTreeControl, NULL, CLSCTX_INPROC_SERVER,
+                                IID_PPV_ARG(INameSpaceTreeControl, &m_Navigation))))
+        return;
+    if (FAILED(m_Navigation->Initialize(m_hwnd, &rc, NSTCS_HASEXPANDOS | NSTCS_ROOTHASEXPANDO |
+                                        NSTCS_FULLROWSELECT |
+                                        NSTCS_SHOWSELECTIONALWAYS | NSTCS_AUTOHSCROLL)))
+    {
+        m_Navigation->Release();
+        m_Navigation = NULL;
+        return;
+    }
+    m_Navigation->SetTheme(L"Explorer");
+    PopulateNavigationRoots();
     if (SUCCEEDED(CabinetNavigation_Create(this, &events)))
     {
         m_Navigation->TreeAdvise(events, &cookie);
@@ -2226,10 +2247,30 @@ CCabinetWindow::CreateNavigationPane()
         CabinetPalette palette;
 
         if (tree)
-            TreeView_SetItemHeight(tree, max(Scale(26), TreeView_GetItemHeight(tree)));
+            SetNavigationRowHeight(TRUE);
         CabinetGetPalette(&palette);
         SetNavigationBackground(palette.Body);
     }
+}
+
+void
+CCabinetWindow::SetNavigationRowHeight(BOOL force)
+{
+    HWND tree = m_NavigationWindow ? FindWindowExW(m_NavigationWindow, NULL, WC_TREEVIEWW, NULL) : NULL;
+    DWORD Compact = 0, Size = sizeof(Compact);
+
+    if (!tree)
+        return;
+    // Windows 11 rows are 32 px at 100%, 24 px with the Compact view option
+    if (RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+                     L"UseCompactMode", RRF_RT_REG_DWORD, NULL, &Compact, &Size) != ERROR_SUCCESS)
+        Compact = 0;
+    Compact = !!Compact;
+    if (!force && Compact == m_NavigationCompactMode)
+        return;
+    m_NavigationCompactMode = Compact;
+    TreeView_SetItemHeight(tree, -1);
+    TreeView_SetItemHeight(tree, max(Scale(Compact ? 24 : 32), TreeView_GetItemHeight(tree)));
 }
 
 void
@@ -2414,8 +2455,9 @@ CCabinetWindow::Navigate(PCIDLIST_ABSOLUTE pidl)
 {
     CabinetTab *tab = ActiveTab();
 
-    if (tab && tab->Browser && pidl)
-        BrowseTab(tab, pidl);
+    /* a navigation that does not start never completes: drop a pane click's focus request */
+    if (!tab || !tab->Browser || !pidl || FAILED(BrowseTab(tab, pidl)))
+        m_KeepPaneFocus = FALSE;
 }
 
 HRESULT
@@ -2554,12 +2596,15 @@ CCabinetWindow::OnNavigationComplete(IExplorerBrowser *browser, PCIDLIST_ABSOLUT
         if (GetActiveWindow() == m_hwnd)
         {
             HWND focus = GetFocus();
+            /* A click in the pane navigates from NM_CLICK, before the tree takes the
+               focus: the keyboard is not in the pane yet, but it is about to be */
             if (m_FocusViewOnNavigate ||
-                (focus != m_SearchEdit && focus != m_AddressEdit &&
+                (!m_KeepPaneFocus && focus != m_SearchEdit && focus != m_AddressEdit &&
                  !(m_NavigationWindow && (focus == m_NavigationWindow || IsChild(m_NavigationWindow, focus)))))
                 PostMessageW(m_hwnd, WM_CABINET_FOCUSVIEW, 0, 0);
         }
         m_FocusViewOnNavigate = FALSE;
+        m_KeepPaneFocus = FALSE;
     }
 }
 
@@ -2568,6 +2613,7 @@ CCabinetWindow::OnNavigationFailed(IExplorerBrowser *browser, PCIDLIST_ABSOLUTE 
 {
     UNREFERENCED_PARAMETER(browser);
     UNREFERENCED_PARAMETER(pidl);
+    m_KeepPaneFocus = FALSE;
     MessageBeep(MB_ICONWARNING);
 }
 
@@ -2641,6 +2687,23 @@ CCabinetWindow::OnDefaultCommand(IShellView *view)
     return S_FALSE;
 }
 
+bool
+CCabinetWindow::NavigationItemHasPin(const NSTCCUSTOMDRAW *item)
+{
+    UINT index;
+    int order;
+
+    if (!item || !item->psi || item->iLevel)
+        return false;
+    for (index = 0; index < m_PinnedCount && index < m_NavigationRootCount; index++)
+    {
+        if (m_NavigationRoots[index] == item->psi ||
+            (SUCCEEDED(m_NavigationRoots[index]->Compare(item->psi, SICHINT_CANONICAL, &order)) && !order))
+            return true;
+    }
+    return false;
+}
+
 void
 CCabinetWindow::PaintNavigationItem(HDC dc, const RECT &rc, const NSTCCUSTOMDRAW *item)
 {
@@ -2684,7 +2747,10 @@ CCabinetWindow::OnNavigationItem(IShellItem *item, BOOL newTab)
     if (newTab)
         AddTab(pidl, FALSE);
     else
+    {
+        m_KeepPaneFocus = TRUE;
         Navigate(pidl);
+    }
     ILFree(pidl);
 }
 
@@ -3601,14 +3667,72 @@ CCabinetWindow::SyncNavigationPane()
 {
     CabinetTab *tab = ActiveTab();
     IShellItem *item = NULL;
+    IShellItem *match = NULL;
+    RECT rect;
 
     if (!m_Navigation || !tab || !tab->Pidl)
         return;
-    if (SUCCEEDED(SHCreateItemFromIDList(tab->Pidl, IID_PPV_ARG(IShellItem, &item))))
+    if (FAILED(SHCreateItemFromIDList(tab->Pidl, IID_PPV_ARG(IShellItem, &item))))
+        return;
+
+    /* Windows 11 never expands the tree to reveal the open folder, but it does move the selection to that
+     * folder when a row for it is already on screen, and otherwise shows no selection at all. The open folder
+     * and a pinned row can carry different ID lists for the same place (a quick access alias vs the real
+     * folder), so match the on-screen rows by canonical identity, not by an exact ID list compare. */
+    if (SUCCEEDED(m_Navigation->GetItemRect(item, &rect)) && !IsRectEmpty(&rect))
     {
-        m_Navigation->SetItemState(item, NSTCIS_SELECTED, NSTCIS_SELECTED);
-        item->Release();
+        match = item;
+        match->AddRef();
     }
+    else
+    {
+        IShellItem *walk = NULL;
+        m_Navigation->GetNextItem(NULL, NSTCGNI_FIRSTVISIBLE, &walk);
+        while (walk)
+        {
+            IShellItem *next = NULL;
+            int order = 1;
+
+            if (SUCCEEDED(m_Navigation->GetItemRect(walk, &rect)) && !IsRectEmpty(&rect) &&
+                SUCCEEDED(item->Compare(walk, SICHINT_CANONICAL, &order)) && order == 0)
+            {
+                match = walk; /* transfer the reference out of the walk */
+                break;
+            }
+            if (FAILED(m_Navigation->GetNextItem(walk, NSTCGNI_NEXTVISIBLE, &next)))
+                next = NULL;
+            walk->Release();
+            walk = next;
+        }
+    }
+
+    if (match)
+    {
+        m_Navigation->SetItemState(match, NSTCIS_SELECTED, NSTCIS_SELECTED);
+        match->Release();
+    }
+    else
+    {
+        /* No visible row matches the open folder: clear any stale selection so an unrelated row
+         * (for example Network) does not stay lit while a different folder is open. */
+        IShellItemArray *selected = NULL;
+        if (SUCCEEDED(m_Navigation->GetSelectedItems(&selected)) && selected)
+        {
+            DWORD count = 0, i;
+            selected->GetCount(&count);
+            for (i = 0; i < count; i++)
+            {
+                IShellItem *sel = NULL;
+                if (SUCCEEDED(selected->GetItemAt(i, &sel)) && sel)
+                {
+                    m_Navigation->SetItemState(sel, NSTCIS_SELECTED, 0);
+                    sel->Release();
+                }
+            }
+            selected->Release();
+        }
+    }
+    item->Release();
 }
 
 void
@@ -3726,6 +3850,15 @@ CCabinetWindow::TranslateAcceleratorMessage(MSG *msg)
     if (msg->message == WM_KEYDOWN && (msg->hwnd == m_AddressEdit || msg->hwnd == m_SearchEdit) &&
         !(control && (msg->wParam == 'T' || msg->wParam == 'W' || msg->wParam == 'N' || msg->wParam == VK_TAB)))
         return FALSE;
+    if ((msg->message == WM_KEYDOWN || msg->message == WM_SYSKEYDOWN) &&
+        msg->hwnd != m_AddressEdit && msg->hwnd != m_SearchEdit) /* those two keep their own rule above */
+    {
+        // A rename edit (folder view or navigation pane label) owns its keys:
+        // Backspace deletes a character there instead of going back
+        WCHAR Class[16];
+        if (GetClassNameW(msg->hwnd, Class, _countof(Class)) && !_wcsicmp(Class, WC_EDITW))
+            return FALSE;
+    }
     if (msg->message == WM_SYSKEYDOWN && alt)
     {
         switch (msg->wParam)
@@ -3794,6 +3927,10 @@ CCabinetWindow::TranslateAcceleratorMessage(MSG *msg)
             return TRUE;
         }
     }
+    // Keys typed in the navigation pane are its own (F2 renames, Delete deletes the
+    // pane item): the view's accelerators would act on the view's selection instead
+    if (m_NavigationWindow && (msg->hwnd == m_NavigationWindow || IsChild(m_NavigationWindow, msg->hwnd)))
+        return FALSE;
     view = CurrentView();
     if (view)
     {
@@ -4073,6 +4210,10 @@ CCabinetWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         case WM_CABINET_FOCUSVIEW:
             FocusView();
             return 0;
+        case WM_CABINET_QUICKACCESS:
+            if (m_Navigation)
+                PopulateNavigationRoots();
+            return 0;
         case WM_CABINET_DETAILS_START:
             StartDetailsJob();
             return 0;
@@ -4165,6 +4306,13 @@ CCabinetWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
                 ApplyCabinetDarkMode(m_hwnd, m_Status, m_DetailsList);
                 RefreshGlyphs();
             }
+            /* Compact view (UseCompactMode) applies to open windows, as on Windows 11 */
+            if (msg == WM_SETTINGCHANGE && !wParam)
+                SetNavigationRowHeight(FALSE);
+            /* A folder was pinned to or unpinned from Quick access (quickaccesspins.h) */
+            /* Rebuilt later: the change may come from a verb invoked on one of the pane's own roots */
+            if (msg == WM_SETTINGCHANGE && lParam && !lstrcmpiW((LPCWSTR)lParam, QUICKACCESS_CHANGED) && m_Navigation)
+                PostMessageW(m_hwnd, WM_CABINET_QUICKACCESS, 0, 0);
             break;
         }
         case WM_CLOSE:

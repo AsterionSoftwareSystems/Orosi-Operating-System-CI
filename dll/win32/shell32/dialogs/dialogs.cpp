@@ -92,6 +92,25 @@ DestroyIconList(HWND hDlgCtrl, PPICK_ICON_CONTEXT pIconContext)
     }
 }
 
+/* Show a file under the system directory the way Windows does: the unexpanded
+   %SystemRoot%\System32 form, with backslashes only. */
+static void NormalizePickIconPath(LPCWSTR pszIn, LPWSTR pszOut, size_t cchOut)
+{
+    WCHAR szTmp[MAX_PATH], szSys[MAX_PATH];
+    StringCchCopyW(szTmp, _countof(szTmp), pszIn);
+    for (WCHAR *p = szTmp; *p; ++p)
+    {
+        if (*p == L'/')
+            *p = L'\\';
+    }
+
+    UINT cchSys = GetSystemDirectoryW(szSys, _countof(szSys));
+    if (cchSys && cchSys < _countof(szSys) && !_wcsnicmp(szTmp, szSys, cchSys) && szTmp[cchSys] == L'\\')
+        StringCchPrintfW(pszOut, cchOut, L"%%SystemRoot%%\\System32%s", szTmp + cchSys);
+    else
+        StringCchCopyW(pszOut, cchOut, szTmp);
+}
+
 static BOOL
 DoLoadIcons(HWND hwndDlg, PPICK_ICON_CONTEXT pIconContext, LPCWSTR pszFile)
 {
@@ -103,7 +122,7 @@ DoLoadIcons(HWND hwndDlg, PPICK_ICON_CONTEXT pIconContext, LPCWSTR pszFile)
     delete[] pIconContext->phIcons;
 
     // Store the path
-    StringCchCopyW(pIconContext->szPath, _countof(pIconContext->szPath), pszFile);
+    NormalizePickIconPath(pszFile, pIconContext->szPath, _countof(pIconContext->szPath));
     ExpandEnvironmentStringsW(pszFile, szExpandedPath, _countof(szExpandedPath));
 
     // Load the module if possible
@@ -353,7 +372,7 @@ BOOL WINAPI PickIconDlg(
     // Initialize the dialog
     PICK_ICON_CONTEXT IconContext = {0};
     IconContext.Index = *lpdwIconIndex;
-    StringCchCopyW(IconContext.szPath, _countof(IconContext.szPath), lpstrFile);
+    NormalizePickIconPath(lpstrFile, IconContext.szPath, _countof(IconContext.szPath));
     ExpandEnvironmentStringsW(lpstrFile, szExpandedPath, _countof(szExpandedPath));
 
     if (!szExpandedPath[0] ||
@@ -594,6 +613,29 @@ static INT_PTR CALLBACK RunDlgProc(HWND hwnd, UINT message, WPARAM wParam, LPARA
 #endif
             SetFocus(hwndCombo);
             return TRUE;
+
+        case WM_ERASEBKGND:
+        {
+            /* Windows 11: white content area, button band from 60 dialog units down */
+            RECT rcClient, rcBand = { 0, 60, 0, 0 };
+
+            GetClientRect(hwnd, &rcClient);
+            MapDialogRect(hwnd, &rcBand);
+            rcBand.top = min(rcBand.top, rcClient.bottom);
+            rcBand.left = rcClient.left;
+            rcBand.right = rcClient.right;
+            rcBand.bottom = rcClient.bottom;
+            rcClient.bottom = rcBand.top;
+            FillRect((HDC)wParam, &rcClient, GetSysColorBrush(COLOR_WINDOW));
+            FillRect((HDC)wParam, &rcBand, GetSysColorBrush(COLOR_3DFACE));
+            SetWindowLongPtrW(hwnd, DWLP_MSGRESULT, TRUE);
+            return TRUE;
+        }
+
+        case WM_CTLCOLORSTATIC:
+            SetTextColor((HDC)wParam, GetSysColor(COLOR_WINDOWTEXT));
+            SetBkColor((HDC)wParam, GetSysColor(COLOR_WINDOW));
+            return (INT_PTR)GetSysColorBrush(COLOR_WINDOW);
 
         case WM_DESTROY:
             if (prfdp->bCoInited)

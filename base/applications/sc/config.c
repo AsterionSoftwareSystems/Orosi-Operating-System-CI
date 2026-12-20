@@ -46,7 +46,7 @@ BOOL QueryConfig(LPCTSTR ServiceName)
                             0,
                             &cbBytesNeeded))
     {
-        if (cbBytesNeeded == 0)
+        if (GetLastError() != ERROR_INSUFFICIENT_BUFFER || cbBytesNeeded == 0)
         {
             _tprintf(_T("[SC] QueryServiceConfig FAILED %lu:\n\n"), GetLastError());
             bResult = FALSE;
@@ -80,27 +80,27 @@ BOOL QueryConfig(LPCTSTR ServiceName)
     switch (pServiceConfig->dwServiceType)
     {
         case SERVICE_KERNEL_DRIVER:
-            _tprintf(_T("KERNEL_DRIVER\n"));
+            _tprintf(_T("KERNEL_DRIVER \n"));
             break;
 
         case SERVICE_FILE_SYSTEM_DRIVER:
-            _tprintf(_T("FILE_SYSTEM_DRIVER\n"));
+            _tprintf(_T("FILE_SYSTEM_DRIVER \n"));
             break;
 
         case SERVICE_WIN32_OWN_PROCESS:
-            _tprintf(_T("WIN32_OWN_PROCESS\n"));
+            _tprintf(_T("WIN32_OWN_PROCESS \n"));
             break;
 
         case SERVICE_WIN32_SHARE_PROCESS:
-            _tprintf(_T("WIN32_SHARE_PROCESS\n"));
+            _tprintf(_T("WIN32_SHARE_PROCESS \n"));
             break;
 
         case SERVICE_WIN32_OWN_PROCESS + SERVICE_INTERACTIVE_PROCESS:
-            _tprintf(_T("WIN32_OWN_PROCESS (interactive)\n"));
+            _tprintf(_T("WIN32_OWN_PROCESS (interactive) \n"));
             break;
 
         case SERVICE_WIN32_SHARE_PROCESS + SERVICE_INTERACTIVE_PROCESS:
-            _tprintf(_T("WIN32_SHARE_PROCESS (interactive)\n"));
+            _tprintf(_T("WIN32_SHARE_PROCESS (interactive) \n"));
             break;
 
         default:
@@ -219,11 +219,23 @@ BOOL SetConfig(LPCTSTR *ServiceArgs, INT ArgCount)
     SC_HANDLE hService = NULL;
     BOOL bResult = TRUE;
     SERVICE_CREATE_INFO ServiceInfo;
+    LPTSTR lpDependencies = NULL;
 
     if (!ParseCreateConfigArguments(ServiceArgs, ArgCount, TRUE, &ServiceInfo))
     {
         SetConfigUsage();
         return FALSE;
+    }
+
+    if (ServiceInfo.lpDependencies)
+    {
+        lpDependencies = MakeDependencyList(ServiceInfo.lpDependencies);
+        if (lpDependencies == NULL)
+        {
+            ReportLastError();
+            return FALSE;
+        }
+        ServiceInfo.lpDependencies = lpDependencies;
     }
 
 #ifdef SCDBG
@@ -285,7 +297,7 @@ BOOL SetConfig(LPCTSTR *ServiceArgs, INT ArgCount)
         goto done;
     }
 
-    _tprintf(_T("[SC] ChangeServiceConfig SUCCESS\n\n"));
+    _tprintf(_T("[SC] ChangeServiceConfig SUCCESS\n"));
 
 done:
     if (bResult == FALSE)
@@ -296,6 +308,9 @@ done:
 
     if (hManager)
         CloseServiceHandle(hManager);
+
+    if (lpDependencies)
+        HeapFree(GetProcessHeap(), 0, lpDependencies);
 
     return bResult;
 }

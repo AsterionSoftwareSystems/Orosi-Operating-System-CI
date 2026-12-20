@@ -692,6 +692,7 @@ class CTaskSwitchWnd :
     PTASK_ITEM m_TaskItems;
     PTASK_ITEM m_ActiveTaskItem;
     BOOL m_bMaterial;
+    BOOL m_bHighContrast;
     COLORREF m_crMaterial;
     INT m_cyTaskRow;
     INT m_HoverIndex;
@@ -701,6 +702,7 @@ class CTaskSwitchWnd :
     UINT m_ButtonsPerLine;
     UINT m_RowCount;
     WORD m_ButtonCount;
+    WORD m_AlignedCount;
 
     HIMAGELIST m_ImageList;
 
@@ -743,6 +745,7 @@ public:
         m_TaskItems(NULL),
         m_ActiveTaskItem(NULL),
         m_bMaterial(FALSE),
+        m_bHighContrast(FALSE),
         m_crMaterial(0),
         m_cyTaskRow(0),
         m_HoverIndex(-1),
@@ -751,6 +754,7 @@ public:
         m_ButtonsPerLine(0),
         m_RowCount(0),
         m_ButtonCount(0),
+        m_AlignedCount(0),
         m_ImageList(NULL),
         m_IsGroupingEnabled(FALSE),
         m_IsDestroying(FALSE),
@@ -2191,6 +2195,26 @@ public:
         }
     }
 
+    /* With no theme under High Contrast the buttons still draw icon-only from system colours */
+    BOOL RefreshMaterial()
+    {
+        HIGHCONTRASTW hc = { sizeof(hc) };
+
+        m_bHighContrast = SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(hc), &hc, 0) &&
+                          (hc.dwFlags & HCF_HIGHCONTRASTON);
+        m_bMaterial = ShellGetTaskbarMaterial(&m_crMaterial, &m_cyTaskRow);
+        if (!m_bMaterial && m_bHighContrast)
+        {
+            m_bMaterial = TRUE;
+            m_crMaterial = GetSysColor(COLOR_BTNFACE);
+        }
+        else
+        {
+            m_bHighContrast = FALSE;
+        }
+        return m_bMaterial;
+    }
+
     BOOL IsModernTaskbar()
     {
         return m_bMaterial;
@@ -3559,6 +3583,12 @@ public:
             m_TaskBar.SetImageList(m_ImageList);
         }
 
+        if (m_AlignedCount != m_ButtonCount)
+        {
+            m_AlignedCount = m_ButtonCount;
+            ::PostMessageW(m_Tray->GetHWND(), TWM_TASKBUTTONSCHANGED, 0, 0);
+        }
+
         ApplyTaskRowHeight();
         DWORD ButtonSize = (DWORD)m_TaskBar.SendMessageW(TB_GETBUTTONSIZE, 0, 0);
         m_ButtonSize.cy = HIWORD(ButtonSize);
@@ -3736,7 +3766,7 @@ public:
             m_Theme = OpenThemeData(m_hWnd, L"TaskBand");
         else
             m_Theme = NULL;
-        m_bMaterial = ShellGetTaskbarMaterial(&m_crMaterial, &m_cyTaskRow);
+        RefreshMaterial();
         m_HoverIndex = -1;
         TaskPreview_Hide();
 
@@ -3759,7 +3789,7 @@ public:
             return FALSE;
 
         SetWindowTheme(m_TaskBar.m_hWnd, m_Tray->IsHorizontal() ? L"TaskBand" : L"TaskBandVert", NULL);
-        m_bMaterial = ShellGetTaskbarMaterial(&m_crMaterial, &m_cyTaskRow);
+        RefreshMaterial();
 
         m_ImageList = ImageList_Create(GetSystemMetrics(UseSmallTaskIcons() ? SM_CXSMICON : SM_CXICON),
                                        GetSystemMetrics(UseSmallTaskIcons() ? SM_CYSMICON : SM_CYICON),
@@ -4784,6 +4814,28 @@ public:
             /* The transparent toolbar has already painted the parent backdrop
                before notifying us, including on mouse-move redraws. */
             InflateRect(&rcWell, -ShellScaleForDpi(1), -ShellScaleForDpi(2));
+            if (m_bHighContrast)
+            {
+                HBRUSH hbrText = GetSysColorBrush(COLOR_BTNTEXT);
+
+                for (i = nLayers - 1; i >= 1; i--)
+                {
+                    RECT rcBack = rcWell;
+
+                    OffsetRect(&rcBack, i * nStep, 0);
+                    FrameRect(hdc, &rcBack, hbrText);
+                }
+                if (bFlash || bPressed || bChecked)
+                    FillRect(hdc, &rcWell, GetSysColorBrush(COLOR_HIGHLIGHT));
+                FrameRect(hdc, &rcWell, hbrText);
+                if (bHot)
+                {
+                    InflateRect(&rcWell, -1, -1);
+                    FrameRect(hdc, &rcWell, hbrText);
+                }
+                bFill = TRUE;
+                goto DrawIcon;
+            }
             if (bFlash)        { tint = 30; liftEdge = 66; }
             else if (bPressed) { tint = 6;  liftEdge = 34; }
             else if (bChecked) { tint = bHot ? 24 : 16; liftEdge = bHot ? 54 : 44; }
@@ -4838,6 +4890,7 @@ public:
             DeleteObject(hbrFace);
         }
 
+DrawIcon:
         if (IconIndex >= 0 && m_ImageList)
         {
             INT cx = 0, cy = 0, x, y;
@@ -5270,6 +5323,38 @@ public:
         return Ret;
     }
 
+    /* Width the task buttons take on one row of a horizontal taskbar when cxAvail
+       (wParam) is free, sized as UpdateButtonsSize sizes them */
+    LRESULT OnGetContentWidth(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled)
+    {
+        RECT rcClient;
+        TBMETRICS tbm = { 0 };
+        LONG cxAvail = (LONG)wParam, cxBtn, cxMin, cxMax;
+        UINT uiRows = 1, uiPerLine;
+
+        if (m_ButtonCount == 0 || cxAvail <= 0 || !m_Tray->IsHorizontal() || !GetClientRect(&rcClient))
+            return 0;
+        tbm.cbSize = sizeof(tbm);
+        tbm.dwMask = TBMF_BUTTONSPACING;
+        m_TaskBar.GetMetrics(&tbm);
+        if (m_ButtonSize.cy + tbm.cyButtonSpacing > 0)
+            uiRows = (rcClient.bottom + tbm.cyButtonSpacing) / (m_ButtonSize.cy + tbm.cyButtonSpacing);
+        if (uiRows == 0)
+            uiRows = 1;
+        uiPerLine = (m_ButtonCount + uiRows - 1) / uiRows;
+        cxMin = GetSystemMetrics(SM_CXSIZE) + (2 * GetSystemMetrics(SM_CXEDGE));
+        cxMax = IsModernTaskbar() ? (LONG)ShellScaleForDpi(62) : GetSystemMetrics(SM_CXMINIMIZED);
+        cxBtn = (cxAvail - (LONG)uiPerLine * tbm.cxButtonSpacing) / (LONG)uiPerLine;
+        if (cxBtn < cxMin)
+            cxBtn = cxMin;
+        if (cxBtn > cxMax)
+            cxBtn = cxMax;
+        uiPerLine = cxAvail / (cxBtn + tbm.cxButtonSpacing);
+        if (uiPerLine == 0)
+            uiPerLine = 1;
+        return min((UINT)m_ButtonCount, uiPerLine) * (cxBtn + tbm.cxButtonSpacing);
+    }
+
     LRESULT OnUpdateTaskbarPos(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled)
     {
         SetWindowTheme(m_TaskBar.m_hWnd, m_Tray->IsHorizontal() ? L"TaskBand" : L"TaskBandVert", NULL);
@@ -5499,7 +5584,7 @@ public:
     HRESULT Initialize(IN HWND hWndParent, IN OUT ITrayWindow *tray)
     {
         m_Tray = tray;
-        m_bMaterial = ShellGetTaskbarMaterial(&m_crMaterial, &m_cyTaskRow);
+        RefreshMaterial();
         m_IsGroupingEnabled = g_TaskbarSettings.dwTaskbarGlomLevel != TASKBAR_GLOM_NEVER;
         Create(hWndParent, 0, szRunningApps, WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS | WS_CLIPCHILDREN | WS_TABSTOP);
         if (!m_hWnd)
@@ -5714,6 +5799,7 @@ public:
         MESSAGE_HANDLER(WM_COMMAND, OnCommand)
         MESSAGE_HANDLER(WM_NOTIFY, OnNotify)
         MESSAGE_HANDLER(TSWM_UPDATETASKBARPOS, OnUpdateTaskbarPos)
+        MESSAGE_HANDLER(TSWM_GETCONTENTWIDTH, OnGetContentWidth)
         MESSAGE_HANDLER(TSWM_ACTIVATETASKINDEX, OnActivateTaskIndex)
         MESSAGE_HANDLER(TWM_SETTINGSCHANGED, OnTaskbarSettingsChanged)
         MESSAGE_HANDLER(WM_CONTEXTMENU, OnContextMenu)

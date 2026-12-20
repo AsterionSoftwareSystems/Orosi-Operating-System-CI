@@ -27,6 +27,11 @@
 
 LANGUAGE LANG_ENGLISH, SUBLANG_DEFAULT
 
+#ifdef __REACTOS__
+/* Orosi Forma */
+INDEOLOGO BITMAP "res/INDEOLOGO.bmp"
+#endif
+
 STRINGTABLE
 {
     IDS_NAME        "IYUV codec"

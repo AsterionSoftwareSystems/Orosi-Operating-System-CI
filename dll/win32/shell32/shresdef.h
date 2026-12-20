@@ -73,6 +73,32 @@
 #define IDS_SELECT       22
 #define IDS_OPEN         23
 #define IDS_VIEW_LARGE   24
+/* Group by and the sort direction (Windows 11 menus) */
+#define IDS_GROUPBY           60200
+#define IDS_SORTBY            60201
+#define IDS_GROUP_NONE        60202
+#define IDS_SORT_ASCENDING    60203
+#define IDS_SORT_DESCENDING   60204
+#define IDS_GROUP_TODAY       60205
+#define IDS_GROUP_YESTERDAY   60206
+#define IDS_GROUP_THISWEEK    60207
+#define IDS_GROUP_LASTWEEK    60208
+#define IDS_GROUP_THISMONTH   60209
+#define IDS_GROUP_LASTMONTH   60210
+#define IDS_GROUP_THISYEAR    60211
+#define IDS_GROUP_LONGAGO     60212
+#define IDS_GROUP_UNSPECIFIED 60213
+#define IDS_GROUP_EMPTY       60214
+#define IDS_GROUP_TINY        60215
+#define IDS_GROUP_SMALL       60216
+#define IDS_GROUP_MEDIUM      60217
+#define IDS_GROUP_LARGE       60218
+#define IDS_GROUP_HUGE        60219
+#define IDS_GROUP_GIGANTIC    60220
+#define IDS_GROUP_NUMBERS     60221
+#define IDS_GROUP_SYMBOLS     60222
+/* Choose Details (the More... entry of the Group by and column header menus) */
+#define IDS_CHOOSEDETAILS_MORE 60230
 #define IDS_VIEW_SMALL   25
 #define IDS_VIEW_LIST    26
 #define IDS_VIEW_DETAILS 27
@@ -88,6 +114,8 @@
 #define IDS_SHUTDOWN_REBOOT_DESC    87
 #define IDS_SHUTDOWN_SLEEP_DESC     88
 #define IDS_SHUTDOWN_HIBERNATE_DESC 89
+#define IDS_SHUTDOWN_HELP_TITLE     90
+#define IDS_SHUTDOWN_HELP_INTRO     91
 #define IDS_SHUTDOWN_REBOOT    80
 #define IDS_SHUTDOWN_SLEEP     81
 #define IDS_SHUTDOWN_HIBERNATE 82
@@ -254,6 +282,9 @@
 
 #define IDS_EJECT                339
 #define IDS_DISCONNECT           340
+/* windows.storage: This PC / Network verbs, own string block 23 */
+#define IDS_MAPNETWORKDRIVE      368
+#define IDS_DISCONNECTNETWORKDRIVE 369
 
 #define IDS_OPENFILELOCATION     341
 #define IDS_SENDTO_MENU          343
@@ -268,6 +299,8 @@
 #define IDS_COPYERRORSUBFOLDER   350
 #define IDS_MOVEERROR            351
 #define IDS_COPYERROR            352
+#define IDS_LOCATION_UNAVAILABLE_TITLE 398
+#define IDS_LOCATION_UNAVAILABLE_TEXT  399
 
 /* Shortcut property sheet */
 #define IDS_SHORTCUT_RUN_NORMAL  4167
@@ -629,6 +662,7 @@
 #define IDC_SHORTCUT_ADVANCED               14022
 #define IDC_SHUTDOWN_ACTION                 14100
 #define IDC_SHUTDOWN_DESC                   14101
+#define IDC_SHUTDOWN_BANNER                 14102
 
 /* Control IDs for IDD_SHORTCUT_EXTENDED_PROPERTIES dialog */
 #define IDC_SHORTEX_RUN_DIFFERENT           14000
@@ -671,6 +705,16 @@
 #define IDD_FOLDER_CUSTOMIZE    38
 #define IDD_LINK_PROBLEM 39
 #define IDD_SHUTDOWN     40
+#define IDD_CHOOSE_DETAILS 41
+
+/* Control IDs for IDD_CHOOSE_DETAILS dialog */
+#define IDC_CHOOSEDETAILS_LIST              14001
+#define IDC_CHOOSEDETAILS_MOVEUP            14002
+#define IDC_CHOOSEDETAILS_MOVEDOWN          14003
+#define IDC_CHOOSEDETAILS_SHOW              14004
+#define IDC_CHOOSEDETAILS_HIDE              14005
+#define IDC_CHOOSEDETAILS_WIDTH             14006
+#define IDC_CHOOSEDETAILS_WIDTH_LABEL       14007
 
 /* Control IDs for IDD_FOLDER_CUSTOMIZE dialog */
 #define IDC_FOLDERCUST_COMBOBOX             14001
@@ -691,6 +735,32 @@
 #define IDD_AUTOPLAY1            33
 #define IDD_MIXED_CONTENT1       34
 #define IDD_MIXED_CONTENT2       35
+#define IDD_SECURITY_APPLY_ERROR 1020
+#define IDS_FILE_RIGHT_FULL       9440
+#define IDS_FILE_RIGHT_MODIFY     9441
+#define IDS_FILE_RIGHT_READEXEC   9442
+#define IDS_FILE_RIGHT_LISTFOLDER 9443
+#define IDS_FILE_RIGHT_READ       9444
+#define IDS_FILE_RIGHT_WRITE      9445
+#define IDS_FILE_RIGHT_TRAVERSE   9446
+#define IDS_FILE_RIGHT_LISTDIR    9447
+#define IDS_FILE_RIGHT_READATTR   9448
+#define IDS_FILE_RIGHT_READEA     9449
+#define IDS_FILE_RIGHT_ADDFILE    9450
+#define IDS_FILE_RIGHT_ADDSUBDIR  9451
+#define IDS_FILE_RIGHT_WRITEATTR  9452
+#define IDS_FILE_RIGHT_WRITEEA    9453
+#define IDS_FILE_RIGHT_DELCHILD   9454
+#define IDS_FILE_RIGHT_DELETE     9455
+#define IDS_FILE_RIGHT_READCTL    9456
+#define IDS_FILE_RIGHT_WRITEDAC   9457
+#define IDS_FILE_RIGHT_WRITEOWNER 9458
+#define IDS_FILE_SECURITY_OBJECT  9459
+
+/* Error Applying Security */
+#define IDC_SECERR_ICON                     14200
+#define IDC_SECERR_PATH                     14201
+#define IDC_SECERR_REASON                   14202
 
 /* Icons */
 #define IDI_SHELL_DOCUMENT           1
@@ -968,6 +1038,7 @@
 /* Shell view commands */
 #define FCIDM_SHVIEW_ARRANGE         0x7001
 #define FCIDM_SHVIEW_VIEW            0x7002
+#define FCIDM_SHVIEW_GROUPBY         0x7004
 #define FCIDM_SHVIEW_CREATELINK      0x7010
 #define FCIDM_SHVIEW_DELETE          0x7011
 #define FCIDM_SHVIEW_RENAME          0x7012
@@ -999,6 +1070,11 @@
 #define FCIDM_SHVIEW_EXPLORE 0x7101 /* FIXME */
 #define FCIDM_SHVIEW_OPEN    0x7102 /* FIXME */
 #define FCIDM_SHVIEW_REFRESH 0x7103
+/* desktop background View menu (Windows 11) */
+#define FCIDM_SHVIEW_DESKTOP_LARGEICONS  0x7060
+#define FCIDM_SHVIEW_DESKTOP_MEDIUMICONS 0x7061
+#define FCIDM_SHVIEW_DESKTOP_SMALLICONS  0x7062
+#define FCIDM_SHVIEW_DESKTOP_SHOWICONS   0x7063
 
 #define FCIDM_TB_UPFOLDER   0xA001
 #define FCIDM_TB_NEWFOLDER  0xA002
@@ -1106,3 +1182,4 @@
 #define IDR_APPLICATIONDOCUMENTLISTS 198
 #define IDR_APPLICATIONDESTINATIONS 199
 #define IDR_DESKTOPWALLPAPER    200
+#define IDR_QUICKACCESSPIN      201

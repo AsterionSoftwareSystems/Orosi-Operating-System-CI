@@ -42,15 +42,29 @@ BEGIN
   MENUITEM "&Enable selected task...",217
   MENUITEM "&Disable selected task...",218
   MENUITEM "Select event channel...",219
+ MENUITEM "Filter Current Log...",280
+ MENUITEM "Clear Filter",281
+ MENUITEM "Create Custom View...",282
+ MENUITEM "Import Custom View...",283
+ MENUITEM "Export Custom View...",284
+ MENUITEM "Edit Custom View...",286
+ MENUITEM "Delete Custom View...",285
+ MENUITEM "Open Saved Log...",287
+ MENUITEM "Save All Events As...",288
+ MENUITEM "Clear Log...",289
+ MENUITEM "Log Properties...",290
   MENUITEM "Live event updates",220
   MENUITEM "Import certificate into selected store...",221
   MENUITEM "Export selected certificate...",222
   MENUITEM "Delete selected certificate...",254
   MENUITEM "Export selected certificate as PFX...",255
   MENUITEM "Import PFX into selected store...",256
-  MENUITEM "Create local group...",223
-  MENUITEM "Add group member...",224
-  MENUITEM "Remove group member...",225
+  MENUITEM "&New User...",224
+  MENUITEM "New &Group...",223
+  MENUITEM "Add to Group...",225
+  MENUITEM "Set Pass&word...",297
+  MENUITEM "Delete\tDel",298
+  MENUITEM "Rename\tF2",299
   MENUITEM "Create shared folder...",226
   MENUITEM "Share permissions...",246
   MENUITEM "Stop sharing...",247
@@ -62,6 +76,9 @@ BEGIN
   MENUITEM "Run selected task...",229
   MENUITEM "Stop selected task...",230
   MENUITEM "Edit registry policy...",231
+  MENUITEM "Filter &On",260
+  MENUITEM "Filter Opt&ions...",261
+  MENUITEM "Re-Appl&y Filter",262
   MENUITEM "Mount selected volume in folder...",232
   MENUITEM "Remove folder mount point...",233
   MENUITEM "Initialize selected disk (MBR)...",270
@@ -69,7 +86,12 @@ BEGIN
   MENUITEM "Delete selected partition...",272
   MENUITEM "Format selected volume...",273
   MENUITEM "Change or remove drive letter...",274
-  MENUITEM "Create task from XML file...",250
+  MENUITEM "Create &Basic Task...",263
+  MENUITEM "Create Tas&k...",257
+  MENUITEM "Import Task...",250
+  MENUITEM "E&xport...",258
+  MENUITEM "Display All Runnin&g Tasks",259
+  MENUITEM "Enable All Tasks &History",264
   MENUITEM "Delete selected task...",251
   MENUITEM "Create task folder...",252
   MENUITEM "Delete selected task folder...",253
@@ -152,6 +174,65 @@ BEGIN
  DEFPUSHBUTTON "OK",IDOK,304,209,52,15
  PUSHBUTTON "Cancel",IDCANCEL,362,209,52,15
 END
+11 DIALOGEX 0,0,340,306
+STYLE DS_SETFONT|DS_MODALFRAME|WS_POPUP|WS_CAPTION|WS_SYSMENU
+CAPTION "Filter Current Log"
+FONT 9,"Segoe UI"
+BEGIN
+ LTEXT "&Name:",320,7,9,52,10
+ EDITTEXT 310,60,7,273,13,ES_AUTOHSCROLL
+ LTEXT "&Description:",321,7,27,52,10
+ EDITTEXT 311,60,25,273,13,ES_AUTOHSCROLL
+ LTEXT "&Logged:",-1,7,45,52,10
+ COMBOBOX 300,60,43,120,100,CBS_DROPDOWNLIST|WS_VSCROLL|WS_TABSTOP
+ LTEXT "Event &level:",-1,7,63,52,10
+ AUTOCHECKBOX "Critical",301,60,62,50,10,WS_TABSTOP
+ AUTOCHECKBOX "Error",302,114,62,40,10,WS_TABSTOP
+ AUTOCHECKBOX "Warning",303,158,62,50,10,WS_TABSTOP
+ AUTOCHECKBOX "Information",304,212,62,60,10,WS_TABSTOP
+ AUTOCHECKBOX "Verbose",305,276,62,50,10,WS_TABSTOP
+ LTEXT "Event I&Ds:",-1,7,83,52,10
+ EDITTEXT 306,60,81,273,13,ES_AUTOHSCROLL
+ LTEXT "Enter ID numbers and/or ID ranges separated by commas. To exclude criteria, type a minus sign first. For example 1,3,5-99,-76",-1,60,96,273,20
+ LTEXT "Event so&urces:",-1,7,120,52,10
+ EDITTEXT 307,60,118,273,13,ES_AUTOHSCROLL
+ LTEXT "U&ser:",-1,7,138,52,10
+ EDITTEXT 308,60,136,273,13,ES_AUTOHSCROLL
+ LTEXT "Co&mputer(s):",-1,7,156,52,10
+ EDITTEXT 309,60,154,273,13,ES_AUTOHSCROLL
+ LTEXT "Event lo&gs:",322,7,176,52,10
+ LISTBOX 312,60,174,273,56,LBS_MULTIPLESEL|LBS_NOTIFY|WS_VSCROLL|WS_TABSTOP|WS_BORDER
+ AUTOCHECKBOX "&Edit query manually",314,7,236,110,10,WS_TABSTOP
+ AUTOCHECKBOX "For &all users",315,230,236,100,10,WS_TABSTOP
+ EDITTEXT 313,7,249,326,36,ES_MULTILINE|ES_AUTOVSCROLL|ES_WANTRETURN|WS_VSCROLL|WS_BORDER|WS_DISABLED
+ PUSHBUTTON "C&lear",317,7,288,52,14
+ DEFPUSHBUTTON "OK",IDOK,227,288,52,14
+ PUSHBUTTON "Cancel",IDCANCEL,283,288,50,14
+END
+12 DIALOGEX 0,0,262,246
+STYLE DS_SETFONT|DS_MODALFRAME|WS_POPUP|WS_CAPTION|WS_SYSMENU
+CAPTION "Log Properties"
+FONT 9,"Segoe UI"
+BEGIN
+ LTEXT "Full Name:",-1,7,9,50,10
+ LTEXT "",401,62,9,190,10
+ LTEXT "Log path:",-1,7,23,50,10
+ LTEXT "",402,62,23,190,20
+ LTEXT "Log size:",-1,7,46,50,10
+ LTEXT "",403,62,46,190,20
+ LTEXT "",404,62,68,190,32
+ LTEXT "&Maximum log size (KB):",-1,7,106,90,10
+ EDITTEXT 405,100,104,60,13,ES_AUTOHSCROLL|ES_NUMBER
+ AUTOCHECKBOX "&Enable logging",406,7,122,120,10,WS_TABSTOP
+ GROUPBOX "When maximum event log size is reached:",-1,7,138,248,66
+ AUTORADIOBUTTON "Overwrite events as needed (oldest events first)",407,14,151,236,10,WS_GROUP|WS_TABSTOP
+ AUTORADIOBUTTON "Archive the log when full, do not overwrite events",408,14,166,236,10
+ AUTORADIOBUTTON "Do not overwrite events (Clear logs manually)",409,14,181,236,10
+ PUSHBUTTON "Clea&r Log",410,198,208,57,14
+ DEFPUSHBUTTON "OK",IDOK,89,226,52,14
+ PUSHBUTTON "Cancel",IDCANCEL,146,226,52,14
+ PUSHBUTTON "&Apply",411,203,226,52,14
+END
 7 DIALOGEX 0,0,330,200
 STYLE DS_SETFONT|DS_MODALFRAME|WS_POPUP|WS_CAPTION|WS_SYSMENU
 CAPTION "Choose event channel"
@@ -194,9 +275,13 @@ END
 #include "msconfig.rc"
 #include "devprops.rc"
 #include "svcprops.rc"
+#include "taskdlg.rc"
 #include "shareperm.rc"
-#pragma code_page(65001)
-#include "../upstream/base/applications/msinfo32/resource.h"
-#include "../upstream/base/applications/msinfo32/lang/en-US.rc"
-#include "../upstream/base/applications/msinfo32/lang/ja-JP.rc"
-#include "../upstream/base/applications/msinfo32/lang/zh-CN.rc"
+#include "diskmgmt.rc"
+#include "gpedit.rc"
+#include "secpol.rc"
+#include "lusrmgr.rc"
+#include "perfmon.rc"
+#include "fsmgmt.rc"
+#include "compmgmt.rc"
+#include "certmgr.rc"

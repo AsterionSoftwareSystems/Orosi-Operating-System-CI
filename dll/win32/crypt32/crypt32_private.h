@@ -348,6 +348,18 @@ WINECRYPT_CERTSTORE *CRYPT_CollectionOpenStore(HCRYPTPROV hCryptProv,
  DWORD dwFlags, const void *pvPara);
 WINECRYPT_CERTSTORE *CRYPT_ProvCreateStore(DWORD dwFlags,
  WINECRYPT_CERTSTORE *memStore, const CERT_STORE_PROV_INFO *pProvInfo);
+/* A property of a context changed: the provider store that holds the context
+ * (through any collection link) is told, so a persistent store writes it.
+ * contextType is CERT_STORE_CERTIFICATE_CONTEXT, CERT_STORE_CRL_CONTEXT or
+ * CERT_STORE_CTL_CONTEXT.
+ */
+BOOL CRYPT_ContextPropertyWritable(context_t *context, DWORD contextType,
+ DWORD dwPropId);
+void CRYPT_ContextPropertyChanged(context_t *context, DWORD contextType,
+ DWORD dwPropId, DWORD dwFlags, const void *pvData);
+BOOL CRYPT_ProvStoreContextPropertyChanged(WINECRYPT_CERTSTORE *store,
+ DWORD contextType, const void *context, DWORD dwPropId, DWORD dwFlags,
+ const void *pvData);
 WINECRYPT_CERTSTORE *CRYPT_ProvOpenStore(LPCSTR lpszStoreProvider,
  DWORD dwEncodingType, HCRYPTPROV hCryptProv, DWORD dwFlags,
  const void *pvPara);

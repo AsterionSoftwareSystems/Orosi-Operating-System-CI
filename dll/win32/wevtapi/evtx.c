@@ -86,27 +86,32 @@ void evtx_free_log(struct evtx_log *log)
     {
         EvtxFree(log->records[i]);
         EvtxFree(log->channels[i]);
+        EvtxFree(log->xmls[i]);
     }
     heap_free(log->records);
     heap_free(log->channels);
+    heap_free(log->xmls);
     heap_free(log);
 }
 
-static BOOL add_loaded(struct evtx_log *log, EVENTLOGRECORD *r, WCHAR *channel)
+static BOOL add_loaded(struct evtx_log *log, EVENTLOGRECORD *r, WCHAR *channel, WCHAR *xml)
 {
     if (log->count == log->capacity)
     {
         DWORD cap = log->capacity ? log->capacity * 2 : 64;
         EVENTLOGRECORD **records = heap_realloc(log->records, cap * sizeof(*records));
-        WCHAR **channels;
+        WCHAR **channels, **xmls;
         if (!records) return FALSE;
         log->records = records;
         if (!(channels = heap_realloc(log->channels, cap * sizeof(*channels)))) return FALSE;
         log->channels = channels;
+        if (!(xmls = heap_realloc(log->xmls, cap * sizeof(*xmls)))) return FALSE;
+        log->xmls = xmls;
         log->capacity = cap;
     }
     log->records[log->count] = r;
     log->channels[log->count] = channel;
+    log->xmls[log->count] = xml;
     log->count++;
     return TRUE;
 }
@@ -115,6 +120,7 @@ struct loaded
 {
     EVENTLOGRECORD *record;
     WCHAR *channel;
+    WCHAR *xml;
 };
 
 static int compare_loaded(const void *a, const void *b)
@@ -134,12 +140,14 @@ static BOOL sort_loaded(struct evtx_log *log)
     {
         all[i].record = log->records[i];
         all[i].channel = log->channels[i];
+        all[i].xml = log->xmls[i];
     }
     qsort(all, log->count, sizeof(*all), compare_loaded);
     for (i = 0; i < log->count; i++)
     {
         log->records[i] = all[i].record;
         log->channels[i] = all[i].channel;
+        log->xmls[i] = all[i].xml;
     }
     heap_free(all);
     return TRUE;
@@ -158,8 +166,12 @@ BOOL evtx_is_file(const WCHAR *path)
     return ok;
 }
 
+/* Stored XML kept per open file; past it, records render from their classic form instead */
+#define EVTX_XML_BUDGET ((SIZE_T)64 * 1024 * 1024)
+
 struct evtx_log *evtx_open(const WCHAR *path)
 {
+    SIZE_T xml_bytes = 0;
     struct evtx_log *log;
     LARGE_INTEGER size;
     HANDLE file;
@@ -193,18 +205,26 @@ struct evtx_log *evtx_open(const WCHAR *path)
         if (!intact) WARN("chunk at %I64u: checksum mismatch, records up to %lu kept\n", pos, end);
         for (off = EVTX_CHUNK_DATA_START; EvtxChunkNextRecord(buf, end, &off, &rsize, &id, &written); off += rsize)
         {
-            WCHAR *channel;
-            EVENTLOGRECORD *r = EvtxDecodeRecord(buf, end, off, &channel);
+            WCHAR *channel, *xml;
+            EVENTLOGRECORD *r = EvtxDecodeRecordXml(buf, end, off, &channel, &xml);
             if (!r)
             {
                 WARN("record %I64u: malformed Binary XML\n", id);
                 continue;
             }
+            if (xml && xml_bytes + (lstrlenW(xml) + 1) * sizeof(WCHAR) > EVTX_XML_BUDGET)
+            {
+                EvtxFree(xml);
+                xml = NULL;
+            }
+            else if (xml)
+                xml_bytes += (lstrlenW(xml) + 1) * sizeof(WCHAR);
             if (log->count && r->RecordNumber < log->records[log->count - 1]->RecordNumber) sorted = FALSE;
-            if (!add_loaded(log, r, channel))
+            if (!add_loaded(log, r, channel, xml))
             {
                 EvtxFree(r);
                 EvtxFree(channel);
+                EvtxFree(xml);
                 err = ERROR_OUTOFMEMORY;
                 goto done;
             }

@@ -521,10 +521,12 @@ static void find_key(HKEY hkey, WCHAR *path, BOOL recurse, struct find_spec *spe
 static int run_find(HKEY root, WCHAR *path, WCHAR *key_name, BOOL recurse, struct find_spec *spec)
 {
     HKEY hkey;
+    LONG rc;
 
-    if (RegOpenKeyExW(root, path, 0, KEY_READ|sam, &hkey))
+    if ((rc = RegOpenKeyExW(root, path, 0, KEY_READ|sam, &hkey)))
     {
-        output_message(STRING_KEY_NONEXIST);
+        if (!output_open_error(rc))
+            output_message(STRING_KEY_NONEXIST);
         return 1;
     }
 
@@ -540,11 +542,13 @@ static int run_query(HKEY root, WCHAR *path, WCHAR *key_name, WCHAR *value_name,
                      BOOL value_empty, BOOL recurse)
 {
     HKEY hkey;
+    LONG rc;
     int ret;
 
-    if (RegOpenKeyExW(root, path, 0, KEY_READ|sam, &hkey))
+    if ((rc = RegOpenKeyExW(root, path, 0, KEY_READ|sam, &hkey)))
     {
-        output_message(STRING_KEY_NONEXIST);
+        if (!output_open_error(rc))
+            output_message(STRING_KEY_NONEXIST);
         return 1;
     }
 

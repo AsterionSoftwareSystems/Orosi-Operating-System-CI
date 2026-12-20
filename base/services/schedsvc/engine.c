@@ -2243,6 +2243,7 @@ static HRESULT launch_action(struct instance *inst)
     CloseHandle(pi.hThread);
     inst->process = pi.hProcess;
     inst->pid = pi.dwProcessId;
+    event_action_started(inst->path, &inst->guid, a->command, inst->pid);
     if (!RegisterWaitForSingleObject(&inst->wait, pi.hProcess, process_exit_callback, NULL, INFINITE,
                                      WT_EXECUTEONLYONCE))
         inst->wait = NULL;
@@ -2354,7 +2355,12 @@ static HRESULT start_instance(struct task *task, DWORD n_args, const WCHAR **arg
     else
         hr = get_run_token(inst, session, force_session, &inst->token, &inst->interactive);
 
-    if (SUCCEEDED(hr)) hr = launch_action(inst);
+    if (SUCCEEDED(hr))
+    {
+        event_task_triggered(inst->path, &inst->guid, guid != NULL, inst->token);
+        event_task_started(inst->path, &inst->guid, inst->token, FALSE);
+        hr = launch_action(inst);
+    }
 
     if (FAILED(hr))
     {
@@ -2432,6 +2438,7 @@ static void process_instances(ULONGLONG now)
         if (WaitForSingleObject(inst->process, 0) != WAIT_OBJECT_0) continue;
 
         if (!GetExitCodeProcess(inst->process, &code)) code = GetLastError();
+        event_action_completed(inst->path, &inst->guid, inst->def->actions[inst->action].command, code);
         if (inst->wait)
         {
             UnregisterWait(inst->wait);
@@ -2449,6 +2456,7 @@ static void process_instances(ULONGLONG now)
         }
 
         TRACE("%s: finished, result %#lx\n", debugstr_w(inst->path), code);
+        event_task_started(inst->path, &inst->guid, inst->token, TRUE);
         state_write_run(inst->path, NO_TIME, inst->stopping ? (DWORD)SCHED_S_TASK_TERMINATED : code);
         state_history(inst->path, inst->start, now, inst->stopping ? (DWORD)SCHED_S_TASK_TERMINATED : code);
 

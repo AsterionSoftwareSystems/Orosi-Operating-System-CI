@@ -57,7 +57,7 @@ void BlankArgument(int argc, WCHAR* argv[])
 
 LPWSTR WhoamiGetUser(EXTENDED_NAME_FORMAT NameFormat)
 {
-    LPWSTR UsrBuf = HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, MAX_PATH);
+    LPWSTR UsrBuf = HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, MAX_PATH * sizeof(WCHAR));
     ULONG UsrSiz = MAX_PATH;
 
     if (UsrBuf == NULL)
@@ -247,6 +247,11 @@ void WhoamiPrintTable(WhoamiTable *pTable)
     else if (PrintFormat != csv) // So, == table
     {
         ColLength = HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(UINT) * pTable->Cols);
+        if (ColLength == NULL)
+        {
+            ConPuts(StdErr, L"ERROR: Not enough memory for the table layout.\n");
+            exit(1);
+        }
 
         for (j = 0; j < pTable->Cols; j++)
         {
@@ -630,6 +635,11 @@ int WhoamiPriv(void)
                                    &PrivNameSize);
 
         PrivName = HeapAlloc(GetProcessHeap(), 0, ++PrivNameSize * sizeof(WCHAR));
+        if (PrivName == NULL)
+        {
+            ConPuts(StdErr, L"ERROR: not enough memory for the privilege name.\n");
+            exit(1);
+        }
 
         LookupPrivilegeNameW(NULL,
                              &pPrivInfo->Privileges[dwIndex].Luid,
@@ -645,6 +655,11 @@ int WhoamiPriv(void)
         LookupPrivilegeDisplayNameW(NULL, PrivName, NULL, &DispNameSize, &dwResult);
 
         DispName = HeapAlloc(GetProcessHeap(), 0, ++DispNameSize * sizeof(WCHAR));
+        if (DispName == NULL)
+        {
+            ConPuts(StdErr, L"ERROR: not enough memory for the privilege display name.\n");
+            exit(1);
+        }
 
         ret = LookupPrivilegeDisplayNameW(NULL, PrivName, DispName, &DispNameSize, &dwResult);
 

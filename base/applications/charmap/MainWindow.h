@@ -38,6 +38,7 @@ private:
     DWORD appearance=0;
     bool ready=false, dark=false, rebuilding=false, pendingSearch=false;
     int cmdShow=SW_SHOWNORMAL;
+    int hot=-1;
     HWND item(int id) const { return ::GetDlgItem(m_hWnd,id); }
     LRESULT send(int id, UINT msg, WPARAM w=0, LPARAM l=0) const { return ::SendMessageW(item(id),msg,w,l); }
     std::wstring value(int id) const;
@@ -59,5 +60,8 @@ private:
     bool changeCollection(int kind,UINT32 cp,bool add);
     void help();
     int selected() const;
+    LRESULT customDraw(LPNMLVCUSTOMDRAW cd);
+    void track(int item);
+    static LRESULT CALLBACK gridProc(HWND,UINT,WPARAM,LPARAM,UINT_PTR,DWORD_PTR);
     LRESULT dispatch(UINT,WPARAM,LPARAM,BOOL&);
 };

@@ -44,6 +44,9 @@ IDI_PILL_ROT_CW ICON "res/pill/aur.viewer.rotate-cw.ico"
 IDI_PILL_DELETE ICON "res/pill/aur.viewer.delete.ico"
 IDI_PILL_ACTUAL ICON "res/pill/aur.viewer.actual.ico"
 
+/* Orosi Forma: drag cursor while panning a zoomed picture */
+IDC_HANDDRAG CURSOR "res/handdrag.cur"
+
 
 
 

@@ -1,7 +1,7 @@
 /*
- * PROJECT:     LiberNT DirectX Diagnostic Tool
+ * PROJECT:     Orosi DirectX Diagnostic Tool
  * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
- * PURPOSE:     Rotating LiberNT mark drawn by the Direct3D tests
+ * PURPOSE:     Rotating 3D Orosi logo drawn by the Direct3D tests
  * COPYRIGHT:   Copyright 2026 Ahmed ARIF <arif.ing@outlook.com>
  */
 
@@ -11,37 +11,50 @@
 
 #include "d3dmark.h"
 
-#define MARK_POLYGONS 2
-#define MARK_CORNERS 6
-#define MARK_INNER_CORNER 2
-#define MARK_WALLS (MARK_POLYGONS * MARK_CORNERS)
-#define MARK_CENTER_X 203.5f
-#define MARK_CENTER_Y 178.0f
-#define MARK_STROKE 88.0f
-#define MARK_SCALE (2.2f / 407.0f)
-#define MARK_CAMERA_DISTANCE 4.0f
+#ifndef C_ASSERT
+#define C_ASSERT(e) typedef char __C_ASSERT__[(e) ? 1 : -1]
+#endif
+
+/*
+ * The badge is the Orosi logo of the Start button, extruded: the arch frame and
+ * three stacked wave layers. The outlines and the gradient colours come from
+ * media/graphics/start-button/default.png (d3dmark_orosi.inc holds the mesh
+ * built from it: points with the colour of the logo at that place, triangles
+ * of the faces, and the outlines the side walls follow). The tests run with the
+ * depth buffer off and without culling, so the triangles are drawn back to front.
+ */
+
+#define MARK_TRIANGLES (D3DTEST_MARK_VERTEX_COUNT / 3)
+#define MARK_SCALE (2.2f / 471.0f)
+#define MARK_CAMERA_DISTANCE 4.6f
+#define MARK_WALL_MIN_DEPTH 0.09f
 #define MARK_AMBIENT 0.55f
 #define MARK_DIFFUSE 0.45f
 
 typedef struct
 {
-    FLOAT x;
-    FLOAT y;
-} MARK_POINT;
+    SHORT x;
+    SHORT y;
+    BYTE r;
+    BYTE g;
+    BYTE b;
+    signed char nx; /* outward normal of the outline at this point, in hundredths, zero inside the face */
+    signed char ny;
+} OROSI_POINT;
 
 typedef struct
 {
-    FLOAT x;
-    FLOAT y;
-    FLOAT z;
-} MARK_VECTOR;
+    const OROSI_POINT *Points;
+    const UINT16 *Triangles; /* three point indices each */
+    const UINT16 *Loops;     /* the outlines: a length, then that many point indices; a zero ends the list */
+    UINT TriangleCount;
+    FLOAT HalfDepth;
+} OROSI_PART;
 
-typedef struct
-{
-    MARK_POINT Start;
-    MARK_POINT End;
-    MARK_POINT Normal;
-} MARK_WALL;
+#include "d3dmark_orosi.inc"
+
+/* Faces, both sides, plus a quad of two triangles for every outline edge, must fit the vertex budget */
+C_ASSERT(OROSI_TRIANGLE_TOTAL <= MARK_TRIANGLES);
 
 typedef struct
 {
@@ -52,28 +65,16 @@ typedef struct
     FLOAT CenterX;
     FLOAT CenterY;
     FLOAT Focal;
-    PD3DTEST_VERTEX Vertices;
-    UINT Count;
 } MARK_FRAME;
 
-/* The two strokes of media/graphics/branding/libernt-mark.svg; the inner corner of each comes third */
-static const MARK_POINT MarkOutline[MARK_POLYGONS][MARK_CORNERS] =
+typedef struct
 {
-    {{0.0f, 60.0f}, {88.0f, 60.0f}, {88.0f, 268.0f}, {299.0f, 268.0f}, {299.0f, 356.0f}, {0.0f, 356.0f}},
-    {{407.0f, 296.0f}, {319.0f, 296.0f}, {319.0f, 89.0f}, {108.0f, 89.0f}, {108.0f, 0.0f}, {407.0f, 0.0f}},
-};
+    FLOAT x;
+    FLOAT y;
+    FLOAT z;
+} MARK_VECTOR;
 
 static const MARK_VECTOR MarkLight = {-0.2491f, 0.4983f, -0.8305f};
-static const BYTE MarkColor[3] = {0x01, 0x61, 0xB6};
-
-static MARK_POINT MarkCorner(UINT Polygon, UINT Corner)
-{
-    MARK_POINT Point;
-
-    Point.x = (MarkOutline[Polygon][Corner % MARK_CORNERS].x - MARK_CENTER_X) * MARK_SCALE;
-    Point.y = (MARK_CENTER_Y - MarkOutline[Polygon][Corner % MARK_CORNERS].y) * MARK_SCALE;
-    return Point;
-}
 
 static MARK_VECTOR MarkRotate(const MARK_FRAME *Frame, FLOAT x, FLOAT y, FLOAT z)
 {
@@ -86,171 +87,136 @@ static MARK_VECTOR MarkRotate(const MARK_FRAME *Frame, FLOAT x, FLOAT y, FLOAT z
     return Result;
 }
 
-static DWORD MarkShade(const MARK_FRAME *Frame, FLOAT x, FLOAT y, FLOAT z)
+static DWORD MarkShade(const MARK_FRAME *Frame, FLOAT nx, FLOAT ny, FLOAT nz, const OROSI_POINT *Point)
 {
-    MARK_VECTOR Normal = MarkRotate(Frame, x, y, z);
+    MARK_VECTOR Normal = MarkRotate(Frame, nx, ny, nz);
     FLOAT Lit = Normal.x * MarkLight.x + Normal.y * MarkLight.y + Normal.z * MarkLight.z;
     FLOAT Intensity = (MARK_AMBIENT + MARK_DIFFUSE * Lit) / (MARK_AMBIENT - MARK_DIFFUSE * MarkLight.z);
-    DWORD Color = 0xff000000;
+    FLOAT Channel[3];
+    DWORD Result = 0xff000000;
     UINT i;
 
+    if (Intensity < 0.3f)
+        Intensity = 0.3f;
+    Channel[0] = Point->r * Intensity + 0.5f;
+    Channel[1] = Point->g * Intensity + 0.5f;
+    Channel[2] = Point->b * Intensity + 0.5f;
     for (i = 0; i < 3; ++i)
-    {
-        FLOAT Channel = MarkColor[i] * Intensity + 0.5f;
-
-        Color |= (DWORD)(Channel > 255.0f ? 255.0f : Channel) << (16 - 8 * i);
-    }
-    return Color;
+        Result |= (DWORD)(Channel[i] > 255.0f ? 255.0f : Channel[i]) << (16 - 8 * i);
+    return Result;
 }
 
-static VOID MarkEmit(MARK_FRAME *Frame, MARK_POINT Point, FLOAT z, DWORD Color)
+typedef struct
 {
-    PD3DTEST_VERTEX Vertex = &Frame->Vertices[Frame->Count++];
-    MARK_VECTOR View = MarkRotate(Frame, Point.x, Point.y, z);
+    const MARK_FRAME *Frame;
+    PD3DTEST_VERTEX Out;
+    FLOAT *Depth;
+    UINT Triangles;
+    BOOL Sheet;
+} MARK_STAGE;
+
+static VOID MarkVertex(MARK_STAGE *Stage, UINT Slot, const OROSI_POINT *Point, FLOAT z, FLOAT nx, FLOAT ny, FLOAT nz,
+                       FLOAT *DepthSum)
+{
+    const MARK_FRAME *Frame = Stage->Frame;
+    PD3DTEST_VERTEX Vertex = &Stage->Out[Stage->Triangles * 3 + Slot];
+    MARK_VECTOR View = MarkRotate(Frame, (FLOAT)Point->x * MARK_SCALE, -(FLOAT)Point->y * MARK_SCALE, z);
     FLOAT Depth = View.z + MARK_CAMERA_DISTANCE;
 
     Vertex->x = Frame->CenterX + View.x * Frame->Focal / Depth;
     Vertex->y = Frame->CenterY - View.y * Frame->Focal / Depth;
     Vertex->z = (Depth - 2.0f) * 0.25f;
     Vertex->rhw = 1.0f / Depth;
-    Vertex->color = Color;
+    Vertex->color = MarkShade(Frame, nx, ny, nz, Point);
+    *DepthSum += Depth;
 }
 
-static FLOAT MarkCross(MARK_POINT Origin, MARK_POINT A, MARK_POINT B)
+static VOID MarkTriangle(MARK_STAGE *Stage, const OROSI_POINT *P0, FLOAT Z0, FLOAT N0x, FLOAT N0y, FLOAT N0z,
+                         const OROSI_POINT *P1, FLOAT Z1, FLOAT N1x, FLOAT N1y, FLOAT N1z,
+                         const OROSI_POINT *P2, FLOAT Z2, FLOAT N2x, FLOAT N2y, FLOAT N2z)
 {
-    return (A.x - Origin.x) * (B.y - Origin.y) - (A.y - Origin.y) * (B.x - Origin.x);
+    FLOAT Sum = 0.0f;
+
+    if (Stage->Triangles >= MARK_TRIANGLES)
+        return;
+    MarkVertex(Stage, 0, P0, Z0, N0x, N0y, N0z, &Sum);
+    MarkVertex(Stage, 1, P1, Z1, N1x, N1y, N1z, &Sum);
+    MarkVertex(Stage, 2, P2, Z2, N2x, N2y, N2z, &Sum);
+    Stage->Depth[Stage->Triangles++] = Sum;
 }
 
-static BOOL MarkSeesWithin(const MARK_WALL *Wall, MARK_POINT Eye, MARK_POINT Point)
+/*
+ * The faces of one wave layer lie in one plane and the layers are parallel, so the layers
+ * are painted in the order of their planes; sorting every triangle by its own corners mixed
+ * the layers into a saw tooth when the mark was turned.
+ */
+static VOID MarkSheetDepth(MARK_STAGE *Stage, FLOAT z)
 {
-    return MarkCross(Eye, Wall->Start, Point) > 0.0f && MarkCross(Eye, Point, Wall->End) > 0.0f;
-}
+    MARK_VECTOR Plane;
 
-static BOOL MarkWallsOverlap(const MARK_WALL *A, const MARK_WALL *B, MARK_POINT Eye)
-{
-    MARK_POINT MiddleA = {(A->Start.x + A->End.x) * 0.5f, (A->Start.y + A->End.y) * 0.5f};
-    MARK_POINT MiddleB = {(B->Start.x + B->End.x) * 0.5f, (B->Start.y + B->End.y) * 0.5f};
-
-    return MarkSeesWithin(A, Eye, B->Start) || MarkSeesWithin(A, Eye, B->End) || MarkSeesWithin(A, Eye, MiddleB) ||
-           MarkSeesWithin(B, Eye, A->Start) || MarkSeesWithin(B, Eye, A->End) || MarkSeesWithin(B, Eye, MiddleA);
-}
-
-static FLOAT MarkSide(const MARK_WALL *Wall, MARK_POINT Point)
-{
-    return Wall->Normal.x * (Point.x - Wall->Start.x) + Wall->Normal.y * (Point.y - Wall->Start.y);
-}
-
-static BOOL MarkWallInFront(const MARK_WALL *Front, const MARK_WALL *Back)
-{
-    FLOAT Start = MarkSide(Back, Front->Start);
-    FLOAT End = MarkSide(Back, Front->End);
-
-    if (Start >= 0.0f && End >= 0.0f)
-        return TRUE;
-    if (Start <= 0.0f && End <= 0.0f)
-        return FALSE;
-    return MarkSide(Front, Back->Start) <= 0.0f && MarkSide(Front, Back->End) <= 0.0f;
-}
-
-static UINT MarkVisibleWalls(MARK_WALL *Walls, MARK_POINT Eye)
-{
-    UINT Polygon, Corner, Count = 0;
-
-    for (Polygon = 0; Polygon < MARK_POLYGONS; ++Polygon)
+    if (Stage->Sheet && Stage->Triangles)
     {
-        FLOAT Area = 0.0f;
-
-        for (Corner = 0; Corner < MARK_CORNERS; ++Corner)
-            Area += MarkCross(MarkCorner(Polygon, 0), MarkCorner(Polygon, Corner), MarkCorner(Polygon, Corner + 1));
-
-        for (Corner = 0; Corner < MARK_CORNERS; ++Corner)
-        {
-            MARK_WALL *Wall = &Walls[Count];
-            MARK_POINT Start = MarkCorner(Polygon, Corner);
-            MARK_POINT End = MarkCorner(Polygon, Corner + 1);
-            FLOAT Length = (FLOAT)sqrt((End.x - Start.x) * (End.x - Start.x) + (End.y - Start.y) * (End.y - Start.y));
-            FLOAT Outward = Area > 0.0f ? 1.0f / Length : -1.0f / Length;
-
-            Wall->Normal.x = (End.y - Start.y) * Outward;
-            Wall->Normal.y = (Start.x - End.x) * Outward;
-            Wall->Start = Start;
-            if (MarkSide(Wall, Eye) <= 0.0f)
-                continue;
-            if (MarkCross(Eye, Start, End) > 0.0f)
-            {
-                Wall->End = End;
-            }
-            else
-            {
-                Wall->Start = End;
-                Wall->End = Start;
-            }
-            ++Count;
-        }
-    }
-    return Count;
-}
-
-static VOID MarkEmitWalls(MARK_FRAME *Frame, MARK_POINT Eye)
-{
-    MARK_WALL Walls[MARK_WALLS];
-    UINT Hidden[MARK_WALLS] = {0};
-    UINT Count, Drawn = 0, Step, i, j;
-    FLOAT HalfDepth = MARK_STROKE * MARK_SCALE * 0.5f;
-
-    Count = MarkVisibleWalls(Walls, Eye);
-    for (i = 0; i < Count; ++i)
-    {
-        for (j = i + 1; j < Count; ++j)
-        {
-            if (!MarkWallsOverlap(&Walls[i], &Walls[j], Eye))
-                continue;
-            if (MarkWallInFront(&Walls[j], &Walls[i]))
-                Hidden[j] |= 1u << i;
-            else
-                Hidden[i] |= 1u << j;
-        }
-    }
-
-    for (Step = 0; Step < Count; ++Step)
-    {
-        UINT Next = Count;
-        DWORD Color;
-
-        for (i = 0; i < Count && Next == Count; ++i)
-        {
-            if (!(Drawn & (1u << i)) && !(Hidden[i] & ~Drawn))
-                Next = i;
-        }
-        for (i = 0; i < Count && Next == Count; ++i)
-        {
-            if (!(Drawn & (1u << i)))
-                Next = i;
-        }
-        Drawn |= 1u << Next;
-
-        Color = MarkShade(Frame, Walls[Next].Normal.x, Walls[Next].Normal.y, 0.0f);
-        MarkEmit(Frame, Walls[Next].Start, -HalfDepth, Color);
-        MarkEmit(Frame, Walls[Next].End, -HalfDepth, Color);
-        MarkEmit(Frame, Walls[Next].End, HalfDepth, Color);
-        MarkEmit(Frame, Walls[Next].Start, -HalfDepth, Color);
-        MarkEmit(Frame, Walls[Next].End, HalfDepth, Color);
-        MarkEmit(Frame, Walls[Next].Start, HalfDepth, Color);
+        Plane = MarkRotate(Stage->Frame, 0.0f, 0.0f, z);
+        Stage->Depth[Stage->Triangles - 1] = 3.0f * (Plane.z + MARK_CAMERA_DISTANCE);
     }
 }
 
-static VOID MarkEmitFace(MARK_FRAME *Frame, FLOAT z)
+static VOID MarkAddPart(MARK_STAGE *Stage, const OROSI_PART *Part)
 {
-    DWORD Color = MarkShade(Frame, 0.0f, 0.0f, z < 0.0f ? -1.0f : 1.0f);
-    UINT Polygon, Corner;
+    const UINT16 *Loop;
+    UINT i;
 
-    for (Polygon = 0; Polygon < MARK_POLYGONS; ++Polygon)
+    Stage->Sheet = Part->HalfDepth < MARK_WALL_MIN_DEPTH;
+    for (i = 0; i < Part->TriangleCount; ++i)
     {
-        for (Corner = MARK_INNER_CORNER + 1; Corner < MARK_INNER_CORNER + MARK_CORNERS - 1; ++Corner)
+        const OROSI_POINT *P0 = &Part->Points[Part->Triangles[i * 3]];
+        const OROSI_POINT *P1 = &Part->Points[Part->Triangles[i * 3 + 1]];
+        const OROSI_POINT *P2 = &Part->Points[Part->Triangles[i * 3 + 2]];
+
+        MarkTriangle(Stage, P0, Part->HalfDepth, 0, 0, 1, P1, Part->HalfDepth, 0, 0, 1, P2, Part->HalfDepth, 0, 0, 1);
+        MarkSheetDepth(Stage, Part->HalfDepth);
+        MarkTriangle(Stage, P0, -Part->HalfDepth, 0, 0, -1, P1, -Part->HalfDepth, 0, 0, -1, P2, -Part->HalfDepth, 0, 0, -1);
+        MarkSheetDepth(Stage, -Part->HalfDepth);
+    }
+
+    /*
+     * The side walls follow the outlines of the face; the normals of the points smooth them.
+     * Only the frame has walls: the wave layers are thin sheets, and the zig-zag walls of
+     * their raster outlines poked dark spikes through the layers in front of them.
+     */
+    if (Part->HalfDepth < MARK_WALL_MIN_DEPTH)
+        return;
+    for (Loop = Part->Loops; *Loop; Loop += *Loop + 1)
+    {
+        UINT Count = *Loop, k;
+
+        for (k = 0; k < Count; ++k)
         {
-            MarkEmit(Frame, MarkCorner(Polygon, MARK_INNER_CORNER), z, Color);
-            MarkEmit(Frame, MarkCorner(Polygon, Corner), z, Color);
-            MarkEmit(Frame, MarkCorner(Polygon, Corner + 1), z, Color);
+            const OROSI_POINT *A = &Part->Points[Loop[1 + k]];
+            const OROSI_POINT *B = &Part->Points[Loop[1 + (k + 1) % Count]];
+            FLOAT Ax = A->nx / 100.0f, Ay = -A->ny / 100.0f, Bx = B->nx / 100.0f, By = -B->ny / 100.0f;
+            FLOAT h = Part->HalfDepth;
+
+            MarkTriangle(Stage, A, -h, Ax, Ay, 0, B, -h, Bx, By, 0, B, h, Bx, By, 0);
+            MarkTriangle(Stage, A, -h, Ax, Ay, 0, B, h, Bx, By, 0, A, h, Ax, Ay, 0);
+        }
+    }
+}
+
+/* Back to front: the farthest triangle first */
+static VOID MarkSort(UINT16 *Order, const FLOAT *Depth, UINT Count)
+{
+    UINT Gap, i, j;
+
+    for (Gap = Count / 2; Gap > 0; Gap /= 2)
+    {
+        for (i = Gap; i < Count; ++i)
+        {
+            UINT16 Current = Order[i];
+
+            for (j = i; j >= Gap && Depth[Order[j - Gap]] < Depth[Current]; j -= Gap)
+                Order[j] = Order[j - Gap];
+            Order[j] = Current;
         }
     }
 }
@@ -258,9 +224,11 @@ static VOID MarkEmitFace(MARK_FRAME *Frame, FLOAT z)
 UINT D3DTestBuildMark(PD3DTEST_VERTEX Vertices, DWORD Elapsed, UINT Width, UINT Height)
 {
     MARK_FRAME Frame;
-    MARK_POINT Eye;
-    FLOAT Angle, EyeDepth;
-    FLOAT HalfDepth = MARK_STROKE * MARK_SCALE * 0.5f;
+    MARK_STAGE Stage;
+    FLOAT Depth[MARK_TRIANGLES];
+    UINT16 Order[MARK_TRIANGLES];
+    FLOAT Angle;
+    UINT i, j;
 
     Angle = (FLOAT)Elapsed * 0.0015f;
     Frame.CosX = (FLOAT)cos(Angle * 0.7f);
@@ -270,19 +238,25 @@ UINT D3DTestBuildMark(PD3DTEST_VERTEX Vertices, DWORD Elapsed, UINT Width, UINT 
     Frame.CenterX = (FLOAT)Width * 0.5f;
     Frame.CenterY = (FLOAT)Height * 0.5f;
     Frame.Focal = (FLOAT)(Width < Height ? Width : Height) * 1.2f;
-    Frame.Vertices = Vertices;
-    Frame.Count = 0;
 
-    Eye.x = MARK_CAMERA_DISTANCE * Frame.CosX * Frame.SinY;
-    Eye.y = -MARK_CAMERA_DISTANCE * Frame.SinX;
-    EyeDepth = -MARK_CAMERA_DISTANCE * Frame.CosX * Frame.CosY;
+    /* The part of the buffer the statistics fill afterwards holds the triangles until they are sorted */
+    Stage.Frame = &Frame;
+    Stage.Out = Vertices + D3DTEST_MARK_VERTEX_COUNT;
+    Stage.Depth = Depth;
+    Stage.Triangles = 0;
+    Stage.Sheet = FALSE;
+    for (i = 0; i < sizeof(OrosiParts) / sizeof(OrosiParts[0]); ++i)
+        MarkAddPart(&Stage, &OrosiParts[i]);
 
-    MarkEmitWalls(&Frame, Eye);
-    if (EyeDepth < -HalfDepth)
-        MarkEmitFace(&Frame, -HalfDepth);
-    else if (EyeDepth > HalfDepth)
-        MarkEmitFace(&Frame, HalfDepth);
-    return Frame.Count;
+    for (i = 0; i < Stage.Triangles; ++i)
+        Order[i] = (UINT16)i;
+    MarkSort(Order, Depth, Stage.Triangles);
+    for (i = 0; i < Stage.Triangles; ++i)
+    {
+        for (j = 0; j < 3; ++j)
+            Vertices[i * 3 + j] = Stage.Out[Order[i] * 3 + j];
+    }
+    return Stage.Triangles * 3;
 }
 
 VOID D3DTestToClipSpace(PD3DTEST_CLIP_VERTEX Output, const D3DTEST_VERTEX *Input, UINT Count, UINT Width, UINT Height)

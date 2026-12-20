@@ -7,11 +7,9 @@ BEGIN
     MENUITEM "&List", FCIDM_SHVIEW_LISTVIEW
     MENUITEM "&Details", FCIDM_SHVIEW_REPORTVIEW
     MENUITEM "", -1, MFT_SEPARATOR
-    POPUP "Arrange &Icons By", FCIDM_SHVIEW_ARRANGE
+    POPUP "S&ort by", FCIDM_SHVIEW_ARRANGE
     BEGIN
         MENUITEM "", -1, MFT_SEPARATOR
-        MENUITEM "&Auto Arrange", FCIDM_SHVIEW_AUTOARRANGE
-        MENUITEM "Align to &Grid", FCIDM_SHVIEW_ALIGNTOGRID
     END
 END
 
@@ -28,11 +26,36 @@ BEGIN
             MENUITEM "&Details", FCIDM_SHVIEW_REPORTVIEW
         END
         MENUITEM "", -1, MFT_SEPARATOR
-        POPUP "Arrange &Icons By", FCIDM_SHVIEW_ARRANGE
+        POPUP "S&ort by", FCIDM_SHVIEW_ARRANGE
         BEGIN
             MENUITEM "", -1, MFT_SEPARATOR
-            MENUITEM "&Auto Arrange", FCIDM_SHVIEW_AUTOARRANGE
-            MENUITEM "Align to &Grid", FCIDM_SHVIEW_ALIGNTOGRID
+        END
+        MENUITEM "R&efresh", FCIDM_SHVIEW_REFRESH
+        MENUITEM "", -1, MFT_SEPARATOR
+        MENUITEM "&Paste", FCIDM_SHVIEW_INSERT
+        MENUITEM "Paste &shortcut", FCIDM_SHVIEW_INSERTLINK
+    END
+END
+
+/* desktop background menu (Windows 11 order) */
+MENU_004 MENUEX
+BEGIN
+    POPUP ""
+    BEGIN
+        POPUP "&View", FCIDM_SHVIEW_VIEW
+        BEGIN
+            MENUITEM "Lar&ge icons", FCIDM_SHVIEW_DESKTOP_LARGEICONS, MFT_RADIOCHECK
+            MENUITEM "&Medium icons", FCIDM_SHVIEW_DESKTOP_MEDIUMICONS, MFT_RADIOCHECK
+            MENUITEM "Small &icons", FCIDM_SHVIEW_DESKTOP_SMALLICONS, MFT_RADIOCHECK
+            MENUITEM "", -1, MFT_SEPARATOR
+            MENUITEM "&Auto arrange icons", FCIDM_SHVIEW_AUTOARRANGE
+            MENUITEM "Al&ign icons to grid", FCIDM_SHVIEW_ALIGNTOGRID
+            MENUITEM "", -1, MFT_SEPARATOR
+            MENUITEM "Show &desktop icons", FCIDM_SHVIEW_DESKTOP_SHOWICONS
+        END
+        POPUP "S&ort by", FCIDM_SHVIEW_ARRANGE
+        BEGIN
+            MENUITEM "", -1, MFT_SEPARATOR /* the sort columns go here */
         END
         MENUITEM "R&efresh", FCIDM_SHVIEW_REFRESH
         MENUITEM "", -1, MFT_SEPARATOR
@@ -68,7 +91,7 @@ BEGIN
         MENUITEM "&Copy", IDM_COPY
         MENUITEM "Paste", IDM_INSERT //FIXME: accel is missing, check the comment in "context menus" comment-section on how to proceed
         MENUITEM SEPARATOR
-        MENUITEM "Create &Link", IDM_CREATELINK
+        MENUITEM "Create &shortcut", IDM_CREATELINK
         MENUITEM "&Delete", IDM_DELETE
         MENUITEM "&Rename", IDM_RENAME //FIXME: accel is wrong, check the comment in "context menus" comment-section on how to proceed
         MENUITEM SEPARATOR
@@ -139,7 +162,7 @@ END
 IDD_YESTOALL_MSGBOX DIALOGEX 200, 100, 280, 90
 STYLE DS_SHELLFONT | DS_MODALFRAME | WS_POPUP | WS_VISIBLE | WS_CAPTION | WS_SYSMENU
 CAPTION "Message"
-FONT 8, "MS Shell Dlg"
+FONT 9, "Segoe UI", 400, 0, 0x0
 BEGIN
     DEFPUSHBUTTON "&Yes", IDYES, 34, 69, 53, 14, WS_GROUP | WS_TABSTOP
     PUSHBUTTON "Yes to &all", IDC_YESTOALL, 92, 69, 65, 14
@@ -159,7 +182,7 @@ BEGIN
     LTEXT "", IDC_ABOUT_APPNAME, 34, 56, 252, 10, SS_NOPREFIX
     LTEXT "", IDC_ABOUT_VERSION, 34, 67, 252, 20, SS_NOPREFIX
     LTEXT "© 2026 Leeway Open Software", IDC_STATIC, 34, 89, 252, 10, SS_NOPREFIX
-    LTEXT "Based on ReactOS © 1996–2026", IDC_STATIC, 34, 100, 252, 10, SS_NOPREFIX
+    LTEXT "Based on ReactOS © 1996-2026", IDC_STATIC, 34, 100, 252, 10, SS_NOPREFIX
     LTEXT "", IDC_ABOUT_OTHERSTUFF, 34, 112, 252, 18, SS_NOPREFIX
     CONTROL "Orosi is free software: you may use, copy, share and change it under the <A>Orosi licence terms</A>. It comes without any warranty.", IDC_ABOUT_LICENSE, "SysLink", WS_TABSTOP, 34, 133, 252, 26
     LTEXT "This product is licensed to:", IDC_ABOUT_REG_TO, 34, 163, 252, 10
@@ -177,18 +200,18 @@ BEGIN
     LISTBOX IDC_ABOUT_AUTHORS_LISTBOX, 0, 11, 165, 75
 END
 
-IDD_RUN DIALOGEX 0, 0, 227, 95
-STYLE DS_SHELLFONT | DS_MODALFRAME | WS_POPUP | WS_VISIBLE | WS_CAPTION | WS_SYSMENU
+IDD_RUN DIALOGEX 0, 0, 227, 93
+STYLE DS_SETFONT | DS_MODALFRAME | WS_POPUP | WS_VISIBLE | WS_CAPTION | WS_SYSMENU
 CAPTION "Run"
-FONT 8, "MS Shell Dlg"
+FONT 9, "Segoe UI", 400, 0, 0x0
 BEGIN
-    ICON "", IDC_RUNDLG_ICON, 7, 11, 18, 20, WS_VISIBLE
-    LTEXT "Type the name of a program, folder, document, or Internet resource, and Orosi will open it for you.", 12289, 36, 11, 185, 18
+    ICON "", IDC_RUNDLG_ICON, 7, 11, 18, 17, WS_VISIBLE
+    LTEXT "Type the name of a program, folder, document, or Internet resource, and Orosi will open it for you.", 12289, 36, 11, 182, 22
     LTEXT "&Open:", 12305, 7, 39, 24, 10
-    CONTROL "", IDC_RUNDLG_EDITPATH, "COMBOBOX", WS_TABSTOP | WS_GROUP | WS_VSCROLL | WS_VISIBLE | CBS_AUTOHSCROLL | CBS_DROPDOWN, 36, 37, 184, 100
-    DEFPUSHBUTTON "OK", IDOK, 36, 70, 59, 14
-    PUSHBUTTON "Cancel", IDCANCEL, 98, 70, 59, 14
-    PUSHBUTTON "&Browse...", 12288, 160, 70, 59, 14
+    CONTROL "", IDC_RUNDLG_EDITPATH, "COMBOBOX", WS_TABSTOP | WS_GROUP | WS_VSCROLL | WS_VISIBLE | CBS_AUTOHSCROLL | CBS_DROPDOWN, 36, 37, 183, 100
+    DEFPUSHBUTTON "OK", IDOK, 62, 70, 50, 14
+    PUSHBUTTON "Cancel", IDCANCEL, 116, 70, 50, 14
+    PUSHBUTTON "&Browse...", 12288, 170, 70, 50, 14
 END
 
 IDD_SHORTCUT_PROPERTIES DIALOGEX 0, 0, 235, 215
@@ -706,17 +729,37 @@ BEGIN
     PUSHBUTTON "Cancel", IDCANCEL, 185, 120, 60, 15
 END
 
-IDD_SHUTDOWN DIALOGEX 0, 0, 300, 140
+IDD_CHOOSE_DETAILS DIALOGEX 0, 0, 336, 358
+STYLE DS_SHELLFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Choose Details"
+FONT 8, "MS Shell Dlg"
+BEGIN
+    LTEXT "Select the details you want to display for the items in this folder.", -1, 7, 7, 322, 18
+    LTEXT "&Details:", -1, 7, 30, 100, 10
+    CONTROL "", IDC_CHOOSEDETAILS_LIST, "SysListView32", LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | LVS_NOCOLUMNHEADER | WS_BORDER | WS_TABSTOP, 7, 42, 242, 264
+    PUSHBUTTON "Move &Up", IDC_CHOOSEDETAILS_MOVEUP, 257, 42, 72, 14
+    PUSHBUTTON "Move &Down", IDC_CHOOSEDETAILS_MOVEDOWN, 257, 60, 72, 14
+    PUSHBUTTON "&Show", IDC_CHOOSEDETAILS_SHOW, 257, 82, 72, 14
+    PUSHBUTTON "&Hide", IDC_CHOOSEDETAILS_HIDE, 257, 100, 72, 14
+    LTEXT "&Width of selected column (in pixels):", IDC_CHOOSEDETAILS_WIDTH_LABEL, 7, 316, 210, 10
+    EDITTEXT IDC_CHOOSEDETAILS_WIDTH, 225, 313, 48, 14, ES_NUMBER | ES_RIGHT
+    DEFPUSHBUTTON "OK", IDOK, 221, 337, 52, 14
+    PUSHBUTTON "Cancel", IDCANCEL, 277, 337, 52, 14
+END
+
+IDD_SHUTDOWN DIALOGEX 0, 0, 320, 140
 STYLE DS_SHELLFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
 CAPTION "Shut Down Orosi"
 FONT 8, "MS Shell Dlg"
 BEGIN
-    ICON IDI_SHELL_SHUTDOWN, -1, 12, 14, 20, 20
-    LTEXT "&What do you want the computer to do?", -1, 42, 14, 248, 10
-    COMBOBOX IDC_SHUTDOWN_ACTION, 42, 27, 248, 80, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
-    LTEXT "", IDC_SHUTDOWN_DESC, 42, 45, 248, 50
-    DEFPUSHBUTTON "OK", IDOK, 182, 118, 50, 15
-    PUSHBUTTON "Cancel", IDCANCEL, 236, 118, 50, 15
+    CONTROL "", IDC_SHUTDOWN_BANNER, "Static", SS_OWNERDRAW, 73, 8, 174, 28
+    ICON IDI_SHELL_MY_COMPUTER, -1, 12, 50, 20, 20
+    LTEXT "&What do you want the computer to do?", -1, 48, 48, 262, 10
+    COMBOBOX IDC_SHUTDOWN_ACTION, 48, 60, 262, 80, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    LTEXT "", IDC_SHUTDOWN_DESC, 48, 80, 262, 32
+    DEFPUSHBUTTON "OK", IDOK, 150, 118, 50, 15
+    PUSHBUTTON "Cancel", IDCANCEL, 204, 118, 50, 15
+    PUSHBUTTON "&Help", IDHELP, 258, 118, 50, 15
 END
 
 STRINGTABLE
@@ -769,13 +812,37 @@ BEGIN
     IDS_ABOUT_VERSION_STRING "Version %S\r\nOS build %S"
 
     /* context menus */
+    IDS_GROUPBY "Group &by"
+    IDS_SORTBY "S&ort by"
+    IDS_CHOOSEDETAILS_MORE "More..."
+    IDS_GROUP_NONE "(None)"
+    IDS_SORT_ASCENDING "&Ascending"
+    IDS_SORT_DESCENDING "&Descending"
+    IDS_GROUP_TODAY "Today"
+    IDS_GROUP_YESTERDAY "Yesterday"
+    IDS_GROUP_THISWEEK "Earlier this week"
+    IDS_GROUP_LASTWEEK "Last week"
+    IDS_GROUP_THISMONTH "Earlier this month"
+    IDS_GROUP_LASTMONTH "Last month"
+    IDS_GROUP_THISYEAR "Earlier this year"
+    IDS_GROUP_LONGAGO "A long time ago"
+    IDS_GROUP_UNSPECIFIED "Unspecified"
+    IDS_GROUP_EMPTY "Empty"
+    IDS_GROUP_TINY "Tiny (0 - 10 KB)"
+    IDS_GROUP_SMALL "Small (10 - 100 KB)"
+    IDS_GROUP_MEDIUM "Medium (100 KB - 1 MB)"
+    IDS_GROUP_LARGE "Large (1 - 16 MB)"
+    IDS_GROUP_HUGE "Huge (16 - 128 MB)"
+    IDS_GROUP_GIGANTIC "Gigantic (> 128 MB)"
+    IDS_GROUP_NUMBERS "0-9"
+    IDS_GROUP_SYMBOLS "&&"
     IDS_VIEW_LARGE "Lar&ge Icons"
     IDS_VIEW_SMALL "S&mall Icons"
     IDS_VIEW_LIST "&List"
     IDS_VIEW_DETAILS "&Details"
     IDS_SELECT "Select"
     IDS_OPEN "Open"
-    IDS_CREATELINK "Create &Link"
+    IDS_CREATELINK "Create &shortcut"
     IDS_COPY "&Copy"
     IDS_DELETE "Delete"
     IDS_PROPERTIES "Properties" //FIXME: 3rd: must be changed to &R for all en-US,en-gb,ja-JP,ko-KO,3xChinese (and yet undecided langs). In-sync with IDM_PROPERTIES. This will free &P for 4th step for &Paste
@@ -787,7 +854,7 @@ BEGIN
     IDS_EJECT "Eject"
     IDS_DISCONNECT "Disconnect"
     IDS_OPENFILELOCATION "Open f&ile location"
-    IDS_SENDTO_MENU "Se&nd To"
+    IDS_SENDTO_MENU "Se&nd to"
     IDS_COPYASPATHMENU "Copy as path"
 
     IDS_MOVEERRORTITLE "Error Moving File or Folder"
@@ -839,6 +906,8 @@ BEGIN
     IDS_SHUTDOWN_REBOOT_DESC "Closes all apps, turns off the PC, and then turns it on again."
     IDS_SHUTDOWN_SLEEP_DESC "The PC stays on but uses low power. Apps stay open so when the PC wakes up, you're instantly back to where you left off."
     IDS_SHUTDOWN_HIBERNATE_DESC "The PC is turned off but apps stay open. When the PC is turned on, you're back to where you left off."
+    IDS_SHUTDOWN_HELP_TITLE "Shut Down Orosi Help"
+    IDS_SHUTDOWN_HELP_INTRO "Choose what you want the computer to do:"
 
     /* Format Dialog Strings */
     IDS_FORMAT_TITLE "Format Local Disk"
@@ -902,7 +971,7 @@ BEGIN
     IDS_FS_UNKNOWN "Unknown"
 
     /* Open With */
-    IDS_OPEN_WITH "Open With"
+    IDS_OPEN_WITH "Open with"
     IDS_OPEN_WITH_CHOOSE "Choose Program..."
     IDS_OPEN_WITH_RECOMMENDED "Recommended Programs:"
     IDS_OPEN_WITH_OTHER "Other Programs:"
@@ -1153,4 +1222,48 @@ BEGIN
     IDS_FOLDERSHORTCUT_TYPE "Folder Shortcut"
     IDS_OPEN_POWERSHELL_WINDOW "Open PowerShell window here"
     IDS_POWERSHELL_SCRIPT_TYPE "Windows PowerShell Script"
+END
+
+/* Quick access verbs (MUIVerb @shell32.dll,-51601 / -51602, as in Windows) */
+STRINGTABLE
+BEGIN
+    51601 "Pin to Quick access"
+    51602 "Unpin from Quick access"
+END
+
+STRINGTABLE
+BEGIN
+    IDS_FILE_RIGHT_FULL       "Full control"
+    IDS_FILE_RIGHT_MODIFY     "Modify"
+    IDS_FILE_RIGHT_READEXEC   "Read & execute"
+    IDS_FILE_RIGHT_LISTFOLDER "List folder contents"
+    IDS_FILE_RIGHT_READ       "Read"
+    IDS_FILE_RIGHT_WRITE      "Write"
+    IDS_FILE_RIGHT_TRAVERSE   "Traverse folder / execute file"
+    IDS_FILE_RIGHT_LISTDIR    "List folder / read data"
+    IDS_FILE_RIGHT_READATTR   "Read attributes"
+    IDS_FILE_RIGHT_READEA     "Read extended attributes"
+    IDS_FILE_RIGHT_ADDFILE    "Create files / write data"
+    IDS_FILE_RIGHT_ADDSUBDIR  "Create folders / append data"
+    IDS_FILE_RIGHT_WRITEATTR  "Write attributes"
+    IDS_FILE_RIGHT_WRITEEA    "Write extended attributes"
+    IDS_FILE_RIGHT_DELCHILD   "Delete subfolders and files"
+    IDS_FILE_RIGHT_DELETE     "Delete"
+    IDS_FILE_RIGHT_READCTL    "Read permissions"
+    IDS_FILE_RIGHT_WRITEDAC   "Change permissions"
+    IDS_FILE_RIGHT_WRITEOWNER "Take ownership"
+    IDS_FILE_SECURITY_OBJECT  "File Permissions"
+END
+
+IDD_SECURITY_APPLY_ERROR DIALOGEX 0, 0, 260, 92
+STYLE DS_SHELLFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Error Applying Security"
+FONT 8, "MS Shell Dlg", 0, 0, 0x0
+BEGIN
+    ICON "", IDC_SECERR_ICON, 10, 10, 20, 20
+    LTEXT "An error occurred while applying security information to:", -1, 40, 10, 210, 8
+    LTEXT "", IDC_SECERR_PATH, 40, 24, 210, 8, SS_NOPREFIX | SS_PATHELLIPSIS
+    LTEXT "", IDC_SECERR_REASON, 40, 38, 210, 24, SS_NOPREFIX
+    DEFPUSHBUTTON "&Continue", IDOK, 146, 70, 50, 14
+    PUSHBUTTON "Cancel", IDCANCEL, 200, 70, 50, 14
 END

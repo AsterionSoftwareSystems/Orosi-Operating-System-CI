@@ -562,6 +562,69 @@ ThemeNotifyProcessColorScheme(HWND hWnd, LPARAM lParam)
     return TRUE;
 }
 
+/* Scroll bar controls (SB_CTL): user32 paints them classic and has no draw hook, so the
+   theme paints them on WM_PAINT / WM_PRINTCLIENT instead. Size boxes and grips stay classic. */
+static BOOL
+ThemeIsScrollBarControl(HWND hWnd)
+{
+    static ATOM ScrollBarAtom = 0;
+
+    if (ScrollBarAtom == 0)
+    {
+        WNDCLASSEXW wcx = { sizeof(wcx) };
+
+        /* GetClassInfoEx returns the class atom */
+        ScrollBarAtom = (ATOM)GetClassInfoExW(NULL, L"ScrollBar", &wcx);
+    }
+    if (ScrollBarAtom == 0 || (ATOM)GetClassLongPtrW(hWnd, GCW_ATOM) != ScrollBarAtom)
+        return FALSE;
+    if (GetWindowLongW(hWnd, GWL_STYLE) & (SBS_SIZEBOX | SBS_SIZEGRIP))
+        return FALSE;
+    return UXTHEME_IsAppThemed() && IsThemeActive();
+}
+
+/* Returns TRUE when it painted, so the classic paint is skipped; FALSE leaves it to user32.
+   ThumbPos >= 0: user32 is dragging the thumb and asks for it at that offset (SBPRF_THUMBPOS) */
+static BOOL
+ThemePaintScrollBarControl(HWND hWnd, HDC hdcIn, INT ThumbPos)
+{
+    DRAW_CONTEXT context = { 0 };
+    SCROLLBARINFO sbi = { sizeof(sbi) };
+    PAINTSTRUCT ps;
+    HTHEME theme;
+    HDC hdc = hdcIn;
+
+    if (!ThemeGetWndData(hWnd))
+        return FALSE;
+    /* the control's own theme: SetWindowTheme (DarkMode_Explorer, ContentLight) applies */
+    theme = OpenThemeData(hWnd, L"SCROLLBAR");
+    if (!theme)
+        return FALSE;
+    if (!hdc)
+        hdc = BeginPaint(hWnd, &ps);
+    if (hdc)
+    {
+        context.hWnd = hWnd;
+        context.hDC = hdc;
+        context.scrolltheme = theme;
+        context.wi.cbSize = sizeof(context.wi);
+        GetWindowInfo(hWnd, &context.wi);
+        if (GetScrollBarInfo(hWnd, OBJID_CLIENT, &sbi))
+        {
+            if (ThumbPos >= 0)
+            {
+                sbi.xyThumbBottom = ThumbPos + sbi.xyThumbBottom - sbi.xyThumbTop;
+                sbi.xyThumbTop = ThumbPos;
+            }
+            ThemeDrawScrollBarEx(&context, SB_CTL, &sbi, NULL);
+        }
+        if (!hdcIn)
+            EndPaint(hWnd, &ps);
+    }
+    CloseThemeData(theme);
+    return hdc != NULL;
+}
+
 static LRESULT CALLBACK
 ThemePreWindowProc(HWND hWnd, UINT Msg, WPARAM wParam, LPARAM lParam, ULONG_PTR ret,PDWORD unknown)
 {
@@ -589,7 +652,29 @@ ThemePreWindowProc(HWND hWnd, UINT Msg, WPARAM wParam, LPARAM lParam, ULONG_PTR 
 
     switch(Msg)
     {
+        case WM_PAINT:
+            if (ThemeIsScrollBarControl(hWnd) && ThemePaintScrollBarControl(hWnd, (HDC)wParam, -1))
+            {
+                *(LRESULT *)ret = 0;
+                return TRUE;
+            }
+            break;
+        case WM_PRINTCLIENT:
+            /* also how user32 asks the theme to paint a scroll bar control it would draw
+               itself (clicks, arrows, the thumb while dragging): 1 = painted themed */
+            if (ThemeIsScrollBarControl(hWnd) &&
+                ThemePaintScrollBarControl(hWnd, (HDC)wParam,
+                                           (lParam & SBPRF_THUMBPOS) ? (INT)SBPRF_GETTHUMBPOS(lParam) : -1))
+            {
+                *(LRESULT *)ret = 1;
+                return TRUE;
+            }
+            break;
         case WM_SETTINGCHANGE:
+            SCROLL_ResetOverlaySetting();
+            /* the thin scroll bar switch: repaint this window's bars and its children's at once */
+            if (lParam && !lstrcmpiW((LPCWSTR)lParam, L"DynamicScrollbars"))
+                RedrawWindow(hWnd, NULL, NULL, RDW_FRAME | RDW_INVALIDATE | RDW_ALLCHILDREN);
             if (lParam && !lstrcmpiW((LPCWSTR)lParam, L"ImmersiveColorSet") &&
                 UserSetLightColorScheme(TRUE))
             {
@@ -717,6 +802,37 @@ ThemePostWindowProc(HWND hWnd, UINT Msg, WPARAM wParam, LPARAM lParam, ULONG_PTR
         case WM_PAINT:
         {
             ThemeDwmRepaintCaptionButtons(hWnd);
+            return 0;
+        }
+        case WM_LBUTTONDOWN:     /* user32 tracks the click inside it: done by now */
+        case WM_CAPTURECHANGED:
+        case WM_LBUTTONUP:
+        case WM_KEYUP:
+        case WM_ENABLE:
+        case SBM_SETPOS:
+        case SBM_SETRANGEREDRAW:
+        case SBM_SETRANGE:
+        case SBM_SETSCROLLINFO:
+        case SBM_ENABLE_ARROWS:
+        {
+            /* Redraw themed scrollbar, respecting redraw flag and drag state */
+            if (ThemeIsScrollBarControl(hWnd))
+            {
+                BOOL bRedraw = TRUE;
+                BOOL bDragging = (GetCapture() == hWnd);
+
+                /* Check redraw flag based on message */
+                if (Msg == SBM_SETPOS || Msg == SBM_SETSCROLLINFO)
+                    bRedraw = (Msg == SBM_SETPOS) ? (BOOL)lParam : (BOOL)wParam;
+                else if (Msg == SBM_SETRANGE)
+                    bRedraw = FALSE;  /* SBM_SETRANGE never redraws */
+                /* SBM_SETRANGEREDRAW and SBM_ENABLE_ARROWS always redraw */
+
+                if (bRedraw && !bDragging)
+                    RedrawWindow(hWnd, NULL, NULL, RDW_INVALIDATE | RDW_UPDATENOW);
+                else if (bRedraw && bDragging)
+                    InvalidateRect(hWnd, NULL, FALSE);  /* Queue redraw, will apply when drag ends */
+            }
             return 0;
         }
         case WM_NCDESTROY:
@@ -1106,6 +1222,18 @@ ThemeInitApiHook(UAPIHK State, PUSERAPIHOOK puah)
 
     UAH_HOOK_MESSAGE(puah->WndProcArray, WM_CREATE);
     UAH_HOOK_MESSAGE(puah->WndProcArray, WM_SETTINGCHANGE);
+    UAH_HOOK_MESSAGE(puah->WndProcArray, WM_PAINT);
+    UAH_HOOK_MESSAGE(puah->WndProcArray, WM_PRINTCLIENT);
+    UAH_HOOK_MESSAGE(puah->WndProcArray, WM_LBUTTONDOWN);
+    UAH_HOOK_MESSAGE(puah->WndProcArray, WM_CAPTURECHANGED);
+    UAH_HOOK_MESSAGE(puah->WndProcArray, WM_LBUTTONUP);
+    UAH_HOOK_MESSAGE(puah->WndProcArray, WM_KEYUP);
+    UAH_HOOK_MESSAGE(puah->WndProcArray, WM_ENABLE);
+    UAH_HOOK_MESSAGE(puah->WndProcArray, SBM_SETPOS);
+    UAH_HOOK_MESSAGE(puah->WndProcArray, SBM_SETRANGE);
+    UAH_HOOK_MESSAGE(puah->WndProcArray, SBM_SETRANGEREDRAW);
+    UAH_HOOK_MESSAGE(puah->WndProcArray, SBM_SETSCROLLINFO);
+    UAH_HOOK_MESSAGE(puah->WndProcArray, SBM_ENABLE_ARROWS);
     UAH_HOOK_MESSAGE(puah->WndProcArray, WM_DRAWITEM);
     UAH_HOOK_MESSAGE(puah->WndProcArray, WM_MEASUREITEM);
     UAH_HOOK_MESSAGE(puah->WndProcArray, WM_WINDOWPOSCHANGING);

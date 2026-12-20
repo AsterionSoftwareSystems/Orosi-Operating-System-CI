@@ -59,9 +59,24 @@ IntCreateDICW(
         {
             DPRINT1("WinSpooler.Drv Did not load!\n");
         }
-        // WIP - GDI Print Commit coming in soon.
+        /* No UMPD yet: a known printer gets a memory DC so callers can proceed */
+        if (ghSpooler && fpOpenPrinterW && lpwszDevice && *lpwszDevice)
+        {
+            HANDLE hPrinter = NULL;
+            if (fpOpenPrinterW((LPWSTR)lpwszDevice, &hPrinter, NULL))
+            {
+                hdc = NtGdiCreateCompatibleDC(NULL);
+                if (hdc && !GdiRegisterPrinterDc(hdc, hPrinter, (LPWSTR)lpwszDevice))
+                {
+                    NtGdiDeleteObjectApp(hdc);
+                    hdc = NULL;
+                }
+                if (hPrinter && fpClosePrinter) fpClosePrinter(hPrinter);
+                return hdc;
+            }
+        }
         DPRINT1("Not a DISPLAY device! %wZ\n", &Device);
-        return NULL; // Return NULL until then.....
+        return NULL;
     }
 
     hdc = NtGdiOpenDCW((Default ? NULL : &Device),
@@ -290,6 +305,8 @@ DeleteDC(HDC hdc)
     {
         return METADC_RosGlueDeleteDC(hdc);
     }
+
+    GdiRemovePrinterDc(hdc);
 
     //if ( ghICM || pdcattr->pvLIcm )
     //    IcmDeleteLocalDC( hdc, pdcattr, NULL );
@@ -561,6 +578,11 @@ GetDeviceCaps(
     DPRINT("Device CAPS1\n");
 
     HANDLE_METADC16(INT, GetDeviceCaps, 0, hdc, nIndex);
+
+    {
+        int PrnCap;
+        if (GdiGetPrinterDcCap(hdc, nIndex, &PrnCap)) return PrnCap;
+    }
 
     if ( hType != GDILoObjType_LO_DC_TYPE && hType != GDILoObjType_LO_METADC16_TYPE )
     {
@@ -1290,6 +1312,9 @@ ResetDCW(
     _In_ HDC hdc,
     _In_ CONST DEVMODEW *lpInitData)
 {
+    if (GdiIsPrinterDc(hdc))
+        return GdiResetPrinterDc(hdc, lpInitData) ? hdc : NULL;
+
     NtGdiResetDC ( hdc, (PDEVMODEW)lpInitData, NULL, NULL, NULL);
     return hdc;
 }
@@ -1305,6 +1330,14 @@ ResetDCA(
     _In_ CONST DEVMODEA *lpInitData)
 {
     LPDEVMODEW InitDataW;
+
+    if (GdiIsPrinterDc(hdc))
+    {
+        InitDataW = lpInitData ? GdiConvertToDevmodeW((LPDEVMODEA)lpInitData) : NULL;
+        if (!GdiResetPrinterDc(hdc, InitDataW)) hdc = NULL;
+        if (InitDataW) HEAP_free(InitDataW);
+        return hdc;
+    }
 
     InitDataW = GdiConvertToDevmodeW((LPDEVMODEA)lpInitData);
 

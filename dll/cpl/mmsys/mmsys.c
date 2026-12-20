@@ -652,11 +652,9 @@ MediaClassInstaller(IN DI_FUNCTION diFunction,
 static INT_PTR CALLBACK
 HardwareDlgProc(HWND hwndDlg,
                 UINT uMsg,
-                WPARAM wParam,
-                LPARAM lParam)
+                [[maybe_unused]] WPARAM wParam,
+                [[maybe_unused]] LPARAM lParam)
 {
-    UNREFERENCED_PARAMETER(lParam);
-    UNREFERENCED_PARAMETER(wParam);
     switch (uMsg)
     {
         case WM_INITDIALOG:
@@ -670,6 +668,8 @@ HardwareDlgProc(HWND hwndDlg,
                                        Guids,
                                        _countof(Guids),
                                        HWPD_LARGELIST);
+            /* After the hardware page created its child dialog */
+            MmsysApplyDark(hwndDlg);
             break;
         }
     }
@@ -697,14 +697,12 @@ PropSheetProc(HWND hwndDlg, UINT uMsg, LPARAM lParam)
 LONG APIENTRY
 MmSysApplet(HWND hwnd,
             UINT uMsg,
-            LPARAM wParam,
+            [[maybe_unused]] LPARAM wParam,
             LPARAM lParam)
 {
     PROPSHEETPAGEW psp[5];
     PROPSHEETHEADERW psh; // = { 0 };
     INT nPage = 0;
-
-    UNREFERENCED_PARAMETER(wParam);
 
     if (uMsg == CPL_STARTWPARMSW && lParam != 0)
         nPage = _wtoi((PWSTR)lParam);
@@ -855,14 +853,18 @@ ShowFullControlPanel(HWND hwnd,
 BOOL WINAPI
 DllMain(HINSTANCE hinstDLL,
         DWORD dwReason,
-        LPVOID lpReserved)
+        [[maybe_unused]] LPVOID lpReserved)
 {
-    UNREFERENCED_PARAMETER(lpReserved);
     switch (dwReason)
     {
         case DLL_PROCESS_ATTACH:
             hApplet = hinstDLL;
             DisableThreadLibraryCalls(hinstDLL);
+            break;
+
+        case DLL_PROCESS_DETACH:
+            /* The cpl can be loaded and unloaded many times by one process */
+            MmsysFreeDark();
             break;
     }
 

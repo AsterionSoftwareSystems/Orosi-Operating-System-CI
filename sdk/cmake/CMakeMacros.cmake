@@ -444,10 +444,33 @@ function(add_importlibs _module)
     foreach(LIB ${ARGN})
         if(LIB STREQUAL "msvcrt")
             target_link_libraries(${_module} msvcrtex)
+        elseif(LIB STREQUAL "ucrtbase" AND ARCH STREQUAL "i386" AND CMAKE_C_COMPILER_ID STREQUAL "Clang" AND NOT MSVC)
+            # sdk/lib comes after base and dll in the tree, so the target is not known yet here
+            target_link_libraries(${_module} ucrt_i386_math)
         endif()
         target_link_libraries(${_module} lib${LIB})
         add_dependency_edge(${_module} ${LIB})
     endforeach()
+endfunction()
+
+# A module takes its FILE*/stdio from one C runtime DLL: a stream opened by msvcrt.dll and
+# positioned by ucrtbase.dll never returns. The modules below still take stdio from both and
+# pass the check with --known-mixed until they move to one runtime.
+set(REACTOS_MIXED_CRT_MODULES glmark2 lxgpu)
+find_program(CRTCHECK_PYTHON_EXECUTABLE NAMES python3 python REQUIRED NO_CMAKE_FIND_ROOT_PATH)
+
+function(add_single_crt_check MODULE)
+    get_target_property(_type ${MODULE} TYPE)
+    if(NOT _type MATCHES "^(EXECUTABLE|SHARED_LIBRARY|MODULE_LIBRARY)$")
+        return()
+    endif()
+    set(_known)
+    if(MODULE IN_LIST REACTOS_MIXED_CRT_MODULES)
+        set(_known --known-mixed)
+    endif()
+    add_custom_command(TARGET ${MODULE} POST_BUILD
+        COMMAND "${CRTCHECK_PYTHON_EXECUTABLE}" "${REACTOS_SOURCE_DIR}/sdk/tools/crtcheck.py" ${_known} $<TARGET_FILE:${MODULE}>
+        VERBATIM)
 endfunction()
 
 # Some helper lists
@@ -768,6 +791,9 @@ function(set_module_type MODULE TYPE)
 
     # Do compiler specific stuff
     set_module_type_toolchain(${MODULE} ${TYPE})
+    if(NOT TYPE IN_LIST KERNEL_MODULE_TYPES)
+        add_single_crt_check(${MODULE})
+    endif()
 endfunction()
 
 function(start_module_group __name)

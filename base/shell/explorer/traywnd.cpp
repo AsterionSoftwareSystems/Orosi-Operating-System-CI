@@ -865,13 +865,33 @@ static const START_MENU_HOST g_StartMenu2Host =
     NULL, NULL, NULL, NULL
 };
 
+static const START_MENU_HOST g_StartMenu3Host =
+{
+    StartMenu3_Create, StartMenu3_Popup, StartMenu3_Hide, StartMenu3_IsVisible, StartMenu3_Destroy,
+    NULL, NULL, NULL, NULL, StartMenu3_PinsChanged
+};
+
 static const START_MENU_HOST g_ClassicStartMenuHost =
 {
     ClassicStartMenu_Create, ClassicStartMenu_Popup, ClassicStartMenu_Hide, ClassicStartMenu_IsVisible,
     ClassicStartMenu_Destroy, ClassicStartMenu_SettingsChanged, ClassicStartMenu_RefreshSettings,
-    ClassicStartMenu_TranslateMenuMessage, ClassicStartMenu_IsMenuMessage
+    ClassicStartMenu_TranslateMenuMessage, ClassicStartMenu_IsMenuMessage, NULL
 };
 
+
+/* Mark the taskbar like an app window when the system theme is dark, so that tooltips follow it */
+static void
+UpdateDarkModeProp(HWND hwnd)
+{
+    DWORD dwLight = 1, cb = sizeof(dwLight);
+
+    SHGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
+                L"SystemUsesLightTheme", NULL, &dwLight, &cb);
+    if (dwLight == 0)
+        SetPropW(hwnd, L"ReactOS.Dwm.ImmersiveDarkMode", (HANDLE)(INT_PTR)1);
+    else
+        RemovePropW(hwnd, L"ReactOS.Dwm.ImmersiveDarkMode");
+}
 
 class CTrayWindow :
     public CComCoClass<CTrayWindow>,
@@ -888,6 +908,8 @@ class CTrayWindow :
 
     const START_MENU_HOST *m_StartMenuHost;
     DWORD m_dwStartMenuStyle;
+    BOOL m_bCentered;
+    UINT m_StartPinChangedMsg;      /* shell32 posts it when the Start pinned list changes */
 
     CComPtr<IDeskBand> m_TaskBand;
     CComPtr<IContextMenu> m_ContextMenu;
@@ -945,6 +967,8 @@ public:
         m_pShowDesktopButton(NULL),
         m_StartMenuHost(NULL),
         m_dwStartMenuStyle(0),
+        m_bCentered(FALSE),
+        m_StartPinChangedMsg(RegisterWindowMessageW(START_PIN_CHANGED_MESSAGE)),
         m_Theme(NULL),
         m_Font(NULL),
         m_DesktopWnd(NULL),
@@ -1319,8 +1343,8 @@ public:
         return TRUE;
     }
 
-    /* StartMenuStyle: 0 Orosi (startmnu2), 1 Windows 11 (startmnu3, phase 2 of
-       START-W11-PLAN), 7 classic band. Read once per host; a change swaps the host live. */
+    /* StartMenuStyle: 0 Orosi (startmnu2), 1 Windows 11 (startmnu3), 7 classic band.
+       Read once per host; a change swaps the host live. */
     VOID CreateStartMenuHost()
     {
         m_dwStartMenuStyle = g_TaskbarSettings.dwStartMenuStyle;
@@ -1331,9 +1355,9 @@ public:
                 m_StartMenuHost->Create(this, m_hWnd);
                 return;
             case 1:
-                /* Until the Windows 11 host lands (phase 2) style 1 shows the Orosi menu */
-                WARN("StartMenuStyle 1 (Windows 11) is not built yet, using the Orosi menu\n");
-                /* fall through */
+                m_StartMenuHost = &g_StartMenu3Host;
+                m_StartMenuHost->Create(this, m_hWnd);
+                return;
             default:
                 m_StartMenuHost = &g_StartMenu2Host;
                 m_StartMenuHost->Create(this, m_hWnd);
@@ -2684,6 +2708,15 @@ ChangePos:
         m_Monitor = GetMonitorFromRect(&m_TrayRects[ABE_LEFT]);
     }
 
+    VOID UpdateDockingRects()
+    {
+        RECT rcScreen = m_TrayRects[ABE_LEFT];
+
+        GetScreenRectFromRect(&rcScreen, MONITOR_DEFAULTTONEAREST);
+        for (DWORD Pos = ABE_LEFT; Pos <= ABE_BOTTOM; Pos++)
+            GetTrayRectFromScreenRect(Pos, &rcScreen, &m_TraySize, &m_TrayRects[Pos]);
+    }
+
     VOID AlignControls(IN PRECT prcClient OPTIONAL)
     {
         RECT rcClient;
@@ -2698,7 +2731,7 @@ ChangePos:
             (!m_bSecondary && (!m_StartButton.m_hWnd || !m_TrayNotify)))
             return;
 
-        if (!m_bSecondary)
+        if (m_StartButton.m_hWnd)
             m_StartButton.UpdateSize();
 
         if (prcClient != NULL)
@@ -2747,7 +2780,7 @@ ChangePos:
             return;
         }
 
-        if (m_bSecondary)
+        if (!m_StartButton.m_hWnd)
         {
             StartSize.cx = 0;
             StartSize.cy = 0;
@@ -2787,22 +2820,6 @@ ChangePos:
                     StartSize.cx = StartOwn.cx;
             }
 
-            if (m_StartButton.m_hWnd != NULL)
-            {
-                /* Resize and reposition the button */
-                dwp = m_StartButton.DeferWindowPos(dwp,
-                                                   NULL,
-                                                   0,
-                                                   0,
-                                                   StartSize.cx,
-                                                   StartSize.cy,
-                                                   SWP_NOZORDER | SWP_NOACTIVATE);
-                if (dwp == NULL)
-                {
-                    ERR("DeferWindowPos for start button failed. lastErr=%d\n", GetLastError());
-                    return;
-                }
-            }
         }
 
         /* Determine the size that the tray notification window needs */
@@ -2851,6 +2868,24 @@ ChangePos:
             }
         }
 
+        int xGroup = (Horizontal && m_bCentered) ? CenteredGroupLeft(rcClient, StartSize.cx, ptTrayNotify.x) : 0;
+
+        if (m_StartButton.m_hWnd != NULL)
+        {
+            dwp = m_StartButton.DeferWindowPos(dwp,
+                                               NULL,
+                                               xGroup,
+                                               0,
+                                               StartSize.cx,
+                                               StartSize.cy,
+                                               SWP_NOZORDER | SWP_NOACTIVATE);
+            if (dwp == NULL)
+            {
+                ERR("DeferWindowPos for start button failed. lastErr=%d\n", GetLastError());
+                return;
+            }
+        }
+
         /* Resize/Move the rebar control */
         if (m_Rebar != NULL)
         {
@@ -2861,7 +2896,7 @@ ChangePos:
 
             if (Horizontal)
             {
-                ptRebar.x = StartSize.cx + GetSystemMetrics(SM_CXSIZEFRAME);
+                ptRebar.x = xGroup + StartSize.cx + GetSystemMetrics(SM_CXSIZEFRAME);
                 szRebar.cx = ptTrayNotify.x - ptRebar.x;
                 szRebar.cy = rcClient.bottom;
             }
@@ -2905,6 +2940,51 @@ ChangePos:
             /* Update the task switch window configuration */
             SendMessage(m_TaskSwitch, TSWM_UPDATETASKBARPOS, 0, 0);
         }
+    }
+
+    /* Windows 11 centred layout: the Start button, the other bands and the task buttons
+       form one group centred on the taskbar, and the group never runs into the
+       notification area. Returns the left edge of the group. */
+    int CenteredGroupLeft(const RECT &rcClient, int cxStart, int xTray)
+    {
+        RECT rcRebar, rcTasks;
+        int cxFrame = GetSystemMetrics(SM_CXSIZEFRAME);
+        int cxOther = 0, cxAvail, cxTasks, x;
+
+        if (::GetWindowRect(m_Rebar, &rcRebar) && ::GetWindowRect(m_TaskSwitch, &rcTasks))
+            cxOther = (rcRebar.right - rcRebar.left) - (rcTasks.right - rcTasks.left);
+        if (cxOther < 0)
+            cxOther = 0;
+        cxAvail = xTray - cxStart - cxFrame - cxOther;
+        if (cxAvail <= 0)
+            return 0;
+        cxTasks = (int)::SendMessageW(m_TaskSwitch, TSWM_GETCONTENTWIDTH, cxAvail, 0);
+        if (cxTasks < 0 || cxTasks > cxAvail)
+            cxTasks = cxAvail;
+        x = (rcClient.right - rcClient.left - (cxStart + cxFrame + cxOther + cxTasks)) / 2;
+        if (x > cxAvail - cxTasks)
+            x = cxAvail - cxTasks;
+        return x > 0 ? x : 0;
+    }
+
+    /* The group re-centres as task buttons come and go; a Start menu left open over the
+       old button position is closed, as a window taking the focus would close it */
+    LRESULT OnTaskButtonsChanged(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled)
+    {
+        RECT rcBefore = { 0 }, rcAfter = { 0 };
+        HWND hwndPrimary;
+
+        if (!m_bCentered || !IsPosHorizontal())
+            return 0;
+        m_StartButton.GetWindowRect(&rcBefore);
+        AlignControls(NULL);
+        m_StartButton.GetWindowRect(&rcAfter);
+        if (EqualRect(&rcBefore, &rcAfter))
+            return 0;
+        hwndPrimary = m_bSecondary ? TrayManager_GetPrimaryTrayWindow() : m_hWnd;
+        if (hwndPrimary)
+            ::SendMessageW(hwndPrimary, TWM_OPENSTARTMENUAT, 0, 0);
+        return 0;
     }
 
     void FitToRebar(PRECT pRect)
@@ -2997,6 +3077,15 @@ ChangePos:
     void PopupStartMenu()
     {
         RECT rcBtn;
+
+        if (m_bSecondary)
+        {
+            HWND hwndPrimary = TrayManager_GetPrimaryTrayWindow();
+
+            if (hwndPrimary && m_StartButton.GetWindowRect(&rcBtn))
+                ::SendMessageW(hwndPrimary, TWM_OPENSTARTMENUAT, m_Position, (LPARAM)&rcBtn);
+            return;
+        }
 
         if (m_StartMenuHost && m_StartButton.GetWindowRect(&rcBtn) &&
             m_StartMenuHost->Popup(&rcBtn, m_Position) == S_OK)
@@ -3466,14 +3555,21 @@ ChangePos:
         ((ITrayWindow*)this)->AddRef();
 
         SetWindowTheme(m_hWnd, L"TaskBar", NULL);
+        UpdateDarkModeProp(m_hWnd);
 
         /* Load the saved tray window settings */
         RegLoadSettings();
+        m_bCentered = IsTaskbarCentered();
+
+        /* Every taskbar has a Start button, as on Windows 11; a secondary one opens
+           the menu of the primary taskbar at its own button */
+        m_StartButton.Create(m_hWnd);
 
         if (!m_bSecondary)
         {
-            /* Create the Start button */
-            m_StartButton.Create(m_hWnd);
+            /* The docking rectangles were sized before the Start button existed, when the
+               default row height was still negative: size them again from the button */
+            UpdateDockingRects();
 
             /* Create the Start menu host the settings select */
             CreateStartMenuHost();
@@ -3592,6 +3688,7 @@ ChangePos:
 
     LRESULT OnThemeChanged(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled)
     {
+        UpdateDarkModeProp(m_hWnd);
         /* Sizes fitted under the previous theme no longer hold for any edge */
         m_FittedEdges = 0;
 
@@ -3693,6 +3790,13 @@ ChangePos:
                     g_TaskbarSettings.Save();
                 }
             }
+        }
+
+        if (lParam && lstrcmpiW((LPCWSTR)lParam, L"TraySettings") == 0 && IsTaskbarCentered() != m_bCentered)
+        {
+            /* Alignment applies live on every taskbar, the secondary ones included */
+            m_bCentered = !m_bCentered;
+            AlignControls(NULL);
         }
 
         if (lParam && lstrcmpiW((LPCWSTR)lParam, L"TraySettings") == 0 && !TaskbarSettings::IsBroadcasting())
@@ -4353,6 +4457,19 @@ HandleTrayContextMenu:
         return TRUE;
     }
 
+    /* A secondary taskbar's Start button: wParam is its edge, lParam its screen rect.
+       Without a rect the menu only closes, for a button that moved under it. */
+    LRESULT OnOpenStartMenuAt(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled)
+    {
+        if (!m_StartMenuHost)
+            return FALSE;
+        if (m_StartMenuHost->IsVisible())
+            HideStartMenu();
+        else if (lParam)
+            m_StartMenuHost->Popup((const RECT *)lParam, (UINT)wParam);
+        return TRUE;
+    }
+
     LRESULT OnShowVolumeFlyout(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled)
     {
         RECT rcAnchor;
@@ -4758,6 +4875,19 @@ HandleTrayContextMenu:
         return 0;
     }
 
+    LRESULT OnStartPinChanged(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled)
+    {
+        /* An unregistered message id is 0 and would route WM_NULL here */
+        if (!m_StartPinChangedMsg)
+        {
+            bHandled = FALSE;
+            return 0;
+        }
+        if (m_StartMenuHost && m_StartMenuHost->PinsChanged)
+            m_StartMenuHost->PinsChanged();
+        return 0;
+    }
+
     LRESULT OnTaskbarSettingsChanged(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled)
     {
         TaskbarSettings* newSettings = (TaskbarSettings*)lParam;
@@ -4848,7 +4978,9 @@ HandleTrayContextMenu:
         MESSAGE_HANDLER(WM_SETFOCUS, OnSetFocus)
         MESSAGE_HANDLER(WM_GETMINMAXINFO, OnGetMinMaxInfo)
         MESSAGE_HANDLER(TWM_SETTINGSCHANGED, OnTaskbarSettingsChanged)
+        MESSAGE_HANDLER(m_StartPinChangedMsg, OnStartPinChanged)
         MESSAGE_HANDLER(TWM_OPENSTARTMENU, OnOpenStartMenu)
+        MESSAGE_HANDLER(TWM_OPENSTARTMENUAT, OnOpenStartMenuAt)
         MESSAGE_HANDLER(TWM_SHOWVOLUMEFLYOUT, OnShowVolumeFlyout)
         MESSAGE_HANDLER(TWM_SHOWNETWORKFLYOUT, OnShowNetworkFlyout)
         MESSAGE_HANDLER(TWM_SHOWBLUETOOTHFLYOUT, OnShowBluetoothFlyout)
@@ -4857,6 +4989,7 @@ HandleTrayContextMenu:
         MESSAGE_HANDLER(TWM_DOEXITWINDOWS, OnDoExitWindows)
         MESSAGE_HANDLER(TWM_GETTASKSWITCH, OnGetTaskSwitch)
         MESSAGE_HANDLER(TWM_SETZORDER, OnSetZOrder)
+        MESSAGE_HANDLER(TWM_TASKBUTTONSCHANGED, OnTaskButtonsChanged)
     ALT_MSG_MAP(1)
     END_MSG_MAP()
 

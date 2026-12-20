@@ -4,6 +4,7 @@
 #include <setupapi.h>
 #include <cfgmgr32.h>
 #include <winsvc.h>
+#include <shellapi.h>
 namespace orosi {
 namespace {
 struct Sc{SC_HANDLE h;~Sc(){if(h)CloseServiceHandle(h);}};
@@ -26,6 +27,23 @@ void controlService(const Target& t,const Text& name,ServiceOp op){
     case ServiceOp::Pause:ok=ControlService(service.h,SERVICE_CONTROL_PAUSE,&st);break;case ServiceOp::Resume:ok=ControlService(service.h,SERVICE_CONTROL_CONTINUE,&st);break;}
     wincheck(ok!=FALSE,L"Service control request");
 }
+// lpCommand = program, parameters and an optional /fail=%1%, as the Recovery page's Run program group composes it
+void splitRecoveryCommand(const Text& c,Text& program,Text& parameters,bool& failCount){
+    Text s=c;failCount=false;while(!s.empty()&&s.back()==L' ')s.pop_back();
+    if(s.size()>=wcslen(L"/fail=%1%")&&!_wcsicmp(s.c_str()+s.size()-wcslen(L"/fail=%1%"),L"/fail=%1%")){failCount=true;s.resize(s.size()-wcslen(L"/fail=%1%"));while(!s.empty()&&s.back()==L' ')s.pop_back();}
+    size_t end;if(!s.empty()&&s[0]==L'"'){end=s.find(L'"',1);program=s.substr(1,end==Text::npos?Text::npos:end-1);end=end==Text::npos?s.size():end+1;}
+    else{end=s.find(L' ');program=s.substr(0,end);if(end==Text::npos)end=s.size();}
+    parameters=s.substr(end);size_t b=parameters.find_first_not_of(L' ');parameters=b==Text::npos?Text{}:parameters.substr(b);
+}
+Text joinRecoveryCommand(const Text& program,const Text& parameters,bool failCount){
+    if(program.empty())return {};Text c=program.find(L' ')!=Text::npos?L"\""+program+L"\"":program;if(!parameters.empty())c+=L" "+parameters;if(failCount)c+=Text(L" ")+L"/fail=%1%";return c;}
+void startServiceWithParameters(const Target& t,const Text& name,const Text& parameters){
+    if(parameters.find_first_not_of(L" \t")==Text::npos){controlService(t,name,ServiceOp::Start);return;}
+    SC_HANDLE m=nullptr;Sc manager{nullptr},service{openService(t,m,name,SERVICE_START)};manager.h=m;
+    int argc=0;LPWSTR* argv=CommandLineToArgvW(parameters.c_str(),&argc);wincheck(argv!=nullptr,L"Split start parameters");
+    std::vector<LPCWSTR> args(argv,argv+argc);BOOL ok=StartServiceW(service.h,DWORD(args.size()),args.data());DWORD e=GetLastError();LocalFree(argv);SetLastError(e);
+    wincheck(ok!=FALSE,L"Service control request");
+}
 DWORD waitServiceState(const Target& t,const Text& name,DWORD wanted,DWORD timeoutMs){
     SC_HANDLE m=nullptr;Sc service{openService(t,m,name,SERVICE_QUERY_STATUS)},manager{m};SERVICE_STATUS_PROCESS s{};DWORD n=0,start=GetTickCount();
     for(;;){wincheck(QueryServiceStatusEx(service.h,SC_STATUS_PROCESS_INFO,reinterpret_cast<BYTE*>(&s),sizeof(s),&n)!=FALSE,L"Query service status");
@@ -35,13 +53,15 @@ ServiceConfig readServiceConfig(const Target& t,const Text& name){
     SC_HANDLE m=nullptr;Sc service{openService(t,m,name,SERVICE_QUERY_CONFIG|SERVICE_QUERY_STATUS)},manager{m};ServiceConfig c;DWORD n=0;
     QueryServiceConfigW(service.h,nullptr,0,&n);std::vector<BYTE> b(n?n:1);wincheck(n&&QueryServiceConfigW(service.h,reinterpret_cast<QUERY_SERVICE_CONFIGW*>(b.data()),n,&n),L"Read service configuration");
     auto q=reinterpret_cast<QUERY_SERVICE_CONFIGW*>(b.data());c.startType=q->dwStartType;c.account=q->lpServiceStartName?q->lpServiceStartName:L"";
+    c.serviceType=q->dwServiceType;c.interactive=(q->dwServiceType&SERVICE_INTERACTIVE_PROCESS)!=0;
     SERVICE_DELAYED_AUTO_START_INFO d{};if(QueryServiceConfig2W(service.h,SERVICE_CONFIG_DELAYED_AUTO_START_INFO,reinterpret_cast<BYTE*>(&d),sizeof(d),&n))c.delayed=d.fDelayedAutostart!=FALSE;
     n=0;QueryServiceConfig2W(service.h,SERVICE_CONFIG_TRIGGER_INFO,nullptr,0,&n);
     if(n){std::vector<BYTE> tb(n);if(QueryServiceConfig2W(service.h,SERVICE_CONFIG_TRIGGER_INFO,tb.data(),n,&n))c.triggered=reinterpret_cast<SERVICE_TRIGGER_INFO*>(tb.data())->cTriggers>0;}
     n=0;QueryServiceConfig2W(service.h,SERVICE_CONFIG_FAILURE_ACTIONS,nullptr,0,&n);
     c.recovery.count=0;
     if(n){std::vector<BYTE> fb(n);if(QueryServiceConfig2W(service.h,SERVICE_CONFIG_FAILURE_ACTIONS,fb.data(),n,&n)){auto f=reinterpret_cast<SERVICE_FAILURE_ACTIONSW*>(fb.data());
-        c.recovery.resetSeconds=f->dwResetPeriod;c.recovery.count=f->cActions<3?f->cActions:3;c.recovery.command=f->lpCommand?f->lpCommand:L"";for(DWORD i=0;i<f->cActions&&i<3;++i){c.recovery.actions[i]=f->lpsaActions[i].Type;c.recovery.delayMs[i]=f->lpsaActions[i].Delay;}}}
+        c.recovery.resetSeconds=f->dwResetPeriod;c.recovery.count=f->cActions<3?f->cActions:3;c.recovery.command=f->lpCommand?f->lpCommand:L"";c.recovery.rebootMessage=f->lpRebootMsg?f->lpRebootMsg:L"";for(DWORD i=0;i<f->cActions&&i<3;++i){c.recovery.actions[i]=f->lpsaActions[i].Type;c.recovery.delayMs[i]=f->lpsaActions[i].Delay;}}}
+    SERVICE_FAILURE_ACTIONS_FLAG flag{};if(QueryServiceConfig2W(service.h,SERVICE_CONFIG_FAILURE_ACTIONS_FLAG,reinterpret_cast<BYTE*>(&flag),sizeof(flag),&n))c.recovery.onNonCrashFailures=flag.fFailureActionsOnNonCrashFailures!=FALSE;
     return c;
 }
 Text startupLabel(const ServiceConfig& c){
@@ -54,9 +74,11 @@ void setServiceStartup(const Target& t,const Text& name,DWORD type,bool delayed)
     SERVICE_DELAYED_AUTO_START_INFO d{type==SERVICE_AUTO_START&&delayed};
     if(type==SERVICE_AUTO_START||!delayed)wincheck(ChangeServiceConfig2W(service.h,SERVICE_CONFIG_DELAYED_AUTO_START_INFO,&d)!=FALSE,L"Set delayed start");
 }
-void setServiceAccount(const Target& t,const Text& name,const Text& account,const Text& password){
+void setServiceAccount(const Target& t,const Text& name,const Text& account,const Text& password,int interactive){
+    DWORD type=SERVICE_NO_CHANGE;
+    if(interactive>=0){auto c=readServiceConfig(t,name);type=interactive?c.serviceType|SERVICE_INTERACTIVE_PROCESS:c.serviceType&~SERVICE_INTERACTIVE_PROCESS;if(type==c.serviceType)type=SERVICE_NO_CHANGE;}
     SC_HANDLE m=nullptr;Sc service{openService(t,m,name,SERVICE_CHANGE_CONFIG)},manager{m};
-    wincheck(ChangeServiceConfigW(service.h,SERVICE_NO_CHANGE,SERVICE_NO_CHANGE,SERVICE_NO_CHANGE,nullptr,nullptr,nullptr,nullptr,account.c_str(),password.c_str(),nullptr)!=FALSE,L"Set service logon account");
+    wincheck(ChangeServiceConfigW(service.h,type,SERVICE_NO_CHANGE,SERVICE_NO_CHANGE,nullptr,nullptr,nullptr,nullptr,account.c_str(),password.c_str(),nullptr)!=FALSE,L"Set service logon account");
 }
 void setServiceRecovery(const Target& t,const Text& name,const ServiceRecovery& r){
     SC_HANDLE m=nullptr;bool restart=false,reboot=false;for(auto a:r.actions){restart|=a==SC_ACTION_RESTART;reboot|=a==SC_ACTION_REBOOT;}
@@ -66,9 +88,11 @@ void setServiceRecovery(const Target& t,const Text& name,const ServiceRecovery& 
     if(reboot&&OpenProcessToken(GetCurrentProcess(),TOKEN_ADJUST_PRIVILEGES|TOKEN_QUERY,&privilege.token)){TOKEN_PRIVILEGES tp{1};LookupPrivilegeValueW(nullptr,SE_SHUTDOWN_NAME,&tp.Privileges[0].Luid);
         tp.Privileges[0].Attributes=SE_PRIVILEGE_ENABLED;privilege.changed=AdjustTokenPrivileges(privilege.token,FALSE,&tp,sizeof(privilege.previous),&privilege.previous,&privilege.size)&&GetLastError()==ERROR_SUCCESS;}
     Sc service{openService(t,m,name,SERVICE_CHANGE_CONFIG|(restart?SERVICE_START:0))},manager{m};
-    SC_ACTION actions[3];for(int i=0;i<3;++i)actions[i]={r.actions[i],r.delayMs[i]};Text command=r.command;
-    SERVICE_FAILURE_ACTIONSW f{r.resetSeconds,nullptr,command.empty()?nullptr:command.data(),r.count<3?r.count:3,actions};
+    SC_ACTION actions[3];for(int i=0;i<3;++i)actions[i]={r.actions[i],r.delayMs[i]};Text command=r.command,message=r.rebootMessage;
+    SERVICE_FAILURE_ACTIONSW f{r.resetSeconds,message.data(),command.data(),r.count<3?r.count:3,actions};
     wincheck(ChangeServiceConfig2W(service.h,SERVICE_CONFIG_FAILURE_ACTIONS,&f)!=FALSE,L"Set service recovery actions");
+    SERVICE_FAILURE_ACTIONS_FLAG flag{r.onNonCrashFailures};
+    wincheck(ChangeServiceConfig2W(service.h,SERVICE_CONFIG_FAILURE_ACTIONS_FLAG,&flag)!=FALSE,L"Set recovery for stops with errors");
 }
 bool setDeviceEnabled(const Text& instance,bool enable){
     DevSet set{INVALID_HANDLE_VALUE};SP_DEVINFO_DATA dev{};selectDevice(set,dev,instance);

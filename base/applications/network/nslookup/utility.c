@@ -74,7 +74,7 @@ BOOL SendRequest( PCHAR pInBuffer,
                 AddrLen );
     if( j == SOCKET_ERROR )
     {
-        switch( WSAGetLastError() )
+        if( State.debug ) switch( WSAGetLastError() )
         {
         case WSANOTINITIALISED:
             _tprintf( _T("sendto() failed with WSANOTINITIALIZED\n") );
@@ -166,7 +166,7 @@ BOOL SendRequest( PCHAR pInBuffer,
                       &SendAddrLen );
         if( j == SOCKET_ERROR )
         {
-            switch( WSAGetLastError() )
+            if( State.debug ) switch( WSAGetLastError() )
             {
             case WSANOTINITIALISED:
                 _tprintf( _T("recvfrom() failed with WSANOTINITIALIZED\n") );
@@ -778,14 +778,14 @@ PCHAR TypeIDtoTypeName( USHORT TypeID )
 
 USHORT TypeNametoTypeID( PCHAR TypeName )
 {
-    if( !strncmp( TypeName, TypeA, strlen( TypeA ) ) ) return TYPE_A;
-    if( !strncmp( TypeName, TypeNS, strlen( TypeNS ) ) ) return TYPE_NS;
-    if( !strncmp( TypeName, TypeCNAME, strlen( TypeCNAME ) ) ) return TYPE_CNAME;
-    if( !strncmp( TypeName, TypeSOA, strlen( TypeSOA ) ) ) return TYPE_SOA;
-    if( !strncmp( TypeName, TypeSRV, strlen( TypeSRV ) ) ) return TYPE_WKS;
-    if( !strncmp( TypeName, TypePTR, strlen( TypePTR ) ) ) return TYPE_PTR;
-    if( !strncmp( TypeName, TypeMX, strlen( TypeMX ) ) ) return TYPE_MX;
-    if( !strncmp( TypeName, TypeAny, strlen( TypeAny ) ) ) return TYPE_ANY;
+    if( !_stricmp( TypeName, TypeA ) ) return TYPE_A;
+    if( !_stricmp( TypeName, TypeNS ) ) return TYPE_NS;
+    if( !_stricmp( TypeName, TypeCNAME ) ) return TYPE_CNAME;
+    if( !_stricmp( TypeName, TypeSOA ) ) return TYPE_SOA;
+    if( !_stricmp( TypeName, TypeSRV ) ) return TYPE_SRV;
+    if( !_stricmp( TypeName, TypePTR ) ) return TYPE_PTR;
+    if( !_stricmp( TypeName, TypeMX ) ) return TYPE_MX;
+    if( !_stricmp( TypeName, TypeAny ) ) return TYPE_ANY;
 
     return 0;
 }

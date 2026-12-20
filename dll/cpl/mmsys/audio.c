@@ -253,6 +253,8 @@ AudioDlgProc(HWND hwndDlg,
         {
             UINT NumWavOut = waveOutGetNumDevs();
 
+            MmsysApplyDark(hwndDlg);
+
             pGlobalData = HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(GLOBAL_DATA));
             SetWindowLongPtrW(hwndDlg, DWLP_USER, (LONG_PTR)pGlobalData);
 

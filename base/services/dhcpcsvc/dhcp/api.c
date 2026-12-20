@@ -8,6 +8,7 @@
 
 #include <rosdhcp.h>
 #include <netioapi.h>
+#include <sddl.h>
 
 #define NDEBUG
 #include <reactos/debug.h>
@@ -83,14 +84,64 @@ DWORD ApiWaitForLease(const WCHAR *AdapterName)
     }
 }
 
+#ifndef DOMAIN_ALIAS_RID_NETWORK_CONFIGURATION_OPS
+#define DOMAIN_ALIAS_RID_NETWORK_CONFIGURATION_OPS 0x0000022L
+#endif
+
+/* Configuration changes (enable DHCP, static address, DNS registrations) are for LocalSystem, administrators and
+ * Network Configuration Operators. Lease renew and release stay open to every user, as on Windows. */
+static
+DWORD
+CallerCanChangeConfiguration(VOID)
+{
+    static const DWORD AllowedAliases[] = { DOMAIN_ALIAS_RID_ADMINS, DOMAIN_ALIAS_RID_NETWORK_CONFIGURATION_OPS };
+    SID_IDENTIFIER_AUTHORITY NtAuthority = { SECURITY_NT_AUTHORITY };
+    PSID Sid;
+    BOOL Member = FALSE;
+    ULONG i;
+
+    if (RpcImpersonateClient(NULL) != RPC_S_OK)
+        return ERROR_ACCESS_DENIED;
+
+    if (AllocateAndInitializeSid(&NtAuthority, 1, SECURITY_LOCAL_SYSTEM_RID, 0, 0, 0, 0, 0, 0, 0, &Sid))
+    {
+        if (!CheckTokenMembership(NULL, Sid, &Member))
+            Member = FALSE;
+        FreeSid(Sid);
+    }
+
+    for (i = 0; !Member && i < RTL_NUMBER_OF(AllowedAliases); i++)
+    {
+        if (!AllocateAndInitializeSid(&NtAuthority, 2, SECURITY_BUILTIN_DOMAIN_RID, AllowedAliases[i],
+                                      0, 0, 0, 0, 0, 0, &Sid))
+            continue;
+        if (!CheckTokenMembership(NULL, Sid, &Member))
+            Member = FALSE;
+        FreeSid(Sid);
+    }
+
+    RpcRevertToSelf();
+    return Member ? ERROR_SUCCESS : ERROR_ACCESS_DENIED;
+}
+
 DWORD
 WINAPI
 RpcThreadRoutine(
     LPVOID lpParameter)
 {
     RPC_STATUS Status;
+    PSECURITY_DESCRIPTOR PipeSd = NULL;
 
-    Status = RpcServerUseProtseqEpW(L"ncacn_np", 20, L"\\pipe\\dhcpcsvc", NULL);
+    /* System and administrators full, authenticated users read/write; no anonymous access. */
+    if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(L"D:(A;;GA;;;SY)(A;;GA;;;BA)(A;;GRGW;;;AU)",
+                                                              SDDL_REVISION_1, &PipeSd, NULL))
+    {
+        DPRINT1("Pipe security descriptor failed (%lu)\n", GetLastError());
+        return 0;
+    }
+
+    Status = RpcServerUseProtseqEpW(L"ncacn_np", 20, L"\\pipe\\dhcpcsvc", PipeSd);
+    LocalFree(PipeSd);
     if (Status != RPC_S_OK && Status != RPC_S_ALREADY_LISTENING)
     {
         DPRINT1("RpcServerUseProtseqEpW() failed (Status %lx)\n", Status);
@@ -174,6 +225,10 @@ Server_EnableDhcp(
     DWORD ret = ERROR_SUCCESS;
 
     DPRINT1("Server_EnableDhcp(%S %u)\n", AdapterName, Enable);
+
+    ret = CallerCanChangeConfiguration();
+    if (ret != ERROR_SUCCESS)
+        return ret;
 
     ApiLock();
 
@@ -384,6 +439,10 @@ Server_StaticRefreshParams(
 
     DPRINT("Server_StaticRefreshParams()\n");
 
+    ret = CallerCanChangeConfiguration();
+    if (ret != ERROR_SUCCESS)
+        return ret;
+
     ApiLock();
 
     Adapter = AdapterFindIndex(AdapterIndex);
@@ -437,6 +496,9 @@ Server_RemoveDNSRegistrations(
     _In_ PDHCP_SERVER_NAME ServerName)
 {
     DPRINT1("Server_RemoveDNSRegistrations()\n");
+    if (CallerCanChangeConfiguration() != ERROR_SUCCESS)
+        return ERROR_ACCESS_DENIED;
+
     /* FIXME: Call dnsapi.DnsRemoveRegistrations() */
     return ERROR_SUCCESS;
 }

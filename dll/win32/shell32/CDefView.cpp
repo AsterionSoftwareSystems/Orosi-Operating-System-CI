@@ -7452,7 +7452,7 @@ static const VIEWZOOMSTEP s_ZoomSteps[] =
 HRESULT STDMETHODCALLTYPE CDefView::SetViewModeAndIconSize(FOLDERVIEWMODE mode, int size)
 {
     if (size <= 0)
-        size = GetSystemMetrics(SM_CXICON);
+        size = 32;  /* 96-DPI units, like the saved folder settings */
     m_IconSize = size;
     return SetCurrentViewMode(mode);
 }
@@ -8384,6 +8384,10 @@ void CDefView::ApplyViewIconSize()
     /* Thumbnails is the icon view at the thumbnail size; Tiles shows 48 px
        icons (and 48 px thumbnails) as Windows */
     iconSize = mode == FVM_THUMBNAIL ? DEFVIEW_THUMB_SIZE : mode == FVM_TILE ? 48 : m_IconSize;
+    /* View sizes are 96-DPI values, like the folder settings they are saved in; the image
+       lists are physical. At 125 % "Large icons" (48) is the 60 px system list, as in Windows. */
+    if (iconSize > 0)
+        iconSize = MulDiv(iconSize, ComputerViewDpi(), 96);
     if ((mode == FVM_ICON || mode == FVM_THUMBNAIL || mode == FVM_TILE) && !IsComputerTileView() &&
         iconSize > 0 && iconSize != bigSize)
     {

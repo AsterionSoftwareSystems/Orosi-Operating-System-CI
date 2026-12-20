@@ -608,7 +608,7 @@ static void test_level_keywords(REGHANDLE reg, const WCHAR *text)
     ULONGLONG keywords = 0x10;
     HKEY key;
 
-    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, WINEVT L"\Channels\\" CHANNEL, 0, KEY_SET_VALUE, &key))
+    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, WINEVT L"\\Channels\\" CHANNEL, 0, KEY_SET_VALUE, &key))
     {
         skip("cannot open the channel key\n");
         return;

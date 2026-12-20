@@ -1947,8 +1947,8 @@ HKLM,"SYSTEM\CurrentControlSet\Services\EventLog","Type",0x00010001,0x00000020
 HKLM,"SYSTEM\CurrentControlSet\Services\EventLog\Parameters","ServiceDll",0x00020000,"%SystemRoot%\system32\wevtsvc.dll"
 
 HKLM,"SYSTEM\CurrentControlSet\Services\EventLog\Application",,0x00000010
-HKLM,"SYSTEM\CurrentControlSet\Services\EventLog\Application","File",0x00020000,"%SystemRoot%\system32\config\AppEvent.Evt"
-HKLM,"SYSTEM\CurrentControlSet\Services\EventLog\Application","MaxSize",0x00010003,5242880
+HKLM,"SYSTEM\CurrentControlSet\Services\EventLog\Application","File",0x00020000,"%SystemRoot%\system32\winevt\Logs\Application.evtx"
+HKLM,"SYSTEM\CurrentControlSet\Services\EventLog\Application","MaxSize",0x00010003,20971520
 HKLM,"SYSTEM\CurrentControlSet\Services\EventLog\Application","Retention",0x00010003,0
 HKLM,"SYSTEM\CurrentControlSet\Services\EventLog\Application\Application Error","EventMessageFile",0x00020000,"%SystemRoot%\system32\wer.dll"
 HKLM,"SYSTEM\CurrentControlSet\Services\EventLog\Application\Application Error","ProviderGuid",0x00000000,"{a0e9b465-b939-57d7-b27d-95d8e925ff57}"
@@ -1960,8 +1960,8 @@ HKLM,"SYSTEM\CurrentControlSet\Services\EventLog\Security","Retention",0x0001000
 HKLM,"SYSTEM\CurrentControlSet\Services\EventLog\Security\Microsoft-Windows-Security-Auditing",,0x00000010
 
 HKLM,"SYSTEM\CurrentControlSet\Services\EventLog\System",,0x00000010
-HKLM,"SYSTEM\CurrentControlSet\Services\EventLog\System","File",0x00020000,"%SystemRoot%\system32\config\SysEvent.Evt"
-HKLM,"SYSTEM\CurrentControlSet\Services\EventLog\System","MaxSize",0x00010003,5242880
+HKLM,"SYSTEM\CurrentControlSet\Services\EventLog\System","File",0x00020000,"%SystemRoot%\system32\winevt\Logs\System.evtx"
+HKLM,"SYSTEM\CurrentControlSet\Services\EventLog\System","MaxSize",0x00010003,20971520
 HKLM,"SYSTEM\CurrentControlSet\Services\EventLog\System","Retention",0x00010003,0
 HKLM,"SYSTEM\CurrentControlSet\Services\EventLog\System\Application Popup","EventMessageFile",0x00020000,"%SystemRoot%\system32\ntdll.dll"
 HKLM,"SYSTEM\CurrentControlSet\Services\EventLog\System\Application Popup","TypesSupported",0x00010003,0x00000007

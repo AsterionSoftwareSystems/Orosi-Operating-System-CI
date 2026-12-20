@@ -156,8 +156,49 @@ Rows certificates(const Target& t,const Cancel& stop){ // the Windows 11 logical
         while(out.size()<limit){checkpoint(stop);crl.p=CertEnumCRLsInStore(store,crl.p);if(!crl.p)break;out.push_back(certmgr::crlRow(crl.p,s.system));}
     }return out;
 }
+Text logSize(ULONGLONG bytes){ // as Event Viewer shows it: whole KB below 1 MB, otherwise MB with two decimals
+    if(bytes<1024*1024)return std::to_wstring((bytes+1023)/1024)+L" KB";
+    wchar_t s[32]{};swprintf_s(s,L"%.2f MB",double(bytes)/(1024.0*1024.0));return s;}
+Text logCount(ULONGLONG n){ // thousands separators of the user's locale
+    Text digits=std::to_wstring(n);wchar_t dec[8]{},thou[8]{},out[64]{};
+    GetLocaleInfoW(LOCALE_USER_DEFAULT,LOCALE_SDECIMAL,dec,8);GetLocaleInfoW(LOCALE_USER_DEFAULT,LOCALE_STHOUSAND,thou,8);
+    NUMBERFMTW fmt{};fmt.NumDigits=0;fmt.LeadingZero=1;fmt.Grouping=3;fmt.lpDecimalSep=dec;fmt.lpThousandSep=thou;fmt.NegativeOrder=1;
+    return GetNumberFormatW(LOCALE_USER_DEFAULT,0,digits.c_str(),&fmt,out,64)?Text(out):digits;}
+// A folder node of the Event Viewer tree ("@folder", "@folder|Windows Logs", "@folder|Microsoft|Windows"): one row per log or sub-folder it holds,
+// with the columns Event Viewer shows there (Name, Type, Number of Events, Size). Counts and sizes come from the logs themselves; nothing is cached.
+Rows eventFolderRows(const Target& t,const Cancel& stop){
+    Text key=t.channel.substr(7);std::vector<Text> want;
+    for(size_t a=0;a<key.size();){auto b=key.find(L'|',a+1);want.push_back(key.substr(a+1,b==Text::npos?Text::npos:b-a-1));a=b==Text::npos?key.size():b;}
+    struct Entry{Text title,channel;};std::vector<Entry> entries;
+    auto classic=[](const Text& c){return c==L"Application"||c==L"Security"||c==L"Setup"||c==L"System"||c==L"ForwardedEvents";};
+    if(want.size()==1&&want[0]==L"Windows Logs"){for(auto c:{L"Application",L"Security",L"Setup",L"System",L"ForwardedEvents"})entries.push_back({wcscmp(c,L"ForwardedEvents")?Text(c):Text(L"Forwarded Events"),c});}
+    else{std::map<Text,size_t> index; // lower-case title -> entry
+        for(auto& c:eventChannels(t)){checkpoint(stop);if(classic(c))continue;auto parts=eventChannelPath(c);if(parts.size()<=want.size())continue;
+            bool under=true;for(size_t i=0;i<want.size()&&under;++i)under=!_wcsicmp(parts[i].c_str(),want[i].c_str());if(!under)continue;
+            Text title=parts[want.size()],lower=title;for(auto& ch:lower)ch=towlower(ch);bool leaf=parts.size()==want.size()+1;
+            auto found=index.find(lower);
+            if(found==index.end()){index[lower]=entries.size();entries.push_back({title,leaf?c:Text{}});}
+            else if(leaf)entries[found->second].channel=c; // a channel that is also a folder: the row is the log
+            if(entries.size()>=4096)break;}}
+    std::sort(entries.begin(),entries.end(),[](const Entry& a,const Entry& b){return _wcsicmp(a.title.c_str(),b.title.c_str())<0;});
+    EVT_HANDLE session=nullptr;if(!t.machine.empty()){
+        EVT_RPC_LOGIN login{};login.Server=const_cast<LPWSTR>(t.machine.c_str());login.Flags=EvtRpcLoginAuthDefault;
+        session=EvtOpenSession(EvtRpcLogin,&login,0,0);wincheck(session!=nullptr,L"Open remote event session");}
+    Owner<EVT_HANDLE,EvtClose> connection(session);Rows out;
+    for(auto& e:entries){checkpoint(stop);Row row{e.title,e.channel.empty()?L"Folder":L"Event log",e.channel};Text type,count,size;
+        if(!e.channel.empty()){
+            Owner<EVT_HANDLE,EvtClose> cfg(EvtOpenChannelConfig(session,e.channel.c_str(),0));BYTE buf[sizeof(EVT_VARIANT)+64]{};DWORD used=0;auto v=reinterpret_cast<EVT_VARIANT*>(buf);
+            if(cfg.p&&EvtGetChannelConfigProperty(cfg.p,EvtChannelConfigType,0,sizeof(buf),v,&used)&&v->Type==EvtVarTypeUInt32&&v->UInt32Val<4){
+                static const wchar_t* types[]={L"Administrative",L"Operational",L"Analytic",L"Debug"};type=types[v->UInt32Val];}
+            Owner<EVT_HANDLE,EvtClose> log(EvtOpenLog(session,e.channel.c_str(),EvtOpenChannelPath));
+            if(log.p){if(EvtGetLogInfo(log.p,EvtLogNumberOfLogRecords,sizeof(buf),v,&used))count=logCount(v->UInt64Val);
+                if(EvtGetLogInfo(log.p,EvtLogFileSize,sizeof(buf),v,&used))size=logSize(v->UInt64Val);}
+            if(count.empty())count=L"0";}
+        row.cells={e.title,type,count,size};out.push_back(std::move(row));}
+    return out;}
 Rows events(const Target& t,const Cancel& stop){
     if(t.channel==L"@overview"&&t.view.empty()&&!t.logFile){Row r;r.name=L"Overview";r.type=L"Overview";r.value=eventOverview(t,stop);return {std::move(r)};}
+    if(t.channel.rfind(L"@folder",0)==0&&t.view.empty()&&!t.logFile)return eventFolderRows(t,stop);
     EVT_HANDLE session=nullptr;if(!t.machine.empty()){
         EVT_RPC_LOGIN login{};login.Server=const_cast<LPWSTR>(t.machine.c_str());login.Flags=EvtRpcLoginAuthDefault;
         session=EvtOpenSession(EvtRpcLogin,&login,0,0);wincheck(session!=nullptr,L"Open remote event session");}

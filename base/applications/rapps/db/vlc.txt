@@ -1,0 +1,18 @@
+; Orosi Store catalog entry (UTF-8 here, UTF-16 in rappmgr2.cab). Downloads come from the vendor only.
+[Section]
+Name = VLC media player
+Version = 3.0.24
+License = GNU GPLv2
+LicenseType = 1
+Description = Plays most audio and video files, DVDs, audio CDs and network streams without extra codecs.
+Category = 2
+URLSite = https://www.videolan.org/vlc/
+
+[Section.0a]
+Description = Reproduce la mayoría de archivos de audio y vídeo, DVD, CD de audio y flujos de red sin códecs adicionales.
+
+[Section.amd64]
+URLDownload = https://download.videolan.org/pub/videolan/vlc/3.0.24/win64/vlc-3.0.24-win64.exe
+SizeBytes = 46269360
+SHA256 = d711e1e1fe52052748c39080c7dce63f6b7e4c315efedf1774a3f1957b782ff3
+SHA1 = d32bc4d8189f9efb93836fd634d821ff091e0462

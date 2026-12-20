@@ -1,0 +1,18 @@
+; Orosi Store catalog entry (UTF-8 here, UTF-16 in rappmgr2.cab). Downloads come from the vendor only.
+[Section]
+Name = 7-Zip
+Version = 26.06
+License = GNU LGPL (unRAR restriction)
+LicenseType = 1
+Description = File archiver with a high compression ratio: 7z, ZIP, TAR, GZIP, RAR extraction and more.
+Category = 12
+URLSite = https://www.7-zip.org/
+
+[Section.0a]
+Description = Compresor de archivos de alta compresión: 7z, ZIP, TAR, GZIP, extracción de RAR y más.
+
+[Section.amd64]
+URLDownload = https://www.7-zip.org/a/7z2606-x64.exe
+SizeBytes = 1659704
+SHA256 = 9b697f65ecc2d9b0152f5ee96d72dde522a7827690349d9307935dacf40f42ec
+SHA1 = 3428f8fe3d826203dc4a66b33a5b52d66aa4664d

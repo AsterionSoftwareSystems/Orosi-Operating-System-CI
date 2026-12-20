@@ -1,0 +1,5 @@
+/* Generated from catalog.h.in at configure time: the online copy of the Orosi Store catalog (CMake OROSI_STORE_CATALOG_URL). */
+#pragma once
+#define APPLICATION_DATABASE_URL    L"@OROSI_STORE_CATALOG_URL@"
+/* Roots the online catalog may chain to (OROSI_STORE_CATALOG_PINNED_ROOTS); used only when USE_CERT_PINNING is defined */
+#define APPLICATION_DATABASE_PINNED_ROOTS @_catalog_pins@

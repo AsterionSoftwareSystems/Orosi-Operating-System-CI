@@ -177,7 +177,7 @@ StreamDownload(
     HINTERNET hRequest,
     ULONGLONG Length,
     HANDLE hFile,
-    PSHA_CTX Hash,
+    CDownloadHash *Hash,
     const DOWNLOAD_SINK &Sink,
     ULONGLONG &Received)
 {
@@ -203,7 +203,7 @@ StreamDownload(
         if (!Read)
             break;
         if (Hash)
-            A_SHAUpdate(Hash, Buffer, Read);
+            Hash->Update(Buffer, Read);
         if (!WriteFile(hFile, Buffer, Read, &Written, NULL) || Written != Read)
         {
             Error = GetLastError();
@@ -373,7 +373,7 @@ SegmentedDownload(
     const DOWNLOAD_RESOURCE &Resource,
     DWORD Flags,
     HANDLE hFile,
-    PSHA_CTX Hash,
+    CDownloadHash *Hash,
     const DOWNLOAD_SINK &Sink,
     ULONGLONG &Received)
 {
@@ -442,7 +442,7 @@ SegmentedDownload(
         ReleaseSRWLockExclusive(&Job.Lock);
 
         if (Hash)
-            A_SHAUpdate(Hash, Data, Job.Chunks[Index].Length);
+            Hash->Update(Data, Job.Chunks[Index].Length);
         if (!WriteFile(hFile, Data, Job.Chunks[Index].Length, &Written, NULL) ||
             Written != Job.Chunks[Index].Length)
         {
@@ -481,7 +481,7 @@ DownloadToFile(
     const DOWNLOAD_RESOURCE &Resource,
     DWORD Flags,
     HANDLE hFile,
-    PSHA_CTX Hash,
+    CDownloadHash *Hash,
     const DOWNLOAD_SINK &Sink,
     ULONGLONG &Received)
 {

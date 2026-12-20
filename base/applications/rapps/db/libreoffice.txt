@@ -1,0 +1,18 @@
+; Orosi Store catalog entry (UTF-8 here, UTF-16 in rappmgr2.cab). Downloads come from the vendor only.
+[Section]
+Name = LibreOffice
+Version = 26.8.3
+License = MPL 2.0
+LicenseType = 1
+Description = Office suite: Writer, Calc, Impress, Draw, Base and Math; reads and writes Microsoft Office files.
+Category = 6
+URLSite = https://www.libreoffice.org/
+
+[Section.0a]
+Description = Suite ofimática: Writer, Calc, Impress, Draw, Base y Math; lee y escribe archivos de Microsoft Office.
+
+[Section.amd64]
+URLDownload = https://download.documentfoundation.org/libreoffice/stable/26.8.3/win/x86_64/LibreOffice_26.8.3_Win_x86-64.msi
+SizeBytes = 376311808
+SHA256 = 0e6918c273eabbdbbd800ee0dacbbf130a14c13c2e4cec861b06dd59e015bf94
+SHA1 = d835520f5a5d4fa80e96c598f697f515a2af08c1

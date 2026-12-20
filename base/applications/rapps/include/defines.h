@@ -36,8 +36,8 @@
 /* Name of the RAPPS sub-directory where the offline RAPPS database is stored */
 #define RAPPS_DATABASE_SUBDIR       L"appdb"
 
-/* URL and filename of the online RAPPS database */
-#define APPLICATION_DATABASE_URL    L"https://rapps.reactos.org/rappmgr2.cab"
+/* Filename of the catalog cabinet: the bundled copy in system32 (built from db/) and the online copy (APPLICATION_DATABASE_URL, catalog.h) */
+#include "catalog.h"
 #define APPLICATION_DATABASE_NAME   L"rappmgr2.cab"
 
 #define MAX_STR_LEN 256

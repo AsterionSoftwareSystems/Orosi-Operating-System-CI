@@ -1,0 +1,18 @@
+; Orosi Store catalog entry (UTF-8 here, UTF-16 in rappmgr2.cab). Downloads come from the vendor only.
+[Section]
+Name = Google Chrome
+Version = latest
+License = Google Chrome Terms of Service (freeware)
+LicenseType = 2
+Description = Web browser by Google. Google's permanent link always gives the current release, so no checksum is listed.
+Category = 5
+URLSite = https://www.google.com/chrome/
+
+[Section.0a]
+Description = Navegador web de Google. El enlace permanente de Google da siempre la versión actual, por eso no hay suma de comprobación.
+
+[Section.amd64]
+URLDownload = https://dl.google.com/tag/s/appguid%3D%7B8A69D345-D564-463C-AFF1-A69D9E530F96%7D%26appname%3DGoogle%2520Chrome%26needsadmin%3Dprefers/chrome/install/ChromeStandaloneSetup64.exe
+
+[Section.x86]
+URLDownload = https://dl.google.com/tag/s/appguid%3D%7B8A69D345-D564-463C-AFF1-A69D9E530F96%7D%26appname%3DGoogle%2520Chrome%26needsadmin%3Dprefers/chrome/install/ChromeStandaloneSetup.exe

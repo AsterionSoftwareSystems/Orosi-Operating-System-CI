@@ -245,7 +245,12 @@ static DWORD RdrAddConnection(LPCWSTR target, LPCWSTR userName, LPCWSTR password
     else
     {
         if (!DeviceIoControl(dev, IOCTL_SMB2RDR_ADDCONN, msg, total, NULL, 0, &got, NULL))
+        {
             err = GetLastError();
+            /* An unknown host or share is "The network name cannot be found" on Windows 11 */
+            if (err == ERROR_FILE_NOT_FOUND || err == ERROR_PATH_NOT_FOUND || err == ERROR_BAD_NETPATH)
+                err = ERROR_BAD_NET_NAME;
+        }
         CloseHandle(dev);
     }
     SecureZeroMemory(ea, sizeof(ea));

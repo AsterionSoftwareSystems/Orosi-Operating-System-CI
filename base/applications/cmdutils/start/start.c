@@ -666,7 +666,17 @@ int __cdecl wmain (int argc, WCHAR *argv[])
                                          opts.creation_flags, NULL, opts.sei.lpDirectory,
                                          &si.StartupInfo, &process_information ))
                     {
+#ifdef __REACTOS__
+                        DWORD error = GetLastError();
+
+                        /* A program that asks for an administrator goes through ShellExecuteEx, which elevates it */
+                        if (error != ERROR_ELEVATION_REQUIRED || opts.machine || opts.has_affinity)
+                            fatal_string_error(STRING_EXECFAIL, error, opts.sei.lpFile);
+                        free(commandline);
+                        goto shell_execute;
+#else
 			fatal_string_error(STRING_EXECFAIL, GetLastError(), opts.sei.lpFile);
+#endif
                     }
                     if (opts.has_affinity)
                     {
@@ -688,6 +698,9 @@ int __cdecl wmain (int argc, WCHAR *argv[])
                     goto done;
         }
 
+#ifdef __REACTOS__
+shell_execute:
+#endif
         if (!ShellExecuteExW(&opts.sei))
         {
             const WCHAR *filename = opts.sei.lpFile;

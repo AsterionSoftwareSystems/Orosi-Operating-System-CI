@@ -96,6 +96,69 @@ _PrinterListCompareRoutine(PVOID FirstStruct, PVOID SecondStruct)
     return _wcsicmp(A->pwszPrinterName, B->pwszPrinterName);
 }
 
+/* Win11 26100 default for a local printer, minus the ACEs for the account that added it (unknown here; BA covers them). */
+static const WCHAR wszDefaultPrinterSecurity[] =
+    L"O:SYG:SYD:(A;OIIO;GA;;;CO)(A;OIIO;GA;;;AC)(A;;SWRC;;;WD)(A;CIIO;GX;;;WD)(A;;SWRC;;;AC)(A;CIIO;GX;;;AC)"
+    L"(A;;LCSWDTSDRCWDWO;;;BA)(A;OICIIO;GA;;;BA)"
+    L"(A;OIIO;GA;;;S-1-15-3-1024-4044835139-2658482041-3127973164-329287231-3865880861-1938685643-461067658-1087000422)(A;;SWRC;;;S-1-15-3-1024-4044835139-2658482041-3127973164-329287231-3865880861-1938685643-461067658-1087000422)(A;CIIO;GX;;;S-1-15-3-1024-4044835139-2658482041-3127973164-329287231-3865880861-1938685643-461067658-1087000422)";
+
+static PSECURITY_DESCRIPTOR
+_LoadPrinterSecurity(HKEY hSubKey)
+{
+    DWORD cbData = 0, dwType = 0;
+    ULONG cbDefault = 0;
+    PSECURITY_DESCRIPTOR pStored, pDefault = NULL, pResult;
+    SECURITY_DESCRIPTOR_CONTROL Control = 0;
+    DWORD dwRevision;
+
+    if (RegQueryValueExW(hSubKey, L"Security", NULL, &dwType, NULL, &cbData) == ERROR_SUCCESS &&
+        dwType == REG_BINARY && cbData >= sizeof(SECURITY_DESCRIPTOR_RELATIVE))
+    {
+        pStored = DllAllocSplMem(cbData);
+        if (pStored &&
+            RegQueryValueExW(hSubKey, L"Security", NULL, NULL, (PBYTE)pStored, &cbData) == ERROR_SUCCESS &&
+            IsValidSecurityDescriptor(pStored) &&
+            GetSecurityDescriptorControl(pStored, &Control, &dwRevision) && (Control & SE_SELF_RELATIVE) &&
+            GetSecurityDescriptorLength(pStored) <= cbData)
+        {
+            return pStored;
+        }
+        if (pStored)
+            DllFreeSplMem(pStored);
+    }
+
+    if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(wszDefaultPrinterSecurity, SDDL_REVISION_1, &pDefault, &cbDefault))
+    {
+        ERR("ConvertStringSecurityDescriptorToSecurityDescriptorW failed with %lu!\n", GetLastError());
+        return NULL;
+    }
+    pResult = DllAllocSplMem(cbDefault);
+    if (pResult)
+        CopyMemory(pResult, pDefault, cbDefault);
+    LocalFree(pDefault);
+    return pResult;
+}
+
+/* Copies the printer's security descriptor below *ppEnd, 4-byte aligned; returns where it went or NULL. */
+static PSECURITY_DESCRIPTOR
+_CopyPrinterSecurity(PLOCAL_PRINTER pPrinter, PBYTE* ppEnd)
+{
+    DWORD cbSecurity;
+
+    if (!pPrinter->pSecurityDescriptor)
+        return NULL;
+    cbSecurity = GetSecurityDescriptorLength(pPrinter->pSecurityDescriptor);
+    *ppEnd = (PBYTE)((ULONG_PTR)(*ppEnd - cbSecurity) & ~(ULONG_PTR)3);
+    CopyMemory(*ppEnd, pPrinter->pSecurityDescriptor, cbSecurity);
+    return (PSECURITY_DESCRIPTOR)*ppEnd;
+}
+
+static DWORD
+_PrinterSecuritySize(PLOCAL_PRINTER pPrinter)
+{
+    return pPrinter->pSecurityDescriptor ? GetSecurityDescriptorLength(pPrinter->pSecurityDescriptor) + 3 : 0;
+}
+
 /**
  * @name InitializePrinterList
  *
@@ -146,6 +209,9 @@ InitializePrinterList(VOID)
         {
             if (pPrinter->pDefaultDevMode)
                 DllFreeSplMem(pPrinter->pDefaultDevMode);
+
+            if (pPrinter->pSecurityDescriptor)
+                DllFreeSplMem(pPrinter->pSecurityDescriptor);
 
             if (pPrinter->pwszDefaultDatatype)
                 DllFreeSplStr(pPrinter->pwszDefaultDatatype);
@@ -301,6 +367,9 @@ InitializePrinterList(VOID)
             continue;
         }
 
+        // Get the security descriptor (a missing one gets the Win11 default).
+        pPrinter->pSecurityDescriptor = _LoadPrinterSecurity(hSubKey);
+
         // Add this printer to the printer list.
         if (!InsertElementSkiplist(&PrinterList, pPrinter))
         {
@@ -323,6 +392,9 @@ Cleanup:
     {
         if (pPrinter->pDefaultDevMode)
             DllFreeSplMem(pPrinter->pDefaultDevMode);
+
+        if (pPrinter->pSecurityDescriptor)
+            DllFreeSplMem(pPrinter->pSecurityDescriptor);
 
         if (pPrinter->pwszDefaultDatatype)
             DllFreeSplStr(pPrinter->pwszDefaultDatatype);
@@ -643,7 +715,7 @@ _LocalGetPrinterLevel2(PLOCAL_PRINTER pPrinter, PPRINTER_INFO_2W* ppPrinterInfo,
         cbDatatype = (wcslen(pPrinter->pwszDefaultDatatype) + 1) * sizeof(WCHAR);
         cbParameters = sizeof(wszEmpty);
 
-        *pcbNeeded += sizeof(PRINTER_INFO_2W) + cbDevMode + cbPrinterName + cbShareName + cbPortName + cbDriverName + cbComment + cbLocation + cbSepFile + cbPrintProcessor + cbDatatype + cbParameters;
+        *pcbNeeded += sizeof(PRINTER_INFO_2W) + cbDevMode + cbPrinterName + cbShareName + cbPortName + cbDriverName + cbComment + cbLocation + cbSepFile + cbPrintProcessor + cbDatatype + cbParameters + _PrinterSecuritySize(pPrinter);
         FIXME("LocalGetPrinterLevel2 Needed %d\n",*pcbNeeded);
         return;
     }
@@ -658,6 +730,9 @@ _LocalGetPrinterLevel2(PLOCAL_PRINTER pPrinter, PPRINTER_INFO_2W* ppPrinterInfo,
     *ppPrinterInfoEnd -= cbDevMode;
     CopyMemory(*ppPrinterInfoEnd, pPrinter->pDefaultDevMode, cbDevMode);
     (*ppPrinterInfo)->pDevMode = (PDEVMODEW)(*ppPrinterInfoEnd);
+
+    // Set the pSecurityDescriptor field (and copy the Security Descriptor).
+    (*ppPrinterInfo)->pSecurityDescriptor = _CopyPrinterSecurity(pPrinter, ppPrinterInfoEnd);
 
     // Set the pPrinterName field.
     p = Allocation = DllAllocSplMem(cbPrinterName);
@@ -703,24 +778,13 @@ _LocalGetPrinterLevel2(PLOCAL_PRINTER pPrinter, PPRINTER_INFO_2W* ppPrinterInfo,
 static void
 _LocalGetPrinterLevel3(PLOCAL_PRINTER pPrinter, PPRINTER_INFO_3* ppPrinterInfo, PBYTE* ppPrinterInfoEnd, PDWORD pcbNeeded, DWORD cchComputerName, PCWSTR wszComputerName)
 {
-    SECURITY_DESCRIPTOR SecurityDescriptor;
-    DWORD cbSecurityDescriptor = 0;
-
-    InitializeSecurityDescriptor(&SecurityDescriptor, SECURITY_DESCRIPTOR_REVISION);
-    MakeSelfRelativeSD(&SecurityDescriptor, NULL, &cbSecurityDescriptor);
-
     if (!ppPrinterInfo)
     {
-        *pcbNeeded += sizeof(PRINTER_INFO_3) + cbSecurityDescriptor;
+        *pcbNeeded += sizeof(PRINTER_INFO_3) + _PrinterSecuritySize(pPrinter);
         return;
     }
 
-    FIXME("Return a valid security descriptor for PRINTER_INFO_3\n");
-
-    // Set the pSecurityDescriptor field (and copy the Security Descriptor).
-    *ppPrinterInfoEnd -= cbSecurityDescriptor;
-    MakeSelfRelativeSD(&SecurityDescriptor, *ppPrinterInfoEnd, &cbSecurityDescriptor);
-    (*ppPrinterInfo)->pSecurityDescriptor = (PSECURITY_DESCRIPTOR)(*ppPrinterInfoEnd);
+    (*ppPrinterInfo)->pSecurityDescriptor = _CopyPrinterSecurity(pPrinter, ppPrinterInfoEnd);
 
     // Advance to the next structure.
     (*ppPrinterInfo)++;

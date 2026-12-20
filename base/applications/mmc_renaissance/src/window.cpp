@@ -229,7 +229,7 @@ private:
             if(id==CreateView){CustomView v;Text q;if(!eventFilterDialog(h,target,true,q,&v))return;v.queryList=q;activeViewFile=saveCustomView(v);target.view=q;buildTree(*active);return;}
             if(id==ImportView){auto f=fileDialog(h,L"Custom view (*.xml)\0*.xml\0",L"xml",false);if(f.empty())return;
                 auto v=readCustomViewFile(f);v.file.clear();v.allUsers=false;activeViewFile=saveCustomView(v);target.view=v.queryList;buildTree(*active);return;}
-            if(id==ExportView&&view){auto f=fileDialog(h,L"Custom view (*.xml)\0*.xml\0",L"xml",true);if(f.empty())return;
+            if(id==ExportView&&view&&target.view!=AdministrativeEventsPending){auto f=fileDialog(h,L"Custom view (*.xml)\0*.xml\0",L"xml",true);if(f.empty())return;
                 CustomView v=custom?readCustomViewFile(activeViewFile):CustomView{};if(!custom){v.name=L"Administrative Events";v.queryList=target.view;}exportCustomView(v,f);return;}
             if(id==DeleteView&&custom){if(MessageBoxW(h,L"Delete this custom view?",L"Event Viewer",MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2)!=IDYES)return;
                 deleteCustomView(activeViewFile);activeViewFile.clear();target.view.clear();buildTree(*active);return;}
@@ -342,7 +342,7 @@ private:
                 EnableMenuItem(menu,cmd,MF_BYCOMMAND|(yes?MF_ENABLED:MF_GRAYED));}
             {bool ev=active->id==Module::Events,view=ev&&!target.view.empty(),custom=view&&!activeViewFile.empty(),log=ev&&!view&&!target.logFile;
                 auto on=[&](int cmd,bool yes){EnableMenuItem(menu,cmd,MF_BYCOMMAND|(yes?MF_ENABLED:MF_GRAYED));};
-                on(FilterLog,custom||(ev&&!view));on(ClearFilter,ev&&!view&&!target.query.empty());on(CreateView,ev);on(ImportView,ev&&target.machine.empty());on(ExportView,view);on(DeleteView,custom);on(EditView,custom);
+                on(FilterLog,custom||(ev&&!view));on(ClearFilter,ev&&!view&&!target.query.empty());on(CreateView,ev);on(ImportView,ev&&target.machine.empty());on(ExportView,view&&target.view!=AdministrativeEventsPending);on(DeleteView,custom);on(EditView,custom);
                 on(OpenSavedLog,ev&&target.machine.empty());on(SaveAllAs,ev&&target.machine.empty());on(ClearLog,log);on(LogProps,log);}
             for(int cmd:{SelectChannel,LiveEvents})EnableMenuItem(menu,cmd,MF_BYCOMMAND|(active->id==Module::Events?MF_ENABLED:MF_GRAYED));
             CheckMenuItem(menu,LiveEvents,MF_BYCOMMAND|(active->id==Module::Events&&live?MF_CHECKED:MF_UNCHECKED));

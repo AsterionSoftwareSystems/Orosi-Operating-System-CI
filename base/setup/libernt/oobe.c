@@ -1196,12 +1196,13 @@ EndFirstBootSetup(VOID)
 
 /* lntexpandstorage /n: 0 = room to grow, 2 = nothing to grow, else an error; the page shows the error instead of vanishing */
 #define EXPAND_CHECK_NOTHING    2
-#define EXPAND_CHECK_NOT_RUN    0x80000000
 static DWORD StorageCheckExit = EXPAND_CHECK_NOTHING;
+static BOOL StorageCheckNotRun = FALSE; /* the tool could not start; StorageCheckExit then holds the Win32 error */
 
 static DWORD
 RunExpandStorage(
-    _In_ PCWSTR Arguments)
+    _In_ PCWSTR Arguments,
+    _Out_opt_ PBOOL NotRun)
 {
     STARTUPINFOW StartupInfo;
     PROCESS_INFORMATION ProcessInfo;
@@ -1209,6 +1210,8 @@ RunExpandStorage(
     WCHAR CommandLine[MAX_PATH + 16];
     DWORD ExitCode;
 
+    if (NotRun)
+        *NotRun = TRUE;
     if (!GetSystemDirectoryW(Path, ARRAYSIZE(Path)) ||
         FAILED(StringCchCatW(Path, ARRAYSIZE(Path), L"\\lntexpandstorage.exe")) ||
         FAILED(StringCchPrintfW(CommandLine, ARRAYSIZE(CommandLine), L"\"%s\" %s", Path, Arguments)))
@@ -1219,8 +1222,10 @@ RunExpandStorage(
     ZeroMemory(&StartupInfo, sizeof(StartupInfo));
     StartupInfo.cb = sizeof(StartupInfo);
     if (!CreateProcessW(Path, CommandLine, NULL, NULL, FALSE, CREATE_NO_WINDOW, NULL, NULL, &StartupInfo, &ProcessInfo))
-        return EXPAND_CHECK_NOT_RUN | GetLastError();
+        return GetLastError();
 
+    if (NotRun)
+        *NotRun = FALSE;
     WaitForSingleObject(ProcessInfo.hProcess, INFINITE);
     if (!GetExitCodeProcess(ProcessInfo.hProcess, &ExitCode))
         ExitCode = GetLastError();
@@ -1266,7 +1271,7 @@ ExpandStorageAndRestart(
     }
 
     hCursor = SetCursor(LoadCursorW(NULL, IDC_WAIT));
-    Error = RunExpandStorage(L"/y");
+    Error = RunExpandStorage(L"/y", NULL);
     SetCursor(hCursor);
     DPRINT1("Storage expansion finished with exit code %lu\n", Error);
     if (Error != ERROR_SUCCESS)
@@ -1307,8 +1312,8 @@ StoragePageProc(
             if (StorageCheckExit != ERROR_SUCCESS)
             {
                 /* The check failed: say so and leave the expansion for later */
-                if (StorageCheckExit & EXPAND_CHECK_NOT_RUN)
-                    LoadPrintfW(Text, ARRAYSIZE(Text), IDS_OOBE_STORAGE_CHECK_NOTRUN, StorageCheckExit & ~EXPAND_CHECK_NOT_RUN);
+                if (StorageCheckNotRun)
+                    LoadPrintfW(Text, ARRAYSIZE(Text), IDS_OOBE_STORAGE_CHECK_NOTRUN, StorageCheckExit);
                 else
                     LoadPrintfW(Text, ARRAYSIZE(Text), IDS_OOBE_STORAGE_CHECK_FAILED, StorageCheckExit);
                 SetDlgItemTextW(hwndDlg, IDC_STORAGEINFO, Text);
@@ -1439,7 +1444,7 @@ wWinMain(
     }
     FirstBootRun = EndFirstBootSetup();
     if (!ComponentsOnly)
-        DPRINT1("Disk signature check finished with exit code %lu\n", RunExpandStorage(L"/u"));
+        DPRINT1("Disk signature check finished with exit code %lu\n", RunExpandStorage(L"/u", NULL));
     /* An automated session's tests own BITS and the network, so no component is downloaded under them */
     if (!ComponentsOnly && HasAutomationPayload())
         return OOBE_SKIPPED;
@@ -1476,8 +1481,8 @@ wWinMain(
 
     if (!ComponentsOnly)
     {
-        StorageCheckExit = RunExpandStorage(L"/n");
-        FirstPage = (StorageCheckExit == EXPAND_CHECK_NOTHING) ? 1 : 0;
+        StorageCheckExit = RunExpandStorage(L"/n", &StorageCheckNotRun);
+        FirstPage = (!StorageCheckNotRun && StorageCheckExit == EXPAND_CHECK_NOTHING) ? 1 : 0;
         DPRINT1("Storage expansion %s (lntexpandstorage /n: 0x%lx)\n", FirstPage == 0 ? "offered" : "not offered", StorageCheckExit);
         RunSetupFrame(&SetupData, &OobePages[FirstPage], ARRAYSIZE(OobePages) - FirstPage);
     }

@@ -1827,6 +1827,7 @@ static void update_layout(FileDialogImpl *This)
     static const UINT vspacing = 4, hspacing = 4;
     static const UINT min_width = 320, min_height = 200;
     BOOL show_dropdown;
+    const BOOL sv = This->dlg_type == ITEMDLG_TYPE_SAVE;
 
     if (!GetClientRect(This->dlg_hwnd, &dialog_rc))
     {
@@ -1908,11 +1909,14 @@ static void update_layout(FileDialogImpl *This)
         filetype_width = filetype_rc.right - filetype_rc.left;
         filetype_height = filetype_rc.bottom - filetype_rc.top;
 
-        /* Windows 11: a full-width row above the buttons, the left edge follows the label column below */
         filetype_rc.right = cancel_rc.right;
         filetype_rc.left = filetype_rc.right - filetype_width;
         filetype_rc.top = cancel_rc.top - filetype_height - vspacing;
         filetype_rc.bottom = filetype_rc.top + filetype_height;
+
+        /* Open: the type sits beside the name; Save (Windows 11): a full-width row of its own */
+        if(!sv && !This->filterspec_count)
+            filetype_rc.left = filetype_rc.right;
     }
 
     /* Filename label. */
@@ -1925,7 +1929,10 @@ static void update_layout(FileDialogImpl *This)
         filetypelabel_width = filenamelabel_rc.right - filenamelabel_rc.left;
         filetypelabel_height = filenamelabel_rc.bottom - filenamelabel_rc.top;
 
-        filenamelabel_rc.left = dialog_rc.left + w11_px(This, 18); /* Windows: labels at x=18, the boxes at x=133 */
+        if(sv) /* Windows Save As: labels at x=18, the boxes at x=133 */
+            filenamelabel_rc.left = dialog_rc.left + w11_px(This, 18);
+        else /* Open: right-aligned to the navigation pane edge */
+            filenamelabel_rc.left = max(hspacing, (int)(hspacing + w11_navw(This)) - filetypelabel_width - hspacing);
         filenamelabel_rc.top = filetype_rc.top;
         filenamelabel_rc.right = filenamelabel_rc.left + filetypelabel_width;
         filenamelabel_rc.bottom = filenamelabel_rc.top + filetypelabel_height;
@@ -1938,19 +1945,28 @@ static void update_layout(FileDialogImpl *This)
         int filename_width, filename_height;
         GetWindowRect(hwnd, &filename_rc);
 
-        filename_rc.left = dialog_rc.left + w11_px(This, 133);
-        filename_width = cancel_rc.right - filename_rc.left;
-        filename_height = filename_rc.bottom - filename_rc.top;
-
-        filename_rc.top = (This->filterspec_count ? filetype_rc.top : cancel_rc.top) - filename_height - vspacing;
+        if(sv)
+        {
+            filename_rc.left = dialog_rc.left + w11_px(This, 133);
+            filename_width = cancel_rc.right - filename_rc.left;
+            filename_height = filename_rc.bottom - filename_rc.top;
+            filename_rc.top = (This->filterspec_count ? filetype_rc.top : cancel_rc.top) - filename_height - vspacing;
+            OffsetRect(&filenamelabel_rc, 0, filename_rc.top - filenamelabel_rc.top);
+        }
+        else
+        {
+            filename_width = filetype_rc.left - filenamelabel_rc.right - hspacing*2;
+            filename_height = filename_rc.bottom - filename_rc.top;
+            filename_rc.left = filenamelabel_rc.right + hspacing;
+            filename_rc.top = filetype_rc.top;
+        }
         filename_rc.right = filename_rc.left + filename_width;
         filename_rc.bottom = filename_rc.top + filename_height;
-        OffsetRect(&filenamelabel_rc, 0, filename_rc.top - filenamelabel_rc.top);
     }
 
     /* Windows 11: File name, then Save as type, each a full-width row above the buttons */
     SetRectEmpty(&typelabel_rc);
-    if(This->filterspec_count)
+    if(sv && This->filterspec_count)
     {
         int label_w = 0, label_h = 0;
 
@@ -1977,7 +1993,7 @@ static void update_layout(FileDialogImpl *This)
 
     /* The custom controls */
     /* Windows: the custom controls share the row of the Open and Cancel buttons */
-    customctrls_rc.left = hidefolders_rc.right + hspacing;
+    customctrls_rc.left = sv ? hidefolders_rc.right + hspacing : filenamelabel_rc.left;
     customctrls_rc.right = open_rc.left - hspacing;
     customctrls_rc.top = open_rc.top - w11_px(This, 2);
     customctrls_rc.bottom = customctrls_rc.top + ctrl_container_resize(This, customctrls_rc.right - customctrls_rc.left);
@@ -1995,11 +2011,11 @@ static void update_layout(FileDialogImpl *This)
     /* The ExplorerBrowser control. */
     ebrowser_rc.left = dialog_rc.left + hspacing;
     if(!This->w11_folders_hidden)
-        ebrowser_rc.left += w11_px(This, W11_NAVPANE_WIDTH) + hspacing;
+        ebrowser_rc.left += w11_navw(This) + hspacing;
     ebrowser_rc.top = toolbar_rc.bottom + vspacing;
     ebrowser_rc.right = dialog_rc.right - hspacing;
     ebrowser_rc.bottom = filename_rc.top - vspacing;
-    w11_layout_navpane(This, dialog_rc.left + hspacing, ebrowser_rc.top, w11_px(This, W11_NAVPANE_WIDTH), ebrowser_rc.bottom - ebrowser_rc.top);
+    w11_layout_navpane(This, dialog_rc.left + hspacing, ebrowser_rc.top, w11_navw(This), ebrowser_rc.bottom - ebrowser_rc.top);
     if(This->w11_folders_hidden)
         SetRectEmpty(&ebrowser_rc);
 
@@ -2027,7 +2043,7 @@ static void update_layout(FileDialogImpl *This)
                        filetype_rc.bottom - filetype_rc.top + w11_px(This, 150),
                        SWP_NOZORDER | SWP_NOACTIVATE);
 
-    if(hdwp && This->filterspec_count && (hwnd = GetDlgItem(This->dlg_hwnd, IDC_FILETYPESTATIC)) )
+    if(hdwp && sv && This->filterspec_count && (hwnd = GetDlgItem(This->dlg_hwnd, IDC_FILETYPESTATIC)) )
         DeferWindowPos(hdwp, hwnd, NULL, typelabel_rc.left, typelabel_rc.top, 0, 0,
                        SWP_NOZORDER | SWP_NOSIZE | SWP_NOACTIVATE);
 
@@ -2351,7 +2367,8 @@ static LRESULT on_wm_getminmaxinfo(FileDialogImpl *This, LPARAM lparam)
     /* the minimum never exceeds the work area, so the bottom panel stays reachable on small screens */
     w11_work_area(This->dlg_hwnd, &work);
     mmi->ptMinTrackSize.x = min(w11_px(This, 640), work.right - work.left);
-    mmi->ptMinTrackSize.y = This->w11_folders_hidden ? w11_px(This, 100) : min(w11_px(This, 420), work.bottom - work.top);
+    mmi->ptMinTrackSize.y = This->w11_folders_hidden ?
+        w11_px(This, 143) + GetSystemMetrics(SM_CYCAPTION) + 2 * GetSystemMetrics(SM_CYSIZEFRAME) :min(w11_px(This, 420), work.bottom - work.top);
 
     return FALSE;
 }

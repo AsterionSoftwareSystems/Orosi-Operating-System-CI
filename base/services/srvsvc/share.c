@@ -43,6 +43,9 @@ WINE_DEFAULT_DEBUG_CHANNEL(srvsvc);
 #endif
 #define NNLEN 80
 #define MAXCOMMENTSZ 256
+#ifndef CSC_MASK
+#define CSC_MASK 0x30 /* the offline-settings bits of SHARE_INFO_1005 (lmshare.h on Windows) */
+#endif
 
 struct share
 {
@@ -52,6 +55,7 @@ struct share
     DWORD type;
     DWORD permissions;
     DWORD max_uses;
+    DWORD csc_flags; /* offline settings (SHARE_INFO_1005), stored as CSCFlags= like Windows */
     BYTE *sd;
     DWORD sd_size;
 };
@@ -131,6 +135,7 @@ static BOOL load_share( HKEY key, HKEY security, const WCHAR *name, struct share
     share->type = field_dword( multi, L"Type", STYPE_DISKTREE );
     share->permissions = field_dword( multi, L"Permissions", 0 );
     share->max_uses = field_dword( multi, L"MaxUses", (DWORD)-1 );
+    share->csc_flags = field_dword( multi, L"CSCFlags", 0 );
     free( multi );
 
     if (security && !RegQueryValueExW( security, name, NULL, &type, NULL, &share->sd_size ) && type == REG_BINARY &&
@@ -154,24 +159,47 @@ static int compare_shares( const void *a, const void *b )
     return _wcsicmp( ((const struct share *)a)->name, ((const struct share *)b)->name );
 }
 
-/* IPC$ plus every stored share, in name order; caller holds share_cs */
+/* One of the built-in shares: a drive share (C$), IPC$ or ADMIN$ */
+static BOOL add_special( struct share *share, const WCHAR *name, const WCHAR *path, const WCHAR *remark, DWORD type )
+{
+    share->name = heap_strdup( name );
+    share->path = heap_strdup( path );
+    share->remark = heap_strdup( remark );
+    share->type = type | STYPE_SPECIAL;
+    share->max_uses = (DWORD)-1;
+    return share->name && share->path && share->remark;
+}
+
+/* The built-in shares in the order Windows lists them, then every stored share in name order; caller holds share_cs */
 static DWORD load_shares( struct share **out, DWORD *count )
 {
     WCHAR name[NNLEN + 2];
     struct share *shares, *bigger;
-    DWORD capacity = 8, index, len;
+    DWORD capacity = 48, index, len, special, drives, letter;
+    WCHAR dname[4], dpath[4], windir[MAX_PATH];
     HKEY key = NULL, security = NULL;
 
     *out = NULL;
     *count = 0;
     if (!(shares = calloc( capacity, sizeof(*shares) ))) return ERROR_NOT_ENOUGH_MEMORY;
 
-    shares[0].name = heap_strdup( L"IPC$" );
-    shares[0].path = heap_strdup( L"" );
-    shares[0].remark = heap_strdup( L"Remote IPC" );
-    shares[0].type = STYPE_IPC | STYPE_SPECIAL;
-    shares[0].max_uses = (DWORD)-1;
-    *count = 1;
+    drives = GetLogicalDrives();
+    for (letter = 0; letter < 26; letter++)
+    {
+        if (!(drives & (1u << letter))) continue;
+        dname[0] = dpath[0] = L'A' + letter;
+        dname[1] = L'$';
+        dname[2] = 0;
+        dpath[1] = L':';
+        dpath[2] = L'\\';
+        dpath[3] = 0;
+        if (GetDriveTypeW( dpath ) != DRIVE_FIXED) continue;
+        add_special( &shares[(*count)++], dname, dpath, L"Default share", STYPE_DISKTREE );
+    }
+    add_special( &shares[(*count)++], L"IPC$", L"", L"Remote IPC", STYPE_IPC );
+    if (!GetWindowsDirectoryW( windir, ARRAYSIZE(windir) )) windir[0] = 0;
+    add_special( &shares[(*count)++], L"ADMIN$", windir, L"Remote Admin", STYPE_DISKTREE );
+    special = *count;
 
     if (!RegOpenKeyExW( HKEY_LOCAL_MACHINE, SHARES_KEY, 0, KEY_READ, &key ))
     {
@@ -180,7 +208,7 @@ static DWORD load_shares( struct share **out, DWORD *count )
         {
             len = ARRAYSIZE(name);
             if (RegEnumValueW( key, index, name, &len, NULL, NULL, NULL, NULL ) == ERROR_NO_MORE_ITEMS) break;
-            if (!_wcsicmp( name, L"IPC$" )) continue;
+            if (!_wcsicmp( name, L"IPC$" ) || !_wcsicmp( name, L"ADMIN$" ) || (name[1] == L'$' && !name[2])) continue;
             if (*count == capacity)
             {
                 if (!(bigger = realloc( shares, capacity * 2 * sizeof(*shares) ))) break;
@@ -193,7 +221,7 @@ static DWORD load_shares( struct share **out, DWORD *count )
         if (security) RegCloseKey( security );
         RegCloseKey( key );
     }
-    qsort( shares, *count, sizeof(*shares), compare_shares );
+    qsort( shares + special, *count - special, sizeof(*shares), compare_shares );
     *out = shares;
     return ERROR_SUCCESS;
 }
@@ -215,7 +243,7 @@ static DWORD save_share( const struct share *share )
     len = wcslen( share->name ) + wcslen( share->path ) + wcslen( share->remark ) + 160;
     if (!(multi = calloc( len, sizeof(WCHAR) ))) return ERROR_NOT_ENOUGH_MEMORY;
     p = multi;
-    p += _snwprintf( p, len - (p - multi), L"CSCFlags=0" ) + 1;
+    p += _snwprintf( p, len - (p - multi), L"CSCFlags=%lu", share->csc_flags ) + 1;
     p += _snwprintf( p, len - (p - multi), L"MaxUses=%lu", share->max_uses ) + 1;
     p += _snwprintf( p, len - (p - multi), L"Path=%s", share->path ) + 1;
     p += _snwprintf( p, len - (p - multi), L"Permissions=%lu", share->permissions ) + 1;
@@ -329,7 +357,7 @@ static BOOL fill_2( SHARE_INFO_2 *info, const struct share *share )
 static BOOL fill_501( SHARE_INFO_501 *info, const struct share *share )
 {
     info->shi501_type = share->type;
-    info->shi501_flags = 0;
+    info->shi501_flags = share->csc_flags;
     return (info->shi501_netname = rpc_strdup( share->name )) && (info->shi501_remark = rpc_strdup( share->remark ));
 }
 
@@ -377,23 +405,18 @@ static BOOL fill_entry( void *buffer, DWORD level, DWORD i, const struct share *
     return FALSE;
 }
 
-/* Function 15 */
-NET_API_STATUS
-__stdcall
-NetrShareEnum(
-    SRVSVC_HANDLE ServerName,
+/* Shared by NetrShareEnum and NetrShareEnumSticky: sticky lists only the persisted, non-special shares */
+static NET_API_STATUS enum_shares(
     LPSHARE_ENUM_STRUCT InfoStruct,
     DWORD PreferedMaximumLength,
     DWORD *TotalEntries,
-    DWORD *ResumeHandle)
+    DWORD *ResumeHandle,
+    BOOL sticky)
 {
     struct share *shares;
     DWORD count, start, end, used = 0, i, ret, level;
     DWORD *entries_read;
     void **buffer;
-
-    TRACE("NetrShareEnum(%s %p %lu %p %p)\n", debugstr_w(ServerName), InfoStruct, PreferedMaximumLength,
-          TotalEntries, ResumeHandle);
 
     if (!InfoStruct || !TotalEntries) return ERROR_INVALID_PARAMETER;
     level = InfoStruct->Level;
@@ -434,6 +457,18 @@ NetrShareEnum(
     LeaveCriticalSection( &share_cs );
     if (ret) return ret;
 
+    if (sticky)
+    {
+        DWORD kept = 0;
+        for (i = 0; i < count; i++)
+        {
+            if (shares[i].type & (STYPE_SPECIAL | STYPE_TEMPORARY)) free_share( &shares[i] );
+            else shares[kept++] = shares[i];
+        }
+        for (i = kept; i < count; i++) memset( &shares[i], 0, sizeof(shares[i]) );
+        count = kept;
+    }
+
     start = ResumeHandle ? *ResumeHandle : 0;
     *entries_read = 0;
     *buffer = NULL;
@@ -468,6 +503,36 @@ NetrShareEnum(
     free_shares( shares, count );
     if (ResumeHandle) *ResumeHandle = end < count ? end : 0;
     return end < count ? ERROR_MORE_DATA : NERR_Success;
+}
+
+/* Function 15 */
+NET_API_STATUS
+__stdcall
+NetrShareEnum(
+    SRVSVC_HANDLE ServerName,
+    LPSHARE_ENUM_STRUCT InfoStruct,
+    DWORD PreferedMaximumLength,
+    DWORD *TotalEntries,
+    DWORD *ResumeHandle)
+{
+    TRACE("NetrShareEnum(%s %p %lu %p %p)\n", debugstr_w(ServerName), InfoStruct, PreferedMaximumLength,
+          TotalEntries, ResumeHandle);
+    return enum_shares( InfoStruct, PreferedMaximumLength, TotalEntries, ResumeHandle, FALSE );
+}
+
+/* Function 36 */
+NET_API_STATUS
+__stdcall
+NetrShareEnumSticky(
+    SRVSVC_HANDLE ServerName,
+    LPSHARE_ENUM_STRUCT InfoStruct,
+    DWORD PreferedMaximumLength,
+    DWORD *TotalEntries,
+    DWORD *ResumeHandle)
+{
+    TRACE("NetrShareEnumSticky(%s %p %lu %p %p)\n", debugstr_w(ServerName), InfoStruct, PreferedMaximumLength,
+          TotalEntries, ResumeHandle);
+    return enum_shares( InfoStruct, PreferedMaximumLength, TotalEntries, ResumeHandle, TRUE );
 }
 
 /* Function 16 */
@@ -525,7 +590,7 @@ NetrShareGetInfo(
     case 1005:
         if ((InfoStruct->ShareInfo1005 = midl_user_allocate( sizeof(SHARE_INFO_1005) )))
         {
-            InfoStruct->ShareInfo1005->shi1005_flags = 0;
+            InfoStruct->ShareInfo1005->shi1005_flags = share->csc_flags;
             ok = TRUE;
         }
         break;
@@ -587,8 +652,11 @@ static DWORD share_from_info( DWORD level, LPSHARE_INFO info, struct share *shar
     if (!path || !path[0] || (attrs = GetFileAttributesW( path )) == INVALID_FILE_ATTRIBUTES ||
         !(attrs & FILE_ATTRIBUTE_DIRECTORY))
     {
+        DWORD error = GetLastError();
+
         if (parm_err) *parm_err = SHARE_PATH_PARMNUM;
-        return NERR_UnknownDevDir;
+        /* Windows reports a missing directory as the Win32 error itself */
+        return (path && path[0] && (error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND)) ? error : NERR_UnknownDevDir;
     }
 
     share->type = type;
@@ -650,7 +718,7 @@ NetrShareSetInfo(
           ParmErr);
 
     if (!NetName || !ShareInfo) return ERROR_INVALID_PARAMETER;
-    if (Level != 2 && Level != 502 && Level != 1004 && Level != 1006 && Level != 1501) return ERROR_INVALID_LEVEL;
+    if (Level != 2 && Level != 502 && Level != 1004 && Level != 1005 && Level != 1006 && Level != 1501) return ERROR_INVALID_LEVEL;
     if (!caller_is_admin()) return ERROR_ACCESS_DENIED;
 
     EnterCriticalSection( &share_cs );
@@ -676,6 +744,16 @@ NetrShareSetInfo(
         free( share->remark );
         share->remark = heap_strdup( ShareInfo->ShareInfo1004->shi1004_remark );
         ret = share->remark ? save_share( share ) : ERROR_NOT_ENOUGH_MEMORY;
+        break;
+    case 1005:
+        /* offline settings (the CSC_CACHE_* value in CSC_MASK) and the other SHI1005 flags */
+        if (!ShareInfo->ShareInfo1005 || (ShareInfo->ShareInfo1005->shi1005_flags & ~(CSC_MASK | 0x00007F00)))
+        {
+            ret = ERROR_INVALID_PARAMETER;
+            break;
+        }
+        share->csc_flags = ShareInfo->ShareInfo1005->shi1005_flags;
+        ret = save_share( share );
         break;
     case 1006:
         if (!ShareInfo->ShareInfo1006) { ret = ERROR_INVALID_PARAMETER; break; }
@@ -710,6 +788,7 @@ NetrShareSetInfo(
             }
             else
             {
+                update.csc_flags = share->csc_flags; /* levels 2 and 502 do not carry the offline settings */
                 if (!update.sd && share->sd)
                 {
                     update.sd = share->sd;
@@ -752,5 +831,55 @@ NetrShareDel(
         free_shares( shares, count );
     }
     LeaveCriticalSection( &share_cs );
+    return ret;
+}
+
+
+/* Function 19. Every stored share is persistent, so removing a sticky share is removing the share. */
+NET_API_STATUS
+__stdcall
+NetrShareDelSticky(
+    SRVSVC_HANDLE ServerName,
+    WCHAR *NetName,
+    DWORD Reserved)
+{
+    TRACE("NetrShareDelSticky(%s %s %lu)\n", debugstr_w(ServerName), debugstr_w(NetName), Reserved);
+    return NetrShareDel( ServerName, NetName, Reserved );
+}
+
+/* Function 20: the type of the share that exports Device, which is a path or a drive */
+NET_API_STATUS
+__stdcall
+NetrShareCheck(
+    SRVSVC_HANDLE ServerName,
+    WCHAR *Device,
+    DWORD *Type)
+{
+    struct share *shares;
+    DWORD count, i, ret;
+    size_t len;
+
+    TRACE("NetrShareCheck(%s %s %p)\n", debugstr_w(ServerName), debugstr_w(Device), Type);
+
+    if (!Device || !*Device || !Type) return ERROR_INVALID_PARAMETER;
+    len = wcslen( Device );
+    while (len > 3 && Device[len - 1] == L'\\') len--;
+
+    EnterCriticalSection( &share_cs );
+    ret = load_shares( &shares, &count );
+    LeaveCriticalSection( &share_cs );
+    if (ret) return ret;
+
+    ret = NERR_DeviceNotShared;
+    for (i = 0; i < count; i++)
+    {
+        size_t plen = wcslen( shares[i].path );
+        while (plen > 3 && shares[i].path[plen - 1] == L'\\') plen--;
+        if (shares[i].type & STYPE_SPECIAL || !plen || plen != len || _wcsnicmp( shares[i].path, Device, len )) continue;
+        *Type = shares[i].type & STYPE_MASK;
+        ret = NERR_Success;
+        break;
+    }
+    free_shares( shares, count );
     return ret;
 }

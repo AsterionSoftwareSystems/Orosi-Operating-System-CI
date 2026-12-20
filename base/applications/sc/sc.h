@@ -64,6 +64,7 @@ BOOL EnumDepend(LPCTSTR ServiceName);
 /* print and error functions */
 VOID PrintService(LPCTSTR ServiceName, LPCTSTR DisplayName, LPSERVICE_STATUS_PROCESS pStatus, BOOL bExtended);
 VOID PrintServiceStatus(LPSERVICE_STATUS pStatus);
+extern DWORD g_ScLastError;
 VOID ReportLastError(VOID);
 
 /* misc.c */
@@ -85,6 +86,14 @@ ParseFailureArguments(
     INT ArgCount,
     OUT LPCTSTR *ppServiceName,
     OUT LPSERVICE_FAILURE_ACTIONS pFailureActions);
+
+[[nodiscard]] LPTSTR
+MakeDependencyList(
+    LPCTSTR Dependencies);
+
+[[nodiscard]] DWORD
+ParseNumber(
+    LPCTSTR Text);
 
 /* usage functions */
 VOID MainUsage(VOID);

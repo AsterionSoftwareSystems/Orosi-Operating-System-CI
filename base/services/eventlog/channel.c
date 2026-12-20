@@ -17,6 +17,7 @@
 #include <evtchannel.h>
 #include <ntwmi.h>
 #include <ndk/kefuncs.h>
+#include <sddl.h>
 
 #define NDEBUG
 #include <debug.h>
@@ -35,6 +36,8 @@ typedef struct _CHANNEL
     LIST_ENTRY ListEntry;
     PLOGFILE LogFile;
     BOOLEAN Enabled;
+    UCHAR Level;                /* publishing Level; 0 = no limit */
+    ULONGLONG Keywords;         /* publishing Keywords; 0 = no limit */
     WCHAR Name[ANYSIZE_ARRAY];
 } CHANNEL, *PCHANNEL;
 
@@ -71,16 +74,30 @@ static WCHAR ComputerName[MAX_COMPUTERNAME_LENGTH + 1];
 /* ------------------------------------------------------------------------ */
 /* Channel names and files                                                  */
 
-static VOID
-ChannelCreateLogDirectory(VOID)
+/*
+ * winevt is created with the Win11 DACL: full control for the EventLog service SID, SYSTEM
+ * and Administrators, and read for Authenticated Users on the folders (CI, not OI).
+ * winevt\Logs inherits it.
+ */
+#define WINEVT_DIR_SDDL L"D:P(A;OICI;FA;;;S-1-5-80-880578595-1860270145-482643319-2788375705-1540778122)" \
+                        L"(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;CI;FR;;;AU)"
+
+VOID
+EvtPrepareLogDirectory(VOID)
 {
+    SECURITY_ATTRIBUTES Sa = { sizeof(Sa), NULL, FALSE };
     WCHAR Path[MAX_PATH];
     DWORD Length;
 
     Length = ExpandEnvironmentStringsW(L"%SystemRoot%\\System32\\winevt", Path, ARRAYSIZE(Path));
     if (!Length || Length > ARRAYSIZE(Path))
         return;
-    CreateDirectoryW(Path, NULL);
+    if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(WINEVT_DIR_SDDL, SDDL_REVISION_1,
+                                                              &Sa.lpSecurityDescriptor, NULL))
+        Sa.lpSecurityDescriptor = NULL;
+    CreateDirectoryW(Path, Sa.lpSecurityDescriptor ? &Sa : NULL);
+    if (Sa.lpSecurityDescriptor)
+        LocalFree(Sa.lpSecurityDescriptor);
     if (SUCCEEDED(StringCchCatW(Path, ARRAYSIZE(Path), L"\\Logs")))
         CreateDirectoryW(Path, NULL);
 }
@@ -176,36 +193,34 @@ ChannelCopyRecords(PCWSTR Name, PCWSTR Legacy, PCWSTR Target, PULONG Copied)
 }
 
 /*
- * EVT-2 stored hosted channels as <name>.evt. Such a file is migrated in steps that each
- * leave one valid log, so a crash at any point is redone or finished at the next start:
+ * A classic .evt log (an EVT-2 hosted channel's <name>.evt, or a classic log's
+ * config\*.Evt) is migrated to EvtxPath in steps that each leave one valid log, so a
+ * crash at any point is redone or finished at the next start:
  *   1. copy the records into Logs\Migration\<name>.evtx (the same file name keeps the
  *      channel name the store derives from it), with the old file's security;
  *   2. rename it to Logs\<name>.evtx;
- *   3. rename the old file to <name>.evt.migrated (kept, never deleted).
- * A copy left in Logs\Migration is incomplete and is redone. With both <name>.evtx and
- * <name>.evt present, step 3 is finished. If the copy fails the channel stays on its .evt
- * file: then FALSE, and Legacy is the path to use.
+ *   3. rename the old file to <old name>.migrated (kept, never deleted).
+ * A copy left in Logs\Migration is incomplete and is redone. With both the .evtx and the
+ * old file present, step 3 is finished. TRUE: use EvtxPath (migrated now or before, or
+ * there was nothing to migrate). FALSE: the copy failed and the log stays on Legacy.
  */
-static BOOL
-ChannelMigrateLegacyFile(PCWSTR Name, PCWSTR EvtxPath, PWSTR Legacy, DWORD LegacyCount)
+BOOL
+EvtMigrateLogFile(PCWSTR Name, PCWSTR Legacy, PCWSTR EvtxPath)
 {
     WCHAR Kept[MAX_PATH + 16], Staging[MAX_PATH + 16];
     PCWSTR Base;
-    SIZE_T Length = wcslen(EvtxPath);
     ULONG Copied;
 
-    if (Length < 6 || FAILED(StringCchCopyW(Legacy, LegacyCount, EvtxPath)))
-        return TRUE;
-    Legacy[Length - 1] = 0;                         /* "x.evtx" -> "x.evt" */
+    /* Paths too long to stage: stay on Legacy when it has records to keep */
     if (FAILED(StringCchPrintfW(Kept, ARRAYSIZE(Kept), L"%s.migrated", Legacy)))
-        return TRUE;
+        return GetFileAttributesW(Legacy) == INVALID_FILE_ATTRIBUTES;
     Base = wcsrchr(EvtxPath, L'\\');
     if (!Base || FAILED(StringCchCopyNW(Staging, ARRAYSIZE(Staging), EvtxPath, Base - EvtxPath)) ||
         FAILED(StringCchCatW(Staging, ARRAYSIZE(Staging), L"\\Migration")))
-        return TRUE;
+        return GetFileAttributesW(Legacy) == INVALID_FILE_ATTRIBUTES;
     CreateDirectoryW(Staging, NULL);
     if (FAILED(StringCchCatW(Staging, ARRAYSIZE(Staging), Base)))
-        return TRUE;
+        return GetFileAttributesW(Legacy) == INVALID_FILE_ATTRIBUTES;
 
     if (GetFileAttributesW(Staging) != INVALID_FILE_ATTRIBUTES)
         DeleteFileW(Staging);                       /* an interrupted copy: redo it */
@@ -233,8 +248,20 @@ ChannelMigrateLegacyFile(PCWSTR Name, PCWSTR EvtxPath, PWSTR Legacy, DWORD Legac
         return FALSE;
     }
     MoveFileExW(Legacy, Kept, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
-    DPRINT1("Channel %S: %lu records migrated from %S to %S\n", Name, Copied, Legacy, EvtxPath);
+    DPRINT1("Log %S: %lu records migrated from %S to %S\n", Name, Copied, Legacy, EvtxPath);
     return TRUE;
+}
+
+/* EVT-2 stored hosted channels as <name>.evt next to <name>.evtx. FALSE: stay on Legacy. */
+static BOOL
+ChannelMigrateLegacyFile(PCWSTR Name, PCWSTR EvtxPath, PWSTR Legacy, DWORD LegacyCount)
+{
+    SIZE_T Length = wcslen(EvtxPath);
+
+    if (Length < 6 || FAILED(StringCchCopyW(Legacy, LegacyCount, EvtxPath)))
+        return TRUE;
+    Legacy[Length - 1] = 0;                         /* "x.evtx" -> "x.evt" */
+    return EvtMigrateLogFile(Name, Legacy, EvtxPath);
 }
 
 static NTSTATUS
@@ -261,6 +288,27 @@ RegDword(HKEY Key, PCWSTR Value, DWORD Default)
     if (RegGetValueW(Key, NULL, Value, RRF_RT_REG_DWORD, NULL, &Data, &Size) != ERROR_SUCCESS)
         return Default;
     return Data;
+}
+
+static ULONGLONG
+RegQword(HKEY Key, PCWSTR Value)
+{
+    ULONGLONG Data;
+    DWORD Length = sizeof(Data);
+
+    if (RegGetValueW(Key, NULL, Value, RRF_RT_REG_QWORD, NULL, &Data, &Length) != ERROR_SUCCESS)
+        return 0;
+    return Data;
+}
+
+/* The Level and Keywords wevtutil sl sets: events above the level or outside the keywords are not stored */
+static VOID
+ChannelLoadFilter(PCHANNEL Channel, HKEY Key)
+{
+    DWORD Level = RegDword(Key, L"Level", 0);
+
+    Channel->Level = Level > 255 ? 255 : (UCHAR)Level;
+    Channel->Keywords = RegQword(Key, L"Keywords");
 }
 
 static PCHANNEL
@@ -304,11 +352,12 @@ ChannelLoadChannels(HKEY WinevtKey)
         if (Channel)
         {
             Channel->Enabled = RegDword(Key, L"Enabled", 0) != 0;
+            ChannelLoadFilter(Channel, Key);
         }
         else if ((Type == CHANNEL_TYPE_ADMIN || Type == CHANNEL_TYPE_OPERATIONAL) &&
                  !LogfListItemByName(Name) &&      /* a classic log keeps its classic backing */
                  EvtChannelNameIsHostable(Name) &&
-                 EvtChannelFilePath(Name, Path, ARRAYSIZE(Path)))
+                 EvtChannelConfiguredFilePath(Key, Name, Path, ARRAYSIZE(Path)))
         {
             Channel = HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY,
                                 FIELD_OFFSET(CHANNEL, Name[wcslen(Name) + 1]));
@@ -323,6 +372,7 @@ ChannelLoadChannels(HKEY WinevtKey)
                 if (NT_SUCCESS(Status))
                 {
                     Channel->Enabled = RegDword(Key, L"Enabled", 0) != 0;
+                    ChannelLoadFilter(Channel, Key);
                     InsertTailList(&ChannelListHead, &Channel->ListEntry);
                     DPRINT("Hosting channel %S (%S)\n", Name, Path);
                 }
@@ -558,6 +608,8 @@ ChannelEventCallback(PEVENT_RECORD Event)
     ULONG Seconds, DataSize, i;
     PUCHAR Data;
     struct { ULONG ProcessId; ULONG ThreadId; } Trailer;
+    EVT_CHANNEL_EXTRA Extra;
+    static const GUID NoActivity;
     WCHAR Source[128];
 
     if (!Event->UserData && Event->UserDataLength)
@@ -577,6 +629,12 @@ ChannelEventCallback(PEVENT_RECORD Event)
             if (Ref->Value == Descriptor->Channel && Ref->LogFile &&
                 (!Ref->Channel || Ref->Channel->Enabled))
             {
+                PCHANNEL Channel = Ref->Channel;
+
+                /* level 0 and keyword 0 events always pass, as on Windows */
+                if (Channel && ((Channel->Level && Descriptor->Level > Channel->Level) ||
+                                (Channel->Keywords && Descriptor->Keyword && !(Descriptor->Keyword & Channel->Keywords))))
+                    continue;
                 Target = Ref->LogFile;
                 break;
             }
@@ -587,9 +645,10 @@ ChannelEventCallback(PEVENT_RECORD Event)
     if (!Target)
         return;
 
-    /* Strings when the payload is text; otherwise the payload is record data. PID/TID always trail the data. */
+    /* Strings when the payload is text; otherwise the payload is record data. PID/TID always trail
+     * the data, then the modern fields (evtchannel.h). */
     Strings = ChannelPayloadStrings(Event->UserData, Event->UserDataLength);
-    DataSize = (Strings ? 0 : Event->UserDataLength) + sizeof(Trailer);
+    DataSize = (Strings ? 0 : Event->UserDataLength) + sizeof(Trailer) + sizeof(Extra);
     Data = HeapAlloc(GetProcessHeap(), 0, DataSize);
     if (!Data)
         return;
@@ -597,7 +656,31 @@ ChannelEventCallback(PEVENT_RECORD Event)
         RtlCopyMemory(Data, Event->UserData, Event->UserDataLength);
     Trailer.ProcessId = Event->EventHeader.ProcessId;
     Trailer.ThreadId = Event->EventHeader.ThreadId;
-    RtlCopyMemory(Data + DataSize - sizeof(Trailer), &Trailer, sizeof(Trailer));
+    RtlCopyMemory(Data + DataSize - sizeof(Extra) - sizeof(Trailer), &Trailer, sizeof(Trailer));
+    RtlZeroMemory(&Extra, sizeof(Extra));
+    Extra.Version = Descriptor->Version;
+    Extra.Opcode = Descriptor->Opcode;
+    Extra.Keywords = Descriptor->Keyword;
+    Extra.ProcessId = Event->EventHeader.ProcessId;
+    Extra.ThreadId = Event->EventHeader.ThreadId;
+    if (!IsEqualGUID(&Event->EventHeader.ActivityId, &NoActivity))
+    {
+        Extra.ActivityId = Event->EventHeader.ActivityId;
+        Extra.Flags |= EVT_CHANNEL_EXTRA_ACTIVITY;
+    }
+    for (i = 0; i < Event->ExtendedDataCount && Event->ExtendedData; i++)
+    {
+        PEVENT_HEADER_EXTENDED_DATA_ITEM Item = &Event->ExtendedData[i];
+
+        if (Item->ExtType == EVENT_HEADER_EXT_TYPE_RELATED_ACTIVITYID && Item->DataSize >= sizeof(GUID) && Item->DataPtr)
+        {
+            RtlCopyMemory(&Extra.RelatedActivityId, (PVOID)(ULONG_PTR)Item->DataPtr, sizeof(GUID));
+            Extra.Flags |= EVT_CHANNEL_EXTRA_RELATED;
+        }
+    }
+    Extra.Length = sizeof(Extra);
+    Extra.Magic = EVT_CHANNEL_EXTRA_MAGIC;
+    RtlCopyMemory(Data + DataSize - sizeof(Extra), &Extra, sizeof(Extra));
 
     Time.QuadPart = Event->EventHeader.TimeStamp.QuadPart;
     if (!RtlTimeToSecondsSince1970(&Time, &Seconds))
@@ -731,7 +814,7 @@ ChannelInitialize(VOID)
     if (!GetComputerNameW(ComputerName, &Length))
         ComputerName[0] = 0;
 
-    ChannelCreateLogDirectory();
+    EvtPrepareLogDirectory();
     Error = ChannelStartSession();
     if (Error != ERROR_SUCCESS)
         DPRINT1("Cannot start the %S session: %lu (channel logs get no events)\n", CHANNEL_SESSION, Error);

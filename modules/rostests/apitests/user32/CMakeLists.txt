@@ -91,6 +91,7 @@ list(APPEND SOURCE
     MaximizedCaptionClick.c
     MenuUI.c
     MenuItemData.c
+    MenuRemoveRef.c
     MenuBarBackground.c
     MessageBoxLayout.c
     MessageStateAnalyzer.c
@@ -125,6 +126,7 @@ list(APPEND SOURCE
     SendMessageTimeoutHung.c
     SetActiveWindow.c
     SetCursorPos.c
+    SystemCursors.c
     SetFocus.c
     SetParent.c
     SetProp.c

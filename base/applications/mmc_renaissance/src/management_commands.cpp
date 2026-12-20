@@ -32,8 +32,8 @@ Text folderMountPath(const Text& input){
 }
 void manageObject(HWND h,int id,const Target& target,const Row* chosen){
     Text machine=L"\\\\"+target.machine;auto server=target.machine.empty()?nullptr:machine.data();
-    if(id==CreateGroup||id==CreateShare){
-        bool group=id==CreateGroup;Fields fields{group?L"Create local group":L"Create share",group?L"Group name":L"Share name",group?L"Comment":L"Existing absolute folder path on the selected computer",{},{}};
+    if(id==CreateShare){
+        bool group=false;Fields fields{group?L"Create local group":L"Create share",group?L"Group name":L"Share name",group?L"Comment":L"Existing absolute folder path on the selected computer",{},{}};
         if(DialogBoxParamW(nullptr,MAKEINTRESOURCEW(8),h,fieldsProc,reinterpret_cast<LPARAM>(&fields))!=IDOK)return;
         DWORD parameter=0;
         if(group){if(!confirm(h,target,L"Create group "+fields.first+L"?"))return;LOCALGROUP_INFO_1 info{fields.first.data(),fields.second.data()};checkNet(NetLocalGroupAdd(server,1,reinterpret_cast<BYTE*>(&info),&parameter),L"Create group");}
@@ -108,14 +108,6 @@ void manageObject(HWND h,int id,const Target& target,const Row* chosen){
         if(id==MountFolder)wincheck(SetVolumeMountPointW(path.c_str(),row.name.c_str())!=FALSE,L"Mount selected volume");
         else{if(!GetVolumeNameForVolumeMountPointW(path.c_str(),existing,MAX_PATH)||_wcsicmp(existing,row.name.c_str()))throw Failure{L"Mount point changed",ERROR_REVISION_MISMATCH,false};
             wincheck(DeleteVolumeMountPointW(path.c_str())!=FALSE,L"Remove selected mount point");}return;
-    }
-    if(id==AddMember||id==RemoveMember){
-        if(row.type!=L"Group")throw Failure{L"Select a local group",ERROR_INVALID_PARAMETER,false};
-        Fields fields{id==AddMember?L"Add group member":L"Remove group member",L"Account (domain\\name)",{},{},{}};
-        if(DialogBoxParamW(nullptr,MAKEINTRESOURCEW(8),h,fieldsProc,reinterpret_cast<LPARAM>(&fields))!=IDOK)return;
-        if(!confirm(h,target,(id==AddMember?L"Add ":L"Remove ")+fields.first+(id==AddMember?L" to ":L" from ")+row.name+L"?"))return;
-        LOCALGROUP_MEMBERS_INFO_3 member{fields.first.data()};checkNet(id==AddMember?NetLocalGroupAddMembers(server,row.name.c_str(),3,reinterpret_cast<BYTE*>(&member),1):
-            NetLocalGroupDelMembers(server,row.name.c_str(),3,reinterpret_cast<BYTE*>(&member),1),L"Update group membership");return;
     }
     if(id==RunTask||id==EndTask){if(confirm(h,target,(id==RunTask?L"Run scheduled task ":L"Stop scheduled task ")+row.name+L"?"))controlTask(target,row.name,id==RunTask);return;}
     if(id==EnableDevice||id==DisableDevice){

@@ -1,0 +1,66 @@
+#pragma once
+
+/* Icons */
+#define IDI_CPLICON             100
+#define IDI_BRIGHTNESS          101
+#define IDI_SPEAKER             102
+#define IDI_MUTED               103
+#define IDI_ORIENTATION         104
+#define IDI_EXTERNAL            105
+#define IDI_PRESENTATION        106
+#define IDI_BAT_FULL            110
+#define IDI_BAT_HIGH            111
+#define IDI_BAT_HALF            112
+#define IDI_BAT_LOW             113
+#define IDI_BAT_CRITICAL        114
+#define IDI_BAT_CHARGING        115
+
+/* Dialogs */
+#define IDD_MAIN                200
+
+/* Controls */
+#define IDC_BRIGHTNESS          1000
+#define IDC_VOLUME              1001
+#define IDC_MUTE                1002
+#define IDC_PLAN                1003
+#define IDC_ROTATE              1004
+#define IDC_CONNECT             1005
+#define IDC_SYNC                1006
+#define IDC_PRESENT             1007
+#define IDC_HELPICON            1008
+
+/* Strings */
+#define IDS_CPLNAME             1001
+#define IDS_CPLDESCRIPTION      1002
+#define IDS_HELP                1003
+#define IDS_BATTERY_FULL        1010
+#define IDS_BATTERY_CHARGING    1011
+#define IDS_BATTERY_PLUGGED     1012
+#define IDS_BATTERY_DISCHARGING 1013
+#define IDS_PLAN_BALANCED       1020
+#define IDS_PLAN_HIGH           1021
+#define IDS_PLAN_SAVER          1022
+#define IDS_BRIGHTNESS_STATUS   1030
+#define IDS_MUTE                1031
+#define IDS_LANDSCAPE           1032
+#define IDS_PORTRAIT            1033
+#define IDS_LANDSCAPE_FLIPPED   1034
+#define IDS_PORTRAIT_FLIPPED    1035
+#define IDS_ROTATE              1036
+#define IDS_NO_EXTERNAL         1037
+#define IDS_EXTERNAL            1038
+#define IDS_CONNECT             1039
+#define IDS_NO_SYNC             1040
+#define IDS_SYNC_SETTINGS       1041
+#define IDS_NO_SYNC_CENTER      1042
+#define IDS_NOT_PRESENTING      1043
+#define IDS_PRESENTING          1044
+#define IDS_TURN_ON             1045
+#define IDS_TURN_OFF            1046
+#define IDS_CAP_BRIGHTNESS      1050
+#define IDS_CAP_VOLUME          1051
+#define IDS_CAP_BATTERY         1052
+#define IDS_CAP_ORIENTATION     1053
+#define IDS_CAP_EXTERNAL        1054
+#define IDS_CAP_SYNC            1055
+#define IDS_CAP_PRESENTATION    1056

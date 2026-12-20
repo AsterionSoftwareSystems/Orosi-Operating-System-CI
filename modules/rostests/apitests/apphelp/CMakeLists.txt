@@ -13,6 +13,7 @@ list(APPEND SOURCE
     layerapi.c
     layerrun.c
     register.cpp
+    regmatch.c
     testlist.c
     testdata.rc
     testdb.xml)

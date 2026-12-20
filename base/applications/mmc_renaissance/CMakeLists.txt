@@ -18,8 +18,7 @@ foreach(_f
         mmc_new/resources/mmc.ico
         mscutils/compmgmt.msc mscutils/devmgmt.msc mscutils/diskmgmt.msc mscutils/eventvwr.msc
         mscutils/services.msc mscutils/certmgr.msc mscutils/certlm.msc mscutils/lusrmgr.msc
-        mscutils/certmgr/CCert.hpp
-        msinfo32/resource.h msinfo32/lang/en-US.rc msinfo32/lang/ja-JP.rc msinfo32/lang/zh-CN.rc)
+        mscutils/certmgr/CCert.hpp)
     configure_file(${REACTOS_SOURCE_DIR}/base/applications/${_f}
                    ${_mr_mirror}/upstream/base/applications/${_f} COPYONLY)
 endforeach()
@@ -35,8 +34,7 @@ set_property(TARGET mmc_renaissance_core PROPERTY CXX_STANDARD 20)
 set_property(TARGET mmc_renaissance_core PROPERTY CXX_STANDARD_REQUIRED ON)
 set_target_cpp_properties(mmc_renaissance_core WITH_EXCEPTIONS WITH_RTTI)
 target_compile_definitions(mmc_renaissance_core PUBLIC UNICODE _UNICODE NOMINMAX)
-target_include_directories(mmc_renaissance_core PUBLIC src ${_mr_mirror}/anchor
-    PRIVATE ${_mr_mirror}/upstream/base/applications/msinfo32)
+target_include_directories(mmc_renaissance_core PUBLIC src ${_mr_mirror}/anchor)
 # The delivery is compiled as handed over; its one -Werror finding (settings.cpp:18) goes back to Codex.
 if(NOT MSVC)
     target_compile_options(mmc_renaissance_core PRIVATE -Wno-misleading-indentation)
@@ -52,8 +50,8 @@ function(add_mmc_renaissance_program _target _console)
     set_module_type(${_target} ${_console} UNICODE)
     target_link_libraries(${_target} mmc_renaissance_core cppstl17 cpprt uuid)
     add_importlibs(${_target} cfgmgr32 cryptui comctl32 comdlg32 xmllite shell32 ole32 oleaut32
-                   advapi32 setupapi netapi32 crypt32 wevtapi shlwapi user32 gdi32 dwmapi uxtheme
-                   oleacc pdh version msvcrt kernel32 ntdll)
+                   advapi32 samlib setupapi netapi32 crypt32 wevtapi shlwapi user32 gdi32 dwmapi uxtheme
+                   oleacc pdh version ws2_32 iphlpapi winspool mpr ucrtbase kernel32 ntdll)
 endfunction()
 
 # One build per Windows execution level of the entry points it ships as (see the install below).
@@ -67,15 +65,18 @@ add_mmc_renaissance_program(mmc_renaissance_provider_tests win32cui tests/provid
 add_mmc_renaissance_program(mmc_renaissance_compatibility_tests win32cui tests/compatibility.cpp resources/console.rc)
 # Orosi: operations of the Services, Device Manager and System Configuration modules with system readback (MR-ACCEPTANCE).
 add_mmc_renaissance_program(mmc_renaissance_ops_tests win32cui tests/operations.cpp resources/console.rc)
+add_mmc_renaissance_program(mmc_renaissance_evt_tests win32cui tests/event_views.cpp resources/console.rc)
 add_mmc_renaissance_program(mmc_renaissance_disk_tests win32cui tests/disk_ops.cpp resources/console.rc)
 # Independent COM host lifecycle (default mode); the "services" mode is Windows reference testing only.
 add_mmc_renaissance_program(mmc_renaissance_host_tests win32cui tests/host.cpp resources/console.rc)
+# Clean-room ADMX/ADML parser (gpedit Administrative Templates); host-runnable, no OS contracts.
+add_mmc_renaissance_program(mmc_renaissance_admx_tests win32cui tests/admx.cpp resources/console.rc)
 add_executable(mmc_renaissance_window_tests tests/window.cpp)
 set_property(TARGET mmc_renaissance_window_tests PROPERTY CXX_STANDARD 20)
 set_target_cpp_properties(mmc_renaissance_window_tests WITH_EXCEPTIONS WITH_RTTI)
 set_module_type(mmc_renaissance_window_tests win32cui UNICODE)
 target_link_libraries(mmc_renaissance_window_tests cppstl17 cpprt)
-add_importlibs(mmc_renaissance_window_tests comctl32 user32 msvcrt kernel32 ntdll)
+add_importlibs(mmc_renaissance_window_tests comctl32 user32 ucrtbase kernel32 ntdll)
 
 # The console is the system mmc.exe, and it also ships under each Windows executable name of a
 # module: the host selects the module from its own file name. The classic applications of these
@@ -87,7 +88,7 @@ add_cd_file(TARGET mmc_renaissance_invoker DESTINATION reactos/system32 NAME_ON_
 add_cd_file(TARGET mmc_renaissance_admin DESTINATION reactos/system32 NAME_ON_CD msconfig.exe FOR all)
 
 # msconfig.exe is an audited autoElevate component (uac/til-audit/msconfig-console.md): its in-box trusted
-# image list row carries the hash of this linked binary; LiberNTUpdateSvc writes the entry at start.
+# image list row carries the hash of this linked binary; OrosiUpdateSvc writes the entry at start.
 set(_til_inbox ${CMAKE_CURRENT_BINARY_DIR}/til-inbox.inf)
 add_custom_command(OUTPUT ${_til_inbox}
     COMMAND ${CMAKE_COMMAND} -DOUT=${_til_inbox}
@@ -104,6 +105,11 @@ endforeach()
 
 # The regression programs stay under orosi_platform for the VM legs.
 foreach(_mr_target mmc_renaissance_provider_tests mmc_renaissance_compatibility_tests mmc_renaissance_ops_tests
-                   mmc_renaissance_host_tests mmc_renaissance_window_tests mmc_renaissance_disk_tests)
+                   mmc_renaissance_host_tests mmc_renaissance_window_tests mmc_renaissance_disk_tests mmc_renaissance_evt_tests
+                   mmc_renaissance_admx_tests)
     add_cd_file(TARGET ${_mr_target} DESTINATION reactos/system32/orosi_platform FOR all)
 endforeach()
+
+# gpedit Administrative Templates: the Orosi-authored ADMX/ADML definitions the console reads at runtime.
+add_cd_file(FILE ${CMAKE_CURRENT_SOURCE_DIR}/policydefinitions/OrosiPolicies.admx DESTINATION reactos/PolicyDefinitions FOR all)
+add_cd_file(FILE ${CMAKE_CURRENT_SOURCE_DIR}/policydefinitions/en-US/OrosiPolicies.adml DESTINATION reactos/PolicyDefinitions/en-US FOR all)

@@ -1,0 +1,333 @@
+LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US
+
+STRINGTABLE
+BEGIN
+    IDS_USAGE "Usage: AuditPol command [<sub-command><options>]\n\
+\n\
+\n\
+Commands (only one command permitted per execution)\n\
+  /?               Help (context-sensitive)\n\
+  /get             Displays the current audit policy.\n\
+  /set             Sets the audit policy.\n\
+  /list            Displays selectable policy elements.\n\
+  /backup          Saves the audit policy to a file.\n\
+  /restore         Restores the audit policy from a file.\n\
+  /clear           Clears the audit policy.\n\
+  /remove          Removes the per-user audit policy for a user account.\n\
+  /resourceSACL    Configure global resource SACLs\n\
+\n\
+\n\
+Use AuditPol <command> /? for details on each command\n"
+    IDS_USAGE_GET "Usage: AuditPol /get [/user[:<username>|<{sid}>]]\n\
+       [/category:*|<name>|<{guid}>[,:<name>|<{guid}>...]]\n\
+       [/subcategory:<name>|<{guid}>[,:<name>|<{guid}>...]]\n\
+       [/option:<option name>]\n\
+       [/sd]\n\
+       [/r]\n\
+\n\
+\n\
+This command displays the current audit policy.\n\
+\n\
+\n\
+Commands\n\
+  /?               Help (context-sensitive)\n\
+  /user            The security principal for whom the per-user audit\n\
+                   policy is queried. Either the /category or /subcategory\n\
+                   option must be specified. The user may be specified as\n\
+                   a SID or name. If no user account is specified, then\n\
+                   the system audit policy is queried.\n\
+  /category        One or more audit categories specified by GUID or name.\n\
+                   An asterisk (""*"") may be used to indicate that all audit\n\
+                   categories should be queried.\n\
+  /subcategory     One or more audit subcategories specified by GUID or\n\
+                   name.\n\
+  /sd              Retrieves the security descriptor used to delegate\n\
+                   access to the audit policy.\n\
+  /option          Retrieve existing policy for CrashOnAuditFail,\n\
+                   FullPrivilegeAuditing, AuditBaseObjects or\n\
+                   AuditBaseDirectories.\n\
+  /r               Display the output in report (CSV) format.\n\
+\n\
+\n\
+Sample usage:\n\
+  auditpol /get /user:domain\\user /Category:""Detailed Tracking"",""Object Access""\n\
+  auditpol /get /Subcategory:{0cce9212-69ae-11d9-bed3-505054503030} /r\n\
+  auditpol /get /option:CrashOnAuditFail\n\
+  auditpol /get /user:{S-1-5-21-397123417-1234567} /Category:""System""\n\
+  auditpol /get /sd\n"
+    IDS_USAGE_SET "Usage: AuditPol /set\n\
+       [/user[:<username>|<{sid}>][/include][/exclude]]\n\
+       [/category:<name>|<{guid}>[,:<name>|<{guid}>...]]\n\
+          [/success:<enable>|<disable>][/failure:<enable>|<disable>]\n\
+       [/subcategory:<name>|<{guid}>[,:<name>|<{guid}>...]]\n\
+          [/success:<enable>|<disable>][/failure:<enable>|<disable>]\n\
+       [/option:<option name> /value:<enable>|<disable>]\n\
+\n\
+\n\
+This command sets the current audit policy.\n\
+\n\
+\n\
+Commands\n\
+  /?               Help (context-sensitive)\n\
+  /user            The security principal for whom per-user audit policy\n\
+                   specified by the category/subcategory is set. Either\n\
+                   the category or subcategory option must be specified,\n\
+                   as a SID or name.\n\
+  /include         Specified with /user; indicates that user's per-user\n\
+                   policy will cause audit to be generated even if not\n\
+                   specified by the system audit policy. This setting is\n\
+                   the default and is automatically applied if neither\n\
+                   the /include nor /exclude options are explicitly\n\
+                   specified.\n\
+  /exclude         Specified with /user; indicates that the user's per-user\n\
+                   policy will cause audit to be suppressed regardless of\n\
+                   the system audit policy. This setting is not honored for\n\
+                   users who are members of the Administrators local group.\n\
+  /category        One or more audit categories specified by GUID or name.\n\
+                   If no user is specified, the system policy is set.\n\
+  /subcategory     One or more audit subcategories specified by GUID or\n\
+                   name. If no user is specified, system policy is set.\n\
+  /success         Specifies success auditing. This setting is the default\n\
+                   and is automatically applied if neither the /success nor\n\
+                   /failure options are explicitly specified. This setting\n\
+                   must be used with a parameter indicating whether to\n\
+                   enable or disable the setting.\n\
+  /failure         Specifies failure auditing. This setting must be used with\n\
+                   a parameter indicating whether to enable or disable the\n\
+                   setting.\n\
+  /option          Set the audit policy for CrashOnAuditFail,\n\
+                   FullPrivilegeAuditing, AuditBaseObjects or\n\
+                   AuditBaseDirectories.\n\
+  /sd              Sets the security descriptor used to delegate access\n\
+                   to the audit policy. The security descriptor must be\n\
+                   specified using SDDL. The security descriptor must have a\n\
+                   DACL.\n\
+\n\
+\n\
+Example:\n\
+  auditpol /set /user:domain\\user /Category:""System"" /success:enable /include\n\
+  auditpol /set /subcategory:{0cce9212-69ae-11d9-bed3-505054503030} /failure:disable\n\
+  auditpol /set /option:CrashOnAuditFail /value:enable\n\
+  auditpol /set /sd:D:(A;;DCSWRPDTRC;;;BA)(A;;DCSWRPDTRC;;;SY)\n"
+    IDS_USAGE_LIST "Usage: AuditPol /list\n\
+       [/user|/category|/subcategory[:<categoryname>|<{guid}>|*]\n\
+       [/v] [/r]\n\
+\n\
+\n\
+This command lists audit policy categories, subcategories, or lists users for\n\
+whom per-user audit policy is defined.\n\
+\n\
+\n\
+Commands\n\
+  /?               Help (context-sensitive)\n\
+  /user            Retrieves all users for whom per-user audit policy\n\
+                   has been defined. If used with the /v option, the\n\
+                   sid of the user is also displayed.\n\
+  /category        Displays the names of categories understood by the\n\
+                   system. If used with the /v option, the category\n\
+                   GUID is also displayed.\n\
+  /subcategory     Displays the names of subcategories understood by the\n\
+                   system, for subcategories in a specified category.\n\
+                   The subcategory GUIDs are also displayed if the /v\n\
+                   option is used.\n\
+\n\
+\n\
+Example:\n\
+  auditpol /list /user\n\
+  auditpol /list /category /v\n\
+  auditpol /list /subcategory:""Detailed Tracking"",""Object Access""\n"
+    IDS_USAGE_CLEAR "Usage: AuditPol /clear [/y]\n\
+This command deletes per-user audit policy for all users, resets system\n\
+audit policy for all subcategories and sets all the auditing options to disabled.\n\
+\n\
+\n\
+Options\n\
+  /?               Help (context-sensitive).\n\
+  /y               Suppresses the prompt to confirm if all the audit policy\n\
+                   should be cleared.\n\
+\n\
+\n\
+Example:\n\
+  auditpol /clear\n\
+  auditpol /clear /y\n"
+    IDS_USAGE_REMOVE "Usage: AuditPol /remove [/user[:<username>|<{sid}>]]\n\
+       [/allusers]\n\
+\n\
+\n\
+This command removes per-user audit policy for a specified account.\n\
+\n\
+\n\
+Options\n\
+  /?               Help (context-sensitive).\n\
+  /user            Specifies the SID or user name for the user for whom\n\
+                   per-user audit policy is to be deleted\n\
+  /allusers        Deletes per-user audit policy for all users.\n\
+\n\
+\n\
+Example:\n\
+  auditpol /remove /user:{S-1-5-21-397123417-1234567}\n\
+  auditpol /remove /allusers\n"
+    IDS_USAGE_BACKUP "Usage: AuditPol /backup /file:<filename>\n\
+\n\
+\n\
+This command backs up system audit policy settings and per-user audit policy\n\
+settings for all users and all auditing options into a file. The backup will\n\
+be written to a CSV-formatted text file.\n\
+\n\
+\n\
+Options\n\
+  /?               Help (context-sensitive).\n\
+  /file            Specifies the name of the file to which the audit policy\n\
+                   will be backed-up.\n\
+\n\
+\n\
+Example:\n\
+  auditpol /backup /file:c:\\auditpolicy.csv\n"
+    IDS_USAGE_RESTORE "Usage: AuditPol /restore /file:<filename>\n\
+\n\
+\n\
+This command restores system audit policy settings, per-user audit policy\n\
+settings for all users and all auditing options from a file created with the\n\
+/backup command.\n\
+\n\
+\n\
+Options\n\
+  /?               Help (context-sensitive).\n\
+  /file            Specifies the file where the audit policy should be\n\
+                   read from. The file must have been created by the\n\
+                   /backup option or must be syntactically consistent\n\
+                   with that file format.\n\
+\n\
+\n\
+Example:\n\
+  auditpol /restore /file:c:\\auditpolicy.csv\n"
+    IDS_USAGE_RESOURCESACL "Usage: AuditPol /resourceSACL\n\
+       [/set /type:<resource> [/success] [/failure] /user:<user>\n\
+         [/access:<access flags>] [/condition:<expression>]]\n\
+       [/remove /type:<resource> /user:<user> [/type:<resource>]]\n\
+       [/clear [/type:<resource>]]\n\
+       [/view [/user:<user>] [/type:<resource>]]\n\
+\n\
+\n\
+This command configures settings for global object access auditing. The\n\
+corresponding object access subcategory needs to be enabled for the events\n\
+to be generated by the system. Type auditpol /set /? for more information.\n\
+\n\
+\n\
+Commands\n\
+  /?            Displays Help for the command.\n\
+  /set          Adds a new entry to or updates an existing entry in the\n\
+                resource system access control list for the resource type\n\
+                specified.\n\
+  /remove       Removes all entries for the given user from the global\n\
+                object access auditing list specified by the resource\n\
+                type.\n\
+  /clear        Removes all entries from the global object access auditing\n\
+                list for the specified resource type.\n\
+  /view         Lists the global object access auditing entries for the\n\
+                specified resource type and user. Specifying a user is\n\
+                optional.\n\
+\n\
+\n\
+Arguments\n\
+\n\
+\n\
+/type           The resource for which object access auditing is being\n\
+                configured. The supported argument values are File and\n\
+                Key. Note that these values are case sensitive.\n\
+                File: Directories and files.\n\
+                Key:  Registry keys.\n\
+/success        Specifies success auditing.\n\
+/failure        Specifies failure auditing.\n\
+/user           Specifies a user in one of the following forms:\n\
+                - DomainName\\Account (such as DOM\\Administrators)\n\
+                - StandaloneServer\\Group\n\
+                - Account (see LookupAccountName API)\n\
+                - {S-1-x-x-x-x}. x is expressed in decimal, and the entire\n\
+                  SID must be enclosed in curly braces.\n\
+                  For example: {S-1-5-21-5624481-130208933-164394174-1001}\n\
+                  Warning: If SID form is used, no check is done to verify\n\
+                  the existence of this account.\n\
+/access         Specifies a permission mask that can be specified in one\n\
+                of two forms:\n\
+                - A sequence of simple rights:\n\
+                  Generic access rights:\n\
+                    GA - GENERIC ALL\n\
+                    GR - GENERIC READ\n\
+                    GW - GENERIC WRITE\n\
+                    GX - GENERIC EXECUTE\n\
+                  Access rights for files:\n\
+                    FA - FILE ALL ACCESS\n\
+                    FR - FILE GENERIC READ\n\
+                    FW - FILE GENERIC WRITE\n\
+                    FX - FILE GENERIC EXECUTE\n\
+                  Access rights for registry keys:\n\
+                    KA - KEY ALL ACCESS\n\
+                    KR - KEY READ\n\
+                    KW - KEY WRITE\n\
+                    KX - KEY EXECUTE\n\
+                  For example: '/access:FRFW' will enable audit events\n\
+                  for read and write operations.\n\
+                - A hex value representing the access mask (such as\n\
+                  0x1200a9).\n\
+                  This is useful when using resource-specific bit masks\n\
+                  that are not part of the SDDL standard. If omitted,\n\
+                  Full access is used.\n\
+/condition      Appends an attribute based expression like the following:\n\
+                Document sensitivity is HBI (""High"")\n"
+    IDS_USERS_DEFINED "Audit policy is defined for the following user accounts:\n"
+    IDS_USER_ACCOUNT "User Account\n"
+    IDS_SID "SID"
+    IDS_NO_USER_POLICY "No audit policy is defined for the user account.\n"
+    IDS_SUCCESS "The command was successfully executed.\n"
+    IDS_SD "Audit Policy Security Descriptor: %s\n"
+    IDS_NO_GLOBAL_SACL "Currently, there is no global SACL for this resource type.\n"
+    IDS_SACL_ENTRY "Entry:            %lu\n\
+Resource Type:    %s\n\
+User:             %s\n\
+Flags:            %s\n\
+Condition:        %s\n\
+Accesses:\n"
+    IDS_SID_ERROR "[Error converting account SID]"
+    IDS_SETTING_NONE "None"
+    IDS_SETTING_SUCCESS "Success"
+    IDS_SETTING_FAILURE "Failure"
+    IDS_SETTING_BOTH "Success and failure"
+    IDS_ERROR "Error 0x%08X occurred:\n\
+%s\n"
+    IDS_HEADER_POLICY "System audit policy\n"
+    IDS_HEADER_CATEGORY "Category/Subcategory"
+    IDS_HEADER_SETTING "Setting"
+    IDS_HEADER_OPTION "Option Name"
+    IDS_HEADER_VALUE "Value"
+    IDS_HEADER_GUID "GUID"
+    IDS_ENABLED "Enabled"
+    IDS_DISABLED "Disabled"
+    IDS_OPEN_FAILED "Failed to open file\n"
+    IDS_CSV_GET "Machine Name,Policy Target,Subcategory,Subcategory GUID,Inclusion Setting,Exclusion Setting\n"
+    IDS_CSV_BACKUP "Machine Name,Policy Target,Subcategory,Subcategory GUID,Inclusion Setting,Exclusion Setting,Setting Value\n"
+    IDS_CSV_LIST "Category/Subcategory,GUID\n"
+    IDS_POLICY_TARGET "System"
+    IDS_AUDIT_NONE "No Auditing"
+    IDS_AUDIT_SUCCESS "Success"
+    IDS_AUDIT_FAILURE "Failure"
+    IDS_AUDIT_BOTH "Success and Failure"
+    IDS_CLEAR_CONFIRM "Are you sure (Press N to cancel or any other key to continue)?"
+    IDS_USAGE_RESOURCESACL_2 "                ""(@Resource.Sensitivity == \\""High\\"")""\n\
+\n\
+\n\
+\n\
+Examples:\n\
+\n\
+\n\
+  auditpol /resourceSACL /set /type:Key /user:MYDOMAIN\\myuser /success\n\
+  auditpol /resourceSACL /set /type:File /user:MYDOMAIN\\myuser /success\n\
+    /failure /access:FRFW\n\
+  auditpol /resourceSACL /set /type:File /user:everyone /success\n\
+    /failure /access:FRFW /condition:""(@Resource.Sensitivity == \\""High\\"")""\n\
+  auditpol /resourceSACL /type:File /clear\n\
+  auditpol /resourceSACL /remove /type:File\n\
+    /user:{S-1-5-21-56248481-1302087933-1644394174-1001}\n\
+  auditpol /resourceSACL /type:File /view\n\
+  auditpol /resourceSACL /type:File /view /user:MYDOMAIN\\myuser\n"
+END

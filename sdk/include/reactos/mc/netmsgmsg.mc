@@ -15831,7 +15831,7 @@ Language=Russian
 Команда успешно выполнена.
 .
 Language=Spanish
-The command completed successfully.
+Se ha completado el comando correctamente.
 .
 Language=Turkish
 Komut başarılı bir şekilde çalıştırıldı.
@@ -15889,7 +15889,7 @@ Language=Russian
 Произошла системная ошибка: %1.
 .
 Language=Spanish
-System error %1 has occurred.
+Error de sistema %1.
 .
 Language=Turkish
 %1 sistem hatâsı oldu.
@@ -15976,7 +15976,7 @@ Language=Russian
 You used an option with an invalid value.
 .
 Language=Spanish
-You used an option with an invalid value.
+Ha utilizado una opción con un valor no válido.
 .
 Language=Turkish
 You used an option with an invalid value.
@@ -16005,7 +16005,7 @@ Language=Russian
 The option %1 is unknown.
 .
 Language=Spanish
-The option %1 is unknown.
+La opción %1 es desconocida.
 .
 Language=Turkish
 The option %1 is unknown.
@@ -16179,7 +16179,7 @@ Language=Russian
 More help is available by typing NET HELPMSG %1.
 .
 Language=Spanish
-More help is available by typing NET HELPMSG %1.
+Puede obtener más ayuda con el comando NET HELPMSG %1.
 .
 Language=Turkish
 More help is available by typing NET HELPMSG %1.
@@ -19830,7 +19830,7 @@ Language=Russian
 %1 is not a valid Windows network message number.
 .
 Language=Spanish
-%1 is not a valid Windows network message number.
+%1 no es un número válido de mensaje de red de Windows.
 .
 Language=Turkish
 %1 is not a valid Windows network message number.
@@ -20487,7 +20487,7 @@ Language=Russian
 Вы ввели неверный данные для данной опции %1.
 .
 Language=Spanish
-El valor para la opción %1 no es válido.
+Ha escrito un valor no válido para la opción %1.
 .
 Language=Turkish
 %1 seçeneği için geçersiz bir değer girdiniz.
@@ -23147,7 +23147,7 @@ Language=Russian
 Синтаксис данной команды:
 .
 Language=Spanish
-The syntax of this command is:
+La sintaxis de este comando es:
 .
 Language=Turkish
 The syntax of this command is:

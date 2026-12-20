@@ -19,7 +19,13 @@
 
 #include "resource.h"
 
-VOID PrintError(DWORD dwError)
+enum
+{
+    TIMER_VALUE_SPECIFIED = 0x1,
+    TIMER_OPTION_SPECIFIED = 0x2
+};
+
+static VOID PrintError(DWORD dwError)
 {
     if (dwError == ERROR_SUCCESS)
         return;
@@ -29,7 +35,7 @@ VOID PrintError(DWORD dwError)
     ConPuts(StdErr, L"\n");
 }
 
-BOOL
+static BOOL
 WINAPI
 CtrlCIntercept(DWORD dwCtrlType)
 {
@@ -44,14 +50,14 @@ CtrlCIntercept(DWORD dwCtrlType)
     return FALSE;
 }
 
-INT InputWait(BOOL bNoBreak, INT timerValue)
+static INT InputWait(BOOL bNoBreak, INT timerValue)
 {
     INT Status = EXIT_SUCCESS;
     HANDLE hInput;
     BOOL bUseTimer = (timerValue != -1);
     HANDLE hTimer = NULL;
     DWORD dwStartTime = 0;
-    LONG timeElapsed;
+    DWORD timeElapsed;
     DWORD dwWaitState;
     INPUT_RECORD InputRecords[5];
     ULONG NumRecords, i;
@@ -122,8 +128,10 @@ INT InputWait(BOOL bNoBreak, INT timerValue)
                 timeElapsed /= 1000;
                 dwStartTime += (1000 * timeElapsed);
 
-                if (timeElapsed <= timerValue)
-                    timerValue -= timeElapsed;
+                /* timerValue is non-negative in this branch; compare and
+                   subtract in DWORD so both sides have the same signedness */
+                if (timeElapsed <= (DWORD)timerValue)
+                    timerValue -= (INT)timeElapsed;
                 else
                     timerValue = 0;
 
@@ -273,7 +281,8 @@ int wmain(int argc, WCHAR* argv[])
 {
     INT timerValue = -1;
     PWCHAR pszNext;
-    BOOL bDisableInput = FALSE, fTimerFlags = 0;
+    BOOL bDisableInput = FALSE;
+    INT fTimerFlags = 0;
     int index = 0;
 
     /* Initialize the Console Standard Streams */
@@ -301,14 +310,14 @@ int wmain(int argc, WCHAR* argv[])
                 case L'T': /* Timer */
                 {
                     /* Consecutive /T switches are invalid */
-                    if (fTimerFlags & 2)
+                    if (fTimerFlags & TIMER_OPTION_SPECIFIED)
                     {
                         ConResPrintf(StdErr, IDS_ERROR_ONE_TIME);
                         return EXIT_FAILURE;
                     }
 
                     /* Remember that a /T switch has been encountered */
-                    fTimerFlags |= 2;
+                    fTimerFlags |= TIMER_OPTION_SPECIFIED;
 
                     /* Go to the next (timer) value */
                     continue;
@@ -328,7 +337,7 @@ int wmain(int argc, WCHAR* argv[])
         /* The timer value can also be specified without the /T switch */
 
         /* Only one timer value is supported */
-        if (fTimerFlags & 1)
+        if (fTimerFlags & TIMER_VALUE_SPECIFIED)
         {
             ConResPrintf(StdErr, IDS_ERROR_ONE_TIME);
             return EXIT_FAILURE;
@@ -342,11 +351,11 @@ int wmain(int argc, WCHAR* argv[])
         }
 
         /* Remember that the timer value has been set */
-        fTimerFlags |= 1;
+        fTimerFlags |= TIMER_VALUE_SPECIFIED;
     }
 
     /* A timer value is mandatory in order to continue */
-    if (!(fTimerFlags & 1))
+    if (!(fTimerFlags & TIMER_VALUE_SPECIFIED))
     {
         ConResPrintf(StdErr, IDS_ERROR_NO_TIMER_VALUE);
         return EXIT_FAILURE;

@@ -385,7 +385,7 @@ RunChild(PCSTR Mode, HANDLE Inherited, PCWSTR Extra)
         if (dwError != ERROR_SUCCESS)
             return dwError == ERROR_CANCELLED || dwError == ERROR_ELEVATION_REQUIRED ? dwError
                                                                                     : ELEV_CHILD_UNEXPECTED | dwError;
-        hProcess = (HANDLE)Response.hProcess;
+        hProcess = (HANDLE)(ULONG_PTR)Response.hProcess;
         if (hProcess == NULL)
             return ELEV_CHILD_UNEXPECTED;
         /* still running after 3 s: the dialog came up */
@@ -410,7 +410,7 @@ RunChild(PCSTR Mode, HANDLE Inherited, PCWSTR Extra)
         if (dwError != ERROR_SUCCESS)
             return dwError == ERROR_CANCELLED || dwError == ERROR_ELEVATION_REQUIRED ? dwError
                                                                                     : ELEV_CHILD_UNEXPECTED | dwError;
-        hProcess = (HANDLE)Response.hProcess;
+        hProcess = (HANDLE)(ULONG_PTR)Response.hProcess;
         if (hProcess == NULL)
             return ELEV_CHILD_UNEXPECTED;
         if (WaitForSingleObject(hProcess, 30000) != WAIT_OBJECT_0 || !GetExitCodeProcess(hProcess, &ExitCode))
@@ -447,7 +447,7 @@ RunChild(PCSTR Mode, HANDLE Inherited, PCWSTR Extra)
         dwError = CallBroker(Cmd, NULL, &Response);
         if (dwError != ERROR_SUCCESS)
             return ELEV_CHILD_UNEXPECTED | dwError;
-        hProcess = (HANDLE)Response.hProcess;
+        hProcess = (HANDLE)(ULONG_PTR)Response.hProcess;
         if (hProcess == NULL)
             return ELEV_CHILD_UNEXPECTED;
         if (OpenProcessToken(hProcess, TOKEN_QUERY, &hToken))
@@ -547,7 +547,7 @@ RunChild(PCSTR Mode, HANDLE Inherited, PCWSTR Extra)
         dwError = CallBroker(Cmd, NULL, &Response);
         if (dwError != ERROR_SUCCESS)
             return ELEV_CHILD_UNEXPECTED | dwError;
-        hProcess = (HANDLE)Response.hProcess;
+        hProcess = (HANDLE)(ULONG_PTR)Response.hProcess;
         if (hProcess == NULL)
             return ELEV_CHILD_UNEXPECTED;
 
@@ -669,7 +669,7 @@ RunChild(PCSTR Mode, HANDLE Inherited, PCWSTR Extra)
     dwError = CallBroker(Cmd, NULL, &Response);
     if (dwError != ERROR_SUCCESS)
         return ELEV_CHILD_UNEXPECTED | dwError;
-    hProcess = (HANDLE)Response.hProcess;
+    hProcess = (HANDLE)(ULONG_PTR)Response.hProcess;
     if (hProcess == NULL)
         return Failures | 0x1;
     if (Response.hThread != 0)
@@ -703,7 +703,7 @@ RunChild(PCSTR Mode, HANDLE Inherited, PCWSTR Extra)
             dwError != ERROR_FILE_NOT_FOUND && dwError != ERROR_PATH_NOT_FOUND)
             Failures |= 0x80;
         if (Response.hProcess != 0)
-            CloseHandle((HANDLE)Response.hProcess);
+            CloseHandle((HANDLE)(ULONG_PTR)Response.hProcess);
         DefineDosDeviceW(DDD_REMOVE_DEFINITION, L"Q:", NULL);
     }
     return Failures;
@@ -2717,7 +2717,7 @@ InboxOnly(void)
     return Length > 0 && Length < _countof(Value) && !_wcsicmp(Value, L"inbox");
 }
 
-/* The in-box row LiberNTUpdateSvc writes from til-inbox.inf (uac/til-audit/msconfig-console.md) */
+/* The in-box row OrosiUpdateSvc writes from til-inbox.inf (uac/til-audit/msconfig-console.md) */
 #define ELEV_INBOX_JOURNAL L"Orosi\\Servicing\\journal\\til-operations.jsonl"
 
 static
@@ -2758,7 +2758,7 @@ InboxJournalHas(PCSTR Id, PCSTR Phase)
     return Found;
 }
 
-/* Stop and start LiberNTUpdateSvc so it applies til-inbox.inf again */
+/* Stop and start OrosiUpdateSvc so it applies til-inbox.inf again */
 static
 BOOL
 RestartUpdateService(VOID)
@@ -2771,7 +2771,7 @@ RestartUpdateService(VOID)
     hManager = OpenSCManagerW(NULL, NULL, SC_MANAGER_CONNECT);
     if (hManager == NULL)
         return FALSE;
-    hService = OpenServiceW(hManager, L"LiberNTUpdateSvc", SERVICE_START | SERVICE_STOP | SERVICE_QUERY_STATUS);
+    hService = OpenServiceW(hManager, L"OrosiUpdateSvc", SERVICE_START | SERVICE_STOP | SERVICE_QUERY_STATUS);
     if (hService != NULL)
     {
         ControlService(hService, SERVICE_CONTROL_STOP, &Status);
@@ -2917,7 +2917,7 @@ TestInboxMsconfig(HANDLE Lua)
         WriteFile(hFile, PathRows, (DWORD)strlen(PathRows), &Written, NULL))
     {
         CloseHandle(hFile);
-        ok(RestartUpdateService(), "LiberNTUpdateSvc did not restart\n");
+        ok(RestartUpdateService(), "OrosiUpdateSvc did not restart\n");
         ZeroMemory(&Snapshot, sizeof(Snapshot));
         TilReadEntry(L"lnttamper", &Snapshot);
         ok(!Snapshot.Present, "A tampered in-box row (hash mismatch) produced an entry\n");
@@ -3336,7 +3336,7 @@ START_TEST(Elevation)
         return;
     }
     if (Response.hProcess != 0)
-        CloseHandle((HANDLE)Response.hProcess);
+        CloseHandle((HANDLE)(ULONG_PTR)Response.hProcess);
     if (Prompting)
         ok(dwError == ERROR_FILE_NOT_FOUND, "Missing image from a limited or standard caller: got %lu\n", dwError);
     else

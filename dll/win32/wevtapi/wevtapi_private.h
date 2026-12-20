@@ -16,6 +16,7 @@
 #include "winnls.h"
 #include "sddl.h"
 #include "winevt.h"
+#include "evtchannel.h"
 #include "wine/debug.h"
 #include "wine/heap.h"
 
@@ -120,6 +121,14 @@ struct evt_channel_config
     BOOL enabled;
     BOOL auto_backup;            /* AutoBackupLogFiles: archive the log when full */
     BOOL enabled_dirty;
+    WCHAR *file;                 /* pending LogFilePath, saved as File */
+    WCHAR *access;               /* pending SDDL, saved as CustomSD (classic) or ChannelAccess */
+    DWORD isolation;
+    BOOL isolation_set;
+    BOOL classic_enabled_set;    /* Enabled on a classic log: refused at save, as on Win11 */
+    DWORD level;                 /* pending publishing Level, saved as Level (WINEVT channels) */
+    ULONGLONG keywords;          /* pending publishing Keywords, saved as Keywords */
+    BOOL level_set, keywords_set;
 };
 
 /* query.c: parsed structured query (XPath subset) */
@@ -152,6 +161,7 @@ struct evt_event
     struct evt_object hdr;
     EVENTLOGRECORD *record;
     WCHAR *channel;
+    WCHAR *xml;                  /* the stored Event element of a .evtx record, else NULL */
 };
 
 /* evtx.c: a whole .evtx file, loaded as classic records */
@@ -159,6 +169,7 @@ struct evtx_log
 {
     EVENTLOGRECORD **records;
     WCHAR **channels;            /* the Channel each record names */
+    WCHAR **xmls;                /* each record's Event element as stored, or NULL */
     DWORD count;
     DWORD capacity;
 };
@@ -180,6 +191,7 @@ struct evt_result_set
     DWORD buffer_pos;
     struct evtx_log *evtx;       /* a .evtx file query: next/started index records[] */
     const WCHAR *record_channel; /* channel of the record evt_reader_next returned (evtx) */
+    const WCHAR *record_xml;     /* its stored Event element (evtx), or NULL */
     /* A QueryList over several channels: one reader per channel, merged by time */
     BOOL merged;
     DWORD part_count;
@@ -272,7 +284,8 @@ BOOL evt_channel_exists(const WCHAR *server, const WCHAR *channel);
 HANDLE evt_open_classic(const WCHAR *server, const WCHAR *path, BOOL is_file);
 
 /* query.c */
-EVT_HANDLE evt_create_event(const EVENTLOGRECORD *record, const WCHAR *channel);
+EVT_HANDLE evt_create_event(const EVENTLOGRECORD *record, const WCHAR *channel, const WCHAR *xml);
+const WCHAR *evt_set_last_xml(const struct evt_result_set *set);
 void evt_free_event(struct evt_event *event);
 void evt_free_result_set(struct evt_result_set *set);
 BOOL evt_log_range(HANDLE log, DWORD *oldest, DWORD *count);
@@ -289,6 +302,8 @@ WCHAR *evt_xml_attr(const WCHAR *tag_start, const WCHAR *tag_end, const WCHAR *n
 BOOL evt_record_valid(const EVENTLOGRECORD *record, DWORD avail);
 BYTE evt_record_level(const EVENTLOGRECORD *record);
 ULONGLONG evt_record_keywords(const EVENTLOGRECORD *record);
+BOOL evt_record_extra(const EVENTLOGRECORD *record, EVT_CHANNEL_EXTRA *extra);
+DWORD evt_record_data_length(const EVENTLOGRECORD *record);
 ULONGLONG evt_record_filetime(const EVENTLOGRECORD *record);
 
 /* evtx.c */

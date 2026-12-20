@@ -157,24 +157,50 @@ static void format_systemtime(ULONGLONG filetime, WCHAR *out, SIZE_T count)
     out[count - 1] = 0;
 }
 
+static void format_guid(const GUID *g, WCHAR *out, SIZE_T count)
+{
+    _snwprintf(out, count - 1, L"{%08lX-%04X-%04X-%02X%02X-%02X%02X%02X%02X%02X%02X}", g->Data1, g->Data2, g->Data3,
+               g->Data4[0], g->Data4[1], g->Data4[2], g->Data4[3], g->Data4[4], g->Data4[5], g->Data4[6], g->Data4[7]);
+    out[count - 1] = 0;
+}
+
 static WCHAR *event_xml(const struct evt_event *event)
 {
     const EVENTLOGRECORD *r = event->record;
     struct strbuf sb = { 0 };
-    WCHAR time[40], *sidstr = NULL;
+    WCHAR time[40], guid[40], *sidstr = NULL;
+    EVT_CHANNEL_EXTRA extra;
+    BOOL modern = evt_record_extra(r, &extra);
+    DWORD i, data_length = evt_record_data_length(r);
     PSID sid;
-    DWORD i;
 
+    /* A record read from a .evtx file renders as stored: nothing is lost in the classic form */
+    if (event->xml)
+        return evt_strdupW(event->xml);
     sb_append(&sb, L"<Event xmlns='http://schemas.microsoft.com/win/2004/08/events/event'><System><Provider Name='");
     sb_append_escaped(&sb, record_source(r), TRUE);
     sb_printf(&sb, L"'/><EventID Qualifiers='%u'>%u</EventID>", (r->EventID >> 16) & 0xFFFF, r->EventID & 0xFFFF);
-    sb_printf(&sb, L"<Version>0</Version><Level>%u</Level><Task>%u</Task><Opcode>0</Opcode>", evt_record_level(r),
-              r->EventCategory);
+    sb_printf(&sb, L"<Version>%u</Version><Level>%u</Level><Task>%u</Task><Opcode>%u</Opcode>",
+              modern ? extra.Version : 0, evt_record_level(r), r->EventCategory, modern ? extra.Opcode : 0);
     sb_printf(&sb, L"<Keywords>0x%I64x</Keywords>", evt_record_keywords(r));
     format_systemtime(evt_record_filetime(r), time, ARRAY_SIZE(time));
     sb_append(&sb, L"<TimeCreated SystemTime='");
     sb_append(&sb, time);
-    sb_printf(&sb, L"'/><EventRecordID>%lu</EventRecordID><Correlation/><Channel>", r->RecordNumber);
+    sb_printf(&sb, L"'/><EventRecordID>%lu</EventRecordID><Correlation", r->RecordNumber);
+    if (modern && (extra.Flags & EVT_CHANNEL_EXTRA_ACTIVITY))
+    {
+        format_guid(&extra.ActivityId, guid, ARRAY_SIZE(guid));
+        sb_printf(&sb, L" ActivityID='%ls'", guid);
+    }
+    if (modern && (extra.Flags & EVT_CHANNEL_EXTRA_RELATED))
+    {
+        format_guid(&extra.RelatedActivityId, guid, ARRAY_SIZE(guid));
+        sb_printf(&sb, L" RelatedActivityID='%ls'", guid);
+    }
+    sb_append(&sb, L"/>");
+    if (modern)
+        sb_printf(&sb, L"<Execution ProcessID='%lu' ThreadID='%lu'/>", extra.ProcessId, extra.ThreadId);
+    sb_append(&sb, L"<Channel>");
     sb_append_escaped(&sb, event->channel, FALSE);
     sb_append(&sb, L"</Channel><Computer>");
     sb_append_escaped(&sb, record_computer(r), FALSE);
@@ -197,11 +223,11 @@ static WCHAR *event_xml(const struct evt_event *event)
         sb_append_escaped(&sb, s, FALSE);
         sb_append(&sb, L"</Data>");
     }
-    if (r->DataLength && r->DataOffset >= sizeof(*r))
+    if (data_length && r->DataOffset >= sizeof(*r))
     {
         const BYTE *data = (const BYTE *)r + r->DataOffset;
         sb_append(&sb, L"<Binary>");
-        for (i = 0; i < r->DataLength; i++)
+        for (i = 0; i < data_length; i++)
             sb_printf(&sb, L"%02X", data[i]);
         sb_append(&sb, L"</Binary>");
     }
@@ -258,6 +284,10 @@ static int path_selector(const WCHAR *path)
         { L"System/Computer",                EvtSystemComputer },
         { L"System/Security/@UserID",        EvtSystemUserID },
         { L"System/Version",                 EvtSystemVersion },
+        { L"System/Correlation/@ActivityID", EvtSystemActivityID },
+        { L"System/Correlation/@RelatedActivityID", EvtSystemRelatedActivityID },
+        { L"System/Execution/@ProcessID",    EvtSystemProcessID },
+        { L"System/Execution/@ThreadID",     EvtSystemThreadID },
         { L"EventData/Binary",               SEL_BINARY },
     };
     unsigned int i;
@@ -355,8 +385,36 @@ static SIZE_T render_value(const struct evt_event *event, int sel, EVT_VARIANT *
     case EvtSystemOpcode:
     case EvtSystemVersion:
         /* Classic events carry neither: Windows reports 0 for both */
-        if (out) { out->Type = EvtVarTypeByte; out->ByteVal = 0; }
+        if (out)
+        {
+            EVT_CHANNEL_EXTRA x;
+            BOOL modern = evt_record_extra(r, &x);
+            out->Type = EvtVarTypeByte;
+            out->ByteVal = !modern ? 0 : sel == EvtSystemOpcode ? x.Opcode : x.Version;
+        }
         return 0;
+    case EvtSystemProcessID:
+    case EvtSystemThreadID:
+    {
+        EVT_CHANNEL_EXTRA x;
+        if (!evt_record_extra(r, &x)) return 0;
+        if (out) { out->Type = EvtVarTypeUInt32; out->UInt32Val = sel == EvtSystemProcessID ? x.ProcessId : x.ThreadId; }
+        return 0;
+    }
+    case EvtSystemActivityID:
+    case EvtSystemRelatedActivityID:
+    {
+        EVT_CHANNEL_EXTRA x;
+        if (!evt_record_extra(r, &x) ||
+            !(x.Flags & (sel == EvtSystemActivityID ? EVT_CHANNEL_EXTRA_ACTIVITY : EVT_CHANNEL_EXTRA_RELATED))) return 0;
+        if (out)
+        {
+            memcpy(extra, sel == EvtSystemActivityID ? &x.ActivityId : &x.RelatedActivityId, sizeof(GUID));
+            out->Type = EvtVarTypeGuid;
+            out->GuidVal = (GUID *)extra;
+        }
+        return ALIGN8(sizeof(GUID));
+    }
     case EvtSystemEventID:
         if (out) { out->Type = EvtVarTypeUInt16; out->UInt16Val = r->EventID & 0xFFFF; }
         return 0;
@@ -389,15 +447,18 @@ static SIZE_T render_value(const struct evt_event *event, int sel, EVT_VARIANT *
         }
         return ALIGN8(len);
     case SEL_BINARY:
-        if (!r->DataLength || r->DataOffset < sizeof(*r)) return 0;
+    {
+        DWORD length = evt_record_data_length(r);
+        if (!length || r->DataOffset < sizeof(*r)) return 0;
         if (out)
         {
-            memcpy(extra, (const BYTE *)r + r->DataOffset, r->DataLength);
+            memcpy(extra, (const BYTE *)r + r->DataOffset, length);
             out->Type = EvtVarTypeBinary;
             out->BinaryVal = extra;
-            out->Count = r->DataLength;
+            out->Count = length;
         }
-        return ALIGN8(r->DataLength);
+        return ALIGN8(length);
+    }
     default:
         if (sel >= SEL_DATA)
             s = record_string(r, sel - SEL_DATA);

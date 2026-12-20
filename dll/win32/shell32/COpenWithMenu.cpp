@@ -481,6 +481,22 @@ BOOL COpenWithList::LoadInfo(COpenWithList::SApp *pApp)
     GetPathFromCmd(wszPath, pApp->wszCmd);
     TRACE("LoadInfo %ls\n", wszPath);
 
+    /* the application's registration names it first: Applications\<exe>\FriendlyAppName */
+    {
+        WCHAR wszKey[MAX_PATH + 32], wszFriendly[_countof(pApp->wszName)];
+        DWORD cbFriendly = sizeof(wszFriendly);
+
+        if (SUCCEEDED(StringCbPrintfW(wszKey, sizeof(wszKey), L"Applications\\%s", pApp->wszFilename)) &&
+            RegGetValueW(HKEY_CLASSES_ROOT, wszKey, L"FriendlyAppName", RRF_RT_REG_SZ, NULL, wszFriendly,
+                         &cbFriendly) == ERROR_SUCCESS && wszFriendly[0])
+        {
+            if (wszFriendly[0] != L'@' ||
+                FAILED(SHLoadIndirectString(wszFriendly, pApp->wszName, _countof(pApp->wszName), NULL)))
+                StringCchCopyW(pApp->wszName, _countof(pApp->wszName), wszFriendly);
+            return TRUE;
+        }
+    }
+
     /* query version info size */
     cbSize = GetFileVersionInfoSizeW(wszPath, NULL);
     if (!cbSize)
@@ -743,11 +759,7 @@ VOID COpenWithList::LoadRecommendedFromHKCR(LPCWSTR pwszExt)
     LoadAppList(hKey);
 
     /* Load items from HKCR\Ext\OpenWithProgIDs */
-    if (RegOpenKeyExW(hKey, L"OpenWithProgIDs", 0, KEY_READ, &hSubkey) == ERROR_SUCCESS)
-    {
-        LoadProgIdList(hSubkey, pwszExt);
-        RegCloseKey(hSubkey);
-    }
+    LoadProgIdList(hKey, pwszExt);
 
     /* Load additional items from referenced PerceivedType */
     dwSize = sizeof(wszBuf);

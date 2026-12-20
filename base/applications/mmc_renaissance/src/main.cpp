@@ -1,4 +1,9 @@
 #include "console.hpp"
+#include "msinfo.hpp"
+#include "disk_ops.hpp"
+#include "devmgr.hpp"
+#include "perfmon.hpp"
+#include "fsmgmt.hpp"
 #include <shellapi.h>
 #include <filesystem>
 #include <memory>
@@ -12,9 +17,11 @@ int execute(const std::vector<Text>& args){
     if(args.empty()&&(!_wcsicmp(stem.c_str(),L"msconfig")||!_wcsicmp(stem.c_str(),L"msconfig_new")))return showConfiguration();
     auto entry=lookup(stem);const Snapin* active=entry?entry:&catalog().front();
     Target target;target.machineCertificates=!_wcsicmp(stem.c_str(),L"certlm");
-    Text report, nfo, pendingDocument;WorkspaceView workspace;
+    Text report, nfo, pendingDocument, infoFile;WorkspaceView workspace;
     for(size_t i=0;i<args.size();++i){
         const auto& arg=args[i];
+        if(!arg.starts_with(L"/")&&!_wcsicmp(std::filesystem::path(arg).extension().c_str(),L".nfo")){ // msinfo32 file.nfo
+            infoFile=std::filesystem::absolute(arg).wstring();active=lookup(L"msinfo32");continue;}
         if(!arg.starts_with(L"/")&&!_wcsicmp(std::filesystem::path(arg).extension().c_str(),L".msc")){
             if(!pendingDocument.empty())throw Failure{L"Multiple console documents",ERROR_INVALID_PARAMETER,false};
             auto path=std::filesystem::absolute(arg);
@@ -34,6 +41,10 @@ int execute(const std::vector<Text>& args){
         else if(!_wcsicmp(arg.c_str(),L"/nfo")&&i+1<args.size())nfo=args[++i];
         else if(!_wcsnicmp(arg.c_str(),L"/l:",3)&&arg.size()>3){ // Windows eventvwr: open a saved log
             target.channel=std::filesystem::absolute(arg.substr(3)).wstring();target.logFile=true;active=lookup(L"eventvwr");}
+        else if(!_wcsnicmp(arg.c_str(),L"/taskpage:",10)){ // Task Scheduler: the page the task preview opens on
+            const wchar_t* pages[]={L"general",L"triggers",L"actions",L"conditions",L"settings",L"history"};int found=-1;
+            for(int p=0;p<6;++p)if(!_wcsicmp(arg.c_str()+10,pages[p]))found=p;
+            if(found<0)throw Failure{L"Unknown task page "+arg.substr(10),ERROR_INVALID_PARAMETER,false};workspace.taskPage=found;}
         else if(!_wcsicmp(arg.c_str(),L"/a")||!_wcsicmp(arg.c_str(),L"/s"))continue; // /s: Windows shortcuts pass it; no splash here
         else if(!_wcsicmp(arg.c_str(),sizeof(void*)==8?L"/64":L"/32"))continue;
         else throw Failure{L"Unsupported console argument "+arg,ERROR_INVALID_PARAMETER,false};
@@ -43,11 +54,19 @@ int execute(const std::vector<Text>& args){
         if(!loadWorkspace(pendingDocument,active,target,workspace)){active=openDocument(nullptr,pendingDocument);if(!active)return 0;}
     }
     if(!report.empty()||!nfo.empty()){if(active->id!=Module::Information)throw Failure{L"/report and /nfo require System Information",ERROR_INVALID_PARAMETER,false};
-        auto docs=infoDocuments(target,[]{return false;});
-        if(!report.empty())saveBytes(report,docs.text.data(),docs.text.size()*sizeof(wchar_t));
-        if(!nfo.empty())saveBytes(nfo,docs.xml.data(),docs.xml.size()*sizeof(wchar_t));return 0;}
-    // Performance Monitor starts sampling at once, as on Windows; a saved workspace keeps its own setting.
-    if(pendingDocument.empty()&&active->id==Module::Performance)workspace.live=true;
+        auto tree=msinfo::liveTree();msinfo::fillAll(tree,target,[]{return false;});
+        if(!report.empty()){auto t=msinfo::reportText(tree,0);saveBytes(report,t.data(),t.size()*sizeof(wchar_t));}
+        if(!nfo.empty()){auto x=msinfo::nfoXml(tree);saveBytes(nfo,x.data(),x.size()*sizeof(wchar_t));}return 0;}
+    if(active->id==Module::Information)return msinfo::showInformation(std::move(target),infoFile);
+    // Disk Management is its own window, as diskmgmt.msc is on Windows 11 (Computer Management keeps it in its tree)
+    if(active->id==Module::Disks&&pendingDocument.empty())return showDiskManagement(std::move(target));
+    // Device Manager is its own window, as devmgmt.msc is on Windows 11 (Computer Management keeps it in its tree)
+    if(active->id==Module::Devices&&pendingDocument.empty())return devmgr::showDeviceManager(std::move(target));
+    // Performance Monitor is its own window, as perfmon.msc is on Windows 11 (Computer Management keeps it in its tree);
+    // the shipped perfmon.msc is a Performance workspace, so a loaded document of that module opens it too
+    if(active->id==Module::Performance)return perfmon::showPerformanceMonitor(std::move(target));
+    // Shared Folders is its own window, as fsmgmt.msc is on Windows 11 (Computer Management keeps it in its tree)
+    if(active->id==Module::Shares&&pendingDocument.empty())return fsmgmt::showSharedFolders(std::move(target));
     return show(*active,std::move(target),workspace);
 }
 }

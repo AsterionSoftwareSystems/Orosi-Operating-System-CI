@@ -1597,6 +1597,8 @@ TiNsiDeregisterIp4(VOID)
 #define TI_NSI_TCP_ESTAB 1
 #define TI_NSI_TCP_LISTEN 2
 #define TI_NSI_UDP_ENDPOINT 3
+#define TI_NSI_TCP_BOUND 4
+#define TI_NSI_ENDPOINT_TABLES 5
 #define TI_NSI_ENDPOINT_FIRST_CAPACITY 64
 
 static VOID
@@ -1636,6 +1638,8 @@ TiNsiEndpointWanted(
             return Row->Protocol == IFINFO_PROTOCOL_TCP && Row->State == MIB_TCP_STATE_ESTAB;
         case TI_NSI_TCP_LISTEN:
             return Row->Protocol == IFINFO_PROTOCOL_TCP && Row->State == MIB_TCP_STATE_LISTEN;
+        case TI_NSI_TCP_BOUND:
+            return Row->Protocol == IFINFO_PROTOCOL_TCP;
         default:
             return Row->Protocol == IFINFO_PROTOCOL_UDP;
     }
@@ -1698,7 +1702,8 @@ TiNsiEndpointEnumerate(
     _Inout_ PNSI_ENUMERATE_REQUEST Request)
 {
     PENDPOINT_ROW Rows = NULL;
-    ULONG Protocol = Table == TI_NSI_UDP_ENDPOINT ? IFINFO_PROTOCOL_UDP : IFINFO_PROTOCOL_TCP;
+    ULONG Protocol = Table == TI_NSI_UDP_ENDPOINT ? IFINFO_PROTOCOL_UDP :
+                     Table == TI_NSI_TCP_BOUND ? IFINFO_PROTOCOL_TCP_BOUND : IFINFO_PROTOCOL_TCP;
     ULONG Capacity = TI_NSI_ENDPOINT_FIRST_CAPACITY, Count = 0, Available = 0, i, Attempt;
     NTSTATUS Status = STATUS_INSUFFICIENT_RESOURCES;
 
@@ -1772,7 +1777,15 @@ TiNsiUdpEndpointEnumerate(_In_opt_ PVOID Context, _Inout_ PNSI_ENUMERATE_REQUEST
     return TiNsiEndpointEnumerate(TI_NSI_UDP_ENDPOINT, Request);
 }
 
-static const NSI_PROVIDER_DISPATCH TiNsiEndpointDispatch[4];
+static NTSTATUS NTAPI
+TiNsiTcpBoundEnumerate(_In_opt_ PVOID Context, _Inout_ PNSI_ENUMERATE_REQUEST Request)
+{
+    PAGED_CODE();
+    UNREFERENCED_PARAMETER(Context);
+    return TiNsiEndpointEnumerate(TI_NSI_TCP_BOUND, Request);
+}
+
+static const NSI_PROVIDER_DISPATCH TiNsiEndpointDispatch[TI_NSI_ENDPOINT_TABLES];
 
 static NTSTATUS NTAPI
 TiNsiEndpointGetAll(
@@ -1789,12 +1802,12 @@ TiNsiEndpointGetAll(
     PAGED_CODE();
     UNREFERENCED_PARAMETER(FirstArg);
 
-    if (Table >= 4 || KeySize != TiNsiEndpointDispatch[Table].RowSizes.Key)
+    if (Table >= TI_NSI_ENDPOINT_TABLES || KeySize != TiNsiEndpointDispatch[Table].RowSizes.Key)
         return STATUS_INVALID_PARAMETER;
     return TiNsiGetFromEnumeration(TiNsiEndpointEnumerate, Table, &TiNsiEndpointDispatch[Table].RowSizes, Key, Rw, Dynamic, Static);
 }
 
-static const NSI_PROVIDER_DISPATCH TiNsiEndpointDispatch[4] =
+static const NSI_PROVIDER_DISPATCH TiNsiEndpointDispatch[TI_NSI_ENDPOINT_TABLES] =
 {
     {
         sizeof(NSI_PROVIDER_DISPATCH),
@@ -1824,11 +1837,18 @@ static const NSI_PROVIDER_DISPATCH TiNsiEndpointDispatch[4] =
         TiNsiEndpointGetAll,
         NULL
     },
+    {
+        sizeof(NSI_PROVIDER_DISPATCH),
+        { sizeof(struct nsi_tcp_conn_key), 0, sizeof(struct nsi_tcp_conn_dynamic), sizeof(struct nsi_tcp_conn_static) },
+        TiNsiTcpBoundEnumerate,
+        TiNsiEndpointGetAll,
+        NULL
+    },
 };
 
-static const NPI_MODULEID *const TiNsiEndpointModules[4] = { &NPI_MS_TCP_MODULEID, &NPI_MS_TCP_MODULEID, &NPI_MS_TCP_MODULEID, &NPI_MS_UDP_MODULEID };
-static const ULONG TiNsiEndpointTables[4] = { NSI_TCP_ALL_TABLE, NSI_TCP_ESTAB_TABLE, NSI_TCP_LISTEN_TABLE, NSI_UDP_ENDPOINT_TABLE };
-static PNSI_PROVIDER TiNsiEndpointProviders[4];
+static const NPI_MODULEID *const TiNsiEndpointModules[TI_NSI_ENDPOINT_TABLES] = { &NPI_MS_TCP_MODULEID, &NPI_MS_TCP_MODULEID, &NPI_MS_TCP_MODULEID, &NPI_MS_UDP_MODULEID, &NPI_MS_TCP_MODULEID };
+static const ULONG TiNsiEndpointTables[TI_NSI_ENDPOINT_TABLES] = { NSI_TCP_ALL_TABLE, NSI_TCP_ESTAB_TABLE, NSI_TCP_LISTEN_TABLE, NSI_UDP_ENDPOINT_TABLE, NSI_TCP_BOUND_TABLE };
+static PNSI_PROVIDER TiNsiEndpointProviders[TI_NSI_ENDPOINT_TABLES];
 
 static VOID
 TiNsiRegisterEndpoints(VOID)
@@ -1836,7 +1856,7 @@ TiNsiRegisterEndpoints(VOID)
     ULONG i;
     NTSTATUS Status;
 
-    for (i = 0; i < 4; i++)
+    for (i = 0; i < TI_NSI_ENDPOINT_TABLES; i++)
     {
         Status = NsiRegisterProvider(TiNsiEndpointModules[i], TiNsiEndpointTables[i], &TiNsiEndpointDispatch[i],
                                      (PVOID)(ULONG_PTR)i, &TiNsiEndpointProviders[i]);
@@ -1854,7 +1874,7 @@ TiNsiDeregisterEndpoints(VOID)
 {
     ULONG i;
 
-    for (i = 0; i < 4; i++)
+    for (i = 0; i < TI_NSI_ENDPOINT_TABLES; i++)
     {
         if (TiNsiEndpointProviders[i] != NULL)
         {

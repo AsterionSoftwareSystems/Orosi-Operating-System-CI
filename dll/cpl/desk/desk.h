@@ -199,5 +199,8 @@ SaveDesktopSettings(PDESKTOP_DATA pData);
 VOID
 SetDesktopSettings(PDESKTOP_DATA pData);
 
+VOID
+ShowDesktopIconSettings(HWND hwndParent);
+
 
 #endif /* _DESK_H */

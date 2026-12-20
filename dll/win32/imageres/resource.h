@@ -182,6 +182,7 @@
 #define IDR_RES_186 186
 #define IDR_RES_189 189
 #define IDR_RES_190 190
+#define IDR_RES_191 191
 #define IDR_RES_192 192
 #define IDR_RES_193 193
 #define IDR_RES_194 194
@@ -405,3 +406,4 @@
 #define IDR_PNG_5292 5292
 #define IDR_PNG_5293 5293
 #define IDR_PNG_5410 5410
+#define IDR_WAVE_5080 5080

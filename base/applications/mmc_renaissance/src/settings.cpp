@@ -3,6 +3,7 @@
 #include <lm.h>
 #include <gpedit.h>
 #include <wrl/client.h>
+#include "admx.hpp"
 #include <algorithm>
 
 namespace orosi {
@@ -11,13 +12,6 @@ void netCheck(DWORD e,const wchar_t* operation){if(e)throw Failure{operation,e,f
 struct NetBuffer { LPBYTE p{};~NetBuffer(){if(p)NetApiBufferFree(p);} };
 struct Handle {SC_HANDLE h;~Handle(){if(h)CloseServiceHandle(h);} };
 struct Key {HKEY h{};~Key(){if(h)RegCloseKey(h);} };
-unsigned integer(const Text& text,unsigned maximum){
-    if(text.empty()||text.size()>10)throw Failure{L"Expected a nonnegative integer",ERROR_INVALID_DATA,false};
-    unsigned n=0;
-    for(wchar_t c:text){if(c<L'0'||c>L'9'||unsigned(c-L'0')>maximum||n>(maximum-unsigned(c-L'0'))/10)
-        throw Failure{L"Value outside allowed range",ERROR_INVALID_DATA,false};n=n*10+unsigned(c-L'0');}
-    return n;
-}
 Text setting(Module module,const Target& target,const Row& row,const Text* next){
     Text server=L"\\\\"+target.machine;auto host=target.machine.empty()?nullptr:server.data();DWORD param=0;
     if(module==Module::Configuration&&row.type==L"Boot configuration"&&target.machine.empty())return bootSetting(row,next);
@@ -45,25 +39,22 @@ Text setting(Module module,const Target& target,const Row& row,const Text* next)
         if(next){wincheck(SetVolumeLabelW(row.name.c_str(),next->c_str())!=FALSE,L"Set volume label");return *next;}
         wchar_t label[MAX_PATH]{};wincheck(GetVolumeInformationW(row.name.c_str(),label,MAX_PATH,nullptr,nullptr,nullptr,nullptr,0)!=FALSE,L"Read volume label");return label;
     }
-    if(module==Module::Security){bool length=row.name==L"Minimum password length";
-        if(next){auto n=integer(*next,length?LM20_PWLEN:24u);
-            if(length){USER_MODALS_INFO_1001 info{n};netCheck(NetUserModalsSet(host,1001,reinterpret_cast<LPBYTE>(&info),&param),L"Set minimum password length");}
-            else{USER_MODALS_INFO_1005 info{n};netCheck(NetUserModalsSet(host,1005,reinterpret_cast<LPBYTE>(&info),&param),L"Set password history length");}return *next;}
-        NetBuffer buf;netCheck(NetUserModalsGet(host,0,&buf.p),L"Read password policy");auto info=reinterpret_cast<USER_MODALS_INFO_0*>(buf.p);return std::to_wstring(length?info->usrmod0_min_passwd_len:info->usrmod0_password_hist_len);
-    }
     if(module==Module::Policy){
+        // Administrative Templates: the row carries the ADMX policy identity (namespace:name) and the
+        // section it was shown under ("M:"/"U:" type prefix); a class="Both" policy edits the hive of
+        // the configuration root it was opened from.
+        auto defs=policyDefinitions();const AdmxPolicy* pol=findPolicy(*defs,row);
+        if(!pol)throw Failure{L"Unknown Group Policy setting",ERROR_NOT_FOUND,false};
+        if(!policyEditable(*pol))throw Failure{L"This policy needs a value editor (not yet implemented)",ERROR_NOT_SUPPORTED,false};
+        DWORD section=policySection(row);
         Microsoft::WRL::ComPtr<IGroupPolicyObject> gpo;checked(CoCreateInstance(CLSID_GroupPolicyObject,nullptr,CLSCTX_INPROC_SERVER,IID_IGroupPolicyObject,reinterpret_cast<void**>(gpo.GetAddressOf())),L"Open policy object");
         DWORD flags=GPO_OPEN_LOAD_REGISTRY|(next?0:GPO_OPEN_READ_ONLY);
         checked(host?gpo->OpenRemoteMachineGPO(host,flags):gpo->OpenLocalMachineGPO(flags),L"Open policy registry");
-        Key root,sub;checked(gpo->GetRegistryKey(GPO_SECTION_USER,&root.h),L"Open user policy hive");
-        constexpr auto key=L"Software\\Policies\\Microsoft\\Windows\\Control Panel\\Desktop";constexpr auto field=L"ScreenSaveTimeOut";
-        if(!next){wchar_t buf[64]{};DWORD bytes=sizeof(buf);auto e=RegGetValueW(root.h,key,field,RRF_RT_REG_SZ,nullptr,buf,&bytes);
-            if(e==ERROR_FILE_NOT_FOUND||e==ERROR_PATH_NOT_FOUND)return L"";netCheck(e,L"Read screen saver timeout");return buf;}
-        if(!next->empty()){integer(*next,86400);netCheck(RegCreateKeyExW(root.h,key,0,nullptr,0,KEY_SET_VALUE,nullptr,&sub.h,nullptr),L"Open desktop policy");
-            netCheck(RegSetValueExW(sub.h,field,0,REG_SZ,reinterpret_cast<const BYTE*>(next->c_str()),DWORD((next->size()+1)*sizeof(wchar_t))),L"Write timeout policy");}
-        else{netCheck(RegOpenKeyExW(root.h,key,0,KEY_SET_VALUE,&sub.h),L"Open desktop policy");netCheck(RegDeleteValueW(sub.h,field),L"Remove timeout policy");}
+        Key root;checked(gpo->GetRegistryKey(section,&root.h),L"Open policy hive");
+        if(!next)return policyState(root.h,*pol,true);
+        writePolicy(root.h,*pol,*next);
         GUID extension=REGISTRY_EXTENSION_GUID;GUID tool={0x85b5033d,0x3987,0x4bcd,{0x88,0xa3,0x7e,0x4b,0x35,0x23,0xc9,0xe0}};
-        checked(gpo->Save(FALSE,TRUE,&extension,&tool),L"Commit user policy");return *next;
+        checked(gpo->Save(section==GPO_SECTION_MACHINE,TRUE,&extension,&tool),L"Commit policy");return *next;
     }throw Failure{L"Unsupported setting",ERROR_NOT_SUPPORTED,false};
 }
 }
@@ -72,8 +63,11 @@ Text settingLabel(Module m,const Row& r){
     if(m==Module::Services||(m==Module::Configuration&&r.type==L"Service startup"))return L"Service startup type";
     if(m==Module::Users||m==Module::Shares)return L"Comment";
     if(m==Module::Disks&&r.type==L"Volume")return L"Volume label";
-    if(m==Module::Security&&r.type==L"Account policy")return r.name;
-    if(m==Module::Policy&&r.type==L"User configuration")return L"Screen saver timeout in seconds (blank removes policy)";
+    if(m==Module::Policy&&(r.type.rfind(L"U:",0)==0||r.type.rfind(L"M:",0)==0)){ // ADMX policy row
+        try{auto defs=policyDefinitions();const AdmxPolicy* p=findPolicy(*defs,r);if(p)return policyEditorLabel(*p);}
+        catch(const Failure&){}
+        return {};
+    }
     return {};
 }
 Text readSetting(Module m,const Target& t,const Row& r){if(settingLabel(m,r).empty())throw Failure{L"No editable setting",ERROR_NOT_SUPPORTED,false};return setting(m,t,r,nullptr);}

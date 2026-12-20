@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none">
+<defs>
+ <linearGradient id="rim" x1="0" y1="0.28" x2="1" y2="0.64">
+  <stop stop-color="#00D5EA"/><stop offset=".37" stop-color="#079EF6"/><stop offset=".7" stop-color="#3851EF"/><stop offset="1" stop-color="#9031EB"/>
+ </linearGradient>
+ <linearGradient id="wave" x1=".2" y1="0" x2=".77" y2=".86">
+  <stop stop-color="#00D8FA"/><stop offset=".53" stop-color="#007FFE"/><stop offset="1" stop-color="#103BCA"/>
+ </linearGradient>
+ <linearGradient id="base" x1=".12" y1=".48" x2=".93" y2=".8">
+  <stop stop-color="#053ABB"/><stop offset=".52" stop-color="#3434DF"/><stop offset="1" stop-color="#942EEE"/>
+ </linearGradient>
+</defs>
+<path fill="url(#wave)" d="M1.5 10.5C6.9 6.3 8.85 13.36 14.5 10.55V15H1.5Z"/>
+<path fill="url(#base)" stroke="#142D92" stroke-width=".19" d="M1.5 13.95C7.7 9.46 10.5 13 14.5 10.55V15H1.5Z"/>
+<path stroke="url(#rim)" stroke-width="1.35" stroke-linejoin="round" d="M1.5 15V8.6C1.5 5.45 4.55 2.28 8 1C11.45 2.28 14.5 5.45 14.5 8.6V15Z"/>
+</svg>

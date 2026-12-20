@@ -800,6 +800,19 @@ static LPWSTR UXTHEME_GetWindowProperty(HWND hwnd, ATOM aProp, LPWSTR pszBuffer,
 }
 
 #ifdef __REACTOS__
+/* SetWindowTheme(hwnd, L"Explorer" or L"DarkMode_Explorer", ...) */
+BOOL UXTHEME_IsExplorerSubApp(HWND hwnd)
+{
+    WCHAR szAppBuff[256];
+    LPCWSTR pszAppName = UXTHEME_GetWindowProperty(hwnd, atSubAppName, szAppBuff, ARRAY_SIZE(szAppBuff));
+
+    if (!pszAppName)
+        return FALSE;
+    if (!_wcsnicmp(pszAppName, L"DarkMode_", 9))
+        pszAppName += 9;
+    return !_wcsicmp(pszAppName, L"Explorer");
+}
+
 static BOOL UXTHEME_ClassListContains(LPCWSTR classList, LPCWSTR wanted)
 {
     SIZE_T wantedLength = lstrlenW(wanted);

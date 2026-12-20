@@ -640,13 +640,12 @@ static INT SIC_LoadIcon (LPCWSTR sSourceFile, INT dwSourceIndex, DWORD dwFlags)
  *  look in the cache for a proper icon. if not available the icon is taken
  *  from the file and cached
  */
-INT SIC_GetIconIndex (LPCWSTR sSourceFile, INT dwSourceIndex, DWORD dwFlags )
+/* Cache lookup only: the image list index, or INVALID_INDEX when the icon would have to be loaded */
+static INT SIC_FindIconIndex (LPCWSTR sSourceFile, INT dwSourceIndex, DWORD dwFlags )
 {
     SIC_ENTRY sice;
     INT ret, index = INVALID_INDEX;
     WCHAR path[MAX_PATH];
-
-    TRACE("%s %i\n", debugstr_w(sSourceFile), dwSourceIndex);
 
     if (!wcscmp(sSourceFile, L"*"))
     {
@@ -673,18 +672,29 @@ INT SIC_GetIconIndex (LPCWSTR sSourceFile, INT dwSourceIndex, DWORD dwFlags )
       index = DPA_Search (sic_hdpa, &sice, 0, SIC_CompareEntries, 0, DPAS_SORTED);
     }
 
+    ret = INVALID_INDEX;
     if ( INVALID_INDEX != index )
     {
       TRACE("-- found\n");
       ret = ((LPSIC_ENTRY)DPA_GetPtr(sic_hdpa, index))->dwListIndex;
-      LeaveCriticalSection(&SHELL32_SicCS);
-      return ret;
     }
+    LeaveCriticalSection(&SHELL32_SicCS);
+    return ret;
+}
+
+INT SIC_GetIconIndex (LPCWSTR sSourceFile, INT dwSourceIndex, DWORD dwFlags )
+{
+    INT ret;
+
+    TRACE("%s %i\n", debugstr_w(sSourceFile), dwSourceIndex);
+
+    ret = SIC_FindIconIndex(sSourceFile, dwSourceIndex, dwFlags);
+    if (INVALID_INDEX != ret)
+        return ret;
 
     /* Not cached: load it without holding the lock, so that extracting from a slow or
      * unreachable file does not block every thread that needs an icon. SIC_IconAppend
      * takes the lock again and copes with another thread adding it meanwhile. */
-    LeaveCriticalSection(&SHELL32_SicCS);
     return SIC_LoadIcon (sSourceFile, dwSourceIndex, dwFlags);
 }
 
@@ -915,12 +925,13 @@ BOOL WINAPI Shell_GetImageLists(HIMAGELIST * lpBigList, HIMAGELIST * lpSmallList
  *    pIndex    [OUT]    index within the SIC
  *
  */
-BOOL PidlToSicIndex (
+static BOOL PidlToSicIndexEx (
     IShellFolder * sh,
     LPCITEMIDLIST pidl,
     BOOL bBigIcon,
     UINT uFlags,
-    int * pIndex)
+    int * pIndex,
+    BOOL * pPending)
 {
     CComPtr<IExtractIconW>        ei;
     WCHAR        szIconFile[MAX_PATH];    /* file containing the icon */
@@ -938,28 +949,44 @@ BOOL PidlToSicIndex (
 
     if (SUCCEEDED (sh->GetUIObjectOf(0, 1, &pidl, IID_NULL_PPV_ARG(IExtractIconW, &ei))))
     {
-      if (SUCCEEDED(ei->GetIconLocation(uFlags &~ GIL_FORSHORTCUT, szIconFile, MAX_PATH, &iSourceIndex, &dwFlags)))
+      HRESULT hr = ei->GetIconLocation(uFlags &~ GIL_FORSHORTCUT, szIconFile, MAX_PATH, &iSourceIndex, &dwFlags);
+      if (hr == E_PENDING && pPending)
       {
-        *pIndex = SIC_GetIconIndex(szIconFile, iSourceIndex, uFlags);
-        if (INVALID_INDEX == *pIndex && (dwFlags & GIL_NOTFILENAME) && !(dwFlags & GIL_DONTCACHE))
+          /* The handler answers GIL_ASYNC with E_PENDING: the icon is extracted when the item is painted */
+          *pPending = TRUE;
+          return TRUE;
+      }
+      if (SUCCEEDED(hr))
+      {
+        if ((uFlags & GIL_ASYNC) && pPending && (dwFlags & GIL_PERINSTANCE) &&
+            (*pIndex = SIC_FindIconIndex(szIconFile, iSourceIndex, uFlags)) == INVALID_INDEX)
         {
-            /* The icon does not live in a file: let the provider draw it (fonts, thumbnails) */
-            HICON hLarge = NULL, hSmall = NULL;
-            if (SUCCEEDED(ei->Extract(szIconFile, iSourceIndex, &hLarge, &hSmall,
-                                      MAKELONG(ShellLargeIconSize, ShellSmallIconSize))) &&
-                hLarge && hSmall)
-            {
-                *pIndex = SIC_IconAppend(szIconFile, iSourceIndex, hSmall, hLarge, uFlags);
-            }
-            if (hLarge)
-                DestroyIcon(hLarge);
-            if (hSmall)
-                DestroyIcon(hSmall);
+            /* Loading means opening the file: the caller extracts the icon when the item is painted */
+            *pPending = TRUE;
         }
-        if (INVALID_INDEX == *pIndex && (dwFlags & GIL_NOTFILENAME) && (dwFlags & GIL_PERINSTANCE) &&
-            PathIsExeW(szIconFile))
+        else
         {
-          *pIndex = SIC_GetIconIndex(swShell32Name, -IDI_SHELL_EXE, uFlags);
+            *pIndex = SIC_GetIconIndex(szIconFile, iSourceIndex, uFlags);
+            if (INVALID_INDEX == *pIndex && (dwFlags & GIL_NOTFILENAME) && !(dwFlags & GIL_DONTCACHE))
+            {
+                /* The icon does not live in a file: let the provider draw it (fonts, thumbnails) */
+                HICON hLarge = NULL, hSmall = NULL;
+                if (SUCCEEDED(ei->Extract(szIconFile, iSourceIndex, &hLarge, &hSmall,
+                                          MAKELONG(ShellLargeIconSize, ShellSmallIconSize))) &&
+                    hLarge && hSmall)
+                {
+                    *pIndex = SIC_IconAppend(szIconFile, iSourceIndex, hSmall, hLarge, uFlags);
+                }
+                if (hLarge)
+                    DestroyIcon(hLarge);
+                if (hSmall)
+                    DestroyIcon(hSmall);
+            }
+            if (INVALID_INDEX == *pIndex && (dwFlags & GIL_NOTFILENAME) && (dwFlags & GIL_PERINSTANCE) &&
+                PathIsExeW(szIconFile))
+            {
+              *pIndex = SIC_GetIconIndex(swShell32Name, -IDI_SHELL_EXE, uFlags);
+            }
         }
         ret = TRUE;
       }
@@ -983,6 +1010,31 @@ BOOL PidlToSicIndex (
 
     return ret;
 
+}
+
+BOOL PidlToSicIndex (
+    IShellFolder * sh,
+    LPCITEMIDLIST pidl,
+    BOOL bBigIcon,
+    UINT uFlags,
+    int * pIndex)
+{
+    return PidlToSicIndexEx(sh, pidl, bBigIcon, uFlags, pIndex, NULL);
+}
+
+/* Small-icon index for a list fill: a per-instance icon that is not cached yet is not extracted here;
+   *pPending tells the caller to ask SHMapPIDLToSystemImageListIndex when the item is painted. */
+int SHELL_MapPIDLToImageIndexAsync(IShellFolder *sh, LPCITEMIDLIST pidl, BOOL *pPending)
+{
+    int Index;
+    UINT uGilFlags = GIL_ASYNC;
+
+    *pPending = FALSE;
+    if (SHELL_IsShortcut(pidl))
+        uGilFlags |= GIL_FORSHORTCUT;
+    if (!PidlToSicIndexEx(sh, pidl, FALSE, uGilFlags, &Index, pPending))
+        return -1;
+    return Index;
 }
 
 /*************************************************************************

@@ -71,13 +71,8 @@ struct RappsCertInfo
 
 };
 
-// Allowlisted certificates from Let's encrypt.
-// Their root certificates are the ones we added here.
-// See https://letsencrypt.org/certificates/ for more details
-static const wchar_t *wszAllowedCertificates[] = {
-    L"96bcec06264976f37460779acf28c5a7cfe8a3c0aae11a8ffcee05c0bddf08c6",    // ISRG Root X1
-    L"69729b8e15a86efc177a57afb7171dfc64add28c2fca8cf1507e34453ccb1470",    // ISRG Root X2
-};
+// SHA-256 of the root certificates the online catalog host may chain to (CMake OROSI_STORE_CATALOG_PINNED_ROOTS, catalog.h)
+static const wchar_t *wszAllowedCertificates[] = { APPLICATION_DATABASE_PINNED_ROOTS };
 
 static void
 ExtractCertDetails(CLocalPtr<char> &output, PCCERT_CONTEXT cert, DWORD type)
@@ -934,7 +929,7 @@ CDownloadManager::PerformDownloadAndInstall(const DownloadInfo &Info)
     DOWNLOAD_RESOURCE Resource;
     const DOWNLOAD_SINK Sink = { this, DownloadSinkIsCancelled, &m_lProgress };
     const BOOL bHash = (Info.DLType == DLTYPE_APPLICATION) && Info.szSHA1[0] != 0;
-    SHA_CTX HashContext = {};
+    CDownloadHash HashContext;
 
     HINTERNET hOpen = NULL;
     HINTERNET hFile = NULL;
@@ -1194,8 +1189,12 @@ CDownloadManager::PerformDownloadAndInstall(const DownloadInfo &Info)
     }
 
     UpdateProgress(0, ContentLength);
-    if (bHash)
-        A_SHAInit(&HashContext);
+    if (bHash && !HashContext.Init(Info.szSHA1))
+    {
+        /* the catalog asks for SHA-256 and the hash provider is not there: do not install an unverified file */
+        MessageBox_LoadString(hDlg, IDS_INTEG_CHECK_FAIL);
+        goto end;
+    }
     dwError = DownloadToFile(hOpen, hFile, Resource, dwUrlConnectFlags, hOut, bHash ? &HashContext : NULL, Sink, Received);
     if (dwError == ERROR_CANCELLED)
     {
@@ -1226,7 +1225,7 @@ CDownloadManager::PerformDownloadAndInstall(const DownloadInfo &Info)
     }
 
     /* if this thing isn't a RAPPS update and it has a SHA-1 checksum
-    verify its integrity by using the native advapi32.A_SHA1 functions */
+    verify its integrity: SHA-256 (bcrypt) or SHA-1 (ntdll A_SHA1), by the length of the catalog hash */
     if ((Info.DLType == DLTYPE_APPLICATION) && Info.szSHA1[0] != 0)
     {
         CStringW szMsgText;

@@ -139,8 +139,8 @@ well_known_sids[] =
     { {0,0}, WinThisOrganizationSid, { SID_REVISION, 1, { SECURITY_NT_AUTHORITY }, { SECURITY_THIS_ORGANIZATION_RID } } },
     { {0,0}, WinOtherOrganizationSid, { SID_REVISION, 1, { SECURITY_NT_AUTHORITY }, { SECURITY_OTHER_ORGANIZATION_RID } } },
     { {0,0}, WinBuiltinIncomingForestTrustBuildersSid, { SID_REVISION, 2, { SECURITY_NT_AUTHORITY }, { SECURITY_BUILTIN_DOMAIN_RID, DOMAIN_ALIAS_RID_INCOMING_FOREST_TRUST_BUILDERS  } } },
-    { {0,0}, WinBuiltinPerfMonitoringUsersSid, { SID_REVISION, 2, { SECURITY_NT_AUTHORITY }, { SECURITY_BUILTIN_DOMAIN_RID, DOMAIN_ALIAS_RID_MONITORING_USERS } } },
-    { {0,0}, WinBuiltinPerfLoggingUsersSid, { SID_REVISION, 2, { SECURITY_NT_AUTHORITY }, { SECURITY_BUILTIN_DOMAIN_RID, DOMAIN_ALIAS_RID_LOGGING_USERS } } },
+    { {'M','U'}, WinBuiltinPerfMonitoringUsersSid, { SID_REVISION, 2, { SECURITY_NT_AUTHORITY }, { SECURITY_BUILTIN_DOMAIN_RID, DOMAIN_ALIAS_RID_MONITORING_USERS } } },
+    { {'L','U'}, WinBuiltinPerfLoggingUsersSid, { SID_REVISION, 2, { SECURITY_NT_AUTHORITY }, { SECURITY_BUILTIN_DOMAIN_RID, DOMAIN_ALIAS_RID_LOGGING_USERS } } },
     { {0,0}, WinBuiltinAuthorizationAccessSid, { SID_REVISION, 2, { SECURITY_NT_AUTHORITY }, { SECURITY_BUILTIN_DOMAIN_RID, DOMAIN_ALIAS_RID_AUTHORIZATIONACCESS } } },
     { {0,0}, WinBuiltinTerminalServerLicenseServersSid, { SID_REVISION, 2, { SECURITY_NT_AUTHORITY }, { SECURITY_BUILTIN_DOMAIN_RID, DOMAIN_ALIAS_RID_TS_LICENSE_SERVERS } } },
     { {0,0}, WinBuiltinDCOMUsersSid, { SID_REVISION, 2, { SECURITY_NT_AUTHORITY }, { SECURITY_BUILTIN_DOMAIN_RID, DOMAIN_ALIAS_RID_DCOM_USERS } } },
@@ -149,6 +149,23 @@ well_known_sids[] =
     { {'H','I'}, WinHighLabelSid, { SID_REVISION, 1, { SECURITY_MANDATORY_LABEL_AUTHORITY}, { SECURITY_MANDATORY_HIGH_RID } } },
     { {'S','I'}, WinSystemLabelSid, { SID_REVISION, 1, { SECURITY_MANDATORY_LABEL_AUTHORITY}, { SECURITY_MANDATORY_SYSTEM_RID } } },
     { {'A','C'}, WinBuiltinAnyPackageSid, { SID_REVISION, 2, { SECURITY_APP_PACKAGE_AUTHORITY }, { SECURITY_APP_PACKAGE_BASE_RID, SECURITY_BUILTIN_PACKAGE_ANY_PACKAGE } } },
+#ifdef __REACTOS__
+    /* SDDL abbreviations Windows also accepts (MS-DTYP 2.4.2.4); literal RIDs where the SDK has no name */
+    { {'M','P'}, WinMediumPlusLabelSid, { SID_REVISION, 1, { SECURITY_MANDATORY_LABEL_AUTHORITY }, { SECURITY_MANDATORY_MEDIUM_RID + 0x100 } } },
+    { {'I','S'}, WinBuiltinIUsersSid, { SID_REVISION, 2, { SECURITY_NT_AUTHORITY }, { SECURITY_BUILTIN_DOMAIN_RID, DOMAIN_ALIAS_RID_IUSERS } } },
+    { {'C','Y'}, WinBuiltinCryptoOperatorsSid, { SID_REVISION, 2, { SECURITY_NT_AUTHORITY }, { SECURITY_BUILTIN_DOMAIN_RID, DOMAIN_ALIAS_RID_CRYPTO_OPERATORS } } },
+    { {'E','R'}, WinBuiltinEventLogReadersGroup, { SID_REVISION, 2, { SECURITY_NT_AUTHORITY }, { SECURITY_BUILTIN_DOMAIN_RID, DOMAIN_ALIAS_RID_EVENT_LOG_READERS_GROUP } } },
+    { {'C','D'}, WinBuiltinCertSvcDComAccessGroup, { SID_REVISION, 2, { SECURITY_NT_AUTHORITY }, { SECURITY_BUILTIN_DOMAIN_RID, DOMAIN_ALIAS_RID_CERTSVC_DCOM_ACCESS_GROUP } } },
+    { {'R','A'}, WinBuiltinRDSRemoteAccessServersSid, { SID_REVISION, 2, { SECURITY_NT_AUTHORITY }, { SECURITY_BUILTIN_DOMAIN_RID, 575 } } },
+    { {'E','S'}, WinBuiltinRDSEndpointServersSid, { SID_REVISION, 2, { SECURITY_NT_AUTHORITY }, { SECURITY_BUILTIN_DOMAIN_RID, 576 } } },
+    { {'H','A'}, WinBuiltinHyperVAdminsSid, { SID_REVISION, 2, { SECURITY_NT_AUTHORITY }, { SECURITY_BUILTIN_DOMAIN_RID, 578 } } },
+    { {'A','A'}, WinBuiltinAccessControlAssistanceOperatorsSid, { SID_REVISION, 2, { SECURITY_NT_AUTHORITY }, { SECURITY_BUILTIN_DOMAIN_RID, 579 } } },
+    { {'R','M'}, WinBuiltinRemoteManagementUsersSid, { SID_REVISION, 2, { SECURITY_NT_AUTHORITY }, { SECURITY_BUILTIN_DOMAIN_RID, 580 } } },
+    { {'W','R'}, WinWriteRestrictedCodeSid, { SID_REVISION, 1, { SECURITY_NT_AUTHORITY }, { SECURITY_WRITE_RESTRICTED_CODE_RID } } },
+    { {'A','S'}, WinAuthenticationAuthorityAssertedSid, { SID_REVISION, 1, { {0,0,0,0,0,18} }, { 1 } } },
+    { {'S','S'}, WinAuthenticationServiceAssertedSid, { SID_REVISION, 1, { {0,0,0,0,0,18} }, { 2 } } },
+    { {'U','D'}, WinUserModeDriversSid, { SID_REVISION, 6, { SECURITY_NT_AUTHORITY }, { SECURITY_USERMODEDRIVERHOST_ID_BASE_RID, 0, 0, 0, 0, 0 } } },
+#endif
 };
 
 /* these SIDs must be constructed as relative to some domain - only the RID is well-known */
@@ -365,6 +382,18 @@ static inline BOOL is_object_ace(BYTE type)
     }
 }
 
+#ifdef __REACTOS__
+static void print_label_rights(DWORD mask, WCHAR **pwptr, ULONG *plen)
+{
+    if (mask & SYSTEM_MANDATORY_LABEL_NO_READ_UP)
+        print_string(L"NR", -1, pwptr, plen);
+    if (mask & SYSTEM_MANDATORY_LABEL_NO_WRITE_UP)
+        print_string(L"NW", -1, pwptr, plen);
+    if (mask & SYSTEM_MANDATORY_LABEL_NO_EXECUTE_UP)
+        print_string(L"NX", -1, pwptr, plen);
+}
+#endif
+
 static BOOL print_ace(void *pace, WCHAR **pwptr, ULONG *plen)
 {
     ACCESS_ALLOWED_ACE *piace; /* all the supported ACEs have the same memory layout */
@@ -393,6 +422,11 @@ static BOOL print_ace(void *pace, WCHAR **pwptr, ULONG *plen)
         case SYSTEM_ALARM_ACE_TYPE:
             print_string(L"AL", -1, pwptr, plen);
             break;
+#ifdef __REACTOS__
+        case SYSTEM_MANDATORY_LABEL_ACE_TYPE:
+            print_string(L"ML", -1, pwptr, plen);
+            break;
+#endif
     }
     print_string(L";", -1, pwptr, plen);
 
@@ -411,6 +445,12 @@ static BOOL print_ace(void *pace, WCHAR **pwptr, ULONG *plen)
     if (piace->Header.AceFlags & FAILED_ACCESS_ACE_FLAG)
         print_string(L"FA", -1, pwptr, plen);
     print_string(L";", -1, pwptr, plen);
+#ifdef __REACTOS__
+    /* A label's mask is its policy (NR/NW/NX), not an access mask */
+    if (piace->Header.AceType == SYSTEM_MANDATORY_LABEL_ACE_TYPE)
+        print_label_rights(piace->Mask, pwptr, plen);
+    else
+#endif
     print_rights(piace->Mask, pwptr, plen);
     print_string(L";", -1, pwptr, plen);
     sid_start = &piace->SidStart;
@@ -598,12 +638,7 @@ static BOOL print_label(PSECURITY_DESCRIPTOR sd, WCHAR **pwptr, ULONG *plen)
         if (ace->Header.AceFlags & INHERITED_ACE)
             print_string(L"ID", -1, pwptr, plen);
         print_string(L";", -1, pwptr, plen);
-        if (ace->Mask & SYSTEM_MANDATORY_LABEL_NO_READ_UP)
-            print_string(L"NR", -1, pwptr, plen);
-        if (ace->Mask & SYSTEM_MANDATORY_LABEL_NO_WRITE_UP)
-            print_string(L"NW", -1, pwptr, plen);
-        if (ace->Mask & SYSTEM_MANDATORY_LABEL_NO_EXECUTE_UP)
-            print_string(L"NX", -1, pwptr, plen);
+        print_label_rights(ace->Mask, pwptr, plen);
         print_string(L";;;", -1, pwptr, plen);
         if (!print_sid(&ace->SidStart, pwptr, plen))
             return FALSE;

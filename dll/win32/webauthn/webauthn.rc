@@ -42,3 +42,13 @@ IDH_98 HTML "res/es-MX/98.svg"
 IDH_99 HTML "res/es-MX/99.svg"
 IDH_100 HTML "res/es-MX/100.svg"
 IDH_128 HTML "res/es-MX/128.svg"
+
+/* Orosi Forma (mandate v3): owner-listed resources */
+LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US
+112 HTML "res/forma/en-US/112.svg"
+
+LANGUAGE LANG_SPANISH, SUBLANG_SPANISH_MEXICAN
+112 HTML "res/forma/es-MX/112.svg"
+
+LANGUAGE LANG_SPANISH, SUBLANG_SPANISH_MODERN
+112 HTML "res/forma/es-ES/112.svg"

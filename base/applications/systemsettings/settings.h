@@ -66,6 +66,7 @@ enum class PageId
     Colors,
     LockScreen,
     Fonts,
+    Themes,
     Apps,
     InstalledApps,
     DefaultApps,
@@ -80,10 +81,12 @@ enum class PageId
     Gaming,
     Controller,
     Accessibility,
+    VisualEffects,
     Privacy,
     Uac,
     Search,
     Legacy,
+    OrosiUpdate,
     Count
 };
 
@@ -97,8 +100,20 @@ enum class RowKind
     Slider,
     Button,
     Link,
-    Text
+    Text,
+    Preview,
+    Tiles
 };
+
+/* Preview and theme tile sizes in 96-dpi pixels; the pages build their bitmaps at the scaled size */
+#define PREVIEW_HEIGHT 188
+#define PREVIEW_WIDTH (PREVIEW_HEIGHT * 8 / 5)
+#define PREVIEW_INSET 10
+#define TILE_WIDTH 116
+#define TILE_HEIGHT 92
+#define GRID_TILE_WIDTH 168
+#define GRID_TILE_HEIGHT 134
+#define TILE_INSET 3
 
 namespace Settings
 {
@@ -245,9 +260,17 @@ struct SettingRow
     std::wstring Value;
     LPCWSTR Icon = NULL;
     HICON Image = NULL;
+    std::vector<HICON> Images;
+    /* per tile: a dark mini-window, and the fill when a tile has no picture */
+    std::vector<bool> TilesDark;
+    std::vector<COLORREF> TileColors;
+    /* Preview summary cells (Themes page): icon and value per Options entry */
+    std::vector<LPCWSTR> CellIcons;
+    std::vector<std::wstring> CellValues;
     bool Enabled = true;
     bool Checked = false;
     bool Accent = false;
+    bool Elevate = false;    /* the action needs administrator rights: its button carries the UAC shield */
     bool Live = false;
     bool Bar = false;
     std::vector<std::wstring> Options;
@@ -282,6 +305,7 @@ public:
     virtual void Back() = 0;
     virtual void StartJob(Settings::Job *job) = 0;
     virtual void SetTimerRefresh(UINT milliseconds) = 0;
+    virtual int Scale(int value) const { return value; }
 
     template <class WorkFunction, class DoneFunction>
     void RunJob(WorkFunction work, DoneFunction done)
@@ -304,6 +328,8 @@ public:
     SettingRow &Add(RowKind kind, const std::wstring &title, const std::wstring &detail = std::wstring(),
                     LPCWSTR icon = NULL);
     SettingRow &Hero(const std::wstring &title, const std::wstring &detail, LPCWSTR icon);
+    SettingRow &Preview();
+    SettingRow &Tiles(const std::wstring &title, const std::wstring &detail);
     SettingRow &Info(const std::wstring &title, const std::wstring &value, LPCWSTR icon = NULL);
     SettingRow &Navigate(const std::wstring &title, const std::wstring &detail, LPCWSTR icon, PageId target,
                          const std::wstring &param = std::wstring());
@@ -409,6 +435,8 @@ void BuildTaskbar(PageBuilder &page);
 void BuildColors(PageBuilder &page);
 void BuildLockScreen(PageBuilder &page);
 void BuildFonts(PageBuilder &page);
+void BuildThemes(PageBuilder &page);
+void AddEffectToggles(PageBuilder &page);
 void BuildApps(PageBuilder &page);
 void BuildInstalledApps(PageBuilder &page);
 void BuildDefaultApps(PageBuilder &page);
@@ -423,7 +451,10 @@ void BuildLanguage(PageBuilder &page);
 void BuildGaming(PageBuilder &page);
 void BuildController(PageBuilder &page);
 void BuildAccessibility(PageBuilder &page);
+void BuildVisualEffects(PageBuilder &page);
 void BuildPrivacy(PageBuilder &page);
 void BuildUac(PageBuilder &page);
+void BuildOrosiUpdate(PageBuilder &page);
+int OrosiUpdateHelperMain(int argc, LPWSTR *argv);
 
 extern HINSTANCE Instance;

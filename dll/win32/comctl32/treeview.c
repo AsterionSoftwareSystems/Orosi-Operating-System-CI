@@ -6113,6 +6113,12 @@ TREEVIEW_WindowProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
     case WM_NOTIFY:
 	return TREEVIEW_Notify(infoPtr, wParam, lParam);
 
+    /* the label edit asks its parent for colors: the host answers, as for its other edits (dark mode) */
+    case WM_CTLCOLOREDIT:
+        if (infoPtr->hwndEdit && (HWND)lParam == infoPtr->hwndEdit)
+            return SendMessageW(infoPtr->hwndNotify, uMsg, wParam, lParam);
+        goto def;
+
     case WM_NOTIFYFORMAT:
 	return TREEVIEW_NotifyFormat(infoPtr, (HWND)wParam, (UINT)lParam);
 

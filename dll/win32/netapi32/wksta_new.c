@@ -648,15 +648,27 @@ NetUseAdd(
     _Out_ LPDWORD ParmError)
 {
     NET_API_STATUS status = 0;
+    USE_INFO UseInfo;
 
     TRACE("NetUseAdd(%s %d %p %p)\n", debugstr_w(UncServerName),
           Level, Buf, ParmError);
+
+    /* The caller's buffer is the structure itself; the wire union holds a pointer to it */
+    if (Level != 1 && Level != 2)
+        return ERROR_INVALID_LEVEL;
+    if (Buf == NULL)
+        return ERROR_INVALID_PARAMETER;
+
+    if (Level == 1)
+        UseInfo.UseInfo1 = (LPUSE_INFO_1)Buf;
+    else
+        UseInfo.UseInfo2 = (LPUSE_INFO_2)Buf;
 
     RpcTryExcept
     {
         status = NetrUseAdd(UncServerName,
                             Level,
-                            (LPUSE_INFO)Buf,
+                            &UseInfo,
                             ParmError);
     }
     RpcExcept(EXCEPTION_EXECUTE_HANDLER)
@@ -739,7 +751,7 @@ NetUseEnum(
             break;
 
         default:
-            return ERROR_INVALID_PARAMETER;
+            return ERROR_INVALID_LEVEL;
     }
 
     RpcTryExcept

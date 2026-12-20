@@ -20,6 +20,7 @@ extern void func_LocalAtomExhaustion(void);
 extern void func_AuditAlarmApis(void);
 extern void func_BaseSetLastNTError(void);
 extern void func_BaseThreadInitThunk(void);
+extern void func_ThreadpoolWorkRuns(void);
 extern void func_BackupReadWrite(void);
 extern void func_CalendarDateTime(void);
 extern void func_CallbackCallingConventions(void);
@@ -63,6 +64,7 @@ extern void func_FindFileNames(void);
 extern void func_FileInfoByHandleEx(void);
 extern void func_FileObjectId(void);
 extern void func_FindFiles(void);
+extern void func_FindFirstStreamW(void);
 extern void func_FindPackagesByPackageFamily(void);
 extern void func_FLS(void);
 extern void func_FormatMessage(void);
@@ -274,6 +276,7 @@ const struct test winetest_testlist[] =
     { "AuditAlarmApis",              func_AuditAlarmApis },
     { "BaseSetLastNTError",          func_BaseSetLastNTError },
     { "BaseThreadInitThunk",         func_BaseThreadInitThunk },
+    { "ThreadpoolWorkRuns",          func_ThreadpoolWorkRuns },
     { "BackupReadWrite",             func_BackupReadWrite },
     { "CalendarDateTime",            func_CalendarDateTime },
     { "CallbackCallingConventions", func_CallbackCallingConventions },
@@ -317,6 +320,7 @@ const struct test winetest_testlist[] =
     { "FileInfoByHandleEx",          func_FileInfoByHandleEx },
     { "FileObjectId",                func_FileObjectId },
     { "FindFiles",                   func_FindFiles },
+    { "FindFirstStreamW",            func_FindFirstStreamW },
     { "FindPackagesByPackageFamily", func_FindPackagesByPackageFamily },
     { "FLS",                         func_FLS },
     { "FormatMessage",               func_FormatMessage },

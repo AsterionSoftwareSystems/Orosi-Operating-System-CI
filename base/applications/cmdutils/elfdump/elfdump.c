@@ -203,7 +203,7 @@ ProbePrint(const WCHAR *Tag, const ELFPROBE *B, const ELFPROBE *A, DWORD Ok)
  * 1. finds the host PID of "eventlog" (QueryServiceStatusEx),
  * 2. 60 s idle, 3. a burst of 400 reports (the rate limiter refuses part), 4. 1000 reports paced at 40/s.
  * Prints CPU ms, bytes/ops written (process IO counters), PrivateUsage, working set and the size of
- * AppEvent.Evt before/after each phase. Numbers are deltas, nothing is simulated.
+ * Application.evtx before/after each phase. Numbers are deltas, nothing is simulated.
  */
 static int
 Probe(void)
@@ -249,7 +249,7 @@ Probe(void)
         return 1;
     }
     GetSystemDirectoryW(Path, MAX_PATH);
-    wcscat(Path, L"\\config\\AppEvent.Evt");
+    wcscat(Path, L"\\winevt\\Logs\\Application.evtx");
 
     ProbeSample(proc, Path, &b);
     Sleep(60000);

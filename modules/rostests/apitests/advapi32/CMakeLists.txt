@@ -4,9 +4,16 @@ add_rpc_files(client ${REACTOS_SOURCE_DIR}/sdk/include/reactos/idl/seclogon.idl)
 
 list(APPEND SOURCE
     BcdStoreAccess.c
+    AclCanonical.c
+    AuditPolicy.c
+    ObjectAudit.c
+    EventLogSecurity.c
+    EventSourceLate.c
     AddMandatoryAce.c
     ControlServiceEx.c
+    ConvertToAutoInherit.c
     ServiceSidInfo.c
+    NullDacl.c
     NotifyServiceManager.c
     CopySid.c
     RedistributableFileOwner.c
@@ -21,6 +28,7 @@ list(APPEND SOURCE
     EventTrace.c
     EnumerateTraceGuidsEx.c
     eventlog.c
+    GetFileSecurity.c
     Hash.c
     HKEY_CLASSES_ROOT.c
     InitiateShutdown.c
@@ -32,12 +40,18 @@ list(APPEND SOURCE
     LogonUserNetwork.c
     LogonUserRestriction.c
     IsTextUnicode.c
+    BackupIntent.c
+    DaclProtection.c
+    LabelInheritance.c
+    SaclPropagation.c
+    SetEntriesGrant.c
     LocalSystemPrivileges.c
     LockServiceDatabase.c
     LookupAccountName.c
     LookupAccountSid.c
     MachineGuid.c
     NotifyBootConfigStatus.c
+    NullSacl.c
     WindowsVersionValues.c
     OpenTrace.c
     PrivilegeNames.c
@@ -63,6 +77,7 @@ list(APPEND SOURCE
     SaferIdentifyLevel.c
     SaferLevels.c
     SaferRules.c
+    SddlMandatoryLabel.c
     SddlNullAcl.c
     SechostTraceForward.c
     SeclogonCaller.c
@@ -83,6 +98,7 @@ list(APPEND SOURCE
     TokenDefaultPrivileges.c
     TokenIntegrity.c
     TokenIntegrityLevel.c
+    TokenSplitLogon.c
     TokenUac.c
     UacPolicy.c
     TraceGuids.c

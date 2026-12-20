@@ -35,6 +35,9 @@ void getPath(TCHAR* out, LPTSTR in)
 }
 
 /* makes the replace */
+/* Win11 exit status for the first failure that stops the run */
+static INT g_ExitCode = EXIT_SUCCESS;
+
 INT replace(TCHAR source[MAX_PATH], TCHAR dest[MAX_PATH], DWORD dwFlags, BOOL *doMore)
 {
     TCHAR d[MAX_PATH];
@@ -77,11 +80,6 @@ INT replace(TCHAR source[MAX_PATH], TCHAR dest[MAX_PATH], DWORD dwFlags, BOOL *d
     if (IsExistingFile(dest))
     {
         /*
-         * Resets the attributes to avoid problems with read only files,
-         * checks for read only has been made earlier.
-         */
-        SetFileAttributes(dest,FILE_ATTRIBUTE_NORMAL);
-        /*
          * Is the update flas set? The time has to be controled so that
          * only older files are replaced.
          */
@@ -110,8 +108,6 @@ INT replace(TCHAR source[MAX_PATH], TCHAR dest[MAX_PATH], DWORD dwFlags, BOOL *d
             }
             CloseHandle(hFileDest);
         }
-        /* Delete the old file */
-        DeleteFile(dest);
     }
 
     /* Check confirm flag, and take appropriate action */
@@ -139,10 +135,15 @@ INT replace(TCHAR source[MAX_PATH], TCHAR dest[MAX_PATH], DWORD dwFlags, BOOL *d
     if (!_tcscmp(s, d))
     {
         ConOutResPrintf(STRING_REPLACE_ERROR7);
+        g_ExitCode = 3;
         CloseHandle(hFileSrc);
         *doMore = FALSE;
         return 0;
     }
+
+    /* Clear read-only only now: declining or the same-file check must leave dest intact */
+    if (IsExistingFile(dest))
+        SetFileAttributes(dest, FILE_ATTRIBUTE_NORMAL);
 
     /* Open destination file to write to */
     hFileDest = CreateFile(dest, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL);
@@ -150,6 +151,7 @@ INT replace(TCHAR source[MAX_PATH], TCHAR dest[MAX_PATH], DWORD dwFlags, BOOL *d
     {
         CloseHandle(hFileSrc);
         ConOutResPrintf(STRING_REPLACE_ERROR7);
+        g_ExitCode = 3;
         *doMore = FALSE;
         return 0;
     }
@@ -170,14 +172,22 @@ INT replace(TCHAR source[MAX_PATH], TCHAR dest[MAX_PATH], DWORD dwFlags, BOOL *d
     do
     {
         /* Read data from source */
-        ReadFile(hFileSrc, buffer, BUFF_SIZE, &dwRead, NULL);
+        if (!ReadFile(hFileSrc, buffer, BUFF_SIZE, &dwRead, NULL))
+        {
+            ConOutResPuts(STRING_COPY_ERROR3);
+            VirtualFree(buffer, 0, MEM_RELEASE);
+            CloseHandle(hFileDest);
+            CloseHandle(hFileSrc);
+            return 0;
+        }
 
         /* Done? */
         if (dwRead == 0)
             break;
 
         /* Write to destination file */
-        WriteFile(hFileDest, buffer, dwRead, &dwWritten, NULL);
+        if (!WriteFile(hFileDest, buffer, dwRead, &dwWritten, NULL))
+            dwWritten = 0;
 
         /* Done! or ctrl break! */
         if (dwWritten != dwRead || bCtrlBreak)
@@ -233,7 +243,10 @@ INT recReplace(DWORD dwFlags,
     do
     {
         if (bCtrlBreak)
+        {
+            FindClose(hFile);
             return filesReplaced;
+        }
 
         /* Problem with file handler */
         if (hFile == INVALID_HANDLE_VALUE)
@@ -246,6 +259,11 @@ INT recReplace(DWORD dwFlags,
         {
             continue;
         }
+
+        /* Skip names whose joined paths do not fit MAX_PATH */
+        if (_tcslen(szDestPath) + _tcslen(findBuffer.cFileName) >= MAX_PATH ||
+            _tcslen(szSrcPath) + _tcslen(findBuffer.cFileName) >= MAX_PATH)
+            continue;
 
         /* Add filename to destpath */
         _tcscpy(tmpDestPath,szDestPath);
@@ -272,6 +290,8 @@ INT recReplace(DWORD dwFlags,
             if (!(dwFlags & REPLACE_READ_ONLY))
             {
                 ConOutResPrintf(STRING_REPLACE_ERROR5, tmpDestPath);
+                ConOutResPrintf(STRING_REPLACE_HELP3);
+                g_ExitCode = 5;
                 *doMore = FALSE;
                 break;
             }
@@ -317,6 +337,8 @@ INT recFindSubDirs(DWORD dwFlags,
      * Add a wildcard to dest end so the it will be easy to iterate
      * over all the files and directorys in the dest directory.
      */
+    if (_tcslen(szDestPath) + 2 > MAX_PATH)
+        return 0;
     _tcscat(szDestPath, _T("*"));
 
     /* Get the first file in the directory */
@@ -349,7 +371,9 @@ INT recFindSubDirs(DWORD dwFlags,
          */
         if (!_tcscmp(findBuffer.cFileName, _T("."))  ||
             !_tcscmp(findBuffer.cFileName, _T(".."))||
-            IsExistingFile(findBuffer.cFileName))
+            !(findBuffer.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY))
+            continue;
+        if (_tcslen(szDestPath) + _tcslen(findBuffer.cFileName) + 2 > MAX_PATH)
             continue;
         /* Add the destpath and the new dir path to tempDestPath */
         _tcscpy(tmpDestPath,szDestPath);
@@ -358,7 +382,7 @@ INT recFindSubDirs(DWORD dwFlags,
         if (IsExistingDirectory(tmpDestPath))
         {
             /* Add a \ to the end or the path */
-            if (szDestPath[_tcslen(tmpDestPath) -  1] != _T('\\'))
+            if (tmpDestPath[_tcslen(tmpDestPath) -  1] != _T('\\'))
                 _tcscat(tmpDestPath, _T("\\"));
             /* Call the function to replace files in the new directory */
             filesReplaced += recReplace(dwFlags, tmpSrcPath, tmpDestPath, doMore);
@@ -525,8 +549,8 @@ INT cmd_replace(INT argc, WCHAR **argv)
         /* Check if the file exists */
         if (!IsExistingFile(szSrcPath))
         {
-            ConOutResPrintf(STRING_REPLACE_HELP3);
-            return 2; /* Error */
+            /* Win11 prints nothing and exits 0 for a missing plain source file */
+            return EXIT_SUCCESS;
         }
     }
 
@@ -554,28 +578,12 @@ INT cmd_replace(INT argc, WCHAR **argv)
     /* If source == dest write no more */
     if (filesReplaced != -1)
     {
-        /* No files replaced */
-        if (filesReplaced == 0)
-        {
-            /* Add switch dependent output */
-            if (dwFlags & REPLACE_ADD)
-                ConOutResPrintf(STRING_REPLACE_HELP7);
-            else
-                ConOutResPrintf(STRING_REPLACE_HELP3);
-        }
-        /* Some files replaced */
-        else
-        {
-            /* Add switch dependent output */
-            if (dwFlags & REPLACE_ADD)
-                ConOutResPrintf(STRING_REPLACE_HELP8, filesReplaced);
-            else
-                ConOutResPrintf(STRING_REPLACE_HELP4, filesReplaced);
-        }
+        /* Win11 prints no summary; the per-file Replacing/Adding lines are the output */
+        if (filesReplaced == 0 && (dwFlags & REPLACE_ADD))
+            ConOutResPrintf(STRING_REPLACE_HELP7);
     }
 
-    /* Return memory */
-    return EXIT_SUCCESS;
+    return g_ExitCode;
 }
 
 static BOOL CALLBACK

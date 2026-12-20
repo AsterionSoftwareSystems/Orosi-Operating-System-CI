@@ -35,6 +35,7 @@ PDH_STATUS perfreg_calc( DWORD type, const struct perfreg_sample *old, const str
 PDH_STATUS perfreg_value( const struct perfreg_counter *reg, DWORD i, DWORD format, LONG scale,
                           PDH_FMT_COUNTERVALUE *value );
 PDH_STATUS perfreg_lookup_index( const WCHAR *name, DWORD *index );
+PDH_STATUS perfreg_explain( DWORD index, WCHAR *buffer, DWORD *chars );
 PDH_STATUS perfreg_enum_objects( WCHAR *buffer, DWORD *size );
 PDH_STATUS perfreg_enum_items( const WCHAR *object, WCHAR *counters, DWORD *counters_size,
                                WCHAR *instances, DWORD *instances_size );

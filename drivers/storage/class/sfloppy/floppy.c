@@ -641,7 +641,7 @@ Return Value:
         // Increment system floppy device count.
         //
 
-        IoGetConfigurationInformation()->FloppyCount++;
+        InterlockedIncrement((volatile LONG *)&IoGetConfigurationInformation()->FloppyCount);
     }
 
     return status;
@@ -2872,7 +2872,7 @@ Return Value:
     }
 
     if(Type == IRP_MN_REMOVE_DEVICE) {
-        IoGetConfigurationInformation()->FloppyCount--;
+        InterlockedDecrement((volatile LONG *)&IoGetConfigurationInformation()->FloppyCount);
     }
 
     return STATUS_SUCCESS;

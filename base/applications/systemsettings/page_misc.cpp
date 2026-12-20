@@ -326,7 +326,8 @@ AddMouseKeys(PageBuilder &page)
 #define OROSI_SETTINGS_KEY L"Software\\Orosi\\Settings"
 #define THEME_MANAGER_KEY L"Software\\Microsoft\\Windows\\CurrentVersion\\ThemeManager"
 
-static const UINT ContrastSchemes[] = { 4, 5, 6, 7 };
+/* Aquatic, Desert, Dusk and Night sky, the contrast themes Windows 11 lists (and access.cpl's default) */
+static const UINT ContrastSchemes[] = { 23, 24, 25, 26 };
 
 static const LPCWSTR SystemColorNames[] =
 {
@@ -519,6 +520,9 @@ BuildAccessibility(PageBuilder &page)
     caretSupported = page.Indexing || SystemParametersInfoW(SPI_GETCARETWIDTH, 0, &caret, 0);
 
     page.Group(Str(IDS_VISION));
+    page.Navigate(Str(IDS_VISUAL_EFFECTS), Str(IDS_VISUAL_EFFECTS_DESC), L"window_apps_20_regular",
+                  PageId::VisualEffects);
+    page.Group();
     AddMousePointer(page);
     {
         SettingRow &row = page.Slider(Str(IDS_CARET_WIDTH), Str(IDS_CARET_WIDTH_DESC), L"keyboard_20_regular", 1, 20,
@@ -528,10 +532,6 @@ BuildAccessibility(PageBuilder &page)
     }
     AddToolToggle(page, IDS_MAGNIFIER, IDS_MAGNIFIER_DESC, L"zoom_in_20_regular", L"magnify.exe");
     AddContrastThemes(page);
-
-    page.Group(Str(IDS_VISUAL_EFFECTS));
-    AddBoolToggle(page, IDS_CLIENT_ANIMATIONS, IDS_CLIENT_ANIMATIONS_DESC, L"slide_text_20_regular",
-                  SPI_GETCLIENTAREAANIMATION, SPI_SETCLIENTAREAANIMATION);
 
     page.Group(Str(IDS_INTERACTION_KEYBOARD));
     AddBoolToggle(page, IDS_KEYBOARD_CUES, IDS_KEYBOARD_CUES_DESC, L"keyboard_20_regular", SPI_GETKEYBOARDCUES,
@@ -544,6 +544,15 @@ BuildAccessibility(PageBuilder &page)
 
     page.Group(Str(IDS_INTERACTION_MOUSE));
     AddMouseKeys(page);
+}
+
+void
+BuildVisualEffects(PageBuilder &page)
+{
+    page.Group();
+    AddEffectToggles(page);
+    AddBoolToggle(page, IDS_CLIENT_ANIMATIONS, IDS_CLIENT_ANIMATIONS_DESC, L"slide_text_20_regular",
+                  SPI_GETCLIENTAREAANIMATION, SPI_SETCLIENTAREAANIMATION);
 }
 
 void

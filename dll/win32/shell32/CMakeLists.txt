@@ -73,6 +73,7 @@ list(APPEND SOURCE
     CDefView.cpp
     CDefViewTasks.cpp
     CDefViewUtil.cpp
+    CChooseDetailsDialog.cpp
     CDefViewDual.cpp
     CDefViewBckgrndMenu.cpp
     stubs.cpp
@@ -95,6 +96,7 @@ list(APPEND SOURCE
     CCopyMoveToMenu.cpp
     CCopyAsPathMenu.cpp
     CStartMenuPin.cpp
+    CQuickAccessPin.cpp
     CTextPreviewHandler.cpp
     CFileOperation.cpp
     CShellDispatch.cpp

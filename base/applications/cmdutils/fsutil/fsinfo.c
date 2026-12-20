@@ -108,7 +108,8 @@ static int
 VolumeInfoMain(int argc, const TCHAR *argv[])
 {
     DWORD Serial, MaxComponentLen, Flags;
-    TCHAR VolumeName[MAX_PATH + 1], FileSystem[MAX_PATH + 1];
+    TCHAR VolumeName[MAX_PATH + 1], FileSystem[MAX_PATH + 1], RootPath[MAX_PATH + 1];
+    size_t Length;
 
 #define HANDLE_FLAG(Flags, Flag, Desc) \
     if (Flags & Flag)                  \
@@ -122,8 +123,19 @@ VolumeInfoMain(int argc, const TCHAR *argv[])
         return 1;
     }
 
+    /* GetVolumeInformation wants the root with its trailing separator; Windows' fsutil accepts "C:" too */
+    Length = _tcslen(argv[1]);
+    if (Length == 0 || Length >= MAX_PATH)
+    {
+        PrintErrorMessage(ERROR_INVALID_NAME);
+        return 1;
+    }
+    _tcscpy(RootPath, argv[1]);
+    if (RootPath[Length - 1] != _T('\\') && RootPath[Length - 1] != _T('/'))
+        _tcscat(RootPath, _T("\\"));
+
     /* Gather information */
-    if (!GetVolumeInformation(argv[1], VolumeName,  MAX_PATH + 1, &Serial,
+    if (!GetVolumeInformation(RootPath, VolumeName,  MAX_PATH + 1, &Serial,
                               &MaxComponentLen, &Flags, FileSystem, MAX_PATH + 1))
     {
         PrintErrorMessage(GetLastError());
@@ -350,14 +362,14 @@ static inline int
 ValidateSizes(ULONG Length, DWORD ProcCount, DWORD BytesRead, DWORD SpecificSize)
 {
     /* Check whether we could read our base length for every processor */
-    if (Length * ProcCount > BytesRead)
+    if ((ULONGLONG)Length * ProcCount > BytesRead)
     {
         _ftprintf(stderr, _T("Only performed a partial read: %lu (expected: %lu)\n"), BytesRead, Length * ProcCount);
         return 1;
     }
 
     /* Check whether this covers a specific entry and a generic entry for every processor */
-    if ((sizeof(FILESYSTEM_STATISTICS) + SpecificSize) * ProcCount > BytesRead)
+    if ((ULONGLONG)(sizeof(FILESYSTEM_STATISTICS) + SpecificSize) * ProcCount > BytesRead)
     {
         _ftprintf(stderr, _T("Only performed a partial read: %lu (expected: %Iu)\n"), BytesRead, (sizeof(FILESYSTEM_STATISTICS) + SpecificSize));
         return 1;
@@ -572,6 +584,12 @@ StatisticsMain(int argc, const TCHAR *argv[])
             GetSystemInfo(&SystemInfo);
             ProcCount = SystemInfo.dwNumberOfProcessors;
             /* Get the maximum size to allocate: it's the total size (generic + specific) for every proc */
+            if (ProcCount == 0 || Statistics->SizeOfCompleteStructure > MAXDWORD / ProcCount)
+            {
+                PrintErrorMessage(ERROR_ARITHMETIC_OVERFLOW);
+                CloseHandle(Volume);
+                return 1;
+            }
             Length = Statistics->SizeOfCompleteStructure * ProcCount;
 
             Statistics = LocalAlloc(LPTR, Length);

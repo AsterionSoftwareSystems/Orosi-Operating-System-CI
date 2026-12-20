@@ -65,7 +65,14 @@ static HRESULT ReadWholeFile(LPCWSTR path, BYTE **out, SIZE_T *outLen)
     HANDLE h = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING,
                            FILE_ATTRIBUTE_NORMAL, NULL);
     if (h == INVALID_HANDLE_VALUE)
-        return (GetLastError() == ERROR_FILE_NOT_FOUND) ? S_FALSE : HRESULT_FROM_WIN32(GetLastError());
+    {
+        /* No Registry.pol yet, or no GroupPolicy\<section> directory yet (a machine
+         * that has never saved a local GPO): both mean an empty section. */
+        DWORD err = GetLastError();
+        if (err == ERROR_FILE_NOT_FOUND || err == ERROR_PATH_NOT_FOUND)
+            return S_FALSE;
+        return HRESULT_FROM_WIN32(err);
+    }
     LARGE_INTEGER size;
     if (!GetFileSizeEx(h, &size) || size.QuadPart > 0x04000000 /* 64 MiB cap */)
     {

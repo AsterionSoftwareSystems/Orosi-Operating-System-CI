@@ -10,6 +10,7 @@ list(APPEND SOURCE
     dbgheap.c
     hsdb.c
     layer.c
+    match.c
     sdbapi.c
     sdbfileattr.c
     sdbread.c

@@ -55,7 +55,7 @@ jobs:
             arch: amd64
       fail-fast: false
     runs-on: ubuntu-24.04
-    timeout-minutes: 180
+    timeout-minutes: 240
     env:
       # LRM-RS special pool is the amd64 default (owner order 2026-11-14). ON unless an explicit opt-out.
       LRM_RS: ${{ (github.event_name == 'workflow_dispatch' && inputs.lrm_rs == 'off' && !inputs.force_panic) && 'OFF' || 'ON' }}
@@ -126,7 +126,7 @@ jobs:
       run: |
         echo "CCACHE_BASEDIR=${{github.workspace}}" >> $GITHUB_ENV
         echo "CCACHE_DIR=${{github.workspace}}/ccache" >> $GITHUB_ENV
-        echo "CCACHE_MAXSIZE=2G" >> $GITHUB_ENV
+        echo "CCACHE_MAXSIZE=5G" >> $GITHUB_ENV
         echo "CCACHE_SLOPPINESS=time_macros" >> $GITHUB_ENV
 
     - name: Allocate the Leeway Build Identity
@@ -187,10 +187,10 @@ jobs:
         ninja -C ${{steps.configure.outputs.outdir}} submodules
 
     - name: Build images
-      timeout-minutes: 170
+      timeout-minutes: 200  # a cold ccache (new branch, image cache evicted) needs ~135 min; warm runs stay far below
       run: |
         . "$HOME/.local/opt/rosbe/rosbe-env.sh"
-        ninja -C ${{steps.configure.outputs.outdir}} bootcd liberntimg liberntvhd -k0
+        ninja -C ${{steps.configure.outputs.outdir}} -j$(nproc) bootcd liberntimg liberntvhd -k0
 
     - name: Check the LRM-RS kernel exports (special pool routed through Rust)
       if: ${{ env.LRM_RS == 'ON' }}
@@ -231,21 +231,23 @@ jobs:
         (cd applier-out && sha256sum OrosiUpdatePending.exe | tee OrosiUpdatePending.exe.sha256 && wc -c < OrosiUpdatePending.exe)
 
     - name: Collect image file list
-      continue-on-error: true
       run: |
         mkdir -p filelist-out
         outdir=${{steps.configure.outputs.outdir}}
-        lst=$(find "$outdir" -name 'livecd*.lst' | head -n1)
-        if [ -n "$lst" ]; then
-          cp "$lst" filelist-out/
-          # install path, sha256, size of every host file the list copies into the image
-          grep -v '^[#;]' "$lst" | grep '=' | while IFS='=' read -r dest src; do
-            f="$src"; [ -f "$f" ] || f="$outdir/$src"
-            if [ -f "$f" ]; then printf '%s\t%s\t%s\n' "$dest" "$(sha256sum "$f" | cut -d' ' -f1)" "$(wc -c < "$f")"; fi
-          done > filelist-out/image-files.tsv
-        else
-          echo 'no livecd*.lst under outdir' | tee filelist-out/NO-LST.txt
-        fi
+        # Orosi.img (liberntimg) is built from boot/preinstall.effective.lst; the livecd*.lst
+        # lists belong to other images (livecd.optional.<config>.lst is often empty).
+        lst="$outdir/boot/preinstall.effective.lst"
+        [ -s "$lst" ] || { echo "::error::image file list $lst is missing or empty"; exit 1; }
+        cp "$lst" filelist-out/
+        inv="$outdir/boot/preinstall.files"; [ -f "$inv" ] && cp "$inv" filelist-out/
+        # install path, sha256, size of every host file the list copies into the image
+        grep -v '^[#;]' "$lst" | grep '=' | while IFS='=' read -r dest src; do
+          f="$src"; [ -f "$f" ] || f="$outdir/$src"
+          if [ -f "$f" ]; then printf '%s\t%s\t%s\n' "$dest" "$(sha256sum "$f" | cut -d' ' -f1)" "$(wc -c < "$f")"; fi
+        done > filelist-out/image-files.tsv
+        n=$(wc -l < filelist-out/image-files.tsv)
+        [ "$n" -gt 0 ] || { echo "::error::image-files.tsv is empty: no entry of $lst resolved to a host file"; exit 1; }
+        echo "image-files.tsv: $n files from $lst"
 
     - name: Print ccache statistics
       if: ${{ always() && steps.ccache_restore.outcome == 'success' }}
@@ -551,7 +553,7 @@ jobs:
           ninja -C "$OUT" credprovs_test
         fi
         # The update service, its apitest and the servicing CLI are not rostests; build them for the artifact.
-        for t in LiberNTUpdateSvc liberntupdate_service_apitest orosi-update; do
+        for t in OrosiUpdateSvc liberntupdate_service_apitest orosi-update; do
           if ninja -C "$OUT" -t targets all | grep -q "^$t:"; then
             ninja -C "$OUT" "$t"
           fi
@@ -821,6 +823,43 @@ jobs:
         path: ${{ runner.temp }}/ntfslib-failed
         if-no-files-found: ignore
 
+  exfatlib-host-tests:
+    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.lrm_rs == 'on') }}
+    # The host tests of the exFAT format provider (uexfat.dll's library),
+    # outside the image build: file-backed images of several sizes and sector
+    # sizes are formatted and checked by the library itself, then verified by
+    # exfatprogs' fsck.exfat. Built under ASan and UBSan.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+    - name: Source checkout
+      uses: actions/checkout@v6
+      with:
+        sparse-checkout: |
+          sdk/lib/fslib/exfatlib
+          sdk/lib/3rdparty/fatfs
+
+    - name: Install host build tools
+      timeout-minutes: 15
+      run: |
+        sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 update
+        sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 install -y g++ cmake ninja-build exfatprogs
+
+    - name: Configure
+      run: |
+        cmake -S sdk/lib/fslib/exfatlib/host -B build/exfatlib-host -G Ninja -DCMAKE_BUILD_TYPE=Debug -DEXFATLIB_SANITIZE=ON
+
+    - name: Build
+      run: |
+        cmake --build build/exfatlib-host
+
+    - name: Run the host tests
+      env:
+        ASAN_OPTIONS: detect_leaks=1:abort_on_error=1
+        UBSAN_OPTIONS: print_stacktrace=1
+      run: |
+        ctest --test-dir build/exfatlib-host --output-on-failure
+
   cmlib-host-tests:
     if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.lrm_rs == 'on') }}
     # Host test of the configuration-manager hive library: HvMarkCellDirty must
@@ -1007,9 +1046,24 @@ jobs:
       # conly legs never see the Rust umbrella flags.
       LAB_POC: ${{ (github.event_name == 'workflow_dispatch' && (inputs.msvc_lab || inputs.msvc_force_panic)) && 'ON' || 'OFF' }}
       FORCE_PANIC: ${{ (github.event_name == 'workflow_dispatch' && inputs.msvc_force_panic) && 'ON' || 'OFF' }}
+    # cl.exe is not long-path aware: under D:\a\Orosi-Operating-System-CI\Orosi-Operating-System-CI the deepest
+    # object paths pass 260 characters (C1083). Every run step works from D:\s, a junction to the workspace (not a
+    # drive root: configure.cmd compares %CD% with the source dir, and a root has a trailing backslash); artifact
+    # upload paths stay workspace-relative and see the same files.
+    defaults:
+      run:
+        working-directory: 'D:\s'
     steps:
     - name: Source checkout
       uses: actions/checkout@v6
+
+    - name: Map the workspace to a short path (D:\s)
+      shell: cmd
+      working-directory: ${{ github.workspace }}
+      run: |
+        if exist D:\s (echo D:\s already exists on this runner & dir D:\ & exit /b 1)
+        mklink /J D:\s "%GITHUB_WORKSPACE%" || exit /b 1
+        if not exist D:\s\.github\workflows\build.yml (echo D:\s does not show the workspace & exit /b 1)
 
     - name: Reproducible hive timestamp
       shell: pwsh

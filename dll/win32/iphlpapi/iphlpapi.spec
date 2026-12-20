@@ -23,7 +23,7 @@
 @ stdcall ConvertInterfaceNameToLuidA( str ptr )
 @ stdcall ConvertInterfaceNameToLuidW( wstr ptr )
 #@ stub ConvertInterfacePhysicalAddressToLuid
-#@ stub ConvertIpv4MaskToLength
+@ stdcall ConvertIpv4MaskToLength( long ptr )
 @ stdcall ConvertLengthToIpv4Mask( long ptr )
 #@ stub ConvertRemoteInterfaceAliasToLuid
 #@ stub ConvertRemoteInterfaceGuidToLuid
@@ -91,17 +91,17 @@
 @ stdcall GetIfEntry2( ptr )
 @ stdcall GetIfEntry2Ex( long ptr )
 @ stub GetIfEntryFromStack
-#@ stub GetIfStackTable
+@ stdcall GetIfStackTable( ptr )
 @ stdcall GetIfTable( ptr ptr long )
 @ stdcall GetIfTable2( ptr )
 @ stdcall GetIfTable2Ex( long ptr )
 @ stub GetIfTableFromStack
 @ stub GetIgmpList
 @ stdcall GetInterfaceInfo( ptr ptr )
-#@ stub GetInvertedIfStackTable
+@ stdcall GetInvertedIfStackTable( ptr )
 @ stdcall GetIpAddrTable( ptr ptr long )
 @ stub GetIpAddrTableFromStack
-#@ stub GetIpErrorString
+@ stdcall GetIpErrorString( long ptr ptr )
 @ stdcall GetIpForwardEntry2( ptr )
 @ stdcall GetIpForwardTable( ptr ptr long )
 @ stdcall GetIpForwardTable2( long ptr )
@@ -117,8 +117,8 @@
 @ stdcall GetIpStatisticsEx( ptr long )
 @ stdcall GetIpStatistics( ptr )
 @ stub GetIpStatsFromStack
-#@ stub GetMulticastIpAddressEntry
-#@ stub GetMulticastIpAddressTable
+@ stdcall GetMulticastIpAddressEntry( ptr )
+@ stdcall GetMulticastIpAddressTable( long ptr )
 #@ stub GetNetworkInformation
 @ stdcall GetNetworkParams( ptr ptr )
 @ stdcall GetNumberOfInterfaces( ptr )
@@ -182,6 +182,8 @@
 #@ stub InternalFindInterfaceByAddress
 #@ stub InternalGetAnycastIpAddressEntry
 #@ stub InternalGetAnycastIpAddressTable
+@ stdcall InternalGetBoundTcp6EndpointTable( ptr ptr long )
+@ stdcall InternalGetBoundTcpEndpointTable( ptr ptr long )
 #@ stub InternalGetForwardIpTable2
 #@ stub InternalGetIfEntry2
 @ stub InternalGetIfTable
@@ -239,7 +241,7 @@
 @ stdcall NotifyRouteChange( ptr ptr )
 @ stdcall NotifyRouteChange2( long ptr ptr long ptr )
 @ stub NotifyRouteChangeEx
-#@ stub NotifyStableUnicastIpAddressTable
+@ stdcall NotifyStableUnicastIpAddressTable(long ptr ptr ptr ptr)
 #@ stub NotifyTeredoPortChange
 @ stdcall NotifyUnicastIpAddressChange(long ptr ptr long ptr)
 #@ stub NTPTimeToNTFileTime

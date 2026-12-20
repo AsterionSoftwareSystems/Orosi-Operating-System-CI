@@ -3,3 +3,8 @@
 #define REACTOS_STR_INTERNAL_NAME     "schedsvc"
 #define REACTOS_STR_ORIGINAL_FILENAME "schedsvc.dll"
 #include <reactos/version.rc>
+
+/* Microsoft-Windows-TaskScheduler provider: compiled manifest and message table (RT_MESSAGETABLE = 11); mkschedevt.py writes both */
+LANGUAGE 0, 0
+1 WEVT_TEMPLATE "schedsvc_evt.wevt"
+1 11 "schedsvc_evt.msg"

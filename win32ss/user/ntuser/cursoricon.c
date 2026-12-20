@@ -25,6 +25,7 @@ DBG_DEFAULT_CHANNEL(UserIcon);
 SYSTEM_CURSORINFO gSysCursorInfo;
 
 PCURICON_OBJECT gcurFirst = NULL; // After all is done, this should be WINLOGO!
+PTHREADINFO gptiLoadingSystemCursors = NULL;
 
 //
 //   System Cursors
@@ -2801,9 +2802,18 @@ NtUserSetSystemCursor(
     int i;
     PPROCESSINFO ppi;
     BOOL Ret = FALSE;
+    BOOL bDefaultLoad;
     UserEnterExclusive();
 
-    if (!CheckWinstaAttributeAccess(WINSTA_WRITEATTRIBUTES, ERROR_REQUIRES_INTERACTIVE_WINDOWSTATION))
+    /* win32k's own first load of the system cursors (co_IntLoadDefaultCursors)
+     * runs in whatever process started the display, before any window station
+     * check or window of its own could pass. Refusing it left every slot empty:
+     * DefWindowProc then set no cursor on captions, borders and menus. */
+    bDefaultLoad = gptiLoadingSystemCursors != NULL &&
+                   gptiLoadingSystemCursors == PsGetCurrentThreadWin32Thread();
+
+    if (!bDefaultLoad &&
+        !CheckWinstaAttributeAccess(WINSTA_WRITEATTRIBUTES, ERROR_REQUIRES_INTERACTIVE_WINDOWSTATION))
     {
         goto Exit;
     }
@@ -2825,9 +2835,20 @@ NtUserSetSystemCursor(
            {
               pcurOrig = gasyscur[i].handle;
 
-              if (pcurOrig) break;
+              if (pcurOrig)
+              {
+                 /* The default load passes no window station check: it only
+                  * fills the empty slots of the system cursors, never replaces
+                  * one that is already set. */
+                 if (bDefaultLoad)
+                 {
+                    pcurOrig = NULL;
+                    UserDereferenceObject(pcur);
+                 }
+                 break;
+              }
 
-              if (ppi->W32PF_flags & W32PF_CREATEDWINORDC)
+              if (bDefaultLoad || (ppi->W32PF_flags & W32PF_CREATEDWINORDC))
               {
                  gasyscur[i].handle = pcur;
                  pcur->CURSORF_flags |= CURSORF_GLOBAL;
@@ -2839,9 +2860,17 @@ NtUserSetSystemCursor(
                      IntApplySystemArrowToPendingClasses(pcur);
                  Ret = TRUE;
               }
+              else
+              {
+                 /* refused: drop the reference UserGetCurIconObject took */
+                 UserDereferenceObject(pcur);
+              }
               break;
            }
         }
+        /* not one of the system cursor ids: only those can be set */
+        if (i == 16)
+            UserDereferenceObject(pcur);
         if (pcurOrig)
         {
            BOOL bAdopted;

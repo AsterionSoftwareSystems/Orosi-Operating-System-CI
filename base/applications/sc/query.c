@@ -32,7 +32,13 @@ QueryService(LPCTSTR ServiceName)
                       ServiceName,
                       SERVICE_QUERY_STATUS);
     if (hSc == NULL)
+    {
+        DWORD Error = GetLastError();
+
+        _tprintf(_T("[SC] EnumQueryServicesStatus:OpenService FAILED %lu:\n\n"), Error);
+        SetLastError(Error);
         goto fail;
+    }
 
     Ret = QueryServiceStatusEx(hSc,
                                SC_STATUS_PROCESS_INFO,
@@ -46,7 +52,10 @@ QueryService(LPCTSTR ServiceName)
                                                        0,
                                                        BytesNeeded);
     if (pServiceInfo == NULL)
+    {
+        SetLastError(ERROR_NOT_ENOUGH_MEMORY);
         goto fail;
+    }
 
     if (!QueryServiceStatusEx(hSc,
                               SC_STATUS_PROCESS_INFO,
@@ -109,6 +118,7 @@ EnumServices(ENUM_SERVICE_STATUS_PROCESS **pServiceStatus,
         if ((Ret == 0) && (GetLastError() != ERROR_MORE_DATA))
         {
             ReportLastError();
+            CloseServiceHandle(hSCManager);
             return 0;
         }
 
@@ -136,14 +146,31 @@ EnumServices(ENUM_SERVICE_STATUS_PROCESS **pServiceStatus,
             return NumServices;
         }
     }
+    else
+    {
+        SetLastError(ERROR_NOT_ENOUGH_MEMORY);
+    }
 
-    ReportLastError();
+    /* On failure (ERROR_MORE_DATA included) the buffer is gone: report no services, not a stale count */
+    if (GetLastError() == ERROR_MORE_DATA)
+    {
+        _tprintf(_T("\n[SC] EnumServicesStatus: more data, need %lu bytes start resume at index %lu\n"),
+                 BytesNeeded, ResumeHandle);
+        g_ScLastError = ERROR_MORE_DATA;
+    }
+    else
+    {
+        ReportLastError();
+    }
     if (*pServiceStatus)
+    {
         HeapFree(GetProcessHeap(), 0, *pServiceStatus);
+        *pServiceStatus = NULL;
+    }
 
     CloseServiceHandle(hSCManager);
 
-    return NumServices;
+    return 0;
 }
 
 
@@ -235,11 +262,9 @@ ParseQueryArguments(
 
             if (TmpCount > 0)
             {
-                dwValue = _tcstoul(ServiceArgs[TmpIndex], NULL, 10);
+                dwValue = ParseNumber(ServiceArgs[TmpIndex]);
                 if (dwValue > 0)
-                {
                     *pdwBufferSize = dwValue;
-                }
 
                 TmpIndex++;
                 TmpCount--;
@@ -250,13 +275,11 @@ ParseQueryArguments(
             TmpIndex++;
             TmpCount--;
 
-            if (TmpCount >= 0)
+            if (TmpCount > 0)
             {
-                dwValue = _tcstoul(ServiceArgs[TmpIndex], NULL, 10);
+                dwValue = ParseNumber(ServiceArgs[TmpIndex]);
                 if (dwValue > 0)
-                {
                     *pdwResumeIndex = dwValue;
-                }
 
                 TmpIndex++;
                 TmpCount--;
@@ -365,7 +388,11 @@ Query(LPCTSTR *ServiceArgs,
                                    dwResumeIndex,
                                    pszGroupName);
         if (NumServices == 0)
+        {
+            if (pServiceStatus)
+                HeapFree(GetProcessHeap(), 0, pServiceStatus);
             return FALSE;
+        }
 
         for (i = 0; i < NumServices; i++)
         {

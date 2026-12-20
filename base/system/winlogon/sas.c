@@ -475,6 +475,14 @@ SetDefaultLanguage(
         goto cleanup;
     }
 
+    /* Logged out, the session's user locale is .DEFAULT's, so the logon UI follows it */
+    if (!UserProfile)
+    {
+        Status = NtSetDefaultLocale(TRUE, 0);
+        if (!NT_SUCCESS(Status))
+            WARN("WL: NtSetDefaultLocale(.DEFAULT) failed with status 0x%08lx\n", Status);
+    }
+
     ret = TRUE;
 
 cleanup:
@@ -547,6 +555,63 @@ PlaySoundRoutine(
     return Ret;
 }
 
+/*
+ * Windows model: the startup sound is WAVE 5080 in imageres.dll, played on the first logon of a
+ * boot unless HKLM\...\Authentication\LogonUI\BootAnimation DisableStartupSound is nonzero.
+ * Returns FALSE when the resource cannot be played, so the caller falls back to the SystemStart
+ * scheme entry.
+ */
+static
+BOOL
+PlayStartupSoundResource(VOID)
+{
+    typedef BOOL (WINAPI *PLAYSOUNDW)(LPCWSTR,HMODULE,DWORD);
+    DWORD Disable = 0, Size = sizeof(Disable), Type;
+    HKEY hKey;
+    HMODULE hWinmm, hImageres;
+    PLAYSOUNDW Play;
+    BOOL Ret = FALSE;
+
+    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE,
+                      L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Authentication\\LogonUI\\BootAnimation",
+                      0, KEY_QUERY_VALUE, &hKey) == ERROR_SUCCESS)
+    {
+        if (RegQueryValueExW(hKey, L"DisableStartupSound", NULL, &Type, (LPBYTE)&Disable, &Size) != ERROR_SUCCESS ||
+            Type != REG_DWORD)
+        {
+            Disable = 0;
+        }
+        RegCloseKey(hKey);
+    }
+    if (Disable)
+    {
+        TRACE("WL: startup sound disabled by policy\n");
+        return TRUE;
+    }
+
+    hWinmm = LoadLibraryW(L"winmm.dll");
+    if (!hWinmm)
+        return FALSE;
+    Play = (PLAYSOUNDW)GetProcAddress(hWinmm, "PlaySoundW");
+    hImageres = LoadLibraryW(L"imageres.dll");
+    if (Play && hImageres && FindResourceW(hImageres, MAKEINTRESOURCEW(5080), L"WAVE"))
+    {
+        _SEH2_TRY
+        {
+            Ret = Play(MAKEINTRESOURCEW(5080), hImageres, SND_RESOURCE | SND_NODEFAULT);
+        }
+        _SEH2_EXCEPT(EXCEPTION_EXECUTE_HANDLER)
+        {
+            ERR("WL: Exception while playing the startup sound, Status 0x%08lx\n", _SEH2_GetExceptionCode());
+        }
+        _SEH2_END;
+    }
+    if (hImageres)
+        FreeLibrary(hImageres);
+    FreeLibrary(hWinmm);
+    return Ret;
+}
+
 static
 DWORD
 WINAPI
@@ -611,9 +676,13 @@ PlayLogonSoundThread(
     }
     else
     {
-        PlaySoundRoutine(SoundData->IsStartup ? L"SystemStart" : L"WindowsLogon",
-                         TRUE,
-                         SND_ALIAS | SND_NODEFAULT);
+        /* Startup: imageres.dll WAVE 5080 first, the SystemStart scheme entry if that cannot play */
+        if (!SoundData->IsStartup || !PlayStartupSoundResource())
+        {
+            PlaySoundRoutine(SoundData->IsStartup ? L"SystemStart" : L"WindowsLogon",
+                             TRUE,
+                             SND_ALIAS | SND_NODEFAULT);
+        }
         if (SoundData->UserToken)
             RevertToSelf();
     }
@@ -859,6 +928,7 @@ HandleLogon(
     ULONG SessionId = NtCurrentPeb()->SessionId;
 
     LogonStage("authenticated");
+    WlEventLogonReceived(SessionId);
 
     if (!SetTokenInformation(Session->UserToken, TokenSessionId, &SessionId, sizeof(SessionId)))
         ERR("WL: SetTokenInformation(TokenSessionId) failed (error %lu)\n", GetLastError());
@@ -928,6 +998,7 @@ HandleLogon(
         StartLocalUserPolicyRefresh(Session->hProfileInfo, Session->UserToken);
     }
     LogonStage("profile-loaded");
+    WlEventLogonFinished(SessionId);
 
     /* Cache the username and domain */
     Session->UserName = WlStrDup(Session->MprNotifyInfo.pszUserName);
@@ -1335,6 +1406,7 @@ HandleLogoff(
     NTSTATUS Status;
 
     LogonStage("logoff-start");
+    WlEventLogoff(NtCurrentPeb()->SessionId);
 
     /* "Signing out" stands on the host before any user process is closed (plan, commit 7).
      * From the user's desktop that desktop fades into it; from the Ctrl+Alt+Del list or a
@@ -1426,6 +1498,7 @@ HandleLogoff(
     CloseHandle(Session->UserToken);
     Session->UserToken = NULL;
     Session->LogonId = LuidNone;
+    SetDefaultLanguage(NULL);
 
     Session->LogonState = STATE_LOGGED_OFF;
     LogonStage("logged-off");

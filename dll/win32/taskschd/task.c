@@ -5006,8 +5006,32 @@ static HRESULT write_settings(IStream *stream, ITaskSettings *settings)
 
     if (SUCCEEDED(hr = TaskSettings_get_RestartInterval(settings, &s)) && s)
     {
+#ifdef __REACTOS__
+        if (FAILED(hr = ITaskSettings_get_RestartCount(settings, &ival)))
+        {
+            SysFreeString(s);
+            return hr;
+        }
+        hr = S_OK;
+        if (ival > 0)
+        {
+            if (SUCCEEDED(hr = write_element(stream, L"RestartOnFailure")))
+            {
+                push_indent();
+                if (SUCCEEDED(hr = write_text_value(stream, L"Interval", s)))
+                    hr = write_int_value(stream, L"Count", ival);
+                pop_indent();
+                if (SUCCEEDED(hr))
+                    hr = write_element_end(stream, L"RestartOnFailure");
+            }
+        }
+        SysFreeString(s);
+        if (FAILED(hr))
+            return hr;
+#else
         FIXME("RestartInterval not handled.\n");
         SysFreeString(s);
+#endif
     }
     if (FAILED(hr = ITaskSettings_get_MultipleInstances(settings, &policy)))
         return hr;
@@ -6581,6 +6605,56 @@ static HRESULT read_actions(IXmlReader *reader, ITaskDefinition *taskdef)
 #endif
 }
 
+#ifdef __REACTOS__
+static HRESULT read_restart_on_failure(IXmlReader *reader, ITaskSettings *taskset)
+{
+    XmlNodeType type;
+    const WCHAR *name;
+    WCHAR *value;
+    int int_val;
+    HRESULT hr;
+
+    if (IXmlReader_IsEmptyElement(reader))
+        return S_OK;
+
+    hr = SCHED_E_MALFORMEDXML;
+    while (IXmlReader_Read(reader, &type) == S_OK)
+    {
+        if (type == XmlNodeType_EndElement)
+        {
+            hr = IXmlReader_GetLocalName(reader, &name, NULL);
+            if (hr != S_OK) break;
+            if (!lstrcmpW(name, L"RestartOnFailure")) break;
+            hr = SCHED_E_MALFORMEDXML;
+        }
+        else if (type == XmlNodeType_Element)
+        {
+            hr = IXmlReader_GetLocalName(reader, &name, NULL);
+            if (hr != S_OK) break;
+
+            if (!lstrcmpW(name, L"Interval"))
+            {
+                hr = read_text_value(reader, &value);
+                if (hr != S_OK) break;
+                hr = ITaskSettings_put_RestartInterval(taskset, value);
+            }
+            else if (!lstrcmpW(name, L"Count"))
+            {
+                hr = read_int_value(reader, &int_val);
+                if (hr != S_OK) break;
+                hr = ITaskSettings_put_RestartCount(taskset, int_val);
+            }
+            else
+                FIXME("unhandled RestartOnFailure element %s\n", debugstr_w(name));
+
+            if (hr != S_OK) break;
+            hr = SCHED_E_MALFORMEDXML;
+        }
+    }
+    return hr;
+}
+#endif
+
 static HRESULT read_idle_settings(IXmlReader *reader, ITaskSettings *taskset)
 {
 #ifdef __REACTOS__
@@ -6771,6 +6845,12 @@ static HRESULT read_settings(IXmlReader *reader, ITaskSettings *taskset)
 
                     if (!lstrcmpW(value, L"IgnoreNew"))
                         int_val = TASK_INSTANCES_IGNORE_NEW;
+                    else if (!lstrcmpW(value, L"Parallel"))
+                        int_val = TASK_INSTANCES_PARALLEL;
+                    else if (!lstrcmpW(value, L"Queue"))
+                        int_val = TASK_INSTANCES_QUEUE;
+                    else if (!lstrcmpW(value, L"StopExisting"))
+                        int_val = TASK_INSTANCES_STOP_EXISTING;
                     else
                         FIXME("unhandled MultipleInstancesPolicy %s\n", debugstr_w(value));
 
@@ -6855,6 +6935,17 @@ static HRESULT read_settings(IXmlReader *reader, ITaskSettings *taskset)
                 if (hr != S_OK) return hr;
             }
 #ifdef __REACTOS__
+            else if (!lstrcmpW(name, L"RestartOnFailure"))
+            {
+                hr = read_restart_on_failure(reader, taskset);
+                if (hr != S_OK) return hr;
+            }
+            else if (!lstrcmpW(name, L"DeleteExpiredTaskAfter"))
+            {
+                hr = read_text_value(reader, &value);
+                if (hr == S_OK)
+                    ITaskSettings_put_DeleteExpiredTaskAfter(taskset, value);
+            }
             else if (!lstrcmpW(name, L"NetworkSettings"))
             {
                 hr = read_network_settings(reader, taskset);

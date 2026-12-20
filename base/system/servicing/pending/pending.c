@@ -1239,6 +1239,22 @@ S1VerifyPlanAgainstManifest(
             snprintf(Path, sizeof(Path), "payloads.%zu.target", f);
             if (!S1JsonGetString(Root, Path, &ManifestPathA, &PathLen))
                 continue;
+            if (Op->Type == S1_OP_DELETE_FILE)
+            {
+                /* a delete-file op matches a signed {"action":"delete"} payload by target alone */
+                const char *ActionA;
+                size_t ActionLen;
+
+                snprintf(Path, sizeof(Path), "payloads.%zu.action", f);
+                if (S1JsonGetString(Root, Path, &ActionA, &ActionLen) && ActionLen == 6 &&
+                    memcmp(ActionA, "delete", 6) == 0 && PathLen == strlen(PlanTarget) &&
+                    memcmp(ManifestPathA, PlanTarget, PathLen) == 0)
+                {
+                    Found = S1_TRUE;
+                    break;
+                }
+                continue;
+            }
             snprintf(Path, sizeof(Path), "payloads.%zu.sha256", f);
             if (!S1JsonGetString(Root, Path, &ManifestSha, &ShaLen))
                 continue;
@@ -2071,7 +2087,7 @@ S1ApplyOperation(
      * backup and a revert deletes the target. The engine stages a verified
      * backup before it defers an operation to the boot plan, so an existing
      * backup is kept as-is. */
-    if (Op->Type == S1_OP_REPLACE_FILE)
+    if (Op->Type == S1_OP_REPLACE_FILE || Op->Type == S1_OP_DELETE_FILE)
     {
         Status = S1NtOpen(TargetW, FILE_READ_DATA, FILE_OPEN, &Probe);
         if (NT_SUCCESS(Status))
@@ -2101,15 +2117,37 @@ S1ApplyOperation(
             }
             Status = S1NtOpen(BackupPath, FILE_READ_DATA, FILE_OPEN, &BackupProbe);
             if (NT_SUCCESS(Status))
+            {
                 NtClose(BackupProbe);
+                if (Op->Type == S1_OP_DELETE_FILE)
+                {
+                    /* a resumed delete: the backup is already kept, only the target is left to remove */
+                    HANDLE Handle;
+                    FILE_DISPOSITION_INFORMATION DeleteInfo;
+                    IO_STATUS_BLOCK IoStatus;
+
+                    Status = S1NtOpen(TargetW, DELETE, FILE_OPEN, &Handle);
+                    if (!NT_SUCCESS(Status))
+                        return Status;
+                    DeleteInfo.DeleteFile = TRUE;
+                    Status = NtSetInformationFile(Handle, &IoStatus, &DeleteInfo, sizeof(DeleteInfo),
+                                                  FileDispositionInformation);
+                    NtClose(Handle);
+                    if (!NT_SUCCESS(Status))
+                        return Status;
+                }
+            }
             else
             {
+                /* for a delete the move IS the delete: the file leaves its place and the backup keeps it */
                 Status = S1MoveFileEx(TargetW, BackupPath, FALSE);
                 if (!NT_SUCCESS(Status))
                     return Status;
             }
         }
     }
+    if (Op->Type == S1_OP_DELETE_FILE)
+        return STATUS_SUCCESS;                  /* no payload to write; an absent target is already deleted */
 
     /* Whole-file replace/add from the store object (direct write, as the
      * boot context cannot rely on rename rights). The object stays in the
@@ -2194,7 +2232,7 @@ S1RevertOperation(
     if (!NT_SUCCESS(Status))
         return Status;
 
-    if (Op->Type == S1_OP_REPLACE_FILE)
+    if (Op->Type == S1_OP_REPLACE_FILE || Op->Type == S1_OP_DELETE_FILE)
     {
         Status = S1NtOpen(BackupPath, FILE_READ_DATA, FILE_OPEN, &Probe);
         if (NT_SUCCESS(Status))

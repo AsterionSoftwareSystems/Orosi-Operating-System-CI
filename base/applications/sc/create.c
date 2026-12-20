@@ -16,8 +16,6 @@ BOOL Create(LPCTSTR *ServiceArgs, INT ArgCount)
     SC_HANDLE hService = NULL;
     BOOL bRet = TRUE;
 
-    INT i;
-    INT Length;
     LPTSTR lpBuffer = NULL;
     SERVICE_CREATE_INFO ServiceInfo;
 
@@ -38,21 +36,12 @@ BOOL Create(LPCTSTR *ServiceArgs, INT ArgCount)
 
     if (ServiceInfo.lpDependencies)
     {
-        Length = lstrlen(ServiceInfo.lpDependencies);
-
-        lpBuffer = HeapAlloc(GetProcessHeap(),
-                             0,
-                            (Length + 2) * sizeof(TCHAR));
-
-        for (i = 0; i < Length; i++)
-            if (ServiceInfo.lpDependencies[i] == _T('/'))
-                lpBuffer[i] = 0;
-            else
-                lpBuffer[i] = ServiceInfo.lpDependencies[i];
-
-        lpBuffer[Length] = 0;
-        lpBuffer[Length + 1] = 0;
-
+        lpBuffer = MakeDependencyList(ServiceInfo.lpDependencies);
+        if (lpBuffer == NULL)
+        {
+            ReportLastError();
+            return FALSE;
+        }
         ServiceInfo.lpDependencies = lpBuffer;
     }
 
@@ -106,7 +95,7 @@ BOOL Create(LPCTSTR *ServiceArgs, INT ArgCount)
         goto done;
     }
 
-    _tprintf(_T("[SC] CreateService SUCCESS\n\n"));
+    _tprintf(_T("[SC] CreateService SUCCESS\n"));
 
 done:
     if (bRet == FALSE)

@@ -37,9 +37,20 @@
 WINE_DEFAULT_DEBUG_CHANNEL(taskdialog);
 
 static const UINT DIALOG_MIN_WIDTH = 240;
+/* Client width on Windows 11 at 96 DPI, and the widest TDF_SIZE_TO_CONTENT grows to */
+static const UINT DIALOG_WIDTH_96DPI = 350;
+static const UINT DIALOG_CONTENT_MAX_WIDTH_96DPI = 556;
+/* Windows 11 layout at 96 DPI: white content area, a separator line, then a grey band with the buttons */
+static const LONG DIALOG_MARGIN_96DPI = 10;          /* main icon from the corner, buttons from the right edge */
+static const LONG DIALOG_TEXT_GAP_96DPI = 12;        /* main icon to text, text to the right edge */
+static const LONG DIALOG_TEXT_TOP_96DPI = 15;        /* above the first line and below the last one */
+static const LONG DIALOG_BAND_TOP_96DPI = 8;         /* separator to the buttons */
+static const LONG DIALOG_BAND_BOTTOM_96DPI = 9;      /* buttons to the bottom edge */
+static const LONG DIALOG_BUTTON_WIDTH_96DPI = 68;
+static const LONG DIALOG_BUTTON_HEIGHT_96DPI = 23;
+static const COLORREF DIALOG_SEPARATOR_COLOR = RGB(223, 223, 223);
+static const COLORREF DIALOG_MAIN_INSTRUCTION_COLOR = RGB(0, 51, 153);
 static const UINT DIALOG_SPACING = 5;
-static const UINT DIALOG_BUTTON_WIDTH = 50;
-static const UINT DIALOG_BUTTON_HEIGHT = 14;
 static const UINT DIALOG_EXPANDO_ICON_WIDTH = 10;
 static const UINT DIALOG_EXPANDO_ICON_HEIGHT = 10;
 static const UINT DIALOG_TIMER_MS = 200;
@@ -87,6 +98,7 @@ struct taskdialog_info
     BOOL had_first_layout;
     HTHEME theme;
     BOOL expando_hovered;
+    LONG footer_top;
 };
 
 struct button_layout_info
@@ -103,6 +115,15 @@ static void taskdialog_du_to_px(struct taskdialog_info *dialog_info, LONG *width
 {
     if (width) *width = MulDiv(*width, dialog_info->m.x_baseunit, 4);
     if (height) *height = MulDiv(*height, dialog_info->m.y_baseunit, 8);
+}
+
+static LONG taskdialog_scale_96dpi(LONG value)
+{
+    HDC hdc = GetDC(NULL);
+    LONG dpi = hdc ? GetDeviceCaps(hdc, LOGPIXELSX) : 96;
+
+    if (hdc) ReleaseDC(NULL, hdc);
+    return MulDiv(value, dpi, 96);
 }
 
 static void template_write_data(char **ptr, const void *src, unsigned int size)
@@ -580,7 +601,7 @@ static void taskdialog_set_icon(struct taskdialog_info *dialog_info, INT element
 
     if (element == TDIE_ICON_MAIN)
     {
-        SendMessageW(dialog_info->hwnd, WM_SETICON, (WPARAM)ICON_BIG, (LPARAM)hicon);
+        /* Windows 11 shows no icon in the title bar of a task dialog */
         SendMessageW(dialog_info->main_icon, STM_SETICON, (WPARAM)hicon, 0);
     }
     else if (element == TDIE_ICON_FOOTER)
@@ -666,9 +687,8 @@ static void taskdialog_add_main_instruction(struct taskdialog_info *dialog_info)
 
     ncm.cbSize = sizeof(ncm);
     SystemParametersInfoW(SPI_GETNONCLIENTMETRICS, ncm.cbSize, &ncm, 0);
-    /* 1.25 times the height */
-    ncm.lfMessageFont.lfHeight = ncm.lfMessageFont.lfHeight * 5 / 4;
-    ncm.lfMessageFont.lfWeight = FW_BOLD;
+    /* 12 point from the 9 point message font, regular weight, as on Windows 11 */
+    ncm.lfMessageFont.lfHeight = ncm.lfMessageFont.lfHeight * 4 / 3;
     dialog_info->main_instruction_font = CreateFontIndirectW(&ncm.lfMessageFont);
 
     dialog_info->main_instruction =
@@ -885,15 +905,23 @@ static LONG taskdialog_get_dialog_width(struct taskdialog_info *dialog_info)
     screen_width = taskdialog_get_reference_rect(taskconfig, &rect);
     if ((taskconfig->dwFlags & TDF_SIZE_TO_CONTENT) && !taskconfig->cxWidth)
     {
-        max_width = DIALOG_MIN_WIDTH;
-        taskdialog_du_to_px(dialog_info, &max_width, NULL);
-        main_icon_width = dialog_info->m.h_spacing;
-        if (dialog_info->main_icon) main_icon_width += GetSystemMetrics(SM_CXICON);
+        LONG cap = taskdialog_scale_96dpi(DIALOG_CONTENT_MAX_WIDTH_96DPI);
+
+        max_width = taskdialog_scale_96dpi(DIALOG_WIDTH_96DPI);
+        main_icon_width = 0;
+        if (dialog_info->main_icon)
+            main_icon_width = taskdialog_scale_96dpi(DIALOG_MARGIN_96DPI) + GetSystemMetrics(SM_CXICON);
         if (dialog_info->content)
         {
-            taskdialog_get_label_size(dialog_info, dialog_info->content, 0, &size, syslink);
+            taskdialog_get_label_size(dialog_info, dialog_info->content, screen_width, &size, syslink);
             max_width = max(max_width, size.cx + main_icon_width + dialog_info->m.h_spacing * 2);
         }
+        max_width = min(max_width, cap);
+    }
+    else if (!taskconfig->cxWidth)
+    {
+        /* TODO: widen long content toward a square client area, as Windows 11 does */
+        max_width = taskdialog_scale_96dpi(DIALOG_WIDTH_96DPI);
     }
     else
     {
@@ -913,7 +941,10 @@ static void taskdialog_label_layout(struct taskdialog_info *dialog_info, HWND hw
     if (!hwnd) return;
 
     x = start_x + dialog_info->m.h_spacing;
-    y = *dialog_height + dialog_info->m.v_spacing;
+    if (*dialog_height)
+        y = *dialog_height + dialog_info->m.v_spacing;
+    else
+        y = taskdialog_scale_96dpi(DIALOG_TEXT_TOP_96DPI);
     max_width = dialog_width - x - dialog_info->m.h_spacing;
     taskdialog_get_label_size(dialog_info, hwnd, max_width, &size, syslink);
     SetWindowPos(hwnd, 0, x, y, size.cx, size.cy, SWP_NOZORDER);
@@ -933,6 +964,10 @@ static void taskdialog_layout(struct taskdialog_info *dialog_info)
     LONG button_min_width, button_height;
     LONG *line_widths, line_count, align;
     LONG footer_icon_right, footer_icon_bottom;
+    LONG button_spacing;
+#ifdef __REACTOS__
+    LONG client_width, client_height;
+#endif
     LONG x, y;
     SIZE size;
     INT i;
@@ -948,8 +983,8 @@ static void taskdialog_layout(struct taskdialog_info *dialog_info)
     main_icon_bottom = 0;
     if (dialog_info->main_icon)
     {
-        x = h_spacing;
-        y = dialog_height + v_spacing;
+        x = taskdialog_scale_96dpi(DIALOG_MARGIN_96DPI);
+        y = taskdialog_scale_96dpi(DIALOG_MARGIN_96DPI);
         size.cx = GetSystemMetrics(SM_CXICON);
         size.cy = GetSystemMetrics(SM_CYICON);
         SetWindowPos(dialog_info->main_icon, 0, x, y, size.cx, size.cy, SWP_NOZORDER);
@@ -1009,6 +1044,11 @@ static void taskdialog_layout(struct taskdialog_info *dialog_info)
 
     dialog_height = max(dialog_height, main_icon_bottom);
 
+    /* End of the white content area; the separator line and the grey band follow */
+    dialog_height += taskdialog_scale_96dpi(DIALOG_TEXT_TOP_96DPI);
+    dialog_info->footer_top = dialog_height;
+    dialog_height += 1 + taskdialog_scale_96dpi(DIALOG_BAND_TOP_96DPI) - v_spacing;
+
     expando_right = 0;
     expando_bottom = dialog_height;
     /* Expando control */
@@ -1039,26 +1079,26 @@ static void taskdialog_layout(struct taskdialog_info *dialog_info)
     button_layout_infos = Alloc(dialog_info->button_count * sizeof(*button_layout_infos));
     line_widths = Alloc(dialog_info->button_count * sizeof(*line_widths));
 
-    button_min_width = DIALOG_BUTTON_WIDTH;
-    button_height = DIALOG_BUTTON_HEIGHT;
-    taskdialog_du_to_px(dialog_info, &button_min_width, &button_height);
+    button_min_width = taskdialog_scale_96dpi(DIALOG_BUTTON_WIDTH_96DPI);
+    button_height = taskdialog_scale_96dpi(DIALOG_BUTTON_HEIGHT_96DPI);
+    button_spacing = taskdialog_scale_96dpi(DIALOG_MARGIN_96DPI);
     for (i = 0; i < dialog_info->button_count; i++)
     {
-        taskdialog_get_button_size(dialog_info, dialog_info->buttons[i], dialog_width - expando_right - h_spacing * 2, &size);
+        taskdialog_get_button_size(dialog_info, dialog_info->buttons[i], dialog_width - expando_right - button_spacing * 2, &size);
         button_layout_infos[i].width = max(size.cx, button_min_width);
     }
 
     /* Separate buttons into lines */
-    x = expando_right + h_spacing;
+    x = expando_right + button_spacing;
     for (i = 0, line_count = 0; i < dialog_info->button_count; i++)
     {
         button_layout_infos[i].line = line_count;
-        x += button_layout_infos[i].width + h_spacing;
-        line_widths[line_count] += button_layout_infos[i].width + h_spacing;
+        x += button_layout_infos[i].width + button_spacing;
+        line_widths[line_count] += button_layout_infos[i].width + button_spacing;
 
-        if ((i + 1 < dialog_info->button_count) && (x + button_layout_infos[i + 1].width + h_spacing >= dialog_width))
+        if ((i + 1 < dialog_info->button_count) && (x + button_layout_infos[i + 1].width + button_spacing >= dialog_width))
         {
-            x = expando_right + h_spacing;
+            x = expando_right + button_spacing;
             line_count++;
         }
     }
@@ -1088,7 +1128,7 @@ static void taskdialog_layout(struct taskdialog_info *dialog_info)
     }
 
     /* Calculate left alignment so all lines are as far right as possible. */
-    align = dialog_width - h_spacing;
+    align = dialog_width - button_spacing;
     for (i = 0; i < line_count; i++)
     {
         int new_alignment = dialog_width - line_widths[i];
@@ -1110,13 +1150,14 @@ static void taskdialog_layout(struct taskdialog_info *dialog_info)
         y = dialog_height + v_spacing;
         size.cx = button_layout_infos[i].width;
         SetWindowPos(dialog_info->buttons[i], 0, x, y, size.cx, size.cy, SWP_NOZORDER);
-        x += button_layout_infos[i].width + h_spacing;
+        x += button_layout_infos[i].width + button_spacing;
     }
 
     /* Add height for last row button and spacing */
     if (dialog_info->button_count > 0)
         dialog_height += size.cy + v_spacing;
     dialog_height = max(dialog_height, expando_bottom);
+    dialog_height += taskdialog_scale_96dpi(DIALOG_BAND_BOTTOM_96DPI) - v_spacing;
 
     Free(button_layout_infos);
     Free(line_widths);
@@ -1147,6 +1188,8 @@ static void taskdialog_layout(struct taskdialog_info *dialog_info)
     /* Add height for spacing, title height and frame height */
     dialog_height += v_spacing;
 #ifdef __REACTOS__
+    client_width = dialog_width;
+    client_height = dialog_height;
     {
         RECT window_rect = { 0, 0, dialog_width, dialog_height };
 
@@ -1169,6 +1212,55 @@ static void taskdialog_layout(struct taskdialog_info *dialog_info)
     }
     else
         SetWindowPos(dialog_info->hwnd, 0, 0, 0, dialog_width, dialog_height, SWP_NOMOVE | SWP_NOZORDER);
+#ifdef __REACTOS__
+    {
+        RECT client_rect;
+
+        GetClientRect(dialog_info->hwnd, &client_rect);
+        if (client_rect.right != client_width || client_rect.bottom != client_height)
+            SetWindowPos(dialog_info->hwnd, 0, 0, 0, dialog_width + client_width - client_rect.right,
+                         dialog_height + client_height - client_rect.bottom, SWP_NOMOVE | SWP_NOZORDER);
+    }
+#endif
+}
+
+static void taskdialog_paint_background(struct taskdialog_info *dialog_info, HDC hdc)
+{
+    RECT rect, band;
+    HBRUSH brush;
+
+    GetClientRect(dialog_info->hwnd, &rect);
+    band = rect;
+    band.top = min(dialog_info->footer_top, rect.bottom);
+    rect.bottom = band.top;
+    FillRect(hdc, &rect, GetSysColorBrush(COLOR_WINDOW));
+    if (band.top < band.bottom)
+    {
+        rect = band;
+        rect.bottom = rect.top + 1;
+        brush = CreateSolidBrush(DIALOG_SEPARATOR_COLOR);
+        FillRect(hdc, &rect, brush);
+        DeleteObject(brush);
+        band.top++;
+        FillRect(hdc, &band, GetSysColorBrush(COLOR_BTNFACE));
+    }
+}
+
+static INT_PTR taskdialog_ctlcolor(struct taskdialog_info *dialog_info, HDC hdc, HWND control)
+{
+    RECT rect;
+
+    /* Controls in the white content area get its color; those in the band keep the default */
+    GetWindowRect(control, &rect);
+    MapWindowPoints(NULL, dialog_info->hwnd, (POINT *)&rect, 2);
+    if (rect.top >= dialog_info->footer_top) return 0;
+
+    SetBkColor(hdc, GetSysColor(COLOR_WINDOW));
+    if (control == dialog_info->main_instruction)
+        SetTextColor(hdc, DIALOG_MAIN_INSTRUCTION_COLOR);
+    else
+        SetTextColor(hdc, GetSysColor(COLOR_WINDOWTEXT));
+    return (INT_PTR)GetSysColorBrush(COLOR_WINDOW);
 }
 
 static void taskdialog_draw_expando_control(struct taskdialog_info *dialog_info, LPDRAWITEMSTRUCT dis)
@@ -1250,6 +1342,7 @@ static void taskdialog_init(struct taskdialog_info *dialog_info, HWND hwnd)
     dialog_info->m.h_spacing = DIALOG_SPACING;
     dialog_info->m.v_spacing = DIALOG_SPACING;
     taskdialog_du_to_px(dialog_info, &dialog_info->m.h_spacing, &dialog_info->m.v_spacing);
+    dialog_info->m.h_spacing = taskdialog_scale_96dpi(DIALOG_TEXT_GAP_96DPI);
 
     if (taskconfig->dwFlags & TDF_CALLBACK_TIMER)
     {
@@ -1457,6 +1550,19 @@ static INT_PTR CALLBACK taskdialog_proc(HWND hwnd, UINT msg, WPARAM wParam, LPAR
             }
             return FALSE;
         }
+        case WM_ERASEBKGND:
+            if (!dialog_info) return FALSE;
+            taskdialog_paint_background(dialog_info, (HDC)wParam);
+            SetWindowLongPtrW(hwnd, DWLP_MSGRESULT, TRUE);
+            break;
+        case WM_PRINTCLIENT:
+            if (!dialog_info) return FALSE;
+            taskdialog_paint_background(dialog_info, (HDC)wParam);
+            break;
+        case WM_CTLCOLORSTATIC:
+        case WM_CTLCOLORBTN:
+            if (!dialog_info) return FALSE;
+            return taskdialog_ctlcolor(dialog_info, (HDC)wParam, (HWND)lParam);
         case WM_THEMECHANGED:
             if (!dialog_info) return FALSE;
             if (dialog_info->theme) CloseThemeData(dialog_info->theme);

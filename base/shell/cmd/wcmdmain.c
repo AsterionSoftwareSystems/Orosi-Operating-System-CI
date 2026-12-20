@@ -1324,8 +1324,17 @@ static WCHAR *WCMD_expand_envvar(WCHAR *start)
             len = GetDateFormatW(LOCALE_USER_DEFAULT, DATE_SHORTDATE, NULL,
                                  NULL, thisVarContents, ARRAY_SIZE(thisVarContents));
         else if (CompareStringW(LOCALE_USER_DEFAULT, NORM_IGNORECASE | SORT_STRINGSORT, thisVar, -1, L"TIME", -1) == CSTR_EQUAL)
-            len = GetTimeFormatW(LOCALE_USER_DEFAULT, TIME_NOSECONDS, NULL,
-                                 NULL, thisVarContents, ARRAY_SIZE(thisVarContents));
+        {
+            /* Windows prints H:MM:SS.cc, 24-hour, hour space-padded, with the locale's
+             * time and decimal separators; scripts time phases with it. */
+            SYSTEMTIME now;
+            WCHAR sep[8], dec[8];
+            GetLocalTime(&now);
+            if (!GetLocaleInfoW(LOCALE_USER_DEFAULT, LOCALE_STIME, sep, ARRAY_SIZE(sep))) lstrcpyW(sep, L":");
+            if (!GetLocaleInfoW(LOCALE_USER_DEFAULT, LOCALE_SDECIMAL, dec, ARRAY_SIZE(dec))) lstrcpyW(dec, L".");
+            len = wsprintfW(thisVarContents, L"%2u%s%02u%s%02u%s%02u", now.wHour, sep, now.wMinute, sep,
+                            now.wSecond, dec, now.wMilliseconds / 10);
+        }
         else if (CompareStringW(LOCALE_USER_DEFAULT, NORM_IGNORECASE | SORT_STRINGSORT, thisVar, -1, L"CD", -1) == CSTR_EQUAL)
             len = GetCurrentDirectoryW(ARRAY_SIZE(thisVarContents), thisVarContents);
         else if (CompareStringW(LOCALE_USER_DEFAULT, NORM_IGNORECASE | SORT_STRINGSORT, thisVar, -1, L"RANDOM", -1) == CSTR_EQUAL)

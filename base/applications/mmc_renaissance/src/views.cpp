@@ -59,7 +59,7 @@ std::vector<NavNode> navigation(const Snapin& entry,const Target& t){
         int root=add(Module::Events,L"Event Viewer ("+local(t)+L")",-1,t.logFile?Text{}:Text(L"@overview"));if(!t.logFile)nav.back().category=L"Overview";
         int custom=add(Module::Events,L"Custom Views",root);
         auto addView=[&](const CustomView& v){add(Module::Events,v.name,custom);nav.back().view=v.queryList;nav.back().viewFile=v.file;};
-        try{auto admin=administrativeEvents(t);addView(admin);nav[custom].view=admin.queryList;}catch(const Failure&){}
+        {CustomView admin;admin.name=L"Administrative Events";admin.queryList=AdministrativeEventsPending;addView(admin);nav[custom].view=admin.queryList;}
         if(t.machine.empty())try{for(auto& v:customViews())addView(v);}catch(const Failure&){}
         int logs=add(Module::Events,L"Windows Logs",root,L"System");
         for(auto c:{L"Application",L"Security",L"Setup",L"System",L"ForwardedEvents"})add(Module::Events,wcscmp(c,L"ForwardedEvents")?c:L"Forwarded Events",logs,c);

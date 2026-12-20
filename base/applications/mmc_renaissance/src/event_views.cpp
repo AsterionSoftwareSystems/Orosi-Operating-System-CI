@@ -262,14 +262,14 @@ INT_PTR CALLBACK propsProc(HWND h,UINT m,WPARAM w,LPARAM l){
 }
 // Overview and Summary: what the Event Viewer root shows. Counts come from the logs themselves (EvtQuery with a timediff filter), nothing is cached.
 struct Tally{unsigned n[6][3]{};bool ok=true;};
-static void tallyChannel(const Target& t,const Text& channel,bool audit,Tally& tally){
+static void tallyChannel(const Target& t,const Text& channel,bool audit,Tally& tally,const std::function<bool()>& stop){
     try{Handle server(openSession(t));Text xpath=L"*[System[TimeCreated[timediff(@SystemTime) <= 604800000]]]";
         Handle q(EvtQuery(server.p,channel.c_str(),xpath.c_str(),EvtQueryChannelPath));if(!q.p){if(GetLastError()!=ERROR_EVT_CHANNEL_NOT_FOUND)tally.ok=false;return;}
         const wchar_t* paths[]={L"Event/System/Level",L"Event/System/Keywords",L"Event/System/TimeCreated/@SystemTime"};
         Handle context(EvtCreateRenderContext(3,paths,EvtRenderContextValues));if(!context.p){tally.ok=false;return;}
         FILETIME now{};GetSystemTimeAsFileTime(&now);ULARGE_INTEGER n0{};n0.LowPart=now.dwLowDateTime;n0.HighPart=now.dwHighDateTime;
         unsigned total=0;EVT_HANDLE batch[64];DWORD got=0;
-        while(total<100000&&EvtNext(q.p,64,batch,2000,0,&got)){
+        while(total<100000&&!(stop&&stop())&&EvtNext(q.p,64,batch,2000,0,&got)){
             for(DWORD i=0;i<got;++i){Handle e(batch[i]);++total;
                 BYTE buffer[3*sizeof(EVT_VARIANT)];DWORD bytes=0,count=0;if(!EvtRender(context.p,e.p,EvtRenderEventValues,sizeof(buffer),buffer,&bytes,&count)||count<3)continue;
                 auto v=reinterpret_cast<EVT_VARIANT*>(buffer);
@@ -280,10 +280,11 @@ static void tallyChannel(const Target& t,const Text& channel,bool audit,Tally& t
                 if(kind<0)continue;
                 if(age<=3600000ull)++tally.n[kind][0];if(age<=86400000ull)++tally.n[kind][1];if(age<=604800000ull)++tally.n[kind][2];}}}
     catch(const Failure&){tally.ok=false;}}
-Text eventOverview(const Target& t){
+Text eventOverview(const Target& t,const std::function<bool()>& stop){
     Text out=L"Overview\r\n\r\nSelect a log or a custom view in the console tree to see its events. The Administrative Events custom view lists the Critical, Error and Warning events of the administrative logs. The tables below count the events of the Application and System logs and the audit events of the Security log.\r\n\r\n";
     out+=L"Summary of Administrative Events\r\n\r\nEvent Type\tLast hour\tLast 24 hours\tLast 7 days\r\n";
-    Tally apps,system,security;tallyChannel(t,L"Application",false,apps);tallyChannel(t,L"System",false,system);tallyChannel(t,L"Security",true,security);
+    Tally apps,system,security;auto cancelled=[&]{if(stop&&stop())throw Failure{L"Query cancelled",ERROR_CANCELLED,false};};
+    tallyChannel(t,L"Application",false,apps,stop);cancelled();tallyChannel(t,L"System",false,system,stop);cancelled();tallyChannel(t,L"Security",true,security,stop);cancelled();
     const wchar_t* names[6]={L"Critical",L"Error",L"Warning",L"Information",L"Audit Success",L"Audit Failure"};
     for(int k=0;k<6;++k){out+=Text(names[k])+L"\t";
         for(int p=0;p<3;++p){

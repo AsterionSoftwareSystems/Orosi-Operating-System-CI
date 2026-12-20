@@ -2256,7 +2256,7 @@ static LRESULT on_wm_initdialog(HWND hwnd, LPARAM lParam)
     if(hitem) ShowWindow(hitem, SW_HIDE);
 
     hitem = GetDlgItem(This->dlg_hwnd, IDC_FILETYPESTATIC);
-    if(hitem && !This->filterspec_count)
+    if(hitem && (!This->filterspec_count || This->dlg_type != ITEMDLG_TYPE_SAVE))
         ShowWindow(hitem, SW_HIDE);
     else if(hitem && This->dlg_type == ITEMDLG_TYPE_SAVE)
     {

@@ -266,7 +266,29 @@ StartWithCommandLine(IN HINSTANCE hInstance)
     EXPLORER_CMDLINE_PARSE_RESULTS parseResults = { 0 };
 
     if (SHExplorerParseCmdLine(&parseResults))
-        b = SHCreateFromDesktop(&parseResults);
+    {
+        /* A file on the command line is opened with its associated program, as on Windows */
+        DWORD attributes = INVALID_FILE_ATTRIBUTES;
+        if ((parseResults.dwFlags & SH_EXPLORER_CMDLINE_FLAG_STRING) && !(parseResults.dwFlags & SH_EXPLORER_CMDLINE_FLAG_SELECT) &&
+            parseResults.strPath && parseResults.strPath[0])
+            attributes = GetFileAttributesW(parseResults.strPath);
+
+        if (attributes != INVALID_FILE_ATTRIBUTES && !(attributes & FILE_ATTRIBUTE_DIRECTORY))
+        {
+            SHELLEXECUTEINFOW sei = { sizeof(sei) };
+            HRESULT hrInit = CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
+            sei.fMask = SEE_MASK_NOASYNC;
+            sei.lpFile = parseResults.strPath;
+            sei.nShow = SW_SHOWNORMAL;
+            b = ShellExecuteExW(&sei);
+            if (SUCCEEDED(hrInit))
+                CoUninitialize();
+        }
+        else
+        {
+            b = SHCreateFromDesktop(&parseResults);
+        }
+    }
 
     if (parseResults.strPath)
         SHFree(parseResults.strPath);

@@ -7,6 +7,7 @@ LicenseType = 1
 Description = Extended Support Release of the Firefox web browser: security updates only, for a year.
 Category = 5
 URLSite = https://www.firefox.com/browsers/enterprise/
+SaveAs = Firefox Setup 153.9.0esr.exe
 
 [Section.0a]
 Description = Versión de soporte extendido del navegador Firefox: solo actualizaciones de seguridad durante un año.
@@ -14,4 +15,5 @@ Description = Versión de soporte extendido del navegador Firefox: solo actualiz
 [Section.amd64]
 URLDownload = https://download-installer.cdn.mozilla.net/pub/firefox/releases/153.9.0esr/win64/en-US/Firefox%20Setup%20153.9.0esr.exe
 SizeBytes = 90174512
+SHA256 = 7d63bd167a5bd61fb3a2b3ce2e49f56c6f56a1a28472bb4284d63bfbefa002c0
 SHA1 = 67512ecdc07f6ffbbe504be998c401d016ed1c19

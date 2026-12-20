@@ -14,4 +14,5 @@ Description = Editor de texto y c√≥digo fuente con resaltado de sintaxis, pesta√
 [Section.amd64]
 URLDownload = https://github.com/notepad-plus-plus/notepad-plus-plus/releases/download/v8.9.9.1/npp.8.9.9.1.Installer.x64.exe
 SizeBytes = 7048536
+SHA256 = ce3267f5c4e7e42f847e00f4b20234da6150647203033cdde34a69593efc3152
 SHA1 = 0591cbbce71dac34fac1e1e3d73273861493d105

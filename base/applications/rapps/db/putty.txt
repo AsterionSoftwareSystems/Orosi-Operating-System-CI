@@ -14,4 +14,5 @@ Description = Cliente de terminal SSH, Telnet y serie, con las herramientas PSCP
 [Section.amd64]
 URLDownload = https://the.earth.li/~sgtatham/putty/0.85/w64/putty-64bit-0.85-installer.msi
 SizeBytes = 3846144
+SHA256 = 2213ebacf962b709411d654a40087508a694756bc4e41c5a1c24ad86596b2511
 SHA1 = 872bacc396fb068b03872652fed90eb3c2602f18

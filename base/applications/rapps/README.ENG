@@ -15,8 +15,10 @@ ENTRY FORMAT
 ------------
 
 One INI-style file per application, UTF-8 without BOM in the tree. Downloads must be the vendor's own
-official URL; give SizeBytes and SHA1 whenever the URL is a fixed release file (the Store verifies the
-hash), and leave them out only for a vendor's permanent "latest" link.
+official URL; give SizeBytes and SHA256 (SHA1 is still read for older catalogs) whenever the URL is a
+fixed release file (the Store verifies the hash while downloading), and leave them out only for a
+vendor's permanent "latest" link. SaveAs names the file on disk when the URL's last segment is not the
+real installer name (it must end in .exe or .msi, or the shell cannot run it).
 
   ; comment
   [Section]
@@ -29,7 +31,8 @@ hash), and leave them out only for a vendor's permanent "latest" link.
   URLSite = https://example.org/
   URLDownload = https://example.org/files/setup.exe    ; here when the same file serves every architecture
   SizeBytes = 1594881
-  SHA1 = 0123456789abcdef0123456789abcdef01234567
+  SHA256 = 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+  SaveAs = My Application Setup 1.2.3.exe                     ; optional
 
   [Section.0a]                   ; language override: neutral Spanish (two-digit LCID), or a full LCID such as 0c0a
   Description = Una o dos frases.
@@ -37,7 +40,7 @@ hash), and leave them out only for a vendor's permanent "latest" link.
   [Section.amd64]                ; architecture-specific download (amd64, x86, arm64); an entry with no download
   URLDownload = ...              ; for the running architecture is not listed
   SizeBytes = ...
-  SHA1 = ...
+  SHA256 = ...
 
 Optional keys: RegName (name in the Uninstall registry key), Icon (file in the cab's icons folder,
 default <entry>.ico), Screenshot1..n (URLs), Languages, NTVersion (minimum or range, e.g. 0x0A00 or

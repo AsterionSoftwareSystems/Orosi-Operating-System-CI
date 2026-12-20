@@ -9,6 +9,7 @@ Category = 14
 URLSite = https://wiki.winehq.org/Mono
 URLDownload = https://dl.winehq.org/wine/wine-mono/11.3.0/wine-mono-11.3.0-x86.msi
 SizeBytes = 83348992
+SHA256 = df2dfc1665c2511882e7cabd56eafd0c0a3d94e5a7e86f969277f6c189d418d3
 SHA1 = 27a794e4fd7e9372eef8ee5aa25625d4003d3b4d
 
 [Section.0a]

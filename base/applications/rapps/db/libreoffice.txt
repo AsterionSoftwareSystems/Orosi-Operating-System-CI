@@ -14,4 +14,5 @@ Description = Suite ofimática: Writer, Calc, Impress, Draw, Base y Math; lee y 
 [Section.amd64]
 URLDownload = https://download.documentfoundation.org/libreoffice/stable/26.8.3/win/x86_64/LibreOffice_26.8.3_Win_x86-64.msi
 SizeBytes = 376311808
+SHA256 = 0e6918c273eabbdbbd800ee0dacbbf130a14c13c2e4cec861b06dd59e015bf94
 SHA1 = d835520f5a5d4fa80e96c598f697f515a2af08c1

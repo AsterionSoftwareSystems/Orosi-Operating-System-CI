@@ -14,4 +14,5 @@ Description = Reproduce la mayoría de archivos de audio y vídeo, DVD, CD de au
 [Section.amd64]
 URLDownload = https://download.videolan.org/pub/videolan/vlc/3.0.24/win64/vlc-3.0.24-win64.exe
 SizeBytes = 46269360
+SHA256 = d711e1e1fe52052748c39080c7dce63f6b7e4c315efedf1774a3f1957b782ff3
 SHA1 = d32bc4d8189f9efb93836fd634d821ff091e0462

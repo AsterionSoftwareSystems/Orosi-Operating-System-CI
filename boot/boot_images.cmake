@@ -686,11 +686,13 @@ if(PREINSTALL_WINE_MONO)
     set_property(GLOBAL APPEND PROPERTY PREINSTALL_REGISTRY_INF_LIST "${_wine_mono_support_dir}/monosupport.inf")
 endif()
 
-# Disk image size configuration (in MiB). The 1.5-GiB default provides a
-# 1471-MiB NTFS partition after the 1-MiB alignment gap and 64-MiB FAT boot
-# partition.
-# TODO: grow the NTFS system partition to the whole medium at first boot; a fixed image size only defers running out of space
-set(PREINSTALL_IMAGE_SIZE_MB 1536 CACHE STRING "Disk image size in MB, including the alignment gap, boot partition, and system partition")
+# Disk image size configuration (in MiB). The 2-GiB default provides a
+# 1983-MiB NTFS partition after the 1-MiB alignment gap and 64-MiB FAT boot
+# partition; the payload leaves about 650 MiB free on it. On a larger medium the
+# first-boot wizard (msoobe, lntexpandstorage) grows that partition to the
+# whole device; this size only governs media that are never grown, such as the
+# test VMs that boot the image itself.
+set(PREINSTALL_IMAGE_SIZE_MB 2048 CACHE STRING "Disk image size in MB, including the alignment gap, boot partition, and system partition")
 set(_rosprofiler_package_pdbs_default OFF)
 if(MSVC AND (CMAKE_BUILD_TYPE MATCHES "^[Dd]ebug$" OR
              CMAKE_CONFIGURATION_TYPES))

@@ -729,6 +729,10 @@ CrAppendFmt(
     Buf[*Pos] = UNICODE_NULL;
 }
 
+/* rows of the developer layout; a row past the maximum lands in the scratch slot and is not drawn */
+#define CR_DEV_MAX_ROWS  9
+#define CR_DEV_ROW_DONE(n)  do { if ((n) < CR_DEV_MAX_ROWS) (n)++; } while (0)
+
 /*
  * Developer mode (mockups/render.py render_dev, owner reference 3): the stop code and symbolic name, then
  * one row per fact the report holds reliably, the dump progress and the footer. Rows the report cannot
@@ -747,7 +751,8 @@ CrRenderDevG1(
     const WCHAR * const *T = CrStrings[lang];
     CR_STYLE style;
     CR_DUMPVIEW dv;
-    WCHAR buf[160], h[24];
+    static WCHAR buf[160];
+    WCHAR h[24];
     ULONG n, i;
 
     ULONG bg = pal[CrPalBg];
@@ -766,11 +771,12 @@ CrRenderDevG1(
     LONG mx = CR_SCALE(44, s), cw = W - 2 * mx, y = CR_SCALE(20, s);
     LONG vc, lw, bh, fy;
 
-    struct
+    /* static, not on the stack: the kernel stack frame limit is 1 KB, and only the bugchecking processor renders */
+    static struct
     {
         CR_STR_ID Label;
         WCHAR Value[96];
-    } rows[9];
+    } rows[CR_DEV_MAX_ROWS + 1]; /* the last slot is scratch: a fact past CR_DEV_MAX_ROWS is written there and dropped */
     ULONG nrows = 0;
 
     CrGetStyle(CrPalSetDev, &style);
@@ -810,7 +816,7 @@ CrRenderDevG1(
     CrAppend(rows[nrows].Value, RTL_NUMBER_OF(rows[nrows].Value), &n,
              (Report->Architecture == IMAGE_FILE_MACHINE_AMD64) ? L"AMD64" :
              (Report->Architecture == IMAGE_FILE_MACHINE_I386) ? L"x86" : L"-");
-    nrows++;
+    CR_DEV_ROW_DONE(nrows);
 
     /* Build / LBI */
     rows[nrows].Label = CrStr_rows_1;
@@ -819,7 +825,7 @@ CrRenderDevG1(
     CrAppend(rows[nrows].Value, RTL_NUMBER_OF(rows[nrows].Value), &n, L" (");
     CrAppendUInt(rows[nrows].Value, RTL_NUMBER_OF(rows[nrows].Value), &n, Report->BuildNumber);
     CrAppend(rows[nrows].Value, RTL_NUMBER_OF(rows[nrows].Value), &n, L")");
-    nrows++;
+    CR_DEV_ROW_DONE(nrows);
 
     /* Process */
     if (Report->ProcessName[0])
@@ -828,7 +834,7 @@ CrRenderDevG1(
         n = 0;
         CrAppendAnsi(rows[nrows].Value, RTL_NUMBER_OF(rows[nrows].Value), &n, Report->ProcessName,
                      sizeof(Report->ProcessName));
-        nrows++;
+        CR_DEV_ROW_DONE(nrows);
     }
 
     /* Exception */
@@ -836,7 +842,7 @@ CrRenderDevG1(
     {
         rows[nrows].Label = CrStr_rows_5;
         CrFmtHex(rows[nrows].Value, RTL_NUMBER_OF(rows[nrows].Value), (ULONG)Report->ExceptionCode, 8, TRUE);
-        nrows++;
+        CR_DEV_ROW_DONE(nrows);
     }
 
     /* Parameters */
@@ -848,7 +854,7 @@ CrRenderDevG1(
             CrAppend(rows[nrows].Value, RTL_NUMBER_OF(rows[nrows].Value), &n, L", ");
         CrAppendPtr(rows[nrows].Value, RTL_NUMBER_OF(rows[nrows].Value), &n, Report->Parameters[i]);
     }
-    nrows++;
+    CR_DEV_ROW_DONE(nrows);
 
     /* Processor */
     rows[nrows].Label = CrStr_rows_7;
@@ -864,7 +870,7 @@ CrRenderDevG1(
         CrAppend(rows[nrows].Value, RTL_NUMBER_OF(rows[nrows].Value), &n, L", IP ");
         CrAppendPtr(rows[nrows].Value, RTL_NUMBER_OF(rows[nrows].Value), &n, Report->InstructionPointer);
     }
-    nrows++;
+    CR_DEV_ROW_DONE(nrows);
 
     /* Module: named only when the stop attributed it */
     rows[nrows].Label = CrStr_rows_8;
@@ -874,7 +880,7 @@ CrRenderDevG1(
                      sizeof(Report->ModuleName));
     else
         CrAppend(rows[nrows].Value, RTL_NUMBER_OF(rows[nrows].Value), &n, T[CrStr_mod_none]);
-    nrows++;
+    CR_DEV_ROW_DONE(nrows);
 
     /* Thread */
     if (Report->ThreadId)
@@ -882,7 +888,7 @@ CrRenderDevG1(
         rows[nrows].Label = CrStr_rows_9;
         n = 0;
         CrAppendPtr(rows[nrows].Value, RTL_NUMBER_OF(rows[nrows].Value), &n, Report->ThreadId);
-        nrows++;
+        CR_DEV_ROW_DONE(nrows);
     }
 
     /* Incident (full ID) */
@@ -895,7 +901,7 @@ CrRenderDevG1(
     CrAppend(rows[nrows].Value, RTL_NUMBER_OF(rows[nrows].Value), &n, h);
     CrFmtHex(h, RTL_NUMBER_OF(h), (ULONG)Report->IncidentHash, 8, FALSE);
     CrAppend(rows[nrows].Value, RTL_NUMBER_OF(rows[nrows].Value), &n, h);
-    nrows++;
+    CR_DEV_ROW_DONE(nrows);
 
     /* label column as wide as the widest label used, at least 26% of the content width */
     vc = mx + cw * 26 / 100;

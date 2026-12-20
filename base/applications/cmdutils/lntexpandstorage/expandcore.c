@@ -249,31 +249,34 @@ IsPowerOfTwo(uint64_t Value)
     return Value != 0 && (Value & (Value - 1)) == 0;
 }
 
+/* Update-sequence stride is 512 on every geometry, 4Kn included: A4-SERVER2025-ONDISK-REFERENCE.md section 1 [STABLE], NTFS-RUST-SPEC.md R-FMT-1. */
+#define NTFS_USA_STRIDE 512
+
 static int
-ValidateFixup(const NTFS_RECORD_HEADER* Header, uint32_t RecordSize, uint32_t BytesPerSector)
+ValidateFixup(const NTFS_RECORD_HEADER* Header, uint32_t RecordSize)
 {
     uint32_t UsaSize = (uint32_t)Header->SizeOfUpdateSequence * 2;
 
-    return !(RecordSize < BytesPerSector ||
-             (RecordSize % BytesPerSector) != 0 ||
-             Header->SizeOfUpdateSequence != RecordSize / BytesPerSector + 1 ||
+    return !(RecordSize < NTFS_USA_STRIDE ||
+             (RecordSize % NTFS_USA_STRIDE) != 0 ||
+             Header->SizeOfUpdateSequence != RecordSize / NTFS_USA_STRIDE + 1 ||
              Header->UpdateSequenceOffset > RecordSize ||
              UsaSize > RecordSize - Header->UpdateSequenceOffset);
 }
 
 static int
-ApplyFixup(uint8_t* Record, uint32_t RecordSize, uint32_t BytesPerSector)
+ApplyFixup(uint8_t* Record, uint32_t RecordSize)
 {
     NTFS_RECORD_HEADER* Header = (NTFS_RECORD_HEADER*)Record;
     uint16_t* Usa;
     uint8_t* SectorTail;
     uint32_t Index;
 
-    if (!ValidateFixup(Header, RecordSize, BytesPerSector))
+    if (!ValidateFixup(Header, RecordSize))
         return 0;
 
     Usa = (uint16_t*)(Record + Header->UpdateSequenceOffset);
-    SectorTail = Record + BytesPerSector - 2;
+    SectorTail = Record + NTFS_USA_STRIDE - 2;
 
     for (Index = 1; Index < Header->SizeOfUpdateSequence; Index++)
     {
@@ -283,25 +286,25 @@ ApplyFixup(uint8_t* Record, uint32_t RecordSize, uint32_t BytesPerSector)
         if (Stamped != Usa[0])
             return 0;
         memcpy(SectorTail, &Usa[Index], 2);
-        SectorTail += BytesPerSector;
+        SectorTail += NTFS_USA_STRIDE;
     }
 
     return 1;
 }
 
 static int
-CommitFixup(uint8_t* Record, uint32_t RecordSize, uint32_t BytesPerSector)
+CommitFixup(uint8_t* Record, uint32_t RecordSize)
 {
     NTFS_RECORD_HEADER* Header = (NTFS_RECORD_HEADER*)Record;
     uint16_t* Usa;
     uint8_t* SectorTail;
     uint32_t Index;
 
-    if (!ValidateFixup(Header, RecordSize, BytesPerSector))
+    if (!ValidateFixup(Header, RecordSize))
         return 0;
 
     Usa = (uint16_t*)(Record + Header->UpdateSequenceOffset);
-    SectorTail = Record + BytesPerSector - 2;
+    SectorTail = Record + NTFS_USA_STRIDE - 2;
 
     Usa[0]++;
     if (Usa[0] == 0)
@@ -311,7 +314,7 @@ CommitFixup(uint8_t* Record, uint32_t RecordSize, uint32_t BytesPerSector)
     {
         memcpy(&Usa[Index], SectorTail, 2);
         memcpy(SectorTail, &Usa[0], 2);
-        SectorTail += BytesPerSector;
+        SectorTail += NTFS_USA_STRIDE;
     }
 
     return 1;
@@ -500,7 +503,7 @@ ReadRecord(NTFS_CONTEXT* Context, uint32_t Number, uint8_t* Record)
     if (((NTFS_FILE_RECORD_HEADER*)Record)->Header.Magic != NTFS_FILE_MAGIC)
         return EXPAND_CORRUPT;
 
-    if (!ApplyFixup(Record, Context->RecordSize, Context->BytesPerSector))
+    if (!ApplyFixup(Record, Context->RecordSize))
         return EXPAND_CORRUPT;
 
     return EXPAND_OK;
@@ -513,7 +516,7 @@ WriteRecord(NTFS_CONTEXT* Context, uint32_t Number, uint8_t* Record)
                       Context->MftLcn * Context->ClusterSize +
                       (uint64_t)Number * Context->RecordSize;
 
-    if (!CommitFixup(Record, Context->RecordSize, Context->BytesPerSector))
+    if (!CommitFixup(Record, Context->RecordSize))
         return EXPAND_CORRUPT;
 
     if (!Context->Device->Write(Context->Device->Context, Offset, Context->RecordSize, Record))

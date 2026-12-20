@@ -74,6 +74,33 @@ FormatDiskSize(
     StringCchPrintfW(Text, cchText, L"%I64u.%I64u %s", Tenths / 10, Tenths % 10, Unit);
 }
 
+/* Like FormatDiskSize but truncates the displayed tenth instead of rounding to
+ * the nearest one. Used for the "too small" note so an available size that is
+ * just under the requirement (e.g. 15.96 GB) never rounds up to read equal to
+ * it ("only 16.0 GB; requires at least 16.0 GB"). */
+static VOID
+FormatDiskSizeFloor(
+    _In_ ULONGLONG Bytes,
+    _Out_writes_(cchText) PWSTR Text,
+    _In_ SIZE_T cchText)
+{
+    ULONGLONG Tenths;
+    PCWSTR Unit;
+
+    if (Bytes >= DISK_GIGABYTE)
+    {
+        Tenths = (Bytes * 10) / DISK_GIGABYTE;
+        Unit = L"GB";
+    }
+    else
+    {
+        Tenths = (Bytes * 10) / DISK_MEGABYTE;
+        Unit = L"MB";
+    }
+
+    StringCchPrintfW(Text, cchText, L"%I64u.%I64u %s", Tenths / 10, Tenths % 10, Unit);
+}
+
 PVOL_CREATE_INFO
 FindVolumeFormatPlan(
     _In_ PVOLENTRY Volume)
@@ -607,8 +634,24 @@ UpdateDiskButtons(
     EnableDlgItem(hwndDlg, IDC_DISKERASE, PartEntry && DiskHasPartitions(PartEntry->DiskEntry));
 
     Note[0] = UNICODE_NULL;
-    if (PartEntry && Blocker)
+    if (PartEntry && Blocker == IDS_DISK_TOO_SMALL)
+    {
+        /* State the required versus available space (Windows-style) so the
+         * user can pick a larger region, or extend this one, instead of being
+         * told only that it is "too small". IDS_DISK_TOO_SMALL is a printf
+         * format string (available, required) in the in-tree locales. */
+        WCHAR Available[32];
+        WCHAR Required[32];
+
+        FormatDiskSizeFloor(GetPartEntrySizeInBytes(PartEntry), Available, ARRAYSIZE(Available));
+        FormatDiskSize((ULONGLONG)SetupData.USetupData.RequiredPartitionDiskSpace * DISK_MEGABYTE,
+                       Required, ARRAYSIZE(Required));
+        LoadPrintfW(Note, ARRAYSIZE(Note), Blocker, Available, Required);
+    }
+    else if (PartEntry && Blocker)
+    {
         LoadStringW(pSetupData->hInstance, Blocker, Note, ARRAYSIZE(Note));
+    }
     SetDlgItemTextW(hwndDlg, IDC_DISKNOTE, Note);
 
     UpdateDiskInfo(hwndDlg, PartEntry);

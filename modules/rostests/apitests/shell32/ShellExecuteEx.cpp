@@ -613,6 +613,63 @@ static BOOL IsStandardUserToken(void)
     return type == TokenElevationTypeDefault && !elevation.TokenIsElevated;
 }
 
+static BOOL IsElevatedHighIlToken(void)
+{
+    HANDLE hToken;
+    TOKEN_ELEVATION elevation = { 0 };
+    BYTE labelBuffer[sizeof(TOKEN_MANDATORY_LABEL) + SECURITY_MAX_SID_SIZE];
+    PTOKEN_MANDATORY_LABEL label = (PTOKEN_MANDATORY_LABEL)labelBuffer;
+    DWORD cb;
+    BOOL bElevated = FALSE;
+    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &hToken))
+        return FALSE;
+    if (GetTokenInformation(hToken, TokenElevation, &elevation, sizeof(elevation), &cb))
+        bElevated = elevation.TokenIsElevated;
+    if (bElevated && GetTokenInformation(hToken, TokenIntegrityLevel, label, sizeof(labelBuffer), &cb))
+        bElevated = *GetSidSubAuthority(label->Label.Sid, (DWORD)(UCHAR)*GetSidSubAuthorityCount(label->Label.Sid) - 1)
+                    >= SECURITY_MANDATORY_HIGH_RID;
+    else
+        bElevated = FALSE;
+    CloseHandle(hToken);
+    return bElevated;
+}
+
+static DWORD CALLBACK Test_RunAsPlainExe(LPVOID)
+{
+    WCHAR cmd[MAX_PATH];
+    SHELLEXECUTEINFOW sei;
+    BOOL ret;
+    DWORD err;
+
+    if (!IsElevatedHighIlToken())
+    {
+        skip("runas-on-exe needs a High-IL elevated token to avoid a consent prompt\n");
+        return 0;
+    }
+
+    GetSystemDirectoryW(cmd, _countof(cmd));
+    StringCchCatW(cmd, _countof(cmd), L"\\cmd.exe");
+
+    Reset(sei, SEE_MASK_NOCLOSEPROCESS | SEE_MASK_FLAG_NO_UI);
+    sei.lpVerb = L"runas";
+    sei.lpFile = cmd;
+    sei.lpParameters = L"/C exit 0";
+    sei.nShow = SW_HIDE;
+    SetLastError(0xdeadbeef);
+    ret = ShellExecuteExW(&sei);
+    err = GetLastError();
+    ok(ret, "runas on a plain exe failed, err %lu\n", err);
+    ok(err != ERROR_NO_ASSOCIATION, "runas on a plain exe reported ERROR_NO_ASSOCIATION (gle 1155)\n");
+    ok((LONG)(LONG_PTR)sei.hInstApp != SE_ERR_NOASSOC,
+       "runas on a plain exe set hInstApp = SE_ERR_NOASSOC\n");
+    if (ret && sei.hProcess)
+    {
+        WaitForSingleObject(sei.hProcess, 10 * 1000);
+        CloseHandle(sei.hProcess);
+    }
+    return 0;
+}
+
 static DWORD CALLBACK Test_RunAsCancel(LPVOID)
 {
     if (!IsReactOS())
@@ -666,6 +723,7 @@ static DWORD CALLBACK Test_RunAsCancel(LPVOID)
 START_TEST(ShellExecuteEx)
 {
     RunTest(Test_InvokeIdList);
+    RunTest(Test_RunAsPlainExe);
     RunTest(Test_RunAsCancel);
 
     // FIXME: These tests are broken (silent skip for now)

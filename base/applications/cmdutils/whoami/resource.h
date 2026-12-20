@@ -37,3 +37,5 @@
 #define IDS_ERROR_NH_LIST 28
 
 #define IDS_HELP 29
+
+#define IDS_TP_UNKNOWN 30

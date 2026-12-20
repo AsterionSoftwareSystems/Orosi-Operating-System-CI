@@ -49,6 +49,9 @@ BootEnvironmentIsWinPE(
     VOID
     );
 
+static const UNICODE_STRING CdRomDeviceSddl =
+    RTL_CONSTANT_STRING(L"D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;GRGX;;;WD)(A;;GRGX;;;RC)");
+
 #ifdef ALLOC_PRAGMA
 
 #pragma alloc_text(INIT, DriverEntry)
@@ -417,6 +420,13 @@ Return Value:
         WdfDeviceInitSetExclusive(DeviceInit, FALSE);
         WdfDeviceInitSetDeviceType(DeviceInit, FILE_DEVICE_CD_ROM);
         WdfDeviceInitSetCharacteristics(DeviceInit, FILE_REMOVABLE_MEDIA, FALSE);
+
+        status = WdfDeviceInitAssignSDDLString(DeviceInit, &CdRomDeviceSddl);
+        if (!NT_SUCCESS(status))
+        {
+            goto Exit;
+        }
+
         WdfDeviceInitSetIoType(DeviceInit, WdfDeviceIoDirect);
         WdfDeviceInitSetPowerPageable(DeviceInit);
 

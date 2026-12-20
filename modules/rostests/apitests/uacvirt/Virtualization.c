@@ -1017,6 +1017,23 @@ static void RunFileRows(VUSER *U1, VUSER *U2)
     StorePath(U1, L"Program Files\\VirtT\\a.txt", Store, _countof(Store));
     ok(!Exists(Store), "store file delete: the store file is still there\n");
     CheckRealUnchanged(PROBE_REAL_DIR L"\\b.txt", "real", "store file delete");
+
+    /* store-only parent: a directory virtualized into the store has no real parent, yet a new file inside it must still redirect to the store (the rows above always pre-create the real parent, so this path was uncovered) */
+    RemoveDirectoryW(L"C:\\Program Files\\VirtSO");
+    StorePath(U1, L"Program Files\\VirtSO\\inside.txt", Store, _countof(Store));
+    DeleteFileW(Store);
+    StorePath(U1, L"Program Files\\VirtSO", Store, _countof(Store));
+    RemoveDirectoryW(Store);
+    Code = RunProbe(U1, L"uacvirt32.exe", L"fmd \"C:\\Program Files\\VirtSO\"", Out, sizeof(Out));
+    ok(Code == 0, "store-only parent: the directory create must be virtualized: %s\n", Out);
+    StorePath(U1, L"Program Files\\VirtSO", Store, _countof(Store));
+    ok(Exists(Store) && !Exists(L"C:\\Program Files\\VirtSO"),
+       "store-only parent: the directory must exist only in the store: %s\n", Out);
+    Code = RunProbe(U1, L"uacvirt32.exe", L"fw \"C:\\Program Files\\VirtSO\\inside.txt\" in", Out, sizeof(Out));
+    ok(Code == 0, "store-only parent: a file under a store-only directory must be virtualized, not fail: %s\n", Out);
+    StorePath(U1, L"Program Files\\VirtSO\\inside.txt", Store, _countof(Store));
+    ok(Exists(Store), "store-only parent: the nested file must appear in the store: %ls\n", Store);
+    ok(!Exists(L"C:\\Program Files\\VirtSO"), "store-only parent: no real directory was created\n");
 }
 
 static void RegCheckRealKey(const char *Row)

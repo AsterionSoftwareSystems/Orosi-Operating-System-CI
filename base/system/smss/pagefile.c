@@ -248,8 +248,8 @@ SmpCreatePagingFileDescriptor(IN PUNICODE_STRING PageFileToken)
     /* Capture all our data into the descriptor */
     Descriptor->Token = *PageFileToken;
     Descriptor->Name = PageFileName;
-    Descriptor->MinSize.QuadPart = MinSize * MEGABYTE;
-    Descriptor->MaxSize.QuadPart = MaxSize * MEGABYTE;
+    Descriptor->MinSize.QuadPart = (LONGLONG)MinSize * MEGABYTE;
+    Descriptor->MaxSize.QuadPart = (LONGLONG)MaxSize * MEGABYTE;
     if (SystemManaged)
         Descriptor->Flags |= SMP_PAGEFILE_SYSTEM_MANAGED;
     Descriptor->Name.Buffer[STANDARD_DRIVE_LETTER_OFFSET] =

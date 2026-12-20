@@ -51,6 +51,35 @@ static void TestAllInformationLength(HANDLE hFile, BOOLEAN Ntfs)
     ok_hex(Status, STATUS_SUCCESS);
 }
 
+static void TestAttributeTag(HANDLE hFile)
+{
+    NTSTATUS Status;
+    IO_STATUS_BLOCK IoStatusBlock;
+    FILE_BASIC_INFORMATION BasicInformation;
+    FILE_ATTRIBUTE_TAG_INFORMATION TagInformation;
+
+    Status = NtQueryInformationFile(hFile,
+                                    &IoStatusBlock,
+                                    &BasicInformation,
+                                    sizeof(BasicInformation),
+                                    FileBasicInformation);
+    ok_hex(Status, STATUS_SUCCESS);
+
+    /* Every file system answers this; luafv relies on it to decide eligibility */
+    RtlFillMemory(&TagInformation, sizeof(TagInformation), 0x55);
+    Status = NtQueryInformationFile(hFile,
+                                    &IoStatusBlock,
+                                    &TagInformation,
+                                    sizeof(TagInformation),
+                                    FileAttributeTagInformation);
+    ok_hex(Status, STATUS_SUCCESS);
+    if (!NT_SUCCESS(Status))
+        return;
+    ok_size_t(IoStatusBlock.Information, sizeof(TagInformation));
+    ok_hex(TagInformation.FileAttributes, BasicInformation.FileAttributes);
+    ok_hex(TagInformation.ReparseTag, 0);
+}
+
 static BOOLEAN IsOnNtfs(PCSTR Path)
 {
     CHAR Root[4], FileSystem[MAX_PATH];
@@ -146,6 +175,7 @@ START_TEST(NtQueryInformationFile)
     ok_hex(Status, STATUS_SUCCESS);
 
     TestAllInformationLength(hFile, IsOnNtfs(Path));
+    TestAttributeTag(hFile);
     CloseHandle(hFile);
 
     hFile = OpenFatVolumeRoot();
@@ -155,5 +185,6 @@ START_TEST(NtQueryInformationFile)
         return;
     }
     TestAllInformationLength(hFile, FALSE);
+    TestAttributeTag(hFile);
     CloseHandle(hFile);
 }

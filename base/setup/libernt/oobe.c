@@ -801,9 +801,11 @@ done:
  * the session left RID 500 alone (skip-on-upgrade, or an account that already had
  * a password), so there is nothing to undo. When it was disabled before, restore
  * that FIRST (keeping its password), and only then drop the markers, so a failed
- * restore leaves them to retry from. SetupAccountRid goes last, so the setup
- * autologon cannot fire on a later boot either way. Returns TRUE once nothing
- * is left owed, FALSE when the re-disable did not take and a retry is needed. */
+ * restore leaves them to retry from. While the restore has not taken, SetupAccountRid
+ * is kept too, so the blank-password logon guard stays up until RID 500 is actually
+ * disabled; the installed-system boot is not MiniNT, so the CD setup autologon cannot
+ * fire from it regardless. Returns TRUE once nothing is left owed, FALSE when the
+ * re-disable did not take and a retry is needed. */
 static BOOL
 RetireUpgradeSetupAccount(VOID)
 {
@@ -818,7 +820,7 @@ RetireUpgradeSetupAccount(VOID)
     NTSTATUS Status;
 
     if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"SYSTEM\\Setup", 0, KEY_QUERY_VALUE, &hKey) != ERROR_SUCCESS)
-        return;
+        return FALSE;   /* fail-closed: the caller arms a retry */
     Size = sizeof(PrevDisabled);
     if (RegQueryValueExW(hKey, L"SetupAccountPrevDisabled", NULL, &dwType,
                          (PBYTE)&PrevDisabled, &Size) != ERROR_SUCCESS || dwType != REG_DWORD)
@@ -871,12 +873,19 @@ RetireUpgradeSetupAccount(VOID)
 
     if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"SYSTEM\\Setup", 0, KEY_SET_VALUE, &hKey) == ERROR_SUCCESS)
     {
+        /* While the re-disable has not taken, keep both SetupAccountPrevDisabled (so the
+           next boot retries it) and SetupAccountRid: dropping SetupAccountRid while RID 500
+           is still enabled would lift the blank-password logon guard. The installed-system
+           boot is not MiniNT, so the CD setup autologon cannot fire from it regardless. */
         if (RestoreDone)
+        {
             RegDeleteValueW(hKey, L"SetupAccountPrevDisabled");
+            RegDeleteValueW(hKey, L"SetupAccountRid");
+        }
         RegDeleteValueW(hKey, L"OrosiUpgradeSetupSession");
-        RegDeleteValueW(hKey, L"SetupAccountRid");
         RegCloseKey(hKey);
-        DPRINT1("RetireUpgradeSetupAccount: SetupAccountRid dropped; PrevDisabled kept=%d\n", !RestoreDone);
+        DPRINT1("RetireUpgradeSetupAccount: RestoreDone=%d; SetupAccountRid %s\n",
+                RestoreDone, RestoreDone ? "dropped" : "kept for retry");
     }
 
     return RestoreDone;
@@ -1566,6 +1575,20 @@ wWinMain(
         return OOBE_SKIPPED;
     }
     FirstBootRun = EndFirstBootSetup();
+
+    /* A retirement that failed on an earlier boot owes a retry; do only that and leave,
+     * without re-running the wizard or the upgrade. This runs before the storage-expansion
+     * pass and before the automation and unattend early returns on purpose: the retry needs
+     * no network or BITS, and a retry boot that happens to carry an automation payload or an
+     * unattend file would otherwise return OOBE_SKIPPED with the rescheduled Run value already
+     * consumed and the marker untouched, stranding the setup account armed forever. The marker
+     * is the authority, so this holds however msoobe was launched. */
+    if (!ComponentsOnly && GetSetupAccountRetireRetry(NULL, 0) != 0)
+    {
+        TrySetupAccountRetire();
+        return OOBE_SKIPPED;
+    }
+
     if (!ComponentsOnly)
         DPRINT1("Disk signature check finished with exit code %lu\n", RunExpandStorage(L"/u", NULL));
     /* An automated session's tests own BITS and the network, so no component is downloaded under them */
@@ -1574,15 +1597,6 @@ wWinMain(
     if (!ComponentsOnly && IsUnattendedFirstBoot())
     {
         InstallUnattendedComponents();
-        return OOBE_SKIPPED;
-    }
-
-    /* A retirement that failed on an earlier boot owes a retry; do only that and leave,
-     * without re-running the wizard or the upgrade. The marker is the authority, so this
-     * holds even if msoobe was launched some other way than the rescheduled Run value. */
-    if (!ComponentsOnly && GetSetupAccountRetireRetry(NULL, 0) != 0)
-    {
-        TrySetupAccountRetire();
         return OOBE_SKIPPED;
     }
 

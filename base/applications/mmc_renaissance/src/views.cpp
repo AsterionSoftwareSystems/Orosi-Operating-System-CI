@@ -66,9 +66,34 @@ std::vector<NavNode> navigation(const Snapin& entry,const Target& t){
         int apps=add(Module::Events,L"Applications and Services Logs",root,L"System");
         if(t.logFile){int saved=add(Module::Events,L"Saved Logs",root,L"System");auto name=t.channel.substr(t.channel.find_last_of(L"\\/")+1);
             add(Module::Events,name,saved,t.channel);nav.back().file=true;}
-        try{size_t n=0;for(auto& c:eventChannels(t)){
+        try{ // Applications and Services Logs > Microsoft > Windows > TaskScheduler > Operational, as in Event Viewer on Windows
+            auto channels=eventChannels(t);
+            std::sort(channels.begin(),channels.end(),[](const Text& a,const Text& b){return _wcsicmp(a.c_str(),b.c_str())<0;});
+            auto path=[](const Text& c){std::vector<Text> p;auto slash=c.find(L'/');Text head=c.substr(0,slash);
+                if(!_wcsnicmp(head.c_str(),L"Microsoft-Windows-",18)&&head.size()>18){p={L"Microsoft",L"Windows",head.substr(18)};}
+                else if(!_wcsnicmp(head.c_str(),L"Microsoft-",10)&&head.size()>10){p={L"Microsoft",head.substr(10)};}
+                else p={head};
+                while(slash!=Text::npos){auto next=c.find(L'/',slash+1);p.push_back(c.substr(slash+1,next==Text::npos?Text::npos:next-slash-1));slash=next;}
+                return p;};
+            std::map<Text,int> folders;size_t n=0;
+            for(auto& c:channels){
                 if(c==L"Application"||c==L"Security"||c==L"Setup"||c==L"System"||c==L"ForwardedEvents")continue;
-                if(++n>256)break;add(Module::Events,c,apps,c);}}
+                if(++n>4096)break;
+                int parent=apps;Text key;auto parts=path(c);
+                for(size_t i=0;i<parts.size();++i){
+                    key+=L"|"+parts[i];Text lower=key;for(auto& ch:lower)ch=towlower(ch);
+                    auto found=folders.find(lower);
+                    if(found==folders.end()){
+                        bool leaf=i+1==parts.size();
+                        parent=add(Module::Events,parts[i],parent,leaf?c:Text(L"System")); // a folder shows the System log until it has a summary page
+                        folders[lower]=parent;
+                    }
+                    else{
+                        parent=found->second;
+                        if(i+1==parts.size())nav[size_t(parent)].channel=c; // a channel that is also a folder
+                    }
+                }
+            }}
         catch(const Failure&){} // the classic logs stay reachable without channel enumeration
         return nav;
     }

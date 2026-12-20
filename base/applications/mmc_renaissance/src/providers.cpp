@@ -156,7 +156,8 @@ Rows certificates(const Target& t,const Cancel& stop){ // the Windows 11 logical
         while(out.size()<limit){checkpoint(stop);crl.p=CertEnumCRLsInStore(store,crl.p);if(!crl.p)break;out.push_back(certmgr::crlRow(crl.p,s.system));}
     }return out;
 }
-Text logSize(ULONGLONG bytes){ // as Event Viewer shows it: whole KB below 1 MB, otherwise MB with two decimals
+Text logSize(ULONGLONG bytes){ // as Event Viewer shows it: "0 Bytes" for a log never written, whole KB below 1 MB, otherwise MB with two decimals
+    if(!bytes)return L"0 Bytes";
     if(bytes<1024*1024)return std::to_wstring((bytes+1023)/1024)+L" KB";
     wchar_t s[32]{};swprintf_s(s,L"%.2f MB",double(bytes)/(1024.0*1024.0));return s;}
 Text logCount(ULONGLONG n){ // thousands separators of the user's locale
@@ -193,7 +194,7 @@ Rows eventFolderRows(const Target& t,const Cancel& stop){
             Owner<EVT_HANDLE,EvtClose> log(EvtOpenLog(session,e.channel.c_str(),EvtOpenChannelPath));
             if(log.p){if(EvtGetLogInfo(log.p,EvtLogNumberOfLogRecords,sizeof(buf),v,&used))count=logCount(v->UInt64Val);
                 if(EvtGetLogInfo(log.p,EvtLogFileSize,sizeof(buf),v,&used))size=logSize(v->UInt64Val);}
-            if(count.empty())count=L"0";}
+            if(count.empty())count=L"0";if(size.empty())size=logSize(0);} // a channel with no file yet: 0 events, "0 Bytes", as Windows shows Forwarded Events
         row.cells={e.title,type,count,size};out.push_back(std::move(row));}
     return out;}
 Rows events(const Target& t,const Cancel& stop){

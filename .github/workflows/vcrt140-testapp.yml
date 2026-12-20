@@ -10,6 +10,9 @@ on:
       - 'modules/rostests/kits/vcrt140test/**'
       - '.github/workflows/vcrt140-testapp.yml'
 
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: windows-latest

@@ -1121,7 +1121,7 @@ RunSetupPackages(VOID)
     DWORD Size = 0x4000, Count;
 
     /* the list written when the image is built */
-    if (GetWindowsDirectoryW(Path, ARRAYSIZE(Path)) && SUCCEEDED(StringCchCatW(Path, ARRAYSIZE(Path), L"\Setup\Packages.lst")))
+    if (GetWindowsDirectoryW(Path, ARRAYSIZE(Path)) && SUCCEEDED(StringCchCatW(Path, ARRAYSIZE(Path), L"\\Setup\\Packages.lst")))
     {
         List = PackageReadText(Path);
         if (List)
@@ -1146,7 +1146,7 @@ RunSetupPackages(VOID)
     }
 
     /* the answer file of an unattended image: [Packages] name = directory|sha256 */
-    if (GetWindowsDirectoryW(Path, ARRAYSIZE(Path)) && SUCCEEDED(StringCchCatW(Path, ARRAYSIZE(Path), L"\unattend.inf")))
+    if (GetWindowsDirectoryW(Path, ARRAYSIZE(Path)) && SUCCEEDED(StringCchCatW(Path, ARRAYSIZE(Path), L"\\unattend.inf")))
     {
         Section = HeapAlloc(ProcessHeap, 0, Size * sizeof(WCHAR));
         if (Section)

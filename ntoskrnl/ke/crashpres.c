@@ -645,6 +645,344 @@ CrRenderNormalG1(
 }
 
 static
+VOID
+CrAppend(
+    _Inout_updates_(Cch) PWSTR Buf,
+    _In_ ULONG Cch,
+    _Inout_ PULONG Pos,
+    _In_ const WCHAR *Str)
+{
+    while (*Str && *Pos + 1 < Cch)
+        Buf[(*Pos)++] = *Str++;
+    Buf[*Pos] = UNICODE_NULL;
+}
+
+static
+VOID
+CrAppendAnsi(
+    _Inout_updates_(Cch) PWSTR Buf,
+    _In_ ULONG Cch,
+    _Inout_ PULONG Pos,
+    _In_ PCSTR Str,
+    _In_ ULONG MaxChars)
+{
+    while (MaxChars-- && *Str && *Pos + 1 < Cch)
+        Buf[(*Pos)++] = (WCHAR)(UCHAR)*Str++;
+    Buf[*Pos] = UNICODE_NULL;
+}
+
+static
+VOID
+CrAppendUInt(
+    _Inout_updates_(Cch) PWSTR Buf,
+    _In_ ULONG Cch,
+    _Inout_ PULONG Pos,
+    _In_ ULONG Value)
+{
+    if (*Pos + 1 < Cch)
+        *Pos += CrFmtUInt(&Buf[*Pos], Cch - *Pos, Value);
+}
+
+/* 0x + the native pointer width in hex digits */
+static
+VOID
+CrAppendPtr(
+    _Inout_updates_(Cch) PWSTR Buf,
+    _In_ ULONG Cch,
+    _Inout_ PULONG Pos,
+    _In_ ULONG_PTR Value)
+{
+    WCHAR h[20];
+
+#ifdef _WIN64
+    CrFmtHex(h, RTL_NUMBER_OF(h), (ULONG)(Value >> 32), 8, TRUE);
+    CrAppend(Buf, Cch, Pos, h);
+    CrFmtHex(h, RTL_NUMBER_OF(h), (ULONG)Value, 8, FALSE);
+#else
+    CrFmtHex(h, RTL_NUMBER_OF(h), (ULONG)Value, 8, TRUE);
+#endif
+    CrAppend(Buf, Cch, Pos, h);
+}
+
+/* copies a table string, replacing "%d" with Value and "%%" with "%" */
+static
+VOID
+CrAppendFmt(
+    _Inout_updates_(Cch) PWSTR Buf,
+    _In_ ULONG Cch,
+    _Inout_ PULONG Pos,
+    _In_ const WCHAR *Fmt,
+    _In_ ULONG Value)
+{
+    while (*Fmt && *Pos + 1 < Cch)
+    {
+        if (Fmt[0] == L'%' && Fmt[1] == L'd')
+        {
+            CrAppendUInt(Buf, Cch, Pos, Value);
+            Fmt += 2;
+            continue;
+        }
+        if (Fmt[0] == L'%' && Fmt[1] == L'%')
+            Fmt++;
+        Buf[(*Pos)++] = *Fmt++;
+    }
+    Buf[*Pos] = UNICODE_NULL;
+}
+
+/*
+ * Developer mode (mockups/render.py render_dev, owner reference 3): the stop code and symbolic name, then
+ * one row per fact the report holds reliably, the dump progress and the footer. Rows the report cannot
+ * fill reliably (subsystem, diagnostic context, stack hash, crash record) are left out, never invented.
+ */
+static
+VOID
+CrRenderDevG1(
+    _In_ PCKI_CRASH_REPORT Report,
+    _In_ const KI_CRASH_PROFILE *Profile,
+    _In_ PCKI_CRASH_SURFACE S,
+    _In_ const CR_RESOURCES *Res)
+{
+    const ULONG *pal = CrPalette16[CrPalSetDev];
+    ULONG lang = (Profile->Language == KiCrashLanguageSpanish) ? 1 : 0;
+    const WCHAR * const *T = CrStrings[lang];
+    CR_STYLE style;
+    CR_DUMPVIEW dv;
+    WCHAR buf[160], h[24];
+    ULONG n, i;
+
+    ULONG bg = pal[CrPalBg];
+    ULONG text = pal[CrPalText];
+    ULONG dim = pal[CrPalSecondary];
+    ULONG accent = pal[CrPalAccent];
+    ULONG track = pal[CrPalTrack];
+    ULONG rule = CrMix(bg, track, 141);
+
+    LONG W = (LONG)S->Width, H = (LONG)S->Height;
+    CR_FIX sw = CR_DIV(CR_FROM_INT(W), CR_FROM_INT(CR_REF_W));
+    CR_FIX sh = CR_DIV(CR_FROM_INT(H), CR_FROM_INT(CR_REF_H));
+    CR_FIX s = (sw < sh) ? sw : sh;
+    LONG logo = CR_SCALE(30, s), headPx = CR_SCALE(21, s), titlePx = CR_SCALE(48, s);
+    LONG rowPx = CR_SCALE(21, s), rowH = CR_SCALE(35, s), progPx = CR_SCALE(21, s);
+    LONG mx = CR_SCALE(44, s), cw = W - 2 * mx, y = CR_SCALE(20, s);
+    LONG vc, lw, bh, fy;
+
+    struct
+    {
+        CR_STR_ID Label;
+        WCHAR Value[96];
+    } rows[9];
+    ULONG nrows = 0;
+
+    CrGetStyle(CrPalSetDev, &style);
+    CrDumpView(Report, &dv);
+    CrFillRect(S, 0, 0, W, H, bg);
+
+    /* header: logo, product name, "Developer mode" on the right */
+    CrDrawLogo(S, mx, y, logo, accent, bg, FALSE);
+    CrDrawTextN(S, Res, CrFaceBrand, mx + logo + CR_SCALE(10, s), y + (logo - headPx) / 2 - 2, text,
+                style.Name, 0xFFFFFFFF, 0);
+    lw = CrTextWidthN(Res, CrFaceBody, T[CrStr_dev_tag], 0xFFFFFFFF, 0);
+    CrDrawText(S, Res, CrFaceBody, mx + cw - lw, y + (logo - headPx) / 2 - 2, dim, T[CrStr_dev_tag]);
+    y += logo + CR_SCALE(20, s);
+
+    CrDrawText(S, Res, CrFaceBrand, mx, y, text, T[CrStr_dev_head]);
+    y += headPx * 16 / 10;
+    CrFillRect(S, mx, y, cw, CR_SCALE(2, s) < 1 ? 1 : CR_SCALE(2, s), track);
+    y += CR_SCALE(12, s);
+
+    /* BUGCHECK 0x........ and the symbolic name */
+    n = 0;
+    CrAppend(buf, RTL_NUMBER_OF(buf), &n, T[CrStr_bugcheck]);
+    CrAppend(buf, RTL_NUMBER_OF(buf), &n, L" ");
+    CrFmtHex(h, RTL_NUMBER_OF(h), Report->BugCheckCode, 8, TRUE);
+    CrAppend(buf, RTL_NUMBER_OF(buf), &n, h);
+    CrDrawText(S, Res, CrFaceBody, mx, y, accent, buf);
+    y += rowPx * 14 / 10;
+    if (Report->SymbolicName && Report->SymbolicName[0])
+    {
+        CrDrawAnsi(S, Res, CrFaceTitle, mx, y, text, Report->SymbolicName, mx + cw);
+        y += titlePx * 125 / 100;
+    }
+
+    /* Architecture */
+    rows[nrows].Label = CrStr_rows_0;
+    n = 0;
+    CrAppend(rows[nrows].Value, RTL_NUMBER_OF(rows[nrows].Value), &n,
+             (Report->Architecture == IMAGE_FILE_MACHINE_AMD64) ? L"AMD64" :
+             (Report->Architecture == IMAGE_FILE_MACHINE_I386) ? L"x86" : L"-");
+    nrows++;
+
+    /* Build / LBI */
+    rows[nrows].Label = CrStr_rows_1;
+    n = 0;
+    CrAppend(rows[nrows].Value, RTL_NUMBER_OF(rows[nrows].Value), &n, OROSI_VERSION_WSTR);
+    CrAppend(rows[nrows].Value, RTL_NUMBER_OF(rows[nrows].Value), &n, L" (");
+    CrAppendUInt(rows[nrows].Value, RTL_NUMBER_OF(rows[nrows].Value), &n, Report->BuildNumber);
+    CrAppend(rows[nrows].Value, RTL_NUMBER_OF(rows[nrows].Value), &n, L")");
+    nrows++;
+
+    /* Process */
+    if (Report->ProcessName[0])
+    {
+        rows[nrows].Label = CrStr_rows_2;
+        n = 0;
+        CrAppendAnsi(rows[nrows].Value, RTL_NUMBER_OF(rows[nrows].Value), &n, Report->ProcessName,
+                     sizeof(Report->ProcessName));
+        nrows++;
+    }
+
+    /* Exception */
+    if (Report->ExceptionCode != 0)
+    {
+        rows[nrows].Label = CrStr_rows_5;
+        CrFmtHex(rows[nrows].Value, RTL_NUMBER_OF(rows[nrows].Value), (ULONG)Report->ExceptionCode, 8, TRUE);
+        nrows++;
+    }
+
+    /* Parameters */
+    rows[nrows].Label = CrStr_rows_6;
+    n = 0;
+    for (i = 0; i < 4; i++)
+    {
+        if (i)
+            CrAppend(rows[nrows].Value, RTL_NUMBER_OF(rows[nrows].Value), &n, L", ");
+        CrAppendPtr(rows[nrows].Value, RTL_NUMBER_OF(rows[nrows].Value), &n, Report->Parameters[i]);
+    }
+    nrows++;
+
+    /* Processor */
+    rows[nrows].Label = CrStr_rows_7;
+    n = 0;
+    CrAppend(rows[nrows].Value, RTL_NUMBER_OF(rows[nrows].Value), &n, L"CPU ");
+    CrAppendUInt(rows[nrows].Value, RTL_NUMBER_OF(rows[nrows].Value), &n, Report->Processor);
+    CrAppend(rows[nrows].Value, RTL_NUMBER_OF(rows[nrows].Value), &n, L"/");
+    CrAppendUInt(rows[nrows].Value, RTL_NUMBER_OF(rows[nrows].Value), &n, Report->ProcessorCount);
+    CrAppend(rows[nrows].Value, RTL_NUMBER_OF(rows[nrows].Value), &n, L", IRQL ");
+    CrAppendUInt(rows[nrows].Value, RTL_NUMBER_OF(rows[nrows].Value), &n, Report->Irql);
+    if (Report->InstructionPointer)
+    {
+        CrAppend(rows[nrows].Value, RTL_NUMBER_OF(rows[nrows].Value), &n, L", IP ");
+        CrAppendPtr(rows[nrows].Value, RTL_NUMBER_OF(rows[nrows].Value), &n, Report->InstructionPointer);
+    }
+    nrows++;
+
+    /* Module: named only when the stop attributed it */
+    rows[nrows].Label = CrStr_rows_8;
+    n = 0;
+    if (Report->ModuleConfidence == KiCrashModuleAttributed && Report->ModuleName[0])
+        CrAppendAnsi(rows[nrows].Value, RTL_NUMBER_OF(rows[nrows].Value), &n, Report->ModuleName,
+                     sizeof(Report->ModuleName));
+    else
+        CrAppend(rows[nrows].Value, RTL_NUMBER_OF(rows[nrows].Value), &n, T[CrStr_mod_none]);
+    nrows++;
+
+    /* Thread */
+    if (Report->ThreadId)
+    {
+        rows[nrows].Label = CrStr_rows_9;
+        n = 0;
+        CrAppendPtr(rows[nrows].Value, RTL_NUMBER_OF(rows[nrows].Value), &n, Report->ThreadId);
+        nrows++;
+    }
+
+    /* Incident (full ID) */
+    rows[nrows].Label = CrStr_rows_13;
+    CrFmtIncident(rows[nrows].Value, RTL_NUMBER_OF(rows[nrows].Value), KiCrashIncidentBuild(Report),
+                  Report->IncidentHash);
+    n = (ULONG)wcslen(rows[nrows].Value);
+    CrAppend(rows[nrows].Value, RTL_NUMBER_OF(rows[nrows].Value), &n, L" / ");
+    CrFmtHex(h, RTL_NUMBER_OF(h), (ULONG)(Report->IncidentHash >> 32), 8, FALSE);
+    CrAppend(rows[nrows].Value, RTL_NUMBER_OF(rows[nrows].Value), &n, h);
+    CrFmtHex(h, RTL_NUMBER_OF(h), (ULONG)Report->IncidentHash, 8, FALSE);
+    CrAppend(rows[nrows].Value, RTL_NUMBER_OF(rows[nrows].Value), &n, h);
+    nrows++;
+
+    /* label column as wide as the widest label used, at least 26% of the content width */
+    vc = mx + cw * 26 / 100;
+    for (i = 0; i < nrows; i++)
+    {
+        lw = mx + CrTextWidthN(Res, CrFaceBody, T[rows[i].Label], 0xFFFFFFFF, 0) + CR_SCALE(24, s);
+        if (lw > vc)
+            vc = lw;
+    }
+    for (i = 0; i < nrows; i++)
+    {
+        CR_FACE_ID vf = CrFaceBody;
+
+        /* a long value (the four parameters) drops to the label face before it would be clipped */
+        if (CrTextWidthN(Res, CrFaceBody, rows[i].Value, 0xFFFFFFFF, 0) > mx + cw - vc)
+            vf = CrFaceLabel;
+        CrFillRect(S, mx, y + rowH - 1, cw, 1, rule);
+        CrDrawText(S, Res, CrFaceBody, mx, y + (rowH - rowPx) / 2 - 1, dim, T[rows[i].Label]);
+        CrDrawText(S, Res, vf, vc, y + (rowH - rowPx) / 2 - 1, text, rows[i].Value);
+        y += rowH;
+    }
+
+    /* the dump as its own row: real state and real percentage only */
+    CrFillRect(S, mx, y + rowH - 1, cw, 1, rule);
+    CrDrawText(S, Res, CrFaceBody, mx, y + (rowH - rowPx) / 2 - 1, dim, T[CrStr_rows_11]);
+    n = 0;
+    if (dv.Percent < 0)
+        CrAppend(buf, RTL_NUMBER_OF(buf), &n,
+                 (Report->Dump.State == KiCrashDumpFailed) ? T[CrStr_dump_status_3] : T[CrStr_dump_status_2]);
+    else if (dv.Percent >= 100)
+        CrAppend(buf, RTL_NUMBER_OF(buf), &n, T[CrStr_dump_status_1]);
+    else
+        CrAppendFmt(buf, RTL_NUMBER_OF(buf), &n, T[CrStr_dump_status_0], (ULONG)dv.Percent);
+    CrDrawText(S, Res, CrFaceBody, vc, y + (rowH - rowPx) / 2 - 1, text, buf);
+    y += rowH + CR_SCALE(14, s);
+
+    bh = CR_SCALE(6, s);
+    if (bh < 4) bh = 4;
+    if (dv.Percent < 0)
+    {
+        ULONG li;
+        CrFillRect(S, mx, y - 2, CR_SCALE(4, s) < 1 ? 1 : CR_SCALE(4, s), progPx * 28 / 10, pal[CrPalWarning]);
+        for (li = 0; li < dv.Lines; li++)
+        {
+            CrDrawText(S, Res, CrFaceBody, mx + CR_SCALE(12, s), y, (li == 0) ? text : dim, T[dv.Line[li]]);
+            y += progPx * 14 / 10;
+        }
+    }
+    else
+    {
+        CrDrawText(S, Res, CrFaceBody, mx, y, dim, (dv.Percent >= 100) ? T[CrStr_dev_prog_done] : T[CrStr_dev_prog]);
+        n = (ULONG)CrFmtUInt(buf, RTL_NUMBER_OF(buf), (ULONG)dv.Percent);
+        buf[n] = L'%';
+        buf[n + 1] = UNICODE_NULL;
+        lw = CrTextWidthN(Res, CrFaceBrand, buf, 0xFFFFFFFF, 0);
+        CrDrawText(S, Res, CrFaceBrand, mx + cw - lw, y, text, buf);
+        y += progPx * 15 / 10;
+        CrFillRect(S, mx, y, cw, bh, track);
+        if (dv.Percent > 0)
+            CrFillRect(S, mx, y, cw * dv.Percent / 100, bh, accent);
+        y += bh;
+    }
+
+    fy = H - CR_SCALE(40, s);
+    if (fy < y + CR_SCALE(14, s))
+        fy = y + CR_SCALE(14, s);
+    CrDrawText(S, Res, CrFaceFooter, mx, fy, CrMix(dim, bg, 64), T[CrStr_dev_foot]);
+
+    if (S->Flush)
+        S->Flush(S->FlushContext, 0, 0, S->Width, S->Height);
+}
+
+static
+VOID
+CrRenderG1(
+    _In_ PCKI_CRASH_REPORT Report,
+    _In_ const KI_CRASH_PROFILE *Profile,
+    _In_ PCKI_CRASH_SURFACE S,
+    _In_ const CR_RESOURCES *Res)
+{
+    if (Profile->Mode == KiCrashModeDeveloper)
+        CrRenderDevG1(Report, Profile, S, Res);
+    else
+        CrRenderNormalG1(Report, Profile, S, Res);
+}
+
+static
 BOOLEAN
 CrValidateLinear32(
     _In_ PCKI_CRASH_SURFACE S)
@@ -692,8 +1030,8 @@ KiCrashRenderFrame(
         case KiCrashTierG1:
             if (!CrG1Usable(Res, Surface))
                 return FALSE;
-            /* TODO: developer-mode split layout (render_dev/render_dev_split); the normal layout with the dev palette is the first-pass fallback */
-            CrRenderNormalG1(Report, Profile, Surface, Res);
+            /* TODO: the connected-debugger split layout (render_dev_split) */
+            CrRenderG1(Report, Profile, Surface, Res);
             return TRUE;
 
         case KiCrashTierG1Reduced:
@@ -726,7 +1064,7 @@ KiCrashRenderProgress(
     if (Surface->Tier != KiCrashTierG1 || !CrG1Usable(Res, Surface))
         return;
     /* TODO: repaint only the progress band once its rectangle is cached from the frame layout; the full repaint is correct but does more work than needed */
-    CrRenderNormalG1(Report, Profile, Surface, Res);
+    CrRenderG1(Report, Profile, Surface, Res);
 }
 
 /* EOF */

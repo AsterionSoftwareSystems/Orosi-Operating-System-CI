@@ -408,9 +408,7 @@ static LONG WINTRUST_DefaultVerify(HWND hwnd, GUID *actionID,
         provData->psPfns->pfnFree(provData->pPDSip->pSip);
         provData->pPDSip->pSip = NULL;
     }
-    /* A failed verify keeps the state for WTD_STATEACTION_CLOSE, but not the
-       file that was opened for the caller: callers such as Firefox close the
-       state only on success, then rename or delete the file. */
+    /* Firefox closes the state only on success: do not hold its file open after a failure */
     if (err && provData->fOpenedFile &&
         data->dwUnionChoice == WTD_CHOICE_FILE && data->pFile)
     {

@@ -1775,7 +1775,8 @@ static void test_verify_failure_releases_file(void)
     ok(ret != S_OK, "a self-signed file must not verify\n");
 
     /* The state is still held, as Firefox holds it. */
-    wsprintfW(moved, L"%s.mv", path);
+    lstrcpyW(moved, path);
+    lstrcatW(moved, L".mv");
     moved_ok = MoveFileExW(path, moved, MOVEFILE_REPLACE_EXISTING);
     ok(moved_ok, "the failed verify kept the file open: MoveFileExW error %lu\n", GetLastError());
 

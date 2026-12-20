@@ -6,7 +6,8 @@ include_directories(${REACTOS_SOURCE_DIR}/sdk/include/reactos/idl ${CMAKE_CURREN
 add_rpc_files(client ${REACTOS_SOURCE_DIR}/sdk/include/reactos/idl/appinfo.idl)
 
 list(APPEND SOURCE
-    Elevation.c)
+    Elevation.c
+    ManifestLevel.c)
 
 list(APPEND PCH_SKIP_SOURCE
     testlist.c

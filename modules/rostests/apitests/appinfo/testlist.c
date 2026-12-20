@@ -9,9 +9,11 @@
 #include <apitest.h>
 
 extern void func_Elevation(void);
+extern void func_ManifestLevel(void);
 
 const struct test winetest_testlist[] =
 {
     { "Elevation", func_Elevation },
+    { "ManifestLevel", func_ManifestLevel },
     { 0, 0 }
 };

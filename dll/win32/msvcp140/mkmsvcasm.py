@@ -8,7 +8,8 @@
 # MSVC builds take them from asm. At _MSVCP_VER=140 the set differs from msvcp90's, so it is
 # generated from what the sources really define:
 #   1. compile dll/win32/msvcp90/*.c to assembly (-S) with the msvcp140 compile commands of a
-#      clang i386 tree, adding -D__ASM_USE_THISCALL_WRAPPER -U__MINGW32__, and of a clang
+#      clang i386 tree, adding -D__ASM_USE_THISCALL_WRAPPER -U__MINGW32__ -D__thiscall=__stdcall
+#      (so each function carries its real stack size), and of a clang
 #      amd64 tree as they are;
 #   2. mkmsvcasm.py <i386 .s dir> <amd64 .s dir> <dll/win32/msvcp140>
 import os
@@ -57,13 +58,22 @@ def vtables(path, prefix, word):
 
 
 def wrappers(path):
-    out, seen = [], set()
+    """(name, stack bytes) per wrapper; the size is the one of the compiled function itself.
+
+    The DEFINE_THISCALL_WRAPPER literals are not always right (STREAMOFF_BITS is never set,
+    codecvt_char16_ctor_mode says 16 for 20 bytes), and only MSVC builds use them."""
+    out, seen, real = [], set(), {}
+    for lines in read_dir(path):
+        for line in lines:
+            f = re.match(r'^_([A-Za-z0-9_]+)@(\d+):', line)  # clang appends "# @name"
+            if f:
+                real[f.group(1)] = f.group(2)
     for lines in read_dir(path):
         for line in lines:
             m = re.match(r'^___thiscall_([A-Za-z0-9_]+)@(\d+):$', line)
             if m and m.group(1) not in seen:
                 seen.add(m.group(1))
-                out.append((m.group(1), m.group(2)))
+                out.append((m.group(1), real.get(m.group(1), m.group(2))))
     return out
 
 

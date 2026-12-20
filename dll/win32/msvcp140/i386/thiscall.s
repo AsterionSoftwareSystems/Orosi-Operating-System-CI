@@ -190,9 +190,9 @@ DEFINE_THISCALL_WRAPPER basic_streambuf_char_pbase, 4
 DEFINE_THISCALL_WRAPPER basic_streambuf_char_pbump, 8
 DEFINE_THISCALL_WRAPPER basic_streambuf_char_pptr, 4
 DEFINE_THISCALL_WRAPPER basic_streambuf_char_pubimbue, 12
-DEFINE_THISCALL_WRAPPER basic_streambuf_char_seekoff, 20
-DEFINE_THISCALL_WRAPPER basic_streambuf_char_pubseekoff, 20
-DEFINE_THISCALL_WRAPPER basic_streambuf_char_pubseekoff_old, 20
+DEFINE_THISCALL_WRAPPER basic_streambuf_char_seekoff, 24
+DEFINE_THISCALL_WRAPPER basic_streambuf_char_pubseekoff, 24
+DEFINE_THISCALL_WRAPPER basic_streambuf_char_pubseekoff_old, 24
 DEFINE_THISCALL_WRAPPER basic_streambuf_char_seekpos, 36
 DEFINE_THISCALL_WRAPPER basic_streambuf_char_pubseekpos, 36
 DEFINE_THISCALL_WRAPPER basic_streambuf_char_pubseekpos_old, 36
@@ -250,9 +250,9 @@ DEFINE_THISCALL_WRAPPER basic_streambuf_wchar_pbase, 4
 DEFINE_THISCALL_WRAPPER basic_streambuf_wchar_pbump, 8
 DEFINE_THISCALL_WRAPPER basic_streambuf_wchar_pptr, 4
 DEFINE_THISCALL_WRAPPER basic_streambuf_wchar_pubimbue, 12
-DEFINE_THISCALL_WRAPPER basic_streambuf_wchar_seekoff, 20
-DEFINE_THISCALL_WRAPPER basic_streambuf_wchar_pubseekoff, 20
-DEFINE_THISCALL_WRAPPER basic_streambuf_wchar_pubseekoff_old, 20
+DEFINE_THISCALL_WRAPPER basic_streambuf_wchar_seekoff, 24
+DEFINE_THISCALL_WRAPPER basic_streambuf_wchar_pubseekoff, 24
+DEFINE_THISCALL_WRAPPER basic_streambuf_wchar_pubseekoff_old, 24
 DEFINE_THISCALL_WRAPPER basic_streambuf_wchar_seekpos, 36
 DEFINE_THISCALL_WRAPPER basic_streambuf_wchar_pubseekpos, 36
 DEFINE_THISCALL_WRAPPER basic_streambuf_wchar_pubseekpos_old, 36
@@ -294,7 +294,7 @@ DEFINE_THISCALL_WRAPPER basic_filebuf_char_overflow, 8
 DEFINE_THISCALL_WRAPPER basic_filebuf_char_pbackfail, 8
 DEFINE_THISCALL_WRAPPER basic_filebuf_char_uflow, 4
 DEFINE_THISCALL_WRAPPER basic_filebuf_char_underflow, 4
-DEFINE_THISCALL_WRAPPER basic_filebuf_char_seekoff, 20
+DEFINE_THISCALL_WRAPPER basic_filebuf_char_seekoff, 24
 DEFINE_THISCALL_WRAPPER basic_filebuf_char_seekpos, 36
 DEFINE_THISCALL_WRAPPER basic_filebuf_char_setbuf, 16
 DEFINE_THISCALL_WRAPPER basic_filebuf_char_sync, 4
@@ -327,7 +327,7 @@ DEFINE_THISCALL_WRAPPER basic_filebuf_wchar_overflow, 8
 DEFINE_THISCALL_WRAPPER basic_filebuf_wchar_pbackfail, 8
 DEFINE_THISCALL_WRAPPER basic_filebuf_wchar_uflow, 4
 DEFINE_THISCALL_WRAPPER basic_filebuf_wchar_underflow, 4
-DEFINE_THISCALL_WRAPPER basic_filebuf_wchar_seekoff, 20
+DEFINE_THISCALL_WRAPPER basic_filebuf_wchar_seekoff, 24
 DEFINE_THISCALL_WRAPPER basic_filebuf_wchar_seekpos, 36
 DEFINE_THISCALL_WRAPPER basic_filebuf_wchar_setbuf, 16
 DEFINE_THISCALL_WRAPPER basic_filebuf_short_setbuf, 16
@@ -345,7 +345,7 @@ DEFINE_THISCALL_WRAPPER basic_stringbuf_char_vector_dtor, 8
 DEFINE_THISCALL_WRAPPER basic_stringbuf_char_overflow, 8
 DEFINE_THISCALL_WRAPPER basic_stringbuf_char_pbackfail, 8
 DEFINE_THISCALL_WRAPPER basic_stringbuf_char_underflow, 4
-DEFINE_THISCALL_WRAPPER basic_stringbuf_char_seekoff, 20
+DEFINE_THISCALL_WRAPPER basic_stringbuf_char_seekoff, 24
 DEFINE_THISCALL_WRAPPER basic_stringbuf_char_seekpos, 36
 DEFINE_THISCALL_WRAPPER basic_stringbuf_char_str_set, 8
 DEFINE_THISCALL_WRAPPER basic_stringbuf_char_str_get, 8
@@ -363,7 +363,7 @@ DEFINE_THISCALL_WRAPPER basic_stringbuf_wchar_vector_dtor, 8
 DEFINE_THISCALL_WRAPPER basic_stringbuf_wchar_overflow, 8
 DEFINE_THISCALL_WRAPPER basic_stringbuf_wchar_pbackfail, 8
 DEFINE_THISCALL_WRAPPER basic_stringbuf_wchar_underflow, 4
-DEFINE_THISCALL_WRAPPER basic_stringbuf_wchar_seekoff, 20
+DEFINE_THISCALL_WRAPPER basic_stringbuf_wchar_seekoff, 24
 DEFINE_THISCALL_WRAPPER basic_stringbuf_wchar_seekpos, 36
 DEFINE_THISCALL_WRAPPER basic_stringbuf_wchar_str_set, 8
 DEFINE_THISCALL_WRAPPER basic_stringbuf_wchar_str_get, 8
@@ -464,7 +464,7 @@ DEFINE_THISCALL_WRAPPER basic_ostream_char__Osfx, 4
 DEFINE_THISCALL_WRAPPER basic_ostream_char_osfx, 4
 DEFINE_THISCALL_WRAPPER basic_ostream_char_opfx, 4
 DEFINE_THISCALL_WRAPPER basic_ostream_char_put, 8
-DEFINE_THISCALL_WRAPPER basic_ostream_char_seekp, 12
+DEFINE_THISCALL_WRAPPER basic_ostream_char_seekp, 16
 DEFINE_THISCALL_WRAPPER basic_ostream_char_seekp_fpos, 28
 DEFINE_THISCALL_WRAPPER basic_ostream_char_tellp, 8
 DEFINE_THISCALL_WRAPPER basic_ostream_char_write, 16
@@ -496,7 +496,7 @@ DEFINE_THISCALL_WRAPPER basic_ostream_wchar__Osfx, 4
 DEFINE_THISCALL_WRAPPER basic_ostream_wchar_osfx, 4
 DEFINE_THISCALL_WRAPPER basic_ostream_wchar_opfx, 4
 DEFINE_THISCALL_WRAPPER basic_ostream_wchar_put, 8
-DEFINE_THISCALL_WRAPPER basic_ostream_wchar_seekp, 12
+DEFINE_THISCALL_WRAPPER basic_ostream_wchar_seekp, 16
 DEFINE_THISCALL_WRAPPER basic_ostream_wchar_seekp_fpos, 28
 DEFINE_THISCALL_WRAPPER basic_ostream_wchar_tellp, 8
 DEFINE_THISCALL_WRAPPER basic_ostream_wchar_write, 16
@@ -555,7 +555,7 @@ DEFINE_THISCALL_WRAPPER basic_istream_char_putback, 8
 DEFINE_THISCALL_WRAPPER basic_istream_char_unget, 4
 DEFINE_THISCALL_WRAPPER basic_istream_char_sync, 4
 DEFINE_THISCALL_WRAPPER basic_istream_char_tellg, 8
-DEFINE_THISCALL_WRAPPER basic_istream_char_seekg, 12
+DEFINE_THISCALL_WRAPPER basic_istream_char_seekg, 16
 DEFINE_THISCALL_WRAPPER basic_istream_char_seekg_fpos, 28
 DEFINE_THISCALL_WRAPPER basic_istream_char_read_short, 8
 DEFINE_THISCALL_WRAPPER basic_istream_char_read_ushort, 8
@@ -606,7 +606,7 @@ DEFINE_THISCALL_WRAPPER basic_istream_wchar_putback, 8
 DEFINE_THISCALL_WRAPPER basic_istream_wchar_unget, 4
 DEFINE_THISCALL_WRAPPER basic_istream_wchar_sync, 4
 DEFINE_THISCALL_WRAPPER basic_istream_wchar_tellg, 8
-DEFINE_THISCALL_WRAPPER basic_istream_wchar_seekg, 12
+DEFINE_THISCALL_WRAPPER basic_istream_wchar_seekg, 16
 DEFINE_THISCALL_WRAPPER basic_istream_wchar_seekg_fpos, 28
 DEFINE_THISCALL_WRAPPER basic_istream_wchar_read_short, 8
 DEFINE_THISCALL_WRAPPER basic_istream_short_read_short, 8
@@ -828,7 +828,7 @@ DEFINE_THISCALL_WRAPPER strstreambuf_str, 4
 DEFINE_THISCALL_WRAPPER strstreambuf_pcount, 4
 DEFINE_THISCALL_WRAPPER strstreambuf_overflow, 8
 DEFINE_THISCALL_WRAPPER strstreambuf_pbackfail, 8
-DEFINE_THISCALL_WRAPPER strstreambuf_seekoff, 20
+DEFINE_THISCALL_WRAPPER strstreambuf_seekoff, 24
 DEFINE_THISCALL_WRAPPER strstreambuf_seekpos, 36
 DEFINE_THISCALL_WRAPPER strstreambuf_underflow, 4
 DEFINE_THISCALL_WRAPPER ostrstream_ctor, 24
@@ -1031,7 +1031,7 @@ DEFINE_THISCALL_WRAPPER codecvt_wchar_unshift, 20
 DEFINE_THISCALL_WRAPPER codecvt_wchar_do_length, 20
 DEFINE_THISCALL_WRAPPER codecvt_wchar_length, 20
 DEFINE_THISCALL_WRAPPER codecvt_char16__Init, 8
-DEFINE_THISCALL_WRAPPER codecvt_char16_ctor_mode, 16
+DEFINE_THISCALL_WRAPPER codecvt_char16_ctor_mode, 20
 DEFINE_THISCALL_WRAPPER codecvt_char16_ctor_locinfo, 12
 DEFINE_THISCALL_WRAPPER codecvt_char16_ctor_refs, 8
 DEFINE_THISCALL_WRAPPER codecvt_char16_ctor, 4

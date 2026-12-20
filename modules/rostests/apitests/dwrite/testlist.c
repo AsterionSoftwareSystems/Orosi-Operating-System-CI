@@ -1,6 +1,7 @@
 #define STANDALONE
 #include <apitest.h>
 
+extern void func_BlinkSim(void);
 extern void func_BidiLevels(void);
 extern void func_ColorGlyphRender(void);
 extern void func_EmojiFallback(void);
@@ -16,6 +17,7 @@ extern void func_TrailingWhitespace(void);
 
 const struct test winetest_testlist[] =
 {
+    { "BlinkSim", func_BlinkSim },
     { "BidiLevels", func_BidiLevels },
     { "ColorGlyphRender", func_ColorGlyphRender },
     { "EmojiFallback", func_EmojiFallback },

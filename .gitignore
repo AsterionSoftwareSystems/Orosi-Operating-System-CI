@@ -23,3 +23,7 @@ feeds.conf
 /submodules/fex-arm64ec/
 /submodules/ffmpeg/
 /submodules/mesa/
+
+# Python bytecode caches
+__pycache__/
+*.pyc

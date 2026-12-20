@@ -1215,8 +1215,8 @@ PackageRun(
     DWORD ExitCode = ERROR_GEN_FAILURE;
 
     if (!GetSystemDirectoryW(Shell, ARRAYSIZE(Shell)) ||
-        FAILED(StringCchCatW(Shell, ARRAYSIZE(Shell), L"\cmd.exe")) ||
-        FAILED(StringCchPrintfW(CommandLine, ARRAYSIZE(CommandLine), L"\"%s\" /c \"\"%s\install.cmd\"\"", Shell, Directory)))
+        FAILED(StringCchCatW(Shell, ARRAYSIZE(Shell), L"\\cmd.exe")) ||
+        FAILED(StringCchPrintfW(CommandLine, ARRAYSIZE(CommandLine), L"\"%s\" /c \"\"%s\\install.cmd\"\"", Shell, Directory)))
         return ERROR_BUFFER_OVERFLOW;
 
     /* everything the package starts belongs to one job: a timeout or the end of the run stops all of it */

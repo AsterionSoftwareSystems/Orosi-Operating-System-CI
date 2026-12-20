@@ -7492,39 +7492,126 @@ HRESULT STDMETHODCALLTYPE CDefView::GetViewModeAndIconSize(FOLDERVIEWMODE *mode,
     return S_OK;
 }
 
-static HBITMAP
-StretchIconBitmap(HBITMAP bitmap, INT srcCx, INT srcCy, INT dstCx, INT dstCy, BOOL isMask)
+/* Scale an icon to a view size that no system image list carries (60 px "Large icons" on a
+   125 % display, for instance). GDI StretchBlt leaves the alpha channel behind, so the scaled
+   image used to be stored fully transparent and the view showed labels without icons. Average
+   the source pixels in software, premultiplied, and hand the image list straight BGRA with its
+   alpha; comctl32 rebuilds the mask from that alpha. */
+static BOOL
+ReadIconPlane(HBITMAP bitmap, INT cx, INT cy, WORD bpp, BYTE **bits, INT *stride)
 {
-    HDC screen, sourceDC, destDC;
     BITMAPINFO info;
-    HBITMAP result;
-    HGDIOBJ oldSource, oldDest;
-    VOID *bits;
+    HDC dc;
+    BOOL ok;
 
-    screen = GetDC(NULL);
-    sourceDC = CreateCompatibleDC(screen);
-    destDC = CreateCompatibleDC(screen);
+    ZeroMemory(&info, sizeof(info));
+    info.bmiHeader.biSize = sizeof(info.bmiHeader);
+    info.bmiHeader.biWidth = cx;
+    info.bmiHeader.biHeight = -cy;
+    info.bmiHeader.biPlanes = 1;
+    info.bmiHeader.biBitCount = bpp;
+    info.bmiHeader.biCompression = BI_RGB;
+    *stride = ((cx * bpp + 31) / 32) * 4;
+    *bits = (BYTE *)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, (SIZE_T)(*stride) * cy);
+    if (!*bits)
+        return FALSE;
+    dc = CreateCompatibleDC(NULL);
+    if (!dc)
+    {
+        HeapFree(GetProcessHeap(), 0, *bits);
+        *bits = NULL;
+        return FALSE;
+    }
+    /* bpp 1 reads the AND mask with the two default colours; GetDIBits fills bmiColors for it */
+    ok = GetDIBits(dc, bitmap, 0, cy, *bits, &info, DIB_RGB_COLORS) == cy;
+    DeleteDC(dc);
+    if (!ok)
+    {
+        HeapFree(GetProcessHeap(), 0, *bits);
+        *bits = NULL;
+    }
+    return ok;
+}
+
+static HBITMAP
+ScaleIconWithAlpha(HBITMAP color, HBITMAP mask, INT srcCx, INT srcCy, INT dstCx, INT dstCy)
+{
+    BYTE *src = NULL, *msk = NULL, *dst;
+    INT srcStride = 0, mskStride = 0, x, y, sx, sy;
+    BOOL hasAlpha = FALSE;
+    BITMAPINFO info;
+    HBITMAP result = NULL;
+
+    if (srcCx <= 0 || srcCy <= 0 || dstCx <= 0 || dstCy <= 0)
+        return NULL;
+    if (!ReadIconPlane(color, srcCx, srcCy, 32, &src, &srcStride))
+        return NULL;
+    for (y = 0; y < srcCy && !hasAlpha; y++)
+        for (x = 0; x < srcCx; x++)
+            if (src[y * srcStride + x * 4 + 3])
+            {
+                hasAlpha = TRUE;
+                break;
+            }
+    /* An icon without an alpha channel is opaque where its AND mask is clear */
+    if (!hasAlpha)
+    {
+        if (!mask || !ReadIconPlane(mask, srcCx, srcCy, 1, &msk, &mskStride))
+        {
+            HeapFree(GetProcessHeap(), 0, src);
+            return NULL;
+        }
+        for (y = 0; y < srcCy; y++)
+            for (x = 0; x < srcCx; x++)
+                src[y * srcStride + x * 4 + 3] = (msk[y * mskStride + x / 8] & (0x80 >> (x % 8))) ? 0 : 255;
+        HeapFree(GetProcessHeap(), 0, msk);
+    }
+
     ZeroMemory(&info, sizeof(info));
     info.bmiHeader.biSize = sizeof(info.bmiHeader);
     info.bmiHeader.biWidth = dstCx;
     info.bmiHeader.biHeight = -dstCy;
     info.bmiHeader.biPlanes = 1;
-    info.bmiHeader.biBitCount = isMask ? 1 : 32;
+    info.bmiHeader.biBitCount = 32;
     info.bmiHeader.biCompression = BI_RGB;
-    result = CreateDIBSection(screen, &info, DIB_RGB_COLORS, &bits, NULL, 0);
-    if (result)
+    result = CreateDIBSection(NULL, &info, DIB_RGB_COLORS, (void **)&dst, NULL, 0);
+    if (!result)
     {
-        oldSource = SelectObject(sourceDC, bitmap);
-        oldDest = SelectObject(destDC, result);
-        SetStretchBltMode(destDC, isMask ? BLACKONWHITE : (dstCx > srcCx ? COLORONCOLOR : HALFTONE));
-        SetBrushOrgEx(destDC, 0, 0, NULL);
-        StretchBlt(destDC, 0, 0, dstCx, dstCy, sourceDC, 0, 0, srcCx, srcCy, SRCCOPY);
-        SelectObject(destDC, oldDest);
-        SelectObject(sourceDC, oldSource);
+        HeapFree(GetProcessHeap(), 0, src);
+        return NULL;
     }
-    DeleteDC(destDC);
-    DeleteDC(sourceDC);
-    ReleaseDC(NULL, screen);
+
+    for (y = 0; y < dstCy; y++)
+    {
+        INT y0 = y * srcCy / dstCy, y1 = max(y0 + 1, (y + 1) * srcCy / dstCy);
+        for (x = 0; x < dstCx; x++)
+        {
+            INT x0 = x * srcCx / dstCx, x1 = max(x0 + 1, (x + 1) * srcCx / dstCx);
+            ULONGLONG b = 0, g = 0, r = 0, a = 0, n = (ULONGLONG)(x1 - x0) * (y1 - y0);
+            BYTE *out = dst + ((SIZE_T)y * dstCx + x) * 4;
+
+            for (sy = y0; sy < y1; sy++)
+                for (sx = x0; sx < x1; sx++)
+                {
+                    const BYTE *in = src + (SIZE_T)sy * srcStride + (SIZE_T)sx * 4;
+                    b += (ULONGLONG)in[0] * in[3];
+                    g += (ULONGLONG)in[1] * in[3];
+                    r += (ULONGLONG)in[2] * in[3];
+                    a += in[3];
+                }
+            if (a)
+            {
+                out[0] = (BYTE)(b / a);
+                out[1] = (BYTE)(g / a);
+                out[2] = (BYTE)(r / a);
+                out[3] = (BYTE)(a / n);
+            }
+            else
+                out[0] = out[1] = out[2] = out[3] = 0;
+        }
+    }
+    HeapFree(GetProcessHeap(), 0, src);
+    GdiFlush();
     return result;
 }
 
@@ -7534,7 +7621,7 @@ ReplaceIconScaled(HIMAGELIST dest, INT index, HIMAGELIST srcList, HIMAGELIST fal
     INT srcCx = 0, srcCy = 0;
     HICON icon;
     ICONINFO info;
-    HBITMAP colorBitmap, maskBitmap;
+    HBITMAP colorBitmap;
     BOOL result = FALSE;
 
     ImageList_GetIconSize(srcList, &srcCx, &srcCy);
@@ -7548,16 +7635,17 @@ ReplaceIconScaled(HIMAGELIST dest, INT index, HIMAGELIST srcList, HIMAGELIST fal
         return FALSE;
     if (GetIconInfo(icon, &info))
     {
-        colorBitmap = StretchIconBitmap(info.hbmColor, srcCx, srcCy, cx, cx, FALSE);
-        maskBitmap = StretchIconBitmap(info.hbmMask, srcCx, srcCy, cx, cx, TRUE);
-        if (colorBitmap && maskBitmap)
-            result = ImageList_Replace(dest, index, colorBitmap, maskBitmap);
+        colorBitmap = info.hbmColor ? ScaleIconWithAlpha(info.hbmColor, info.hbmMask, srcCx, srcCy, cx, cx) : NULL;
         if (colorBitmap)
+        {
+            /* The mask argument only has to exist; comctl32 derives the real one from the alpha */
+            result = ImageList_Replace(dest, index, colorBitmap, info.hbmMask);
             DeleteObject(colorBitmap);
-        if (maskBitmap)
-            DeleteObject(maskBitmap);
-        DeleteObject(info.hbmColor);
-        DeleteObject(info.hbmMask);
+        }
+        if (info.hbmColor)
+            DeleteObject(info.hbmColor);
+        if (info.hbmMask)
+            DeleteObject(info.hbmMask);
     }
     DestroyIcon(icon);
     return result;

@@ -1007,6 +1007,7 @@ Components:
     }
     if (OobeInstallDrivers)
         InstallMissingDrivers(&Context->Progress);
+    RunSetupPackages();
     if (SUCCEEDED(hrCom))
         CoUninitialize();
 
@@ -1381,6 +1382,7 @@ InstallUnattendedComponents(VOID)
         if (Apps[Index].Unattended)
             InstallOobeApp(&Apps[Index], &Progress);
     }
+    RunSetupPackages();
     if (SUCCEEDED(hrCom))
         CoUninitialize();
     if (Apps)

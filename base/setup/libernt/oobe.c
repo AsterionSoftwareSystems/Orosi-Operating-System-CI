@@ -1007,7 +1007,6 @@ Components:
     }
     if (OobeInstallDrivers)
         InstallMissingDrivers(&Context->Progress);
-    RunSetupPackages();
     if (SUCCEEDED(hrCom))
         CoUninitialize();
 
@@ -1382,7 +1381,6 @@ InstallUnattendedComponents(VOID)
         if (Apps[Index].Unattended)
             InstallOobeApp(&Apps[Index], &Progress);
     }
-    RunSetupPackages();
     if (SUCCEEDED(hrCom))
         CoUninitialize();
     if (Apps)
@@ -1404,6 +1402,13 @@ wWinMain(
     ComponentsOnly = (wcsstr(lpszCmdLine, L"/components") != NULL);
     ProcessHeap = GetProcessHeap();
     SetupData.hInstance = hInst;
+
+    /* System setup runs this as SYSTEM before the first logon: the packages named when the image was built */
+    if (wcsstr(lpszCmdLine, L"/packages") != NULL)
+    {
+        RunSetupPackages();
+        return ERROR_SUCCESS;
+    }
 
     /* One first-boot wizard per session, whoever starts it */
     if (!ComponentsOnly)

@@ -1,0 +1,19 @@
+; Orosi Store catalog entry (UTF-8 here, UTF-16 in rappmgr2.cab). Downloads come from the vendor only.
+[Section]
+Name = Mozilla Firefox
+Version = 162.0.1
+License = MPL 2.0
+LicenseType = 1
+Description = Web browser by Mozilla.
+Category = 5
+URLSite = https://www.firefox.com/
+SaveAs = Firefox Setup 162.0.1.exe
+
+[Section.0a]
+Description = Navegador web de Mozilla.
+
+[Section.amd64]
+URLDownload = https://download-installer.cdn.mozilla.net/pub/firefox/releases/162.0.1/win64/en-US/Firefox%20Setup%20162.0.1.exe
+SizeBytes = 97467448
+SHA256 = bddeb1a597f3019cb8229393c81b87e9e912f1a9b1ddd2989468ba7ed46bb4a9
+SHA1 = 28c6a43fabb4f5bde56d25e23c62f1f9e3bb6541

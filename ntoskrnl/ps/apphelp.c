@@ -629,11 +629,15 @@ NTSTATUS
 ApphelpCacheRemoveEntry(
     _In_ PUNICODE_STRING ImageName)
 {
+    SHIM_CACHE_ENTRY Lookup = EMPTY_SHIM_ENTRY;
     PSHIM_CACHE_ENTRY Entry;
     NTSTATUS Status;
 
+    /* The table is keyed by entry, not by string */
+    Lookup.Persistent.ImageName = *ImageName;
+
     ApphelpCacheAcquireLock();
-    Entry = RtlLookupElementGenericTableAvl(&ApphelpShimCache, ImageName);
+    Entry = RtlLookupElementGenericTableAvl(&ApphelpShimCache, &Lookup);
     Status = ApphelpCacheRemoveEntryNolock(Entry);
     ApphelpCacheReleaseLock();
     return Status;

@@ -123,6 +123,7 @@ list(APPEND SOURCE
     interlck.c
     IoCompletion.c
     CancelIoEx.c
+    CdRomFilteredAccess.c
     IsDBCSLeadByteEx.c
     JapaneseCalendar.c
     JobObject.c

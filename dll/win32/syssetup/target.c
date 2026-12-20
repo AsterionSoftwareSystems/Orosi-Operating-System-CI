@@ -1098,6 +1098,13 @@ ScheduleFirstBootPackages(
         return ERROR_FILE_NOT_FOUND;
     }
 
+    /* only an image built with a package list gets the service */
+    if (FAILED(StringCchPrintfW(Path, ARRAYSIZE(Path), L"%s\\Setup\\Packages.lst", Settings->SystemRoot)) ||
+        GetFileAttributesW(Path) == INVALID_FILE_ATTRIBUTES)
+    {
+        return ERROR_FILE_NOT_FOUND;
+    }
+
     Error = RegCreateKeyExW(HKEY_LOCAL_MACHINE,
                             L"SYSTEM\\CurrentControlSet\\Services\\OrosiSetupPackages",
                             0,
@@ -1721,8 +1728,11 @@ ConfigureTargetSystem(
         Error = ScheduleFirstBootComponents(Settings);
         if (Error != ERROR_SUCCESS)
             DPRINT1("ScheduleFirstBootComponents() failed (Error %lu)\n", Error);
+    }
+    if (!Settings->Upgrade)
+    {
         Error = ScheduleFirstBootPackages(Settings);
-        if (Error != ERROR_SUCCESS)
+        if (Error != ERROR_SUCCESS && Error != ERROR_FILE_NOT_FOUND)
             DPRINT1("ScheduleFirstBootPackages() failed (Error %lu)\n", Error);
     }
     SetupCloseInfFile(hSysSetupInf);

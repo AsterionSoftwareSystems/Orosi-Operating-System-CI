@@ -48,6 +48,10 @@ typedef struct _SECURITY_PAGE
     HWND hBtnAdvanced;
     HWND hAceCheckList;
     HWND hPermissionsForLabel;
+    /* shown instead of the names and permissions without Read permission */
+    HWND hDeniedIcon;
+    HWND hDeniedText;
+    UINT DeniedHidden;
 
     /* Main Principals List */
     HWND hWndPrincipalsList;

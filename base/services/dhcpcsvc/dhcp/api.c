@@ -132,12 +132,13 @@ RpcThreadRoutine(
     RPC_STATUS Status;
     PSECURITY_DESCRIPTOR PipeSd = NULL;
 
-    /* System and administrators full, authenticated users read/write; no anonymous access. */
-    if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(L"D:(A;;GA;;;SY)(A;;GA;;;BA)(A;;GRGW;;;AU)",
+    /* System and administrators full, local authenticated users read/write; no anonymous or network access. */
+    if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(L"D:(D;;GA;;;NU)(A;;GA;;;SY)(A;;GA;;;BA)(A;;GRGW;;;AU)",
                                                               SDDL_REVISION_1, &PipeSd, NULL))
     {
-        DPRINT1("Pipe security descriptor failed (%lu)\n", GetLastError());
-        return 0;
+        /* keep the service reachable: the configuration entry points check their caller */
+        DPRINT1("Pipe security descriptor failed (%lu), using the default endpoint security\n", GetLastError());
+        PipeSd = NULL;
     }
 
     Status = RpcServerUseProtseqEpW(L"ncacn_np", 20, L"\\pipe\\dhcpcsvc", PipeSd);

@@ -10,6 +10,16 @@ include_directories(include ${CMAKE_CURRENT_BINARY_DIR})
 # network; the same cab published at OROSI_STORE_CATALOG_URL is what "Update database" fetches.
 set(OROSI_STORE_CATALOG_URL "https://github.com/LeewayOpenSoftware/Orosi/releases/latest/download/rappmgr2.cab"
     CACHE STRING "URL of the online Orosi Store catalog (rappmgr2.cab)")
+# Root certificates the online catalog host may chain to: SHA-256 of the DER root, lower-case hex, ';'-separated. Empty (the default:
+# the GitHub release host chains to DigiCert or Sectigo roots that rotate) means WinInet's normal chain validation and no pinning.
+set(OROSI_STORE_CATALOG_PINNED_ROOTS "" CACHE STRING "SHA-256 fingerprints of the roots pinned for the online catalog download")
+set(_catalog_pins "")
+foreach(_pin ${OROSI_STORE_CATALOG_PINNED_ROOTS})
+    string(APPEND _catalog_pins "L\"${_pin}\", ")
+endforeach()
+if(_catalog_pins)
+    add_definitions(-DUSE_CERT_PINNING)
+endif()
 configure_file(include/catalog.h.in ${CMAKE_CURRENT_BINARY_DIR}/catalog.h @ONLY)
 
 file(GLOB _catalog_entries CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/db/*.txt)
@@ -66,9 +76,6 @@ list(APPEND SOURCE
     include/winmain.h
     ${ZLIB_SOURCE}
 )
-
-add_definitions(
-    -DUSE_CERT_PINNING)
 
 file(GLOB_RECURSE rapps_rc_deps res/*.*)
 add_rc_deps(rapps.rc ${rapps_rc_deps})

@@ -8,6 +8,11 @@ network. "Update database" downloads the same kind of cabinet from the online ca
 cache variable OROSI_STORE_CATALOG_URL (default: the rappmgr2.cab asset of the latest Orosi release);
 when that download fails the bundled catalog is used again. Settings lets a user point the Store at
 another catalog URL. Adding or removing an entry needs a CMake re-configure (the file list is globbed).
+The catalog download is protected by WinInet's certificate chain validation; a build that serves the
+catalog from a host with stable roots can pin them with OROSI_STORE_CATALOG_PINNED_ROOTS (SHA-256 of
+the DER root certificates), which turns the pinned-certificate check on for that download only.
+Application downloads are verified by the SHA256 in their entry; an entry with a vendor's permanent
+"latest" link and no hash installs with nothing but the installer's own Authenticode signature.
 
 CreateCabFile.sh / .bat build the same cabinet by hand (cabman + utf16le host tools) for publishing.
 

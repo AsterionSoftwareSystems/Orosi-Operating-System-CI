@@ -1083,6 +1083,45 @@ ScheduleFirstBootComponents(
     return ERROR_SUCCESS;
 }
 
+/* The packages an image names at build time are installed by a one-shot LocalSystem service on the first boot */
+static DWORD
+ScheduleFirstBootPackages(
+    _In_ PTARGET_SETTINGS Settings)
+{
+    WCHAR Path[MAX_PATH], Command[MAX_PATH + 32];
+    HKEY hKey;
+    LONG Error;
+
+    if (FAILED(StringCchPrintfW(Path, ARRAYSIZE(Path), L"%s\\system32\\oobe\\msoobe.exe", Settings->SystemRoot)) ||
+        GetFileAttributesW(Path) == INVALID_FILE_ATTRIBUTES)
+    {
+        return ERROR_FILE_NOT_FOUND;
+    }
+
+    Error = RegCreateKeyExW(HKEY_LOCAL_MACHINE,
+                            L"SYSTEM\\CurrentControlSet\\Services\\OrosiSetupPackages",
+                            0,
+                            NULL,
+                            0,
+                            KEY_SET_VALUE,
+                            NULL,
+                            &hKey,
+                            NULL);
+    if (Error != ERROR_SUCCESS)
+        return Error;
+
+    StringCchCopyW(Command, ARRAYSIZE(Command), L"%SystemRoot%\\system32\\oobe\\msoobe.exe /service");
+    SetRegString(hKey, L"DisplayName", REG_SZ, L"Orosi Setup Packages");
+    SetRegString(hKey, L"ImagePath", REG_EXPAND_SZ, Command);
+    SetRegString(hKey, L"ObjectName", REG_SZ, L"LocalSystem");
+    SetRegDword(hKey, L"Type", SERVICE_WIN32_OWN_PROCESS);
+    SetRegDword(hKey, L"Start", SERVICE_AUTO_START);
+    SetRegDword(hKey, L"ErrorControl", SERVICE_ERROR_IGNORE);
+    RegCloseKey(hKey);
+
+    return ERROR_SUCCESS;
+}
+
 static DWORD
 EnableTargetPlugPlay(VOID)
 {
@@ -1682,6 +1721,9 @@ ConfigureTargetSystem(
         Error = ScheduleFirstBootComponents(Settings);
         if (Error != ERROR_SUCCESS)
             DPRINT1("ScheduleFirstBootComponents() failed (Error %lu)\n", Error);
+        Error = ScheduleFirstBootPackages(Settings);
+        if (Error != ERROR_SUCCESS)
+            DPRINT1("ScheduleFirstBootPackages() failed (Error %lu)\n", Error);
     }
     SetupCloseInfFile(hSysSetupInf);
     hSysSetupInf = INVALID_HANDLE_VALUE;

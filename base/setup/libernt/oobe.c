@@ -1387,6 +1387,55 @@ InstallUnattendedComponents(VOID)
         HeapFree(ProcessHeap, 0, Apps);
 }
 
+static SERVICE_STATUS_HANDLE PackageServiceHandle;
+
+static VOID
+SetPackageServiceState(
+    _In_ DWORD State)
+{
+    SERVICE_STATUS Status;
+
+    ZeroMemory(&Status, sizeof(Status));
+    Status.dwServiceType = SERVICE_WIN32_OWN_PROCESS;
+    Status.dwCurrentState = State;
+    SetServiceStatus(PackageServiceHandle, &Status);
+}
+
+static DWORD
+WINAPI
+PackageServiceControl(
+    _In_ DWORD Control,
+    _In_ DWORD EventType,
+    _In_ LPVOID EventData,
+    _In_ LPVOID Context)
+{
+    return ERROR_CALL_NOT_IMPLEMENTED;
+}
+
+/* One pass over the image's package list as LocalSystem, then the service disables itself */
+static VOID
+WINAPI
+PackageServiceMain(
+    _In_ DWORD Argc,
+    _In_ LPWSTR* Argv)
+{
+    HKEY hKey;
+    DWORD Disabled = SERVICE_DISABLED;
+
+    PackageServiceHandle = RegisterServiceCtrlHandlerExW(L"OrosiSetupPackages", PackageServiceControl, NULL);
+    if (!PackageServiceHandle)
+        return;
+    SetPackageServiceState(SERVICE_RUNNING);
+    RunSetupPackages();
+    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"SYSTEM\\CurrentControlSet\\Services\\OrosiSetupPackages",
+                      0, KEY_SET_VALUE, &hKey) == ERROR_SUCCESS)
+    {
+        RegSetValueExW(hKey, L"Start", 0, REG_DWORD, (PBYTE)&Disabled, sizeof(Disabled));
+        RegCloseKey(hKey);
+    }
+    SetPackageServiceState(SERVICE_STOPPED);
+}
+
 int WINAPI
 wWinMain(
     HINSTANCE hInst,
@@ -1403,7 +1452,19 @@ wWinMain(
     ProcessHeap = GetProcessHeap();
     SetupData.hInstance = hInst;
 
-    /* System setup runs this as SYSTEM before the first logon: the packages named when the image was built */
+    /* The first boot of an installed system starts this as a LocalSystem service */
+    if (wcsstr(lpszCmdLine, L"/service") != NULL)
+    {
+        SERVICE_TABLE_ENTRYW Table[] =
+        {
+            { (LPWSTR)L"OrosiSetupPackages", PackageServiceMain },
+            { NULL, NULL }
+        };
+
+        return StartServiceCtrlDispatcherW(Table) ? ERROR_SUCCESS : (int)GetLastError();
+    }
+
+    /* The packages named when the image was built, run by system setup of a preinstalled image */
     if (wcsstr(lpszCmdLine, L"/packages") != NULL)
     {
         RunSetupPackages();

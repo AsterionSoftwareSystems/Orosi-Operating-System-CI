@@ -1868,7 +1868,8 @@ InstallLiveCD(VOID)
     SetupCloseInfFile(hSysSetupInf);
 
     StartServiceAccountServices();
-    InstallSetupPackages();
+    if (bPreinstall)
+        InstallSetupPackages();
 
     if (bPreinstall)
     {

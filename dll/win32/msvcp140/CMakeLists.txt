@@ -44,7 +44,7 @@ add_library(msvcp140 MODULE
     ${CMAKE_CURRENT_BINARY_DIR}/msvcp140.def)
 
 set_module_type(msvcp140 win32dll ENTRYPOINT DllMain 12)
-target_link_libraries(msvcp140 wine)
+target_link_libraries(msvcp140 wine ${PSEH_LIB})
 add_importlibs(msvcp140 vcruntime140 ucrtbase kernel32 ntdll)
 add_dependencies(msvcp140 psdk)
 add_cd_file(TARGET msvcp140 DESTINATION reactos/system32 FOR all)

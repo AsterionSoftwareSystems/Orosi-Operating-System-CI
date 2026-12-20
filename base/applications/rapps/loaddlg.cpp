@@ -71,13 +71,8 @@ struct RappsCertInfo
 
 };
 
-// Allowlisted certificates from Let's encrypt.
-// Their root certificates are the ones we added here.
-// See https://letsencrypt.org/certificates/ for more details
-static const wchar_t *wszAllowedCertificates[] = {
-    L"96bcec06264976f37460779acf28c5a7cfe8a3c0aae11a8ffcee05c0bddf08c6",    // ISRG Root X1
-    L"69729b8e15a86efc177a57afb7171dfc64add28c2fca8cf1507e34453ccb1470",    // ISRG Root X2
-};
+// SHA-256 of the root certificates the online catalog host may chain to (CMake OROSI_STORE_CATALOG_PINNED_ROOTS, catalog.h)
+static const wchar_t *wszAllowedCertificates[] = { APPLICATION_DATABASE_PINNED_ROOTS };
 
 static void
 ExtractCertDetails(CLocalPtr<char> &output, PCCERT_CONTEXT cert, DWORD type)

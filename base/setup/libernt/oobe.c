@@ -1194,6 +1194,11 @@ EndFirstBootSetup(VOID)
     return Error == ERROR_SUCCESS;
 }
 
+/* lntexpandstorage /n: 0 = room to grow, 2 = nothing to grow, else an error; the page shows the error instead of vanishing */
+#define EXPAND_CHECK_NOTHING    2
+#define EXPAND_CHECK_NOT_RUN    0x80000000
+static DWORD StorageCheckExit = EXPAND_CHECK_NOTHING;
+
 static DWORD
 RunExpandStorage(
     _In_ PCWSTR Arguments)
@@ -1214,7 +1219,7 @@ RunExpandStorage(
     ZeroMemory(&StartupInfo, sizeof(StartupInfo));
     StartupInfo.cb = sizeof(StartupInfo);
     if (!CreateProcessW(Path, CommandLine, NULL, NULL, FALSE, CREATE_NO_WINDOW, NULL, NULL, &StartupInfo, &ProcessInfo))
-        return GetLastError();
+        return EXPAND_CHECK_NOT_RUN | GetLastError();
 
     WaitForSingleObject(ProcessInfo.hProcess, INFINITE);
     if (!GetExitCodeProcess(ProcessInfo.hProcess, &ExitCode))
@@ -1299,6 +1304,18 @@ StoragePageProc(
     switch (uMsg)
     {
         case WM_INITDIALOG:
+            if (StorageCheckExit != ERROR_SUCCESS)
+            {
+                /* The check failed: say so and leave the expansion for later */
+                if (StorageCheckExit & EXPAND_CHECK_NOT_RUN)
+                    LoadPrintfW(Text, ARRAYSIZE(Text), IDS_OOBE_STORAGE_CHECK_NOTRUN, StorageCheckExit & ~EXPAND_CHECK_NOT_RUN);
+                else
+                    LoadPrintfW(Text, ARRAYSIZE(Text), IDS_OOBE_STORAGE_CHECK_FAILED, StorageCheckExit);
+                SetDlgItemTextW(hwndDlg, IDC_STORAGEINFO, Text);
+                EnableWindow(GetDlgItem(hwndDlg, IDC_EXPANDNOW), FALSE);
+                CheckRadioButton(hwndDlg, IDC_EXPANDNOW, IDC_EXPANDLATER, IDC_EXPANDLATER);
+                return FALSE;
+            }
             if (GetSystemDriveSpace(&TotalMb, &FreeMb))
             {
                 LoadPrintfW(Text, ARRAYSIZE(Text), IDS_OOBE_STORAGE_INFO, TotalMb, FreeMb);
@@ -1308,7 +1325,7 @@ StoragePageProc(
             return FALSE;
 
         case SPN_SETACTIVE:
-            SetFocus(GetDlgItem(hwndDlg, IDC_EXPANDNOW));
+            SetFocus(GetDlgItem(hwndDlg, StorageCheckExit == ERROR_SUCCESS ? IDC_EXPANDNOW : IDC_EXPANDLATER));
             return TRUE;
 
         case SPN_WIZNEXT:
@@ -1459,8 +1476,9 @@ wWinMain(
 
     if (!ComponentsOnly)
     {
-        FirstPage = (RunExpandStorage(L"/n") == ERROR_SUCCESS) ? 0 : 1;
-        DPRINT1("Storage expansion %s\n", FirstPage == 0 ? "offered" : "not offered");
+        StorageCheckExit = RunExpandStorage(L"/n");
+        FirstPage = (StorageCheckExit == EXPAND_CHECK_NOTHING) ? 1 : 0;
+        DPRINT1("Storage expansion %s (lntexpandstorage /n: 0x%lx)\n", FirstPage == 0 ? "offered" : "not offered", StorageCheckExit);
         RunSetupFrame(&SetupData, &OobePages[FirstPage], ARRAYSIZE(OobePages) - FirstPage);
     }
     else if (OobeAppCount != 0)

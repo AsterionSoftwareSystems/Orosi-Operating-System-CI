@@ -108,8 +108,6 @@ _LoadPrinterSecurity(HKEY hSubKey)
     DWORD cbData = 0, dwType = 0;
     ULONG cbDefault = 0;
     PSECURITY_DESCRIPTOR pStored, pDefault = NULL, pResult;
-    SECURITY_DESCRIPTOR_CONTROL Control = 0;
-    DWORD dwRevision;
 
     if (RegQueryValueExW(hSubKey, L"Security", NULL, &dwType, NULL, &cbData) == ERROR_SUCCESS &&
         dwType == REG_BINARY && cbData >= sizeof(SECURITY_DESCRIPTOR_RELATIVE))
@@ -117,9 +115,7 @@ _LoadPrinterSecurity(HKEY hSubKey)
         pStored = DllAllocSplMem(cbData);
         if (pStored &&
             RegQueryValueExW(hSubKey, L"Security", NULL, NULL, (PBYTE)pStored, &cbData) == ERROR_SUCCESS &&
-            IsValidSecurityDescriptor(pStored) &&
-            GetSecurityDescriptorControl(pStored, &Control, &dwRevision) && (Control & SE_SELF_RELATIVE) &&
-            GetSecurityDescriptorLength(pStored) <= cbData)
+            RtlValidRelativeSecurityDescriptor(pStored, cbData, 0))
         {
             return pStored;
         }

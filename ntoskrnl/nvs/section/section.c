@@ -2215,7 +2215,7 @@ MiMapView(
     _In_ ULONG Protection,
     _In_ ULONG AllocationType)
 {
-    return MiMapViewEx(Space, Segment, BaseAddress, SectionOffset, ViewSize, Protection, AllocationType, ~0ULL, 0, TRUE);
+    return MiMapViewEx(Space, Segment, BaseAddress, SectionOffset, ViewSize, Protection, AllocationType, ~0ULL, 0, 0, TRUE);
 }
 
 static
@@ -2229,6 +2229,7 @@ MiMapViewInternal(
     _In_ ULONG Protection,
     _In_ ULONG AllocationType,
     _In_ ULONG64 HighestAddress,
+    _In_ ULONG64 LowestAddress,
     _In_ ULONG MaximumProtection,
     _In_ BOOLEAN Inherit,
     _In_ BOOLEAN CacheView)
@@ -2270,7 +2271,8 @@ MiMapViewInternal(
 
     if (AllocationType & MI_MEM_LARGE_PAGES)
     {
-        if (Segment->LargeFrames == NULL)
+        /* FIXME: a lower address bound is not honoured for large-page views */
+        if (Segment->LargeFrames == NULL || LowestAddress != 0)
             return STATUS_INVALID_PARAMETER;
         return MiMapLargeSection(Space, Segment, BaseAddress, SectionOffset, ViewSize, Protection,
                                  AllocationType, HighestAddress, MaximumProtection, Inherit);
@@ -2292,7 +2294,7 @@ MiMapViewInternal(
     if (Start == 0)
     {
         ULONG64 Vpn;
-        BOOLEAN Found = MiSpaceFindEmptyRange(Space, Pages, Space->Granularity >> PAGE_SHIFT, 0,
+        BOOLEAN Found = MiSpaceFindEmptyRange(Space, Pages, Space->Granularity >> PAGE_SHIFT, LowestAddress >> PAGE_SHIFT,
                                               HighestAddress >> PAGE_SHIFT,
                                               (BOOLEAN)((AllocationType & MI_MEM_TOP_DOWN) != 0), &Vpn);
 
@@ -2381,11 +2383,12 @@ MiMapViewEx(
     _In_ ULONG Protection,
     _In_ ULONG AllocationType,
     _In_ ULONG64 HighestAddress,
+    _In_ ULONG64 LowestAddress,
     _In_ ULONG MaximumProtection,
     _In_ BOOLEAN Inherit)
 {
     return MiMapViewInternal(Space, Segment, BaseAddress, SectionOffset, ViewSize,
-                             Protection, AllocationType, HighestAddress, MaximumProtection, Inherit, FALSE);
+                             Protection, AllocationType, HighestAddress, LowestAddress, MaximumProtection, Inherit, FALSE);
 }
 
 NTSTATUS
@@ -2396,7 +2399,7 @@ MiMapCacheView(
     _Inout_ PULONG64 ViewSize)
 {
     return MiMapViewInternal(&Segment->System->SystemSpace, Segment, BaseAddress, SectionOffset, ViewSize,
-                             MI_PROT_READWRITE, MI_MEM_RESERVE, ~0ULL, 0, FALSE, TRUE);
+                             MI_PROT_READWRITE, MI_MEM_RESERVE, ~0ULL, 0, 0, FALSE, TRUE);
 }
 
 NTSTATUS

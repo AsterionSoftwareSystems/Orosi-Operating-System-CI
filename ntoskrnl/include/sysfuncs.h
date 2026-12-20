@@ -453,6 +453,11 @@
     SVC_(AddAtomEx, 4)
     SVC_(GetNlsSectionPtr, 5)
     SVC_(InitializeNlsFiles, 3)
+#if SYSFUNCS_TARGET_ARM64
+    SVC_WRAP_(MapViewOfSectionEx, 9)
+#else
+    SVC_(MapViewOfSectionEx, 9)
+#endif
 #if defined(WOW64_I386_RUNTIME) || defined(SYSFUNCS_WOW64)
     /* User-mode WoW64 services follow the native syscall table. */
     SVC_(Wow64GetNativeSystemInformation, 4)

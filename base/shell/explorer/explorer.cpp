@@ -269,16 +269,25 @@ StartWithCommandLine(IN HINSTANCE hInstance)
     {
         /* A file on the command line is opened with its associated program, as on Windows */
         DWORD attributes = INVALID_FILE_ATTRIBUTES;
-        if ((parseResults.dwFlags & SH_EXPLORER_CMDLINE_FLAG_STRING) && !(parseResults.dwFlags & SH_EXPLORER_CMDLINE_FLAG_SELECT) &&
-            parseResults.strPath && parseResults.strPath[0])
-            attributes = GetFileAttributesW(parseResults.strPath);
+        WCHAR szFile[MAX_PATH] = L"";
+
+        if (!(parseResults.dwFlags & SH_EXPLORER_CMDLINE_FLAG_SELECT))
+        {
+            /* an existing path is parsed to an ID list, any other text stays a string */
+            if (parseResults.pidlPath)
+                SHGetPathFromIDListW(parseResults.pidlPath, szFile);
+            else if ((parseResults.dwFlags & SH_EXPLORER_CMDLINE_FLAG_STRING) && parseResults.strPath)
+                StringCchCopyW(szFile, _countof(szFile), parseResults.strPath);
+            if (szFile[0])
+                attributes = GetFileAttributesW(szFile);
+        }
 
         if (attributes != INVALID_FILE_ATTRIBUTES && !(attributes & FILE_ATTRIBUTE_DIRECTORY))
         {
             SHELLEXECUTEINFOW sei = { sizeof(sei) };
             HRESULT hrInit = CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
             sei.fMask = SEE_MASK_NOASYNC;
-            sei.lpFile = parseResults.strPath;
+            sei.lpFile = szFile;
             sei.nShow = SW_SHOWNORMAL;
             b = ShellExecuteExW(&sei);
             if (SUCCEEDED(hrInit))

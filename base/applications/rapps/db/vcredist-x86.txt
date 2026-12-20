@@ -1,0 +1,13 @@
+; Orosi Store catalog entry (UTF-8 here, UTF-16 in rappmgr2.cab). Downloads come from the vendor only.
+[Section]
+Name = Microsoft Visual C++ 2015-2022 Redistributable (x86)
+Version = 14 (latest)
+License = Microsoft Software License
+LicenseType = 2
+Description = Runtime libraries for 32-bit programs built with Visual Studio 2015 to 2022. Microsoft's permanent link always gives the latest build, so no checksum is listed.
+Category = 14
+URLSite = https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist
+URLDownload = https://aka.ms/vc14/vc_redist.x86.exe
+
+[Section.0a]
+Description = Bibliotecas de tiempo de ejecución para programas de 32 bits compilados con Visual Studio 2015 a 2022. El enlace permanente de Microsoft da siempre la última compilación, por eso no hay suma de comprobación.

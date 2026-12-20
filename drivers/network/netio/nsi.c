@@ -24,6 +24,7 @@ typedef struct _NSI_PROVIDER
     IO_CSQ Csq;
     LIST_ENTRY PendingIrps;
     KSPIN_LOCK PendingLock;
+    volatile LONG Sequence;
 } NSI_PROVIDER;
 
 static LIST_ENTRY NsiProviderList;
@@ -301,6 +302,7 @@ NsiRegisterProvider(
     KeInitializeEvent(&New->Released, NotificationEvent, FALSE);
     InitializeListHead(&New->PendingIrps);
     KeInitializeSpinLock(&New->PendingLock);
+    New->Sequence = 0;
     Status = IoCsqInitialize(&New->Csq, NsiCsqInsertIrp, NsiCsqRemoveIrp, NsiCsqPeekNextIrp,
                              NsiCsqAcquireLock, NsiCsqReleaseLock, NsiCsqCompleteCanceledIrp);
     if (!NT_SUCCESS(Status))
@@ -366,8 +368,10 @@ NsiNotifyChange(
 
     if (!NsiReferenceRegisteredProvider(Provider))
         return;
-    /* The request has no output: the completion itself is the news */
-    NsiDrainPendingIrps(Provider, NULL, STATUS_SUCCESS, 0, NsiCountPendingIrps(Provider));
+    /* The completion is the news; Information carries the table's change sequence, which starts at 1 */
+    NsiDrainPendingIrps(Provider, NULL, STATUS_SUCCESS,
+                        (ULONG_PTR)InterlockedIncrement(&Provider->Sequence),
+                        NsiCountPendingIrps(Provider));
     NsiDereferenceProvider(Provider);
 }
 

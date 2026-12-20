@@ -1241,6 +1241,20 @@ TestDeviceNotifications(
     err = ArmNotification(device, Module, NSISTORE_SCRATCH_TABLE, &ovl);
     ok_eq_ulong(err, (DWORD)ERROR_NOT_FOUND);
 
+    {
+        struct nsiproxy_request_notification in;
+        UCHAR out[16];
+        DWORD returned = 0;
+
+        memset(&in, 0, sizeof(in));
+        in.module = *Module;
+        in.table = NSISTORE_TABLE;
+        ResetEvent(ovl.hEvent);
+        ok(!DeviceIoControl(device, IOCTL_NSIPROXY_WINE_CHANGE_NOTIFICATION, &in, sizeof(in), out, sizeof(out), &returned, &ovl),
+           "notification request with an output buffer was accepted\n");
+        ok_eq_ulong(GetLastError(), (DWORD)ERROR_INVALID_PARAMETER);
+    }
+
     err = ArmNotification(device, Module, NSISTORE_TABLE, &ovl);
     ok_eq_ulong(err, (DWORD)ERROR_IO_PENDING);
     CloseHandle(device);

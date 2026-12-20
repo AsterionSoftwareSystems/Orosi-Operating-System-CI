@@ -229,11 +229,12 @@ NsiProxyGetParameter(
 static NTSTATUS
 NsiProxyChangeNotification(
     _In_ PIRP Irp,
-    _In_ ULONG InputLength)
+    _In_ ULONG InputLength,
+    _In_ ULONG OutputLength)
 {
     struct nsiproxy_request_notification In;
 
-    if (InputLength < sizeof(In))
+    if (InputLength < sizeof(In) || OutputLength != 0)
         return STATUS_INVALID_PARAMETER;
     RtlCopyMemory(&In, Irp->AssociatedIrp.SystemBuffer, sizeof(In));
     return NsiRequestChangeNotificationKm(&In.module, In.table, Irp);
@@ -264,7 +265,7 @@ NsiProxyDeviceControl(
             Status = NsiProxyGetParameter(Irp, InputLength, OutputLength, &Information);
             break;
         case IOCTL_NSIPROXY_WINE_CHANGE_NOTIFICATION:
-            Status = NsiProxyChangeNotification(Irp, InputLength);
+            Status = NsiProxyChangeNotification(Irp, InputLength, OutputLength);
             if (Status == STATUS_PENDING)
                 return Status;
             break;

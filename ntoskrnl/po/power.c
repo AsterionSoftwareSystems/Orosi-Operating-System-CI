@@ -1636,16 +1636,16 @@ NtInitiatePowerAction(IN POWER_ACTION SystemAction,
 
 #define POP_BATTERY_TAG_WAIT_MS 500
 
+/* The state of one battery class device: \Device\CompositeBattery, or a GUID_DEVICE_BATTERY interface when there is no composite
+ * battery driver. STATUS_OBJECT_NAME_NOT_FOUND = no such device; STATUS_NO_SUCH_DEVICE = the device holds no battery now. */
 static
 NTSTATUS
-PopQueryBatteryStateOnce(
-    _Out_ PSYSTEM_BATTERY_STATE BatteryState,
-    _In_ ULONG TagWait)
+PopQueryBatteryDevice(
+    _In_ PCUNICODE_STRING DeviceName,
+    _In_ ULONG TagWait,
+    _Out_ PSYSTEM_BATTERY_STATE BatteryState)
 {
-    static const UNICODE_STRING CompBattDeviceName =
-        RTL_CONSTANT_STRING(L"\\Device\\CompositeBattery");
-    OBJECT_ATTRIBUTES ObjectAttributes = RTL_CONSTANT_OBJECT_ATTRIBUTES(
-        &CompBattDeviceName, OBJ_CASE_INSENSITIVE | OBJ_KERNEL_HANDLE);
+    OBJECT_ATTRIBUTES ObjectAttributes;
     HANDLE CompBattHandle;
     IO_STATUS_BLOCK IoStatusBlock;
     BATTERY_QUERY_INFORMATION BatteryQueryInfo = {0};
@@ -1653,23 +1653,21 @@ PopQueryBatteryStateOnce(
     BATTERY_STATUS BatteryStatus;
     NTSTATUS Status;
 
-    /* Open the CompositeBattery device */
+    InitializeObjectAttributes(&ObjectAttributes,
+                               (PUNICODE_STRING)DeviceName,
+                               OBJ_CASE_INSENSITIVE | OBJ_KERNEL_HANDLE,
+                               NULL,
+                               NULL);
     Status = ZwOpenFile(&CompBattHandle,
                         GENERIC_READ | SYNCHRONIZE,
                         &ObjectAttributes,
                         &IoStatusBlock,
                         FILE_SHARE_READ | FILE_SHARE_WRITE,
                         FILE_SYNCHRONOUS_IO_NONALERT);
-    if (Status == STATUS_OBJECT_NAME_NOT_FOUND)
-    {
-        /* The composite battery driver has not started yet. */
-        RtlZeroMemory(BatteryState, sizeof(*BatteryState));
-        BatteryState->AcOnLine = TRUE;
-        return STATUS_SUCCESS;
-    }
     if (!NT_SUCCESS(Status))
     {
-        DPRINT1("Failed to open CompositeBattery device: Status: 0x%08lX\n", Status);
+        if (Status != STATUS_OBJECT_NAME_NOT_FOUND)
+            DPRINT1("Failed to open battery device %wZ: Status: 0x%08lX\n", DeviceName, Status);
         return Status;
     }
 
@@ -1686,12 +1684,7 @@ PopQueryBatteryStateOnce(
                                    &BatteryQueryInfo.BatteryTag,
                                    sizeof(BatteryQueryInfo.BatteryTag));
     if (Status == STATUS_NO_SUCH_DEVICE)
-    {
-        RtlZeroMemory(BatteryState, sizeof(*BatteryState));
-        BatteryState->AcOnLine = TRUE;
-        Status = STATUS_SUCCESS;
         goto Exit;
-    }
     if (!NT_SUCCESS(Status))
     {
         DPRINT1("Failed to query battery tag: Status: 0x%08lX\n", Status);
@@ -1773,6 +1766,76 @@ Exit:
     return Status;
 }
 
+/* Without a composite battery driver the batteries are read one by one through their GUID_DEVICE_BATTERY interfaces (the same
+ * devices the battery meter of the Power Options panel enumerates) and summed, as the composite battery would present them. */
+static
+NTSTATUS
+PopQueryBatteryInterfaces(
+    _In_ ULONG TagWait,
+    _Out_ PSYSTEM_BATTERY_STATE BatteryState)
+{
+    PWSTR SymbolicLinkList = NULL, Link;
+    SYSTEM_BATTERY_STATE One;
+    UNICODE_STRING Name;
+    ULONG Batteries = 0;
+    NTSTATUS Status;
+
+    RtlZeroMemory(BatteryState, sizeof(*BatteryState));
+    BatteryState->AcOnLine = TRUE;
+    BatteryState->EstimatedTime = MAXULONG;
+
+    Status = IoGetDeviceInterfaces(&GUID_DEVICE_BATTERY, NULL, 0, &SymbolicLinkList);
+    if (!NT_SUCCESS(Status) || !SymbolicLinkList)
+        return STATUS_SUCCESS;
+
+    for (Link = SymbolicLinkList; *Link; Link += wcslen(Link) + 1)
+    {
+        RtlInitUnicodeString(&Name, Link);
+        Status = PopQueryBatteryDevice(&Name, TagWait, &One);
+        if (!NT_SUCCESS(Status) || !One.BatteryPresent)
+            continue;
+
+        if (Batteries++ == 0)
+        {
+            BatteryState->AcOnLine = FALSE;
+            BatteryState->Tag = One.Tag;
+        }
+        BatteryState->BatteryPresent = TRUE;
+        BatteryState->AcOnLine |= One.AcOnLine;
+        BatteryState->Charging |= One.Charging;
+        BatteryState->Discharging |= One.Discharging;
+        BatteryState->MaxCapacity += One.MaxCapacity;
+        BatteryState->RemainingCapacity += One.RemainingCapacity;
+        BatteryState->Rate += One.Rate;
+        BatteryState->DefaultAlert1 += One.DefaultAlert1;
+        BatteryState->DefaultAlert2 += One.DefaultAlert2;
+    }
+    ExFreePool(SymbolicLinkList);
+
+    if (BatteryState->Discharging && BatteryState->Rate < 0)
+        BatteryState->EstimatedTime = (ULONG)((3600ULL * BatteryState->RemainingCapacity) / (ULONG)(-BatteryState->Rate));
+    return STATUS_SUCCESS;
+}
+
+static
+NTSTATUS
+PopQueryBatteryStateOnce(
+    _Out_ PSYSTEM_BATTERY_STATE BatteryState,
+    _In_ ULONG TagWait)
+{
+    static const UNICODE_STRING CompBattDeviceName =
+        RTL_CONSTANT_STRING(L"\\Device\\CompositeBattery");
+    NTSTATUS Status;
+
+    Status = PopQueryBatteryDevice(&CompBattDeviceName, TagWait, BatteryState);
+    if (Status == STATUS_OBJECT_NAME_NOT_FOUND)
+    {
+        /* No composite battery driver: ask the battery devices themselves */
+        return PopQueryBatteryInterfaces(TagWait, BatteryState);
+    }
+    return Status;
+}
+
 static
 NTSTATUS
 PopQueryBatteryState(
@@ -1785,6 +1848,13 @@ PopQueryBatteryState(
     /* A battery change killed the tag between the queries: the new one arrives once the battery reports in. */
     if (Status == STATUS_NO_SUCH_DEVICE)
         Status = PopQueryBatteryStateOnce(BatteryState, POP_BATTERY_TAG_WAIT_MS);
+    if (Status == STATUS_NO_SUCH_DEVICE)
+    {
+        /* The composite battery holds no battery now */
+        RtlZeroMemory(BatteryState, sizeof(*BatteryState));
+        BatteryState->AcOnLine = TRUE;
+        Status = STATUS_SUCCESS;
+    }
     return Status;
 }
 

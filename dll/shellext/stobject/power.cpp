@@ -125,11 +125,19 @@ static HICON DynamicLoadIcon(HINSTANCE hinst)
 
             if (uiHour != 0)
             {
-                g_strTooltip.Format(IDS_PWR_HOURS_REMAINING, uiHour, uiMin, PowerStatus.BatteryLifePercent);
+                WCHAR szFormat[256];
+                LoadStringW(hinst, IDS_PWR_HOURS_REMAINING, szFormat, _countof(szFormat));
+                WCHAR szBuffer[256];
+                FormatMessageW(FORMAT_MESSAGE_FROM_STRING, szFormat, 0, 0, szBuffer, _countof(szBuffer), uiHour, uiMin, PowerStatus.BatteryLifePercent);
+                g_strTooltip = szBuffer;
             }
             else
             {
-                g_strTooltip.Format(IDS_PWR_MINUTES_REMAINING, uiMin, PowerStatus.BatteryLifePercent);
+                WCHAR szFormat[256];
+                LoadStringW(hinst, IDS_PWR_MINUTES_REMAINING, szFormat, _countof(szFormat));
+                WCHAR szBuffer[256];
+                FormatMessageW(FORMAT_MESSAGE_FROM_STRING, szFormat, 0, 0, szBuffer, _countof(szBuffer), uiMin, PowerStatus.BatteryLifePercent);
+                g_strTooltip = szBuffer;
             }
         }
         else

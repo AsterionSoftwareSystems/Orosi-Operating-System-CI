@@ -3,6 +3,20 @@
 
 #include <ndk/umtypes.h>
 
+#pragma pack(push, 2)
+typedef struct
+{
+    WORD idReserved, idType, idCount;
+    struct
+    {
+        BYTE bWidth, bHeight, bColorCount, bReserved;
+        WORD wPlanes, wBitCount;
+        DWORD dwBytesInRes;
+        WORD nID;
+    } idEntries[4];
+} SYNTH_ICONDIR;
+#pragma pack(pop)
+
 START_TEST(LookupIconIdFromDirectoryEx)
 {
     HRSRC hResource;
@@ -126,6 +140,84 @@ START_TEST(LookupIconIdFromDirectoryEx)
     ok(ChangeDisplaySettingsExW(NULL, &dm, NULL, 0, NULL) == DISP_CHANGE_SUCCESSFUL, "\n");
 
     FreeResource(hMem);
+
+    /* Synthetic directories: what Windows 11 26100 returns on a 32 bpp display.
+     * Size decides first (plain distance, a bigger image is not preferred), the
+     * colour depth only breaks ties, and an equal-depth tie goes to the bigger
+     * image. Entries are listed as width@bpp; ids are 100 + the entry index. */
+    if (dwOrigBpp == 32)
+    {
+        typedef struct { int w, bpp; } SYNTH_ENTRY;
+        static const SYNTH_ENTRY eA[] = {{48,4},{48,8},{32,32},{16,32}};
+        static const SYNTH_ENTRY eB[] = {{48,8},{32,32}};
+        static const SYNTH_ENTRY eC[] = {{48,32},{32,32},{16,32}};
+        static const SYNTH_ENTRY eD[] = {{256,32},{48,32},{32,32},{16,32}};
+        static const SYNTH_ENTRY eE[] = {{48,8},{32,8},{16,8}};
+        static const SYNTH_ENTRY eF[] = {{32,32},{16,32}};
+        static const SYNTH_ENTRY eG[] = {{64,32},{32,32}};
+        static const SYNTH_ENTRY eH[] = {{16,32},{48,32}};
+        static const SYNTH_ENTRY eI[] = {{24,32},{48,32}};
+        static const SYNTH_ENTRY eJ[] = {{48,4},{48,8},{48,32},{32,32}};
+        static const SYNTH_ENTRY eK[] = {{48,24},{32,32}};
+        static const SYNTH_ENTRY eL[] = {{32,32},{32,8},{16,32}};
+        static const SYNTH_ENTRY eM[] = {{40,32},{48,32},{32,32}};
+        static const SYNTH_ENTRY eN[] = {{20,32},{16,32}};
+        static const SYNTH_ENTRY eO[] = {{48,8},{32,32},{16,32}};
+        static const SYNTH_ENTRY eP[] = {{48,8},{32,8},{16,32}};
+        static const SYNTH_ENTRY eQ[] = {{32,4},{16,32}};
+        static const struct
+        {
+            const SYNTH_ENTRY *e;
+            int n;
+            int want;
+            int expected;   /* entry index */
+        } Synth[] =
+        {
+            { eA, 4, 40, 2 }, { eA, 4, 20, 3 },
+            { eB, 2, 40, 1 }, { eB, 2, 46, 0 }, { eB, 2, 34, 1 }, { eB, 2, 48, 0 },
+            { eC, 3, 40, 0 }, { eC, 3, 36, 1 }, { eC, 3, 44, 0 },
+            { eD, 4, 60, 1 }, { eD, 4, 40, 1 },
+            { eE, 3, 40, 0 },
+            { eF, 2, 40, 0 }, { eF, 2, 20, 1 },
+            { eG, 2, 40, 1 }, { eG, 2, 48, 0 },
+            { eH, 2, 32, 1 },
+            { eI, 2, 32, 0 },
+            { eJ, 4, 40, 2 },
+            { eK, 2, 40, 1 },
+            { eL, 3, 24, 0 },
+            { eM, 3, 44, 1 },
+            { eN, 2, 18, 0 },
+            { eO, 3, 128, 0 },
+            { eP, 3, 40, 0 },
+            { eQ, 2, 32, 0 }, { eQ, 2, 24, 1 },
+        };
+        SYNTH_ICONDIR dir;
+        UINT j;
+
+        for (i = 0; i < ARRAYSIZE(Synth); i++)
+        {
+            ZeroMemory(&dir, sizeof(dir));
+            dir.idType = 1;
+            dir.idCount = Synth[i].n;
+            for (j = 0; j < (UINT)Synth[i].n; j++)
+            {
+                dir.idEntries[j].bWidth = Synth[i].e[j].w == 256 ? 0 : Synth[i].e[j].w;
+                dir.idEntries[j].bHeight = dir.idEntries[j].bWidth;
+                dir.idEntries[j].bColorCount = Synth[i].e[j].bpp < 8 ? (1 << Synth[i].e[j].bpp) : 0;
+                dir.idEntries[j].wPlanes = 1;
+                dir.idEntries[j].wBitCount = Synth[i].e[j].bpp;
+                dir.idEntries[j].dwBytesInRes = 40 + Synth[i].e[j].w * Synth[i].e[j].w * Synth[i].e[j].bpp / 8;
+                dir.idEntries[j].nID = 100 + j;
+            }
+            wResId = LookupIconIdFromDirectoryEx((PBYTE)&dir, TRUE, Synth[i].want, Synth[i].want, 0);
+            ok(wResId == 100 + Synth[i].expected, "Synth %u (want %d): got %d, expected %dpx@%dbpp\n",
+               i, Synth[i].want, wResId, Synth[i].e[Synth[i].expected].w, Synth[i].e[Synth[i].expected].bpp);
+        }
+    }
+    else
+    {
+        skip("Synthetic directory rows need a 32 bpp display (have %lu).\n", dwOrigBpp);
+    }
 
     /* Test invalid directory */
     StartSeh()

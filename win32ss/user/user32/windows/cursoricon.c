@@ -3146,7 +3146,13 @@ int WINAPI LookupIconIdFromDirectoryEx(
         if(!cyDesired)
             cyDesired = Flags & LR_DEFAULTSIZE ? GetSystemMetrics(fIcon ? SM_CYICON : SM_CYCURSOR) : 256;
 
-        /* Find the best match for the desired size */
+        /* Windows picks by size first: the entries whose size is closest to the
+         * request (plain distance, bigger is not better) are the candidates.
+         * Among them the colour depth decides: the display depth, else the
+         * highest depth below it, else the lowest above it; a remaining tie
+         * goes to the bigger image. A bigger image never beats a closer one,
+         * and depth only breaks ties, which is what Windows 11 does for every
+         * mix of 4/8/24/32-bit entries probed on 26100. */
         for(i = 0; i < dir->idCount; i++)
         {
             entry = &dir->idEntries[i];
@@ -3156,105 +3162,72 @@ int WINAPI LookupIconIdFromDirectoryEx(
             /* 0 represents 256 */
             if(!width) width = 256;
             if(!height) height = 256;
-            /* Calculate the "score" (lower is better) */
-            score = 2*(abs(width - cxDesired) + abs(height - cyDesired));
-            if( score > bestScore)
-                continue;
-            /* Bigger than requested lowers the score */
-            if(width > cxDesired)
-                score -= width - cxDesired;
-            if(height > cyDesired)
-                score -= height - cyDesired;
-            if(score > bestScore)
-                continue;
-            if(score == bestScore)
+            score = abs(width - cxDesired) + abs(height - cyDesired);
+            if(score < bestScore)
             {
+                bestScore = score;
+                numMatch = 1;
+                BitCount = entry->wBitCount;
+            }
+            else if(score == bestScore)
+            {
+                numMatch++;
                 if(entry->wBitCount > BitCount)
                     BitCount = entry->wBitCount;
-                numMatch++;
-                continue;
             }
-            iIndex = i;
-            numMatch = 1;
-            bestScore = score;
-            BitCount = entry->wBitCount;
         }
 
-        if(numMatch == 1)
-        {
-            /* Only one entry fits the asked dimensions */
-            _SEH2_YIELD(return dir->idEntries[iIndex].wResId);
-        }
+        if(numMatch == 0)
+            _SEH2_YIELD(return 0);
 
-        /* Avoid paletted icons on non-paletted device */
+        /* Avoid paletted icons on non-paletted devices when a deeper candidate exists */
         if (bppDesired > 8 && BitCount > 8)
             notPaletted = TRUE;
 
-        BitCount = 0;
-        iIndex = -1;
-        /* Now find the entry with the best depth */
-        for(i = 0; i < dir->idCount; i++)
+        /* Rank the candidates: 3 = display depth, 2 = below it, 1 = above it. */
         {
-            entry = &dir->idEntries[i];
-            width = fIcon ? entry->ResInfo.icon.bWidth : entry->ResInfo.cursor.wWidth;
-            height = fIcon ? entry->ResInfo.icon.bHeight : entry->ResInfo.cursor.wHeight/2;
-            /* 0 represents 256 */
-            if(!width) width = 256;
-            if(!height) height = 256;
-            /* Check if this is the best match we had */
-            score = 2*(abs(width - cxDesired) + abs(height - cyDesired));
-            if(width > cxDesired)
-                score -= width - cxDesired;
-            if(height > cyDesired)
-                score -= height - cyDesired;
-            if(score != bestScore)
-                continue;
-            /* Exact match? */
-            if(entry->wBitCount == bppDesired)
-                _SEH2_YIELD(return entry->wResId);
-            /* We take the highest possible but smaller  than the display depth */
-            if((entry->wBitCount > BitCount) && (entry->wBitCount < bppDesired))
+            INT bestRank = 0, bestArea = -1;
+            WORD bestBpp = 0;
+
+            for(i = 0; i < dir->idCount; i++)
             {
-                /* Avoid paletted icons on non paletted devices */
-                if ((entry->wBitCount <= 8) && notPaletted)
+                INT rank, area;
+
+                entry = &dir->idEntries[i];
+                width = fIcon ? entry->ResInfo.icon.bWidth : entry->ResInfo.cursor.wWidth;
+                height = fIcon ? entry->ResInfo.icon.bHeight : entry->ResInfo.cursor.wHeight/2;
+                if(!width) width = 256;
+                if(!height) height = 256;
+                score = abs(width - cxDesired) + abs(height - cyDesired);
+                if(score != bestScore)
                     continue;
-                iIndex = i;
-                BitCount = entry->wBitCount;
+
+                if(entry->wBitCount == bppDesired)
+                    rank = 3;
+                else if(entry->wBitCount < bppDesired)
+                {
+                    if((entry->wBitCount <= 8) && notPaletted)
+                        continue;
+                    rank = 2;
+                }
+                else
+                    rank = 1;
+
+                area = width * height;
+                if(rank > bestRank ||
+                   (rank == bestRank && rank == 2 && entry->wBitCount > bestBpp) ||
+                   (rank == bestRank && rank == 1 && entry->wBitCount < bestBpp) ||
+                   (rank == bestRank && entry->wBitCount == bestBpp && area > bestArea))
+                {
+                    bestRank = rank;
+                    bestBpp = entry->wBitCount;
+                    bestArea = area;
+                    iIndex = i;
+                }
             }
         }
 
         if(iIndex >= 0)
-            _SEH2_YIELD(return dir->idEntries[iIndex].wResId);
-
-        /* No inferior or equal depth available. Get the smallest bigger one */
-        BitCount = 0xFFFF;
-        iIndex = -1;
-        for(i = 0; i < dir->idCount; i++)
-        {
-            entry = &dir->idEntries[i];
-            width = fIcon ? entry->ResInfo.icon.bWidth : entry->ResInfo.cursor.wWidth;
-            height = fIcon ? entry->ResInfo.icon.bHeight : entry->ResInfo.cursor.wHeight/2;
-            /* 0 represents 256 */
-            if(!width) width = 256;
-            if(!height) height = 256;
-            /* Check if this is the best match we had */
-            score = 2*(abs(width - cxDesired) + abs(height - cyDesired));
-            if(width > cxDesired)
-                score -= width - cxDesired;
-            if(height > cyDesired)
-                score -= height - cyDesired;
-            if(score != bestScore)
-                continue;
-            /* Check the bit depth */
-            if(entry->wBitCount < BitCount)
-            {
-                if((entry->wBitCount <= 8) && notPaletted)
-                    continue;
-                iIndex = i;
-                BitCount = entry->wBitCount;
-            }
-        }
-        if (iIndex >= 0)
             _SEH2_YIELD(return dir->idEntries[iIndex].wResId);
     }
     _SEH2_EXCEPT(EXCEPTION_EXECUTE_HANDLER)

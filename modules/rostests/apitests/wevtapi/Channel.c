@@ -220,6 +220,7 @@ static void test_enum(void)
 {
     WCHAR name[256], prev[256] = L"";
     BOOL channel = FALSE, application = FALSE, system = FALSE, security = FALSE, hostile = FALSE, sorted = TRUE;
+    BOOL parameters = FALSE;
     EVT_HANDLE chenum;
     DWORD used;
 
@@ -235,13 +236,20 @@ static void test_enum(void)
         if (!lstrcmpiW(name, L"System")) system = TRUE;
         if (!lstrcmpiW(name, L"Security")) security = TRUE;
         if (!lstrcmpiW(name, HOSTILE2)) hostile = TRUE;
+        if (!lstrcmpiW(name, L"Parameters")) parameters = TRUE;
     }
     ok(GetLastError() == ERROR_NO_MORE_ITEMS, "enum ended with %lu\n", GetLastError());
     ok(channel && application && system && security, "listed: channel %d application %d system %d security %d\n",
        channel, application, system, security);
     ok(hostile, "a rejected channel name stays enumerated\n");
     ok(sorted, "channel names are not sorted and unique\n");
+    ok(!parameters, "the EventLog service's Parameters key is listed as a channel\n");
     EvtClose(chenum);
+    SetLastError(0xdeadbeef);
+    chenum = EvtOpenChannelConfig(NULL, L"Parameters", 0);
+    ok(chenum == NULL && GetLastError() == ERROR_EVT_CHANNEL_NOT_FOUND,
+       "Parameters: handle %p, error %lu\n", chenum, GetLastError());
+    if (chenum) EvtClose(chenum);
 }
 
 static void test_config(void)

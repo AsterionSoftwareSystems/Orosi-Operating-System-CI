@@ -267,7 +267,7 @@ ShutdownHandlerRoutine(DWORD dwCtrlType)
         DPRINT("Shutdown event received\n");
         ScmShutdown = TRUE;
 
-        if (dwCtrlType & CTRL_SHUTDOWN_EVENT)
+        if (dwCtrlType == CTRL_SHUTDOWN_EVENT)
             ScmLogKernelGeneral(EVENT_OS_SHUTTING_DOWN);
 
         ScmPreshutdownServices();

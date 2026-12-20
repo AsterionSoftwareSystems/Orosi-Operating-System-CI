@@ -1067,56 +1067,105 @@ PackageRun(
     return ExitCode;
 }
 
+static VOID
+PackageInstallEntry(
+    _In_ PCWSTR Name,
+    _In_ PCWSTR Directory,
+    _In_ PCWSTR Hash)
+{
+    DWORD Result;
+
+    if (!PackageNameOk(Name) || !PackageDirectoryOk(Directory) || wcslen(Hash) != 64)
+    {
+        PackageLog(Name, L"entry refused (name, directory or hash not acceptable)", 0);
+        return;
+    }
+    if (PackageRecorded(Name))
+    {
+        PackageLog(Name, L"already installed", 0);
+        return;
+    }
+    if (!PackageVerify(Name, Directory, Hash))
+    {
+        PackageLog(Name, L"not installed: verification failed", 0);
+        return;
+    }
+    Result = PackageRun(Directory);
+    PackageLog(Name, L"install.cmd finished with", Result);
+    if (Result == ERROR_SUCCESS)
+        PackageRecord(Name);
+}
+
+/* "directory|sha256" or, in Packages.lst, "name|directory|sha256" */
+static BOOL
+PackageSplit(
+    _Inout_ PWSTR Text,
+    _Outptr_ PWSTR *Directory,
+    _Outptr_ PWSTR *Hash)
+{
+    PWSTR Bar = wcschr(Text, L'|');
+
+    if (!Bar)
+        return FALSE;
+    *Bar++ = UNICODE_NULL;
+    *Directory = PackageTrim(Text);
+    *Hash = PackageTrim(Bar);
+    return TRUE;
+}
+
 VOID
 RunSetupPackages(VOID)
 {
     WCHAR Path[MAX_PATH];
-    PWSTR List, Cursor, Line;
+    PWSTR List, Cursor, Line, Section;
+    DWORD Size = 0x4000, Count;
 
-    if (!GetWindowsDirectoryW(Path, ARRAYSIZE(Path)) ||
-        FAILED(StringCchCatW(Path, ARRAYSIZE(Path), L"\\Setup\\Packages.lst")))
-        return;
-    List = PackageReadText(Path);
-    if (!List)
-        return;
-
-    Cursor = List;
-    while ((Line = PackageNextLine(&Cursor)) != NULL)
+    /* the list written when the image is built */
+    if (GetWindowsDirectoryW(Path, ARRAYSIZE(Path)) && SUCCEEDED(StringCchCatW(Path, ARRAYSIZE(Path), L"\Setup\Packages.lst")))
     {
-        PWSTR Name = PackageTrim(Line), Directory, Hash;
-        DWORD Result;
+        List = PackageReadText(Path);
+        if (List)
+        {
+            Cursor = List;
+            while ((Line = PackageNextLine(&Cursor)) != NULL)
+            {
+                PWSTR Name = PackageTrim(Line), Directory, Hash, Rest;
 
-        if (!*Name || *Name == L'#')
-            continue;
-        Directory = wcschr(Name, L'|');
-        Hash = Directory ? wcschr(Directory + 1, L'|') : NULL;
-        if (!Directory || !Hash)
-            continue;
-        *Directory++ = UNICODE_NULL;
-        *Hash++ = UNICODE_NULL;
-        Name = PackageTrim(Name);
-        Directory = PackageTrim(Directory);
-        Hash = PackageTrim(Hash);
-
-        if (!PackageNameOk(Name) || !PackageDirectoryOk(Directory) || wcslen(Hash) != 64)
-        {
-            PackageLog(Name, L"entry refused (name, directory or hash not acceptable)", 0);
-            continue;
+                if (!*Name || *Name == L'#')
+                    continue;
+                Rest = wcschr(Name, L'|');
+                if (!Rest)
+                    continue;
+                *Rest++ = UNICODE_NULL;
+                Name = PackageTrim(Name);
+                if (PackageSplit(Rest, &Directory, &Hash))
+                    PackageInstallEntry(Name, Directory, Hash);
+            }
+            HeapFree(ProcessHeap, 0, List);
         }
-        if (PackageRecorded(Name))
-        {
-            PackageLog(Name, L"already installed", 0);
-            continue;
-        }
-        if (!PackageVerify(Name, Directory, Hash))
-        {
-            PackageLog(Name, L"not installed: verification failed", 0);
-            continue;
-        }
-        Result = PackageRun(Directory);
-        PackageLog(Name, L"install.cmd finished with", Result);
-        if (Result == ERROR_SUCCESS)
-            PackageRecord(Name);
     }
-    HeapFree(ProcessHeap, 0, List);
+
+    /* the answer file of an unattended image: [Packages] name = directory|sha256 */
+    if (GetWindowsDirectoryW(Path, ARRAYSIZE(Path)) && SUCCEEDED(StringCchCatW(Path, ARRAYSIZE(Path), L"\unattend.inf")))
+    {
+        Section = HeapAlloc(ProcessHeap, 0, Size * sizeof(WCHAR));
+        if (Section)
+        {
+            Count = GetPrivateProfileSectionW(L"Packages", Section, Size, Path);
+            if (Count != 0 && Count < Size - 2)
+            {
+                for (Line = Section; *Line; Line += wcslen(Line) + 1)
+                {
+                    PWSTR Equals = wcschr(Line, L'='), Directory, Hash;
+
+                    if (!Equals)
+                        continue;
+                    *Equals++ = UNICODE_NULL;
+                    if (PackageSplit(Equals, &Directory, &Hash))
+                        PackageInstallEntry(PackageTrim(Line), Directory, Hash);
+                }
+            }
+            HeapFree(ProcessHeap, 0, Section);
+        }
+    }
 }

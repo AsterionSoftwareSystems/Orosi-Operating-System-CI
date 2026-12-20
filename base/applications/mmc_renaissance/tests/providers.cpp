@@ -370,6 +370,15 @@ int wmain(int argc,wchar_t** argv){
             CoUninitialize();return 0;
         }
         if(catalog().size()!=14||!validMachine(L"lab-01.example.test")||validMachine(L"-bad")||validMachine(L"host/path")||quote(L"a b\\")!=L"\"a b\\\\\"")return 2;
+        { // Event Viewer folder pages: the channel -> folder mapping and the summary rows (Name, Type, Number of Events, Size)
+            if(eventChannelPath(L"Microsoft-Windows-TaskScheduler/Operational")!=std::vector<Text>{L"Microsoft",L"Windows",L"TaskScheduler",L"Operational"}||
+               eventChannelPath(L"Microsoft-Office/Alerts")!=std::vector<Text>{L"Microsoft",L"Office",L"Alerts"}||eventChannelPath(L"OpenSSH/Admin")!=std::vector<Text>{L"OpenSSH",L"Admin"}||
+               eventChannelPath(L"Plain")!=std::vector<Text>{L"Plain"})return 19;
+            Target folder;folder.channel=L"@folder|Windows Logs";auto logs=inspect(Module::Events,folder,[]{return false;});
+            if(logs.size()!=5||logs[0].cells.size()!=4||logs[0].cells[0]!=L"Application"||logs[0].type!=L"Event log"||logs[0].value!=L"Application"||logs[0].cells[2].empty())return 19;
+            folder.channel=L"@folder";auto apps=inspect(Module::Events,folder,[]{return false;});std::wcout<<L"Applications and Services Logs : "<<apps.size()<<L" rows\n";
+            for(auto& r:apps)if(r.cells.size()!=4||(r.type!=L"Event log"&&r.type!=L"Folder")||r.cells[0].empty()||r.value==L"System"||r.value==L"Application")return 19;
+        }
         std::set<Module> ids;int actual=0;
         for(auto& s:catalog()){
             if(lookup(s.key)!=&s||!ids.insert(s.id).second)return 3;

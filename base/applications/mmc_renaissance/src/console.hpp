@@ -97,6 +97,8 @@ std::vector<NavNode> navigation(const Snapin& entry,const Target&);
 Text eventGeneral(const Target&,const Row&);
 Text localTime(const FILETIME& utc);
 std::vector<Text> eventChannels(const Target&);
+std::vector<Text> eventChannelPath(const Text& channel); // views.cpp: the Applications and Services Logs folders above a channel, then the channel's own parts
+// A folder node of the Event Viewer tree carries Target.channel "@folder" (Applications and Services Logs), "@folder|Windows Logs" or "@folder|Microsoft|Windows": providers.cpp lists its contents.
 bool chooseChannel(HWND,Target&);
 void certificateFile(HWND,const Target&,const Row&,bool);
 void nativeAction(HWND,Module,const Target&,const Row*,const Rows&);

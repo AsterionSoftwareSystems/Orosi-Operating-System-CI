@@ -876,6 +876,7 @@ NtfsChkdsk(
     ULONG DirtyMask = 0;
     USHORT Flags = 0;
     BOOLEAN Locked = FALSE;
+    BOOLEAN DirtyKnown = FALSE;
     BOOLEAN KeptMounted = FALSE;
     ULONG CheckWrites = 0;
     BOOLEAN Repaired;
@@ -907,7 +908,8 @@ NtfsChkdsk(
     }
 
     Status = NtfsCheckControl(Handle, FSCTL_IS_VOLUME_DIRTY, &DirtyMask, sizeof(DirtyMask));
-    Dirty = NT_SUCCESS(Status) && (DirtyMask & VOLUME_IS_DIRTY);
+    DirtyKnown = NT_SUCCESS(Status);
+    Dirty = DirtyKnown && (DirtyMask & VOLUME_IS_DIRTY);
     if (CheckOnlyIfDirty && NT_SUCCESS(Status) && !Dirty)
     {
         NtClose(Handle);
@@ -943,8 +945,14 @@ NtfsChkdsk(
         Status = NtfsProbePartitionAndOpenVolume(BytesPerSector, &Volume);
         NtfsSetReadOnlyMode(FALSE);
     }
-    if (NT_SUCCESS(Status) && NT_SUCCESS(NtfsVolumeQueryFlags(Volume, &Flags)) && (Flags & VOL_DIRTY))
+    /* The on-disk flag of a read-write mount is the mount's own marker, not a check request: when the mounted file system
+     * answered FSCTL_IS_VOLUME_DIRTY, its answer stands for a read-only check. A locked check still reads the flag it will
+     * clear after a clean pass. */
+    if (NT_SUCCESS(Status) && (Locked || !DirtyKnown) &&
+        NT_SUCCESS(NtfsVolumeQueryFlags(Volume, &Flags)) && (Flags & VOL_DIRTY))
+    {
         Dirty = TRUE;
+    }
     if (NT_SUCCESS(Status))
     {
         NtfsFormatReport(Callback, "Checking file records, indexes and the volume bitmap...\n");

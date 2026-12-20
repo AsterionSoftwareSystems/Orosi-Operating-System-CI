@@ -29,6 +29,7 @@ list(APPEND SOURCE
     AuditAlarmApis.c
     BaseSetLastNTError.c
     BaseThreadInitThunk.c
+    ThreadpoolWorkRuns.c
     BackupReadWrite.c
     CalendarDateTime.c
     CallbackCallingConventions.c

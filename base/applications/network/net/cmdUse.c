@@ -17,6 +17,7 @@ typedef struct _USE_ARGS
     BOOL Delete;
     BOOL Home;
     BOOL HavePersistent;
+    PCWSTR User;
     PCWSTR Positional[3];
     INT PositionalCount;
 } USE_ARGS;
@@ -189,7 +190,9 @@ DeleteAllUses(VOID)
 
     for (i = 0; i < dwCount; i++)
     {
-        dwError = NetUseDel(NULL, pInfo[i].ui1_local, USE_LOTS_OF_FORCE);
+        /* Deviceless connections have no local name; the workstation service keys them by the remote one */
+        PCWSTR pszName = (pInfo[i].ui1_local && pInfo[i].ui1_local[0]) ? pInfo[i].ui1_local : pInfo[i].ui1_remote;
+        dwError = NetUseDel(NULL, (LPWSTR)pszName, USE_LOTS_OF_FORCE);
         if (dwError != NERR_Success)
         {
             PrintErrorMessage(dwError);
@@ -203,16 +206,43 @@ DeleteAllUses(VOID)
     return nResult;
 }
 
+/* Read a password without echo, the way "net use ... *" prompts on Windows 11. */
+static
+BOOL
+PromptForPassword(PCWSTR pszRemote, PWSTR pszBuffer, DWORD cchBuffer)
+{
+    HANDLE hIn = GetStdHandle(STD_INPUT_HANDLE);
+    DWORD dwMode = 0;
+
+    if (!GetConsoleMode(hIn, &dwMode))
+        return FALSE;           /* no console to prompt on; the caller falls back to an empty password */
+    ConPrintf(StdOut, L"Type the password for %s:", pszRemote);
+    SetConsoleMode(hIn, dwMode & ~ENABLE_ECHO_INPUT);
+    {
+        DWORD dwRead = 0;
+        BOOL bOk = ReadConsoleW(hIn, pszBuffer, cchBuffer - 1, &dwRead, NULL);
+        SetConsoleMode(hIn, dwMode);
+        ConPuts(StdOut, L"\n");
+        if (!bOk || dwRead == 0)
+            return FALSE;
+        while (dwRead && (pszBuffer[dwRead - 1] == L'\r' || pszBuffer[dwRead - 1] == L'\n'))
+            pszBuffer[--dwRead] = L'\0';
+        return TRUE;
+    }
+}
+
 static
 INT
 AddUse(
     PCWSTR pszLocal,
     PCWSTR pszRemote,
     PCWSTR pszPassword,
+    PCWSTR pszUser,
     BOOL bPersist)
 {
     NETRESOURCEW Net = { 0 };
     WCHAR szAccess[MAX_PATH];
+    WCHAR szPrompted[MAX_PATH];
     DWORD dwSize = ARRAYSIZE(szAccess), dwFlags = 0, dwError;
 
     Net.dwType = RESOURCETYPE_DISK;
@@ -220,7 +250,14 @@ AddUse(
     Net.lpRemoteName = (LPWSTR)pszRemote;
     Net.lpComment = L"";
 
-    dwError = WNetUseConnectionW(NULL, &Net, (LPWSTR)pszPassword, NULL,
+    if (pszPassword && pszPassword[0] == L'*' && pszPassword[1] == L'\0')
+    {
+        if (!PromptForPassword(pszRemote, szPrompted, ARRAYSIZE(szPrompted)))
+            szPrompted[0] = L'\0';
+        pszPassword = szPrompted;
+    }
+
+    dwError = WNetUseConnectionW(NULL, &Net, (LPWSTR)pszPassword, (LPWSTR)pszUser,
                                  CONNECT_REDIRECT | (bPersist ? CONNECT_UPDATE_PROFILE : 0),
                                  szAccess, &dwSize, &dwFlags);
     if (dwError != NO_ERROR)
@@ -281,11 +318,16 @@ ParseUseArgs(
                 return USE_ERROR_EXIT;
             }
         }
+        else if (_wcsnicmp(psz, L"/USER:", 6) == 0)
+        {
+            /* Kept and handed to the provider as the connection's user name */
+            pArgs->User = psz + 6;
+        }
         else if (_wcsicmp(psz, L"/Y") == 0 || _wcsicmp(psz, L"/N") == 0 || _wcsicmp(psz, L"/GLOBAL") == 0 ||
                  _wcsicmp(psz, L"/SMARTCARD") == 0 || _wcsicmp(psz, L"/SAVECRED") == 0 ||
                  _wcsicmp(psz, L"/REQUIREINTEGRITY") == 0 || _wcsicmp(psz, L"/REQUIREPRIVACY") == 0 ||
                  _wcsicmp(psz, L"/WRITETHROUGH") == 0 || _wcsicmp(psz, L"/BLOCKNTLM") == 0 ||
-                 _wcsicmp(psz, L"/SKIPCERTCHECK") == 0 || _wcsnicmp(psz, L"/USER:", 6) == 0 ||
+                 _wcsicmp(psz, L"/SKIPCERTCHECK") == 0 ||
                  _wcsnicmp(psz, L"/TCPPORT:", 9) == 0 || _wcsnicmp(psz, L"/QUICPORT:", 10) == 0 ||
                  _wcsnicmp(psz, L"/RDMAPORT:", 10) == 0 || _wcsnicmp(psz, L"/TRANSPORT:", 11) == 0 ||
                  _wcsnicmp(psz, L"/REQUESTCOMPRESSION:", 20) == 0)
@@ -349,7 +391,7 @@ cmdUse(
         if (IsDriveName(pszFirst))
             return ShowUse(pszFirst);
         if (IsUncName(pszFirst))
-            return AddUse(NULL, pszFirst, NULL, bPersist);
+            return AddUse(NULL, pszFirst, NULL, Args.User, bPersist);
         PrintErrorMessage(ERROR_BAD_NET_NAME);
         return USE_ERROR_EXIT;
     }
@@ -366,5 +408,5 @@ cmdUse(
         return USE_ERROR_EXIT;
     }
 
-    return AddUse(pszFirst, Args.Positional[1], Args.PositionalCount > 2 ? Args.Positional[2] : NULL, bPersist);
+    return AddUse(pszFirst, Args.Positional[1], Args.PositionalCount > 2 ? Args.Positional[2] : NULL, Args.User, bPersist);
 }

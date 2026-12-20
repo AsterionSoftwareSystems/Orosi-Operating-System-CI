@@ -45,8 +45,6 @@ static PFN_GetProcessInformation pGetProcessInformation;
 
 PCMD_LINE_CACHE global_cache = NULL;
 
-#define CMD_LINE_MIN(a, b) (a < b ? a - sizeof(WCHAR) : b)
-
 typedef struct _SIDTOUSERNAME
 {
     LIST_ENTRY List;
@@ -648,10 +646,33 @@ BOOL PerfDataIsCurrentUserProcess(ULONG Index)
     return bCurrentUser;
 }
 
+/* Copy a command line of cchCmd characters into the nMaxCount-character
+   column buffer, adding an ellipsis only when the line is truncated, and
+   always null-terminating. cchCmd is a character count (never bytes). */
+static VOID
+PerfDataFormatCommandLine(LPWSTR lpCommandLine, ULONG nMaxCount, PCWSTR pszCmd, SIZE_T cchCmd)
+{
+    static const WCHAR ellipsis[] = L"...";
+    SIZE_T cchMax = nMaxCount - 1; /* room for the null terminator */
+    SIZE_T cchEllipsis = ARRAYSIZE(ellipsis) - 1;
+
+    if (nMaxCount == 0)
+        return;
+
+    if (cchCmd > cchMax && cchMax >= cchEllipsis)
+    {
+        /* Truncated: leave room for the ellipsis and the null terminator */
+        StringCchCopyNW(lpCommandLine, nMaxCount, pszCmd, cchMax - cchEllipsis);
+        StringCchCatW(lpCommandLine, nMaxCount, ellipsis);
+    }
+    else
+    {
+        StringCchCopyW(lpCommandLine, nMaxCount, pszCmd);
+    }
+}
+
 BOOL PerfDataGetCommandLine(ULONG Index, LPWSTR lpCommandLine, ULONG nMaxCount)
 {
-    static const LPWSTR ellipsis = L"...";
-
     PROCESS_BASIC_INFORMATION pbi = {0};
     UNICODE_STRING CommandLineStr = {0};
 
@@ -672,9 +693,9 @@ BOOL PerfDataGetCommandLine(ULONG Index, LPWSTR lpCommandLine, ULONG nMaxCount)
     {
         if (cache->idx == Index && cache->str != NULL)
         {
-            /* Found it. Use it, and add some ellipsis at the very end to make it cute */
-            wcsncpy(lpCommandLine, cache->str, CMD_LINE_MIN(nMaxCount, cache->len));
-            wcscpy(lpCommandLine + CMD_LINE_MIN(nMaxCount, cache->len) - wcslen(ellipsis), ellipsis);
+            /* Found it. Note the cache length is stored in bytes. */
+            PerfDataFormatCommandLine(lpCommandLine, nMaxCount,
+                                      cache->str, cache->len / sizeof(WCHAR));
             return TRUE;
         }
 
@@ -750,8 +771,10 @@ BOOL PerfDataGetCommandLine(ULONG Index, LPWSTR lpCommandLine, ULONG nMaxCount)
     else
         cache->pnext = new_entry;
 
-    /* ... and print the buffer for the first time */
-    wcsncpy(lpCommandLine, new_string, CMD_LINE_MIN(nMaxCount, CommandLineStr.Length));
+    /* ... and print the buffer for the first time (the UNICODE_STRING
+       length is in bytes, so convert it to characters) */
+    PerfDataFormatCommandLine(lpCommandLine, nMaxCount,
+                              new_string, CommandLineStr.Length / sizeof(WCHAR));
 
 cleanup:
     if (hProcess) CloseHandle(hProcess);

@@ -74,7 +74,8 @@ enum network_change_kind
 {
     NETWORK_CHANGE_INTERFACE,
     NETWORK_CHANGE_UNICAST,
-    NETWORK_CHANGE_ROUTE
+    NETWORK_CHANGE_ROUTE,
+    NETWORK_CHANGE_STABLE
 };
 
 union network_change_callback
@@ -82,6 +83,7 @@ union network_change_callback
     PIPINTERFACE_CHANGE_CALLBACK interface_callback;
     PUNICAST_IPADDRESS_CHANGE_CALLBACK unicast_callback;
     PIPFORWARD_CHANGE_CALLBACK route_callback;
+    PSTABLE_UNICAST_IPADDRESS_TABLE_CALLBACK stable_callback;
 };
 
 struct network_change_notification
@@ -104,6 +106,7 @@ struct network_change_notification
     void *ipv6_snapshot;
     LONG references;
     LONG cancelled;
+    LONG stable_delivered;
     BOOL ipv4_pending;
     BOOL ipv6_pending;
 };
@@ -327,9 +330,42 @@ static void dispatch_route_changes(struct network_change_notification *notificat
     else notification->ipv6_snapshot = current;
 }
 
+static BOOL unicast_table_stable(const MIB_UNICASTIPADDRESS_TABLE *table)
+{
+    ULONG index;
+
+    for (index = 0; index < table->NumEntries; ++index)
+    {
+        if (table->Table[index].DadState == IpDadStateTentative) return FALSE;
+    }
+    return TRUE;
+}
+
+/* Hands the table to the caller once, the first time no address is still
+ * in duplicate address detection. The caller frees it with FreeMibTable. */
+static void deliver_stable_table(struct network_change_notification *notification)
+{
+    MIB_UNICASTIPADDRESS_TABLE *table = NULL;
+
+    if (InterlockedCompareExchange(&notification->stable_delivered, FALSE, FALSE)) return;
+    if (GetUnicastIpAddressTable(notification->family, &table)) return;
+    if (!unicast_table_stable(table) || InterlockedExchange(&notification->stable_delivered, TRUE))
+    {
+        FreeMibTable(table);
+        return;
+    }
+    EnterCriticalSection(&notification->callback_lock);
+    if (!network_change_notification_cancelled(notification) && notification->callback.stable_callback)
+        notification->callback.stable_callback(notification->context, table);
+    else
+        FreeMibTable(table);
+    LeaveCriticalSection(&notification->callback_lock);
+}
+
 static void dispatch_network_changes(struct network_change_notification *notification, ADDRESS_FAMILY family)
 {
-    if (notification->kind == NETWORK_CHANGE_INTERFACE) dispatch_interface_changes(notification, family);
+    if (notification->kind == NETWORK_CHANGE_STABLE) deliver_stable_table(notification);
+    else if (notification->kind == NETWORK_CHANGE_INTERFACE) dispatch_interface_changes(notification, family);
     else if (notification->kind == NETWORK_CHANGE_UNICAST) dispatch_unicast_changes(notification, family);
     else dispatch_route_changes(notification, family);
 }
@@ -345,7 +381,7 @@ static DWORD request_network_change_locked(struct network_change_notification *n
     DWORD error;
 
     if (notification->kind == NETWORK_CHANGE_INTERFACE) table = NSI_IP_INTERFACE_TABLE;
-    else if (notification->kind == NETWORK_CHANGE_UNICAST) table = NSI_IP_UNICAST_TABLE;
+    else if (notification->kind == NETWORK_CHANGE_UNICAST || notification->kind == NETWORK_CHANGE_STABLE) table = NSI_IP_UNICAST_TABLE;
     else table = NSI_IP_FORWARD_TABLE;
     memset(overlapped, 0, sizeof(*overlapped));
     overlapped->hEvent = event;
@@ -392,7 +428,14 @@ static DWORD WINAPI network_change_notification_worker(PVOID parameter)
 
     for (;;)
     {
-        index = WaitForMultipleObjects(count, waits, FALSE, INFINITE);
+        /* A state change from tentative to preferred need not raise a
+         * table change, so a stable-table request also looks every 250 ms */
+        index = WaitForMultipleObjects(count, waits, FALSE, notification->kind == NETWORK_CHANGE_STABLE ? 250 : INFINITE);
+        if (index == WAIT_TIMEOUT)
+        {
+            if (!network_change_notification_cancelled(notification)) deliver_stable_table(notification);
+            continue;
+        }
         if (index == WAIT_OBJECT_0 || index >= WAIT_OBJECT_0 + count) break;
         index -= WAIT_OBJECT_0;
 
@@ -451,6 +494,7 @@ static void capture_network_snapshot(struct network_change_notification *notific
     void *snapshot = NULL;
     DWORD error;
 
+    if (notification->kind == NETWORK_CHANGE_STABLE) return;
     if (notification->kind == NETWORK_CHANGE_INTERFACE)
     {
         error = GetIpInterfaceTable(family, &interface_table);
@@ -560,6 +604,34 @@ DWORD IphlpapiNotifyRouteChange2(ADDRESS_FAMILY family, PIPFORWARD_CHANGE_CALLBA
 
     network_callback.route_callback = callback;
     return register_network_change(NETWORK_CHANGE_ROUTE, network_callback, family, context, initial, handle);
+}
+
+DWORD WINAPI NotifyStableUnicastIpAddressTable(ADDRESS_FAMILY family, PMIB_UNICASTIPADDRESS_TABLE *table,
+                                              PSTABLE_UNICAST_IPADDRESS_TABLE_CALLBACK callback, PVOID context, HANDLE *handle)
+{
+    union network_change_callback network_callback = {0};
+    MIB_UNICASTIPADDRESS_TABLE *current = NULL;
+    DWORD error;
+
+    if (!table || !callback || !handle || (family != AF_UNSPEC && family != AF_INET && family != AF_INET6))
+        return ERROR_INVALID_PARAMETER;
+
+    *table = NULL;
+    error = GetUnicastIpAddressTable(family, &current);
+    if (error) return error;
+    if (unicast_table_stable(current))
+    {
+        *table = current;
+        *handle = NULL;
+        return NO_ERROR;
+    }
+    FreeMibTable(current);
+
+    /* Addresses are still in duplicate address detection: the callback
+     * gets the table once they settle, until CancelMibChangeNotify2 */
+    network_callback.stable_callback = callback;
+    error = register_network_change(NETWORK_CHANGE_STABLE, network_callback, family, context, FALSE, handle);
+    return error ? error : ERROR_IO_PENDING;
 }
 
 VOID

@@ -6,6 +6,23 @@ list(APPEND SOURCE
     ${CMAKE_CURRENT_BINARY_DIR}/cryptui_stubs.c
     ${CMAKE_CURRENT_BINARY_DIR}/cryptui.def)
 
+add_rc_deps(cryptui.rc
+    ${CMAKE_CURRENT_SOURCE_DIR}/res/cert.bmp
+    ${CMAKE_CURRENT_SOURCE_DIR}/res/certerror.bmp
+    ${CMAKE_CURRENT_SOURCE_DIR}/res/certheader.bmp
+    ${CMAKE_CURRENT_SOURCE_DIR}/res/certwarning.bmp
+    ${CMAKE_CURRENT_SOURCE_DIR}/res/certwatermark.bmp
+    ${CMAKE_CURRENT_SOURCE_DIR}/res/checks.bmp
+    ${CMAKE_CURRENT_SOURCE_DIR}/res/smallicons.bmp
+    ${CMAKE_CURRENT_SOURCE_DIR}/res/305.bmp
+    ${CMAKE_CURRENT_SOURCE_DIR}/res/306.bmp
+    ${CMAKE_CURRENT_SOURCE_DIR}/res/307.bmp
+    ${CMAKE_CURRENT_SOURCE_DIR}/res/308.bmp
+    ${CMAKE_CURRENT_SOURCE_DIR}/res/309.bmp
+    ${CMAKE_CURRENT_SOURCE_DIR}/res/311.bmp
+    ${CMAKE_CURRENT_SOURCE_DIR}/res/315.bmp
+    ${CMAKE_CURRENT_SOURCE_DIR}/res/316.bmp)
+
 add_library(cryptui MODULE ${SOURCE} cryptui.rc)
 set_module_type(cryptui win32dll)
 target_compile_definitions(cryptui PRIVATE _WINE)

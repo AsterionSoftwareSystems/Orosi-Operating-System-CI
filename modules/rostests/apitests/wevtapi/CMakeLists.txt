@@ -1,7 +1,14 @@
+add_subdirectory(evt4prov)
+
 
 list(APPEND SOURCE
+    Channel.c
     EvtFormatMessage.c
+    PublisherMetadata.c
     EvtQuery.c
+    Export.c
+    Storage.c
+    QueryList.c
     testlist.c)
 
 add_executable(wevtapi_apitest ${SOURCE})

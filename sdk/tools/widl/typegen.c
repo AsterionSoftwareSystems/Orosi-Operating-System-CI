@@ -1138,6 +1138,48 @@ int decl_indirect(const type_t *t)
             type_get_type(t) != TYPE_ARRAY);
 }
 
+/* Each [ref] pointer parameter to a non-encapsulated union gets its own copy of the union
+ * type string, whose correlation descriptor names that function's switch_is argument.
+ * The union type's typestring_offset ends up at the last copy written, so the offset of
+ * each parameter's copy is noted while the type strings are written. */
+struct union_param_offset
+{
+    const var_t *var;
+    unsigned int offset;
+    struct union_param_offset *next;
+};
+static struct union_param_offset *union_param_offsets;
+
+static void note_union_param_offset( const var_t *var )
+{
+    struct union_param_offset *entry;
+    const type_t *ref;
+
+    if (typegen_detect_type( var->declspec.type, var->attrs, TDT_ALL_TYPES ) != TGT_POINTER) return;
+    ref = type_pointer_get_ref_type( var->declspec.type );
+    if (typegen_detect_type( ref, var->attrs, TDT_ALL_TYPES ) != TGT_UNION || type_get_type( ref ) != TYPE_UNION)
+        return;
+    entry = xmalloc( sizeof(*entry) );
+    entry->var = var;
+    entry->offset = ref->typestring_offset;
+    entry->next = union_param_offsets;
+    union_param_offsets = entry;
+}
+
+static void find_union_param_offset( const var_t *var, unsigned int *offset )
+{
+    const struct union_param_offset *entry;
+
+    for (entry = union_param_offsets; entry; entry = entry->next)
+    {
+        if (entry->var == var)
+        {
+            *offset = entry->offset;
+            return;
+        }
+    }
+}
+
 static unsigned char get_parameter_fc( const var_t *var, int is_return, unsigned short *flags,
                                        unsigned int *stack_size, unsigned int *stack_align,
                                        unsigned int *typestring_offset )
@@ -1248,6 +1290,8 @@ static unsigned char get_parameter_fc( const var_t *var, int is_return, unsigned
 #endif
                 *flags |= MustFree | IsSimpleRef;
                 *typestring_offset = ref->typestring_offset;
+                /* a non-encapsulated union has one copy per switch_is context: use this parameter's */
+                find_union_param_offset( var, typestring_offset );
                 if (!is_in && is_out) server_size = type_memsize( ref );
                 break;
             case TGT_ARRAY:
@@ -4094,6 +4138,7 @@ static void process_tfs_iface(type_t *iface, FILE *file, int indent, unsigned in
                 current_arg = var;
                 var->typestring_offset = write_type_tfs( file, var->attrs, TRUE, var->declspec.type, var->name,
                                                          TYPE_CONTEXT_TOPLEVELPARAM, offset );
+                note_union_param_offset( var );
             }
             break;
 

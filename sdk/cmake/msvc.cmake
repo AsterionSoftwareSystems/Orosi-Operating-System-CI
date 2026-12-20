@@ -365,11 +365,17 @@ function(generate_import_lib _libname _dllname _spec_file __version_arg __dbg_ar
     set(_asm_stubs_file ${CMAKE_CURRENT_BINARY_DIR}/${_libname}_stubs.asm)
     set(_asm_impalias_file ${CMAKE_CURRENT_BINARY_DIR}/${_libname}_impalias.asm)
 
+    if(IS_ABSOLUTE "${_spec_file}")
+        set(_spec_path ${_spec_file})
+    else()
+        set(_spec_path ${CMAKE_CURRENT_SOURCE_DIR}/${_spec_file})
+    endif()
+
     # Generate the def, asm stub and alias files
     add_custom_command(
         OUTPUT ${_asm_stubs_file} ${_def_file} ${_asm_impalias_file}
-        COMMAND native-spec2def --ms ${__version_arg} ${__dbg_arg} -a=${SPEC2DEF_ARCH} --implib -n=${_dllname} -d=${_def_file} -l=${_asm_stubs_file} -i=${_asm_impalias_file} ${CMAKE_CURRENT_SOURCE_DIR}/${_spec_file}
-        DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/${_spec_file} native-spec2def)
+        COMMAND native-spec2def --ms ${__version_arg} ${__dbg_arg} -a=${SPEC2DEF_ARCH} --implib -n=${_dllname} -d=${_def_file} -l=${_asm_stubs_file} -i=${_asm_impalias_file} ${_spec_path}
+        DEPENDS ${_spec_path} native-spec2def)
 
     # Compile the generated asm stub file
     if(ARCH STREQUAL "arm" OR ARCH STREQUAL "arm64")
@@ -800,3 +806,100 @@ target_link_libraries(cppstl INTERFACE cpprt stlport oldnames)
 set_target_properties(cppstl PROPERTIES INTERFACE_WITH_CXX_STL TRUE)
 # add_library(cpprt INTERFACE)
 # Our runtime library is already called cpprt
+
+# cppstl17: the toolset's own C++ standard library, for modules written in C++17/20.
+# cppstl stays STLport (C++03) for the modules that still use it. A target opts in by linking
+# cppstl17 directly: its sources then see the toolset STL headers first and the UCRT headers
+# ahead of the old CRT ones, and it links the static MSVC STL (libcpmt) against ucrtbase,
+# the same runtime the Clang build gives its libc++ modules.
+if(DEFINED ENV{VCToolsInstallDir})
+    file(TO_CMAKE_PATH "$ENV{VCToolsInstallDir}" MSVC_TOOLSET_DIR)
+else()
+    get_filename_component(_msvc_bin_dir "${CMAKE_CXX_COMPILER}" DIRECTORY)
+    get_filename_component(MSVC_TOOLSET_DIR "${_msvc_bin_dir}/../../.." ABSOLUTE)
+endif()
+string(REGEX REPLACE "/$" "" MSVC_TOOLSET_DIR "${MSVC_TOOLSET_DIR}")
+if(ARCH STREQUAL "i386")
+    set(_msvc_stl_arch x86)
+elseif(ARCH STREQUAL "amd64")
+    set(_msvc_stl_arch x64)
+else()
+    set(_msvc_stl_arch ${ARCH})
+endif()
+set(MSVC_STL_LIB_DIR "${MSVC_TOOLSET_DIR}/lib/${_msvc_stl_arch}")
+
+# The STL headers must be found before sdk/include/crt and sdk/include/vcruntime, which carry
+# their own yvals.h, vcruntime.h, intrin.h... CMake on the VS developer shell treats the
+# toolset include dir as implicit (it is in INCLUDE) and emits it after every other -I, so
+# the STL is reached through a forwarding dir in the build tree instead: one stub per
+# toolset header that includes the real one by absolute path. Stubs are only rewritten
+# when the toolset changes.
+set(MSVC_STL_SHIM_DIR "${CMAKE_BINARY_DIR}/sdk/include/msvc_stl")
+file(GLOB _msvc_stl_headers LIST_DIRECTORIES false RELATIVE "${MSVC_TOOLSET_DIR}/include" "${MSVC_TOOLSET_DIR}/include/*")
+foreach(_hdr IN LISTS _msvc_stl_headers)
+    set(_shim_extra "")
+    if(_hdr STREQUAL "vcruntime.h")
+        # Our vcruntime.h pulls in _mingw.h, which psdk/ATL headers rely on (__CRT_INLINE,
+        # __MINGW_EXTENSION, __MINGW_ATTRIB_UNUSED); keep that when the toolset one wins.
+        set(_shim_extra "#include <_mingw.h>\n")
+    endif()
+    file(CONFIGURE OUTPUT "${MSVC_STL_SHIM_DIR}/${_hdr}" CONTENT "#include \"${MSVC_TOOLSET_DIR}/include/${_hdr}\"\n${_shim_extra}")
+endforeach()
+
+set(_uses_cppstl17 "$<IN_LIST:cppstl17,$<TARGET_PROPERTY:LINK_LIBRARIES>>")
+include_directories(BEFORE
+    "$<$<AND:$<COMPILE_LANGUAGE:CXX>,${_uses_cppstl17}>:${MSVC_STL_SHIM_DIR}>"
+    "$<${_uses_cppstl17}:${REACTOS_SOURCE_DIR}/sdk/include/ucrt>")
+
+# libcpmt is built /GS and /guard:cf; ReactOS has no GS handlers, guard pointers or the x86
+# EH/SEH prologs, so take exactly those objects from the toolset's libcmt. Everything else
+# (operator new/delete, type_info, startup, atexit) keeps coming from our own runtime.
+set(_msvc_stl_glue_dir "${CMAKE_BINARY_DIR}/sdk/lib/msvc_stl_glue")
+set(_msvc_stl_glue_lib "${_msvc_stl_glue_dir}/msvc_stl_glue.lib")
+if(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC" AND NOT EXISTS "${_msvc_stl_glue_lib}" AND EXISTS "${MSVC_STL_LIB_DIR}/libcmt.lib")
+    file(MAKE_DIRECTORY "${_msvc_stl_glue_dir}")
+    execute_process(COMMAND "${CMAKE_AR}" /NOLOGO /LIST "${MSVC_STL_LIB_DIR}/libcmt.lib"
+                    OUTPUT_VARIABLE _libcmt_members RESULT_VARIABLE _rc)
+    string(REGEX REPLACE "\r?\n" ";" _libcmt_members "${_libcmt_members}")
+    set(_glue_objs)
+    foreach(_m ${_libcmt_members})
+        get_filename_component(_b "${_m}" NAME)
+        if(_b MATCHES "^(gshandler[a-z0-9]*|guard_[a-z_]+|loadcfg|checkcfg|ehprolg[0-9]*|sehprolg[0-9]*|x86_exception_filter)\\.obj$")
+            execute_process(COMMAND "${CMAKE_AR}" /NOLOGO "/EXTRACT:${_m}" "/OUT:${_msvc_stl_glue_dir}/${_b}"
+                            "${MSVC_STL_LIB_DIR}/libcmt.lib")
+            list(APPEND _glue_objs "${_msvc_stl_glue_dir}/${_b}")
+        endif()
+    endforeach()
+    execute_process(COMMAND "${CMAKE_AR}" /NOLOGO "/OUT:${_msvc_stl_glue_lib}" ${_glue_objs})
+    message(STATUS "cppstl17: MSVC STL in ${MSVC_TOOLSET_DIR}, glue objects: ${_glue_objs}")
+endif()
+if(EXISTS "${_msvc_stl_glue_lib}")
+    add_library(msvc_stl_glue STATIC IMPORTED GLOBAL)
+    set_target_properties(msvc_stl_glue PROPERTIES IMPORTED_LOCATION "${_msvc_stl_glue_lib}")
+else()
+    add_library(msvc_stl_glue INTERFACE)
+endif()
+
+add_library(msvc_stl STATIC IMPORTED GLOBAL)
+set_target_properties(msvc_stl PROPERTIES IMPORTED_LOCATION "${MSVC_STL_LIB_DIR}/libcpmt.lib")
+
+# The toolset's out-of-line stdio for objects built against the classic CRT headers.
+add_library(msvc_legacy_stdio STATIC IMPORTED GLOBAL)
+set_target_properties(msvc_legacy_stdio PROPERTIES IMPORTED_LOCATION "${MSVC_STL_LIB_DIR}/legacy_stdio_definitions.lib")
+
+add_library(cppstl17 INTERFACE)
+# msvcrt.dll answers only what ucrtbase lacks: operator new/delete, type_info and terminate, which
+# the toolset keeps in its static vcruntime and this tree does not carry for MSVC until
+# sdk/lib/vcruntime grows them. libmsvcrt_cxx (dll/win32/msvcrt) holds msvcrt.dll's mangled C++
+# exports alone, so no library order can hand a C name to msvcrt.dll: LINK resolves a reference a
+# library introduces by scanning forward from that library, and a module's own import list puts
+# libucrtbase ahead of the STL, where the names only libcpmt asks for (fseek, _wfsopen) never met it.
+# The libmsvcrt target itself would bring msvcrtex, whose mscmain.obj defines the __main that
+# vcstartup defines too: LNK2005 in every cppstl17 executable.
+target_link_libraries(cppstl17 INTERFACE msvc_stl chkstk cpprt msvc_stl_glue msvc_legacy_stdio oldnames
+    "$<$<NOT:$<STREQUAL:$<TARGET_PROPERTY:TYPE>,EXECUTABLE>>:vcstartup_dll>" libucrtbase libmsvcrt_cxx)
+set_target_properties(cppstl17 PROPERTIES INTERFACE_WITH_CXX_STL TRUE)
+# Our modules are built with _DLL (ucrt DLL linkage) but link the static STL: keep the STL
+# declarations non-dllimport and drop the RuntimeLibrary mismatch check against libcpmt.
+target_compile_definitions(cppstl17 INTERFACE
+    "$<$<COMPILE_LANGUAGE:CXX>:_STATIC_CPPLIB;_DISABLE_DEPRECATE_STATIC_CPPLIB;_ALLOW_RUNTIME_LIBRARY_MISMATCH>")

@@ -25,7 +25,7 @@ records the icon name, design size, file and SHA-256 of each one.
 | Favorites | `places/folder-yellow-favorites` | shell32.dll, -44 and -173 |
 | Videos | `places/folder-violet-videos` (`folder-violet-video`) | shell32.dll, -238 |
 | Internet browser | `apps/web-browser` (`internet-web-browser`) | shell32.dll, -512; iexplore.exe |
-| Downloads | `places/folder-green-download` | shell32.dll, 16722 (`downloads.ico`) |
+| Downloads | `places/folder-green-download` | shell32.dll, 63500 (`downloads.ico`) |
 | NT Object Namespace | `places/folder-blue-code` | ntobjshex.dll, 1 |
 | System Registry | `places/folder-blue-private` | ntobjshex.dll, -7 |
 | Applications Manager, LntGet | `apps/system-software-install` | rapps.exe, lntget.exe |

@@ -1987,10 +1987,6 @@ HKCR,"AllFilesystemObjects\shellex",,0x00000010
 HKCR,"AllFilesystemObjects\shellex\ContextMenuHandlers",,0x00000010
 HKCR,"AllFilesystemObjects\shellex\ContextMenuHandlers\CopyAsPathMenu",,0x00000010
 HKCR,"AllFilesystemObjects\shellex\ContextMenuHandlers\CopyAsPathMenu","",0x00000000,"{F3D06E7C-1E45-4A26-847E-F9FCDEE59BE0}"
-HKCR,"AllFilesystemObjects\shellex\ContextMenuHandlers\CopyTo",,0x00000010
-HKCR,"AllFilesystemObjects\shellex\ContextMenuHandlers\CopyTo","",0x00000000,"{C2FBB630-2971-11D1-A18C-00C04FD75D13}"
-HKCR,"AllFilesystemObjects\shellex\ContextMenuHandlers\MoveTo",,0x00000010
-HKCR,"AllFilesystemObjects\shellex\ContextMenuHandlers\MoveTo","",0x00000000,"{C2FBB631-2971-11D1-A18C-00C04FD75D13}"
 HKCR,"AllFilesystemObjects\shellex\ContextMenuHandlers\SendTo",,0x00000010
 HKCR,"AllFilesystemObjects\shellex\ContextMenuHandlers\SendTo","",0x00000000,"{7BA4C740-9E81-11CF-99D3-00AA004AE837}"
 HKCR,"AllFilesystemObjects\shellex\ContextMenuHandlers\StartMenuPin",,0x00000010
@@ -2446,12 +2442,12 @@ HKCR,"CLSID\{74246bfc-4c96-11d0-abef-0020af6b0b7a}","System.Software.TasksFileUr
 HKCR,"CLSID\{74246bfc-4c96-11d0-abef-0020af6b0b7a}","InfoTip",0x00000000,"View and update your hardware"
 HKCR,"CLSID\{74246bfc-4c96-11d0-abef-0020af6b0b7a}","LocalizedString",0x00000000,"Device Manager"
 HKCR,"CLSID\{74246bfc-4c96-11d0-abef-0020af6b0b7a}\DefaultIcon",,0x00000010
-HKCR,"CLSID\{74246bfc-4c96-11d0-abef-0020af6b0b7a}\DefaultIcon","",0x00020000,"%%SystemRoot%%\system32\devmgmt.exe,0"
+HKCR,"CLSID\{74246bfc-4c96-11d0-abef-0020af6b0b7a}\DefaultIcon","",0x00020000,"%%SystemRoot%%\system32\devmgr.dll,-20"
 HKCR,"CLSID\{74246bfc-4c96-11d0-abef-0020af6b0b7a}\s settings and driver software.",,0x00000010
 HKCR,"CLSID\{74246bfc-4c96-11d0-abef-0020af6b0b7a}\Shell",,0x00000010
 HKCR,"CLSID\{74246bfc-4c96-11d0-abef-0020af6b0b7a}\Shell\Open",,0x00000010
 HKCR,"CLSID\{74246bfc-4c96-11d0-abef-0020af6b0b7a}\Shell\Open\Command",,0x00000010
-HKCR,"CLSID\{74246bfc-4c96-11d0-abef-0020af6b0b7a}\Shell\Open\Command","",0x00020000,"%%SystemRoot%%\system32\devmgmt.exe"
+HKCR,"CLSID\{74246bfc-4c96-11d0-abef-0020af6b0b7a}\Shell\Open\Command","",0x00020000,"%%SystemRoot%%\system32\mmc.exe devmgmt.msc"
 HKCR,"CLSID\{74246bfc-4c96-11d0-abef-0020af6b0b7a}\ShellFolder",,0x00000010
 HKCR,"CLSID\{74246bfc-4c96-11d0-abef-0020af6b0b7a}\ShellFolder","Attributes",0x00010001,0x00000000
 HKCR,"CLSID\{7487CD30-F71A-11D0-9EA7-00805F714772}",,0x00000010
@@ -2766,7 +2762,7 @@ HKCR,"DesktopBackground\Shell\Display",,0x00000010
 HKCR,"DesktopBackground\Shell\Display","",0x00000000,"Display settings"
 HKCR,"DesktopBackground\Shell\Display","Position",0x00000000,"Bottom"
 HKCR,"DesktopBackground\Shell\Display\command",,0x00000010
-HKCR,"DesktopBackground\Shell\Display\command","",0x00020000,"%SystemRoot%\system32\rundll32.exe shell32.dll,Control_RunDLL leewaydisp.cpl,@1"
+HKCR,"DesktopBackground\Shell\Display\command","",0x00020000,"%SystemRoot%\system32\rundll32.exe shell32.dll,Control_RunDLL disp_b.cpl,@1"
 HKCR,"Directory\Background\shellex",,0x00000010
 HKCR,"Directory\Background\shellex\ContextMenuHandlers",,0x00000010
 HKCR,"Directory\Background\shellex\ContextMenuHandlers\New",,0x00000010

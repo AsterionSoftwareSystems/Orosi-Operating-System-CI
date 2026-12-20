@@ -17,22 +17,22 @@ static const WCHAR szMainWndClass[] = L"ServManWndClass";
 /* Toolbar buttons */
 static const TBBUTTON Buttons [] =
 {   /* iBitmap, idCommand, fsState, fsStyle, bReserved[2], dwData, iString */
-    {TBICON_PROP,    ID_PROP,    TBSTATE_INDETERMINATE, BTNS_BUTTON, {0}, 0, 0},    /* properties */
-    {TBICON_REFRESH, ID_REFRESH, TBSTATE_ENABLED, BTNS_BUTTON, {0}, 0, 0},          /* refresh */
-    {TBICON_EXPORT,  ID_EXPORT,  TBSTATE_ENABLED, BTNS_BUTTON, {0}, 0, 0},          /* export */
+    {I_IMAGENONE, ID_PROP,    TBSTATE_INDETERMINATE, BTNS_BUTTON, {0}, 0, 0},    /* properties */
+    {I_IMAGENONE, ID_REFRESH, TBSTATE_ENABLED, BTNS_BUTTON, {0}, 0, 0},          /* refresh */
+    {I_IMAGENONE, ID_EXPORT,  TBSTATE_ENABLED, BTNS_BUTTON, {0}, 0, 0},          /* export */
 
     /* Note: First item for a separator is its width in pixels */
     {15, 0, TBSTATE_ENABLED, BTNS_SEP, {0}, 0, 0},                                  /* separator */
 
-    {TBICON_CREATE,  ID_CREATE,  TBSTATE_INDETERMINATE, BTNS_BUTTON, {0}, 0, 0 },   /* create */
-    {TBICON_DELETE,  ID_DELETE,  TBSTATE_INDETERMINATE, BTNS_BUTTON, {0}, 0, 0 },   /* delete */
+    {I_IMAGENONE, ID_CREATE,  TBSTATE_INDETERMINATE, BTNS_BUTTON, {0}, 0, 0 },   /* create */
+    {I_IMAGENONE, ID_DELETE,  TBSTATE_INDETERMINATE, BTNS_BUTTON, {0}, 0, 0 },   /* delete */
 
     {15, 0, TBSTATE_ENABLED, BTNS_SEP, {0}, 0, 0},                                  /* separator */
 
-    {TBICON_START,   ID_START,   TBSTATE_INDETERMINATE, BTNS_BUTTON, {0}, 0, 0 },   /* start */
-    {TBICON_STOP,    ID_STOP,    TBSTATE_INDETERMINATE, BTNS_BUTTON, {0}, 0, 0 },   /* stop */
-    {TBICON_PAUSE,   ID_PAUSE,   TBSTATE_INDETERMINATE, BTNS_BUTTON, {0}, 0, 0 },   /* pause */
-    {TBICON_RESTART, ID_RESTART, TBSTATE_INDETERMINATE, BTNS_BUTTON, {0}, 0, 0 },   /* restart */
+    {I_IMAGENONE, ID_START,   TBSTATE_INDETERMINATE, BTNS_BUTTON, {0}, 0, 0 },   /* start */
+    {I_IMAGENONE, ID_STOP,    TBSTATE_INDETERMINATE, BTNS_BUTTON, {0}, 0, 0 },   /* stop */
+    {I_IMAGENONE, ID_PAUSE,   TBSTATE_INDETERMINATE, BTNS_BUTTON, {0}, 0, 0 },   /* pause */
+    {I_IMAGENONE, ID_RESTART, TBSTATE_INDETERMINATE, BTNS_BUTTON, {0}, 0, 0 },   /* restart */
 };
 
 
@@ -252,15 +252,37 @@ CompareFunc(LPARAM lParam1, LPARAM lParam2, LPARAM lParamSort)
 }
 
 
+/* The string a toolbar button shows as its label and as its tooltip */
+static UINT
+pToolbarLabelId(UINT idCommand)
+{
+    switch (idCommand)
+    {
+        case ID_PROP:    return IDS_TOOLTIP_PROP;
+        case ID_REFRESH: return IDS_TOOLTIP_REFRESH;
+        case ID_EXPORT:  return IDS_TOOLTIP_EXPORT;
+        case ID_CREATE:  return IDS_TOOLTIP_CREATE;
+        case ID_DELETE:  return IDS_TOOLTIP_DELETE;
+        case ID_START:   return IDS_TOOLTIP_START;
+        case ID_STOP:    return IDS_TOOLTIP_STOP;
+        case ID_PAUSE:   return IDS_TOOLTIP_PAUSE;
+        case ID_RESTART: return IDS_TOOLTIP_RESTART;
+    }
+    return 0;
+}
+
 static BOOL
 pCreateToolbar(PMAIN_WND_INFO Info)
 {
     INT numButtons = sizeof(Buttons) / sizeof(Buttons[0]);
+    TBBUTTON buttons[sizeof(Buttons) / sizeof(Buttons[0])];
+    static WCHAR Labels[sizeof(Buttons) / sizeof(Buttons[0])][64];
+    INT i;
 
     Info->hTool = CreateWindowEx(0,
                                  TOOLBARCLASSNAME,
                                  NULL,
-                                 WS_CHILD | WS_VISIBLE | TBSTYLE_FLAT | TBSTYLE_TOOLTIPS,
+                                 WS_CHILD | WS_VISIBLE | TBSTYLE_FLAT | TBSTYLE_LIST | TBSTYLE_TOOLTIPS,
                                  0, 0, 0, 0,
                                  Info->hMainWnd,
                                  0,
@@ -268,8 +290,6 @@ pCreateToolbar(PMAIN_WND_INFO Info)
                                  NULL);
     if(Info->hTool != NULL)
     {
-        HIMAGELIST hImageList;
-
         SendMessage(Info->hTool,
                     TB_SETEXTENDEDSTYLE,
                     0,
@@ -280,23 +300,26 @@ pCreateToolbar(PMAIN_WND_INFO Info)
                     sizeof(Buttons[0]),
                     0);
 
-        hImageList = InitImageList(IDB_PROP,
-                                   IDB_RESTART,
-                                   GetSystemMetrics(SM_CXSMICON),
-                                   GetSystemMetrics(SM_CXSMICON),
-                                   IMAGE_BITMAP);
-        if (hImageList == NULL)
-            return FALSE;
-
-        ImageList_Destroy((HIMAGELIST)SendMessage(Info->hTool,
-                                                  TB_SETIMAGELIST,
-                                                  0,
-                                                  (LPARAM)hImageList));
+        /* The buttons show text labels instead of images: the previous
+         * bitmaps were not Orosi art and the Orosi delivery has no
+         * replacement yet (integration manifest, "requiere diseño Orosi").
+         * Each label is the button's tooltip string. */
+        for (i = 0; i < numButtons; i++)
+        {
+            buttons[i] = Buttons[i];
+            if ((buttons[i].fsStyle & BTNS_SEP) ||
+                !LoadStringW(hInstance, pToolbarLabelId(buttons[i].idCommand),
+                             Labels[i], sizeof(Labels[i]) / sizeof(Labels[i][0])))
+            {
+                continue;
+            }
+            buttons[i].iString = (INT_PTR)Labels[i];
+        }
 
         SendMessage(Info->hTool,
                     TB_ADDBUTTONS,
                     numButtons,
-                    (LPARAM)Buttons);
+                    (LPARAM)buttons);
 
         return TRUE;
     }
@@ -771,44 +794,8 @@ MainWndProc(HWND hwnd,
                     /* Specify the resource identifier of the descriptive
                      * text for the given button. */
                     idButton = (UINT)lpttt->hdr.idFrom;
-                    switch (idButton)
-                    {
-                        case ID_PROP:
-                            lpttt->lpszText = MAKEINTRESOURCE(IDS_TOOLTIP_PROP);
-                        break;
-
-                        case ID_REFRESH:
-                            lpttt->lpszText = MAKEINTRESOURCE(IDS_TOOLTIP_REFRESH);
-                        break;
-
-                        case ID_EXPORT:
-                            lpttt->lpszText = MAKEINTRESOURCE(IDS_TOOLTIP_EXPORT);
-                        break;
-
-                        case ID_CREATE:
-                            lpttt->lpszText = MAKEINTRESOURCE(IDS_TOOLTIP_CREATE);
-                        break;
-
-                        case ID_DELETE:
-                            lpttt->lpszText = MAKEINTRESOURCE(IDS_TOOLTIP_DELETE);
-                        break;
-
-                        case ID_START:
-                            lpttt->lpszText = MAKEINTRESOURCE(IDS_TOOLTIP_START);
-                        break;
-
-                        case ID_STOP:
-                            lpttt->lpszText = MAKEINTRESOURCE(IDS_TOOLTIP_STOP);
-                        break;
-
-                        case ID_PAUSE:
-                            lpttt->lpszText = MAKEINTRESOURCE(IDS_TOOLTIP_PAUSE);
-                        break;
-
-                        case ID_RESTART:
-                            lpttt->lpszText = MAKEINTRESOURCE(IDS_TOOLTIP_RESTART);
-                        break;
-                    }
+                    if (pToolbarLabelId(idButton) != 0)
+                        lpttt->lpszText = MAKEINTRESOURCE(pToolbarLabelId(idButton));
                 }
                 break;
             }

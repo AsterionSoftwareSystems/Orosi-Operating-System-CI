@@ -1112,6 +1112,9 @@ DWORD __cdecl NetrJobAdd(ATSVC_HANDLE server_name, AT_INFO *info, DWORD *jobid)
 
     TRACE("%s,%p,%p\n", debugstr_w(server_name), info, jobid);
 
+    if (!schedsvc_caller_is_admin())
+        return ERROR_ACCESS_DENIED;
+
     GetWindowsDirectoryW(windir, MAX_PATH);
 
     for (;;)
@@ -1170,6 +1173,9 @@ DWORD __cdecl NetrJobDel(ATSVC_HANDLE server_name, DWORD min_jobid, DWORD max_jo
 
     TRACE("%s,%lu,%lu\n", debugstr_w(server_name), min_jobid, max_jobid);
 
+    if (!schedsvc_caller_is_admin())
+        return ERROR_ACCESS_DENIED;
+
     EnterCriticalSection(&at_job_list_section);
 
     for (jobid = min_jobid; jobid <= max_jobid; jobid++)
@@ -1214,6 +1220,9 @@ DWORD __cdecl NetrJobEnum(ATSVC_HANDLE server_name, AT_ENUM_CONTAINER *container
     struct job_t *job;
 
     TRACE("%s,%p,%lu,%p,%p\n", debugstr_w(server_name), container, max_length, total, resume);
+
+    if (!schedsvc_caller_is_admin())
+        return ERROR_ACCESS_DENIED;
 
     *total = 0;
     *resume = 0;
@@ -1266,6 +1275,9 @@ DWORD __cdecl NetrJobGetInfo(ATSVC_HANDLE server_name, DWORD jobid, AT_INFO **in
     DWORD ret = APE_AT_ID_NOT_FOUND;
 
     TRACE("%s,%lu,%p\n", debugstr_w(server_name), jobid, info);
+
+    if (!schedsvc_caller_is_admin())
+        return ERROR_ACCESS_DENIED;
 
     EnterCriticalSection(&at_job_list_section);
 

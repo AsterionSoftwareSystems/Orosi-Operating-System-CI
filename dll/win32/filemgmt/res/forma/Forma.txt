@@ -1,0 +1,24 @@
+The following files are Orosi Forma art (Orosi original, Leeway Open
+Software). Third-party art in this directory keeps its own licence list.
+
+license    = "Forma (Licencia de arte Forma, basada en CC BY-SA 4.0 + condición de marca Orosi)"
+trademark  = "Orosi — Leeway Open Software (debe permanecer visible en derivados)"
+provenance = "Orosi original (Leeway Open Software)"
+
+See media/graphics/orosi-forma/LICENSE-FORMA.md, with COMPAT-GPL.md and
+TRADEMARK-OROSI.md next to it.
+
+Every file in this directory is Orosi Forma art for the Windows resource contract of filemgmt.dll (source: FORMA\filemgmt.dll-deberia\replacements).
+225.bmp
+226.bmp
+227.bmp
+231.bmp
+233.bmp
+234.bmp
+236.ico
+237.ico
+238.bmp
+238.ico
+239.bmp
+240.bmp
+370.ico

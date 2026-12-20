@@ -17,6 +17,7 @@
 #include <aclui.h>
 #define NTOS_MODE_USER
 #include <ndk/rtlfuncs.h>
+#include <reactos/aclcanonical.h>
 
 #define EnableRedrawWindow(hwnd) \
     SendMessage((hwnd), WM_SETREDRAW, TRUE, 0)
@@ -47,6 +48,10 @@ typedef struct _SECURITY_PAGE
     HWND hBtnAdvanced;
     HWND hAceCheckList;
     HWND hPermissionsForLabel;
+    /* shown instead of the names and permissions without Read permission */
+    HWND hDeniedIcon;
+    HWND hDeniedText;
+    UINT DeniedHidden;
 
     /* Main Principals List */
     HWND hWndPrincipalsList;
@@ -70,9 +75,23 @@ typedef struct _SECURITY_PAGE
     HANDLE SidCacheMgr;
     LONG SidLookupsPending;
     UINT Initializing : 1;
+    UINT DaclProtected : 1; /* the object does not inherit permissions */
+    UINT Dirty : 1;         /* the principals' ACEs were edited since the last apply */
+    UINT EditMode : 1;      /* the page of the Edit... sheet */
+    UINT ReadOnly : 1;      /* a page with Advanced: changes go through Edit... */
+    UINT DaclKind : 2;      /* DACL_KIND_*: what the list shows when it has no names */
+    UINT NotCanonical : 1;  /* the object's DACL is not in canonical order */
+    UINT OrderWarned : 1;   /* that was reported once already */
+    ACCESS_MASK FullAccess; /* the provider's widest general right (Full control) */
+    LPWSTR OwnerText;       /* the owner's display name (Advanced shows it) */
 
     LPCWSTR ServerName;
 } SECURITY_PAGE, *PSECURITY_PAGE;
+
+#define DACL_KIND_ACES  0
+#define DACL_KIND_EMPTY 1   /* a DACL without entries: no one has access */
+#define DACL_KIND_NULL  2   /* no DACL: everyone has full access */
+#define DACL_KIND_DENIED 3  /* the object's security could not be read: Advanced can still take ownership */
 
 /* MISC ***********************************************************************/
 
@@ -81,6 +100,11 @@ LoadAndFormatString(IN HINSTANCE hInstance,
                     IN UINT uID,
                     OUT LPWSTR *lpTarget,
                     ...);
+
+BOOL
+AclFitsOrReport(IN HWND hWnd,
+                IN DWORD AclSize,
+                IN DWORD AceCount);
 
 LPARAM
 ListViewGetSelectedItemData(IN HWND hwnd);
@@ -107,6 +131,11 @@ InvokeObjectPickerDialog(IN IDsObjectPicker *pDsObjectPicker,
                          IN HWND hwndParent  OPTIONAL,
                          IN POBJPICK_SELECTED_SID SelectedSidCallback,
                          IN PVOID Context  OPTIONAL);
+
+/* ADVANCED SECURITY SETTINGS ***********************************************/
+
+BOOL
+ShowAdvancedSecurity(IN PSECURITY_PAGE sp);
 
 /* CHECKLIST CONTROL **********************************************************/
 
@@ -136,6 +165,7 @@ InvokeObjectPickerDialog(IN IDsObjectPicker *pDsObjectPicker,
 #define CLM_SETQUICKSEARCH_TIMEOUT_RESET        (WM_USER + 10)
 #define CLM_SETQUICKSEARCH_TIMEOUT_SETFOCUS     (WM_USER + 11)
 #define CLM_FINDITEMBYACCESSMASK    (WM_USER + 12)
+#define CLM_GETITEMACCESSMASK       (WM_USER + 13)
 
 #define CLN_CHANGINGITEMCHECKBOX        (101)
 
@@ -146,6 +176,7 @@ typedef struct _NMCHANGEITEMCHECKBOX
     DWORD NewState;
     DWORD CheckBox;
     BOOL Checked;
+    ACCESS_MASK AccessMask; /* the rights of the item whose box changes */
 } NMCHANGEITEMCHECKBOX, *PNMCHANGEITEMCHECKBOX;
 
 BOOL
@@ -201,5 +232,17 @@ ReferenceSidReqResult(IN HANDLE SidCacheMgr,
 VOID
 DereferenceSidReqResult(IN HANDLE SidCacheMgr,
                         IN PSIDREQRESULT ReqResult);
+
+/* aclui's own activation context (its resource-2 manifest), so its dialogs get
+   the common controls they were designed for whatever the host process uses */
+HANDLE
+AcluiActCtx(VOID);
+
+BOOL
+AcluiActivate(OUT ULONG_PTR *Cookie);
+
+VOID
+AcluiDeactivate(IN BOOL Activated,
+                IN ULONG_PTR Cookie);
 
 #endif /* _ACLUI_PCH_ */

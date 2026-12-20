@@ -427,8 +427,21 @@ ConvertToAutoInheritPrivateObjectSecurity(IN PSECURITY_DESCRIPTOR ParentDescript
                                           IN BOOLEAN IsDirectoryObject,
                                           IN PGENERIC_MAPPING GenericMapping)
 {
-    UNIMPLEMENTED;
-    return FALSE;
+    NTSTATUS Status;
+
+    Status = RtlConvertToAutoInheritSecurityObject(ParentDescriptor,
+                                                   CurrentSecurityDescriptor,
+                                                   NewSecurityDescriptor,
+                                                   ObjectType,
+                                                   IsDirectoryObject,
+                                                   GenericMapping);
+    if (!NT_SUCCESS(Status))
+    {
+        SetLastError(RtlNtStatusToDosError(Status));
+        return FALSE;
+    }
+
+    return TRUE;
 }
 
 

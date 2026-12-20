@@ -117,5 +117,3 @@ MAIN_ACCEL ACCELERATORS
     VK_F1, MNID_HELP_HELPON, VIRTKEY
 }
 
-/* @makedep: winhelp.ico */
-IDI_WINHELP ICON winhelp.ico

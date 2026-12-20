@@ -1327,8 +1327,7 @@ ScmCreateNewServiceRecord(LPCWSTR lpServiceName,
         (dwStartType == SERVICE_DISABLED) ? ERROR_SERVICE_DISABLED : ERROR_SERVICE_NEVER_STARTED;
     lpService->Status.dwServiceSpecificExitCode = 0;
     lpService->Status.dwCheckPoint = 0;
-    lpService->Status.dwWaitHint =
-        (dwServiceType & SERVICE_DRIVER) ? 0 : 2000; /* 2 seconds */
+    lpService->Status.dwWaitHint = 0;
 
     return ERROR_SUCCESS;
 }
@@ -1433,7 +1432,8 @@ DWORD ScmDeleteService(PSERVICE lpService)
         return dwError;
     }
 
-    /* Delete the Service */
+    /* Tell the managers that watch for deletions, then delete the Service */
+    ScmNotifyManagers(lpService->lpServiceName, SERVICE_NOTIFY_DELETED);
     ScmDeleteServiceRecord(lpService);
 
     return ERROR_SUCCESS;
@@ -2870,7 +2870,7 @@ ScmLoadService(PSERVICE Service,
     PSERVICE_GROUP Group = Service->lpGroup;
     DWORD dwError = ERROR_SUCCESS;
     LPCWSTR lpLogStrings[2];
-    WCHAR szLogBuffer[80];
+    WCHAR szLogBuffer[256];
 
     DPRINT("ScmLoadService() called\n");
     DPRINT("Start Service %p (%S)\n", Service, Service->lpServiceName);
@@ -2909,6 +2909,8 @@ ScmLoadService(PSERVICE Service,
             ScmLockDatabaseExclusive();
             Service->Status.dwCurrentState = SERVICE_START_PENDING;
             Service->Status.dwControlsAccepted = 0;
+            Service->Status.dwCheckPoint = 0;
+            Service->Status.dwWaitHint = 2000;
             ScmNotifyServiceStatus(Service);
             ScmReferenceService(Service);
             ScmUnlockDatabase();
@@ -2963,9 +2965,16 @@ ScmLoadService(PSERVICE Service,
         if (Service->dwErrorControl != SERVICE_ERROR_IGNORE)
         {
             /* Log a failed service start */
-            StringCchPrintfW(szLogBuffer, ARRAYSIZE(szLogBuffer),
-                             L"%lu", dwError);
-            lpLogStrings[0] = Service->lpServiceName;
+            if (FormatMessageW(FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS,
+                               NULL, dwError, 0, szLogBuffer, ARRAYSIZE(szLogBuffer), NULL) == 0)
+                StringCchPrintfW(szLogBuffer, ARRAYSIZE(szLogBuffer), L"%lu", dwError);
+            else
+            {
+                size_t cch = wcslen(szLogBuffer);
+                while (cch > 0 && (szLogBuffer[cch - 1] == L'\r' || szLogBuffer[cch - 1] == L'\n' || szLogBuffer[cch - 1] == L' '))
+                    szLogBuffer[--cch] = UNICODE_NULL;
+            }
+            lpLogStrings[0] = Service->lpDisplayName ? Service->lpDisplayName : Service->lpServiceName;
             lpLogStrings[1] = szLogBuffer;
             ScmLogEvent(EVENT_SERVICE_START_FAILED,
                         EVENTLOG_ERROR_TYPE,

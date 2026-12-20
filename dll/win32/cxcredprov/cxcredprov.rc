@@ -1,0 +1,30 @@
+/*
+ * PROJECT:     Orosi cxcredprov.dll resources
+ * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
+ * PURPOSE:     Orosi Forma resources for cxcredprov.dll
+ * COPYRIGHT:   Copyright 2026 Leeway Open Software
+ */
+
+#include <windef.h>
+#include <winuser.h>
+
+#include "resource.h"
+
+#define REACTOS_VERSION_DLL
+#define REACTOS_STR_FILE_DESCRIPTION  "Cxcredprov Resources"
+#define REACTOS_STR_INTERNAL_NAME     "cxcredprov"
+#define REACTOS_STR_ORIGINAL_FILENAME "cxcredprov.dll"
+#include <reactos/version.rc>
+
+LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US
+
+IDB_1000 BITMAP "res/1000.bmp"
+IDH_1100 HTML "res/en-US/1100.svg"
+
+LANGUAGE LANG_SPANISH, SUBLANG_SPANISH_MODERN
+
+IDH_1100 HTML "res/es-ES/1100.svg"
+
+LANGUAGE LANG_SPANISH, SUBLANG_SPANISH_MEXICAN
+
+IDH_1100 HTML "res/es-MX/1100.svg"

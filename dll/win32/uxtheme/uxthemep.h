@@ -67,6 +67,7 @@ prepare_png_alpha(
 typedef struct _WND_DATA
 {
     HTHEME hthemeWindow;
+    BOOL bNcThemeDark;
     HTHEME hthemeScrollbar;
     HTHEME hthemeTab;
 
@@ -184,12 +185,17 @@ HBRUSH UXTHEME_GetDialogBackgroundBrush(HWND hwnd, BOOL create);
 void UXTHEME_DestroyDialogBrush(HWND hwnd);
 HTHEME UXTHEME_OpenNcThemeData(HWND hWnd, LPCWSTR pszClassList, DWORD flags);
 void UXTHEME_ClearNonClientLiquidProperties(HWND hwnd);
+BOOL UXTHEME_WindowWantsDarkFrame(HWND hwnd);
 BOOL UXTHEME_CompositionAvailable(void);
 BOOL UXTHEME_MicaCapable(void);
 BOOL UXTHEME_MicaDisabledByPolicy(void);
 LPCWSTR UXTHEME_SelectDefaultStyleName(void);
 HTHEME GetNCCaptionTheme(HWND hWnd, DWORD style);
 HTHEME GetNCScrollbarTheme(HWND hWnd, DWORD style);
+BOOL UXTHEME_IsExplorerSubApp(HWND hwnd);
+BOOL SCROLL_IsOverlay(PDRAW_CONTEXT pcontext);
+void SCROLL_ResetOverlaySetting(void);
+void SCROLL_FillOverlayBackground(PDRAW_CONTEXT pcontext, const RECT* prc);
 
 extern HINSTANCE hDllInst;
 extern BOOL g_bThemeHooksActive;

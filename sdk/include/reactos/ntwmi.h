@@ -65,12 +65,29 @@ typedef enum _ETWTRACECONTROLCODE
     EtwUpdateLoggerCode = 4,
     EtwFlushLoggerCode = 5,
     EtwRegisterGuidsCode = 15,
-    /* LiberNT-internal (ntdll <-> kernel only): provider enable state */
-    EtwEnableGuidCode = 17,
-    EtwQueryEnableCode = 18,
     EtwEnumTraceGuidListCode = 21,
-    EtwGetTraceGuidInfoCode = 22
+    EtwGetTraceGuidInfoCode = 22,
+
+    /*
+     * LiberNT-internal codes. They live in a private range far above every Windows
+     * NtTraceControl function code (Windows uses small consecutive numbers, and 17-19
+     * are its reply/notification data-block codes), so a Windows-numbered caller can
+     * never reach them by accident and Windows can add codes without a clash.
+     */
+    EtwLiberNTPrivateCodeBase = 0x4C4E0000,                 /* 'LN' */
+    /* ntdll <-> kernel only: provider enable state */
+    EtwEnableGuidCode = EtwLiberNTPrivateCodeBase + 1,
+    EtwQueryEnableCode = EtwLiberNTPrivateCodeBase + 2,
+    /* advapi32 <-> kernel only: real-time buffer delivery */
+    EtwRealtimeReceiveCode = EtwLiberNTPrivateCodeBase + 3
 } ETWTRACECONTROLCODE;
+
+/* EtwRealtimeReceiveCode input; the output is one whole sealed buffer (the logger's BufferSize) */
+typedef struct _ETW_REALTIME_RECEIVE
+{
+    ULONG LoggerId;
+    ULONG Timeout;              /* milliseconds */
+} ETW_REALTIME_RECEIVE, *PETW_REALTIME_RECEIVE;
 
 /* EtwEnableGuidCode input: enable, disable or capture-state a provider for one session */
 typedef struct _ETW_ENABLE_PARAMETERS

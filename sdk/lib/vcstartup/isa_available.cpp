@@ -15,6 +15,10 @@
 
 extern "C" { int __isa_available = 0; }
 
+// Bit mask of every ISA level up to __isa_available (bit n = level n). The MSVC STL
+// (libcpmt vector algorithms, cppstl17 modules) tests it; scalar until initialized.
+extern "C" { int __isa_enabled = 1 << __ISA_AVAILABLE_X86; }
+
 extern "C"
 int
 __cdecl
@@ -59,6 +63,10 @@ __isa_available_init(void)
     {
         __isa_available = __ISA_AVAILABLE_ARMNT;
     }
+#endif
+
+#if defined(_M_IX86) || defined(_M_X64)
+    __isa_enabled = (1 << (__isa_available + 1)) - 1;
 #endif
 
     return 0;

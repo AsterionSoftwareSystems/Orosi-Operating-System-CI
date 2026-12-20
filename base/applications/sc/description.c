@@ -45,7 +45,7 @@ BOOL QueryDescription(LPCTSTR ServiceName)
                              0,
                              &cbBytesNeeded))
     {
-        if (cbBytesNeeded == 0)
+        if (GetLastError() != ERROR_INSUFFICIENT_BUFFER || cbBytesNeeded == 0)
         {
             _tprintf(_T("[SC] QueryServiceConfig2 FAILED %lu:\n\n"), GetLastError());
             bResult = FALSE;
@@ -76,7 +76,7 @@ BOOL QueryDescription(LPCTSTR ServiceName)
     _tprintf(_T("[SC] QueryServiceConfig2 SUCCESS\n\n"));
 
     _tprintf(_T("SERVICE_NAME: %s\n"), ServiceName);
-    _tprintf(_T("        DESCRIPTION        : %s\n"),
+    _tprintf(_T("DESCRIPTION:  %s\n"),
              (pServiceDescription->lpDescription) ? pServiceDescription->lpDescription : _T(""));
 
 done:
@@ -136,7 +136,7 @@ BOOL SetDescription(LPCTSTR ServiceName, LPCTSTR Description)
         goto done;
     }
 
-    _tprintf(_T("[SC] ChangeServiceConfig2 SUCCESS\n\n"));
+    _tprintf(_T("[SC] ChangeServiceConfig2 SUCCESS\n"));
 
 done:
     if (bResult == FALSE)

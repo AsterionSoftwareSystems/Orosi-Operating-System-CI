@@ -49,6 +49,34 @@ DwmSettingsReadColorScheme(void)
     return DWM_COLOR_SCHEME_DARK;
 }
 
+/* The scheme of application windows (content and frame). As on Windows it follows AppsUseLightTheme;
+ * SystemUsesLightTheme only governs the shell (taskbar, Start, notification area). */
+static __inline DWORD
+DwmSettingsReadAppsColorScheme(void)
+{
+    DWORD Value;
+
+    if (DwmSettingsQueryDword(REACTOS_PERSONALIZE_KEY, L"AppsUseLightTheme", &Value))
+        return Value ? DWM_COLOR_SCHEME_LIGHT : DWM_COLOR_SCHEME_DARK;
+    return DwmSettingsReadColorScheme();
+}
+
+/* Whether application content (folder views, Control Panel pages) is dark. As on Windows it follows
+ * AppsUseLightTheme, not the classic system colors, which stay light; high contrast always wins. */
+static __inline BOOL
+ShellAppsUseDarkMode(void)
+{
+    HIGHCONTRASTW HighContrast = { sizeof(HighContrast) };
+    DWORD Value;
+
+    if (SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(HighContrast), &HighContrast, 0) &&
+        (HighContrast.dwFlags & HCF_HIGHCONTRASTON))
+        return FALSE;
+    if (DwmSettingsQueryDword(REACTOS_PERSONALIZE_KEY, L"AppsUseLightTheme", &Value))
+        return Value == 0;
+    return DwmSettingsReadColorScheme() == DWM_COLOR_SCHEME_DARK;
+}
+
 static __inline LONG
 DwmSettingsSetDword(LPCWSTR KeyName, LPCWSTR ValueName, DWORD Value)
 {
@@ -82,8 +110,10 @@ DwmSettingsWriteColorScheme(DWORD Scheme)
 static __inline void
 DwmSettingsBroadcastColorScheme(void)
 {
+    /* 15 s so a busy window still receives the switch; ABORTIFHUNG so a window hung
+       past the hung threshold is skipped instead of stalling the sender. */
     SendMessageTimeoutW(HWND_BROADCAST, WM_SETTINGCHANGE, 0, (LPARAM)L"ImmersiveColorSet",
-                        SMTO_NORMAL, 2000, NULL);
+                        SMTO_ABORTIFHUNG, 15000, NULL);
     SendMessageTimeoutW(HWND_BROADCAST, WM_SETTINGCHANGE, 0, (LPARAM)REACTOS_DWM_SETTINGS_KEY,
-                        SMTO_NORMAL, 2000, NULL);
+                        SMTO_ABORTIFHUNG, 15000, NULL);
 }

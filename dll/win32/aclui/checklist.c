@@ -1184,6 +1184,7 @@ ChangeCheckBox(IN PCHECKLISTWND infoPtr,
     CheckData.NewState = (Checked ? OldState & ~CheckedBit : OldState | CheckedBit);
     CheckData.CheckBox = infoPtr->FocusedCheckItemBox;
     CheckData.Checked = !Checked;
+    CheckData.AccessMask = CheckItem->AccessMask;
 
     if (NotifyControlParent(infoPtr,
                             CLN_CHANGINGITEMCHECKBOX,
@@ -1870,6 +1871,14 @@ CheckListWndProc(IN HWND hwnd,
             break;
         }
 
+        case CLM_GETITEMACCESSMASK:
+        {
+            PCHECKITEM Item = FindCheckItemByIndex(infoPtr,
+                                                   wParam);
+            Ret = (Item != NULL) ? (LRESULT)Item->AccessMask : 0;
+            break;
+        }
+
         case WM_SETFONT:
         {
             Ret = (LRESULT)RetChangeControlFont(infoPtr,
@@ -2279,13 +2288,11 @@ CheckListWndProc(IN HWND hwnd,
             {
                 case VK_RETURN:
                 {
+                    /* Enter belongs to the dialog's default button (OK), as on
+                       Windows; Space toggles the focused box */
                     if (infoPtr->QuickSearchEnabled && infoPtr->QuickSearchHitItem != NULL)
                     {
                         Ret |= DLGC_WANTCHARS | DLGC_WANTMESSAGE;
-                    }
-                    else
-                    {
-                        Ret |= DLGC_WANTMESSAGE;
                     }
                     break;
                 }

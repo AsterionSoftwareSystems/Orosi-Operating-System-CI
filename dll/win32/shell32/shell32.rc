@@ -75,7 +75,6 @@ END
 #ifndef NEUTRAL_RESOURCES_IN_MUN
 #include "icon_res.rc"
 #include "bitmap_res.rc"
-#include "avi_res.rc"
 #endif
 #include "rgs_res.rc"
 

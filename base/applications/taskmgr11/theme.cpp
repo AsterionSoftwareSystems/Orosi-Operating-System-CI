@@ -211,7 +211,9 @@ COLORREF HeatBg(double t)
     else
     {
         if (t >= 0.98) return RGB(0x9E, 0x1B, 0x22);
-        COLORREF c0 = RGB(0x33, 0x31, 0x25);
+        /* Idle cells are the list itself: over the translucent material a fixed olive base read as a
+           tint on every cell at 0 %; the warm ramp starts from the list background */
+        COLORREF c0 = g_t.listBg;
         COLORREF c1 = RGB(0x54, 0x49, 0x1E);
         COLORREF c2 = RGB(0x8A, 0x66, 0x16);
         COLORREF c3 = RGB(0xB4, 0x63, 0x11);

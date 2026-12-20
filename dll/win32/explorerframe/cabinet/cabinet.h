@@ -17,6 +17,7 @@
 #include <uxtheme.h>
 #include <strsafe.h>
 #include <propkey.h>
+#include <quickaccesspins.h>
 #include "cabinet_res.h"
 
 #ifndef IID_PPV_ARG
@@ -91,6 +92,7 @@ public:
     HRESULT OnDefaultCommand(IShellView *view);
     void OnNavigationItem(IShellItem *item, BOOL newTab);
     void PaintNavigationItem(HDC dc, const RECT &rc, const NSTCCUSTOMDRAW *item);
+    bool NavigationItemHasPin(const NSTCCUSTOMDRAW *item);
     void OnViewEvent(DISPID dispid);
 
     void OnTabSelect(int index) override;
@@ -144,7 +146,9 @@ private:
     void LoadText(UINT id, LPWSTR buffer, int length);
     void CreateBands();
     void CreateNavigationPane();
+    void PopulateNavigationRoots();
     void SetNavigationBackground(COLORREF color);
+    void SetNavigationRowHeight(BOOL force);
     void SyncNavigationPane();
     BOOL NavigationShown() const;
     void UpdateFolderPanes();
@@ -227,7 +231,8 @@ private:
     HWND m_DetailsType;
     INameSpaceTreeControl *m_Navigation;
     HWND m_NavigationWindow;
-    IShellItem *m_NavigationRoots[8];
+    DWORD m_NavigationCompactMode;
+    IShellItem *m_NavigationRoots[QUICKACCESS_MAX_PINS + 2]; // pinned Quick access folders, then the locations
     UINT m_NavigationRootCount;
     UINT m_PinnedCount;
     HICON m_PinIcon;
@@ -248,6 +253,7 @@ private:
     BOOL m_JobRunning;
     BOOL m_InHistoryNavigation;
     BOOL m_FocusViewOnNavigate;
+    BOOL m_KeepPaneFocus; // the navigation came from a click in the navigation pane
     ULONG m_NavigationDepth;
     BOOL m_ClosePending;
     ULONG m_ChangeNotify;

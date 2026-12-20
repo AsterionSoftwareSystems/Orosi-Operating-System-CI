@@ -465,6 +465,8 @@ LogfClose(PLOGFILE LogFile,
     ElfCloseFile(&LogFile->LogFile);
     NtClose(LogFile->FileHandle);
     LogfpFree(LogFile->LogName, 0, 0);
+    if (LogFile->Sd)
+        LocalFree(LogFile->Sd);
 
     RtlDeleteResource(&LogFile->Lock);
 
@@ -489,7 +491,8 @@ VOID LogfCloseAll(VOID)
 
 NTSTATUS
 LogfClearFile(PLOGFILE LogFile,
-              PUNICODE_STRING BackupFileName)
+              PUNICODE_STRING BackupFileName,
+              BOOLEAN BackupAsClient)
 {
     NTSTATUS Status;
 
@@ -498,8 +501,15 @@ LogfClearFile(PLOGFILE LogFile,
 
     if (BackupFileName->Length > 0)
     {
-        /* Write a backup file */
+        /* Write a backup file; for an RPC caller it is created with the caller's rights */
+        if (BackupAsClient && RpcImpersonateClient(NULL) != RPC_S_OK)
+        {
+            Status = STATUS_ACCESS_DENIED;
+            goto Quit;
+        }
         Status = LogfBackupFile(LogFile, BackupFileName);
+        if (BackupAsClient)
+            RpcRevertToSelf();
         if (!NT_SUCCESS(Status))
         {
             DPRINT1("LogfBackupFile failed (Status 0x%08lx)\n", Status);
@@ -818,6 +828,16 @@ LogfReadEvents(PLOGFILE LogFile,
                             &ReadLength,
                             &NeededSize,
                             Ansi);
+        if (Status == STATUS_NOT_FOUND && (Flags & EVENTLOG_SEQUENTIAL_READ))
+        {
+            /* a gap left by a damaged .evtx file: go on with the next record that exists */
+            ULONG Next = ElfGetNextRecordNumber(&LogFile->LogFile, RecNum, !!(Flags & EVENTLOG_FORWARDS_READ));
+            if (Next)
+            {
+                RecNum = Next;
+                continue;
+            }
+        }
         if (Status == STATUS_NOT_FOUND)
         {
             if (BufferUsage == 0)

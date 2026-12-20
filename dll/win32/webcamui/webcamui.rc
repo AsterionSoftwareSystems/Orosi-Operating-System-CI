@@ -1,0 +1,26 @@
+/*
+ * PROJECT:     Orosi webcamui.dll resources
+ * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
+ * PURPOSE:     Orosi Forma resources for webcamui.dll
+ * COPYRIGHT:   Copyright 2026 Leeway Open Software
+ */
+
+#include <windef.h>
+#include <winuser.h>
+
+#include "resource.h"
+
+#define REACTOS_VERSION_DLL
+#define REACTOS_STR_FILE_DESCRIPTION  "Webcamui Resources"
+#define REACTOS_STR_INTERNAL_NAME     "webcamui"
+#define REACTOS_STR_ORIGINAL_FILENAME "webcamui.dll"
+#include <reactos/version.rc>
+
+LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US
+
+IDIMG_300 IMAGE "res/300.png"
+IDIMG_310 IMAGE "res/310.png"
+IDIMG_311 IMAGE "res/311.png"
+IDIMG_390 IMAGE "res/390.png"
+IDIMG_405 IMAGE "res/405.png"
+IDIMG_410 IMAGE "res/410.png"

@@ -62,7 +62,6 @@ STYLE WS_POPUPWINDOW | WS_CAPTION | DS_MODALFRAME
 FONT 8, "MS Shell Dlg"
 {
     LTEXT "Ați minimizat bara lingvistică. Pentru a o restaura, faceți pur și simplu clic pe pictograma barei lingvistice (lângă ceas) și selectați „Restaurare bară lingvistică” din meniul pop-up.", -1, 5, 5, 190, 50
-    CONTROL IDB_BITMAP154, -1, "STATIC", SS_BITMAP, 72, 63, 60, 60, WS_EX_STATICEDGE
     AUTOCHECKBOX "&Nu se mai afișează acest mesaj", IDC_MINIMIZELANGBAR_CHECK, 5, 95, 142, 10
     DEFPUSHBUTTON "OK", IDOK, 140, 105, 60, 15
 }
@@ -73,7 +72,6 @@ STYLE WS_POPUPWINDOW | WS_CAPTION | DS_MODALFRAME
 FONT 8, "MS Shell Dlg"
 {
     LTEXT "Ați minimizat bara lingvistică. Pentru a o restaura, faceți pur și simplu clic pe pictograma barei lingvistice (lângă ceas) și selectați „Restaurare bară lingvistică” din meniul pop-up.", -1, 5, 5, 190, 50
-    CONTROL IDB_BITMAP155, -1, "STATIC", SS_BITMAP, 53, 67, 60, 60, WS_EX_STATICEDGE
     AUTOCHECKBOX "&Nu se mai afișează acest mesaj", IDC_MINIMIZELANGBAR_CHECK, 5, 95, 142, 10
     DEFPUSHBUTTON "OK", IDOK, 140, 105, 60, 15
 }

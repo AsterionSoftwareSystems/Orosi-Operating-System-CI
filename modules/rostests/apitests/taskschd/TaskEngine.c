@@ -17,6 +17,7 @@
 #include <initguid.h>
 #include <taskschd.h>
 #include <strsafe.h>
+#include <aclapi.h>
 
 #ifndef SCHED_S_TASK_RUNNING
 #define SCHED_S_TASK_RUNNING        ((HRESULT)0x00041301)
@@ -459,6 +460,103 @@ static void test_path_escape(ITaskFolder *root)
     SysFreeString(bxml);
 }
 
+static void test_security_descriptor(ITaskFolder *root)
+{
+    static const WCHAR name[] = L"LiberNT TaskEngine Security";
+    WCHAR xml[4096];
+    IRegisteredTask *task = NULL;
+    BSTR sddl = NULL, set;
+    HRESULT hr;
+
+    make_task_xml(xml, ARRAYSIZE(xml), L"", L"/c exit 0");
+    hr = register_system_task(root, name, xml, &task);
+    ok(hr == S_OK, "RegisterTask failed: 0x%08lx\n", hr);
+    if (hr != S_OK) return;
+
+    hr = IRegisteredTask_GetSecurityDescriptor(task, DACL_SECURITY_INFORMATION, &sddl);
+    ok(hr == S_OK && sddl && wcsstr(sddl, L"D:"), "GetSecurityDescriptor: 0x%08lx %S\n", hr, sddl ? sddl : L"(null)");
+    SysFreeString(sddl);
+
+    hr = IRegisteredTask_GetSecurityDescriptor(task, 0x40000000, &sddl);
+    ok(hr == E_INVALIDARG, "unknown information bits: 0x%08lx\n", hr);
+
+    /* administrators and SYSTEM only: read it back */
+    set = SysAllocString(L"D:P(A;;FA;;;SY)(A;;FA;;;BA)");
+    hr = IRegisteredTask_SetSecurityDescriptor(task, set, 0);
+    ok(hr == S_OK, "SetSecurityDescriptor: 0x%08lx\n", hr);
+    SysFreeString(set);
+    sddl = NULL;
+    hr = IRegisteredTask_GetSecurityDescriptor(task, DACL_SECURITY_INFORMATION, &sddl);
+    ok(hr == S_OK && sddl && wcsstr(sddl, L"(A;;FA;;;SY)") && wcsstr(sddl, L"(A;;FA;;;BA)") && !wcsstr(sddl, L"(A;;FR;;;WD)"),
+       "read back: 0x%08lx %S\n", hr, sddl ? sddl : L"(null)");
+    SysFreeString(sddl);
+    if (hr != S_OK)
+    {
+        static const DWORD infos[] = { DACL_SECURITY_INFORMATION, OWNER_SECURITY_INFORMATION, GROUP_SECURITY_INFORMATION,
+                                       OWNER_SECURITY_INFORMATION | GROUP_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION };
+        WCHAR file[MAX_PATH];
+        PSECURITY_DESCRIPTOR fsd;
+        unsigned int k;
+        DWORD err;
+
+        GetSystemDirectoryW(file, ARRAYSIZE(file));
+        StringCchCatW(file, ARRAYSIZE(file), L"\\Tasks\\");
+        StringCchCatW(file, ARRAYSIZE(file), name);
+        for (k = 0; k < ARRAYSIZE(infos); k++)
+        {
+            fsd = NULL;
+            err = GetNamedSecurityInfoW(file, SE_FILE_OBJECT, infos[k], NULL, NULL, NULL, NULL, &fsd);
+            ok(!err, "diag: direct GetNamedSecurityInfo(%#lx) on %s: %lu\n", infos[k], wine_dbgstr_w(file), err);
+            if (fsd) LocalFree(fsd);
+            sddl = NULL;
+            hr = IRegisteredTask_GetSecurityDescriptor(task, infos[k], &sddl);
+            ok(hr == S_OK, "diag: service Get(%#lx): 0x%08lx\n", infos[k], hr);
+            SysFreeString(sddl);
+        }
+    }
+
+    set = SysAllocString(L"not an sddl");
+    hr = IRegisteredTask_SetSecurityDescriptor(task, set, 0);
+    ok(FAILED(hr), "invalid SDDL accepted: 0x%08lx\n", hr);
+    SysFreeString(set);
+
+    IRegisteredTask_Release(task);
+    delete_task(root, name);
+}
+
+/* First and last Mondays of January and February 2030 (2030-01-01 is a Tuesday). */
+static void test_monthly_dow(ITaskFolder *root)
+{
+    static const WCHAR name[] = L"LiberNT TaskEngine MonthDayOfWeek";
+    static const WORD months[] = {1, 1, 2, 2}, days[] = {7, 28, 4, 25};
+    WCHAR xml[4096];
+    IRegisteredTask *task = NULL;
+    SYSTEMTIME from = {2030, 1, 2, 1, 0, 0, 0, 0}, to = {2030, 3, 5, 1, 0, 0, 0, 0}, *times = NULL;
+    DWORD count = 0, i;
+    HRESULT hr;
+
+    make_task_xml(xml, ARRAYSIZE(xml),
+                  L"<CalendarTrigger><StartBoundary>2030-01-01T09:00:00</StartBoundary><Enabled>true</Enabled>"
+                  L"<ScheduleByMonthDayOfWeek><Weeks><Week>1</Week><Week>Last</Week></Weeks>"
+                  L"<DaysOfWeek><Monday /></DaysOfWeek>"
+                  L"<Months><January /><February /></Months></ScheduleByMonthDayOfWeek></CalendarTrigger>",
+                  L"/c exit 0");
+    hr = register_system_task(root, name, xml, &task);
+    ok(hr == S_OK, "RegisterTask failed: 0x%08lx\n", hr);
+    if (hr != S_OK) return;
+
+    hr = IRegisteredTask_GetRunTimes(task, &from, &to, &count, &times);
+    ok(hr == S_OK, "GetRunTimes: 0x%08lx\n", hr);
+    ok(count == 4, "month/day-of-week trigger: %lu run times, expected 4\n", count);
+    for (i = 0; times && i < count && i < 4; i++)
+        ok(times[i].wYear == 2030 && times[i].wMonth == months[i] && times[i].wDay == days[i] && times[i].wHour == 9,
+           "run time %lu: %04u-%02u-%02u %02u:00\n", i, times[i].wYear, times[i].wMonth, times[i].wDay, times[i].wHour);
+    CoTaskMemFree(times);
+
+    IRegisteredTask_Release(task);
+    delete_task(root, name);
+}
+
 START_TEST(TaskEngine)
 {
     ITaskService *service = NULL;
@@ -498,6 +596,8 @@ START_TEST(TaskEngine)
     if (root)
     {
         test_path_escape(root);
+        test_security_descriptor(root);
+        test_monthly_dow(root);
         if (test_time_trigger(root))
             test_run_stop(root);
         ITaskFolder_Release(root);

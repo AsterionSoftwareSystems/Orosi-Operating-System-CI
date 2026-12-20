@@ -27,6 +27,7 @@ list(APPEND SOURCE
     ExtractIconEx.cpp
     FileTypeName.cpp
     FindExecutable.cpp
+    FSFolderGone.cpp
     FontsFolderExtension.cpp
     GetDisplayNameOf.cpp
     GUIDFromString.cpp
@@ -53,6 +54,7 @@ list(APPEND SOURCE
     RegItemDisplayName.cpp
     RegItemParse.cpp
     RegenerateUserEnvironment.cpp
+    QuickAccessPin.cpp
     RunAsVerb.cpp
     SearchFolder.cpp
     SHAppBarMessage.cpp

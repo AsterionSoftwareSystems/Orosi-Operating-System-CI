@@ -31,7 +31,7 @@ BOOL GetDisplayName(LPCTSTR ServiceName)
                                NULL,
                                &BufferSize))
     {
-        if (BufferSize == 0)
+        if (GetLastError() != ERROR_INSUFFICIENT_BUFFER || BufferSize == 0)
         {
             _tprintf(_T("[SC] GetServiceDisplayName FAILED %lu:\n\n"), GetLastError());
             bResult = FALSE;
@@ -59,7 +59,7 @@ BOOL GetDisplayName(LPCTSTR ServiceName)
         goto done;
     }
 
-    _tprintf(_T("[SC] GetServiceDisplayName SUCCESS  Name = %s\n"), pBuffer);
+    _tprintf(_T("[SC] GetServiceDisplayName SUCCESS\nName = %s\n"), pBuffer);
 
 done:
     if (bResult == FALSE)
@@ -96,7 +96,7 @@ BOOL GetKeyName(LPCTSTR ServiceName)
                            NULL,
                            &BufferSize))
     {
-        if (BufferSize == 0)
+        if (GetLastError() != ERROR_INSUFFICIENT_BUFFER || BufferSize == 0)
         {
             _tprintf(_T("[SC] GetServiceKeyName FAILED %lu:\n\n"), GetLastError());
             bResult = FALSE;
@@ -124,7 +124,7 @@ BOOL GetKeyName(LPCTSTR ServiceName)
         goto done;
     }
 
-    _tprintf(_T("[SC] GetServiceKeyName SUCCESS  Name = %s\n"), pBuffer);
+    _tprintf(_T("[SC] GetServiceKeyName SUCCESS\nName = %s\n"), pBuffer);
 
 done:
     if (bResult == FALSE)

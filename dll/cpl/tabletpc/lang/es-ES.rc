@@ -1,0 +1,38 @@
+LANGUAGE LANG_SPANISH, SUBLANG_NEUTRAL
+
+IDD_DISPLAY DIALOGEX 0, 0, 252, 218
+STYLE DS_SHELLFONT | WS_CHILD | WS_DISABLED | WS_CAPTION
+CAPTION "Pantalla"
+FONT 8, "MS Shell Dlg"
+BEGIN
+    GROUPBOX "Entrada de lápiz y táctil", -1, 7, 7, 238, 58
+    LTEXT "", IDC_INPUT_STATE, 15, 21, 222, 10
+    LTEXT "", IDC_INPUT_DETAIL, 15, 35, 222, 24
+END
+
+IDD_OTHER DIALOGEX 0, 0, 252, 218
+STYLE DS_SHELLFONT | WS_CHILD | WS_DISABLED | WS_CAPTION
+CAPTION "Otros"
+FONT 8, "MS Shell Dlg"
+BEGIN
+    GROUPBOX "Uso de la mano", -1, 7, 7, 238, 86
+    LTEXT "Indique con qué mano escribe para elegir hacia qué lado se abren los submenús.", -1, 15, 20, 222, 18
+    AUTORADIOBUTTON "&Diestro", IDC_RIGHTHANDED, 15, 42, 222, 10, WS_GROUP | WS_TABSTOP
+    LTEXT "Los submenús se abren a la izquierda de su menú.", -1, 27, 54, 210, 10, NOT WS_GROUP
+    AUTORADIOBUTTON "&Zurdo", IDC_LEFTHANDED, 15, 68, 222, 10
+    LTEXT "Los submenús se abren a la derecha de su menú.", -1, 27, 80, 210, 10
+END
+
+STRINGTABLE
+BEGIN
+    IDS_CPLNAME "Configuración de la tablet"
+    IDS_CPLDESCRIPTION "Configure la entrada de lápiz y táctil, y elija con qué mano escribe."
+    IDS_NOINPUT "No hay entrada de lápiz ni táctil para esta pantalla."
+    IDS_NOINPUT_DETAIL "La configuración de lápiz y táctil se aplica cuando hay un lápiz o una pantalla táctil conectados."
+    IDS_TOUCH "Hay entrada táctil."
+    IDS_PEN "Hay entrada de lápiz."
+    IDS_PENANDTOUCH "Hay entrada de lápiz y táctil."
+    IDS_TOUCHPOINTS "Admite hasta %d puntos de contacto."
+    IDS_TOUCHPOINT_ONE "Admite un punto de contacto."
+    IDS_NOTREADY "El dispositivo de entrada no está listo."
+END

@@ -57,6 +57,8 @@ LoadPopupMenu(IN HINSTANCE hInstance,
 PDIBITMAP DibLoadImage(LPTSTR lpFilename);
 VOID DibFreeImage(PDIBITMAP lpBitmap);
 
+BOOL ApplyWallpaperFile(LPCTSTR pszFile);
+
 INT AllocAndLoadString(LPTSTR *lpTarget,
                        HINSTANCE hInst,
                        UINT uID);
@@ -196,6 +198,9 @@ SaveDesktopSettings(PDESKTOP_DATA pData);
 
 VOID
 SetDesktopSettings(PDESKTOP_DATA pData);
+
+VOID
+ShowDesktopIconSettings(HWND hwndParent);
 
 
 #endif /* _DESK_H */

@@ -62,20 +62,10 @@
 #define IDS_NUM_SERVICES     5010
 
 #define IDI_SM_ICON   50
-#define IDB_BUTTONS   51
 #define IDI_NODEPENDS 52
 #define IDI_SERVICE   53
 #define IDI_DRIVER    54
 
-#define IDB_PROP    10000
-#define IDB_REFRESH 10001
-#define IDB_EXPORT  10002
-#define IDB_CREATE  10003
-#define IDB_DELETE  10004
-#define IDB_START   10005
-#define IDB_STOP    10006
-#define IDB_PAUSE   10007
-#define IDB_RESTART 10008
 
 /* toolbar buttons */
 #define TBICON_PROP    0

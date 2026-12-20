@@ -28,6 +28,7 @@ extern void func_DragDrop(void);
 extern void func_ExtractIconEx(void);
 extern void func_FileTypeName(void);
 extern void func_FindExecutable(void);
+extern void func_FSFolderGone(void);
 extern void func_FontsFolderExtension(void);
 extern void func_GetDisplayNameOf(void);
 extern void func_GUIDFromString(void);
@@ -55,6 +56,7 @@ extern void func_RealShellExecuteEx(void);
 extern void func_RegItemDisplayName(void);
 extern void func_RegItemParse(void);
 extern void func_RegenerateUserEnvironment(void);
+extern void func_QuickAccessPin(void);
 extern void func_RunAsVerb(void);
 extern void func_SHAppBarMessage(void);
 extern void func_SHChangeNotify(void);
@@ -139,6 +141,7 @@ const struct test winetest_testlist[] =
     { "ExtractIconEx", func_ExtractIconEx },
     { "FileTypeName", func_FileTypeName },
     { "FindExecutable", func_FindExecutable },
+    { "FSFolderGone", func_FSFolderGone },
     { "FontsFolderExtension", func_FontsFolderExtension },
     { "GetDisplayNameOf", func_GetDisplayNameOf },
     { "GUIDFromString", func_GUIDFromString },
@@ -166,6 +169,7 @@ const struct test winetest_testlist[] =
     { "RegItemDisplayName", func_RegItemDisplayName },
     { "RegItemParse", func_RegItemParse },
     { "RegenerateUserEnvironment", func_RegenerateUserEnvironment },
+    { "QuickAccessPin", func_QuickAccessPin },
     { "RunAsVerb", func_RunAsVerb },
     { "SHAppBarMessage", func_SHAppBarMessage },
     { "SHChangeNotify", func_SHChangeNotify },

@@ -459,6 +459,25 @@ WlHostScreenSaverSecure(
     _In_ PWLSESSION Session);
 
 BOOL
+WlHlRunAsUser(
+    _In_ PWLSESSION Session,
+    _In_ PCWSTR Desktop,
+    _In_opt_ PVOID Environment,
+    _In_ PCWSTR Command,
+    _Out_opt_ PHANDLE Process);
+
+VOID
+WlCaptureRestartApps(VOID);
+
+VOID
+WlAbortRestartApps(VOID);
+
+VOID
+WlResumeRestartApps(
+    _In_ PWLSESSION Session,
+    _In_opt_ PVOID Environment);
+
+BOOL
 WlHostIsLockOk(
     _In_ PWLSESSION Session);
 
@@ -681,5 +700,13 @@ WlBootSpinnerStop(VOID);
 /* uacupgrade.c */
 VOID
 WlApplyUacUpgradeRule(VOID);
+
+/* events.c */
+VOID
+WlEventLogonReceived(DWORD SessionId);
+VOID
+WlEventLogonFinished(DWORD SessionId);
+VOID
+WlEventLogoff(DWORD SessionId);
 
 #endif /* __WINLOGON_MAIN_H__ */

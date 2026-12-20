@@ -161,6 +161,12 @@ if(BUILD_TESTING)
     target_link_libraries(ntfslib_record_refresh_test PRIVATE ntfslib_linux)
     add_test(NAME ntfslib_linux_record_refresh COMMAND ntfslib_record_refresh_test)
 
+    add_executable(ntfslib_usa_stride_test tests/usa_stride.cpp)
+    target_include_directories(ntfslib_usa_stride_test PRIVATE
+        "${NTFSLIB_ROOT}/include/internal")
+    target_link_libraries(ntfslib_usa_stride_test PRIVATE ntfslib_linux)
+    add_test(NAME ntfslib_linux_usa_stride COMMAND ntfslib_usa_stride_test)
+
     add_executable(ntfslib_pool_new_test tests/pool_new.cpp)
     target_include_directories(ntfslib_pool_new_test PRIVATE
         "${NTFSLIB_ROOT}/include/internal")

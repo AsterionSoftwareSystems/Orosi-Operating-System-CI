@@ -2252,6 +2252,13 @@ RamDiskBuildWritableImage(
             }
         }
 
+        /* The format zeroes only its metadata: zero the clusters the population left free */
+        {
+            ULONG FreeZeroed = RamDiskZeroFreeClusters(VolumeBase, &Layout);
+            TRACE("RamDiskBuildWritableImage: zeroed %lu free clusters\n", FreeZeroed);
+            UNREFERENCED_PARAMETER(FreeZeroed);
+        }
+
         RamDiskSetVisibleRegion(VolumeOffset, VolumeSize);
 
 #if DBG

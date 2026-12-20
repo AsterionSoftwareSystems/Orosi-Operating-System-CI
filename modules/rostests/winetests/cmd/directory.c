@@ -49,8 +49,9 @@ static void read_all_from_handle(HANDLE handle, char *buffer, DWORD *size)
     }
 }
 
-#define run_dir(a, b) _run_dir(__FILE__, __LINE__, a, b)
-static void _run_dir(const char *file, int line, const char *commandline, int exitcode_expected)
+#define run_dir(a, b) _run_cmd(__FILE__, __LINE__, "dir", a, b)
+#define run_type(a, b) _run_cmd(__FILE__, __LINE__, "type", a, b)
+static void _run_cmd(const char *file, int line, const char *builtin, const char *commandline, int exitcode_expected)
 {
     HANDLE child_stdout_write, child_stderr_write, parent_stdout_read, parent_stderr_read;
     SECURITY_ATTRIBUTES security_attributes = {0};
@@ -72,7 +73,7 @@ static void _run_dir(const char *file, int line, const char *commandline, int ex
     startup_info.hStdError = child_stderr_write;
     startup_info.dwFlags |= STARTF_USESTDHANDLES;
 
-    sprintf(cmd, "cmd.exe /d /c dir %s", commandline);
+    sprintf(cmd, "cmd.exe /d /c %s %s", builtin, commandline);
     CreateProcessA(NULL, cmd, NULL, NULL, TRUE, 0, NULL, NULL, &startup_info, &process_info);
     CloseHandle(child_stdout_write);
     CloseHandle(child_stderr_write);
@@ -131,6 +132,12 @@ static void test_basic(void)
     run_dir("nonexistent", 1);
     ok(stdout_size > 0, "unexpected stdout buffer size %ld.\n", stdout_size);
     ok(stderr_size > 0, "unexpected stderr buffer size %ld.\n", stderr_size);
+    if (PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_ENGLISH)
+    {
+        /* Win11 prints its own short text, not the ERROR_FILE_NOT_FOUND system message. */
+        stderr_buffer[strcspn(stderr_buffer, "\r\n")] = '\0';
+        ok(!strcmp(stderr_buffer, "File Not Found"), "got %s\n", wine_dbgstr_a(stderr_buffer));
+    }
 
     /* unknown option produces an error message to stderr. */
     run_dir("/*", 1);
@@ -233,6 +240,184 @@ static void test_timestamp(void)
     ok(ret, "Can't delete file, err %lu\n", GetLastError());
 }
 
+static void test_find_error(void)
+{
+    static const char* filename = "test.err";
+    char message[512], notfound[512], *eol;
+    WIN32_FIND_DATAA fd;
+    HANDLE file;
+    DWORD error;
+    BOOL ret;
+
+    file = CreateFileA(filename, GENERIC_WRITE, 0, NULL, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, NULL);
+    ok(file != INVALID_HANDLE_VALUE, "Can't create file, err %lu\n", GetLastError());
+    CloseHandle(file);
+
+    /* A file name used as a directory: the error comes from the file system. */
+    SetLastError(0xdeadbeef);
+    file = FindFirstFileA("test.err\\", &fd);
+    error = GetLastError();
+    ok(file == INVALID_HANDLE_VALUE, "FindFirstFileA succeeded\n");
+    if (file != INVALID_HANDLE_VALUE)
+        FindClose(file);
+
+    if (error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND ||
+        !FormatMessageA(FORMAT_MESSAGE_FROM_SYSTEM, NULL, error, 0, message, sizeof(message), NULL) ||
+        !FormatMessageA(FORMAT_MESSAGE_FROM_SYSTEM, NULL, ERROR_FILE_NOT_FOUND, 0, notfound, sizeof(notfound), NULL))
+    {
+        skip("file system reports error %lu for a file used as a directory\n", error);
+    }
+    else
+    {
+        if ((eol = strpbrk(message, "\r\n"))) *eol = '\0';
+        if ((eol = strpbrk(notfound, "\r\n"))) *eol = '\0';
+
+        run_dir("test.err\\", 1);
+        stderr_buffer[stderr_size] = '\0';
+        ok(!!strstr(stderr_buffer, message), "expected %s for error %lu, got %s\n",
+           wine_dbgstr_a(message), error, wine_dbgstr_a(stderr_buffer));
+        ok(!strstr(stderr_buffer, notfound), "got not-found message %s\n", wine_dbgstr_a(stderr_buffer));
+    }
+
+    ret = DeleteFileA(filename);
+    ok(ret, "Can't delete file, err %lu\n", GetLastError());
+}
+
+static BOOL match_dot_entry(const char* line, void *data)
+{
+    const char *name = data;
+    size_t len = strlen(line), name_len = strlen(name);
+
+    return len > name_len && line[len - name_len - 1] == ' ' && !strcmp(line + len - name_len, name);
+}
+
+static void test_dotdot_attributes(void)
+{
+    char volume[MAX_PATH], fsname[16];
+    BOOL ret;
+
+    if (!GetVolumePathNameA(work_dir, volume, sizeof(volume)) ||
+        !GetVolumeInformationA(volume, NULL, 0, NULL, NULL, NULL, fsname, sizeof(fsname)) ||
+        strcmp(fsname, "NTFS"))
+    {
+        skip("\"..\" attributes are only checked on NTFS\n");
+        return;
+    }
+
+    ret = CreateDirectoryA("dd_parent", NULL);
+    ok(ret, "Can't create directory, err %lu\n", GetLastError());
+    ret = CreateDirectoryA("dd_parent\\child", NULL);
+    ok(ret, "Can't create directory, err %lu\n", GetLastError());
+    ret = SetFileAttributesA("dd_parent", FILE_ATTRIBUTE_HIDDEN);
+    ok(ret, "Can't hide directory, err %lu\n", GetLastError());
+
+    /* ".." carries the hidden parent's attributes, like ".." of a root child on C: */
+    run_dir("dd_parent\\child", 0);
+    ok(find_line(stdout_buffer, match_dot_entry, (void *)"."), "\".\" missing: %s\n", stdout_buffer);
+    ok(!find_line(stdout_buffer, match_dot_entry, (void *)".."), "\"..\" listed: %s\n", stdout_buffer);
+
+    run_dir("/a dd_parent\\child", 0);
+    ok(find_line(stdout_buffer, match_dot_entry, (void *)"."), "\".\" missing: %s\n", stdout_buffer);
+    ok(find_line(stdout_buffer, match_dot_entry, (void *)".."), "\"..\" missing: %s\n", stdout_buffer);
+
+    run_dir("/a:h dd_parent\\child", 0);
+    ok(!find_line(stdout_buffer, match_dot_entry, (void *)"."), "\".\" listed: %s\n", stdout_buffer);
+    ok(find_line(stdout_buffer, match_dot_entry, (void *)".."), "\"..\" missing: %s\n", stdout_buffer);
+
+    SetFileAttributesA("dd_parent", FILE_ATTRIBUTE_NORMAL);
+    ret = RemoveDirectoryA("dd_parent\\child");
+    ok(ret, "Can't remove directory, err %lu\n", GetLastError());
+    ret = RemoveDirectoryA("dd_parent");
+    ok(ret, "Can't remove directory, err %lu\n", GetLastError());
+}
+
+static void test_type_errors(void)
+{
+    static const char data[] = "type test\r\n";
+    const DWORD size = sizeof(data) - 1;
+    char buffer[16];
+    HANDLE file, reader;
+    DWORD done;
+    BOOL ret;
+
+    /* a pattern that matches nothing fails like a missing file */
+    run_type("nosuch*.zzz", 1);
+    ok(stderr_size > 0, "no error message\n");
+    run_type("nosuch.zzz", 1);
+
+    file = CreateFileA("type.txt", GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                       NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    ok(file != INVALID_HANDLE_VALUE, "Can't create file, err %lu\n", GetLastError());
+    if (file == INVALID_HANDLE_VALUE)
+        return;
+    ret = WriteFile(file, data, size, &done, NULL);
+    ok(ret && done == size, "Can't write file, err %lu\n", GetLastError());
+
+    run_type("type.txt", 0);
+    ok(stdout_size == size && !memcmp(stdout_buffer, data, size), "got %s\n", wine_dbgstr_an(stdout_buffer, stdout_size));
+    ok(stderr_size == 0, "got error %s\n", wine_dbgstr_an(stderr_buffer, stderr_size));
+
+    /* An exclusive byte-range lock makes the read fail after the open succeeded.
+     * Windows 26100 prints the error and leaves errorlevel at 0. */
+    ret = LockFile(file, 0, 0, size, 0);
+    ok(ret, "Can't lock file, err %lu\n", GetLastError());
+    reader = CreateFileA("type.txt", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING,
+                         FILE_ATTRIBUTE_NORMAL, NULL);
+    ok(reader != INVALID_HANDLE_VALUE, "Can't open file, err %lu\n", GetLastError());
+    ret = ReadFile(reader, buffer, sizeof(buffer), &done, NULL);
+    CloseHandle(reader);
+    if (ret)
+    {
+        skip("byte-range locks are not enforced on this volume\n");
+    }
+    else
+    {
+        run_type("type.txt", 0);
+        ok(stdout_size == 0, "got %s\n", wine_dbgstr_an(stdout_buffer, stdout_size));
+        ok(stderr_size > 0, "the read failure was not reported\n");
+    }
+    UnlockFile(file, 0, 0, size, 0);
+
+    CloseHandle(file);
+    ret = DeleteFileA("type.txt");
+    ok(ret, "Can't delete file, err %lu\n", GetLastError());
+}
+
+static void test_redirect_codepage(void)
+{
+    static const char utf8[] = "\xc3\xb1" "and" "\xc3\xba" ".cp\r\n";
+    static const char cp1252[] = "\xf1" "and" "\xfa" ".cp\r\n";
+    UINT old_cp = GetConsoleOutputCP();
+    HANDLE file;
+
+    if (!old_cp || !SetConsoleOutputCP(CP_UTF8))
+    {
+        skip("no console, or the console code page cannot be changed\n");
+        return;
+    }
+
+    file = CreateFileW(L"\x00f1" L"and" L"\x00fa.cp", GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    ok(file != INVALID_HANDLE_VALUE, "Can't create file, err %lu\n", GetLastError());
+    CloseHandle(file);
+
+    /* redirected output is encoded in the console output code page, not the OEM one */
+    run_dir("/b *.cp", 0);
+    ok(stdout_size == sizeof(utf8) - 1 && !memcmp(stdout_buffer, utf8, stdout_size),
+       "65001: got %s\n", wine_dbgstr_an(stdout_buffer, stdout_size));
+
+    if (SetConsoleOutputCP(1252))
+    {
+        run_dir("/b *.cp", 0);
+        ok(stdout_size == sizeof(cp1252) - 1 && !memcmp(stdout_buffer, cp1252, stdout_size),
+           "1252: got %s\n", wine_dbgstr_an(stdout_buffer, stdout_size));
+    }
+    else
+        skip("code page 1252 is not available\n");
+
+    SetConsoleOutputCP(old_cp);
+    ok(DeleteFileW(L"\x00f1" L"and" L"\x00fa.cp"), "Can't delete file, err %lu\n", GetLastError());
+}
+
 START_TEST(directory)
 {
     WCHAR curdir[MAX_PATH];
@@ -248,6 +433,10 @@ START_TEST(directory)
 
     test_basic();
     test_timestamp();
+    test_find_error();
+    test_dotdot_attributes();
+    test_type_errors();
+    test_redirect_codepage();
 
     ret = SetCurrentDirectoryW(curdir);
     ok(ret, "Failed to restore the current directory\n");

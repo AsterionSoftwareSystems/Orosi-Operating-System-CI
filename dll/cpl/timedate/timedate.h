@@ -18,6 +18,7 @@
 #include <cpl.h>
 #include <debug.h>
 #include <strsafe.h>
+#include <tzlib.h>
 
 #include "resource.h"
 
@@ -44,16 +45,39 @@ typedef struct
     WCHAR szSyncInit[BUFSIZE];
 } SYNC_STATUS, *PSYNC_STATUS;
 
+typedef struct _TIMEZONE_ENTRY
+{
+    struct _TIMEZONE_ENTRY *Prev;
+    struct _TIMEZONE_ENTRY *Next;
+    WCHAR Description[128]; /* 'Display' */
+    WCHAR StandardName[33]; /* 'Std' */
+    WCHAR DaylightName[33]; /* 'Dlt' */
+    REG_TZI_FORMAT TimezoneInfo; /* 'TZI' */
+} TIMEZONE_ENTRY, *PTIMEZONE_ENTRY;
+
 extern HINSTANCE hApplet;
 
 
 /* dateandtime.c */
 INT_PTR CALLBACK DateTimePageProc(HWND hwndDlg, UINT uMsg, WPARAM wParam, LPARAM lParam);
 BOOL SystemSetLocalTime(LPSYSTEMTIME lpSystemTime);
+BOOL ShowDateTimeSettingsDialog(HWND hwndParent);
 
 
 /* timezone.c */
-INT_PTR CALLBACK TimeZonePageProc(HWND hwndDlg, UINT uMsg, WPARAM wParam, LPARAM lParam);
+VOID CreateTimeZoneList(VOID);
+VOID DestroyTimeZoneList(VOID);
+PTIMEZONE_ENTRY FindCurrentTimeZoneEntry(VOID);
+PTIMEZONE_ENTRY FindTimeZoneEntryByStandardName(LPCWSTR StandardName);
+VOID FillTimeZoneCombo(HWND hwndCombo, PTIMEZONE_ENTRY Select);
+PTIMEZONE_ENTRY GetSelectedTimeZoneEntry(HWND hwndCombo);
+BOOL TimeZoneObservesDaylight(VOID);
+VOID GetDaylightSavingText(LPWSTR Buffer, SIZE_T Count);
+BOOL ShowTimeZoneSettingsDialog(HWND hwndParent);
+
+
+/* addclocks.c */
+INT_PTR CALLBACK AddClocksPageProc(HWND hwndDlg, UINT uMsg, WPARAM wParam, LPARAM lParam);
 
 
 /* internettime.c */

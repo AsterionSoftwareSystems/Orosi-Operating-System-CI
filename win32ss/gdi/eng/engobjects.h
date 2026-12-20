@@ -158,6 +158,7 @@ typedef struct _FONTGDI {
   BYTE          RequestItalic;
   LONG          RequestWeight;
   BYTE          OriginalItalic;
+  BYTE          SnapSystem12; /* realized for a -12 System request, sized as -13 */
   LONG          OriginalWeight;
   BYTE          CharSet;
   BYTE          IsVertical;

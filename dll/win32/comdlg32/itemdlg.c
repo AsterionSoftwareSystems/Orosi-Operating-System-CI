@@ -138,6 +138,22 @@ typedef struct FileDialogImpl {
     UINT_PTR cctrl_next_dlgid;
     customctrl *cctrl_active_vg;
 
+    /* Orosi: the Windows 11 frame (itemdlg_w11.h) */
+    INameSpaceTreeControlEvents w11_events;
+    INameSpaceTreeControl *w11_nstc;
+    HWND w11_navpane, w11_refreshbar, w11_search, w11_cuewnd, w11_commands, w11_viewbar;
+    RECT w11_addr_rc, w11_search_rc, w11_crumb_rc[16];
+    WCHAR w11_cue[300], w11_crumb_text[16][64];
+    DWORD w11_cookie;
+    IShellItem *w11_crumbs[16];
+    UINT w11_crumb_count;
+    BOOL w11_dark, w11_syncing, w11_folders_hidden;
+    HWND w11_hidefolders;
+    int w11_savedh;
+    HBRUSH w11_bg, w11_field, w11_line;
+    HFONT w11_font;
+    UINT w11_viewmode;
+
     HMENU hmenu_opendropdown;
     customctrl cctrl_opendropdown;
     HFONT hfont_opendropdown;
@@ -1798,17 +1814,20 @@ static BOOL update_open_dropdown(FileDialogImpl *This)
     return show;
 }
 
+#include "itemdlg_w11.h"
+
 static void update_layout(FileDialogImpl *This)
 {
     HDWP hdwp;
     HWND hwnd;
     RECT dialog_rc;
     RECT cancel_rc, dropdown_rc, open_rc;
-    RECT filetype_rc, filename_rc, filenamelabel_rc;
+    RECT filetype_rc, filename_rc, filenamelabel_rc, typelabel_rc, hidefolders_rc;
     RECT toolbar_rc, ebrowser_rc, customctrls_rc;
     static const UINT vspacing = 4, hspacing = 4;
     static const UINT min_width = 320, min_height = 200;
     BOOL show_dropdown;
+    const BOOL sv = This->dlg_type == ITEMDLG_TYPE_SAVE;
 
     if (!GetClientRect(This->dlg_hwnd, &dialog_rc))
     {
@@ -1816,7 +1835,7 @@ static void update_layout(FileDialogImpl *This)
         return;
     }
 
-    if(dialog_rc.right < min_width || dialog_rc.bottom < min_height)
+    if(dialog_rc.right < min_width || dialog_rc.bottom < (This->w11_folders_hidden ? 100 : min_height))
     {
         TRACE("Dialog size (%ld, %ld) too small, not updating layout\n", dialog_rc.right, dialog_rc.bottom);
         return;
@@ -1891,12 +1910,12 @@ static void update_layout(FileDialogImpl *This)
         filetype_height = filetype_rc.bottom - filetype_rc.top;
 
         filetype_rc.right = cancel_rc.right;
-
         filetype_rc.left = filetype_rc.right - filetype_width;
         filetype_rc.top = cancel_rc.top - filetype_height - vspacing;
         filetype_rc.bottom = filetype_rc.top + filetype_height;
 
-        if(!This->filterspec_count)
+        /* Open: the type sits beside the name; Save (Windows 11): a full-width row of its own */
+        if(!sv && !This->filterspec_count)
             filetype_rc.left = filetype_rc.right;
     }
 
@@ -1910,7 +1929,10 @@ static void update_layout(FileDialogImpl *This)
         filetypelabel_width = filenamelabel_rc.right - filenamelabel_rc.left;
         filetypelabel_height = filenamelabel_rc.bottom - filenamelabel_rc.top;
 
-        filenamelabel_rc.left = 160; /* FIXME */
+        if(sv) /* Windows Save As: labels at x=18, the boxes at x=133 */
+            filenamelabel_rc.left = dialog_rc.left + w11_px(This, 18);
+        else /* Open: right-aligned to the navigation pane edge */
+            filenamelabel_rc.left = max(hspacing, (int)(hspacing + w11_navw(This)) - filetypelabel_width - hspacing);
         filenamelabel_rc.top = filetype_rc.top;
         filenamelabel_rc.right = filenamelabel_rc.left + filetypelabel_width;
         filenamelabel_rc.bottom = filenamelabel_rc.top + filetypelabel_height;
@@ -1923,41 +1945,86 @@ static void update_layout(FileDialogImpl *This)
         int filename_width, filename_height;
         GetWindowRect(hwnd, &filename_rc);
 
-        filename_width = filetype_rc.left - filenamelabel_rc.right - hspacing*2;
-        filename_height = filename_rc.bottom - filename_rc.top;
-
-        filename_rc.left = filenamelabel_rc.right + hspacing;
-        filename_rc.top = filetype_rc.top;
+        if(sv)
+        {
+            filename_rc.left = dialog_rc.left + w11_px(This, 133);
+            filename_width = cancel_rc.right - filename_rc.left;
+            filename_height = filename_rc.bottom - filename_rc.top;
+            filename_rc.top = (This->filterspec_count ? filetype_rc.top : cancel_rc.top) - filename_height - vspacing;
+            OffsetRect(&filenamelabel_rc, 0, filename_rc.top - filenamelabel_rc.top);
+        }
+        else
+        {
+            filename_width = filetype_rc.left - filenamelabel_rc.right - hspacing*2;
+            filename_height = filename_rc.bottom - filename_rc.top;
+            filename_rc.left = filenamelabel_rc.right + hspacing;
+            filename_rc.top = filetype_rc.top;
+        }
         filename_rc.right = filename_rc.left + filename_width;
         filename_rc.bottom = filename_rc.top + filename_height;
     }
 
-    hwnd = GetDlgItem(This->dlg_hwnd, IDC_NAV_TOOLBAR);
-    if(hwnd)
+    /* Windows 11: File name, then Save as type, each a full-width row above the buttons */
+    SetRectEmpty(&typelabel_rc);
+    if(sv && This->filterspec_count)
     {
-        GetWindowRect(hwnd, &toolbar_rc);
-        MapWindowPoints(NULL, This->dlg_hwnd, (POINT*)&toolbar_rc, 2);
+        int label_w = 0, label_h = 0;
+
+        if((hwnd = GetDlgItem(This->dlg_hwnd, IDC_FILETYPESTATIC)))
+        {
+            GetWindowRect(hwnd, &typelabel_rc);
+            label_w = typelabel_rc.right - typelabel_rc.left;
+            label_h = typelabel_rc.bottom - typelabel_rc.top;
+        }
+        typelabel_rc.left = filenamelabel_rc.left;
+        typelabel_rc.right = typelabel_rc.left + label_w;
+        typelabel_rc.top = filetype_rc.top;
+        typelabel_rc.bottom = typelabel_rc.top + label_h;
+        filetype_rc.left = filename_rc.left;
     }
 
+    /* The "Hide Folders" toggle at the left of the button row */
+    hidefolders_rc.left = dialog_rc.left + w11_px(This, 8);
+    hidefolders_rc.right = hidefolders_rc.left + w11_px(This, 100);
+    hidefolders_rc.top = cancel_rc.top;
+    hidefolders_rc.bottom = cancel_rc.bottom;
+
+    w11_layout_top(This, &dialog_rc, &toolbar_rc);
+
     /* The custom controls */
-    customctrls_rc.left = dialog_rc.left + hspacing;
-    customctrls_rc.right = dialog_rc.right - hspacing;
-    customctrls_rc.bottom = filename_rc.top - vspacing;
-    customctrls_rc.top = customctrls_rc.bottom -
-        ctrl_container_resize(This, customctrls_rc.right - customctrls_rc.left);
+    /* Windows: the custom controls share the row of the Open and Cancel buttons */
+    customctrls_rc.left = sv ? hidefolders_rc.right + hspacing : filenamelabel_rc.left;
+    customctrls_rc.right = open_rc.left - hspacing;
+    customctrls_rc.top = open_rc.top - w11_px(This, 2);
+    customctrls_rc.bottom = customctrls_rc.top + ctrl_container_resize(This, customctrls_rc.right - customctrls_rc.left);
+    if (customctrls_rc.bottom > dialog_rc.bottom - (int)vspacing)
+    {
+        /* taller custom controls (a group with several rows): the field rows move up, the buttons stay */
+        int shift = customctrls_rc.bottom - (dialog_rc.bottom - (int)vspacing);
+        OffsetRect(&customctrls_rc, 0, -shift);
+        OffsetRect(&filename_rc, 0, -shift);
+        OffsetRect(&filetype_rc, 0, -shift);
+        OffsetRect(&filenamelabel_rc, 0, -shift);
+        OffsetRect(&typelabel_rc, 0, -shift);
+    }
 
     /* The ExplorerBrowser control. */
     ebrowser_rc.left = dialog_rc.left + hspacing;
+    if(!This->w11_folders_hidden)
+        ebrowser_rc.left += w11_navw(This) + hspacing;
     ebrowser_rc.top = toolbar_rc.bottom + vspacing;
     ebrowser_rc.right = dialog_rc.right - hspacing;
-    ebrowser_rc.bottom = customctrls_rc.top - vspacing;
+    ebrowser_rc.bottom = filename_rc.top - vspacing;
+    w11_layout_navpane(This, dialog_rc.left + hspacing, ebrowser_rc.top, w11_navw(This), ebrowser_rc.bottom - ebrowser_rc.top);
+    if(This->w11_folders_hidden)
+        SetRectEmpty(&ebrowser_rc);
 
     /****
      * Move everything to the right place.
      */
 
     /* FIXME: The Save Dialog uses a slightly different layout. */
-    hdwp = BeginDeferWindowPos(7);
+    hdwp = BeginDeferWindowPos(10);
 
     if(hdwp && This->peb)
         IExplorerBrowser_SetRect(This->peb, &hdwp, ebrowser_rc);
@@ -1970,8 +2037,20 @@ static void update_layout(FileDialogImpl *This)
 
     /* The default controls */
     if(hdwp && (hwnd = GetDlgItem(This->dlg_hwnd, IDC_FILETYPE)) )
-        DeferWindowPos(hdwp, hwnd, NULL, filetype_rc.left, filetype_rc.top, 0, 0,
+        /* a combobox window height includes the drop-down list, the closed height is kept by the control */
+        DeferWindowPos(hdwp, hwnd, NULL, filetype_rc.left, filetype_rc.top,
+                       max(1, filetype_rc.right - filetype_rc.left),
+                       filetype_rc.bottom - filetype_rc.top + w11_px(This, 150),
+                       SWP_NOZORDER | SWP_NOACTIVATE);
+
+    if(hdwp && sv && This->filterspec_count && (hwnd = GetDlgItem(This->dlg_hwnd, IDC_FILETYPESTATIC)) )
+        DeferWindowPos(hdwp, hwnd, NULL, typelabel_rc.left, typelabel_rc.top, 0, 0,
                        SWP_NOZORDER | SWP_NOSIZE | SWP_NOACTIVATE);
+
+    if(hdwp && This->w11_hidefolders)
+        DeferWindowPos(hdwp, This->w11_hidefolders, NULL, hidefolders_rc.left, hidefolders_rc.top,
+                       hidefolders_rc.right - hidefolders_rc.left, hidefolders_rc.bottom - hidefolders_rc.top,
+                       SWP_NOZORDER | SWP_NOACTIVATE);
 
     if(hdwp && (hwnd = GetDlgItem(This->dlg_hwnd, IDC_FILENAME)) )
         DeferWindowPos(hdwp, hwnd, NULL, filename_rc.left, filename_rc.top,
@@ -2021,7 +2100,7 @@ static HRESULT init_explorerbrowser(FileDialogImpl *This)
         return hr;
     }
 
-    IExplorerBrowser_SetOptions(This->peb, EBO_SHOWFRAMES | EBO_NOBORDER);
+    IExplorerBrowser_SetOptions(This->peb, EBO_NOBORDER);
 
     hr = IExplorerBrowser_Initialize(This->peb, This->dlg_hwnd, &rc, NULL);
     if(FAILED(hr))
@@ -2177,7 +2256,15 @@ static LRESULT on_wm_initdialog(HWND hwnd, LPARAM lParam)
     if(hitem) ShowWindow(hitem, SW_HIDE);
 
     hitem = GetDlgItem(This->dlg_hwnd, IDC_FILETYPESTATIC);
-    if(hitem) ShowWindow(hitem, SW_HIDE);
+    if(hitem && (!This->filterspec_count || This->dlg_type != ITEMDLG_TYPE_SAVE))
+        ShowWindow(hitem, SW_HIDE);
+    else if(hitem && This->dlg_type == ITEMDLG_TYPE_SAVE)
+    {
+        WCHAR text[32];
+
+        if(GetWindowTextW(hitem, text, ARRAY_SIZE(text)) && !lstrcmpW(text, L"Files of type:"))
+            SetWindowTextW(hitem, L"Save as type:");
+    }
 
     /* Fill filetypes combobox, or hide it. */
     hitem = GetDlgItem(This->dlg_hwnd, IDC_FILETYPE);
@@ -2249,8 +2336,11 @@ static LRESULT on_wm_initdialog(HWND hwnd, LPARAM lParam)
     ctrl_container_reparent(This, This->dlg_hwnd);
     init_explorerbrowser(This);
     init_toolbar(This, hwnd);
+    w11_create(This, hwnd);
     update_control_text(This);
+    w11_default_size(This);
     update_layout(This);
+    w11_folder_changed(This);
 
     if(This->filterspec_count)
         events_OnTypeChange(This);
@@ -2270,11 +2360,15 @@ static LRESULT on_wm_size(FileDialogImpl *This)
 static LRESULT on_wm_getminmaxinfo(FileDialogImpl *This, LPARAM lparam)
 {
     MINMAXINFO *mmi = (MINMAXINFO*)lparam;
+    RECT work;
+
     TRACE("%p (%p)\n", This, mmi);
 
-    /* FIXME */
-    mmi->ptMinTrackSize.x = 640;
-    mmi->ptMinTrackSize.y = 480;
+    /* the minimum never exceeds the work area, so the bottom panel stays reachable on small screens */
+    w11_work_area(This->dlg_hwnd, &work);
+    mmi->ptMinTrackSize.x = min(w11_px(This, 640), work.right - work.left);
+    mmi->ptMinTrackSize.y = This->w11_folders_hidden ?
+        w11_px(This, 143) + GetSystemMetrics(SM_CYCAPTION) + 2 * GetSystemMetrics(SM_CYSIZEFRAME) :min(w11_px(This, 420), work.bottom - work.top);
 
     return FALSE;
 }
@@ -2290,6 +2384,7 @@ static LRESULT on_wm_destroy(FileDialogImpl *This)
         This->peb = NULL;
     }
 
+    w11_destroy(This);
     ctrl_container_reparent(This, NULL);
     This->dlg_hwnd = NULL;
 
@@ -2412,7 +2507,8 @@ static LRESULT on_wm_command(FileDialogImpl *This, WPARAM wparam, LPARAM lparam)
     case IDC_NAVFORWARD:      return on_browse_forward(This);
     case IDC_FILETYPE:        return on_command_filetype(This, wparam, lparam);
     case IDC_NAVUP:           return on_browse_up(This);
-    default:                  TRACE("Unknown command.\n");
+    default:                  if(w11_on_command(This, LOWORD(wparam))) return TRUE;
+                              TRACE("Unknown command.\n");
     }
     return FALSE;
 }
@@ -2428,6 +2524,14 @@ static INT_PTR CALLBACK itemdlg_dlgproc(HWND hwnd, UINT umessage, WPARAM wparam,
     case WM_SIZE:             return on_wm_size(This);
     case WM_GETMINMAXINFO:    return on_wm_getminmaxinfo(This, lparam);
     case WM_DESTROY:          return on_wm_destroy(This);
+    case WM_NOTIFY:           return w11_on_notify(This, lparam);
+    case WM_ERASEBKGND:       return w11_on_erasebkgnd(This, wparam);
+    case WM_LBUTTONDOWN:      return w11_on_lbuttondown(This, lparam);
+    case WM_CTLCOLORDLG:
+    case WM_CTLCOLORSTATIC:
+    case WM_CTLCOLOREDIT:
+    case WM_CTLCOLORLISTBOX:
+    case WM_CTLCOLORBTN:      return w11_on_ctlcolor(This, umessage, wparam, lparam);
     }
 
     return FALSE;
@@ -3610,6 +3714,7 @@ static HRESULT WINAPI IExplorerBrowserEvents_fnOnNavigationComplete(IExplorerBro
     }
 
     events_OnFolderChange(This);
+    w11_folder_changed(This);
 
     return S_OK;
 }

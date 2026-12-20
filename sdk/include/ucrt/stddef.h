@@ -56,6 +56,16 @@ _ACRTIMP extern unsigned long  __cdecl __threadid(void);
 #define _threadid (__threadid())
 _ACRTIMP extern uintptr_t __cdecl __threadhandle(void);
 
+// GCC and Clang expect the C header to define max_align_t; libc++'s <cstddef> imports it.
+#if defined __GNUC__ && !defined _GCC_MAX_ALIGN_T && !defined __CLANG_MAX_ALIGN_T_DEFINED
+    #define _GCC_MAX_ALIGN_T
+    #define __CLANG_MAX_ALIGN_T_DEFINED
+    typedef struct {
+        long long __max_align_ll __attribute__((__aligned__(__alignof__(long long))));
+        long double __max_align_ld __attribute__((__aligned__(__alignof__(long double))));
+    } max_align_t;
+#endif
+
 
 
 _CRT_END_C_HEADER

@@ -158,6 +158,7 @@ OslSelectEntry(VOID)
         if (BcdOpenObject(Id, &OslEntries[0].Object) &&
             OslEntries[0].Object.Type == BCD_OBJECT_OSLOADER)
         {
+            RtlStringCchCopyW(OslEntries[0].Id, RTL_NUMBER_OF(OslEntries[0].Id), Id);
             return &OslEntries[0];
         }
 
@@ -173,6 +174,51 @@ OslSelectEntry(VOID)
     }
 
     return &OslEntries[Default];
+}
+
+/* Parses "{xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx}" into a GUID. */
+static
+BOOLEAN
+OslParseGuid(
+    _In_ PCWSTR Text,
+    _Out_ GUID* Guid)
+{
+    UCHAR Bytes[16];
+    ULONG i, Digit, Nibbles = 0;
+    WCHAR Ch;
+
+    if (*Text++ != L'{')
+        return FALSE;
+
+    RtlZeroMemory(Bytes, sizeof(Bytes));
+    for (; *Text != UNICODE_NULL && *Text != L'}'; Text++)
+    {
+        Ch = *Text;
+        if (Ch == L'-')
+            continue;
+        if (Ch >= L'0' && Ch <= L'9')
+            Digit = Ch - L'0';
+        else if (Ch >= L'a' && Ch <= L'f')
+            Digit = Ch - L'a' + 10;
+        else if (Ch >= L'A' && Ch <= L'F')
+            Digit = Ch - L'A' + 10;
+        else
+            return FALSE;
+        if (Nibbles >= 32)
+            return FALSE;
+        Bytes[Nibbles / 2] |= (UCHAR)(Digit << ((Nibbles & 1) ? 0 : 4));
+        Nibbles++;
+    }
+
+    if (Nibbles != 32 || *Text != L'}')
+        return FALSE;
+
+    Guid->Data1 = ((ULONG)Bytes[0] << 24) | ((ULONG)Bytes[1] << 16) | ((ULONG)Bytes[2] << 8) | Bytes[3];
+    Guid->Data2 = (USHORT)((Bytes[4] << 8) | Bytes[5]);
+    Guid->Data3 = (USHORT)((Bytes[6] << 8) | Bytes[7]);
+    for (i = 0; i < 8; i++)
+        Guid->Data4[i] = Bytes[8 + i];
+    return TRUE;
 }
 
 static
@@ -440,6 +486,11 @@ OslMain(VOID)
     }
 
     LoaderBlock->ConfigurationRoot = OslBuildConfigurationTree(LoaderBlock);
+
+    /* Record which BCD OS loader object booted, so the system can tell the
+     * boot manager path from FreeLoader (which leaves this zero) */
+    if (!OslParseGuid(Entry->Id, &LoaderBlock->Extension->BootIdentifier))
+        RtlZeroMemory(&LoaderBlock->Extension->BootIdentifier, sizeof(GUID));
 
     OslTrace("OS loader: loading the SYSTEM hive");
     if (!OslLoadSystemHive(LoaderBlock, &OsDevice, SystemRoot))

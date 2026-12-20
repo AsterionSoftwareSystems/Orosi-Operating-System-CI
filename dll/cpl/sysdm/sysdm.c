@@ -90,6 +90,16 @@ InitPropSheetPage(PROPSHEETHEADER *ppsh, WORD idDlg, DLGPROC DlgProc)
     return FALSE;
 }
 
+/* Records the sheet index of page number N when the statement added a page */
+#define ADD_SYSDM_PAGE(N, Statement)                \
+    do                                              \
+    {                                               \
+        nBefore = psh.nPages;                       \
+        Statement;                                  \
+        if (psh.nPages > nBefore)                   \
+            PageIndex[(N)] = (INT)nBefore;          \
+    } while (0)
+
 typedef HPROPSHEETPAGE (WINAPI *PCreateNetIDPropertyPage)(VOID);
 
 static HMODULE
@@ -153,6 +163,8 @@ SystemApplet(HWND hwnd, UINT uMsg, LPARAM wParam, LPARAM lParam)
     HMODULE hNetIdDll;
     HPSXA hpsxa = NULL;
     INT nPage = 0;
+    INT PageIndex[6];
+    UINT nBefore, nBuiltIn, i;
     LONG Ret;
     static INITCOMMONCONTROLSEX icc = {sizeof(INITCOMMONCONTROLSEX), ICC_LINK_CLASS};
 
@@ -170,6 +182,20 @@ SystemApplet(HWND hwnd, UINT uMsg, LPARAM wParam, LPARAM lParam)
         return TRUE;
     }
 
+    /* the license terms, from the System page of the Control Panel */
+    if (nPage == -2)
+    {
+        DialogBoxW(hApplet, MAKEINTRESOURCEW(IDD_LICENCE), hwnd, LicenceDlgProc);
+        return TRUE;
+    }
+
+    /* roll back the last Orosi update: started elevated from the System Protection page */
+    if (nPage == -3)
+    {
+        DialogBoxW(hApplet, MAKEINTRESOURCEW(IDD_REVERTUPDATE), hwnd, RevertUpdateDlgProc);
+        return TRUE;
+    }
+
     ZeroMemory(&psh, sizeof(PROPSHEETHEADER));
     psh.dwSize = sizeof(PROPSHEETHEADER);
     psh.dwFlags =  PSH_PROPTITLE | PSH_USEICONID | PSH_USECALLBACK;
@@ -182,10 +208,19 @@ SystemApplet(HWND hwnd, UINT uMsg, LPARAM wParam, LPARAM lParam)
     psh.phpage = hpsp;
     psh.pfnCallback = PropSheetProc;
 
-    InitPropSheetPage(&psh, IDD_PROPPAGEGENERAL, GeneralPageProc);
-    hNetIdDll = AddNetIdPage(&psh);
-    InitPropSheetPage(&psh, IDD_PROPPAGEHARDWARE, HardwarePageProc);
-    InitPropSheetPage(&psh, IDD_PROPPAGEADVANCED, AdvancedPageProc);
+    /* sysdm.cpl,,N uses the Windows page numbers: 0 General, 1 Computer Name, 2 Hardware, 3 Advanced,
+     * 4 System Protection, 5 Remote. A page that failed to load (netid.dll) shifts the ones after it, so
+     * each number is mapped to the index its page really got. */
+    for (i = 0; i < _countof(PageIndex); i++)
+        PageIndex[i] = -1;
+    ADD_SYSDM_PAGE(0, InitPropSheetPage(&psh, IDD_PROPPAGEGENERAL, GeneralPageProc));
+    ADD_SYSDM_PAGE(1, hNetIdDll = AddNetIdPage(&psh));
+    ADD_SYSDM_PAGE(2, InitPropSheetPage(&psh, IDD_PROPPAGEHARDWARE, HardwarePageProc));
+    ADD_SYSDM_PAGE(3, InitPropSheetPage(&psh, IDD_PROPPAGEADVANCED, AdvancedPageProc));
+    ADD_SYSDM_PAGE(4, InitPropSheetPage(&psh, IDD_PROPPAGEPROTECTION, ProtectionPageProc));
+    ADD_SYSDM_PAGE(5, InitPropSheetPage(&psh, IDD_PROPPAGEREMOTE, RemotePageProc));
+
+    nBuiltIn = psh.nPages;
 
     /* Load additional pages provided by shell extensions */
     hpsxa = SHCreatePropSheetExtArray(HKEY_LOCAL_MACHINE, REGSTR_PATH_CONTROLSFOLDER TEXT("\\System"), MAX_SYSTEM_PAGES - psh.nPages);
@@ -194,8 +229,17 @@ SystemApplet(HWND hwnd, UINT uMsg, LPARAM wParam, LPARAM lParam)
         SHAddFromPropSheetExtArray(hpsxa, PropSheetAddPage, (LPARAM)&psh);
     }
 
-    if (nPage != 0 && nPage <= psh.nPages)
-        psh.nStartPage = nPage;
+    if (nPage > 0 && nPage < (INT)_countof(PageIndex))
+    {
+        if (PageIndex[nPage] >= 0)
+            psh.nStartPage = PageIndex[nPage];
+    }
+    else if (nPage >= (INT)_countof(PageIndex) &&
+             nBuiltIn + (UINT)(nPage - _countof(PageIndex)) < psh.nPages)
+    {
+        /* page 6 is the first shell extension page, whichever built-in pages loaded */
+        psh.nStartPage = nBuiltIn + (UINT)(nPage - _countof(PageIndex));
+    }
 
     Ret = (LONG)(PropertySheet(&psh) != -1);
 
@@ -218,8 +262,6 @@ CPlApplet(HWND hwndCPl,
           LPARAM lParam2)
 {
     UINT i = (UINT)lParam1;
-
-    UNREFERENCED_PARAMETER(hwndCPl);
 
     switch (uMsg)
     {
@@ -264,10 +306,8 @@ CPlApplet(HWND hwndCPl,
 BOOL WINAPI
 DllMain(HINSTANCE hinstDLL,
         DWORD dwReason,
-        LPVOID lpvReserved)
+        [[maybe_unused]] LPVOID lpvReserved)
 {
-    UNREFERENCED_PARAMETER(lpvReserved);
-
     switch (dwReason)
     {
         case DLL_PROCESS_ATTACH:

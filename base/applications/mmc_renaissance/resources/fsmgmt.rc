@@ -1,0 +1,157 @@
+// Orosi: Shared Folders (fsmgmt.msc) dialogs as on Windows 11: the Create A Shared Folder Wizard
+// (110-114), Offline Settings (115), the General page of a share's properties (116), Select Computer
+// (117), Add/Remove Columns (118), Customize View (119) and Options (130). Blocks 110-119 and 130-139
+// are this module's in management-renaissance/ID-RANGES.md.
+110 DIALOGEX 0,0,317,193
+STYLE DS_SHELLFONT|WS_CHILD|WS_CAPTION
+CAPTION "Create A Shared Folder Wizard"
+FONT 8,"MS Shell Dlg"
+BEGIN
+ CONTROL "",9000,"Static",SS_ICON|SS_CENTERIMAGE,0,0,108,193
+ LTEXT "Welcome to the Create A Shared Folder Wizard",9001,115,8,195,24
+ LTEXT "This wizard helps you share a computer folder so that it can be accessed by people on other computers in your network or workgroup.",-1,115,40,195,26
+ LTEXT "Click Next to continue.",-1,115,176,195,9
+END
+111 DIALOGEX 0,0,317,143
+STYLE DS_SHELLFONT|WS_CHILD|WS_CAPTION
+CAPTION "Create A Shared Folder Wizard"
+FONT 8,"MS Shell Dlg"
+BEGIN
+ LTEXT "Computer name:",-1,14,8,70,9
+ EDITTEXT 9101,90,6,216,12,ES_AUTOHSCROLL|ES_READONLY
+ LTEXT "Type the path to the folder you want to share, or click Browse to pick the folder or add a new folder.",-1,14,40,292,18
+ LTEXT "Folder path:",-1,14,64,70,9
+ EDITTEXT 9102,90,62,160,12,ES_AUTOHSCROLL
+ PUSHBUTTON "B&rowse...",9103,256,61,50,14
+ LTEXT "Example:",-1,14,80,70,9
+ LTEXT "C:\\Docs\\Public",-1,90,80,150,9
+END
+112 DIALOGEX 0,0,317,143
+STYLE DS_SHELLFONT|WS_CHILD|WS_CAPTION
+CAPTION "Create A Shared Folder Wizard"
+FONT 8,"MS Shell Dlg"
+BEGIN
+ LTEXT "Type information about the share for users. To modify how people use the content while offline, click Change.",-1,14,6,292,18
+ LTEXT "&Share name:",-1,14,30,70,9
+ EDITTEXT 9201,90,28,216,12,ES_AUTOHSCROLL
+ LTEXT "Share path:",-1,14,49,70,9
+ EDITTEXT 9202,90,47,216,12,ES_AUTOHSCROLL|ES_READONLY
+ LTEXT "&Description:",-1,14,68,70,9
+ EDITTEXT 9203,90,66,216,12,ES_AUTOHSCROLL
+ LTEXT "Offline setting:",-1,14,87,70,9
+ EDITTEXT 9204,90,85,160,12,ES_AUTOHSCROLL|ES_READONLY
+ PUSHBUTTON "&Change...",9205,256,84,50,14
+END
+113 DIALOGEX 0,0,317,143
+STYLE DS_SHELLFONT|WS_CHILD|WS_CAPTION
+CAPTION "Create A Shared Folder Wizard"
+FONT 8,"MS Shell Dlg"
+BEGIN
+ LTEXT "Set the kind of permissions you want for the shared folder.",-1,14,4,292,9
+ AUTORADIOBUTTON "&All users have read-only access",9301,24,18,280,10,WS_GROUP|WS_TABSTOP
+ AUTORADIOBUTTON "A&dministrators have full access; other users have read-only access",9302,24,31,280,10
+ AUTORADIOBUTTON "Ad&ministrators have full access; other users have no access",9303,24,44,280,10
+ AUTORADIOBUTTON "&Customize permissions",9304,24,57,280,10
+ PUSHBUTTON "C&ustom...",9305,36,70,60,14,WS_GROUP
+ LTEXT "By default, only share permissions are set on this folder. To control local access permissions to this folder or objects within the folder, click Custom... and then modify the permissions on the Security tab to apply specific permissions on the folder.",-1,14,92,292,34
+END
+114 DIALOGEX 0,0,317,193
+STYLE DS_SHELLFONT|WS_CHILD|WS_CAPTION
+CAPTION "Create A Shared Folder Wizard"
+FONT 8,"MS Shell Dlg"
+BEGIN
+ CONTROL "",9000,"Static",SS_ICON|SS_CENTERIMAGE,0,0,108,193
+ LTEXT "Sharing was Successful",9001,115,8,195,14
+ LTEXT "Status:",-1,115,26,195,9
+ EDITTEXT 9401,115,36,195,26,ES_MULTILINE|ES_READONLY|WS_VSCROLL
+ LTEXT "Summary:",-1,115,68,195,9
+ EDITTEXT 9402,115,78,195,52,ES_MULTILINE|ES_READONLY|WS_VSCROLL
+ AUTOCHECKBOX "When I click Finish, run the wizard again to share another folder",9403,115,136,195,18,BS_MULTILINE
+ LTEXT "To close this wizard, click Finish.",-1,115,176,195,9
+END
+115 DIALOGEX 0,0,272,170
+STYLE DS_SHELLFONT|DS_MODALFRAME|DS_CENTER|WS_POPUP|WS_CAPTION|WS_SYSMENU
+CAPTION "Offline Settings"
+FONT 8,"MS Shell Dlg"
+BEGIN
+ ICON "",9500,8,8,20,20
+ LTEXT "You can choose which files and programs, if any, are available to users who are offline.",-1,40,10,224,18
+ AUTORADIOBUTTON "&Only the files and programs that users specify are available offline",9501,8,40,256,10,WS_GROUP|WS_TABSTOP
+ AUTORADIOBUTTON "&No files or programs from the shared folder are available offline",9502,8,64,256,10
+ AUTORADIOBUTTON "&All files and programs that users open from the shared folder are automatically available offline",9503,8,88,256,18,BS_MULTILINE
+ AUTOCHECKBOX "O&ptimize for performance",9504,22,112,200,10,WS_GROUP
+ DEFPUSHBUTTON "OK",IDOK,154,150,54,14
+ PUSHBUTTON "Cancel",IDCANCEL,212,150,54,14
+END
+116 DIALOGEX 0,0,252,218
+STYLE DS_SHELLFONT|WS_CHILD|WS_CAPTION
+CAPTION "General"
+FONT 8,"MS Shell Dlg"
+BEGIN
+ LTEXT "Share &name:",-1,7,20,60,9
+ EDITTEXT 9601,72,18,173,12,ES_AUTOHSCROLL|ES_READONLY
+ LTEXT "Folder path:",-1,7,39,60,9
+ EDITTEXT 9602,72,37,173,12,ES_AUTOHSCROLL|ES_READONLY
+ LTEXT "&Description:",-1,7,58,60,9
+ EDITTEXT 9603,72,56,173,12,ES_AUTOHSCROLL
+ GROUPBOX "User limit",-1,7,78,238,44
+ AUTORADIOBUTTON "&Maximum allowed",9604,14,91,100,10,WS_GROUP|WS_TABSTOP
+ AUTORADIOBUTTON "Allo&w this number of users:",9605,14,105,110,10
+ EDITTEXT 9606,128,103,40,12,ES_NUMBER|WS_GROUP
+ CONTROL "",9607,"msctls_updown32",UDS_SETBUDDYINT|UDS_ALIGNRIGHT|UDS_AUTOBUDDY|UDS_ARROWKEYS|UDS_NOTHOUSANDS,168,103,10,12
+ LTEXT "To modify how people use the content while offline, click Offline Settings.",-1,7,132,160,18
+ PUSHBUTTON "O&ffline Settings...",9608,172,131,73,14
+END
+117 DIALOGEX 0,0,300,112
+STYLE DS_SHELLFONT|DS_MODALFRAME|DS_CENTER|WS_POPUP|WS_CAPTION|WS_SYSMENU
+CAPTION "Select Computer"
+FONT 8,"MS Shell Dlg"
+BEGIN
+ LTEXT "Select the computer you want this snap-in to manage.",-1,7,7,286,9
+ GROUPBOX "This snap-in will always manage:",-1,7,20,286,62
+ AUTORADIOBUTTON "&Local computer: (the computer this console is running on)",9701,14,34,270,10,WS_GROUP|WS_TABSTOP
+ AUTORADIOBUTTON "&Another computer:",9702,14,50,80,10
+ EDITTEXT 9703,96,48,190,12,ES_AUTOHSCROLL|WS_GROUP
+ DEFPUSHBUTTON "OK",IDOK,182,90,54,14
+ PUSHBUTTON "Cancel",IDCANCEL,240,90,54,14
+END
+118 DIALOGEX 0,0,240,180
+STYLE DS_SHELLFONT|DS_MODALFRAME|DS_CENTER|WS_POPUP|WS_CAPTION|WS_SYSMENU
+CAPTION "Add/Remove Columns"
+FONT 8,"MS Shell Dlg"
+BEGIN
+ LTEXT "&Displayed columns:",-1,7,7,226,9
+ CONTROL "",9801,"SysListView32",LVS_REPORT|LVS_NOCOLUMNHEADER|LVS_SINGLESEL|LVS_SHOWSELALWAYS|WS_BORDER|WS_TABSTOP,7,18,170,132
+ PUSHBUTTON "Move &Up",9802,183,18,50,14
+ PUSHBUTTON "Move Do&wn",9803,183,36,50,14
+ PUSHBUTTON "&Restore Defaults",9804,7,158,70,14
+ DEFPUSHBUTTON "OK",IDOK,125,158,50,14
+ PUSHBUTTON "Cancel",IDCANCEL,183,158,50,14
+END
+119 DIALOGEX 0,0,240,150
+STYLE DS_SHELLFONT|DS_MODALFRAME|DS_CENTER|WS_POPUP|WS_CAPTION|WS_SYSMENU
+CAPTION "Customize View"
+FONT 8,"MS Shell Dlg"
+BEGIN
+ LTEXT "Select or clear the check boxes to show or hide items in the console window.",-1,7,7,226,18
+ GROUPBOX "MMC",-1,7,28,226,62
+ AUTOCHECKBOX "&Console tree",9901,14,40,200,10
+ AUTOCHECKBOX "Standard &menus (Action and View)",9902,14,52,200,10
+ AUTOCHECKBOX "Standard tool&bar",9903,14,64,200,10
+ AUTOCHECKBOX "&Status bar",9904,14,76,200,10
+ GROUPBOX "Snap-in",-1,7,94,226,30
+ AUTOCHECKBOX "Descri&ption bar",9905,14,106,200,10
+ DEFPUSHBUTTON "OK",IDOK,179,130,54,14
+END
+130 DIALOGEX 0,0,240,110
+STYLE DS_SHELLFONT|DS_MODALFRAME|DS_CENTER|WS_POPUP|WS_CAPTION|WS_SYSMENU
+CAPTION "Options"
+FONT 8,"MS Shell Dlg"
+BEGIN
+ GROUPBOX "Disk Cleanup",-1,7,7,226,72
+ LTEXT "This console stores the view you choose (columns, view mode, bars) for each user.",-1,14,20,212,18
+ LTEXT "",8901,14,42,150,9
+ PUSHBUTTON "&Delete Files",8902,170,40,56,14
+ DEFPUSHBUTTON "OK",IDOK,125,88,50,14
+ PUSHBUTTON "Cancel",IDCANCEL,183,88,50,14
+END

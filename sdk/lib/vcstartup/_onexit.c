@@ -13,6 +13,9 @@
 #include <corecrt_startup.h>
 #include <assert.h>
 
+#ifdef _SCRT_DLL_MODULE
+
+// A DLL keeps its own table; DllMainCRTStartup runs it at DLL_PROCESS_DETACH.
 _onexit_table_t module_local_atexit_table;
 int module_local_atexit_table_initialized = 0;
 
@@ -32,3 +35,18 @@ _onexit_t __cdecl _onexit(_In_opt_ _onexit_t _Func)
     int result = _register_onexit_function(&module_local_atexit_table, _Func);
     return (result == 0) ? _Func : NULL;
 }
+
+int __cdecl __scrt_execute_module_onexit(void)
+{
+    return _execute_onexit_table(&module_local_atexit_table);
+}
+
+#else
+
+// An executable registers with the table that ucrtbase.dll itself runs from exit().
+_onexit_t __cdecl _onexit(_In_opt_ _onexit_t _Func)
+{
+    return (_crt_atexit((_PVFV)_Func) == 0) ? _Func : NULL;
+}
+
+#endif

@@ -88,7 +88,7 @@
 @ stub WcsCheckColors
 @ stdcall WcsCreateIccProfile(ptr long)
 @ stdcall WcsDisassociateColorProfileFromDevice(long wstr wstr)
-@ stub WcsEnumColorProfiles
+@ stdcall WcsEnumColorProfiles(long ptr ptr long ptr)
 @ stdcall WcsEnumColorProfilesSize(long ptr ptr)
 @ stdcall WcsGetCalibrationManagementState(ptr)
 @ stdcall WcsGetDefaultColorProfile(long wstr long long long long wstr)
@@ -98,8 +98,8 @@
 @ stub WcsGpCanInstallOrUninstallProfiles
 @ stdcall WcsOpenColorProfileA(ptr ptr ptr long long long long)
 @ stdcall WcsOpenColorProfileW(ptr ptr ptr long long long long)
-@ stub WcsSetCalibrationManagementState
+@ stdcall WcsSetCalibrationManagementState(long)
 @ stdcall WcsSetDefaultColorProfile(long wstr long long long wstr)
-@ stub WcsSetDefaultRenderingIntent
-@ stub WcsSetUsePerUserProfiles
+@ stdcall WcsSetDefaultRenderingIntent(long long)
+@ stdcall WcsSetUsePerUserProfiles(wstr long long)
 @ stub WcsTranslateColors

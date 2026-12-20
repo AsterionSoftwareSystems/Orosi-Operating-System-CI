@@ -39,10 +39,6 @@ PrintPadding(
     WCHAR chr,
     DWORD nPaddedLength);
 
-DWORD
-TranslateAppMessage(
-    DWORD dwMessage);
-
 VOID
 PrintMessageString(
     DWORD dwMessage);
@@ -60,6 +56,39 @@ PrintPaddedMessageString(
 VOID
 PrintErrorMessage(
     DWORD dwError);
+
+VOID
+PrintHelpMsgHint(
+    DWORD dwMessage);
+
+VOID
+PrintCommandSyntax(
+    DWORD dwSyntaxMessage);
+
+INT
+PrintUnknownOption(
+    PCWSTR pszOption,
+    DWORD dwSyntaxMessage);
+
+VOID
+PrintNetErrorV(
+    DWORD dwMessage,
+    ...);
+
+SC_HANDLE
+OpenServiceByAnyName(
+    SC_HANDLE hManager,
+    LPCWSTR lpName,
+    DWORD dwDesiredAccess);
+
+VOID
+NetSvcDisplayName(SC_HANDLE hService, PCWSTR pszFallback, PWSTR pszOut, DWORD cchOut);
+
+INT
+NetSvcError(DWORD dwError, PCWSTR pszDisplay);
+
+BOOL
+NetSvcWaitState(SC_HANDLE hService, DWORD dwWanted, DWORD dwMsg, PCWSTR pszDisplay, PDWORD pdwError);
 
 VOID
 PrintNetMessage(
@@ -84,10 +113,12 @@ INT cmdHelpMsg(INT argc, WCHAR **argv);
 INT cmdLocalGroup(INT argc, WCHAR **argv);
 INT cmdPause(INT argc, WCHAR **argv);
 INT cmdSession(INT argc, WCHAR **argv);
+INT cmdFile(INT argc, WCHAR **argv);
 INT cmdShare(INT argc, WCHAR **argv);
 INT cmdStart(INT argc, WCHAR **argv);
 INT cmdStatistics(INT argc, WCHAR **argv);
 INT cmdStop(INT argc, WCHAR **argv);
+INT cmdTime(INT argc, WCHAR **argv);
 INT cmdSyntax(INT argc, WCHAR **argv);
 INT cmdUse(INT argc, WCHAR **argv);
 INT cmdUser(INT argc, WCHAR **argv);

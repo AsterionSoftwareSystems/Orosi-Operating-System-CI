@@ -4062,6 +4062,12 @@ BOOL wined3d_adapter_no3d_init_format_info(struct wined3d_adapter *adapter)
         WINED3DFMT_R16G16_UNORM,
         WINED3DFMT_B10G10R10A2_UNORM,
         WINED3DFMT_R16G16B16A16_UNORM,
+#ifdef __REACTOS__
+        WINED3DFMT_B8G8R8A8_UNORM_SRGB,
+        WINED3DFMT_B8G8R8X8_UNORM_SRGB,
+        WINED3DFMT_R8G8B8A8_UNORM_SRGB,
+        WINED3DFMT_R16G16B16A16_FLOAT,
+#endif
         WINED3DFMT_P8_UINT,
     };
 
@@ -4085,7 +4091,9 @@ BOOL wined3d_adapter_no3d_init_format_info(struct wined3d_adapter *adapter)
         format->caps[WINED3D_GL_RES_TYPE_TEX_2D] |= WINED3D_FORMAT_CAP_BLIT;
         format->caps[WINED3D_GL_RES_TYPE_RB] |= WINED3D_FORMAT_CAP_BLIT;
 #ifdef __REACTOS__
-        if (format->byte_count <= sizeof(DWORD) && format->red_size && format->green_size && format->blue_size)
+        if ((format->byte_count <= sizeof(DWORD)
+                || (format->id == WINED3DFMT_R16G16B16A16_FLOAT && format->byte_count == 8))
+                && format->red_size && format->green_size && format->blue_size)
         {
             format->caps[WINED3D_GL_RES_TYPE_TEX_2D] |= WINED3D_FORMAT_CAP_TEXTURE | WINED3D_FORMAT_CAP_FILTERING;
             if (format->byte_count >= 2)

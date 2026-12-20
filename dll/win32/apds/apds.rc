@@ -1,0 +1,26 @@
+/*
+ * PROJECT:     Orosi apds.dll resources
+ * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
+ * PURPOSE:     Orosi Forma resources for apds.dll
+ * COPYRIGHT:   Copyright 2026 Leeway Open Software
+ */
+
+#include <windef.h>
+#include <winuser.h>
+
+#include "resource.h"
+
+#define REACTOS_VERSION_DLL
+#define REACTOS_STR_FILE_DESCRIPTION  "Apds Resources"
+#define REACTOS_STR_INTERNAL_NAME     "apds"
+#define REACTOS_STR_ORIGINAL_FILENAME "apds.dll"
+#include <reactos/version.rc>
+
+LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US
+
+ALERTSET_WARNING.PNG PNG "res/ALERTSET_WARNING.PNG"
+EXPCOL_IMGS.PNG PNG "res/EXPCOL_IMGS.PNG"
+HH_PPEIC.PNG PNG "res/HH_PPEIC.PNG"
+INFO.PNG PNG "res/INFO.PNG"
+SEARCHBOXIMAGE.PNG PNG "res/SEARCHBOXIMAGE.PNG"
+TOP_OF_PAGE_ARROW.PNG PNG "res/TOP_OF_PAGE_ARROW.PNG"

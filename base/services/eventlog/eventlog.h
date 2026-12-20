@@ -45,6 +45,7 @@ typedef struct _LOGFILE
     ULONGLONG RateLastTick; /* GetTickCount64() of the last refill */
     ULONG RateDropped;      /* records dropped since the last summary record */
     HANDLE RateTimer;       /* one-shot timer that reports the drops once the burst is over */
+    PSECURITY_DESCRIPTOR Sd; /* the log's CustomSD; NULL means the built-in default for its name */
 } LOGFILE, *PLOGFILE;
 
 /*
@@ -66,6 +67,11 @@ typedef struct _EVENTSOURCE
 } EVENTSOURCE, *PEVENTSOURCE;
 
 
+/* Log access rights, as CustomSD grants them */
+#define ELF_LOGFILE_READ    0x0001
+#define ELF_LOGFILE_WRITE   0x0002
+#define ELF_LOGFILE_CLEAR   0x0004
+
 /* Log Handle Flags */
 #define LOG_HANDLE_BACKUP_FILE 1
 
@@ -77,6 +83,7 @@ typedef struct _LOGHANDLE
     ULONG CurrentRecord;
     ULONG Flags;
     HANDLE ChangeEvent;     /* ElfrChangeNotify: the client's event, duplicated into the service */
+    ACCESS_MASK Granted;    /* rights the caller was granted on the log when the handle was made */
     WCHAR szName[1];
 } LOGHANDLE, *PLOGHANDLE;
 
@@ -96,6 +103,9 @@ LoadEventSources(HKEY hKey,
 
 PEVENTSOURCE
 GetEventSourceByName(LPCWSTR Name);
+
+PEVENTSOURCE
+FindEventSourceInRegistry(LPCWSTR Name);
 
 
 /* file.c */
@@ -122,7 +132,8 @@ VOID LogfCloseAll(VOID);
 
 NTSTATUS
 LogfClearFile(PLOGFILE LogFile,
-              PUNICODE_STRING BackupFileName);
+              PUNICODE_STRING BackupFileName,
+              BOOLEAN BackupAsClient);
 
 NTSTATUS
 LogfBackupFile(PLOGFILE LogFile,
@@ -177,6 +188,12 @@ LogfReportEvent(USHORT wType,
                 PVOID  pRawData);
 
 
+/* channel.c */
+VOID ChannelInitialize(VOID);
+VOID ChannelShutdown(VOID);
+VOID EvtPrepareLogDirectory(VOID);
+BOOL EvtMigrateLogFile(PCWSTR Name, PCWSTR Legacy, PCWSTR EvtxPath);
+
 /* logport.c */
 NTSTATUS WINAPI PortThreadRoutine(PVOID Param);
 
@@ -186,5 +203,7 @@ NTSTATUS ProcessPortMessage(VOID);
 
 /* rpc.c */
 DWORD WINAPI RpcThreadRoutine(LPVOID lpParameter);
+
+PCWSTR ElfDefaultLogSecurity(PCWSTR LogName);
 
 #endif  /* __EVENTLOG_H__ */

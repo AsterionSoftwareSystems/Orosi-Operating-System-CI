@@ -5783,12 +5783,12 @@ static void test_EM_FORMATRANGE(void)
   fr.chrg.cpMin = 0;
   fr.chrg.cpMax = -1;
   r = SendMessageA(hwndRichEdit, EM_FORMATRANGE, FALSE, (LPARAM)&fr);
-  todo_wine ok(r == 2, "r=%d expected r=2\n", r);
+  ok(r == 2, "r=%d expected r=2\n", r);
 
   SendMessageA(hwndRichEdit, WM_SETTEXT, 0, (LPARAM)"ab");
   fr.rc.bottom = fr.rcPage.bottom;
   r = SendMessageA(hwndRichEdit, EM_FORMATRANGE, FALSE, (LPARAM)&fr);
-  todo_wine ok(r == 3, "r=%d expected r=3\n", r);
+  ok(r == 3, "r=%d expected r=3\n", r);
 
   SendMessageA(hwndRichEdit, EM_FORMATRANGE, FALSE, 0);
 
@@ -5818,9 +5818,7 @@ static void test_EM_FORMATRANGE(void)
     fr.rc.bottom = fr.rcPage.bottom = (stringsize.cy + 10) * tpp_y;
 
     r = SendMessageA(hwndRichEdit, EM_FORMATRANGE, TRUE, 0);
-    todo_wine {
     ok(r == len, "Expected %d, got %d\n", len, r);
-    }
 
     /* We know that the page can't hold the full string. See how many characters
      * are on the first one
@@ -5828,14 +5826,10 @@ static void test_EM_FORMATRANGE(void)
     fr.chrg.cpMin = 0;
     fr.chrg.cpMax = -1;
     r = SendMessageA(hwndRichEdit, EM_FORMATRANGE, TRUE, (LPARAM)&fr);
-    todo_wine {
     if (! skip_non_english)
       ok(fr.rc.bottom == (stringsize.cy * tpp_y), "Expected bottom to be %ld, got %ld\n", (stringsize.cy * tpp_y), fr.rc.bottom);
-    }
     if (fmtstrings[i].first)
-      todo_wine {
       ok(r == fmtstrings[i].first, "Expected %d, got %d\n", fmtstrings[i].first, r);
-      }
     else
       ok(r < len, "Expected < %d, got %d\n", len, r);
 
@@ -5843,20 +5837,28 @@ static void test_EM_FORMATRANGE(void)
     fr.chrg.cpMin = r;
     r = SendMessageA(hwndRichEdit, EM_FORMATRANGE, TRUE, (LPARAM)&fr);
     if (fmtstrings[i].second)
-      todo_wine {
       ok(r == fmtstrings[i].second, "Expected %d, got %d\n", fmtstrings[i].second, r);
-      }
     else if (! skip_non_english)
       ok (r < len, "Expected < %d, got %d\n", len, r);
 
     /* There is at least one more page, but we don't care */
 
     r = SendMessageA(hwndRichEdit, EM_FORMATRANGE, TRUE, 0);
-    todo_wine {
     ok(r == len, "Expected %d, got %d\n", len, r);
-    }
     winetest_pop_context();
   }
+
+  /* A row taller than the page is still placed, so pagination makes progress. */
+  SendMessageA(hwndRichEdit, WM_SETTEXT, 0, (LPARAM)"WINE\r\nwine");
+  fr.hdc = fr.hdcTarget = hdc;
+  fr.rc.top = fr.rcPage.top = fr.rc.left = fr.rcPage.left = 0;
+  fr.rc.right = fr.rcPage.right = 500 * tpp_x;
+  fr.rc.bottom = fr.rcPage.bottom = tpp_y;
+  fr.chrg.cpMin = 0;
+  fr.chrg.cpMax = -1;
+  r = SendMessageA(hwndRichEdit, EM_FORMATRANGE, FALSE, (LPARAM)&fr);
+  ok(r == 5, "Expected 5, got %d\n", r);
+  SendMessageA(hwndRichEdit, EM_FORMATRANGE, FALSE, 0);
 
   ReleaseDC(NULL, hdc);
   DestroyWindow(hwndRichEdit);
@@ -8379,6 +8381,26 @@ static void test_dialogmode(void)
     r = SendMessageA(hwRichEdit, WM_KEYDOWN, VK_RETURN, 0x1c0001);
     ok(0 == r, "expected 0, got %d\n", r);
     test_dm_messages(0, 0, 0);
+
+    DestroyWindow(hwRichEdit);
+
+    /* Tab out of a dialog-mode richedit: the WM_CHAR that follows the keydown leaves the text alone */
+
+    hwRichEdit = new_window(RICHEDIT_CLASS20A, 0, hwParent);
+    SendMessageA(hwRichEdit, WM_SETTEXT, 0, (LPARAM)"AB");
+    r = SendMessageA(hwRichEdit, WM_GETDLGCODE, 0, (LPARAM)&msg);
+    ok(0x8b == r, "expected 0x8b, got 0x%x\n", r);
+    SendMessageA(hwRichEdit, EM_SETSEL, 0, -1);
+
+    memset(&dm_messages, 0, sizeof(dm_messages));
+    SendMessageA(hwRichEdit, WM_KEYDOWN, VK_TAB, 0xf0001);
+    test_dm_messages(0, 0, 1);
+    SendMessageA(hwRichEdit, WM_CHAR, '\t', 0xf0001);
+    {
+        char text[16] = {0};
+        SendMessageA(hwRichEdit, WM_GETTEXT, sizeof(text), (LPARAM)text);
+        ok(!strcmp(text, "AB"), "expected \"AB\", got %s\n", wine_dbgstr_a(text));
+    }
 
     DestroyWindow(hwRichEdit);
     DestroyWindow(hwParent);

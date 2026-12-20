@@ -1,0 +1,5 @@
+LANGUAGE 0, 0
+
+/* Compiled manifest and message table (RT_MESSAGETABLE = 11) of the test provider; mkprov.py writes both files */
+1 WEVT_TEMPLATE "evt4prov.wevt"
+1 11 "evt4prov.msg"

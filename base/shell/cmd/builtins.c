@@ -92,7 +92,7 @@ const WCHAR inbuilt[][10] = {
         L"ASSOC",
         L"COLOR",
         L"FTYPE",
-        L"MORE",
+        L"", /* MORE is external (more.com), as on Windows */
         L"CHOICE",
         L"MKLINK",
         L"",
@@ -100,6 +100,7 @@ const WCHAR inbuilt[][10] = {
 };
 static const WCHAR externals[][10] = {
         L"ATTRIB",
+        L"MORE",
         L"XCOPY"
 };
 
@@ -1734,7 +1735,7 @@ RETURN_CODE WCMD_give_help(WCHAR *args)
             WCHAR cmd[128];
             lstrcpyW(cmd, help_on);
             lstrcatW(cmd, L" /?");
-            WCMD_run_builtin_command(WCMD_HELP, cmd);
+            WCMD_call_command(cmd);
         }
         else
         {
@@ -3604,6 +3605,10 @@ RETURN_CODE WCMD_type(WCHAR *args)
             return errorlevel = ERROR_INVALID_FUNCTION;
           }
 
+#ifdef __REACTOS__
+          /* A pattern that matches nothing sets errorlevel 1, as a missing file does */
+          return_code = ERROR_INVALID_FUNCTION;
+#endif
           continue;
         }
 
@@ -3652,7 +3657,14 @@ RETURN_CODE WCMD_type(WCHAR *args)
             WCMD_output_stderr(L"\n%1\n\n\n", srcpath);
           }
 
+#ifdef __REACTOS__
+          /* A failed read is reported (a closed pipe is not), errorlevel unchanged as on Windows 26100 */
+          if (!WCMD_copy_loop(hIn, hOut, is_ascii_out || GetConsoleMode(hIn, &console_mode)) &&
+              GetLastError() != ERROR_NO_DATA && GetLastError() != ERROR_BROKEN_PIPE)
+            WCMD_print_error ();
+#else
           WCMD_copy_loop(hIn, hOut, is_ascii_out || GetConsoleMode(hIn, &console_mode));
+#endif
 
           CloseHandle (hIn);
 
@@ -3692,7 +3704,14 @@ RETURN_CODE WCMD_type(WCHAR *args)
             WCMD_output_stderr(L"\n%1\n\n\n", thisArg);
           }
 
+#ifdef __REACTOS__
+          /* A failed read is reported (a closed pipe is not), errorlevel unchanged as on Windows 26100 */
+          if (!WCMD_copy_loop(hIn, hOut, is_ascii_out || GetConsoleMode(hIn, &console_mode)) &&
+              GetLastError() != ERROR_NO_DATA && GetLastError() != ERROR_BROKEN_PIPE)
+            WCMD_print_error ();
+#else
           WCMD_copy_loop(hIn, hOut, is_ascii_out || GetConsoleMode(hIn, &console_mode));
+#endif
 
           CloseHandle (hIn);
       }

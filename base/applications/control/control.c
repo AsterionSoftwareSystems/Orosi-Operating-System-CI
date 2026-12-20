@@ -178,7 +178,11 @@ wWinMain(HINSTANCE hInstance,
             {
                 pszPage = argv[argi + 3];
             }
-            hr = OpenControlPanelItem(argv[argi + 1], pszPage);
+            /* System is a page of the Control Panel namespace: Control Panel > System and Security > System */
+            if (!_wcsicmp(argv[argi + 1], L"Microsoft.System"))
+                hr = OpenShellFolder(L"\\::{BB06C0E4-D293-4f75-8A90-CB05B6477EEE}") ? S_OK : E_FAIL;
+            else
+                hr = OpenControlPanelItem(argv[argi + 1], pszPage);
         }
         LocalFree(argv);
         if (hr != -1)
@@ -261,6 +265,20 @@ wWinMain(HINSTANCE hInstance,
         }
 
         RegCloseKey(hKey);
+    }
+
+    /* A bare applet name such as "desk" means system32\desk.cpl. */
+    if (!wcspbrk(lpCmdLine, L"\\/.,: \"@"))
+    {
+        WCHAR szApplet[MAX_PATH];
+
+        if (GetSystemDirectoryW(szApplet, _countof(szApplet)) &&
+            PathAppendW(szApplet, lpCmdLine) &&
+            SUCCEEDED(StringCchCatW(szApplet, _countof(szApplet), L".cpl")) &&
+            PathFileExistsW(szApplet))
+        {
+            return RunControlPanel(szApplet);
+        }
     }
 
     /*

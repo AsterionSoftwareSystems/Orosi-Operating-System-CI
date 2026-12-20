@@ -1,0 +1,76 @@
+/*
+ * cryptdlg dll resources
+ *
+ * Copyright 2008 Juan Lang
+ *
+ * This library is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public
+ * License as published by the Free Software Foundation; either
+ * version 2.1 of the License, or (at your option) any later version.
+ *
+ * This library is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+ * Lesser General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public
+ * License along with this library; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301, USA
+ */
+#pragma code_page(65001)
+#include <windows.h>
+#include "cryptres.h"
+#include "lang/cryptdlg_Da.rc"
+#include "lang/cryptdlg_De.rc"
+#include "lang/cryptdlg_En.rc"
+#include "lang/cryptdlg_Es.rc"
+#include "lang/cryptdlg_Fr.rc"
+#include "lang/cryptdlg_He.rc"
+#include "lang/cryptdlg_Hu.rc"
+#include "lang/cryptdlg_It.rc"
+#include "lang/cryptdlg_Ja.rc"
+#include "lang/cryptdlg_Ko.rc"
+#include "lang/cryptdlg_Lt.rc"
+#include "lang/cryptdlg_Nl.rc"
+#include "lang/cryptdlg_No.rc"
+#include "lang/cryptdlg_Pl.rc"
+#include "lang/cryptdlg_Pt.rc"
+#include "lang/cryptdlg_Ro.rc"
+#include "lang/cryptdlg_Ru.rc"
+#include "lang/cryptdlg_Sq.rc"
+#include "lang/cryptdlg_Tr.rc"
+#include "lang/cryptdlg_Uk.rc"
+#include "lang/cryptdlg_Zh.rc"
+/* Neutral Orosi formatter text for the certificate policies extension. */
+LANGUAGE LANG_ENGLISH, SUBLANG_DEFAULT
+STRINGTABLE
+BEGIN
+    IDS_POLICY_STATEMENT "This certificate carries certificate policy statements from its issuing certification authority. These statements describe the issuer's practices and do not by themselves establish trust. Whether this certificate is trusted depends on validation of its certificate chain and on the trust policies configured on this computer."
+END
+LANGUAGE LANG_SPANISH, SUBLANG_NEUTRAL
+STRINGTABLE
+BEGIN
+    IDS_POLICY_STATEMENT "Este certificado contiene declaraciones de directivas de certificado de la entidad de certificación que lo emitió. Estas declaraciones describen las prácticas del emisor y no establecen confianza por sí mismas. Que este certificado sea de confianza depende de la validación de su cadena de certificados y de las directivas de confianza configuradas en este equipo."
+END
+#include "selector_languages.rcinc"
+LANGUAGE LANG_NEUTRAL, SUBLANG_NEUTRAL
+1 VERSIONINFO
+ FILEVERSION 1,0,0,0
+ PRODUCTVERSION 1,0,0,0
+ FILEOS VOS_NT_WINDOWS32
+ FILETYPE VFT_DLL
+BEGIN
+ BLOCK "StringFileInfo"
+ BEGIN
+  BLOCK "040904b0"
+  BEGIN
+   VALUE "FileDescription", "Orosi Certificate Dialogs"
+   VALUE "OriginalFilename", "cryptdlg.dll"
+   VALUE "ProductName", "Orosi"
+  END
+ END
+ BLOCK "VarFileInfo"
+ BEGIN
+  VALUE "Translation", 0x0409, 1200
+ END
+END

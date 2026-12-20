@@ -449,6 +449,89 @@ static WINECRYPT_CERTSTORE *CRYPT_MemOpenStore(HCRYPTPROV hCryptProv,
     return (WINECRYPT_CERTSTORE*)store;
 }
 
+/* The public hCertStore of a context is the store it was handed out from: a
+ * provider store for its own contexts, a collection for a link whose linked
+ * context belongs to the child.  Walk the links down to the provider store.
+ */
+static WINECRYPT_CERTSTORE *CRYPT_ContextProviderStore(context_t *context,
+ DWORD contextType, context_t **pOwn)
+{
+    while (context)
+    {
+        WINECRYPT_CERTSTORE *store = NULL;
+
+        switch (contextType)
+        {
+        case CERT_STORE_CERTIFICATE_CONTEXT:
+            store = ((PCCERT_CONTEXT)context_ptr(context))->hCertStore;
+            break;
+        case CERT_STORE_CRL_CONTEXT:
+            store = ((PCCRL_CONTEXT)context_ptr(context))->hCertStore;
+            break;
+        case CERT_STORE_CTL_CONTEXT:
+            store = ((PCCTL_CONTEXT)context_ptr(context))->hCertStore;
+            break;
+        }
+        if (store && store->dwMagic == WINE_CRYPTCERTSTORE_MAGIC &&
+         store->type == StoreTypeProvider)
+        {
+            *pOwn = context;
+            return store;
+        }
+        context = context->linked;
+    }
+    return NULL;
+}
+
+/* A property set on a context of a provider store opened for reading fails
+ * with ERROR_ACCESS_DENIED and leaves the context as it was, as on Windows
+ * (a certificate of the computer's Root store seen through the user's Root
+ * store without the right to write it).  Handles to keys are not store data
+ * and stay settable.
+ */
+BOOL CRYPT_ContextPropertyWritable(context_t *context, DWORD contextType,
+ DWORD dwPropId)
+{
+    context_t *own;
+    WINECRYPT_CERTSTORE *store;
+
+    switch (dwPropId)
+    {
+    case CERT_KEY_PROV_HANDLE_PROP_ID:
+    case CERT_KEY_CONTEXT_PROP_ID:
+    case CERT_NCRYPT_KEY_HANDLE_PROP_ID:
+    case CERT_HCRYPTPROV_OR_NCRYPT_KEY_HANDLE_PROP_ID:
+        return TRUE;
+    }
+    store = CRYPT_ContextProviderStore(context, contextType, &own);
+    if (store && (store->dwOpenFlags & CERT_STORE_READONLY_FLAG))
+    {
+        TRACE("store %p is read-only: property %lu of %p refused\n", store,
+         dwPropId, context);
+        SetLastError(ERROR_ACCESS_DENIED);
+        return FALSE;
+    }
+    return TRUE;
+}
+
+void CRYPT_ContextPropertyChanged(context_t *context, DWORD contextType,
+ DWORD dwPropId, DWORD dwFlags, const void *pvData)
+{
+    WINECRYPT_CERTSTORE *store = CRYPT_ContextProviderStore(context,
+     contextType, &context);
+
+    if (store)
+    {
+        /* The change stays in memory when the store cannot write it: the
+         * caller's set succeeded, so only warn.
+         */
+        if (!CRYPT_ProvStoreContextPropertyChanged(store, contextType,
+         context_ptr(context), dwPropId, dwFlags, pvData))
+            WARN("store %p did not write property %lu of %p: %08lx\n",
+             store, dwPropId, context, GetLastError());
+    }
+}
+
 static WINECRYPT_CERTSTORE *CRYPT_SysRegOpenStoreW(HCRYPTPROV hCryptProv,
  DWORD dwFlags, const void *pvPara)
 {
@@ -637,7 +720,10 @@ static WINECRYPT_CERTSTORE *CRYPT_SysOpenStoreW(HCRYPTPROV hCryptProv,
              CERT_PHYSICAL_STORE_ADD_ENABLE_FLAG, 0);
             CertCloseStore(regStore, 0);
             /* CERT_SYSTEM_STORE_CURRENT_USER returns both the HKCU and HKLM
-             * stores.
+             * stores.  A caller without the right to write the HKLM store
+             * still sees its certificates, as on Windows: the store is then
+             * opened for reading and nothing is added to it, and a change to
+             * one of its contexts fails with ERROR_ACCESS_DENIED.
              */
             if ((dwFlags & CERT_SYSTEM_STORE_LOCATION_MASK) ==
              CERT_SYSTEM_STORE_CURRENT_USER)
@@ -646,6 +732,13 @@ static WINECRYPT_CERTSTORE *CRYPT_SysOpenStoreW(HCRYPTPROV hCryptProv,
                 dwFlags |= CERT_SYSTEM_STORE_LOCAL_MACHINE;
                 regStore = CertOpenStore(CERT_STORE_PROV_SYSTEM_REGISTRY_W, 0,
                  0, dwFlags, pvPara);
+                if (!regStore && GetLastError() == ERROR_ACCESS_DENIED &&
+                 !(dwFlags & CERT_STORE_READONLY_FLAG))
+                {
+                    dwFlags |= CERT_STORE_READONLY_FLAG;
+                    regStore = CertOpenStore(CERT_STORE_PROV_SYSTEM_REGISTRY_W,
+                     0, 0, dwFlags, pvPara);
+                }
                 if (regStore)
                 {
                     CertAddStoreToCollection(store, regStore,

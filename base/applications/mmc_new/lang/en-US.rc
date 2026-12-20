@@ -11,7 +11,7 @@ BEGIN
     END
     POPUP "&Help"
     BEGIN
-        MENUITEM "&About ReactOS Management Console", IDM_HELP_ABOUT_MMC
+        MENUITEM "&About Orosi Management Console", IDM_HELP_ABOUT_MMC
     END
 END
 
@@ -64,7 +64,7 @@ BEGIN
     BEGIN
         MENUITEM "&Help Topics", IDM_HELP_TOPICS
         MENUITEM SEPARATOR
-        MENUITEM "&About ReactOS Management Console", IDM_HELP_ABOUT_MMC
+        MENUITEM "&About Orosi Management Console", IDM_HELP_ABOUT_MMC
     END
 END
 
@@ -187,7 +187,7 @@ END
 
 STRINGTABLE
 BEGIN
-    IDS_APPTITLE "ReactOS Management Console"
+    IDS_APPTITLE "Orosi Management Console"
     IDS_CONSOLETITLE "Console%1!u!"
     IDS_MODULE "Module"
     IDS_VENDOR "Vendor"
@@ -207,6 +207,14 @@ BEGIN
 
     IDS_ABOUT_VERSION "Version: "
     IDS_ABOUT_SNAPIN "A&bout %s..."
+
+    IDS_TB_UNDO "Back"
+    IDS_TB_REDO "Forward"
+    IDS_TB_UP "Up one level"
+    IDS_TB_SCOPE_PANE "Console Tree"
+    IDS_TB_EXPORT_LIST "Export List"
+    IDS_TB_HELP "Help"
+    IDS_TB_ACTIONS_PANE "Action Pane"
 END
 
 STRINGTABLE

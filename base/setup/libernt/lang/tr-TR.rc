@@ -293,6 +293,8 @@ BEGIN
     IDS_OOBE_EXPAND_RESTART "Orosi restarts to expand drive C:"
     IDS_OOBE_EXPAND_RESTART_TEXT "Drive C: grows to fill the storage device, then Orosi restarts. This setup opens again after the restart."
     IDS_OOBE_EXPAND_FAILED "Orosi could not expand drive C: (lntexpandstorage exit code %lu). Setup continues; you can try again later with lntexpandstorage in Command Prompt."
+    IDS_OOBE_STORAGE_CHECK_FAILED "Orosi could not check whether the storage device has room for drive C: (lntexpandstorage exit code %lu). Run lntexpandstorage in Command Prompt to see why."
+    IDS_OOBE_STORAGE_CHECK_NOTRUN "Orosi could not start lntexpandstorage to check the storage device (error %lu)."
     IDS_OOBE_APPS_SPACE "The selected components need about %lu MB. Drive C: has %I64u MB free."
     IDS_OOBE_APPS_NOSPACE "Not enough free space for the selected components"
     IDS_OOBE_APPS_NOSPACE_TEXT "They need about %lu MB, and drive C: has %I64u MB free. Clear some boxes to continue. To install them later, expand drive C: with lntexpandstorage in Command Prompt, then run %%SystemRoot%%\\system32\\oobe\\msoobe.exe /components."

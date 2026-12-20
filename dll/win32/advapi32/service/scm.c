@@ -485,6 +485,14 @@ ChangeServiceConfig2A(SC_HANDLE hService,
             Info.psda = lpInfo;
             break;
 
+        case SERVICE_CONFIG_SERVICE_SID_INFO:
+            Info.pssid = lpInfo;
+            break;
+
+        case SERVICE_CONFIG_LAUNCH_PROTECTED:
+            Info.pslp = lpInfo;
+            break;
+
         case SERVICE_CONFIG_PRESHUTDOWN_INFO:
             Info.psps = lpInfo;
             break;
@@ -560,6 +568,14 @@ ChangeServiceConfig2W(SC_HANDLE hService,
 
         case SERVICE_CONFIG_DELAYED_AUTO_START_INFO:
             Info.psda = lpInfo;
+            break;
+
+        case SERVICE_CONFIG_SERVICE_SID_INFO:
+            Info.pssid = lpInfo;
+            break;
+
+        case SERVICE_CONFIG_LAUNCH_PROTECTED:
+            Info.pslp = lpInfo;
             break;
 
         case SERVICE_CONFIG_PRESHUTDOWN_INFO:
@@ -2825,6 +2841,8 @@ QueryServiceConfig2A(SC_HANDLE hService,
     SERVICE_FAILURE_ACTIONS_FLAG FailureActionsFlag;
     SERVICE_DELAYED_AUTO_START_INFO DelayedAutoStartInfo;
     SERVICE_PRESHUTDOWN_INFO PreshutdownInfo;
+    SERVICE_SID_INFO SidInfo;
+    SERVICE_LAUNCH_PROTECTED_INFO LaunchProtectedInfo;
     SERVICE_TRIGGER_INFO TriggerInfo;
     LPBYTE lpTempBuffer;
     BOOL bUseTempBuffer = FALSE;
@@ -2874,6 +2892,24 @@ QueryServiceConfig2A(SC_HANDLE hService,
             {
                 lpTempBuffer = (LPBYTE)&DelayedAutoStartInfo;
                 dwBufferSize = sizeof(SERVICE_DELAYED_AUTO_START_INFO);
+                bUseTempBuffer = TRUE;
+            }
+            break;
+
+        case SERVICE_CONFIG_SERVICE_SID_INFO:
+            if ((lpBuffer == NULL) || (cbBufSize < sizeof(SERVICE_SID_INFO)))
+            {
+                lpTempBuffer = (LPBYTE)&SidInfo;
+                dwBufferSize = sizeof(SERVICE_SID_INFO);
+                bUseTempBuffer = TRUE;
+            }
+            break;
+
+        case SERVICE_CONFIG_LAUNCH_PROTECTED:
+            if ((lpBuffer == NULL) || (cbBufSize < sizeof(SERVICE_LAUNCH_PROTECTED_INFO)))
+            {
+                lpTempBuffer = (LPBYTE)&LaunchProtectedInfo;
+                dwBufferSize = sizeof(SERVICE_LAUNCH_PROTECTED_INFO);
                 bUseTempBuffer = TRUE;
             }
             break;
@@ -2989,6 +3025,8 @@ QueryServiceConfig2W(SC_HANDLE hService,
     SERVICE_FAILURE_ACTIONS_FLAG FailureActionsFlag;
     SERVICE_DELAYED_AUTO_START_INFO DelayedAutoStartInfo;
     SERVICE_PRESHUTDOWN_INFO PreshutdownInfo;
+    SERVICE_SID_INFO SidInfo;
+    SERVICE_LAUNCH_PROTECTED_INFO LaunchProtectedInfo;
     SERVICE_TRIGGER_INFO TriggerInfo;
     LPBYTE lpTempBuffer;
     BOOL bUseTempBuffer = FALSE;
@@ -3038,6 +3076,24 @@ QueryServiceConfig2W(SC_HANDLE hService,
             {
                 lpTempBuffer = (LPBYTE)&DelayedAutoStartInfo;
                 dwBufferSize = sizeof(SERVICE_DELAYED_AUTO_START_INFO);
+                bUseTempBuffer = TRUE;
+            }
+            break;
+
+        case SERVICE_CONFIG_SERVICE_SID_INFO:
+            if ((lpBuffer == NULL) || (cbBufSize < sizeof(SERVICE_SID_INFO)))
+            {
+                lpTempBuffer = (LPBYTE)&SidInfo;
+                dwBufferSize = sizeof(SERVICE_SID_INFO);
+                bUseTempBuffer = TRUE;
+            }
+            break;
+
+        case SERVICE_CONFIG_LAUNCH_PROTECTED:
+            if ((lpBuffer == NULL) || (cbBufSize < sizeof(SERVICE_LAUNCH_PROTECTED_INFO)))
+            {
+                lpTempBuffer = (LPBYTE)&LaunchProtectedInfo;
+                dwBufferSize = sizeof(SERVICE_LAUNCH_PROTECTED_INFO);
                 bUseTempBuffer = TRUE;
             }
             break;
@@ -3272,10 +3328,18 @@ QueryServiceObjectSecurity(SC_HANDLE hService,
                            DWORD cbBufSize,
                            LPDWORD pcbBytesNeeded)
 {
+    BYTE Dummy;
     DWORD dwError = 0;
 
     TRACE("QueryServiceObjectSecurity(%p %lu %p)\n",
            hService, dwSecurityInformation, lpSecurityDescriptor);
+
+    /* The buffer is a ref pointer in the interface: a NULL size query must still reach the server. */
+    if (lpSecurityDescriptor == NULL)
+    {
+        lpSecurityDescriptor = &Dummy;
+        cbBufSize = 0;
+    }
 
     RpcTryExcept
     {

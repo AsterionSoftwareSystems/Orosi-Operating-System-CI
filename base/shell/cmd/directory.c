@@ -258,15 +258,58 @@ static void output_reparse_target(const WCHAR *dir, const WCHAR *filename)
 
     if (DeviceIoControl(file, FSCTL_GET_REPARSE_POINT, NULL, 0, buffer, sizeof(buffer), &size, NULL))
     {
+        const WCHAR *names = NULL;
+        size_t offset = 0, length = 0, sub_offset = 0, sub_length = 0, fixed = 0, avail = 0;
+        size_t data_len = size >= 8 ? min(data->ReparseDataLength, size - 8) : 0;
+        WCHAR target[MAX_PATH];
+
         if (data->ReparseTag == IO_REPARSE_TAG_MOUNT_POINT)
         {
-            size_t offset = data->MountPointReparseBuffer.PrintNameOffset / sizeof(WCHAR);
-            WCMD_output(L" [%1]", data->MountPointReparseBuffer.PathBuffer + offset);
+            fixed = 8;
+            names = data->MountPointReparseBuffer.PathBuffer;
+            offset = data->MountPointReparseBuffer.PrintNameOffset;
+            length = data->MountPointReparseBuffer.PrintNameLength;
+            sub_offset = data->MountPointReparseBuffer.SubstituteNameOffset;
+            sub_length = data->MountPointReparseBuffer.SubstituteNameLength;
         }
         else if (data->ReparseTag == IO_REPARSE_TAG_SYMLINK)
         {
-            size_t offset = data->SymbolicLinkReparseBuffer.PrintNameOffset / sizeof(WCHAR);
-            WCMD_output(L" [%1]", data->SymbolicLinkReparseBuffer.PathBuffer + offset);
+            fixed = 12;
+            names = data->SymbolicLinkReparseBuffer.PathBuffer;
+            offset = data->SymbolicLinkReparseBuffer.PrintNameOffset;
+            length = data->SymbolicLinkReparseBuffer.PrintNameLength;
+            sub_offset = data->SymbolicLinkReparseBuffer.SubstituteNameOffset;
+            sub_length = data->SymbolicLinkReparseBuffer.SubstituteNameLength;
+        }
+        /* The names are counted, not NUL terminated, and nothing in the buffer is trusted:
+         * a name is used only when it lies inside the bytes the file system returned.
+         * Windows shows the print name, or the substitute name without \??\ */
+        if (names && data_len >= fixed)
+        {
+            avail = data_len - fixed;
+            if (length == 0 || (offset | length) % sizeof(WCHAR) || offset + length > avail)
+            {
+                offset = sub_offset;
+                length = sub_length;
+                if (length >= 8 && !((offset | length) % sizeof(WCHAR)) && offset + length <= avail &&
+                    !wcsncmp(names + offset / sizeof(WCHAR), L"\\??\\", 4))
+                {
+                    offset += 8;
+                    length -= 8;
+                }
+            }
+            if ((offset | length) % sizeof(WCHAR) || offset + length > avail)
+                names = NULL;   /* malformed buffer: no target */
+        }
+        else
+            names = NULL;
+        if (names)
+        {
+            length /= sizeof(WCHAR);
+            if (length >= ARRAY_SIZE(target)) length = ARRAY_SIZE(target) - 1;
+            memcpy(target, names + offset / sizeof(WCHAR), length * sizeof(WCHAR));
+            target[length] = 0;
+            WCMD_output(L" [%1]", target);
         }
     }
     else
@@ -321,54 +364,31 @@ static void output_file_streams(const WCHAR *dir, const WCHAR *filename)
   FindClose(hff);
 }
 
-/*****************************************************************************
- * WCMD_dir_parent_is_root
- *
- * Check whether the parent of the directory in dirName (which ends in a
- * backslash) is a drive root or the root of a UNC share. Windows' DIR
- * does not display ".." in that case (e.g. "dir C:\Windows" lists only ".").
- */
-static BOOL WCMD_dir_parent_is_root(const WCHAR *dirName)
+/* Temporary shim until ntfs_new is retired: it reports ".." with the listed
+ * directory's own record, while NTFS gives ".." the parent's attributes and times. */
+static void WCMD_dir_fix_dotdot(const WCHAR *dirName, WIN32_FIND_DATAW *fd)
 {
-  WCHAR full[MAX_PATH];
-  WCHAR *lastSlash;
+  WCHAR parent[MAX_PATH], volume[MAX_PATH], fsname[16];
+  WIN32_FILE_ATTRIBUTE_DATA data;
+  WCHAR *slash;
   DWORD len;
 
-  len = GetFullPathNameW(dirName, ARRAY_SIZE(full), full, NULL);
-  if (len == 0 || len >= ARRAY_SIZE(full)) return FALSE;
+  if (!GetVolumePathNameW(dirName, volume, ARRAY_SIZE(volume)) ||
+      !GetVolumeInformationW(volume, NULL, 0, NULL, NULL, NULL, fsname, ARRAY_SIZE(fsname)) ||
+      lstrcmpiW(fsname, L"NTFS"))
+    return;
 
-  /* Normalize a verbatim path: \\?\C:\... -> C:\... and
-     \\?\UNC\server\share\... -> \\server\share\... */
-  if (full[0] == L'\\' && full[1] == L'\\' && full[2] == L'?' && full[3] == L'\\') {
-    if (full[4] == L'U' && full[5] == L'N' && full[6] == L'C' && full[7] == L'\\')
-      memmove(full + 2, full + 8, (lstrlenW(full + 8) + 1) * sizeof(WCHAR));
-    else
-      memmove(full, full + 4, (lstrlenW(full + 4) + 1) * sizeof(WCHAR));
-  }
+  len = GetFullPathNameW(dirName, ARRAY_SIZE(parent), parent, NULL);
+  if (len < 2 || len >= ARRAY_SIZE(parent)) return;
+  if (parent[len - 1] == L'\\') parent[len - 1] = L'\0';
+  if (!(slash = wcsrchr(parent, L'\\'))) return;
+  slash[1] = L'\0';
 
-  /* Strip the trailing backslash */
-  lastSlash = full + lstrlenW(full) - 1;
-  if (lastSlash > full && *lastSlash == L'\\') *lastSlash = L'\0';
-
-  /* Find the start of the final (child) component */
-  lastSlash = wcsrchr(full, L'\\');
-  if (!lastSlash) return FALSE;           /* relative name without a parent */
-
-  /* Parent is a drive root: C:\ */
-  if (lastSlash - full == 2 && full[1] == L':') return TRUE;
-
-  /* UNC: parent is the share root when the child sits directly under
-     \\server\share */
-  if (full[0] == L'\\' && full[1] == L'\\') {
-    WCHAR *p = full + 2;
-    while (*p && *p != L'\\') p++;        /* skip server */
-    if (*p == L'\\') {
-      WCHAR *q = p + 1;
-      while (*q && *q != L'\\') q++;      /* skip share */
-      if (q == lastSlash) return TRUE;    /* parent == \\server\share */
-    }
-  }
-  return FALSE;
+  if (!GetFileAttributesExW(parent, GetFileExInfoStandard, &data)) return;
+  fd->dwFileAttributes = data.dwFileAttributes;
+  fd->ftCreationTime = data.ftCreationTime;
+  fd->ftLastAccessTime = data.ftLastAccessTime;
+  fd->ftLastWriteTime = data.ftLastWriteTime;
 }
 
 /*****************************************************************************
@@ -394,6 +414,7 @@ static RETURN_CODE WCMD_list_directory (DIRECTORY_STACK *inputparms, int level, 
   int concurrentDirs = 0;
   BOOL done_header = FALSE;
   RETURN_CODE return_code = NO_ERROR;
+  DWORD find_error = NO_ERROR;
 
   dir_count = 0;
   file_count = 0;
@@ -427,12 +448,11 @@ static RETURN_CODE WCMD_list_directory (DIRECTORY_STACK *inputparms, int level, 
     hff = FindFirstFileW(real_path, &fd[entry_count]);
     if (hff != INVALID_HANDLE_VALUE) {
       do {
+        if (!lstrcmpW(fd[entry_count].cFileName, L".."))
+          WCMD_dir_fix_dotdot(parms->dirName, &fd[entry_count]);
+
         /* Skip any which are filtered out by attribute */
         if ((fd[entry_count].dwFileAttributes & attrsbits) != showattrs) continue;
-
-        /* Windows does not display ".." when the parent of the listed
-           directory is a drive root (e.g. dir C:\Windows shows only ".") */
-        if (!lstrcmpW(fd[entry_count].cFileName, L"..") && WCMD_dir_parent_is_root(parms->dirName)) continue;
 
         entry_count++;
 
@@ -446,17 +466,24 @@ static RETURN_CODE WCMD_list_directory (DIRECTORY_STACK *inputparms, int level, 
         fd = xrealloc(fd, (entry_count + 1) * sizeof(WIN32_FIND_DATAW));
       } while (FindNextFileW(hff, &fd[entry_count]) != 0);
       FindClose (hff);
+    } else if (find_error == NO_ERROR) {
+      /* A name the file system rejects is reported as such, not as "not found" */
+      DWORD error = GetLastError();
+      if (error != ERROR_FILE_NOT_FOUND && error != ERROR_PATH_NOT_FOUND && error != ERROR_NO_MORE_FILES)
+        find_error = error;
     }
 
-    /* Work out the actual current directory name without a trailing \ */
+    /* Work out the actual current directory name without a trailing \,
+       except for a drive root, which Windows shows as C:\ */
     lstrcpyW(real_path, parms->dirName);
-    real_path[lstrlenW(parms->dirName)-1] = 0x00;
+    if (!(lstrlenW(real_path) == 3 && real_path[1] == ':'))
+        real_path[lstrlenW(parms->dirName)-1] = 0x00;
 
     /* Output the results */
     if (!bare) {
        if (level != 0 && (entry_count > 0)) return_code = WCMD_output_asis(L"\r\n");
        if (!recurse || ((entry_count > 0) && done_header==FALSE)) {
-           WCMD_output (L"Directory of %1\n\n", real_path);
+           WCMD_output (WCMD_LoadMessage(WCMD_DIRECTORYOF), real_path);
            done_header = TRUE;
        }
     }
@@ -693,9 +720,15 @@ static RETURN_CODE WCMD_list_directory (DIRECTORY_STACK *inputparms, int level, 
 
   /* Handle case where everything is filtered out */
   if ((file_total + dir_total == 0) && (level == 0)) {
-    return_code = ERROR_FILE_NOT_FOUND;
-    SetLastError (return_code);
-    WCMD_print_error ();
+    if (find_error != NO_ERROR) {
+      return_code = find_error;
+      SetLastError (return_code);
+      WCMD_print_error ();
+    } else {
+      /* Windows prints its own short message here, not the system text */
+      return_code = ERROR_FILE_NOT_FOUND;
+      WCMD_output_stderr (WCMD_LoadMessage (WCMD_DIRFILENOTFOUND));
+    }
   }
 
   *outputparms = parms;
@@ -1004,6 +1037,9 @@ RETURN_CODE WCMD_directory(WCHAR *args)
                 case 'S': mask = FILE_ATTRIBUTE_SYSTEM;    break;
                 case 'R': mask = FILE_ATTRIBUTE_READONLY;  break;
                 case 'A': mask = FILE_ATTRIBUTE_ARCHIVE;   break;
+                case 'I': mask = FILE_ATTRIBUTE_NOT_CONTENT_INDEXED; break;
+                case 'L': mask = FILE_ATTRIBUTE_REPARSE_POINT; break;
+                case 'O': mask = FILE_ATTRIBUTE_OFFLINE;   break;
                 default:
                     SetLastError(return_code = ERROR_INVALID_PARAMETER);
                     WCMD_print_error();

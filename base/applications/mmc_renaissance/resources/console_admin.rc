@@ -1,0 +1,3 @@
+// Orosi: msconfig.exe is requireAdministrator with autoElevate, as on Windows.
+#define OROSI_CONSOLE_MANIFEST "console-admin.manifest"
+#include "console.rc"

@@ -14,4 +14,6 @@ BEGIN
     IDS_CREATE_SUCCESS "SUCCESS: The scheduled task ""%s"" has successfully been created.\n"
     IDS_DELETE_SUCCESS "SUCCESS: The scheduled task ""%s"" was successfully deleted.\n"
     IDS_CHANGE_SUCCESS "SUCCESS: The parameters of scheduled task ""%s"" have been changed.\n"
+    IDS_RUN_SUCCESS "SUCCESS: Attempted to run the scheduled task ""%s"".\n"
+    IDS_END_SUCCESS "SUCCESS: The scheduled task ""%s"" has been terminated successfully.\n"
 END

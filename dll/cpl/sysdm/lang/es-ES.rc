@@ -362,6 +362,67 @@ BEGIN
    PUSHBUTTON "&Change...", IDC_CHANGESWAP, 163, 97, 50, 14
 END
 
+IDD_PROPPAGEPROTECTION DIALOGEX 0, 0, 256, 218
+STYLE DS_SHELLFONT | WS_CHILD | WS_DISABLED | WS_CAPTION
+CAPTION "Protección del sistema"
+FONT 8, "MS Shell Dlg"
+BEGIN
+    GROUPBOX "Restaurar sistema", IDC_STATIC, 6, 5, 244, 34
+    LTEXT "Orosi todavía no crea puntos de restauración.", IDC_STATIC, 16, 18, 228, 16
+    GROUPBOX "Actualizaciones de Orosi", IDC_STATIC, 6, 44, 244, 58
+    LTEXT "Puede deshacer la actualización de Orosi más reciente. Sus archivos se restauran desde la copia guardada al instalarla.", IDC_STATIC, 16, 56, 228, 18
+    PUSHBUTTON "&Revertir la última actualización...", IDC_PROT_REVERT, 114, 80, 130, 15
+    GROUPBOX "Configuración de protección", IDC_STATIC, 6, 107, 244, 104
+    CONTROL "", IDC_PROT_DRIVES, "SysListView32", LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | LVS_NOSORTHEADER | WS_BORDER | WS_TABSTOP, 16, 119, 228, 64
+    LTEXT "La protección no está disponible en ninguna unidad: Orosi todavía no tiene instantáneas de volumen.", IDC_STATIC, 16, 188, 228, 18
+END
+
+IDD_PROPPAGEREMOTE DIALOGEX 0, 0, 256, 218
+STYLE DS_SHELLFONT | WS_CHILD | WS_DISABLED | WS_CAPTION
+CAPTION "Acceso remoto"
+FONT 8, "MS Shell Dlg"
+BEGIN
+    GROUPBOX "Escritorio remoto", IDC_STATIC, 6, 5, 244, 104
+    LTEXT "Escritorio remoto muestra esta misma sesión de consola a un equipo permitido. No crea sesiones nuevas.", IDC_REMOTE_DESC, 16, 18, 228, 18
+    LTEXT "Estado:", IDC_REMOTE_STATE_LABEL, 16, 42, 74, 8
+    LTEXT "", IDC_REMOTE_STATE, 94, 42, 150, 8
+    LTEXT "Escucha en:", IDC_REMOTE_BIND_LABEL, 16, 56, 74, 8
+    LTEXT "", IDC_REMOTE_BIND, 94, 56, 150, 8
+    LTEXT "Equipo permitido:", IDC_REMOTE_ALLOW_LABEL, 16, 70, 74, 8
+    LTEXT "", IDC_REMOTE_ALLOW, 94, 70, 150, 8
+    LTEXT "Esta configuración forma parte de la imagen del sistema y no se puede cambiar aquí.", IDC_REMOTE_NOTE, 16, 86, 228, 18
+    LTEXT "No disponible en esta edición.", IDC_REMOTE_NA, 16, 18, 228, 8
+END
+
+IDD_REVERTUPDATE DIALOGEX 0, 0, 240, 104
+STYLE DS_SHELLFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Revertir una actualización de Orosi"
+FONT 8, "MS Shell Dlg", 0, 0, 0x1
+BEGIN
+    LTEXT "", IDC_REVERT_INFO, 7, 7, 226, 34
+    LTEXT "Al revertir se restauran los archivos que la actualización reemplazó y se quitan los que agregó. Puede hacer falta reiniciar para terminar.", IDC_STATIC, 7, 46, 226, 26
+    DEFPUSHBUTTON "&Revertir", IDC_REVERT_DO, 129, 82, 50, 14
+    PUSHBUTTON "Cancelar", IDCANCEL, 183, 82, 50, 14
+END
+
+STRINGTABLE
+BEGIN
+    IDS_PROT_COL_DRIVES "Unidades disponibles"
+    IDS_PROT_COL_PROTECTION "Protección"
+    IDS_PROT_LOCAL_DISK "Disco local"
+    IDS_PROT_SYSTEM_TAG " (Sistema)"
+    IDS_PROT_NOT_AVAILABLE "No disponible"
+    IDS_REVERT_LAST "La actualización más reciente es %s, versión %s."
+    IDS_REVERT_NONE "No hay ninguna actualización de Orosi instalada, así que no hay nada que revertir."
+    IDS_REVERT_READFAIL "No se pudo leer el estado de las actualizaciones (error %lu)."
+    IDS_REVERT_DONE "Se revirtió %s, versión %s."
+    IDS_REVERT_FAIL "No se pudo revertir la actualización (error 0x%08lX)."
+    IDS_REVERT_NOSERVICE "El servicio de actualización de Orosi no se está ejecutando. Inícielo en Servicios y vuelva a intentarlo."
+    IDS_REVERT_CLOSE "Cerrar"
+    IDS_REMOTE_ON "Activado"
+    IDS_REMOTE_OFF "Desactivado"
+END
+
 STRINGTABLE
 BEGIN
     IDS_CPLSYSTEMNAME "Sistema"

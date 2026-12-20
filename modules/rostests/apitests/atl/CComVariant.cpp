@@ -464,6 +464,68 @@ static void test_misc()
     }
 }
 
+/* Counts references so the interface constructors can be checked without COM. */
+struct RefCounted : public IDispatch
+{
+    LONG refs = 1;
+    STDMETHODIMP QueryInterface(REFIID, void** out) { *out = NULL; return E_NOINTERFACE; }
+    STDMETHODIMP_(ULONG) AddRef() { return InterlockedIncrement(&refs); }
+    STDMETHODIMP_(ULONG) Release() { return InterlockedDecrement(&refs); }
+    STDMETHODIMP GetTypeInfoCount(UINT*) { return E_NOTIMPL; }
+    STDMETHODIMP GetTypeInfo(UINT, LCID, ITypeInfo**) { return E_NOTIMPL; }
+    STDMETHODIMP GetIDsOfNames(REFIID, LPOLESTR*, UINT, LCID, DISPID*) { return E_NOTIMPL; }
+    STDMETHODIMP Invoke(DISPID, REFIID, LCID, WORD, DISPPARAMS*, VARIANT*, EXCEPINFO*, UINT*) { return E_NOTIMPL; }
+};
+
+static void test_interfaces()
+{
+    RefCounted object;
+    {
+        CComVariant unk(static_cast<IUnknown*>(&object));
+        ok(V_VT(&unk) == VT_UNKNOWN, "Expected .vt to be VT_UNKNOWN, was %u\n", V_VT(&unk));
+        ok(V_UNKNOWN(&unk) == static_cast<IUnknown*>(&object), "Expected the same pointer\n");
+        ok(object.refs == 2, "Expected 2 references, got %ld\n", object.refs);
+        CComVariant disp(static_cast<IDispatch*>(&object));
+        ok(V_VT(&disp) == VT_DISPATCH, "Expected .vt to be VT_DISPATCH, was %u\n", V_VT(&disp));
+        ok(V_DISPATCH(&disp) == &object, "Expected the same pointer\n");
+        ok(object.refs == 3, "Expected 3 references, got %ld\n", object.refs);
+    }
+    ok(object.refs == 1, "Expected 1 reference after destruction, got %ld\n", object.refs);
+    {
+        CComVariant unk(static_cast<IUnknown*>(NULL));
+        ok(V_VT(&unk) == VT_UNKNOWN && V_UNKNOWN(&unk) == NULL, "Expected an empty VT_UNKNOWN, got %u\n", V_VT(&unk));
+    }
+}
+
+
+static void test_assignment_operators()
+{
+    RefCounted object;
+    {
+        CComVariant a(L"TESTW"), b;
+        b = a;
+        ok(V_VT(&b) == VT_BSTR && V_BSTR(&b) != V_BSTR(&a), "Expected a deep BSTR copy, vt %u\n", V_VT(&b));
+        ok(!wcscmp(V_BSTR(&b), L"TESTW"), "Expected TESTW, got %s\n", wine_dbgstr_w(V_BSTR(&b)));
+        CComVariant& alias = b;
+        b = alias;
+        ok(V_VT(&b) == VT_BSTR && !wcscmp(V_BSTR(&b), L"TESTW"), "Self-assignment changed the value\n");
+        const VARIANT& raw = a;
+        b = raw;
+        ok(V_VT(&b) == VT_BSTR && V_BSTR(&b) != V_BSTR(&a), "Expected a deep copy from VARIANT, vt %u\n", V_VT(&b));
+        b = 42;
+        expect_int(b, 42, VT_I4);
+        b = true;
+        expect_bool(b, true);
+        b = L"other";
+        ok(V_VT(&b) == VT_BSTR && !wcscmp(V_BSTR(&b), L"other"), "Expected other, vt %u\n", V_VT(&b));
+        b = static_cast<IUnknown*>(&object);
+        ok(V_VT(&b) == VT_UNKNOWN && object.refs == 2, "Expected VT_UNKNOWN with 2 references, vt %u refs %ld\n", V_VT(&b), object.refs);
+        b = 3.5;
+        expect_double(b, 3.5, VT_R8);
+        ok(object.refs == 1, "Expected the old interface released, refs %ld\n", object.refs);
+    }
+    ok(object.refs == 1, "Expected 1 reference, got %ld\n", object.refs);
+}
 
 START_TEST(CComVariant)
 {
@@ -471,4 +533,6 @@ START_TEST(CComVariant)
     test_copyconstructor();
     test_assign();
     test_misc();
+    test_interfaces();
+    test_assignment_operators();
 }

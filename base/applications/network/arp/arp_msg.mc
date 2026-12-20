@@ -253,11 +253,53 @@ SymbolicName=MSG_ARP_NO_ENTRIES
 Severity=Success
 Facility=System
 Language=English
-No ARP entires found
+No ARP Entries Found.
 .
 Language=Polish
 Nie znaleziono żadnych wpisów ARP
 .
 Language=Romanian
 Nu au fost găsite intrări ARP
+.
+
+MessageId=10019
+SymbolicName=MSG_ARP_ADD_FAILED
+Severity=Success
+Facility=System
+Language=English
+The ARP entry addition failed: %1%0
+.
+Language=Polish
+The ARP entry addition failed: %1%0
+.
+Language=Romanian
+The ARP entry addition failed: %1%0
+.
+
+MessageId=10020
+SymbolicName=MSG_ARP_DELETE_FAILED
+Severity=Success
+Facility=System
+Language=English
+The ARP entry deletion failed: %1%0
+.
+Language=Polish
+The ARP entry deletion failed: %1%0
+.
+Language=Romanian
+The ARP entry deletion failed: %1%0
+.
+
+MessageId=10021
+SymbolicName=MSG_ARP_ENTRY_NOT_FOUND
+Severity=Success
+Facility=System
+Language=English
+The specified entry was not found.
+.
+Language=Polish
+The specified entry was not found.
+.
+Language=Romanian
+The specified entry was not found.
 .

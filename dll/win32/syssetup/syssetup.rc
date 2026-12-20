@@ -16,8 +16,7 @@
 LANGUAGE LANG_NEUTRAL, SUBLANG_NEUTRAL
 
 /* Bitmaps */
-IDB_REACTOS BITMAP "resources/reactos.bmp"
-IDB_LINE BITMAP "resources/line.bmp"
+IDB_REACTOS BITMAP "resources/orosi-wordmark.bmp"
 
 IDI_ICON1 ICON "resources/1.ico"
 IDI_ICON2 ICON "resources/2.ico"

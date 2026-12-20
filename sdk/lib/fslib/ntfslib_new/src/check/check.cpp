@@ -2673,7 +2673,7 @@ VolumeCheck::CheckDirectory(_In_ ULONGLONG Directory)
     if (AllocationAttr)
     {
         Walk.BlockSize = Root->BytesPerIndexRec;
-        if (!BitmapAttr || Walk.BlockSize < sizeof(IndexBuffer) || (Walk.BlockSize % V->BytesPerSector) != 0 ||
+        if (!BitmapAttr || Walk.BlockSize < sizeof(IndexBuffer) || (Walk.BlockSize % 512) != 0 ||
             !NT_SUCCESS(File->ReadAttributeAlloc(AllocationAttr, &Allocation, &AllocationLength)) ||
             !NT_SUCCESS(File->ReadAttributeAlloc(BitmapAttr, &Bitmap, &BitmapLength)))
         {
@@ -2934,7 +2934,7 @@ VolumeCheck::Run(_In_ BOOLEAN Repair)
     ClusterSize = Information.BytesPerCluster;
     RecordSize = Information.BytesPerFileRecordSegment;
     ClusterCount = V->ClustersInVolume;
-    if (!ClusterSize || !RecordSize || RecordSize % V->BytesPerSector)
+    if (!ClusterSize || !RecordSize || RecordSize % 512)
         return STATUS_FILE_CORRUPT_ERROR;
     RecordCount = Information.MftValidDataLength / RecordSize;
     if (RecordCount <= CHECK_FIRST_USER_RECORD || RecordCount > MAXULONG)

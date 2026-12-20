@@ -19,6 +19,22 @@ IDB_ROOT_IMAGE  BITMAP  "resources/root.bmp"
 
 /* main toolbar icons */
 IDB_TOOLBAR     BITMAP  "resources/toolbar.bmp"
+/* Orosi Forma B2: imagenes en tema oscuro */
+IDB_ROOT_IMAGE_DARK BITMAP "resources/root_dark.bmp"
+IDB_TOOLBAR_DARK BITMAP "resources/toolbar_dark.bmp"
+
+/* Orosi Forma v3 B2 */
+LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US
+
+214 BITMAP "resources/forma/214.bmp"
+215 BITMAP "resources/forma/215.bmp"
+347 BITMAP "resources/forma/347.bmp"
+348 BITMAP "resources/forma/348.bmp"
+350 BITMAP "resources/forma/350.bmp"
+351 BITMAP "resources/forma/351.bmp"
+352 BITMAP "resources/forma/352.bmp"
+353 BITMAP "resources/forma/353.bmp"
+
 
 
 /* UTF-8 */

@@ -1,7 +1,7 @@
 /*
  * PROJECT:     LiberNT Update
  * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
- * PURPOSE:     The admin CLI client for LiberNTUpdateSvc
+ * PURPOSE:     The admin CLI client for OrosiUpdateSvc
  * COPYRIGHT:   Copyright 2026 Leeway Open Software
  */
 
@@ -57,7 +57,7 @@ static BOOL ServerIsUpdateService(HANDLE pipe)
     scm = OpenSCManagerW(NULL, NULL, SC_MANAGER_CONNECT);
     if (!scm)
         return FALSE;
-    service = OpenServiceW(scm, L"LiberNTUpdateSvc", SERVICE_QUERY_STATUS);
+    service = OpenServiceW(scm, L"OrosiUpdateSvc", SERVICE_QUERY_STATUS);
     if (service && QueryServiceStatusEx(service, SC_STATUS_PROCESS_INFO,
                                         (LPBYTE)&status, sizeof(status), &bytes))
     {

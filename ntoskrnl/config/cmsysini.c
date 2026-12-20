@@ -587,6 +587,28 @@ CmpSetSystemValues(IN PLOADER_PARAMETER_BLOCK LoaderBlock)
     RtlFreeUnicodeString(&ValueName);
 #endif
 
+    /* Record which loader booted the system: the boot manager path leaves the
+     * booted BCD object id behind, FreeLoader does not. Boot configuration
+     * tools use this to pick the store the running loader actually reads. */
+    /* Informational, so best effort: a failure here must not fail boot. */
+    if (NT_SUCCESS(Status))
+    {
+        static const GUID ZeroGuid = {0};
+        PCWSTR Loader = RtlEqualMemory(&ExpBootIdentifier, &ZeroGuid, sizeof(GUID)) ?
+                        L"freeldr" : L"bootmgr";
+        NTSTATUS LoaderStatus;
+
+        RtlInitUnicodeString(&KeyName, L"SystemBootLoader");
+        LoaderStatus = NtSetValueKey(KeyHandle,
+                                     &KeyName,
+                                     0,
+                                     REG_SZ,
+                                     (PVOID)Loader,
+                                     (ULONG)(wcslen(Loader) + 1) * sizeof(WCHAR));
+        if (!NT_SUCCESS(LoaderStatus))
+            DPRINT1("CmpSetSystemValues: SystemBootLoader not written (0x%08lx)\n", LoaderStatus);
+    }
+
 Quit:
     /* Close the key and return */
     NtClose(KeyHandle);

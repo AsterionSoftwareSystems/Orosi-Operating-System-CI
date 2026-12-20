@@ -25,6 +25,7 @@ class CDefViewBckgrndMenu :
 
         BOOL _bIsDesktopBrowserMenu();
         BOOL _bCanPaste();
+        void _ArrangeDesktopMenu(HMENU hMenu, UINT idCmdFirst);
     public:
         CDefViewBckgrndMenu();
         ~CDefViewBckgrndMenu();
@@ -160,6 +161,94 @@ CDefViewBckgrndMenu::GetSite(REFIID riid, void **ppvSite)
     return m_site->QueryInterface(riid, ppvSite);
 }
 
+static BOOL IsMenuSeparatorAt(HMENU hMenu, int Pos)
+{
+    MENUITEMINFOW mii = { sizeof(mii), MIIM_FTYPE };
+    return GetMenuItemInfoW(hMenu, Pos, TRUE, &mii) && (mii.fType & MFT_SEPARATOR);
+}
+
+/* Windows 11 desktop order: ... Paste, Paste shortcut | New > | Display settings, Personalize.
+   The folder part adds New after its static verbs and a Properties item the desktop does not show. */
+void CDefViewBckgrndMenu::_ArrangeDesktopMenu(HMENU hMenu, UINT idCmdFirst)
+{
+    WCHAR szProperties[64], szText[64];
+    MENUITEMINFOW mii;
+    int i, cItems = GetMenuItemCount(hMenu);
+    int posNew = -1;
+
+    if (!LoadStringW(shell32_hInstance, IDS_PROPERTIES, szProperties, _countof(szProperties)))
+        szProperties[0] = UNICODE_NULL;
+    for (i = cItems - 1; i >= 0; --i)
+    {
+        UINT id = GetMenuItemID(hMenu, i);
+        if (id < idCmdFirst || id >= idCmdFirst + m_LastFolderCMId)
+            continue;
+        if (szProperties[0] && GetMenuStringW(hMenu, i, szText, _countof(szText), MF_BYPOSITION) &&
+            !wcscmp(szText, szProperties))
+        {
+            DeleteMenu(hMenu, i, MF_BYPOSITION);
+        }
+    }
+
+    /* New is the only submenu besides View and Sort by (those keep their ids) */
+    cItems = GetMenuItemCount(hMenu);
+    for (i = 0; i < cItems; ++i)
+    {
+        mii.cbSize = sizeof(mii);
+        mii.fMask = MIIM_ID | MIIM_SUBMENU;
+        if (GetMenuItemInfoW(hMenu, i, TRUE, &mii) && mii.hSubMenu &&
+            mii.wID != FCIDM_SHVIEW_VIEW && mii.wID != FCIDM_SHVIEW_ARRANGE)
+        {
+            posNew = i;
+            break;
+        }
+    }
+
+    if (posNew >= 0)
+    {
+        WCHAR szNew[100];
+        int posPaste = -1;
+
+        mii.cbSize = sizeof(mii);
+        mii.fMask = MIIM_ID | MIIM_SUBMENU | MIIM_STATE | MIIM_FTYPE | MIIM_STRING | MIIM_DATA | MIIM_BITMAP;
+        mii.dwTypeData = szNew;
+        mii.cch = _countof(szNew);
+        if (GetMenuItemInfoW(hMenu, posNew, TRUE, &mii))
+        {
+            /* RemoveMenu keeps the submenu: the New handler still owns it */
+            RemoveMenu(hMenu, posNew, MF_BYPOSITION);
+            cItems = GetMenuItemCount(hMenu);
+            for (i = 0; i < cItems; ++i)
+            {
+                if (GetMenuItemID(hMenu, i) == FCIDM_SHVIEW_INSERTLINK)
+                    posPaste = i;
+            }
+            if (posPaste >= 0)
+            {
+                MENUITEMINFOW sep = { sizeof(sep), MIIM_FTYPE };
+                sep.fType = MFT_SEPARATOR;
+                InsertMenuItemW(hMenu, posPaste + 1, TRUE, &sep);
+                InsertMenuItemW(hMenu, posPaste + 2, TRUE, &mii);
+                InsertMenuItemW(hMenu, posPaste + 3, TRUE, &sep);
+            }
+            else
+            {
+                InsertMenuItemW(hMenu, posNew, TRUE, &mii);
+            }
+        }
+    }
+
+    /* no leading, trailing or doubled separators */
+    for (i = GetMenuItemCount(hMenu) - 1; i >= 0; --i)
+    {
+        if (IsMenuSeparatorAt(hMenu, i) &&
+            (i == 0 || i == GetMenuItemCount(hMenu) - 1 || IsMenuSeparatorAt(hMenu, i - 1)))
+        {
+            DeleteMenu(hMenu, i, MF_BYPOSITION);
+        }
+    }
+}
+
 HRESULT
 WINAPI
 CDefViewBckgrndMenu::QueryContextMenu(HMENU hMenu, UINT indexMenu, UINT idCmdFirst, UINT idCmdLast, UINT uFlags)
@@ -199,15 +288,12 @@ CDefViewBckgrndMenu::QueryContextMenu(HMENU hMenu, UINT indexMenu, UINT idCmdFir
         WARN("GetUIObjectOf didn't give any context menu!\n");
     }
 
-    /* Load the default part of the background context menu */
-    hMenuPart = LoadMenuW(shell32_hInstance, L"MENU_002");
+    /* Load the default part of the background context menu; the desktop has its own
+       (Windows 11: View with the icon sizes, Sort by, Refresh, Paste) */
+    BOOL bDesktop = _bIsDesktopBrowserMenu();
+    hMenuPart = LoadMenuW(shell32_hInstance, bDesktop ? L"MENU_004" : L"MENU_002");
     if (hMenuPart)
     {
-        /* Don't show the view submenu for the desktop */
-        if (_bIsDesktopBrowserMenu())
-        {
-            DeleteMenu(hMenuPart, FCIDM_SHVIEW_VIEW, MF_BYCOMMAND);
-        }
 
         /* Disable the paste options if it is not possible */
         if (!_bCanPaste())
@@ -219,6 +305,10 @@ CDefViewBckgrndMenu::QueryContextMenu(HMENU hMenu, UINT indexMenu, UINT idCmdFir
         /* merge general background context menu in */
         Shell_MergeMenus(hMenu, GetSubMenu(hMenuPart, 0), indexMenu, 0, idCmdLast, MM_DONTREMOVESEPS | MM_SUBMENUSHAVEIDS | MM_ADDSEPARATOR);
         DestroyMenu(hMenuPart);
+        if (bDesktop)
+            _ArrangeDesktopMenu(hMenu, idCmdFirst);
+        else
+            DefView_InsertGroupByMenu(hMenu);
     }
     else
     {
@@ -277,6 +367,10 @@ CDefViewBckgrndMenu::InvokeCommand(LPCMINVOKECOMMANDINFO lpcmi)
     case FCIDM_SHVIEW_SNAPTOGRID:
     case FCIDM_SHVIEW_REFRESH:
     case FCIDM_SHVIEW_ALIGNTOGRID:
+    case FCIDM_SHVIEW_DESKTOP_LARGEICONS:
+    case FCIDM_SHVIEW_DESKTOP_MEDIUMICONS:
+    case FCIDM_SHVIEW_DESKTOP_SMALLICONS:
+    case FCIDM_SHVIEW_DESKTOP_SHOWICONS:
         if (!m_site)
             return E_FAIL;
 

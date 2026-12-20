@@ -232,11 +232,11 @@ ParseFailureActions(
         nCount++;
 
         nLength = _tcslen(p);
-        p = (LPTSTR)((LONG_PTR)p + ((nLength + 1) * sizeof(TCHAR)));
+        p += nLength + 1;
     }
 
-    /* Allocate the actions buffer */
-    pActions = HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, nCount / 2 * sizeof(SC_ACTION));
+    /* Allocate the actions buffer: an odd token count still writes the type of a last, delay-less action */
+    pActions = HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, ((nCount + 1) / 2) * sizeof(SC_ACTION));
     if (pActions == NULL)
     {
         HeapFree(GetProcessHeap(), 0, pStringBuffer);
@@ -265,12 +265,10 @@ ParseFailureActions(
         else
         {
              /* Delay */
-             pActions[nCount / 2].Delay = _tcstoul(p, NULL, 10);
-             if (pActions[nCount / 2].Delay == 0 && errno == ERANGE)
-                 break;
+             pActions[nCount / 2].Delay = ParseNumber(p);
         }
 
-        p = (LPTSTR)((LONG_PTR)p + ((nLength + 1) * sizeof(TCHAR)));
+        p += nLength + 1;
         nCount++;
     }
 
@@ -339,7 +337,7 @@ ParseFailureArguments(
         if (!lstrcmpi(lpReset, _T("infinite")))
             pFailureActions->dwResetPeriod = INFINITE;
         else
-            pFailureActions->dwResetPeriod = _ttoi(lpReset);
+            pFailureActions->dwResetPeriod = ParseNumber(lpReset);
     }
 
     if (lpActions != NULL)
@@ -353,4 +351,37 @@ ParseFailureArguments(
     }
 
     return (ArgCount == 0);
+}
+
+
+/* depend= separates names with '/'; the SCM takes a double-NUL list. NULL (last error set) if out of memory */
+LPTSTR
+MakeDependencyList(
+    LPCTSTR Dependencies)
+{
+    SIZE_T Length = _tcslen(Dependencies);
+    SIZE_T i;
+    LPTSTR List;
+
+    List = HeapAlloc(GetProcessHeap(), 0, (Length + 2) * sizeof(TCHAR));
+    if (List == NULL)
+    {
+        SetLastError(ERROR_NOT_ENOUGH_MEMORY);
+        return NULL;
+    }
+
+    for (i = 0; i < Length; i++)
+        List[i] = (Dependencies[i] == _T('/')) ? _T('\0') : Dependencies[i];
+    List[Length] = _T('\0');
+    List[Length + 1] = _T('\0');
+
+    return List;
+}
+
+/* Leading decimal digits as Win11 sc reads them: no digits give 0, trailing text is ignored */
+DWORD
+ParseNumber(
+    LPCTSTR Text)
+{
+    return (DWORD)_tcstoul(Text, NULL, 10);
 }

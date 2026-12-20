@@ -472,6 +472,13 @@ GetEffectiveClientRect (HWND hwnd, LPRECT lpRect, const INT *lpInfo)
 
 void COMCTL32_DrawStatusText(HDC hdc, LPCRECT lprc, LPCWSTR text, UINT style, BOOL draw_background)
 {
+    COMCTL32_DrawStatusTextColor(hdc, lprc, text, style, draw_background, CLR_INVALID);
+}
+
+/* text_color CLR_INVALID: the classic button text colour */
+void COMCTL32_DrawStatusTextColor(HDC hdc, LPCRECT lprc, LPCWSTR text, UINT style, BOOL draw_background,
+                                  COLORREF text_color)
+{
     RECT r = *lprc;
     UINT border;
     COLORREF oldbkcolor;
@@ -485,7 +492,7 @@ void COMCTL32_DrawStatusText(HDC hdc, LPCRECT lprc, LPCWSTR text, UINT style, BO
         else
             border = BDR_SUNKENOUTER;
 
-        oldbkcolor = SetBkColor (hdc, comctl32_color.clrBtnFace);
+        oldbkcolor = SetBkColor (hdc, GetSysColor (COLOR_BTNFACE));
         DrawEdge (hdc, &r, border, BF_MIDDLE|BF_RECT|BF_ADJUST);
         SetBkColor (hdc, oldbkcolor);
     }
@@ -497,7 +504,8 @@ void COMCTL32_DrawStatusText(HDC hdc, LPCRECT lprc, LPCWSTR text, UINT style, BO
         UINT align = DT_LEFT;
         int strCnt = 0;
 
-        oldtextcolor = SetTextColor (hdc, comctl32_color.clrBtnText);
+        /* Live colours: the host window seldom forwards WM_SYSCOLORCHANGE, so the cache can be stale */
+        oldtextcolor = SetTextColor (hdc, text_color != CLR_INVALID ? text_color : GetSysColor (COLOR_BTNTEXT));
         if (style & SBT_RTLREADING)
             FIXME("Unsupported RTL style!\n");
         r.left += 3;

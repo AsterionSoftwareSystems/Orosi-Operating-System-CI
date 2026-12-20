@@ -8,6 +8,8 @@
 #define IDD_FREELDR_PAGE          106
 #define IDD_SYSTEM_PAGE           107
 #define IDD_FREELDR_ADVANCED_PAGE 108
+#define IDD_BOOT_PAGE             109
+#define IDD_BOOT_ADVANCED         110
 
 #define IDC_TAB                       1001
 #define IDC_BTN_APPLY                 1002
@@ -110,6 +112,34 @@
 #define IDS_SERVICES_STATUS_RUNNING 2201
 #define IDS_SERVICES_YES            2202
 #define IDS_SERVICES_UNKNOWN        2203
+
+/* Boot page */
+#define IDC_BOOT_PROVIDER      1100
+#define IDC_BOOT_LIST          1101
+#define IDC_BOOT_SET_DEFAULT   1102
+#define IDC_BOOT_SAFEBOOT      1103
+#define IDC_BOOT_SAFE_MINIMAL  1104
+#define IDC_BOOT_SAFE_ALTSHELL 1105
+#define IDC_BOOT_SAFE_DSREPAIR 1106
+#define IDC_BOOT_SAFE_NETWORK  1107
+#define IDC_BOOT_NOGUIBOOT     1108
+#define IDC_BOOT_BOOTLOG       1109
+#define IDC_BOOT_BASEVIDEO     1110
+#define IDC_BOOT_SOS           1111
+#define IDC_BOOT_TIMEOUT       1112
+#define IDC_BOOT_ADVANCED      1113
+#define IDC_BOOT_NUMPROC       1114
+#define IDC_BOOT_NUMPROC_LIST  1115
+#define IDC_BOOT_DEBUG         1116
+
+#define IDS_TAB_BOOT               2300
+#define IDS_BOOT_CURRENT_OS        2301
+#define IDS_BOOT_DEFAULT_OS        2302
+#define IDS_BOOT_PROVIDER          2303
+#define IDS_BOOT_PROVIDER_HIVE     2304
+#define IDS_BOOT_PROVIDER_FREELDR  2305
+#define IDS_BOOT_STORE_UNAVAILABLE 2306
+#define IDS_BOOT_APPLY_FAILED      2307
 
 #define IDS_MSCONFIG 3000
 

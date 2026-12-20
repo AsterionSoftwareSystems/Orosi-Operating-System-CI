@@ -62,7 +62,6 @@ STYLE WS_POPUPWINDOW | WS_CAPTION | DS_MODALFRAME
 FONT 8, "MS Shell Dlg"
 {
     LTEXT "Языковая панель свёрнута. Чтобы восстановить, щёлкните индикатор языковой панели (около часов) и выберите команду ""Восстановить языковую панель"" в контекстном меню.", -1, 5, 5, 190, 50
-    CONTROL IDB_BITMAP154, -1, "STATIC", SS_BITMAP, 72, 63, 60, 60, WS_EX_STATICEDGE
     AUTOCHECKBOX "Больше не показывать это сообщение", IDC_MINIMIZELANGBAR_CHECK, 5, 95, 142, 10
     DEFPUSHBUTTON "ОК", IDOK, 140, 105, 60, 15
 }
@@ -73,7 +72,6 @@ STYLE WS_POPUPWINDOW | WS_CAPTION | DS_MODALFRAME
 FONT 8, "MS Shell Dlg"
 {
     LTEXT "Языковая панель свёрнута. Чтобы восстановить, щёлкните индикатор языковой панели (около часов) и выберите команду ""Восстановить языковую панель"" в контекстном меню.", -1, 5, 5, 190, 50
-    CONTROL IDB_BITMAP155, -1, "STATIC", SS_BITMAP, 53, 67, 60, 60, WS_EX_STATICEDGE
     AUTOCHECKBOX "Больше не показывать это сообщение", IDC_MINIMIZELANGBAR_CHECK, 5, 95, 142, 10
     DEFPUSHBUTTON "ОК", IDOK, 140, 105, 60, 15
 }

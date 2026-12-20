@@ -16,15 +16,9 @@ DEFINE_GUID(IID_IRegKeySecurity, 0x965fc360, 0x16ff, 0x11d0, 0x0091, 0xcb,0x00,0
 DEFINE_GUID(IID_IRegKeySecurity2, 0xc3ccfdb4, 0x6f88, 0x11d2, 0x00a3, 0xce,0x00,0xc0,0x4f,0xb1,0x78,0x2a);
 #endif
 
-/* FIXME: already defined in aclui.h - causing problems when compiling with MSVC/PSDK*/
-#ifdef _MSC_VER
-#pragma message ("INVESTIGATE ME")
-#endif
-
-#if 1 //#ifndef _MSC_VER
-DEFINE_GUID(IID_IEffectivePermission, 0x3853dc76, 0x9f35, 0x407c, 0x0088, 0xa1,0xd1,0x93,0x44,0x36,0x5f,0xbc);
-DEFINE_GUID(IID_ISecurityObjectTypeInfo, 0xfc3066eb, 0x79ef, 0x444b, 0x0091, 0x11,0xd1,0x8a,0x75,0xeb,0xf2,0xfa);
-#endif
+/* Defined once in the uuid library (aclui_guids.c) */
+EXTERN_C const IID IID_IEffectivePermission;
+EXTERN_C const IID IID_ISecurityObjectTypeInfo;
 
 /******************************************************************************
    Implementation of the IUnknown methods of CRegKeySecurity
@@ -402,16 +396,178 @@ ISecurityInformation_fnGetSecurity(struct ISecurityInformation *this,
     return HRESULT_FROM_WIN32(ErrorCode);
 }
 
+static INT_PTR CALLBACK
+TreeErrorProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
+{
+    switch (uMsg)
+    {
+        case WM_INITDIALOG:
+        {
+            LPCWSTR *Texts = (LPCWSTR *)lParam;
+            SendDlgItemMessageW(hDlg, IDC_SECERR_ICON, STM_SETICON, (WPARAM)LoadIconW(NULL, IDI_WARNING), 0);
+            SetDlgItemTextW(hDlg, IDC_SECERR_PATH, Texts[0]);
+            SetDlgItemTextW(hDlg, IDC_SECERR_REASON, Texts[1]);
+            return TRUE;
+        }
+        case WM_COMMAND:
+            if (LOWORD(wParam) == IDOK || LOWORD(wParam) == IDCANCEL)
+            {
+                EndDialog(hDlg, LOWORD(wParam));
+                return TRUE;
+            }
+            break;
+    }
+    return FALSE;
+}
+
+/* a subkey that cannot be changed is named, and the user continues or stops, as on Windows */
+static VOID WINAPI
+TreeResetProgress(LPWSTR pObjectName, DWORD Status, PPROG_INVOKE_SETTING pInvokeSetting,
+                  PVOID Args, BOOL SecuritySet)
+{
+    BOOL *Cancelled = (BOOL *)Args;
+    WCHAR Reason[256] = L"";
+    LPCWSTR Texts[2];
+
+    UNREFERENCED_PARAMETER(SecuritySet);
+    if (Status == ERROR_SUCCESS)
+        return;
+    Texts[0] = pObjectName ? pObjectName : L"";
+    Texts[1] = Reason;
+    FormatMessageW(FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS, NULL, Status, 0,
+                   Reason, ARRAY_SIZE(Reason), NULL);
+    if (DialogBoxParamW(hInst, MAKEINTRESOURCEW(IDD_SECURITY_APPLY_ERROR), GetActiveWindow(),
+                        TreeErrorProc, (LPARAM)Texts) != IDOK)
+    {
+        *pInvokeSetting = ProgressCancelOperation;
+        *Cancelled = TRUE;
+    }
+}
+
+/* SeTakeOwnershipPrivilege and SeRestorePrivilege for an owner change, on a copy of the
+   token for this thread only (as the file properties do); returns the token to restore, or NULL */
+static HANDLE
+EnableOwnerPrivileges(VOID)
+{
+    HANDLE Token = NULL;
+    struct { DWORD Count; LUID_AND_ATTRIBUTES Privileges[2]; } Wanted;
+
+    if (!ImpersonateSelf(SecurityImpersonation))
+        return NULL;
+    if (!OpenThreadToken(GetCurrentThread(), TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, FALSE, &Token))
+    {
+        RevertToSelf();
+        return NULL;
+    }
+    Wanted.Count = 0;
+    if (LookupPrivilegeValueW(NULL, SE_TAKE_OWNERSHIP_NAME, &Wanted.Privileges[Wanted.Count].Luid))
+        Wanted.Privileges[Wanted.Count++].Attributes = SE_PRIVILEGE_ENABLED;
+    if (LookupPrivilegeValueW(NULL, SE_RESTORE_NAME, &Wanted.Privileges[Wanted.Count].Luid))
+        Wanted.Privileges[Wanted.Count++].Attributes = SE_PRIVILEGE_ENABLED;
+    /* privileges the caller does not hold are left out (ERROR_NOT_ALL_ASSIGNED) */
+    if (Wanted.Count != 0)
+        AdjustTokenPrivileges(Token, FALSE, (PTOKEN_PRIVILEGES)&Wanted, 0, NULL, NULL);
+    return Token;
+}
+
+static VOID
+RestorePrivileges(HANDLE Token)
+{
+    if (Token != NULL)
+    {
+        CloseHandle(Token);
+        RevertToSelf();
+    }
+}
+
 static HRESULT STDMETHODCALLTYPE
 ISecurityInformation_fnSetSecurity(struct ISecurityInformation *this,
                                    SECURITY_INFORMATION RequestedInformation,
                                    PSECURITY_DESCRIPTOR pSecurityDescriptor)
 {
+    HANDLE Token = NULL;
     PCRegKeySecurity obj = impl_from_ISecurityInformation(this);
+    SECURITY_INFORMATION SecurityInformation = 0;
+    SECURITY_DESCRIPTOR_CONTROL Control = 0;
+    DWORD Revision;
+    BOOL Present = FALSE, Defaulted = FALSE;
+    PSID Owner = NULL;
+    PACL Dacl = NULL;
+    LONG ErrorCode;
 
-    /* FIXME */
-    *obj->Btn = TRUE;
-    return S_OK;
+    /* Write what the editor changed back to the key, keeping its
+       inheritance as the descriptor says */
+    GetSecurityDescriptorControl(pSecurityDescriptor, &Control, &Revision);
+    if (RequestedInformation & OWNER_SECURITY_INFORMATION)
+    {
+        GetSecurityDescriptorOwner(pSecurityDescriptor, &Owner, &Defaulted);
+        SecurityInformation |= OWNER_SECURITY_INFORMATION;
+    }
+    if (RequestedInformation & DACL_SECURITY_INFORMATION)
+    {
+        GetSecurityDescriptorDacl(pSecurityDescriptor, &Present, &Dacl, &Defaulted);
+        SecurityInformation |= DACL_SECURITY_INFORMATION |
+            ((Control & SE_DACL_PROTECTED) ? PROTECTED_DACL_SECURITY_INFORMATION
+                                           : UNPROTECTED_DACL_SECURITY_INFORMATION);
+    }
+    if (SecurityInformation == 0)
+        return S_OK;
+
+    /* an administrator takes ownership of a key it cannot write, as on Windows */
+    if (SecurityInformation & OWNER_SECURITY_INFORMATION)
+        Token = EnableOwnerPrivileges();
+
+    /* Replace all child object permission entries: the subkeys drop their own
+       entries and inherit from this key, as on Windows. Replace owner on
+       subcontainers and objects: every subkey takes the new owner. Only the
+       parts whose flag asks for it go down the tree; the rest is set on this
+       key alone. */
+    {
+        const SECURITY_INFORMATION DaclParts = DACL_SECURITY_INFORMATION |
+                                               PROTECTED_DACL_SECURITY_INFORMATION |
+                                               UNPROTECTED_DACL_SECURITY_INFORMATION;
+        SECURITY_INFORMATION TreeInformation = 0, KeyInformation;
+        BOOL Cancelled = FALSE;
+
+        if (RequestedInformation & SI_RESET_DACL_TREE)
+            TreeInformation |= SecurityInformation & DaclParts;
+        if (RequestedInformation & SI_OWNER_RECURSE)
+            TreeInformation |= SecurityInformation & OWNER_SECURITY_INFORMATION;
+        KeyInformation = SecurityInformation & ~TreeInformation;
+
+        ErrorCode = ERROR_SUCCESS;
+        if (KeyInformation != 0)
+        {
+            ErrorCode = SetNamedSecurityInfoW(obj->szRegKey,
+                                              SE_REGISTRY_KEY,
+                                              KeyInformation,
+                                              (KeyInformation & OWNER_SECURITY_INFORMATION) ? Owner : NULL,
+                                              NULL,
+                                              (KeyInformation & DACL_SECURITY_INFORMATION) ? Dacl : NULL,
+                                              NULL);
+        }
+        if (ErrorCode == ERROR_SUCCESS && TreeInformation != 0)
+        {
+            ErrorCode = TreeResetNamedSecurityInfoW(obj->szRegKey,
+                                                    SE_REGISTRY_KEY,
+                                                    TreeInformation,
+                                                    (TreeInformation & OWNER_SECURITY_INFORMATION) ? Owner : NULL,
+                                                    NULL,
+                                                    (TreeInformation & DACL_SECURITY_INFORMATION) ? Dacl : NULL,
+                                                    NULL,
+                                                    FALSE,
+                                                    TreeResetProgress,
+                                                    ProgressInvokeOnError,
+                                                    &Cancelled);
+            if (Cancelled)
+                ErrorCode = ERROR_CANCELLED;
+        }
+    }
+    RestorePrivileges(Token);
+    if (ErrorCode == ERROR_SUCCESS)
+        *obj->Btn = TRUE;
+
+    return HRESULT_FROM_WIN32(ErrorCode);
 }
 
 static HRESULT STDMETHODCALLTYPE
@@ -651,7 +807,7 @@ ISecurityObjectTypeInfo_fnGetInheritSource(struct ISecurityObjectTypeInfo *this,
     LPWSTR lpBuf;
 
     pifSize = pACL->AceCount * sizeof(INHERITED_FROM);
-    pif = (PINHERITED_FROM)HeapAlloc(GetProcessHeap(), 0, pifSize);
+    pif = (PINHERITED_FROM)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, pifSize);
     if (pif == NULL)
         return E_OUTOFMEMORY;
 
@@ -737,7 +893,8 @@ CRegKeySecurity_fnConstructor(LPWSTR lpRegKey,
         obj->ObjectInfo = *ObjectInfo;
         obj->Btn = Btn;
         obj->hRootKey = hRootKey;
-        StringCbCopyW(obj->szRegKey, sizeof(obj->szRegKey), lpRegKey);
+        /* szRegKey is allocated for the whole path; sizeof() of it is one WCHAR */
+        StringCchCopyW(obj->szRegKey, wcslen(lpRegKey) + 1, lpRegKey);
     }
     else
         SetLastError(ERROR_NOT_ENOUGH_MEMORY);
@@ -796,7 +953,7 @@ RegKeyEditPermissions(HWND hWndOwner,
                       LPCWSTR lpKeyName)
 {
     BOOL Result = FALSE;
-    LPCWSTR lphKey = NULL;
+    LPCWSTR lphKey = NULL, lpRootName = NULL, lpLeaf;
     LPWSTR lpKeyPath = NULL;
     PCRegKeySecurity RegKeySecurity;
     SI_OBJECT_INFO ObjectInfo;
@@ -821,15 +978,15 @@ RegKeyEditPermissions(HWND hWndOwner,
     }
 
     if (hKey == HKEY_CLASSES_ROOT)
-        lphKey = L"CLASSES_ROOT";
+        lphKey = L"CLASSES_ROOT", lpRootName = L"HKEY_CLASSES_ROOT";
     else if (hKey == HKEY_CURRENT_USER)
-        lphKey = L"CURRENT_USER";
+        lphKey = L"CURRENT_USER", lpRootName = L"HKEY_CURRENT_USER";
     else if (hKey == HKEY_LOCAL_MACHINE)
-        lphKey = L"MACHINE";
+        lphKey = L"MACHINE", lpRootName = L"HKEY_LOCAL_MACHINE";
     else if (hKey == HKEY_USERS)
-        lphKey = L"USERS";
+        lphKey = L"USERS", lpRootName = L"HKEY_USERS";
     else if (hKey == HKEY_CURRENT_CONFIG)
-        lphKey = L"CONFIG";
+        lphKey = L"CONFIG", lpRootName = L"HKEY_CURRENT_CONFIG";
     else
     goto Cleanup;
 
@@ -863,8 +1020,16 @@ RegKeyEditPermissions(HWND hWndOwner,
                              SI_OWNER_RECURSE | SI_RESET_DACL_TREE | SI_RESET_SACL_TREE;
     ObjectInfo.hInstance = hInst;
     ObjectInfo.pszServerName = (LPWSTR)lpMachine;
-    ObjectInfo.pszObjectName = (LPWSTR)lpKeyName; /* FIXME */
-    ObjectInfo.pszPageTitle = (LPWSTR)lpKeyName; /* FIXME */
+    /* As on Windows: "Permissions for <the key's own name>", the root's
+       full name for a root key */
+    lpLeaf = lpRootName;
+    if (lpKeyName != NULL && lpKeyName[0] != L'\0')
+    {
+        lpLeaf = wcsrchr(lpKeyName, L'\\');
+        lpLeaf = (lpLeaf != NULL && lpLeaf[1] != L'\0') ? lpLeaf + 1 : lpKeyName;
+    }
+    ObjectInfo.pszObjectName = (LPWSTR)lpLeaf;
+    ObjectInfo.pszPageTitle = NULL;
 
     if (!(RegKeySecurity = CRegKeySecurity_fnConstructor(lpKeyPath,
                                                          hKey,

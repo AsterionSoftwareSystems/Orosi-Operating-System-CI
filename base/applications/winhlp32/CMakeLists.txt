@@ -15,7 +15,6 @@ list(APPEND PCH_SKIP_SOURCE
     ${FLEX_macro_scanner_OUTPUTS}
     string.c)
 
-add_rc_deps(winhlp32.rc ${CMAKE_CURRENT_SOURCE_DIR}/winhelp.ico)
 
 add_executable(winhlp32
     ${SOURCE}

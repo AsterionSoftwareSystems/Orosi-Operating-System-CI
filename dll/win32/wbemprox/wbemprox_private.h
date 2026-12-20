@@ -281,6 +281,50 @@ HRESULT service_stop_service(IWbemClassObject *obj, IWbemContext *context, IWbem
 HRESULT security_get_sd(IWbemClassObject *obj, IWbemContext *context, IWbemClassObject *in, IWbemClassObject **out);
 HRESULT security_set_sd(IWbemClassObject *obj, IWbemContext *context, IWbemClassObject *in, IWbemClassObject **out);
 HRESULT sysrestore_create(IWbemClassObject *obj, IWbemContext *context, IWbemClassObject *in, IWbemClassObject **out);
+
+#ifdef __REACTOS__
+/* root\wmi Bcd* classes (bcd.c) */
+#define BCD_COLS_STORE   8
+#define BCD_COLS_OBJECT  12
+#define BCD_COLS_ELEMENT 3
+#define BCD_PARAM_COUNT  43
+extern const struct column col_bcdstore[BCD_COLS_STORE];
+extern const struct column col_bcdobject[BCD_COLS_OBJECT];
+extern const struct column col_bcdelement[BCD_COLS_ELEMENT];
+extern const struct column col_bcddeviceelement[BCD_COLS_ELEMENT];
+extern const struct column col_bcdbooleanelement[BCD_COLS_ELEMENT + 1];
+extern const struct column col_bcdintegerelement[BCD_COLS_ELEMENT + 1];
+extern const struct column col_bcdstringelement[BCD_COLS_ELEMENT + 1];
+extern const struct column col_bcdobjectelement[BCD_COLS_ELEMENT + 1];
+extern const struct column col_bcdobjectlistelement[BCD_COLS_ELEMENT + 1];
+struct bcd_param_table;
+extern const struct bcd_param_table data_bcdparam;
+enum fill_status fill_bcdstore( struct table *, const struct expr * );
+enum fill_status fill_bcdobject( struct table *, const struct expr * );
+enum fill_status fill_bcdelement( struct table *, const struct expr * );
+enum fill_status fill_bcddeviceelement( struct table *, const struct expr * );
+enum fill_status fill_bcdbooleanelement( struct table *, const struct expr * );
+enum fill_status fill_bcdintegerelement( struct table *, const struct expr * );
+enum fill_status fill_bcdstringelement( struct table *, const struct expr * );
+enum fill_status fill_bcdobjectelement( struct table *, const struct expr * );
+enum fill_status fill_bcdobjectlistelement( struct table *, const struct expr * );
+HRESULT bcdstore_create_object(IWbemClassObject *obj, IWbemContext *context, IWbemClassObject *in, IWbemClassObject **out);
+HRESULT bcdstore_delete_object(IWbemClassObject *obj, IWbemContext *context, IWbemClassObject *in, IWbemClassObject **out);
+HRESULT bcdstore_enumerate_objects(IWbemClassObject *obj, IWbemContext *context, IWbemClassObject *in, IWbemClassObject **out);
+HRESULT bcdstore_export_store(IWbemClassObject *obj, IWbemContext *context, IWbemClassObject *in, IWbemClassObject **out);
+HRESULT bcdstore_import_store(IWbemClassObject *obj, IWbemContext *context, IWbemClassObject *in, IWbemClassObject **out);
+HRESULT bcdstore_open_object(IWbemClassObject *obj, IWbemContext *context, IWbemClassObject *in, IWbemClassObject **out);
+HRESULT bcdstore_open_store(IWbemClassObject *obj, IWbemContext *context, IWbemClassObject *in, IWbemClassObject **out);
+HRESULT bcdobject_delete_element(IWbemClassObject *obj, IWbemContext *context, IWbemClassObject *in, IWbemClassObject **out);
+HRESULT bcdobject_enumerate_elements(IWbemClassObject *obj, IWbemContext *context, IWbemClassObject *in, IWbemClassObject **out);
+HRESULT bcdobject_enumerate_element_types(IWbemClassObject *obj, IWbemContext *context, IWbemClassObject *in, IWbemClassObject **out);
+HRESULT bcdobject_get_element(IWbemClassObject *obj, IWbemContext *context, IWbemClassObject *in, IWbemClassObject **out);
+HRESULT bcdobject_set_boolean_element(IWbemClassObject *obj, IWbemContext *context, IWbemClassObject *in, IWbemClassObject **out);
+HRESULT bcdobject_set_integer_element(IWbemClassObject *obj, IWbemContext *context, IWbemClassObject *in, IWbemClassObject **out);
+HRESULT bcdobject_set_object_element(IWbemClassObject *obj, IWbemContext *context, IWbemClassObject *in, IWbemClassObject **out);
+HRESULT bcdobject_set_object_list_element(IWbemClassObject *obj, IWbemContext *context, IWbemClassObject *in, IWbemClassObject **out);
+HRESULT bcdobject_set_string_element(IWbemClassObject *obj, IWbemContext *context, IWbemClassObject *in, IWbemClassObject **out);
+#endif
 HRESULT sysrestore_disable(IWbemClassObject *obj, IWbemContext *context, IWbemClassObject *in, IWbemClassObject **out);
 HRESULT sysrestore_enable(IWbemClassObject *obj, IWbemContext *context, IWbemClassObject *in, IWbemClassObject **out);
 HRESULT sysrestore_get_last_status(IWbemClassObject *obj, IWbemContext *context, IWbemClassObject *in, IWbemClassObject **out);

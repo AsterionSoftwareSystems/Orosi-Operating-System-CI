@@ -3524,7 +3524,8 @@ static const WCHAR *reactos_family_substitute(const WCHAR *name)
         if (!wcsicmp(name, reactos_substitutes[i].from)) return reactos_substitutes[i].to;
     }
 
-    /* Rows the hive does not carry (Cascadia Code, the bare Segoe UI Variable, Fluent Icons) */
+    /* Built-in rows the hive does not carry: CJK/legacy families, Cascadia Code,
+       the bare Segoe UI Variable names, Fluent Icons */
     for (i = 0; i < ARRAY_SIZE(reactos_fallback_substitutes); i++)
     {
         if (!wcsicmp(name, reactos_fallback_substitutes[i].from)) return reactos_fallback_substitutes[i].to;
@@ -4862,11 +4863,20 @@ static void fontcollection_add_reactos_substitutes(struct dwrite_fontcollection 
 
     InitOnceExecuteOnce(&reactos_substitutes_once, reactos_load_substitutes, NULL, NULL);
 
+    /* Names Windows keeps GDI-only: keep substituting them on lookup, but never
+       enumerate them as DirectWrite families. */
+    static const WCHAR * const gdi_only[] = { L"MS Shell Dlg", L"MS Shell Dlg 2",
+        L"Helv", L"Tms Rmn", L"System" };
+
     for (i = 0; i < reactos_substitutes_count; ++i)
     {
-        if (!wcsicmp(reactos_substitutes[i].from, L"Segoe UI Emoji"))
-            continue;
-        fontcollection_add_reactos_alias(collection, reactos_substitutes[i].from);
+        BOOL skip = !wcsicmp(reactos_substitutes[i].from, L"Segoe UI Emoji");
+        unsigned int j;
+
+        for (j = 0; !skip && j < ARRAY_SIZE(gdi_only); ++j)
+            skip = !wcsicmp(reactos_substitutes[i].from, gdi_only[j]);
+        if (!skip)
+            fontcollection_add_reactos_alias(collection, reactos_substitutes[i].from);
     }
     for (i = 0; i < ARRAY_SIZE(reactos_fallback_substitutes); ++i)
     {

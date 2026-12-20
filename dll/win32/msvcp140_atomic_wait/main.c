@@ -43,7 +43,7 @@ void __stdcall __std_bulk_submit_threadpool_work(PTP_WORK work, size_t count)
 void __stdcall __std_close_threadpool_work(PTP_WORK work)
 {
     TRACE("(%p)\n", work);
-    return CloseThreadpoolWork(work);
+    CloseThreadpoolWork(work);
 }
 
 PTP_WORK __stdcall __std_create_threadpool_work(PTP_WORK_CALLBACK callback, void *context,
@@ -56,13 +56,13 @@ PTP_WORK __stdcall __std_create_threadpool_work(PTP_WORK_CALLBACK callback, void
 void __stdcall __std_submit_threadpool_work(PTP_WORK work)
 {
     TRACE("(%p)\n", work);
-    return SubmitThreadpoolWork(work);
+    SubmitThreadpoolWork(work);
 }
 
 void __stdcall __std_wait_for_threadpool_work_callbacks(PTP_WORK work, BOOL cancel)
 {
     TRACE("(%p %d)\n", work, cancel);
-    return WaitForThreadpoolWorkCallbacks(work, cancel);
+    WaitForThreadpoolWorkCallbacks(work, cancel);
 }
 
 void __stdcall __std_atomic_notify_one_direct(void *addr)

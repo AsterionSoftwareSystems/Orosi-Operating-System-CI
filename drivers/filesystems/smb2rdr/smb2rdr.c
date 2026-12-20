@@ -634,9 +634,9 @@ static NTSTATUS NTAPI Smb2Create(IN OUT PRX_CONTEXT RxContext)
 {
     PNT_CREATE_PARAMETERS params = &RxContext->Create.NtCreateParameters;
     PMRX_SRV_OPEN srvOpen = RxContext->pRelevantSrvOpen;
-    PSMB2RDR_VNETROOT_EXT vroot = Smb2GetVNetRootExt(srvOpen->pVNetRoot);
+    PSMB2RDR_VNETROOT_EXT vroot;
     PMRX_FCB fcb = RxContext->pFcb;
-    PUNICODE_STRING name = srvOpen->pAlreadyPrefixedName;
+    PUNICODE_STRING name;
     PSMB2RDR_OPEN_REQ req;
     SMB2RDR_OPEN_REPLY reply;
     PSMB2RDR_FOBX_EXT fobx;
@@ -644,10 +644,18 @@ static NTSTATUS NTAPI Smb2Create(IN OUT PRX_CONTEXT RxContext)
     PWCHAR path;
     NTSTATUS status;
 
+    if (!srvOpen || !fcb)
+        return STATUS_INVALID_PARAMETER;
+    vroot = Smb2GetVNetRootExt(srvOpen->pVNetRoot);
     if (!vroot || !vroot->TreeHandle)
         return STATUS_CONNECTION_DISCONNECTED;
     if (params->CreateOptions & FILE_OPEN_BY_FILE_ID)
         return STATUS_NOT_SUPPORTED;
+    name = srvOpen->pAlreadyPrefixedName;
+    if (!name)
+        name = &((PFCB)fcb)->PrivateAlreadyPrefixedName;
+    if (!name->Buffer && name->Length)
+        return STATUS_INVALID_PARAMETER;
 
     /* The name is relative to the net root with a leading backslash; SMB2 wants none ("" is the root). */
     path = name->Buffer;

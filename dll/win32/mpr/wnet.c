@@ -2047,13 +2047,20 @@ static DWORD wnet_use_connection( struct use_connection_context *ctxt )
     }
     else
     {
+        DWORD first_error = WN_SUCCESS;
+
         for (index = 0; index < providerTable->numProviders; index++)
         {
             provider = &providerTable->table[index];
             ret = wnet_use_provider(ctxt, &netres, provider, redirect);
             if (ret == WN_SUCCESS || ret == WN_ALREADY_CONNECTED)
                 break;
+            if (first_error == WN_SUCCESS && ret != ERROR_BAD_PROVIDER)
+                first_error = ret;
         }
+        /* The first provider's failure is the answer, not whatever the last one made of the name */
+        if (ret != WN_SUCCESS && ret != WN_ALREADY_CONNECTED && first_error != WN_SUCCESS)
+            ret = first_error;
     }
 
     if (ret == WN_SUCCESS && ctxt->flags & CONNECT_UPDATE_PROFILE)

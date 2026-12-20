@@ -2829,28 +2829,196 @@ SymbolicName=MSG_USE_SYNTAX
 Severity=Success
 Facility=System
 Language=English
-NET USE ...
+NET USE
+[devicename | *] [\\computername\sharename[\volume] [password | *]]
+        [/USER:[domainname\]username]
+        [/USER:[dotted domain name\]username]
+        [/USER:[username@dotted domain name]
+        [/SMARTCARD]
+        [/SAVECRED]
+        [/REQUIREINTEGRITY]
+        [/REQUIREPRIVACY]
+        [/WRITETHROUGH]
+        [/TCPPORT:{0-65535}]
+        [/QUICPORT:{0-65535}]
+        [/RDMAPORT:{0-65535}]
+        [/TRANSPORT:{TCP | QUIC} [/SKIPCERTCHECK]]
+        [/REQUESTCOMPRESSION:{YES | NO}]
+        [/BLOCKNTLM]
+        [/GLOBAL]
+        [[/DELETE] [/GLOBAL]]]
+
+NET USE {devicename | *} [password | *] /HOME
+
+NET USE [/PERSISTENT:{YES | NO}]
 .
 Language=Polish
-NET USE ...
+NET USE
+[devicename | *] [\\computername\sharename[\volume] [password | *]]
+        [/USER:[domainname\]username]
+        [/USER:[dotted domain name\]username]
+        [/USER:[username@dotted domain name]
+        [/SMARTCARD]
+        [/SAVECRED]
+        [/REQUIREINTEGRITY]
+        [/REQUIREPRIVACY]
+        [/WRITETHROUGH]
+        [/TCPPORT:{0-65535}]
+        [/QUICPORT:{0-65535}]
+        [/RDMAPORT:{0-65535}]
+        [/TRANSPORT:{TCP | QUIC} [/SKIPCERTCHECK]]
+        [/REQUESTCOMPRESSION:{YES | NO}]
+        [/BLOCKNTLM]
+        [/GLOBAL]
+        [[/DELETE] [/GLOBAL]]]
+
+NET USE {devicename | *} [password | *] /HOME
+
+NET USE [/PERSISTENT:{YES | NO}]
 .
 Language=Romanian
-NET USE ...
+NET USE
+[devicename | *] [\\computername\sharename[\volume] [password | *]]
+        [/USER:[domainname\]username]
+        [/USER:[dotted domain name\]username]
+        [/USER:[username@dotted domain name]
+        [/SMARTCARD]
+        [/SAVECRED]
+        [/REQUIREINTEGRITY]
+        [/REQUIREPRIVACY]
+        [/WRITETHROUGH]
+        [/TCPPORT:{0-65535}]
+        [/QUICPORT:{0-65535}]
+        [/RDMAPORT:{0-65535}]
+        [/TRANSPORT:{TCP | QUIC} [/SKIPCERTCHECK]]
+        [/REQUESTCOMPRESSION:{YES | NO}]
+        [/BLOCKNTLM]
+        [/GLOBAL]
+        [[/DELETE] [/GLOBAL]]]
+
+NET USE {devicename | *} [password | *] /HOME
+
+NET USE [/PERSISTENT:{YES | NO}]
 .
 Language=Russian
-NET USE ...
+NET USE
+[devicename | *] [\\computername\sharename[\volume] [password | *]]
+        [/USER:[domainname\]username]
+        [/USER:[dotted domain name\]username]
+        [/USER:[username@dotted domain name]
+        [/SMARTCARD]
+        [/SAVECRED]
+        [/REQUIREINTEGRITY]
+        [/REQUIREPRIVACY]
+        [/WRITETHROUGH]
+        [/TCPPORT:{0-65535}]
+        [/QUICPORT:{0-65535}]
+        [/RDMAPORT:{0-65535}]
+        [/TRANSPORT:{TCP | QUIC} [/SKIPCERTCHECK]]
+        [/REQUESTCOMPRESSION:{YES | NO}]
+        [/BLOCKNTLM]
+        [/GLOBAL]
+        [[/DELETE] [/GLOBAL]]]
+
+NET USE {devicename | *} [password | *] /HOME
+
+NET USE [/PERSISTENT:{YES | NO}]
 .
 Language=Spanish
-NET USE ...
+NET USE
+[devicename | *] [\\computername\sharename[\volume] [password | *]]
+        [/USER:[domainname\]username]
+        [/USER:[dotted domain name\]username]
+        [/USER:[username@dotted domain name]
+        [/SMARTCARD]
+        [/SAVECRED]
+        [/REQUIREINTEGRITY]
+        [/REQUIREPRIVACY]
+        [/WRITETHROUGH]
+        [/TCPPORT:{0-65535}]
+        [/QUICPORT:{0-65535}]
+        [/RDMAPORT:{0-65535}]
+        [/TRANSPORT:{TCP | QUIC} [/SKIPCERTCHECK]]
+        [/REQUESTCOMPRESSION:{YES | NO}]
+        [/BLOCKNTLM]
+        [/GLOBAL]
+        [[/DELETE] [/GLOBAL]]]
+
+NET USE {devicename | *} [password | *] /HOME
+
+NET USE [/PERSISTENT:{YES | NO}]
 .
 Language=Turkish
-NET USE ...
+NET USE
+[devicename | *] [\\computername\sharename[\volume] [password | *]]
+        [/USER:[domainname\]username]
+        [/USER:[dotted domain name\]username]
+        [/USER:[username@dotted domain name]
+        [/SMARTCARD]
+        [/SAVECRED]
+        [/REQUIREINTEGRITY]
+        [/REQUIREPRIVACY]
+        [/WRITETHROUGH]
+        [/TCPPORT:{0-65535}]
+        [/QUICPORT:{0-65535}]
+        [/RDMAPORT:{0-65535}]
+        [/TRANSPORT:{TCP | QUIC} [/SKIPCERTCHECK]]
+        [/REQUESTCOMPRESSION:{YES | NO}]
+        [/BLOCKNTLM]
+        [/GLOBAL]
+        [[/DELETE] [/GLOBAL]]]
+
+NET USE {devicename | *} [password | *] /HOME
+
+NET USE [/PERSISTENT:{YES | NO}]
 .
 Language=Chinese
-NET USE ...
+NET USE
+[devicename | *] [\\computername\sharename[\volume] [password | *]]
+        [/USER:[domainname\]username]
+        [/USER:[dotted domain name\]username]
+        [/USER:[username@dotted domain name]
+        [/SMARTCARD]
+        [/SAVECRED]
+        [/REQUIREINTEGRITY]
+        [/REQUIREPRIVACY]
+        [/WRITETHROUGH]
+        [/TCPPORT:{0-65535}]
+        [/QUICPORT:{0-65535}]
+        [/RDMAPORT:{0-65535}]
+        [/TRANSPORT:{TCP | QUIC} [/SKIPCERTCHECK]]
+        [/REQUESTCOMPRESSION:{YES | NO}]
+        [/BLOCKNTLM]
+        [/GLOBAL]
+        [[/DELETE] [/GLOBAL]]]
+
+NET USE {devicename | *} [password | *] /HOME
+
+NET USE [/PERSISTENT:{YES | NO}]
 .
 Language=Taiwanese
-NET USE ...
+NET USE
+[devicename | *] [\\computername\sharename[\volume] [password | *]]
+        [/USER:[domainname\]username]
+        [/USER:[dotted domain name\]username]
+        [/USER:[username@dotted domain name]
+        [/SMARTCARD]
+        [/SAVECRED]
+        [/REQUIREINTEGRITY]
+        [/REQUIREPRIVACY]
+        [/WRITETHROUGH]
+        [/TCPPORT:{0-65535}]
+        [/QUICPORT:{0-65535}]
+        [/RDMAPORT:{0-65535}]
+        [/TRANSPORT:{TCP | QUIC} [/SKIPCERTCHECK]]
+        [/REQUESTCOMPRESSION:{YES | NO}]
+        [/BLOCKNTLM]
+        [/GLOBAL]
+        [[/DELETE] [/GLOBAL]]]
+
+NET USE {devicename | *} [password | *] /HOME
+
+NET USE [/PERSISTENT:{YES | NO}]
 .
 
 

@@ -85,6 +85,11 @@ TestRange(HANDLE Section, HANDLE Process, PCSTR Name)
                         ((ULONG_PTR)Info.lpMaximumApplicationAddress + 1) & ~(ULONG_PTR)0xffff, 0);
     ok(Status == STATUS_INVALID_PARAMETER, "%s: lower bound above user space status 0x%08lx\n", Name, Status);
 
+    Base = NULL;
+    Status = MapInRange(Section, Process, &Base, 0x10000, 0x20000000,
+                        (ULONG_PTR)Info.lpMaximumApplicationAddress + 0x10000);
+    ok(Status == STATUS_INVALID_PARAMETER, "%s: upper bound above user space status 0x%08lx\n", Name, Status);
+
     Base = (PVOID)0x20000000;
     Status = MapInRange(Section, Process, &Base, 0x10000, 0x20000000, 0x2fffffff);
     ok(Status == STATUS_INVALID_PARAMETER, "%s: fixed base with a range status 0x%08lx\n", Name, Status);
@@ -103,6 +108,7 @@ TestNearNtdll(HANDLE Process)
     PFN_MAP_VIEW_OF_FILE3 pMapViewOfFile3;
     MEM_ADDRESS_REQUIREMENTS Requirements;
     MEM_EXTENDED_PARAMETER Parameter;
+    SYSTEM_INFO SystemInfo;
     ULONG_PTR Pivot, Lowest, Highest;
     HANDLE Mapping;
     PBYTE Local, Remote;
@@ -120,6 +126,10 @@ TestNearNtdll(HANDLE Process)
     Pivot = (ULONG_PTR)GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "NtMapViewOfSection");
     Lowest = (Pivot - 0x7fff0000 + 0xffff) & ~(ULONG_PTR)0xffff;
     Highest = ((Pivot + 0x7fff0000) & ~(ULONG_PTR)0xffff) - 1;
+    /* An upper bound past user space is invalid: clamp it as Firefox does when ntdll loads high */
+    GetSystemInfo(&SystemInfo);
+    if (Highest > (ULONG_PTR)SystemInfo.lpMaximumApplicationAddress)
+        Highest = (ULONG_PTR)SystemInfo.lpMaximumApplicationAddress;
 
     Mapping = CreateFileMappingW(INVALID_HANDLE_VALUE, NULL, PAGE_EXECUTE_READWRITE | SEC_RESERVE, 0, 0x10000, NULL);
     ok(Mapping != NULL, "CreateFileMappingW failed: %lu\n", GetLastError());

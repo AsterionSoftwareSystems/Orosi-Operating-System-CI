@@ -40,15 +40,17 @@
 #define ectGREENO           7
 #define ectSAVEEDGESMASK    0x80000000
 
-#if defined(CARDSTYLE_DEFAULT)
-#   define CARD_WIDTH       72  // The original Microsoft cards are 71px wide, but ours are taken from http://united3dartists.com
-#   define CARD_HEIGHT      112
-#elif defined(CARDSTYLE_BAVARIAN)
-#   define CARD_WIDTH       110
-#   define CARD_HEIGHT      198
-#else
-#   error No or unsupported cardstyle defined
-#endif
+/* Card set geometry. The set (deck art x suits) is chosen at cdtInit; see cards.rc for the ID bases. */
+#define CARDSET_FRENCH_WIDTH     72  /* The original Microsoft cards are 71px wide */
+#define CARDSET_FRENCH_HEIGHT    112
+#define CARDSET_BAVARIAN_WIDTH   110
+#define CARDSET_BAVARIAN_HEIGHT  198
+#define CARDSET_BAVARIAN_BASE    100 /* resource ID offset of the Bavarian suits */
+#define CARDSET_CLASSIC_BASE     200 /* resource ID offset of the classic renewed deck */
+
+extern INT g_CardWidth, g_CardHeight;
+#define CARD_WIDTH  g_CardWidth
+#define CARD_HEIGHT g_CardHeight
 
 #define ISREDCARD(x)    (x >= 13 && x <= 39)
 

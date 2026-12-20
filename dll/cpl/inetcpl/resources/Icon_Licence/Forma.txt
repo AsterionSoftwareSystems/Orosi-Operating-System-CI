@@ -8,6 +8,7 @@ provenance = "Orosi original (Leeway Open Software)"
 See media/graphics/orosi-forma/LICENSE-FORMA.md, with COMPAT-GPL.md and
 TRADEMARK-OROSI.md next to it.
 
+../inetcpl.ico (dll/cpl/inetcpl/inetcpl.ico: ICO_MAIN, ICO_INTERNET)
 certificates.ico
 history.ico
 home.ico

@@ -6079,7 +6079,10 @@ TREEVIEW_WindowProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 	return TREEVIEW_HScroll(infoPtr, wParam);
 
     case WM_KEYDOWN:
+#ifndef __REACTOS__
+    /* Windows leaves Alt+key to DefWindowProc (Alt+F4 closes the frame, Alt+Space opens its system menu) */
     case WM_SYSKEYDOWN:
+#endif
 	return TREEVIEW_KeyDown(infoPtr, wParam);
 
     case WM_KILLFOCUS:
@@ -6109,6 +6112,12 @@ TREEVIEW_WindowProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 
     case WM_NOTIFY:
 	return TREEVIEW_Notify(infoPtr, wParam, lParam);
+
+    /* the label edit asks its parent for colors: the host answers, as for its other edits (dark mode) */
+    case WM_CTLCOLOREDIT:
+        if (infoPtr->hwndEdit && (HWND)lParam == infoPtr->hwndEdit)
+            return SendMessageW(infoPtr->hwndNotify, uMsg, wParam, lParam);
+        goto def;
 
     case WM_NOTIFYFORMAT:
 	return TREEVIEW_NotifyFormat(infoPtr, (HWND)wParam, (UINT)lParam);

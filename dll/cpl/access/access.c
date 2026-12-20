@@ -64,10 +64,19 @@ ReadSettings(PGLOBAL_DATA pGlobalData)
 
     /* Get high contrast information */
     pGlobalData->highContrast.cbSize = sizeof(HIGHCONTRAST);
-    SystemParametersInfo(SPI_GETHIGHCONTRAST,
-                         sizeof(HIGHCONTRAST),
-                         &pGlobalData->highContrast,
-                         0);
+    pGlobalData->highContrast.lpszDefaultScheme = NULL;
+    if (SystemParametersInfo(SPI_GETHIGHCONTRAST,
+                             sizeof(HIGHCONTRAST),
+                             &pGlobalData->highContrast,
+                             0) &&
+        pGlobalData->highContrast.lpszDefaultScheme)
+    {
+        /* The returned copy fits only the current name; keep it in our own buffer */
+        lstrcpynW(pGlobalData->szHighContrastScheme, pGlobalData->highContrast.lpszDefaultScheme,
+                  ARRAYSIZE(pGlobalData->szHighContrastScheme));
+        LocalFree(pGlobalData->highContrast.lpszDefaultScheme);
+    }
+    pGlobalData->highContrast.lpszDefaultScheme = pGlobalData->szHighContrastScheme;
 
     SystemParametersInfo(SPI_GETCARETWIDTH,
                          0,
@@ -285,10 +294,8 @@ CPlApplet(HWND hwndCPl,
 BOOL WINAPI
 DllMain(HINSTANCE hinstDLL,
         DWORD dwReason,
-        LPVOID lpvReserved)
+        [[maybe_unused]] LPVOID lpvReserved)
 {
-    UNREFERENCED_PARAMETER(lpvReserved);
-
     switch (dwReason)
     {
         case DLL_PROCESS_ATTACH:

@@ -1,0 +1,28 @@
+/*
+ * PROJECT:     Orosi authenticatefam_securefp_ui.dll resources
+ * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
+ * PURPOSE:     Orosi Forma resources for authenticatefam_securefp_ui.dll
+ * COPYRIGHT:   Copyright 2026 Leeway Open Software
+ */
+
+#include <windef.h>
+#include <winuser.h>
+
+#include "resource.h"
+
+#define REACTOS_VERSION_DLL
+#define REACTOS_STR_FILE_DESCRIPTION  "Authenticatefam_securefp_ui Resources"
+#define REACTOS_STR_INTERNAL_NAME     "authenticatefam_securefp_ui"
+#define REACTOS_STR_ORIGINAL_FILENAME "authenticatefam_securefp_ui.dll"
+#include <reactos/version.rc>
+
+LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US
+
+IDB_3017 BITMAP "res/3017.bmp"
+IDB_3018 BITMAP "res/3018.bmp"
+IDB_3019 BITMAP "res/3019.bmp"
+IDB_30994 BITMAP "res/30994.bmp"
+IDB_30996 BITMAP "res/30996.bmp"
+IDPNG_3006 PNG "res/3006.png"
+IDPNG_3007 PNG "res/3007.png"
+IDPNG_3008 PNG "res/3008.png"

@@ -43,6 +43,11 @@ void engine_unlock(void);
 HRESULT engine_task_registered(const WCHAR *path, const WCHAR *registrant);
 HRESULT engine_check_task_access(const WCHAR *path);
 void engine_task_deleted(const WCHAR *path);
+HRESULT engine_task_renamed(const WCHAR *old_path, const WCHAR *new_path);
+HRESULT engine_check_no_password(const WCHAR *xml);
+BOOL engine_caller_is_admin(void);
+HRESULT engine_store_credentials(const WCHAR *path, const WCHAR *xml, const WCHAR *user, const WCHAR *password);
+void engine_delete_credentials(const WCHAR *path);
 HRESULT engine_run(const WCHAR *path, DWORD n_args, const WCHAR **args, DWORD flags, DWORD session_id,
                    const WCHAR *user, GUID *guid);
 HRESULT engine_stop_task(const WCHAR *path);
@@ -54,5 +59,17 @@ HRESULT engine_missed_runs(const WCHAR *path, DWORD *runs);
 DWORD engine_task_state(const WCHAR *path, BOOL enabled);
 HRESULT engine_runtimes(const WCHAR *path, const SYSTEMTIME *start, const SYSTEMTIME *end, DWORD n_requested,
                         DWORD *n_runtimes, SYSTEMTIME **runtimes);
+
+/* TRUE when the RPC caller is a local administrator or LocalSystem. */
+BOOL schedsvc_caller_is_admin(void);
+
+void events_start(void);
+void events_stop(void);
+void event_task_registered(const WCHAR *path, const WCHAR *user, BOOL updated);
+void event_task_deleted(const WCHAR *path, const WCHAR *user);
+void event_task_triggered(const WCHAR *path, const GUID *instance, BOOL by_user, HANDLE token);
+void event_task_started(const WCHAR *path, const GUID *instance, HANDLE token, BOOL completed);
+void event_action_started(const WCHAR *path, const GUID *instance, const WCHAR *image, DWORD pid);
+void event_action_completed(const WCHAR *path, const GUID *instance, const WCHAR *image, DWORD result);
 
 #endif /* __WINE_SCHEDSVC_PRIVATE_H__ */

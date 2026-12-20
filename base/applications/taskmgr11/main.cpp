@@ -592,7 +592,7 @@ void App_UpdateNow(void)
 
 void App_ApplyTheme(void)
 {
-    BOOL dark = DwmSettingsReadColorScheme() == DWM_COLOR_SCHEME_DARK;
+    BOOL dark = DwmSettingsReadAppsColorScheme() == DWM_COLOR_SCHEME_DARK;
     Theme_Apply(dark, g_app.dpi);
 
     if (s_search)

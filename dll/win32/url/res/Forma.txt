@@ -9,3 +9,8 @@ See media/graphics/orosi-forma/LICENSE-FORMA.md, with COMPAT-GPL.md and
 TRADEMARK-OROSI.md next to it.
 
 102.ico
+103.ico
+104.ico
+105.ico
+106.ico
+107.ico

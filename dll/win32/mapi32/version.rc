@@ -96,3 +96,12 @@
 #ifdef LANGUAGE_ZH_CN
     #include "lang/Zh.rc"
 #endif
+
+/* Orosi Forma lote 5 */
+LANGUAGE 0x09, 0x01 /* en-US */
+
+128 BITMAP "res/128.bmp"
+223 BITMAP "res/223.bmp"
+268 BITMAP "res/268.bmp"
+269 BITMAP "res/269.bmp"
+800 BITMAP "res/800.bmp"

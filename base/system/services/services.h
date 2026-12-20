@@ -320,6 +320,7 @@ DWORD ScmQueryServiceLockStatusA(OUT LPQUERY_SERVICE_LOCK_STATUSA lpLockStatus,
 VOID ScmStartRpcServer(VOID);
 VOID ScmInitServiceNotify(VOID);
 VOID ScmNotifyServiceStatus(PSERVICE lpService);
+VOID ScmNotifyManagers(LPCWSTR lpServiceName, DWORD dwTriggered);
 extern CRITICAL_SECTION ScmStatusChangeLock;
 extern CONDITION_VARIABLE ScmStatusChanged;
 DWORD ScmReadFailureActions(HKEY hServiceKey,
@@ -343,6 +344,10 @@ ScmAccessCheckCaller(
     _Out_ PDWORD pdwGrantedAccess);
 
 BOOL
+ScmCallerHasPrivilege(
+    _In_ ULONG Privilege);
+
+BOOL
 ScmIsCallerLocalSystem(VOID);
 
 BOOL
@@ -361,6 +366,7 @@ VOID ScmLogEvent(DWORD dwEventId,
                  WORD wType,
                  WORD wStrings,
                  LPCWSTR *lpStrings);
+VOID ScmLogKernelGeneral(DWORD dwEventId);
 VOID ScmWaitForLsa(VOID);
 
 #endif /* _SERVICES_H */

@@ -1252,6 +1252,73 @@ static VARTYPE to_vartype( CIMTYPE type )
     return 0;
 }
 
+#ifdef __REACTOS__
+/* Embedded objects (method out-parameters such as BcdStore.OpenStore's Store)
+ * come back from wbemprox as IWbemClassObject; scripts need SWbemObjects. */
+static HRESULT wrap_embedded_object( struct services *services, IUnknown *unk, IDispatch **ret )
+{
+    IWbemClassObject *wbem_object;
+    ISWbemObject *sobj;
+    HRESULT hr;
+
+    *ret = NULL;
+    if (!unk) return S_OK;
+    if (FAILED(hr = IUnknown_QueryInterface( unk, &IID_IWbemClassObject, (void **)&wbem_object ))) return hr;
+    hr = SWbemObject_create( services, wbem_object, &sobj );
+    IWbemClassObject_Release( wbem_object );
+    if (SUCCEEDED(hr)) *ret = (IDispatch *)sobj;
+    return hr;
+}
+
+static HRESULT wrap_embedded_objects( struct services *services, VARIANT *var )
+{
+    IDispatch *disp;
+    HRESULT hr;
+
+    if (V_VT( var ) == VT_UNKNOWN)
+    {
+        hr = wrap_embedded_object( services, V_UNKNOWN( var ), &disp );
+        if (FAILED(hr)) return hr;
+        VariantClear( var );
+        V_VT( var ) = VT_DISPATCH;
+        V_DISPATCH( var ) = disp;
+        return S_OK;
+    }
+    if (V_VT( var ) == (VT_ARRAY | VT_UNKNOWN))
+    {
+        SAFEARRAY *src = V_ARRAY( var ), *dst;
+        LONG lower, upper, i;
+        IUnknown *unk;
+        VARIANT item;
+
+        if (FAILED(hr = SafeArrayGetLBound( src, 1, &lower ))) return hr;
+        if (FAILED(hr = SafeArrayGetUBound( src, 1, &upper ))) return hr;
+        if (!(dst = SafeArrayCreateVector( VT_VARIANT, lower, upper - lower + 1 ))) return E_OUTOFMEMORY;
+        for (i = lower; i <= upper; i++)
+        {
+            if (FAILED(hr = SafeArrayGetElement( src, &i, &unk ))) break;
+            hr = wrap_embedded_object( services, unk, &disp );
+            if (unk) IUnknown_Release( unk );
+            if (FAILED(hr)) break;
+            V_VT( &item ) = VT_DISPATCH;
+            V_DISPATCH( &item ) = disp;
+            hr = SafeArrayPutElement( dst, &i, &item );
+            VariantClear( &item );
+            if (FAILED(hr)) break;
+        }
+        if (FAILED(hr))
+        {
+            SafeArrayDestroy( dst );
+            return hr;
+        }
+        VariantClear( var );
+        V_VT( var ) = VT_ARRAY | VT_VARIANT;
+        V_ARRAY( var ) = dst;
+    }
+    return S_OK;
+}
+#endif
+
 static HRESULT WINAPI object_Invoke(
     ISWbemObject *iface,
     DISPID member,
@@ -1293,7 +1360,13 @@ static HRESULT WINAPI object_Invoke(
         flags == DISPATCH_PROPERTYGET)
     {
         memset( params, 0, sizeof(*params) );
+#ifdef __REACTOS__
+        hr = IWbemClassObject_Get( object->object, name, 0, result, NULL, NULL );
+        if (SUCCEEDED(hr)) hr = wrap_embedded_objects( object->services, result );
+        return hr;
+#else
         return IWbemClassObject_Get( object->object, name, 0, result, NULL, NULL );
+#endif
     }
     else if (flags == DISPATCH_PROPERTYPUT)
     {

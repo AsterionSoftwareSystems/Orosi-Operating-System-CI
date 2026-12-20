@@ -24,6 +24,11 @@
 #include <windef.h>
 #include "resource.h"
 
+IDI_WSCRIPT ICON "res/1.ico"
+IDI_SCRIPT_DOC_100 ICON "res/100.ico"
+IDI_SCRIPT_DOC_101 ICON "res/101.ico"
+IDI_SCRIPT_DOC_102 ICON "res/102.ico"
+
 #pragma makedep po
 
 LANGUAGE LANG_ENGLISH, SUBLANG_DEFAULT

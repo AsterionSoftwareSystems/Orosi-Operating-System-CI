@@ -4105,6 +4105,7 @@ QSI_DEF(SystemBootEnvironmentInformation)
     }
 
     RtlZeroMemory(&Info, sizeof(Info));
+    Info.BootIdentifier = ExpBootIdentifier;
     Info.FirmwareType = ExpFirmwareType;
     *ReqSize = min(Size, sizeof(Info));
     RtlCopyMemory(Buffer, &Info, *ReqSize);

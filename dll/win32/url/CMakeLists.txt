@@ -7,7 +7,12 @@ list(APPEND SOURCE
     ${CMAKE_CURRENT_BINARY_DIR}/url.def)
 
 list(APPEND url_rc_deps
-    ${CMAKE_CURRENT_SOURCE_DIR}/res/102.ico)
+    ${CMAKE_CURRENT_SOURCE_DIR}/res/102.ico
+    ${CMAKE_CURRENT_SOURCE_DIR}/res/103.ico
+    ${CMAKE_CURRENT_SOURCE_DIR}/res/104.ico
+    ${CMAKE_CURRENT_SOURCE_DIR}/res/105.ico
+    ${CMAKE_CURRENT_SOURCE_DIR}/res/106.ico
+    ${CMAKE_CURRENT_SOURCE_DIR}/res/107.ico)
 
 set_source_files_properties(url.rc PROPERTIES OBJECT_DEPENDS "${url_rc_deps}")
 

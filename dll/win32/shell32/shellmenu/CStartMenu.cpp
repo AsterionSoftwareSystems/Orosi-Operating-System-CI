@@ -447,8 +447,15 @@ public:
         m_pDeskBar = pDeskBar;
     }
 
+    CShellMenuCallback() :
+        m_hwndTray(NULL),
+        m_pidlPrograms(NULL)
+    {
+    }
+
     ~CShellMenuCallback()
     {
+        ILFree(m_pidlPrograms);
     }
 
     HRESULT _SetProgramsFolder(IShellFolder * psf, LPITEMIDLIST pidl)
@@ -603,10 +610,11 @@ RSHELL_CStartMenu_CreateInstance(REFIID riid, void **ppv)
     CComPtr<IDeskBar> pDeskBar;
 
     HRESULT hr;
-    IShellFolder * psf;
+    CComPtr<IShellFolder> psf;
 
-    LPITEMIDLIST pidlProgramsAbsolute;
-    LPITEMIDLIST pidlPrograms;
+    /* Freed on every return path; pidlPrograms is detached once the callback owns it */
+    CComHeapPtr<ITEMIDLIST> pidlProgramsAbsolute;
+    CComHeapPtr<ITEMIDLIST> pidlPrograms;
     CComPtr<IShellFolder> psfPrograms;
 
     hr = CMenuBand_CreateInstance(IID_PPV_ARG(IShellMenu, &pShellMenu));
@@ -626,7 +634,7 @@ RSHELL_CStartMenu_CreateInstance(REFIID riid, void **ppv)
     if (FAILED_UNEXPECTEDLY(hr))
         return hr;
 
-    pCallback->AddRef(); // CreateInstance returns object with 0 ref count */
+    CComPtr<IShellMenuCallback> pCallbackRef(pCallback);
     pCallback->Initialize(pShellMenu, pBandSite, pDeskBar);
 
     hr = pShellMenu->Initialize(pCallback, IDM_STARTMENUROOT, 0, SMINIT_TOPLEVEL | SMINIT_VERTICAL);
@@ -662,7 +670,7 @@ RSHELL_CStartMenu_CreateInstance(REFIID riid, void **ppv)
             return hr;
 
         StrRetToBuf(&str, pcidlPrograms, szDisplayName, _countof(szDisplayName));
-        ILFree(pidlProgramsAbsolute);
+        pidlProgramsAbsolute.Free();
 
         /* We got the display name from the fs folder and we parse it with the merged folder here */
         hr = psf->ParseDisplayName(NULL, NULL, szDisplayName, NULL, &pidlPrograms, NULL);
@@ -674,7 +682,7 @@ RSHELL_CStartMenu_CreateInstance(REFIID riid, void **ppv)
     if (FAILED_UNEXPECTEDLY(hr))
         return hr;
 
-    hr = pCallback->_SetProgramsFolder(psfPrograms, pidlPrograms);
+    hr = pCallback->_SetProgramsFolder(psfPrograms, pidlPrograms.Detach());
     if (FAILED_UNEXPECTEDLY(hr))
         return hr;
 

@@ -16,3 +16,4 @@ down.ico
 hwprofile.ico
 license.ico
 up.ico
+orosi-wordmark.bmp (from Graficos por componente/shell32, General page logo)

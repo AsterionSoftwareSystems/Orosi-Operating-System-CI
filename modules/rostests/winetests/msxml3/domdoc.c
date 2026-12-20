@@ -18446,6 +18446,170 @@ static void test_implied_attribute_namespace_order(void)
 }
 #endif
 
+static void test_load_filestream_props(void)
+{
+    static const char xml[] = "\xef\xbb\xbf<?xml version=\"1.0\"?>\r\n<MMC_ConsoleFile ConsoleVersion=\"3.0\"><A/></MMC_ConsoleFile>\r\n";
+    static const char *names[] = { "plain", "props" };
+    WCHAR path[MAX_PATH], dir[MAX_PATH];
+    IXMLDOMParseError *error;
+    IXMLDOMDocument2 *doc;
+    VARIANT_BOOL loaded;
+    IStream *stream;
+    IXMLDOMNode *node;
+    DWORD written;
+    HANDLE file;
+    VARIANT v;
+    HRESULT hr;
+    LONG code;
+    int i;
+
+    GetTempPathW(MAX_PATH, dir);
+    GetTempFileNameW(dir, L"mdl", 0, path);
+    file = CreateFileW(path, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    ok(file != INVALID_HANDLE_VALUE, "create file failed\n");
+    WriteFile(file, xml, sizeof(xml) - 1, &written, NULL);
+    CloseHandle(file);
+
+    for (i = 0; i < 2; i++)
+    {
+        hr = CoCreateInstance(&CLSID_DOMDocument60, NULL, CLSCTX_INPROC_SERVER, &IID_IXMLDOMDocument2, (void **)&doc);
+        if (hr != S_OK)
+        {
+            win_skip("DOMDocument60 not available\n");
+            break;
+        }
+        IXMLDOMDocument2_put_async(doc, VARIANT_FALSE);
+        if (i)
+        {
+            BSTR b;
+            IXMLDOMDocument2_put_preserveWhiteSpace(doc, VARIANT_TRUE);
+            IXMLDOMDocument2_put_resolveExternals(doc, VARIANT_FALSE);
+            IXMLDOMDocument2_put_validateOnParse(doc, VARIANT_FALSE);
+            V_VT(&v) = VT_BOOL;
+            V_BOOL(&v) = VARIANT_TRUE;
+            b = SysAllocString(L"ProhibitDTD");
+            hr = IXMLDOMDocument2_setProperty(doc, b, v);
+            ok(hr == S_OK, "setProperty hr %#lx\n", hr);
+            SysFreeString(b);
+            V_VT(&v) = VT_I4;
+            V_I4(&v) = 128;
+            b = SysAllocString(L"MaxElementDepth");
+            hr = IXMLDOMDocument2_setProperty(doc, b, v);
+            ok(hr == S_OK, "setProperty hr %#lx\n", hr);
+            SysFreeString(b);
+        }
+
+        hr = SHCreateStreamOnFileEx(path, STGM_READ | STGM_SHARE_DENY_WRITE, 0, FALSE, NULL, &stream);
+        ok(hr == S_OK, "SHCreateStreamOnFileEx hr %#lx\n", hr);
+        V_VT(&v) = VT_UNKNOWN;
+        V_UNKNOWN(&v) = (IUnknown *)stream;
+        loaded = VARIANT_TRUE;
+        hr = IXMLDOMDocument2_load(doc, v, &loaded);
+        code = 0x1234;
+        if (SUCCEEDED(IXMLDOMDocument2_get_parseError(doc, &error)) && error)
+        {
+            IXMLDOMParseError_get_errorCode(error, &code);
+            IXMLDOMParseError_Release(error);
+        }
+        ok(hr == S_OK && loaded == VARIANT_TRUE, "%s: load(file IStream) hr %#lx ok %d parseError %#lx\n",
+                names[i], hr, loaded, code);
+        node = NULL;
+        if (hr == S_OK)
+        {
+            BSTR q = SysAllocString(L"/MMC_ConsoleFile");
+            hr = IXMLDOMDocument2_selectSingleNode(doc, q, &node);
+            SysFreeString(q);
+            ok(hr == S_OK && node, "%s: selectSingleNode hr %#lx\n", names[i], hr);
+            if (node) IXMLDOMNode_Release(node);
+        }
+        IStream_Release(stream);
+        IXMLDOMDocument2_Release(doc);
+    }
+    DeleteFileW(path);
+}
+
+static void test_load_system_msc(void)
+{
+    static const WCHAR *files[] = { L"services.msc", L"eventvwr.msc", L"compmgmt.msc", L"devmgmt.msc", L"perfmon.msc" };
+    int i;
+
+    for (i = 0; i < ARRAY_SIZE(files); i++)
+    {
+        WCHAR path[MAX_PATH];
+        IXMLDOMParseError *error;
+        IXMLDOMDocument2 *doc;
+        VARIANT_BOOL by_stream, by_path;
+        HRESULT hr_stream, hr_path;
+        BYTE head[4] = { 0 };
+        DWORD size, got = 0;
+        IStream *stream;
+        HANDLE file;
+        VARIANT v;
+        LONG code = 0x1234;
+        int combo;
+        HRESULT hr;
+
+        GetSystemDirectoryW(path, MAX_PATH);
+        lstrcatW(path, L"\\");
+        lstrcatW(path, files[i]);
+        file = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
+        if (file == INVALID_HANDLE_VALUE) continue;
+        size = GetFileSize(file, NULL);
+        ReadFile(file, head, 4, &got, NULL);
+        CloseHandle(file);
+
+        for (combo = 0; combo < 6; combo++)
+        {
+        BSTR pn;
+        hr = CoCreateInstance(&CLSID_DOMDocument60, NULL, CLSCTX_INPROC_SERVER, &IID_IXMLDOMDocument2, (void **)&doc);
+        if (hr != S_OK) return;
+        IXMLDOMDocument2_put_async(doc, VARIANT_FALSE);
+        if (combo == 1 || combo == 5) IXMLDOMDocument2_put_preserveWhiteSpace(doc, VARIANT_TRUE);
+        if (combo == 5) { IXMLDOMDocument2_put_resolveExternals(doc, VARIANT_FALSE); IXMLDOMDocument2_put_validateOnParse(doc, VARIANT_FALSE); }
+        if (combo == 2 || combo == 5)
+        {
+            V_VT(&v) = VT_BOOL; V_BOOL(&v) = VARIANT_TRUE;
+            pn = SysAllocString(L"ProhibitDTD"); IXMLDOMDocument2_setProperty(doc, pn, v); SysFreeString(pn);
+        }
+        if (combo == 3 || combo == 5)
+        {
+            V_VT(&v) = VT_I4; V_I4(&v) = 128;
+            pn = SysAllocString(L"MaxElementDepth"); IXMLDOMDocument2_setProperty(doc, pn, v); SysFreeString(pn);
+        }
+        hr = SHCreateStreamOnFileEx(path, STGM_READ | STGM_SHARE_DENY_WRITE, 0, FALSE, NULL, &stream);
+        ok(hr == S_OK, "SHCreateStreamOnFileEx %s hr %#lx\n", wine_dbgstr_w(path), hr);
+        V_VT(&v) = VT_UNKNOWN;
+        V_UNKNOWN(&v) = (IUnknown *)stream;
+        by_stream = VARIANT_TRUE;
+        hr_stream = IXMLDOMDocument2_load(doc, v, &by_stream);
+        if (SUCCEEDED(IXMLDOMDocument2_get_parseError(doc, &error)) && error)
+        {
+            IXMLDOMParseError_get_errorCode(error, &code);
+            IXMLDOMParseError_Release(error);
+        }
+        IStream_Release(stream);
+        IXMLDOMDocument2_Release(doc);
+        ok(hr_stream == S_OK && by_stream == VARIANT_TRUE, "MSC %s combo %d size %lu head %02x%02x%02x%02x: stream hr %#lx ok %d parseError %#lx\n",
+                wine_dbgstr_w(files[i]), combo, size, head[0], head[1], head[2], head[3], hr_stream, by_stream, code);
+        }
+
+        hr = CoCreateInstance(&CLSID_DOMDocument60, NULL, CLSCTX_INPROC_SERVER, &IID_IXMLDOMDocument2, (void **)&doc);
+        if (hr != S_OK) return;
+        IXMLDOMDocument2_put_async(doc, VARIANT_FALSE);
+        V_VT(&v) = VT_BSTR;
+        V_BSTR(&v) = SysAllocString(path);
+        by_path = VARIANT_TRUE;
+        hr_path = IXMLDOMDocument2_load(doc, v, &by_path);
+        VariantClear(&v);
+        IXMLDOMDocument2_Release(doc);
+
+        ok(hr_stream == S_OK && by_stream == VARIANT_TRUE && by_path == VARIANT_TRUE,
+                "MSC %s size %lu head %02x%02x%02x%02x: stream hr %#lx ok %d parseError %#lx; path hr %#lx ok %d\n",
+                wine_dbgstr_w(files[i]), size, head[0], head[1], head[2], head[3],
+                hr_stream, by_stream, code, hr_path, by_path);
+    }
+}
+
 START_TEST(domdoc)
 {
     HRESULT hr;
@@ -18470,6 +18634,8 @@ START_TEST(domdoc)
 #endif
     test_domdoc();
     test_persiststream();
+    test_load_filestream_props();
+    test_load_system_msc();
     test_domnode();
     test_refs();
     test_create();

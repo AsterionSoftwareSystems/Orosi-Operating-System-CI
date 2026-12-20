@@ -786,8 +786,13 @@ class CDrivesFolderEnum :
                     &FOLDERID_Pictures,
                     &FOLDERID_Videos,
                 };
-                for (UINT i = 0; i < _countof(folderIds); ++i)
-                    AddKnownFolder(hwndOwner, folder, *folderIds[i]);
+                /* The navigation pane already lists these folders at its top (Quick access), so
+                 * This PC there shows only the drives, as on Windows 11 */
+                if (!(dwFlags & SHCONTF_NAVIGATION_ENUM))
+                {
+                    for (UINT i = 0; i < _countof(folderIds); ++i)
+                        AddKnownFolder(hwndOwner, folder, *folderIds[i]);
+                }
 
             for (UINT i = 0; i < folder->GetDelegateCount(); ++i)
             {
@@ -2124,7 +2129,8 @@ HRESULT WINAPI CDrivesFolder::CallBack(IShellFolder *psf, HWND hwndOwner, IDataO
         if (uMsg == DFM_INVOKECOMMAND && wParam == IDC_PROPERTIES)
         {
             // "System" properties
-            return SHELL_ExecuteControlPanelCPL(hwndOwner, L"sysdm.cpl") ? S_OK : E_FAIL;
+            return (UINT_PTR)ShellExecuteW(hwndOwner, NULL, L"control.exe", L"/name Microsoft.System", NULL, SW_SHOWNORMAL) > 32 ?
+                   S_OK : E_FAIL;
         }
         else if (uMsg == DFM_MERGECONTEXTMENU) // TODO: DFM_MERGECONTEXTMENU_BOTTOM
         {

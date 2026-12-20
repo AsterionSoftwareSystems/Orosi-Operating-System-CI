@@ -15,7 +15,7 @@ static const PageInfo Pages[] =
     { PageId::Devices, IDS_PAGE_DEVICES, L"bluetooth_20_regular", PageId::None, BuildDevices, L"devices;connecteddevices" },
     { PageId::Network, IDS_PAGE_NETWORK, L"wifi_1_20_regular", PageId::None, BuildNetwork, L"network;network-status;network-advancedsharing" },
     { PageId::Personalization, IDS_PAGE_PERSONALIZE, L"paint_brush_20_regular", PageId::None, BuildPersonalization,
-      L"personalization;themes" },
+      L"personalization" },
     { PageId::Apps, IDS_PAGE_APPS, L"apps_20_regular", PageId::None, BuildApps, L"apps" },
     { PageId::Accounts, IDS_PAGE_ACCOUNTS, L"person_20_regular", PageId::None, BuildAccounts, L"accounts;yourinfo" },
     { PageId::Time, IDS_PAGE_TIME, L"globe_clock_20_regular", PageId::None, BuildTime, L"time-language" },
@@ -24,6 +24,8 @@ static const PageInfo Pages[] =
       L"easeofaccess;accessibility;easeofaccess-keyboard;easeofaccess-mouse;easeofaccess-highcontrast" },
     { PageId::Privacy, IDS_PAGE_PRIVACY, L"shield_20_regular", PageId::None, BuildPrivacy, L"privacy;windowsdefender" },
     { PageId::Legacy, IDS_PAGE_LEGACY, L"settings_20_regular", PageId::None, NULL, NULL },
+    { PageId::OrosiUpdate, IDS_PAGE_OROSIUPDATE, L"arrow_sync_circle_20_regular", PageId::None, BuildOrosiUpdate,
+      L"windowsupdate;orosiupdate" },
     { PageId::Uac, IDS_PAGE_UAC, L"shield_checkmark_20_regular", PageId::Privacy, BuildUac, L"uac;useraccountcontrol" },
     { PageId::Display, IDS_PAGE_DISPLAY, L"desktop_20_regular", PageId::System, BuildDisplay,
       L"display;screenrotation;display-advanced;easeofaccess-display" },
@@ -56,7 +58,11 @@ static const PageInfo Pages[] =
       L"colors;personalization-colors" },
     { PageId::LockScreen, IDS_PAGE_LOCKSCREEN, L"lock_closed_20_regular", PageId::Personalization, BuildLockScreen,
       L"lockscreen;screensaver" },
+    { PageId::Themes, IDS_PAGE_THEMES, L"paint_brush_20_regular", PageId::Personalization, BuildThemes,
+      L"themes;personalization-themes" },
     { PageId::Fonts, IDS_PAGE_FONTS, L"text_font_20_regular", PageId::Personalization, BuildFonts, L"fonts" },
+    { PageId::VisualEffects, IDS_VISUAL_EFFECTS, L"window_apps_20_regular", PageId::Accessibility, BuildVisualEffects,
+      L"easeofaccess-visualeffects" },
     { PageId::InstalledApps, IDS_PAGE_INSTALLED, L"apps_list_20_regular", PageId::Apps, BuildInstalledApps,
       L"appsfeatures;appsfeatures-app" },
     { PageId::DefaultApps, IDS_PAGE_DEFAULT_APPS, L"apps_add_in_20_regular", PageId::Apps, BuildDefaultApps,
@@ -121,6 +127,20 @@ SettingRow &
 PageBuilder::Hero(const std::wstring &title, const std::wstring &detail, LPCWSTR icon)
 {
     return Add(RowKind::Hero, title, detail, icon);
+}
+
+/* The Windows 11 theme preview: the desktop (wallpaper or solid color) with a window in the current mode and accent */
+SettingRow &
+PageBuilder::Preview()
+{
+    Group();
+    return Add(RowKind::Preview, std::wstring());
+}
+
+SettingRow &
+PageBuilder::Tiles(const std::wstring &title, const std::wstring &detail)
+{
+    return Add(RowKind::Tiles, title, detail);
 }
 
 SettingRow &
@@ -319,7 +339,9 @@ BroadcastThread(LPVOID parameter)
 {
     LPWSTR area = (LPWSTR)parameter;
 
-    SendMessageTimeoutW(HWND_BROADCAST, WM_SETTINGCHANGE, 0, (LPARAM)area, SMTO_ABORTIFHUNG, 2000, NULL);
+    /* 15 s so a busy window still receives the change; ABORTIFHUNG so a hung window is
+       skipped instead of stalling the sender. */
+    SendMessageTimeoutW(HWND_BROADCAST, WM_SETTINGCHANGE, 0, (LPARAM)area, SMTO_ABORTIFHUNG, 15000, NULL);
     HeapFree(GetProcessHeap(), 0, area);
     return 0;
 }

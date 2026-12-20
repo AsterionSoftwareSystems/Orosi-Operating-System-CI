@@ -141,7 +141,7 @@ PVOID ExpNlsSectionPointer;
 
 /* CMOS Timer Sanity */
 BOOLEAN ExCmosClockIsSane = TRUE;
-BOOLEAN ExpRealTimeIsUniversal;
+ULONG ExpRealTimeIsUniversal;
 
 /* FUNCTIONS ****************************************************************/
 
@@ -757,6 +757,19 @@ ExpGetSuiteMask(VOID)
     return SuiteMask;
 }
 
+/* Capture the BCD object the boot manager's OS loader booted, if any */
+CODE_SEG("INIT")
+static
+VOID
+ExpCaptureBootIdentifier(VOID)
+{
+    if (KeLoaderBlock->Extension &&
+        KeLoaderBlock->Extension->Size >= RTL_SIZEOF_THROUGH_FIELD(LOADER_PARAMETER_EXTENSION, BootIdentifier))
+    {
+        ExpBootIdentifier = KeLoaderBlock->Extension->BootIdentifier;
+    }
+}
+
 CODE_SEG("INIT")
 BOOLEAN
 NTAPI
@@ -903,6 +916,7 @@ ExInitSystem(VOID)
         case 0:
 
             /* Do Phase 0 */
+            ExpCaptureBootIdentifier();
             return ExpInitSystemPhase0();
 
         case 1:

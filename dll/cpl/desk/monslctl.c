@@ -1251,8 +1251,8 @@ MonitorSelWndProc(IN HWND hwnd,
             if (!(infoPtr->ControlExStyle & MSLM_EX_SELECTONRIGHTCLICK))
                 break;
 
-            /* Fall through */
         }
+        [[fallthrough]];
 
         case WM_LBUTTONDBLCLK:
         case WM_LBUTTONDOWN:
@@ -1283,8 +1283,8 @@ MonitorSelWndProc(IN HWND hwnd,
                                    &pt);
             }
 
-            /* Fall through */
         }
+        [[fallthrough]];
 
         case WM_MBUTTONDOWN:
         {

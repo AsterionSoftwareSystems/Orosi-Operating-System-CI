@@ -19,8 +19,6 @@
 IDI_TASKMANAGER ICON "res/taskmgr.ico"
 IDI_WINDOW ICON "res/window.ico"
 IDI_WINDOWSM ICON "res/windowsm.ico"
-IDB_TRAYMASK BITMAP "res/traymask.bmp"
-IDB_TRAYICON BITMAP "res/trayicon.bmp"
 
 #include <reactos/manifest_exe_highestavailable.rc>
 

@@ -34,9 +34,12 @@ typedef struct _SCMGR_HANDLE
 } SCMGR_HANDLE;
 
 
+struct _NOTIFY_HANDLE;
+
 typedef struct _MANAGER_HANDLE
 {
     SCMGR_HANDLE Handle;
+    struct _NOTIFY_HANDLE *pNotify;
     WCHAR DatabaseName[1];
 } MANAGER_HANDLE, *PMANAGER_HANDLE;
 
@@ -48,6 +51,8 @@ typedef struct _NOTIFY_HANDLE
     HANDLE hEvent;
     DWORD dwNotifyMask;
     PSC_RPC_NOTIFY_PARAMS_LIST pParamsList;
+    LIST_ENTRY ManagerEntry;
+    PMANAGER_HANDLE pManager;
 } NOTIFY_HANDLE, *PNOTIFY_HANDLE;
 
 
@@ -116,6 +121,7 @@ ScmServiceMapping = {SERVICE_READ,
 DWORD g_dwServiceBits = 0;
 
 static CRITICAL_SECTION ScmNotifyLock;
+static LIST_ENTRY ScmManagerNotifyList;
 CRITICAL_SECTION ScmStatusChangeLock;
 CONDITION_VARIABLE ScmStatusChanged;
 
@@ -231,6 +237,7 @@ VOID
 ScmInitServiceNotify(VOID)
 {
     InitializeCriticalSection(&ScmNotifyLock);
+    InitializeListHead(&ScmManagerNotifyList);
     InitializeCriticalSection(&ScmStatusChangeLock);
     InitializeConditionVariable(&ScmStatusChanged);
 }
@@ -265,6 +272,8 @@ ScmReleaseNotify(PNOTIFY_HANDLE pNotify)
     CloseHandle(pNotify->hEvent);
     if (pNotify->pParamsList != NULL)
     {
+        if (pNotify->pParamsList->NotifyParamsArray[0].pStatusChangeParam2->pszServiceNames != NULL)
+            HeapFree(GetProcessHeap(), 0, pNotify->pParamsList->NotifyParamsArray[0].pStatusChangeParam2->pszServiceNames);
         HeapFree(GetProcessHeap(), 0, pNotify->pParamsList->NotifyParamsArray[0].pStatusChangeParam2);
         HeapFree(GetProcessHeap(), 0, pNotify->pParamsList);
     }
@@ -306,6 +315,70 @@ ScmFillNotify(PNOTIFY_HANDLE pNotify,
 
     pNotify->pParamsList = pList;
     SetEvent(pNotify->hEvent);
+}
+
+
+/* Deliver a created/deleted notification for a service to every registered manager handle.
+ * Called by the database code; takes ScmNotifyLock itself. */
+VOID
+ScmNotifyManagers(LPCWSTR lpServiceName,
+                  DWORD dwTriggered)
+{
+    PLIST_ENTRY Entry, Next;
+    PNOTIFY_HANDLE pNotify;
+    PSC_RPC_NOTIFY_PARAMS_LIST pList;
+    PSERVICE_NOTIFY_STATUS_CHANGE_PARAMS_2 pParams;
+    LPWSTR pszNames;
+    SIZE_T cbNames;
+
+    EnterCriticalSection(&ScmNotifyLock);
+
+    for (Entry = ScmManagerNotifyList.Flink; Entry != &ScmManagerNotifyList; Entry = Next)
+    {
+        Next = Entry->Flink;
+        pNotify = CONTAINING_RECORD(Entry, NOTIFY_HANDLE, ManagerEntry);
+
+        if (!(pNotify->dwNotifyMask & dwTriggered))
+            continue;
+
+        /* One extra character for the prefix: "/" marks a created service, "\\" a deleted one. */
+        cbNames = (wcslen(lpServiceName) + 3) * sizeof(WCHAR);
+        pList = HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(SC_RPC_NOTIFY_PARAMS_LIST));
+        pParams = HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(SERVICE_NOTIFY_STATUS_CHANGE_PARAMS_2));
+        pszNames = HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, cbNames);
+        if (pList == NULL || pParams == NULL || pszNames == NULL)
+        {
+            if (pList != NULL)
+                HeapFree(GetProcessHeap(), 0, pList);
+            if (pParams != NULL)
+                HeapFree(GetProcessHeap(), 0, pParams);
+            if (pszNames != NULL)
+                HeapFree(GetProcessHeap(), 0, pszNames);
+        }
+        else
+        {
+            /* The names are a multi-string: one name, double terminated. */
+            pszNames[0] = (dwTriggered == SERVICE_NOTIFY_CREATED) ? L'/' : L'\\';
+            wcscpy(pszNames + 1, lpServiceName);
+            pParams->dwNotifyMask = pNotify->dwNotifyMask;
+            pParams->dwNotificationStatus = ERROR_SUCCESS;
+            pParams->dwNotificationTriggered = dwTriggered;
+            pParams->pszServiceNames = pszNames;
+            pList->cElements = 1;
+            pList->NotifyParamsArray[0].dwInfoLevel = 2;
+            pList->NotifyParamsArray[0].pStatusChangeParam2 = pParams;
+            pNotify->pParamsList = pList;
+        }
+
+        /* A notification is one-shot: detach from the manager handle and wake the waiter. */
+        RemoveEntryList(&pNotify->ManagerEntry);
+        pNotify->pManager->pNotify = NULL;
+        pNotify->pManager = NULL;
+        SetEvent(pNotify->hEvent);
+        ScmReleaseNotify(pNotify);
+    }
+
+    LeaveCriticalSection(&ScmNotifyLock);
 }
 
 
@@ -1165,6 +1238,17 @@ RCloseServiceHandle(
     {
         DPRINT("Found manager handle\n");
 
+        EnterCriticalSection(&ScmNotifyLock);
+        if (hManager->pNotify != NULL)
+        {
+            RemoveEntryList(&hManager->pNotify->ManagerEntry);
+            hManager->pNotify->pManager = NULL;
+            SetEvent(hManager->pNotify->hEvent);
+            ScmReleaseNotify(hManager->pNotify);
+            hManager->pNotify = NULL;
+        }
+        LeaveCriticalSection(&ScmNotifyLock);
+
         /* Make sure we don't access stale memory if someone tries to use this handle again. */
         hManager->Handle.Tag = INVALID_TAG;
 
@@ -1516,6 +1600,8 @@ RDeleteService(
     lpService->bDeleted = TRUE;
 
     dwError = ScmMarkServiceForDelete(lpService);
+    if (dwError == ERROR_SUCCESS)
+        ScmNotifyManagers(lpService->lpServiceName, SERVICE_NOTIFY_DELETE_PENDING);
 
 Done:
     /* Unlock the service database */
@@ -2591,6 +2677,39 @@ done:
 }
 
 
+static VOID
+ScmLogServiceInstalled(LPCWSTR lpServiceName,
+                       LPCWSTR lpImagePath,
+                       DWORD dwServiceType,
+                       DWORD dwStartType,
+                       LPCWSTR lpAccount)
+{
+    LPCWSTR lpLogStrings[5];
+    LPCWSTR lpType = L"user mode service";
+    LPCWSTR lpStart = L"demand start";
+
+    if (dwServiceType & SERVICE_KERNEL_DRIVER)
+        lpType = L"kernel mode driver";
+    else if (dwServiceType & SERVICE_FILE_SYSTEM_DRIVER)
+        lpType = L"file system driver";
+
+    switch (dwStartType)
+    {
+        case SERVICE_BOOT_START: lpStart = L"boot start"; break;
+        case SERVICE_SYSTEM_START: lpStart = L"system start"; break;
+        case SERVICE_AUTO_START: lpStart = L"auto start"; break;
+        case SERVICE_DISABLED: lpStart = L"disabled"; break;
+    }
+
+    lpLogStrings[0] = lpServiceName;
+    lpLogStrings[1] = lpImagePath;
+    lpLogStrings[2] = lpType;
+    lpLogStrings[3] = lpStart;
+    lpLogStrings[4] = (lpAccount && *lpAccount) ? lpAccount : L"LocalSystem";
+    ScmLogEvent(EVENT_SERVICE_INSTALLED, EVENTLOG_INFORMATION_TYPE, ARRAYSIZE(lpLogStrings), lpLogStrings);
+}
+
+
 /* Function 12 */
 DWORD
 WINAPI
@@ -2986,6 +3105,8 @@ RCreateServiceW(
     /* Get the service tag (if Win32) */
     ScmGenerateServiceTag(lpService);
 
+    ScmNotifyManagers(lpService->lpServiceName, SERVICE_NOTIFY_CREATED);
+
     DPRINT("CreateService - lpService->RefCount %u\n", lpService->RefCount);
 
 done:
@@ -3008,6 +3129,7 @@ done:
         DPRINT("hService %p\n", hServiceHandle);
         ScmLinkServiceHandle(hServiceHandle);
         *lpServiceHandle = (SC_RPC_HANDLE)hServiceHandle;
+        ScmLogServiceInstalled(lpServiceName, lpBinaryPathName, dwServiceType, dwStartType, lpServiceStartName);
 
         if (lpdwTagId != NULL)
             *lpdwTagId = lpService->dwTag;
@@ -5359,6 +5481,8 @@ static BOOL
 ScmIsSupportedConfigLevel(DWORD dwInfoLevel)
 {
     return dwInfoLevel == SERVICE_CONFIG_DESCRIPTION ||
+           dwInfoLevel == SERVICE_CONFIG_SERVICE_SID_INFO ||
+           dwInfoLevel == SERVICE_CONFIG_LAUNCH_PROTECTED ||
            dwInfoLevel == SERVICE_CONFIG_FAILURE_ACTIONS ||
            dwInfoLevel == SERVICE_CONFIG_DELAYED_AUTO_START_INFO ||
            dwInfoLevel == SERVICE_CONFIG_FAILURE_ACTIONS_FLAG ||
@@ -5373,6 +5497,9 @@ ScmSetFailureActionsFlag(HKEY hServiceKey, const SERVICE_FAILURE_ACTIONS_FLAG *l
 
     if (lpFlag == NULL)
         return ERROR_SUCCESS;
+    if (lpFlag->fFailureActionsOnNonCrashFailures != FALSE &&
+        lpFlag->fFailureActionsOnNonCrashFailures != TRUE)
+        return ERROR_INVALID_PARAMETER;
     dwValue = (DWORD)lpFlag->fFailureActionsOnNonCrashFailures;
     return RegSetValueExW(hServiceKey, L"FailureActionsOnNonCrashFailures", 0, REG_DWORD,
                           (LPBYTE)&dwValue, sizeof(dwValue));
@@ -5416,6 +5543,65 @@ ScmQueryDelayedAutoStart(HKEY hServiceKey, LPBYTE lpBuffer, DWORD cbBufSize, LPB
     if (cbBufSize < sizeof(SERVICE_DELAYED_AUTO_START_INFO))
         return ERROR_INSUFFICIENT_BUFFER;
     lpInfo->fDelayedAutostart = ScmReadDelayedAutoStart(hServiceKey) ? TRUE : FALSE;
+    return ERROR_SUCCESS;
+}
+
+/* SERVICE_CONFIG_SERVICE_SID_INFO: the per-service SID type kept in the ServiceSidType value. */
+static DWORD
+ScmSetServiceSidType(HKEY hServiceKey, const SERVICE_SID_INFO *lpInfo)
+{
+    if (lpInfo == NULL)
+        return ERROR_INVALID_PARAMETER;
+    if (lpInfo->dwServiceSidType != SERVICE_SID_TYPE_NONE &&
+        lpInfo->dwServiceSidType != SERVICE_SID_TYPE_UNRESTRICTED &&
+        lpInfo->dwServiceSidType != SERVICE_SID_TYPE_RESTRICTED)
+        return ERROR_INVALID_PARAMETER;
+    return RegSetValueExW(hServiceKey, L"ServiceSidType", 0, REG_DWORD,
+                          (LPBYTE)&lpInfo->dwServiceSidType, sizeof(DWORD));
+}
+
+static DWORD
+ScmQueryServiceSidType(HKEY hServiceKey, LPBYTE lpBuffer, DWORD cbBufSize, LPBOUNDED_DWORD_8K pcbBytesNeeded)
+{
+    SERVICE_SID_INFO *lpInfo = (SERVICE_SID_INFO *)lpBuffer;
+    DWORD dwValue = SERVICE_SID_TYPE_NONE, dwSize = sizeof(dwValue), dwType = REG_NONE;
+
+    *pcbBytesNeeded = sizeof(SERVICE_SID_INFO);
+    if (cbBufSize < sizeof(SERVICE_SID_INFO))
+        return ERROR_INSUFFICIENT_BUFFER;
+    if (RegQueryValueExW(hServiceKey, L"ServiceSidType", NULL, &dwType,
+                         (LPBYTE)&dwValue, &dwSize) != ERROR_SUCCESS || dwType != REG_DWORD)
+        dwValue = SERVICE_SID_TYPE_NONE;
+    lpInfo->dwServiceSidType = dwValue;
+    return ERROR_SUCCESS;
+}
+
+/* SERVICE_CONFIG_LAUNCH_PROTECTED: the protected-service level kept in the LaunchProtected value.
+ * The SCM only stores it here; launching a protected service needs a trust-checked image. */
+static DWORD
+ScmSetLaunchProtected(HKEY hServiceKey, const SERVICE_LAUNCH_PROTECTED_INFO *lpInfo)
+{
+    if (lpInfo == NULL)
+        return ERROR_INVALID_PARAMETER;
+    if (lpInfo->dwLaunchProtected > SERVICE_LAUNCH_PROTECTED_ANTIMALWARE_LIGHT)
+        return ERROR_INVALID_PARAMETER;
+    return RegSetValueExW(hServiceKey, L"LaunchProtected", 0, REG_DWORD,
+                          (LPBYTE)&lpInfo->dwLaunchProtected, sizeof(DWORD));
+}
+
+static DWORD
+ScmQueryLaunchProtected(HKEY hServiceKey, LPBYTE lpBuffer, DWORD cbBufSize, LPBOUNDED_DWORD_8K pcbBytesNeeded)
+{
+    SERVICE_LAUNCH_PROTECTED_INFO *lpInfo = (SERVICE_LAUNCH_PROTECTED_INFO *)lpBuffer;
+    DWORD dwValue = SERVICE_LAUNCH_PROTECTED_NONE, dwSize = sizeof(dwValue), dwType = REG_NONE;
+
+    *pcbBytesNeeded = sizeof(SERVICE_LAUNCH_PROTECTED_INFO);
+    if (cbBufSize < sizeof(SERVICE_LAUNCH_PROTECTED_INFO))
+        return ERROR_INSUFFICIENT_BUFFER;
+    if (RegQueryValueExW(hServiceKey, L"LaunchProtected", NULL, &dwType,
+                         (LPBYTE)&dwValue, &dwSize) != ERROR_SUCCESS || dwType != REG_DWORD)
+        dwValue = SERVICE_LAUNCH_PROTECTED_NONE;
+    lpInfo->dwLaunchProtected = dwValue;
     return ERROR_SUCCESS;
 }
 
@@ -5549,6 +5735,10 @@ RChangeServiceConfig2A(
         InfoW.psda = Info.psda;
     else if (Info.dwInfoLevel == SERVICE_CONFIG_PRESHUTDOWN_INFO)
         InfoW.psps = Info.psps;
+    else if (Info.dwInfoLevel == SERVICE_CONFIG_SERVICE_SID_INFO)
+        InfoW.pssid = Info.pssid;
+    else if (Info.dwInfoLevel == SERVICE_CONFIG_LAUNCH_PROTECTED)
+        InfoW.pslp = Info.pslp;
 
     if (InfoW.dwInfoLevel == SERVICE_CONFIG_DESCRIPTION)
     {
@@ -5894,6 +6084,7 @@ RChangeServiceConfig2W(
     PSERVICE lpService = NULL;
     HKEY hServiceKey = NULL;
     ACCESS_MASK RequiredAccess = SERVICE_CHANGE_CONFIG;
+    BOOL bNeedShutdownPrivilege = FALSE;
 
     DPRINT("RChangeServiceConfig2W() called\n");
     DPRINT("dwInfoLevel = %lu\n", Info.dwInfoLevel);
@@ -5913,8 +6104,21 @@ RChangeServiceConfig2W(
         return ERROR_INVALID_HANDLE;
     }
 
-    if (Info.dwInfoLevel == SERVICE_CONFIG_FAILURE_ACTIONS)
-        RequiredAccess |= SERVICE_START;
+    /* As on Windows: a restart action needs SERVICE_START on the handle, a reboot action
+       needs SeShutdownPrivilege enabled in the caller; other failure actions need neither. */
+    if (Info.dwInfoLevel == SERVICE_CONFIG_FAILURE_ACTIONS && Info.psfa != NULL &&
+        Info.psfa->lpsaActions != NULL)
+    {
+        DWORD i;
+
+        for (i = 0; i < Info.psfa->cActions; i++)
+        {
+            if (Info.psfa->lpsaActions[i].Type == SC_ACTION_RESTART)
+                RequiredAccess |= SERVICE_START;
+            else if (Info.psfa->lpsaActions[i].Type == SC_ACTION_REBOOT)
+                bNeedShutdownPrivilege = TRUE;
+        }
+    }
 
     /* Check the access rights */
     if (!RtlAreAllAccessesGranted(hSvc->Handle.DesiredAccess,
@@ -5924,10 +6128,10 @@ RChangeServiceConfig2W(
         return ERROR_ACCESS_DENIED;
     }
 
-    if (Info.dwInfoLevel == SERVICE_CONFIG_FAILURE_ACTIONS)
+    if (bNeedShutdownPrivilege && !ScmCallerHasPrivilege(SE_SHUTDOWN_PRIVILEGE))
     {
-        /* FIXME: Check if the caller has the SE_SHUTDOWN_NAME privilege */
-
+        DPRINT("Reboot failure action without SeShutdownPrivilege\n");
+        return ERROR_ACCESS_DENIED;
     }
 
     lpService = hSvc->ServiceEntry;
@@ -6026,6 +6230,14 @@ RChangeServiceConfig2W(
     else if (Info.dwInfoLevel == SERVICE_CONFIG_PRESHUTDOWN_INFO)
     {
         dwError = ScmSetPreshutdownTimeout(hServiceKey, Info.psps);
+    }
+    else if (Info.dwInfoLevel == SERVICE_CONFIG_SERVICE_SID_INFO)
+    {
+        dwError = ScmSetServiceSidType(hServiceKey, Info.pssid);
+    }
+    else if (Info.dwInfoLevel == SERVICE_CONFIG_LAUNCH_PROTECTED)
+    {
+        dwError = ScmSetLaunchProtected(hServiceKey, Info.pslp);
     }
     else if (Info.dwInfoLevel == SERVICE_CONFIG_REQUIRED_PRIVILEGES_INFO)
     {
@@ -6260,6 +6472,14 @@ RQueryServiceConfig2A(
     {
         dwError = ScmQueryPreshutdownTimeout(hServiceKey, lpBuffer, cbBufSize, pcbBytesNeeded);
     }
+    else if (dwInfoLevel == SERVICE_CONFIG_SERVICE_SID_INFO)
+    {
+        dwError = ScmQueryServiceSidType(hServiceKey, lpBuffer, cbBufSize, pcbBytesNeeded);
+    }
+    else if (dwInfoLevel == SERVICE_CONFIG_LAUNCH_PROTECTED)
+    {
+        dwError = ScmQueryLaunchProtected(hServiceKey, lpBuffer, cbBufSize, pcbBytesNeeded);
+    }
 
 done:
     /* Unlock the service database */
@@ -6474,6 +6694,14 @@ RQueryServiceConfig2W(
     else if (dwInfoLevel == SERVICE_CONFIG_PRESHUTDOWN_INFO)
     {
         dwError = ScmQueryPreshutdownTimeout(hServiceKey, lpBuffer, cbBufSize, pcbBytesNeeded);
+    }
+    else if (dwInfoLevel == SERVICE_CONFIG_SERVICE_SID_INFO)
+    {
+        dwError = ScmQueryServiceSidType(hServiceKey, lpBuffer, cbBufSize, pcbBytesNeeded);
+    }
+    else if (dwInfoLevel == SERVICE_CONFIG_LAUNCH_PROTECTED)
+    {
+        dwError = ScmQueryLaunchProtected(hServiceKey, lpBuffer, cbBufSize, pcbBytesNeeded);
     }
     else if (dwInfoLevel == SERVICE_CONFIG_REQUIRED_PRIVILEGES_INFO)
     {
@@ -7029,7 +7257,7 @@ RSendTSMessage(
 DWORD
 WINAPI
 RCreateServiceWOW64A(
-    handle_t BindingHandle,
+    SC_RPC_HANDLE hSCManager,
     LPSTR lpServiceName,
     LPSTR lpDisplayName,
     DWORD dwDesiredAccess,
@@ -7046,8 +7274,23 @@ RCreateServiceWOW64A(
     DWORD dwPwSize,
     LPSC_RPC_HANDLE lpServiceHandle)
 {
-    UNIMPLEMENTED;
-    return ERROR_CALL_NOT_IMPLEMENTED;
+    /* MS-SCMR opnum 44: same contract as RCreateServiceA; the WOW64 flavour only differs in the caller's view. */
+    return RCreateServiceA(hSCManager,
+                            lpServiceName,
+                            lpDisplayName,
+                            dwDesiredAccess,
+                            dwServiceType,
+                            dwStartType,
+                            dwErrorControl,
+                            lpBinaryPathName,
+                            lpLoadOrderGroup,
+                            lpdwTagId,
+                            lpDependencies,
+                            dwDependSize,
+                            lpServiceStartName,
+                            lpPassword,
+                            dwPwSize,
+                            lpServiceHandle);
 }
 
 
@@ -7055,7 +7298,7 @@ RCreateServiceWOW64A(
 DWORD
 WINAPI
 RCreateServiceWOW64W(
-    handle_t BindingHandle,
+    SC_RPC_HANDLE hSCManager,
     LPWSTR lpServiceName,
     LPWSTR lpDisplayName,
     DWORD dwDesiredAccess,
@@ -7072,8 +7315,23 @@ RCreateServiceWOW64W(
     DWORD dwPwSize,
     LPSC_RPC_HANDLE lpServiceHandle)
 {
-    UNIMPLEMENTED;
-    return ERROR_CALL_NOT_IMPLEMENTED;
+    /* MS-SCMR opnum 45: same contract as RCreateServiceW; the WOW64 flavour only differs in the caller's view. */
+    return RCreateServiceW(hSCManager,
+                            lpServiceName,
+                            lpDisplayName,
+                            dwDesiredAccess,
+                            dwServiceType,
+                            dwStartType,
+                            dwErrorControl,
+                            lpBinaryPathName,
+                            lpLoadOrderGroup,
+                            lpdwTagId,
+                            lpDependencies,
+                            dwDependSize,
+                            lpServiceStartName,
+                            lpPassword,
+                            dwPwSize,
+                            lpServiceHandle);
 }
 
 
@@ -7121,6 +7379,66 @@ RI_ScQueryServiceTagInfo(
 }
 
 
+static
+DWORD
+ScmRegisterManagerNotify(
+    PMANAGER_HANDLE hMgr,
+    SC_RPC_NOTIFY_PARAMS NotifyParams,
+    PBOOL pfCreateRemoteQueue,
+    LPSC_NOTIFY_RPC_HANDLE phNotify)
+{
+    PNOTIFY_HANDLE pNotify;
+    DWORD dwMask;
+
+    if (!RtlAreAllAccessesGranted(hMgr->Handle.DesiredAccess, SC_MANAGER_ENUMERATE_SERVICE))
+        return ERROR_ACCESS_DENIED;
+
+    if (NotifyParams.dwInfoLevel != 2 || NotifyParams.pStatusChangeParam2 == NULL)
+        return ERROR_INVALID_LEVEL;
+
+    /* A service manager handle can only watch for services being created or deleted. */
+    dwMask = NotifyParams.pStatusChangeParam2->dwNotifyMask;
+    if (dwMask == 0 ||
+        (dwMask & ~(SERVICE_NOTIFY_CREATED | SERVICE_NOTIFY_DELETED | SERVICE_NOTIFY_DELETE_PENDING)))
+        return ERROR_INVALID_PARAMETER;
+
+    pNotify = HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(NOTIFY_HANDLE));
+    if (pNotify == NULL)
+        return ERROR_NOT_ENOUGH_MEMORY;
+
+    pNotify->hEvent = CreateEventW(NULL, TRUE, FALSE, NULL);
+    if (pNotify->hEvent == NULL)
+    {
+        HeapFree(GetProcessHeap(), 0, pNotify);
+        return ERROR_NOT_ENOUGH_MEMORY;
+    }
+
+    pNotify->Handle.Tag = NOTIFY_TAG;
+    pNotify->RefCount = 1;
+    pNotify->dwNotifyMask = dwMask;
+
+    EnterCriticalSection(&ScmNotifyLock);
+    if (hMgr->pNotify != NULL)
+    {
+        LeaveCriticalSection(&ScmNotifyLock);
+        ScmReleaseNotify(pNotify);
+        return ERROR_ALREADY_REGISTERED;
+    }
+
+    /* One reference for the client's notify handle, one for the manager's list. */
+    InterlockedIncrement(&pNotify->RefCount);
+    pNotify->pManager = hMgr;
+    hMgr->pNotify = pNotify;
+    InsertTailList(&ScmManagerNotifyList, &pNotify->ManagerEntry);
+    LeaveCriticalSection(&ScmNotifyLock);
+
+    *pfCreateRemoteQueue = FALSE;
+    *phNotify = (SC_NOTIFY_RPC_HANDLE)pNotify;
+
+    return ERROR_SUCCESS;
+}
+
+
 /* Function 47 */
 DWORD
 WINAPI
@@ -7132,6 +7450,7 @@ RNotifyServiceStatusChange(
     PBOOL pfCreateRemoteQueue,
     LPSC_NOTIFY_RPC_HANDLE phNotify)
 {
+    PMANAGER_HANDLE hMgr;
     PSERVICE_HANDLE hSvc;
     PSERVICE lpService;
     PNOTIFY_HANDLE pNotify;
@@ -7142,11 +7461,9 @@ RNotifyServiceStatusChange(
     if (ScmShutdown)
         return ERROR_SHUTDOWN_IN_PROGRESS;
 
-    if (ScmGetServiceManagerFromHandle(hService) != NULL)
-    {
-        UNIMPLEMENTED;
-        return ERROR_CALL_NOT_IMPLEMENTED;
-    }
+    hMgr = ScmGetServiceManagerFromHandle(hService);
+    if (hMgr != NULL)
+        return ScmRegisterManagerNotify(hMgr, NotifyParams, pfCreateRemoteQueue, phNotify);
 
     hSvc = ScmGetServiceFromHandle(hService);
     if (hSvc == NULL)

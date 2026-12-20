@@ -32,6 +32,55 @@ static BOOL InsertMenuItemAt(HMENU hMenu, UINT Pos, UINT Flags)
     return InsertMenuItemW(hMenu, Pos, TRUE, &mii);
 }
 
+extern "C" const GUID CLSID_OpenWithMenu;
+extern "C" const GUID CLSID_CopyAsPathMenu;
+extern "C" const GUID CLSID_SendToMenu;
+
+/* Windows 11 lists Open with, Copy as path and Send to as their own groups */
+static BOOL IsGroupedHandler(REFCLSID clsid)
+{
+    return IsEqualGUID(clsid, CLSID_OpenWithMenu) || IsEqualGUID(clsid, CLSID_CopyAsPathMenu) ||
+           IsEqualGUID(clsid, CLSID_SendToMenu);
+}
+
+static BOOL IsSeparatorAt(HMENU hMenu, int Pos)
+{
+    MENUITEMINFOW mii = { sizeof(mii), MIIM_FTYPE };
+    return Pos >= 0 && GetMenuItemInfoW(hMenu, Pos, TRUE, &mii) && (mii.fType & MFT_SEPARATOR);
+}
+
+/* The cAdded items ending at *pIndexMenu get a separator before and after, never two in a row */
+static void SeparateMenuGroup(HMENU hMenu, UINT *pIndexMenu, int cAdded)
+{
+    int Start = (int)*pIndexMenu - cAdded;
+    if (Start > 0 && !IsSeparatorAt(hMenu, Start - 1))
+    {
+        InsertMenuItemAt(hMenu, Start, MFT_SEPARATOR);
+        ++*pIndexMenu;
+    }
+    if (!IsSeparatorAt(hMenu, (int)*pIndexMenu))
+    {
+        InsertMenuItemAt(hMenu, *pIndexMenu, MFT_SEPARATOR);
+        ++*pIndexMenu;
+    }
+    else
+    {
+        ++*pIndexMenu;
+    }
+}
+
+/* No leading, trailing or doubled separators once every group has been merged */
+static void RemoveRedundantSeparators(HMENU hMenu)
+{
+    for (int i = GetMenuItemCount(hMenu) - 1; i >= 0; --i)
+    {
+        if (!IsSeparatorAt(hMenu, i))
+            continue;
+        if (i == 0 || i == GetMenuItemCount(hMenu) - 1 || IsSeparatorAt(hMenu, i - 1))
+            DeleteMenu(hMenu, i, MF_BYPOSITION);
+    }
+}
+
 static void DCMA_DestroyEntry(DCMENTRY &dcme)
 {
     if (!dcme.pCM)
@@ -717,16 +766,25 @@ CDefaultContextMenu::EnumerateDynamicContextHandlerForKey(HKEY hRootKey)
         if (RegEnumKeyExW(hKey, dwIndex++, wszName, &cchName, NULL, NULL, NULL, NULL) != ERROR_SUCCESS)
             break;
 
-        /* Key name or key value is CLSID */
+        /* Key name or key value is CLSID. Only a {GUID} name is taken as the CLSID:
+           CLSIDFromString also resolves ProgIDs, and a handler key such as "New"
+           (the New menu, {D969A300-...} in its value) matched another class that
+           has no IContextMenu, so the handler never loaded */
         CLSID clsid;
-        hr = CLSIDFromString(wszName, &clsid);
+        hr = CO_E_CLASSSTRING;
+        if (wszName[0] == L'{')
+            hr = CLSIDFromString(wszName, &clsid);
         if (hr == S_OK)
             pwszClsid = wszName;
         else
         {
-            DWORD cchBuf = _countof(wszBuf);
-            if (RegGetValueW(hKey, wszName, NULL, RRF_RT_REG_SZ, NULL, wszBuf, &cchBuf) == ERROR_SUCCESS)
+            DWORD cbBuf = sizeof(wszBuf); /* RegGetValueW takes a size in bytes */
+            wszBuf[0] = UNICODE_NULL;
+            if (RegGetValueW(hKey, wszName, NULL, RRF_RT_REG_SZ, NULL, wszBuf, &cbBuf) == ERROR_SUCCESS &&
+                wszBuf[0] == L'{')
+            {
                 hr = CLSIDFromString(wszBuf, &clsid);
+            }
             pwszClsid = wszBuf;
         }
 
@@ -773,12 +831,17 @@ CDefaultContextMenu::AddShellExtensionsToMenu(HMENU hMenu, UINT* pIndexMenu, UIN
     {
         DynamicShellEntry& info = m_DynamicEntries.GetNext(it);
 
+        const int cItemsBefore = GetMenuItemCount(hMenu);
         HRESULT hr = info.pCM->QueryContextMenu(hMenu, *pIndexMenu, idCmdFirst + cIds, idCmdLast, uFlags);
         if (SUCCEEDED(hr))
         {
             info.iIdCmdFirst = cIds;
             info.NumIds = HRESULT_CODE(hr);
-            (*pIndexMenu) += info.NumIds;
+            /* Follow the items the handler really inserted: submenu items count as ids but not as entries here */
+            const int cAdded = GetMenuItemCount(hMenu) - cItemsBefore;
+            (*pIndexMenu) += cAdded > 0 ? (UINT)cAdded : 0;
+            if (cAdded > 0 && IsGroupedHandler(info.ClassID))
+                SeparateMenuGroup(hMenu, pIndexMenu, cAdded);
 
             cIds += info.NumIds;
             if (idCmdFirst + cIds >= idCmdLast)
@@ -802,6 +865,8 @@ CDefaultContextMenu::AddStaticContextMenusToMenu(
     WCHAR wszDispVerb[80]; // The limit on XP. If the friendly string is longer, it falls back to the verb key.
     UINT fState, idVerbRes = 0;
     UINT cIds = 0, indexFirst = *pIndexMenu, indexDefault = indexFirst;
+    /* End of the top group: the default verb plus the verbs registered with Position=Top, in registry order */
+    UINT indexTop = indexFirst;
     int iDefVerbIndex = -1;
 
     mii.fType = MFT_STRING;
@@ -812,7 +877,7 @@ CDefaultContextMenu::AddStaticContextMenusToMenu(
     {
         StaticShellEntry& info = m_StaticEntries.GetNext(it);
         BOOL forceFirstPos = FALSE;
-        bool hide = false;
+        bool hide = false, top = false;
         HBITMAP hShieldBitmap = NULL;
 
         fState = MFS_ENABLED;
@@ -911,6 +976,16 @@ CDefaultContextMenu::AddStaticContextMenusToMenu(
             if (RegValueExists(hkVerb, L"SeparatorAfter"))
                 cmdFlags |= ECF_SEPARATORAFTER;
 
+            /* Position=Top (as in Windows): right after the default verb, ahead of the other static verbs,
+               whatever class key it comes from (This PC: Open, Pin to Quick access, Manage) */
+            WCHAR szPosition[16];
+            DWORD cbPosition = sizeof(szPosition);
+            if (RegGetValueW(hkVerb, NULL, L"Position", RRF_RT_REG_SZ, NULL, szPosition, &cbPosition) == ERROR_SUCCESS &&
+                !_wcsicmp(szPosition, L"Top"))
+            {
+                top = true;
+            }
+
             EXPCMDSTATE CmdState;
             if (!hide && SUCCEEDED(GetStaticCommandState(hkVerb, info.Verb, &CmdState)))
             {
@@ -971,8 +1046,15 @@ CDefaultContextMenu::AddStaticContextMenusToMenu(
                 mii.fMask |= MIIM_BITMAP;
             mii.fState = fState;
             mii.wID = iIdCmdFirst + cIds;
-            if (InsertMenuItemW(hMenu, forceFirstPos ? indexFirst : pos, TRUE, &mii))
+            UINT insertAt = forceFirstPos ? indexFirst : (top ? indexTop : pos);
+            if (InsertMenuItemW(hMenu, insertAt, TRUE, &mii))
+            {
                 (*pIndexMenu)++;
+                if (forceFirstPos || top || insertAt < indexTop)
+                    indexTop++;
+                if (!forceFirstPos && insertAt < indexDefault)
+                    indexDefault++;
+            }
 
             if (cmdFlags & ECF_SEPARATORAFTER)
             {
@@ -1103,11 +1185,15 @@ CDefaultContextMenu::QueryContextMenu(
 
     /* Now let the callback add its own items */
     QCMINFO qcminfo = {hMenu, IndexMenu, idCmdNext, idCmdLast, NULL};
+    const int cItemsBeforeCB = GetMenuItemCount(hMenu);
     if (SUCCEEDED(_DoCallback(DFM_MERGECONTEXTMENU, uFlags, &qcminfo)))
     {
         UINT added = qcminfo.idCmdFirst - idCmdNext;
         cIds += added;
-        IndexMenu += added; // Note: This is incorrect, forgets about separators and causes CORE-18577. We should build the menu in reverse order like Windows...
+        /* Follow the entries really inserted, separators included (CORE-18577):
+           counting ids put the default part inside the callback's group */
+        const int cInserted = GetMenuItemCount(hMenu) - cItemsBeforeCB;
+        IndexMenu += cInserted > 0 ? (UINT)cInserted : 0;
         m_iIdCBFirst = m_iIdSHELast;
         m_iIdCBLast = cIds;
         idCmdNext = idCmdFirst + cIds;
@@ -1153,7 +1239,10 @@ CDefaultContextMenu::QueryContextMenu(
     }
 
     if (!isBackgroundMenu)
+    {
+        RemoveRedundantSeparators(hMenu);
         TryPickDefault(hMenu, idCmdFirst, idDefaultOffset, uFlags);
+    }
 
     // TODO: DFM_MERGECONTEXTMENU_TOP
 

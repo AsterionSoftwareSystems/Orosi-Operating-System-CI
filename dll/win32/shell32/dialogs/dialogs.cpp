@@ -92,6 +92,25 @@ DestroyIconList(HWND hDlgCtrl, PPICK_ICON_CONTEXT pIconContext)
     }
 }
 
+/* Show a file under the system directory the way Windows does: the unexpanded
+   %SystemRoot%\System32 form, with backslashes only. */
+static void NormalizePickIconPath(LPCWSTR pszIn, LPWSTR pszOut, size_t cchOut)
+{
+    WCHAR szTmp[MAX_PATH], szSys[MAX_PATH];
+    StringCchCopyW(szTmp, _countof(szTmp), pszIn);
+    for (WCHAR *p = szTmp; *p; ++p)
+    {
+        if (*p == L'/')
+            *p = L'\\';
+    }
+
+    UINT cchSys = GetSystemDirectoryW(szSys, _countof(szSys));
+    if (cchSys && cchSys < _countof(szSys) && !_wcsnicmp(szTmp, szSys, cchSys) && szTmp[cchSys] == L'\\')
+        StringCchPrintfW(pszOut, cchOut, L"%%SystemRoot%%\\System32%s", szTmp + cchSys);
+    else
+        StringCchCopyW(pszOut, cchOut, szTmp);
+}
+
 static BOOL
 DoLoadIcons(HWND hwndDlg, PPICK_ICON_CONTEXT pIconContext, LPCWSTR pszFile)
 {
@@ -103,7 +122,7 @@ DoLoadIcons(HWND hwndDlg, PPICK_ICON_CONTEXT pIconContext, LPCWSTR pszFile)
     delete[] pIconContext->phIcons;
 
     // Store the path
-    StringCchCopyW(pIconContext->szPath, _countof(pIconContext->szPath), pszFile);
+    NormalizePickIconPath(pszFile, pIconContext->szPath, _countof(pIconContext->szPath));
     ExpandEnvironmentStringsW(pszFile, szExpandedPath, _countof(szExpandedPath));
 
     // Load the module if possible
@@ -353,7 +372,7 @@ BOOL WINAPI PickIconDlg(
     // Initialize the dialog
     PICK_ICON_CONTEXT IconContext = {0};
     IconContext.Index = *lpdwIconIndex;
-    StringCchCopyW(IconContext.szPath, _countof(IconContext.szPath), lpstrFile);
+    NormalizePickIconPath(lpstrFile, IconContext.szPath, _countof(IconContext.szPath));
     ExpandEnvironmentStringsW(lpstrFile, szExpandedPath, _countof(szExpandedPath));
 
     if (!szExpandedPath[0] ||
@@ -409,6 +428,53 @@ void WINAPI RunFileDlg(
     DialogBoxParamW(shell32_hInstance, MAKEINTRESOURCEW(IDD_RUN), hWndOwner, RunDlgProc, (LPARAM)&rfdp);
 }
 
+
+/* System message text with its inserts left as written (%1, %2!lx!...). */
+static CStringW RunDlg_SystemText(DWORD dwError)
+{
+    CStringW strText;
+    LPWSTR pszMessage = NULL;
+
+    if (FormatMessageW(FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS,
+                       NULL, dwError, 0, (LPWSTR)&pszMessage, 0, NULL))
+    {
+        strText = pszMessage;
+        LocalFree(pszMessage);
+    }
+    return strText;
+}
+
+static void RunDlg_ShowError(HWND hwnd, LPCWSTR pszName, DWORD dwError)
+{
+    CStringW strFormat, strText, strCode;
+
+    if ((dwError == ERROR_FILE_NOT_FOUND || dwError == ERROR_PATH_NOT_FOUND) &&
+        strFormat.LoadStringW(shell32_hInstance, IDS_RUNDLG_NOTFOUND))
+    {
+        strText.Format(strFormat, pszName);
+    }
+    else
+    {
+        /* System messages name the file as %1 (e.g. ERROR_BAD_EXE_FORMAT). Only that plain %1
+           is filled; a typed insert such as %2!lx! is never fed a string pointer. */
+        strText = RunDlg_SystemText(dwError);
+        if (!strText.IsEmpty())
+        {
+            strText.Replace(L"%1", pszName);
+        }
+        else
+        {
+            /* No text for this code: say so as Windows does, with the code in hex. */
+            strCode.Format(L"%lX", dwError);
+            strText = RunDlg_SystemText(ERROR_MR_MID_NOT_FOUND);
+            if (strText.IsEmpty())
+                strText = L"0x%1";
+            strText.Replace(L"%1", strCode);
+            strText.Replace(L"%2", L"System");
+        }
+    }
+    MessageBoxW(hwnd, strText, pszName, MB_OK | MB_ICONERROR);
+}
 
 /* find the directory that contains the file being run */
 static LPWSTR RunDlg_GetParentDir(LPCWSTR cmdline)
@@ -548,6 +614,29 @@ static INT_PTR CALLBACK RunDlgProc(HWND hwnd, UINT message, WPARAM wParam, LPARA
             SetFocus(hwndCombo);
             return TRUE;
 
+        case WM_ERASEBKGND:
+        {
+            /* Windows 11: white content area, button band from 60 dialog units down */
+            RECT rcClient, rcBand = { 0, 60, 0, 0 };
+
+            GetClientRect(hwnd, &rcClient);
+            MapDialogRect(hwnd, &rcBand);
+            rcBand.top = min(rcBand.top, rcClient.bottom);
+            rcBand.left = rcClient.left;
+            rcBand.right = rcClient.right;
+            rcBand.bottom = rcClient.bottom;
+            rcClient.bottom = rcBand.top;
+            FillRect((HDC)wParam, &rcClient, GetSysColorBrush(COLOR_WINDOW));
+            FillRect((HDC)wParam, &rcBand, GetSysColorBrush(COLOR_3DFACE));
+            SetWindowLongPtrW(hwnd, DWLP_MSGRESULT, TRUE);
+            return TRUE;
+        }
+
+        case WM_CTLCOLORSTATIC:
+            SetTextColor((HDC)wParam, GetSysColor(COLOR_WINDOWTEXT));
+            SetBkColor((HDC)wParam, GetSysColor(COLOR_WINDOW));
+            return (INT_PTR)GetSysColorBrush(COLOR_WINDOW);
+
         case WM_DESTROY:
             if (prfdp->bCoInited)
                 CoUninitialize();
@@ -678,13 +767,27 @@ static INT_PTR CALLBACK RunDlgProc(HWND hwnd, UINT message, WPARAM wParam, LPARA
                                 break;
                             }
                             /* A declined consent must not bring up a second prompt. */
-                            else if (hrExec != HRESULT_FROM_WIN32(ERROR_CANCELLED) && ShellExecuteExW(&sei))
+                            else if (hrExec != HRESULT_FROM_WIN32(ERROR_CANCELLED))
                             {
-                                /* Call GetWindowText again in case the contents of the edit box have changed. */
-                                GetWindowTextW(htxt, psz, ic + 1);
-                                FillList(htxt, psz, ic + 2 + 1, FALSE);
-                                EndDialog(hwnd, IDOK);
-                                break;
+                                sei.fMask |= SEE_MASK_FLAG_NO_UI;
+                                BOOL bExec = ShellExecuteExW(&sei);
+                                if (!bExec && GetLastError() == ERROR_NO_ASSOCIATION)
+                                {
+                                    sei.fMask &= ~SEE_MASK_FLAG_NO_UI;
+                                    bExec = ShellExecuteExW(&sei);
+                                }
+                                else if (!bExec && GetLastError() != ERROR_CANCELLED)
+                                {
+                                    RunDlg_ShowError(hwnd, psz, GetLastError());
+                                }
+                                if (bExec)
+                                {
+                                    /* Call GetWindowText again in case the contents of the edit box have changed. */
+                                    GetWindowTextW(htxt, psz, ic + 1);
+                                    FillList(htxt, psz, ic + 2 + 1, FALSE);
+                                    EndDialog(hwnd, IDOK);
+                                    break;
+                                }
                             }
                         }
 

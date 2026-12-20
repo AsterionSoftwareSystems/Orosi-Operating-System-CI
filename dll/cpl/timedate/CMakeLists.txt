@@ -4,6 +4,7 @@ include_directories(${REACTOS_SOURCE_DIR}/sdk/lib/tzlib)
 spec2def(timedate.cpl timedate.spec)
 
 list(APPEND SOURCE
+    addclocks.c
     clock.c
     dateandtime.c
     internettime.c

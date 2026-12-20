@@ -1,0 +1,8 @@
+/build/
+/bin/
+/out/
+/evidence/
+/*.zip
+/*.bundle
+__pycache__/
+

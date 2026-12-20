@@ -43,7 +43,7 @@ BOOL QueryFailure(LPCTSTR ServiceName)
                              0,
                              &cbBytesNeeded))
     {
-        if (cbBytesNeeded == 0)
+        if (GetLastError() != ERROR_INSUFFICIENT_BUFFER || cbBytesNeeded == 0)
         {
             bResult = FALSE;
             goto done;
@@ -68,37 +68,33 @@ BOOL QueryFailure(LPCTSTR ServiceName)
         goto done;
     }
 
+    _tprintf(_T("[SC] QueryServiceConfig2 SUCCESS\n\n"));
     _tprintf(_T("SERVICE_NAME: %s\n"), ServiceName);
-    _tprintf(_T("        RESET_PERIOD       : %lu seconds\n"), pServiceFailure->dwResetPeriod);
-    _tprintf(_T("        REBOOT_MESSAGE     : %s\n"), (pServiceFailure->lpRebootMsg) ? pServiceFailure->lpRebootMsg : _T(""));
-    _tprintf(_T("        COMMAND_LINE       : %s\n"), (pServiceFailure->lpCommand) ? pServiceFailure->lpCommand : _T(""));
-    _tprintf(_T("        FAILURE_ACTIONS    : "));
+    _tprintf(_T("        RESET_PERIOD (in seconds)    : %lu\n"), pServiceFailure->dwResetPeriod);
+    _tprintf(_T("        REBOOT_MESSAGE               : %s\n"), (pServiceFailure->lpRebootMsg) ? pServiceFailure->lpRebootMsg : _T(""));
+    _tprintf(_T("        COMMAND_LINE                 : %s\n"), (pServiceFailure->lpCommand) ? pServiceFailure->lpCommand : _T(""));
     for (i = 0; i < pServiceFailure->cActions; i++)
     {
-        if (i != 0)
-            _tprintf(_T("                             "));
+        LPCTSTR Action;
+
         switch (pServiceFailure->lpsaActions[i].Type)
         {
-            case SC_ACTION_NONE:
-                continue;
-
             case SC_ACTION_RESTART:
-                _tprintf(_T("RESTART -- Delay = %lu milliseconds.\n"), pServiceFailure->lpsaActions[i].Delay);
+                Action = _T("RESTART");
                 break;
-
             case SC_ACTION_REBOOT:
-                _tprintf(_T("REBOOT -- Delay = %lu milliseconds.\n"), pServiceFailure->lpsaActions[i].Delay);
+                Action = _T("REBOOT");
                 break;
-
             case SC_ACTION_RUN_COMMAND:
-                _tprintf(_T("RUN_COMMAND -- Delay = %lu milliseconds.\n"), pServiceFailure->lpsaActions[i].Delay);
+                Action = _T("RUN_COMMAND");
                 break;
-
             default:
-                _tprintf(_T("\n"));
-                break;
+                continue;
         }
+        _tprintf(i == 0 ? _T("        FAILURE_ACTIONS              : ") : _T("                                       "));
+        _tprintf(_T("%s -- Delay = %lu milliseconds.\n"), Action, pServiceFailure->lpsaActions[i].Delay);
     }
+    _tprintf(_T("\n"));
 
 done:
     if (bResult == FALSE)
@@ -132,6 +128,9 @@ SetFailure(
 
     if (!ParseFailureArguments(ServiceArgs, ArgCount, &lpServiceName, &FailureActions))
     {
+        /* actions= may have been parsed before a later argument failed */
+        if (FailureActions.lpsaActions != NULL)
+            HeapFree(GetProcessHeap(), 0, FailureActions.lpsaActions);
         SetFailureUsage();
         return FALSE;
     }
@@ -167,7 +166,7 @@ SetFailure(
         goto done;
     }
 
-    _tprintf(_T("[SC] ChangeServiceConfig2 SUCCESS\n\n"));
+    _tprintf(_T("[SC] ChangeServiceConfig2 SUCCESS\n"));
 
 done:
     RtlAdjustPrivilege(SE_SHUTDOWN_PRIVILEGE, Old, FALSE, &Old);
@@ -229,7 +228,7 @@ BOOL QueryFailureFlag(LPCTSTR ServiceName)
     {
         _tprintf(_T("[SC] QueryServiceConfig2 SUCCESS\n\n"));
         _tprintf(_T("SERVICE_NAME: %s\n"), ServiceName);
-        _tprintf(_T("        FAILURE_ACTIONS_ON_NONCRASH_FAILURES: %s\n\n"),
+        _tprintf(_T("FAILURE_ACTIONS_ON_NONCRASH_FAILURES:  %s\n"),
                  Flag.fFailureActionsOnNonCrashFailures ? _T("TRUE") : _T("FALSE"));
     }
     else
@@ -254,7 +253,8 @@ BOOL SetFailureFlag(LPCTSTR *ServiceArgs, INT ArgCount)
         SetFailureFlagUsage();
         return FALSE;
     }
-    Flag.fFailureActionsOnNonCrashFailures = _ttoi(ServiceArgs[1]) != 0;
+    /* Win11 hands the number to the SCM as is, which rejects anything but 0 and 1 */
+    Flag.fFailureActionsOnNonCrashFailures = ParseNumber(ServiceArgs[1]);
 
     hService = OpenFailureFlagService(ServiceArgs[0], SERVICE_CHANGE_CONFIG, &hManager);
     if (hService == NULL)
@@ -266,7 +266,7 @@ BOOL SetFailureFlag(LPCTSTR *ServiceArgs, INT ArgCount)
     bResult = ChangeServiceConfig2(hService, SERVICE_CONFIG_FAILURE_ACTIONS_FLAG, (LPBYTE)&Flag);
     if (bResult)
     {
-        _tprintf(_T("[SC] ChangeServiceConfig2 SUCCESS\n\n"));
+        _tprintf(_T("[SC] ChangeServiceConfig2 SUCCESS\n"));
     }
     else
     {

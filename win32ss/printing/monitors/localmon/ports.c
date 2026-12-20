@@ -932,8 +932,18 @@ LocalmonStartDocPort(HANDLE hPort, PWSTR pPrinterName, DWORD JobId, DWORD Level,
     // We need our Job ID for SetJobW as well.
     pPort->dwJobID = JobId;
 
+    // An output file in the Document Info redirects the job to that file, whatever the port is.
+    if (pDocInfo1->pOutputFile && *pDocInfo1->pOutputFile)
+    {
+        pPort->hFile = CreateFileW(pDocInfo1->pOutputFile, GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, CREATE_ALWAYS, 0, NULL);
+        if (pPort->hFile == INVALID_HANDLE_VALUE)
+        {
+            dwErrorCode = GetLastError();
+            goto Cleanup;
+        }
+    }
     // Check the port type.
-    if (pPort->PortType == PortType_PhysicalLPT)
+    else if (pPort->PortType == PortType_PhysicalLPT)
     {
         // Update the NONSPOOLED mapping if the port mapping has changed since our OpenPort call.
         if (!_CreateNonspooledPort(pPort) && GetLastError() != ERROR_SUCCESS)

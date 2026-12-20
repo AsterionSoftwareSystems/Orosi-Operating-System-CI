@@ -471,8 +471,26 @@ static BOOL CRYPT_ReadContextProp(
             ret = contextInterface->setProp(context, hdr->propID, 0, &ctx);
             break;
         }
+        case CERT_KEY_PROV_HANDLE_PROP_ID:
+        case CERT_NCRYPT_KEY_HANDLE_PROP_ID:
+        case CERT_HCRYPTPROV_OR_NCRYPT_KEY_HANDLE_PROP_ID:
+            /* Handles are never persisted: serialized data is untrusted
+             * (a registry store, an .sst, a file) and the setter would take
+             * a handle out of it.  The element loads without them.
+             */
+            ret = TRUE;
+            break;
         default:
-            ret = FALSE;
+        {
+            /* Any other property is a data blob.  Refusing it dropped the
+             * whole element, so a certificate carrying such a property
+             * vanished from a registry store on reopen.
+             */
+            CRYPT_DATA_BLOB blob = { hdr->cb, (LPBYTE)pbElement };
+
+            ret = contextInterface->setProp(context, hdr->propID, 0, &blob);
+            break;
+        }
         }
     }
     else

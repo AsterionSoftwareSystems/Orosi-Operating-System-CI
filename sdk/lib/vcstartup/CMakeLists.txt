@@ -61,3 +61,28 @@ add_library(vcstartup ${VCSTARTUP_SOURCES})
 add_dependencies(vcstartup psdk)
 target_link_libraries(vcstartup ${PSEH_LIB} libkernel32)
 target_include_directories(vcstartup PRIVATE  $<TARGET_PROPERTY:vcruntime,INTERFACE_INCLUDE_DIRECTORIES>)
+
+# DLL startup (DllMainCRTStartup) for modules on ucrtbase; the DLL keeps its own atexit table.
+list(APPEND VCSTARTUP_DLL_SOURCES
+    ${vcstartup_asm}
+    __acrt_initialize_stub.cpp
+    __report_gsfailure.c
+    __report_rangecheckfailure.c
+    __scrt_uninitialize_crt.cpp
+    __security_init_cookie.c
+    __vcrt_init_stubs.c
+    _fltused.c
+    _onexit.c
+    atexit.c
+    DllMain.cpp
+    DllMainCRTStartup.cpp
+    initializers.cpp
+    isa_available.cpp
+    tlssup.c
+)
+
+add_library(vcstartup_dll ${VCSTARTUP_DLL_SOURCES})
+add_dependencies(vcstartup_dll psdk)
+target_compile_definitions(vcstartup_dll PRIVATE _SCRT_DLL_MODULE)
+target_link_libraries(vcstartup_dll ${PSEH_LIB} libkernel32)
+target_include_directories(vcstartup_dll PRIVATE $<TARGET_PROPERTY:vcruntime,INTERFACE_INCLUDE_DIRECTORIES>)

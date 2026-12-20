@@ -136,8 +136,16 @@ static BOOL set_key_prov_info( const void *ctx, HCRYPTPROV prov )
     prov_info->dwFlags     = 0;
     prov_info->cProvParam  = 0;
     prov_info->rgProvParam = NULL;
-    size = sizeof(prov_info->dwKeySpec);
-    CryptGetProvParam( prov, PP_KEYSPEC, (BYTE *)&prov_info->dwKeySpec, &size, 0 );
+    /* PP_KEYSPEC is the provider's mask of supported specs; record the spec of the imported key, as Windows does */
+    {
+        HCRYPTKEY probe;
+        prov_info->dwKeySpec = AT_SIGNATURE;
+        if (CryptGetUserKey( prov, AT_KEYEXCHANGE, &probe ))
+        {
+            prov_info->dwKeySpec = AT_KEYEXCHANGE;
+            CryptDestroyKey( probe );
+        }
+    }
 
     ret = CertSetCertificateContextProperty( ctx, CERT_KEY_PROV_INFO_PROP_ID, 0, prov_info );
 
@@ -382,8 +390,22 @@ BOOL WINAPI PFXExportCertStoreEx( HCERTSTORE store, CRYPT_DATA_BLOB *pfx, const 
         key_ctx_size = sizeof(key_ctx);
         if (!CertGetCertificateContextProperty( cert, CERT_KEY_CONTEXT_PROP_ID, &key_ctx, &key_ctx_size ))
         {
-            WARN( "no key context on certificate, error %08lx\n", GetLastError() );
-            if (flags & REPORT_NOT_ABLE_TO_EXPORT_PRIVATE_KEY)
+            /* A certificate from a store names its key by CERT_KEY_PROV_INFO_PROP_ID; acquire it as Windows does */
+            HCRYPTPROV_OR_NCRYPT_KEY_HANDLE handle = 0;
+            DWORD spec = 0;
+            BOOL free_handle = FALSE;
+
+            if (CryptAcquireCertificatePrivateKey( cert, CRYPT_ACQUIRE_USE_PROV_INFO_FLAG | CRYPT_ACQUIRE_SILENT_FLAG,
+                                                   NULL, &handle, &spec, &free_handle ) &&
+                (spec == AT_KEYEXCHANGE || spec == AT_SIGNATURE))
+                key_blob = export_capi_key( handle, spec, &key_blob_size );
+            if (handle && free_handle)
+            {
+                if (spec == CERT_NCRYPT_KEY_SPEC) NCryptFreeObject( handle );
+                else CryptReleaseContext( handle, 0 );
+            }
+            if (!key_blob) WARN( "no exportable private key for the certificate, error %08lx\n", GetLastError() );
+            if (!key_blob && (flags & REPORT_NOT_ABLE_TO_EXPORT_PRIVATE_KEY))
             {
                 SetLastError( NTE_NOT_FOUND );
                 CertFreeCertificateContext( cert );

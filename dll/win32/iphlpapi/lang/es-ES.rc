@@ -1,0 +1,31 @@
+LANGUAGE LANG_SPANISH, SUBLANG_NEUTRAL
+
+/* Textos de GetIpErrorString, uno por código IP_STATUS; los códigos sin
+   texto dan el de IP_GENERAL_FAILURE. Cada uno termina en un espacio. */
+STRINGTABLE
+BEGIN
+    11001 "Búfer demasiado pequeño. "
+    11002 "No hay ruta al destino. "
+    11003 "Dirección de destino inaccesible. "
+    11004 "Comunicación prohibida. "
+    11005 "Puerto de destino inaccesible. "
+    11006 "No hay recursos. "
+    11007 "Opción incorrecta. "
+    11008 "Error de hardware. "
+    11009 "Paquete demasiado grande y no se puede fragmentar. "
+    11010 "Tiempo de espera agotado para esta solicitud. "
+    11011 "Solicitud incorrecta. "
+    11012 "La ruta de origen especificada no es válida. "
+    11013 "Se superó el límite de saltos. "
+    11014 "Se superó el tiempo de reensamblado. "
+    11015 "Problema de parámetros. "
+    11017 "Opción demasiado grande. "
+    11018 "Destino no válido. "
+    11040 "Destino inaccesible. "
+    11041 "Tiempo superado. "
+    11042 "Campo no válido en el encabezado. "
+    11043 "Valor de siguiente encabezado no reconocido. "
+    11044 "Error de ICMP. "
+    11045 "Ámbito de la dirección de origen demasiado pequeño. "
+    11050 "Error general. "
+END

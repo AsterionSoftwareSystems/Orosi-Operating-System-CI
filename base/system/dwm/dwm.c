@@ -1500,6 +1500,8 @@ DwmWindowIsOpaque(const DWM_WIN *Window)
         return FALSE;
     if (Window->AnimFlags != 0)
         return FALSE;
+    if (Window->RegionRectCount != 0)
+        return FALSE;
     if (Window->LayerFlags & DWM_LWA_COLORKEY)
         return FALSE;
     if ((Window->LayerFlags & DWM_LWA_ALPHA) && Window->Alpha < 255)
@@ -1614,6 +1616,26 @@ DwmMaterialWeight(ULONG Color, ULONG Key)
             Weight = Channel;
     }
     return Weight;
+}
+
+/* Mica is the wallpaper reduced to its hue: the luminosity follows the tint key (dark in a dark theme, light in a
+ * light one) and only a quarter of the wallpaper's own brightness shows. A light wallpaper never lifts a dark
+ * plate, as in Windows. */
+static ULONG
+DwmMicaGround(ULONG Wall, ULONG Key)
+{
+    LONG R = (LONG)((Wall >> 16) & 255), G = (LONG)((Wall >> 8) & 255), B = (LONG)(Wall & 255);
+    LONG KR = (LONG)((Key >> 16) & 255), KG = (LONG)((Key >> 8) & 255), KB = (LONG)(Key & 255);
+    LONG Yw = (2 * R + 5 * G + B) / 8, Yk = (2 * KR + 5 * KG + KB) / 8;
+    LONG Lift = (Yw - Yk) / 4;
+
+    R = KR + (R - Yw) + Lift;
+    G = KG + (G - Yw) + Lift;
+    B = KB + (B - Yw) + Lift;
+    if (R < 0) R = 0; else if (R > 255) R = 255;
+    if (G < 0) G = 0; else if (G > 255) G = 255;
+    if (B < 0) B = 0; else if (B > 255) B = 255;
+    return ((ULONG)R << 16) | ((ULONG)G << 8) | (ULONG)B;
 }
 
 static ULONG
@@ -2636,7 +2658,7 @@ DwmDivideChannel255(LONG Value)
 static void
 DwmBlendConstantGlass(ULONG * __restrict Dest,
                       const ULONG * __restrict Base, LONG Count,
-                      ULONG Color, ULONG Key, ULONG Opacity, ULONG Weight)
+                      ULONG Color, ULONG Key, ULONG Opacity, ULONG Weight, BOOL Mica)
 {
     LONG Red = (Color >> 16) & 255, Green = (Color >> 8) & 255;
     LONG Blue = Color & 255;
@@ -2647,7 +2669,7 @@ DwmBlendConstantGlass(ULONG * __restrict Dest,
 
     for (Index = 0; Index < Count; ++Index)
     {
-        ULONG Under = Base[Index];
+        ULONG Under = Mica ? DwmMicaGround(Base[Index], Key) : Base[Index];
         LONG R = Red + DwmDivideChannel255(
             ((LONG)((Under >> 16) & 255) - KeyRed) * Shift);
         LONG G = Green + DwmDivideChannel255(
@@ -2666,7 +2688,7 @@ static void
 DwmBlendGlassSpan(ULONG * __restrict Dest, const ULONG * __restrict Base,
                   const ULONG * __restrict Source,
                   LONG Count, ULONG BackdropKey, ULONG ColorizationKey,
-                  ULONG Opacity)
+                  ULONG Opacity, BOOL Mica)
 {
     LONG Index;
 
@@ -2679,6 +2701,8 @@ DwmBlendGlassSpan(ULONG * __restrict Dest, const ULONG * __restrict Base,
         ULONG Weight, Shift;
         LONG Red, Green, Blue;
 
+        if (Mica)
+            Under = DwmMicaGround(Under, Key);
         Weight = DwmMaterialWeight(Color, Key);
         Shift = (255u - Opacity) * Weight / 255u;
         Red = ((Color >> 16) & 255) + DwmDivideChannel255(
@@ -2715,7 +2739,7 @@ DwmFrameMaterial(ULONG Source, ULONG Under, const DWM_WIN *Window,
         (Window->BackdropType == DWM_BACKDROP_MAIN ||
          Window->BackdropType == DWM_BACKDROP_TABBED))
     {
-        ULONG Base = *Wallpaper;
+        ULONG Base = DwmMicaGround(*Wallpaper, Key);
         ULONG Opacity = Window->BackdropOpacity;
         ULONG Inverse = 255u - Opacity;
 
@@ -2723,6 +2747,10 @@ DwmFrameMaterial(ULONG Source, ULONG Under, const DWM_WIN *Window,
                ((((Source >> 8) & 0xFFu) * Opacity + ((Base >> 8) & 0xFFu) * Inverse) / 255u << 8) |
                (((Source & 0xFFu) * Opacity + (Base & 0xFFu) * Inverse) / 255u);
     }
+    if (Wallpaper != NULL &&
+        (Window->BackdropType == DWM_BACKDROP_MAIN ||
+         Window->BackdropType == DWM_BACKDROP_TABBED))
+        Under = DwmMicaGround(*Wallpaper, Key);
     Weight = DwmMaterialWeight(Source, Key);
     if (Weight == 0)
         return Source;
@@ -2901,6 +2929,7 @@ DwmBlitWindow(ULONG *comp, LONG scrW,
     {
         const ULONG *srcrow;
         const ULONG *wallpaperrow = NULL;
+        BOOL wallBase = FALSE;
         const ULONG *baserow;
         ULONG *dstrow;
         LONG opaqueStart = 0, opaqueEnd = 0;
@@ -2965,6 +2994,15 @@ DwmBlitWindow(ULONG *comp, LONG scrW,
                 bandEnd[bandCount] = End;
                 bandCount++;
             }
+        }
+
+        /* Mica and Mica Alt show only the desktop wallpaper through their material, as Windows does: the
+         * windows behind never read through the glass. Acrylic keeps the live, blurred backdrop. */
+        if (useBackdrop && wallpaperrow != NULL &&
+            (w->BackdropType == DWM_BACKDROP_MAIN || w->BackdropType == DWM_BACKDROP_TABBED))
+        {
+            baserow = wallpaperrow;
+            wallBase = TRUE;
         }
 
         if (!useKey && !useAlpha && !usePixelAlpha && !useBackdrop &&
@@ -3070,7 +3108,7 @@ next_segment:
                         Weight = DwmMaterialWeight(Color, Key);
                         DwmBlendConstantGlass(dstrow + x, baserow + x,
                                              End - x, Color, Key,
-                                             w->BackdropOpacity, Weight);
+                                             w->BackdropOpacity, Weight, wallBase);
                         if (g_frameStats)
                         {
                             InterlockedExchangeAdd64((volatile LONG64 *)&g_statGlassPixels, End - x);
@@ -3089,7 +3127,7 @@ next_segment:
                     DwmBlendGlassSpan(dstrow + x, baserow + x, srcrow + x,
                                       End - x,
                                       backdropKey, colorizationKey,
-                                      w->BackdropOpacity);
+                                      w->BackdropOpacity, wallBase);
                     if (g_frameStats) InterlockedExchangeAdd64((volatile LONG64 *)&g_statGlassPixels, End - x);
                     x = End - 1;
                     continue;
@@ -3165,7 +3203,7 @@ next_segment:
                  w->BackdropType == DWM_BACKDROP_TABBED) &&
                 wallpaperrow != NULL)
             {
-                ULONG base = wallpaperrow[x];
+                ULONG base = DwmMicaGround(wallpaperrow[x], materialKey);
                 ULONG opacity = w->BackdropOpacity;
                 ULONG inverse = 255u - opacity;
 
@@ -3183,11 +3221,13 @@ next_segment:
                 LONG sg = (LONG)((s >> 8) & 0xFFu);
                 LONG sb = (LONG)(s & 0xFFu);
 
-                sr += ((LONG)((d >> 16) & 0xFFu) -
+                ULONG ground = wallBase ? DwmMicaGround(baserow[x], materialKey) : d;
+
+                sr += ((LONG)((ground >> 16) & 0xFFu) -
                        (LONG)((materialKey >> 16) & 0xFFu)) * (LONG)Shift / 255;
-                sg += ((LONG)((d >> 8) & 0xFFu) -
+                sg += ((LONG)((ground >> 8) & 0xFFu) -
                        (LONG)((materialKey >> 8) & 0xFFu)) * (LONG)Shift / 255;
-                sb += ((LONG)(d & 0xFFu) -
+                sb += ((LONG)(ground & 0xFFu) -
                        (LONG)(materialKey & 0xFFu)) * (LONG)Shift / 255;
                 if (sr < 0) sr = 0; else if (sr > 255) sr = 255;
                 if (sg < 0) sg = 0; else if (sg > 255) sg = 255;
@@ -3447,10 +3487,10 @@ DwmBlitStopWorkers(void)
 }
 
 static void
-DwmBlitWindowBands(ULONG *Composition, LONG Width,
-                   LONG Left, LONG Top, LONG Right, LONG Bottom,
-                   const BYTE *Pixels, const ULONG *Wallpaper,
-                   const ULONG *BackdropBase, const DWM_WIN *Window)
+DwmBlitWindowBandsOne(ULONG *Composition, LONG Width,
+                      LONG Left, LONG Top, LONG Right, LONG Bottom,
+                      const BYTE *Pixels, const ULONG *Wallpaper,
+                      const ULONG *BackdropBase, const DWM_WIN *Window)
 {
     LONGLONG WindowLeft = (LONGLONG)Window->x - g_originX;
     LONGLONG WindowTop = (LONGLONG)Window->y - g_originY;
@@ -3500,6 +3540,50 @@ DwmBlitWindowBands(ULONG *Composition, LONG Width,
         Job.Active = 1;
     if (!DwmBlitRunBands(&Job))
         WaitForSingleObject(g_blitDone, INFINITE);
+}
+
+/* Frame RECTL pool of the frame being composed; window regions index into it. */
+static const RECTL *g_regionRects;
+static ULONG g_regionRectTotal;
+
+/* A regioned window owns only its region: composite it one region rectangle
+ * at a time, so the backing pixels outside the region never reach the screen. */
+static void
+DwmBlitWindowBands(ULONG *Composition, LONG Width,
+                   LONG Left, LONG Top, LONG Right, LONG Bottom,
+                   const BYTE *Pixels, const ULONG *Wallpaper,
+                   const ULONG *BackdropBase, const DWM_WIN *Window)
+{
+    ULONG Index;
+
+    if (Window->RegionRectCount == 0)
+    {
+        DwmBlitWindowBandsOne(Composition, Width, Left, Top, Right, Bottom,
+                              Pixels, Wallpaper, BackdropBase, Window);
+        return;
+    }
+    if (g_regionRects == NULL || Window->RegionRectBase > g_regionRectTotal ||
+        Window->RegionRectCount > g_regionRectTotal - Window->RegionRectBase)
+        return;
+    for (Index = 0; Index < Window->RegionRectCount; ++Index)
+    {
+        const RECTL *R = &g_regionRects[Window->RegionRectBase + Index];
+        LONGLONG L = (LONGLONG)Window->x - g_originX + R->left;
+        LONGLONG T = (LONGLONG)Window->y - g_originY + R->top;
+        LONGLONG Rr = (LONGLONG)Window->x - g_originX + R->right;
+        LONGLONG B = (LONGLONG)Window->y - g_originY + R->bottom;
+
+        if (R->right <= R->left || R->bottom <= R->top)
+            continue;
+        if (L < Left) L = Left;
+        if (T < Top) T = Top;
+        if (Rr > Right) Rr = Right;
+        if (B > Bottom) B = Bottom;
+        if (Rr <= L || B <= T)
+            continue;
+        DwmBlitWindowBandsOne(Composition, Width, (LONG)L, (LONG)T, (LONG)Rr, (LONG)B,
+                              Pixels, Wallpaper, BackdropBase, Window);
+    }
 }
 
 static void
@@ -3561,6 +3645,9 @@ DwmCoverPixel(ULONG Prior, ULONG Pixel, ULONG Cover)
            (((Pixel & 0xFFu) * Cover + (Prior & 0xFFu) * Inverse) / 255u);
 }
 
+/* defined with the other compositor state below; the scaled blit needs the wallpaper copy for Mica */
+static void *g_backdropBits;
+
 static void
 DwmBlitScaled(ULONG *comp, LONG scrW,
               LONG clipL, LONG clipT, LONG clipR, LONG clipB,
@@ -3578,6 +3665,7 @@ DwmBlitScaled(ULONG *comp, LONG scrW,
     LONG *sx0Tab, *sx1Tab, *stepXTab;
     ULONG matKey = 0xFFFFFFFFu, matKey2 = 0xFFFFFFFFu, matOpacity = 255;
     BOOL matWholeWindow = FALSE;
+    BOOL matMica = FALSE;
     BOOL premultiplied = material != NULL &&
                          (material->LayerFlags & DWM_WINDOW_PREMULTIPLIED_ALPHA) != 0;
     LONG matCx0 = 0, matCy0 = 0, matCx1 = 0, matCy1 = 0;
@@ -3613,6 +3701,9 @@ DwmBlitScaled(ULONG *comp, LONG scrW,
         c = material->BackdropColorization;
         matKey2 = ((c & 0xFFu) << 16) | (c & 0xFF00u) | ((c >> 16) & 0xFFu);
         matOpacity = material->BackdropOpacity;
+        /* Mica and Mica Alt sample only the wallpaper, also while the window is scaled */
+        matMica = g_backdropBits != NULL &&
+            (material->BackdropType == DWM_BACKDROP_MAIN || material->BackdropType == DWM_BACKDROP_TABBED);
     }
 
     if (pix == NULL || srcCx <= 0 || srcCy <= 0 || dstCx <= 0 || dstCy <= 0 ||
@@ -3804,8 +3895,9 @@ DwmBlitScaled(ULONG *comp, LONG scrW,
                     {
                         DwmBlendConstantGlass(
                             dstrow + x,
-                            (backdropBase != NULL ? backdropBase + (SIZE_T)y * scrW : dstrow) + x,
-                            End - x, s, Key, matOpacity, Weight);
+                            (matMica ? ((const ULONG *)g_backdropBits + (SIZE_T)y * scrW) :
+                             backdropBase != NULL ? backdropBase + (SIZE_T)y * scrW : dstrow) + x,
+                            End - x, s, Key, matOpacity, Weight, matMica);
                         x = End - 1;
                         continue;
                     }
@@ -3818,6 +3910,8 @@ DwmBlitScaled(ULONG *comp, LONG scrW,
                     LONG sb = (LONG)(s & 0xFFu);
 
                     d = backdropBase != NULL ? backdropBase[(SIZE_T)y * scrW + x] : dstrow[x];
+                    if (matMica)
+                        d = DwmMicaGround(((const ULONG *)g_backdropBits)[(SIZE_T)y * scrW + x], Key);
                     sr += DwmDivideChannel255(((LONG)((d >> 16) & 0xFFu) -
                                                (LONG)((Key >> 16) & 0xFFu)) * (LONG)Shift);
                     sg += DwmDivideChannel255(((LONG)((d >> 8) & 0xFFu) -
@@ -3876,10 +3970,44 @@ DwmBlitWindowAnimated(ULONG *comp, LONG scrW,
             return;
     }
 
-    DwmBlitScaled(comp, scrW, clipL, clipT, clipR, clipB,
-                  pix, w->cx, w->cy, w->Stride,
-                  dstX, dstY, drawCx, drawCy, alpha, w,
-                  backdropBase, w->CornerRadius);
+    if (w->RegionRectCount == 0)
+    {
+        DwmBlitScaled(comp, scrW, clipL, clipT, clipR, clipB,
+                      pix, w->cx, w->cy, w->Stride,
+                      dstX, dstY, drawCx, drawCy, alpha, w,
+                      backdropBase, w->CornerRadius);
+    }
+    else if (g_regionRects != NULL && w->RegionRectBase <= g_regionRectTotal &&
+             w->RegionRectCount <= g_regionRectTotal - w->RegionRectBase)
+    {
+        /* A regioned window keeps its shape while it animates: the region
+         * rectangles scale with the window, one blit per rectangle.  Shared
+         * edges scale identically, so neighbouring rectangles leave no gap. */
+        ULONG Index;
+
+        for (Index = 0; Index < w->RegionRectCount; ++Index)
+        {
+            const RECTL *R = &g_regionRects[w->RegionRectBase + Index];
+            LONGLONG L, T, Rr, B;
+
+            if (R->right <= R->left || R->bottom <= R->top)
+                continue;
+            L = dstX + (LONGLONG)R->left * drawCx / w->cx;
+            T = dstY + (LONGLONG)R->top * drawCy / w->cy;
+            Rr = dstX + (LONGLONG)R->right * drawCx / w->cx;
+            B = dstY + (LONGLONG)R->bottom * drawCy / w->cy;
+            if (L < clipL) L = clipL;
+            if (T < clipT) T = clipT;
+            if (Rr > clipR) Rr = clipR;
+            if (B > clipB) B = clipB;
+            if (Rr <= L || B <= T)
+                continue;
+            DwmBlitScaled(comp, scrW, (LONG)L, (LONG)T, (LONG)Rr, (LONG)B,
+                          pix, w->cx, w->cy, w->Stride,
+                          dstX, dstY, drawCx, drawCy, alpha, w,
+                          backdropBase, w->CornerRadius);
+        }
+    }
 
     if (dxpix != NULL && w->DxWidth != 0 && w->DxHeight != 0)
     {
@@ -4554,6 +4682,8 @@ DwmComposeLoop(HANDLE hStopEvent)
         }
 
         wins = (PDWM_WIN)(g_buf + hdr->WinArrayBase);
+        g_regionRects = (const RECTL *)(g_buf + hdr->BlurRectArrayBase);
+        g_regionRectTotal = hdr->BlurRectCount;
         DwmDxHoldFrames(wins, hdr->Count);
         DwmDxSweepSurfaces(wins, hdr->Count);
         for (i = 0; i < hdr->Count; ++i)
@@ -4780,8 +4910,10 @@ DwmComposeLoop(HANDLE hStopEvent)
                                     &((const RECTL *)(g_buf + hdr->BlurRectArrayBase))[wins[i].BlurRectBase] : NULL,
                                 g_originX, g_originY, DwmBlurRadius()) ||
                             !DwmBlendShadow(NULL, g_W, g_H, 0, 0, g_W, g_H, &wins[i]) ||
-                            !DwmGpuComposeWindow(&wins[i], gpix,
-                                                 g_originX, g_originY))
+                            !DwmGpuComposeWindowRegion(&wins[i], gpix,
+                                                 g_originX, g_originY,
+                                                 (const RECTL *)(g_buf + hdr->BlurRectArrayBase),
+                                                 hdr->BlurRectCount))
                         {
                             gpuFrame = FALSE;
                         }

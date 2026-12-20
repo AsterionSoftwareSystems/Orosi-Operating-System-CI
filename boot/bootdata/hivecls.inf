@@ -34,6 +34,7 @@ HKCR,"Folder\shell\open\command","",0x00000000,"explorer.exe ""%1"""
 HKCR,"Folder\shell\open\command","DelegateExecute",0x00000000,"{11dbb47c-a525-400b-9e80-a54615a090c0}"
 HKCR,"Folder\shell\explore","BrowserFlags",0x00010001,"0x00000022"
 HKCR,"Folder\shell\explore","ExplorerFlags",0x00010001,"0x00000021"
+HKCR,"Folder\shell\explore","ProgrammaticAccessOnly",0x00000000,""
 HKCR,"Folder\shell\explore\command","",0x00000000,"explorer.exe /e,""%1"""
 HKCR,"Folder\shell\explore\command","DelegateExecute",0x00000000,"{11dbb47c-a525-400b-9e80-a54615a090c0}"
 HKCR,"AllFilesystemObjects","ConflictPrompt",0x00000000,"prop:System.ItemTypeText;System.Size;System.DateModified;System.DateCreated"
@@ -79,9 +80,12 @@ HKCR,"clpfile\shell\open\command","",0x00020000,"%SystemRoot%\system32\orosi_pla
 ; Event Log File
 HKCR,".evt","",0x00000000,"evtfile"
 HKCR,"evtfile","",0x00000000,"Event Log File"
-HKCR,"evtfile","FriendlyTypeName",0x00020000,"@%SystemRoot%\system32\eventvwr.exe,-121"
-HKCR,"evtfile\DefaultIcon","",0x00020000,"%SystemRoot%\system32\eventvwr.exe,1"
+HKCR,"evtfile\DefaultIcon","",0x00020000,"%SystemRoot%\system32\eventvwr.exe,0"
 HKCR,"evtfile\shell\open\command","",0x00020000,"%SystemRoot%\system32\eventvwr.exe /l:""%1"""
+HKCR,".evtx","",0x00000000,"evtxfile"
+HKCR,"evtxfile","",0x00000000,"Event Log"
+HKCR,"evtxfile\DefaultIcon","",0x00020000,"%SystemRoot%\system32\eventvwr.exe,0"
+HKCR,"evtxfile\shell\open\command","",0x00020000,"%SystemRoot%\system32\eventvwr.exe /l:""%1"""
 
 ; Rich Text Files
 HKCR,".rtf","",0x00000000,"rtffile"

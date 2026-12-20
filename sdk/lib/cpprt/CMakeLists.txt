@@ -9,6 +9,7 @@ if(MSVC)
     list(APPEND SOURCE
         ehvec.cpp
         new_nothrow.cpp
+        nothrow.cpp
         terminate.cpp
         typeinfo.cpp)
     if(ARCH STREQUAL "i386")

@@ -53,6 +53,13 @@ HKLM
 								'{40419485-C444-4567-851A-2DD7BFA1684D}' = s 'Phone and Modem'
 								'{74246bfc-4c96-11d0-abef-0020af6b0b7a}' = s 'Device Manager'
 								'{7A979262-40CE-46ff-AEEE-7884AC3B6136}' = s 'Add Hardware'
+								'{9C60DE1E-E5FC-40f4-A487-460851A8D915}' = s 'AutoPlay'
+								'{C58C4893-3BE0-4B45-ABB5-A63E4B8C8651}' = s 'Troubleshooting'
+								'{B2C761C6-29BC-4f19-9251-E6195265BAF1}' = s 'Color Management'
+								'{1206F5F1-0569-412C-8FEC-3204630DFB70}' = s 'Credential Manager'
+								'{80F3F1D5-FECA-45F3-BC32-752C152E456E}' = s 'Tablet PC Settings'
+								'{5ea4f148-308c-46d7-98a9-49041b1dd468}' = s 'Mobility Center'
+								'{F82DF8F7-8B9F-442E-A48C-818EA735FF9B}' = s 'Pen and Touch'
 								'{9FE63AFD-59CF-4419-9775-ABCC3849F861}' = s 'Recovery'
 								'{17cd9488-1228-4b2f-88ce-4298e93e0966}' = s 'Default Programs'
 								'{A8A91A66-3A7D-4424-8D24-04E180695C7A}' = s 'Devices and Printers'
@@ -275,7 +282,7 @@ HKCR
 			{
 				Open
 				{
-					Command = e '%%SystemRoot%%\system32\rundll32.exe shell32.dll,Control_RunDLL sysdm.cpl'
+					Command = e '%%SystemRoot%%\system32\control.exe /name Microsoft.System'
 				}
 			}
 			ShellFolder
@@ -352,7 +359,7 @@ HKCR
 			{
 				Open
 				{
-					Command = e '%%SystemRoot%%\system32\rundll32.exe shell32.dll,Control_RunDLL leewaydisp.cpl,@1'
+					Command = e '%%SystemRoot%%\system32\rundll32.exe shell32.dll,Control_RunDLL disp_b.cpl,@1'
 				}
 			}
 			ShellFolder
@@ -655,12 +662,12 @@ HKCR
 			val 'System.Software.TasksFileUrl' = s 'Internal'
 			val InfoTip = s 'View and update your hardware''s settings and driver software.'
 			val LocalizedString = s 'Device Manager'
-			DefaultIcon = e '%%SystemRoot%%\system32\devmgmt.exe,0'
+			DefaultIcon = e '%%SystemRoot%%\system32\devmgr.dll,-20'
 			Shell
 			{
 				Open
 				{
-					Command = e '%%SystemRoot%%\system32\devmgmt.exe'
+					Command = e '%%SystemRoot%%\system32\mmc.exe devmgmt.msc'
 				}
 			}
 			ShellFolder
@@ -689,6 +696,202 @@ HKCR
 				Open
 				{
 					Command = e '%%SystemRoot%%\system32\rundll32.exe shell32.dll,Control_RunDLL hdwwiz.cpl'
+				}
+			}
+			ShellFolder
+			{
+				val Attributes = d '0'
+			}
+		}
+	}
+}
+
+HKCR
+{
+	NoRemove CLSID
+	{
+		ForceRemove {F82DF8F7-8B9F-442E-A48C-818EA735FF9B} = s 'Pen and Touch'
+		{
+			val 'System.ApplicationName' = s 'Microsoft.PenAndTouch'
+			val 'System.ControlPanel.Category' = s '2'
+			val '{305CA226-D286-468e-B848-2B2E8E697B74} 2' = s '2'
+			val 'System.Software.TasksFileUrl' = s 'Internal'
+			val InfoTip = e '@%%SystemRoot%%\system32\pentouch.cpl,-1002'
+			val LocalizedString = e '@%%SystemRoot%%\system32\pentouch.cpl,-1001'
+			DefaultIcon = e '%%SystemRoot%%\system32\pentouch.cpl,-100'
+			Shell
+			{
+				Open
+				{
+					Command = e '%%SystemRoot%%\system32\rundll32.exe shell32.dll,Control_RunDLL pentouch.cpl'
+				}
+			}
+			ShellFolder
+			{
+				val Attributes = d '0'
+			}
+		}
+	}
+}
+
+HKCR
+{
+	NoRemove CLSID
+	{
+		ForceRemove {5ea4f148-308c-46d7-98a9-49041b1dd468} = s 'Mobility Center'
+		{
+			val 'System.ApplicationName' = s 'Microsoft.MobilityCenter'
+			val 'System.ControlPanel.Category' = s '2'
+			val '{305CA226-D286-468e-B848-2B2E8E697B74} 2' = s '2'
+			val 'System.Software.TasksFileUrl' = s 'Internal'
+			val InfoTip = e '@%%SystemRoot%%\system32\mblctr.cpl,-1002'
+			val LocalizedString = e '@%%SystemRoot%%\system32\mblctr.cpl,-1001'
+			DefaultIcon = e '%%SystemRoot%%\system32\mblctr.cpl,-100'
+			Shell
+			{
+				Open
+				{
+					Command = e '%%SystemRoot%%\system32\rundll32.exe shell32.dll,Control_RunDLL mblctr.cpl'
+				}
+			}
+			ShellFolder
+			{
+				val Attributes = d '0'
+			}
+		}
+	}
+}
+
+HKCR
+{
+	NoRemove CLSID
+	{
+		ForceRemove {80F3F1D5-FECA-45F3-BC32-752C152E456E} = s 'Tablet PC Settings'
+		{
+			val 'System.ApplicationName' = s 'Microsoft.TabletPCSettings'
+			val 'System.ControlPanel.Category' = s '2'
+			val '{305CA226-D286-468e-B848-2B2E8E697B74} 2' = s '2'
+			val 'System.Software.TasksFileUrl' = s 'Internal'
+			val InfoTip = e '@%%SystemRoot%%\system32\tabletpc.cpl,-1002'
+			val LocalizedString = e '@%%SystemRoot%%\system32\tabletpc.cpl,-1001'
+			DefaultIcon = e '%%SystemRoot%%\system32\tabletpc.cpl,-100'
+			Shell
+			{
+				Open
+				{
+					Command = e '%%SystemRoot%%\system32\rundll32.exe shell32.dll,Control_RunDLL tabletpc.cpl'
+				}
+			}
+			ShellFolder
+			{
+				val Attributes = d '0'
+			}
+		}
+	}
+}
+
+HKCR
+{
+	NoRemove CLSID
+	{
+		ForceRemove {1206F5F1-0569-412C-8FEC-3204630DFB70} = s 'Credential Manager'
+		{
+			val 'System.ApplicationName' = s 'Microsoft.CredentialManager'
+			val 'System.ControlPanel.Category' = s '9'
+			val '{305CA226-D286-468e-B848-2B2E8E697B74} 2' = s '9'
+			val 'System.Software.TasksFileUrl' = s 'Internal'
+			val InfoTip = e '@%%SystemRoot%%\system32\credmgr.cpl,-1002'
+			val LocalizedString = e '@%%SystemRoot%%\system32\credmgr.cpl,-1001'
+			DefaultIcon = e '%%SystemRoot%%\system32\credmgr.cpl,-100'
+			Shell
+			{
+				Open
+				{
+					Command = e '%%SystemRoot%%\system32\rundll32.exe shell32.dll,Control_RunDLL credmgr.cpl'
+				}
+			}
+			ShellFolder
+			{
+				val Attributes = d '0'
+			}
+		}
+	}
+}
+
+HKCR
+{
+	NoRemove CLSID
+	{
+		ForceRemove {B2C761C6-29BC-4f19-9251-E6195265BAF1} = s 'Color Management'
+		{
+			val 'System.ApplicationName' = s 'Microsoft.ColorManagement'
+			val 'System.ControlPanel.Category' = s '2'
+			val '{305CA226-D286-468e-B848-2B2E8E697B74} 2' = s '2'
+			val 'System.Software.TasksFileUrl' = s 'Internal'
+			val InfoTip = e '@%%SystemRoot%%\system32\colorcpl.cpl,-1002'
+			val LocalizedString = e '@%%SystemRoot%%\system32\colorcpl.cpl,-1001'
+			DefaultIcon = e '%%SystemRoot%%\system32\colorcpl.cpl,-100'
+			Shell
+			{
+				Open
+				{
+					Command = e '%%SystemRoot%%\system32\rundll32.exe shell32.dll,Control_RunDLL colorcpl.cpl'
+				}
+			}
+			ShellFolder
+			{
+				val Attributes = d '0'
+			}
+		}
+	}
+}
+
+HKCR
+{
+	NoRemove CLSID
+	{
+		ForceRemove {C58C4893-3BE0-4B45-ABB5-A63E4B8C8651} = s 'Troubleshooting'
+		{
+			val 'System.ApplicationName' = s 'Microsoft.Troubleshooting'
+			val 'System.ControlPanel.Category' = s '5'
+			val '{305CA226-D286-468e-B848-2B2E8E697B74} 2' = s '5'
+			val 'System.Software.TasksFileUrl' = s 'Internal'
+			val InfoTip = e '@%%SystemRoot%%\system32\troubleshoot.cpl,-1002'
+			val LocalizedString = e '@%%SystemRoot%%\system32\troubleshoot.cpl,-1001'
+			DefaultIcon = e '%%SystemRoot%%\system32\troubleshoot.cpl,-100'
+			Shell
+			{
+				Open
+				{
+					Command = e '%%SystemRoot%%\system32\rundll32.exe shell32.dll,Control_RunDLL troubleshoot.cpl'
+				}
+			}
+			ShellFolder
+			{
+				val Attributes = d '0'
+			}
+		}
+	}
+}
+
+HKCR
+{
+	NoRemove CLSID
+	{
+		ForceRemove {9C60DE1E-E5FC-40f4-A487-460851A8D915} = s 'AutoPlay'
+		{
+			val 'System.ApplicationName' = s 'Microsoft.AutoPlay'
+			val 'System.ControlPanel.Category' = s '2'
+			val '{305CA226-D286-468e-B848-2B2E8E697B74} 2' = s '2'
+			val 'System.Software.TasksFileUrl' = s 'Internal'
+			val InfoTip = e '@%%SystemRoot%%\system32\autoplaycpl.cpl,-1002'
+			val LocalizedString = e '@%%SystemRoot%%\system32\autoplaycpl.cpl,-1001'
+			DefaultIcon = e '%%SystemRoot%%\system32\autoplaycpl.cpl,-100'
+			Shell
+			{
+				Open
+				{
+					Command = e '%%SystemRoot%%\system32\rundll32.exe shell32.dll,Control_RunDLL autoplaycpl.cpl'
 				}
 			}
 			ShellFolder

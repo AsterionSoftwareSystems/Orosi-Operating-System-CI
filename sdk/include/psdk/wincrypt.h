@@ -1179,6 +1179,7 @@ typedef struct _CTL_USAGE_MATCH {
 #define CERT_CHAIN_DISABLE_PASS1_QUALITY_FILTERING     0x00000040
 #define CERT_CHAIN_RETURN_LOWER_QUALITY_CONTEXTS       0x00000080
 #define CERT_CHAIN_DISABLE_AUTH_ROOT_AUTO_UPDATE       0x00000100
+#define CERT_CHAIN_DISABLE_AIA                         0x00002000
 #define CERT_CHAIN_TIMESTAMP_TIME                      0x00000200
 
 typedef struct _CERT_CHAIN_PARA {
@@ -3105,6 +3106,15 @@ typedef struct _CRL_FIND_ISSUED_FOR_PARA
 #define CTL_FIND_SUBJECT   4
 #define CTL_FIND_EXISTING  5
 
+#define CTL_ANY_SUBJECT_TYPE  1
+#define CTL_CERT_SUBJECT_TYPE 2
+
+typedef struct _CTL_ANY_SUBJECT_INFO
+{
+    CRYPT_ALGORITHM_IDENTIFIER SubjectAlgorithm;
+    CRYPT_DATA_BLOB            SubjectIdentifier;
+} CTL_ANY_SUBJECT_INFO, *PCTL_ANY_SUBJECT_INFO;
+
 typedef struct _CTL_FIND_USAGE_PARA
 {
     DWORD           cbSize;
@@ -3391,6 +3401,7 @@ typedef struct _CTL_FIND_SUBJECT_PARA
 #define szOID_OEM_WHQL_CRYPTO                "1.3.6.1.4.1.311.10.3.7"
 #define szOID_EMBEDDED_NT_CRYPTO             "1.3.6.1.4.1.311.10.3.8"
 #define szOID_ROOT_LIST_SIGNER               "1.3.6.1.4.1.311.10.3.9"
+#define szOID_DISALLOWED_LIST                "1.3.6.1.4.1.311.10.3.30"
 #define szOID_KP_QUALIFIED_SUBORDINATION     "1.3.6.1.4.1.311.10.3.10"
 #define szOID_KP_KEY_RECOVERY                "1.3.6.1.4.1.311.10.3.11"
 #define szOID_KP_DOCUMENT_SIGNING            "1.3.6.1.4.1.311.10.3.12"
@@ -3774,6 +3785,7 @@ typedef struct _CTL_FIND_SUBJECT_PARA
 #define CRYPT_ACQUIRE_CACHE_FLAG         0x00000001
 #define CRYPT_ACQUIRE_USE_PROV_INFO_FLAG 0x00000002
 #define CRYPT_ACQUIRE_COMPARE_KEY_FLAG   0x00000004
+#define CRYPT_ACQUIRE_NO_HEALING         0x00000008
 #define CRYPT_ACQUIRE_SILENT_FLAG        0x00000040
 #define CRYPT_ACQUIRE_NCRYPT_KEY_FLAGS_MASK  0x00070000
 #define CRYPT_ACQUIRE_ALLOW_NCRYPT_KEY_FLAG  0x00010000
@@ -4343,6 +4355,7 @@ typedef BOOL (WINAPI *PFN_CMSG_IMPORT_KEY_TRANS)(
 
 /* CryptMsgEncodeAndSignCTL flags */
 #define CMSG_ENCODED_SORTED_CTL_FLAG               0x1
+#define CMSG_ENCODE_SORTED_CTL_FLAG                0x1
 #define CMSG_ENCODE_HASHED_SUBJECT_IDENTIFIER_FLAG 0x2
 
 /* PFXImportCertStore flags */
@@ -5438,6 +5451,15 @@ CertFindCTLInStore(
   _In_ DWORD dwFindType,
   _In_opt_ const void *pvFindPara,
   _In_opt_ PCCTL_CONTEXT pPrevCtlContext);
+
+PCTL_ENTRY
+WINAPI
+CertFindSubjectInCTL(
+  _In_ DWORD dwEncodingType,
+  _In_ DWORD dwSubjectType,
+  _In_ void *pvSubject,
+  _In_ PCCTL_CONTEXT pCtlContext,
+  _In_ DWORD dwFlags);
 
 PCCERT_CONTEXT
 WINAPI
@@ -6762,6 +6784,9 @@ WINCRYPT32API PCCRL_CONTEXT WINAPI CertFindCRLInStore(HCERTSTORE hCertStore,
 WINCRYPT32API PCCTL_CONTEXT WINAPI CertFindCTLInStore(HCERTSTORE hCertStore,
  DWORD dwCertEncodingType, DWORD dwFindFlags, DWORD dwFindType,
  const void *pvFindPara, PCCTL_CONTEXT pPrevCtlContext);
+
+WINCRYPT32API PCTL_ENTRY WINAPI CertFindSubjectInCTL(DWORD dwEncodingType,
+ DWORD dwSubjectType, void *pvSubject, PCCTL_CONTEXT pCtlContext, DWORD dwFlags);
 
 WINCRYPT32API PCCERT_CONTEXT WINAPI CertGetIssuerCertificateFromStore(HCERTSTORE hCertStore,
  PCCERT_CONTEXT pSubjectContext, PCCERT_CONTEXT pPrevIssuerContext,

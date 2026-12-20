@@ -8,6 +8,14 @@
 
 #include "precomp.h"
 
+/* Tool cursor from mspaint's resources; the system cursor when the module carries none */
+static HCURSOR LoadToolCursor(UINT id, LPCWSTR fallback)
+{
+    HCURSOR hCursor = ::LoadCursorW(g_hinstExe, MAKEINTRESOURCEW(id));
+    return hCursor ? hCursor : ::LoadCursorW(NULL, fallback);
+}
+
+
 CCanvasWindow canvasWindow;
 
 /* FUNCTIONS ********************************************************/
@@ -467,7 +475,7 @@ LRESULT CCanvasWindow::OnButtonDown(UINT nMsg, WPARAM wParam, LPARAM lParam, BOO
     {
         m_ptOrig = pt;
         SetCapture();
-        ::SetCursor(::LoadCursorW(g_hinstExe, MAKEINTRESOURCEW(IDC_HANDDRAG)));
+        ::SetCursor(LoadToolCursor(IDC_HANDDRAG, IDC_HAND));
         return 0;
     }
 
@@ -745,7 +753,7 @@ LRESULT CCanvasWindow::OnSetCursor(UINT nMsg, WPARAM wParam, LPARAM lParam, BOOL
 
     if (m_nMouseDownMsg == WM_MBUTTONDOWN)
     {
-        ::SetCursor(::LoadCursorW(g_hinstExe, MAKEINTRESOURCEW(IDC_HANDDRAG)));
+        ::SetCursor(LoadToolCursor(IDC_HANDDRAG, IDC_HAND));
         return 0;
     }
 
@@ -779,19 +787,19 @@ LRESULT CCanvasWindow::OnSetCursor(UINT nMsg, WPARAM wParam, LPARAM lParam, BOOL
         switch (toolsModel.GetActiveTool())
         {
             case TOOL_FILL:
-                ::SetCursor(::LoadCursorW(g_hinstExe, MAKEINTRESOURCEW(IDC_FILL)));
+                ::SetCursor(LoadToolCursor(IDC_FILL, IDC_CROSS));
                 break;
             case TOOL_COLOR:
-                ::SetCursor(::LoadCursorW(g_hinstExe, MAKEINTRESOURCEW(IDC_COLOR)));
+                ::SetCursor(LoadToolCursor(IDC_COLOR, IDC_CROSS));
                 break;
             case TOOL_ZOOM:
-                ::SetCursor(::LoadCursorW(g_hinstExe, MAKEINTRESOURCEW(IDC_ZOOM)));
+                ::SetCursor(LoadToolCursor(IDC_ZOOM, IDC_CROSS));
                 break;
             case TOOL_PEN:
-                ::SetCursor(::LoadCursorW(g_hinstExe, MAKEINTRESOURCEW(IDC_PEN)));
+                ::SetCursor(LoadToolCursor(IDC_PEN, IDC_CROSS));
                 break;
             case TOOL_AIRBRUSH:
-                ::SetCursor(::LoadCursorW(g_hinstExe, MAKEINTRESOURCEW(IDC_AIRBRUSH)));
+                ::SetCursor(LoadToolCursor(IDC_AIRBRUSH, IDC_CROSS));
                 break;
             case TOOL_RUBBER:
             {

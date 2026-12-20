@@ -241,6 +241,51 @@ HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion","DevicePath",0x00020002,"%Syste
 HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion","ProgramFilesPath",0x00020002,"%ProgramFiles%"
 HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion","MediaPathUnexpanded",0x00020000,"%SystemRoot%\Media"
 HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion","WallPaperDir",0x00020002,"%SystemRoot%\Web\Wallpaper"
+; Event Log channel and publisher registrations (manifest installs write here; wevtsvc hosts the channels)
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Publishers",,0x00000012
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Channels\Application","Enabled",0x00010001,0x00000001
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Channels\Application","Type",0x00010001,0x00000000
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Channels\Security","Enabled",0x00010001,0x00000001
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Channels\Security","Type",0x00010001,0x00000000
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Channels\System","Enabled",0x00010001,0x00000001
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Channels\System","Type",0x00010001,0x00000000
+; Task Scheduler history: Microsoft-Windows-TaskScheduler/Operational, disabled until Enable All Tasks History, as on Windows
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Channels\Microsoft-Windows-TaskScheduler/Operational","Enabled",0x00010001,0x00000000
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Channels\Microsoft-Windows-TaskScheduler/Operational","Type",0x00010001,0x00000001
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Channels\Microsoft-Windows-TaskScheduler/Operational","Isolation",0x00010001,0x00000000
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Channels\Microsoft-Windows-TaskScheduler/Operational","OwningPublisher",0x00000000,"{de7b24ea-73c8-4a09-985d-5bdadcfa9017}"
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Publishers\{de7b24ea-73c8-4a09-985d-5bdadcfa9017}",,0x00000000,"Microsoft-Windows-TaskScheduler"
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Publishers\{de7b24ea-73c8-4a09-985d-5bdadcfa9017}","ResourceFileName",0x00020000,"%SystemRoot%\system32\schedsvc.dll"
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Publishers\{de7b24ea-73c8-4a09-985d-5bdadcfa9017}","MessageFileName",0x00020000,"%SystemRoot%\system32\schedsvc.dll"
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Publishers\{de7b24ea-73c8-4a09-985d-5bdadcfa9017}\ChannelReferences","Count",0x00010001,0x00000001
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Publishers\{de7b24ea-73c8-4a09-985d-5bdadcfa9017}\ChannelReferences\0",,0x00000000,"Microsoft-Windows-TaskScheduler/Operational"
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Publishers\{de7b24ea-73c8-4a09-985d-5bdadcfa9017}\ChannelReferences\0","Id",0x00010001,0x00000010
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Publishers\{de7b24ea-73c8-4a09-985d-5bdadcfa9017}\ChannelReferences\0","Flags",0x00010001,0x00000000
+
+; Group Policy and User Profile Service history, enabled as on Windows
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Channels\Microsoft-Windows-GroupPolicy/Operational","Enabled",0x00010001,0x00000001
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Channels\Microsoft-Windows-GroupPolicy/Operational","Type",0x00010001,0x00000001
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Channels\Microsoft-Windows-GroupPolicy/Operational","Isolation",0x00010001,0x00000000
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Channels\Microsoft-Windows-GroupPolicy/Operational","OwningPublisher",0x00000000,"{aea1b4fa-97d1-45f2-a64c-4d69fffd92c9}"
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Publishers\{aea1b4fa-97d1-45f2-a64c-4d69fffd92c9}",,0x00000000,"Microsoft-Windows-GroupPolicy"
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Publishers\{aea1b4fa-97d1-45f2-a64c-4d69fffd92c9}","ResourceFileName",0x00020000,"%SystemRoot%\system32\gpsvc.dll"
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Publishers\{aea1b4fa-97d1-45f2-a64c-4d69fffd92c9}","MessageFileName",0x00020000,"%SystemRoot%\system32\gpsvc.dll"
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Publishers\{aea1b4fa-97d1-45f2-a64c-4d69fffd92c9}\ChannelReferences","Count",0x00010001,0x00000001
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Publishers\{aea1b4fa-97d1-45f2-a64c-4d69fffd92c9}\ChannelReferences\0",,0x00000000,"Microsoft-Windows-GroupPolicy/Operational"
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Publishers\{aea1b4fa-97d1-45f2-a64c-4d69fffd92c9}\ChannelReferences\0","Id",0x00010001,0x00000010
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Publishers\{aea1b4fa-97d1-45f2-a64c-4d69fffd92c9}\ChannelReferences\0","Flags",0x00010001,0x00000000
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Channels\Microsoft-Windows-User Profile Service/Operational","Enabled",0x00010001,0x00000001
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Channels\Microsoft-Windows-User Profile Service/Operational","Type",0x00010001,0x00000001
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Channels\Microsoft-Windows-User Profile Service/Operational","Isolation",0x00010001,0x00000000
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Channels\Microsoft-Windows-User Profile Service/Operational","OwningPublisher",0x00000000,"{89b1e9f0-5aff-44a6-9b44-0a07a4c4bd19}"
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Publishers\{89b1e9f0-5aff-44a6-9b44-0a07a4c4bd19}",,0x00000000,"Microsoft-Windows-User Profile Service"
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Publishers\{89b1e9f0-5aff-44a6-9b44-0a07a4c4bd19}","ResourceFileName",0x00020000,"%SystemRoot%\system32\winlogon.exe"
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Publishers\{89b1e9f0-5aff-44a6-9b44-0a07a4c4bd19}","MessageFileName",0x00020000,"%SystemRoot%\system32\winlogon.exe"
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Publishers\{89b1e9f0-5aff-44a6-9b44-0a07a4c4bd19}\ChannelReferences","Count",0x00010001,0x00000001
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Publishers\{89b1e9f0-5aff-44a6-9b44-0a07a4c4bd19}\ChannelReferences\0",,0x00000000,"Microsoft-Windows-User Profile Service/Operational"
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Publishers\{89b1e9f0-5aff-44a6-9b44-0a07a4c4bd19}\ChannelReferences\0","Id",0x00010001,0x00000010
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Publishers\{89b1e9f0-5aff-44a6-9b44-0a07a4c4bd19}\ChannelReferences\0","Flags",0x00010001,0x00000000
+
 HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Internet Settings\5.0\User Agent\Post Platform",".NET CLR 1.1.4322",0x00000000,""
 HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Internet Settings\5.0\User Agent\Post Platform",".NET CLR 2.0.50727",0x00000000,""
 HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths",,0x00000012
@@ -358,17 +403,24 @@ HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Control Panel\Cpls","Input",0x00
 HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Control Panel\don't load",,0x00000012
 HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Control Panel\don't load","access.cpl",0x00000000,"No"
 HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Control Panel\don't load","appwiz.cpl",0x00000000,"No"
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Control Panel\don't load","credmgr.cpl",0x00000000,"No"
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Control Panel\don't load","colorcpl.cpl",0x00000000,"No"
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Control Panel\don't load","autoplaycpl.cpl",0x00000000,"No"
 HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Control Panel\don't load","desk.cpl",0x00000000,"No"
 HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Control Panel\don't load","hdwwiz.cpl",0x00000000,"No"
 HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Control Panel\don't load","inetcpl.cpl",0x00000000,"No"
 HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Control Panel\don't load","intl.cpl",0x00000000,"No"
 HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Control Panel\don't load","main.cpl",0x00000000,"No"
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Control Panel\don't load","mblctr.cpl",0x00000000,"No"
 HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Control Panel\don't load","mmsys.cpl",0x00000000,"No"
 HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Control Panel\don't load","ncpa.cpl",0x00000000,"No"
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Control Panel\don't load","pentouch.cpl",0x00000000,"No"
 HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Control Panel\don't load","powercfg.cpl",0x00000000,"No"
 HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Control Panel\don't load","sysdm.cpl",0x00000000,"No"
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Control Panel\don't load","tabletpc.cpl",0x00000000,"No"
 HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Control Panel\don't load","telephon.cpl",0x00000000,"No"
 HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Control Panel\don't load","timedate.cpl",0x00000000,"No"
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Control Panel\don't load","troubleshoot.cpl",0x00000000,"No"
 HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Control Panel\don't load","usrmgr.cpl",0x00000000,"No"
 
 ; Control Panel categories of legacy applets
@@ -378,7 +430,7 @@ HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Control Panel\Extended Propertie
 HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Control Panel\Extended Properties\{305CA226-D286-468e-B848-2B2E8E697B74} 2","hotplug.dll",0x00010001,2
 HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Control Panel\Extended Properties\{305CA226-D286-468e-B848-2B2E8E697B74} 2","input.dll",0x00010001,6
 HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Control Panel\Extended Properties\{305CA226-D286-468e-B848-2B2E8E697B74} 2","joy.cpl",0x00010001,2
-HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Control Panel\Extended Properties\{305CA226-D286-468e-B848-2B2E8E697B74} 2","odbccp32i.cpl",0x00010001,5
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Control Panel\Extended Properties\{305CA226-D286-468e-B848-2B2E8E697B74} 2","odbccp32.cpl",0x00010001,5
 
 ; Cursors Schemes
 ; Orosi Default: the built-in pointers as a file scheme (media/cursors). Field order: Arrow, Help, AppStarting, Wait,
@@ -1036,8 +1088,8 @@ HKLM,"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Perflib\CurrentLanguage",,0x0
 HKLM,"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Perflib","Last Counter",0x00010001,6494
 HKLM,"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Perflib","Last Help",0x00010001,6495
 HKLM,"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Perflib\Text009",,0x00000012
-HKLM,"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Perflib\Text009","Counter",0x00010000,"1","6495","2","System","4","Memory","6","% Processor Time","230","Process","232","Thread","238","Processor","248","Processes","250","Threads","674","System Up Time","6490","Available MBytes","6492","Committed Bytes","6494","End Marker"
-HKLM,"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Perflib\Text009","Help",0x00010000,"3","System counters apply to all processors collectively.","5","Memory counters describe physical and virtual memory use.","7","Share of elapsed time the processor was busy, computed from its idle time.","231","Process counters describe the processes running on the computer.","233","Thread counters describe the threads running on the computer.","239","Processor counters describe the processor activity of the computer.","249","Number of processes running on the computer.","251","Number of threads running on the computer.","675","Elapsed time since the computer was started.","6491","Physical memory available to processes, in megabytes.","6493","Virtual memory committed to the system, in bytes.","6495","End Marker"
+HKLM,"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Perflib\Text009","Counter",0x00010000,"1","6495","2","System","4","Memory","6","% Processor Time","24","Available Bytes","26","Committed Bytes","28","Page Faults/sec","30","Commit Limit","40","Pages/sec","142","% User Time","144","% Privileged Time","146","Context Switches/sec","148","Interrupts/sec","198","Current Disk Queue Length","200","% Disk Time","202","% Disk Read Time","204","% Disk Write Time","212","Disk Transfers/sec","214","Disk Reads/sec","216","Disk Writes/sec","218","Disk Bytes/sec","220","Disk Read Bytes/sec","222","Disk Write Bytes/sec","230","Process","232","Thread","234","PhysicalDisk","236","LogicalDisk","238","Processor","248","Processes","250","Threads","264","Bytes Received/sec","266","Packets Received/sec","388","Bytes Total/sec","400","Packets/sec","408","% Free Space","410","Free Megabytes","452","Packets Sent/sec","506","Bytes Sent/sec","510","Network Interface","520","Current Bandwidth","674","System Up Time","696","% DPC Time","698","% Interrupt Time","1380","Available KBytes","1382","Available MBytes","1400","Avg. Disk Queue Length","1406","% Committed Bytes In Use","1746","% Idle Time","6494","End Marker"
+HKLM,"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Perflib\Text009","Help",0x00010000,"3","System counters apply to all processors collectively.","5","Memory counters describe physical and virtual memory use.","7","Share of elapsed time the processor was busy, computed from its idle time.","25","Physical memory available to processes, in bytes.","27","Virtual memory committed to the system, in bytes.","29","Page faults handled per second.","31","Virtual memory that can be committed without growing the paging file, in bytes.","41","Pages read from or written to disk per second to resolve hard page faults.","143","Share of elapsed time the processor spent in user mode.","145","Share of elapsed time the processor spent in kernel mode, excluding idle time.","147","Thread context switches per second, all processors.","149","Hardware interrupts serviced per second.","199","Requests outstanding on the volume when the data was collected.","201","Share of elapsed time the volume was busy with read or write requests.","203","Share of elapsed time the disk spent servicing read requests.","205","Share of elapsed time the disk spent servicing write requests.","213","Read and write operations on the volume per second.","215","Read operations completed on the disk per second.","217","Write operations completed on the disk per second.","219","Bytes transferred to or from the volume per second.","221","Bytes read from the volume per second.","223","Bytes written to the volume per second.","231","Process counters describe the processes running on the computer.","233","Thread counters describe the threads running on the computer.","235","PhysicalDisk counters measure the hard disks of the computer, each one as a whole.","237","LogicalDisk counters describe the fixed volumes of the computer.","239","Processor counters describe the processor activity of the computer.","249","Number of processes running on the computer.","251","Number of threads running on the computer.","265","Bytes received on the interface per second.","267","Packets received on the interface per second.","389","Bytes sent and received on the interface per second.","401","Packets sent and received on the interface per second.","409","Share of the volume that is free.","411","Free space on the volume, in megabytes.","453","Packets sent on the interface per second.","507","Bytes sent on the interface per second.","511","Network Interface counters measure the bytes and packets sent and received on each network adapter.","521","Estimated current bandwidth of the interface in bits per second.","675","Elapsed time since the computer was started.","697","Share of elapsed time the processor spent servicing deferred procedure calls.","699","Share of elapsed time the processor spent servicing hardware interrupts.","1381","Physical memory available to processes, in kilobytes.","1383","Physical memory available to processes, in megabytes.","1401","Average number of read and write requests queued on the volume.","1407","Committed bytes as a share of the commit limit.","1747","Share of elapsed time the processor was idle.","6495","End Marker"
 
 ; Auto-Execute (AE) Debugger
 HKLM,"SOFTWARE\Microsoft\Windows NT\CurrentVersion\AeDebug","UserDebuggerHotKey",0x00010001,0x00000000
@@ -1050,6 +1102,14 @@ HKLM,"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Network\Shared Parameters",,0
 HKLM,"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Network\SMAddOns",,0x00000012
 HKLM,"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Network\UMAddOns",,0x00000012
 HKLM,"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Network\World Full Access Shared Parameters",,0x00000012
+
+; Color management: WCS default viewing conditions and per-intent gamut maps
+HKLM,"SOFTWARE\Microsoft\Windows NT\CurrentVersion\ICM\RegisteredProfiles","camp",0x00000000,"D65.camp"
+HKLM,"SOFTWARE\Microsoft\Windows NT\CurrentVersion\ICM\RegisteredProfiles","ri",0x00010001,0x00000000
+HKLM,"SOFTWARE\Microsoft\Windows NT\CurrentVersion\ICM\RegisteredProfiles","riac",0x00000000,"MediaSim.gmmp"
+HKLM,"SOFTWARE\Microsoft\Windows NT\CurrentVersion\ICM\RegisteredProfiles","rip",0x00000000,"Photo.gmmp"
+HKLM,"SOFTWARE\Microsoft\Windows NT\CurrentVersion\ICM\RegisteredProfiles","rirc",0x00000000,"Proofing.gmmp"
+HKLM,"SOFTWARE\Microsoft\Windows NT\CurrentVersion\ICM\RegisteredProfiles","ris",0x00000000,"Graphics.gmmp"
 
 ; INI File Mappings
 HKLM,"SOFTWARE\Microsoft\Windows NT\CurrentVersion\IniFileMapping",,0x00000012
@@ -6103,6 +6163,7 @@ HKLM,"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Time Zones\Yukon Standard Tim
 HKLM,"SOFTWARE\ReactOS\ReactOS\CurrentVersion\IFS","FAT",0x00000000,"ufat.dll"
 HKLM,"SOFTWARE\ReactOS\ReactOS\CurrentVersion\IFS","FAT32",0x00000000,"ufat.dll"
 HKLM,"SOFTWARE\ReactOS\ReactOS\CurrentVersion\IFS","FATX",0x00000000,"ufatx.dll"
+HKLM,"SOFTWARE\ReactOS\ReactOS\CurrentVersion\IFS","EXFAT",0x00000000,"uexfat.dll"
 HKLM,"SOFTWARE\ReactOS\ReactOS\CurrentVersion\IFS","EXT2",0x00000000,"uext2.dll"
 HKLM,"SOFTWARE\ReactOS\ReactOS\CurrentVersion\IFS","BtrFS",0x00000000,"ubtrfs.dll"
 HKLM,"SOFTWARE\ReactOS\ReactOS\CurrentVersion\IFS","NTFS",0x00000000,"untfs.dll"
@@ -6423,7 +6484,7 @@ HKLM,"SOFTWARE\Microsoft\Ole","EnableRemoteConnect",0x00000000,"N"
 HKLM,"SOFTWARE\Microsoft\Windows NT\CurrentVersion\SvcHost",,0x00000012
 HKLM,"SOFTWARE\Microsoft\Windows NT\CurrentVersion\SvcHost","DcomLaunch",0x00010000,"DcomLaunch","PlugPlay"
 HKLM,"SOFTWARE\Microsoft\Windows NT\CurrentVersion\SvcHost","appinfo",0x00010000,"Appinfo"
-HKLM,"SOFTWARE\Microsoft\Windows NT\CurrentVersion\SvcHost","netsvcs",0x00010000,"BITS","DHCP","lanmanserver","seclogon","Themes","winmgmt","wuauserv"
+HKLM,"SOFTWARE\Microsoft\Windows NT\CurrentVersion\SvcHost","netsvcs",0x00010000,"BITS","DHCP","lanmanserver","seclogon","Themes","winmgmt","wuauserv","gpsvc"
 HKLM,"SOFTWARE\Microsoft\Windows NT\CurrentVersion\SvcHost","Schedule",0x00010000,"Schedule"
 HKLM,"SOFTWARE\Microsoft\Windows NT\CurrentVersion\SvcHost","LocalService",0x00010000,"W32Time"
 HKLM,"SOFTWARE\Microsoft\Windows NT\CurrentVersion\SvcHost","LocalServiceNetworkRestricted",0x00010000,"EventLog"

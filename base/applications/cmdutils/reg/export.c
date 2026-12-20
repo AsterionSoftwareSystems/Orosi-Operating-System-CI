@@ -351,6 +351,7 @@ int reg_export(int argc, WCHAR *argvW[])
     BOOL overwrite_file = FALSE;
     REGSAM sam = 0;
     HANDLE hFile;
+    LONG error;
     int i, ret;
 
     if (argc < 4) goto invalid;
@@ -388,9 +389,10 @@ int reg_export(int argc, WCHAR *argvW[])
     if (sam == (KEY_WOW64_32KEY|KEY_WOW64_64KEY))
         goto invalid;
 
-    if (RegOpenKeyExW(root, path, 0, KEY_READ|sam, &hkey))
+    if ((error = RegOpenKeyExW(root, path, 0, KEY_READ|sam, &hkey)))
     {
-        output_message(STRING_KEY_NONEXIST);
+        if (!output_open_error(error))
+            output_message(STRING_KEY_NONEXIST);
         return 1;
     }
 

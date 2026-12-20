@@ -260,7 +260,7 @@ ChangeTriggers(LPCTSTR ServiceName, PSERVICE_TRIGGER_INFO lpInfo)
     bResult = ChangeServiceConfig2(hService, SERVICE_CONFIG_TRIGGER_INFO, (LPBYTE)lpInfo);
     if (bResult)
     {
-        _tprintf(_T("[SC] ChangeServiceConfig2 SUCCESS\n\n"));
+        _tprintf(_T("[SC] ChangeServiceConfig2 SUCCESS\n"));
     }
     else
     {
@@ -366,6 +366,8 @@ BOOL QueryTriggerInfo(LPCTSTR ServiceName)
     if (!bResult && GetLastError() == ERROR_INSUFFICIENT_BUFFER)
     {
         lpInfo = HeapAlloc(GetProcessHeap(), 0, cbNeeded);
+        if (lpInfo == NULL)
+            SetLastError(ERROR_NOT_ENOUGH_MEMORY);
         bResult = lpInfo != NULL &&
                   QueryServiceConfig2(hService, SERVICE_CONFIG_TRIGGER_INFO, (LPBYTE)lpInfo, cbNeeded, &cbNeeded);
     }
@@ -380,9 +382,13 @@ BOOL QueryTriggerInfo(LPCTSTR ServiceName)
 
             _tprintf(lpTrigger->dwAction == SERVICE_TRIGGER_ACTION_SERVICE_START ?
                      _T("        START SERVICE\n") : _T("        STOP SERVICE\n"));
-            _tprintf(_T("          %-28s : %08lx-%04x-%04x-%02x%02x-%02x%02x%02x%02x%02x%02x\n"),
-                     TriggerTypeName(lpTrigger), g->Data1, g->Data2, g->Data3, g->Data4[0], g->Data4[1],
-                     g->Data4[2], g->Data4[3], g->Data4[4], g->Data4[5], g->Data4[6], g->Data4[7]);
+            if (g == NULL)
+                /* A trigger may come back without a subtype; that used to dereference NULL */
+                _tprintf(_T("          %s\n"), TriggerTypeName(lpTrigger));
+            else
+                _tprintf(_T("          %-28s : %08lx-%04x-%04x-%02x%02x-%02x%02x%02x%02x%02x%02x\n"),
+                         TriggerTypeName(lpTrigger), g->Data1, g->Data2, g->Data3, g->Data4[0], g->Data4[1],
+                         g->Data4[2], g->Data4[3], g->Data4[4], g->Data4[5], g->Data4[6], g->Data4[7]);
             for (j = 0; j < lpTrigger->cDataItems; j++)
                 PrintTriggerData(&lpTrigger->pDataItems[j]);
         }

@@ -18,6 +18,10 @@
 #include <reactos/manifest_exe.rc>
 
 IDI_CLEANMGR ICON "resources/cleanmgr.ico"
+/* Windows contract IDs (Orosi Forma cleanmgr.exe-deberia): 104/113 disk cleanup, 111 blank document. */
+104 ICON "resources/contract_104.ico"
+111 ICON "resources/contract_111.ico"
+113 ICON "resources/contract_113.ico"
 
 #pragma code_page(65001)
 

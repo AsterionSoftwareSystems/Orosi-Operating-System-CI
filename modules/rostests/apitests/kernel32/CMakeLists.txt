@@ -70,6 +70,7 @@ list(APPEND SOURCE
     FileInfoByHandleEx.c
     FileObjectId.c
     FindFiles.c
+    FindFirstStreamW.c
     IsValidRelativeSecurityDescriptor.c
     DosPathToSessionPath.c
     IsValidLocaleName.c

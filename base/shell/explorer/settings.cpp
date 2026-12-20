@@ -127,7 +127,7 @@ BOOL TaskbarSettings::Load()
     dwRet = SHGetValueW(hkExplorer, L"Advanced", L"MMTaskbarMode", NULL, &dwValue, &cbSize);
     uMMTaskbarMode = (dwRet == ERROR_SUCCESS && dwValue <= 2) ? dwValue : 0;
 
-    /* Start menu host (START-W11-PLAN): the policy twin wins over the user value;
+    /* Start menu host: the policy twin wins over the user value;
        only the styles that exist are accepted, anything else is the Orosi menu */
     dwStartMenuStyle = 0;
     cbSize = sizeof(dwValue);
@@ -197,3 +197,14 @@ BOOL TaskbarSettings::Load()
 }
 
 /* EOF */
+
+/* Windows 11 TaskbarAl: nonzero centres the Start button with the task buttons.
+   Without the value the taskbar is centred, as in Windows 11. */
+BOOL IsTaskbarCentered(VOID)
+{
+    DWORD dwValue = 0, cbSize = sizeof(dwValue);
+
+    if (SHGetValueW(hkExplorer, L"Advanced", L"TaskbarAl", NULL, &dwValue, &cbSize) != ERROR_SUCCESS)
+        return TRUE;
+    return dwValue != 0;
+}

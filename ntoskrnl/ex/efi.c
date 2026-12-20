@@ -17,6 +17,9 @@
 /* Captured from the loader block during Phase 0 (see ExpInitSystemPhase0) */
 FIRMWARE_TYPE ExpFirmwareType = FirmwareTypeUnknown;
 
+/* BCD OS loader object the boot manager booted; zero when FreeLoader booted */
+GUID ExpBootIdentifier;
+
 /* FUNCTIONS *****************************************************************/
 
 /*

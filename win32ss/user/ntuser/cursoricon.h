@@ -129,6 +129,9 @@ extern SYSTEMCURICO gasyscur[];
 #define ROCR_HELP 15
 
 #define SYSTEMCUR(func) (gasyscur[ROCR_ ## func].handle)
+
+/* The thread inside co_IntLoadDefaultCursors, while it runs */
+extern PTHREADINFO gptiLoadingSystemCursors;
 #define SYSTEMICO(func) (gasysico[ROIC_ ## func].handle)
 
 VOID IntLoadSystenIcons(HICON,DWORD);

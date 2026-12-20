@@ -155,14 +155,11 @@ DebugMsg(LPTSTR fmt, ...)
 static INT_PTR CALLBACK
 MouseHardwareProc(IN HWND hwndDlg,
                   IN UINT uMsg,
-                  IN WPARAM wParam,
-                  IN LPARAM lParam)
+                  [[maybe_unused]] IN WPARAM wParam,
+                  [[maybe_unused]] IN LPARAM lParam)
 {
     GUID Guids[1];
     Guids[0] = GUID_DEVCLASS_MOUSE;
-
-    UNREFERENCED_PARAMETER(lParam);
-    UNREFERENCED_PARAMETER(wParam);
 
     switch(uMsg)
     {
@@ -1824,7 +1821,7 @@ static const struct
 };
 
 LONG APIENTRY
-MouseApplet(HWND hwnd, UINT uMsg, LPARAM lParam1, LPARAM lParam2)
+MouseApplet(HWND hwnd, UINT uMsg, [[maybe_unused]] LPARAM lParam1, LPARAM lParam2)
 {
     HPROPSHEETPAGE hpsp[MAX_CPL_PAGES];
     PROPSHEETHEADER psh;
@@ -1832,11 +1829,6 @@ MouseApplet(HWND hwnd, UINT uMsg, LPARAM lParam1, LPARAM lParam2)
     UINT i;
     INT nPage = 0;
     LONG ret;
-
-    UNREFERENCED_PARAMETER(lParam1);
-    UNREFERENCED_PARAMETER(lParam2);
-    UNREFERENCED_PARAMETER(uMsg);
-    UNREFERENCED_PARAMETER(hwnd);
 
     if (uMsg == CPL_STARTWPARMSW && lParam2 != 0)
         nPage = _wtoi((PWSTR)lParam2);

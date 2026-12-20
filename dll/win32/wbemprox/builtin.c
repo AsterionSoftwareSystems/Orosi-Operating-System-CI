@@ -496,6 +496,9 @@ static const struct column col_pnpentity[] =
     { L"Caption",              CIM_STRING|COL_FLAG_DYNAMIC },
     { L"ClassGuid",            CIM_STRING|COL_FLAG_DYNAMIC },
 #ifdef __REACTOS__
+    { L"ConfigManagerErrorCode", CIM_UINT32 },
+#endif
+#ifdef __REACTOS__
     { L"DeviceID",             CIM_STRING|COL_FLAG_DYNAMIC },
 #else
     { L"DeviceId",             CIM_STRING|COL_FLAG_DYNAMIC },
@@ -512,6 +515,9 @@ static const struct column col_pnpentity[] =
     { L"PNPDeviceID",          CIM_STRING|COL_FLAG_DYNAMIC },
 #endif
     { L"Service",              CIM_STRING|COL_FLAG_DYNAMIC },
+#ifdef __REACTOS__
+    { L"Status",               CIM_STRING },
+#endif
 };
 static const struct column col_printer[] =
 {
@@ -1301,6 +1307,9 @@ struct record_pnpentity
 {
     const WCHAR *caption;
     const WCHAR *class_guid;
+#ifdef __REACTOS__
+    UINT32       config_manager_error_code;
+#endif
     const WCHAR *device_id;
 #ifdef __REACTOS__
     const WCHAR *description;
@@ -1312,6 +1321,9 @@ struct record_pnpentity
     const WCHAR *pnp_device_id;
 #endif
     const WCHAR *service;
+#ifdef __REACTOS__
+    const WCHAR *status;
+#endif
 };
 struct record_printer
 {
@@ -5596,6 +5608,24 @@ static WCHAR *build_pnp_device_id( const WCHAR *class, const WCHAR *product, con
     return ret;
 }
 
+#ifdef __REACTOS__
+/* Device Manager's view of one device instance: its CM problem code (45, not connected, when the
+ * device is not present) and the Win32 Status that goes with it */
+static UINT32 pnp_problem( const WCHAR *device_id, const WCHAR **status )
+{
+    ULONG dev_status = 0, problem = 0;
+    DEVINST devinst;
+
+    *status = L"Unknown";
+    if (!device_id || CM_Locate_DevNodeW( &devinst, (DEVINSTID_W)device_id, CM_LOCATE_DEVNODE_NORMAL ) != CR_SUCCESS)
+        return CM_PROB_PHANTOM;
+    if (CM_Get_DevNode_Status( &dev_status, &problem, devinst, 0 ) != CR_SUCCESS) return 0;
+    if (!(dev_status & DN_HAS_PROBLEM)) problem = 0;
+    *status = problem ? L"Error" : L"OK";
+    return problem;
+}
+#endif
+
 static struct record_pnpentity *get_pnp_entities( UINT *count )
 {
     WCHAR class[MAX_PATH], product[MAX_PATH], instance[MAX_PATH];
@@ -5638,6 +5668,7 @@ static struct record_pnpentity *get_pnp_entities( UINT *count )
                             ret[i].name = ret[i].caption ? wcsdup( ret[i].caption ) : NULL;
                             ret[i].pnp_class = get_reg_value( key_instance, L"Class" );
                             ret[i].pnp_device_id = ret[i].device_id ? wcsdup( ret[i].device_id ) : NULL;
+                            ret[i].config_manager_error_code = pnp_problem( ret[i].device_id, &ret[i].status );
 #else
                             ret[i].manufacturer = L"The Wine Project";
                             ret[i].name = get_reg_value( key_instance, L"DeviceDesc" );
@@ -5718,6 +5749,10 @@ static enum fill_status fill_pnpentity( struct table *table, const struct expr *
         rec->pnp_device_id = entities[i].pnp_device_id;
 #endif
         rec->service      = entities[i].service;
+#ifdef __REACTOS__
+        rec->config_manager_error_code = entities[i].config_manager_error_code;
+        rec->status       = entities[i].status;
+#endif
         if (!match_row( table, row, cond, &status ))
         {
             free_row_values( table, row );
@@ -5954,7 +5989,15 @@ static WCHAR *get_processor_caption( UINT index )
 }
 static WCHAR *get_processor_name( UINT index, const char *buf, UINT len )
 {
-    WCHAR *ret = get_smbios_string( SMBIOS_TYPE_PROCESSOR, index, offsetof(struct smbios_processor, version), buf, len );
+    WCHAR *ret = NULL, key[96], name[128];
+    DWORD size = sizeof(name);
+
+    /* the CPU brand string, as Windows reports it; SMBIOS may hold the board's machine type */
+    swprintf( key, ARRAY_SIZE(key), L"HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\%u", index );
+    if (!RegGetValueW( HKEY_LOCAL_MACHINE, key, L"ProcessorNameString", RRF_RT_REG_SZ, NULL, name, &size ) && name[0])
+        ret = wcsdup( name );
+    if (!ret)
+        ret = get_smbios_string( SMBIOS_TYPE_PROCESSOR, index, offsetof(struct smbios_processor, version), buf, len );
     if (!ret) ret = wcsdup( L"Unknown CPU" );
     return ret;
 }
@@ -7785,6 +7828,1758 @@ static enum fill_status fill_sounddevice( struct table *table, const struct expr
 }
 #endif
 
+/* Win32_PerfFormattedData_*: Win11 26100 schema. Rates and percentages are the
+ * delta between two raw samples; Caption, Description, Frequency_* and Timestamp_*
+ * are NULL in formatted classes on Windows too. */
+#define PERF_NULL64 (~(UINT64)0)
+#define PERF_HEADER_COLUMNS(name_flags) \
+    { L"Caption",            CIM_STRING }, \
+    { L"Description",        CIM_STRING }, \
+    { L"Name",               CIM_STRING|name_flags }, \
+    { L"Frequency_Object",   CIM_UINT64|COL_FLAG_NULLABLE }, \
+    { L"Frequency_PerfTime", CIM_UINT64|COL_FLAG_NULLABLE }, \
+    { L"Frequency_Sys100NS", CIM_UINT64|COL_FLAG_NULLABLE }, \
+    { L"Timestamp_Object",   CIM_UINT64|COL_FLAG_NULLABLE }, \
+    { L"Timestamp_PerfTime", CIM_UINT64|COL_FLAG_NULLABLE }, \
+    { L"Timestamp_Sys100NS", CIM_UINT64|COL_FLAG_NULLABLE }
+
+static const struct column col_perf_processor[] =
+{
+    PERF_HEADER_COLUMNS(COL_FLAG_DYNAMIC|COL_FLAG_KEY),
+    { L"C1TransitionsPersec",   CIM_UINT64 },
+    { L"C2TransitionsPersec",   CIM_UINT64 },
+    { L"C3TransitionsPersec",   CIM_UINT64 },
+    { L"DPCRate",               CIM_UINT32 },
+    { L"DPCsQueuedPersec",      CIM_UINT32 },
+    { L"InterruptsPersec",      CIM_UINT32 },
+    { L"PercentC1Time",         CIM_UINT64 },
+    { L"PercentC2Time",         CIM_UINT64 },
+    { L"PercentC3Time",         CIM_UINT64 },
+    { L"PercentDPCTime",        CIM_UINT64 },
+    { L"PercentIdleTime",       CIM_UINT64 },
+    { L"PercentInterruptTime",  CIM_UINT64 },
+    { L"PercentPrivilegedTime", CIM_UINT64 },
+    { L"PercentProcessorTime",  CIM_UINT64 },
+    { L"PercentUserTime",       CIM_UINT64 },
+};
+static const struct column col_perf_memory[] =
+{
+    PERF_HEADER_COLUMNS(0),
+    { L"AvailableBytes",                       CIM_UINT64 },
+    { L"AvailableKBytes",                      CIM_UINT64 },
+    { L"AvailableMBytes",                      CIM_UINT64 },
+    { L"CacheBytes",                           CIM_UINT64 },
+    { L"CacheBytesPeak",                       CIM_UINT64 },
+    { L"CacheFaultsPersec",                    CIM_UINT32 },
+    { L"CommitLimit",                          CIM_UINT64 },
+    { L"CommittedBytes",                       CIM_UINT64 },
+    { L"DemandZeroFaultsPersec",               CIM_UINT32 },
+    { L"FreeAndZeroPageListBytes",             CIM_UINT64 },
+    { L"FreeSystemPageTableEntries",           CIM_UINT32 },
+    { L"LongTermAverageStandbyCacheLifetimes", CIM_UINT32 },
+    { L"ModifiedPageListBytes",                CIM_UINT64 },
+    { L"PageFaultsPersec",                     CIM_UINT32 },
+    { L"PageReadsPersec",                      CIM_UINT32 },
+    { L"PagesInputPersec",                     CIM_UINT32 },
+    { L"PagesOutputPersec",                    CIM_UINT32 },
+    { L"PagesPersec",                          CIM_UINT32 },
+    { L"PageWritesPersec",                     CIM_UINT32 },
+    { L"PercentCommittedBytesInUse",           CIM_UINT32 },
+    { L"PoolNonpagedAllocs",                   CIM_UINT32 },
+    { L"PoolNonpagedBytes",                    CIM_UINT64 },
+    { L"PoolPagedAllocs",                      CIM_UINT32 },
+    { L"PoolPagedBytes",                       CIM_UINT64 },
+    { L"PoolPagedResidentBytes",               CIM_UINT64 },
+    { L"StandbyCacheCoreBytes",                CIM_UINT64 },
+    { L"StandbyCacheNormalPriorityBytes",      CIM_UINT64 },
+    { L"StandbyCacheReserveBytes",             CIM_UINT64 },
+    { L"SystemCacheResidentBytes",             CIM_UINT64 },
+    { L"SystemCodeResidentBytes",              CIM_UINT64 },
+    { L"SystemCodeTotalBytes",                 CIM_UINT64 },
+    { L"SystemDriverResidentBytes",            CIM_UINT64 },
+    { L"SystemDriverTotalBytes",               CIM_UINT64 },
+    { L"TransitionFaultsPersec",               CIM_UINT32 },
+    { L"TransitionPagesRePurposedPersec",      CIM_UINT32 },
+    { L"WriteCopiesPersec",                    CIM_UINT32 },
+};
+static const struct column col_perf_logicaldisk[] =
+{
+    PERF_HEADER_COLUMNS(COL_FLAG_DYNAMIC|COL_FLAG_KEY),
+    { L"AvgDiskBytesPerRead",     CIM_UINT64 },
+    { L"AvgDiskBytesPerTransfer", CIM_UINT64 },
+    { L"AvgDiskBytesPerWrite",    CIM_UINT64 },
+    { L"AvgDiskQueueLength",      CIM_UINT64 },
+    { L"AvgDiskReadQueueLength",  CIM_UINT64 },
+    { L"AvgDisksecPerRead",       CIM_UINT32 },
+    { L"AvgDisksecPerTransfer",   CIM_UINT32 },
+    { L"AvgDisksecPerWrite",      CIM_UINT32 },
+    { L"AvgDiskWriteQueueLength", CIM_UINT64 },
+    { L"CurrentDiskQueueLength",  CIM_UINT32 },
+    { L"DiskBytesPersec",         CIM_UINT64 },
+    { L"DiskReadBytesPersec",     CIM_UINT64 },
+    { L"DiskReadsPersec",         CIM_UINT32 },
+    { L"DiskTransfersPersec",     CIM_UINT32 },
+    { L"DiskWriteBytesPersec",    CIM_UINT64 },
+    { L"DiskWritesPersec",        CIM_UINT32 },
+    { L"FreeMegabytes",           CIM_UINT32 },
+    { L"PercentDiskReadTime",     CIM_UINT64 },
+    { L"PercentDiskTime",         CIM_UINT64 },
+    { L"PercentDiskWriteTime",    CIM_UINT64 },
+    { L"PercentFreeSpace",        CIM_UINT32 },
+    { L"PercentIdleTime",         CIM_UINT64 },
+    { L"SplitIOPerSec",           CIM_UINT32 },
+};
+
+#pragma pack(push,1)
+struct record_perf_header
+{
+    const WCHAR *caption;
+    const WCHAR *description;
+    const WCHAR *name;
+    UINT64       frequency[3];
+    UINT64       timestamp[3];
+};
+struct record_perf_processor
+{
+    struct record_perf_header hdr;
+    UINT64 c1_transitions;
+    UINT64 c2_transitions;
+    UINT64 c3_transitions;
+    UINT32 dpc_rate;
+    UINT32 dpcs_queued;
+    UINT32 interrupts;
+    UINT64 percent_c1;
+    UINT64 percent_c2;
+    UINT64 percent_c3;
+    UINT64 percent_dpc;
+    UINT64 percent_idle;
+    UINT64 percent_interrupt;
+    UINT64 percent_privileged;
+    UINT64 percent_processor;
+    UINT64 percent_user;
+};
+struct record_perf_memory
+{
+    struct record_perf_header hdr;
+    UINT64 available_bytes;
+    UINT64 available_kbytes;
+    UINT64 available_mbytes;
+    UINT64 cache_bytes;
+    UINT64 cache_bytes_peak;
+    UINT32 cache_faults;
+    UINT64 commit_limit;
+    UINT64 committed_bytes;
+    UINT32 demand_zero_faults;
+    UINT64 free_and_zero_bytes;
+    UINT32 free_ptes;
+    UINT32 standby_lifetimes;
+    UINT64 modified_bytes;
+    UINT32 page_faults;
+    UINT32 page_reads;
+    UINT32 pages_input;
+    UINT32 pages_output;
+    UINT32 pages;
+    UINT32 page_writes;
+    UINT32 percent_committed;
+    UINT32 pool_nonpaged_allocs;
+    UINT64 pool_nonpaged_bytes;
+    UINT32 pool_paged_allocs;
+    UINT64 pool_paged_bytes;
+    UINT64 pool_paged_resident;
+    UINT64 standby_core;
+    UINT64 standby_normal;
+    UINT64 standby_reserve;
+    UINT64 system_cache_resident;
+    UINT64 system_code_resident;
+    UINT64 system_code_total;
+    UINT64 system_driver_resident;
+    UINT64 system_driver_total;
+    UINT32 transition_faults;
+    UINT32 transition_repurposed;
+    UINT32 write_copies;
+};
+struct record_perf_logicaldisk
+{
+    struct record_perf_header hdr;
+    UINT64 avg_bytes_per_read;
+    UINT64 avg_bytes_per_transfer;
+    UINT64 avg_bytes_per_write;
+    UINT64 avg_queue;
+    UINT64 avg_read_queue;
+    UINT32 avg_sec_per_read;
+    UINT32 avg_sec_per_transfer;
+    UINT32 avg_sec_per_write;
+    UINT64 avg_write_queue;
+    UINT32 current_queue;
+    UINT64 bytes;
+    UINT64 read_bytes;
+    UINT32 reads;
+    UINT32 transfers;
+    UINT64 write_bytes;
+    UINT32 writes;
+    UINT32 free_megabytes;
+    UINT64 percent_read_time;
+    UINT64 percent_disk_time;
+    UINT64 percent_write_time;
+    UINT32 percent_free_space;
+    UINT64 percent_idle;
+    UINT32 split_io;
+};
+#pragma pack(pop)
+
+/* NT information classes and layouts that the public winternl.h keeps opaque */
+#define PERF_SYSTEM_PERFORMANCE_INFORMATION  2
+#define PERF_SYSTEM_INTERRUPT_INFORMATION   23
+#define PERF_SYSTEM_FILECACHE_INFORMATION   21
+#define PERF_SYSTEM_MEMORY_LIST_INFORMATION 80
+
+struct perf_system_performance
+{
+    LARGE_INTEGER IdleProcessTime;
+    LARGE_INTEGER IoTransferCount[3];
+    ULONG IoOperationCount[3];
+    ULONG AvailablePages;
+    ULONG CommittedPages;
+    ULONG CommitLimit;
+    ULONG PeakCommitment;
+    ULONG PageFaultCount;
+    ULONG CopyOnWriteCount;
+    ULONG TransitionCount;
+    ULONG CacheTransitionCount;
+    ULONG DemandZeroCount;
+    ULONG PageReadCount;
+    ULONG PageReadIoCount;
+    ULONG CacheReadCount;
+    ULONG CacheIoCount;
+    ULONG DirtyPagesWriteCount;
+    ULONG DirtyWriteIoCount;
+    ULONG MappedPagesWriteCount;
+    ULONG MappedWriteIoCount;
+    ULONG PagedPoolPages;
+    ULONG NonPagedPoolPages;
+    ULONG PagedPoolAllocs;
+    ULONG PagedPoolFrees;
+    ULONG NonPagedPoolAllocs;
+    ULONG NonPagedPoolFrees;
+    ULONG FreeSystemPtes;
+    ULONG ResidentSystemCodePage;
+    ULONG TotalSystemDriverPages;
+    ULONG TotalSystemCodePages;
+    ULONG NonPagedPoolLookasideHits;
+    ULONG PagedPoolLookasideHits;
+    ULONG AvailablePagedPoolPages;
+    ULONG ResidentSystemCachePage;
+    ULONG ResidentPagedPoolPage;
+    ULONG ResidentSystemDriverPage;
+};
+struct perf_interrupt
+{
+    ULONG ContextSwitches;
+    ULONG DpcCount;
+    ULONG DpcRate;
+    ULONG TimeIncrement;
+    ULONG DpcBypassCount;
+    ULONG ApcBypassCount;
+};
+struct perf_filecache
+{
+    SIZE_T CurrentSize;
+    SIZE_T PeakSize;
+    ULONG  PageFaultCount;
+    SIZE_T MinimumWorkingSet;
+    SIZE_T MaximumWorkingSet;
+    SIZE_T CurrentSizeIncludingTransitionInPages;
+    SIZE_T PeakSizeIncludingTransitionInPages;
+    ULONG  TransitionRePurposeCount;
+    ULONG  Flags;
+};
+struct perf_memory_list
+{
+    SIZE_T ZeroPageCount;
+    SIZE_T FreePageCount;
+    SIZE_T ModifiedPageCount;
+    SIZE_T ModifiedNoWritePageCount;
+    SIZE_T BadPageCount;
+    SIZE_T PageCountByPriority[8];
+    SIZE_T RepurposedPagesByPriority[8];
+    SIZE_T ModifiedPageCountPageFile;
+};
+
+#define PERF_MAX_CPUS 64
+
+struct perf_cpu_sample
+{
+    ULONG count;
+    /* DpcTime, InterruptTime and InterruptCount are Reserved1[0], Reserved1[1] and Reserved2 */
+    SYSTEM_PROCESSOR_PERFORMANCE_INFORMATION cpu[PERF_MAX_CPUS];
+    struct perf_interrupt irq[PERF_MAX_CPUS];
+};
+struct perf_memory_sample
+{
+    union { struct perf_system_performance info; BYTE raw[344]; } sys;
+    struct perf_filecache cache;
+    struct perf_memory_list list;
+    BOOL have_cache;
+    BOOL have_list;
+};
+struct perf_disk
+{
+    WCHAR name[3];
+    ULARGE_INTEGER free;
+    ULARGE_INTEGER total;
+    BOOL have_perf;
+    DISK_PERFORMANCE perf;
+};
+struct perf_disk_sample
+{
+    ULONG count;
+    struct perf_disk disk[26];
+};
+
+/* The last sample of each class is kept so that a poller (Performance Monitor)
+ * gets the rate since its previous query without waiting. */
+struct perf_cache
+{
+    LONGLONG time;
+    void *sample;
+};
+static struct perf_cache perf_cache_cpu, perf_cache_memory, perf_cache_disk;
+
+static CRITICAL_SECTION perf_cs;
+static CRITICAL_SECTION_DEBUG perf_cs_debug =
+{
+    0, 0, &perf_cs,
+    { &perf_cs_debug.ProcessLocksList, &perf_cs_debug.ProcessLocksList },
+      0, 0, { (DWORD_PTR)(__FILE__ ": perf_cs") }
+};
+static CRITICAL_SECTION perf_cs = { &perf_cs_debug, -1, 0, 0, 0, 0 };
+
+static void *take_cpu_sample( void )
+{
+    struct perf_cpu_sample *sample;
+    ULONG count = min( NtCurrentTeb()->Peb->NumberOfProcessors, PERF_MAX_CPUS );
+
+    if (!count || !(sample = calloc( 1, sizeof(*sample) ))) return NULL;
+    sample->count = count;
+    if (NtQuerySystemInformation( SystemProcessorPerformanceInformation, sample->cpu,
+                                  count * sizeof(*sample->cpu), NULL ))
+    {
+        free( sample );
+        return NULL;
+    }
+    /* DPC counts are optional; they stay zero when the kernel does not report them */
+    if (NtQuerySystemInformation( PERF_SYSTEM_INTERRUPT_INFORMATION, sample->irq,
+                                  count * sizeof(*sample->irq), NULL ))
+        memset( sample->irq, 0, count * sizeof(*sample->irq) );
+    return sample;
+}
+
+
+static void *take_memory_sample( void )
+{
+    struct perf_memory_sample *sample;
+    NTSTATUS status;
+    ULONG len = 0;
+    BYTE *buf;
+
+    if (!(sample = calloc( 1, sizeof(*sample) ))) return NULL;
+    status = NtQuerySystemInformation( PERF_SYSTEM_PERFORMANCE_INFORMATION, &sample->sys, sizeof(sample->sys), &len );
+    /* kernels with another structure size ask for exactly theirs; only the leading fields are used */
+    if (status && len >= sizeof(sample->sys.info) && len <= 65536)
+    {
+        status = STATUS_NO_MEMORY;
+        if ((buf = malloc( len )))
+        {
+            status = NtQuerySystemInformation( PERF_SYSTEM_PERFORMANCE_INFORMATION, buf, len, NULL );
+            if (!status) memcpy( &sample->sys, buf, min( len, sizeof(sample->sys) ) );
+            free( buf );
+        }
+    }
+    if (status)
+    {
+        free( sample );
+        return NULL;
+    }
+    sample->have_cache = !NtQuerySystemInformation( PERF_SYSTEM_FILECACHE_INFORMATION, &sample->cache,
+                                                    sizeof(sample->cache), NULL );
+    sample->have_list = !NtQuerySystemInformation( PERF_SYSTEM_MEMORY_LIST_INFORMATION, &sample->list,
+                                                   sizeof(sample->list), NULL );
+    return sample;
+}
+
+static void *take_disk_sample( void )
+{
+    struct perf_disk_sample *sample;
+    DWORD drives = GetLogicalDrives(), returned;
+    WCHAR root[] = L"A:\\", device[] = L"\\\\.\\A:";
+    HANDLE handle;
+    UINT i;
+
+    if (!(sample = calloc( 1, sizeof(*sample) ))) return NULL;
+    for (i = 0; i < 26; i++)
+    {
+        struct perf_disk *disk = &sample->disk[sample->count];
+
+        if (!(drives & (1 << i))) continue;
+        root[0] = device[4] = 'A' + i;
+        if (GetDriveTypeW( root ) != DRIVE_FIXED) continue;
+        if (!GetDiskFreeSpaceExW( root, NULL, &disk->total, &disk->free )) continue;
+
+        disk->name[0] = 'A' + i;
+        disk->name[1] = ':';
+        handle = CreateFileW( device, 0, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL );
+        if (handle != INVALID_HANDLE_VALUE)
+        {
+            disk->have_perf = DeviceIoControl( handle, IOCTL_DISK_PERFORMANCE, NULL, 0, &disk->perf,
+                                               sizeof(disk->perf), &returned, NULL );
+            CloseHandle( handle );
+        }
+        sample->count++;
+    }
+    return sample;
+}
+
+static LONGLONG perf_now( void )
+{
+    LARGE_INTEGER counter, frequency;
+    QueryPerformanceFrequency( &frequency );
+    QueryPerformanceCounter( &counter );
+    return (LONGLONG)((double)counter.QuadPart * 10000000.0 / frequency.QuadPart);
+}
+
+/* Returns the previous and the current sample (both owned by the caller) and the
+ * time between them in 100 ns units. Without a usable previous sample a baseline
+ * is taken first, as Win32_Processor.LoadPercentage does. */
+static BOOL get_perf_samples( struct perf_cache *cache, void *(*take)(void), SIZE_T size,
+                              void **prev, void **cur, LONGLONG *elapsed )
+{
+    void *copy, *base = NULL;
+    LONGLONG now, base_time = 0;
+    BOOL cold;
+
+    EnterCriticalSection( &perf_cs );
+    now = perf_now();
+    cold = !cache->sample || now - cache->time < 1000000 || now - cache->time > 100000000;
+    LeaveCriticalSection( &perf_cs );
+
+    /* the baseline wait stays outside the lock so that other classes and pollers are not held up */
+    if (cold)
+    {
+        base = take();
+        base_time = perf_now();
+        Sleep( 250 );
+    }
+
+    EnterCriticalSection( &perf_cs );
+    if (cold)
+    {
+        free( cache->sample );
+        cache->sample = base;
+        cache->time = base_time;
+    }
+    *prev = cache->sample;
+    *elapsed = 0;
+    *cur = take();
+    now = perf_now();
+    cache->sample = NULL;
+    if (*prev && *cur)
+    {
+        *elapsed = now - cache->time;
+        /* keep a private copy of the current sample for the next query */
+        if ((copy = malloc( size )))
+        {
+            memcpy( copy, *cur, size );
+            cache->sample = copy;
+            cache->time = now;
+        }
+    }
+    LeaveCriticalSection( &perf_cs );
+
+    if (*prev && *cur && *elapsed > 0) return TRUE;
+    free( *prev );
+    free( *cur );
+    *prev = *cur = NULL;
+    return FALSE;
+}
+
+static UINT64 perf_rate( UINT64 delta, LONGLONG elapsed )
+{
+    return elapsed > 0 ? (UINT64)((double)delta * 10000000.0 / elapsed) : 0;
+}
+
+static UINT64 perf_percent( LONGLONG part, LONGLONG whole, BOOL clamp )
+{
+    UINT64 ret;
+    if (part <= 0 || whole <= 0) return 0;
+    ret = (UINT64)((double)part * 100.0 / whole);
+    return (clamp && ret > 100) ? 100 : ret;
+}
+
+static void init_perf_header( struct record_perf_header *hdr, const WCHAR *name )
+{
+    UINT i;
+    hdr->caption = NULL;
+    hdr->description = NULL;
+    hdr->name = name;
+    for (i = 0; i < 3; i++) hdr->frequency[i] = hdr->timestamp[i] = PERF_NULL64;
+}
+
+struct perf_cpu_delta
+{
+    LONGLONG idle, kernel, user, dpc, interrupt;
+    ULONG interrupts, dpcs, dpc_rate;
+};
+
+static void fill_perf_processor_record( struct record_perf_processor *rec, const struct perf_cpu_delta *d,
+                                        LONGLONG elapsed )
+{
+    LONGLONG total = d->kernel + d->user, idle = d->idle;
+
+    if (idle > total) idle = total;
+    rec->c1_transitions = rec->c2_transitions = rec->c3_transitions = 0;
+    rec->dpc_rate = d->dpc_rate;
+    rec->dpcs_queued = (UINT32)perf_rate( d->dpcs, elapsed );
+    rec->interrupts = (UINT32)perf_rate( d->interrupts, elapsed );
+    rec->percent_idle = perf_percent( idle, total, TRUE );
+    /* no C-state breakdown is reported by the kernel, so all idle time counts as C1 */
+    rec->percent_c1 = rec->percent_idle;
+    rec->percent_c2 = rec->percent_c3 = 0;
+    rec->percent_dpc = perf_percent( d->dpc, total, TRUE );
+    rec->percent_interrupt = perf_percent( d->interrupt, total, TRUE );
+    rec->percent_privileged = perf_percent( d->kernel - idle, total, TRUE );
+    rec->percent_processor = perf_percent( total - idle, total, TRUE );
+    rec->percent_user = perf_percent( d->user, total, TRUE );
+}
+
+static enum fill_status fill_perf_processor( struct table *table, const struct expr *cond )
+{
+    struct perf_cpu_sample *prev, *cur;
+    struct perf_cpu_delta d, sum = {0};
+    struct record_perf_processor *rec;
+    enum fill_status status = FILL_STATUS_UNFILTERED;
+    UINT *order, i, j, row = 0, offset = 0;
+    LONGLONG elapsed;
+    WCHAR name[11], (*names)[11];
+
+    if (!get_perf_samples( &perf_cache_cpu, take_cpu_sample, sizeof(struct perf_cpu_sample),
+                           (void **)&prev, (void **)&cur, &elapsed ) || prev->count != cur->count)
+        goto failed;
+
+    order = malloc( cur->count * sizeof(*order) );
+    names = malloc( cur->count * sizeof(*names) );
+    if (!order || !names || !resize_table( table, cur->count + 1, sizeof(*rec) ))
+    {
+        free( order );
+        free( names );
+        goto failed;
+    }
+    /* Windows lists the instances in string order ("0", "1", "10", ... "_Total") */
+    for (i = 0; i < cur->count; i++)
+    {
+        swprintf( names[i], ARRAY_SIZE(names[i]), L"%u", i );
+        for (j = i; j > 0 && wcscmp( names[order[j - 1]], names[i] ) > 0; j--) order[j] = order[j - 1];
+        order[j] = i;
+    }
+
+    for (i = 0; i <= cur->count; i++)
+    {
+        if (i < cur->count)
+        {
+            UINT n = order[i];
+            const SYSTEM_PROCESSOR_PERFORMANCE_INFORMATION *a = &prev->cpu[n], *b = &cur->cpu[n];
+
+            d.idle = b->IdleTime.QuadPart - a->IdleTime.QuadPart;
+            d.kernel = b->KernelTime.QuadPart - a->KernelTime.QuadPart;
+            d.user = b->UserTime.QuadPart - a->UserTime.QuadPart;
+            d.dpc = b->Reserved1[0].QuadPart - a->Reserved1[0].QuadPart;
+            d.interrupt = b->Reserved1[1].QuadPart - a->Reserved1[1].QuadPart;
+            d.interrupts = b->Reserved2 - a->Reserved2;
+            d.dpcs = cur->irq[n].DpcCount - prev->irq[n].DpcCount;
+            d.dpc_rate = cur->irq[n].DpcRate;
+            sum.idle += d.idle;
+            sum.kernel += d.kernel;
+            sum.user += d.user;
+            sum.dpc += d.dpc;
+            sum.interrupt += d.interrupt;
+            sum.interrupts += d.interrupts;
+            sum.dpcs += d.dpcs;
+            sum.dpc_rate += d.dpc_rate;
+            lstrcpyW( name, names[n] );
+        }
+        else
+        {
+            d = sum;
+            lstrcpyW( name, L"_Total" );
+        }
+
+        rec = (struct record_perf_processor *)(table->data + offset);
+        init_perf_header( &rec->hdr, wcsdup( name ) );
+        fill_perf_processor_record( rec, &d, elapsed );
+        if (!match_row( table, row, cond, &status ))
+        {
+            free_row_values( table, row );
+            continue;
+        }
+        offset += sizeof(*rec);
+        row++;
+    }
+    free( order );
+    free( names );
+    free( prev );
+    free( cur );
+
+    TRACE("created %u rows\n", row);
+    table->num_rows = row;
+    return status;
+
+failed:
+    free( prev );
+    free( cur );
+    return FILL_STATUS_FAILED;
+}
+
+static enum fill_status fill_perf_memory( struct table *table, const struct expr *cond )
+{
+    struct perf_memory_sample *prev, *cur;
+    const struct perf_system_performance *a, *b;
+    struct record_perf_memory *rec;
+    enum fill_status status = FILL_STATUS_UNFILTERED;
+    SYSTEM_INFO info;
+    UINT64 page, input, output, repurposed = 0;
+    LONGLONG elapsed;
+    UINT i;
+
+    if (!get_perf_samples( &perf_cache_memory, take_memory_sample, sizeof(struct perf_memory_sample), (void **)&prev, (void **)&cur, &elapsed ))
+        return FILL_STATUS_FAILED;
+    if (!resize_table( table, 1, sizeof(*rec) ))
+    {
+        free( prev );
+        free( cur );
+        return FILL_STATUS_FAILED;
+    }
+    GetSystemInfo( &info );
+    page = info.dwPageSize;
+    a = &prev->sys.info;
+    b = &cur->sys.info;
+
+    rec = (struct record_perf_memory *)table->data;
+    init_perf_header( &rec->hdr, NULL );
+    rec->available_bytes = b->AvailablePages * page;
+    rec->available_kbytes = rec->available_bytes / 1024;
+    rec->available_mbytes = rec->available_bytes / (1024 * 1024);
+    rec->cache_bytes = cur->have_cache ? cur->cache.CurrentSize : 0;
+    rec->cache_bytes_peak = cur->have_cache ? cur->cache.PeakSize : 0;
+    rec->cache_faults = (prev->have_cache && cur->have_cache) ?
+        (UINT32)perf_rate( (ULONG)(cur->cache.PageFaultCount - prev->cache.PageFaultCount), elapsed ) : 0;
+    rec->commit_limit = b->CommitLimit * page;
+    rec->committed_bytes = b->CommittedPages * page;
+    rec->demand_zero_faults = (UINT32)perf_rate( (ULONG)(b->DemandZeroCount - a->DemandZeroCount), elapsed );
+    rec->free_ptes = b->FreeSystemPtes;
+    /* the kernel keeps no standby-lifetime history */
+    rec->standby_lifetimes = 0;
+    if (cur->have_list)
+    {
+        rec->free_and_zero_bytes = (cur->list.ZeroPageCount + cur->list.FreePageCount) * page;
+        rec->modified_bytes = cur->list.ModifiedPageCount * page;
+        rec->standby_reserve = rec->standby_normal = rec->standby_core = 0;
+        for (i = 0; i < 8; i++)
+        {
+            UINT64 bytes = cur->list.PageCountByPriority[i] * page;
+            if (i < 4) rec->standby_reserve += bytes;
+            else if (i < 6) rec->standby_normal += bytes;
+            else rec->standby_core += bytes;
+            if (prev->have_list)
+                repurposed += cur->list.RepurposedPagesByPriority[i] - prev->list.RepurposedPagesByPriority[i];
+        }
+    }
+    else
+    {
+        rec->free_and_zero_bytes = rec->modified_bytes = 0;
+        rec->standby_reserve = rec->standby_normal = rec->standby_core = 0;
+    }
+    rec->page_faults = (UINT32)perf_rate( (ULONG)(b->PageFaultCount - a->PageFaultCount), elapsed );
+    rec->page_reads = (UINT32)perf_rate( (ULONG)(b->PageReadIoCount - a->PageReadIoCount), elapsed );
+    input = (ULONG)(b->PageReadCount - a->PageReadCount);
+    output = (ULONG)(b->DirtyPagesWriteCount - a->DirtyPagesWriteCount) +
+             (ULONG)(b->MappedPagesWriteCount - a->MappedPagesWriteCount);
+    rec->pages_input = (UINT32)perf_rate( input, elapsed );
+    rec->pages_output = (UINT32)perf_rate( output, elapsed );
+    rec->pages = (UINT32)perf_rate( input + output, elapsed );
+    rec->page_writes = (UINT32)perf_rate( (UINT64)(ULONG)(b->DirtyWriteIoCount - a->DirtyWriteIoCount) +
+                                          (ULONG)(b->MappedWriteIoCount - a->MappedWriteIoCount), elapsed );
+    rec->percent_committed = (UINT32)perf_percent( b->CommittedPages, b->CommitLimit, TRUE );
+    rec->pool_nonpaged_allocs = b->NonPagedPoolAllocs - b->NonPagedPoolFrees;
+    rec->pool_nonpaged_bytes = b->NonPagedPoolPages * page;
+    rec->pool_paged_allocs = b->PagedPoolAllocs - b->PagedPoolFrees;
+    rec->pool_paged_bytes = b->PagedPoolPages * page;
+    rec->pool_paged_resident = b->ResidentPagedPoolPage * page;
+    rec->system_cache_resident = b->ResidentSystemCachePage * page;
+    rec->system_code_resident = b->ResidentSystemCodePage * page;
+    rec->system_code_total = b->TotalSystemCodePages * page;
+    rec->system_driver_resident = b->ResidentSystemDriverPage * page;
+    rec->system_driver_total = b->TotalSystemDriverPages * page;
+    rec->transition_faults = (UINT32)perf_rate( (ULONG)(b->TransitionCount - a->TransitionCount), elapsed );
+    rec->transition_repurposed = (UINT32)perf_rate( repurposed, elapsed );
+    rec->write_copies = (UINT32)perf_rate( (ULONG)(b->CopyOnWriteCount - a->CopyOnWriteCount), elapsed );
+    free( prev );
+    free( cur );
+
+    if (match_row( table, 0, cond, &status )) table->num_rows = 1;
+    else
+    {
+        free_row_values( table, 0 );
+        table->num_rows = 0;
+    }
+    return status;
+}
+
+struct perf_disk_delta
+{
+    ULONGLONG read_bytes, write_bytes, read_time, write_time, idle_time;
+    ULONGLONG reads, writes, splits;
+    ULONGLONG queue, free, total;
+    UINT count;
+};
+
+static void fill_perf_logicaldisk_record( struct record_perf_logicaldisk *rec, const struct perf_disk_delta *d,
+                                          LONGLONG elapsed )
+{
+    ULONGLONG transfers = d->reads + d->writes;
+
+    rec->avg_bytes_per_read = d->reads ? d->read_bytes / d->reads : 0;
+    rec->avg_bytes_per_write = d->writes ? d->write_bytes / d->writes : 0;
+    rec->avg_bytes_per_transfer = transfers ? (d->read_bytes + d->write_bytes) / transfers : 0;
+    rec->avg_read_queue = d->read_time / elapsed;
+    rec->avg_write_queue = d->write_time / elapsed;
+    rec->avg_queue = (d->read_time + d->write_time) / elapsed;
+    rec->avg_sec_per_read = d->reads ? (UINT32)(d->read_time / d->reads / 10000000) : 0;
+    rec->avg_sec_per_write = d->writes ? (UINT32)(d->write_time / d->writes / 10000000) : 0;
+    rec->avg_sec_per_transfer = transfers ? (UINT32)((d->read_time + d->write_time) / transfers / 10000000) : 0;
+    rec->current_queue = (UINT32)d->queue;
+    rec->read_bytes = perf_rate( d->read_bytes, elapsed );
+    rec->write_bytes = perf_rate( d->write_bytes, elapsed );
+    rec->bytes = perf_rate( d->read_bytes + d->write_bytes, elapsed );
+    rec->reads = (UINT32)perf_rate( d->reads, elapsed );
+    rec->writes = (UINT32)perf_rate( d->writes, elapsed );
+    rec->transfers = (UINT32)perf_rate( transfers, elapsed );
+    rec->free_megabytes = (UINT32)(d->free / (1024 * 1024));
+    rec->percent_read_time = perf_percent( d->read_time, elapsed, FALSE );
+    rec->percent_write_time = perf_percent( d->write_time, elapsed, FALSE );
+    rec->percent_disk_time = perf_percent( d->read_time + d->write_time, elapsed, FALSE );
+    rec->percent_free_space = (UINT32)perf_percent( d->free, d->total, TRUE );
+    rec->percent_idle = d->count ? perf_percent( d->idle_time / d->count, elapsed, TRUE ) : 0;
+    rec->split_io = (UINT32)perf_rate( d->splits, elapsed );
+}
+
+static const struct perf_disk *find_perf_disk( const struct perf_disk_sample *sample, const WCHAR *name )
+{
+    UINT i;
+    for (i = 0; i < sample->count; i++) if (!wcscmp( sample->disk[i].name, name )) return &sample->disk[i];
+    return NULL;
+}
+
+static enum fill_status fill_perf_logicaldisk( struct table *table, const struct expr *cond )
+{
+    struct perf_disk_sample *prev, *cur;
+    struct perf_disk_delta d, sum = {0};
+    struct record_perf_logicaldisk *rec;
+    enum fill_status status = FILL_STATUS_UNFILTERED;
+    LONGLONG elapsed;
+    UINT i, row = 0, offset = 0;
+
+    if (!get_perf_samples( &perf_cache_disk, take_disk_sample, sizeof(struct perf_disk_sample), (void **)&prev, (void **)&cur, &elapsed ))
+        return FILL_STATUS_FAILED;
+    if (!resize_table( table, cur->count + 1, sizeof(*rec) ))
+    {
+        free( prev );
+        free( cur );
+        return FILL_STATUS_FAILED;
+    }
+
+    for (i = 0; i <= cur->count; i++)
+    {
+        const WCHAR *name;
+
+        if (i < cur->count)
+        {
+            const struct perf_disk *b = &cur->disk[i], *a = find_perf_disk( prev, b->name );
+
+            memset( &d, 0, sizeof(d) );
+            d.free = b->free.QuadPart;
+            d.total = b->total.QuadPart;
+            if (a && a->have_perf && b->have_perf)
+            {
+                d.read_bytes = b->perf.BytesRead.QuadPart - a->perf.BytesRead.QuadPart;
+                d.write_bytes = b->perf.BytesWritten.QuadPart - a->perf.BytesWritten.QuadPart;
+                d.read_time = b->perf.ReadTime.QuadPart - a->perf.ReadTime.QuadPart;
+                d.write_time = b->perf.WriteTime.QuadPart - a->perf.WriteTime.QuadPart;
+                d.idle_time = b->perf.IdleTime.QuadPart - a->perf.IdleTime.QuadPart;
+                d.reads = (ULONG)(b->perf.ReadCount - a->perf.ReadCount);
+                d.writes = (ULONG)(b->perf.WriteCount - a->perf.WriteCount);
+                d.splits = (ULONG)(b->perf.SplitCount - a->perf.SplitCount);
+                d.queue = b->perf.QueueDepth;
+                d.count = 1;
+            }
+            sum.read_bytes += d.read_bytes;
+            sum.write_bytes += d.write_bytes;
+            sum.read_time += d.read_time;
+            sum.write_time += d.write_time;
+            sum.idle_time += d.idle_time;
+            sum.reads += d.reads;
+            sum.writes += d.writes;
+            sum.splits += d.splits;
+            sum.queue += d.queue;
+            sum.free += d.free;
+            sum.total += d.total;
+            sum.count += d.count;
+            name = b->name;
+        }
+        else
+        {
+            d = sum;
+            name = L"_Total";
+        }
+
+        rec = (struct record_perf_logicaldisk *)(table->data + offset);
+        init_perf_header( &rec->hdr, wcsdup( name ) );
+        fill_perf_logicaldisk_record( rec, &d, elapsed );
+        if (!match_row( table, row, cond, &status ))
+        {
+            free_row_values( table, row );
+            continue;
+        }
+        offset += sizeof(*rec);
+        row++;
+    }
+    free( prev );
+    free( cur );
+
+    TRACE("created %u rows\n", row);
+    table->num_rows = row;
+    return status;
+}
+
+/* Win32_Keyboard, Win32_PointingDevice and Win32_USBController: the present devices of the
+ * Keyboard, Mouse and USB setup classes, with the Win11 26100 property set used by msinfo32 */
+static const struct column col_keyboard[] =
+{
+    { L"Caption",                  CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"ConfigManagerErrorCode",   CIM_UINT32 },
+    { L"CreationClassName",        CIM_STRING },
+    { L"Description",              CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"DeviceID",                 CIM_STRING|COL_FLAG_DYNAMIC|COL_FLAG_KEY },
+    { L"Layout",                   CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"Name",                     CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"NumberOfFunctionKeys",     CIM_UINT16 },
+    { L"PNPDeviceID",              CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"PowerManagementSupported", CIM_BOOLEAN },
+    { L"Status",                   CIM_STRING },
+    { L"SystemCreationClassName",  CIM_STRING },
+    { L"SystemName",               CIM_STRING|COL_FLAG_DYNAMIC },
+};
+static const struct column col_pointingdevice[] =
+{
+    { L"Caption",                  CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"ConfigManagerErrorCode",   CIM_UINT32 },
+    { L"CreationClassName",        CIM_STRING },
+    { L"Description",              CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"DeviceID",                 CIM_STRING|COL_FLAG_DYNAMIC|COL_FLAG_KEY },
+    { L"DeviceInterface",          CIM_UINT16 },
+    { L"HardwareType",             CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"InfFileName",              CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"InfSection",               CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"Manufacturer",             CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"Name",                     CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"NumberOfButtons",          CIM_UINT8 },
+    { L"PNPDeviceID",              CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"PointingType",             CIM_UINT16 },
+    { L"PowerManagementSupported", CIM_BOOLEAN },
+    { L"Status",                   CIM_STRING },
+    { L"SystemCreationClassName",  CIM_STRING },
+    { L"SystemName",               CIM_STRING|COL_FLAG_DYNAMIC },
+};
+static const struct column col_usbcontroller[] =
+{
+    { L"Caption",                  CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"ConfigManagerErrorCode",   CIM_UINT32 },
+    { L"CreationClassName",        CIM_STRING },
+    { L"Description",              CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"DeviceID",                 CIM_STRING|COL_FLAG_DYNAMIC|COL_FLAG_KEY },
+    { L"Manufacturer",             CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"Name",                     CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"PNPDeviceID",              CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"ProtocolSupported",        CIM_UINT16 },
+    { L"Status",                   CIM_STRING },
+    { L"SystemCreationClassName",  CIM_STRING },
+    { L"SystemName",               CIM_STRING|COL_FLAG_DYNAMIC },
+};
+
+/* Win32_SerialPort and Win32_ParallelPort: the Ports class devices, split by their PortName (COMn, LPTn) */
+static const struct column col_serialport[] =
+{
+    { L"Caption",                  CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"ConfigManagerErrorCode",   CIM_UINT32 },
+    { L"CreationClassName",        CIM_STRING },
+    { L"Description",              CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"DeviceID",                 CIM_STRING|COL_FLAG_DYNAMIC|COL_FLAG_KEY },
+    { L"MaxBaudRate",              CIM_UINT32 },
+    { L"Name",                     CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"PNPDeviceID",              CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"ProviderType",             CIM_STRING },
+    { L"Status",                   CIM_STRING },
+    { L"SystemCreationClassName",  CIM_STRING },
+    { L"SystemName",               CIM_STRING|COL_FLAG_DYNAMIC },
+};
+static const struct column col_parallelport[] =
+{
+    { L"Caption",                  CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"ConfigManagerErrorCode",   CIM_UINT32 },
+    { L"CreationClassName",        CIM_STRING },
+    { L"Description",              CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"DeviceID",                 CIM_STRING|COL_FLAG_DYNAMIC|COL_FLAG_KEY },
+    { L"Name",                     CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"PNPDeviceID",              CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"Status",                   CIM_STRING },
+    { L"SystemCreationClassName",  CIM_STRING },
+    { L"SystemName",               CIM_STRING|COL_FLAG_DYNAMIC },
+};
+
+#pragma pack(push,1)
+struct record_keyboard
+{
+    const WCHAR *caption;
+    UINT32       config_manager_error_code;
+    const WCHAR *creation_class_name;
+    const WCHAR *description;
+    const WCHAR *device_id;
+    const WCHAR *layout;
+    const WCHAR *name;
+    UINT16       function_keys;
+    const WCHAR *pnp_device_id;
+    int          power_management_supported;
+    const WCHAR *status;
+    const WCHAR *system_creation_class_name;
+    const WCHAR *system_name;
+};
+struct record_pointingdevice
+{
+    const WCHAR *caption;
+    UINT32       config_manager_error_code;
+    const WCHAR *creation_class_name;
+    const WCHAR *description;
+    const WCHAR *device_id;
+    UINT16       device_interface;
+    const WCHAR *hardware_type;
+    const WCHAR *inf_file_name;
+    const WCHAR *inf_section;
+    const WCHAR *manufacturer;
+    const WCHAR *name;
+    UINT8        buttons;
+    const WCHAR *pnp_device_id;
+    UINT16       pointing_type;
+    int          power_management_supported;
+    const WCHAR *status;
+    const WCHAR *system_creation_class_name;
+    const WCHAR *system_name;
+};
+struct record_usbcontroller
+{
+    const WCHAR *caption;
+    UINT32       config_manager_error_code;
+    const WCHAR *creation_class_name;
+    const WCHAR *description;
+    const WCHAR *device_id;
+    const WCHAR *manufacturer;
+    const WCHAR *name;
+    const WCHAR *pnp_device_id;
+    UINT16       protocol_supported;
+    const WCHAR *status;
+    const WCHAR *system_creation_class_name;
+    const WCHAR *system_name;
+};
+struct record_serialport
+{
+    const WCHAR *caption;
+    UINT32       config_manager_error_code;
+    const WCHAR *creation_class_name;
+    const WCHAR *description;
+    const WCHAR *device_id;
+    UINT32       max_baud_rate;
+    const WCHAR *name;
+    const WCHAR *pnp_device_id;
+    const WCHAR *provider_type;
+    const WCHAR *status;
+    const WCHAR *system_creation_class_name;
+    const WCHAR *system_name;
+};
+struct record_parallelport
+{
+    const WCHAR *caption;
+    UINT32       config_manager_error_code;
+    const WCHAR *creation_class_name;
+    const WCHAR *description;
+    const WCHAR *device_id;
+    const WCHAR *name;
+    const WCHAR *pnp_device_id;
+    const WCHAR *status;
+    const WCHAR *system_creation_class_name;
+    const WCHAR *system_name;
+};
+#pragma pack(pop)
+
+enum pnp_class_kind { PNP_KEYBOARD, PNP_POINTING, PNP_USB, PNP_SERIAL, PNP_PARALLEL };
+
+/* PortName of a Ports class device (COM1, LPT1) from its device key */
+static WCHAR *get_port_name( HDEVINFO devices, SP_DEVINFO_DATA *device )
+{
+    WCHAR *ret = NULL;
+    HKEY key = SetupDiOpenDevRegKey( devices, device, DICS_FLAG_GLOBAL, 0, DIREG_DEV, KEY_READ );
+
+    if (key == INVALID_HANDLE_VALUE) return NULL;
+    ret = get_reg_value( key, L"PortName" );
+    RegCloseKey( key );
+    return ret;
+}
+
+/* The keyboard type that GetKeyboardType reports, named as Win32_Keyboard.Name does */
+static const WCHAR *keyboard_type_name( void )
+{
+    switch (GetKeyboardType( 0 ))
+    {
+    case 1: return L"PC/XT or compatible (83-key)";
+    case 2: return L"Olivetti (102-key)";
+    case 3: return L"PC/AT or compatible (84-key)";
+    case 4: return L"Enhanced (101- or 102-key)";
+    case 5: return L"Nokia 1050 and similar";
+    case 6: return L"Nokia 9140 and similar";
+    case 7: return L"Japanese";
+    }
+    return L"Unknown";
+}
+
+/* A value of the device's driver key (InfPath, InfSection) */
+static WCHAR *get_driver_key_string( HDEVINFO devices, SP_DEVINFO_DATA *device, const WCHAR *value )
+{
+    DWORD type, size = 0;
+    WCHAR *ret = NULL;
+    HKEY key;
+
+    if ((key = SetupDiOpenDevRegKey( devices, device, DICS_FLAG_GLOBAL, 0, DIREG_DRV, KEY_READ )) ==
+        INVALID_HANDLE_VALUE)
+        return NULL;
+    if (!RegQueryValueExW( key, value, NULL, &type, NULL, &size ) && type == REG_SZ &&
+        (ret = malloc( size + sizeof(WCHAR) )))
+    {
+        if (RegQueryValueExW( key, value, NULL, NULL, (BYTE *)ret, &size ))
+        {
+            free( ret );
+            ret = NULL;
+        }
+        else ret[size / sizeof(WCHAR)] = 0;
+    }
+    RegCloseKey( key );
+    return ret;
+}
+
+static UINT32 device_problem( SP_DEVINFO_DATA *device )
+{
+    ULONG dev_status, problem;
+    if (CM_Get_DevNode_Status( &dev_status, &problem, device->DevInst, 0 ) != CR_SUCCESS) return 0;
+    return problem;
+}
+
+static enum fill_status fill_pnp_class( struct table *table, const struct expr *cond, enum pnp_class_kind kind )
+{
+    static const GUID *classes[] = { &GUID_DEVCLASS_KEYBOARD, &GUID_DEVCLASS_MOUSE, &GUID_DEVCLASS_USB,
+                                     &GUID_DEVCLASS_PORTS, &GUID_DEVCLASS_PORTS };
+    static const UINT sizes[] = { sizeof(struct record_keyboard), sizeof(struct record_pointingdevice),
+                                  sizeof(struct record_usbcontroller), sizeof(struct record_serialport),
+                                  sizeof(struct record_parallelport) };
+    enum fill_status status = FILL_STATUS_UNFILTERED;
+    SP_DEVINFO_DATA device;
+    UINT i, row = 0, offset = 0;
+    HDEVINFO devices;
+    WCHAR layout[KL_NAMELENGTH];
+
+    devices = SetupDiGetClassDevsW( classes[kind], NULL, NULL, DIGCF_PRESENT );
+    if (devices == INVALID_HANDLE_VALUE) return FILL_STATUS_FAILED;
+    if (!GetKeyboardLayoutNameW( layout )) layout[0] = 0;
+
+    device.cbSize = sizeof(device);
+    for (i = 0; SetupDiEnumDeviceInfo( devices, i, &device ); i++)
+    {
+        WCHAR *desc, *id, *port = NULL;
+        UINT32 problem = device_problem( &device );
+        const WCHAR *state = problem ? L"Error" : L"OK";
+
+        /* USB devices of other kinds (hubs, storage) share the USB class; keep the controllers */
+        if (!(id = get_device_instance_id( devices, &device ))) continue;
+        wcsupr( id );
+        if (kind == PNP_USB && wcsncmp( id, L"PCI\\", 4 ))
+        {
+            free( id );
+            continue;
+        }
+        if (kind == PNP_SERIAL || kind == PNP_PARALLEL)
+        {
+            port = get_port_name( devices, &device );
+            if (!port || _wcsnicmp( port, kind == PNP_SERIAL ? L"COM" : L"LPT", 3 ))
+            {
+                free( port );
+                free( id );
+                continue;
+            }
+        }
+        if (!resize_table( table, row + 1, sizes[kind] ))
+        {
+            free( id );
+            SetupDiDestroyDeviceInfoList( devices );
+            return FILL_STATUS_FAILED;
+        }
+        desc = get_device_registry_string( devices, &device, SPDRP_DEVICEDESC );
+
+        switch (kind)
+        {
+        case PNP_KEYBOARD:
+        {
+            struct record_keyboard *rec = (struct record_keyboard *)(table->data + offset);
+            rec->caption                    = wcsdup( keyboard_type_name() );
+            rec->config_manager_error_code  = problem;
+            rec->creation_class_name        = L"Win32_Keyboard";
+            rec->description                = desc;
+            rec->device_id                  = id;
+            rec->layout                     = wcsdup( layout );
+            rec->name                       = wcsdup( keyboard_type_name() );
+            rec->function_keys              = GetKeyboardType( 2 );
+            rec->pnp_device_id              = wcsdup( id );
+            rec->power_management_supported = 0;
+            rec->status                     = state;
+            rec->system_creation_class_name = L"Win32_ComputerSystem";
+            rec->system_name                = get_computername();
+            break;
+        }
+        case PNP_POINTING:
+        {
+            struct record_pointingdevice *rec = (struct record_pointingdevice *)(table->data + offset);
+            BOOL hid = !wcsncmp( id, L"HID\\", 4 );
+            rec->caption                    = desc ? wcsdup( desc ) : NULL;
+            rec->config_manager_error_code  = problem;
+            rec->creation_class_name        = L"Win32_PointingDevice";
+            rec->description                = desc ? wcsdup( desc ) : NULL;
+            rec->device_id                  = id;
+            /* DeviceInterface: 4 = PS/2, 162 = HID (the CIM values Windows reports) */
+            rec->device_interface           = hid ? 162 : 4;
+            rec->hardware_type              = desc;
+            rec->inf_file_name              = get_driver_key_string( devices, &device, L"InfPath" );
+            rec->inf_section                = get_driver_key_string( devices, &device, L"InfSection" );
+            rec->manufacturer               = get_device_registry_string( devices, &device, SPDRP_MFG );
+            rec->name                       = desc ? wcsdup( desc ) : NULL;
+            rec->buttons                    = hid ? 0 : GetSystemMetrics( SM_CMOUSEBUTTONS );
+            rec->pnp_device_id              = wcsdup( id );
+            rec->pointing_type              = 2;
+            rec->power_management_supported = 0;
+            rec->status                     = state;
+            rec->system_creation_class_name = L"Win32_ComputerSystem";
+            rec->system_name                = get_computername();
+            break;
+        }
+        case PNP_USB:
+        {
+            struct record_usbcontroller *rec = (struct record_usbcontroller *)(table->data + offset);
+            rec->caption                    = desc ? wcsdup( desc ) : NULL;
+            rec->config_manager_error_code  = problem;
+            rec->creation_class_name        = L"Win32_USBController";
+            rec->description                = desc ? wcsdup( desc ) : NULL;
+            rec->device_id                  = id;
+            rec->manufacturer               = get_device_registry_string( devices, &device, SPDRP_MFG );
+            rec->name                       = desc;
+            rec->pnp_device_id              = wcsdup( id );
+            rec->protocol_supported         = 16;   /* USB */
+            rec->status                     = state;
+            rec->system_creation_class_name = L"Win32_ComputerSystem";
+            rec->system_name                = get_computername();
+            break;
+        }
+        case PNP_SERIAL:
+        {
+            struct record_serialport *rec = (struct record_serialport *)(table->data + offset);
+            rec->caption                    = desc ? wcsdup( desc ) : NULL;
+            rec->config_manager_error_code  = problem;
+            rec->creation_class_name        = L"Win32_SerialPort";
+            rec->description                = desc ? wcsdup( desc ) : NULL;
+            rec->device_id                  = port;
+            rec->max_baud_rate              = 115200;
+            rec->name                       = desc;
+            rec->pnp_device_id              = id;
+            rec->provider_type              = L"RS232 Serial Port";
+            rec->status                     = state;
+            rec->system_creation_class_name = L"Win32_ComputerSystem";
+            rec->system_name                = get_computername();
+            break;
+        }
+        case PNP_PARALLEL:
+        {
+            struct record_parallelport *rec = (struct record_parallelport *)(table->data + offset);
+            rec->caption                    = desc ? wcsdup( desc ) : NULL;
+            rec->config_manager_error_code  = problem;
+            rec->creation_class_name        = L"Win32_ParallelPort";
+            rec->description                = desc ? wcsdup( desc ) : NULL;
+            rec->device_id                  = port;
+            rec->name                       = desc;
+            rec->pnp_device_id              = id;
+            rec->status                     = state;
+            rec->system_creation_class_name = L"Win32_ComputerSystem";
+            rec->system_name                = get_computername();
+            break;
+        }
+        }
+        if (!match_row( table, row, cond, &status ))
+        {
+            free_row_values( table, row );
+            continue;
+        }
+        offset += sizes[kind];
+        row++;
+    }
+    SetupDiDestroyDeviceInfoList( devices );
+
+    TRACE("created %u rows\n", row);
+    table->num_rows = row;
+    return status;
+}
+
+static enum fill_status fill_keyboard( struct table *table, const struct expr *cond )
+{
+    return fill_pnp_class( table, cond, PNP_KEYBOARD );
+}
+
+static enum fill_status fill_pointingdevice( struct table *table, const struct expr *cond )
+{
+    return fill_pnp_class( table, cond, PNP_POINTING );
+}
+
+static enum fill_status fill_usbcontroller( struct table *table, const struct expr *cond )
+{
+    return fill_pnp_class( table, cond, PNP_USB );
+}
+
+static enum fill_status fill_serialport( struct table *table, const struct expr *cond )
+{
+    return fill_pnp_class( table, cond, PNP_SERIAL );
+}
+
+static enum fill_status fill_parallelport( struct table *table, const struct expr *cond )
+{
+    return fill_pnp_class( table, cond, PNP_PARALLEL );
+}
+
+/* Hardware Resources (Win32_IRQResource, Win32_DMAChannel, Win32_DeviceMemoryAddress,
+ * Win32_PortResource) from the allocated configuration of every present device, and Software
+ * Environment's Win32_SystemDriver from the driver services; Win11 26100 property sets */
+static const struct column col_irqresource[] =
+{
+    { L"Availability",        CIM_UINT16 },
+    { L"Caption",             CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"CreationClassName",   CIM_STRING },
+    { L"CSCreationClassName", CIM_STRING },
+    { L"CSName",              CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"Description",         CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"Hardware",            CIM_BOOLEAN },
+    { L"IRQNumber",           CIM_UINT32|COL_FLAG_KEY },
+    { L"Name",                CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"Shareable",           CIM_BOOLEAN },
+    { L"Status",              CIM_STRING },
+    { L"TriggerLevel",        CIM_UINT16 },
+    { L"TriggerType",         CIM_UINT16 },
+    { L"Vector",              CIM_UINT32 },
+};
+static const struct column col_dmachannel[] =
+{
+    { L"Availability",        CIM_UINT16 },
+    { L"Caption",             CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"CreationClassName",   CIM_STRING },
+    { L"CSCreationClassName", CIM_STRING },
+    { L"CSName",              CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"Description",         CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"DMAChannel",          CIM_UINT32|COL_FLAG_KEY },
+    { L"Name",                CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"Status",              CIM_STRING },
+};
+static const struct column col_devicememoryaddress[] =
+{
+    { L"Caption",             CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"CreationClassName",   CIM_STRING },
+    { L"CSCreationClassName", CIM_STRING },
+    { L"CSName",              CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"Description",         CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"EndingAddress",       CIM_UINT64 },
+    { L"Name",                CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"StartingAddress",     CIM_UINT64|COL_FLAG_KEY },
+    { L"Status",              CIM_STRING },
+};
+static const struct column col_portresource[] =
+{
+    { L"Alias",               CIM_BOOLEAN },
+    { L"Caption",             CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"CreationClassName",   CIM_STRING },
+    { L"CSCreationClassName", CIM_STRING },
+    { L"CSName",              CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"Description",         CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"EndingAddress",       CIM_UINT64 },
+    { L"Name",                CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"StartingAddress",     CIM_UINT64|COL_FLAG_KEY },
+    { L"Status",              CIM_STRING },
+};
+static const struct column col_systemdriver[] =
+{
+    { L"AcceptPause",             CIM_BOOLEAN },
+    { L"AcceptStop",              CIM_BOOLEAN },
+    { L"Caption",                 CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"CreationClassName",       CIM_STRING },
+    { L"Description",             CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"DesktopInteract",         CIM_BOOLEAN },
+    { L"DisplayName",             CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"ErrorControl",            CIM_STRING },
+    { L"ExitCode",                CIM_UINT32 },
+    { L"Name",                    CIM_STRING|COL_FLAG_DYNAMIC|COL_FLAG_KEY },
+    { L"PathName",                CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"ServiceSpecificExitCode", CIM_UINT32 },
+    { L"ServiceType",             CIM_STRING },
+    { L"Started",                 CIM_BOOLEAN },
+    { L"StartMode",               CIM_STRING },
+    { L"State",                   CIM_STRING },
+    { L"Status",                  CIM_STRING },
+    { L"SystemCreationClassName", CIM_STRING },
+    { L"SystemName",              CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"TagId",                   CIM_UINT32 },
+};
+
+#pragma pack(push,1)
+struct record_irqresource
+{
+    UINT16 availability;
+    const WCHAR *caption;
+    const WCHAR *creation_class_name;
+    const WCHAR *cs_creation_class_name;
+    const WCHAR *cs_name;
+    const WCHAR *description;
+    int hardware;
+    UINT32 irq_number;
+    const WCHAR *name;
+    int shareable;
+    const WCHAR *status;
+    UINT16 trigger_level;
+    UINT16 trigger_type;
+    UINT32 vector;
+};
+struct record_dmachannel
+{
+    UINT16 availability;
+    const WCHAR *caption;
+    const WCHAR *creation_class_name;
+    const WCHAR *cs_creation_class_name;
+    const WCHAR *cs_name;
+    const WCHAR *description;
+    UINT32 channel;
+    const WCHAR *name;
+    const WCHAR *status;
+};
+struct record_devicememoryaddress
+{
+    const WCHAR *caption;
+    const WCHAR *creation_class_name;
+    const WCHAR *cs_creation_class_name;
+    const WCHAR *cs_name;
+    const WCHAR *description;
+    UINT64 ending;
+    const WCHAR *name;
+    UINT64 starting;
+    const WCHAR *status;
+};
+struct record_portresource
+{
+    int alias;
+    const WCHAR *caption;
+    const WCHAR *creation_class_name;
+    const WCHAR *cs_creation_class_name;
+    const WCHAR *cs_name;
+    const WCHAR *description;
+    UINT64 ending;
+    const WCHAR *name;
+    UINT64 starting;
+    const WCHAR *status;
+};
+struct record_systemdriver
+{
+    int accept_pause;
+    int accept_stop;
+    const WCHAR *caption;
+    const WCHAR *creation_class_name;
+    const WCHAR *description;
+    int desktop_interact;
+    const WCHAR *display_name;
+    const WCHAR *error_control;
+    UINT32 exit_code;
+    const WCHAR *name;
+    const WCHAR *path_name;
+    UINT32 service_specific_exit_code;
+    const WCHAR *service_type;
+    int started;
+    const WCHAR *start_mode;
+    const WCHAR *state;
+    const WCHAR *status;
+    const WCHAR *system_creation_class_name;
+    const WCHAR *system_name;
+    UINT32 tag_id;
+};
+#pragma pack(pop)
+
+/* One allocated resource of a present device */
+struct hw_resource
+{
+    RESOURCEID type;
+    ULONGLONG start, end;   /* IRQ number or DMA channel in start */
+    BOOL shared;
+};
+
+static BOOL add_hw_resource( struct hw_resource **list, UINT *count, UINT *capacity, const struct hw_resource *res )
+{
+    struct hw_resource *grown;
+    UINT i;
+
+    /* several devices can share an IRQ or report the same range: list it once */
+    for (i = 0; i < *count; i++)
+        if ((*list)[i].type == res->type && (*list)[i].start == res->start && (*list)[i].end == res->end) return TRUE;
+    if (*count == *capacity)
+    {
+        UINT cap = *capacity ? *capacity * 2 : 64;
+        if (!(grown = realloc( *list, cap * sizeof(**list) ))) return FALSE;
+        *list = grown;
+        *capacity = cap;
+    }
+    (*list)[(*count)++] = *res;
+    return TRUE;
+}
+
+/* The resources of the given type in the allocated configuration of every present device */
+static struct hw_resource *get_hw_resources( RESOURCEID type, UINT *count )
+{
+    struct hw_resource *list = NULL, res;
+    SP_DEVINFO_DATA device;
+    HDEVINFO devices;
+    UINT capacity = 0, i;
+
+    *count = 0;
+    devices = SetupDiGetClassDevsW( NULL, NULL, NULL, DIGCF_ALLCLASSES | DIGCF_PRESENT );
+    if (devices == INVALID_HANDLE_VALUE) return NULL;
+    device.cbSize = sizeof(device);
+    for (i = 0; SetupDiEnumDeviceInfo( devices, i, &device ); i++)
+    {
+        LOG_CONF conf;
+        RES_DES des, next;
+        BYTE data[256];
+        ULONG size;
+
+        if (CM_Get_First_Log_Conf( &conf, device.DevInst, ALLOC_LOG_CONF ) != CR_SUCCESS) continue;
+        if (CM_Get_Next_Res_Des( &des, conf, type, NULL, 0 ) == CR_SUCCESS)
+        {
+            for (;;)
+            {
+                memset( &res, 0, sizeof(res) );
+                res.type = type;
+                if (CM_Get_Res_Des_Data_Size( &size, des, 0 ) == CR_SUCCESS && size <= sizeof(data) &&
+                    CM_Get_Res_Des_Data( des, data, size, 0 ) == CR_SUCCESS)
+                {
+                    BOOL ok = TRUE;
+                    switch (type)
+                    {
+                    case ResType_IRQ:
+                        res.start = res.end = ((IRQ_DES *)data)->IRQD_Alloc_Num;
+                        res.shared = (((IRQ_DES *)data)->IRQD_Flags & mIRQD_Share) == fIRQD_Share;
+                        break;
+                    case ResType_DMA:
+                        res.start = res.end = ((DMA_DES *)data)->DD_Alloc_Chan;
+                        break;
+                    case ResType_Mem:
+                        res.start = ((MEM_DES *)data)->MD_Alloc_Base;
+                        res.end = ((MEM_DES *)data)->MD_Alloc_End;
+                        break;
+                    case ResType_IO:
+                        res.start = ((IO_DES *)data)->IOD_Alloc_Base;
+                        res.end = ((IO_DES *)data)->IOD_Alloc_End;
+                        break;
+                    default:
+                        ok = FALSE;
+                    }
+                    if (ok && !add_hw_resource( &list, count, &capacity, &res ))
+                    {
+                        CM_Free_Res_Des_Handle( des );
+                        CM_Free_Log_Conf_Handle( conf );
+                        SetupDiDestroyDeviceInfoList( devices );
+                        free( list );
+                        *count = 0;
+                        return NULL;
+                    }
+                }
+                if (CM_Get_Next_Res_Des( &next, des, type, NULL, 0 ) != CR_SUCCESS)
+                {
+                    CM_Free_Res_Des_Handle( des );
+                    break;
+                }
+                CM_Free_Res_Des_Handle( des );
+                des = next;
+            }
+        }
+        CM_Free_Log_Conf_Handle( conf );
+    }
+    SetupDiDestroyDeviceInfoList( devices );
+    return list;
+}
+
+static int compare_hw_resource( const void *a, const void *b )
+{
+    const struct hw_resource *x = a, *y = b;
+    return x->start < y->start ? -1 : x->start > y->start;
+}
+
+static enum fill_status fill_hw_resources( struct table *table, const struct expr *cond, RESOURCEID type )
+{
+    enum fill_status status = FILL_STATUS_UNFILTERED;
+    struct hw_resource *list;
+    UINT count, i, row = 0, offset = 0, rec_size;
+    WCHAR text[48];
+
+    switch (type)
+    {
+    case ResType_IRQ: rec_size = sizeof(struct record_irqresource); break;
+    case ResType_DMA: rec_size = sizeof(struct record_dmachannel); break;
+    case ResType_Mem: rec_size = sizeof(struct record_devicememoryaddress); break;
+    default:          rec_size = sizeof(struct record_portresource); break;
+    }
+    list = get_hw_resources( type, &count );
+    if (!count)
+    {
+        free( list );
+        table->num_rows = 0;
+        return status;
+    }
+    qsort( list, count, sizeof(*list), compare_hw_resource );
+    if (!resize_table( table, count, rec_size ))
+    {
+        free( list );
+        return FILL_STATUS_FAILED;
+    }
+
+    for (i = 0; i < count; i++)
+    {
+        const struct hw_resource *r = &list[i];
+
+        switch (type)
+        {
+        case ResType_IRQ:
+        {
+            struct record_irqresource *rec = (struct record_irqresource *)(table->data + offset);
+            rec->availability = 2;   /* Unknown */
+            swprintf( text, ARRAY_SIZE(text), L"IRQ %u", (UINT32)r->start );
+            rec->caption = wcsdup( text );
+            rec->description = wcsdup( text );
+            swprintf( text, ARRAY_SIZE(text), L"IRQ%u", (UINT32)r->start );
+            rec->name = wcsdup( text );
+            rec->creation_class_name = L"Win32_IRQResource";
+            rec->cs_creation_class_name = L"Win32_ComputerSystem";
+            rec->cs_name = get_computername();
+            rec->hardware = -1;
+            rec->irq_number = (UINT32)r->start;
+            rec->shareable = r->shared ? -1 : 0;
+            rec->status = L"OK";
+            rec->trigger_level = 2;  /* Unknown, as Windows reports */
+            rec->trigger_type = 2;
+            rec->vector = ~0u;
+            break;
+        }
+        case ResType_DMA:
+        {
+            struct record_dmachannel *rec = (struct record_dmachannel *)(table->data + offset);
+            rec->availability = 2;
+            swprintf( text, ARRAY_SIZE(text), L"Channel %u", (UINT32)r->start );
+            rec->caption = wcsdup( text );
+            rec->description = wcsdup( text );
+            rec->name = wcsdup( text );
+            rec->creation_class_name = L"Win32_DMAChannel";
+            rec->cs_creation_class_name = L"Win32_ComputerSystem";
+            rec->cs_name = get_computername();
+            rec->channel = (UINT32)r->start;
+            rec->status = L"OK";
+            break;
+        }
+        case ResType_Mem:
+        {
+            struct record_devicememoryaddress *rec = (struct record_devicememoryaddress *)(table->data + offset);
+            swprintf( text, ARRAY_SIZE(text), L"0x%016I64X-0x%016I64X", r->start, r->end );
+            rec->caption = wcsdup( text );
+            rec->description = wcsdup( text );
+            rec->name = wcsdup( text );
+            rec->creation_class_name = L"Win32_DeviceMemoryAddress";
+            rec->cs_creation_class_name = L"Win32_ComputerSystem";
+            rec->cs_name = get_computername();
+            rec->starting = r->start;
+            rec->ending = r->end;
+            rec->status = L"OK";
+            break;
+        }
+        default:
+        {
+            struct record_portresource *rec = (struct record_portresource *)(table->data + offset);
+            swprintf( text, ARRAY_SIZE(text), L"0x%08I64X-0x%08I64X", r->start, r->end );
+            rec->alias = 0;
+            rec->caption = wcsdup( text );
+            rec->description = wcsdup( text );
+            rec->name = wcsdup( text );
+            rec->creation_class_name = L"Win32_PortResource";
+            rec->cs_creation_class_name = L"Win32_ComputerSystem";
+            rec->cs_name = get_computername();
+            rec->starting = r->start;
+            rec->ending = r->end;
+            rec->status = L"OK";
+            break;
+        }
+        }
+        if (!match_row( table, row, cond, &status ))
+        {
+            free_row_values( table, row );
+            continue;
+        }
+        offset += rec_size;
+        row++;
+    }
+    free( list );
+    TRACE("created %u rows\n", row);
+    table->num_rows = row;
+    return status;
+}
+
+static enum fill_status fill_irqresource( struct table *table, const struct expr *cond )
+{
+    return fill_hw_resources( table, cond, ResType_IRQ );
+}
+
+static enum fill_status fill_dmachannel( struct table *table, const struct expr *cond )
+{
+    return fill_hw_resources( table, cond, ResType_DMA );
+}
+
+static enum fill_status fill_devicememoryaddress( struct table *table, const struct expr *cond )
+{
+    return fill_hw_resources( table, cond, ResType_Mem );
+}
+
+static enum fill_status fill_portresource( struct table *table, const struct expr *cond )
+{
+    return fill_hw_resources( table, cond, ResType_IO );
+}
+
+static const WCHAR *get_service_errorcontrol( DWORD control )
+{
+    switch (control)
+    {
+    case SERVICE_ERROR_IGNORE:   return L"Ignore";
+    case SERVICE_ERROR_NORMAL:   return L"Normal";
+    case SERVICE_ERROR_SEVERE:   return L"Severe";
+    case SERVICE_ERROR_CRITICAL: return L"Critical";
+    }
+    return L"Unknown";
+}
+
+/* A driver's ImagePath as the full path Windows reports ("\SystemRoot\...", "System32\...", "\??\C:\...") */
+static WCHAR *get_driver_path( const WCHAR *image )
+{
+    WCHAR windir[MAX_PATH], path[MAX_PATH * 2];
+
+    if (!image || !*image) return NULL;
+    GetWindowsDirectoryW( windir, ARRAY_SIZE(windir) );
+    if (!_wcsnicmp( image, L"\\SystemRoot\\", 12 ))
+        swprintf( path, ARRAY_SIZE(path), L"%s\\%s", windir, image + 12 );
+    else if (!_wcsnicmp( image, L"\\??\\", 4 ))
+        lstrcpynW( path, image + 4, ARRAY_SIZE(path) );
+    else if (image[0] != '\\' && image[1] != ':')
+        swprintf( path, ARRAY_SIZE(path), L"%s\\%s", windir, image );
+    else
+        lstrcpynW( path, image, ARRAY_SIZE(path) );
+    return wcsdup( path );
+}
+
+static enum fill_status fill_systemdriver( struct table *table, const struct expr *cond )
+{
+    ENUM_SERVICE_STATUS_PROCESSW *tmp, *services = NULL;
+    enum fill_status fill_status = FILL_STATUS_FAILED;
+    struct record_systemdriver *rec;
+    DWORD needed = 0, count = 0, size = 4096;
+    UINT i, row = 0, offset = 0;
+    SC_HANDLE manager;
+    BOOL ret;
+
+    if (!(manager = OpenSCManagerW( NULL, NULL, SC_MANAGER_ENUMERATE_SERVICE ))) return FILL_STATUS_FAILED;
+    if (!(services = malloc( size ))) goto done;
+    ret = EnumServicesStatusExW( manager, SC_ENUM_PROCESS_INFO, SERVICE_DRIVER, SERVICE_STATE_ALL,
+                                 (BYTE *)services, size, &needed, &count, NULL, NULL );
+    if (!ret)
+    {
+        if (GetLastError() != ERROR_MORE_DATA) goto done;
+        size += needed;
+        if (!(tmp = realloc( services, size ))) goto done;
+        services = tmp;
+        if (!EnumServicesStatusExW( manager, SC_ENUM_PROCESS_INFO, SERVICE_DRIVER, SERVICE_STATE_ALL,
+                                    (BYTE *)services, size, &needed, &count, NULL, NULL ))
+            goto done;
+    }
+    if (!resize_table( table, count, sizeof(*rec) )) goto done;
+    fill_status = FILL_STATUS_UNFILTERED;
+
+    for (i = 0; i < count; i++)
+    {
+        SERVICE_STATUS_PROCESS *status = &services[i].ServiceStatusProcess;
+        QUERY_SERVICE_CONFIGW *config;
+
+        if (!(config = query_service_config( manager, services[i].lpServiceName ))) continue;
+        rec = (struct record_systemdriver *)(table->data + offset);
+        rec->accept_pause = (status->dwControlsAccepted & SERVICE_ACCEPT_PAUSE_CONTINUE) ? -1 : 0;
+        rec->accept_stop = (status->dwControlsAccepted & SERVICE_ACCEPT_STOP) ? -1 : 0;
+        rec->caption = wcsdup( services[i].lpDisplayName );
+        rec->creation_class_name = L"Win32_SystemDriver";
+        rec->description = wcsdup( services[i].lpDisplayName );
+        rec->desktop_interact = 0;
+        rec->display_name = wcsdup( services[i].lpDisplayName );
+        rec->error_control = get_service_errorcontrol( config->dwErrorControl );
+        rec->exit_code = status->dwWin32ExitCode;
+        rec->name = wcsdup( services[i].lpServiceName );
+        rec->path_name = get_driver_path( config->lpBinaryPathName );
+        rec->service_specific_exit_code = status->dwServiceSpecificExitCode;
+        rec->service_type = get_service_type( status->dwServiceType );
+        rec->started = status->dwCurrentState == SERVICE_RUNNING ? -1 : 0;
+        rec->start_mode = get_service_startmode( config->dwStartType );
+        rec->state = get_service_state( status->dwCurrentState );
+        rec->status = L"OK";
+        rec->system_creation_class_name = L"Win32_ComputerSystem";
+        rec->system_name = get_computername();
+        rec->tag_id = config->dwTagId;
+        free( config );
+        if (!match_row( table, row, cond, &fill_status ))
+        {
+            free_row_values( table, row );
+            continue;
+        }
+        offset += sizeof(*rec);
+        row++;
+    }
+    TRACE("created %u rows\n", row);
+    table->num_rows = row;
+
+done:
+    CloseServiceHandle( manager );
+    free( services );
+    return fill_status;
+}
+
 #define C(c) sizeof(c)/sizeof(c[0]), c
 #define D(d) sizeof(d)/sizeof(d[0]), 0, (BYTE *)d
 static struct table cimv2_builtin_classes[] =
@@ -7806,6 +9601,7 @@ static struct table cimv2_builtin_classes[] =
     { L"Win32_ComputerSystem", C(col_compsys), 0, 0, NULL, fill_compsys },
     { L"Win32_ComputerSystemProduct", C(col_compsysproduct), 0, 0, NULL, fill_compsysproduct },
     { L"Win32_DesktopMonitor", C(col_desktopmonitor), 0, 0, NULL, fill_desktopmonitor },
+    { L"Win32_DeviceMemoryAddress", C(col_devicememoryaddress), 0, 0, NULL, fill_devicememoryaddress },
     { L"Win32_Directory", C(col_directory), 0, 0, NULL, fill_directory },
     { L"Win32_DiskDrive", C(col_diskdrive), 0, 0, NULL, fill_diskdrive },
     { L"Win32_DiskDriveToDiskPartition", C(col_diskdrivetodiskpartition), 0, 0, NULL, fill_diskdrivetodiskpartition },
@@ -7814,8 +9610,11 @@ static struct table cimv2_builtin_classes[] =
     { L"Win32_Environment", C(col_environment), 0, 0, NULL, fill_environment },
 #endif
     { L"Win32_DisplayControllerConfiguration", C(col_displaycontrollerconfig), 0, 0, NULL, fill_displaycontrollerconfig },
+    { L"Win32_DMAChannel", C(col_dmachannel), 0, 0, NULL, fill_dmachannel },
     { L"Win32_Fan", C(col_fan), 0, 0, NULL, fill_fan },
     { L"Win32_IP4RouteTable", C(col_ip4routetable), 0, 0, NULL, fill_ip4routetable },
+    { L"Win32_IRQResource", C(col_irqresource), 0, 0, NULL, fill_irqresource },
+    { L"Win32_Keyboard", C(col_keyboard), 0, 0, NULL, fill_keyboard },
     { L"Win32_LocalTime", C(col_localtime), 0, 0, NULL, fill_localtime },
     { L"Win32_LogicalDisk", C(col_logicaldisk), 0, 0, NULL, fill_logicaldisk },
     { L"Win32_LogicalDiskToPartition", C(col_logicaldisktopartition), 0, 0, NULL, fill_logicaldisktopartition },
@@ -7823,24 +9622,33 @@ static struct table cimv2_builtin_classes[] =
     { L"Win32_NetworkAdapterConfiguration", C(col_networkadapterconfig), 0, 0, NULL, fill_networkadapterconfig },
     { L"Win32_OperatingSystem", C(col_operatingsystem), 0, 0, NULL, fill_operatingsystem },
     { L"Win32_PageFileUsage", C(col_pagefileusage), D(data_pagefileusage) },
+    { L"Win32_ParallelPort", C(col_parallelport), 0, 0, NULL, fill_parallelport },
+    { L"Win32_PerfFormattedData_PerfDisk_LogicalDisk", C(col_perf_logicaldisk), 0, 0, NULL, fill_perf_logicaldisk },
+    { L"Win32_PerfFormattedData_PerfOS_Memory", C(col_perf_memory), 0, 0, NULL, fill_perf_memory },
+    { L"Win32_PerfFormattedData_PerfOS_Processor", C(col_perf_processor), 0, 0, NULL, fill_perf_processor },
     { L"Win32_PerfRawData_Counters_ThermalZoneInformation", C(col_thermalzoneinformation), 0, 0, NULL, fill_thermalzoneinformation },
     { L"Win32_PhysicalMedia", C(col_physicalmedia), D(data_physicalmedia) },
     { L"Win32_PhysicalMemory", C(col_physicalmemory), 0, 0, NULL, fill_physicalmemory },
     { L"Win32_PhysicalMemoryArray", C(col_physicalmemoryarray), 0, 0, NULL, fill_physicalmemoryarray },
     { L"Win32_PnPEntity", C(col_pnpentity), 0, 0, NULL, fill_pnpentity },
+    { L"Win32_PointingDevice", C(col_pointingdevice), 0, 0, NULL, fill_pointingdevice },
+    { L"Win32_PortResource", C(col_portresource), 0, 0, NULL, fill_portresource },
     { L"Win32_Printer", C(col_printer), 0, 0, NULL, fill_printer },
     { L"Win32_Process", C(col_process), 0, 0, NULL, fill_process },
     { L"Win32_Processor", C(col_processor), 0, 0, NULL, fill_processor },
     { L"Win32_QuickFixEngineering", C(col_quickfixengineering), D(data_quickfixengineering) },
+    { L"Win32_SerialPort", C(col_serialport), 0, 0, NULL, fill_serialport },
     { L"Win32_SID", C(col_sid), 0, 0, NULL, fill_sid },
     { L"Win32_Service", C(col_service), 0, 0, NULL, fill_service },
     { L"Win32_SoundDevice", C(col_sounddevice), 0, 0, NULL, fill_sounddevice },
 #ifdef __REACTOS__
     { L"Win32_StartupCommand", C(col_startupcommand), 0, 0, NULL, fill_startupcommand },
 #endif
+    { L"Win32_SystemDriver", C(col_systemdriver), 0, 0, NULL, fill_systemdriver },
     { L"Win32_SystemEnclosure", C(col_systemenclosure), 0, 0, NULL, fill_systemenclosure },
 #ifdef __REACTOS__
     { L"Win32_TimeZone", C(col_timezone), 0, 0, NULL, fill_timezone },
+    { L"Win32_USBController", C(col_usbcontroller), 0, 0, NULL, fill_usbcontroller },
     { L"Win32_UserAccount", C(col_useraccount), 0, 0, NULL, fill_useraccount },
 #endif
     { L"Win32_VideoController", C(col_videocontroller), 0, 0, NULL, fill_videocontroller },
@@ -8184,6 +9992,18 @@ static enum fill_status fill_wmimonitorid( struct table *table, const struct exp
 
 static struct table wmi_builtin_classes[] =
 {
+#ifdef __REACTOS__
+    { L"__PARAMETERS", C(col_param), BCD_PARAM_COUNT, 0, (BYTE *)&data_bcdparam },
+    { L"BcdBooleanElement", C(col_bcdbooleanelement), 0, 0, NULL, fill_bcdbooleanelement },
+    { L"BcdDeviceElement", C(col_bcddeviceelement), 0, 0, NULL, fill_bcddeviceelement },
+    { L"BcdElement", C(col_bcdelement), 0, 0, NULL, fill_bcdelement },
+    { L"BcdIntegerElement", C(col_bcdintegerelement), 0, 0, NULL, fill_bcdintegerelement },
+    { L"BcdObject", C(col_bcdobject), 0, 0, NULL, fill_bcdobject },
+    { L"BcdObjectElement", C(col_bcdobjectelement), 0, 0, NULL, fill_bcdobjectelement },
+    { L"BcdObjectListElement", C(col_bcdobjectlistelement), 0, 0, NULL, fill_bcdobjectlistelement },
+    { L"BcdStore", C(col_bcdstore), 0, 0, NULL, fill_bcdstore },
+    { L"BcdStringElement", C(col_bcdstringelement), 0, 0, NULL, fill_bcdstringelement },
+#endif
     { L"MSSMBios_RawSMBiosTables", C(col_rawsmbiostables), 0, 0, NULL, fill_rawbiosdata },
 #ifdef __REACTOS__
     { L"WmiMonitorAnalogVideoInputParams", C(col_wmimonitoranalogvideoinputparams), 0, 0, NULL, fill_wmimonitoranalogvideoinputparams },

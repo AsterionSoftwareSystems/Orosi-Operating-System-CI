@@ -1,0 +1,33 @@
+/*
+ * PROJECT:     Orosi dot3gpui.dll resources
+ * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
+ * PURPOSE:     Orosi Forma resources for dot3gpui.dll
+ * COPYRIGHT:   Copyright 2026 Leeway Open Software
+ */
+
+#include <windef.h>
+#include <winuser.h>
+
+#include "resource.h"
+
+#define REACTOS_VERSION_DLL
+#define REACTOS_STR_FILE_DESCRIPTION  "Dot3gpui Resources"
+#define REACTOS_STR_INTERNAL_NAME     "dot3gpui"
+#define REACTOS_STR_ORIGINAL_FILENAME "dot3gpui.dll"
+#include <reactos/version.rc>
+
+LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US
+
+IDB_202 BITMAP "res/202.bmp"
+IDB_203 BITMAP "res/203.bmp"
+IDB_216 BITMAP "res/216.bmp"
+IDB_217 BITMAP "res/217.bmp"
+IDB_231 BITMAP "res/231.bmp"
+IDB_232 BITMAP "res/232.bmp"
+IDB_233 BITMAP "res/233.bmp"
+IDB_234 BITMAP "res/234.bmp"
+IDB_235 BITMAP "res/235.bmp"
+IDB_236 BITMAP "res/236.bmp"
+IDB_237 BITMAP "res/237.bmp"
+IDB_238 BITMAP "res/238.bmp"
+IDB_6004 BITMAP "res/6004.bmp"

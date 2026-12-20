@@ -12,6 +12,7 @@
 #include "uxthemep.h"
 
 #include <assert.h>
+#include <winreg.h>
 
 static void ScreenToWindow( HWND hWnd, POINT* pt)
 {
@@ -29,6 +30,8 @@ static BOOL SCROLL_IsVertical(HWND hwnd, INT nBar)
         return FALSE;
     case SB_VERT:
         return TRUE;
+    case SB_CTL: /* scroll bar control: its own style says */
+        return (GetWindowLongW(hwnd, GWL_STYLE) & SBS_VERT) != 0;
     default:
         assert(FALSE);
         return FALSE;
@@ -124,6 +127,223 @@ static enum SCROLL_HITTEST SCROLL_HitTest( HWND hwnd, SCROLLBARINFO* psbi, BOOL 
     return SCROLL_THUMB;
 }
 
+/* Explorer-themed windows get the Windows 11 overlay look on their own scroll bars:
+   a thin rail while idle, a wider thumb and arrow glyphs under the mouse. Layout and
+   hit testing stay those of the normal bar, as on Windows 11 */
+static LONG g_OverlayEnabled = -1;
+
+/* Opt-in, per user: HKCU\Control Panel\Accessibility DynamicScrollbars = 1 (Settings > Personalization) */
+static BOOL SCROLL_OverlayEnabled(void)
+{
+    LONG enabled = g_OverlayEnabled;
+
+    if (enabled < 0)
+    {
+        DWORD value = 0, size = sizeof(value), type = 0;
+        HKEY hKey;
+
+        enabled = 0;
+        if (RegOpenKeyExW(HKEY_CURRENT_USER, L"Control Panel\\Accessibility", 0, KEY_QUERY_VALUE, &hKey) == ERROR_SUCCESS)
+        {
+            if (RegQueryValueExW(hKey, L"DynamicScrollbars", NULL, &type, (LPBYTE)&value, &size) == ERROR_SUCCESS &&
+                type == REG_DWORD && value != 0)
+            {
+                enabled = 1;
+            }
+            RegCloseKey(hKey);
+        }
+        InterlockedExchange(&g_OverlayEnabled, enabled);
+    }
+    return enabled != 0;
+}
+
+void SCROLL_ResetOverlaySetting(void)
+{
+    InterlockedExchange(&g_OverlayEnabled, -1);
+}
+
+BOOL SCROLL_IsOverlay(PDRAW_CONTEXT pcontext)
+{
+    return (pcontext->wi.dwStyle & (WS_HSCROLL | WS_VSCROLL)) &&
+           UXTHEME_IsExplorerSubApp(pcontext->hWnd) &&
+           SCROLL_OverlayEnabled();
+}
+
+static COLORREF SCROLL_OverlayBackColor(HWND hwnd)
+{
+    WCHAR szClass[32];
+    COLORREF color = CLR_INVALID;
+
+    if (GetClassNameW(hwnd, szClass, ARRAYSIZE(szClass)))
+    {
+        if (!_wcsicmp(szClass, L"SysListView32"))
+        {
+            /* a list whose parent paints its background (the folder view) keeps the
+               real color as its text background */
+            color = (COLORREF)SendMessageW(hwnd, 0x1025 /* LVM_GETTEXTBKCOLOR */, 0, 0);
+            if (color & 0xFF000000)
+                color = (COLORREF)SendMessageW(hwnd, 0x1000 /* LVM_GETBKCOLOR */, 0, 0);
+        }
+        else if (!_wcsicmp(szClass, L"SysTreeView32"))
+        {
+            color = (COLORREF)SendMessageW(hwnd, 0x111F /* TVM_GETBKCOLOR */, 0, 0);
+        }
+    }
+    /* CLR_NONE, CLR_DEFAULT and the tree's -1 mean the system window color */
+    if (color & 0xFF000000)
+        color = GetSysColor(COLOR_WINDOW);
+    return color;
+}
+
+static BOOL SCROLL_IsDarkColor(COLORREF color)
+{
+    return (GetRValue(color) * 299 + GetGValue(color) * 587 + GetBValue(color) * 114) < 128000;
+}
+
+void SCROLL_FillOverlayBackground(PDRAW_CONTEXT pcontext, const RECT* prc)
+{
+    HBRUSH hbr = CreateSolidBrush(SCROLL_OverlayBackColor(pcontext->hWnd));
+
+    if (hbr)
+    {
+        FillRect(pcontext->hDC, prc, hbr);
+        DeleteObject(hbr);
+    }
+}
+
+static void SCROLL_FillOverlayRect(HDC hdc, const RECT* prc, COLORREF color, INT radius)
+{
+    HBRUSH hbr, hbrOld;
+    HPEN hpenOld;
+
+    if (prc->right <= prc->left || prc->bottom <= prc->top)
+        return;
+    hbr = CreateSolidBrush(color);
+    if (!hbr)
+        return;
+    if (radius <= 1)
+    {
+        FillRect(hdc, prc, hbr);
+    }
+    else
+    {
+        hbrOld = SelectObject(hdc, hbr);
+        hpenOld = SelectObject(hdc, GetStockObject(NULL_PEN));
+        /* a null pen leaves the right and bottom edge out */
+        RoundRect(hdc, prc->left, prc->top, prc->right + 1, prc->bottom + 1, radius, radius);
+        SelectObject(hdc, hpenOld);
+        SelectObject(hdc, hbrOld);
+    }
+    DeleteObject(hbr);
+}
+
+static void SCROLL_DrawOverlayArrow(HDC hdc, const RECT* prcButton, BOOL vertical, BOOL first,
+                                    INT size, COLORREF color)
+{
+    POINT pts[3];
+    INT cx = (prcButton->left + prcButton->right) / 2;
+    INT cy = (prcButton->top + prcButton->bottom) / 2;
+    INT half = size / 2 + 1;
+    HBRUSH hbr, hbrOld;
+    HPEN hpen, hpenOld;
+
+    if (vertical)
+    {
+        INT tip = first ? cy - half : cy + half;
+        INT base = first ? cy + half : cy - half;
+        pts[0].x = cx;        pts[0].y = tip;
+        pts[1].x = cx - size; pts[1].y = base;
+        pts[2].x = cx + size; pts[2].y = base;
+    }
+    else
+    {
+        INT tip = first ? cx - half : cx + half;
+        INT base = first ? cx + half : cx - half;
+        pts[0].x = tip;  pts[0].y = cy;
+        pts[1].x = base; pts[1].y = cy - size;
+        pts[2].x = base; pts[2].y = cy + size;
+    }
+
+    hbr = CreateSolidBrush(color);
+    hpen = CreatePen(PS_SOLID, 1, color);
+    if (hbr && hpen)
+    {
+        hbrOld = SelectObject(hdc, hbr);
+        hpenOld = SelectObject(hdc, hpen);
+        Polygon(hdc, pts, 3);
+        SelectObject(hdc, hpenOld);
+        SelectObject(hdc, hbrOld);
+    }
+    if (hpen)
+        DeleteObject(hpen);
+    if (hbr)
+        DeleteObject(hbr);
+}
+
+/* thumbPos is relative to the bar's leading edge, 0 when there is no thumb */
+static void SCROLL_DrawOverlay(PDRAW_CONTEXT pcontext, SCROLLBARINFO* psbi, INT thumbPos,
+                               BOOL vertical, BOOL expanded, BOOL thumbActive)
+{
+    RECT rcBar = psbi->rcScrollBar, rcThumb, rcButton;
+    COLORREF back = SCROLL_OverlayBackColor(pcontext->hWnd);
+    BOOL dark = SCROLL_IsDarkColor(back);
+    COLORREF fore;
+    INT thickness, crossSize, crossStart, thumbLength;
+
+    if (IsRectEmpty(&rcBar))
+        return;
+
+    SCROLL_FillOverlayBackground(pcontext, &rcBar);
+
+    if (!expanded)
+        fore = dark ? RGB(0x9F, 0x9F, 0x9F) : RGB(0x86, 0x86, 0x86);
+    else if (thumbActive)
+        fore = dark ? RGB(0xCF, 0xCF, 0xCF) : RGB(0x5F, 0x5F, 0x5F);
+    else
+        fore = dark ? RGB(0xB4, 0xB4, 0xB4) : RGB(0x76, 0x76, 0x76);
+
+    thickness = vertical ? rcBar.right - rcBar.left : rcBar.bottom - rcBar.top;
+    crossSize = expanded ? max(6, thickness / 2) : max(2, thickness / 8);
+    crossStart = (thickness - crossSize) / 2;
+    thumbLength = psbi->xyThumbBottom - psbi->xyThumbTop;
+
+    if (expanded && !(psbi->rgstate[SCROLL_TOP_ARROW] & STATE_SYSTEM_UNAVAILABLE))
+    {
+        rcButton = rcBar;
+        if (vertical)
+            rcButton.bottom = rcButton.top + psbi->dxyLineButton;
+        else
+            rcButton.right = rcButton.left + psbi->dxyLineButton;
+        SCROLL_DrawOverlayArrow(pcontext->hDC, &rcButton, vertical, TRUE, max(2, thickness / 5), fore);
+
+        rcButton = rcBar;
+        if (vertical)
+            rcButton.top = rcButton.bottom - psbi->dxyLineButton;
+        else
+            rcButton.left = rcButton.right - psbi->dxyLineButton;
+        SCROLL_DrawOverlayArrow(pcontext->hDC, &rcButton, vertical, FALSE, max(2, thickness / 5), fore);
+    }
+
+    if (!thumbPos || thumbLength <= 0)
+        return;
+
+    if (vertical)
+    {
+        rcThumb.left = rcBar.left + crossStart;
+        rcThumb.right = rcThumb.left + crossSize;
+        rcThumb.top = rcBar.top + thumbPos;
+        rcThumb.bottom = rcThumb.top + thumbLength;
+    }
+    else
+    {
+        rcThumb.top = rcBar.top + crossStart;
+        rcThumb.bottom = rcThumb.top + crossSize;
+        rcThumb.left = rcBar.left + thumbPos;
+        rcThumb.right = rcThumb.left + thumbLength;
+    }
+    SCROLL_FillOverlayRect(pcontext->hDC, &rcThumb, fore, crossSize);
+}
+
 static BOOL SCROLL_ThemeHasState(HTHEME theme, int iPartId, int iStateId)
 {
     int imagecount = 0;
@@ -173,6 +393,12 @@ static void SCROLL_DrawArrows( PDRAW_CONTEXT pcontext, SCROLLBARINFO* psbi,
     RECT r;
     int iStateId;
 
+    if (SCROLL_IsOverlay(pcontext))
+    {
+        SCROLL_DrawOverlay(pcontext, psbi, psbi->xyThumbTop, vertical, TRUE, htDown == SCROLL_THUMB);
+        return;
+    }
+
     r = psbi->rcScrollBar;
     if( vertical )
     {
@@ -207,6 +433,13 @@ static void SCROLL_DrawInterior( PDRAW_CONTEXT pcontext, SCROLLBARINFO* psbi,
                                   int htDown, int htHot )
 {
     RECT r, rcPart;
+
+    if (SCROLL_IsOverlay(pcontext))
+    {
+        SCROLL_DrawOverlay(pcontext, psbi, thumbPos, vertical, TRUE,
+                           htDown == SCROLL_THUMB || htHot == SCROLL_THUMB);
+        return;
+    }
 
     /* thumbPos is relative to the edge of the scrollbar */
 
@@ -331,6 +564,13 @@ ThemeDrawScrollBarEx(PDRAW_CONTEXT pcontext, INT nBar, PSCROLLBARINFO psbi, POIN
 
     /* do not draw if the scrollbar rectangle is empty */
     if(IsRectEmpty(&psbi->rcScrollBar)) return;
+
+    if (nBar != SB_CTL && SCROLL_IsOverlay(pcontext))
+    {
+        SCROLL_DrawOverlay(pcontext, psbi, psbi->xyThumbTop, vertical,
+                           htHot != SCROLL_NOWHERE, htHot == SCROLL_THUMB);
+        return;
+    }
 
     /* Draw the scrollbar */
     SCROLL_DrawArrows( pcontext, psbi, vertical, 0, htHot );

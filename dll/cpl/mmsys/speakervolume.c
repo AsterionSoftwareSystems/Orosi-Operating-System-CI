@@ -240,6 +240,7 @@ SpeakerVolumeDlgProc(
     switch (uMsg)
     {
         case WM_INITDIALOG:
+            MmsysApplyDark(hwndDlg);
             pPageData = (PPAGE_DATA)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(PAGE_DATA));
             SetWindowLongPtrW(hwndDlg, DWLP_USER, (LONG_PTR)pPageData);
 

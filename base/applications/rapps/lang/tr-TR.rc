@@ -171,11 +171,11 @@ END
 
 STRINGTABLE
 BEGIN
-    IDS_APPTITLE "ReactOS Uygulama Yöneticisi"
+    IDS_APPTITLE "Orosi Uygulama Yöneticisi"
     IDS_APP_AUTHORS "Telif Hakkı: 2009 Dmitry Chapyshev"
-    IDS_WELCOME_TITLE "ReactOS Uygulama Yöneticisi'ne hoş geldiniz."
-    IDS_WELCOME_TEXT "Solda bir kategori seçiniz, ardından kurmak ya da kaldırmak için bir uygulama seçiniz.\nReactOS'un İnternet sitesi: "
-    IDS_WELCOME_URL "https://reactos.org"
+    IDS_WELCOME_TITLE "Orosi Uygulama Yöneticisi'ne hoş geldiniz."
+    IDS_WELCOME_TEXT "Solda bir kategori seçiniz, ardından kurmak ya da kaldırmak için bir uygulama seçiniz.\nOrosi'un İnternet sitesi: "
+    IDS_WELCOME_URL "https://github.com/LeewayOpenSoftware/Orosi"
 
     IDS_APPWIZ_TITLE "Program Ekle/Kaldır"
     IDS_APPWIZ_TEXT1 "Sisteminizde yüklü olan uygulamaların veya güncellemelerin listesini görüntülemek için ""Uygulamalar"" veya ""Güncellemeler"" öğesini seçin."

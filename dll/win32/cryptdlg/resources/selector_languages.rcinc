@@ -1,0 +1,186 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+#pragma code_page(65001)
+LANGUAGE LANG_ENGLISH, SUBLANG_DEFAULT
+#define PICK_TITLE "Select a certificate"
+#define PICK_LABEL "Certificates"
+#define PICK_DETAILS "View certificate"
+#define PICK_OK "OK"
+#define PICK_CANCEL "Cancel"
+#include "selector.rcinc"
+
+LANGUAGE LANG_SPANISH, SUBLANG_NEUTRAL
+#define PICK_TITLE "Seleccionar un certificado"
+#define PICK_LABEL "Certificados"
+#define PICK_DETAILS "Ver certificado"
+#define PICK_OK "Aceptar"
+#define PICK_CANCEL "Cancelar"
+#include "selector.rcinc"
+
+LANGUAGE LANG_DANISH, SUBLANG_DEFAULT
+#define PICK_TITLE "Vælg et certifikat"
+#define PICK_LABEL "Certifikater"
+#define PICK_DETAILS "Vis certifikat"
+#define PICK_OK "OK"
+#define PICK_CANCEL "Annuller"
+#include "selector.rcinc"
+
+LANGUAGE LANG_GERMAN, SUBLANG_NEUTRAL
+#define PICK_TITLE "Zertifikat auswählen"
+#define PICK_LABEL "Zertifikate"
+#define PICK_DETAILS "Zertifikat anzeigen"
+#define PICK_OK "OK"
+#define PICK_CANCEL "Abbrechen"
+#include "selector.rcinc"
+
+LANGUAGE LANG_FRENCH, SUBLANG_NEUTRAL
+#define PICK_TITLE "Sélectionner un certificat"
+#define PICK_LABEL "Certificats"
+#define PICK_DETAILS "Voir le certificat"
+#define PICK_OK "OK"
+#define PICK_CANCEL "Annuler"
+#include "selector.rcinc"
+
+LANGUAGE LANG_HEBREW, SUBLANG_DEFAULT
+#define PICK_TITLE "בחירת אישור"
+#define PICK_LABEL "אישורים"
+#define PICK_DETAILS "הצגת אישור"
+#define PICK_OK "אישור"
+#define PICK_CANCEL "ביטול"
+#include "selector.rcinc"
+
+LANGUAGE LANG_HUNGARIAN, SUBLANG_DEFAULT
+#define PICK_TITLE "Tanúsítvány kiválasztása"
+#define PICK_LABEL "Tanúsítványok"
+#define PICK_DETAILS "Tanúsítvány megtekintése"
+#define PICK_OK "OK"
+#define PICK_CANCEL "Mégse"
+#include "selector.rcinc"
+
+LANGUAGE LANG_ITALIAN, SUBLANG_NEUTRAL
+#define PICK_TITLE "Seleziona un certificato"
+#define PICK_LABEL "Certificati"
+#define PICK_DETAILS "Visualizza certificato"
+#define PICK_OK "OK"
+#define PICK_CANCEL "Annulla"
+#include "selector.rcinc"
+
+LANGUAGE LANG_JAPANESE, SUBLANG_DEFAULT
+#define PICK_TITLE "証明書の選択"
+#define PICK_LABEL "証明書"
+#define PICK_DETAILS "証明書の表示"
+#define PICK_OK "OK"
+#define PICK_CANCEL "キャンセル"
+#include "selector.rcinc"
+
+LANGUAGE LANG_KOREAN, SUBLANG_DEFAULT
+#define PICK_TITLE "인증서 선택"
+#define PICK_LABEL "인증서"
+#define PICK_DETAILS "인증서 보기"
+#define PICK_OK "확인"
+#define PICK_CANCEL "취소"
+#include "selector.rcinc"
+
+LANGUAGE LANG_LITHUANIAN, SUBLANG_NEUTRAL
+#define PICK_TITLE "Pasirinkite sertifikatą"
+#define PICK_LABEL "Sertifikatai"
+#define PICK_DETAILS "Rodyti sertifikatą"
+#define PICK_OK "Gerai"
+#define PICK_CANCEL "Atšaukti"
+#include "selector.rcinc"
+
+LANGUAGE LANG_DUTCH, SUBLANG_NEUTRAL
+#define PICK_TITLE "Certificaat selecteren"
+#define PICK_LABEL "Certificaten"
+#define PICK_DETAILS "Certificaat bekijken"
+#define PICK_OK "OK"
+#define PICK_CANCEL "Annuleren"
+#include "selector.rcinc"
+
+LANGUAGE LANG_NORWEGIAN, SUBLANG_NORWEGIAN_BOKMAL
+#define PICK_TITLE "Velg et sertifikat"
+#define PICK_LABEL "Sertifikater"
+#define PICK_DETAILS "Vis sertifikat"
+#define PICK_OK "OK"
+#define PICK_CANCEL "Avbryt"
+#include "selector.rcinc"
+
+LANGUAGE LANG_POLISH, SUBLANG_DEFAULT
+#define PICK_TITLE "Wybierz certyfikat"
+#define PICK_LABEL "Certyfikaty"
+#define PICK_DETAILS "Wyświetl certyfikat"
+#define PICK_OK "OK"
+#define PICK_CANCEL "Anuluj"
+#include "selector.rcinc"
+
+LANGUAGE LANG_PORTUGUESE, SUBLANG_PORTUGUESE_BRAZILIAN
+#define PICK_TITLE "Selecionar um certificado"
+#define PICK_LABEL "Certificados"
+#define PICK_DETAILS "Exibir certificado"
+#define PICK_OK "OK"
+#define PICK_CANCEL "Cancelar"
+#include "selector.rcinc"
+
+LANGUAGE LANG_PORTUGUESE, SUBLANG_PORTUGUESE
+#define PICK_TITLE "Selecionar um certificado"
+#define PICK_LABEL "Certificados"
+#define PICK_DETAILS "Ver certificado"
+#define PICK_OK "OK"
+#define PICK_CANCEL "Cancelar"
+#include "selector.rcinc"
+
+LANGUAGE LANG_ROMANIAN, SUBLANG_NEUTRAL
+#define PICK_TITLE "Selectați un certificat"
+#define PICK_LABEL "Certificate"
+#define PICK_DETAILS "Vizualizare certificat"
+#define PICK_OK "OK"
+#define PICK_CANCEL "Anulare"
+#include "selector.rcinc"
+
+LANGUAGE LANG_RUSSIAN, SUBLANG_DEFAULT
+#define PICK_TITLE "Выбор сертификата"
+#define PICK_LABEL "Сертификаты"
+#define PICK_DETAILS "Просмотр сертификата"
+#define PICK_OK "ОК"
+#define PICK_CANCEL "Отмена"
+#include "selector.rcinc"
+
+LANGUAGE LANG_ALBANIAN, SUBLANG_NEUTRAL
+#define PICK_TITLE "Zgjidhni një certifikatë"
+#define PICK_LABEL "Certifikatat"
+#define PICK_DETAILS "Shfaq certifikatën"
+#define PICK_OK "Në rregull"
+#define PICK_CANCEL "Anulo"
+#include "selector.rcinc"
+
+LANGUAGE LANG_TURKISH, SUBLANG_DEFAULT
+#define PICK_TITLE "Sertifika seçin"
+#define PICK_LABEL "Sertifikalar"
+#define PICK_DETAILS "Sertifikayı göster"
+#define PICK_OK "Tamam"
+#define PICK_CANCEL "İptal"
+#include "selector.rcinc"
+
+LANGUAGE LANG_UKRAINIAN, SUBLANG_DEFAULT
+#define PICK_TITLE "Вибір сертифіката"
+#define PICK_LABEL "Сертифікати"
+#define PICK_DETAILS "Переглянути сертифікат"
+#define PICK_OK "OK"
+#define PICK_CANCEL "Скасувати"
+#include "selector.rcinc"
+
+LANGUAGE LANG_CHINESE, SUBLANG_CHINESE_SIMPLIFIED
+#define PICK_TITLE "选择证书"
+#define PICK_LABEL "证书"
+#define PICK_DETAILS "查看证书"
+#define PICK_OK "确定"
+#define PICK_CANCEL "取消"
+#include "selector.rcinc"
+
+LANGUAGE LANG_CHINESE, SUBLANG_CHINESE_TRADITIONAL
+#define PICK_TITLE "選取憑證"
+#define PICK_LABEL "憑證"
+#define PICK_DETAILS "檢視憑證"
+#define PICK_OK "確定"
+#define PICK_CANCEL "取消"
+#include "selector.rcinc"
+

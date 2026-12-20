@@ -1,0 +1,287 @@
+#include <windows.h>
+1 ICON "../upstream/base/applications/mmc_new/resources/mmc.ico"
+#ifndef OROSI_CONSOLE_MANIFEST
+#define OROSI_CONSOLE_MANIFEST "console.manifest" /* asInvoker: msinfo32.exe and the test programs */
+#endif
+1 RT_MANIFEST OROSI_CONSOLE_MANIFEST
+101 RCDATA "../upstream/base/applications/mscutils/compmgmt.msc"
+102 RCDATA "../upstream/base/applications/mscutils/devmgmt.msc"
+103 RCDATA "../upstream/base/applications/mscutils/diskmgmt.msc"
+104 RCDATA "../upstream/base/applications/mscutils/eventvwr.msc"
+105 RCDATA "../upstream/base/applications/mscutils/services.msc"
+106 RCDATA "../upstream/base/applications/mscutils/certmgr.msc"
+107 RCDATA "../upstream/base/applications/mscutils/certlm.msc"
+108 RCDATA "../upstream/base/applications/mscutils/lusrmgr.msc"
+1 MENU
+BEGIN
+ POPUP "&Console"
+ BEGIN
+  MENUITEM "&Open console file...",208
+  MENUITEM "Save workspace as...\tCtrl+S",234
+  MENUITEM "&Inspect console document...",215
+  MENUITEM "&Save selected snap-in console...",214
+  MENUITEM "&Connect to computer...",203
+  MENUITEM "Use &local computer",204
+  MENUITEM SEPARATOR
+  MENUITEM "E&xit",209
+ END
+ POPUP "&Action"
+ BEGIN
+  MENUITEM "&Refresh\tF5",200
+  MENUITEM "&Properties",201
+  MENUITEM "Read &permissions...",216
+  MENUITEM "&Copy row\tCtrl+C",205
+  MENUITEM "&Configure module...",202
+  MENUITEM SEPARATOR
+  MENUITEM "S&tart selected service...",206
+  MENUITEM "St&op selected service...",207
+  MENUITEM "&Pause selected service",240
+  MENUITEM "Res&ume selected service",241
+  MENUITEM "Restart selected ser&vice",242
+  MENUITEM "Local &machine certificates",213
+  MENUITEM "&Enable selected task...",217
+  MENUITEM "&Disable selected task...",218
+  MENUITEM "Select event channel...",219
+ MENUITEM "Filter Current Log...",280
+ MENUITEM "Clear Filter",281
+ MENUITEM "Create Custom View...",282
+ MENUITEM "Import Custom View...",283
+ MENUITEM "Export Custom View...",284
+ MENUITEM "Edit Custom View...",286
+ MENUITEM "Delete Custom View...",285
+ MENUITEM "Open Saved Log...",287
+ MENUITEM "Save All Events As...",288
+ MENUITEM "Clear Log...",289
+ MENUITEM "Log Properties...",290
+  MENUITEM "Live event updates",220
+  MENUITEM "Import certificate into selected store...",221
+  MENUITEM "Export selected certificate...",222
+  MENUITEM "Delete selected certificate...",254
+  MENUITEM "Export selected certificate as PFX...",255
+  MENUITEM "Import PFX into selected store...",256
+  MENUITEM "&New User...",224
+  MENUITEM "New &Group...",223
+  MENUITEM "Add to Group...",225
+  MENUITEM "Set Pass&word...",297
+  MENUITEM "Delete\tDel",298
+  MENUITEM "Rename\tF2",299
+  MENUITEM "Create shared folder...",226
+  MENUITEM "Share permissions...",246
+  MENUITEM "Stop sharing...",247
+  MENUITEM "Enable selected device...",227
+  MENUITEM "Disable selected device...",228
+  MENUITEM "Uninstall selected device...",243
+  MENUITEM "Show &hidden devices",244
+  MENUITEM "Devices by &connection",245
+  MENUITEM "Run selected task...",229
+  MENUITEM "Stop selected task...",230
+  MENUITEM "Edit registry policy...",231
+  MENUITEM "Filter &On",260
+  MENUITEM "Filter Opt&ions...",261
+  MENUITEM "Re-Appl&y Filter",262
+  MENUITEM "Mount selected volume in folder...",232
+  MENUITEM "Remove folder mount point...",233
+  MENUITEM "Initialize selected disk (MBR)...",270
+  MENUITEM "Create partition on selected disk...",271
+  MENUITEM "Delete selected partition...",272
+  MENUITEM "Format selected volume...",273
+  MENUITEM "Change or remove drive letter...",274
+  MENUITEM "Create &Basic Task...",263
+  MENUITEM "Create Tas&k...",257
+  MENUITEM "Import Task...",250
+  MENUITEM "E&xport...",258
+  MENUITEM "Display All Runnin&g Tasks",259
+  MENUITEM "Enable All Tasks &History",264
+  MENUITEM "Delete selected task...",251
+  MENUITEM "Create task folder...",252
+  MENUITEM "Delete selected task folder...",253
+  MENUITEM "Add counters...\tCtrl+N",235
+  MENUITEM "Remove selected counter\tDel",236
+ END
+ POPUP "&Appearance"
+ BEGIN
+  MENUITEM "&System",210
+  MENUITEM "&Light",211
+  MENUITEM "&Dark",212
+ END
+END
+2 DIALOGEX 0,0,220,74
+STYLE DS_SETFONT|DS_MODALFRAME|WS_POPUP|WS_CAPTION|WS_SYSMENU
+CAPTION "Connect to computer"
+FONT 9,"Segoe UI"
+BEGIN
+ LTEXT "&Computer name (blank for local)",-1,8,7,204,12
+ EDITTEXT 50,8,21,204,14,ES_AUTOHSCROLL
+ DEFPUSHBUTTON "Connect",IDOK,102,49,52,17
+ PUSHBUTTON "Cancel",IDCANCEL,160,49,52,17
+END
+5 DIALOGEX 0,0,315,147
+STYLE DS_SETFONT|DS_MODALFRAME|WS_POPUP|WS_CAPTION|WS_SYSMENU
+CAPTION "Console document"
+FONT 9,"Segoe UI"
+BEGIN
+ LTEXT "Scope nodes",-1,7,9,110,14
+  LTEXT "View",-1,184,9,26,14
+  COMBOBOX 74,211,6,96,80,CBS_DROPDOWNLIST|WS_VSCROLL|WS_TABSTOP
+ LISTBOX 70,7,29,300,86,LBS_NOTIFY|WS_VSCROLL|WS_TABSTOP|WS_BORDER
+ PUSHBUTTON "Restore snap-in",71,7,121,66,17
+  PUSHBUTTON "Built-in module",72,77,121,66,17
+  PUSHBUTTON "Save as...",73,147,121,66,17
+ DEFPUSHBUTTON "Close",IDOK,229,121,77,17
+END
+9 DIALOGEX 0,0,325,156
+STYLE DS_SETFONT|DS_MODALFRAME|WS_POPUP|WS_CAPTION|WS_SYSMENU
+CAPTION "Registry policy"
+FONT 9,"Segoe UI"
+BEGIN
+ LTEXT "Policy subkey",-1,7,7,310,11
+ EDITTEXT 100,7,20,310,14,ES_AUTOHSCROLL
+ LTEXT "Value name",-1,7,40,310,11
+ EDITTEXT 101,7,53,310,14,ES_AUTOHSCROLL
+ COMBOBOX 102,7,75,145,80,CBS_DROPDOWNLIST|WS_TABSTOP
+ LTEXT "Value data",-1,7,94,310,10
+ EDITTEXT 103,7,107,310,14,ES_AUTOHSCROLL
+ DEFPUSHBUTTON "Review...",IDOK,203,132,54,17
+ PUSHBUTTON "Cancel",IDCANCEL,263,132,54,17
+END
+8 DIALOGEX 0,0,306,115
+STYLE DS_SETFONT|DS_MODALFRAME|WS_POPUP|WS_CAPTION|WS_SYSMENU
+CAPTION "Configure object"
+FONT 9,"Segoe UI"
+BEGIN
+ LTEXT "",90,7,6,292,12
+ EDITTEXT 91,7,20,291,15,ES_AUTOHSCROLL
+ LTEXT "",92,7,41,292,13
+ EDITTEXT 93,7,57,291,15,ES_AUTOHSCROLL
+ DEFPUSHBUTTON "Continue",IDOK,186,88,54,17
+ PUSHBUTTON "Cancel",IDCANCEL,245,88,54,17
+END
+10 DIALOGEX 0,0,420,230
+STYLE DS_SETFONT|DS_MODALFRAME|WS_POPUP|WS_CAPTION|WS_SYSMENU
+CAPTION "Add Counters"
+FONT 9,"Segoe UI"
+BEGIN
+ LTEXT "Available counters",-1,6,6,130,9
+ LISTBOX 101,6,17,130,186,LBS_NOTIFY|WS_VSCROLL|WS_TABSTOP|WS_BORDER
+ LTEXT "Counters of selected object",-1,142,6,130,9
+ LISTBOX 102,142,17,130,104,LBS_EXTENDEDSEL|WS_VSCROLL|WS_TABSTOP|WS_BORDER
+ LTEXT "Instances of selected object",-1,142,125,130,9
+ LISTBOX 103,142,136,130,67,LBS_EXTENDEDSEL|WS_VSCROLL|WS_TABSTOP|WS_BORDER
+ PUSHBUTTON "Add >>",104,278,17,40,15
+ PUSHBUTTON "<< Remove",106,278,36,40,15
+ LTEXT "Added counters",-1,322,6,92,9
+ LISTBOX 105,322,17,92,186,LBS_EXTENDEDSEL|WS_VSCROLL|WS_HSCROLL|WS_TABSTOP|WS_BORDER
+ DEFPUSHBUTTON "OK",IDOK,304,209,52,15
+ PUSHBUTTON "Cancel",IDCANCEL,362,209,52,15
+END
+11 DIALOGEX 0,0,340,306
+STYLE DS_SETFONT|DS_MODALFRAME|WS_POPUP|WS_CAPTION|WS_SYSMENU
+CAPTION "Filter Current Log"
+FONT 9,"Segoe UI"
+BEGIN
+ LTEXT "&Name:",320,7,9,52,10
+ EDITTEXT 310,60,7,273,13,ES_AUTOHSCROLL
+ LTEXT "&Description:",321,7,27,52,10
+ EDITTEXT 311,60,25,273,13,ES_AUTOHSCROLL
+ LTEXT "&Logged:",-1,7,45,52,10
+ COMBOBOX 300,60,43,120,100,CBS_DROPDOWNLIST|WS_VSCROLL|WS_TABSTOP
+ LTEXT "Event &level:",-1,7,63,52,10
+ AUTOCHECKBOX "Critical",301,60,62,50,10,WS_TABSTOP
+ AUTOCHECKBOX "Error",302,114,62,40,10,WS_TABSTOP
+ AUTOCHECKBOX "Warning",303,158,62,50,10,WS_TABSTOP
+ AUTOCHECKBOX "Information",304,212,62,60,10,WS_TABSTOP
+ AUTOCHECKBOX "Verbose",305,276,62,50,10,WS_TABSTOP
+ LTEXT "Event I&Ds:",-1,7,83,52,10
+ EDITTEXT 306,60,81,273,13,ES_AUTOHSCROLL
+ LTEXT "Enter ID numbers and/or ID ranges separated by commas. To exclude criteria, type a minus sign first. For example 1,3,5-99,-76",-1,60,96,273,20
+ LTEXT "Event so&urces:",-1,7,120,52,10
+ EDITTEXT 307,60,118,273,13,ES_AUTOHSCROLL
+ LTEXT "U&ser:",-1,7,138,52,10
+ EDITTEXT 308,60,136,273,13,ES_AUTOHSCROLL
+ LTEXT "Co&mputer(s):",-1,7,156,52,10
+ EDITTEXT 309,60,154,273,13,ES_AUTOHSCROLL
+ LTEXT "Event lo&gs:",322,7,176,52,10
+ LISTBOX 312,60,174,273,56,LBS_MULTIPLESEL|LBS_NOTIFY|WS_VSCROLL|WS_TABSTOP|WS_BORDER
+ AUTOCHECKBOX "&Edit query manually",314,7,236,110,10,WS_TABSTOP
+ AUTOCHECKBOX "For &all users",315,230,236,100,10,WS_TABSTOP
+ EDITTEXT 313,7,249,326,36,ES_MULTILINE|ES_AUTOVSCROLL|ES_WANTRETURN|WS_VSCROLL|WS_BORDER|WS_DISABLED
+ PUSHBUTTON "C&lear",317,7,288,52,14
+ DEFPUSHBUTTON "OK",IDOK,227,288,52,14
+ PUSHBUTTON "Cancel",IDCANCEL,283,288,50,14
+END
+12 DIALOGEX 0,0,262,246
+STYLE DS_SETFONT|DS_MODALFRAME|WS_POPUP|WS_CAPTION|WS_SYSMENU
+CAPTION "Log Properties"
+FONT 9,"Segoe UI"
+BEGIN
+ LTEXT "Full Name:",-1,7,9,50,10
+ LTEXT "",401,62,9,190,10
+ LTEXT "Log path:",-1,7,23,50,10
+ LTEXT "",402,62,23,190,20
+ LTEXT "Log size:",-1,7,46,50,10
+ LTEXT "",403,62,46,190,20
+ LTEXT "",404,62,68,190,32
+ LTEXT "&Maximum log size (KB):",-1,7,106,90,10
+ EDITTEXT 405,100,104,60,13,ES_AUTOHSCROLL|ES_NUMBER
+ AUTOCHECKBOX "&Enable logging",406,7,122,120,10,WS_TABSTOP
+ GROUPBOX "When maximum event log size is reached:",-1,7,138,248,66
+ AUTORADIOBUTTON "Overwrite events as needed (oldest events first)",407,14,151,236,10,WS_GROUP|WS_TABSTOP
+ AUTORADIOBUTTON "Archive the log when full, do not overwrite events",408,14,166,236,10
+ AUTORADIOBUTTON "Do not overwrite events (Clear logs manually)",409,14,181,236,10
+ PUSHBUTTON "Clea&r Log",410,198,208,57,14
+ DEFPUSHBUTTON "OK",IDOK,89,226,52,14
+ PUSHBUTTON "Cancel",IDCANCEL,146,226,52,14
+ PUSHBUTTON "&Apply",411,203,226,52,14
+END
+7 DIALOGEX 0,0,330,200
+STYLE DS_SETFONT|DS_MODALFRAME|WS_POPUP|WS_CAPTION|WS_SYSMENU
+CAPTION "Choose event channel"
+FONT 9,"Segoe UI"
+BEGIN
+ LISTBOX 72,6,6,318,160,LBS_NOTIFY|WS_VSCROLL|WS_TABSTOP|WS_BORDER
+ DEFPUSHBUTTON "Open",IDOK,210,174,52,17
+ PUSHBUTTON "Cancel",IDCANCEL,270,174,52,17
+END
+6 DIALOGEX 0,0,430,226
+STYLE DS_SETFONT|DS_MODALFRAME|WS_POPUP|WS_CAPTION|WS_SYSMENU
+CAPTION "Orosi snap-in host"
+FONT 9,"Segoe UI"
+BEGIN
+ CONTROL "",80,"SysTreeView32",WS_BORDER|WS_TABSTOP|0x0027,5,5,152,188
+ CONTROL "",81,"SysListView32",WS_BORDER|WS_TABSTOP|0x0001,160,5,265,188
+ LTEXT "",82,5,198,336,20
+ DEFPUSHBUTTON "Keep and close",IDOK,345,199,80,17
+END
+4 DIALOGEX 0,0,285,98
+STYLE DS_SETFONT|DS_MODALFRAME|WS_POPUP|WS_CAPTION|WS_SYSMENU
+CAPTION "Configure selected item"
+FONT 9,"Segoe UI"
+BEGIN
+ LTEXT "",60,8,6,269,32
+ EDITTEXT 61,8,42,269,15,ES_AUTOHSCROLL
+ COMBOBOX 62,8,42,269,80,CBS_DROPDOWNLIST|WS_TABSTOP
+ DEFPUSHBUTTON "Apply",IDOK,166,72,52,17
+ PUSHBUTTON "Cancel",IDCANCEL,224,72,52,17
+END
+3 DIALOGEX 0,0,330,190
+STYLE DS_SETFONT|DS_MODALFRAME|WS_POPUP|WS_CAPTION|WS_SYSMENU
+CAPTION "Item details"
+FONT 9,"Segoe UI"
+BEGIN
+ EDITTEXT 51,6,6,318,155,ES_MULTILINE|ES_AUTOVSCROLL|ES_READONLY|WS_VSCROLL|WS_TABSTOP
+ DEFPUSHBUTTON "Close",IDOK,270,169,54,15
+END
+#include <commctrl.h>
+#include "msconfig.rc"
+#include "devprops.rc"
+#include "svcprops.rc"
+#include "taskdlg.rc"
+#include "shareperm.rc"
+#include "diskmgmt.rc"
+#include "gpedit.rc"
+#include "secpol.rc"
+#include "lusrmgr.rc"
+#include "perfmon.rc"
+#include "fsmgmt.rc"
+#include "compmgmt.rc"
+#include "certmgr.rc"

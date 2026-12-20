@@ -11,7 +11,7 @@
 #define STRSAFE_INLINE 1
 #include <strsafe.h>
 
-#include "../../../base/applications/winver/brand.h"
+#include "../../../base/applications/winver_classic/brand.h"
 
 static void
 expect_brand(

@@ -5,9 +5,12 @@
 
 IDI_ZIPFLDR ICON "res/zipfldr.ico"
 
-IDB_ZIPFLDR BITMAP "res/zipfldr.bmp"
-IDB_HEADER BITMAP "res/header.bmp"
-IDB_WATERMARK BITMAP "res/watermark.bmp"
+/* Orosi Forma lote 5 */
+LANGUAGE LANG_NEUTRAL, SUBLANG_NEUTRAL
+
+IDB_ZIPFLDR BITMAP "res/164.bmp"
+IDB_HEADER BITMAP "res/200.bmp"
+IDB_WATERMARK BITMAP "res/201.bmp"
 
 #define REACTOS_VERSION_DLL
 #define REACTOS_STR_FILE_DESCRIPTION  "Orosi Zip Shell Extension"

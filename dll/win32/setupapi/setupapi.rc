@@ -29,6 +29,8 @@
 #define REACTOS_STR_ORIGINAL_FILENAME "setupapi.dll"
 #include <reactos/version.rc>
 
+LANGUAGE LANG_NEUTRAL, SUBLANG_NEUTRAL
+
 #ifndef NEUTRAL_RESOURCES_IN_MUN
 #include "res/icons_res.rc"
 #endif

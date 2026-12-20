@@ -412,7 +412,7 @@ FormatWriteRootIndexBlock(_In_ PFormatContext Ctx)
     ULONG BlockSize = Ctx->IndexRecordSize;
     ULONG AllocatedBytes = (ULONG)(Ctx->RootIndexClusters * Ctx->ClusterSize);
     PIndexBuffer Index = (PIndexBuffer)Block;
-    USHORT UsaCount = (USHORT)(BlockSize / Ctx->BytesPerSector + 1);
+    USHORT UsaCount = (USHORT)(BlockSize / 512 + 1); /* Windows stride */
     ULONG EntriesOffset;
     ULONG Offset;
     ULONG Number;

@@ -1,28 +1,43 @@
 /*
- * Object Picker Dialog
- *
- * Copyright 2005 Thomas Weidenmueller <w3seek@reactos.com>
- *
- * This library is free software; you can redistribute it and/or
- * modify it under the terms of the GNU Lesser General Public
- * License as published by the Free Software Foundation; either
- * version 2.1 of the License, or (at your option) any later version.
- *
- * This library is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
- * Lesser General Public License for more details.
- *
- * You should have received a copy of the GNU Lesser General Public
- * License along with this library; if not, write to the Free Software
- * Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301, USA
+ * PROJECT:     Orosi object picker (objsel.dll)
+ * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
+ * PURPOSE:     Resources of the Select Users or Groups dialogs
+ * COPYRIGHT:   Copyright 2026 Leeway Open Software
  */
+#include <windef.h>
+#include <winuser.h>
+#include <commctrl.h>
+#include "resource.h"
 
-#include "windef.h"
-#include "winbase.h"
+#define REACTOS_VERSION_DLL
+#define REACTOS_STR_FILE_DESCRIPTION  "Orosi Object Picker"
+#define REACTOS_STR_INTERNAL_NAME     "objsel"
+#define REACTOS_STR_ORIGINAL_FILENAME "objsel.dll"
+#include <reactos/version.rc>
 
 LANGUAGE LANG_NEUTRAL, SUBLANG_NEUTRAL
 
-#define WINE_FILENAME_STR "objsel.dll"
+/* The list icons and the search glyph are the whitelisted Forma glyphs that already exist in
+ * the tree (same bytes, no new art): the usrmgr user and group, shell32 users (220), computer
+ * (16), document (1) and search (23). */
+IDI_PICK_USER     ICON "../../cpl/usrmgr/resources/user.ico"
+IDI_PICK_GROUP    ICON "../../cpl/usrmgr/resources/group.ico"
+IDI_PICK_BUILTIN  ICON "../shell32/res/icons/220.ico"
+IDI_PICK_COMPUTER ICON "../shell32/res/icons/16.ico"
+IDI_PICK_OTHER    ICON "../shell32/res/icons/1.ico"
+IDI_PICK_SEARCH   ICON "../shell32/res/icons/23.ico"
 
-#include "wine/wine_common_ver.rc"
+/* Orosi Forma (mandate v3): owner-listed resources */
+208 AVI "res/forma/208.avi"
+
+#include <reactos/manifest_dll.rc>
+
+/* UTF-8 */
+#pragma code_page(65001)
+
+#ifdef LANGUAGE_EN_US
+    #include "lang/en-US.rc"
+#endif
+#ifdef LANGUAGE_ES_ES
+    #include "lang/es-ES.rc"
+#endif

@@ -62,13 +62,14 @@ InitializeFileRecordBuffer(
     if (!DiskVolume || !File || !File->Data ||
         FileRecordSize < sizeof(FileRecordHeader) ||
         DiskVolume->BytesPerSector == 0 ||
-        FileRecordSize % DiskVolume->BytesPerSector != 0)
+        FileRecordSize % 512 != 0)
     {
         return STATUS_INVALID_PARAMETER;
     }
 
+    /* Windows' fixed 512-byte update sequence stride, on every sector size. */
     UsaCount =
-        FileRecordSize / DiskVolume->BytesPerSector + 1;
+        FileRecordSize / 512 + 1;
     if (UsaCount > MAXUSHORT ||
         UsaCount >
             (MAXULONG -

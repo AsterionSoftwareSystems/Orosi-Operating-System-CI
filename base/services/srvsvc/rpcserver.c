@@ -45,7 +45,8 @@ RpcThreadRoutine(
     RPC_STATUS Status;
 
     Status = RpcServerUseProtseqEpW(L"ncacn_np", 20, L"\\pipe\\srvsvc", NULL);
-    if (Status != RPC_S_OK && Status != RPC_S_ALREADY_LISTENING)
+    if (Status != RPC_S_OK && Status != RPC_S_ALREADY_LISTENING &&
+        Status != RPC_S_DUPLICATE_ENDPOINT)
     {
         ERR("RpcServerUseProtseqEpW() failed (Status %lx)\n", Status);
         return 0;
@@ -65,6 +66,14 @@ RpcThreadRoutine(
     }
 
     return 0;
+}
+
+
+VOID
+RpcStopServer(VOID)
+{
+    /* Not RpcMgmtStopServerListening: it closes the pipe listener for good and stops the whole process. */
+    RpcServerUnregisterIf(srvsvc_v3_0_s_ifspec, NULL, FALSE);
 }
 
 
@@ -167,8 +176,27 @@ NetrConnectionEnum(
     DWORD *TotalEntries,
     DWORD *ResumeHandle)
 {
-    UNIMPLEMENTED;
-    return 0;
+    /* No file server runs on this system yet, so no connection to a share exists: an empty list */
+    if (!InfoStruct) return ERROR_INVALID_PARAMETER;
+    if (!Qualifier) return ERROR_INVALID_PARAMETER;
+    switch (InfoStruct->Level)
+    {
+    case 0:
+        if (!InfoStruct->ConnectInfo.Level0) return ERROR_INVALID_PARAMETER;
+        InfoStruct->ConnectInfo.Level0->EntriesRead = 0;
+        InfoStruct->ConnectInfo.Level0->Buffer = NULL;
+        break;
+    case 1:
+        if (!InfoStruct->ConnectInfo.Level1) return ERROR_INVALID_PARAMETER;
+        InfoStruct->ConnectInfo.Level1->EntriesRead = 0;
+        InfoStruct->ConnectInfo.Level1->Buffer = NULL;
+        break;
+    default:
+        return ERROR_INVALID_LEVEL;
+    }
+    if (TotalEntries) *TotalEntries = 0;
+    if (ResumeHandle) *ResumeHandle = 0;
+    return NERR_Success;
 }
 
 
@@ -184,8 +212,27 @@ NetrFileEnum(
     DWORD *TotalEntries,
     DWORD *ResumeHandle)
 {
-    UNIMPLEMENTED;
-    return 0;
+    /* No file server runs on this system yet, so no file is ever open through it:
+     * the list is empty (not an error), as Windows reports it with no open files */
+    if (!InfoStruct) return ERROR_INVALID_PARAMETER;
+    switch (InfoStruct->Level)
+    {
+    case 2:
+        if (!InfoStruct->FileInfo.Level2) return ERROR_INVALID_PARAMETER;
+        InfoStruct->FileInfo.Level2->EntriesRead = 0;
+        InfoStruct->FileInfo.Level2->Buffer = NULL;
+        break;
+    case 3:
+        if (!InfoStruct->FileInfo.Level3) return ERROR_INVALID_PARAMETER;
+        InfoStruct->FileInfo.Level3->EntriesRead = 0;
+        InfoStruct->FileInfo.Level3->Buffer = NULL;
+        break;
+    default:
+        return ERROR_INVALID_LEVEL;
+    }
+    if (TotalEntries) *TotalEntries = 0;
+    if (ResumeHandle) *ResumeHandle = 0;
+    return NERR_Success;
 }
 
 
@@ -198,8 +245,8 @@ NetrFileGetInfo(
     DWORD Level,
     LPFILE_INFO InfoStruct)
 {
-    UNIMPLEMENTED;
-    return 0;
+    if (Level != 2 && Level != 3) return ERROR_INVALID_LEVEL;
+    return NERR_FileIdNotFound; /* no file is open (see NetrFileEnum) */
 }
 
 
@@ -210,8 +257,7 @@ NetrFileClose(
     SRVSVC_HANDLE ServerName,
     DWORD FileId)
 {
-    UNIMPLEMENTED;
-    return 0;
+    return NERR_FileIdNotFound; /* no file is open (see NetrFileEnum) */
 }
 
 
@@ -227,8 +273,41 @@ NetrSessionEnum(
     DWORD *TotalEntries,
     DWORD *ResumeHandle)
 {
-    UNIMPLEMENTED;
-    return 0;
+    /* No file server runs on this system yet, so no client holds a session: an empty list */
+    if (!InfoStruct) return ERROR_INVALID_PARAMETER;
+    switch (InfoStruct->Level)
+    {
+    case 0:
+        if (!InfoStruct->SessionInfo.Level0) return ERROR_INVALID_PARAMETER;
+        InfoStruct->SessionInfo.Level0->EntriesRead = 0;
+        InfoStruct->SessionInfo.Level0->Buffer = NULL;
+        break;
+    case 1:
+        if (!InfoStruct->SessionInfo.Level1) return ERROR_INVALID_PARAMETER;
+        InfoStruct->SessionInfo.Level1->EntriesRead = 0;
+        InfoStruct->SessionInfo.Level1->Buffer = NULL;
+        break;
+    case 2:
+        if (!InfoStruct->SessionInfo.Level2) return ERROR_INVALID_PARAMETER;
+        InfoStruct->SessionInfo.Level2->EntriesRead = 0;
+        InfoStruct->SessionInfo.Level2->Buffer = NULL;
+        break;
+    case 10:
+        if (!InfoStruct->SessionInfo.Level10) return ERROR_INVALID_PARAMETER;
+        InfoStruct->SessionInfo.Level10->EntriesRead = 0;
+        InfoStruct->SessionInfo.Level10->Buffer = NULL;
+        break;
+    case 502:
+        if (!InfoStruct->SessionInfo.Level502) return ERROR_INVALID_PARAMETER;
+        InfoStruct->SessionInfo.Level502->EntriesRead = 0;
+        InfoStruct->SessionInfo.Level502->Buffer = NULL;
+        break;
+    default:
+        return ERROR_INVALID_LEVEL;
+    }
+    if (TotalEntries) *TotalEntries = 0;
+    if (ResumeHandle) *ResumeHandle = 0;
+    return NERR_Success;
 }
 
 
@@ -240,106 +319,11 @@ NetrSessionDel(
     WCHAR *ClientName,
     WCHAR *UserName)
 {
-    UNIMPLEMENTED;
-    return ERROR_CALL_NOT_IMPLEMENTED;
+    return NERR_ClientNameNotFound; /* no client holds a session (see NetrSessionEnum) */
 }
 
 
-/* Function 14 */
-NET_API_STATUS
-__stdcall
-NetrShareAdd(
-    SRVSVC_HANDLE ServerName,
-    DWORD Level,
-    LPSHARE_INFO InfoStruct,
-    DWORD *ParmErr)
-{
-    UNIMPLEMENTED;
-    return ERROR_CALL_NOT_IMPLEMENTED;
-}
-
-
-/* Function 15 */
-NET_API_STATUS
-__stdcall
-NetrShareEnum(
-    SRVSVC_HANDLE ServerName,
-    LPSHARE_ENUM_STRUCT InfoStruct,
-    DWORD PreferedMaximumLength,
-    DWORD *TotalEntries,
-    DWORD *ResumeHandle)
-{
-    UNIMPLEMENTED;
-    return ERROR_CALL_NOT_IMPLEMENTED;
-}
-
-
-/* Function 16 */
-NET_API_STATUS
-__stdcall
-NetrShareGetInfo(
-    SRVSVC_HANDLE ServerName,
-    WCHAR *NetName,
-    DWORD Level,
-    LPSHARE_INFO InfoStruct)
-{
-    UNIMPLEMENTED;
-    return ERROR_CALL_NOT_IMPLEMENTED;
-}
-
-
-/* Function 17 */
-NET_API_STATUS
-__stdcall
-NetrShareSetInfo(
-    SRVSVC_HANDLE ServerName,
-    WCHAR *NetName,
-    DWORD Level,
-    LPSHARE_INFO ShareInfo,
-    DWORD *ParmErr)
-{
-    UNIMPLEMENTED;
-    return ERROR_CALL_NOT_IMPLEMENTED;
-}
-
-
-/* Function 18 */
-NET_API_STATUS
-__stdcall
-NetrShareDel(
-    SRVSVC_HANDLE ServerName,
-    WCHAR *NetName,
-    DWORD Reserved)
-{
-    UNIMPLEMENTED;
-    return ERROR_CALL_NOT_IMPLEMENTED;
-}
-
-
-/* Function 19 */
-NET_API_STATUS
-__stdcall
-NetrShareDelSticky(
-    SRVSVC_HANDLE ServerName,
-    WCHAR *NetName,
-    DWORD Reserved)
-{
-    UNIMPLEMENTED;
-    return ERROR_CALL_NOT_IMPLEMENTED;
-}
-
-
-/* Function 20 */
-NET_API_STATUS
-__stdcall
-NetrShareCheck(
-    SRVSVC_HANDLE ServerName,
-    WCHAR *Device,
-    DWORD *Type)
-{
-    UNIMPLEMENTED;
-    return ERROR_CALL_NOT_IMPLEMENTED;
-}
+/* Functions 14-18, NetrShareAdd to NetrShareDel, are in share.c */
 
 
 /* Function 21 */
@@ -744,21 +728,6 @@ NetprNameCompare(
     WCHAR *Name2,
     DWORD NameType,
     DWORD Flags)
-{
-    UNIMPLEMENTED;
-    return ERROR_CALL_NOT_IMPLEMENTED;
-}
-
-
-/* Function 36 */
-NET_API_STATUS
-__stdcall
-NetrShareEnumSticky(
-    SRVSVC_HANDLE ServerName,
-    LPSHARE_ENUM_STRUCT InfoStruct,
-    DWORD PreferedMaximumLength,
-    DWORD *TotalEntries,
-    DWORD *ResumeHandle)
 {
     UNIMPLEMENTED;
     return ERROR_CALL_NOT_IMPLEMENTED;

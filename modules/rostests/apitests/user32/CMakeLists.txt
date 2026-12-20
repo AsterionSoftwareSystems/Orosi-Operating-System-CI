@@ -91,7 +91,9 @@ list(APPEND SOURCE
     MaximizedCaptionClick.c
     MenuUI.c
     MenuItemData.c
+    MenuRemoveRef.c
     MenuBarBackground.c
+    MessageBoxLayout.c
     MessageStateAnalyzer.c
     MinimizedPosition.c
     ModernUser32.c
@@ -124,6 +126,7 @@ list(APPEND SOURCE
     SendMessageTimeoutHung.c
     SetActiveWindow.c
     SetCursorPos.c
+    SystemCursors.c
     SetFocus.c
     SetParent.c
     SetProp.c
@@ -146,6 +149,7 @@ list(APPEND SOURCE
     TopmostBand.c
     SpiCaptionAlignment.c
     SpiFontSmoothingContrast.c
+    HighContrastScheme.c
     SystemParametersInfo.c
     TrackMouseEvent.c
     TrackPopupMenuEx.c

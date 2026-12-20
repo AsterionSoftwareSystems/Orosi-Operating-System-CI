@@ -1701,6 +1701,59 @@ static void test_items(void)
     DestroyWindow(hwnd);
 }
 
+static void test_setcolumn_subitem(void)
+{
+    LVCOLUMNA column;
+    HDITEMA hdi;
+    CHAR buff[8];
+    HWND hwnd, header;
+    DWORD rc;
+
+    hwnd = create_listview_control(LVS_REPORT);
+    ok(hwnd != NULL, "failed to create listview window\n");
+
+    insert_column(hwnd, 0);
+    insert_column(hwnd, 1);
+
+    memset(&column, 0, sizeof(column));
+    column.mask = LVCF_SUBITEM;
+    column.iSubItem = 5;
+    rc = SendMessageA(hwnd, LVM_SETCOLUMNA, 1, (LPARAM)&column);
+    expect(TRUE, rc);
+
+    memset(&column, 0xcc, sizeof(column));
+    column.mask = LVCF_SUBITEM;
+    rc = SendMessageA(hwnd, LVM_GETCOLUMNA, 1, (LPARAM)&column);
+    expect(TRUE, rc);
+    expect(1, column.iSubItem);
+
+    header = (HWND)SendMessageA(hwnd, LVM_GETHEADER, 0, 0);
+    ok(header != NULL, "got %p\n", header);
+    memset(&hdi, 0, sizeof(hdi));
+    hdi.mask = HDI_LPARAM;
+    rc = SendMessageA(header, HDM_GETITEMA, 1, (LPARAM)&hdi);
+    expect(TRUE, rc);
+    ok(hdi.lParam == 1, "got lParam %Id\n", (ptrdiff_t)hdi.lParam);
+
+    memset(&column, 0, sizeof(column));
+    column.mask = LVCF_SUBITEM | LVCF_TEXT;
+    column.iSubItem = 3;
+    column.pszText = (LPSTR)"abc";
+    rc = SendMessageA(hwnd, LVM_SETCOLUMNA, 1, (LPARAM)&column);
+    expect(TRUE, rc);
+
+    memset(&column, 0, sizeof(column));
+    column.mask = LVCF_SUBITEM | LVCF_TEXT;
+    column.pszText = buff;
+    column.cchTextMax = sizeof(buff);
+    rc = SendMessageA(hwnd, LVM_GETCOLUMNA, 1, (LPARAM)&column);
+    expect(TRUE, rc);
+    expect(1, column.iSubItem);
+    ok(!strcmp(buff, "abc"), "got %s\n", buff);
+
+    DestroyWindow(hwnd);
+}
+
 static void test_columns(void)
 {
     HWND hwnd, header;
@@ -7898,6 +7951,411 @@ static void test_WM_PAINT(void)
     DestroyWindow(hwnd);
 }
 
+static void test_getitemrect_zero_advance(void)
+{
+    static const WCHAR mark[] = { 0x0301, 0 }, letter[] = { 'A', 0 };
+    RECT rect_mark, rect_letter;
+    LVITEMW item;
+    HWND hwnd;
+    DWORD r;
+
+    /* a lone combining mark has no advance width, but its label still has the padding */
+    hwnd = create_listview_controlW(LVS_ICON, hwndparent);
+    ok(hwnd != NULL, "failed to create a listview window\n");
+
+    memset(&item, 0, sizeof(item));
+    item.mask = LVIF_TEXT;
+    item.pszText = (WCHAR *)mark;
+    r = SendMessageW(hwnd, LVM_INSERTITEMW, 0, (LPARAM)&item);
+    expect(0, r);
+    item.iItem = 1;
+    item.pszText = (WCHAR *)letter;
+    r = SendMessageW(hwnd, LVM_INSERTITEMW, 0, (LPARAM)&item);
+    expect(1, r);
+
+    SetRect(&rect_mark, LVIR_LABEL, -1, -1, -1);
+    r = SendMessageW(hwnd, LVM_GETITEMRECT, 0, (LPARAM)&rect_mark);
+    expect(TRUE, r);
+    SetRect(&rect_letter, LVIR_LABEL, -1, -1, -1);
+    r = SendMessageW(hwnd, LVM_GETITEMRECT, 1, (LPARAM)&rect_letter);
+    expect(TRUE, r);
+
+    ok(rect_mark.right > rect_mark.left, "zero-width label %s\n", wine_dbgstr_rect(&rect_mark));
+    ok(rect_mark.right - rect_mark.left <= rect_letter.right - rect_letter.left,
+       "mark label %s wider than letter label %s\n", wine_dbgstr_rect(&rect_mark), wine_dbgstr_rect(&rect_letter));
+
+    DestroyWindow(hwnd);
+}
+
+/* Owner-data icon view: every cell the control erases for a focus or hot change is asked for its
+ * text again and is not left blank (the Character Map grid went blank around the hovered cell). */
+
+#define REPAINT_ITEMS 20
+#define REPAINT_COLS 5
+#define REPAINT_CELL_CX 72
+#define REPAINT_CELL_CY 64
+
+static BOOL repaint_requested[REPAINT_ITEMS];
+
+static LRESULT WINAPI repaint_parent_proc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam)
+{
+    if (message == WM_NOTIFY && lParam)
+    {
+        NMLVDISPINFOW *di = (NMLVDISPINFOW *)lParam;
+
+        if (di->hdr.code == LVN_GETDISPINFOW)
+        {
+            if (di->item.mask & LVIF_TEXT)
+            {
+                if (di->item.iItem >= 0 && di->item.iItem < REPAINT_ITEMS)
+                    repaint_requested[di->item.iItem] = TRUE;
+                if (di->item.cchTextMax >= 8)
+                    wsprintfW(di->item.pszText, L"Cell%d", di->item.iItem);
+            }
+            if (di->item.mask & LVIF_IMAGE) di->item.iImage = 0;
+            if (di->item.mask & LVIF_STATE) di->item.state = 0;
+            return 0;
+        }
+    }
+    return DefWindowProcW(hwnd, message, wParam, lParam);
+}
+
+/* The item's cell: its bounds (LVM_GETITEMPOSITION would give the centred icon, not the cell). */
+static void repaint_cell(HWND list, int item, RECT *cell)
+{
+    SetRect(cell, LVIR_BOUNDS, 0, 0, 0);
+    if (!SendMessageW(list, LVM_GETITEMRECT, item, (LPARAM)cell))
+        SetRectEmpty(cell);
+}
+
+/* TRUE when any pixel of the item's label rectangle differs from the list background. */
+static BOOL repaint_label_has_ink(HWND list, int item, COLORREF back)
+{
+    RECT label, client;
+    HDC hdc;
+    int x, y;
+    BOOL ink = FALSE;
+
+    SetRect(&label, LVIR_LABEL, 0, 0, 0);
+    if (!SendMessageW(list, LVM_GETITEMRECT, item, (LPARAM)&label)) return TRUE;
+    GetClientRect(list, &client);
+    if (!IntersectRect(&label, &label, &client)) return TRUE;
+    hdc = GetDC(list);
+    for (y = label.top; y < label.bottom && !ink; y++)
+        for (x = label.left; x < label.right; x++)
+            if (GetPixel(hdc, x, y) != back) { ink = TRUE; break; }
+    ReleaseDC(list, hdc);
+    return ink;
+}
+
+/* Paint what is pending and check that every cell the update region touched was asked for
+ * its text again and still shows something afterwards. */
+static void repaint_check(HWND list, const char *step, BOOL pixels, COLORREF back)
+{
+    HRGN update = CreateRectRgn(0, 0, 0, 0);
+    BOOL expected[REPAINT_ITEMS];
+    RECT cell;
+    int i, type, touched = 0;
+
+    type = GetUpdateRgn(list, update, FALSE);
+    for (i = 0; i < REPAINT_ITEMS; i++)
+    {
+        repaint_cell(list, i, &cell);
+        expected[i] = type != NULLREGION && type != ERROR && RectInRegion(update, &cell);
+        if (expected[i]) touched++;
+    }
+    DeleteObject(update);
+    trace("%s: update region type %d touches %d cells\n", step, type, touched);
+
+    memset(repaint_requested, 0, sizeof(repaint_requested));
+    UpdateWindow(list);
+
+    for (i = 0; i < REPAINT_ITEMS; i++)
+    {
+        if (expected[i])
+            ok(repaint_requested[i], "%s: cell %d was erased but its text was not requested\n", step, i);
+        if (pixels)
+            ok(repaint_label_has_ink(list, i, back), "%s: cell %d label is blank\n", step, i);
+    }
+}
+
+static void repaint_hover(HWND list, int item)
+{
+    RECT cell;
+
+    repaint_cell(list, item, &cell);
+    SendMessageW(list, WM_MOUSEMOVE, 0, MAKELPARAM((cell.left + cell.right) / 2, (cell.top + cell.bottom) / 2));
+}
+
+static void repaint_focus(HWND list, int item)
+{
+    LVITEMW lvi = { 0 };
+
+    lvi.stateMask = LVIS_FOCUSED | LVIS_SELECTED;
+    lvi.state = LVIS_FOCUSED | LVIS_SELECTED;
+    SendMessageW(list, LVM_SETITEMSTATE, item, (LPARAM)&lvi);
+}
+
+/* images: an image list and the default font, as a file list; otherwise no image list, a large font
+ * and double buffering, as the Character Map glyph grid */
+static void test_ownerdata_icon_repaint_cfg(BOOL images)
+{
+    WNDCLASSW cls = { 0 };
+    HWND parent, list;
+    HIMAGELIST himl;
+    HFONT font = NULL;
+    RECT rc;
+    POINT pt;
+    COLORREF back;
+    BOOL pixels;
+    int i;
+
+    trace("owner-data icon repaint, %s\n", images ? "image list" : "no images, large font, double buffered");
+
+    cls.lpfnWndProc = repaint_parent_proc;
+    cls.hInstance = GetModuleHandleW(NULL);
+    cls.hbrBackground = (HBRUSH)(COLOR_WINDOW + 1);
+    cls.lpszClassName = L"ListViewOwnerDataRepaintParent";
+    ok(RegisterClassW(&cls) != 0, "RegisterClassW failed, error %lu\n", GetLastError());
+
+    SetRect(&rc, 0, 0, REPAINT_COLS * REPAINT_CELL_CX, (REPAINT_ITEMS / REPAINT_COLS) * REPAINT_CELL_CY);
+    AdjustWindowRect(&rc, WS_POPUP | WS_CAPTION, FALSE);
+    parent = CreateWindowExW(0, cls.lpszClassName, L"repaint", WS_POPUP | WS_CAPTION | WS_VISIBLE,
+                             40, 40, rc.right - rc.left, rc.bottom - rc.top, NULL, NULL, cls.hInstance, NULL);
+    ok(parent != NULL, "CreateWindowExW failed, error %lu\n", GetLastError());
+    if (!parent) return;
+    GetClientRect(parent, &rc);
+    list = CreateWindowExW(0, WC_LISTVIEWW, L"", WS_CHILD | WS_VISIBLE | LVS_ICON | LVS_OWNERDATA |
+                           LVS_AUTOARRANGE | LVS_SINGLESEL | LVS_SHOWSELALWAYS,
+                           0, 0, rc.right, rc.bottom, parent, NULL, cls.hInstance, NULL);
+    ok(list != NULL, "creating the list view failed, error %lu\n", GetLastError());
+    if (!list)
+    {
+        DestroyWindow(parent);
+        return;
+    }
+
+    if (images)
+    {
+        himl = ImageList_Create(32, 32, ILC_COLOR32 | ILC_MASK, 1, 1);
+        ImageList_AddIcon(himl, LoadIconW(NULL, (LPCWSTR)IDI_APPLICATION));
+        SendMessageW(list, LVM_SETIMAGELIST, LVSIL_NORMAL, (LPARAM)himl);
+    }
+    else
+    {
+        font = CreateFontW(-28, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
+                           CLIP_DEFAULT_PRECIS, DEFAULT_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"MS Shell Dlg");
+        SendMessageW(list, WM_SETFONT, (WPARAM)font, FALSE);
+        SendMessageW(list, LVM_SETEXTENDEDLISTVIEWSTYLE, LVS_EX_DOUBLEBUFFER, LVS_EX_DOUBLEBUFFER);
+    }
+    SendMessageW(list, LVM_SETICONSPACING, 0, MAKELONG(REPAINT_CELL_CX, REPAINT_CELL_CY));
+    SendMessageW(list, LVM_SETITEMCOUNT, REPAINT_ITEMS, 0);
+    back = (COLORREF)SendMessageW(list, LVM_GETBKCOLOR, 0, 0);
+    if (back == CLR_NONE) back = GetSysColor(COLOR_WINDOW);
+
+    SetForegroundWindow(parent);
+    SetFocus(list);
+    UpdateWindow(parent);
+
+    /* pixel checks need the list on screen and uncovered */
+    pt.x = rc.right / 2;
+    pt.y = rc.bottom / 2;
+    ClientToScreen(list, &pt);
+    pixels = WindowFromPoint(pt) == list;
+    for (i = 0; pixels && i < REPAINT_ITEMS; i++)
+        if (!repaint_label_has_ink(list, i, back)) pixels = FALSE;
+    if (!pixels) skip("list view not readable on screen, checking text requests only\n");
+
+    memset(repaint_requested, 0, sizeof(repaint_requested));
+
+    /* focus and selection moving between cells: the focused icon label is measured unclipped */
+    repaint_focus(list, 7);
+    repaint_check(list, "focus 7", pixels, back);
+    repaint_focus(list, 8);
+    repaint_check(list, "focus 8", pixels, back);
+    repaint_focus(list, 13);
+    repaint_check(list, "focus 13", pixels, back);
+    repaint_focus(list, 7);
+    repaint_check(list, "focus 7 again", pixels, back);
+
+    /* the pointer passing over cells: the themed hot item is invalidated on each change */
+    repaint_hover(list, 8);
+    repaint_check(list, "hover 8", pixels, back);
+    repaint_hover(list, 13);
+    repaint_check(list, "hover 13", pixels, back);
+    repaint_hover(list, 2);
+    repaint_check(list, "hover 2", pixels, back);
+    repaint_hover(list, 12);
+    repaint_check(list, "hover 12", pixels, back);
+    SendMessageW(list, WM_MOUSELEAVE, 0, 0);
+    repaint_check(list, "leave", pixels, back);
+
+    /* the focused cell hovered, then its neighbours */
+    repaint_hover(list, 7);
+    repaint_check(list, "hover focused 7", pixels, back);
+    repaint_hover(list, 6);
+    repaint_check(list, "hover 6", pixels, back);
+    repaint_hover(list, 12);
+    repaint_check(list, "hover 12 below focused", pixels, back);
+
+    DestroyWindow(parent);
+    if (font)
+        DeleteObject(font);
+    UnregisterClassW(cls.lpszClassName, cls.hInstance);
+}
+
+static void test_ownerdata_icon_repaint(void)
+{
+    test_ownerdata_icon_repaint_cfg(TRUE);
+    test_ownerdata_icon_repaint_cfg(FALSE);
+}
+
+/* LVS_EX_INFOTIP: resting the pointer on an item asks the parent for the tip and shows it */
+static int infotip_requests, infotip_item;
+static BOOL infotip_empty; /* the parent leaves the tip empty (to set it later with LVM_SETINFOTIP) */
+
+static LRESULT WINAPI infotip_parent_proc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam)
+{
+    if (message == WM_NOTIFY && lParam && ((NMHDR *)lParam)->code == LVN_GETINFOTIPW)
+    {
+        NMLVGETINFOTIPW *tip = (NMLVGETINFOTIPW *)lParam;
+        infotip_requests++;
+        infotip_item = tip->iItem;
+        ok(tip->pszText != NULL && tip->cchTextMax > 0, "no tip buffer\n");
+        ok(tip->iSubItem == 0, "subitem %d\n", tip->iSubItem);
+        if (tip->pszText && tip->cchTextMax > 8 && !infotip_empty)
+            wsprintfW(tip->pszText, L"tip %d", tip->iItem);
+        return 0;
+    }
+    return DefWindowProcW(hwnd, message, wParam, lParam);
+}
+
+static void test_infotip(void)
+{
+    static const WCHAR *names[] = { L"first", L"second" };
+    WNDCLASSW cls = { 0 };
+    HWND parent, list, tooltip;
+    LVITEMW item = { 0 };
+    LVSETINFOTIP set = { sizeof(set) };
+    RECT rc;
+    POINT center;
+    int i;
+
+    cls.lpfnWndProc = infotip_parent_proc;
+    cls.hInstance = GetModuleHandleW(NULL);
+    cls.lpszClassName = L"ListViewInfoTipParent";
+    ok(RegisterClassW(&cls) != 0, "RegisterClassW failed, error %lu\n", GetLastError());
+    parent = CreateWindowExW(0, cls.lpszClassName, L"infotip", WS_POPUP | WS_VISIBLE, 60, 60, 300, 200,
+                             NULL, NULL, cls.hInstance, NULL);
+    ok(parent != NULL, "CreateWindowExW failed, error %lu\n", GetLastError());
+    if (!parent) return;
+    list = CreateWindowExW(0, WC_LISTVIEWW, L"", WS_CHILD | WS_VISIBLE | LVS_LIST, 0, 0, 300, 200, parent, NULL,
+                           cls.hInstance, NULL);
+    ok(list != NULL, "creating the list view failed, error %lu\n", GetLastError());
+    if (!list)
+    {
+        DestroyWindow(parent);
+        return;
+    }
+    SendMessageW(list, LVM_SETEXTENDEDLISTVIEWSTYLE, LVS_EX_INFOTIP, LVS_EX_INFOTIP);
+    item.mask = LVIF_TEXT;
+    for (i = 0; i < 2; i++)
+    {
+        item.iItem = i;
+        item.pszText = (WCHAR *)names[i];
+        SendMessageW(list, LVM_INSERTITEMW, 0, (LPARAM)&item);
+    }
+    UpdateWindow(parent);
+
+    tooltip = (HWND)SendMessageW(list, LVM_GETTOOLTIPS, 0, 0);
+    ok(tooltip != NULL, "no tooltip window\n");
+
+    SetRect(&rc, LVIR_LABEL, 0, 0, 0);
+    SendMessageW(list, LVM_GETITEMRECT, 1, (LPARAM)&rc);
+    center.x = (rc.left + rc.right) / 2;
+    center.y = (rc.top + rc.bottom) / 2;
+    {
+        LVHITTESTINFO ht = { { center.x, center.y } };
+        SendMessageW(list, LVM_HITTEST, 0, (LPARAM)&ht);
+        trace("infotip: exstyle %#lx, label %s, hit item %d flags %#x, tooltip %p window %d\n",
+              (DWORD)SendMessageW(list, LVM_GETEXTENDEDLISTVIEWSTYLE, 0, 0), wine_dbgstr_rect(&rc), ht.iItem, ht.flags,
+              tooltip, tooltip ? IsWindow(tooltip) : 0);
+    }
+    infotip_requests = 0;
+    infotip_item = -1;
+    SendMessageW(list, WM_MOUSEMOVE, 0, MAKELPARAM(center.x, center.y));
+    SendMessageW(list, WM_MOUSEHOVER, 0, MAKELPARAM(center.x, center.y));
+    ok(infotip_requests == 1, "%d infotip requests\n", infotip_requests);
+    ok(infotip_item == 1, "tip asked for item %d\n", infotip_item);
+    ok(tooltip && IsWindowVisible(tooltip), "tip not shown after the hover\n");
+
+    /* the same item again: no new request, still shown */
+    SendMessageW(list, WM_MOUSEHOVER, 0, MAKELPARAM(center.x, center.y));
+    ok(infotip_requests == 1, "%d infotip requests after a second hover\n", infotip_requests);
+
+    /* the pointer leaves the item */
+    SendMessageW(list, WM_MOUSEMOVE, 0, MAKELPARAM(center.x, 190));
+    ok(!(tooltip && IsWindowVisible(tooltip)), "tip still shown off the item\n");
+    SendMessageW(list, WM_MOUSELEAVE, 0, 0);
+    ok(!(tooltip && IsWindowVisible(tooltip)), "tip still shown after the leave\n");
+
+    /* the application sets item 0's tip itself: it is used at the next hover of that item, with no request */
+    set.iItem = 0;
+    set.pszText = (WCHAR *)L"set by the app";
+    ok(SendMessageW(list, LVM_SETINFOTIP, 0, (LPARAM)&set) == TRUE, "LVM_SETINFOTIP failed\n");
+    ok(!(tooltip && IsWindowVisible(tooltip)), "tip shown by LVM_SETINFOTIP before a hover\n");
+    SetRect(&rc, LVIR_LABEL, 0, 0, 0);
+    SendMessageW(list, LVM_GETITEMRECT, 0, (LPARAM)&rc);
+    center.x = (rc.left + rc.right) / 2;
+    center.y = (rc.top + rc.bottom) / 2;
+    infotip_requests = 0;
+    SendMessageW(list, WM_MOUSEMOVE, 0, MAKELPARAM(center.x, center.y));
+    SendMessageW(list, WM_MOUSEHOVER, 0, MAKELPARAM(center.x, center.y));
+    ok(infotip_requests == 0, "%d infotip requests for the item with a set tip\n", infotip_requests);
+    ok(tooltip && IsWindowVisible(tooltip), "set tip not shown at the hover\n");
+    {
+        WCHAR shown[64] = { 0 };
+        TTTOOLINFOW cur = { TTTOOLINFOW_V2_SIZE };
+        cur.lpszText = shown;
+        if (SendMessageW(tooltip, TTM_GETCURRENTTOOL, 0, (LPARAM)&cur))
+        {
+            cur.hwnd = list;
+            SendMessageW(tooltip, TTM_GETTEXTW, ARRAY_SIZE(shown), (LPARAM)&cur);
+            ok(!lstrcmpW(shown, L"set by the app"), "set tip shows %s\n", wine_dbgstr_w(shown));
+        }
+    }
+
+    /* used once: the next hover of the item asks the parent again */
+    SendMessageW(list, WM_MOUSEMOVE, 0, MAKELPARAM(center.x, 190));
+    ok(!(tooltip && IsWindowVisible(tooltip)), "set tip still shown off the item\n");
+    SendMessageW(list, WM_MOUSEMOVE, 0, MAKELPARAM(center.x, center.y));
+    SendMessageW(list, WM_MOUSEHOVER, 0, MAKELPARAM(center.x, center.y));
+    ok(infotip_requests == 1, "%d infotip requests after the set tip was used\n", infotip_requests);
+    ok(infotip_item == 0, "tip asked for item %d\n", infotip_item);
+
+    /* the parent answered the hover with no text and sets the tip late: shown at once */
+    infotip_empty = TRUE;
+    SendMessageW(list, WM_MOUSEMOVE, 0, MAKELPARAM(center.x, 190));
+    SetRect(&rc, LVIR_LABEL, 0, 0, 0);
+    SendMessageW(list, LVM_GETITEMRECT, 1, (LPARAM)&rc);
+    center.x = (rc.left + rc.right) / 2;
+    center.y = (rc.top + rc.bottom) / 2;
+    SendMessageW(list, WM_MOUSEMOVE, 0, MAKELPARAM(center.x, center.y));
+    SendMessageW(list, WM_MOUSEHOVER, 0, MAKELPARAM(center.x, center.y));
+    ok(!(tooltip && IsWindowVisible(tooltip)), "tip shown for an empty answer\n");
+    set.iItem = 1;
+    set.pszText = (WCHAR *)L"late answer";
+    ok(SendMessageW(list, LVM_SETINFOTIP, 0, (LPARAM)&set) == TRUE, "late LVM_SETINFOTIP failed\n");
+    ok(tooltip && IsWindowVisible(tooltip), "late tip not shown for the hovered item\n");
+    infotip_empty = FALSE;
+
+    set.iItem = 5;
+    ok(SendMessageW(list, LVM_SETINFOTIP, 0, (LPARAM)&set) == FALSE, "LVM_SETINFOTIP accepted a bad item\n");
+
+    DestroyWindow(parent);
+    UnregisterClassW(cls.lpszClassName, cls.hInstance);
+}
+
 START_TEST(listview)
 {
     ULONG_PTR ctx_cookie;
@@ -7926,13 +8384,17 @@ START_TEST(listview)
     test_item_count();
     test_item_position();
     test_columns();
+    test_setcolumn_subitem();
     test_LVM_GETORIGIN(FALSE);
     test_multiselect();
     test_getitemrect();
+    test_getitemrect_zero_advance();
     test_subitem_rect();
     test_sorting();
     test_ownerdata();
     test_ownerdata_multiselect();
+    test_ownerdata_icon_repaint();
+    test_infotip();
     test_norecompute();
     test_nosortheader();
     test_setredraw();
@@ -7998,9 +8460,12 @@ START_TEST(listview)
     test_create(TRUE);
     test_color();
     test_columns();
+    test_setcolumn_subitem();
     test_sorting();
     test_ownerdata();
     test_ownerdata_multiselect();
+    test_ownerdata_icon_repaint();
+    test_infotip();
     test_norecompute();
     test_nosortheader();
     test_indentation();

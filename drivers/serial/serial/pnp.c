@@ -402,6 +402,16 @@ SerialPnpStartDevice(
 		ZwClose(hKey);
 	}
 
+	/* Without a PortName from the class installer, record the name the port got as its
+	 * PortName (Device Parameters), as Windows keeps it for Win32_SerialPort and the Ports UI */
+	if (!DeviceExtension->ComPortFromRegistry &&
+	    NT_SUCCESS(IoOpenDeviceRegistryKey(DeviceExtension->Pdo, PLUGPLAY_REGKEY_DEVICE, KEY_SET_VALUE, &hKey)))
+	{
+		UNICODE_STRING PortNameValue = RTL_CONSTANT_STRING(L"PortName");
+		ZwSetValueKey(hKey, &PortNameValue, 0, REG_SZ, ComPortBuffer, ComPort.Length + sizeof(WCHAR));
+		ZwClose(hKey);
+	}
+
 	DeviceExtension->PnpState = dsStarted;
 
 	/* Activate interrupt modes */

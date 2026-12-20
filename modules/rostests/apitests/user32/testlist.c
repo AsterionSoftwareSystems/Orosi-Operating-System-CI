@@ -91,7 +91,9 @@ extern void func_LookupIconIdFromDirectoryEx(void);
 extern void func_MaximizedCaptionClick(void);
 extern void func_MenuUI(void);
 extern void func_MenuItemData(void);
+extern void func_MenuRemoveRef(void);
 extern void func_MenuBarBackground(void);
+extern void func_MessageBoxLayout(void);
 extern void func_MessageStateAnalyzer(void);
 extern void func_MinimizedPosition(void);
 extern void func_ModernUser32(void);
@@ -124,6 +126,7 @@ extern void func_SendMessageTimeoutHung(void);
 extern void func_ServiceAccountDesktop(void);
 extern void func_SetActiveWindow(void);
 extern void func_SetCursorPos(void);
+extern void func_SystemCursors(void);
 extern void func_SetFocus(void);
 extern void func_SetParent(void);
 extern void func_SetProp(void);
@@ -143,6 +146,7 @@ extern void func_ShowWindow(void);
 extern void func_SwitchToThisWindow(void);
 extern void func_SpiCaptionAlignment(void);
 extern void func_SpiFontSmoothingContrast(void);
+extern void func_HighContrastScheme(void);
 extern void func_SystemParametersInfo(void);
 extern void func_TopmostBand(void);
 extern void func_SystemMenu(void);
@@ -253,7 +257,9 @@ const struct test winetest_testlist[] =
     { "MaximizedCaptionClick", func_MaximizedCaptionClick },
     { "MenuUI", func_MenuUI },
     { "MenuItemData", func_MenuItemData },
+    { "MenuRemoveRef", func_MenuRemoveRef },
     { "MenuBarBackground", func_MenuBarBackground },
+    { "MessageBoxLayout", func_MessageBoxLayout },
     { "MessageStateAnalyzer", func_MessageStateAnalyzer },
     { "MinimizedPosition", func_MinimizedPosition },
     { "ModernUser32", func_ModernUser32 },
@@ -286,6 +292,7 @@ const struct test winetest_testlist[] =
     { "ServiceAccountDesktop", func_ServiceAccountDesktop },
     { "SetActiveWindow", func_SetActiveWindow },
     { "SetCursorPos", func_SetCursorPos },
+    { "SystemCursors", func_SystemCursors },
     { "SetFocus", func_SetFocus },
     { "SetParent", func_SetParent },
     { "SetProp", func_SetProp },
@@ -306,6 +313,7 @@ const struct test winetest_testlist[] =
     { "SystemMenu", func_SystemMenu },
     { "SpiCaptionAlignment", func_SpiCaptionAlignment },
     { "SpiFontSmoothingContrast", func_SpiFontSmoothingContrast },
+    { "HighContrastScheme", func_HighContrastScheme },
     { "SystemParametersInfo", func_SystemParametersInfo },
     { "TopmostBand", func_TopmostBand },
     { "TrackMouseEvent", func_TrackMouseEvent },

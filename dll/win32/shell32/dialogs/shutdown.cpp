@@ -102,7 +102,70 @@ struct SHUTDOWN_DLG_CTX
 {
     DWORD Options;
     DWORD Selected;
+    HBITMAP hBanner;    /* The Orosi wordmark, a 32 bit premultiplied DIB section. */
+    SIZE BannerSize;
 };
+
+/* The banner above the prompt: the wordmark variant that fits the dialog's DPI. */
+static VOID
+ShutdownLoadBanner(HWND hDlg, SHUTDOWN_DLG_CTX *Ctx)
+{
+    HWND hBanner = GetDlgItem(hDlg, IDC_SHUTDOWN_BANNER);
+    HDC hdc = GetDC(hDlg);
+    int Dpi = hdc ? GetDeviceCaps(hdc, LOGPIXELSX) : 96;
+    UINT Id = (Dpi >= 168) ? IDB_OROSI_WORDMARK_200 : (Dpi >= 120) ? IDB_OROSI_WORDMARK_150 : IDB_OROSI_WORDMARK;
+    BITMAP bm;
+    RECT rcBanner, rcClient;
+    POINT pt;
+
+    if (hdc)
+        ReleaseDC(hDlg, hdc);
+    if (!hBanner)
+        return;
+    Ctx->hBanner = (HBITMAP)LoadImageW(shell32_hInstance, MAKEINTRESOURCEW(Id), IMAGE_BITMAP, 0, 0,
+                                       LR_CREATEDIBSECTION);
+    if (!Ctx->hBanner || !GetObjectW(Ctx->hBanner, sizeof(bm), &bm))
+    {
+        ShowWindow(hBanner, SW_HIDE);
+        return;
+    }
+    Ctx->BannerSize.cx = bm.bmWidth;
+    Ctx->BannerSize.cy = bm.bmHeight;
+
+    /* Centre the picture at its natural size: the slot in the template only fixes its top. */
+    GetWindowRect(hBanner, &rcBanner);
+    pt.x = rcBanner.left;
+    pt.y = rcBanner.top;
+    ScreenToClient(hDlg, &pt);
+    GetClientRect(hDlg, &rcClient);
+    SetWindowPos(hBanner, NULL, (rcClient.right - bm.bmWidth) / 2, pt.y, bm.bmWidth, bm.bmHeight,
+                 SWP_NOZORDER | SWP_NOACTIVATE);
+}
+
+static VOID
+ShutdownDrawBanner(const DRAWITEMSTRUCT *pDraw, const SHUTDOWN_DLG_CTX *Ctx)
+{
+    HDC hdcMem;
+    HGDIOBJ hOld;
+    BLENDFUNCTION bf = {AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};
+
+    /* The dialog paints its own face first (it has no transparent controls), then the wordmark blends in. */
+    FillRect(pDraw->hDC, &pDraw->rcItem, GetSysColorBrush(COLOR_3DFACE));
+    if (!Ctx || !Ctx->hBanner)
+        return;
+    hdcMem = CreateCompatibleDC(pDraw->hDC);
+    if (!hdcMem)
+        return;
+    hOld = SelectObject(hdcMem, Ctx->hBanner);
+    GdiAlphaBlend(pDraw->hDC, pDraw->rcItem.left, pDraw->rcItem.top,
+                  min(Ctx->BannerSize.cx, pDraw->rcItem.right - pDraw->rcItem.left),
+                  min(Ctx->BannerSize.cy, pDraw->rcItem.bottom - pDraw->rcItem.top),
+                  hdcMem, 0, 0,
+                  min(Ctx->BannerSize.cx, pDraw->rcItem.right - pDraw->rcItem.left),
+                  min(Ctx->BannerSize.cy, pDraw->rcItem.bottom - pDraw->rcItem.top), bf);
+    SelectObject(hdcMem, hOld);
+    DeleteDC(hdcMem);
+}
 
 static UINT
 ShutdownChoiceDescription(DWORD Code)
@@ -130,6 +193,31 @@ ShutdownShowDescription(HWND hDlg)
     if (Id != 0)
         LoadStringW(shell32_hInstance, Id, szText, _countof(szText));
     SetDlgItemTextW(hDlg, IDC_SHUTDOWN_DESC, szText);
+}
+
+static VOID
+ShutdownShowHelp(HWND hDlg)
+{
+    HWND hCombo = GetDlgItem(hDlg, IDC_SHUTDOWN_ACTION);
+    WCHAR szText[2048], szLine[320], szTitle[64];
+    int i, Count = (int)SendMessageW(hCombo, CB_GETCOUNT, 0, 0);
+
+    szText[0] = UNICODE_NULL;
+    LoadStringW(shell32_hInstance, IDS_SHUTDOWN_HELP_INTRO, szText, _countof(szText));
+    for (i = 0; i < Count; i++)
+    {
+        WCHAR szName[128] = L"";
+        UINT Id = ShutdownChoiceDescription((DWORD)SendMessageW(hCombo, CB_GETITEMDATA, i, 0));
+        WCHAR szDesc[256] = L"";
+
+        SendMessageW(hCombo, CB_GETLBTEXT, i, (LPARAM)szName);
+        if (Id != 0)
+            LoadStringW(shell32_hInstance, Id, szDesc, _countof(szDesc));
+        StringCchPrintfW(szLine, _countof(szLine), L"\n\n%s\n%s", szName, szDesc);
+        StringCchCatW(szText, _countof(szText), szLine);
+    }
+    LoadStringW(shell32_hInstance, IDS_SHUTDOWN_HELP_TITLE, szTitle, _countof(szTitle));
+    MessageBoxW(hDlg, szText, szTitle, MB_OK | MB_ICONINFORMATION);
 }
 
 static VOID
@@ -162,6 +250,7 @@ ShutdownDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
         case WM_INITDIALOG:
             Ctx = (SHUTDOWN_DLG_CTX *)lParam;
             SetWindowLongPtrW(hDlg, DWLP_USER, (LONG_PTR)Ctx);
+            ShutdownLoadBanner(hDlg, Ctx);
             hCombo = GetDlgItem(hDlg, IDC_SHUTDOWN_ACTION);
             /* Windows order: Sign out, Sleep, Hibernate, Shut down, Restart (Switch user is not offered). */
             ShutdownAddChoice(hCombo, IDS_SHUTDOWN_LOGOFF, SHELL_SHUTDOWN_LOGOFF, Ctx);
@@ -172,7 +261,28 @@ ShutdownDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
             if (SendMessageW(hCombo, CB_GETCURSEL, 0, 0) == CB_ERR)
                 SendMessageW(hCombo, CB_SETCURSEL, 0, 0);
             ShutdownShowDescription(hDlg);
+            /* The desktop posts its Alt+F4 to the tray thread, which then owns this dialog while the
+               desktop thread still has the foreground; take it so the keyboard (Esc, Enter) reaches us. */
+            SetForegroundWindow(hDlg);
             return TRUE;
+
+        case WM_DRAWITEM:
+            if (wParam == IDC_SHUTDOWN_BANNER)
+            {
+                ShutdownDrawBanner((const DRAWITEMSTRUCT *)lParam,
+                                   (const SHUTDOWN_DLG_CTX *)GetWindowLongPtrW(hDlg, DWLP_USER));
+                return TRUE;
+            }
+            break;
+
+        case WM_DESTROY:
+            Ctx = (SHUTDOWN_DLG_CTX *)GetWindowLongPtrW(hDlg, DWLP_USER);
+            if (Ctx && Ctx->hBanner)
+            {
+                DeleteObject(Ctx->hBanner);
+                Ctx->hBanner = NULL;
+            }
+            break;
 
         case WM_COMMAND:
             switch (LOWORD(wParam))
@@ -191,6 +301,9 @@ ShutdownDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
                 case IDCANCEL:
                     EndDialog(hDlg, IDCANCEL);
                     return TRUE;
+                case IDHELP:
+                    ShutdownShowHelp(hDlg);
+                    return TRUE;
                 case IDC_SHUTDOWN_ACTION:
                     if (HIWORD(wParam) == CBN_SELCHANGE)
                         ShutdownShowDescription(hDlg);
@@ -207,6 +320,7 @@ ShellShutdownWindowsDialog(HWND hWndOwner, DWORD dwExcludeOptions)
     SHUTDOWN_DLG_CTX Ctx;
 
     /* Windows 11 opens on Shut down every time and keeps no choice (win11-shutdown-dialog.md). */
+    RtlZeroMemory(&Ctx, sizeof(Ctx));
     Ctx.Options = ShellGetAllowedShutdownOptions() & ~dwExcludeOptions;
     Ctx.Selected = SHELL_SHUTDOWN_POWER_OFF;
     if (Ctx.Options == 0)

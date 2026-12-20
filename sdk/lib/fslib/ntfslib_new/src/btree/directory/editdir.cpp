@@ -596,13 +596,15 @@ BuildIndexBufferImage(
     ULONG EndLength;
     ULONG Total;
 
-    if (RecordSize < BytesPerSector ||
-        RecordSize % BytesPerSector != 0)
+    /* Windows' fixed 512-byte update sequence stride, on every sector size. */
+    UNREFERENCED_PARAMETER(BytesPerSector);
+    if (RecordSize < 512 ||
+        RecordSize % 512 != 0)
     {
         return STATUS_FILE_CORRUPT_ERROR;
     }
     UpdateSequenceCount =
-        RecordSize / BytesPerSector + 1;
+        RecordSize / 512 + 1;
 
     RtlZeroMemory(Image, RecordSize);
     RtlCopyMemory(Buffer->RecordHeader.TypeID,

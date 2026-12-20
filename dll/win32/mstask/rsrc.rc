@@ -1,1 +1,9 @@
 1 WINE_REGISTRY "mstask.rgs"
+
+/* Orosi Forma lote 5 */
+LANGUAGE 0x09, 0x01 /* en-US */
+
+271 BITMAP "res/271.bmp"
+272 BITMAP "res/272.bmp"
+275 BITMAP "res/275.bmp"
+334 BITMAP "res/334.bmp"

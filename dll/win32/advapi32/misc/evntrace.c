@@ -60,6 +60,10 @@ static TRACEHANDLE EtwpNextHandle = 0x100;
 static const GUID EtwpEventTraceGuid =
     { 0x68fdd900, 0x4a3e, 0x11d1, { 0x84, 0xf4, 0x00, 0x00, 0xf8, 0x04, 0x64, 0xe3 } };
 
+/* Modern (manifest/TraceLogging) events: the record is an EVENT_HEADER, Size exact, next record 8-aligned */
+#define ETWP_EVENT_HEADER_TYPE32    0x12
+#define ETWP_EVENT_HEADER_TYPE64    0x13
+
 static PETWP_TRACE
 EtwpFindTrace(TRACEHANDLE Handle)
 {
@@ -146,6 +150,17 @@ EtwpParseRecord(PETWP_TRACE Trace)
                 break;
             Trace->RawTime = Event->TimeStamp.QuadPart;
         }
+        else if (HeaderType == ETWP_EVENT_HEADER_TYPE32 || HeaderType == ETWP_EVENT_HEADER_TYPE64)
+        {
+            PEVENT_HEADER Event = (PEVENT_HEADER)(Trace->Buffer + Trace->Offset);
+
+            if (Trace->Offset + sizeof(EVENT_HEADER) > Trace->Used)
+                break;
+            Size = Event->Size;
+            if (Size < sizeof(EVENT_HEADER) || Trace->Offset + Size > Trace->Used)
+                break;
+            Trace->RawTime = Event->TimeStamp.QuadPart;
+        }
         else
         {
             FIXME("Unsupported trace header type %u\n", HeaderType);
@@ -205,6 +220,61 @@ EtwpDeliverRecord(PETWP_TRACE Trace)
     USHORT Version;
     ULONG ThreadId, ProcessId, KernelTime, UserTime, HeaderSize;
     LONGLONG Time;
+
+    if (Trace->HeaderType == ETWP_EVENT_HEADER_TYPE32 || Trace->HeaderType == ETWP_EVENT_HEADER_TYPE64)
+    {
+        PEVENT_HEADER Header = (PEVENT_HEADER)Trace->Record;
+
+        Time = EtwpConvertTime(Trace, Trace->RawTime);
+        Logfile->CurrentTime = Time;
+        if (Logfile->ProcessTraceMode & PROCESS_TRACE_MODE_EVENT_RECORD)
+        {
+            if (!Logfile->EventRecordCallback)
+                return;
+            RtlZeroMemory(&Record, sizeof(Record));
+            Record.EventHeader.Size = sizeof(EVENT_HEADER);
+            Record.EventHeader.HeaderType = Trace->HeaderType;
+            Record.EventHeader.Flags = Header->Flags | (Trace->HeaderType == ETWP_EVENT_HEADER_TYPE32 ?
+                                       EVENT_HEADER_FLAG_32_BIT_HEADER : EVENT_HEADER_FLAG_64_BIT_HEADER);
+            Record.EventHeader.EventProperty = Header->EventProperty;
+            Record.EventHeader.ThreadId = Header->ThreadId;
+            Record.EventHeader.ProcessId = Header->ProcessId;
+            Record.EventHeader.TimeStamp.QuadPart = Time;
+            Record.EventHeader.ProviderId = Header->ProviderId;
+            Record.EventHeader.EventDescriptor = Header->EventDescriptor;
+            Record.EventHeader.KernelTime = Header->KernelTime;
+            Record.EventHeader.UserTime = Header->UserTime;
+            Record.EventHeader.ActivityId = Header->ActivityId;
+            Record.BufferContext = Buffer->ClientContext;
+            Record.UserDataLength = (USHORT)(Trace->RecordSize - sizeof(EVENT_HEADER));
+            Record.UserData = Record.UserDataLength ? Trace->Record + sizeof(EVENT_HEADER) : NULL;
+            Record.UserContext = Logfile->Context;
+            Logfile->EventRecordCallback(&Record);
+            return;
+        }
+
+        /* A classic consumer sees the provider id with opcode, level and version as the event class */
+        RtlZeroMemory(&Event, sizeof(Event));
+        Event.Header.Size = (USHORT)Trace->RecordSize;
+        Event.Header.HeaderType = Trace->HeaderType;
+        Event.Header.MarkerFlags = (UCHAR)((TRACE_HEADER_FLAG | TRACE_HEADER_EVENT_TRACE) >> 24);
+        Event.Header.Class.Type = Header->EventDescriptor.Opcode;
+        Event.Header.Class.Level = Header->EventDescriptor.Level;
+        Event.Header.Class.Version = Header->EventDescriptor.Version;
+        Event.Header.ThreadId = Header->ThreadId;
+        Event.Header.ProcessId = Header->ProcessId;
+        Event.Header.TimeStamp.QuadPart = Time;
+        Event.Header.Guid = Header->ProviderId;
+        Event.Header.KernelTime = Header->KernelTime;
+        Event.Header.UserTime = Header->UserTime;
+        Event.MofLength = Trace->RecordSize - sizeof(EVENT_HEADER);
+        Event.MofData = Event.MofLength ? Trace->Record + sizeof(EVENT_HEADER) : NULL;
+        Event.BufferContext = Buffer->ClientContext;
+        Logfile->CurrentEvent = Event;
+        if (Logfile->EventCallback)
+            Logfile->EventCallback(&Event);
+        return;
+    }
 
     if (Trace->HeaderType == TRACE_HEADER_TYPE_SYSTEM32 || Trace->HeaderType == TRACE_HEADER_TYPE_SYSTEM64)
     {
@@ -487,40 +557,87 @@ OpenTraceW(IN PEVENT_TRACE_LOGFILEW Logfile)
 }
 
 static ULONG
-EtwpProcessRealTime(PETWP_TRACE Trace)
+EtwpProcessRealTime(PETWP_TRACE Trace, LONGLONG Start, LONGLONG End)
 {
+    PEVENT_TRACE_LOGFILEW Logfile = Trace->Logfile;
     PEVENT_TRACE_PROPERTIES Properties;
-    ULONG Size, Error;
-    BOOL Seen = FALSE;
+    PWMI_BUFFER_HEADER Header;
+    ETW_REALTIME_RECEIVE Request;
+    LARGE_INTEGER Counter;
+    FILETIME Now;
+    ULONG Size, Error, Returned;
+    NTSTATUS Status;
 
     Size = sizeof(*Properties) + 2 * 1024 * sizeof(WCHAR);
     Properties = HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, Size);
     if (!Properties)
         return ERROR_NOT_ENOUGH_MEMORY;
+    Properties->Wnode.BufferSize = Size;
+    Properties->LoggerNameOffset = sizeof(*Properties);
+    Properties->LogFileNameOffset = sizeof(*Properties) + 1024 * sizeof(WCHAR);
+    Error = ControlTraceW(0, Trace->LoggerName, Properties, EVENT_TRACE_CONTROL_QUERY);
+    if (Error == ERROR_SUCCESS && !(Properties->LogFileMode & EVENT_TRACE_REAL_TIME_MODE))
+        Error = ERROR_INVALID_PARAMETER;
+    if (Error != ERROR_SUCCESS)
+    {
+        HeapFree(GetProcessHeap(), 0, Properties);
+        return Error;
+    }
+
+    Request.LoggerId = (USHORT)Properties->Wnode.HistoricalContext;
+    Request.Timeout = 250;
+    Trace->BufferSize = Properties->BufferSize << 10;
+    Trace->ClockType = Properties->Wnode.ClientContext;
+    HeapFree(GetProcessHeap(), 0, Properties);
+
+    /* Live timestamps are the session clock: anchor it to the current system time */
+    QueryPerformanceCounter(&Counter);
+    QueryPerformanceFrequency((PLARGE_INTEGER)&Trace->Frequency);
+    GetSystemTimeAsFileTime(&Now);
+    Trace->BaseRaw = Counter.QuadPart;
+    Trace->BaseTime = ((LONGLONG)Now.dwHighDateTime << 32) | Now.dwLowDateTime;
+    if (Trace->ClockType == EVENT_TRACE_CLOCK_CPUCYCLE)
+        Trace->ClockType = EVENT_TRACE_CLOCK_SYSTEMTIME; /* no cycle anchor: deliver raw */
+    Logfile->BufferSize = Trace->BufferSize;
+
+    Trace->Buffer = HeapAlloc(GetProcessHeap(), 0, Trace->BufferSize);
+    if (!Trace->Buffer)
+        return ERROR_NOT_ENOUGH_MEMORY;
 
     for (;;)
     {
-        RtlZeroMemory(Properties, Size);
-        Properties->Wnode.BufferSize = Size;
-        Properties->LoggerNameOffset = sizeof(*Properties);
-        Properties->LogFileNameOffset = sizeof(*Properties) + 1024 * sizeof(WCHAR);
-        Error = ControlTraceW(0, Trace->LoggerName, Properties, EVENT_TRACE_CONTROL_QUERY);
-        if (Error != ERROR_SUCCESS)
-            break;
-        Seen = TRUE;
         if (Trace->Closing)
-        {
-            Error = ERROR_SUCCESS;
-            break;
-        }
-        /* FIXME: the kernel has no real-time consumer delivery; wait for the session to stop without events */
-        Sleep(100);
-    }
+            return ERROR_SUCCESS;
 
-    HeapFree(GetProcessHeap(), 0, Properties);
-    if (Error == ERROR_WMI_INSTANCE_NOT_FOUND && Seen)
-        Error = ERROR_SUCCESS;
-    return Error;
+        Status = NtTraceControl(EtwRealtimeReceiveCode, &Request, sizeof(Request),
+                                Trace->Buffer, Trace->BufferSize, &Returned);
+        if (Status == STATUS_TIMEOUT)
+            continue;
+        if (Status == STATUS_WMI_INSTANCE_NOT_FOUND)
+            return ERROR_SUCCESS; /* the session stopped */
+        if (!NT_SUCCESS(Status))
+            return RtlNtStatusToDosError(Status);
+
+        Header = (PWMI_BUFFER_HEADER)Trace->Buffer;
+        if (Returned != Trace->BufferSize ||
+            Header->SavedOffset < sizeof(WMI_BUFFER_HEADER) || Header->SavedOffset > Trace->BufferSize)
+        {
+            continue;
+        }
+        Trace->Used = Header->SavedOffset;
+        Trace->Offset = sizeof(WMI_BUFFER_HEADER);
+        while (EtwpParseRecord(Trace))
+        {
+            LONGLONG Time = EtwpConvertTime(Trace, Trace->RawTime);
+            if (Time >= Start && Time <= End)
+                EtwpDeliverRecord(Trace);
+            Trace->Pending = FALSE;
+        }
+        Logfile->BuffersRead++;
+        Logfile->Filled = Trace->Used;
+        if (Logfile->BufferCallback && !Logfile->BufferCallback(Logfile))
+            return ERROR_SUCCESS;
+    }
 }
 
 ULONG
@@ -605,7 +722,7 @@ ProcessTrace(IN PTRACEHANDLE HandleArray,
     for (i = 0; i < HandleCount && Error == ERROR_SUCCESS; i++)
     {
         if (Traces[i]->RealTime)
-            Error = EtwpProcessRealTime(Traces[i]);
+            Error = EtwpProcessRealTime(Traces[i], Start, End);
     }
 
     RtlAcquireSRWLockExclusive(&EtwpTraceLock);

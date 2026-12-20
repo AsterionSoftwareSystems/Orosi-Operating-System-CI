@@ -1,0 +1,27 @@
+/*
+ * PROJECT:     Orosi Credential Providers
+ * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
+ * PURPOSE:     English (United States) resource file
+ * COPYRIGHT:   Copyright 2026 Leeway Open Software
+ */
+
+LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US
+
+STRINGTABLE
+BEGIN
+    IDS_FRIENDLY_OTHER_USER     "Other user"
+    IDS_FRIENDLY_NAME           "Friendly name"
+    IDS_USERNAME                "User name"
+    IDS_PASSWORD                "Password"
+    IDS_NEW_PASSWORD            "New password"
+    IDS_CONFIRM_PASSWORD        "Confirm password"
+    IDS_SUBMIT                  "Submit"
+    IDS_PROVIDER_LABEL          "Password"
+    IDS_BAD_USER_OR_PASSWORD    "The user name or password is incorrect. Try again."
+    IDS_BAD_PASSWORD            "The password is incorrect. Try again."
+    IDS_PASSWORD_EXPIRED        "Your password has expired and must be changed."
+    IDS_PASSWORD_MISMATCH       "The passwords you entered did not match."
+    IDS_PASSWORD_CHANGED        "Your password has been changed."
+    IDS_PASSWORD_RESTRICTION    "The new password does not meet the length, complexity, or history requirements. Try another."
+    IDS_PASSWORD_CHANGE_FAILED  "The password could not be changed. Try again."
+END

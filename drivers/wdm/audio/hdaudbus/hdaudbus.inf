@@ -81,9 +81,9 @@ hdaudbus.sys=SignatureAttributes.DRM
 DRMLevel=1300
 
 [Strings]
-DiskId1 = "ReactOS UAA Bus Driver for High Definition Audio. Installation Disk #1"
+DiskId1 = "UAA Bus Driver for High Definition Audio. Installation Disk #1"
 HDAudio.DeviceDesc = "High Definition Audio Controller"
-HDAudBus.SVCDESC = "ReactOS UAA Bus Driver for High Definition Audio"
+HDAudBus.SVCDESC = "UAA Bus Driver for High Definition Audio"
 AUDIOFG = "Audio Device on High Definition Audio Bus"
 MODEMFG = "Modem Device on High Definition Audio Bus"
 UNKNOWNFG = "Unknown Device on High Definition Audio Bus"
@@ -125,9 +125,9 @@ UNKNOWNFG = "HDA 总线上的未知设备"
 HDAudioBUS = "内部 HDA 总线"
 
 [Strings.0a]
-DiskId1 = "Driver Bus UAA de ReactOS para Audio de Alta Fidelidad. Disco de instalación 1"
+DiskId1 = "Driver Bus UAA para Audio de Alta Fidelidad. Disco de instalación 1"
 HDAudio.DeviceDesc = "Controlador de Audio de Alta Fidelidad"
-HDAudBus.SVCDESC = "Driver Bus UAA de ReactOS para Audio de Alta Fidelidad"
+HDAudBus.SVCDESC = "Driver Bus UAA para Audio de Alta Fidelidad"
 AUDIOFG = "Dispositivo de Audio en el Bus de Audio de Alta Fidelidad"
 MODEMFG = "Dispositivo Modem en el Bus de Audio de Alta Fidelidad"
 UNKNOWNFG = "Dispositivo desconocido en el Bus de Audio de Alta Fidelidad"

@@ -28,6 +28,8 @@
 #include <reactos/version.rc>
 
 IDI_ICON1 ICON "res/terminal.ico"
+/* Windows contract name (Orosi Forma cmd.exe-deberia, owner-listed file). */
+IDI_APPICON ICON "res/terminal_contract.ico"
 
 #pragma code_page(65001)
 
@@ -436,5 +438,6 @@ Enter HELP <command> for further information on any of the above commands.\n"
   WCMD_ENDOFFILE, "End of file"
   WCMD_NUMCOPIED, "%t%1!u! file(s) copied\n"
   WCMD_NOCOPYTOSELF, "File cannot be copied onto itself.\n"
+  WCMD_DIRFILENOTFOUND, "File Not Found\n"
 }
 #endif

@@ -88,8 +88,12 @@ TestRoundTrip(
     ok(CredReadW(TEST_TARGET, Type, 0, &out), "CredReadW(type %lu) failed, error %lu\n", Type, GetLastError());
     if (out)
     {
-        ok(out->CredentialBlobSize == sizeof(Secret) && out->CredentialBlob != NULL &&
-           memcmp(out->CredentialBlob, Secret, sizeof(Secret)) == 0, "secret did not round-trip\n");
+        if (Type == CRED_TYPE_DOMAIN_PASSWORD)
+            ok(out->CredentialBlobSize == 0 && out->CredentialBlob == NULL,
+               "domain password secret was returned to the caller\n");
+        else
+            ok(out->CredentialBlobSize == sizeof(Secret) && out->CredentialBlob != NULL &&
+               memcmp(out->CredentialBlob, Secret, sizeof(Secret)) == 0, "secret did not round-trip\n");
         ok(out->Type == Type, "type not preserved: %lu\n", out->Type);
         ok(out->UserName != NULL && wcscmp(out->UserName, L"tester") == 0, "user name not preserved\n");
         ok(out->Persist == CRED_PERSIST_LOCAL_MACHINE, "persist not preserved: %lu\n", out->Persist);
@@ -226,14 +230,131 @@ TestLegacyBlob(void)
     CredDeleteW(target, CRED_TYPE_GENERIC, 0);
 }
 
+static void
+TestCertificate(
+    _In_ DWORD Type)
+{
+    CERT_CREDENTIAL_INFO info;
+    CREDENTIALW cred, generic;
+    PCREDENTIALW out = NULL;
+    PCREDENTIALW *list = NULL;
+    LPWSTR marshaled = NULL;
+    DWORD count = 0, i;
+    BOOL found = FALSE;
+
+    ZeroMemory(&info, sizeof(info));
+    info.cbSize = sizeof(info);
+    for (i = 0; i < sizeof(info.rgbHashOfCert); i++)
+        info.rgbHashOfCert[i] = (BYTE)(0x40 + i);
+    if (!CredMarshalCredentialW(CertCredential, &info, &marshaled))
+    {
+        skip("CredMarshalCredentialW failed, error %lu\n", GetLastError());
+        return;
+    }
+
+    ZeroMemory(&cred, sizeof(cred));
+    cred.Type = Type;
+    cred.TargetName = (LPWSTR)TEST_TARGET;
+    cred.UserName = (LPWSTR)L"tester";
+    cred.Persist = CRED_PERSIST_LOCAL_MACHINE;
+    SetLastError(0xdeadbeef);
+    ok(!CredWriteW(&cred, 0), "type %lu: a plain user name was accepted\n", Type);
+    ok(GetLastError() == ERROR_BAD_USERNAME, "type %lu: expected ERROR_BAD_USERNAME, got %lu\n", Type, GetLastError());
+
+    ZeroMemory(&generic, sizeof(generic));
+    generic.Type = CRED_TYPE_GENERIC;
+    generic.TargetName = (LPWSTR)TEST_TARGET;
+    generic.CredentialBlobSize = sizeof(Secret);
+    generic.CredentialBlob = (BYTE *)Secret;
+    generic.Persist = CRED_PERSIST_LOCAL_MACHINE;
+    ok(CredWriteW(&generic, 0), "type %lu: generic write failed, error %lu\n", Type, GetLastError());
+
+    cred.UserName = marshaled;
+    ok(CredWriteW(&cred, 0), "type %lu: CredWriteW failed, error %lu\n", Type, GetLastError());
+
+    ok(CredReadW(TEST_TARGET, Type, 0, &out), "type %lu: CredReadW failed, error %lu\n", Type, GetLastError());
+    if (out)
+    {
+        ok(out->Type == Type, "type not preserved: %lu\n", out->Type);
+        ok(out->UserName != NULL && wcscmp(out->UserName, marshaled) == 0, "type %lu: marshaled user name not preserved\n", Type);
+        ok(out->CredentialBlobSize == 0, "type %lu: unexpected blob size %lu\n", Type, out->CredentialBlobSize);
+        CredFree(out);
+        out = NULL;
+    }
+
+    ok(CredReadW(TEST_TARGET, CRED_TYPE_GENERIC, 0, &out), "type %lu: the generic credential of the same target was lost\n", Type);
+    if (out)
+    {
+        ok(out->Type == CRED_TYPE_GENERIC, "type %lu: generic read returned type %lu\n", Type, out->Type);
+        CredFree(out);
+        out = NULL;
+    }
+
+    if (CredEnumerateW(TEST_TARGET, 0, &count, &list))
+    {
+        for (i = 0; i < count; i++)
+            if (list[i]->Type == Type && wcscmp(list[i]->TargetName, TEST_TARGET) == 0)
+                found = TRUE;
+        CredFree(list);
+    }
+    ok(found, "type %lu: CredEnumerateW did not return the certificate credential\n", Type);
+
+    ok(CredDeleteW(TEST_TARGET, Type, 0), "type %lu: CredDeleteW failed, error %lu\n", Type, GetLastError());
+    SetLastError(0xdeadbeef);
+    ok(!CredReadW(TEST_TARGET, Type, 0, &out), "type %lu: CredReadW after delete should fail\n", Type);
+    ok(GetLastError() == ERROR_NOT_FOUND, "type %lu: expected ERROR_NOT_FOUND after delete, got %lu\n", Type, GetLastError());
+    if (out) CredFree(out);
+
+    CredDeleteW(TEST_TARGET, CRED_TYPE_GENERIC, 0);
+    CredFree(marshaled);
+}
+
+static void
+TestEnterpriseBareUser(void)
+{
+    CREDENTIALW cred;
+    PCREDENTIALW out = NULL;
+
+    ZeroMemory(&cred, sizeof(cred));
+    cred.Type = CRED_TYPE_DOMAIN_PASSWORD;
+    cred.TargetName = (LPWSTR)TEST_TARGET;
+    cred.CredentialBlobSize = sizeof(Secret);
+    cred.CredentialBlob = (BYTE *)Secret;
+    cred.Persist = CRED_PERSIST_ENTERPRISE;
+
+    SetLastError(0xdeadbeef);
+    ok(!CredWriteW(&cred, 0), "an enterprise domain password with no user name was accepted\n");
+    ok(GetLastError() == ERROR_BAD_USERNAME, "expected ERROR_BAD_USERNAME, got %lu\n", GetLastError());
+
+    cred.UserName = (LPWSTR)L"u2";
+    SetLastError(0xdeadbeef);
+    ok(CredWriteW(&cred, 0), "an enterprise domain password with a bare user name failed, error %lu\n", GetLastError());
+    ok(GetLastError() == ERROR_SUCCESS, "last error not reset on success: %lu\n", GetLastError());
+    ok(CredReadW(TEST_TARGET, CRED_TYPE_DOMAIN_PASSWORD, 0, &out), "CredReadW failed, error %lu\n", GetLastError());
+    if (out)
+    {
+        ok(out->UserName != NULL && wcscmp(out->UserName, L"u2") == 0, "bare user name not preserved\n");
+        ok(out->Persist == CRED_PERSIST_ENTERPRISE, "persist not preserved: %lu\n", out->Persist);
+        CredFree(out);
+    }
+    CredDeleteW(TEST_TARGET, CRED_TYPE_DOMAIN_PASSWORD, 0);
+}
+
 START_TEST(CredManager)
 {
     /* Best-effort cleanup of a leftover from a previous aborted run. */
     CredDeleteW(TEST_TARGET, CRED_TYPE_GENERIC, 0);
     CredDeleteW(TEST_TARGET, CRED_TYPE_DOMAIN_PASSWORD, 0);
+    CredDeleteW(TEST_TARGET, CRED_TYPE_DOMAIN_CERTIFICATE, 0);
+    CredDeleteW(TEST_TARGET, CRED_TYPE_GENERIC_CERTIFICATE, 0);
 
     if (TestRoundTrip(CRED_TYPE_GENERIC))
+    {
         TestRoundTrip(CRED_TYPE_DOMAIN_PASSWORD);
+        TestCertificate(CRED_TYPE_DOMAIN_CERTIFICATE);
+        TestCertificate(CRED_TYPE_GENERIC_CERTIFICATE);
+        TestEnterpriseBareUser();
+    }
 
     TestWrongType();
     TestSizeCap();

@@ -3000,6 +3000,7 @@ void editor_set_cursor( ME_TextEditor *editor, int x, int y )
         cursor_hand = LoadCursorW( NULL, MAKEINTRESOURCEW( IDC_HAND ) );
         cursor_ibeam = LoadCursorW( NULL, MAKEINTRESOURCEW( IDC_IBEAM ) );
         cursor_reverse = LoadCursorW( dll_instance, MAKEINTRESOURCEW( OCR_REVERSE ) );
+        if (!cursor_reverse) cursor_reverse = cursor_arrow; /* module carries no reverse arrow */
     }
 
     cursor = cursor_ibeam;
@@ -3454,7 +3455,12 @@ LRESULT editor_handle_message( ME_TextEditor *editor, UINT msg, WPARAM wParam,
   UNSUPPORTED_MSG(EM_DISPLAYBAND)
   UNSUPPORTED_MSG(EM_FINDWORDBREAK)
   UNSUPPORTED_MSG(EM_FMTLINES)
+#ifdef __REACTOS__
+  case EM_FORMATRANGE:
+    return editor_format_range( editor, wParam, (FORMATRANGE *)lParam );
+#else
   UNSUPPORTED_MSG(EM_FORMATRANGE)
+#endif
 #ifndef __REACTOS__
   UNSUPPORTED_MSG(EM_GETBIDIOPTIONS)
 #endif

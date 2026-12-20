@@ -10,15 +10,19 @@
 
 /* Add handlers here for commands */
 HandlerProc DirtyMain;
+HandlerProc FileMain;
 HandlerProc FsInfoMain;
 HandlerProc HardLinkMain;
+HandlerProc ReparsePointMain;
 HandlerProc VolumeMain;
 static HandlerItem HandlersList[] =
 {
     /* Proc, name, help */
     { DirtyMain, _T("dirty"), _T("Manipulates the dirty bit") },
+    { FileMain, _T("file"), _T("File specific commands") },
     { FsInfoMain, _T("fsinfo"), _T("Gathers informations about file systems") },
     { HardLinkMain, _T("hardlink"), _T("Handles hard links") },
+    { ReparsePointMain, _T("reparsepoint"), _T("Handles reparse points") },
     { VolumeMain, _T("volume"), _T("Manages volumes") },
 };
 

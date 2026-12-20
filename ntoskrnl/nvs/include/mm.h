@@ -667,6 +667,10 @@ NTSTATUS MiMapViewEx(_Inout_ PMI_ADDRESS_SPACE Space, _Inout_ PMI_SEGMENT Segmen
                      _In_ ULONG64 SectionOffset, _Inout_ PULONG64 ViewSize, _In_ ULONG Protection,
                      _In_ ULONG AllocationType, _In_ ULONG64 HighestAddress, _In_ ULONG MaximumProtection,
                      _In_ BOOLEAN Inherit);
+NTSTATUS MiMapViewExRange(_Inout_ PMI_ADDRESS_SPACE Space, _Inout_ PMI_SEGMENT Segment, _Inout_ PULONG64 BaseAddress,
+                          _In_ ULONG64 SectionOffset, _Inout_ PULONG64 ViewSize, _In_ ULONG Protection,
+                          _In_ ULONG AllocationType, _In_ ULONG64 HighestAddress, _In_ ULONG64 LowestAddress,
+                          _In_ ULONG MaximumProtection, _In_ BOOLEAN Inherit);
 NTSTATUS MiUnmapView(_Inout_ PMI_ADDRESS_SPACE Space, _In_ ULONG64 BaseAddress);
 NTSTATUS MiUnmapViewEx(_Inout_ PMI_ADDRESS_SPACE Space, _In_ ULONG64 BaseAddress, _In_ BOOLEAN PreservePlaceholder);
 NTSTATUS MiMapCacheView(_Inout_ PMI_SEGMENT Segment, _Inout_ PULONG64 BaseAddress,

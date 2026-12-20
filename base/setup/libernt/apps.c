@@ -1123,16 +1123,25 @@ PackageStage(
     /* the staging root is created protected; a leftover of an earlier attempt is removed */
     if (!GetWindowsDirectoryW(Path, ARRAYSIZE(Path)) || FAILED(StringCchCatW(Path, ARRAYSIZE(Path), L"\\SetupPackages")) ||
         !PackageCreateProtectedDirectory(Path))
+    {
+        PackageLog(Name, L"the staging root cannot be created, error", GetLastError());
         return FALSE;
+    }
     PackageRemoveTree(Staging);
     if (!PackageCreateProtectedDirectory(Staging))
+    {
+        PackageLog(Name, L"the staging directory cannot be created, error", GetLastError());
         return FALSE;
+    }
 
     if (FAILED(StringCchPrintfW(Path, ARRAYSIZE(Path), L"%s\\files.lst", Directory)))
         return FALSE;
     hFile = CreateFileW(Path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
     if (hFile == INVALID_HANDLE_VALUE)
+    {
+        PackageLog(Name, L"files.lst cannot be opened, error", GetLastError());
         return FALSE;
+    }
     Size = GetFileSize(hFile, NULL);
     if (Size != INVALID_FILE_SIZE && Size <= PACKAGE_LIST_MAX)
     {
@@ -1145,7 +1154,10 @@ PackageStage(
     }
     CloseHandle(hFile);
     if (!Raw)
+    {
+        PackageLog(Name, L"files.lst cannot be read, size", Size);
         return FALSE;
+    }
 
     if (!PackageSha256(Raw, Size, Actual) || _wcsicmp(Actual, ListHash) != 0)
     {
@@ -1182,7 +1194,7 @@ PackageStage(
             !CopyFileW(Path, Copy, TRUE) ||
             !FileHashMatches(Copy, Hash))
         {
-            PackageLog(Name, L"a package file is missing or its copy does not match its hash", 0);
+            PackageLog(Name, L"a package file is missing or its copy does not match its hash, last error", GetLastError());
             Ok = FALSE;
             break;
         }

@@ -106,7 +106,7 @@ int main()
     fs::path dir = fs::temp_directory_path(ec) / "vcrt140test";
     fs::remove_all(dir, ec);
     check(fs::create_directories(dir), "create_directories");
-    { std::ofstream f(dir / "a.txt"); f << "hello\n"; }
+    { std::ofstream f(dir / "a.txt", std::ios::binary); f << "hello\n"; }
     check(fs::exists(dir / "a.txt") && fs::file_size(dir / "a.txt") == 6, "ofstream + file_size");
     fs::copy_file(dir / "a.txt", dir / "b.txt");
     fs::rename(dir / "b.txt", dir / "c.txt");

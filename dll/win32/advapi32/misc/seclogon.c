@@ -7,7 +7,8 @@
 
 #include <advapi32.h>
 
-/* A 32-bit caller talks to the 64-bit service: the handle fields must not change size with the caller */
+/* A 32-bit caller talks to the 64-bit service: the handle fields must not change size with the caller.
+ * Handles widen with sign extension, so INVALID_HANDLE_VALUE arrives as INVALID_HANDLE_VALUE. */
 C_ASSERT(sizeof(((SECL_REQUEST *)0)->hToken) == 8);
 C_ASSERT(sizeof(((SECL_RESPONSE *)0)->hProcess) == 8);
 
@@ -222,9 +223,9 @@ CreateProcessWithTokenW(
     if (lpStartupInfo->dwFlags & STARTF_USESTDHANDLES)
     {
         Request.dwStartupFlags = STARTF_USESTDHANDLES;
-        Request.hStdInput = (ULONG64)(ULONG_PTR)lpStartupInfo->hStdInput;
-        Request.hStdOutput = (ULONG64)(ULONG_PTR)lpStartupInfo->hStdOutput;
-        Request.hStdError = (ULONG64)(ULONG_PTR)lpStartupInfo->hStdError;
+        Request.hStdInput = (ULONG64)(LONG64)(LONG_PTR)lpStartupInfo->hStdInput;
+        Request.hStdOutput = (ULONG64)(LONG64)(LONG_PTR)lpStartupInfo->hStdOutput;
+        Request.hStdError = (ULONG64)(LONG64)(LONG_PTR)lpStartupInfo->hStdError;
     }
 
     Request.ApplicationName = (LPWSTR)lpApplicationName;
@@ -235,7 +236,7 @@ CreateProcessWithTokenW(
     Request.dwLogonFlags = dwLogonFlags;
     Request.dwCreationFlags = dwCreationFlags;
     Request.dwProcessId = GetCurrentProcessId();
-    Request.hToken = (ULONG64)(ULONG_PTR)hToken;
+    Request.hToken = (ULONG64)(LONG64)(LONG_PTR)hToken;
 
     hBinding = SeclBind();
     if (hBinding == NULL)

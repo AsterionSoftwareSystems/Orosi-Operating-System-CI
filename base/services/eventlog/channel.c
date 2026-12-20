@@ -211,15 +211,16 @@ EvtMigrateLogFile(PCWSTR Name, PCWSTR Legacy, PCWSTR EvtxPath)
     PCWSTR Base;
     ULONG Copied;
 
+    /* Paths too long to stage: stay on Legacy when it has records to keep */
     if (FAILED(StringCchPrintfW(Kept, ARRAYSIZE(Kept), L"%s.migrated", Legacy)))
-        return TRUE;
+        return GetFileAttributesW(Legacy) == INVALID_FILE_ATTRIBUTES;
     Base = wcsrchr(EvtxPath, L'\\');
     if (!Base || FAILED(StringCchCopyNW(Staging, ARRAYSIZE(Staging), EvtxPath, Base - EvtxPath)) ||
         FAILED(StringCchCatW(Staging, ARRAYSIZE(Staging), L"\\Migration")))
-        return TRUE;
+        return GetFileAttributesW(Legacy) == INVALID_FILE_ATTRIBUTES;
     CreateDirectoryW(Staging, NULL);
     if (FAILED(StringCchCatW(Staging, ARRAYSIZE(Staging), Base)))
-        return TRUE;
+        return GetFileAttributesW(Legacy) == INVALID_FILE_ATTRIBUTES;
 
     if (GetFileAttributesW(Staging) != INVALID_FILE_ATTRIBUTES)
         DeleteFileW(Staging);                       /* an interrupted copy: redo it */

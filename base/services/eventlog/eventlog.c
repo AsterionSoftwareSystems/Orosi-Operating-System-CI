@@ -338,7 +338,8 @@ LoadLogFile(HKEY hKey, PWSTR LogName)
 {
     DWORD MaxValueLen, ValueLen, Type, ExpandedLen;
     PWSTR Buf = NULL, Expanded = NULL, Migrated;
-    WCHAR Value[MAX_PATH], Target[MAX_PATH];
+    WCHAR Value[MAX_PATH], Target[MAX_PATH], OldDir[MAX_PATH];
+    DWORD OldLen;
     SIZE_T Length;
     LONG Result;
     PLOGFILE pLogf = NULL;
@@ -421,23 +422,30 @@ LoadLogFile(HKEY hKey, PWSTR LogName)
 
     ExpandEnvironmentStringsW(Buf, Expanded, ExpandedLen);
 
-    /* A log still on a classic .evt file moves to winevt\Logs\<log>.evtx, as on Win11 */
+    /* A log still on a classic .evt file in System32\Config moves to winevt\Logs\<log>.evtx,
+     * as on Win11. A File an administrator placed anywhere else stays where it is. */
     Length = wcslen(Expanded);
     if (Length > 4 && !_wcsicmp(Expanded + Length - 4, L".evt") && _wcsicmp(LogName, L"Security") &&
+        (OldLen = ExpandEnvironmentStringsW(CLASSIC_LOG_OLD, OldDir, ARRAYSIZE(OldDir))) - 1 < ARRAYSIZE(OldDir) &&
+        !_wcsnicmp(Expanded, OldDir, OldLen - 1) && !wcschr(Expanded + OldLen - 1, L'\\') &&
         SUCCEEDED(StringCchPrintfW(Value, ARRAYSIZE(Value), L"%s%s.evtx", CLASSIC_LOG_DIR, LogName)) &&
         ExpandEnvironmentStringsW(Value, Target, ARRAYSIZE(Target)) - 1 < ARRAYSIZE(Target) &&
-        EvtMigrateLogFile(LogName, Expanded, Target))
+        (Migrated = HeapAlloc(GetProcessHeap(), 0, (wcslen(Target) + 1) * sizeof(WCHAR))) != NULL)
     {
-        Result = RegSetValueExW(hKey, L"File", 0, REG_EXPAND_SZ, (LPBYTE)Value,
-                                (wcslen(Value) + 1) * sizeof(WCHAR));
-        if (Result != ERROR_SUCCESS)
-            DPRINT1("Log %S: cannot record its new file %S (%lu)\n", LogName, Value, Result);
-        Migrated = HeapAlloc(GetProcessHeap(), 0, (wcslen(Target) + 1) * sizeof(WCHAR));
-        if (Migrated)
+        /* The buffer comes first: once the move is done, the log must open the new file */
+        if (EvtMigrateLogFile(LogName, Expanded, Target))
         {
+            Result = RegSetValueExW(hKey, L"File", 0, REG_EXPAND_SZ, (LPBYTE)Value,
+                                    (wcslen(Value) + 1) * sizeof(WCHAR));
+            if (Result != ERROR_SUCCESS)
+                DPRINT1("Log %S: cannot record its new file %S (%lu)\n", LogName, Value, Result);
             StringCchCopyW(Migrated, wcslen(Target) + 1, Target);
             HeapFree(GetProcessHeap(), 0, Expanded);
             Expanded = Migrated;
+        }
+        else
+        {
+            HeapFree(GetProcessHeap(), 0, Migrated);
         }
     }
 
@@ -460,7 +468,7 @@ LoadLogFile(HKEY hKey, PWSTR LogName)
                               &ValueLen);
     if ((Result != ERROR_SUCCESS) || (Type != REG_DWORD))
     {
-        ulMaxSize = 512 * 1024; /* 512 kBytes */
+        ulMaxSize = 20 * 1024 * 1024; /* 20 MB, the Win11 default for a classic log */
 
         Result = RegSetValueExW(hKey,
                                 L"MaxSize",

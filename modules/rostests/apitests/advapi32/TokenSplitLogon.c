@@ -56,6 +56,7 @@ AddToAdministrators(VOID)
         goto done;
 
     /* The member is named with its domain: the local machine */
+    DomainSize = ARRAYSIZE(Domain); /* LookupAccountSidW shrank it to the length of "BUILTIN" */
     if (!LookupAccountNameW(NULL, TEST_USER, SidBuffer, &SidSize, Domain, &DomainSize, &Use))
         goto done;
     StringCchPrintfW(Account, AccountSize, L"%ls\\%ls", Domain, TEST_USER);

@@ -311,6 +311,8 @@ ElfCreateEventLogHandle(PLOGHANDLE* LogHandle,
     if (Create)
     {
         pEventSource = GetEventSourceByName(LogName->Buffer);
+        if (!pEventSource)
+            pEventSource = FindEventSourceInRegistry(LogName->Buffer);
         DPRINT("EventSource: %p\n", pEventSource);
         if (pEventSource)
         {

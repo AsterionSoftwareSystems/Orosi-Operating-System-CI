@@ -198,6 +198,46 @@ LoadEventSources(HKEY hKey,
 }
 
 
+/* A source registered after startup writes to the log whose key holds it, as on Windows */
+PEVENTSOURCE
+FindEventSourceInRegistry(LPCWSTR Name)
+{
+    HKEY hEventLog, hSource;
+    WCHAR LogName[MAX_PATH], Path[2 * MAX_PATH];
+    DWORD Index, Length;
+    PLOGFILE pLogFile;
+    PEVENTSOURCE Result = NULL;
+
+    if (Name == NULL || *Name == UNICODE_NULL || wcschr(Name, L'\\') != NULL)
+        return NULL;
+    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"SYSTEM\\CurrentControlSet\\Services\\EventLog",
+                      0, KEY_ENUMERATE_SUB_KEYS, &hEventLog) != ERROR_SUCCESS)
+        return NULL;
+
+    for (Index = 0; Result == NULL; Index++)
+    {
+        Length = ARRAYSIZE(LogName);
+        if (RegEnumKeyExW(hEventLog, Index, LogName, &Length, NULL, NULL, NULL, NULL) != ERROR_SUCCESS)
+            break;
+        if (FAILED(StringCchPrintfW(Path, ARRAYSIZE(Path), L"%s\\%s", LogName, Name)) ||
+            RegOpenKeyExW(hEventLog, Path, 0, KEY_QUERY_VALUE, &hSource) != ERROR_SUCCESS)
+            continue;
+        RegCloseKey(hSource);
+
+        pLogFile = LogfListItemByName(LogName);
+        if (pLogFile == NULL)
+            continue;
+
+        Result = GetEventSourceByName(Name);
+        if (Result == NULL && AddNewEventSource(pLogFile, (PWSTR)Name))
+            Result = GetEventSourceByName(Name);
+    }
+
+    RegCloseKey(hEventLog);
+    return Result;
+}
+
+
 PEVENTSOURCE
 GetEventSourceByName(LPCWSTR Name)
 {

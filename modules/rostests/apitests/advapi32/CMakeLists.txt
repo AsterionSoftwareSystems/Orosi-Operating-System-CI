@@ -8,6 +8,7 @@ list(APPEND SOURCE
     AuditPolicy.c
     ObjectAudit.c
     EventLogSecurity.c
+    EventSourceLate.c
     AddMandatoryAce.c
     ControlServiceEx.c
     ConvertToAutoInherit.c

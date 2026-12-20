@@ -188,6 +188,7 @@ KMT_TESTFUNC Test_HdAudBusInterface;
 KMT_TESTFUNC Test_HalRealTimeClock;
 KMT_TESTFUNC Test_HalSystemInfo;
 KMT_TESTFUNC Test_IoContainerId;
+KMT_TESTFUNC Test_IoContainerNotification;
 KMT_TESTFUNC Test_IoDriverKeyOpen;
 #ifdef _WIN64
 KMT_TESTFUNC Test_IoDriverState;
@@ -700,6 +701,7 @@ const KMT_TEST TestList[] =
     { "HalRealTimeClock",                   Test_HalRealTimeClock },
     { "HalSystemInfo",                      Test_HalSystemInfo },
     { "IoContainerId",                      Test_IoContainerId },
+    { "IoContainerNotification",            Test_IoContainerNotification },
     { "-IoDriverKeyOpen",                   Test_IoDriverKeyOpen },
 #ifdef _WIN64
     { "IoDriverState",                      Test_IoDriverState },

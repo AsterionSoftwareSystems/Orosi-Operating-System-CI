@@ -7500,7 +7500,11 @@ HRESULT STDMETHODCALLTYPE CDefView::GetViewModeAndIconSize(FOLDERVIEWMODE *mode,
 static BOOL
 ReadIconPlane(HBITMAP bitmap, INT cx, INT cy, WORD bpp, BYTE **bits, INT *stride)
 {
-    BITMAPINFO info;
+    struct
+    {
+        BITMAPINFOHEADER bmiHeader;
+        RGBQUAD bmiColors[2];   /* GetDIBits writes both palette entries for the 1 bpp mask read */
+    } info;
     HDC dc;
     BOOL ok;
 
@@ -7523,7 +7527,7 @@ ReadIconPlane(HBITMAP bitmap, INT cx, INT cy, WORD bpp, BYTE **bits, INT *stride
         return FALSE;
     }
     /* bpp 1 reads the AND mask with the two default colours; GetDIBits fills bmiColors for it */
-    ok = GetDIBits(dc, bitmap, 0, cy, *bits, &info, DIB_RGB_COLORS) == cy;
+    ok = GetDIBits(dc, bitmap, 0, cy, *bits, (BITMAPINFO *)&info, DIB_RGB_COLORS) == cy;
     DeleteDC(dc);
     if (!ok)
     {

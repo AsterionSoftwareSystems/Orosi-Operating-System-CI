@@ -1,0 +1,17 @@
+; Orosi Store catalog entry (UTF-8 here, UTF-16 in rappmgr2.cab). Downloads come from the vendor only.
+[Section]
+Name = PuTTY
+Version = 0.85
+License = MIT
+LicenseType = 1
+Description = SSH, Telnet and serial terminal client, with the PSCP, PSFTP and Pageant tools.
+Category = 5
+URLSite = https://www.chiark.greenend.org.uk/~sgtatham/putty/
+
+[Section.0a]
+Description = Cliente de terminal SSH, Telnet y serie, con las herramientas PSCP, PSFTP y Pageant.
+
+[Section.amd64]
+URLDownload = https://the.earth.li/~sgtatham/putty/0.85/w64/putty-64bit-0.85-installer.msi
+SizeBytes = 3846144
+SHA1 = 872bacc396fb068b03872652fed90eb3c2602f18

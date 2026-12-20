@@ -1,102 +1,47 @@
-For more information about RAPPS, take a look at <https://reactos.org/wiki/RAPPS>
+OROSI STORE (rapps) CATALOG
+---------------------------
 
-ADDING DOWNLOADABLE PROGRAMS TO THE RAPPS DATABASE
---------------------------------------------------
+The Store lists the applications described in base/applications/rapps/db/*.txt. At image build these
+UTF-8 entries are converted to UTF-16 and packed by cabman into system32\rappmgr2.cab, the bundled
+catalog: the first start (and "Reset database") fills %LOCALAPPDATA%\RApps\appdb from it without any
+network. "Update database" downloads the same kind of cabinet from the online catalog, the CMake
+cache variable OROSI_STORE_CATALOG_URL (default: the rappmgr2.cab asset of the latest Orosi release);
+when that download fails the bundled catalog is used again. Settings lets a user point the Store at
+another catalog URL. Adding or removing an entry needs a CMake re-configure (the file list is globbed).
 
-Each program entry consists of a text file formatted with an INI-like syntax.
+CreateCabFile.sh / .bat build the same cabinet by hand (cabman + utf16le host tools) for publishing.
 
-They must be encoded in UTF-16 LE (Little Endian) or characters out of the ANSI range
-will display broken mojibake, some editors like Notepad++ call this format UCS-2 Little Endian.
+ENTRY FORMAT
+------------
 
-If you plan on including your program entry in the ReactOS source code versioning keep in mind
-that entries are stored in UTF-8 without BOM (Byte Order Mask) for VCS friendliness.
+One INI-style file per application, UTF-8 without BOM in the tree. Downloads must be the vendor's own
+official URL; give SizeBytes and SHA1 whenever the URL is a fixed release file (the Store verifies the
+hash), and leave them out only for a vendor's permanent "latest" link.
 
-They get automatically converted to UTF-16 when creating the compressed rappmgr.cab package,
-which is how clients obtain their program lists every time a Database upgrade is triggered.
-
-Also, each [Section] is language-independent and individual, you can override the URL to a source
-program or any other field by adding a language-specific [Section.], followed by the language code.
-
-NOTE: You can find a complete listing of LCIDs and language names here, includes neutral codes:
-     <https://learn.microsoft.com/en-us/windows/win32/intl/language-identifier-constants-and-strings>
-
-Now RAPPS also accepts neutral language codes, meaning that you can do things like this:
-
-  ; Default English fallback, used if everything else fails.
+  ; comment
   [Section]
-  Name = Name in English
-
-  ; Neutral Spanish, used if the specific variant of Spanish does not match.
-  [Section.0a]
-  Name = Name in Generic Spanish
-
-  ; Spanish from Spain, used if the system is configured for it.
-  [Section.0c0a]
-  Name = Name in Castilian Spanish
-
-
-You can also define an entry without English fallback to make it visible to certain users only.
-For instance; software from 1C, which is mostly for Russian speakers and unusable for anyone else.
-
-File format overview:
-
-  ; This is a INI-style comment, useful for adding additional information.
-  ; Lines starting with a ; character are skipped by the parser.
-
-  [Section]
-  Name = My fun stuff-o-matic
-  RegName = Name in Registry
-  Version = 1.1.1
-  License = GPL
-  Description = Shortish description giving some additional background information about what it does.
-  SizeBytes = 1594881
-  Category = 5
+  Name = My application
+  Version = 1.2.3
+  License = GNU GPLv3            ; free text
+  LicenseType = 1                ; 1 open source, 2 freeware, 3 trial
+  Description = One or two sentences.
+  Category = 12                  ; see below
   URLSite = https://example.org/
-  URLDownload = https://ftp.example.org/pub/installer.exe
+  URLDownload = https://example.org/files/setup.exe    ; here when the same file serves every architecture
+  SizeBytes = 1594881
+  SHA1 = 0123456789abcdef0123456789abcdef01234567
 
-  [Section.0419] ; 0419 - for Russian language
-  Description = Description in Russian language
-  ...
+  [Section.0a]                   ; language override: neutral Spanish (two-digit LCID), or a full LCID such as 0c0a
+  Description = Una o dos frases.
 
+  [Section.amd64]                ; architecture-specific download (amd64, x86, arm64); an entry with no download
+  URLDownload = ...              ; for the running architecture is not listed
+  SizeBytes = ...
+  SHA1 = ...
 
-The mandatory fields are: Name, Category and URLDownload
-All other fields are completely optional and can be skipped.
+Optional keys: RegName (name in the Uninstall registry key), Icon (file in the cab's icons folder,
+default <entry>.ico), Screenshot1..n (URLs), Languages, NTVersion (minimum or range, e.g. 0x0A00 or
+0x0501-0x0603), InstallerType / Installer parameters as the installer code in misc.cpp accepts them.
 
-List of valid categories:
- 1 - Audio
- 2 - Video
- 3 - Graphics
- 4 - Games
- 5 - Internet
- 6 - Office
- 7 - Development
- 8 - Edutainment
- 9 - Engineering
-10 - Finance
-11 - Science
-12 - Tools
-13 - Drivers
-14 - Libraries
-15 - Themes
-16 - Other
-
-The official list of downloadable programs is kept on a public ReactOS server
-and synced every time RAPPS is launched for the first time.
-
-NOTE: You can find the most current URL in rapps.h, defined as APPLICATION_DATABASE_URL.
-
-To generate a RAPPS database (usually a rappmgr.cab/rappmgr2.cab archive), use
-the included scripts:
-
-For Windows & other NT-derived: CreateCabFile.bat
-For Linux & other UNIX flavors: CreateCabFile.sh
-
-
-Once the rappmgr.cab is downloaded to the user's local %AppData%\RApps, RAPPS extracts it
-using cabinet.dll inside %AppData%\RApps\appdb. After that, it will parse all the *.txt
-files contained therein.
-
-Every subsequent time, the program tries to access the local .txt files
-until a database update is manually triggered by the user.
-
-If the rappmgr.cab file is moved or just missing, RAPPS will download it again.
+Categories: 1 Audio, 2 Video, 3 Graphics, 4 Games, 5 Internet, 6 Office, 7 Development, 8 Education,
+9 Engineering, 10 Finance, 11 Science, 12 Tools, 13 Drivers, 14 Libraries, 15 Themes, 16 Other.

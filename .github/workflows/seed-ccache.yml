@@ -1,0 +1,171 @@
+name: Seed default-branch ccache
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 3 * * 0,3'
+
+concurrency:
+  group: seed-default-branch-ccache
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  actions: write
+
+jobs:
+  seed-ccache:
+    name: Seed ${{ matrix.cache }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - cache: clang-amd64-image
+            arch: amd64
+            kind: image
+            targets: bootcd liberntimg liberntvhd
+            configure: -DLIBERNT_BUILD_UPDATE_PENDING=ON -DENABLE_MESA_LLVMPIPE=ON
+            rust: true
+            submodules: true
+          - cache: clang-i386-image
+            arch: i386
+            kind: image
+            targets: bootcd liberntimg
+            configure: -DLIBERNT_BUILD_UPDATE_PENDING=ON
+            rust: false
+            submodules: false
+          - cache: clang-amd64-rostests
+            arch: amd64
+            kind: rostests
+            targets: modules/rostests/all
+            configure: -DENABLE_ROSTESTS=1
+            rust: true
+            submodules: false
+          - cache: clang-i386-rostests
+            arch: i386
+            kind: rostests
+            targets: modules/rostests/all
+            configure: -DENABLE_ROSTESTS=1
+            rust: false
+            submodules: false
+
+    steps:
+      - name: Require the default branch
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          test "$GITHUB_REF" = "refs/heads/$DEFAULT_BRANCH" || {
+            echo "::error::Dispatch this cache seed from the default branch ($DEFAULT_BRANCH), not $GITHUB_REF"
+            exit 1
+          }
+
+      - name: Free disk space
+        run: |
+          df -h /
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/share/swift /usr/lib/jvm /usr/local/share/powershell /usr/local/share/chromium
+          sudo docker system prune --all --force
+          df -h /
+
+      - name: Source checkout
+        uses: actions/checkout@v6
+
+      - name: Install host build tools
+        timeout-minutes: 15
+        run: |
+          sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 update
+          sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 install -y cmake ninja-build flex bison ccache wget xz-utils tar python3-mako python3-yaml python3-packaging glslang-tools msitools
+
+      - name: Install pinned Rust toolchain
+        if: ${{ matrix.rust }}
+        run: |
+          TC=$(sed -n 's/^set(LIBERNT_RUST_TOOLCHAIN "\([^"]*\)".*/\1/p' sdk/cmake/rust.cmake)
+          rustup toolchain install "$TC" --profile minimal --component llvm-tools --target x86_64-pc-windows-gnu
+          rustc +"$TC" --version --verbose
+
+      - name: Compute RosBE bootstrap SHA
+        id: rosbe_spec
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/LiberNT/libernt-build-toolchain/main/rosbe-unix-bootstrap.sh -o /tmp/rosbe-bootstrap.sh
+          echo "sha=$(sha1sum /tmp/rosbe-bootstrap.sh | awk '{print $1}')" >> "$GITHUB_OUTPUT"
+
+      - name: Cache RosBE
+        id: cache_rosbe
+        uses: actions/cache@v5
+        with:
+          path: ~/.local/opt/rosbe
+          key: rosbe-${{ runner.os }}-${{ steps.rosbe_spec.outputs.sha }}
+
+      - name: Install RosBE
+        if: ${{ steps.cache_rosbe.outputs.cache-hit != 'true' }}
+        run: sh /tmp/rosbe-bootstrap.sh
+
+      - name: Restore ccache
+        id: ccache_restore
+        uses: actions/cache/restore@v5
+        with:
+          path: ccache
+          key: ccache-${{ matrix.cache }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            ccache-${{ matrix.cache }}-
+            ccache-clang-${{ matrix.arch }}-
+
+      - name: Set ccache settings
+        run: |
+          echo "CCACHE_BASEDIR=${{ github.workspace }}" >> "$GITHUB_ENV"
+          echo "CCACHE_DIR=${{ github.workspace }}/ccache" >> "$GITHUB_ENV"
+          echo "CCACHE_MAXSIZE=2G" >> "$GITHUB_ENV"
+          echo "CCACHE_SLOPPINESS=time_macros" >> "$GITHUB_ENV"
+
+      - name: Configure
+        id: configure
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          . "$HOME/.local/opt/rosbe/rosbe-env.sh"
+          ./configure.sh --clang -a ${{ matrix.arch }} \
+            -DREACTOS_TARGET_NT=0xA00 \
+            -DDIAGDATA_CHANNEL= \
+            -DENABLE_CCACHE=1 \
+            -DLBI_REQUIRE_ALLOCATION=OFF \
+            ${{ matrix.configure }}
+          echo "outdir=output-Clang-${{ matrix.arch }}-debug" >> "$GITHUB_OUTPUT"
+
+      - name: Build submodules
+        if: ${{ matrix.submodules }}
+        run: |
+          . "$HOME/.local/opt/rosbe/rosbe-env.sh"
+          ninja -C ${{ steps.configure.outputs.outdir }} submodules
+
+      - name: Build cache workload
+        timeout-minutes: 210
+        run: |
+          . "$HOME/.local/opt/rosbe/rosbe-env.sh"
+          ninja -C ${{ steps.configure.outputs.outdir }} -k0 ${{ matrix.targets }}
+
+      - name: Print ccache statistics
+        if: ${{ always() && steps.ccache_restore.outcome == 'success' }}
+        run: ccache -s
+
+      - name: Save ccache
+        id: ccache_save
+        if: ${{ success() && steps.ccache_restore.outcome == 'success' }}
+        uses: actions/cache/save@v5
+        with:
+          path: ccache
+          key: ${{ steps.ccache_restore.outputs.cache-primary-key }}
+
+      - name: Prune older default-branch cache entries
+        if: ${{ always() && steps.ccache_save.outcome == 'success' }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CACHE_KEY_PREFIX: ccache-${{ matrix.cache }}-
+          CACHE_KEY_KEEP: ${{ steps.ccache_restore.outputs.cache-primary-key }}
+        run: |
+          gh cache list --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF" --key "$CACHE_KEY_PREFIX" --limit 100 --json id,key \
+            --jq '.[] | select(.key != env.CACHE_KEY_KEEP) | .id' |
+          while read -r id; do
+            gh cache delete "$id" --repo "$GITHUB_REPOSITORY" || true
+          done

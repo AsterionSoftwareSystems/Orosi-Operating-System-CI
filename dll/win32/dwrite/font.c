@@ -3444,30 +3444,73 @@ static BOOL WINAPI reactos_load_substitutes(INIT_ONCE *once, void *param, void *
     return TRUE;
 }
 
+struct reactos_fontsubstitute { const WCHAR *from; const WCHAR *to; };
+
+/* Rows the hive does not carry (Cascadia Code, the bare Segoe UI Variable, Fluent Icons),
+   plus the Windows family names hardcoded in Chrome <=48 script fallback (FontFallbackWin)
+   and other legacy apps. Consulted after the registry; on a system without the key this is
+   the whole substitute set. */
+static const struct reactos_fontsubstitute reactos_fallback_substitutes[] =
+{
+    { L"Twemoji Mozilla", L"Noto Emoji" },
+    { L"Segoe UI", L"Selawik" },
+    { L"Segoe UI Light", L"Selawik Light" },
+    { L"Segoe UI Semilight", L"Selawik Semilight" },
+    { L"Segoe UI Semibold", L"Selawik Semibold" },
+    { L"Segoe UI Variable", L"Selawik" },
+    { L"Segoe UI Variable Text", L"Selawik" },
+    { L"Segoe UI Variable Display", L"Selawik" },
+    { L"Segoe UI Variable Small", L"Selawik" },
+    { L"Segoe Fluent Icons", L"Segoe MDL2 Assets" },
+    { L"Calibri", L"Carlito" },
+    { L"Calibri Light", L"Carlito" },
+    { L"Cambria", L"Caladea" },
+    { L"Constantia", L"Caladea" },
+    { L"Candara", L"Source Sans Pro" },
+    { L"Corbel", L"Source Sans Pro" },
+    { L"Consolas", L"Cascadia Mono" },
+    { L"Cascadia Code", L"Cascadia Mono" },
+    { L"Microsoft YaHei", L"Noto Sans SC" },
+    { L"Microsoft YaHei UI", L"Noto Sans SC" },
+    { L"SimSun", L"Noto Sans SC" },
+    { L"NSimSun", L"Noto Sans SC" },
+    { L"SimSun-ExtB", L"Noto Sans SC" },
+    { L"KaiTi", L"Noto Sans SC" },
+    { L"FangSong", L"Noto Sans SC" },
+    { L"DengXian", L"Noto Sans SC" },
+    { L"Microsoft JhengHei", L"Noto Sans TC" },
+    { L"Microsoft JhengHei UI", L"Noto Sans TC" },
+    { L"PMingLiU", L"Noto Sans TC" },
+    { L"MingLiU", L"Noto Sans TC" },
+    { L"PMingLiU-ExtB", L"Noto Sans TC" },
+    { L"MingLiU-ExtB", L"Noto Sans TC" },
+    { L"MS Gothic", L"Noto Sans JP" },
+    { L"MS PGothic", L"Noto Sans JP" },
+    { L"MS Mincho", L"Noto Sans JP" },
+    { L"MS PMincho", L"Noto Sans JP" },
+    { L"Meiryo", L"Noto Sans JP" },
+    { L"Yu Gothic", L"Noto Sans JP" },
+    { L"Yu Mincho", L"Noto Sans JP" },
+    { L"Malgun Gothic", L"Noto Sans KR" },
+    { L"Malgun Gothic Semilight", L"Noto Sans KR" },
+    { L"Gulim", L"Noto Sans KR" },
+    { L"GulimChe", L"Noto Sans KR" },
+    { L"Dotum", L"Noto Sans KR" },
+    { L"DotumChe", L"Noto Sans KR" },
+    { L"Batang", L"Noto Sans KR" },
+    { L"BatangChe", L"Noto Sans KR" },
+    { L"Leelawadee UI", L"Noto Sans Thai" },
+    { L"Mangal", L"Noto Sans Devanagari" },
+    { L"Cambria Math", L"Caladea" },
+    { L"Segoe UI Symbol", L"FreeSans" },
+    { L"Lucida Sans Unicode", L"FreeSans" },
+    { L"Code2000", L"FreeSans" },
+    { L"Code2001", L"Noto Emoji" },
+    { L"Code2002", L"Noto Emoji" },
+};
+
 static const WCHAR *reactos_family_substitute(const WCHAR *name)
 {
-    /* Consulted after the registry: rows the hive does not carry, and the whole set on a system without the key */
-    static const struct { const WCHAR *from; const WCHAR *to; } fallback[] =
-    {
-        { L"Twemoji Mozilla", L"Noto Emoji" },
-        { L"Segoe UI", L"Selawik" },
-        { L"Segoe UI Light", L"Selawik Light" },
-        { L"Segoe UI Semilight", L"Selawik Semilight" },
-        { L"Segoe UI Semibold", L"Selawik Semibold" },
-        { L"Segoe UI Variable", L"Selawik" },
-        { L"Segoe UI Variable Text", L"Selawik" },
-        { L"Segoe UI Variable Display", L"Selawik" },
-        { L"Segoe UI Variable Small", L"Selawik" },
-        { L"Segoe Fluent Icons", L"Segoe MDL2 Assets" },
-        { L"Calibri", L"Carlito" },
-        { L"Calibri Light", L"Carlito" },
-        { L"Cambria", L"Caladea" },
-        { L"Constantia", L"Caladea" },
-        { L"Candara", L"Source Sans Pro" },
-        { L"Corbel", L"Source Sans Pro" },
-        { L"Consolas", L"Cascadia Mono" },
-        { L"Cascadia Code", L"Cascadia Mono" },
-    };
     unsigned int i;
 
     InitOnceExecuteOnce(&reactos_substitutes_once, reactos_load_substitutes, NULL, NULL);
@@ -3482,9 +3525,9 @@ static const WCHAR *reactos_family_substitute(const WCHAR *name)
     }
 
     /* Rows the hive does not carry (Cascadia Code, the bare Segoe UI Variable, Fluent Icons) */
-    for (i = 0; i < ARRAY_SIZE(fallback); i++)
+    for (i = 0; i < ARRAY_SIZE(reactos_fallback_substitutes); i++)
     {
-        if (!wcsicmp(name, fallback[i].from)) return fallback[i].to;
+        if (!wcsicmp(name, reactos_fallback_substitutes[i].from)) return reactos_fallback_substitutes[i].to;
     }
     return NULL;
 }
@@ -4789,6 +4832,51 @@ static BOOL fontcollection_add_replacement(struct dwrite_fontcollection *collect
     return TRUE;
 }
 
+/* ReactOS: expose the FontSubstitutes rows (and the built-in fallback table) as enumerable
+   alias families, so apps that probe the system collection by enumerating family names
+   (Chrome <=48 script fallback isFontPresent() and similar) find the substitutes exactly like
+   on Windows, where these names are real installed fonts. Lookup-only substitutes that must
+   keep resolving to a differently named family (Segoe UI Emoji -> Twemoji Mozilla) are skipped. */
+#ifdef __REACTOS__
+static BOOL fontcollection_add_reactos_alias(struct dwrite_fontcollection *collection, const WCHAR *alias)
+{
+    const WCHAR *substitute = alias;
+    unsigned int hop;
+
+    if (collection_find_family(collection, alias) != ~0u)
+        return FALSE;
+
+    for (hop = 0; hop < 4; ++hop)
+    {
+        if (!(substitute = reactos_family_substitute(substitute)))
+            return FALSE;
+        if (fontcollection_add_replacement(collection, alias, substitute))
+            return TRUE;
+    }
+    return FALSE;
+}
+
+static void fontcollection_add_reactos_substitutes(struct dwrite_fontcollection *collection)
+{
+    unsigned int i;
+
+    InitOnceExecuteOnce(&reactos_substitutes_once, reactos_load_substitutes, NULL, NULL);
+
+    for (i = 0; i < reactos_substitutes_count; ++i)
+    {
+        if (!wcsicmp(reactos_substitutes[i].from, L"Segoe UI Emoji"))
+            continue;
+        fontcollection_add_reactos_alias(collection, reactos_substitutes[i].from);
+    }
+    for (i = 0; i < ARRAY_SIZE(reactos_fallback_substitutes); ++i)
+    {
+        if (!wcsicmp(reactos_fallback_substitutes[i].from, L"Segoe UI Emoji"))
+            continue;
+        fontcollection_add_reactos_alias(collection, reactos_fallback_substitutes[i].from);
+    }
+}
+#endif
+
 /* Add family mappings from HKCU\Software\Wine\Fonts\Replacements. This only affects
    system font collections. */
 static void fontcollection_add_replacements(struct dwrite_fontcollection *collection)
@@ -5022,7 +5110,12 @@ HRESULT create_font_collection_from_set(IDWriteFactory7 *factory, IDWriteFontSet
     }
 
     if (set->is_system)
+    {
         fontcollection_add_replacements(collection);
+#ifdef __REACTOS__
+        fontcollection_add_reactos_substitutes(collection);
+#endif
+    }
 
     hr = IDWriteFontCollection3_QueryInterface(&collection->IDWriteFontCollection3_iface, riid, ret);
     IDWriteFontCollection3_Release(&collection->IDWriteFontCollection3_iface);

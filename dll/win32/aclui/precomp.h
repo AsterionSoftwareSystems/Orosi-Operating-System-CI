@@ -48,6 +48,10 @@ typedef struct _SECURITY_PAGE
     HWND hBtnAdvanced;
     HWND hAceCheckList;
     HWND hPermissionsForLabel;
+    /* shown instead of the names and permissions without Read permission */
+    HWND hDeniedIcon;
+    HWND hDeniedText;
+    UINT DeniedHidden;
 
     /* Main Principals List */
     HWND hWndPrincipalsList;
@@ -87,6 +91,7 @@ typedef struct _SECURITY_PAGE
 #define DACL_KIND_ACES  0
 #define DACL_KIND_EMPTY 1   /* a DACL without entries: no one has access */
 #define DACL_KIND_NULL  2   /* no DACL: everyone has full access */
+#define DACL_KIND_DENIED 3  /* the object's security could not be read: Advanced can still take ownership */
 
 /* MISC ***********************************************************************/
 

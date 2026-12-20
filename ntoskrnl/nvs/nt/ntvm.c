@@ -554,7 +554,6 @@ NtAllocateVirtualMemory(
                                      0, 0, 0, FALSE, FALSE, 0, FALSE);
 }
 
-static
 NTSTATUS
 MiCaptureAddressRequirements(
     _In_reads_(Count) PMEM_EXTENDED_PARAMETER Parameters,
@@ -564,7 +563,8 @@ MiCaptureAddressRequirements(
     _Out_ PULONG64 Alignment,
     _Out_ PBOOLEAN EcCode,
     _Out_ PBOOLEAN NumaNodePresent,
-    _Out_ PULONG64 NumaNode)
+    _Out_ PULONG64 NumaNode,
+    _Out_opt_ PUSHORT ImageMachine)
 {
     NTSTATUS Status = STATUS_SUCCESS;
     ULONG Present = 0;
@@ -576,6 +576,8 @@ MiCaptureAddressRequirements(
     *EcCode = FALSE;
     *NumaNodePresent = FALSE;
     *NumaNode = 0;
+    if (ImageMachine != NULL)
+        *ImageMachine = 0;
 
     _SEH2_TRY
     {
@@ -607,6 +609,12 @@ MiCaptureAddressRequirements(
                 if ((Parameter.ULong64 & ~(ULONG64)MEM_EXTENDED_PARAMETER_EC_CODE) != 0)
                     _SEH2_YIELD(return STATUS_NOT_SUPPORTED);
                 *EcCode = (BOOLEAN)((Parameter.ULong64 & MEM_EXTENDED_PARAMETER_EC_CODE) != 0);
+                continue;
+            }
+
+            if (Parameter.Type == MemExtendedParameterImageMachine && ImageMachine != NULL)
+            {
+                *ImageMachine = (USHORT)Parameter.ULong;
                 continue;
             }
 
@@ -694,7 +702,7 @@ NtAllocateVirtualMemoryEx(
 
         Status = MiCaptureAddressRequirements(ExtendedParameters, ExtendedParameterCount, &LowestAddress,
                                               &HighestEndingAddress, &Alignment, &EcCode, &NumaNodePresent,
-                                              &NumaNode);
+                                              &NumaNode, NULL);
         if (!NT_SUCCESS(Status))
             return Status;
     }

@@ -190,7 +190,7 @@ ChpepNtAllocateVirtualMemoryEx(HANDLE ProcessHandle,
     SIZE_T Size;
     BOOLEAN EcCode;
 
-    Status = RtlpGetExtendedParameterZeroBits(ExtendedParameters, ExtendedParameterCount, NULL, &EcCode, NULL);
+    Status = RtlpGetExtendedParameterZeroBits(ExtendedParameters, ExtendedParameterCount, NULL, NULL, &EcCode, NULL);
     if (!NT_SUCCESS(Status))
         return Status;
 

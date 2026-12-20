@@ -15,6 +15,7 @@ NTSTATUS
 RtlpGetExtendedParameterZeroBits(PMEM_EXTENDED_PARAMETER ExtendedParameters,
                                  ULONG ExtendedParameterCount,
                                  PULONG_PTR ZeroBits,
+                                 PULONG_PTR LowestAddress,
                                  PBOOLEAN EcCode,
                                  PUSHORT ImageMachine)
 {
@@ -22,6 +23,8 @@ RtlpGetExtendedParameterZeroBits(PMEM_EXTENDED_PARAMETER ExtendedParameters,
 
     if (ZeroBits)
         *ZeroBits = 0;
+    if (LowestAddress)
+        *LowestAddress = 0;
     *EcCode = FALSE;
     if (ImageMachine)
         *ImageMachine = IMAGE_FILE_MACHINE_UNKNOWN;
@@ -53,8 +56,8 @@ RtlpGetExtendedParameterZeroBits(PMEM_EXTENDED_PARAMETER ExtendedParameters,
                         _SEH2_YIELD(return STATUS_INVALID_PARAMETER);
                     if (Requirements->Alignment)
                         _SEH2_YIELD(return STATUS_INVALID_PARAMETER);
-                    if (Requirements->LowestStartingAddress)
-                        _SEH2_YIELD(return STATUS_NOT_SUPPORTED);
+                    if (LowestAddress)
+                        *LowestAddress = (ULONG_PTR)Requirements->LowestStartingAddress;
                     if (Requirements->HighestEndingAddress)
                     {
                         SYSTEM_BASIC_INFORMATION BasicInfo;
@@ -169,6 +172,88 @@ NtCreateSectionEx(PHANDLE SectionHandle,
     return NtCreateSection(SectionHandle, DesiredAccess, ObjectAttributes, MaximumSize, SectionPageProtection, AllocationAttributes, FileHandle);
 }
 
+static
+NTSTATUS
+RtlpMapViewOfSectionInRange(HANDLE SectionHandle,
+                            HANDLE ProcessHandle,
+                            PVOID *BaseAddress,
+                            PLARGE_INTEGER SectionOffset,
+                            PSIZE_T ViewSize,
+                            ULONG AllocationType,
+                            ULONG Protect,
+                            ULONG_PTR Lowest,
+                            ULONG_PTR Highest)
+{
+    SYSTEM_BASIC_INFORMATION BasicInfo;
+    SECTION_BASIC_INFORMATION SectionInfo;
+    MEMORY_BASIC_INFORMATION Mbi;
+    ULONG_PTR Address, End, Size, Limit, Granularity;
+    ULONG Attempt;
+    PVOID Base;
+    SIZE_T View;
+    NTSTATUS Status;
+
+    Status = NtQuerySystemInformation(SystemBasicInformation, &BasicInfo, sizeof(BasicInfo), NULL);
+    if (!NT_SUCCESS(Status))
+        return Status;
+    Granularity = BasicInfo.AllocationGranularity;
+
+    if ((Lowest & (Granularity - 1)) || Lowest > BasicInfo.MaximumUserModeAddress)
+        return STATUS_INVALID_PARAMETER;
+    Limit = Highest ? Highest : BasicInfo.MaximumUserModeAddress;
+    if (Limit < Lowest || *BaseAddress)
+        return STATUS_INVALID_PARAMETER;
+
+    Size = *ViewSize;
+    if (!Size)
+    {
+        ULONGLONG Offset = SectionOffset ? (ULONGLONG)SectionOffset->QuadPart : 0;
+
+        Status = NtQuerySection(SectionHandle, SectionBasicInformation, &SectionInfo, sizeof(SectionInfo), NULL);
+        if (!NT_SUCCESS(Status))
+            return Status;
+        if ((ULONGLONG)SectionInfo.Size.QuadPart <= Offset)
+            return STATUS_INVALID_VIEW_SIZE;
+        Size = (ULONG_PTR)((ULONGLONG)SectionInfo.Size.QuadPart - Offset);
+    }
+    Size = ALIGN_UP_BY(Size, BasicInfo.PageSize);
+    if (!Size)
+        return STATUS_INVALID_VIEW_SIZE;
+
+    /* FIXME: the range search runs in user mode, so ProcessHandle also needs PROCESS_QUERY_INFORMATION */
+    /* TODO: MEM_TOP_DOWN inside a range: the search is bottom-up */
+    Address = max(Lowest, ALIGN_UP_BY(BasicInfo.MinimumUserModeAddress, Granularity));
+    for (Attempt = 0; Attempt < 4096 && Address <= Limit && Limit - Address >= Size - 1; Attempt++)
+    {
+        Status = NtQueryVirtualMemory(ProcessHandle, (PVOID)Address, MemoryBasicInformation, &Mbi, sizeof(Mbi), NULL);
+        if (!NT_SUCCESS(Status))
+            return Status;
+        End = (ULONG_PTR)Mbi.BaseAddress + Mbi.RegionSize;
+        if (Mbi.State == MEM_FREE && End - Address >= Size)
+        {
+            Base = (PVOID)Address;
+            View = *ViewSize;
+            Status = NtMapViewOfSection(SectionHandle, ProcessHandle, &Base, 0, 0, SectionOffset, &View,
+                                        ViewUnmap, AllocationType & ~MEM_TOP_DOWN, Protect);
+            if (Status != STATUS_CONFLICTING_ADDRESSES)
+            {
+                if (NT_SUCCESS(Status))
+                {
+                    *BaseAddress = Base;
+                    *ViewSize = View;
+                }
+                return Status;
+            }
+            continue;
+        }
+        if (End <= Address || End + Granularity - 1 < End)
+            break;
+        Address = ALIGN_UP_BY(End, Granularity);
+    }
+
+    return STATUS_NO_MEMORY;
+}
+
 NTSTATUS
 NTAPI
 NtMapViewOfSectionEx(HANDLE SectionHandle,
@@ -181,7 +266,7 @@ NtMapViewOfSectionEx(HANDLE SectionHandle,
                      PMEM_EXTENDED_PARAMETER ExtendedParameters,
                      ULONG ExtendedParameterCount)
 {
-    ULONG_PTR ZeroBits;
+    ULONG_PTR ZeroBits, Lowest;
     SECTION_IMAGE_INFORMATION ImageInformation;
     USHORT ImageMachine, ProcessMachine = IMAGE_FILE_MACHINE_UNKNOWN;
     BOOLEAN ImageMachineSupported = FALSE;
@@ -191,6 +276,7 @@ NtMapViewOfSectionEx(HANDLE SectionHandle,
     Status = RtlpGetExtendedParameterZeroBits(ExtendedParameters,
                                               ExtendedParameterCount,
                                               &ZeroBits,
+                                              &Lowest,
                                               &EcCode,
                                               &ImageMachine);
     if (!NT_SUCCESS(Status))
@@ -227,16 +313,31 @@ NtMapViewOfSectionEx(HANDLE SectionHandle,
         }
     }
 
-    Status = NtMapViewOfSection(SectionHandle,
-                                ProcessHandle,
-                                BaseAddress,
-                                ZeroBits,
-                                0,
-                                SectionOffset,
-                                ViewSize,
-                                ViewUnmap,
-                                AllocationType,
-                                Protect);
+    if (Lowest)
+    {
+        Status = RtlpMapViewOfSectionInRange(SectionHandle,
+                                             ProcessHandle,
+                                             BaseAddress,
+                                             SectionOffset,
+                                             ViewSize,
+                                             AllocationType,
+                                             Protect,
+                                             Lowest,
+                                             ZeroBits);
+    }
+    else
+    {
+        Status = NtMapViewOfSection(SectionHandle,
+                                    ProcessHandle,
+                                    BaseAddress,
+                                    ZeroBits,
+                                    0,
+                                    SectionOffset,
+                                    ViewSize,
+                                    ViewUnmap,
+                                    AllocationType,
+                                    Protect);
+    }
     if (NT_SUCCESS(Status) &&
         ImageMachine != IMAGE_FILE_MACHINE_UNKNOWN &&
         ImageMachine != ProcessMachine)

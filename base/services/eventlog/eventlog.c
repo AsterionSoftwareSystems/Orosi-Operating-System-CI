@@ -557,6 +557,13 @@ LoadLogFiles(HKEY eventlogKey)
 
         DPRINT("%S\n", Buf);
 
+        if (!_wcsicmp(Buf, L"Parameters"))
+        {
+            LognameLen = MaxLognameLen;
+            dwIndex++;
+            continue;
+        }
+
         Result = RegOpenKeyExW(eventlogKey, Buf, 0, KEY_ALL_ACCESS, &SubKey);
         if (Result != ERROR_SUCCESS)
         {

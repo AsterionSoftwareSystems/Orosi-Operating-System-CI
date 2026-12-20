@@ -202,6 +202,23 @@ static BOOL ParseUInt64(PCWSTR Value, PULONGLONG Result)
     return *End == UNICODE_NULL;
 }
 
+/* Keywords are a 64-bit mask, written in decimal or as 0x hexadecimal */
+static BOOL ParseKeywords(PCWSTR Value, PULONGLONG Result)
+{
+    PWSTR End;
+    int Radix = 10;
+
+    if (Value[0] == L'0' && (Value[1] == L'x' || Value[1] == L'X'))
+    {
+        Value += 2;
+        Radix = 16;
+    }
+    if (!iswxdigit(*Value))
+        return FALSE;
+    *Result = _wcstoui64(Value, &End, Radix);
+    return *End == UNICODE_NULL;
+}
+
 static BOOL GetBoolOption(OPTION_ID Id, BOOL Default, PBOOL Result, PDWORD Error)
 {
     *Result = Default;
@@ -827,7 +844,7 @@ static DWORD CmdGetLog(int ArgCount, PWSTR *Args)
     PCWSTR Name = Args[0];
     EVT_HANDLE Config;
     BOOL Xml = FALSE;
-    ULONGLONG Enabled, Type, Isolation, Retention, AutoBackup, MaxSize, FileMax;
+    ULONGLONG Enabled, Type, Isolation, Retention, AutoBackup, MaxSize, FileMax, Level = 0, Keywords = 0;
     WCHAR Publisher[256], Access[1024], FilePath[MAX_PATH], MaxSizeText[32];
     DWORD Error;
 
@@ -870,6 +887,8 @@ static DWORD CmdGetLog(int ArgCount, PWSTR *Args)
         GetChannelAccess(Name, Access, ARRAYSIZE(Access));
     if (!GetChannelNumber(Config, EvtChannelPublishingConfigFileMax, &FileMax))
         FileMax = 1;
+    GetChannelNumber(Config, EvtChannelPublishingConfigLevel, &Level);
+    GetChannelNumber(Config, EvtChannelPublishingConfigKeywords, &Keywords);
     EvtClose(Config);
 
     StringCchPrintfW(MaxSizeText, ARRAYSIZE(MaxSizeText), L"%I64u", MaxSize);
@@ -888,6 +907,10 @@ static DWORD CmdGetLog(int ArgCount, PWSTR *Args)
         ConPrintf(StdOut, L"  maxSize: %ls\n", MaxSizeText);
         ConPuts(StdOut, L"publishing:\n");
         ConPrintf(StdOut, L"  fileMax: %I64u\n", FileMax);
+        if (Level)
+            ConPrintf(StdOut, L"  level: %I64u\n", Level);
+        if (Keywords)
+            ConPrintf(StdOut, L"  keywords: 0x%I64x\n", Keywords);
         return ERROR_SUCCESS;
     }
 
@@ -910,6 +933,10 @@ static DWORD CmdGetLog(int ArgCount, PWSTR *Args)
     ConPuts(StdOut, L"  </logging>\n");
     ConPuts(StdOut, L"  <publishing>\n");
     ConPrintf(StdOut, L"    <fileMax>%I64u</fileMax>\n", FileMax);
+    if (Level)
+        ConPrintf(StdOut, L"    <level>%I64u</level>\n", Level);
+    if (Keywords)
+        ConPrintf(StdOut, L"    <keywords>0x%I64x</keywords>\n", Keywords);
     ConPuts(StdOut, L"  </publishing>\n");
     ConPuts(StdOut, L"</channel>\n");
     return ERROR_SUCCESS;
@@ -1096,7 +1123,7 @@ static DWORD CmdSetLog(int ArgCount, PWSTR *Args)
     EVT_VARIANT Value;
     DWORD Error = ERROR_SUCCESS;
     BOOL Retention, Enabled, AutoBackup;
-    ULONGLONG Isolation;
+    ULONGLONG Isolation, Level = 0, Keywords = 0;
 
     /* A configuration file names its channel; without one the log is the argument */
     if (OptionValues[OPT_CONFIG])
@@ -1113,10 +1140,6 @@ static DWORD CmdSetLog(int ArgCount, PWSTR *Args)
     else
         Name = Args[0];
 
-    /* Windows refuses level and keywords on a log channel at save time */
-    if (OptionValues[OPT_LEVEL] || OptionValues[OPT_KEYWORDS])
-        return FailWith(IDS_ERR_SAVE_CONFIG, Name, ERROR_INVALID_PARAMETER);
-
     memset(&Value, 0, sizeof(Value));
     if (OptionValues[OPT_MAXSIZE] && !ParseUInt64(OptionValues[OPT_MAXSIZE], &Value.UInt64Val))
         return UsageError(IDS_ERR_INVALID_VALUE, OptionTyped[OPT_MAXSIZE]);
@@ -1128,6 +1151,10 @@ static DWORD CmdSetLog(int ArgCount, PWSTR *Args)
         return Error;
     if (OptionValues[OPT_ISOLATION] && !ParseIsolation(OptionValues[OPT_ISOLATION], &Isolation))
         return UsageError(IDS_ERR_INVALID_ISOLATION, OptionValues[OPT_ISOLATION]);
+    if (OptionValues[OPT_LEVEL] && (!ParseUInt64(OptionValues[OPT_LEVEL], &Level) || Level > 255))
+        return UsageError(IDS_ERR_INVALID_VALUE, OptionTyped[OPT_LEVEL]);
+    if (OptionValues[OPT_KEYWORDS] && !ParseKeywords(OptionValues[OPT_KEYWORDS], &Keywords))
+        return UsageError(IDS_ERR_INVALID_VALUE, OptionTyped[OPT_KEYWORDS]);
 
     Config = EvtOpenChannelConfig(Session, Name, 0);
     if (!Config)
@@ -1177,6 +1204,22 @@ static DWORD CmdSetLog(int ArgCount, PWSTR *Args)
         Value.Type = EvtVarTypeUInt64;
         Value.UInt64Val = Isolation;
         if (!EvtSetChannelConfigProperty(Config, EvtChannelConfigIsolation, 0, &Value))
+            Error = GetLastError();
+    }
+    if (!Error && OptionValues[OPT_LEVEL])
+    {
+        memset(&Value, 0, sizeof(Value));
+        Value.Type = EvtVarTypeUInt32;
+        Value.UInt32Val = (DWORD)Level;
+        if (!EvtSetChannelConfigProperty(Config, EvtChannelPublishingConfigLevel, 0, &Value))
+            Error = GetLastError();
+    }
+    if (!Error && OptionValues[OPT_KEYWORDS])
+    {
+        memset(&Value, 0, sizeof(Value));
+        Value.Type = EvtVarTypeUInt64;
+        Value.UInt64Val = Keywords;
+        if (!EvtSetChannelConfigProperty(Config, EvtChannelPublishingConfigKeywords, 0, &Value))
             Error = GetLastError();
     }
     if (!Error && OptionValues[OPT_CHANNELACCESS])

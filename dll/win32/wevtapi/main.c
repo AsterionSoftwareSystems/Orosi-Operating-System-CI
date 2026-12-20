@@ -112,12 +112,17 @@ static void close_eventlog_key(HKEY root, HKEY key)
     if (root) RegCloseKey(root);
 }
 
+static BOOL is_eventlog_service_key(const WCHAR *name)
+{
+    return !lstrcmpiW(name, L"Parameters");
+}
+
 static BOOL classic_log_exists(const WCHAR *server, const WCHAR *channel)
 {
     HKEY root, key, sub;
     LONG err;
 
-    if (wcschr(channel, '/') || !open_eventlog_key(server, &root, &key))
+    if (wcschr(channel, '/') || is_eventlog_service_key(channel) || !open_eventlog_key(server, &root, &key))
         return FALSE;
     err = RegOpenKeyExW(key, channel, 0, KEY_READ, &sub);
     close_eventlog_key(root, key);
@@ -404,7 +409,7 @@ static int __cdecl compare_names(const void *a, const void *b)
     return lstrcmpiW(*(WCHAR * const *)a, *(WCHAR * const *)b);
 }
 
-static BOOL add_subkeys(struct evt_channel_enum *chenum, HKEY key, DWORD *capacity)
+static BOOL add_subkeys(struct evt_channel_enum *chenum, HKEY key, DWORD *capacity, BOOL classic)
 {
     WCHAR name[256], **grown;
     DWORD len, index;
@@ -414,6 +419,8 @@ static BOOL add_subkeys(struct evt_channel_enum *chenum, HKEY key, DWORD *capaci
         len = ARRAY_SIZE(name);
         if (RegEnumKeyExW(key, index, name, &len, NULL, NULL, NULL, NULL))
             return TRUE;
+        if (classic && is_eventlog_service_key(name))
+            continue;
         if (chenum->count == *capacity)
         {
             *capacity = *capacity ? *capacity * 2 : 64;
@@ -465,11 +472,11 @@ EVT_HANDLE WINAPI EvtOpenChannelEnum(EVT_HANDLE session, DWORD flags)
         SetLastError(err);
         return NULL;
     }
-    ok = add_subkeys(chenum, key, &capacity);
+    ok = add_subkeys(chenum, key, &capacity, TRUE);
     RegCloseKey(key);
     if (ok && !RegOpenKeyExW(root ? root : HKEY_LOCAL_MACHINE, channels_keyW, 0, KEY_READ, &key))
     {
-        ok = add_subkeys(chenum, key, &capacity);
+        ok = add_subkeys(chenum, key, &capacity, FALSE);
         RegCloseKey(key);
     }
     if (root) RegCloseKey(root);

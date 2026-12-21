@@ -17,6 +17,7 @@
 #include <wincrypt.h>
 #include <bcrypt.h>
 #include <msi.h>
+#include <sddl.h>
 
 #include "oobe.h"
 #include "resource.h"
@@ -804,4 +805,593 @@ InstallOobeApp(
         DPRINT1("Component %S was not installed: %S (%S)\n", App->Name, Message, Code);
     }
     return App->Result;
+}
+
+/*
+ * Packages installed once at the end of setup, as Windows runs SetupComplete.cmd.
+ *
+ * %SystemRoot%\Setup\Packages.lst is written when the image is built. Each line is
+ *   name|directory|sha256 of files.lst
+ * The directory is on a fixed disk. Its files.lst has one line per file, "sha256  relative\path",
+ * and names install.cmd. Nothing runs unless the list, every file in it and install.cmd hash as
+ * recorded: no volume is scanned and removable media and network paths are refused.
+ */
+#define PACKAGE_LIST_MAX    0x100000
+
+static VOID
+PackageLog(
+    _In_ PCWSTR Name,
+    _In_ PCWSTR Text,
+    _In_ DWORD Value)
+{
+    WCHAR Path[MAX_PATH];
+    CHAR Line[512];
+    HANDLE hFile;
+    DWORD Written;
+    SYSTEMTIME Time;
+
+    if (!GetWindowsDirectoryW(Path, ARRAYSIZE(Path)) ||
+        FAILED(StringCchCatW(Path, ARRAYSIZE(Path), L"\\Logs")))
+        return;
+    CreateDirectoryW(Path, NULL);
+    if (FAILED(StringCchCatW(Path, ARRAYSIZE(Path), L"\\setuppackages.log")))
+        return;
+    hFile = CreateFileW(Path, FILE_APPEND_DATA, FILE_SHARE_READ, NULL, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (hFile == INVALID_HANDLE_VALUE)
+        return;
+    GetLocalTime(&Time);
+    if (SUCCEEDED(StringCchPrintfA(Line, ARRAYSIZE(Line), "%04u-%02u-%02u %02u:%02u:%02u %ls: %ls (%lu)\r\n",
+                                   Time.wYear, Time.wMonth, Time.wDay, Time.wHour, Time.wMinute, Time.wSecond,
+                                   Name, Text, Value)))
+        WriteFile(hFile, Line, (DWORD)strlen(Line), &Written, NULL);
+    CloseHandle(hFile);
+}
+
+static BOOL
+PackageNameOk(
+    _In_ PCWSTR Name)
+{
+    SIZE_T Index, Length = wcslen(Name);
+
+    /* the name becomes a directory name: no "." or "..", no leading or trailing dot, no ".." inside */
+    if (Length == 0 || Length > 64 || Name[0] == L'.' || Name[Length - 1] == L'.' || wcsstr(Name, L".."))
+        return FALSE;
+    for (Index = 0; Index < Length; Index++)
+    {
+        WCHAR c = Name[Index];
+        if (!((c >= L'0' && c <= L'9') || (c >= L'a' && c <= L'z') || (c >= L'A' && c <= L'Z') ||
+              c == L'.' || c == L'-' || c == L'_'))
+            return FALSE;
+    }
+    return TRUE;
+}
+
+/* a path below a fixed-disk directory: no drive letter, no "..", no leading separator */
+static BOOL
+PackageRelativeOk(
+    _In_ PCWSTR Path)
+{
+    if (!Path[0] || Path[0] == L'\\' || Path[0] == L'/' || wcschr(Path, L':') || wcsstr(Path, L".."))
+        return FALSE;
+    return TRUE;
+}
+
+static BOOL
+PackageDirectoryOk(
+    _In_ PCWSTR Directory)
+{
+    WCHAR Root[4];
+
+    if (!((Directory[0] >= L'A' && Directory[0] <= L'Z') || (Directory[0] >= L'a' && Directory[0] <= L'z')) ||
+        Directory[1] != L':' || Directory[2] != L'\\' || wcsstr(Directory, L".."))
+        return FALSE;
+    Root[0] = Directory[0]; Root[1] = L':'; Root[2] = L'\\'; Root[3] = UNICODE_NULL;
+    return GetDriveTypeW(Root) == DRIVE_FIXED;
+}
+
+static BOOL
+PackageRecorded(
+    _In_ PCWSTR Name)
+{
+    WCHAR Key[160];
+    DWORD Installed = 0, Size = sizeof(Installed);
+
+    if (FAILED(StringCchPrintfW(Key, ARRAYSIZE(Key), L"SOFTWARE\\Orosi\\Packages\\%s", Name)))
+        return FALSE;
+    return RegGetValueW(HKEY_LOCAL_MACHINE, Key, L"Installed", RRF_RT_REG_DWORD, NULL, &Installed, &Size) == ERROR_SUCCESS &&
+           Installed != 0;
+}
+
+static VOID
+PackageRecord(
+    _In_ PCWSTR Name)
+{
+    WCHAR Key[160];
+    HKEY hKey;
+    DWORD Installed = 1;
+
+    if (FAILED(StringCchPrintfW(Key, ARRAYSIZE(Key), L"SOFTWARE\\Orosi\\Packages\\%s", Name)) ||
+        RegCreateKeyExW(HKEY_LOCAL_MACHINE, Key, 0, NULL, 0, KEY_SET_VALUE, NULL, &hKey, NULL) != ERROR_SUCCESS)
+        return;
+    RegSetValueExW(hKey, L"Installed", 0, REG_DWORD, (PBYTE)&Installed, sizeof(Installed));
+    RegCloseKey(hKey);
+}
+
+static PWSTR
+PackageReadText(
+    _In_ PCWSTR Path)
+{
+    HANDLE hFile;
+    PBYTE Raw;
+    PWSTR Text = NULL;
+    DWORD Size, Read = 0;
+    int Count;
+
+    hFile = CreateFileW(Path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (hFile == INVALID_HANDLE_VALUE)
+        return NULL;
+    Size = GetFileSize(hFile, NULL);
+    if (Size == INVALID_FILE_SIZE || Size > PACKAGE_LIST_MAX)
+    {
+        CloseHandle(hFile);
+        return NULL;
+    }
+    Raw = HeapAlloc(ProcessHeap, 0, Size + 1);
+    if (Raw && ReadFile(hFile, Raw, Size, &Read, NULL) && Read == Size)
+    {
+        Count = MultiByteToWideChar(CP_UTF8, 0, (PCSTR)Raw, (int)Size, NULL, 0);
+        Text = HeapAlloc(ProcessHeap, 0, ((SIZE_T)Count + 1) * sizeof(WCHAR));
+        if (Text)
+        {
+            MultiByteToWideChar(CP_UTF8, 0, (PCSTR)Raw, (int)Size, Text, Count);
+            Text[Count] = UNICODE_NULL;
+        }
+    }
+    if (Raw)
+        HeapFree(ProcessHeap, 0, Raw);
+    CloseHandle(hFile);
+    return Text;
+}
+
+/* the next line of Text without its line end, NULL at the end; Text is modified */
+static PWSTR
+PackageNextLine(
+    _Inout_ PWSTR *Cursor)
+{
+    PWSTR Line = *Cursor, End;
+
+    if (!Line || !*Line)
+        return NULL;
+    End = Line + wcscspn(Line, L"\r\n");
+    if (*End)
+    {
+        *End = UNICODE_NULL;
+        End++;
+        while (*End == L'\r' || *End == L'\n')
+            End++;
+    }
+    *Cursor = End;
+    return Line;
+}
+
+static PWSTR
+PackageTrim(
+    _In_ PWSTR Text)
+{
+    SIZE_T Length;
+
+    while (*Text == L' ' || *Text == L'\t')
+        Text++;
+    Length = wcslen(Text);
+    while (Length && (Text[Length - 1] == L' ' || Text[Length - 1] == L'\t'))
+        Text[--Length] = UNICODE_NULL;
+    return Text;
+}
+
+static BOOL
+PackageSha256(
+    _In_reads_bytes_(Size) const BYTE *Data,
+    _In_ DWORD Size,
+    _Out_writes_(65) PWSTR Text)
+{
+    BCRYPT_ALG_HANDLE hAlgorithm = NULL;
+    BCRYPT_HASH_HANDLE hHash = NULL;
+    BYTE Hash[32];
+    DWORD Index;
+    BOOL Done = FALSE;
+
+    if (BCRYPT_SUCCESS(BCryptOpenAlgorithmProvider(&hAlgorithm, BCRYPT_SHA256_ALGORITHM, NULL, 0)) &&
+        BCRYPT_SUCCESS(BCryptCreateHash(hAlgorithm, &hHash, NULL, 0, NULL, 0, 0)) &&
+        BCRYPT_SUCCESS(BCryptHashData(hHash, (PUCHAR)Data, Size, 0)) &&
+        BCRYPT_SUCCESS(BCryptFinishHash(hHash, Hash, sizeof(Hash), 0)))
+    {
+        for (Index = 0; Index < sizeof(Hash); Index++)
+            StringCchPrintfW(&Text[Index * 2], 3, L"%02x", Hash[Index]);
+        Done = TRUE;
+    }
+    if (hHash)
+        BCryptDestroyHash(hHash);
+    if (hAlgorithm)
+        BCryptCloseAlgorithmProvider(hAlgorithm, 0);
+    return Done;
+}
+
+/* a directory only SYSTEM and the administrators can use; the path is created level by level */
+static BOOL
+PackageCreateProtectedDirectory(
+    _In_ PCWSTR Path)
+{
+    SECURITY_ATTRIBUTES Attributes;
+    PSECURITY_DESCRIPTOR Sd = NULL;
+    BOOL Ok;
+
+    if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(L"D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)",
+                                                              SDDL_REVISION_1, &Sd, NULL))
+        return FALSE;
+    Attributes.nLength = sizeof(Attributes);
+    Attributes.lpSecurityDescriptor = Sd;
+    Attributes.bInheritHandle = FALSE;
+    Ok = CreateDirectoryW(Path, &Attributes) || GetLastError() == ERROR_ALREADY_EXISTS;
+    LocalFree(Sd);
+    return Ok;
+}
+
+/* deletes a tree; a junction or symbolic link is removed itself and never followed */
+static VOID
+PackageRemoveTree(
+    _In_ PCWSTR Directory)
+{
+    WCHAR Pattern[MAX_PATH], Item[MAX_PATH];
+    WIN32_FIND_DATAW Data;
+    HANDLE hFind;
+
+    if (FAILED(StringCchPrintfW(Pattern, ARRAYSIZE(Pattern), L"%s\\*", Directory)))
+        return;
+    hFind = FindFirstFileW(Pattern, &Data);
+    if (hFind != INVALID_HANDLE_VALUE)
+    {
+        do
+        {
+            if (!wcscmp(Data.cFileName, L".") || !wcscmp(Data.cFileName, L".."))
+                continue;
+            if (FAILED(StringCchPrintfW(Item, ARRAYSIZE(Item), L"%s\\%s", Directory, Data.cFileName)))
+                continue;
+            if (Data.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)
+            {
+                if (!DeleteFileW(Item))
+                    RemoveDirectoryW(Item);
+            }
+            else if (Data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
+            {
+                PackageRemoveTree(Item);
+                RemoveDirectoryW(Item);
+            }
+            else
+            {
+                SetFileAttributesW(Item, FILE_ATTRIBUTE_NORMAL);
+                DeleteFileW(Item);
+            }
+        } while (FindNextFileW(hFind, &Data));
+        FindClose(hFind);
+    }
+    RemoveDirectoryW(Directory);
+}
+
+/* creates the missing directories of Root\Relative (the file name itself excluded) */
+static BOOL
+PackageCreateParents(
+    _In_ PCWSTR Root,
+    _In_ PCWSTR Relative)
+{
+    WCHAR Path[MAX_PATH];
+    SIZE_T Length;
+    PWSTR Slash;
+
+    if (FAILED(StringCchPrintfW(Path, ARRAYSIZE(Path), L"%s\\%s", Root, Relative)))
+        return FALSE;
+    Length = wcslen(Root);
+    for (Slash = Path + Length + 1; (Slash = wcschr(Slash, L'\\')) != NULL; Slash++)
+    {
+        *Slash = UNICODE_NULL;
+        if (!CreateDirectoryW(Path, NULL) && GetLastError() != ERROR_ALREADY_EXISTS)
+            return FALSE;
+        *Slash = L'\\';
+    }
+    return TRUE;
+}
+
+/*
+ * Copies the package into Staging (protected, emptied first) and verifies the COPY: files.lst is read once
+ * and that buffer is hashed and parsed, every listed file is copied and its copy hashed. What runs afterwards
+ * is only the staged copy, whatever the ACL of the source directory is.
+ */
+static BOOL
+PackageStage(
+    _In_ PCWSTR Name,
+    _In_ PCWSTR Directory,
+    _In_ PCWSTR ListHash,
+    _In_ PCWSTR Staging)
+{
+    WCHAR Path[MAX_PATH], Copy[MAX_PATH], Actual[65];
+    HANDLE hFile;
+    PBYTE Raw = NULL;
+    PWSTR Files = NULL, Cursor, Line;
+    DWORD Size, Read = 0;
+    int Count;
+    BOOL Ok = FALSE, HasInstall = FALSE;
+
+    /* the staging root is created protected; a leftover of an earlier attempt is removed */
+    if (!GetWindowsDirectoryW(Path, ARRAYSIZE(Path)) || FAILED(StringCchCatW(Path, ARRAYSIZE(Path), L"\\SetupPackages")) ||
+        !PackageCreateProtectedDirectory(Path))
+    {
+        PackageLog(Name, L"the staging root cannot be created, error", GetLastError());
+        return FALSE;
+    }
+    PackageRemoveTree(Staging);
+    if (!PackageCreateProtectedDirectory(Staging))
+    {
+        PackageLog(Name, L"the staging directory cannot be created, error", GetLastError());
+        return FALSE;
+    }
+
+    if (FAILED(StringCchPrintfW(Path, ARRAYSIZE(Path), L"%s\\files.lst", Directory)))
+        return FALSE;
+    hFile = CreateFileW(Path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (hFile == INVALID_HANDLE_VALUE)
+    {
+        PackageLog(Name, L"files.lst cannot be opened, error", GetLastError());
+        return FALSE;
+    }
+    Size = GetFileSize(hFile, NULL);
+    if (Size != INVALID_FILE_SIZE && Size <= PACKAGE_LIST_MAX)
+    {
+        Raw = HeapAlloc(ProcessHeap, 0, Size + 1);
+        if (Raw && (!ReadFile(hFile, Raw, Size, &Read, NULL) || Read != Size))
+        {
+            HeapFree(ProcessHeap, 0, Raw);
+            Raw = NULL;
+        }
+    }
+    CloseHandle(hFile);
+    if (!Raw)
+    {
+        PackageLog(Name, L"files.lst cannot be read, size", Size);
+        return FALSE;
+    }
+
+    if (!PackageSha256(Raw, Size, Actual) || _wcsicmp(Actual, ListHash) != 0)
+    {
+        PackageLog(Name, L"files.lst does not match its recorded hash", 0);
+        goto Quit;
+    }
+    Count = MultiByteToWideChar(CP_UTF8, 0, (PCSTR)Raw, (int)Size, NULL, 0);
+    Files = HeapAlloc(ProcessHeap, 0, ((SIZE_T)Count + 1) * sizeof(WCHAR));
+    if (!Files)
+        goto Quit;
+    MultiByteToWideChar(CP_UTF8, 0, (PCSTR)Raw, (int)Size, Files, Count);
+    Files[Count] = UNICODE_NULL;
+
+    Ok = TRUE;
+    Cursor = Files;
+    while (Ok && (Line = PackageNextLine(&Cursor)) != NULL)
+    {
+        PWSTR Hash = PackageTrim(Line), Relative;
+
+        if (!*Hash || *Hash == L'#')
+            continue;
+        Relative = Hash + wcscspn(Hash, L" \t");
+        if (!*Relative || Relative - Hash != 64)
+        {
+            Ok = FALSE;
+            break;
+        }
+        *Relative++ = UNICODE_NULL;
+        Relative = PackageTrim(Relative);
+        if (!PackageRelativeOk(Relative) ||
+            FAILED(StringCchPrintfW(Path, ARRAYSIZE(Path), L"%s\\%s", Directory, Relative)) ||
+            FAILED(StringCchPrintfW(Copy, ARRAYSIZE(Copy), L"%s\\%s", Staging, Relative)) ||
+            !PackageCreateParents(Staging, Relative) ||
+            !CopyFileW(Path, Copy, TRUE) ||
+            !FileHashMatches(Copy, Hash))
+        {
+            PackageLog(Name, L"a package file is missing or its copy does not match its hash, last error", GetLastError());
+            Ok = FALSE;
+            break;
+        }
+        if (_wcsicmp(Relative, L"install.cmd") == 0)
+            HasInstall = TRUE;
+    }
+    if (Ok && !HasInstall)
+    {
+        PackageLog(Name, L"install.cmd is not part of the package", 0);
+        Ok = FALSE;
+    }
+
+Quit:
+    if (Files)
+        HeapFree(ProcessHeap, 0, Files);
+    HeapFree(ProcessHeap, 0, Raw);
+    return Ok;
+}
+
+static DWORD
+PackageRun(
+    _In_ PCWSTR Name,
+    _In_ PCWSTR Directory)
+{
+    WCHAR Shell[MAX_PATH], CommandLine[2 * MAX_PATH];
+    STARTUPINFOW StartupInfo;
+    PROCESS_INFORMATION ProcessInfo;
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION Limits;
+    HANDLE hJob;
+    DWORD ExitCode = ERROR_GEN_FAILURE;
+
+    if (!GetSystemDirectoryW(Shell, ARRAYSIZE(Shell)) ||
+        FAILED(StringCchCatW(Shell, ARRAYSIZE(Shell), L"\\cmd.exe")) ||
+        FAILED(StringCchPrintfW(CommandLine, ARRAYSIZE(CommandLine), L"\"%s\" /c \"\"%s\\install.cmd\"\"", Shell, Directory)))
+        return ERROR_BUFFER_OVERFLOW;
+
+    /* everything the package starts belongs to one job: a timeout or the end of the run stops all of it */
+    hJob = CreateJobObjectW(NULL, NULL);
+    if (!hJob)
+        return GetLastError();
+    ZeroMemory(&Limits, sizeof(Limits));
+    Limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+    if (!SetInformationJobObject(hJob, JobObjectExtendedLimitInformation, &Limits, sizeof(Limits)))
+    {
+        ExitCode = GetLastError();
+        CloseHandle(hJob);
+        return ExitCode;
+    }
+
+    ZeroMemory(&StartupInfo, sizeof(StartupInfo));
+    StartupInfo.cb = sizeof(StartupInfo);
+    if (!CreateProcessW(Shell, CommandLine, NULL, NULL, FALSE, CREATE_NO_WINDOW | CREATE_SUSPENDED, NULL, Directory,
+                        &StartupInfo, &ProcessInfo))
+    {
+        ExitCode = GetLastError();
+        CloseHandle(hJob);
+        return ExitCode;
+    }
+    if (!AssignProcessToJobObject(hJob, ProcessInfo.hProcess))
+    {
+        ExitCode = GetLastError();
+        TerminateProcess(ProcessInfo.hProcess, ExitCode);
+        CloseHandle(ProcessInfo.hThread);
+        CloseHandle(ProcessInfo.hProcess);
+        CloseHandle(hJob);
+        return ExitCode;
+    }
+    ResumeThread(ProcessInfo.hThread);
+
+    if (WaitForSingleObject(ProcessInfo.hProcess, 30 * 60 * 1000) == WAIT_OBJECT_0)
+    {
+        GetExitCodeProcess(ProcessInfo.hProcess, &ExitCode);
+    }
+    else
+    {
+        PackageLog(Name, L"install.cmd did not finish in 30 minutes and was stopped", 0);
+        TerminateJobObject(hJob, WAIT_TIMEOUT);
+        ExitCode = WAIT_TIMEOUT;
+    }
+    CloseHandle(ProcessInfo.hThread);
+    CloseHandle(ProcessInfo.hProcess);
+    CloseHandle(hJob);
+    return ExitCode;
+}
+
+static VOID
+PackageInstallEntry(
+    _In_ PCWSTR Name,
+    _In_ PCWSTR Directory,
+    _In_ PCWSTR Hash)
+{
+    WCHAR Staging[MAX_PATH];
+    DWORD Result;
+
+    if (!PackageNameOk(Name) || !PackageDirectoryOk(Directory) || wcslen(Hash) != 64)
+    {
+        PackageLog(Name, L"entry refused (name, directory or hash not acceptable)", 0);
+        return;
+    }
+    if (PackageRecorded(Name))
+    {
+        PackageLog(Name, L"already installed", 0);
+        return;
+    }
+    if (!GetWindowsDirectoryW(Staging, ARRAYSIZE(Staging)) ||
+        FAILED(StringCchCatW(Staging, ARRAYSIZE(Staging), L"\\SetupPackages\\")) ||
+        FAILED(StringCchCatW(Staging, ARRAYSIZE(Staging), Name)))
+        return;
+    /* the tree below Staging is deleted as SYSTEM: it must be exactly one level below SetupPackages */
+    if (wcsstr(Name, L"\\") || wcsstr(Name, L"/") || _wcsicmp(wcsrchr(Staging, L'\\') + 1, Name) != 0)
+    {
+        PackageLog(Name, L"entry refused (staging path)", 0);
+        return;
+    }
+    if (!PackageStage(Name, Directory, Hash, Staging))
+    {
+        PackageLog(Name, L"not installed: verification failed", 0);
+        PackageRemoveTree(Staging);
+        return;
+    }
+    Result = PackageRun(Name, Staging);
+    PackageLog(Name, L"install.cmd finished with", Result);
+    if (Result == ERROR_SUCCESS)
+        PackageRecord(Name);
+    PackageRemoveTree(Staging);
+}
+
+/* "directory|sha256" or, in Packages.lst, "name|directory|sha256" */
+static BOOL
+PackageSplit(
+    _Inout_ PWSTR Text,
+    _Outptr_ PWSTR *Directory,
+    _Outptr_ PWSTR *Hash)
+{
+    PWSTR Bar = wcschr(Text, L'|');
+
+    if (!Bar)
+        return FALSE;
+    *Bar++ = UNICODE_NULL;
+    *Directory = PackageTrim(Text);
+    *Hash = PackageTrim(Bar);
+    return TRUE;
+}
+
+VOID
+RunSetupPackages(VOID)
+{
+    WCHAR Path[MAX_PATH];
+    PWSTR List, Cursor, Line, Section;
+    DWORD Size = 0x4000, Count;
+
+    /* the list written when the image is built */
+    if (GetWindowsDirectoryW(Path, ARRAYSIZE(Path)) && SUCCEEDED(StringCchCatW(Path, ARRAYSIZE(Path), L"\\Setup\\Packages.lst")))
+    {
+        List = PackageReadText(Path);
+        if (List)
+        {
+            Cursor = List;
+            while ((Line = PackageNextLine(&Cursor)) != NULL)
+            {
+                PWSTR Name = PackageTrim(Line), Directory, Hash, Rest;
+
+                if (!*Name || *Name == L'#')
+                    continue;
+                Rest = wcschr(Name, L'|');
+                if (!Rest)
+                    continue;
+                *Rest++ = UNICODE_NULL;
+                Name = PackageTrim(Name);
+                if (PackageSplit(Rest, &Directory, &Hash))
+                    PackageInstallEntry(Name, Directory, Hash);
+            }
+            HeapFree(ProcessHeap, 0, List);
+        }
+    }
+
+    /* the answer file of an unattended image: [Packages] name = directory|sha256 */
+    if (GetWindowsDirectoryW(Path, ARRAYSIZE(Path)) && SUCCEEDED(StringCchCatW(Path, ARRAYSIZE(Path), L"\\unattend.inf")))
+    {
+        Section = HeapAlloc(ProcessHeap, 0, Size * sizeof(WCHAR));
+        if (Section)
+        {
+            Count = GetPrivateProfileSectionW(L"Packages", Section, Size, Path);
+            if (Count != 0 && Count < Size - 2)
+            {
+                for (Line = Section; *Line; Line += wcslen(Line) + 1)
+                {
+                    PWSTR Equals = wcschr(Line, L'='), Directory, Hash;
+
+                    if (!Equals)
+                        continue;
+                    *Equals++ = UNICODE_NULL;
+                    if (PackageSplit(Equals, &Directory, &Hash))
+                        PackageInstallEntry(PackageTrim(Line), Directory, Hash);
+                }
+            }
+            HeapFree(ProcessHeap, 0, Section);
+        }
+    }
 }

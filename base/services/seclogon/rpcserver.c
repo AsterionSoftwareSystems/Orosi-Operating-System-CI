@@ -334,7 +334,6 @@ SeclClientPrimaryToken(
 }
 
 
-/* The logon SID of the RPC client's token, in a heap buffer the caller frees; NULL when it has none */
 static
 PSID
 SeclCallerLogonSid(
@@ -371,10 +370,7 @@ SeclCallerLogonSid(
     return NULL;
 }
 
-/* Windows logs the named user on with the caller's logon SID in place of a new one: the new
-   process reaches the window station and desktop its caller reaches, for as long as any of its
-   processes runs, and no DACL is granted or revoked. A TCB holder may pass the logon SID as a
-   local group; the LSA then mints none of its own. */
+/* As on Windows, the new logon carries the caller's logon SID instead of its own: no desktop DACL edits */
 static
 BOOL
 SeclLogonWithCallerSid(

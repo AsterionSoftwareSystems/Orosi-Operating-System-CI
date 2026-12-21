@@ -530,6 +530,7 @@ TestImage(const BYTE *Digest, DWORD DigestSize)
     CRYPT_PROVIDER_DATA *ProvData;
     CRYPT_PROVIDER_SGNR *Signer;
     DRIVER_VER_INFO Version;
+    HANDLE Exclusive;
     BYTE Hash[64];
     DWORD Size;
     ALG_ID Algorithm;
@@ -543,6 +544,11 @@ TestImage(const BYTE *Digest, DWORD DigestSize)
     Data.dwStateAction = WTD_STATEACTION_VERIFY;
     Ret = WinVerifyTrust(INVALID_HANDLE_VALUE, &Generic, &Data);
     ok_hex(Ret, ERROR_SUCCESS);
+    ok(File.hFile == INVALID_HANDLE_VALUE, "the verified file is still held: %p\n", File.hFile);
+    Exclusive = CreateFileW(ImagePath, GENERIC_READ, 0, NULL, OPEN_EXISTING, 0, NULL);
+    ok(Exclusive != INVALID_HANDLE_VALUE, "the verified file is still open: %lu\n", GetLastError());
+    if (Exclusive != INVALID_HANDLE_VALUE)
+        CloseHandle(Exclusive);
     ProvData = WTHelperProvDataFromStateData(Data.hWVTStateData);
     ok(ProvData != NULL, "no provider data\n");
     if (ProvData)

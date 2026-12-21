@@ -408,12 +408,14 @@ static LONG WINTRUST_DefaultVerify(HWND hwnd, GUID *actionID,
         provData->psPfns->pfnFree(provData->pPDSip->pSip);
         provData->pPDSip->pSip = NULL;
     }
-    /* Firefox closes the state only on success: do not hold its file open after a failure */
-    if (err && provData->fOpenedFile &&
+    /* Win11 releases the file it opened as soon as the verify is done */
+    if (provData->fOpenedFile &&
         data->dwUnionChoice == WTD_CHOICE_FILE && data->pFile)
     {
         CloseHandle(data->pFile->hFile);
         data->pFile->hFile = INVALID_HANDLE_VALUE;
+        if (provData->pPDSip && provData->pPDSip->psSipSubjectInfo)
+            provData->pPDSip->psSipSubjectInfo->hFile = INVALID_HANDLE_VALUE;
         provData->fOpenedFile = FALSE;
     }
 #endif

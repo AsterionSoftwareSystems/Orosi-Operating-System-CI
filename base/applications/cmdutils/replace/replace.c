@@ -413,6 +413,14 @@ INT recFindSubDirs(DWORD dwFlags,
     return filesReplaced;
 }
 
+/* Win11 26100: an argument that does not fit its MAX_PATH buffer is reported as an invalid switch, exit code 11 */
+static INT ArgumentTooLong(LPCTSTR arg)
+{
+    ConOutResPrintf(STRING_REPLACE_ERROR1, arg);
+    ConOutResPrintf(STRING_REPLACE_HELP3);
+    return 11;
+}
+
 INT cmd_replace(INT argc, WCHAR **argv)
 {
     LPTSTR *arg;
@@ -530,10 +538,13 @@ INT cmd_replace(INT argc, WCHAR **argv)
                 ConOutResPrintf(STRING_REPLACE_HELP3);
                 return 3; /* Error */
             }
+            /* Windows takes an argument that does not fit MAX_PATH for an invalid switch */
+            if (!getPath(szDestPath, arg[destIndex]))
+                return ArgumentTooLong(arg[destIndex]);
             /* Make sure that destination exists */
-            if (!getPath(szDestPath, arg[destIndex]) || !IsExistingDirectory(szDestPath))
+            if (!IsExistingDirectory(szDestPath))
             {
-                ConOutResPrintf(STRING_REPLACE_ERROR2, szDestPath[0] ? szDestPath : arg[destIndex]);
+                ConOutResPrintf(STRING_REPLACE_ERROR2, szDestPath);
                 ConOutResPrintf(STRING_REPLACE_HELP3);
                 return 3; /* Error */
             }
@@ -545,22 +556,14 @@ INT cmd_replace(INT argc, WCHAR **argv)
         DWORD cwdLen = GetCurrentDirectory(MAX_PATH, szDestPath);
 
         if (cwdLen == 0 || cwdLen >= MAX_PATH)
-        {
-            ConOutResPrintf(STRING_REPLACE_ERROR2, _T("."));
-            ConOutResPrintf(STRING_REPLACE_HELP3);
-            return 3; /* Error */
-        }
+            return ArgumentTooLong(_T("."));
     }
 
     /* Get the full source path */
     if (!(_tcslen(arg[srcIndex]) == 2 && arg[srcIndex][1] == ':'))
     {
         if (!getPath(szSrcPath, arg[srcIndex]))
-        {
-            ConOutResPrintf(STRING_REPLACE_ERROR2, arg[srcIndex]);
-            ConOutResPrintf(STRING_REPLACE_HELP3);
-            return 3; /* Error */
-        }
+            return ArgumentTooLong(arg[srcIndex]);
     }
     else
         _tcscpy(szSrcPath,arg[srcIndex]);
@@ -593,7 +596,12 @@ INT cmd_replace(INT argc, WCHAR **argv)
 
     /* Add an extra \ to the destination path if needed */
     if (szDestPath[_tcslen(szDestPath) -  1] != _T('\\'))
+    {
+        /* the separator needs one more character plus the terminator */
+        if (_tcslen(szDestPath) + 2 > MAX_PATH)
+            return ArgumentTooLong(destIndex != -1 ? arg[destIndex] : szDestPath);
         _tcscat(szDestPath, _T("\\"));
+    }
 
     /* Save source path */
     _tcscpy(tmpSrcPath,szSrcPath);

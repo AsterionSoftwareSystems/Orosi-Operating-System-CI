@@ -558,12 +558,17 @@ void WCMD_HandleTildeModifiers(WCHAR **start, BOOL atExecute)
 
     /* 4. Handle 's' : Use short paths (File doesn't have to exist) */
     if (wmemchr(firstModifier, 's', modifierLen) != NULL) {
+      DWORD shortlen;
       if (finaloutput[0] != 0x00) lstrcatW(finaloutput, L" ");
 
       /* Convert fullfilename's path to a short path - Save filename away as
          only path is valid, name may not exist which causes GetShortPathName
          to fail if it is provided                                            */
-      if (filepart) {
+      /* An existing file gets its own 8.3 name too, as on Windows */
+      shortlen = exists ? GetShortPathNameW(fullfilename, thisoutput, ARRAY_SIZE(thisoutput)) : 0;
+      if (shortlen && shortlen < ARRAY_SIZE(thisoutput)) {
+        lstrcpyW(fullfilename, thisoutput);
+      } else if (filepart) {
         lstrcpyW(thisoutput, filepart);
         *filepart = 0x00;
         GetShortPathNameW(fullfilename, fullfilename, ARRAY_SIZE(fullfilename));

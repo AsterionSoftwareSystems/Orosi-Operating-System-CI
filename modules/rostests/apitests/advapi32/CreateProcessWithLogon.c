@@ -108,8 +108,7 @@ RunProfileChild(
     return Result;
 }
 
-/* The logon SIDs of a token: 0 when the only one is Expected, 1 when it is another, 2 when there are
-   several or none, 3 when the token cannot be read */
+/* 0: the only logon SID is Expected, 1: another one, 2: several or none, 3: unreadable token */
 static
 DWORD
 CompareLogonSid(
@@ -138,7 +137,6 @@ CompareLogonSid(
     return Count == 1 ? Result : 2;
 }
 
-/* The caller's logon SID as a string, or NULL */
 static
 LPSTR
 CallerLogonSidString(VOID)
@@ -225,8 +223,7 @@ StartRole(
     return TRUE;
 }
 
-/* A setup bootstrapper: starts the next process and exits at once. The middle process waits until the
-   bootstrapper is gone, then starts the late one, which connects to the desktop only after that */
+/* boot exits at once; mid waits until boot is gone, so late connects to the desktop only after that */
 static
 DWORD
 RunBootChild(

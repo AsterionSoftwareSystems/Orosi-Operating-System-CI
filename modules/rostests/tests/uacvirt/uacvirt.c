@@ -213,6 +213,14 @@ static int FileMove(const char *A, const char *B)
     return 0;
 }
 
+static int FileMakeDir(const char *Path)
+{
+    if (!CreateDirectoryA(Path, NULL))
+        return Fail("fmd", GetLastError());
+    printf("fmd ok\n");
+    return 0;
+}
+
 /* handle-relative rename: the name is relative to a handle on the parent directory */
 static int FileRenameRel(const char *Path, const char *NewName)
 {
@@ -976,6 +984,8 @@ static int Dispatch(int argc, char **argv)
         return FileDelete(argv[2]);
     if (!strcmp(C, "fmv") && argc == 4)
         return FileMove(argv[2], argv[3]);
+    if (!strcmp(C, "fmd") && argc == 3)
+        return FileMakeDir(argv[2]);
     if (!strcmp(C, "frn") && argc == 4)
         return FileRenameRel(argv[2], argv[3]);
     if (!strcmp(C, "flsq") && argc == 4)

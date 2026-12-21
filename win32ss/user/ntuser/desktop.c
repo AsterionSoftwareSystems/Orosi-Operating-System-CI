@@ -1693,6 +1693,9 @@ UserRedrawDesktop(VOID)
     PREGION Rgn;
 
     Window = UserGetDesktopWindow();
+    if (!Window)
+        return;
+
     Rgn = IntSysCreateRectpRgnIndirect(&Window->rcWindow);
 
     IntInvalidateWindows(Window,

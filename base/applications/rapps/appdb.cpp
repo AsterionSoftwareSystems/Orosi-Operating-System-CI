@@ -181,13 +181,36 @@ CAppDB::EnumerateFiles()
     return TRUE;
 }
 
+/* The catalog shipped in the image (system32\rappmgr2.cab, built from base/applications/rapps/db): fills an empty database
+ * without any network. */
+BOOL
+CAppDB::SeedFromBundledCatalog()
+{
+    WCHAR SystemDir[MAX_PATH];
+    if (!GetSystemDirectoryW(SystemDir, _countof(SystemDir)))
+        return FALSE;
+
+    CPathW CabFile = SystemDir;
+    CabFile += APPLICATION_DATABASE_NAME;
+    if (!PathFileExistsW(CabFile))
+        return FALSE;
+
+    CPathW AppsPath = m_BasePath;
+    AppsPath += RAPPS_DATABASE_SUBDIR;
+    return ExtractFilesFromCab(APPLICATION_DATABASE_NAME, SystemDir, AppsPath) && EnumerateFiles();
+}
+
 VOID
-CAppDB::UpdateAvailable()
+CAppDB::UpdateAvailable(BOOL bOnline)
 {
     if (!CreateDirectoryW(m_BasePath, NULL) && GetLastError() != ERROR_ALREADY_EXISTS)
         return;
 
     if (EnumerateFiles())
+        return;
+
+    /* Only an explicit "Update database" goes online; a first start or a reset uses the bundled catalog */
+    if (!bOnline && SeedFromBundledCatalog())
         return;
 
     DownloadApplicationsDB(
@@ -196,7 +219,11 @@ CAppDB::UpdateAvailable()
     CPathW AppsPath = m_BasePath;
     AppsPath += RAPPS_DATABASE_SUBDIR;
     if (!ExtractFilesFromCab(APPLICATION_DATABASE_NAME, m_BasePath, AppsPath))
+    {
+        /* No download (offline, or the online catalog is not reachable): the bundled catalog keeps the Store usable */
+        SeedFromBundledCatalog();
         return;
+    }
 
     CPathW CabFile = m_BasePath;
     CabFile += APPLICATION_DATABASE_NAME;

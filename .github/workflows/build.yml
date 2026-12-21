@@ -55,7 +55,7 @@ jobs:
             arch: amd64
       fail-fast: false
     runs-on: ubuntu-24.04
-    timeout-minutes: 180
+    timeout-minutes: 240
     env:
       # LRM-RS special pool is the amd64 default (owner order 2026-11-14). ON unless an explicit opt-out.
       LRM_RS: ${{ (github.event_name == 'workflow_dispatch' && inputs.lrm_rs == 'off' && !inputs.force_panic) && 'OFF' || 'ON' }}
@@ -187,7 +187,7 @@ jobs:
         ninja -C ${{steps.configure.outputs.outdir}} submodules
 
     - name: Build images
-      timeout-minutes: 120
+      timeout-minutes: 200  # a cold ccache (new branch, image cache evicted) needs ~135 min; warm runs stay far below
       run: |
         . "$HOME/.local/opt/rosbe/rosbe-env.sh"
         ninja -C ${{steps.configure.outputs.outdir}} -j$(nproc) bootcd liberntimg liberntvhd -k0
@@ -231,21 +231,23 @@ jobs:
         (cd applier-out && sha256sum OrosiUpdatePending.exe | tee OrosiUpdatePending.exe.sha256 && wc -c < OrosiUpdatePending.exe)
 
     - name: Collect image file list
-      continue-on-error: true
       run: |
         mkdir -p filelist-out
         outdir=${{steps.configure.outputs.outdir}}
-        lst=$(find "$outdir" -name 'livecd*.lst' | head -n1)
-        if [ -n "$lst" ]; then
-          cp "$lst" filelist-out/
-          # install path, sha256, size of every host file the list copies into the image
-          grep -v '^[#;]' "$lst" | grep '=' | while IFS='=' read -r dest src; do
-            f="$src"; [ -f "$f" ] || f="$outdir/$src"
-            if [ -f "$f" ]; then printf '%s\t%s\t%s\n' "$dest" "$(sha256sum "$f" | cut -d' ' -f1)" "$(wc -c < "$f")"; fi
-          done > filelist-out/image-files.tsv
-        else
-          echo 'no livecd*.lst under outdir' | tee filelist-out/NO-LST.txt
-        fi
+        # Orosi.img (liberntimg) is built from boot/preinstall.effective.lst; the livecd*.lst
+        # lists belong to other images (livecd.optional.<config>.lst is often empty).
+        lst="$outdir/boot/preinstall.effective.lst"
+        [ -s "$lst" ] || { echo "::error::image file list $lst is missing or empty"; exit 1; }
+        cp "$lst" filelist-out/
+        inv="$outdir/boot/preinstall.files"; [ -f "$inv" ] && cp "$inv" filelist-out/
+        # install path, sha256, size of every host file the list copies into the image
+        grep -v '^[#;]' "$lst" | grep '=' | while IFS='=' read -r dest src; do
+          f="$src"; [ -f "$f" ] || f="$outdir/$src"
+          if [ -f "$f" ]; then printf '%s\t%s\t%s\n' "$dest" "$(sha256sum "$f" | cut -d' ' -f1)" "$(wc -c < "$f")"; fi
+        done > filelist-out/image-files.tsv
+        n=$(wc -l < filelist-out/image-files.tsv)
+        [ "$n" -gt 0 ] || { echo "::error::image-files.tsv is empty: no entry of $lst resolved to a host file"; exit 1; }
+        echo "image-files.tsv: $n files from $lst"
 
     - name: Print ccache statistics
       if: ${{ always() && steps.ccache_restore.outcome == 'success' }}
@@ -565,6 +567,8 @@ jobs:
         OUT=${{steps.configure.outputs.outdir}}
         mkdir -p kmtests-out
         find "$OUT/modules/rostests/kmtests" -type f \( -name '*.exe' -o -name '*.sys' -o -name '*.dll' -o -name '*.inf' \) -exec cp -v {} kmtests-out/ \;
+        # Bugcheck Phase I test pair (crash driver + controller) for the VM milestone.
+        cp -v "$OUT/modules/rostests/drivers/crashtest/crashtest.sys" "$OUT/modules/rostests/drivers/crashtest/crashctl.exe" kmtests-out/
         ls -l kmtests-out
 
     - name: Upload the kmtests binaries
@@ -590,9 +594,9 @@ jobs:
         if [ -d "$OUT/_wow64_i386/modules/rostests/apitests" ]; then
           find "$OUT/_wow64_i386/modules/rostests/apitests" -type f -name '*_apitest.exe' -exec cp -v {} apitests-out/wow64/ \;
         fi
-        find "$OUT/modules/rostests/tests" -type f \( -name 'lowil.exe' -o -name 'elevadm.exe' -o -name 'uacvirt.exe' -o -name 'uacvirt_m.exe' -o -name 'uacvirt_a.exe' \) -exec cp -v {} apitests-out/amd64/ \;
+        find "$OUT/modules/rostests/tests" -type f \( -name 'lowil.exe' -o -name 'lowilrun.exe' -o -name 'elevadm.exe' -o -name 'uacvirt.exe' -o -name 'uacvirt_m.exe' -o -name 'uacvirt_a.exe' \) -exec cp -v {} apitests-out/amd64/ \;
         if [ -d "$OUT/_wow64_i386/modules/rostests/tests" ]; then
-          find "$OUT/_wow64_i386/modules/rostests/tests" -type f \( -name 'lowil.exe' -o -name 'elevadm.exe' -o -name 'uacvirt.exe' -o -name 'uacvirt_m.exe' -o -name 'uacvirt_a.exe' \) -exec cp -v {} apitests-out/wow64/ \;
+          find "$OUT/_wow64_i386/modules/rostests/tests" -type f \( -name 'lowil.exe' -o -name 'lowilrun.exe' -o -name 'elevadm.exe' -o -name 'uacvirt.exe' -o -name 'uacvirt_m.exe' -o -name 'uacvirt_a.exe' \) -exec cp -v {} apitests-out/wow64/ \;
         fi
         # credprov_apitest needs its harness, test modules and the hooked credprovs build beside it;
         # credprov_absent.dll must stay missing for the Framework missing-dependency case.
@@ -736,9 +740,12 @@ jobs:
         OUT=${{steps.configure.outputs.outdir}}
         mkdir -p apitests-out/i386
         find "$OUT/modules/rostests/apitests" -type f -name 'uacvirt_apitest.exe' -exec cp -v {} apitests-out/i386/ \;
-        find "$OUT/modules/rostests/tests" -type f \( -name 'lowil.exe' -o -name 'elevadm.exe' -o -name 'uacvirt.exe' -o -name 'uacvirt_m.exe' -o -name 'uacvirt_a.exe' \) -exec cp -v {} apitests-out/i386/ \;
-        ls -l apitests-out/i386
-        for f in uacvirt_apitest lowil elevadm uacvirt uacvirt_m uacvirt_a; do
+        find "$OUT/modules/rostests/tests" -type f \( -name 'lowil.exe' -o -name 'lowilrun.exe' -o -name 'elevadm.exe' -o -name 'uacvirt.exe' -o -name 'uacvirt_m.exe' -o -name 'uacvirt_a.exe' \) -exec cp -v {} apitests-out/i386/ \;
+        # Bugcheck Phase I test pair for the i386 VM milestone.
+        mkdir -p apitests-out/i386/crashtest
+        find "$OUT/modules/rostests/drivers/crashtest" -type f \( -name 'crashtest.sys' -o -name 'crashctl.exe' \) -exec cp -v {} apitests-out/i386/crashtest/ \;
+        ls -l apitests-out/i386 apitests-out/i386/crashtest
+        for f in uacvirt_apitest lowil lowilrun elevadm uacvirt uacvirt_m uacvirt_a; do
           test -f "apitests-out/i386/$f.exe" || { echo "missing $f.exe"; exit 1; }
         done
 
@@ -770,6 +777,28 @@ jobs:
         while read -r id; do
           gh cache delete "$id" --repo "$GITHUB_REPOSITORY" || true
         done
+
+    - name: Collect the i386 kmtests binaries
+      if: ${{ !cancelled() }}
+      # kmtest.exe + kmtest_drv.sys and the bugcheck crashtest pair (crashtest.sys,
+      # crashctl.exe) from the native i386 build, for the i386 VM crash rows.
+      run: |
+        OUT=${{steps.configure.outputs.outdir}}
+        mkdir -p kmtests-out/crashtest
+        find "$OUT/modules/rostests/kmtests" -type f \( -name '*.exe' -o -name '*.sys' -o -name '*.dll' -o -name '*.inf' \) -exec cp -v {} kmtests-out/ \;
+        find "$OUT/modules/rostests/drivers/crashtest" -type f \( -name 'crashtest.sys' -o -name 'crashctl.exe' \) -exec cp -v {} kmtests-out/crashtest/ \;
+        ls -l kmtests-out kmtests-out/crashtest
+        for f in kmtest.exe kmtest_drv.sys crashtest/crashtest.sys crashtest/crashctl.exe; do
+          test -f "kmtests-out/$f" || { echo "missing $f"; exit 1; }
+        done
+
+    - name: Upload the i386 kmtests binaries
+      if: ${{ !cancelled() }}
+      uses: actions/upload-artifact@v7
+      with:
+        name: kmtests-clang-i386-${{github.sha}}
+        path: kmtests-out/
+        if-no-files-found: error
 
   ntfslib-host-tests:
     if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.lrm_rs == 'on') }}
@@ -1413,6 +1442,8 @@ jobs:
         Get-ChildItem -Recurse "$out/modules/rostests/kmtests" -File |
             Where-Object { $_.Extension -in '.exe', '.sys', '.dll', '.inf' } |
             ForEach-Object { Copy-Item -Verbose $_.FullName kmtests-out/ }
+        # Bugcheck Phase I test pair (crash driver + controller) for the VM milestone.
+        Copy-Item -Verbose "$out/modules/rostests/drivers/crashtest/crashtest.sys", "$out/modules/rostests/drivers/crashtest/crashctl.exe" kmtests-out/
         Get-ChildItem kmtests-out
 
     - name: Upload the kmtests binaries
@@ -1445,12 +1476,12 @@ jobs:
                 ForEach-Object { Copy-Item -Verbose $_.FullName apitests-out/wow64/ }
         }
         Get-ChildItem -Recurse "$out/modules/rostests/tests" -File |
-            Where-Object { $_.Name -in 'lowil.exe', 'elevadm.exe', 'uacvirt.exe', 'uacvirt_m.exe', 'uacvirt_a.exe' } |
+            Where-Object { $_.Name -in 'lowil.exe', 'lowilrun.exe', 'elevadm.exe', 'uacvirt.exe', 'uacvirt_m.exe', 'uacvirt_a.exe' } |
             ForEach-Object { Copy-Item -Verbose $_.FullName apitests-out/amd64/ }
         # The 32-bit uacvirt helpers are the ones virtualization applies to.
         if (Test-Path "$out/_wow64_i386/modules/rostests/tests") {
             Get-ChildItem -Recurse "$out/_wow64_i386/modules/rostests/tests" -File |
-                Where-Object { $_.Name -in 'lowil.exe', 'elevadm.exe', 'uacvirt.exe', 'uacvirt_m.exe', 'uacvirt_a.exe' } |
+                Where-Object { $_.Name -in 'lowil.exe', 'lowilrun.exe', 'elevadm.exe', 'uacvirt.exe', 'uacvirt_m.exe', 'uacvirt_a.exe' } |
                 ForEach-Object { Copy-Item -Verbose $_.FullName apitests-out/wow64/ }
         }
         # credprov_apitest needs its harness, test modules and the hooked credprovs build beside it;

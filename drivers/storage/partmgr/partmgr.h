@@ -63,6 +63,8 @@ typedef struct _FDO_EXTENSION
     LIST_ENTRY DiskListEntry; // in PartMgrDiskList; this, Started, StartSequence and Identity under PartMgrDiskListLock
     BOOLEAN Started;
     ULONG StartSequence; // start order, decides which of two disks with the same identity stays online
+    BOOLEAN HoldsSystemVolume; // PartMgrIsSystemDisk() at the last enumeration; such a disk never loses a collision
+    BOOLEAN ClaimDeferred; // collided while \SystemRoot was still an ARC path; re-enumerated once it is resolved
     struct {
         BOOLEAN Valid;
         PARTITION_STYLE Style;

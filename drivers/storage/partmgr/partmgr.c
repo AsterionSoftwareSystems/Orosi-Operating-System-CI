@@ -320,59 +320,170 @@ PartMgrDiskIdentityCollides(
     return other != NULL;
 }
 
-// Decides a signature collision in one step under the list lock: the disk that started earlier keeps its identity.
-// Returns TRUE when this disk goes offline; a later-started holder is sent offline and re-enumerated instead.
+// Collision verdict under the list lock: the disk holding the system volume wins, otherwise the one that started earlier
 CODE_SEG("PAGE")
 BOOLEAN
 PartMgrClaimDiskIdentity(
     _In_ PFDO_EXTENSION FdoExtension)
 {
     PDEVICE_OBJECT losers[8];
-    ULONG loserCount = 0, i;
+    ULONG loserCount, i;
     BOOLEAN offline = FALSE;
 
     PAGED_CODE();
 
-    ExAcquireFastMutex(&PartMgrDiskListLock);
-    if (FdoExtension->Identity.Valid &&
-        !(PartMgrGetDiskAttributes(FdoExtension) & DISK_ATTRIBUTE_OFFLINE))
+    do
     {
-        for (PLIST_ENTRY entry = PartMgrDiskList.Flink; entry != &PartMgrDiskList; entry = entry->Flink)
+        loserCount = 0;
+        ExAcquireFastMutex(&PartMgrDiskListLock);
+        if (FdoExtension->Identity.Valid &&
+            !(PartMgrGetDiskAttributes(FdoExtension) & DISK_ATTRIBUTE_OFFLINE))
         {
-            PFDO_EXTENSION other = CONTAINING_RECORD(entry, FDO_EXTENSION, DiskListEntry);
+            for (PLIST_ENTRY entry = PartMgrDiskList.Flink; entry != &PartMgrDiskList; entry = entry->Flink)
+            {
+                PFDO_EXTENSION other = CONTAINING_RECORD(entry, FDO_EXTENSION, DiskListEntry);
+                BOOLEAN iLose;
 
-            if (!PartMgrOnlineDiskHasIdentity(other, FdoExtension, FdoExtension->Identity.Style,
-                                              FdoExtension->Identity.Signature, &FdoExtension->Identity.DiskId))
-            {
-                continue;
-            }
-            if (other->StartSequence < FdoExtension->StartSequence)
-            {
-                PartMgrSetOfflineState(FdoExtension, TRUE, PARTMGR_OFFLINE_SIGNATURE_COLLISION);
-                offline = TRUE;
-                break;
-            }
-            PartMgrSetOfflineState(other, TRUE, PARTMGR_OFFLINE_SIGNATURE_COLLISION);
-            if (loserCount < RTL_NUMBER_OF(losers))
-            {
-                ObReferenceObject(other->DeviceObject);
-                losers[loserCount++] = other->DeviceObject;
+                if (!PartMgrOnlineDiskHasIdentity(other, FdoExtension, FdoExtension->Identity.Style,
+                                                  FdoExtension->Identity.Signature, &FdoExtension->Identity.DiskId))
+                {
+                    continue;
+                }
+                if (FdoExtension->HoldsSystemVolume != other->HoldsSystemVolume)
+                    iLose = other->HoldsSystemVolume;
+                else
+                    iLose = other->StartSequence < FdoExtension->StartSequence;
+                if (iLose)
+                {
+                    PartMgrSetOfflineState(FdoExtension, TRUE, PARTMGR_OFFLINE_SIGNATURE_COLLISION);
+                    offline = TRUE;
+                    break;
+                }
+                PartMgrSetOfflineState(other, TRUE, PARTMGR_OFFLINE_SIGNATURE_COLLISION);
+                if (loserCount < RTL_NUMBER_OF(losers))
+                {
+                    ObReferenceObject(other->DeviceObject);
+                    losers[loserCount++] = other->DeviceObject;
+                }
             }
         }
-    }
+        ExReleaseFastMutex(&PartMgrDiskListLock);
+
+        for (i = 0; i < loserCount; i++)
+        {
+            PFDO_EXTENSION other = losers[i]->DeviceExtension;
+
+            ERR("Disk %lu: loses its signature to disk %lu, going offline\n",
+                other->DiskData.DeviceNumber, FdoExtension->DiskData.DeviceNumber);
+            if (!other->Removed)
+                IoInvalidateDeviceRelations(other->PhysicalDiskDO, BusRelations);
+            ObDereferenceObject(losers[i]);
+        }
+    } while (!offline && loserCount == RTL_NUMBER_OF(losers)); // more holders than the array: scan again
+
+    return offline;
+}
+
+static
+CODE_SEG("PAGE")
+VOID
+PartMgrQuerySystemRoot(
+    _Inout_ PUNICODE_STRING Target);
+
+/* TRUE until the kernel has reassigned \SystemRoot from its ARC form to the mounted boot volume */
+static
+CODE_SEG("PAGE")
+BOOLEAN
+PartMgrBootVolumeUnresolved(VOID)
+{
+    WCHAR buffer[256];
+    UNICODE_STRING target = {0, sizeof(buffer), buffer};
+    UNICODE_STRING arcPrefix = RTL_CONSTANT_STRING(L"\\ArcName\\");
+
+    PAGED_CODE();
+
+    PartMgrQuerySystemRoot(&target);
+    return target.Length == 0 || RtlPrefixUnicodeString(&arcPrefix, &target, TRUE);
+}
+
+// Waits for \SystemRoot to be resolved, then re-enumerates the disks whose collision verdict was deferred at boot
+static
+VOID
+NTAPI
+PartMgrDeferredClaimThread(
+    _In_ PVOID Context)
+{
+    LARGE_INTEGER interval;
+    PDEVICE_OBJECT pending[8];
+    ULONG count, i, round;
+
+    UNREFERENCED_PARAMETER(Context);
+
+    interval.QuadPart = -5000000; /* 500 ms */
+    for (round = 0; round < 240 && PartMgrBootVolumeUnresolved(); round++)
+        KeDelayExecutionThread(KernelMode, FALSE, &interval);
+
+    do
+    {
+        count = 0;
+        ExAcquireFastMutex(&PartMgrDiskListLock);
+        for (PLIST_ENTRY entry = PartMgrDiskList.Flink;
+             entry != &PartMgrDiskList && count < RTL_NUMBER_OF(pending);
+             entry = entry->Flink)
+        {
+            PFDO_EXTENSION disk = CONTAINING_RECORD(entry, FDO_EXTENSION, DiskListEntry);
+
+            if (disk->ClaimDeferred && !disk->Removed)
+            {
+                disk->ClaimDeferred = FALSE;
+                ObReferenceObject(disk->DeviceObject);
+                pending[count++] = disk->DeviceObject;
+            }
+        }
+        ExReleaseFastMutex(&PartMgrDiskListLock);
+
+        for (i = 0; i < count; i++)
+        {
+            PFDO_EXTENSION disk = pending[i]->DeviceExtension;
+
+            INFO("Disk %lu: boot volume resolved, deciding its deferred signature collision\n",
+                 disk->DiskData.DeviceNumber);
+            IoInvalidateDeviceRelations(disk->PhysicalDiskDO, BusRelations);
+            ObDereferenceObject(pending[i]);
+        }
+    } while (count == RTL_NUMBER_OF(pending));
+
+    PsTerminateSystemThread(STATUS_SUCCESS);
+}
+
+// At boot nothing goes offline for a collision until the kernel has picked its boot volume; one thread settles it later
+static
+CODE_SEG("PAGE")
+VOID
+PartMgrDeferClaim(
+    _In_ PFDO_EXTENSION FdoExtension)
+{
+    static LONG threadStarted = 0;
+    HANDLE thread;
+
+    PAGED_CODE();
+
+    ExAcquireFastMutex(&PartMgrDiskListLock);
+    FdoExtension->ClaimDeferred = TRUE;
     ExReleaseFastMutex(&PartMgrDiskListLock);
 
-    for (i = 0; i < loserCount; i++)
+    if (InterlockedCompareExchange(&threadStarted, 1, 0) == 0)
     {
-        PFDO_EXTENSION other = losers[i]->DeviceExtension;
-
-        ERR("Disk %lu: started after disk %lu with the same signature, going offline\n",
-            other->DiskData.DeviceNumber, FdoExtension->DiskData.DeviceNumber);
-        if (!other->Removed)
-            IoInvalidateDeviceRelations(other->PhysicalDiskDO, BusRelations);
-        ObDereferenceObject(losers[i]);
+        if (NT_SUCCESS(PsCreateSystemThread(&thread, THREAD_ALL_ACCESS, NULL, NULL, NULL,
+                                            PartMgrDeferredClaimThread, NULL)))
+        {
+            ZwClose(thread);
+        }
+        else
+        {
+            InterlockedExchange(&threadStarted, 0);
+        }
     }
-    return offline;
 }
 
 /* Prefix match of a volume device name against an object path such as \Device\HarddiskVolume2\Orosi */
@@ -412,8 +523,7 @@ PartMgrQuerySystemRoot(
     ZwClose(handle);
 }
 
-// The disk that holds the boot volume (\SystemRoot), the system partition (HKLM\SYSTEM\Setup\SystemPartition) or a
-// paging, hibernation or crash dump path stays online, as on Windows. Requires partitioning lock held.
+// Boot volume (\SystemRoot), system partition (HKLM\SYSTEM\Setup\SystemPartition) or a paging/hibernation/dump path; lock held
 CODE_SEG("PAGE")
 BOOLEAN
 PartMgrIsSystemDisk(
@@ -760,8 +870,7 @@ PartMgrGetDriveLayout(
     return status;
 }
 
-// Writes a fresh MBR signature or GPT disk GUID that no online disk uses (partitioning lock held), as Windows
-// does when a disk whose identity collided is brought online
+// Writes a fresh MBR signature or GPT disk GUID that no online disk uses (lock held), as Windows does on online
 CODE_SEG("PAGE")
 NTSTATUS
 PartMgrAssignNewDiskIdentity(
@@ -1720,9 +1829,19 @@ FdoHandleDeviceRelations(
 
         // An offline disk exposes no partitions, so nothing of it gets mounted (a signature collision parks it offline)
         BOOLEAN offline = (PartMgrGetDiskAttributes(FdoExtension) & DISK_ATTRIBUTE_OFFLINE) != 0;
-        if (!offline && PartMgrClaimDiskIdentity(FdoExtension))
+        BOOLEAN system = PartMgrIsSystemDisk(FdoExtension);
+        ExAcquireFastMutex(&PartMgrDiskListLock);
+        FdoExtension->HoldsSystemVolume = system;
+        ExReleaseFastMutex(&PartMgrDiskListLock);
+        if (!offline && PartMgrDiskIdentityCollides(FdoExtension) && PartMgrBootVolumeUnresolved())
         {
-            ERR("Disk %lu: its signature belongs to an online disk that started earlier, staying offline\n",
+            INFO("Disk %lu: signature collision before the boot volume is known, deferring the verdict\n",
+                 FdoExtension->DiskData.DeviceNumber);
+            PartMgrDeferClaim(FdoExtension);
+        }
+        else if (!offline && PartMgrClaimDiskIdentity(FdoExtension))
+        {
+            ERR("Disk %lu: its signature belongs to an online disk that outranks it, staying offline\n",
                 FdoExtension->DiskData.DeviceNumber);
             offline = TRUE;
         }

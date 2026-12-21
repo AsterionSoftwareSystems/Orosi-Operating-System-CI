@@ -449,10 +449,7 @@ IntMsqSetWakeMask(DWORD WakeMask)
 
    if (Win32Thread->pcti)
    {
-      /* This runs under the shared USER lock, as do timer and sent-message
-       * wakers (MsqWakeQueue under DLT_QUEUE). Test the bits and reset the
-       * event under the same domain lock, or a wake that lands between the
-       * test and the reset is erased and the wait never ends. */
+      /* Same domain lock as MsqWakeQueue, or a wake between the test and the reset is lost */
       BOOLEAN bDomQ = UserDomainLockExclusive(DLT_QUEUE);
 
       Win32Thread->pcti->fsWakeMask = LOWORD(WakeMask);

@@ -125,21 +125,11 @@ static HICON DynamicLoadIcon(HINSTANCE hinst)
 
             if (uiHour != 0)
             {
-                WCHAR szFormat[256];
-                LoadStringW(hinst, IDS_PWR_HOURS_REMAINING, szFormat, _countof(szFormat));
-                WCHAR szBuffer[256];
-                DWORD_PTR args[] = { uiHour, uiMin, PowerStatus.BatteryLifePercent };
-                FormatMessageW(FORMAT_MESSAGE_FROM_STRING | FORMAT_MESSAGE_ARGUMENT_ARRAY, szFormat, 0, 0, szBuffer, _countof(szBuffer), (va_list*)args);
-                g_strTooltip = szBuffer;
+                g_strTooltip.FormatMessage(IDS_PWR_HOURS_REMAINING, uiHour, uiMin, (UINT)PowerStatus.BatteryLifePercent);
             }
             else
             {
-                WCHAR szFormat[256];
-                LoadStringW(hinst, IDS_PWR_MINUTES_REMAINING, szFormat, _countof(szFormat));
-                WCHAR szBuffer[256];
-                DWORD_PTR args[] = { uiMin, PowerStatus.BatteryLifePercent };
-                FormatMessageW(FORMAT_MESSAGE_FROM_STRING | FORMAT_MESSAGE_ARGUMENT_ARRAY, szFormat, 0, 0, szBuffer, _countof(szBuffer), (va_list*)args);
-                g_strTooltip = szBuffer;
+                g_strTooltip.FormatMessage(IDS_PWR_MINUTES_REMAINING, uiMin, (UINT)PowerStatus.BatteryLifePercent);
             }
         }
         else

@@ -445,7 +445,7 @@ HiveSetElement(PBCD_STORE Store, const GUID *Id, ULONG Element, const BCD_VALUE 
 static DWORD
 HiveDeleteElement(PBCD_STORE Store, const GUID *Id, ULONG Element)
 {
-    WCHAR Name[16];
+    WCHAR Name[32];
     HKEY Object;
     DWORD Error;
 

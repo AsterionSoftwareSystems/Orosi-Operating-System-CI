@@ -54,11 +54,11 @@ int cmpr(const void *a, const void *b)
 
     if (!rev)
     {
-        return strcmp(A, B);
+        return _stricmp(A, B);
     }
     else
     {
-        return strcmp(B, A);
+        return _stricmp(B, A);
     }
 }
 
@@ -145,9 +145,14 @@ int main(int argc, char **argv)
             break;
         }
 
-        if(strlen(temp))
+        /* only a real line ending is dropped; the last line may have none */
         {
-            temp[strlen(temp) - 1] = '\0';
+            size_t len = strlen(temp);
+
+            if (len && temp[len - 1] == '\n')
+                temp[--len] = '\0';
+            if (len && temp[len - 1] == '\r')
+                temp[--len] = '\0';
         }
 
         list[nr] = (char *) malloc(strlen(temp) + 1);

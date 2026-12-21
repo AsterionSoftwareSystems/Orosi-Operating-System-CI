@@ -1257,11 +1257,10 @@ IntSetOwner(HWND hWnd, HWND hWndNewOwner)
       goto Error;
    }
 
-   /* An owner above the window's thread or the caller would share its input queue with them,
-    * and a caller below the window may not change its owner */
+   /* The caller may not change the owner of a window above it nor hand it an owner above it; a
+    * window of a lower process may be given the caller's own window as owner, as with SetParent */
    if ((WndNewOwner &&
-        (!IntUipiIsThreadAllowed(Wnd->head.pti->ppi, WndNewOwner->head.pti, WndNewOwner) ||
-         !IntUipiIsThreadAllowed(((PTHREADINFO)PsGetCurrentThreadWin32Thread())->ppi, WndNewOwner->head.pti, WndNewOwner))) ||
+        !IntUipiIsThreadAllowed(((PTHREADINFO)PsGetCurrentThreadWin32Thread())->ppi, WndNewOwner->head.pti, WndNewOwner)) ||
        !IntUipiIsThreadAllowed(((PTHREADINFO)PsGetCurrentThreadWin32Thread())->ppi, Wnd->head.pti, Wnd))
    {
       EngSetLastError(ERROR_ACCESS_DENIED);
@@ -1337,11 +1336,11 @@ co_IntSetParent(PWND Wnd, PWND WndNewParent)
       return NULL;
    }
 
-   /* A parent above the window's thread or the caller would share its input queue with them,
-    * and a caller below the window may not move it */
+   /* The caller may not move a window above it nor reach a parent above it. A window of a lower
+    * process may be placed under the caller's own window, as Windows lets the browser adopt the
+    * child window of its low integrity GPU process */
    if ((!UserIsDesktopWindow(WndNewParent) && !UserIsMessageWindow(WndNewParent) &&
-        (!IntUipiIsThreadAllowed(Wnd->head.pti->ppi, WndNewParent->head.pti, WndNewParent) ||
-         !IntUipiIsThreadAllowed(((PTHREADINFO)PsGetCurrentThreadWin32Thread())->ppi, WndNewParent->head.pti, WndNewParent))) ||
+        !IntUipiIsThreadAllowed(((PTHREADINFO)PsGetCurrentThreadWin32Thread())->ppi, WndNewParent->head.pti, WndNewParent)) ||
        !IntUipiIsThreadAllowed(((PTHREADINFO)PsGetCurrentThreadWin32Thread())->ppi, Wnd->head.pti, Wnd))
    {
       EngSetLastError(ERROR_ACCESS_DENIED);

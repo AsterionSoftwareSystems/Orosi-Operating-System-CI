@@ -121,6 +121,13 @@ ParameterError(VOID)
 }
 
 static int
+InvalidDebugSettings(VOID)
+{
+    wprintf(L"The settings are not valid for the debugger type specified.\n");
+    return ParameterError();
+}
+
+static int
 Success(VOID)
 {
     wprintf(L"The operation completed successfully.\n");
@@ -656,11 +663,11 @@ CmdDbgSettings(int argc, WCHAR **argv)
     for (i = 1; i < argc; i++)
     {
         if (!ParseColonValue(argv[i], L"debugport", &Port) && !ParseColonValue(argv[i], L"baudrate", &Baud))
-            return ParameterError();
+            return InvalidDebugSettings();
     }
     if (Port < 1 || Port > 255 ||
         (Baud != 9600 && Baud != 19200 && Baud != 38400 && Baud != 57600 && Baud != 115200))
-        return ParameterError();
+        return InvalidDebugSettings();
 
     ZeroMemory(&Value, sizeof(Value));
     Value.Format = BCD_FORMAT_INTEGER;
@@ -717,7 +724,7 @@ CmdDeleteValue(int argc, WCHAR **argv)
     if (!Error)
         Error = BcdFlushStore(Store);
     if (Error)
-        return Fail(L"An error has occurred deleting the element data.", Error);
+        return Fail(L"An error occurred while attempting to delete the specified data element.", Error);
     return Success();
 }
 

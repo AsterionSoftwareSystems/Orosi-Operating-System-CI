@@ -5006,6 +5006,24 @@ BOOL WINAPI CryptMsgGetAndVerifySigner(HCRYPTMSG hCryptMsg, DWORD cSignerStore,
 }
 
 #ifdef __REACTOS__
+/* A new countersigner's attributes are signed in DER order, as they are encoded; only an existing
+ * signature is verified over the order the signer wrote. */
+static BOOL CRYPT_HashCountersignerAttributes(CSignedMsgData *msgData)
+{
+    BYTE *encoded;
+    DWORD size;
+    BOOL ret;
+
+    ret = CryptEncodeObjectEx(X509_ASN_ENCODING, PKCS_ATTRIBUTES, &msgData->info->rgSignerInfo[0].AuthAttrs,
+     CRYPT_ENCODE_ALLOC_FLAG, NULL, &encoded, &size);
+    if (ret)
+    {
+        ret = CryptHashData(msgData->signerHandles[0].authAttrHash, encoded, size, 0);
+        LocalFree(encoded);
+    }
+    return ret;
+}
+
 static BOOL CRYPT_CountersignSignerInfo(const CMSG_SIGNER_INFO *signer,
  const CMSG_SIGNER_ENCODE_INFO_WITH_CMS *in, CRYPT_DER_BLOB *encoded)
 {
@@ -5040,7 +5058,7 @@ static BOOL CRYPT_CountersignSignerInfo(const CMSG_SIGNER_INFO *signer,
      CryptHashData(msgData.signerHandles[0].contentHash, signer->EncryptedHash.pbData,
      signer->EncryptedHash.cbData, 0) &&
      CSignedMsgData_AppendMessageDigestAttribute(&msgData, 0) &&
-     CSignedMsgData_UpdateAuthenticatedAttributes(&msgData, Verify) &&
+     CRYPT_HashCountersignerAttributes(&msgData) &&
      CSignedMsgData_Sign(&msgData) &&
      CryptEncodeObjectEx(X509_ASN_ENCODING | PKCS_7_ASN_ENCODING, CMS_SIGNER_INFO, &info,
      CRYPT_ENCODE_ALLOC_FLAG, NULL, &encoded->pbData, &encoded->cbData);

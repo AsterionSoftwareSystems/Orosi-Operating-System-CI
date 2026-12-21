@@ -150,8 +150,14 @@ CheckSteps(GUID *Action, const WCHAR *File, int StepMode, BOOL FinalFailure, LON
     Data.dwUnionChoice = WTD_CHOICE_FILE;
     Data.pFile = &FileInfo;
     Data.dwStateAction = WTD_STATEACTION_IGNORE;
+    SetLastError(0xdeadbeef);
     Ret = WinVerifyTrust(INVALID_HANDLE_VALUE, Action, &Data);
     ok(Ret == Expected, "mode %d final %d: got %#lx, expected %#lx\n", StepMode, FinalFailure, Ret, Expected);
+    if (Ret == ERROR_SUCCESS)
+        ok(GetLastError() == ERROR_SUCCESS, "mode %d final %d: GetLastError() %#lx, expected ERROR_SUCCESS\n",
+           StepMode, FinalFailure, GetLastError());
+    else
+        ok_hex(GetLastError(), (DWORD)Expected);
     ok(!strcmp(Calls, ExpectedCalls), "mode %d final %d: calls '%s', expected '%s'\n", StepMode, FinalFailure, Calls,
        ExpectedCalls);
 }

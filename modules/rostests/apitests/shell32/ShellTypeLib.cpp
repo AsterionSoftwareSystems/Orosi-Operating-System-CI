@@ -19,10 +19,10 @@ GetTypeLibPath(PCWSTR Platform, PWSTR Path, DWORD Chars)
     WCHAR Key[128], Raw[MAX_PATH];
     DWORD Size = sizeof(Raw);
 
+    Path[0] = UNICODE_NULL;
     StringCchPrintfW(Key, _countof(Key), L"%s\\1.0\\0\\%s", SHELL_TYPELIB, Platform);
-    if (RegGetValueW(HKEY_CLASSES_ROOT, Key, NULL, RRF_RT_REG_SZ | RRF_NOEXPAND | RRF_SUBKEY_WOW6464KEY, NULL,
-                     Raw, &Size) != ERROR_SUCCESS &&
-        RegGetValueW(HKEY_CLASSES_ROOT, Key, NULL, RRF_RT_REG_EXPAND_SZ | RRF_NOEXPAND | RRF_SUBKEY_WOW6464KEY, NULL,
+    if (RegGetValueW(HKEY_CLASSES_ROOT, Key, NULL,
+                     RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ | RRF_NOEXPAND | RRF_SUBKEY_WOW6464KEY, NULL,
                      Raw, &Size) != ERROR_SUCCESS)
     {
         return FALSE;
@@ -39,12 +39,16 @@ CheckBothPlatforms(PCSTR When, PCWSTR Wow64Dir, PCWSTR SystemDir)
     HKEY hKey;
 
     StringCchPrintfW(Expected, _countof(Expected), L"%s\\shell32.dll", Wow64Dir);
-    ok(GetTypeLibPath(L"win32", Path, _countof(Path)), "%s: version 1.0 has no win32 entry\n", When);
-    ok(!_wcsicmp(Path, Expected), "%s: win32 entry is %S, expected %S\n", When, Path, Expected);
+    if (GetTypeLibPath(L"win32", Path, _countof(Path)))
+        ok(!_wcsicmp(Path, Expected), "%s: win32 entry is %S, expected %S\n", When, Path, Expected);
+    else
+        ok(FALSE, "%s: version 1.0 has no win32 entry\n", When);
 
     StringCchPrintfW(Expected, _countof(Expected), L"%s\\shell32.dll", SystemDir);
-    ok(GetTypeLibPath(L"win64", Path, _countof(Path)), "%s: version 1.0 has no win64 entry\n", When);
-    ok(!_wcsicmp(Path, Expected), "%s: win64 entry is %S, expected %S\n", When, Path, Expected);
+    if (GetTypeLibPath(L"win64", Path, _countof(Path)))
+        ok(!_wcsicmp(Path, Expected), "%s: win64 entry is %S, expected %S\n", When, Path, Expected);
+    else
+        ok(FALSE, "%s: version 1.0 has no win64 entry\n", When);
 
     /* Windows registers this library as version 1.0 only */
     hKey = NULL;

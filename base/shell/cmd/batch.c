@@ -563,7 +563,12 @@ void WCMD_HandleTildeModifiers(WCHAR **start, BOOL atExecute)
       /* Convert fullfilename's path to a short path - Save filename away as
          only path is valid, name may not exist which causes GetShortPathName
          to fail if it is provided                                            */
-      if (filepart) {
+      if (exists) {
+        /* An existing file gets its own 8.3 name too, as on Windows */
+        DWORD shortlen = GetShortPathNameW(fullfilename, thisoutput, ARRAY_SIZE(thisoutput));
+        if (shortlen && shortlen < ARRAY_SIZE(thisoutput))
+          lstrcpyW(fullfilename, thisoutput);
+      } else if (filepart) {
         lstrcpyW(thisoutput, filepart);
         *filepart = 0x00;
         GetShortPathNameW(fullfilename, fullfilename, ARRAY_SIZE(fullfilename));

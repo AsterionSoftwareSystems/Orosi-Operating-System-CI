@@ -761,8 +761,7 @@ TestVerify(BYTE *SignerInfo, DWORD SignerInfoSize, CRYPT_DATA_BLOB *Countersigna
         Countersigner.cAuthAttr = 1;
         Countersigner.rgAuthAttr = &Time;
         ok(GetCountersignature(SignerInfo, SignerInfoSize, &Countersigner, &Timed),
-           "Cannot countersign with a signing time (0x%lx)
-", GetLastError());
+           "Cannot countersign with a signing time (0x%lx)\n", GetLastError());
         if (Timed.pbData)
         {
             CheckVerify(SignerInfo, SignerInfoSize, Timed.pbData, Timed.cbData, CMSG_VERIFY_SIGNER_CERT, (void *)Tsa, 0,

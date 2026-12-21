@@ -28,38 +28,25 @@ int err = 0;
 int cmpr(const void *a, const void *b)
 {
     char *A, *B;
+    int res;
 
     A = *(char **) a;
     B = *(char **) b;
 
+    res = 0;
     if (sortcol > 0)
     {
-        if (strlen(A) > sortcol)
-        {
-            A += sortcol;
-        }
-        else
-        {
-            A = "";
-        }
-        if (strlen(B) > sortcol)
-        {
-            B += sortcol;
-        }
-        else
-        {
-            B = "";
-        }
+        char *CA = (strlen(A) > sortcol) ? A + sortcol : "";
+        char *CB = (strlen(B) > sortcol) ? B + sortcol : "";
+
+        res = _stricmp(CA, CB);
     }
 
-    if (!rev)
-    {
-        return _stricmp(A, B);
-    }
-    else
-    {
-        return _stricmp(B, A);
-    }
+    /* equal columns fall back to the whole line, as Win11 does */
+    if (res == 0)
+        res = _stricmp(A, B);
+
+    return rev ? -res : res;
 }
 
 void usage(void)

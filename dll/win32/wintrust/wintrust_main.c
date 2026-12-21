@@ -859,7 +859,7 @@ LONG WINAPI WinVerifyTrust( HWND hwnd, GUID *ActionID, LPVOID ActionData )
         }
     }
 
-    if (err) SetLastError(err);
+    SetLastError(err ? err : ERROR_SUCCESS);
     TRACE("returning %08lx\n", err);
     return err;
 }

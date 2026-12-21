@@ -84,6 +84,7 @@ list(APPEND SOURCE
     ShellItemProperties.cpp
     Shell_NotifyIconGetRect.cpp
     ShellState.cpp
+    ShellTypeLib.cpp
     StockIconShield.cpp
     SHGetAttributesFromDataObject.cpp
     SHGetUserDisplayName.cpp

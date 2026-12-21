@@ -1007,7 +1007,7 @@ FormatWriteEmptyViewFile(_In_ PFormatContext Ctx,
     return FormatFlushRecord(Ctx, RecordNumber);
 }
 
-/* 12-15 are in-use metadata slots; 16-23 stay set in the $MFT bitmap but are free records, as Windows formats them (chkdsk calls an in-use record with no name a lost file) */
+/* As Windows formats: 12-15 are unnamed in-use slots, 16-23 stay zero and clear in the $MFT bitmap (chkdsk calls an in-use record with no name a lost file) */
 static NTSTATUS
 FormatWriteRemainingRecords(_In_ PFormatContext Ctx)
 {
@@ -1019,6 +1019,9 @@ FormatWriteRemainingRecords(_In_ PFormatContext Ctx)
          RecordNumber++)
     {
         BOOLEAN Reserved = (RecordNumber <= NTFS_LAST_RESERVED_FILE_RECORD);
+
+        if (RecordNumber > NTFS_LAST_RESERVED_FILE_RECORD && RecordNumber < NTFS_FIRST_USER_FILE_RECORD)
+            continue;
 
         FormatBeginRecord(Ctx,
                           RecordNumber,
@@ -1067,7 +1070,7 @@ FormatWriteMftBitmap(_In_ PFormatContext Ctx)
 
     RtlZeroMemory(Ctx->TransferBuffer, Length);
 
-    for (Bit = 0; Bit < NTFS_FORMAT_RESERVED_RECORDS; Bit++)
+    for (Bit = 0; Bit <= NTFS_LAST_RESERVED_FILE_RECORD; Bit++)
         Ctx->TransferBuffer[Bit / 8] |= (UCHAR)(1u << (Bit % 8));
 
     for (Bit = 0; Bit < RTL_NUMBER_OF(FormatExtendEntries); Bit++)

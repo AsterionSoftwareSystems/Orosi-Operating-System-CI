@@ -133,6 +133,7 @@ PrintDisk(
     WCHAR szBuffer[40];
     ULONGLONG DiskSize;
     ULONGLONG FreeSize;
+    BOOL bOffline = FALSE;
 
     DiskSize = DiskEntry->SectorCount.QuadPart *
                (ULONGLONG)DiskEntry->BytesPerSector;
@@ -141,8 +142,9 @@ PrintDisk(
     FreeSize = GetFreeDiskSize(DiskEntry);
     PrintSize(FreeSize, szFreeSizeBuffer, ARRAYSIZE(szFreeSizeBuffer));
 
+    QueryDiskOffline(DiskEntry->DiskNumber, &bOffline);
     LoadStringW(GetModuleHandle(NULL),
-                IDS_STATUS_ONLINE,
+                bOffline ? IDS_STATUS_OFFLINE : IDS_STATUS_ONLINE,
                 szBuffer, ARRAYSIZE(szBuffer));
 
     ConResPrintf(StdOut, IDS_LIST_DISK_FORMAT,

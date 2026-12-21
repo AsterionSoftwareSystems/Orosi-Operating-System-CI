@@ -13,6 +13,10 @@
 
 #include "partmgr.h"
 
+// All disk FDOs, so a newly enumerated disk can be checked against the online ones
+LIST_ENTRY PartMgrDiskList;
+FAST_MUTEX PartMgrDiskListLock;
+
 
 static
 CODE_SEG("PAGE")
@@ -218,6 +222,108 @@ PartMgrSetDiskData(
         for (PSINGLE_LIST_ENTRY entry = FdoExtension->PartitionList.Next; entry; entry = entry->Next)
             PartitionNotifyUniqueIdChange(CONTAINING_RECORD(entry, PARTITION_EXTENSION, ListEntry));
     }
+
+    PartMgrUpdateDiskIdentity(FdoExtension);
+}
+
+/**
+ * @brief
+ * Refreshes the identity compared for signature collisions.
+ * Super-floppies and disks without a signature or GUID never collide.
+ *
+ * @note    Requires partitioning lock held.
+ **/
+CODE_SEG("PAGE")
+VOID
+PartMgrUpdateDiskIdentity(
+    _In_ PFDO_EXTENSION FdoExtension)
+{
+    static const GUID emptyGuid = {0};
+
+    PAGED_CODE();
+
+    ExAcquireFastMutex(&PartMgrDiskListLock);
+    FdoExtension->Identity.Style = FdoExtension->DiskData.PartitionStyle;
+    FdoExtension->Identity.Valid = FALSE;
+    if (FdoExtension->DiskData.PartitionStyle == PARTITION_STYLE_MBR)
+    {
+        FdoExtension->Identity.Signature = FdoExtension->DiskData.Mbr.Signature;
+        FdoExtension->Identity.Valid = !FdoExtension->IsSuperFloppy &&
+                                       FdoExtension->DiskData.Mbr.Signature != 0;
+    }
+    else if (FdoExtension->DiskData.PartitionStyle == PARTITION_STYLE_GPT)
+    {
+        FdoExtension->Identity.DiskId = FdoExtension->DiskData.Gpt.DiskId;
+        FdoExtension->Identity.Valid = !IsEqualGUID(&FdoExtension->DiskData.Gpt.DiskId, &emptyGuid);
+    }
+    ExReleaseFastMutex(&PartMgrDiskListLock);
+}
+
+/* Caller holds PartMgrDiskListLock */
+static
+CODE_SEG("PAGE")
+PFDO_EXTENSION
+PartMgrFindOnlineDiskWithIdentity(
+    _In_ PFDO_EXTENSION Except,
+    _In_ PARTITION_STYLE Style,
+    _In_ UINT32 Signature,
+    _In_ const GUID *DiskId)
+{
+    PAGED_CODE();
+
+    for (PLIST_ENTRY entry = PartMgrDiskList.Flink; entry != &PartMgrDiskList; entry = entry->Flink)
+    {
+        PFDO_EXTENSION other = CONTAINING_RECORD(entry, FDO_EXTENSION, DiskListEntry);
+
+        if (other == Except || !other->Started || other->Removed || !other->Identity.Valid)
+            continue;
+        if (other->Identity.Style != Style)
+            continue;
+        if (PartMgrGetDiskAttributes(other) & DISK_ATTRIBUTE_OFFLINE)
+            continue;
+        if (Style == PARTITION_STYLE_MBR ? other->Identity.Signature == Signature
+                                         : IsEqualGUID(&other->Identity.DiskId, DiskId))
+            return other;
+    }
+    return NULL;
+}
+
+CODE_SEG("PAGE")
+BOOLEAN
+PartMgrDiskIdentityCollides(
+    _In_ PFDO_EXTENSION FdoExtension)
+{
+    PFDO_EXTENSION other = NULL;
+
+    PAGED_CODE();
+
+    ExAcquireFastMutex(&PartMgrDiskListLock);
+    if (FdoExtension->Identity.Valid)
+    {
+        other = PartMgrFindOnlineDiskWithIdentity(FdoExtension,
+                                                  FdoExtension->Identity.Style,
+                                                  FdoExtension->Identity.Signature,
+                                                  &FdoExtension->Identity.DiskId);
+    }
+    ExReleaseFastMutex(&PartMgrDiskListLock);
+    return other != NULL;
+}
+
+VOID
+PartMgrSetOfflineState(
+    _In_ PFDO_EXTENSION FdoExtension,
+    _In_ BOOLEAN Offline,
+    _In_ ULONG Reason)
+{
+    KIRQL oldIrql;
+
+    KeAcquireSpinLock(&FdoExtension->AttributesLock, &oldIrql);
+    if (Offline)
+        FdoExtension->DiskAttributes |= DISK_ATTRIBUTE_OFFLINE;
+    else
+        FdoExtension->DiskAttributes &= ~DISK_ATTRIBUTE_OFFLINE;
+    FdoExtension->OfflineReason = Offline ? Reason : PARTMGR_OFFLINE_NONE;
+    KeReleaseSpinLock(&FdoExtension->AttributesLock, oldIrql);
 }
 
 static
@@ -512,6 +618,84 @@ PartMgrGetDriveLayout(
 
     *DriveLayout = layoutEx;
     return status;
+}
+
+/**
+ * @brief
+ * Gives the disk an MBR signature or GPT disk GUID that no online disk uses
+ * and writes it to the disk, as Windows does when a disk whose identity
+ * collided with another one is brought online.
+ *
+ * @note    Requires partitioning lock held.
+ **/
+CODE_SEG("PAGE")
+NTSTATUS
+PartMgrAssignNewDiskIdentity(
+    _In_ PFDO_EXTENSION FdoExtension)
+{
+    static const GUID emptyGuid = {0};
+    PDRIVE_LAYOUT_INFORMATION_EX layout, newLayout;
+    ULONG size;
+    NTSTATUS status;
+
+    PAGED_CODE();
+
+    status = PartMgrGetDriveLayout(FdoExtension, &layout);
+    if (!NT_SUCCESS(status))
+        return status;
+    if (layout->PartitionStyle != PARTITION_STYLE_MBR &&
+        layout->PartitionStyle != PARTITION_STYLE_GPT)
+    {
+        return STATUS_INVALID_DEVICE_REQUEST;
+    }
+
+    size = FIELD_OFFSET(DRIVE_LAYOUT_INFORMATION_EX, PartitionEntry[0]) +
+           layout->PartitionCount * sizeof(PARTITION_INFORMATION_EX);
+    newLayout = ExAllocatePoolWithTag(PagedPool, size, TAG_PARTMGR);
+    if (!newLayout)
+        return STATUS_INSUFFICIENT_RESOURCES;
+    RtlCopyMemory(newLayout, layout, size);
+
+    if (newLayout->PartitionStyle == PARTITION_STYLE_MBR)
+    {
+        GUID random;
+        UINT32 signature;
+
+        ExAcquireFastMutex(&PartMgrDiskListLock);
+        do
+        {
+            ExUuidCreate(&random);
+            signature = random.Data1 ^ ((UINT32)random.Data2 << 16) ^ random.Data3;
+        } while (signature == 0 || signature == 1 ||
+                 PartMgrFindOnlineDiskWithIdentity(FdoExtension, PARTITION_STYLE_MBR, signature, &emptyGuid));
+        ExReleaseFastMutex(&PartMgrDiskListLock);
+        newLayout->Mbr.Signature = signature;
+    }
+    else
+    {
+        ExUuidCreate(&newLayout->Gpt.DiskId);
+    }
+
+    status = IoWritePartitionTableEx(FdoExtension->LowerDevice, newLayout);
+    if (!NT_SUCCESS(status))
+    {
+        ERR("Disk %lu: writing the new disk identity failed 0x%lx\n",
+            FdoExtension->DiskData.DeviceNumber, status);
+        ExFreePoolWithTag(newLayout, TAG_PARTMGR);
+        return status;
+    }
+
+    if (FdoExtension->LayoutCache)
+        ExFreePool(FdoExtension->LayoutCache);
+    FdoExtension->LayoutCache = newLayout;
+    FdoExtension->LayoutValid = TRUE;
+    PartMgrSetDiskData(FdoExtension, newLayout);
+
+    if (newLayout->PartitionStyle == PARTITION_STYLE_MBR)
+        INFO("Disk %lu: new MBR signature %08x\n", FdoExtension->DiskData.DeviceNumber, newLayout->Mbr.Signature);
+    else
+        INFO("Disk %lu: new GPT disk GUID\n", FdoExtension->DiskData.DeviceNumber);
+    return STATUS_SUCCESS;
 }
 
 static
@@ -1268,13 +1452,11 @@ FdoHandleStartDevice(
             ERR("Cannot load stored disk attributes (0x%lx), using 0\n", Status);
             Attributes = 0;
         }
-        if (Attributes & DISK_ATTRIBUTE_OFFLINE)
-        {
-            ERR("Stored OFFLINE attribute is not supported, refusing disk start\n");
-            return STATUS_NOT_SUPPORTED;
-        }
         KeAcquireSpinLock(&FdoExtension->AttributesLock, &OldIrql);
         FdoExtension->DiskAttributes = Attributes;
+        /* A stored OFFLINE keeps the disk offline by policy until someone brings it online */
+        FdoExtension->OfflineReason = (Attributes & DISK_ATTRIBUTE_OFFLINE) ? PARTMGR_OFFLINE_POLICY
+                                                                            : PARTMGR_OFFLINE_NONE;
         KeReleaseSpinLock(&FdoExtension->AttributesLock, OldIrql);
         FdoExtension->AttributesLoaded = TRUE;
     }
@@ -1316,6 +1498,10 @@ FdoHandleStartDevice(
     {
         RtlFreeUnicodeString(&interfaceName);
         RtlInitUnicodeString(&FdoExtension->DiskInterfaceName, NULL);
+    }
+    else
+    {
+        FdoExtension->Started = TRUE;
     }
 
     return status;
@@ -1395,6 +1581,19 @@ FdoHandleDeviceRelations(
             FdoExtension->LayoutValid = FALSE;
         }
 
+        // An offline disk exposes no partitions, so nothing of it gets mounted. A disk whose
+        // identity clashes with an online one stays offline until it is onlined, like on Windows.
+        BOOLEAN offline = (PartMgrGetDiskAttributes(FdoExtension) & DISK_ATTRIBUTE_OFFLINE) != 0;
+        if (!offline && PartMgrDiskIdentityCollides(FdoExtension))
+        {
+            ERR("Disk %lu: its signature collides with an online disk, keeping it offline\n",
+                FdoExtension->DiskData.DeviceNumber);
+            PartMgrSetOfflineState(FdoExtension, TRUE, PARTMGR_OFFLINE_SIGNATURE_COLLISION);
+            offline = TRUE;
+        }
+        if (offline)
+            layoutEx = &emptyLayout;
+
         PartMgrUpdatePartitionDevices(FdoExtension, layoutEx);
 
         // now fill the DeviceRelations structure
@@ -1461,6 +1660,14 @@ FdoHandleRemoveDevice(
     }
 
     InterlockedExchange(&FdoExtension->Removed, TRUE);
+
+    ExAcquireFastMutex(&PartMgrDiskListLock);
+    if (FdoExtension->DiskListEntry.Flink)
+    {
+        RemoveEntryList(&FdoExtension->DiskListEntry);
+        FdoExtension->DiskListEntry.Flink = NULL;
+    }
+    ExReleaseFastMutex(&PartMgrDiskListLock);
 
     // A surprise-removed disk gets IRP_MN_REMOVE_DEVICE again once the removal is confirmed
     if (!NT_SUCCESS(IoAcquireRemoveLock(&FdoExtension->RemoveLock, Irp)))
@@ -1564,6 +1771,9 @@ PartMgrAddDevice(
         return STATUS_DEVICE_REMOVED;
     }
     deviceExtension->PhysicalDiskDO = PhysicalDeviceObject;
+    ExAcquireFastMutex(&PartMgrDiskListLock);
+    InsertTailList(&PartMgrDiskList, &deviceExtension->DiskListEntry);
+    ExReleaseFastMutex(&PartMgrDiskListLock);
     KeInitializeEvent(&deviceExtension->SyncEvent, SynchronizationEvent, TRUE);
     IoInitializeRemoveLock(&deviceExtension->RemoveLock, TAG_PARTMGR, 0, 0);
     KeInitializeSpinLock(&deviceExtension->Perf.Lock);
@@ -2179,6 +2389,9 @@ DriverEntry(
     _In_ PDRIVER_OBJECT DriverObject,
     _In_ PUNICODE_STRING RegistryPath)
 {
+    InitializeListHead(&PartMgrDiskList);
+    ExInitializeFastMutex(&PartMgrDiskListLock);
+
     DriverObject->DriverUnload = PartMgrUnload;
     DriverObject->DriverExtension->AddDevice = PartMgrAddDevice;
     for (ULONG i = 0; i <= IRP_MJ_MAXIMUM_FUNCTION; i++)

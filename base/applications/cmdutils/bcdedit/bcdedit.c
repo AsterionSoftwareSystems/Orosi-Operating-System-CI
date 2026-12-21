@@ -123,8 +123,10 @@ ParameterError(VOID)
 static int
 InvalidDebugSettings(VOID)
 {
-    wprintf(L"The settings are not valid for the debugger type specified.\n");
-    return ParameterError();
+    wprintf(L"The settings are not valid for the debugger type specified.\n"
+            L"Run \"bcdedit /?\" for command line assistance.\n"
+            L"The parameter is incorrect.\n");
+    return 1;
 }
 
 static int

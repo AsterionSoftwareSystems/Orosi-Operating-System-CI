@@ -136,17 +136,31 @@ static void check_dbgsettings(const char *type, const char *port, const char *ba
 }
 #define check_dbgsettings(t, p, b) check_dbgsettings(t, p, b, __LINE__)
 
-static void check_refused(const char *args, const char *first_line, int line)
+/* Compares the leading output lines, without line endings, with the expected lines separated by '\n' */
+static void check_refused(const char *args, const char *lines, int line)
 {
+    const char *out, *want = lines;
     DWORD code;
+    size_t len;
     char *output = run_store(args, &code);
 
     ok_(__FILE__, line)(output != NULL && code != 0, "bcdedit %s: exit %lu; output: %s\n", args, code,
                         output ? output : "(none)");
     if (!output)
         return;
-    ok_(__FILE__, line)(!strncmp(output, first_line, strlen(first_line)), "bcdedit %s: output starts '%.80s', expected '%s'\n",
-                        args, output, first_line);
+    out = output;
+    while (*want)
+    {
+        len = strcspn(want, "\n");
+        ok_(__FILE__, line)(!strncmp(out, want, len) && (out[len] == '\r' || out[len] == '\n' || !out[len]),
+                            "bcdedit %s: line '%.80s', expected '%.*s'\n", args, out, (int)len, want);
+        want += len;
+        if (*want)
+            want++;
+        out += strcspn(out, "\n");
+        if (*out)
+            out++;
+    }
     HeapFree(GetProcessHeap(), 0, output);
 }
 #define check_refused(a, f) check_refused(a, f, __LINE__)
@@ -182,10 +196,17 @@ START_TEST(bcdedit)
     check_store("/deletevalue {dbgsettings} baudrate", TRUE);
     check_dbgsettings("Serial", "1", "");
     check_refused("/deletevalue {dbgsettings} baudrate",
-                  "An error occurred while attempting to delete the specified data element.");
+                  "An error occurred while attempting to delete the specified data element.\n"
+                  "Element not found.");
 
-    check_refused("/dbgsettings serial debugport:0", "The settings are not valid for the debugger type specified.");
-    check_refused("/dbgsettings serial baudrate:abc", "The settings are not valid for the debugger type specified.");
+    check_refused("/dbgsettings serial debugport:0",
+                  "The settings are not valid for the debugger type specified.\n"
+                  "Run \"bcdedit /?\" for command line assistance.\n"
+                  "The parameter is incorrect.");
+    check_refused("/dbgsettings serial baudrate:abc",
+                  "The settings are not valid for the debugger type specified.\n"
+                  "Run \"bcdedit /?\" for command line assistance.\n"
+                  "The parameter is incorrect.");
     check_dbgsettings("Serial", "1", "");
 
     DeleteFileA(store_path);

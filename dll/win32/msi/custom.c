@@ -631,6 +631,7 @@ UINT CDECL __wine_msi_call_dll_function(DWORD client_pid, const GUID *guid)
     return r;
 }
 
+#ifndef __REACTOS__
 static HANDLE get_admin_token(void)
 {
     TOKEN_ELEVATION_TYPE type;
@@ -645,6 +646,7 @@ static HANDLE get_admin_token(void)
         return NULL;
     return linked.LinkedToken;
 }
+#endif
 
 #ifdef __REACTOS__
 static USHORT get_image_machine( const WCHAR *name )
@@ -808,7 +810,12 @@ static DWORD custom_start_server(MSIPACKAGE *package, DWORD arch)
     lstrcatW(path, L"\\msiexec.exe");
     swprintf(cmdline, ARRAY_SIZE(cmdline), L"%s -Embedding %d", path, GetCurrentProcessId());
 
+#ifdef __REACTOS__
+    /* the host runs with the client's own token: a filtered token cannot start one with its linked token */
+    token = NULL;
+#else
     token = get_admin_token();
+#endif
     si.cb = sizeof(si);
 
     if (is_wow64 && arch == SCS_64BIT_BINARY)

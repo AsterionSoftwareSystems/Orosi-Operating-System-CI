@@ -1114,6 +1114,10 @@ extern BOOL msi_action_is_unique(const MSIPACKAGE *, const WCHAR *);
 extern UINT msi_set_last_used_source(LPCWSTR product, LPCWSTR usersid,
                         MSIINSTALLCONTEXT context, DWORD options, LPCWSTR value);
 extern UINT msi_create_empty_local_file(LPWSTR path, LPCWSTR suffix);
+#ifdef __REACTOS__
+extern BOOL msi_execute_needs_elevation(MSIPACKAGE *package);
+extern UINT msi_execute_elevated(MSIPACKAGE *package);
+#endif
 extern UINT msi_set_sourcedir_props(MSIPACKAGE *package, BOOL replace);
 extern MSIASSEMBLY *msi_load_assembly(MSIPACKAGE *, MSICOMPONENT *);
 extern UINT msi_install_assembly(MSIPACKAGE *, MSICOMPONENT *);

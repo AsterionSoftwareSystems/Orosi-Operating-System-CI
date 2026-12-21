@@ -10,6 +10,7 @@ list(APPEND SOURCE
     action.c
     alter.c
     appsearch.c
+    elevate.c
     assembly.c
     automation.c
     classes.c

@@ -150,7 +150,10 @@ SetFailure(
                            SERVICE_CHANGE_CONFIG | SERVICE_START);
     if (hService == NULL)
     {
-        _tprintf(_T("[SC] OpenService FAILED %lu:\n\n"), GetLastError());
+        DWORD dwError = GetLastError();
+
+        _tprintf(_T("[SC] OpenService FAILED %lu:\n\n"), dwError);
+        SetLastError(dwError);
         bResult = FALSE;
         goto done;
     }
@@ -201,9 +204,12 @@ OpenFailureFlagService(LPCTSTR ServiceName, DWORD dwDesiredAccess, SC_HANDLE *ph
     hService = OpenService(*phManager, ServiceName, dwDesiredAccess);
     if (hService == NULL)
     {
-        _tprintf(_T("[SC] OpenService FAILED %lu:\n\n"), GetLastError());
+        DWORD dwError = GetLastError();
+
+        _tprintf(_T("[SC] OpenService FAILED %lu:\n\n"), dwError);
         CloseServiceHandle(*phManager);
         *phManager = NULL;
+        SetLastError(dwError);
     }
     return hService;
 }

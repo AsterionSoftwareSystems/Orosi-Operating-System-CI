@@ -325,7 +325,6 @@ VOID SetPrivsUsage(VOID)
              _T("USAGE:\n")
              _T("        sc <server> privs [service name] [privileges]\n")
              _T("\n")
-             _T("\n")
              _T("OPTIONS:\n")
              _T("        privileges = <Privileges(separated by / (forward slash))>\n")
              _T("                     [E.g., SeBackupPrivilege/SeRestorePrivilege]\n"));

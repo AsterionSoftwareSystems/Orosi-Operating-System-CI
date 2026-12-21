@@ -1,7 +1,7 @@
 /*
  * PROJECT:     LiberNT API tests
  * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
- * PURPOSE:     The Shell Controls And Automation type library keeps its 32-bit entry, as on Windows
+ * PURPOSE:     The Shell Controls And Automation type library has only its 32-bit entry, as on Windows
  * COPYRIGHT:   Copyright 2026 Leeway Open Software
  */
 
@@ -40,6 +40,7 @@ CheckTypeLib(PCSTR When, PCWSTR Wow64Dir)
         ok(!_wcsicmp(Path, Expected), "%s: win32 entry is %S, expected %S\n", When, Path, Expected);
     else
         ok(FALSE, "%s: version 1.0 has no win32 entry\n", When);
+    ok(!GetTypeLibPath(L"win64", Path, _countof(Path)), "%s: version 1.0 has a win64 entry %S\n", When, Path);
 
     /* Windows registers this library as version 1.0 only */
     hKey = NULL;

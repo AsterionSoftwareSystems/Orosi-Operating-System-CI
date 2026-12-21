@@ -8,10 +8,10 @@ HKCR
             {
                 '0'
                 {
-                    %PLATFORM% = s '%MODULE%'
+                    %PLATFORM% = s '%TYPELIBMODULE%'
                 }
                 FLAGS = s '0'
-                HELPDIR = s '%MODULE%'
+                HELPDIR = s '%TYPELIBMODULE%'
             }
         }
     }

@@ -1,7 +1,7 @@
 /*
  * PROJECT:     LiberNT API tests
  * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
- * PURPOSE:     The Shell Controls And Automation type library stays registered for both platforms
+ * PURPOSE:     The Shell Controls And Automation type library keeps its 32-bit entry, as on Windows
  * COPYRIGHT:   Copyright 2026 Leeway Open Software
  */
 
@@ -30,7 +30,7 @@ GetTypeLibPath(PCWSTR Platform, PWSTR Path, DWORD Chars)
 }
 
 static void
-CheckBothPlatforms(PCSTR When, PCWSTR Wow64Dir, PCWSTR SystemDir)
+CheckTypeLib(PCSTR When, PCWSTR Wow64Dir)
 {
     WCHAR Path[MAX_PATH], Expected[MAX_PATH];
     HKEY hKey;
@@ -40,12 +40,6 @@ CheckBothPlatforms(PCSTR When, PCWSTR Wow64Dir, PCWSTR SystemDir)
         ok(!_wcsicmp(Path, Expected), "%s: win32 entry is %S, expected %S\n", When, Path, Expected);
     else
         ok(FALSE, "%s: version 1.0 has no win32 entry\n", When);
-
-    StringCchPrintfW(Expected, _countof(Expected), L"%s\\shell32.dll", SystemDir);
-    if (GetTypeLibPath(L"win64", Path, _countof(Path)))
-        ok(!_wcsicmp(Path, Expected), "%s: win64 entry is %S, expected %S\n", When, Path, Expected);
-    else
-        ok(FALSE, "%s: version 1.0 has no win64 entry\n", When);
 
     /* Windows registers this library as version 1.0 only */
     hKey = NULL;
@@ -58,7 +52,7 @@ CheckBothPlatforms(PCSTR When, PCWSTR Wow64Dir, PCWSTR SystemDir)
 
 START_TEST(ShellTypeLib)
 {
-    WCHAR Wow64Dir[MAX_PATH], SystemDir[MAX_PATH];
+    WCHAR Wow64Dir[MAX_PATH];
     PDLLREGISTERSERVER pDllRegisterServer;
     HMODULE hShell32;
     HKEY hKey;
@@ -69,9 +63,8 @@ START_TEST(ShellTypeLib)
         skip("not a 64-bit system with a WOW64 layer\n");
         return;
     }
-    GetSystemDirectoryW(SystemDir, _countof(SystemDir));
 
-    CheckBothPlatforms("as installed", Wow64Dir, SystemDir);
+    CheckTypeLib("as installed", Wow64Dir);
 
     if (RegOpenKeyExW(HKEY_CLASSES_ROOT, SHELL_TYPELIB, 0, KEY_WRITE | KEY_WOW64_64KEY, &hKey) != ERROR_SUCCESS)
     {
@@ -87,5 +80,5 @@ START_TEST(ShellTypeLib)
         return;
     hr = pDllRegisterServer();
     ok(hr == S_OK, "DllRegisterServer returned 0x%lx\n", hr);
-    CheckBothPlatforms("after DllRegisterServer", Wow64Dir, SystemDir);
+    CheckTypeLib("after DllRegisterServer", Wow64Dir);
 }

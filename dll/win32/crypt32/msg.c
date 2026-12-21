@@ -1382,6 +1382,22 @@ corrupt:
     return FALSE;
 }
 
+/* Strips a definite-length primitive OCTET STRING that spans the whole
+ * content; anything else (PKCS #7 bare content) is left as it is. */
+static void CRYPT_UnwrapContentOctetString(const BYTE **pbData, DWORD *cbData)
+{
+    const BYTE *octets = *pbData;
+    DWORD octetsLen = *cbData;
+
+    if (octetsLen >= 2 && octets[0] == 0x04 && octets[1] != 0x80 &&
+     CRYPT_GetContentOctets(&octets, &octetsLen) &&
+     octets + octetsLen == *pbData + *cbData)
+    {
+        *pbData = octets;
+        *cbData = octetsLen;
+    }
+}
+
 #endif
 static BOOL CSignedMsgData_Update(CSignedMsgData *msg_data,
  const BYTE *pbData, DWORD cbData, BOOL fFinal, SignOrVerify flag)
@@ -1498,9 +1514,24 @@ static BOOL CSignedEncodeMsg_GetParam(HCRYPTMSG hCryptMsg, DWORD dwParamType,
         else
         {
             info.content.pszObjId = msg->innerOID;
-            info.content.Content.cbData = msg->data.cbData;
-            info.content.Content.pbData = msg->data.pbData;
-            ret = TRUE;
+#ifdef __REACTOS__
+            if ((msg->base.open_flags & CMSG_CMS_ENCAPSULATED_CONTENT_FLAG) &&
+             msg->data.cbData)
+            {
+                CRYPT_DATA_BLOB blob = { msg->data.cbData, msg->data.pbData };
+
+                ret = CryptEncodeObjectEx(X509_ASN_ENCODING, X509_OCTET_STRING,
+                 &blob, CRYPT_ENCODE_ALLOC_FLAG, NULL,
+                 &info.content.Content.pbData, &info.content.Content.cbData);
+                freeContent = TRUE;
+            }
+            else
+#endif
+            {
+                info.content.Content.cbData = msg->data.cbData;
+                info.content.Content.pbData = msg->data.pbData;
+                ret = TRUE;
+            }
         }
         if (ret)
         {
@@ -1576,8 +1607,11 @@ static BOOL CSignedEncodeMsg_Update(HCRYPTMSG hCryptMsg, const BYTE *pbData,
                 const BYTE *content = pbData;
                 DWORD contentLen = cbData;
 
+                /* PKCS #7 digests the contents octets of a non-data content;
+                 * CMS encapsulation digests the whole data as given. */
                 if (cbData && msg->innerOID &&
-                 strcmp(msg->innerOID, szOID_RSA_data))
+                 strcmp(msg->innerOID, szOID_RSA_data) &&
+                 !(msg->base.open_flags & CMSG_CMS_ENCAPSULATED_CONTENT_FLAG))
                     ret = CRYPT_GetContentOctets(&content, &contentLen);
                 if (ret)
                     ret = CSignedMsgData_Update(&msg->msg_data, content,
@@ -1650,6 +1684,12 @@ static HCRYPTMSG CSignedEncodeMsg_Open(DWORD dwFlags,
         {
             memset(msg->msg_data.info, 0, sizeof(CRYPT_SIGNED_INFO));
             msg->msg_data.info->version = CMSG_SIGNED_DATA_V1;
+#ifdef __REACTOS__
+            /* A non-data content encapsulated the CMS way makes a version 3 message */
+            if ((dwFlags & CMSG_CMS_ENCAPSULATED_CONTENT_FLAG) && msg->innerOID &&
+             strcmp(msg->innerOID, szOID_RSA_data))
+                msg->msg_data.info->version = CMSG_SIGNED_DATA_V3;
+#endif
         }
         else
             ret = FALSE;
@@ -2605,6 +2645,20 @@ static BOOL CDecodeMsg_DecodeSignedContent(CDecodeMsg *msg,
     ret = CRYPT_AsnDecodeCMSSignedInfo(blob->pbData, blob->cbData,
      CRYPT_DECODE_ALLOC_FLAG, NULL, (CRYPT_SIGNED_INFO *)&signedInfo,
      &size);
+#ifdef __REACTOS__
+    /* A CMS (version 3) non-data eContent is an OCTET STRING; Windows fails
+     * the decode of anything else there. */
+    if (ret && signedInfo->version >= CMSG_SIGNED_DATA_V3 &&
+     signedInfo->content.pszObjId &&
+     strcmp(signedInfo->content.pszObjId, szOID_RSA_data) &&
+     signedInfo->content.Content.cbData &&
+     signedInfo->content.Content.pbData[0] != 0x04)
+    {
+        LocalFree(signedInfo);
+        SetLastError(CRYPT_E_ASN1_BADTAG);
+        return FALSE;
+    }
+#endif
     if (ret)
         msg->u.signed_data.info = signedInfo;
     return ret;
@@ -3779,9 +3833,23 @@ static BOOL CDecodeSignedMsg_GetParam(CDecodeMsg *msg, DWORD dwParamType,
                 }
             }
             else
+            {
+#ifdef __REACTOS__
+                /* CMS (RFC 5652, version 3) encapsulates a non-data eContent
+                 * in an OCTET STRING and Windows returns the octets; a PKCS #7
+                 * version 1 content is returned as it is. */
+                const BYTE *octets = msg->u.signed_data.info->content.Content.pbData;
+                DWORD octetsLen = msg->u.signed_data.info->content.Content.cbData;
+
+                if (msg->u.signed_data.info->version >= CMSG_SIGNED_DATA_V3)
+                    CRYPT_UnwrapContentOctetString(&octets, &octetsLen);
+                ret = CRYPT_CopyParam(pvData, pcbData, octets, octetsLen);
+#else
                 ret = CRYPT_CopyParam(pvData, pcbData,
                  msg->u.signed_data.info->content.Content.pbData,
                  msg->u.signed_data.info->content.Content.cbData);
+#endif
+            }
         }
         else
             SetLastError(CRYPT_E_INVALID_MSG_TYPE);

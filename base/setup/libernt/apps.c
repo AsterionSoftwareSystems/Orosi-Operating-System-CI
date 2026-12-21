@@ -1280,6 +1280,25 @@ PackageRun(
     return ExitCode;
 }
 
+/* a package the image build put on the system drive under \OrosiPackages is removed once it is installed and recorded */
+static VOID
+PackageRemoveImageCopy(
+    _In_ PCWSTR Name,
+    _In_ PCWSTR Directory)
+{
+    WCHAR Prefix[MAX_PATH];
+    SIZE_T Length;
+
+    if (!GetWindowsDirectoryW(Prefix, ARRAYSIZE(Prefix)) || Prefix[0] == UNICODE_NULL || Prefix[1] != L':' ||
+        FAILED(StringCchCopyW(&Prefix[2], ARRAYSIZE(Prefix) - 2, L"\\OrosiPackages\\")))
+        return;
+    Length = wcslen(Prefix);
+    if (_wcsnicmp(Directory, Prefix, Length) != 0 || Directory[Length] == UNICODE_NULL)
+        return;
+    PackageRemoveTree(Directory);
+    PackageLog(Name, L"the image's copy of the package was removed", 0);
+}
+
 static VOID
 PackageInstallEntry(
     _In_ PCWSTR Name,
@@ -1318,7 +1337,10 @@ PackageInstallEntry(
     Result = PackageRun(Name, Staging);
     PackageLog(Name, L"install.cmd finished with", Result);
     if (Result == ERROR_SUCCESS)
+    {
         PackageRecord(Name);
+        PackageRemoveImageCopy(Name, Directory);
+    }
     PackageRemoveTree(Staging);
 }
 

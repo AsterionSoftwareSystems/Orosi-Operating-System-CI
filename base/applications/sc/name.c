@@ -21,7 +21,7 @@ BOOL GetDisplayName(LPCTSTR ServiceName)
                              SC_MANAGER_CONNECT);
     if (hManager == NULL)
     {
-        _tprintf(_T("[SC] OpenSCManager FAILED %lu:\n\n"), GetLastError());
+        PrintApiFailure(_T("OpenSCManager"));
         bResult = FALSE;
         goto done;
     }
@@ -33,7 +33,7 @@ BOOL GetDisplayName(LPCTSTR ServiceName)
     {
         if (GetLastError() != ERROR_INSUFFICIENT_BUFFER || BufferSize == 0)
         {
-            _tprintf(_T("[SC] GetServiceDisplayName FAILED %lu:\n\n"), GetLastError());
+            PrintApiFailure(_T("GetServiceDisplayName"));
             bResult = FALSE;
             goto done;
         }
@@ -43,7 +43,7 @@ BOOL GetDisplayName(LPCTSTR ServiceName)
     if (pBuffer == NULL)
     {
         SetLastError(ERROR_OUTOFMEMORY);
-        _tprintf(_T("[SC] HeapAlloc FAILED %lu:\n\n"), GetLastError());
+        PrintApiFailure(_T("HeapAlloc"));
         bResult = FALSE;
         goto done;
     }
@@ -54,7 +54,7 @@ BOOL GetDisplayName(LPCTSTR ServiceName)
                                pBuffer,
                                &BufferSize))
     {
-        _tprintf(_T("[SC] GetServiceDisplayName FAILED %lu:\n\n"), GetLastError());
+        PrintApiFailure(_T("GetServiceDisplayName"));
         bResult = FALSE;
         goto done;
     }
@@ -86,7 +86,7 @@ BOOL GetKeyName(LPCTSTR ServiceName)
                              SC_MANAGER_CONNECT);
     if (hManager == NULL)
     {
-        _tprintf(_T("[SC] OpenSCManager FAILED %lu:\n\n"), GetLastError());
+        PrintApiFailure(_T("OpenSCManager"));
         bResult = FALSE;
         goto done;
     }
@@ -98,7 +98,7 @@ BOOL GetKeyName(LPCTSTR ServiceName)
     {
         if (GetLastError() != ERROR_INSUFFICIENT_BUFFER || BufferSize == 0)
         {
-            _tprintf(_T("[SC] GetServiceKeyName FAILED %lu:\n\n"), GetLastError());
+            PrintApiFailure(_T("GetServiceKeyName"));
             bResult = FALSE;
             goto done;
         }
@@ -108,7 +108,7 @@ BOOL GetKeyName(LPCTSTR ServiceName)
     if (pBuffer == NULL)
     {
         SetLastError(ERROR_OUTOFMEMORY);
-        _tprintf(_T("[SC] HeapAlloc FAILED %lu:\n\n"), GetLastError());
+        PrintApiFailure(_T("HeapAlloc"));
         bResult = FALSE;
         goto done;
     }
@@ -119,7 +119,7 @@ BOOL GetKeyName(LPCTSTR ServiceName)
                            pBuffer,
                            &BufferSize))
     {
-        _tprintf(_T("[SC] GetServiceKeyName FAILED %lu:\n\n"), GetLastError());
+        PrintApiFailure(_T("GetServiceKeyName"));
         bResult = FALSE;
         goto done;
     }

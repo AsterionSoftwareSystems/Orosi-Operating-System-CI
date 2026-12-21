@@ -59,7 +59,7 @@ ApplyDelayedAutoStart(
     Info.fDelayedAutostart = bDelayedAutoStart;
     if (!ChangeServiceConfig2(hService, SERVICE_CONFIG_DELAYED_AUTO_START_INFO, &Info))
     {
-        _tprintf(_T("[SC] ChangeServiceConfig2 FAILED %lu:\n\n"), GetLastError());
+        PrintApiFailure(_T("ChangeServiceConfig2"));
         return FALSE;
     }
 

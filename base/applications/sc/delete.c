@@ -24,7 +24,7 @@ BOOL Delete(LPCTSTR ServiceName)
                                SC_MANAGER_CONNECT);
     if (hSCManager == NULL)
     {
-        _tprintf(_T("[SC] OpenSCManager FAILED %lu:\n\n"), GetLastError());
+        PrintApiFailure(_T("OpenSCManager"));
         bRet = FALSE;
         goto done;
     }
@@ -32,14 +32,14 @@ BOOL Delete(LPCTSTR ServiceName)
     hSc = OpenService(hSCManager, ServiceName, DELETE);
     if (hSc == NULL)
     {
-        _tprintf(_T("[SC] OpenService FAILED %lu:\n\n"), GetLastError());
+        PrintApiFailure(_T("OpenService"));
         bRet = FALSE;
         goto done;
     }
 
     if (!DeleteService(hSc))
     {
-        _tprintf(_T("[SC] DeleteService FAILED %lu:\n\n"), GetLastError());
+        PrintApiFailure(_T("DeleteService"));
         bRet = FALSE;
         goto done;
     }

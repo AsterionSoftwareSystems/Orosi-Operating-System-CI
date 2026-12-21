@@ -60,6 +60,20 @@ typedef struct _FDO_EXTENSION
     BOOLEAN IsSuperFloppy;
     volatile LONG VerifyGeneration;
 
+    LIST_ENTRY DiskListEntry; // in PartMgrDiskList; this, Started, StartSequence and Identity under PartMgrDiskListLock
+    BOOLEAN Started;
+    ULONG StartSequence; // start order, decides which of two disks with the same identity stays online
+    BOOLEAN HoldsSystemVolume; // PartMgrIsSystemDisk() at the last enumeration; such a disk never loses a collision
+    BOOLEAN ClaimDeferred; // collided while \SystemRoot was still an ARC path; re-enumerated once it is resolved
+    BOOLEAN SystemVolumeChecked; // the deferred-claim thread refreshed HoldsSystemVolume with \SystemRoot resolved
+    struct {
+        BOOLEAN Valid;
+        PARTITION_STYLE Style;
+        UINT32 Signature;
+        GUID DiskId;
+    } Identity;
+    ULONG OfflineReason; // PARTMGR_OFFLINE_*, set while DISK_ATTRIBUTE_OFFLINE is on (AttributesLock)
+
     struct {
         UINT64 DiskSize;
         UINT32 DeviceNumber;
@@ -140,6 +154,9 @@ typedef struct _PARTITION_EXTENSION
     UNICODE_STRING PartitionInterfaceName;
     UNICODE_STRING VolumeInterfaceName;
     UNICODE_STRING DeviceName;
+    volatile LONG PagingPathCount; // IRP_MN_DEVICE_USAGE_NOTIFICATION paths through this partition
+    volatile LONG HibernationPathCount;
+    volatile LONG DumpPathCount;
     PIRP UniqueIdChangeIrp;
     KSPIN_LOCK HoldLock;
     PIRP HoldIrp;
@@ -150,6 +167,45 @@ typedef struct _PARTITION_EXTENSION
 } PARTITION_EXTENSION, *PPARTITION_EXTENSION;
 
 #define PARTMGR_HOLD_TIMEOUT_SECONDS 20
+
+// Why a disk is offline, numbered like VDS_DISK_OFFLINE_REASON
+#define PARTMGR_OFFLINE_NONE                0
+#define PARTMGR_OFFLINE_POLICY              1
+#define PARTMGR_OFFLINE_SIGNATURE_COLLISION 4
+
+extern LIST_ENTRY PartMgrDiskList;
+extern FAST_MUTEX PartMgrDiskListLock;
+
+CODE_SEG("PAGE")
+VOID
+PartMgrUpdateDiskIdentity(
+    _In_ PFDO_EXTENSION FdoExtension);
+
+CODE_SEG("PAGE")
+BOOLEAN
+PartMgrDiskIdentityCollides(
+    _In_ PFDO_EXTENSION FdoExtension);
+
+CODE_SEG("PAGE")
+BOOLEAN
+PartMgrClaimDiskIdentity(
+    _In_ PFDO_EXTENSION FdoExtension);
+
+CODE_SEG("PAGE")
+BOOLEAN
+PartMgrIsSystemDisk(
+    _In_ PFDO_EXTENSION FdoExtension);
+
+CODE_SEG("PAGE")
+NTSTATUS
+PartMgrAssignNewDiskIdentity(
+    _In_ PFDO_EXTENSION FdoExtension);
+
+VOID
+PartMgrSetOfflineState(
+    _In_ PFDO_EXTENSION FdoExtension,
+    _In_ BOOLEAN Offline,
+    _In_ ULONG Reason);
 
 NTSTATUS
 PartMgrValidateDiskAttributes(

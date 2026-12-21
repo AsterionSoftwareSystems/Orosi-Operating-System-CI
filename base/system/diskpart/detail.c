@@ -72,6 +72,7 @@ DetailDisk(
     PLIST_ENTRY Entry;
     PVOLENTRY VolumeEntry;
     BOOL bPrintHeader = TRUE;
+    BOOL bOffline = FALSE;
     WCHAR szBuffer[40];
 
     DPRINT("DetailDisk()\n");
@@ -100,8 +101,9 @@ DetailDisk(
     ConResPrintf(StdOut, IDS_DETAIL_DISK_ID, szBuffer);
     PrintBusType(szBuffer, ARRAYSIZE(szBuffer), CurrentDisk->BusType);
     ConResPrintf(StdOut, IDS_DETAIL_DISK_TYPE, szBuffer);
+    QueryDiskOffline(CurrentDisk->DiskNumber, &bOffline);
     LoadStringW(GetModuleHandle(NULL),
-                IDS_STATUS_ONLINE,
+                bOffline ? IDS_STATUS_OFFLINE : IDS_STATUS_ONLINE,
                 szBuffer, ARRAYSIZE(szBuffer));
     ConResPrintf(StdOut, IDS_DETAIL_DISK_STATUS, szBuffer);
     ConResPrintf(StdOut, IDS_DETAIL_INFO_PATH, CurrentDisk->PathId);

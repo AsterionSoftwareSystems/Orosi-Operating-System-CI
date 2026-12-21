@@ -107,6 +107,13 @@ endif()
 set(_boot_media_freeldr_ini "${FREELDR_BOOTCD_INI}")
 add_cd_file(FILE ${_boot_media_freeldr_ini} DESTINATION root NO_CAB NAME_ON_CD freeldr.ini FOR bootcd livecd)
 
+# Packages installed at the end of system setup: ORS_SETUP_PACKAGES is a list of "name|directory|sha256 of files.lst"
+if(ORS_SETUP_PACKAGES)
+    string(REPLACE ";" "\n" _setup_packages_text "${ORS_SETUP_PACKAGES}")
+    file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/Packages.lst "${_setup_packages_text}\n")
+    add_cd_file(FILE ${CMAKE_CURRENT_BINARY_DIR}/Packages.lst DESTINATION reactos/Setup NO_CAB FOR bootcd livecd)
+endif()
+
 # Unattend
 add_cd_file(FILE ${CMAKE_CURRENT_SOURCE_DIR}/bootcd/unattend.inf DESTINATION reactos NO_CAB FOR bootcd)
 add_cd_file(FILE ${CMAKE_CURRENT_SOURCE_DIR}/livecd/unattend.inf DESTINATION reactos NO_CAB FOR livecd)

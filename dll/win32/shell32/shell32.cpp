@@ -549,7 +549,8 @@ static HRESULT UpdateRegistryFromResource(BOOL Register)
     PCWSTR Platform = L"win32";
     /* Windows registers this library once, for the WOW64 shell32, on a 64-bit system */
     if (!GetSystemWow64DirectoryW(TypeLibModule, _countof(TypeLibModule)) ||
-        FAILED(StringCchCatW(TypeLibModule, _countof(TypeLibModule), L"\\shell32.dll")))
+        FAILED(StringCchCatW(TypeLibModule, _countof(TypeLibModule), L"\\shell32.dll")) ||
+        GetFileAttributesW(TypeLibModule) == INVALID_FILE_ATTRIBUTES)
     {
         Platform = sizeof(void *) == 8 ? L"win64" : L"win32";
         if (!GetModuleFileNameW(shell32_hInstance, TypeLibModule, _countof(TypeLibModule)))

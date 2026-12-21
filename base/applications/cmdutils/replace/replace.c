@@ -26,12 +26,22 @@ void invalid_switch(LPTSTR is)
 }
 
 /* retrieves the path dependent on the input file name */
-void getPath(TCHAR* out, LPTSTR in)
+static BOOL getPath(TCHAR* out, LPTSTR in)
 {
+    DWORD len;
+
+    out[0] = _T('\0');
     if (_tcslen(in) == 2 && in[1] == _T(':'))
-        GetRootPath(in, out, MAX_PATH);
-    else
-        GetFullPathName(in, MAX_PATH, out, NULL);
+        return GetRootPath(in, out, MAX_PATH) == 0;
+
+    /* A path of MAX_PATH characters or more is not copied: the buffer would stay unset */
+    len = GetFullPathName(in, MAX_PATH, out, NULL);
+    if (len == 0 || len >= MAX_PATH)
+    {
+        out[0] = _T('\0');
+        return FALSE;
+    }
+    return TRUE;
 }
 
 /* makes the replace */
@@ -502,7 +512,14 @@ INT cmd_replace(INT argc, WCHAR **argv)
     if (destIndex != -1)
     {
         if (_tcslen(arg[destIndex]) == 2 && arg[destIndex][1] == ':')
-            GetRootPath(arg[destIndex],szDestPath,MAX_PATH);
+        {
+            if (!getPath(szDestPath, arg[destIndex]))
+            {
+                ConOutResPrintf(STRING_REPLACE_ERROR2, arg[destIndex]);
+                ConOutResPrintf(STRING_REPLACE_HELP3);
+                return 3; /* Error */
+            }
+        }
         else
         {
             /* Check for wildcards in destination directory */
@@ -513,11 +530,10 @@ INT cmd_replace(INT argc, WCHAR **argv)
                 ConOutResPrintf(STRING_REPLACE_HELP3);
                 return 3; /* Error */
             }
-            getPath(szDestPath, arg[destIndex]);
             /* Make sure that destination exists */
-            if (!IsExistingDirectory(szDestPath))
+            if (!getPath(szDestPath, arg[destIndex]) || !IsExistingDirectory(szDestPath))
             {
-                ConOutResPrintf(STRING_REPLACE_ERROR2, szDestPath);
+                ConOutResPrintf(STRING_REPLACE_ERROR2, szDestPath[0] ? szDestPath : arg[destIndex]);
                 ConOutResPrintf(STRING_REPLACE_HELP3);
                 return 3; /* Error */
             }
@@ -526,12 +542,26 @@ INT cmd_replace(INT argc, WCHAR **argv)
     else
     {
         /* Dest is current dir */
-        GetCurrentDirectory(MAX_PATH,szDestPath);
+        DWORD cwdLen = GetCurrentDirectory(MAX_PATH, szDestPath);
+
+        if (cwdLen == 0 || cwdLen >= MAX_PATH)
+        {
+            ConOutResPrintf(STRING_REPLACE_ERROR2, _T("."));
+            ConOutResPrintf(STRING_REPLACE_HELP3);
+            return 3; /* Error */
+        }
     }
 
     /* Get the full source path */
     if (!(_tcslen(arg[srcIndex]) == 2 && arg[srcIndex][1] == ':'))
-        getPath(szSrcPath, arg[srcIndex]);
+    {
+        if (!getPath(szSrcPath, arg[srcIndex]))
+        {
+            ConOutResPrintf(STRING_REPLACE_ERROR2, arg[srcIndex]);
+            ConOutResPrintf(STRING_REPLACE_HELP3);
+            return 3; /* Error */
+        }
+    }
     else
         _tcscpy(szSrcPath,arg[srcIndex]);
 

@@ -709,7 +709,7 @@ OfwOpenPartition(
     {
         Entry = Sector + OFW_MBR_TABLE + Index * OFW_MBR_ENTRY_SIZE;
         /* Numbered like NT: unused entries and extended containers get no number */
-        if (Entry[4] == 0 || Entry[4] == 0x05 || Entry[4] == 0x0F || Entry[4] == 0x85)
+        if (Entry[4] == PARTITION_ENTRY_UNUSED || IsContainerPartition(Entry[4]))
             continue;
 
         if (++Number != PartitionNumber)

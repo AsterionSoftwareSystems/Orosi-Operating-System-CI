@@ -17,7 +17,8 @@
 #define DK_MBR_TYPE_OFFSET      4
 #define DK_MBR_START_OFFSET     8
 #define DK_MBR_LENGTH_OFFSET    12
-#define DK_MBR_IS_NUMBERED(Type) ((Type) != 0 && (Type) != 0x05 && (Type) != 0x0F && (Type) != 0x85)
+/* Numbered like partmgr: every used entry except an extended container */
+#define DK_MBR_IS_NUMBERED(Type) ((Type) != PARTITION_ENTRY_UNUSED && !IsContainerPartition(Type))
 #define DK_CACHE_LINE           0x1000
 #define DK_CACHE_WAYS           4
 #define DK_CACHE_SETS           64
@@ -352,28 +353,34 @@ DkOpenBcdDevice(
     return FALSE;
 }
 
-/* The firmware names an MBR partition by its table slot; NT counts only the used, non-container entries */
+/*
+ * The firmware names an MBR partition by its table slot (1-4) or, for a logical drive, 5 upward along the
+ * EBR chain. NT counts the used, non-container primary entries first and the logical drives after them.
+ */
 static
 ULONG
 DkMbrSlotToNumber(
     _In_reads_bytes_(512) const UCHAR* Sector,
     _In_ ULONG Slot)
 {
-    ULONG Index, Number;
+    ULONG Index, Number, Last;
 
-    if (Slot == 0 || Slot > DK_MBR_PARTITIONS ||
+    if (Slot == 0)
+        return 0;
+    if (Slot <= DK_MBR_PARTITIONS &&
         !DK_MBR_IS_NUMBERED(Sector[DK_MBR_TABLE_OFFSET + (Slot - 1) * DK_MBR_ENTRY_SIZE + DK_MBR_TYPE_OFFSET]))
     {
-        return Slot;
+        return 0;
     }
 
-    for (Index = 0, Number = 0; Index < Slot; Index++)
+    Last = Slot < DK_MBR_PARTITIONS ? Slot : DK_MBR_PARTITIONS;
+    for (Index = 0, Number = 0; Index < Last; Index++)
     {
         if (DK_MBR_IS_NUMBERED(Sector[DK_MBR_TABLE_OFFSET + Index * DK_MBR_ENTRY_SIZE + DK_MBR_TYPE_OFFSET]))
             Number++;
     }
 
-    return Number;
+    return Slot > DK_MBR_PARTITIONS ? Number + (Slot - DK_MBR_PARTITIONS) : Number;
 }
 
 BOOLEAN
@@ -408,7 +415,7 @@ DkLocateBootPartition(
         {
             Partition->DiskIndex = Index;
             Partition->PartitionNumber = DkMbrSlotToNumber(Sector, Number);
-            return TRUE;
+            return Partition->PartitionNumber != 0;
         }
     }
 

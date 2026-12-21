@@ -146,6 +146,9 @@
 #define IDS_SELECT_VOLUME              4410
 #define IDS_SELECT_VOLUME_INVALID      4411
 
+#define IDS_ONLINE_DISK_SUCCESS        4420
+#define IDS_OFFLINE_DISK_SUCCESS       4421
+
 #define IDS_SETID_FAIL                 4450
 #define IDS_SETID_SUCCESS              4451
 #define IDS_SETID_INVALID_FORMAT       4452

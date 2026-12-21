@@ -358,3 +358,75 @@ ReportNtError(
     ConResPrintf(StdOut, IDS_ERROR_ENCOUNTERED, szMessage);
     return EXIT_SERVICE;
 }
+
+/* Disk-level IOCTLs go to \Device\HarddiskN\Partition0 */
+static
+NTSTATUS
+OpenDiskDevice(
+    _In_ ULONG DiskNumber,
+    _In_ ACCESS_MASK DesiredAccess,
+    _Out_ PHANDLE FileHandle)
+{
+    WCHAR szPath[MAX_PATH];
+    UNICODE_STRING Name;
+    OBJECT_ATTRIBUTES ObjectAttributes;
+    IO_STATUS_BLOCK Iosb;
+
+    StringCchPrintfW(szPath, ARRAYSIZE(szPath), L"\\Device\\Harddisk%lu\\Partition0", DiskNumber);
+    RtlInitUnicodeString(&Name, szPath);
+    InitializeObjectAttributes(&ObjectAttributes, &Name, OBJ_CASE_INSENSITIVE, NULL, NULL);
+    return NtOpenFile(FileHandle,
+                      DesiredAccess | SYNCHRONIZE,
+                      &ObjectAttributes,
+                      &Iosb,
+                      FILE_SHARE_READ | FILE_SHARE_WRITE,
+                      FILE_SYNCHRONOUS_IO_NONALERT);
+}
+
+NTSTATUS
+QueryDiskOffline(
+    _In_ ULONG DiskNumber,
+    _Out_ PBOOL Offline)
+{
+    HANDLE FileHandle;
+    IO_STATUS_BLOCK Iosb;
+    GET_DISK_ATTRIBUTES Attributes;
+    NTSTATUS Status;
+
+    *Offline = FALSE;
+    Status = OpenDiskDevice(DiskNumber, FILE_READ_ATTRIBUTES, &FileHandle);
+    if (!NT_SUCCESS(Status))
+        return Status;
+    Status = NtDeviceIoControlFile(FileHandle, NULL, NULL, NULL, &Iosb,
+                                   IOCTL_DISK_GET_DISK_ATTRIBUTES,
+                                   NULL, 0, &Attributes, sizeof(Attributes));
+    NtClose(FileHandle);
+    if (NT_SUCCESS(Status))
+        *Offline = (Attributes.Attributes & DISK_ATTRIBUTE_OFFLINE) != 0;
+    return Status;
+}
+
+/* Persisted like Disk Management does it; partmgr re-signs a colliding disk before it comes online */
+NTSTATUS
+SetDiskOffline(
+    _In_ ULONG DiskNumber,
+    _In_ BOOL Offline)
+{
+    HANDLE FileHandle;
+    IO_STATUS_BLOCK Iosb;
+    SET_DISK_ATTRIBUTES Attributes = {0};
+    NTSTATUS Status;
+
+    Attributes.Version = sizeof(Attributes);
+    Attributes.Persist = TRUE;
+    Attributes.Attributes = Offline ? DISK_ATTRIBUTE_OFFLINE : 0;
+    Attributes.AttributesMask = DISK_ATTRIBUTE_OFFLINE;
+    Status = OpenDiskDevice(DiskNumber, GENERIC_READ | GENERIC_WRITE, &FileHandle);
+    if (!NT_SUCCESS(Status))
+        return Status;
+    Status = NtDeviceIoControlFile(FileHandle, NULL, NULL, NULL, &Iosb,
+                                   IOCTL_DISK_SET_DISK_ATTRIBUTES,
+                                   &Attributes, sizeof(Attributes), NULL, 0);
+    NtClose(FileHandle);
+    return Status;
+}

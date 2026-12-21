@@ -8,11 +8,34 @@
 
 #include "diskpart.h"
 
+/* OFFLINE DISK sets the OFFLINE attribute of the selected disk; its volumes go away until it is onlined */
 EXIT_CODE
 offline_main(
     _In_ INT argc,
     _In_ PWSTR *argv)
 {
-    /* Not implemented yet: report the VDS error instead of a fake success */
-    return ReportNotSupported();
+    NTSTATUS Status;
+
+    if (argc < 2)
+    {
+        ConResPuts(StdOut, IDS_HELP_OFFLINE);
+        return EXIT_SUCCESS;
+    }
+
+    /* OFFLINE VOLUME needs a volume manager */
+    if (_wcsicmp(argv[1], L"disk") != 0)
+        return ReportNotSupported();
+
+    if (CurrentDisk == NULL)
+    {
+        ConResPuts(StdOut, IDS_SELECT_NO_DISK);
+        return EXIT_CMD_ARG;
+    }
+
+    Status = SetDiskOffline(CurrentDisk->DiskNumber, TRUE);
+    if (!NT_SUCCESS(Status))
+        return ReportNtError(Status);
+
+    ConResPuts(StdOut, IDS_OFFLINE_DISK_SUCCESS);
+    return EXIT_SUCCESS;
 }

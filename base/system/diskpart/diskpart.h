@@ -557,6 +557,16 @@ EXIT_CODE
 ReportNtError(
     _In_ NTSTATUS Status);
 
+NTSTATUS
+QueryDiskOffline(
+    _In_ ULONG DiskNumber,
+    _Out_ PBOOL Offline);
+
+NTSTATUS
+SetDiskOffline(
+    _In_ ULONG DiskNumber,
+    _In_ BOOL Offline);
+
 BOOL
 IsDecString(
     _In_ PWSTR pszDecString);

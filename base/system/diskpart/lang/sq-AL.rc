@@ -385,3 +385,10 @@ BEGIN
     IDS_UNIT_KB    "KB"
     IDS_UNIT_B     "B"
 END
+
+/* ONLINE / OFFLINE command strings */
+STRINGTABLE
+BEGIN
+    IDS_ONLINE_DISK_SUCCESS "\nDiskPart successfully onlined the selected disk.\n"
+    IDS_OFFLINE_DISK_SUCCESS "\nDiskPart successfully offlined the selected disk.\n"
+END

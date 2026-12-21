@@ -5,16 +5,6 @@
  * COPYRIGHT:   Copyright 2026 Leeway Open Software
  */
 
-/*
- * On Windows the wizard (the UI sequence) runs with the user's own token. When the user clicks
- * Install, the Windows Installer service asks for elevation and runs the execute sequence with
- * the machine's rights, while the wizard waits and then shows how it ended. Orosi has no
- * installer service doing the execute sequence for a client, so the client hands it to an
- * elevated msiexec instead: the same package, the properties and feature states the wizard
- * settled on, and a basic progress UI. The /LuaExecute marker makes AppInfo name the package
- * and its signer in the prompt, as Windows does here; a user's own "run as administrator" on
- * msiexec keeps msiexec as the prompt's subject.
- */
 
 #include <stdarg.h>
 
@@ -28,12 +18,11 @@
 #include "shellapi.h"
 #include "wine/debug.h"
 #include "msi.h"
+#include "msidefs.h"
 #include "msipriv.h"
 
 WINE_DEFAULT_DEBUG_CHANNEL(msi);
 
-/* The calling process cannot write the machine's installer state: a split administrator's
- * filtered token, or a standard user (who is asked for an administrator's credentials) */
 static BOOL process_needs_elevation(void)
 {
     SID_IDENTIFIER_AUTHORITY nt = { SECURITY_NT_AUTHORITY };
@@ -43,6 +32,19 @@ static BOOL process_needs_elevation(void)
     DWORD size;
     BOOL member = FALSE;
 
+    HKEY key;
+    DWORD lua = 1, lua_size = sizeof(lua);
+
+    /* without UAC, "run as" keeps the user's token */
+    if (!RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"Software\\Microsoft\\Windows\\CurrentVersion\\Policies\\System",
+                       0, KEY_QUERY_VALUE, &key))
+    {
+        if (RegQueryValueExW(key, L"EnableLUA", NULL, NULL, (BYTE *)&lua, &lua_size))
+            lua = 1;
+        RegCloseKey(key);
+        if (!lua)
+            return FALSE;
+    }
     if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token))
         return FALSE;
     if (!GetTokenInformation(token, TokenElevationType, &type, sizeof(type), &size))
@@ -64,10 +66,8 @@ static BOOL process_needs_elevation(void)
 
 BOOL msi_execute_needs_elevation(MSIPACKAGE *package)
 {
-    /* A silent install cannot ask: as on Windows it runs with the user's rights */
     if ((package->ui_level & INSTALLUILEVEL_MASK) == INSTALLUILEVEL_NONE)
         return FALSE;
-    /* A per-user install needs no administrator */
     if (!msi_get_property_int(package->db, L"ALLUSERS", 0))
         return FALSE;
     return process_needs_elevation();
@@ -103,7 +103,6 @@ static void command_append(struct command *cmd, const WCHAR *str)
     cmd->len += add;
 }
 
-/* The properties the elevated run computes or receives from the feature states */
 static BOOL property_is_passed(const WCHAR *name)
 {
     static const WCHAR *const skipped[] =
@@ -118,7 +117,6 @@ static BOOL property_is_passed(const WCHAR *name)
 
     if (!name[0])
         return FALSE;
-    /* public properties only: upper-case letters, digits and underscores */
     for (p = name; *p; p++)
     {
         if (!((*p >= 'A' && *p <= 'Z') || (*p >= '0' && *p <= '9') || *p == '_'))
@@ -132,14 +130,32 @@ static BOOL property_is_passed(const WCHAR *name)
     return TRUE;
 }
 
+struct property_walk
+{
+    MSIPACKAGE *package;
+    struct command *cmd;
+};
+
+/* the elevated run reads the package's own defaults itself */
 static UINT append_property(MSIRECORD *record, void *param)
 {
-    struct command *cmd = param;
+    struct property_walk *walk = param;
+    struct command *cmd = walk->cmd;
     const WCHAR *name = MSI_RecordGetString(record, 1);
     const WCHAR *value = MSI_RecordGetString(record, 2);
+    MSIRECORD *row;
+    BOOL same = FALSE;
 
-    /* msiexec cannot carry a quote inside a quoted value */
     if (!name || !value || !property_is_passed(name) || wcschr(value, '"'))
+        return ERROR_SUCCESS;
+    row = MSI_QueryGetRecord(walk->package->db, L"SELECT `Value` FROM `Property` WHERE `Property` = '%s'", name);
+    if (row)
+    {
+        const WCHAR *stored = MSI_RecordGetString(row, 1);
+        same = stored && !wcscmp(stored, value);
+        msiobj_release(&row->hdr);
+    }
+    if (same)
         return ERROR_SUCCESS;
     command_append(cmd, L" ");
     command_append(cmd, name);
@@ -150,17 +166,17 @@ static UINT append_property(MSIRECORD *record, void *param)
 }
 
 static void append_feature_list(struct command *cmd, MSIPACKAGE *package, const WCHAR *property,
-                                INSTALLSTATE state, BOOL only_installed)
+                                INSTALLSTATE state)
 {
     MSIFEATURE *feature;
     BOOL first = TRUE;
 
     LIST_FOR_EACH_ENTRY(feature, &package->features, MSIFEATURE, entry)
     {
-        if (feature->Action != state)
-            continue;
-        if (only_installed && feature->Installed != INSTALLSTATE_LOCAL &&
-            feature->Installed != INSTALLSTATE_SOURCE && feature->Installed != INSTALLSTATE_ADVERTISED)
+        BOOL installed = feature->Installed == INSTALLSTATE_LOCAL || feature->Installed == INSTALLSTATE_SOURCE ||
+                         feature->Installed == INSTALLSTATE_ADVERTISED;
+
+        if (feature->Action != state || (state == INSTALLSTATE_ABSENT && !installed))
             continue;
         if (wcschr(feature->Feature, '"') || wcschr(feature->Feature, ','))
             continue;
@@ -177,7 +193,19 @@ static void append_feature_list(struct command *cmd, MSIPACKAGE *package, const 
         command_append(cmd, L"\"");
 }
 
-/* Keep the waiting wizard painted, without running its handlers */
+static void log_lua(MSIPACKAGE *package, const WCHAR *text, DWORD value)
+{
+    WCHAR line[128];
+    MSIRECORD *record;
+
+    swprintf(line, ARRAY_SIZE(line), L"MSI_LUA: %s %lu", text, value);
+    if (!(record = MSI_CreateRecord(0)))
+        return;
+    MSI_RecordSetStringW(record, 0, line);
+    MSI_ProcessMessage(package, INSTALLMESSAGE_INFO, record);
+    msiobj_release(&record->hdr);
+}
+
 static DWORD wait_painting(HANDLE process)
 {
     MSG msg;
@@ -195,8 +223,11 @@ static DWORD wait_painting(HANDLE process)
 UINT msi_execute_elevated(MSIPACKAGE *package)
 {
     SHELLEXECUTEINFOW info = { sizeof(info) };
-    struct command cmd = { NULL, 0, 0, FALSE };
-    WCHAR exe[MAX_PATH], *database;
+    struct command cmd = { NULL, 0, 0, FALSE }, props = { NULL, 0, 0, FALSE };
+    struct property_walk walk = { package, &props };
+    WCHAR exe[MAX_PATH], tmpdir[MAX_PATH], file[MAX_PATH], *database;
+    HANDLE handle;
+    DWORD written;
     MSIQUERY *view;
     DWORD code = ERROR_INSTALL_FAILURE;
     UINT len;
@@ -205,6 +236,7 @@ UINT msi_execute_elevated(MSIPACKAGE *package)
     if (!database || wcschr(database, '"'))
     {
         free(database);
+        log_lua(package, L"No package path to elevate", 0);
         return ERROR_INSTALL_FAILURE;
     }
     len = GetSystemDirectoryW(exe, ARRAY_SIZE(exe));
@@ -215,23 +247,48 @@ UINT msi_execute_elevated(MSIPACKAGE *package)
     }
     lstrcatW(exe, L"\\msiexec.exe");
 
-    /* the marker and the package lead the command line in this fixed form, which is the only
-     * form AppInfo reads a package from */
+    /* AppInfo reads a package only from this fixed prefix */
     command_append(&cmd, L"/LuaExecute /i \"");
     command_append(&cmd, database);
-    command_append(&cmd, L"\" /qb-");
+    command_append(&cmd, L"\" /qn");
     free(database);
     if (!MSI_OpenQuery(package->db, &view, L"SELECT * FROM `_Property`"))
     {
-        MSI_IterateRecords(view, NULL, append_property, &cmd);
+        MSI_IterateRecords(view, NULL, append_property, &walk);
         msiobj_release(&view->hdr);
     }
-    append_feature_list(&cmd, package, L"ADDLOCAL", INSTALLSTATE_LOCAL, FALSE);
-    append_feature_list(&cmd, package, L"ADDSOURCE", INSTALLSTATE_SOURCE, FALSE);
-    append_feature_list(&cmd, package, L"ADVERTISE", INSTALLSTATE_ADVERTISED, FALSE);
-    append_feature_list(&cmd, package, L"REMOVE", INSTALLSTATE_ABSENT, TRUE);
-    if (cmd.failed || cmd.len >= 32000)
+    append_feature_list(&props, package, L"ADDLOCAL", INSTALLSTATE_LOCAL);
+    append_feature_list(&props, package, L"ADDSOURCE", INSTALLSTATE_SOURCE);
+    append_feature_list(&props, package, L"ADVERTISE", INSTALLSTATE_ADVERTISED);
+    append_feature_list(&props, package, L"REMOVE", INSTALLSTATE_ABSENT);
+    command_append(&props, L"");
+
+    file[0] = 0;
+    if (!props.failed && GetTempPathW(ARRAY_SIZE(tmpdir), tmpdir) && GetTempFileNameW(tmpdir, L"msl", 0, file))
     {
+        handle = CreateFileW(file, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_TEMPORARY, NULL);
+        if (handle == INVALID_HANDLE_VALUE ||
+            !WriteFile(handle, props.text, (DWORD)(props.len * sizeof(WCHAR)), &written, NULL))
+            file[0] = 0;
+        if (handle != INVALID_HANDLE_VALUE)
+            CloseHandle(handle);
+    }
+    free(props.text);
+    if (!file[0] || wcschr(file, '"'))
+    {
+        if (file[0])
+            DeleteFileW(file);
+        free(cmd.text);
+        log_lua(package, L"The settled state could not be written", GetLastError());
+        return ERROR_INSTALL_FAILURE;
+    }
+    command_append(&cmd, L" MSILUAFILE=\"");
+    command_append(&cmd, file);
+    command_append(&cmd, L"\"");
+    log_lua(package, L"Elevating the execute sequence, state length", (DWORD)props.len);
+    if (cmd.failed)
+    {
+        DeleteFileW(file);
         free(cmd.text);
         return ERROR_INSTALL_FAILURE;
     }
@@ -246,17 +303,24 @@ UINT msi_execute_elevated(MSIPACKAGE *package)
     {
         DWORD error = GetLastError();
         free(cmd.text);
+        DeleteFileW(file);
         WARN("elevation failed: %lu\n", error);
+        log_lua(package, L"Elevation failed with error", error);
         return error == ERROR_CANCELLED ? ERROR_INSTALL_USEREXIT : ERROR_INSTALL_FAILURE;
     }
     free(cmd.text);
     if (!info.hProcess)
+    {
+        DeleteFileW(file);
         return ERROR_INSTALL_FAILURE;
+    }
     wait_painting(info.hProcess);
+    DeleteFileW(file);
     if (!GetExitCodeProcess(info.hProcess, &code))
         code = ERROR_INSTALL_FAILURE;
     CloseHandle(info.hProcess);
     TRACE("the elevated execute sequence ended with %lu\n", code);
+    log_lua(package, L"The elevated execute sequence ended with", code);
 
     switch (code)
     {

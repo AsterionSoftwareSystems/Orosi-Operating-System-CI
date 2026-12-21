@@ -406,8 +406,7 @@ PartMgrBootVolumeUnresolved(VOID)
     return target.Length == 0 || RtlPrefixUnicodeString(&arcPrefix, &target, TRUE);
 }
 
-/* Lets MountMgr see the volumes a disk kept back during its deferred verdict; done outside the layout lock because
- * MountMgr answers an arrival with IOCTLs to the partition */
+/* Enables the volumes a deferred disk held back; outside the layout lock, as MountMgr answers with partition IOCTLs */
 static
 CODE_SEG("PAGE")
 VOID

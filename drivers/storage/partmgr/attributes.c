@@ -161,6 +161,20 @@ PartMgrSetDiskAttributes(
                  ((ULONG)Input->Attributes & Mask);
     WasOffline = (PartMgrGetDiskAttributes(FdoExtension) & DISK_ATTRIBUTE_OFFLINE) != 0;
     WantOffline = (Attributes & DISK_ATTRIBUTE_OFFLINE) != 0;
+    if (WantOffline && !WasOffline)
+    {
+        /* Windows refuses to offline the disk with the boot, system, paging, hibernation or dump volume */
+        BOOLEAN SystemDisk;
+
+        PartMgrAcquireLayoutLock(FdoExtension);
+        SystemDisk = PartMgrIsSystemDisk(FdoExtension);
+        PartMgrReleaseLayoutLock(FdoExtension);
+        if (SystemDisk)
+        {
+            Status = STATUS_INVALID_DEVICE_REQUEST;
+            goto Done;
+        }
+    }
     if (WasOffline && !WantOffline)
     {
         /* Coming online: a disk whose identity still clashes with an online disk gets a new one first */

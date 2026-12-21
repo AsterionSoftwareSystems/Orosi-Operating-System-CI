@@ -1312,7 +1312,9 @@ main(
         }
     }
 
-    fflush(stdout);
+    /* output the caller never received (full disk, closed pipe) must not look like a finished search */
+    if (fflush(stdout) != 0 || ferror(stdout))
+        ReportSystemError(ERROR_WRITE_FAULT);
     for (Index = 0; Index < IgnoredCount; Index++)
     {
         CHAR Letter[2] = { Ignored[Index], '\0' };

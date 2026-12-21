@@ -353,10 +353,7 @@ DkOpenBcdDevice(
     return FALSE;
 }
 
-/*
- * The firmware names an MBR partition by its table slot (1-4) or, for a logical drive, 5 upward along the
- * EBR chain. NT counts the used, non-container primary entries first and the logical drives after them.
- */
+/* Firmware slot (1-4, logical drives 5+ along the EBR chain) to the NT number: used primaries, then logical drives */
 static
 ULONG
 DkMbrSlotToNumber(

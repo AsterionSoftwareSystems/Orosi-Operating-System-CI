@@ -749,6 +749,26 @@ TestVerify(BYTE *SignerInfo, DWORD SignerInfoSize, CRYPT_DATA_BLOB *Countersigna
                     (void *)Tsa, 0, FALSE, CRYPT_E_HASH_VALUE, __LINE__);
         HeapFree(GetProcessHeap(), 0, Copy);
     }
+
+    /* A signing time sorts before contentType and messageDigest in DER: the countersigner signs the DER order */
+    {
+        CRYPT_ATTR_BLOB TimeBlob = { sizeof(SigningTime), SigningTime };
+        CRYPT_ATTRIBUTE Time = { (LPSTR)szOID_RSA_signingTime, 1, &TimeBlob };
+        CMSG_SIGNER_ENCODE_INFO Countersigner;
+        CRYPT_DATA_BLOB Timed = { 0, NULL };
+
+        InitSigner(&Countersigner, Tsa, TsaProv, szOID_NIST_sha256);
+        Countersigner.cAuthAttr = 1;
+        Countersigner.rgAuthAttr = &Time;
+        ok(GetCountersignature(SignerInfo, SignerInfoSize, &Countersigner, &Timed),
+           "Cannot countersign with a signing time (0x%lx)\n", GetLastError());
+        if (Timed.pbData)
+        {
+            CheckVerify(SignerInfo, SignerInfoSize, Timed.pbData, Timed.cbData, CMSG_VERIFY_SIGNER_CERT, (void *)Tsa, 0,
+                        TRUE, ERROR_SUCCESS, __LINE__);
+            HeapFree(GetProcessHeap(), 0, Timed.pbData);
+        }
+    }
 }
 
 static

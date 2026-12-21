@@ -717,6 +717,33 @@ static BOOL lua_execute_form_ok(int argc, WCHAR **argv)
     return TRUE;
 }
 
+/* The state file must be a file directly in the caller's own temporary directory, judged by the opened handle */
+static BOOL lua_state_in_temp(HANDLE file)
+{
+    WCHAR dir[MAX_PATH], dir_final[MAX_PATH], file_final[MAX_PATH];
+    HANDLE handle;
+    DWORD len, flen;
+    BOOL ok = FALSE;
+
+    if (!GetTempPathW(ARRAY_SIZE(dir), dir))
+        return FALSE;
+    handle = CreateFileW(dir, FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL,
+                         OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, NULL);
+    if (handle == INVALID_HANDLE_VALUE)
+        return FALSE;
+    len = GetFinalPathNameByHandleW(handle, dir_final, ARRAY_SIZE(dir_final), FILE_NAME_NORMALIZED | VOLUME_NAME_DOS);
+    CloseHandle(handle);
+    if (!len || len >= ARRAY_SIZE(dir_final))
+        return FALSE;
+    if (dir_final[len - 1] == '\\')
+        dir_final[--len] = 0;
+    flen = GetFinalPathNameByHandleW(file, file_final, ARRAY_SIZE(file_final), FILE_NAME_NORMALIZED | VOLUME_NAME_DOS);
+    if (flen && flen < ARRAY_SIZE(file_final) && flen > len + 1 && !_wcsnicmp(file_final, dir_final, len) &&
+        file_final[len] == '\\' && !wcschr(file_final + len + 1, '\\'))
+        ok = TRUE;
+    return ok;
+}
+
 static WCHAR *lua_execute_state(int argc, WCHAR **argv)
 {
     static const WCHAR name[] = L"MSILUAFILE=";
@@ -737,6 +764,11 @@ static WCHAR *lua_execute_state(int argc, WCHAR **argv)
     free(path);
     if (handle == INVALID_HANDLE_VALUE)
         return NULL;
+    if (!lua_state_in_temp(handle))
+    {
+        CloseHandle(handle);
+        return NULL;
+    }
     if (GetFileSizeEx(handle, &size) && size.QuadPart < 16 * 1024 * 1024 && !(size.QuadPart % sizeof(WCHAR)) &&
         (text = malloc(size.QuadPart + sizeof(WCHAR))))
     {
@@ -1282,7 +1314,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
 		WCHAR *state = lua_execute_state(argc, argvW), *joined;
 
 		if (!state)
-			return ERROR_INSTALL_FAILURE;
+			return ERROR_INVALID_COMMAND_LINE;
 		size_t chars = (Properties ? lstrlenW(Properties) : 0) + lstrlenW(state) + 2;
 
 		joined = malloc(chars * sizeof(WCHAR));

@@ -385,3 +385,11 @@ ParseNumber(
 {
     return (DWORD)_tcstoul(Text, NULL, 10);
 }
+
+VOID PrintApiFailure(LPCTSTR ApiName)
+{
+    DWORD dwError = GetLastError();
+
+    _tprintf(_T("[SC] %s FAILED %lu:\n\n"), ApiName, dwError);
+    SetLastError(dwError);
+}

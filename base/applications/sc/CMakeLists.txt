@@ -14,6 +14,7 @@ list(APPEND SOURCE
     print.c
     query.c
     sc.c
+    sidpriv.c
     sdset.c
     sdshow.c
     start.c

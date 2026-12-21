@@ -26,6 +26,8 @@
 #include <msi.h>
 #include <winsvc.h>
 #include <objbase.h>
+#include <aclapi.h>
+#include <sddl.h>
 
 #include "wine/debug.h"
 #include "msiexec_internal.h"
@@ -717,16 +719,12 @@ static BOOL lua_execute_form_ok(int argc, WCHAR **argv)
     return TRUE;
 }
 
-/* The state file must be a file directly in the caller's own temporary directory, judged by the opened handle */
-static BOOL lua_state_in_temp(HANDLE file)
+static BOOL file_directly_in(HANDLE file, const WCHAR *dir)
 {
-    WCHAR dir[MAX_PATH], dir_final[MAX_PATH], file_final[MAX_PATH];
+    WCHAR dir_final[MAX_PATH], file_final[MAX_PATH];
     HANDLE handle;
     DWORD len, flen;
-    BOOL ok = FALSE;
 
-    if (!GetTempPathW(ARRAY_SIZE(dir), dir))
-        return FALSE;
     handle = CreateFileW(dir, FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL,
                          OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, NULL);
     if (handle == INVALID_HANDLE_VALUE)
@@ -738,10 +736,51 @@ static BOOL lua_state_in_temp(HANDLE file)
     if (dir_final[len - 1] == '\\')
         dir_final[--len] = 0;
     flen = GetFinalPathNameByHandleW(file, file_final, ARRAY_SIZE(file_final), FILE_NAME_NORMALIZED | VOLUME_NAME_DOS);
-    if (flen && flen < ARRAY_SIZE(file_final) && flen > len + 1 && !_wcsnicmp(file_final, dir_final, len) &&
-        file_final[len] == '\\' && !wcschr(file_final + len + 1, '\\'))
-        ok = TRUE;
+    return flen && flen < ARRAY_SIZE(file_final) && flen > len + 1 && !_wcsnicmp(file_final, dir_final, len) &&
+           file_final[len] == '\\' && !wcschr(file_final + len + 1, '\\');
+}
+
+/* A standard user's hand-off runs as the administrator whose credentials were given, so the file's owner names the client */
+static BOOL file_in_owner_temp(HANDLE file)
+{
+    static const WCHAR list[] = L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\ProfileList\\";
+    WCHAR key[256], profile[MAX_PATH], temp[MAX_PATH], *sid_text = NULL;
+    PSECURITY_DESCRIPTOR sd = NULL;
+    DWORD size = sizeof(profile);
+    PSID owner = NULL;
+    BOOL ok = FALSE;
+
+    if (GetSecurityInfo(file, SE_FILE_OBJECT, OWNER_SECURITY_INFORMATION, &owner, NULL, NULL, NULL, &sd) ||
+        !owner || !ConvertSidToStringSidW(owner, &sid_text))
+        goto done;
+    if (lstrlenW(list) + lstrlenW(sid_text) >= ARRAY_SIZE(key))
+        goto done;
+    lstrcpyW(key, list);
+    lstrcatW(key, sid_text);
+    if (RegGetValueW(HKEY_LOCAL_MACHINE, key, L"ProfileImagePath", RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ | RRF_NOEXPAND, NULL,
+                     profile, &size))
+        goto done;
+    size = ExpandEnvironmentStringsW(profile, temp, ARRAY_SIZE(temp));
+    if (!size || size + 20 > ARRAY_SIZE(temp))
+        goto done;
+    lstrcatW(temp, L"\\AppData\\Local\\Temp");
+    ok = file_directly_in(file, temp);
+done:
+    if (sid_text)
+        LocalFree(sid_text);
+    if (sd)
+        LocalFree(sd);
     return ok;
+}
+
+/* msi.dll writes the state file directly in the client's own temporary directory; judged by the opened handle */
+static BOOL lua_state_in_temp(HANDLE file)
+{
+    WCHAR dir[MAX_PATH];
+
+    if (GetTempPathW(ARRAY_SIZE(dir), dir) && file_directly_in(file, dir))
+        return TRUE;
+    return file_in_owner_temp(file);
 }
 
 static WCHAR *lua_execute_state(int argc, WCHAR **argv)

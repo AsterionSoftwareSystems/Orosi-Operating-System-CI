@@ -2733,6 +2733,146 @@ static void test_large_utf16_stream(void)
     IStream_Release(stream);
 }
 
+struct chunk_stream
+{
+    ISequentialStream ISequentialStream_iface;
+    const BYTE *data;
+    ULONG size, pos, chunk;
+};
+
+static inline struct chunk_stream *impl_from_chunk_stream(ISequentialStream *iface)
+{
+    return CONTAINING_RECORD(iface, struct chunk_stream, ISequentialStream_iface);
+}
+
+static HRESULT WINAPI chunkstream_QueryInterface(ISequentialStream *iface, REFIID riid, void **obj)
+{
+    if (IsEqualIID(riid, &IID_IUnknown) || IsEqualIID(riid, &IID_ISequentialStream))
+    {
+        *obj = iface;
+        return S_OK;
+    }
+    *obj = NULL;
+    return E_NOINTERFACE;
+}
+
+static ULONG WINAPI chunkstream_AddRef(ISequentialStream *iface)
+{
+    return 2;
+}
+
+static ULONG WINAPI chunkstream_Release(ISequentialStream *iface)
+{
+    return 1;
+}
+
+static HRESULT WINAPI chunkstream_Read(ISequentialStream *iface, void *pv, ULONG cb, ULONG *pread)
+{
+    struct chunk_stream *stream = impl_from_chunk_stream(iface);
+    ULONG len = min(cb, min(stream->chunk, stream->size - stream->pos));
+
+    memcpy(pv, stream->data + stream->pos, len);
+    stream->pos += len;
+    if (pread) *pread = len;
+    return len ? S_OK : S_FALSE;
+}
+
+static HRESULT WINAPI chunkstream_Write(ISequentialStream *iface, const void *pv, ULONG cb, ULONG *written)
+{
+    return E_NOTIMPL;
+}
+
+static const ISequentialStreamVtbl chunkstreamvtbl =
+{
+    chunkstream_QueryInterface,
+    chunkstream_AddRef,
+    chunkstream_Release,
+    chunkstream_Read,
+    chunkstream_Write
+};
+
+/* An msinfo-like UTF-16 document: declaration, CRLF line ends, comments, PIs, CDATA, attributes, nesting; read in odd-sized pieces */
+static void test_large_utf16_document_chunks(void)
+{
+    static const ULONG chunks[] = { 1, 3, 7, 1001, 4093, 4096, 65536 };
+    unsigned int count = 400, i, c, items, values, comments, pis;
+    struct chunk_stream stream;
+    const WCHAR *value;
+    IXmlReader *reader;
+    XmlNodeType type;
+    WCHAR *text;
+    size_t size, len;
+    HRESULT hr;
+
+    size = count * 200 + 256;
+    text = malloc(size * sizeof(WCHAR));
+    len = swprintf(text, size, L"\xfeff<?xml version=\"1.0\" encoding=\"UTF-16\"?>\r\n<MsInfo>\r\n<Category name=\"System Summary\">\r\n");
+    for (i = 0; i < count; i++)
+        len += swprintf(text + len, size - len,
+                        L"<Data>\r\n<!-- row %04u -->\r\n<?row %04u?>\r\n<Item><![CDATA[Item %04u name]]></Item>\r\n"
+                        L"<Value><![CDATA[value %04u \x00e9\x4e2d]]></Value>\r\n</Data>\r\n",
+                        i, i, i, i);
+    len += swprintf(text + len, size - len, L"</Category>\r\n</MsInfo>\r\n");
+    ok(len > 0x8000, "Unexpected document length %Iu.\n", len);
+
+    for (c = 0; c < ARRAY_SIZE(chunks); c++)
+    {
+        stream.ISequentialStream_iface.lpVtbl = &chunkstreamvtbl;
+        stream.data = (const BYTE *)text;
+        stream.size = len * sizeof(WCHAR);
+        stream.pos = 0;
+        stream.chunk = chunks[c];
+
+        hr = CreateXmlReader(&IID_IXmlReader, (void **)&reader, NULL);
+        ok(hr == S_OK, "Unexpected hr %#lx.\n", hr);
+        hr = IXmlReader_SetInput(reader, (IUnknown *)&stream.ISequentialStream_iface);
+        ok(hr == S_OK, "Unexpected hr %#lx.\n", hr);
+
+        items = values = comments = pis = 0;
+        while ((hr = IXmlReader_Read(reader, &type)) == S_OK)
+        {
+            WCHAR expected[32];
+
+            if (type != XmlNodeType_CDATA && type != XmlNodeType_Comment && type != XmlNodeType_ProcessingInstruction)
+                continue;
+            hr = IXmlReader_GetValue(reader, &value, NULL);
+            if (hr != S_OK)
+                break;
+            if (type == XmlNodeType_Comment)
+            {
+                swprintf(expected, ARRAY_SIZE(expected), L" row %04u ", comments);
+                if (!wcscmp(value, expected))
+                    comments++;
+            }
+            else if (type == XmlNodeType_ProcessingInstruction)
+            {
+                swprintf(expected, ARRAY_SIZE(expected), L"%04u", pis);
+                if (!wcscmp(value, expected))
+                    pis++;
+            }
+            else if (items == values)
+            {
+                swprintf(expected, ARRAY_SIZE(expected), L"Item %04u name", items);
+                if (!wcscmp(value, expected))
+                    items++;
+            }
+            else
+            {
+                swprintf(expected, ARRAY_SIZE(expected), L"value %04u \x00e9\x4e2d", values);
+                if (!wcscmp(value, expected))
+                    values++;
+            }
+        }
+        ok(hr == S_FALSE, "chunk %lu: unexpected hr %#lx after %u items.\n", chunks[c], hr, items);
+        ok(items == count && values == count, "chunk %lu: %u items and %u values in order, expected %u.\n",
+           chunks[c], items, values, count);
+        ok(comments == count && pis == count, "chunk %lu: %u comments and %u PIs in order, expected %u.\n",
+           chunks[c], comments, pis, count);
+        IXmlReader_Release(reader);
+    }
+    free(text);
+}
+
 START_TEST(reader)
 {
     test_reader_create();
@@ -2762,4 +2902,5 @@ START_TEST(reader)
     test_string_pointers();
     test_attribute_by_name();
     test_large_utf16_stream();
+    test_large_utf16_document_chunks();
 }

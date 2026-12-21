@@ -891,12 +891,14 @@ static HRESULT readerinput_detectencoding(xmlreaderinput *readerinput, xml_encod
 
     *enc = XmlEncoding_Unknown;
 
-    if (buffer->written <= 3)
+    while (buffer->written <= 3)
     {
+        UINT written = buffer->written;
         HRESULT hr = readerinput_growraw(readerinput);
         if (FAILED(hr)) return hr;
-        if (buffer->written < 3) return MX_E_INPUTEND;
+        if (buffer->written == written) break;
     }
+    if (buffer->written < 3) return MX_E_INPUTEND;
 
     ptrW = (WCHAR *)buffer->data;
     /* try start symbols if we have enough data to do that, input buffer should contain
@@ -1005,6 +1007,23 @@ static void fixup_buffer_cr(encoded_buffer *buffer, int off)
     *dest = 0;
 }
 
+#ifdef __REACTOS__
+static void readerinput_copy_utf16(xmlreaderinput *readerinput)
+{
+    encoded_buffer *src = &readerinput->buffer->encoded;
+    encoded_buffer *dest = &readerinput->buffer->utf16;
+    int len = (src->written - src->cur) & ~1;
+
+    readerinput_grow(readerinput, len / sizeof(WCHAR));
+    memcpy(dest->data + dest->written, src->data + src->cur, len);
+    dest->written += len;
+    src->cur += len;
+    memmove(src->data, src->data + src->cur, src->written - src->cur);
+    src->written -= src->cur;
+    src->cur = 0;
+}
+#endif
+
 /* note that raw buffer content is kept */
 static void readerinput_switchencoding(xmlreaderinput *readerinput, xml_encoding enc)
 {
@@ -1026,9 +1045,13 @@ static void readerinput_switchencoding(xmlreaderinput *readerinput, xml_encoding
     /* just copy in this case */
     if (enc == XmlEncoding_UTF16)
     {
+#ifdef __REACTOS__
+        readerinput_copy_utf16(readerinput);
+#else
         readerinput_grow(readerinput, len);
         memcpy(dest->data, src->data + src->cur, len);
         dest->written += len;
+#endif
     }
     else
     {
@@ -1073,6 +1096,18 @@ static HRESULT reader_more(xmlreader *reader)
     /* get some raw data from stream first */
     if (FAILED(hr = readerinput_growraw(readerinput)))
         return hr;
+#ifdef __REACTOS__
+    /* a read can end inside a UTF-16 character: read on until a whole one is there or the input ends */
+    while (cp == 1200 && src->written - src->cur < sizeof(WCHAR) && !readerinput->pending)
+    {
+        UINT written = src->written;
+
+        if (FAILED(hr = readerinput_growraw(readerinput)))
+            return hr;
+        if (src->written == written)
+            break;
+    }
+#endif
 
     len = readerinput_get_convlen(readerinput);
     prev_len = dest->written / sizeof(WCHAR);
@@ -1081,13 +1116,7 @@ static HRESULT reader_more(xmlreader *reader)
     if (cp == 1200)
     {
 #ifdef __REACTOS__
-        len &= ~1;
-        readerinput_grow(readerinput, len / sizeof(WCHAR));
-        memcpy(dest->data + dest->written, src->data + src->cur, len);
-        dest->written += len;
-        src->cur += len;
-        if (src->cur == src->written)
-            src->cur = src->written = 0;
+        readerinput_copy_utf16(readerinput);
 #else
         readerinput_grow(readerinput, len);
         memcpy(dest->data + dest->written, src->data + src->cur, len);
@@ -1282,30 +1311,27 @@ static inline BOOL is_wchar_encname(WCHAR ch)
 /* [81] EncName ::= [A-Za-z] ([A-Za-z0-9._] | '-')* */
 static HRESULT reader_parse_encname(xmlreader *reader, strval *val)
 {
-    WCHAR *start = reader_get_ptr(reader), *ptr;
+    WCHAR *ptr = reader_get_ptr(reader);
     xml_encoding enc;
-    int len;
+    UINT start;
 
-    if ((*start < 'A' || *start > 'Z') && (*start < 'a' || *start > 'z'))
+    if ((*ptr < 'A' || *ptr > 'Z') && (*ptr < 'a' || *ptr > 'z'))
         return WC_E_ENCNAME;
 
-    val->start = reader_get_cur(reader);
+    start = reader_get_cur(reader);
+    do
+    {
+        reader_skipn(reader, 1);
+        ptr = reader_get_ptr(reader);
+    } while (is_wchar_encname(*ptr));
 
-    ptr = start;
-    while (is_wchar_encname(*++ptr))
-        ;
-
-    len = ptr - start;
-    enc = parse_encoding_name(start, len);
-    TRACE("encoding name %s\n", debugstr_wn(start, len));
-    val->str = start;
-    val->len = len;
+    reader_init_strvalue(start, reader_get_cur(reader) - start, val);
+    enc = parse_encoding_name(reader_get_strptr(reader, val), val->len);
+    TRACE("encoding name %s\n", debug_strval(reader, val));
 
     if (enc == XmlEncoding_Unknown)
         return WC_E_ENCNAME;
 
-    /* skip encoding name */
-    reader_skipn(reader, len);
     return S_OK;
 }
 
@@ -1320,9 +1346,7 @@ static HRESULT reader_parse_encdecl(xmlreader *reader, BOOL *spaces)
 
     position = reader->position;
     if (reader_cmp(reader, L"encoding")) return S_FALSE;
-    name.str = reader_get_ptr(reader);
-    name.start = reader_get_cur(reader);
-    name.len = 8;
+    reader_init_strvalue(reader_get_cur(reader), 8, &name);
     /* skip 'encoding' */
     reader_skipn(reader, 8);
 
@@ -1456,9 +1480,9 @@ static HRESULT reader_parse_comment(xmlreader *reader)
     {
         if (ptr[0] == '-')
         {
-            if (ptr[1] == '-')
+            if (!reader_cmp(reader, L"--"))
             {
-                if (ptr[2] == '>')
+                if (!reader_cmp(reader, L"-->"))
                 {
                     strval value;
 
@@ -1479,7 +1503,7 @@ static HRESULT reader_parse_comment(xmlreader *reader)
         }
 
         reader_skipn(reader, 1);
-        ptr++;
+        ptr = reader_get_ptr(reader);
     }
 
     return S_OK;
@@ -1663,7 +1687,7 @@ static HRESULT reader_parse_pi(xmlreader *reader)
     {
         if (ptr[0] == '?')
         {
-            if (ptr[1] == '>')
+            if (!reader_cmp(reader, L"?>"))
             {
                 UINT cur = reader_get_cur(reader);
                 strval value;
@@ -2447,7 +2471,7 @@ static HRESULT reader_parse_cdata(xmlreader *reader)
 
     while (*ptr)
     {
-        if (*ptr == ']' && *(ptr+1) == ']' && *(ptr+2) == '>')
+        if (*ptr == ']' && !reader_cmp(reader, L"]]>"))
         {
             strval value;
 
@@ -2501,8 +2525,9 @@ static HRESULT reader_parse_chardata(xmlreader *reader)
     while (*ptr)
     {
         /* CDATA closing sequence ']]>' is not allowed */
-        if (ptr[0] == ']' && ptr[1] == ']' && ptr[2] == '>')
+        if (ptr[0] == ']' && !reader_cmp(reader, L"]]>"))
             return WC_E_CDSECTEND;
+        ptr = reader_get_ptr(reader);
 
         /* Found next markup part */
         if (ptr[0] == '<')
@@ -2640,6 +2665,9 @@ static HRESULT reader_parse_nextnode(xmlreader *reader)
                 hr = reader_parse_xmldecl(reader);
                 if (FAILED(hr)) return hr;
 
+#ifdef __REACTOS__
+                if (reader->input->buffer->code_page != 1200)
+#endif
                 readerinput_shrinkraw(reader->input, -1);
                 reader->instate = XmlReadInState_Misc_DTD;
                 if (hr == S_OK) return hr;

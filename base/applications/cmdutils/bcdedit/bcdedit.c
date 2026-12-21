@@ -636,7 +636,9 @@ CmdDbgSettings(int argc, WCHAR **argv)
     {
         for (i = 0; i < (int)RTL_NUMBER_OF(Shown); i++)
             PrintElement(&Id, Shown[i]);
-        return Success();
+        /* A read writes nothing, so the experimental-write warning in Success() does not apply */
+        wprintf(L"The operation completed successfully.\n");
+        return 0;
     }
 
     if (_wcsicmp(argv[0], L"serial"))

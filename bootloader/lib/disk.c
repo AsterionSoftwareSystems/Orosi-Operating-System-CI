@@ -17,6 +17,7 @@
 #define DK_MBR_TYPE_OFFSET      4
 #define DK_MBR_START_OFFSET     8
 #define DK_MBR_LENGTH_OFFSET    12
+#define DK_MBR_IS_NUMBERED(Type) ((Type) != 0 && (Type) != 0x05 && (Type) != 0x0F && (Type) != 0x85)
 #define DK_CACHE_LINE           0x1000
 #define DK_CACHE_WAYS           4
 #define DK_CACHE_SETS           64
@@ -284,7 +285,7 @@ DkFindMbrPartition(
     for (Index = 0, Number = 0; Index < DK_MBR_PARTITIONS; Index++)
     {
         Entry = Sector + DK_MBR_TABLE_OFFSET + Index * DK_MBR_ENTRY_SIZE;
-        if (Entry[DK_MBR_TYPE_OFFSET] == 0)
+        if (!DK_MBR_IS_NUMBERED(Entry[DK_MBR_TYPE_OFFSET]))
             continue;
 
         Number++;
@@ -351,6 +352,30 @@ DkOpenBcdDevice(
     return FALSE;
 }
 
+/* The firmware names an MBR partition by its table slot; NT counts only the used, non-container entries */
+static
+ULONG
+DkMbrSlotToNumber(
+    _In_reads_bytes_(512) const UCHAR* Sector,
+    _In_ ULONG Slot)
+{
+    ULONG Index, Number;
+
+    if (Slot == 0 || Slot > DK_MBR_PARTITIONS ||
+        !DK_MBR_IS_NUMBERED(Sector[DK_MBR_TABLE_OFFSET + (Slot - 1) * DK_MBR_ENTRY_SIZE + DK_MBR_TYPE_OFFSET]))
+    {
+        return Slot;
+    }
+
+    for (Index = 0, Number = 0; Index < Slot; Index++)
+    {
+        if (DK_MBR_IS_NUMBERED(Sector[DK_MBR_TABLE_OFFSET + Index * DK_MBR_ENTRY_SIZE + DK_MBR_TYPE_OFFSET]))
+            Number++;
+    }
+
+    return Number;
+}
+
 BOOLEAN
 DkLocateBootPartition(
     _Out_ PDK_DEVICE Partition)
@@ -382,7 +407,7 @@ DkLocateBootPartition(
                  FwGetBootDevice(Partition))
         {
             Partition->DiskIndex = Index;
-            Partition->PartitionNumber = Number;
+            Partition->PartitionNumber = DkMbrSlotToNumber(Sector, Number);
             return TRUE;
         }
     }

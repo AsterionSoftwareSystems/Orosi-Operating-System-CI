@@ -708,7 +708,8 @@ OfwOpenPartition(
     for (Index = 0, Number = 0; Index < OFW_MBR_PARTITIONS; Index++)
     {
         Entry = Sector + OFW_MBR_TABLE + Index * OFW_MBR_ENTRY_SIZE;
-        if (Entry[4] == 0)
+        /* Numbered like NT: unused entries and extended containers get no number */
+        if (Entry[4] == 0 || Entry[4] == 0x05 || Entry[4] == 0x0F || Entry[4] == 0x85)
             continue;
 
         if (++Number != PartitionNumber)

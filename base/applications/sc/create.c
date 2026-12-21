@@ -62,7 +62,7 @@ BOOL Create(LPCTSTR *ServiceArgs, INT ArgCount)
     hSCManager = OpenSCManager(NULL, NULL, SC_MANAGER_CREATE_SERVICE);
     if (hSCManager == NULL)
     {
-        _tprintf(_T("[SC] OpenSCManager FAILED %lu:\n\n"), GetLastError());
+        PrintApiFailure(_T("OpenSCManager"));
         bRet = FALSE;
         goto done;
     }
@@ -82,7 +82,7 @@ BOOL Create(LPCTSTR *ServiceArgs, INT ArgCount)
                              ServiceInfo.lpPassword);
     if (hService == NULL)
     {
-        _tprintf(_T("[SC] CreateService FAILED %lu:\n\n"), GetLastError());
+        PrintApiFailure(_T("CreateService"));
         bRet = FALSE;
         goto done;
     }

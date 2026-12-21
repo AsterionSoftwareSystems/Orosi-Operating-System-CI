@@ -26,7 +26,7 @@ BOOL SdSet(LPCTSTR ServiceName, LPCTSTR StringSecurityDescriptor)
                              SC_MANAGER_CONNECT);
     if (hManager == NULL)
     {
-        _tprintf(_T("[SC] OpenSCManager FAILED %lu:\n\n"), GetLastError());
+        PrintApiFailure(_T("OpenSCManager"));
         bResult = FALSE;
         goto done;
     }
@@ -34,7 +34,7 @@ BOOL SdSet(LPCTSTR ServiceName, LPCTSTR StringSecurityDescriptor)
     hService = OpenService(hManager, ServiceName, WRITE_DAC);
     if (hService == NULL)
     {
-        _tprintf(_T("[SC] OpenService FAILED %lu:\n\n"), GetLastError());
+        PrintApiFailure(_T("OpenService"));
         bResult = FALSE;
         goto done;
     }
@@ -44,7 +44,7 @@ BOOL SdSet(LPCTSTR ServiceName, LPCTSTR StringSecurityDescriptor)
                                                              &pSecurityDescriptor,
                                                              &ulSecurityDescriptorSize))
     {
-        _tprintf(_T("[SC] ConvertStringSecurityDescriptorToSecurityDescriptor FAILED %lu:\n\n"), GetLastError());
+        PrintApiFailure(_T("ConvertStringSecurityDescriptorToSecurityDescriptor"));
         bResult = FALSE;
         goto done;
     }
@@ -53,7 +53,7 @@ BOOL SdSet(LPCTSTR ServiceName, LPCTSTR StringSecurityDescriptor)
                                   DACL_SECURITY_INFORMATION,
                                   pSecurityDescriptor))
     {
-        _tprintf(_T("[SC] SetServiceObjectSecurity FAILED %lu:\n\n"), GetLastError());
+        PrintApiFailure(_T("SetServiceObjectSecurity"));
         bResult = FALSE;
         goto done;
     }

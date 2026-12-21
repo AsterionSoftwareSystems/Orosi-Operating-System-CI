@@ -2459,6 +2459,7 @@ NTAPI
 IoWritePartitionTableEx(IN PDEVICE_OBJECT DeviceObject,
                         IN PDRIVE_LAYOUT_INFORMATION_EX DriveLayout)
 {
+    static const GUID NullGuid = {0};
     NTSTATUS Status;
     GUID DiskGuid;
     ULONG NumberOfEntries;
@@ -2509,7 +2510,7 @@ IoWritePartitionTableEx(IN PDEVICE_OBJECT DeviceObject,
                 {
                     /* Backup data; a disk GUID given in the layout replaces the one on disk, as on Windows */
                     NumberOfEntries = EfiHeader->NumberOfEntries;
-                    if (IsEqualGUID(&DriveLayout->Gpt.DiskId, &GUID_NULL))
+                    if (IsEqualGUID(&DriveLayout->Gpt.DiskId, &NullGuid))
                         RtlCopyMemory(&DiskGuid, &EfiHeader->DiskGUID, sizeof(GUID));
                     else
                         RtlCopyMemory(&DiskGuid, &DriveLayout->Gpt.DiskId, sizeof(GUID));

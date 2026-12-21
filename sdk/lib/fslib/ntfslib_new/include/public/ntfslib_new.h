@@ -63,8 +63,8 @@ enum FileRecordNumbers
  */
 #define NTFS_LAST_RESERVED_FILE_RECORD 15
 /*
- * NTFS also keeps records 16 to 23 for itself: Windows sets them in the $MFT
- * bitmap at format time, leaves the records free, and never allocates a file
+ * NTFS also keeps records 16 to 23 for itself: Windows leaves them zeroed and
+ * clear in the $MFT bitmap at format time, and never allocates a file
  * there. This is the first record a file may take, used by the format and
  * by the record allocator. The readers keep hiding only records up to
  * NTFS_LAST_RESERVED_FILE_RECORD, so a file that an earlier format left in

@@ -44,7 +44,7 @@ fi
 "$driver" --format "$workdir/512.ntfs" 131072 0 8 DEFAULT
 test "$(od -An -tu2 -j11 -N2 "$workdir/512.ntfs" | tr -d ' ')" -eq 512
 
-# Records 12-15 are in use; 16-23 are free records whose $MFT bitmap bits stay set, as Windows formats them
+# As Windows formats: records 12-15 are in use and set in the $MFT bitmap; 16-23 are all zero and clear
 for volume in "$image" "$workdir/512.ntfs"; do
 python3 -I - "$volume" <<'EOF'
 import mmap, struct, sys
@@ -79,10 +79,12 @@ while struct.unpack_from('<I', r0, off)[0] != 0xFFFFFFFF:
     off += length
 assert bitmap is not None
 for n in range(12, 24):
+    if n >= 16:
+        assert not any(d[mft + n * rs:mft + (n + 1) * rs]), n
+        assert not bitmap[n // 8] >> (n % 8) & 1, n
+        continue
     r = record(n)
-    assert r[:4] == b'FILE', n
-    in_use = struct.unpack_from('<H', r, 0x16)[0] & 1
-    assert in_use == (1 if n < 16 else 0), (n, in_use)
+    assert r[:4] == b'FILE' and struct.unpack_from('<H', r, 0x16)[0] & 1, n
     assert bitmap[n // 8] >> (n % 8) & 1, n
 EOF
 done

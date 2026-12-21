@@ -449,6 +449,12 @@ IntMsqSetWakeMask(DWORD WakeMask)
 
    if (Win32Thread->pcti)
    {
+      /* This runs under the shared USER lock, as do timer and sent-message
+       * wakers (MsqWakeQueue under DLT_QUEUE). Test the bits and reset the
+       * event under the same domain lock, or a wake that lands between the
+       * test and the reset is erased and the wait never ends. */
+      BOOLEAN bDomQ = UserDomainLockExclusive(DLT_QUEUE);
+
       Win32Thread->pcti->fsWakeMask = LOWORD(WakeMask);
       if ( (Win32Thread->pcti->fsChangeBits & LOWORD(WakeMask)) ||
            ( (dwFlags & MWMO_INPUTAVAILABLE) && (Win32Thread->pcti->fsWakeBits & LOWORD(WakeMask)) ) )
@@ -457,9 +463,11 @@ IntMsqSetWakeMask(DWORD WakeMask)
          KeSetEvent(Win32Thread->pEventQueueServer,
                     MESSAGE_QUEUE_INCREMENT,
                     FALSE);
+         UserDomainUnlockExclusive(DLT_QUEUE, bDomQ);
          return MessageEventHandle;
       }
       KeClearEvent(Win32Thread->pEventQueueServer);
+      UserDomainUnlockExclusive(DLT_QUEUE, bDomQ);
    }
 
    IdlePing();

@@ -26,7 +26,6 @@
 #include <msi.h>
 #include <winsvc.h>
 #include <objbase.h>
-#include <shellapi.h>
 
 #include "wine/debug.h"
 #include "msiexec_internal.h"
@@ -663,90 +662,6 @@ static WCHAR *get_path_with_extension(const WCHAR *package_name)
     return path;
 }
 
-#ifdef __REACTOS__
-/* A per-machine install, repair or patch writes the system's installer cache and the machine's
- * registry, which a split administrator's filtered token and a standard user cannot. As on
- * Windows, the user is asked once to elevate: consent names the package and its signer (AppInfo
- * reads them from this command line), and the elevated msiexec does the work. */
-static BOOL needs_elevation(void)
-{
-    SID_IDENTIFIER_AUTHORITY nt = { SECURITY_NT_AUTHORITY };
-    TOKEN_ELEVATION_TYPE type = TokenElevationTypeDefault;
-    PSID admins = NULL;
-    HANDLE token;
-    DWORD size;
-    BOOL member = FALSE;
-
-    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token))
-        return FALSE;
-    if (!GetTokenInformation(token, TokenElevationType, &type, sizeof(type), &size))
-        type = TokenElevationTypeDefault;
-    CloseHandle(token);
-    if (type == TokenElevationTypeLimited)
-        return TRUE;
-    if (type == TokenElevationTypeFull)
-        return FALSE;
-    /* not split: an enabled administrator (UAC off) needs nothing, a standard user is asked
-     * for an administrator's credentials */
-    if (AllocateAndInitializeSid(&nt, 2, SECURITY_BUILTIN_DOMAIN_RID, DOMAIN_ALIAS_RID_ADMINS,
-                                 0, 0, 0, 0, 0, 0, &admins))
-    {
-        if (!CheckTokenMembership(NULL, admins, &member))
-            member = FALSE;
-        FreeSid(admins);
-    }
-    return !member;
-}
-
-/* What follows argv[0] on our own command line, as the user typed it */
-static const WCHAR *command_arguments(void)
-{
-    const WCHAR *p = GetCommandLineW();
-
-    while (*p == ' ' || *p == '\t')
-        p++;
-    if (*p == '"')
-    {
-        p = wcschr(p + 1, '"');
-        p = p ? p + 1 : L"";
-    }
-    else
-    {
-        while (*p && *p != ' ' && *p != '\t')
-            p++;
-    }
-    while (*p == ' ' || *p == '\t')
-        p++;
-    return p;
-}
-
-/* Runs this command line again elevated and answers with that run's exit code; a declined
- * prompt is the user ending the install (1602), as on Windows */
-static DWORD run_elevated(void)
-{
-    SHELLEXECUTEINFOW info = { sizeof(info) };
-    WCHAR self[MAX_PATH];
-    DWORD code = ERROR_INSTALL_FAILURE;
-
-    if (!GetModuleFileNameW(NULL, self, ARRAY_SIZE(self)))
-        return ERROR_INSTALL_FAILURE;
-    info.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI;
-    info.lpVerb = L"runas";
-    info.lpFile = self;
-    info.lpParameters = command_arguments();
-    info.nShow = SW_SHOWNORMAL;
-    if (!ShellExecuteExW(&info))
-        return GetLastError() == ERROR_CANCELLED ? ERROR_INSTALL_USEREXIT : ERROR_INSTALL_FAILURE;
-    if (!info.hProcess)
-        return ERROR_INSTALL_FAILURE;
-    WaitForSingleObject(info.hProcess, INFINITE);
-    if (!GetExitCodeProcess(info.hProcess, &code))
-        code = ERROR_INSTALL_FAILURE;
-    CloseHandle(info.hProcess);
-    return code;
-}
-#endif
-
 static WCHAR *remove_quotes( const WCHAR *filename )
 {
     const WCHAR *ptr = filename;
@@ -1194,6 +1109,13 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
 			WINE_TRACE("argvW[%d] = %s\n", i, wine_dbgstr_w(argvW[i]));
 			DllName = argvW[i];
 		}
+#ifdef __REACTOS__
+		/* the execute sequence handed over by an unelevated client (msi elevate.c); the marker
+		 * only tells AppInfo to name the package in the prompt */
+		else if(msi_option_equal(argvW[i], "LuaExecute"))
+		{
+		}
+#endif
 		else if(msi_option_equal(argvW[i], "help") || msi_option_equal(argvW[i], "?"))
 		{
 			ShowUsage(0);
@@ -1215,12 +1137,6 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
 		else
 			StringListAppend(&property_list, argvW[i]);
 	}
-
-#ifdef __REACTOS__
-	if ((FunctionInstall || FunctionRepair || FunctionPatch) && !FunctionInstallAdmin &&
-	    (InstallUILevel & 0x7) != INSTALLUILEVEL_NONE && needs_elevation())
-		return run_elevated();
-#endif
 
 	/* start the GUI */
 	MsiSetInternalUI(InstallUILevel, NULL);

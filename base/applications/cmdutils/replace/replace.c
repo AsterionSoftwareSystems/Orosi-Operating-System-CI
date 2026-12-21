@@ -597,10 +597,13 @@ INT cmd_replace(INT argc, WCHAR **argv)
     /* Add an extra \ to the destination path if needed */
     if (szDestPath[_tcslen(szDestPath) -  1] != _T('\\'))
     {
-        /* the separator needs one more character plus the terminator */
-        if (_tcslen(szDestPath) + 2 > MAX_PATH)
-            return ArgumentTooLong(destIndex != -1 ? arg[destIndex] : szDestPath);
-        _tcscat(szDestPath, _T("\\"));
+        /*
+         * The separator needs one more character plus the terminator. Windows accepts a destination
+         * directory that still fits (259) and then finds no file name that fits: nothing is replaced,
+         * silently, exit 0. The loops below skip every name when the joined path would not fit.
+         */
+        if (_tcslen(szDestPath) + 2 <= MAX_PATH)
+            _tcscat(szDestPath, _T("\\"));
     }
 
     /* Save source path */

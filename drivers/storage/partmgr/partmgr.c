@@ -406,6 +406,11 @@ PartMgrBootVolumeUnresolved(VOID)
     return target.Length == 0 || RtlPrefixUnicodeString(&arcPrefix, &target, TRUE);
 }
 
+// Deferred-verdict thread state under PartMgrDiskListLock: 0 idle, 1 running, 2 finished (restarted by a new deferral)
+static LONG PartMgrDeferredClaimState;
+// Set when \SystemRoot never resolved in time: verdicts fall back to start order instead of staying open
+static BOOLEAN PartMgrBootVerdictForced;
+
 // Waits for \SystemRoot to be resolved, then re-enumerates the disks whose collision verdict was deferred at boot
 static
 VOID
@@ -416,12 +421,20 @@ PartMgrDeferredClaimThread(
     LARGE_INTEGER interval;
     PDEVICE_OBJECT pending[8];
     ULONG count, i, round;
+    BOOLEAN more;
 
     UNREFERENCED_PARAMETER(Context);
 
     interval.QuadPart = -5000000; /* 500 ms */
     for (round = 0; round < 240 && PartMgrBootVolumeUnresolved(); round++)
         KeDelayExecutionThread(KernelMode, FALSE, &interval);
+    if (PartMgrBootVolumeUnresolved())
+    {
+        ERR("\\SystemRoot still unresolved after %lu s, signature collisions fall back to start order\n", round / 2);
+        PartMgrBootVerdictForced = TRUE;
+    }
+
+Sweep:
 
     /* Every disk learns whether it holds the boot volume before any deferred verdict is taken */
     do
@@ -488,6 +501,22 @@ PartMgrDeferredClaimThread(
         }
     } while (count == RTL_NUMBER_OF(pending));
 
+    /* A deferral that arrived during the sweep is swept too; otherwise the thread is finished */
+    more = FALSE;
+    ExAcquireFastMutex(&PartMgrDiskListLock);
+    for (PLIST_ENTRY entry = PartMgrDiskList.Flink; entry != &PartMgrDiskList; entry = entry->Flink)
+    {
+        PFDO_EXTENSION disk = CONTAINING_RECORD(entry, FDO_EXTENSION, DiskListEntry);
+
+        if (disk->ClaimDeferred && !disk->Removed)
+            more = TRUE;
+    }
+    if (!more)
+        PartMgrDeferredClaimState = 2;
+    ExReleaseFastMutex(&PartMgrDiskListLock);
+    if (more)
+        goto Sweep;
+
     PsTerminateSystemThread(STATUS_SUCCESS);
 }
 
@@ -498,16 +527,19 @@ VOID
 PartMgrDeferClaim(
     _In_ PFDO_EXTENSION FdoExtension)
 {
-    static LONG threadStarted = 0;
     HANDLE thread;
+    BOOLEAN start;
 
     PAGED_CODE();
 
     ExAcquireFastMutex(&PartMgrDiskListLock);
     FdoExtension->ClaimDeferred = TRUE;
+    start = PartMgrDeferredClaimState != 1;
+    if (start)
+        PartMgrDeferredClaimState = 1;
     ExReleaseFastMutex(&PartMgrDiskListLock);
 
-    if (InterlockedCompareExchange(&threadStarted, 1, 0) == 0)
+    if (start)
     {
         if (NT_SUCCESS(PsCreateSystemThread(&thread, THREAD_ALL_ACCESS, NULL, NULL, NULL,
                                             PartMgrDeferredClaimThread, NULL)))
@@ -516,7 +548,9 @@ PartMgrDeferClaim(
         }
         else
         {
-            InterlockedExchange(&threadStarted, 0);
+            ExAcquireFastMutex(&PartMgrDiskListLock);
+            PartMgrDeferredClaimState = 0;
+            ExReleaseFastMutex(&PartMgrDiskListLock);
         }
     }
 }
@@ -587,9 +621,9 @@ PartMgrIsSystemDisk(
 
         if (partExt->PagingPathCount || partExt->HibernationPathCount || partExt->DumpPathCount)
             return TRUE;
-        /* The kernel names the boot volume by its \Device\HarddiskN\PartitionM link, mountmgr by HarddiskVolumeN */
+        /* The kernel names the boot volume by the \Device\HarddiskN\PartitionM link (DetectedNumber, as PartitionCreateDevice links it) */
         _swprintf(arcBuffer, L"\\Device\\Harddisk%lu\\Partition%lu",
-                  FdoExtension->DiskData.DeviceNumber, partExt->OnDiskNumber);
+                  FdoExtension->DiskData.DeviceNumber, partExt->DetectedNumber);
         RtlInitUnicodeString(&arcName, arcBuffer);
         if (PartMgrPathIsOnVolume(&systemRoot, &partExt->DeviceName) ||
             PartMgrPathIsOnVolume(&systemRoot, &arcName) ||
@@ -1876,7 +1910,8 @@ FdoHandleDeviceRelations(
         ExAcquireFastMutex(&PartMgrDiskListLock);
         FdoExtension->HoldsSystemVolume = system;
         ExReleaseFastMutex(&PartMgrDiskListLock);
-        if (!offline && PartMgrDiskIdentityCollides(FdoExtension) && PartMgrBootVolumeUnresolved())
+        if (!offline && !PartMgrBootVerdictForced && PartMgrDiskIdentityCollides(FdoExtension) &&
+            PartMgrBootVolumeUnresolved())
         {
             INFO("Disk %lu: signature collision before the boot volume is known, deferring the verdict\n",
                  FdoExtension->DiskData.DeviceNumber);

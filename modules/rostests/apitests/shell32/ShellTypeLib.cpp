@@ -12,7 +12,6 @@
 
 typedef HRESULT (WINAPI *PDLLREGISTERSERVER)(void);
 
-/* The path a platform entry of version 1.0 names, expanded; FALSE when the entry is missing */
 static BOOL
 GetTypeLibPath(PCWSTR Platform, PWSTR Path, DWORD Chars)
 {
@@ -30,8 +29,6 @@ GetTypeLibPath(PCWSTR Platform, PWSTR Path, DWORD Chars)
     return ExpandEnvironmentStringsW(Raw, Path, Chars) != 0;
 }
 
-/* A 32-bit process builds its proxies for IShellDispatch and IShellFolderViewDual from the win32
-   entry, a 64-bit one from win64; shell32 registering itself must keep the other platform's entry */
 static void
 CheckBothPlatforms(PCSTR When, PCWSTR Wow64Dir, PCWSTR SystemDir)
 {
@@ -76,7 +73,6 @@ START_TEST(ShellTypeLib)
 
     CheckBothPlatforms("as installed", Wow64Dir, SystemDir);
 
-    /* Re-registering shell32 needs write access to HKCR; a non-administrator skips it */
     if (RegOpenKeyExW(HKEY_CLASSES_ROOT, SHELL_TYPELIB, 0, KEY_WRITE | KEY_WOW64_64KEY, &hKey) != ERROR_SUCCESS)
     {
         skip("HKCR is not writable here; shell32 is not registered again\n");

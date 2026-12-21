@@ -1466,6 +1466,18 @@ UINT MSI_OpenPackageW(LPCWSTR szPackage, DWORD dwOptions, MSIPACKAGE **pPackage)
             DWORD localfile_attr;
 
             r = msi_create_empty_local_file( localfile, L".msi" );
+#ifdef __REACTOS__
+            /* An unelevated client cannot write the system's installer cache; its working copy
+             * goes to its own temporary directory. The elevated run caches the package. */
+            if (r != ERROR_SUCCESS)
+            {
+                WCHAR tmpdir[MAX_PATH];
+
+                if (GetTempPathW( ARRAY_SIZE(tmpdir), tmpdir ) &&
+                    GetTempFileNameW( tmpdir, L"msi", 0, localfile ))
+                    r = ERROR_SUCCESS;
+            }
+#endif
             if (r != ERROR_SUCCESS)
             {
                 msiobj_release( &db->hdr );

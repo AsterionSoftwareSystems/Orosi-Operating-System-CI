@@ -765,11 +765,14 @@ TakeMsiArgument(
     return End;
 }
 
-/* The package an elevated msiexec.exe is asked to install, repair, remove or patch: Win11
- * names the package and its signer in the prompt, not msiexec. Only the system's own
- * msiexec.exe counts, and the package is opened as the caller (a file the caller cannot read
- * is not shown) without write sharing, so it cannot change while consent verifies it. A
- * product code, an unreadable or a non-local package leaves the prompt on msiexec.exe. */
+/* The package whose execute sequence an unelevated installer client hands to an elevated
+ * msiexec.exe (msi.dll elevate.c): Windows names that package and its signer in the prompt, not
+ * msiexec. Only the system's own msiexec.exe counts, and only in the fixed form the client
+ * writes, /LuaExecute /i "<package>" first: a user's own "run as administrator" on msiexec
+ * keeps msiexec as the subject, as on Windows, and nothing later on the command line (a
+ * property value) can name a package. The package is opened as the caller (a file the caller
+ * cannot read is not shown) without write sharing, so it cannot change while consent verifies
+ * it. An unreadable or non-local package leaves the prompt on msiexec.exe. */
 static
 VOID
 OpenElevationPackage(
@@ -780,13 +783,12 @@ OpenElevationPackage(
     _Out_ PHANDLE phPackage,
     _Out_writes_(MAX_PATH) PWSTR PackagePath)
 {
-    static const PCWSTR Options[] = { L"i", L"package", L"a", L"x", L"uninstall", L"p", L"update", L"j" };
     WCHAR Expected[MAX_PATH], Option[32], Argument[MAX_PATH], Joined[MAX_PATH], Full[MAX_PATH];
     PCWSTR Source;
     HANDLE hFile;
     DWORD Length;
-    UINT Dir, i;
-    BOOL Found = FALSE, Matches = FALSE;
+    UINT Dir;
+    BOOL Matches = FALSE;
 
     *phPackage = NULL;
     PackagePath[0] = UNICODE_NULL;
@@ -806,28 +808,18 @@ OpenElevationPackage(
         return;
 
     Source = GetCommandArguments(CommandLine);
-    while (*Source != UNICODE_NULL && !Found)
-    {
-        while (*Source == L' ' || *Source == L'\t')
-            Source++;
-        if (*Source != L'/' && *Source != L'-')
-        {
-            Source = TakeMsiArgument(Source, Argument, _countof(Argument));
-            continue;
-        }
-        Source = TakeMsiArgument(Source + 1, Option, _countof(Option));
-        for (i = 0; i < _countof(Options); i++)
-        {
-            if (_wcsicmp(Option, Options[i]) == 0)
-                break;
-        }
-        /* /f takes its repair letters in the same word: /fvomus <package> */
-        if (i == _countof(Options) && !(Option[0] == L'f' || Option[0] == L'F'))
-            continue;
-        Source = TakeMsiArgument(Source, Argument, _countof(Argument));
-        Found = (Argument[0] != UNICODE_NULL);
-    }
-    if (!Found || Argument[0] == L'{')
+    Source = TakeMsiArgument(Source, Option, _countof(Option));
+    if (_wcsicmp(Option, L"/LuaExecute") != 0)
+        return;
+    Source = TakeMsiArgument(Source, Option, _countof(Option));
+    if (_wcsicmp(Option, L"/i") != 0)
+        return;
+    while (*Source == L' ' || *Source == L'\t')
+        Source++;
+    if (*Source != L'"')
+        return;
+    TakeMsiArgument(Source, Argument, _countof(Argument));
+    if (Argument[0] == UNICODE_NULL)
         return;
 
     /* A relative package is the caller's, under the directory it asked for; the joined path is

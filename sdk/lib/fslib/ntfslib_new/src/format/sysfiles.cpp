@@ -110,40 +110,50 @@ FormatWriteSdsHeader(_Out_ PUCHAR Buffer,
     RtlCopyMemory(Buffer + 16, &Entry->Length, sizeof(ULONG));
 }
 
-/* Writes the record currently in Ctx->RecordBuffer to its slot in $MFT, and
- * additionally to $MFTMirr for the four records the mirror covers. */
+/* Copies the record currently in Ctx->RecordBuffer to its slot in the $MFT
+ * image, and to the $MFTMirr image for the four records the mirror covers.
+ * FormatWriteMftImages writes both images as whole clusters at the end. */
 static NTSTATUS
 FormatFlushRecord(_In_ PFormatContext Ctx,
                   _In_ ULONG RecordNumber)
 {
-    ULONGLONG Offset;
+    ULONGLONG Offset = (ULONGLONG)RecordNumber * Ctx->MftRecordSize;
     NTSTATUS Status;
 
     Status = FormatEndRecord(Ctx);
     if (!NT_SUCCESS(Status))
         return Status;
 
-    Offset = Ctx->MftLcn * Ctx->ClusterSize +
-             (ULONGLONG)RecordNumber * Ctx->MftRecordSize;
-
-    Status = FormatWriteAt(Ctx, Offset, Ctx->MftRecordSize, Ctx->RecordBuffer);
-    if (!NT_SUCCESS(Status))
-        return Status;
+    if (Offset + Ctx->MftRecordSize > Ctx->MftClusters * Ctx->ClusterSize)
+        return STATUS_INVALID_PARAMETER;
+    RtlCopyMemory(Ctx->MftImage + Offset, Ctx->RecordBuffer, Ctx->MftRecordSize);
 
     if (RecordNumber < 4)
     {
-        Offset = Ctx->MftMirrLcn * Ctx->ClusterSize +
-                 (ULONGLONG)RecordNumber * Ctx->MftRecordSize;
-
-        Status = FormatWriteAt(Ctx,
-                               Offset,
-                               Ctx->MftRecordSize,
-                               Ctx->RecordBuffer);
-        if (!NT_SUCCESS(Status))
-            return Status;
+        if (Offset + Ctx->MftRecordSize > Ctx->MftMirrClusters * Ctx->ClusterSize)
+            return STATUS_INVALID_PARAMETER;
+        RtlCopyMemory(Ctx->MftMirrImage + Offset, Ctx->RecordBuffer, Ctx->MftRecordSize);
     }
 
     return STATUS_SUCCESS;
+}
+
+static NTSTATUS
+FormatWriteMftImages(_In_ PFormatContext Ctx)
+{
+    NTSTATUS Status;
+
+    Status = FormatWriteAt(Ctx,
+                           Ctx->MftLcn * Ctx->ClusterSize,
+                           (ULONG)(Ctx->MftClusters * Ctx->ClusterSize),
+                           Ctx->MftImage);
+    if (!NT_SUCCESS(Status))
+        return Status;
+
+    return FormatWriteAt(Ctx,
+                         Ctx->MftMirrLcn * Ctx->ClusterSize,
+                         (ULONG)(Ctx->MftMirrClusters * Ctx->ClusterSize),
+                         Ctx->MftMirrImage);
 }
 
 /*
@@ -1376,5 +1386,9 @@ FormatWriteMetadata(_In_ PFormatContext Ctx)
     if (!NT_SUCCESS(Status))
         return Status;
 
-    return FormatWriteEmptyViewFile(Ctx, NTFS_FORMAT_REPARSE_RECORD, L"$Reparse", L"$R");
+    Status = FormatWriteEmptyViewFile(Ctx, NTFS_FORMAT_REPARSE_RECORD, L"$Reparse", L"$R");
+    if (!NT_SUCCESS(Status))
+        return Status;
+
+    return FormatWriteMftImages(Ctx);
 }

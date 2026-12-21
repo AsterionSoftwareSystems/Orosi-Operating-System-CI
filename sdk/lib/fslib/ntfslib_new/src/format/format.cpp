@@ -15,7 +15,30 @@ FormatWriteAt(_In_ PFormatContext Ctx,
               _In_ ULONG Length,
               _In_ const void* Buffer)
 {
-    return Ctx->Params->Write(Ctx->Params->IoContext, Offset, Length, Buffer);
+    ULONG Head = Length & ~(Ctx->BytesPerSector - 1);
+    ULONG Tail = Length - Head;
+    NTSTATUS Status;
+
+    if ((Offset & (Ctx->BytesPerSector - 1)) != 0)
+        return STATUS_INVALID_PARAMETER;
+
+    if (Length == 0)
+        return STATUS_SUCCESS;
+
+    if (Head != 0)
+    {
+        Status = Ctx->Params->Write(Ctx->Params->IoContext, Offset, Head, Buffer);
+        if (!NT_SUCCESS(Status) || Tail == 0)
+            return Status;
+    }
+
+    /* The rest of the last sector is cluster slack: write it as zeroes. */
+    RtlZeroMemory(Ctx->SectorBuffer, Ctx->BytesPerSector);
+    RtlCopyMemory(Ctx->SectorBuffer, (const UCHAR*)Buffer + Head, Tail);
+    return Ctx->Params->Write(Ctx->Params->IoContext,
+                              Offset + Head,
+                              Ctx->BytesPerSector,
+                              Ctx->SectorBuffer);
 }
 
 NTSTATUS
@@ -470,11 +493,20 @@ NtfsVolumeFormat(_In_ const NtfsFormatParameters* Parameters)
                                                     Ctx.MftRecordSize);
     Ctx.TransferBuffer = (PUCHAR)Parameters->Allocate(Parameters->IoContext,
                                                       Ctx.TransferSize);
-    if (!Ctx.RecordBuffer || !Ctx.TransferBuffer)
+    Ctx.SectorBuffer = (PUCHAR)Parameters->Allocate(Parameters->IoContext,
+                                                    Ctx.BytesPerSector);
+    Ctx.MftImage = (PUCHAR)Parameters->Allocate(Parameters->IoContext,
+                                                (ULONG)(Ctx.MftClusters * Ctx.ClusterSize));
+    Ctx.MftMirrImage = (PUCHAR)Parameters->Allocate(Parameters->IoContext,
+                                                    (ULONG)(Ctx.MftMirrClusters * Ctx.ClusterSize));
+    if (!Ctx.RecordBuffer || !Ctx.TransferBuffer || !Ctx.SectorBuffer ||
+        !Ctx.MftImage || !Ctx.MftMirrImage)
     {
         Status = STATUS_INSUFFICIENT_RESOURCES;
         goto Cleanup;
     }
+    RtlZeroMemory(Ctx.MftImage, (SIZE_T)(Ctx.MftClusters * Ctx.ClusterSize));
+    RtlZeroMemory(Ctx.MftMirrImage, (SIZE_T)(Ctx.MftMirrClusters * Ctx.ClusterSize));
 
     if (!FormatReportProgress(&Ctx, 0))
     {
@@ -511,6 +543,12 @@ Cleanup:
         Parameters->Free(Parameters->IoContext, Ctx.RecordBuffer);
     if (Ctx.TransferBuffer)
         Parameters->Free(Parameters->IoContext, Ctx.TransferBuffer);
+    if (Ctx.SectorBuffer)
+        Parameters->Free(Parameters->IoContext, Ctx.SectorBuffer);
+    if (Ctx.MftImage)
+        Parameters->Free(Parameters->IoContext, Ctx.MftImage);
+    if (Ctx.MftMirrImage)
+        Parameters->Free(Parameters->IoContext, Ctx.MftMirrImage);
 
     return Status;
 }

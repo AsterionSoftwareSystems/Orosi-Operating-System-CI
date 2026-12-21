@@ -1817,6 +1817,7 @@ ParseUnsigned(const char* Text,
 struct NtfsFormatHostContext
 {
     int Descriptor;
+    ULONG BytesPerSector;
 };
 
 static NTSTATUS
@@ -1829,6 +1830,16 @@ WriteFormattedImage(void* Context,
         static_cast<NtfsFormatHostContext*>(Context);
     const UCHAR* Bytes = static_cast<const UCHAR*>(Buffer);
     ULONG Completed = 0;
+
+    if (Offset % Host->BytesPerSector != 0 || Length % Host->BytesPerSector != 0)
+    {
+        fprintf(stderr,
+                "format write at %llu length %lu is not a multiple of the %lu-byte sector\n",
+                static_cast<unsigned long long>(Offset),
+                static_cast<unsigned long>(Length),
+                static_cast<unsigned long>(Host->BytesPerSector));
+        return STATUS_INVALID_PARAMETER;
+    }
 
     while (Completed < Length)
     {
@@ -1895,6 +1906,7 @@ FormatImage(const char* Path,
         return 2;
     }
 
+    Host.BytesPerSector = BytesPerSector;
     Host.Descriptor = open(Path, O_RDWR | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
     if (Host.Descriptor < 0)
     {

@@ -130,20 +130,13 @@ MountMgrUniqueIdChangeRoutine(IN PDEVICE_EXTENSION DeviceExtension,
         return;
     }
 
-    /* If lock failed, then, just update this database */
-    if (!NT_SUCCESS(Status))
-    {
-        ReconcileThisDatabaseWithMaster(DeviceExtension, DeviceInformation);
-        MmpReleaseDeviceLock(DeviceExtension);
-        return;
-    }
-
     /* Allocate new unique ID */
     UniqueId = AllocatePool(NewUniqueId->UniqueIdLength + sizeof(MOUNTDEV_UNIQUE_ID));
     if (!UniqueId)
     {
         MmpReleaseDeviceLock(DeviceExtension);
-        ReleaseRemoteDatabaseSemaphore(DeviceExtension);
+        if (NT_SUCCESS(Status))
+            ReleaseRemoteDatabaseSemaphore(DeviceExtension);
         return;
     }
 
@@ -153,6 +146,14 @@ MountMgrUniqueIdChangeRoutine(IN PDEVICE_EXTENSION DeviceExtension,
     DeviceInformation->UniqueId = UniqueId;
     UniqueId->UniqueIdLength = NewUniqueId->UniqueIdLength;
     RtlCopyMemory(UniqueId->UniqueId, NewUniqueId->UniqueId, NewUniqueId->UniqueIdLength);
+
+    /* Without the remote database lock, reconcile this database under the new id and stop */
+    if (!NT_SUCCESS(Status))
+    {
+        ReconcileThisDatabaseWithMaster(DeviceExtension, DeviceInformation);
+        MmpReleaseDeviceLock(DeviceExtension);
+        return;
+    }
 
     /* Now, check if it's required to update replicated unique IDs as well */
     ListHead = &(DeviceExtension->DeviceListHead);

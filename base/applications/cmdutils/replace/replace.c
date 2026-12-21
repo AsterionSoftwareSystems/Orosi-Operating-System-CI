@@ -26,12 +26,22 @@ void invalid_switch(LPTSTR is)
 }
 
 /* retrieves the path dependent on the input file name */
-void getPath(TCHAR* out, LPTSTR in)
+static BOOL getPath(TCHAR* out, LPTSTR in)
 {
+    DWORD len;
+
+    out[0] = _T('\0');
     if (_tcslen(in) == 2 && in[1] == _T(':'))
-        GetRootPath(in, out, MAX_PATH);
-    else
-        GetFullPathName(in, MAX_PATH, out, NULL);
+        return GetRootPath(in, out, MAX_PATH) == 0;
+
+    /* A path of MAX_PATH characters or more is not copied: the buffer would stay unset */
+    len = GetFullPathName(in, MAX_PATH, out, NULL);
+    if (len == 0 || len >= MAX_PATH)
+    {
+        out[0] = _T('\0');
+        return FALSE;
+    }
+    return TRUE;
 }
 
 /* makes the replace */
@@ -403,6 +413,14 @@ INT recFindSubDirs(DWORD dwFlags,
     return filesReplaced;
 }
 
+/* Win11 26100: an argument that does not fit its MAX_PATH buffer is reported as an invalid switch, exit code 11 */
+static INT ArgumentTooLong(LPCTSTR arg)
+{
+    ConOutResPrintf(STRING_REPLACE_ERROR1, arg);
+    ConOutResPrintf(STRING_REPLACE_HELP3);
+    return 11;
+}
+
 INT cmd_replace(INT argc, WCHAR **argv)
 {
     LPTSTR *arg;
@@ -502,7 +520,14 @@ INT cmd_replace(INT argc, WCHAR **argv)
     if (destIndex != -1)
     {
         if (_tcslen(arg[destIndex]) == 2 && arg[destIndex][1] == ':')
-            GetRootPath(arg[destIndex],szDestPath,MAX_PATH);
+        {
+            if (!getPath(szDestPath, arg[destIndex]))
+            {
+                ConOutResPrintf(STRING_REPLACE_ERROR2, arg[destIndex]);
+                ConOutResPrintf(STRING_REPLACE_HELP3);
+                return 3; /* Error */
+            }
+        }
         else
         {
             /* Check for wildcards in destination directory */
@@ -513,7 +538,9 @@ INT cmd_replace(INT argc, WCHAR **argv)
                 ConOutResPrintf(STRING_REPLACE_HELP3);
                 return 3; /* Error */
             }
-            getPath(szDestPath, arg[destIndex]);
+            /* Windows takes an argument that does not fit MAX_PATH for an invalid switch */
+            if (!getPath(szDestPath, arg[destIndex]))
+                return ArgumentTooLong(arg[destIndex]);
             /* Make sure that destination exists */
             if (!IsExistingDirectory(szDestPath))
             {
@@ -526,12 +553,18 @@ INT cmd_replace(INT argc, WCHAR **argv)
     else
     {
         /* Dest is current dir */
-        GetCurrentDirectory(MAX_PATH,szDestPath);
+        DWORD cwdLen = GetCurrentDirectory(MAX_PATH, szDestPath);
+
+        if (cwdLen == 0 || cwdLen >= MAX_PATH)
+            return ArgumentTooLong(_T("."));
     }
 
     /* Get the full source path */
     if (!(_tcslen(arg[srcIndex]) == 2 && arg[srcIndex][1] == ':'))
-        getPath(szSrcPath, arg[srcIndex]);
+    {
+        if (!getPath(szSrcPath, arg[srcIndex]))
+            return ArgumentTooLong(arg[srcIndex]);
+    }
     else
         _tcscpy(szSrcPath,arg[srcIndex]);
 
@@ -563,7 +596,11 @@ INT cmd_replace(INT argc, WCHAR **argv)
 
     /* Add an extra \ to the destination path if needed */
     if (szDestPath[_tcslen(szDestPath) -  1] != _T('\\'))
-        _tcscat(szDestPath, _T("\\"));
+    {
+        /* Windows accepts a 259-character directory and then replaces nothing: no name fits behind it */
+        if (_tcslen(szDestPath) + 2 <= MAX_PATH)
+            _tcscat(szDestPath, _T("\\"));
+    }
 
     /* Save source path */
     _tcscpy(tmpSrcPath,szSrcPath);

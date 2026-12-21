@@ -290,7 +290,6 @@ ShowDetails(HWND hwnd, PCONSENT_STATE State, BOOL Show)
 {
     static const int Controls[] = { IDC_LOCATION_LABEL, IDC_LOCATION, IDC_COMMAND_LABEL, IDC_COMMAND };
     size_t i;
-    /* a package shows its description in the command box, under the location label's name */
     size_t First = State->Package ? 2 : 0;
     int Plain = State->Args->Credentials ? CREDENTIAL_HEIGHT_PLAIN : CONSENT_HEIGHT_PLAIN;
     int Details = State->Args->Credentials ? CREDENTIAL_HEIGHT_DETAILS : CONSENT_HEIGHT_DETAILS;
@@ -398,10 +397,7 @@ SendCredentials(HWND hwnd, PCONSENT_ARGS Args)
     return Verdict;
 }
 
-/* An installer package's execute sequence handed to an elevated msiexec (msi elevate.c):
- * AppInfo made the package the subject only for the system msiexec.exe asked with
- * /LuaExecute /i "<package>" first, so a subject that is not msiexec.exe with that marker
- * is a package. Windows names the package's product and signer in this prompt. */
+/* AppInfo names a package as the subject only for msiexec /LuaExecute (msi elevate.c) */
 static
 BOOL
 IsPackageRequest(PCWSTR ImagePath, PCWSTR CommandLine)
@@ -456,8 +452,6 @@ GetPackageProperty(MSIHANDLE Database, PCWSTR Name, PWSTR Value, DWORD ValueChar
     MsiCloseHandle(View);
 }
 
-/* What Windows lists for a package: the operation, then the version, the manufacturer, the
- * language and the package's path, one per line */
 static
 void
 DescribePackage(PCONSENT_STATE State)
@@ -494,7 +488,6 @@ DescribePackage(PCONSENT_STATE State)
                      State->Args->ImagePath);
 }
 
-/* The command box takes the location row's place, so the package's lines start there */
 static
 void
 PlacePackageDetails(HWND hwnd)
@@ -566,9 +559,7 @@ ConsentDlgProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
                 SendDlgItemMessageW(hwnd, IDC_SHIELD, STM_SETICON, (WPARAM)hIcon, 0);
             FileName = wcsrchr(State->Args->ImagePath, L'\\');
             FileName = FileName ? FileName + 1 : State->Args->ImagePath;
-            /* the program row names the class for a COM elevation; the location row shows its server.
-             * A package is named by its product when its signer is verified and by its path when
-             * not, as on Windows */
+            /* the program row names the class for a COM elevation; the location row shows its server */
             if (State->Package)
                 SetDlgItemTextW(hwnd, IDC_IMAGE, (State->Verified && State->ProductName[0]) ? State->ProductName
                                                                                           : State->Args->ImagePath);
@@ -826,7 +817,6 @@ wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPWSTR lpCmdLine, int nSh
         UINT Length = GetSystemDirectoryW(Icon, _countof(Icon));
 
         DescribePackage(&State);
-        /* the installer's icon, as Windows shows for a package */
         if (Args.IconReference == NULL && Length != 0 && Length < _countof(Icon) &&
             SUCCEEDED(StringCchCatW(Icon, _countof(Icon), L"\\msiexec.exe,0")))
         {

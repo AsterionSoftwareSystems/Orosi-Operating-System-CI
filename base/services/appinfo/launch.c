@@ -559,8 +559,6 @@ done:
  * the final path of that handle is what is shown and what runs. User-defined drive
  * letters (subst, network) are refused. A program on a USB stick or a CD/DVD elevates
  * as on Windows, and the prompt names that origin. */
-/* A final path on a local, system-defined drive letter: fixed, removable or optical. A letter
- * that is a symbolic link (subst) or a network redirection is not one. */
 static
 BOOL
 IsLocalDrivePath(
@@ -717,7 +715,6 @@ fail:
     return dwError;
 }
 
-/* "X:\..." */
 static
 BOOL
 IsDrivePath(
@@ -726,53 +723,9 @@ IsDrivePath(
     return Path[0] != UNICODE_NULL && Path[1] == L':' && (Path[2] == L'\\' || Path[2] == L'/');
 }
 
-/* Copies the next msiexec argument (quoted or bare) and returns what follows it */
-static
-PCWSTR
-TakeMsiArgument(
-    _In_ PCWSTR Source,
-    _Out_writes_(Chars) PWSTR Argument,
-    _In_ SIZE_T Chars)
-{
-    PCWSTR End;
+#define LUA_EXECUTE_PREFIX L"/LuaExecute /i \""
 
-    while (*Source == L' ' || *Source == L'\t')
-        Source++;
-    if (*Source == L'"')
-    {
-        Source++;
-        End = wcschr(Source, L'"');
-        if (End == NULL)
-            End = Source + wcslen(Source);
-    }
-    else
-    {
-        End = Source;
-        while (*End != UNICODE_NULL && *End != L' ' && *End != L'\t')
-            End++;
-    }
-    if ((SIZE_T)(End - Source) >= Chars)
-    {
-        Argument[0] = UNICODE_NULL;
-    }
-    else
-    {
-        CopyMemory(Argument, Source, (End - Source) * sizeof(WCHAR));
-        Argument[End - Source] = UNICODE_NULL;
-    }
-    if (*End == L'"')
-        End++;
-    return End;
-}
-
-/* The package whose execute sequence an unelevated installer client hands to an elevated
- * msiexec.exe (msi.dll elevate.c): Windows names that package and its signer in the prompt, not
- * msiexec. Only the system's own msiexec.exe counts, and only in the fixed form the client
- * writes, /LuaExecute /i "<package>" first: a user's own "run as administrator" on msiexec
- * keeps msiexec as the subject, as on Windows, and nothing later on the command line (a
- * property value) can name a package. The package is opened as the caller (a file the caller
- * cannot read is not shown) without write sharing, so it cannot change while consent verifies
- * it. An unreadable or non-local package leaves the prompt on msiexec.exe. */
+/* Only the fixed /LuaExecute /i "<package>" prefix msi.dll writes names a package; plain runas keeps msiexec */
 static
 VOID
 OpenElevationPackage(
@@ -783,8 +736,8 @@ OpenElevationPackage(
     _Out_ PHANDLE phPackage,
     _Out_writes_(MAX_PATH) PWSTR PackagePath)
 {
-    WCHAR Expected[MAX_PATH], Option[32], Argument[MAX_PATH], Joined[MAX_PATH], Full[MAX_PATH];
-    PCWSTR Source;
+    WCHAR Expected[MAX_PATH], Argument[MAX_PATH], Joined[MAX_PATH], Full[MAX_PATH];
+    PCWSTR Source, End;
     HANDLE hFile;
     DWORD Length;
     UINT Dir;
@@ -808,22 +761,18 @@ OpenElevationPackage(
         return;
 
     Source = GetCommandArguments(CommandLine);
-    Source = TakeMsiArgument(Source, Option, _countof(Option));
-    if (_wcsicmp(Option, L"/LuaExecute") != 0)
+    if (wcsncmp(Source, LUA_EXECUTE_PREFIX, _countof(LUA_EXECUTE_PREFIX) - 1) != 0)
         return;
-    Source = TakeMsiArgument(Source, Option, _countof(Option));
-    if (_wcsicmp(Option, L"/i") != 0)
+    Source += _countof(LUA_EXECUTE_PREFIX) - 1;
+    End = wcschr(Source, L'"');
+    if (End == NULL || End == Source || (End[1] != L' ' && End[1] != UNICODE_NULL) ||
+        (SIZE_T)(End - Source) >= _countof(Argument))
+    {
         return;
-    while (*Source == L' ' || *Source == L'\t')
-        Source++;
-    if (*Source != L'"')
-        return;
-    TakeMsiArgument(Source, Argument, _countof(Argument));
-    if (Argument[0] == UNICODE_NULL)
-        return;
+    }
+    CopyMemory(Argument, Source, (End - Source) * sizeof(WCHAR));
+    Argument[End - Source] = UNICODE_NULL;
 
-    /* A relative package is the caller's, under the directory it asked for; the joined path is
-     * absolute, so GetFullPathNameW only folds its . and .. parts and never reads our own */
     if (IsDrivePath(Argument))
     {
         if (FAILED(StringCchCopyW(Joined, _countof(Joined), Argument)))
@@ -1845,7 +1794,6 @@ RAiLaunchAdminProcess(
                                  pRequest->CurrentDirectory, &hImage, SearchedPath, FinalPath, _countof(FinalPath));
     if (dwError != ERROR_SUCCESS)
         goto done;
-    /* An elevated msiexec.exe is asked about its package: the prompt names and verifies that */
     OpenElevationPackage(hBinding, FinalPath, pRequest->CommandLine, pRequest->CurrentDirectory,
                          &hPackage, PackagePath);
     Subject = hPackage != NULL ? PackagePath : FinalPath;
@@ -2179,6 +2127,7 @@ done:
         ERR("Elevation request of process %lu (session %lu, policy %d) ends with Error %lu\n", CallerPid, SessionId, (int)Policy, dwError);
     if (hImage != NULL)
         CloseHandle(hImage);
+    /* The elevated msiexec reopens the package by path after this, as an elevated msiexec /i does on Windows */
     if (hPackage != NULL)
         CloseHandle(hPackage);
     if (CommandLine != NULL)

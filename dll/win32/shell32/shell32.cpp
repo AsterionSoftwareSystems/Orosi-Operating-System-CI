@@ -545,9 +545,20 @@ static HRESULT UpdateRegistryFromResource(BOOL Register)
         IDR_SYSTEMFILEASSOC,
         IDR_SEARCHBAND,
     };
+    WCHAR TypeLibModule[MAX_PATH];
+    PCWSTR Platform = L"win32";
+    /* Windows registers this library once, for the WOW64 shell32, on a 64-bit system */
+    if (!GetSystemWow64DirectoryW(TypeLibModule, _countof(TypeLibModule)) ||
+        FAILED(StringCchCatW(TypeLibModule, _countof(TypeLibModule), L"\\shell32.dll")))
+    {
+        Platform = sizeof(void *) == 8 ? L"win64" : L"win32";
+        if (!GetModuleFileNameW(shell32_hInstance, TypeLibModule, _countof(TypeLibModule)))
+            return HRESULT_FROM_WIN32(GetLastError());
+    }
     _ATL_REGMAP_ENTRY typelibMap[] =
     {
-        { L"PLATFORM", sizeof(void *) == 8 ? L"win64" : L"win32" },
+        { L"PLATFORM", Platform },
+        { L"TYPELIBMODULE", TypeLibModule },
         { NULL, NULL }
     };
     HRESULT hr = S_OK;

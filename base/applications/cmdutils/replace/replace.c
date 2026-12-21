@@ -597,11 +597,7 @@ INT cmd_replace(INT argc, WCHAR **argv)
     /* Add an extra \ to the destination path if needed */
     if (szDestPath[_tcslen(szDestPath) -  1] != _T('\\'))
     {
-        /*
-         * The separator needs one more character plus the terminator. Windows accepts a destination
-         * directory that still fits (259) and then finds no file name that fits: nothing is replaced,
-         * silently, exit 0. The loops below skip every name when the joined path would not fit.
-         */
+        /* Windows accepts a 259-character directory and then replaces nothing: no name fits behind it */
         if (_tcslen(szDestPath) + 2 <= MAX_PATH)
             _tcscat(szDestPath, _T("\\"));
     }

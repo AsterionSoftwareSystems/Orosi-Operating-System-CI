@@ -22,6 +22,7 @@ extern "C" {
 #define BCD_ALIAS_BOOTMGR       L"{bootmgr}"
 #define BCD_ALIAS_CURRENT       L"{current}"
 #define BCD_ALIAS_DEFAULT       L"{default}"
+#define BCD_ALIAS_DBGSETTINGS   L"{dbgsettings}"
 
 /* Object types */
 #define BCD_TYPE_BOOTMGR        0x10100002
@@ -64,10 +65,10 @@ extern "C" {
 #define BCDE_OSLOADER_MAXMEM            0x25000052  /* truncatememory: /MAXMEM= in MiB */
 #define BCDE_OSLOADER_PCILOCK           0x26000080  /* usefirmwarepcisettings: /PCILOCK */
 #define BCDE_LIBRARY_DEBUGGER_TYPE      0x15000011  /* 0 serial, 1 1394, 2 USB, 3 net (from /DEBUGPORT=) */
-#define BCDE_LIBRARY_DEBUGGER_PORT      0x15000012  /* COM port number: /DEBUGPORT=COMn */
-#define BCDE_LIBRARY_DEBUGGER_BAUDRATE  0x15000013  /* /BAUDRATE= */
-#define BCDE_LIBRARY_DEBUGGER_CHANNEL   0x15000014  /* 1394: /CHANNEL= */
-#define BCDE_LIBRARY_DEBUGGER_USBTARGET 0x12000015  /* USB: /USBTARGET= */
+#define BCDE_LIBRARY_DEBUGGER_PORT      0x15000013  /* COM port number: /DEBUGPORT=COMn */
+#define BCDE_LIBRARY_DEBUGGER_BAUDRATE  0x15000014  /* /BAUDRATE= */
+#define BCDE_LIBRARY_DEBUGGER_CHANNEL   0x15000015  /* 1394: /CHANNEL= */
+#define BCDE_LIBRARY_DEBUGGER_USBTARGET 0x12000016  /* USB: /USBTARGET= */
 
 #define BCD_SAFEBOOT_MINIMAL    0
 #define BCD_SAFEBOOT_NETWORK    1

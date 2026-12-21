@@ -9,6 +9,8 @@
 
 const GUID BcdpBootmgrGuid =
     { 0x9dea862c, 0x5cdd, 0x4e70, { 0xac, 0xc1, 0xf3, 0x2b, 0x34, 0x4d, 0x47, 0x95 } };
+static const GUID BcdpDbgSettingsGuid =
+    { 0x4636856e, 0x540f, 0x4170, { 0xa1, 0x30, 0xa8, 0x47, 0x76, 0xf4, 0xc6, 0x54 } };
 
 #define BCD_MUTEX_NAME L"Global\\OrosiBootConfigurationStore"
 #define SYSTEM_BOOT_ENVIRONMENT_INFORMATION_CLASS 90
@@ -469,6 +471,14 @@ BcdResolveId(PBCD_STORE Store, PCWSTR Text, GUID *Id)
         if (!Store->SystemStore)
             return ERROR_NOT_FOUND;
         return Store->Provider->Current(Store, Id);
+    }
+    if (_wcsicmp(Text, BCD_ALIAS_DBGSETTINGS) == 0)
+    {
+        /* FreeLoader keeps the debugger switches on each OS entry, so its settings are the running entry's */
+        if (Store->Kind == BcdProviderFreeLoader)
+            return Store->SystemStore ? Store->Provider->Current(Store, Id) : ERROR_NOT_FOUND;
+        *Id = BcdpDbgSettingsGuid;
+        return ERROR_SUCCESS;
     }
     return BcdStringToGuid(Text, Id) ? ERROR_SUCCESS : ERROR_INVALID_PARAMETER;
 }

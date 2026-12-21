@@ -16,6 +16,149 @@
 
 static LONG BcdpLoadCounter;
 
+/* The BCD hive grants Administrators read and WRITE_DAC only, as on Windows: every open and create goes through backup/restore semantics */
+static DWORD
+HiveOpenKey(HKEY Parent, PCWSTR Name, REGSAM Access, HKEY *Key)
+{
+    return (DWORD)RegOpenKeyExW(Parent, Name, REG_OPTION_BACKUP_RESTORE, Access, Key);
+}
+
+static DWORD
+HiveCreateKey(HKEY Parent, PCWSTR Name, HKEY *Key, DWORD *Disposition)
+{
+    WCHAR Part[MAX_PATH];
+    HKEY Current = Parent, Child;
+    DWORD Error, Created = REG_OPENED_EXISTING_KEY;
+    PCWSTR Next;
+    size_t Length;
+
+    for (;;)
+    {
+        Next = wcschr(Name, L'\\');
+        Length = Next ? (size_t)(Next - Name) : wcslen(Name);
+        if (Length == 0 || Length >= RTL_NUMBER_OF(Part))
+        {
+            Error = ERROR_INVALID_PARAMETER;
+            break;
+        }
+        CopyMemory(Part, Name, Length * sizeof(WCHAR));
+        Part[Length] = UNICODE_NULL;
+        Error = (DWORD)RegCreateKeyExW(Current, Part, 0, NULL, REG_OPTION_BACKUP_RESTORE,
+                                       KEY_ALL_ACCESS, NULL, &Child, &Created);
+        if (Error)
+            break;
+        if (Current != Parent)
+            RegCloseKey(Current);
+        Current = Child;
+        if (!Next)
+        {
+            *Key = Current;
+            if (Disposition)
+                *Disposition = Created;
+            return ERROR_SUCCESS;
+        }
+        Name = Next + 1;
+    }
+    if (Current != Parent)
+        RegCloseKey(Current);
+    return Error;
+}
+
+static DWORD
+HiveDeleteKey(HKEY Parent, PCWSTR Name)
+{
+    typedef LONG (NTAPI *PNTDELETEKEY)(HANDLE);
+    typedef ULONG (NTAPI *PRTLNTSTATUSTODOSERROR)(LONG);
+    HMODULE Ntdll = GetModuleHandleW(L"ntdll.dll");
+    PNTDELETEKEY NtDeleteKey;
+    PRTLNTSTATUSTODOSERROR RtlNtStatusToDosError;
+    WCHAR Child[256];
+    DWORD Chars, Error;
+    HKEY Key;
+
+    NtDeleteKey = Ntdll ? (PNTDELETEKEY)(PVOID)GetProcAddress(Ntdll, "NtDeleteKey") : NULL;
+    RtlNtStatusToDosError = Ntdll ? (PRTLNTSTATUSTODOSERROR)(PVOID)GetProcAddress(Ntdll, "RtlNtStatusToDosError") : NULL;
+    if (!NtDeleteKey || !RtlNtStatusToDosError)
+        return ERROR_PROC_NOT_FOUND;
+
+    Error = HiveOpenKey(Parent, Name, KEY_ALL_ACCESS, &Key);
+    if (Error)
+        return Error;
+    do
+    {
+        Chars = RTL_NUMBER_OF(Child);
+        Error = (DWORD)RegEnumKeyExW(Key, 0, Child, &Chars, NULL, NULL, NULL, NULL);
+        if (!Error)
+            Error = HiveDeleteKey(Key, Child);
+    } while (!Error);
+    if (Error == ERROR_NO_MORE_ITEMS)
+        Error = RtlNtStatusToDosError(NtDeleteKey(Key));
+    RegCloseKey(Key);
+    return Error;
+}
+
+static DWORD
+HiveCopyTree(HKEY Source, HKEY Target)
+{
+    DWORD MaxName, MaxData, Index, Chars, Size, Type, Error;
+    WCHAR Child[256];
+    PWSTR Name = NULL;
+    BYTE *Data = NULL;
+    HKEY From, To;
+
+    Error = (DWORD)RegQueryInfoKeyW(Source, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
+                                    &MaxName, &MaxData, NULL, NULL);
+    if (Error)
+        return Error;
+    Name = HeapAlloc(GetProcessHeap(), 0, (MaxName + 1) * sizeof(WCHAR));
+    Data = HeapAlloc(GetProcessHeap(), 0, MaxData ? MaxData : 1);
+    if (!Name || !Data)
+    {
+        Error = ERROR_NOT_ENOUGH_MEMORY;
+        goto Done;
+    }
+    for (Index = 0; ; Index++)
+    {
+        Chars = MaxName + 1;
+        Size = MaxData;
+        Error = (DWORD)RegEnumValueW(Source, Index, Name, &Chars, NULL, &Type, Data, &Size);
+        if (Error)
+            break;
+        Error = (DWORD)RegSetValueExW(Target, Name, 0, Type, Data, Size);
+        if (Error)
+            goto Done;
+    }
+    if (Error != ERROR_NO_MORE_ITEMS)
+        goto Done;
+    for (Index = 0; ; Index++)
+    {
+        Chars = RTL_NUMBER_OF(Child);
+        Error = (DWORD)RegEnumKeyExW(Source, Index, Child, &Chars, NULL, NULL, NULL, NULL);
+        if (Error)
+            break;
+        Error = HiveOpenKey(Source, Child, KEY_READ, &From);
+        if (Error)
+            goto Done;
+        Error = HiveCreateKey(Target, Child, &To, NULL);
+        if (!Error)
+        {
+            Error = HiveCopyTree(From, To);
+            RegCloseKey(To);
+        }
+        RegCloseKey(From);
+        if (Error)
+            goto Done;
+    }
+    if (Error == ERROR_NO_MORE_ITEMS)
+        Error = ERROR_SUCCESS;
+Done:
+    if (Name)
+        HeapFree(GetProcessHeap(), 0, Name);
+    if (Data)
+        HeapFree(GetProcessHeap(), 0, Data);
+    return Error;
+}
+
 static DWORD
 HiveOpenObject(PBCD_STORE Store, const GUID *Id, REGSAM Access, HKEY *Key)
 {
@@ -23,7 +166,7 @@ HiveOpenObject(PBCD_STORE Store, const GUID *Id, REGSAM Access, HKEY *Key)
 
     BcdGuidToString(Id, Text, RTL_NUMBER_OF(Text));
     StringCchPrintfW(Name, RTL_NUMBER_OF(Name), L"Objects\\%s", Text);
-    return (DWORD)RegOpenKeyExW(Store->Root, Name, 0, Access, Key);
+    return HiveOpenKey(Store->Root, Name, Access, Key);
 }
 
 static DWORD
@@ -34,8 +177,8 @@ HiveOpenElement(PBCD_STORE Store, const GUID *Id, ULONG Element, BOOLEAN Create,
     BcdGuidToString(Id, Text, RTL_NUMBER_OF(Text));
     StringCchPrintfW(Name, RTL_NUMBER_OF(Name), L"Objects\\%s\\Elements\\%08lx", Text, Element);
     if (Create)
-        return (DWORD)RegCreateKeyExW(Store->Root, Name, 0, NULL, 0, KEY_ALL_ACCESS, NULL, Key, NULL);
-    return (DWORD)RegOpenKeyExW(Store->Root, Name, 0, KEY_READ, Key);
+        return HiveCreateKey(Store->Root, Name, Key, NULL);
+    return HiveOpenKey(Store->Root, Name, KEY_READ, Key);
 }
 
 static DWORD
@@ -64,7 +207,7 @@ HiveEnumerateObjects(PBCD_STORE Store, ULONG Type, GUID **Ids, ULONG *Count)
     HKEY Objects;
     DWORD Error;
 
-    Error = (DWORD)RegOpenKeyExW(Store->Root, L"Objects", 0, KEY_READ, &Objects);
+    Error = (DWORD)HiveOpenKey(Store->Root, L"Objects", KEY_READ, &Objects);
     if (Error)
         return Error;
     for (Index = 0;; Index++)
@@ -119,7 +262,7 @@ HiveEnumerateElements(PBCD_STORE Store, const GUID *Id, ULONG **Elements, ULONG 
     Error = HiveOpenObject(Store, Id, KEY_READ, &Object);
     if (Error)
         return Error == ERROR_FILE_NOT_FOUND ? ERROR_NOT_FOUND : Error;
-    Error = (DWORD)RegOpenKeyExW(Object, L"Elements", 0, KEY_READ, &Key);
+    Error = HiveOpenKey(Object, L"Elements", KEY_READ, &Key);
     RegCloseKey(Object);
     if (Error)
         return Error;
@@ -302,7 +445,7 @@ HiveSetElement(PBCD_STORE Store, const GUID *Id, ULONG Element, const BCD_VALUE 
 static DWORD
 HiveDeleteElement(PBCD_STORE Store, const GUID *Id, ULONG Element)
 {
-    WCHAR Name[16];
+    WCHAR Name[32];
     HKEY Object;
     DWORD Error;
 
@@ -310,7 +453,7 @@ HiveDeleteElement(PBCD_STORE Store, const GUID *Id, ULONG Element)
     if (Error)
         return Error == ERROR_FILE_NOT_FOUND ? ERROR_NOT_FOUND : Error;
     StringCchPrintfW(Name, RTL_NUMBER_OF(Name), L"Elements\\%08lx", Element);
-    Error = (DWORD)RegDeleteKeyW(Object, Name);
+    Error = HiveDeleteKey(Object, Name);
     RegCloseKey(Object);
     return Error == ERROR_FILE_NOT_FOUND ? ERROR_NOT_FOUND : Error;
 }
@@ -324,7 +467,7 @@ HiveCreateObject(PBCD_STORE Store, const GUID *Id, ULONG Type)
 
     BcdGuidToString(Id, Text, RTL_NUMBER_OF(Text));
     StringCchPrintfW(Name, RTL_NUMBER_OF(Name), L"Objects\\%s\\Description", Text);
-    Error = (DWORD)RegCreateKeyExW(Store->Root, Name, 0, NULL, 0, KEY_ALL_ACCESS, NULL, &Key, &Disposition);
+    Error = HiveCreateKey(Store->Root, Name, &Key, &Disposition);
     if (Error)
         return Error;
     if (Disposition == REG_OPENED_EXISTING_KEY)
@@ -337,7 +480,7 @@ HiveCreateObject(PBCD_STORE Store, const GUID *Id, ULONG Type)
     if (Error)
         return Error;
     StringCchPrintfW(Name, RTL_NUMBER_OF(Name), L"Objects\\%s\\Elements", Text);
-    Error = (DWORD)RegCreateKeyExW(Store->Root, Name, 0, NULL, 0, KEY_ALL_ACCESS, NULL, &Key, NULL);
+    Error = HiveCreateKey(Store->Root, Name, &Key, NULL);
     if (!Error)
         RegCloseKey(Key);
     return Error;
@@ -355,14 +498,14 @@ HiveCopyObject(PBCD_STORE Store, const GUID *Source, const GUID *NewId)
     BcdGuidToString(NewId, Text, RTL_NUMBER_OF(Text));
     StringCchPrintfW(To, RTL_NUMBER_OF(To), L"Objects\\%s", Text);
 
-    Error = (DWORD)RegOpenKeyExW(Store->Root, From, 0, KEY_READ, &Src);
+    Error = HiveOpenKey(Store->Root, From, KEY_READ, &Src);
     if (Error)
         return Error == ERROR_FILE_NOT_FOUND ? ERROR_NOT_FOUND : Error;
-    Error = (DWORD)RegCreateKeyExW(Store->Root, To, 0, NULL, 0, KEY_ALL_ACCESS, NULL, &Dst, &Disposition);
+    Error = HiveCreateKey(Store->Root, To, &Dst, &Disposition);
     if (!Error && Disposition == REG_OPENED_EXISTING_KEY)
         Error = ERROR_ALREADY_EXISTS;
     if (!Error)
-        Error = (DWORD)RegCopyTreeW(Src, NULL, Dst);
+        Error = HiveCopyTree(Src, Dst);
     if (Dst)
         RegCloseKey(Dst);
     RegCloseKey(Src);
@@ -379,10 +522,8 @@ HiveDeleteObject(PBCD_STORE Store, const GUID *Id)
         return ERROR_NOT_SUPPORTED;
     BcdGuidToString(Id, Text, RTL_NUMBER_OF(Text));
     StringCchPrintfW(Name, RTL_NUMBER_OF(Name), L"Objects\\%s", Text);
-    Error = (DWORD)RegDeleteTreeW(Store->Root, Name);
-    if (Error)
-        return Error == ERROR_FILE_NOT_FOUND ? ERROR_NOT_FOUND : Error;
-    return (DWORD)RegDeleteKeyW(Store->Root, Name);
+    Error = HiveDeleteKey(Store->Root, Name);
+    return Error == ERROR_FILE_NOT_FOUND ? ERROR_NOT_FOUND : Error;
 }
 
 static DWORD
@@ -434,9 +575,9 @@ BcdpHiveOpen(PBCD_STORE Store, PCWSTR File)
     {
         /* The system store: the hive smss mounted for the boot manager */
         StringCchCopyW(Store->Path, RTL_NUMBER_OF(Store->Path), L"\\Registry\\Machine\\BCD00000000");
-        Error = (DWORD)RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"BCD00000000", 0, KEY_ALL_ACCESS, &Store->Root);
+        Error = HiveOpenKey(HKEY_LOCAL_MACHINE, L"BCD00000000", KEY_ALL_ACCESS, &Store->Root);
         if (Error == ERROR_ACCESS_DENIED)
-            Error = (DWORD)RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"BCD00000000", 0, KEY_READ, &Store->Root);
+            Error = HiveOpenKey(HKEY_LOCAL_MACHINE, L"BCD00000000", KEY_READ, &Store->Root);
         /* bootmgr booted but the hive is not mounted: report, never redirect */
         return Error == ERROR_FILE_NOT_FOUND ? ERROR_PATH_NOT_FOUND : Error;
     }
@@ -450,7 +591,7 @@ BcdpHiveOpen(PBCD_STORE Store, PCWSTR File)
         Store->LoadedKey[0] = UNICODE_NULL;
         return Error;
     }
-    Error = (DWORD)RegOpenKeyExW(HKEY_LOCAL_MACHINE, Store->LoadedKey, 0, KEY_ALL_ACCESS, &Store->Root);
+    Error = HiveOpenKey(HKEY_LOCAL_MACHINE, Store->LoadedKey, KEY_ALL_ACCESS, &Store->Root);
     if (Error)
     {
         RegUnLoadKeyW(HKEY_LOCAL_MACHINE, Store->LoadedKey);

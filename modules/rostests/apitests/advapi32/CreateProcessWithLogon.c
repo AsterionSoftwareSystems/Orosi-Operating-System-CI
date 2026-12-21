@@ -108,6 +108,76 @@ RunProfileChild(
     return Result;
 }
 
+/* The logon SIDs of a token: 0 when the only one is Expected, 1 when it is another, 2 when there are
+   several or none, 3 when the token cannot be read */
+static
+DWORD
+CompareLogonSid(
+    _In_ HANDLE hToken,
+    _In_opt_ PCSTR Expected)
+{
+    BYTE GroupBuffer[4096];
+    PTOKEN_GROUPS Groups = (PTOKEN_GROUPS)GroupBuffer;
+    DWORD Length, i, Count = 0, Result = 1;
+    LPSTR Sid;
+
+    if (!GetTokenInformation(hToken, TokenGroups, Groups, sizeof(GroupBuffer), &Length))
+        return 3;
+    for (i = 0; i < Groups->GroupCount; i++)
+    {
+        if ((Groups->Groups[i].Attributes & SE_GROUP_LOGON_ID) != SE_GROUP_LOGON_ID)
+            continue;
+        Count++;
+        if (Expected && ConvertSidToStringSidA(Groups->Groups[i].Sid, &Sid))
+        {
+            if (!strcmp(Sid, Expected))
+                Result = 0;
+            LocalFree(Sid);
+        }
+    }
+    return Count == 1 ? Result : 2;
+}
+
+/* The caller's logon SID as a string, or NULL */
+static
+LPSTR
+CallerLogonSidString(VOID)
+{
+    BYTE GroupBuffer[4096];
+    PTOKEN_GROUPS Groups = (PTOKEN_GROUPS)GroupBuffer;
+    HANDLE hToken;
+    DWORD Length, i;
+    LPSTR Sid = NULL;
+
+    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &hToken))
+        return NULL;
+    if (GetTokenInformation(hToken, TokenGroups, Groups, sizeof(GroupBuffer), &Length))
+    {
+        for (i = 0; i < Groups->GroupCount && !Sid; i++)
+        {
+            if ((Groups->Groups[i].Attributes & SE_GROUP_LOGON_ID) == SE_GROUP_LOGON_ID)
+                ConvertSidToStringSidA(Groups->Groups[i].Sid, &Sid);
+        }
+    }
+    CloseHandle(hToken);
+    return Sid;
+}
+
+static
+DWORD
+RunLogonSidChild(
+    _In_ PCSTR Expected)
+{
+    HANDLE hToken;
+    DWORD Result;
+
+    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &hToken))
+        return 3;
+    Result = CompareLogonSid(hToken, Expected);
+    CloseHandle(hToken);
+    return Result;
+}
+
 /* Stages of the bootstrapper chain: each one leaves a file in a directory every user may write */
 #define BOOT_STAGES 4
 
@@ -243,6 +313,8 @@ START_TEST(CreateProcessWithLogon)
         ExitProcess(RunChild(argv[3]));
     if (winetest_get_mainargs(&argv) >= 4 && !strcmp(argv[2], "profile"))
         ExitProcess(RunProfileChild(argv[3]));
+    if (winetest_get_mainargs(&argv) >= 4 && !strcmp(argv[2], "logonsid"))
+        ExitProcess(RunLogonSidChild(argv[3]));
     if (winetest_get_mainargs(&argv) >= 4 &&
         (!strcmp(argv[2], "boot") || !strcmp(argv[2], "mid") || !strcmp(argv[2], "late")))
         ExitProcess(RunBootChild(argv[2], argv[3]));
@@ -290,6 +362,35 @@ START_TEST(CreateProcessWithLogon)
         ok(!(ExitCode & CHILD_NO_PROFILE_DIR), "USERPROFILE of the child is not an existing directory of %ls (child code 0x%lx)\n", TEST_USER, ExitCode);
         ok(!(ExitCode & CHILD_NO_HIVE), "the user's hive is not loaded under its SID (child code 0x%lx)\n", ExitCode);
         ok(!(ExitCode & CHILD_HKCU_NOT_USER), "HKCU of the child is not the user's hive (child code 0x%lx)\n", ExitCode);
+    }
+
+    /* As on Windows, the new logon carries the caller's logon SID and no logon SID of its own */
+    {
+        STARTUPINFOW StartupInfo = {sizeof(StartupInfo)};
+        PROCESS_INFORMATION ProcessInfo;
+        WCHAR CommandLine[MAX_PATH + 160], Exe[MAX_PATH];
+        LPSTR CallerLogonSid = CallerLogonSidString();
+
+        ok(CallerLogonSid != NULL, "the caller has no logon SID\n");
+        if (CallerLogonSid)
+        {
+            GetModuleFileNameW(NULL, Exe, ARRAYSIZE(Exe));
+            StringCchPrintfW(CommandLine, ARRAYSIZE(CommandLine), L"\"%ls\" CreateProcessWithLogon logonsid %hs", Exe, CallerLogonSid);
+            ExitCode = MAXDWORD;
+            Result = CreateProcessWithLogonW(TEST_USER, L".", TEST_PASSWORD, 0, NULL, CommandLine, CREATE_NO_WINDOW,
+                                             NULL, NULL, &StartupInfo, &ProcessInfo);
+            ok(Result, "CreateProcessWithLogonW(logonsid) failed %lu\n", GetLastError());
+            if (Result)
+            {
+                if (WaitForSingleObject(ProcessInfo.hProcess, 60000) == WAIT_OBJECT_0)
+                    GetExitCodeProcess(ProcessInfo.hProcess, &ExitCode);
+                CloseHandle(ProcessInfo.hThread);
+                CloseHandle(ProcessInfo.hProcess);
+                ok(ExitCode == 0, "the child's logon SID is not only the caller's %hs (child code %lu)\n",
+                   CallerLogonSid, ExitCode);
+            }
+            LocalFree(CallerLogonSid);
+        }
     }
 
     /* The new logon keeps the window station and desktop while any of its processes runs, not only the first */

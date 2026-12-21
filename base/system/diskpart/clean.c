@@ -12,7 +12,6 @@
 #include <debug.h>
 
 
-static
 BOOL
 IsSystemOrBootDisk(
     _In_ PDISKENTRY DiskEntry)

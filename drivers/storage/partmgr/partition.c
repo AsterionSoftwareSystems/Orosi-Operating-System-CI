@@ -740,6 +740,45 @@ PartitionHandleQueryCapabilities(
     return STATUS_SUCCESS;
 }
 
+// Counts the paging, hibernation and crash dump paths that the disk stack accepted through this partition
+static
+CODE_SEG("PAGE")
+NTSTATUS
+PartitionHandleUsageNotification(
+    _In_ PPARTITION_EXTENSION PartExt,
+    _In_ PIRP Irp)
+{
+    PIO_STACK_LOCATION ioStack = IoGetCurrentIrpStackLocation(Irp);
+    BOOLEAN inPath = ioStack->Parameters.UsageNotification.InPath;
+    volatile LONG *count;
+    NTSTATUS status;
+
+    PAGED_CODE();
+
+    switch (ioStack->Parameters.UsageNotification.Type)
+    {
+        case DeviceUsageTypePaging: count = &PartExt->PagingPathCount; break;
+        case DeviceUsageTypeHibernation: count = &PartExt->HibernationPathCount; break;
+        case DeviceUsageTypeDumpFile: count = &PartExt->DumpPathCount; break;
+        default: count = NULL; break;
+    }
+
+    if (count && inPath)
+        InterlockedIncrement(count);
+
+    if (IoForwardIrpSynchronously(PartExt->LowerDevice, Irp))
+        status = Irp->IoStatus.Status;
+    else
+        status = STATUS_UNSUCCESSFUL;
+
+    if (count && (NT_SUCCESS(status) != inPath))
+        InterlockedDecrement(count);
+
+    Irp->IoStatus.Status = status;
+    IoCompleteRequest(Irp, IO_NO_INCREMENT);
+    return status;
+}
+
 CODE_SEG("PAGE")
 NTSTATUS
 PartitionHandlePnp(
@@ -795,7 +834,7 @@ PartitionHandlePnp(
         }
         case IRP_MN_DEVICE_USAGE_NOTIFICATION:
         {
-            return ForwardIrpAndForget(DeviceObject, Irp);
+            return PartitionHandleUsageNotification(partExt, Irp);
         }
         default:
         {

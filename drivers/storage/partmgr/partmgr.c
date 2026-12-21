@@ -588,8 +588,8 @@ PartMgrIsSystemDisk(
         if (partExt->PagingPathCount || partExt->HibernationPathCount || partExt->DumpPathCount)
             return TRUE;
         /* The kernel names the boot volume by its \Device\HarddiskN\PartitionM link, mountmgr by HarddiskVolumeN */
-        swprintf(arcBuffer, L"\\Device\\Harddisk%lu\\Partition%lu",
-                 FdoExtension->DiskData.DeviceNumber, partExt->OnDiskNumber);
+        _swprintf(arcBuffer, L"\\Device\\Harddisk%lu\\Partition%lu",
+                  FdoExtension->DiskData.DeviceNumber, partExt->OnDiskNumber);
         RtlInitUnicodeString(&arcName, arcBuffer);
         if (PartMgrPathIsOnVolume(&systemRoot, &partExt->DeviceName) ||
             PartMgrPathIsOnVolume(&systemRoot, &arcName) ||

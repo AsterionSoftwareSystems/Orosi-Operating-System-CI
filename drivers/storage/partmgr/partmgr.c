@@ -406,6 +406,104 @@ PartMgrBootVolumeUnresolved(VOID)
     return target.Length == 0 || RtlPrefixUnicodeString(&arcPrefix, &target, TRUE);
 }
 
+/* Lets MountMgr see the volumes a disk kept back during its deferred verdict; done outside the layout lock because
+ * MountMgr answers an arrival with IOCTLs to the partition */
+static
+CODE_SEG("PAGE")
+VOID
+PartMgrReleaseHeldVolumes(
+    _In_ PFDO_EXTENSION FdoExtension)
+{
+    PDEVICE_OBJECT *held = NULL;
+    ULONG room = 0, count = 0, i;
+
+    PAGED_CODE();
+
+    PartMgrAcquireLayoutLock(FdoExtension);
+    FdoExtension->VolumesHeld = FALSE;
+    for (PSINGLE_LIST_ENTRY entry = FdoExtension->PartitionList.Next; entry; entry = entry->Next)
+    {
+        if (CONTAINING_RECORD(entry, PARTITION_EXTENSION, ListEntry)->VolumeInterfaceHeld)
+            room++;
+    }
+    if (room)
+        held = ExAllocatePoolWithTag(PagedPool, room * sizeof(*held), TAG_PARTMGR);
+    for (PSINGLE_LIST_ENTRY entry = FdoExtension->PartitionList.Next; held && entry && count < room; entry = entry->Next)
+    {
+        PPARTITION_EXTENSION partExt = CONTAINING_RECORD(entry, PARTITION_EXTENSION, ListEntry);
+
+        if (partExt->VolumeInterfaceHeld && NT_SUCCESS(IoAcquireRemoveLock(&partExt->RemoveLock, partExt)))
+        {
+            ObReferenceObject(partExt->DeviceObject);
+            held[count++] = partExt->DeviceObject;
+        }
+    }
+    PartMgrReleaseLayoutLock(FdoExtension);
+
+    for (i = 0; i < count; i++)
+    {
+        PPARTITION_EXTENSION partExt = held[i]->DeviceExtension;
+
+        INFO("Disk %lu: releasing the held volume %wZ\n", FdoExtension->DiskData.DeviceNumber, &partExt->DeviceName);
+        PartitionReleaseVolumeInterface(partExt);
+        IoReleaseRemoveLock(&partExt->RemoveLock, partExt);
+        ObDereferenceObject(held[i]);
+    }
+    if (held)
+        ExFreePoolWithTag(held, TAG_PARTMGR);
+}
+
+typedef BOOLEAN (*PARTMGR_DISK_FILTER)(_In_ PFDO_EXTENSION FdoExtension);
+
+static
+BOOLEAN
+PartMgrDiskIsOffline(
+    _In_ PFDO_EXTENSION FdoExtension)
+{
+    return FdoExtension->Started && !FdoExtension->Removed &&
+           (PartMgrGetDiskAttributes(FdoExtension) & DISK_ATTRIBUTE_OFFLINE);
+}
+
+static
+BOOLEAN
+PartMgrDiskHoldsVolumes(
+    _In_ PFDO_EXTENSION FdoExtension)
+{
+    return FdoExtension->Started && !FdoExtension->Removed && FdoExtension->VolumesHeld;
+}
+
+/* Referenced disk FDOs matching Filter, taken under the list lock; the caller dereferences and frees them */
+static
+CODE_SEG("PAGE")
+ULONG
+PartMgrSnapshotDisks(
+    _In_ PARTMGR_DISK_FILTER Filter,
+    _Out_ PDEVICE_OBJECT **Disks)
+{
+    ULONG room = 0, count = 0;
+
+    PAGED_CODE();
+
+    *Disks = NULL;
+    ExAcquireFastMutex(&PartMgrDiskListLock);
+    for (PLIST_ENTRY entry = PartMgrDiskList.Flink; entry != &PartMgrDiskList; entry = entry->Flink)
+        room++;
+    if (room)
+        *Disks = ExAllocatePoolWithTag(PagedPool, room * sizeof(**Disks), TAG_PARTMGR);
+    for (PLIST_ENTRY entry = PartMgrDiskList.Flink; *Disks && entry != &PartMgrDiskList && count < room; entry = entry->Flink)
+    {
+        PFDO_EXTENSION disk = CONTAINING_RECORD(entry, FDO_EXTENSION, DiskListEntry);
+
+        if (Filter(disk))
+        {
+            ObReferenceObject(disk->DeviceObject);
+            (*Disks)[count++] = disk->DeviceObject;
+        }
+    }
+    ExReleaseFastMutex(&PartMgrDiskListLock);
+    return count;
+}
+
 // Deferred-verdict thread state under PartMgrDiskListLock: 0 idle, 1 running, 2 finished (restarted by a new deferral)
 static LONG PartMgrDeferredClaimState;
 // Set when \SystemRoot never resolved in time: verdicts fall back to start order instead of staying open
@@ -419,7 +517,7 @@ PartMgrDeferredClaimThread(
     _In_ PVOID Context)
 {
     LARGE_INTEGER interval;
-    PDEVICE_OBJECT pending[8];
+    PDEVICE_OBJECT pending[8], *pendingDisks;
     ULONG count, i, round;
     BOOLEAN more;
 
@@ -496,10 +594,31 @@ Sweep:
 
             INFO("Disk %lu: boot volume resolved, deciding its deferred signature collision\n",
                  disk->DiskData.DeviceNumber);
-            IoInvalidateDeviceRelations(disk->PhysicalDiskDO, BusRelations);
+            IoSynchronousInvalidateDeviceRelations(disk->PhysicalDiskDO, BusRelations);
             ObDereferenceObject(pending[i]);
         }
     } while (count == RTL_NUMBER_OF(pending));
+
+    /* The losers' volumes leave MountMgr before a held winner shows its own, so the stored mount points go to the winner */
+    count = PartMgrSnapshotDisks(PartMgrDiskIsOffline, &pendingDisks);
+    for (i = 0; i < count; i++)
+    {
+        PFDO_EXTENSION disk = pendingDisks[i]->DeviceExtension;
+
+        if (!disk->Removed)
+            IoSynchronousInvalidateDeviceRelations(disk->PhysicalDiskDO, BusRelations);
+        ObDereferenceObject(pendingDisks[i]);
+    }
+    if (pendingDisks)
+        ExFreePoolWithTag(pendingDisks, TAG_PARTMGR);
+    count = PartMgrSnapshotDisks(PartMgrDiskHoldsVolumes, &pendingDisks);
+    for (i = 0; i < count; i++)
+    {
+        PartMgrReleaseHeldVolumes(pendingDisks[i]->DeviceExtension);
+        ObDereferenceObject(pendingDisks[i]);
+    }
+    if (pendingDisks)
+        ExFreePoolWithTag(pendingDisks, TAG_PARTMGR);
 
     /* A deferral that arrived during the sweep is swept too; otherwise the thread is finished */
     more = FALSE;
@@ -751,6 +870,7 @@ PartMgrUpdatePartitionDevices(
             partExt->Attached = FALSE;
             InterlockedExchange(&partExt->Removed, TRUE);
             PartitionDeleteSymlink(partExt);
+            PartitionDisableVolumeInterface(partExt);
 
             // enumerated PDOs will receive IRP_MN_REMOVE_DEVICE
             if (!partExt->IsEnumerated)
@@ -1916,6 +2036,7 @@ FdoHandleDeviceRelations(
             INFO("Disk %lu: signature collision before the boot volume is known, deferring the verdict\n",
                  FdoExtension->DiskData.DeviceNumber);
             PartMgrDeferClaim(FdoExtension);
+            FdoExtension->VolumesHeld = TRUE; // released by the deferred-claim thread once the losers are gone
         }
         else if (!offline && PartMgrClaimDiskIdentity(FdoExtension))
         {

@@ -1817,6 +1817,7 @@ ParseUnsigned(const char* Text,
 struct NtfsFormatHostContext
 {
     int Descriptor;
+    ULONG BytesPerSector;
 };
 
 static NTSTATUS
@@ -1829,6 +1830,16 @@ WriteFormattedImage(void* Context,
         static_cast<NtfsFormatHostContext*>(Context);
     const UCHAR* Bytes = static_cast<const UCHAR*>(Buffer);
     ULONG Completed = 0;
+
+    if (Offset % Host->BytesPerSector != 0 || Length % Host->BytesPerSector != 0)
+    {
+        fprintf(stderr,
+                "format write at %llu length %lu is not a multiple of the %lu-byte sector\n",
+                static_cast<unsigned long long>(Offset),
+                static_cast<unsigned long>(Length),
+                static_cast<unsigned long>(Host->BytesPerSector));
+        return STATUS_INVALID_PARAMETER;
+    }
 
     while (Completed < Length)
     {
@@ -1874,7 +1885,8 @@ FormatImage(const char* Path,
             ULONG HiddenSectors,
             ULONG SectorsPerCluster,
             const char* Label,
-            ULONG BytesPerSector)
+            ULONG BytesPerSector,
+            ULONG MftRecordSize)
 {
     static const ULONGLONG NtEpochOffset = 11644473600ULL;
     NtfsFormatHostContext Host = {};
@@ -1894,6 +1906,7 @@ FormatImage(const char* Path,
         return 2;
     }
 
+    Host.BytesPerSector = BytesPerSector;
     Host.Descriptor = open(Path, O_RDWR | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
     if (Host.Descriptor < 0)
     {
@@ -1919,8 +1932,7 @@ FormatImage(const char* Path,
 
     Parameters.TotalSectors = SectorCount;
     Parameters.BytesPerSector = BytesPerSector;
-    if (BytesPerSector > NTFS_FORMAT_DEFAULT_MFT_RECORD_SIZE)
-        Parameters.MftRecordSize = BytesPerSector;
+    Parameters.MftRecordSize = MftRecordSize;
     Parameters.SectorsPerCluster = SectorsPerCluster;
     Parameters.SectorsPerTrack = 63;
     Parameters.NumberOfHeads = 255;
@@ -5570,8 +5582,9 @@ main(int Argc, char** Argv)
         ULONGLONG HiddenSectors;
         ULONGLONG SectorsPerCluster;
         ULONGLONG BytesPerSector = 512;
+        ULONGLONG MftRecordSize = 0;
 
-        if ((First + 6 != Argc && First + 7 != Argc) ||
+        if ((First + 6 != Argc && First + 7 != Argc && First + 8 != Argc) ||
             ShowMetadata ||
             !ParseUnsigned(Argv[First + 2],
                            INT64_MAX / 512,
@@ -5582,10 +5595,14 @@ main(int Argc, char** Argv)
             !ParseUnsigned(Argv[First + 4],
                            128,
                            &SectorsPerCluster) ||
-            (First + 7 == Argc &&
+            (First + 6 < Argc &&
              !ParseUnsigned(Argv[First + 6],
                             4096,
-                            &BytesPerSector)))
+                            &BytesPerSector)) ||
+            (First + 7 < Argc &&
+             !ParseUnsigned(Argv[First + 7],
+                            65536,
+                            &MftRecordSize)))
         {
             PrintUsage(Argv[0]);
             return 2;
@@ -5595,7 +5612,8 @@ main(int Argc, char** Argv)
                            static_cast<ULONG>(HiddenSectors),
                            static_cast<ULONG>(SectorsPerCluster),
                            Argv[First + 5],
-                           static_cast<ULONG>(BytesPerSector));
+                           static_cast<ULONG>(BytesPerSector),
+                           static_cast<ULONG>(MftRecordSize));
     }
 
     if (strcmp(Argv[First], "--probe") == 0)

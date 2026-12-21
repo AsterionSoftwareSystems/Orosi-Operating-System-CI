@@ -4,8 +4,8 @@
  * PURPOSE:     Tests for wevtutil.exe: exit codes and output shapes of el, gl, gli, qe and epl
  * COPYRIGHT:   Copyright 2026 LeewayOpenSoftware <281492504+LeewayOpenSoftware@users.noreply.github.com>
  *
- * Read-only on the logs: nothing is cleared or configured. epl writes one
- * backup file into the temporary directory and removes it.
+ * Nothing is cleared. epl writes one backup file into the temporary directory
+ * and removes it; sl changes the Application log's maxSize and puts it back.
  */
 
 #include <apitest.h>
@@ -407,6 +407,127 @@ static void test_export(void)
         Sleep(100);
 }
 
+/* maxSize of the Application log, as gl prints it */
+static BOOL get_max_size(ULONGLONG *size)
+{
+    DWORD code, length;
+    char *output = run_wevtutil("gl Application", &code, &length), *line;
+
+    *size = 0;
+    if (!output)
+        return FALSE;
+    line = strstr(output, "maxSize:");
+    if (code == 0 && line)
+        *size = _strtoui64(line + strlen("maxSize:"), NULL, 10);
+    free_output(output);
+    return *size != 0;
+}
+
+/* sl /c:<file> takes the channel and its settings from the configuration file, then sl <log> puts them back */
+static void test_set_config(void)
+{
+    char temp[MAX_PATH], file[MAX_PATH + 64], args[MAX_PATH + 128], xml[512];
+    ULONGLONG old_size, size;
+    DWORD code, length, written;
+    HANDLE handle;
+    char *output;
+
+    if (!get_max_size(&old_size))
+    {
+        skip("gl Application gave no maxSize\n");
+        return;
+    }
+    GetTempPathA(ARRAYSIZE(temp), temp);
+    snprintf(file, sizeof(file), "%swevtutil_cfg_%lu.xml", temp, GetCurrentProcessId());
+
+    /* A file that is not there is not a configuration */
+    snprintf(args, sizeof(args), "sl /c:\"%s\"", file);
+    DeleteFileA(file);
+    output = run_wevtutil(args, &code, &length);
+    ok(code != 0, "sl /c with no file: exit %lu: %s\n", code, output ? output : "(none)");
+    free_output(output);
+
+    snprintf(xml, sizeof(xml),
+             "<channel name=\"Application\" isolation=\"Application\" xmlns=\"http://schemas.microsoft.com/win/2004/08/events\">"
+             "<logging><maxSize>%I64u</maxSize></logging></channel>", old_size + 65536);
+    handle = CreateFileA(file, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (handle == INVALID_HANDLE_VALUE)
+    {
+        skip("no configuration file: %lu\n", GetLastError());
+        return;
+    }
+    WriteFile(handle, xml, (DWORD)strlen(xml), &written, NULL);
+    CloseHandle(handle);
+
+    output = run_wevtutil(args, &code, &length);
+    if (code == ERROR_ACCESS_DENIED)
+    {
+        skip("sl /c: access denied\n");
+        free_output(output);
+        DeleteFileA(file);
+        return;
+    }
+    ok(code == 0, "sl /c: exit %lu: %s\n", code, output ? output : "(none)");
+    free_output(output);
+    ok(get_max_size(&size) && size == old_size + 65536, "sl /c: maxSize is %I64u, expected %I64u\n", size, old_size + 65536);
+
+    snprintf(args, sizeof(args), "sl Application /ms:%I64u", old_size);
+    check_exit(args, 0);
+    ok(get_max_size(&size) && size == old_size, "maxSize is %I64u after the restore, expected %I64u\n", size, old_size);
+    DeleteFileA(file);
+}
+
+/* sl /l and /k on a WINEVT channel: set, read back by gl, bad values refused, then put back */
+static void test_set_level_keywords(void)
+{
+    static const char channel[] = "Microsoft-Windows-TaskScheduler/Operational";
+    DWORD code, length;
+    char args[128], *output;
+
+    output = run_wevtutil("el", &code, &length);
+    if (!output || !has_line(output, channel))
+    {
+        skip("%s is not a channel here\n", channel);
+        free_output(output);
+        return;
+    }
+    free_output(output);
+
+    snprintf(args, sizeof(args), "sl %s /l:3 /k:0x10", channel);
+    output = run_wevtutil(args, &code, &length);
+    if (code == ERROR_ACCESS_DENIED)
+    {
+        skip("sl %s: access denied\n", channel);
+        free_output(output);
+        return;
+    }
+    ok(code == 0, "sl /l /k: exit %lu: %s\n", code, output ? output : "(none)");
+    free_output(output);
+
+    snprintf(args, sizeof(args), "gl %s", channel);
+    output = run_wevtutil(args, &code, &length);
+    ok(output && has_line(output, "  level: 3"), "gl does not show level 3: %s\n", output ? output : "(none)");
+    ok(output && has_line(output, "  keywords: 0x10"), "gl does not show keywords 0x10: %s\n", output ? output : "(none)");
+    free_output(output);
+
+    /* A level is a byte and keywords are a number */
+    snprintf(args, sizeof(args), "sl %s /l:300", channel);
+    check_exit(args, ERROR_INVALID_PARAMETER);
+    snprintf(args, sizeof(args), "sl %s /k:zz", channel);
+    check_exit(args, ERROR_INVALID_PARAMETER);
+
+    /* A classic log has neither */
+    check_exit("sl Application /l:3", ERROR_INVALID_PARAMETER);
+
+    snprintf(args, sizeof(args), "sl %s /l:0 /k:0", channel);
+    check_exit(args, 0);
+    snprintf(args, sizeof(args), "gl %s", channel);
+    output = run_wevtutil(args, &code, &length);
+    ok(output && !strstr(output, "level:") && !strstr(output, "keywords:"), "gl still shows level or keywords: %s\n",
+       output ? output : "(none)");
+    free_output(output);
+}
+
 START_TEST(wevtutil)
 {
     test_usage();
@@ -414,4 +535,6 @@ START_TEST(wevtutil)
     test_get_log();
     test_query_events();
     test_export();
+    test_set_config();
+    test_set_level_keywords();
 }

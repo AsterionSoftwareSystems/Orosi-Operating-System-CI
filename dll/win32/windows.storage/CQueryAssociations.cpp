@@ -349,6 +349,23 @@ HRESULT STDMETHODCALLTYPE CQueryAssociations::GetString(
             {
                 return hr;
             }
+            {
+                /* The application's own registration names it first, as on Windows: Applications\<exe>\FriendlyAppName */
+                WCHAR appKey[MAX_PATH + 32], friendly[MAX_PATH];
+                DWORD friendlySize = sizeof(friendly);
+                PCWSTR exeName = PathFindFileNameW(path);
+
+                if (SUCCEEDED(StringCchPrintfW(appKey, _countof(appKey), L"Applications\\%s", exeName)) &&
+                    RegGetValueW(HKEY_CLASSES_ROOT, appKey, L"FriendlyAppName", RRF_RT_REG_SZ, NULL, friendly,
+                                 &friendlySize) == ERROR_SUCCESS && friendly[0])
+                {
+                    WCHAR loaded[MAX_PATH];
+
+                    if (friendly[0] == L'@' && SUCCEEDED(SHLoadIndirectString(friendly, loaded, _countof(loaded), NULL)))
+                        return this->ReturnString(flags, pszOut, pcchOut, loaded, (DWORD)wcslen(loaded) + 1);
+                    return this->ReturnString(flags, pszOut, pcchOut, friendly, (DWORD)wcslen(friendly) + 1);
+                }
+            }
             retval = GetFileVersionInfoSizeW(path, &size);
             if (!retval)
             {

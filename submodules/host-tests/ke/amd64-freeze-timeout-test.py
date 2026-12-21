@@ -79,6 +79,8 @@ static LONG64 InterlockedIncrement64(volatile LONG64 *p) { return __sync_add_and
 static LONG64 InterlockedCompareExchange64(volatile LONG64 *p, LONG64 v, LONG64 old) { return __sync_val_compare_and_swap(p, old, v); }
 static BOOLEAN KiHasFreezeFailure(void) { return Failure; }
 static void KiSetFreezeFailure(void) { Failure = TRUE; }
+static int FailureReports;
+static void KiReportFreezeFailure(BOOLEAN StopKnown) { (void)StopKnown; FailureReports++; }
 static BOOLEAN KiIsBugCheckEntryOwner(PKPRCB p) { return p == &Cpus[0] ? CrashOwner : p == &Cpus[1] ? TargetCrashOwner : LaterCrashOwner; }
 static LARGE_INTEGER KeQueryPerformanceCounter(LARGE_INTEGER *freq) {
     LARGE_INTEGER result; freq->QuadPart = 1; result.QuadPart = Clock++;

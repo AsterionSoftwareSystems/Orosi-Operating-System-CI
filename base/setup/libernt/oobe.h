@@ -57,6 +57,9 @@ InstallOobeApp(
     _In_ POOBE_PROGRESS Progress);
 
 VOID
+RunSetupPackages(VOID);
+
+VOID
 OobeResultText(
     _In_ DWORD Result,
     _Out_writes_(cchMessage) PWSTR Message,

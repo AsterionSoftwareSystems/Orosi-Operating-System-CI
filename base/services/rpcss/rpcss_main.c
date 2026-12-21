@@ -509,7 +509,10 @@ HRESULT __cdecl irpcss_start_local_service(handle_t h, const GUID *clsid)
     static const REGSAM views[] = { 0, KEY_WOW64_32KEY };
     WCHAR service[257], *params = NULL;
     SC_HANDLE manager, handle;
+    SERVICE_STATUS status;
+    RPC_STATUS rpc_status;
     DWORD type, size, error = ERROR_SUCCESS, i;
+    BOOL running = FALSE;
     HKEY key = NULL;
 
     for (i = 0; i < ARRAY_SIZE(views) && !key; i++)
@@ -540,23 +543,44 @@ HRESULT __cdecl irpcss_start_local_service(handle_t h, const GUID *clsid)
 
     TRACE("starting service %s for %s\n", debugstr_w(service), debugstr_guid(clsid));
 
+    /* A service that is already running or starting needs nothing; rpcss may read its state */
     if ((manager = OpenSCManagerW(NULL, NULL, SC_MANAGER_CONNECT)))
     {
-        if ((handle = OpenServiceW(manager, service, SERVICE_START)))
+        if ((handle = OpenServiceW(manager, service, SERVICE_QUERY_STATUS)))
         {
-            if (!StartServiceW(handle, params ? 1 : 0, params ? (const WCHAR **)&params : NULL))
-                error = GetLastError();
+            running = QueryServiceStatus(handle, &status) && status.dwCurrentState != SERVICE_STOPPED;
             CloseServiceHandle(handle);
+        }
+        CloseServiceHandle(manager);
+    }
+
+    /* rpcss runs as NetworkService, which a service's default DACL does not let start it:
+     * start it with the rights of the client that activates the class */
+    if (!running && (rpc_status = RpcImpersonateClient(h)) != RPC_S_OK)
+    {
+        error = rpc_status;
+    }
+    else if (!running)
+    {
+        if ((manager = OpenSCManagerW(NULL, NULL, SC_MANAGER_CONNECT)))
+        {
+            if ((handle = OpenServiceW(manager, service, SERVICE_START)))
+            {
+                if (!StartServiceW(handle, params ? 1 : 0, params ? (const WCHAR **)&params : NULL))
+                    error = GetLastError();
+                CloseServiceHandle(handle);
+            }
+            else
+            {
+                error = GetLastError();
+            }
+            CloseServiceHandle(manager);
         }
         else
         {
             error = GetLastError();
         }
-        CloseServiceHandle(manager);
-    }
-    else
-    {
-        error = GetLastError();
+        RpcRevertToSelf();
     }
     free(params);
 

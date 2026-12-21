@@ -928,6 +928,7 @@ HandleLogon(
     ULONG SessionId = NtCurrentPeb()->SessionId;
 
     LogonStage("authenticated");
+    WlEventLogonReceived(SessionId);
 
     if (!SetTokenInformation(Session->UserToken, TokenSessionId, &SessionId, sizeof(SessionId)))
         ERR("WL: SetTokenInformation(TokenSessionId) failed (error %lu)\n", GetLastError());
@@ -997,6 +998,7 @@ HandleLogon(
         StartLocalUserPolicyRefresh(Session->hProfileInfo, Session->UserToken);
     }
     LogonStage("profile-loaded");
+    WlEventLogonFinished(SessionId);
 
     /* Cache the username and domain */
     Session->UserName = WlStrDup(Session->MprNotifyInfo.pszUserName);
@@ -1404,6 +1406,7 @@ HandleLogoff(
     NTSTATUS Status;
 
     LogonStage("logoff-start");
+    WlEventLogoff(NtCurrentPeb()->SessionId);
 
     /* "Signing out" stands on the host before any user process is closed (plan, commit 7).
      * From the user's desktop that desktop fades into it; from the Ctrl+Alt+Del list or a

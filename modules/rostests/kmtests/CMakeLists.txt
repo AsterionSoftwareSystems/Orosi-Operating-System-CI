@@ -7,7 +7,9 @@ include_directories(
 # subdirectories containing special-purpose drivers
 #
 add_subdirectory(example)
+add_subdirectory(atadump)
 add_subdirectory(fltmgr)
+add_subdirectory(fsrtl_sector_info)
 add_subdirectory(hidparse)
 add_subdirectory(kernel32)
 add_subdirectory(nsi)
@@ -207,6 +209,7 @@ list(APPEND KMTEST_DRV_SOURCE
     ntos_io/IoCancelKM.c
     ntos_io/IoCloseIrqlKM.c
     ntos_io/IoContainerId.c
+    ntos_io/IoContainerNotification.c
     ntos_io/IoCreateDeviceSecure.c
     ntos_io/IoDeleteDeviceName.c
     ntos_io/IoReadPartitionTable.c
@@ -679,6 +682,7 @@ list(APPEND KMTEST_SOURCE
     kmtest/testlist.c
 
     example/Example_user.c
+    fsrtl_sector_info/FsRtlSectorInfo_user.c
 
     fltmgr/fltmgr_io/fltmgr_io_user.c
     fltmgr/fltmgr_scan/fltmgr_scan_user.c
@@ -693,6 +697,7 @@ list(APPEND KMTEST_SOURCE
 
     hidparse/HidP_user.c
     nsi/nsi_store_user.c
+    atadump/atadump_user.c
     kernel32/FileAttributes_user.c
     kernel32/FindFile_user.c
     kernel32/PipeClientComputerName_user.c

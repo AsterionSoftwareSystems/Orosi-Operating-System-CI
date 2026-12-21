@@ -414,6 +414,8 @@ static LONG WINTRUST_DefaultVerify(HWND hwnd, GUID *actionID,
     {
         CloseHandle(data->pFile->hFile);
         data->pFile->hFile = INVALID_HANDLE_VALUE;
+        if (provData->pPDSip && provData->pPDSip->psSipSubjectInfo)
+            provData->pPDSip->psSipSubjectInfo->hFile = INVALID_HANDLE_VALUE;
         provData->fOpenedFile = FALSE;
     }
 #endif

@@ -299,7 +299,7 @@ private:
         NONCLIENTMETRICSW m{sizeof(m)};SystemParametersInfoW(SPI_GETNONCLIENTMETRICS,sizeof(m),&m,0);font=CreateFontIndirectW(&m.lfMessageFont);m.lfMessageFont.lfWeight=FW_BOLD;bold=CreateFontIndirectW(&m.lfMessageFont);
         SendMessageW(list,WM_SETFONT,WPARAM(font),TRUE);refresh();}
     void columns(){HWND hdr=ListView_GetHeader(list);while(Header_GetItemCount(hdr)>0)ListView_DeleteColumn(list,0);
-        const wchar_t* vol[]={L"Volume",L"Layout",L"Type",L"File System",L"Status",L"Capacity",L"Free Space",L"% Free"};int vw[]={130,60,55,75,120,85,85,55};
+        const wchar_t* vol[]={L"Volume",L"Layout",L"Type",L"File System",L"Status",L"Capacity",L"Free Space",L"% Free"};int vw[]={129,76,68,86,77,96,66,91}; // diskmgmt.msc on Windows 11 26100 at 96 DPI
         const wchar_t* dsk[]={L"Disk",L"Type",L"Capacity",L"Unallocated Space",L"Status",L"Device Type",L"Partition Style"};int dw[]={80,60,85,110,80,90,90};
         bool v=top==1;int n=v?8:7;for(int i=0;i<n;++i){LVCOLUMNW c{LVCF_TEXT|LVCF_WIDTH|LVCF_FMT};c.fmt=(v&&i>=5)||(!v&&(i==2||i==3))?LVCFMT_RIGHT:LVCFMT_LEFT;c.pszText=const_cast<LPWSTR>(v?vol[i]:dsk[i]);c.cx=px(v?vw[i]:dw[i]);ListView_InsertColumn(list,i,&c);}}
     void fillList(){ListView_DeleteAllItems(list);rows.clear();columns();int row=0;

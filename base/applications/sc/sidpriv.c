@@ -151,8 +151,6 @@ BOOL QueryPrivs(LPCTSTR ServiceName)
     _tprintf(_T("[SC] QueryServiceConfig2 SUCCESS\n\n"));
     _tprintf(_T("SERVICE_NAME: %s\n"), ServiceName);
     pszPriv = pInfo->pmszRequiredPrivileges;
-    if (pszPriv == NULL || *pszPriv == 0)
-        _tprintf(_T("        PRIVILEGES       : \n"));
     while (pszPriv != NULL && *pszPriv != 0)
     {
         _tprintf(bFirst ? _T("        PRIVILEGES       : %s\n") : _T("                         : %s\n"), pszPriv);

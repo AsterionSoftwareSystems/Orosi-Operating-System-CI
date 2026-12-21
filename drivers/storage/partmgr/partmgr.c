@@ -423,6 +423,41 @@ PartMgrDeferredClaimThread(
     for (round = 0; round < 240 && PartMgrBootVolumeUnresolved(); round++)
         KeDelayExecutionThread(KernelMode, FALSE, &interval);
 
+    /* Every disk learns whether it holds the boot volume before any deferred verdict is taken */
+    do
+    {
+        count = 0;
+        ExAcquireFastMutex(&PartMgrDiskListLock);
+        for (PLIST_ENTRY entry = PartMgrDiskList.Flink;
+             entry != &PartMgrDiskList && count < RTL_NUMBER_OF(pending);
+             entry = entry->Flink)
+        {
+            PFDO_EXTENSION disk = CONTAINING_RECORD(entry, FDO_EXTENSION, DiskListEntry);
+
+            if (disk->Started && !disk->Removed && !disk->SystemVolumeChecked)
+            {
+                disk->SystemVolumeChecked = TRUE;
+                ObReferenceObject(disk->DeviceObject);
+                pending[count++] = disk->DeviceObject;
+            }
+        }
+        ExReleaseFastMutex(&PartMgrDiskListLock);
+
+        for (i = 0; i < count; i++)
+        {
+            PFDO_EXTENSION disk = pending[i]->DeviceExtension;
+            BOOLEAN system;
+
+            PartMgrAcquireLayoutLock(disk);
+            system = PartMgrIsSystemDisk(disk);
+            ExAcquireFastMutex(&PartMgrDiskListLock);
+            disk->HoldsSystemVolume = system;
+            ExReleaseFastMutex(&PartMgrDiskListLock);
+            PartMgrReleaseLayoutLock(disk);
+            ObDereferenceObject(pending[i]);
+        }
+    } while (count == RTL_NUMBER_OF(pending));
+
     do
     {
         count = 0;
@@ -547,11 +582,19 @@ PartMgrIsSystemDisk(
     for (PSINGLE_LIST_ENTRY entry = FdoExtension->PartitionList.Next; entry; entry = entry->Next)
     {
         PPARTITION_EXTENSION partExt = CONTAINING_RECORD(entry, PARTITION_EXTENSION, ListEntry);
+        WCHAR arcBuffer[64];
+        UNICODE_STRING arcName;
 
         if (partExt->PagingPathCount || partExt->HibernationPathCount || partExt->DumpPathCount)
             return TRUE;
+        /* The kernel names the boot volume by its \Device\HarddiskN\PartitionM link, mountmgr by HarddiskVolumeN */
+        swprintf(arcBuffer, L"\\Device\\Harddisk%lu\\Partition%lu",
+                 FdoExtension->DiskData.DeviceNumber, partExt->OnDiskNumber);
+        RtlInitUnicodeString(&arcName, arcBuffer);
         if (PartMgrPathIsOnVolume(&systemRoot, &partExt->DeviceName) ||
-            PartMgrPathIsOnVolume(&systemPartition, &partExt->DeviceName))
+            PartMgrPathIsOnVolume(&systemRoot, &arcName) ||
+            PartMgrPathIsOnVolume(&systemPartition, &partExt->DeviceName) ||
+            PartMgrPathIsOnVolume(&systemPartition, &arcName))
         {
             return TRUE;
         }

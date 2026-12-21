@@ -415,6 +415,33 @@ SetUserEnvironment(PWSTR* Environment,
 }
 
 
+/* APPDATA and LOCALAPPDATA name the user's own folders, read from its hive and expanded with its USERPROFILE */
+static
+VOID
+SetUserFolderVariable(PWSTR* Environment,
+                      HKEY hKeyUser,
+                      LPCWSTR FolderName,
+                      LPWSTR VariableName)
+{
+    WCHAR szPath[MAX_PATH];
+    DWORD dwType;
+    DWORD dwSize = sizeof(szPath) - sizeof(WCHAR);
+
+    if (RegGetValueW(hKeyUser,
+                     L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\User Shell Folders",
+                     FolderName,
+                     RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ | RRF_NOEXPAND,
+                     &dwType,
+                     szPath,
+                     &dwSize) != ERROR_SUCCESS || szPath[0] == UNICODE_NULL)
+    {
+        return;
+    }
+    szPath[ARRAYSIZE(szPath) - 1] = UNICODE_NULL;
+    SetUserEnvironmentVariable(Environment, VariableName, szPath, dwType == REG_EXPAND_SZ);
+}
+
+
 static
 BOOL
 SetSystemEnvironment(PWSTR* Environment)
@@ -772,6 +799,9 @@ CreateEnvironmentBlock(OUT LPVOID *lpEnvironment,
         if (lpDomainName != NULL)
             LocalFree(lpDomainName);
     }
+
+    SetUserFolderVariable(Environment, hKeyUser, L"AppData", L"APPDATA");
+    SetUserFolderVariable(Environment, hKeyUser, L"Local AppData", L"LOCALAPPDATA");
 
     /* Set user environment variables */
     SetUserEnvironment(Environment,

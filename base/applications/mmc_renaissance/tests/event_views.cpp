@@ -69,6 +69,8 @@ int wmain(){
         Target filtered;filtered.query=eventFilterXPath(f);saveEventsAs(filtered,L"System",{},(dir/L"errors.evtx").wstring());
         auto inErrors=count((dir/L"errors.evtx").c_str(),L"*",EvtQueryFilePath,2);check(inErrors!=size_t(-1)&&inErrors!=size_t(-2),"Save Filtered Log keeps only the filtered events");
         auto overview=eventOverview(local);check(overview.find(L"Summary of Administrative Events")!=Text::npos&&overview.find(L"Log Summary")!=Text::npos&&overview.find(L"Forwarded Events")!=Text::npos&&overview.find(L"	Last 7 days")!=Text::npos,"Overview page: event counts and log summary");
+        bool cancelled=false;try{eventOverview(local,[]{return true;});}catch(const Failure& e){cancelled=e.code==ERROR_CANCELLED;}check(cancelled,"a cancelled Overview stops with ERROR_CANCELLED");
+        auto nav=navigation(*lookup(L"eventvwr"),local);bool deferred=false;for(auto& n:nav)if(n.title==L"Administrative Events")deferred=n.view==AdministrativeEventsPending;check(deferred,"the Event Viewer tree defers the Administrative Events channel scan");
     }catch(const Failure& e){std::wcout<<L"FAIL exception: "<<describe(e)<<std::endl;++failures;}
     std::cout<<(failures?"Event Viewer tests failed: ":"Event Viewer tests passed, failures ")<<failures<<std::endl;
     CoUninitialize();return failures?1:0;}

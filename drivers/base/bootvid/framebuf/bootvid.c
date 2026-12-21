@@ -8,6 +8,7 @@
 
 #include "precomp.h"
 #include <bootfont/bootfont.h>
+#include "../crashfont.h"
 
 #define NDEBUG
 #include <debug.h>
@@ -18,6 +19,7 @@
 /* GLOBALS ********************************************************************/
 
 #define TAG_BOOTVID_BACKBUFFER 'bdiV'
+#define TAG_BOOTVID_CRASHRES 'rCiV'
 
 #define BOOTVID_FALLBACK_FONT_SCALE 2
 #define BOOTVID_FALLBACK_CELL_WIDTH (BOOTCHAR_WIDTH * BOOTVID_FALLBACK_FONT_SCALE)
@@ -617,7 +619,109 @@ CompactFontPixelHeight(
                (ULONG)BOOT_FONT_MAX_PIXEL_HEIGHT);
 }
 
+/* Design units per CR_FACE_ID; must match the crash renderer's layout units. */
+static const USHORT CrFaceDesignUnits[CrFaceCount] =
+{
+    48, 21, 21, 15, 15, 28, 21, 18, 13
+};
+
+static VOID
+VidpBuildCrashResources(
+    _In_ ULONG ScreenWidth,
+    _In_ ULONG ScreenHeight)
+{
+    PCR_RESOURCES Block;
+    ULONG r, px;
+
+    if (VidQueryCrashResources() != NULL)
+        return;
+    if ((ScreenWidth == 0) || (ScreenHeight == 0))
+        return;
+
+    Block = ExAllocatePoolWithTag(NonPagedPool, sizeof(*Block), TAG_BOOTVID_CRASHRES);
+    if (Block == NULL)
+        return;
+    RtlZeroMemory(Block, sizeof(*Block));
+
+    Block->FontBuildWidth = ScreenWidth;
+    Block->FontBuildHeight = ScreenHeight;
+    VidBuildCp437Table(Block->Cp437Unicode);
+
+    for (r = 0; r < CrFaceCount; r++)
+    {
+        if ((r != CrFaceTitle) && (r != CrFaceBody) && (r != CrFaceBrand) &&
+            (r != CrFaceLabel) && (r != CrFaceFooter))
+            continue;
+
+        if ((ULONGLONG)ScreenWidth * 800 <= (ULONGLONG)ScreenHeight * 1280)
+            px = (ULONG)(((ULONGLONG)CrFaceDesignUnits[r] * ScreenWidth + 640) / 1280);
+        else
+            px = (ULONG)(((ULONGLONG)CrFaceDesignUnits[r] * ScreenHeight + 400) / 800);
+        px = min(max(px, (ULONG)BOOT_FONT_MIN_PIXEL_HEIGHT), (ULONG)BOOT_FONT_MAX_PIXEL_HEIGHT);
+
+        if (BootFontInitializeUi(&Block->Faces[r], px))
+            Block->FaceValid[r] = 1;
+    }
+
+    KeMemoryBarrier();
+    Block->Ready = CR_RESOURCES_READY;
+    KeMemoryBarrier();
+    VidpPublishCrashResources(Block);
+}
+
 /* PUBLIC FUNCTIONS **********************************************************/
+
+BOOLEAN
+NTAPI
+VidQueryCrashSurface(
+    _Out_ PVID_CRASH_SURFACE Surface)
+{
+    ULONG RedMask = VidpFrameBufferInfo.RedMask;
+    ULONG GreenMask = VidpFrameBufferInfo.GreenMask;
+    ULONG BlueMask = VidpFrameBufferInfo.BlueMask;
+
+    RtlZeroMemory(Surface, sizeof(*Surface));
+
+    if ((FrameBufferStart == 0) || (FrameBufferStart != PhysicalFrameBufferStart))
+        return FALSE;
+    if ((BytesPerPixel != 4) || (FrameBufferRotation != LoaderFramebufferRotationIdentity))
+        return FALSE;
+    if (RedMask && GreenMask && BlueMask &&
+        ((RedMask != 0x00FF0000) || (GreenMask != 0x0000FF00) || (BlueMask != 0x000000FF)))
+    {
+        return FALSE;
+    }
+    if ((ScreenWidth == 0) || (ScreenHeight == 0) ||
+        (ScreenWidth > FrameBufferWidth) || (ScreenHeight > FrameBufferHeight) ||
+        ((ULONGLONG)ScreenWidth * BytesPerPixel > BytesPerScanLine) ||
+        ((ULONGLONG)ScreenHeight * BytesPerScanLine > FrameBufferSize))
+    {
+        return FALSE;
+    }
+
+    Surface->Base = (PUCHAR)FrameBufferStart;
+    Surface->Stride = BytesPerScanLine;
+    Surface->Width = ScreenWidth;
+    Surface->Height = ScreenHeight;
+    Surface->Dpi = VidpDisplayDpi;
+    return TRUE;
+}
+
+VOID
+NTAPI
+VidFlushCrashSurface(
+    _In_opt_ PVOID Context,
+    _In_ ULONG Left,
+    _In_ ULONG Top,
+    _In_ ULONG Right,
+    _In_ ULONG Bottom)
+{
+    UNREFERENCED_PARAMETER(Context);
+
+    if ((Right > ScreenWidth) || (Bottom > ScreenHeight))
+        return;
+    FlushFrameRect(Left, Top, Right, Bottom);
+}
 
 BOOLEAN
 NTAPI
@@ -797,6 +901,8 @@ VidInitialize(
         DPRINT1("Could not initialize the compact boot console font\n");
         CompactCellHeight = BOOTCHAR_HEIGHT + 1;
     }
+
+    VidpBuildCrashResources(ScreenWidth, ScreenHeight);
 
     /*
      * Text scrolling must end on a character boundary, but that is a

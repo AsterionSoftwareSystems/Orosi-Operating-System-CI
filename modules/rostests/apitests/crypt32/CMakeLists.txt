@@ -15,6 +15,7 @@ list(APPEND SOURCE
     GeneralizedTime.c
     RevocationTimeout.c
     RootProgram.c
+    SignedContentParam.c
     testlist.c)
 
 add_executable(crypt32_apitest ${SOURCE})

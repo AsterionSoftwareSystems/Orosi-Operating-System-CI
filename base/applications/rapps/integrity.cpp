@@ -11,19 +11,14 @@
 #include "download.h"
 
 BOOL
-VerifyIntegDigest(LPCWSTR lpSHA1Hash, PSHA_CTX Context)
+VerifyIntegDigest(LPCWSTR lpHash, CDownloadHash *Context)
 {
-    ULONG sha[5];
-    WCHAR buf[(sizeof(sha) * 2) + 1];
-
-    A_SHAFinal(Context, sha);
-    for (UINT i = 0; i < sizeof(sha); i++)
-        _swprintf(buf + 2 * i, L"%02x", ((unsigned char *)sha)[i]);
-    return !_wcsicmp(buf, lpSHA1Hash);
+    return Context->Final(lpHash);
 }
 
+/* lpHash: SHA-256 (64 hex digits) or SHA-1 (40) of the whole file */
 BOOL
-VerifyInteg(LPCWSTR lpSHA1Hash, LPCWSTR lpFileName)
+VerifyInteg(LPCWSTR lpHash, LPCWSTR lpFileName)
 {
     BOOL ret = FALSE;
 
@@ -45,18 +40,13 @@ VerifyInteg(LPCWSTR lpSHA1Hash, LPCWSTR lpFileName)
         const unsigned char *file_map = static_cast<const unsigned char *>(MapViewOfFile(map, FILE_MAP_READ, 0, 0, 0));
         if (file_map)
         {
-            SHA_CTX ctx;
-            /* initialize the SHA-1 context */
-            A_SHAInit(&ctx);
-
-            /* feed the data to the cookie monster */
-            A_SHAUpdate(&ctx, file_map, size.LowPart);
-
-            /* cool, we don't need this anymore */
+            CDownloadHash ctx;
+            if (ctx.Init(lpHash))
+            {
+                ctx.Update(file_map, size.LowPart);
+                ret = ctx.Final(lpHash);
+            }
             UnmapViewOfFile(file_map);
-
-            /* does the resulting SHA1 match with the provided one? */
-            ret = VerifyIntegDigest(lpSHA1Hash, &ctx);
         }
         CloseHandle(map);
     }

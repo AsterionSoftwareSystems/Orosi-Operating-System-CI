@@ -72,6 +72,9 @@ enum FileRecordNumbers
  */
 #define NTFS_FIRST_USER_FILE_RECORD 24
 
+/* Windows strides the update sequence of FILE and INDX records by 512 on every sector size (4Kn too). */
+#define NTFS_USA_STRIDE 512
+
 /* File record flags */
 #define FR_IN_USE        0x01
 #define FR_IS_DIRECTORY  0x02

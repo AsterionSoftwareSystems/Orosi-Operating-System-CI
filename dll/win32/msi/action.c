@@ -5646,6 +5646,11 @@ static UINT ACTION_ExecuteAction(MSIPACKAGE *package)
 
         /* Perform the installation. Always use the ExecuteSequence. */
         package->InWhatSequence |= SEQUENCE_EXEC;
+#ifdef __REACTOS__
+        if (!wcscmp(action, L"INSTALL") && msi_execute_needs_elevation(package))
+            rc = msi_execute_elevated(package);
+        else
+#endif
         rc = ACTION_ProcessExecSequence(package, exec_sequence);
 
         /* Send return value and INSTALLEND. */

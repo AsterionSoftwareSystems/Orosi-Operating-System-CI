@@ -161,8 +161,8 @@ ConvertMBR(
         return EXIT_CMD_ARG;
     }
 
-    if ((CurrentDisk->PartitionStyle == PARTITION_STYLE_MBR) ||
-        (CurrentDisk->PartitionStyle == PARTITION_STYLE_RAW))
+    /* A RAW (never initialized) disk is converted like on Windows; only an MBR disk is "already MBR" */
+    if (CurrentDisk->PartitionStyle == PARTITION_STYLE_MBR)
     {
         ConResPuts(StdOut, IDS_CONVERT_MBR_ALREADY);
         return EXIT_CMD_ARG;

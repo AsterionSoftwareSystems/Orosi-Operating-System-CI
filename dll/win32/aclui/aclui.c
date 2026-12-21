@@ -554,6 +554,13 @@ ReloadPrincipalsList(IN PSECURITY_PAGE sp)
                                         DACL_SECURITY_INFORMATION | OWNER_SECURITY_INFORMATION,
                                         &SecurityDescriptor,
                                         FALSE);
+    if (hRet == E_ACCESSDENIED)
+    {
+        /* no READ_CONTROL: the page says so and Advanced still offers the owner change */
+        sp->DaclKind = DACL_KIND_DENIED;
+        SetOwnerText(sp, NULL);
+        return;
+    }
     if (SUCCEEDED(hRet) && SecurityDescriptor != NULL)
     {
         SECURITY_DESCRIPTOR_CONTROL Control = 0;
@@ -859,14 +866,91 @@ FitPermissionsForLabel(IN PSECURITY_PAGE sp)
     InvalidateRect(sp->hPermissionsForLabel, NULL, TRUE);
 }
 
+/* during WM_INITDIALOG the page itself is not visible yet */
+static BOOL
+HasVisibleStyle(IN HWND hWnd)
+{
+    return (GetWindowLongPtrW(hWnd, GWL_STYLE) & WS_VISIBLE) != 0;
+}
+
+/* Without Read permission Windows replaces the names and permissions with an
+   information line that sends the user to Advanced */
+static VOID
+UpdateReadDeniedView(IN PSECURITY_PAGE sp)
+{
+    HWND NamesLabel = GetWindow(sp->hWndPrincipalsList, GW_HWNDPREV);
+    HWND Hide[] = { NamesLabel, sp->hWndPrincipalsList, sp->hBtnAdd, sp->hBtnRemove,
+                    GetDlgItem(sp->hWnd, IDC_LABEL_EDIT), sp->hPermissionsForLabel,
+                    GetDlgItem(sp->hWnd, IDC_LABEL_ALLOW), GetDlgItem(sp->hWnd, IDC_LABEL_DENY),
+                    sp->hAceCheckList };
+    BOOL Denied = (sp->DaclKind == DACL_KIND_DENIED);
+    UINT i;
+
+    if (Denied && sp->hDeniedText == NULL && NamesLabel != NULL)
+    {
+        HFONT Font = (HFONT)SendMessage(sp->hWnd, WM_GETFONT, 0, 0);
+        WCHAR Text[256];
+        RECT rcTop, rcBottom;
+        INT cxIcon = GetSystemMetrics(SM_CXSMICON), cyIcon = GetSystemMetrics(SM_CYSMICON);
+
+        if (!LoadStringW(hDllInstance, IDS_READ_DENIED_PAGE, Text, ARRAYSIZE(Text)))
+            Text[0] = L'\0';
+        GetWindowRect(NamesLabel, &rcTop);
+        GetWindowRect(sp->hAceCheckList, &rcBottom);
+        MapWindowPoints(HWND_DESKTOP, sp->hWnd, (LPPOINT)&rcTop, 2);
+        MapWindowPoints(HWND_DESKTOP, sp->hWnd, (LPPOINT)&rcBottom, 2);
+
+        sp->hDeniedIcon = CreateWindowExW(0, WC_STATICW, NULL, WS_CHILD | SS_ICON | SS_REALSIZEIMAGE,
+                                          rcTop.left, rcTop.top, cxIcon, cyIcon,
+                                          sp->hWnd, NULL, hDllInstance, NULL);
+        if (sp->hDeniedIcon != NULL)
+        {
+            HICON Icon = (HICON)LoadImageW(NULL, (LPCWSTR)IDI_INFORMATION, IMAGE_ICON,
+                                           cxIcon, cyIcon, LR_SHARED);
+            SendMessage(sp->hDeniedIcon, STM_SETICON, (WPARAM)Icon, 0);
+        }
+        sp->hDeniedText = CreateWindowExW(0, WC_STATICW, Text, WS_CHILD | SS_LEFT | SS_NOPREFIX,
+                                          rcTop.left + cxIcon + 6, rcTop.top,
+                                          rcBottom.right - rcTop.left - cxIcon - 6,
+                                          rcBottom.bottom - rcTop.top,
+                                          sp->hWnd, NULL, hDllInstance, NULL);
+        if (sp->hDeniedText != NULL && Font != NULL)
+            SendMessage(sp->hDeniedText, WM_SETFONT, (WPARAM)Font, FALSE);
+    }
+    if (sp->hDeniedText == NULL || Denied == HasVisibleStyle(sp->hDeniedText))
+        return;
+
+    /* only what was showing comes back: read-only pages keep Add hidden */
+    for (i = 0; i < ARRAYSIZE(Hide); i++)
+    {
+        if (Hide[i] == NULL)
+            continue;
+        if (Denied && HasVisibleStyle(Hide[i]))
+        {
+            sp->DeniedHidden |= 1u << i;
+            ShowWindow(Hide[i], SW_HIDE);
+        }
+        else if (!Denied && (sp->DeniedHidden & (1u << i)))
+        {
+            ShowWindow(Hide[i], SW_SHOW);
+        }
+    }
+    if (!Denied)
+        sp->DeniedHidden = 0;
+    ShowWindow(sp->hDeniedIcon, Denied ? SW_SHOW : SW_HIDE);
+    ShowWindow(sp->hDeniedText, Denied ? SW_SHOW : SW_HIDE);
+}
+
 static VOID
 UpdateControlStates(IN PSECURITY_PAGE sp)
 {
     PPRINCIPAL_LISTITEM Selected = (PPRINCIPAL_LISTITEM)ListViewGetSelectedItemData(sp->hWndPrincipalsList);
 
+    UpdateReadDeniedView(sp);
+
     /* on a page with Advanced this is the Edit... button, always there */
     EnableWindow(sp->hBtnRemove,
-                 sp->ReadOnly || Selected != NULL);
+                 sp->DaclKind != DACL_KIND_DENIED && (sp->ReadOnly || Selected != NULL));
     EnableWindow(sp->hAceCheckList,
                  Selected != NULL && !sp->ReadOnly);
 
@@ -2136,9 +2220,10 @@ SecurityPageProc(IN HWND hwndDlg,
                             NMLVEMPTYMARKUP *Markup = (NMLVEMPTYMARKUP *)lParam;
 
                             /* Windows says why there are no names instead of leaving the list blank */
-                            if (sp->DaclKind != DACL_KIND_ACES &&
+                            if (sp->DaclKind != DACL_KIND_ACES && sp->DaclKind != DACL_KIND_DENIED &&
                                 LoadStringW(hDllInstance,
-                                            (sp->DaclKind == DACL_KIND_NULL) ? IDS_DACL_NULL : IDS_DACL_EMPTY,
+                                            (sp->DaclKind == DACL_KIND_NULL) ? IDS_DACL_NULL :
+                                            IDS_DACL_EMPTY,
                                             Markup->szMarkup,
                                             _countof(Markup->szMarkup)))
                             {

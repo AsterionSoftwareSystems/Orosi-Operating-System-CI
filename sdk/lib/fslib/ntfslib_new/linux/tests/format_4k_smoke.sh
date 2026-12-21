@@ -44,6 +44,49 @@ fi
 "$driver" --format "$workdir/512.ntfs" 131072 0 8 DEFAULT
 test "$(od -An -tu2 -j11 -N2 "$workdir/512.ntfs" | tr -d ' ')" -eq 512
 
+# Records 12-15 are in use; 16-23 are free records whose $MFT bitmap bits stay set, as Windows formats them
+for volume in "$image" "$workdir/512.ntfs"; do
+python3 -I - "$volume" <<'EOF'
+import mmap, struct, sys
+f = open(sys.argv[1], 'rb')
+d = mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ)
+bps, spc = struct.unpack_from('<HB', d, 11)
+cs = bps * spc
+mft = struct.unpack_from('<Q', d, 0x30)[0] * cs
+cpr = struct.unpack_from('<b', d, 0x40)[0]
+rs = cpr * cs if cpr > 0 else 1 << -cpr
+def record(n):
+    r = bytearray(d[mft + n * rs:mft + (n + 1) * rs])
+    uo, uc = struct.unpack_from('<HH', r, 4)
+    for i in range(1, uc):
+        r[i * 512 - 2:i * 512] = r[uo + 2 * i:uo + 2 * i + 2]
+    return r
+r0 = record(0)
+off = struct.unpack_from('<H', r0, 0x14)[0]
+bitmap = None
+while struct.unpack_from('<I', r0, off)[0] != 0xFFFFFFFF:
+    kind, length = struct.unpack_from('<II', r0, off)
+    if kind == 0xB0:
+        a = r0[off:off + length]
+        if a[8]:
+            run = a[struct.unpack_from('<H', a, 0x20)[0]:]
+            ls, os_ = run[0] & 15, run[0] >> 4
+            lcn = int.from_bytes(run[1 + ls:1 + ls + os_], 'little', signed=True)
+            bitmap = d[lcn * cs:lcn * cs + 8]
+        else:
+            vo = struct.unpack_from('<H', a, 0x14)[0]
+            bitmap = bytes(a[vo:vo + 8])
+    off += length
+assert bitmap is not None
+for n in range(12, 24):
+    r = record(n)
+    assert r[:4] == b'FILE', n
+    in_use = struct.unpack_from('<H', r, 0x16)[0] & 1
+    assert in_use == (1 if n < 16 else 0), (n, in_use)
+    assert bitmap[n // 8] >> (n % 8) & 1, n
+EOF
+done
+
 if [ -n "$ntfsfix" ]; then
     "$ntfsfix" -n "$image" >/dev/null
     "$ntfsfix" -n "$workdir/512.ntfs" >/dev/null

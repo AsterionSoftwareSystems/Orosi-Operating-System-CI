@@ -9,6 +9,7 @@
 
 #include <lm.h>
 #include <sddl.h>
+#include <winuser.h>
 
 #define TEST_USER     L"LntWithLogonTest"
 #define TEST_PASSWORD L"Lnt!WithLogon#2026q"
@@ -107,6 +108,88 @@ RunProfileChild(
     return Result;
 }
 
+/* Stages of the bootstrapper chain: each one leaves a file in a directory every user may write */
+#define BOOT_STAGES 4
+
+static
+VOID
+StageFile(
+    _In_ PCWSTR Directory,
+    _In_ ULONG Stage,
+    _Out_writes_(MAX_PATH) PWSTR Path)
+{
+    StringCchPrintfW(Path, MAX_PATH, L"%ls\\stage%lu", Directory, Stage);
+}
+
+static
+VOID
+SignalStage(
+    _In_ PCWSTR Directory,
+    _In_ ULONG Stage)
+{
+    WCHAR Path[MAX_PATH];
+    HANDLE hFile;
+
+    StageFile(Directory, Stage, Path);
+    hFile = CreateFileW(Path, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (hFile != INVALID_HANDLE_VALUE)
+        CloseHandle(hFile);
+}
+
+static
+BOOL
+StartRole(
+    _In_ PCWSTR Role,
+    _In_ PCWSTR Directory)
+{
+    STARTUPINFOW StartupInfo = {sizeof(StartupInfo)};
+    PROCESS_INFORMATION ProcessInfo;
+    WCHAR CommandLine[2 * MAX_PATH + 64], Exe[MAX_PATH];
+
+    GetModuleFileNameW(NULL, Exe, ARRAYSIZE(Exe));
+    StringCchPrintfW(CommandLine, ARRAYSIZE(CommandLine), L"\"%ls\" CreateProcessWithLogon %ls \"%ls\"", Exe, Role, Directory);
+    if (!CreateProcessW(NULL, CommandLine, NULL, NULL, FALSE, CREATE_NO_WINDOW, NULL, NULL, &StartupInfo, &ProcessInfo))
+        return FALSE;
+    CloseHandle(ProcessInfo.hThread);
+    CloseHandle(ProcessInfo.hProcess);
+    return TRUE;
+}
+
+/* A setup bootstrapper: starts the next process and exits at once. The middle process waits until the
+   bootstrapper is gone, then starts the late one, which connects to the desktop only after that */
+static
+DWORD
+RunBootChild(
+    _In_ PCSTR Role,
+    _In_ PCSTR DirectoryA)
+{
+    WCHAR Directory[MAX_PATH];
+    HWND hWnd;
+
+    StringCchPrintfW(Directory, ARRAYSIZE(Directory), L"%hs", DirectoryA);
+    if (!strcmp(Role, "boot"))
+    {
+        SignalStage(Directory, 0);
+        return StartRole(L"mid", Directory) ? 0 : 1;
+    }
+    if (!strcmp(Role, "mid"))
+    {
+        Sleep(3000);
+        if (!StartRole(L"late", Directory))
+            return 1;
+        SignalStage(Directory, 1);
+        return 0;
+    }
+    SignalStage(Directory, 2);
+    hWnd = CreateWindowExW(0, L"STATIC", L"late", WS_POPUP, 0, 0, 10, 10, NULL, NULL, NULL, NULL);
+    if (hWnd)
+    {
+        SignalStage(Directory, 3);
+        DestroyWindow(hWnd);
+    }
+    return 0;
+}
+
 static
 BOOL
 StartAs(
@@ -160,6 +243,9 @@ START_TEST(CreateProcessWithLogon)
         ExitProcess(RunChild(argv[3]));
     if (winetest_get_mainargs(&argv) >= 4 && !strcmp(argv[2], "profile"))
         ExitProcess(RunProfileChild(argv[3]));
+    if (winetest_get_mainargs(&argv) >= 4 &&
+        (!strcmp(argv[2], "boot") || !strcmp(argv[2], "mid") || !strcmp(argv[2], "late")))
+        ExitProcess(RunBootChild(argv[2], argv[3]));
 
     UserInfo.usri1_name = TEST_USER;
     UserInfo.usri1_password = TEST_PASSWORD;
@@ -204,6 +290,65 @@ START_TEST(CreateProcessWithLogon)
         ok(!(ExitCode & CHILD_NO_PROFILE_DIR), "USERPROFILE of the child is not an existing directory of %ls (child code 0x%lx)\n", TEST_USER, ExitCode);
         ok(!(ExitCode & CHILD_NO_HIVE), "the user's hive is not loaded under its SID (child code 0x%lx)\n", ExitCode);
         ok(!(ExitCode & CHILD_HKCU_NOT_USER), "HKCU of the child is not the user's hive (child code 0x%lx)\n", ExitCode);
+    }
+
+    /* The new logon keeps the window station and desktop while any of its processes runs, not only the first */
+    {
+        static const PCSTR StageText[BOOT_STAGES] =
+        {
+            "the bootstrapper did not run",
+            "the bootstrapper's child did not start the late process",
+            "the process started after the bootstrapper exited did not run",
+            "a process started after the bootstrapper exited could not create a window",
+        };
+        STARTUPINFOW StartupInfo = {sizeof(StartupInfo)};
+        PROCESS_INFORMATION ProcessInfo;
+        SECURITY_ATTRIBUTES Attributes = {sizeof(Attributes), NULL, FALSE};
+        WCHAR CommandLine[2 * MAX_PATH + 64], Exe[MAX_PATH], Directory[MAX_PATH], Path[MAX_PATH];
+        ULONG i, Wait;
+
+        GetTempPathW(ARRAYSIZE(Directory), Directory);
+        StringCchCatW(Directory, ARRAYSIZE(Directory), L"LntWithLogonStages");
+        for (i = 0; i < BOOT_STAGES; i++)
+        {
+            StageFile(Directory, i, Path);
+            DeleteFileW(Path);
+        }
+        Result = ConvertStringSecurityDescriptorToSecurityDescriptorW(L"D:P(A;OICI;FA;;;WD)", SDDL_REVISION_1,
+                                                                      &Attributes.lpSecurityDescriptor, NULL) &&
+                 (CreateDirectoryW(Directory, &Attributes) || GetLastError() == ERROR_ALREADY_EXISTS);
+        if (Attributes.lpSecurityDescriptor)
+            LocalFree(Attributes.lpSecurityDescriptor);
+        ok(Result, "Creating %ls failed %lu\n", Directory, GetLastError());
+        if (Result)
+        {
+            GetModuleFileNameW(NULL, Exe, ARRAYSIZE(Exe));
+            StringCchPrintfW(CommandLine, ARRAYSIZE(CommandLine), L"\"%ls\" CreateProcessWithLogon boot \"%ls\"", Exe, Directory);
+            Result = CreateProcessWithLogonW(TEST_USER, L".", TEST_PASSWORD, 0, NULL, CommandLine, CREATE_NO_WINDOW,
+                                             NULL, NULL, &StartupInfo, &ProcessInfo);
+            ok(Result, "CreateProcessWithLogonW(bootstrapper) failed %lu\n", GetLastError());
+        }
+        if (Result)
+        {
+            CloseHandle(ProcessInfo.hThread);
+            CloseHandle(ProcessInfo.hProcess);
+            /* The first stage that never comes is the failure */
+            for (i = 0; i < BOOT_STAGES; i++)
+            {
+                StageFile(Directory, i, Path);
+                for (Wait = 0; Wait < 300 && GetFileAttributesW(Path) == INVALID_FILE_ATTRIBUTES; Wait++)
+                    Sleep(100);
+                if (GetFileAttributesW(Path) == INVALID_FILE_ATTRIBUTES)
+                    break;
+            }
+            ok(i == BOOT_STAGES, "%s\n", i < BOOT_STAGES ? StageText[i] : "");
+        }
+        for (i = 0; i < BOOT_STAGES; i++)
+        {
+            StageFile(Directory, i, Path);
+            DeleteFileW(Path);
+        }
+        RemoveDirectoryW(Directory);
     }
 
     Result = StartAs(TEST_USER, L"not the password", 0, UserSid, &ExitCode);

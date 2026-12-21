@@ -20,7 +20,11 @@
 #include <strsafe.h>
 #include <sddl.h>
 
+#undef WIN32_NO_STATUS
+#include <ntstatus.h>
+
 #define NTOS_MODE_USER
+#include <ndk/exfuncs.h>
 #include <ndk/obfuncs.h>
 #include <ndk/rtlfuncs.h>
 
@@ -174,6 +178,7 @@ typedef struct _DESKTOP_GRANT_WAIT
     HANDLE hProcess;
     HANDLE hWait;
     LONG Owners;
+    BOOL HandedOver;
 } DESKTOP_GRANT_WAIT, *PDESKTOP_GRANT_WAIT;
 
 static LIST_ENTRY DesktopGrantList = { &DesktopGrantList, &DesktopGrantList };
@@ -639,11 +644,99 @@ FinishDesktopGrantWait(
     if (InterlockedDecrement(&Wait->Owners) != 0)
         return;
     UnregisterWait(Wait->hWait);
-    ReleaseDesktopGrant(Wait->Grant);
+    if (!Wait->HandedOver)
+        ReleaseDesktopGrant(Wait->Grant);
     CloseHandle(Wait->hProcess);
     HeapFree(GetProcessHeap(), 0, Wait);
 }
 
+/* TRUE when the token carries Sid as its logon SID */
+static
+BOOL
+TokenHasLogonSid(
+    _In_ HANDLE hToken,
+    _In_ PSID Sid)
+{
+    PTOKEN_GROUPS Groups;
+    DWORD Length = 0, i;
+    BOOL bFound = FALSE;
+
+    GetTokenInformation(hToken, TokenGroups, NULL, 0, &Length);
+    if (Length == 0 || (Groups = HeapAlloc(GetProcessHeap(), 0, Length)) == NULL)
+        return FALSE;
+    if (GetTokenInformation(hToken, TokenGroups, Groups, Length, &Length))
+    {
+        for (i = 0; i < Groups->GroupCount && !bFound; i++)
+        {
+            bFound = (Groups->Groups[i].Attributes & SE_GROUP_LOGON_ID) == SE_GROUP_LOGON_ID &&
+                     EqualSid(Groups->Groups[i].Sid, Sid);
+        }
+    }
+    HeapFree(GetProcessHeap(), 0, Groups);
+    return bFound;
+}
+
+/* A running process of the session that still uses the granted logon SID, or NULL */
+static
+HANDLE
+FindGrantUser(
+    _In_ PDESKTOP_GRANT Grant)
+{
+    PSYSTEM_PROCESS_INFORMATION Info;
+    PVOID Buffer = NULL;
+    ULONG Size = 0x10000, Offset = 0;
+    NTSTATUS Status;
+    HANDLE hFound = NULL;
+
+    for (;;)
+    {
+        Buffer = HeapAlloc(GetProcessHeap(), 0, Size);
+        if (Buffer == NULL)
+            return NULL;
+        Status = NtQuerySystemInformation(SystemProcessInformation, Buffer, Size, NULL);
+        if (Status != STATUS_INFO_LENGTH_MISMATCH)
+            break;
+        HeapFree(GetProcessHeap(), 0, Buffer);
+        Size *= 2;
+    }
+    if (!NT_SUCCESS(Status))
+    {
+        HeapFree(GetProcessHeap(), 0, Buffer);
+        return NULL;
+    }
+
+    do
+    {
+        HANDLE hProcess, hToken;
+
+        Info = (PSYSTEM_PROCESS_INFORMATION)((PBYTE)Buffer + Offset);
+        Offset += Info->NextEntryOffset;
+        if (Info->SessionId != Grant->SessionId || Info->UniqueProcessId == NULL ||
+            HandleToUlong(Info->UniqueProcessId) == GetCurrentProcessId())
+        {
+            continue;
+        }
+        hProcess = OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE,
+                               HandleToUlong(Info->UniqueProcessId));
+        if (hProcess == NULL)
+            continue;
+        if (WaitForSingleObject(hProcess, 0) == WAIT_TIMEOUT &&
+            OpenProcessToken(hProcess, TOKEN_QUERY, &hToken))
+        {
+            if (TokenHasLogonSid(hToken, Grant->Sid))
+                hFound = hProcess;
+            CloseHandle(hToken);
+        }
+        if (hFound == NULL)
+            CloseHandle(hProcess);
+    } while (hFound == NULL && Info->NextEntryOffset != 0);
+
+    HeapFree(GetProcessHeap(), 0, Buffer);
+    return hFound;
+}
+
+/* The new logon keeps its access while any of its processes runs: a setup bootstrapper exits once it
+   has started the real installer, which then still needs the desktop */
 static
 VOID
 CALLBACK
@@ -651,8 +744,17 @@ DesktopGrantProcessExited(
     _In_ PVOID Context,
     _In_ BOOLEAN TimedOut)
 {
+    PDESKTOP_GRANT_WAIT Wait = Context;
+    HANDLE hNext;
+
     UNREFERENCED_PARAMETER(TimedOut);
-    FinishDesktopGrantWait(Context);
+    hNext = FindGrantUser(Wait->Grant);
+    if (hNext)
+    {
+        Wait->HandedOver = WatchDesktopGrant(Wait->Grant, hNext);
+        CloseHandle(hNext);
+    }
+    FinishDesktopGrantWait(Wait);
 }
 
 /* Keeps Grant until hProcess exits; FALSE leaves Grant with the caller */

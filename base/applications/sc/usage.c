@@ -41,6 +41,10 @@ VOID MainUsage(VOID)
     _T("\t  qdescription   : Queries the description for a service.\n")
     _T("\t  qfailure       : Queries the actions taken by a service upon failure.\n")
     _T("\t  qfailureflag   : Queries the failure actions flag of a service.\n")
+    _T("\t  sidtype        : Modifies the service SID type of a service.\n")
+    _T("\t  qsidtype       : Queries the service SID type of a service.\n")
+    _T("\t  privs          : Modifies the required privileges of a service.\n")
+    _T("\t  qprivs         : Queries the required privileges of a service.\n")
     _T("\t  triggerinfo    : Configures the trigger parameters of a service.\n")
     _T("\t  qtriggerinfo   : Queries the trigger parameters of a service.\n")
     _T("\t  delete         : Deletes a service (from the registry).\n")
@@ -220,6 +224,42 @@ VOID QueryFailureUsage(VOID)
              _T("        Retrieves the actions performed on service failure.\n")
              _T("USAGE:\n")
              _T("        sc <server> qfailure [service name] <bufferSize>\n"));
+}
+
+VOID QuerySidTypeUsage(VOID)
+{
+    _tprintf(_T("DESCRIPTION:\n")
+             _T("        Queries the service SID type of a service.\n")
+             _T("USAGE:\n")
+             _T("        sc <server> qsidtype [service name]\n"));
+}
+
+VOID SetSidTypeUsage(VOID)
+{
+    _tprintf(_T("DESCRIPTION:\n")
+             _T("        Changes the service SID type of a service.\n")
+             _T("USAGE:\n")
+             _T("        sc <server> sidtype [service name] [type]\n")
+             _T("OPTIONS:\n")
+             _T("        type= <none|unrestricted|restricted>\n"));
+}
+
+VOID QueryPrivsUsage(VOID)
+{
+    _tprintf(_T("DESCRIPTION:\n")
+             _T("        Queries the required privileges of a service.\n")
+             _T("USAGE:\n")
+             _T("        sc <server> qprivs [service name]\n"));
+}
+
+VOID SetPrivsUsage(VOID)
+{
+    _tprintf(_T("DESCRIPTION:\n")
+             _T("        Changes the required privileges of a service.\n")
+             _T("USAGE:\n")
+             _T("        sc <server> privs [service name] [privileges]\n")
+             _T("OPTIONS:\n")
+             _T("        privileges= <Privilege1/Privilege2/...>\n"));
 }
 
 VOID QueryTriggerInfoUsage(VOID)

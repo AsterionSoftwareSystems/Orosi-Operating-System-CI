@@ -60,10 +60,9 @@ typedef struct _FDO_EXTENSION
     BOOLEAN IsSuperFloppy;
     volatile LONG VerifyGeneration;
 
-    // Membership in PartMgrDiskList and the identity compared for signature
-    // collisions; both guarded by PartMgrDiskListLock
-    LIST_ENTRY DiskListEntry;
+    LIST_ENTRY DiskListEntry; // in PartMgrDiskList; this, Started, StartSequence and Identity under PartMgrDiskListLock
     BOOLEAN Started;
+    ULONG StartSequence; // start order, decides which of two disks with the same identity stays online
     struct {
         BOOLEAN Valid;
         PARTITION_STYLE Style;
@@ -152,6 +151,9 @@ typedef struct _PARTITION_EXTENSION
     UNICODE_STRING PartitionInterfaceName;
     UNICODE_STRING VolumeInterfaceName;
     UNICODE_STRING DeviceName;
+    volatile LONG PagingPathCount; // IRP_MN_DEVICE_USAGE_NOTIFICATION paths through this partition
+    volatile LONG HibernationPathCount;
+    volatile LONG DumpPathCount;
     PIRP UniqueIdChangeIrp;
     KSPIN_LOCK HoldLock;
     PIRP HoldIrp;
@@ -179,6 +181,16 @@ PartMgrUpdateDiskIdentity(
 CODE_SEG("PAGE")
 BOOLEAN
 PartMgrDiskIdentityCollides(
+    _In_ PFDO_EXTENSION FdoExtension);
+
+CODE_SEG("PAGE")
+BOOLEAN
+PartMgrClaimDiskIdentity(
+    _In_ PFDO_EXTENSION FdoExtension);
+
+CODE_SEG("PAGE")
+BOOLEAN
+PartMgrIsSystemDisk(
     _In_ PFDO_EXTENSION FdoExtension);
 
 CODE_SEG("PAGE")

@@ -148,6 +148,7 @@
 
 #define IDS_ONLINE_DISK_SUCCESS        4420
 #define IDS_OFFLINE_DISK_SUCCESS       4421
+#define IDS_OFFLINE_BOOT_DISK          4422
 
 #define IDS_SETID_FAIL                 4450
 #define IDS_SETID_SUCCESS              4451

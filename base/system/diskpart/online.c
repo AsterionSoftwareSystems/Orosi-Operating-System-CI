@@ -37,5 +37,6 @@ online_main(
         return ReportNtError(Status);
 
     ConResPuts(StdOut, IDS_ONLINE_DISK_SUCCESS);
+    RescanKeepingDisk(CurrentDisk->DiskNumber);
     return EXIT_SUCCESS;
 }

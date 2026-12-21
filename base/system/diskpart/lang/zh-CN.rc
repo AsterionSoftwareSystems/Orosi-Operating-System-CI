@@ -394,4 +394,5 @@ STRINGTABLE
 BEGIN
     IDS_ONLINE_DISK_SUCCESS "\nDiskPart successfully onlined the selected disk.\n"
     IDS_OFFLINE_DISK_SUCCESS "\nDiskPart successfully offlined the selected disk.\n"
+    IDS_OFFLINE_BOOT_DISK "\nVirtual Disk Service error:\nDisk attributes may not be changed on the boot disk.\n\n"
 END

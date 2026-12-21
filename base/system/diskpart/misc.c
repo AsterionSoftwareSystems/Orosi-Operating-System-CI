@@ -406,6 +406,31 @@ QueryDiskOffline(
     return Status;
 }
 
+/* Rebuilds the disk and volume lists after a disk changed state and re-selects the disk by number */
+VOID
+RescanKeepingDisk(
+    _In_ ULONG DiskNumber)
+{
+    PLIST_ENTRY Entry;
+
+    DestroyVolumeList();
+    DestroyPartitionList();
+    CreatePartitionList();
+    CreateVolumeList();
+    CurrentDisk = NULL;
+    CurrentPartition = NULL;
+    CurrentVolume = NULL;
+    for (Entry = DiskListHead.Flink; Entry != &DiskListHead; Entry = Entry->Flink)
+    {
+        PDISKENTRY DiskEntry = CONTAINING_RECORD(Entry, DISKENTRY, ListEntry);
+        if (DiskEntry->DiskNumber == DiskNumber)
+        {
+            CurrentDisk = DiskEntry;
+            break;
+        }
+    }
+}
+
 /* Persisted like Disk Management does it; partmgr re-signs a colliding disk before it comes online */
 NTSTATUS
 SetDiskOffline(

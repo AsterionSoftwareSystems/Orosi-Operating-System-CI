@@ -32,10 +32,23 @@ offline_main(
         return EXIT_CMD_ARG;
     }
 
+    /* Win11 (VDS) refuses the boot disk; partmgr also refuses a disk with the paging, hibernation or dump volume */
+    if (IsSystemOrBootDisk(CurrentDisk))
+    {
+        ConResPuts(StdOut, IDS_OFFLINE_BOOT_DISK);
+        return EXIT_SERVICE;
+    }
+
     Status = SetDiskOffline(CurrentDisk->DiskNumber, TRUE);
+    if (Status == STATUS_INVALID_DEVICE_REQUEST)
+    {
+        ConResPuts(StdOut, IDS_OFFLINE_BOOT_DISK);
+        return EXIT_SERVICE;
+    }
     if (!NT_SUCCESS(Status))
         return ReportNtError(Status);
 
     ConResPuts(StdOut, IDS_OFFLINE_DISK_SUCCESS);
+    RescanKeepingDisk(CurrentDisk->DiskNumber);
     return EXIT_SUCCESS;
 }

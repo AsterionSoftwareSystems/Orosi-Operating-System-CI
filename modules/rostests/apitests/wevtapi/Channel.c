@@ -220,6 +220,7 @@ static void test_enum(void)
 {
     WCHAR name[256], prev[256] = L"";
     BOOL channel = FALSE, application = FALSE, system = FALSE, security = FALSE, hostile = FALSE, sorted = TRUE;
+    BOOL parameters = FALSE;
     EVT_HANDLE chenum;
     DWORD used;
 
@@ -235,13 +236,20 @@ static void test_enum(void)
         if (!lstrcmpiW(name, L"System")) system = TRUE;
         if (!lstrcmpiW(name, L"Security")) security = TRUE;
         if (!lstrcmpiW(name, HOSTILE2)) hostile = TRUE;
+        if (!lstrcmpiW(name, L"Parameters")) parameters = TRUE;
     }
     ok(GetLastError() == ERROR_NO_MORE_ITEMS, "enum ended with %lu\n", GetLastError());
     ok(channel && application && system && security, "listed: channel %d application %d system %d security %d\n",
        channel, application, system, security);
     ok(hostile, "a rejected channel name stays enumerated\n");
     ok(sorted, "channel names are not sorted and unique\n");
+    ok(!parameters, "the EventLog service's Parameters key is listed as a channel\n");
     EvtClose(chenum);
+    SetLastError(0xdeadbeef);
+    chenum = EvtOpenChannelConfig(NULL, L"Parameters", 0);
+    ok(chenum == NULL && GetLastError() == ERROR_EVT_CHANNEL_NOT_FOUND,
+       "Parameters: handle %p, error %lu\n", chenum, GetLastError());
+    if (chenum) EvtClose(chenum);
 }
 
 static void test_config(void)
@@ -592,6 +600,52 @@ static void test_acl(PCWSTR sub)
     }
 }
 
+static BOOL write_event_keyword(REGHANDLE reg, USHORT id, UCHAR level, ULONGLONG keyword, const WCHAR *text)
+{
+    EVENT_DESCRIPTOR desc;
+    EVENT_DATA_DESCRIPTOR data;
+
+    EventDescCreate(&desc, id, 0, VALUE_OPERATIONAL, level, 0, 0, keyword);
+    EventDataDescCreate(&data, text, (lstrlenW(text) + 1) * sizeof(WCHAR));
+    return EventWrite(reg, &desc, 1, &data) == ERROR_SUCCESS;
+}
+
+/* The channel's Level and Keywords (wevtutil sl /l /k) decide which events are stored */
+static void test_level_keywords(REGHANDLE reg, const WCHAR *text)
+{
+    ULONGLONG keywords = 0x10;
+    HKEY key;
+
+    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, WINEVT L"\\Channels\\" CHANNEL, 0, KEY_SET_VALUE, &key))
+    {
+        skip("cannot open the channel key\n");
+        return;
+    }
+    set_dword(key, L"Level", 3);
+    RegSetValueExW(key, L"Keywords", 0, REG_QWORD, (BYTE *)&keywords, sizeof(keywords));
+    Sleep(3000); /* the service rescans after a quiet 500 ms */
+
+    write_event_keyword(reg, 1011, 4, 0x10, text);  /* level above the limit */
+    write_event_keyword(reg, 1012, 3, 0x10, text);  /* at the limit */
+    write_event_keyword(reg, 1013, 2, 0x20, text);  /* keyword outside the mask */
+    write_event_keyword(reg, 1014, 2, 0x30, text);  /* keyword intersects */
+    write_event_keyword(reg, 1015, 2, 0, text);     /* no keyword always passes */
+    Sleep(3000);
+    ok(!find_event(CHANNEL, text, L">1011<"), "an event above the channel Level was stored\n");
+    ok(find_event(CHANNEL, text, L">1012<"), "an event at the channel Level was dropped\n");
+    ok(!find_event(CHANNEL, text, L">1013<"), "an event outside the channel Keywords was stored\n");
+    ok(find_event(CHANNEL, text, L">1014<"), "an event inside the channel Keywords was dropped\n");
+    ok(find_event(CHANNEL, text, L">1015<"), "an event without a keyword was dropped\n");
+
+    RegDeleteValueW(key, L"Level");
+    RegDeleteValueW(key, L"Keywords");
+    RegCloseKey(key);
+    Sleep(3000);
+    write_event_keyword(reg, 1016, 5, 0x40, text);
+    Sleep(3000);
+    ok(find_event(CHANNEL, text, L">1016<"), "an event was dropped after the limits were removed\n");
+}
+
 START_TEST(Channel)
 {
     HANDLE signals[3];
@@ -666,6 +720,8 @@ START_TEST(Channel)
     ok(find_event(L"Application", text, L"<Level>3</Level>"), "Application event level is not warning\n");
     ok(find_event(L"System", text, L">1003<"), "EvtQuery(System) did not return event 1003\n");
     test_transfer(reg);
+
+    test_level_keywords(reg, text);
 
     /* a disabled channel stays queryable but receives nothing */
     if (!RegOpenKeyExW(HKEY_LOCAL_MACHINE, WINEVT L"\\Channels\\" CHANNEL, 0, KEY_SET_VALUE, &key))

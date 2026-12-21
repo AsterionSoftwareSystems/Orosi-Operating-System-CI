@@ -20,6 +20,7 @@
 #include <winbase.h>
 #include <wingdi.h>
 #include <winreg.h>
+#include <sddl.h>
 #include <winspool.h>
 #include <winsplp.h>
 #include <winddiui.h>
@@ -125,6 +126,7 @@ struct _LOCAL_PRINTER
     PWSTR pwszDescription;
     PWSTR pwszDefaultDatatype;
     PDEVMODEW pDefaultDevMode;
+    PSECURITY_DESCRIPTOR pSecurityDescriptor;    /** Self-relative; the "Security" registry value or the Win11 default. */
     PLOCAL_PRINT_PROCESSOR pPrintProcessor;
     PLOCAL_PORT pPort;
     SKIPLIST JobList;

@@ -598,21 +598,80 @@ LuafvProbeOpen(
     return Status;
 }
 
+/* Whether the store copy of the new file's PARENT directory exists: an earlier
+ * create virtualized the directory into the store, so it is absent from the real
+ * tree. The store path is the file's; its parent is the span up to the last
+ * separator. Opened below our own instance and refused if it is a reparse point,
+ * exactly as LuafvStoreExists guards the file case. */
+static
+BOOLEAN
+LuafvStoreParentExists(
+    _In_ PFLT_INSTANCE Instance,
+    _In_ PCUNICODE_STRING StorePath)
+{
+    OBJECT_ATTRIBUTES ObjAttr;
+    IO_STATUS_BLOCK Iosb;
+    FILE_ATTRIBUTE_TAG_INFORMATION TagInfo;
+    UNICODE_STRING Parent;
+    HANDLE Handle = NULL;
+    PFILE_OBJECT FileObj = NULL;
+    NTSTATUS Status;
+    ULONG Returned;
+    USHORT i, Chars, LastSep = 0;
+    BOOLEAN Usable = FALSE;
+
+    Chars = StorePath->Length / sizeof(WCHAR);
+    for (i = 0; i < Chars; i++)
+    {
+        if (StorePath->Buffer[i] == L'\\')
+            LastSep = i;
+    }
+    if (LastSep == 0)
+        return FALSE;
+
+    Parent.Buffer = StorePath->Buffer;
+    Parent.Length = Parent.MaximumLength = (USHORT)(LastSep * sizeof(WCHAR));
+
+    InitializeObjectAttributes(&ObjAttr, &Parent,
+                               OBJ_KERNEL_HANDLE | OBJ_CASE_INSENSITIVE | OBJ_FORCE_ACCESS_CHECK,
+                               NULL, NULL);
+    Status = FltCreateFileEx(gLuafvFilter, Instance, &Handle, &FileObj,
+                             FILE_READ_ATTRIBUTES, &ObjAttr, &Iosb, NULL,
+                             FILE_ATTRIBUTE_NORMAL,
+                             FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                             FILE_OPEN,
+                             FILE_DIRECTORY_FILE | FILE_OPEN_REPARSE_POINT, NULL, 0, 0);
+    if (NT_SUCCESS(Status))
+    {
+        Status = FltQueryInformationFile(Instance, FileObj, &TagInfo, sizeof(TagInfo),
+                                         FileAttributeTagInformation, &Returned);
+        Usable = NT_SUCCESS(Status) &&
+                 !(TagInfo.FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT);
+        ObDereferenceObject(FileObj);
+        FltClose(Handle);
+    }
+    return Usable;
+}
+
 /* Whether the caller cannot create a NEW file at the real path: the file does
- * not exist and the parent directory denies add access. An existing file whose
- * write is denied is deliberately NOT reported here - redirecting it to an empty
- * store copy before copy-on-write would hide the real contents (data loss), so
- * that case keeps the real result until copy-on-write lands. */
+ * not exist and either the real parent directory denies add access, or the real
+ * parent does not exist because an earlier create virtualized it into the store
+ * (its store copy exists). Without the second case a file created under a
+ * previously virtualized directory would fall through to the real filesystem and
+ * fail with PATH_NOT_FOUND though the merged view shows the parent. An existing
+ * file whose write is denied is deliberately NOT reported here - redirecting it
+ * to an empty store copy before copy-on-write would hide the real contents (data
+ * loss), so that case keeps the real result until copy-on-write lands. */
 static
 BOOLEAN
 LuafvNewFileWriteDenied(
     _In_ PFLT_INSTANCE Instance,
-    _In_ PFLT_FILE_NAME_INFORMATION NameInfo)
+    _In_ PFLT_FILE_NAME_INFORMATION NameInfo,
+    _In_ PCUNICODE_STRING StorePath)
 {
     NTSTATUS Status;
     UNICODE_STRING Parent;
     ULONG Total;
-    BOOLEAN Denied;
 
     Status = LuafvProbeOpen(Instance, &NameInfo->Name, FILE_WRITE_DATA,
                             FILE_NON_DIRECTORY_FILE);
@@ -643,9 +702,12 @@ LuafvNewFileWriteDenied(
         Parent.Length -= sizeof(WCHAR);
 
     Status = LuafvProbeOpen(Instance, &Parent, FILE_ADD_FILE, FILE_DIRECTORY_FILE);
-    Denied = (Status == STATUS_ACCESS_DENIED);
     ExFreePoolWithTag(Parent.Buffer, LUAFV_POOL_TAG);
-    return Denied;
+    if (Status == STATUS_ACCESS_DENIED)
+        return TRUE;
+    if (Status == STATUS_OBJECT_NAME_NOT_FOUND || Status == STATUS_OBJECT_PATH_NOT_FOUND)
+        return LuafvStoreParentExists(Instance, StorePath);
+    return FALSE;
 }
 
 /* A disposition that creates the file when it is absent, so the redirected
@@ -1299,7 +1361,7 @@ LuafvPreCreate(
                     }
                     else if (WriteIntent && !NamedStream &&
                              LuafvDispositionCreates(Data) &&
-                             LuafvNewFileWriteDenied(FltObjects->Instance, NameInfo))
+                             LuafvNewFileWriteDenied(FltObjects->Instance, NameInfo, &StorePath))
                     {
                         if (NT_SUCCESS(LuafvCreateStoreTree(FltObjects->Instance,
                                                             &NameInfo->Volume, &StorePath, NULL)))

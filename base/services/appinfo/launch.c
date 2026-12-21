@@ -557,7 +557,40 @@ done:
 
 /* The image is resolved and opened once, as the caller, with no write or delete sharing;
  * the final path of that handle is what is shown and what runs. User-defined drive
- * letters (subst, network) and removable media are refused. */
+ * letters (subst, network) are refused. A program on a USB stick or a CD/DVD elevates
+ * as on Windows, and the prompt names that origin. */
+static
+BOOL
+IsLocalDrivePath(
+    _In_ PCWSTR FinalPath)
+{
+    WCHAR Drive[3] = L"?:", Target[MAX_PATH];
+
+    if (FinalPath[0] == UNICODE_NULL || FinalPath[1] != L':' || FinalPath[2] != L'\\')
+        return FALSE;
+    Drive[0] = FinalPath[0];
+    if (QueryDosDeviceW(Drive, Target, _countof(Target)) == 0 ||
+        wcsncmp(Target, L"\\??\\", 4) == 0 ||
+        wcsstr(Target, L"LanmanRedirector") != NULL ||
+        wcsstr(Target, L"\\Device\\Mup") != NULL)
+    {
+        return FALSE;
+    }
+    Target[0] = FinalPath[0];
+    Target[1] = L':';
+    Target[2] = L'\\';
+    Target[3] = UNICODE_NULL;
+    switch (GetDriveTypeW(Target))
+    {
+        case DRIVE_FIXED:
+        case DRIVE_REMOVABLE:
+        case DRIVE_CDROM:
+            return TRUE;
+        default:
+            return FALSE;
+    }
+}
+
 static
 DWORD
 OpenElevationImage(
@@ -570,7 +603,7 @@ OpenElevationImage(
     _Out_writes_(FinalPathChars) PWSTR FinalPath,
     _In_ DWORD FinalPathChars)
 {
-    WCHAR Candidate[MAX_PATH], Found[MAX_PATH], Drive[3] = L"?:", Target[MAX_PATH];
+    WCHAR Candidate[MAX_PATH], Found[MAX_PATH];
     WCHAR SearchList[4 * MAX_PATH + 16];
     HANDLE hFile = INVALID_HANDLE_VALUE;
     DWORD dwError = ERROR_SUCCESS, Length;
@@ -666,25 +699,7 @@ OpenElevationImage(
         MoveMemory(FinalPath, FinalPath + 4, (Length - 4 + 1) * sizeof(WCHAR));
 
     /* Only a path on a fixed, system-defined drive letter is run elevated */
-    if (FinalPath[1] != L':' || FinalPath[2] != L'\\')
-    {
-        dwError = ERROR_BAD_PATHNAME;
-        goto fail;
-    }
-    Drive[0] = FinalPath[0];
-    if (QueryDosDeviceW(Drive, Target, _countof(Target)) == 0 ||
-        wcsncmp(Target, L"\\??\\", 4) == 0 ||
-        wcsstr(Target, L"LanmanRedirector") != NULL ||
-        wcsstr(Target, L"\\Device\\Mup") != NULL)
-    {
-        dwError = ERROR_BAD_PATHNAME;
-        goto fail;
-    }
-    Target[0] = FinalPath[0];
-    Target[1] = L':';
-    Target[2] = L'\\';
-    Target[3] = UNICODE_NULL;
-    if (GetDriveTypeW(Target) != DRIVE_FIXED)
+    if (!IsLocalDrivePath(FinalPath))
     {
         dwError = ERROR_BAD_PATHNAME;
         goto fail;
@@ -698,6 +713,110 @@ fail:
     CloseHandle(hFile);
     FinalPath[0] = UNICODE_NULL;
     return dwError;
+}
+
+static
+BOOL
+IsDrivePath(
+    _In_ PCWSTR Path)
+{
+    return Path[0] != UNICODE_NULL && Path[1] == L':' && (Path[2] == L'\\' || Path[2] == L'/');
+}
+
+#define LUA_EXECUTE_PREFIX L"/LuaExecute /i \""
+
+/* Only the fixed /LuaExecute /i "<package>" prefix msi.dll writes names a package; plain runas keeps msiexec */
+static
+VOID
+OpenElevationPackage(
+    _In_ handle_t hBinding,
+    _In_ PCWSTR FinalPath,
+    _In_opt_ PCWSTR CommandLine,
+    _In_opt_ PCWSTR CurrentDirectory,
+    _Out_ PHANDLE phPackage,
+    _Out_writes_(MAX_PATH) PWSTR PackagePath)
+{
+    WCHAR Expected[MAX_PATH], Argument[MAX_PATH], Joined[MAX_PATH], Full[MAX_PATH];
+    PCWSTR Source, End;
+    HANDLE hFile;
+    DWORD Length;
+    UINT Dir;
+    BOOL Matches = FALSE;
+
+    *phPackage = NULL;
+    PackagePath[0] = UNICODE_NULL;
+
+    for (Dir = 0; Dir < 2 && !Matches; Dir++)
+    {
+        Length = Dir == 0 ? GetSystemDirectoryW(Expected, _countof(Expected))
+                          : GetSystemWow64DirectoryW(Expected, _countof(Expected));
+        if (Length == 0 || Length >= _countof(Expected) ||
+            FAILED(StringCchCatW(Expected, _countof(Expected), L"\\msiexec.exe")))
+        {
+            continue;
+        }
+        Matches = (_wcsicmp(Expected, FinalPath) == 0);
+    }
+    if (!Matches)
+        return;
+
+    Source = GetCommandArguments(CommandLine);
+    if (wcsncmp(Source, LUA_EXECUTE_PREFIX, _countof(LUA_EXECUTE_PREFIX) - 1) != 0)
+        return;
+    Source += _countof(LUA_EXECUTE_PREFIX) - 1;
+    End = wcschr(Source, L'"');
+    if (End == NULL || End == Source || (End[1] != L' ' && End[1] != UNICODE_NULL) ||
+        (SIZE_T)(End - Source) >= _countof(Argument))
+    {
+        return;
+    }
+    CopyMemory(Argument, Source, (End - Source) * sizeof(WCHAR));
+    Argument[End - Source] = UNICODE_NULL;
+
+    if (IsDrivePath(Argument))
+    {
+        if (FAILED(StringCchCopyW(Joined, _countof(Joined), Argument)))
+            return;
+    }
+    else
+    {
+        if (CurrentDirectory == NULL || !IsDrivePath(CurrentDirectory) ||
+            Argument[0] == L'\\' || Argument[0] == L'/' || Argument[1] == L':' ||
+            FAILED(StringCchPrintfW(Joined, _countof(Joined), L"%ls%ls%ls", CurrentDirectory,
+                                    CurrentDirectory[wcslen(CurrentDirectory) - 1] == L'\\' ? L"" : L"\\",
+                                    Argument)))
+        {
+            return;
+        }
+    }
+    Length = GetFullPathNameW(Joined, _countof(Full), Full, NULL);
+    if (Length == 0 || Length >= _countof(Full))
+        return;
+
+    if (RpcImpersonateClient(hBinding) != RPC_S_OK)
+        return;
+    hFile = CreateFileW(Full, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING,
+                        FILE_ATTRIBUTE_NORMAL, NULL);
+    RpcRevertToSelf();
+    if (hFile == INVALID_HANDLE_VALUE)
+        return;
+
+    Length = GetFinalPathNameByHandleW(hFile, PackagePath, MAX_PATH, FILE_NAME_NORMALIZED | VOLUME_NAME_DOS);
+    if (Length == 0 || Length >= MAX_PATH)
+    {
+        CloseHandle(hFile);
+        PackagePath[0] = UNICODE_NULL;
+        return;
+    }
+    if (wcsncmp(PackagePath, L"\\\\?\\", 4) == 0)
+        MoveMemory(PackagePath, PackagePath + 4, (Length - 4 + 1) * sizeof(WCHAR));
+    if (!IsLocalDrivePath(PackagePath))
+    {
+        CloseHandle(hFile);
+        PackagePath[0] = UNICODE_NULL;
+        return;
+    }
+    *phPackage = hFile;
 }
 
 /* consent.exe runs as SYSTEM in the caller's session on the caller's desktop and
@@ -1625,7 +1744,7 @@ RAiLaunchAdminProcess(
     APPINFO_LAUNCH_REQUEST *pRequest,
     APPINFO_LAUNCH_RESPONSE *pResponse)
 {
-    HANDLE hCallerProcess = NULL, hCallerToken = NULL, hImage = NULL;
+    HANDLE hCallerProcess = NULL, hCallerToken = NULL, hImage = NULL, hPackage = NULL;
     TOKEN_LINKED_TOKEN Linked = { NULL };
     PPENDING_PROMPT Prompt = NULL;
     PDESKTOP_GRANT Grant = NULL;
@@ -1633,14 +1752,15 @@ RAiLaunchAdminProcess(
     PROFILEINFOW Profile = { sizeof(Profile) };
     STARTUPINFOW StartupInfo = { sizeof(StartupInfo) };
     PROCESS_INFORMATION ProcessInfo = { 0 };
-    WCHAR SearchedPath[MAX_PATH], FinalPath[MAX_PATH], SystemDir[MAX_PATH];
+    WCHAR SearchedPath[MAX_PATH], FinalPath[MAX_PATH], SystemDir[MAX_PATH], PackagePath[MAX_PATH];
+    PCWSTR Subject;
     PWSTR CommandLine = NULL;
     PCWSTR Desktop, ConsentDesktop, CurrentDirectory = NULL, FixedAccount = NULL;
     LUID LogonId;
     APPINFO_ADMIN_PROMPT Policy = AppInfoPromptConsent;
     DWORD SessionId = 0, CallerPid = 0, Length, dwError, Type = 0, UserPolicy;
     DWORD_PTR hwndOwner = 0;
-    HANDLE ProcessToken = NULL, VerifiedToken = NULL, UiAccessToken = NULL;
+    HANDLE ProcessToken = NULL, VerifiedToken = NULL, UiAccessToken = NULL, hCallerHandle = NULL;
     BOOL ForceSecureDesktop = FALSE;
     handle_t hSecureDesktop = NULL;
     PSID CallerSid = NULL;
@@ -1674,6 +1794,9 @@ RAiLaunchAdminProcess(
                                  pRequest->CurrentDirectory, &hImage, SearchedPath, FinalPath, _countof(FinalPath));
     if (dwError != ERROR_SUCCESS)
         goto done;
+    OpenElevationPackage(hBinding, FinalPath, pRequest->CommandLine, pRequest->CurrentDirectory,
+                         &hPackage, PackagePath);
+    Subject = hPackage != NULL ? PackagePath : FinalPath;
 
     /* The caller's token and the policy decide the prompt and the token, never anything the
      * caller sent. An enabled administrator is already elevated: not the broker's business. A
@@ -1748,7 +1871,9 @@ RAiLaunchAdminProcess(
         /* Policy 5 is "consent for non-Windows binaries": a listed system component needs none */
         else if (Policy == AppInfoPromptConsentOrAuto)
         {
-            AutoApproved = IsAutoApprovedImage(hImage, SearchedPath, FinalPath, pRequest->CommandLine);
+            /* a package is never a listed system component, whatever installs it */
+            AutoApproved = hPackage == NULL &&
+                           IsAutoApprovedImage(hImage, SearchedPath, FinalPath, pRequest->CommandLine);
         }
     }
     else
@@ -1819,16 +1944,16 @@ RAiLaunchAdminProcess(
         /* The caller's window can own the prompt only on the caller's desktop; on the
          * secure desktop the prompt owns itself */
         if (ConsentDesktop == Desktop)
-            hwndOwner = AllowedOwner(pRequest->hwndOwner, CallerPid);
+            hwndOwner = AllowedOwner((DWORD_PTR)pRequest->hwndOwner, CallerPid);
 
         if (Credentials)
         {
-            dwError = AskCredentials(SessionId, ConsentDesktop, FinalPath, pRequest->CommandLine, NULL, NULL,
+            dwError = AskCredentials(SessionId, ConsentDesktop, Subject, pRequest->CommandLine, NULL, NULL,
                                      hwndOwner, FixedAccount, VerifyOnly, CallerSid, &Allowed, &VerifiedToken);
         }
         else
         {
-            dwError = AskConsent(SessionId, ConsentDesktop, FinalPath, pRequest->CommandLine, NULL, NULL, hwndOwner,
+            dwError = AskConsent(SessionId, ConsentDesktop, Subject, pRequest->CommandLine, NULL, NULL, hwndOwner,
                                  &Allowed);
         }
         /* consent.exe is gone here on every path (the prompt call waits for it or ends it).
@@ -1979,8 +2104,12 @@ RAiLaunchAdminProcess(
     }
 
     /* The caller may wait for and query the process, nothing more */
-    if (!DuplicateHandle(GetCurrentProcess(), ProcessInfo.hProcess, hCallerProcess,
-                         (PHANDLE)&pResponse->hProcess, APPINFO_ELEVATED_PROCESS_ACCESS, FALSE, 0))
+    if (DuplicateHandle(GetCurrentProcess(), ProcessInfo.hProcess, hCallerProcess,
+                        &hCallerHandle, APPINFO_ELEVATED_PROCESS_ACCESS, FALSE, 0))
+    {
+        pResponse->hProcess = (ULONG64)(ULONG_PTR)hCallerHandle;
+    }
+    else
     {
         pResponse->hProcess = 0;
     }
@@ -1998,6 +2127,9 @@ done:
         ERR("Elevation request of process %lu (session %lu, policy %d) ends with Error %lu\n", CallerPid, SessionId, (int)Policy, dwError);
     if (hImage != NULL)
         CloseHandle(hImage);
+    /* The elevated msiexec reopens the package by path after this, as an elevated msiexec /i does on Windows */
+    if (hPackage != NULL)
+        CloseHandle(hPackage);
     if (CommandLine != NULL)
         HeapFree(GetProcessHeap(), 0, CommandLine);
     if (Environment != NULL && AutoApproved)
@@ -2393,10 +2525,10 @@ RAiActivateElevatedClass(
             ConsentDesktop = SECL_SECURE_DESKTOP;
         }
         if (ConsentDesktop == Desktop &&
-            pRequest->hwndOwner != 0 && IsWindow((HWND)pRequest->hwndOwner) &&
-            GetWindowThreadProcessId((HWND)pRequest->hwndOwner, &OwnerPid) && OwnerPid == CallerPid)
+            pRequest->hwndOwner != 0 && IsWindow((HWND)(DWORD_PTR)pRequest->hwndOwner) &&
+            GetWindowThreadProcessId((HWND)(DWORD_PTR)pRequest->hwndOwner, &OwnerPid) && OwnerPid == CallerPid)
         {
-            hwndOwner = pRequest->hwndOwner;
+            hwndOwner = (DWORD_PTR)pRequest->hwndOwner;
         }
         if (Credentials)
         {

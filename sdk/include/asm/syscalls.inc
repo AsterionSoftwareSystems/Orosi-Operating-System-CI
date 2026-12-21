@@ -527,7 +527,11 @@ MACRO(STUBCODE_U, Name, SyscallId, ArgCount)
     .ENDPROLOG
     .byte HEX(4c), HEX(8b), HEX(d1)
     mov eax, SyscallId
+    .byte HEX(f6), HEX(04), HEX(25), HEX(08), HEX(03), HEX(fe), HEX(7f), HEX(01)
+    .byte HEX(75), HEX(03)
     syscall
+    ret
+    .byte HEX(cd), HEX(2e)
     ret
     ALIGN 32
 ENDM

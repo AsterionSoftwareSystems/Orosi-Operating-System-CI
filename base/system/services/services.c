@@ -12,6 +12,8 @@
 
 #include "services.h"
 
+#include <strsafe.h>
+
 #include <wincon.h>
 
 #define NDEBUG
@@ -171,6 +173,38 @@ SetSecurityServicesEvent(VOID)
 
 
 VOID
+ScmLogKernelGeneral(DWORD dwEventId)
+{
+    FILETIME ft;
+    ULARGE_INTEGER t;
+    SYSTEMTIME st;
+    WCHAR szTime[48];
+    LPCWSTR lpStrings[1];
+    HANDLE hLog;
+
+    GetSystemTimeAsFileTime(&ft);
+    t.LowPart = ft.dwLowDateTime;
+    t.HighPart = ft.dwHighDateTime;
+    if (dwEventId == EVENT_OS_STARTED)
+        t.QuadPart -= (ULONGLONG)GetTickCount() * 10000; /* the boot time, as the kernel reports it */
+    ft.dwLowDateTime = t.LowPart;
+    ft.dwHighDateTime = t.HighPart;
+    if (!FileTimeToSystemTime(&ft, &st))
+        return;
+
+    StringCchPrintfW(szTime, ARRAYSIZE(szTime), L"%04u-%02u-%02uT%02u:%02u:%02u.%03u000000Z",
+                     st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond, st.wMilliseconds);
+    lpStrings[0] = szTime;
+
+    hLog = RegisterEventSourceW(NULL, L"Microsoft-Windows-Kernel-General");
+    if (hLog == NULL)
+        return;
+    ReportEventW(hLog, EVENTLOG_INFORMATION_TYPE, 0, dwEventId, NULL, 1, 0, lpStrings, NULL);
+    DeregisterEventSource(hLog);
+}
+
+
+VOID
 ScmLogEvent(DWORD dwEventId,
             WORD wType,
             WORD wStrings,
@@ -232,6 +266,9 @@ ShutdownHandlerRoutine(DWORD dwCtrlType)
     {
         DPRINT("Shutdown event received\n");
         ScmShutdown = TRUE;
+
+        if (dwCtrlType == CTRL_SHUTDOWN_EVENT)
+            ScmLogKernelGeneral(EVENT_OS_SHUTTING_DOWN);
 
         ScmPreshutdownServices();
         ScmAutoShutdownServices();
@@ -362,6 +399,7 @@ wWinMain(HINSTANCE hInstance,
 
     /* Start auto-start services */
     ScmAutoStartServices();
+    ScmLogKernelGeneral(EVENT_OS_STARTED);
 
     /* Signal auto-start complete event */
     SetEvent(hScmAutoStartCompleteEvent);

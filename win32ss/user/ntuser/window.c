@@ -1257,11 +1257,17 @@ IntSetOwner(HWND hWnd, HWND hWndNewOwner)
       goto Error;
    }
 
-   /* The caller may not change the owner of a window above it nor hand it an owner above it; a
-    * window of a lower process may be given the caller's own window as owner, as with SetParent */
-   if ((WndNewOwner &&
-        !IntUipiIsThreadAllowed(((PTHREADINFO)PsGetCurrentThreadWin32Thread())->ppi, WndNewOwner->head.pti, WndNewOwner)) ||
-       !IntUipiIsThreadAllowed(((PTHREADINFO)PsGetCurrentThreadWin32Thread())->ppi, Wnd->head.pti, Wnd))
+   /* The caller may not hand a window an owner above it (Windows 11 answers ERROR_INVALID_PARAMETER)
+    * nor change the owner of a window above it; a window of a lower process may be given the
+    * caller's own window as owner, as with SetParent */
+   if (WndNewOwner &&
+       !IntUipiIsThreadAllowed(((PTHREADINFO)PsGetCurrentThreadWin32Thread())->ppi, WndNewOwner->head.pti, WndNewOwner))
+   {
+      EngSetLastError(ERROR_INVALID_PARAMETER);
+      ret = NULL;
+      goto Error;
+   }
+   if (!IntUipiIsThreadAllowed(((PTHREADINFO)PsGetCurrentThreadWin32Thread())->ppi, Wnd->head.pti, Wnd))
    {
       EngSetLastError(ERROR_ACCESS_DENIED);
       ret = NULL;

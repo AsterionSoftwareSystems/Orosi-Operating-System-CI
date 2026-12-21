@@ -228,7 +228,7 @@ TestAdoptLowerWindow(HWND High, HWND Other, BOOL Parent)
 }
 
 static void
-TestLowerCallerRefused(HWND High, HWND Other, const char *Role)
+TestLowerCallerRefused(HWND High, HWND Other, const char *Role, DWORD ExpectedError)
 {
     PROCESS_INFORMATION Process;
     LONG Seen = PrivateSeen;
@@ -242,14 +242,24 @@ TestLowerCallerRefused(HWND High, HWND Other, const char *Role)
     Code = WaitChild(&Process);
     PumpFor(300);
     ok((Code & 1) == 0, "%s: a low integrity caller reached the higher window\n", Role);
-    ok(((Code >> 8) & 0xffff) == ERROR_ACCESS_DENIED, "%s: error %lu, expected ERROR_ACCESS_DENIED\n",
-       Role, (Code >> 8) & 0xffff);
+    ok(((Code >> 8) & 0xffff) == ExpectedError, "%s: error %lu, expected %lu\n",
+       Role, (Code >> 8) & 0xffff, ExpectedError);
     ok(PrivateSeen == Seen, "%s: the higher window received %ld private message(s)\n", Role, PrivateSeen - Seen);
 }
 
 START_TEST(UipiWindowParent)
 {
-    static const char *Refused[] = { "selfparent", "selfowner", "movehigh", "send", "post", "hook" };
+    /* Windows 11 26100 answers an owner above the caller with ERROR_INVALID_PARAMETER, the rest with
+       ERROR_ACCESS_DENIED */
+    static const struct { const char *Role; DWORD Error; } Refused[] =
+    {
+        { "selfparent", ERROR_ACCESS_DENIED },
+        { "selfowner", ERROR_INVALID_PARAMETER },
+        { "movehigh", ERROR_ACCESS_DENIED },
+        { "send", ERROR_ACCESS_DENIED },
+        { "post", ERROR_ACCESS_DENIED },
+        { "hook", ERROR_ACCESS_DENIED },
+    };
     char **Argv;
     HWND High, Other;
     int Argc, i;
@@ -281,7 +291,7 @@ START_TEST(UipiWindowParent)
         skip("UIPI is off (EnableLUA is 0): a lower caller is not refused\n");
     else
         for (i = 0; i < (int)ARRAYSIZE(Refused); i++)
-            TestLowerCallerRefused(High, Other, Refused[i]);
+            TestLowerCallerRefused(High, Other, Refused[i].Role, Refused[i].Error);
 
     DestroyWindow(Other);
     DestroyWindow(High);

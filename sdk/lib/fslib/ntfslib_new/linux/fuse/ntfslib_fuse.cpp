@@ -1886,7 +1886,8 @@ FormatImage(const char* Path,
             ULONG SectorsPerCluster,
             const char* Label,
             ULONG BytesPerSector,
-            ULONG MftRecordSize)
+            ULONG MftRecordSize,
+            bool KeepContents)
 {
     static const ULONGLONG NtEpochOffset = 11644473600ULL;
     NtfsFormatHostContext Host = {};
@@ -1907,7 +1908,8 @@ FormatImage(const char* Path,
     }
 
     Host.BytesPerSector = BytesPerSector;
-    Host.Descriptor = open(Path, O_RDWR | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+    /* --reformat keeps the old bytes, as a quick format over a used volume does */
+    Host.Descriptor = open(Path, O_RDWR | O_CREAT | (KeepContents ? 0 : O_TRUNC) | O_CLOEXEC, 0644);
     if (Host.Descriptor < 0)
     {
         fprintf(stderr, "%s: %s\n", Path, strerror(errno));
@@ -5576,7 +5578,7 @@ main(int Argc, char** Argv)
         return 2;
     }
 
-    if (strcmp(Argv[First], "--format") == 0)
+    if (strcmp(Argv[First], "--format") == 0 || strcmp(Argv[First], "--reformat") == 0)
     {
         ULONGLONG SectorCount;
         ULONGLONG HiddenSectors;
@@ -5613,7 +5615,8 @@ main(int Argc, char** Argv)
                            static_cast<ULONG>(SectorsPerCluster),
                            Argv[First + 5],
                            static_cast<ULONG>(BytesPerSector),
-                           static_cast<ULONG>(MftRecordSize));
+                           static_cast<ULONG>(MftRecordSize),
+                           strcmp(Argv[First], "--reformat") == 0);
     }
 
     if (strcmp(Argv[First], "--probe") == 0)

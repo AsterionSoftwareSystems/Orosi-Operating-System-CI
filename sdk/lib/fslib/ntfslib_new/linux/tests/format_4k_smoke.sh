@@ -47,6 +47,66 @@ fi
 "$driver" --format "$workdir/512.ntfs" 131072 0 8 DEFAULT
 test "$(od -An -tu2 -j11 -N2 "$workdir/512.ntfs" | tr -d ' ')" -eq 512
 
+# A quick format over a used volume must still clear records 16-23: fill them with in-use FILE records first
+python3 -I - "$workdir/512.ntfs" <<'EOF'
+import struct, sys
+f = open(sys.argv[1], 'r+b')
+boot = f.read(512)
+bps, spc = struct.unpack_from('<HB', boot, 11)
+mft = struct.unpack_from('<Q', boot, 0x30)[0] * bps * spc
+for n in range(16, 24):
+    record = bytearray(b'FILE' + bytes(1020))
+    struct.pack_into('<H', record, 0x16, 1)
+    f.seek(mft + n * 1024)
+    f.write(record)
+EOF
+"$driver" --reformat "$workdir/512.ntfs" 131072 0 8 DEFAULT
+
+# As Windows formats: records 12-15 are in use and set in the $MFT bitmap; 16-23 are all zero and clear
+for volume in "$image" "$workdir/512.ntfs"; do
+python3 -I - "$volume" <<'EOF'
+import mmap, struct, sys
+f = open(sys.argv[1], 'rb')
+d = mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ)
+bps, spc = struct.unpack_from('<HB', d, 11)
+cs = bps * spc
+mft = struct.unpack_from('<Q', d, 0x30)[0] * cs
+cpr = struct.unpack_from('<b', d, 0x40)[0]
+rs = cpr * cs if cpr > 0 else 1 << -cpr
+def record(n):
+    r = bytearray(d[mft + n * rs:mft + (n + 1) * rs])
+    uo, uc = struct.unpack_from('<HH', r, 4)
+    for i in range(1, uc):
+        r[i * 512 - 2:i * 512] = r[uo + 2 * i:uo + 2 * i + 2]
+    return r
+r0 = record(0)
+off = struct.unpack_from('<H', r0, 0x14)[0]
+bitmap = None
+while struct.unpack_from('<I', r0, off)[0] != 0xFFFFFFFF:
+    kind, length = struct.unpack_from('<II', r0, off)
+    if kind == 0xB0:
+        a = r0[off:off + length]
+        if a[8]:
+            run = a[struct.unpack_from('<H', a, 0x20)[0]:]
+            ls, os_ = run[0] & 15, run[0] >> 4
+            lcn = int.from_bytes(run[1 + ls:1 + ls + os_], 'little', signed=True)
+            bitmap = d[lcn * cs:lcn * cs + 8]
+        else:
+            vo = struct.unpack_from('<H', a, 0x14)[0]
+            bitmap = bytes(a[vo:vo + 8])
+    off += length
+assert bitmap is not None
+for n in range(12, 24):
+    if n >= 16:
+        assert not any(d[mft + n * rs:mft + (n + 1) * rs]), n
+        assert not bitmap[n // 8] >> (n % 8) & 1, n
+        continue
+    r = record(n)
+    assert r[:4] == b'FILE' and struct.unpack_from('<H', r, 0x16)[0] & 1, n
+    assert bitmap[n // 8] >> (n % 8) & 1, n
+EOF
+done
+
 if [ -n "$ntfsfix" ]; then
     "$ntfsfix" -n "$image" >/dev/null
     "$ntfsfix" -n "$workdir/512.ntfs" >/dev/null

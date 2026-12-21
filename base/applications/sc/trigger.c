@@ -232,13 +232,13 @@ OpenTriggerService(LPCTSTR ServiceName, DWORD dwDesiredAccess, SC_HANDLE *phMana
     *phManager = OpenSCManager(NULL, NULL, SC_MANAGER_CONNECT);
     if (*phManager == NULL)
     {
-        _tprintf(_T("[SC] OpenSCManager FAILED %lu:\n\n"), GetLastError());
+        PrintApiFailure(_T("OpenSCManager"));
         return NULL;
     }
     hService = OpenService(*phManager, ServiceName, dwDesiredAccess);
     if (hService == NULL)
     {
-        _tprintf(_T("[SC] OpenService FAILED %lu:\n\n"), GetLastError());
+        PrintApiFailure(_T("OpenService"));
         CloseServiceHandle(*phManager);
         *phManager = NULL;
     }
@@ -264,7 +264,7 @@ ChangeTriggers(LPCTSTR ServiceName, PSERVICE_TRIGGER_INFO lpInfo)
     }
     else
     {
-        _tprintf(_T("[SC] ChangeServiceConfig2 FAILED %lu:\n\n"), GetLastError());
+        PrintApiFailure(_T("ChangeServiceConfig2"));
         ReportLastError();
     }
     CloseServiceHandle(hService);
@@ -395,7 +395,7 @@ BOOL QueryTriggerInfo(LPCTSTR ServiceName)
     }
     else
     {
-        _tprintf(_T("[SC] QueryServiceConfig2 FAILED %lu:\n\n"), GetLastError());
+        PrintApiFailure(_T("QueryServiceConfig2"));
         ReportLastError();
     }
     if (lpInfo != NULL)

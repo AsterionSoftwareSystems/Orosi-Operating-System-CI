@@ -70,7 +70,7 @@ Control(DWORD Control,
                                SC_MANAGER_CONNECT);
     if (hSCManager == NULL)
     {
-        _tprintf(_T("[SC] OpenSCManager FAILED %lu:\n\n"), GetLastError());
+        PrintApiFailure(_T("OpenSCManager"));
         bResult = FALSE;
         goto done;
     }
@@ -80,7 +80,7 @@ Control(DWORD Control,
                            dwDesiredAccess);
     if (hService == NULL)
     {
-        _tprintf(_T("[SC] OpenService FAILED %lu:\n\n"), GetLastError());
+        PrintApiFailure(_T("OpenService"));
         bResult = FALSE;
         goto done;
     }
@@ -89,7 +89,7 @@ Control(DWORD Control,
                         Control,
                         &Status))
     {
-        _tprintf(_T("[SC] ControlService FAILED %lu:\n\n"), GetLastError());
+        PrintApiFailure(_T("ControlService"));
         bResult = FALSE;
         goto done;
     }

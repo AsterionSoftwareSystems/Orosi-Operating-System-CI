@@ -47,7 +47,7 @@ BOOL SdShow(LPCTSTR ServiceName)
                              SC_MANAGER_CONNECT);
     if (hManager == NULL)
     {
-        _tprintf(_T("[SC] OpenSCManager FAILED %lu:\n\n"), GetLastError());
+        PrintApiFailure(_T("OpenSCManager"));
         bResult = FALSE;
         goto done;
     }
@@ -63,7 +63,7 @@ BOOL SdShow(LPCTSTR ServiceName)
         hService = OpenService(hManager, ServiceName, READ_CONTROL);
     if (hService == NULL)
     {
-        _tprintf(_T("[SC] OpenService FAILED %lu:\n\n"), GetLastError());
+        PrintApiFailure(_T("OpenService"));
         bResult = FALSE;
         goto done;
     }
@@ -77,7 +77,7 @@ BOOL SdShow(LPCTSTR ServiceName)
     {
         if (GetLastError() != ERROR_INSUFFICIENT_BUFFER || cbBytesNeeded == 0)
         {
-            _tprintf(_T("[SC] QueryServiceObjectSecurity FAILED %lu:\n\n"), GetLastError());
+            PrintApiFailure(_T("QueryServiceObjectSecurity"));
             bResult = FALSE;
             goto done;
         }
@@ -87,7 +87,7 @@ BOOL SdShow(LPCTSTR ServiceName)
     if (pSecurityDescriptor == NULL)
     {
         SetLastError(ERROR_OUTOFMEMORY);
-        _tprintf(_T("[SC] HeapAlloc FAILED %lu:\n\n"), GetLastError());
+        PrintApiFailure(_T("HeapAlloc"));
         bResult = FALSE;
         goto done;
     }
@@ -98,7 +98,7 @@ BOOL SdShow(LPCTSTR ServiceName)
                                     cbBytesNeeded,
                                     &cbBytesNeeded))
     {
-        _tprintf(_T("[SC] QueryServiceObjectSecurity FAILED %lu:\n\n"), GetLastError());
+        PrintApiFailure(_T("QueryServiceObjectSecurity"));
         bResult = FALSE;
         goto done;
     }
@@ -109,7 +109,7 @@ BOOL SdShow(LPCTSTR ServiceName)
                                                              &pStringBuffer,
                                                              NULL))
     {
-        _tprintf(_T("[SC] ConvertSecurityDescriptorToStringSecurityDescriptor FAILED %lu:\n\n"), GetLastError());
+        PrintApiFailure(_T("ConvertSecurityDescriptorToStringSecurityDescriptor"));
         bResult = FALSE;
         goto done;
     }

@@ -238,9 +238,12 @@ OpenTriggerService(LPCTSTR ServiceName, DWORD dwDesiredAccess, SC_HANDLE *phMana
     hService = OpenService(*phManager, ServiceName, dwDesiredAccess);
     if (hService == NULL)
     {
+        DWORD dwError = GetLastError();
+
         PrintApiFailure(_T("OpenService"));
         CloseServiceHandle(*phManager);
         *phManager = NULL;
+        SetLastError(dwError);
     }
     return hService;
 }

@@ -22,12 +22,15 @@
 #include <winbase.h>
 #include <wingdi.h>
 #include <winuser.h>
+#include <winnls.h>
 #include <wincrypt.h>
 #include <wintrust.h>
 #include <softpub.h>
 #include <prsht.h>
 #include <cryptuiapi.h>
 #include <lm.h>
+#include <msi.h>
+#include <msiquery.h>
 #include <wchar.h>
 #include <stdlib.h>
 #include <strsafe.h>
@@ -88,6 +91,9 @@ typedef struct _CONSENT_STATE
     HBRUSH BannerBrush;
     COLORREF BannerText;
     HICON OwnedIcon;                /* a class icon we loaded and must free */
+    BOOL Package;                   /* the subject is an installer package (see IsPackageRequest) */
+    WCHAR ProductName[256];         /* the package's ProductName, when it has one */
+    WCHAR PackageText[1024];        /* operation, version, manufacturer, language and path */
 } CONSENT_STATE, *PCONSENT_STATE;
 
 /* One line, single blanks, no control characters, cut with its length when long */
@@ -284,12 +290,13 @@ ShowDetails(HWND hwnd, PCONSENT_STATE State, BOOL Show)
 {
     static const int Controls[] = { IDC_LOCATION_LABEL, IDC_LOCATION, IDC_COMMAND_LABEL, IDC_COMMAND };
     size_t i;
+    size_t First = State->Package ? 2 : 0;
     int Plain = State->Args->Credentials ? CREDENTIAL_HEIGHT_PLAIN : CONSENT_HEIGHT_PLAIN;
     int Details = State->Args->Credentials ? CREDENTIAL_HEIGHT_DETAILS : CONSENT_HEIGHT_DETAILS;
 
     State->DetailsShown = Show;
     SetDialogHeight(hwnd, Show ? Details : Plain);
-    for (i = 0; i < _countof(Controls); i++)
+    for (i = First; i < _countof(Controls); i++)
         ShowWindow(GetDlgItem(hwnd, Controls[i]), Show ? SW_SHOW : SW_HIDE);
     ShowWindow(GetDlgItem(hwnd, IDC_CERT), (Show && State->Verified) ? SW_SHOW : SW_HIDE);
     SetDlgItemTextW(hwnd, IDC_DETAILS, Show ? L"Hide &details" : L"Show more &details");
@@ -390,6 +397,112 @@ SendCredentials(HWND hwnd, PCONSENT_ARGS Args)
     return Verdict;
 }
 
+/* AppInfo names a package as the subject only for msiexec /LuaExecute (msi elevate.c) */
+static
+BOOL
+IsPackageRequest(PCWSTR ImagePath, PCWSTR CommandLine)
+{
+    static const WCHAR Marker[] = L"/LuaExecute";
+    size_t Length = wcslen(ImagePath);
+    PCWSTR p = CommandLine;
+
+    if (Length >= 12 && _wcsicmp(ImagePath + Length - 12, L"\\msiexec.exe") == 0)
+        return FALSE;
+    while (*p == L' ' || *p == L'\t')
+        p++;
+    if (*p == L'"')
+    {
+        p = wcschr(p + 1, L'"');
+        if (p == NULL)
+            return FALSE;
+        p++;
+    }
+    else
+    {
+        while (*p != UNICODE_NULL && *p != L' ' && *p != L'\t')
+            p++;
+    }
+    while (*p == L' ' || *p == L'\t')
+        p++;
+    return _wcsnicmp(p, Marker, _countof(Marker) - 1) == 0 &&
+           (p[_countof(Marker) - 1] == L' ' || p[_countof(Marker) - 1] == L'\t');
+}
+
+static
+void
+GetPackageProperty(MSIHANDLE Database, PCWSTR Name, PWSTR Value, DWORD ValueChars)
+{
+    MSIHANDLE View = 0, Record = 0, Query = 0;
+    DWORD Chars = ValueChars;
+
+    Value[0] = UNICODE_NULL;
+    if (MsiDatabaseOpenViewW(Database, L"SELECT `Value` FROM `Property` WHERE `Property` = ?", &View) != ERROR_SUCCESS)
+        return;
+    Query = MsiCreateRecord(1);
+    if (Query != 0 && MsiRecordSetStringW(Query, 1, Name) == ERROR_SUCCESS &&
+        MsiViewExecute(View, Query) == ERROR_SUCCESS && MsiViewFetch(View, &Record) == ERROR_SUCCESS)
+    {
+        if (MsiRecordGetStringW(Record, 1, Value, &Chars) != ERROR_SUCCESS)
+            Value[0] = UNICODE_NULL;
+        MsiCloseHandle(Record);
+    }
+    if (Query != 0)
+        MsiCloseHandle(Query);
+    MsiViewClose(View);
+    MsiCloseHandle(View);
+}
+
+static
+void
+DescribePackage(PCONSENT_STATE State)
+{
+    WCHAR Version[64], Manufacturer[256], Language[32], LanguageName[128] = L"";
+    MSIHANDLE Database = 0;
+    LCID Lcid;
+
+    Version[0] = Manufacturer[0] = Language[0] = UNICODE_NULL;
+    if (MsiOpenDatabaseW(State->Args->ImagePath, MSIDBOPEN_READONLY, &Database) == ERROR_SUCCESS)
+    {
+        GetPackageProperty(Database, L"ProductName", State->ProductName, _countof(State->ProductName));
+        GetPackageProperty(Database, L"ProductVersion", Version, _countof(Version));
+        GetPackageProperty(Database, L"Manufacturer", Manufacturer, _countof(Manufacturer));
+        GetPackageProperty(Database, L"ProductLanguage", Language, _countof(Language));
+        MsiCloseHandle(Database);
+    }
+    Lcid = (LCID)wcstoul(Language, NULL, 10);
+    if (Lcid != 0)
+        GetLocaleInfoW(Lcid, LOCALE_SLOCALIZEDDISPLAYNAME, LanguageName, _countof(LanguageName));
+
+    StringCchCopyW(State->PackageText, _countof(State->PackageText), L"Install");
+    if (Version[0])
+        StringCchPrintfW(State->PackageText + wcslen(State->PackageText),
+                         _countof(State->PackageText) - wcslen(State->PackageText), L"\r\n%ls", Version);
+    if (Manufacturer[0])
+        StringCchPrintfW(State->PackageText + wcslen(State->PackageText),
+                         _countof(State->PackageText) - wcslen(State->PackageText), L"\r\n%ls", Manufacturer);
+    if (LanguageName[0])
+        StringCchPrintfW(State->PackageText + wcslen(State->PackageText),
+                         _countof(State->PackageText) - wcslen(State->PackageText), L"\r\n%ls", LanguageName);
+    StringCchPrintfW(State->PackageText + wcslen(State->PackageText),
+                     _countof(State->PackageText) - wcslen(State->PackageText), L"\r\n%ls",
+                     State->Args->ImagePath);
+}
+
+static
+void
+PlacePackageDetails(HWND hwnd)
+{
+    RECT Label = { 10, 128, 72, 136 }, Box = { 76, 128, 310, 186 };
+
+    MapDialogRect(hwnd, &Label);
+    MapDialogRect(hwnd, &Box);
+    SetWindowPos(GetDlgItem(hwnd, IDC_COMMAND_LABEL), NULL, Label.left, Label.top,
+                 Label.right - Label.left, Label.bottom - Label.top, SWP_NOZORDER | SWP_NOACTIVATE);
+    SetWindowPos(GetDlgItem(hwnd, IDC_COMMAND), NULL, Box.left, Box.top,
+                 Box.right - Box.left, Box.bottom - Box.top, SWP_NOZORDER | SWP_NOACTIVATE);
+    SetDlgItemTextW(hwnd, IDC_COMMAND_LABEL, L"Program location:");
+}
+
 /* Load the elevated class's own icon from its registered reference, as data only
  * (no code from the referenced module runs); the shield is the fallback. */
 static
@@ -447,7 +560,14 @@ ConsentDlgProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
             FileName = wcsrchr(State->Args->ImagePath, L'\\');
             FileName = FileName ? FileName + 1 : State->Args->ImagePath;
             /* the program row names the class for a COM elevation; the location row shows its server */
-            SetDlgItemTextW(hwnd, IDC_IMAGE, State->Args->DisplayName ? State->Args->DisplayName : FileName);
+            if (State->Package)
+                SetDlgItemTextW(hwnd, IDC_IMAGE, (State->Verified && State->ProductName[0]) ? State->ProductName
+                                                                                          : State->Args->ImagePath);
+            else
+                SetDlgItemTextW(hwnd, IDC_IMAGE, State->Args->DisplayName ? State->Args->DisplayName : FileName);
+            if (!State->Verified)
+                SetDlgItemTextW(hwnd, IDC_HEADER,
+                                L"Do you want to allow this app from an unknown publisher to make changes to your device?");
             if (State->Verified)
             {
                 StringCchPrintfW(Line, _countof(Line), L"Verified publisher: %s", State->Publisher);
@@ -463,6 +583,11 @@ ConsentDlgProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
             SetDlgItemTextW(hwnd, IDC_LOCATION, State->Args->ImagePath);
             FormatCommandLine(State->Args->CommandLine, Display, _countof(Display));
             SetDlgItemTextW(hwnd, IDC_COMMAND, State->Args->CommandLine[0] ? State->Args->CommandLine : Display);
+            if (State->Package)
+            {
+                PlacePackageDetails(hwnd);
+                SetDlgItemTextW(hwnd, IDC_COMMAND, State->PackageText);
+            }
 
             if (State->Args->Credentials)
             {
@@ -685,6 +810,21 @@ wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPWSTR lpCmdLine, int nSh
     ZeroMemory(&State, sizeof(State));
     State.Args = &Args;
     State.Verified = GetTrustedPublisher(Args.ImagePath, State.Publisher, _countof(State.Publisher), &State.SignerCert);
+    State.Package = IsPackageRequest(Args.ImagePath, Args.CommandLine);
+    if (State.Package)
+    {
+        WCHAR Icon[MAX_PATH];
+        UINT Length = GetSystemDirectoryW(Icon, _countof(Icon));
+
+        DescribePackage(&State);
+        if (Args.IconReference == NULL && Length != 0 && Length < _countof(Icon) &&
+            SUCCEEDED(StringCchCatW(Icon, _countof(Icon), L"\\msiexec.exe,0")))
+        {
+            static WCHAR PackageIcon[MAX_PATH];
+            StringCchCopyW(PackageIcon, _countof(PackageIcon), Icon);
+            Args.IconReference = PackageIcon;
+        }
+    }
     GetFileOrigin(Args.ImagePath, State.Origin, _countof(State.Origin));
 
     /* No owner: an owned dialog can be reached through its owner's thread, this one cannot */

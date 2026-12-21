@@ -1,7 +1,7 @@
 /*
  * PROJECT:     LiberNT API tests
  * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
- * PURPOSE:     CreateEnvironmentBlock for a user whose profile is not loaded, once it is, and when it is refused
+ * PURPOSE:     CreateEnvironmentBlock for a user whose profile is not loaded, once it is (its own folders), and when it is refused
  * COPYRIGHT:   Copyright 2026 Ahmed ARIF <arif.ing@outlook.com>
  */
 
@@ -10,6 +10,7 @@
 #include <sddl.h>
 #include <userenv.h>
 #include <lm.h>
+#include <strsafe.h>
 
 #define TEST_USER L"LntEnvBlockTest"
 #define TEST_PASSWORD L"Lnt!EnvBlock#2026q"
@@ -30,6 +31,22 @@ FindVariable(
     }
 
     return NULL;
+}
+
+static
+VOID
+TestFolder(
+    _In_ PCWSTR Environment,
+    _In_ PCWSTR Name,
+    _In_ PCWSTR Profile,
+    _In_ PCWSTR Tail)
+{
+    WCHAR Expected[MAX_PATH];
+    PCWSTR Value = FindVariable(Environment, Name);
+
+    StringCchPrintfW(Expected, ARRAYSIZE(Expected), L"%ls%ls", Profile, Tail);
+    ok(Value != NULL && _wcsicmp(Value, Expected) == 0, "%ls is %ls, expected %ls\n",
+       Name, Value ? Value : L"(none)", Expected);
 }
 
 static
@@ -67,6 +84,8 @@ TestEnvironment(
         Value = FindVariable(Environment, L"USERPROFILE");
         ok(Value != NULL && _wcsicmp(Value, Directory) == 0, "USERPROFILE is %ls, expected %ls\n",
            Value ? Value : L"(none)", Directory);
+        TestFolder(Environment, L"APPDATA", Directory, L"\\AppData\\Roaming");
+        TestFolder(Environment, L"LOCALAPPDATA", Directory, L"\\AppData\\Local");
         DestroyEnvironmentBlock(Environment);
     }
 

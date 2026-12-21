@@ -65,6 +65,7 @@ typedef struct _FDO_EXTENSION
     ULONG StartSequence; // start order, decides which of two disks with the same identity stays online
     BOOLEAN HoldsSystemVolume; // PartMgrIsSystemDisk() at the last enumeration; such a disk never loses a collision
     BOOLEAN ClaimDeferred; // collided while \SystemRoot was still an ARC path; re-enumerated once it is resolved
+    BOOLEAN SystemVolumeChecked; // the deferred-claim thread refreshed HoldsSystemVolume with \SystemRoot resolved
     struct {
         BOOLEAN Valid;
         PARTITION_STYLE Style;

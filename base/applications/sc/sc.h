@@ -55,6 +55,7 @@ BOOL QueryFailure(LPCTSTR ServiceName);
 BOOL SetFailure(LPCTSTR *ServiceArgs, INT ArgCount);
 BOOL QueryFailureFlag(LPCTSTR ServiceName);
 BOOL SetFailureFlag(LPCTSTR *ServiceArgs, INT ArgCount);
+VOID PrintApiFailure(LPCTSTR ApiName);
 BOOL QuerySidType(LPCTSTR ServiceName);
 BOOL SetSidType(LPCTSTR *ServiceArgs, INT ArgCount);
 BOOL QueryPrivs(LPCTSTR ServiceName);

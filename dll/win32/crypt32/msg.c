@@ -1382,6 +1382,22 @@ corrupt:
     return FALSE;
 }
 
+/* Strips a definite-length primitive OCTET STRING that spans the whole
+ * content; anything else (PKCS #7 bare content) is left as it is. */
+static void CRYPT_UnwrapContentOctetString(const BYTE **pbData, DWORD *cbData)
+{
+    const BYTE *octets = *pbData;
+    DWORD octetsLen = *cbData;
+
+    if (octetsLen >= 2 && octets[0] == 0x04 && octets[1] != 0x80 &&
+     CRYPT_GetContentOctets(&octets, &octetsLen) &&
+     octets + octetsLen == *pbData + *cbData)
+    {
+        *pbData = octets;
+        *cbData = octetsLen;
+    }
+}
+
 #endif
 static BOOL CSignedMsgData_Update(CSignedMsgData *msg_data,
  const BYTE *pbData, DWORD cbData, BOOL fFinal, SignOrVerify flag)
@@ -3779,9 +3795,21 @@ static BOOL CDecodeSignedMsg_GetParam(CDecodeMsg *msg, DWORD dwParamType,
                 }
             }
             else
+            {
+#ifdef __REACTOS__
+                /* CMS (RFC 5652) encapsulates a non-data eContent in an OCTET
+                 * STRING; Windows returns the octets, not the wrapper. */
+                const BYTE *octets = msg->u.signed_data.info->content.Content.pbData;
+                DWORD octetsLen = msg->u.signed_data.info->content.Content.cbData;
+
+                CRYPT_UnwrapContentOctetString(&octets, &octetsLen);
+                ret = CRYPT_CopyParam(pvData, pcbData, octets, octetsLen);
+#else
                 ret = CRYPT_CopyParam(pvData, pcbData,
                  msg->u.signed_data.info->content.Content.pbData,
                  msg->u.signed_data.info->content.Content.cbData);
+#endif
+            }
         }
         else
             SetLastError(CRYPT_E_INVALID_MSG_TYPE);

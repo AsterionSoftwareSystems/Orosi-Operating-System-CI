@@ -5006,8 +5006,7 @@ BOOL WINAPI CryptMsgGetAndVerifySigner(HCRYPTMSG hCryptMsg, DWORD cSignerStore,
 }
 
 #ifdef __REACTOS__
-/* A new countersigner's attributes are signed in DER order, as they are encoded; only an existing
- * signature is verified over the order the signer wrote. */
+/* A new countersigner signs its attributes in DER order, the order they are encoded in */
 static BOOL CRYPT_HashCountersignerAttributes(CSignedMsgData *msgData)
 {
     BYTE *encoded;

@@ -17,6 +17,8 @@
 #define DK_MBR_TYPE_OFFSET      4
 #define DK_MBR_START_OFFSET     8
 #define DK_MBR_LENGTH_OFFSET    12
+/* Numbered like partmgr: every used entry except an extended container */
+#define DK_MBR_IS_NUMBERED(Type) ((Type) != PARTITION_ENTRY_UNUSED && !IsContainerPartition(Type))
 #define DK_CACHE_LINE           0x1000
 #define DK_CACHE_WAYS           4
 #define DK_CACHE_SETS           64
@@ -284,7 +286,7 @@ DkFindMbrPartition(
     for (Index = 0, Number = 0; Index < DK_MBR_PARTITIONS; Index++)
     {
         Entry = Sector + DK_MBR_TABLE_OFFSET + Index * DK_MBR_ENTRY_SIZE;
-        if (Entry[DK_MBR_TYPE_OFFSET] == 0)
+        if (!DK_MBR_IS_NUMBERED(Entry[DK_MBR_TYPE_OFFSET]))
             continue;
 
         Number++;
@@ -351,6 +353,33 @@ DkOpenBcdDevice(
     return FALSE;
 }
 
+/* Firmware slot (1-4, logical drives 5+ along the EBR chain) to the NT number: used primaries, then logical drives */
+static
+ULONG
+DkMbrSlotToNumber(
+    _In_reads_bytes_(512) const UCHAR* Sector,
+    _In_ ULONG Slot)
+{
+    ULONG Index, Number, Last;
+
+    if (Slot == 0)
+        return 0;
+    if (Slot <= DK_MBR_PARTITIONS &&
+        !DK_MBR_IS_NUMBERED(Sector[DK_MBR_TABLE_OFFSET + (Slot - 1) * DK_MBR_ENTRY_SIZE + DK_MBR_TYPE_OFFSET]))
+    {
+        return 0;
+    }
+
+    Last = Slot < DK_MBR_PARTITIONS ? Slot : DK_MBR_PARTITIONS;
+    for (Index = 0, Number = 0; Index < Last; Index++)
+    {
+        if (DK_MBR_IS_NUMBERED(Sector[DK_MBR_TABLE_OFFSET + Index * DK_MBR_ENTRY_SIZE + DK_MBR_TYPE_OFFSET]))
+            Number++;
+    }
+
+    return Slot > DK_MBR_PARTITIONS ? Number + (Slot - DK_MBR_PARTITIONS) : Number;
+}
+
 BOOLEAN
 DkLocateBootPartition(
     _Out_ PDK_DEVICE Partition)
@@ -382,8 +411,8 @@ DkLocateBootPartition(
                  FwGetBootDevice(Partition))
         {
             Partition->DiskIndex = Index;
-            Partition->PartitionNumber = Number;
-            return TRUE;
+            Partition->PartitionNumber = DkMbrSlotToNumber(Sector, Number);
+            return Partition->PartitionNumber != 0;
         }
     }
 

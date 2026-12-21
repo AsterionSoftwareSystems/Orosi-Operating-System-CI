@@ -100,7 +100,7 @@ private:
         wincheck(c!=nullptr,L"Create console control");return c;
     }
     void fonts(){
-        HFONT next=CreateFontW(-MulDiv(10,dpi,72),0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH,L"Segoe UI");
+        HFONT next=CreateFontW(-MulDiv(9,dpi,72),0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH,L"Segoe UI");
         wincheck(next!=nullptr,L"Create console font");
         for(HWND c:{tree,list,search,status,label,preview,tabs,actions})if(c)SendMessageW(c,WM_SETFONT,reinterpret_cast<WPARAM>(next),TRUE);
         if(font)DeleteObject(font);font=next;
@@ -184,12 +184,33 @@ private:
     HTREEITEM findItem(HTREEITEM it,size_t param){while(it){TVITEMW ti{TVIF_PARAM|TVIF_HANDLE};ti.hItem=it;TreeView_GetItem(tree,&ti);if(size_t(ti.lParam)==param)return it;if(HTREEITEM c=findItem(TreeView_GetChild(tree,it),param))return c;it=TreeView_GetNextSibling(tree,it);}return nullptr;}
     void selectCategory(const Text& cat){ // a folder row of the Group Policy Editor opens its tree node
         for(size_t i=0;i<nav.size();++i)if((!cat.empty()&&nav[i].category==cat)||(cat==L"security"&&nav[i].title==L"Security Settings")){if(HTREEITEM it=findItem(TreeView_GetRoot(tree),i+1)){TreeView_SelectItem(tree,it);TreeView_EnsureVisible(tree,it);}return;}}
+    // Default column widths at 96 DPI, fixed like Windows MMC (the user resizes, the list scrolls): services.msc,
+    // lusrmgr and diskmgmt.msc measured on Windows 11 26100, the other consoles at their usual widths.
+    std::vector<int> columnDefaults(const std::vector<const wchar_t*>& names)const{
+        size_t n=names.size();
+        switch(active->id){
+        case Module::Services:return {180,85,63,92,80};
+        case Module::Events:return n==5?std::vector<int>{80,140,110,60,110}:n==4?std::vector<int>{200,80,110,80}:std::vector<int>{300};
+        case Module::Users:return n==3?std::vector<int>{100,150,200}:n==2?std::vector<int>{120,300}:std::vector<int>{300};
+        case Module::Devices:return {220,120,300};
+        case Module::Tasks:return {160,70,300,130,130,220,150,130};
+        case Module::Shares:return {100,150,140};
+        case Module::Disks:return {200,90,300};
+        case Module::Performance:return {160,90,70,70,70,70,120};
+        case Module::Information:return {200,120,300};
+        case Module::Configuration:return {220,140,300};
+        case Module::Security:return (category==L"root"||category==L"Account Policies"||category==L"Local Policies")?std::vector<int>{200,300}:std::vector<int>{300,200};
+        case Module::Certificates:return {200,160,200};
+        default:return std::vector<int>(n,160);
+        }
+    }
     void setColumns(){
         auto names=columnsFor(active->id);while(columns)ListView_DeleteColumn(list,--columns);if(certFrame)names=certmgr::columns(category);
         if(active->id==Module::Events&&folder())names=folderNameOnly?std::vector<const wchar_t*>{L"Name"}:std::vector<const wchar_t*>{L"Name",L"Type",L"Number of Events",L"Size"}; // the folder summary list, as on Windows: Name alone when every child is a folder
         if(active->id==Module::Security&&(category==L"root"||category==L"Account Policies"||category==L"Local Policies"))names={L"Name",L"Description"}; // folder nodes, as on Windows
         if(active->id==Module::Users)names=category==L"root"?std::vector<const wchar_t*>{L"Name"}:category==L"Group"?std::vector<const wchar_t*>{L"Name",L"Description"}:names;
-        for(auto n:names){LVCOLUMNW col{LVCF_WIDTH|LVCF_TEXT};col.cx=160;col.pszText=const_cast<LPWSTR>(n);ListView_InsertColumn(list,int(columns),&col);++columns;}
+        for(auto n:names){LVCOLUMNW col{LVCF_WIDTH|LVCF_TEXT};col.cx=MulDiv(160,dpi,96);col.pszText=const_cast<LPWSTR>(n);ListView_InsertColumn(list,int(columns),&col);++columns;}
+        {auto widths=columnDefaults(names);for(size_t i=0;i<names.size()&&i<widths.size();++i)ListView_SetColumnWidth(list,int(i),MulDiv(widths[i],dpi,96));}
         if(certFrame&&names.size()==7){int widths[7]={170,170,90,140,130,50,120};for(int i=0;i<7;++i)ListView_SetColumnWidth(list,i,MulDiv(widths[i],dpi,96));}
         if(active->id==Module::Policy){int widths[4]={300,110,80,standardView?240:0};for(int i=0;i<4;++i)ListView_SetColumnWidth(list,i,MulDiv(widths[i],dpi,96));} // Extended hides Path, as Windows does
     }
@@ -273,10 +294,7 @@ private:
         ShowWindow(taskPreview,tpane?SW_SHOWNA:SW_HIDE);if(tpane)MoveWindow(taskPreview,nav+margin,top+body-tpane+px(4),std::max(1,w-nav-2*margin),std::max(1,tpane-px(4)),TRUE);
         if(overview()){ShowWindow(list,SW_HIDE);ShowWindow(tabs,SW_HIDE);ShowWindow(preview,SW_SHOWNA);MoveWindow(preview,nav+margin,top,std::max(1,w-nav-2*margin),std::max(1,body),TRUE);}else if(!IsWindowVisible(list))ShowWindow(list,SW_SHOWNA);
         MoveWindow(status,margin,ht-bottom,w-2*margin,bottom,TRUE);
-        if(pendingView.columns[0]>0&&columns==3){for(int i=0;i<3;++i)ListView_SetColumnWidth(list,i,px(pendingView.columns[i]));return;}
-        auto width=std::max(w-nav-px(42),px(330));
-        if(columns==3){ListView_SetColumnWidth(list,0,2*width/5);ListView_SetColumnWidth(list,1,width/4);ListView_SetColumnWidth(list,2,width-2*width/5-width/4);}
-        else if(columns){int first=width*3/10,rest=(width-first)/int(columns-1);ListView_SetColumnWidth(list,0,first);for(size_t i=1;i<columns;++i)ListView_SetColumnWidth(list,int(i),rest);}
+        if(pendingView.columns[0]>0&&columns==3)for(int i=0;i<3;++i)ListView_SetColumnWidth(list,i,px(pendingView.columns[i])); // a saved workspace; otherwise the columns keep their defaults, as Windows does
     }
     void refresh(bool poll=false){
         loading=true;diskProbeName.clear();if(!poll){failure.clear();rows.clear();filter();SetWindowTextW(preview,active->id==Module::Policy?L"Select an item to view its description.":L"");}

@@ -125,11 +125,11 @@ static HICON DynamicLoadIcon(HINSTANCE hinst)
 
             if (uiHour != 0)
             {
-                g_strTooltip.Format(IDS_PWR_HOURS_REMAINING, uiHour, uiMin, PowerStatus.BatteryLifePercent);
+                g_strTooltip.FormatMessage(IDS_PWR_HOURS_REMAINING, uiHour, uiMin, (UINT)PowerStatus.BatteryLifePercent);
             }
             else
             {
-                g_strTooltip.Format(IDS_PWR_MINUTES_REMAINING, uiMin, PowerStatus.BatteryLifePercent);
+                g_strTooltip.FormatMessage(IDS_PWR_MINUTES_REMAINING, uiMin, (UINT)PowerStatus.BatteryLifePercent);
             }
         }
         else

@@ -11,6 +11,9 @@
 
 #include <seclogon_s.h>
 #include <svcdesk.h>
+#include <ntsecapi.h>
+
+#define SECL_STATUS_ACCOUNT_RESTRICTION ((NTSTATUS)0xC000006EL)
 
 WINE_DEFAULT_DEBUG_CHANNEL(seclogon);
 
@@ -331,6 +334,143 @@ SeclClientPrimaryToken(
 }
 
 
+/* The logon SID of the RPC client's token, in a heap buffer the caller frees; NULL when it has none */
+static
+PSID
+SeclCallerLogonSid(
+    _In_ handle_t hBinding,
+    _Out_ PVOID *Buffer)
+{
+    PTOKEN_GROUPS Groups;
+    HANDLE hToken;
+    DWORD Length = 0, i;
+
+    *Buffer = NULL;
+    if (!SeclClientPrimaryToken(hBinding, &hToken))
+        return NULL;
+    GetTokenInformation(hToken, TokenGroups, NULL, 0, &Length);
+    if (Length == 0 || (Groups = HeapAlloc(GetProcessHeap(), 0, Length)) == NULL)
+    {
+        CloseHandle(hToken);
+        return NULL;
+    }
+    if (GetTokenInformation(hToken, TokenGroups, Groups, Length, &Length))
+    {
+        for (i = 0; i < Groups->GroupCount; i++)
+        {
+            if ((Groups->Groups[i].Attributes & SE_GROUP_LOGON_ID) == SE_GROUP_LOGON_ID)
+            {
+                CloseHandle(hToken);
+                *Buffer = Groups;
+                return Groups->Groups[i].Sid;
+            }
+        }
+    }
+    CloseHandle(hToken);
+    HeapFree(GetProcessHeap(), 0, Groups);
+    return NULL;
+}
+
+/* Windows logs the named user on with the caller's logon SID in place of a new one: the new
+   process reaches the window station and desktop its caller reaches, for as long as any of its
+   processes runs, and no DACL is granted or revoked. A TCB holder may pass the logon SID as a
+   local group; the LSA then mints none of its own. */
+static
+BOOL
+SeclLogonWithCallerSid(
+    _In_ SECL_REQUEST *pRequest,
+    _In_ PSID LogonSid,
+    _Out_ PHANDLE phToken)
+{
+    LSA_STRING ProcessName, PackageName, OriginName;
+    UNICODE_STRING DomainName, UserName, Password;
+    PMSV1_0_INTERACTIVE_LOGON AuthInfo = NULL;
+    PVOID ProfileBuffer = NULL;
+    ULONG ProfileBufferLength = 0, AuthInfoLength, Package = 0;
+    LSA_OPERATIONAL_MODE Mode = 0;
+    TOKEN_GROUPS LocalGroups;
+    TOKEN_SOURCE Source;
+    QUOTA_LIMITS Quota;
+    HANDLE LsaHandle = NULL;
+    LUID LogonId;
+    NTSTATUS Status, SubStatus = 0;
+    PBYTE Ptr;
+
+    *phToken = NULL;
+    RtlInitUnicodeString(&DomainName, pRequest->Domain);
+    RtlInitUnicodeString(&UserName, pRequest->Username);
+    RtlInitUnicodeString(&Password, pRequest->Password);
+
+    AuthInfoLength = sizeof(*AuthInfo) + DomainName.MaximumLength + UserName.MaximumLength + Password.MaximumLength;
+    AuthInfo = HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, AuthInfoLength);
+    if (AuthInfo == NULL)
+    {
+        SetLastError(ERROR_NOT_ENOUGH_MEMORY);
+        return FALSE;
+    }
+    AuthInfo->MessageType = MsV1_0InteractiveLogon;
+    Ptr = (PBYTE)(AuthInfo + 1);
+    AuthInfo->LogonDomainName.Length = DomainName.Length;
+    AuthInfo->LogonDomainName.MaximumLength = DomainName.MaximumLength;
+    AuthInfo->LogonDomainName.Buffer = DomainName.MaximumLength ? (PWSTR)Ptr : NULL;
+    if (DomainName.MaximumLength)
+    {
+        CopyMemory(Ptr, DomainName.Buffer, DomainName.MaximumLength);
+        Ptr += DomainName.MaximumLength;
+    }
+    AuthInfo->UserName.Length = UserName.Length;
+    AuthInfo->UserName.MaximumLength = UserName.MaximumLength;
+    AuthInfo->UserName.Buffer = (PWSTR)Ptr;
+    if (UserName.MaximumLength)
+    {
+        CopyMemory(Ptr, UserName.Buffer, UserName.MaximumLength);
+        Ptr += UserName.MaximumLength;
+    }
+    AuthInfo->Password.Length = Password.Length;
+    AuthInfo->Password.MaximumLength = Password.MaximumLength;
+    AuthInfo->Password.Buffer = (PWSTR)Ptr;
+    if (Password.MaximumLength)
+        CopyMemory(Ptr, Password.Buffer, Password.MaximumLength);
+
+    LocalGroups.GroupCount = 1;
+    LocalGroups.Groups[0].Sid = LogonSid;
+    LocalGroups.Groups[0].Attributes = SE_GROUP_MANDATORY | SE_GROUP_ENABLED_BY_DEFAULT | SE_GROUP_ENABLED |
+                                       SE_GROUP_LOGON_ID;
+
+    CopyMemory(Source.SourceName, "seclogo", sizeof(Source.SourceName));
+    AllocateLocallyUniqueId(&Source.SourceIdentifier);
+    RtlInitString((PSTRING)&ProcessName, "Secondary Logon");
+    RtlInitString((PSTRING)&PackageName, MSV1_0_PACKAGE_NAME);
+    RtlInitString((PSTRING)&OriginName, "seclogon");
+
+    Status = LsaRegisterLogonProcess(&ProcessName, &LsaHandle, &Mode);
+    if (NT_SUCCESS(Status))
+        Status = LsaLookupAuthenticationPackage(LsaHandle, &PackageName, &Package);
+    if (NT_SUCCESS(Status))
+    {
+        Status = LsaLogonUser(LsaHandle, &OriginName, Interactive, Package, AuthInfo, AuthInfoLength,
+                              &LocalGroups, &Source, &ProfileBuffer, &ProfileBufferLength, &LogonId,
+                              phToken, &Quota, &SubStatus);
+        /* Like LogonUser, report the specific restriction (disabled, expired, logon hours, workstation) */
+        if (Status == SECL_STATUS_ACCOUNT_RESTRICTION && SubStatus != 0)
+            Status = SubStatus;
+    }
+    if (ProfileBuffer != NULL)
+        LsaFreeReturnBuffer(ProfileBuffer);
+    if (LsaHandle != NULL)
+        LsaDeregisterLogonProcess(LsaHandle);
+    SecureZeroMemory(AuthInfo, AuthInfoLength);
+    HeapFree(GetProcessHeap(), 0, AuthInfo);
+
+    if (!NT_SUCCESS(Status))
+    {
+        *phToken = NULL;
+        SetLastError(RtlNtStatusToDosError(Status));
+        return FALSE;
+    }
+    return TRUE;
+}
+
 /* The LimitBlankPasswordUse policy (default on; absent reads as on) */
 static
 BOOL
@@ -385,6 +525,8 @@ SeclCreateProcessWithLogonW(
     PDESKTOP_GRANT Grant = NULL;
     HANDLE hTargetProcessHandle = NULL;
     PVOID Environment = NULL;
+    PVOID CallerSidBuffer = NULL;
+    PSID CallerLogonSid = NULL;
     DWORD CreationFlags;
     DWORD SessionId;
 
@@ -435,12 +577,22 @@ SeclCreateProcessWithLogonW(
     }
     else
     {
-        rc = LogonUser(pRequest->Username,
-                       pRequest->Domain,
-                       pRequest->Password,
-                       LOGON32_LOGON_INTERACTIVE,
-                       LOGON32_PROVIDER_DEFAULT,
-                       &hToken);
+        /* A service caller has no interactive logon to share */
+        if (!CallerIsServiceAccount(hBinding))
+            CallerLogonSid = SeclCallerLogonSid(hBinding, &CallerSidBuffer);
+        if (CallerLogonSid != NULL)
+        {
+            rc = SeclLogonWithCallerSid(pRequest, CallerLogonSid, &hToken);
+        }
+        else
+        {
+            rc = LogonUser(pRequest->Username,
+                           pRequest->Domain,
+                           pRequest->Password,
+                           LOGON32_LOGON_INTERACTIVE,
+                           LOGON32_PROVIDER_DEFAULT,
+                           &hToken);
+        }
         /* Applied after the logon succeeds so a missing account keeps its own error; msv1_0
            skips this policy for a trusted caller, so the secondary logon enforces it here. */
         if (rc != FALSE &&
@@ -489,7 +641,9 @@ SeclCreateProcessWithLogonW(
     ZeroMemory(&StartupInfo, sizeof(StartupInfo));
     StartupInfo.cb = sizeof(StartupInfo);
     StartupInfo.lpDesktop = pRequest->Desktop ? pRequest->Desktop : L"WinSta0\\Default";
-    if (pRequest->hToken == 0 && pRequest->dwDesktopInherited && !CallerIsServiceAccount(hBinding))
+    /* A logon that carries the caller's logon SID reaches the caller's desktop already */
+    if (pRequest->hToken == 0 && pRequest->dwDesktopInherited && CallerLogonSid == NULL &&
+        !CallerIsServiceAccount(hBinding))
     {
         /* Only the logon path grants the window station and desktop to a freshly logged-on
            user. When the caller hands over its own token, the child runs in the caller's
@@ -593,6 +747,9 @@ done:
 
     if (Grant != NULL)
         ReleaseDesktopGrant(Grant);
+
+    if (CallerSidBuffer != NULL)
+        HeapFree(GetProcessHeap(), 0, CallerSidBuffer);
 
     if (Environment != NULL)
         DestroyEnvironmentBlock(Environment);

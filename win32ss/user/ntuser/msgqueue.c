@@ -449,6 +449,9 @@ IntMsqSetWakeMask(DWORD WakeMask)
 
    if (Win32Thread->pcti)
    {
+      /* Same domain lock as MsqWakeQueue, or a wake between the test and the reset is lost */
+      BOOLEAN bDomQ = UserDomainLockExclusive(DLT_QUEUE);
+
       Win32Thread->pcti->fsWakeMask = LOWORD(WakeMask);
       if ( (Win32Thread->pcti->fsChangeBits & LOWORD(WakeMask)) ||
            ( (dwFlags & MWMO_INPUTAVAILABLE) && (Win32Thread->pcti->fsWakeBits & LOWORD(WakeMask)) ) )
@@ -457,9 +460,11 @@ IntMsqSetWakeMask(DWORD WakeMask)
          KeSetEvent(Win32Thread->pEventQueueServer,
                     MESSAGE_QUEUE_INCREMENT,
                     FALSE);
+         UserDomainUnlockExclusive(DLT_QUEUE, bDomQ);
          return MessageEventHandle;
       }
       KeClearEvent(Win32Thread->pEventQueueServer);
+      UserDomainUnlockExclusive(DLT_QUEUE, bDomQ);
    }
 
    IdlePing();

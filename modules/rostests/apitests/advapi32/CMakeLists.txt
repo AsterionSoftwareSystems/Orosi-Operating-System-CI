@@ -8,6 +8,7 @@ list(APPEND SOURCE
     AuditPolicy.c
     ObjectAudit.c
     EventLogSecurity.c
+    EventSourceLate.c
     AddMandatoryAce.c
     ControlServiceEx.c
     ConvertToAutoInherit.c
@@ -97,6 +98,7 @@ list(APPEND SOURCE
     TokenDefaultPrivileges.c
     TokenIntegrity.c
     TokenIntegrityLevel.c
+    TokenSplitLogon.c
     TokenUac.c
     UacPolicy.c
     TraceGuids.c

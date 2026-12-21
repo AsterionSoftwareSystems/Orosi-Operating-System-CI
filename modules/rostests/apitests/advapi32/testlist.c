@@ -8,6 +8,7 @@ extern void func_AuditPolicy(void);
 extern void func_ObjectAudit(void);
 extern void func_ObjectAuditBoot(void);
 extern void func_EventLogSecurity(void);
+extern void func_EventSourceLate(void);
 extern void func_AddMandatoryAce(void);
 extern void func_ControlServiceEx(void);
 extern void func_ConvertToAutoInherit(void);
@@ -98,6 +99,7 @@ extern void func_TraceEvents(void);
 extern void func_TokenDefaultPrivileges(void);
 extern void func_TokenIntegrity(void);
 extern void func_TokenIntegrityLevel(void);
+extern void func_TokenSplitLogon(void);
 extern void func_TokenUac(void);
 extern void func_UacPolicy(void);
 extern void func_TraceGuids(void);
@@ -111,6 +113,7 @@ const struct test winetest_testlist[] =
     { "ObjectAudit", func_ObjectAudit },
     { "ObjectAuditBoot", func_ObjectAuditBoot },
     { "EventLogSecurity", func_EventLogSecurity },
+    { "EventSourceLate", func_EventSourceLate },
     { "AddMandatoryAce", func_AddMandatoryAce },
     { "ControlServiceEx", func_ControlServiceEx },
     { "ConvertToAutoInherit", func_ConvertToAutoInherit },
@@ -201,6 +204,7 @@ const struct test winetest_testlist[] =
     { "TokenDefaultPrivileges", func_TokenDefaultPrivileges },
     { "TokenIntegrity", func_TokenIntegrity },
     { "TokenIntegrityLevel", func_TokenIntegrityLevel },
+    { "TokenSplitLogon", func_TokenSplitLogon },
     { "TokenUac", func_TokenUac },
     { "UacPolicy", func_UacPolicy },
     { "TraceGuids", func_TraceGuids },

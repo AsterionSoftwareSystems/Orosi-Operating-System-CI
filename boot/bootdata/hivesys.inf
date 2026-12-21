@@ -52,6 +52,7 @@ HKLM,"SYSTEM\CurrentControlSet\Control\SafeBoot\Minimal\NgcSvc","",0x00000000,"S
 HKLM,"SYSTEM\CurrentControlSet\Control\SafeBoot\Minimal\NTDS","",0x00000000,"Service"
 HKLM,"SYSTEM\CurrentControlSet\Control\SafeBoot\Minimal\PCI Configuration","",0x00000000,"Driver Group"
 HKLM,"SYSTEM\CurrentControlSet\Control\SafeBoot\Minimal\PNP Filter","",0x00000000,"Driver Group"
+HKLM,"SYSTEM\CurrentControlSet\Control\SafeBoot\Minimal\PlugPlay","",0x00000000,"Service"
 HKLM,"SYSTEM\CurrentControlSet\Control\SafeBoot\Minimal\Power","",0x00000000,"Service"
 HKLM,"SYSTEM\CurrentControlSet\Control\SafeBoot\Minimal\Primary disk","",0x00000000,"Driver Group"
 HKLM,"SYSTEM\CurrentControlSet\Control\SafeBoot\Minimal\ProfSvc","",0x00000000,"Service"
@@ -59,6 +60,7 @@ HKLM,"SYSTEM\CurrentControlSet\Control\SafeBoot\Minimal\RpcEptMapper","",0x00000
 HKLM,"SYSTEM\CurrentControlSet\Control\SafeBoot\Minimal\RpcSs","",0x00000000,"Service"
 HKLM,"SYSTEM\CurrentControlSet\Control\SafeBoot\Minimal\sacsvr","",0x00000000,"Service"
 HKLM,"SYSTEM\CurrentControlSet\Control\SafeBoot\Minimal\SCSI Class","",0x00000000,"Driver Group"
+HKLM,"SYSTEM\CurrentControlSet\Control\SafeBoot\Minimal\SCSI miniport","",0x00000000,"Driver Group"
 HKLM,"SYSTEM\CurrentControlSet\Control\SafeBoot\Minimal\SerCx2.sys","",0x00000000,"Driver"
 HKLM,"SYSTEM\CurrentControlSet\Control\SafeBoot\Minimal\sermouse.sys","",0x00000000,"Driver"
 HKLM,"SYSTEM\CurrentControlSet\Control\SafeBoot\Minimal\SpbCx.sys","",0x00000000,"Driver"
@@ -181,6 +183,7 @@ HKLM,"SYSTEM\CurrentControlSet\Control\SafeBoot\Network\nsiproxy.sys","",0x00000
 HKLM,"SYSTEM\CurrentControlSet\Control\SafeBoot\Network\NTDS","",0x00000000,"Service"
 HKLM,"SYSTEM\CurrentControlSet\Control\SafeBoot\Network\PCI Configuration","",0x00000000,"Driver Group"
 HKLM,"SYSTEM\CurrentControlSet\Control\SafeBoot\Network\PNP Filter","",0x00000000,"Driver Group"
+HKLM,"SYSTEM\CurrentControlSet\Control\SafeBoot\Network\PlugPlay","",0x00000000,"Service"
 HKLM,"SYSTEM\CurrentControlSet\Control\SafeBoot\Network\PNP_TDI","",0x00000000,"Driver Group"
 HKLM,"SYSTEM\CurrentControlSet\Control\SafeBoot\Network\PolicyAgent","",0x00000000,"Service"
 HKLM,"SYSTEM\CurrentControlSet\Control\SafeBoot\Network\Power","",0x00000000,"Service"
@@ -194,6 +197,7 @@ HKLM,"SYSTEM\CurrentControlSet\Control\SafeBoot\Network\RpcSs","",0x00000000,"Se
 HKLM,"SYSTEM\CurrentControlSet\Control\SafeBoot\Network\sacsvr","",0x00000000,"Service"
 HKLM,"SYSTEM\CurrentControlSet\Control\SafeBoot\Network\SCardSvr","",0x00000000,"Service"
 HKLM,"SYSTEM\CurrentControlSet\Control\SafeBoot\Network\SCSI Class","",0x00000000,"Driver Group"
+HKLM,"SYSTEM\CurrentControlSet\Control\SafeBoot\Network\SCSI miniport","",0x00000000,"Driver Group"
 HKLM,"SYSTEM\CurrentControlSet\Control\SafeBoot\Network\SerCx2.sys","",0x00000000,"Driver"
 HKLM,"SYSTEM\CurrentControlSet\Control\SafeBoot\Network\sermouse.sys","",0x00000000,"Driver"
 HKLM,"SYSTEM\CurrentControlSet\Control\SafeBoot\Network\SharedAccess","",0x00000000,"Service"
@@ -1947,8 +1951,8 @@ HKLM,"SYSTEM\CurrentControlSet\Services\EventLog","Type",0x00010001,0x00000020
 HKLM,"SYSTEM\CurrentControlSet\Services\EventLog\Parameters","ServiceDll",0x00020000,"%SystemRoot%\system32\wevtsvc.dll"
 
 HKLM,"SYSTEM\CurrentControlSet\Services\EventLog\Application",,0x00000010
-HKLM,"SYSTEM\CurrentControlSet\Services\EventLog\Application","File",0x00020000,"%SystemRoot%\system32\config\AppEvent.Evt"
-HKLM,"SYSTEM\CurrentControlSet\Services\EventLog\Application","MaxSize",0x00010003,5242880
+HKLM,"SYSTEM\CurrentControlSet\Services\EventLog\Application","File",0x00020000,"%SystemRoot%\system32\winevt\Logs\Application.evtx"
+HKLM,"SYSTEM\CurrentControlSet\Services\EventLog\Application","MaxSize",0x00010003,20971520
 HKLM,"SYSTEM\CurrentControlSet\Services\EventLog\Application","Retention",0x00010003,0
 HKLM,"SYSTEM\CurrentControlSet\Services\EventLog\Application\Application Error","EventMessageFile",0x00020000,"%SystemRoot%\system32\wer.dll"
 HKLM,"SYSTEM\CurrentControlSet\Services\EventLog\Application\Application Error","ProviderGuid",0x00000000,"{a0e9b465-b939-57d7-b27d-95d8e925ff57}"
@@ -1960,8 +1964,8 @@ HKLM,"SYSTEM\CurrentControlSet\Services\EventLog\Security","Retention",0x0001000
 HKLM,"SYSTEM\CurrentControlSet\Services\EventLog\Security\Microsoft-Windows-Security-Auditing",,0x00000010
 
 HKLM,"SYSTEM\CurrentControlSet\Services\EventLog\System",,0x00000010
-HKLM,"SYSTEM\CurrentControlSet\Services\EventLog\System","File",0x00020000,"%SystemRoot%\system32\config\SysEvent.Evt"
-HKLM,"SYSTEM\CurrentControlSet\Services\EventLog\System","MaxSize",0x00010003,5242880
+HKLM,"SYSTEM\CurrentControlSet\Services\EventLog\System","File",0x00020000,"%SystemRoot%\system32\winevt\Logs\System.evtx"
+HKLM,"SYSTEM\CurrentControlSet\Services\EventLog\System","MaxSize",0x00010003,20971520
 HKLM,"SYSTEM\CurrentControlSet\Services\EventLog\System","Retention",0x00010003,0
 HKLM,"SYSTEM\CurrentControlSet\Services\EventLog\System\Application Popup","EventMessageFile",0x00020000,"%SystemRoot%\system32\ntdll.dll"
 HKLM,"SYSTEM\CurrentControlSet\Services\EventLog\System\Application Popup","TypesSupported",0x00010003,0x00000007
@@ -1969,6 +1973,10 @@ HKLM,"SYSTEM\CurrentControlSet\Services\EventLog\System\EventLog","EventMessageF
 HKLM,"SYSTEM\CurrentControlSet\Services\EventLog\System\EventLog","TypesSupported",0x00010003,0x00000007
 HKLM,"SYSTEM\CurrentControlSet\Services\EventLog\System\Service Control Manager","EventMessageFile",0x00020000,"%SystemRoot%\system32\netevent.dll"
 HKLM,"SYSTEM\CurrentControlSet\Services\EventLog\System\Service Control Manager","TypesSupported",0x00010003,0x00000007
+HKLM,"SYSTEM\CurrentControlSet\Services\EventLog\System\Microsoft-Windows-Kernel-General","EventMessageFile",0x00020000,"%SystemRoot%\system32\netevent.dll"
+HKLM,"SYSTEM\CurrentControlSet\Services\EventLog\System\Microsoft-Windows-Kernel-General","TypesSupported",0x00010003,0x00000007
+HKLM,"SYSTEM\CurrentControlSet\Services\EventLog\System\Microsoft-Windows-Winlogon","EventMessageFile",0x00020000,"%SystemRoot%\system32\winlogon.exe"
+HKLM,"SYSTEM\CurrentControlSet\Services\EventLog\System\Microsoft-Windows-Winlogon","TypesSupported",0x00010003,0x00000007
 HKLM,"SYSTEM\CurrentControlSet\Services\EventLog\System\LsaSrv","EventMessageFile",0x00020000,"%SystemRoot%\system32\lsasrv.dll"
 HKLM,"SYSTEM\CurrentControlSet\Services\EventLog\System\LsaSrv","TypesSupported",0x00010003,0x00000007
 

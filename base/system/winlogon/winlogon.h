@@ -652,6 +652,12 @@ GetSetupType(VOID);
 BOOL
 RunSetup(VOID);
 
+VOID
+WlRunSetupAccountRetire(VOID);
+
+VOID
+WlClearStaleUpgradeMarker(VOID);
+
 /* shutdown.h */
 DWORD
 TerminateSystemShutdown(VOID);
@@ -700,5 +706,13 @@ WlBootSpinnerStop(VOID);
 /* uacupgrade.c */
 VOID
 WlApplyUacUpgradeRule(VOID);
+
+/* events.c */
+VOID
+WlEventLogonReceived(DWORD SessionId);
+VOID
+WlEventLogonFinished(DWORD SessionId);
+VOID
+WlEventLogoff(DWORD SessionId);
 
 #endif /* __WINLOGON_MAIN_H__ */

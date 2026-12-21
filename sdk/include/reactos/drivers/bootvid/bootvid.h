@@ -43,6 +43,29 @@ NTAPI
 VidQueryFrameBufferInfo(
     _Out_ PLOADER_PARAMETER_FRAMEBUFFER FrameBufferInfo);
 
+typedef struct _VID_CRASH_SURFACE
+{
+    PUCHAR Base;
+    ULONG Stride;
+    ULONG Width;
+    ULONG Height;
+    ULONG Dpi;
+} VID_CRASH_SURFACE, *PVID_CRASH_SURFACE;
+
+BOOLEAN
+NTAPI
+VidQueryCrashSurface(
+    _Out_ PVID_CRASH_SURFACE Surface);
+
+VOID
+NTAPI
+VidFlushCrashSurface(
+    _In_opt_ PVOID Context,
+    _In_ ULONG Left,
+    _In_ ULONG Top,
+    _In_ ULONG Right,
+    _In_ ULONG Bottom);
+
 NTSTATUS
 NTAPI
 VidSetVirtualFrameBuffer(

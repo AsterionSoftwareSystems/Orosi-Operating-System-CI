@@ -41,6 +41,13 @@ std::vector<const wchar_t*> columnsFor(Module m){
     default:return {L"Name",L"Type",L"Description"};
     }
 }
+std::vector<Text> eventChannelPath(const Text& c){ // Microsoft-Windows-X/Y -> Microsoft, Windows, X, Y; Microsoft-X/Y -> Microsoft, X, Y; Other/Y -> Other, Y
+    std::vector<Text> p;auto slash=c.find(L'/');Text head=c.substr(0,slash);
+    if(!_wcsnicmp(head.c_str(),L"Microsoft-Windows-",18)&&head.size()>18)p={L"Microsoft",L"Windows",head.substr(18)};
+    else if(!_wcsnicmp(head.c_str(),L"Microsoft-",10)&&head.size()>10)p={L"Microsoft",head.substr(10)};
+    else p={head};
+    while(slash!=Text::npos){auto next=c.find(L'/',slash+1);p.push_back(c.substr(slash+1,next==Text::npos?Text::npos:next-slash-1));slash=next;}
+    return p;}
 std::vector<NavNode> navigation(const Snapin& entry,const Target& t){
     std::vector<NavNode> nav;auto add=[&](Module m,Text title,int parent,Text channel={}){auto s=moduleSnapin(m);nav.push_back({s?s:&entry,std::move(title),std::move(channel),parent});return int(nav.size()-1);};
     if(entry.id==Module::Computer){ // the Windows 11 tree; a hosted module brings its own subtree (Event Viewer logs, task folders, Users and Groups, device classes)
@@ -59,16 +66,35 @@ std::vector<NavNode> navigation(const Snapin& entry,const Target& t){
         int root=add(Module::Events,L"Event Viewer ("+local(t)+L")",-1,t.logFile?Text{}:Text(L"@overview"));if(!t.logFile)nav.back().category=L"Overview";
         int custom=add(Module::Events,L"Custom Views",root);
         auto addView=[&](const CustomView& v){add(Module::Events,v.name,custom);nav.back().view=v.queryList;nav.back().viewFile=v.file;};
-        try{auto admin=administrativeEvents(t);addView(admin);nav[custom].view=admin.queryList;}catch(const Failure&){}
+        {CustomView admin;admin.name=L"Administrative Events";admin.queryList=AdministrativeEventsPending;addView(admin);nav[custom].view=admin.queryList;}
         if(t.machine.empty())try{for(auto& v:customViews())addView(v);}catch(const Failure&){}
-        int logs=add(Module::Events,L"Windows Logs",root,L"System");
+        int logs=add(Module::Events,L"Windows Logs",root,L"@folder|Windows Logs"); // folder nodes list their logs (Name, Type, Number of Events, Size), as on Windows
         for(auto c:{L"Application",L"Security",L"Setup",L"System",L"ForwardedEvents"})add(Module::Events,wcscmp(c,L"ForwardedEvents")?c:L"Forwarded Events",logs,c);
-        int apps=add(Module::Events,L"Applications and Services Logs",root,L"System");
+        int apps=add(Module::Events,L"Applications and Services Logs",root,L"@folder");
         if(t.logFile){int saved=add(Module::Events,L"Saved Logs",root,L"System");auto name=t.channel.substr(t.channel.find_last_of(L"\\/")+1);
             add(Module::Events,name,saved,t.channel);nav.back().file=true;}
-        try{size_t n=0;for(auto& c:eventChannels(t)){
+        try{ // Applications and Services Logs > Microsoft > Windows > TaskScheduler > Operational, as in Event Viewer on Windows
+            auto channels=eventChannels(t);
+            std::sort(channels.begin(),channels.end(),[](const Text& a,const Text& b){return _wcsicmp(a.c_str(),b.c_str())<0;});
+            std::map<Text,int> folders;size_t n=0;
+            for(auto& c:channels){
                 if(c==L"Application"||c==L"Security"||c==L"Setup"||c==L"System"||c==L"ForwardedEvents")continue;
-                if(++n>256)break;add(Module::Events,c,apps,c);}}
+                if(++n>4096)break;
+                int parent=apps;Text key;auto parts=eventChannelPath(c);
+                for(size_t i=0;i<parts.size();++i){
+                    key+=L"|"+parts[i];Text lower=key;for(auto& ch:lower)ch=towlower(ch);
+                    auto found=folders.find(lower);
+                    if(found==folders.end()){
+                        bool leaf=i+1==parts.size();
+                        parent=add(Module::Events,parts[i],parent,leaf?c:L"@folder"+key); // a folder shows the summary list of its contents
+                        folders[lower]=parent;
+                    }
+                    else{
+                        parent=found->second;
+                        if(i+1==parts.size())nav[size_t(parent)].channel=c; // a channel that is also a folder
+                    }
+                }
+            }}
         catch(const Failure&){} // the classic logs stay reachable without channel enumeration
         return nav;
     }

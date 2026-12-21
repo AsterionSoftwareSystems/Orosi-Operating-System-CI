@@ -153,6 +153,7 @@ list(APPEND SOURCE
     SystemParametersInfo.c
     TrackMouseEvent.c
     TrackPopupMenuEx.c
+    UipiWindowParent.c
     UncoveredWindow.c
     UpdateRegion.c
     UserHandleGrantAccess.c

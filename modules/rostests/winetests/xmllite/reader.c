@@ -2791,11 +2791,11 @@ static const ISequentialStreamVtbl chunkstreamvtbl =
     chunkstream_Write
 };
 
-/* An msinfo-like UTF-16 document: declaration, CRLF line ends, CDATA, attributes, nesting; read in odd-sized pieces */
+/* An msinfo-like UTF-16 document: declaration, CRLF line ends, comments, PIs, CDATA, attributes, nesting; read in odd-sized pieces */
 static void test_large_utf16_document_chunks(void)
 {
     static const ULONG chunks[] = { 1, 3, 7, 1001, 4093, 4096, 65536 };
-    unsigned int count = 400, i, c, items, values;
+    unsigned int count = 400, i, c, items, values, comments, pis;
     struct chunk_stream stream;
     const WCHAR *value;
     IXmlReader *reader;
@@ -2828,17 +2828,29 @@ static void test_large_utf16_document_chunks(void)
         hr = IXmlReader_SetInput(reader, (IUnknown *)&stream.ISequentialStream_iface);
         ok(hr == S_OK, "Unexpected hr %#lx.\n", hr);
 
-        items = values = 0;
+        items = values = comments = pis = 0;
         while ((hr = IXmlReader_Read(reader, &type)) == S_OK)
         {
             WCHAR expected[32];
 
-            if (type != XmlNodeType_CDATA)
+            if (type != XmlNodeType_CDATA && type != XmlNodeType_Comment && type != XmlNodeType_ProcessingInstruction)
                 continue;
             hr = IXmlReader_GetValue(reader, &value, NULL);
             if (hr != S_OK)
                 break;
-            if (items == values)
+            if (type == XmlNodeType_Comment)
+            {
+                swprintf(expected, ARRAY_SIZE(expected), L" row %04u ", comments);
+                if (!wcscmp(value, expected))
+                    comments++;
+            }
+            else if (type == XmlNodeType_ProcessingInstruction)
+            {
+                swprintf(expected, ARRAY_SIZE(expected), L"%04u", pis);
+                if (!wcscmp(value, expected))
+                    pis++;
+            }
+            else if (items == values)
             {
                 swprintf(expected, ARRAY_SIZE(expected), L"Item %04u name", items);
                 if (!wcscmp(value, expected))
@@ -2854,6 +2866,8 @@ static void test_large_utf16_document_chunks(void)
         ok(hr == S_FALSE, "chunk %lu: unexpected hr %#lx after %u items.\n", chunks[c], hr, items);
         ok(items == count && values == count, "chunk %lu: %u items and %u values in order, expected %u.\n",
            chunks[c], items, values, count);
+        ok(comments == count && pis == count, "chunk %lu: %u comments and %u PIs in order, expected %u.\n",
+           chunks[c], comments, pis, count);
         IXmlReader_Release(reader);
     }
     free(text);

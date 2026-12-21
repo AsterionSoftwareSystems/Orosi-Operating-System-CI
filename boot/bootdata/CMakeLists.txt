@@ -111,7 +111,7 @@ add_cd_file(FILE ${_boot_media_freeldr_ini} DESTINATION root NO_CAB NAME_ON_CD f
 if(ORS_SETUP_PACKAGES)
     string(REPLACE ";" "\n" _setup_packages_text "${ORS_SETUP_PACKAGES}")
     file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/Packages.lst "${_setup_packages_text}\n")
-    add_cd_file(FILE ${CMAKE_CURRENT_BINARY_DIR}/Packages.lst DESTINATION reactos/Setup NO_CAB FOR bootcd livecd)
+    add_cd_file(FILE ${CMAKE_CURRENT_BINARY_DIR}/Packages.lst DESTINATION reactos/Setup NO_CAB FOR bootcd livecd preinstall)
 endif()
 
 # Unattend

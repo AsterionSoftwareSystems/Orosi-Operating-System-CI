@@ -47,6 +47,21 @@ fi
 "$driver" --format "$workdir/512.ntfs" 131072 0 8 DEFAULT
 test "$(od -An -tu2 -j11 -N2 "$workdir/512.ntfs" | tr -d ' ')" -eq 512
 
+# A quick format over a used volume must still clear records 16-23: fill them with in-use FILE records first
+python3 -I - "$workdir/512.ntfs" <<'EOF'
+import struct, sys
+f = open(sys.argv[1], 'r+b')
+boot = f.read(512)
+bps, spc = struct.unpack_from('<HB', boot, 11)
+mft = struct.unpack_from('<Q', boot, 0x30)[0] * bps * spc
+for n in range(16, 24):
+    record = bytearray(b'FILE' + bytes(1020))
+    struct.pack_into('<H', record, 0x16, 1)
+    f.seek(mft + n * 1024)
+    f.write(record)
+EOF
+"$driver" --reformat "$workdir/512.ntfs" 131072 0 8 DEFAULT
+
 # As Windows formats: records 12-15 are in use and set in the $MFT bitmap; 16-23 are all zero and clear
 for volume in "$image" "$workdir/512.ntfs"; do
 python3 -I - "$volume" <<'EOF'

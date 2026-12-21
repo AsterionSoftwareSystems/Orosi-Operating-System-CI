@@ -104,6 +104,9 @@ LoadEventSources(HKEY hKey,
 PEVENTSOURCE
 GetEventSourceByName(LPCWSTR Name);
 
+PEVENTSOURCE
+FindEventSourceInRegistry(LPCWSTR Name);
+
 
 /* file.c */
 VOID LogfListInitialize(VOID);

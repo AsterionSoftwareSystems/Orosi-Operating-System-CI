@@ -493,6 +493,7 @@ int WhoamiGroups(void)
     DWORD cchGroupName, cchDomainName;
 
     SID_NAME_USE Use = 0;
+    BOOL Resolved;
     BYTE SidNameUseStr[12] =
     {
         /* SidTypeUser           */ -1,
@@ -536,42 +537,61 @@ int WhoamiGroups(void)
         cchGroupName  = _countof(szGroupName);
         cchDomainName = _countof(szDomainName);
 
-        if (!LookupAccountSidW(NULL,
+        Resolved = LookupAccountSidW(NULL,
                                pGroupInfo->Groups[dwIndex].Sid,
                                (LPWSTR)&szGroupName,
                                &cchGroupName,
                                (LPWSTR)&szDomainName,
                                &cchDomainName,
-                               &Use))
+                               &Use);
+        if (!Resolved)
         {
             Use = SidTypeUnknown;
         }
 
         /* the original tool seems to limit the list to these kind of SID items */
-        if ((Use == SidTypeWellKnownGroup || Use == SidTypeAlias ||
+        if ((!Resolved ||
+            Use == SidTypeWellKnownGroup || Use == SidTypeAlias ||
             Use == SidTypeLabel) && !(pGroupInfo->Groups[dwIndex].Attributes & SE_GROUP_LOGON_ID))
         {
             WCHAR tmpBuffer[666];
+            WCHAR UnknownType[64];
 
-            /* 1- format it as DOMAIN\GROUP if the domain exists, or just GROUP if not */
-            _snwprintf(tmpBuffer,
-                       _countof(tmpBuffer),
-                       L"%s%s%s",
-                       szDomainName,
-                       cchDomainName ? L"\\" : L"",
-                       szGroupName);
-
-            WhoamiSetTable(GroupTable, tmpBuffer, PrintingRow, 0);
-
-            /* 2- let's find out the group type by using a simple lookup table for lack of a better method */
-            WhoamiSetTable(GroupTable, WhoamiLoadRcString(SidNameUseStr[Use]), PrintingRow, 1);
-
-            /* 3- turn that SID into text-form */
+            /* turn the SID into text-form first: it is the SID column, and the
+             * group-name column too when the SID cannot be resolved to a name */
+            pSidStr = NULL;
             ConvertSidToStringSidW(pGroupInfo->Groups[dwIndex].Sid, &pSidStr);
 
-            WhoamiSetTable(GroupTable, pSidStr, PrintingRow, 2);
+            if (Resolved)
+            {
+                /* format it as DOMAIN\GROUP if the domain exists, or just GROUP if not */
+                _snwprintf(tmpBuffer,
+                           _countof(tmpBuffer),
+                           L"%s%s%s",
+                           szDomainName,
+                           cchDomainName ? L"\\" : L"",
+                           szGroupName);
 
-            LocalFree(pSidStr);
+                WhoamiSetTable(GroupTable, tmpBuffer, PrintingRow, 0);
+
+                /* group type from a simple lookup table for lack of a better method */
+                WhoamiSetTable(GroupTable, WhoamiLoadRcString(SidNameUseStr[Use]), PrintingRow, 1);
+            }
+            else
+            {
+                /* the name could not be resolved (e.g. the LSA lookup is unavailable):
+                 * show the group by its string SID rather than dropping it */
+                WhoamiSetTable(GroupTable, pSidStr ? pSidStr : L"", PrintingRow, 0);
+                if (LoadStringW(NULL, IDS_TP_UNKNOWN, UnknownType, _countof(UnknownType)) == 0)
+                    StringCchCopyW(UnknownType, _countof(UnknownType), L"Unknown");
+                WhoamiSetTable(GroupTable, UnknownType, PrintingRow, 1);
+            }
+
+            /* the SID column */
+            WhoamiSetTable(GroupTable, pSidStr ? pSidStr : L"", PrintingRow, 2);
+
+            if (pSidStr)
+                LocalFree(pSidStr);
 
             /* 4- reuse that buffer for appending the attributes in text-form at the very end */
             ZeroMemory(tmpBuffer, sizeof(tmpBuffer));

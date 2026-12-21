@@ -2510,7 +2510,7 @@
 @ stub -arch=win64 IoQueueWorkItemToNode
 @ stub -arch=win64 IoRecordIoAttribution
 @ stdcall IoRegisterBootDriverCallback(ptr ptr)
-@ stub -arch=win64 IoRegisterContainerNotification
+@ stdcall IoRegisterContainerNotification(long ptr ptr long ptr)
 @ stub -arch=win64 IoRegisterDriverProxyEndpoints
 @ stub -arch=win64 IoRegisterFsRegistrationChangeMountAware
 @ stub -arch=win64 IoRegisterIoTracking
@@ -2557,7 +2557,7 @@
 @ stdcall IoTryQueueWorkItem(ptr ptr long ptr)
 @ stdcall IoUninitializeWorkItem(ptr)
 @ stdcall IoUnregisterBootDriverCallback(ptr)
-@ stub -arch=win64 IoUnregisterContainerNotification
+@ stdcall IoUnregisterContainerNotification(ptr)
 @ stub -arch=win64 IoUnregisterIoTracking
 @ stdcall IoUnregisterPlugPlayNotificationEx(ptr)
 @ stub -arch=win64 IoUnregisterPriorityCallback
@@ -3403,7 +3403,7 @@
 @ stdcall -version=0x600+ ZwGetNextThread(ptr ptr long long long ptr)
 @ stdcall ZwGetNotificationResourceManager(ptr ptr long ptr ptr long ptr)
 @ stdcall ZwManagePartition(ptr ptr long ptr long)
-@ stub -arch=win64 ZwMapViewOfSectionEx
+@ stdcall ZwMapViewOfSectionEx(ptr ptr ptr ptr ptr long long ptr long)
 @ stdcall -arch=win64 ZwNotifyChangeDirectoryFileEx(ptr ptr ptr ptr ptr ptr long long long long)
 @ stub -arch=win64 ZwNotifyChangeSession
 @ stub -arch=win64 ZwOpenCpuPartition

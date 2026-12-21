@@ -186,7 +186,7 @@ private:
         for(size_t i=0;i<nav.size();++i)if((!cat.empty()&&nav[i].category==cat)||(cat==L"security"&&nav[i].title==L"Security Settings")){if(HTREEITEM it=findItem(TreeView_GetRoot(tree),i+1)){TreeView_SelectItem(tree,it);TreeView_EnsureVisible(tree,it);}return;}}
     void setColumns(){
         auto names=columnsFor(active->id);while(columns)ListView_DeleteColumn(list,--columns);if(certFrame)names=certmgr::columns(category);
-        if(active->id==Module::Events&&folder())names={L"Name",L"Type",L"Number of Events",L"Size"}; // the folder summary list, as on Windows
+        if(active->id==Module::Events&&folder())names=folderNameOnly?std::vector<const wchar_t*>{L"Name"}:std::vector<const wchar_t*>{L"Name",L"Type",L"Number of Events",L"Size"}; // the folder summary list, as on Windows: Name alone when every child is a folder
         if(active->id==Module::Security&&(category==L"root"||category==L"Account Policies"||category==L"Local Policies"))names={L"Name",L"Description"}; // folder nodes, as on Windows
         if(active->id==Module::Users)names=category==L"root"?std::vector<const wchar_t*>{L"Name"}:category==L"Group"?std::vector<const wchar_t*>{L"Name",L"Description"}:names;
         for(auto n:names){LVCOLUMNW col{LVCF_WIDTH|LVCF_TEXT};col.cx=160;col.pszText=const_cast<LPWSTR>(n);ListView_InsertColumn(list,int(columns),&col);++columns;}
@@ -219,6 +219,7 @@ private:
         if(!(save?GetSaveFileNameW(&of):GetOpenFileNameW(&of)))return {};return path;}
     // Event Viewer commands: custom views, Filter Current Log, saved logs, log properties and Clear Log.
     bool overview()const{return (active&&active->id==Module::Events&&target.view.empty()&&!target.logFile&&target.channel==L"@overview")||(w11&&active&&active->id==Module::Computer&&category==L"wmi");} // the Overview and Summary page of the Event Viewer root
+    bool folderNameOnly=false; // the folder page's rows are all folders: the list shows Name only (Microsoft, Microsoft\Windows on Windows)
     bool folder()const{return active&&active->id==Module::Events&&target.view.empty()&&!target.logFile&&target.channel.rfind(L"@folder",0)==0;} // a folder of logs (Windows Logs, Applications and Services Logs, Microsoft, ...): the summary list of its contents, as on Windows
     void eventCommand(int id){
         try{
@@ -231,7 +232,7 @@ private:
             if(id==CreateView){CustomView v;Text q;if(!eventFilterDialog(h,target,true,q,&v))return;v.queryList=q;activeViewFile=saveCustomView(v);target.view=q;buildTree(*active);return;}
             if(id==ImportView){auto f=fileDialog(h,L"Custom view (*.xml)\0*.xml\0",L"xml",false);if(f.empty())return;
                 auto v=readCustomViewFile(f);v.file.clear();v.allUsers=false;activeViewFile=saveCustomView(v);target.view=v.queryList;buildTree(*active);return;}
-            if(id==ExportView&&view){auto f=fileDialog(h,L"Custom view (*.xml)\0*.xml\0",L"xml",true);if(f.empty())return;
+            if(id==ExportView&&view&&target.view!=AdministrativeEventsPending){auto f=fileDialog(h,L"Custom view (*.xml)\0*.xml\0",L"xml",true);if(f.empty())return;
                 CustomView v=custom?readCustomViewFile(activeViewFile):CustomView{};if(!custom){v.name=L"Administrative Events";v.queryList=target.view;}exportCustomView(v,f);return;}
             if(id==DeleteView&&custom){if(MessageBoxW(h,L"Delete this custom view?",L"Event Viewer",MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2)!=IDYES)return;
                 deleteCustomView(activeViewFile);activeViewFile.clear();target.view.clear();buildTree(*active);return;}
@@ -344,7 +345,7 @@ private:
                 EnableMenuItem(menu,cmd,MF_BYCOMMAND|(yes?MF_ENABLED:MF_GRAYED));}
             {bool ev=active->id==Module::Events,view=ev&&!target.view.empty(),custom=view&&!activeViewFile.empty(),log=ev&&!view&&!target.logFile&&!folder();
                 auto on=[&](int cmd,bool yes){EnableMenuItem(menu,cmd,MF_BYCOMMAND|(yes?MF_ENABLED:MF_GRAYED));};
-                on(FilterLog,custom||(ev&&!view&&!folder()));on(ClearFilter,ev&&!view&&!target.query.empty());on(CreateView,ev);on(ImportView,ev&&target.machine.empty());on(ExportView,view);on(DeleteView,custom);on(EditView,custom);
+                on(FilterLog,custom||(ev&&!view&&!folder()));on(ClearFilter,ev&&!view&&!target.query.empty());on(CreateView,ev);on(ImportView,ev&&target.machine.empty());on(ExportView,view&&target.view!=AdministrativeEventsPending);on(DeleteView,custom);on(EditView,custom);
                 on(OpenSavedLog,ev&&target.machine.empty());on(SaveAllAs,ev&&target.machine.empty()&&!folder());on(ClearLog,log);on(LogProps,log);}
             for(int cmd:{SelectChannel,LiveEvents})EnableMenuItem(menu,cmd,MF_BYCOMMAND|(active->id==Module::Events?MF_ENABLED:MF_GRAYED));
             CheckMenuItem(menu,LiveEvents,MF_BYCOMMAND|(active->id==Module::Events&&live?MF_CHECKED:MF_UNCHECKED));
@@ -557,7 +558,8 @@ private:
         case WM_COMMAND:if(LOWORD(w)==Search&&HIWORD(w)==EN_CHANGE)filter();else command(LOWORD(w));return 0;
         case WM_NOTIFY:{auto n=reinterpret_cast<NMHDR*>(l);if(w11&&n->code==TTN_GETDISPINFOW){auto d=reinterpret_cast<NMTTDISPINFOW*>(l);const wchar_t* tip=compmgmt::tooltip(int(d->hdr.idFrom));if(certFrame&&!*tip)tip=certmgr::tooltip(int(d->hdr.idFrom));d->lpszText=const_cast<wchar_t*>(tip);return 0;}
             if(certFrame&&n->idFrom==Tree&&n->code==TVN_ITEMEXPANDINGW){auto t=reinterpret_cast<NMTREEVIEWW*>(l);if((t->action&TVE_EXPAND)&&!TreeView_GetChild(tree,t->itemNew.hItem)){TVITEMW it{};it.mask=TVIF_HANDLE|TVIF_CHILDREN;it.hItem=t->itemNew.hItem;it.cChildren=0;TreeView_SetItem(tree,&it);return TRUE;}}if(n->idFrom==Tree&&n->code==TVN_SELCHANGEDW){auto t=reinterpret_cast<NMTREEVIEWW*>(l);size_t i=size_t(t->itemNew.lParam);if(!i||i>nav.size())return 0;auto& node=nav[i-1];navIndex=i-1;if(w11&&!navigating){history.resize(historyPos);history.push_back(i);historyPos=history.size();}
-                KillTimer(h,1);live=false;bool changed=active!=node.snapin;active=node.snapin;category=node.category;if(!node.channel.empty()){target.channel=node.channel;target.logFile=node.file;}
+                KillTimer(h,1);live=false;bool changed=active!=node.snapin;active=node.snapin;category=node.category;folderNameOnly=false;if(!node.channel.empty()){target.channel=node.channel;target.logFile=node.file;}
+                if(node.view==AdministrativeEventsPending)try{auto query=administrativeEvents(target).queryList;for(auto& n:nav)if(n.view==AdministrativeEventsPending)n.view=query;}catch(const Failure&){}
                 target.view=node.view;activeViewFile=node.viewFile;target.query.clear();
                 if(active->id==Module::Performance){live=true;SetTimer(h,1,2000,nullptr);}if(changed||active->id==Module::Security||active->id==Module::Users||active->id==Module::Events||(w11&&(active->id==Module::Computer||certFrame))){setColumns();syncListIcons();tabsFor();}cpu.reset();layout();refresh();}
             if(n->idFrom==107&&n->code==TCN_SELCHANGE){if(active->id==Module::Policy){standardView=TabCtrl_GetCurSel(tabs)==1;setColumns();layout();showPreview();InvalidateRect(list,nullptr,FALSE);}else showPreview();}
@@ -578,7 +580,12 @@ private:
             if(!reply.securityItem.empty()){
                 Text detail=reply.securityItem+L"\r\n\r\n"+(reply.error.empty()?reply.descriptor:reply.error);
                 filter();DialogBoxParamW(nullptr,MAKEINTRESOURCEW(3),h,detailDialog,reinterpret_cast<LPARAM>(detail.c_str()));
-            }else{rows=std::move(reply.rows);failure=std::move(reply.error);loading=false;if(active->id==Module::Performance){cpu.record(rows);InvalidateRect(chart,nullptr,FALSE);}filter();if(!pendingView.selectedName.empty()){for(size_t i=0;i<shown.size();++i){const auto& r=rows[shown[i]];if(r.name==pendingView.selectedName&&r.type==pendingView.selectedType&&identity(r)==pendingView.selectedIdentity){ListView_SetItemState(list,int(i),LVIS_SELECTED|LVIS_FOCUSED,LVIS_SELECTED|LVIS_FOCUSED);ListView_EnsureVisible(list,int(i),FALSE);break;}}pendingView.selectedName.clear();}}return 0;}
+            }else{rows=std::move(reply.rows);failure=std::move(reply.error);loading=false;if(active->id==Module::Performance){cpu.record(rows);InvalidateRect(chart,nullptr,FALSE);}
+                if(folder()){bool nameOnly=!rows.empty();for(auto& r:rows)nameOnly=nameOnly&&r.value.empty();if(nameOnly!=folderNameOnly){folderNameOnly=nameOnly;setColumns();}} // a folder row carries no channel
+                filter();
+                /* a folder page selects its first row when it opens, as on Windows */
+                if(folder()&&!shown.empty()&&pendingView.selectedName.empty())ListView_SetItemState(list,0,LVIS_SELECTED|LVIS_FOCUSED,LVIS_SELECTED|LVIS_FOCUSED);
+                if(!pendingView.selectedName.empty()){for(size_t i=0;i<shown.size();++i){const auto& r=rows[shown[i]];if(r.name==pendingView.selectedName&&r.type==pendingView.selectedType&&identity(r)==pendingView.selectedIdentity){ListView_SetItemState(list,int(i),LVIS_SELECTED|LVIS_FOCUSED,LVIS_SELECTED|LVIS_FOCUSED);ListView_EnsureVisible(list,int(i),FALSE);break;}}pendingView.selectedName.clear();}}return 0;}
         case WM_DRAWITEM:{auto d=reinterpret_cast<DRAWITEMSTRUCT*>(l);if(chart&&d->hwndItem==chart&&brush){cpu.paint(*d,font,brush,dark,dpi);return TRUE;}break;}
         case WM_ERASEBKGND:if(brush){RECT r{};GetClientRect(h,&r);FillRect(reinterpret_cast<HDC>(w),&r,brush);return 1;}break;
         case WM_CTLCOLORSTATIC:case WM_CTLCOLOREDIT:if(brush){auto dc=reinterpret_cast<HDC>(w);SetTextColor(dc,dark?RGB(245,245,245):GetSysColor(COLOR_WINDOWTEXT));SetBkColor(dc,dark?RGB(32,32,32):GetSysColor(COLOR_WINDOW));return reinterpret_cast<LRESULT>(brush);}break;

@@ -286,6 +286,8 @@ BEGIN
     IDS_OOBE_EXPAND_RESTART "Orosi 将重新启动以扩展驱动器 C:"
     IDS_OOBE_EXPAND_RESTART_TEXT "驱动器 C: 将扩大到占满存储设备，然后 Orosi 重新启动。重新启动后，此设置程序会再次打开。"
     IDS_OOBE_EXPAND_FAILED "Orosi 无法扩展驱动器 C: (lntexpandstorage 退出代码 %lu)。设置将继续；你可以稍后在命令提示符中使用 lntexpandstorage 重试。"
+    IDS_OOBE_STORAGE_CHECK_FAILED "Orosi could not check whether the storage device has room for drive C: (lntexpandstorage exit code %lu). Run lntexpandstorage in Command Prompt to see why."
+    IDS_OOBE_STORAGE_CHECK_NOTRUN "Orosi could not start lntexpandstorage to check the storage device (error %lu)."
     IDS_OOBE_APPS_SPACE "所选组件大约需要 %lu MB。驱动器 C: 有 %I64u MB 可用空间。"
     IDS_OOBE_APPS_NOSPACE "可用空间不足，无法安装所选组件"
     IDS_OOBE_APPS_NOSPACE_TEXT "它们大约需要 %lu MB，而驱动器 C: 有 %I64u MB 可用空间。请取消勾选部分组件以继续。若要稍后安装，请在命令提示符中使用 lntexpandstorage 扩展驱动器 C:，然后运行 %%SystemRoot%%\\system32\\oobe\\msoobe.exe /components。"

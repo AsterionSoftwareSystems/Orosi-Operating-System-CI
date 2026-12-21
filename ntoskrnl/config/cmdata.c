@@ -1009,6 +1009,27 @@ DATA_SEG("INITDATA") CM_SYSTEM_CONTROL_VECTOR CmControlVector[] =
         NULL
     },
     {
+        L"CrashControl",
+        L"DisplayParameters",
+        &KiCrashDisplayParameters,
+        NULL,
+        NULL
+    },
+    {
+        L"CrashControl",
+        L"CrashScreenStyle",
+        &KiCrashScreenStyleReg,
+        NULL,
+        NULL
+    },
+    {
+        L"CrashControl",
+        L"CrashScreenLanguage",
+        &KiCrashScreenLangReg,
+        NULL,
+        NULL
+    },
+    {
         NULL,
         NULL,
         NULL,

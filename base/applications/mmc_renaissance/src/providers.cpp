@@ -156,7 +156,8 @@ Rows certificates(const Target& t,const Cancel& stop){ // the Windows 11 logical
         while(out.size()<limit){checkpoint(stop);crl.p=CertEnumCRLsInStore(store,crl.p);if(!crl.p)break;out.push_back(certmgr::crlRow(crl.p,s.system));}
     }return out;
 }
-Text logSize(ULONGLONG bytes){ // as Event Viewer shows it: whole KB below 1 MB, otherwise MB with two decimals
+Text logSize(ULONGLONG bytes){ // as Event Viewer shows it: "0 Bytes" for a log never written, whole KB below 1 MB, otherwise MB with two decimals
+    if(!bytes)return L"0 Bytes";
     if(bytes<1024*1024)return std::to_wstring((bytes+1023)/1024)+L" KB";
     wchar_t s[32]{};swprintf_s(s,L"%.2f MB",double(bytes)/(1024.0*1024.0));return s;}
 Text logCount(ULONGLONG n){ // thousands separators of the user's locale
@@ -193,11 +194,11 @@ Rows eventFolderRows(const Target& t,const Cancel& stop){
             Owner<EVT_HANDLE,EvtClose> log(EvtOpenLog(session,e.channel.c_str(),EvtOpenChannelPath));
             if(log.p){if(EvtGetLogInfo(log.p,EvtLogNumberOfLogRecords,sizeof(buf),v,&used))count=logCount(v->UInt64Val);
                 if(EvtGetLogInfo(log.p,EvtLogFileSize,sizeof(buf),v,&used))size=logSize(v->UInt64Val);}
-            if(count.empty())count=L"0";}
+            if(count.empty())count=L"0";if(size.empty())size=logSize(0);} // a channel with no file yet: 0 events, "0 Bytes", as Windows shows Forwarded Events
         row.cells={e.title,type,count,size};out.push_back(std::move(row));}
     return out;}
 Rows events(const Target& t,const Cancel& stop){
-    if(t.channel==L"@overview"&&t.view.empty()&&!t.logFile){Row r;r.name=L"Overview";r.type=L"Overview";r.value=eventOverview(t);return {std::move(r)};}
+    if(t.channel==L"@overview"&&t.view.empty()&&!t.logFile){Row r;r.name=L"Overview";r.type=L"Overview";r.value=eventOverview(t,stop);return {std::move(r)};}
     if(t.channel.rfind(L"@folder",0)==0&&t.view.empty()&&!t.logFile)return eventFolderRows(t,stop);
     EVT_HANDLE session=nullptr;if(!t.machine.empty()){
         EVT_RPC_LOGIN login{};login.Server=const_cast<LPWSTR>(t.machine.c_str());login.Flags=EvtRpcLoginAuthDefault;
@@ -209,9 +210,10 @@ Rows events(const Target& t,const Cancel& stop){
     wincheck(q.p!=nullptr,(L"Query event log "+t.channel).c_str());
     Owner<EVT_HANDLE,EvtClose> context(EvtCreateRenderContext(0,nullptr,EvtRenderContextSystem));
     wincheck(context.p!=nullptr,L"Create event render context");Rows out;
-    while(out.size()<1000){checkpoint(stop);EVT_HANDLE e=nullptr;DWORD count=0;
-        if(!EvtNext(q.p,1,&e,2000,0,&count)){if(GetLastError()==ERROR_NO_MORE_ITEMS)break;wincheck(false,L"Read event log");}
-        Owner<EVT_HANDLE,EvtClose> entry(e);DWORD bytes=0,n=0;EvtRender(context.p,e,EvtRenderEventValues,0,nullptr,&bytes,&n);
+    struct Batch{EVT_HANDLE h[64]{};DWORD n=0;~Batch(){for(DWORD i=0;i<n;++i)if(h[i])EvtClose(h[i]);}};
+    while(out.size()<1000){checkpoint(stop);Batch batch;DWORD want=1000-DWORD(out.size());if(want>64)want=64;
+        if(!EvtNext(q.p,want,batch.h,2000,0,&batch.n)){batch.n=0;if(GetLastError()==ERROR_NO_MORE_ITEMS)break;wincheck(false,L"Read event log");}
+        for(DWORD k=0;k<batch.n;++k){EVT_HANDLE e=batch.h[k];DWORD bytes=0,n=0;EvtRender(context.p,e,EvtRenderEventValues,0,nullptr,&bytes,&n);
         if(GetLastError()!=ERROR_INSUFFICIENT_BUFFER||bytes>4*1024*1024)wincheck(false,L"Read event properties");
         std::vector<BYTE> buffer(bytes);wincheck(EvtRender(context.p,e,EvtRenderEventValues,bytes,buffer.data(),&bytes,&n)!=0,L"Render event properties");
         auto p=reinterpret_cast<EVT_VARIANT*>(buffer.data());
@@ -230,6 +232,7 @@ Rows events(const Target& t,const Cancel& stop){
             Row row{source,L"Event "+std::to_wstring(p[EvtSystemEventID].UInt16Val),description,std::move(identity)};
             row.cells={level<6?levels[level]:std::to_wstring(level),localTime(ft),source,std::to_wstring(p[EvtSystemEventID].UInt16Val),task?L"("+std::to_wstring(task)+L")":L"None"};
             out.push_back(std::move(row));
+        }
         }
     }return out;
 }

@@ -28,7 +28,7 @@ BOOL QueryConfig(LPCTSTR ServiceName)
                              SC_MANAGER_CONNECT);
     if (hManager == NULL)
     {
-        _tprintf(_T("[SC] OpenSCManager FAILED %lu:\n\n"), GetLastError());
+        PrintApiFailure(_T("OpenSCManager"));
         bResult = FALSE;
         goto done;
     }
@@ -36,7 +36,7 @@ BOOL QueryConfig(LPCTSTR ServiceName)
     hService = OpenService(hManager, ServiceName, SERVICE_QUERY_CONFIG);
     if (hService == NULL)
     {
-        _tprintf(_T("[SC] OpenService FAILED %lu:\n\n"), GetLastError());
+        PrintApiFailure(_T("OpenService"));
         bResult = FALSE;
         goto done;
     }
@@ -48,7 +48,7 @@ BOOL QueryConfig(LPCTSTR ServiceName)
     {
         if (GetLastError() != ERROR_INSUFFICIENT_BUFFER || cbBytesNeeded == 0)
         {
-            _tprintf(_T("[SC] QueryServiceConfig FAILED %lu:\n\n"), GetLastError());
+            PrintApiFailure(_T("QueryServiceConfig"));
             bResult = FALSE;
             goto done;
         }
@@ -58,7 +58,7 @@ BOOL QueryConfig(LPCTSTR ServiceName)
     if (pServiceConfig == NULL)
     {
         SetLastError(ERROR_OUTOFMEMORY);
-        _tprintf(_T("[SC] HeapAlloc FAILED %lu:\n\n"), GetLastError());
+        PrintApiFailure(_T("HeapAlloc"));
         bResult = FALSE;
         goto done;
     }
@@ -68,7 +68,7 @@ BOOL QueryConfig(LPCTSTR ServiceName)
                             cbBytesNeeded,
                             &cbBytesNeeded))
     {
-        _tprintf(_T("[SC] QueryServiceConfig FAILED %lu:\n\n"), GetLastError());
+        PrintApiFailure(_T("QueryServiceConfig"));
         bResult = FALSE;
         goto done;
     }
@@ -257,7 +257,7 @@ BOOL SetConfig(LPCTSTR *ServiceArgs, INT ArgCount)
                              SC_MANAGER_CONNECT);
     if (hManager == NULL)
     {
-        _tprintf(_T("[SC] OpenSCManager FAILED %lu:\n\n"), GetLastError());
+        PrintApiFailure(_T("OpenSCManager"));
         bResult = FALSE;
         goto done;
     }
@@ -267,7 +267,7 @@ BOOL SetConfig(LPCTSTR *ServiceArgs, INT ArgCount)
                            SERVICE_CHANGE_CONFIG);
     if (hService == NULL)
     {
-        _tprintf(_T("[SC] OpenService FAILED %lu:\n\n"), GetLastError());
+        PrintApiFailure(_T("OpenService"));
         bResult = FALSE;
         goto done;
     }
@@ -284,7 +284,7 @@ BOOL SetConfig(LPCTSTR *ServiceArgs, INT ArgCount)
                              ServiceInfo.lpPassword,
                              ServiceInfo.lpDisplayName))
     {
-        _tprintf(_T("[SC] ChangeServiceConfig FAILED %lu:\n\n"), GetLastError());
+        PrintApiFailure(_T("ChangeServiceConfig"));
         bResult = FALSE;
         goto done;
     }

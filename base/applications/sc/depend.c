@@ -24,7 +24,7 @@ BOOL EnumDepend(LPCTSTR ServiceName)
                              SC_MANAGER_CONNECT);
     if (hManager == NULL)
     {
-        _tprintf(_T("[SC] OpenSCManager FAILED %lu:\n\n"), GetLastError());
+        PrintApiFailure(_T("OpenSCManager"));
         bResult = FALSE;
         goto done;
     }
@@ -32,7 +32,7 @@ BOOL EnumDepend(LPCTSTR ServiceName)
     hService = OpenService(hManager, ServiceName, SERVICE_ENUMERATE_DEPENDENTS);
     if (hService == NULL)
     {
-        _tprintf(_T("[SC] OpenService FAILED %lu:\n\n"), GetLastError());
+        PrintApiFailure(_T("OpenService"));
         bResult = FALSE;
         goto done;
     }
@@ -46,7 +46,7 @@ BOOL EnumDepend(LPCTSTR ServiceName)
     {
         if (GetLastError() != ERROR_MORE_DATA || BufferSize == 0)
         {
-            _tprintf(_T("[SC] EnumDependentServices FAILED %lu:\n\n"), GetLastError());
+            PrintApiFailure(_T("EnumDependentServices"));
             bResult = FALSE;
             goto done;
         }
@@ -56,7 +56,7 @@ BOOL EnumDepend(LPCTSTR ServiceName)
     if (pBuffer == NULL)
     {
         SetLastError(ERROR_OUTOFMEMORY);
-        _tprintf(_T("[SC] HeapAlloc FAILED %lu:\n\n"), GetLastError());
+        PrintApiFailure(_T("HeapAlloc"));
         bResult = FALSE;
         goto done;
     }
@@ -68,7 +68,7 @@ BOOL EnumDepend(LPCTSTR ServiceName)
                                &BufferSize,
                                &EntriesRead))
     {
-        _tprintf(_T("[SC] EnumDependentServices FAILED %lu:\n\n"), GetLastError());
+        PrintApiFailure(_T("EnumDependentServices"));
         bResult = FALSE;
         goto done;
     }

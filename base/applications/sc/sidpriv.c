@@ -15,7 +15,7 @@ OpenConfigService(LPCTSTR ServiceName, DWORD dwDesiredAccess, SC_HANDLE *phManag
     *phManager = OpenSCManager(NULL, NULL, SC_MANAGER_CONNECT);
     if (*phManager == NULL)
     {
-        _tprintf(_T("[SC] OpenSCManager FAILED %lu:\n\n"), GetLastError());
+        PrintApiFailure(_T("OpenSCManager"));
         return NULL;
     }
     hService = OpenService(*phManager, ServiceName, dwDesiredAccess);
@@ -23,7 +23,7 @@ OpenConfigService(LPCTSTR ServiceName, DWORD dwDesiredAccess, SC_HANDLE *phManag
     {
         DWORD dwError = GetLastError();
 
-        _tprintf(_T("[SC] OpenService FAILED %lu:\n\n"), dwError);
+        PrintApiFailure(_T("OpenService"));
         CloseServiceHandle(*phManager);
         *phManager = NULL;
         SetLastError(dwError);
@@ -63,7 +63,7 @@ BOOL QuerySidType(LPCTSTR ServiceName)
     }
     else
     {
-        _tprintf(_T("[SC] QueryServiceConfig2 FAILED %lu:\n\n"), GetLastError());
+        PrintApiFailure(_T("QueryServiceConfig2"));
         ReportLastError();
     }
 
@@ -110,7 +110,7 @@ BOOL SetSidType(LPCTSTR *ServiceArgs, INT ArgCount)
     }
     else
     {
-        _tprintf(_T("[SC] ChangeServiceConfig2 FAILED %lu:\n\n"), GetLastError());
+        PrintApiFailure(_T("ChangeServiceConfig2"));
         ReportLastError();
     }
 
@@ -166,7 +166,7 @@ BOOL QueryPrivs(LPCTSTR ServiceName)
     goto done;
 
 fail:
-    _tprintf(_T("[SC] QueryServiceConfig2 FAILED %lu:\n\n"), GetLastError());
+    PrintApiFailure(_T("QueryServiceConfig2"));
     ReportLastError();
 
 done:
@@ -220,7 +220,7 @@ BOOL SetPrivs(LPCTSTR *ServiceArgs, INT ArgCount)
     }
     else
     {
-        _tprintf(_T("[SC] ChangeServiceConfig2 FAILED %lu:\n\n"), GetLastError());
+        PrintApiFailure(_T("ChangeServiceConfig2"));
         ReportLastError();
     }
 

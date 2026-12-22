@@ -734,7 +734,7 @@ typedef struct _SERVER_INFO_1556
 } SERVER_INFO_1556, *PSERVER_INFO_1556, *LPSERVER_INFO_1556;
 cpp_quote("#endif")
 
-/*
+/* SERVER_INFO as in MS-SRVS: a union of POINTERS to the per-level structures. The previous by-value form (below) laid out NDR differently and broke interop with Windows clients and servers (SRVSVC-IDL-INTEROP). */
 typedef [switch_type(unsigned long)] union _SERVER_INFO
 {
     [case(100)] LPSERVER_INFO_100 ServerInfo100;
@@ -789,7 +789,7 @@ typedef [switch_type(unsigned long)] union _SERVER_INFO
     [case(1555)] LPSERVER_INFO_1555 ServerInfo1555;
     [case(1556)] LPSERVER_INFO_1556 ServerInfo1556;
 } SERVER_INFO, *PSERVER_INFO, *LPSERVER_INFO;
-*/
+/* By-value form, NOT MS-SRVS, kept for reference only:
 typedef [switch_type(unsigned long)] union _SERVER_INFO
 {
     [case(100)] SERVER_INFO_100 ServerInfo100;
@@ -844,6 +844,7 @@ typedef [switch_type(unsigned long)] union _SERVER_INFO
     [case(1555)] SERVER_INFO_1555 ServerInfo1555;
     [case(1556)] SERVER_INFO_1556 ServerInfo1556;
 } SERVER_INFO, *PSERVER_INFO, *LPSERVER_INFO;
+*/
 
 typedef struct _DISK_INFO
 {
@@ -1218,8 +1219,7 @@ interface srvsvc
     NetrServerGetInfo(
         [in, string, unique] SRVSVC_HANDLE ServerName,
         [in] DWORD Level,
-        [out, switch_is(Level)] LPSERVER_INFO *InfoStruct);
-//        [out, switch_is(Level)] LPSERVER_INFO InfoStruct);
+        [out, switch_is(Level)] LPSERVER_INFO InfoStruct);
 
     NET_API_STATUS
     __stdcall

@@ -13,5 +13,5 @@ add_library(srvsvc MODULE
 
 set_module_type(srvsvc win32dll UNICODE)
 target_link_libraries(srvsvc wine)
-add_importlibs(srvsvc advapi32 rpcrt4 msvcrt kernel32 ntdll)
+add_importlibs(srvsvc advapi32 netapi32 rpcrt4 msvcrt kernel32 ntdll)
 add_cd_file(TARGET srvsvc DESTINATION reactos/system32 FOR all)

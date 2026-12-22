@@ -401,7 +401,7 @@ NetServerGetInfo(
     {
         status = NetrServerGetInfo(servername,
                                    level,
-                                   (LPSERVER_INFO *)bufptr);
+                                   (LPSERVER_INFO)bufptr);
     }
     RpcExcept(EXCEPTION_EXECUTE_HANDLER)
     {

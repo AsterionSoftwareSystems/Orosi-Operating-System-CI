@@ -316,6 +316,15 @@ BOOL FASTCALL ActivateOtherWindowMin(PWND Wnd)
     if (Wnd->spwndOwner)
     {
         PWND OwnerRoot = UserGetAncestor(Wnd->spwndOwner, GA_ROOTOWNER);
+        DbgPrint("FOCUSDBG AOWM-OWN owner=%p root=%p style=%lx ex=%lx accept=%d\n",
+                 UserHMGetHandle(Wnd->spwndOwner),
+                 (OwnerRoot && OwnerRoot != Wnd) ? UserHMGetHandle(OwnerRoot) : NULL,
+                 OwnerRoot ? OwnerRoot->style : 0,
+                 OwnerRoot ? OwnerRoot->ExStyle : 0,
+                 (OwnerRoot && OwnerRoot != Wnd && VerifyWnd(OwnerRoot) &&
+                  !(OwnerRoot->ExStyle & WS_EX_NOACTIVATE) &&
+                  (OwnerRoot->style & (WS_VISIBLE | WS_DISABLED)) == WS_VISIBLE &&
+                  !(OwnerRoot->style & WS_ICONIC)));
         if (OwnerRoot && OwnerRoot != Wnd && VerifyWnd(OwnerRoot) &&
             !(OwnerRoot->ExStyle & WS_EX_NOACTIVATE) &&
             (OwnerRoot->style & (WS_VISIBLE | WS_DISABLED)) == WS_VISIBLE &&

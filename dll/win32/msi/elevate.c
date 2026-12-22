@@ -246,7 +246,8 @@ static DWORD elevate_painting(SHELLEXECUTEINFOW *info)
 
     if (!thread)
         return ShellExecuteExW(info) ? ERROR_SUCCESS : GetLastError();
-    wait_painting(thread);
+    if (wait_painting(thread) != WAIT_OBJECT_0)
+        WaitForSingleObject(thread, INFINITE);
     CloseHandle(thread);
     return call.error;
 }

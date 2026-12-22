@@ -51,7 +51,7 @@ static BOOL CallerIsLocalSystem(handle_t Binding)
 
 static VOID DispatchEvent(DWORD, DWORD, PCWSTR, PCWSTR)
 {
-    /* Subscriber fan-out through EventSystem is wired here by the delivery step */
+    /* TODO: queue the EventSystem Fire to a worker so winlogon is never blocked */
 }
 
 extern "C" DWORD __stdcall SensrWinlogonEvent(handle_t Binding, DWORD Event, DWORD SessionId, WCHAR *UserName, WCHAR *Domain)

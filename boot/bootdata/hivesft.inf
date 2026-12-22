@@ -6505,9 +6505,6 @@ HKLM,"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Windows","USERProcessHandleQu
 ; App Compat -- Enable on ReactOS
 ;HKLM,"SOFTWARE\Policies\Microsoft\Windows\AppCompat","DisableEngine",0x00010003, 0x00000001
 
-;-------------------------------- STRINGS -------------------------------
-
-
 ; COM+ Event System catalog
 HKLM,"SOFTWARE\Microsoft\EventSystem","Configured",0x00010001,0x00000001
 HKLM,"SOFTWARE\Microsoft\EventSystem\{26c409cc-ae86-11d1-b616-00805fc79216}\EventClasses",,0x00000012
@@ -6549,6 +6546,10 @@ HKLM,"SOFTWARE\Microsoft\EventSystem\{26c409cc-ae86-11d1-b616-00805fc79216}\Even
 HKLM,"SOFTWARE\Microsoft\EventSystem\{26c409cc-ae86-11d1-b616-00805fc79216}\EventClasses\{D5978650-5B9F-11D1-8DD2-00AA004ABD5E}-{00000000-0000-0000-0000-000000000000}-{00000000-0000-0000-0000-000000000000}","FiringInterfaceIID",0x00000000,"{D597BAB4-5B9F-11D1-8DD2-00AA004ABD5E}"
 HKLM,"SOFTWARE\Microsoft\EventSystem\{26c409cc-ae86-11d1-b616-00805fc79216}\EventClasses\{D5978650-5B9F-11D1-8DD2-00AA004ABD5E}-{00000000-0000-0000-0000-000000000000}-{00000000-0000-0000-0000-000000000000}","OwnerSID",0x00000000,"S-1-5-18"
 HKLM,"SOFTWARE\Microsoft\EventSystem\{26c409cc-ae86-11d1-b616-00805fc79216}\EventClasses\{D5978650-5B9F-11D1-8DD2-00AA004ABD5E}-{00000000-0000-0000-0000-000000000000}-{00000000-0000-0000-0000-000000000000}","SerialFiringTimeout",0x00010001,0x0002bf20
+
+;-------------------------------- STRINGS -------------------------------
+
+
 [Strings]
 COUNTRY_AD="Andorra"
 COUNTRY_AE="United Arab Emirates"

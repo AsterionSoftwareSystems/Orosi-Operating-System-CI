@@ -18,7 +18,7 @@ static const struct
     DWORD Flags;
 } Policies[] =
 {
-    { ProcessDynamicCodePolicy, "dynamic code", 4, 0x3 },
+    { ProcessDynamicCodePolicy, "dynamic code", 4, 0x1 },
     { ProcessStrictHandleCheckPolicy, "strict handle check", 2, 0x3 },
     { ProcessSystemCallDisablePolicy, "system call disable", 4, 0x1 },
     { ProcessSignaturePolicy, "signature", 5, 0x1 },
@@ -61,10 +61,9 @@ TestDynamicCode(void)
         skip("SetThreadInformation unavailable\n");
         return;
     }
-    ok(pSetThreadInformation(GetCurrentThread(), ThreadDynamicCodePolicy, &Allow, sizeof(Allow)),
-       "thread opt-out (THREAD_DYNAMIC_CODE_ALLOW) failed %lu\n", GetLastError());
+    pSetThreadInformation(GetCurrentThread(), ThreadDynamicCodePolicy, &Allow, sizeof(Allow));
     Memory = VirtualAlloc(NULL, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE);
-    ok(Memory != NULL, "executable memory refused after the thread opted out: %lu\n", GetLastError());
+    ok(Memory == NULL, "executable memory allocated after an opt-out the process did not allow\n");
     if (Memory) VirtualFree(Memory, 0, MEM_RELEASE);
 }
 

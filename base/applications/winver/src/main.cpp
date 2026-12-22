@@ -59,6 +59,17 @@ struct Dialog {
         lines[1] = i.build.empty()     ? (i.display.empty() ? text(115) : format(106, i.display))
                    : i.display.empty() ? format(105, i.build)
                                        : format(104, i.display, i.build);
+        if (!i.stage.empty() && !i.build.empty()) {
+            static const struct {
+                const wchar_t *kind;
+                UINT id;
+            } kinds[] = {{L"Debug", 120}, {L"Milestone", 121}, {L"Beta", 122}, {L"RC", 123}, {L"Development", 124}};
+            Text stage = i.stageNumber.empty() ? i.stage : i.stage + L" " + i.stageNumber;
+            for (auto &k : kinds)
+                if (i.stage == k.kind)
+                    stage = format(k.id, i.stageNumber);
+            lines[1] += L" " + stage;
+        }
         lines[2] = i.copyright;
         lines[3] = i.edition.empty() ? Text{} : format(107, i.edition);
         if (!i.nt.empty() && !i.ntBuild.empty())

@@ -1333,13 +1333,8 @@ MountMgrMountedDeviceArrival(IN PDEVICE_EXTENSION DeviceExtension,
     /* For all the symlinks */
     for (i = 0; i < SymLinkCount; i++)
     {
-        /* Check if our device is a volume */
-        if (MOUNTMGR_IS_VOLUME_NAME(&(SymLinks[i])))
-        {
-            IsVolumeName = TRUE;
-        }
-        /* If it has a drive letter */
-        else if (IsDriveLetter(&(SymLinks[i])))
+        /* A volume name only counts once the link is really ours (see below); a drive letter is checked here */
+        if (!MOUNTMGR_IS_VOLUME_NAME(&(SymLinks[i])) && IsDriveLetter(&(SymLinks[i])))
         {
             if (!DriveLetterAllowed)
             {
@@ -1409,6 +1404,12 @@ MountMgrMountedDeviceArrival(IN PDEVICE_EXTENSION DeviceExtension,
 
         InsertTailList(&(DeviceInformation->SymbolicLinksListHead),
                        &(SymlinkInformation->SymbolicLinksListEntry));
+
+        /* Counted only now: a stored volume name still owned by another device (same unique id) must not stop a fresh one */
+        if (MOUNTMGR_IS_VOLUME_NAME(&(SymLinks[i])))
+        {
+            IsVolumeName = TRUE;
+        }
     }
 
     /* Now, for all the recreated symlinks, notify their recreation */

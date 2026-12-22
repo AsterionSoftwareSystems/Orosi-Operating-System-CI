@@ -15,6 +15,7 @@
 #include <diskguid.h>
 #include <ntintsafe.h>
 #include <ndk/psfuncs.h>
+#include <ndk/iofuncs.h>
 #include <ndk/section_attribs.h>
 #include <ioevent.h>
 #include <stdio.h>
@@ -65,6 +66,7 @@ typedef struct _FDO_EXTENSION
     ULONG StartSequence; // start order, decides which of two disks with the same identity stays online
     BOOLEAN HoldsSystemVolume; // PartMgrIsSystemDisk() at the last enumeration; such a disk never loses a collision
     BOOLEAN ClaimDeferred; // collided while \SystemRoot was still an ARC path; re-enumerated once it is resolved
+    BOOLEAN VolumesHeld; // verdict deferred: the partitions keep their volume interface disabled until it is taken
     BOOLEAN SystemVolumeChecked; // the deferred-claim thread refreshed HoldsSystemVolume with \SystemRoot resolved
     struct {
         BOOLEAN Valid;
@@ -134,6 +136,8 @@ typedef struct _PARTITION_EXTENSION
     BOOLEAN IsEnumerated; // reported via IRP_MN_QUERY_DEVICE_RELATIONS
     BOOLEAN SymlinkCreated;
     BOOLEAN Attached; // attached to PartitionList of the FDO
+    BOOLEAN VolumeInterfaceHeld; // registered but left disabled while the disk's collision verdict is pending
+    BOOLEAN VolumeInterfaceEnabled;
     union
     {
         struct
@@ -268,6 +272,16 @@ PartitionCreateDevice(
 CODE_SEG("PAGE")
 VOID
 PartitionDeleteSymlink(
+    _In_ PPARTITION_EXTENSION PartExt);
+
+CODE_SEG("PAGE")
+VOID
+PartitionDisableVolumeInterface(
+    _In_ PPARTITION_EXTENSION PartExt);
+
+CODE_SEG("PAGE")
+VOID
+PartitionReleaseVolumeInterface(
     _In_ PPARTITION_EXTENSION PartExt);
 
 CODE_SEG("PAGE")

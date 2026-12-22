@@ -368,6 +368,18 @@ PartitionHandleStartDevice(
 
     INFO("Volume interface %wZ\n", &interfaceName);
     PartExt->VolumeInterfaceName = interfaceName;
+
+    /* A disk whose collision verdict is deferred shows MountMgr no volume until the verdict (PartMgrReleaseHeldVolumes) */
+    PartMgrAcquireLayoutLock(fdoExtension);
+    PartExt->VolumeInterfaceHeld = fdoExtension->VolumesHeld;
+    PartMgrReleaseLayoutLock(fdoExtension);
+    if (PartExt->VolumeInterfaceHeld)
+    {
+        INFO("Volume interface of %wZ held until the collision verdict of disk %lu\n",
+             &PartExt->DeviceName, fdoExtension->DiskData.DeviceNumber);
+        return STATUS_SUCCESS;
+    }
+
     status = IoSetDeviceInterfaceState(&interfaceName, TRUE);
     if (!NT_SUCCESS(status))
     {
@@ -381,7 +393,49 @@ PartitionHandleStartDevice(
         return status;
     }
 
+    PartExt->VolumeInterfaceEnabled = TRUE;
+
     return STATUS_SUCCESS;
+}
+
+/* The volume leaves MountMgr at once: a detached partition must not outlive its disk's verdict in the mount tables */
+CODE_SEG("PAGE")
+VOID
+PartitionDisableVolumeInterface(
+    _In_ PPARTITION_EXTENSION PartExt)
+{
+    NTSTATUS status;
+
+    PAGED_CODE();
+
+    if (!PartExt->VolumeInterfaceEnabled)
+        return;
+    PartExt->VolumeInterfaceEnabled = FALSE;
+    status = IoSetDeviceInterfaceState(&PartExt->VolumeInterfaceName, FALSE);
+    if (!NT_SUCCESS(status))
+        ERR("Failed to disable the volume interface of %wZ: 0x%08lx\n", &PartExt->DeviceName, status);
+}
+
+/* Enables a volume interface that PartitionHandleStartDevice held back */
+CODE_SEG("PAGE")
+VOID
+PartitionReleaseVolumeInterface(
+    _In_ PPARTITION_EXTENSION PartExt)
+{
+    NTSTATUS status;
+
+    PAGED_CODE();
+
+    if (!PartExt->VolumeInterfaceHeld)
+        return;
+    PartExt->VolumeInterfaceHeld = FALSE;
+    if (PartExt->Removed || !PartExt->VolumeInterfaceName.Buffer)
+        return;
+    status = IoSetDeviceInterfaceState(&PartExt->VolumeInterfaceName, TRUE);
+    if (NT_SUCCESS(status))
+        PartExt->VolumeInterfaceEnabled = TRUE;
+    else
+        ERR("Failed to enable the held volume interface of %wZ: 0x%08lx\n", &PartExt->DeviceName, status);
 }
 
 /**
@@ -501,7 +555,7 @@ PartitionHandleRemove(
         return STATUS_SUCCESS;
     }
 
-    if (PartExt->VolumeInterfaceName.Buffer && !PartExt->Removed && !fdoExtension->Removed)
+    if (PartExt->VolumeInterfaceEnabled && !PartExt->Removed && !fdoExtension->Removed)
     {
         /* Notify MountMgr to delete all associated mount points.
          * MountMgr does not automatically remove these in order to support
@@ -557,12 +611,7 @@ PartitionHandleRemove(
 
     if (PartExt->VolumeInterfaceName.Buffer)
     {
-        /* Notify MountMgr of volume removal */
-        status = IoSetDeviceInterfaceState(&PartExt->VolumeInterfaceName, FALSE);
-        if (!NT_SUCCESS(status))
-        {
-            ERR("Failed to disable volume interface: 0x%08lx\n", status);
-        }
+        PartitionDisableVolumeInterface(PartExt);
         RtlFreeUnicodeString(&PartExt->VolumeInterfaceName);
         RtlInitUnicodeString(&PartExt->VolumeInterfaceName, NULL);
     }

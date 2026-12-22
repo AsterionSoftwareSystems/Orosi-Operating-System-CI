@@ -239,12 +239,18 @@ function(mesa_stage_dll _target _dll _stage_dir)
     get_filename_component(_name "${_dll}" NAME)
     set(_stage "${_stage_dir}/${_name}")
     set(_source "$<IF:$<BOOL:$<TARGET_PROPERTY:${_target},ARM64X_FILE>>,$<TARGET_PROPERTY:${_target},ARM64X_FILE>,${_dll}>")
+    # The payload comes out of the mesa build, not set_module_type: the single-CRT check runs here.
+    set(_crtcheck_known)
+    if(_target IN_LIST OROSI_MIXED_CRT_MODULES)
+        set(_crtcheck_known --known-mixed)
+    endif()
     add_custom_command(
         OUTPUT "${_stage}"
         COMMAND ${CMAKE_COMMAND} -E make_directory "${_stage_dir}"
         COMMAND ${CMAKE_COMMAND} -E copy_if_different "${_source}" "${_stage}"
         COMMAND ${CMAKE_STRIP} --strip-debug "${_stage}"
         COMMAND native-symz "${_stage}"
+        COMMAND "${CRTCHECK_PYTHON_EXECUTABLE}" "${REACTOS_SOURCE_DIR}/sdk/tools/crtcheck.py" ${_crtcheck_known} "${_stage}"
         DEPENDS mesa_gallium_build "${_source}"
         VERBATIM)
     add_custom_target(${_target} DEPENDS "${_stage}")

@@ -45,7 +45,7 @@ WINE_DEFAULT_DEBUG_CHANNEL(msvcrt);
 
 typedef struct
 {
-    enum { LEN_DEFAULT, LEN_SHORT, LEN_LONG } IntegerLength;
+    enum { LEN_DEFAULT, LEN_CHAR, LEN_SHORT, LEN_LONG } IntegerLength;
     BOOLEAN IntegerDouble, IntegerNative, LeftAlign, Alternate, PadZero;
     BOOLEAN WideString, NaturalString;
     int FieldLength, Precision;

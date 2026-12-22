@@ -30,7 +30,10 @@ static BOOL process_attach()
     }
 
     if (_initterm_e(__xi_a, __xi_z) != 0)
+    {
+        __vcrt_uninitialize(false);
         return FALSE;
+    }
 
     _initterm(__xc_a, __xc_z);
     crt_initialized = true;
@@ -50,6 +53,8 @@ static void process_detach(bool terminating)
     __vcrt_uninitialize(terminating);
 }
 
+// DLL_THREAD_ATTACH and DLL_THREAD_DETACH go straight to DllMain: ucrtbase.dll takes them in
+// its own DllMain, and the vcruntime frees its per-thread data from a TLS callback.
 extern "C" BOOL WINAPI DllMainCRTStartup(HINSTANCE instance, DWORD reason, LPVOID reserved)
 {
     if (reason == DLL_PROCESS_ATTACH && !process_attach())

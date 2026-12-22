@@ -456,7 +456,7 @@ endfunction()
 # A module takes its FILE*/stdio from one C runtime DLL: a stream opened by msvcrt.dll and
 # positioned by ucrtbase.dll never returns. The modules below still take stdio from both and
 # pass the check with --known-mixed until they move to one runtime.
-set(REACTOS_MIXED_CRT_MODULES glmark2 lxgpu)
+set(OROSI_MIXED_CRT_MODULES glmark2 lxgpu mesa_gallium mesa_d3d_umd)
 find_program(CRTCHECK_PYTHON_EXECUTABLE NAMES python3 python REQUIRED NO_CMAKE_FIND_ROOT_PATH)
 
 function(add_single_crt_check MODULE)
@@ -465,7 +465,7 @@ function(add_single_crt_check MODULE)
         return()
     endif()
     set(_known)
-    if(MODULE IN_LIST REACTOS_MIXED_CRT_MODULES)
+    if(MODULE IN_LIST OROSI_MIXED_CRT_MODULES)
         set(_known --known-mixed)
     endif()
     add_custom_command(TARGET ${MODULE} POST_BUILD

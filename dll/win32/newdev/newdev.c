@@ -2371,7 +2371,8 @@ DevInstallInternal(
 
     /* Rank the INF directory, the configured driver folders and the default
        driver folder as one candidate list */
-    SearchResult = SearchRankedDriverStoreResult(DevInstData, Show == SW_HIDE);
+    /* The automatic search uses only the store; a folder is searched only when the user picks one */
+    SearchResult = SearchRankedDriverStoreResult(DevInstData, TRUE);
 handle_search_result:
     if (SearchResult == DriverSearchFound)
     {

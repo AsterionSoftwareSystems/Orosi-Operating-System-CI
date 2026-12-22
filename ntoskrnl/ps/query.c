@@ -2204,14 +2204,11 @@ NtQueryInformationProcess(
             /* Set the return length */
             Length = sizeof(ULONG);
 
-            if (ProcessHandle != NtCurrentProcess())
-            {
-                Status = STATUS_INVALID_PARAMETER;
-                break;
-            }
+            Status = PspReferenceProcessForLimitedQuery(ProcessHandle, PreviousMode, &Process);
+            if (!NT_SUCCESS(Status)) break;
 
-            /* Get the options */
-            Status = MmGetExecuteOptions(&ExecuteOptions);
+            Status = MmGetProcessExecuteOptions(Process, &ExecuteOptions);
+            ObDereferenceObject(Process);
             if (NT_SUCCESS(Status))
             {
                 /* Protect write with SEH */
@@ -3188,6 +3185,7 @@ NtSetInformationProcess(
             {
                 LONG OldPolicy;
 
+                /* FIXME: DisallowFsctlSystemCalls (bit 2) is accepted and stored but not enforced */
                 if (Flags & ~0xf)
                 {
                     Status = STATUS_INVALID_PARAMETER;

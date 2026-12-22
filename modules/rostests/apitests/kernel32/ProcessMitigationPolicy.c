@@ -195,6 +195,18 @@ TestWin11Classes(void)
     ExpectSetError(ProcessASLRPolicy, 0x10, ERROR_INVALID_PARAMETER);
     ExpectSetError(ProcessSystemCallFilterPolicy, 0, ERROR_INVALID_PARAMETER);
     ExpectSetError(ProcessPayloadRestrictionPolicy, 0, ERROR_INVALID_PARAMETER);
+    {
+        DWORD Dep[2] = {0xcccccccc, 0xcccccccc}, DepSelf[2] = {0xdddddddd, 0xdddddddd};
+        HANDLE Real = OpenProcess(PROCESS_QUERY_INFORMATION, FALSE, GetCurrentProcessId());
+
+        ok(GetProcessMitigationPolicy(GetCurrentProcess(), ProcessDEPPolicy, Dep, sizeof(Dep)),
+           "DEP pseudo read failed %lu\n", GetLastError());
+        ok(Real != NULL && GetProcessMitigationPolicy(Real, ProcessDEPPolicy, DepSelf, sizeof(DepSelf)),
+           "DEP real handle read failed %lu\n", GetLastError());
+        ok(Dep[0] == DepSelf[0] && Dep[1] == DepSelf[1], "DEP self %lx/%lx vs %lx/%lx\n", Dep[0], Dep[1], DepSelf[0], DepSelf[1]);
+        if (Real)
+            CloseHandle(Real);
+    }
     SetLastError(0xdeadbeef);
     ok(!GetProcessMitigationPolicy(GetCurrentProcess(), ProcessDEPPolicy, &Value, 1), "DEP policy read with a wrong size\n");
     ok(GetLastError() == ERROR_INVALID_PARAMETER, "DEP wrong size error %lu\n", GetLastError());

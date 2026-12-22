@@ -86,8 +86,7 @@ def scan(f, base):
     first = record_at(mft)
     if first is None:
         sys.exit('volume at %d: record 0 is not a FILE record' % base)
-    # Record 0 names the first extent of $MFT, which is enough for the walk;
-    # a $MFT that itself has a list continues in records this scan reaches.
+    # Record 0 names the first extent of $MFT; that is enough for this walk.
     offsets = []
     for kind, a in attrs(first):
         if kind == 0x80 and a[8] and not a[9]:

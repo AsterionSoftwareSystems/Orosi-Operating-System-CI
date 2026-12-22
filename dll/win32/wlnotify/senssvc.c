@@ -8,7 +8,56 @@
 
 #include "precomp.h"
 
+#include <sens_c.h>
+
 WINE_DEFAULT_DEBUG_CHANNEL(wlnotify);
+
+void __RPC_FAR * __RPC_USER midl_user_allocate(SIZE_T len)
+{
+    return HeapAlloc(GetProcessHeap(), 0, len);
+}
+
+
+void __RPC_USER midl_user_free(void __RPC_FAR * ptr)
+{
+    HeapFree(GetProcessHeap(), 0, ptr);
+}
+
+
+/* Hands one winlogon event to the SENS service; a stopped service just drops it */
+static
+VOID
+SensForwardEvent(
+    SENS_WINLOGON_EVENT Event,
+    PWLX_NOTIFICATION_INFO pInfo)
+{
+    RPC_WSTR pszStringBinding = NULL;
+    handle_t hBinding = NULL;
+    DWORD dwSessionId = 0;
+
+    if (RpcStringBindingComposeW(NULL, (RPC_WSTR)L"ncalrpc", NULL, (RPC_WSTR)L"senslogon", NULL, &pszStringBinding) != RPC_S_OK)
+        return;
+
+    if (RpcBindingFromStringBindingW(pszStringBinding, &hBinding) != RPC_S_OK)
+        hBinding = NULL;
+    RpcStringFreeW(&pszStringBinding);
+    if (hBinding == NULL)
+        return;
+
+    ProcessIdToSessionId(GetCurrentProcessId(), &dwSessionId);
+
+    RpcTryExcept
+    {
+        SensrWinlogonEvent(hBinding, Event, dwSessionId, pInfo ? pInfo->UserName : NULL, pInfo ? pInfo->Domain : NULL);
+    }
+    RpcExcept(EXCEPTION_EXECUTE_HANDLER)
+    {
+        TRACE("SensrWinlogonEvent failed 0x%lx\n", RpcExceptionCode());
+    }
+    RpcEndExcept;
+
+    RpcBindingFree(&hBinding);
+}
 
 
 VOID
@@ -16,15 +65,7 @@ WINAPI
 SensDisconnectEvent(
     PWLX_NOTIFICATION_INFO pInfo)
 {
-    TRACE("SensDisconnectEvent\n");
-    TRACE("Size: %lu\n", pInfo->Size);
-    TRACE("Flags: %lx\n", pInfo->Flags);
-    TRACE("UserName: %S\n", pInfo->UserName);
-    TRACE("Domain: %S\n", pInfo->Domain);
-    TRACE("WindowStation: %S\n", pInfo->WindowStation);
-    TRACE("hToken: %p\n", pInfo->hToken);
-    TRACE("hDesktop: %p\n", pInfo->hDesktop);
-    TRACE("pStatusCallback: %p\n", pInfo->pStatusCallback);
+    SensForwardEvent(SensEventDisconnect, pInfo);
 }
 
 
@@ -33,15 +74,7 @@ WINAPI
 SensLockEvent(
     PWLX_NOTIFICATION_INFO pInfo)
 {
-    TRACE("SensLockEvent\n");
-    TRACE("Size: %lu\n", pInfo->Size);
-    TRACE("Flags: %lx\n", pInfo->Flags);
-    TRACE("UserName: %S\n", pInfo->UserName);
-    TRACE("Domain: %S\n", pInfo->Domain);
-    TRACE("WindowStation: %S\n", pInfo->WindowStation);
-    TRACE("hToken: %p\n", pInfo->hToken);
-    TRACE("hDesktop: %p\n", pInfo->hDesktop);
-    TRACE("pStatusCallback: %p\n", pInfo->pStatusCallback);
+    SensForwardEvent(SensEventLock, pInfo);
 }
 
 
@@ -50,15 +83,7 @@ WINAPI
 SensLogoffEvent(
     PWLX_NOTIFICATION_INFO pInfo)
 {
-    TRACE("SensLogoffEvent\n");
-    TRACE("Size: %lu\n", pInfo->Size);
-    TRACE("Flags: %lx\n", pInfo->Flags);
-    TRACE("UserName: %S\n", pInfo->UserName);
-    TRACE("Domain: %S\n", pInfo->Domain);
-    TRACE("WindowStation: %S\n", pInfo->WindowStation);
-    TRACE("hToken: %p\n", pInfo->hToken);
-    TRACE("hDesktop: %p\n", pInfo->hDesktop);
-    TRACE("pStatusCallback: %p\n", pInfo->pStatusCallback);
+    SensForwardEvent(SensEventLogoff, pInfo);
 }
 
 
@@ -67,15 +92,7 @@ WINAPI
 SensLogonEvent(
     PWLX_NOTIFICATION_INFO pInfo)
 {
-    TRACE("SensLogonEvent\n");
-    TRACE("Size: %lu\n", pInfo->Size);
-    TRACE("Flags: %lx\n", pInfo->Flags);
-    TRACE("UserName: %S\n", pInfo->UserName);
-    TRACE("Domain: %S\n", pInfo->Domain);
-    TRACE("WindowStation: %S\n", pInfo->WindowStation);
-    TRACE("hToken: %p\n", pInfo->hToken);
-    TRACE("hDesktop: %p\n", pInfo->hDesktop);
-    TRACE("pStatusCallback: %p\n", pInfo->pStatusCallback);
+    SensForwardEvent(SensEventLogon, pInfo);
 }
 
 
@@ -84,15 +101,7 @@ WINAPI
 SensPostShellEvent(
     PWLX_NOTIFICATION_INFO pInfo)
 {
-    TRACE("SensPostShellEvent\n");
-    TRACE("Size: %lu\n", pInfo->Size);
-    TRACE("Flags: %lx\n", pInfo->Flags);
-    TRACE("UserName: %S\n", pInfo->UserName);
-    TRACE("Domain: %S\n", pInfo->Domain);
-    TRACE("WindowStation: %S\n", pInfo->WindowStation);
-    TRACE("hToken: %p\n", pInfo->hToken);
-    TRACE("hDesktop: %p\n", pInfo->hDesktop);
-    TRACE("pStatusCallback: %p\n", pInfo->pStatusCallback);
+    SensForwardEvent(SensEventPostShell, pInfo);
 }
 
 
@@ -101,15 +110,7 @@ WINAPI
 SensReconnectEvent(
     PWLX_NOTIFICATION_INFO pInfo)
 {
-    TRACE("SensReconnectEvent\n");
-    TRACE("Size: %lu\n", pInfo->Size);
-    TRACE("Flags: %lx\n", pInfo->Flags);
-    TRACE("UserName: %S\n", pInfo->UserName);
-    TRACE("Domain: %S\n", pInfo->Domain);
-    TRACE("WindowStation: %S\n", pInfo->WindowStation);
-    TRACE("hToken: %p\n", pInfo->hToken);
-    TRACE("hDesktop: %p\n", pInfo->hDesktop);
-    TRACE("pStatusCallback: %p\n", pInfo->pStatusCallback);
+    SensForwardEvent(SensEventReconnect, pInfo);
 }
 
 
@@ -118,15 +119,7 @@ WINAPI
 SensShutdownEvent(
     PWLX_NOTIFICATION_INFO pInfo)
 {
-    TRACE("SensShutdownEvent\n");
-    TRACE("Size: %lu\n", pInfo->Size);
-    TRACE("Flags: %lx\n", pInfo->Flags);
-    TRACE("UserName: %S\n", pInfo->UserName);
-    TRACE("Domain: %S\n", pInfo->Domain);
-    TRACE("WindowStation: %S\n", pInfo->WindowStation);
-    TRACE("hToken: %p\n", pInfo->hToken);
-    TRACE("hDesktop: %p\n", pInfo->hDesktop);
-    TRACE("pStatusCallback: %p\n", pInfo->pStatusCallback);
+    SensForwardEvent(SensEventShutdown, pInfo);
 }
 
 
@@ -135,15 +128,7 @@ WINAPI
 SensStartScreenSaverEvent(
     PWLX_NOTIFICATION_INFO pInfo)
 {
-    TRACE("SensStartScreenSaverEvent\n");
-    TRACE("Size: %lu\n", pInfo->Size);
-    TRACE("Flags: %lx\n", pInfo->Flags);
-    TRACE("UserName: %S\n", pInfo->UserName);
-    TRACE("Domain: %S\n", pInfo->Domain);
-    TRACE("WindowStation: %S\n", pInfo->WindowStation);
-    TRACE("hToken: %p\n", pInfo->hToken);
-    TRACE("hDesktop: %p\n", pInfo->hDesktop);
-    TRACE("pStatusCallback: %p\n", pInfo->pStatusCallback);
+    SensForwardEvent(SensEventStartScreenSaver, pInfo);
 }
 
 
@@ -152,15 +137,7 @@ WINAPI
 SensStartShellEvent(
     PWLX_NOTIFICATION_INFO pInfo)
 {
-    TRACE("SensStartShellEvent\n");
-    TRACE("Size: %lu\n", pInfo->Size);
-    TRACE("Flags: %lx\n", pInfo->Flags);
-    TRACE("UserName: %S\n", pInfo->UserName);
-    TRACE("Domain: %S\n", pInfo->Domain);
-    TRACE("WindowStation: %S\n", pInfo->WindowStation);
-    TRACE("hToken: %p\n", pInfo->hToken);
-    TRACE("hDesktop: %p\n", pInfo->hDesktop);
-    TRACE("pStatusCallback: %p\n", pInfo->pStatusCallback);
+    SensForwardEvent(SensEventStartShell, pInfo);
 }
 
 
@@ -169,15 +146,7 @@ WINAPI
 SensStartupEvent(
     PWLX_NOTIFICATION_INFO pInfo)
 {
-    TRACE("SensStartupEvent\n");
-    TRACE("Size: %lu\n", pInfo->Size);
-    TRACE("Flags: %lx\n", pInfo->Flags);
-    TRACE("UserName: %S\n", pInfo->UserName);
-    TRACE("Domain: %S\n", pInfo->Domain);
-    TRACE("WindowStation: %S\n", pInfo->WindowStation);
-    TRACE("hToken: %p\n", pInfo->hToken);
-    TRACE("hDesktop: %p\n", pInfo->hDesktop);
-    TRACE("pStatusCallback: %p\n", pInfo->pStatusCallback);
+    SensForwardEvent(SensEventStartup, pInfo);
 }
 
 
@@ -186,15 +155,7 @@ WINAPI
 SensStopScreenSaverEvent(
     PWLX_NOTIFICATION_INFO pInfo)
 {
-    TRACE("SensStopScreenSaverEvent\n");
-    TRACE("Size: %lu\n", pInfo->Size);
-    TRACE("Flags: %lx\n", pInfo->Flags);
-    TRACE("UserName: %S\n", pInfo->UserName);
-    TRACE("Domain: %S\n", pInfo->Domain);
-    TRACE("WindowStation: %S\n", pInfo->WindowStation);
-    TRACE("hToken: %p\n", pInfo->hToken);
-    TRACE("hDesktop: %p\n", pInfo->hDesktop);
-    TRACE("pStatusCallback: %p\n", pInfo->pStatusCallback);
+    SensForwardEvent(SensEventStopScreenSaver, pInfo);
 }
 
 
@@ -203,15 +164,6 @@ WINAPI
 SensUnlockEvent(
     PWLX_NOTIFICATION_INFO pInfo)
 {
-    TRACE("SensUnlockEvent\n");
-    TRACE("Size: %lu\n", pInfo->Size);
-    TRACE("Flags: %lx\n", pInfo->Flags);
-    TRACE("UserName: %S\n", pInfo->UserName);
-    TRACE("Domain: %S\n", pInfo->Domain);
-    TRACE("WindowStation: %S\n", pInfo->WindowStation);
-    TRACE("hToken: %p\n", pInfo->hToken);
-    TRACE("hDesktop: %p\n", pInfo->hDesktop);
-    TRACE("pStatusCallback: %p\n", pInfo->pStatusCallback);
+    SensForwardEvent(SensEventUnlock, pInfo);
 }
 
-/* EOF */

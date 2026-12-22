@@ -1,0 +1,40 @@
+/*
+ * System Event Notification service winlogon event interface definition
+ */
+
+#include <ms-dtyp.idl>
+
+typedef enum _SENS_WINLOGON_EVENT
+{
+    SensEventDisconnect = 1,
+    SensEventLock,
+    SensEventLogoff,
+    SensEventLogon,
+    SensEventPostShell,
+    SensEventReconnect,
+    SensEventShutdown,
+    SensEventStartScreenSaver,
+    SensEventStartShell,
+    SensEventStartup,
+    SensEventStopScreenSaver,
+    SensEventUnlock
+} SENS_WINLOGON_EVENT;
+
+[
+    uuid(c9ec11b5-d575-472d-846d-aef26bde1ad2),
+    version(1.0),
+    pointer_default(unique),
+    endpoint("ncalrpc:[senslogon]")
+]
+interface ISensWinlogon
+{
+    /* Function 0 */
+    DWORD
+    __stdcall
+    SensrWinlogonEvent(
+        [in] handle_t hBinding,
+        [in] DWORD dwEvent,
+        [in] DWORD dwSessionId,
+        [in, string, unique] WCHAR *pszUserName,
+        [in, string, unique] WCHAR *pszDomain);
+}

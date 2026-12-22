@@ -662,6 +662,20 @@ HKCR,"WSFFile\shell\Open2\command","",0x00020000,"""%SystemRoot%\system32\CScrip
 
 HKCR,"CLSID",,0x00000012
 
+; For es.dll (SENS event classes)
+HKCR,"CLSID\{d5978620-5b9f-11d1-8dd2-00aa004abd5e}","",0x00000000,"SENS Network Events"
+HKCR,"CLSID\{d5978620-5b9f-11d1-8dd2-00aa004abd5e}\InprocServer32","",0x00020000,"%SystemRoot%\system32\es.dll"
+HKCR,"CLSID\{d5978620-5b9f-11d1-8dd2-00aa004abd5e}\InprocServer32","ThreadingModel",0x00000000,"Both"
+HKCR,"CLSID\{d5978630-5b9f-11d1-8dd2-00aa004abd5e}","",0x00000000,"SENS Logon Events"
+HKCR,"CLSID\{d5978630-5b9f-11d1-8dd2-00aa004abd5e}\InprocServer32","",0x00020000,"%SystemRoot%\system32\es.dll"
+HKCR,"CLSID\{d5978630-5b9f-11d1-8dd2-00aa004abd5e}\InprocServer32","ThreadingModel",0x00000000,"Both"
+HKCR,"CLSID\{d5978640-5b9f-11d1-8dd2-00aa004abd5e}","",0x00000000,"SENS OnNow Events"
+HKCR,"CLSID\{d5978640-5b9f-11d1-8dd2-00aa004abd5e}\InprocServer32","",0x00020000,"%SystemRoot%\system32\es.dll"
+HKCR,"CLSID\{d5978640-5b9f-11d1-8dd2-00aa004abd5e}\InprocServer32","ThreadingModel",0x00000000,"Both"
+HKCR,"CLSID\{d5978650-5b9f-11d1-8dd2-00aa004abd5e}","",0x00000000,"SENS Logon2 Events"
+HKCR,"CLSID\{d5978650-5b9f-11d1-8dd2-00aa004abd5e}\InprocServer32","",0x00020000,"%SystemRoot%\system32\es.dll"
+HKCR,"CLSID\{d5978650-5b9f-11d1-8dd2-00aa004abd5e}\InprocServer32","ThreadingModel",0x00000000,"Both"
+
 ; For Shell32.dll
 HKCR,"CLSID\{1F4DE370-D627-11D1-BA4F-00A0C91EEDBA}","",0x00000000,"Computer Search Results Folder"
 HKCR,"CLSID\{1F4DE370-D627-11D1-BA4F-00A0C91EEDBA}","LocalizedString",0x00020000,"@%SystemRoot%\system32\shell32.dll,-30521"

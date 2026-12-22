@@ -190,7 +190,8 @@ TestWin11Classes(void)
     ok(!SetProcessMitigationPolicy(ProcessMitigationOptionsMask, &Value, 16), "options mask set\n");
     ok(GetLastError() == ERROR_INVALID_PARAMETER, "options mask set error %lu\n", GetLastError());
     ExpectSetError(ProcessASLRPolicy, 0, ERROR_ACCESS_DENIED);
-    ExpectSetError(ProcessASLRPolicy, 1, ERROR_ACCESS_DENIED);
+    ok(SetProcessMitigationPolicy(ProcessASLRPolicy, &(DWORD){1}, sizeof(DWORD)), "ASLR set 1 failed %lu\n", GetLastError());
+    ExpectSetError(ProcessASLRPolicy, 0x10, ERROR_INVALID_PARAMETER);
     ExpectSetError(ProcessSystemCallFilterPolicy, 0, ERROR_INVALID_PARAMETER);
     ExpectSetError(ProcessPayloadRestrictionPolicy, 0, ERROR_INVALID_PARAMETER);
     SetLastError(0xdeadbeef);

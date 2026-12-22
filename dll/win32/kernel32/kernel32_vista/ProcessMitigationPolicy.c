@@ -150,7 +150,13 @@ GetProcessMitigationPolicy(
     DepPolicy->Permanent = TRUE;
     return TRUE;
 #else
-    if (!GetProcessDEPPolicy(hProcess, &Flags, &Permanent))
+    if (hProcess != GetCurrentProcess() && GetProcessId(hProcess) != GetCurrentProcessId())
+    {
+        /* FIXME: Permanent for another process is unmeasured; Windows 11 reports Flags 1 */
+        DepPolicy->Flags = PROCESS_DEP_ENABLE;
+        return TRUE;
+    }
+    if (!GetProcessDEPPolicy(NtCurrentProcess(), &Flags, &Permanent))
         return FALSE;
     DepPolicy->Flags = Flags;
     DepPolicy->Permanent = Permanent;
@@ -201,6 +207,15 @@ SetProcessMitigationPolicy(
             return FALSE;
         }
         Information.Flags = *(PDWORD)lpBuffer;
+        if (MitigationPolicy == ProcessASLRPolicy && Information.Flags != 0)
+        {
+            if (Information.Flags & ~1UL)
+            {
+                SetLastError(ERROR_INVALID_PARAMETER);
+                return FALSE;
+            }
+            return TRUE;
+        }
         Status = NtSetInformationProcess(NtCurrentProcess(), ProcessMitigationPolicy, &Information, sizeof(Information));
         if (!NT_SUCCESS(Status))
         {

@@ -10,13 +10,17 @@
 #include "precomp.h"
 #include "tfyshared.h"
 #include <shellframe.h>
+#include <winsock2.h>
+#include <wlanapi.h>
+#include <reactos/wififail.h>
+#include "qswlan.h"
 
 struct IAudioEndpointVolume;
 
 namespace QuickSettings
 {
 
-enum class Page { Main, Audio };
+enum class Page { Main, Audio, Wifi };
 
 enum class TileKind { Network, Bluetooth };
 
@@ -33,7 +37,13 @@ enum class ItemKind
     Battery,
     Settings,
     Back,
-    OutputDevice
+    OutputDevice,
+    WifiRadio,
+    WifiNetwork,
+    WifiAuto,
+    WifiAction,
+    WifiCancel,
+    WifiMore
 };
 
 struct Tile
@@ -57,6 +67,8 @@ constexpr UINT MaxTiles = 6;
 constexpr UINT TilesPerPage = 6;
 constexpr UINT MaxItems = 48;
 constexpr UINT MaxDevices = 12;
+constexpr UINT MaxNetworks = 24;
+constexpr UINT NetworksShown = 7;
 
 LPCWSTR String(UINT nId, LPWSTR pszBuf, int cchBuf);
 
@@ -122,6 +134,21 @@ private:
     TFYAUDIODEV m_Devices[MaxDevices];
     UINT m_cDevices;
 
+    CTfyWlanClient m_Wlan;
+    TFYNETROW m_Networks[MaxNetworks];
+    UINT m_cNetworks;
+    UINT m_iNetFirst;
+    BOOL m_bNetValid;
+    BOOL m_bScanning;
+    BOOL m_bPassMode;
+    BOOL m_bAutoConnect;
+    HWND m_hwndEdit;
+    HBRUSH m_hbrEdit;
+    WCHAR m_szSelected[DOT11_SSID_MAX_LENGTH + 1];
+    WCHAR m_szConnecting[DOT11_SSID_MAX_LENGTH + 1];
+    WCHAR m_szPending[DOT11_SSID_MAX_LENGTH + 1];
+    WifiFailureTracker m_Failures;
+
     int m_nBrightness;
     SYSTEM_POWER_STATUS m_sps;
     BOOL m_bBattery;
@@ -141,6 +168,16 @@ private:
     VOID Layout();
     VOID LayoutMain();
     VOID LayoutAudio();
+    VOID LayoutWifi();
+    int SelectedNetwork() const;
+    VOID LoadNetworks();
+    VOID SelectNetwork(int iNet);
+    VOID NetworkStatus(UINT iNet, LPWSTR pszText, int cchText) const;
+    VOID NetworkAction();
+    VOID ConnectNetwork(LPCWSTR pszKey);
+    VOID ShowPassword();
+    VOID HidePassword();
+    VOID ScrollNetworks(int nRows);
     VOID AddItem(ItemKind Kind, int Index, int left, int top, int right, int bottom);
     int FindItem(ItemKind Kind, int Index = 0) const;
     int HitTest(POINT pt) const;
@@ -159,6 +196,9 @@ private:
 
     VOID PaintMain(ShellFrame::Canvas &canvas);
     VOID PaintAudio(ShellFrame::Canvas &canvas);
+    VOID PaintWifi(ShellFrame::Canvas &canvas);
+    VOID PaintSwitch(ShellFrame::Canvas &canvas, const RECT &rc, BOOL bOn, BOOL bHot);
+    VOID PaintButton(ShellFrame::Canvas &canvas, int iItem, LPCWSTR pszText, BOOL bPrimary);
     VOID PaintTile(ShellFrame::Canvas &canvas, UINT iTile, const RECT &rcTile, const RECT &rcMore);
     VOID PaintSlider(ShellFrame::Canvas &canvas, const RECT &rc, int nPercent, BOOL bHot);
     VOID PaintHover(ShellFrame::Canvas &canvas, int iItem, float radius);
@@ -182,12 +222,18 @@ private:
     LRESULT OnDevicesChanged(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandled);
     LRESULT OnPowerBroadcast(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandled);
     LRESULT OnGetObject(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandled);
+    LRESULT OnWlanEvent(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandled);
+    LRESULT OnNetRefresh(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandled);
+    LRESULT OnCtlColorEdit(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandled);
     LRESULT OnDestroy(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandled);
 
     BEGIN_MSG_MAP(Panel)
         MESSAGE_HANDLER(TFY_WM_VOLUMECHANGED, OnVolumeChanged)
         MESSAGE_HANDLER(TFY_WM_BRIGHTNESSCHANGED, OnBrightnessChanged)
         MESSAGE_HANDLER(TFY_WM_DEVICESCHANGED, OnDevicesChanged)
+        MESSAGE_HANDLER(TFY_WM_WLANEVENT, OnWlanEvent)
+        MESSAGE_HANDLER(TFY_WM_NETREFRESH, OnNetRefresh)
+        MESSAGE_HANDLER(WM_CTLCOLOREDIT, OnCtlColorEdit)
         MESSAGE_HANDLER(WM_PAINT, OnPaint)
         MESSAGE_HANDLER(WM_ERASEBKGND, OnEraseBkgnd)
         MESSAGE_HANDLER(WM_MOUSEMOVE, OnMouseMove)

@@ -227,5 +227,7 @@ BOOL TfyToggleDevices(HWND hWnd, TFYDEVICES *pDevices, BOOL bEnable);
 
 /* Shell */
 VOID TfyQsOpenSettings(LPCWSTR pszUri);
+/* Edit subclass that forwards Enter and Esc to the parent as WM_KEYDOWN */
+LRESULT CALLBACK TfyFlyoutEditSubclassProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam, UINT_PTR uIdSubclass, DWORD_PTR dwRefData);
 VOID TrayMediaCard_Open(HWND hwndOwner, const RECT *prcQuickSettings);
 VOID TrayMediaCard_Close(VOID);

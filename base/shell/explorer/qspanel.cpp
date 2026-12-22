@@ -8,6 +8,7 @@
 #include "precomp.h"
 #include <limits.h>
 #include <windowsx.h>
+#include <commctrl.h>
 #include <oleacc.h>
 #include <mmdeviceapi.h>
 #include <endpointvolume.h>
@@ -34,10 +35,15 @@ constexpr int FooterGap = 35;
 constexpr int FooterH = 47;
 constexpr int SubTitleH = 56;
 constexpr int DeviceRowH = 44;
+constexpr int NetRowH = 48;
+constexpr int EditId = 101;
 
 constexpr UINT_PTR TimerLoad = 0x61;
 constexpr UINT_PTR TimerRefresh = 0x62;
 constexpr UINT_PTR TimerTheme = 0x63;
+constexpr UINT_PTR TimerRescan = 0x64;
+constexpr UINT_PTR TimerConnect = 0x65;
+constexpr UINT ConnectTimeoutMs = 30000;
 constexpr UINT RefreshMs = 4000;
 
 static const struct
@@ -64,6 +70,24 @@ FallbackStrings[] =
     { IDS_QS_NOOUTPUT, L"No sound output devices" },
     { IDS_QS_OUTPUT_TITLE, L"Sound output" },
     { IDS_QS_NOT_CONNECTED, L"Not connected" },
+    { IDS_QS_CONNECT, L"Connect" },
+    { IDS_QS_DISCONNECT, L"Disconnect" },
+    { IDS_QS_SECURED, L"Secured" },
+    { IDS_QS_OPEN, L"Open" },
+    { IDS_QS_CONNECTED, L"Connected" },
+    { IDS_QS_CONNECTED_SECURED, L"Connected, secured" },
+    { IDS_QS_CONNECTING, L"Connecting..." },
+    { IDS_QS_CANT_CONNECT, L"Can't connect to this network" },
+    { IDS_QS_ENTER_KEY, L"Enter the network security key" },
+    { IDS_QS_NEXT, L"Next" },
+    { IDS_QS_CANCEL, L"Cancel" },
+    { IDS_QS_AUTO, L"Connect automatically" },
+    { IDS_QS_MORE_WIFI_SETTINGS, L"More Wi-Fi settings" },
+    { IDS_QS_ENTERPRISE, L"Enterprise networks are not supported here" },
+    { IDS_QS_NO_NETWORKS, L"No Wi-Fi networks found" },
+    { IDS_QS_WIFI_OFF, L"Wi-Fi is turned off" },
+    { IDS_QS_PROFILE_FAILED, L"Can't save the network profile" },
+    { IDS_QS_DISCONNECTING, L"Disconnecting..." },
 };
 
 LPCWSTR
@@ -96,6 +120,8 @@ Panel::Panel() :
     m_hwndOwner(NULL), m_hFont(NULL), m_hFontLabel(NULL), m_bFrameStarted(FALSE), m_bLoaded(FALSE),
     m_Page(Page::Main), m_iTilePage(0), m_cTiles(0), m_cItems(0),
     m_nVolume(0), m_bMute(FALSE), m_bHasVolume(FALSE), m_cDevices(0),
+    m_cNetworks(0), m_iNetFirst(0), m_bNetValid(FALSE), m_bScanning(FALSE), m_bPassMode(FALSE),
+    m_bAutoConnect(TRUE), m_hwndEdit(NULL), m_hbrEdit(NULL),
     m_nBrightness(-1), m_bBattery(FALSE),
     m_iHot(-1), m_iPressed(-1), m_iFocus(0), m_bFocusVisible(FALSE), m_iDrag(-1), m_bTracking(FALSE)
 {
@@ -111,6 +137,8 @@ Panel::Panel() :
     ZeroMemory(&m_Net, sizeof(m_Net));
     ZeroMemory(&m_Radios, sizeof(m_Radios));
     ZeroMemory(m_Devices, sizeof(m_Devices));
+    ZeroMemory(m_Networks, sizeof(m_Networks));
+    m_szSelected[0] = m_szConnecting[0] = m_szPending[0] = UNICODE_NULL;
     ZeroMemory(&m_sps, sizeof(m_sps));
     m_nVolume = (int)InterlockedCompareExchange(&g_TfyAudioPercent, 0, 0);
     m_bMute = InterlockedCompareExchange(&g_TfyAudioMute, 0, 0) != 0;
@@ -310,6 +338,8 @@ Panel::Layout()
     m_cItems = 0;
     if (m_Page == Page::Audio)
         LayoutAudio();
+    else if (m_Page == Page::Wifi)
+        LayoutWifi();
     else
         LayoutMain();
     m_iFocus = FindItem(FocusKind, FocusIndex);
@@ -416,6 +446,25 @@ Panel::Resize()
 VOID
 Panel::ShowPage(Page NewPage)
 {
+    Page OldPage = m_Page;
+
+    if (m_Page == Page::Wifi && NewPage != Page::Wifi)
+    {
+        /* Failures belong to what the user did on this page; leaving it forgets them */
+        HidePassword();
+        m_Wlan.Unload();
+        m_Failures.ClearAll();
+        m_szConnecting[0] = m_szSelected[0] = UNICODE_NULL;
+        KillTimer(TimerRescan);
+        KillTimer(TimerConnect);
+    }
+    else if (NewPage == Page::Wifi && m_Page != Page::Wifi)
+    {
+        m_Wlan.Load(m_hWnd, TRUE);
+        m_iNetFirst = 0;
+        LoadNetworks();
+        m_bScanning = TfyQsQueueWlanRefresh(m_hWnd, TRUE);
+    }
     m_Page = NewPage;
     m_iHot = -1;
     m_iFocus = 0;
@@ -430,9 +479,13 @@ Panel::ShowPage(Page NewPage)
                 m_iFocus = (int)i;
         }
     }
+    else if (NewPage == Page::Wifi)
+    {
+        m_iFocus = max(0, FindItem(ItemKind::WifiNetwork, (int)m_iNetFirst));
+    }
     else
     {
-        m_iFocus = max(0, FindItem(ItemKind::VolumeOutput));
+        m_iFocus = max(0, OldPage == Page::Wifi ? FindItem(ItemKind::TileMore, 0) : FindItem(ItemKind::VolumeOutput));
     }
     Resize();
     NotifyWinEvent(EVENT_OBJECT_REORDER, m_hWnd, OBJID_CLIENT, CHILDID_SELF);
@@ -489,7 +542,12 @@ Panel::MoreTile(UINT iTile)
     RECT rcAnchor = m_rcAnchor;
     HWND hwndOwner = m_hwndOwner;
 
-    /* FIXME: the network list and the Bluetooth devices open as their own flyouts until their pages move into the panel */
+    if (m_Tiles[iTile].Kind == TileKind::Network && m_Net.bHasWlan)
+    {
+        ShowPage(Page::Wifi);
+        return;
+    }
+    /* FIXME: the wired list and the Bluetooth devices open as their own flyouts until their pages move into the panel */
     HandOffFlyout(m_hWnd);
     FadeOut();
     if (m_Tiles[iTile].Kind == TileKind::Bluetooth)
@@ -608,6 +666,36 @@ Panel::Activate(int iItem)
                 NotifyWinEvent(EVENT_OBJECT_SELECTION, m_hWnd, OBJID_CLIENT, iItem + 1);
             }
             break;
+        case ItemKind::WifiRadio:
+            m_Net.bWifiOn = !m_Net.bWifiOn;
+            TfyQsWlanSetRadio(m_Net.bWifiOn);
+            HidePassword();
+            BuildTiles();
+            TfyQsQueueWlanRefresh(m_hWnd, m_Net.bWifiOn);
+            Layout();
+            Resize();
+            NotifyWinEvent(EVENT_OBJECT_STATECHANGE, m_hWnd, OBJID_CLIENT, iItem + 1);
+            break;
+        case ItemKind::WifiNetwork:
+            SelectNetwork(item.Index);
+            break;
+        case ItemKind::WifiAuto:
+            m_bAutoConnect = !m_bAutoConnect;
+            InvalidateRect(NULL, FALSE);
+            NotifyWinEvent(EVENT_OBJECT_STATECHANGE, m_hWnd, OBJID_CLIENT, iItem + 1);
+            break;
+        case ItemKind::WifiAction:
+            NetworkAction();
+            break;
+        case ItemKind::WifiCancel:
+            HidePassword();
+            Layout();
+            Resize();
+            break;
+        case ItemKind::WifiMore:
+            TfyQsOpenSettings(L"ms-settings:network-wifi");
+            FadeOut();
+            break;
         case ItemKind::Battery:
             TfyQsOpenSettings(L"ms-settings:powersleep");
             FadeOut();
@@ -637,6 +725,504 @@ Panel::NotifyFocus()
 {
     if (m_iFocus >= 0 && (UINT)m_iFocus < m_cItems)
         NotifyWinEvent(EVENT_OBJECT_FOCUS, m_hWnd, OBJID_CLIENT, m_iFocus + 1);
+}
+
+int
+Panel::SelectedNetwork() const
+{
+    if (!m_szSelected[0])
+        return -1;
+    for (UINT i = 0; i < m_cNetworks; i++)
+    {
+        if (!wcscmp(m_Networks[i].szName, m_szSelected))
+            return (int)i;
+    }
+    return -1;
+}
+
+VOID
+Panel::LoadNetworks()
+{
+    BOOL bWifiOn = m_Net.bWifiOn;
+
+    m_cNetworks = TfyQsCopyWlanRows(m_Networks, MaxNetworks, &bWifiOn, &m_bNetValid);
+    if (m_bNetValid)
+        m_Net.bWifiOn = bWifiOn;
+    if (m_iNetFirst + NetworksShown > m_cNetworks)
+        m_iNetFirst = m_cNetworks > NetworksShown ? m_cNetworks - NetworksShown : 0;
+    if (m_szConnecting[0])
+    {
+        for (UINT i = 0; i < m_cNetworks; i++)
+        {
+            if (m_Networks[i].bConnected && !wcscmp(m_Networks[i].szName, m_szConnecting))
+            {
+                m_Failures.Clear(m_szConnecting);
+                m_szConnecting[0] = UNICODE_NULL;
+                KillTimer(TimerConnect);
+            }
+        }
+    }
+}
+
+VOID
+Panel::LayoutWifi()
+{
+    int y, iSel = SelectedNetwork();
+    UINT iLast = min(m_cNetworks, m_iNetFirst + NetworksShown);
+
+    m_size.cx = Sc(PanelWidth);
+    AddItem(ItemKind::Back, 0, Sc(12), Sc(12), Sc(44), Sc(44));
+    SetRect(&m_rcTitle, Sc(52), Sc(12), m_size.cx - Sc(80), Sc(44));
+    AddItem(ItemKind::WifiRadio, 0, m_size.cx - Sc(64), Sc(18), m_size.cx - Sc(24), Sc(38));
+    y = Sc(SubTitleH);
+    if (m_Net.bWifiOn)
+    {
+        for (UINT i = m_iNetFirst; i < iLast; i++)
+        {
+            AddItem(ItemKind::WifiNetwork, (int)i, Sc(12), y, m_size.cx - Sc(12), y + Sc(NetRowH));
+            y += Sc(NetRowH);
+            if ((int)i != iSel)
+                continue;
+            if (m_bPassMode)
+            {
+                /* Prompt line, then the key box, then Next and Cancel */
+                y += Sc(22);
+                if (m_hwndEdit)
+                {
+                    ::SetWindowPos(m_hwndEdit, NULL, Sc(56), y, m_size.cx - Sc(84), Sc(30),
+                                   SWP_NOZORDER | SWP_NOACTIVATE);
+                }
+                y += Sc(40);
+                AddItem(ItemKind::WifiAction, (int)i, Sc(56), y, Sc(56) + Sc(130), y + Sc(32));
+                AddItem(ItemKind::WifiCancel, (int)i, m_size.cx - Sc(28) - Sc(130), y, m_size.cx - Sc(28), y + Sc(32));
+                y += Sc(44);
+            }
+            else
+            {
+                BOOL bBusy = m_Networks[i].bConnected || !wcscmp(m_szConnecting, m_Networks[i].szName);
+
+                if (!bBusy)
+                {
+                    AddItem(ItemKind::WifiAuto, (int)i, Sc(56), y, Sc(56) + Sc(220), y + Sc(28));
+                    y += Sc(34);
+                }
+                AddItem(ItemKind::WifiAction, (int)i, m_size.cx - Sc(28) - Sc(130), y, m_size.cx - Sc(28), y + Sc(32));
+                y += Sc(44);
+            }
+        }
+    }
+    if (!m_Net.bWifiOn || !m_cNetworks)
+        y += Sc(NetRowH);
+    AddItem(ItemKind::WifiMore, 0, Sc(20), y + Sc(4), Sc(20) + Sc(180), y + Sc(36));
+    y += Sc(48);
+    SetRect(&m_rcDivider, 0, y - Sc(6), m_size.cx, y - Sc(5));
+    SetRect(&m_rcFooter, 0, y, m_size.cx, y + Sc(FooterH));
+    if (m_bBattery)
+        AddItem(ItemKind::Battery, 0, Sc(14), y + Sc(8), Sc(104), y + Sc(FooterH - 8));
+    AddItem(ItemKind::Settings, 0, m_size.cx - Sc(59), y + Sc(8), m_size.cx - Sc(27), y + Sc(FooterH - 8));
+    m_size.cy = m_rcFooter.bottom;
+}
+
+VOID
+Panel::NetworkStatus(UINT iNet, LPWSTR pszText, int cchText) const
+{
+    const TFYNETROW &row = m_Networks[iNet];
+    unsigned long Reason = 0;
+    bool bWin32 = false;
+    WCHAR szBuf[96];
+
+    pszText[0] = UNICODE_NULL;
+    if (m_Failures.Find(row.szName, &Reason, &bWin32))
+    {
+        if (bWin32 && Reason == TFY_WLAN_ENTERPRISE)
+            String(IDS_QS_ENTERPRISE, pszText, cchText);
+        else if (bWin32 && Reason == TFY_WLAN_PROFILE)
+            String(IDS_QS_PROFILE_FAILED, pszText, cchText);
+        else
+        {
+            String(IDS_QS_CANT_CONNECT, szBuf, _countof(szBuf));
+            StringCchPrintfW(pszText, cchText, bWin32 ? L"%s (error %lu)" : L"%s (reason 0x%08lX)", szBuf, Reason);
+        }
+    }
+    else if (!wcscmp(m_szConnecting, row.szName))
+        String(IDS_QS_CONNECTING, pszText, cchText);
+    else if (row.bConnected)
+        String(row.bSecure ? IDS_QS_CONNECTED_SECURED : IDS_QS_CONNECTED, pszText, cchText);
+    else if ((int)iNet == SelectedNetwork())
+        String(row.bSecure ? IDS_QS_SECURED : IDS_QS_OPEN, pszText, cchText);
+}
+
+VOID
+Panel::SelectNetwork(int iNet)
+{
+    HidePassword();
+    if (iNet == SelectedNetwork())
+        m_szSelected[0] = UNICODE_NULL;
+    else
+        StringCchCopyW(m_szSelected, _countof(m_szSelected), m_Networks[iNet].szName);
+    Layout();
+    m_iFocus = max(0, FindItem(ItemKind::WifiNetwork, iNet));
+    Resize();
+    NotifyWinEvent(EVENT_OBJECT_STATECHANGE, m_hWnd, OBJID_CLIENT, m_iFocus + 1);
+    NotifyWinEvent(EVENT_OBJECT_REORDER, m_hWnd, OBJID_CLIENT, CHILDID_SELF);
+}
+
+VOID
+Panel::ScrollNetworks(int nRows)
+{
+    int iFirst = (int)m_iNetFirst + nRows;
+    int iMax = m_cNetworks > NetworksShown ? (int)(m_cNetworks - NetworksShown) : 0;
+
+    iFirst = max(0, min(iFirst, iMax));
+    if ((UINT)iFirst == m_iNetFirst)
+        return;
+    m_iNetFirst = (UINT)iFirst;
+    Layout();
+    Resize();
+    NotifyWinEvent(EVENT_OBJECT_REORDER, m_hWnd, OBJID_CLIENT, CHILDID_SELF);
+}
+
+VOID
+Panel::ConnectNetwork(LPCWSTR pszKey)
+{
+    int iNet = SelectedNetwork();
+    DWORD dwResult;
+
+    if (iNet < 0)
+        return;
+    TFYNETROW &row = m_Networks[iNet];
+    if (!m_Wlan.Load(m_hWnd, TRUE))
+        return;
+    /* A new click starts clean: only what this attempt reports is shown */
+    m_Failures.Clear(row.szName);
+    dwResult = m_Wlan.Connect(row, pszKey, m_bAutoConnect);
+    if (dwResult == TFY_WLAN_NEEDS_KEY)
+    {
+        ShowPassword();
+        return;
+    }
+    HidePassword();
+    if (dwResult == ERROR_SUCCESS)
+    {
+        StringCchCopyW(m_szConnecting, _countof(m_szConnecting), row.szName);
+        SetTimer(TimerConnect, ConnectTimeoutMs, NULL);
+    }
+    else
+    {
+        m_Failures.Record(row.szName, dwResult, true);
+    }
+    Layout();
+    Resize();
+    NotifyWinEvent(EVENT_OBJECT_VALUECHANGE, m_hWnd, OBJID_CLIENT, FindItem(ItemKind::WifiNetwork, iNet) + 1);
+}
+
+VOID
+Panel::NetworkAction()
+{
+    int iNet = SelectedNetwork();
+
+    if (iNet < 0)
+        return;
+    if (m_bPassMode)
+    {
+        WCHAR szKey[256];
+
+        szKey[0] = UNICODE_NULL;
+        if (m_hwndEdit)
+            ::GetWindowTextW(m_hwndEdit, szKey, _countof(szKey));
+        if (szKey[0])
+            ConnectNetwork(szKey);
+        SecureZeroMemory(szKey, sizeof(szKey));
+        return;
+    }
+    if (m_Networks[iNet].bConnected || !wcscmp(m_szConnecting, m_Networks[iNet].szName))
+    {
+        if (m_Wlan.Load(m_hWnd, TRUE))
+            m_Wlan.Disconnect(m_Networks[iNet].ifGuid);
+        m_szConnecting[0] = UNICODE_NULL;
+        KillTimer(TimerConnect);
+        TfyQsQueueWlanRefresh(m_hWnd, FALSE);
+        return;
+    }
+    ConnectNetwork(NULL);
+}
+
+VOID
+Panel::ShowPassword()
+{
+    if (!m_hwndEdit)
+    {
+        m_hwndEdit = ::CreateWindowExW(0, WC_EDITW, L"",
+                                       WS_CHILD | WS_TABSTOP | ES_PASSWORD | ES_AUTOHSCROLL,
+                                       0, 0, 0, 0, m_hWnd, (HMENU)(INT_PTR)EditId,
+                                       GetModuleHandleW(NULL), NULL);
+        if (!m_hwndEdit)
+            return;
+        ::SendMessageW(m_hwndEdit, WM_SETFONT, (WPARAM)m_hFont, FALSE);
+        ::SendMessageW(m_hwndEdit, EM_LIMITTEXT, 63, 0);
+        SetWindowSubclass(m_hwndEdit, TfyFlyoutEditSubclassProc, 1, 0);
+    }
+    m_bPassMode = TRUE;
+    Layout();
+    Resize();
+    ::ShowWindow(m_hwndEdit, SW_SHOW);
+    ::SetFocus(m_hwndEdit);
+}
+
+VOID
+Panel::HidePassword()
+{
+    m_bPassMode = FALSE;
+    if (!m_hwndEdit)
+        return;
+    ::SetWindowTextW(m_hwndEdit, L"");
+    ::DestroyWindow(m_hwndEdit);
+    m_hwndEdit = NULL;
+    if (::IsWindow(m_hWnd))
+        ::SetFocus(m_hWnd);
+}
+
+VOID
+Panel::PaintSwitch(ShellFrame::Canvas &canvas, const RECT &rc, BOOL bOn, BOOL bHot)
+{
+    int h = rc.bottom - rc.top, r = h / 2 - Sc(bHot ? 4 : 5);
+    int cx = bOn ? rc.right - h / 2 : rc.left + h / 2, cy = (rc.top + rc.bottom) / 2;
+    RECT rcKnob = { cx - r, cy - r, cx + r, cy + r };
+
+    if (bOn)
+    {
+        canvas.FillRound(rc, (float)h / 2, m_Pal.AccentBg);
+        canvas.FillEllipse(rcKnob, m_Pal.AccentText);
+    }
+    else
+    {
+        canvas.FrameRound(rc, (float)h / 2, m_Pal.DimText, 1.0f);
+        canvas.FillEllipse(rcKnob, m_Pal.DimText);
+    }
+}
+
+VOID
+Panel::PaintButton(ShellFrame::Canvas &canvas, int iItem, LPCWSTR pszText, BOOL bPrimary)
+{
+    const RECT &rc = m_Items[iItem].rc;
+    COLORREF crFill = bPrimary ? m_Pal.AccentBg : TfyMix(m_Pal.PanelBg, m_Pal.PanelText, 24);
+
+    if (m_iHot == iItem)
+        crFill = TfyMix(crFill, bPrimary ? RGB(0, 0, 0) : m_Pal.PanelText, m_iPressed == iItem ? 40 : 20);
+    canvas.FillRound(rc, (float)Sc(4), crFill);
+    if (!bPrimary)
+        canvas.FrameRound(rc, (float)Sc(4), TfyMix(m_Pal.PanelBg, m_Pal.PanelText, 50));
+    canvas.Text(pszText, rc, m_hFont, bPrimary ? m_Pal.AccentText : m_Pal.PanelText,
+                DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+}
+
+VOID
+Panel::PaintWifi(ShellFrame::Canvas &canvas)
+{
+    WCHAR szBuf[160];
+    int iSel = SelectedNetwork();
+
+    for (UINT i = 0; i < m_cItems; i++)
+    {
+        const Item &item = m_Items[i];
+
+        switch (item.Kind)
+        {
+            case ItemKind::Back:
+                PaintHover(canvas, (int)i, (float)Sc(4));
+                Glyph(canvas, item.rc, Sc(16), L"arrow_left_16_regular", m_Pal.PanelText);
+                break;
+            case ItemKind::WifiRadio:
+                PaintSwitch(canvas, item.rc, m_Net.bWifiOn, m_iHot == (int)i);
+                break;
+            case ItemKind::WifiNetwork:
+            {
+                const TFYNETROW &row = m_Networks[item.Index];
+                RECT rcRow = item.rc, rcIcon, rcName, rcStatus;
+                UINT nIcon = row.nSignal >= 75 ? IDI_FLU_WIFI1 : row.nSignal >= 50 ? IDI_FLU_WIFI2 :
+                             row.nSignal >= 25 ? IDI_FLU_WIFI3 : IDI_FLU_WIFI4;
+
+                if (item.Index == iSel)
+                {
+                    int iNext = (int)i + 1;
+                    while (iNext < (int)m_cItems && m_Items[iNext].Index == item.Index &&
+                           (m_Items[iNext].Kind == ItemKind::WifiAuto || m_Items[iNext].Kind == ItemKind::WifiAction ||
+                            m_Items[iNext].Kind == ItemKind::WifiCancel))
+                        rcRow.bottom = m_Items[iNext++].rc.bottom + Sc(8);
+                    canvas.FillRound(rcRow, (float)Sc(4), TfyMix(m_Pal.PanelBg, m_Pal.PanelText, 18));
+                }
+                PaintHover(canvas, (int)i, (float)Sc(4));
+                if (row.bConnected)
+                {
+                    RECT rcBar = { item.rc.left, item.rc.top + Sc(14), item.rc.left + Sc(3), item.rc.bottom - Sc(14) };
+                    canvas.FillRound(rcBar, (float)Sc(1), m_Pal.AccentBg);
+                }
+                canvas.Graphics().Flush(Gdiplus::FlushIntentionSync);
+                SetRect(&rcIcon, item.rc.left + Sc(12), item.rc.top + Sc(12), item.rc.left + Sc(36), item.rc.top + Sc(36));
+                TfyDrawFluent(canvas.Dc(), &rcIcon, nIcon);
+                if (row.bSecure)
+                {
+                    RECT rcLock = { rcIcon.right - Sc(9), rcIcon.bottom - Sc(10), rcIcon.right + Sc(1), rcIcon.bottom };
+                    TfyDrawFluent(canvas.Dc(), &rcLock, IDI_FLU_LOCK);
+                }
+                NetworkStatus((UINT)item.Index, szBuf, _countof(szBuf));
+                SetRect(&rcName, item.rc.left + Sc(48), item.rc.top, item.rc.right - Sc(12), item.rc.bottom);
+                if (szBuf[0])
+                {
+                    rcName.bottom = item.rc.top + Sc(NetRowH / 2) + Sc(1);
+                    rcName.top += Sc(4);
+                    SetRect(&rcStatus, rcName.left, rcName.bottom, rcName.right, item.rc.bottom - Sc(4));
+                    canvas.Text(szBuf, rcStatus, m_hFont, m_Failures.Find(row.szName, NULL) ? m_Pal.PanelText : m_Pal.DimText,
+                                DT_LEFT | DT_TOP | DT_SINGLELINE | DT_END_ELLIPSIS);
+                }
+                canvas.Text(row.szName, rcName, m_hFont, m_Pal.PanelText,
+                            DT_LEFT | (szBuf[0] ? DT_BOTTOM : DT_VCENTER) | DT_SINGLELINE | DT_END_ELLIPSIS);
+                if (m_bPassMode && item.Index == iSel)
+                {
+                    RECT rcPrompt = { item.rc.left + Sc(44), item.rc.bottom, item.rc.right - Sc(16), item.rc.bottom + Sc(22) };
+                    canvas.Text(String(IDS_QS_ENTER_KEY, szBuf, _countof(szBuf)), rcPrompt, m_hFont, m_Pal.PanelText,
+                                DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+                }
+                break;
+            }
+            case ItemKind::WifiAuto:
+            {
+                RECT rcBox = { item.rc.left, item.rc.top + Sc(5), item.rc.left + Sc(18), item.rc.top + Sc(23) };
+                RECT rcText = item.rc;
+
+                if (m_bAutoConnect)
+                {
+                    canvas.FillRound(rcBox, (float)Sc(3), m_Pal.AccentBg);
+                    Glyph(canvas, rcBox, Sc(12), L"checkmark_16_regular", m_Pal.AccentText);
+                }
+                else
+                {
+                    canvas.FrameRound(rcBox, (float)Sc(3), m_iHot == (int)i ? m_Pal.PanelText : m_Pal.DimText, 1.0f);
+                }
+                rcText.left = rcBox.right + Sc(10);
+                canvas.Text(String(IDS_QS_AUTO, szBuf, _countof(szBuf)), rcText, m_hFont, m_Pal.PanelText,
+                            DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+                break;
+            }
+            case ItemKind::WifiAction:
+            {
+                const TFYNETROW &row = m_Networks[item.Index];
+                BOOL bBusy = row.bConnected || !wcscmp(m_szConnecting, row.szName);
+                UINT nId = m_bPassMode ? IDS_QS_NEXT : bBusy ? IDS_QS_DISCONNECT : IDS_QS_CONNECT;
+
+                PaintButton(canvas, (int)i, String(nId, szBuf, _countof(szBuf)), !bBusy || m_bPassMode);
+                break;
+            }
+            case ItemKind::WifiCancel:
+                PaintButton(canvas, (int)i, String(IDS_QS_CANCEL, szBuf, _countof(szBuf)), FALSE);
+                break;
+            case ItemKind::WifiMore:
+                PaintHover(canvas, (int)i, (float)Sc(4));
+                canvas.Text(String(IDS_QS_MORE_WIFI_SETTINGS, szBuf, _countof(szBuf)), item.rc, m_hFont,
+                            m_Pal.PanelText, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+                break;
+            default:
+                break;
+        }
+    }
+    canvas.Text(String(IDS_QS_WIFI, szBuf, _countof(szBuf)), m_rcTitle, m_hFont, m_Pal.PanelText,
+                DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+    if (!m_Net.bWifiOn || !m_cNetworks)
+    {
+        RECT rc = { Sc(24), Sc(SubTitleH), m_size.cx - Sc(24), Sc(SubTitleH + NetRowH) };
+        UINT nId = !m_Net.bWifiOn ? IDS_QS_WIFI_OFF : IDS_QS_NO_NETWORKS;
+
+        canvas.Text(String(nId, szBuf, _countof(szBuf)), rc, m_hFont, m_Pal.DimText,
+                    DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+    }
+}
+
+LRESULT
+Panel::OnWlanEvent(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandled)
+{
+    TFYWLANEVENT Event = *(TFYWLANEVENT *)lParam;
+    LPCWSTR pszSsid;
+
+    delete (TFYWLANEVENT *)lParam;
+    /* Only what happens while the Wi-Fi page is shown counts; automatic retries elsewhere never surface */
+    if (m_Page != Page::Wifi)
+        return 0;
+    if (Event.Source == WLAN_NOTIFICATION_SOURCE_MSM)
+    {
+        if (Event.Code == wlan_notification_msm_radio_state_change)
+            TfyQsQueueWlanRefresh(m_hWnd, FALSE);
+        return 0;
+    }
+    pszSsid = Event.szSsid[0] ? Event.szSsid : m_szConnecting;
+    switch (Event.Code)
+    {
+        case wlan_notification_acm_scan_complete:
+        case wlan_notification_acm_scan_fail:
+            m_bScanning = FALSE;
+            TfyQsQueueWlanRefresh(m_hWnd, FALSE);
+            break;
+        case wlan_notification_acm_connection_complete:
+            if (Event.Reason == WLAN_REASON_CODE_SUCCESS)
+            {
+                m_Failures.Clear(pszSsid);
+                if (!wcscmp(m_szConnecting, pszSsid))
+                {
+                    m_szConnecting[0] = UNICODE_NULL;
+                    KillTimer(TimerConnect);
+                }
+                TfyQsQueueWlanRefresh(m_hWnd, FALSE);
+                break;
+            }
+            /* fall through */
+        case wlan_notification_acm_connection_attempt_fail:
+            /* Shown once, in the row, and only for the attempt the user started */
+            if (!m_szConnecting[0] || wcscmp(m_szConnecting, pszSsid))
+                break;
+            m_Failures.Record(m_szConnecting, Event.Reason, false);
+            m_szConnecting[0] = UNICODE_NULL;
+            KillTimer(TimerConnect);
+            Layout();
+            Resize();
+            break;
+        case wlan_notification_acm_disconnected:
+        case wlan_notification_acm_interface_arrival:
+        case wlan_notification_acm_interface_removal:
+        case wlan_notification_acm_profile_change:
+            TfyQsQueueWlanRefresh(m_hWnd, FALSE);
+            break;
+    }
+    return 0;
+}
+
+LRESULT
+Panel::OnNetRefresh(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandled)
+{
+    if (m_Page != Page::Wifi)
+        return 0;
+    LoadNetworks();
+    BuildTiles();
+    if (wParam)
+        SetTimer(TimerRescan, 2500, NULL);
+    else
+        m_bScanning = FALSE;
+    Layout();
+    Resize();
+    NotifyWinEvent(EVENT_OBJECT_REORDER, m_hWnd, OBJID_CLIENT, CHILDID_SELF);
+    return 0;
+}
+
+LRESULT
+Panel::OnCtlColorEdit(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandled)
+{
+    HDC hdc = (HDC)wParam;
+    COLORREF crBack = TfyMix(m_Pal.PanelBg, m_Pal.PanelText, 24);
+
+    if (m_hbrEdit)
+        DeleteObject(m_hbrEdit);
+    m_hbrEdit = CreateSolidBrush(crBack);
+    SetTextColor(hdc, m_Pal.PanelText);
+    SetBkColor(hdc, crBack);
+    return (LRESULT)m_hbrEdit;
 }
 
 VOID
@@ -884,6 +1470,8 @@ Panel::OnPaint(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandled)
         canvas.Fill(rc, m_Pal.PanelBg);
         if (m_Page == Page::Audio)
             PaintAudio(canvas);
+        else if (m_Page == Page::Wifi)
+            PaintWifi(canvas);
         else
             PaintMain(canvas);
 
@@ -1031,6 +1619,11 @@ Panel::OnMouseWheel(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandled)
     int iBright = FindItem(ItemKind::BrightnessSlider);
 
     ScreenToClient(&pt);
+    if (m_Page == Page::Wifi)
+    {
+        ScrollNetworks(nDelta < 0 ? 1 : -1);
+        return 0;
+    }
     if (m_Page == Page::Main && pt.y < m_rcDivider.top && cPages > 1)
     {
         m_iTilePage = nDelta < 0 ? min(m_iTilePage + 1, cPages - 1) : (m_iTilePage ? m_iTilePage - 1 : 0);
@@ -1059,6 +1652,18 @@ Panel::OnKeyDown(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandled)
                     m_Items[m_iFocus].Kind == ItemKind::BrightnessSlider);
     UINT cPages = (m_cTiles + TilesPerPage - 1) / TilesPerPage;
 
+    if (m_bPassMode && m_hwndEdit && ::GetFocus() == m_hwndEdit && (wParam == VK_RETURN || wParam == VK_ESCAPE))
+    {
+        if (wParam == VK_RETURN)
+            NetworkAction();
+        else
+        {
+            HidePassword();
+            Layout();
+            Resize();
+        }
+        return 0;
+    }
     switch (wParam)
     {
         case VK_ESCAPE:
@@ -1156,6 +1761,21 @@ Panel::OnTimer(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandled)
                     InvalidateRect(NULL, FALSE);
             }
             return 0;
+        case TimerRescan:
+            KillTimer(TimerRescan);
+            TfyQsQueueWlanRefresh(m_hWnd, FALSE);
+            return 0;
+        case TimerConnect:
+            KillTimer(TimerConnect);
+            if (m_szConnecting[0])
+            {
+                /* No answer from the service: the user still gets one reason in the row */
+                m_Failures.Record(m_szConnecting, ERROR_TIMEOUT, true);
+                m_szConnecting[0] = UNICODE_NULL;
+                Layout();
+                InvalidateRect(NULL, FALSE);
+            }
+            return 0;
         case TimerTheme:
             KillTimer(TimerTheme);
             StartMenu2_GetFlyoutPalette(&m_Pal);
@@ -1240,6 +1860,13 @@ Panel::OnDestroy(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandled)
     KillTimer(TimerLoad);
     KillTimer(TimerRefresh);
     KillTimer(TimerTheme);
+    KillTimer(TimerRescan);
+    KillTimer(TimerConnect);
+    m_Wlan.Unload();
+    HidePassword();
+    if (m_hbrEdit)
+        DeleteObject(m_hbrEdit);
+    m_hbrEdit = NULL;
     TrayMediaCard_Close();
     if (m_hFont)
         DeleteObject(m_hFont);
@@ -1287,6 +1914,16 @@ Panel::ItemName(UINT i, LPWSTR pszName, int cchName) const
         case ItemKind::Settings: String(IDS_QS_SETTINGS, pszName, cchName); break;
         case ItemKind::Back: String(IDS_QS_BACK, pszName, cchName); break;
         case ItemKind::OutputDevice: StringCchCopyW(pszName, cchName, m_Devices[item.Index].szName); break;
+        case ItemKind::WifiRadio: String(IDS_QS_WIFI, pszName, cchName); break;
+        case ItemKind::WifiNetwork: StringCchCopyW(pszName, cchName, m_Networks[item.Index].szName); break;
+        case ItemKind::WifiAuto: String(IDS_QS_AUTO, pszName, cchName); break;
+        case ItemKind::WifiAction:
+            String(m_bPassMode ? IDS_QS_NEXT : m_Networks[item.Index].bConnected ||
+                   !wcscmp(m_szConnecting, m_Networks[item.Index].szName) ? IDS_QS_DISCONNECT : IDS_QS_CONNECT,
+                   pszName, cchName);
+            break;
+        case ItemKind::WifiCancel: String(IDS_QS_CANCEL, pszName, cchName); break;
+        case ItemKind::WifiMore: String(IDS_QS_MORE_WIFI_SETTINGS, pszName, cchName); break;
         case ItemKind::Battery:
             nPercent = m_sps.BatteryLifePercent <= 100 ? m_sps.BatteryLifePercent : 0;
             String(m_sps.ACLineStatus == 1 ? IDS_QS_BATTERY_CHARGING : IDS_QS_BATTERY, szFormat, _countof(szFormat));
@@ -1308,6 +1945,9 @@ Panel::ItemValue(UINT i, LPWSTR pszValue, int cchValue) const
             return SUCCEEDED(StringCchPrintfW(pszValue, cchValue, L"%d", max(m_nBrightness, 0)));
         case ItemKind::VolumeSlider:
             return SUCCEEDED(StringCchPrintfW(pszValue, cchValue, L"%d", m_nVolume));
+        case ItemKind::WifiNetwork:
+            NetworkStatus((UINT)item.Index, pszValue, cchValue);
+            return pszValue[0] != UNICODE_NULL;
         default:
             return FALSE;
     }
@@ -1327,6 +1967,13 @@ Panel::ItemRole(UINT i) const
             return ROLE_SYSTEM_SLIDER;
         case ItemKind::OutputDevice:
             return ROLE_SYSTEM_RADIOBUTTON;
+        case ItemKind::WifiRadio:
+        case ItemKind::WifiAuto:
+            return ROLE_SYSTEM_CHECKBUTTON;
+        case ItemKind::WifiNetwork:
+            return ROLE_SYSTEM_LISTITEM;
+        case ItemKind::WifiMore:
+            return ROLE_SYSTEM_LINK;
         default:
             return ROLE_SYSTEM_PUSHBUTTON;
     }
@@ -1350,6 +1997,16 @@ Panel::ItemState(UINT i) const
         dwState |= STATE_SYSTEM_CHECKED;
     if (item.Kind == ItemKind::OutputDevice && m_Devices[item.Index].bDefault)
         dwState |= STATE_SYSTEM_CHECKED;
+    if ((item.Kind == ItemKind::WifiRadio && m_Net.bWifiOn) || (item.Kind == ItemKind::WifiAuto && m_bAutoConnect))
+        dwState |= STATE_SYSTEM_CHECKED;
+    if (item.Kind == ItemKind::WifiNetwork)
+    {
+        dwState |= STATE_SYSTEM_SELECTABLE;
+        if (item.Index == SelectedNetwork())
+            dwState |= STATE_SYSTEM_SELECTED | STATE_SYSTEM_EXPANDED;
+        else
+            dwState |= STATE_SYSTEM_COLLAPSED;
+    }
     return dwState;
 }
 

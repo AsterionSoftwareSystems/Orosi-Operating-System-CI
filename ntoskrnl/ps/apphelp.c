@@ -142,13 +142,28 @@ ApphelpDuplicateUnicodeString(
     _Out_ PUNICODE_STRING Destination,
     _In_ PCUNICODE_STRING Source)
 {
-    Destination->Length = Source->Length;
-    if (Destination->Length)
+    Destination->Length = 0;
+    Destination->MaximumLength = 0;
+    Destination->Buffer = NULL;
+
+    /* The length is in bytes: whole characters only, and room for the terminator */
+    if ((Source->Length % sizeof(WCHAR)) != 0 ||
+        Source->Length > UNICODE_STRING_MAX_BYTES - sizeof(WCHAR))
     {
-        Destination->MaximumLength = Destination->Length + sizeof(WCHAR);
-        Destination->Buffer = ApphelpAlloc(Destination->MaximumLength);
-        RtlCopyMemory(Destination->Buffer, Source->Buffer, Destination->Length);
-        Destination->Buffer[Destination->Length / sizeof(WCHAR)] = UNICODE_NULL;
+        return;
+    }
+
+    if (Source->Length)
+    {
+        PWSTR Buffer = ApphelpAlloc(Source->Length + sizeof(WCHAR));
+        if (!Buffer)
+            return;
+
+        Destination->Buffer = Buffer;
+        Destination->MaximumLength = Source->Length + sizeof(WCHAR);
+        RtlCopyMemory(Buffer, Source->Buffer, Source->Length);
+        Buffer[Source->Length / sizeof(WCHAR)] = UNICODE_NULL;
+        Destination->Length = Source->Length;
     }
     else
     {
@@ -520,7 +535,8 @@ ApphelpValidateData(
                              LocalImageName.Length,
                              1);
                 ApphelpDuplicateUnicodeString(ImageName, &LocalImageName);
-                Status = STATUS_SUCCESS;
+                if (ImageName->Buffer)
+                    Status = STATUS_SUCCESS;
             }
         }
         _SEH2_EXCEPT(EXCEPTION_EXECUTE_HANDLER)
@@ -613,11 +629,15 @@ NTSTATUS
 ApphelpCacheRemoveEntry(
     _In_ PUNICODE_STRING ImageName)
 {
+    SHIM_CACHE_ENTRY Lookup = EMPTY_SHIM_ENTRY;
     PSHIM_CACHE_ENTRY Entry;
     NTSTATUS Status;
 
+    /* The table is keyed by entry, not by string */
+    Lookup.Persistent.ImageName = *ImageName;
+
     ApphelpCacheAcquireLock();
-    Entry = RtlLookupElementGenericTableAvl(&ApphelpShimCache, ImageName);
+    Entry = RtlLookupElementGenericTableAvl(&ApphelpShimCache, &Lookup);
     Status = ApphelpCacheRemoveEntryNolock(Entry);
     ApphelpCacheReleaseLock();
     return Status;
@@ -700,6 +720,11 @@ ApphelpCacheUpdateEntry(
         DPRINT("SHIMS: ApphelpCacheUpdateEntry: Inserting new Entry\n");
         /* Insert a new entry, with its own copy of the ImageName */
         ApphelpDuplicateUnicodeString(&Entry.Persistent.ImageName, ImageName);
+        if (!Entry.Persistent.ImageName.Buffer)
+        {
+            Status = STATUS_NO_MEMORY;
+            goto Cleanup;
+        }
         Lookup = RtlInsertElementGenericTableFullAvl(&ApphelpShimCache,
                                                      &Entry,
                                                      sizeof(Entry),

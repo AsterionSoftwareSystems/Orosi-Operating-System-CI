@@ -1121,7 +1121,11 @@ int FUNC_NAME(pf_printf)(FUNC_NAME(puts_clbk) pf_puts, void *puts_ctx, const API
             } else if(*p=='l') {
                 flags.IntegerLength = LEN_LONG;
             } else if(*p == 'h') {
-                flags.IntegerLength = LEN_SHORT;
+                if(*(p+1) == 'h') {
+                    flags.IntegerLength = LEN_CHAR;
+                    p++;
+                } else
+                    flags.IntegerLength = LEN_SHORT;
             } else if(*p == 'I') {
                 if(*(p+1)=='6' && *(p+2)=='4') {
                     flags.IntegerDouble = TRUE;
@@ -1130,12 +1134,12 @@ int FUNC_NAME(pf_printf)(FUNC_NAME(puts_clbk) pf_puts, void *puts_ctx, const API
                     p += 2;
                 else if(p[1] && strchr("diouxX", p[1]))
                     flags.IntegerNative = TRUE;
-                else
+                else if(p[1] != 'n')
                     break;
             } else if(*p == 'w')
                 flags.WideString = TRUE;
 #if _MSVCR_VER == 0 || _MSVCR_VER >= 140
-            else if((*p == 'z' || *p == 't') && p[1] && strchr("diouxX", p[1]))
+            else if((*p == 'z' || *p == 't') && p[1] && strchr("diouxXn", p[1]))
                 flags.IntegerNative = TRUE;
             else if(*p == 'j')
                 flags.IntegerDouble = TRUE;
@@ -1191,7 +1195,7 @@ int FUNC_NAME(pf_printf)(FUNC_NAME(puts_clbk) pf_puts, void *puts_ctx, const API
             i = FUNC_NAME(pf_output_format_str)(pf_puts, puts_ctx, buf, -1, &flags, locale);
 #endif
         } else if(flags.Format == 'n') {
-            int *used;
+            void *used;
 
             if(!n_format_enabled) {
                 MSVCRT_INVALID_PMT("\'n\' format specifier disabled", EINVAL);
@@ -1199,7 +1203,16 @@ int FUNC_NAME(pf_printf)(FUNC_NAME(puts_clbk) pf_puts, void *puts_ctx, const API
             }
 
             used = pf_args(args_ctx, pos, VT_PTR, valist).get_ptr;
-            *used = written;
+            if(flags.IntegerDouble)
+                *(LONGLONG*)used = written;
+            else if(flags.IntegerNative)
+                *(INT_PTR*)used = written;
+            else if(flags.IntegerLength == LEN_CHAR)
+                *(signed char*)used = (signed char)written;
+            else if(flags.IntegerLength == LEN_SHORT)
+                *(short*)used = (short)written;
+            else
+                *(int*)used = written;
             i = 0;
         } else if(flags.Format && strchr("diouxX", flags.Format)) {
             APICHAR *tmp = buf;
@@ -1221,11 +1234,15 @@ int FUNC_NAME(pf_printf)(FUNC_NAME(puts_clbk) pf_puts, void *puts_ctx, const API
                             VT_I8, valist).get_longlong);
             else if(flags.Format=='d' || flags.Format=='i')
                 FUNC_NAME(pf_integer_conv)(tmp, &flags,
+                        flags.IntegerLength == LEN_CHAR ?
+                        (signed char)pf_args(args_ctx, pos, VT_INT, valist).get_int :
                         flags.IntegerLength != LEN_SHORT ?
                         pf_args(args_ctx, pos, VT_INT, valist).get_int :
                         (short)pf_args(args_ctx, pos, VT_INT, valist).get_int);
             else
                 FUNC_NAME(pf_integer_conv)(tmp, &flags,
+                        flags.IntegerLength == LEN_CHAR ?
+                        (unsigned char)pf_args(args_ctx, pos, VT_INT, valist).get_int :
                         flags.IntegerLength != LEN_SHORT ?
                         (unsigned)pf_args(args_ctx, pos, VT_INT, valist).get_int :
                         (unsigned short)pf_args(args_ctx, pos, VT_INT, valist).get_int);

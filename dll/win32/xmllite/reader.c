@@ -191,6 +191,7 @@ typedef struct
     unsigned int pending : 1;
 #ifdef __REACTOS__
     unsigned int ended : 1;
+    unsigned int oddtail : 1;
 #endif
 } xmlreaderinput;
 
@@ -1121,7 +1122,12 @@ static HRESULT reader_more(xmlreader *reader)
         if (FAILED(hr = readerinput_growraw(readerinput)))
             return hr;
         if (src->written == written)
+        {
+            /* the input ended inside a UTF-16 character */
+            if (src->written - src->cur == 1)
+                readerinput->oddtail = 1;
             break;
+        }
     }
 #endif
 
@@ -3118,7 +3124,15 @@ static HRESULT WINAPI xmlreader_Read(IXmlReader* iface, XmlNodeType *nodetype)
         hr = This->error;
         break;
     default:
+#ifdef __REACTOS__
+        /* A UTF-16 input that ends with an odd byte fails with MX_E_ENCODINGSIGNATURE on the Read after its last node */
+        if (This->input && This->input->oddtail)
+            hr = MX_E_ENCODINGSIGNATURE;
+        else if ((hr = reader_parse_nextnode(This)) == S_FALSE && This->input && This->input->oddtail)
+            hr = MX_E_ENCODINGSIGNATURE;
+#else
         hr = reader_parse_nextnode(This);
+#endif
 #ifdef __REACTOS__
         if (hr != E_PENDING)
             This->node_left = FALSE;

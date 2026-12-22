@@ -2,7 +2,7 @@
  * PROJECT:     LiberNT Virtual Native 802.11 (dot11) Miniport
  * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
  * PURPOSE:     Echo peer: answers ARP and ICMP echo for one address with QoS FromDS frames
- * COPYRIGHT:   Copyright 2026 Ahmed ARIF <arif.ing@outlook.com>
+ * COPYRIGHT:   Copyright 2026 Leeway Open Software
  */
 
 #include "vwifi.h"

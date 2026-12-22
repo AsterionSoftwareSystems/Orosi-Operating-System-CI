@@ -11,7 +11,7 @@
 #include <winuser.h>
 #include <wlanapi.h>
 #include <setupapi.h>
-#include <winsock2.h>
+#include <ws2tcpip.h>
 #include <iphlpapi.h>
 #include <icmpapi.h>
 
@@ -63,7 +63,7 @@ PingSize(IPAddr Peer, DWORD Size)
             Request[i] = (UCHAR)i;
         Count = IcmpSendEcho(Icmp, Peer, Request, (WORD)Size, &Options, Reply, ReplySize, 3000);
         ok(Count == 1 && Reply->Status == IP_SUCCESS, "Echo of %lu bytes (IP length %lu): count %lu, status %lu, error %lu\n",
-           Size, Size + 28, Count, Count ? Reply->Status : 0, GetLastError());
+           Size, Size + 28, Count, (ULONG)(Count ? Reply->Status : 0), GetLastError());
         if (Count == 1)
             ok(Reply->DataSize == Size && memcmp(Reply->Data, Request, Size) == 0, "Echo of %lu bytes came back damaged\n", Size);
     }

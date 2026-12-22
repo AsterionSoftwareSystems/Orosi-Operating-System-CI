@@ -234,8 +234,9 @@ struct DetailsPage : Page, ITreeListOwner
                 p->image);
             ConfirmOpts o = { L"End process tree",
                               body, L"End process tree", L"Cancel", NULL, NULL, TRUE };
-            if (Dlg_Confirm(hwnd, o))
-                Data::KillProcess(p->pid, TRUE);
+            if (Dlg_Confirm(hwnd, o) && !Data::KillProcess(p->pid, TRUE))
+                App_ReportDenied(hwnd, L"Unable to terminate process",
+                                 L"The operation could not be completed.\nAccess is denied.", GetLastError());
             break;
         }
         case 4: Dlg_Affinity(g_app.hFrame, p->pid); break;
@@ -260,12 +261,8 @@ struct DetailsPage : Page, ITreeListOwner
             ConfirmOpts o = { L"Change priority",
                               body, L"Change priority", L"Cancel", NULL, NULL, FALSE };
             if (Dlg_Confirm(hwnd, o) && !Data::SetPriClass(p->pid, want))
-            {
-                ConfirmOpts e = { L"Change priority",
-                                  L"Unable to change priority.\nAccess is denied.",
-                                  L"OK", NULL, NULL, NULL, FALSE };
-                Dlg_Confirm(hwnd, e);
-            }
+                App_ReportDenied(hwnd, L"Change priority",
+                                 L"Unable to change priority.\nAccess is denied.", GetLastError());
             break;
         }
         }

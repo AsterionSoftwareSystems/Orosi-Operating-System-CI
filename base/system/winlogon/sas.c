@@ -2046,17 +2046,26 @@ HostEvent(
             break;
         case WLHOST_EVENT_SHUTDOWN:
             if (!WlHostMayPower(Session))
+            {
+                ERR("Power event %lu refused: the user holds no shutdown right\n", Event);
                 break;
+            }
             DoGenericAction(Session, WLX_SAS_ACTION_SHUTDOWN_POWER_OFF);
             break;
         case WLHOST_EVENT_RESTART:
             if (!WlHostMayPower(Session))
+            {
+                ERR("Power event %lu refused: the user holds no shutdown right\n", Event);
                 break;
+            }
             DoGenericAction(Session, WLX_SAS_ACTION_SHUTDOWN_REBOOT);
             break;
         case WLHOST_EVENT_SLEEP:
             if (!WlHostMayPower(Session))
+            {
+                ERR("Power event %lu refused: the user holds no shutdown right\n", Event);
                 break;
+            }
             DoGenericAction(Session, WLX_SAS_ACTION_SHUTDOWN_SLEEP);
             break;
         default:

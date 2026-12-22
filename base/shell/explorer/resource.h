@@ -251,6 +251,7 @@
 #define IDS_QS_WIFI_OFF                    1185
 #define IDS_QS_PROFILE_FAILED              1186
 #define IDS_QS_DISCONNECTING               1187
+#define IDS_QS_ACCESSIBILITY               1188
 #define IDS_SM2_SHUTDOWN                   832
 #define IDS_SM2_RESTART                    833
 #define IDS_SM2_LOGOFF                     834

@@ -2841,7 +2841,7 @@ BOOL WINAPI ShellAboutW( HWND hWnd, LPCWSTR szApp, LPCWSTR szOtherStuff,
     LoadStringW(shell32_hInstance, IDS_ABOUT_VERSION_STRING, szFormat, _countof(szFormat));
     /* "<Orosi version> (<arch-channel>)" plus the OS build; the LBI is part of
        the Orosi version now (5.0.<LBI>), not a separate suffix. */
-    StringCchPrintfW(szVersionString, _countof(szVersionString), szFormat, OROSI_VERSION_FULL_STR, KERNEL_VERSION_BUILD_STR);
+    StringCchPrintfW(szVersionString, _countof(szVersionString), szFormat, OROSI_VERSION_FULL_STR, KERNEL_VERSION_BUILD_STR OROSI_STAGE_SUFFIX_STR);
 #endif
 
     info.szApp        = szApp;

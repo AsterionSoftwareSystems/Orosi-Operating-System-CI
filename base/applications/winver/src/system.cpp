@@ -171,6 +171,11 @@ bool decodeImageVersion(const Text &value, Text &display, Text &stamp) {
     stamp = value.substr(split + 1, value.size() - split - 2);
     return true;
 }
+void splitStage(const Text &value, Text &kind, Text &number) {
+    auto space = value.find(L' ');
+    kind = value.substr(0, space);
+    number = space == Text::npos ? Text{} : value.substr(space + 1);
+}
 Identity read() {
     Key key;
     if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, current, 0, KEY_QUERY_VALUE | KEY_WOW64_64KEY, &key.h) !=
@@ -230,6 +235,7 @@ Identity read() {
             decodeImageVersion(value, i.display, stamp);
         if (i.lbi.empty())
             i.lbi = service.get(L"LeewayBuildId");
+        splitStage(service.get(L"OrosiBuildStage"), i.stage, i.stageNumber);
         auto osBuild = stamp.empty() ? reg(key.h, L"BuildLab") : stamp;
         if (!osBuild.empty())
             i.build = osBuild;

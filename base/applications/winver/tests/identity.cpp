@@ -16,6 +16,16 @@ int wmain() {
         decodeImageVersion(L"10 (test )", display, stamp) ||
         isLeewayLabel(L"123.1.amd64fre.ge_release.261108-1200"))
         return 7;
+    Text kind = L"unchanged", number = L"unchanged";
+    splitStage(L"RC 5", kind, number);
+    if (kind != L"RC" || number != L"5")
+        return 8;
+    splitStage(L"Development", kind, number);
+    if (kind != L"Development" || !number.empty())
+        return 9;
+    splitStage(L"", kind, number);
+    if (!kind.empty() || !number.empty())
+        return 10;
     auto i = read();
     if (i.product.empty() || i.build.empty() || i.ntBuild.empty() || i.copyright.empty())
         return 3;

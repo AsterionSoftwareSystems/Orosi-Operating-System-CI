@@ -73,8 +73,10 @@ static void test_endpoint_volume(void)
     IAudioEndpointVolume *render_volume;
     float original, changed, observed, render_original, render_observed;
     BOOL original_mute, observed_mute, render_original_mute, render_observed_mute;
-    DWORD support, render_support;
+    DWORD support = 0, render_support = 0;
     BOOL have_render_level = FALSE, have_render_mute = FALSE;
+    BOOL checked_render_level = FALSE, checked_capture_mute = FALSE;
+    BOOL checked_render_mute = FALSE;
     HRESULT hr;
 
     render_volume = open_render_volume();
@@ -112,6 +114,7 @@ static void test_endpoint_volume(void)
                "level %f, expected %f\n", observed, changed);
         if (have_render_level)
         {
+            checked_render_level = TRUE;
             hr = IAudioEndpointVolume_GetMasterVolumeLevelScalar(render_volume,
                                                                   &render_observed);
             ok(hr == S_OK, "render GetMasterVolumeLevelScalar: %#lx\n", hr);
@@ -133,6 +136,7 @@ static void test_endpoint_volume(void)
         ok(hr == S_OK, "GetMute: %#lx\n", hr);
         if (SUCCEEDED(hr))
         {
+            checked_capture_mute = TRUE;
             hr = IAudioEndpointVolume_SetMute(volume, !original_mute, NULL);
             ok(hr == S_OK, "SetMute: %#lx\n", hr);
             hr = IAudioEndpointVolume_GetMute(volume, &observed_mute);
@@ -142,6 +146,7 @@ static void test_endpoint_volume(void)
                    observed_mute, !original_mute);
             if (have_render_mute)
             {
+                checked_render_mute = TRUE;
                 hr = IAudioEndpointVolume_GetMute(render_volume,
                                                   &render_observed_mute);
                 ok(hr == S_OK, "render GetMute: %#lx\n", hr);
@@ -154,6 +159,11 @@ static void test_endpoint_volume(void)
             ok(hr == S_OK, "restore mute: %#lx\n", hr);
         }
     }
+
+    trace("endpoint volume branches: capture support %#lx, render support %#lx, "
+          "render level %u, capture mute %u, render mute %u\n",
+          support, render_support, checked_render_level, checked_capture_mute,
+          checked_render_mute);
 
     IAudioEndpointVolume_Release(volume);
     if (render_volume)

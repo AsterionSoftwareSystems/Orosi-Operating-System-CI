@@ -332,11 +332,13 @@ __stdcall
 NetrServerGetInfo(
     SRVSVC_HANDLE ServerName,
     DWORD Level,
-    LPSERVER_INFO *InfoStruct)
+    LPSERVER_INFO InfoStruct)
 {
     WCHAR szComputerName[MAX_COMPUTERNAME_LENGTH + 1];
     DWORD dwComputerNameLength;
-    PSERVER_INFO pServerInfo = NULL;
+    LPSERVER_INFO_100 pInfo100 = NULL;
+    LPSERVER_INFO_101 pInfo101 = NULL;
+    LPSERVER_INFO_102 pInfo102 = NULL;
     OSVERSIONINFOW VersionInfo;
 
     TRACE("NetrServerGetInfo(%p %lu %p)\n",
@@ -352,75 +354,75 @@ NetrServerGetInfo(
     switch (Level)
     {
         case 100:
-            pServerInfo = midl_user_allocate(sizeof(SERVER_INFO_100));
-            if (pServerInfo == NULL)
+            pInfo100 = midl_user_allocate(sizeof(SERVER_INFO_100));
+            if (pInfo100 == NULL)
                 return ERROR_NOT_ENOUGH_MEMORY;
 
-            pServerInfo->ServerInfo100.sv100_name = midl_user_allocate(dwComputerNameLength * sizeof(WCHAR));
-            if (pServerInfo->ServerInfo100.sv100_name == NULL)
+            pInfo100->sv100_name = midl_user_allocate(dwComputerNameLength * sizeof(WCHAR));
+            if (pInfo100->sv100_name == NULL)
             {
-                midl_user_free(pServerInfo);
+                midl_user_free(pInfo100);
                 return ERROR_NOT_ENOUGH_MEMORY;
             }
 
-            pServerInfo->ServerInfo100.sv100_platform_id = PLATFORM_ID_NT;
-            wcscpy(pServerInfo->ServerInfo100.sv100_name, szComputerName);
+            pInfo100->sv100_platform_id = PLATFORM_ID_NT;
+            wcscpy(pInfo100->sv100_name, szComputerName);
 
-            *InfoStruct = pServerInfo;
+            InfoStruct->ServerInfo100 = pInfo100;
             break;
 
         case 101:
-            pServerInfo = midl_user_allocate(sizeof(SERVER_INFO_101));
-            if (pServerInfo == NULL)
+            pInfo101 = midl_user_allocate(sizeof(SERVER_INFO_101));
+            if (pInfo101 == NULL)
                 return ERROR_NOT_ENOUGH_MEMORY;
 
-            pServerInfo->ServerInfo101.sv101_name = midl_user_allocate(dwComputerNameLength * sizeof(WCHAR));
-            if (pServerInfo->ServerInfo101.sv101_name == NULL)
+            pInfo101->sv101_name = midl_user_allocate(dwComputerNameLength * sizeof(WCHAR));
+            if (pInfo101->sv101_name == NULL)
             {
-                midl_user_free(pServerInfo);
+                midl_user_free(pInfo101);
                 return ERROR_NOT_ENOUGH_MEMORY;
             }
 
-            pServerInfo->ServerInfo101.sv101_platform_id = PLATFORM_ID_NT;
-            wcscpy(pServerInfo->ServerInfo101.sv101_name, szComputerName);
+            pInfo101->sv101_platform_id = PLATFORM_ID_NT;
+            wcscpy(pInfo101->sv101_name, szComputerName);
 
-            pServerInfo->ServerInfo101.sv101_version_major = VersionInfo.dwMajorVersion;
-            pServerInfo->ServerInfo101.sv101_version_minor = VersionInfo.dwMinorVersion;
-            pServerInfo->ServerInfo101.sv101_type = dwServiceBits | SV_TYPE_NT;
-            pServerInfo->ServerInfo101.sv101_comment = NULL; /* FIXME */
+            pInfo101->sv101_version_major = VersionInfo.dwMajorVersion;
+            pInfo101->sv101_version_minor = VersionInfo.dwMinorVersion;
+            pInfo101->sv101_type = dwServiceBits | SV_TYPE_NT;
+            pInfo101->sv101_comment = NULL; /* FIXME */
 
-            *InfoStruct = pServerInfo;
+            InfoStruct->ServerInfo101 = pInfo101;
             break;
 
         case 102:
-            pServerInfo = midl_user_allocate(sizeof(SERVER_INFO_102));
-            if (pServerInfo == NULL)
+            pInfo102 = midl_user_allocate(sizeof(SERVER_INFO_102));
+            if (pInfo102 == NULL)
                 return ERROR_NOT_ENOUGH_MEMORY;
 
-            pServerInfo->ServerInfo102.sv102_name = midl_user_allocate(dwComputerNameLength * sizeof(WCHAR));
-            if (pServerInfo->ServerInfo102.sv102_name == NULL)
+            pInfo102->sv102_name = midl_user_allocate(dwComputerNameLength * sizeof(WCHAR));
+            if (pInfo102->sv102_name == NULL)
             {
-                midl_user_free(pServerInfo);
+                midl_user_free(pInfo102);
                 return ERROR_NOT_ENOUGH_MEMORY;
             }
 
-            pServerInfo->ServerInfo102.sv102_platform_id = PLATFORM_ID_NT;
-            wcscpy(pServerInfo->ServerInfo102.sv102_name, szComputerName);
+            pInfo102->sv102_platform_id = PLATFORM_ID_NT;
+            wcscpy(pInfo102->sv102_name, szComputerName);
 
-            pServerInfo->ServerInfo102.sv102_version_major = VersionInfo.dwMajorVersion;
-            pServerInfo->ServerInfo102.sv102_version_minor = VersionInfo.dwMinorVersion;
-            pServerInfo->ServerInfo102.sv102_type = dwServiceBits | SV_TYPE_NT;
-            pServerInfo->ServerInfo102.sv102_comment = NULL; /* FIXME */
+            pInfo102->sv102_version_major = VersionInfo.dwMajorVersion;
+            pInfo102->sv102_version_minor = VersionInfo.dwMinorVersion;
+            pInfo102->sv102_type = dwServiceBits | SV_TYPE_NT;
+            pInfo102->sv102_comment = NULL; /* FIXME */
 
-            pServerInfo->ServerInfo102.sv102_users = 0; /* FIXME */
-            pServerInfo->ServerInfo102.sv102_disc = 0; /* FIXME */
-            pServerInfo->ServerInfo102.sv102_hidden = SV_VISIBLE; /* FIXME */
-            pServerInfo->ServerInfo102.sv102_announce = 0; /* FIXME */
-            pServerInfo->ServerInfo102.sv102_anndelta = 0; /* FIXME */
-            pServerInfo->ServerInfo102.sv102_licenses = 0; /* FIXME */
-            pServerInfo->ServerInfo102.sv102_userpath = NULL; /* FIXME */
+            pInfo102->sv102_users = 0; /* FIXME */
+            pInfo102->sv102_disc = 0; /* FIXME */
+            pInfo102->sv102_hidden = SV_VISIBLE; /* FIXME */
+            pInfo102->sv102_announce = 0; /* FIXME */
+            pInfo102->sv102_anndelta = 0; /* FIXME */
+            pInfo102->sv102_licenses = 0; /* FIXME */
+            pInfo102->sv102_userpath = NULL; /* FIXME */
 
-            *InfoStruct = pServerInfo;
+            InfoStruct->ServerInfo102 = pInfo102;
             break;
 
         default:

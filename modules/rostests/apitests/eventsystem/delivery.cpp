@@ -22,11 +22,9 @@ static const CLSID CLSID_TestEventSystem = {0x4E14FBA2, 0x2E22, 0x11D1, {0x99, 0
 static const CLSID CLSID_TestSubscription = {0x7542E960, 0x79C7, 0x11D1, {0x88, 0xF9, 0x00, 0x80, 0xC7, 0xD7, 0x71, 0xBF}};
 static const CLSID CLSID_TestSensLogon = {0xD5978630, 0x5B9F, 0x11D1, {0x8D, 0xD2, 0x00, 0xAA, 0x00, 0x4A, 0xBD, 0x5E}};
 
-/* ISensLogon method ids, in the order of the Win11 type library */
 static const WCHAR *const LogonNames[] = {L"Logon", L"Logoff", L"StartShell", L"DisplayLock", L"DisplayUnlock",
                                           L"StartScreenSaver", L"StopScreenSaver"};
 
-/* A subscriber that records the last call: the method id, the user name and how many calls arrived */
 class Sink : public IDispatch
 {
 public:
@@ -70,7 +68,6 @@ public:
     STDMETHODIMP Invoke(DISPID Id, REFIID, LCID, WORD, DISPPARAMS *Params, VARIANT *, EXCEPINFO *, UINT *)
     {
         m_Last = Id;
-        /* The publisher must arrive at identification level: enough to authorize it, never to act as it */
         if (SUCCEEDED(CoImpersonateClient()))
         {
             HANDLE Token;
@@ -108,7 +105,6 @@ private:
     WCHAR m_User[64];
 };
 
-/* A subscriber whose marshaled form is an OBJREF_CUSTOM: the service must refuse to keep it */
 class CustomSink : public IDispatch, public IMarshal
 {
 public:
@@ -180,7 +176,6 @@ static HRESULT FireLogon(IDispatch *Class, PCWSTR Method, PCWSTR User)
     return Hr;
 }
 
-/* Calls the automation Query of the event system by name and returns the number of matches */
 static HRESULT CountIn(IDispatch *System, PCWSTR ProgId, PCWSTR Criteria, long *Count, int *ErrorIndex)
 {
     DISPID Id;
@@ -199,7 +194,6 @@ static HRESULT CountIn(IDispatch *System, PCWSTR ProgId, PCWSTR Criteria, long *
     if (FAILED(Hr))
         return Hr;
 
-    /* Arguments go last to first: progID, criteria, errorIndex (by reference) */
     VariantInit(&Args[2]);
     Args[2].vt = VT_BSTR;
     Args[2].bstrVal = SysAllocString(ProgId);
@@ -245,7 +239,6 @@ static HRESULT CountIn(IDispatch *System, PCWSTR ProgId, PCWSTR Criteria, long *
     return Hr;
 }
 
-/* Calls a method or property by name; Args are in natural order and Flags may be DISPATCH_PROPERTYPUT */
 static HRESULT CountMatches(IDispatch *System, PCWSTR Criteria, long *Count, int *ErrorIndex)
 {
     return CountIn(System, L"EventSystem.EventSubscriptionCollection", Criteria, Count, ErrorIndex);
@@ -315,7 +308,6 @@ START_TEST(delivery)
         goto Done;
     }
 
-    /* Query syntax: no subscription of ours exists yet, so only the error codes matter */
     Hr = CountMatches(System, L"Bogus == TRUE", &Count, &ErrorIndex);
     ok(Hr == EVENT_E_QUERY_FIELD_ES, "unknown field returned 0x%08lx\n", Hr);
     Hr = CountMatches(System, L"PerUser == MAYBE", &Count, &ErrorIndex);
@@ -325,7 +317,6 @@ START_TEST(delivery)
     Hr = CountMatches(System, L"", &Count, &ErrorIndex);
     ok(Hr == E_INVALIDARG, "empty criteria returned 0x%08lx\n", Hr);
 
-    /* The catalog lists the four SENS classes, and a criteria on the name narrows it to one */
     Hr = CountIn(System, L"EventSystem.EventClassCollection", L"ALL", &Count, &ErrorIndex);
     ok(Hr == S_OK && Count >= 4, "event class query returned 0x%08lx with %ld classes\n", Hr, Count);
     Hr = CountIn(System, L"EventSystem.EventClassCollection", L"EventClassID == {D5978630-5B9F-11D1-8DD2-00AA004ABD5E}", &Count, &ErrorIndex);
@@ -333,7 +324,6 @@ START_TEST(delivery)
     Hr = CountIn(System, L"EventSystem.EventClassCollection", L"PerUser == TRUE", &Count, &ErrorIndex);
     ok(Hr == EVENT_E_QUERY_FIELD_ES, "subscription field on classes returned 0x%08lx\n", Hr);
 
-    /* A subscriber that marshals itself as a custom OBJREF is refused at Store */
     {
         IDispatch *Probe = NULL;
         CustomSink Custom;
@@ -369,7 +359,6 @@ START_TEST(delivery)
         }
     }
 
-    /* Describe a transient per-user subscription to the SENS logon class and keep it */
     CoCreateGuid(&Guid);
     StringFromGUID2(Guid, Id, ARRAYSIZE(Id));
     ok(SUCCEEDED(PutText(Subscription, L"SubscriptionID", Id)), "put SubscriptionID failed\n");
@@ -396,7 +385,6 @@ START_TEST(delivery)
     if (FAILED(Hr))
         goto Done;
 
-    /* The subscription is now visible to a query by id, by class and by flag */
     wsprintfW(Criteria, L"SubscriptionID == %s", Id);
     Hr = CountMatches(System, Criteria, &Count, &ErrorIndex);
     ok(Hr == S_OK && Count == 1, "query by id: 0x%08lx, count %ld\n", Hr, Count);
@@ -406,7 +394,6 @@ START_TEST(delivery)
     Hr = CountMatches(System, Criteria, &Count, &ErrorIndex);
     ok(Hr == S_OK && Count == 1, "query with OR: 0x%08lx, count %ld\n", Hr, Count);
 
-    /* Firing the class delivers to the subscriber under the publisher's identity */
     Hr = FireLogon(SensClass, L"DisplayLock", L"EVENTSYSTEM\\apitest");
     ok(Hr == S_OK, "DisplayLock fire returned 0x%08lx\n", Hr);
     ok(Receiver.Calls() == 1, "subscriber got %ld calls\n", Receiver.Calls());
@@ -418,7 +405,6 @@ START_TEST(delivery)
     ok(Hr == S_OK, "DisplayUnlock fire returned 0x%08lx\n", Hr);
     ok(Receiver.Calls() == 2 && Receiver.Last() == 5, "unlock: %ld calls, last %ld\n", Receiver.Calls(), static_cast<long>(Receiver.Last()));
 
-    /* Removal stops delivery and an empty fire reports that nobody listens */
     VariantInit(&Args[0]);
     Args[0].vt = VT_BSTR;
     Args[0].bstrVal = SysAllocString(L"EventSystem.EventSubscription");
@@ -438,7 +424,6 @@ START_TEST(delivery)
     ok(Hr == S_OK || Hr == EVENT_S_NOSUBSCRIBERS_ES, "fire after remove returned 0x%08lx\n", Hr);
     ok(Receiver.Calls() == 2, "subscriber still called after removal: %ld\n", Receiver.Calls());
 
-    /* Property bags round trip a value */
     VariantInit(&Args[0]);
     Args[0].vt = VT_BSTR;
     Args[0].bstrVal = SysAllocString(L"Answer");
@@ -453,7 +438,6 @@ START_TEST(delivery)
     VariantClear(&Value);
     SysFreeString(Args[0].bstrVal);
 
-    /* Names are case sensitive and a missing name reads as empty without an error */
     Args[0].bstrVal = SysAllocString(L"ANSWER");
     VariantInit(&Value);
     Hr = Call(Subscription, L"GetPublisherProperty", DISPATCH_METHOD, Args, 1, &Value);
@@ -463,7 +447,6 @@ START_TEST(delivery)
     ok(Hr == S_OK, "RemovePublisherProperty of a missing name returned 0x%08lx\n", Hr);
     SysFreeString(Args[0].bstrVal);
 
-    /* A number is not a boolean in the criteria */
     Hr = CountMatches(System, L"PerUser == 1", &Count, &ErrorIndex);
     ok(Hr == TYPE_E_TYPEMISMATCH, "numeric boolean returned 0x%08lx\n", Hr);
 

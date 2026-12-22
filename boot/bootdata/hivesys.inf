@@ -2585,16 +2585,19 @@ HKLM,"SYSTEM\CurrentControlSet\Services\EventSystem","Start",0x00010001,0x000000
 HKLM,"SYSTEM\CurrentControlSet\Services\EventSystem","Type",0x00010001,0x00000020
 HKLM,"SYSTEM\CurrentControlSet\Services\EventSystem\Parameters","ServiceDll",0x00020000,"%SystemRoot%\system32\es.dll"
 HKLM,"SYSTEM\CurrentControlSet\Services\EventSystem\Parameters","ServiceMain",0x00000000,"ServiceMain"
+HKLM,"SYSTEM\CurrentControlSet\Services\EventSystem\Parameters","ServiceDllUnLoadOnStop",0x00010001,0x00000001
 HKLM,"SYSTEM\CurrentControlSet\Services\SENS","Description",0x00000000,%SENS_SERVICE_DESCRIPTION%
 HKLM,"SYSTEM\CurrentControlSet\Services\SENS","DisplayName",0x00000000,%SENS_SERVICE%
 HKLM,"SYSTEM\CurrentControlSet\Services\SENS","ErrorControl",0x00010001,0x00000001
 HKLM,"SYSTEM\CurrentControlSet\Services\SENS","DependOnService",0x00010000,"EventSystem"
+HKLM,"SYSTEM\CurrentControlSet\Services\SENS","Group",0x00000000,"ProfSvc_Group"
 HKLM,"SYSTEM\CurrentControlSet\Services\SENS","ImagePath",0x00020000,"%SystemRoot%\system32\svchost.exe -k netsvcs -p"
 HKLM,"SYSTEM\CurrentControlSet\Services\SENS","ObjectName",0x00000000,"LocalSystem"
 HKLM,"SYSTEM\CurrentControlSet\Services\SENS","Start",0x00010001,0x00000002
 HKLM,"SYSTEM\CurrentControlSet\Services\SENS","Type",0x00010001,0x00000020
 HKLM,"SYSTEM\CurrentControlSet\Services\SENS\Parameters","ServiceDll",0x00020000,"%SystemRoot%\system32\sens.dll"
 HKLM,"SYSTEM\CurrentControlSet\Services\SENS\Parameters","ServiceMain",0x00000000,"ServiceMain"
+HKLM,"SYSTEM\CurrentControlSet\Services\SENS\Parameters","ServiceDllUnloadOnStop",0x00010001,0x00000001
 HKLM,"SYSTEM\CurrentControlSet\Services\Seclogon\Parameters","ServiceDll",0x00020000,"%SystemRoot%\system32\seclogon.dll"
 HKLM,"SYSTEM\CurrentControlSet\Services\Seclogon\Parameters","ServiceMain",0x00000000,"SvcEntry_Seclogon"
 

@@ -8,6 +8,7 @@
 
 #include "settings.h"
 #include "../libernt-update-ui/state.h"
+#include <string>
 #include <commdlg.h>
 
 static UpdateState CurrentState;
@@ -375,7 +376,7 @@ BuildOrosiUpdate(PageBuilder &page)
                 })
         .Elevate = true;
     page.Navigate(Str(IDS_OU_HISTORY), std::wstring(), L"history_20_regular", PageId::OrosiUpdate, L"history");
-    page.Button(Str(IDS_OU_EXPORT), Str(IDS_OU_EXPORT_DESC), L"document_arrow_right_20_regular", Str(IDS_OU_EXPORT),
+    page.Button(Str(IDS_OU_EXPORT), Str(IDS_OU_EXPORT_DESC), L"document_20_regular", Str(IDS_OU_EXPORT),
                 [host](int)
                 {
                     WCHAR path[MAX_PATH] = L"orosi-update.log";

@@ -408,6 +408,16 @@ static LONG WINTRUST_DefaultVerify(HWND hwnd, GUID *actionID,
         provData->psPfns->pfnFree(provData->pPDSip->pSip);
         provData->pPDSip->pSip = NULL;
     }
+    /* Win11 releases the file it opened as soon as the verify is done */
+    if (provData->fOpenedFile &&
+        data->dwUnionChoice == WTD_CHOICE_FILE && data->pFile)
+    {
+        CloseHandle(data->pFile->hFile);
+        data->pFile->hFile = INVALID_HANDLE_VALUE;
+        if (provData->pPDSip && provData->pPDSip->psSipSubjectInfo)
+            provData->pPDSip->psSipSubjectInfo->hFile = INVALID_HANDLE_VALUE;
+        provData->fOpenedFile = FALSE;
+    }
 #endif
     goto done;
 
@@ -849,7 +859,7 @@ LONG WINAPI WinVerifyTrust( HWND hwnd, GUID *ActionID, LPVOID ActionData )
         }
     }
 
-    if (err) SetLastError(err);
+    SetLastError(err ? err : ERROR_SUCCESS);
     TRACE("returning %08lx\n", err);
     return err;
 }

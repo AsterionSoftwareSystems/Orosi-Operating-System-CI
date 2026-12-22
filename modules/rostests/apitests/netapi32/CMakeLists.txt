@@ -5,8 +5,11 @@ list(APPEND SOURCE
     NetLocalGroupAddMembers.c
     NetLocalGroupEnum.c
     NetShareEnum.c
+    NetUse.c
     NetUserEnum.c
     NetUserGetLocalGroups.c
+    NetAccountsCmd.c
+    NetCmdErrors.c
     NetUserModals.c
     NetUserMustChange.c
     SamEnumerate.c

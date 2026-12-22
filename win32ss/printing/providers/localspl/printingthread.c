@@ -21,11 +21,20 @@ PrintingThreadProc(PLOCAL_JOB pJob)
     HANDLE hPrintProcessor = NULL;
     PLOCAL_PRINT_PROCESSOR pPrintProcessor = pJob->pPrintProcessor;
     PRINTPROCESSOROPENDATA OpenData;
+    HANDLE hOutputToken = pJob->hOutputToken;
     PWSTR pwszPrinterAndJob = NULL;
     PWSTR pwszPrinterPort = NULL;
     PWSTR pwszSPLFile = NULL;
 
     TRACE("PrintingThreadProc(%p)\n", pJob);
+
+    // Write to a redirected output file with the rights of the user who submitted the job.
+    if (hOutputToken && !SetThreadToken(NULL, hOutputToken))
+    {
+        dwErrorCode = GetLastError();
+        hOutputToken = NULL;
+        goto Cleanup;
+    }
 
     // Prepare the pPrinterName parameter.
     // This is the string for LocalOpenPrinter to open a port (e.g. "LPT1:, Port").
@@ -46,7 +55,7 @@ PrintingThreadProc(PLOCAL_JOB pJob)
     OpenData.pDatatype = pJob->pwszDatatype;
     OpenData.pDevMode = pJob->pDevMode;
     OpenData.pDocumentName = pJob->pwszDocumentName;
-    OpenData.pOutputFile = NULL;
+    OpenData.pOutputFile = pJob->pwszOutputFile;
     OpenData.pParameters = pJob->pwszPrintProcessorParameters;
     OpenData.pPrinterName = pJob->pPrinter->pwszPrinterName;
 
@@ -97,6 +106,18 @@ PrintingThreadProc(PLOCAL_JOB pJob)
     pPrintProcessor->pfnClosePrintProcessor(hPrintProcessor);
     hPrintProcessor = NULL;
 
+    // The spool files belong to the spooler, not to the submitting user.
+    if (hOutputToken)
+    {
+        RevertToSelf();
+        hOutputToken = NULL;
+    }
+
+    // A monitor that never sends JOB_CONTROL_SENT_TO_PRINTER leaves the job listed.
+    pJob = LookupElementSkiplist(&GlobalJobList, &OpenData.JobId, NULL);
+    if (pJob)
+        FreeJob(pJob);
+
     // Delete the spool file.
     pwszSPLFile = DllAllocSplMem(GetJobFilePath(L"SPL", 0, NULL));
     if (!pwszSPLFile)
@@ -113,6 +134,9 @@ PrintingThreadProc(PLOCAL_JOB pJob)
     dwErrorCode = ERROR_SUCCESS;
 
 Cleanup:
+    if (hOutputToken)
+        RevertToSelf();
+
     if (hPrintProcessor)
         pPrintProcessor->pfnClosePrintProcessor(hPrintProcessor);
 

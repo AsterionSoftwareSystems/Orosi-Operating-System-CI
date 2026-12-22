@@ -2203,6 +2203,18 @@ WinPosFixupZOrder(WINDOWPOS *WinPos, PWND Wnd)
 // Further troubleshooting in painting.c is required to remove this hack.
 // See CORE-7166 & CORE-15934
 //
+/* Keep cPaintsReady equal to the thread's visible dirty windows across an update-region change. */
+static VOID
+SetUpdateRgnCounted(PWND Wnd, HRGN hrgn)
+{
+   BOOL WasDirty = IntIsWindowDirty(Wnd);
+   Wnd->hrgnUpdate = hrgn;
+   if (!WasDirty && IntIsWindowDirty(Wnd))
+      MsqIncPaintCountQueue(Wnd->head.pti);
+   else if (WasDirty && !IntIsWindowDirty(Wnd))
+      MsqDecPaintCountQueue(Wnd->head.pti);
+}
+
 VOID
 ForceNCPaintErase(PWND Wnd, HRGN hRgn, PREGION pRgn)
 {
@@ -2210,11 +2222,13 @@ ForceNCPaintErase(PWND Wnd, HRGN hRgn, PREGION pRgn)
    PREGION RgnUpdate;
    UINT RgnType;
    BOOL Create = FALSE;
+   HRGN hrgnTemp = NULL;
 
    if (Wnd->hrgnUpdate == NULL)
    {
-       Wnd->hrgnUpdate = NtGdiCreateRectRgn(0, 0, 0, 0);
-       IntGdiSetRegionOwner(Wnd->hrgnUpdate, GDI_OBJ_HMGR_PUBLIC);
+       hrgnTemp = NtGdiCreateRectRgn(0, 0, 0, 0);
+       IntGdiSetRegionOwner(hrgnTemp, GDI_OBJ_HMGR_PUBLIC);
+       SetUpdateRgnCounted(Wnd, hrgnTemp);
        Create = TRUE;
    }
 
@@ -2227,9 +2241,10 @@ ForceNCPaintErase(PWND Wnd, HRGN hRgn, PREGION pRgn)
            REGION_UnlockRgn(RgnUpdate);
            if (RgnType == NULLREGION)
            {
-               IntGdiSetRegionOwner(Wnd->hrgnUpdate, GDI_OBJ_HMGR_POWNED);
-               GreDeleteObject(Wnd->hrgnUpdate);
-               Wnd->hrgnUpdate = NULL;
+               HRGN hrgnOld = Wnd->hrgnUpdate;
+               SetUpdateRgnCounted(Wnd, NULL);
+               IntGdiSetRegionOwner(hrgnOld, GDI_OBJ_HMGR_POWNED);
+               GreDeleteObject(hrgnOld);
                Create = FALSE;
            }
        }
@@ -2252,11 +2267,12 @@ ForceNCPaintErase(PWND Wnd, HRGN hRgn, PREGION pRgn)
       UserReleaseDC(Wnd, hDC, FALSE);
    }
 
-   if (Create)
+   /* Only our own temporary region: BeginPaint in a handler may have consumed it already. */
+   if (Create && Wnd->hrgnUpdate == hrgnTemp)
    {
-      IntGdiSetRegionOwner(Wnd->hrgnUpdate, GDI_OBJ_HMGR_POWNED);
-      GreDeleteObject(Wnd->hrgnUpdate);
-      Wnd->hrgnUpdate = NULL;
+      SetUpdateRgnCounted(Wnd, NULL);
+      IntGdiSetRegionOwner(hrgnTemp, GDI_OBJ_HMGR_POWNED);
+      GreDeleteObject(hrgnTemp);
    }
 }
 
@@ -2375,6 +2391,7 @@ co_WinPosBatchApply(PWINPOS_ENTRY Entry)
    HDC Dc;
    RECTL CopyRect;
    PSURFACE CompositionSurfaceBefore = NULL;
+   BOOL bRedirectedVis = FALSE;
    BOOL PosChanged = FALSE;
    BOOL bComposited = FALSE;
    BOOL bCompositedPureMove = FALSE;
@@ -2408,6 +2425,9 @@ co_WinPosBatchApply(PWINPOS_ENTRY Entry)
    }
 
    CompositionSurfaceBefore = IntCompositionGetRedirectSurface(Window);
+   bRedirectedVis = CompositionSurfaceBefore != NULL ||
+                    ((WinPos.flags & (SWP_SHOWWINDOW | SWP_HIDEWINDOW)) &&
+                     IntCompositionIsInRedirectedWindow(Window));
    bCompositedPureMove =
       CompositionSurfaceBefore != NULL &&
       Window->spwndParent == UserGetDesktopWindow() &&
@@ -2429,7 +2449,7 @@ co_WinPosBatchApply(PWINPOS_ENTRY Entry)
                              SWP_HIDEWINDOW | SWP_FRAMECHANGED)) !=
             (SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER))
       {
-         VisBefore = CompositionSurfaceBefore ? VIS_ComputeRedirectedRegion(Window, FALSE) :
+         VisBefore = bRedirectedVis ? VIS_ComputeRedirectedRegion(Window, FALSE) :
                      VIS_ComputeVisibleRegion(Window, FALSE, FALSE,
                                               (Window->style & WS_CLIPSIBLINGS) ? TRUE : FALSE);
 
@@ -2447,7 +2467,7 @@ co_WinPosBatchApply(PWINPOS_ENTRY Entry)
          /* Calculate the non client area for resizes, as this is used in the copy region */
          if ((WinPos.flags & (SWP_NOSIZE | SWP_FRAMECHANGED)) != SWP_NOSIZE)
          {
-             VisBeforeJustClient = CompositionSurfaceBefore ? VIS_ComputeRedirectedRegion(Window, TRUE) :
+             VisBeforeJustClient = bRedirectedVis ? VIS_ComputeRedirectedRegion(Window, TRUE) :
                  VIS_ComputeVisibleRegion(Window, TRUE, FALSE,
                  (Window->style & WS_CLIPSIBLINGS) ? TRUE : FALSE);
 
@@ -2651,7 +2671,7 @@ co_WinPosBatchApply(PWINPOS_ENTRY Entry)
         ((WinPos.flags & SWP_NOZORDER) && (WinPos.flags & SWP_NOOWNERZORDER))))
    {
       /* Determine the new visible region */
-      VisAfter = bComposited ? VIS_ComputeRedirectedRegion(Window, FALSE) :
+      VisAfter = (bComposited || bRedirectedVis) ? VIS_ComputeRedirectedRegion(Window, FALSE) :
                  VIS_ComputeVisibleRegion(Window, FALSE, FALSE,
                                           (Window->style & WS_CLIPSIBLINGS) ? TRUE : FALSE);
 

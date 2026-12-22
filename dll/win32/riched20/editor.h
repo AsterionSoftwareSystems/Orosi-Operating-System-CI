@@ -244,6 +244,9 @@ static inline ME_DisplayItem *para_get_di(ME_Paragraph *para)
 void editor_draw( ME_TextEditor *editor, HDC hDC, const RECT *update );
 void ME_Repaint(ME_TextEditor *editor);
 void ME_RewrapRepaint(ME_TextEditor *editor);
+#ifdef __REACTOS__
+LRESULT editor_format_range( ME_TextEditor *editor, BOOL render, FORMATRANGE *fr );
+#endif
 void ME_UpdateRepaint(ME_TextEditor *editor, BOOL update_now);
 void editor_ensure_visible( ME_TextEditor *editor, ME_Cursor *cursor );
 void ME_InvalidateSelection(ME_TextEditor *editor);

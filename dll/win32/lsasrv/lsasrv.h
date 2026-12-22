@@ -41,6 +41,7 @@
 #include <lsass.h>
 #include <lsa_s.h>
 #include <dpapi_s.h>
+#include <lsaadt_s.h>
 
 #include <wine/debug.h>
 WINE_DEFAULT_DEBUG_CHANNEL(lsasrv);
@@ -561,6 +562,15 @@ LsapRmInitializeServer(VOID);
 NTSTATUS
 LsapRmCreateLogonSession(
     PLUID LogonId);
+
+NTSTATUS
+LsapRmSetAuditPolicy(
+    BOOLEAN AuditingMode,
+    const DWORD *Options,
+    ULONG Count);
+
+VOID
+LsapPushAuditPolicy(VOID);
 
 NTSTATUS
 LsapRmDeleteLogonSession(

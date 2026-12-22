@@ -1,7 +1,7 @@
 /*
  * PROJECT:     LiberNT API tests
  * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
- * PURPOSE:     Tests LookupAccountNameW with well-known account names
+ * PURPOSE:     Tests LookupAccountNameW with well-known and service account names
  * COPYRIGHT:   Copyright 2026 Ahmed ARIF <arif.ing@outlook.com>
  */
 
@@ -27,6 +27,9 @@ static const ACCOUNT_TEST Tests[] =
     { L"ALL APPLICATION PACKAGES", L"S-1-15-2-1", L"APPLICATION PACKAGE AUTHORITY", SidTypeWellKnownGroup },
     { L"ALL RESTRICTED APPLICATION PACKAGES", L"S-1-15-2-2", L"APPLICATION PACKAGE AUTHORITY", SidTypeWellKnownGroup },
     { L"Your Internet connection", L"S-1-15-3-1", L"APPLICATION PACKAGE AUTHORITY", SidTypeWellKnownGroup },
+    /* A service SID is the SHA-1 of the upper-case name, so any spelling of the name gives the same SID */
+    { L"NT SERVICE\\EventLog", L"S-1-5-80-880578595-1860270145-482643319-2788375705-1540778122", L"NT SERVICE", SidTypeWellKnownGroup },
+    { L"nt service\\eventlog", L"S-1-5-80-880578595-1860270145-482643319-2788375705-1540778122", L"NT SERVICE", SidTypeWellKnownGroup },
 };
 
 static const PCWSTR UnmappedNames[] =
@@ -34,6 +37,7 @@ static const PCWSTR UnmappedNames[] =
     L"APPLICATION PACKAGE AUTHORITY\\ALL APPLICATION PACKAGES",
     L"APPLICATION PACKAGE AUTHORITY\\Your Internet connection",
     L"APPLICATION PACKAGE AUTHORITY",
+    L"NT SERVICE\\OrosiNoSuchService42",
 };
 
 static void

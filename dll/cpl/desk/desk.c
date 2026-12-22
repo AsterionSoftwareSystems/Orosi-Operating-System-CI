@@ -150,7 +150,7 @@ PropSheetProc(HWND hwndDlg, UINT uMsg, LPARAM lParam)
 
 /* Display Applet */
 static LONG APIENTRY
-DisplayApplet(HWND hwnd, UINT uMsg, LPARAM wParam, LPARAM lParam)
+DisplayApplet(HWND hwnd, UINT uMsg, [[maybe_unused]] LPARAM wParam, LPARAM lParam)
 {
     HPROPSHEETPAGE hpsp[MAX_DESK_PAGES];
     PROPSHEETHEADER psh;
@@ -162,8 +162,6 @@ DisplayApplet(HWND hwnd, UINT uMsg, LPARAM wParam, LPARAM lParam)
     LPCWSTR pwszAction = NULL;
     INT nPage = 0;
     BITMAP bitmap;
-
-    UNREFERENCED_PARAMETER(wParam);
 
     hCPLWindow = hwnd;
 
@@ -206,6 +204,13 @@ DisplayApplet(HWND hwnd, UINT uMsg, LPARAM wParam, LPARAM lParam)
             ActivateThemeFile(pwszFile);
         if (!openTheme)
             goto cleanup;
+    }
+
+    /* Settings > Personalization > Themes opens this on its own, as on Windows 11 */
+    if (pwszAction && wcsncmp(pwszAction, L"DesktopIcons", 12) == 0)
+    {
+        ShowDesktopIconSettings(hwnd);
+        goto cleanup;
     }
 
     g_GlobalData.pwszFile = pwszFile;
@@ -460,10 +465,8 @@ InstallScreenSaverA(
 }
 
 BOOL WINAPI
-DllMain(HINSTANCE hInstDLL, DWORD dwReason, LPVOID lpvReserved)
+DllMain(HINSTANCE hInstDLL, DWORD dwReason, [[maybe_unused]] LPVOID lpvReserved)
 {
-    UNREFERENCED_PARAMETER(lpvReserved);
-
     switch (dwReason)
     {
         case DLL_PROCESS_ATTACH:

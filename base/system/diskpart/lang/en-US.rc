@@ -363,6 +363,7 @@ BEGIN
     IDS_PARTITION_TYPE_SYSTEM "System"
     IDS_PARTITION_TYPE_UNKNOWN "Unknown"
     IDS_PARTITION_TYPE_UNUSED "Unused"
+    IDS_PARTITION_TYPE_RECOVERY "Recovery"
 END
 
 STRINGTABLE
@@ -380,4 +381,12 @@ BEGIN
     IDS_UNIT_MB    "MB"
     IDS_UNIT_KB    "KB"
     IDS_UNIT_B     "B"
+END
+
+/* ONLINE / OFFLINE command strings */
+STRINGTABLE
+BEGIN
+    IDS_ONLINE_DISK_SUCCESS "\nDiskPart successfully onlined the selected disk.\n"
+    IDS_OFFLINE_DISK_SUCCESS "\nDiskPart successfully offlined the selected disk.\n"
+    IDS_OFFLINE_BOOT_DISK "\nVirtual Disk Service error:\nDisk attributes may not be changed on the boot disk.\n\n"
 END

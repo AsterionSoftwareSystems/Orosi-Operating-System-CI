@@ -23,7 +23,8 @@
 #define W11_HELP           0x5a25
 #define W11_PROPERTIES     0x5a26
 #define W11_VIEW_FIRST     0x5a30 /* + FOLDERVIEWMODE */
-#define W11_NAVPANE_WIDTH  200
+#define W11_HIDEFOLDERS    0x5a40
+#define W11_NAVPANE_WIDTH  154
 #define W11_CRUMB_MAX      16
 #define W11_DWMWA_DARK     20
 #ifndef TBCDRF_USECDCOLORS
@@ -31,6 +32,7 @@
 #endif
 
 static IFolderView *w11_folder_view(FileDialogImpl *This);
+static void update_layout(FileDialogImpl *This);
 
 static inline FileDialogImpl *impl_from_w11_events(INameSpaceTreeControlEvents *iface)
 {
@@ -413,6 +415,17 @@ static void w11_create(FileDialogImpl *This, HWND hwnd)
         }
     }
 
+    /* Windows 11: the "Hide Folders" / "Browse Folders" toggle at the left of the button row */
+    This->w11_folders_hidden = FALSE;
+    This->w11_savedh = 0;
+    This->w11_hidefolders = NULL;
+    if (This->dlg_type == ITEMDLG_TYPE_SAVE) /* the Win11 Open dialog has no such button */
+        This->w11_hidefolders = CreateWindowExW(0, WC_BUTTONW, L"Hide Folders",
+                                                WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON,
+                                                0, 0, 0, 0, hwnd, (HMENU)W11_HIDEFOLDERS, COMDLG32_hInstance, NULL);
+    if (This->w11_hidefolders)
+        SendMessageW(This->w11_hidefolders, WM_SETFONT, SendMessageW(GetDlgItem(hwnd, IDCANCEL), WM_GETFONT, 0, 0), 0);
+
     w11_set_fonts(This);
     w11_apply_theme(This);
 }
@@ -598,7 +611,18 @@ static void w11_layout_top(FileDialogImpl *This, const RECT *dialog, RECT *band)
     int y = pad, x = pad, nav_w = 0, refresh_w = w11_px(This, 30), cmd_w = 0, view_w = 0;
     SIZE size;
     RECT r;
-    HDWP hdwp = BeginDeferWindowPos(9);
+    HDWP hdwp;
+
+    if (This->w11_folders_hidden)
+    {
+        /* Hide Folders: the address, search and command rows are gone */
+        SetRectEmpty(&This->w11_addr_rc);
+        SetRectEmpty(&This->w11_search_rc);
+        SetRect(band, dialog->left, dialog->top, dialog->right, dialog->top);
+        InvalidateRect(This->dlg_hwnd, NULL, TRUE);
+        return;
+    }
+    hdwp = BeginDeferWindowPos(9);
 
     if (nav)
     {
@@ -647,21 +671,43 @@ static void w11_layout_navpane(FileDialogImpl *This, int x, int y, int w, int h)
         SetWindowPos(This->w11_navpane, NULL, x, y, w, max(1, h), SWP_NOZORDER | SWP_NOACTIVATE);
 }
 
+/* Navigation pane width: 154 on Save As (Win11 golden), 200 on the Open dialog */
+static int w11_navw(FileDialogImpl *This)
+{
+    return w11_px(This, This->dlg_type == ITEMDLG_TYPE_SAVE ? W11_NAVPANE_WIDTH : 200);
+}
+
+/* Work area (monitor minus taskbar) of the monitor the dialog is on */
+static void w11_work_area(HWND hwnd, RECT *work)
+{
+    MONITORINFO mi = { sizeof(mi) };
+    HMONITOR mon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+
+    if (mon && GetMonitorInfoW(mon, &mi))
+        *work = mi.rcWork;
+    else if (!SystemParametersInfoW(SPI_GETWORKAREA, 0, work, 0))
+        SetRect(work, 0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
+}
+
 static void w11_default_size(FileDialogImpl *This)
 {
     HWND owner = GetParent(This->dlg_hwnd);
-    RECT area, cur;
-    int w = w11_px(This, 940), h = w11_px(This, 620), x, y;
+    RECT area, work, cur;
+    BOOL sv = This->dlg_type == ITEMDLG_TYPE_SAVE;
+    int w = sv ? w11_px(This, 640) : w11_px(This, 940), h = sv ? w11_px(This, 480) : w11_px(This, 620), x, y;
 
-    if (!owner || !GetWindowRect(owner, &area))
-        SystemParametersInfoW(SPI_GETWORKAREA, 0, &area, 0);
+    w11_work_area(This->dlg_hwnd, &work);
+    if (!owner || IsIconic(owner) || !GetWindowRect(owner, &area))
+        area = work;
     GetWindowRect(This->dlg_hwnd, &cur);
-    if (cur.right - cur.left >= w && cur.bottom - cur.top >= h)
-        return;
+    w = max(w, cur.right - cur.left);
+    h = max(h, cur.bottom - cur.top);
+    w = min(w, work.right - work.left);
+    h = min(h, work.bottom - work.top);
     x = area.left + ((area.right - area.left) - w) / 2;
     y = area.top + ((area.bottom - area.top) - h) / 2;
-    if (x < 0) x = 0;
-    if (y < 0) y = 0;
+    x = max(work.left, min(x, work.right - w));
+    y = max(work.top, min(y, work.bottom - h));
     SetWindowPos(This->dlg_hwnd, NULL, x, y, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
 }
 
@@ -783,6 +829,35 @@ static BOOL w11_on_command(FileDialogImpl *This, UINT id)
     }
     switch (id)
     {
+    case W11_HIDEFOLDERS:
+    {
+        HWND tops[6];
+        RECT wr, cr;
+        int i, h;
+
+        This->w11_folders_hidden = !This->w11_folders_hidden;
+        tops[0] = This->w11_navpane; tops[1] = GetDlgItem(This->dlg_hwnd, IDC_NAV_TOOLBAR);
+        tops[2] = This->w11_refreshbar; tops[3] = This->w11_search;
+        tops[4] = This->w11_commands; tops[5] = This->w11_viewbar;
+        for (i = 0; i < 6; i++)
+            if (tops[i])
+                ShowWindow(tops[i], This->w11_folders_hidden ? SW_HIDE : SW_SHOW);
+        SetWindowTextW(This->w11_hidefolders, This->w11_folders_hidden ? L"Browse Folders" : L"Hide Folders");
+        /* Windows collapses the dialog to the bottom panel (143 px client) and restores the height on Browse Folders */
+        GetWindowRect(This->dlg_hwnd, &wr);
+        GetClientRect(This->dlg_hwnd, &cr);
+        if (This->w11_folders_hidden)
+        {
+            This->w11_savedh = wr.bottom - wr.top;
+            h = (wr.bottom - wr.top) - cr.bottom + w11_px(This, 143);
+        }
+        else
+            h = This->w11_savedh > 0 ? This->w11_savedh : w11_px(This, 480);
+        SetWindowPos(This->dlg_hwnd, NULL, 0, 0, wr.right - wr.left, h, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+        update_layout(This);
+        InvalidateRect(This->dlg_hwnd, NULL, TRUE);
+        return TRUE;
+    }
     case W11_REFRESH:    w11_refresh_view(This); return TRUE;
     case W11_NEWFOLDER:  w11_new_folder(This); return TRUE;
     case W11_PROPERTIES: w11_folder_properties(This); return TRUE;

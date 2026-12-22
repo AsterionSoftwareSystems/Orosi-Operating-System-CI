@@ -8,6 +8,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <wchar.h>
+#include <wctype.h>
 
 #define WIN32_NO_STATUS
 #include <windef.h>
@@ -27,6 +28,8 @@
 /* Defaults from the Windows "Eventlog Key" documentation */
 #define CLASSIC_SDDL L"O:BAG:SYD:(A;;0xf0007;;;SY)(A;;0x7;;;BA)(A;;0x7;;;SO)(A;;0x3;;;IU)(A;;0x3;;;SU)(A;;0x3;;;S-1-5-3)(A;;0x3;;;S-1-5-33)(A;;0x1;;;S-1-5-32-573)"
 #define SECURITY_SDDL L"O:BAG:SYD:(A;;0xf0005;;;SY)(A;;0x5;;;BA)(A;;0x1;;;S-1-5-32-573)"
+#define SYSTEM_SDDL L"O:BAG:SYD:(A;;0xf0007;;;SY)(A;;0x7;;;BA)(A;;0x3;;;BO)(A;;0x5;;;SO)(A;;0x1;;;IU)(A;;0x3;;;SU)" \
+                    L"(A;;0x1;;;S-1-5-3)(A;;0x2;;;S-1-5-33)(A;;0x1;;;S-1-5-32-573)"
 
 #define MAX_TEXT_FILE           (16 * 1024 * 1024)
 #define MAX_POSITIONAL          2
@@ -196,6 +199,23 @@ static BOOL ParseUInt64(PCWSTR Value, PULONGLONG Result)
     if (!iswdigit(*Value))
         return FALSE;
     *Result = _wcstoui64(Value, &End, 10);
+    return *End == UNICODE_NULL;
+}
+
+/* Keywords are a 64-bit mask, written in decimal or as 0x hexadecimal */
+static BOOL ParseKeywords(PCWSTR Value, PULONGLONG Result)
+{
+    PWSTR End;
+    int Radix = 10;
+
+    if (Value[0] == L'0' && (Value[1] == L'x' || Value[1] == L'X'))
+    {
+        Value += 2;
+        Radix = 16;
+    }
+    if (!iswxdigit(*Value))
+        return FALSE;
+    *Result = _wcstoui64(Value, &End, Radix);
     return *End == UNICODE_NULL;
 }
 
@@ -792,6 +812,19 @@ static PCWSTR IsolationName(ULONGLONG Isolation)
     }
 }
 
+static BOOL ParseIsolation(PCWSTR Text, PULONGLONG Isolation)
+{
+    if (!_wcsicmp(Text, L"Application"))
+        *Isolation = 0;
+    else if (!_wcsicmp(Text, L"System"))
+        *Isolation = 1;
+    else if (!_wcsicmp(Text, L"Custom"))
+        *Isolation = 2;
+    else
+        return FALSE;
+    return TRUE;
+}
+
 static VOID GetChannelAccess(PCWSTR Name, PWSTR Buffer, SIZE_T Count)
 {
     WCHAR KeyName[512];
@@ -802,7 +835,8 @@ static VOID GetChannelAccess(PCWSTR Name, PWSTR Buffer, SIZE_T Count)
     {
         return;
     }
-    StringCchCopyW(Buffer, Count, _wcsicmp(Name, L"Security") ? CLASSIC_SDDL : SECURITY_SDDL);
+    StringCchCopyW(Buffer, Count, !_wcsicmp(Name, L"Security") ? SECURITY_SDDL :
+                                  !_wcsicmp(Name, L"System") ? SYSTEM_SDDL : CLASSIC_SDDL);
 }
 
 static DWORD CmdGetLog(int ArgCount, PWSTR *Args)
@@ -810,7 +844,7 @@ static DWORD CmdGetLog(int ArgCount, PWSTR *Args)
     PCWSTR Name = Args[0];
     EVT_HANDLE Config;
     BOOL Xml = FALSE;
-    ULONGLONG Enabled, Type, Isolation, Retention, AutoBackup, MaxSize, FileMax;
+    ULONGLONG Enabled, Type, Isolation, Retention, AutoBackup, MaxSize, FileMax, Level = 0, Keywords = 0;
     WCHAR Publisher[256], Access[1024], FilePath[MAX_PATH], MaxSizeText[32];
     DWORD Error;
 
@@ -853,6 +887,8 @@ static DWORD CmdGetLog(int ArgCount, PWSTR *Args)
         GetChannelAccess(Name, Access, ARRAYSIZE(Access));
     if (!GetChannelNumber(Config, EvtChannelPublishingConfigFileMax, &FileMax))
         FileMax = 1;
+    GetChannelNumber(Config, EvtChannelPublishingConfigLevel, &Level);
+    GetChannelNumber(Config, EvtChannelPublishingConfigKeywords, &Keywords);
     EvtClose(Config);
 
     StringCchPrintfW(MaxSizeText, ARRAYSIZE(MaxSizeText), L"%I64u", MaxSize);
@@ -871,6 +907,10 @@ static DWORD CmdGetLog(int ArgCount, PWSTR *Args)
         ConPrintf(StdOut, L"  maxSize: %ls\n", MaxSizeText);
         ConPuts(StdOut, L"publishing:\n");
         ConPrintf(StdOut, L"  fileMax: %I64u\n", FileMax);
+        if (Level)
+            ConPrintf(StdOut, L"  level: %I64u\n", Level);
+        if (Keywords)
+            ConPrintf(StdOut, L"  keywords: 0x%I64x\n", Keywords);
         return ERROR_SUCCESS;
     }
 
@@ -893,33 +933,228 @@ static DWORD CmdGetLog(int ArgCount, PWSTR *Args)
     ConPuts(StdOut, L"  </logging>\n");
     ConPuts(StdOut, L"  <publishing>\n");
     ConPrintf(StdOut, L"    <fileMax>%I64u</fileMax>\n", FileMax);
+    if (Level)
+        ConPrintf(StdOut, L"    <level>%I64u</level>\n", Level);
+    if (Keywords)
+        ConPrintf(StdOut, L"    <keywords>0x%I64x</keywords>\n", Keywords);
     ConPuts(StdOut, L"  </publishing>\n");
     ConPuts(StdOut, L"</channel>\n");
     return ERROR_SUCCESS;
 }
 
+/* The first <Name ...>text</Name> of the configuration: where its attributes start, and its text */
+static BOOL XmlElement(PCWSTR Xml, PCWSTR Name, PCWSTR *Attributes, PCWSTR *Text, SIZE_T *TextLength)
+{
+    SIZE_T NameLength = wcslen(Name);
+    PCWSTR Open = Xml, Close;
+
+    while ((Open = wcschr(Open, L'<')) != NULL)
+    {
+        Open++;
+        if (wcsncmp(Open, Name, NameLength) || (Open[NameLength] != L'>' && Open[NameLength] != L'/' &&
+                                                 !iswspace(Open[NameLength])))
+            continue;
+
+        *Attributes = Open + NameLength;
+        Close = wcschr(*Attributes, L'>');
+        if (!Close)
+            return FALSE;
+        if (Close[-1] == L'/')
+        {
+            *Text = Close;
+            *TextLength = 0;
+            return TRUE;
+        }
+        *Text = Close + 1;
+        for (Open = *Text; (Open = wcschr(Open, L'<')) != NULL; Open++)
+        {
+            if (Open[1] == L'/' && !wcsncmp(Open + 2, Name, NameLength))
+            {
+                *TextLength = Open - *Text;
+                return TRUE;
+            }
+        }
+        return FALSE;
+    }
+    return FALSE;
+}
+
+/* The five predefined entities, which is all a channel value can carry */
+static VOID XmlCopyUnescaped(PWSTR Buffer, SIZE_T Count, PCWSTR Source, SIZE_T Length)
+{
+    static const struct { PCWSTR Entity; WCHAR Character; } Entities[] =
+    {
+        { L"&amp;", L'&' }, { L"&lt;", L'<' }, { L"&gt;", L'>' }, { L"&quot;", L'"' }, { L"&apos;", L'\'' },
+    };
+    SIZE_T Out = 0, i;
+
+    while (Length && Out + 1 < Count)
+    {
+        for (i = 0; i < ARRAYSIZE(Entities); i++)
+        {
+            SIZE_T EntityLength = wcslen(Entities[i].Entity);
+
+            if (Length >= EntityLength && !wcsncmp(Source, Entities[i].Entity, EntityLength))
+            {
+                Buffer[Out++] = Entities[i].Character;
+                Source += EntityLength;
+                Length -= EntityLength;
+                break;
+            }
+        }
+        if (i == ARRAYSIZE(Entities))
+        {
+            Buffer[Out++] = *Source++;
+            Length--;
+        }
+    }
+    Buffer[Out] = UNICODE_NULL;
+}
+
+/* name="value" in a start tag that begins at Attributes */
+static BOOL XmlAttribute(PCWSTR Attributes, PCWSTR Name, PWSTR Buffer, SIZE_T Count)
+{
+    SIZE_T NameLength = wcslen(Name);
+    PCWSTR End = wcschr(Attributes, L'>'), p = Attributes, Value;
+    WCHAR Quote;
+
+    while (End && p < End)
+    {
+        if (iswspace(p[-1]) && !wcsncmp(p, Name, NameLength))
+        {
+            Value = p + NameLength;
+            while (iswspace(*Value))
+                Value++;
+            if (*Value == L'=')
+            {
+                Value++;
+                while (iswspace(*Value))
+                    Value++;
+                Quote = *Value;
+                if ((Quote == L'"' || Quote == L'\'') && wcschr(Value + 1, Quote) && wcschr(Value + 1, Quote) < End)
+                {
+                    XmlCopyUnescaped(Buffer, Count, Value + 1, wcschr(Value + 1, Quote) - (Value + 1));
+                    return TRUE;
+                }
+            }
+        }
+        p++;
+    }
+    return FALSE;
+}
+
+static WCHAR ConfigValues[OPT_MAX][1024];
+
+/* Options a configuration file leaves unsaid are the file's; what the command line said stays */
+static VOID TakeConfigValue(OPTION_ID Id, PCWSTR Value)
+{
+    if (!OptionValues[Id])
+    {
+        StringCchCopyW(ConfigValues[Id], ARRAYSIZE(ConfigValues[Id]), Value);
+        OptionValues[Id] = ConfigValues[Id];
+    }
+}
+
+/* sl /c:<file>: the channel the file names, and the settings it carries */
+static DWORD LoadConfigFile(PCWSTR Path, PWSTR Name, SIZE_T Count)
+{
+    static const struct { PCWSTR Element; OPTION_ID Id; } Logging[] =
+    {
+        { L"retention", OPT_RETENTION }, { L"autoBackup", OPT_AUTOBACKUP },
+        { L"maxSize", OPT_MAXSIZE }, { L"logFileName", OPT_LOGFILENAME },
+    };
+    static const struct { PCWSTR Attribute; OPTION_ID Id; } Channel[] =
+    {
+        { L"enabled", OPT_ENABLED }, { L"access", OPT_CHANNELACCESS },
+    };
+    PCWSTR Attributes, Text, SectionAttributes, Section;
+    SIZE_T Length, SectionLength, i;
+    WCHAR Value[1024];
+    PWSTR Xml;
+    DWORD Error;
+
+    Xml = ReadTextFile(Path);
+    if (!Xml)
+        return FailWith(IDS_ERR_READ_FILE, Path, GetLastError());
+
+    if (!XmlElement(Xml, L"channel", &Attributes, &Section, &SectionLength) ||
+        !XmlAttribute(Attributes, L"name", Name, Count) || !Name[0])
+    {
+        Error = FailWith(IDS_ERR_READ_FILE, Path, ERROR_INVALID_DATA);
+        Free(Xml);
+        return Error;
+    }
+
+    for (i = 0; i < ARRAYSIZE(Channel); i++)
+    {
+        if (XmlAttribute(Attributes, Channel[i].Attribute, Value, ARRAYSIZE(Value)))
+            TakeConfigValue(Channel[i].Id, Value);
+    }
+
+    if (XmlElement(Xml, L"logging", &SectionAttributes, &Text, &SectionLength))
+    {
+        WCHAR *Part = Alloc((SectionLength + 1) * sizeof(WCHAR));
+
+        if (Part)
+        {
+            memcpy(Part, Text, SectionLength * sizeof(WCHAR));
+            Part[SectionLength] = UNICODE_NULL;
+            for (i = 0; i < ARRAYSIZE(Logging); i++)
+            {
+                if (XmlElement(Part, Logging[i].Element, &SectionAttributes, &Text, &Length))
+                {
+                    XmlCopyUnescaped(Value, ARRAYSIZE(Value), Text, Length);
+                    TakeConfigValue(Logging[i].Id, Value);
+                }
+            }
+            Free(Part);
+        }
+    }
+
+    Free(Xml);
+    return ERROR_SUCCESS;
+}
+
 static DWORD CmdSetLog(int ArgCount, PWSTR *Args)
 {
-    PCWSTR Name = Args[0];
+    PCWSTR Name;
+    WCHAR ConfigName[256];
     EVT_HANDLE Config;
     EVT_VARIANT Value;
     DWORD Error = ERROR_SUCCESS;
-    BOOL Retention;
+    BOOL Retention, Enabled, AutoBackup;
+    ULONGLONG Isolation, Level = 0, Keywords = 0;
 
-    UNREFERENCED_PARAMETER(ArgCount);
-
-    /* TODO: /e, /i, /lfn, /ab, /l, /k, /ca and /c need channel properties the API does not expose yet */
-    if (OptionValues[OPT_ENABLED] || OptionValues[OPT_ISOLATION] || OptionValues[OPT_LOGFILENAME] ||
-        OptionValues[OPT_AUTOBACKUP] || OptionValues[OPT_LEVEL] || OptionValues[OPT_KEYWORDS] ||
-        OptionValues[OPT_CHANNELACCESS] || OptionValues[OPT_CONFIG])
+    /* A configuration file names its channel; without one the log is the argument */
+    if (OptionValues[OPT_CONFIG])
     {
-        return FailWith(IDS_ERR_SAVE_CONFIG, Name, ERROR_CALL_NOT_IMPLEMENTED);
+        if (ArgCount)
+            return UsageError(IDS_ERR_EXTRA_ARG, Args[0]);
+        Error = LoadConfigFile(OptionValues[OPT_CONFIG], ConfigName, ARRAYSIZE(ConfigName));
+        if (Error)
+            return Error;
+        Name = ConfigName;
     }
+    else if (!ArgCount)
+        return UsageError(IDS_ERR_MISSING_ARGS, NULL);
+    else
+        Name = Args[0];
+
     memset(&Value, 0, sizeof(Value));
     if (OptionValues[OPT_MAXSIZE] && !ParseUInt64(OptionValues[OPT_MAXSIZE], &Value.UInt64Val))
         return UsageError(IDS_ERR_INVALID_VALUE, OptionTyped[OPT_MAXSIZE]);
     if (!GetBoolOption(OPT_RETENTION, FALSE, &Retention, &Error))
         return Error;
+    if (!GetBoolOption(OPT_ENABLED, FALSE, &Enabled, &Error))
+        return Error;
+    if (!GetBoolOption(OPT_AUTOBACKUP, FALSE, &AutoBackup, &Error))
+        return Error;
+    if (OptionValues[OPT_ISOLATION] && !ParseIsolation(OptionValues[OPT_ISOLATION], &Isolation))
+        return UsageError(IDS_ERR_INVALID_ISOLATION, OptionValues[OPT_ISOLATION]);
+    if (OptionValues[OPT_LEVEL] && (!ParseUInt64(OptionValues[OPT_LEVEL], &Level) || Level > 255))
+        return UsageError(IDS_ERR_INVALID_VALUE, OptionTyped[OPT_LEVEL]);
+    if (OptionValues[OPT_KEYWORDS] && !ParseKeywords(OptionValues[OPT_KEYWORDS], &Keywords))
+        return UsageError(IDS_ERR_INVALID_VALUE, OptionTyped[OPT_KEYWORDS]);
 
     Config = EvtOpenChannelConfig(Session, Name, 0);
     if (!Config)
@@ -937,6 +1172,62 @@ static DWORD CmdSetLog(int ArgCount, PWSTR *Args)
         Value.Type = EvtVarTypeBoolean;
         Value.BooleanVal = Retention;
         if (!EvtSetChannelConfigProperty(Config, EvtChannelLoggingConfigRetention, 0, &Value))
+            Error = GetLastError();
+    }
+    if (!Error && OptionValues[OPT_ENABLED])
+    {
+        memset(&Value, 0, sizeof(Value));
+        Value.Type = EvtVarTypeBoolean;
+        Value.BooleanVal = Enabled;
+        if (!EvtSetChannelConfigProperty(Config, EvtChannelConfigEnabled, 0, &Value))
+            Error = GetLastError();
+    }
+    if (!Error && OptionValues[OPT_LOGFILENAME])
+    {
+        memset(&Value, 0, sizeof(Value));
+        Value.Type = EvtVarTypeString;
+        Value.StringVal = OptionValues[OPT_LOGFILENAME];
+        if (!EvtSetChannelConfigProperty(Config, EvtChannelLoggingConfigLogFilePath, 0, &Value))
+            Error = GetLastError();
+    }
+    if (!Error && OptionValues[OPT_AUTOBACKUP])
+    {
+        memset(&Value, 0, sizeof(Value));
+        Value.Type = EvtVarTypeBoolean;
+        Value.BooleanVal = AutoBackup;
+        if (!EvtSetChannelConfigProperty(Config, EvtChannelLoggingConfigAutoBackup, 0, &Value))
+            Error = GetLastError();
+    }
+    if (!Error && OptionValues[OPT_ISOLATION])
+    {
+        memset(&Value, 0, sizeof(Value));
+        Value.Type = EvtVarTypeUInt64;
+        Value.UInt64Val = Isolation;
+        if (!EvtSetChannelConfigProperty(Config, EvtChannelConfigIsolation, 0, &Value))
+            Error = GetLastError();
+    }
+    if (!Error && OptionValues[OPT_LEVEL])
+    {
+        memset(&Value, 0, sizeof(Value));
+        Value.Type = EvtVarTypeUInt32;
+        Value.UInt32Val = (DWORD)Level;
+        if (!EvtSetChannelConfigProperty(Config, EvtChannelPublishingConfigLevel, 0, &Value))
+            Error = GetLastError();
+    }
+    if (!Error && OptionValues[OPT_KEYWORDS])
+    {
+        memset(&Value, 0, sizeof(Value));
+        Value.Type = EvtVarTypeUInt64;
+        Value.UInt64Val = Keywords;
+        if (!EvtSetChannelConfigProperty(Config, EvtChannelPublishingConfigKeywords, 0, &Value))
+            Error = GetLastError();
+    }
+    if (!Error && OptionValues[OPT_CHANNELACCESS])
+    {
+        memset(&Value, 0, sizeof(Value));
+        Value.Type = EvtVarTypeString;
+        Value.StringVal = OptionValues[OPT_CHANNELACCESS];
+        if (!EvtSetChannelConfigProperty(Config, EvtChannelConfigAccess, 0, &Value))
             Error = GetLastError();
     }
     if (!Error && !EvtSaveChannelConfig(Config, 0))
@@ -1175,12 +1466,12 @@ static DWORD CmdExportLog(int ArgCount, PWSTR *Args)
     }
     if (Structured && OptionValues[OPT_QUERY])
         return UsageError(IDS_ERR_INVALID_OPTION, OptionTyped[OPT_QUERY]);
-    /* TODO: filtered export (/q, /sq) needs an event file writer; the API exports whole logs only */
-    if (Structured || OptionValues[OPT_QUERY])
+    /* TODO: a structured query file (/sq) is not read yet */
+    if (Structured)
         return FailWith(IDS_ERR_EXPORT_LOG, Path, ERROR_NOT_SUPPORTED);
 
     Flags = (LogFile ? EvtExportLogFilePath : EvtExportLogChannelPath) | (Overwrite ? EvtExportLogOverwrite : 0);
-    if (!EvtExportLog(Session, Path, NULL, Target, Flags))
+    if (!EvtExportLog(Session, Path, OptionValues[OPT_QUERY], Target, Flags))
         Error = FailWith(IDS_ERR_EXPORT_LOG, Path, GetLastError());
     return Error;
 }
@@ -1196,12 +1487,63 @@ static DWORD CmdClearLog(int ArgCount, PWSTR *Args)
     return ERROR_SUCCESS;
 }
 
+static DWORD CmdArchiveLog(int ArgCount, PWSTR *Args)
+{
+    static const BYTE Magic[4] = { 'M', 'T', 'A', 'F' };
+    PCWSTR Path = Args[0], Locale = OptionValues[OPT_LOCALE];
+    WCHAR Full[MAX_PATH], Base[MAX_PATH], Target[MAX_PATH * 2];
+    PWSTR Name = NULL, Dot;
+    DWORD Attributes, Version = 1, Written, Error = ERROR_SUCCESS;
+    LCID Lcid;
+    HANDLE File;
+
+    UNREFERENCED_PARAMETER(ArgCount);
+
+    if (!GetFullPathNameW(Path, ARRAYSIZE(Full), Full, &Name) || !Name)
+        return FailWith(IDS_ERR_ARCHIVE_LOG, Path, ERROR_FILE_NOT_FOUND);
+    Attributes = GetFileAttributesW(Full);
+    if (Attributes == INVALID_FILE_ATTRIBUTES || (Attributes & FILE_ATTRIBUTE_DIRECTORY))
+        return FailWith(IDS_ERR_ARCHIVE_LOG, Path, ERROR_FILE_NOT_FOUND);
+
+    /* no locale (or an empty one) means the console locale */
+    Lcid = (Locale && *Locale) ? LocaleNameToLCID(Locale, 0) : GetUserDefaultLCID();
+    if (!Lcid)
+        return FailWith(IDS_ERR_ARCHIVE_LOG, Path, ERROR_INVALID_PARAMETER);
+
+    StringCchCopyW(Base, ARRAYSIZE(Base), Name);
+    Dot = wcsrchr(Base, L'.');
+    if (Dot)
+        *Dot = UNICODE_NULL;
+    *Name = UNICODE_NULL; /* Full is now the directory of the log file, with its trailing backslash */
+
+    StringCchPrintfW(Target, ARRAYSIZE(Target), L"%lsLocaleMetaData", Full);
+    if (!CreateDirectoryW(Target, NULL) && GetLastError() != ERROR_ALREADY_EXISTS)
+        return FailWith(IDS_ERR_ARCHIVE_LOG, Path, GetLastError());
+
+    StringCchPrintfW(Target, ARRAYSIZE(Target), L"%lsLocaleMetaData\\%ls_%lu.MTA", Full, Base, (ULONG)Lcid);
+    File = CreateFileW(Target, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (File == INVALID_HANDLE_VALUE)
+        return FailWith(IDS_ERR_ARCHIVE_LOG, Path, GetLastError());
+
+    /* TODO: the publisher message tables are not embedded yet; the file carries the container header and the locale */
+    if (!WriteFile(File, Magic, sizeof(Magic), &Written, NULL) ||
+        !WriteFile(File, &Version, sizeof(Version), &Written, NULL) ||
+        !WriteFile(File, &Lcid, sizeof(DWORD), &Written, NULL))
+    {
+        Error = GetLastError();
+    }
+    CloseHandle(File);
+    if (Error)
+        return FailWith(IDS_ERR_ARCHIVE_LOG, Path, Error);
+    return ERROR_SUCCESS;
+}
+
 static DWORD CmdNotAvailable(int ArgCount, PWSTR *Args)
 {
     UNREFERENCED_PARAMETER(ArgCount);
     UNREFERENCED_PARAMETER(Args);
 
-    /* TODO: ep, gp, im, um and al need publisher enumeration and manifest support in wevtapi */
+    /* TODO: ep, gp, im and um need publisher enumeration and manifest support in wevtapi */
     return FailWith(IDS_ERR_COMMAND_UNAVAILABLE, CurrentCommand->Short, ERROR_CALL_NOT_IMPLEMENTED);
 }
 
@@ -1221,12 +1563,13 @@ static const OPTION_ID QueryOptions[] =
 static const OPTION_ID LogInfoOptions[] = { OPT_LOGFILE, OPT_MAX };
 static const OPTION_ID ExportOptions[] = { OPT_LOGFILE, OPT_STRUCTURED, OPT_QUERY, OPT_OVERWRITE, OPT_MAX };
 static const OPTION_ID ClearOptions[] = { OPT_BACKUP, OPT_MAX };
+static const OPTION_ID ArchiveOptions[] = { OPT_LOCALE, OPT_MAX };
 
 static const COMMAND Commands[] =
 {
     { L"el",  L"enum-logs",          IDS_HELP_EL,  0, 0, NoOptions,      CmdEnumLogs },
     { L"gl",  L"get-log",            IDS_HELP_GL,  1, 1, GetLogOptions,  CmdGetLog },
-    { L"sl",  L"set-log",            IDS_HELP_SL,  1, 1, SetLogOptions,  CmdSetLog },
+    { L"sl",  L"set-log",            IDS_HELP_SL,  0, 1, SetLogOptions,  CmdSetLog },
     { L"ep",  L"enum-publishers",    IDS_HELP_NOT_SUPPORTED, 0, 0, NoOptions, CmdNotAvailable },
     { L"gp",  L"get-publisher",      IDS_HELP_NOT_SUPPORTED, 1, 1, NoOptions, CmdNotAvailable },
     { L"im",  L"install-manifest",   IDS_HELP_NOT_SUPPORTED, 1, 1, NoOptions, CmdNotAvailable },
@@ -1235,7 +1578,7 @@ static const COMMAND Commands[] =
     { L"gli", L"get-log-info",       IDS_HELP_GLI, 1, 1, LogInfoOptions, CmdGetLogInfo },
     { L"gli", L"get-loginfo",        IDS_HELP_GLI, 1, 1, LogInfoOptions, CmdGetLogInfo },
     { L"epl", L"export-log",         IDS_HELP_EPL, 2, 2, ExportOptions,  CmdExportLog },
-    { L"al",  L"archive-log",        IDS_HELP_NOT_SUPPORTED, 1, 1, NoOptions, CmdNotAvailable },
+    { L"al",  L"archive-log",        IDS_HELP_AL,  1, 1, ArchiveOptions, CmdArchiveLog },
     { L"cl",  L"clear-log",          IDS_HELP_CL,  1, 1, ClearOptions,   CmdClearLog },
 };
 

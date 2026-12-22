@@ -9,6 +9,99 @@
 
 #include "net.h"
 
+/* Windows 11 26100 reads an option value as decimal digits only: no sign, no blanks, no hex; more than Max is
+   refused like a malformed value */
+static
+BOOL
+ParseCount(
+    PCWSTR p,
+    ULONG Max,
+    PULONG Value)
+{
+    ULONGLONG n = 0;
+
+    if (*p == UNICODE_NULL)
+        return FALSE;
+    for (; *p != UNICODE_NULL; p++)
+    {
+        if (*p < L'0' || *p > L'9')
+            return FALSE;
+        n = n * 10 + (*p - L'0');
+        if (n > Max)
+            return FALSE;
+    }
+    *Value = (ULONG)n;
+    return TRUE;
+}
+
+static
+BOOL
+IsOption(
+    PCWSTR Arg,
+    PCWSTR Name)
+{
+    return _wcsicmp(Arg, Name) == 0;
+}
+
+static
+VOID
+PrintSyntaxToStdErr(VOID)
+{
+    ConPuts(StdErr, L"\n");
+    ConMsgPuts(StdErr, FORMAT_MESSAGE_FROM_HMODULE, hModuleNetMsg, 4381, LANG_USER_DEFAULT);
+    ConPuts(StdErr, L"\n");
+    ConMsgPuts(StdErr, FORMAT_MESSAGE_FROM_HMODULE, GetModuleHandleW(NULL), MSG_ACCOUNTS_SYNTAX, LANG_USER_DEFAULT);
+    ConPuts(StdErr, L"\n");
+}
+
+/* A bad value: 3952 naming the option and its HELPMSG hint on stderr, exit code 2 (Windows 11) */
+static
+INT
+InvalidValue(
+    PCWSTR Option)
+{
+    PrintNetErrorV(3952, Option);
+    return 2;
+}
+
+/* An option given without the value it needs: 3505, the syntax and the hint, exit code 1 */
+static
+INT
+MissingValue(VOID)
+{
+    ConMsgPuts(StdErr, FORMAT_MESSAGE_FROM_HMODULE, hModuleNetMsg, 3505, LANG_USER_DEFAULT);
+    PrintSyntaxToStdErr();
+    PrintHelpMsgHint(3505);
+    return 1;
+}
+
+/* An option net accounts does not know: 3506 with the option in capitals, the syntax and the hint, exit code 1 */
+static
+INT
+UnknownOption(
+    PCWSTR Arg)
+{
+    WCHAR Upper[64];
+
+    StringCchCopyW(Upper, ARRAYSIZE(Upper), Arg);
+    _wcsupr(Upper);
+    ConMsgPrintf(StdErr, FORMAT_MESSAGE_FROM_HMODULE, hModuleNetMsg, 3506, LANG_USER_DEFAULT, Upper);
+    PrintSyntaxToStdErr();
+    PrintHelpMsgHint(3506);
+    return 1;
+}
+
+/* Reported as Windows does (see PrintErrorMessage); any failure exits with 2 */
+static
+INT
+ReportStatus(
+    NET_API_STATUS Status)
+{
+    PrintErrorMessage(Status);
+    return (Status == NERR_Success) ? 0 : 2;
+}
+
+
 INT
 cmdAccounts(
     INT argc,
@@ -19,11 +112,11 @@ cmdAccounts(
     PUSER_MODALS_INFO_3 Info3 = NULL;
     NT_PRODUCT_TYPE ProductType = NtProductWinNt;
     LPWSTR p;
-    LPWSTR endptr;
     DWORD ParamErr;
     ULONG value;
     INT i;
     BOOL Modified = FALSE;
+    BOOL LockoutModified = FALSE;
 #if 0
     BOOL Domain = FALSE;
 #endif
@@ -65,38 +158,49 @@ cmdAccounts(
     if (Status != NERR_Success)
         goto done;
 
+    Status = NetUserModalsGet(NULL, 3, (LPBYTE*)&Info3);
+    if (Status != NERR_Success)
+        goto done;
+
     for (i = 2; i < argc; i++)
     {
+        if (argv[i][0] != L'/')
+            continue;
+
+        /* Every option below takes a value; given bare, Windows answers 3505 */
+        if (IsOption(argv[i], L"/forcelogoff") || IsOption(argv[i], L"/minpwlen") ||
+            IsOption(argv[i], L"/maxpwage") || IsOption(argv[i], L"/minpwage") ||
+            IsOption(argv[i], L"/uniquepw") || IsOption(argv[i], L"/lockoutthreshold") ||
+            IsOption(argv[i], L"/lockoutduration") || IsOption(argv[i], L"/lockoutwindow"))
+        {
+            result = MissingValue();
+            goto done;
+        }
+
         if (_wcsnicmp(argv[i], L"/forcelogoff:", 13) == 0)
         {
             p = &argv[i][13];
             if (_wcsicmp(p, L"no") == 0)
             {
                 Info0->usrmod0_force_logoff = TIMEQ_FOREVER;
-                Modified = TRUE;
             }
             else
             {
-                value = wcstoul(p, &endptr, 10);
-                if (*endptr != 0)
+                if (!ParseCount(p, MAXULONG / 60, &value))
                 {
-                    PrintMessageStringV(3952, L"/FORCELOGOFF");
-                    result = 1;
+                    result = InvalidValue(L"/FORCELOGOFF");
                     goto done;
                 }
 
                 Info0->usrmod0_force_logoff = value * 60;
-                Modified = TRUE;
             }
+            Modified = TRUE;
         }
         else if (_wcsnicmp(argv[i], L"/minpwlen:", 10) == 0)
         {
-            p = &argv[i][10];
-            value = wcstoul(p, &endptr, 10);
-            if (*endptr != 0)
+            if (!ParseCount(&argv[i][10], MAXULONG, &value))
             {
-                PrintMessageStringV(3952, L"/MINPWLEN");
-                result = 1;
+                result = InvalidValue(L"/MINPWLEN");
                 goto done;
             }
 
@@ -106,34 +210,27 @@ cmdAccounts(
         else if (_wcsnicmp(argv[i], L"/maxpwage:", 10) == 0)
         {
             p = &argv[i][10];
-
-            if (_wcsicmp(p, L"unlimited"))
+            if (_wcsicmp(p, L"unlimited") == 0)
             {
                 Info0->usrmod0_max_passwd_age = ULONG_MAX;
-                Modified = TRUE;
             }
             else
             {
-                value = wcstoul(p, &endptr, 10);
-                if (*endptr != 0)
+                if (!ParseCount(p, 999, &value))
                 {
-                    PrintMessageStringV(3952, L"/MAXPWLEN");
-                    result = 1;
+                    result = InvalidValue(L"/MAXPWAGE");
                     goto done;
                 }
 
                 Info0->usrmod0_max_passwd_age = value * 86400;
-                Modified = TRUE;
             }
+            Modified = TRUE;
         }
         else if (_wcsnicmp(argv[i], L"/minpwage:", 10) == 0)
         {
-            p = &argv[i][10];
-            value = wcstoul(p, &endptr, 10);
-            if (*endptr != 0)
+            if (!ParseCount(&argv[i][10], 999, &value))
             {
-                PrintMessageStringV(3952, L"/MINPWAGE");
-                result = 1;
+                result = InvalidValue(L"/MINPWAGE");
                 goto done;
             }
 
@@ -142,33 +239,75 @@ cmdAccounts(
         }
         else if (_wcsnicmp(argv[i], L"/uniquepw:", 10) == 0)
         {
-            p = &argv[i][10];
-            value = wcstoul(p, &endptr, 10);
-            if (*endptr != 0)
+            if (!ParseCount(&argv[i][10], 24, &value))
             {
-                PrintMessageStringV(3952, L"/UNIQUEPW");
-                result = 1;
+                result = InvalidValue(L"/UNIQUEPW");
                 goto done;
             }
 
             Info0->usrmod0_password_hist_len = value;
             Modified = TRUE;
         }
+        else if (_wcsnicmp(argv[i], L"/lockoutthreshold:", 18) == 0)
+        {
+            /* the SAM field is 16 bits wide; 0 never locks */
+            if (!ParseCount(&argv[i][18], 0xFFFF, &value))
+            {
+                result = InvalidValue(L"/LOCKOUTTHRESHOLD");
+                goto done;
+            }
+
+            Info3->usrmod3_lockout_threshold = value;
+            LockoutModified = TRUE;
+        }
+        else if (_wcsnicmp(argv[i], L"/lockoutduration:", 17) == 0)
+        {
+            if (!ParseCount(&argv[i][17], MAXULONG / 60, &value))
+            {
+                result = InvalidValue(L"/LOCKOUTDURATION");
+                goto done;
+            }
+
+            Info3->usrmod3_lockout_duration = value * 60;
+            LockoutModified = TRUE;
+        }
+        else if (_wcsnicmp(argv[i], L"/lockoutwindow:", 15) == 0)
+        {
+            if (!ParseCount(&argv[i][15], MAXULONG / 60, &value))
+            {
+                result = InvalidValue(L"/LOCKOUTWINDOW");
+                goto done;
+            }
+
+            Info3->usrmod3_lockout_observation_window = value * 60;
+            LockoutModified = TRUE;
+        }
+        else if (_wcsicmp(argv[i], L"/domain") != 0)
+        {
+            result = UnknownOption(argv[i]);
+            goto done;
+        }
     }
 
-    if (Modified == TRUE)
+    if (Modified || LockoutModified)
     {
-        Status = NetUserModalsSet(NULL, 0, (LPBYTE)Info0, &ParamErr);
-        if (Status != NERR_Success)
-            goto done;
+        if (Modified)
+        {
+            Status = NetUserModalsSet(NULL, 0, (LPBYTE)Info0, &ParamErr);
+            if (Status != NERR_Success)
+                goto done;
+        }
+
+        if (LockoutModified)
+        {
+            Status = NetUserModalsSet(NULL, 3, (LPBYTE)Info3, &ParamErr);
+            if (Status != NERR_Success)
+                goto done;
+        }
     }
     else
     {
         Status = NetUserModalsGet(NULL, 1, (LPBYTE*)&Info1);
-        if (Status != NERR_Success)
-            goto done;
-
-        Status = NetUserModalsGet(NULL, 3, (LPBYTE*)&Info3);
         if (Status != NERR_Success)
             goto done;
 
@@ -234,6 +373,10 @@ cmdAccounts(
     }
 
 done:
+    /* A refused query or set (5 when not elevated) is reported as Windows does instead of exiting quietly */
+    if (result == 0)
+        result = ReportStatus(Status);
+
     if (Info3 != NULL)
         NetApiBufferFree(Info3);
 

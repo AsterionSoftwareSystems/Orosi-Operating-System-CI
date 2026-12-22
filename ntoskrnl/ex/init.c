@@ -13,6 +13,7 @@
 #include <reactos/buildno.h>
 #include <reactos/lbi.h>
 #include <reactos/smpdbg.h>
+#include <drivers/bootvid/crashres.h>
 #include "inbv/logo.h"
 
 #define NDEBUG
@@ -2105,6 +2106,9 @@ Phase1InitializationDiscard(IN PVOID Context)
     if (!PsInitSystem(LoaderBlock)) KeBugCheck(PROCESS1_INITIALIZATION_FAILED);
     /* Start gated SMP diagnostics now that Ps can create system threads. */
     SmpDbgStartWatchdog();
+
+    KeResolveCrashScreenConfig();
+    KiCacheCrashResources(VidQueryCrashResources());
 
     /* Make sure nobody touches the loader block again */
     if (LoaderBlock == KeLoaderBlock) KeLoaderBlock = NULL;

@@ -32,7 +32,8 @@
 #include <io.h>
 #endif /* USE_CRT */
 
-#include <stdlib.h> // limits.h // For MB_LEN_MAX
+#include <limits.h> // For INT_MAX
+#include <stdlib.h> // For MB_LEN_MAX
 
 #include <windef.h>
 #include <winbase.h>
@@ -177,6 +178,8 @@ ConWrite(
             /* Write everything up to \n */
             dwNumBytes = (DWORD)(((PCWCH)p - (PCWCH)szStr) * sizeof(WCHAR));
             WriteFile(Stream->hHandle, szStr, dwNumBytes, &dwNumBytes, NULL);
+            if (p > (LPCVOID)szStr)
+                Stream->PendingCR = (*((PCWCH)p - 1) == L'\r');
 
             /*
              * If we hit a newline and the previous character is not a carriage-return,
@@ -184,10 +187,11 @@ ConWrite(
              */
             if (len > 0 && *(PCWCH)p == L'\n')
             {
-                if (p == (LPCVOID)szStr || (p > (LPCVOID)szStr && *((PCWCH)p - 1) != L'\r'))
+                if (!Stream->PendingCR)
                     WriteFile(Stream->hHandle, L"\r\n", 2 * sizeof(WCHAR), &dwNumBytes, NULL);
                 else
                     WriteFile(Stream->hHandle, L"\n", sizeof(WCHAR), &dwNumBytes, NULL);
+                Stream->PendingCR = FALSE;
 
                 /* Skip \n */
                 p = (LPCVOID)((PCWCH)p + 1);
@@ -219,6 +223,11 @@ ConWrite(
 #ifdef _UNICODE // UNICODE means that TCHAR == WCHAR == UTF-16
         /* Convert from UTF-16 to either UTF-8 or ANSI, using the stream code page */
         // NOTE: MB_LEN_MAX defined either in limits.h or in stdlib.h .
+        if (len > INT_MAX / MB_LEN_MAX)
+        {
+            SetLastError(ERROR_ARITHMETIC_OVERFLOW);
+            return 0;
+        }
         buffer = HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, len * MB_LEN_MAX);
         if (!buffer)
         {
@@ -226,7 +235,7 @@ ConWrite(
             return 0;
         }
         len = WideCharToMultiByte(CodePage, 0,
-                                  szStr, len, buffer, len * MB_LEN_MAX,
+                                  szStr, (INT)len, buffer, (INT)(len * MB_LEN_MAX),
                                   NULL, NULL);
         szStr = (PVOID)buffer;
 #else
@@ -261,6 +270,8 @@ ConWrite(
             /* Write everything up to \n */
             dwNumBytes = (DWORD)(((PCCH)p - (PCCH)szStr) * sizeof(CHAR));
             WriteFile(Stream->hHandle, szStr, dwNumBytes, &dwNumBytes, NULL);
+            if (p > (LPCVOID)szStr)
+                Stream->PendingCR = (*((PCCH)p - 1) == '\r');
 
             /*
              * If we hit a newline and the previous character is not a carriage-return,
@@ -268,10 +279,11 @@ ConWrite(
              */
             if (len > 0 && *(PCCH)p == '\n')
             {
-                if (p == (LPCVOID)szStr || (p > (LPCVOID)szStr && *((PCCH)p - 1) != '\r'))
+                if (!Stream->PendingCR)
                     WriteFile(Stream->hHandle, "\r\n", 2, &dwNumBytes, NULL);
                 else
                     WriteFile(Stream->hHandle, "\n", 1, &dwNumBytes, NULL);
+                Stream->PendingCR = FALSE;
 
                 /* Skip \n */
                 p = (LPCVOID)((PCCH)p + 1);
@@ -478,8 +490,17 @@ ConPrintfV(
      */
     // StringCchVPrintfW(bufSrc, ARRAYSIZE(bufSrc), szStr, args);
     // Len = wcslen(bufSrc);
+#ifdef CONUTILS_UCRT
+    /* The UCRT's default %s in wide printf is narrow; callers pass wide strings (msvcrt behavior). */
+    Len = __stdio_common_vswprintf(_CRT_INTERNAL_PRINTF_LEGACY_WIDE_SPECIFIERS |
+                                   _CRT_INTERNAL_PRINTF_LEGACY_VSPRINTF_NULL_TERMINATION,
+                                   bufSrc, ARRAYSIZE(bufSrc), szStr, NULL, args);
+    if (Len < 0)
+        Len = ARRAYSIZE(bufSrc) - 1;
+#else
     StringCchVPrintfExW(bufSrc, ARRAYSIZE(bufSrc), (PWSTR*)&szStr, NULL, 0, szStr, args);
     Len = szStr - bufSrc;
+#endif
 
     CON_STREAM_WRITE2(Stream, bufSrc, Len, Len);
 

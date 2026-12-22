@@ -1333,13 +1333,8 @@ MountMgrMountedDeviceArrival(IN PDEVICE_EXTENSION DeviceExtension,
     /* For all the symlinks */
     for (i = 0; i < SymLinkCount; i++)
     {
-        /* Check if our device is a volume */
-        if (MOUNTMGR_IS_VOLUME_NAME(&(SymLinks[i])))
-        {
-            IsVolumeName = TRUE;
-        }
-        /* If it has a drive letter */
-        else if (IsDriveLetter(&(SymLinks[i])))
+        /* A volume name only counts once the link is really ours (see below); a drive letter is checked here */
+        if (!MOUNTMGR_IS_VOLUME_NAME(&(SymLinks[i])) && IsDriveLetter(&(SymLinks[i])))
         {
             if (!DriveLetterAllowed)
             {
@@ -1409,6 +1404,12 @@ MountMgrMountedDeviceArrival(IN PDEVICE_EXTENSION DeviceExtension,
 
         InsertTailList(&(DeviceInformation->SymbolicLinksListHead),
                        &(SymlinkInformation->SymbolicLinksListEntry));
+
+        /* Counted only now: a stored volume name still owned by another device (same unique id) must not stop a fresh one */
+        if (MOUNTMGR_IS_VOLUME_NAME(&(SymLinks[i])))
+        {
+            IsVolumeName = TRUE;
+        }
     }
 
     /* Now, for all the recreated symlinks, notify their recreation */
@@ -2004,19 +2005,29 @@ DriverEntry(IN PDRIVER_OBJECT DriverObject,
 
     GlobalCreateSymbolicLink(&DosDevicesMount, &DeviceMount);
 
-    /* Register for device arrival & removal. Ask to be notified for already
-     * present devices
-     */
-    Status = IoRegisterPlugPlayNotification(EventCategoryDeviceInterfaceChange,
-                                            PNPNOTIFY_DEVICE_INTERFACE_INCLUDE_EXISTING_INTERFACES,
-                                            &MountedDevicesGuid,
-                                            DriverObject,
-                                            MountMgrMountedDeviceNotification,
-                                            DeviceExtension,
-                                            &(DeviceExtension->NotificationEntry));
+    Status = IoRegisterShutdownNotification(DeviceObject);
+    if (NT_SUCCESS(Status))
+    {
+        /* Register for device arrival & removal. Ask to be notified for already
+         * present devices
+         */
+        Status = IoRegisterPlugPlayNotification(EventCategoryDeviceInterfaceChange,
+                                                PNPNOTIFY_DEVICE_INTERFACE_INCLUDE_EXISTING_INTERFACES,
+                                                &MountedDevicesGuid,
+                                                DriverObject,
+                                                MountMgrMountedDeviceNotification,
+                                                DeviceExtension,
+                                                &(DeviceExtension->NotificationEntry));
+        if (!NT_SUCCESS(Status))
+        {
+            IoUnregisterShutdownNotification(DeviceObject);
+        }
+    }
 
     if (!NT_SUCCESS(Status))
     {
+        GlobalDeleteSymbolicLink(&DosDevicesMount);
+        FreePool(DeviceExtension->RegistryPath.Buffer);
         IoDeleteDevice(DeviceObject);
         return Status;
     }
@@ -2029,11 +2040,5 @@ DriverEntry(IN PDRIVER_OBJECT DriverObject,
 
     gdeviceObject = DeviceObject;
 
-    Status = IoRegisterShutdownNotification(DeviceObject);
-    if (!NT_SUCCESS(Status))
-    {
-        IoDeleteDevice(DeviceObject);
-    }
-
-    return Status;
+    return STATUS_SUCCESS;
 }

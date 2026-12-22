@@ -26,15 +26,28 @@ void invalid_switch(LPTSTR is)
 }
 
 /* retrieves the path dependent on the input file name */
-void getPath(TCHAR* out, LPTSTR in)
+static BOOL getPath(TCHAR* out, LPTSTR in)
 {
+    DWORD len;
+
+    out[0] = _T('\0');
     if (_tcslen(in) == 2 && in[1] == _T(':'))
-        GetRootPath(in, out, MAX_PATH);
-    else
-        GetFullPathName(in, MAX_PATH, out, NULL);
+        return GetRootPath(in, out, MAX_PATH) == 0;
+
+    /* A path of MAX_PATH characters or more is not copied: the buffer would stay unset */
+    len = GetFullPathName(in, MAX_PATH, out, NULL);
+    if (len == 0 || len >= MAX_PATH)
+    {
+        out[0] = _T('\0');
+        return FALSE;
+    }
+    return TRUE;
 }
 
 /* makes the replace */
+/* Win11 exit status for the first failure that stops the run */
+static INT g_ExitCode = EXIT_SUCCESS;
+
 INT replace(TCHAR source[MAX_PATH], TCHAR dest[MAX_PATH], DWORD dwFlags, BOOL *doMore)
 {
     TCHAR d[MAX_PATH];
@@ -77,11 +90,6 @@ INT replace(TCHAR source[MAX_PATH], TCHAR dest[MAX_PATH], DWORD dwFlags, BOOL *d
     if (IsExistingFile(dest))
     {
         /*
-         * Resets the attributes to avoid problems with read only files,
-         * checks for read only has been made earlier.
-         */
-        SetFileAttributes(dest,FILE_ATTRIBUTE_NORMAL);
-        /*
          * Is the update flas set? The time has to be controled so that
          * only older files are replaced.
          */
@@ -110,8 +118,6 @@ INT replace(TCHAR source[MAX_PATH], TCHAR dest[MAX_PATH], DWORD dwFlags, BOOL *d
             }
             CloseHandle(hFileDest);
         }
-        /* Delete the old file */
-        DeleteFile(dest);
     }
 
     /* Check confirm flag, and take appropriate action */
@@ -139,10 +145,15 @@ INT replace(TCHAR source[MAX_PATH], TCHAR dest[MAX_PATH], DWORD dwFlags, BOOL *d
     if (!_tcscmp(s, d))
     {
         ConOutResPrintf(STRING_REPLACE_ERROR7);
+        g_ExitCode = 3;
         CloseHandle(hFileSrc);
         *doMore = FALSE;
         return 0;
     }
+
+    /* Clear read-only only now: declining or the same-file check must leave dest intact */
+    if (IsExistingFile(dest))
+        SetFileAttributes(dest, FILE_ATTRIBUTE_NORMAL);
 
     /* Open destination file to write to */
     hFileDest = CreateFile(dest, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL);
@@ -150,6 +161,7 @@ INT replace(TCHAR source[MAX_PATH], TCHAR dest[MAX_PATH], DWORD dwFlags, BOOL *d
     {
         CloseHandle(hFileSrc);
         ConOutResPrintf(STRING_REPLACE_ERROR7);
+        g_ExitCode = 3;
         *doMore = FALSE;
         return 0;
     }
@@ -170,14 +182,22 @@ INT replace(TCHAR source[MAX_PATH], TCHAR dest[MAX_PATH], DWORD dwFlags, BOOL *d
     do
     {
         /* Read data from source */
-        ReadFile(hFileSrc, buffer, BUFF_SIZE, &dwRead, NULL);
+        if (!ReadFile(hFileSrc, buffer, BUFF_SIZE, &dwRead, NULL))
+        {
+            ConOutResPuts(STRING_COPY_ERROR3);
+            VirtualFree(buffer, 0, MEM_RELEASE);
+            CloseHandle(hFileDest);
+            CloseHandle(hFileSrc);
+            return 0;
+        }
 
         /* Done? */
         if (dwRead == 0)
             break;
 
         /* Write to destination file */
-        WriteFile(hFileDest, buffer, dwRead, &dwWritten, NULL);
+        if (!WriteFile(hFileDest, buffer, dwRead, &dwWritten, NULL))
+            dwWritten = 0;
 
         /* Done! or ctrl break! */
         if (dwWritten != dwRead || bCtrlBreak)
@@ -233,7 +253,10 @@ INT recReplace(DWORD dwFlags,
     do
     {
         if (bCtrlBreak)
+        {
+            FindClose(hFile);
             return filesReplaced;
+        }
 
         /* Problem with file handler */
         if (hFile == INVALID_HANDLE_VALUE)
@@ -246,6 +269,11 @@ INT recReplace(DWORD dwFlags,
         {
             continue;
         }
+
+        /* Skip names whose joined paths do not fit MAX_PATH */
+        if (_tcslen(szDestPath) + _tcslen(findBuffer.cFileName) >= MAX_PATH ||
+            _tcslen(szSrcPath) + _tcslen(findBuffer.cFileName) >= MAX_PATH)
+            continue;
 
         /* Add filename to destpath */
         _tcscpy(tmpDestPath,szDestPath);
@@ -272,6 +300,8 @@ INT recReplace(DWORD dwFlags,
             if (!(dwFlags & REPLACE_READ_ONLY))
             {
                 ConOutResPrintf(STRING_REPLACE_ERROR5, tmpDestPath);
+                ConOutResPrintf(STRING_REPLACE_HELP3);
+                g_ExitCode = 5;
                 *doMore = FALSE;
                 break;
             }
@@ -317,6 +347,8 @@ INT recFindSubDirs(DWORD dwFlags,
      * Add a wildcard to dest end so the it will be easy to iterate
      * over all the files and directorys in the dest directory.
      */
+    if (_tcslen(szDestPath) + 2 > MAX_PATH)
+        return 0;
     _tcscat(szDestPath, _T("*"));
 
     /* Get the first file in the directory */
@@ -349,7 +381,9 @@ INT recFindSubDirs(DWORD dwFlags,
          */
         if (!_tcscmp(findBuffer.cFileName, _T("."))  ||
             !_tcscmp(findBuffer.cFileName, _T(".."))||
-            IsExistingFile(findBuffer.cFileName))
+            !(findBuffer.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY))
+            continue;
+        if (_tcslen(szDestPath) + _tcslen(findBuffer.cFileName) + 2 > MAX_PATH)
             continue;
         /* Add the destpath and the new dir path to tempDestPath */
         _tcscpy(tmpDestPath,szDestPath);
@@ -358,7 +392,7 @@ INT recFindSubDirs(DWORD dwFlags,
         if (IsExistingDirectory(tmpDestPath))
         {
             /* Add a \ to the end or the path */
-            if (szDestPath[_tcslen(tmpDestPath) -  1] != _T('\\'))
+            if (tmpDestPath[_tcslen(tmpDestPath) -  1] != _T('\\'))
                 _tcscat(tmpDestPath, _T("\\"));
             /* Call the function to replace files in the new directory */
             filesReplaced += recReplace(dwFlags, tmpSrcPath, tmpDestPath, doMore);
@@ -377,6 +411,14 @@ INT recFindSubDirs(DWORD dwFlags,
     FindClose(hFile);
 
     return filesReplaced;
+}
+
+/* Win11 26100: an argument that does not fit its MAX_PATH buffer is reported as an invalid switch, exit code 11 */
+static INT ArgumentTooLong(LPCTSTR arg)
+{
+    ConOutResPrintf(STRING_REPLACE_ERROR1, arg);
+    ConOutResPrintf(STRING_REPLACE_HELP3);
+    return 11;
 }
 
 INT cmd_replace(INT argc, WCHAR **argv)
@@ -478,7 +520,14 @@ INT cmd_replace(INT argc, WCHAR **argv)
     if (destIndex != -1)
     {
         if (_tcslen(arg[destIndex]) == 2 && arg[destIndex][1] == ':')
-            GetRootPath(arg[destIndex],szDestPath,MAX_PATH);
+        {
+            if (!getPath(szDestPath, arg[destIndex]))
+            {
+                ConOutResPrintf(STRING_REPLACE_ERROR2, arg[destIndex]);
+                ConOutResPrintf(STRING_REPLACE_HELP3);
+                return 3; /* Error */
+            }
+        }
         else
         {
             /* Check for wildcards in destination directory */
@@ -489,7 +538,9 @@ INT cmd_replace(INT argc, WCHAR **argv)
                 ConOutResPrintf(STRING_REPLACE_HELP3);
                 return 3; /* Error */
             }
-            getPath(szDestPath, arg[destIndex]);
+            /* Windows takes an argument that does not fit MAX_PATH for an invalid switch */
+            if (!getPath(szDestPath, arg[destIndex]))
+                return ArgumentTooLong(arg[destIndex]);
             /* Make sure that destination exists */
             if (!IsExistingDirectory(szDestPath))
             {
@@ -502,12 +553,18 @@ INT cmd_replace(INT argc, WCHAR **argv)
     else
     {
         /* Dest is current dir */
-        GetCurrentDirectory(MAX_PATH,szDestPath);
+        DWORD cwdLen = GetCurrentDirectory(MAX_PATH, szDestPath);
+
+        if (cwdLen == 0 || cwdLen >= MAX_PATH)
+            return ArgumentTooLong(_T("."));
     }
 
     /* Get the full source path */
     if (!(_tcslen(arg[srcIndex]) == 2 && arg[srcIndex][1] == ':'))
-        getPath(szSrcPath, arg[srcIndex]);
+    {
+        if (!getPath(szSrcPath, arg[srcIndex]))
+            return ArgumentTooLong(arg[srcIndex]);
+    }
     else
         _tcscpy(szSrcPath,arg[srcIndex]);
 
@@ -525,8 +582,8 @@ INT cmd_replace(INT argc, WCHAR **argv)
         /* Check if the file exists */
         if (!IsExistingFile(szSrcPath))
         {
-            ConOutResPrintf(STRING_REPLACE_HELP3);
-            return 2; /* Error */
+            /* Win11 prints nothing and exits 0 for a missing plain source file */
+            return EXIT_SUCCESS;
         }
     }
 
@@ -539,7 +596,11 @@ INT cmd_replace(INT argc, WCHAR **argv)
 
     /* Add an extra \ to the destination path if needed */
     if (szDestPath[_tcslen(szDestPath) -  1] != _T('\\'))
-        _tcscat(szDestPath, _T("\\"));
+    {
+        /* Windows accepts a 259-character directory and then replaces nothing: no name fits behind it */
+        if (_tcslen(szDestPath) + 2 <= MAX_PATH)
+            _tcscat(szDestPath, _T("\\"));
+    }
 
     /* Save source path */
     _tcscpy(tmpSrcPath,szSrcPath);
@@ -554,28 +615,12 @@ INT cmd_replace(INT argc, WCHAR **argv)
     /* If source == dest write no more */
     if (filesReplaced != -1)
     {
-        /* No files replaced */
-        if (filesReplaced == 0)
-        {
-            /* Add switch dependent output */
-            if (dwFlags & REPLACE_ADD)
-                ConOutResPrintf(STRING_REPLACE_HELP7);
-            else
-                ConOutResPrintf(STRING_REPLACE_HELP3);
-        }
-        /* Some files replaced */
-        else
-        {
-            /* Add switch dependent output */
-            if (dwFlags & REPLACE_ADD)
-                ConOutResPrintf(STRING_REPLACE_HELP8, filesReplaced);
-            else
-                ConOutResPrintf(STRING_REPLACE_HELP4, filesReplaced);
-        }
+        /* Win11 prints no summary; the per-file Replacing/Adding lines are the output */
+        if (filesReplaced == 0 && (dwFlags & REPLACE_ADD))
+            ConOutResPrintf(STRING_REPLACE_HELP7);
     }
 
-    /* Return memory */
-    return EXIT_SUCCESS;
+    return g_ExitCode;
 }
 
 static BOOL CALLBACK

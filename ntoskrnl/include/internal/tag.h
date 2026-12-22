@@ -181,6 +181,7 @@
 #define TAG_SE_BNO                      'nBeS'
 #define TAG_SE_LOWBOX           'bLeS'
 #define TAG_LOGON_SESSION       'sLeS'
+#define TAG_SE_AUDIT            'aAeS'
 #define TAG_LOGON_NOTIFICATION  'nLeS'
 #define TAG_SID_AND_ATTRIBUTES  'aSeS'
 #define TAG_SID_VALIDATE        'vSeS'

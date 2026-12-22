@@ -197,21 +197,17 @@ Cleanup:
 }
 
 /* Add a database guid to the query result */
-static void SdbpAddDatabaseGuid(PDB pdb, PSDBQUERYRESULT result)
+/* Record the database GUID at the TAGREF database index so the child
+   process can verify that the database it opens at that index is the same
+   one the parent matched against. */
+static void SdbpAddDatabaseGuidForIndex(PDB pdb, TAGREF tr, PSDBQUERYRESULT result)
 {
-    size_t n;
+    ULONG index = (tr >> 28) & 0xF;
 
-    for (n = 0; n < _countof(result->rgGuidDB); ++n)
+    if (index < _countof(result->rgGuidDB))
     {
-        if (!memcmp(&result->rgGuidDB[n], &pdb->database_id, sizeof(pdb->database_id)))
-            return;
-
-        if (result->dwCustomSDBMap & (1<<n))
-            continue;
-
-        memcpy(&result->rgGuidDB[n], &pdb->database_id, sizeof(result->rgGuidDB[n]));
-        result->dwCustomSDBMap |= (1<<n);
-        return;
+        result->rgGuidDB[index] = pdb->database_id;
+        result->dwCustomSDBMap |= 1 << index;
     }
 }
 
@@ -240,24 +236,32 @@ static BOOL SdbpAddNamedLayerMatch(HSDB hsdb, PCWSTR layerName, PSDBQUERYRESULT 
 {
     TAGID database, layer;
     TAGREF tr;
-    PDB pdb = hsdb->pdb;
+    PDB pdb;
+    ULONG db_index;
 
-    database = SdbFindFirstTag(pdb, TAGID_ROOT, TAG_DATABASE);
-    if (database == TAGID_NULL)
-        return FALSE;
+    /* A named layer can live in any database of the HSDB. */
+    for (db_index = 0; db_index < hsdb->db_count; db_index++)
+    {
+        pdb = db_index ? hsdb->dbs[db_index - 1] : hsdb->pdb;
 
-    layer = SdbFindFirstNamedTag(pdb, database, TAG_LAYER, TAG_NAME, layerName);
-    if (layer == TAGID_NULL)
-        return FALSE;
+        database = SdbFindFirstTag(pdb, TAGID_ROOT, TAG_DATABASE);
+        if (database == TAGID_NULL)
+            continue;
 
-    if (!SdbTagIDToTagRef(hsdb, pdb, layer, &tr))
-        return FALSE;
+        layer = SdbFindFirstNamedTag(pdb, database, TAG_LAYER, TAG_NAME, layerName);
+        if (layer == TAGID_NULL)
+            continue;
 
-    if (!SdbpAddSingleLayerMatch(tr, result))
-        return FALSE;
+        if (!SdbTagIDToTagRef(hsdb, pdb, layer, &tr))
+            continue;
 
-    SdbpAddDatabaseGuid(pdb, result);
-    return TRUE;
+        if (!SdbpAddSingleLayerMatch(tr, result))
+            continue;
+
+        SdbpAddDatabaseGuidForIndex(pdb, tr, result);
+        return TRUE;
+    }
+    return FALSE;
 }
 
 /* Add all layers for the exe tag to the query result */
@@ -331,7 +335,7 @@ static void SdbpAddExeMatch(HSDB hsdb, PDB pdb, TAGID tagExe, PSDBQUERYRESULT re
 
     SdbpAddExeLayers(hsdb, pdb, tagExe, result);
 
-    SdbpAddDatabaseGuid(pdb, result);
+    SdbpAddDatabaseGuidForIndex(pdb, tr, result);
 }
 
 /* Add all named layers to the query result */
@@ -435,14 +439,33 @@ HSDB WINAPI SdbInitDatabase(DWORD flags, LPCWSTR path)
 
     hsdb->pdb = SdbOpenDatabase(path ? path : buffer, (flags & 0xF) - 1);
 
-    /* If database could not be loaded, a handle doesn't make sense either */
+    /* If database could not be loaded, a handle does not make sense either */
     if (!hsdb->pdb)
     {
         SdbReleaseDatabase(hsdb);
         return NULL;
     }
+    hsdb->db_count = 1;
 
     return hsdb;
+}
+
+/* Append an extra database file to an open HSDB, up to SDB_MAX_SDBS.
+   The primary database (index 0) is untouched. */
+BOOL SdbpAddDatabaseFile(HSDB hsdb, LPCWSTR path)
+{
+    PDB pdb;
+
+    if (!hsdb || !path || hsdb->db_count >= SDB_MAX_SDBS)
+        return FALSE;
+
+    pdb = SdbOpenDatabase(path, DOS_PATH);
+    if (!pdb)
+        return FALSE;
+
+    hsdb->dbs[hsdb->db_count - 1] = pdb;
+    hsdb->db_count++;
+    return TRUE;
 }
 
 /**
@@ -454,7 +477,11 @@ void WINAPI SdbReleaseDatabase(HSDB hsdb)
 {
     if (hsdb)
     {
+        ULONG i;
+
         SdbCloseDatabase(hsdb->pdb);
+        for (i = 0; i + 1 < hsdb->db_count; i++)
+            SdbCloseDatabase(hsdb->dbs[i]);
         SdbFree(hsdb);
     }
 }
@@ -486,6 +513,7 @@ BOOL WINAPI SdbGetMatchingExe(HSDB hsdb, LPCWSTR path, LPCWSTR module_name,
     WCHAR wszLayers[MAX_LAYER_LENGTH];
     DWORD dwSize;
     PDB pdb;
+    ULONG db_index;
 
     /* Load default database if one is not specified */
     if (!hsdb)
@@ -503,7 +531,6 @@ BOOL WINAPI SdbGetMatchingExe(HSDB hsdb, LPCWSTR path, LPCWSTR module_name,
     if (!hsdb || !path)
         return FALSE;
 
-    /* We do not support multiple db's yet! */
     pdb = hsdb->pdb;
 
     RtlInitUnicodeString(&DosApplicationName.String, path);
@@ -537,11 +564,17 @@ BOOL WINAPI SdbGetMatchingExe(HSDB hsdb, LPCWSTR path, LPCWSTR module_name,
     /* We will use the buffer for exe name and directory. */
     *(file_name++) = UNICODE_NULL;
 
+    /* Walk every database in the HSDB; each match is recorded with the
+       database index in the high nibble of its TAGREF. */
+    for (db_index = 0; db_index < hsdb->db_count; db_index++)
+    {
+        pdb = db_index ? hsdb->dbs[db_index - 1] : hsdb->pdb;
+
     /* DATABASE is list TAG which contains all executables */
     database = SdbFindFirstTag(pdb, TAGID_ROOT, TAG_DATABASE);
     if (database == TAGID_NULL)
     {
-        goto Cleanup;
+        continue;
     }
 
     /*
@@ -590,6 +623,7 @@ BOOL WINAPI SdbGetMatchingExe(HSDB hsdb, LPCWSTR path, LPCWSTR module_name,
                 SdbpAddExeMatch(hsdb, pdb, iter, result);
             }
         }
+    }
     }
 
     /* Restore the full path. */
@@ -695,9 +729,11 @@ HRESULT WINAPI SdbGetAppPatchDir(HSDB hsdb, LPWSTR path, DWORD size)
  */
 BOOL WINAPI SdbTagRefToTagID(HSDB hsdb, TAGREF trWhich, PDB* ppdb, TAGID* ptiWhich)
 {
-    if (trWhich & 0xf0000000)
+    ULONG index = (trWhich >> 28) & 0xF;
+
+    if (index >= hsdb->db_count)
     {
-        SHIM_ERR("Multiple shim databases not yet implemented!\n");
+        SHIM_ERR("Database index %lu out of range (%lu)\n", index, hsdb->db_count);
         if (ppdb)
             *ppdb = NULL;
         if (ptiWhich)
@@ -705,9 +741,8 @@ BOOL WINAPI SdbTagRefToTagID(HSDB hsdb, TAGREF trWhich, PDB* ppdb, TAGID* ptiWhi
         return FALSE;
     }
 
-    /* There seems to be no range checking on trWhich.. */
     if (ppdb)
-        *ppdb = hsdb->pdb;
+        *ppdb = index ? hsdb->dbs[index - 1] : hsdb->pdb;
     if (ptiWhich)
         *ptiWhich = trWhich & 0x0fffffff;
 
@@ -726,16 +761,30 @@ BOOL WINAPI SdbTagRefToTagID(HSDB hsdb, TAGREF trWhich, PDB* ppdb, TAGID* ptiWhi
  */
 BOOL WINAPI SdbTagIDToTagRef(HSDB hsdb, PDB pdb, TAGID tiWhich, TAGREF* ptrWhich)
 {
+    ULONG index = 0, i;
+
     if (pdb != hsdb->pdb)
     {
-        SHIM_ERR("Multiple shim databases not yet implemented!\n");
-        if (ptrWhich)
-            *ptrWhich = TAGREF_NULL;
-        return FALSE;
+        index = SDB_MAX_SDBS;
+        for (i = 0; i + 1 < hsdb->db_count; i++)
+        {
+            if (hsdb->dbs[i] == pdb)
+            {
+                index = i + 1;
+                break;
+            }
+        }
+        if (index == SDB_MAX_SDBS)
+        {
+            SHIM_ERR("Database %p not part of this HSDB\n", pdb);
+            if (ptrWhich)
+                *ptrWhich = TAGREF_NULL;
+            return FALSE;
+        }
     }
 
     if (ptrWhich)
-        *ptrWhich = tiWhich & 0x0fffffff;
+        *ptrWhich = (index << 28) | (tiWhich & 0x0fffffff);
 
     return TRUE;
 }
@@ -826,7 +875,85 @@ BOOL WINAPI SdbUnpackAppCompatData(HSDB hsdb, LPCWSTR pszImageName, PVOID pData,
     /* szLayer? */
 
     *pQueryResult = pShimData->Query;
+
+    /* The counts come from the packed parent data; clamp so no consumer
+       loops past the arrays. A blob claiming more entries than the
+       structure holds carries no usable shim data. */
+    if (pQueryResult->dwExeCount > SDB_MAX_EXES ||
+        pQueryResult->dwLayerCount > SDB_MAX_LAYERS)
+    {
+        pQueryResult->dwExeCount = 0;
+        pQueryResult->dwLayerCount = 0;
+        return FALSE;
+    }
+
     return TRUE;
+}
+
+/* The parent packed matches whose TAGREFs index into the database set it
+   opened. The child re-opens that set with its own token and hive, so an
+   index can select a different database; drop every match whose database
+   does not carry the GUID the parent recorded for that index. Returns TRUE
+   when at least one match remains. */
+BOOL
+SdbpVerifyQueryResultDatabases(HSDB hsdb, PSDBQUERYRESULT result)
+{
+    ULONG n, m;
+
+    if (!hsdb || !result)
+        return FALSE;
+
+    /* The counts come from the packed parent data; never loop past the
+       arrays they index. */
+    if (result->dwExeCount > SDB_MAX_EXES || result->dwLayerCount > SDB_MAX_LAYERS)
+        return FALSE;
+
+    for (n = 0; n < result->dwExeCount; ++n)
+    {
+        ULONG index = (result->atrExes[n] >> 28) & 0xF;
+        PDB pdb;
+
+        pdb = index < hsdb->db_count ? (index ? hsdb->dbs[index - 1] : hsdb->pdb) : NULL;
+        if (pdb &&
+            (result->dwCustomSDBMap & (1 << index)) &&
+            IsEqualGUID(&pdb->database_id, &result->rgGuidDB[index]))
+        {
+            continue;
+        }
+
+        SHIM_ERR("Dropping exe match 0x%lx: database %lu differs from the recorded one\n",
+                 result->atrExes[n], index);
+        for (m = n + 1; m < result->dwExeCount; ++m)
+        {
+            result->atrExes[m - 1] = result->atrExes[m];
+            result->adwExeFlags[m - 1] = result->adwExeFlags[m];
+        }
+        result->dwExeCount--;
+        n--;
+    }
+
+    for (n = 0; n < result->dwLayerCount; ++n)
+    {
+        ULONG index = (result->atrLayers[n] >> 28) & 0xF;
+        PDB pdb;
+
+        pdb = index < hsdb->db_count ? (index ? hsdb->dbs[index - 1] : hsdb->pdb) : NULL;
+        if (pdb &&
+            (result->dwCustomSDBMap & (1 << index)) &&
+            IsEqualGUID(&pdb->database_id, &result->rgGuidDB[index]))
+        {
+            continue;
+        }
+
+        SHIM_ERR("Dropping layer match 0x%lx: database %lu differs from the recorded one\n",
+                 result->atrLayers[n], index);
+        for (m = n + 1; m < result->dwLayerCount; ++m)
+            result->atrLayers[m - 1] = result->atrLayers[m];
+        result->dwLayerCount--;
+        n--;
+    }
+
+    return result->dwExeCount != 0 || result->dwLayerCount != 0;
 }
 
 DWORD WINAPI SdbGetAppCompatDataSize(ShimData* pData)

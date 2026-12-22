@@ -19,7 +19,7 @@ static UINT nDelayArray[DELAYTICKS] = {300, 700, 1000, 1500, 2000};
 static UINT nRepeatArray[REPEATTICKS] = {300, 500, 700, 1000, 1500, 2000};
 
 #define WAITTICKS 10
-static UINT nWaitArray[WAITTICKS] = {0, 300, 500, 700, 1000, 1500, 2000, 5000, 10000, 20000};
+static UINT nWaitArray[WAITTICKS] = {0, 300, 500, 700, 1000, 1500, 2000, 5000, 10'000, 20'000};
 
 
 static VOID

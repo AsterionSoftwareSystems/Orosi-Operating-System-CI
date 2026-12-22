@@ -15,6 +15,7 @@
  *     Remove all hardcoded strings in En.rc
  */
 
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -30,6 +31,7 @@
 int wmain(int argc, WCHAR* argv[])
 {
     UINT uOldCodePage, uNewCodePage;
+    LONGLONG llCodePage;
 
     /* Initialize the Console Standard Streams */
     ConInitStdStreams();
@@ -55,13 +57,22 @@ int wmain(int argc, WCHAR* argv[])
         return 1;
     }
 
-    uNewCodePage = (UINT)_wtoi(argv[1]);
+    /* Same parse as _wtoi(), but range-checked before narrowing: _wtoi()
+     * truncates, so "chcp 4294967733" used to select code page 437 */
+    llCodePage = _wtoi64(argv[1]);
 
-    if (uNewCodePage == 0)
+    if (llCodePage == 0)
     {
         ConResPrintf(StdErr, STRING_ERROR_INVALID_PARAM_FORMAT, argv[1]);
         return 1;
     }
+
+    if (llCodePage < 0 || llCodePage > UINT_MAX)
+    {
+        ConResPuts(StdErr, STRING_CHCP_ERROR4);
+        return 1;
+    }
+    uNewCodePage = (UINT)llCodePage;
 
 /**
  ** IMPORTANT NOTE: This code must be kept synchronized with MODE.COM!SetConsoleCPState()

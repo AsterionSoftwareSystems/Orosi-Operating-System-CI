@@ -1,0 +1,12 @@
+
+spec2def(sens.dll sens.spec)
+
+add_library(sens MODULE
+    sens.cpp
+    sens.rc
+    ${CMAKE_CURRENT_BINARY_DIR}/sens.def)
+
+set_module_type(sens win32dll UNICODE)
+set_entrypoint(sens DllMain 12)
+add_importlibs(sens advapi32 kernel32)
+add_cd_file(TARGET sens DESTINATION reactos/system32 FOR all)

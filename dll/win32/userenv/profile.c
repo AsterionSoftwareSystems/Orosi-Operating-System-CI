@@ -24,11 +24,13 @@ AppendSystemPostfix(LPWSTR lpName,
     WCHAR szSystemRoot[MAX_PATH];
     LPWSTR lpszPostfix;
     LPWSTR lpszPtr;
+    DWORD dwLength;
 
     /* Build profile name postfix */
-    if (!ExpandEnvironmentStringsW(L"%SystemRoot%",
-                                   szSystemRoot,
-                                   ARRAYSIZE(szSystemRoot)))
+    dwLength = ExpandEnvironmentStringsW(L"%SystemRoot%",
+                                         szSystemRoot,
+                                         ARRAYSIZE(szSystemRoot));
+    if (dwLength == 0 || dwLength > ARRAYSIZE(szSystemRoot) || wcslen(szSystemRoot) < 3)
     {
         DPRINT1("Error: %lu\n", GetLastError());
         return FALSE;
@@ -54,7 +56,11 @@ AppendSystemPostfix(LPWSTR lpName,
         return FALSE;
     }
 
-    wcscat(lpName, lpszPostfix);
+    if (FAILED(StringCchCatW(lpName, dwMaxLength, lpszPostfix)))
+    {
+        SetLastError(ERROR_BUFFER_OVERFLOW);
+        return FALSE;
+    }
 
     return TRUE;
 }
@@ -267,10 +273,12 @@ CreateProfileMutex(
     SECURITY_ATTRIBUTES SecurityAttributes;
     PWSTR pszMutexName = NULL;
     HANDLE hMutex = NULL;
+    size_t cchMutexName;
 
+    cchMutexName = ARRAYSIZE(L"Global\\userenv:  User Profile Mutex for ") + wcslen(pszSidString);
     pszMutexName = HeapAlloc(GetProcessHeap(),
                              0,
-                             (wcslen(L"Global\\userenv:  User Profile Mutex for ") + wcslen(pszSidString) + 1) * sizeof(WCHAR));
+                             cchMutexName * sizeof(WCHAR));
     if (pszMutexName == NULL)
     {
         DPRINT("Failed to allocate the mutex name buffer!\n");
@@ -279,8 +287,7 @@ CreateProfileMutex(
     }
 
     /* Build the profile mutex name */
-    wcscpy(pszMutexName, L"Global\\userenv:  User Profile Mutex for ");
-    wcscat(pszMutexName, pszSidString);
+    StringCchPrintfW(pszMutexName, cchMutexName, L"Global\\userenv:  User Profile Mutex for %s", pszSidString);
 
     /* Initialize the security descriptor */
     InitializeSecurityDescriptor(&SecurityDescriptor,
@@ -760,8 +767,8 @@ CopySystemProfile(
         goto done;
     }
 
-    wcscpy(szRawProfilePath,
-           L"%systemroot%\\system32\\config\\systemprofile");
+    StringCchCopyW(szRawProfilePath, ARRAYSIZE(szRawProfilePath),
+                   L"%systemroot%\\system32\\config\\systemprofile");
 
     dwError = RegSetValueExW(hProfileKey,
                              L"ProfileImagePath",

@@ -1709,6 +1709,37 @@ ScheduleFirstBootSetup(VOID)
     RegCloseKey(hKey);
 }
 
+/* The packages an image names at build time are installed here, as SYSTEM, before the first logon */
+static
+VOID
+InstallSetupPackages(VOID)
+{
+    WCHAR Path[MAX_PATH], CommandLine[MAX_PATH + 16];
+    STARTUPINFOW StartupInfo;
+    PROCESS_INFORMATION ProcessInformation;
+    UINT Length;
+
+    Length = GetSystemDirectoryW(Path, ARRAYSIZE(Path));
+    if (Length == 0 || Length + wcslen(L"\\oobe\\msoobe.exe") >= ARRAYSIZE(Path))
+        return;
+    wcscat(Path, L"\\oobe\\msoobe.exe");
+    if (GetFileAttributesW(Path) == INVALID_FILE_ATTRIBUTES)
+        return;
+
+    if (FAILED(StringCchPrintfW(CommandLine, ARRAYSIZE(CommandLine), L"\"%s\" /packages", Path)))
+        return;
+    ZeroMemory(&StartupInfo, sizeof(StartupInfo));
+    StartupInfo.cb = sizeof(StartupInfo);
+    if (!CreateProcessW(Path, CommandLine, NULL, NULL, FALSE, 0, NULL, NULL, &StartupInfo, &ProcessInformation))
+    {
+        DPRINT1("Could not start the package installer (Error %lu)\n", GetLastError());
+        return;
+    }
+    WaitForSingleObject(ProcessInformation.hProcess, 40 * 60 * 1000);
+    CloseHandle(ProcessInformation.hThread);
+    CloseHandle(ProcessInformation.hProcess);
+}
+
 static
 LONG
 EndSystemSetup(VOID)
@@ -1728,6 +1759,8 @@ EndSystemSetup(VOID)
     Error = RegSetValueExW(hKey, L"SystemSetupInProgress", 0, REG_DWORD, (PBYTE)&dwValue, sizeof(dwValue));
     if (Error == ERROR_SUCCESS)
         Error = RegSetValueExW(hKey, L"SetupType", 0, REG_DWORD, (PBYTE)&dwValue, sizeof(dwValue));
+    /* The upgrade-session marker has served its only reader (IsUpgradeSession); drop it so it never outlives setup */
+    RegDeleteValueW(hKey, L"OrosiUpgradeSetupSession");
     if (Error == ERROR_SUCCESS)
         Error = RegFlushKey(hKey);
     RegCloseKey(hKey);
@@ -1837,6 +1870,8 @@ InstallLiveCD(VOID)
     SetupCloseInfFile(hSysSetupInf);
 
     StartServiceAccountServices();
+    if (bPreinstall)
+        InstallSetupPackages();
 
     if (bPreinstall)
     {

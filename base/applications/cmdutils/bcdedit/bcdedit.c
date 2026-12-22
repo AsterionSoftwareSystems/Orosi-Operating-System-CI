@@ -30,7 +30,8 @@ typedef enum _VALUE_KIND
     KindObject,
     KindObjectList,
     KindSafeBoot,
-    KindDevice
+    KindDevice,
+    KindDebugType
 } VALUE_KIND;
 
 typedef struct _ELEMENT_NAME
@@ -49,6 +50,8 @@ static const ELEMENT_NAME Elements[] =
     { L"description",            BCDE_LIBRARY_DESCRIPTION,       KindString,     TRUE  },
     { L"default",                BCDE_BOOTMGR_DEFAULT,           KindObject,     TRUE  },
     { L"displayorder",           BCDE_BOOTMGR_DISPLAYORDER,      KindObjectList, TRUE  },
+    { L"bootsequence",           BCDE_BOOTMGR_BOOTSEQUENCE,      KindObjectList, TRUE  },
+    { L"toolsdisplayorder",      BCDE_BOOTMGR_TOOLSDISPLAYORDER, KindObjectList, TRUE  },
     { L"timeout",                BCDE_BOOTMGR_TIMEOUT,           KindInteger,    TRUE  },
     { L"loadoptions",            BCDE_LIBRARY_LOADOPTIONS,       KindString,     TRUE  },
     { L"osdevice",               BCDE_OSLOADER_OSDEVICE,         KindDevice,     FALSE },
@@ -62,13 +65,22 @@ static const ELEMENT_NAME Elements[] =
     { L"bootlog",                BCDE_OSLOADER_BOOTLOG,          KindBoolean,    TRUE  },
     { L"sos",                    BCDE_OSLOADER_SOS,              KindBoolean,    TRUE  },
     { L"debug",                  BCDE_OSLOADER_DEBUG,            KindBoolean,    TRUE  },
+    { L"bootdebug",              BCDE_LIBRARY_DEBUGGER_ENABLED,  KindBoolean,    TRUE  },
+    { L"bootems",                BCDE_LIBRARY_EMS_ENABLED,       KindBoolean,    TRUE  },
+    { L"ems",                    BCDE_OSLOADER_EMS_ENABLED,      KindBoolean,    TRUE  },
+    { L"debugtype",              BCDE_LIBRARY_DEBUGGER_TYPE,     KindDebugType,  TRUE  },
+    { L"debugport",              BCDE_LIBRARY_DEBUGGER_PORT,     KindInteger,    TRUE  },
+    { L"baudrate",               BCDE_LIBRARY_DEBUGGER_BAUDRATE, KindInteger,    TRUE  },
 };
+
+/* Windows debugtype names, by BCDE_LIBRARY_DEBUGGER_TYPE value */
+static const PCWSTR DebugTypes[] = { L"Serial", L"1394", L"USB", L"NET", L"Local" };
 
 /* Real bcdedit commands this build does not implement: refused, not ignored */
 static const PCWSTR UnsupportedCommands[] =
 {
     L"createstore", L"sysstore", L"mirror", L"bootsequence", L"toolsdisplayorder",
-    L"bootems", L"ems", L"emssettings", L"bootdebug", L"dbgsettings", L"hypervisorsettings",
+    L"bootems", L"ems", L"emssettings", L"bootdebug", L"hypervisorsettings",
     L"eventsettings", L"event", L"clean", L"offline"
 };
 
@@ -105,6 +117,15 @@ static int
 ParameterError(VOID)
 {
     wprintf(L"The parameter is incorrect.\nRun \"bcdedit /?\" for command line assistance.\n");
+    return 1;
+}
+
+static int
+InvalidDebugSettings(VOID)
+{
+    wprintf(L"The settings are not valid for the debugger type specified.\n"
+            L"Run \"bcdedit /?\" for command line assistance.\n"
+            L"The parameter is incorrect.\n");
     return 1;
 }
 
@@ -153,9 +174,14 @@ Usage(VOID)
         L"/displayorder Sets the order in which the boot manager displays the\n"
         L"              multiboot menu.\n"
         L"/timeout      Sets the boot manager time-out value.\n\n"
+        L"Commands that control debugging\n"
+        L"===============================\n"
+        L"/dbgsettings  Sets or displays the global debugger settings (serial only).\n"
+        L"/debug        Enables or disables the kernel debugger for an entry.\n\n"
         L"Supported options: description, loadoptions, safeboot (minimal, network,\n"
         L"dsrepair), safebootalternateshell, numproc, onecpu, basevideo, quietboot,\n"
-        L"bootlog, sos, debug. Other commands and options are refused.\n");
+        L"bootlog, sos, debug, debugtype (serial), debugport, baudrate. Other commands\n"
+        L"and options are refused.\n");
 }
 
 /* ---- ids ---- */
@@ -250,7 +276,9 @@ PrintElement(const GUID *Object, ULONG Id)
     switch (Value.Format)
     {
         case BCD_FORMAT_INTEGER:
-            if (Id == BCDE_OSLOADER_SAFEBOOT)
+            if (Id == BCDE_LIBRARY_DEBUGGER_TYPE)
+                wprintf(L"%s\n", Value.Integer < RTL_NUMBER_OF(DebugTypes) ? DebugTypes[Value.Integer] : L"Unknown");
+            else if (Id == BCDE_OSLOADER_SAFEBOOT)
                 wprintf(L"%s\n", Value.Integer == BCD_SAFEBOOT_MINIMAL ? L"Minimal" :
                                  Value.Integer == BCD_SAFEBOOT_NETWORK ? L"Network" :
                                  Value.Integer == BCD_SAFEBOOT_DSREPAIR ? L"DsRepair" : L"Unknown");
@@ -465,6 +493,19 @@ ParseValue(const ELEMENT_NAME *Name, int argc, WCHAR **argv, PBCD_VALUE Value)
             else if (!_wcsicmp(argv[0], L"dsrepair")) Value->Integer = BCD_SAFEBOOT_DSREPAIR;
             else return ERROR_INVALID_PARAMETER;
             return ERROR_SUCCESS;
+        case KindDebugType:
+            if (argc != 1)
+                return ERROR_INVALID_PARAMETER;
+            for (i = 0; i < (int)RTL_NUMBER_OF(DebugTypes); i++)
+                if (!_wcsicmp(argv[0], DebugTypes[i]))
+                    break;
+            if (i == (int)RTL_NUMBER_OF(DebugTypes))
+                return ERROR_INVALID_PARAMETER;
+            /* the loader only connects a serial kernel debugger */
+            if (i != 0)
+                return ERROR_NOT_SUPPORTED;
+            Value->Integer = i;
+            return ERROR_SUCCESS;
         case KindString:
             if (argc != 1)
                 return ERROR_INVALID_PARAMETER;
@@ -557,6 +598,100 @@ CmdSet(int argc, WCHAR **argv)
     return SetElement(&Id, Name, argc - 1, argv + 1);
 }
 
+/* bcdedit /debug [id] on|off */
+static int
+CmdDebug(int argc, WCHAR **argv)
+{
+    PCWSTR IdText = BCD_ALIAS_CURRENT;
+    DWORD Error;
+    GUID Id;
+
+    if (argc == 2)
+    {
+        IdText = argv[0];
+        argc--, argv++;
+    }
+    if (argc != 1)
+        return ParameterError();
+    Error = ResolveId(IdText, &Id);
+    if (Error)
+        return Fail(L"An error occurred while attempting to reference the specified entry.", Error);
+    return SetElement(&Id, FindElementByName(L"debug"), 1, argv);
+}
+
+static BOOL
+ParseColonValue(PCWSTR Text, PCWSTR Name, ULONGLONG *Value)
+{
+    SIZE_T Length = wcslen(Name);
+
+    return !_wcsnicmp(Text, Name, Length) && Text[Length] == L':' && ParseInteger(Text + Length + 1, Value);
+}
+
+/* bcdedit /dbgsettings [serial [debugport:n] [baudrate:n]]; the other debugger types are refused */
+static int
+CmdDbgSettings(int argc, WCHAR **argv)
+{
+    static const ULONG Shown[] = { BCDE_LIBRARY_DEBUGGER_TYPE, BCDE_LIBRARY_DEBUGGER_PORT, BCDE_LIBRARY_DEBUGGER_BAUDRATE };
+    ULONGLONG Port = 1, Baud = 115200;
+    BCD_VALUE Value;
+    DWORD Error;
+    GUID Id;
+    int i;
+
+    Error = ResolveId(BCD_ALIAS_DBGSETTINGS, &Id);
+    if (Error)
+        return Fail(L"An error occurred while attempting to reference the specified entry.", Error);
+    if (argc == 0)
+    {
+        for (i = 0; i < (int)RTL_NUMBER_OF(Shown); i++)
+            PrintElement(&Id, Shown[i]);
+        /* A read writes nothing, so the experimental-write warning in Success() does not apply */
+        wprintf(L"The operation completed successfully.\n");
+        return 0;
+    }
+
+    if (_wcsicmp(argv[0], L"serial"))
+    {
+        for (i = 1; i < (int)RTL_NUMBER_OF(DebugTypes); i++)
+        {
+            if (!_wcsicmp(argv[0], DebugTypes[i]))
+            {
+                wprintf(L"bcdedit: the %s debugger type is not supported by this version of Orosi.\n", DebugTypes[i]);
+                return 1;
+            }
+        }
+        return ParameterError();
+    }
+    for (i = 1; i < argc; i++)
+    {
+        if (!ParseColonValue(argv[i], L"debugport", &Port) && !ParseColonValue(argv[i], L"baudrate", &Baud))
+            return InvalidDebugSettings();
+    }
+    if (Port < 1 || Port > 255 ||
+        (Baud != 9600 && Baud != 19200 && Baud != 38400 && Baud != 57600 && Baud != 115200))
+        return InvalidDebugSettings();
+
+    ZeroMemory(&Value, sizeof(Value));
+    Value.Format = BCD_FORMAT_INTEGER;
+    Value.Integer = 0;
+    Error = BcdSetElement(Store, &Id, BCDE_LIBRARY_DEBUGGER_TYPE, &Value);
+    if (!Error)
+    {
+        Value.Integer = Port;
+        Error = BcdSetElement(Store, &Id, BCDE_LIBRARY_DEBUGGER_PORT, &Value);
+    }
+    if (!Error)
+    {
+        Value.Integer = Baud;
+        Error = BcdSetElement(Store, &Id, BCDE_LIBRARY_DEBUGGER_BAUDRATE, &Value);
+    }
+    if (!Error)
+        Error = BcdFlushStore(Store);
+    if (Error)
+        return Fail(L"An error has occurred setting the element data.", Error);
+    return Success();
+}
+
 static int
 CmdDeleteValue(int argc, WCHAR **argv)
 {
@@ -591,7 +726,7 @@ CmdDeleteValue(int argc, WCHAR **argv)
     if (!Error)
         Error = BcdFlushStore(Store);
     if (Error)
-        return Fail(L"An error has occurred deleting the element data.", Error);
+        return Fail(L"An error occurred while attempting to delete the specified data element.", Error);
     return Success();
 }
 
@@ -921,6 +1056,10 @@ wmain(int argc, WCHAR **argv)
         Result = CmdEnum(Count, argv);
     else if (!_wcsicmp(Command + 1, L"set"))
         Result = CmdSet(Count, argv);
+    else if (!_wcsicmp(Command + 1, L"debug"))
+        Result = CmdDebug(Count, argv);
+    else if (!_wcsicmp(Command + 1, L"dbgsettings"))
+        Result = CmdDbgSettings(Count, argv);
     else if (!_wcsicmp(Command + 1, L"deletevalue"))
         Result = CmdDeleteValue(Count, argv);
     else if (!_wcsicmp(Command + 1, L"timeout"))

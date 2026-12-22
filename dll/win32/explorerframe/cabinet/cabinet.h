@@ -92,6 +92,7 @@ public:
     HRESULT OnDefaultCommand(IShellView *view);
     void OnNavigationItem(IShellItem *item, BOOL newTab);
     void PaintNavigationItem(HDC dc, const RECT &rc, const NSTCCUSTOMDRAW *item);
+    bool NavigationItemHasPin(const NSTCCUSTOMDRAW *item);
     void OnViewEvent(DISPID dispid);
 
     void OnTabSelect(int index) override;
@@ -147,6 +148,7 @@ private:
     void CreateNavigationPane();
     void PopulateNavigationRoots();
     void SetNavigationBackground(COLORREF color);
+    void SetNavigationRowHeight(BOOL force);
     void SyncNavigationPane();
     BOOL NavigationShown() const;
     void UpdateFolderPanes();
@@ -229,6 +231,7 @@ private:
     HWND m_DetailsType;
     INameSpaceTreeControl *m_Navigation;
     HWND m_NavigationWindow;
+    DWORD m_NavigationCompactMode;
     IShellItem *m_NavigationRoots[QUICKACCESS_MAX_PINS + 2]; // pinned Quick access folders, then the locations
     UINT m_NavigationRootCount;
     UINT m_PinnedCount;

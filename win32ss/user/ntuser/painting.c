@@ -1218,8 +1218,11 @@ IntGetPaintMessage(
       ERR("WM_PAINT is in a System Thread!\n");
    }
 
-   StartWnd = UserGetDesktopWindow();
+   StartWnd = IntGetThreadDesktopWindow(Thread);
    PaintWnd = IntFindWindowToRepaint(StartWnd, Thread);
+   /* The thread may own the desktop window of the input desktop (CreateDesktop + SwitchDesktop). */
+   if (!PaintWnd && UserGetDesktopWindow() != StartWnd)
+      PaintWnd = IntFindWindowToRepaint(UserGetDesktopWindow(), Thread);
 
    Message->hwnd = PaintWnd ? UserHMGetHandle(PaintWnd) : NULL;
 
@@ -1227,8 +1230,7 @@ IntGetPaintMessage(
    {
       // Find note in window.c:"PAINTING BUG".
       ERR("WARNING SOMETHING HAS GONE WRONG: Thread marked as containing dirty windows, but no dirty windows found! Counts %u\n",Thread->cPaintsReady);
-      /* Hack to stop spamming the debug log ! */
-      Thread->cPaintsReady = 0;
+      MsqResetPaintCountQueue(Thread);
       return FALSE;
    }
 

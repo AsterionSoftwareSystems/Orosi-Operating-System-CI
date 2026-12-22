@@ -255,6 +255,7 @@ CCabinetWindow::CCabinetWindow() :
     m_DetailsType(NULL),
     m_Navigation(NULL),
     m_NavigationWindow(NULL),
+    m_NavigationCompactMode(MAXDWORD),
     m_NavigationRootCount(0),
     m_PinnedCount(0),
     m_PinIcon(NULL),
@@ -2246,17 +2247,30 @@ CCabinetWindow::CreateNavigationPane()
         CabinetPalette palette;
 
         if (tree)
-        {
-            // Windows 11 rows are 32 px at 100%, 24 px with the Compact view option
-            DWORD Compact = 0, Size = sizeof(Compact);
-
-            RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
-                         L"UseCompactMode", RRF_RT_REG_DWORD, NULL, &Compact, &Size);
-            TreeView_SetItemHeight(tree, max(Scale(Compact ? 24 : 32), TreeView_GetItemHeight(tree)));
-        }
+            SetNavigationRowHeight(TRUE);
         CabinetGetPalette(&palette);
         SetNavigationBackground(palette.Body);
     }
+}
+
+void
+CCabinetWindow::SetNavigationRowHeight(BOOL force)
+{
+    HWND tree = m_NavigationWindow ? FindWindowExW(m_NavigationWindow, NULL, WC_TREEVIEWW, NULL) : NULL;
+    DWORD Compact = 0, Size = sizeof(Compact);
+
+    if (!tree)
+        return;
+    // Windows 11 rows are 32 px at 100%, 24 px with the Compact view option
+    if (RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+                     L"UseCompactMode", RRF_RT_REG_DWORD, NULL, &Compact, &Size) != ERROR_SUCCESS)
+        Compact = 0;
+    Compact = !!Compact;
+    if (!force && Compact == m_NavigationCompactMode)
+        return;
+    m_NavigationCompactMode = Compact;
+    TreeView_SetItemHeight(tree, -1);
+    TreeView_SetItemHeight(tree, max(Scale(Compact ? 24 : 32), TreeView_GetItemHeight(tree)));
 }
 
 void
@@ -2671,6 +2685,23 @@ CCabinetWindow::OnDefaultCommand(IShellView *view)
 {
     UNREFERENCED_PARAMETER(view);
     return S_FALSE;
+}
+
+bool
+CCabinetWindow::NavigationItemHasPin(const NSTCCUSTOMDRAW *item)
+{
+    UINT index;
+    int order;
+
+    if (!item || !item->psi || item->iLevel)
+        return false;
+    for (index = 0; index < m_PinnedCount && index < m_NavigationRootCount; index++)
+    {
+        if (m_NavigationRoots[index] == item->psi ||
+            (SUCCEEDED(m_NavigationRoots[index]->Compare(item->psi, SICHINT_CANONICAL, &order)) && !order))
+            return true;
+    }
+    return false;
 }
 
 void
@@ -4275,6 +4306,9 @@ CCabinetWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
                 ApplyCabinetDarkMode(m_hwnd, m_Status, m_DetailsList);
                 RefreshGlyphs();
             }
+            /* Compact view (UseCompactMode) applies to open windows, as on Windows 11 */
+            if (msg == WM_SETTINGCHANGE && !wParam)
+                SetNavigationRowHeight(FALSE);
             /* A folder was pinned to or unpinned from Quick access (quickaccesspins.h) */
             /* Rebuilt later: the change may come from a verb invoked on one of the pane's own roots */
             if (msg == WM_SETTINGCHANGE && lParam && !lstrcmpiW((LPCWSTR)lParam, QUICKACCESS_CHANGED) && m_Navigation)

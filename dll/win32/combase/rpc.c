@@ -769,9 +769,21 @@ HRESULT rpc_get_local_class_object(REFCLSID rclsid, REFIID riid, void **obj, BOO
 
         if (tries == 1 && start_server)
         {
+#ifdef __REACTOS__
+            /* A class served by a service that could not start is that error, not a surrogate's */
+            hr = create_local_service(rclsid);
+            if (FAILED(hr) && hr != REGDB_E_CLASSNOTREG)
+            {
+                WARN("local service for %s failed to start, %#lx\n", debugstr_guid(rclsid), hr);
+                return hr;
+            }
+            if (hr && (hr = create_server(rclsid, &process)) && (hr = create_surrogate_server(rclsid, &process)))
+                return hr;
+#else
             if ((hr = create_local_service(rclsid)) && (hr = create_server(rclsid, &process)) &&
                 (hr = create_surrogate_server(rclsid, &process)) )
                 return hr;
+#endif
         }
 
 #ifdef __REACTOS__

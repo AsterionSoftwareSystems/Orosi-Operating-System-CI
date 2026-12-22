@@ -9,6 +9,24 @@
 
 #include "sc.h"
 
+static BOOL
+EnableSecurityPrivilege(VOID)
+{
+    TOKEN_PRIVILEGES Privileges;
+    HANDLE hToken;
+    BOOL bResult;
+
+    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES, &hToken))
+        return FALSE;
+    Privileges.PrivilegeCount = 1;
+    Privileges.Privileges[0].Attributes = SE_PRIVILEGE_ENABLED;
+    bResult = LookupPrivilegeValue(NULL, SE_SECURITY_NAME, &Privileges.Privileges[0].Luid) &&
+              AdjustTokenPrivileges(hToken, FALSE, &Privileges, 0, NULL, NULL) &&
+              GetLastError() == ERROR_SUCCESS;
+    CloseHandle(hToken);
+    return bResult;
+}
+
 BOOL SdShow(LPCTSTR ServiceName)
 {
     SC_HANDLE hManager = NULL;
@@ -16,6 +34,8 @@ BOOL SdShow(LPCTSTR ServiceName)
     BOOL bResult = TRUE;
     DWORD cbBytesNeeded = 0;
     PSECURITY_DESCRIPTOR pSecurityDescriptor = NULL;
+    SECURITY_DESCRIPTOR_RELATIVE Probe;
+    SECURITY_INFORMATION Info = DACL_SECURITY_INFORMATION;
     LPTSTR pStringBuffer = NULL;
 
 #ifdef SCDBG
@@ -27,28 +47,37 @@ BOOL SdShow(LPCTSTR ServiceName)
                              SC_MANAGER_CONNECT);
     if (hManager == NULL)
     {
-        _tprintf(_T("[SC] OpenSCManager FAILED %lu:\n\n"), GetLastError());
+        PrintApiFailure(_T("OpenSCManager"));
         bResult = FALSE;
         goto done;
     }
 
-    hService = OpenService(hManager, ServiceName, READ_CONTROL);
+    /* Like Windows 11, an elevated caller also gets the SACL */
+    if (EnableSecurityPrivilege())
+    {
+        hService = OpenService(hManager, ServiceName, READ_CONTROL | ACCESS_SYSTEM_SECURITY);
+        if (hService != NULL)
+            Info |= SACL_SECURITY_INFORMATION;
+    }
+    if (hService == NULL)
+        hService = OpenService(hManager, ServiceName, READ_CONTROL);
     if (hService == NULL)
     {
-        _tprintf(_T("[SC] OpenService FAILED %lu:\n\n"), GetLastError());
+        PrintApiFailure(_T("OpenService"));
         bResult = FALSE;
         goto done;
     }
 
+    /* Size probe into a scratch buffer, never into the pointer that is freed later */
     if (!QueryServiceObjectSecurity(hService,
-                                    DACL_SECURITY_INFORMATION,
-                                    (PSECURITY_DESCRIPTOR)&pSecurityDescriptor,
-                                    sizeof(PSECURITY_DESCRIPTOR),
+                                    Info,
+                                    &Probe,
+                                    sizeof(Probe),
                                     &cbBytesNeeded))
     {
-        if (cbBytesNeeded == 0)
+        if (GetLastError() != ERROR_INSUFFICIENT_BUFFER || cbBytesNeeded == 0)
         {
-            _tprintf(_T("[SC] QueryServiceObjectSecurity FAILED %lu:\n\n"), GetLastError());
+            PrintApiFailure(_T("QueryServiceObjectSecurity"));
             bResult = FALSE;
             goto done;
         }
@@ -58,29 +87,29 @@ BOOL SdShow(LPCTSTR ServiceName)
     if (pSecurityDescriptor == NULL)
     {
         SetLastError(ERROR_OUTOFMEMORY);
-        _tprintf(_T("[SC] HeapAlloc FAILED %lu:\n\n"), GetLastError());
+        PrintApiFailure(_T("HeapAlloc"));
         bResult = FALSE;
         goto done;
     }
 
     if (!QueryServiceObjectSecurity(hService,
-                                    DACL_SECURITY_INFORMATION,
+                                    Info,
                                     pSecurityDescriptor,
                                     cbBytesNeeded,
                                     &cbBytesNeeded))
     {
-        _tprintf(_T("[SC] QueryServiceObjectSecurity FAILED %lu:\n\n"), GetLastError());
+        PrintApiFailure(_T("QueryServiceObjectSecurity"));
         bResult = FALSE;
         goto done;
     }
 
     if (!ConvertSecurityDescriptorToStringSecurityDescriptor(pSecurityDescriptor,
                                                              SDDL_REVISION_1,
-                                                             DACL_SECURITY_INFORMATION,
+                                                             Info,
                                                              &pStringBuffer,
                                                              NULL))
     {
-        _tprintf(_T("[SC] ConvertSecurityDescriptorToStringSecurityDescriptor FAILED %lu:\n\n"), GetLastError());
+        PrintApiFailure(_T("ConvertSecurityDescriptorToStringSecurityDescriptor"));
         bResult = FALSE;
         goto done;
     }

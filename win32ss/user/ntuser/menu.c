@@ -320,11 +320,12 @@ BOOL IntDestroyMenu( PMENU pMenu, BOOL bRecurse)
            }
 
            /* Remove Item submenu */
-           if (bRecurse && SubMenu)//VerifyMenu(SubMenu))
+           if (SubMenu)//VerifyMenu(SubMenu))
            {
               /* Release submenu since it was referenced when inserted */
               IntReleaseMenuObject(SubMenu);
-              IntDestroyMenuObject(SubMenu, bRecurse);
+              if (bRecurse)
+                 IntDestroyMenuObject(SubMenu, bRecurse);
            }
        }
        /* Free the Item */
@@ -660,9 +661,14 @@ IntRemoveMenuItem( PMENU pMenu, UINT nPos, UINT wFlags, BOOL bRecurse )
     /* Remove item */
 
     FreeMenuText(pMenu,item);
-    if (bRecurse && item->spSubMenu)
+    if (item->spSubMenu)
     {
-       IntDestroyMenuObject(item->spSubMenu, bRecurse);
+       PMENU SubMenu = item->spSubMenu;
+
+       item->spSubMenu = NULL;
+       IntReleaseMenuObject(SubMenu);
+       if (bRecurse)
+          IntDestroyMenuObject(SubMenu, bRecurse);
     }
     ////// Use cAlloced with inc's of 8's....
     if (--pMenu->cItems == 0)
@@ -846,6 +852,8 @@ IntCloneMenuItems(PMENU Destination, PMENU Source)
       NewMenuItem->fState = MenuItem->fState;
       NewMenuItem->wID = MenuItem->wID;
       NewMenuItem->spSubMenu = MenuItem->spSubMenu;
+      if (NewMenuItem->spSubMenu)
+         UserReferenceObject(NewMenuItem->spSubMenu); /* the clone's own insertion reference */
       NewMenuItem->hbmpChecked = MenuItem->hbmpChecked;
       NewMenuItem->hbmpUnchecked = MenuItem->hbmpUnchecked;
       NewMenuItem->dwItemData = MenuItem->dwItemData;

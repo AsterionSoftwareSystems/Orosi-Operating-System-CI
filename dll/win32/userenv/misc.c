@@ -43,7 +43,7 @@ AppendBackslash(LPWSTR String)
     ULONG Length;
 
     Length = lstrlenW(String);
-    if (String[Length - 1] != L'\\')
+    if (Length == 0 || String[Length - 1] != L'\\')
     {
         String[Length] = L'\\';
         Length++;

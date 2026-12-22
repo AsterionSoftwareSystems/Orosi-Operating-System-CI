@@ -116,10 +116,10 @@ K32LoadStringExW(
 {
     HRSRC hrsrc;
     HGLOBAL hmem;
-    WCHAR *p;
+    WCHAR *p, *end;
     UINT i;
 
-    if (!lpBuffer)
+    if (!lpBuffer || nBufferMax < 0)
         return 0;
 
     /* Use LOWORD (incremented by 1) as ResourceID */
@@ -135,11 +135,19 @@ K32LoadStringExW(
 
     p = LockResource(hmem);
     // FreeResource(hmem);
+    if (!p) return 0;
+    end = p + SizeofResource(hInstance, hrsrc) / sizeof(WCHAR);
 
-    /* Find the string we're looking for */
+    /* Find the string we're looking for, without walking past the block */
     uID &= 0x000F; /* Position in the block, same as % 16 */
     for (i = 0; i < uID; i++)
+    {
+        if (p >= end || *p >= (SIZE_T)(end - p))
+            return 0;
         p += *p + 1;
+    }
+    if (p >= end || *p >= (SIZE_T)(end - p))
+        return 0;
 
     /*
      * If nBufferMax == 0, then return a read-only pointer to the resource
@@ -151,21 +159,9 @@ K32LoadStringExW(
         return *p;
     }
 
-    i = min(nBufferMax - 1, *p);
-    if (i > 0)
-    {
-        memcpy(lpBuffer, p + 1, i * sizeof(WCHAR));
-        lpBuffer[i] = L'\0';
-    }
-    else
-    {
-        if (nBufferMax > 1)
-        {
-            lpBuffer[0] = L'\0';
-            return 0;
-        }
-    }
-
+    i = min((UINT)nBufferMax - 1, (UINT)*p);
+    memcpy(lpBuffer, p + 1, i * sizeof(WCHAR));
+    lpBuffer[i] = L'\0';
     return i;
 }
 

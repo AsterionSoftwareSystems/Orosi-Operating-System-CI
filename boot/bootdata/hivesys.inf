@@ -52,6 +52,7 @@ HKLM,"SYSTEM\CurrentControlSet\Control\SafeBoot\Minimal\NgcSvc","",0x00000000,"S
 HKLM,"SYSTEM\CurrentControlSet\Control\SafeBoot\Minimal\NTDS","",0x00000000,"Service"
 HKLM,"SYSTEM\CurrentControlSet\Control\SafeBoot\Minimal\PCI Configuration","",0x00000000,"Driver Group"
 HKLM,"SYSTEM\CurrentControlSet\Control\SafeBoot\Minimal\PNP Filter","",0x00000000,"Driver Group"
+HKLM,"SYSTEM\CurrentControlSet\Control\SafeBoot\Minimal\PlugPlay","",0x00000000,"Service"
 HKLM,"SYSTEM\CurrentControlSet\Control\SafeBoot\Minimal\Power","",0x00000000,"Service"
 HKLM,"SYSTEM\CurrentControlSet\Control\SafeBoot\Minimal\Primary disk","",0x00000000,"Driver Group"
 HKLM,"SYSTEM\CurrentControlSet\Control\SafeBoot\Minimal\ProfSvc","",0x00000000,"Service"
@@ -59,6 +60,7 @@ HKLM,"SYSTEM\CurrentControlSet\Control\SafeBoot\Minimal\RpcEptMapper","",0x00000
 HKLM,"SYSTEM\CurrentControlSet\Control\SafeBoot\Minimal\RpcSs","",0x00000000,"Service"
 HKLM,"SYSTEM\CurrentControlSet\Control\SafeBoot\Minimal\sacsvr","",0x00000000,"Service"
 HKLM,"SYSTEM\CurrentControlSet\Control\SafeBoot\Minimal\SCSI Class","",0x00000000,"Driver Group"
+HKLM,"SYSTEM\CurrentControlSet\Control\SafeBoot\Minimal\SCSI miniport","",0x00000000,"Driver Group"
 HKLM,"SYSTEM\CurrentControlSet\Control\SafeBoot\Minimal\SerCx2.sys","",0x00000000,"Driver"
 HKLM,"SYSTEM\CurrentControlSet\Control\SafeBoot\Minimal\sermouse.sys","",0x00000000,"Driver"
 HKLM,"SYSTEM\CurrentControlSet\Control\SafeBoot\Minimal\SpbCx.sys","",0x00000000,"Driver"
@@ -181,6 +183,7 @@ HKLM,"SYSTEM\CurrentControlSet\Control\SafeBoot\Network\nsiproxy.sys","",0x00000
 HKLM,"SYSTEM\CurrentControlSet\Control\SafeBoot\Network\NTDS","",0x00000000,"Service"
 HKLM,"SYSTEM\CurrentControlSet\Control\SafeBoot\Network\PCI Configuration","",0x00000000,"Driver Group"
 HKLM,"SYSTEM\CurrentControlSet\Control\SafeBoot\Network\PNP Filter","",0x00000000,"Driver Group"
+HKLM,"SYSTEM\CurrentControlSet\Control\SafeBoot\Network\PlugPlay","",0x00000000,"Service"
 HKLM,"SYSTEM\CurrentControlSet\Control\SafeBoot\Network\PNP_TDI","",0x00000000,"Driver Group"
 HKLM,"SYSTEM\CurrentControlSet\Control\SafeBoot\Network\PolicyAgent","",0x00000000,"Service"
 HKLM,"SYSTEM\CurrentControlSet\Control\SafeBoot\Network\Power","",0x00000000,"Service"
@@ -194,6 +197,7 @@ HKLM,"SYSTEM\CurrentControlSet\Control\SafeBoot\Network\RpcSs","",0x00000000,"Se
 HKLM,"SYSTEM\CurrentControlSet\Control\SafeBoot\Network\sacsvr","",0x00000000,"Service"
 HKLM,"SYSTEM\CurrentControlSet\Control\SafeBoot\Network\SCardSvr","",0x00000000,"Service"
 HKLM,"SYSTEM\CurrentControlSet\Control\SafeBoot\Network\SCSI Class","",0x00000000,"Driver Group"
+HKLM,"SYSTEM\CurrentControlSet\Control\SafeBoot\Network\SCSI miniport","",0x00000000,"Driver Group"
 HKLM,"SYSTEM\CurrentControlSet\Control\SafeBoot\Network\SerCx2.sys","",0x00000000,"Driver"
 HKLM,"SYSTEM\CurrentControlSet\Control\SafeBoot\Network\sermouse.sys","",0x00000000,"Driver"
 HKLM,"SYSTEM\CurrentControlSet\Control\SafeBoot\Network\SharedAccess","",0x00000000,"Service"
@@ -1947,8 +1951,8 @@ HKLM,"SYSTEM\CurrentControlSet\Services\EventLog","Type",0x00010001,0x00000020
 HKLM,"SYSTEM\CurrentControlSet\Services\EventLog\Parameters","ServiceDll",0x00020000,"%SystemRoot%\system32\wevtsvc.dll"
 
 HKLM,"SYSTEM\CurrentControlSet\Services\EventLog\Application",,0x00000010
-HKLM,"SYSTEM\CurrentControlSet\Services\EventLog\Application","File",0x00020000,"%SystemRoot%\system32\config\AppEvent.Evt"
-HKLM,"SYSTEM\CurrentControlSet\Services\EventLog\Application","MaxSize",0x00010003,5242880
+HKLM,"SYSTEM\CurrentControlSet\Services\EventLog\Application","File",0x00020000,"%SystemRoot%\system32\winevt\Logs\Application.evtx"
+HKLM,"SYSTEM\CurrentControlSet\Services\EventLog\Application","MaxSize",0x00010003,20971520
 HKLM,"SYSTEM\CurrentControlSet\Services\EventLog\Application","Retention",0x00010003,0
 HKLM,"SYSTEM\CurrentControlSet\Services\EventLog\Application\Application Error","EventMessageFile",0x00020000,"%SystemRoot%\system32\wer.dll"
 HKLM,"SYSTEM\CurrentControlSet\Services\EventLog\Application\Application Error","ProviderGuid",0x00000000,"{a0e9b465-b939-57d7-b27d-95d8e925ff57}"
@@ -1957,10 +1961,11 @@ HKLM,"SYSTEM\CurrentControlSet\Services\EventLog\Security",,0x00000010
 HKLM,"SYSTEM\CurrentControlSet\Services\EventLog\Security","File",0x00020000,"%SystemRoot%\system32\config\SecEvent.Evt"
 HKLM,"SYSTEM\CurrentControlSet\Services\EventLog\Security","MaxSize",0x00010003,5242880
 HKLM,"SYSTEM\CurrentControlSet\Services\EventLog\Security","Retention",0x00010003,0
+HKLM,"SYSTEM\CurrentControlSet\Services\EventLog\Security\Microsoft-Windows-Security-Auditing",,0x00000010
 
 HKLM,"SYSTEM\CurrentControlSet\Services\EventLog\System",,0x00000010
-HKLM,"SYSTEM\CurrentControlSet\Services\EventLog\System","File",0x00020000,"%SystemRoot%\system32\config\SysEvent.Evt"
-HKLM,"SYSTEM\CurrentControlSet\Services\EventLog\System","MaxSize",0x00010003,5242880
+HKLM,"SYSTEM\CurrentControlSet\Services\EventLog\System","File",0x00020000,"%SystemRoot%\system32\winevt\Logs\System.evtx"
+HKLM,"SYSTEM\CurrentControlSet\Services\EventLog\System","MaxSize",0x00010003,20971520
 HKLM,"SYSTEM\CurrentControlSet\Services\EventLog\System","Retention",0x00010003,0
 HKLM,"SYSTEM\CurrentControlSet\Services\EventLog\System\Application Popup","EventMessageFile",0x00020000,"%SystemRoot%\system32\ntdll.dll"
 HKLM,"SYSTEM\CurrentControlSet\Services\EventLog\System\Application Popup","TypesSupported",0x00010003,0x00000007
@@ -1968,6 +1973,10 @@ HKLM,"SYSTEM\CurrentControlSet\Services\EventLog\System\EventLog","EventMessageF
 HKLM,"SYSTEM\CurrentControlSet\Services\EventLog\System\EventLog","TypesSupported",0x00010003,0x00000007
 HKLM,"SYSTEM\CurrentControlSet\Services\EventLog\System\Service Control Manager","EventMessageFile",0x00020000,"%SystemRoot%\system32\netevent.dll"
 HKLM,"SYSTEM\CurrentControlSet\Services\EventLog\System\Service Control Manager","TypesSupported",0x00010003,0x00000007
+HKLM,"SYSTEM\CurrentControlSet\Services\EventLog\System\Microsoft-Windows-Kernel-General","EventMessageFile",0x00020000,"%SystemRoot%\system32\netevent.dll"
+HKLM,"SYSTEM\CurrentControlSet\Services\EventLog\System\Microsoft-Windows-Kernel-General","TypesSupported",0x00010003,0x00000007
+HKLM,"SYSTEM\CurrentControlSet\Services\EventLog\System\Microsoft-Windows-Winlogon","EventMessageFile",0x00020000,"%SystemRoot%\system32\winlogon.exe"
+HKLM,"SYSTEM\CurrentControlSet\Services\EventLog\System\Microsoft-Windows-Winlogon","TypesSupported",0x00010003,0x00000007
 HKLM,"SYSTEM\CurrentControlSet\Services\EventLog\System\LsaSrv","EventMessageFile",0x00020000,"%SystemRoot%\system32\lsasrv.dll"
 HKLM,"SYSTEM\CurrentControlSet\Services\EventLog\System\LsaSrv","TypesSupported",0x00010003,0x00000007
 
@@ -2564,6 +2573,31 @@ HKLM,"SYSTEM\CurrentControlSet\Services\W32Time","ImagePath",0x00020000,"%System
 HKLM,"SYSTEM\CurrentControlSet\Services\W32Time","ObjectName",0x00000000,"NT AUTHORITY\LocalService"
 HKLM,"SYSTEM\CurrentControlSet\Services\W32Time","Start",0x00010001,0x00000002
 HKLM,"SYSTEM\CurrentControlSet\Services\W32Time","Type",0x00010001,0x00000020
+
+; COM+ Event System and System Event Notification services
+HKLM,"SYSTEM\CurrentControlSet\Services\EventSystem","Description",0x00000000,%EVENTSYSTEM_SERVICE_DESCRIPTION%
+HKLM,"SYSTEM\CurrentControlSet\Services\EventSystem","DisplayName",0x00000000,%EVENTSYSTEM_SERVICE%
+HKLM,"SYSTEM\CurrentControlSet\Services\EventSystem","ErrorControl",0x00010001,0x00000001
+HKLM,"SYSTEM\CurrentControlSet\Services\EventSystem","DependOnService",0x00010000,"RPCSS"
+HKLM,"SYSTEM\CurrentControlSet\Services\EventSystem","ImagePath",0x00020000,"%SystemRoot%\system32\svchost.exe -k LocalService"
+HKLM,"SYSTEM\CurrentControlSet\Services\EventSystem","ObjectName",0x00000000,"NT AUTHORITY\LocalService"
+HKLM,"SYSTEM\CurrentControlSet\Services\EventSystem","Start",0x00010001,0x00000002
+HKLM,"SYSTEM\CurrentControlSet\Services\EventSystem","Type",0x00010001,0x00000020
+HKLM,"SYSTEM\CurrentControlSet\Services\EventSystem\Parameters","ServiceDll",0x00020000,"%SystemRoot%\system32\es.dll"
+HKLM,"SYSTEM\CurrentControlSet\Services\EventSystem\Parameters","ServiceMain",0x00000000,"ServiceMain"
+HKLM,"SYSTEM\CurrentControlSet\Services\EventSystem\Parameters","ServiceDllUnLoadOnStop",0x00010001,0x00000001
+HKLM,"SYSTEM\CurrentControlSet\Services\SENS","Description",0x00000000,%SENS_SERVICE_DESCRIPTION%
+HKLM,"SYSTEM\CurrentControlSet\Services\SENS","DisplayName",0x00000000,%SENS_SERVICE%
+HKLM,"SYSTEM\CurrentControlSet\Services\SENS","ErrorControl",0x00010001,0x00000001
+HKLM,"SYSTEM\CurrentControlSet\Services\SENS","DependOnService",0x00010000,"EventSystem"
+HKLM,"SYSTEM\CurrentControlSet\Services\SENS","Group",0x00000000,"ProfSvc_Group"
+HKLM,"SYSTEM\CurrentControlSet\Services\SENS","ImagePath",0x00020000,"%SystemRoot%\system32\svchost.exe -k netsvcs"
+HKLM,"SYSTEM\CurrentControlSet\Services\SENS","ObjectName",0x00000000,"LocalSystem"
+HKLM,"SYSTEM\CurrentControlSet\Services\SENS","Start",0x00010001,0x00000002
+HKLM,"SYSTEM\CurrentControlSet\Services\SENS","Type",0x00010001,0x00000020
+HKLM,"SYSTEM\CurrentControlSet\Services\SENS\Parameters","ServiceDll",0x00020000,"%SystemRoot%\system32\sens.dll"
+HKLM,"SYSTEM\CurrentControlSet\Services\SENS\Parameters","ServiceMain",0x00000000,"ServiceMain"
+HKLM,"SYSTEM\CurrentControlSet\Services\SENS\Parameters","ServiceDllUnloadOnStop",0x00010001,0x00000001
 HKLM,"SYSTEM\CurrentControlSet\Services\Seclogon\Parameters","ServiceDll",0x00020000,"%SystemRoot%\system32\seclogon.dll"
 HKLM,"SYSTEM\CurrentControlSet\Services\Seclogon\Parameters","ServiceMain",0x00000000,"SvcEntry_Seclogon"
 
@@ -2811,6 +2845,12 @@ SCHEDULE_SERVICE="Scheduler service"
 SCHEDULE_SERVICE_DESCRIPTION="Allows starting of programs at specific times."
 W32TIME_SERVICE="Time Service"
 W32TIME_SERVICE_DESCRIPTION="Maintains date and time synchronization on all clients and servers on the network."
+
+EVENTSYSTEM_SERVICE="COM+ Event System"
+EVENTSYSTEM_SERVICE_DESCRIPTION="Supports System Event Notification Service (SENS), which provides automatic distribution of events to subscribing Component Object Model (COM) components. If the service is stopped, SENS will close and will not be able to provide logon and logoff notifications. If this service is disabled, any services that explicitly depend on it will fail to start."
+
+SENS_SERVICE="System Event Notification Service"
+SENS_SERVICE_DESCRIPTION="Monitors system events and notifies subscribers to COM+ Event System of these events."
 
 APPINFO_SERVICE="Application Information"
 APPINFO_SERVICE_DESCRIPTION="Starts programs with the full administrative token of the signed-in user after consent."

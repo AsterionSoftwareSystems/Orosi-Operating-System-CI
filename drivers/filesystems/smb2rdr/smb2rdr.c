@@ -509,6 +509,8 @@ static NTSTATUS NTAPI Smb2CreateVNetRoot(IN OUT PMRX_CREATENETROOT_CONTEXT Conte
     PSMB2RDR_TREE_CONNECT_REQ req = NULL;
     PUCHAR cursor;
     ULONG serverBytes, shareBytes, total = 0, replyLen = 0;
+    PWCHAR shareBuffer;
+    UNICODE_STRING prefix;
     NTSTATUS status;
     SECURITY_CLIENT_CONTEXT client;
     BOOLEAN haveClient = FALSE;
@@ -519,9 +521,18 @@ static NTSTATUS NTAPI Smb2CreateVNetRoot(IN OUT PMRX_CREATENETROOT_CONTEXT Conte
         status = STATUS_NOT_SUPPORTED;
         goto done;
     }
-    /* "\server" + "\share" -> "server\share" */
+    /* "\server" + "\share" -> "server\share". RDBSS names the net root "\server\share", with the
+     * srv call name in front: the share is what follows it. */
     serverBytes = srvcall->pSrvCallName->Length - sizeof(WCHAR);
+    shareBuffer = netroot->pNetRootName->Buffer;
     shareBytes = netroot->pNetRootName->Length;
+    prefix.Length = prefix.MaximumLength = srvcall->pSrvCallName->Length;
+    prefix.Buffer = shareBuffer;
+    if (shareBytes > srvcall->pSrvCallName->Length && RtlEqualUnicodeString(srvcall->pSrvCallName, &prefix, TRUE))
+    {
+        shareBuffer += srvcall->pSrvCallName->Length / sizeof(WCHAR);
+        shareBytes -= srvcall->pSrvCallName->Length;
+    }
     if (srvcall->pSrvCallName->Length < 2 * sizeof(WCHAR) || shareBytes < 2 * sizeof(WCHAR) ||
         serverBytes + shareBytes > 2 * SMB2RDR_MAX_SERVER_NAME * sizeof(WCHAR))
     {
@@ -568,7 +579,7 @@ static NTSTATUS NTAPI Smb2CreateVNetRoot(IN OUT PMRX_CREATENETROOT_CONTEXT Conte
     cursor = (PUCHAR)(req + 1);
     RtlCopyMemory(cursor, srvcall->pSrvCallName->Buffer + 1, serverBytes);
     cursor += serverBytes;
-    RtlCopyMemory(cursor, netroot->pNetRootName->Buffer, shareBytes);
+    RtlCopyMemory(cursor, shareBuffer, shareBytes);
     cursor += shareBytes;
     if (creds.UserLength)
         RtlCopyMemory(cursor, creds.User, creds.UserLength);
@@ -623,9 +634,9 @@ static NTSTATUS NTAPI Smb2Create(IN OUT PRX_CONTEXT RxContext)
 {
     PNT_CREATE_PARAMETERS params = &RxContext->Create.NtCreateParameters;
     PMRX_SRV_OPEN srvOpen = RxContext->pRelevantSrvOpen;
-    PSMB2RDR_VNETROOT_EXT vroot = Smb2GetVNetRootExt(srvOpen->pVNetRoot);
+    PSMB2RDR_VNETROOT_EXT vroot;
     PMRX_FCB fcb = RxContext->pFcb;
-    PUNICODE_STRING name = srvOpen->pAlreadyPrefixedName;
+    PUNICODE_STRING name;
     PSMB2RDR_OPEN_REQ req;
     SMB2RDR_OPEN_REPLY reply;
     PSMB2RDR_FOBX_EXT fobx;
@@ -633,10 +644,18 @@ static NTSTATUS NTAPI Smb2Create(IN OUT PRX_CONTEXT RxContext)
     PWCHAR path;
     NTSTATUS status;
 
+    if (!srvOpen || !fcb)
+        return STATUS_INVALID_PARAMETER;
+    vroot = Smb2GetVNetRootExt(srvOpen->pVNetRoot);
     if (!vroot || !vroot->TreeHandle)
         return STATUS_CONNECTION_DISCONNECTED;
     if (params->CreateOptions & FILE_OPEN_BY_FILE_ID)
         return STATUS_NOT_SUPPORTED;
+    name = srvOpen->pAlreadyPrefixedName;
+    if (!name)
+        name = &((PFCB)fcb)->PrivateAlreadyPrefixedName;
+    if (!name->Buffer && name->Length)
+        return STATUS_INVALID_PARAMETER;
 
     /* The name is relative to the net root with a leading backslash; SMB2 wants none ("" is the root). */
     path = name->Buffer;

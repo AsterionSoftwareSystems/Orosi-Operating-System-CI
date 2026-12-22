@@ -26,6 +26,8 @@
 #include <msi.h>
 #include <winsvc.h>
 #include <objbase.h>
+#include <aclapi.h>
+#include <sddl.h>
 
 #include "wine/debug.h"
 #include "msiexec_internal.h"
@@ -662,6 +664,196 @@ static WCHAR *get_path_with_extension(const WCHAR *package_name)
     return path;
 }
 
+#ifdef __REACTOS__
+static WCHAR *remove_quotes( const WCHAR *filename );
+
+static const WCHAR *raw_arguments(void)
+{
+    const WCHAR *p = GetCommandLineW();
+
+    while (*p == ' ' || *p == '\t')
+        p++;
+    if (*p == '"')
+    {
+        p = wcschr(p + 1, '"');
+        if (!p)
+            return L"";
+        p++;
+    }
+    else
+    {
+        while (*p && *p != ' ' && *p != '\t')
+            p++;
+    }
+    while (*p == ' ' || *p == '\t')
+        p++;
+    return p;
+}
+
+/* The run goes ahead only when our own split names the package AppInfo read from the same raw text */
+static BOOL lua_execute_form_ok(int argc, WCHAR **argv)
+{
+    static const WCHAR prefix[] = L"/LuaExecute /i \"";
+    const WCHAR *raw = raw_arguments(), *end;
+    size_t len;
+    int i;
+
+    if (wcsncmp(raw, prefix, ARRAY_SIZE(prefix) - 1))
+        return FALSE;
+    raw += ARRAY_SIZE(prefix) - 1;
+    end = wcschr(raw, '"');
+    if (!end || end == raw || (end[1] != ' ' && end[1] != 0))
+        return FALSE;
+    if (argc < 5 || !msi_option_equal(argv[1], "LuaExecute") || !msi_option_equal(argv[2], "i") ||
+        !msi_option_equal(argv[4], "qn"))
+        return FALSE;
+    len = wcslen(argv[3]);
+    if (len != (size_t)(end - raw) + 2 || argv[3][0] != '"' || argv[3][len - 1] != '"' ||
+        wcsncmp(argv[3] + 1, raw, end - raw))
+        return FALSE;
+    for (i = 5; i < argc; i++)
+    {
+        if (argv[i][0] == '/' || argv[i][0] == '-' || argv[i][0] == '@' || !wcschr(argv[i], '='))
+            return FALSE;
+    }
+    return TRUE;
+}
+
+static BOOL file_directly_in(HANDLE file, const WCHAR *dir)
+{
+    WCHAR dir_final[MAX_PATH], file_final[MAX_PATH];
+    HANDLE handle;
+    DWORD len, flen;
+
+    handle = CreateFileW(dir, FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL,
+                         OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, NULL);
+    if (handle == INVALID_HANDLE_VALUE)
+        return FALSE;
+    len = GetFinalPathNameByHandleW(handle, dir_final, ARRAY_SIZE(dir_final), FILE_NAME_NORMALIZED | VOLUME_NAME_DOS);
+    CloseHandle(handle);
+    if (!len || len >= ARRAY_SIZE(dir_final))
+        return FALSE;
+    if (dir_final[len - 1] == '\\')
+        dir_final[--len] = 0;
+    flen = GetFinalPathNameByHandleW(file, file_final, ARRAY_SIZE(file_final), FILE_NAME_NORMALIZED | VOLUME_NAME_DOS);
+    return flen && flen < ARRAY_SIZE(file_final) && flen > len + 1 && !_wcsnicmp(file_final, dir_final, len) &&
+           file_final[len] == '\\' && !wcschr(file_final + len + 1, '\\');
+}
+
+/* A standard user's hand-off runs as the administrator whose credentials were given, so the file's owner names the client */
+static BOOL file_in_owner_temp(HANDLE file)
+{
+    static const WCHAR list[] = L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\ProfileList\\";
+    WCHAR key[256], profile[MAX_PATH], temp[MAX_PATH], *sid_text = NULL;
+    PSECURITY_DESCRIPTOR sd = NULL;
+    DWORD size = sizeof(profile);
+    PSID owner = NULL;
+    BOOL ok = FALSE;
+
+    if (GetSecurityInfo(file, SE_FILE_OBJECT, OWNER_SECURITY_INFORMATION, &owner, NULL, NULL, NULL, &sd) ||
+        !owner || !ConvertSidToStringSidW(owner, &sid_text))
+        goto done;
+    if (lstrlenW(list) + lstrlenW(sid_text) >= ARRAY_SIZE(key))
+        goto done;
+    lstrcpyW(key, list);
+    lstrcatW(key, sid_text);
+    if (RegGetValueW(HKEY_LOCAL_MACHINE, key, L"ProfileImagePath", RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ | RRF_NOEXPAND, NULL,
+                     profile, &size))
+        goto done;
+    size = ExpandEnvironmentStringsW(profile, temp, ARRAY_SIZE(temp));
+    if (!size || size + 20 > ARRAY_SIZE(temp))
+        goto done;
+    lstrcatW(temp, L"\\AppData\\Local\\Temp");
+    ok = file_directly_in(file, temp);
+done:
+    if (sid_text)
+        LocalFree(sid_text);
+    if (sd)
+        LocalFree(sd);
+    return ok;
+}
+
+/* msi.dll writes the state file directly in the client's own temporary directory; judged by the opened handle */
+static BOOL lua_state_in_temp(HANDLE file)
+{
+    WCHAR dir[MAX_PATH];
+
+    if (GetTempPathW(ARRAY_SIZE(dir), dir) && file_directly_in(file, dir))
+        return TRUE;
+    return file_in_owner_temp(file);
+}
+
+static WCHAR *lua_execute_state(int argc, WCHAR **argv)
+{
+    static const WCHAR name[] = L"MSILUAFILE=";
+    WCHAR *path = NULL, *text = NULL;
+    LARGE_INTEGER size;
+    HANDLE handle;
+    DWORD read;
+    int i;
+
+    for (i = 5; i < argc; i++)
+    {
+        if (!wcsncmp(argv[i], name, ARRAY_SIZE(name) - 1))
+            path = remove_quotes(argv[i] + ARRAY_SIZE(name) - 1);
+    }
+    if (!path)
+        return NULL;
+    handle = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
+    free(path);
+    if (handle == INVALID_HANDLE_VALUE)
+        return NULL;
+    if (!lua_state_in_temp(handle))
+    {
+        CloseHandle(handle);
+        return NULL;
+    }
+    if (GetFileSizeEx(handle, &size) && size.QuadPart < 16 * 1024 * 1024 && !(size.QuadPart % sizeof(WCHAR)) &&
+        (text = malloc(size.QuadPart + sizeof(WCHAR))))
+    {
+        if (ReadFile(handle, text, (DWORD)size.QuadPart, &read, NULL) && read == size.QuadPart)
+            text[read / sizeof(WCHAR)] = 0;
+        else
+        {
+            free(text);
+            text = NULL;
+        }
+    }
+    CloseHandle(handle);
+    return text;
+}
+
+static BOOL lua_execute_elevated(void)
+{
+    TOKEN_ELEVATION_TYPE type = TokenElevationTypeDefault;
+    HANDLE token;
+    DWORD size;
+
+    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token))
+        return FALSE;
+    if (!GetTokenInformation(token, TokenElevationType, &type, sizeof(type), &size))
+        type = TokenElevationTypeDefault;
+    CloseHandle(token);
+    if (type == TokenElevationTypeFull)
+        return TRUE;
+    if (type == TokenElevationTypeLimited)
+        return FALSE;
+    {
+        SID_IDENTIFIER_AUTHORITY nt = { SECURITY_NT_AUTHORITY };
+        PSID admins;
+        BOOL member = FALSE;
+
+        if (!AllocateAndInitializeSid(&nt, 2, SECURITY_BUILTIN_DOMAIN_RID, DOMAIN_ALIAS_RID_ADMINS,
+                                      0, 0, 0, 0, 0, 0, &admins))
+            return FALSE;
+        if (!CheckTokenMembership(NULL, admins, &member))
+            member = FALSE;
+        FreeSid(admins);
+        return member;
+    }
+}
+#endif
+
 static WCHAR *remove_quotes( const WCHAR *filename )
 {
     const WCHAR *ptr = filename;
@@ -699,6 +891,9 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
 	struct string_list *property_list = NULL;
 
 	DWORD RepairMode = 0;
+#ifdef __REACTOS__
+	BOOL LuaExecute = FALSE;
+#endif
 
 	DWORD_PTR AdvertiseMode = 0;
 	struct string_list *transform_list = NULL;
@@ -738,7 +933,24 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
 	if (argc == 3 && msi_option_equal(argvW[1], "Embedding"))
         return custom_action_server(argvW[2]);
 
+#ifdef __REACTOS__
+	/* Decided before any option is read, so no spelling of the marker reaches the ordinary options */
+	for(i = 1; i < argc && !LuaExecute; i++)
+		LuaExecute = msi_option_equal(argvW[i], "LuaExecute");
+	if (!_wcsnicmp(raw_arguments(), L"/LuaExecute", 11) || !_wcsnicmp(raw_arguments(), L"-LuaExecute", 11))
+		LuaExecute = TRUE;
+	if (LuaExecute)
+	{
+		if (!lua_execute_form_ok(argc, argvW))
+			return ERROR_INVALID_COMMAND_LINE;
+		/* a run that is still not elevated must not hand off again */
+		if (!lua_execute_elevated())
+			return ERROR_INSTALL_FAILURE;
+	}
+	for(i = LuaExecute ? 2 : 1; i < argc; i++)
+#else
 	for(i = 1; i < argc; i++)
+#endif
 	{
 		WINE_TRACE("argvW[%d] = %s\n", i, wine_dbgstr_w(argvW[i]));
 
@@ -1135,6 +1347,23 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
 	MsiSetInternalUI(InstallUILevel, NULL);
 
 	Properties = build_properties( property_list );
+#ifdef __REACTOS__
+	if (LuaExecute)
+	{
+		WCHAR *state = lua_execute_state(argc, argvW), *joined;
+
+		if (!state)
+			return ERROR_INVALID_COMMAND_LINE;
+		size_t chars = (Properties ? lstrlenW(Properties) : 0) + lstrlenW(state) + 2;
+
+		joined = malloc(chars * sizeof(WCHAR));
+		if (!joined)
+			return ERROR_INSTALL_FAILURE;
+		swprintf(joined, chars, L"%s %s", Properties ? Properties : L"", state);
+		free(state);
+		Properties = joined;
+	}
+#endif
 
 	if(FunctionInstallAdmin && FunctionPatch)
 		FunctionInstall = FALSE;

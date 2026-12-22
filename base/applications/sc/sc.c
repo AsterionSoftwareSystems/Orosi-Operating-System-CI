@@ -9,8 +9,6 @@
 
 #include "sc.h"
 
-SC_HANDLE hSCManager;
-
 /* First Win32 error reported during the command, returned as the process exit
  * code so sc matches Win11 (0 on success, e.g. 1053/1060 on failure). */
 DWORD g_ScLastError = ERROR_SUCCESS;
@@ -39,7 +37,12 @@ ReportLastError(VOID)
 
         if (RetVal != 0)
         {
-            _tprintf(_T("%s"), (LPTSTR)lpMsgBuf);
+            LPTSTR Text = (LPTSTR)lpMsgBuf;
+
+            /* The message ends in CR LF, which the text-mode CRT would turn into CR CR LF. */
+            while (RetVal > 0 && (Text[RetVal - 1] == _T('\r') || Text[RetVal - 1] == _T('\n')))
+                Text[--RetVal] = 0;
+            _tprintf(_T("%s\n\n"), Text);
             LocalFree(lpMsgBuf);
         }
     }
@@ -164,7 +167,7 @@ ScControl(LPCTSTR Server,       // remote machine name
     }
     else if (!lstrcmpi(Command, _T("control")))
     {
-        INT ControlCode = 0;
+        DWORD ControlCode = 0;
 
         if (ArgCount > 1)
         {
@@ -183,9 +186,8 @@ ScControl(LPCTSTR Server,       // remote machine name
                 ControlCode = SERVICE_CONTROL_NETBINDDISABLE;
             else
             {
-                ControlCode = _ttoi(ServiceArgs[0]);
-                if ((ControlCode < 128) || (ControlCode > 255))
-                    ControlCode = 0;
+                /* Win11 passes any number to ControlService and reports its error (87 outside 128-255) */
+                ControlCode = ParseNumber(ServiceArgs[0]);
             }
 
             ServiceArgs++;
@@ -305,6 +307,28 @@ ScControl(LPCTSTR Server,       // remote machine name
     else if (!lstrcmpi(Command, _T("failureflag")))
     {
         SetFailureFlag(ServiceArgs, ArgCount);
+    }
+    else if (!lstrcmpi(Command, _T("sidtype")))
+    {
+        SetSidType(ServiceArgs, ArgCount);
+    }
+    else if (!lstrcmpi(Command, _T("qsidtype")))
+    {
+        if (ArgCount > 0)
+            QuerySidType(*ServiceArgs);
+        else
+            QuerySidTypeUsage();
+    }
+    else if (!lstrcmpi(Command, _T("privs")))
+    {
+        SetPrivs(ServiceArgs, ArgCount);
+    }
+    else if (!lstrcmpi(Command, _T("qprivs")))
+    {
+        if (ArgCount > 0)
+            QueryPrivs(*ServiceArgs);
+        else
+            QueryPrivsUsage();
     }
     else if (!lstrcmpi(Command, _T("triggerinfo")))
     {

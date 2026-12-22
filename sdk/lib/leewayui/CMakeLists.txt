@@ -33,3 +33,10 @@ endif()
 
 # leewayui_static calls uxtheme (IsThemeActive, SetWindowTheme). A static library cannot carry
 # import libraries, so every consumer module must list `uxtheme` in its add_importlibs().
+
+foreach(_icon_dir common viewer)
+    file(GLOB _icon_files ${CMAKE_CURRENT_SOURCE_DIR}/icons/${_icon_dir}/*.ico)
+    foreach(_icon ${_icon_files})
+        add_cd_file(FILE ${_icon} DESTINATION reactos/system32/icons/${_icon_dir} FOR all)
+    endforeach()
+endforeach()

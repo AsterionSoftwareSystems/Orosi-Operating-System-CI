@@ -16,7 +16,7 @@
 
 #include "resource.h"
 
-VOID PrintError(DWORD dwError)
+static VOID PrintError(DWORD dwError)
 {
     if (dwError == ERROR_SUCCESS)
         return;
@@ -46,6 +46,8 @@ int wmain(int argc, wchar_t** argv)
     HGLOBAL hTemp;
     LPBYTE lpBuffer;
     SIZE_T dwSize = 0;
+    DWORD dwError;
+    UINT uFormat;
 
     /* Initialize the Console Standard Streams */
     hInput = GetStdHandle(STD_INPUT_HANDLE);
@@ -107,24 +109,32 @@ int wmain(int argc, wchar_t** argv)
 
     /* Empty it, copy our data, then close it */
 
-    EmptyClipboard();
-
-    if (IsDataUnicode(hBuffer))
+    if (!EmptyClipboard())
     {
-        SetClipboardData(CF_UNICODETEXT, hBuffer);
+        dwError = GetLastError();
+        CloseClipboard();
+        goto FailureWithError;
     }
-    else
+
+    // TODO: Convert text from current console page to standard ANSI.
+    // Alternatively one can use CF_OEMTEXT as done here.
+    uFormat = IsDataUnicode(hBuffer) ? CF_UNICODETEXT : CF_OEMTEXT;
+
+    /* The clipboard owns hBuffer only if this succeeds */
+    if (!SetClipboardData(uFormat, hBuffer))
     {
-        // TODO: Convert text from current console page to standard ANSI.
-        // Alternatively one can use CF_OEMTEXT as done here.
-        SetClipboardData(CF_OEMTEXT, hBuffer);
+        dwError = GetLastError();
+        CloseClipboard();
+        goto FailureWithError;
     }
 
     CloseClipboard();
     return 0;
 
 Failure:
+    dwError = GetLastError();
+FailureWithError:
     if (hBuffer) GlobalFree(hBuffer);
-    PrintError(GetLastError());
+    PrintError(dwError);
     return -1;
 }

@@ -171,7 +171,7 @@ END
 IDD_YESTOALL_MSGBOX DIALOGEX 200, 100, 280, 90
 STYLE DS_SHELLFONT | DS_MODALFRAME | WS_POPUP | WS_VISIBLE | WS_CAPTION | WS_SYSMENU
 CAPTION "Mensaje"
-FONT 8, "MS Shell Dlg"
+FONT 9, "Segoe UI", 400, 0, 0x0
 BEGIN
     DEFPUSHBUTTON "&Sí", IDYES, 34, 69, 53, 14, WS_GROUP | WS_TABSTOP
     PUSHBUTTON "Sí &a todo", IDC_YESTOALL, 92, 69, 65, 14
@@ -738,17 +738,37 @@ BEGIN
     PUSHBUTTON "Cancelar", IDCANCEL, 185, 120, 60, 15
 END
 
-IDD_SHUTDOWN DIALOGEX 0, 0, 300, 140
+IDD_CHOOSE_DETAILS DIALOGEX 0, 0, 336, 358
+STYLE DS_SHELLFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Elegir detalles"
+FONT 8, "MS Shell Dlg"
+BEGIN
+    LTEXT "Seleccione los detalles que desea mostrar para los elementos en esta carpeta.", -1, 7, 7, 322, 18
+    LTEXT "&Detalles:", -1, 7, 30, 100, 10
+    CONTROL "", IDC_CHOOSEDETAILS_LIST, "SysListView32", LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | LVS_NOCOLUMNHEADER | WS_BORDER | WS_TABSTOP, 7, 42, 242, 264
+    PUSHBUTTON "&Subir", IDC_CHOOSEDETAILS_MOVEUP, 257, 42, 72, 14
+    PUSHBUTTON "&Bajar", IDC_CHOOSEDETAILS_MOVEDOWN, 257, 60, 72, 14
+    PUSHBUTTON "&Mostrar", IDC_CHOOSEDETAILS_SHOW, 257, 82, 72, 14
+    PUSHBUTTON "&Ocultar", IDC_CHOOSEDETAILS_HIDE, 257, 100, 72, 14
+    LTEXT "&Ancho de la columna seleccionada (en píxeles):", IDC_CHOOSEDETAILS_WIDTH_LABEL, 7, 316, 210, 10
+    EDITTEXT IDC_CHOOSEDETAILS_WIDTH, 225, 313, 48, 14, ES_NUMBER | ES_RIGHT
+    DEFPUSHBUTTON "Aceptar", IDOK, 221, 337, 52, 14
+    PUSHBUTTON "Cancelar", IDCANCEL, 277, 337, 52, 14
+END
+
+IDD_SHUTDOWN DIALOGEX 0, 0, 320, 140
 STYLE DS_SHELLFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
 CAPTION "Apagar Orosi"
 FONT 8, "MS Shell Dlg"
 BEGIN
-    ICON IDI_SHELL_SHUTDOWN, -1, 12, 14, 20, 20
-    LTEXT "¿&Qué quieres que haga el equipo?", -1, 42, 14, 248, 10
-    COMBOBOX IDC_SHUTDOWN_ACTION, 42, 27, 248, 80, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
-    LTEXT "", IDC_SHUTDOWN_DESC, 42, 45, 248, 50
-    DEFPUSHBUTTON "Aceptar", IDOK, 182, 118, 50, 15
-    PUSHBUTTON "Cancelar", IDCANCEL, 236, 118, 50, 15
+    CONTROL "", IDC_SHUTDOWN_BANNER, "Static", SS_OWNERDRAW, 73, 8, 174, 28
+    ICON IDI_SHELL_MY_COMPUTER, -1, 12, 50, 20, 20
+    LTEXT "¿&Qué quieres que haga el equipo?", -1, 48, 48, 262, 10
+    COMBOBOX IDC_SHUTDOWN_ACTION, 48, 60, 262, 80, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    LTEXT "", IDC_SHUTDOWN_DESC, 48, 80, 262, 32
+    DEFPUSHBUTTON "Aceptar", IDOK, 150, 118, 50, 15
+    PUSHBUTTON "Cancelar", IDCANCEL, 204, 118, 50, 15
+    PUSHBUTTON "A&yuda", IDHELP, 258, 118, 50, 15
 END
 
 STRINGTABLE
@@ -797,6 +817,7 @@ BEGIN
     /* context menus */
     IDS_GROUPBY "Agrupar &por"
     IDS_SORTBY "Ordenar &por"
+    IDS_CHOOSEDETAILS_MORE "Más..."
     IDS_GROUP_NONE "(Ninguno)"
     IDS_SORT_ASCENDING "&Ascendente"
     IDS_SORT_DESCENDING "&Descendente"
@@ -888,6 +909,8 @@ BEGIN
     IDS_SHUTDOWN_REBOOT_DESC "Cierra todas las aplicaciones, apaga el equipo y vuelve a encenderlo."
     IDS_SHUTDOWN_SLEEP_DESC "El equipo sigue encendido, pero consume poca energía. Las aplicaciones siguen abiertas, así que al reactivarlo vuelves al punto donde lo dejaste."
     IDS_SHUTDOWN_HIBERNATE_DESC "El equipo se apaga, pero las aplicaciones siguen abiertas. Al encenderlo, vuelves al punto donde lo dejaste."
+    IDS_SHUTDOWN_HELP_TITLE "Ayuda de Apagar Orosi"
+    IDS_SHUTDOWN_HELP_INTRO "Elige qué quieres que haga el equipo:"
 
     /* Format Dialog Strings */
     IDS_FORMAT_TITLE "Formatear Disco Local"
@@ -1209,4 +1232,41 @@ STRINGTABLE
 BEGIN
     51601 "Anclar a Acceso rápido"
     51602 "Desanclar de Acceso rápido"
+END
+
+STRINGTABLE
+BEGIN
+    IDS_FILE_RIGHT_FULL       "Control total"
+    IDS_FILE_RIGHT_MODIFY     "Modificar"
+    IDS_FILE_RIGHT_READEXEC   "Lectura y ejecución"
+    IDS_FILE_RIGHT_LISTFOLDER "Mostrar el contenido de la carpeta"
+    IDS_FILE_RIGHT_READ       "Lectura"
+    IDS_FILE_RIGHT_WRITE      "Escritura"
+    IDS_FILE_RIGHT_TRAVERSE   "Atravesar carpeta o ejecutar archivo"
+    IDS_FILE_RIGHT_LISTDIR    "Mostrar carpeta o leer datos"
+    IDS_FILE_RIGHT_READATTR   "Leer atributos"
+    IDS_FILE_RIGHT_READEA     "Leer atributos extendidos"
+    IDS_FILE_RIGHT_ADDFILE    "Crear archivos o escribir datos"
+    IDS_FILE_RIGHT_ADDSUBDIR  "Crear carpetas o anexar datos"
+    IDS_FILE_RIGHT_WRITEATTR  "Escribir atributos"
+    IDS_FILE_RIGHT_WRITEEA    "Escribir atributos extendidos"
+    IDS_FILE_RIGHT_DELCHILD   "Eliminar subcarpetas y archivos"
+    IDS_FILE_RIGHT_DELETE     "Eliminar"
+    IDS_FILE_RIGHT_READCTL    "Permisos de lectura"
+    IDS_FILE_RIGHT_WRITEDAC   "Cambiar permisos"
+    IDS_FILE_RIGHT_WRITEOWNER "Tomar posesión"
+    IDS_FILE_SECURITY_OBJECT  "Permisos de archivo"
+END
+
+IDD_SECURITY_APPLY_ERROR DIALOGEX 0, 0, 260, 92
+STYLE DS_SHELLFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Error al aplicar la seguridad"
+FONT 8, "MS Shell Dlg", 0, 0, 0x0
+BEGIN
+    ICON "", IDC_SECERR_ICON, 10, 10, 20, 20
+    LTEXT "Se produjo un error al aplicar la información de seguridad a:", -1, 40, 10, 210, 8
+    LTEXT "", IDC_SECERR_PATH, 40, 24, 210, 8, SS_NOPREFIX | SS_PATHELLIPSIS
+    LTEXT "", IDC_SECERR_REASON, 40, 38, 210, 24, SS_NOPREFIX
+    DEFPUSHBUTTON "&Continuar", IDOK, 146, 70, 50, 14
+    PUSHBUTTON "Cancelar", IDCANCEL, 200, 70, 50, 14
 END

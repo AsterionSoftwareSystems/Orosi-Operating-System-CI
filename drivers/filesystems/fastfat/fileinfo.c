@@ -99,6 +99,13 @@ FatQueryNetworkInfo (
     IN OUT PLONG Length
     );
 
+VOID
+FatQueryAttributeTagInfo (
+    IN PFCB Fcb,
+    IN OUT PFILE_ATTRIBUTE_TAG_INFORMATION Buffer,
+    IN OUT PLONG Length
+    );
+
 _Requires_lock_held_(_Global_critical_region_)
 NTSTATUS
 FatSetBasicInfo (
@@ -181,6 +188,7 @@ FatRenameEAs (
 #pragma alloc_text(PAGE, FatQueryInternalInfo)
 #pragma alloc_text(PAGE, FatQueryNameInfo)
 #pragma alloc_text(PAGE, FatQueryNetworkInfo)
+#pragma alloc_text(PAGE, FatQueryAttributeTagInfo)
 #pragma alloc_text(PAGE, FatQueryShortNameInfo)
 #pragma alloc_text(PAGE, FatQueryPositionInfo)
 #pragma alloc_text(PAGE, FatQueryStandardInfo)
@@ -596,6 +604,11 @@ Return Value:
             case FileNetworkOpenInformation:
 
                 FatQueryNetworkInfo( IrpContext, Fcb, FileObject, Buffer, &Length );
+                break;
+
+            case FileAttributeTagInformation:
+
+                FatQueryAttributeTagInfo( Fcb, Buffer, &Length );
                 break;
 
             default:
@@ -1922,6 +1935,57 @@ Return Value:
     DebugTrace(-1, Dbg, "FatQueryNetworkInfo -> VOID\n", 0);
 
     return;
+}
+
+VOID
+FatQueryAttributeTagInfo (
+    IN PFCB Fcb,
+    IN OUT PFILE_ATTRIBUTE_TAG_INFORMATION Buffer,
+    IN OUT PLONG Length
+    )
+
+/*++
+
+Routine Description:
+
+    This routine performs the query attribute tag information function for fat.
+    FAT has no reparse points, so the tag is always zero; the attributes are
+    the ones FileBasicInformation reports.
+
+Arguments:
+
+    Fcb - Supplies the Fcb being queried, it has been verified
+
+    Buffer - Supplies a pointer to the buffer where the information is to
+        be returned
+
+    Length - Supplies the length of the buffer in bytes, and receives the
+        remaining bytes free in the buffer upon return.
+
+Return Value:
+
+    None
+
+--*/
+
+{
+    PAGED_CODE();
+
+    Buffer->FileAttributes = Fcb->DirentFatFlags;
+
+    if (FlagOn( Fcb->FcbState, FCB_STATE_TEMPORARY )) {
+
+        SetFlag( Buffer->FileAttributes, FILE_ATTRIBUTE_TEMPORARY );
+    }
+
+    if (Buffer->FileAttributes == 0) {
+
+        Buffer->FileAttributes = FILE_ATTRIBUTE_NORMAL;
+    }
+
+    Buffer->ReparseTag = 0;
+
+    *Length -= sizeof( FILE_ATTRIBUTE_TAG_INFORMATION );
 }
 
 

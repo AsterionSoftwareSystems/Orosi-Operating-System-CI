@@ -9,6 +9,7 @@
 #define IDS_HELP_EPL                106
 #define IDS_HELP_CL                 107
 #define IDS_HELP_NOT_SUPPORTED      108
+#define IDS_HELP_AL                 109
 
 #define IDS_ERR_NO_COMMAND          120
 #define IDS_ERR_BAD_COMMAND         121
@@ -31,6 +32,8 @@
 #define IDS_ERR_UNKNOWN             138
 #define IDS_ERR_OPTION_NOT_BOOL     139
 #define IDS_ERR_OPTION_NO_VALUE     140
+#define IDS_ERR_INVALID_ISOLATION   141
+#define IDS_ERR_ARCHIVE_LOG         142
 
 #define IDS_EVT_INVALID_CHANNEL_PATH 150
 #define IDS_EVT_INVALID_QUERY       151

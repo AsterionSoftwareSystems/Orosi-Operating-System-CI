@@ -2579,7 +2579,7 @@ HKLM,"SYSTEM\CurrentControlSet\Services\EventSystem","Description",0x00000000,%E
 HKLM,"SYSTEM\CurrentControlSet\Services\EventSystem","DisplayName",0x00000000,%EVENTSYSTEM_SERVICE%
 HKLM,"SYSTEM\CurrentControlSet\Services\EventSystem","ErrorControl",0x00010001,0x00000001
 HKLM,"SYSTEM\CurrentControlSet\Services\EventSystem","DependOnService",0x00010000,"RPCSS"
-HKLM,"SYSTEM\CurrentControlSet\Services\EventSystem","ImagePath",0x00020000,"%SystemRoot%\system32\svchost.exe -k LocalService -p"
+HKLM,"SYSTEM\CurrentControlSet\Services\EventSystem","ImagePath",0x00020000,"%SystemRoot%\system32\svchost.exe -k LocalService"
 HKLM,"SYSTEM\CurrentControlSet\Services\EventSystem","ObjectName",0x00000000,"NT AUTHORITY\LocalService"
 HKLM,"SYSTEM\CurrentControlSet\Services\EventSystem","Start",0x00010001,0x00000002
 HKLM,"SYSTEM\CurrentControlSet\Services\EventSystem","Type",0x00010001,0x00000020
@@ -2591,7 +2591,7 @@ HKLM,"SYSTEM\CurrentControlSet\Services\SENS","DisplayName",0x00000000,%SENS_SER
 HKLM,"SYSTEM\CurrentControlSet\Services\SENS","ErrorControl",0x00010001,0x00000001
 HKLM,"SYSTEM\CurrentControlSet\Services\SENS","DependOnService",0x00010000,"EventSystem"
 HKLM,"SYSTEM\CurrentControlSet\Services\SENS","Group",0x00000000,"ProfSvc_Group"
-HKLM,"SYSTEM\CurrentControlSet\Services\SENS","ImagePath",0x00020000,"%SystemRoot%\system32\svchost.exe -k netsvcs -p"
+HKLM,"SYSTEM\CurrentControlSet\Services\SENS","ImagePath",0x00020000,"%SystemRoot%\system32\svchost.exe -k netsvcs"
 HKLM,"SYSTEM\CurrentControlSet\Services\SENS","ObjectName",0x00000000,"LocalSystem"
 HKLM,"SYSTEM\CurrentControlSet\Services\SENS","Start",0x00010001,0x00000002
 HKLM,"SYSTEM\CurrentControlSet\Services\SENS","Type",0x00010001,0x00000020

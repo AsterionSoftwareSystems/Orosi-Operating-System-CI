@@ -176,7 +176,7 @@ static void append_feature_list(struct command *cmd, MSIPACKAGE *package, const 
         BOOL installed = feature->Installed == INSTALLSTATE_LOCAL || feature->Installed == INSTALLSTATE_SOURCE ||
                          feature->Installed == INSTALLSTATE_ADVERTISED;
 
-        if (feature->Action != state || (state == INSTALLSTATE_ABSENT && !installed))
+        if (feature->ActionRequest != state || (state == INSTALLSTATE_ABSENT && !installed))
             continue;
         if (wcschr(feature->Feature, '"') || wcschr(feature->Feature, ','))
             continue;

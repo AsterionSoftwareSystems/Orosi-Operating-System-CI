@@ -60,7 +60,6 @@ START_TEST(lengths)
     CheckWide(L"%jd", L"-9223372036854775808", (intmax_t)LLONG_MIN);
     CheckWide(L"%td", L"-5", (ptrdiff_t)-5);
 
-    // %n stores through the width the modifier names: the neighbours of the target stay intact.
 #ifdef _ACRTIMP
     _set_printf_count_output(1); // the UCRT keeps %n off until the module turns it on
 #endif

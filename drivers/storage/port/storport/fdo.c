@@ -1449,7 +1449,6 @@ PortFdoRestartRequestsDpc(
 
                 if ((Unit != NULL) && (Unit->BusyUntil > Now) && ((RetryAt == 0) || (Unit->BusyUntil < RetryAt)))
                     RetryAt = Unit->BusyUntil;
-                /* A pause ends by Resume or by its time-out: look again when it runs out */
                 if ((Unit != NULL) && (Unit->PausedUntil > Now) && ((RetryAt == 0) || (Unit->PausedUntil < RetryAt)))
                     RetryAt = Unit->PausedUntil;
                 if ((DeviceExtension->PausedUntil > Now) && ((RetryAt == 0) || (DeviceExtension->PausedUntil < RetryAt)))
@@ -1782,7 +1781,6 @@ PortFdoBusyRetryDpc(
 }
 
 
-/* StorPortPause/PauseDevice (TimeOut seconds) and Resume/ResumeDevice (TimeOut 0): the adapter or one unit gets no new request until then */
 BOOLEAN
 PortFdoSetPause(
     _In_ PFDO_DEVICE_EXTENSION DeviceExtension,
@@ -1835,7 +1833,6 @@ PortFdoSetPause(
     }
     else if (Until != 0)
     {
-        /* Requests held meanwhile are started when the pause runs out, even without a Resume */
         DueTime.QuadPart = -(LONGLONG)TimeOut * 10000000LL;
         KeSetTimer(&DeviceExtension->PauseTimer, DueTime, &DeviceExtension->PauseDpc);
     }

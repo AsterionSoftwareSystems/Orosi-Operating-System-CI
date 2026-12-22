@@ -79,7 +79,7 @@ typedef struct _DRIVER_OBJECT_EXTENSION
 
     LIST_ENTRY InitDataListHead;
     ULONG BusType;
-    UNICODE_STRING RegistryPath; /* the miniport's service key, for StorPortRegistryRead/Write */
+    UNICODE_STRING RegistryPath;
 } DRIVER_OBJECT_EXTENSION, *PDRIVER_OBJECT_EXTENSION;
 
 typedef struct _MINIPORT_DEVICE_EXTENSION
@@ -152,8 +152,8 @@ typedef struct _FDO_DEVICE_EXTENSION
     PVOID SrbExtensionPool;
     ULONG PortNumber;
     ULONG RaidPortNumber;
-    ULONG AdapterIndex; /* this adapter's number among the miniport's adapters: registry Parameters\Device<N> */
-    ULONGLONG PausedUntil; /* StorPortPause: interrupt time until which no request is started, 0 when not paused */
+    ULONG AdapterIndex;
+    ULONGLONG PausedUntil;
     BOOLEAN ScsiPortLinked;
     ULONG BusNumber;
     ULONG SlotNumber;
@@ -260,7 +260,7 @@ typedef struct _FDO_DEVICE_EXTENSION
     volatile LONG64 StartSequence;
     KTIMER BusyRetryTimer;
     KDPC BusyRetryDpc;
-    KTIMER PauseTimer; /* ends a pause that got no Resume; its DPC runs the busy retry */
+    KTIMER PauseTimer;
     KDPC PauseDpc;
     SLIST_HEADER CompleteRequestsFree;
     SLIST_HEADER CompleteRequestsPending;
@@ -315,7 +315,7 @@ typedef struct _PDO_DEVICE_EXTENSION
     LONG UntaggedRequests;
     LONG BusyCompletions;
     ULONGLONG BusyUntil;
-    ULONGLONG PausedUntil; /* StorPortPauseDevice: interrupt time until which this unit gets no request, 0 when not paused */
+    ULONGLONG PausedUntil;
 
 } PDO_DEVICE_EXTENSION, *PPDO_DEVICE_EXTENSION;
 

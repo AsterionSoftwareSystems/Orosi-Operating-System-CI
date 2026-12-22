@@ -20,7 +20,7 @@ CString g_strHotplugTooltip;
 static HICON g_hIconHotplug = NULL;
 static WCHAR g_strMenuSel[DISPLAY_NAME_LEN];
 static BOOL g_bEjectRequested = FALSE;
-#define HOTPLUG_BALLOON_TIMER_ID 6
+static BOOL g_bBalloonShown = FALSE;
 #define HOTPLUG_BALLOON_MS 10000
 
 /*++
@@ -109,7 +109,7 @@ HRESULT NotifyBalloon(CSysTray* pSysTray, LPCWSTR szTitle = NULL, LPCWSTR szInfo
     StringCchCopy(nim.szInfo, _countof(nim.szInfo), szInfo);
     BOOL ret = Shell_NotifyIcon(NIM_MODIFY, &nim);
 
-    // The balloon is cleared by a timer so the tray thread never blocks (Win11 keeps it ~10 s).
+    g_bBalloonShown = TRUE;
     SetTimer(nim.hWnd, HOTPLUG_BALLOON_TIMER_ID, HOTPLUG_BALLOON_MS, NULL);
     return ret ? S_OK : E_FAIL;
 }
@@ -236,7 +236,7 @@ HotplugDeviceTimer(
 
     EnumHotpluggedDevices(g_devList);
 
-    if (g_devList.GetSize() > 0)
+    if (g_devList.GetSize() > 0 || g_bBalloonShown)
         pSysTray->NotifyIcon(NIM_MODIFY, ID_ICON_HOTPLUG, g_hIconHotplug, g_strHotplugTooltip);
     else
         pSysTray->NotifyIcon(NIM_MODIFY, ID_ICON_HOTPLUG, g_hIconHotplug, g_strHotplugTooltip, NIS_HIDDEN);
@@ -290,6 +290,9 @@ HRESULT STDMETHODCALLTYPE Hotplug_Message(_In_ CSysTray * pSysTray, UINT uMsg, W
                 nim.hWnd = pSysTray->GetHWnd();
                 nim.uFlags = NIF_INFO;
                 Shell_NotifyIcon(NIM_MODIFY, &nim);
+                g_bBalloonShown = FALSE;
+                if (g_devList.GetSize() == 0)
+                    pSysTray->NotifyIcon(NIM_MODIFY, ID_ICON_HOTPLUG, g_hIconHotplug, g_strHotplugTooltip, NIS_HIDDEN);
             }
             else if (wParam == HOTPLUG_DEVICE_TIMER_ID)
             {
@@ -342,9 +345,9 @@ HRESULT STDMETHODCALLTYPE Hotplug_Message(_In_ CSysTray * pSysTray, UINT uMsg, W
                 case DBT_DEVICEQUERYREMOVE:
                     break;
                 case DBT_DEVICEQUERYREMOVEFAILED:
+                    g_bEjectRequested = FALSE;
                     break;
                 case DBT_DEVICEREMOVECOMPLETE:
-                    // Win11 shows "safe to remove" only after an eject the user asked for, not for every unplug.
                     if (g_bEjectRequested)
                     {
                         WCHAR strInfo[128];

@@ -49,11 +49,10 @@ MiExecuteOptionsArePermanent(
 
 NTSTATUS
 NTAPI
-MmGetExecuteOptions(
+MmGetProcessExecuteOptions(
+    _In_ PEPROCESS Process,
     _Out_ PULONG ExecuteOptions)
 {
-    PEPROCESS Process = PsGetCurrentProcess();
-
     if (MiExecuteOptionsArePermanent(Process))
     {
         *ExecuteOptions = MEM_EXECUTE_OPTION_DISABLE |
@@ -64,6 +63,14 @@ MmGetExecuteOptions(
 
     *ExecuteOptions = ReadUCharAcquire(&Process->Pcb.ExecuteOptions);
     return STATUS_SUCCESS;
+}
+
+NTSTATUS
+NTAPI
+MmGetExecuteOptions(
+    _Out_ PULONG ExecuteOptions)
+{
+    return MmGetProcessExecuteOptions(PsGetCurrentProcess(), ExecuteOptions);
 }
 
 NTSTATUS

@@ -1589,6 +1589,10 @@ NTSTATUS
 NTAPI
 MmGetExecuteOptions(IN PULONG ExecuteOptions);
 
+NTSTATUS
+NTAPI
+MmGetProcessExecuteOptions(IN PEPROCESS Process, OUT PULONG ExecuteOptions);
+
 _Success_(return)
 BOOLEAN
 MmDeleteVirtualMapping(

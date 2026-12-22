@@ -1469,6 +1469,12 @@ static UINT execute_script( MSIPACKAGE *package, UINT script )
 
     TRACE("executing script %u\n", script);
 
+#ifdef __REACTOS__
+    if (script == SCRIPT_INSTALL && package->script_actions_count[script] &&
+        (rc = msi_check_machine_rights(package, MSIERR_INSTALLNOTADMIN)))
+        return rc;
+#endif
+
     package->script = script;
 
     if (script == SCRIPT_ROLLBACK)
@@ -3188,6 +3194,10 @@ static UINT ACTION_RemoveRegistryValues( MSIPACKAGE *package )
 
 static UINT ACTION_InstallInitialize(MSIPACKAGE *package)
 {
+#ifdef __REACTOS__
+    if (msi_get_property_int( package->db, L"Installed", 0 ))
+        return msi_check_machine_rights(package, MSIERR_REMOVENOTADMIN);
+#endif
     return ERROR_SUCCESS;
 }
 

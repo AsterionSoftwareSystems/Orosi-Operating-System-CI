@@ -848,22 +848,24 @@ static
 BOOL
 CreateAdminOnlyDirectory(
     _In_ PCWSTR Path,
-    _In_ BOOL MayExist)
+    _In_ BOOL MayExist,
+    _In_ BOOL EveryoneRead)
 {
-    BYTE SystemSid[SECURITY_MAX_SID_SIZE], AdminsSid[SECURITY_MAX_SID_SIZE];
+    BYTE SystemSid[SECURITY_MAX_SID_SIZE], AdminsSid[SECURITY_MAX_SID_SIZE], WorldSid[SECURITY_MAX_SID_SIZE];
     WCHAR Probe[MAX_PATH];
-    DWORD SystemSize = sizeof(SystemSid), AdminsSize = sizeof(AdminsSid), AclSize;
+    DWORD SystemSize = sizeof(SystemSid), AdminsSize = sizeof(AdminsSid), WorldSize = sizeof(WorldSid), AclSize;
     SECURITY_DESCRIPTOR Sd;
     SECURITY_ATTRIBUTES Sa = { sizeof(Sa), &Sd, FALSE };
     PACL Acl;
     BOOL Ok = FALSE;
 
     if (!CreateWellKnownSid(WinLocalSystemSid, NULL, SystemSid, &SystemSize) ||
-        !CreateWellKnownSid(WinBuiltinAdministratorsSid, NULL, AdminsSid, &AdminsSize))
+        !CreateWellKnownSid(WinBuiltinAdministratorsSid, NULL, AdminsSid, &AdminsSize) ||
+        !CreateWellKnownSid(WinWorldSid, NULL, WorldSid, &WorldSize))
     {
         return FALSE;
     }
-    AclSize = sizeof(ACL) + 2 * (sizeof(ACCESS_ALLOWED_ACE) - sizeof(DWORD)) + SystemSize + AdminsSize;
+    AclSize = sizeof(ACL) + 3 * (sizeof(ACCESS_ALLOWED_ACE) - sizeof(DWORD)) + SystemSize + AdminsSize + WorldSize;
     Acl = HeapAlloc(GetProcessHeap(), 0, AclSize);
     if (Acl == NULL)
         return FALSE;
@@ -872,6 +874,9 @@ CreateAdminOnlyDirectory(
                               SystemSid) &&
         AddAccessAllowedAceEx(Acl, ACL_REVISION, OBJECT_INHERIT_ACE | CONTAINER_INHERIT_ACE, FILE_ALL_ACCESS,
                               AdminsSid) &&
+        (!EveryoneRead ||
+         AddAccessAllowedAceEx(Acl, ACL_REVISION, OBJECT_INHERIT_ACE | CONTAINER_INHERIT_ACE,
+                               FILE_GENERIC_READ | FILE_GENERIC_EXECUTE, WorldSid)) &&
         InitializeSecurityDescriptor(&Sd, SECURITY_DESCRIPTOR_REVISION) &&
         SetSecurityDescriptorDacl(&Sd, TRUE, Acl, FALSE) &&
         SetSecurityDescriptorControl(&Sd, SE_DACL_PROTECTED, SE_DACL_PROTECTED))
@@ -881,6 +886,20 @@ CreateAdminOnlyDirectory(
     HeapFree(GetProcessHeap(), 0, Acl);
     return Ok && SUCCEEDED(StringCchPrintfW(Probe, _countof(Probe), L"%ls\\x", Path)) &&
            TilIsAdminOnlyLocation(Probe);
+}
+
+static
+BOOL
+CreateInstallerDirectory(
+    _In_ PCWSTR Root)
+{
+    WCHAR Installer[MAX_PATH];
+    PWSTR Slash;
+
+    if (FAILED(StringCchCopyW(Installer, _countof(Installer), Root)) || !(Slash = wcsrchr(Installer, L'\\')))
+        return FALSE;
+    *Slash = UNICODE_NULL;
+    return CreateAdminOnlyDirectory(Installer, TRUE, TRUE);
 }
 
 static
@@ -1091,7 +1110,7 @@ StageLuaPackage(
         goto fail;
     }
 
-    if (!LuaStageRoot(Root) || !CreateAdminOnlyDirectory(Root, TRUE))
+    if (!LuaStageRoot(Root) || !CreateInstallerDirectory(Root) || !CreateAdminOnlyDirectory(Root, TRUE, FALSE))
     {
         dwError = ERROR_ACCESS_DENIED;
         goto fail;
@@ -1116,7 +1135,7 @@ StageLuaPackage(
         dwError = ERROR_FILENAME_EXCED_RANGE;
         goto fail;
     }
-    if (!CreateAdminOnlyDirectory(Stage->Dir, FALSE))
+    if (!CreateAdminOnlyDirectory(Stage->Dir, FALSE, FALSE))
     {
         dwError = GetLastError() ? GetLastError() : ERROR_ACCESS_DENIED;
         RemoveDirectoryW(Stage->Dir);

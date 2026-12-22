@@ -101,7 +101,7 @@ private:
         if (!m_edition[0])
             StringCchCopyW(m_edition, _countof(m_edition), L"Orosi");
         /* Orosi 5.0.<cut number>, see the version scheme */
-        StringCchPrintfW(m_version, _countof(m_version), L"%s 5.0.%s", SysText(L"Version", L"Versi\x00F3n"), LIBERNT_LBI_BUILD_WSTR);
+        StringCchPrintfW(m_version, _countof(m_version), L"%s 5.0.%s", SysText(L"Version", L"Versi\x00F3n"), LIBERNT_LBI_BUILD_WSTR OROSI_STAGE_SUFFIX_WSTR);
 
         SysReadReg(HKEY_LOCAL_MACHINE, L"HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0", L"ProcessorNameString",
                    tmp, _countof(tmp));

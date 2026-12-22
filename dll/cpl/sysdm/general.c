@@ -625,7 +625,7 @@ static VOID GetSystemVersion(HWND hwnd)
     HeapFree(GetProcessHeap(), 0, pwszStr);
 
     /* The cut number follows the commit hash on its own line: it did not fit the Version line. */
-    AppendDlgItemText(hwnd, IDC_ROSREVISION, L" LBI " LIBERNT_LBI_BUILD_WSTR);
+    AppendDlgItemText(hwnd, IDC_ROSREVISION, L" LBI " LIBERNT_LBI_BUILD_WSTR OROSI_STAGE_SUFFIX_WSTR);
 }
 
 static VOID AppendDlgItemText(HWND hwnd, INT nIDDlgItem, PCWSTR pszText)

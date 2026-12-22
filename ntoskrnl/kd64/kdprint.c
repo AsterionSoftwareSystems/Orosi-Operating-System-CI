@@ -680,6 +680,30 @@ KdpPromptBuffersAccessible(
     return Accessible;
 }
 
+static
+BOOLEAN
+KdpAnswerAssertion(
+    _In_ PSTRING PromptBuffer,
+    _Inout_ PSTRING ResponseBuffer)
+{
+    static const CHAR AssertPrompt[] = "Break repeatedly, break Once, Ignore";
+    STRING Notice;
+
+    /* RtlAssert's question: with the ASSERTCONTINUE load option no one is expected to answer it */
+    if (!KdAssertContinue || (ResponseBuffer->MaximumLength == 0) ||
+        (PromptBuffer->Length < sizeof(AssertPrompt) - 1) ||
+        !RtlEqualMemory(PromptBuffer->Buffer, AssertPrompt, sizeof(AssertPrompt) - 1))
+    {
+        return FALSE;
+    }
+
+    RtlInitString(&Notice, "i (ASSERTCONTINUE)\n");
+    KdLogDbgPrint(&Notice);
+    ResponseBuffer->Buffer[0] = 'i';
+    ResponseBuffer->Length = 1;
+    return TRUE;
+}
+
 USHORT
 NTAPI
 KdpPrompt(
@@ -740,6 +764,9 @@ KdpPrompt(
     /* Log the print */
     KdLogDbgPrint(&PromptBuffer);
 
+    if (KdpAnswerAssertion(&PromptBuffer, &ResponseBuffer))
+        goto Answered;
+
     /* Enter the debugger */
     Enable = KdEnterDebugger(TrapFrame, ExceptionFrame);
     if (KiHasFreezeFailure()) return 0;
@@ -756,6 +783,7 @@ KdpPrompt(
     /* Exit the debugger */
     KdExitDebugger(Enable);
 
+Answered:
     /* Copy back the response if required */
     if (PreviousMode != KernelMode)
     {

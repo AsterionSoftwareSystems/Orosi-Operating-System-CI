@@ -506,6 +506,8 @@ PspCreateProcess(OUT PHANDLE ProcessHandle,
         /* Inherit PID and hard-error processing */
         Process->InheritedFromUniqueProcessId = Parent->UniqueProcessId;
         Process->DefaultHardErrorProcessing = Parent->DefaultHardErrorProcessing;
+        /* Windows reports CetDynamicApisOutOfProcOnly for every user process, CET hardware or not */
+        Process->MitigationFlags2Values.CetDynamicApisOutOfProcOnly = 1;
     }
     else
     {
@@ -2172,6 +2174,8 @@ static const PSP_MITIGATION_MAP PspMitigationMaps[] =
       { { 1, 0 }, { 1, 1 }, { 1, 2 }, { 1, 3 }, { 1, 10 }, { 1, 11 },
         { 1, 4 }, { 1, 5 }, { 1, 6 }, { 1, 7 }, { 1, 8 }, { 1, 9 } } },
     { PSP_SIDE_CHANNEL_ISOLATION_POLICY, 5, { { 0, 30 }, { 0, 31 }, { 1, 12 }, { 1, 13 }, { 2, 0 } } },
+    { PSP_USER_SHADOW_STACK_POLICY, 10,
+      { { 1, 14 }, { 1, 15 }, { 1, 17 }, { 1, 18 }, { 1, 20 }, { 1, 21 }, { 1, 22 }, { 1, 23 }, { 1, 30 }, { 1, 31 } } },
 };
 
 static
@@ -2464,35 +2468,36 @@ PspSetExtendedMitigationPolicy(
         [PSP_DEP_POLICY] = 0x7,
         [PSP_ASLR_POLICY] = 0xF,
         [PSP_EXTENSION_POINT_DISABLE_POLICY] = 0x1,
-        [PSP_CONTROL_FLOW_GUARD_POLICY] = 0xF,
+        [PSP_CONTROL_FLOW_GUARD_POLICY] = 0x1F,
         [PSP_FONT_DISABLE_POLICY] = 0x3,
         [PSP_IMAGE_LOAD_POLICY] = 0x1F,
         [PSP_SYSTEM_CALL_FILTER_POLICY] = 0xF,
         [PSP_PAYLOAD_RESTRICTION_POLICY] = 0xFFF,
         [PSP_SIDE_CHANNEL_ISOLATION_POLICY] = 0x1F,
+        [PSP_USER_SHADOW_STACK_POLICY] = 0x3FF,
+        [PSP_REDIRECTION_TRUST_POLICY] = 0x3,
     };
     ULONG Mutable = ValidMask[Policy < PSP_EXTENDED_POLICY_COUNT ? Policy : 0];
     ULONG OldPolicy;
     NTSTATUS Status = STATUS_SUCCESS;
 
-    if (Policy >= PSP_EXTENDED_POLICY_COUNT || (Flags & ~ValidMask[Policy]))
+    if (Policy >= PSP_EXTENDED_POLICY_COUNT)
         return STATUS_INVALID_PARAMETER;
-    /*
-     * These policies are creation-time/query-only on Windows.  In
-     * particular, ProcessSystemCallFilterPolicy and
-     * ProcessPayloadRestrictionPolicy must not become mutable merely because
-     * their state has a slot in EPROCESS: Chromium probes the runtime setter
-     * and expects STATUS_INVALID_PARAMETER.
-     */
-    if (Policy == PSP_CONTROL_FLOW_GUARD_POLICY ||
-        Policy == PSP_DEP_POLICY ||
+    if (Policy == PSP_ASLR_POLICY)
+        return STATUS_ACCESS_DENIED;
+    if (Policy == PSP_DEP_POLICY ||
         Policy == PSP_SYSTEM_CALL_FILTER_POLICY ||
         Policy == PSP_PAYLOAD_RESTRICTION_POLICY)
+        return STATUS_NOT_SUPPORTED;
+    if (Flags & ~ValidMask[Policy])
         return STATUS_INVALID_PARAMETER;
-
-    if (Policy == PSP_ASLR_POLICY)
-        Mutable &= ~(1 | 4);
-
+    if (Policy == PSP_CONTROL_FLOW_GUARD_POLICY)
+        return (Flags & 0x18) ? STATUS_NOT_SUPPORTED : STATUS_ACCESS_DENIED;
+    if (Policy == PSP_USER_SHADOW_STACK_POLICY)
+        return Flags == PsGetProcessMitigationPolicyFlags(Process, Policy) ? STATUS_SUCCESS : STATUS_ACCESS_DENIED;
+    /* FIXME: accepted like Windows 11 but neither stored nor enforced: no redirection guard yet, and its Windows storage is unknown */
+    if (Policy == PSP_REDIRECTION_TRUST_POLICY)
+        return STATUS_SUCCESS;
     PspLockMitigationPolicy();
     OldPolicy = PsGetProcessMitigationPolicyFlags(Process, Policy);
     /* Mitigations can be strengthened, but established bits cannot clear. */

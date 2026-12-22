@@ -35,7 +35,6 @@ constexpr WCHAR SystemPolicyKey[] = L"SOFTWARE\\Microsoft\\Windows\\CurrentVersi
 constexpr WCHAR ExcludedValue[] = L"ExcludedCredentialProviders";
 constexpr std::wstring_view ListSeparators = L",; \t";
 
-/* Owning COM interface pointer: one AddRef'd reference, released on scope exit. */
 template <typename T>
 class ComPtr
 {
@@ -63,7 +62,6 @@ public:
     T *Get() const noexcept { return m_Ptr; }
     T *operator->() const noexcept { return m_Ptr; }
     explicit operator bool() const noexcept { return m_Ptr != nullptr; }
-    /* For out-parameters of CoCreateInstance and friends: the slot must be empty. */
     void **Put() noexcept
     {
         Reset();
@@ -75,7 +73,6 @@ private:
     T *m_Ptr = nullptr;
 };
 
-/* Registry key handle closed on scope exit; opens with KEY_QUERY_VALUE or KEY_ENUMERATE_SUB_KEYS. */
 class RegKey
 {
 public:
@@ -94,7 +91,6 @@ public:
     }
     HKEY Get() const noexcept { return m_Key; }
 
-    /* A REG_DWORD value; anything else (missing, wrong type) reads as 0, as before. */
     DWORD QueryDword(_In_ PCWSTR Name) const noexcept
     {
         DWORD Value = 0, Size = sizeof(Value), Type;
@@ -106,7 +102,6 @@ public:
         return Value;
     }
 
-    /* A REG_SZ/REG_EXPAND_SZ value of any length; empty when missing or of another type. */
     std::wstring QueryString(_In_ PCWSTR Name) const
     {
         std::wstring Text;
@@ -127,7 +122,6 @@ public:
         return Text;
     }
 
-    /* Subkey names that parse as a CLSID, in enumeration order, until the visitor returns false. */
     template <typename Visitor>
     void ForEachClsidSubkey(_In_ Visitor &&Visit) const
     {

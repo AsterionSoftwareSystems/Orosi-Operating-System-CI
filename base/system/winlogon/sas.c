@@ -50,6 +50,7 @@ typedef struct tagLOGOFF_SHUTDOWN_DATA
 {
     UINT Flags;
     PWLSESSION Session;
+    HANDLE UserToken;
 } LOGOFF_SHUTDOWN_DATA, *PLOGOFF_SHUTDOWN_DATA;
 
 static BOOL ExitReactOSInProgress = FALSE;
@@ -1157,13 +1158,14 @@ LogoffShutdownThread(
     LPVOID Parameter)
 {
     PLOGOFF_SHUTDOWN_DATA LSData = (PLOGOFF_SHUTDOWN_DATA)Parameter;
-    HANDLE UserToken = LSData->Session->UserToken;
+    HANDLE UserToken = LSData->UserToken;
     DWORD ret = TRUE;
     UINT uFlags;
 
     if (UserToken && !ImpersonateLoggedOnUser(UserToken))
     {
         ERR("ImpersonateLoggedOnUser() failed with error %lu\n", GetLastError());
+        CloseHandle(UserToken);
         return FALSE;
     }
 
@@ -1189,7 +1191,10 @@ LogoffShutdownThread(
     }
 
     if (UserToken)
+    {
         RevertToSelf();
+        CloseHandle(UserToken);
+    }
 
     return ret;
 }
@@ -1247,12 +1252,23 @@ RunLogoffShutdownThread(
     LSData->Flags |= ExitWindowsFlags & (EWX_FORCE | EWX_FORCEIFHUNG);
 
     LSData->Session = Session;
+    LSData->UserToken = NULL;
+    if (Session->UserToken &&
+        !DuplicateHandle(GetCurrentProcess(), Session->UserToken, GetCurrentProcess(), &LSData->UserToken,
+                         0, FALSE, DUPLICATE_SAME_ACCESS))
+    {
+        ERR("Unable to duplicate the user token for the %s thread, error %lu\n", pDescName, GetLastError());
+        HeapFree(GetProcessHeap(), 0, LSData);
+        return STATUS_UNSUCCESSFUL;
+    }
 
     /* Run the logoff/shutdown thread */
     hThread = CreateThread(psa, 0, LogoffShutdownThread, LSData, 0, NULL);
     if (!hThread)
     {
         ERR("Unable to create %s thread, error %lu\n", pDescName, GetLastError());
+        if (LSData->UserToken)
+            CloseHandle(LSData->UserToken);
         HeapFree(GetProcessHeap(), 0, LSData);
         return STATUS_UNSUCCESSFUL;
     }
@@ -1294,6 +1310,7 @@ KillComProcesses(
     if (UserToken && !ImpersonateLoggedOnUser(UserToken))
     {
         ERR("ImpersonateLoggedOnUser() failed with error %lu\n", GetLastError());
+        CloseHandle(UserToken);
         return FALSE;
     }
 
@@ -1305,7 +1322,10 @@ KillComProcesses(
     }
 
     if (UserToken)
+    {
         RevertToSelf();
+        CloseHandle(UserToken);
+    }
 
     return ret;
 }
@@ -1445,6 +1465,7 @@ HandleLogoff(
 {
     PSECURITY_ATTRIBUTES psa;
     HANDLE hThread;
+    HANDLE ComToken = NULL;
     NTSTATUS Status;
 
     LogonStage("logoff-start");
@@ -1505,7 +1526,13 @@ HandleLogoff(
                          &LuidNone, NULL, 0);
 
     /* Kill remaining COM processes that may have been started by logoff scripts */
-    hThread = CreateThread(psa, 0, KillComProcesses, (PVOID)Session->UserToken, 0, NULL);
+    if (Session->UserToken &&
+        !DuplicateHandle(GetCurrentProcess(), Session->UserToken, GetCurrentProcess(), &ComToken,
+                         0, FALSE, DUPLICATE_SAME_ACCESS))
+        ComToken = NULL;
+    hThread = CreateThread(psa, 0, KillComProcesses, (PVOID)ComToken, 0, NULL);
+    if (!hThread && ComToken)
+        CloseHandle(ComToken);
     if (hThread)
     {
         if (WaitForSingleObject(hThread, KILL_COM_WAIT) == WAIT_TIMEOUT)
@@ -2018,12 +2045,18 @@ HostEvent(
                 WlHostMustChange(Session);
             break;
         case WLHOST_EVENT_SHUTDOWN:
+            if (!WlHostMayPower(Session))
+                break;
             DoGenericAction(Session, WLX_SAS_ACTION_SHUTDOWN_POWER_OFF);
             break;
         case WLHOST_EVENT_RESTART:
+            if (!WlHostMayPower(Session))
+                break;
             DoGenericAction(Session, WLX_SAS_ACTION_SHUTDOWN_REBOOT);
             break;
         case WLHOST_EVENT_SLEEP:
+            if (!WlHostMayPower(Session))
+                break;
             DoGenericAction(Session, WLX_SAS_ACTION_SHUTDOWN_SLEEP);
             break;
         default:

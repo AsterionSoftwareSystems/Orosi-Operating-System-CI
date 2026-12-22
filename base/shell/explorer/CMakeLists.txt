@@ -57,11 +57,14 @@ add_rc_deps(explorer.rc ${explorer_rc_deps}
     ${REACTOS_SOURCE_DIR}/dll/shellext/stobject/resources/tray/speaker_3.ico
     ${REACTOS_SOURCE_DIR}/dll/shellext/stobject/resources/tray/speaker_mute.ico)
 # Quick settings panel: C++20, built apart so the rest of explorer keeps its standard and precompiled header
-add_library(explorer_quicksettings STATIC qspanel.cpp qsaccess.cpp)
+add_library(explorer_quicksettings STATIC qspanel.cpp qsaccess.cpp qswlan.cpp)
 set_property(TARGET explorer_quicksettings PROPERTY CXX_STANDARD 20)
 set_property(TARGET explorer_quicksettings PROPERTY CXX_STANDARD_REQUIRED ON)
 target_compile_definitions(explorer_quicksettings PRIVATE UNICODE _UNICODE)
-target_link_libraries(explorer_quicksettings shellframe atl_classes cpprt)
+if(MSVC)
+    set_target_cpp_properties(explorer_quicksettings WITH_EXCEPTIONS)
+endif()
+target_link_libraries(explorer_quicksettings shellframe atl_classes cppstl cpprt)
 add_dependencies(explorer_quicksettings psdk)
 
 add_executable(explorer ${SOURCE} appsindex.cpp explorer.rc)

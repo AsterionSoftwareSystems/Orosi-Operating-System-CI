@@ -1086,7 +1086,7 @@ BOOL TaskPreview_IsVisibleFor(IN INT_PTR nGroupId)
            g_pTaskPreview->m_nGroupId == nGroupId;
 }
 
-static LRESULT CALLBACK
+LRESULT CALLBACK
 TfyFlyoutEditSubclassProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam,
                           UINT_PTR uIdSubclass, DWORD_PTR dwRefData)
 {
@@ -7135,6 +7135,7 @@ VOID TrayMixer_Open(const RECT *prcAnchor)
 #include <commctrl.h>
 #include <setupapi.h>
 #include <cfgmgr32.h>
+#include "qswlan.h"
 
 typedef DWORD (WINAPI *PFN_WLANOPENHANDLE)(DWORD, PVOID, PDWORD, PHANDLE);
 typedef DWORD (WINAPI *PFN_WLANCLOSEHANDLE)(HANDLE, PVOID);
@@ -7149,8 +7150,6 @@ typedef DWORD (WINAPI *PFN_WLANQUERYINTERFACE)(HANDLE, const GUID *, WLAN_INTF_O
 typedef DWORD (WINAPI *PFN_WLANSETINTERFACE)(HANDLE, const GUID *, WLAN_INTF_OPCODE, DWORD, const VOID *, PVOID);
 typedef VOID (WINAPI *PFN_WLANFREEMEMORY)(PVOID);
 
-#define TFY_WM_WLANNOTIFY (WM_APP + 41)
-#define TFY_WM_NETREFRESH (WM_APP + 42)
 #define TFY_TIMER_SCAN 9
 #define TFY_TIMER_POLL 10
 #define TFY_TIMER_RESCAN 12
@@ -7168,29 +7167,6 @@ typedef VOID (WINAPI *PFN_WLANFREEMEMORY)(PVOID);
 #define TFY_NETHIT_BUTTON   0x100
 #define TFY_NETHIT_BUTTON2  0x200
 #define TFY_NETHIT_CHECK    0x300
-
-struct TFYNETROW
-{
-    WCHAR szName[128];
-    WCHAR szStatus[96];
-    WCHAR szProfile[128];
-    GUID ifGuid;
-    int nType;
-    int nSignal;
-    BOOL bConnected;
-    BOOL bHasProfile;
-    BOOL bSecure;
-    BOOL bConnectable;
-    DOT11_AUTH_ALGORITHM auth;
-    DOT11_CIPHER_ALGORITHM cipher;
-    RECT rc;
-    RECT rcButton;
-    RECT rcButton2;
-    RECT rcCheck;
-    RECT rcEdit;
-    RECT rcReveal;
-    RECT rcInfo;
-};
 
 struct TFYNETCACHE
 {
@@ -7521,32 +7497,24 @@ TfyQueueNetworkRefresh(HWND hWnd, BOOL bScan)
     return TRUE;
 }
 
-static VOID
-TfyXmlEscape(LPCWSTR pszIn, LPWSTR pszOut, SIZE_T cchOut)
+BOOL
+TfyQsQueueWlanRefresh(HWND hWnd, BOOL bScan)
 {
-    SIZE_T o = 0;
-    for (; *pszIn && o + 8 < cchOut; pszIn++)
-    {
-        LPCWSTR pszRep = NULL;
-        switch (*pszIn)
-        {
-            case L'&': pszRep = L"&amp;"; break;
-            case L'<': pszRep = L"&lt;"; break;
-            case L'>': pszRep = L"&gt;"; break;
-            case L'"': pszRep = L"&quot;"; break;
-            case L'\'': pszRep = L"&apos;"; break;
-        }
-        if (pszRep)
-        {
-            while (*pszRep)
-                pszOut[o++] = *pszRep++;
-        }
-        else
-        {
-            pszOut[o++] = *pszIn;
-        }
-    }
-    pszOut[o] = 0;
+    return TfyQueueNetworkRefresh(hWnd, bScan);
+}
+
+UINT
+TfyQsCopyWlanRows(TFYNETROW *pRows, UINT cMax, BOOL *pbWifiOn, BOOL *pbValid)
+{
+    UINT c;
+
+    AcquireSRWLockShared(&g_NetCacheLock);
+    c = min((UINT)g_NetCache.nWlan, cMax);
+    CopyMemory(pRows, g_NetCache.Wlan, c * sizeof(TFYNETROW));
+    *pbWifiOn = g_NetCache.bWifiOn;
+    *pbValid = g_NetCache.bValid;
+    ReleaseSRWLockShared(&g_NetCacheLock);
+    return c;
 }
 
 static BOOL g_bTfyNetFromSettings = FALSE;
@@ -7595,20 +7563,7 @@ public:
     HFONT m_hFont;
     HFONT m_hFontSmall;
     HFONT m_hFontHeader;
-    HMODULE m_hWlanApi;
-    HANDLE m_hWlan;
-    PFN_WLANOPENHANDLE m_pfnOpen;
-    PFN_WLANENUMINTERFACES m_pfnEnum;
-    PFN_WLANGETNETWORKLIST m_pfnList;
-    PFN_WLANCONNECT m_pfnConnect;
-    PFN_WLANDISCONNECT m_pfnDisconnect;
-    PFN_WLANSCAN m_pfnScan;
-    PFN_WLANSETPROFILE m_pfnSetProfile;
-    PFN_WLANREGISTERNOTIFICATION m_pfnRegister;
-    PFN_WLANQUERYINTERFACE m_pfnQuery;
-    PFN_WLANSETINTERFACE m_pfnSet;
-    PFN_WLANCLOSEHANDLE m_pfnClose;
-    PFN_WLANFREEMEMORY m_pfnFree;
+    CTfyWlanClient m_Wlan;
     HWND m_hwndEdit;
     HBRUSH m_hbrEdit;
     int m_iHot;
@@ -7651,11 +7606,6 @@ public:
     WCHAR m_chPassword;
 
     CTrayNetworkWnd() : m_hFont(NULL), m_hFontSmall(NULL), m_hFontHeader(NULL),
-                        m_hWlanApi(NULL), m_hWlan(NULL),
-                        m_pfnOpen(NULL), m_pfnEnum(NULL), m_pfnList(NULL),
-                        m_pfnConnect(NULL), m_pfnDisconnect(NULL), m_pfnScan(NULL),
-                        m_pfnSetProfile(NULL), m_pfnRegister(NULL), m_pfnQuery(NULL), m_pfnSet(NULL),
-                        m_pfnClose(NULL), m_pfnFree(NULL),
                         m_hwndEdit(NULL), m_hbrEdit(NULL),
                         m_iHot(TFY_NETHIT_NONE), m_iSel(-1), m_iHotBtn(0),
                         m_bAutoConnect(TRUE), m_bPassMode(FALSE), m_bScanning(FALSE),
@@ -7680,52 +7630,9 @@ public:
 
     int Sc(int v) const { return ShellScaleForDpi(v); }
 
-    static VOID WINAPI WlanNotifyCallback(PWLAN_NOTIFICATION_DATA pData, PVOID pContext)
-    {
-        HWND hWnd = (HWND)pContext;
-        if (!pData || !hWnd)
-            return;
-        if (pData->NotificationSource != WLAN_NOTIFICATION_SOURCE_ACM &&
-            pData->NotificationSource != WLAN_NOTIFICATION_SOURCE_MSM)
-            return;
-        ::PostMessageW(hWnd, TFY_WM_WLANNOTIFY, (WPARAM)pData->NotificationCode,
-                       (LPARAM)pData->NotificationSource);
-    }
-
     BOOL LoadWlan()
     {
-        DWORD dwVersion = 0;
-        DWORD dwPrev = 0;
-        if (!m_hWlanApi)
-            m_hWlanApi = LoadLibraryW(L"wlanapi.dll");
-        if (!m_hWlanApi)
-            return FALSE;
-        m_pfnOpen = (PFN_WLANOPENHANDLE)GetProcAddress(m_hWlanApi, "WlanOpenHandle");
-        m_pfnEnum = (PFN_WLANENUMINTERFACES)GetProcAddress(m_hWlanApi, "WlanEnumInterfaces");
-        m_pfnList = (PFN_WLANGETNETWORKLIST)GetProcAddress(m_hWlanApi, "WlanGetAvailableNetworkList");
-        m_pfnConnect = (PFN_WLANCONNECT)GetProcAddress(m_hWlanApi, "WlanConnect");
-        m_pfnDisconnect = (PFN_WLANDISCONNECT)GetProcAddress(m_hWlanApi, "WlanDisconnect");
-        m_pfnScan = (PFN_WLANSCAN)GetProcAddress(m_hWlanApi, "WlanScan");
-        m_pfnSetProfile = (PFN_WLANSETPROFILE)GetProcAddress(m_hWlanApi, "WlanSetProfile");
-        m_pfnRegister = (PFN_WLANREGISTERNOTIFICATION)GetProcAddress(m_hWlanApi, "WlanRegisterNotification");
-        m_pfnQuery = (PFN_WLANQUERYINTERFACE)GetProcAddress(m_hWlanApi, "WlanQueryInterface");
-        m_pfnSet = (PFN_WLANSETINTERFACE)GetProcAddress(m_hWlanApi, "WlanSetInterface");
-        m_pfnClose = (PFN_WLANCLOSEHANDLE)GetProcAddress(m_hWlanApi, "WlanCloseHandle");
-        m_pfnFree = (PFN_WLANFREEMEMORY)GetProcAddress(m_hWlanApi, "WlanFreeMemory");
-        if (!m_pfnOpen || !m_pfnEnum || !m_pfnList || !m_pfnClose || !m_pfnFree)
-            return FALSE;
-        if (!m_hWlan)
-        {
-            if (m_pfnOpen(2, NULL, &dwVersion, &m_hWlan) != ERROR_SUCCESS)
-            {
-                m_hWlan = NULL;
-                return FALSE;
-            }
-            if (m_pfnRegister)
-                m_pfnRegister(m_hWlan, WLAN_NOTIFICATION_SOURCE_ACM | WLAN_NOTIFICATION_SOURCE_MSM, TRUE,
-                              WlanNotifyCallback, (PVOID)m_hWnd, NULL, &dwPrev);
-        }
-        return TRUE;
+        return m_Wlan.Load(m_hWnd, FALSE);
     }
 
     static BOOL LoadAirplane(BOOL *pbWifiRestore)
@@ -7766,22 +7673,8 @@ public:
 
     VOID SetRadio(BOOL bOn)
     {
-        PWLAN_INTERFACE_INFO_LIST pInterfaces = NULL;
-        if (!LoadWlan() || !m_pfnSet)
+        if (!LoadWlan() || !m_Wlan.SetRadio(bOn))
             return;
-        if (m_pfnEnum(m_hWlan, NULL, &pInterfaces) != ERROR_SUCCESS || !pInterfaces)
-            return;
-        for (DWORD i = 0; i < pInterfaces->dwNumberOfItems; i++)
-        {
-            WLAN_PHY_RADIO_STATE rs;
-            ZeroMemory(&rs, sizeof(rs));
-            rs.dwPhyIndex = 0;
-            rs.dot11SoftwareRadioState = bOn ? dot11_radio_state_on : dot11_radio_state_off;
-            rs.dot11HardwareRadioState = dot11_radio_state_on;
-            m_pfnSet(m_hWlan, &pInterfaces->InterfaceInfo[i].InterfaceGuid,
-                     wlan_intf_opcode_radio_state, sizeof(rs), &rs, NULL);
-        }
-        m_pfnFree(pInterfaces);
         InterlockedExchange(&g_NetRadioState, bOn);
     }
 
@@ -7823,12 +7716,7 @@ public:
 
     VOID UnloadWlan()
     {
-        DWORD dwPrev = 0;
-        if (m_hWlan && m_pfnRegister)
-            m_pfnRegister(m_hWlan, WLAN_NOTIFICATION_SOURCE_NONE, TRUE, NULL, NULL, NULL, &dwPrev);
-        if (m_hWlan && m_pfnClose)
-            m_pfnClose(m_hWlan, NULL);
-        m_hWlan = NULL;
+        m_Wlan.Unload();
     }
 
     VOID AddSection(LPCWSTR pszText)
@@ -8360,89 +8248,6 @@ public:
         ::SetFocus(m_hwndEdit);
     }
 
-    LPCWSTR AuthName(const TFYNETROW &row) const
-    {
-        switch (row.auth)
-        {
-            case DOT11_AUTH_ALGO_RSNA_PSK: return L"WPA2PSK";
-            case DOT11_AUTH_ALGO_WPA_PSK: return L"WPAPSK";
-            case DOT11_AUTH_ALGO_WPA3_SAE: return L"WPA3SAE";
-            case DOT11_AUTH_ALGO_RSNA: return L"WPA2";
-            case DOT11_AUTH_ALGO_WPA: return L"WPA";
-            case DOT11_AUTH_ALGO_80211_SHARED_KEY: return L"shared";
-            default: return L"open";
-        }
-    }
-
-    LPCWSTR CipherName(const TFYNETROW &row) const
-    {
-        switch (row.cipher)
-        {
-            case DOT11_CIPHER_ALGO_CCMP: return L"AES";
-            case DOT11_CIPHER_ALGO_TKIP: return L"TKIP";
-            case DOT11_CIPHER_ALGO_WEP:
-            case DOT11_CIPHER_ALGO_WEP40:
-            case DOT11_CIPHER_ALGO_WEP104: return L"WEP";
-            default: return row.bSecure ? L"AES" : L"none";
-        }
-    }
-
-    BOOL NeedsKey(const TFYNETROW &row) const
-    {
-        return row.bSecure && !row.bHasProfile;
-    }
-
-    BOOL IsEnterprise(const TFYNETROW &row) const
-    {
-        return row.auth == DOT11_AUTH_ALGO_RSNA || row.auth == DOT11_AUTH_ALGO_WPA;
-    }
-
-    BOOL SaveProfile(TFYNETROW &row, LPCWSTR pszKey)
-    {
-        WCHAR szSsid[512], szKey[512], szXml[2048];
-        DWORD dwReason = 0;
-        if (!m_hWlan || !m_pfnSetProfile)
-            return FALSE;
-        TfyXmlEscape(row.szName, szSsid, _countof(szSsid));
-        szKey[0] = 0;
-        if (pszKey && pszKey[0])
-            TfyXmlEscape(pszKey, szKey, _countof(szKey));
-        if (row.bSecure)
-        {
-            StringCchPrintfW(szXml, _countof(szXml),
-                L"<?xml version=\"1.0\"?>"
-                L"<WLANProfile xmlns=\"http://www.microsoft.com/networking/WLAN/profile/v1\">"
-                L"<name>%s</name><SSIDConfig><SSID><name>%s</name></SSID></SSIDConfig>"
-                L"<connectionType>ESS</connectionType><connectionMode>%s</connectionMode>"
-                L"<MSM><security><authEncryption><authentication>%s</authentication>"
-                L"<encryption>%s</encryption><useOneX>false</useOneX></authEncryption>"
-                L"<sharedKey><keyType>passPhrase</keyType><protected>false</protected>"
-                L"<keyMaterial>%s</keyMaterial></sharedKey></security></MSM></WLANProfile>",
-                szSsid, szSsid, m_bAutoConnect ? L"auto" : L"manual",
-                AuthName(row), CipherName(row), szKey);
-        }
-        else
-        {
-            StringCchPrintfW(szXml, _countof(szXml),
-                L"<?xml version=\"1.0\"?>"
-                L"<WLANProfile xmlns=\"http://www.microsoft.com/networking/WLAN/profile/v1\">"
-                L"<name>%s</name><SSIDConfig><SSID><name>%s</name></SSID></SSIDConfig>"
-                L"<connectionType>ESS</connectionType><connectionMode>%s</connectionMode>"
-                L"<MSM><security><authEncryption><authentication>open</authentication>"
-                L"<encryption>none</encryption><useOneX>false</useOneX></authEncryption>"
-                L"</security></MSM></WLANProfile>",
-                szSsid, szSsid, m_bAutoConnect ? L"auto" : L"manual");
-        }
-        DWORD dwRet = m_pfnSetProfile(m_hWlan, &row.ifGuid, 0, szXml, NULL, TRUE, NULL, &dwReason);
-        SecureZeroMemory(szXml, sizeof(szXml));
-        SecureZeroMemory(szKey, sizeof(szKey));
-        if (dwRet != ERROR_SUCCESS)
-            return FALSE;
-        row.bHasProfile = TRUE;
-        StringCchCopyW(row.szProfile, _countof(row.szProfile), row.szName);
-        return TRUE;
-    }
-
     VOID SetRowFailed(TFYNETROW &row, LPCWSTR pszText)
     {
         StringCchCopyW(row.szStatus, _countof(row.szStatus), pszText);
@@ -8455,15 +8260,16 @@ public:
         if (i < 0 || i >= (int)m_Rows.GetCount())
             return;
         TFYNETROW &row = m_Rows[i];
-        if (row.nType != 2 || !LoadWlan() || !m_pfnConnect)
+        if (row.nType != 2 || !LoadWlan())
             return;
-        if (IsEnterprise(row) && !row.bHasProfile)
+        DWORD dwResult = m_Wlan.Connect(row, pszKey, m_bAutoConnect);
+        if (dwResult == TFY_WLAN_ENTERPRISE)
         {
             SetRowFailed(row, L"Enterprise networks are not supported");
             InvalidateRect(NULL, FALSE);
             return;
         }
-        if (NeedsKey(row) && (!pszKey || !pszKey[0]))
+        if (dwResult == TFY_WLAN_NEEDS_KEY)
         {
             m_bPassMode = TRUE;
             Relayout();
@@ -8471,39 +8277,16 @@ public:
             Relayout();
             return;
         }
-        WLAN_CONNECTION_PARAMETERS params;
-        ZeroMemory(&params, sizeof(params));
-        params.dot11BssType = dot11_BSS_type_infrastructure;
-        DOT11_SSID ssid;
-        ZeroMemory(&ssid, sizeof(ssid));
-        if (row.bHasProfile || row.bSecure || m_bAutoConnect)
-        {
-            if (!row.bHasProfile || (pszKey && pszKey[0]))
-            {
-                if (!SaveProfile(row, pszKey))
-                {
-                    SetRowFailed(row, L"Can't save the network profile");
-                    m_bPassMode = FALSE;
-                    HideEdit();
-                    Relayout();
-                    return;
-                }
-            }
-            params.wlanConnectionMode = wlan_connection_mode_profile;
-            params.strProfile = row.szProfile;
-        }
-        else
-        {
-            int cb = WideCharToMultiByte(CP_UTF8, 0, row.szName, -1, (LPSTR)ssid.ucSSID,
-                                         DOT11_SSID_MAX_LENGTH, NULL, NULL);
-            ssid.uSSIDLength = (cb > 0) ? (ULONG)(cb - 1) : 0;
-            params.wlanConnectionMode = wlan_connection_mode_discovery_unsecure;
-            params.pDot11Ssid = &ssid;
-        }
         m_bPassMode = FALSE;
         HideEdit();
+        if (dwResult == TFY_WLAN_PROFILE)
+        {
+            SetRowFailed(row, L"Can't save the network profile");
+            Relayout();
+            return;
+        }
         StringCchCopyW(m_szSelName, _countof(m_szSelName), row.szName);
-        if (m_pfnConnect(m_hWlan, &row.ifGuid, &params, NULL) == ERROR_SUCCESS)
+        if (dwResult == ERROR_SUCCESS)
         {
             m_bConnecting = TRUE;
             StringCchCopyW(row.szStatus, _countof(row.szStatus), L"Connecting...");
@@ -8521,12 +8304,12 @@ public:
         if (i < 0 || i >= (int)m_Rows.GetCount())
             return;
         TFYNETROW &row = m_Rows[i];
-        if (row.nType != 2 || !LoadWlan() || !m_pfnDisconnect)
+        if (row.nType != 2 || !LoadWlan())
             return;
         m_bConnecting = FALSE;
         KillTimer(TFY_TIMER_POLL);
         row.szStatus[0] = 0;
-        m_pfnDisconnect(m_hWlan, &row.ifGuid, NULL);
+        m_Wlan.Disconnect(row.ifGuid);
         Relayout();
     }
 
@@ -8549,9 +8332,9 @@ public:
         if (i < 0 || i >= (int)m_Rows.GetCount())
             return;
         TFYNETROW &row = m_Rows[i];
-        if (row.nType != 2 || !LoadWlan() || !m_pfnDisconnect)
+        if (row.nType != 2 || !LoadWlan())
             return;
-        m_pfnDisconnect(m_hWlan, &row.ifGuid, NULL);
+        m_Wlan.Disconnect(row.ifGuid);
         row.bConnected = FALSE;
         StringCchCopyW(row.szStatus, _countof(row.szStatus), L"Disconnecting...");
         SetTimer(TFY_TIMER_POLL, 1500, NULL);
@@ -8770,7 +8553,7 @@ public:
                 if (row.bConnected && (!pszStatus[0] || !wcsncmp(pszStatus, L"Connected", 9)))
                     pszStatus = row.bSecure ? L"Connected, secured" : L"Connected";
                 else if (!pszStatus[0])
-                    pszStatus = row.bSecure ? (IsEnterprise(row) ? L"Secured (enterprise)" : L"Secured") : L"Open";
+                    pszStatus = row.bSecure ? (TfyWlanIsEnterprise(row) ? L"Secured (enterprise)" : L"Secured") : L"Open";
                 SelectObject(hdc, m_hFontSmall);
                 SetTextColor(hdc, m_Pal.DimText);
                 DrawTextW(hdc, pszStatus, -1, &rcStatus, DT_SINGLELINE | DT_TOP | DT_END_ELLIPSIS | DT_NOPREFIX);
@@ -9053,7 +8836,7 @@ public:
                     RECT rcInfo = { rcSsid.left, rcSsid.bottom, rcRow.right - Sc(8), rcRow.top + nHeadH };
                     SelectObject(hdcMem, m_hFontSmall);
                     SetTextColor(hdcMem, m_Pal.DimText);
-                    LPCWSTR pszInfo = row.bSecure ? (IsEnterprise(row) ? L"Secured (enterprise)" : L"Secured") : L"Open";
+                    LPCWSTR pszInfo = row.bSecure ? (TfyWlanIsEnterprise(row) ? L"Secured (enterprise)" : L"Secured") : L"Open";
                     DrawTextW(hdcMem, pszInfo, -1, &rcInfo,
                               DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX);
                 }

@@ -135,6 +135,7 @@ extern void func_QuantumRoundRobin(void);
 extern void func_RegisterWaitPeriodic(void);
 extern void func_ProcessImageNameCase(void);
 extern void func_ProcessMitigationPolicy(void);
+extern void func_ProcessThreadsApiSet(void);
 extern void func_ProcessWorkingSetSize(void);
 extern void func_RemoteThreadInit(void);
 extern void func_SandboxLaunch(void);
@@ -439,6 +440,7 @@ const struct test winetest_testlist[] =
     { "QueueUserAPC",                func_QueueUserAPC },
     { "QueryPerformanceCounter",     func_QueryPerformanceCounter },
     { "QueryProcessCycleTime",       func_QueryProcessCycleTime },
+    { "ProcessThreadsApiSet",        func_ProcessThreadsApiSet },
     { "ResizePseudoConsole",         func_ResizePseudoConsole },
     { "SetCalendarInfo",             func_SetCalendarInfo },
     { "SetComputerNameExW",          func_SetComputerNameExW },

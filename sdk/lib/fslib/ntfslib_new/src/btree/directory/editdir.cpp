@@ -3094,7 +3094,7 @@ Directory::PushDownResidentRoot(
     AllocationUnit =
         IndexRecordSize <
             BytesPerCluster(DiskVolume)
-            ? DiskVolume->BytesPerSector
+            ? 512
             : BytesPerCluster(DiskVolume);
     if (AllocationUnit == 0 ||
         IndexRecordSize % AllocationUnit != 0 ||
@@ -3247,7 +3247,7 @@ Directory::AddIndexEntryInner(
     AllocationUnit =
         IndexRecordSize <
             BytesPerCluster(DiskVolume)
-            ? DiskVolume->BytesPerSector
+            ? 512
             : BytesPerCluster(DiskVolume);
     if (AllocationUnit == 0 ||
         IndexRecordSize % AllocationUnit != 0)
@@ -4571,7 +4571,7 @@ Directory::RemoveIndexEntryInner(
     AllocationUnit =
         IndexRecordSize <
             BytesPerCluster(DiskVolume)
-            ? DiskVolume->BytesPerSector
+            ? 512
             : BytesPerCluster(DiskVolume);
     if (AllocationUnit == 0 ||
         IndexRecordSize % AllocationUnit != 0)

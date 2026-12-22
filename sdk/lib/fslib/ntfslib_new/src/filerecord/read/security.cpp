@@ -946,7 +946,7 @@ FindSecurityDescriptorLocation(
 
         AllocationUnit =
             IndexRecordSize < BytesPerCluster(DiskVolume)
-                ? DiskVolume->BytesPerSector
+                ? 512
                 : BytesPerCluster(DiskVolume);
         if (AllocationUnit == 0 ||
             ChildVCN > MaximumValue / AllocationUnit)
@@ -1554,7 +1554,7 @@ LoadSecureIndex(
 
     Index->AllocationUnit =
         Index->RecordSize < BytesPerCluster(DiskVolume)
-            ? DiskVolume->BytesPerSector
+            ? 512
             : BytesPerCluster(DiskVolume);
     Index->Allocation = SecureFile->GetAttribute(
         TypeIndexAllocation,

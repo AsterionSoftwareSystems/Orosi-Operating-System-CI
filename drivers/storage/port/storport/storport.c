@@ -1350,7 +1350,6 @@ DriverEntry(
 }
 
 
-/* StorPortRegistryRead/Write: the miniport's Parameters\Device<N> key (Device when Global), created for a write */
 static
 NTSTATUS
 PortOpenMiniportParameters(
@@ -1734,7 +1733,6 @@ PortMiniportTimerExDpc(
         MiniportTimer->Callback(MiniportTimer->HwDeviceExtension, MiniportTimer->CallbackContext);
 }
 
-/* StorPortInitializeWorker/QueueWorkItem/FreeWorker: one I/O work item per worker, the callback runs at PASSIVE_LEVEL */
 typedef struct _PORT_MINIPORT_WORKER
 {
     PIO_WORKITEM WorkItem;
@@ -2830,7 +2828,6 @@ StorPortExtendedFunction(
                 Status = STOR_STATUS_INVALID_PARAMETER;
                 break;
             }
-            /* A queued worker is still in use */
             if (Worker->Queued != 0)
             {
                 Status = STOR_STATUS_BUSY;
@@ -3778,7 +3775,6 @@ StorPortRegistryRead(
     BOOLEAN Result = FALSE;
     NTSTATUS Status;
 
-    /* Registry access needs PASSIVE_LEVEL */
     if ((DeviceExtension == NULL) || (ValueName == NULL) || (Buffer == NULL) || (BufferLength == NULL) ||
         (KeGetCurrentIrql() != PASSIVE_LEVEL))
         return FALSE;
@@ -3797,7 +3793,6 @@ StorPortRegistryRead(
         (Info->Type != Type))
         goto Done;
 
-    /* Strings reach the miniport as ANSI, as its value names do */
     if (PortRegistryStringType(Type))
     {
         UNICODE_STRING Wide;

@@ -150,13 +150,7 @@ GetProcessMitigationPolicy(
     DepPolicy->Permanent = TRUE;
     return TRUE;
 #else
-    if (hProcess != GetCurrentProcess() && GetProcessId(hProcess) != GetCurrentProcessId())
-    {
-        /* FIXME: Permanent for another process is unmeasured; Windows 11 reports Flags 1 */
-        DepPolicy->Flags = PROCESS_DEP_ENABLE;
-        return TRUE;
-    }
-    if (!GetProcessDEPPolicy(NtCurrentProcess(), &Flags, &Permanent))
+    if (!GetProcessDEPPolicy(hProcess, &Flags, &Permanent))
         return FALSE;
     DepPolicy->Flags = Flags;
     DepPolicy->Permanent = Permanent;
@@ -242,7 +236,19 @@ SetProcessMitigationPolicy(
     SetLastError(ERROR_NOT_SUPPORTED);
     return FALSE;
 #else
-    if (dwLength != sizeof(K32_PROCESS_MITIGATION_DEP_POLICY) || ((PK32_PROCESS_MITIGATION_DEP_POLICY)lpBuffer)->Flags != 0)
+    {
+        ULONG_PTR Wow64Info = 0;
+
+        if (dwLength != sizeof(K32_PROCESS_MITIGATION_DEP_POLICY))
+        {
+            SetLastError(ERROR_INVALID_PARAMETER);
+            return FALSE;
+        }
+        NtQueryInformationProcess(NtCurrentProcess(), ProcessWow64Information, &Wow64Info, sizeof(Wow64Info), NULL);
+        if (Wow64Info == 0)
+            return SetProcessDEPPolicy(((PK32_PROCESS_MITIGATION_DEP_POLICY)lpBuffer)->Flags);
+    }
+    if (((PK32_PROCESS_MITIGATION_DEP_POLICY)lpBuffer)->Flags != 0)
     {
         SetLastError(ERROR_INVALID_PARAMETER);
         return FALSE;

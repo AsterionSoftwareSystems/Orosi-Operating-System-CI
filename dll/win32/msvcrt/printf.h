@@ -1132,9 +1132,9 @@ int FUNC_NAME(pf_printf)(FUNC_NAME(puts_clbk) pf_puts, void *puts_ctx, const API
                     p += 2;
                 } else if(*(p+1)=='3' && *(p+2)=='2')
                     p += 2;
-                else if(p[1] && strchr("diouxXn", p[1]))
+                else if(p[1] && strchr("diouxX", p[1]))
                     flags.IntegerNative = TRUE;
-                else
+                else if(p[1] != 'n')
                     break;
             } else if(*p == 'w')
                 flags.WideString = TRUE;

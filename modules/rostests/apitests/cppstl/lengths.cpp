@@ -80,9 +80,6 @@ START_TEST(lengths)
     _snprintf(buffer, sizeof(buffer), "abcdef%zn", &sizes[1]);
     ok(sizes[1] == 6 && sizes[0] == SIZE_MAX && sizes[2] == SIZE_MAX, "%%zn: %llu\n", (unsigned long long)sizes[1]);
     sizes[1] = SIZE_MAX;
-    _snprintf(buffer, sizeof(buffer), "abcdefgh%In", &sizes[1]);
-    ok(sizes[1] == 8 && sizes[0] == SIZE_MAX && sizes[2] == SIZE_MAX, "%%In: %llu\n", (unsigned long long)sizes[1]);
-    sizes[1] = SIZE_MAX;
     _snwprintf(reinterpret_cast<wchar_t*>(buffer), 8, L"ab%zn", &sizes[1]);
     ok(sizes[1] == 2 && sizes[0] == SIZE_MAX && sizes[2] == SIZE_MAX, "wide %%zn: %llu\n", (unsigned long long)sizes[1]);
     ptrdiff_t diffs[3] = { -1, -1, -1 };
@@ -91,6 +88,10 @@ START_TEST(lengths)
     int ints[3] = { -1, -1, -1 };
     _snprintf(buffer, sizeof(buffer), "abc%I32n", &ints[1]);
     ok(ints[1] == 3 && ints[0] == -1 && ints[2] == -1, "%%I32n: %d\n", ints[1]);
+    const char *bare = "abcdefgh%In";
+    ints[1] = -1;
+    _snprintf(buffer, sizeof(buffer), bare, &ints[1]);
+    ok(ints[1] == 8 && ints[0] == -1 && ints[2] == -1, "%%In: %d\n", ints[1]);
     int plain = -1;
     _snprintf(buffer, sizeof(buffer), "a%n", &plain);
     ok(plain == 1, "%%n: %d\n", plain);

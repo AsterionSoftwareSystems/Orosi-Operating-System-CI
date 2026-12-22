@@ -26,6 +26,9 @@ public:
     STDMETHODIMP GetTitle(IShellItemArray *psiItemArray, PWSTR *ppszName) override
     {
         CStringW Title(MAKEINTRESOURCEW(IDS_MENUITEM));
+        Title.Replace(L"&&", L"\x1");
+        Title.Remove(L'&');
+        Title.Replace(L'\x1', L'&');
         return SHStrDup(Title, ppszName);
     }
     STDMETHODIMP GetIcon(IShellItemArray *psiItemArray, PWSTR *ppszIcon) override

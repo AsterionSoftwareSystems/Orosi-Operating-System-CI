@@ -257,6 +257,9 @@ void App_SetPage(int pg);
 void App_UpdateNow(void);        /* force a data tick + refresh */
 UINT App_TimerMs(void);          /* 0 = paused */
 void App_SmpDiagGraphPaint(void);
+BOOL App_IsElevated(void);
+/* An action failed: ERROR_ACCESS_DENIED in a limited instance offers a restart as administrator */
+void App_ReportDenied(HWND owner, const WCHAR* title, const WCHAR* failure, DWORD error);
 
 /* frame -> pages notification messages */
 #define WM_APP_SEARCH      (WM_APP + 1)   /* search text changed          */
@@ -771,7 +774,7 @@ namespace Data
 
     ProcRow* FindProc(ULONG pid);
 
-    /* actions */
+    /* actions; on failure GetLastError() is the reason */
     BOOL KillProcess(ULONG pid, BOOL tree);
     BOOL SetEfficiency(ULONG pid, BOOL on);
     BOOL IsEfficiency(const ProcRow& p);

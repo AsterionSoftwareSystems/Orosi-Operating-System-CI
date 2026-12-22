@@ -40,6 +40,8 @@ static ULONGLONG s_smpDiagSampleTick;
 static ULONGLONG s_smpDiagLastPaintTick;
 static ULONG s_smpDiagSequence;
 static ULONG s_smpDiagPaintedSequence;
+static HANDLE s_instanceMutex;
+static int s_requestedPage = -1;    /* /page:N from a restart as administrator */
 
 /* nav rail items */
 struct RailItem { int page; IconId icon; const WCHAR* label; };
@@ -999,6 +1001,80 @@ static BOOL RelaunchNative(int nCmdShow)
     return TRUE;
 }
 
+BOOL App_IsElevated(void)
+{
+    static int s_elevated = -1;
+    if (s_elevated < 0)
+    {
+        HANDLE token;
+        TOKEN_ELEVATION elevation = { 0 };
+        DWORD cb = 0;
+        s_elevated = 0;
+        if (OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token))
+        {
+            if (GetTokenInformation(token, TokenElevation, &elevation, sizeof(elevation), &cb))
+                s_elevated = elevation.TokenIsElevated ? 1 : 0;
+            CloseHandle(token);
+        }
+    }
+    return s_elevated;
+}
+
+/* The elevated copy opens on the same page and takes over the instance mutex; this one closes */
+static BOOL App_RestartElevated(void)
+{
+    WCHAR exe[MAX_PATH], params[32];
+    UINT n = GetSystemDirectoryW(exe, _countof(exe));
+    if (n == 0 || n >= _countof(exe) || FAILED(StringCchCatW(exe, _countof(exe), L"\\taskmgr.exe")))
+        return FALSE;
+    StringCchPrintfW(params, _countof(params), L"/page:%d", g_app.page);
+
+    if (s_instanceMutex)
+    {
+        ReleaseMutex(s_instanceMutex);
+        CloseHandle(s_instanceMutex);
+        s_instanceMutex = NULL;
+    }
+
+    SHELLEXECUTEINFOW sei;
+    ZeroMemory(&sei, sizeof(sei));
+    sei.cbSize = sizeof(sei);
+    sei.fMask = SEE_MASK_NOASYNC;
+    sei.hwnd = g_app.hFrame;
+    sei.lpVerb = L"runas";
+    sei.lpFile = exe;
+    sei.lpParameters = params;
+    sei.nShow = SW_SHOWNORMAL;
+    if (ShellExecuteExW(&sei))
+    {
+        PostMessageW(g_app.hFrame, WM_CLOSE, 0, 0);
+        return TRUE;
+    }
+
+    /* declined or failed: stay the single instance */
+    s_instanceMutex = CreateMutexW(NULL, TRUE, L"Local\\ROS_TaskMgr");
+    return FALSE;
+}
+
+void App_ReportDenied(HWND owner, const WCHAR* title, const WCHAR* failure, DWORD error)
+{
+    if (error != ERROR_ACCESS_DENIED || App_IsElevated())
+    {
+        ConfirmOpts o = { title, failure, L"OK", NULL, NULL, NULL, FALSE };
+        Dlg_Confirm(owner, o);
+        return;
+    }
+
+    /* Windows' text for a limited Task Manager, plus the restart it tells the user to do */
+    (void)title;
+    ConfirmOpts o = { L"Access denied.",
+                      L"You need administrator privileges to complete this task. "
+                      L"Restart Task Manager as an administrator and try again.",
+                      L"Restart as administrator", L"Cancel", NULL, NULL, FALSE };
+    if (Dlg_Confirm(owner, o))
+        App_RestartElevated();
+}
+
 int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrev, LPWSTR lpCmdLine, int nCmdShow)
 {
     (void)hPrev;
@@ -1017,8 +1093,8 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrev, LPWSTR lpCmdLine, int 
         return 0;
 
     /* single instance */
-    HANDLE mutex = CreateMutexW(NULL, TRUE, L"Local\\ROS_TaskMgr");
-    if (mutex && GetLastError() == ERROR_ALREADY_EXISTS)
+    s_instanceMutex = CreateMutexW(NULL, TRUE, L"Local\\ROS_TaskMgr");
+    if (s_instanceMutex && GetLastError() == ERROR_ALREADY_EXISTS)
     {
         HWND prev = FindWindowW(FRAME_CLASS, NULL);
         if (prev)
@@ -1058,6 +1134,15 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrev, LPWSTR lpCmdLine, int 
         g_app.st.startPage = PG_PERFORMANCE;
         g_app.st.speed = SPD_HIGH;
         SmpDiagInitialize();
+    }
+    {
+        const WCHAR* page = StrStrIW(lpCmdLine, L"/page:");
+        if (page)
+        {
+            int value = StrToIntW(page + 6);
+            if (value >= 0 && value < PG_SETTINGS)
+                s_requestedPage = value;
+        }
     }
     App_ApplyTheme();
 
@@ -1105,7 +1190,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrev, LPWSTR lpCmdLine, int 
     }
 
     g_app.page = -1;
-    int startPage = (int)g_app.st.startPage;
+    int startPage = (s_requestedPage >= 0) ? s_requestedPage : (int)g_app.st.startPage;
     if (startPage < 0 || startPage >= PG_SETTINGS) startPage = PG_PROCESSES;
     g_app.page = startPage;
     GetPage(startPage);
@@ -1145,6 +1230,6 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrev, LPWSTR lpCmdLine, int 
     Gdiplus::GdiplusShutdown(s_gdiplusToken);
     if (s_comInitialized)
         CoUninitialize();
-    if (mutex) CloseHandle(mutex);
+    if (s_instanceMutex) CloseHandle(s_instanceMutex);
     return (int)msg.wParam;
 }

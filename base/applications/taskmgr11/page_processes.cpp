@@ -53,12 +53,8 @@ void Action_EndTask(HWND owner, ProcRow* p, BOOL confirm)
     }
 
     if (!Data::KillProcess(p->pid, FALSE))
-    {
-        ConfirmOpts o = { L"Unable to terminate process",
-                          L"The operation could not be completed.\nAccess is denied.",
-                          L"OK", NULL, NULL, NULL, FALSE };
-        Dlg_Confirm(owner, o);
-    }
+        App_ReportDenied(owner, L"Unable to terminate process",
+                         L"The operation could not be completed.\nAccess is denied.", GetLastError());
 }
 
 void Action_ToggleEfficiency(HWND owner, ProcRow* p)
@@ -85,7 +81,9 @@ void Action_ToggleEfficiency(HWND owner, ProcRow* p)
         }
         if (!go) return;
     }
-    Data::SetEfficiency(p->pid, !on);
+    if (!Data::SetEfficiency(p->pid, !on))
+        App_ReportDenied(owner, L"Efficiency mode",
+                         L"Unable to change efficiency mode.\nAccess is denied.", GetLastError());
     Frame_UpdateCommandStates();
 }
 

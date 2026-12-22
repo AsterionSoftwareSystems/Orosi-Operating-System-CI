@@ -377,6 +377,12 @@ BOOLEAN
 NTAPI
 PopStandbyIsActive(VOID);
 
+NTSTATUS
+NTAPI
+PopStandbyRequest(
+    _In_ ULONG Flags,
+    _In_ BOOLEAN Wait);
+
 VOID
 NTAPI
 PopInitializeStandby(

@@ -197,7 +197,6 @@ PopApplyDisplayState(
 
     PopPublishDisplayState(State);
 
-    /* Any display-on while in modern standby is the wake: PopStandbyEnter resumes the paused processes */
     if (State != PowerMonitorOff && PopStandbyActive)
         KeSetEvent(&PopStandbyWakeEvent, IO_NO_INCREMENT, FALSE);
 }
@@ -209,8 +208,6 @@ PopStandbyIsActive(VOID)
     return PopStandbyActive != 0;
 }
 
-/* Modern standby, entered from the sleep path only: a dark screen alone leaves every program running.
-   Blocks until the first input or the power button turns the display on again. */
 NTSTATUS
 NTAPI
 PopStandbyEnter(

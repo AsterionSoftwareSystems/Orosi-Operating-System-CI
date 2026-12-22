@@ -13,6 +13,13 @@
 #ifndef _NEW
 #define _NEW
 #endif
+/* The STL headers drop the windef.h min/max macros that precomp.h and this file use */
+#ifndef max
+#define max(a, b) (((a) > (b)) ? (a) : (b))
+#endif
+#ifndef min
+#define min(a, b) (((a) < (b)) ? (a) : (b))
+#endif
 #include "precomp.h"
 #include <oleacc.h>
 #include <mmdeviceapi.h>

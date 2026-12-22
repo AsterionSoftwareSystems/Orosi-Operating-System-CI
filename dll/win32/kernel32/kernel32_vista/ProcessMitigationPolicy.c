@@ -24,7 +24,7 @@ typedef struct _K32_PROCESS_MITIGATION_INFORMATION
 #define K32_PROCESS_SEHOP_POLICY ((PROCESS_MITIGATION_POLICY)18)
 
 /* One supported value bit for each creation policy implemented below. */
-#define K32_MITIGATION_OPTIONS_WORD1 0x1111101111111101ULL
+#define K32_MITIGATION_OPTIONS_WORD1 0x1111101133333303ULL
 
 #define K32_MITIGATION_OPTION2_MODULE_TAMPERING       (0x1ULL << 12)
 #define K32_MITIGATION_OPTION2_RESTRICT_BRANCH        (0x1ULL << 16)
@@ -141,9 +141,14 @@ GetProcessMitigationPolicy(
         return TRUE;
     }
 
-    if (MitigationPolicy != ProcessDEPPolicy || dwLength != sizeof(*DepPolicy))
+    if (MitigationPolicy != ProcessDEPPolicy)
     {
         SetLastError(ERROR_NOT_SUPPORTED);
+        return FALSE;
+    }
+    if (dwLength != sizeof(*DepPolicy))
+    {
+        SetLastError(ERROR_INVALID_PARAMETER);
         return FALSE;
     }
 
@@ -151,7 +156,7 @@ GetProcessMitigationPolicy(
     RtlZeroMemory(DepPolicy, sizeof(*DepPolicy));
 #ifdef _WIN64
     UNREFERENCED_PARAMETER(hProcess);
-    DepPolicy->Flags = PROCESS_DEP_ENABLE;
+    DepPolicy->Flags = PROCESS_DEP_ENABLE | PROCESS_DEP_DISABLE_ATL_THUNK_EMULATION;
     DepPolicy->Permanent = TRUE;
     return TRUE;
 #else
@@ -170,7 +175,6 @@ SetProcessMitigationPolicy(
     _In_reads_bytes_(dwLength) PVOID lpBuffer,
     _In_ SIZE_T dwLength)
 {
-    PK32_PROCESS_MITIGATION_DEP_POLICY DepPolicy;
 
     if ((ULONG)MitigationPolicy > (ULONG)K32_PROCESS_REDIRECTION_TRUST_POLICY)
     {
@@ -200,6 +204,12 @@ SetProcessMitigationPolicy(
             SetLastError(ERROR_INVALID_PARAMETER);
             return FALSE;
         }
+        if (MitigationPolicy == ProcessSystemCallFilterPolicy ||
+            MitigationPolicy == ProcessPayloadRestrictionPolicy)
+        {
+            SetLastError(ERROR_INVALID_PARAMETER);
+            return FALSE;
+        }
         Information.Flags = *(PDWORD)lpBuffer;
         Status = NtSetInformationProcess(NtCurrentProcess(), ProcessMitigationPolicy, &Information, sizeof(Information));
         if (!NT_SUCCESS(Status))
@@ -210,27 +220,28 @@ SetProcessMitigationPolicy(
         return TRUE;
     }
 
-    if (MitigationPolicy != ProcessDEPPolicy || !lpBuffer || dwLength != sizeof(*DepPolicy))
-    {
-        SetLastError(ERROR_NOT_SUPPORTED);
-        return FALSE;
-    }
-
-    DepPolicy = lpBuffer;
-    if (DepPolicy->Flags & ~(PROCESS_DEP_ENABLE | PROCESS_DEP_DISABLE_ATL_THUNK_EMULATION))
+    if (MitigationPolicy == ProcessMitigationOptionsMask)
     {
         SetLastError(ERROR_INVALID_PARAMETER);
         return FALSE;
     }
 
-#ifdef _WIN64
-    if (!(DepPolicy->Flags & PROCESS_DEP_ENABLE) || (DepPolicy->Flags & PROCESS_DEP_DISABLE_ATL_THUNK_EMULATION))
+    if (MitigationPolicy != ProcessDEPPolicy || !lpBuffer)
     {
         SetLastError(ERROR_NOT_SUPPORTED);
         return FALSE;
     }
-    return TRUE;
+
+#ifdef _WIN64
+    SetLastError(ERROR_NOT_SUPPORTED);
+    return FALSE;
 #else
-    return SetProcessDEPPolicy(DepPolicy->Flags);
+    if (dwLength != sizeof(K32_PROCESS_MITIGATION_DEP_POLICY) || ((PK32_PROCESS_MITIGATION_DEP_POLICY)lpBuffer)->Flags != 0)
+    {
+        SetLastError(ERROR_INVALID_PARAMETER);
+        return FALSE;
+    }
+    SetLastError(ERROR_ACCESS_DENIED);
+    return FALSE;
 #endif
 }

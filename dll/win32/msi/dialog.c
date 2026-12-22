@@ -4515,13 +4515,6 @@ static INT_PTR CALLBACK basic_ui_proc( HWND hwnd, UINT msg, WPARAM wparam, LPARA
     case WM_INITDIALOG:
         SetWindowLongPtrW( hwnd, DWLP_USER, lparam );
         return TRUE;
-    case WM_CLOSE:
-        if (!ui)
-        {
-            DestroyWindow( hwnd );
-            return TRUE;
-        }
-        break;
     case WM_COMMAND:
         if (LOWORD(wparam) == IDCANCEL && ui)
         {
@@ -4579,11 +4572,13 @@ void msi_preparing_hide( void )
 
     if (!hwnd)
         return;
+    if (GetWindowThreadProcessId( hwnd, NULL ) != GetCurrentThreadId())
+    {
+        ShowWindowAsync( hwnd, SW_HIDE );
+        return;
+    }
     preparing_hwnd = NULL;
-    if (GetWindowThreadProcessId( hwnd, NULL ) == GetCurrentThreadId())
-        DestroyWindow( hwnd );
-    else
-        PostMessageW( hwnd, WM_CLOSE, 0, 0 );
+    DestroyWindow( hwnd );
 }
 
 void msi_basic_ui_start( MSIPACKAGE *package )

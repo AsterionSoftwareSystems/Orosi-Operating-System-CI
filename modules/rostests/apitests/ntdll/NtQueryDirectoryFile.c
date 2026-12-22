@@ -391,6 +391,161 @@ TestUserBufferProbe(VOID)
     NtFreeVirtualMemory(NtCurrentProcess(), &Base, &Size, MEM_RELEASE);
 }
 
+static VOID
+CountAdjacentLinks(_In_ HANDLE Handle, _In_ PUNICODE_STRING Filter, _In_ BOOLEAN SingleEntry,
+                   _Out_ PULONG SeenA, _Out_ PULONG SeenB)
+{
+    UNICODE_STRING NameA = RTL_CONSTANT_STRING(L"hl_a.txt");
+    UNICODE_STRING NameB = RTL_CONSTANT_STRING(L"hl_b.txt");
+    UNICODE_STRING Name;
+    IO_STATUS_BLOCK IoStatus;
+    PFILE_DIRECTORY_INFORMATION Entry;
+    NTSTATUS Status;
+    ULONG Calls;
+    union
+    {
+        FILE_DIRECTORY_INFORMATION Information;
+        UCHAR Bytes[1024];
+    } Buffer;
+
+    *SeenA = *SeenB = 0;
+    for (Calls = 0; Calls < 16; ++Calls)
+    {
+        Status = NtQueryDirectoryFile(Handle, NULL, NULL, NULL, &IoStatus,
+                                      &Buffer, sizeof(Buffer), FileDirectoryInformation,
+                                      SingleEntry, Calls == 0 ? Filter : NULL, Calls == 0);
+        if (Status == STATUS_NO_MORE_FILES)
+            break;
+        ok_hex(Status, STATUS_SUCCESS);
+        if (!NT_SUCCESS(Status))
+            break;
+
+        Entry = &Buffer.Information;
+        for (;;)
+        {
+            Name.Length = Name.MaximumLength = (USHORT)Entry->FileNameLength;
+            Name.Buffer = Entry->FileName;
+            if (RtlEqualUnicodeString(&Name, &NameA, TRUE))
+                (*SeenA)++;
+            else if (RtlEqualUnicodeString(&Name, &NameB, TRUE))
+                (*SeenB)++;
+            if (Entry->NextEntryOffset == 0)
+                break;
+            Entry = (PFILE_DIRECTORY_INFORMATION)((PUCHAR)Entry + Entry->NextEntryOffset);
+        }
+    }
+}
+
+static VOID
+CheckLinkShortName(_In_ HANDLE Handle, _In_ PUNICODE_STRING Filter)
+{
+    UNICODE_STRING OtherShort = RTL_CONSTANT_STRING(L"HL_A.TXT");
+    UNICODE_STRING Short;
+    IO_STATUS_BLOCK IoStatus;
+    NTSTATUS Status;
+    union
+    {
+        FILE_BOTH_DIR_INFORMATION Information;
+        UCHAR Bytes[1024];
+    } Buffer;
+
+    RtlZeroMemory(&Buffer, sizeof(Buffer));
+    Status = NtQueryDirectoryFile(Handle, NULL, NULL, NULL, &IoStatus,
+                                  &Buffer, sizeof(Buffer), FileBothDirectoryInformation,
+                                  TRUE, Filter, TRUE);
+    ok_hex(Status, STATUS_SUCCESS);
+    if (!NT_SUCCESS(Status))
+        return;
+    Short.Length = Short.MaximumLength = Buffer.Information.ShortNameLength;
+    Short.Buffer = Buffer.Information.ShortName;
+    ok(!RtlEqualUnicodeString(&Short, &OtherShort, TRUE),
+       "hl_b.txt reports the short name of hl_a.txt\n");
+}
+
+static VOID
+TestAdjacentHardLinks(VOID)
+{
+    WCHAR Temp[MAX_PATH], Root[4], FileSystem[MAX_PATH], Dir[MAX_PATH], A[MAX_PATH], B[MAX_PATH];
+    UNICODE_STRING NtDir;
+    OBJECT_ATTRIBUTES Attributes;
+    IO_STATUS_BLOCK IoStatus;
+    UNICODE_STRING Both = RTL_CONSTANT_STRING(L"hl_*");
+    UNICODE_STRING OnlyB = RTL_CONSTANT_STRING(L"hl_b*");
+    HANDLE Handle, File;
+    NTSTATUS Status;
+    ULONG SeenA, SeenB;
+
+    GetTempPathW(RTL_NUMBER_OF(Temp), Temp);
+    StringCchCopyNW(Root, RTL_NUMBER_OF(Root), Temp, 3);
+    if (!GetVolumeInformationW(Root, NULL, 0, NULL, NULL, NULL, FileSystem, RTL_NUMBER_OF(FileSystem)) ||
+        wcscmp(FileSystem, L"NTFS") != 0)
+    {
+        skip("The temp directory is not on NTFS\n");
+        return;
+    }
+
+    StringCchPrintfW(Dir, RTL_NUMBER_OF(Dir), L"%sqdirhl%lu", Temp, GetCurrentProcessId());
+    StringCchPrintfW(A, RTL_NUMBER_OF(A), L"%s\\hl_a.txt", Dir);
+    StringCchPrintfW(B, RTL_NUMBER_OF(B), L"%s\\hl_b.txt", Dir);
+    if (!CreateDirectoryW(Dir, NULL))
+    {
+        ok(FALSE, "CreateDirectoryW failed with %lu\n", GetLastError());
+        return;
+    }
+    File = CreateFileW(A, GENERIC_WRITE, 0, NULL, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, NULL);
+    ok(File != INVALID_HANDLE_VALUE, "CreateFileW failed with %lu\n", GetLastError());
+    if (File == INVALID_HANDLE_VALUE)
+        goto Cleanup;
+    CloseHandle(File);
+    if (!CreateHardLinkW(B, A, NULL))
+    {
+        ok(FALSE, "CreateHardLinkW failed with %lu\n", GetLastError());
+        goto Cleanup;
+    }
+
+    if (!RtlDosPathNameToNtPathName_U(Dir, &NtDir, NULL, NULL))
+    {
+        ok(FALSE, "RtlDosPathNameToNtPathName_U failed\n");
+        goto Cleanup;
+    }
+    InitializeObjectAttributes(&Attributes, &NtDir, OBJ_CASE_INSENSITIVE, NULL, NULL);
+    Status = NtOpenFile(&Handle, FILE_LIST_DIRECTORY | SYNCHRONIZE, &Attributes, &IoStatus,
+                        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                        FILE_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT);
+    ok_hex(Status, STATUS_SUCCESS);
+    if (!NT_SUCCESS(Status))
+    {
+        RtlFreeUnicodeString(&NtDir);
+        goto Cleanup;
+    }
+
+    CountAdjacentLinks(Handle, &Both, TRUE, &SeenA, &SeenB);
+    ok_long(SeenA, 1);
+    ok_long(SeenB, 1);
+    CountAdjacentLinks(Handle, &Both, FALSE, &SeenA, &SeenB);
+    ok_long(SeenA, 1);
+    ok_long(SeenB, 1);
+    NtClose(Handle);
+
+    Status = NtOpenFile(&Handle, FILE_LIST_DIRECTORY | SYNCHRONIZE, &Attributes, &IoStatus,
+                        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                        FILE_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT);
+    RtlFreeUnicodeString(&NtDir);
+    ok_hex(Status, STATUS_SUCCESS);
+    if (!NT_SUCCESS(Status))
+        goto Cleanup;
+    CountAdjacentLinks(Handle, &OnlyB, TRUE, &SeenA, &SeenB);
+    ok_long(SeenA, 0);
+    ok_long(SeenB, 1);
+    CheckLinkShortName(Handle, &OnlyB);
+    NtClose(Handle);
+
+Cleanup:
+    DeleteFileW(B);
+    DeleteFileW(A);
+    RemoveDirectoryW(Dir);
+}
+
 START_TEST(NtQueryDirectoryFile)
 {
     UNICODE_STRING Directory = RTL_CONSTANT_STRING(L"\\SystemRoot\\System32");
@@ -449,4 +604,5 @@ START_TEST(NtQueryDirectoryFile)
     TestSmallDirectoryBuffer();
     TestUserBufferProbe();
     TestConcurrentEnumeration();
+    TestAdjacentHardLinks();
 }

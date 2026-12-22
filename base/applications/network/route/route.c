@@ -15,6 +15,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <malloc.h>
+#include <errno.h>
+#include <wctype.h>
 
 #include <windef.h>
 #include <winbase.h>
@@ -40,6 +42,25 @@
 #define PERSISTENT_FLAG   0x2
 #define IPV4_ONLY_FLAG    0x4
 #define IPV6_ONLY_FLAG    0x8
+
+/*
+ * Command results besides 0 (success) and 1 (usage): an operation that
+ * failed after its arguments were accepted exits with 0, as on Windows,
+ * and a bad metric exits with 1 without the usage text.
+ */
+#define ROUTE_FAILED      3
+#define ROUTE_BAD_METRIC  4
+
+static
+int
+OperationFailed(
+    _In_ UINT MessageId,
+    _In_ DWORD Error)
+{
+    ConResPrintf(StdErr, MessageId);
+    ConMsgPuts(StdErr, FORMAT_MESSAGE_FROM_SYSTEM, NULL, Error, LANG_USER_DEFAULT);
+    return ROUTE_FAILED;
+}
 
 static
 BOOL
@@ -244,7 +265,9 @@ PrintPersistentRoutes(
                           0,
                           KEY_READ,
                           &hKey);
-    if (Error == ERROR_SUCCESS)
+    if (Error == ERROR_FILE_NOT_FOUND)
+        Error = ERROR_SUCCESS;
+    else if (Error == ERROR_SUCCESS)
     {
         for (;;)
         {
@@ -272,7 +295,7 @@ PrintPersistentRoutes(
                                       &Gateway,
                                       &Metric);
 
-            if (MatchWildcard(Destination, Filter))
+            if (Metric && MatchWildcard(Destination, Filter))
             {
                 if (EntriesFound == FALSE)
                     ConResPrintf(StdOut, IDS_PERSISTENT_HEADER);
@@ -623,10 +646,7 @@ AddRoute6(
     int i;
 
     if (flags & PERSISTENT_FLAG)
-    {
-        ConResPrintf(StdErr, IDS_ROUTE_ADD_ERROR);
-        return 2;
-    }
+        return OperationFailed(IDS_ROUTE_ADD_ERROR, ERROR_NOT_SUPPORTED);
 
     InitializeIpForwardEntry(&Row);
     Row.DestinationPrefix.Prefix.Ipv6.sin6_family = AF_INET6;
@@ -651,17 +671,13 @@ AddRoute6(
         if (IN6_IS_ADDR_UNSPECIFIED(&Target.sin6_addr) || IN6_IS_ADDR_LINKLOCAL(&Target.sin6_addr) ||
             GetBestInterfaceEx((PSOCKADDR)&Target, &Row.InterfaceIndex) != NO_ERROR)
         {
-            ConResPrintf(StdErr, IDS_ROUTE_ADD_ERROR);
-            return 2;
+            return OperationFailed(IDS_ROUTE_ADD_ERROR, ERROR_INVALID_PARAMETER);
         }
     }
 
     Error = CreateIpForwardEntry2(&Row);
     if (Error != NO_ERROR)
-    {
-        ConResPrintf(StdErr, IDS_ROUTE_ADD_ERROR);
-        return 2;
-    }
+        return OperationFailed(IDS_ROUTE_ADD_ERROR, Error);
     return 0;
 }
 
@@ -689,11 +705,9 @@ DeleteRoutes6(
         HaveGateway = TRUE;
     }
 
-    if (GetIpForwardTable2(AF_INET6, &Table) != NO_ERROR)
-    {
-        ConResPrintf(StdErr, IDS_ROUTE_DEL_ERROR);
-        return 2;
-    }
+    Error = GetIpForwardTable2(AF_INET6, &Table);
+    if (Error != NO_ERROR)
+        return OperationFailed(IDS_ROUTE_DEL_ERROR, Error);
     for (i = 0; i < Table->NumEntries; i++)
     {
         PMIB_IPFORWARD_ROW2 Row = &Table->Table[i];
@@ -709,11 +723,10 @@ DeleteRoutes6(
     }
     FreeMibTable(Table);
 
-    if (Error != NO_ERROR || !Deleted)
-    {
-        ConResPrintf(StdErr, IDS_ROUTE_DEL_ERROR);
-        return 2;
-    }
+    if (Error == NO_ERROR && !Deleted)
+        Error = ERROR_NOT_FOUND;
+    if (Error != NO_ERROR)
+        return OperationFailed(IDS_ROUTE_DEL_ERROR, Error);
     return 0;
 }
 
@@ -754,52 +767,107 @@ PrintRoutes(
 
 static
 BOOL
+ParseIpv4Argument(
+    _In_ PCWSTR String,
+    _Out_ PDWORD Address)
+{
+    IN_ADDR Addr;
+    PCWSTR Terminator;
+
+    if (!NT_SUCCESS(RtlIpv4StringToAddressW(String, TRUE, &Terminator, &Addr)) || *Terminator)
+        return FALSE;
+    *Address = Addr.S_un.S_addr;
+    return TRUE;
+}
+
+static
+BOOL
+ParseNumberArgument(
+    _In_ PCWSTR String,
+    _In_ int Base,
+    _Out_ PDWORD Value)
+{
+    PWSTR End;
+    unsigned long Parsed;
+
+    if (!iswdigit(*String))
+        return FALSE;
+    errno = 0;
+    Parsed = wcstoul(String, &End, Base);
+    if (errno == ERANGE || *End || Parsed > MAXDWORD)
+        return FALSE;
+    *Value = (DWORD)Parsed;
+    return TRUE;
+}
+
+/*
+ * Returns 0, 1 for the usage text, ROUTE_BAD_METRIC, or ROUTE_FAILED with
+ * *Error set: like Windows, a destination, mask or gateway that is not an
+ * IPv4 address fails the addition instead of printing the usage.
+ */
+static
+int
 ConvertAddCmdLine(
     _Out_ PMIB_IPFORWARDROW RowToAdd,
     _In_ int argc,
     _In_ WCHAR **argv,
-    _In_ int start)
+    _In_ int start,
+    _Out_ PDWORD Error)
 {
     int i;
-    char addr[16];
+    BOOL HaveGateway = FALSE, BadAddress = FALSE;
 
-    if (argc > start)
-    {
-        wcstombs(addr, argv[start], 16);
-        RowToAdd->dwForwardDest = inet_addr(addr);
-    }
-    else
-        return FALSE;
+    *Error = NO_ERROR;
+    if (argc <= start)
+        return 1;
+    if (!ParseIpv4Argument(argv[start], &RowToAdd->dwForwardDest))
+        BadAddress = TRUE;
+
+    RowToAdd->dwForwardMask = INADDR_BROADCAST;
 
     for (i = start + 1; i < argc; i++)
     {
         if (!_wcsicmp(argv[i], L"mask"))
         {
-            i++;
-            if (i >= argc)
-                return FALSE;
-            wcstombs(addr, argv[i], 16);
-            RowToAdd->dwForwardMask = inet_addr(addr);
+            if (++i >= argc)
+                return 1;
+            if (!ParseIpv4Argument(argv[i], &RowToAdd->dwForwardMask))
+                BadAddress = TRUE;
         }
         else if (!_wcsicmp(argv[i], L"metric"))
         {
-            i++;
-            if (i >= argc) 
-                return FALSE;
-            RowToAdd->dwForwardMetric1 = _wtoi(argv[i]);
+            if (++i >= argc)
+                return 1;
+            if (!ParseNumberArgument(argv[i], 10, &RowToAdd->dwForwardMetric1))
+            {
+                ConResPrintf(StdErr, IDS_BAD_METRIC, argv[i]);
+                return ROUTE_BAD_METRIC;
+            }
         }
         else if (!_wcsicmp(argv[i], L"if"))
         {
-            i++;
-            if (i >= argc)
-                return FALSE;
+            if (++i >= argc)
+                return 1;
             RowToAdd->dwForwardIfIndex = wcstoul(argv[i], NULL, 0);
+        }
+        else if (!HaveGateway)
+        {
+            HaveGateway = TRUE;
+            if (!ParseIpv4Argument(argv[i], &RowToAdd->dwForwardNextHop))
+                BadAddress = TRUE;
         }
         else
         {
-            wcstombs(addr, argv[i], 16);
-            RowToAdd->dwForwardNextHop = inet_addr(addr);
+            return 1;
         }
+    }
+
+    if (!HaveGateway)
+        return 1;
+    if (BadAddress)
+    {
+        *Error = ERROR_INVALID_PARAMETER;
+        return ROUTE_FAILED;
     }
 
     /* Restrict metric value to range 1 to 9999 */
@@ -808,11 +876,16 @@ ConvertAddCmdLine(
     else if (RowToAdd->dwForwardMetric1 > 9999)
         RowToAdd->dwForwardMetric1 = 9999;
 
-    if (!RowToAdd->dwForwardIfIndex &&
-        GetBestInterface(RowToAdd->dwForwardNextHop, &RowToAdd->dwForwardIfIndex) != NO_ERROR)
-        return FALSE;
+    RowToAdd->dwForwardProto = MIB_IPPROTO_NETMGMT;
 
-    return TRUE;
+    if (!RowToAdd->dwForwardIfIndex)
+    {
+        *Error = GetBestInterface(RowToAdd->dwForwardNextHop, &RowToAdd->dwForwardIfIndex);
+        if (*Error != NO_ERROR)
+            return ROUTE_FAILED;
+    }
+
+    return 0;
 }
 
 static
@@ -910,25 +983,28 @@ AddRoute(
 {
     MIB_IPFORWARDROW RowToAdd = { 0 };
     DWORD Error;
+    int ret;
 
     if (argc > start && wcschr(argv[start], L':'))
         return AddRoute6(argc, argv, start, flags);
 
-    if ((argc <= start) || !ConvertAddCmdLine(&RowToAdd, argc, argv, start))
-        return 1;
+    ret = ConvertAddCmdLine(&RowToAdd, argc, argv, start, &Error);
+    if (ret == ROUTE_FAILED)
+        return OperationFailed(IDS_ROUTE_ADD_ERROR, Error);
+    if (ret != 0)
+        return ret;
+
+    if ((RowToAdd.dwForwardDest & RowToAdd.dwForwardMask) != RowToAdd.dwForwardDest)
+        return OperationFailed(IDS_ROUTE_ADD_ERROR, ERROR_INVALID_PARAMETER);
 
     if (flags & DELETE_FLAG)
         DeleteCustomRoutes();
 
-    if (flags & PERSISTENT_FLAG)
+    Error = CreateIpForwardEntry(&RowToAdd);
+    if (Error == ERROR_SUCCESS && (flags & PERSISTENT_FLAG))
         Error = CreatePersistentIpForwardEntry(&RowToAdd);
-    else
-        Error = CreateIpForwardEntry(&RowToAdd);
     if (Error != ERROR_SUCCESS)
-    {
-        ConResPrintf(StdErr, IDS_ROUTE_ADD_ERROR);
-        return 2;
-    }
+        return OperationFailed(IDS_ROUTE_ADD_ERROR, Error);
 
     return 0;
 }
@@ -986,7 +1062,7 @@ DeletePersistentRoutes(
     PBOOL Deleted)
 {
 
-    WCHAR szBuffer[64];
+    WCHAR szBuffer[64], szParsed[64];
     DWORD dwIndex = 0, dwBufferSize;
     HKEY hKey;
     DWORD Error = ERROR_SUCCESS;
@@ -995,8 +1071,10 @@ DeletePersistentRoutes(
     Error = RegOpenKeyExW(HKEY_LOCAL_MACHINE,
                           L"SYSTEM\\CurrentControlSet\\Services\\Tcpip\\Parameters\\PersistentRoutes",
                           0,
-                          KEY_READ,
+                          KEY_READ | KEY_SET_VALUE,
                           &hKey);
+    if (Error == ERROR_FILE_NOT_FOUND)
+        return ERROR_SUCCESS;
     if (Error == ERROR_SUCCESS)
     {
         for (;;)
@@ -1019,7 +1097,8 @@ DeletePersistentRoutes(
                 break;
             }
 
-            ParsePersistentRouteValue(szBuffer,
+            wcscpy(szParsed, szBuffer);
+            ParsePersistentRouteValue(szParsed,
                                       &Destination,
                                       NULL,
                                       NULL,
@@ -1031,6 +1110,7 @@ DeletePersistentRoutes(
                 if (Error != ERROR_SUCCESS)
                     break;
                 *Deleted = TRUE;
+                continue;
             }
 
             dwIndex++;
@@ -1073,10 +1153,7 @@ DeleteRoutes(
         Error = ERROR_NOT_FOUND;
 
     if (Error != ERROR_SUCCESS)
-    {
-        ConResPrintf(StdErr, IDS_ROUTE_DEL_ERROR);
-        return 2;
-    }
+        return OperationFailed(IDS_ROUTE_DEL_ERROR, Error);
 
     return 0;
 }
@@ -1122,9 +1199,17 @@ wmain(
             if (!_wcsicmp(argv[i], L"print"))
                 ret = PrintRoutes(argc, argv, i + 1, flags);
             else if (!_wcsicmp(argv[i], L"add"))
+            {
                 ret = AddRoute(argc, argv, i + 1, flags);
+                if (ret == 0)
+                    ConResPrintf(StdOut, IDS_ROUTE_OK);
+            }
             else if (!_wcsicmp(argv[i], L"delete"))
+            {
                 ret = DeleteRoutes(argc, argv, i + 1, flags);
+                if (ret == 0)
+                    ConResPrintf(StdOut, IDS_ROUTE_OK);
+            }
             else
                 ret = 1;
 
@@ -1142,5 +1227,5 @@ wmain(
         ConResPrintf(StdErr, IDS_USAGE3);
     }
 
-    return (ret == 0) ? 0 : 1;
+    return (ret == 0 || ret == ROUTE_FAILED) ? 0 : 1;
 }

@@ -91,6 +91,7 @@ list(APPEND SOURCE
     MaximizedCaptionClick.c
     MenuUI.c
     MenuItemData.c
+    MenuRemoveRef.c
     MenuBarBackground.c
     MessageBoxLayout.c
     MessageStateAnalyzer.c
@@ -152,6 +153,7 @@ list(APPEND SOURCE
     SystemParametersInfo.c
     TrackMouseEvent.c
     TrackPopupMenuEx.c
+    UipiWindowParent.c
     UncoveredWindow.c
     UpdateRegion.c
     UserHandleGrantAccess.c

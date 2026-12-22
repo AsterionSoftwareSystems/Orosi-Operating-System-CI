@@ -35,7 +35,7 @@ BOOL Start(LPCTSTR ServiceName, LPCTSTR *ServiceArgs, INT ArgCount)
                                SC_MANAGER_CONNECT);
     if (hSCManager == NULL)
     {
-        _tprintf(_T("[SC] OpenSCManager FAILED %lu:\n\n"), GetLastError());
+        PrintApiFailure(_T("OpenSCManager"));
         bResult = FALSE;
         goto done;
     }
@@ -45,7 +45,7 @@ BOOL Start(LPCTSTR ServiceName, LPCTSTR *ServiceArgs, INT ArgCount)
                       SERVICE_START | SERVICE_QUERY_STATUS);
     if (hSc == NULL)
     {
-        _tprintf(_T("[SC] OpenService FAILED %lu:\n\n"), GetLastError());
+        PrintApiFailure(_T("OpenService"));
         bResult = FALSE;
         goto done;
     }
@@ -59,7 +59,7 @@ BOOL Start(LPCTSTR ServiceName, LPCTSTR *ServiceArgs, INT ArgCount)
                       ArgCount,
                       ServiceArgs))
     {
-        _tprintf(_T("[SC] StartService FAILED %lu:\n\n"), GetLastError());
+        PrintApiFailure(_T("StartService"));
         bResult = FALSE;
         goto done;
     }

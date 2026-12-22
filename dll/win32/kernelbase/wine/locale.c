@@ -641,12 +641,19 @@ static const struct geo_id *find_geo_name_entry( const WCHAR *name )
 }
 
 
+#ifdef __REACTOS__
+static void refresh_user_locale(void);
+#endif
+
 static const NLS_LOCALE_DATA *get_locale_by_name( const WCHAR *name, LCID *lcid )
 {
     const NLS_LOCALE_LCNAME_INDEX *entry;
 
     if (name == LOCALE_NAME_USER_DEFAULT)
     {
+#ifdef __REACTOS__
+        refresh_user_locale();
+#endif
         *lcid = user_lcid;
         return user_locale;
     }
@@ -738,6 +745,9 @@ const NLS_LOCALE_DATA * WINAPI NlsValidateLocale( LCID *lcid, ULONG flags )
     case LOCALE_CUSTOM_DEFAULT:
     case LOCALE_CUSTOM_UNSPECIFIED:
     case LOCALE_CUSTOM_UI_DEFAULT:
+#ifdef __REACTOS__
+        refresh_user_locale();
+#endif
         *lcid = user_lcid;
         return user_locale;
     default:
@@ -749,6 +759,27 @@ const NLS_LOCALE_DATA * WINAPI NlsValidateLocale( LCID *lcid, ULONG flags )
         return locale;
     }
 }
+
+#ifdef __REACTOS__
+/* Follow the session's user locale when winlogon changes it (long-lived logon UI). */
+static void refresh_user_locale(void)
+{
+    static LCID session_lcid;
+    const NLS_LOCALE_DATA *locale;
+    LCID lcid;
+
+    if (NtQueryDefaultLocale( TRUE, &lcid ) || lcid == session_lcid) return;
+    session_lcid = lcid;
+    if (lcid == LOCALE_NEUTRAL || lcid == LOCALE_USER_DEFAULT || lcid == LOCALE_SYSTEM_DEFAULT ||
+        lcid == LOCALE_CUSTOM_DEFAULT || lcid == LOCALE_CUSTOM_UNSPECIFIED || lcid == LOCALE_CUSTOM_UI_DEFAULT)
+        return;
+    /* session_lcid is already set, so this nested call does not come back here */
+    if (!(locale = NlsValidateLocale( &lcid, 0 )) || locale == user_locale) return;
+    user_locale = locale;
+    user_lcid = locale->ilanguage;
+    if (user_lcid == LOCALE_CUSTOM_UNSPECIFIED) user_lcid = LOCALE_CUSTOM_DEFAULT;
+}
+#endif
 
 
 static int locale_return_data( const WCHAR *data, int datalen, LCTYPE type, WCHAR *buffer, int len )

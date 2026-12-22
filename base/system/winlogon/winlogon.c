@@ -466,6 +466,7 @@ WinMain(
     ZeroMemory(WLSession, sizeof(WLSESSION));
     WLSession->DialogTimeout = 120; /* 2 minutes */
     WlHostInit();
+    SetDefaultLanguage(NULL);       /* the first logon UI process starts with .DEFAULT's locale */
     WlHostLogonInit(WLSession);     /* before the first status message, which starts a host */
 
     if (!CreateWindowStationAndDesktops(WLSession))
@@ -517,6 +518,16 @@ WinMain(
                          SetupType ? WLSession->ApplicationDesktop
                                    : WLSession->WinlogonDesktop,
                          IDS_REACTOSISSTARTINGUP);
+
+    /* On a normal boot (never a setup boot), finish any setup-account retirement that
+     * could not complete on an earlier boot, from this SYSTEM context before logon, so
+     * it is unaffected by the per-user LUA token filter. Launcher only; it always
+     * returns to the logon path, and does nothing unless msoobe left the marker. */
+    if (SetupType == 0)
+    {
+        WlRunSetupAccountRetire();
+        WlClearStaleUpgradeMarker();
+    }
 
 #if 0
     /* Connect to NetLogon service (lsass.exe) */

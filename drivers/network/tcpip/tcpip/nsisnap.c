@@ -274,6 +274,8 @@ NTSTATUS IfInfoIp6Query(ULONG TableId, PVOID *Buffer, PULONG Count)
 
 static BOOLEAN IfInfoEndpointWanted(PADDRESS_FILE AddrFile, ULONG Family, ULONG Protocol)
 {
+    if (Protocol == IFINFO_PROTOCOL_TCP_BOUND)
+        Protocol = IFINFO_PROTOCOL_TCP;
     if (AddrFile->Protocol != IPPROTO_TCP && AddrFile->Protocol != IPPROTO_UDP)
         return FALSE;
     if (Protocol != IFINFO_PROTOCOL_ANY && AddrFile->Protocol != Protocol)
@@ -358,11 +360,11 @@ static VOID IfInfoEmitRow(const ENDPOINT_ROW *Row, PENDPOINT_ROW Rows, ULONG Cap
  * every connection associated with it, which is how an accepted connection
  * exists at all (AFD associates it with the listening address). Report each
  * of them; reporting the listener alone lost every server-side connection. */
-static VOID IfInfoEmitEndpoints(PADDRESS_FILE AddrFile, PENDPOINT_ROW Rows, ULONG Capacity, PULONG Emitted)
+static VOID IfInfoEmitEndpoints(PADDRESS_FILE AddrFile, PENDPOINT_ROW Rows, ULONG Capacity, PULONG Emitted, BOOLEAN BoundOnly)
 {
     ENDPOINT_ROW Row;
     PCONNECTION_ENDPOINT *Connections = NULL, Connection;
-    ULONG Count = 0, i;
+    ULONG Count = 0, Found = 0, i;
 
     IfInfoFillAddressRow(AddrFile, &Row);
     if (AddrFile->Protocol != IPPROTO_TCP)
@@ -372,6 +374,8 @@ static VOID IfInfoEmitEndpoints(PADDRESS_FILE AddrFile, PENDPOINT_ROW Rows, ULON
     }
     if (AddrFile->Listener)
     {
+        if (BoundOnly)
+            return;
         Row.State = MIB_TCP_STATE_LISTEN;
         IfInfoEmitRow(&Row, Rows, Capacity, Emitted);
     }
@@ -395,7 +399,15 @@ static VOID IfInfoEmitEndpoints(PADDRESS_FILE AddrFile, PENDPOINT_ROW Rows, ULON
     }
     UnlockObject(AddrFile);
     if (Connections == NULL)
+    {
+        /* Nothing listens or connects on it: the address is only bound */
+        if (BoundOnly && Count == 0)
+        {
+            Row.State = MIB_TCP_STATE_CLOSED;
+            IfInfoEmitRow(&Row, Rows, Capacity, Emitted);
+        }
         return;
+    }
 
     for (i = 0; i < Count; i++)
     {
@@ -403,11 +415,22 @@ static VOID IfInfoEmitEndpoints(PADDRESS_FILE AddrFile, PENDPOINT_ROW Rows, ULON
         {
             IfInfoFillAddressRow(AddrFile, &Row);
             if (IfInfoFillConnectionRow(AddrFile, Connections[i], &Row))
-                IfInfoEmitRow(&Row, Rows, Capacity, Emitted);
+            {
+                Found++;
+                if (!BoundOnly)
+                    IfInfoEmitRow(&Row, Rows, Capacity, Emitted);
+            }
         }
         DereferenceObject(Connections[i]);
     }
     ExFreePoolWithTag(Connections, SNAPSHOT_TAG);
+
+    if (BoundOnly && Found == 0)
+    {
+        IfInfoFillAddressRow(AddrFile, &Row);
+        Row.State = MIB_TCP_STATE_CLOSED;
+        IfInfoEmitRow(&Row, Rows, Capacity, Emitted);
+    }
 }
 
 static VOID IfInfoResolveLinkLocalScopes(PENDPOINT_ROW Rows, ULONG Count)
@@ -481,7 +504,7 @@ NTSTATUS IfInfoEndpoints(ULONG Family, ULONG Protocol, PENDPOINT_ROW Rows, ULONG
 
     for (i = 0; i < Taken; i++)
     {
-        IfInfoEmitEndpoints(Files[i], Rows, Capacity, &Emitted);
+        IfInfoEmitEndpoints(Files[i], Rows, Capacity, &Emitted, Protocol == IFINFO_PROTOCOL_TCP_BOUND);
         DereferenceObject(Files[i]);
     }
     ExFreePoolWithTag(Files, SNAPSHOT_TAG);

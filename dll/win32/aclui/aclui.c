@@ -42,6 +42,7 @@ HINSTANCE hDllInstance;
 
 /* posted after an edit so every box shows the principal's new rights */
 #define WM_ACLUI_REFRESHCHECKS  (WM_APP + 1)
+#define WM_ACLUI_ORDERWARNING   (WM_APP + 2)
 typedef struct _SIDLOOKUPNOTIFYINFO
 {
     NMHDR nmh;
@@ -543,12 +544,23 @@ ReloadPrincipalsList(IN PSECURITY_PAGE sp)
     /* delete the cached ACL */
     FreePrincipalsList(sp,
                        &sp->PrincipalsListHead);
+    sp->DaclKind = DACL_KIND_ACES;
+    sp->NotCanonical = FALSE;
+    /* the text an empty list shows may have changed */
+    InvalidateRect(sp->hWndPrincipalsList, NULL, TRUE);
 
     /* query the ACL */
     hRet = sp->psi->lpVtbl->GetSecurity(sp->psi,
                                         DACL_SECURITY_INFORMATION | OWNER_SECURITY_INFORMATION,
                                         &SecurityDescriptor,
                                         FALSE);
+    if (hRet == E_ACCESSDENIED)
+    {
+        /* no READ_CONTROL: the page says so and Advanced still offers the owner change */
+        sp->DaclKind = DACL_KIND_DENIED;
+        SetOwnerText(sp, NULL);
+        return;
+    }
     if (SUCCEEDED(hRet) && SecurityDescriptor != NULL)
     {
         SECURITY_DESCRIPTOR_CONTROL Control = 0;
@@ -616,6 +628,19 @@ ReloadPrincipalsList(IN PSECURITY_PAGE sp)
 ClearOwner:
             SetOwnerText(sp,
                          NULL);
+        }
+
+        if (GetSecurityDescriptorDacl(SecurityDescriptor,
+                                      &DaclPresent,
+                                      &Dacl,
+                                      &DaclDefaulted))
+        {
+            if (!DaclPresent || Dacl == NULL)
+                sp->DaclKind = DACL_KIND_NULL;
+            else if (Dacl->AceCount == 0)
+                sp->DaclKind = DACL_KIND_EMPTY;
+            else if (AclLengthIsConsistent(Dacl) && !AclIsCanonical(Dacl, NULL))
+                sp->NotCanonical = TRUE;
         }
 
         if (GetSecurityDescriptorDacl(SecurityDescriptor,
@@ -841,14 +866,91 @@ FitPermissionsForLabel(IN PSECURITY_PAGE sp)
     InvalidateRect(sp->hPermissionsForLabel, NULL, TRUE);
 }
 
+/* during WM_INITDIALOG the page itself is not visible yet */
+static BOOL
+HasVisibleStyle(IN HWND hWnd)
+{
+    return (GetWindowLongPtrW(hWnd, GWL_STYLE) & WS_VISIBLE) != 0;
+}
+
+/* Without Read permission Windows replaces the names and permissions with an
+   information line that sends the user to Advanced */
+static VOID
+UpdateReadDeniedView(IN PSECURITY_PAGE sp)
+{
+    HWND NamesLabel = GetWindow(sp->hWndPrincipalsList, GW_HWNDPREV);
+    HWND Hide[] = { NamesLabel, sp->hWndPrincipalsList, sp->hBtnAdd, sp->hBtnRemove,
+                    GetDlgItem(sp->hWnd, IDC_LABEL_EDIT), sp->hPermissionsForLabel,
+                    GetDlgItem(sp->hWnd, IDC_LABEL_ALLOW), GetDlgItem(sp->hWnd, IDC_LABEL_DENY),
+                    sp->hAceCheckList };
+    BOOL Denied = (sp->DaclKind == DACL_KIND_DENIED);
+    UINT i;
+
+    if (Denied && sp->hDeniedText == NULL && NamesLabel != NULL)
+    {
+        HFONT Font = (HFONT)SendMessage(sp->hWnd, WM_GETFONT, 0, 0);
+        WCHAR Text[256];
+        RECT rcTop, rcBottom;
+        INT cxIcon = GetSystemMetrics(SM_CXSMICON), cyIcon = GetSystemMetrics(SM_CYSMICON);
+
+        if (!LoadStringW(hDllInstance, IDS_READ_DENIED_PAGE, Text, ARRAYSIZE(Text)))
+            Text[0] = L'\0';
+        GetWindowRect(NamesLabel, &rcTop);
+        GetWindowRect(sp->hAceCheckList, &rcBottom);
+        MapWindowPoints(HWND_DESKTOP, sp->hWnd, (LPPOINT)&rcTop, 2);
+        MapWindowPoints(HWND_DESKTOP, sp->hWnd, (LPPOINT)&rcBottom, 2);
+
+        sp->hDeniedIcon = CreateWindowExW(0, WC_STATICW, NULL, WS_CHILD | SS_ICON | SS_REALSIZEIMAGE,
+                                          rcTop.left, rcTop.top, cxIcon, cyIcon,
+                                          sp->hWnd, NULL, hDllInstance, NULL);
+        if (sp->hDeniedIcon != NULL)
+        {
+            HICON Icon = (HICON)LoadImageW(NULL, (LPCWSTR)IDI_INFORMATION, IMAGE_ICON,
+                                           cxIcon, cyIcon, LR_SHARED);
+            SendMessage(sp->hDeniedIcon, STM_SETICON, (WPARAM)Icon, 0);
+        }
+        sp->hDeniedText = CreateWindowExW(0, WC_STATICW, Text, WS_CHILD | SS_LEFT | SS_NOPREFIX,
+                                          rcTop.left + cxIcon + 6, rcTop.top,
+                                          rcBottom.right - rcTop.left - cxIcon - 6,
+                                          rcBottom.bottom - rcTop.top,
+                                          sp->hWnd, NULL, hDllInstance, NULL);
+        if (sp->hDeniedText != NULL && Font != NULL)
+            SendMessage(sp->hDeniedText, WM_SETFONT, (WPARAM)Font, FALSE);
+    }
+    if (sp->hDeniedText == NULL || Denied == HasVisibleStyle(sp->hDeniedText))
+        return;
+
+    /* only what was showing comes back: read-only pages keep Add hidden */
+    for (i = 0; i < ARRAYSIZE(Hide); i++)
+    {
+        if (Hide[i] == NULL)
+            continue;
+        if (Denied && HasVisibleStyle(Hide[i]))
+        {
+            sp->DeniedHidden |= 1u << i;
+            ShowWindow(Hide[i], SW_HIDE);
+        }
+        else if (!Denied && (sp->DeniedHidden & (1u << i)))
+        {
+            ShowWindow(Hide[i], SW_SHOW);
+        }
+    }
+    if (!Denied)
+        sp->DeniedHidden = 0;
+    ShowWindow(sp->hDeniedIcon, Denied ? SW_SHOW : SW_HIDE);
+    ShowWindow(sp->hDeniedText, Denied ? SW_SHOW : SW_HIDE);
+}
+
 static VOID
 UpdateControlStates(IN PSECURITY_PAGE sp)
 {
     PPRINCIPAL_LISTITEM Selected = (PPRINCIPAL_LISTITEM)ListViewGetSelectedItemData(sp->hWndPrincipalsList);
 
+    UpdateReadDeniedView(sp);
+
     /* on a page with Advanced this is the Edit... button, always there */
     EnableWindow(sp->hBtnRemove,
-                 sp->ReadOnly || Selected != NULL);
+                 sp->DaclKind != DACL_KIND_DENIED && (sp->ReadOnly || Selected != NULL));
     EnableWindow(sp->hAceCheckList,
                  Selected != NULL && !sp->ReadOnly);
 
@@ -1067,6 +1169,13 @@ LoadPermissionsList(IN PSECURITY_PAGE sp,
              CurAccess != LastAccess;
              CurAccess++)
         {
+            /* the widest general right is Full control: Deny of it locks the object */
+            if ((CurAccess->dwFlags & SI_ACCESS_GENERAL) &&
+                (CurAccess->mask & sp->FullAccess) == sp->FullAccess)
+            {
+                sp->FullAccess = CurAccess->mask;
+            }
+
             if (CurAccess->dwFlags & dwFlags)
             {
                 /* get the permission name, load it from a string table if necessary */
@@ -1661,6 +1770,101 @@ CollectAces(IN PSECURITY_PAGE sp,
     return Size;
 }
 
+/* TRUE when an explicit Deny entry for Everyone takes away full access */
+static BOOL
+DeniesEveryone(IN PSECURITY_PAGE sp)
+{
+    SID_IDENTIFIER_AUTHORITY World = SECURITY_WORLD_SID_AUTHORITY;
+    PSID Everyone = NULL;
+    PPRINCIPAL_LISTITEM Principal;
+    PACE_ENTRY AceEntry;
+    BOOL Denied = FALSE;
+
+    if (sp->FullAccess == 0 ||
+        !AllocateAndInitializeSid(&World, 1, SECURITY_WORLD_RID, 0, 0, 0, 0, 0, 0, 0, &Everyone))
+        return FALSE;
+
+    for (Principal = sp->PrincipalsListHead; Principal != NULL && !Denied; Principal = Principal->Next)
+    {
+        for (AceEntry = Principal->ACEs; AceEntry != NULL && !Denied; AceEntry = AceEntry->Next)
+        {
+            PACE_HEADER AceHeader = (PACE_HEADER)(AceEntry + 1);
+
+            Denied = AceHeader->AceType == ACCESS_DENIED_ACE_TYPE &&
+                     !(AceHeader->AceFlags & (INHERITED_ACE | INHERIT_ONLY_ACE)) &&
+                     (((PACCESS_DENIED_ACE)AceHeader)->Mask & sp->FullAccess) == sp->FullAccess &&
+                     EqualSid(AceHeaderToSID(AceHeader), Everyone);
+        }
+    }
+    FreeSid(Everyone);
+    return Denied;
+}
+
+/* Windows asks before writing a DACL that locks everyone out */
+static BOOL
+ConfirmDenyEveryone(IN PSECURITY_PAGE sp)
+{
+    LPCWSTR Name = sp->ObjectInfo.pszObjectName ? sp->ObjectInfo.pszObjectName : L"";
+    LPCWSTR Leaf = wcsrchr(Name, L'\\');
+    LPWSTR Text = NULL, Title = NULL;
+    INT Answer = IDYES;
+
+    Leaf = (Leaf != NULL && Leaf[1] != L'\0') ? Leaf + 1 : Name;
+    if (LoadAndFormatString(hDllInstance, IDS_DENY_EVERYONE, &Text, Leaf))
+    {
+        LoadAndFormatString(hDllInstance, IDS_ADV_SECURITY_TITLE, &Title);
+        Answer = MessageBoxW(sp->hWnd, Text, Title, MB_YESNO | MB_ICONWARNING);
+        LocalFree((HLOCAL)Text);
+        if (Title != NULL)
+            LocalFree((HLOCAL)Title);
+    }
+    return Answer == IDYES;
+}
+
+/* An ACL holds at most 64 KB; like Windows, say roughly how many entries must go */
+BOOL
+AclFitsOrReport(IN HWND hWnd,
+                IN DWORD AclSize,
+                IN DWORD AceCount)
+{
+    WCHAR Number[16];
+    LPWSTR Text = NULL, Title = NULL;
+    DWORD Average, Excess;
+
+    if (AclSize <= MAXWORD)
+        return TRUE;
+
+    Average = AceCount ? (AclSize - sizeof(ACL)) / AceCount : 1;
+    if (Average == 0)
+        Average = 1;
+    Excess = AclSize - MAXWORD;
+    StringCchPrintfW(Number, ARRAYSIZE(Number), L"%lu", (Excess + Average - 1) / Average);
+    if (LoadAndFormatString(hDllInstance, IDS_ACL_TOO_LARGE, &Text, Number))
+    {
+        LoadAndFormatString(hDllInstance, IDS_ADV_SECURITY_TITLE, &Title);
+        MessageBoxW(hWnd, Text, Title, MB_OK | MB_ICONERROR);
+        LocalFree((HLOCAL)Text);
+        if (Title != NULL)
+            LocalFree((HLOCAL)Title);
+    }
+    return FALSE;
+}
+
+static DWORD
+CountAces(IN PSECURITY_PAGE sp)
+{
+    PPRINCIPAL_LISTITEM Principal;
+    PACE_ENTRY AceEntry;
+    DWORD Count = 0;
+
+    for (Principal = sp->PrincipalsListHead; Principal != NULL; Principal = Principal->Next)
+    {
+        for (AceEntry = Principal->ACEs; AceEntry != NULL; AceEntry = AceEntry->Next)
+            Count++;
+    }
+    return Count;
+}
+
 /* PSN_APPLY: the principals' entries become the object's DACL */
 static BOOL
 ApplySecurity(IN PSECURITY_PAGE sp)
@@ -1674,9 +1878,14 @@ ApplySecurity(IN PSECURITY_PAGE sp)
     if (!sp->Dirty)
         return TRUE;
 
+    if (DeniesEveryone(sp) && !ConfirmDenyEveryone(sp))
+        return FALSE;
+
     AclSize = sizeof(ACL);
     for (Pass = 0; Pass < 3; Pass++)
         AclSize += CollectAces(sp, NULL, Pass);
+    if (!AclFitsOrReport(sp->hWnd, AclSize, CountAces(sp)))
+        return FALSE;
 
     Acl = HeapAlloc(GetProcessHeap(),
                     HEAP_ZERO_MEMORY,
@@ -1888,7 +2097,13 @@ EditPermissions(IN PSECURITY_PAGE sp)
     psh.pszCaption = Caption ? Caption : Leaf;
     psh.nPages = 1;
     psh.phpage = &hPage;
-    PropertySheetW(&psh);
+    {
+        ULONG_PTR Cookie;
+        BOOL Activated = AcluiActivate(&Cookie);
+
+        PropertySheetW(&psh);
+        AcluiDeactivate(Activated, Cookie);
+    }
 
     if (Caption != NULL)
         LocalFree((HLOCAL)Caption);
@@ -2000,6 +2215,25 @@ SecurityPageProc(IN HWND hwndDlg,
                 {
                     switch (pnmh->code)
                     {
+                        case LVN_GETEMPTYMARKUP:
+                        {
+                            NMLVEMPTYMARKUP *Markup = (NMLVEMPTYMARKUP *)lParam;
+
+                            /* Windows says why there are no names instead of leaving the list blank */
+                            if (sp->DaclKind != DACL_KIND_ACES && sp->DaclKind != DACL_KIND_DENIED &&
+                                LoadStringW(hDllInstance,
+                                            (sp->DaclKind == DACL_KIND_NULL) ? IDS_DACL_NULL :
+                                            IDS_DACL_EMPTY,
+                                            Markup->szMarkup,
+                                            _countof(Markup->szMarkup)))
+                            {
+                                Markup->dwFlags = 0;
+                                SetWindowLongPtr(hwndDlg, DWLP_MSGRESULT, TRUE);
+                                Ret = TRUE;
+                            }
+                            break;
+                        }
+
                         case LVN_ITEMCHANGED:
                         {
                             LPNMLISTVIEW pnmv = (LPNMLISTVIEW)lParam;
@@ -2061,12 +2295,39 @@ SecurityPageProc(IN HWND hwndDlg,
                         }
                     }
                 }
+                else if (pnmh->code == PSN_SETACTIVE)
+                {
+                    /* once per sheet, after the page is on screen; the Edit... sheet does not repeat it */
+                    if (sp->NotCanonical && !sp->OrderWarned && !sp->EditMode)
+                    {
+                        sp->OrderWarned = TRUE;
+                        PostMessage(hwndDlg, WM_ACLUI_ORDERWARNING, 0, 0);
+                    }
+                }
                 else if (pnmh->code == PSN_APPLY)
                 {
                     SetWindowLongPtr(hwndDlg,
                                      DWLP_MSGRESULT,
                                      ApplySecurity(sp) ? PSNRET_NOERROR : PSNRET_INVALID_NOCHANGEPAGE);
                     Ret = TRUE;
+                }
+                break;
+            }
+
+            case WM_ACLUI_ORDERWARNING:
+            {
+                LPCWSTR Name = sp->ObjectInfo.pszObjectName ? sp->ObjectInfo.pszObjectName : L"";
+                LPCWSTR Leaf = wcsrchr(Name, L'\\');
+                LPWSTR Text = NULL, Title = NULL;
+
+                Leaf = (Leaf != NULL && Leaf[1] != L'\0') ? Leaf + 1 : Name;
+                if (LoadAndFormatString(hDllInstance, IDS_ACL_NOT_CANONICAL, &Text, Leaf))
+                {
+                    LoadAndFormatString(hDllInstance, IDS_ADV_SECURITY_TITLE, &Title);
+                    MessageBoxW(hwndDlg, Text, Title, MB_OK | MB_ICONINFORMATION);
+                    LocalFree((HLOCAL)Text);
+                    if (Title != NULL)
+                        LocalFree((HLOCAL)Title);
                 }
                 break;
             }
@@ -2490,7 +2751,13 @@ EditSecurity(IN HWND hwndOwner,
     psh.nStartPage = 0;
     psh.phpage = hPages;
 
-    Ret = (PropertySheet(&psh) != -1);
+    {
+        ULONG_PTR Cookie;
+        BOOL Activated = AcluiActivate(&Cookie);
+
+        Ret = (PropertySheet(&psh) != -1);
+        AcluiDeactivate(Activated, Cookie);
+    }
 
     if (lpCaption != NULL)
     {
@@ -2498,6 +2765,47 @@ EditSecurity(IN HWND hwndOwner,
     }
 
     return Ret;
+}
+
+static HANDLE hAcluiActCtx = INVALID_HANDLE_VALUE;
+
+HANDLE
+AcluiActCtx(VOID)
+{
+    if (hAcluiActCtx == INVALID_HANDLE_VALUE)
+    {
+        ACTCTXW ActCtx = { sizeof(ActCtx) };
+        HANDLE hNew;
+
+        ActCtx.dwFlags = ACTCTX_FLAG_HMODULE_VALID | ACTCTX_FLAG_RESOURCE_NAME_VALID;
+        ActCtx.hModule = hDllInstance;
+        ActCtx.lpResourceName = ISOLATIONAWARE_MANIFEST_RESOURCE_ID;
+        hNew = CreateActCtxW(&ActCtx);
+        /* another thread may have won the race: keep its context, drop ours */
+        if (hNew != INVALID_HANDLE_VALUE &&
+            InterlockedCompareExchangePointer(&hAcluiActCtx, hNew, INVALID_HANDLE_VALUE) != INVALID_HANDLE_VALUE)
+        {
+            ReleaseActCtx(hNew);
+        }
+    }
+    return hAcluiActCtx;
+}
+
+BOOL
+AcluiActivate(OUT ULONG_PTR *Cookie)
+{
+    HANDLE hActCtx = AcluiActCtx();
+
+    *Cookie = 0;
+    return hActCtx != INVALID_HANDLE_VALUE && ActivateActCtx(hActCtx, Cookie);
+}
+
+VOID
+AcluiDeactivate(IN BOOL Activated,
+                IN ULONG_PTR Cookie)
+{
+    if (Activated)
+        DeactivateActCtx(0, Cookie);
 }
 
 BOOL
@@ -2522,6 +2830,9 @@ DllMain(IN HINSTANCE hinstDLL,
 
         case DLL_PROCESS_DETACH:
             UnregisterCheckListControl(hinstDLL);
+            /* At process exit the loader tears contexts down itself */
+            if (lpvReserved == NULL && hAcluiActCtx != INVALID_HANDLE_VALUE)
+                ReleaseActCtx(hAcluiActCtx);
             break;
     }
 

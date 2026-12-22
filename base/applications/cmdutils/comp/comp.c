@@ -60,37 +60,44 @@ int wmain(int argc, WCHAR* argv[])
     /* File pointers */
     FILE *fp1 = NULL, *fp2 = NULL;
 
+    int  iArg;
     size_t i;
     size_t BufLen1, BufLen2;
     PBYTE Buff1 = NULL, Buff2 = NULL;
-    WCHAR File1[_MAX_PATH + 1], // File paths
-          File2[_MAX_PATH + 1];
+    PCWSTR File1 = NULL,        // File paths
+           File2 = NULL;
     BOOL bAscii = FALSE,        // /A switch
          bLineNos = FALSE;      // /L switch
     UINT LineNumber, Offset;
     INT  FileSizeFile1, FileSizeFile2;
-    INT  NumberOfOptions = 0;
+    INT  NumberOfFiles = 0;
     INT  FilesOK = 1;
     INT  Status = EXIT_SUCCESS;
 
     /* Initialize the Console Standard Streams */
     ConInitStdStreams();
 
-    /* Parse command line for options */
-    for (i = 1; i < argc; i++)
+    /* Parse the command line: options may come before or after the files */
+    for (iArg = 1; iArg < argc; iArg++)
     {
-        if (argv[i][0] == L'/')
+        if (argv[iArg][0] != L'/')
         {
-            switch (towlower(argv[i][1]))
+            if (NumberOfFiles == 0)
+                File1 = argv[iArg];
+            else if (NumberOfFiles == 1)
+                File2 = argv[iArg];
+            NumberOfFiles++;
+        }
+        else
+        {
+            switch (towlower(argv[iArg][1]))
             {
                 case L'a':
                     bAscii = TRUE;
-                    NumberOfOptions++;
                     break;
 
                 case L'l':
                     bLineNos = TRUE;
-                    NumberOfOptions++;
                     break;
 
                 case L'?':
@@ -98,19 +105,14 @@ int wmain(int argc, WCHAR* argv[])
                     return EXIT_SUCCESS;
 
                 default:
-                    ConResPrintf(StdErr, IDS_INVALIDSWITCH, argv[i][1]);
+                    ConResPrintf(StdErr, IDS_INVALIDSWITCH, argv[iArg][1]);
                     ConResPuts(StdOut, IDS_HELP);
                     return EXIT_FAILURE;
             }
         }
     }
 
-    if (argc - NumberOfOptions == 3)
-    {
-        wcsncpy(File1, argv[1 + NumberOfOptions], _MAX_PATH);
-        wcsncpy(File2, argv[2 + NumberOfOptions], _MAX_PATH);
-    }
-    else
+    if (NumberOfFiles != 2)
     {
         ConResPuts(StdErr, IDS_BADSYNTAX);
         return EXIT_FAILURE;

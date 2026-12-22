@@ -133,6 +133,7 @@ PrintDisk(
     WCHAR szBuffer[40];
     ULONGLONG DiskSize;
     ULONGLONG FreeSize;
+    BOOL bOffline = FALSE;
 
     DiskSize = DiskEntry->SectorCount.QuadPart *
                (ULONGLONG)DiskEntry->BytesPerSector;
@@ -141,8 +142,9 @@ PrintDisk(
     FreeSize = GetFreeDiskSize(DiskEntry);
     PrintSize(FreeSize, szFreeSizeBuffer, ARRAYSIZE(szFreeSizeBuffer));
 
+    QueryDiskOffline(DiskEntry->DiskNumber, &bOffline);
     LoadStringW(GetModuleHandle(NULL),
-                IDS_STATUS_ONLINE,
+                bOffline ? IDS_STATUS_OFFLINE : IDS_STATUS_ONLINE,
                 szBuffer, ARRAYSIZE(szBuffer));
 
     ConResPrintf(StdOut, IDS_LIST_DISK_FORMAT,
@@ -182,6 +184,21 @@ ListDisk(
     ConPuts(StdOut, L"\n\n");
 
     return EXIT_SUCCESS;
+}
+
+/* The Type column for an MBR primary entry, as Windows names it */
+static
+INT
+MbrPrimaryTypeName(
+    _In_ UCHAR PartitionType)
+{
+    if (IsContainerPartition(PartitionType))
+        return IDS_PARTITION_TYPE_EXTENDED;
+    if (PartitionType == 0xEF)
+        return IDS_PARTITION_TYPE_SYSTEM;
+    if (PartitionType == 0x27)
+        return IDS_PARTITION_TYPE_RECOVERY;
+    return IDS_PARTITION_TYPE_PRIMARY;
 }
 
 
@@ -260,9 +277,12 @@ ListPartition(
                 PartOffset = PartEntry->StartSector.QuadPart * CurrentDisk->BytesPerSector;
                 PrintSize(PartOffset, szOffsetBuffer, ARRAYSIZE(szOffsetBuffer));
 
-                LoadStringW(GetModuleHandle(NULL),
-                            IsContainerPartition(PartEntry->Mbr.PartitionType) ? IDS_PARTITION_TYPE_EXTENDED : IDS_PARTITION_TYPE_PRIMARY,
-                            szPartitionTypeBuffer, ARRAYSIZE(szPartitionTypeBuffer));
+                if (!LoadStringW(GetModuleHandle(NULL), MbrPrimaryTypeName(PartEntry->Mbr.PartitionType),
+                                 szPartitionTypeBuffer, ARRAYSIZE(szPartitionTypeBuffer)))
+                {
+                    LoadStringW(GetModuleHandle(NULL), IDS_PARTITION_TYPE_PRIMARY,
+                                szPartitionTypeBuffer, ARRAYSIZE(szPartitionTypeBuffer));
+                }
 
                 ConResPrintf(StdOut, IDS_LIST_PARTITION_FORMAT,
                              (CurrentPartition == PartEntry) ? L'*' : L' ',

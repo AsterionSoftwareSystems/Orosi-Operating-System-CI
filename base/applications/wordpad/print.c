@@ -502,6 +502,24 @@ void dialog_print(HWND hMainWnd, LPWSTR wszFileName)
     update_ruler(get_ruler_wnd(hMainWnd));
 }
 
+/* Measuring DC for the preview and the page size in twips. Without a printer
+ * the preview lays the document out on the settings' paper against the screen. */
+static HDC preview_target(SIZE *page)
+{
+    HDC hdcTarget = LeewayPrintSettingsCreateIC(&g_print_settings);
+
+    if (hdcTarget)
+    {
+        page->cx = devunits_to_twips(GetDeviceCaps(hdcTarget, PHYSICALWIDTH), GetDeviceCaps(hdcTarget, LOGPIXELSX));
+        page->cy = devunits_to_twips(GetDeviceCaps(hdcTarget, PHYSICALHEIGHT), GetDeviceCaps(hdcTarget, LOGPIXELSY));
+        if (page->cx > 0 && page->cy > 0)
+            return hdcTarget;
+        DeleteDC(hdcTarget);
+    }
+    LeewayPrintSettingsGetPaper(&g_print_settings, TWIPS_PER_INCH, page, NULL, NULL);
+    return CreateCompatibleDC(NULL);
+}
+
 static UINT32 preview_measure_pages(void)
 {
     FORMATRANGE fr;
@@ -510,8 +528,9 @@ static UINT32 preview_measure_pages(void)
     HBITMAP bm;
     LONG cp, cpMax;
     UINT32 pages = 1;
+    SIZE page;
 
-    hdcTarget = LeewayPrintSettingsCreateIC(&g_print_settings);
+    hdcTarget = preview_target(&page);
     if (!hdcTarget)
         return 1;
     hdc = CreateCompatibleDC(NULL);
@@ -521,8 +540,8 @@ static UINT32 preview_measure_pages(void)
     ZeroMemory(&fr, sizeof(fr));
     fr.hdc = hdc;
     fr.hdcTarget = hdcTarget;
-    fr.rc = get_print_rect(hdcTarget);
-    SetRect(&fr.rcPage, 0, 0, fr.rc.right + margins.right, fr.rc.bottom + margins.bottom);
+    SetRect(&fr.rcPage, 0, 0, page.cx, page.cy);
+    SetRect(&fr.rc, margins.left, margins.top, page.cx - margins.right, page.cy - margins.bottom);
     cpMax = SendMessageW(hEditorWnd, EM_GETTEXTLENGTHEX, (WPARAM)&gt, 0);
     fr.chrg.cpMin = 0;
     fr.chrg.cpMax = cpMax;
@@ -564,21 +583,20 @@ static HRESULT preview_render_page(UINT32 index, HDC hdc, const RECT *paper,
     FORMATRANGE fr;
     HDC hdcTarget;
     RECT rcPage, rc;
-    int dpix, dpiy, pw, ph;
+    int pw, ph;
     int saved;
+    SIZE page;
 
     (void)content;
     (void)dpi;
     (void)ctx;
-    hdcTarget = LeewayPrintSettingsCreateIC(&g_print_settings);
+    hdcTarget = preview_target(&page);
     if (!hdcTarget)
         return E_FAIL;
 
-    dpix = GetDeviceCaps(hdcTarget, LOGPIXELSX);
-    dpiy = GetDeviceCaps(hdcTarget, LOGPIXELSY);
-    pw = GetDeviceCaps(hdcTarget, PHYSICALWIDTH);
-    ph = GetDeviceCaps(hdcTarget, PHYSICALHEIGHT);
-    SetRect(&rcPage, 0, 0, devunits_to_twips(pw, dpix), devunits_to_twips(ph, dpiy));
+    pw = twips_to_pixels(page.cx, GetDeviceCaps(hdcTarget, LOGPIXELSX));
+    ph = twips_to_pixels(page.cy, GetDeviceCaps(hdcTarget, LOGPIXELSY));
+    SetRect(&rcPage, 0, 0, page.cx, page.cy);
     SetRect(&rc, margins.left, margins.top,
             rcPage.right - margins.right, rcPage.bottom - margins.bottom);
 
@@ -588,7 +606,7 @@ static HRESULT preview_render_page(UINT32 index, HDC hdc, const RECT *paper,
     SetMapMode(hdc, MM_ANISOTROPIC);
     SetWindowExtEx(hdc, pw, ph, NULL);
     SetViewportExtEx(hdc, paper->right - paper->left, paper->bottom - paper->top, NULL);
-    SetViewportOrgEx(hdc, paper->left, paper->top, NULL);
+    OffsetViewportOrgEx(hdc, paper->left, paper->top, NULL);
 
     ZeroMemory(&fr, sizeof(fr));
     fr.hdc = hdc;

@@ -2762,7 +2762,7 @@ HKCR,"DesktopBackground\Shell\Display",,0x00000010
 HKCR,"DesktopBackground\Shell\Display","",0x00000000,"Display settings"
 HKCR,"DesktopBackground\Shell\Display","Position",0x00000000,"Bottom"
 HKCR,"DesktopBackground\Shell\Display\command",,0x00000010
-HKCR,"DesktopBackground\Shell\Display\command","",0x00020000,"%SystemRoot%\system32\rundll32.exe shell32.dll,Control_RunDLL leewaydisp.cpl,@1"
+HKCR,"DesktopBackground\Shell\Display\command","",0x00020000,"%SystemRoot%\system32\rundll32.exe shell32.dll,Control_RunDLL disp_b.cpl,@1"
 HKCR,"Directory\Background\shellex",,0x00000010
 HKCR,"Directory\Background\shellex\ContextMenuHandlers",,0x00000010
 HKCR,"Directory\Background\shellex\ContextMenuHandlers\New",,0x00000010
@@ -3060,13 +3060,6 @@ HKCR,"Typelib\{50A7E9B0-70EF-11D1-B75A-00A0C90564FE}\1.0\FLAGS",,0x00000010
 HKCR,"Typelib\{50A7E9B0-70EF-11D1-B75A-00A0C90564FE}\1.0\FLAGS","",0x00000000,"0"
 HKCR,"Typelib\{50A7E9B0-70EF-11D1-B75A-00A0C90564FE}\1.0\HELPDIR",,0x00000010
 HKCR,"Typelib\{50A7E9B0-70EF-11D1-B75A-00A0C90564FE}\1.0\HELPDIR","",0x00000000,"%MODULE%"
-HKCR,"Typelib\{50A7E9B0-70EF-11D1-B75A-00A0C90564FE}\1.1",,0x00000010
-HKCR,"Typelib\{50A7E9B0-70EF-11D1-B75A-00A0C90564FE}\1.1","",0x00000000,"Shell Controls And Automation"
-HKCR,"Typelib\{50A7E9B0-70EF-11D1-B75A-00A0C90564FE}\1.1\0",,0x00000010
-HKCR,"Typelib\{50A7E9B0-70EF-11D1-B75A-00A0C90564FE}\1.1\0\win32",,0x00000010
-HKCR,"Typelib\{50A7E9B0-70EF-11D1-B75A-00A0C90564FE}\1.1\0\win32","",0x00000000,"%MODULE%"
-HKCR,"Typelib\{50A7E9B0-70EF-11D1-B75A-00A0C90564FE}\1.1\FLAGS",,0x00000010
-HKCR,"Typelib\{50A7E9B0-70EF-11D1-B75A-00A0C90564FE}\1.1\FLAGS","",0x00000000,"0"
 HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\AppKey",,0x00000010
 HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\AppKey\15",,0x00000010
 HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\AppKey\15","Association",0x00000000,"mailto"

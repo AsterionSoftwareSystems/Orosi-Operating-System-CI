@@ -156,7 +156,8 @@ ScmCreateAcls(VOID)
     ulLength = sizeof(ACL) +
                (sizeof(ACE) + RtlLengthSid(pLocalSystemSid)) +
                (sizeof(ACE) + RtlLengthSid(pAliasAdminsSid)) +
-               (sizeof(ACE) + RtlLengthSid(pAuthenticatedUserSid));
+               (sizeof(ACE) + RtlLengthSid(pInteractiveSid)) +
+               (sizeof(ACE) + RtlLengthSid(pServiceSid));
 
     pDefaultDacl = RtlAllocateHeap(RtlGetProcessHeap(), HEAP_ZERO_MEMORY, ulLength);
     if (pDefaultDacl == NULL)
@@ -176,15 +177,22 @@ ScmCreateAcls(VOID)
                            SERVICE_ALL_ACCESS,
                            pAliasAdminsSid);
 
+    /* As on Windows 11: interactive and service logons may query, other logons get no access */
     RtlAddAccessAllowedAce(pDefaultDacl,
                            ACL_REVISION,
                            READ_CONTROL | SERVICE_ENUMERATE_DEPENDENTS | SERVICE_INTERROGATE |
                            SERVICE_QUERY_CONFIG | SERVICE_QUERY_STATUS | SERVICE_USER_DEFINED_CONTROL,
-                           pAuthenticatedUserSid);
+                           pInteractiveSid);
 
-    /* Create SACL */
+    RtlAddAccessAllowedAce(pDefaultDacl,
+                           ACL_REVISION,
+                           READ_CONTROL | SERVICE_ENUMERATE_DEPENDENTS | SERVICE_INTERROGATE |
+                           SERVICE_QUERY_CONFIG | SERVICE_QUERY_STATUS | SERVICE_USER_DEFINED_CONTROL,
+                           pServiceSid);
+
+    /* Create SACL: audit failed access by anyone */
     ulLength = sizeof(ACL) +
-               (sizeof(ACE) + RtlLengthSid(pNullSid));
+               (sizeof(ACE) + RtlLengthSid(pWorldSid));
 
     pDefaultSacl = RtlAllocateHeap(RtlGetProcessHeap(), HEAP_ZERO_MEMORY, ulLength);
     if (pDefaultSacl == NULL)
@@ -195,7 +203,7 @@ ScmCreateAcls(VOID)
     RtlAddAuditAccessAce(pDefaultSacl,
                          ACL_REVISION,
                          SERVICE_ALL_ACCESS,
-                         pNullSid,
+                         pWorldSid,
                          FALSE,
                          TRUE);
 

@@ -557,6 +557,25 @@ EXIT_CODE
 ReportNtError(
     _In_ NTSTATUS Status);
 
+NTSTATUS
+QueryDiskOffline(
+    _In_ ULONG DiskNumber,
+    _Out_ PBOOL Offline);
+
+NTSTATUS
+SetDiskOffline(
+    _In_ ULONG DiskNumber,
+    _In_ BOOL Offline);
+
+VOID
+RescanKeepingDisk(
+    _In_ ULONG DiskNumber);
+
+/* clean.c */
+BOOL
+IsSystemOrBootDisk(
+    _In_ PDISKENTRY DiskEntry);
+
 BOOL
 IsDecString(
     _In_ PWSTR pszDecString);

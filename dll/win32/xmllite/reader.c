@@ -189,6 +189,9 @@ typedef struct
     ISequentialStream *stream;
     input_buffer *buffer;
     unsigned int pending : 1;
+#ifdef __REACTOS__
+    unsigned int ended : 1;
+#endif
 } xmlreaderinput;
 
 static const struct IUnknownVtbl xmlreaderinputvtbl;
@@ -284,6 +287,9 @@ typedef struct
     struct element empty_element; /* used for empty elements without end tag <a />,
                                      and to keep <?xml reader position */
     UINT resume[XmlReadResume_Last]; /* offsets used to resume reader */
+#ifdef __REACTOS__
+    BOOL node_left; /* the move off the previous node (depth, element pop) is done; a Read retried after E_PENDING skips it */
+#endif
 } xmlreader;
 
 struct input_buffer
@@ -837,7 +843,17 @@ static HRESULT readerinput_growraw(xmlreaderinput *readerinput)
     }
 
     read = 0;
+#ifdef __REACTOS__
+    /* a stream that reported its end is not read again */
+    if (readerinput->ended)
+        hr = S_FALSE;
+    else
+#endif
     hr = ISequentialStream_Read(readerinput->stream, buffer->data + buffer->written, len, &read);
+#ifdef __REACTOS__
+    if (SUCCEEDED(hr) && !read && len)
+        readerinput->ended = 1;
+#endif
     TRACE("written=%d, alloc=%d, requested=%ld, read=%ld, ret=%#lx\n", buffer->written, buffer->allocated, len, read, hr);
     readerinput->pending = hr == E_PENDING;
     if (FAILED(hr)) return hr;
@@ -891,12 +907,14 @@ static HRESULT readerinput_detectencoding(xmlreaderinput *readerinput, xml_encod
 
     *enc = XmlEncoding_Unknown;
 
-    if (buffer->written <= 3)
+    while (buffer->written <= 3)
     {
+        UINT written = buffer->written;
         HRESULT hr = readerinput_growraw(readerinput);
         if (FAILED(hr)) return hr;
-        if (buffer->written < 3) return MX_E_INPUTEND;
+        if (buffer->written == written) break;
     }
+    if (buffer->written < 3) return MX_E_INPUTEND;
 
     ptrW = (WCHAR *)buffer->data;
     /* try start symbols if we have enough data to do that, input buffer should contain
@@ -1005,6 +1023,23 @@ static void fixup_buffer_cr(encoded_buffer *buffer, int off)
     *dest = 0;
 }
 
+#ifdef __REACTOS__
+static void readerinput_copy_utf16(xmlreaderinput *readerinput)
+{
+    encoded_buffer *src = &readerinput->buffer->encoded;
+    encoded_buffer *dest = &readerinput->buffer->utf16;
+    int len = (src->written - src->cur) & ~1;
+
+    readerinput_grow(readerinput, len / sizeof(WCHAR));
+    memcpy(dest->data + dest->written, src->data + src->cur, len);
+    dest->written += len;
+    src->cur += len;
+    memmove(src->data, src->data + src->cur, src->written - src->cur);
+    src->written -= src->cur;
+    src->cur = 0;
+}
+#endif
+
 /* note that raw buffer content is kept */
 static void readerinput_switchencoding(xmlreaderinput *readerinput, xml_encoding enc)
 {
@@ -1026,9 +1061,13 @@ static void readerinput_switchencoding(xmlreaderinput *readerinput, xml_encoding
     /* just copy in this case */
     if (enc == XmlEncoding_UTF16)
     {
+#ifdef __REACTOS__
+        readerinput_copy_utf16(readerinput);
+#else
         readerinput_grow(readerinput, len);
         memcpy(dest->data, src->data + src->cur, len);
         dest->written += len;
+#endif
     }
     else
     {
@@ -1073,6 +1112,18 @@ static HRESULT reader_more(xmlreader *reader)
     /* get some raw data from stream first */
     if (FAILED(hr = readerinput_growraw(readerinput)))
         return hr;
+#ifdef __REACTOS__
+    /* a read can end inside a UTF-16 character: read on until a whole one is there or the input ends */
+    while (cp == 1200 && src->written - src->cur < sizeof(WCHAR) && !readerinput->pending)
+    {
+        UINT written = src->written;
+
+        if (FAILED(hr = readerinput_growraw(readerinput)))
+            return hr;
+        if (src->written == written)
+            break;
+    }
+#endif
 
     len = readerinput_get_convlen(readerinput);
     prev_len = dest->written / sizeof(WCHAR);
@@ -1080,9 +1131,13 @@ static HRESULT reader_more(xmlreader *reader)
     /* just copy for UTF-16 case */
     if (cp == 1200)
     {
+#ifdef __REACTOS__
+        readerinput_copy_utf16(readerinput);
+#else
         readerinput_grow(readerinput, len);
         memcpy(dest->data + dest->written, src->data + src->cur, len);
         dest->written += len;
+#endif
     }
     else
     {
@@ -1130,6 +1185,19 @@ static int reader_cmp(xmlreader *reader, const WCHAR *str)
     }
     return 0;
 }
+
+#ifdef __REACTOS__
+/* TRUE when the stream is pending and the buffered text is a strict prefix of str; call after reader_cmp(str) */
+static BOOL reader_cmp_pending(xmlreader *reader, const WCHAR *str)
+{
+    const WCHAR *ptr = reader_get_ptr(reader);
+    int i = 0;
+
+    if (!is_reader_pending(reader)) return FALSE;
+    while (str[i] && ptr[i] == str[i]) i++;
+    return str[i] && !ptr[i];
+}
+#endif
 
 static void reader_update_position(xmlreader *reader, WCHAR ch)
 {
@@ -1272,30 +1340,27 @@ static inline BOOL is_wchar_encname(WCHAR ch)
 /* [81] EncName ::= [A-Za-z] ([A-Za-z0-9._] | '-')* */
 static HRESULT reader_parse_encname(xmlreader *reader, strval *val)
 {
-    WCHAR *start = reader_get_ptr(reader), *ptr;
+    WCHAR *ptr = reader_get_ptr(reader);
     xml_encoding enc;
-    int len;
+    UINT start;
 
-    if ((*start < 'A' || *start > 'Z') && (*start < 'a' || *start > 'z'))
+    if ((*ptr < 'A' || *ptr > 'Z') && (*ptr < 'a' || *ptr > 'z'))
         return WC_E_ENCNAME;
 
-    val->start = reader_get_cur(reader);
+    start = reader_get_cur(reader);
+    do
+    {
+        reader_skipn(reader, 1);
+        ptr = reader_get_ptr(reader);
+    } while (is_wchar_encname(*ptr));
 
-    ptr = start;
-    while (is_wchar_encname(*++ptr))
-        ;
-
-    len = ptr - start;
-    enc = parse_encoding_name(start, len);
-    TRACE("encoding name %s\n", debugstr_wn(start, len));
-    val->str = start;
-    val->len = len;
+    reader_init_strvalue(start, reader_get_cur(reader) - start, val);
+    enc = parse_encoding_name(reader_get_strptr(reader, val), val->len);
+    TRACE("encoding name %s\n", debug_strval(reader, val));
 
     if (enc == XmlEncoding_Unknown)
         return WC_E_ENCNAME;
 
-    /* skip encoding name */
-    reader_skipn(reader, len);
     return S_OK;
 }
 
@@ -1310,9 +1375,7 @@ static HRESULT reader_parse_encdecl(xmlreader *reader, BOOL *spaces)
 
     position = reader->position;
     if (reader_cmp(reader, L"encoding")) return S_FALSE;
-    name.str = reader_get_ptr(reader);
-    name.start = reader_get_cur(reader);
-    name.len = 8;
+    reader_init_strvalue(reader_get_cur(reader), 8, &name);
     /* skip 'encoding' */
     reader_skipn(reader, 8);
 
@@ -1379,6 +1442,70 @@ static HRESULT reader_parse_sddecl(xmlreader *reader, BOOL spaces)
 }
 
 /* [23] XMLDecl ::= '<?xml' VersionInfo EncodingDecl? SDDecl? S? '?>' */
+#ifdef __REACTOS__
+/* Reads on until a leading XML declaration is buffered up to its "?>", so it parses in one go; E_PENDING when the stream is not ready */
+static HRESULT reader_buffer_xmldecl(xmlreader *reader)
+{
+    static const WCHAR start[] = L"<?xml ";
+    encoded_buffer *buffer = &reader->input->buffer->utf16;
+    UINT i, written;
+
+    for (;;)
+    {
+        const WCHAR *ptr = reader_get_ptr(reader);
+
+        for (i = 0; start[i] && ptr[i] == start[i]; i++)
+            ;
+        if (start[i] && ptr[i])
+            return S_OK;
+        if (!start[i] && wcsstr(ptr, L"?>"))
+            return S_OK;
+        if (buffer->written - buffer->cur * sizeof(WCHAR) > 8192)
+            return S_OK;
+        written = buffer->written;
+        reader_more(reader);
+        if (is_reader_pending(reader))
+            return E_PENDING;
+        if (buffer->written == written)
+            return S_OK;
+    }
+}
+
+/* Reads on until the tag at the current position is buffered up to its closing '>' outside quotes; E_PENDING when the stream is not ready */
+static HRESULT reader_buffer_tag(xmlreader *reader)
+{
+    encoded_buffer *buffer = &reader->input->buffer->utf16;
+    UINT i, written;
+    WCHAR quote;
+
+    for (;;)
+    {
+        const WCHAR *ptr = reader_get_ptr(reader);
+
+        quote = 0;
+        for (i = 0; ptr[i]; i++)
+        {
+            if (quote)
+            {
+                if (ptr[i] == quote) quote = 0;
+            }
+            else if (ptr[i] == '"' || ptr[i] == '\'')
+                quote = ptr[i];
+            else if (ptr[i] == '>')
+                return S_OK;
+        }
+        if (i > 65536)
+            return S_OK;
+        written = buffer->written;
+        reader_more(reader);
+        if (is_reader_pending(reader))
+            return E_PENDING;
+        if (buffer->written == written)
+            return S_OK;
+    }
+}
+#endif
+
 static HRESULT reader_parse_xmldecl(xmlreader *reader)
 {
     struct reader_position position;
@@ -1446,9 +1573,9 @@ static HRESULT reader_parse_comment(xmlreader *reader)
     {
         if (ptr[0] == '-')
         {
-            if (ptr[1] == '-')
+            if (!reader_cmp(reader, L"--"))
             {
-                if (ptr[2] == '>')
+                if (!reader_cmp(reader, L"-->"))
                 {
                     strval value;
 
@@ -1469,7 +1596,7 @@ static HRESULT reader_parse_comment(xmlreader *reader)
         }
 
         reader_skipn(reader, 1);
-        ptr++;
+        ptr = reader_get_ptr(reader);
     }
 
     return S_OK;
@@ -1653,7 +1780,7 @@ static HRESULT reader_parse_pi(xmlreader *reader)
     {
         if (ptr[0] == '?')
         {
-            if (ptr[1] == '>')
+            if (!reader_cmp(reader, L"?>"))
             {
                 UINT cur = reader_get_cur(reader);
                 strval value;
@@ -1708,6 +1835,7 @@ static HRESULT reader_parse_whitespace(xmlreader *reader)
         reader_skipspaces(reader);
         if (is_reader_pending(reader)) return S_OK;
 #ifdef __REACTOS__
+        if (!*reader_get_ptr(reader) && is_reader_pending(reader)) return S_OK;
         if (*reader_get_ptr(reader) != '<' && !reader_at_nul(reader, TRUE))
             return WC_E_SYNTAX;
 #endif
@@ -1733,7 +1861,12 @@ static HRESULT reader_parse_misc(xmlreader *reader)
     if (reader->resumestate != XmlReadResumeState_Initial)
     {
         hr = reader_more(reader);
+#ifdef __REACTOS__
+        /* the end of input finishes the resumed node; only a real read error stops it */
+        if (FAILED(hr) && hr != MX_E_INPUTEND) return hr;
+#else
         if (FAILED(hr)) return hr;
+#endif
 
         /* finish current node */
         switch (reader->resumestate)
@@ -1760,6 +1893,11 @@ static HRESULT reader_parse_misc(xmlreader *reader)
             hr = reader_parse_comment(reader);
         else if (!reader_cmp(reader, L"<?"))
             hr = reader_parse_pi(reader);
+#ifdef __REACTOS__
+        else if (reader_cmp_pending(reader, L"<!--") || reader_cmp_pending(reader, L"<?") ||
+                 (!*reader_get_ptr(reader) && is_reader_pending(reader)))
+            return E_PENDING;
+#endif
         else
             break;
 
@@ -2437,7 +2575,7 @@ static HRESULT reader_parse_cdata(xmlreader *reader)
 
     while (*ptr)
     {
-        if (*ptr == ']' && *(ptr+1) == ']' && *(ptr+2) == '>')
+        if (*ptr == ']' && !reader_cmp(reader, L"]]>"))
         {
             strval value;
 
@@ -2491,8 +2629,9 @@ static HRESULT reader_parse_chardata(xmlreader *reader)
     while (*ptr)
     {
         /* CDATA closing sequence ']]>' is not allowed */
-        if (ptr[0] == ']' && ptr[1] == ']' && ptr[2] == '>')
+        if (ptr[0] == ']' && !reader_cmp(reader, L"]]>"))
             return WC_E_CDSECTEND;
+        ptr = reader_get_ptr(reader);
 
         /* Found next markup part */
         if (ptr[0] == '<')
@@ -2551,6 +2690,11 @@ static HRESULT reader_parse_content(xmlreader *reader)
         return WC_E_XMLCHARACTER;
 #endif
 
+#ifdef __REACTOS__
+    if (*reader_get_ptr(reader) == '<' && reader_buffer_tag(reader) == E_PENDING)
+        return E_PENDING;
+#endif
+
     /* handle end tag here, it indicates end of content as well */
     if (!reader_cmp(reader, L"</"))
         return reader_parse_endtag(reader);
@@ -2563,6 +2707,12 @@ static HRESULT reader_parse_content(xmlreader *reader)
 
     if (!reader_cmp(reader, L"<![CDATA["))
         return reader_parse_cdata(reader);
+
+#ifdef __REACTOS__
+    if (reader_cmp_pending(reader, L"</") || reader_cmp_pending(reader, L"<!--") ||
+        reader_cmp_pending(reader, L"<?") || reader_cmp_pending(reader, L"<![CDATA["))
+        return E_PENDING;
+#endif
 
     if (!reader_cmp(reader, L"<"))
         return reader_parse_element(reader);
@@ -2582,6 +2732,11 @@ static HRESULT reader_parse_nextnode(xmlreader *reader)
         reader_clear_attrs(reader);
     }
 
+#ifdef __REACTOS__
+    if (!reader->node_left)
+    {
+    reader->node_left = TRUE;
+#endif
     /* When moving from EndElement or empty element, pop its own namespace definitions */
     switch (nodetype)
     {
@@ -2601,6 +2756,9 @@ static HRESULT reader_parse_nextnode(xmlreader *reader)
     default:
         ;
     }
+#ifdef __REACTOS__
+    }
+#endif
 
     for (;;)
     {
@@ -2626,10 +2784,22 @@ static HRESULT reader_parse_nextnode(xmlreader *reader)
                 /* always switch first time cause we have to put something in */
                 readerinput_switchencoding(reader->input, enc);
 
+#ifdef __REACTOS__
+                reader->instate = XmlReadInState_XmlDecl;
+            }
+            break;
+        case XmlReadInState_XmlDecl:
+            {
+                hr = reader_buffer_xmldecl(reader);
+                if (FAILED(hr)) return hr;
+#endif
                 /* parse xml declaration */
                 hr = reader_parse_xmldecl(reader);
                 if (FAILED(hr)) return hr;
 
+#ifdef __REACTOS__
+                if (reader->input->buffer->code_page != 1200)
+#endif
                 readerinput_shrinkraw(reader->input, -1);
                 reader->instate = XmlReadInState_Misc_DTD;
                 if (hr == S_OK) return hr;
@@ -2667,6 +2837,8 @@ static HRESULT reader_parse_nextnode(xmlreader *reader)
             break;
         case XmlReadInState_Element:
 #ifdef __REACTOS__
+            if (*reader_get_ptr(reader) == '<' && reader_buffer_tag(reader) == E_PENDING)
+                return E_PENDING;
             hr = reader_parse_element(reader);
             if (hr == S_FALSE && !is_reader_pending(reader))
                 hr = reader_at_nul(reader, TRUE) ? WC_E_ROOTELEMENT : WC_E_SYNTAX;
@@ -2947,10 +3119,19 @@ static HRESULT WINAPI xmlreader_Read(IXmlReader* iface, XmlNodeType *nodetype)
         break;
     default:
         hr = reader_parse_nextnode(This);
+#ifdef __REACTOS__
+        if (hr != E_PENDING)
+            This->node_left = FALSE;
+#endif
         if (SUCCEEDED(hr) && oldtype == XmlNodeType_None && This->nodetype != oldtype)
             This->state = XmlReadState_Interactive;
 
+#ifdef __REACTOS__
+        /* E_PENDING asks the caller to read again once the stream has data: not an error state */
+        if (FAILED(hr) && hr != E_PENDING)
+#else
         if (FAILED(hr))
+#endif
         {
             This->state = XmlReadState_Error;
             This->nodetype = XmlNodeType_None;
@@ -3445,7 +3626,13 @@ static HRESULT WINAPI xmlreader_GetValue(IXmlReader* iface, const WCHAR **value,
 
     *value = NULL;
 
+#ifdef __REACTOS__
+    /* only a node whose body is still being parsed is finished first; a lookahead read can leave the stream pending after a complete node */
+    if (reader->resumestate == XmlReadResumeState_CDATA || reader->resumestate == XmlReadResumeState_Comment ||
+        reader->resumestate == XmlReadResumeState_PIBody || reader->resumestate == XmlReadResumeState_CharData)
+#else
     if ((reader->nodetype == XmlNodeType_Comment && !val->str && !val->len) || is_reader_pending(reader))
+#endif
     {
         XmlNodeType type;
         HRESULT hr;
@@ -3454,7 +3641,13 @@ static HRESULT WINAPI xmlreader_GetValue(IXmlReader* iface, const WCHAR **value,
         if (FAILED(hr)) return hr;
 
         /* return if still pending, partially read values are not reported */
+#ifdef __REACTOS__
+        if (reader->resumestate == XmlReadResumeState_CDATA || reader->resumestate == XmlReadResumeState_Comment ||
+            reader->resumestate == XmlReadResumeState_PIBody || reader->resumestate == XmlReadResumeState_CharData)
+            return E_PENDING;
+#else
         if (is_reader_pending(reader)) return E_PENDING;
+#endif
     }
 
     val = reader_get_value(reader, TRUE);

@@ -193,9 +193,17 @@ static NTSTATUS open_file( LPCWSTR name, DWORD access, HANDLE *file )
 
     if ((status = RtlDosPathNameToNtPathName_U_WithStatus( name, &file_nameW, NULL, NULL ))) return status;
     InitializeObjectAttributes( &attr, &file_nameW, OBJ_CASE_INSENSITIVE, 0, NULL );
+#ifdef __REACTOS__
+    /* Differs from Wine: only GetFileSecurityW/SetFileSecurityW call open_file. Windows requests
+     * READ_CONTROL/WRITE_DAC without SYNCHRONIZE so the owner's implicit rights still apply. */
+    status = NtCreateFile( file, access, &attr, &io, NULL, 0,
+                           FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE, FILE_OPEN,
+                           FILE_OPEN_FOR_BACKUP_INTENT, NULL, 0 );
+#else
     status = NtCreateFile( file, access|SYNCHRONIZE, &attr, &io, NULL, 0,
                            FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE, FILE_OPEN,
                            FILE_OPEN_FOR_BACKUP_INTENT, NULL, 0 );
+#endif
     RtlFreeUnicodeString( &file_nameW );
     return status;
 }
@@ -1051,6 +1059,8 @@ BOOL WINAPI GetFileSecurityW( LPCWSTR name, SECURITY_INFORMATION info,
         access |= READ_CONTROL;
     if (info & SACL_SECURITY_INFORMATION)
         access |= ACCESS_SYSTEM_SECURITY;
+    if (info & LABEL_SECURITY_INFORMATION)
+        access |= READ_CONTROL;
 
     if (!(status = open_file( name, access, &file )))
     {

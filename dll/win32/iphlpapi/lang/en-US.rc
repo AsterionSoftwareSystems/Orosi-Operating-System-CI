@@ -1,0 +1,31 @@
+LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US
+
+/* GetIpErrorString texts, one per IP_STATUS code; codes without a text
+   report IP_GENERAL_FAILURE. Each ends with a space, as on Windows. */
+STRINGTABLE
+BEGIN
+    11001 "Buffer too small. "
+    11002 "No route to destination. "
+    11003 "Destination address unreachable. "
+    11004 "Communication prohibited. "
+    11005 "Destination port unreachable. "
+    11006 "No resources. "
+    11007 "Bad option. "
+    11008 "Hardware error. "
+    11009 "Packet too big and can't fragment. "
+    11010 "Request timed out. "
+    11011 "Bad request. "
+    11012 "Invalid source route specified. "
+    11013 "Hop limit exceeded. "
+    11014 "Reassembly time exceeded. "
+    11015 "Parameter problem. "
+    11017 "Option too large. "
+    11018 "Invalid destination. "
+    11040 "Destination unreachable. "
+    11041 "Time exceeded. "
+    11042 "Invalid field in header. "
+    11043 "Unrecognized next header value. "
+    11044 "ICMP error. "
+    11045 "Source address scope too small. "
+    11050 "General failure. "
+END

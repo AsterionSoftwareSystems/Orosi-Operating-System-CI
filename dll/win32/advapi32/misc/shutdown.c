@@ -328,6 +328,33 @@ InitiateShutdownW(LPWSTR lpMachineName,
     }
     RpcEndExcept;
 
+    if (dwError == ERROR_SUCCESS &&
+        lpMachineName == NULL &&
+        (dwShutdownFlags & SHUTDOWN_RESTARTAPPS) &&
+        (dwShutdownFlags & SHUTDOWN_RESTART))
+    {
+        /* The winreg RPC cannot carry flags, and RESTARTAPPS without a restart
+           has no effect (as on Windows 11): only a scheduled local restart with
+           RESTARTAPPS leaves a volatile marker in the caller's HKCU, which
+           winlogon reads back under the user's token at shutdown time. Writing
+           it only here means a failed call leaves no marker behind. */
+        HKEY UserKey, MarkerKey;
+        DWORD Marker = 1;
+
+        if (RegOpenCurrentUser(KEY_CREATE_SUB_KEY, &UserKey) == ERROR_SUCCESS)
+        {
+            if (RegCreateKeyExW(UserKey, L"Software\\Orosi\\Shutdown", 0, NULL,
+                                REG_OPTION_VOLATILE, KEY_SET_VALUE, NULL,
+                                &MarkerKey, NULL) == ERROR_SUCCESS)
+            {
+                RegSetValueExW(MarkerKey, L"RestartApps", 0, REG_DWORD,
+                               (const BYTE *)&Marker, sizeof(Marker));
+                RegCloseKey(MarkerKey);
+            }
+            RegCloseKey(UserKey);
+        }
+    }
+
     return dwError;
 }
 

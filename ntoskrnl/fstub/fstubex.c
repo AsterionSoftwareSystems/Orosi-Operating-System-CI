@@ -2459,6 +2459,7 @@ NTAPI
 IoWritePartitionTableEx(IN PDEVICE_OBJECT DeviceObject,
                         IN PDRIVE_LAYOUT_INFORMATION_EX DriveLayout)
 {
+    static const GUID NullGuid = {0};
     NTSTATUS Status;
     GUID DiskGuid;
     ULONG NumberOfEntries;
@@ -2507,9 +2508,12 @@ IoWritePartitionTableEx(IN PDEVICE_OBJECT DeviceObject,
                 /* Check if there are enough places for the partitions to be written */
                 if (DriveLayout->PartitionCount <= EfiHeader->NumberOfEntries)
                 {
-                    /* Backup data */
+                    /* Backup data; a disk GUID given in the layout replaces the one on disk, as on Windows */
                     NumberOfEntries = EfiHeader->NumberOfEntries;
-                    RtlCopyMemory(&DiskGuid, &EfiHeader->DiskGUID, sizeof(GUID));
+                    if (IsEqualGUID(&DriveLayout->Gpt.DiskId, &NullGuid))
+                        RtlCopyMemory(&DiskGuid, &EfiHeader->DiskGUID, sizeof(GUID));
+                    else
+                        RtlCopyMemory(&DiskGuid, &DriveLayout->Gpt.DiskId, sizeof(GUID));
                     /* Count number of sectors needed to store partitions */
                     SectorsForPartitions = ((ULONGLONG)NumberOfEntries * PARTITION_ENTRY_SIZE) / Disk->SectorSize;
                     /* Set first usable LBA: Legacy MBR + GPT header + Partitions entries */

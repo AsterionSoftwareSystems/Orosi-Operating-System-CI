@@ -91,6 +91,7 @@ extern void func_LookupIconIdFromDirectoryEx(void);
 extern void func_MaximizedCaptionClick(void);
 extern void func_MenuUI(void);
 extern void func_MenuItemData(void);
+extern void func_MenuRemoveRef(void);
 extern void func_MenuBarBackground(void);
 extern void func_MessageBoxLayout(void);
 extern void func_MessageStateAnalyzer(void);
@@ -151,6 +152,7 @@ extern void func_TopmostBand(void);
 extern void func_SystemMenu(void);
 extern void func_TrackMouseEvent(void);
 extern void func_TrackPopupMenuEx(void);
+extern void func_UipiWindowParent(void);
 extern void func_UncoveredWindow(void);
 extern void func_UpdateRegion(void);
 extern void func_UserHandleGrantAccess(void);
@@ -256,6 +258,7 @@ const struct test winetest_testlist[] =
     { "MaximizedCaptionClick", func_MaximizedCaptionClick },
     { "MenuUI", func_MenuUI },
     { "MenuItemData", func_MenuItemData },
+    { "MenuRemoveRef", func_MenuRemoveRef },
     { "MenuBarBackground", func_MenuBarBackground },
     { "MessageBoxLayout", func_MessageBoxLayout },
     { "MessageStateAnalyzer", func_MessageStateAnalyzer },
@@ -316,6 +319,7 @@ const struct test winetest_testlist[] =
     { "TopmostBand", func_TopmostBand },
     { "TrackMouseEvent", func_TrackMouseEvent },
     { "TrackPopupMenuEx", func_TrackPopupMenuEx },
+    { "UipiWindowParent", func_UipiWindowParent },
     { "UncoveredWindow", func_UncoveredWindow },
     { "UpdateRegion", func_UpdateRegion },
     { "UserHandleGrantAccess", func_UserHandleGrantAccess },

@@ -22,7 +22,6 @@
  * three USA entries). Older ntfslib formats used the sector size as the
  * stride on 4Kn; those records are still read, never written.
  */
-#define NTFS_USA_STRIDE 512
 
 static ULONG
 FixupStride(_In_ PNTFSRecordHeader Header,

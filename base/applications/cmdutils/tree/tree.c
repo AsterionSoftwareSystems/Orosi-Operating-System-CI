@@ -13,6 +13,8 @@
 
 #include <conutils.h>
 
+#include <strsafe.h>
+
 #include "resource.h"
 
 #define STR_MAX 2048
@@ -40,10 +42,9 @@ static BOOL HasSubFolder(PCWSTR strPath1)
     WIN32_FIND_DATAW FindFileData;
     HANDLE hFind = NULL;
     static WCHAR strPath[STR_MAX] = L"";
-    ZeroMemory(strPath, sizeof(strPath));
 
-    wcscat(strPath, strPath1);
-    wcscat(strPath, L"\\*.");
+    StringCchCopyW(strPath, ARRAYSIZE(strPath), strPath1);
+    StringCchCatW(strPath, ARRAYSIZE(strPath), L"\\*.");
 
     hFind = FindFirstFileW(strPath, &FindFileData);
     do
@@ -102,11 +103,11 @@ static VOID DrawTree(PCWSTR strPath,
         UINT j = 0;
         static WCHAR str[STR_MAX];
 
-        /* As we do not seem to have the _s functions properly set up, use the non-secure version for now */
-        //wcscpy_s(consoleOut, STR_MAX, L"");
-        //wcscpy_s(str, STR_MAX, L"");
-        wcscpy(consoleOut, L"");
-        wcscpy(str, L"");
+        if (consoleOut == NULL)
+            return;
+
+        *consoleOut = L'\0';
+        *str = L'\0';
 
         for (j = 0; j < width - 1; ++j)
         {
@@ -117,16 +118,16 @@ static VOID DrawTree(PCWSTR strPath,
             {
                 if (!bUseAscii)
                 {
-                    wcscat(consoleOut, L"\x2502");
+                    StringCchCatW(consoleOut, STR_MAX, L"\x2502");
                 }
                 else
                 {
-                    wcscat(consoleOut, L"|");
+                    StringCchCatW(consoleOut, STR_MAX, L"|");
                 }
             }
             else
             {
-                wcscat(consoleOut, L" ");
+                StringCchCatW(consoleOut, STR_MAX, L" ");
             }
         }
 
@@ -136,9 +137,9 @@ static VOID DrawTree(PCWSTR strPath,
             {
                 /* Add '├───Folder name' (\xC3\xC4\xC4\xC4 or \x251C\x2500\x2500\x2500) */
                 if (bUseAscii)
-                    _swprintf(str, L"+---%s", arrFolder[i].cFileName);
+                    StringCchPrintfW(str, ARRAYSIZE(str), L"+---%s", arrFolder[i].cFileName);
                 else
-                    _swprintf(str, L"\x251C\x2500\x2500\x2500%s", arrFolder[i].cFileName);
+                    StringCchPrintfW(str, ARRAYSIZE(str), L"\x251C\x2500\x2500\x2500%s", arrFolder[i].cFileName);
             }
             else
             {
@@ -147,14 +148,14 @@ static VOID DrawTree(PCWSTR strPath,
                     /* Add '│   FileName' (\xB3 or \x2502) */
                     // This line is added to connect the below-folder sub-structure
                     if (bUseAscii)
-                        _swprintf(str, L"|   %s", arrFolder[i].cFileName);
+                        StringCchPrintfW(str, ARRAYSIZE(str), L"|   %s", arrFolder[i].cFileName);
                     else
-                        _swprintf(str, L"\x2502   %s", arrFolder[i].cFileName);
+                        StringCchPrintfW(str, ARRAYSIZE(str), L"\x2502   %s", arrFolder[i].cFileName);
                 }
                 else
                 {
                     /* Add '    FileName' */
-                    _swprintf(str, L"    %s", arrFolder[i].cFileName);
+                    StringCchPrintfW(str, ARRAYSIZE(str), L"    %s", arrFolder[i].cFileName);
                 }
             }
         }
@@ -164,9 +165,9 @@ static VOID DrawTree(PCWSTR strPath,
             {
                 /* '└───Folder name' (\xC0\xC4\xC4\xC4 or \x2514\x2500\x2500\x2500) */
                 if (bUseAscii)
-                    _swprintf(str, L"\\---%s", arrFolder[i].cFileName);
+                    StringCchPrintfW(str, ARRAYSIZE(str), L"\\---%s", arrFolder[i].cFileName);
                 else
-                    _swprintf(str, L"\x2514\x2500\x2500\x2500%s", arrFolder[i].cFileName);
+                    StringCchPrintfW(str, ARRAYSIZE(str), L"\x2514\x2500\x2500\x2500%s", arrFolder[i].cFileName);
             }
             else
             {
@@ -174,14 +175,14 @@ static VOID DrawTree(PCWSTR strPath,
                 {
                     /* '│   FileName' (\xB3 or \x2502) */
                     if (bUseAscii)
-                        _swprintf(str, L"|   %s", arrFolder[i].cFileName);
+                        StringCchPrintfW(str, ARRAYSIZE(str), L"|   %s", arrFolder[i].cFileName);
                     else
-                        _swprintf(str, L"\x2502   %s", arrFolder[i].cFileName);
+                        StringCchPrintfW(str, ARRAYSIZE(str), L"\x2502   %s", arrFolder[i].cFileName);
                 }
                 else
                 {
                     /* '    FileName' */
-                    _swprintf(str, L"    %s", arrFolder[i].cFileName);
+                    StringCchPrintfW(str, ARRAYSIZE(str), L"    %s", arrFolder[i].cFileName);
                 }
             }
         }
@@ -192,11 +193,16 @@ static VOID DrawTree(PCWSTR strPath,
         if (drawfolder)
         {
             PWSTR str = (PWSTR)malloc(STR_MAX * sizeof(WCHAR));
-            ZeroMemory(str, STR_MAX * sizeof(WCHAR));
 
-            wcscat(str, strPath);
-            wcscat(str, L"\\");
-            wcscat(str, arrFolder[i].cFileName);
+            if (str == NULL)
+            {
+                free(consoleOut);
+                return;
+            }
+
+            StringCchCopyW(str, STR_MAX, strPath);
+            StringCchCatW(str, STR_MAX, L"\\");
+            StringCchCatW(str, STR_MAX, arrFolder[i].cFileName);
             GetDirectoryStructure(str, width + 4, consoleOut);
 
             free(str);
@@ -236,11 +242,9 @@ GetDirectoryStructure(PWSTR strPath, UINT width, PCWSTR prevLine)
 
     {
         static WCHAR tmp[STR_MAX] = L"";
-        ZeroMemory(tmp, sizeof(tmp));
-        wcscat(tmp, strPath);
-        wcscat(tmp, L"\\*.*");
+        StringCchCopyW(tmp, ARRAYSIZE(tmp), strPath);
+        StringCchCatW(tmp, ARRAYSIZE(tmp), L"\\*.*");
         hFind = FindFirstFileW(tmp, &FindFileData);
-        //err = GetLastError();
     }
 
     if (hFind == INVALID_HANDLE_VALUE)
@@ -359,17 +363,21 @@ int wmain(int argc, WCHAR* argv[])
     sz = GetCurrentDirectoryW(1, &t);
     /* must not return before calling delete[] */
     strPath = (PWSTR)malloc(sz * sizeof(WCHAR));
+    if (strPath == NULL)
+        return 1;
 
     /* get the current directory */
     GetCurrentDirectoryW(sz, strPath);
 
     /* get the drive letter , must not return before calling delete[] */
     driveLetter = (PWSTR)malloc(sz * sizeof(WCHAR));
+    if (driveLetter == NULL)
+    {
+        free(strPath);
+        return 1;
+    }
 
-    /* As we do not seem to have the _s functions properly set up, use the non-secure version for now */
-    //wcscpy_s(driveLetter,sz,strPath);
-    //wcstok_s(driveLetter,L":", &context); //parse for the drive letter
-    wcscpy(driveLetter, strPath);
+    StringCchCopyW(driveLetter, sz, strPath);
     wcstok(driveLetter, L":");
 
     ConPrintf(StdOut, L"%s:.\n", driveLetter);

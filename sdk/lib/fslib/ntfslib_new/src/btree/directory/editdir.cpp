@@ -2406,7 +2406,8 @@ Directory::SplitAndPromote(
         PUCHAR NodeImage,
     _In_ ULONG LeafInsertionOffset,
     _In_ PIndexEntry FirstPending,
-    _In_ ULONG FirstPendingLength)
+    _In_ ULONG FirstPendingLength,
+    _In_ BOOLEAN ForceSplit)
 {
     PIndexEntry Pending = FirstPending;
     PIndexEntry Promoted = NULL;
@@ -2503,7 +2504,8 @@ Directory::SplitAndPromote(
             !!(Header->Flags &
                NTFS_INDEX_HEADER_LARGE);
 
-        if (Header->IndexOffset + ListBytes <=
+        if (!ForceSplit &&
+            Header->IndexOffset + ListBytes <=
             Header->AllocatedSize)
         {
             RtlCopyMemory(
@@ -2550,6 +2552,7 @@ Directory::SplitAndPromote(
             goto Done;
         }
 
+        ForceSplit = FALSE;
         Status = SplitEntryList(
             Scratch,
             ListBytes,
@@ -4055,6 +4058,8 @@ MakeEntrySearchKey(
     }
 }
 
+#define NTFS_INDEX_PATH_MAX 64
+
 /* A list of whole index entries under construction. */
 struct INDEX_ENTRY_LIST
 {
@@ -4118,13 +4123,84 @@ StoreIndexEntries(
     Header->TotalIndexSize = Header->IndexOffset + List->Length;
 }
 
-/*
- * Takes the keyless node Path[Last], linked through Path[Level], out of a
- * parent that still has keys. The parent key next to the link moves into the
- * neighbour first and leaves the parent, together with the link, in one block
- * write ordered after it. When the neighbour is full, keys move from it into
- * the keyless node instead. A cut can show a key twice but never lose one.
- */
+/* The nodes from the root's child down to Target, which holds the place of PathKey. */
+static NTSTATUS
+FindPathToIndexNode(
+    _In_ PVolume DiskVolume,
+    _In_ PFileRecord DirectoryFile,
+    _In_ PCWSTR IndexName,
+    _In_ ULONG RecordSize,
+    _In_ ULONGLONG AllocationUnit,
+    _In_ const IndexSearchKey* PathKey,
+    _In_ ULONGLONG Target,
+    _Out_ ULONGLONG* Path,
+    _Out_ PULONG PathCount,
+    _Out_writes_bytes_(RecordSize) PUCHAR NodeImage)
+{
+    PAttribute RootAttribute = DirectoryFile->GetAttribute(TypeIndexRoot, const_cast<PWSTR>(IndexName));
+    PIndexNodeHeader Header;
+    ULONG HeaderBytes;
+    BOOLEAN Rightmost = FALSE;
+
+    *PathCount = 0;
+    if (!RootAttribute || RootAttribute->IsNonResident ||
+        RootAttribute->Resident.DataLength < FIELD_OFFSET(IndexRootEx, Header) + sizeof(IndexNodeHeader))
+    {
+        return STATUS_FILE_CORRUPT_ERROR;
+    }
+    Header = &reinterpret_cast<PIndexRootEx>(GetResidentDataPointer(RootAttribute))->Header;
+    HeaderBytes = RootAttribute->Resident.DataLength - FIELD_OFFSET(IndexRootEx, Header);
+    while (*PathCount < NTFS_INDEX_PATH_MAX)
+    {
+        ULONGLONG ChildVcn = 0;
+        ULONG Offset;
+        BOOLEAN Descend = FALSE, FoundExact = FALSE;
+        NTSTATUS Status;
+
+        if (Rightmost)
+        {
+            PIndexEntry LastReal, EndEntry;
+
+            Status = FindTrailingIndexEntries(Header, HeaderBytes, PathKey->CollationRule != ATTRDEF_COLLATION_FILENAME,
+                                              &LastReal, &EndEntry);
+            if (!NT_SUCCESS(Status))
+                return Status;
+            Descend = !!(EndEntry->Flags & INDEX_ENTRY_NODE);
+            if (Descend)
+                ChildVcn = *GetSubnodeVCN(EndEntry);
+        }
+        else
+        {
+            Status = NtfsFindIndexInsertionPoint(DiskVolume, Header, HeaderBytes, PathKey, &Offset, &ChildVcn, &Descend,
+                                                 &FoundExact);
+            if (!NT_SUCCESS(Status))
+                return Status;
+            if (FoundExact)
+            {
+                PIndexEntry Entry = reinterpret_cast<PIndexEntry>(reinterpret_cast<PUCHAR>(Header) + Offset);
+
+                Descend = !!(Entry->Flags & INDEX_ENTRY_NODE);
+                if (Descend)
+                    ChildVcn = *GetSubnodeVCN(Entry);
+                Rightmost = TRUE;
+            }
+        }
+        if (!Descend)
+            return STATUS_FILE_CORRUPT_ERROR;
+        Path[(*PathCount)++] = ChildVcn;
+        if (ChildVcn == Target)
+            return STATUS_SUCCESS;
+        Status = ReadIndexNode(DiskVolume, DirectoryFile, IndexName, RecordSize, AllocationUnit, ChildVcn, NodeImage);
+        if (!NT_SUCCESS(Status))
+            return Status;
+        Header = &reinterpret_cast<PIndexBuffer>(NodeImage)->IndexHeader;
+        HeaderBytes = RecordSize - FIELD_OFFSET(IndexBuffer, IndexHeader);
+    }
+    return STATUS_FILE_CORRUPT_ERROR;
+}
+
+/* Takes the keyless chain Path[Level..Last] out of a parent with keys: Key moves to the neighbour, then the link goes.
+ * A cut can show a key twice but never lose one. */
 NTSTATUS
 Directory::FoldKeylessIndexNode(
     _In_ PFileRecord DirectoryFile,
@@ -4132,7 +4208,8 @@ Directory::FoldKeylessIndexNode(
     _In_ ULONG RecordSize,
     _In_ ULONGLONG AllocationUnit,
     _In_ BOOLEAN ViewIndex,
-    _In_reads_(Last + 1) const ULONGLONG* Path,
+    _In_ const IndexSearchKey* PathKey,
+    _Inout_ ULONGLONG* Path,
     _In_ ULONG Level,
     _In_ ULONG Last)
 {
@@ -4145,6 +4222,8 @@ Directory::FoldKeylessIndexNode(
     INDEX_ENTRY_LIST SideList;
     INDEX_ENTRY_LIST EmptyList;
     INDEX_ENTRY_LIST ParentList;
+    ULONGLONG SidePath[NTFS_INDEX_PATH_MAX];
+    BOOLEAN NeighbourSplit = FALSE;
     NTSTATUS Status;
 
     Images = new(PagedPool, TAG_BTREE) UCHAR[6 * RecordSize];
@@ -4245,8 +4324,10 @@ Directory::FoldKeylessIndexNode(
         KeyBody = Key->EntryLength - sizeof(ULONGLONG);
 
         /* Go down the neighbour's near edge to the level of the keyless node. */
+        RtlCopyMemory(SidePath, Path, Level * sizeof(Path[0]));
         for (ULONG Down = Level;; Down++)
         {
+            SidePath[Down] = SideVcn;
             Status = ReadIndexNode(DiskVolume, DirectoryFile, IndexName, RecordSize, AllocationUnit, SideVcn, SideImage);
             if (!NT_SUCCESS(Status))
                 break;
@@ -4278,7 +4359,8 @@ Directory::FoldKeylessIndexNode(
             const ULONG Room = ParentCapacity - (ParentHeader->TotalIndexSize - ParentHeader->IndexOffset);
             ULONG Best = MAXULONG;
 
-            for (Entry = FirstIndexEntry(SideHeader); Entry != EndEntry; Entry = NextIndexEntry(Entry))
+            /* Keys moved below a chain would leave its upper nodes without any. */
+            for (Entry = FirstIndexEntry(SideHeader); Level == Last && Entry != EndEntry; Entry = NextIndexEntry(Entry))
             {
                 const ULONG Before = (ULONG)(reinterpret_cast<PUCHAR>(Entry) -
                                              reinterpret_cast<PUCHAR>(FirstIndexEntry(SideHeader)));
@@ -4302,9 +4384,39 @@ Directory::FoldKeylessIndexNode(
             }
             if (!Split)
             {
-                /* No key of the neighbour fits the parent: the empty leaf stays, a valid shape. */
-                Status = STATUS_SUCCESS;
-                break;
+                const ULONGLONG Keyless = Path[Last];
+                ULONG FirstLength = FirstIndexEntry(SideHeader)->EntryLength;
+                ULONG Count;
+
+                if (NeighbourSplit)
+                {
+                    Status = STATUS_FILE_CORRUPT_ERROR;
+                    break;
+                }
+                /* Split the full neighbour as an insert does; the near half then has room for Key. */
+                RtlCopyMemory(SideList.Bytes, FirstIndexEntry(SideHeader), FirstLength);
+                CutEntryInNodeHeader(SideHeader, SideHeader->IndexOffset, FirstLength);
+                Status = SplitAndPromote(DiskVolume, DirectoryFile, IndexName, ViewIndex, RecordSize, AllocationUnit,
+                                         SidePath, Last + 1, SideImage, SideHeader->IndexOffset,
+                                         reinterpret_cast<PIndexEntry>(SideList.Bytes), FirstLength, TRUE);
+                if (Status == STATUS_DISK_FULL)
+                {
+                    /* The delete itself is done; the check folds this node once there is room. */
+                    Status = STATUS_SUCCESS;
+                    break;
+                }
+                if (NT_SUCCESS(Status))
+                {
+                    Status = FindPathToIndexNode(DiskVolume, DirectoryFile, IndexName, RecordSize, AllocationUnit, PathKey,
+                                                 Keyless, Path, &Count, EmptyImage);
+                }
+                if (!NT_SUCCESS(Status))
+                    break;
+                /* The split may have added levels above; the chain below its parent is unchanged. */
+                Level += Count - 1 - Last;
+                Last = Count - 1;
+                NeighbourSplit = TRUE;
+                continue;
             }
         }
 
@@ -4444,6 +4556,7 @@ Directory::FoldKeylessIndexNode(
 
         /* The parent gave up its only key: it is the keyless node now. */
         Last = --Level;
+        NeighbourSplit = FALSE;
     }
 
     delete[] Images;
@@ -4476,7 +4589,7 @@ Directory::ReleaseEmptyIndexNode(
     PUCHAR NodeImage = NULL;
     PUCHAR RootValue = NULL;
     PUCHAR RootBackup = NULL;
-    ULONGLONG Path[64];
+    ULONGLONG Path[NTFS_INDEX_PATH_MAX];
     ULONGLONG ChildVcn;
     ULONG PathCount = 0;
     ULONG Level;
@@ -4728,7 +4841,7 @@ Directory::ReleaseEmptyIndexNode(
     {
         /* The parent keeps keys: hand one over so that the link can go. */
         Status = FoldKeylessIndexNode(DirectoryFile, IndexName, IndexRecordSize, AllocationUnit, ViewIndex,
-                                      Path, Level, PathCount - 1);
+                                      PathKey, Path, Level, PathCount - 1);
         goto Done;
     }
 

@@ -20,10 +20,25 @@
 #include "msi.h"
 #include "msidefs.h"
 #include "msipriv.h"
+#include "resource.h"
 
 WINE_DEFAULT_DEBUG_CHANNEL(msi);
 
-static BOOL process_needs_elevation(void)
+static BOOL uac_is_on(void)
+{
+    HKEY key;
+    DWORD lua = 1, size = sizeof(lua);
+
+    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"Software\\Microsoft\\Windows\\CurrentVersion\\Policies\\System",
+                      0, KEY_QUERY_VALUE, &key))
+        return TRUE;
+    if (RegQueryValueExW(key, L"EnableLUA", NULL, NULL, (BYTE *)&lua, &size))
+        lua = 1;
+    RegCloseKey(key);
+    return lua != 0;
+}
+
+static BOOL process_is_administrator(void)
 {
     SID_IDENTIFIER_AUTHORITY nt = { SECURITY_NT_AUTHORITY };
     TOKEN_ELEVATION_TYPE type = TokenElevationTypeDefault;
@@ -32,27 +47,12 @@ static BOOL process_needs_elevation(void)
     DWORD size;
     BOOL member = FALSE;
 
-    HKEY key;
-    DWORD lua = 1, lua_size = sizeof(lua);
-
-    /* without UAC, "run as" keeps the user's token */
-    if (!RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"Software\\Microsoft\\Windows\\CurrentVersion\\Policies\\System",
-                       0, KEY_QUERY_VALUE, &key))
-    {
-        if (RegQueryValueExW(key, L"EnableLUA", NULL, NULL, (BYTE *)&lua, &lua_size))
-            lua = 1;
-        RegCloseKey(key);
-        if (!lua)
-            return FALSE;
-    }
     if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token))
-        return FALSE;
+        return TRUE;
     if (!GetTokenInformation(token, TokenElevationType, &type, sizeof(type), &size))
         type = TokenElevationTypeDefault;
     CloseHandle(token);
     if (type == TokenElevationTypeLimited)
-        return TRUE;
-    if (type == TokenElevationTypeFull)
         return FALSE;
     if (AllocateAndInitializeSid(&nt, 2, SECURITY_BUILTIN_DOMAIN_RID, DOMAIN_ALIAS_RID_ADMINS,
                                  0, 0, 0, 0, 0, 0, &admins))
@@ -61,7 +61,7 @@ static BOOL process_needs_elevation(void)
             member = FALSE;
         FreeSid(admins);
     }
-    return !member;
+    return member;
 }
 
 BOOL msi_execute_needs_elevation(MSIPACKAGE *package)
@@ -70,7 +70,23 @@ BOOL msi_execute_needs_elevation(MSIPACKAGE *package)
         return FALSE;
     if (!msi_get_property_int(package->db, L"ALLUSERS", 0))
         return FALSE;
-    return process_needs_elevation();
+    /* without UAC, "run as" keeps the user's token */
+    return uac_is_on() && !process_is_administrator();
+}
+
+UINT msi_check_machine_rights(MSIPACKAGE *package, int error)
+{
+    MSIRECORD *record;
+
+    if (package->Context != MSIINSTALLCONTEXT_MACHINE || process_is_administrator())
+        return ERROR_SUCCESS;
+    if ((record = MSI_CreateRecord(1)))
+    {
+        MSI_RecordSetInteger(record, 1, error);
+        MSI_ProcessMessage(package, INSTALLMESSAGE_ERROR | MB_OK, record);
+        msiobj_release(&record->hdr);
+    }
+    return ERROR_INSTALL_FAILURE;
 }
 
 struct command

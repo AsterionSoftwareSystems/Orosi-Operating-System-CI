@@ -365,7 +365,7 @@ SearchAllocation:
         GetAttributeDataSize(IndexAllocationAttribute);
     AllocationUnit =
         IndexRecordSize < BytesPerCluster(DiskVolume)
-            ? DiskVolume->BytesPerSector
+            ? 512
             : BytesPerCluster(DiskVolume);
     if (AllocationUnit == 0)
     {

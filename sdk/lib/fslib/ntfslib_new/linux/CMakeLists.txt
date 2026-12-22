@@ -221,6 +221,26 @@ if(BUILD_TESTING)
         COMMAND ntfslib_security_rollback_test
     )
 
+    add_executable(ntfslib_secure_insert_4kn_test
+        tests/secure_insert_repro.cpp
+    )
+    target_compile_features(ntfslib_secure_insert_4kn_test PRIVATE cxx_std_17)
+    target_compile_options(ntfslib_secure_insert_4kn_test PRIVATE
+        -Wall
+        -Wextra
+    )
+    target_link_libraries(ntfslib_secure_insert_4kn_test PRIVATE ntfslib_linux ntfslib_format_host)
+    add_test(
+        NAME ntfslib_linux_secure_insert_4kn
+        COMMAND ntfslib_secure_insert_4kn_test
+            "${CMAKE_CURRENT_BINARY_DIR}/secure_insert_4kn.img" 4096 fmt 1 40
+    )
+    add_test(
+        NAME ntfslib_linux_secure_insert_4kn_64k
+        COMMAND ntfslib_secure_insert_4kn_test
+            "${CMAKE_CURRENT_BINARY_DIR}/secure_insert_4kn_64k.img" 4096 fmt 16 40
+    )
+
     # The index walk of the checker on hand-built nodes: a split cut short is
     # trimmed, not reset. It includes check.cpp to reach the walk.
     add_executable(ntfslib_check_split_trim_test

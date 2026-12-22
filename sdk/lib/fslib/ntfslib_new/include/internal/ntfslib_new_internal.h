@@ -384,7 +384,7 @@ NtfsCompareExchangePublished(_Inout_ PVOID volatile* Slot,
 // Calculates start of Index Buffer relative to the index allocation, given the node's VCN
 #define GetAllocationOffsetFromVCN(VCN) \
 (BytesPerIndexRecord(DiskVolume) < BytesPerCluster(DiskVolume)) ? \
-(VCN * (DiskVolume->BytesPerSector)) : \
+(VCN * 512) : \
 (VCN * BytesPerCluster(DiskVolume))
 
 #define IsLastEntry(Key) !!((Key)->Entry->Flags & INDEX_ENTRY_END)

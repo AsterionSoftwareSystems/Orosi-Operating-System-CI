@@ -1117,6 +1117,7 @@ extern UINT msi_create_empty_local_file(LPWSTR path, LPCWSTR suffix);
 #ifdef __REACTOS__
 extern BOOL msi_execute_needs_elevation(MSIPACKAGE *package);
 extern UINT msi_execute_elevated(MSIPACKAGE *package);
+extern BOOL msi_lua_origin(const WCHAR *package, WCHAR *origin);
 #endif
 extern UINT msi_set_sourcedir_props(MSIPACKAGE *package, BOOL replace);
 extern MSIASSEMBLY *msi_load_assembly(MSIPACKAGE *, MSICOMPONENT *);

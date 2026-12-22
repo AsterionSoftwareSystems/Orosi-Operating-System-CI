@@ -15,11 +15,13 @@
 #include "winerror.h"
 #include "winreg.h"
 #include "winuser.h"
+#include "objbase.h"
 #include "shellapi.h"
 #include "wine/debug.h"
 #include "msi.h"
 #include "msidefs.h"
 #include "msipriv.h"
+#include "resource.h"
 
 WINE_DEFAULT_DEBUG_CHANNEL(msi);
 
@@ -220,6 +222,77 @@ static DWORD wait_painting(HANDLE process)
     }
 }
 
+struct elevate_call
+{
+    SHELLEXECUTEINFOW *info;
+    DWORD error;
+};
+
+static DWORD WINAPI elevate_thread(void *param)
+{
+    struct elevate_call *call = param;
+    HRESULT hr = CoInitializeEx(NULL, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+
+    call->error = ShellExecuteExW(call->info) ? ERROR_SUCCESS : GetLastError();
+    if (SUCCEEDED(hr))
+        CoUninitialize();
+    return 0;
+}
+
+static DWORD elevate_painting(SHELLEXECUTEINFOW *info)
+{
+    struct elevate_call call = { info, ERROR_INSTALL_FAILURE };
+    HANDLE thread = CreateThread(NULL, 0, elevate_thread, &call, 0, NULL);
+
+    if (!thread)
+        return ShellExecuteExW(info) ? ERROR_SUCCESS : GetLastError();
+    wait_painting(thread);
+    CloseHandle(thread);
+    return call.error;
+}
+
+static void report_no_space(MSIPACKAGE *package)
+{
+    WCHAR text[512];
+    MSIRECORD *record;
+
+    if (!LoadStringW(msi_hInstance, IDS_LUA_NO_SPACE, text, ARRAY_SIZE(text)) || !(record = MSI_CreateRecord(0)))
+        return;
+    MSI_RecordSetStringW(record, 0, text);
+    MSI_ProcessMessage(package, INSTALLMESSAGE_ERROR | MB_OK | MB_ICONERROR, record);
+    msiobj_release(&record->hdr);
+}
+
+BOOL msi_lua_origin(const WCHAR *package, WCHAR *origin)
+{
+    WCHAR root[MAX_PATH], full[MAX_PATH], file[MAX_PATH], *slash;
+    UINT len = GetSystemWindowsDirectoryW(root, ARRAY_SIZE(root));
+    DWORD read = 0, flen;
+    HANDLE handle;
+
+    if (!len || len + 16 >= ARRAY_SIZE(root))
+        return FALSE;
+    lstrcatW(root, L"\\Installer\\$Lua\\");
+    flen = GetFullPathNameW(package, ARRAY_SIZE(full), full, NULL);
+    if (!flen || flen >= ARRAY_SIZE(full) || wcsnicmp(full, root, lstrlenW(root)) ||
+        full[lstrlenW(root)] != '{' || !(slash = wcsrchr(full, '\\')) || wcschr(full + lstrlenW(root), '\\') != slash)
+        return FALSE;
+    *slash = 0;
+    if (swprintf(file, ARRAY_SIZE(file), L"%s\\origin.txt", full) < 0)
+        return FALSE;
+    handle = CreateFileW(file, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
+    if (handle == INVALID_HANDLE_VALUE)
+        return FALSE;
+    if (!ReadFile(handle, origin, (MAX_PATH - 1) * sizeof(WCHAR), &read, NULL))
+        read = 0;
+    CloseHandle(handle);
+    origin[read / sizeof(WCHAR)] = 0;
+    if (read < 4 * sizeof(WCHAR) || origin[1] != ':' || origin[2] != '\\' || wcschr(origin, '"'))
+        return FALSE;
+    TRACE("staged package %s comes from %s\n", debugstr_w(package), debugstr_w(origin));
+    return TRUE;
+}
+
 UINT msi_execute_elevated(MSIPACKAGE *package)
 {
     SHELLEXECUTEINFOW info = { sizeof(info) };
@@ -299,13 +372,15 @@ UINT msi_execute_elevated(MSIPACKAGE *package)
     info.lpFile = exe;
     info.lpParameters = cmd.text;
     info.nShow = SW_SHOWNORMAL;
-    if (!ShellExecuteExW(&info))
+    if ((code = elevate_painting(&info)) != ERROR_SUCCESS)
     {
-        DWORD error = GetLastError();
+        DWORD error = code;
         free(cmd.text);
         DeleteFileW(file);
         WARN("elevation failed: %lu\n", error);
         log_lua(package, L"Elevation failed with error", error);
+        if (error == ERROR_DISK_FULL)
+            report_no_space(package);
         return error == ERROR_CANCELLED ? ERROR_INSTALL_USEREXIT : ERROR_INSTALL_FAILURE;
     }
     free(cmd.text);

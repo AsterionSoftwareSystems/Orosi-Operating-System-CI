@@ -188,4 +188,5 @@
 #define IDS_BASIC_UI_CONFIGURE          20003
 #define IDS_BASIC_UI_CANCEL             20004
 #define IDS_BASIC_UI_GATHER             20005
+#define IDS_LUA_NO_SPACE                20006
 #endif

@@ -185,3 +185,10 @@ STRINGTABLE
     IDS_TEMP_WRITEINIVALUES "Archivo: [1],  Section: [2],  Clave: [3], Valor: [4]"
     IDS_TEMP_WRITEREGISTRYVALUES "Clave: [1], Nombre: [2], Valor: [3]"
 }
+
+#ifdef __REACTOS__
+STRINGTABLE
+{
+    IDS_LUA_NO_SPACE "No hay espacio libre suficiente en la unidad del sistema para preparar esta instalación. Libere espacio e inténtelo de nuevo."
+}
+#endif

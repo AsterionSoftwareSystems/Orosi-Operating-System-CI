@@ -819,6 +819,393 @@ OpenElevationPackage(
     *phPackage = hFile;
 }
 
+#define LUA_STATE_ARGUMENT  L" MSILUAFILE=\""
+#define LUA_STATE_MAX       (16 * 1024 * 1024)
+#define LUA_STAGE_MARGIN    (64ULL * 1024 * 1024)
+#define LUA_COPY_CHUNK      (1024 * 1024)
+
+typedef struct _LUA_STAGE
+{
+    WCHAR Dir[MAX_PATH];
+    WCHAR Package[MAX_PATH];
+    WCHAR State[MAX_PATH];
+    WCHAR Origin[MAX_PATH];
+} LUA_STAGE, *PLUA_STAGE;
+
+static
+BOOL
+LuaStageRoot(
+    _Out_writes_(MAX_PATH) PWSTR Root)
+{
+    UINT Length = GetSystemWindowsDirectoryW(Root, MAX_PATH);
+
+    return Length != 0 && Length < MAX_PATH &&
+           SUCCEEDED(StringCchCatW(Root, MAX_PATH, L"\\Installer\\$Lua"));
+}
+
+static
+BOOL
+CreateAdminOnlyDirectory(
+    _In_ PCWSTR Path,
+    _In_ BOOL MayExist)
+{
+    BYTE SystemSid[SECURITY_MAX_SID_SIZE], AdminsSid[SECURITY_MAX_SID_SIZE];
+    WCHAR Probe[MAX_PATH];
+    DWORD SystemSize = sizeof(SystemSid), AdminsSize = sizeof(AdminsSid), AclSize;
+    SECURITY_DESCRIPTOR Sd;
+    SECURITY_ATTRIBUTES Sa = { sizeof(Sa), &Sd, FALSE };
+    PACL Acl;
+    BOOL Ok = FALSE;
+
+    if (!CreateWellKnownSid(WinLocalSystemSid, NULL, SystemSid, &SystemSize) ||
+        !CreateWellKnownSid(WinBuiltinAdministratorsSid, NULL, AdminsSid, &AdminsSize))
+    {
+        return FALSE;
+    }
+    AclSize = sizeof(ACL) + 2 * (sizeof(ACCESS_ALLOWED_ACE) - sizeof(DWORD)) + SystemSize + AdminsSize;
+    Acl = HeapAlloc(GetProcessHeap(), 0, AclSize);
+    if (Acl == NULL)
+        return FALSE;
+    if (InitializeAcl(Acl, AclSize, ACL_REVISION) &&
+        AddAccessAllowedAceEx(Acl, ACL_REVISION, OBJECT_INHERIT_ACE | CONTAINER_INHERIT_ACE, FILE_ALL_ACCESS,
+                              SystemSid) &&
+        AddAccessAllowedAceEx(Acl, ACL_REVISION, OBJECT_INHERIT_ACE | CONTAINER_INHERIT_ACE, FILE_ALL_ACCESS,
+                              AdminsSid) &&
+        InitializeSecurityDescriptor(&Sd, SECURITY_DESCRIPTOR_REVISION) &&
+        SetSecurityDescriptorDacl(&Sd, TRUE, Acl, FALSE) &&
+        SetSecurityDescriptorControl(&Sd, SE_DACL_PROTECTED, SE_DACL_PROTECTED))
+    {
+        Ok = CreateDirectoryW(Path, &Sa) || (MayExist && GetLastError() == ERROR_ALREADY_EXISTS);
+    }
+    HeapFree(GetProcessHeap(), 0, Acl);
+    return Ok && SUCCEEDED(StringCchPrintfW(Probe, _countof(Probe), L"%ls\\x", Path)) &&
+           TilIsAdminOnlyLocation(Probe);
+}
+
+static
+VOID
+DeleteLuaStageDir(
+    _In_ PCWSTR Dir)
+{
+    WCHAR Pattern[MAX_PATH], File[MAX_PATH];
+    WIN32_FIND_DATAW Data;
+    HANDLE hFind;
+
+    if (FAILED(StringCchPrintfW(Pattern, _countof(Pattern), L"%ls\\*", Dir)))
+        return;
+    hFind = FindFirstFileW(Pattern, &Data);
+    if (hFind != INVALID_HANDLE_VALUE)
+    {
+        do
+        {
+            if (!(Data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) &&
+                SUCCEEDED(StringCchPrintfW(File, _countof(File), L"%ls\\%ls", Dir, Data.cFileName)))
+            {
+                SetFileAttributesW(File, FILE_ATTRIBUTE_NORMAL);
+                DeleteFileW(File);
+            }
+        } while (FindNextFileW(hFind, &Data));
+        FindClose(hFind);
+    }
+    if (!RemoveDirectoryW(Dir))
+        WARN("the installer stage %S could not be removed: %lu\n", Dir, GetLastError());
+}
+
+static
+VOID
+DeleteLuaStage(
+    _Inout_ PLUA_STAGE Stage)
+{
+    if (Stage->Dir[0] != UNICODE_NULL)
+        DeleteLuaStageDir(Stage->Dir);
+    Stage->Dir[0] = UNICODE_NULL;
+}
+
+VOID
+SweepLuaStages(VOID)
+{
+    WCHAR Root[MAX_PATH], Pattern[MAX_PATH], Dir[MAX_PATH];
+    WIN32_FIND_DATAW Data;
+    HANDLE hFind;
+
+    if (!LuaStageRoot(Root) || FAILED(StringCchPrintfW(Pattern, _countof(Pattern), L"%ls\\*", Root)))
+        return;
+    hFind = FindFirstFileW(Pattern, &Data);
+    if (hFind == INVALID_HANDLE_VALUE)
+        return;
+    do
+    {
+        if ((Data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && Data.cFileName[0] == L'{' &&
+            SUCCEEDED(StringCchPrintfW(Dir, _countof(Dir), L"%ls\\%ls", Root, Data.cFileName)))
+        {
+            DeleteLuaStageDir(Dir);
+        }
+    } while (FindNextFileW(hFind, &Data));
+    FindClose(hFind);
+}
+
+static
+DWORD
+CopyToStage(
+    _In_ HANDLE hSource,
+    _In_ PCWSTR Target,
+    _In_ ULONGLONG Size)
+{
+    LARGE_INTEGER Zero = { 0 };
+    ULONGLONG Copied = 0;
+    PBYTE Buffer;
+    HANDLE hTarget;
+    DWORD Read, Written, dwError = ERROR_SUCCESS;
+
+    if (!SetFilePointerEx(hSource, Zero, NULL, FILE_BEGIN))
+        return GetLastError();
+    Buffer = HeapAlloc(GetProcessHeap(), 0, LUA_COPY_CHUNK);
+    if (Buffer == NULL)
+        return ERROR_NOT_ENOUGH_MEMORY;
+    hTarget = CreateFileW(Target, GENERIC_WRITE, 0, NULL, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (hTarget == INVALID_HANDLE_VALUE)
+    {
+        HeapFree(GetProcessHeap(), 0, Buffer);
+        return GetLastError();
+    }
+    while (Copied < Size)
+    {
+        if (!ReadFile(hSource, Buffer, LUA_COPY_CHUNK, &Read, NULL))
+        {
+            dwError = GetLastError();
+            break;
+        }
+        if (Read == 0)
+            break;
+        if (!WriteFile(hTarget, Buffer, Read, &Written, NULL) || Written != Read)
+        {
+            dwError = GetLastError() ? GetLastError() : ERROR_WRITE_FAULT;
+            break;
+        }
+        Copied += Read;
+    }
+    if (dwError == ERROR_SUCCESS && (Copied != Size || !FlushFileBuffers(hTarget)))
+        dwError = ERROR_READ_FAULT;
+    CloseHandle(hTarget);
+    HeapFree(GetProcessHeap(), 0, Buffer);
+    return dwError;
+}
+
+static
+DWORD
+WriteStageText(
+    _In_ PCWSTR Target,
+    _In_ PCWSTR Text)
+{
+    HANDLE hTarget;
+    DWORD Bytes = (DWORD)(wcslen(Text) * sizeof(WCHAR)), Written;
+    BOOL Ok;
+
+    hTarget = CreateFileW(Target, GENERIC_WRITE, 0, NULL, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (hTarget == INVALID_HANDLE_VALUE)
+        return GetLastError();
+    Ok = WriteFile(hTarget, Text, Bytes, &Written, NULL) && Written == Bytes;
+    CloseHandle(hTarget);
+    return Ok ? ERROR_SUCCESS : ERROR_WRITE_FAULT;
+}
+
+static
+DWORD
+OpenLuaStateFile(
+    _In_ handle_t hBinding,
+    _In_ PCWSTR CommandLine,
+    _Out_ PHANDLE phState)
+{
+    WCHAR Path[MAX_PATH];
+    PCWSTR Source, End;
+    HANDLE hFile;
+
+    *phState = NULL;
+    Source = wcsstr(GetCommandArguments(CommandLine), LUA_STATE_ARGUMENT);
+    if (Source == NULL)
+        return ERROR_INVALID_PARAMETER;
+    Source += _countof(LUA_STATE_ARGUMENT) - 1;
+    End = wcschr(Source, L'"');
+    if (End == NULL || End == Source || (SIZE_T)(End - Source) >= _countof(Path) ||
+        (End[1] != L' ' && End[1] != UNICODE_NULL))
+    {
+        return ERROR_INVALID_PARAMETER;
+    }
+    CopyMemory(Path, Source, (End - Source) * sizeof(WCHAR));
+    Path[End - Source] = UNICODE_NULL;
+    if (!IsDrivePath(Path))
+        return ERROR_INVALID_PARAMETER;
+
+    if (RpcImpersonateClient(hBinding) != RPC_S_OK)
+        return ERROR_ACCESS_DENIED;
+    hFile = CreateFileW(Path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    RpcRevertToSelf();
+    if (hFile == INVALID_HANDLE_VALUE)
+        return GetLastError();
+    *phState = hFile;
+    return ERROR_SUCCESS;
+}
+
+static
+DWORD
+StageLuaPackage(
+    _In_ handle_t hBinding,
+    _In_ HANDLE hPackage,
+    _In_ PCWSTR PackagePath,
+    _In_ PCWSTR CommandLine,
+    _Out_ PLUA_STAGE Stage,
+    _Outptr_ PWSTR *StagedCommandLine)
+{
+    WCHAR Root[MAX_PATH], Guid[40];
+    PCWSTR Name, Arguments;
+    LARGE_INTEGER PackageSize, StateSize;
+    ULARGE_INTEGER Free;
+    HANDLE hState = NULL;
+    GUID Id;
+    SIZE_T Prefix, Length;
+    PWSTR Staged;
+    DWORD dwError;
+
+    ZeroMemory(Stage, sizeof(*Stage));
+    *StagedCommandLine = NULL;
+    StringCchCopyW(Stage->Origin, _countof(Stage->Origin), PackagePath);
+    Name = wcsrchr(PackagePath, L'\\');
+    Name = Name ? Name + 1 : PackagePath;
+
+    dwError = OpenLuaStateFile(hBinding, CommandLine, &hState);
+    if (dwError != ERROR_SUCCESS)
+        goto fail;
+    if (!GetFileSizeEx(hPackage, &PackageSize) || !GetFileSizeEx(hState, &StateSize) ||
+        StateSize.QuadPart > LUA_STATE_MAX)
+    {
+        dwError = ERROR_INVALID_PARAMETER;
+        goto fail;
+    }
+
+    if (!LuaStageRoot(Root) || !CreateAdminOnlyDirectory(Root, TRUE))
+    {
+        dwError = ERROR_ACCESS_DENIED;
+        goto fail;
+    }
+    if (!GetDiskFreeSpaceExW(Root, &Free, NULL, NULL) ||
+        Free.QuadPart < (ULONGLONG)PackageSize.QuadPart + (ULONGLONG)StateSize.QuadPart + LUA_STAGE_MARGIN)
+    {
+        ERR("No room to stage %S (%I64u bytes) under %S\n", PackagePath, PackageSize.QuadPart, Root);
+        dwError = ERROR_DISK_FULL;
+        goto fail;
+    }
+    if (UuidCreate(&Id) != RPC_S_OK ||
+        FAILED(StringCchPrintfW(Guid, _countof(Guid), L"{%08lX-%04X-%04X-%02X%02X-%02X%02X%02X%02X%02X%02X}",
+                                Id.Data1, Id.Data2, Id.Data3, Id.Data4[0], Id.Data4[1], Id.Data4[2],
+                                Id.Data4[3], Id.Data4[4], Id.Data4[5], Id.Data4[6], Id.Data4[7])) ||
+        FAILED(StringCchPrintfW(Stage->Dir, _countof(Stage->Dir), L"%ls\\%ls", Root, Guid)) ||
+        FAILED(StringCchPrintfW(Stage->Package, _countof(Stage->Package), L"%ls\\%ls", Stage->Dir, Name)) ||
+        FAILED(StringCchPrintfW(Stage->State, _countof(Stage->State), L"%ls\\state.txt", Stage->Dir)) ||
+        wcschr(Stage->Package, L'"') != NULL)
+    {
+        Stage->Dir[0] = UNICODE_NULL;
+        dwError = ERROR_FILENAME_EXCED_RANGE;
+        goto fail;
+    }
+    if (!CreateAdminOnlyDirectory(Stage->Dir, FALSE))
+    {
+        dwError = GetLastError() ? GetLastError() : ERROR_ACCESS_DENIED;
+        RemoveDirectoryW(Stage->Dir);
+        Stage->Dir[0] = UNICODE_NULL;
+        goto fail;
+    }
+
+    dwError = CopyToStage(hPackage, Stage->Package, (ULONGLONG)PackageSize.QuadPart);
+    if (dwError == ERROR_SUCCESS)
+        dwError = CopyToStage(hState, Stage->State, (ULONGLONG)StateSize.QuadPart);
+    if (dwError == ERROR_SUCCESS)
+    {
+        WCHAR OriginFile[MAX_PATH];
+
+        if (FAILED(StringCchPrintfW(OriginFile, _countof(OriginFile), L"%ls\\origin.txt", Stage->Dir)))
+            dwError = ERROR_FILENAME_EXCED_RANGE;
+        else
+            dwError = WriteStageText(OriginFile, Stage->Origin);
+    }
+    if (dwError != ERROR_SUCCESS)
+        goto fail;
+
+    Arguments = GetCommandArguments(CommandLine);
+    Prefix = Arguments - CommandLine;
+    Length = Prefix + wcslen(L"/LuaExecute /i \"\" /qn MSILUAFILE=\"\"") + wcslen(Stage->Package) +
+             wcslen(Stage->State) + 1;
+    Staged = HeapAlloc(GetProcessHeap(), 0, Length * sizeof(WCHAR));
+    if (Staged == NULL)
+    {
+        dwError = ERROR_NOT_ENOUGH_MEMORY;
+        goto fail;
+    }
+    CopyMemory(Staged, CommandLine, Prefix * sizeof(WCHAR));
+    StringCchPrintfW(Staged + Prefix, Length - Prefix, L"/LuaExecute /i \"%ls\" /qn MSILUAFILE=\"%ls\"",
+                     Stage->Package, Stage->State);
+    CloseHandle(hState);
+    *StagedCommandLine = Staged;
+    return ERROR_SUCCESS;
+
+fail:
+    if (hState != NULL)
+        CloseHandle(hState);
+    DeleteLuaStage(Stage);
+    return dwError;
+}
+
+typedef struct _STAGE_WATCH
+{
+    HANDLE Process;
+    WCHAR Dir[MAX_PATH];
+} STAGE_WATCH, *PSTAGE_WATCH;
+
+static
+DWORD
+WINAPI
+StageWatchThread(
+    _In_ LPVOID Param)
+{
+    PSTAGE_WATCH Watch = (PSTAGE_WATCH)Param;
+
+    WaitForSingleObject(Watch->Process, INFINITE);
+    DeleteLuaStageDir(Watch->Dir);
+    CloseHandle(Watch->Process);
+    HeapFree(GetProcessHeap(), 0, Watch);
+    return 0;
+}
+
+static
+BOOL
+WatchLuaStage(
+    _Inout_ PLUA_STAGE Stage,
+    _In_ HANDLE hProcess)
+{
+    PSTAGE_WATCH Watch;
+    HANDLE hThread;
+
+    Watch = HeapAlloc(GetProcessHeap(), 0, sizeof(*Watch));
+    if (Watch == NULL)
+        return FALSE;
+    if (!DuplicateHandle(GetCurrentProcess(), hProcess, GetCurrentProcess(), &Watch->Process, SYNCHRONIZE,
+                         FALSE, 0))
+    {
+        HeapFree(GetProcessHeap(), 0, Watch);
+        return FALSE;
+    }
+    StringCchCopyW(Watch->Dir, _countof(Watch->Dir), Stage->Dir);
+    hThread = CreateThread(NULL, 0, StageWatchThread, Watch, 0, NULL);
+    if (hThread == NULL)
+    {
+        CloseHandle(Watch->Process);
+        HeapFree(GetProcessHeap(), 0, Watch);
+        return FALSE;
+    }
+    CloseHandle(hThread);
+    Stage->Dir[0] = UNICODE_NULL;
+    return TRUE;
+}
+
 /* consent.exe runs as SYSTEM in the caller's session on the caller's desktop and
  * answers with its exit code. A prompt nobody answers ends as a refusal. */
 #define CONSENT_TIMEOUT_MS  (2 * 60 * 1000)
@@ -1768,6 +2155,9 @@ RAiLaunchAdminProcess(
     WCHAR Account[256] = L"", User[256], Domain[256], ProfileUser[256], ProfileDomain[256];
     BOOL Allowed = FALSE, AutoApproved = FALSE, Credentials = FALSE, VerifyOnly = FALSE;
     BOOL StandardUser = FALSE, ProfileLoaded = FALSE, UiAccess = FALSE;
+    LUA_STAGE Stage = { { 0 } };
+    PWSTR StagedCommandLine = NULL;
+    PCWSTR PromptCommandLine = pRequest->CommandLine;
 
     TRACE("RAiLaunchAdminProcess(%p %p %p)\n", hBinding, pRequest, pResponse);
 
@@ -1891,6 +2281,16 @@ RAiLaunchAdminProcess(
         ForceSecureDesktop = (UserPolicy == 1);
     }
 
+    if (hPackage != NULL)
+    {
+        dwError = StageLuaPackage(hBinding, hPackage, PackagePath, pRequest->CommandLine, &Stage,
+                                  &StagedCommandLine);
+        if (dwError != ERROR_SUCCESS)
+            goto done;
+        Subject = Stage.Package;
+        PromptCommandLine = StagedCommandLine;
+    }
+
     if (StandardUser || (Policy != AppInfoPromptNone && !AutoApproved))
     {
         {
@@ -1948,12 +2348,12 @@ RAiLaunchAdminProcess(
 
         if (Credentials)
         {
-            dwError = AskCredentials(SessionId, ConsentDesktop, Subject, pRequest->CommandLine, NULL, NULL,
+            dwError = AskCredentials(SessionId, ConsentDesktop, Subject, PromptCommandLine, NULL, NULL,
                                      hwndOwner, FixedAccount, VerifyOnly, CallerSid, &Allowed, &VerifiedToken);
         }
         else
         {
-            dwError = AskConsent(SessionId, ConsentDesktop, Subject, pRequest->CommandLine, NULL, NULL, hwndOwner,
+            dwError = AskConsent(SessionId, ConsentDesktop, Subject, PromptCommandLine, NULL, NULL, hwndOwner,
                                  &Allowed);
         }
         /* consent.exe is gone here on every path (the prompt call waits for it or ends it).
@@ -2046,16 +2446,16 @@ RAiLaunchAdminProcess(
         CurrentDirectory = pRequest->CurrentDirectory;
     }
 
-    if (!AutoApproved && pRequest->CommandLine != NULL)
+    if (!AutoApproved && PromptCommandLine != NULL)
     {
-        Length = (DWORD)wcslen(pRequest->CommandLine) + 1;
+        Length = (DWORD)wcslen(PromptCommandLine) + 1;
         CommandLine = HeapAlloc(GetProcessHeap(), 0, Length * sizeof(WCHAR));
         if (CommandLine == NULL)
         {
             dwError = ERROR_NOT_ENOUGH_MEMORY;
             goto done;
         }
-        CopyMemory(CommandLine, pRequest->CommandLine, Length * sizeof(WCHAR));
+        CopyMemory(CommandLine, PromptCommandLine, Length * sizeof(WCHAR));
     }
 
     StartupInfo.lpDesktop = (LPWSTR)Desktop;
@@ -2096,6 +2496,12 @@ RAiLaunchAdminProcess(
     if (Grant && WatchDesktopGrant(Grant, ProcessInfo.hProcess))
         Grant = NULL;
 
+    if (Stage.Dir[0] != UNICODE_NULL && !WatchLuaStage(&Stage, ProcessInfo.hProcess))
+    {
+        ERR("The installer stage %S stays until the next service start\n", Stage.Dir);
+        Stage.Dir[0] = UNICODE_NULL;
+    }
+
     if (StandardUser && ProfileLoaded &&
         WatchProfileUnload(VerifiedToken, Profile.hProfile, ProcessInfo.hProcess))
     {
@@ -2127,9 +2533,11 @@ done:
         ERR("Elevation request of process %lu (session %lu, policy %d) ends with Error %lu\n", CallerPid, SessionId, (int)Policy, dwError);
     if (hImage != NULL)
         CloseHandle(hImage);
-    /* The elevated msiexec reopens the package by path after this, as an elevated msiexec /i does on Windows */
     if (hPackage != NULL)
         CloseHandle(hPackage);
+    DeleteLuaStage(&Stage);
+    if (StagedCommandLine != NULL)
+        HeapFree(GetProcessHeap(), 0, StagedCommandLine);
     if (CommandLine != NULL)
         HeapFree(GetProcessHeap(), 0, CommandLine);
     if (Environment != NULL && AutoApproved)

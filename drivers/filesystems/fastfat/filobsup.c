@@ -553,20 +553,19 @@ Return Value:
                 //  (the paging writer holds PagingIo shared, never the main resource
                 //  we hold here, so there is no lock inversion). The purge can then
                 //  discard the unrecoverable data. Gated on VcbBad so only the
-                //  device-gone path is affected.
+                //  device-gone path is affected. PagingIo is released again before
+                //  the purge: the purge can close the last reference and free the
+                //  Fcb together with its resources.
                 //
                 BOOLEAN DrainPaging = (BOOLEAN)(Fcb->Vcb->VcbCondition == VcbBad &&
                                                 Fcb->Header.PagingIoResource != NULL);
 
                 if (DrainPaging) {
                     (VOID)ExAcquireResourceExclusiveLite( Fcb->Header.PagingIoResource, TRUE );
+                    ExReleaseResourceLite( Fcb->Header.PagingIoResource );
                 }
 
                 CcPurgeCacheSection( Section, NULL, 0, FALSE );
-
-                if (DrainPaging) {
-                    ExReleaseResourceLite( Fcb->Header.PagingIoResource );
-                }
             }
         }
 

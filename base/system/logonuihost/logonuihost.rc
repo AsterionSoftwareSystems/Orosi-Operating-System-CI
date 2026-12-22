@@ -8,6 +8,9 @@
 
 #include "resource.h"
 
+/* Per-monitor DPI aware like Windows LogonUI: unaware, it gets the virtualized screen size after a custom-scale sign-in */
+CREATEPROCESS_MANIFEST_RESOURCE_ID RT_MANIFEST "logonuihost.exe.manifest"
+
 /* UTF-8 */
 #pragma code_page(65001)
 

@@ -87,6 +87,7 @@ DevLogPrint(
     ...)
 {
     WCHAR Line[1024];
+    PWSTR Next;
     va_list Args;
 
     if (!Log->Active)
@@ -95,6 +96,12 @@ DevLogPrint(
     _vsnwprintf(Line, ARRAYSIZE(Line) - 1, Format, Args);
     va_end(Args);
     Line[ARRAYSIZE(Line) - 1] = UNICODE_NULL;
+    /* Device strings must not start lines of their own */
+    for (Next = Line; *Next; Next++)
+    {
+        if (*Next < L' ')
+            *Next = L'?';
+    }
     DevLogAppend(Log, Error ? L"!!!  ndv: " : L"     ndv: ");
     DevLogAppend(Log, Line);
     DevLogAppend(Log, L"\r\n");

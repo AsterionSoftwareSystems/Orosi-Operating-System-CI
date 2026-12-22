@@ -8285,6 +8285,9 @@ UINT MSI_InstallPackage( MSIPACKAGE *package, LPCWSTR szPackagePath,
     msi_parse_command_line( package, szCommandLine, FALSE );
     msi_adjust_privilege_properties( package );
     msi_set_context( package );
+#ifdef __REACTOS__
+    msi_set_shell_folders( package );
+#endif
 
     productcode = msi_dup_property( package->db, L"ProductCode" );
     if (wcsicmp( productcode, package->ProductCode ))

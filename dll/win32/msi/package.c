@@ -663,6 +663,38 @@ done:
     free(version);
 }
 
+#ifdef __REACTOS__
+void msi_set_shell_folders( MSIPACKAGE *package )
+{
+    static const struct
+    {
+        const WCHAR *property;
+        int user;
+        int common;
+    }
+    folders[] =
+    {
+        { L"AdminToolsFolder", CSIDL_ADMINTOOLS, CSIDL_COMMON_ADMINTOOLS },
+        { L"DesktopFolder", CSIDL_DESKTOP, CSIDL_COMMON_DESKTOPDIRECTORY },
+        { L"ProgramMenuFolder", CSIDL_PROGRAMS, CSIDL_COMMON_PROGRAMS },
+        { L"StartMenuFolder", CSIDL_STARTMENU, CSIDL_COMMON_STARTMENU },
+        { L"StartupFolder", CSIDL_STARTUP, CSIDL_COMMON_STARTUP },
+        { L"TemplateFolder", CSIDL_TEMPLATES, CSIDL_COMMON_TEMPLATES },
+    };
+    BOOL machine = package->Context == MSIINSTALLCONTEXT_MACHINE;
+    WCHAR path[MAX_PATH + 1];
+    UINT i;
+
+    for (i = 0; i < ARRAY_SIZE(folders); i++)
+    {
+        if (SHGetFolderPathW( NULL, machine ? folders[i].common : folders[i].user, NULL, 0, path ) != S_OK)
+            continue;
+        PathAddBackslashW( path );
+        msi_set_property( package->db, folders[i].property, path, -1 );
+    }
+}
+#endif
+
 static VOID set_installer_properties(MSIPACKAGE *package)
 {
     WCHAR *ptr;

@@ -34,6 +34,7 @@ VOID TrayOverflow_Refresh(VOID);
 
 VOID TrayQuickSettings_Toggle(IN HWND hwndOwner, IN const RECT *prcAnchor);
 BOOL TrayQuickSettings_IsOpen(VOID);
+VOID TrayQuickSettings_Destroy(VOID);
 
 VOID TrayScreenshot_Capture(VOID);
 

@@ -13,6 +13,13 @@
 #ifndef _NEW
 #define _NEW
 #endif
+/* The STL headers drop the windef.h min/max macros that precomp.h and this file use */
+#ifndef max
+#define max(a, b) (((a) > (b)) ? (a) : (b))
+#endif
+#ifndef min
+#define min(a, b) (((a) < (b)) ? (a) : (b))
+#endif
 #include "precomp.h"
 #include <limits.h>
 #include <windowsx.h>
@@ -21,14 +28,6 @@
 #include <mmdeviceapi.h>
 #include <endpointvolume.h>
 #include "qspanel.h"
-
-/* Some STL headers drop the windef.h macros */
-#ifndef max
-#define max(a, b) (((a) > (b)) ? (a) : (b))
-#endif
-#ifndef min
-#define min(a, b) (((a) < (b)) ? (a) : (b))
-#endif
 
 namespace QuickSettings
 {
@@ -415,7 +414,8 @@ Panel::LayoutMain()
         cy -= Sc(SliderPitch);
     }
 
-    y = cy + Sc(FooterGap);
+    /* Without any slider the footer follows the tiles directly */
+    y = (m_nBrightness >= 0 || m_bHasVolume || !m_bLoaded) ? cy + Sc(FooterGap) : m_rcDivider.top;
     SetRect(&m_rcFooter, 0, y, m_size.cx, y + Sc(FooterH));
     if (m_bBattery)
         AddItem(ItemKind::Battery, 0, Sc(14), y + Sc(8), Sc(104), y + Sc(FooterH - 8));

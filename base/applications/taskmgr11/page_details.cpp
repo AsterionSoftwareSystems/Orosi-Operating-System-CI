@@ -9,7 +9,7 @@
 
 #define PGD_CLASS L"TM11PageDetails"
 
-enum { DC_NAME = 0, DC_PID, DC_STATUS, DC_USER, DC_CPU, DC_MEM, DC_ARCH, DC_DESC };
+enum { DC_NAME = 0, DC_PID, DC_STATUS, DC_USER, DC_CPU, DC_MEM, DC_ARCH, DC_DESC, DC_GDI, DC_USEROBJ };
 
 struct DetailsPage : Page, ITreeListOwner
 {
@@ -60,6 +60,12 @@ struct DetailsPage : Page, ITreeListOwner
         case DC_PID: d = (double)pa->pid - (double)pb->pid; break;
         case DC_CPU: d = pa->cpuPct - pb->cpuPct; break;
         case DC_MEM: d = (double)pa->memBytes - (double)pb->memBytes; break;
+        case DC_GDI:
+            d = (pa->guiKnown ? (double)pa->gdiObjects : -1.0) - (pb->guiKnown ? (double)pb->gdiObjects : -1.0);
+            break;
+        case DC_USEROBJ:
+            d = (pa->guiKnown ? (double)pa->userObjects : -1.0) - (pb->guiKnown ? (double)pb->userObjects : -1.0);
+            break;
         case DC_STATUS:
             d = (pa->flags & PF_SUSPENDED) - (pb->flags & PF_SUSPENDED);
             break;
@@ -91,6 +97,19 @@ struct DetailsPage : Page, ITreeListOwner
         return s_sc.desc ? -r : r;
     }
 
+    static void ReadGuiObjects(ProcRow& p)
+    {
+        HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, p.pid);
+        if (!h)
+            h = OpenProcess(PROCESS_QUERY_INFORMATION, FALSE, p.pid);
+        p.guiKnown = h != NULL;
+        if (!h)
+            return;
+        p.gdiObjects = GetGuiResources(h, GR_GDIOBJECTS);
+        p.userObjects = GetGuiResources(h, GR_USEROBJECTS);
+        CloseHandle(h);
+    }
+
     void Rebuild(void)
     {
         rows.Clear();
@@ -98,6 +117,7 @@ struct DetailsPage : Page, ITreeListOwner
         for (int i = 0; i < Data::g.procs.n; i++)
         {
             if (!MatchesSearch(Data::g.procs[i])) continue;
+            ReadGuiObjects(Data::g.procs[i]);
             list.Push(&Data::g.procs[i]);
         }
         s_sc.col = sortCol;
@@ -158,6 +178,12 @@ struct DetailsPage : Page, ITreeListOwner
             StringCchPrintfW(buf, cch, L"%s K", t);
             break;
         }
+        case DC_GDI:
+            if (p->guiKnown) StringCchPrintfW(buf, cch, L"%lu", p->gdiObjects);
+            break;
+        case DC_USEROBJ:
+            if (p->guiKnown) StringCchPrintfW(buf, cch, L"%lu", p->userObjects);
+            break;
         case DC_ARCH:
             if (p->x && p->x->arch[0]) StringCchCopyW(buf, cch, p->x->arch);
             break;
@@ -375,7 +401,7 @@ HWND DetailsPage::Create(HWND parent)
         return NULL;
     }
 
-    TLColumn cols[8];
+    TLColumn cols[10];
     ZeroMemory(cols, sizeof(cols));
     cols[0].id = DC_NAME;   StringCchCopyW(cols[0].title, 48, L"Name");
     cols[0].width = S(210); cols[0].minWidth = S(140);
@@ -389,11 +415,15 @@ HWND DetailsPage::Create(HWND parent)
     cols[4].width = S(60);  cols[4].minWidth = S(45); cols[4].flags = TLC_RIGHT;
     cols[5].id = DC_MEM;    StringCchCopyW(cols[5].title, 48, L"Memory (private)");
     cols[5].width = S(130); cols[5].minWidth = S(90); cols[5].flags = TLC_RIGHT;
-    cols[6].id = DC_ARCH;   StringCchCopyW(cols[6].title, 48, L"Architecture");
-    cols[6].width = S(95);  cols[6].minWidth = S(60);
-    cols[7].id = DC_DESC;   StringCchCopyW(cols[7].title, 48, L"Description");
-    cols[7].width = S(260); cols[7].minWidth = S(120);
-    TL_SetColumns(tl, cols, 8);
+    cols[6].id = DC_GDI;    StringCchCopyW(cols[6].title, 48, L"GDI objects");
+    cols[6].width = S(90);  cols[6].minWidth = S(60); cols[6].flags = TLC_RIGHT;
+    cols[7].id = DC_USEROBJ; StringCchCopyW(cols[7].title, 48, L"USER objects");
+    cols[7].width = S(95);  cols[7].minWidth = S(60); cols[7].flags = TLC_RIGHT;
+    cols[8].id = DC_ARCH;   StringCchCopyW(cols[8].title, 48, L"Architecture");
+    cols[8].width = S(95);  cols[8].minWidth = S(60);
+    cols[9].id = DC_DESC;   StringCchCopyW(cols[9].title, 48, L"Description");
+    cols[9].width = S(260); cols[9].minWidth = S(120);
+    TL_SetColumns(tl, cols, 10);
     TL_SetSort(tl, DC_NAME, FALSE);
     TL_SetEmptyText(tl, L"No matching processes");
 

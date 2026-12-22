@@ -43,9 +43,9 @@ public:
     FILL_STATE *state;
     FillEnumerator() : fault(FillHealthy), limit(0), returned(0) {}
     BEGIN_COM_MAP(FillEnumerator)
-        COM_INTERFACE_ENTRY(IEnumIDList)
+        COM_INTERFACE_ENTRY_IID(IID_IEnumIDList, IEnumIDList)
     END_COM_MAP()
-    STDMETHOD(Next)(ULONG count, PITEMID_CHILD *items, ULONG *fetched)
+    STDMETHOD(Next)(ULONG count, PITEMID_CHILD *items, ULONG *fetched) override
     {
         if (!items || count != 1)
             return E_INVALIDARG;
@@ -71,9 +71,9 @@ public:
         if (hr == S_OK) ++returned;
         return hr;
     }
-    STDMETHOD(Skip)(ULONG) { return E_NOTIMPL; }
-    STDMETHOD(Reset)() { returned = 0; return inner->Reset(); }
-    STDMETHOD(Clone)(IEnumIDList **copy) { *copy = NULL; return E_NOTIMPL; }
+    STDMETHOD(Skip)(ULONG) override { return E_NOTIMPL; }
+    STDMETHOD(Reset)() override { returned = 0; return inner->Reset(); }
+    STDMETHOD(Clone)(IEnumIDList **copy) override { *copy = NULL; return E_NOTIMPL; }
 };
 
 class FillFolder : public CComObjectRootEx<CComMultiThreadModelNoCS>,
@@ -83,26 +83,26 @@ public:
     CComPtr<IShellFolder2> inner;
     FILL_STATE *state;
     BEGIN_COM_MAP(FillFolder)
-        COM_INTERFACE_ENTRY(IShellFolder)
-        COM_INTERFACE_ENTRY(IShellFolder2)
-        COM_INTERFACE_ENTRY(IPersist)
-        COM_INTERFACE_ENTRY(IPersistFolder)
-        COM_INTERFACE_ENTRY(IPersistFolder2)
+        COM_INTERFACE_ENTRY_IID(IID_IShellFolder, IShellFolder)
+        COM_INTERFACE_ENTRY_IID(IID_IShellFolder2, IShellFolder2)
+        COM_INTERFACE_ENTRY_IID(IID_IPersist, IPersist)
+        COM_INTERFACE_ENTRY_IID(IID_IPersistFolder, IPersistFolder)
+        COM_INTERFACE_ENTRY_IID(IID_IPersistFolder2, IPersistFolder2)
     END_COM_MAP()
-    STDMETHOD(GetClassID)(CLSID *id)
+    STDMETHOD(GetClassID)(CLSID *id) override
     {
         CComQIPtr<IPersistFolder2> persist(inner);
         return persist ? persist->GetClassID(id) : E_NOINTERFACE;
     }
-    STDMETHOD(Initialize)(PCIDLIST_ABSOLUTE) { return E_NOTIMPL; }
-    STDMETHOD(GetCurFolder)(PIDLIST_ABSOLUTE *pidl)
+    STDMETHOD(Initialize)(PCIDLIST_ABSOLUTE) override { return E_NOTIMPL; }
+    STDMETHOD(GetCurFolder)(PIDLIST_ABSOLUTE *pidl) override
     {
         CComQIPtr<IPersistFolder2> persist(inner);
         return persist ? persist->GetCurFolder(pidl) : E_NOINTERFACE;
     }
-    STDMETHOD(ParseDisplayName)(HWND w, IBindCtx *b, LPWSTR n, ULONG *e, PIDLIST_RELATIVE *p, ULONG *a)
+    STDMETHOD(ParseDisplayName)(HWND w, IBindCtx *b, LPWSTR n, ULONG *e, PIDLIST_RELATIVE *p, ULONG *a) override
         { return inner->ParseDisplayName(w, b, n, e, p, a); }
-    STDMETHOD(EnumObjects)(HWND w, SHCONTF flags, IEnumIDList **result)
+    STDMETHOD(EnumObjects)(HWND w, SHCONTF flags, IEnumIDList **result) override
     {
         *result = NULL;
         ++state->attempts;
@@ -120,37 +120,37 @@ public:
         enumerator->state = state;
         hr = inner->EnumObjects(w, flags, &enumerator->inner);
         if (hr == S_OK && enumerator->inner)
-            hr = enumerator->QueryInterface(IID_PPV_ARG(IEnumIDList, result));
+            hr = enumerator->QueryInterface(IID_IEnumIDList, reinterpret_cast<void **>(result));
         else if (hr == S_OK)
             hr = E_UNEXPECTED;
         enumerator->Release();
         return hr;
     }
-    STDMETHOD(BindToObject)(PCUIDLIST_RELATIVE p, IBindCtx *b, REFIID i, void **r)
+    STDMETHOD(BindToObject)(PCUIDLIST_RELATIVE p, IBindCtx *b, REFIID i, void **r) override
         { return inner->BindToObject(p, b, i, r); }
-    STDMETHOD(BindToStorage)(PCUIDLIST_RELATIVE p, IBindCtx *b, REFIID i, void **r)
+    STDMETHOD(BindToStorage)(PCUIDLIST_RELATIVE p, IBindCtx *b, REFIID i, void **r) override
         { return inner->BindToStorage(p, b, i, r); }
-    STDMETHOD(CompareIDs)(LPARAM l, PCUIDLIST_RELATIVE a, PCUIDLIST_RELATIVE b)
+    STDMETHOD(CompareIDs)(LPARAM l, PCUIDLIST_RELATIVE a, PCUIDLIST_RELATIVE b) override
         { return inner->CompareIDs(l, a, b); }
-    STDMETHOD(CreateViewObject)(HWND w, REFIID i, void **r)
+    STDMETHOD(CreateViewObject)(HWND w, REFIID i, void **r) override
         { return inner->CreateViewObject(w, i, r); }
-    STDMETHOD(GetAttributesOf)(UINT c, PCUITEMID_CHILD_ARRAY p, SFGAOF *a)
+    STDMETHOD(GetAttributesOf)(UINT c, PCUITEMID_CHILD_ARRAY p, SFGAOF *a) override
         { return inner->GetAttributesOf(c, p, a); }
-    STDMETHOD(GetUIObjectOf)(HWND w, UINT c, PCUITEMID_CHILD_ARRAY p, REFIID i, UINT *v, void **r)
+    STDMETHOD(GetUIObjectOf)(HWND w, UINT c, PCUITEMID_CHILD_ARRAY p, REFIID i, UINT *v, void **r) override
         { return inner->GetUIObjectOf(w, c, p, i, v, r); }
-    STDMETHOD(GetDisplayNameOf)(PCUITEMID_CHILD p, SHGDNF f, STRRET *r)
+    STDMETHOD(GetDisplayNameOf)(PCUITEMID_CHILD p, SHGDNF f, STRRET *r) override
         { return inner->GetDisplayNameOf(p, f, r); }
-    STDMETHOD(SetNameOf)(HWND w, PCUITEMID_CHILD p, LPCWSTR n, SHGDNF f, PITEMID_CHILD *r)
+    STDMETHOD(SetNameOf)(HWND w, PCUITEMID_CHILD p, LPCWSTR n, SHGDNF f, PITEMID_CHILD *r) override
         { return inner->SetNameOf(w, p, n, f, r); }
-    STDMETHOD(GetDefaultSearchGUID)(GUID *g) { return inner->GetDefaultSearchGUID(g); }
-    STDMETHOD(EnumSearches)(IEnumExtraSearch **e) { return inner->EnumSearches(e); }
-    STDMETHOD(GetDefaultColumn)(DWORD r, ULONG *s, ULONG *d) { return inner->GetDefaultColumn(r, s, d); }
-    STDMETHOD(GetDefaultColumnState)(UINT c, SHCOLSTATEF *f) { return inner->GetDefaultColumnState(c, f); }
-    STDMETHOD(GetDetailsEx)(PCUITEMID_CHILD p, const SHCOLUMNID *c, VARIANT *v)
+    STDMETHOD(GetDefaultSearchGUID)(GUID *g) override { return inner->GetDefaultSearchGUID(g); }
+    STDMETHOD(EnumSearches)(IEnumExtraSearch **e) override { return inner->EnumSearches(e); }
+    STDMETHOD(GetDefaultColumn)(DWORD r, ULONG *s, ULONG *d) override { return inner->GetDefaultColumn(r, s, d); }
+    STDMETHOD(GetDefaultColumnState)(UINT c, SHCOLSTATEF *f) override { return inner->GetDefaultColumnState(c, f); }
+    STDMETHOD(GetDetailsEx)(PCUITEMID_CHILD p, const SHCOLUMNID *c, VARIANT *v) override
         { return inner->GetDetailsEx(p, c, v); }
-    STDMETHOD(GetDetailsOf)(PCUITEMID_CHILD p, UINT c, SHELLDETAILS *d)
+    STDMETHOD(GetDetailsOf)(PCUITEMID_CHILD p, UINT c, SHELLDETAILS *d) override
         { return inner->GetDetailsOf(p, c, d); }
-    STDMETHOD(MapColumnToSCID)(UINT c, SHCOLUMNID *s) { return inner->MapColumnToSCID(c, s); }
+    STDMETHOD(MapColumnToSCID)(UINT c, SHCOLUMNID *s) override { return inner->MapColumnToSCID(c, s); }
 };
 
 class FillCallback : public CComObjectRootEx<CComMultiThreadModelNoCS>, public IShellFolderViewCB
@@ -158,9 +158,9 @@ class FillCallback : public CComObjectRootEx<CComMultiThreadModelNoCS>, public I
 public:
     FILL_STATE *state;
     BEGIN_COM_MAP(FillCallback)
-        COM_INTERFACE_ENTRY(IShellFolderViewCB)
+        COM_INTERFACE_ENTRY_IID(IID_IShellFolderViewCB, IShellFolderViewCB)
     END_COM_MAP()
-    STDMETHOD(MessageSFVCB)(UINT message, WPARAM wParam, LPARAM)
+    STDMETHOD(MessageSFVCB)(UINT message, WPARAM wParam, LPARAM) override
     {
         if (message == SFVM_LISTREFRESHED && !wParam)
         {
@@ -192,26 +192,26 @@ public:
     HWND window;
     IShellView *view;
     BEGIN_COM_MAP(FillBrowser)
-        COM_INTERFACE_ENTRY(IOleWindow)
-        COM_INTERFACE_ENTRY(IShellBrowser)
+        COM_INTERFACE_ENTRY_IID(IID_IOleWindow, IOleWindow)
+        COM_INTERFACE_ENTRY_IID(IID_IShellBrowser, IShellBrowser)
     END_COM_MAP()
-    STDMETHOD(GetWindow)(HWND *w) { *w = window; return S_OK; }
-    STDMETHOD(ContextSensitiveHelp)(BOOL) { return E_NOTIMPL; }
-    STDMETHOD(InsertMenusSB)(HMENU, LPOLEMENUGROUPWIDTHS) { return S_OK; }
-    STDMETHOD(SetMenuSB)(HMENU, HOLEMENU, HWND) { return S_OK; }
-    STDMETHOD(RemoveMenusSB)(HMENU) { return S_OK; }
-    STDMETHOD(SetStatusTextSB)(LPCOLESTR) { return S_OK; }
-    STDMETHOD(EnableModelessSB)(BOOL) { return S_OK; }
-    STDMETHOD(TranslateAcceleratorSB)(MSG *, WORD) { return S_FALSE; }
-    STDMETHOD(BrowseObject)(PCUIDLIST_RELATIVE, UINT) { return E_NOTIMPL; }
-    STDMETHOD(GetViewStateStream)(DWORD, IStream **s) { *s = NULL; return E_NOTIMPL; }
-    STDMETHOD(GetControlWindow)(UINT, HWND *w) { *w = NULL; return E_NOTIMPL; }
-    STDMETHOD(SendControlMsg)(UINT, UINT, WPARAM, LPARAM, LRESULT *r)
+    STDMETHOD(GetWindow)(HWND *w) override { *w = window; return S_OK; }
+    STDMETHOD(ContextSensitiveHelp)(BOOL) override { return E_NOTIMPL; }
+    STDMETHOD(InsertMenusSB)(HMENU, LPOLEMENUGROUPWIDTHS) override { return S_OK; }
+    STDMETHOD(SetMenuSB)(HMENU, HOLEMENU, HWND) override { return S_OK; }
+    STDMETHOD(RemoveMenusSB)(HMENU) override { return S_OK; }
+    STDMETHOD(SetStatusTextSB)(LPCOLESTR) override { return S_OK; }
+    STDMETHOD(EnableModelessSB)(BOOL) override { return S_OK; }
+    STDMETHOD(TranslateAcceleratorSB)(MSG *, WORD) override { return S_FALSE; }
+    STDMETHOD(BrowseObject)(PCUIDLIST_RELATIVE, UINT) override { return E_NOTIMPL; }
+    STDMETHOD(GetViewStateStream)(DWORD, IStream **s) override { *s = NULL; return E_NOTIMPL; }
+    STDMETHOD(GetControlWindow)(UINT, HWND *w) override { *w = NULL; return E_NOTIMPL; }
+    STDMETHOD(SendControlMsg)(UINT, UINT, WPARAM, LPARAM, LRESULT *r) override
         { if (r) *r = 0; return E_NOTIMPL; }
-    STDMETHOD(QueryActiveShellView)(IShellView **v)
+    STDMETHOD(QueryActiveShellView)(IShellView **v) override
         { *v = view; if (view) view->AddRef(); return view ? S_OK : E_FAIL; }
-    STDMETHOD(OnViewWindowActive)(IShellView *) { return S_OK; }
-    STDMETHOD(SetToolbarItems)(LPTBBUTTONSB, UINT, UINT) { return E_NOTIMPL; }
+    STDMETHOD(OnViewWindowActive)(IShellView *) override { return S_OK; }
+    STDMETHOD(SetToolbarItems)(LPTBBUTTONSB, UINT, UINT) override { return E_NOTIMPL; }
 };
 
 static FILL_STATE *g_State;
@@ -435,7 +435,7 @@ START_TEST(FolderViewErrors)
         CComPtr<IShellFolder2> realFolder;
         hr = SHParseDisplayName(directory, NULL, &pidl, 0, NULL);
         if (SUCCEEDED(hr))
-            hr = SHELL_BindToObject(NULL, pidl, NULL, IID_PPV_ARG(IShellFolder2, &realFolder));
+            hr = SHELL_BindToObject(NULL, pidl, NULL, IID_IShellFolder2, reinterpret_cast<void **>(&realFolder));
         ok(hr == S_OK, "Temporary folder bind failed: %08lx\n", hr);
         if (SUCCEEDED(hr))
         {

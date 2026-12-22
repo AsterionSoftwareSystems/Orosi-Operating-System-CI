@@ -52,15 +52,18 @@ enum
     FLAG_INTPTR =        0,
 #endif
     FLAG_LONGDOUBLE =    0x800,
+    FLAG_CHAR =          0x1000,
 };
 
 #define va_arg_f(argptr, flags) \
     (flags & FLAG_INT64) ? va_arg(argptr, __int64) : \
+    (flags & FLAG_CHAR) ? (signed char)va_arg(argptr, int) : \
     (flags & FLAG_SHORT) ? (short)va_arg(argptr, int) : \
     va_arg(argptr, int)
 
 #define va_arg_fu(argptr, flags) \
     (flags & FLAG_INT64) ? va_arg(argptr, unsigned __int64) : \
+    (flags & FLAG_CHAR) ? (unsigned char)va_arg(argptr, int) : \
     (flags & FLAG_SHORT) ? (unsigned short)va_arg(argptr, int) : \
     va_arg(argptr, unsigned int)
 
@@ -428,7 +431,17 @@ streamout(FILE *stream, const _TCHAR *format, va_list argptr)
         /* Handle argument size prefix */
         do
         {
-                 if (chr == _T('h')) flags |= FLAG_SHORT;
+                 if (chr == _T('h'))
+            {
+                if (*format == _T('h'))
+                {
+                    format++;
+                    flags |= FLAG_CHAR;
+                }
+                else flags |= FLAG_SHORT;
+            }
+            else if (chr == _T('j')) flags |= FLAG_INT64;
+            else if (chr == _T('t')) flags |= FLAG_INTPTR;
             else if (chr == _T('w')) flags |= FLAG_WIDECHAR;
             else if (chr == _T('L')) flags |= 0; // FIXME: long double
             else if (chr == _T('F')) flags |= 0; // FIXME: what is that?
@@ -479,6 +492,8 @@ streamout(FILE *stream, const _TCHAR *format, va_list argptr)
             case _T('n'):
                 if (flags & FLAG_INT64)
                     *va_arg(argptr, __int64*) = written_all;
+                else if (flags & FLAG_CHAR)
+                    *va_arg(argptr, signed char*) = (signed char)written_all;
                 else if (flags & FLAG_SHORT)
                     *va_arg(argptr, short*) = written_all;
                 else

@@ -10,6 +10,7 @@ list(APPEND SOURCE
     vwifi.c
     engine.c
     rxtx.c
+    echo.c
     oid.c)
 
 add_library(vwifi MODULE

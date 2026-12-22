@@ -2090,7 +2090,8 @@ private:
         _In_ ULONG RecordSize,
         _In_ ULONGLONG AllocationUnit,
         _In_ BOOLEAN ViewIndex,
-        _In_reads_(Last + 1) const ULONGLONG* Path,
+        _In_ const IndexSearchKey* PathKey,
+        _Inout_ ULONGLONG* Path,
         _In_ ULONG Level,
         _In_ ULONG Last);
 
@@ -2116,7 +2117,8 @@ private:
         _Inout_updates_bytes_(RecordSize) PUCHAR NodeImage,
         _In_ ULONG LeafInsertionOffset,
         _In_ PIndexEntry FirstPending,
-        _In_ ULONG FirstPendingLength);
+        _In_ ULONG FirstPendingLength,
+        _In_ BOOLEAN ForceSplit = FALSE);
 
     // ./directory.cpp
     PBTreeKey

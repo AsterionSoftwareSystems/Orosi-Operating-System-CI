@@ -246,6 +246,9 @@ KdInitSystem(
             /* Assume we'll disable KD */
             EnableKd = FALSE;
 
+            if (strstr(CommandLine, "ASSERTCONTINUE"))
+                KdAssertContinue = TRUE;
+
             /* Check for CRASHDEBUG, NODEBUG and just DEBUG */
             if (strstr(CommandLine, "CRASHDEBUG"))
             {

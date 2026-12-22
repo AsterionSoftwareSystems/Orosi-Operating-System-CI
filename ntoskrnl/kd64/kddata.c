@@ -119,6 +119,7 @@ PUCHAR KdComPortInUse;
 PUCHAR KdHvComPortInUse;
 BOOLEAN KdBreakAfterSymbolLoad;
 BOOLEAN KdPitchDebugger;
+BOOLEAN KdAssertContinue;
 BOOLEAN KdDebuggerNotPresent;
 BOOLEAN KdDebuggerEnabled;
 BOOLEAN KdAutoEnableOnEvent;

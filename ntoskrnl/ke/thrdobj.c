@@ -1719,7 +1719,7 @@ KeSetPriorityThread(IN PKTHREAD Thread,
     ASSERT_THREAD(Thread);
     ASSERT_IRQL_LESS_OR_EQUAL(DISPATCH_LEVEL);
     ASSERT((Priority <= HIGH_PRIORITY) && (Priority >= LOW_PRIORITY));
-    ASSERT(KeIsExecutingDpc() == FALSE);
+    /* A DPC may call this too (Intel RST does): at DISPATCH_LEVEL KiExitDispatcher only requests the switch */
 
     /* Lock the Dispatcher Database */
     OldIrql = KeRaiseIrqlToSynchLevel();

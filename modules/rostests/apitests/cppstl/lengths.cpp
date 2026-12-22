@@ -67,26 +67,20 @@ START_TEST(lengths)
     char buffer[16];
     signed char chars[3] = { 0x55, 0x55, 0x55 };
     _snprintf(buffer, sizeof(buffer), "abc%hhn", &chars[1]);
-    ok(chars[1] == 3 && chars[0] == 0x55 && chars[2] == 0x55, "%%hhn: %d %d %d
-", chars[0], chars[1], chars[2]);
+    ok(chars[1] == 3 && chars[0] == 0x55 && chars[2] == 0x55, "%%hhn: %d %d %d\n", chars[0], chars[1], chars[2]);
     short shorts[3] = { 0x5555, 0x5555, 0x5555 };
     _snprintf(buffer, sizeof(buffer), "abcd%hn", &shorts[1]);
-    ok(shorts[1] == 4 && shorts[0] == 0x5555 && shorts[2] == 0x5555, "%%hn: %d %d %d
-", shorts[0], shorts[1], shorts[2]);
+    ok(shorts[1] == 4 && shorts[0] == 0x5555 && shorts[2] == 0x5555, "%%hn: %d %d %d\n", shorts[0], shorts[1], shorts[2]);
     long long wide = -1;
     _snprintf(buffer, sizeof(buffer), "abcde%lln", &wide);
-    ok(wide == 5, "%%lln: %lld
-", wide);
+    ok(wide == 5, "%%lln: %lld\n", wide);
     wide = -1;
     _snprintf(buffer, sizeof(buffer), "ab%I64n", &wide);
-    ok(wide == 2, "%%I64n: %lld
-", wide);
+    ok(wide == 2, "%%I64n: %lld\n", wide);
     int plain = -1;
     _snprintf(buffer, sizeof(buffer), "a%n", &plain);
-    ok(plain == 1, "%%n: %d
-", plain);
+    ok(plain == 1, "%%n: %d\n", plain);
     shorts[1] = 0x5555;
     _snwprintf(reinterpret_cast<wchar_t*>(buffer), 8, L"abc%hn", &shorts[1]);
-    ok(shorts[1] == 3 && shorts[0] == 0x5555 && shorts[2] == 0x5555, "wide %%hn: %d %d %d
-", shorts[0], shorts[1], shorts[2]);
+    ok(shorts[1] == 3 && shorts[0] == 0x5555 && shorts[2] == 0x5555, "wide %%hn: %d %d %d\n", shorts[0], shorts[1], shorts[2]);
 }

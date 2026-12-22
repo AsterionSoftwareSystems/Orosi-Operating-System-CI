@@ -40,6 +40,7 @@ typedef struct
     LONG refCount;
 
     IPropertySetStorage *property_set_storage;
+    IPropertyStorage *open_propstg;
     WCHAR *url;
     BOOLEAN isDirty;
     LPOLESTR currentFile;

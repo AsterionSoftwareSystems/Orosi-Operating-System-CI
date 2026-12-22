@@ -1134,12 +1134,12 @@ int FUNC_NAME(pf_printf)(FUNC_NAME(puts_clbk) pf_puts, void *puts_ctx, const API
                     p += 2;
                 else if(p[1] && strchr("diouxX", p[1]))
                     flags.IntegerNative = TRUE;
-                else
+                else if(p[1] != 'n')
                     break;
             } else if(*p == 'w')
                 flags.WideString = TRUE;
 #if _MSVCR_VER == 0 || _MSVCR_VER >= 140
-            else if((*p == 'z' || *p == 't') && p[1] && strchr("diouxX", p[1]))
+            else if((*p == 'z' || *p == 't') && p[1] && strchr("diouxXn", p[1]))
                 flags.IntegerNative = TRUE;
             else if(*p == 'j')
                 flags.IntegerDouble = TRUE;
@@ -1205,6 +1205,8 @@ int FUNC_NAME(pf_printf)(FUNC_NAME(puts_clbk) pf_puts, void *puts_ctx, const API
             used = pf_args(args_ctx, pos, VT_PTR, valist).get_ptr;
             if(flags.IntegerDouble)
                 *(LONGLONG*)used = written;
+            else if(flags.IntegerNative)
+                *(INT_PTR*)used = written;
             else if(flags.IntegerLength == LEN_CHAR)
                 *(signed char*)used = (signed char)written;
             else if(flags.IntegerLength == LEN_SHORT)

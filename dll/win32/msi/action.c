@@ -8210,9 +8210,12 @@ UINT MSI_InstallPackage( MSIPACKAGE *package, LPCWSTR szPackagePath,
     WCHAR *reinstall = NULL, *productcode, *action;
     UINT rc;
     DWORD len = 0;
-
 #ifdef __REACTOS__
+    WCHAR lua_origin[MAX_PATH];
+
     enable_shutdown_privilege();
+    if (szPackagePath && msi_lua_origin( szPackagePath, lua_origin ))
+        szPackagePath = lua_origin;
 #endif
 
     if (szPackagePath)

@@ -9,6 +9,10 @@
 #include <new>
 #include <string>
 #include <vector>
+/* libc++ has placement new but no _NEW guard; without it atlcoll.h defines a second one */
+#ifndef _NEW
+#define _NEW
+#endif
 #include "precomp.h"
 #include <limits.h>
 #include <windowsx.h>

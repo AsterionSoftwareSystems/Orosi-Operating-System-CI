@@ -111,7 +111,7 @@ SetAirplaneMode(bool on)
     WriteDword(HKEY_CURRENT_USER, EXPLORER_KEY, L"AirplaneMode", on);
 }
 
-static std::wstring
+std::wstring
 SsidText(const DOT11_SSID &ssid)
 {
     WCHAR text[DOT11_SSID_MAX_LENGTH + 1];
@@ -575,6 +575,21 @@ BuildWiFi(PageBuilder &page)
 
         if (network.Connected)
             detail = Str(IDS_NET_CONNECTED) + L" \x00B7 " + detail;
+        else
+        {
+            unsigned long reason = 0;
+            bool win32 = false;
+            WCHAR code[32];
+
+            if (host->WifiFailure(network.Ssid, &reason, &win32))
+            {
+                if (win32)
+                    StringCchPrintfW(code, _countof(code), L" (error %lu)", reason);
+                else
+                    StringCchPrintfW(code, _countof(code), L" (reason 0x%08lX)", reason);
+                detail = Str(IDS_WIFI_CANT_CONNECT) + code;
+            }
+        }
         SettingRow &row = page.Button(network.Ssid.empty() ? Str(IDS_WIFI_HIDDEN) : network.Ssid, detail,
                                       network.Connected ? L"wifi_1_20_regular" : (network.Secure ? L"lock_closed_20_regular" :
                                                                                   L"wifi_1_20_regular"),
@@ -582,6 +597,7 @@ BuildWiFi(PageBuilder &page)
                                       [host, network](int)
                                       {
                                           DWORD result = ERROR_SUCCESS;
+                                          host->ClearWifiFailure(network.Ssid);
                                           if (network.Connected)
                                           {
                                               WlanSession wlan;
@@ -592,7 +608,7 @@ BuildWiFi(PageBuilder &page)
                                               result = ConnectWifi(host->Window(), network);
                                           }
                                           if (result != ERROR_SUCCESS && result != ERROR_CANCELLED)
-                                              ShowError(host->Window(), result);
+                                              host->SetWifiFailure(network.Ssid, result, true);
                                           host->SetTimerRefresh(3000);
                                       });
         row.Accent = network.Connected ? false : true;

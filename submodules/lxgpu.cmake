@@ -13,9 +13,10 @@ if(NOT CMAKE_C_COMPILER_ID STREQUAL "Clang" OR MSVC)
     return()
 endif()
 
-set(LXGPU_VIRGLRENDERER_ARCHIVE "https://gitlab.freedesktop.org/virgl/virglrenderer/-/archive/1.1.1/virglrenderer-1.1.1.tar.gz"
+# Archives are kept in the tree (MIT, from gitlab.freedesktop.org/virgl/virglrenderer 1.1.1 and github.com/anholt/libepoxy 1.5.10), SHA-256 pinned below.
+set(LXGPU_VIRGLRENDERER_ARCHIVE "${CMAKE_CURRENT_LIST_DIR}/lxgpu/archives/virglrenderer-1.1.1.tar.gz"
     CACHE STRING "virglrenderer 1.1.1 source archive (URL or local file)")
-set(LXGPU_EPOXY_ARCHIVE "https://github.com/anholt/libepoxy/archive/refs/tags/1.5.10.tar.gz"
+set(LXGPU_EPOXY_ARCHIVE "${CMAKE_CURRENT_LIST_DIR}/lxgpu/archives/libepoxy-1.5.10.tar.gz"
     CACHE STRING "libepoxy 1.5.10 source archive (URL or local file)")
 
 if(ARCH STREQUAL "amd64")

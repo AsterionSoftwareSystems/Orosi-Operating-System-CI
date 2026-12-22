@@ -13,6 +13,8 @@
 #include <ntsam.h>
 #include <ntsecapi.h>
 #include <userenv.h>
+#include <ndk/exfuncs.h>
+#include <ndk/setypes.h>
 
 #include "oobe.h"
 #include "resource.h"
@@ -1504,8 +1506,25 @@ StoragePageProc(
     return FALSE;
 }
 
+/* A system started from a stick restarts without the shutdown UI, whose files are on the stick */
+static VOID
+RestartAfterStickUpgrade(VOID)
+{
+    BOOLEAN WasEnabled;
+    NTSTATUS Status;
+
+    Status = RtlAdjustPrivilege(SE_SHUTDOWN_PRIVILEGE, TRUE, FALSE, &WasEnabled);
+    if (NT_SUCCESS(Status))
+        Status = NtShutdownSystem(ShutdownReboot);
+    DPRINT1("Restart after the upgrade returned 0x%08lx, using ExitWindowsEx\n", Status);
+    EnableTokenPrivilege(SE_SHUTDOWN_NAME);
+    ExitWindowsEx(EWX_REBOOT, SHTDN_REASON_MAJOR_OPERATINGSYSTEM | SHTDN_REASON_MINOR_INSTALLATION |
+                              SHTDN_REASON_FLAG_PLANNED);
+}
+
 static BOOL
-UpgradeInstalledCopy(VOID)
+UpgradeInstalledCopy(
+    _Out_ PBOOL RestartNow)
 {
     WCHAR SystemDrive[MAX_PATH];
     WCHAR Architecture[32];
@@ -1515,6 +1534,7 @@ UpgradeInstalledCopy(VOID)
     PROCESS_INFORMATION ProcessInfo;
     DWORD ExitCode = ERROR_GEN_FAILURE;
 
+    *RestartNow = FALSE;
     if (!GetEnvironmentVariableW(L"SystemDrive", SystemDrive, ARRAYSIZE(SystemDrive)) ||
         !GetEnvironmentVariableW(L"PROCESSOR_ARCHITECTURE", Architecture, ARRAYSIZE(Architecture)) ||
         FAILED(StringCchPrintfW(Path, ARRAYSIZE(Path), L"%s\\%s\\system32\\oobe\\oros.exe", SystemDrive,
@@ -1542,6 +1562,11 @@ UpgradeInstalledCopy(VOID)
     }
 
     DPRINT1("Upgrade of the installed copy finished with %lu\n", ExitCode);
+    if (ExitCode == ERROR_SUCCESS_REBOOT_REQUIRED)
+    {
+        *RestartNow = TRUE;
+        return TRUE;
+    }
     if (ExitCode == ERROR_SUCCESS)
         return TRUE;
 
@@ -1630,6 +1655,7 @@ wWinMain(
     HRESULT hrCom;
     ULONG FirstPage;
     HANDLE hInstanceMutex;
+    BOOL RestartNow = FALSE;
 
     ProcessHeap = GetProcessHeap();
     SetupData.hInstance = hInst;
@@ -1714,12 +1740,14 @@ wWinMain(
     OobeAppCount = LoadOobeApps(&OobeApps, ComponentsOnly);
     DPRINT1("First-boot setup lists %lu components\n", OobeAppCount);
 
-    if (!ComponentsOnly && UpgradeInstalledCopy())
+    if (!ComponentsOnly && UpgradeInstalledCopy(&RestartNow))
     {
         if (FirstBootRun && !RetireUpgradeSetupAccount())
             ArmSetupAccountRetireRetry(SETUP_ACCOUNT_RETIRE_UPGRADE, NULL);
         if (SUCCEEDED(hrCom))
             CoUninitialize();
+        if (RestartNow)
+            RestartAfterStickUpgrade();
         return OOBE_SKIPPED;
     }
 

@@ -930,7 +930,8 @@ InstallPageProc(
                 ResetEvent(pSetupData->hHaltInstallEvent);
                 nRet = SetupMessage(GetParent(hwndDlg), TD_WARNING_ICON,
                                     TDCBF_YES_BUTTON | TDCBF_NO_BUTTON, IDNO,
-                                    MAKEINTRESOURCEW(IDS_ABORTSETUP2), MAKEINTRESOURCEW(IDS_ABORTSETUP));
+                                    MAKEINTRESOURCEW(IDS_ABORTSETUP2),
+                                    MAKEINTRESOURCEW(pSetupData->bUpgrade ? IDS_ABORTUPGRADE_RUNNING : IDS_ABORTSETUP));
                 if (nRet == IDYES)
                     InterlockedOr8((PCHAR)&pSetupData->bStopInstall, SETUP_ABORT_INSTALL);
                 SetEvent(pSetupData->hHaltInstallEvent);
@@ -1550,6 +1551,9 @@ wWinMain(
 
 Quit:
     FinishSetup(&SetupData.USetupData);
+    /* Started from a stick: msoobe restarts, so a pulled stick cannot fail the shutdown UI */
+    if (SetupData.bMustReboot && SetupData.bUpgradeOnly && UpgradeResult == ERROR_SUCCESS)
+        return ERROR_SUCCESS_REBOOT_REQUIRED;
     if (SetupData.bMustReboot)
         RestartComputer();
     return SetupData.bUpgradeOnly ? (int)UpgradeResult : 0;

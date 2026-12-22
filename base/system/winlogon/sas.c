@@ -1468,6 +1468,35 @@ DestroyLogoffSecurityAttributes(
 
 
 static
+DWORD
+WINAPI
+LogoffFailedThread(
+    LPVOID Parameter)
+{
+    PWLSESSION Session = (PWLSESSION)Parameter;
+    WCHAR Title[64], Text[256];
+
+    if (!SetThreadDesktop(Session->ApplicationDesktop))
+        return 1;
+    LoadStringW(hAppInstance, IDS_LOGOFF_FAILED_TITLE, Title, ARRAYSIZE(Title));
+    LoadStringW(hAppInstance, IDS_LOGOFF_FAILED_TEXT, Text, ARRAYSIZE(Text));
+    if (MessageBoxW(NULL, Text, Title, MB_YESNO | MB_ICONWARNING | MB_SYSTEMMODAL) == IDYES)
+        PostMessageW(Session->SASWindow, WL_WM_HOST_EVENT, WLHOST_EVENT_RESTART, 0);
+    return 0;
+}
+
+static
+VOID
+TellLogoffFailed(
+    _In_ PWLSESSION Session)
+{
+    HANDLE hThread = CreateThread(NULL, 0, LogoffFailedThread, Session, 0, NULL);
+
+    if (hThread)
+        CloseHandle(hThread);
+}
+
+static
 NTSTATUS
 HandleLogoff(
     _Inout_ PWLSESSION Session,
@@ -1516,6 +1545,7 @@ HandleLogoff(
         ERR("Failed to start the Logoff thread, Status 0x%08lx\n", Status);
         DestroyLogoffSecurityAttributes(psa);
         WlHostLogoffAborted(Session);
+        TellLogoffFailed(Session);
         return Status;
     }
 

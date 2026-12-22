@@ -1115,6 +1115,39 @@ cleanup:
 }
 
 
+/*
+ * Waits for a handle while sent messages keep flowing to this thread's windows. The shutdown
+ * runs nested inside the SAS window's message handling: a plain wait here would starve any
+ * SendMessage aimed at winlogon while the thread being waited for is blocked on it.
+ */
+static
+DWORD
+WaitForHandlePumpingSent(
+    _In_ HANDLE hHandle,
+    _In_ DWORD dwTimeout)
+{
+    ULONGLONG Start = GetTickCount64();
+    DWORD Result, Left;
+    MSG Msg;
+
+    for (;;)
+    {
+        Left = dwTimeout;
+        if (dwTimeout != INFINITE)
+        {
+            ULONGLONG Elapsed = GetTickCount64() - Start;
+            if (Elapsed >= dwTimeout)
+                return WAIT_TIMEOUT;
+            Left = (DWORD)(dwTimeout - Elapsed);
+        }
+
+        PeekMessageW(&Msg, NULL, 0, 0, PM_NOREMOVE | PM_QS_SENDMESSAGE);
+        Result = MsgWaitForMultipleObjects(1, &hHandle, FALSE, Left, QS_SENDMESSAGE);
+        if (Result != WAIT_OBJECT_0 + 1)
+            return Result;
+    }
+}
+
 static
 DWORD
 WINAPI
@@ -1221,7 +1254,7 @@ RunLogoffShutdownThread(
         HeapFree(GetProcessHeap(), 0, LSData);
         return STATUS_UNSUCCESSFUL;
     }
-    WaitForSingleObject(hThread, INFINITE);
+    WaitForHandlePumpingSent(hThread, INFINITE);
     HeapFree(GetProcessHeap(), 0, LSData);
     if (!GetExitCodeThread(hThread, &dwExitCode))
     {
@@ -1568,7 +1601,7 @@ ShutdownSessionZero(VOID)
     {
         SetEvent(Request);
         /* wininit bounds the service notification itself; this only covers a wininit that is stuck or gone. */
-        if (WaitForSingleObject(Complete, SESSION_ZERO_SHUTDOWN_WAIT) == WAIT_TIMEOUT)
+        if (WaitForHandlePumpingSent(Complete, SESSION_ZERO_SHUTDOWN_WAIT) == WAIT_TIMEOUT)
         {
             ERR("WL: Session 0 did not finish shutting down within %lu ms; services were abandoned, continuing\n",
                 (ULONG)SESSION_ZERO_SHUTDOWN_WAIT);

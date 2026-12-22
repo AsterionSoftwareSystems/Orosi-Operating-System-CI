@@ -177,6 +177,15 @@ TestWin11Classes(void)
        "activation context trust policy reported\n");
     ok(GetLastError() == ERROR_INVALID_PARAMETER, "activation context trust error %lu\n", GetLastError());
 
+    {
+        ULONGLONG Mask[4] = { 1, 1, 1, 1 };
+        ok(GetProcessMitigationPolicy(GetCurrentProcess(), ProcessMitigationOptionsMask, Mask, sizeof(Mask)),
+           "options mask get failed %lu\n", GetLastError());
+        ok(Mask[0] == 0x3333333333333303ULL, "options mask word 0 %I64x\n", Mask[0]);
+        ok(Mask[1] == 0x0333333333333330ULL, "options mask word 1 %I64x\n", Mask[1]);
+        ok(Mask[2] == 0 && Mask[3] == 0, "options mask tail %I64x %I64x\n", Mask[2], Mask[3]);
+    }
+
     SetLastError(0xdeadbeef);
     ok(!SetProcessMitigationPolicy(ProcessMitigationOptionsMask, &Value, 16), "options mask set\n");
     ok(GetLastError() == ERROR_INVALID_PARAMETER, "options mask set error %lu\n", GetLastError());

@@ -1202,7 +1202,6 @@ int FUNC_NAME(pf_printf)(FUNC_NAME(puts_clbk) pf_puts, void *puts_ctx, const API
                 return -1;
             }
 
-            /* the store is as wide as the length modifier says, like the integer conversions */
             used = pf_args(args_ctx, pos, VT_PTR, valist).get_ptr;
             if(flags.IntegerDouble)
                 *(LONGLONG*)used = written;

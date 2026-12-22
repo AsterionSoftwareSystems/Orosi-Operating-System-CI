@@ -2940,13 +2940,10 @@ static BOOL copy_oem_inf(
     }
     else if (!DestinationInfFileName && DestinationInfFileNameSize > 0)
         SetLastError(ERROR_INVALID_PARAMETER);
-    else if (CopyStyle & SP_COPY_OEMINF_CATALOG_ONLY)
-    {
-        FIXME("CopyStyle 0x%x not supported\n", SP_COPY_OEMINF_CATALOG_ONLY);
-        SetLastError(ERROR_CALL_NOT_IMPLEMENTED);
-    }
     else
     {
+        /* Windows 11 publishes the INF for SP_COPY_OEMINF_CATALOG_ONLY too, with the same names and errors as a plain copy */
+        /* FIXME: Windows 11 also installs the catalog as oemN.CAT under CatRoot\{F750E6C3-38EE-11D1-85E5-00C04FC295EE}; Orosi checks it from the driver store copy */
         HANDLE hSearch = INVALID_HANDLE_VALUE;
         WIN32_FIND_DATAW FindFileData;
         BOOL AlreadyExists;

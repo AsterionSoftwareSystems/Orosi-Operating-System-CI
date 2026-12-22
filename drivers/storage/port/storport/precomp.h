@@ -28,6 +28,7 @@
 /* Memory Tags */
 #define TAG_GLOBAL_DATA     'DGtS'
 #define TAG_INIT_DATA       'DItS'
+#define TAG_REGISTRY_BUFFER 'BRtS'
 #define TAG_MINIPORT_DATA   'DMtS'
 #define TAG_ACCRESS_RANGE   'RAtS'
 #define TAG_RESOURCE_LIST   'LRtS'
@@ -78,6 +79,7 @@ typedef struct _DRIVER_OBJECT_EXTENSION
 
     LIST_ENTRY InitDataListHead;
     ULONG BusType;
+    UNICODE_STRING RegistryPath;
 } DRIVER_OBJECT_EXTENSION, *PDRIVER_OBJECT_EXTENSION;
 
 typedef struct _MINIPORT_DEVICE_EXTENSION
@@ -150,6 +152,8 @@ typedef struct _FDO_DEVICE_EXTENSION
     PVOID SrbExtensionPool;
     ULONG PortNumber;
     ULONG RaidPortNumber;
+    ULONG AdapterIndex;
+    ULONGLONG PausedUntil;
     BOOLEAN ScsiPortLinked;
     ULONG BusNumber;
     ULONG SlotNumber;
@@ -256,6 +260,8 @@ typedef struct _FDO_DEVICE_EXTENSION
     volatile LONG64 StartSequence;
     KTIMER BusyRetryTimer;
     KDPC BusyRetryDpc;
+    KTIMER PauseTimer;
+    KDPC PauseDpc;
     SLIST_HEADER CompleteRequestsFree;
     SLIST_HEADER CompleteRequestsPending;
     PVOID CompleteRequestsPool;
@@ -309,6 +315,7 @@ typedef struct _PDO_DEVICE_EXTENSION
     LONG UntaggedRequests;
     LONG BusyCompletions;
     ULONGLONG BusyUntil;
+    ULONGLONG PausedUntil;
 
 } PDO_DEVICE_EXTENSION, *PPDO_DEVICE_EXTENSION;
 
@@ -453,6 +460,15 @@ VOID
 PortFdoEndRequest(
     _In_ PFDO_DEVICE_EXTENSION DeviceExtension,
     _In_ PIRP Irp);
+
+BOOLEAN
+PortFdoSetPause(
+    _In_ PFDO_DEVICE_EXTENSION DeviceExtension,
+    _In_ BOOLEAN Unit,
+    _In_ UCHAR PathId,
+    _In_ UCHAR TargetId,
+    _In_ UCHAR Lun,
+    _In_ ULONG TimeOut);
 
 BOOLEAN
 PortFdoSetBusy(

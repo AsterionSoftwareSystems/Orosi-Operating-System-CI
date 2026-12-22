@@ -724,15 +724,16 @@ target_link_libraries(libunwind INTERFACE libkernel32 libntdll)
 # libc++ is built against the UCRT headers (sdk/tools/cxx-runtime), so it is a ucrtbase client.
 # A cppstl17 module is a UCRT module: the UCRT headers ahead of the classic CRT ones, ucrtbase
 # and its startup objects, nothing from msvcrt. The other C++ modules (cppstl, cpprt) stay on
-# msvcrt, with libmsvcrt ahead of libucrtbase so every symbol both runtimes export resolves to
-# the CRT the module already uses; only the UCRT-only names reach ucrtbase.
+# msvcrt: their own add_importlibs puts libmsvcrt ahead of this interface, so every symbol both
+# runtimes export resolves to msvcrt, msvcrt_stdio_common answers the stdio entry points libc++
+# imports, and only the names msvcrt lacks (__stdio_common_vsscanf, strtof, strtold,
+# _configthreadlocale, __sys_nerr) reach ucrtbase; crtcheck.py keeps that set free of FILE*.
 set(_uses_cppstl17 "$<IN_LIST:cppstl17,$<TARGET_PROPERTY:LINK_LIBRARIES>>")
 include_directories(BEFORE "$<${_uses_cppstl17}:${REACTOS_SOURCE_DIR}/sdk/include/ucrt>")
 # A module is on the UCRT when it links cppstl17 or lists ucrtbase itself.
 set(_cxx_on_ucrt "$<OR:${_uses_cppstl17},$<IN_LIST:libucrtbase,$<TARGET_PROPERTY:LINK_LIBRARIES>>>")
 set(_cxx_runtime_crt
     "$<IF:${_cxx_on_ucrt},ucrtoldnames,oldnames>"
-    "$<$<NOT:${_cxx_on_ucrt}>:libmsvcrt>"
     "$<$<NOT:${_cxx_on_ucrt}>:msvcrt_stdio_common>"
     libucrtbase)
 

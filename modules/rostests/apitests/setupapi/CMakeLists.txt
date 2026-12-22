@@ -29,6 +29,7 @@ list(APPEND SOURCE
     PciDeviceIds.c
     ProcessorDeviceIds.c
     SetupCommitFileQueue.c
+    SetupCopyOEMInfCatalogOnly.c
     SetupDiClassProperty.c
     SetupDiInstallClassExA.c
     SetupDiOpenDeviceInterface.c

@@ -130,6 +130,7 @@ typedef struct _VWIFI_ADAPTER
      * PASSIVE_LEVEL.  PendingJob carries which transition to run. */
     NDIS_HANDLE EngineTimer;
     NDIS_HANDLE EngineWorkItem;
+    NDIS_HANDLE RxNblPool;          /* NBLs of the echo peer's replies       */
     volatile LONG WorkPending;      /* 0/1: a work item is queued/running     */
     VWIFI_JOB JobQueue[VWIFI_MAX_JOBS];
     ULONG JobHead;
@@ -180,6 +181,9 @@ VOID VWifiIndicateAssocComplete(IN PVWIFI_ADAPTER Adapter, IN PVWIFI_FAKE_BSS Bs
 VOID VWifiIndicateConnectComplete(IN PVWIFI_ADAPTER Adapter, IN DOT11_ASSOC_STATUS Status);
 VOID VWifiIndicateDisassociation(IN PVWIFI_ADAPTER Adapter, IN DOT11_ASSOC_STATUS Reason);
 VOID VWifiIndicateLinkState(IN PVWIFI_ADAPTER Adapter, IN BOOLEAN Connected);
+
+/* echo.c */
+PNET_BUFFER_LIST VWifiEchoPeerReply(IN PVWIFI_ADAPTER Adapter, IN const UCHAR *Frame, IN ULONG Length);
 
 /* rxtx.c */
 MINIPORT_SEND_NET_BUFFER_LISTS    VWifiMiniportSendNetBufferLists;

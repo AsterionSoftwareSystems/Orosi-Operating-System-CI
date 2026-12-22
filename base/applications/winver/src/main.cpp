@@ -59,6 +59,10 @@ struct Dialog {
         lines[1] = i.build.empty()     ? (i.display.empty() ? text(115) : format(106, i.display))
                    : i.display.empty() ? format(105, i.build)
                                        : format(104, i.display, i.build);
+        if (!i.stage.empty() && !i.build.empty())
+            lines[1] += L" " + (i.stage == L"Development"   ? text(120)
+                                : i.stageNumber.empty() ? i.stage
+                                                        : i.stage + L" " + i.stageNumber);
         lines[2] = i.copyright;
         lines[3] = i.edition.empty() ? Text{} : format(107, i.edition);
         if (!i.nt.empty() && !i.ntBuild.empty())

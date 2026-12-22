@@ -25,7 +25,13 @@ public:
     // *** IExplorerCommand methods ***
     STDMETHODIMP GetTitle(IShellItemArray *psiItemArray, PWSTR *ppszName) override
     {
-        CStringW Title(MAKEINTRESOURCEW(IDS_MENUITEM));
+        CStringW Menu(MAKEINTRESOURCEW(IDS_MENUITEM)), Title;
+        for (int i = 0; i < Menu.GetLength(); i++)
+        {
+            if (Menu[i] == L'&' && ++i == Menu.GetLength())
+                break;
+            Title += Menu[i];
+        }
         return SHStrDup(Title, ppszName);
     }
     STDMETHODIMP GetIcon(IShellItemArray *psiItemArray, PWSTR *ppszIcon) override

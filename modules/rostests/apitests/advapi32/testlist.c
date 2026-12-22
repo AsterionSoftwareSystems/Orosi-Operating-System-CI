@@ -3,6 +3,7 @@
 #include <apitest.h>
 
 extern void func_BcdStoreAccess(void);
+extern void func_BuiltinServiceSecurity(void);
 extern void func_AclCanonical(void);
 extern void func_AuditPolicy(void);
 extern void func_ObjectAudit(void);
@@ -108,6 +109,7 @@ extern void func_UserHiveAccess(void);
 const struct test winetest_testlist[] =
 {
     { "BcdStoreAccess", func_BcdStoreAccess },
+    { "BuiltinServiceSecurity", func_BuiltinServiceSecurity },
     { "AclCanonical", func_AclCanonical },
     { "AuditPolicy", func_AuditPolicy },
     { "ObjectAudit", func_ObjectAudit },

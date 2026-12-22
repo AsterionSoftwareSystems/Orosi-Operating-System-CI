@@ -260,6 +260,13 @@ HWND ServicesPage::Create(HWND parent)
     hwnd = CreateWindowExW(0, PGS_CLASS, L"", WS_CHILD | WS_CLIPCHILDREN,
                            0, 0, 100, 100, parent, NULL, g_app.hInst, NULL);
     tl = TL_Create(hwnd, this, FALSE);
+    if (!tl)
+    {
+        if (hwnd)
+            DestroyWindow(hwnd);
+        hwnd = NULL;
+        return NULL;
+    }
 
     TLColumn cols[5];
     ZeroMemory(cols, sizeof(cols));

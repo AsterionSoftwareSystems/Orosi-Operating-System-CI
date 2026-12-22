@@ -605,6 +605,30 @@ PopPublishLidSwitchState(
  * The request is the power manager's own IRP, freed here, so nothing of it
  * outlives this routine.
  */
+static
+VOID
+NTAPI
+PopStandbyEntryThread(
+    _In_ PVOID Context)
+{
+    UNREFERENCED_PARAMETER(Context);
+    ZwInitiatePowerAction(PowerActionSleep, PowerSystemSleeping1, 0, TRUE);
+    PsTerminateSystemThread(STATUS_SUCCESS);
+}
+
+static
+NTSTATUS
+PopStandbyStartEntryThread(VOID)
+{
+    HANDLE Thread;
+    NTSTATUS Status;
+
+    Status = PsCreateSystemThread(&Thread, THREAD_ALL_ACCESS, NULL, NULL, NULL, PopStandbyEntryThread, NULL);
+    if (NT_SUCCESS(Status))
+        ZwClose(Thread);
+    return Status;
+}
+
 static NTSTATUS
 NTAPI
 PopGetSysButtonCompletion(
@@ -754,7 +778,12 @@ PopGetSysButton(
                     ActionStatus = ZwInitiatePowerAction(PowerActionSleep, PowerSystemSleeping1, 0, TRUE);
                     break;
                 }
-                PopRequestDisplayState(PopGetDisplayState() == PowerMonitorOff ? PowerMonitorOn : PowerMonitorOff);
+                /* Modern standby: the button wakes a standing-by system, otherwise enters standby on its own
+                   thread, because the entry blocks until the wake and this is a shared work item */
+                if (PopStandbyIsActive())
+                    PopRequestDisplayState(PowerMonitorOn);
+                else
+                    ActionStatus = PopStandbyStartEntryThread();
                 break;
             case PowerActionDisplayOff:
                 PopRequestDisplayState(PopGetDisplayState() == PowerMonitorOff ? PowerMonitorOn : PowerMonitorOff);

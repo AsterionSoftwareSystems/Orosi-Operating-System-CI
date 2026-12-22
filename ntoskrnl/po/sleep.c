@@ -667,6 +667,16 @@ PopSleepSystem(
     if (SystemAction != PowerActionSleep && SystemAction != PowerActionHibernate)
         return STATUS_NOT_SUPPORTED;
 
+    /* AoAc platforms sleep in S0: modern standby, which returns only when the display is turned on again */
+    if (SystemAction == PowerActionSleep && PopAoAc)
+    {
+        if (InterlockedCompareExchange(&PopSleepInProgress, TRUE, FALSE) != FALSE)
+            return STATUS_DEVICE_BUSY;
+        Status = PopStandbyEnter(Flags);
+        InterlockedExchange(&PopSleepInProgress, FALSE);
+        return Status;
+    }
+
     RtlZeroMemory(&Call, sizeof(Call));
     SystemState = PowerSystemUnspecified;
     if (SystemAction == PowerActionSleep)
@@ -674,7 +684,7 @@ PopSleepSystem(
 
     if (SystemState == PowerSystemUnspecified)
     {
-        if ((SystemAction == PowerActionSleep && PopAoAc) || !PopGetHibernateHandler(&Call.Handler))
+        if (!PopGetHibernateHandler(&Call.Handler))
         {
             DPRINT1("No sleep state at or below S%u is available\n",
                     LightestSystemState - PowerSystemWorking);

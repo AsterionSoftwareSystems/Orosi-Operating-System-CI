@@ -368,6 +368,15 @@ PopDetectAoAc(
     VOID
 );
 
+NTSTATUS
+NTAPI
+PopStandbyEnter(
+    _In_ ULONG Flags);
+
+BOOLEAN
+NTAPI
+PopStandbyIsActive(VOID);
+
 VOID
 NTAPI
 PopInitializeStandby(

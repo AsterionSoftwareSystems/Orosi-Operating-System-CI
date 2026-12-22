@@ -146,9 +146,10 @@ START_TEST(CaptionDragTop)
         return;
     GetWindowRect(Window, &Before);
     GetTitleBarInfo(Window, &TitleBar);
-    GrabX = TitleBar.rcTitleBar.left + 40;
+    GrabX = (TitleBar.rcTitleBar.left + TitleBar.rcTitleBar.right) / 2;
     GrabY = (TitleBar.rcTitleBar.top + TitleBar.rcTitleBar.bottom) / 2;
-    drag(Window, GrabX, GrabY, Work.left + 2, GrabY);
+    /* Stop short of the edge so the left snap zone is not entered. */
+    drag(Window, GrabX, GrabY, Work.left + 60, GrabY);
     GetWindowRect(Window, &After);
     ok(After.left < Work.left, "window left %ld after a drag to the left edge, expected it past %ld\n",
        After.left, Work.left);

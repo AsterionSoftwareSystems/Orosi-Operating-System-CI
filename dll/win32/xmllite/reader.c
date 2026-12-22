@@ -189,6 +189,9 @@ typedef struct
     ISequentialStream *stream;
     input_buffer *buffer;
     unsigned int pending : 1;
+#ifdef __REACTOS__
+    unsigned int oddtail : 1;
+#endif
 } xmlreaderinput;
 
 static const struct IUnknownVtbl xmlreaderinputvtbl;
@@ -1105,7 +1108,12 @@ static HRESULT reader_more(xmlreader *reader)
         if (FAILED(hr = readerinput_growraw(readerinput)))
             return hr;
         if (src->written == written)
+        {
+            /* the input ended inside a UTF-16 character */
+            if (src->written - src->cur == 1)
+                readerinput->oddtail = 1;
             break;
+        }
     }
 #endif
 
@@ -2984,7 +2992,15 @@ static HRESULT WINAPI xmlreader_Read(IXmlReader* iface, XmlNodeType *nodetype)
         hr = This->error;
         break;
     default:
+#ifdef __REACTOS__
+        /* A UTF-16 input that ends with an odd byte fails with MX_E_ENCODINGSIGNATURE on the Read after its last node */
+        if (This->input && This->input->oddtail)
+            hr = MX_E_ENCODINGSIGNATURE;
+        else if ((hr = reader_parse_nextnode(This)) == S_FALSE && This->input && This->input->oddtail)
+            hr = MX_E_ENCODINGSIGNATURE;
+#else
         hr = reader_parse_nextnode(This);
+#endif
         if (SUCCEEDED(hr) && oldtype == XmlNodeType_None && This->nodetype != oldtype)
             This->state = XmlReadState_Interactive;
 

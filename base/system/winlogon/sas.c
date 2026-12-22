@@ -1554,6 +1554,8 @@ UninitializeSAS(
     UnregisterClassW(WINLOGON_SAS_CLASS, hAppInstance);
 }
 
+#define SESSION_ZERO_SHUTDOWN_WAIT 60000
+
 static
 VOID
 ShutdownSessionZero(VOID)
@@ -1565,7 +1567,13 @@ ShutdownSessionZero(VOID)
     if (Request && Complete)
     {
         SetEvent(Request);
-        WaitForSingleObject(Complete, INFINITE);
+        /* wininit bounds the service notification itself; this only covers a wininit that is stuck or gone. */
+        if (WaitForSingleObject(Complete, SESSION_ZERO_SHUTDOWN_WAIT) == WAIT_TIMEOUT)
+        {
+            ERR("WL: Session 0 did not finish shutting down within %lu ms; services were abandoned, continuing\n",
+                (ULONG)SESSION_ZERO_SHUTDOWN_WAIT);
+            LogonStage("shutdown-session0-abandoned");
+        }
     }
     else
     {
@@ -1622,7 +1630,9 @@ HandleShutdown(
     // SwitchDesktop(Session->WinlogonDesktop); // Re-enable if you notice the desktop may have switched to something else.
     DisplayStatusMessage(Session, Session->WinlogonDesktop, uMsgId);
 
+    LogonStage("shutdown-apps-closed");
     ShutdownSessionZero();
+    LogonStage("shutdown-session0-done");
 
     /* Destroy SAS window */
     UninitializeSAS(Session);

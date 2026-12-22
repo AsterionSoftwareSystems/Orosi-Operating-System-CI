@@ -489,6 +489,7 @@ NtfsIsRepairOutcome(
         case NtfsCheckLostAndFound:
         case NtfsCheckFileRecovered:
         case NtfsCheckAttributeListFixed:
+        case NtfsCheckAttributeListOffsetFixed:
         case NtfsCheckDataAttributeInserted:
         case NtfsCheckLostNameRemoved:
         case NtfsCheckAttributeListRemoved:
@@ -682,6 +683,16 @@ NtfsCheckReport(
         case NtfsCheckAttributeListFixed:
             NtfsFormatReport(Check->Callback,
                              "Deleted %I64u corrupt attribute list entries in file %I64X.\n",
+                             Argument2, Argument1);
+            break;
+        case NtfsCheckAttributeListOffsetBad:
+            NtfsFormatReport(Check->Callback,
+                             "%I64u attribute list entries in file %I64X have an incorrect name offset.\n",
+                             Argument2, Argument1);
+            break;
+        case NtfsCheckAttributeListOffsetFixed:
+            NtfsFormatReport(Check->Callback,
+                             "Corrected the name offset of %I64u attribute list entries in file %I64X.\n",
                              Argument2, Argument1);
             break;
         case NtfsCheckDataAttributeInserted:

@@ -1150,6 +1150,9 @@ BasepReplaceInOneStep(
     Status = NtSetInformationFile(Replacement, &IoStatusBlock, Info,
                                   FIELD_OFFSET(FILE_RENAME_INFORMATION, FileName) + NtReplaced.Length,
                                   FileRenameInformationEx);
+    /* Both files keep their names; do not leave the replaced one with a second name. */
+    if (!NT_SUCCESS(Status) && BackupName)
+        DeleteFileW(BackupName);
 
 Done:
     if (Info)
@@ -1232,6 +1235,12 @@ ReplaceFileW(
     NtClose(hReplacement);
     if (NT_SUCCESS(Status))
         return TRUE;
+    if (Status != STATUS_NOT_SUPPORTED && Status != STATUS_NOT_IMPLEMENTED && Status != STATUS_INVALID_PARAMETER &&
+        Status != STATUS_INVALID_INFO_CLASS && Status != STATUS_INVALID_DEVICE_REQUEST)
+    {
+        BaseSetLastNTError(Status);
+        return FALSE;
+    }
 
     /* A file system without hard links or POSIX renames: two steps. */
     if (lpBackupFileName)

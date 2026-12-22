@@ -25,7 +25,14 @@ struct DetailsPage : Page, ITreeListOwner
     const WCHAR* Title() { return L"Details"; }
     BOOL WantSearch() { return TRUE; }
 
-    static ProcRow* PR(LPARAM data) { return (ProcRow*)data; }
+    static ProcRow* PR(LPARAM data)
+    {
+        if (!data) return NULL;
+        ULONG pid = (ULONG)(data - 1);
+        for (int i = 0; i < Data::g.procs.n; i++)
+            if (Data::g.procs[i].pid == pid) return &Data::g.procs[i];
+        return NULL;
+    }
 
     BOOL MatchesSearch(const ProcRow& p)
     {
@@ -103,7 +110,7 @@ struct DetailsPage : Page, ITreeListOwner
             TLRow* r = rows.Add();
             if (!r) break;
             r->key = ((LONGLONG)list[i]->pid << 3) | 0;
-            r->data = (LPARAM)list[i];
+            r->data = (LPARAM)list[i]->pid + 1;
             r->kind = TLR_ITEM;
         }
         TL_SetRows(tl, rows.p, rows.n);
@@ -222,6 +229,9 @@ struct DetailsPage : Page, ITreeListOwner
         };
 
         UINT cmd = Menu_Show(hwnd, scr, items, _countof(items));
+        p = PR(data);
+        if (!p) return;
+        ULONG pid = p->pid;
         switch (cmd)
         {
         case 1: Action_EndTask(hwnd, p, TRUE); break;
@@ -234,7 +244,7 @@ struct DetailsPage : Page, ITreeListOwner
                 p->image);
             ConfirmOpts o = { L"End process tree",
                               body, L"End process tree", L"Cancel", NULL, NULL, TRUE };
-            if (Dlg_Confirm(hwnd, o) && !Data::KillProcess(p->pid, TRUE))
+            if (Dlg_Confirm(hwnd, o) && !Data::KillProcess(pid, TRUE))
                 App_ReportDenied(hwnd, L"Unable to terminate process",
                                  L"The operation could not be completed.\nAccess is denied.", GetLastError());
             break;
@@ -260,7 +270,7 @@ struct DetailsPage : Page, ITreeListOwner
                 p->image);
             ConfirmOpts o = { L"Change priority",
                               body, L"Change priority", L"Cancel", NULL, NULL, FALSE };
-            if (Dlg_Confirm(hwnd, o) && !Data::SetPriClass(p->pid, want))
+            if (Dlg_Confirm(hwnd, o) && !Data::SetPriClass(pid, want))
                 App_ReportDenied(hwnd, L"Change priority",
                                  L"Unable to change priority.\nAccess is denied.", GetLastError());
             break;
@@ -357,6 +367,13 @@ HWND DetailsPage::Create(HWND parent)
     hwnd = CreateWindowExW(0, PGD_CLASS, L"", WS_CHILD | WS_CLIPCHILDREN,
                            0, 0, 100, 100, parent, NULL, g_app.hInst, NULL);
     tl = TL_Create(hwnd, this, FALSE);
+    if (!tl)
+    {
+        if (hwnd)
+            DestroyWindow(hwnd);
+        hwnd = NULL;
+        return NULL;
+    }
 
     TLColumn cols[8];
     ZeroMemory(cols, sizeof(cols));

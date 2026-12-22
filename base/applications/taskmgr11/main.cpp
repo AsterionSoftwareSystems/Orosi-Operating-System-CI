@@ -439,14 +439,15 @@ static Page* GetPage(int id)
         case PG_SENSORS:     s_pages[id] = CreateSensorsPage(); break;
         case PG_SETTINGS:    s_pages[id] = CreateSettingsPage(); break;
         }
-        if (s_pages[id])
-        {
-            s_pages[id]->Create(g_app.hFrame);
-            RECT pr;
-            PageRect(g_app.hFrame, &pr);
-            MoveWindow(s_pages[id]->hwnd, pr.left, pr.top,
-                       pr.right - pr.left, pr.bottom - pr.top, TRUE);
-        }
+    }
+    if (s_pages[id] && !s_pages[id]->hwnd)
+    {
+        if (!s_pages[id]->Create(g_app.hFrame))
+            return NULL;
+        RECT pr;
+        PageRect(g_app.hFrame, &pr);
+        MoveWindow(s_pages[id]->hwnd, pr.left, pr.top,
+                   pr.right - pr.left, pr.bottom - pr.top, TRUE);
     }
     return s_pages[id];
 }

@@ -67,11 +67,9 @@ static BOOL
 PrintAttributes(
     _In_ PWIN32_FIND_DATAW pFindData,
     _In_ PCWSTR pszFullName,
-    _Inout_opt_ PVOID Context)
+    [[maybe_unused]] _Inout_opt_ PVOID Context)
 {
     DWORD dwAttributes = pFindData->dwFileAttributes;
-
-    UNREFERENCED_PARAMETER(Context);
 
     ConPrintf(StdOut,
 #ifdef EXTENDED_ATTRIBUTES
@@ -172,7 +170,7 @@ EnumFilesWorker(
                 // to satisfy this copy, as well as the one made in the loop below.
             }
             // else
-            ConPrintf(StdErr, L"Directory level too deep: %s\n", EnumCtx->FullPathBuffer);
+            ConResPrintf(StdErr, STRING_DIR_TOO_DEEP, EnumCtx->FullPathBuffer);
             return FALSE;
         }
 
@@ -213,6 +211,14 @@ EnumFilesWorker(
             hRes = StringCchPrintfExW(pFilePart, cchRemaining,
                                       NULL, &offNewFilePart, 0,
                                       L"%s\\", findFileName);
+            if (hRes != S_OK)
+            {
+                /* Do not recurse into a truncated directory name */
+                ConResPrintf(StdErr, STRING_DIR_TOO_DEEP, EnumCtx->FullPathBuffer);
+                if (bIsReparse)
+                    EnumCtx->uReparseLevel--;
+                continue;
+            }
             /* Offset to the new file name part */
             offNewFilePart = EnumCtx->cchBuffer - offNewFilePart;
 
@@ -233,6 +239,8 @@ EnumFilesWorker(
 
     /* Append the file name pattern to search for */
     hRes = StringCchCopyW(pFilePart, cchRemaining, EnumCtx->FileName);
+    if (hRes != S_OK)
+        return bFound; /* A truncated pattern would match other files */
 
     /* Search in the current directory */
     hFind = FindFirstFileW(EnumCtx->FullPathBuffer, &EnumCtx->findData);
@@ -255,7 +263,11 @@ EnumFilesWorker(
         if (bIsDir && !(EnumCtx->Flags & ENUM_DIRECTORIES) && (EnumCtx->Flags & ENUM_RECURSE))
             continue;
 
-        StringCchCopyW(pFilePart, cchRemaining, findFileName);
+        if (StringCchCopyW(pFilePart, cchRemaining, findFileName) != S_OK)
+        {
+            ErrorMessage(ERROR_FILENAME_EXCED_RANGE, findFileName);
+            continue;
+        }
         /* bFound = */ EnumCtx->Callback(&EnumCtx->findData, EnumCtx->FullPathBuffer, EnumCtx->Context);
         bFound = TRUE;
     }
@@ -294,6 +306,8 @@ AttribEnumFiles(
 
     /* Offset to the file name part */
     offFilePart = EnumContext.cchBuffer - offFilePart;
+    if (offFilePart == 0)
+        return FALSE;
     if (EnumContext.FullPathBuffer[offFilePart - 1] != L'\\')
     {
         EnumContext.FullPathBuffer[offFilePart] = L'\\';
@@ -312,6 +326,9 @@ int wmain(int argc, WCHAR *argv[])
     BOOL bFound = FALSE;
     PWSTR pszFileName;
     WCHAR szFilePath[MAX_PATH + 2] = L""; // + 2 to reserve an extra path separator and a NULL-terminator.
+    /* AttribEnumFiles() copies it and may append a separator */
+    static_assert(_countof(szFilePath) + 1 <= RTL_FIELD_SIZE(ENUMFILES_CTX, FullPathBuffer) / sizeof(WCHAR),
+                  "FullPathBuffer too small");
 
     /* Initialize the Console Standard Streams */
     ConInitStdStreams();
@@ -411,7 +428,12 @@ int wmain(int argc, WCHAR *argv[])
     /* If no file specification was found, operate on all files of the current directory */
     if (!bFound)
     {
-        GetCurrentDirectoryW(_countof(szFilePath) - 2, szFilePath);
+        DWORD cch = GetCurrentDirectoryW(_countof(szFilePath) - 2, szFilePath);
+        if (cch == 0 || cch >= _countof(szFilePath) - 2)
+        {
+            ErrorMessage(cch ? ERROR_FILENAME_EXCED_RANGE : GetLastError(), NULL);
+            return -1;
+        }
         pszFileName = ALL_FILES_PATTERN;
 
         bFound = AttribEnumFiles(szFilePath, pszFileName, dwEnumFlags, &AttribsMasks);
@@ -424,11 +446,20 @@ int wmain(int argc, WCHAR *argv[])
     /* Operate on each file specification */
     for (i = 1; i < argc; i++)
     {
+        DWORD cch;
+
         /* Skip options */
         if (*argv[i] == L'/' || *argv[i] == L'+' || *argv[i] == L'-')
             continue;
 
-        GetFullPathNameW(argv[i], _countof(szFilePath) - 2, szFilePath, &pszFileName);
+        pszFileName = NULL;
+        cch = GetFullPathNameW(argv[i], _countof(szFilePath) - 2, szFilePath, &pszFileName);
+        if (cch == 0 || cch >= _countof(szFilePath) - 2)
+        {
+            /* On failure szFilePath and pszFileName are not set */
+            ErrorMessage(cch ? ERROR_FILENAME_EXCED_RANGE : GetLastError(), argv[i]);
+            continue;
+        }
         if (pszFileName)
         {
             /* Move the file part so as to separate and NULL-terminate the directory */

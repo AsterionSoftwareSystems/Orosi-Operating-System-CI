@@ -15,6 +15,22 @@ WINE_DEFAULT_DEBUG_CHANNEL(netapi32);
 
 /* FUNCTIONS *****************************************************************/
 
+/* This computer by any of its names: the pipe is then local, there is no SMB to cross */
+static BOOL
+IsLocalServerName(LPCWSTR pszName)
+{
+    WCHAR szComputer[MAX_COMPUTERNAME_LENGTH + 1];
+    DWORD cch = ARRAYSIZE(szComputer);
+
+    if (pszName == NULL)
+        return FALSE;
+    while (*pszName == L'\\')
+        pszName++;
+    if (!_wcsicmp(pszName, L"localhost") || !wcscmp(pszName, L".") || !wcscmp(pszName, L"127.0.0.1"))
+        return TRUE;
+    return GetComputerNameW(szComputer, &cch) && !_wcsicmp(pszName, szComputer);
+}
+
 handle_t __RPC_USER
 SRVSVC_HANDLE_bind(SRVSVC_HANDLE pszSystemName)
 {
@@ -23,6 +39,9 @@ SRVSVC_HANDLE_bind(SRVSVC_HANDLE pszSystemName)
     RPC_STATUS status;
 
     TRACE("SRVSVC_HANDLE_bind() called\n");
+
+    if (IsLocalServerName(pszSystemName))
+        pszSystemName = NULL;
 
     status = RpcStringBindingComposeW(NULL,
                                       L"ncacn_np",
@@ -847,43 +866,108 @@ NetSessionGetInfo(
 
 /* The RPC sends a share's security descriptor with its length in the reserved
  * field. Callers leave that field zero, as the documentation asks, so it is
- * filled in here from the descriptor itself, as on Windows. */
-typedef union _SHARE_INFO_SD_COPY
+ * filled in here from the descriptor itself, as on Windows. An absolute
+ * descriptor is converted to the self-relative form that goes on the wire. */
+typedef struct _SHARE_INFO_SD_COPY
 {
-    SHARE_INFO_502_I i502;
-    SHARE_INFO_503_I i503;
-    SHARE_INFO_1501_I i1501;
+    union
+    {
+        SHARE_INFO_502_I i502;
+        SHARE_INFO_503_I i503;
+        SHARE_INFO_1501_I i1501;
+    } u;
+    PSECURITY_DESCRIPTOR Allocated;
 } SHARE_INFO_SD_COPY;
 
 static
-LPBYTE
+DWORD
+ShareSdToWire(
+    _In_opt_ PSECURITY_DESCRIPTOR Sd,
+    _Inout_ SHARE_INFO_SD_COPY *Copy,
+    _Out_ PSECURITY_DESCRIPTOR *WireSd,
+    _Out_ DWORD *Length)
+{
+    SECURITY_DESCRIPTOR_CONTROL Control;
+    DWORD Revision, Size = 0;
+
+    *WireSd = Sd;
+    *Length = 0;
+    if (Sd == NULL)
+        return ERROR_SUCCESS;
+
+    if (!IsValidSecurityDescriptor(Sd) || !GetSecurityDescriptorControl(Sd, &Control, &Revision))
+        return ERROR_INVALID_SECURITY_DESCR;
+
+    if (Control & SE_SELF_RELATIVE)
+    {
+        *Length = GetSecurityDescriptorLength(Sd);
+        return ERROR_SUCCESS;
+    }
+
+    MakeSelfRelativeSD(Sd, NULL, &Size);
+    if (Size == 0 || (Copy->Allocated = LocalAlloc(LMEM_FIXED, Size)) == NULL)
+        return (Size == 0) ? ERROR_INVALID_SECURITY_DESCR : ERROR_NOT_ENOUGH_MEMORY;
+
+    if (!MakeSelfRelativeSD(Sd, Copy->Allocated, &Size))
+    {
+        LocalFree(Copy->Allocated);
+        Copy->Allocated = NULL;
+        return ERROR_INVALID_SECURITY_DESCR;
+    }
+
+    *WireSd = Copy->Allocated;
+    *Length = Size;
+    return ERROR_SUCCESS;
+}
+
+static
+DWORD
 ShareInfoWithSdLength(
     _In_ DWORD level,
     _In_ LPBYTE buf,
-    _Out_ SHARE_INFO_SD_COPY *copy)
+    _Out_ SHARE_INFO_SD_COPY *copy,
+    _Out_ LPBYTE *wirebuf)
 {
+    DWORD status, length;
+    PSECURITY_DESCRIPTOR sd;
+
+    copy->Allocated = NULL;
+    *wirebuf = buf;
+
     switch (level)
     {
         case 502:
-            copy->i502 = *(SHARE_INFO_502_I *)buf;
-            copy->i502.shi502_reserved = copy->i502.shi502_security_descriptor ?
-                GetSecurityDescriptorLength(copy->i502.shi502_security_descriptor) : 0;
-            return (LPBYTE)&copy->i502;
+            copy->u.i502 = *(SHARE_INFO_502_I *)buf;
+            status = ShareSdToWire(copy->u.i502.shi502_security_descriptor, copy, &sd, &length);
+            if (status != ERROR_SUCCESS)
+                return status;
+            copy->u.i502.shi502_security_descriptor = sd;
+            copy->u.i502.shi502_reserved = length;
+            *wirebuf = (LPBYTE)&copy->u.i502;
+            break;
 
         case 503:
-            copy->i503 = *(SHARE_INFO_503_I *)buf;
-            copy->i503.shi503_reserved = copy->i503.shi503_security_descriptor ?
-                GetSecurityDescriptorLength(copy->i503.shi503_security_descriptor) : 0;
-            return (LPBYTE)&copy->i503;
+            copy->u.i503 = *(SHARE_INFO_503_I *)buf;
+            status = ShareSdToWire(copy->u.i503.shi503_security_descriptor, copy, &sd, &length);
+            if (status != ERROR_SUCCESS)
+                return status;
+            copy->u.i503.shi503_security_descriptor = sd;
+            copy->u.i503.shi503_reserved = length;
+            *wirebuf = (LPBYTE)&copy->u.i503;
+            break;
 
         case 1501:
-            copy->i1501 = *(SHARE_INFO_1501_I *)buf;
-            copy->i1501.shi1501_reserved = copy->i1501.shi1501_security_descriptor ?
-                GetSecurityDescriptorLength(copy->i1501.shi1501_security_descriptor) : 0;
-            return (LPBYTE)&copy->i1501;
+            copy->u.i1501 = *(SHARE_INFO_1501_I *)buf;
+            status = ShareSdToWire(copy->u.i1501.shi1501_security_descriptor, copy, &sd, &length);
+            if (status != ERROR_SUCCESS)
+                return status;
+            copy->u.i1501.shi1501_security_descriptor = sd;
+            copy->u.i1501.shi1501_reserved = length;
+            *wirebuf = (LPBYTE)&copy->u.i1501;
+            break;
     }
 
-    return buf;
+    return ERROR_SUCCESS;
 }
 
 
@@ -904,8 +988,20 @@ NetShareAdd(
     if (level != 2 && level != 502 && level != 503)
         return ERROR_INVALID_LEVEL;
 
+    copy.Allocated = NULL;
     if (buf)
-        buf = ShareInfoWithSdLength(level, buf, &copy);
+    {
+        status = ShareInfoWithSdLength(level, buf, &copy, &buf);
+        if (status != ERROR_SUCCESS)
+        {
+            /* Windows reports a descriptor it cannot use as a bad parameter, naming SHARE_SD_PARMNUM */
+            if (status == ERROR_NOT_ENOUGH_MEMORY)
+                return status;
+            if (parm_err)
+                *parm_err = 501;
+            return ERROR_INVALID_PARAMETER;
+        }
+    }
 
     RpcTryExcept
     {
@@ -919,6 +1015,9 @@ NetShareAdd(
         status = I_RpcMapWin32Status(RpcExceptionCode());
     }
     RpcEndExcept;
+
+    if (copy.Allocated)
+        LocalFree(copy.Allocated);
 
     return status;
 }
@@ -1275,8 +1374,20 @@ NetShareSetInfo(
         level != 1005 && level != 1006 && level != 1501)
         return ERROR_INVALID_LEVEL;
 
+    copy.Allocated = NULL;
     if (buf)
-        buf = ShareInfoWithSdLength(level, buf, &copy);
+    {
+        status = ShareInfoWithSdLength(level, buf, &copy, &buf);
+        if (status != ERROR_SUCCESS)
+        {
+            /* Windows reports a descriptor it cannot use as a bad parameter, naming SHARE_SD_PARMNUM */
+            if (status == ERROR_NOT_ENOUGH_MEMORY)
+                return status;
+            if (parm_err)
+                *parm_err = 501;
+            return ERROR_INVALID_PARAMETER;
+        }
+    }
 
     RpcTryExcept
     {
@@ -1291,6 +1402,9 @@ NetShareSetInfo(
         status = I_RpcMapWin32Status(RpcExceptionCode());
     }
     RpcEndExcept;
+
+    if (copy.Allocated)
+        LocalFree(copy.Allocated);
 
     return status;
 }

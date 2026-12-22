@@ -1324,8 +1324,17 @@ static WCHAR *WCMD_expand_envvar(WCHAR *start)
             len = GetDateFormatW(LOCALE_USER_DEFAULT, DATE_SHORTDATE, NULL,
                                  NULL, thisVarContents, ARRAY_SIZE(thisVarContents));
         else if (CompareStringW(LOCALE_USER_DEFAULT, NORM_IGNORECASE | SORT_STRINGSORT, thisVar, -1, L"TIME", -1) == CSTR_EQUAL)
-            len = GetTimeFormatW(LOCALE_USER_DEFAULT, TIME_NOSECONDS, NULL,
-                                 NULL, thisVarContents, ARRAY_SIZE(thisVarContents));
+        {
+            /* Windows prints H:MM:SS.cc, 24-hour, hour space-padded, with the locale's
+             * time and decimal separators; scripts time phases with it. */
+            SYSTEMTIME now;
+            WCHAR sep[8], dec[8];
+            GetLocalTime(&now);
+            if (!GetLocaleInfoW(LOCALE_USER_DEFAULT, LOCALE_STIME, sep, ARRAY_SIZE(sep))) lstrcpyW(sep, L":");
+            if (!GetLocaleInfoW(LOCALE_USER_DEFAULT, LOCALE_SDECIMAL, dec, ARRAY_SIZE(dec))) lstrcpyW(dec, L".");
+            len = wsprintfW(thisVarContents, L"%2u%s%02u%s%02u%s%02u", now.wHour, sep, now.wMinute, sep,
+                            now.wSecond, dec, now.wMilliseconds / 10);
+        }
         else if (CompareStringW(LOCALE_USER_DEFAULT, NORM_IGNORECASE | SORT_STRINGSORT, thisVar, -1, L"CD", -1) == CSTR_EQUAL)
             len = GetCurrentDirectoryW(ARRAY_SIZE(thisVarContents), thisVarContents);
         else if (CompareStringW(LOCALE_USER_DEFAULT, NORM_IGNORECASE | SORT_STRINGSORT, thisVar, -1, L"RANDOM", -1) == CSTR_EQUAL)
@@ -5158,6 +5167,10 @@ static RETURN_CODE handle_pipe_command(CMD_NODE *node)
 
     if (!CreatePipe(&read_pipe, &write_pipe, &sa, 0))
         return ERROR_INVALID_FUNCTION;
+#ifdef __REACTOS__
+    /* Only the right side may hold the read end, so the pipe breaks when it exits */
+    SetHandleInformation(read_pipe, HANDLE_FLAG_INHERIT, 0);
+#endif
     saved_output = GetStdHandle(STD_OUTPUT_HANDLE);
     SetStdHandle(STD_OUTPUT_HANDLE, write_pipe);
     return_code = spawn_pipe_sub_command(node->left, &lhs_child);
@@ -5166,8 +5179,19 @@ static RETURN_CODE handle_pipe_command(CMD_NODE *node)
     if (return_code == RETURN_CODE_CANT_LAUNCH && context) ExitProcess(255);
     if (return_code == NO_ERROR)
     {
+#ifdef __REACTOS__
+        HANDLE saved_input = GetStdHandle(STD_INPUT_HANDLE);
+
+        SetHandleInformation(read_pipe, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT);
         SetStdHandle(STD_INPUT_HANDLE, read_pipe);
         return_code = spawn_pipe_sub_command(node->right, &rhs_child);
+        SetStdHandle(STD_INPUT_HANDLE, saved_input);
+        CloseHandle(read_pipe);
+        read_pipe = NULL;
+#else
+        SetStdHandle(STD_INPUT_HANDLE, read_pipe);
+        return_code = spawn_pipe_sub_command(node->right, &rhs_child);
+#endif
         if (return_code == NO_ERROR)
         {
             HANDLE h[2] = {lhs_child, rhs_child};
@@ -5190,7 +5214,11 @@ static RETURN_CODE handle_pipe_command(CMD_NODE *node)
         }
         CloseHandle(lhs_child);
     }
+#ifdef __REACTOS__
+    if (read_pipe) CloseHandle(read_pipe);
+#else
     CloseHandle(read_pipe);
+#endif
 
     return errorlevel = return_code;
 }

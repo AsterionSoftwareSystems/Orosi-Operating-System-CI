@@ -96,6 +96,65 @@ _PrinterListCompareRoutine(PVOID FirstStruct, PVOID SecondStruct)
     return _wcsicmp(A->pwszPrinterName, B->pwszPrinterName);
 }
 
+/* Win11 26100 default for a local printer, minus the ACEs for the account that added it (unknown here; BA covers them). */
+static const WCHAR wszDefaultPrinterSecurity[] =
+    L"O:SYG:SYD:(A;OIIO;GA;;;CO)(A;OIIO;GA;;;AC)(A;;SWRC;;;WD)(A;CIIO;GX;;;WD)(A;;SWRC;;;AC)(A;CIIO;GX;;;AC)"
+    L"(A;;LCSWDTSDRCWDWO;;;BA)(A;OICIIO;GA;;;BA)"
+    L"(A;OIIO;GA;;;S-1-15-3-1024-4044835139-2658482041-3127973164-329287231-3865880861-1938685643-461067658-1087000422)(A;;SWRC;;;S-1-15-3-1024-4044835139-2658482041-3127973164-329287231-3865880861-1938685643-461067658-1087000422)(A;CIIO;GX;;;S-1-15-3-1024-4044835139-2658482041-3127973164-329287231-3865880861-1938685643-461067658-1087000422)";
+
+static PSECURITY_DESCRIPTOR
+_LoadPrinterSecurity(HKEY hSubKey)
+{
+    DWORD cbData = 0, dwType = 0;
+    ULONG cbDefault = 0;
+    PSECURITY_DESCRIPTOR pStored, pDefault = NULL, pResult;
+
+    if (RegQueryValueExW(hSubKey, L"Security", NULL, &dwType, NULL, &cbData) == ERROR_SUCCESS &&
+        dwType == REG_BINARY && cbData >= sizeof(SECURITY_DESCRIPTOR_RELATIVE))
+    {
+        pStored = DllAllocSplMem(cbData);
+        if (pStored &&
+            RegQueryValueExW(hSubKey, L"Security", NULL, NULL, (PBYTE)pStored, &cbData) == ERROR_SUCCESS &&
+            RtlValidRelativeSecurityDescriptor(pStored, cbData, 0))
+        {
+            return pStored;
+        }
+        if (pStored)
+            DllFreeSplMem(pStored);
+    }
+
+    if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(wszDefaultPrinterSecurity, SDDL_REVISION_1, &pDefault, &cbDefault))
+    {
+        ERR("ConvertStringSecurityDescriptorToSecurityDescriptorW failed with %lu!\n", GetLastError());
+        return NULL;
+    }
+    pResult = DllAllocSplMem(cbDefault);
+    if (pResult)
+        CopyMemory(pResult, pDefault, cbDefault);
+    LocalFree(pDefault);
+    return pResult;
+}
+
+/* Copies the printer's security descriptor below *ppEnd, 4-byte aligned; returns where it went or NULL. */
+static PSECURITY_DESCRIPTOR
+_CopyPrinterSecurity(PLOCAL_PRINTER pPrinter, PBYTE* ppEnd)
+{
+    DWORD cbSecurity;
+
+    if (!pPrinter->pSecurityDescriptor)
+        return NULL;
+    cbSecurity = GetSecurityDescriptorLength(pPrinter->pSecurityDescriptor);
+    *ppEnd = (PBYTE)((ULONG_PTR)(*ppEnd - cbSecurity) & ~(ULONG_PTR)3);
+    CopyMemory(*ppEnd, pPrinter->pSecurityDescriptor, cbSecurity);
+    return (PSECURITY_DESCRIPTOR)*ppEnd;
+}
+
+static DWORD
+_PrinterSecuritySize(PLOCAL_PRINTER pPrinter)
+{
+    return pPrinter->pSecurityDescriptor ? GetSecurityDescriptorLength(pPrinter->pSecurityDescriptor) + 3 : 0;
+}
+
 /**
  * @name InitializePrinterList
  *
@@ -146,6 +205,9 @@ InitializePrinterList(VOID)
         {
             if (pPrinter->pDefaultDevMode)
                 DllFreeSplMem(pPrinter->pDefaultDevMode);
+
+            if (pPrinter->pSecurityDescriptor)
+                DllFreeSplMem(pPrinter->pSecurityDescriptor);
 
             if (pPrinter->pwszDefaultDatatype)
                 DllFreeSplStr(pPrinter->pwszDefaultDatatype);
@@ -301,6 +363,9 @@ InitializePrinterList(VOID)
             continue;
         }
 
+        // Get the security descriptor (a missing one gets the Win11 default).
+        pPrinter->pSecurityDescriptor = _LoadPrinterSecurity(hSubKey);
+
         // Add this printer to the printer list.
         if (!InsertElementSkiplist(&PrinterList, pPrinter))
         {
@@ -323,6 +388,9 @@ Cleanup:
     {
         if (pPrinter->pDefaultDevMode)
             DllFreeSplMem(pPrinter->pDefaultDevMode);
+
+        if (pPrinter->pSecurityDescriptor)
+            DllFreeSplMem(pPrinter->pSecurityDescriptor);
 
         if (pPrinter->pwszDefaultDatatype)
             DllFreeSplStr(pPrinter->pwszDefaultDatatype);
@@ -643,7 +711,7 @@ _LocalGetPrinterLevel2(PLOCAL_PRINTER pPrinter, PPRINTER_INFO_2W* ppPrinterInfo,
         cbDatatype = (wcslen(pPrinter->pwszDefaultDatatype) + 1) * sizeof(WCHAR);
         cbParameters = sizeof(wszEmpty);
 
-        *pcbNeeded += sizeof(PRINTER_INFO_2W) + cbDevMode + cbPrinterName + cbShareName + cbPortName + cbDriverName + cbComment + cbLocation + cbSepFile + cbPrintProcessor + cbDatatype + cbParameters;
+        *pcbNeeded += sizeof(PRINTER_INFO_2W) + cbDevMode + cbPrinterName + cbShareName + cbPortName + cbDriverName + cbComment + cbLocation + cbSepFile + cbPrintProcessor + cbDatatype + cbParameters + _PrinterSecuritySize(pPrinter);
         FIXME("LocalGetPrinterLevel2 Needed %d\n",*pcbNeeded);
         return;
     }
@@ -658,6 +726,9 @@ _LocalGetPrinterLevel2(PLOCAL_PRINTER pPrinter, PPRINTER_INFO_2W* ppPrinterInfo,
     *ppPrinterInfoEnd -= cbDevMode;
     CopyMemory(*ppPrinterInfoEnd, pPrinter->pDefaultDevMode, cbDevMode);
     (*ppPrinterInfo)->pDevMode = (PDEVMODEW)(*ppPrinterInfoEnd);
+
+    // Set the pSecurityDescriptor field (and copy the Security Descriptor).
+    (*ppPrinterInfo)->pSecurityDescriptor = _CopyPrinterSecurity(pPrinter, ppPrinterInfoEnd);
 
     // Set the pPrinterName field.
     p = Allocation = DllAllocSplMem(cbPrinterName);
@@ -703,24 +774,13 @@ _LocalGetPrinterLevel2(PLOCAL_PRINTER pPrinter, PPRINTER_INFO_2W* ppPrinterInfo,
 static void
 _LocalGetPrinterLevel3(PLOCAL_PRINTER pPrinter, PPRINTER_INFO_3* ppPrinterInfo, PBYTE* ppPrinterInfoEnd, PDWORD pcbNeeded, DWORD cchComputerName, PCWSTR wszComputerName)
 {
-    SECURITY_DESCRIPTOR SecurityDescriptor;
-    DWORD cbSecurityDescriptor = 0;
-
-    InitializeSecurityDescriptor(&SecurityDescriptor, SECURITY_DESCRIPTOR_REVISION);
-    MakeSelfRelativeSD(&SecurityDescriptor, NULL, &cbSecurityDescriptor);
-
     if (!ppPrinterInfo)
     {
-        *pcbNeeded += sizeof(PRINTER_INFO_3) + cbSecurityDescriptor;
+        *pcbNeeded += sizeof(PRINTER_INFO_3) + _PrinterSecuritySize(pPrinter);
         return;
     }
 
-    FIXME("Return a valid security descriptor for PRINTER_INFO_3\n");
-
-    // Set the pSecurityDescriptor field (and copy the Security Descriptor).
-    *ppPrinterInfoEnd -= cbSecurityDescriptor;
-    MakeSelfRelativeSD(&SecurityDescriptor, *ppPrinterInfoEnd, &cbSecurityDescriptor);
-    (*ppPrinterInfo)->pSecurityDescriptor = (PSECURITY_DESCRIPTOR)(*ppPrinterInfoEnd);
+    (*ppPrinterInfo)->pSecurityDescriptor = _CopyPrinterSecurity(pPrinter, ppPrinterInfoEnd);
 
     // Advance to the next structure.
     (*ppPrinterInfo)++;
@@ -1157,6 +1217,7 @@ _LocalOpenPrinterHandle(PWSTR pwszPrinterName, PWSTR pwszJobParameter, PHANDLE p
     }
 
     pPrinterHandle->hSPLFile = INVALID_HANDLE_VALUE;
+    pPrinterHandle->hSPLWrite = INVALID_HANDLE_VALUE;
     pPrinterHandle->pPrinter = pPrinter;
 
     // Check if a datatype was given.
@@ -1218,9 +1279,16 @@ _LocalOpenPrinterHandle(PWSTR pwszPrinterName, PWSTR pwszJobParameter, PHANDLE p
             goto Failure;
         }
 
-        // Try to open its SPL file.
+        // The spool file is opened as the spooler, so check the caller first.
+        if (!CallerMayOpenJob(pJob))
+        {
+            dwErrorCode = ERROR_ACCESS_DENIED;
+            goto Failure;
+        }
+
+        // Try to open its SPL file. A job handle only reads it.
         GetJobFilePath(L"SPL", dwJobID, wszFullPath);
-        pPrinterHandle->hSPLFile = CreateFileW(wszFullPath, GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
+        pPrinterHandle->hSPLFile = SpoolerCreateFileW(wszFullPath, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, OPEN_EXISTING, 0);
         if (pPrinterHandle->hSPLFile == INVALID_HANDLE_VALUE)
         {
             dwErrorCode = GetLastError();
@@ -1532,6 +1600,11 @@ Cleanup:
         DllFreeSplMem(pwszFirstParameter);
 
     SetLastError(dwErrorCode);
+
+    // The printer is ours, so the router must report the denial instead of trying other providers.
+    if (dwErrorCode == ERROR_ACCESS_DENIED)
+        return ROUTER_STOP_ROUTING;
+
     return (dwErrorCode == ERROR_SUCCESS);
 }
 
@@ -1682,7 +1755,7 @@ LocalStartDocPrinter(HANDLE hPrinter, DWORD Level, PBYTE pDocInfo)
     }
 
     // Check the validity of the datatype if we got one.
-    if (pDocInfo1->pDatatype && !FindDatatype(pPrinterHandle->pJob->pPrintProcessor, pDocInfo1->pDatatype))
+    if (pDocInfo1->pDatatype && !FindDatatype(pPrinterHandle->pPrinter->pPrintProcessor, pDocInfo1->pDatatype))
     {
         dwErrorCode = ERROR_INVALID_DATATYPE;
         goto Cleanup;
@@ -1716,9 +1789,62 @@ LocalStartDocPrinter(HANDLE hPrinter, DWORD Level, PBYTE pDocInfo)
         goto Cleanup;
     }
 
+    // Remember an output file redirection for the Print Processor and the Print Monitor.
+    if (pDocInfo1->pOutputFile && !ReallocSplStr(&pPrinterHandle->pJob->pwszOutputFile, pDocInfo1->pOutputFile))
+    {
+        dwErrorCode = ERROR_NOT_ENOUGH_MEMORY;
+        ERR("ReallocSplStr failed, last error is %lu!\n", GetLastError());
+        goto Cleanup;
+    }
+
+    // Keep the submitter's token so that the output file is written with the submitter's rights.
+    if (pDocInfo1->pOutputFile)
+    {
+        HANDLE hToken;
+
+        if (!OpenThreadToken(GetCurrentThread(), TOKEN_QUERY | TOKEN_DUPLICATE | TOKEN_IMPERSONATE, TRUE, &hToken))
+        {
+            dwErrorCode = GetLastError();
+            goto Failure;
+        }
+
+        if (!DuplicateTokenEx(hToken, TOKEN_QUERY | TOKEN_IMPERSONATE, NULL, SecurityImpersonation, TokenImpersonation, &pPrinterHandle->pJob->hOutputToken))
+            dwErrorCode = GetLastError();
+        else
+            dwErrorCode = ERROR_SUCCESS;
+
+        CloseHandle(hToken);
+        if (dwErrorCode != ERROR_SUCCESS)
+            goto Failure;
+    }
+
+    // Create the spool file that WritePrinter fills.
+    {
+        WCHAR wszSPLFile[MAX_PATH];
+
+        GetJobFilePath(L"SPL", pPrinterHandle->pJob->dwJobID, wszSPLFile);
+        pPrinterHandle->hSPLWrite = SpoolerCreateFileW(wszSPLFile, GENERIC_WRITE, FILE_SHARE_READ, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL);
+        if (pPrinterHandle->hSPLWrite == INVALID_HANDLE_VALUE)
+        {
+            dwErrorCode = GetLastError();
+            ERR("Creating the spool file failed with error %lu!\n", dwErrorCode);
+            goto Failure;
+        }
+    }
+
     // We were successful!
     dwErrorCode = ERROR_SUCCESS;
     dwReturnValue = pPrinterHandle->pJob->dwJobID;
+    goto Cleanup;
+
+Failure:
+    // Drop the half-created job again, so the handle can start another one.
+    if (pPrinterHandle->pJob)
+    {
+        FreeJob(pPrinterHandle->pJob);
+        pPrinterHandle->pJob = NULL;
+        pPrinterHandle->bStartedDoc = FALSE;
+    }
 
 Cleanup:
     SetLastError(dwErrorCode);
@@ -1816,17 +1942,19 @@ LocalWritePrinter(HANDLE hPrinter, PVOID pBuf, DWORD cbBuf, PDWORD pcWritten)
         goto Cleanup;
     }
 
-    // TODO: This function is only called when doing non-spooled printing.
-    // This needs to be investigated further. We can't just use pPrinterHandle->hSPLFile here, because that's currently reserved for Printer Job handles (see LocalReadPrinter).
-#if 0
-    // Pass the parameters to WriteFile.
-    if (!WriteFile(SOME_SPOOL_FILE_HANDLE, pBuf, cbBuf, pcWritten, NULL))
+    // Data goes into the job's spool file. Direct printing to the port is not implemented.
+    if (pPrinterHandle->hSPLWrite == INVALID_HANDLE_VALUE)
     {
-        dwErrorCode = GetLastError();
-        ERR("WriteFile failed with error %lu!\n", GetLastError());
+        dwErrorCode = ERROR_NOT_SUPPORTED;
         goto Cleanup;
     }
-#endif
+
+    if (!WriteFile(pPrinterHandle->hSPLWrite, pBuf, cbBuf, pcWritten, NULL))
+    {
+        dwErrorCode = GetLastError();
+        ERR("WriteFile failed with error %lu!\n", dwErrorCode);
+        goto Cleanup;
+    }
 
     dwErrorCode = ERROR_SUCCESS;
 
@@ -1915,7 +2043,19 @@ LocalEndDocPrinter(HANDLE hPrinter)
         goto Cleanup;
     }
 
-    // TODO: Something like ScheduleJob
+    // Spooling is finished. Hand the job over to the print thread, which owns it from now on.
+    if (pPrinterHandle->hSPLWrite != INVALID_HANDLE_VALUE)
+    {
+        CloseHandle(pPrinterHandle->hSPLWrite);
+        pPrinterHandle->hSPLWrite = INVALID_HANDLE_VALUE;
+    }
+
+    pPrinterHandle->pJob->bAddedJob = TRUE;
+    if (!LocalScheduleJob(hPrinter, pPrinterHandle->pJob->dwJobID))
+    {
+        dwErrorCode = GetLastError();
+        goto Cleanup;
+    }
 
     // Finish the job.
     pPrinterHandle->bStartedDoc = FALSE;
@@ -1942,8 +2082,15 @@ static void
 _LocalClosePrinterHandle(PLOCAL_PRINTER_HANDLE pPrinterHandle)
 {
     FIXME("LocalClosePrinterHandle\n");
-    // Terminate any started job.
-    if (pPrinterHandle->pJob)
+    if (pPrinterHandle->hSPLWrite != INVALID_HANDLE_VALUE)
+        CloseHandle(pPrinterHandle->hSPLWrite);
+
+    if (pPrinterHandle->hSPLFile != INVALID_HANDLE_VALUE)
+        CloseHandle(pPrinterHandle->hSPLFile);
+
+    // Terminate a job this handle started but never handed to the print thread.
+    // A "Printer, Job N" reader handle does not own its job.
+    if (pPrinterHandle->pJob && pPrinterHandle->bStartedDoc)
         FreeJob(pPrinterHandle->pJob);
 
     // Free memory for the fields.

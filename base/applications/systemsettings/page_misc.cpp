@@ -326,7 +326,8 @@ AddMouseKeys(PageBuilder &page)
 #define OROSI_SETTINGS_KEY L"Software\\Orosi\\Settings"
 #define THEME_MANAGER_KEY L"Software\\Microsoft\\Windows\\CurrentVersion\\ThemeManager"
 
-static const UINT ContrastSchemes[] = { 4, 5, 6, 7 };
+/* Aquatic, Desert, Dusk and Night sky, the contrast themes Windows 11 lists (and access.cpl's default) */
+static const UINT ContrastSchemes[] = { 23, 24, 25, 26 };
 
 static const LPCWSTR SystemColorNames[] =
 {

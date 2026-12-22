@@ -530,6 +530,7 @@ TestImage(const BYTE *Digest, DWORD DigestSize)
     CRYPT_PROVIDER_DATA *ProvData;
     CRYPT_PROVIDER_SGNR *Signer;
     DRIVER_VER_INFO Version;
+    HANDLE Exclusive;
     BYTE Hash[64];
     DWORD Size;
     ALG_ID Algorithm;
@@ -543,6 +544,11 @@ TestImage(const BYTE *Digest, DWORD DigestSize)
     Data.dwStateAction = WTD_STATEACTION_VERIFY;
     Ret = WinVerifyTrust(INVALID_HANDLE_VALUE, &Generic, &Data);
     ok_hex(Ret, ERROR_SUCCESS);
+    ok(File.hFile == INVALID_HANDLE_VALUE, "the verified file is still held: %p\n", File.hFile);
+    Exclusive = CreateFileW(ImagePath, GENERIC_READ, 0, NULL, OPEN_EXISTING, 0, NULL);
+    ok(Exclusive != INVALID_HANDLE_VALUE, "the verified file is still open: %lu\n", GetLastError());
+    if (Exclusive != INVALID_HANDLE_VALUE)
+        CloseHandle(Exclusive);
     ProvData = WTHelperProvDataFromStateData(Data.hWVTStateData);
     ok(ProvData != NULL, "no provider data\n");
     if (ProvData)
@@ -1102,13 +1108,13 @@ typedef struct _TIMESTAMP_CASE
 
 static
 DWORD
-BuildTimeStampInfo(HCRYPTMSG Msg, const FILETIME *GenTime, BOOL Tamper, BOOL DoubleWrap, BYTE *Info)
+BuildTimeStampInfo(HCRYPTMSG Msg, const FILETIME *GenTime, BOOL Tamper, BOOL Wrap, BYTE *Info)
 {
     static const BYTE Head[] = { 0x02, 0x01, 0x01, 0x06, 0x03, 0x2a, 0x03, 0x04, 0x30, 0x31, 0x30, 0x0d, 0x06, 0x09,
                                  0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02, 0x01, 0x05, 0x00, 0x04, 0x20 };
     static const BYTE Serial[] = { 0x02, 0x01, 0x2a, 0x18, 0x11 };
     CMSG_SIGNER_INFO *Signer = NULL;
-    DWORD Size = 0, HashSize = 32, Length = DoubleWrap ? 4 : 2;
+    DWORD Size = 0, HashSize = 32, Length = Wrap ? 4 : 2;
     SYSTEMTIME Time;
     char Text[24];
 
@@ -1137,9 +1143,9 @@ BuildTimeStampInfo(HCRYPTMSG Msg, const FILETIME *GenTime, BOOL Tamper, BOOL Dou
             Time.wSecond);
     memcpy(Info + Length, Text, 17);
     Length += 17;
-    if (DoubleWrap)
+    if (Wrap)
     {
-        /* The non-conformant shape: the TSTInfo inside a second OCTET STRING */
+        /* The TSTInfo inside an OCTET STRING written by the caller */
         Info[0] = 0x04;
         Info[1] = (BYTE)(Length - 2);
         Info[2] = 0x30;
@@ -1153,10 +1159,16 @@ BuildTimeStampInfo(HCRYPTMSG Msg, const FILETIME *GenTime, BOOL Tamper, BOOL Dou
     return Length;
 }
 
+/* Shape bit 0: the TSTInfo is wrapped in an OCTET STRING by the caller; bit 1: the
+   token message is encoded with CMSG_CMS_ENCAPSULATED_CONTENT_FLAG (CMS v3, the
+   encoder wraps the content), the shape signtool /tr produces */
+#define TOKEN_SHAPE_WRAPPED 1
+#define TOKEN_SHAPE_CMS 2
+
 static
 BOOL
 AddTimeStampToken(HCRYPTMSG Msg, PCCERT_CONTEXT TokenSigner, const FILETIME *GenTime, BOOL Tamper,
-                  BOOL DoubleWrap)
+                  DWORD Shape)
 {
     BYTE Info[128], TimeData[32], *Token = NULL, *Encoded = NULL;
     CRYPT_ATTR_BLOB TimeBlob = { sizeof(TimeData), TimeData }, TokenBlob;
@@ -1170,7 +1182,7 @@ AddTimeStampToken(HCRYPTMSG Msg, PCCERT_CONTEXT TokenSigner, const FILETIME *Gen
     DWORD InfoSize, TokenSize = 0, EncodedSize = 0;
     BOOL Ret = FALSE;
 
-    InfoSize = BuildTimeStampInfo(Msg, GenTime, Tamper, DoubleWrap, Info);
+    InfoSize = BuildTimeStampInfo(Msg, GenTime, Tamper, (Shape & TOKEN_SHAPE_WRAPPED) != 0, Info);
     if (!InfoSize || !CryptEncodeObject(X509_ASN_ENCODING, PKCS_UTC_TIME, GenTime, TimeData, &TimeBlob.cbData))
         return FALSE;
     ZeroMemory(&Signer, sizeof(Signer));
@@ -1191,8 +1203,9 @@ AddTimeStampToken(HCRYPTMSG Msg, PCCERT_CONTEXT TokenSigner, const FILETIME *Gen
     SignedInfo.rgSigners = &Signer;
     SignedInfo.cCertEncoded = RTL_NUMBER_OF(Certs);
     SignedInfo.rgCertEncoded = Certs;
-    TokenMsg = CryptMsgOpenToEncode(X509_ASN_ENCODING | PKCS_7_ASN_ENCODING, 0, CMSG_SIGNED, &SignedInfo,
-                                    (LPSTR)szOID_TIMESTAMP_TOKEN, NULL);
+    TokenMsg = CryptMsgOpenToEncode(X509_ASN_ENCODING | PKCS_7_ASN_ENCODING,
+                                    (Shape & TOKEN_SHAPE_CMS) ? CMSG_CMS_ENCAPSULATED_CONTENT_FLAG : 0, CMSG_SIGNED,
+                                    &SignedInfo, (LPSTR)szOID_TIMESTAMP_TOKEN, NULL);
     if (!TokenMsg)
         return FALSE;
     if (CryptMsgUpdate(TokenMsg, Info, InfoSize, TRUE) &&
@@ -1220,7 +1233,7 @@ AddTimeStampToken(HCRYPTMSG Msg, PCCERT_CONTEXT TokenSigner, const FILETIME *Gen
 static
 BOOL
 CreateTimestampedImage(PCCERT_CONTEXT Countersigner, const FILETIME *SigningTime, BOOL Tamper, BOOL OmitCert,
-                       BOOL Token, BOOL DoubleWrap)
+                       BOOL Token, DWORD Shape)
 {
     BYTE TimeData[32], *Encoded = NULL, *Signed = NULL, *Final = NULL;
     CRYPT_ATTR_BLOB TimeBlob = { sizeof(TimeData), TimeData };
@@ -1266,7 +1279,7 @@ CreateTimestampedImage(PCCERT_CONTEXT Countersigner, const FILETIME *SigningTime
         SignContent(SPC_INDIRECT_DATA_OBJID, Encoded, EncodedSize, OmitCert ? NULL : Countersigner, &Signed, &SignedSize) &&
         (Msg = CryptMsgOpenToDecode(X509_ASN_ENCODING | PKCS_7_ASN_ENCODING, 0, 0, 0, NULL, NULL)) &&
         CryptMsgUpdate(Msg, Signed, SignedSize, TRUE) &&
-        (Token ? AddTimeStampToken(Msg, Countersigner, SigningTime, Tamper, DoubleWrap) : CryptMsgCountersign(Msg, 0, 1, &Countersign)) &&
+        (Token ? AddTimeStampToken(Msg, Countersigner, SigningTime, Tamper, Shape) : CryptMsgCountersign(Msg, 0, 1, &Countersign)) &&
         CryptMsgGetParam(Msg, CMSG_ENCODED_MESSAGE, 0, NULL, &FinalSize) &&
         (Final = HeapAlloc(GetProcessHeap(), 0, FinalSize)) &&
         CryptMsgGetParam(Msg, CMSG_ENCODED_MESSAGE, 0, Final, &FinalSize))
@@ -1402,16 +1415,22 @@ TestTimeStampToken(VOID)
         BOOL GenTimeUsed;
         DWORD SignerType;
         DWORD CounterSigners;
-        BOOL DoubleWrap;
+        DWORD Shape;
     } Cases[] =
     {
-        { &Leaf, FALSE, FALSE, CERT_E_EXPIRED, FALSE, 0, 1, FALSE },
-        { &Tsa, TRUE, FALSE, ERROR_SUCCESS, TRUE, SGNR_TYPE_TIMESTAMP, 1, FALSE },
-        { &Tsa, TRUE, TRUE, (LONG)NTE_BAD_HASH, FALSE, 0, 0, FALSE },
-        { &CodeSigner, TRUE, FALSE, CERT_E_EXPIRED, FALSE, 0, 0, FALSE },
-        /* A TSTInfo inside a second OCTET STRING is not an RFC 3161 timestamp:
-           Windows 11 rejects the token at parse and counts no countersigner */
-        { &Tsa, TRUE, FALSE, (LONG)0x8009310b, FALSE, 0, 0, TRUE },
+        { &Leaf, FALSE, FALSE, CERT_E_EXPIRED, FALSE, 0, 1, 0 },
+        { &Tsa, TRUE, FALSE, ERROR_SUCCESS, TRUE, SGNR_TYPE_TIMESTAMP, 1, 0 },
+        { &Tsa, TRUE, TRUE, (LONG)NTE_BAD_HASH, FALSE, 0, 0, 0 },
+        { &CodeSigner, TRUE, FALSE, CERT_E_EXPIRED, FALSE, 0, 0, 0 },
+        /* A PKCS #7 (v1) token carries its content raw, so an OCTET STRING there
+           is not a TSTInfo: Windows 11 rejects the token at parse and counts no
+           countersigner */
+        { &Tsa, TRUE, FALSE, (LONG)0x8009310b, FALSE, 0, 0, TOKEN_SHAPE_WRAPPED },
+        /* The CMS (v3) token signtool /tr emits: the encoder wraps the TSTInfo in
+           the eContent OCTET STRING and the decoder removes it */
+        { &Tsa, TRUE, FALSE, ERROR_SUCCESS, TRUE, SGNR_TYPE_TIMESTAMP, 1, TOKEN_SHAPE_CMS },
+        /* A second OCTET STRING inside a CMS token is not a TSTInfo either */
+        { &Tsa, TRUE, FALSE, (LONG)0x8009310b, FALSE, 0, 0, TOKEN_SHAPE_CMS | TOKEN_SHAPE_WRAPPED },
     };
     GUID Generic = WINTRUST_ACTION_GENERIC_VERIFY_V2;
     CRYPT_PROVIDER_DATA *ProvData;
@@ -1440,7 +1459,7 @@ TestTimeStampToken(VOID)
         DeleteFileW(ImagePath);
         SigningCert = ExpiredSigner;
         ok(CreateTimestampedImage(*Cases[i].Countersigner, &GenTime, Cases[i].Tamper, Cases[i].Token, Cases[i].Token,
-                              Cases[i].DoubleWrap),
+                              Cases[i].Shape),
            "Cannot create the image (0x%lx)\n", GetLastError());
         SigningCert = NULL;
         File.pcwszFilePath = ImagePath;

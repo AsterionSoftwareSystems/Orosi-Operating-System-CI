@@ -393,15 +393,11 @@ static
 INT_PTR
 CALLBACK
 HardwareProfilePropertiesDlgProc(
-    HWND hwndDlg,
+    [[maybe_unused]] HWND hwndDlg,
     UINT uMsg,
-    WPARAM wParam,
-    LPARAM lParam)
+    [[maybe_unused]] WPARAM wParam,
+    [[maybe_unused]] LPARAM lParam)
 {
-    UNREFERENCED_PARAMETER(hwndDlg);
-    UNREFERENCED_PARAMETER(lParam);
-    UNREFERENCED_PARAMETER(wParam);
-
     switch (uMsg)
     {
         case WM_INITDIALOG:
@@ -740,13 +736,9 @@ CALLBACK
 HardProfDlgProc(HWND hwndDlg,
                 UINT uMsg,
                 WPARAM wParam,
-                LPARAM lParam)
+                [[maybe_unused]] LPARAM lParam)
 {
     PPROFILEDATA pProfileData;
-
-    UNREFERENCED_PARAMETER(lParam);
-    UNREFERENCED_PARAMETER(wParam);
-    UNREFERENCED_PARAMETER(hwndDlg);
 
     pProfileData = (PPROFILEDATA)GetWindowLongPtr(hwndDlg, DWLP_USER);
 

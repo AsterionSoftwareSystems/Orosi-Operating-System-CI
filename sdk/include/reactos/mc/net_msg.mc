@@ -1029,7 +1029,8 @@ SymbolicName=MSG_FILE_SYNTAX
 Severity=Success
 Facility=System
 Language=English
-NET FILE [id [/CLOSE]]
+NET FILE
+[id [/CLOSE]]
 .
 Language=Polish
 NET FILE [identyfikator [/CLOSE]]
@@ -1928,7 +1929,8 @@ SymbolicName=MSG_SESSION_SYNTAX
 Severity=Success
 Facility=System
 Language=English
-NET SESSION ...
+NET SESSION
+[\\computername] [/DELETE] [/LIST]
 .
 Language=Polish
 NET SESSION ...
@@ -1996,14 +1998,17 @@ SymbolicName=MSG_SHARE_SYNTAX
 Severity=Success
 Facility=System
 Language=English
-NET SHARE sharename=drive:path [/GRANT:user,[READ | CHANGE | FULL]]
+NET SHARE
+sharename
+          sharename=drive:path [/GRANT:user,[READ | CHANGE | FULL]]
                                [/USERS:number | /UNLIMITED]
                                [/REMARK:"text"]
-                               [/CACHE:Manual | Documents| Programs | None]
+                               [/CACHE:Manual | Documents| Programs | BranchCache | None]
           sharename [/USERS:number | /UNLIMITED]
                     [/REMARK:"text"]
-                    [/CACHE:Manual | Documents | Programs | None]
+                    [/CACHE:Manual | Documents | Programs | BranchCache | None]
           {sharename | devicename | drive:path} /DELETE
+          sharename \\computername /DELETE
 .
 Language=Polish
 NET SHARE nazwa_udziału=dysk:ścieżka [/GRANT:użytkownik,[READ | CHANGE | FULL]]
@@ -2093,26 +2098,28 @@ sharename          Is the network name of the shared resource. Type
 drive:path         Specifies the absolute path of the directory to
                    be shared.
 /GRANT:user,perm   Creates the share with a security descriptor that gives
-                   the requested permissions to the specified user. This
+                   the requested permissions to the specified user.  This
                    option may be used more than once to give share permissions
                    to multiple users.
 /USERS:number      Sets the maximum number of users who can
                    simultaneously access the shared resource.
 /UNLIMITED         Specifies an unlimited number of users can
-                   simultaneously access the shared resource.
+                   simultaneously access the shared resource
 /REMARK:"text"     Adds a descriptive comment about the resource.
                    Enclose the text in quotation marks.
 devicename         Is one or more printers (LPT1: through LPT9:)
                    shared by sharename.
 /DELETE            Stops sharing the resource.
 /CACHE:Manual      Enables manual client caching of programs and documents
-                   from this share.
-/CACHE:Documents   Enables automatic caching of documents from this share.
+                   from this share
+/CACHE:Documents   Enables automatic caching of documents from this share
 /CACHE:Programs    Enables automatic caching of documents and programs
-                   from this share.
-/CACHE:None        Disables caching from this share.
+                   from this share
+/CACHE:BranchCache Manual caching of documents with BranchCache enabled
+                   from this share
+/CACHE:None        Disables caching from this share
 
-NET HELP command | MORE displays Help one screen at a time.
+NET HELP command | MORE displays Help one screen at a time.%0
 .
 Language=Polish
 NET SHARE udostępnia zasoby serwera użytkownikom sieci. Użyte
@@ -2733,7 +2740,9 @@ SymbolicName=MSG_TIME_SYNTAX
 Severity=Success
 Facility=System
 Language=English
-NET TIME ...
+NET TIME
+
+[\\computername | /DOMAIN[:domainname] | /RTSDOMAIN[:domainname]] [/SET]
 .
 Language=Polish
 NET TIME ...
@@ -2763,8 +2772,27 @@ SymbolicName=MSG_TIME_HELP
 Severity=Success
 Facility=System
 Language=English
-TIME
-...
+NET TIME synchronizes the computer's clock with that of another computer
+or domain, or displays the time for a computer or domain. When used without
+options on a Windows Server domain, it displays the current
+date and time at the computer designated as the time server for the domain.
+
+\\computername  Is the name of the computer you want to check or
+                synchronize with.
+
+/DOMAIN[:domainname]  Specifies to synchronize the time from the Primary Domain
+                      Controller of domainname.
+
+/RTSDOMAIN[:domainname]  Specifies to synchronize with a Reliable Time Server
+                         from domainname.
+
+/SET            Synchronizes the computer's time with the time
+                on the specified computer or domain.
+
+The /QUERYSNTP and /SETSNTP options have been deprecated. Please use w32tm.exe
+to configure the Windows Time Service.
+
+NET HELP command | MORE displays Help one screen at a time.
 .
 Language=Polish
 TIME
@@ -2801,28 +2829,196 @@ SymbolicName=MSG_USE_SYNTAX
 Severity=Success
 Facility=System
 Language=English
-NET USE ...
+NET USE
+[devicename | *] [\\computername\sharename[\volume] [password | *]]
+        [/USER:[domainname\]username]
+        [/USER:[dotted domain name\]username]
+        [/USER:[username@dotted domain name]
+        [/SMARTCARD]
+        [/SAVECRED]
+        [/REQUIREINTEGRITY]
+        [/REQUIREPRIVACY]
+        [/WRITETHROUGH]
+        [/TCPPORT:{0-65535}]
+        [/QUICPORT:{0-65535}]
+        [/RDMAPORT:{0-65535}]
+        [/TRANSPORT:{TCP | QUIC} [/SKIPCERTCHECK]]
+        [/REQUESTCOMPRESSION:{YES | NO}]
+        [/BLOCKNTLM]
+        [/GLOBAL]
+        [[/DELETE] [/GLOBAL]]]
+
+NET USE {devicename | *} [password | *] /HOME
+
+NET USE [/PERSISTENT:{YES | NO}]
 .
 Language=Polish
-NET USE ...
+NET USE
+[devicename | *] [\\computername\sharename[\volume] [password | *]]
+        [/USER:[domainname\]username]
+        [/USER:[dotted domain name\]username]
+        [/USER:[username@dotted domain name]
+        [/SMARTCARD]
+        [/SAVECRED]
+        [/REQUIREINTEGRITY]
+        [/REQUIREPRIVACY]
+        [/WRITETHROUGH]
+        [/TCPPORT:{0-65535}]
+        [/QUICPORT:{0-65535}]
+        [/RDMAPORT:{0-65535}]
+        [/TRANSPORT:{TCP | QUIC} [/SKIPCERTCHECK]]
+        [/REQUESTCOMPRESSION:{YES | NO}]
+        [/BLOCKNTLM]
+        [/GLOBAL]
+        [[/DELETE] [/GLOBAL]]]
+
+NET USE {devicename | *} [password | *] /HOME
+
+NET USE [/PERSISTENT:{YES | NO}]
 .
 Language=Romanian
-NET USE ...
+NET USE
+[devicename | *] [\\computername\sharename[\volume] [password | *]]
+        [/USER:[domainname\]username]
+        [/USER:[dotted domain name\]username]
+        [/USER:[username@dotted domain name]
+        [/SMARTCARD]
+        [/SAVECRED]
+        [/REQUIREINTEGRITY]
+        [/REQUIREPRIVACY]
+        [/WRITETHROUGH]
+        [/TCPPORT:{0-65535}]
+        [/QUICPORT:{0-65535}]
+        [/RDMAPORT:{0-65535}]
+        [/TRANSPORT:{TCP | QUIC} [/SKIPCERTCHECK]]
+        [/REQUESTCOMPRESSION:{YES | NO}]
+        [/BLOCKNTLM]
+        [/GLOBAL]
+        [[/DELETE] [/GLOBAL]]]
+
+NET USE {devicename | *} [password | *] /HOME
+
+NET USE [/PERSISTENT:{YES | NO}]
 .
 Language=Russian
-NET USE ...
+NET USE
+[devicename | *] [\\computername\sharename[\volume] [password | *]]
+        [/USER:[domainname\]username]
+        [/USER:[dotted domain name\]username]
+        [/USER:[username@dotted domain name]
+        [/SMARTCARD]
+        [/SAVECRED]
+        [/REQUIREINTEGRITY]
+        [/REQUIREPRIVACY]
+        [/WRITETHROUGH]
+        [/TCPPORT:{0-65535}]
+        [/QUICPORT:{0-65535}]
+        [/RDMAPORT:{0-65535}]
+        [/TRANSPORT:{TCP | QUIC} [/SKIPCERTCHECK]]
+        [/REQUESTCOMPRESSION:{YES | NO}]
+        [/BLOCKNTLM]
+        [/GLOBAL]
+        [[/DELETE] [/GLOBAL]]]
+
+NET USE {devicename | *} [password | *] /HOME
+
+NET USE [/PERSISTENT:{YES | NO}]
 .
 Language=Spanish
-NET USE ...
+NET USE
+[devicename | *] [\\computername\sharename[\volume] [password | *]]
+        [/USER:[domainname\]username]
+        [/USER:[dotted domain name\]username]
+        [/USER:[username@dotted domain name]
+        [/SMARTCARD]
+        [/SAVECRED]
+        [/REQUIREINTEGRITY]
+        [/REQUIREPRIVACY]
+        [/WRITETHROUGH]
+        [/TCPPORT:{0-65535}]
+        [/QUICPORT:{0-65535}]
+        [/RDMAPORT:{0-65535}]
+        [/TRANSPORT:{TCP | QUIC} [/SKIPCERTCHECK]]
+        [/REQUESTCOMPRESSION:{YES | NO}]
+        [/BLOCKNTLM]
+        [/GLOBAL]
+        [[/DELETE] [/GLOBAL]]]
+
+NET USE {devicename | *} [password | *] /HOME
+
+NET USE [/PERSISTENT:{YES | NO}]
 .
 Language=Turkish
-NET USE ...
+NET USE
+[devicename | *] [\\computername\sharename[\volume] [password | *]]
+        [/USER:[domainname\]username]
+        [/USER:[dotted domain name\]username]
+        [/USER:[username@dotted domain name]
+        [/SMARTCARD]
+        [/SAVECRED]
+        [/REQUIREINTEGRITY]
+        [/REQUIREPRIVACY]
+        [/WRITETHROUGH]
+        [/TCPPORT:{0-65535}]
+        [/QUICPORT:{0-65535}]
+        [/RDMAPORT:{0-65535}]
+        [/TRANSPORT:{TCP | QUIC} [/SKIPCERTCHECK]]
+        [/REQUESTCOMPRESSION:{YES | NO}]
+        [/BLOCKNTLM]
+        [/GLOBAL]
+        [[/DELETE] [/GLOBAL]]]
+
+NET USE {devicename | *} [password | *] /HOME
+
+NET USE [/PERSISTENT:{YES | NO}]
 .
 Language=Chinese
-NET USE ...
+NET USE
+[devicename | *] [\\computername\sharename[\volume] [password | *]]
+        [/USER:[domainname\]username]
+        [/USER:[dotted domain name\]username]
+        [/USER:[username@dotted domain name]
+        [/SMARTCARD]
+        [/SAVECRED]
+        [/REQUIREINTEGRITY]
+        [/REQUIREPRIVACY]
+        [/WRITETHROUGH]
+        [/TCPPORT:{0-65535}]
+        [/QUICPORT:{0-65535}]
+        [/RDMAPORT:{0-65535}]
+        [/TRANSPORT:{TCP | QUIC} [/SKIPCERTCHECK]]
+        [/REQUESTCOMPRESSION:{YES | NO}]
+        [/BLOCKNTLM]
+        [/GLOBAL]
+        [[/DELETE] [/GLOBAL]]]
+
+NET USE {devicename | *} [password | *] /HOME
+
+NET USE [/PERSISTENT:{YES | NO}]
 .
 Language=Taiwanese
-NET USE ...
+NET USE
+[devicename | *] [\\computername\sharename[\volume] [password | *]]
+        [/USER:[domainname\]username]
+        [/USER:[dotted domain name\]username]
+        [/USER:[username@dotted domain name]
+        [/SMARTCARD]
+        [/SAVECRED]
+        [/REQUIREINTEGRITY]
+        [/REQUIREPRIVACY]
+        [/WRITETHROUGH]
+        [/TCPPORT:{0-65535}]
+        [/QUICPORT:{0-65535}]
+        [/RDMAPORT:{0-65535}]
+        [/TRANSPORT:{TCP | QUIC} [/SKIPCERTCHECK]]
+        [/REQUESTCOMPRESSION:{YES | NO}]
+        [/BLOCKNTLM]
+        [/GLOBAL]
+        [[/DELETE] [/GLOBAL]]]
+
+NET USE {devicename | *} [password | *] /HOME
+
+NET USE [/PERSISTENT:{YES | NO}]
 .
 
 

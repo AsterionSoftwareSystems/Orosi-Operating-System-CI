@@ -28,11 +28,37 @@
 
 #include "precomp.h"
 
+#include <lm.h>
+#include <lmerr.h>
+
 #define NDEBUG
 #include <debug.h>
 
+/* Win11 gives Everyone, Authenticated Users and the aliases these attributes */
+#define AUTHZP_GROUP_ATTRIBUTES (SE_GROUP_MANDATORY | SE_GROUP_ENABLED_BY_DEFAULT | SE_GROUP_ENABLED)
+
+/* The next free SID slot of a packed group block built for Slots entries; it is used once committed */
+static PSID
+AuthzpReserveGroup(IN PTOKEN_GROUPS Groups,
+                   IN DWORD Slots)
+{
+    PSID Slot = (PBYTE)Groups + FIELD_OFFSET(TOKEN_GROUPS, Groups[Slots]) +
+                (SIZE_T)Groups->GroupCount * SECURITY_MAX_SID_SIZE;
+
+    Groups->Groups[Groups->GroupCount].Sid = Slot;
+    return Slot;
+}
+
+static VOID
+AuthzpCommitGroup(IN PTOKEN_GROUPS Groups,
+                  IN DWORD Attributes)
+{
+    Groups->Groups[Groups->GroupCount].Attributes = Attributes;
+    Groups->GroupCount++;
+}
+
 /*
- * @unimplemented
+ * @implemented
  */
 AUTHZAPI
 BOOL
@@ -45,62 +71,142 @@ AuthzInitializeContextFromSid(IN DWORD Flags,
                               IN PVOID DynamicGroupArgs,
                               OUT PAUTHZ_CLIENT_CONTEXT_HANDLE pAuthzClientContext)
 {
-    BOOL Ret = FALSE;
-
-    if (AuthzResourceManager != NULL && pExpirationTime != NULL && pAuthzClientContext != NULL &&
-        UserSid != NULL && IsValidSid(UserSid) && !(Flags & (AUTHZ_SKIP_TOKEN_GROUPS | AUTHZ_REQUIRE_S4U_LOGON)))
-    {
         PAUTHZ_CLIENT_CONTEXT ClientCtx;
-        //PAUTHZ_RESMAN ResMan = (PAUTHZ_RESMAN)AuthzResourceManager;
+
+        if (AuthzResourceManager == NULL || pAuthzClientContext == NULL ||
+            UserSid == NULL || !IsValidSid(UserSid) ||
+            (Flags & ~(DWORD)AUTHZ_SKIP_TOKEN_GROUPS))
+        {
+            SetLastError(ERROR_INVALID_PARAMETER);
+            return FALSE;
+        }
 
         VALIDATE_RESMAN_HANDLE(AuthzResourceManager);
 
-        ClientCtx = (PAUTHZ_CLIENT_CONTEXT)LocalAlloc(LMEM_FIXED,
-                                                      sizeof(AUTHZ_CLIENT_CONTEXT));
-        if (ClientCtx != NULL)
+        ClientCtx = (PAUTHZ_CLIENT_CONTEXT)LocalAlloc(LMEM_FIXED | LMEM_ZEROINIT,
+            sizeof(AUTHZ_CLIENT_CONTEXT));
+        if (ClientCtx == NULL)
         {
-            DWORD SidLen;
-
-            /* initialize the client context structure */
-#if DBG
-            ClientCtx->Tag = CLIENTCTX_TAG;
-#endif
-
-            /* simply copy the SID */
-            SidLen = GetLengthSid(UserSid);
-            ClientCtx->UserSid = (PSID)LocalAlloc(LMEM_FIXED,
-                                                  SidLen);
-            if (ClientCtx->UserSid == NULL)
-            {
-                LocalFree((HLOCAL)ClientCtx);
-                goto FailNoMemory;
-            }
-            CopySid(SidLen,
-                    ClientCtx->UserSid,
-                    UserSid);
-
-            ClientCtx->AuthzResourceManager = AuthzResourceManager;
-            ClientCtx->Luid = Identifier;
-            ClientCtx->ExpirationTime.QuadPart = (pExpirationTime != NULL ? pExpirationTime->QuadPart : 0);
-            ClientCtx->ServerContext = NULL; /* FIXME */
-            ClientCtx->DynamicGroupArgs = DynamicGroupArgs;
-
-            /* return the client context handle */
-            *pAuthzClientContext = (AUTHZ_CLIENT_CONTEXT_HANDLE)ClientCtx;
-            Ret = TRUE;
-        }
-        else
-        {
-FailNoMemory:
             SetLastError(ERROR_NOT_ENOUGH_MEMORY);
+            return FALSE;
         }
-    }
-    else
-        SetLastError(ERROR_INVALID_PARAMETER);
+        #if DBG
+        ClientCtx->Tag = CLIENTCTX_TAG;
+        #endif
 
-    return Ret;
+        if (!AuthzpCopySid(UserSid, &ClientCtx->UserSid))
+            goto Fail;
+
+        ClientCtx->AuthzResourceManager = AuthzResourceManager;
+        ClientCtx->Luid = Identifier;
+        ClientCtx->ExpirationTime.QuadPart = (pExpirationTime != NULL ? pExpirationTime->QuadPart : 0);
+        ClientCtx->ServerContext = NULL;
+        ClientCtx->DynamicGroupArgs = DynamicGroupArgs;
+        ClientCtx->IntegrityRid = SECURITY_MANDATORY_MEDIUM_RID;
+        ClientCtx->MandatoryPolicy = TOKEN_MANDATORY_POLICY_NO_WRITE_UP;
+
+        /* Expand the groups for the SID unless the caller skips them. Win11 gives a user
+           Everyone, Authenticated Users (not Guest), its primary group and its local aliases,
+           and gives any other SID Everyone only. */
+        if (!(Flags & AUTHZ_SKIP_TOKEN_GROUPS))
+        {
+            WCHAR Name[256];
+            WCHAR Domain[256];
+            DWORD NameLen = ARRAYSIZE(Name);
+            DWORD DomainLen = ARRAYSIZE(Domain);
+            SID_NAME_USE Use;
+            LPLOCALGROUP_USERS_INFO_0 GroupsInfo = NULL;
+            DWORD EntriesRead = 0;
+            DWORD TotalEntries = 0;
+            DWORD GroupIndex, Slots;
+            SIZE_T GroupsSize;
+            BOOL IsUser;
+            UCHAR SubCount = *GetSidSubAuthorityCount(UserSid);
+
+            IsUser = LookupAccountSidW(NULL, UserSid, Name, &NameLen, Domain, &DomainLen, &Use) &&
+                     Use == SidTypeUser;
+            if (IsUser &&
+                NetUserGetLocalGroups(NULL, Name, 0, 0, (LPBYTE *)&GroupsInfo, MAX_PREFERRED_LENGTH,
+                                      &EntriesRead, &TotalEntries) != NERR_Success)
+            {
+                GroupsInfo = NULL;
+                EntriesRead = 0;
+            }
+
+            /* one packed block: Everyone, Authenticated Users and the primary group, then the aliases */
+            Slots = 3 + EntriesRead;
+            GroupsSize = FIELD_OFFSET(TOKEN_GROUPS, Groups[Slots]) + (SIZE_T)Slots * SECURITY_MAX_SID_SIZE;
+            ClientCtx->Groups = LocalAlloc(LMEM_FIXED | LMEM_ZEROINIT, GroupsSize);
+            if (ClientCtx->Groups == NULL)
+            {
+                if (GroupsInfo != NULL)
+                    NetApiBufferFree(GroupsInfo);
+                goto Fail;
+            }
+            ClientCtx->Groups->GroupCount = 0;
+
+            {
+                DWORD SidLen = SECURITY_MAX_SID_SIZE;
+
+                if (CreateWellKnownSid(WinWorldSid, NULL, AuthzpReserveGroup(ClientCtx->Groups, Slots), &SidLen))
+                    AuthzpCommitGroup(ClientCtx->Groups, AUTHZP_GROUP_ATTRIBUTES);
+            }
+
+            if (IsUser && SubCount > 0)
+            {
+                LPUSER_INFO_3 UserInfo = NULL;
+                DWORD PrimaryRid = DOMAIN_GROUP_RID_USERS;
+                PSID Slot;
+
+                if (*GetSidSubAuthority(UserSid, SubCount - 1) != DOMAIN_USER_RID_GUEST)
+                {
+                    DWORD SidLen = SECURITY_MAX_SID_SIZE;
+
+                    if (CreateWellKnownSid(WinAuthenticatedUserSid, NULL, AuthzpReserveGroup(ClientCtx->Groups, Slots), &SidLen))
+                        AuthzpCommitGroup(ClientCtx->Groups, AUTHZP_GROUP_ATTRIBUTES);
+                }
+
+                /* the user's domain SID with the primary group RID, enabled only */
+                if (NetUserGetInfo(NULL, Name, 3, (LPBYTE *)&UserInfo) == NERR_Success && UserInfo != NULL)
+                {
+                    PrimaryRid = UserInfo->usri3_primary_group_id;
+                    NetApiBufferFree(UserInfo);
+                }
+                Slot = AuthzpReserveGroup(ClientCtx->Groups, Slots);
+                if (CopySid(SECURITY_MAX_SID_SIZE, Slot, UserSid))
+                {
+                    *GetSidSubAuthority(Slot, SubCount - 1) = PrimaryRid;
+                    AuthzpCommitGroup(ClientCtx->Groups, SE_GROUP_ENABLED);
+                }
+            }
+
+            for (GroupIndex = 0; GroupIndex < EntriesRead; GroupIndex++)
+            {
+                BYTE SidBuffer[SECURITY_MAX_SID_SIZE];
+                WCHAR RefDomain[256];
+                DWORD SidLen = SECURITY_MAX_SID_SIZE;
+                DWORD RefDomainLen = ARRAYSIZE(RefDomain);
+
+                if (LookupAccountNameW(NULL, GroupsInfo[GroupIndex].lgrui0_name, (PSID)SidBuffer, &SidLen,
+                                       RefDomain, &RefDomainLen, &Use) &&
+                    CopySid(SECURITY_MAX_SID_SIZE, AuthzpReserveGroup(ClientCtx->Groups, Slots), (PSID)SidBuffer))
+                {
+                    AuthzpCommitGroup(ClientCtx->Groups, AUTHZP_GROUP_ATTRIBUTES);
+                }
+                /* An unresolvable group name is skipped. */
+            }
+            if (GroupsInfo != NULL)
+                NetApiBufferFree(GroupsInfo);
+        }
+
+        *pAuthzClientContext = (AUTHZ_CLIENT_CONTEXT_HANDLE)ClientCtx;
+        return TRUE;
+
+Fail:
+        AuthzpFreeClientContextState(ClientCtx);
+        LocalFree((HLOCAL)ClientCtx);
+        return FALSE;
 }
-
 
 /*
  * @unimplemented
@@ -142,16 +248,67 @@ AuthzGetInformationFromContext(IN AUTHZ_CLIENT_CONTEXT_HANDLE hAuthzClientContex
             }
 
             case AuthzContextInfoGroupsSids:
-                SetLastError(ERROR_CALL_NOT_IMPLEMENTED);
-                break;
+            {
+                        DWORD SizeNeeded = (ClientCtx->Groups != NULL
+                                              ? (DWORD)AuthzpTokenGroupsLength(ClientCtx->Groups)
+                                              : 0);
+                        *pSizeRequired = SizeNeeded;
+                        if (BufferSize < SizeNeeded || Buffer == NULL)
+                        {
+                            SetLastError(ERROR_INSUFFICIENT_BUFFER);
+                        }
+                        else
+                        {
+                            if (SizeNeeded != 0)
+                                AuthzpPackTokenGroups(ClientCtx->Groups, (PTOKEN_GROUPS)Buffer);
+                            else
+                                ((PTOKEN_GROUPS)Buffer)->GroupCount = 0;
+                            Ret = TRUE;
+                        }
+                        break;
+                    }
 
             case AuthzContextInfoRestrictedSids:
-                SetLastError(ERROR_CALL_NOT_IMPLEMENTED);
-                break;
+            {
+                        DWORD SizeNeeded = (ClientCtx->RestrictedSids != NULL
+                                              ? (DWORD)AuthzpTokenGroupsLength(ClientCtx->RestrictedSids)
+                                              : 0);
+                        *pSizeRequired = SizeNeeded;
+                        if (BufferSize < SizeNeeded || Buffer == NULL)
+                        {
+                            SetLastError(ERROR_INSUFFICIENT_BUFFER);
+                        }
+                        else
+                        {
+                            if (SizeNeeded != 0)
+                                AuthzpPackTokenGroups(ClientCtx->RestrictedSids, (PTOKEN_GROUPS)Buffer);
+                            else
+                                ((PTOKEN_GROUPS)Buffer)->GroupCount = 0;
+                            Ret = TRUE;
+                        }
+                        break;
+                    }
 
             case AuthzContextInfoPrivileges:
-                SetLastError(ERROR_CALL_NOT_IMPLEMENTED);
-                break;
+            {
+                        DWORD SizeNeeded = (ClientCtx->Privileges != NULL
+                                              ? FIELD_OFFSET(TOKEN_PRIVILEGES, Privileges[ClientCtx->Privileges->PrivilegeCount])
+                                              : 0);
+                        *pSizeRequired = SizeNeeded;
+                        if (BufferSize < SizeNeeded || Buffer == NULL)
+                        {
+                            SetLastError(ERROR_INSUFFICIENT_BUFFER);
+                        }
+                        else
+                        {
+                            if (SizeNeeded != 0)
+                                CopyMemory(Buffer, ClientCtx->Privileges, SizeNeeded);
+                            else
+                                ((PTOKEN_PRIVILEGES)Buffer)->PrivilegeCount = 0;
+                            Ret = TRUE;
+                        }
+                        break;
+                    }
 
             case AuthzContextInfoExpirationTime:
                 *pSizeRequired = sizeof(LARGE_INTEGER);
@@ -220,10 +377,7 @@ AuthzFreeContext(IN AUTHZ_CLIENT_CONTEXT_HANDLE AuthzClientContext)
 
         VALIDATE_CLIENTCTX_HANDLE(AuthzClientContext);
 
-        if (ClientCtx->UserSid != NULL)
-        {
-            LocalFree((HLOCAL)ClientCtx->UserSid);
-        }
+        AuthzpFreeClientContextState(ClientCtx);
 
         LocalFree((HLOCAL)ClientCtx);
         Ret = TRUE;

@@ -1,0 +1,48 @@
+LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US
+
+/* The tiles are laid out at run time; only the frame comes from here */
+IDD_MAIN DIALOGEX 0, 0, 440, 190
+STYLE DS_SHELLFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX
+EXSTYLE WS_EX_APPWINDOW
+CAPTION "Windows Mobility Center"
+FONT 8, "MS Shell Dlg"
+BEGIN
+END
+
+STRINGTABLE
+BEGIN
+    IDS_CPLNAME "Windows Mobility Center"
+    IDS_CPLDESCRIPTION "Adjust brightness, volume, power plan, screen orientation and other mobile PC settings in one place."
+    IDS_HELP "Mobility Center gathers the settings you change most often on a mobile PC. Each tile shows the current state and a control to change it. Tiles for hardware the computer does not have are not shown."
+    IDS_BATTERY_FULL "Fully charged (%u%%)"
+    IDS_BATTERY_CHARGING "%u%% available (charging)"
+    IDS_BATTERY_PLUGGED "%u%% available (plugged in)"
+    IDS_BATTERY_DISCHARGING "%u%% remaining"
+    IDS_PLAN_BALANCED "Balanced"
+    IDS_PLAN_HIGH "High performance"
+    IDS_PLAN_SAVER "Power saver"
+    IDS_BRIGHTNESS_STATUS "Display brightness"
+    IDS_MUTE "&Mute"
+    IDS_LANDSCAPE "Primary landscape"
+    IDS_PORTRAIT "Primary portrait"
+    IDS_LANDSCAPE_FLIPPED "Secondary landscape"
+    IDS_PORTRAIT_FLIPPED "Secondary portrait"
+    IDS_ROTATE "&Rotate screen"
+    IDS_NO_EXTERNAL "No display connected"
+    IDS_EXTERNAL "Display connected"
+    IDS_CONNECT "&Connect display"
+    IDS_NO_SYNC "No sync partnerships"
+    IDS_SYNC_SETTINGS "Sync settings"
+    IDS_NO_SYNC_CENTER "Sync Center is not available on this computer yet."
+    IDS_NOT_PRESENTING "Not presenting"
+    IDS_PRESENTING "Presenting"
+    IDS_TURN_ON "&Turn on"
+    IDS_TURN_OFF "Turn &off"
+    IDS_CAP_BRIGHTNESS "Brightness"
+    IDS_CAP_VOLUME "Volume"
+    IDS_CAP_BATTERY "Battery Status"
+    IDS_CAP_ORIENTATION "Screen Orientation"
+    IDS_CAP_EXTERNAL "External Display"
+    IDS_CAP_SYNC "Sync Center"
+    IDS_CAP_PRESENTATION "Presentation Settings"
+END

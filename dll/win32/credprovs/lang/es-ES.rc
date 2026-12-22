@@ -1,0 +1,27 @@
+/*
+ * PROJECT:     Orosi Credential Providers
+ * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
+ * PURPOSE:     Spanish (Spain) resource file
+ * COPYRIGHT:   Copyright 2026 Leeway Open Software
+ */
+
+LANGUAGE LANG_SPANISH, SUBLANG_NEUTRAL
+
+STRINGTABLE
+BEGIN
+    IDS_FRIENDLY_OTHER_USER     "Otro usuario"
+    IDS_FRIENDLY_NAME           "Nombre descriptivo"
+    IDS_USERNAME                "Nombre de usuario"
+    IDS_PASSWORD                "Contraseña"
+    IDS_NEW_PASSWORD            "Nueva contraseña"
+    IDS_CONFIRM_PASSWORD        "Confirmar contraseña"
+    IDS_SUBMIT                  "Enviar"
+    IDS_PROVIDER_LABEL          "Contraseña"
+    IDS_BAD_USER_OR_PASSWORD    "El nombre de usuario o la contraseña no son correctos. Inténtelo de nuevo."
+    IDS_BAD_PASSWORD            "La contraseña no es correcta. Inténtelo de nuevo."
+    IDS_PASSWORD_EXPIRED        "Su contraseña ha expirado y debe cambiarla."
+    IDS_PASSWORD_MISMATCH       "Las contraseñas que escribió no coinciden."
+    IDS_PASSWORD_CHANGED        "Se cambió la contraseña."
+    IDS_PASSWORD_RESTRICTION    "La nueva contraseña no cumple los requisitos de longitud, complejidad o historial. Pruebe con otra."
+    IDS_PASSWORD_CHANGE_FAILED  "No se pudo cambiar la contraseña. Inténtelo de nuevo."
+END

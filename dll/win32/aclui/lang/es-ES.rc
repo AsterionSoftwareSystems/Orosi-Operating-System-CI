@@ -43,6 +43,10 @@ BEGIN
     IDS_CHANGE_PERMISSIONS "Para cambiar los permisos, haga clic en Editar."
     IDS_EDIT_BUTTON "&Editar..."
     IDS_EDIT_TITLE "Permisos de %1"
+    IDS_DACL_EMPTY "No hay ningún grupo ni usuario con permiso de acceso a este objeto. No obstante, el propietario del objeto puede asignar permisos."
+    IDS_DACL_NULL "No se asignó ningún permiso a este objeto.\n\nAdvertencia: esto es un posible riesgo para la seguridad, ya que cualquiera con acceso a este objeto podría tomar posesión de él. Es aconsejable que el propietario del objeto asigne permisos lo antes posible."
+    IDS_ACL_NOT_CANONICAL "Los permisos en %1 no están ordenados correctamente, lo cual puede ocasionar que algunos valores no sean efectivos."
+    IDS_DENY_EVERYONE "Denegó al grupo Todos el acceso a %1. Nadie podrá acceder a %1 y solo el propietario podrá cambiar los permisos.\n\n¿Desea continuar?"
 END
 
 IDD_ADVANCED DIALOGEX 0, 0, 420, 304
@@ -76,11 +80,53 @@ BEGIN
     AUTOCHECKBOX "Ree&mplazar todas las entradas de permisos de objetos secundarios por entradas de permisos heredables de este objeto", IDC_ADV_RESETTREE, 6, 184, 388, 10
 END
 
+IDD_ADV_AUDITING DIALOGEX 0, 0, 400, 200
+STYLE DS_SHELLFONT | DS_CONTROL | WS_CHILD
+FONT 8, "MS Shell Dlg", 0, 0, 0x0
+BEGIN
+    LTEXT "Para obtener información adicional, haga doble clic en una entrada de auditoría. Para modificar una entrada de auditoría, selecciónela y haga clic en Editar (si está disponible).", IDC_ADV_INFO, 6, 6, 388, 16
+    LTEXT "Entradas de auditoría:", IDC_ADV_ENTRIESLABEL, 6, 26, 200, 8
+    CONTROL "", IDC_ADV_LIST, "SysListView32", LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | WS_BORDER | WS_TABSTOP, 6, 36, 388, 104
+    PUSHBUTTON "&Agregar", IDC_ADV_ADD, 6, 144, 56, 14
+    PUSHBUTTON "&Quitar", IDC_ADV_REMOVE, 66, 144, 56, 14
+    PUSHBUTTON "&Ver", IDC_ADV_EDIT, 126, 144, 56, 14
+    PUSHBUTTON "Deshabilitar &herencia", IDC_ADV_INHERITANCE, 6, 164, 96, 14
+    AUTOCHECKBOX "Reem&plazar todas las entradas de auditoría de los objetos secundarios por entradas de auditoría heredables de este objeto", IDC_ADV_RESETTREE, 6, 184, 388, 10
+END
+
 IDD_ADV_STUB DIALOGEX 0, 0, 400, 200
 STYLE DS_SHELLFONT | DS_CONTROL | WS_CHILD
 FONT 8, "MS Shell Dlg", 0, 0, 0x0
 BEGIN
     LTEXT "", IDC_ADV_STUBTEXT, 6, 6, 388, 40
+END
+
+IDD_ADV_EFFECTIVE DIALOGEX 0, 0, 400, 200
+STYLE DS_SHELLFONT | DS_CONTROL | WS_CHILD
+FONT 8, "MS Shell Dlg", 0, 0, 0x0
+BEGIN
+    CONTROL "", IDC_EFF_REMOTE, "Static", SS_OWNERDRAW | NOT WS_VISIBLE, 6, 6, 388, 24
+    LTEXT "", IDC_EFF_INTRO, 6, 6, 388, 42
+    LTEXT "Usuario o grupo:", IDC_EFF_LABEL, 6, 52, 50, 8
+    LTEXT "", IDC_EFF_NAME, 60, 52, 0, 8, SS_NOPREFIX
+    CONTROL "<a>Seleccionar un &usuario</a>", IDC_EFF_SELECT, "SysLink", WS_TABSTOP, 60, 52, 200, 8
+    CONTROL "", IDC_EFF_LINE, "Static", SS_ETCHEDHORZ, 6, 66, 388, 1
+    PUSHBUTTON "Ver acceso &efectivo", IDC_EFF_VIEW, 6, 74, 96, 14, WS_DISABLED
+    CONTROL "", IDC_EFF_LIST, "SysListView32", LVS_REPORT | LVS_SINGLESEL | LVS_NOSORTHEADER | LVS_SHAREIMAGELISTS | WS_BORDER | WS_TABSTOP, 6, 94, 388, 102
+END
+
+IDD_ADV_SHARE DIALOGEX 0, 0, 400, 200
+STYLE DS_SHELLFONT | DS_CONTROL | WS_CHILD
+FONT 8, "MS Shell Dlg", 0, 0, 0x0
+BEGIN
+    LTEXT "Para modificar los permisos del recurso compartido, use el Asistente para compartir desde la ubicación de red de este recurso compartido.", IDC_SHR_INFO, 6, 6, 388, 16
+    LTEXT "Ubicación de red de este recurso compartido: ", IDC_SHR_LOCLABEL, 6, 26, 150, 8
+    LTEXT "", IDC_SHR_LOCATION, 156, 26, 238, 8, SS_NOPREFIX
+    LTEXT "Entradas de permiso:", IDC_SHR_ENTRIESLABEL, 6, 40, 200, 8
+    CONTROL "", IDC_SHR_LIST, "SysListView32", LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | LVS_SHAREIMAGELISTS | WS_BORDER | WS_TABSTOP, 6, 50, 388, 130
+    PUSHBUTTON "&Agregar", IDC_SHR_ADD, 6, 184, 56, 14, WS_DISABLED
+    PUSHBUTTON "&Quitar", IDC_SHR_REMOVE, 66, 184, 56, 14, WS_DISABLED
+    PUSHBUTTON "&Ver", IDC_SHR_VIEW, 126, 184, 56, 14, WS_DISABLED
 END
 
 IDD_ADV_ENTRY DIALOGEX 0, 0, 330, 250
@@ -116,6 +162,18 @@ BEGIN
     PUSHBUTTON "Cancelar", IDCANCEL, 210, 114, 50, 14
 END
 
+IDD_ADV_AUDIT_BLOCK DIALOGEX 0, 0, 270, 132
+STYLE DS_SHELLFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Bloquear herencia"
+FONT 8, "MS Shell Dlg", 0, 0, 0x0
+BEGIN
+    ICON "", IDC_BLOCK_ICON, 10, 8, 20, 20
+    LTEXT "¿Qué desea hacer con las entradas de auditoría heredadas actuales?\n\nEstá a punto de bloquear la herencia en este objeto, lo que significa que las entradas de auditoría heredables ya no se propagarán a este objeto.", -1, 36, 8, 224, 44
+    PUSHBUTTON "&Convertir y agregar las entradas de auditoría heredadas como entradas de auditoría explícitas en este objeto.", IDC_BLOCK_CONVERT, 10, 56, 250, 24, BS_LEFT | BS_MULTILINE
+    PUSHBUTTON "&Quitar todas las entradas de auditoría heredadas de este objeto.", IDC_BLOCK_REMOVE, 10, 84, 250, 24, BS_LEFT | BS_MULTILINE
+    PUSHBUTTON "Cancelar", IDCANCEL, 210, 114, 50, 14
+END
+
 STRINGTABLE
 BEGIN
     IDS_ADV_CAPTION "Configuración de seguridad avanzada para %1"
@@ -134,7 +192,7 @@ BEGIN
     IDS_ADV_ENABLE_INHERIT "Habilitar &herencia"
     IDS_ADV_EDIT "&Editar"
     IDS_ADV_VIEW "&Ver"
-    IDS_ADV_AUDIT_STUB "Esta versión del editor no muestra las entradas de auditoría."
+    IDS_ADV_AUDIT_STUB "Debe ser administrador o tener los privilegios adecuados para ver las propiedades de auditoría de este objeto."
     IDS_ADV_EFFECTIVE_STUB "Esta versión del editor no muestra el acceso efectivo."
     IDS_ADV_ENTRY_CAPTION "Entrada de permiso para %1"
     IDS_ADV_SHOW_ADVANCED "<a>Mostrar permisos avanzados</a>"
@@ -145,8 +203,30 @@ BEGIN
     IDS_ADV_OWNER_FAILED "No se pudo cambiar el propietario.\n\n%1"
     IDS_ADV_CLOSE "Cerrar"
     IDS_ADV_RESET_CONFIRM "Esto reemplazará los permisos definidos explícitamente en todos los descendientes de este objeto por permisos heredables de %1.\n\n¿Desea continuar?"
+    IDS_ADV_AUDIT_SUCCESS "Correcto"
+    IDS_ADV_AUDIT_FAIL "Error"
+    IDS_ADV_AUDIT_ALL "Todo"
+    IDS_ADV_AUDIT_ENTRY_CAPTION "Entrada de auditoría para %1"
+    IDS_ADV_AUDIT_NOPROPAGATE "Aplicar es&tas configuraciones de auditoría solo a objetos o contenedores dentro de este contenedor"
+    IDS_ADV_AUDIT_RESET_CONFIRM "Esto reemplazará las entradas de auditoría definidas explícitamente en todos los descendientes de este objeto por entradas de auditoría heredables de %1.\n\n¿Desea continuar?"
+    IDS_READ_DENIED "Debe tener permisos de lectura para ver las propiedades de este objeto."
+    IDS_READ_DENIED_PAGE "Debe tener permisos de lectura para ver las propiedades de este objeto.\n\nHaga clic en Opciones avanzadas para continuar."
+    IDS_ADV_OWNER_UNREADABLE "No se puede mostrar el propietario actual."
+    IDS_ADV_TAKEOWN_REOPEN "Si acaba de tomar posesión de este objeto, deberá cerrar y volver a abrir las propiedades del objeto para poder ver o cambiar los permisos.\n\n%1"
     IDS_ADV_SECURITY_TITLE "Seguridad"
     IDS_ADV_RELOAD_FAILED "Los cambios se guardaron, pero no se pudieron volver a leer los permisos, así que se muestran como antes y ya no se pueden cambiar aquí. Cierre esta ventana y vuelva a abrirla.\n\n%1"
+    IDS_EFF_COL_ACCESS "Acceso efectivo"
+    IDS_EFF_COL_PERM "Permiso"
+    IDS_EFF_COL_LIMITED "Acceso limitado por"
+    IDS_EFF_LIMITED_OBJECT "Permisos de objeto"
+    IDS_EFF_LIMITED_SHARE "Recurso compartido"
+    IDS_SHR_FULL "Control total"
+    IDS_SHR_CHANGE "Cambiar"
+    IDS_SHR_READ "Leer"
+    IDS_EFF_FAILED "No se pudo calcular el acceso efectivo.\n\n%1"
+    IDS_EFF_INTRO "Acceso efectivo permite ver los permisos efectivos para un usuario, un grupo o una cuenta de dispositivo. Si la cuenta es miembro de un dominio, también puede evaluar el impacto en la cuenta de las posibles adiciones realizadas al token de seguridad. Al evaluar el efecto que tiene agregar un grupo, deberá agregarse por separado cualquier grupo del que sea miembro el grupo previsto."
+    IDS_EFF_REMOTE "Los derechos de acceso efectivos mostrados se basan en la pertenencia a grupos en este equipo. Para obtener resultados más precisos, calcule los derechos de acceso efectivos en el servidor de destino."
+    IDS_ACL_TOO_LARGE "Los cambios realizados crearon una lista de control de acceso que supera el tamaño máximo. Debe quitar aproximadamente %1 entradas de control de acceso para que se puedan guardar los cambios."
     IDS_ADV_APPLIES_0 "Solo esta carpeta"
     1091 "Esta carpeta, subcarpetas y archivos"
     1092 "Esta carpeta y subcarpetas"

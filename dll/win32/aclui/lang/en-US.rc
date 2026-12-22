@@ -41,6 +41,10 @@ BEGIN
     IDS_CHANGE_PERMISSIONS "To change permissions, click Edit."
     IDS_EDIT_BUTTON "&Edit..."
     IDS_EDIT_TITLE "Permissions for %1"
+    IDS_DACL_EMPTY "No groups or users have permission to access this object. However, the owner of this object can assign permissions."
+    IDS_DACL_NULL "No permissions have been assigned for this object.\n\nWarning: this is a potential security risk because anyone who can access this object can take ownership of it. The object's owner should assign permissions as soon as possible."
+    IDS_ACL_NOT_CANONICAL "The permissions on %1 are incorrectly ordered, which may cause some entries to be ineffective."
+    IDS_DENY_EVERYONE "You have denied the Everyone group access to %1. No one will be able to access %1 and only the owner will be able to change permissions.\n\nDo you want to continue?"
 END
 
 IDD_ADVANCED DIALOGEX 0, 0, 420, 304
@@ -74,11 +78,53 @@ BEGIN
     AUTOCHECKBOX "Re&place all child object permission entries with inheritable permission entries from this object", IDC_ADV_RESETTREE, 6, 184, 388, 10
 END
 
+IDD_ADV_AUDITING DIALOGEX 0, 0, 400, 200
+STYLE DS_SHELLFONT | DS_CONTROL | WS_CHILD
+FONT 8, "MS Shell Dlg", 0, 0, 0x0
+BEGIN
+    LTEXT "For additional information, double-click an audit entry. To modify an audit entry, select the entry and click Edit (if available).", IDC_ADV_INFO, 6, 6, 388, 16
+    LTEXT "Auditing entries:", IDC_ADV_ENTRIESLABEL, 6, 26, 200, 8
+    CONTROL "", IDC_ADV_LIST, "SysListView32", LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | WS_BORDER | WS_TABSTOP, 6, 36, 388, 104
+    PUSHBUTTON "A&dd", IDC_ADV_ADD, 6, 144, 56, 14
+    PUSHBUTTON "&Remove", IDC_ADV_REMOVE, 66, 144, 56, 14
+    PUSHBUTTON "&View", IDC_ADV_EDIT, 126, 144, 56, 14
+    PUSHBUTTON "Disable &inheritance", IDC_ADV_INHERITANCE, 6, 164, 96, 14
+    AUTOCHECKBOX "Re&place all child object auditing entries with inheritable auditing entries from this object", IDC_ADV_RESETTREE, 6, 184, 388, 10
+END
+
 IDD_ADV_STUB DIALOGEX 0, 0, 400, 200
 STYLE DS_SHELLFONT | DS_CONTROL | WS_CHILD
 FONT 8, "MS Shell Dlg", 0, 0, 0x0
 BEGIN
     LTEXT "", IDC_ADV_STUBTEXT, 6, 6, 388, 40
+END
+
+IDD_ADV_EFFECTIVE DIALOGEX 0, 0, 400, 200
+STYLE DS_SHELLFONT | DS_CONTROL | WS_CHILD
+FONT 8, "MS Shell Dlg", 0, 0, 0x0
+BEGIN
+    CONTROL "", IDC_EFF_REMOTE, "Static", SS_OWNERDRAW | NOT WS_VISIBLE, 6, 6, 388, 24
+    LTEXT "", IDC_EFF_INTRO, 6, 6, 388, 42
+    LTEXT "User/ Group:", IDC_EFF_LABEL, 6, 52, 50, 8
+    LTEXT "", IDC_EFF_NAME, 60, 52, 0, 8, SS_NOPREFIX
+    CONTROL "<a>Select a &user</a>", IDC_EFF_SELECT, "SysLink", WS_TABSTOP, 60, 52, 200, 8
+    CONTROL "", IDC_EFF_LINE, "Static", SS_ETCHEDHORZ, 6, 66, 388, 1
+    PUSHBUTTON "View &effective access", IDC_EFF_VIEW, 6, 74, 96, 14, WS_DISABLED
+    CONTROL "", IDC_EFF_LIST, "SysListView32", LVS_REPORT | LVS_SINGLESEL | LVS_NOSORTHEADER | LVS_SHAREIMAGELISTS | WS_BORDER | WS_TABSTOP, 6, 94, 388, 102
+END
+
+IDD_ADV_SHARE DIALOGEX 0, 0, 400, 200
+STYLE DS_SHELLFONT | DS_CONTROL | WS_CHILD
+FONT 8, "MS Shell Dlg", 0, 0, 0x0
+BEGIN
+    LTEXT "To modify share permissions, use the Share Wizard from the network location for this share.", IDC_SHR_INFO, 6, 6, 388, 8
+    LTEXT "Network location for this share: ", IDC_SHR_LOCLABEL, 6, 20, 110, 8
+    LTEXT "", IDC_SHR_LOCATION, 116, 20, 278, 8, SS_NOPREFIX
+    LTEXT "Permission entries:", IDC_SHR_ENTRIESLABEL, 6, 34, 200, 8
+    CONTROL "", IDC_SHR_LIST, "SysListView32", LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | LVS_SHAREIMAGELISTS | WS_BORDER | WS_TABSTOP, 6, 44, 388, 136
+    PUSHBUTTON "A&dd", IDC_SHR_ADD, 6, 184, 56, 14, WS_DISABLED
+    PUSHBUTTON "&Remove", IDC_SHR_REMOVE, 66, 184, 56, 14, WS_DISABLED
+    PUSHBUTTON "&View", IDC_SHR_VIEW, 126, 184, 56, 14, WS_DISABLED
 END
 
 IDD_ADV_ENTRY DIALOGEX 0, 0, 330, 250
@@ -114,6 +160,18 @@ BEGIN
     PUSHBUTTON "Cancel", IDCANCEL, 210, 114, 50, 14
 END
 
+IDD_ADV_AUDIT_BLOCK DIALOGEX 0, 0, 270, 132
+STYLE DS_SHELLFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Block Inheritance"
+FONT 8, "MS Shell Dlg", 0, 0, 0x0
+BEGIN
+    ICON "", IDC_BLOCK_ICON, 10, 8, 20, 20
+    LTEXT "What would you like to do with the current inherited auditing entries?\n\nYou are about to block inheritance to this object, which means that inheritable auditing entries will no longer propagate to this object.", -1, 36, 8, 224, 44
+    PUSHBUTTON "&Convert and add inherited auditing entries as explicit auditing entries on this object.", IDC_BLOCK_CONVERT, 10, 56, 250, 24, BS_LEFT | BS_MULTILINE
+    PUSHBUTTON "&Remove all inherited auditing entries from this object.", IDC_BLOCK_REMOVE, 10, 84, 250, 24, BS_LEFT | BS_MULTILINE
+    PUSHBUTTON "Cancel", IDCANCEL, 210, 114, 50, 14
+END
+
 STRINGTABLE
 BEGIN
     IDS_ADV_CAPTION "Advanced Security Settings for %1"
@@ -132,7 +190,7 @@ BEGIN
     IDS_ADV_ENABLE_INHERIT "Enable &inheritance"
     IDS_ADV_EDIT "&Edit"
     IDS_ADV_VIEW "&View"
-    IDS_ADV_AUDIT_STUB "Auditing entries are not shown by this version of the editor."
+    IDS_ADV_AUDIT_STUB "You must be an administrator or have been given the appropriate privileges to view the auditing properties of this object."
     IDS_ADV_EFFECTIVE_STUB "Effective access is not shown by this version of the editor."
     IDS_ADV_ENTRY_CAPTION "Permission Entry for %1"
     IDS_ADV_SHOW_ADVANCED "<a>Show advanced permissions</a>"
@@ -143,8 +201,30 @@ BEGIN
     IDS_ADV_OWNER_FAILED "The owner could not be changed.\n\n%1"
     IDS_ADV_CLOSE "Close"
     IDS_ADV_RESET_CONFIRM "This will replace explicitly defined permissions on all descendants of this object with inheritable permissions from %1.\n\nDo you wish to continue?"
+    IDS_ADV_AUDIT_SUCCESS "Success"
+    IDS_ADV_AUDIT_FAIL "Fail"
+    IDS_ADV_AUDIT_ALL "All"
+    IDS_ADV_AUDIT_ENTRY_CAPTION "Auditing Entry for %1"
+    IDS_ADV_AUDIT_NOPROPAGATE "Only apply &these auditing settings to objects and/or containers within this container"
+    IDS_ADV_AUDIT_RESET_CONFIRM "This will replace explicitly defined auditing entries on all descendants of this object with inheritable auditing entries from %1.\n\nDo you wish to continue?"
+    IDS_READ_DENIED "You must have Read permissions to view the properties of this object."
+    IDS_READ_DENIED_PAGE "You must have Read permissions to view the properties of this object.\n\nClick Advanced to continue."
+    IDS_ADV_OWNER_UNREADABLE "Unable to display current owner."
+    IDS_ADV_TAKEOWN_REOPEN "If you have just taken ownership of this object, you will need to close and reopen this object's properties before you can view or change permissions.\n\n%1"
     IDS_ADV_SECURITY_TITLE "Security"
     IDS_ADV_RELOAD_FAILED "The changes were saved, but the permissions could not be read again, so they are shown as before and can no longer be changed here. Close this window and open it again.\n\n%1"
+    IDS_EFF_COL_ACCESS "Effective access"
+    IDS_EFF_COL_PERM "Permission"
+    IDS_EFF_COL_LIMITED "Access limited by"
+    IDS_EFF_LIMITED_OBJECT "Object Permissions"
+    IDS_EFF_LIMITED_SHARE "Share"
+    IDS_SHR_FULL "Full Control"
+    IDS_SHR_CHANGE "Change"
+    IDS_SHR_READ "Read"
+    IDS_EFF_FAILED "The effective access could not be computed.\n\n%1"
+    IDS_EFF_INTRO "Effective Access allows you to view the effective permissions for a user, group, or device account. If the account is a member of a domain, you can also evaluate the impact of potential additions to the security token for the account. When you evaluate the impact of adding a group, any group that the intended group is a member of must be added separately."
+    IDS_EFF_REMOTE "The effective access rights shown are based on group membership on this computer. For more accurate results, calculate effective access rights on the target server."
+    IDS_ACL_TOO_LARGE "The changes you made created an access control list that is larger than the maximum size. Remove about %1 access control entries so the changes can be saved."
     IDS_ADV_APPLIES_0 "This folder only"
     1091 "This folder, subfolders and files"
     1092 "This folder and subfolders"

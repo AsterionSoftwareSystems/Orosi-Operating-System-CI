@@ -14,6 +14,8 @@ NTSTATUS IGMPLeaveGroup(PVOID Owner, ULONG InterfaceIndex, IPv4_RAW_ADDRESS Grou
 VOID IGMPLeaveAllGroups(PVOID Owner);
 BOOLEAN IGMPIsMember(PVOID Owner, ULONG InterfaceIndex, IPv4_RAW_ADDRESS Group);
 BOOLEAN IGMPIsJoined(ULONG InterfaceIndex, IPv4_RAW_ADDRESS Group);
+struct _IP_GROUP_TABLE;
+NTSTATUS IGMPQueryGroups(struct _IP_GROUP_TABLE *Table, ULONG Length, PULONG Information);
 VOID IGMPTimeout(VOID);
 NTSTATUS LibIP6ChangeMembership(PVOID Owner, ULONG Index, const UCHAR *Group, BOOLEAN Join);
 VOID LibIP6LeaveAllGroups(PVOID Owner);

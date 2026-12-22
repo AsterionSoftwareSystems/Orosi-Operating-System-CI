@@ -1453,6 +1453,16 @@ co_IntPeekMessage( PMSG Msg,
            pti->pcti->fsChangeBits &= ~QS_INPUT;
         }
 
+        /* Paint and sent messages this peek looks at are no longer "new" either (a stale paint
+           count must not keep MsgWait returning at once); sent only once the list is drained. */
+        {
+            UINT Seen = ProcessMask & GetWakeMask(MsgFilterMin, MsgFilterMax) & (QS_PAINT | QS_SENDMESSAGE);
+            BOOLEAN bDom = UserDomainLockExclusive(DLT_QUEUE);
+            if (!IsListEmpty(&pti->SentMessagesListHead)) Seen &= ~QS_SENDMESSAGE;
+            pti->pcti->fsChangeBits &= ~Seen;
+            UserDomainUnlockExclusive(DLT_QUEUE, bDom);
+        }
+
         /* Now check for System Event messages. */
         {
            LONG_PTR eExtraInfo;

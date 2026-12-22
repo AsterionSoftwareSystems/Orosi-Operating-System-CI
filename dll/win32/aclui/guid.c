@@ -29,7 +29,6 @@
 #include <winbase.h>
 #include <objbase.h>
 #include <initguid.h>
-#include <aclui.h>
 #include <objsel.h>
 
 /* NO CODE HERE, THIS IS JUST REQUIRED FOR THE GUID DEFINITIONS */

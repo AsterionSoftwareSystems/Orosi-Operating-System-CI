@@ -55,6 +55,11 @@ BOOL QueryFailure(LPCTSTR ServiceName);
 BOOL SetFailure(LPCTSTR *ServiceArgs, INT ArgCount);
 BOOL QueryFailureFlag(LPCTSTR ServiceName);
 BOOL SetFailureFlag(LPCTSTR *ServiceArgs, INT ArgCount);
+VOID PrintApiFailure(LPCTSTR ApiName);
+BOOL QuerySidType(LPCTSTR ServiceName);
+BOOL SetSidType(LPCTSTR *ServiceArgs, INT ArgCount);
+BOOL QueryPrivs(LPCTSTR ServiceName);
+BOOL SetPrivs(LPCTSTR *ServiceArgs, INT ArgCount);
 BOOL QueryTriggerInfo(LPCTSTR ServiceName);
 BOOL SetTriggerInfo(LPCTSTR *ServiceArgs, INT ArgCount);
 BOOL GetDisplayName(LPCTSTR ServiceName);
@@ -64,6 +69,7 @@ BOOL EnumDepend(LPCTSTR ServiceName);
 /* print and error functions */
 VOID PrintService(LPCTSTR ServiceName, LPCTSTR DisplayName, LPSERVICE_STATUS_PROCESS pStatus, BOOL bExtended);
 VOID PrintServiceStatus(LPSERVICE_STATUS pStatus);
+extern DWORD g_ScLastError;
 VOID ReportLastError(VOID);
 
 /* misc.c */
@@ -86,6 +92,14 @@ ParseFailureArguments(
     OUT LPCTSTR *ppServiceName,
     OUT LPSERVICE_FAILURE_ACTIONS pFailureActions);
 
+[[nodiscard]] LPTSTR
+MakeDependencyList(
+    LPCTSTR Dependencies);
+
+[[nodiscard]] DWORD
+ParseNumber(
+    LPCTSTR Text);
+
 /* usage functions */
 VOID MainUsage(VOID);
 VOID StartUsage(VOID);
@@ -106,6 +120,10 @@ VOID SetDescriptionUsage(VOID);
 VOID SetConfigUsage(VOID);
 VOID SetFailureUsage(VOID);
 VOID SetFailureFlagUsage(VOID);
+VOID QuerySidTypeUsage(VOID);
+VOID SetSidTypeUsage(VOID);
+VOID QueryPrivsUsage(VOID);
+VOID SetPrivsUsage(VOID);
 VOID QueryTriggerInfoUsage(VOID);
 VOID SetTriggerInfoUsage(VOID);
 VOID GetDisplayNameUsage(VOID);

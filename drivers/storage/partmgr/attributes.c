@@ -136,6 +136,7 @@ PartMgrSetDiskAttributes(
     PIO_STACK_LOCATION IoStack = IoGetCurrentIrpStackLocation(Irp);
     PSET_DISK_ATTRIBUTES Input = Irp->AssociatedIrp.SystemBuffer;
     ULONG Mask, Attributes, Persisted;
+    BOOLEAN WasOffline = FALSE, WantOffline = FALSE;
     KIRQL OldIrql;
     NTSTATUS Status;
 
@@ -158,11 +159,31 @@ PartMgrSetDiskAttributes(
     Mask = (ULONG)Input->AttributesMask;
     Attributes = ((ULONG)PartMgrGetDiskAttributes(FdoExtension) & ~Mask) |
                  ((ULONG)Input->Attributes & Mask);
-    /* TODO: Enable OFFLINE after the volume mount-exclusion prerequisite. */
-    if (Attributes & DISK_ATTRIBUTE_OFFLINE)
+    WasOffline = (PartMgrGetDiskAttributes(FdoExtension) & DISK_ATTRIBUTE_OFFLINE) != 0;
+    WantOffline = (Attributes & DISK_ATTRIBUTE_OFFLINE) != 0;
+    if (WantOffline && !WasOffline)
     {
-        Status = STATUS_NOT_SUPPORTED;
-        goto Done;
+        /* Windows refuses to offline the disk with the boot, system, paging, hibernation or dump volume */
+        BOOLEAN SystemDisk;
+
+        PartMgrAcquireLayoutLock(FdoExtension);
+        SystemDisk = PartMgrIsSystemDisk(FdoExtension);
+        PartMgrReleaseLayoutLock(FdoExtension);
+        if (SystemDisk)
+        {
+            Status = STATUS_INVALID_DEVICE_REQUEST;
+            goto Done;
+        }
+    }
+    if (WasOffline && !WantOffline)
+    {
+        /* Coming online: a disk whose identity still clashes with an online disk gets a new one first */
+        PartMgrAcquireLayoutLock(FdoExtension);
+        Status = PartMgrDiskIdentityCollides(FdoExtension) ? PartMgrAssignNewDiskIdentity(FdoExtension)
+                                                           : STATUS_SUCCESS;
+        PartMgrReleaseLayoutLock(FdoExtension);
+        if (!NT_SUCCESS(Status))
+            goto Done;
     }
     if (Input->Persist && Mask)
     {
@@ -177,20 +198,22 @@ PartMgrSetDiskAttributes(
         if (!NT_SUCCESS(Status))
             goto Done;
         Persisted = (Persisted & ~Mask) | ((ULONG)Input->Attributes & Mask);
-        if (Persisted & DISK_ATTRIBUTE_OFFLINE)
-        {
-            Status = STATUS_NOT_SUPPORTED;
-            goto Done;
-        }
         Status = PartMgrWriteDiskAttributes(FdoExtension, Persisted);
         if (!NT_SUCCESS(Status))
             goto Done;
     }
     KeAcquireSpinLock(&FdoExtension->AttributesLock, &OldIrql);
     FdoExtension->DiskAttributes = Attributes;
+    if (!WantOffline)
+        FdoExtension->OfflineReason = PARTMGR_OFFLINE_NONE;
+    else if (!WasOffline)
+        FdoExtension->OfflineReason = PARTMGR_OFFLINE_POLICY;
     KeReleaseSpinLock(&FdoExtension->AttributesLock, OldIrql);
     Status = STATUS_SUCCESS;
 Done:
     KeSetEvent(&FdoExtension->AttributesEvent, IO_NO_INCREMENT, FALSE);
+    /* The partitions of an offline disk are not exposed, so a transition re-enumerates the disk */
+    if (NT_SUCCESS(Status) && (WasOffline != WantOffline))
+        IoInvalidateDeviceRelations(FdoExtension->PhysicalDiskDO, BusRelations);
     return Status;
 }

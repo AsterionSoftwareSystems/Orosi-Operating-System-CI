@@ -371,6 +371,8 @@
 #define IDS_COMBINE_BUTTONS_DESC       456
 #define IDS_SHOW_DESKTOP_CORNER        457
 #define IDS_SHOW_DESKTOP_CORNER_DESC   458
+#define IDS_TASKBAR_ALIGN              1133
+#define IDS_TASKBAR_ALIGN_DESC         1134
 #define IDS_SYSTEM_TRAY                459
 #define IDS_SHOW_SECONDS               460
 #define IDS_HIDE_INACTIVE_ICONS        461
@@ -825,6 +827,8 @@
 #define IDS_MORE_THEMES_DESC           1039
 #define IDS_BROWSE_THEMES              1040
 #define IDS_CUSTOM_THEME               1041
+#define IDS_SAVE_THEME_TITLE           1042
+#define IDS_THEME_NAME                 1043
 #define IDS_PAGE_UAC                   1001
 #define IDS_UAC_STATE                  1002
 #define IDS_UAC_ON                     1003

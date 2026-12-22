@@ -2677,6 +2677,39 @@ done:
 }
 
 
+static VOID
+ScmLogServiceInstalled(LPCWSTR lpServiceName,
+                       LPCWSTR lpImagePath,
+                       DWORD dwServiceType,
+                       DWORD dwStartType,
+                       LPCWSTR lpAccount)
+{
+    LPCWSTR lpLogStrings[5];
+    LPCWSTR lpType = L"user mode service";
+    LPCWSTR lpStart = L"demand start";
+
+    if (dwServiceType & SERVICE_KERNEL_DRIVER)
+        lpType = L"kernel mode driver";
+    else if (dwServiceType & SERVICE_FILE_SYSTEM_DRIVER)
+        lpType = L"file system driver";
+
+    switch (dwStartType)
+    {
+        case SERVICE_BOOT_START: lpStart = L"boot start"; break;
+        case SERVICE_SYSTEM_START: lpStart = L"system start"; break;
+        case SERVICE_AUTO_START: lpStart = L"auto start"; break;
+        case SERVICE_DISABLED: lpStart = L"disabled"; break;
+    }
+
+    lpLogStrings[0] = lpServiceName;
+    lpLogStrings[1] = lpImagePath;
+    lpLogStrings[2] = lpType;
+    lpLogStrings[3] = lpStart;
+    lpLogStrings[4] = (lpAccount && *lpAccount) ? lpAccount : L"LocalSystem";
+    ScmLogEvent(EVENT_SERVICE_INSTALLED, EVENTLOG_INFORMATION_TYPE, ARRAYSIZE(lpLogStrings), lpLogStrings);
+}
+
+
 /* Function 12 */
 DWORD
 WINAPI
@@ -3096,6 +3129,7 @@ done:
         DPRINT("hService %p\n", hServiceHandle);
         ScmLinkServiceHandle(hServiceHandle);
         *lpServiceHandle = (SC_RPC_HANDLE)hServiceHandle;
+        ScmLogServiceInstalled(lpServiceName, lpBinaryPathName, dwServiceType, dwStartType, lpServiceStartName);
 
         if (lpdwTagId != NULL)
             *lpdwTagId = lpService->dwTag;
@@ -5463,6 +5497,9 @@ ScmSetFailureActionsFlag(HKEY hServiceKey, const SERVICE_FAILURE_ACTIONS_FLAG *l
 
     if (lpFlag == NULL)
         return ERROR_SUCCESS;
+    if (lpFlag->fFailureActionsOnNonCrashFailures != FALSE &&
+        lpFlag->fFailureActionsOnNonCrashFailures != TRUE)
+        return ERROR_INVALID_PARAMETER;
     dwValue = (DWORD)lpFlag->fFailureActionsOnNonCrashFailures;
     return RegSetValueExW(hServiceKey, L"FailureActionsOnNonCrashFailures", 0, REG_DWORD,
                           (LPBYTE)&dwValue, sizeof(dwValue));

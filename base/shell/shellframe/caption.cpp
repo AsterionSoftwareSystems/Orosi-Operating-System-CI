@@ -28,19 +28,16 @@ CaptionButtonSize(int dpi)
 {
     SIZE size;
 
-    size.cx = GetSystemMetricsForDpi(SM_CXSIZE, dpi);
-    size.cy = GetSystemMetricsForDpi(SM_CYSIZE, dpi);
-    if (size.cx < ScaleFor(24, dpi))
-        size.cx = ScaleFor(24, dpi);
-    if (size.cy < ScaleFor(18, dpi))
-        size.cy = ScaleFor(18, dpi);
+    /* Windows 11 draws 46x32 caption buttons at 96 DPI; SM_CXSIZE/SM_CYSIZE are legacy caption metrics. */
+    size.cx = ScaleFor(46, dpi);
+    size.cy = ScaleFor(32, dpi);
     return size;
 }
 
 int
 CaptionStripWidth(int dpi)
 {
-    return CaptionButtonSize(dpi).cx * 3 + ScaleFor(2, dpi) * 2 + ScaleFor(8, dpi);
+    return CaptionButtonSize(dpi).cx * 3;
 }
 
 RECT
@@ -48,13 +45,12 @@ CaptionButtonBounds(const RECT &client, CaptionButton button, int dpi)
 {
     SIZE size = CaptionButtonSize(dpi);
     int index = button == CaptionButton::Close ? 0 : button == CaptionButton::Maximize ? 1 : 2;
-    int gap = ScaleFor(2, dpi);
     RECT rc;
 
-    rc.right = client.right - ScaleFor(8, dpi) - index * (size.cx + gap);
+    rc.right = client.right - index * size.cx;
     rc.left = rc.right - size.cx;
-    rc.top = ScaleFor(2, dpi);
-    rc.bottom = rc.top + size.cy;
+    rc.top = 0;
+    rc.bottom = size.cy;
     return rc;
 }
 

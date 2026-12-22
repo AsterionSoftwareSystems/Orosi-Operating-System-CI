@@ -2286,6 +2286,7 @@ NtfsReplaceOpenTarget(_In_ PVolumeContextBlock VolCB,
     ULONG Index;
     NTFS_REPLACED_FILE Replace = { 0 };
     BOOLEAN LastLink;
+    BOOLEAN InUse = FALSE;
     NTSTATUS Status;
 
     *Renamed = FALSE;
@@ -2313,6 +2314,12 @@ NtfsReplaceOpenTarget(_In_ PVolumeContextBlock VolCB,
 
         if (StreamCB->FileReference != TargetReference)
             continue;
+        /* As an open for DELETE: every opener of every data stream has to share it. */
+        if (StreamCB->RequestedType == TypeData &&
+            (StreamCB->PagingFile || StreamCB->ShareAccess.SharedDelete < StreamCB->ShareAccess.OpenCount))
+        {
+            InUse = TRUE;
+        }
         if (!ImageStream && StreamCB->RequestedType == TypeData && !StreamCB->RequestedStream.Length)
         {
             ImageStream = StreamCB;
@@ -2331,12 +2338,8 @@ NtfsReplaceOpenTarget(_In_ PVolumeContextBlock VolCB,
                 Records[RecordCount++] = Other->FileRec;
         }
     }
-    /* As an open for DELETE: every opener has to share it. */
-    if (ImageStream &&
-        (ImageStream->PagingFile || ImageStream->ShareAccess.SharedDelete < ImageStream->ShareAccess.OpenCount))
-    {
+    if (InUse)
         Status = STATUS_SHARING_VIOLATION;
-    }
     ExReleaseFastMutex(&VolCB->StreamListMutex);
     /* FIXME: open records of the replaced file beyond the eighth distinct one are not refreshed */
     if (ImageStream)

@@ -1830,7 +1830,7 @@ MasterFileTable::LoadReplacedFile(
         (Open->RecordNumber != (*File)->RecordNumber ||
          Open->Header->SequenceNumber != (*File)->Header->SequenceNumber))
     {
-        return STATUS_INVALID_PARAMETER;
+        return STATUS_OBJECT_NAME_NOT_FOUND;
     }
     Status = FindFileNamePair(*File, ParentReference, Name, &NameAttribute, NameValue, &AliasAttribute, AliasValue);
     if (!NT_SUCCESS(Status))
@@ -2360,8 +2360,9 @@ MasterFileTable::RenameFile(
             Status = ReleaseReplacedFile(Target, ExistingReference, NewParentReference, &NewNameString, Replaced);
         if (!NT_SUCCESS(Status))
         {
-            /* The rename is done; what is left of the old file is the check's to clean. */
+            /* The rename is done; the volume stays dirty for the check to clean up the old file. */
             DPRINT1("Replaced file 0x%I64x not released: 0x%lx\n", ExistingReference, Status);
+            DiskVolume->RetainDirty(TRUE);
             Status = STATUS_SUCCESS;
         }
     }

@@ -1057,6 +1057,34 @@ _main(
                 CheckVolume(VolumePath, TimeOut, CheckOnlyIfDirty);
             }
         }
+        else if (_wcsicmp(VolumePath, L"\\SystemRoot") == 0)
+        {
+            /* Setup media: check only the volume the system runs from, never the computer's disks */
+            for (i = 0; SystemVolumeKnown && i <= 'Z'-'A'; i++)
+            {
+                UNICODE_STRING DriveU;
+                WCHAR DriveFileSystem[128];
+                ULONG DriveAttributes, DriveSerial = 0;
+
+                if (!(DeviceMap.Query.DriveMap & (1 << i)) ||
+                    (DeviceMap.Query.DriveType[i] != DOSDEVICE_DRIVE_FIXED &&
+                     DeviceMap.Query.DriveType[i] != DOSDEVICE_DRIVE_REMOVABLE))
+                {
+                    continue;
+                }
+                _swprintf(VolumePath, L"\\??\\%c:\\", L'A' + i);
+                RtlInitUnicodeString(&DriveU, VolumePath);
+                if (!NT_SUCCESS(GetFileSystem(&DriveU, DriveFileSystem, sizeof(DriveFileSystem),
+                                              &DriveAttributes, &DriveSerial)) ||
+                    DriveSerial != SystemVolumeSerial)
+                {
+                    continue;
+                }
+                VolumePath[6] = UNICODE_NULL;
+                CheckVolume(VolumePath, TimeOut, CheckOnlyIfDirty);
+                break;
+            }
+        }
         else
         {
             /* Just perform the check on the specified volume */

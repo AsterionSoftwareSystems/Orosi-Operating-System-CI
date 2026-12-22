@@ -142,6 +142,7 @@ list(APPEND SOURCE
     PagingFileOpen.c
     ProcessImageNameCase.c
     ProcessMitigationPolicy.c
+    ProcessThreadsApiSet.c
     QuantumRoundRobin.c
     RegisterWaitPeriodic.c
     SandboxLaunch.c

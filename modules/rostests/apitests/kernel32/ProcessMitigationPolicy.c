@@ -18,7 +18,7 @@ static const struct
     DWORD Flags;
 } Policies[] =
 {
-    { ProcessDynamicCodePolicy, "dynamic code", 4, 0x3 },
+    { ProcessDynamicCodePolicy, "dynamic code", 4, 0x1 },
     { ProcessStrictHandleCheckPolicy, "strict handle check", 2, 0x3 },
     { ProcessSystemCallDisablePolicy, "system call disable", 4, 0x1 },
     { ProcessSignaturePolicy, "signature", 5, 0x1 },
@@ -61,10 +61,12 @@ TestDynamicCode(void)
         skip("SetThreadInformation unavailable\n");
         return;
     }
-    ok(pSetThreadInformation(GetCurrentThread(), ThreadDynamicCodePolicy, &Allow, sizeof(Allow)),
-       "thread opt-out (THREAD_DYNAMIC_CODE_ALLOW) failed %lu\n", GetLastError());
+    SetLastError(0xdeadbeef);
+    ok(!pSetThreadInformation(GetCurrentThread(), ThreadDynamicCodePolicy, &Allow, sizeof(Allow)),
+       "thread opt-out succeeded although the process policy has no AllowThreadOptOut\n");
+    trace("thread opt-out error %lu\n", GetLastError());
     Memory = VirtualAlloc(NULL, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE);
-    ok(Memory != NULL, "executable memory refused after the thread opted out: %lu\n", GetLastError());
+    ok(Memory == NULL, "executable memory allocated after an opt-out the process did not allow\n");
     if (Memory) VirtualFree(Memory, 0, MEM_RELEASE);
 }
 
@@ -107,6 +109,8 @@ TestChildProcess(void)
     ok(GetLastError() == ERROR_CHILD_PROCESS_BLOCKED, "error %lu\n", GetLastError());
 }
 
+static void ExpectSetError(PROCESS_MITIGATION_POLICY Policy, DWORD Value, DWORD Error);
+
 static void
 TestPolicyChild(ULONG Index)
 {
@@ -129,6 +133,19 @@ TestPolicyChild(ULONG Index)
     ok(!SetPolicy(Policy, 0), "%s policy cleared\n", Policies[Index].Name);
     ok(GetLastError() == ERROR_ACCESS_DENIED, "%s clear error %lu\n", Policies[Index].Name, GetLastError());
     ok(GetPolicy(Policy) == Flags, "%s policy after a clear: 0x%lx\n", Policies[Index].Name, GetPolicy(Policy));
+
+    if (Policy == ProcessDynamicCodePolicy)
+    {
+        ExpectSetError(Policy, 2, ERROR_INVALID_PARAMETER);
+        ExpectSetError(Policy, 4, ERROR_INVALID_PARAMETER);
+    }
+    else if (Policy == ProcessChildProcessPolicy)
+        ExpectSetError(Policy, 4, ERROR_INVALID_PARAMETER);
+    else if (Policy == ProcessSystemCallDisablePolicy)
+    {
+        ok(SetPolicy(Policy, 0xd), "system call disable 0xd failed %lu\n", GetLastError());
+        ok(GetPolicy(Policy) == 0xd, "system call disable reads 0x%lx\n", GetPolicy(Policy));
+    }
 
     if (Policy == ProcessDynamicCodePolicy) TestDynamicCode();
     else if (Policy == ProcessStrictHandleCheckPolicy) TestStrictHandleCheck();
@@ -162,6 +179,39 @@ TestWin11Classes(void)
        "activation context trust policy reported\n");
     ok(GetLastError() == ERROR_INVALID_PARAMETER, "activation context trust error %lu\n", GetLastError());
 
+    {
+        ULONGLONG Mask[4] = { 1, 1, 1, 1 };
+        ok(GetProcessMitigationPolicy(GetCurrentProcess(), ProcessMitigationOptionsMask, Mask, sizeof(Mask)),
+           "options mask get failed %lu\n", GetLastError());
+        ok(Mask[0] == 0x3333333333333303ULL, "options mask word 0 %I64x\n", Mask[0]);
+        ok(Mask[1] == 0x0333333333333330ULL, "options mask word 1 %I64x\n", Mask[1]);
+        ok(Mask[2] == 0 && Mask[3] == 0, "options mask tail %I64x %I64x\n", Mask[2], Mask[3]);
+    }
+
+    SetLastError(0xdeadbeef);
+    ok(!SetProcessMitigationPolicy(ProcessMitigationOptionsMask, &Value, 16), "options mask set\n");
+    ok(GetLastError() == ERROR_INVALID_PARAMETER, "options mask set error %lu\n", GetLastError());
+    ExpectSetError(ProcessASLRPolicy, 0, ERROR_ACCESS_DENIED);
+    ok(SetProcessMitigationPolicy(ProcessASLRPolicy, &(DWORD){1}, sizeof(DWORD)), "ASLR set 1 failed %lu\n", GetLastError());
+    ExpectSetError(ProcessASLRPolicy, 2, ERROR_ACCESS_DENIED);
+    ExpectSetError(ProcessASLRPolicy, 0x10, ERROR_INVALID_PARAMETER);
+    ExpectSetError(ProcessSystemCallFilterPolicy, 0, ERROR_INVALID_PARAMETER);
+    ExpectSetError(ProcessPayloadRestrictionPolicy, 0, ERROR_INVALID_PARAMETER);
+    {
+        DWORD Dep[2] = {0xcccccccc, 0xcccccccc}, DepSelf[2] = {0xdddddddd, 0xdddddddd};
+        HANDLE Real = OpenProcess(PROCESS_QUERY_INFORMATION, FALSE, GetCurrentProcessId());
+
+        ok(GetProcessMitigationPolicy(GetCurrentProcess(), ProcessDEPPolicy, Dep, sizeof(Dep)),
+           "DEP pseudo read failed %lu\n", GetLastError());
+        ok(Real != NULL && GetProcessMitigationPolicy(Real, ProcessDEPPolicy, DepSelf, sizeof(DepSelf)),
+           "DEP real handle read failed %lu\n", GetLastError());
+        ok(Dep[0] == DepSelf[0] && Dep[1] == DepSelf[1], "DEP self %lx/%lx vs %lx/%lx\n", Dep[0], Dep[1], DepSelf[0], DepSelf[1]);
+        if (Real)
+            CloseHandle(Real);
+    }
+    SetLastError(0xdeadbeef);
+    ok(!GetProcessMitigationPolicy(GetCurrentProcess(), ProcessDEPPolicy, &Value, 1), "DEP policy read with a wrong size\n");
+    ok(GetLastError() == ERROR_INVALID_PARAMETER, "DEP wrong size error %lu\n", GetLastError());
     ExpectSetError(ProcessControlFlowGuardPolicy, 0, ERROR_ACCESS_DENIED);
     ExpectSetError(ProcessControlFlowGuardPolicy, 1, ERROR_ACCESS_DENIED);
     ExpectSetError(ProcessControlFlowGuardPolicy, 8, ERROR_NOT_SUPPORTED);

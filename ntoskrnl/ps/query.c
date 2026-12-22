@@ -1718,6 +1718,11 @@ NtQueryInformationProcess(
                     Status = STATUS_NOT_SUPPORTED;
                     break;
                 }
+                if (Information.Policy == PSP_DEP_POLICY)
+                {
+                    Status = STATUS_NOT_SUPPORTED;
+                    break;
+                }
                 Status = PspReferenceProcessForLimitedQuery(ProcessHandle, PreviousMode, &Process);
             }
             else
@@ -3147,12 +3152,6 @@ NtSetInformationProcess(
                     Status = STATUS_INVALID_PARAMETER;
                     break;
                 }
-                /* Store signature classification is not implemented yet. */
-                if (!(Flags & 1) && (Flags & 0x10))
-                {
-                    Status = STATUS_NOT_SUPPORTED;
-                    break;
-                }
                 PspLockMitigationPolicy();
                 OldPolicy = PsGetProcessMitigationPolicyFlags(Process, PSP_SIGNATURE_POLICY);
                 NewPolicy = Flags & 1 ? 5 : Flags | (OldPolicy & 4);
@@ -3169,7 +3168,7 @@ NtSetInformationProcess(
             {
                 LONG OldPolicy;
 
-                if (Flags & ~0xf)
+                if (Flags & ~0x9)
                 {
                     Status = STATUS_INVALID_PARAMETER;
                     break;
@@ -3189,7 +3188,7 @@ NtSetInformationProcess(
             {
                 LONG OldPolicy;
 
-                if (Flags & ~3)
+                if (Flags & ~0xf)
                 {
                     Status = STATUS_INVALID_PARAMETER;
                     break;
@@ -3207,7 +3206,7 @@ NtSetInformationProcess(
             {
                 LONG OldPolicy;
 
-                if (Flags & ~7)
+                if (Flags & ~3)
                 {
                     Status = STATUS_INVALID_PARAMETER;
                     break;

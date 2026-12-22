@@ -1510,8 +1510,33 @@ StoragePageProc(
 static VOID
 RestartAfterStickUpgrade(VOID)
 {
+    WCHAR Volume[MAX_PATH];
+    HANDLE hFind, hVolume;
     BOOLEAN WasEnabled;
     NTSTATUS Status;
+    SIZE_T Length;
+
+    /* The upgraded disk is written out first; a volume that is gone (the stick) is skipped */
+    hFind = FindFirstVolumeW(Volume, ARRAYSIZE(Volume));
+    if (hFind != INVALID_HANDLE_VALUE)
+    {
+        do
+        {
+            Length = wcslen(Volume);
+            if (Length == 0 || Volume[Length - 1] != L'\\')
+                continue;
+            Volume[Length - 1] = UNICODE_NULL;
+            hVolume = CreateFileW(Volume, GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                                  NULL, OPEN_EXISTING, 0, NULL);
+            if (hVolume != INVALID_HANDLE_VALUE)
+            {
+                if (!FlushFileBuffers(hVolume))
+                    DPRINT1("Flushing %S failed, error %lu\n", Volume, GetLastError());
+                CloseHandle(hVolume);
+            }
+        } while (FindNextVolumeW(hFind, Volume, ARRAYSIZE(Volume)));
+        FindVolumeClose(hFind);
+    }
 
     Status = RtlAdjustPrivilege(SE_SHUTDOWN_PRIVILEGE, TRUE, FALSE, &WasEnabled);
     if (NT_SUCCESS(Status))

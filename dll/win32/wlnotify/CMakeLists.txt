@@ -19,7 +19,7 @@ add_library(wlnotify MODULE
     ${CMAKE_CURRENT_BINARY_DIR}/wlnotify.def)
 
 set_module_type(wlnotify win32dll UNICODE ENTRYPOINT DllMain 12)
-target_link_libraries(wlnotify wine)
+target_link_libraries(wlnotify wine ${PSEH_LIB})
 add_importlibs(wlnotify advapi32 rpcrt4 kernel32 ntdll)
 add_pch(wlnotify precomp.h SOURCE)
 add_cd_file(TARGET wlnotify DESTINATION reactos/system32 FOR all)

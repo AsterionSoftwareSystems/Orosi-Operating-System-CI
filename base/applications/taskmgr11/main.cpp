@@ -525,7 +525,14 @@ void App_SetPage(int id)
 
     Page* old = s_pages[g_app.page];
     Page* nw = GetPage(id);
-    if (!nw) return;
+    if (!nw)
+    {
+        MessageBoxW(g_app.hFrame,
+                    L"Task Manager cannot open this page because the system is low on resources. "
+                    L"Close some windows and try again.",
+                    L"Task Manager", MB_OK | MB_ICONWARNING);
+        return;
+    }
 
     if (old && old->hwnd && old != nw)
     {

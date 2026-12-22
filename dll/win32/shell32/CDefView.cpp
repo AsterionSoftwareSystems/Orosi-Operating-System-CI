@@ -5831,8 +5831,8 @@ LRESULT CDefView::OnChangeNotify(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &
             hr = SHGetRealIDL(m_pSFParent, child0, &pidl0Temp);
             if (SUCCEEDED(hr))
                 child0 = pidl0Temp;
-            else if (_ILIsDrive(child0) && _ILIsDesktop(m_pidlParent))
-                child0 = NULL; // a path-built drive IDL is no desktop item: blank icon row
+            else if (_ILIsDrive(child0) && !(_ILIsMyComputer(m_pidlParent) && _ILIsPidlSimple(m_pidlParent)))
+                child0 = NULL; // a drive is an item of This PC only: elsewhere a blank row that stops LV_FindItemByPidl
         }
         if (_ILIsSpecialFolder(Pidls[1]) || ILIsParentOrSpecialParent(m_pidlParent, Pidls[1]))
         {

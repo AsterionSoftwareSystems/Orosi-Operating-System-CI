@@ -1197,8 +1197,16 @@ Panel::OnWlanEvent(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandled)
 LRESULT
 Panel::OnNetRefresh(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandled)
 {
-    if (m_Page != Page::Wifi)
+    if (IsClosing() || m_iDrag >= 0)
         return 0;
+    TfyQsNetSummary(&m_Net, FALSE);
+    if (m_Page != Page::Wifi)
+    {
+        BuildTiles();
+        Layout();
+        Resize();
+        return 0;
+    }
     LoadNetworks();
     BuildTiles();
     if (wParam)
@@ -1745,7 +1753,8 @@ Panel::OnTimer(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandled)
             KillTimer(TimerLoad);
             LoadAudio();
             m_bLoaded = TRUE;
-            Refresh(TRUE);
+            Refresh(FALSE);
+            TfyQsQueueWlanRefresh(m_hWnd, FALSE);
             Resize();
             SetTimer(TimerRefresh, RefreshMs, NULL);
             return 0;
@@ -1754,7 +1763,9 @@ Panel::OnTimer(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandled)
             {
                 SIZE old = m_size;
 
-                Refresh(TRUE);
+                /* The network is listed on a worker; TFY_WM_NETREFRESH brings the result */
+                Refresh(FALSE);
+                TfyQsQueueWlanRefresh(m_hWnd, FALSE);
                 if (old.cx != m_size.cx || old.cy != m_size.cy)
                     Resize();
                 else

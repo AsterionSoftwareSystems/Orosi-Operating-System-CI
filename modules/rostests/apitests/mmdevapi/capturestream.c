@@ -9,6 +9,7 @@
 #include <apitest.h>
 #include <mmdeviceapi.h>
 #include <audioclient.h>
+#include <endpointvolume.h>
 #include <ks.h>
 #include <ksmedia.h>
 #include <stdio.h>
@@ -41,6 +42,59 @@ static BOOL open_capture_device(void)
     hr = IMMDeviceEnumerator_GetDefaultAudioEndpoint(enumerator, eCapture, eConsole, &capture_device);
     IMMDeviceEnumerator_Release(enumerator);
     return SUCCEEDED(hr);
+}
+
+static void test_endpoint_volume(void)
+{
+    IAudioEndpointVolume *volume;
+    float original, changed, observed;
+    BOOL original_mute, observed_mute;
+    DWORD support;
+    HRESULT hr;
+
+    hr = IMMDevice_Activate(capture_device, &IID_IAudioEndpointVolume,
+                            CLSCTX_ALL, NULL, (void **)&volume);
+    ok(hr == S_OK, "IAudioEndpointVolume Activate: %#lx\n", hr);
+    if (FAILED(hr))
+        return;
+
+    hr = IAudioEndpointVolume_GetMasterVolumeLevelScalar(volume, &original);
+    ok(hr == S_OK, "GetMasterVolumeLevelScalar: %#lx\n", hr);
+    if (SUCCEEDED(hr))
+    {
+        changed = original > 0.5f ? 0.25f : 0.75f;
+        hr = IAudioEndpointVolume_SetMasterVolumeLevelScalar(volume, changed, NULL);
+        ok(hr == S_OK, "SetMasterVolumeLevelScalar: %#lx\n", hr);
+        hr = IAudioEndpointVolume_GetMasterVolumeLevelScalar(volume, &observed);
+        ok(hr == S_OK, "GetMasterVolumeLevelScalar: %#lx\n", hr);
+        if (SUCCEEDED(hr))
+            ok(observed > changed - 0.01f && observed < changed + 0.01f,
+               "level %f, expected %f\n", observed, changed);
+        hr = IAudioEndpointVolume_SetMasterVolumeLevelScalar(volume, original, NULL);
+        ok(hr == S_OK, "restore master volume: %#lx\n", hr);
+    }
+
+    hr = IAudioEndpointVolume_QueryHardwareSupport(volume, &support);
+    ok(hr == S_OK, "QueryHardwareSupport: %#lx\n", hr);
+    if (SUCCEEDED(hr) && (support & ENDPOINT_HARDWARE_SUPPORT_MUTE))
+    {
+        hr = IAudioEndpointVolume_GetMute(volume, &original_mute);
+        ok(hr == S_OK, "GetMute: %#lx\n", hr);
+        if (SUCCEEDED(hr))
+        {
+            hr = IAudioEndpointVolume_SetMute(volume, !original_mute, NULL);
+            ok(hr == S_OK, "SetMute: %#lx\n", hr);
+            hr = IAudioEndpointVolume_GetMute(volume, &observed_mute);
+            ok(hr == S_OK, "GetMute: %#lx\n", hr);
+            if (SUCCEEDED(hr))
+                ok(observed_mute == !original_mute, "mute %u, expected %u\n",
+                   observed_mute, !original_mute);
+            hr = IAudioEndpointVolume_SetMute(volume, original_mute, NULL);
+            ok(hr == S_OK, "restore mute: %#lx\n", hr);
+        }
+    }
+
+    IAudioEndpointVolume_Release(volume);
 }
 
 static BOOL open_client(struct capture_client *client, const WAVEFORMATEX *format, DWORD flags)
@@ -739,6 +793,7 @@ START_TEST(capturestream)
         ExitProcess(child_main(format, strtoul(argv[3], NULL, 10)));
 
     test_mix_format(format);
+    test_endpoint_volume();
     test_packets(format);
     test_concurrent_clients(format);
     test_other_process(format);

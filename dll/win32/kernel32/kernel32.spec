@@ -171,6 +171,7 @@
 @ stdcall -version=0x600+ CreatePrivateNamespaceA(ptr ptr str)
 @ stdcall -version=0x600+ CreatePrivateNamespaceW(ptr ptr wstr)
 @ stdcall CreateProcessA(str str ptr ptr long long ptr str ptr ptr)
+@ stdcall -version=0x601+ CreateProcessAsUserW(ptr wstr wstr ptr ptr long long ptr wstr ptr ptr) kernelbase.CreateProcessAsUserW
 @ stdcall CreateProcessInternalA(ptr str str ptr ptr long long ptr str ptr ptr long)
 @ stdcall CreateProcessInternalW(ptr wstr wstr ptr ptr long long ptr wstr ptr ptr long)
 @ stdcall BaseCreateProcessFromImageHandleW(ptr ptr wstr wstr ptr ptr long long ptr wstr ptr ptr)

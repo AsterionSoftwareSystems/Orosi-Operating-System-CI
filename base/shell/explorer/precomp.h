@@ -570,6 +570,13 @@ static inline BOOL GetHideClock()
 #define TRAYICON_POWER     3
 #define TRAYICON_BLUETOOTH 4
 
+/* Windows 11: network, volume and battery share one button that opens quick settings */
+#define TRAYICON_IN_QS_GROUP(Kind) ((Kind) == TRAYICON_NETWORK || (Kind) == TRAYICON_VOLUME || (Kind) == TRAYICON_POWER)
+/* wParam of TNWM_GETTRAYICONS: 0 lists the overflow icons, this lists the quick settings group */
+#define TNWM_TRAYICONS_QSGROUP 1
+/* To the quick settings button: take the keyboard focus (Win+B); wParam = window to return to on Esc */
+#define TQSB_TAKEFOCUS (WM_USER + 0x7620)
+
 typedef struct _TRAYICONITEM
 {
     HWND hWnd;

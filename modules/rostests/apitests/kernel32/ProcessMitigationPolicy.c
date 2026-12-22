@@ -61,7 +61,10 @@ TestDynamicCode(void)
         skip("SetThreadInformation unavailable\n");
         return;
     }
-    pSetThreadInformation(GetCurrentThread(), ThreadDynamicCodePolicy, &Allow, sizeof(Allow));
+    SetLastError(0xdeadbeef);
+    ok(!pSetThreadInformation(GetCurrentThread(), ThreadDynamicCodePolicy, &Allow, sizeof(Allow)),
+       "thread opt-out succeeded although the process policy has no AllowThreadOptOut\n");
+    trace("thread opt-out error %lu\n", GetLastError());
     Memory = VirtualAlloc(NULL, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE);
     ok(Memory == NULL, "executable memory allocated after an opt-out the process did not allow\n");
     if (Memory) VirtualFree(Memory, 0, MEM_RELEASE);

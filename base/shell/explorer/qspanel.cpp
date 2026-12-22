@@ -103,6 +103,7 @@ FallbackStrings[] =
     { IDS_QS_WIFI_OFF, L"Wi-Fi is turned off" },
     { IDS_QS_PROFILE_FAILED, L"Can't save the network profile" },
     { IDS_QS_DISCONNECTING, L"Disconnecting..." },
+    { IDS_QS_ACCESSIBILITY, L"Accessibility" },
 };
 
 LPCWSTR
@@ -311,6 +312,12 @@ Panel::BuildTiles()
         pTile->pszGlyph = L"bluetooth_20_regular";
         String(IDS_QS_BLUETOOTH, pTile->szLabel, _countof(pTile->szLabel));
     }
+    /* Shown on every PC as in 24H2; opens Settings > Accessibility until the in-panel page exists */
+    pTile = &m_Tiles[m_cTiles++];
+    pTile->Kind = TileKind::Accessibility;
+    pTile->bEnabled = TRUE;
+    pTile->pszGlyph = L"accessibility_20_regular";
+    String(IDS_QS_ACCESSIBILITY, pTile->szLabel, _countof(pTile->szLabel));
     if (m_iTilePage * TilesPerPage >= max(m_cTiles, 1u))
         m_iTilePage = 0;
 }
@@ -545,6 +552,8 @@ Panel::ToggleTile(UINT iTile)
             if (!TfyToggleDevices(m_hWnd, &m_Radios, !tile.bOn))
                 return;
             break;
+        case TileKind::Accessibility:
+            return;
     }
     BuildTiles();
     Layout();
@@ -558,6 +567,13 @@ Panel::MoreTile(UINT iTile)
     RECT rcAnchor = m_rcAnchor;
     HWND hwndOwner = m_hwndOwner;
 
+    if (m_Tiles[iTile].Kind == TileKind::Accessibility)
+    {
+        /* FIXME: 24H2 opens a page of switches here (magnifier, sticky keys, on-screen keyboard) */
+        TfyQsOpenSettings(L"ms-settings:easeofaccess");
+        FadeOut();
+        return;
+    }
     if (m_Tiles[iTile].Kind == TileKind::Network && m_Net.bHasWlan)
     {
         ShowPage(Page::Wifi);
@@ -1316,7 +1332,20 @@ Panel::PaintTile(ShellFrame::Canvas &canvas, UINT iTile, const RECT &rcTile, con
                     bActive ? TfyMix(crFill, RGB(0, 0, 0), 60) : TfyMix(m_Pal.PanelBg, m_Pal.PanelText, 40));
         Glyph(canvas, rcMore, Sc(12), L"chevron_right_12_regular", crInk);
     }
-    Glyph(canvas, rcGlyph, Sc(16), tile.pszGlyph, crInk);
+    if (tile.Kind == TileKind::Accessibility)
+    {
+        /* Non-split tile with a page behind it: glyph and chevron side by side */
+        RECT rcLeft = rcTile, rcRight = rcTile;
+        rcLeft.right = rcRight.left = (rcTile.left + rcTile.right) / 2 + Sc(4);
+        rcLeft.left = rcLeft.right - Sc(24);
+        rcRight.right = rcRight.left + Sc(16);
+        Glyph(canvas, rcLeft, Sc(16), tile.pszGlyph, crInk);
+        Glyph(canvas, rcRight, Sc(12), L"chevron_right_12_regular", crInk);
+    }
+    else
+    {
+        Glyph(canvas, rcGlyph, Sc(16), tile.pszGlyph, crInk);
+    }
 
     SetRect(&rcLabel, rcTile.left - Sc(6), rcTile.bottom + Sc(8), rcTile.right + Sc(6),
             rcTile.bottom + Sc(8) + Sc(TileLabelH));
@@ -1926,6 +1955,8 @@ Panel::ItemName(UINT i, LPWSTR pszName, int cchName) const
         case ItemKind::TileToggle:
             if (m_Tiles[item.Index].Kind == TileKind::Bluetooth)
                 String(IDS_QS_BLUETOOTH, pszName, cchName);
+            else if (m_Tiles[item.Index].Kind == TileKind::Accessibility)
+                String(IDS_QS_ACCESSIBILITY, pszName, cchName);
             else
                 String(m_Net.bHasWlan ? IDS_QS_WIFI : IDS_QS_ETHERNET, pszName, cchName);
             break;

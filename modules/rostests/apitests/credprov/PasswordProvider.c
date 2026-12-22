@@ -463,6 +463,12 @@ Serialize(_In_ CREDENTIAL_PROVIDER_USAGE_SCENARIO Scenario, _In_ BOOL WithUsers,
     CREDSER_CHANGE_PASSWORD Change;
     LPWSTR Text = NULL;
     BOOL Mismatch = NewPassword && Confirm && wcscmp(NewPassword, Confirm);
+    static const NTSTATUS HostWorded[] =
+    {
+        STATUS_ACCOUNT_RESTRICTION, STATUS_INVALID_LOGON_HOURS, STATUS_INVALID_WORKSTATION,
+        STATUS_ACCOUNT_DISABLED, STATUS_ACCOUNT_EXPIRED, STATUS_ACCOUNT_LOCKED_OUT,
+    };
+    ULONG i;
 
     if (FAILED(CreateProvider(&Provider)))
         return;
@@ -525,9 +531,17 @@ Serialize(_In_ CREDENTIAL_PROVIDER_USAGE_SCENARIO Scenario, _In_ BOOL WithUsers,
     ok(Text != NULL, "a logon failure needs a status text\n");
     CoTaskMemFree(Text);
     Text = NULL;
-    ok_hr(ICredentialProviderCredential_ReportResult(Credential, STATUS_ACCOUNT_DISABLED, 0, &Text, &Icon), S_OK);
-    ok_long(Icon, CPSI_NONE);
-    ok(!Text, "unexpected text for a disabled account\n");
+    for (i = 0; i < ARRAYSIZE(HostWorded); i++)
+    {
+        ok_hr(ICredentialProviderCredential_ReportResult(Credential, HostWorded[i], 0, &Text, &Icon), S_OK);
+        ok(Icon == CPSI_NONE, "status %08lx: icon %d\n", HostWorded[i], Icon);
+        ok(!Text, "status %08lx: unexpected text '%ls'\n", HostWorded[i], Text);
+        CoTaskMemFree(Text);
+        Text = NULL;
+    }
+    ok_hr(ICredentialProviderCredential_ReportResult(Credential, STATUS_ACCESS_DENIED, 0, &Text, &Icon), S_OK);
+    ok_long(Icon, Scenario == CPUS_CHANGE_PASSWORD ? CPSI_ERROR : CPSI_NONE);
+    ok((Text != NULL) == (Scenario == CPUS_CHANGE_PASSWORD), "access denied: text '%ls'\n", Text);
     CoTaskMemFree(Text);
     Text = NULL;
     ok_hr(ICredentialProviderCredential_ReportResult(Credential, STATUS_SUCCESS, 0, &Text, &Icon), S_OK);
@@ -603,6 +617,7 @@ CheckPasswordBox(_In_ PCWSTR Name, _In_ PCWSTR Sid, _In_ CREDENTIAL_PROVIDER_USA
     ICredentialProviderCredential *Credential;
     CREDENTIAL_PROVIDER_FIELD_STATE State;
     CREDENTIAL_PROVIDER_FIELD_INTERACTIVE_STATE Interactive;
+    BOOL AsksName = Scenario == CPUS_CREDUI;
 
     if (FAILED(CreateProvider(&Provider)))
         return;
@@ -610,10 +625,15 @@ CheckPasswordBox(_In_ PCWSTR Name, _In_ PCWSTR Sid, _In_ CREDENTIAL_PROVIDER_USA
     Credential = Users ? OpenTileForUsers(Provider, Scenario, Users) : NULL;
     if (Credential)
     {
+        ok_hr(ICredentialProviderCredential_GetFieldState(Credential, 1, &State, &Interactive), S_OK);
+        ok(State == (AsksName ? CPFS_DISPLAY_IN_SELECTED_TILE : CPFS_HIDDEN),
+           "%ls, scenario %d: user name state %d\n", Name, Scenario, State);
+        ok(Interactive == (AsksName ? CPFIS_FOCUSED : CPFIS_NONE),
+           "%ls, scenario %d: user name interactive state %d\n", Name, Scenario, Interactive);
         ok_hr(ICredentialProviderCredential_GetFieldState(Credential, 2, &State, &Interactive), S_OK);
         ok(State == (ExpectBox ? CPFS_DISPLAY_IN_SELECTED_TILE : CPFS_HIDDEN),
            "%ls, scenario %d: password state %d\n", Name, Scenario, State);
-        ok(Interactive == (ExpectBox ? CPFIS_FOCUSED : CPFIS_NONE),
+        ok(Interactive == (ExpectBox && !AsksName ? CPFIS_FOCUSED : CPFIS_NONE),
            "%ls, scenario %d: password interactive state %d\n", Name, Scenario, Interactive);
         ok_hr(ICredentialProviderCredential_GetFieldState(Credential, 12, &State, &Interactive), S_OK);
         ok_long(State, CPFS_DISPLAY_IN_SELECTED_TILE);

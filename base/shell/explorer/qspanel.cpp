@@ -5,6 +5,10 @@
  * COPYRIGHT:   Copyright 2026 Leeway Open Software
  */
 
+/* The STL first: ATL then sees _NEW and skips its own placement new */
+#include <new>
+#include <string>
+#include <vector>
 #include "precomp.h"
 #include <limits.h>
 #include <windowsx.h>
@@ -13,6 +17,14 @@
 #include <mmdeviceapi.h>
 #include <endpointvolume.h>
 #include "qspanel.h"
+
+/* Some STL headers drop the windef.h macros */
+#ifndef max
+#define max(a, b) (((a) > (b)) ? (a) : (b))
+#endif
+#ifndef min
+#define min(a, b) (((a) < (b)) ? (a) : (b))
+#endif
 
 namespace QuickSettings
 {

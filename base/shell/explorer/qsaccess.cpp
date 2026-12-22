@@ -5,6 +5,10 @@
  * COPYRIGHT:   Copyright 2026 Leeway Open Software
  */
 
+/* The STL first: ATL then sees _NEW and skips its own placement new */
+#include <new>
+#include <string>
+#include <vector>
 #include "precomp.h"
 #include <oleacc.h>
 #include <mmdeviceapi.h>

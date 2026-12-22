@@ -16,11 +16,7 @@ BEGIN
  113 "Software license terms"
  114 "The license could not be opened."
  115 "Operating system information unavailable."
- 120 "Debug %1"
- 121 "Milestone %1"
- 122 "Beta %1"
- 123 "RC %1"
- 124 "Development"
+ 120 "Development"
 END
 LANGUAGE LANG_SPANISH, SUBLANG_SPANISH_MODERN
 STRINGTABLE
@@ -40,11 +36,7 @@ BEGIN
  113 "Términos de licencia del software"
  114 "No se pudo abrir la licencia."
  115 "Información del sistema operativo no disponible."
- 120 "Depuración %1"
- 121 "Hito %1"
- 122 "Beta %1"
- 123 "RC %1"
- 124 "Desarrollo"
+ 120 "Desarrollo"
 END
 LANGUAGE LANG_JAPANESE, SUBLANG_DEFAULT
 STRINGTABLE
@@ -64,11 +56,7 @@ BEGIN
  113 "ソフトウェア ライセンス条項"
  114 "ライセンスを開けませんでした。"
  115 "オペレーティング システム情報を取得できません。"
- 120 "デバッグ %1"
- 121 "マイルストーン %1"
- 122 "ベータ %1"
- 123 "RC %1"
- 124 "開発版"
+ 120 "開発版"
 END
 LANGUAGE LANG_CHINESE, SUBLANG_CHINESE_SIMPLIFIED
 STRINGTABLE
@@ -88,9 +76,5 @@ BEGIN
  113 "软件许可条款"
  114 "无法打开许可条款。"
  115 "无法获取操作系统信息。"
- 120 "调试版 %1"
- 121 "里程碑 %1"
- 122 "Beta %1"
- 123 "RC %1"
- 124 "开发版"
+ 120 "开发版"
 END

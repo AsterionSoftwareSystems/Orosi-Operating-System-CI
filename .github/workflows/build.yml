@@ -887,6 +887,23 @@ jobs:
       run: |
         ctest --test-dir build/exfatlib-host --output-on-failure
 
+  settings-host-tests:
+    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.lrm_rs == 'on') }}
+    # Host test of the Settings Wi-Fi failure tracker: repeated failure
+    # notifications for one network must leave a single visible error.
+    runs-on: ubuntu-24.04
+    steps:
+    - name: Source checkout
+      uses: actions/checkout@v6
+      with:
+        sparse-checkout: |
+          base/applications/systemsettings
+
+    - name: Build and run
+      run: |
+        g++ -std=c++17 -Wall -Wextra -fsanitize=address,undefined -o wififail_test base/applications/systemsettings/tests/wififail_test.cpp
+        ./wififail_test
+
   cmlib-host-tests:
     if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.lrm_rs == 'on') }}
     # Host test of the configuration-manager hive library: HvMarkCellDirty must

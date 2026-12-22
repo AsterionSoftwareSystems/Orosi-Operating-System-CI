@@ -43,11 +43,16 @@ VOID WINAPI StopLocalUserPolicyRefresh(VOID);
 // FIXME: At the moment we use this value (select the lowbyte flags and some highbytes ones).
 // It should be set such that it makes winlogon accepting only valid flags.
 #define EWX_ACTION_MASK 0x5C0F
+#define LOGOFF_THREAD_WAIT 180000
+#define KILL_COM_WAIT 10000
+
+static HANDLE g_AbandonedLogoffThread;
 
 typedef struct tagLOGOFF_SHUTDOWN_DATA
 {
     UINT Flags;
     PWLSESSION Session;
+    HANDLE UserToken;
 } LOGOFF_SHUTDOWN_DATA, *PLOGOFF_SHUTDOWN_DATA;
 
 static BOOL ExitReactOSInProgress = FALSE;
@@ -1117,18 +1122,47 @@ cleanup:
 
 static
 DWORD
+WaitForHandlePumpingSent(
+    _In_ HANDLE hHandle,
+    _In_ DWORD dwTimeout)
+{
+    ULONGLONG Start = GetTickCount64();
+    DWORD Result, Left;
+    MSG Msg;
+
+    for (;;)
+    {
+        Left = dwTimeout;
+        if (dwTimeout != INFINITE)
+        {
+            ULONGLONG Elapsed = GetTickCount64() - Start;
+            if (Elapsed >= dwTimeout)
+                return WAIT_TIMEOUT;
+            Left = (DWORD)(dwTimeout - Elapsed);
+        }
+
+        PeekMessageW(&Msg, NULL, 0, 0, PM_NOREMOVE | PM_QS_SENDMESSAGE);
+        Result = MsgWaitForMultipleObjects(1, &hHandle, FALSE, Left, QS_SENDMESSAGE);
+        if (Result != WAIT_OBJECT_0 + 1)
+            return Result;
+    }
+}
+
+static
+DWORD
 WINAPI
 LogoffShutdownThread(
     LPVOID Parameter)
 {
     PLOGOFF_SHUTDOWN_DATA LSData = (PLOGOFF_SHUTDOWN_DATA)Parameter;
-    HANDLE UserToken = LSData->Session->UserToken;
+    HANDLE UserToken = LSData->UserToken;
     DWORD ret = TRUE;
     UINT uFlags;
 
     if (UserToken && !ImpersonateLoggedOnUser(UserToken))
     {
         ERR("ImpersonateLoggedOnUser() failed with error %lu\n", GetLastError());
+        CloseHandle(UserToken);
         return FALSE;
     }
 
@@ -1154,7 +1188,10 @@ LogoffShutdownThread(
     }
 
     if (UserToken)
+    {
         RevertToSelf();
+        CloseHandle(UserToken);
+    }
 
     return ret;
 }
@@ -1186,6 +1223,18 @@ RunLogoffShutdownThread(
         return STATUS_INVALID_PARAMETER;
     }
 
+    if (g_AbandonedLogoffThread)
+    {
+        if (WaitForSingleObject(g_AbandonedLogoffThread, 0) == WAIT_TIMEOUT)
+        {
+            ERR("A previous %s thread is still running; %s\n", pDescName,
+                WLX_SHUTTINGDOWN(wlxAction) ? "going on with the shutdown" : "not starting a second one");
+            return WLX_SHUTTINGDOWN(wlxAction) ? STATUS_SUCCESS : STATUS_UNSUCCESSFUL;
+        }
+        CloseHandle(g_AbandonedLogoffThread);
+        g_AbandonedLogoffThread = NULL;
+    }
+
     /* Prepare data for the logoff/shutdown thread */
     LSData = HeapAlloc(GetProcessHeap(), 0, sizeof(*LSData));
     if (!LSData)
@@ -1212,16 +1261,35 @@ RunLogoffShutdownThread(
     LSData->Flags |= ExitWindowsFlags & (EWX_FORCE | EWX_FORCEIFHUNG);
 
     LSData->Session = Session;
+    LSData->UserToken = NULL;
+    if (Session->UserToken &&
+        !DuplicateHandle(GetCurrentProcess(), Session->UserToken, GetCurrentProcess(), &LSData->UserToken,
+                         0, FALSE, DUPLICATE_SAME_ACCESS))
+    {
+        ERR("Unable to duplicate the user token for the %s thread, error %lu\n", pDescName, GetLastError());
+        HeapFree(GetProcessHeap(), 0, LSData);
+        return STATUS_UNSUCCESSFUL;
+    }
 
     /* Run the logoff/shutdown thread */
     hThread = CreateThread(psa, 0, LogoffShutdownThread, LSData, 0, NULL);
     if (!hThread)
     {
         ERR("Unable to create %s thread, error %lu\n", pDescName, GetLastError());
+        if (LSData->UserToken)
+            CloseHandle(LSData->UserToken);
         HeapFree(GetProcessHeap(), 0, LSData);
         return STATUS_UNSUCCESSFUL;
     }
-    WaitForSingleObject(hThread, INFINITE);
+    if (WaitForHandlePumpingSent(hThread, LOGOFF_THREAD_WAIT) == WAIT_TIMEOUT)
+    {
+        /* The thread still owns LSData. */
+        ERR("%s thread did not finish within %lu ms, %s\n", pDescName, (ULONG)LOGOFF_THREAD_WAIT,
+            WLX_SHUTTINGDOWN(wlxAction) ? "going on with the shutdown" : "giving the session back");
+        LogonStage("logoff-thread-abandoned");
+        g_AbandonedLogoffThread = hThread;
+        return WLX_SHUTTINGDOWN(wlxAction) ? STATUS_SUCCESS : STATUS_UNSUCCESSFUL;
+    }
     HeapFree(GetProcessHeap(), 0, LSData);
     if (!GetExitCodeThread(hThread, &dwExitCode))
     {
@@ -1252,6 +1320,7 @@ KillComProcesses(
     if (UserToken && !ImpersonateLoggedOnUser(UserToken))
     {
         ERR("ImpersonateLoggedOnUser() failed with error %lu\n", GetLastError());
+        CloseHandle(UserToken);
         return FALSE;
     }
 
@@ -1263,7 +1332,10 @@ KillComProcesses(
     }
 
     if (UserToken)
+    {
         RevertToSelf();
+        CloseHandle(UserToken);
+    }
 
     return ret;
 }
@@ -1396,6 +1468,35 @@ DestroyLogoffSecurityAttributes(
 
 
 static
+DWORD
+WINAPI
+LogoffFailedThread(
+    LPVOID Parameter)
+{
+    PWLSESSION Session = (PWLSESSION)Parameter;
+    WCHAR Title[64], Text[256];
+
+    if (!SetThreadDesktop(Session->ApplicationDesktop))
+        return 1;
+    LoadStringW(hAppInstance, IDS_LOGOFF_FAILED_TITLE, Title, ARRAYSIZE(Title));
+    LoadStringW(hAppInstance, IDS_LOGOFF_FAILED_TEXT, Text, ARRAYSIZE(Text));
+    if (MessageBoxW(NULL, Text, Title, MB_YESNO | MB_ICONWARNING | MB_SYSTEMMODAL) == IDYES)
+        PostMessageW(Session->SASWindow, WL_WM_HOST_EVENT, WLHOST_EVENT_RESTART, 0);
+    return 0;
+}
+
+static
+VOID
+TellLogoffFailed(
+    _In_ PWLSESSION Session)
+{
+    HANDLE hThread = CreateThread(NULL, 0, LogoffFailedThread, Session, 0, NULL);
+
+    if (hThread)
+        CloseHandle(hThread);
+}
+
+static
 NTSTATUS
 HandleLogoff(
     _Inout_ PWLSESSION Session,
@@ -1403,6 +1504,7 @@ HandleLogoff(
 {
     PSECURITY_ATTRIBUTES psa;
     HANDLE hThread;
+    HANDLE ComToken = NULL;
     NTSTATUS Status;
 
     LogonStage("logoff-start");
@@ -1443,6 +1545,7 @@ HandleLogoff(
         ERR("Failed to start the Logoff thread, Status 0x%08lx\n", Status);
         DestroyLogoffSecurityAttributes(psa);
         WlHostLogoffAborted(Session);
+        TellLogoffFailed(Session);
         return Status;
     }
 
@@ -1463,10 +1566,17 @@ HandleLogoff(
                          &LuidNone, NULL, 0);
 
     /* Kill remaining COM processes that may have been started by logoff scripts */
-    hThread = CreateThread(psa, 0, KillComProcesses, (PVOID)Session->UserToken, 0, NULL);
+    if (Session->UserToken &&
+        !DuplicateHandle(GetCurrentProcess(), Session->UserToken, GetCurrentProcess(), &ComToken,
+                         0, FALSE, DUPLICATE_SAME_ACCESS))
+        ComToken = NULL;
+    hThread = CreateThread(psa, 0, KillComProcesses, (PVOID)ComToken, 0, NULL);
+    if (!hThread && ComToken)
+        CloseHandle(ComToken);
     if (hThread)
     {
-        WaitForSingleObject(hThread, INFINITE);
+        if (WaitForSingleObject(hThread, KILL_COM_WAIT) == WAIT_TIMEOUT)
+            ERR("KillComProcesses did not finish within %lu ms\n", (ULONG)KILL_COM_WAIT);
         CloseHandle(hThread);
     }
 
@@ -1554,6 +1664,8 @@ UninitializeSAS(
     UnregisterClassW(WINLOGON_SAS_CLASS, hAppInstance);
 }
 
+#define SESSION_ZERO_SHUTDOWN_WAIT 60000
+
 static
 VOID
 ShutdownSessionZero(VOID)
@@ -1565,7 +1677,12 @@ ShutdownSessionZero(VOID)
     if (Request && Complete)
     {
         SetEvent(Request);
-        WaitForSingleObject(Complete, INFINITE);
+        if (WaitForHandlePumpingSent(Complete, SESSION_ZERO_SHUTDOWN_WAIT) == WAIT_TIMEOUT)
+        {
+            ERR("WL: Session 0 did not finish shutting down within %lu ms; services were abandoned, continuing\n",
+                (ULONG)SESSION_ZERO_SHUTDOWN_WAIT);
+            LogonStage("shutdown-session0-abandoned");
+        }
     }
     else
     {
@@ -1622,7 +1739,9 @@ HandleShutdown(
     // SwitchDesktop(Session->WinlogonDesktop); // Re-enable if you notice the desktop may have switched to something else.
     DisplayStatusMessage(Session, Session->WinlogonDesktop, uMsgId);
 
+    LogonStage("shutdown-apps-closed");
     ShutdownSessionZero();
+    LogonStage("shutdown-session0-done");
 
     /* Destroy SAS window */
     UninitializeSAS(Session);
@@ -1965,12 +2084,27 @@ HostEvent(
                 WlHostMustChange(Session);
             break;
         case WLHOST_EVENT_SHUTDOWN:
+            if (!WlHostMayPower(Session))
+            {
+                ERR("Power event %lu refused: the user holds no shutdown right\n", Event);
+                break;
+            }
             DoGenericAction(Session, WLX_SAS_ACTION_SHUTDOWN_POWER_OFF);
             break;
         case WLHOST_EVENT_RESTART:
+            if (!WlHostMayPower(Session))
+            {
+                ERR("Power event %lu refused: the user holds no shutdown right\n", Event);
+                break;
+            }
             DoGenericAction(Session, WLX_SAS_ACTION_SHUTDOWN_REBOOT);
             break;
         case WLHOST_EVENT_SLEEP:
+            if (!WlHostMayPower(Session))
+            {
+                ERR("Power event %lu refused: the user holds no shutdown right\n", Event);
+                break;
+            }
             DoGenericAction(Session, WLX_SAS_ACTION_SHUTDOWN_SLEEP);
             break;
         default:

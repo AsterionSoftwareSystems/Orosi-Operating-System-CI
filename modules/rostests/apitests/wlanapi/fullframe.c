@@ -111,7 +111,7 @@ START_TEST(WlanFullFrame)
 
             for (i = 0; i < 100 && !Up; i++)
             {
-                PWLAN_INTERFACE_STATE State = NULL;
+                WLAN_INTERFACE_STATE *State = NULL;
                 DWORD Size;
 
                 if (WlanQueryInterface(Client, &Interface, wlan_intf_opcode_interface_state, NULL, &Size,

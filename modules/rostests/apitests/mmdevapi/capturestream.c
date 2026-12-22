@@ -44,19 +44,59 @@ static BOOL open_capture_device(void)
     return SUCCEEDED(hr);
 }
 
+static IAudioEndpointVolume *open_render_volume(void)
+{
+    IMMDeviceEnumerator *enumerator;
+    IAudioEndpointVolume *volume = NULL;
+    IMMDevice *device;
+    HRESULT hr;
+
+    hr = CoCreateInstance(&CLSID_MMDeviceEnumerator, NULL, CLSCTX_ALL,
+                          &IID_IMMDeviceEnumerator, (void **)&enumerator);
+    if (FAILED(hr))
+        return NULL;
+    hr = IMMDeviceEnumerator_GetDefaultAudioEndpoint(enumerator, eRender,
+                                                      eConsole, &device);
+    if (SUCCEEDED(hr))
+    {
+        IMMDevice_Activate(device, &IID_IAudioEndpointVolume, CLSCTX_ALL,
+                           NULL, (void **)&volume);
+        IMMDevice_Release(device);
+    }
+    IMMDeviceEnumerator_Release(enumerator);
+    return volume;
+}
+
 static void test_endpoint_volume(void)
 {
     IAudioEndpointVolume *volume;
-    float original, changed, observed;
-    BOOL original_mute, observed_mute;
-    DWORD support;
+    IAudioEndpointVolume *render_volume;
+    float original, changed, observed, render_original, render_observed;
+    BOOL original_mute, observed_mute, render_original_mute, render_observed_mute;
+    DWORD support, render_support;
+    BOOL have_render_level = FALSE, have_render_mute = FALSE;
     HRESULT hr;
+
+    render_volume = open_render_volume();
+    if (render_volume)
+    {
+        have_render_level = SUCCEEDED(IAudioEndpointVolume_GetMasterVolumeLevelScalar(
+            render_volume, &render_original));
+        have_render_mute = SUCCEEDED(IAudioEndpointVolume_QueryHardwareSupport(
+            render_volume, &render_support)) &&
+            (render_support & ENDPOINT_HARDWARE_SUPPORT_MUTE) &&
+            SUCCEEDED(IAudioEndpointVolume_GetMute(render_volume, &render_original_mute));
+    }
 
     hr = IMMDevice_Activate(capture_device, &IID_IAudioEndpointVolume,
                             CLSCTX_ALL, NULL, (void **)&volume);
     ok(hr == S_OK, "IAudioEndpointVolume Activate: %#lx\n", hr);
     if (FAILED(hr))
+    {
+        if (render_volume)
+            IAudioEndpointVolume_Release(render_volume);
         return;
+    }
 
     hr = IAudioEndpointVolume_GetMasterVolumeLevelScalar(volume, &original);
     ok(hr == S_OK, "GetMasterVolumeLevelScalar: %#lx\n", hr);
@@ -70,6 +110,17 @@ static void test_endpoint_volume(void)
         if (SUCCEEDED(hr))
             ok(observed > changed - 0.01f && observed < changed + 0.01f,
                "level %f, expected %f\n", observed, changed);
+        if (have_render_level)
+        {
+            hr = IAudioEndpointVolume_GetMasterVolumeLevelScalar(render_volume,
+                                                                  &render_observed);
+            ok(hr == S_OK, "render GetMasterVolumeLevelScalar: %#lx\n", hr);
+            if (SUCCEEDED(hr))
+                ok(render_observed > render_original - 0.01f &&
+                   render_observed < render_original + 0.01f,
+                   "render level changed from %f to %f\n",
+                   render_original, render_observed);
+        }
         hr = IAudioEndpointVolume_SetMasterVolumeLevelScalar(volume, original, NULL);
         ok(hr == S_OK, "restore master volume: %#lx\n", hr);
     }
@@ -89,12 +140,31 @@ static void test_endpoint_volume(void)
             if (SUCCEEDED(hr))
                 ok(observed_mute == !original_mute, "mute %u, expected %u\n",
                    observed_mute, !original_mute);
+            if (have_render_mute)
+            {
+                hr = IAudioEndpointVolume_GetMute(render_volume,
+                                                  &render_observed_mute);
+                ok(hr == S_OK, "render GetMute: %#lx\n", hr);
+                if (SUCCEEDED(hr))
+                    ok(render_observed_mute == render_original_mute,
+                       "render mute changed from %u to %u\n",
+                       render_original_mute, render_observed_mute);
+            }
             hr = IAudioEndpointVolume_SetMute(volume, original_mute, NULL);
             ok(hr == S_OK, "restore mute: %#lx\n", hr);
         }
     }
 
     IAudioEndpointVolume_Release(volume);
+    if (render_volume)
+    {
+        if (have_render_level)
+            IAudioEndpointVolume_SetMasterVolumeLevelScalar(render_volume,
+                                                            render_original, NULL);
+        if (have_render_mute)
+            IAudioEndpointVolume_SetMute(render_volume, render_original_mute, NULL);
+        IAudioEndpointVolume_Release(render_volume);
+    }
 }
 
 static BOOL open_client(struct capture_client *client, const WAVEFORMATEX *format, DWORD flags)

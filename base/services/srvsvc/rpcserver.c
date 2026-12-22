@@ -28,6 +28,9 @@
 
 #include "precomp.h"
 
+#include <lmapibuf.h>
+#include <lmwksta.h>
+
 #include "ndk/kefuncs.h"
 #include "ndk/rtlfuncs.h"
 #include "winerror.h"
@@ -36,6 +39,51 @@
 WINE_DEFAULT_DEBUG_CHANNEL(srvsvc);
 
 /* FUNCTIONS *****************************************************************/
+
+/* midl_user_allocate copy of a wide string, NULL when the source is NULL or memory is short. */
+static
+PWSTR
+SrvsvcDupString(
+    PCWSTR Source)
+{
+    PWSTR Copy;
+    SIZE_T Size;
+
+    if (Source == NULL)
+        return NULL;
+    Size = (wcslen(Source) + 1) * sizeof(WCHAR);
+    Copy = midl_user_allocate(Size);
+    if (Copy != NULL)
+        memcpy(Copy, Source, Size);
+    return Copy;
+}
+
+/* The transport list is for authenticated callers: an anonymous or unidentifiable one is refused. */
+static
+BOOL
+SrvsvcCallerIsAuthenticated(VOID)
+{
+    BYTE Buffer[SECURITY_MAX_SID_SIZE + sizeof(TOKEN_USER)];
+    BYTE Anonymous[SECURITY_MAX_SID_SIZE];
+    DWORD Length, SidLength = sizeof(Anonymous);
+    HANDLE hToken = NULL;
+    BOOL Result = FALSE;
+
+    if (RpcImpersonateClient(NULL) != RPC_S_OK)
+        return FALSE;
+
+    if (OpenThreadToken(GetCurrentThread(), TOKEN_QUERY, TRUE, &hToken))
+    {
+        if (GetTokenInformation(hToken, TokenUser, Buffer, sizeof(Buffer), &Length) &&
+            CreateWellKnownSid(WinAnonymousSid, NULL, Anonymous, &SidLength))
+            Result = !EqualSid(((PTOKEN_USER)Buffer)->User.Sid, Anonymous);
+        CloseHandle(hToken);
+    }
+
+    RpcRevertToSelf();
+    return Result;
+}
+
 
 DWORD
 WINAPI
@@ -332,11 +380,13 @@ __stdcall
 NetrServerGetInfo(
     SRVSVC_HANDLE ServerName,
     DWORD Level,
-    LPSERVER_INFO *InfoStruct)
+    LPSERVER_INFO InfoStruct)
 {
     WCHAR szComputerName[MAX_COMPUTERNAME_LENGTH + 1];
     DWORD dwComputerNameLength;
-    PSERVER_INFO pServerInfo = NULL;
+    LPSERVER_INFO_100 pInfo100 = NULL;
+    LPSERVER_INFO_101 pInfo101 = NULL;
+    LPSERVER_INFO_102 pInfo102 = NULL;
     OSVERSIONINFOW VersionInfo;
 
     TRACE("NetrServerGetInfo(%p %lu %p)\n",
@@ -352,75 +402,75 @@ NetrServerGetInfo(
     switch (Level)
     {
         case 100:
-            pServerInfo = midl_user_allocate(sizeof(SERVER_INFO_100));
-            if (pServerInfo == NULL)
+            pInfo100 = midl_user_allocate(sizeof(SERVER_INFO_100));
+            if (pInfo100 == NULL)
                 return ERROR_NOT_ENOUGH_MEMORY;
 
-            pServerInfo->ServerInfo100.sv100_name = midl_user_allocate(dwComputerNameLength * sizeof(WCHAR));
-            if (pServerInfo->ServerInfo100.sv100_name == NULL)
+            pInfo100->sv100_name = midl_user_allocate(dwComputerNameLength * sizeof(WCHAR));
+            if (pInfo100->sv100_name == NULL)
             {
-                midl_user_free(pServerInfo);
+                midl_user_free(pInfo100);
                 return ERROR_NOT_ENOUGH_MEMORY;
             }
 
-            pServerInfo->ServerInfo100.sv100_platform_id = PLATFORM_ID_NT;
-            wcscpy(pServerInfo->ServerInfo100.sv100_name, szComputerName);
+            pInfo100->sv100_platform_id = PLATFORM_ID_NT;
+            wcscpy(pInfo100->sv100_name, szComputerName);
 
-            *InfoStruct = pServerInfo;
+            InfoStruct->ServerInfo100 = pInfo100;
             break;
 
         case 101:
-            pServerInfo = midl_user_allocate(sizeof(SERVER_INFO_101));
-            if (pServerInfo == NULL)
+            pInfo101 = midl_user_allocate(sizeof(SERVER_INFO_101));
+            if (pInfo101 == NULL)
                 return ERROR_NOT_ENOUGH_MEMORY;
 
-            pServerInfo->ServerInfo101.sv101_name = midl_user_allocate(dwComputerNameLength * sizeof(WCHAR));
-            if (pServerInfo->ServerInfo101.sv101_name == NULL)
+            pInfo101->sv101_name = midl_user_allocate(dwComputerNameLength * sizeof(WCHAR));
+            if (pInfo101->sv101_name == NULL)
             {
-                midl_user_free(pServerInfo);
+                midl_user_free(pInfo101);
                 return ERROR_NOT_ENOUGH_MEMORY;
             }
 
-            pServerInfo->ServerInfo101.sv101_platform_id = PLATFORM_ID_NT;
-            wcscpy(pServerInfo->ServerInfo101.sv101_name, szComputerName);
+            pInfo101->sv101_platform_id = PLATFORM_ID_NT;
+            wcscpy(pInfo101->sv101_name, szComputerName);
 
-            pServerInfo->ServerInfo101.sv101_version_major = VersionInfo.dwMajorVersion;
-            pServerInfo->ServerInfo101.sv101_version_minor = VersionInfo.dwMinorVersion;
-            pServerInfo->ServerInfo101.sv101_type = dwServiceBits | SV_TYPE_NT;
-            pServerInfo->ServerInfo101.sv101_comment = NULL; /* FIXME */
+            pInfo101->sv101_version_major = VersionInfo.dwMajorVersion;
+            pInfo101->sv101_version_minor = VersionInfo.dwMinorVersion;
+            pInfo101->sv101_type = dwServiceBits | SV_TYPE_NT;
+            pInfo101->sv101_comment = NULL; /* FIXME */
 
-            *InfoStruct = pServerInfo;
+            InfoStruct->ServerInfo101 = pInfo101;
             break;
 
         case 102:
-            pServerInfo = midl_user_allocate(sizeof(SERVER_INFO_102));
-            if (pServerInfo == NULL)
+            pInfo102 = midl_user_allocate(sizeof(SERVER_INFO_102));
+            if (pInfo102 == NULL)
                 return ERROR_NOT_ENOUGH_MEMORY;
 
-            pServerInfo->ServerInfo102.sv102_name = midl_user_allocate(dwComputerNameLength * sizeof(WCHAR));
-            if (pServerInfo->ServerInfo102.sv102_name == NULL)
+            pInfo102->sv102_name = midl_user_allocate(dwComputerNameLength * sizeof(WCHAR));
+            if (pInfo102->sv102_name == NULL)
             {
-                midl_user_free(pServerInfo);
+                midl_user_free(pInfo102);
                 return ERROR_NOT_ENOUGH_MEMORY;
             }
 
-            pServerInfo->ServerInfo102.sv102_platform_id = PLATFORM_ID_NT;
-            wcscpy(pServerInfo->ServerInfo102.sv102_name, szComputerName);
+            pInfo102->sv102_platform_id = PLATFORM_ID_NT;
+            wcscpy(pInfo102->sv102_name, szComputerName);
 
-            pServerInfo->ServerInfo102.sv102_version_major = VersionInfo.dwMajorVersion;
-            pServerInfo->ServerInfo102.sv102_version_minor = VersionInfo.dwMinorVersion;
-            pServerInfo->ServerInfo102.sv102_type = dwServiceBits | SV_TYPE_NT;
-            pServerInfo->ServerInfo102.sv102_comment = NULL; /* FIXME */
+            pInfo102->sv102_version_major = VersionInfo.dwMajorVersion;
+            pInfo102->sv102_version_minor = VersionInfo.dwMinorVersion;
+            pInfo102->sv102_type = dwServiceBits | SV_TYPE_NT;
+            pInfo102->sv102_comment = NULL; /* FIXME */
 
-            pServerInfo->ServerInfo102.sv102_users = 0; /* FIXME */
-            pServerInfo->ServerInfo102.sv102_disc = 0; /* FIXME */
-            pServerInfo->ServerInfo102.sv102_hidden = SV_VISIBLE; /* FIXME */
-            pServerInfo->ServerInfo102.sv102_announce = 0; /* FIXME */
-            pServerInfo->ServerInfo102.sv102_anndelta = 0; /* FIXME */
-            pServerInfo->ServerInfo102.sv102_licenses = 0; /* FIXME */
-            pServerInfo->ServerInfo102.sv102_userpath = NULL; /* FIXME */
+            pInfo102->sv102_users = 0; /* FIXME */
+            pInfo102->sv102_disc = 0; /* FIXME */
+            pInfo102->sv102_hidden = SV_VISIBLE; /* FIXME */
+            pInfo102->sv102_announce = 0; /* FIXME */
+            pInfo102->sv102_anndelta = 0; /* FIXME */
+            pInfo102->sv102_licenses = 0; /* FIXME */
+            pInfo102->sv102_userpath = NULL; /* FIXME */
 
-            *InfoStruct = pServerInfo;
+            InfoStruct->ServerInfo102 = pInfo102;
             break;
 
         default:
@@ -536,8 +586,112 @@ NetrServerTransportEnum(
     DWORD *TotalEntries,
     DWORD *ResumeHandle)
 {
-    UNIMPLEMENTED;
-    return ERROR_CALL_NOT_IMPLEMENTED;
+    PWKSTA_TRANSPORT_INFO_0 Transports = NULL;
+    PSERVER_XPORT_INFO_0_CONTAINER Container;
+    PSERVER_TRANSPORT_INFO_0 Entries = NULL;
+    DWORD Read = 0, Total = 0, i;
+    NET_API_STATUS Status;
+
+    TRACE("NetrServerTransportEnum(%p %p %lu %p %p)\n",
+          ServerName, InfoStruct, PreferedMaximumLength, TotalEntries, ResumeHandle);
+
+    if (!SrvsvcCallerIsAuthenticated())
+        return ERROR_ACCESS_DENIED;
+
+    if (InfoStruct == NULL || TotalEntries == NULL)
+        return ERROR_INVALID_PARAMETER;
+
+    /* Level 0 is what net.exe and the netapi32 wrapper ask for; the others are not provided yet. */
+    if (InfoStruct->Level != 0)
+        return ERROR_INVALID_LEVEL;
+
+    Container = InfoStruct->XportInfo.Level0;
+    if (Container == NULL)
+        return ERROR_INVALID_PARAMETER;
+
+    /* The transports are the NetBIOS adapters, the same list the workstation side reports.
+     * Stopgap: Windows takes this list from srv.sys; here it comes from the workstation
+     * enumeration in netapi32, which fails if that cannot run. */
+    Status = NetWkstaTransportEnum(NULL, 0, (LPBYTE *)&Transports, MAX_PREFERRED_LENGTH,
+                                   &Read, &Total, NULL);
+    if (Status == ERROR_NETWORK_UNREACHABLE)
+    {
+        /* No adapter: an empty list, not a failure. */
+        Read = 0;
+        Total = 0;
+        Status = NERR_Success;
+    }
+    if (Status != NERR_Success && Status != ERROR_MORE_DATA)
+        return Status;
+
+    if (Read != 0)
+    {
+        Entries = midl_user_allocate(Read * sizeof(SERVER_TRANSPORT_INFO_0));
+        if (Entries == NULL)
+        {
+            NetApiBufferFree(Transports);
+            return ERROR_NOT_ENOUGH_MEMORY;
+        }
+        ZeroMemory(Entries, Read * sizeof(SERVER_TRANSPORT_INFO_0));
+
+        for (i = 0; i < Read; i++)
+        {
+            Entries[i].svti0_numberofvcs = Transports[i].wkti0_number_of_vcs;
+            Entries[i].svti0_transportname = SrvsvcDupString(Transports[i].wkti0_transport_name);
+            Entries[i].svti0_networkaddress = SrvsvcDupString(Transports[i].wkti0_transport_address);
+
+            /* As on Windows: the 16-byte NetBIOS server name, upper case, space padded, 0x20 suffix. */
+            Entries[i].svti0_transportaddress = midl_user_allocate(16);
+            if (Entries[i].svti0_transportaddress != NULL)
+            {
+                WCHAR szName[MAX_COMPUTERNAME_LENGTH + 1];
+                DWORD dwLength = ARRAYSIZE(szName);
+                DWORD j;
+
+                memset(Entries[i].svti0_transportaddress, ' ', 16);
+                if (GetComputerNameW(szName, &dwLength))
+                {
+                    for (j = 0; j < dwLength && j < 15; j++)
+                    {
+                        WCHAR ch = szName[j];
+
+                        Entries[i].svti0_transportaddress[j] =
+                            (ch >= L'a' && ch <= L'z') ? (unsigned char)(ch - L'a' + L'A') :
+                            (ch < 0x80) ? (unsigned char)ch : '?';
+                    }
+                }
+                Entries[i].svti0_transportaddresslength = 16;
+            }
+
+            if (Entries[i].svti0_transportname == NULL ||
+                Entries[i].svti0_networkaddress == NULL ||
+                Entries[i].svti0_transportaddress == NULL)
+            {
+                /* Out of memory: do not return a half-filled entry. Free what was copied. */
+                DWORD k;
+
+                for (k = 0; k <= i; k++)
+                {
+                    if (Entries[k].svti0_transportname) midl_user_free(Entries[k].svti0_transportname);
+                    if (Entries[k].svti0_networkaddress) midl_user_free(Entries[k].svti0_networkaddress);
+                    if (Entries[k].svti0_transportaddress) midl_user_free(Entries[k].svti0_transportaddress);
+                }
+                midl_user_free(Entries);
+                NetApiBufferFree(Transports);
+                return ERROR_NOT_ENOUGH_MEMORY;
+            }
+        }
+    }
+
+    NetApiBufferFree(Transports);
+
+    Container->EntriesRead = Read;
+    Container->Buffer = Entries;
+    *TotalEntries = Total;
+    if (ResumeHandle != NULL)
+        *ResumeHandle = 0;
+
+    return NERR_Success;
 }
 
 

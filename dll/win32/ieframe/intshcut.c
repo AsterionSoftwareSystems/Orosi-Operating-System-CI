@@ -660,6 +660,14 @@ static HRESULT WINAPI PersistFile_Save(IPersistFile *pFile, LPCOLESTR pszFileNam
             WriteFile(file, url, lstrlenA(url), &bytesWritten, NULL);
             WriteFile(file, str_eol, ARRAY_SIZE(str_eol) - 1, &bytesWritten, NULL);
 
+#ifdef __REACTOS__
+            if ((pPropStgRead = This->open_propstg))
+            {
+                IPropertyStorage_AddRef(pPropStgRead);
+                hr = S_OK;
+            }
+            else
+#endif
             hr = IPropertySetStorage_Open(This->property_set_storage, &FMTID_Intshcut, STGM_READ|STGM_SHARE_EXCLUSIVE, &pPropStgRead);
             if (SUCCEEDED(hr))
             {
@@ -695,11 +703,18 @@ static HRESULT WINAPI PersistFile_Save(IPersistFile *pFile, LPCOLESTR pszFileNam
                 else
                 {
                     TRACE("Unable to read properties.\n");
+#ifdef __REACTOS__
+                    IPropertyStorage_Release(pPropStgRead);
+                    hr = S_OK;
+#endif
                 }
             }
             else
             {
                TRACE("Unable to get the IPropertyStorage.\n");
+#ifdef __REACTOS__
+               hr = S_OK;
+#endif
             }
 
             CloseHandle(file);
@@ -822,6 +837,8 @@ static ULONG WINAPI shortcut_propstg_Release(IPropertyStorage *iface)
 
     if (!ref)
     {
+        if (This->shortcut->open_propstg == This->inner)
+            This->shortcut->open_propstg = NULL;
         IPropertyStorage_Release(This->inner);
         IPersistFile_Release(&This->shortcut->IPersistFile_iface);
         free(This);
@@ -987,6 +1004,7 @@ static HRESULT WINAPI PropertySetStorage_Open(
         wrapper->ref = 1;
         wrapper->inner = inner;
         wrapper->shortcut = This;
+        This->open_propstg = inner;
         IPersistFile_AddRef(&This->IPersistFile_iface);
         *ppprstg = &wrapper->IPropertyStorage_iface;
         return S_OK;

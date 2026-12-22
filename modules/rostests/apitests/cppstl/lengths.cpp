@@ -88,6 +88,9 @@ START_TEST(lengths)
     ptrdiff_t diffs[3] = { -1, -1, -1 };
     _snprintf(buffer, sizeof(buffer), "abcdefg%tn", &diffs[1]);
     ok(diffs[1] == 7 && diffs[0] == -1 && diffs[2] == -1, "%%tn: %lld\n", (long long)diffs[1]);
+    int ints[3] = { -1, -1, -1 };
+    _snprintf(buffer, sizeof(buffer), "abc%I32n", &ints[1]);
+    ok(ints[1] == 3 && ints[0] == -1 && ints[2] == -1, "%%I32n: %d\n", ints[1]);
     int plain = -1;
     _snprintf(buffer, sizeof(buffer), "a%n", &plain);
     ok(plain == 1, "%%n: %d\n", plain);

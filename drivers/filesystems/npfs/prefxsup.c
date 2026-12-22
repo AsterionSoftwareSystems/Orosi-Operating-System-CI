@@ -66,6 +66,14 @@ NpFindRelativePrefix(IN PNP_DCB Dcb,
 
     ASSERT(Dcb->NodeType == NPFS_NTC_ROOT_DCB);
 
+    /* "\name" relative to the root names the same pipe as "name", as on Windows */
+    if ((Length >= sizeof(WCHAR)) && (Name->Buffer[0] == OBJ_NAME_PATH_SEPARATOR))
+    {
+        Fcb = NpFindPrefix(Name, CaseInsensitiveIndex, Prefix);
+        *FoundFcb = Fcb;
+        return STATUS_SUCCESS;
+    }
+
     Buffer = ExAllocatePoolWithTag(PagedPool, MaximumLength, NPFS_NAME_BLOCK_TAG);
     if (!Buffer)
     {

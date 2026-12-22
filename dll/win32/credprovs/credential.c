@@ -414,6 +414,14 @@ Credential_GetSerialization(ICredentialProviderCredential2 *iface, CREDENTIAL_PR
     return S_OK;
 }
 
+static BOOL
+IsAccountRestriction(_In_ NTSTATUS Status)
+{
+    return Status == STATUS_ACCOUNT_RESTRICTION || Status == STATUS_INVALID_LOGON_HOURS ||
+           Status == STATUS_INVALID_WORKSTATION || Status == STATUS_ACCOUNT_DISABLED ||
+           Status == STATUS_ACCOUNT_EXPIRED || Status == STATUS_ACCOUNT_LOCKED_OUT;
+}
+
 static HRESULT WINAPI
 Credential_ReportResult(ICredentialProviderCredential2 *iface, NTSTATUS ntsStatus, NTSTATUS ntsSubstatus,
                         LPWSTR *ppszOptionalStatusText, CREDENTIAL_PROVIDER_STATUS_ICON *pcpsiOptionalStatusIcon)
@@ -442,7 +450,7 @@ Credential_ReportResult(ICredentialProviderCredential2 *iface, NTSTATUS ntsStatu
         Text = IDS_PASSWORD_CHANGED;
         Icon = CPSI_SUCCESS;
     }
-    else if (This->Scenario == CPUS_CHANGE_PASSWORD)
+    else if (This->Scenario == CPUS_CHANGE_PASSWORD && !IsAccountRestriction(ntsStatus))
     {
         /* SAM's verdict on a change: the old password, the new one against policy, or anything else. */
         if (ntsStatus == STATUS_WRONG_PASSWORD)

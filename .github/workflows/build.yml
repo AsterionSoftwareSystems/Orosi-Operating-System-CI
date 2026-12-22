@@ -192,6 +192,11 @@ jobs:
         . "$HOME/.local/opt/rosbe/rosbe-env.sh"
         ninja -C ${{steps.configure.outputs.outdir}} -j$(nproc) bootcd liberntimg liberntvhd -k0
 
+    - name: Check the attribute lists of the built image
+      run: |
+        # Windows chkdsk rejects a list entry whose name offset is not 0x1A (lost once between 1062.10 and main).
+        python3 -I sdk/lib/fslib/ntfslib_new/linux/tests/image_attrlist_scan.py ${{steps.configure.outputs.outdir}}/Orosi.img
+
     - name: Check the LRM-RS kernel exports (special pool routed through Rust)
       if: ${{ env.LRM_RS == 'ON' }}
       run: |

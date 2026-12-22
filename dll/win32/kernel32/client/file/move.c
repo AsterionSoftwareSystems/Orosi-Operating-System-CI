@@ -1123,26 +1123,27 @@ BasepReplaceInOneStep(
         goto Done;
     }
 
+    /* DELETE: a file that is in use without sharing it fails here, before anything changes. */
+    InitializeObjectAttributes(&ObjectAttributes, &NtReplaced, OBJ_CASE_INSENSITIVE, NULL, NULL);
+    Status = NtOpenFile(&Replaced, DELETE | FILE_WRITE_ATTRIBUTES | SYNCHRONIZE, &ObjectAttributes, &IoStatusBlock,
+                        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                        FILE_SYNCHRONOUS_IO_NONALERT | FILE_NON_DIRECTORY_FILE | FILE_OPEN_REPARSE_POINT);
+    if (!NT_SUCCESS(Status))
+        goto Done;
     if (BackupName)
     {
         /* FILE_LINK_INFORMATION has the same layout. */
-        InitializeObjectAttributes(&ObjectAttributes, &NtReplaced, OBJ_CASE_INSENSITIVE, NULL, NULL);
-        Status = NtOpenFile(&Replaced, FILE_WRITE_ATTRIBUTES | SYNCHRONIZE, &ObjectAttributes, &IoStatusBlock,
-                            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-                            FILE_SYNCHRONOUS_IO_NONALERT | FILE_NON_DIRECTORY_FILE | FILE_OPEN_REPARSE_POINT);
-        if (!NT_SUCCESS(Status))
-            goto Done;
         Info->ReplaceIfExists = TRUE;
         Info->FileNameLength = NtBackup.Length;
         RtlCopyMemory(Info->FileName, NtBackup.Buffer, NtBackup.Length);
         Status = NtSetInformationFile(Replaced, &IoStatusBlock, Info,
                                       FIELD_OFFSET(FILE_RENAME_INFORMATION, FileName) + NtBackup.Length,
                                       FileLinkInformation);
-        NtClose(Replaced);
-        if (!NT_SUCCESS(Status))
-            goto Done;
         RtlZeroMemory(Info, FIELD_OFFSET(FILE_RENAME_INFORMATION, FileName));
     }
+    NtClose(Replaced);
+    if (!NT_SUCCESS(Status))
+        goto Done;
 
     *(PULONG)Info = FILE_RENAME_REPLACE_IF_EXISTS | FILE_RENAME_POSIX_SEMANTICS;
     Info->FileNameLength = NtReplaced.Length;

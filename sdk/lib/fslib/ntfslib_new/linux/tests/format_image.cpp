@@ -23,6 +23,7 @@ namespace
 struct HostContext
 {
     int Descriptor;
+    ULONG BytesPerSector;
 };
 
 NTSTATUS
@@ -31,6 +32,16 @@ HostWrite(void* Context, ULONGLONG Offset, ULONG Length, const void* Buffer)
     HostContext* Host = static_cast<HostContext*>(Context);
     const unsigned char* Bytes = static_cast<const unsigned char*>(Buffer);
     ULONG Done = 0;
+
+    if (Offset % Host->BytesPerSector != 0 ||
+        Length % Host->BytesPerSector != 0)
+    {
+        fprintf(stderr, "unaligned write: offset %llu length %u sector %u\n",
+                static_cast<unsigned long long>(Offset),
+                static_cast<unsigned>(Length),
+                static_cast<unsigned>(Host->BytesPerSector));
+        return HOST_STATUS_UNSUCCESSFUL;
+    }
 
     while (Done < Length)
     {
@@ -88,7 +99,7 @@ main(int argc, char** argv)
     if (argc < 3)
     {
         fprintf(stderr,
-                "usage: %s <image> <size-in-mib> [cluster-size] [label]\n",
+                "usage: %s <image> <size-in-mib> [cluster-size] [label] [sector-size]\n",
                 argv[0]);
         return 2;
     }
@@ -98,10 +109,18 @@ main(int argc, char** argv)
     unsigned long ClusterSize = (argc > 3) ? strtoul(argv[3], nullptr, 10) : 0;
     const char* Label = (argc > 4) ? argv[4] : "HOSTTEST";
 
-    const ULONG BytesPerSector = 512;
+    const ULONG BytesPerSector =
+        (argc > 5) ? static_cast<ULONG>(strtoul(argv[5], nullptr, 10)) : 512;
     ULONGLONG SizeBytes = SizeMib * 1024ULL * 1024ULL;
 
+    if (BytesPerSector < 512 || (BytesPerSector & (BytesPerSector - 1)) != 0)
+    {
+        fprintf(stderr, "bad sector size %u\n", static_cast<unsigned>(BytesPerSector));
+        return 2;
+    }
+
     HostContext Host;
+    Host.BytesPerSector = BytesPerSector;
     Host.Descriptor = open(Path, O_RDWR | O_CREAT | O_TRUNC, 0644);
     if (Host.Descriptor < 0)
     {

@@ -20,6 +20,17 @@ typedef struct _USER_MESSAGE
 
 struct _USER_MESSAGE_QUEUE;
 
+/* A kernel copy of the data behind an lParam. The sending thread holds one
+   reference; a message left with a receiver that is still working on it
+   holds another, so the copy lives as long as either of them uses it. */
+typedef struct _SEND_CAPTURE
+{
+  LONG References;
+  PVOID Memory;
+  /* The sender gave up on a receiver that was still working on the copy */
+  BOOLEAN Abandoned;
+} SEND_CAPTURE, *PSEND_CAPTURE;
+
 typedef struct _USER_SENT_MESSAGE
 {
   LIST_ENTRY ListEntry;
@@ -35,8 +46,11 @@ typedef struct _USER_SENT_MESSAGE
   ULONG_PTR CompletionCallbackContext;
   INT HookMessage;
   BOOL HasPackedLParam;
+  PSEND_CAPTURE Capture;
   KEVENT CompletionEvent;
 } USER_SENT_MESSAGE, *PUSER_SENT_MESSAGE;
+
+BOOLEAN FASTCALL MsqReleaseSendCapture(_In_ PSEND_CAPTURE Capture, _In_ BOOLEAN FreeMemory);
 
 #define SMF_RECEIVERDIED    0x00000002
 #define SMF_SENDERDIED      0x00000004

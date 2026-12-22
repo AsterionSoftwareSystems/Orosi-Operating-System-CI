@@ -299,6 +299,58 @@ BOOL FASTCALL ActivateOtherWindowMin(PWND Wnd)
     ActivePrev = (pti->MessageQueue->spwndActivePrev != NULL);
     FindTopWnd = TRUE;
 
+    if (Wnd->spwndOwner)
+    {
+        PWND OwnerRoot = UserGetAncestor(Wnd->spwndOwner, GA_ROOTOWNER);
+        if (OwnerRoot && OwnerRoot != Wnd && VerifyWnd(OwnerRoot) &&
+            !(OwnerRoot->ExStyle & WS_EX_NOACTIVATE) &&
+            (OwnerRoot->style & (WS_VISIBLE | WS_DISABLED)) == WS_VISIBLE &&
+            !(OwnerRoot->style & WS_ICONIC))
+        {
+            UserRefObjectCo(OwnerRoot, &Ref);
+            co_WinPosSetOtherForegroundWindow(OwnerRoot);
+            UserDerefObjectCo(OwnerRoot);
+            return TRUE;
+        }
+    }
+
+    if (UserIsDesktopWindow(Wnd->spwndParent))
+    {
+        PWND Child = Wnd->spwndParent->spwndChild;
+        for (; Child; Child = Child->spwndNext)
+        {
+            if (Child == Wnd || Child->head.pti != pti)
+                continue;
+            if (!VerifyWnd(Child) ||
+                (Child->ExStyle & WS_EX_NOACTIVATE) ||
+                (Child->style & (WS_VISIBLE | WS_DISABLED)) != WS_VISIBLE ||
+                (Child->style & WS_ICONIC))
+                continue;
+            if (Child->ExStyle & WS_EX_TOOLWINDOW)
+                continue;
+            UserRefObjectCo(Child, &Ref);
+            co_WinPosSetOtherForegroundWindow(Child);
+            UserDerefObjectCo(Child);
+            return TRUE;
+        }
+    }
+
+    if (ghwndForeground == UserHMGetHandle(Wnd))
+    {
+        PWND WndPrev = ValidateHwndNoErr(ghwndForegroundPrev);
+        if (WndPrev && WndPrev != Wnd &&
+            WndPrev->head.rpdesk == Wnd->head.rpdesk &&
+            WndPrev->spwndParent && UserIsDesktopWindow(WndPrev->spwndParent) &&
+            (WndPrev->style & (WS_VISIBLE | WS_DISABLED | WS_MINIMIZE)) == WS_VISIBLE &&
+            !(WndPrev->ExStyle & WS_EX_NOACTIVATE) && !(WndPrev->state & WNDS_DESTROYED))
+        {
+            UserRefObjectCo(WndPrev, &Ref);
+            co_WinPosSetOtherForegroundWindow(WndPrev);
+            UserDerefObjectCo(WndPrev);
+            return TRUE;
+        }
+    }
+
     if ((pWndTopMost = IntGetLastTopMostWindow()))
        pWndChild = pWndTopMost->spwndNext;
     else

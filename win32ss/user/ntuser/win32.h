@@ -114,6 +114,8 @@ typedef struct _THREADINFO
     PUNICODE_STRING     pstrAppName;
     struct _USER_SENT_MESSAGE *pusmSent;
     struct _USER_SENT_MESSAGE *pusmCurrent;
+    /* Captured lParam of the send this thread is in, see SEND_CAPTURE */
+    struct _SEND_CAPTURE *pSendCapture;
     /* Queue of messages sent to the queue. */
     LIST_ENTRY          SentMessagesListHead;    // psmsReceiveList
     /* Last message time and ID */

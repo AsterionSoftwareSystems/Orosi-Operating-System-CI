@@ -2495,6 +2495,9 @@ co_IntDoSendMessage( HWND hWnd,
     PTHREADINFO ptiSendTo;
     MSGCAPTURE Capture;
     BOOL Captured;
+    PTHREADINFO pti = PsGetCurrentThreadWin32Thread();
+    PSEND_CAPTURE SendCapture = NULL;
+    PSEND_CAPTURE SavedSendCapture;
 
     if (hWnd != HWND_BROADCAST && hWnd != HWND_TOPMOST)
     {
@@ -2546,6 +2549,21 @@ co_IntDoSendMessage( HWND hWnd,
           EngSetLastError(ERROR_INVALID_PARAMETER);
           return (dsm ? 0 : -1);
        }
+
+       /* The copy may have to outlive this call, see SEND_CAPTURE */
+       if (Capture.Size != 0)
+       {
+          SendCapture = ExAllocatePoolWithTag(PagedPool, sizeof(*SendCapture), TAG_MSG);
+          if (!SendCapture)
+          {
+             ExFreePool((PVOID)KernelModeMsg.lParam);
+             EngSetLastError(ERROR_NOT_ENOUGH_MEMORY);
+             return (dsm ? 0 : -1);
+          }
+          SendCapture->References = 1;
+          SendCapture->Memory = (PVOID)KernelModeMsg.lParam;
+          SendCapture->Abandoned = FALSE;
+       }
     }
     else
     {
@@ -2554,6 +2572,9 @@ co_IntDoSendMessage( HWND hWnd,
        KernelModeMsg.wParam  = wParam;
        KernelModeMsg.lParam  = lParam;
     }
+
+    SavedSendCapture = pti->pSendCapture;
+    pti->pSendCapture = SendCapture;
 
     if (!dsm)
     {
@@ -2571,6 +2592,26 @@ co_IntDoSendMessage( HWND hWnd,
                                           dsm->uFlags,
                                           dsm->uTimeout,
                                          &dsm->Result );
+    }
+
+    pti->pSendCapture = SavedSendCapture;
+
+    /* Once a receiver was left alone with the copy, nothing it wrote there is
+       handed back to the caller, however late or early it finished. While it
+       still works on the message it owns the copy and frees it. */
+    if (SendCapture)
+    {
+       BOOLEAN Abandoned = SendCapture->Abandoned;
+
+       if (!MsqReleaseSendCapture(SendCapture, FALSE))
+       {
+          Capture.Size = 0;
+       }
+       else if (Abandoned)
+       {
+          ExFreePool((PVOID)KernelModeMsg.lParam);
+          Capture.Size = 0;
+       }
     }
 
     if (Captured)

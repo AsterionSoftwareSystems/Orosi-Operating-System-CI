@@ -1408,7 +1408,7 @@ WlHlTerminalProc(
             LOGON_STATE State = g_Session ? g_Session->LogonState : STATE_LOGGED_OFF;
             BOOL SignedOut = (State == STATE_LOGGED_OFF || State == STATE_LOGGED_OFF_SAS ||
                               State == STATE_LOCKED || State == STATE_LOCKED_SAS);
-            BOOL Power = !SignedOut || WlHlShutdownWithoutLogon();     /* same gate as the host's flyout */
+            BOOL Power = SignedOut ? WlHlShutdownWithoutLogon() : (g_Session != NULL && WlHostMayPower(g_Session));
 
             if (LoadStringW(hAppInstance, Id, Text, ARRAYSIZE(Text)) == 0)
                 Text[0] = UNICODE_NULL;
@@ -1973,6 +1973,14 @@ WlHlUserMayShutdown(
     return FALSE;
 }
 
+/* A signed-in user's restart, shutdown and sleep need the same right whichever UI asks for them. */
+BOOL
+WlHostMayPower(
+    _In_ PWLSESSION Session)
+{
+    return Session->UserToken == NULL || WlHlUserMayShutdown(Session);
+}
+
 /* What the options page offers, as msgina's LoadOptions decides it (HKLM, then the user's policies). */
 static DWORD
 WlHlOptionsFlags(
@@ -2056,6 +2064,12 @@ WlHostLoggedOnSas(
         LogonStage("options-fallback");
         WlHlStopHost();
         WlHlShowTerminal(WlHostTerminalLevels);
+        if (!WlHlTerminalUp())
+        {
+            ERR("WL: the fallback dialog is not up either, back to the desktop\n");
+            Fallback = FALSE;
+            goto Done;
+        }
     }
 
     for (;;)
@@ -2158,6 +2172,7 @@ WlHostLoggedOnSas(
         break;                          /* Cancel and anything else: back to the desktop */
     }
 
+Done:
     EnterCriticalSection(&g_SubmitLock);
     g_OptionsUp = FALSE;
     g_PendingAction = 0;

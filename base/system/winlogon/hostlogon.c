@@ -1425,7 +1425,6 @@ WlHlTerminalProc(
             }
             if (LOWORD(wParam) == IDCANCEL)
             {
-                /* Signed out: nothing dismisses it but a launch or a power action. Signed in, the user may go back. */
                 if (g_Session != NULL && g_Session->LogonState == STATE_LOGGED_ON_SAS)
                 {
                     EnterCriticalSection(&g_SubmitLock);
@@ -1973,12 +1972,11 @@ WlHlUserMayShutdown(
     return FALSE;
 }
 
-/* A signed-in user's restart, shutdown and sleep need the same right whichever UI asks for them. */
 BOOL
 WlHostMayPower(
     _In_ PWLSESSION Session)
 {
-    return Session->UserToken == NULL || WlHlUserMayShutdown(Session);
+    return Session->UserToken == NULL ? WlHlShutdownWithoutLogon() : WlHlUserMayShutdown(Session);
 }
 
 /* What the options page offers, as msgina's LoadOptions decides it (HKLM, then the user's policies). */

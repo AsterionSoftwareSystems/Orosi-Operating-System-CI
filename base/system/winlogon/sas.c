@@ -46,6 +46,8 @@ VOID WINAPI StopLocalUserPolicyRefresh(VOID);
 #define LOGOFF_THREAD_WAIT 180000
 #define KILL_COM_WAIT 10000
 
+static HANDLE g_AbandonedLogoffThread;
+
 typedef struct tagLOGOFF_SHUTDOWN_DATA
 {
     UINT Flags;
@@ -1118,11 +1120,6 @@ cleanup:
 }
 
 
-/*
- * Waits for a handle while sent messages keep flowing to this thread's windows. The shutdown
- * runs nested inside the SAS window's message handling: a plain wait here would starve any
- * SendMessage aimed at winlogon while the thread being waited for is blocked on it.
- */
 static
 DWORD
 WaitForHandlePumpingSent(
@@ -1226,6 +1223,18 @@ RunLogoffShutdownThread(
         return STATUS_INVALID_PARAMETER;
     }
 
+    if (g_AbandonedLogoffThread)
+    {
+        if (WaitForSingleObject(g_AbandonedLogoffThread, 0) == WAIT_TIMEOUT)
+        {
+            ERR("A previous %s thread is still running; %s\n", pDescName,
+                WLX_SHUTTINGDOWN(wlxAction) ? "going on with the shutdown" : "not starting a second one");
+            return WLX_SHUTTINGDOWN(wlxAction) ? STATUS_SUCCESS : STATUS_UNSUCCESSFUL;
+        }
+        CloseHandle(g_AbandonedLogoffThread);
+        g_AbandonedLogoffThread = NULL;
+    }
+
     /* Prepare data for the logoff/shutdown thread */
     LSData = HeapAlloc(GetProcessHeap(), 0, sizeof(*LSData));
     if (!LSData)
@@ -1274,11 +1283,12 @@ RunLogoffShutdownThread(
     }
     if (WaitForHandlePumpingSent(hThread, LOGOFF_THREAD_WAIT) == WAIT_TIMEOUT)
     {
-        /* The thread still owns LSData; it is left to it rather than freed under it. */
-        ERR("%s thread did not finish within %lu ms, giving the session back\n", pDescName, (ULONG)LOGOFF_THREAD_WAIT);
+        /* The thread still owns LSData. */
+        ERR("%s thread did not finish within %lu ms, %s\n", pDescName, (ULONG)LOGOFF_THREAD_WAIT,
+            WLX_SHUTTINGDOWN(wlxAction) ? "going on with the shutdown" : "giving the session back");
         LogonStage("logoff-thread-abandoned");
-        CloseHandle(hThread);
-        return STATUS_UNSUCCESSFUL;
+        g_AbandonedLogoffThread = hThread;
+        return WLX_SHUTTINGDOWN(wlxAction) ? STATUS_SUCCESS : STATUS_UNSUCCESSFUL;
     }
     HeapFree(GetProcessHeap(), 0, LSData);
     if (!GetExitCodeThread(hThread, &dwExitCode))
@@ -1637,7 +1647,6 @@ ShutdownSessionZero(VOID)
     if (Request && Complete)
     {
         SetEvent(Request);
-        /* wininit bounds the service notification itself; this only covers a wininit that is stuck or gone. */
         if (WaitForHandlePumpingSent(Complete, SESSION_ZERO_SHUTDOWN_WAIT) == WAIT_TIMEOUT)
         {
             ERR("WL: Session 0 did not finish shutting down within %lu ms; services were abandoned, continuing\n",

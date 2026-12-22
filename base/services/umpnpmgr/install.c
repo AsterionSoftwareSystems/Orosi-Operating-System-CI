@@ -478,6 +478,7 @@ InstallDevice(PCWSTR DeviceInstance, BOOL Arrival)
 {
     DEVICE_INSTALL_STATE InstallState;
     BOOL DeviceInstalled = FALSE;
+    DWORD InstallError;
     BOOL ShowWizard = FALSE;
     DWORD Value;
     DWORD ErrCode;
@@ -629,6 +630,8 @@ InstallDevice(PCWSTR DeviceInstance, BOOL Arrival)
                                                ProcessInfo.hProcess);
 
 cleanup:
+    /* Keep the error of the failed step before the cleanup calls change it */
+    InstallError = GetLastError();
     if (hInstallEvent)
         CloseHandle(hInstallEvent);
 
@@ -647,7 +650,7 @@ cleanup:
     if (!DeviceInstalled)
     {
         DPRINT1("InstallDevice failed for DeviceInstance '%ws'\n", DeviceInstance);
-        ReportInstallFailure(DeviceInstance, GetLastError());
+        ReportInstallFailure(DeviceInstance, InstallError);
     }
 
     return DeviceInstalled;

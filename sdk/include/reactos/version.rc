@@ -123,6 +123,7 @@ BEGIN
             VALUE "ProductName",        REACTOS_STR_PRODUCT_NAME
             VALUE "ProductVersion",     REACTOS_STR_PRODUCT_VERSION
             VALUE "LeewayBuildId",      LBI_LABEL_RC
+            VALUE "OrosiBuildStage",    OROSI_STAGE_RC
             VALUE "LeewayBuildAttempt", LBI_ATTEMPT_ID "\0"
             VALUE "LeewaySourceCommit", LBI_SOURCE_COMMIT "\0"
 #ifdef REACTOS_OLESELFREGISTER

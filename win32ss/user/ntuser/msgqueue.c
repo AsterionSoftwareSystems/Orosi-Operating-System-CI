@@ -969,10 +969,32 @@ AllocateUserMessage(BOOL KEvent)
    return Message;
 }
 
+/* Drops one reference. The last one frees the record, and the copy too unless
+   the caller still needs it. Returns TRUE when it was the last reference. */
+BOOLEAN FASTCALL
+MsqReleaseSendCapture(
+    _In_ PSEND_CAPTURE Capture,
+    _In_ BOOLEAN FreeMemory)
+{
+   if (InterlockedDecrement(&Capture->References) != 0)
+      return FALSE;
+
+   if (FreeMemory)
+      ExFreePool(Capture->Memory);
+   ExFreePoolWithTag(Capture, TAG_MSG);
+   return TRUE;
+}
+
 VOID FASTCALL
 FreeUserMessage(PUSER_SENT_MESSAGE Message)
 {
    Message->pkCompletionEvent = NULL;
+
+   if (Message->Capture)
+   {
+      MsqReleaseSendCapture(Message->Capture, TRUE);
+      Message->Capture = NULL;
+   }
 
    /* Remove it from the list */
    RemoveEntryList(&Message->ListEntry);
@@ -1538,6 +1560,18 @@ co_MsqSendMessage(PTHREADINFO ptirec,
    if ((Message->flags & (SMF_RECEIVERBUSY|SMF_RECEIVEDMESSAGE)) != SMF_RECEIVEDMESSAGE)
    {
       Message->flags |= SMF_RECEIVERFREE;
+
+      /* A receiver that is still inside the call goes on reading and writing
+         the captured lParam after this thread has returned: the message takes
+         a reference of its own, dropped when the message is freed. */
+      if ((Message->flags & SMF_RECEIVERBUSY) &&
+          pti->pSendCapture &&
+          pti->pSendCapture->Memory == (PVOID)Message->Msg.lParam)
+      {
+         InterlockedIncrement(&pti->pSendCapture->References);
+         pti->pSendCapture->Abandoned = TRUE;
+         Message->Capture = pti->pSendCapture;
+      }
    }
 
    if (!(Message->flags & SMF_RECEIVERFREE))

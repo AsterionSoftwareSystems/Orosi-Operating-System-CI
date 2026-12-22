@@ -710,22 +710,30 @@ NwifiReceiveFromLower(
 
         for (; NetBuffer != NULL; NetBuffer = NET_BUFFER_NEXT_NB(NetBuffer))
         {
-            UCHAR Frame[NWIFI_MAX_80211_FRAME];
+            PUCHAR Frame;
             ULONG FrameLength = NET_BUFFER_DATA_LENGTH(NetBuffer);
             PNET_BUFFER_LIST UpNbl;
 
-            if (FrameLength == 0 || FrameLength > sizeof(Frame))
+            if (FrameLength == 0 || FrameLength > NWIFI_MAX_RX_INDICATION)
+            {
+                InterlockedIncrement64(&Adapter->RxError);
+                continue;
+            }
+            Frame = (PUCHAR)NwifiAllocate(FrameLength);
+            if (Frame == NULL)
             {
                 InterlockedIncrement64(&Adapter->RxError);
                 continue;
             }
             if (NwifiLinearizeNb(NetBuffer, Frame, FrameLength) != FrameLength)
             {
+                NwifiFree(Frame);
                 InterlockedIncrement64(&Adapter->RxError);
                 continue;
             }
 
             UpNbl = NwifiTranslateRxFrame(Adapter, Frame, FrameLength);
+            NwifiFree(Frame);
             if (UpNbl == NULL)
             {
                 /* Not a translatable data frame (mgmt/ctrl/QoS/foreign). */

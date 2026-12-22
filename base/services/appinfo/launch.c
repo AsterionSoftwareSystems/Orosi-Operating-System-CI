@@ -823,6 +823,7 @@ OpenElevationPackage(
 #define LUA_STATE_MAX       (16 * 1024 * 1024)
 #define LUA_STAGE_MARGIN    (64ULL * 1024 * 1024)
 #define LUA_COPY_CHUNK      (1024 * 1024)
+#define LUA_STAGE_MAX_AGE   (24ULL * 60 * 60 * 10000000)
 
 typedef struct _LUA_STAGE
 {
@@ -926,16 +927,24 @@ SweepLuaStages(VOID)
 {
     WCHAR Root[MAX_PATH], Pattern[MAX_PATH], Dir[MAX_PATH];
     WIN32_FIND_DATAW Data;
+    ULARGE_INTEGER Now, Created;
+    FILETIME Time;
     HANDLE hFind;
 
     if (!LuaStageRoot(Root) || FAILED(StringCchPrintfW(Pattern, _countof(Pattern), L"%ls\\*", Root)))
         return;
+    GetSystemTimeAsFileTime(&Time);
+    Now.LowPart = Time.dwLowDateTime;
+    Now.HighPart = Time.dwHighDateTime;
     hFind = FindFirstFileW(Pattern, &Data);
     if (hFind == INVALID_HANDLE_VALUE)
         return;
     do
     {
+        Created.LowPart = Data.ftCreationTime.dwLowDateTime;
+        Created.HighPart = Data.ftCreationTime.dwHighDateTime;
         if ((Data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && Data.cFileName[0] == L'{' &&
+            Now.QuadPart - Created.QuadPart >= LUA_STAGE_MAX_AGE &&
             SUCCEEDED(StringCchPrintfW(Dir, _countof(Dir), L"%ls\\%ls", Root, Data.cFileName)))
         {
             DeleteLuaStageDir(Dir);

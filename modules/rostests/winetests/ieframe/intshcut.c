@@ -309,6 +309,67 @@ static void test_ReadAndWriteProperties(void)
     }
 }
 
+static void test_SaveWithOpenProperties(void)
+{
+    static WCHAR iconPath[] = L"C:\\arbitrary\\icon.ico";
+    IUniformResourceLocatorW *url;
+    IPropertySetStorage *sets;
+    IPropertyStorage *props;
+    IPersistFile *pf;
+    WCHAR fileName[MAX_PATH], value[MAX_PATH];
+    PROPSPEC ps[2];
+    PROPVARIANT pv[2];
+    HRESULT hr;
+
+    GetTempPathW(MAX_PATH, fileName);
+    lstrcatW(fileName, L"testopenprops.url");
+    DeleteFileW(fileName);
+
+    hr = CoCreateInstance(&CLSID_InternetShortcut, NULL, CLSCTX_ALL, &IID_IUniformResourceLocatorW, (void **)&url);
+    ok(hr == S_OK, "got %08lx\n", hr);
+    if (hr != S_OK)
+        return;
+    hr = url->lpVtbl->SetURL(url, L"https://example.org/", 0);
+    ok(hr == S_OK, "got %08lx\n", hr);
+    hr = url->lpVtbl->QueryInterface(url, &IID_IPropertySetStorage, (void **)&sets);
+    ok(hr == S_OK, "got %08lx\n", hr);
+    hr = IPropertySetStorage_Open(sets, &FMTID_Intshcut, STGM_WRITE, &props);
+    ok(hr == S_OK, "got %08lx\n", hr);
+
+    ps[0].ulKind = PRSPEC_PROPID;
+    ps[0].propid = PID_IS_ICONFILE;
+    ps[1].ulKind = PRSPEC_PROPID;
+    ps[1].propid = PID_IS_ICONINDEX;
+    pv[0].vt = VT_LPWSTR;
+    pv[0].pwszVal = iconPath;
+    pv[1].vt = VT_I4;
+    pv[1].lVal = 3;
+    hr = IPropertyStorage_WriteMultiple(props, 2, ps, pv, 0);
+    ok(hr == S_OK, "got %08lx\n", hr);
+    hr = IPropertyStorage_Commit(props, STGC_DEFAULT);
+    ok(hr == S_OK, "got %08lx\n", hr);
+
+    hr = url->lpVtbl->QueryInterface(url, &IID_IPersistFile, (void **)&pf);
+    ok(hr == S_OK, "got %08lx\n", hr);
+    hr = IPersistFile_Save(pf, fileName, TRUE);
+    ok(hr == S_OK, "Save with the property storage still open: %08lx\n", hr);
+    IPersistFile_Release(pf);
+
+    IPropertyStorage_Release(props);
+    IPropertySetStorage_Release(sets);
+    url->lpVtbl->Release(url);
+
+    value[0] = 0;
+    GetPrivateProfileStringW(L"InternetShortcut", L"URL", L"", value, ARRAY_SIZE(value), fileName);
+    ok(!lstrcmpW(value, L"https://example.org/"), "URL: %s\n", wine_dbgstr_w(value));
+    value[0] = 0;
+    GetPrivateProfileStringW(L"InternetShortcut", L"IconFile", L"", value, ARRAY_SIZE(value), fileName);
+    ok(!lstrcmpiW(value, iconPath), "IconFile: %s\n", wine_dbgstr_w(value));
+    ok(GetPrivateProfileIntW(L"InternetShortcut", L"IconIndex", -1, fileName) == 3, "IconIndex: %d\n",
+       GetPrivateProfileIntW(L"InternetShortcut", L"IconIndex", -1, fileName));
+    DeleteFileW(fileName);
+}
+
 static void test_NullURLs(void)
 {
     LPSTR url = NULL;
@@ -444,6 +505,7 @@ static void test_InternetShortcut(void)
     test_NullURLs();
     test_SetURLFlags();
     test_ReadAndWriteProperties();
+    test_SaveWithOpenProperties();
     test_Load();
 }
 

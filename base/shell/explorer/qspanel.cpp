@@ -318,6 +318,17 @@ Panel::BuildTiles()
     pTile->bEnabled = TRUE;
     pTile->pszGlyph = L"accessibility_20_regular";
     String(IDS_QS_ACCESSIBILITY, pTile->szLabel, _countof(pTile->szLabel));
+    if (m_Net.bHasWlan || m_Radios.cDevices)
+    {
+        /* Airplane mode reads the real radio states: on when every radio is off */
+        pTile = &m_Tiles[m_cTiles++];
+        pTile->Kind = TileKind::Airplane;
+        pTile->bEnabled = TRUE;
+        pTile->bOn = (!m_Net.bHasWlan || !m_Net.bWifiOn) &&
+                     (!m_Radios.cDevices || !TfyDevicesOn(&m_Radios));
+        pTile->pszGlyph = L"airplane_20_regular";
+        String(IDS_QS_AIRPLANE, pTile->szLabel, _countof(pTile->szLabel));
+    }
     if (m_iTilePage * TilesPerPage >= max(m_cTiles, 1u))
         m_iTilePage = 0;
 }
@@ -552,6 +563,20 @@ Panel::ToggleTile(UINT iTile)
             if (!TfyToggleDevices(m_hWnd, &m_Radios, !tile.bOn))
                 return;
             break;
+        case TileKind::Airplane:
+        {
+            /* On when every radio is off; toggling restores or kills them all */
+            BOOL bAirplane = (!m_Net.bHasWlan || !m_Net.bWifiOn) &&
+                             (!m_Radios.cDevices || !TfyDevicesOn(&m_Radios));
+            if (m_Net.bHasWlan)
+            {
+                m_Net.bWifiOn = bAirplane;
+                TfyQsWlanSetRadio(m_Net.bWifiOn);
+            }
+            if (m_Radios.cDevices && !TfyToggleDevices(m_hWnd, &m_Radios, bAirplane))
+                return;
+            break;
+        }
         case TileKind::Accessibility:
             return;
     }
@@ -1955,6 +1980,8 @@ Panel::ItemName(UINT i, LPWSTR pszName, int cchName) const
         case ItemKind::TileToggle:
             if (m_Tiles[item.Index].Kind == TileKind::Bluetooth)
                 String(IDS_QS_BLUETOOTH, pszName, cchName);
+            else if (m_Tiles[item.Index].Kind == TileKind::Airplane)
+                String(IDS_QS_AIRPLANE, pszName, cchName);
             else if (m_Tiles[item.Index].Kind == TileKind::Accessibility)
                 String(IDS_QS_ACCESSIBILITY, pszName, cchName);
             else
@@ -2047,7 +2074,9 @@ Panel::ItemState(UINT i) const
         dwState |= STATE_SYSTEM_FOCUSED;
     if ((int)i == m_iHot)
         dwState |= STATE_SYSTEM_HOTTRACKED;
-    if (item.Kind == ItemKind::TileToggle && m_Tiles[item.Index].bSplit && m_Tiles[item.Index].bOn)
+    if (item.Kind == ItemKind::TileToggle &&
+        (m_Tiles[item.Index].bSplit || m_Tiles[item.Index].Kind == TileKind::Airplane) &&
+        m_Tiles[item.Index].bOn)
         dwState |= STATE_SYSTEM_CHECKED;
     if (item.Kind == ItemKind::TileToggle && !m_Tiles[item.Index].bEnabled)
         dwState |= STATE_SYSTEM_UNAVAILABLE;

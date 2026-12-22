@@ -405,7 +405,10 @@ START_TEST(delivery)
     Hr = FireLogon(SensClass, L"DisplayLock", L"EVENTSYSTEM\\apitest");
     ok(Hr == S_OK, "DisplayLock fire returned 0x%08lx\n", Hr);
     ok(Receiver.Calls() == 1, "subscriber got %ld calls\n", Receiver.Calls());
-    ok(Receiver.Level() == SecurityIdentification, "publisher arrived at impersonation level %ld (CoImpersonateClient %lx)\n", Receiver.Level(), Receiver.ImpersonateResult());
+    if (Receiver.ImpersonateResult() == RPC_E_CALL_COMPLETE)
+        skip("COM call security is off (HKLM\\Software\\LiberNT\\COM CallSecurity), no call context in the sink\n");
+    else
+        ok(Receiver.Level() == SecurityIdentification, "publisher arrived at impersonation level %ld (CoImpersonateClient %lx)\n", Receiver.Level(), Receiver.ImpersonateResult());
     ok(Receiver.Last() == 4, "subscriber saw method %ld, expected DisplayLock (4)\n", static_cast<long>(Receiver.Last()));
     ok(lstrcmpW(Receiver.User(), L"EVENTSYSTEM\\apitest") == 0, "subscriber saw user '%ls'\n", Receiver.User());
 

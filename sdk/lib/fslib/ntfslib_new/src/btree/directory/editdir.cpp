@@ -3691,8 +3691,13 @@ Directory::RedirectFileName(
     /* Names that collate equal have the same length, so the entry keeps its size. */
     Entry = reinterpret_cast<PIndexEntry>(reinterpret_cast<PUCHAR>(Header) + EntryOffset);
     OldValue = reinterpret_cast<PFileNameEx>(Entry->IndexStream);
-    if (Entry->Data.Directory.IndexedFile != MakeFileReference(OldFile) || Entry->StreamLength != ValueLength ||
-        OldValue->NameLength != NewValue->NameLength)
+    if (Entry->Data.Directory.IndexedFile != MakeFileReference(OldFile))
+    {
+        /* Another file's name that differs only in case. */
+        Status = STATUS_NOT_SUPPORTED;
+        goto Done;
+    }
+    if (Entry->StreamLength != ValueLength || OldValue->NameLength != NewValue->NameLength)
     {
         Status = STATUS_FILE_CORRUPT_ERROR;
         goto Done;

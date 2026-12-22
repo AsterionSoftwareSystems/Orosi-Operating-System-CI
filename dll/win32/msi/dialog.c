@@ -4017,6 +4017,10 @@ static UINT dialog_run_message_loop( msi_dialog *dialog )
     if( uiThreadId != GetCurrentThreadId() )
         return SendMessageW( hMsiHiddenWindow, WM_MSI_DIALOG_CREATE, 0, (LPARAM) dialog );
 
+#ifdef __REACTOS__
+    msi_preparing_hide();
+    msi_start_trace_end( "first dialog" );
+#endif
     /* create the dialog window, don't show it yet */
     style = WS_OVERLAPPED | WS_SYSMENU;
     if( dialog->attributes & msidbDialogAttributesVisible )
@@ -4485,6 +4489,13 @@ static INT_PTR CALLBACK basic_ui_proc( HWND hwnd, UINT msg, WPARAM wparam, LPARA
     case WM_INITDIALOG:
         SetWindowLongPtrW( hwnd, DWLP_USER, lparam );
         return TRUE;
+    case WM_CLOSE:
+        if (!ui)
+        {
+            DestroyWindow( hwnd );
+            return TRUE;
+        }
+        break;
     case WM_COMMAND:
         if (LOWORD(wparam) == IDCANCEL && ui)
         {
@@ -4516,11 +4527,45 @@ static void basic_ui_set_string( HWND hwnd, int id, UINT string_id )
     }
 }
 
+static HWND preparing_hwnd;
+
+void msi_preparing_show( void )
+{
+    HWND hwnd;
+
+    if (preparing_hwnd || (gUILevel & INSTALLUILEVEL_MASK) == INSTALLUILEVEL_NONE ||
+        gUIHandlerA || gUIHandlerW || gUIHandlerRecord)
+        return;
+    hwnd = CreateDialogParamW( msi_hInstance, MAKEINTRESOURCEW(IDD_BASIC_UI), gUIhwnd, basic_ui_proc, 0 );
+    if (!hwnd)
+        return;
+    basic_ui_set_string( hwnd, 0, IDS_BASIC_UI_TITLE );
+    basic_ui_set_string( hwnd, IDC_BASIC_UI_TEXT, IDS_BASIC_UI_PREPARE );
+    ShowWindow( GetDlgItem( hwnd, IDCANCEL ), SW_HIDE );
+    ShowWindow( hwnd, SW_SHOW );
+    preparing_hwnd = hwnd;
+    process_pending_messages( hwnd );
+}
+
+void msi_preparing_hide( void )
+{
+    HWND hwnd = preparing_hwnd;
+
+    if (!hwnd)
+        return;
+    preparing_hwnd = NULL;
+    if (GetWindowThreadProcessId( hwnd, NULL ) == GetCurrentThreadId())
+        DestroyWindow( hwnd );
+    else
+        PostMessageW( hwnd, WM_CLOSE, 0, 0 );
+}
+
 void msi_basic_ui_start( MSIPACKAGE *package )
 {
     struct basic_ui *ui;
     WCHAR *remove;
 
+    msi_preparing_hide();
     if (package->basic_ui || !basic_ui_wanted( package ))
         return;
     if (!(ui = calloc( 1, sizeof(*ui) )))

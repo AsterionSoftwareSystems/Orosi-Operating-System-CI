@@ -29,7 +29,7 @@ DisplayServerConfig(
     ConPrintf(StdOut, L"\\\\%s\n", ServerInfo->sv102_name);
 
     PrintPaddedMessageString(4482, nPaddedLength);
-    ConPrintf(StdOut, L"%s\n\n", ServerInfo->sv102_comment);
+    ConPrintf(StdOut, L"%s\n\n", ServerInfo->sv102_comment ? ServerInfo->sv102_comment : L"");
 
     PrintPaddedMessageString(4484, nPaddedLength);
     ConPrintf(StdOut, L"%lu.%lu\n",
@@ -65,6 +65,12 @@ DisplayServerConfig(
 done:
     if (TransportInfo != NULL)
         NetApiBufferFree(TransportInfo);
+
+    if (Status != NERR_Success)
+    {
+        PrintErrorMessage(Status);
+        return 1;
+    }
 
     return 0;
 }
@@ -157,6 +163,12 @@ done:
     if (WorkstationInfo != NULL)
         NetApiBufferFree(WorkstationInfo);
 
+    if (Status != NERR_Success)
+    {
+        PrintErrorMessage(Status);
+        return 1;
+    }
+
     return 0;
 }
 
@@ -234,7 +246,11 @@ cmdConfig(
     {
         Status = NetServerGetInfo(NULL, 102, (PBYTE*)&ServerInfo);
         if (Status != NERR_Success)
+        {
+            PrintErrorMessage(Status);
+            result = 1;
             goto done;
+        }
 
         for (i = 2; i < argc; i++)
         {
@@ -292,9 +308,12 @@ cmdConfig(
 
         if (bModify)
         {
-            Status = NetServerSetInfo(NULL, 102, (PBYTE)&ServerInfo, NULL);
+            Status = NetServerSetInfo(NULL, 102, (PBYTE)ServerInfo, NULL);
             if (Status != NERR_Success)
+            {
+                PrintErrorMessage(Status);
                 result = 1;
+            }
         }
         else
         {

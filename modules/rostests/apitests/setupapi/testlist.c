@@ -34,6 +34,7 @@ extern void func_ProcessorDeviceIds(void);
 extern void func_SetupInstallServicesFromInfSectionEx(void);
 extern void func_SoftwareComponent(void);
 extern void func_SetupCommitFileQueue(void);
+extern void func_SetupCopyOEMInfCatalogOnly(void);
 extern void func_SetupDiClassProperty(void);
 extern void func_SetupDiInstallClassExA(void);
 extern void func_SetupDiOpenDeviceInterface(void);
@@ -77,6 +78,7 @@ const struct test winetest_testlist[] =
     { "SetupInstallServicesFromInfSectionEx", func_SetupInstallServicesFromInfSectionEx},
     { "SoftwareComponent", func_SoftwareComponent },
     { "SetupCommitFileQueue", func_SetupCommitFileQueue },
+    { "SetupCopyOEMInfCatalogOnly", func_SetupCopyOEMInfCatalogOnly },
     { "SetupDiClassProperty", func_SetupDiClassProperty },
     { "SetupDiInstallClassExA", func_SetupDiInstallClassExA},
     { "SetupDiOpenDeviceInterface", func_SetupDiOpenDeviceInterface },

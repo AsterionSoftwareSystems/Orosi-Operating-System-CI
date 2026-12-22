@@ -2495,6 +2495,9 @@ co_IntDoSendMessage( HWND hWnd,
     PTHREADINFO ptiSendTo;
     MSGCAPTURE Capture;
     BOOL Captured;
+    PTHREADINFO pti = PsGetCurrentThreadWin32Thread();
+    PSEND_CAPTURE SendCapture = NULL;
+    PSEND_CAPTURE SavedSendCapture;
 
     if (hWnd != HWND_BROADCAST && hWnd != HWND_TOPMOST)
     {
@@ -2546,6 +2549,21 @@ co_IntDoSendMessage( HWND hWnd,
           EngSetLastError(ERROR_INVALID_PARAMETER);
           return (dsm ? 0 : -1);
        }
+
+       /* The copy may have to outlive this call, see SEND_CAPTURE */
+       if (Capture.Size != 0)
+       {
+          SendCapture = ExAllocatePoolWithTag(PagedPool, sizeof(*SendCapture), TAG_MSG);
+          if (!SendCapture)
+          {
+             ExFreePool((PVOID)KernelModeMsg.lParam);
+             EngSetLastError(ERROR_NOT_ENOUGH_MEMORY);
+             return (dsm ? 0 : -1);
+          }
+          SendCapture->References = 1;
+          SendCapture->Memory = (PVOID)KernelModeMsg.lParam;
+          SendCapture->Abandoned = FALSE;
+       }
     }
     else
     {
@@ -2554,6 +2572,9 @@ co_IntDoSendMessage( HWND hWnd,
        KernelModeMsg.wParam  = wParam;
        KernelModeMsg.lParam  = lParam;
     }
+
+    SavedSendCapture = pti->pSendCapture;
+    pti->pSendCapture = SendCapture;
 
     if (!dsm)
     {
@@ -2571,6 +2592,26 @@ co_IntDoSendMessage( HWND hWnd,
                                           dsm->uFlags,
                                           dsm->uTimeout,
                                          &dsm->Result );
+    }
+
+    pti->pSendCapture = SavedSendCapture;
+
+    /* Once a receiver was left alone with the copy, nothing it wrote there is
+       handed back to the caller, however late or early it finished. While it
+       still works on the message it owns the copy and frees it. */
+    if (SendCapture)
+    {
+       BOOLEAN Abandoned = SendCapture->Abandoned;
+
+       if (!MsqReleaseSendCapture(SendCapture, FALSE))
+       {
+          Capture.Size = 0;
+       }
+       else if (Abandoned)
+       {
+          ExFreePool((PVOID)KernelModeMsg.lParam);
+          Capture.Size = 0;
+       }
     }
 
     if (Captured)
@@ -3946,6 +3987,26 @@ co_IntCallDefWindowProc(PWND Window, UINT Msg, WPARAM wParam, LPARAM lParam, BOO
     return Result;
 }
 
+static VOID
+co_IntBroadcastOne(HWND hWnd, UINT Msg, WPARAM wParam, LPARAM lParam, DWORD Flags)
+{
+    ULONG_PTR Result;
+    UINT fuFlags;
+
+    if (Flags & BSF_SENDNOTIFYMESSAGE)
+    {
+        UserSendNotifyMessage(hWnd, Msg, wParam, lParam);
+        return;
+    }
+    if (Flags & (BSF_FORCEIFHUNG | BSF_NOHANG))
+        fuFlags = SMTO_ABORTIFHUNG;
+    else if (Flags & BSF_NOTIMEOUTIFNOTHUNG)
+        fuFlags = SMTO_NOTIMEOUTIFNOTHUNG;
+    else
+        fuFlags = SMTO_NORMAL;
+    co_IntSendMessageTimeout(hWnd, Msg, wParam, lParam, fuFlags, 2000, &Result);
+}
+
 LRESULT APIENTRY
 NtUserMessageCall( HWND hWnd,
                    UINT Msg,
@@ -4070,6 +4131,9 @@ NtUserMessageCall( HWND hWnd,
         {
             BROADCASTPARM parm, *retparam;
             DWORD_PTR RetVal = 0;
+            MSG UserModeMsg, KernelModeMsg;
+            MSGCAPTURE Capture;
+            BOOL Captured = FALSE;
 
             if (ResultInfo)
             {
@@ -4086,6 +4150,27 @@ NtUserMessageCall( HWND hWnd,
             }
             else
                 break;
+
+            if (lParam && is_pointer_message(Msg, wParam))
+            {
+                if (parm.flags & BSF_POSTMESSAGE)
+                {
+                    EngSetLastError(ERROR_MESSAGE_SYNC_ONLY);
+                    break;
+                }
+                parm.flags &= ~BSF_SENDNOTIFYMESSAGE;
+                UserModeMsg.hwnd = NULL;
+                UserModeMsg.message = Msg;
+                UserModeMsg.wParam = wParam;
+                UserModeMsg.lParam = lParam;
+                if (!NT_SUCCESS(CopyMsgToKernelMem(&KernelModeMsg, &UserModeMsg, FindMsgMemory(Msg), &Capture)))
+                {
+                    EngSetLastError(ERROR_INVALID_PARAMETER);
+                    break;
+                }
+                Captured = TRUE;
+                lParam = KernelModeMsg.lParam;
+            }
 
             if ( parm.recipients & BSM_ALLDESKTOPS ||
                  parm.recipients == BSM_ALLCOMPONENTS )
@@ -4175,7 +4260,7 @@ NtUserMessageCall( HWND hWnd,
                         }
                         _SEH2_EXCEPT(EXCEPTION_EXECUTE_HANDLER)
                         {
-                           _SEH2_YIELD(break);
+                           _SEH2_YIELD(goto BroadcastDone);
                         }
                         _SEH2_END;
                         if (!Ret) break; // Have a hit! Let everyone know!
@@ -4211,7 +4296,7 @@ NtUserMessageCall( HWND hWnd,
                   {
                      if (List != NULL)
                      {
-                        UserSendNotifyMessage(UserHMGetHandle(pwndDesk), Msg, wParam, lParam);
+                        co_IntBroadcastOne(UserHMGetHandle(pwndDesk), Msg, wParam, lParam, parm.flags);
 
                         for (i = 0; List[i]; i++)
                         {
@@ -4227,7 +4312,7 @@ NtUserMessageCall( HWND hWnd,
                               if ( pwnd->head.pti == gptiCurrent )
                                  continue;
                            }
-                           UserSendNotifyMessage(List[i], Msg, wParam, lParam);
+                           co_IntBroadcastOne(List[i], Msg, wParam, lParam, parm.flags);
                         }
                         ExFreePoolWithTag(List, USERTAG_WINDOWLIST);
                      }
@@ -4319,7 +4404,7 @@ NtUserMessageCall( HWND hWnd,
                      }
                      _SEH2_EXCEPT(EXCEPTION_EXECUTE_HANDLER)
                      {
-                        _SEH2_YIELD(break);
+                        _SEH2_YIELD(goto BroadcastDone);
                      }
                      _SEH2_END;
                   }
@@ -4354,7 +4439,7 @@ NtUserMessageCall( HWND hWnd,
                {
                   if (List != NULL)
                   {
-                     UserSendNotifyMessage(UserHMGetHandle(pwndDesk), Msg, wParam, lParam);
+                     co_IntBroadcastOne(UserHMGetHandle(pwndDesk), Msg, wParam, lParam, parm.flags);
 
                      for (i = 0; List[i]; i++)
                      {
@@ -4370,13 +4455,16 @@ NtUserMessageCall( HWND hWnd,
                            if ( pwnd->head.pti == gptiCurrent )
                               continue;
                         }
-                        UserSendNotifyMessage(List[i], Msg, wParam, lParam);
+                        co_IntBroadcastOne(List[i], Msg, wParam, lParam, parm.flags);
                      }
                      ExFreePoolWithTag(List, USERTAG_WINDOWLIST);
                   }
                   Ret = TRUE;
                }
             }
+BroadcastDone:
+            if (Captured)
+                CopyMsgToUserMem(&UserModeMsg, &KernelModeMsg, &Capture);
             lResult = Ret;
         }
         break;

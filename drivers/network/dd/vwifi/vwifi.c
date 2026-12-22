@@ -193,6 +193,18 @@ VWifiMiniportInitializeEx(
         goto Fail;
     }
 
+    {
+        NET_BUFFER_LIST_POOL_PARAMETERS PoolParams;
+
+        RtlZeroMemory(&PoolParams, sizeof(PoolParams));
+        PoolParams.Header.Type = NDIS_OBJECT_TYPE_DEFAULT;
+        PoolParams.Header.Revision = NET_BUFFER_LIST_POOL_PARAMETERS_REVISION_1;
+        PoolParams.Header.Size = NDIS_SIZEOF_NET_BUFFER_LIST_POOL_PARAMETERS_REVISION_1;
+        PoolParams.fAllocateNetBuffer = TRUE;
+        PoolParams.PoolTag = VWIFI_TAG;
+        Adapter->RxNblPool = NdisAllocateNetBufferListPool(NdisMiniportHandle, &PoolParams);
+    }
+
     DPRINT1("VWIFI: MiniportInitializeEx succeeded\n");
     return NDIS_STATUS_SUCCESS;
 
@@ -248,6 +260,11 @@ VWifiMiniportHaltEx(
         Adapter->EngineTimer = NULL;
     }
 
+    if (Adapter->RxNblPool)
+    {
+        NdisFreeNetBufferListPool(Adapter->RxNblPool);
+        Adapter->RxNblPool = NULL;
+    }
     NdisFreeSpinLock(&Adapter->Lock);
     VWifiFree(Adapter);
 }

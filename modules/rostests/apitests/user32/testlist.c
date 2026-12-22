@@ -164,6 +164,7 @@ extern void func_WindowStationAttributes(void);
 extern void func_WindowStationSecurity(void);
 extern void func_WindowPosInsertAfter(void);
 extern void func_CallWindowProc(void);
+extern void func_CaptionDragTop(void);
 extern void func_WndProc(void);
 extern void func_wsprintfApi(void);
 
@@ -176,6 +177,7 @@ const struct test winetest_testlist[] =
     { "CalculatePopupWindowPosition", func_CalculatePopupWindowPosition },
     { "CallbackNesting", func_CallbackNesting },
     { "CallbackException", func_CallbackException },
+    { "CaptionDragTop", func_CaptionDragTop },
     { "CharFuncs", func_CharFuncs },
     { "CloseWindow", func_CloseWindow },
     { "ComboBox", func_ComboBox },

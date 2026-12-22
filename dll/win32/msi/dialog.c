@@ -2740,6 +2740,29 @@ static UINT dialog_selection_tree( msi_dialog *dialog, MSIRECORD *rec )
     return ERROR_SUCCESS;
 }
 
+#ifdef __REACTOS__
+static void dialog_seltree_announce( msi_dialog *dialog )
+{
+    struct control *control;
+
+    LIST_FOR_EACH_ENTRY( control, &dialog->controls, struct control, entry )
+    {
+        struct msi_selection_tree_info *info;
+        NMTREEVIEWW tv;
+
+        if (control->handler != dialog_seltree_handler)
+            continue;
+        info = GetPropW( control->hwnd, L"MSIDATA" );
+        if (!info || !info->selected)
+            continue;
+        memset( &tv, 0, sizeof(tv) );
+        tv.hdr.code = TVN_SELCHANGINGW;
+        tv.itemNew.hItem = info->selected;
+        dialog_seltree_handler( dialog, control, (WPARAM)&tv );
+    }
+}
+#endif
+
 /******************** Group Box ***************************************/
 
 static UINT dialog_group_box( msi_dialog *dialog, MSIRECORD *rec )
@@ -3889,6 +3912,9 @@ static LRESULT dialog_oncreate( HWND hwnd, CREATESTRUCTW *cs )
     dialog_build_font_list( dialog );
 #endif
     dialog_fill_controls( dialog );
+#ifdef __REACTOS__
+    dialog_seltree_announce( dialog );
+#endif
     dialog_evaluate_control_conditions( dialog );
     dialog_set_tab_order( dialog, MSI_RecordGetString( rec, 8 ) );
     msiobj_release( &rec->hdr );

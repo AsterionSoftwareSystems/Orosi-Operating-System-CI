@@ -541,7 +541,7 @@ NtUserGetGuiResources(
    UserEnterShared();
 
    Status = ObReferenceObjectByHandle(hProcess,
-                                      PROCESS_QUERY_INFORMATION,
+                                      PROCESS_QUERY_LIMITED_INFORMATION,
                                       *PsProcessType,
                                       ExGetPreviousMode(),
                                       (PVOID*)&Process,

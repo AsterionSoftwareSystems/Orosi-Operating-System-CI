@@ -439,14 +439,15 @@ static Page* GetPage(int id)
         case PG_SENSORS:     s_pages[id] = CreateSensorsPage(); break;
         case PG_SETTINGS:    s_pages[id] = CreateSettingsPage(); break;
         }
-        if (s_pages[id])
-        {
-            s_pages[id]->Create(g_app.hFrame);
-            RECT pr;
-            PageRect(g_app.hFrame, &pr);
-            MoveWindow(s_pages[id]->hwnd, pr.left, pr.top,
-                       pr.right - pr.left, pr.bottom - pr.top, TRUE);
-        }
+    }
+    if (s_pages[id] && !s_pages[id]->hwnd)
+    {
+        if (!s_pages[id]->Create(g_app.hFrame))
+            return NULL;
+        RECT pr;
+        PageRect(g_app.hFrame, &pr);
+        MoveWindow(s_pages[id]->hwnd, pr.left, pr.top,
+                   pr.right - pr.left, pr.bottom - pr.top, TRUE);
     }
     return s_pages[id];
 }
@@ -524,7 +525,14 @@ void App_SetPage(int id)
 
     Page* old = s_pages[g_app.page];
     Page* nw = GetPage(id);
-    if (!nw) return;
+    if (!nw)
+    {
+        MessageBoxW(g_app.hFrame,
+                    L"Task Manager cannot open this page because the system is low on resources. "
+                    L"Close some windows and try again.",
+                    L"Task Manager", MB_OK | MB_ICONWARNING);
+        return;
+    }
 
     if (old && old->hwnd && old != nw)
     {

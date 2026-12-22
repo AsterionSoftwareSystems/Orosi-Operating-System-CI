@@ -536,6 +536,8 @@ static void KeyNav(TreeList* t, int delta, BOOL absolute)
 static LRESULT CALLBACK TLProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 {
     TreeList* t = TL(hwnd);
+    if (!t && msg != WM_NCCREATE)
+        return DefWindowProcW(hwnd, msg, wp, lp);
 
     switch (msg)
     {
@@ -543,6 +545,8 @@ static LRESULT CALLBACK TLProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     {
         CREATESTRUCTW* cs = (CREATESTRUCTW*)lp;
         t = new TreeList();
+        if (!t)
+            return FALSE;
         t->hwnd = hwnd;
         t->owner = (ITreeListOwner*)cs->lpCreateParams;
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, (LONG_PTR)t);
@@ -934,6 +938,7 @@ HWND TL_Create(HWND parent, ITreeListOwner* owner, BOOL doubleHeader)
 void TL_SetColumns(HWND h, const TLColumn* cols, int n)
 {
     TreeList* t = TL(h);
+    if (!t) return;
     t->cols.Clear();
     for (int i = 0; i < n; i++)
         t->cols.Push(cols[i]);
@@ -944,6 +949,7 @@ void TL_SetColumns(HWND h, const TLColumn* cols, int n)
 void TL_SetRows(HWND h, const TLRow* rows, int n)
 {
     TreeList* t = TL(h);
+    if (!t) return;
     t->rows.Clear();
     for (int i = 0; i < n; i++)
         t->rows.Push(rows[i]);
@@ -959,12 +965,14 @@ void TL_Refresh(HWND h)
 
 LONGLONG TL_GetSelKey(HWND h)
 {
-    return TL(h)->selKey;
+    TreeList* t = TL(h);
+    return t ? t->selKey : 0;
 }
 
 void TL_SetSelKey(HWND h, LONGLONG key)
 {
     TreeList* t = TL(h);
+    if (!t) return;
     t->selKey = key;
     int idx = SelIdx(t);
     if (idx >= 0)
@@ -976,6 +984,7 @@ void TL_SetSelKey(HWND h, LONGLONG key)
 LPARAM TL_GetSelData(HWND h)
 {
     TreeList* t = TL(h);
+    if (!t) return 0;
     int idx = SelIdx(t);
     return idx >= 0 ? t->rows[idx].data : 0;
 }
@@ -983,6 +992,7 @@ LPARAM TL_GetSelData(HWND h)
 void TL_SetSort(HWND h, int col, BOOL desc)
 {
     TreeList* t = TL(h);
+    if (!t) return;
     t->sortCol = col;
     t->sortDesc = desc;
     InvalidateRect(h, NULL, FALSE);
@@ -991,6 +1001,7 @@ void TL_SetSort(HWND h, int col, BOOL desc)
 int TL_GetSortCol(HWND h, BOOL* desc)
 {
     TreeList* t = TL(h);
+    if (!t) return -1;
     if (desc) *desc = t->sortDesc;
     return t->sortCol;
 }
@@ -998,6 +1009,7 @@ int TL_GetSortCol(HWND h, BOOL* desc)
 void TL_SetEmptyText(HWND h, const WCHAR* txt)
 {
     TreeList* t = TL(h);
+    if (!t) return;
     StringCchCopyW(t->emptyText, _countof(t->emptyText), txt ? txt : L"");
     InvalidateRect(h, NULL, FALSE);
 }

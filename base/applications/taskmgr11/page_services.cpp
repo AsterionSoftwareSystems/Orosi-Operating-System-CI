@@ -160,13 +160,9 @@ struct ServicesPage : Page, ITreeListOwner
         {
             int op = (cmd == 1) ? 1 : (cmd == 2) ? 0 : 2;
             if (!Data::SvcControl(s->name, op))
-            {
-                ConfirmOpts o = { L"Services",
-                                  L"The operation could not be completed.\n"
-                                  L"Access is denied or the service did not respond.",
-                                  L"OK", NULL, NULL, NULL, FALSE };
-                Dlg_Confirm(hwnd, o);
-            }
+                App_ReportDenied(hwnd, L"Services",
+                                 L"The operation could not be completed.\n"
+                                 L"Access is denied or the service did not respond.", GetLastError());
             Data::RefreshServices();
             refreshTick = GetTickCount();
             refreshServices = FALSE;

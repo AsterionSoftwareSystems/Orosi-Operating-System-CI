@@ -1560,6 +1560,117 @@ MasterFileTable::ReconnectFile(
     }
 }
 
+/* Drops names of File whose index entry belongs to another live file that has the name too. If nothing else would be
+ * left, the last one stays in the record and is returned in Lost; its short name leaves the index. */
+NTSTATUS
+MasterFileTable::DropTakenNames(
+    _In_ PFileRecord File,
+    _Out_ PULONG Removed,
+    _Out_ PULONG Missing,
+    _Out_writes_bytes_(NTFS_FILE_NAME_VALUE_MAX) PFileNameEx Lost)
+{
+    ULONGLONG FileReference = MakeFileReference(File);
+
+    *Removed = 0;
+    Lost->NameLength = 0;
+    for (;;)
+    {
+        PAttribute NameAttribute, AliasAttribute;
+        PFileNameEx Value, Alias, Taken = NULL;
+        ULONG WalkOffset = 0, NameCount = 0;
+        UNICODE_STRING Name;
+        NTSTATUS Status;
+
+        *Missing = 0;
+        for (;;)
+        {
+            WCHAR NameBuffer[NTFS_MAX_FILE_NAME_LENGTH + 1];
+            Directory ParentIndex(DiskVolume);
+            PFileRecord Parent = NULL, Other = NULL;
+            ULONGLONG Reference = 0;
+
+            Status = EnumerateFileNames(File, &WalkOffset, &NameAttribute, &Value);
+            if (!NT_SUCCESS(Status))
+                return Status;
+            if (!NameAttribute)
+                break;
+            NameCount++;
+            Name = CaptureAlias(Value, NameBuffer);
+            Status = GetFileRecord((ULONG)GetFRNFromFileRef(Value->ParentFileReference), &Parent);
+            if (NT_SUCCESS(Status) && MakeFileReference(Parent) == Value->ParentFileReference &&
+                (Parent->Header->Flags & FR_IS_DIRECTORY))
+            {
+                Status = ParentIndex.FindNextFile(Parent, NameBuffer, &Reference);
+            }
+            else
+            {
+                Status = STATUS_NOT_FOUND;
+            }
+            delete Parent;
+            if (NT_SUCCESS(Status) && Reference == FileReference)
+                continue;
+            (*Missing)++;
+            if (!NT_SUCCESS(Status) || Taken || Value->NameType == NAME_TYPE_DOS)
+                continue;
+            if (NT_SUCCESS(GetFileRecord((ULONG)GetFRNFromFileRef(Reference), &Other)) &&
+                (Other->Header->Flags & FR_IN_USE) && MakeFileReference(Other) == Reference)
+            {
+                PAttribute OtherName, OtherAlias;
+                PFileNameEx OtherValue, OtherAliasValue;
+
+                if (NT_SUCCESS(FindFileNamePair(Other, Value->ParentFileReference, &Name, &OtherName, &OtherValue,
+                                                &OtherAlias, &OtherAliasValue)))
+                {
+                    Taken = Value;
+                }
+            }
+            delete Other;
+        }
+        if (!Taken)
+            return STATUS_SUCCESS;
+
+        Name = NtfsMakeCountedUnicodeString(Taken->Name, Taken->NameLength * sizeof(WCHAR));
+        Status = FindFileNamePair(File, Taken->ParentFileReference, &Name, &NameAttribute, &Value, &AliasAttribute, &Alias);
+        if (!NT_SUCCESS(Status))
+            return Status;
+        if (AliasAttribute)
+        {
+            Directory ParentIndex(DiskVolume);
+            PFileRecord Parent;
+            UNICODE_STRING AliasName = NtfsMakeCountedUnicodeString(Alias->Name, Alias->NameLength * sizeof(WCHAR));
+
+            Status = GetFileRecord((ULONG)GetFRNFromFileRef(Taken->ParentFileReference), &Parent);
+            if (!NT_SUCCESS(Status))
+                return Status;
+            /* Fails when the entry is not this file's; then there is nothing to take away. */
+            (void)ParentIndex.RemoveFileFromDirectory(Parent, FileReference, &AliasName);
+            delete Parent;
+        }
+        if (NameCount == (AliasAttribute ? 2u : 1u))
+        {
+            RtlCopyMemory(Lost, Value, FIELD_OFFSET(FileNameEx, Name) + Value->NameLength * sizeof(WCHAR));
+            return STATUS_SUCCESS;
+        }
+
+        {
+            WCHAR NameBuffer[NTFS_MAX_FILE_NAME_LENGTH + 1];
+            ULONGLONG ParentReference = Value->ParentFileReference;
+            ULONG Links = AliasAttribute ? 2 : 1;
+
+            Name = CaptureAlias(Value, NameBuffer);
+            Status = RemoveFileNameFromRecord(File, ParentReference, &Name);
+            if (!NT_SUCCESS(Status))
+                return Status;
+            File->Header->HardLinkCount = File->Header->HardLinkCount > Links
+                ? (USHORT)(File->Header->HardLinkCount - Links) : 1;
+            Status = WriteFileRecordToMFT(File);
+            if (!NT_SUCCESS(Status))
+                return Status;
+            *Removed += Links;
+        }
+    }
+}
+
 NTSTATUS
 MasterFileTable::RemoveFileNamesUnderParent(
     _In_ PFileRecord File,
@@ -1689,18 +1800,102 @@ MasterFileTable::SplitAndResolveParent(
     return STATUS_SUCCESS;
 }
 
+/* Loads the ordinary file a rename replaces, with the replaced name and its short name. */
+NTSTATUS
+MasterFileTable::LoadReplacedFile(
+    _In_ ULONGLONG FileReference,
+    _In_ ULONGLONG ParentReference,
+    _In_ PUNICODE_STRING Name,
+    _In_ PNTFS_REPLACED_FILE Replaced,
+    _Out_ PFileRecord* File,
+    _Out_ PFileNameEx* NameValue,
+    _Out_ PFileNameEx* AliasValue)
+{
+    PFileRecord Open = reinterpret_cast<PFileRecord>(Replaced->OpenRecord);
+    PAttribute NameAttribute;
+    PAttribute AliasAttribute;
+    NTSTATUS Status;
+
+    Status = GetFileRecord((ULONG)GetFRNFromFileRef(FileReference), File);
+    if (!NT_SUCCESS(Status))
+        return Status;
+    if (!((*File)->Header->Flags & FR_IN_USE) ||
+        (*File)->Header->SequenceNumber != GetSequenceFromFileRef(FileReference))
+    {
+        return STATUS_FILE_CORRUPT_ERROR;
+    }
+    if ((*File)->Header->Flags & FR_IS_DIRECTORY)
+        return STATUS_ACCESS_DENIED;
+    if (Open &&
+        (Open->RecordNumber != (*File)->RecordNumber ||
+         Open->Header->SequenceNumber != (*File)->Header->SequenceNumber))
+    {
+        return STATUS_INVALID_PARAMETER;
+    }
+    Status = FindFileNamePair(*File, ParentReference, Name, &NameAttribute, NameValue, &AliasAttribute, AliasValue);
+    if (!NT_SUCCESS(Status))
+        return Status == STATUS_NOT_FOUND ? STATUS_FILE_CORRUPT_ERROR : Status;
+    /* Replacing through the short name would also have to rename the long one. */
+    return (*NameValue)->NameType == NAME_TYPE_DOS ? STATUS_NOT_SUPPORTED : STATUS_SUCCESS;
+}
+
+/* Drops the replaced name from its old file, which no index entry of that name leads to any more. */
+NTSTATUS
+MasterFileTable::ReleaseReplacedFile(
+    _Inout_ PFileRecord File,
+    _In_ ULONGLONG FileReference,
+    _In_ ULONGLONG ParentReference,
+    _In_ PUNICODE_STRING Name,
+    _Inout_ PNTFS_REPLACED_FILE Replaced)
+{
+    PAttribute NameAttribute;
+    PAttribute AliasAttribute;
+    PFileNameEx NameValue;
+    PFileNameEx AliasValue;
+    USHORT Links;
+    NTSTATUS Status;
+
+    Status = FindFileNamePair(File, ParentReference, Name, &NameAttribute, &NameValue, &AliasAttribute, &AliasValue);
+    if (!NT_SUCCESS(Status))
+        return Status;
+    Links = AliasAttribute ? 2 : 1;
+    if (File->Header->HardLinkCount <= Links && !Replaced->KeepUnlinked)
+    {
+        /* Only the base record is ordered after the index; extension records go first. */
+        if (File->FindAttributeInRecord(TypeAttributeList, NULL, NULL))
+        {
+            Status = DiskVolume->FlushVolume();
+            if (!NT_SUCCESS(Status))
+                return Status;
+        }
+        return ReleaseFileRecordSet(File, FileReference, &Replaced->RecordDeleted);
+    }
+    Status = RemoveFileNameFromRecord(File, ParentReference, Name);
+    if (!NT_SUCCESS(Status))
+        return Status;
+    File->Header->HardLinkCount = File->Header->HardLinkCount > Links ? (USHORT)(File->Header->HardLinkCount - Links) : 0;
+    Status = File->StampChangeTime();
+    if (NT_SUCCESS(Status))
+        Status = WriteFileRecordToMFT(File);
+    if (NT_SUCCESS(Status) && Replaced->OpenRecord)
+        Status = reinterpret_cast<PFileRecord>(Replaced->OpenRecord)->RefreshFrom(*File);
+    return Status;
+}
+
 NTSTATUS
 MasterFileTable::RenameFile(
     _Inout_ PWCHAR OldQuery,
     _Inout_ PWCHAR NewQuery,
     _In_opt_ PCWSTR PreferredShortName,
-    _In_ ULONG PreferredShortNameLength)
+    _In_ ULONG PreferredShortNameLength,
+    _In_opt_ PNTFS_REPLACED_FILE Replaced)
 {
     Directory OldParentIndex(DiskVolume);
     Directory NewParentIndex(DiskVolume);
     PFileRecord OldParent = NULL;
     PFileRecord Child = NULL;
     PFileRecord NewParent = NULL;
+    PFileRecord Target = NULL;
     PAttribute NameAttribute;
     PAttribute AliasAttribute;
     PAttribute NewAttribute;
@@ -1723,6 +1918,8 @@ MasterFileTable::RenameFile(
     UNICODE_STRING AliasString = {};
     WCHAR ShortName[13];
     ULONG ShortNameLength = 0;
+    WCHAR TargetAliasName[NTFS_MAX_FILE_NAME_LENGTH + 1];
+    UNICODE_STRING TargetAlias = {};
     BOOLEAN WantAlias;
     BOOLEAN OwnShortName;
     BOOLEAN CaseOnly;
@@ -1814,7 +2011,17 @@ MasterFileTable::RenameFile(
         &ExistingReference);
     if (NT_SUCCESS(Status))
     {
-        if (!(CaseOnly &&
+        if (Replaced && ExistingReference != ChildReference)
+        {
+            Status = LoadReplacedFile(ExistingReference, NewParentReference, &NewNameString, Replaced, &Target, &NameValue,
+                                      &AliasValue);
+            if (!NT_SUCCESS(Status))
+                goto Done;
+            if (AliasValue)
+                TargetAlias = CaptureAlias(AliasValue, TargetAliasName);
+            CaseOnly = FALSE;
+        }
+        else if (!(CaseOnly &&
               ExistingReference ==
                   ChildReference))
         {
@@ -1830,6 +2037,8 @@ MasterFileTable::RenameFile(
 
     WantAlias = DiskVolume->Generate8dot3Names &&
                 !NtfsIsLegalShortName(NewName, NewNameLength);
+    if (TargetAlias.Length)
+        WantAlias = TRUE;
     Status = EnsureFileNameSpace(Child, NewNameLength, OldParent, NewParent,
                                  WantAlias ? 12 : 0);
     if (Status == STATUS_BUFFER_TOO_SMALL && WantAlias)
@@ -1858,7 +2067,14 @@ MasterFileTable::RenameFile(
     OwnShortName = DiskVolume->Generate8dot3Names &&
                    (AliasAttribute || Child->Header->HardLinkCount == 1) &&
                    NtfsIsLegalShortName(NewName, NewNameLength);
-    if (WantAlias && (AliasAttribute || Child->Header->HardLinkCount == 1))
+    if (WantAlias && TargetAlias.Length && TargetAlias.Length < sizeof(ShortName) &&
+        (AliasAttribute || Child->Header->HardLinkCount == 1))
+    {
+        /* The new file takes over the short name together with its index entry. */
+        ShortNameLength = TargetAlias.Length / sizeof(WCHAR);
+        RtlCopyMemory(ShortName, TargetAlias.Buffer, TargetAlias.Length);
+    }
+    else if (WantAlias && (AliasAttribute || Child->Header->HardLinkCount == 1))
     {
         Status = NtfsGenerateShortName(
             DiskVolume,
@@ -1967,7 +2183,9 @@ MasterFileTable::RenameFile(
     if (!NT_SUCCESS(Status))
         goto Done;
 
-    Status = NewParentIndex.AddFileToDirectory(
+    Status = Target
+        ? NewParentIndex.RedirectFileName(NewParent, NewValue, Child, Target)
+        : NewParentIndex.AddFileToDirectory(
         NewParent,
         ChildReference,
         NewValue);
@@ -2117,7 +2335,9 @@ MasterFileTable::RenameFile(
             &AliasValue);
         if (NT_SUCCESS(Status))
         {
-            Status = AliasIndex.AddFileToDirectory(
+            Status = TargetAlias.Length
+                ? AliasIndex.RedirectFileName(NewParent, NameValue, Child, Target)
+                : AliasIndex.AddFileToDirectory(
                 NewParent,
                 ChildReference,
                 NameValue);
@@ -2129,13 +2349,37 @@ MasterFileTable::RenameFile(
             (void)WriteFileRecordToMFT(Child);
         }
     }
+    if (NT_SUCCESS(Status) && Target)
+    {
+        if (TargetAlias.Length && !ShortNameLength)
+        {
+            /* The new file keeps its other names and gets no short name: the old one goes with its file. */
+            Status = NewParentIndex.RemoveFileFromDirectory(NewParent, ExistingReference, &TargetAlias);
+        }
+        if (NT_SUCCESS(Status))
+            Status = ReleaseReplacedFile(Target, ExistingReference, NewParentReference, &NewNameString, Replaced);
+        if (!NT_SUCCESS(Status))
+        {
+            /* The rename is done; what is left of the old file is the check's to clean. */
+            DPRINT1("Replaced file 0x%I64x not released: 0x%lx\n", ExistingReference, Status);
+            Status = STATUS_SUCCESS;
+        }
+    }
     goto Done;
 
 Rollback:
     {
         NTSTATUS RollbackStatus = Status;
 
-        if (NewEntryAdded)
+        if (NewEntryAdded && Target)
+        {
+            if (NT_SUCCESS(FindFileNamePair(Target, NewParentReference, &NewNameString, &NameAttribute, &NameValue,
+                                            &AliasAttribute, &AliasValue)))
+            {
+                (void)NewParentIndex.RedirectFileName(NewParent, NameValue, Target, Child);
+            }
+        }
+        else if (NewEntryAdded)
         {
             (void)NewParentIndex.
                 RemoveFileFromDirectory(
@@ -2180,6 +2424,7 @@ Rollback:
 Done:
     if (NewParent != OldParent)
         delete NewParent;
+    delete Target;
     delete Child;
     delete OldParent;
     return Status;

@@ -2924,6 +2924,7 @@ static void test_utf16_odd_trailing_byte(void)
         if (tests[i].odd)
             data[size++] = 0;
 
+        memset(&stream, 0, sizeof(stream));
         stream.ISequentialStream_iface.lpVtbl = &chunkstreamvtbl;
         stream.data = data;
         stream.size = size;

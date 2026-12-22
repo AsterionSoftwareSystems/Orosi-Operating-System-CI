@@ -1915,6 +1915,36 @@ CCabinetWindow::CycleFocus()
         EditAddress();
 }
 
+static void
+FitPlacementToWorkArea(WINDOWPLACEMENT *placement, LONG caption)
+{
+    MONITORINFO info = { sizeof(info) };
+    RECT rc = placement->rcNormalPosition;
+    RECT work;
+    LONG dx, dy, width, height;
+
+    if (!GetMonitorInfoW(MonitorFromRect(&rc, MONITOR_DEFAULTTONEAREST), &info))
+        return;
+    work = info.rcWork;
+    dx = info.rcWork.left - info.rcMonitor.left;
+    dy = info.rcWork.top - info.rcMonitor.top;
+    OffsetRect(&rc, dx, dy);
+    width = min(rc.right - rc.left, work.right - work.left);
+    height = min(rc.bottom - rc.top, work.bottom - work.top);
+    caption = min(caption, height);
+    if (rc.top < work.top)
+        rc.top = work.top;
+    else if (rc.top > work.bottom - caption)
+        rc.top = work.bottom - caption;
+    if (rc.left > work.right - caption * 2)
+        rc.left = work.right - caption * 2;
+    else if (rc.left + width < work.left + caption * 2)
+        rc.left = work.left + caption * 2 - width;
+    SetRect(&rc, rc.left, rc.top, rc.left + width, rc.top + height);
+    OffsetRect(&rc, -dx, -dy);
+    placement->rcNormalPosition = rc;
+}
+
 void
 CCabinetWindow::SavePlacement()
 {
@@ -1924,6 +1954,7 @@ CCabinetWindow::SavePlacement()
 
     if (!GetWindowPlacement(m_hwnd, &placement))
         return;
+    FitPlacementToWorkArea(&placement, TabStripHeight());
     StringCchPrintfW(name, _countof(name), L"Placement%u", GetDpiForWindow(m_hwnd));
     if (RegCreateKeyExW(HKEY_CURRENT_USER, L"Software\\LiberNT\\Explorer", 0, NULL, 0, KEY_SET_VALUE, NULL, &key,
                         NULL) == ERROR_SUCCESS)
@@ -2106,6 +2137,7 @@ CCabinetWindow::Open(PCIDLIST_ABSOLUTE pidl, PCUITEMID_CHILD select, int showCmd
         else
             placement.showCmd = showCmd;
         placement.flags = 0;
+        FitPlacementToWorkArea(&placement, TabStripHeight());
         SetWindowPlacement(m_hwnd, &placement);
     }
     else

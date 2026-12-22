@@ -401,10 +401,11 @@ FormatBuildFileNameIndexEntry(_In_ PFormatContext Ctx,
     RtlZeroMemory(Buffer + INDEX_ENTRY_HEADER_SIZE + StreamLength,
                   EntryLength - INDEX_ENTRY_HEADER_SIZE - StreamLength);
 
+    /* Callers pass stack buffers: clear the header, padding and reserved bytes included. */
+    RtlZeroMemory(Buffer, INDEX_ENTRY_HEADER_SIZE);
     Entry->Data.Directory.IndexedFile = FileReference;
     Entry->EntryLength = (UINT16)EntryLength;
     Entry->StreamLength = (UINT16)StreamLength;
-    Entry->Flags = 0;
 
     return EntryLength;
 }

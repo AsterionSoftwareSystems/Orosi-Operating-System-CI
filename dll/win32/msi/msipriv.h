@@ -1010,6 +1010,11 @@ extern void msi_dialog_destroy( msi_dialog* );
 #ifdef __REACTOS__
 extern void msi_dialog_show_cancel( MSIPACKAGE *, BOOL );
 extern void msi_basic_ui_start( MSIPACKAGE * );
+extern void msi_preparing_show( void );
+extern void msi_preparing_hide( void );
+extern void msi_start_trace_begin( const WCHAR * );
+extern void msi_start_trace( const char * );
+extern void msi_start_trace_end( const char * );
 extern void msi_basic_ui_end( MSIPACKAGE * );
 extern INT msi_basic_ui_message( MSIPACKAGE *, INSTALLMESSAGE, MSIRECORD * );
 extern INT msi_basic_ui_message_box( MSIPACKAGE *, const WCHAR *, UINT );

@@ -1460,6 +1460,9 @@ UINT MSI_OpenPackageW(LPCWSTR szPackage, DWORD dwOptions, MSIPACKAGE **pPackage)
 #endif
             return r;
         }
+#ifdef __REACTOS__
+        msi_start_trace( "database opened" );
+#endif
         r = get_local_package( db, localfile );
         if (r != ERROR_SUCCESS || GetFileAttributesW( localfile ) == INVALID_FILE_ATTRIBUTES)
         {
@@ -1510,6 +1513,9 @@ UINT MSI_OpenPackageW(LPCWSTR szPackage, DWORD dwOptions, MSIPACKAGE **pPackage)
         else
             product_version = get_product_version( db );
         msiobj_release( &db->hdr );
+#ifdef __REACTOS__
+        msi_start_trace( "local copy ready" );
+#endif
         TRACE("opening package %s\n", debugstr_w( localfile ));
         r = MSI_OpenDatabaseW( localfile, MSIDBOPEN_TRANSACT, &db );
         if (r != ERROR_SUCCESS)
@@ -1536,6 +1542,9 @@ UINT MSI_OpenPackageW(LPCWSTR szPackage, DWORD dwOptions, MSIPACKAGE **pPackage)
     package = MSI_CreatePackage( db );
     msiobj_release( &db->hdr );
     if (!package) return ERROR_INSTALL_PACKAGE_INVALID;
+#ifdef __REACTOS__
+    msi_start_trace( "package loaded" );
+#endif
     package->localfile = wcsdup( localfile );
     package->delete_on_close = delete_on_close;
 

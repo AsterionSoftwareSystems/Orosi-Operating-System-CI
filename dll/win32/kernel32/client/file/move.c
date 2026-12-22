@@ -16,6 +16,11 @@
 
 #define NDEBUG
 #include <debug.h>
+
+#ifndef FILE_RENAME_POSIX_SEMANTICS
+#define FILE_RENAME_REPLACE_IF_EXISTS 0x00000001
+#define FILE_RENAME_POSIX_SEMANTICS 0x00000002
+#endif
 DEBUG_CHANNEL(kernel32file);
 
 /* GLOBALS *****************************************************************/
@@ -1085,6 +1090,75 @@ MoveFileExW(IN LPCWSTR lpExistingFileName,
                                  dwFlags);
 }
 
+/* Links Backup to the replaced file, then moves the replacement over it: the name never goes missing. */
+static
+NTSTATUS
+BasepReplaceInOneStep(
+    _In_ HANDLE Replacement,
+    _In_ LPCWSTR ReplacedName,
+    _In_opt_ LPCWSTR BackupName)
+{
+    UNICODE_STRING NtReplaced, NtBackup;
+    PFILE_RENAME_INFORMATION Info;
+    OBJECT_ATTRIBUTES ObjectAttributes;
+    IO_STATUS_BLOCK IoStatusBlock;
+    HANDLE Replaced;
+    NTSTATUS Status;
+    ULONG Length;
+
+    RtlInitEmptyUnicodeString(&NtBackup, NULL, 0);
+    if (!RtlDosPathNameToNtPathName_U(ReplacedName, &NtReplaced, NULL, NULL))
+        return STATUS_OBJECT_PATH_NOT_FOUND;
+    if (BackupName && !RtlDosPathNameToNtPathName_U(BackupName, &NtBackup, NULL, NULL))
+    {
+        RtlFreeUnicodeString(&NtReplaced);
+        return STATUS_OBJECT_PATH_NOT_FOUND;
+    }
+
+    Length = FIELD_OFFSET(FILE_RENAME_INFORMATION, FileName) + max(NtReplaced.Length, NtBackup.Length);
+    Info = RtlAllocateHeap(RtlGetProcessHeap(), HEAP_ZERO_MEMORY, max(Length, sizeof(*Info)));
+    if (!Info)
+    {
+        Status = STATUS_NO_MEMORY;
+        goto Done;
+    }
+
+    if (BackupName)
+    {
+        /* FILE_LINK_INFORMATION has the same layout. */
+        InitializeObjectAttributes(&ObjectAttributes, &NtReplaced, OBJ_CASE_INSENSITIVE, NULL, NULL);
+        Status = NtOpenFile(&Replaced, FILE_WRITE_ATTRIBUTES | SYNCHRONIZE, &ObjectAttributes, &IoStatusBlock,
+                            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                            FILE_SYNCHRONOUS_IO_NONALERT | FILE_NON_DIRECTORY_FILE | FILE_OPEN_REPARSE_POINT);
+        if (!NT_SUCCESS(Status))
+            goto Done;
+        Info->ReplaceIfExists = TRUE;
+        Info->FileNameLength = NtBackup.Length;
+        RtlCopyMemory(Info->FileName, NtBackup.Buffer, NtBackup.Length);
+        Status = NtSetInformationFile(Replaced, &IoStatusBlock, Info,
+                                      FIELD_OFFSET(FILE_RENAME_INFORMATION, FileName) + NtBackup.Length,
+                                      FileLinkInformation);
+        NtClose(Replaced);
+        if (!NT_SUCCESS(Status))
+            goto Done;
+        RtlZeroMemory(Info, FIELD_OFFSET(FILE_RENAME_INFORMATION, FileName));
+    }
+
+    *(PULONG)Info = FILE_RENAME_REPLACE_IF_EXISTS | FILE_RENAME_POSIX_SEMANTICS;
+    Info->FileNameLength = NtReplaced.Length;
+    RtlCopyMemory(Info->FileName, NtReplaced.Buffer, NtReplaced.Length);
+    Status = NtSetInformationFile(Replacement, &IoStatusBlock, Info,
+                                  FIELD_OFFSET(FILE_RENAME_INFORMATION, FileName) + NtReplaced.Length,
+                                  FileRenameInformationEx);
+
+Done:
+    if (Info)
+        RtlFreeHeap(RtlGetProcessHeap(), 0, Info);
+    RtlFreeUnicodeString(&NtBackup);
+    RtlFreeUnicodeString(&NtReplaced);
+    return Status;
+}
+
 /*
  * @unimplemented
  */
@@ -1154,8 +1228,12 @@ ReplaceFileW(
         BaseSetLastNTError(Status);
         return FALSE;
     }
+    Status = BasepReplaceInOneStep(hReplacement, lpReplacedFileName, lpBackupFileName);
     NtClose(hReplacement);
+    if (NT_SUCCESS(Status))
+        return TRUE;
 
+    /* A file system without hard links or POSIX renames: two steps. */
     if (lpBackupFileName)
     {
         if (!MoveFileExW(lpReplacedFileName, lpBackupFileName, MOVEFILE_REPLACE_EXISTING))

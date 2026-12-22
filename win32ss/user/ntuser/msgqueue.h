@@ -47,6 +47,9 @@ typedef struct _USER_SENT_MESSAGE
   INT HookMessage;
   BOOL HasPackedLParam;
   PSEND_CAPTURE Capture;
+  /* The sender's capture when lParam is that copy. Not a reference; valid
+     while the message is being dispatched. */
+  PSEND_CAPTURE SenderCapture;
   KEVENT CompletionEvent;
 } USER_SENT_MESSAGE, *PUSER_SENT_MESSAGE;
 

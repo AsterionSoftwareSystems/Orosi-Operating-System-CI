@@ -207,14 +207,15 @@ SetProcessMitigationPolicy(
             return FALSE;
         }
         Information.Flags = *(PDWORD)lpBuffer;
-        if (MitigationPolicy == ProcessASLRPolicy && Information.Flags != 0)
+        if (MitigationPolicy == ProcessASLRPolicy)
         {
-            if (Information.Flags & ~1UL)
+            if (Information.Flags & ~0xfUL)
             {
                 SetLastError(ERROR_INVALID_PARAMETER);
                 return FALSE;
             }
-            return TRUE;
+            if (Information.Flags == 1)
+                return TRUE;
         }
         Status = NtSetInformationProcess(NtCurrentProcess(), ProcessMitigationPolicy, &Information, sizeof(Information));
         if (!NT_SUCCESS(Status))

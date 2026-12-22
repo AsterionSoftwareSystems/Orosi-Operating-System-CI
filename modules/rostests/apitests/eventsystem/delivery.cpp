@@ -28,7 +28,7 @@ static const WCHAR *const LogonNames[] = {L"Logon", L"Logoff", L"StartShell", L"
 class Sink : public IDispatch
 {
 public:
-    Sink() : m_Refs(1), m_Calls(0), m_Last(0), m_Level(-1), m_Event(CreateEventW(NULL, FALSE, FALSE, NULL))
+    Sink() : m_Refs(1), m_Calls(0), m_Last(0), m_Level(-1), m_Hr(E_FAIL), m_Event(CreateEventW(NULL, FALSE, FALSE, NULL))
     {
         m_User[0] = L'\0';
     }
@@ -68,7 +68,8 @@ public:
     STDMETHODIMP Invoke(DISPID Id, REFIID, LCID, WORD, DISPPARAMS *Params, VARIANT *, EXCEPINFO *, UINT *)
     {
         m_Last = Id;
-        if (SUCCEEDED(CoImpersonateClient()))
+        m_Hr = CoImpersonateClient();
+        if (SUCCEEDED(m_Hr))
         {
             HANDLE Token;
 
@@ -94,6 +95,7 @@ public:
     LONG Calls() const { return m_Calls; }
     DISPID Last() const { return m_Last; }
     LONG Level() const { return m_Level; }
+    HRESULT ImpersonateResult() const { return m_Hr; }
     const WCHAR *User() const { return m_User; }
 
 private:
@@ -101,6 +103,7 @@ private:
     volatile LONG m_Calls;
     DISPID m_Last;
     volatile LONG m_Level;
+    HRESULT m_Hr;
     HANDLE m_Event;
     WCHAR m_User[64];
 };
@@ -208,7 +211,10 @@ static HRESULT CountIn(IDispatch *System, PCWSTR ProgId, PCWSTR Criteria, long *
     Params.cArgs = 3;
     Params.cNamedArgs = 0;
     VariantInit(&Result);
-    Hr = System->Invoke(Id, IID_NULL, LOCALE_USER_DEFAULT, DISPATCH_METHOD, &Params, &Result, NULL, NULL);
+    EXCEPINFO Excep = {};
+    Hr = System->Invoke(Id, IID_NULL, LOCALE_USER_DEFAULT, DISPATCH_METHOD, &Params, &Result, &Excep, NULL);
+    if (Hr == DISP_E_EXCEPTION)
+        Hr = Excep.scode;
     SysFreeString(Args[2].bstrVal);
     SysFreeString(Args[1].bstrVal);
     *ErrorIndex = Index;
@@ -262,7 +268,9 @@ static HRESULT Call(IDispatch *Object, PCWSTR Name, WORD Flags, VARIANT *Args, U
     Params.cArgs = ArgCount;
     Params.cNamedArgs = (Flags & DISPATCH_PROPERTYPUT) ? 1 : 0;
     Params.rgdispidNamedArgs = (Flags & DISPATCH_PROPERTYPUT) ? &PutId : NULL;
-    return Object->Invoke(Id, IID_NULL, LOCALE_USER_DEFAULT, Flags, &Params, Result, NULL, NULL);
+    EXCEPINFO Excep = {};
+    Hr = Object->Invoke(Id, IID_NULL, LOCALE_USER_DEFAULT, Flags, &Params, Result, &Excep, NULL);
+    return Hr == DISP_E_EXCEPTION ? Excep.scode : Hr;
 }
 
 static HRESULT PutText(IDispatch *Object, PCWSTR Name, PCWSTR Value)
@@ -397,7 +405,7 @@ START_TEST(delivery)
     Hr = FireLogon(SensClass, L"DisplayLock", L"EVENTSYSTEM\\apitest");
     ok(Hr == S_OK, "DisplayLock fire returned 0x%08lx\n", Hr);
     ok(Receiver.Calls() == 1, "subscriber got %ld calls\n", Receiver.Calls());
-    ok(Receiver.Level() == SecurityIdentification, "publisher arrived at impersonation level %ld\n", Receiver.Level());
+    ok(Receiver.Level() == SecurityIdentification, "publisher arrived at impersonation level %ld (CoImpersonateClient %lx)\n", Receiver.Level(), Receiver.ImpersonateResult());
     ok(Receiver.Last() == 4, "subscriber saw method %ld, expected DisplayLock (4)\n", static_cast<long>(Receiver.Last()));
     ok(lstrcmpW(Receiver.User(), L"EVENTSYSTEM\\apitest") == 0, "subscriber saw user '%ls'\n", Receiver.User());
 

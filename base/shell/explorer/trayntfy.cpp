@@ -383,6 +383,16 @@ public:
         ZeroMemory(&m_Group, sizeof(m_Group));
         if (m_hwndPager)
             ::SendMessageW(m_hwndPager, TNWM_GETTRAYICONS, TNWM_TRAYICONS_QSGROUP, (LPARAM)&m_Group);
+        /* Windows 11 order: network, volume, battery (the kind values follow it) */
+        for (UINT i = 1; i < m_Group.cItems; i++)
+        {
+            for (UINT j = i; j > 0 && m_Group.Items[j - 1].Kind > m_Group.Items[j].Kind; j--)
+            {
+                TRAYICONITEM Tmp = m_Group.Items[j];
+                m_Group.Items[j] = m_Group.Items[j - 1];
+                m_Group.Items[j - 1] = Tmp;
+            }
+        }
         m_iTip = -2;
         if (m_hWnd)
             Invalidate(FALSE);

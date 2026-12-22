@@ -4,6 +4,7 @@ add_rpc_files(client ${REACTOS_SOURCE_DIR}/sdk/include/reactos/idl/seclogon.idl)
 
 list(APPEND SOURCE
     BcdStoreAccess.c
+    BuiltinServiceSecurity.c
     AclCanonical.c
     AuditPolicy.c
     ObjectAudit.c

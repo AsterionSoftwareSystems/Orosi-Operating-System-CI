@@ -43,6 +43,8 @@ VOID WINAPI StopLocalUserPolicyRefresh(VOID);
 // FIXME: At the moment we use this value (select the lowbyte flags and some highbytes ones).
 // It should be set such that it makes winlogon accepting only valid flags.
 #define EWX_ACTION_MASK 0x5C0F
+#define LOGOFF_THREAD_WAIT 180000
+#define KILL_COM_WAIT 10000
 
 typedef struct tagLOGOFF_SHUTDOWN_DATA
 {
@@ -1254,7 +1256,14 @@ RunLogoffShutdownThread(
         HeapFree(GetProcessHeap(), 0, LSData);
         return STATUS_UNSUCCESSFUL;
     }
-    WaitForHandlePumpingSent(hThread, INFINITE);
+    if (WaitForHandlePumpingSent(hThread, LOGOFF_THREAD_WAIT) == WAIT_TIMEOUT)
+    {
+        /* The thread still owns LSData; it is left to it rather than freed under it. */
+        ERR("%s thread did not finish within %lu ms, giving the session back\n", pDescName, (ULONG)LOGOFF_THREAD_WAIT);
+        LogonStage("logoff-thread-abandoned");
+        CloseHandle(hThread);
+        return STATUS_UNSUCCESSFUL;
+    }
     HeapFree(GetProcessHeap(), 0, LSData);
     if (!GetExitCodeThread(hThread, &dwExitCode))
     {
@@ -1499,7 +1508,8 @@ HandleLogoff(
     hThread = CreateThread(psa, 0, KillComProcesses, (PVOID)Session->UserToken, 0, NULL);
     if (hThread)
     {
-        WaitForSingleObject(hThread, INFINITE);
+        if (WaitForSingleObject(hThread, KILL_COM_WAIT) == WAIT_TIMEOUT)
+            ERR("KillComProcesses did not finish within %lu ms\n", (ULONG)KILL_COM_WAIT);
         CloseHandle(hThread);
     }
 

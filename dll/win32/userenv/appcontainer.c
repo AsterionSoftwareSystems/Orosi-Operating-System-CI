@@ -12,6 +12,14 @@
 #include <debug.h>
 
 #define APPCONTAINER_MAPPINGS_KEY L"Software\\Classes\\Local Settings\\Software\\Microsoft\\Windows\\CurrentVersion\\AppContainer\\Mappings"
+#define APPCONTAINER_MAPPING_PATH_CCH 512
+
+/* "S-1-" + 48-bit authority in hex ("0x" + 12) + "-<ULONG>" per sub-authority + NUL */
+#define APPCONTAINER_MAX_SID_STRING_CCH (4 + 14 + SID_MAX_SUB_AUTHORITIES * 11 + 1)
+
+/* A SID produced by ConvertSidToStringSidW always fits after the key and its backslash */
+static_assert(ARRAYSIZE(APPCONTAINER_MAPPINGS_KEY) + APPCONTAINER_MAX_SID_STRING_CCH <= APPCONTAINER_MAPPING_PATH_CCH,
+              "AppContainer mapping path buffer too small");
 
 typedef struct _SHA256_CTX
 {
@@ -174,7 +182,7 @@ static HRESULT
 OpenMappingKey(PSID Sid, BOOL Create, PHKEY Key, PBOOL Created)
 {
     LPWSTR SidString = NULL;
-    WCHAR Path[512];
+    WCHAR Path[APPCONTAINER_MAPPING_PATH_CCH];
     DWORD Disposition = 0;
     LONG Error;
 
@@ -255,7 +263,7 @@ DeleteAppContainerProfile(PCWSTR pszAppContainerName)
 {
     PSID Sid = NULL;
     LPWSTR SidString = NULL;
-    WCHAR Path[512];
+    WCHAR Path[APPCONTAINER_MAPPING_PATH_CCH];
     LONG Error;
     HRESULT hr;
 
@@ -289,7 +297,7 @@ GetAppContainerRegistryLocation(REGSAM desiredAccess, PHKEY phAppContainerKey)
     DWORD Length;
     PSID Sid;
     LPWSTR SidString = NULL;
-    WCHAR Path[512];
+    WCHAR Path[APPCONTAINER_MAPPING_PATH_CCH];
     LONG Error;
     BOOL Impersonating = FALSE;
 
@@ -363,7 +371,9 @@ GetAppContainerFolderPath(PCWSTR pszAppContainerSid, PWSTR *ppszPath)
         return E_INVALIDARG;
     *ppszPath = NULL;
 
-    StringCchPrintfW(Path, ARRAYSIZE(Path), L"%s\\%s", APPCONTAINER_MAPPINGS_KEY, pszAppContainerSid);
+    /* A truncated caller SID would name another container's key */
+    if (FAILED(StringCchPrintfW(Path, ARRAYSIZE(Path), L"%s\\%s", APPCONTAINER_MAPPINGS_KEY, pszAppContainerSid)))
+        return E_INVALIDARG;
     Error = RegOpenKeyExW(HKEY_CURRENT_USER, Path, 0, KEY_QUERY_VALUE, &Key);
     if (Error != ERROR_SUCCESS)
         return HRESULT_FROM_WIN32(Error);

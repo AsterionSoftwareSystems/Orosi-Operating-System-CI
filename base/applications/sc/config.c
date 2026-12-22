@@ -28,7 +28,7 @@ BOOL QueryConfig(LPCTSTR ServiceName)
                              SC_MANAGER_CONNECT);
     if (hManager == NULL)
     {
-        _tprintf(_T("[SC] OpenSCManager FAILED %lu:\n\n"), GetLastError());
+        PrintApiFailure(_T("OpenSCManager"));
         bResult = FALSE;
         goto done;
     }
@@ -36,7 +36,7 @@ BOOL QueryConfig(LPCTSTR ServiceName)
     hService = OpenService(hManager, ServiceName, SERVICE_QUERY_CONFIG);
     if (hService == NULL)
     {
-        _tprintf(_T("[SC] OpenService FAILED %lu:\n\n"), GetLastError());
+        PrintApiFailure(_T("OpenService"));
         bResult = FALSE;
         goto done;
     }
@@ -46,9 +46,9 @@ BOOL QueryConfig(LPCTSTR ServiceName)
                             0,
                             &cbBytesNeeded))
     {
-        if (cbBytesNeeded == 0)
+        if (GetLastError() != ERROR_INSUFFICIENT_BUFFER || cbBytesNeeded == 0)
         {
-            _tprintf(_T("[SC] QueryServiceConfig FAILED %lu:\n\n"), GetLastError());
+            PrintApiFailure(_T("QueryServiceConfig"));
             bResult = FALSE;
             goto done;
         }
@@ -58,7 +58,7 @@ BOOL QueryConfig(LPCTSTR ServiceName)
     if (pServiceConfig == NULL)
     {
         SetLastError(ERROR_OUTOFMEMORY);
-        _tprintf(_T("[SC] HeapAlloc FAILED %lu:\n\n"), GetLastError());
+        PrintApiFailure(_T("HeapAlloc"));
         bResult = FALSE;
         goto done;
     }
@@ -68,7 +68,7 @@ BOOL QueryConfig(LPCTSTR ServiceName)
                             cbBytesNeeded,
                             &cbBytesNeeded))
     {
-        _tprintf(_T("[SC] QueryServiceConfig FAILED %lu:\n\n"), GetLastError());
+        PrintApiFailure(_T("QueryServiceConfig"));
         bResult = FALSE;
         goto done;
     }
@@ -80,27 +80,27 @@ BOOL QueryConfig(LPCTSTR ServiceName)
     switch (pServiceConfig->dwServiceType)
     {
         case SERVICE_KERNEL_DRIVER:
-            _tprintf(_T("KERNEL_DRIVER\n"));
+            _tprintf(_T("KERNEL_DRIVER \n"));
             break;
 
         case SERVICE_FILE_SYSTEM_DRIVER:
-            _tprintf(_T("FILE_SYSTEM_DRIVER\n"));
+            _tprintf(_T("FILE_SYSTEM_DRIVER \n"));
             break;
 
         case SERVICE_WIN32_OWN_PROCESS:
-            _tprintf(_T("WIN32_OWN_PROCESS\n"));
+            _tprintf(_T("WIN32_OWN_PROCESS \n"));
             break;
 
         case SERVICE_WIN32_SHARE_PROCESS:
-            _tprintf(_T("WIN32_SHARE_PROCESS\n"));
+            _tprintf(_T("WIN32_SHARE_PROCESS \n"));
             break;
 
         case SERVICE_WIN32_OWN_PROCESS + SERVICE_INTERACTIVE_PROCESS:
-            _tprintf(_T("WIN32_OWN_PROCESS (interactive)\n"));
+            _tprintf(_T("WIN32_OWN_PROCESS (interactive) \n"));
             break;
 
         case SERVICE_WIN32_SHARE_PROCESS + SERVICE_INTERACTIVE_PROCESS:
-            _tprintf(_T("WIN32_SHARE_PROCESS (interactive)\n"));
+            _tprintf(_T("WIN32_SHARE_PROCESS (interactive) \n"));
             break;
 
         default:
@@ -219,11 +219,23 @@ BOOL SetConfig(LPCTSTR *ServiceArgs, INT ArgCount)
     SC_HANDLE hService = NULL;
     BOOL bResult = TRUE;
     SERVICE_CREATE_INFO ServiceInfo;
+    LPTSTR lpDependencies = NULL;
 
     if (!ParseCreateConfigArguments(ServiceArgs, ArgCount, TRUE, &ServiceInfo))
     {
         SetConfigUsage();
         return FALSE;
+    }
+
+    if (ServiceInfo.lpDependencies)
+    {
+        lpDependencies = MakeDependencyList(ServiceInfo.lpDependencies);
+        if (lpDependencies == NULL)
+        {
+            ReportLastError();
+            return FALSE;
+        }
+        ServiceInfo.lpDependencies = lpDependencies;
     }
 
 #ifdef SCDBG
@@ -245,7 +257,7 @@ BOOL SetConfig(LPCTSTR *ServiceArgs, INT ArgCount)
                              SC_MANAGER_CONNECT);
     if (hManager == NULL)
     {
-        _tprintf(_T("[SC] OpenSCManager FAILED %lu:\n\n"), GetLastError());
+        PrintApiFailure(_T("OpenSCManager"));
         bResult = FALSE;
         goto done;
     }
@@ -255,7 +267,7 @@ BOOL SetConfig(LPCTSTR *ServiceArgs, INT ArgCount)
                            SERVICE_CHANGE_CONFIG);
     if (hService == NULL)
     {
-        _tprintf(_T("[SC] OpenService FAILED %lu:\n\n"), GetLastError());
+        PrintApiFailure(_T("OpenService"));
         bResult = FALSE;
         goto done;
     }
@@ -272,7 +284,7 @@ BOOL SetConfig(LPCTSTR *ServiceArgs, INT ArgCount)
                              ServiceInfo.lpPassword,
                              ServiceInfo.lpDisplayName))
     {
-        _tprintf(_T("[SC] ChangeServiceConfig FAILED %lu:\n\n"), GetLastError());
+        PrintApiFailure(_T("ChangeServiceConfig"));
         bResult = FALSE;
         goto done;
     }
@@ -285,7 +297,7 @@ BOOL SetConfig(LPCTSTR *ServiceArgs, INT ArgCount)
         goto done;
     }
 
-    _tprintf(_T("[SC] ChangeServiceConfig SUCCESS\n\n"));
+    _tprintf(_T("[SC] ChangeServiceConfig SUCCESS\n"));
 
 done:
     if (bResult == FALSE)
@@ -296,6 +308,9 @@ done:
 
     if (hManager)
         CloseServiceHandle(hManager);
+
+    if (lpDependencies)
+        HeapFree(GetProcessHeap(), 0, lpDependencies);
 
     return bResult;
 }

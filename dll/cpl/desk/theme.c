@@ -14,6 +14,7 @@
 #include <uxtheme.h>
 #include <uxundoc.h>
 #include <vssym32.h>
+#include <reactos/colorscheme.h>
 
 static const WCHAR g_CPColors[] = L"Control Panel\\Colors";
 static const WCHAR g_CPANewSchemes[] = L"Control Panel\\Appearance\\New Schemes";
@@ -1042,6 +1043,38 @@ DrawThemePreview(IN HDC hdcMem, IN PCOLOR_SCHEME scheme, IN PTHEME_SELECTION pSe
     return SUCCEEDED(hres);
 }
 
+/* [VisualStyles] SystemMode / AppMode (Windows 11 themes): Dark or Light; a theme without them keeps the mode */
+static int
+ThemeFileMode(LPCWSTR pwszKey, LPCWSTR pwszFile)
+{
+    WCHAR szMode[16];
+
+    GetPrivateProfileStringW(L"VisualStyles", pwszKey, L"", szMode, ARRAYSIZE(szMode), pwszFile);
+    if (!_wcsicmp(szMode, L"Dark"))
+        return 1;
+    if (!_wcsicmp(szMode, L"Light"))
+        return 0;
+    return -1;
+}
+
+static void
+ApplyThemeFileModes(LPCWSTR pwszFile)
+{
+    int system = ThemeFileMode(L"SystemMode", pwszFile), apps = ThemeFileMode(L"AppMode", pwszFile);
+
+    if (system < 0 && apps < 0)
+        return;
+    if (apps >= 0)
+        DwmSettingsSetDword(REACTOS_PERSONALIZE_KEY, L"AppsUseLightTheme", apps == 0);
+    if (system >= 0)
+    {
+        DwmSettingsSetDword(REACTOS_PERSONALIZE_KEY, L"SystemUsesLightTheme", system == 0);
+        DwmSettingsSetDword(REACTOS_DWM_SETTINGS_KEY, REACTOS_DWM_COLOR_SCHEME,
+                            system ? DWM_COLOR_SCHEME_DARK : DWM_COLOR_SCHEME_LIGHT);
+    }
+    DwmSettingsBroadcastColorScheme();
+}
+
 static BOOL
 ApplyThemeFileWallpaper(LPCWSTR pwszFile)
 {
@@ -1055,8 +1088,11 @@ ApplyThemeFileWallpaper(LPCWSTR pwszFile)
     BOOL ret;
     DWORD i;
 
+    /* No Wallpaper key: nothing to apply. Wallpaper= empty: no picture. Only a named image can fail. */
     GetPrivateProfileStringW(szSection, L"Wallpaper", szAbsent, szRaw, ARRAYSIZE(szRaw), pwszFile);
-    if (!wcscmp(szRaw, szAbsent) || !ExpandEnvironmentStringsW(szRaw, szPath, ARRAYSIZE(szPath)))
+    if (!wcscmp(szRaw, szAbsent))
+        return TRUE;
+    if (!ExpandEnvironmentStringsW(szRaw, szPath, ARRAYSIZE(szPath)))
         return FALSE;
 
     if (RegOpenKeyExW(HKEY_CURRENT_USER, szSection, 0, KEY_SET_VALUE, &hKey) == ERROR_SUCCESS)
@@ -1070,6 +1106,8 @@ ApplyThemeFileWallpaper(LPCWSTR pwszFile)
         RegCloseKey(hKey);
     }
 
+    if (!szPath[0])
+        return SystemParametersInfoW(SPI_SETDESKWALLPAPER, 0, (PVOID)L"", SPIF_UPDATEINIFILE | SPIF_SENDCHANGE);
     if (GdiplusStartup(&gdipToken, &gdipStartup, NULL) != Ok)
         return FALSE;
     ret = ApplyWallpaperFile(szPath);
@@ -1112,8 +1150,19 @@ BOOL ActivateThemeFile(LPCWSTR pwszFile)
             if (themeColor[0]) pColor = themeColor;
             if (themeSize[0])  pSize = themeSize;
 
-            /* A .theme without [VisualStyles] Path keeps the current visual style. */
+            /* Every .theme applies its wallpaper and mode, with or without a [VisualStyles] Path. */
             ret = ApplyThemeFileWallpaper(pwszFile);
+            ApplyThemeFileModes(pwszFile);
+            /* Windows keeps the applied theme here; Settings marks that tile as in use, so only once it applied */
+            if (ret &&
+                RegCreateKeyExW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes", 0, NULL, 0,
+                                KEY_SET_VALUE, NULL, &hKey, NULL) == ERROR_SUCCESS)
+            {
+                RegSetValueExW(hKey, L"CurrentTheme", 0, REG_SZ, (const BYTE *)pwszFile,
+                               (DWORD)((len + 1) * sizeof(WCHAR)));
+                RegCloseKey(hKey);
+            }
+            /* Without a Path the current visual style stays. */
             if (!rawPath[0])
                 goto cleanup;
         }

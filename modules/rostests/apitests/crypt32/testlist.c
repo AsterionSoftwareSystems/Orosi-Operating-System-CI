@@ -17,6 +17,7 @@ extern void func_FindOIDInfo(void);
 extern void func_GeneralizedTime(void);
 extern void func_RevocationTimeout(void);
 extern void func_RootProgram(void);
+extern void func_SignedContentParam(void);
 
 const struct test winetest_testlist[] =
 {
@@ -35,6 +36,7 @@ const struct test winetest_testlist[] =
     { "GeneralizedTime", func_GeneralizedTime },
     { "RevocationTimeout", func_RevocationTimeout },
     { "RootProgram", func_RootProgram },
+    { "SignedContentParam", func_SignedContentParam },
 
     { 0, 0 }
 };

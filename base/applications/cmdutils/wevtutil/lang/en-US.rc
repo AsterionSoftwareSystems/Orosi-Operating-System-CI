@@ -286,13 +286,38 @@ saving them to C:\\admin\\backups\\al0306.evtx.\n\
 \n\
 wevtutil.exe cl Application /bu:C:\\admin\\backups\\al0306.evtx\n"
 
+    IDS_HELP_AL "Archive log file in a self-contained format. A subdirectory with the name\n\
+of the locale is created and all locale-specific information is saved in\n\
+that subdirectory. When the directory created by the archive-log command is\n\
+present along with the log file, events in the file can be read whether or\n\
+not the publisher is installed.\n\
+\n\
+Usage:\n\
+\n\
+wevtutil { al | archive-log } <LOG_FILE> [/OPTION:VALUE [/OPTION:VALUE] ...]\n\
+\n\
+<LOG_FILE>\n\
+The log file to be archived. A log file can be generated using export-log or\n\
+clear-log command.\n\
+\n\
+Options:\n\
+\n\
+You can use either the short (for example, /l) or long (for example, /locale) \n\
+version of the option names. Options and their values are not case-sensitive.\n\
+\n\
+/{l | locale}:VALUE\n\
+VALUE is a locale string to archive a log in a specific locale. If not specified, \n\
+the locale of the current console will be used. For a list of all supported \n\
+locale strings, please refer to the Microsoft Developer Network (MSDN) \n\
+documentation for the LocaleNameToLCID API.\n"
+
     IDS_HELP_NOT_SUPPORTED "This command is not available on this system.\n"
 
     IDS_ERR_NO_COMMAND "Command was not specified.\n"
     IDS_ERR_BAD_COMMAND "Command %ls is not supported.\n"
     IDS_ERR_INVALID_OPTION "Invalid option %ls. Option is not supported.\n"
     IDS_ERR_INVALID_VALUE "Invalid value for option %ls.\n"
-    IDS_ERR_MISSING_ARGS "Required arguments were not specified.\n"
+    IDS_ERR_MISSING_ARGS "Required argument(s) is/are not specified.\n"
     IDS_ERR_EXTRA_ARG "Argument %ls is not expected.\n"
     IDS_ERR_READ_CONFIG "Failed to read configuration for log %ls.\n"
     IDS_ERR_SAVE_CONFIG "Failed to save configuration or activate log %ls.\n"
@@ -300,6 +325,7 @@ wevtutil.exe cl Application /bu:C:\\admin\\backups\\al0306.evtx\n"
     IDS_ERR_READ_LOG_INFO "Failed to read log information for %ls.\n"
     IDS_ERR_EXPORT_LOG "Failed to export log %ls.\n"
     IDS_ERR_CLEAR_LOG "Failed to clear log %ls.\n"
+    IDS_ERR_ARCHIVE_LOG "Failed to archive log %ls.\n"
     IDS_ERR_OPEN_SESSION "Failed to connect to remote computer %ls.\n"
     IDS_ERR_READ_FILE "Failed to read file %ls.\n"
     IDS_ERR_WRITE_FILE "Failed to write file %ls.\n"
@@ -307,8 +333,9 @@ wevtutil.exe cl Application /bu:C:\\admin\\backups\\al0306.evtx\n"
     IDS_ERR_NEXT_EVENT "Failed to read the next event.\n"
     IDS_ERR_RENDER_EVENT "Failed to render event.\n"
     IDS_ERR_UNKNOWN "Error %lu.\n"
-    IDS_ERR_OPTION_NOT_BOOL "Invalid option %ls. The option is not a boolean value.\n"
+    IDS_ERR_OPTION_NOT_BOOL "Invalid option %ls. Option is not Boolean.\n"
     IDS_ERR_OPTION_NO_VALUE "Invalid option %ls. The option value was not specified.\n"
+    IDS_ERR_INVALID_ISOLATION "value ""%ls"" is invalid for isolation option.\n"
 
     IDS_EVT_INVALID_CHANNEL_PATH "The specified channel path is invalid.\n"
     IDS_EVT_INVALID_QUERY "The specified query is invalid.\n"

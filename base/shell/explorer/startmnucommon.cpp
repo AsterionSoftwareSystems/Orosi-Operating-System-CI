@@ -2,7 +2,7 @@
  * PROJECT:     Orosi Explorer
  * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
  * PURPOSE:     Pieces every Start menu host shares: the usage recorder behind the
- *              recent-apps lists and the power commands (START-W11-PLAN phase 1b)
+ *              recent-apps lists and the power commands
  * COPYRIGHT:   Copyright 2026 Leeway Open Software
  */
 
@@ -264,4 +264,42 @@ StartMenuPower_DoCommand(HWND hwndOwner, int nCmd)
         ::MessageBoxW(hwndOwner, szError, SM2Str(nAction), MB_OK | MB_ICONERROR);
     }
     bInProgress = FALSE;
+}
+
+/* ---- Shell context menus --------------------------------------------------------- */
+
+LRESULT StartMenuShellMenu_HandleMessage(IN IContextMenu2 *pMenu2, IN IContextMenu3 *pMenu3,
+                                         IN UINT uMsg, IN WPARAM wParam, IN LPARAM lParam, OUT BOOL &bHandled)
+{
+    if (pMenu3)
+    {
+        LRESULT lResult = 0;
+        HRESULT hr = pMenu3->HandleMenuMsg2(uMsg, wParam, lParam, &lResult);
+        bHandled = SUCCEEDED(hr);
+        return lResult;
+    }
+    if (pMenu2)
+    {
+        HRESULT hr = pMenu2->HandleMenuMsg(uMsg, wParam, lParam);
+        bHandled = SUCCEEDED(hr);
+        return 0;
+    }
+    bHandled = FALSE;
+    return 0;
+}
+
+/* Every Start style centres its menu on the Start button of a horizontal taskbar and
+   keeps it cxMargin inside the work area of that button's monitor; returns the menu's left edge */
+int StartMenu_AnchorX(IN const RECT *prcStartBtn, IN int cxMenu, IN int cxMargin)
+{
+    MONITORINFO mi = { sizeof(mi) };
+    int x = (prcStartBtn->left + prcStartBtn->right - cxMenu) / 2;
+
+    if (!GetMonitorInfoW(MonitorFromRect(prcStartBtn, MONITOR_DEFAULTTONEAREST), &mi))
+        return x;
+    if (x + cxMenu > mi.rcWork.right - cxMargin)
+        x = mi.rcWork.right - cxMargin - cxMenu;
+    if (x < mi.rcWork.left + cxMargin)
+        x = mi.rcWork.left + cxMargin;
+    return x;
 }

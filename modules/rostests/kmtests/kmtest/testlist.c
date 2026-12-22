@@ -14,6 +14,7 @@ KMT_TESTFUNC Test_CcPinMappedData;
 KMT_TESTFUNC Test_CcPinRead;
 KMT_TESTFUNC Test_CcSetFileSizes;
 KMT_TESTFUNC Test_Example;
+KMT_TESTFUNC Test_FsRtlSectorInfo;
 KMT_TESTFUNC Test_FileAttributes;
 KMT_TESTFUNC Test_FindFile;
 KMT_TESTFUNC Test_PipeClientComputerName;
@@ -63,6 +64,7 @@ KMT_TESTFUNC Test_KeSystemCallInt2E;
 KMT_TESTFUNC Test_IoRemoveChild;
 KMT_TESTFUNC Test_MmMapLockedPagesSpecifyCache;
 KMT_TESTFUNC Test_NsiStore;
+KMT_TESTFUNC Test_AtaDump;
 KMT_TESTFUNC Test_NtCreateSection;
 KMT_TESTFUNC Test_NtSystemDebugControl;
 KMT_TESTFUNC Test_NtUserPhysicalPages;
@@ -117,6 +119,7 @@ const KMT_TEST TestList[] =
     { "CcPinRead",                     Test_CcPinRead },
     { "CcSetFileSizes",                Test_CcSetFileSizes },
     { "-Example",                     Test_Example },
+    { "FsRtlSectorInfo",               Test_FsRtlSectorInfo },
     { "FileAttributes",               Test_FileAttributes },
     { "FindFile",                     Test_FindFile },
     { "PipeClientComputerName",       Test_PipeClientComputerName },
@@ -163,6 +166,7 @@ const KMT_TEST TestList[] =
     { "IoRemoveChild",                Test_IoRemoveChild },
     { "MmMapLockedPagesSpecifyCache", Test_MmMapLockedPagesSpecifyCache },
     { "NsiStore",                     Test_NsiStore },
+    { "AtaDump",                      Test_AtaDump },
     { "NtCreateSection",              Test_NtCreateSection },
     { "NdisSgDma",                    Test_NdisSgDma },
     { "NtSystemDebugControl",         Test_NtSystemDebugControl },

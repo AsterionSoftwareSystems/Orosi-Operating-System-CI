@@ -17,7 +17,9 @@ Text status(const Text& category,size_t count,bool machine);         // "<store>
 Text windowTitle(const std::vector<NavNode>&,size_t navIndex,bool machine); // certmgr - [Certificates - Current User\...]
 const wchar_t* hint(int id);                                         // status bar text while a menu item is highlighted
 HICON icon(int index,int cx);                                        // cryptui small icons: 0 certificate, 1 revocation list, 2 trust list
-Row certificateRow(PCCERT_CONTEXT,const wchar_t* system);           // Issued To, Issued By, Expiration Date, Intended Purposes, Friendly Name, Status, Certificate Template
+using Hashes=std::vector<std::vector<BYTE>>;
+Hashes readOnlyCertificates(const Target&,const wchar_t* system);  // SHA1 of the certificates this process cannot change (physical store not writable): Status R
+Row certificateRow(PCCERT_CONTEXT,const wchar_t* system,const Hashes* readOnly=nullptr); // Issued To, Issued By, Expiration Date, Intended Purposes, Friendly Name, Status (R), Certificate Template
 Row crlRow(PCCRL_CONTEXT,const wchar_t* system);                    // Issued By, Effective Date, Next Update
 void openCertificate(HWND owner,const Target&,const Row&);           // Open: the Certificate dialog (cryptui)
 bool importWizard(HWND owner,const Target&,const Text& category);    // All Tasks > Import... into the node's store: true when it may have changed

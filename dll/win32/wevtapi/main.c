@@ -112,12 +112,17 @@ static void close_eventlog_key(HKEY root, HKEY key)
     if (root) RegCloseKey(root);
 }
 
+static BOOL is_eventlog_service_key(const WCHAR *name)
+{
+    return !lstrcmpiW(name, L"Parameters");
+}
+
 static BOOL classic_log_exists(const WCHAR *server, const WCHAR *channel)
 {
     HKEY root, key, sub;
     LONG err;
 
-    if (wcschr(channel, '/') || !open_eventlog_key(server, &root, &key))
+    if (wcschr(channel, '/') || is_eventlog_service_key(channel) || !open_eventlog_key(server, &root, &key))
         return FALSE;
     err = RegOpenKeyExW(key, channel, 0, KEY_READ, &sub);
     close_eventlog_key(root, key);
@@ -182,7 +187,21 @@ static BOOL channel_file_path(const WCHAR *channel, WCHAR *path, DWORD count)
     LONG err;
 
     if (!classic_log_exists(NULL, channel))
-        return EvtChannelFilePath(channel, path, count);
+    {
+        HKEY key = NULL;
+        BOOL ok;
+
+        if (lstrlenW(channel) + ARRAY_SIZE(channels_keyW) + 1 > ARRAY_SIZE(keyname))
+            return FALSE;
+        lstrcpyW(keyname, channels_keyW);
+        lstrcatW(keyname, L"\\");
+        lstrcatW(keyname, channel);
+        if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, keyname, 0, KEY_READ, &key))
+            key = NULL;
+        ok = EvtChannelConfiguredFilePath(key, channel, path, count);
+        if (key) RegCloseKey(key);
+        return ok;
+    }
 
     if (lstrlenW(channel) + ARRAY_SIZE(eventlog_keyW) + 1 > ARRAY_SIZE(keyname))
         return FALSE;
@@ -390,7 +409,7 @@ static int __cdecl compare_names(const void *a, const void *b)
     return lstrcmpiW(*(WCHAR * const *)a, *(WCHAR * const *)b);
 }
 
-static BOOL add_subkeys(struct evt_channel_enum *chenum, HKEY key, DWORD *capacity)
+static BOOL add_subkeys(struct evt_channel_enum *chenum, HKEY key, DWORD *capacity, BOOL classic)
 {
     WCHAR name[256], **grown;
     DWORD len, index;
@@ -400,6 +419,8 @@ static BOOL add_subkeys(struct evt_channel_enum *chenum, HKEY key, DWORD *capaci
         len = ARRAY_SIZE(name);
         if (RegEnumKeyExW(key, index, name, &len, NULL, NULL, NULL, NULL))
             return TRUE;
+        if (classic && is_eventlog_service_key(name))
+            continue;
         if (chenum->count == *capacity)
         {
             *capacity = *capacity ? *capacity * 2 : 64;
@@ -451,11 +472,11 @@ EVT_HANDLE WINAPI EvtOpenChannelEnum(EVT_HANDLE session, DWORD flags)
         SetLastError(err);
         return NULL;
     }
-    ok = add_subkeys(chenum, key, &capacity);
+    ok = add_subkeys(chenum, key, &capacity, TRUE);
     RegCloseKey(key);
     if (ok && !RegOpenKeyExW(root ? root : HKEY_LOCAL_MACHINE, channels_keyW, 0, KEY_READ, &key))
     {
-        ok = add_subkeys(chenum, key, &capacity);
+        ok = add_subkeys(chenum, key, &capacity, FALSE);
         RegCloseKey(key);
     }
     if (root) RegCloseKey(root);
@@ -750,6 +771,12 @@ EVT_HANDLE WINAPI EvtOpenChannelConfig(EVT_HANDLE session, LPCWSTR channel, DWOR
     return config;
 }
 
+/* The registry value that holds a channel's access descriptor (SDDL; the service parses it) */
+static const WCHAR *access_value(const struct evt_channel_config *config)
+{
+    return config->winevt ? L"ChannelAccess" : L"CustomSD";
+}
+
 static BOOL put_string(EVT_VARIANT *v, DWORD size, DWORD *used, const WCHAR *str)
 {
     DWORD need = sizeof(EVT_VARIANT) + (lstrlenW(str) + 1) * sizeof(WCHAR);
@@ -807,14 +834,160 @@ BOOL WINAPI EvtGetChannelConfigProperty(EVT_HANDLE handle, EVT_CHANNEL_CONFIG_PR
     case EvtChannelLoggingConfigMaxSize:
         return put_uint64(buffer, size, used, config->max_size, EvtVarTypeUInt64);
     case EvtChannelLoggingConfigLogFilePath:
-        if (!channel_file_path(config->name, file, ARRAY_SIZE(file)))
+        /* Stored value unexpanded, as Windows reports it; computed default otherwise */
+        bytes = sizeof(file);
+        if ((RegGetValueW(HKEY_LOCAL_MACHINE, config->keyname, L"File",
+                          RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ | RRF_NOEXPAND, NULL, file, &bytes) || !file[0]) &&
+            !channel_file_path(config->name, file, ARRAY_SIZE(file)))
             file[0] = 0;
         return put_string(buffer, size, used, file);
+    case EvtChannelConfigAccess:
+    {
+        WCHAR *sddl;
+        BOOL ok;
+
+        /* No stored descriptor: not supported here, so callers fall back to the default */
+        bytes = 0;
+        if (RegGetValueW(HKEY_LOCAL_MACHINE, config->keyname, access_value(config), RRF_RT_REG_SZ, NULL, NULL, &bytes) ||
+            !(sddl = heap_alloc(bytes + sizeof(WCHAR))))
+            break;
+        ok = !RegGetValueW(HKEY_LOCAL_MACHINE, config->keyname, access_value(config), RRF_RT_REG_SZ, NULL, sddl, &bytes);
+        ok = ok && put_string(buffer, size, used, sddl);
+        heap_free(sddl);
+        return ok;
+    }
+    case EvtChannelPublishingConfigLevel:
+    {
+        DWORD value = 0;
+
+        bytes = sizeof(value);
+        if (!config->winevt || RegGetValueW(HKEY_LOCAL_MACHINE, config->keyname, L"Level", RRF_RT_REG_DWORD, NULL, &value, &bytes))
+            value = 0;
+        return put_uint64(buffer, size, used, value, EvtVarTypeUInt32);
+    }
+    case EvtChannelPublishingConfigKeywords:
+    {
+        ULONGLONG value = 0;
+
+        bytes = sizeof(value);
+        if (!config->winevt || RegGetValueW(HKEY_LOCAL_MACHINE, config->keyname, L"Keywords", RRF_RT_REG_QWORD, NULL, &value, &bytes))
+            value = 0;
+        return put_uint64(buffer, size, used, value, EvtVarTypeUInt64);
+    }
+    case EvtChannelConfigIsolation:
+    {
+        DWORD value;
+
+        /* Classic logs: fixed, Security custom, System system, the rest application (Win11 values) */
+        bytes = sizeof(value);
+        if (!config->winevt)
+            value = !lstrcmpiW(config->name, L"Security") ? 2 : !lstrcmpiW(config->name, L"System") ? 1 : 0;
+        else if (RegGetValueW(HKEY_LOCAL_MACHINE, config->keyname, L"Isolation", RRF_RT_REG_DWORD, NULL, &value, &bytes))
+            value = 0;
+        return put_uint64(buffer, size, used, value, EvtVarTypeUInt32);
+    }
     default:
-        FIXME("property %u is not supported\n", id);
-        SetLastError(ERROR_NOT_SUPPORTED);
+        break;
+    }
+    FIXME("property %u is not supported\n", id);
+    SetLastError(ERROR_NOT_SUPPORTED);
+    return FALSE;
+}
+
+/* A log file the service may be pointed at: a local absolute path (environment strings allowed) */
+/* The service expands the stored path in its own environment: only system-wide variables */
+static BOOL valid_path_variables(const WCHAR *raw)
+{
+    static const WCHAR *const allowed[] = { L"SystemRoot", L"windir", L"SystemDrive", L"ProgramData" };
+    const WCHAR *p = raw, *end;
+    unsigned int i;
+
+    while ((p = wcschr(p, '%')))
+    {
+        if (!(end = wcschr(p + 1, '%')))
+            return FALSE;
+        for (i = 0; i < ARRAY_SIZE(allowed); i++)
+        {
+            if (end - p - 1 == lstrlenW(allowed[i]) && !_wcsnicmp(p + 1, allowed[i], end - p - 1))
+                break;
+        }
+        if (i == ARRAY_SIZE(allowed))
+            return FALSE;
+        p = end + 1;
+    }
+    return TRUE;
+}
+
+/* CON, PRN, AUX, NUL, COM1-9, LPT1-9, with or without an extension */
+static BOOL is_dos_device_name(const WCHAR *name, size_t len)
+{
+    size_t base = 0;
+
+    while (base < len && name[base] != '.')
+        base++;
+    while (base && name[base - 1] == ' ')
+        base--;
+    if (base == 3)
+        return !_wcsnicmp(name, L"CON", 3) || !_wcsnicmp(name, L"PRN", 3) ||
+               !_wcsnicmp(name, L"AUX", 3) || !_wcsnicmp(name, L"NUL", 3);
+    if (base == 4 && name[3] >= '1' && name[3] <= '9')
+        return !_wcsnicmp(name, L"COM", 3) || !_wcsnicmp(name, L"LPT", 3);
+    return FALSE;
+}
+
+static BOOL valid_log_file_path(const WCHAR *raw)
+{
+    WCHAR path[MAX_PATH];
+    DWORD len;
+    const WCHAR *p, *part;
+
+    if (!raw || !*raw || lstrlenW(raw) >= MAX_PATH || !valid_path_variables(raw))
+        return FALSE;
+    len = ExpandEnvironmentStringsW(raw, path, ARRAY_SIZE(path));
+    if (!len || len > ARRAY_SIZE(path))
+        return FALSE;
+    if (!((path[0] >= 'A' && path[0] <= 'Z') || (path[0] >= 'a' && path[0] <= 'z')) || path[1] != ':' || path[2] != '\\')
+        return FALSE;
+    if (wcsstr(path, L"\\..\\") || !wcscmp(path + lstrlenW(path) - 3, L"\\.."))
+        return FALSE;
+    for (p = part = path + 3; ; p++)
+    {
+        if (*p == '\\' || !*p)
+        {
+            if (is_dos_device_name(part, p - part))
+                return FALSE;
+            part = p + 1;
+        }
+        if (!*p)
+            break;
+        if (*p < 32 || wcschr(L"*?\"<>|:/", *p))
+            return FALSE;
+    }
+    return path[lstrlenW(path) - 1] != '\\';
+}
+
+static BOOL valid_sddl(const WCHAR *sddl)
+{
+    PSECURITY_DESCRIPTOR sd;
+
+    if (!sddl || !*sddl || !ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl, SDDL_REVISION_1, &sd, NULL))
+        return FALSE;
+    LocalFree(sd);
+    return TRUE;
+}
+
+static BOOL set_pending_string(WCHAR **slot, const WCHAR *str)
+{
+    WCHAR *copy = evt_strdupW(str);
+
+    if (!copy)
+    {
+        SetLastError(ERROR_OUTOFMEMORY);
         return FALSE;
     }
+    heap_free(*slot);
+    *slot = copy;
+    return TRUE;
 }
 
 BOOL WINAPI EvtSetChannelConfigProperty(EVT_HANDLE handle, EVT_CHANNEL_CONFIG_PROPERTY_ID id, DWORD flags,
@@ -868,16 +1041,63 @@ BOOL WINAPI EvtSetChannelConfigProperty(EVT_HANDLE handle, EVT_CHANNEL_CONFIG_PR
             SetLastError(ERROR_INVALID_PARAMETER);
             return FALSE;
         }
-        /* A classic log has no Enabled switch here: it is always on */
+        /* A classic log is always on; like Win11, the save then fails with 87 */
         if (!config->winevt)
         {
-            if (value->BooleanVal)
-                return TRUE;
-            SetLastError(ERROR_NOT_SUPPORTED);
-            return FALSE;
+            config->classic_enabled_set = config->dirty = TRUE;
+            return TRUE;
         }
         config->enabled = !!value->BooleanVal;
         config->enabled_dirty = config->dirty = TRUE;
+        return TRUE;
+    /* As on Win11, values are checked when the configuration is saved, not here */
+    case EvtChannelLoggingConfigLogFilePath:
+    case EvtChannelConfigAccess:
+        if (value->Type != EvtVarTypeString || !value->StringVal)
+        {
+            SetLastError(ERROR_INVALID_PARAMETER);
+            return FALSE;
+        }
+        if (!set_pending_string(id == EvtChannelConfigAccess ? &config->access : &config->file, value->StringVal))
+            return FALSE;
+        config->dirty = TRUE;
+        return TRUE;
+    case EvtChannelPublishingConfigLevel:
+        /* A level is a byte: 0 means every level */
+        if (value->Type == EvtVarTypeUInt32 && value->UInt32Val <= 255)
+            config->level = value->UInt32Val;
+        else if (value->Type == EvtVarTypeUInt64 && value->UInt64Val <= 255)
+            config->level = (DWORD)value->UInt64Val;
+        else
+        {
+            SetLastError(ERROR_INVALID_PARAMETER);
+            return FALSE;
+        }
+        config->level_set = config->dirty = TRUE;
+        return TRUE;
+    case EvtChannelPublishingConfigKeywords:
+        if (value->Type == EvtVarTypeUInt64)
+            config->keywords = value->UInt64Val;
+        else if (value->Type == EvtVarTypeUInt32)
+            config->keywords = value->UInt32Val;
+        else
+        {
+            SetLastError(ERROR_INVALID_PARAMETER);
+            return FALSE;
+        }
+        config->keywords_set = config->dirty = TRUE;
+        return TRUE;
+    case EvtChannelConfigIsolation:
+        if (value->Type == EvtVarTypeUInt32)
+            config->isolation = value->UInt32Val;
+        else if (value->Type == EvtVarTypeUInt64 && value->UInt64Val <= MAXDWORD)
+            config->isolation = (DWORD)value->UInt64Val;
+        else
+        {
+            SetLastError(ERROR_INVALID_PARAMETER);
+            return FALSE;
+        }
+        config->isolation_set = config->dirty = TRUE;
         return TRUE;
     default:
         FIXME("property %u is not supported\n", id);
@@ -903,7 +1123,20 @@ BOOL WINAPI EvtSaveChannelConfig(EVT_HANDLE handle, DWORD flags)
         return FALSE;
     if (!config->dirty)
         return TRUE;
+    /* Refused before anything is written, so a failed save changes nothing. Classic logs have a
+     * fixed isolation and are always on (Win11 gives 87); the path and SDDL checks are stricter than
+     * Win11, which stores any string: the service runs as SYSTEM and opens that file. */
+    if ((!config->winevt && (config->isolation_set || config->classic_enabled_set || config->level_set ||
+                             config->keywords_set)) ||
+        (config->isolation_set && config->isolation > 2 /* EvtChannelIsolationTypeCustom */) ||
+        (config->file && !valid_log_file_path(config->file)) ||
+        (config->access && !valid_sddl(config->access)))
+    {
+        SetLastError(ERROR_INVALID_PARAMETER);
+        return FALSE;
+    }
 
+    /* No privilege check here: the ACL of the channel key decides, as on Win11 */
     err = RegOpenKeyExW(HKEY_LOCAL_MACHINE, config->keyname, 0, KEY_SET_VALUE, &key);
     if (!err)
     {
@@ -918,6 +1151,18 @@ BOOL WINAPI EvtSaveChannelConfig(EVT_HANDLE handle, DWORD flags)
         flag = config->enabled;
         if (!err && config->enabled_dirty)
             err = RegSetValueExW(key, L"Enabled", 0, REG_DWORD, (BYTE *)&flag, sizeof(DWORD));
+        if (!err && config->file)
+            err = RegSetValueExW(key, L"File", 0, REG_EXPAND_SZ, (BYTE *)config->file,
+                                 (lstrlenW(config->file) + 1) * sizeof(WCHAR));
+        if (!err && config->access)
+            err = RegSetValueExW(key, access_value(config), 0, REG_SZ, (BYTE *)config->access,
+                                 (lstrlenW(config->access) + 1) * sizeof(WCHAR));
+        if (!err && config->isolation_set)
+            err = RegSetValueExW(key, L"Isolation", 0, REG_DWORD, (BYTE *)&config->isolation, sizeof(DWORD));
+        if (!err && config->level_set)
+            err = RegSetValueExW(key, L"Level", 0, REG_DWORD, (BYTE *)&config->level, sizeof(DWORD));
+        if (!err && config->keywords_set)
+            err = RegSetValueExW(key, L"Keywords", 0, REG_QWORD, (BYTE *)&config->keywords, sizeof(ULONGLONG));
         RegCloseKey(key);
     }
     if (err)
@@ -925,7 +1170,10 @@ BOOL WINAPI EvtSaveChannelConfig(EVT_HANDLE handle, DWORD flags)
         SetLastError(err);
         return FALSE;
     }
-    config->dirty = config->enabled_dirty = FALSE;
+    config->dirty = config->enabled_dirty = config->isolation_set = config->level_set = config->keywords_set = FALSE;
+    heap_free(config->file);
+    heap_free(config->access);
+    config->file = config->access = NULL;
     return TRUE;
 }
 
@@ -957,6 +1205,8 @@ BOOL WINAPI EvtClose(EVT_HANDLE handle)
     case EVT_TYPE_CHANNEL_CONFIG:
         heap_free(((struct evt_channel_config *)obj)->name);
         heap_free(((struct evt_channel_config *)obj)->keyname);
+        heap_free(((struct evt_channel_config *)obj)->file);
+        heap_free(((struct evt_channel_config *)obj)->access);
         break;
     case EVT_TYPE_RESULT_SET:
         evt_free_result_set((struct evt_result_set *)obj);

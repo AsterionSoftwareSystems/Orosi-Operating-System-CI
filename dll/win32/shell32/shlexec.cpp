@@ -2870,7 +2870,9 @@ static BOOL SHELL_execute(LPSHELLEXECUTEINFOW sei, SHELL_ExecuteW32 execfunc)
     CHeapPtr<WCHAR, CLocalAllocator> wcmdAlloc;
 
     /* Only execute if it has an executable extension */
-    if (PathIsExeW(lpFile) && (!sei_tmp.lpVerb || !*sei_tmp.lpVerb || bVerbResolved))
+    BOOL bElevationVerb = sei_tmp.lpVerb &&
+                          (!StrCmpIW(sei_tmp.lpVerb, L"runas") || !StrCmpIW(sei_tmp.lpVerb, L"runasuser"));
+    if (PathIsExeW(lpFile) && (!sei_tmp.lpVerb || !*sei_tmp.lpVerb || bVerbResolved || bElevationVerb))
     {
         WCHAR wszExePath[MAX_PATH];
         LPCWSTR SearchPaths[] = { sei_tmp.lpDirectory, NULL };
@@ -2932,6 +2934,11 @@ static BOOL SHELL_execute(LPSHELLEXECUTEINFOW sei, SHELL_ExecuteW32 execfunc)
         retval = bExeFound ? execfunc(wcmd, NULL, FALSE, &sei_tmp, sei) : SE_ERR_FNF;
         if (retval > 32)
             return TRUE;
+        if (bElevationVerb && bExeFound)
+        {
+            sei->hInstApp = (HINSTANCE)retval;
+            return FALSE;
+        }
     }
 
     /* Else, try to find the executable */

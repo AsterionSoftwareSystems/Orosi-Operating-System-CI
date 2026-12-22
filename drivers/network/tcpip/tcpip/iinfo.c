@@ -356,11 +356,48 @@ TDI_STATUS InfoTdiSetArptableMIB(PIP_INTERFACE IF, PVOID Buffer, UINT BufferSize
     PIPARP_ENTRY ArpEntry = Buffer;
     IP_ADDRESS Address;
     PNEIGHBOR_CACHE_ENTRY NCE;
+    UCHAR State;
+    UINT EventTimer;
 
-    if (!Buffer || BufferSize < sizeof(IPARP_ENTRY))
+    if (!Buffer || BufferSize < sizeof(IPARP_ENTRY) || IF == Loopback)
         return TDI_INVALID_PARAMETER;
 
     AddrInitIPv4(&Address, ArpEntry->LogAddr);
+
+    /* The interface's own addresses are not ARP entries (the table leaves them out too) */
+    if (IsInterfaceAddress(IF, &Address))
+        return TDI_INVALID_PARAMETER;
+
+    /* An invalid entry type deletes the entry, as on Windows */
+    if (ArpEntry->Type == ARP_ENTRY_INVALID)
+    {
+        NCE = NBLocateNeighbor(&Address, IF);
+        if (!NCE)
+            return STATUS_NOT_FOUND;
+
+        NBRemoveNeighbor(NCE);
+        NBDereferenceNeighbor(NCE);
+        return TDI_SUCCESS;
+    }
+
+    if (ArpEntry->AddrSize == 0 || ArpEntry->AddrSize > sizeof(ArpEntry->PhysAddr))
+        return TDI_INVALID_PARAMETER;
+
+    if (ArpEntry->Type == ARP_ENTRY_STATIC)
+    {
+        State = NUD_PERMANENT;
+        EventTimer = 0;
+    }
+    else if (ArpEntry->Type == ARP_ENTRY_DYNAMIC)
+    {
+        /* Ages out like an entry learned from an ARP reply */
+        State = 0;
+        EventTimer = ARP_COMPLETE_TIMEOUT;
+    }
+    else
+    {
+        return TDI_INVALID_PARAMETER;
+    }
 
     if ((NCE = NBLocateNeighbor(&Address, IF)))
     {
@@ -372,15 +409,15 @@ TDI_STATUS InfoTdiSetArptableMIB(PIP_INTERFACE IF, PVOID Buffer, UINT BufferSize
                         &Address,
                         ArpEntry->PhysAddr,
                         ArpEntry->AddrSize,
-                        NUD_PERMANENT,
-                        0);
+                        State,
+                        EventTimer);
     if (NCE)
     {
         NBDereferenceNeighbor(NCE);
         return TDI_SUCCESS;
     }
     else
-        return TDI_INVALID_PARAMETER;
+        return TDI_NO_RESOURCES;
 }
 
 VOID InsertTDIInterfaceEntity( PIP_INTERFACE Interface ) {

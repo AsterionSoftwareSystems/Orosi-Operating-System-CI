@@ -15,7 +15,8 @@ BOOLEAN
 PartitionReleaseHold(
     _In_ PPARTITION_EXTENSION PartExt,
     _In_ NTSTATUS HoldStatus,
-    _In_ BOOLEAN FailWrites)
+    _In_ BOOLEAN FailWrites,
+    _In_ BOOLEAN OnTimeout)
 {
     LIST_ENTRY writes;
     PLIST_ENTRY entry;
@@ -27,18 +28,21 @@ PartitionReleaseHold(
 
     KeAcquireSpinLock(&PartExt->HoldLock, &oldIrql);
     holdIrp = PartExt->HoldIrp;
+    if (holdIrp == NULL || (OnTimeout && !KeReadStateTimer(&PartExt->HoldTimer)))
+    {
+        // a timer that has not expired belongs to a later hold
+        KeReleaseSpinLock(&PartExt->HoldLock, oldIrql);
+        return FALSE;
+    }
+
     PartExt->HoldIrp = NULL;
+    KeCancelTimer(&PartExt->HoldTimer);
     while (!IsListEmpty(&PartExt->HeldWrites))
     {
         entry = RemoveHeadList(&PartExt->HeldWrites);
         InsertTailList(&writes, entry);
     }
     KeReleaseSpinLock(&PartExt->HoldLock, oldIrql);
-
-    if (holdIrp == NULL)
-        return FALSE;
-
-    KeCancelTimer(&PartExt->HoldTimer);
 
     while (!IsListEmpty(&writes))
     {
@@ -63,7 +67,7 @@ PartitionHoldTimeoutWorker(
 {
     PPARTITION_EXTENSION partExt = Context;
 
-    if (PartitionReleaseHold(partExt, STATUS_IO_TIMEOUT, FALSE))
+    if (PartitionReleaseHold(partExt, STATUS_IO_TIMEOUT, FALSE, TRUE))
         WARN("Released the writes held on %wZ after %u seconds\n", &partExt->DeviceName, PARTMGR_HOLD_TIMEOUT_SECONDS);
     ObDereferenceObject(partExt->DeviceObject);
 }
@@ -139,7 +143,6 @@ PartitionHoldWrites(
 
     IoMarkIrpPending(Irp);
     PartExt->HoldIrp = Irp;
-    KeReleaseSpinLock(&PartExt->HoldLock, oldIrql);
 
     dueTime.QuadPart = -(LONGLONG)PARTMGR_HOLD_TIMEOUT_SECONDS * 10000000;
     KeSetTimer(&PartExt->HoldTimer, dueTime, &PartExt->HoldDpc);
@@ -150,6 +153,9 @@ PartitionHoldWrites(
     {
         KeSetEvent(*(PKEVENT *)Irp->AssociatedIrp.SystemBuffer, IO_NO_INCREMENT, FALSE);
     }
+
+    // the IRP can be completed as soon as the lock is released
+    KeReleaseSpinLock(&PartExt->HoldLock, oldIrql);
 
     return STATUS_PENDING;
 }
@@ -362,6 +368,18 @@ PartitionHandleStartDevice(
 
     INFO("Volume interface %wZ\n", &interfaceName);
     PartExt->VolumeInterfaceName = interfaceName;
+
+    /* A disk whose collision verdict is deferred shows MountMgr no volume until the verdict (PartMgrReleaseHeldVolumes) */
+    PartMgrAcquireLayoutLock(fdoExtension);
+    PartExt->VolumeInterfaceHeld = fdoExtension->VolumesHeld;
+    PartMgrReleaseLayoutLock(fdoExtension);
+    if (PartExt->VolumeInterfaceHeld)
+    {
+        INFO("Volume interface of %wZ held until the collision verdict of disk %lu\n",
+             &PartExt->DeviceName, fdoExtension->DiskData.DeviceNumber);
+        return STATUS_SUCCESS;
+    }
+
     status = IoSetDeviceInterfaceState(&interfaceName, TRUE);
     if (!NT_SUCCESS(status))
     {
@@ -375,7 +393,49 @@ PartitionHandleStartDevice(
         return status;
     }
 
+    PartExt->VolumeInterfaceEnabled = TRUE;
+
     return STATUS_SUCCESS;
+}
+
+/* The volume leaves MountMgr at once: a detached partition must not outlive its disk's verdict in the mount tables */
+CODE_SEG("PAGE")
+VOID
+PartitionDisableVolumeInterface(
+    _In_ PPARTITION_EXTENSION PartExt)
+{
+    NTSTATUS status;
+
+    PAGED_CODE();
+
+    if (!PartExt->VolumeInterfaceEnabled)
+        return;
+    PartExt->VolumeInterfaceEnabled = FALSE;
+    status = IoSetDeviceInterfaceState(&PartExt->VolumeInterfaceName, FALSE);
+    if (!NT_SUCCESS(status))
+        ERR("Failed to disable the volume interface of %wZ: 0x%08lx\n", &PartExt->DeviceName, status);
+}
+
+/* Enables a volume interface that PartitionHandleStartDevice held back */
+CODE_SEG("PAGE")
+VOID
+PartitionReleaseVolumeInterface(
+    _In_ PPARTITION_EXTENSION PartExt)
+{
+    NTSTATUS status;
+
+    PAGED_CODE();
+
+    if (!PartExt->VolumeInterfaceHeld)
+        return;
+    PartExt->VolumeInterfaceHeld = FALSE;
+    if (PartExt->Removed || !PartExt->VolumeInterfaceName.Buffer)
+        return;
+    status = IoSetDeviceInterfaceState(&PartExt->VolumeInterfaceName, TRUE);
+    if (NT_SUCCESS(status))
+        PartExt->VolumeInterfaceEnabled = TRUE;
+    else
+        ERR("Failed to enable the held volume interface of %wZ: 0x%08lx\n", &PartExt->DeviceName, status);
 }
 
 /**
@@ -495,7 +555,7 @@ PartitionHandleRemove(
         return STATUS_SUCCESS;
     }
 
-    if (PartExt->VolumeInterfaceName.Buffer && !PartExt->Removed && !fdoExtension->Removed)
+    if (PartExt->VolumeInterfaceEnabled && !PartExt->Removed && !fdoExtension->Removed)
     {
         /* Notify MountMgr to delete all associated mount points.
          * MountMgr does not automatically remove these in order to support
@@ -512,10 +572,11 @@ PartitionHandleRemove(
 
     InterlockedExchange(&PartExt->Removed, TRUE);
     PartitionCancelUniqueIdChangeNotify(PartExt);
-    PartitionReleaseHold(PartExt, STATUS_DEVICE_DOES_NOT_EXIST, TRUE);
+    PartitionReleaseHold(PartExt, STATUS_DEVICE_DOES_NOT_EXIST, TRUE, FALSE);
     if (FinalRemove)
     {
         IoReleaseRemoveLockAndWait(&PartExt->RemoveLock, PartExt);
+        KeFlushQueuedDpcs(); // HoldDpc
 
         if (PartExt->Attached)
         {
@@ -550,12 +611,7 @@ PartitionHandleRemove(
 
     if (PartExt->VolumeInterfaceName.Buffer)
     {
-        /* Notify MountMgr of volume removal */
-        status = IoSetDeviceInterfaceState(&PartExt->VolumeInterfaceName, FALSE);
-        if (!NT_SUCCESS(status))
-        {
-            ERR("Failed to disable volume interface: 0x%08lx\n", status);
-        }
+        PartitionDisableVolumeInterface(PartExt);
         RtlFreeUnicodeString(&PartExt->VolumeInterfaceName);
         RtlInitUnicodeString(&PartExt->VolumeInterfaceName, NULL);
     }
@@ -733,6 +789,45 @@ PartitionHandleQueryCapabilities(
     return STATUS_SUCCESS;
 }
 
+// Counts the paging, hibernation and crash dump paths that the disk stack accepted through this partition
+static
+CODE_SEG("PAGE")
+NTSTATUS
+PartitionHandleUsageNotification(
+    _In_ PPARTITION_EXTENSION PartExt,
+    _In_ PIRP Irp)
+{
+    PIO_STACK_LOCATION ioStack = IoGetCurrentIrpStackLocation(Irp);
+    BOOLEAN inPath = ioStack->Parameters.UsageNotification.InPath;
+    volatile LONG *count;
+    NTSTATUS status;
+
+    PAGED_CODE();
+
+    switch (ioStack->Parameters.UsageNotification.Type)
+    {
+        case DeviceUsageTypePaging: count = &PartExt->PagingPathCount; break;
+        case DeviceUsageTypeHibernation: count = &PartExt->HibernationPathCount; break;
+        case DeviceUsageTypeDumpFile: count = &PartExt->DumpPathCount; break;
+        default: count = NULL; break;
+    }
+
+    if (count && inPath)
+        InterlockedIncrement(count);
+
+    if (IoForwardIrpSynchronously(PartExt->LowerDevice, Irp))
+        status = Irp->IoStatus.Status;
+    else
+        status = STATUS_UNSUCCESSFUL;
+
+    if (count && (NT_SUCCESS(status) != inPath))
+        InterlockedDecrement(count);
+
+    Irp->IoStatus.Status = status;
+    IoCompleteRequest(Irp, IO_NO_INCREMENT);
+    return status;
+}
+
 CODE_SEG("PAGE")
 NTSTATUS
 PartitionHandlePnp(
@@ -788,7 +883,7 @@ PartitionHandlePnp(
         }
         case IRP_MN_DEVICE_USAGE_NOTIFICATION:
         {
-            return ForwardIrpAndForget(DeviceObject, Irp);
+            return PartitionHandleUsageNotification(partExt, Irp);
         }
         default:
         {
@@ -1605,7 +1700,7 @@ PartitionHandleDeviceControl(
                 return status;
             break;
         case IOCTL_VOLSNAP_RELEASE_WRITES:
-            status = PartitionReleaseHold(partExt, STATUS_SUCCESS, FALSE) ? STATUS_SUCCESS : STATUS_INVALID_DEVICE_STATE;
+            status = PartitionReleaseHold(partExt, STATUS_SUCCESS, FALSE, FALSE) ? STATUS_SUCCESS : STATUS_INVALID_DEVICE_STATE;
             break;
         default:
             return ForwardIrpAndForget(DeviceObject, Irp);

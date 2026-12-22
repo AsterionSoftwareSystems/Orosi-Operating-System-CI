@@ -219,6 +219,21 @@ def merge_wow64(registry, wow64):
             values.setdefault(vname, value)
 
 
+# Windows registers these type libraries for the WOW64 module only, even from the 64-bit DLL
+WOW64_ONLY_TYPELIBS = ("{50a7e9b0-70ef-11d1-b75a-00a0c90564fe}",)
+
+
+def apply_wow64_only_typelibs(registry, wow64):
+    for guid in WOW64_ONLY_TYPELIBS:
+        base = "software\\classes\\typelib\\" + guid + "\\"
+        for root, path in [k for k in wow64.keys if k[1].startswith(base) and k[1].endswith("\\0\\win32")]:
+            version = base + path[len(base):].split("\\")[0]
+            registry.delete_tree(root, version + "\\0\\win64")
+            helpdir = wow64.keys.get((root, version + "\\helpdir"))
+            if helpdir and (root, version + "\\helpdir") in registry.keys:
+                registry.keys[(root, version + "\\helpdir")]["values"].update(helpdir["values"])
+
+
 def join_key(base, sub):
     return base + "\\" + sub if base else sub
 
@@ -640,6 +655,7 @@ def build(inf, modules, wow64_modules, code_data, warnings):
                          "[OleControlDllsCode] entries that have a 32-bit module: %s" % ", ".join(wanted))
 
     merge_wow64(registry, wow64)
+    apply_wow64_only_typelibs(registry, wow64)
     return registry
 
 

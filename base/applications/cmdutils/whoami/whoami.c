@@ -57,7 +57,7 @@ void BlankArgument(int argc, WCHAR* argv[])
 
 LPWSTR WhoamiGetUser(EXTENDED_NAME_FORMAT NameFormat)
 {
-    LPWSTR UsrBuf = HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, MAX_PATH);
+    LPWSTR UsrBuf = HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, MAX_PATH * sizeof(WCHAR));
     ULONG UsrSiz = MAX_PATH;
 
     if (UsrBuf == NULL)
@@ -247,6 +247,11 @@ void WhoamiPrintTable(WhoamiTable *pTable)
     else if (PrintFormat != csv) // So, == table
     {
         ColLength = HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(UINT) * pTable->Cols);
+        if (ColLength == NULL)
+        {
+            ConPuts(StdErr, L"ERROR: Not enough memory for the table layout.\n");
+            exit(1);
+        }
 
         for (j = 0; j < pTable->Cols; j++)
         {
@@ -488,6 +493,7 @@ int WhoamiGroups(void)
     DWORD cchGroupName, cchDomainName;
 
     SID_NAME_USE Use = 0;
+    BOOL Resolved;
     BYTE SidNameUseStr[12] =
     {
         /* SidTypeUser           */ -1,
@@ -531,42 +537,61 @@ int WhoamiGroups(void)
         cchGroupName  = _countof(szGroupName);
         cchDomainName = _countof(szDomainName);
 
-        if (!LookupAccountSidW(NULL,
+        Resolved = LookupAccountSidW(NULL,
                                pGroupInfo->Groups[dwIndex].Sid,
                                (LPWSTR)&szGroupName,
                                &cchGroupName,
                                (LPWSTR)&szDomainName,
                                &cchDomainName,
-                               &Use))
+                               &Use);
+        if (!Resolved)
         {
             Use = SidTypeUnknown;
         }
 
         /* the original tool seems to limit the list to these kind of SID items */
-        if ((Use == SidTypeWellKnownGroup || Use == SidTypeAlias ||
+        if ((!Resolved ||
+            Use == SidTypeWellKnownGroup || Use == SidTypeAlias ||
             Use == SidTypeLabel) && !(pGroupInfo->Groups[dwIndex].Attributes & SE_GROUP_LOGON_ID))
         {
             WCHAR tmpBuffer[666];
+            WCHAR UnknownType[64];
 
-            /* 1- format it as DOMAIN\GROUP if the domain exists, or just GROUP if not */
-            _snwprintf(tmpBuffer,
-                       _countof(tmpBuffer),
-                       L"%s%s%s",
-                       szDomainName,
-                       cchDomainName ? L"\\" : L"",
-                       szGroupName);
-
-            WhoamiSetTable(GroupTable, tmpBuffer, PrintingRow, 0);
-
-            /* 2- let's find out the group type by using a simple lookup table for lack of a better method */
-            WhoamiSetTable(GroupTable, WhoamiLoadRcString(SidNameUseStr[Use]), PrintingRow, 1);
-
-            /* 3- turn that SID into text-form */
+            /* turn the SID into text-form first: it is the SID column, and the
+             * group-name column too when the SID cannot be resolved to a name */
+            pSidStr = NULL;
             ConvertSidToStringSidW(pGroupInfo->Groups[dwIndex].Sid, &pSidStr);
 
-            WhoamiSetTable(GroupTable, pSidStr, PrintingRow, 2);
+            if (Resolved)
+            {
+                /* format it as DOMAIN\GROUP if the domain exists, or just GROUP if not */
+                _snwprintf(tmpBuffer,
+                           _countof(tmpBuffer),
+                           L"%s%s%s",
+                           szDomainName,
+                           cchDomainName ? L"\\" : L"",
+                           szGroupName);
 
-            LocalFree(pSidStr);
+                WhoamiSetTable(GroupTable, tmpBuffer, PrintingRow, 0);
+
+                /* group type from a simple lookup table for lack of a better method */
+                WhoamiSetTable(GroupTable, WhoamiLoadRcString(SidNameUseStr[Use]), PrintingRow, 1);
+            }
+            else
+            {
+                /* the name could not be resolved (e.g. the LSA lookup is unavailable):
+                 * show the group by its string SID rather than dropping it */
+                WhoamiSetTable(GroupTable, pSidStr ? pSidStr : L"", PrintingRow, 0);
+                if (LoadStringW(NULL, IDS_TP_UNKNOWN, UnknownType, _countof(UnknownType)) == 0)
+                    StringCchCopyW(UnknownType, _countof(UnknownType), L"Unknown");
+                WhoamiSetTable(GroupTable, UnknownType, PrintingRow, 1);
+            }
+
+            /* the SID column */
+            WhoamiSetTable(GroupTable, pSidStr ? pSidStr : L"", PrintingRow, 2);
+
+            if (pSidStr)
+                LocalFree(pSidStr);
 
             /* 4- reuse that buffer for appending the attributes in text-form at the very end */
             ZeroMemory(tmpBuffer, sizeof(tmpBuffer));
@@ -630,6 +655,11 @@ int WhoamiPriv(void)
                                    &PrivNameSize);
 
         PrivName = HeapAlloc(GetProcessHeap(), 0, ++PrivNameSize * sizeof(WCHAR));
+        if (PrivName == NULL)
+        {
+            ConPuts(StdErr, L"ERROR: not enough memory for the privilege name.\n");
+            exit(1);
+        }
 
         LookupPrivilegeNameW(NULL,
                              &pPrivInfo->Privileges[dwIndex].Luid,
@@ -645,6 +675,11 @@ int WhoamiPriv(void)
         LookupPrivilegeDisplayNameW(NULL, PrivName, NULL, &DispNameSize, &dwResult);
 
         DispName = HeapAlloc(GetProcessHeap(), 0, ++DispNameSize * sizeof(WCHAR));
+        if (DispName == NULL)
+        {
+            ConPuts(StdErr, L"ERROR: not enough memory for the privilege display name.\n");
+            exit(1);
+        }
 
         ret = LookupPrivilegeDisplayNameW(NULL, PrivName, DispName, &DispNameSize, &dwResult);
 

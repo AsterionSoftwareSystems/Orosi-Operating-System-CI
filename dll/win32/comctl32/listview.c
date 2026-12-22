@@ -257,6 +257,9 @@ typedef struct tagLISTVIEW_INFO
   HWND hwndToolTip;
   INT nInfoTipItem;       /* item whose infotip is shown, -1 for none */
   BOOL bInfoTipTool;      /* the tracking tool was added to hwndToolTip */
+  INT nInfoTipPending;    /* item hovered whose tip the parent left empty, -1 for none */
+  INT nInfoTipSetItem;    /* item whose tip the application set with LVM_SETINFOTIP, -1 for none */
+  LPWSTR pszInfoTipSet;   /* that tip, used at the next hover of the item */
 
   /* items */
   INT nItemCount;		/* the number of items in the list */
@@ -351,6 +354,11 @@ typedef struct tagLISTVIEW_INFO
   BOOL bIsDrawing;         /* Drawing in progress */
   INT nMeasureItemHeight;  /* WM_MEASUREITEM result */
   INT nMinItemHeight;      /* LVM_OROSI_SETMINITEMHEIGHT: minimum report row height, 0 = none */
+  INT nReportTopGap;       /* LVM_OROSI_SETREPORTTOPGAP: space under the header, 0 = none */
+  INT nRowBandInset;       /* LVM_OROSI_SETROWBANDINSET: vertical inset of the report row band */
+  INT nRowBandExtend;      /* LVM_OROSI_SETROWBANDINSET lParam: band rows past the row bottom */
+  INT nReportLeftGap;      /* LVM_OROSI_SETREPORTLEFTGAP: space left of the first column */
+  BOOL bFocusFrame;        /* LVM_OROSI_SETFOCUSFRAME: text-color focus frame, selected items too */
   BOOL redraw;             /* WM_SETREDRAW switch */
 
   /* misc */
@@ -1975,15 +1983,23 @@ static void LISTVIEW_DrawThemedFocus(const LISTVIEW_INFO *infoPtr, HDC hdc, cons
 
     if (!infoPtr->bFocus || infoPtr->nFocusedItem < 0 || IsRectEmpty(rc)) return;
     if (SendMessageW(infoPtr->hwndSelf, WM_QUERYUISTATE, 0, 0) & UISF_HIDEFOCUS) return;
-    if (LISTVIEW_GetItemState(infoPtr, infoPtr->nFocusedItem, LVIS_SELECTED)) return;
-    if (FAILED(GetThemeColor(GetWindowTheme(infoPtr->hwndSelf), LVP_LISTITEM, LISS_HOT,
-                             TMT_BORDERCOLOR, &color)))
-        color = GetSysColor(COLOR_HIGHLIGHT);
+    if (infoPtr->bFocusFrame)
+        color = infoPtr->clrText == CLR_DEFAULT ? comctl32_color.clrWindowText : infoPtr->clrText;
+    else
+    {
+        if (LISTVIEW_GetItemState(infoPtr, infoPtr->nFocusedItem, LVIS_SELECTED)) return;
+        if (FAILED(GetThemeColor(GetWindowTheme(infoPtr->hwndSelf), LVP_LISTITEM, LISS_HOT,
+                                 TMT_BORDERCOLOR, &color)))
+            color = GetSysColor(COLOR_HIGHLIGHT);
+    }
 
     hPen = CreatePen(PS_SOLID, 1, color);
     hOldPen = SelectObject(hdc, hPen);
     hOldBrush = SelectObject(hdc, GetStockObject(NULL_BRUSH));
-    Rectangle(hdc, rc->left, rc->top, rc->right, rc->bottom);
+    if (infoPtr->bFocusFrame)
+        RoundRect(hdc, rc->left, rc->top, rc->right, rc->bottom, 3, 3);
+    else
+        Rectangle(hdc, rc->left, rc->top, rc->right, rc->bottom);
     SelectObject(hdc, hOldBrush);
     SelectObject(hdc, hOldPen);
     DeleteObject(hPen);
@@ -2024,6 +2040,11 @@ static inline void LISTVIEW_InvalidateItem(const LISTVIEW_INFO *infoPtr, INT nIt
         return;
 
     LISTVIEW_GetItemBox(infoPtr, nItem, &rcBox);
+    /* the full-row band starts at the column edge, REPORT_MARGINX left of the item box */
+    if (infoPtr->uView == LV_VIEW_DETAILS && (infoPtr->dwLvExStyle & LVS_EX_FULLROWSELECT))
+        rcBox.left -= REPORT_MARGINX;
+    if (infoPtr->uView == LV_VIEW_DETAILS)
+        rcBox.bottom += infoPtr->nRowBandExtend;
     LISTVIEW_InvalidateRect(infoPtr, &rcBox);
 }
 
@@ -2292,7 +2313,7 @@ static void LISTVIEW_UpdateHeaderSize(const LISTVIEW_INFO *infoPtr, INT nNewScro
     point[1].y = winRect.bottom;
 
     MapWindowPoints(HWND_DESKTOP, infoPtr->hwndSelf, point, 2);
-    point[0].x = -nNewScrollPos;
+    point[0].x = infoPtr->rcList.left - nNewScrollPos;
     point[1].x += nNewScrollPos;
 
     SetWindowPos(infoPtr->hwndHeader,0,
@@ -4463,12 +4484,14 @@ static void LISTVIEW_InfoTipMove(LISTVIEW_INFO *infoPtr, const POINT *pt)
     TRACKMOUSEEVENT tme;
     LVHITTESTINFO ht;
 
-    if (infoPtr->nInfoTipItem != -1)
+    if (infoPtr->nInfoTipItem != -1 || infoPtr->nInfoTipPending != -1)
     {
         ht.pt = *pt;
         LISTVIEW_HitTest(infoPtr, &ht, TRUE, TRUE);
         if (!(ht.flags & LVHT_ONITEM) || ht.iItem != infoPtr->nInfoTipItem)
             LISTVIEW_HideInfoTip(infoPtr);
+        if (!(ht.flags & LVHT_ONITEM) || ht.iItem != infoPtr->nInfoTipPending)
+            infoPtr->nInfoTipPending = -1;
     }
     tme.cbSize = sizeof(tme);
     tme.dwFlags = TME_QUERY;
@@ -4498,18 +4521,54 @@ static void LISTVIEW_InfoTipHover(LISTVIEW_INFO *infoPtr, const POINT *pt)
     }
     if (ht.iItem == infoPtr->nInfoTipItem)
         return;
+    infoPtr->nInfoTipPending = -1;
+    if (ht.iItem == infoPtr->nInfoTipSetItem && infoPtr->pszInfoTipSet)
+    {
+        /* the tip the application set for this item, used once */
+        LPWSTR set = infoPtr->pszInfoTipSet;
+        infoPtr->pszInfoTipSet = NULL;
+        infoPtr->nInfoTipSetItem = -1;
+        LISTVIEW_ShowInfoTip(infoPtr, ht.iItem, set);
+        Free(set);
+        return;
+    }
     if (notify_getinfotip(infoPtr, ht.iItem, text, INFOTIPSIZE))
         LISTVIEW_ShowInfoTip(infoPtr, ht.iItem, text);
     else
+    {
         LISTVIEW_HideInfoTip(infoPtr);
+        infoPtr->nInfoTipPending = ht.iItem; /* the parent may answer later with LVM_SETINFOTIP */
+    }
 }
 
-/* LVM_SETINFOTIP: the application sets an item's tip itself */
+/* LVM_SETINFOTIP: the application sets an item's tip, shown at the next hover of the item; it is
+ * shown at once when the item is hovered already (the parent answered LVN_GETINFOTIP late) */
 static BOOL LISTVIEW_SetInfoTip(LISTVIEW_INFO *infoPtr, const LVSETINFOTIP *lpInfoTip)
 {
+    LPWSTR copy;
+
     if (!lpInfoTip || lpInfoTip->cbSize < sizeof(*lpInfoTip)) return FALSE;
     if (lpInfoTip->iItem < 0 || lpInfoTip->iItem >= infoPtr->nItemCount) return FALSE;
-    LISTVIEW_ShowInfoTip(infoPtr, lpInfoTip->iItem, lpInfoTip->pszText);
+    Free(infoPtr->pszInfoTipSet);
+    infoPtr->pszInfoTipSet = NULL;
+    infoPtr->nInfoTipSetItem = -1;
+    if (!lpInfoTip->pszText || !*lpInfoTip->pszText)
+    {
+        if (lpInfoTip->iItem == infoPtr->nInfoTipItem)
+            LISTVIEW_HideInfoTip(infoPtr);
+        return TRUE;
+    }
+    if (lpInfoTip->iItem == infoPtr->nInfoTipPending || lpInfoTip->iItem == infoPtr->nInfoTipItem)
+    {
+        infoPtr->nInfoTipPending = -1;
+        LISTVIEW_ShowInfoTip(infoPtr, lpInfoTip->iItem, lpInfoTip->pszText);
+        return TRUE;
+    }
+    copy = Alloc((lstrlenW(lpInfoTip->pszText) + 1) * sizeof(WCHAR));
+    if (!copy) return FALSE;
+    lstrcpyW(copy, lpInfoTip->pszText);
+    infoPtr->pszInfoTipSet = copy;
+    infoPtr->nInfoTipSetItem = lpInfoTip->iItem;
     return TRUE;
 }
 
@@ -5621,6 +5680,8 @@ static void LISTVIEW_DrawItemPart(LISTVIEW_INFO *infoPtr, LVITEMW *item, const N
                     rcRow.left = LISTVIEW_GetColumnInfo(infoPtr, leftmost)->rcHeader.left + Originx;
                     rcRow.right = LISTVIEW_GetColumnInfo(infoPtr, rightmost)->rcHeader.right + Originx;
                 }
+                InflateRect(&rcRow, 0, -infoPtr->nRowBandInset);
+                rcRow.bottom += infoPtr->nRowBandExtend;
                 themedBg = SUCCEEDED(DrawThemeBackground(theme, nmlvcd->nmcd.hdc, LVP_LISTITEM,
                                                          themeState, &rcRow, NULL));
             }
@@ -5666,7 +5727,7 @@ static void LISTVIEW_DrawItemPart(LISTVIEW_INFO *infoPtr, LVITEMW *item, const N
                 {
                     INT leftmost;
 
-                    if ((leftmost = SendMessageW(infoPtr->hwndHeader, HDM_ORDERTOINDEX, 0, 0)))
+                    if ((leftmost = SendMessageW(infoPtr->hwndHeader, HDM_ORDERTOINDEX, 0, 0)) || infoPtr->bFocusFrame)
                     {
                         INT Originx = pos->x - LISTVIEW_GetColumnInfo(infoPtr, leftmost)->rcHeader.left;
                         INT rightmost = SendMessageW(infoPtr->hwndHeader, HDM_ORDERTOINDEX,
@@ -5677,6 +5738,8 @@ static void LISTVIEW_DrawItemPart(LISTVIEW_INFO *infoPtr, LVITEMW *item, const N
                     }
                 }
                 rcSelect.right = rcBox.right;
+                InflateRect(&rcSelect, 0, -infoPtr->nRowBandInset);
+                rcSelect.bottom += infoPtr->nRowBandExtend;
             }
             infoPtr->rcFocus = rcSelect;
         }
@@ -5694,8 +5757,14 @@ static void LISTVIEW_DrawItemPart(LISTVIEW_INFO *infoPtr, LVITEMW *item, const N
         UINT stateimage = STATEIMAGEINDEX(item->state);
         if (stateimage)
 	{
+	     /* Drawn on the row's centre line when the row is taller than the state image (a tall
+	        small image list); the state rect keeps the full row height for hit tests, as
+	        Windows 11 does (probe: 1x25 small image list, box centred, LVHT_ONITEMSTATEICON for
+	        every y of the 26 px row) */
+	     INT spare = (rcStateIcon.bottom - rcStateIcon.top) - infoPtr->iconStateSize.cy;
+	     INT y = rcStateIcon.top + (spare > 0 && infoPtr->uView != LV_VIEW_ICON ? spare / 2 : 0);
 	     TRACE("stateimage=%d\n", stateimage);
-	     ImageList_Draw(infoPtr->himlState, stateimage-1, nmlvcd->nmcd.hdc, rcStateIcon.left, rcStateIcon.top, ILD_NORMAL);
+	     ImageList_Draw(infoPtr->himlState, stateimage-1, nmlvcd->nmcd.hdc, rcStateIcon.left, y, ILD_NORMAL);
 	}
     }
 
@@ -6206,6 +6275,26 @@ static void LISTVIEW_RefreshList(LISTVIEW_INFO *infoPtr, ITERATOR *i, HDC hdc, D
  * RETURN:
  * NoneX
  */
+#if __WINE_COMCTL32_VERSION == 6
+/* An empty list asks its parent for text to show in its place (LVN_GETEMPTYMARKUP) */
+static void LISTVIEW_DrawEmptyMarkup(const LISTVIEW_INFO *infoPtr, HDC hdc)
+{
+    NMLVEMPTYMARKUP markup;
+    RECT rc = infoPtr->rcList;
+
+    ZeroMemory(&markup, sizeof(markup));
+    if (!notify_hdr(infoPtr, LVN_GETEMPTYMARKUP, &markup.hdr) || !markup.szMarkup[0])
+        return;
+    markup.szMarkup[ARRAY_SIZE(markup.szMarkup) - 1] = 0;
+
+    InflateRect(&rc, -4, -2);
+    SetTextColor(hdc, comctl32_color.clrWindowText);
+    DrawTextW(hdc, markup.szMarkup, -1, &rc,
+              DT_WORDBREAK | DT_NOPREFIX | DT_EDITCONTROL |
+              ((markup.dwFlags & EMF_CENTERED) ? DT_CENTER : DT_LEFT));
+}
+#endif
+
 static void LISTVIEW_Refresh(LISTVIEW_INFO *infoPtr, HDC hdc, const RECT *prcErase)
 {
     COLORREF oldTextColor = 0, oldBkColor = 0;
@@ -6272,7 +6361,13 @@ static void LISTVIEW_Refresh(LISTVIEW_INFO *infoPtr, HDC hdc, const RECT *prcEra
     if (cdmode & CDRF_SKIPDEFAULT) goto enddraw;
 
     /* nothing to draw */
-    if(infoPtr->nItemCount == 0) goto enddraw;
+    if(infoPtr->nItemCount == 0)
+    {
+#if __WINE_COMCTL32_VERSION == 6
+        LISTVIEW_DrawEmptyMarkup(infoPtr, hdc);
+#endif
+        goto enddraw;
+    }
 
     /* figure out what we need to draw */
     iterator_visibleitems(&i, infoPtr, hdc);
@@ -6591,6 +6686,11 @@ static BOOL LISTVIEW_DeleteAllItems(LISTVIEW_INFO *infoPtr, BOOL destroy)
     ranges_clear(infoPtr->selectionRanges);
     infoPtr->nSelectionMark = -1;
     infoPtr->nFocusedItem = -1;
+    LISTVIEW_HideInfoTip(infoPtr);
+    infoPtr->nInfoTipPending = -1;
+    Free(infoPtr->pszInfoTipSet);
+    infoPtr->pszInfoTipSet = NULL;
+    infoPtr->nInfoTipSetItem = -1;
     SetRectEmpty(&infoPtr->rcFocus);
     /* But we are supposed to leave nHotItem as is! */
 
@@ -9421,7 +9521,10 @@ static INT LISTVIEW_InsertColumnT(LISTVIEW_INFO *infoPtr, INT nColumn,
         hdi.cxy = 10;
     }
 
-    /* when the iSubItem is available it is kept in the header lParam (LVM_SETCOLUMN does the same) */
+    /*
+     * when the iSubItem is available Windows copies it to the header lParam. It seems
+     * to happen only in LVM_INSERTCOLUMN - not in LVM_SETCOLUMN
+     */
     if (lpColumn->mask & LVCF_SUBITEM)
     {
         hdi.mask |= HDI_LPARAM;
@@ -9531,13 +9634,6 @@ static BOOL LISTVIEW_SetColumnT(const LISTVIEW_INFO *infoPtr, INT nColumn,
 	    hdi.fmt = hdiget.fmt & HDF_STRING;
     }
     column_fill_hditem(infoPtr, &hdi, nColumn, lpColumn, isW);
-
-    /* a new subitem for the column replaces the one in the header lParam, as on insertion */
-    if (lpColumn->mask & LVCF_SUBITEM)
-    {
-        hdi.mask |= HDI_LPARAM;
-        hdi.lParam = lpColumn->iSubItem;
-    }
 
     /* set header item attributes */
     bResult = SendMessageW(infoPtr->hwndHeader, isW ? HDM_SETITEMW : HDM_SETITEMA, nColumn, (LPARAM)&hdi);
@@ -10977,6 +11073,8 @@ static LRESULT LISTVIEW_NCCreate(HWND hwnd, WPARAM wParam, const CREATESTRUCTW *
   infoPtr->nSelectionMark = -1;
   infoPtr->nHotItem = -1;
   infoPtr->nInfoTipItem = -1;
+  infoPtr->nInfoTipPending = -1;
+  infoPtr->nInfoTipSetItem = -1;
   infoPtr->redraw = TRUE;
   infoPtr->bNoItemMetrics = TRUE;
 #ifdef __REACTOS__
@@ -11974,6 +12072,7 @@ static LRESULT LISTVIEW_NCDestroy(LISTVIEW_INFO *infoPtr)
       Free(DPA_GetPtr(infoPtr->hdpaColumns, i));
   DPA_Destroy(infoPtr->hdpaColumns);
   ranges_destroy(infoPtr->selectionRanges);
+  Free(infoPtr->pszInfoTipSet);
 
   /* destroy image lists */
   if (!(infoPtr->dwStyle & LVS_SHAREIMAGELISTS))
@@ -12585,6 +12684,47 @@ static LRESULT LISTVIEW_SetMinItemHeight(LISTVIEW_INFO *infoPtr, INT height)
     return 0;
 }
 
+static LRESULT LISTVIEW_SetReportTopGap(LISTVIEW_INFO *infoPtr, INT gap)
+{
+    infoPtr->nReportTopGap = max(gap, 0);
+    if (infoPtr->uView == LV_VIEW_DETAILS)
+    {
+        LISTVIEW_UpdateSize(infoPtr);
+        LISTVIEW_UpdateScroll(infoPtr);
+        LISTVIEW_InvalidateList(infoPtr);
+    }
+    return 0;
+}
+
+static LRESULT LISTVIEW_SetReportLeftGap(LISTVIEW_INFO *infoPtr, INT gap)
+{
+    infoPtr->nReportLeftGap = max(gap, 0);
+    if (infoPtr->uView == LV_VIEW_DETAILS)
+    {
+        LISTVIEW_UpdateSize(infoPtr);
+        LISTVIEW_UpdateScroll(infoPtr);
+        LISTVIEW_InvalidateList(infoPtr);
+    }
+    return 0;
+}
+
+static LRESULT LISTVIEW_SetRowBandInset(LISTVIEW_INFO *infoPtr, INT inset, INT extend)
+{
+    infoPtr->nRowBandInset = max(inset, 0);
+    infoPtr->nRowBandExtend = max(extend, 0);
+    if (infoPtr->uView == LV_VIEW_DETAILS)
+        LISTVIEW_InvalidateList(infoPtr);
+    return 0;
+}
+
+static LRESULT LISTVIEW_SetFocusFrame(LISTVIEW_INFO *infoPtr, BOOL frame)
+{
+    infoPtr->bFocusFrame = !!frame;
+    if (infoPtr->nFocusedItem >= 0)
+        LISTVIEW_InvalidateItem(infoPtr, infoPtr->nFocusedItem);
+    return 0;
+}
+
 static LRESULT LISTVIEW_SetRedraw(LISTVIEW_INFO *infoPtr, BOOL redraw)
 {
     TRACE("old=%d, new=%d\n", infoPtr->redraw, redraw);
@@ -12662,6 +12802,8 @@ static void LISTVIEW_UpdateSize(LISTVIEW_INFO *infoPtr)
     TRACE("uView %ld, rcList(old)=%s\n", infoPtr->uView, wine_dbgstr_rect(&infoPtr->rcList));
 
     GetClientRect(infoPtr->hwndSelf, &infoPtr->rcList);
+    if (infoPtr->uView == LV_VIEW_DETAILS)
+        infoPtr->rcList.left = min(infoPtr->nReportLeftGap, infoPtr->rcList.right);
 
     if (infoPtr->uView == LV_VIEW_LIST)
     {
@@ -12688,7 +12830,7 @@ static void LISTVIEW_UpdateSize(LISTVIEW_INFO *infoPtr)
         LISTVIEW_GetOrigin(infoPtr, &origin);
 
         rect = infoPtr->rcList;
-        rect.left += origin.x;
+        rect.left = origin.x;
 
         hl.prc = &rect;
 	hl.pwpos = &wp;
@@ -12707,6 +12849,8 @@ static void LISTVIEW_UpdateSize(LISTVIEW_INFO *infoPtr)
 	TRACE("  after SWP wp=%d,%d (%dx%d)\n", wp.x, wp.y, wp.cx, wp.cy);
 
 	infoPtr->rcList.top = max(wp.cy, 0);
+	if (infoPtr->uView == LV_VIEW_DETAILS && LISTVIEW_IsHeaderEnabled(infoPtr))
+	    infoPtr->rcList.top += infoPtr->nReportTopGap;
     }
     /* extra padding for grid */
     if (infoPtr->uView == LV_VIEW_DETAILS && infoPtr->dwLvExStyle & LVS_EX_GRIDLINES)
@@ -14113,6 +14257,7 @@ LISTVIEW_WindowProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 
   case WM_MOUSELEAVE:
     LISTVIEW_HideInfoTip(infoPtr);
+    infoPtr->nInfoTipPending = -1;
 #if __WINE_COMCTL32_VERSION == 6
     return LISTVIEW_MouseLeave(infoPtr);
 #else
@@ -14160,6 +14305,18 @@ LISTVIEW_WindowProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 
   case LVM_OROSI_SETMINITEMHEIGHT:
     return LISTVIEW_SetMinItemHeight(infoPtr, (INT)wParam);
+
+  case LVM_OROSI_SETREPORTTOPGAP:
+    return LISTVIEW_SetReportTopGap(infoPtr, (INT)wParam);
+
+  case LVM_OROSI_SETROWBANDINSET:
+    return LISTVIEW_SetRowBandInset(infoPtr, (INT)wParam, (INT)lParam);
+
+  case LVM_OROSI_SETREPORTLEFTGAP:
+    return LISTVIEW_SetReportLeftGap(infoPtr, (INT)wParam);
+
+  case LVM_OROSI_SETFOCUSFRAME:
+    return LISTVIEW_SetFocusFrame(infoPtr, (BOOL)wParam);
 
   case WM_SETREDRAW:
     return LISTVIEW_SetRedraw(infoPtr, (BOOL)wParam);

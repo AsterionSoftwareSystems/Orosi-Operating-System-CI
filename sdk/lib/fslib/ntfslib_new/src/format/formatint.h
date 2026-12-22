@@ -139,6 +139,9 @@ typedef struct FormatContext
 
     PUCHAR RecordBuffer;        /* one MFT record */
     PUCHAR TransferBuffer;      /* bulk fill buffer */
+    PUCHAR SectorBuffer;
+    PUCHAR MftImage;
+    PUCHAR MftMirrImage;
     ULONG TransferSize;
 
     /* Set while building a record by the FormatAdd* helpers. */

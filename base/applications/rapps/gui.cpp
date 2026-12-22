@@ -619,10 +619,10 @@ CMainWindow::OnCommand(WPARAM wParam, LPARAM lParam)
             {
                 CUpdateDatabaseMutex lock;
                 m_Db->RemoveCached();
-                UpdateApplicationsList(SelectedEnumType, bReload);
+                UpdateApplicationsList(SelectedEnumType, bReload, FALSE, TRUE);
                 /* Force database update even if "Available apps" view is not active */
                 if (!IsAvailableEnum(SelectedEnumType))
-                    m_Db->UpdateAvailable();
+                    m_Db->UpdateAvailable(TRUE);
                 break;
             }
 
@@ -684,7 +684,7 @@ CMainWindow::AddApplicationsToView(CAtlList<CAppInfo *> &List)
 }
 
 VOID
-CMainWindow::UpdateApplicationsList(AppsCategories EnumType, BOOL bReload, BOOL bCheckAvailable)
+CMainWindow::UpdateApplicationsList(AppsCategories EnumType, BOOL bReload, BOOL bCheckAvailable, BOOL bOnline)
 {
     // Only installed applications should be enumerated in APPWIZ-mode.
     if (m_bAppwizMode && !IsInstalledEnum(EnumType))
@@ -741,7 +741,7 @@ CMainWindow::UpdateApplicationsList(AppsCategories EnumType, BOOL bReload, BOOL 
         ATLASSERT(!m_bAppwizMode);
 
         if (bReload)
-            m_Db->UpdateAvailable();
+            m_Db->UpdateAvailable(bOnline);
 
         // set the display type of application-view. this will remove all the item in application-view too.
         m_ApplicationView->SetDisplayAppType(AppViewTypeAvailableApps);

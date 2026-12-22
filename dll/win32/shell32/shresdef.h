@@ -97,6 +97,8 @@
 #define IDS_GROUP_GIGANTIC    60220
 #define IDS_GROUP_NUMBERS     60221
 #define IDS_GROUP_SYMBOLS     60222
+/* Choose Details (the More... entry of the Group by and column header menus) */
+#define IDS_CHOOSEDETAILS_MORE 60230
 #define IDS_VIEW_SMALL   25
 #define IDS_VIEW_LIST    26
 #define IDS_VIEW_DETAILS 27
@@ -112,6 +114,8 @@
 #define IDS_SHUTDOWN_REBOOT_DESC    87
 #define IDS_SHUTDOWN_SLEEP_DESC     88
 #define IDS_SHUTDOWN_HIBERNATE_DESC 89
+#define IDS_SHUTDOWN_HELP_TITLE     90
+#define IDS_SHUTDOWN_HELP_INTRO     91
 #define IDS_SHUTDOWN_REBOOT    80
 #define IDS_SHUTDOWN_SLEEP     81
 #define IDS_SHUTDOWN_HIBERNATE 82
@@ -658,6 +662,7 @@
 #define IDC_SHORTCUT_ADVANCED               14022
 #define IDC_SHUTDOWN_ACTION                 14100
 #define IDC_SHUTDOWN_DESC                   14101
+#define IDC_SHUTDOWN_BANNER                 14102
 
 /* Control IDs for IDD_SHORTCUT_EXTENDED_PROPERTIES dialog */
 #define IDC_SHORTEX_RUN_DIFFERENT           14000
@@ -700,6 +705,16 @@
 #define IDD_FOLDER_CUSTOMIZE    38
 #define IDD_LINK_PROBLEM 39
 #define IDD_SHUTDOWN     40
+#define IDD_CHOOSE_DETAILS 41
+
+/* Control IDs for IDD_CHOOSE_DETAILS dialog */
+#define IDC_CHOOSEDETAILS_LIST              14001
+#define IDC_CHOOSEDETAILS_MOVEUP            14002
+#define IDC_CHOOSEDETAILS_MOVEDOWN          14003
+#define IDC_CHOOSEDETAILS_SHOW              14004
+#define IDC_CHOOSEDETAILS_HIDE              14005
+#define IDC_CHOOSEDETAILS_WIDTH             14006
+#define IDC_CHOOSEDETAILS_WIDTH_LABEL       14007
 
 /* Control IDs for IDD_FOLDER_CUSTOMIZE dialog */
 #define IDC_FOLDERCUST_COMBOBOX             14001
@@ -720,6 +735,32 @@
 #define IDD_AUTOPLAY1            33
 #define IDD_MIXED_CONTENT1       34
 #define IDD_MIXED_CONTENT2       35
+#define IDD_SECURITY_APPLY_ERROR 1020
+#define IDS_FILE_RIGHT_FULL       9440
+#define IDS_FILE_RIGHT_MODIFY     9441
+#define IDS_FILE_RIGHT_READEXEC   9442
+#define IDS_FILE_RIGHT_LISTFOLDER 9443
+#define IDS_FILE_RIGHT_READ       9444
+#define IDS_FILE_RIGHT_WRITE      9445
+#define IDS_FILE_RIGHT_TRAVERSE   9446
+#define IDS_FILE_RIGHT_LISTDIR    9447
+#define IDS_FILE_RIGHT_READATTR   9448
+#define IDS_FILE_RIGHT_READEA     9449
+#define IDS_FILE_RIGHT_ADDFILE    9450
+#define IDS_FILE_RIGHT_ADDSUBDIR  9451
+#define IDS_FILE_RIGHT_WRITEATTR  9452
+#define IDS_FILE_RIGHT_WRITEEA    9453
+#define IDS_FILE_RIGHT_DELCHILD   9454
+#define IDS_FILE_RIGHT_DELETE     9455
+#define IDS_FILE_RIGHT_READCTL    9456
+#define IDS_FILE_RIGHT_WRITEDAC   9457
+#define IDS_FILE_RIGHT_WRITEOWNER 9458
+#define IDS_FILE_SECURITY_OBJECT  9459
+
+/* Error Applying Security */
+#define IDC_SECERR_ICON                     14200
+#define IDC_SECERR_PATH                     14201
+#define IDC_SECERR_REASON                   14202
 
 /* Icons */
 #define IDI_SHELL_DOCUMENT           1

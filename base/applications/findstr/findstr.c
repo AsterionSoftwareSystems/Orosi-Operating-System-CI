@@ -5,6 +5,8 @@
  * COPYRIGHT:   Copyright 2026 Ahmed ARIF <arif.ing@outlook.com>
  */
 
+#include <assert.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -46,6 +48,7 @@ typedef struct _SEARCH_PATTERN
     BOOL AnchorEnd;
     PSEARCH_TOKEN Tokens;
     SIZE_T TokenCount;
+    SIZE_T RepeatCount;
 } SEARCH_PATTERN, *PSEARCH_PATTERN;
 
 typedef struct _LINE_BUFFER
@@ -63,6 +66,60 @@ static SIZE_T PatternCount, PatternCapacity;
 static PSTR *Specs;
 static SIZE_T SpecCount, SpecCapacity;
 static LINE_BUFFER LineBuffer, FoldedBuffer;
+static PUCHAR MemoBits;
+static SIZE_T MemoBytes;
+static BOOL ErrorOccurred;
+static BOOL PatternTooLong;
+
+/* A pattern with more starred tokens than this is refused; it bounds recursion depth. */
+#define MAX_REPEAT_TOKENS 2048
+#define MAX_SEARCH_STRING 511
+/* Failure memo larger than this many bits is skipped (the match still runs, unmemoized). */
+#define MAX_MEMO_BITS ((SIZE_T)1 << 28)
+
+typedef struct _MATCH_CONTEXT
+{
+    const SEARCH_PATTERN *Pattern;
+    PCSTR Line;
+    SIZE_T Length;
+    BOOL AnchorEnd;
+    PUCHAR Failed;
+} MATCH_CONTEXT;
+
+typedef enum _READ_STATUS
+{
+    ReadOk,
+    ReadEof,
+    ReadError,
+    ReadIoError
+} READ_STATUS;
+
+static_assert(sizeof(((SEARCH_TOKEN *)0)->Class) * 8 == 256, "class bitmap covers every UCHAR");
+
+/* Report a system error once, in the console code page, and make the exit code 2. */
+static VOID
+ReportSystemError(
+    _In_ DWORD Code)
+{
+    CHAR Text[256];
+
+    if (ErrorOccurred)
+        return;
+    ErrorOccurred = TRUE;
+    if (FormatMessageA(FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS, NULL,
+                       Code, 0, Text, ARRAYSIZE(Text), NULL))
+    {
+        CharToOemA(Text, Text);
+        fflush(stdout);
+        fputs(Text, stderr);
+    }
+}
+
+static VOID
+ReportNoMemory(VOID)
+{
+    ReportSystemError(ERROR_NOT_ENOUGH_MEMORY);
+}
 
 static VOID
 PrintResource(
@@ -98,19 +155,29 @@ GrowBuffer(
     PSTR Data;
 
     while (Size < Needed)
+    {
+        if (Size > SIZE_MAX / 2)
+        {
+            ReportNoMemory();
+            return FALSE;
+        }
         Size *= 2;
+    }
     if (Size == Buffer->Size)
         return TRUE;
 
     Data = realloc(Buffer->Data, Size);
     if (!Data)
+    {
+        ReportNoMemory();
         return FALSE;
+    }
     Buffer->Data = Data;
     Buffer->Size = Size;
     return TRUE;
 }
 
-static BOOL
+static READ_STATUS
 ReadLine(
     _In_ FILE *File,
     _Inout_ PLINE_BUFFER Buffer,
@@ -123,13 +190,15 @@ ReadLine(
     while ((c = getc(File)) != EOF)
     {
         if (Used + 1 >= Buffer->Size && !GrowBuffer(Buffer, Used + 2))
-            return FALSE;
+            return ReadError;
         Buffer->Data[Used++] = (CHAR)c;
         if (c == '\n')
             break;
     }
+    if (c == EOF && ferror(File))
+        return ReadIoError;
     if (Used == 0)
-        return FALSE;
+        return ReadEof;
 
     *Consumed = Used;
     if (Buffer->Data[Used - 1] == '\n')
@@ -137,7 +206,7 @@ ReadLine(
     if (Used && Buffer->Data[Used - 1] == '\r')
         Used--;
     *Length = Used;
-    return TRUE;
+    return ReadOk;
 }
 
 static UCHAR
@@ -164,7 +233,10 @@ AddPattern(
         PSEARCH_PATTERN NewPatterns = realloc(Patterns, Capacity * sizeof(SEARCH_PATTERN));
 
         if (!NewPatterns)
+        {
+            ReportNoMemory();
             return FALSE;
+        }
         Patterns = NewPatterns;
         PatternCapacity = Capacity;
     }
@@ -173,7 +245,10 @@ AddPattern(
     ZeroMemory(Pattern, sizeof(*Pattern));
     Pattern->Text = malloc(Length + 1);
     if (!Pattern->Text)
+    {
+        ReportNoMemory();
         return FALSE;
+    }
     memcpy(Pattern->Text, Text, Length);
     Pattern->Text[Length] = '\0';
     Pattern->Length = Length;
@@ -211,14 +286,20 @@ AddSpec(
         PSTR *NewSpecs = realloc(Specs, Capacity * sizeof(PSTR));
 
         if (!NewSpecs)
+        {
+            ReportNoMemory();
             return FALSE;
+        }
         Specs = NewSpecs;
         SpecCapacity = Capacity;
     }
 
     Specs[SpecCount] = _strdup(Spec);
     if (!Specs[SpecCount])
+    {
+        ReportNoMemory();
         return FALSE;
+    }
     SpecCount++;
     return TRUE;
 }
@@ -239,17 +320,22 @@ ReadStringFile(
     LINE_BUFFER Buffer = { NULL, 0 };
     SIZE_T Length, Consumed;
     FILE *File;
+    READ_STATUS Status = ReadEof;
     BOOL Result = TRUE;
 
     File = OpenListFile(Name);
     if (!File)
     {
-        PrintResource(IDS_CANNOT_OPEN, Name);
+        PrintResource(IDS_CANNOT_READ_STRINGS, Name);
         return FALSE;
     }
 
-    while (Result && ReadLine(File, &Buffer, &Length, &Consumed))
+    while (Result && (Status = ReadLine(File, &Buffer, &Length, &Consumed)) == ReadOk)
         Result = AddPattern(Buffer.Data, Length, FALSE);
+    if (Result && Status == ReadIoError)
+        ReportSystemError(ERROR_READ_FAULT);
+    if (Result && (Status == ReadError || Status == ReadIoError))
+        Result = FALSE;
 
     if (File != stdin)
         fclose(File);
@@ -264,16 +350,17 @@ ReadFileList(
     LINE_BUFFER Buffer = { NULL, 0 };
     SIZE_T Length, Consumed;
     FILE *File;
+    READ_STATUS Status = ReadEof;
     BOOL Result = TRUE;
 
     File = OpenListFile(Name);
     if (!File)
     {
-        PrintResource(IDS_CANNOT_OPEN, Name);
+        PrintResource(IDS_CANNOT_READ_LIST, Name);
         return FALSE;
     }
 
-    while (Result && ReadLine(File, &Buffer, &Length, &Consumed))
+    while (Result && (Status = ReadLine(File, &Buffer, &Length, &Consumed)) == ReadOk)
     {
         PSTR Start = Buffer.Data;
         PSTR End = Buffer.Data + Length;
@@ -287,6 +374,10 @@ ReadFileList(
         *End = '\0';
         Result = AddSpec(Start);
     }
+    if (Result && Status == ReadIoError)
+        ReportSystemError(ERROR_READ_FAULT);
+    if (Result && (Status == ReadError || Status == ReadIoError))
+        Result = FALSE;
 
     if (File != stdin)
         fclose(File);
@@ -392,7 +483,10 @@ CompilePattern(
 
     Pattern->Tokens = calloc(Pattern->Length + 1, sizeof(SEARCH_TOKEN));
     if (!Pattern->Tokens)
+    {
+        ReportNoMemory();
         return FALSE;
+    }
 
     if (*Text == '^')
     {
@@ -417,6 +511,11 @@ CompilePattern(
             Pattern->Tokens[Count - 1].Type != TokenWordEnd)
         {
             Pattern->Tokens[Count - 1].Repeat = TRUE;
+            if (++Pattern->RepeatCount > MAX_REPEAT_TOKENS)
+            {
+                PatternTooLong = TRUE;
+                return FALSE;
+            }
             Text++;
             continue;
         }
@@ -489,57 +588,123 @@ TokenMatchesChar(
 
 static BOOL
 MatchTokens(
-    _In_ const SEARCH_PATTERN *Pattern,
+    _In_ const MATCH_CONTEXT *Context,
     _In_ SIZE_T Index,
-    _In_reads_(Length) PCSTR Line,
-    _In_ SIZE_T Length,
-    _In_ SIZE_T Position,
-    _In_ BOOL AnchorEnd)
+    _In_ SIZE_T Position)
 {
+    const SEARCH_PATTERN *Pattern = Context->Pattern;
+    PCSTR Line = Context->Line;
+    SIZE_T Length = Context->Length;
     const SEARCH_TOKEN *Token;
-    SIZE_T Last;
+    SIZE_T Last, RunEnd, Bit;
 
-    if (Index == Pattern->TokenCount)
-        return !AnchorEnd || Position == Length;
-
-    Token = &Pattern->Tokens[Index];
-    if (Token->Type == TokenWordStart)
+    for (;;)
     {
-        if (Position < Length && IsWordChar((UCHAR)Line[Position]) &&
-            (Position == 0 || !IsWordChar((UCHAR)Line[Position - 1])))
+        if (Index == Pattern->TokenCount)
+            return !Context->AnchorEnd || Position == Length;
+
+        Token = &Pattern->Tokens[Index];
+        if (Token->Type == TokenWordStart)
         {
-            return MatchTokens(Pattern, Index + 1, Line, Length, Position, AnchorEnd);
+            if (Position < Length && IsWordChar((UCHAR)Line[Position]) &&
+                (Position == 0 || !IsWordChar((UCHAR)Line[Position - 1])))
+            {
+                Index++;
+                continue;
+            }
+            return FALSE;
         }
-        return FALSE;
-    }
-    if (Token->Type == TokenWordEnd)
-    {
-        if (Position > 0 && IsWordChar((UCHAR)Line[Position - 1]) &&
-            (Position == Length || !IsWordChar((UCHAR)Line[Position])))
+        if (Token->Type == TokenWordEnd)
         {
-            return MatchTokens(Pattern, Index + 1, Line, Length, Position, AnchorEnd);
+            if (Position > 0 && IsWordChar((UCHAR)Line[Position - 1]) &&
+                (Position == Length || !IsWordChar((UCHAR)Line[Position])))
+            {
+                Index++;
+                continue;
+            }
+            return FALSE;
         }
-        return FALSE;
+        if (!Token->Repeat)
+        {
+            if (Position < Length && TokenMatchesChar(Token, (UCHAR)Line[Position]))
+            {
+                Index++;
+                Position++;
+                continue;
+            }
+            return FALSE;
+        }
+        break;
     }
 
-    if (!Token->Repeat)
+    Bit = Index * (Length + 1) + Position;
+    if (Context->Failed && (Context->Failed[Bit / 8] & (1u << (Bit % 8))))
+        return FALSE;
+
+    if (Context->Failed && Position < Length && TokenMatchesChar(Token, (UCHAR)Line[Position]))
     {
-        return Position < Length &&
-               TokenMatchesChar(Token, (UCHAR)Line[Position]) &&
-               MatchTokens(Pattern, Index + 1, Line, Length, Position + 1, AnchorEnd);
+        /* The next position already failed every longer split, so only the empty one remains. */
+        SIZE_T Next = Index * (Length + 1) + Position + 1;
+
+        if (Context->Failed[Next / 8] & (1u << (Next % 8)))
+        {
+            if (MatchTokens(Context, Index + 1, Position))
+                return TRUE;
+            Context->Failed[Bit / 8] |= (UCHAR)(1u << (Bit % 8));
+            return FALSE;
+        }
     }
 
     Last = Position;
     while (Last < Length && TokenMatchesChar(Token, (UCHAR)Line[Last]))
         Last++;
+    RunEnd = Last;
     for (;;)
     {
-        if (MatchTokens(Pattern, Index + 1, Line, Length, Last, AnchorEnd))
+        if (MatchTokens(Context, Index + 1, Last))
             return TRUE;
         if (Last == Position)
-            return FALSE;
+            break;
         Last--;
     }
+
+    if (Context->Failed)
+    {
+        /* Starting later in the same run tries a subset of these splits, so it fails too. */
+        for (Last = Position; Last <= RunEnd; Last++)
+        {
+            Bit = Index * (Length + 1) + Last;
+            Context->Failed[Bit / 8] |= (UCHAR)(1u << (Bit % 8));
+        }
+    }
+    return FALSE;
+}
+
+/* Returns a zeroed failure bitmap for this line and pattern, or NULL to match without memo. */
+static PUCHAR
+PrepareMemo(
+    _In_ const SEARCH_PATTERN *Pattern,
+    _In_ SIZE_T Length)
+{
+    SIZE_T Bits, Bytes;
+    PUCHAR Data;
+
+    if (Pattern->RepeatCount == 0 || Length >= MAX_MEMO_BITS / Pattern->TokenCount)
+        return NULL;
+    Bits = Pattern->TokenCount * (Length + 1);
+    if (Bits > MAX_MEMO_BITS)
+        return NULL;
+    Bytes = (Bits + 7) / 8;
+    if (Bytes > MemoBytes)
+    {
+        Data = realloc(MemoBits, Bytes);
+        if (!Data)
+            return NULL;
+        MemoBits = Data;
+        MemoBytes = Bytes;
+    }
+    memset(MemoBits, 0, Bytes);
+    return MemoBits;
 }
 
 static BOOL
@@ -550,6 +715,7 @@ PatternMatches(
 {
     BOOL AnchorStart = MatchBegin || ExactLine;
     BOOL AnchorEnd = MatchEnd || ExactLine;
+    MATCH_CONTEXT Context;
     SIZE_T Position;
 
     if (!Pattern->Regex)
@@ -572,9 +738,14 @@ PatternMatches(
 
     AnchorStart = AnchorStart || Pattern->AnchorStart;
     AnchorEnd = AnchorEnd || Pattern->AnchorEnd;
+    Context.Pattern = Pattern;
+    Context.Line = Line;
+    Context.Length = Length;
+    Context.AnchorEnd = AnchorEnd;
+    Context.Failed = PrepareMemo(Pattern, Length);
     for (Position = 0; Position <= Length; Position++)
     {
-        if (MatchTokens(Pattern, 0, Line, Length, Position, AnchorEnd))
+        if (MatchTokens(&Context, 0, Position))
             return TRUE;
         if (AnchorStart)
             break;
@@ -585,10 +756,12 @@ PatternMatches(
 static BOOL
 LineMatches(
     _In_reads_(Length) PCSTR Line,
-    _In_ SIZE_T Length)
+    _In_ SIZE_T Length,
+    _Out_ PBOOL Matched)
 {
     SIZE_T Index;
 
+    *Matched = FALSE;
     if (IgnoreCase)
     {
         if (Length + 1 > FoldedBuffer.Size && !GrowBuffer(&FoldedBuffer, Length + 1))
@@ -601,10 +774,15 @@ LineMatches(
     for (Index = 0; Index < PatternCount; Index++)
     {
         if (PatternMatches(&Patterns[Index], Line, Length))
-            return TRUE;
+        {
+            *Matched = TRUE;
+            break;
+        }
     }
-    return FALSE;
+    return TRUE;
 }
+
+static PCSTR DirectoryBase;
 
 static VOID
 PrintName(
@@ -614,6 +792,14 @@ PrintName(
     CONSOLE_SCREEN_BUFFER_INFO Info;
     WORD Attributes = 0;
     BOOL Colored = FALSE;
+
+    if (DirectoryBase)
+    {
+        SIZE_T BaseLength = strlen(DirectoryBase);
+
+        if (_strnicmp(Name, DirectoryBase, BaseLength) == 0)
+            Name += BaseLength;
+    }
 
     if (UseNameColor && GetConsoleScreenBufferInfo(Output, &Info))
     {
@@ -651,11 +837,15 @@ SearchStream(
     SIZE_T Length, Consumed;
     ULONGLONG Offset = 0;
     ULONGLONG Number = 0;
+    READ_STATUS Status = ReadEof;
+    BOOL Matched;
 
-    while (ReadLine(File, &LineBuffer, &Length, &Consumed))
+    while ((Status = ReadLine(File, &LineBuffer, &Length, &Consumed)) == ReadOk)
     {
         Number++;
-        if (LineMatches(LineBuffer.Data, Length) != Invert)
+        if (!LineMatches(LineBuffer.Data, Length, &Matched))
+            return;
+        if (Matched != Invert)
         {
             Found = TRUE;
             if (NamesOnly)
@@ -677,10 +867,16 @@ SearchStream(
             if (PrintOffsets)
                 PrintNumber(Offset);
             fwrite(LineBuffer.Data, 1, Length, stdout);
-            fputs("\r\n", stdout);
+            /* Win11 does not terminate a final line that has no line break */
+            if (Consumed > Length)
+                fputs("\r\n", stdout);
         }
         Offset += Consumed;
     }
+    if (Status == ReadError)
+        ReportNoMemory();
+    else if (Status == ReadIoError)
+        ReportSystemError(ERROR_READ_FAULT);
 }
 
 static BOOL
@@ -715,6 +911,10 @@ SearchFile(
         return;
     }
 
+    /* Win11 skips a directory named as a file without a message */
+    if (Attributes != INVALID_FILE_ATTRIBUTES && (Attributes & FILE_ATTRIBUTE_DIRECTORY))
+        return;
+
     File = fopen(Path, "rb");
     if (!File)
     {
@@ -733,15 +933,25 @@ JoinPath(
     _In_ PCSTR Second,
     _In_ PCSTR Third)
 {
-    SIZE_T Length = strlen(First) + strlen(Second) + strlen(Third) + 1;
-    PSTR Path = malloc(Length);
+    SIZE_T Length1 = strlen(First), Length2 = strlen(Second), Length3 = strlen(Third);
+    PSTR Path;
 
-    if (Path)
+    if (Length1 > SIZE_MAX - 1 || Length2 > SIZE_MAX - 1 - Length1 ||
+        Length3 > SIZE_MAX - 1 - Length1 - Length2)
     {
-        strcpy(Path, First);
-        strcat(Path, Second);
-        strcat(Path, Third);
+        ReportNoMemory();
+        return NULL;
     }
+
+    Path = malloc(Length1 + Length2 + Length3 + 1);
+    if (!Path)
+    {
+        ReportNoMemory();
+        return NULL;
+    }
+    memcpy(Path, First, Length1);
+    memcpy(Path + Length1, Second, Length2);
+    memcpy(Path + Length1 + Length2, Third, Length3 + 1);
     return Path;
 }
 
@@ -826,10 +1036,34 @@ SearchSpec(
 
     Directory = malloc(BaseLength + (SIZE_T)(Name - Spec) + 1);
     if (!Directory)
+    {
+        ReportNoMemory();
         return;
+    }
     memcpy(Directory, Base, BaseLength);
     memcpy(Directory + BaseLength, Spec, (SIZE_T)(Name - Spec));
     Directory[BaseLength + (Name - Spec)] = '\0';
+
+    if (*Name && !strpbrk(Name, "*?"))
+    {
+        /* Win11 skips a directory named as a file without a message */
+        PSTR Path = malloc(strlen(Directory) + strlen(Name) + 1);
+
+        if (Path)
+        {
+            DWORD Attributes;
+
+            strcpy(Path, Directory);
+            strcat(Path, Name);
+            Attributes = GetFileAttributesA(Path);
+            free(Path);
+            if (Attributes != INVALID_FILE_ATTRIBUTES && (Attributes & FILE_ATTRIBUTE_DIRECTORY))
+            {
+                free(Directory);
+                return;
+            }
+        }
+    }
 
     if (!SearchDirectory(Directory, *Name ? Name : "*"))
         PrintResource(IDS_CANNOT_OPEN, Spec);
@@ -857,9 +1091,20 @@ SearchSpecInDirectories(
                 memcpy(Base, Start, Length);
                 Base[Length] = '\0';
                 if (Base[Length - 1] != '\\' && Base[Length - 1] != '/' && Base[Length - 1] != ':')
-                    strcat(Base, "\\");
+                {
+                    Base[Length] = '\\';
+                    Base[Length + 1] = '\0';
+                }
+                DirectoryBase = Base;
+                /* Win11 prints the header for every listed directory, matches or not. */
+                fprintf(stdout, "  %.*s:\n", (int)(Length > 1 && (Start[Length - 1] == '\\' || Start[Length - 1] == '/') ? Length - 1 : Length), Start);
                 SearchSpec(Base, Spec);
+                DirectoryBase = NULL;
                 free(Base);
+            }
+            else
+            {
+                ReportNoMemory();
             }
         }
         if (!End)
@@ -881,6 +1126,9 @@ ParseColor(
     UseNameColor = TRUE;
     return TRUE;
 }
+
+static CHAR Ignored[16];
+static SIZE_T IgnoredCount;
 
 static BOOL
 ParseOption(
@@ -939,7 +1187,11 @@ ParseOption(
             case 'M': NamesOnly = TRUE; break;
             case 'O': PrintOffsets = TRUE; break;
             case 'P': SkipBinary = TRUE; break;
-            default: return FALSE;
+            default:
+                /* Win11 warns about an unknown switch and carries on */
+                if (IgnoredCount < ARRAYSIZE(Ignored) - 1)
+                    Ignored[IgnoredCount++] = (CHAR)*Option;
+                break;
         }
     }
     return TRUE;
@@ -965,6 +1217,13 @@ main(
             {
                 Usage();
                 return 0;
+            }
+            if ((Text[1] == 'c' || Text[1] == 'C') && Text[2] == ':' && !Text[3])
+            {
+                CHAR Letter[2] = { Text[1], '\0' };
+
+                PrintResource(IDS_ARG_MISSING, Letter);
+                return 2;
             }
             if (!ParseOption(Text + 1, &StringFile, &ListFile, &Directories, &HaveStrings))
             {
@@ -994,7 +1253,7 @@ main(
 
     if (PatternCount == 0)
     {
-        Usage();
+        PrintResource(IDS_BAD_COMMAND_LINE, "");
         return 2;
     }
 
@@ -1018,14 +1277,20 @@ main(
         else
             Pattern->Regex = DefaultRegex;
 
+        if (Pattern->Length > MAX_SEARCH_STRING)
+        {
+            PrintResource(IDS_TOO_LONG, "");
+            return 2;
+        }
         if (!CompilePattern(Pattern))
         {
-            Usage();
+            if (!ErrorOccurred)
+                PrintResource(PatternTooLong ? IDS_TOO_LONG : IDS_NO_STRINGS, "");
             return 2;
         }
     }
 
-    ShowNames = SpecCount > 1 || ListFile || Directories || Recurse;
+    ShowNames = SpecCount > 1 || ListFile || Recurse;
     for (Index = 0; Index < SpecCount && !ShowNames; Index++)
         ShowNames = strpbrk(Specs[Index], "*?") != NULL;
 
@@ -1047,6 +1312,16 @@ main(
         }
     }
 
-    fflush(stdout);
+    /* output the caller never received (full disk, closed pipe) must not look like a finished search */
+    if (fflush(stdout) != 0 || ferror(stdout))
+        ReportSystemError(ERROR_WRITE_FAULT);
+    for (Index = 0; Index < IgnoredCount; Index++)
+    {
+        CHAR Letter[2] = { Ignored[Index], '\0' };
+
+        PrintResource(IDS_SWITCH_IGNORED, Letter);
+    }
+    if (ErrorOccurred)
+        return 2;
     return Found ? 0 : 1;
 }

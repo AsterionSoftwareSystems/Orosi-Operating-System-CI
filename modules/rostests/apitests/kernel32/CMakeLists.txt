@@ -29,6 +29,7 @@ list(APPEND SOURCE
     AuditAlarmApis.c
     BaseSetLastNTError.c
     BaseThreadInitThunk.c
+    ThreadpoolWorkRuns.c
     BackupReadWrite.c
     CalendarDateTime.c
     CallbackCallingConventions.c
@@ -123,6 +124,7 @@ list(APPEND SOURCE
     interlck.c
     IoCompletion.c
     CancelIoEx.c
+    CdRomFilteredAccess.c
     IsDBCSLeadByteEx.c
     JapaneseCalendar.c
     JobObject.c

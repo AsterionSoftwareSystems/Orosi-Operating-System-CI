@@ -181,6 +181,11 @@ const wchar_t* periods[]={L"Any time",L"Last hour",L"Last 12 hours",L"Last 24 ho
 Text readEdit(HWND h,int id){int n=GetWindowTextLengthW(GetDlgItem(h,id));Text s(size_t(n)+1,L'\0');s.resize(size_t(GetDlgItemTextW(h,id,s.data(),n+1)));return s;}
 void manualMode(HWND h,bool on){
     for(int id:{Logged,Critical,Error,Warning,Information,Verbose,Ids,Sources,User,Computer,Logs})EnableWindow(GetDlgItem(h,id),!on);EnableWindow(GetDlgItem(h,Xml),on);}
+struct FilterShift{HWND dlg;int top,list,limit,logged;};
+BOOL CALLBACK shiftFilterChild(HWND c,LPARAM p){auto* s=reinterpret_cast<FilterShift*>(p);HWND dlg=s->dlg;if(GetParent(c)!=dlg)return TRUE;
+    RECT r;GetWindowRect(c,&r);MapWindowPoints(nullptr,dlg,reinterpret_cast<POINT*>(&r),2);int dy=0;
+    if(r.top>=s->limit)dy=s->top+s->list;else if(r.top>=s->logged-2&&(GetWindowLongPtrW(c,GWL_STYLE)&WS_VISIBLE))dy=s->top;
+    if(dy)SetWindowPos(c,nullptr,r.left,r.top-dy,0,0,SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE);return TRUE;}
 INT_PTR CALLBACK filterProc(HWND h,UINT m,WPARAM w,LPARAM l){
     auto model=reinterpret_cast<FilterModel*>(GetWindowLongPtrW(h,DWLP_USER));
     if(m==WM_INITDIALOG){model=reinterpret_cast<FilterModel*>(l);SetWindowLongPtrW(h,DWLP_USER,l);
@@ -191,11 +196,8 @@ INT_PTR CALLBACK filterProc(HWND h,UINT m,WPARAM w,LPARAM l){
         if(!model->create){ // Filter Current Log has no name, description, log list or All Users: close the gaps they leave
             RECT u1{0,0,0,36},u2{0,0,0,58};MapDialogRect(h,&u1);MapDialogRect(h,&u2);int top=u1.bottom,list=u2.bottom;
             RECT cap{0,0,0,236};MapDialogRect(h,&cap);RECT logged{0,0,0,43};MapDialogRect(h,&logged);
-            struct S{HWND dlg;int top,list,limit,logged;}s{h,top,list,cap.bottom,logged.bottom};
-            EnumChildWindows(h,[](HWND c,LPARAM p)->BOOL{auto* s=reinterpret_cast<S*>(p);HWND dlg=s->dlg;if(GetParent(c)!=dlg)return TRUE;
-                RECT r;GetWindowRect(c,&r);MapWindowPoints(nullptr,dlg,reinterpret_cast<POINT*>(&r),2);int dy=0;
-                if(r.top>=s->limit)dy=s->top+s->list;else if(r.top>=s->logged-2&&(GetWindowLongPtrW(c,GWL_STYLE)&WS_VISIBLE))dy=s->top;
-                if(dy)SetWindowPos(c,nullptr,r.left,r.top-dy,0,0,SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE);return TRUE;},reinterpret_cast<LPARAM>(&s));
+            FilterShift s{h,top,list,cap.bottom,logged.bottom};
+            EnumChildWindows(h,shiftFilterChild,reinterpret_cast<LPARAM>(&s));
             RECT w;GetWindowRect(h,&w);SetWindowPos(h,nullptr,0,0,w.right-w.left,w.bottom-w.top-top-list,SWP_NOMOVE|SWP_NOZORDER|SWP_NOACTIVATE);}
         if(model->create){CheckDlgButton(h,AllUsers,BST_CHECKED);
             try{auto channels=eventChannels(*model->target);for(auto& c:channels){auto i=SendDlgItemMessageW(h,Logs,LB_ADDSTRING,0,reinterpret_cast<LPARAM>(c.c_str()));if(c==model->target->channel)SendDlgItemMessageW(h,Logs,LB_SETSEL,TRUE,i);}}catch(const Failure&){}}
@@ -260,14 +262,14 @@ INT_PTR CALLBACK propsProc(HWND h,UINT m,WPARAM w,LPARAM l){
 }
 // Overview and Summary: what the Event Viewer root shows. Counts come from the logs themselves (EvtQuery with a timediff filter), nothing is cached.
 struct Tally{unsigned n[6][3]{};bool ok=true;};
-static void tallyChannel(const Target& t,const Text& channel,bool audit,Tally& tally){
+static void tallyChannel(const Target& t,const Text& channel,bool audit,Tally& tally,const std::function<bool()>& stop){
     try{Handle server(openSession(t));Text xpath=L"*[System[TimeCreated[timediff(@SystemTime) <= 604800000]]]";
         Handle q(EvtQuery(server.p,channel.c_str(),xpath.c_str(),EvtQueryChannelPath));if(!q.p){if(GetLastError()!=ERROR_EVT_CHANNEL_NOT_FOUND)tally.ok=false;return;}
         const wchar_t* paths[]={L"Event/System/Level",L"Event/System/Keywords",L"Event/System/TimeCreated/@SystemTime"};
         Handle context(EvtCreateRenderContext(3,paths,EvtRenderContextValues));if(!context.p){tally.ok=false;return;}
         FILETIME now{};GetSystemTimeAsFileTime(&now);ULARGE_INTEGER n0{};n0.LowPart=now.dwLowDateTime;n0.HighPart=now.dwHighDateTime;
         unsigned total=0;EVT_HANDLE batch[64];DWORD got=0;
-        while(total<100000&&EvtNext(q.p,64,batch,2000,0,&got)){
+        while(total<100000&&!(stop&&stop())&&EvtNext(q.p,64,batch,2000,0,&got)){
             for(DWORD i=0;i<got;++i){Handle e(batch[i]);++total;
                 BYTE buffer[3*sizeof(EVT_VARIANT)];DWORD bytes=0,count=0;if(!EvtRender(context.p,e.p,EvtRenderEventValues,sizeof(buffer),buffer,&bytes,&count)||count<3)continue;
                 auto v=reinterpret_cast<EVT_VARIANT*>(buffer);
@@ -278,10 +280,11 @@ static void tallyChannel(const Target& t,const Text& channel,bool audit,Tally& t
                 if(kind<0)continue;
                 if(age<=3600000ull)++tally.n[kind][0];if(age<=86400000ull)++tally.n[kind][1];if(age<=604800000ull)++tally.n[kind][2];}}}
     catch(const Failure&){tally.ok=false;}}
-Text eventOverview(const Target& t){
+Text eventOverview(const Target& t,const std::function<bool()>& stop){
     Text out=L"Overview\r\n\r\nSelect a log or a custom view in the console tree to see its events. The Administrative Events custom view lists the Critical, Error and Warning events of the administrative logs. The tables below count the events of the Application and System logs and the audit events of the Security log.\r\n\r\n";
     out+=L"Summary of Administrative Events\r\n\r\nEvent Type\tLast hour\tLast 24 hours\tLast 7 days\r\n";
-    Tally apps,system,security;tallyChannel(t,L"Application",false,apps);tallyChannel(t,L"System",false,system);tallyChannel(t,L"Security",true,security);
+    Tally apps,system,security;auto cancelled=[&]{if(stop&&stop())throw Failure{L"Query cancelled",ERROR_CANCELLED,false};};
+    tallyChannel(t,L"Application",false,apps,stop);cancelled();tallyChannel(t,L"System",false,system,stop);cancelled();tallyChannel(t,L"Security",true,security,stop);cancelled();
     const wchar_t* names[6]={L"Critical",L"Error",L"Warning",L"Information",L"Audit Success",L"Audit Failure"};
     for(int k=0;k<6;++k){out+=Text(names[k])+L"\t";
         for(int p=0;p<3;++p){

@@ -22,7 +22,6 @@
 
 #define OOBE_SKIPPED            1
 #define OOBE_DEFAULT_HIVE       L"LiberNT.FirstBoot.Default"
-#define OOBE_APPLY_TIMEOUT      5000
 #define OOBE_DRIVERS_TIMEOUT    (15 * 60 * 1000)
 #define PM_APPLY_DONE           (WM_APP + 3)
 
@@ -250,6 +249,13 @@ WriteUserRegion(
             if (GetLocaleInfoW(Lcid, Values[Index].Type | LOCALE_NOUSEROVERRIDE, Text, ARRAYSIZE(Text)))
                 SetStringValue(hKey, Values[Index].Name, Text);
         }
+        RegCloseKey(hKey);
+    }
+
+    if (RegCreateKeyExW(hUser, L"Control Panel\\Desktop", 0, NULL, 0, KEY_SET_VALUE, NULL, &hKey, NULL) == ERROR_SUCCESS)
+    {
+        StringCchPrintfW(Text, ARRAYSIZE(Text), L"%04X", LANGIDFROMLCID(Lcid));
+        SetStringValue(hKey, L"MultiUILanguageId", Text);
         RegCloseKey(hKey);
     }
 
@@ -795,9 +801,12 @@ done:
  * the session left RID 500 alone (skip-on-upgrade, or an account that already had
  * a password), so there is nothing to undo. When it was disabled before, restore
  * that FIRST (keeping its password), and only then drop the markers, so a failed
- * restore leaves them to retry from. SetupAccountRid goes last, so the setup
- * autologon cannot fire on a later boot either way. */
-static VOID
+ * restore leaves them to retry from. While the restore has not taken, SetupAccountRid
+ * is kept too, so the automatic blank sign-in stays suppressed until RID 500 is actually
+ * disabled; the installed-system boot is not MiniNT, so the CD setup autologon cannot
+ * fire from it regardless. Returns TRUE once nothing is left owed, FALSE when the
+ * re-disable did not take and a retry is needed. */
+static BOOL
 RetireUpgradeSetupAccount(VOID)
 {
     LSA_OBJECT_ATTRIBUTES ObjectAttributes;
@@ -811,7 +820,7 @@ RetireUpgradeSetupAccount(VOID)
     NTSTATUS Status;
 
     if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"SYSTEM\\Setup", 0, KEY_QUERY_VALUE, &hKey) != ERROR_SUCCESS)
-        return;
+        return FALSE;   /* fail-closed: the caller arms a retry */
     Size = sizeof(PrevDisabled);
     if (RegQueryValueExW(hKey, L"SetupAccountPrevDisabled", NULL, &dwType,
                          (PBYTE)&PrevDisabled, &Size) != ERROR_SUCCESS || dwType != REG_DWORD)
@@ -864,13 +873,22 @@ RetireUpgradeSetupAccount(VOID)
 
     if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"SYSTEM\\Setup", 0, KEY_SET_VALUE, &hKey) == ERROR_SUCCESS)
     {
+        /* While the re-disable has not taken, keep both SetupAccountPrevDisabled (so the
+           next boot retries it) and SetupAccountRid: dropping SetupAccountRid while RID 500
+           is still enabled would lift the automatic blank sign-in suppression. The installed-system
+           boot is not MiniNT, so the CD setup autologon cannot fire from it regardless. */
         if (RestoreDone)
+        {
             RegDeleteValueW(hKey, L"SetupAccountPrevDisabled");
+            RegDeleteValueW(hKey, L"SetupAccountRid");
+        }
         RegDeleteValueW(hKey, L"OrosiUpgradeSetupSession");
-        RegDeleteValueW(hKey, L"SetupAccountRid");
         RegCloseKey(hKey);
-        DPRINT1("RetireUpgradeSetupAccount: SetupAccountRid dropped; PrevDisabled kept=%d\n", !RestoreDone);
+        DPRINT1("RetireUpgradeSetupAccount: RestoreDone=%d; SetupAccountRid %s\n",
+                RestoreDone, RestoreDone ? "dropped" : "kept for retry");
     }
+
+    return RestoreDone;
 }
 
 static VOID
@@ -1064,7 +1082,6 @@ FinishPageProc(
 
         case SPN_SETACTIVE:
             SetupFrameShowButtons(hwndDlg, FALSE, FALSE, TRUE);
-            SetTimer(hwndDlg, 1, OOBE_APPLY_TIMEOUT, NULL);
             Context.hwndDlg = hwndDlg;
             Context.Progress.hwndActivity = GetDlgItem(hwndDlg, IDC_ACTIVITY);
             Context.Progress.hwndItem = GetDlgItem(hwndDlg, IDC_ITEM);
@@ -1082,17 +1099,9 @@ FinishPageProc(
             return TRUE;
 
         case PM_APPLY_DONE:
-            KillTimer(hwndDlg, 1);
-            return TRUE;
-
-        case WM_TIMER:
-            KillTimer(hwndDlg, 1);
-            DPRINT1("First-boot settings not applied within %u ms\n", OOBE_APPLY_TIMEOUT);
-            EndDialog(GetParent(hwndDlg), IDCANCEL);
             return TRUE;
 
         case PM_INSTALL_DONE:
-            KillTimer(hwndDlg, 1);
             ReportFinish(hwndDlg, (DWORD)wParam);
             EndDialog(GetParent(hwndDlg), IDOK);
             return TRUE;
@@ -1187,9 +1196,15 @@ EndFirstBootSetup(VOID)
     return Error == ERROR_SUCCESS;
 }
 
+/* lntexpandstorage /n: 0 = room to grow, 2 = nothing to grow, else an error; the page shows the error instead of vanishing */
+#define EXPAND_CHECK_NOTHING    2
+static DWORD StorageCheckExit = EXPAND_CHECK_NOTHING;
+static BOOL StorageCheckNotRun = FALSE; /* the tool could not start; StorageCheckExit then holds the Win32 error */
+
 static DWORD
 RunExpandStorage(
-    _In_ PCWSTR Arguments)
+    _In_ PCWSTR Arguments,
+    _Out_opt_ PBOOL NotRun)
 {
     STARTUPINFOW StartupInfo;
     PROCESS_INFORMATION ProcessInfo;
@@ -1197,6 +1212,8 @@ RunExpandStorage(
     WCHAR CommandLine[MAX_PATH + 16];
     DWORD ExitCode;
 
+    if (NotRun)
+        *NotRun = TRUE;
     if (!GetSystemDirectoryW(Path, ARRAYSIZE(Path)) ||
         FAILED(StringCchCatW(Path, ARRAYSIZE(Path), L"\\lntexpandstorage.exe")) ||
         FAILED(StringCchPrintfW(CommandLine, ARRAYSIZE(CommandLine), L"\"%s\" %s", Path, Arguments)))
@@ -1209,6 +1226,8 @@ RunExpandStorage(
     if (!CreateProcessW(Path, CommandLine, NULL, NULL, FALSE, CREATE_NO_WINDOW, NULL, NULL, &StartupInfo, &ProcessInfo))
         return GetLastError();
 
+    if (NotRun)
+        *NotRun = FALSE;
     WaitForSingleObject(ProcessInfo.hProcess, INFINITE);
     if (!GetExitCodeProcess(ProcessInfo.hProcess, &ExitCode))
         ExitCode = GetLastError();
@@ -1238,6 +1257,165 @@ ScheduleFirstBootSetup(VOID)
     RegCloseKey(hKey);
 }
 
+/* A setup-account retirement that could not complete on first boot is retried on the
+ * next boot. The owed retirement is recorded under SYSTEM\Setup: SetupAccountRetirePending
+ * is 1 for a fresh install (DisableSetupAccount, vouched for by the just-created admin named
+ * in SetupAccountRetireUser) or 2 for an upgrade (RetireUpgradeSetupAccount). Both markers
+ * are non-volatile, so they survive the reboot the retry rides on. */
+#define SETUP_ACCOUNT_RETIRE_KIND L"SetupAccountRetirePending"
+#define SETUP_ACCOUNT_RETIRE_USER L"SetupAccountRetireUser"
+#define SETUP_ACCOUNT_RETIRE_FRESH   1
+#define SETUP_ACCOUNT_RETIRE_UPGRADE 2
+
+static BOOL
+IsSetupAccountRidPresent(VOID)
+{
+    DWORD Rid = 0, Size = sizeof(Rid);
+
+    return RegGetValueW(HKEY_LOCAL_MACHINE, L"SYSTEM\\Setup", L"SetupAccountRid",
+                        RRF_RT_REG_DWORD, NULL, &Rid, &Size) == ERROR_SUCCESS && Rid != 0;
+}
+
+/* TRUE only when this process runs as the LocalSystem account. The /retire pass does the
+ * SAM work that needs a full token, so it must run from winlogon's SYSTEM context and do
+ * nothing if a user happened to launch msoobe /retire. */
+static BOOL
+IsLocalSystem(VOID)
+{
+    HANDLE Token = NULL;
+    BYTE Buffer[SECURITY_MAX_SID_SIZE + sizeof(TOKEN_USER)];
+    PTOKEN_USER User = (PTOKEN_USER)Buffer;
+    BYTE SystemSid[SECURITY_MAX_SID_SIZE];
+    DWORD Size = sizeof(SystemSid), Returned = 0;
+    BOOL Result = FALSE;
+
+    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &Token))
+        return FALSE;
+    if (GetTokenInformation(Token, TokenUser, User, sizeof(Buffer), &Returned) &&
+        CreateWellKnownSid(WinLocalSystemSid, NULL, SystemSid, &Size))
+    {
+        Result = EqualSid(User->User.Sid, SystemSid);
+    }
+    CloseHandle(Token);
+    return Result;
+}
+
+static VOID
+ArmSetupAccountRetireRetry(
+    _In_ DWORD Kind,
+    _In_opt_ PCWSTR UserName)
+{
+    HKEY hKey;
+
+    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"SYSTEM\\Setup", 0, KEY_SET_VALUE, &hKey) == ERROR_SUCCESS)
+    {
+        RegSetValueExW(hKey, SETUP_ACCOUNT_RETIRE_KIND, 0, REG_DWORD, (const BYTE *)&Kind, sizeof(Kind));
+        if (Kind == SETUP_ACCOUNT_RETIRE_FRESH && UserName != NULL && UserName[0] != UNICODE_NULL)
+            SetStringValue(hKey, SETUP_ACCOUNT_RETIRE_USER, UserName);
+        RegCloseKey(hKey);
+    }
+    /* The marker is the only trigger: winlogon runs the retire-only msoobe as SYSTEM on
+       the next normal boot while it is present. No Run value is armed here - the retry
+       must run as SYSTEM, and a Run entry would both fail under LUA and clobber the
+       /components Run\OOBE value. */
+    DPRINT1("Setup account retirement deferred to next boot (kind %lu)\n", Kind);
+}
+
+static VOID
+ClearSetupAccountRetireRetry(VOID)
+{
+    HKEY hKey;
+
+    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"SYSTEM\\Setup", 0, KEY_SET_VALUE, &hKey) == ERROR_SUCCESS)
+    {
+        RegDeleteValueW(hKey, SETUP_ACCOUNT_RETIRE_KIND);
+        RegDeleteValueW(hKey, SETUP_ACCOUNT_RETIRE_USER);
+        RegCloseKey(hKey);
+    }
+}
+
+static DWORD
+GetSetupAccountRetireRetry(
+    _Out_writes_opt_(UserChars) PWSTR UserName,
+    _In_ DWORD UserChars)
+{
+    DWORD Kind = 0, Size = sizeof(Kind), dwType;
+    HKEY hKey;
+
+    if (UserName != NULL && UserChars != 0)
+        UserName[0] = UNICODE_NULL;
+    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"SYSTEM\\Setup", 0, KEY_QUERY_VALUE, &hKey) != ERROR_SUCCESS)
+        return 0;
+    if (RegQueryValueExW(hKey, SETUP_ACCOUNT_RETIRE_KIND, NULL, &dwType,
+                         (PBYTE)&Kind, &Size) != ERROR_SUCCESS || dwType != REG_DWORD)
+        Kind = 0;
+    if (Kind == SETUP_ACCOUNT_RETIRE_FRESH && UserName != NULL && UserChars != 0)
+    {
+        DWORD cb = UserChars * sizeof(WCHAR);
+        if (RegQueryValueExW(hKey, SETUP_ACCOUNT_RETIRE_USER, NULL, &dwType,
+                             (PBYTE)UserName, &cb) != ERROR_SUCCESS || dwType != REG_SZ)
+            UserName[0] = UNICODE_NULL;
+    }
+    RegCloseKey(hKey);
+    return Kind;
+}
+
+/* The retire-only pass. winlogon runs this (via msoobe /retire) from its SYSTEM context
+ * before logon whenever the marker is present, so the SAM work has a full token even
+ * under EnableLUA. On success it drops the markers; otherwise it leaves them, and winlogon
+ * runs it again on the next boot. The setup account cannot sign in silently in between -
+ * the installed-system boot is not MiniNT, so the CD setup autologon never fires, and the
+ * automatic blank sign-in stays suppressed while SetupAccountRid is present (a password typed
+ * at the console is not blocked by it). Runs only as LocalSystem
+ * (the caller enforces this); a user-launched /retire does nothing. */
+static VOID
+TrySetupAccountRetire(VOID)
+{
+    WCHAR User[UNLEN + 1];
+    DWORD Kind;
+    BOOL Done;
+
+    Kind = GetSetupAccountRetireRetry(User, ARRAYSIZE(User));
+    if (Kind == 0)
+    {
+        ClearSetupAccountRetireRetry();
+        return;
+    }
+
+    if (Kind == SETUP_ACCOUNT_RETIRE_UPGRADE)
+    {
+        Done = RetireUpgradeSetupAccount();
+    }
+    else
+    {
+        SETUPDATA RetryData;
+
+        if (User[0] == UNICODE_NULL)
+        {
+            /* No recorded admin to vouch for lockout safety: do not risk disabling the
+               only administrator; leave the marker so the next boot retries, rather than
+               lock anyone out. */
+            DPRINT1("Setup account retry (fresh) has no recorded user; marker kept\n");
+            return;
+        }
+        ZeroMemory(&RetryData, sizeof(RetryData));
+        StringCchCopyW(RetryData.UserName, ARRAYSIZE(RetryData.UserName), User);
+        DisableSetupAccount(&RetryData);
+        Done = !IsSetupAccountRidPresent();
+    }
+
+    if (Done)
+    {
+        ClearSetupAccountRetireRetry();
+        DPRINT1("Setup account retirement retry succeeded (kind %lu)\n", Kind);
+    }
+    else
+    {
+        /* Leave the marker; winlogon runs this pass again as SYSTEM on the next boot. */
+        DPRINT1("Setup account retirement still pending (kind %lu); marker kept\n", Kind);
+    }
+}
+
 static BOOL
 ExpandStorageAndRestart(
     _In_ HWND hwndDlg)
@@ -1254,7 +1432,7 @@ ExpandStorageAndRestart(
     }
 
     hCursor = SetCursor(LoadCursorW(NULL, IDC_WAIT));
-    Error = RunExpandStorage(L"/y");
+    Error = RunExpandStorage(L"/y", NULL);
     SetCursor(hCursor);
     DPRINT1("Storage expansion finished with exit code %lu\n", Error);
     if (Error != ERROR_SUCCESS)
@@ -1292,6 +1470,18 @@ StoragePageProc(
     switch (uMsg)
     {
         case WM_INITDIALOG:
+            if (StorageCheckExit != ERROR_SUCCESS)
+            {
+                /* The check failed: say so and leave the expansion for later */
+                if (StorageCheckNotRun)
+                    LoadPrintfW(Text, ARRAYSIZE(Text), IDS_OOBE_STORAGE_CHECK_NOTRUN, StorageCheckExit);
+                else
+                    LoadPrintfW(Text, ARRAYSIZE(Text), IDS_OOBE_STORAGE_CHECK_FAILED, StorageCheckExit);
+                SetDlgItemTextW(hwndDlg, IDC_STORAGEINFO, Text);
+                EnableWindow(GetDlgItem(hwndDlg, IDC_EXPANDNOW), FALSE);
+                CheckRadioButton(hwndDlg, IDC_EXPANDNOW, IDC_EXPANDLATER, IDC_EXPANDLATER);
+                return FALSE;
+            }
             if (GetSystemDriveSpace(&TotalMb, &FreeMb))
             {
                 LoadPrintfW(Text, ARRAYSIZE(Text), IDS_OOBE_STORAGE_INFO, TotalMb, FreeMb);
@@ -1301,7 +1491,7 @@ StoragePageProc(
             return FALSE;
 
         case SPN_SETACTIVE:
-            SetFocus(GetDlgItem(hwndDlg, IDC_EXPANDNOW));
+            SetFocus(GetDlgItem(hwndDlg, StorageCheckExit == ERROR_SUCCESS ? IDC_EXPANDNOW : IDC_EXPANDLATER));
             return TRUE;
 
         case SPN_WIZNEXT:
@@ -1380,6 +1570,55 @@ InstallUnattendedComponents(VOID)
         HeapFree(ProcessHeap, 0, Apps);
 }
 
+static SERVICE_STATUS_HANDLE PackageServiceHandle;
+
+static VOID
+SetPackageServiceState(
+    _In_ DWORD State)
+{
+    SERVICE_STATUS Status;
+
+    ZeroMemory(&Status, sizeof(Status));
+    Status.dwServiceType = SERVICE_WIN32_OWN_PROCESS;
+    Status.dwCurrentState = State;
+    SetServiceStatus(PackageServiceHandle, &Status);
+}
+
+static DWORD
+WINAPI
+PackageServiceControl(
+    _In_ DWORD Control,
+    _In_ DWORD EventType,
+    _In_ LPVOID EventData,
+    _In_ LPVOID Context)
+{
+    return ERROR_CALL_NOT_IMPLEMENTED;
+}
+
+/* One pass over the image's package list as LocalSystem, then the service disables itself */
+static VOID
+WINAPI
+PackageServiceMain(
+    _In_ DWORD Argc,
+    _In_ LPWSTR* Argv)
+{
+    HKEY hKey;
+    DWORD Disabled = SERVICE_DISABLED;
+
+    PackageServiceHandle = RegisterServiceCtrlHandlerExW(L"OrosiSetupPackages", PackageServiceControl, NULL);
+    if (!PackageServiceHandle)
+        return;
+    SetPackageServiceState(SERVICE_RUNNING);
+    RunSetupPackages();
+    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"SYSTEM\\CurrentControlSet\\Services\\OrosiSetupPackages",
+                      0, KEY_SET_VALUE, &hKey) == ERROR_SUCCESS)
+    {
+        RegSetValueExW(hKey, L"Start", 0, REG_DWORD, (PBYTE)&Disabled, sizeof(Disabled));
+        RegCloseKey(hKey);
+    }
+    SetPackageServiceState(SERVICE_STOPPED);
+}
+
 int WINAPI
 wWinMain(
     HINSTANCE hInst,
@@ -1392,9 +1631,42 @@ wWinMain(
     ULONG FirstPage;
     HANDLE hInstanceMutex;
 
-    ComponentsOnly = (wcsstr(lpszCmdLine, L"/components") != NULL);
     ProcessHeap = GetProcessHeap();
     SetupData.hInstance = hInst;
+
+    /* The first boot of an installed system starts this as a LocalSystem service */
+    if (wcsstr(lpszCmdLine, L"/service") != NULL)
+    {
+        SERVICE_TABLE_ENTRYW Table[] =
+        {
+            { (LPWSTR)L"OrosiSetupPackages", PackageServiceMain },
+            { NULL, NULL }
+        };
+
+        return StartServiceCtrlDispatcherW(Table) ? ERROR_SUCCESS : (int)GetLastError();
+    }
+
+    /* The packages named when the image was built, run by system setup of a preinstalled image */
+    if (wcsstr(lpszCmdLine, L"/packages") != NULL)
+    {
+        RunSetupPackages();
+        return ERROR_SUCCESS;
+    }
+
+    /* winlogon launches "/retire" from its SYSTEM context before logon to finish a
+     * setup-account retirement that could not complete earlier. Do only that and leave,
+     * with no mutex, no wizard, no COM and no Run\OOBE handling. Refuse to do anything
+     * unless this process really is LocalSystem, so a user-launched /retire is a no-op. */
+    if (wcsstr(lpszCmdLine, L"/retire") != NULL)
+    {
+        if (IsLocalSystem())
+            TrySetupAccountRetire();
+        else
+            DPRINT1("msoobe /retire ignored: not running as LocalSystem\n");
+        return OOBE_SKIPPED;
+    }
+
+    ComponentsOnly = (wcsstr(lpszCmdLine, L"/components") != NULL);
 
     /* One first-boot wizard per session, whoever starts it */
     if (!ComponentsOnly)
@@ -1414,8 +1686,9 @@ wWinMain(
         return OOBE_SKIPPED;
     }
     FirstBootRun = EndFirstBootSetup();
+
     if (!ComponentsOnly)
-        DPRINT1("Disk signature check finished with exit code %lu\n", RunExpandStorage(L"/u"));
+        DPRINT1("Disk signature check finished with exit code %lu\n", RunExpandStorage(L"/u", NULL));
     /* An automated session's tests own BITS and the network, so no component is downloaded under them */
     if (!ComponentsOnly && HasAutomationPayload())
         return OOBE_SKIPPED;
@@ -1443,8 +1716,8 @@ wWinMain(
 
     if (!ComponentsOnly && UpgradeInstalledCopy())
     {
-        if (FirstBootRun)
-            RetireUpgradeSetupAccount();
+        if (FirstBootRun && !RetireUpgradeSetupAccount())
+            ArmSetupAccountRetireRetry(SETUP_ACCOUNT_RETIRE_UPGRADE, NULL);
         if (SUCCEEDED(hrCom))
             CoUninitialize();
         return OOBE_SKIPPED;
@@ -1452,8 +1725,9 @@ wWinMain(
 
     if (!ComponentsOnly)
     {
-        FirstPage = (RunExpandStorage(L"/n") == ERROR_SUCCESS) ? 0 : 1;
-        DPRINT1("Storage expansion %s\n", FirstPage == 0 ? "offered" : "not offered");
+        StorageCheckExit = RunExpandStorage(L"/n", &StorageCheckNotRun);
+        FirstPage = (!StorageCheckNotRun && StorageCheckExit == EXPAND_CHECK_NOTHING) ? 1 : 0;
+        DPRINT1("Storage expansion %s (lntexpandstorage /n: 0x%lx)\n", FirstPage == 0 ? "offered" : "not offered", StorageCheckExit);
         RunSetupFrame(&SetupData, &OobePages[FirstPage], ARRAYSIZE(OobePages) - FirstPage);
     }
     else if (OobeAppCount != 0)
@@ -1468,6 +1742,12 @@ wWinMain(
         PostponeFirstBootSetup();
         if (FirstBootRun)
             ScheduleFirstBootSetup();
+    }
+    else if (FirstBootRun && IsSetupAccountRidPresent())
+    {
+        /* The account was created but DisableSetupAccount could not retire the setup
+         * account this boot; retry on the next boot instead of leaving it armed. */
+        ArmSetupAccountRetireRetry(SETUP_ACCOUNT_RETIRE_FRESH, SetupData.UserName);
     }
     return SetupData.bInstalled ? ERROR_SUCCESS : OOBE_SKIPPED;
 }

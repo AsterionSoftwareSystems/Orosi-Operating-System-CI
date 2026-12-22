@@ -11927,7 +11927,7 @@ public:
                 ShellExecuteW(NULL, NULL, L"control.exe", NULL, NULL, SW_SHOWNORMAL);
                 break;
             case 1:
-                if ((INT_PTR)ShellExecuteW(NULL, NULL, L"control.exe", L"leewaydisp.cpl", NULL, SW_SHOWNORMAL) <= 32)
+                if ((INT_PTR)ShellExecuteW(NULL, NULL, L"control.exe", L"disp_b.cpl", NULL, SW_SHOWNORMAL) <= 32)
                     ShellExecuteW(NULL, NULL, L"control.exe", L"desk.cpl", NULL, SW_SHOWNORMAL);
                 break;
             case 2:

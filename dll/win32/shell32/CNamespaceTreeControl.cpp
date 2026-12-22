@@ -11,6 +11,8 @@
 #include <uxtheme.h>
 #include <vssym32.h>
 
+#include <reactos/nstcdraw.h>
+
 #define NAMESPACE_TREE_CLASS L"ReactOS Namespace Tree Control"
 
 class CNamespaceShellItemArray :
@@ -216,6 +218,9 @@ private:
     BOOL m_Destroying;
     BOOL m_RenamePending; // a label edit was asked for by the Rename command
     BOOL m_PointerInside; // the pointer is over the tree: the expand chevrons show
+    HWND m_Tip;           // tooltip with the full name of a label the pane cuts
+    HTREEITEM m_TipItem;  // the row the tip belongs to, shown after the hover delay
+    BOOL m_PinReserve;    // set by the site while painting a row that carries a glyph at its right edge
 
     DWORD GetTreeStyle() const
     {
@@ -237,8 +242,7 @@ private:
             Style |= TVS_LINESATROOT;
         if (m_Style & NSTCS_SHOWSELECTIONALWAYS)
             Style |= TVS_SHOWSELALWAYS;
-        if (!(m_Style & NSTCS_NOINFOTIP))
-            Style |= TVS_INFOTIP;
+        // No TVS_INFOTIP: comctl32 measures the label on its own indent, so the tip is ours (UpdateTip)
         if (!(m_Style & NSTCS_HORIZONTALSCROLL))
             Style |= TVS_NOHSCROLL;
         if (m_Style & NSTCS_CHECKBOXES)
@@ -970,6 +974,141 @@ private:
         return Dpi > 0 ? Dpi : 96;
     }
 
+    /* The right edge DrawTreeRow gives a label, and whether the label of Item is cut there */
+    INT TreeLabelRight() const
+    {
+        RECT Client;
+
+        return ::GetClientRect(m_Tree, &Client) ? Client.right - TreeScale(4) : 0;
+    }
+
+    /* Whether a custom draw client paints a glyph at the right edge of the row of Item */
+    BOOL ItemReservesGlyph(HTREEITEM Item)
+    {
+        NMTVCUSTOMDRAW Draw = {};
+        NSTCCUSTOMDRAW Entry = {};
+        WCHAR Name[MAX_PATH];
+        HDC Dc = ::GetDC(m_Tree);
+        BOOL Reserve = FALSE;
+
+        Draw.nmcd.dwItemSpec = (DWORD_PTR)Item;
+        Draw.iLevel = TreeItemLevel(Item);
+        if (Dc && FillCustomDrawItem(&Draw, &Entry, Name, _countof(Name)))
+        {
+            for (POSITION Position = m_Events.GetHeadPosition(); Position;)
+            {
+                EventEntry &Sink = m_Events.GetNext(Position);
+                LRESULT Result = CDRF_DODEFAULT;
+                COLORREF Text = 0, Back = 0;
+                RECT Rc = {0};
+
+                if (Sink.CustomDraw && SUCCEEDED(Sink.CustomDraw->ItemPrePaint(Dc, &Rc, &Entry, &Text, &Back, &Result)) &&
+                    (Result & NSTC_CDRF_RESERVE_GLYPH))
+                    Reserve = TRUE;
+            }
+        }
+        if (Dc)
+            ::ReleaseDC(m_Tree, Dc);
+        return Reserve;
+    }
+
+    BOOL IsLabelCut(HTREEITEM Item, PWSTR Text, INT Max)
+    {
+        TVITEMW TipItem = {0};
+        SIZE Extent = {0};
+        HDC TipDc;
+        HFONT TipFont, TipOld = NULL;
+        HIMAGELIST Images = TreeView_GetImageList(m_Tree, TVSIL_NORMAL);
+        INT IconW = 16, IconH = 16, Left;
+
+        Text[0] = UNICODE_NULL;
+        TipItem.mask = TVIF_TEXT;
+        TipItem.hItem = Item;
+        TipItem.pszText = Text;
+        TipItem.cchTextMax = Max;
+        if (!TreeView_GetItem(m_Tree, &TipItem) || !Text[0] || !(TipDc = ::GetDC(m_Tree)))
+            return FALSE;
+        if (Images)
+            ImageList_GetIconSize(Images, &IconW, &IconH);
+        TipFont = (HFONT)::SendMessageW(m_Tree, WM_GETFONT, 0, 0);
+        if (TipFont)
+            TipOld = (HFONT)SelectObject(TipDc, TipFont);
+        GetTextExtentPoint32W(TipDc, Text, (int)wcslen(Text), &Extent);
+        if (TipOld)
+            SelectObject(TipDc, TipOld);
+        ::ReleaseDC(m_Tree, TipDc);
+        Left = TreeIconLeft(TreeItemLevel(Item)) + IconW + TreeScale(5);
+        return Left + Extent.cx > TreeLabelRight() - (ItemReservesGlyph(Item) ? TreeScale(28) : 0);
+    }
+
+    static const UINT_PTR TipTimerId = 0x7469;
+
+    void HideTip()
+    {
+        ::KillTimer(m_Tree, TipTimerId);
+        if (m_Tip && m_TipItem)
+        {
+            TTTOOLINFOW Tool = {sizeof(Tool), TTF_TRACK | TTF_ABSOLUTE, m_Tree, 1};
+
+            ::SendMessageW(m_Tip, TTM_TRACKACTIVATE, FALSE, (LPARAM)&Tool);
+        }
+        m_TipItem = NULL;
+    }
+
+    /* The full name of a label the pane cuts, under the row, as Windows 11 does */
+    void UpdateTip(INT X, INT Y)
+    {
+        TVHITTESTINFO Hit = {{X, Y}};
+        HTREEITEM Item = TreeView_HitTest(m_Tree, &Hit);
+        WCHAR Text[MAX_PATH];
+
+        if (Item == m_TipItem)
+            return;
+        HideTip();
+        if (!Item || (m_Style & NSTCS_NOINFOTIP) || !IsLabelCut(Item, Text, _countof(Text)))
+            return;
+        // Like an infotip: after the initial delay, so sweeping the pointer down the tree shows nothing
+        m_TipItem = Item;
+        ::SetTimer(m_Tree, TipTimerId, GetDoubleClickTime(), NULL);
+    }
+
+    void ShowTip()
+    {
+        WCHAR Text[MAX_PATH];
+        RECT Row;
+        POINT Pos;
+        HTREEITEM Item = m_TipItem;
+
+        ::KillTimer(m_Tree, TipTimerId);
+        if (!Item || !IsLabelCut(Item, Text, _countof(Text)) || !TreeView_GetItemRect(m_Tree, Item, &Row, FALSE))
+            return;
+        if (!m_Tip)
+        {
+            TTTOOLINFOW Tool = {sizeof(Tool), TTF_TRACK | TTF_ABSOLUTE, m_Tree, 1};
+
+            m_Tip = CreateWindowExW(WS_EX_TOPMOST, TOOLTIPS_CLASSW, NULL, WS_POPUP | TTS_NOPREFIX | TTS_ALWAYSTIP,
+                                    CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, m_Tree, NULL,
+                                    shell32_hInstance, NULL);
+            if (!m_Tip)
+                return;
+            if (TreeIsDark())
+                SetWindowTheme(m_Tip, L"DarkMode_Explorer", NULL);
+            Tool.lpszText = (LPWSTR)L"";
+            ::SendMessageW(m_Tip, TTM_ADDTOOLW, 0, (LPARAM)&Tool);
+        }
+        {
+            TTTOOLINFOW Tool = {sizeof(Tool), TTF_TRACK | TTF_ABSOLUTE, m_Tree, 1};
+
+            Tool.lpszText = Text;
+            ::SendMessageW(m_Tip, TTM_UPDATETIPTEXTW, 0, (LPARAM)&Tool);
+            Pos.x = TreeIconLeft(TreeItemLevel(Item)) + 16;
+            Pos.y = Row.bottom;
+            ::ClientToScreen(m_Tree, &Pos);
+            ::SendMessageW(m_Tip, TTM_TRACKPOSITION, 0, MAKELPARAM(Pos.x, Pos.y + 2));
+            ::SendMessageW(m_Tip, TTM_TRACKACTIVATE, TRUE, (LPARAM)&Tool);
+        }
+    }
+
     /* The pointer over the tree and the focus decide whether the chevrons show, as in Windows 11 */
     static LRESULT CALLBACK TreeSubclassProc(HWND hWnd, UINT Message, WPARAM wParam, LPARAM lParam, UINT_PTR Id,
                                              DWORD_PTR Data)
@@ -1000,6 +1139,7 @@ private:
                             TreeView_Expand(hWnd, Item, TVE_TOGGLE);
                         return 0;
                     }
+                    Control->HideTip();
                     // Keep comctl32 from reading the point as its own, wider, expand box
                     if (TreeView_GetItemRect(hWnd, Item, &Label, TRUE))
                         lParam = MAKELPARAM(Label.left + 1, (SHORT)HIWORD(lParam));
@@ -1015,13 +1155,29 @@ private:
                     TrackMouseEvent(&Track);
                     ::InvalidateRect(hWnd, NULL, FALSE);
                 }
+                Control->UpdateTip((SHORT)LOWORD(lParam), (SHORT)HIWORD(lParam));
                 break;
             case WM_MOUSELEAVE:
                 Control->m_PointerInside = FALSE;
+                Control->HideTip();
                 ::InvalidateRect(hWnd, NULL, FALSE);
+                break;
+            case WM_TIMER:
+                if (wParam == TipTimerId)
+                {
+                    Control->ShowTip();
+                    return 0;
+                }
+                break;
+            case WM_MOUSEWHEEL:
+            case WM_VSCROLL:
+            case WM_KEYDOWN:
+                Control->HideTip();
                 break;
             case WM_SETFOCUS:
             case WM_KILLFOCUS:
+                if (Message == WM_KILLFOCUS)
+                    Control->HideTip();
                 ::InvalidateRect(hWnd, NULL, FALSE);
                 break;
             case WM_NCDESTROY:
@@ -1089,6 +1245,11 @@ private:
     {
         m_Destroying = TRUE;
         DeleteAllRoots();
+        if (m_Tip)
+        {
+            ::DestroyWindow(m_Tip);
+            m_Tip = NULL;
+        }
         if (m_Tree)
         {
             ::DestroyWindow(m_Tree);
@@ -1247,7 +1408,7 @@ private:
             ImageList_Draw(Item->himl, Item->iImage, Dc, X, Mid - IconH / 2, ILD_TRANSPARENT);
         }
         Label.left = X + IconW + MulDiv(5, Dpi, 96);
-        Label.right = Row.right - MulDiv(8, Dpi, 96);
+        Label.right = TreeLabelRight() - (m_PinReserve ? TreeScale(28) : 0);
         Label.top = Row.top;
         Label.bottom = Row.bottom;
         Font = (HFONT)::SendMessageW(m_Tree, WM_GETFONT, 0, 0);
@@ -1333,6 +1494,7 @@ private:
                     Draw->clrTextBk = Fill;
                     Result |= CDRF_NEWFONT;
                 }
+                m_PinReserve = FALSE;
                 for (Position = m_Events.GetHeadPosition(); Position;)
                 {
                     EventEntry &Entry = m_Events.GetNext(Position);
@@ -1340,9 +1502,13 @@ private:
                     if (!Entry.CustomDraw || !FillCustomDrawItem(Draw, &Item, Text, _countof(Text)))
                         continue;
                     if (SUCCEEDED(Entry.CustomDraw->ItemPrePaint(Draw->nmcd.hdc, &Draw->nmcd.rc, &Item, &Draw->clrText,
-                                                                 &Draw->clrTextBk, &ItemResult)) &&
-                        (ItemResult & CDRF_SKIPDEFAULT))
-                        return CDRF_SKIPDEFAULT;
+                                                                 &Draw->clrTextBk, &ItemResult)))
+                    {
+                        if (ItemResult & CDRF_SKIPDEFAULT)
+                            return CDRF_SKIPDEFAULT;
+                        if (ItemResult & NSTC_CDRF_RESERVE_GLYPH)
+                            m_PinReserve = TRUE;
+                    }
                 }
                 if (FillCustomDrawItem(Draw, &Item, Text, _countof(Text)))
                 {
@@ -1353,6 +1519,7 @@ private:
                           (Contrast.dwFlags & HCF_HIGHCONTRASTON)))
                     {
                         DrawTreeRow(Draw, &Item);
+                        m_PinReserve = FALSE;
                         for (Position = m_Events.GetHeadPosition(); Position;)
                         {
                             EventEntry &Entry = m_Events.GetNext(Position);
@@ -1402,47 +1569,6 @@ private:
             case NM_CUSTOMDRAW:
                 return OnTreeCustomDraw(reinterpret_cast<NMTVCUSTOMDRAW *>(lParam));
 
-            case TVN_GETINFOTIPW:
-            {
-                /* The full name as a tip, only for a label the pane cuts */
-                NMTVGETINFOTIPW *Tip = reinterpret_cast<NMTVGETINFOTIPW *>(lParam);
-                TVITEMW TipItem = {0};
-                RECT Client;
-                SIZE Extent = {0};
-                HDC TipDc;
-                HFONT TipFont, TipOld = NULL;
-                HIMAGELIST TipImages = TreeView_GetImageList(m_Tree, TVSIL_NORMAL);
-                INT TipIconW = 16, TipIconH = 16, TipLeft;
-
-                if (!Tip->pszText || Tip->cchTextMax <= 0)
-                    return 0;
-                Tip->pszText[0] = UNICODE_NULL;
-                TipItem.mask = TVIF_TEXT;
-                TipItem.hItem = Tip->hItem;
-                TipItem.pszText = Tip->pszText;
-                TipItem.cchTextMax = Tip->cchTextMax;
-                if (!TreeView_GetItem(m_Tree, &TipItem) || !::GetClientRect(m_Tree, &Client) ||
-                    !(TipDc = ::GetDC(m_Tree)))
-                {
-                    Tip->pszText[0] = UNICODE_NULL;
-                    return 0;
-                }
-                if (TipImages)
-                    ImageList_GetIconSize(TipImages, &TipIconW, &TipIconH);
-                TipFont = (HFONT)::SendMessageW(m_Tree, WM_GETFONT, 0, 0);
-                if (TipFont)
-                    TipOld = (HFONT)SelectObject(TipDc, TipFont);
-                GetTextExtentPoint32W(TipDc, Tip->pszText, (int)wcslen(Tip->pszText), &Extent);
-                if (TipOld)
-                    SelectObject(TipDc, TipOld);
-                ::ReleaseDC(m_Tree, TipDc);
-                TipLeft = TreeIconLeft(TreeItemLevel(Tip->hItem)) + TipIconW + TreeScale(5);
-                // Same right edge as DrawTreeRow gives the label
-                if (TipLeft + Extent.cx <= Client.right - TreeScale(8))
-                    Tip->pszText[0] = UNICODE_NULL;
-                return 0;
-            }
-
             case TVN_ITEMEXPANDINGW:
             {
                 NMTREEVIEWW *Notify = reinterpret_cast<NMTREEVIEWW *>(lParam);
@@ -1487,6 +1613,8 @@ private:
             {
                 NMTREEVIEWW *Notify = reinterpret_cast<NMTREEVIEWW *>(lParam);
                 TreeItemData *Data = reinterpret_cast<TreeItemData *>(Notify->itemOld.lParam);
+                if (Notify->itemOld.hItem == m_TipItem)
+                    HideTip();
                 if (Data)
                 {
                     if (Data->IsRoot && Data->Root)
@@ -1592,7 +1720,10 @@ public:
         m_SuppressSelection(0),
         m_Destroying(FALSE),
         m_RenamePending(FALSE),
-        m_PointerInside(FALSE)
+        m_PointerInside(FALSE),
+        m_Tip(NULL),
+        m_TipItem(NULL),
+        m_PinReserve(FALSE)
     {
     }
 
@@ -1989,6 +2120,8 @@ public:
     {
         if (!m_Tree)
             return E_UNEXPECTED;
+        if (m_Tip)
+            SetWindowTheme(m_Tip, Theme && wcsstr(Theme, L"Dark") ? L"DarkMode_Explorer" : NULL, NULL);
         return SetWindowTheme(m_Tree, Theme, NULL);
     }
 

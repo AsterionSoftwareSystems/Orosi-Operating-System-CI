@@ -739,6 +739,8 @@ PortAddDevice(
     KeInitializeDpc(&DeviceExtension->CompleteRequestsDpc, PortFdoCompleteRequestsDpc, DeviceExtension);
     KeInitializeTimer(&DeviceExtension->BusyRetryTimer);
     KeInitializeDpc(&DeviceExtension->BusyRetryDpc, PortFdoBusyRetryDpc, DeviceExtension);
+    KeInitializeTimer(&DeviceExtension->PauseTimer);
+    KeInitializeDpc(&DeviceExtension->PauseDpc, PortFdoBusyRetryDpc, DeviceExtension);
     InitializeSListHead(&DeviceExtension->CompleteRequestsFree);
     InitializeSListHead(&DeviceExtension->CompleteRequestsPending);
     DeviceExtension->CompleteRequestsPool = ExAllocatePoolWithTag(NonPagedPool,
@@ -793,6 +795,7 @@ PortAddDevice(
 
     InsertHeadList(&DriverObjectExtension->AdapterListHead,
                    &DeviceExtension->AdapterListEntry);
+    DeviceExtension->AdapterIndex = DriverObjectExtension->AdapterCount;
     DriverObjectExtension->AdapterCount++;
 
     KeReleaseInStackQueuedSpinLock(&LockHandle);
@@ -822,6 +825,8 @@ PortUnload(
     if (DriverExtension != NULL)
     {
         PortDeleteDriverInitData(DriverExtension);
+        if (DriverExtension->RegistryPath.Buffer != NULL)
+            ExFreePoolWithTag(DriverExtension->RegistryPath.Buffer, TAG_INIT_DATA);
     }
 }
 
@@ -1345,8 +1350,64 @@ DriverEntry(
 }
 
 
+/* StorPortRegistryRead/Write: the miniport's Parameters\Device<N> key (Device when Global), created for a write */
+static
+NTSTATUS
+PortOpenMiniportParameters(
+    _In_ PFDO_DEVICE_EXTENSION DeviceExtension,
+    _In_ ULONG Global,
+    _In_ BOOLEAN Create,
+    _Out_ PHANDLE Key)
+{
+    PUNICODE_STRING ServicePath = &DeviceExtension->DriverExtension->RegistryPath;
+    WCHAR PathBuffer[24];
+    UNICODE_STRING Path;
+    OBJECT_ATTRIBUTES ObjectAttributes;
+    HANDLE ServiceKey, ParametersKey;
+    UNICODE_STRING Name;
+    NTSTATUS Status;
+
+    if (ServicePath->Buffer == NULL)
+        return STATUS_OBJECT_NAME_NOT_FOUND;
+
+    InitializeObjectAttributes(&ObjectAttributes, ServicePath, OBJ_CASE_INSENSITIVE | OBJ_KERNEL_HANDLE, NULL, NULL);
+    Status = ZwOpenKey(&ServiceKey, KEY_READ | (Create ? KEY_CREATE_SUB_KEY : 0), &ObjectAttributes);
+    if (!NT_SUCCESS(Status))
+        return Status;
+
+    RtlInitUnicodeString(&Name, L"Parameters");
+    InitializeObjectAttributes(&ObjectAttributes, &Name, OBJ_CASE_INSENSITIVE | OBJ_KERNEL_HANDLE, ServiceKey, NULL);
+    Status = Create ? ZwCreateKey(&ParametersKey, KEY_ALL_ACCESS, &ObjectAttributes, 0, NULL, REG_OPTION_NON_VOLATILE, NULL)
+                    : ZwOpenKey(&ParametersKey, KEY_READ, &ObjectAttributes);
+    ZwClose(ServiceKey);
+    if (!NT_SUCCESS(Status))
+        return Status;
+
+    if (Global)
+        RtlInitUnicodeString(&Path, L"Device");
+    else
+    {
+        _swprintf(PathBuffer, L"Device%lu", DeviceExtension->AdapterIndex);
+        RtlInitUnicodeString(&Path, PathBuffer);
+    }
+    InitializeObjectAttributes(&ObjectAttributes, &Path, OBJ_CASE_INSENSITIVE | OBJ_KERNEL_HANDLE, ParametersKey, NULL);
+    Status = Create ? ZwCreateKey(Key, KEY_ALL_ACCESS, &ObjectAttributes, 0, NULL, REG_OPTION_NON_VOLATILE, NULL)
+                    : ZwOpenKey(Key, KEY_READ, &ObjectAttributes);
+    ZwClose(ParametersKey);
+    return Status;
+}
+
+static
+BOOLEAN
+PortRegistryStringType(
+    _In_ ULONG Type)
+{
+    return (Type == REG_SZ) || (Type == REG_EXPAND_SZ) || (Type == REG_MULTI_SZ);
+}
+
+
 /*
- * @unimplemented
+ * @implemented
  */
 STORPORT_API
 PUCHAR
@@ -1355,9 +1416,14 @@ StorPortAllocateRegistryBuffer(
     _In_ PVOID HwDeviceExtension,
     _In_ PULONG Length)
 {
-    DPRINT1("StorPortAllocateRegistryBuffer()\n");
-    UNIMPLEMENTED;
-    return NULL;
+    PUCHAR Buffer;
+
+    if ((Length == NULL) || (*Length == 0) || (PortMiniportFdo(HwDeviceExtension) == NULL))
+        return NULL;
+    Buffer = ExAllocatePoolZero(NonPagedPool, *Length, TAG_REGISTRY_BUFFER);
+    if (Buffer == NULL)
+        *Length = 0;
+    return Buffer;
 }
 
 
@@ -1666,6 +1732,34 @@ PortMiniportTimerExDpc(
 
     if (MiniportTimer && MiniportTimer->Callback)
         MiniportTimer->Callback(MiniportTimer->HwDeviceExtension, MiniportTimer->CallbackContext);
+}
+
+/* StorPortInitializeWorker/QueueWorkItem/FreeWorker: one I/O work item per worker, the callback runs at PASSIVE_LEVEL */
+typedef struct _PORT_MINIPORT_WORKER
+{
+    PIO_WORKITEM WorkItem;
+    PFDO_DEVICE_EXTENSION DeviceExtension;
+    PHW_WORKITEM Callback;
+    PVOID Context;
+    volatile LONG Queued;
+} PORT_MINIPORT_WORKER, *PPORT_MINIPORT_WORKER;
+
+static
+VOID
+NTAPI
+PortMiniportWorkerRoutine(
+    _In_ PDEVICE_OBJECT DeviceObject,
+    _In_opt_ PVOID Context)
+{
+    PPORT_MINIPORT_WORKER Worker = Context;
+    PHW_WORKITEM Callback = Worker->Callback;
+    PVOID CallbackContext = Worker->Context;
+
+    UNREFERENCED_PARAMETER(DeviceObject);
+
+    /* The callback may queue the same worker again */
+    InterlockedExchange(&Worker->Queued, 0);
+    Callback(&Worker->DeviceExtension->Miniport.MiniportExtension->HwDeviceExtension, CallbackContext, Worker);
 }
 
 /*
@@ -2677,6 +2771,77 @@ StorPortExtendedFunction(
             break;
         }
 
+        case ExtFunctionInitializeWorker:
+        {
+            PVOID *WorkerHandle = va_arg(Args, PVOID *);
+            PFDO_DEVICE_EXTENSION DeviceExtension = PortMiniportFdo(HwDeviceExtension);
+            PPORT_MINIPORT_WORKER Worker;
+
+            if ((DeviceExtension == NULL) || (WorkerHandle == NULL))
+            {
+                Status = STOR_STATUS_INVALID_PARAMETER;
+                break;
+            }
+            Worker = ExAllocatePoolZero(NonPagedPool, sizeof(*Worker), TAG_MINIPORT_DATA);
+            if (Worker != NULL)
+                Worker->WorkItem = IoAllocateWorkItem(DeviceExtension->Device);
+            if ((Worker == NULL) || (Worker->WorkItem == NULL))
+            {
+                if (Worker != NULL)
+                    ExFreePoolWithTag(Worker, TAG_MINIPORT_DATA);
+                Status = STOR_STATUS_INSUFFICIENT_RESOURCES;
+                break;
+            }
+            Worker->DeviceExtension = DeviceExtension;
+            *WorkerHandle = Worker;
+            Status = STOR_STATUS_SUCCESS;
+            break;
+        }
+
+        case ExtFunctionQueueWorkItem:
+        {
+            PHW_WORKITEM Callback = va_arg(Args, PHW_WORKITEM);
+            PPORT_MINIPORT_WORKER Worker = va_arg(Args, PVOID);
+            PVOID Context = va_arg(Args, PVOID);
+
+            if ((HwDeviceExtension == NULL) || (Callback == NULL) || (Worker == NULL))
+            {
+                Status = STOR_STATUS_INVALID_PARAMETER;
+                break;
+            }
+            if (InterlockedCompareExchange(&Worker->Queued, 1, 0) != 0)
+            {
+                Status = STOR_STATUS_BUSY;
+                break;
+            }
+            Worker->Callback = Callback;
+            Worker->Context = Context;
+            IoQueueWorkItem(Worker->WorkItem, PortMiniportWorkerRoutine, DelayedWorkQueue, Worker);
+            Status = STOR_STATUS_SUCCESS;
+            break;
+        }
+
+        case ExtFunctionFreeWorker:
+        {
+            PPORT_MINIPORT_WORKER Worker = va_arg(Args, PVOID);
+
+            if ((HwDeviceExtension == NULL) || (Worker == NULL))
+            {
+                Status = STOR_STATUS_INVALID_PARAMETER;
+                break;
+            }
+            /* A queued worker is still in use */
+            if (Worker->Queued != 0)
+            {
+                Status = STOR_STATUS_BUSY;
+                break;
+            }
+            IoFreeWorkItem(Worker->WorkItem);
+            ExFreePoolWithTag(Worker, TAG_MINIPORT_DATA);
+            Status = STOR_STATUS_SUCCESS;
+            break;
+        }
+
         default:
             DPRINT1("StorPortExtendedFunction(%d %p ...) not supported\n",
                     FunctionCode, HwDeviceExtension);
@@ -2705,7 +2870,7 @@ StorPortFreeDeviceBase(
 
 
 /*
- * @unimplemented
+ * @implemented
  */
 STORPORT_API
 VOID
@@ -2714,8 +2879,10 @@ StorPortFreeRegistryBuffer(
     _In_ PVOID HwDeviceExtension,
     _In_ PUCHAR Buffer)
 {
-    DPRINT1("StorPortFreeRegistryBuffer()\n");
-    UNIMPLEMENTED;
+    UNREFERENCED_PARAMETER(HwDeviceExtension);
+
+    if (Buffer != NULL)
+        ExFreePoolWithTag(Buffer, TAG_REGISTRY_BUFFER);
 }
 
 
@@ -3177,6 +3344,12 @@ StorPortInitialize(
 
         InitializeListHead(&DriverObjectExtension->InitDataListHead);
         DriverObjectExtension->BusType = PortReadServiceBusType(RegistryPath);
+        DriverObjectExtension->RegistryPath.Buffer = ExAllocatePoolWithTag(NonPagedPool, RegistryPath->Length + sizeof(WCHAR), TAG_INIT_DATA);
+        if (DriverObjectExtension->RegistryPath.Buffer != NULL)
+        {
+            DriverObjectExtension->RegistryPath.MaximumLength = RegistryPath->Length + sizeof(WCHAR);
+            RtlCopyUnicodeString(&DriverObjectExtension->RegistryPath, RegistryPath);
+        }
 
         /* Set handlers */
         DriverObject->DriverExtension->AddDevice = PortAddDevice;
@@ -3505,7 +3678,7 @@ StorPortNotification(
 
 
 /*
- * @unimplemented
+ * @implemented
  */
 STORPORT_API
 BOOLEAN
@@ -3514,14 +3687,16 @@ StorPortPause(
     _In_ PVOID HwDeviceExtension,
     _In_ ULONG TimeOut)
 {
-    DPRINT1("StorPortPause()\n");
-    UNIMPLEMENTED;
-    return FALSE;
+    PFDO_DEVICE_EXTENSION DeviceExtension = PortMiniportFdo(HwDeviceExtension);
+
+    if ((DeviceExtension == NULL) || DeviceExtension->DumpMode || (KeGetCurrentIrql() > DISPATCH_LEVEL))
+        return FALSE;
+    return PortFdoSetPause(DeviceExtension, FALSE, 0, 0, 0, TimeOut);
 }
 
 
 /*
- * @unimplemented
+ * @implemented
  */
 STORPORT_API
 BOOLEAN
@@ -3533,9 +3708,11 @@ StorPortPauseDevice(
     _In_ UCHAR Lun,
     _In_ ULONG TimeOut)
 {
-    DPRINT1("StorPortPauseDevice()\n");
-    UNIMPLEMENTED;
-    return FALSE;
+    PFDO_DEVICE_EXTENSION DeviceExtension = PortMiniportFdo(HwDeviceExtension);
+
+    if ((DeviceExtension == NULL) || DeviceExtension->DumpMode || (KeGetCurrentIrql() > DISPATCH_LEVEL))
+        return FALSE;
+    return PortFdoSetPause(DeviceExtension, TRUE, PathId, TargetId, Lun, TimeOut);
 }
 
 
@@ -3579,7 +3756,7 @@ StorPortReady(
 
 
 /*
- * @unimplemented
+ * @implemented
  */
 STORPORT_API
 BOOLEAN
@@ -3592,14 +3769,84 @@ StorPortRegistryRead(
     _In_ PUCHAR Buffer,
     _In_ PULONG BufferLength)
 {
-    DPRINT1("StorPortRegistryRead()\n");
-    UNIMPLEMENTED;
-    return FALSE;
+    PFDO_DEVICE_EXTENSION DeviceExtension = PortMiniportFdo(HwDeviceExtension);
+    PKEY_VALUE_PARTIAL_INFORMATION Info = NULL;
+    ANSI_STRING AnsiName;
+    UNICODE_STRING Name = { 0 };
+    HANDLE Key = NULL;
+    ULONG InfoLength, Needed;
+    BOOLEAN Result = FALSE;
+    NTSTATUS Status;
+
+    /* Registry access needs PASSIVE_LEVEL */
+    if ((DeviceExtension == NULL) || (ValueName == NULL) || (Buffer == NULL) || (BufferLength == NULL) ||
+        (KeGetCurrentIrql() != PASSIVE_LEVEL))
+        return FALSE;
+
+    RtlInitAnsiString(&AnsiName, (PCSZ)ValueName);
+    if (!NT_SUCCESS(RtlAnsiStringToUnicodeString(&Name, &AnsiName, TRUE)) ||
+        !NT_SUCCESS(PortOpenMiniportParameters(DeviceExtension, Global, FALSE, &Key)))
+        goto Done;
+
+    Status = ZwQueryValueKey(Key, &Name, KeyValuePartialInformation, NULL, 0, &InfoLength);
+    if ((Status != STATUS_BUFFER_TOO_SMALL) && (Status != STATUS_BUFFER_OVERFLOW))
+        goto Done;
+    Info = ExAllocatePoolWithTag(PagedPool, InfoLength, TAG_REGISTRY_BUFFER);
+    if ((Info == NULL) ||
+        !NT_SUCCESS(ZwQueryValueKey(Key, &Name, KeyValuePartialInformation, Info, InfoLength, &InfoLength)) ||
+        (Info->Type != Type))
+        goto Done;
+
+    /* Strings reach the miniport as ANSI, as its value names do */
+    if (PortRegistryStringType(Type))
+    {
+        UNICODE_STRING Wide;
+        ANSI_STRING Ansi;
+
+        if (Info->DataLength > MAXUSHORT)
+            goto Done;
+        Wide.Buffer = (PWCH)Info->Data;
+        Wide.Length = Wide.MaximumLength = (USHORT)Info->DataLength;
+        if (!NT_SUCCESS(RtlUnicodeStringToAnsiString(&Ansi, &Wide, TRUE)))
+            goto Done;
+        Needed = Ansi.Length;
+        if (Needed <= *BufferLength)
+        {
+            RtlCopyMemory(Buffer, Ansi.Buffer, Needed);
+            Result = TRUE;
+        }
+        else
+        {
+            *BufferLength = Needed;
+        }
+        RtlFreeAnsiString(&Ansi);
+    }
+    else
+    {
+        Needed = Info->DataLength;
+        if (Needed > *BufferLength)
+        {
+            *BufferLength = Needed;
+            goto Done;
+        }
+        RtlCopyMemory(Buffer, Info->Data, Needed);
+        Result = TRUE;
+    }
+    if (Result)
+        *BufferLength = Needed;
+
+Done:
+    if (Info != NULL)
+        ExFreePoolWithTag(Info, TAG_REGISTRY_BUFFER);
+    if (Key != NULL)
+        ZwClose(Key);
+    RtlFreeUnicodeString(&Name);
+    return Result;
 }
 
 
 /*
- * @unimplemented
+ * @implemented
  */
 STORPORT_API
 BOOLEAN
@@ -3612,14 +3859,52 @@ StorPortRegistryWrite(
     _In_ PUCHAR Buffer,
     _In_ ULONG BufferLength)
 {
-    DPRINT1("StorPortRegistryWrite()\n");
-    UNIMPLEMENTED;
-    return FALSE;
+    PFDO_DEVICE_EXTENSION DeviceExtension = PortMiniportFdo(HwDeviceExtension);
+    ANSI_STRING AnsiName;
+    UNICODE_STRING Name = { 0 };
+    UNICODE_STRING Wide = { 0 };
+    PVOID Data = Buffer;
+    ULONG DataLength = BufferLength;
+    HANDLE Key = NULL;
+    BOOLEAN Result = FALSE;
+
+    if ((DeviceExtension == NULL) || (ValueName == NULL) || ((Buffer == NULL) && (BufferLength != 0)) ||
+        (KeGetCurrentIrql() != PASSIVE_LEVEL))
+        return FALSE;
+
+    RtlInitAnsiString(&AnsiName, (PCSZ)ValueName);
+    if (!NT_SUCCESS(RtlAnsiStringToUnicodeString(&Name, &AnsiName, TRUE)))
+        goto Done;
+
+    /* The miniport hands strings over as ANSI: store them as the registry's Unicode */
+    if (PortRegistryStringType(Type) && (BufferLength != 0))
+    {
+        ANSI_STRING Ansi;
+
+        if (BufferLength > MAXUSHORT)
+            goto Done;
+        Ansi.Buffer = (PCHAR)Buffer;
+        Ansi.Length = Ansi.MaximumLength = (USHORT)BufferLength;
+        if (!NT_SUCCESS(RtlAnsiStringToUnicodeString(&Wide, &Ansi, TRUE)))
+            goto Done;
+        Data = Wide.Buffer;
+        DataLength = Wide.Length;
+    }
+
+    if (NT_SUCCESS(PortOpenMiniportParameters(DeviceExtension, Global, TRUE, &Key)))
+        Result = NT_SUCCESS(ZwSetValueKey(Key, &Name, 0, Type, Data, DataLength));
+
+Done:
+    RtlFreeUnicodeString(&Wide);
+    if (Key != NULL)
+        ZwClose(Key);
+    RtlFreeUnicodeString(&Name);
+    return Result;
 }
 
 
 /*
- * @unimplemented
+ * @implemented
  */
 STORPORT_API
 BOOLEAN
@@ -3627,14 +3912,16 @@ NTAPI
 StorPortResume(
     _In_ PVOID HwDeviceExtension)
 {
-    DPRINT1("StorPortResume()\n");
-    UNIMPLEMENTED;
-    return FALSE;
+    PFDO_DEVICE_EXTENSION DeviceExtension = PortMiniportFdo(HwDeviceExtension);
+
+    if ((DeviceExtension == NULL) || DeviceExtension->DumpMode || (KeGetCurrentIrql() > DISPATCH_LEVEL))
+        return FALSE;
+    return PortFdoSetPause(DeviceExtension, FALSE, 0, 0, 0, 0);
 }
 
 
 /*
- * @unimplemented
+ * @implemented
  */
 STORPORT_API
 BOOLEAN
@@ -3645,9 +3932,11 @@ StorPortResumeDevice(
     _In_ UCHAR TargetId,
     _In_ UCHAR Lun)
 {
-    DPRINT1("StorPortResumeDevice()\n");
-    UNIMPLEMENTED;
-    return FALSE;
+    PFDO_DEVICE_EXTENSION DeviceExtension = PortMiniportFdo(HwDeviceExtension);
+
+    if ((DeviceExtension == NULL) || DeviceExtension->DumpMode || (KeGetCurrentIrql() > DISPATCH_LEVEL))
+        return FALSE;
+    return PortFdoSetPause(DeviceExtension, TRUE, PathId, TargetId, Lun, 0);
 }
 
 

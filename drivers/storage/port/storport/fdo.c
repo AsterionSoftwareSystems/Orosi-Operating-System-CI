@@ -1318,8 +1318,11 @@ PortFdoRequestBlockedLocked(
     ASSERT(KeGetCurrentIrql() == DISPATCH_LEVEL);
     if (DeviceExtension->HoldRequests || DeviceExtension->BusyCompletions > 0)
         return TRUE;
+    if ((DeviceExtension->PausedUntil != 0) && (KeQueryInterruptTime() < DeviceExtension->PausedUntil))
+        return TRUE;
     if ((PdoExtension != NULL) &&
         ((PdoExtension->BusyCompletions > 0) ||
+         ((PdoExtension->PausedUntil != 0) && (KeQueryInterruptTime() < PdoExtension->PausedUntil)) ||
          ((PdoExtension->BusyUntil != 0) && (KeQueryInterruptTime() < PdoExtension->BusyUntil)) ||
          ((PdoExtension->UntaggedRequests > 0) && PortFdoRequestUntagged(Irp))))
     {
@@ -1446,6 +1449,11 @@ PortFdoRestartRequestsDpc(
 
                 if ((Unit != NULL) && (Unit->BusyUntil > Now) && ((RetryAt == 0) || (Unit->BusyUntil < RetryAt)))
                     RetryAt = Unit->BusyUntil;
+                /* A pause ends by Resume or by its time-out: look again when it runs out */
+                if ((Unit != NULL) && (Unit->PausedUntil > Now) && ((RetryAt == 0) || (Unit->PausedUntil < RetryAt)))
+                    RetryAt = Unit->PausedUntil;
+                if ((DeviceExtension->PausedUntil > Now) && ((RetryAt == 0) || (DeviceExtension->PausedUntil < RetryAt)))
+                    RetryAt = DeviceExtension->PausedUntil;
                 continue;
             }
             RemoveEntryList(Entry);
@@ -1771,6 +1779,67 @@ PortFdoBusyRetryDpc(
 
     ASSERT(KeGetCurrentIrql() == DISPATCH_LEVEL);
     KeInsertQueueDpc(&DeviceExtension->RequestRestartDpc, NULL, NULL);
+}
+
+
+/* StorPortPause/PauseDevice (TimeOut seconds) and Resume/ResumeDevice (TimeOut 0): the adapter or one unit gets no new request until then */
+BOOLEAN
+PortFdoSetPause(
+    _In_ PFDO_DEVICE_EXTENSION DeviceExtension,
+    _In_ BOOLEAN Unit,
+    _In_ UCHAR PathId,
+    _In_ UCHAR TargetId,
+    _In_ UCHAR Lun,
+    _In_ ULONG TimeOut)
+{
+    PPDO_DEVICE_EXTENSION PdoExtension = NULL;
+    KLOCK_QUEUE_HANDLE LockHandle;
+    LARGE_INTEGER DueTime;
+    PLIST_ENTRY Entry;
+    ULONGLONG Until;
+    BOOLEAN Restart;
+    KIRQL OldIrql;
+
+    ASSERT(KeGetCurrentIrql() <= DISPATCH_LEVEL);
+
+    if (Unit)
+    {
+        KeAcquireInStackQueuedSpinLock(&DeviceExtension->PdoListLock, &LockHandle);
+        for (Entry = DeviceExtension->PdoListHead.Flink; Entry != &DeviceExtension->PdoListHead; Entry = Entry->Flink)
+        {
+            PPDO_DEVICE_EXTENSION Candidate = CONTAINING_RECORD(Entry, PDO_DEVICE_EXTENSION, PdoListEntry);
+
+            if ((Candidate->Bus == PathId) && (Candidate->Target == TargetId) && (Candidate->Lun == Lun))
+            {
+                PdoExtension = Candidate;
+                break;
+            }
+        }
+        KeReleaseInStackQueuedSpinLock(&LockHandle);
+        if (PdoExtension == NULL)
+            return FALSE;
+    }
+
+    Until = (TimeOut != 0) ? KeQueryInterruptTime() + (ULONGLONG)TimeOut * 10000000ULL : 0;
+    KeAcquireSpinLock(&DeviceExtension->RequestHoldLock, &OldIrql);
+    if (Unit)
+        PdoExtension->PausedUntil = Until;
+    else
+        DeviceExtension->PausedUntil = Until;
+    Restart = (Until == 0) && !DeviceExtension->HoldRequests && !IsListEmpty(&DeviceExtension->HeldRequests);
+    KeReleaseSpinLock(&DeviceExtension->RequestHoldLock, OldIrql);
+
+    if (Restart)
+    {
+        KeInsertQueueDpc(&DeviceExtension->RequestRestartDpc, NULL, NULL);
+    }
+    else if (Until != 0)
+    {
+        /* Requests held meanwhile are started when the pause runs out, even without a Resume */
+        DueTime.QuadPart = -(LONGLONG)TimeOut * 10000000LL;
+        KeSetTimer(&DeviceExtension->PauseTimer, DueTime, &DeviceExtension->PauseDpc);
+    }
+    return TRUE;
 }
 
 
@@ -2390,6 +2459,7 @@ PortFdoRemoveDevice(
     ASSERT(DeviceExtension->TimeoutsStopped);
     ASSERT(KeReadStateEvent(&DeviceExtension->ResetIdle) != 0);
     KeCancelTimer(&DeviceExtension->BusyRetryTimer);
+    KeCancelTimer(&DeviceExtension->PauseTimer);
     KeFlushQueuedDpcs();
     KeFlushQueuedDpcs();
     ASSERT(ExQueryDepthSList(&DeviceExtension->CompleteRequestsPending) == 0);

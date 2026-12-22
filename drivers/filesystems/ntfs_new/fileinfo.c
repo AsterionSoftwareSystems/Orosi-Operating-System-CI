@@ -2331,12 +2331,21 @@ NtfsReplaceOpenTarget(_In_ PVolumeContextBlock VolCB,
                 Records[RecordCount++] = Other->FileRec;
         }
     }
+    /* As an open for DELETE: every opener has to share it. */
+    if (ImageStream &&
+        (ImageStream->PagingFile || ImageStream->ShareAccess.SharedDelete < ImageStream->ShareAccess.OpenCount))
+    {
+        Status = STATUS_SHARING_VIOLATION;
+    }
     ExReleaseFastMutex(&VolCB->StreamListMutex);
     /* FIXME: open records of the replaced file beyond the eighth distinct one are not refreshed */
     if (ImageStream)
     {
-        if (LastLink && !MmFlushImageSection(&ImageStream->SectionObjectPointers, MmFlushForDelete))
+        if (NT_SUCCESS(Status) && LastLink &&
+            !MmFlushImageSection(&ImageStream->SectionObjectPointers, MmFlushForDelete))
+        {
             Status = STATUS_ACCESS_DENIED;
+        }
         NtfsDereferenceStreamContext(VolCB, ImageStream);
     }
 

@@ -2569,6 +2569,15 @@ DwmGpuComposeWindowRegion(const DWM_WIN *Window, const BYTE *Pixels,
         Window->RegionRectBase > PoolCount ||
         Window->RegionRectCount > PoolCount - Window->RegionRectBase)
         return FALSE;
+    if (DwmD3dIsActive())
+    {
+        DPT_SCOPE Trace = DptBegin(&g_DwmPresentTrace, DPT_WINDOW);
+
+        Result = DwmD3dWindowRegion(Window, Pixels, OriginX, OriginY,
+                                    &Pool[Window->RegionRectBase], Window->RegionRectCount);
+        DptEnd(&g_DwmPresentTrace, Trace, Result, 0);
+        return Result;
+    }
     for (Index = 0; Index < Window->RegionRectCount; ++Index)
     {
         const RECTL *Region = &Pool[Window->RegionRectBase + Index];
@@ -2580,14 +2589,6 @@ DwmGpuComposeWindowRegion(const DWM_WIN *Window, const BYTE *Pixels,
     }
     if (Count == 0)
         return TRUE;
-    if (DwmD3dIsActive())
-    {
-        DPT_SCOPE Trace = DptBegin(&g_DwmPresentTrace, DPT_WINDOW);
-
-        Result = DwmD3dWindowClipped(Window, Pixels, OriginX, OriginY, Clips, Count);
-        DptEnd(&g_DwmPresentTrace, Trace, Result, 0);
-        return Result;
-    }
     /* One scissored draw per region rectangle. Draw is the repair rectangle
      * that every scissor inside the window draw is derived from. */
     Saved = g_composeDamage.Draw;

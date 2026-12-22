@@ -2327,9 +2327,22 @@ DwmD3dWindow(const DWM_WIN *Window, const BYTE *Pixels, LONG OriginX, LONG Origi
     return DrawReplaced(Window, OriginX, OriginY);
 }
 
+static BOOL
+WindowBlurRect(const DWM_WIN *Window, const RECTL *Region, LONG OriginX, LONG OriginY, RECT &Rect)
+{
+    DWM_GPU_WINDOW_GEOMETRY Geometry;
+    if (!DwmGpuWindowGeometry(Window, OriginX, OriginY, &Geometry))
+        return FALSE;
+    return DwmGpuDamageBounds(&Rect, State.Width, State.Height,
+        Geometry.Left + DwmGpuScaleWindowEdge(max(Region->left, 0), Window->cx, Geometry.Width),
+        Geometry.Top + DwmGpuScaleWindowEdge(max(Region->top, 0), Window->cy, Geometry.Height),
+        Geometry.Left + DwmGpuScaleWindowEdge(min(Region->right, Window->cx), Window->cx, Geometry.Width),
+        Geometry.Top + DwmGpuScaleWindowEdge(min(Region->bottom, Window->cy), Window->cy, Geometry.Height));
+}
+
 BOOL
-DwmD3dWindowClipped(const DWM_WIN *Window, const BYTE *Pixels, LONG OriginX, LONG OriginY,
-                    const RECT *Clips, ULONG ClipCount)
+DwmD3dWindowRegion(const DWM_WIN *Window, const BYTE *Pixels, LONG OriginX, LONG OriginY,
+                   const RECTL *Region, ULONG RegionCount)
 {
     /* Narrow the repair clip to one rectangle at a time: every draw of the
      * canvas is scissored to State.Clip, so the window only reaches its own
@@ -2337,14 +2350,15 @@ DwmD3dWindowClipped(const DWM_WIN *Window, const BYTE *Pixels, LONG OriginX, LON
     RepairSet Saved = State.Clip;
     RECT SavedDraw = State.Draw;
     BOOL Result = TRUE;
-    for (ULONG Index = 0; Result && Index < ClipCount; ++Index)
+    for (ULONG Index = 0; Result && Index < RegionCount; ++Index)
     {
-        RECT Draw;
+        RECT Clip, Draw;
         ULONG Count = 0;
-        if (!IntersectRect(&Draw, &SavedDraw, &Clips[Index]))
+        if (!WindowBlurRect(Window, &Region[Index], OriginX, OriginY, Clip) ||
+            !IntersectRect(&Draw, &SavedDraw, &Clip))
             continue;
         for (ULONG Part = 0; Part < Saved.Count; ++Part)
-            Count += IntersectRect(&State.Clip.Parts[Count], &Saved.Parts[Part], &Clips[Index]) != FALSE;
+            Count += IntersectRect(&State.Clip.Parts[Count], &Saved.Parts[Part], &Clip) != FALSE;
         if (Count == 0)
             continue;
         State.Clip.Count = Count;
@@ -2373,19 +2387,6 @@ DwmD3dBlurRect(const RECT *Rect, ULONG Radius)
     Data.SourceSize[2] = 1;
     SetSampleExtent(Data, Blur->Result, Blur->Width, Blur->Height);
     return Draw(State.Canvas, BlurCopy, ClipDraw(Capture), Data, Blur->Result.View);
-}
-
-static BOOL
-WindowBlurRect(const DWM_WIN *Window, const RECTL *Region, LONG OriginX, LONG OriginY, RECT &Rect)
-{
-    DWM_GPU_WINDOW_GEOMETRY Geometry;
-    if (!DwmGpuWindowGeometry(Window, OriginX, OriginY, &Geometry))
-        return FALSE;
-    return DwmGpuDamageBounds(&Rect, State.Width, State.Height,
-        Geometry.Left + DwmGpuScaleWindowEdge(max(Region->left, 0), Window->cx, Geometry.Width),
-        Geometry.Top + DwmGpuScaleWindowEdge(max(Region->top, 0), Window->cy, Geometry.Height),
-        Geometry.Left + DwmGpuScaleWindowEdge(min(Region->right, Window->cx), Window->cx, Geometry.Width),
-        Geometry.Top + DwmGpuScaleWindowEdge(min(Region->bottom, Window->cy), Window->cy, Geometry.Height));
 }
 
 BOOL

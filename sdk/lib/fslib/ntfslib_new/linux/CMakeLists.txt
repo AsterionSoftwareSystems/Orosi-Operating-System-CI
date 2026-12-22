@@ -204,6 +204,23 @@ if(BUILD_TESTING)
         COMMAND ntfslib_resident_update_test
     )
 
+    add_executable(ntfslib_security_rollback_test
+        tests/security_rollback.cpp
+    )
+    target_compile_features(ntfslib_security_rollback_test PRIVATE cxx_std_17)
+    target_compile_options(ntfslib_security_rollback_test PRIVATE
+        -Wall
+        -Wextra
+    )
+    target_link_libraries(ntfslib_security_rollback_test PRIVATE
+        ntfslib_linux
+        ntfslib_format_host
+    )
+    add_test(
+        NAME ntfslib_linux_security_rollback
+        COMMAND ntfslib_security_rollback_test
+    )
+
     # The index walk of the checker on hand-built nodes: a split cut short is
     # trimmed, not reset. It includes check.cpp to reach the walk.
     add_executable(ntfslib_check_split_trim_test

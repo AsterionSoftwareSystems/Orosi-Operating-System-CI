@@ -7,6 +7,7 @@ list(APPEND SOURCE
     ../include/msgtrace.c
     CalculatePopupWindowPosition.c
     CallWindowProc.c
+    CaptionDragTop.c
     CallbackNesting.c
     CallbackException.c
     CharFuncs.c

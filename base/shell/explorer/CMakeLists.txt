@@ -56,9 +56,17 @@ add_rc_deps(explorer.rc ${explorer_rc_deps}
     ${REACTOS_SOURCE_DIR}/dll/shellext/stobject/resources/tray/speaker_2.ico
     ${REACTOS_SOURCE_DIR}/dll/shellext/stobject/resources/tray/speaker_3.ico
     ${REACTOS_SOURCE_DIR}/dll/shellext/stobject/resources/tray/speaker_mute.ico)
+# Quick settings panel: C++20, built apart so the rest of explorer keeps its standard and precompiled header
+add_library(explorer_quicksettings STATIC qspanel.cpp qsaccess.cpp)
+set_property(TARGET explorer_quicksettings PROPERTY CXX_STANDARD 20)
+set_property(TARGET explorer_quicksettings PROPERTY CXX_STANDARD_REQUIRED ON)
+target_compile_definitions(explorer_quicksettings PRIVATE UNICODE _UNICODE)
+target_link_libraries(explorer_quicksettings shellframe atl_classes cpprt)
+add_dependencies(explorer_quicksettings psdk)
+
 add_executable(explorer ${SOURCE} appsindex.cpp explorer.rc)
-target_link_libraries(explorer shellframe uuid wine cpprt atl_classes)
+target_link_libraries(explorer explorer_quicksettings shellframe uuid wine cpprt atl_classes)
 set_module_type(explorer win32gui UNICODE)
-add_importlibs(explorer windows.storage setupapi advapi32 gdi32 gdiplus user32 comctl32 ole32 oleaut32 shell32 explorerframe shlwapi shdocvw version uxtheme winmm iphlpapi powrprof msvcrt kernel32 ntdll)
+add_importlibs(explorer windows.storage setupapi advapi32 gdi32 gdiplus user32 comctl32 ole32 oleaut32 shell32 explorerframe shlwapi shdocvw version uxtheme winmm iphlpapi powrprof oleacc msvcrt kernel32 ntdll)
 add_pch(explorer precomp.h SOURCE)
 add_cd_file(TARGET explorer DESTINATION reactos FOR all)

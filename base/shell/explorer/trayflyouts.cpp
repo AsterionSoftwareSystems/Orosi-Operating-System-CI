@@ -4,42 +4,20 @@
 #include <windowsx.h>
 #include <reactos/dwmframe.h>
 #include <shellframe.h>
+#include "tfyshared.h"
 #include <winioctl.h>
 #include <ntddvdeo.h>
 #include <reactos/rddm/rxgkmonitor.h>
 
-static VOID TfyW11Position(HWND hwndOwner, const RECT *prcAnchor, SIZE size, BOOL bCenter, POINT *ppt);
 static VOID TrayNotifCenter_Open(HWND hwndCalendar);
 static VOID TrayNotifCenter_Close(VOID);
 static VOID TrayNotifCenter_Refresh(VOID);
 
-enum
-{
-    TFY_TIMER_ANIM = 1,
-    TFY_TIMER_TICK = 2,
-    TFY_TIMER_ALIVE = 3,
-    TFY_TIMER_HOVER = 4
-};
 
-enum TFYANIM { TFY_NONE, TFY_OPEN, TFY_CLOSE };
+RECT g_rcTfyMorphFrom;
+ULONGLONG g_TfyMorphTick;
 
-enum
-{
-    TFY_ANIM_INTERVAL = 15,
-    TFY_ANIM_OPEN_MS = 120,
-    TFY_ANIM_CLOSE_MS = 90,
-    TFY_ANIM_INITIAL_ALPHA = 48,
-    TFY_ANIM_OFFSET = 8,
-    TFY_REOPEN_GUARD_MS = TFY_ANIM_CLOSE_MS + 20,
-    TFY_ANIM_MORPH_MS = 175,
-    TFY_MORPH_HANDOFF_MS = 400,
-    TFY_FLYOUT_RADIUS = 8
-};
-
-static RECT g_rcTfyMorphFrom;
-static ULONGLONG g_TfyMorphTick;
-
-static int
+int
 TfyFlyoutRadius(VOID)
 {
     return IsThemeActive() ? ShellScaleForDpi(TFY_FLYOUT_RADIUS) : 0;
@@ -60,7 +38,7 @@ TfyPanePosition(const RECT *prcAnchor, SIZE *pSize, POINT *ppt)
 }
 static ULONG g_TfyTransitionSeq;
 
-static VOID
+VOID
 TfyRequestTransition(HWND hWnd, const RECT *prcFrom, BYTE FromAlpha, BYTE ToAlpha, UINT Ms)
 {
     ULONG Seq = (++g_TfyTransitionSeq) & 0xFFu;
@@ -83,126 +61,7 @@ TfyRequestTransition(HWND hWnd, const RECT *prcFrom, BYTE FromAlpha, BYTE ToAlph
              (HANDLE)(ULONG_PTR)DWM_TRANSITION_PACK(Seq, FromAlpha, ToAlpha, Ms));
 }
 
-class CTrayFlyoutAnimation
-{
-public:
-    int m_AnimPhase;
-    ULONGLONG m_AnimT0;
-    POINT m_ptFinal;
-    BYTE m_AnimAlpha;
-    BYTE m_AnimStartAlpha;
-    BOOL m_bSlideFromRight;
-    HTHEME m_hFlyoutTheme;
-    HTHEME m_hFlyoutButtonTheme;
-
-    CTrayFlyoutAnimation() : m_AnimPhase(TFY_NONE), m_AnimT0(0),
-                             m_AnimAlpha(255), m_AnimStartAlpha(255), m_bSlideFromRight(FALSE),
-                             m_hFlyoutTheme(NULL), m_hFlyoutButtonTheme(NULL)
-    {
-        ZeroMemory(&m_ptFinal, sizeof(m_ptFinal));
-    }
-
-    ~CTrayFlyoutAnimation()
-    {
-        if (m_hFlyoutTheme)
-            CloseThemeData(m_hFlyoutTheme);
-        if (m_hFlyoutButtonTheme)
-            CloseThemeData(m_hFlyoutButtonTheme);
-    }
-
-    VOID RefreshFlyoutMaterial(HWND hWnd, COLORREF crBackground)
-    {
-        LPCWSTR pszClass = ((GetRValue(crBackground) * 299 +
-                             GetGValue(crBackground) * 587 +
-                             GetBValue(crBackground) * 114) / 1000 < 128)
-                                ? L"FlyoutDark" : L"FlyoutLight";
-
-        if (m_hFlyoutTheme)
-        {
-            CloseThemeData(m_hFlyoutTheme);
-            m_hFlyoutTheme = NULL;
-        }
-        if (m_hFlyoutButtonTheme)
-        {
-            CloseThemeData(m_hFlyoutButtonTheme);
-            m_hFlyoutButtonTheme = NULL;
-        }
-        SetWindowTheme(hWnd, pszClass, NULL);
-        m_hFlyoutTheme = OpenThemeData(hWnd, pszClass);
-        m_hFlyoutButtonTheme = OpenThemeData(hWnd, L"Button");
-    }
-
-    VOID BeginFlyoutOpen(HWND hWnd, int x, int y, int cx, int cy,
-                         COLORREF crBackground, BOOL bActivate = TRUE)
-    {
-        int nOffset = ShellScaleForDpi(TFY_ANIM_OFFSET);
-        RECT rcFrom;
-
-        RefreshFlyoutMaterial(hWnd, crBackground);
-        m_ptFinal.x = x;
-        m_ptFinal.y = y;
-        m_AnimPhase = TFY_NONE;
-        m_AnimT0 = GetTickCount64();
-        m_AnimAlpha = 255;
-        m_AnimStartAlpha = 255;
-        SetLayeredWindowAttributes(hWnd, 0, 255, LWA_ALPHA);
-        SetPropW(hWnd, DWM_PROP_CORNER_RADIUS,
-                 (HANDLE)(ULONG_PTR)TfyFlyoutRadius());
-        if (g_TfyMorphTick && m_AnimT0 - g_TfyMorphTick < TFY_MORPH_HANDOFF_MS)
-        {
-            rcFrom = g_rcTfyMorphFrom;
-            TfyRequestTransition(hWnd, &rcFrom, 255, 255, TFY_ANIM_MORPH_MS);
-        }
-        else
-        {
-            if (m_bSlideFromRight)
-                SetRect(&rcFrom, x + nOffset * 4, y, x + nOffset * 4 + cx, y + cy);
-            else
-                SetRect(&rcFrom, x, y + nOffset, x + cx, y + nOffset + cy);
-            TfyRequestTransition(hWnd, &rcFrom, TFY_ANIM_INITIAL_ALPHA, 255, TFY_ANIM_OPEN_MS);
-        }
-        g_TfyMorphTick = 0;
-        SetWindowPos(hWnd, HWND_TOPMOST, x, y, cx, cy,
-                     SWP_NOACTIVATE | SWP_SHOWWINDOW);
-        if (bActivate)
-            SetForegroundWindow(hWnd);
-        InvalidateRect(hWnd, NULL, FALSE);
-        UpdateWindow(hWnd);
-    }
-
-    BOOL HandleFlyoutAnimation(HWND hWnd, WPARAM wParam)
-    {
-        if (wParam != TFY_TIMER_ANIM)
-            return FALSE;
-
-        KillTimer(hWnd, TFY_TIMER_ANIM);
-        if (m_AnimPhase == TFY_CLOSE)
-            DestroyWindow(hWnd);
-        return TRUE;
-    }
-
-    BOOL BeginFlyoutClose(HWND hWnd)
-    {
-        if (m_AnimPhase == TFY_CLOSE)
-            return FALSE;
-        m_AnimPhase = TFY_CLOSE;
-        m_AnimT0 = GetTickCount64();
-        m_AnimStartAlpha = m_AnimAlpha;
-        m_AnimAlpha = 0;
-        TfyRequestTransition(hWnd, NULL, 255, 0, TFY_ANIM_CLOSE_MS);
-        RedrawWindow(hWnd, NULL, NULL, RDW_INVALIDATE | RDW_UPDATENOW);
-        SetTimer(hWnd, TFY_TIMER_ANIM, TFY_ANIM_CLOSE_MS + TFY_ANIM_INTERVAL, NULL);
-        return TRUE;
-    }
-
-    VOID HandOffFlyout(HWND hWnd)
-    {
-        if (::GetWindowRect(hWnd, &g_rcTfyMorphFrom))
-            g_TfyMorphTick = GetTickCount64();
-    }
-};
-
-static COLORREF
+COLORREF
 TfyMix(COLORREF a, COLORREF b, int t)
 {
     if (t <= 0) return a;
@@ -212,7 +71,7 @@ TfyMix(COLORREF a, COLORREF b, int t)
                GetBValue(a) + MulDiv(GetBValue(b) - GetBValue(a), t, 255));
 }
 
-static VOID
+VOID
 TfyDrawFlyoutFrame(HDC hdc, const RECT *prc, const SM2_FLYOUT_PALETTE *pPal)
 {
     HBRUSH hbr = CreateSolidBrush(TfyMix(pPal->PanelBg, pPal->PanelText, 40));
@@ -234,7 +93,7 @@ TfyDrawThemeButton(HTHEME hTheme, HDC hdc, const RECT *prc, int iState, const SM
     DeleteObject(hbr);
 }
 
-static HFONT
+HFONT
 TfyCreateFont(int nHeight, int nWeight)
 {
     return CreateFontW(-ShellScaleForDpi(nHeight), 0, 0, 0, nWeight, FALSE, FALSE, FALSE,
@@ -282,7 +141,7 @@ TfyFluentNativeSize(int n)
     return best;
 }
 
-static VOID
+VOID
 TfyDrawFluent(HDC hdc, const RECT *prc, UINT nId)
 {
     int cx = prc->right - prc->left;
@@ -700,8 +559,6 @@ TfyGetWindowIcon(HWND hwnd)
     return hIcon;
 }
 
-typedef CWinTraits<WS_POPUP | WS_CLIPCHILDREN,
-                   WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_LAYERED> CTrayFlyoutTraits;
 
 struct TFYCARD
 {
@@ -3820,8 +3677,8 @@ static const PROPERTYKEY TFY_PKEY_Device_FriendlyName =
 
 #define TFY_TIMER_AUDIOLOAD 6
 
-static volatile LONG g_TfyAudioPercent = 50;
-static volatile LONG g_TfyAudioMute = FALSE;
+volatile LONG g_TfyAudioPercent = 50;
+volatile LONG g_TfyAudioMute = FALSE;
 
 VOID TrayVolume_SetCachedState(int nPercent, BOOL bMute)
 {
@@ -3831,7 +3688,6 @@ VOID TrayVolume_SetCachedState(int nPercent, BOOL bMute)
     InterlockedExchange(&g_TfyAudioMute, bMute);
 }
 
-#define TFY_WM_VOLUMECHANGED (WM_APP + 43)
 
 static VOID
 TfyBroadcastVolume(VOID)
@@ -3958,13 +3814,6 @@ VOID TrayVolume_StartWatch(VOID)
         CloseHandle(hThread);
 }
 
-struct TFYAUDIODEV
-{
-    WCHAR szId[256];
-    WCHAR szName[128];
-    BOOL bDefault;
-};
-
 static VOID
 TfyGetDeviceFriendlyName(IMMDevice *pDevice, LPWSTR pszName, SIZE_T cchName)
 {
@@ -3982,7 +3831,7 @@ TfyGetDeviceFriendlyName(IMMDevice *pDevice, LPWSTR pszName, SIZE_T cchName)
     PropVariantClear(&var);
 }
 
-static VOID
+VOID
 TfyEnumRenderDevices(IMMDeviceEnumerator *pEnum, CAtlArray<TFYAUDIODEV> &Devices)
 {
     CComPtr<IMMDeviceCollection> pCollection;
@@ -4016,7 +3865,7 @@ TfyEnumRenderDevices(IMMDeviceEnumerator *pEnum, CAtlArray<TFYAUDIODEV> &Devices
         CoTaskMemFree(pszDefaultId);
 }
 
-static BOOL
+BOOL
 TfySetDefaultRenderDevice(LPCWSTR pszId)
 {
     HKEY hKey;
@@ -4115,7 +3964,7 @@ TfyMasterVolumeInit(PINIT_ONCE InitOnce, PVOID Parameter, PVOID *Context)
     return TRUE;
 }
 
-static BOOL
+BOOL
 TfyRequestMaster(IMMDevice *pDevice, int nPercent, int nMute)
 {
     LPWSTR pszId = NULL;
@@ -5288,10 +5137,9 @@ VOID TrayScreenshot_Capture(VOID)
     pShot->Show(hbm, pvBits, cx, cy);
 }
 
-#define TFY_WM_BRIGHTNESSCHANGED (WM_APP + 44)
 #define TFY_WM_BRIGHTNESSKEY (WM_APP + 46)
 
-static volatile LONG g_TfyBrightness = -1;
+volatile LONG g_TfyBrightness = -1;
 static volatile LONG g_TfyBrightnessSelfTick;
 static HWND g_hwndTfyBrightnessSink;
 static HANDLE g_hTfyBrightnessEvents[2];
@@ -5304,7 +5152,7 @@ TfyOpenLcd(VOID)
                        OPEN_EXISTING, 0, NULL);
 }
 
-static BOOL
+BOOL
 TfyBrightnessQuery(int *pnPercent)
 {
     DISPLAY_BRIGHTNESS Display;
@@ -5322,7 +5170,7 @@ TfyBrightnessQuery(int *pnPercent)
     return bRet;
 }
 
-static BOOL
+BOOL
 TfyBrightnessSet(int nPercent)
 {
     DISPLAY_BRIGHTNESS Display;
@@ -9773,7 +9621,7 @@ VOID CTrayNetworkWnd::FadeOut()
 
 static BOOL TfyQsWlanQuery(BOOL *pbHasWlan, BOOL *pbRadioOn);
 
-static VOID
+VOID
 TfyNetworkToggle(HWND hwndOwner, const RECT *prcAnchor, BOOL bWiredSettings)
 {
     BOOL bHasWlan, bRadioOn;
@@ -10277,7 +10125,7 @@ VOID TrayPower_Toggle(IN HWND hwndOwner, IN const RECT *prcAnchor)
     pPower->Toggle(hwndOwner, prcAnchor);
 }
 
-static VOID
+VOID
 TfyW11Position(HWND hwndOwner, const RECT *prcAnchor, SIZE size, BOOL bCenter, POINT *ppt)
 {
     MONITORINFO mi;
@@ -10774,7 +10622,7 @@ TfyQsWlanQuery(BOOL *pbHasWlan, BOOL *pbRadioOn)
     return TRUE;
 }
 
-static VOID
+VOID
 TfyQsWlanSetRadio(BOOL bOn)
 {
     HMODULE hWlanApi = LoadLibraryW(L"wlanapi.dll");
@@ -10817,15 +10665,45 @@ TfyQsWlanSetRadio(BOOL bOn)
     FreeLibrary(hWlanApi);
 }
 
-#define TFY_NETCONNECTIONS_KEY L"SYSTEM\\CurrentControlSet\\Control\\Network\\{4D36E972-E325-11CE-BFC1-08002BE10318}"
-#define TFY_WM_DEVICESCHANGED (WM_APP + 45)
-
-struct TFYDEVICES
+VOID
+TfyQsNetSummary(TFYQSNET *pNet, BOOL bQueryNow)
 {
-    WCHAR szInstance[8][MAX_DEVICE_ID_LEN];
-    BOOL bDisabled[8];
-    UINT cDevices;
-};
+    TFYNETCACHE *pCache = (TFYNETCACHE *)HeapAlloc(hProcessHeap, HEAP_ZERO_MEMORY, sizeof(TFYNETCACHE));
+
+    ZeroMemory(pNet, sizeof(*pNet));
+    TfyQsWlanQuery(&pNet->bHasWlan, &pNet->bWifiOn);
+    if (!pCache)
+        return;
+    AcquireSRWLockShared(&g_NetCacheLock);
+    if (g_NetCache.bValid && !bQueryNow)
+        CopyMemory(pCache, &g_NetCache, sizeof(TFYNETCACHE));
+    ReleaseSRWLockShared(&g_NetCacheLock);
+    if (!pCache->bValid)
+    {
+        TfyCollectAdapterRows(pCache);
+        if (pNet->bHasWlan && pNet->bWifiOn)
+            TfyCollectWlanRows(pCache, FALSE);
+    }
+    for (DWORD i = 0; i < pCache->nWlan && !pNet->bWifiConnected; i++)
+    {
+        if (pCache->Wlan[i].bConnected && pCache->Wlan[i].szName[0])
+        {
+            pNet->bWifiConnected = TRUE;
+            StringCchCopyW(pNet->szWifi, _countof(pNet->szWifi), pCache->Wlan[i].szName);
+        }
+    }
+    for (DWORD i = 0; i < pCache->nAdapters && !pNet->bWiredActive; i++)
+    {
+        if (pCache->Adapters[i].bConnected)
+        {
+            pNet->bWiredActive = TRUE;
+            StringCchCopyW(pNet->szWired, _countof(pNet->szWired), pCache->Adapters[i].szName);
+        }
+    }
+    HeapFree(hProcessHeap, 0, pCache);
+}
+
+#define TFY_NETCONNECTIONS_KEY L"SYSTEM\\CurrentControlSet\\Control\\Network\\{4D36E972-E325-11CE-BFC1-08002BE10318}"
 
 struct TFYDEVICETOGGLE
 {
@@ -10849,7 +10727,7 @@ TfyAddDevice(TFYDEVICES *pDevices, DEVINST hDevice, LPCWSTR pszInstance)
     pDevices->cDevices++;
 }
 
-static VOID
+VOID
 TfyQueryWiredAdapters(TFYDEVICES *pDevices)
 {
     WCHAR szGuid[64], szPath[96], szInstance[MAX_DEVICE_ID_LEN];
@@ -10890,7 +10768,7 @@ TfyQueryWiredAdapters(TFYDEVICES *pDevices)
     RegCloseKey(hKey);
 }
 
-static VOID
+VOID
 TfyQueryBluetoothRadios(TFYDEVICES *pDevices)
 {
     WCHAR szInstance[MAX_DEVICE_ID_LEN];
@@ -10914,7 +10792,7 @@ TfyQueryBluetoothRadios(TFYDEVICES *pDevices)
     SetupDiDestroyDeviceInfoList(hSet);
 }
 
-static BOOL
+BOOL
 TfyDevicesOn(const TFYDEVICES *pDevices)
 {
     for (UINT i = 0; i < pDevices->cDevices; i++)
@@ -10963,7 +10841,7 @@ TfyDeviceToggleThread(LPVOID lpParameter)
     return 0;
 }
 
-static BOOL
+BOOL
 TfyToggleDevices(HWND hWnd, TFYDEVICES *pDevices, BOOL bEnable)
 {
     TFYDEVICETOGGLE *pToggle;
@@ -11009,55 +10887,6 @@ TfyFillRound(HDC hdc, const RECT *prc, int radius, COLORREF crFill, COLORREF crB
     DeleteObject(hbr);
     TfyAAEnd(&aa, hdc);
 }
-
-enum
-{
-    TFY_QSTILE_WIFI,
-    TFY_QSTILE_ETHERNET,
-    TFY_QSTILE_BLUETOOTH,
-    TFY_QSTILE_POWER
-};
-
-#define TFY_QSHIT_NONE      -1
-#define TFY_QSHIT_ARROW     0x100
-#define TFY_QSHIT_MUTE      0x200
-#define TFY_QSHIT_SLIDER    0x201
-#define TFY_QSHIT_SOUNDMORE 0x202
-#define TFY_QSHIT_BATTERY   0x203
-#define TFY_QSHIT_SETTINGS  0x204
-#define TFY_QSHIT_BRIGHTNESS 0x205
-#define TFY_QSHIT_PANELINK  0x300
-#define TFY_QSHIT_PANETILE  0x310
-#define TFY_QSHIT_PANECHANGE 0x320
-#define TFY_QSHIT_PANEMUTE  0x321
-
-enum
-{
-    TFY_PANE_NETWORK,
-    TFY_PANE_VOLUME,
-    TFY_PANE_BRIGHTNESS,
-    TFY_PANE_NOTIFICATIONS,
-    TFY_PANE_POWER,
-    TFY_PANE_KEYBOARD,
-    TFY_PANE_TILES
-};
-
-#define TFY_PANE_LINKS 4
-
-#define TFY_TIMER_QSTHEME   0x51
-
-struct TFYQSTILE
-{
-    INT Kind;
-    BOOL bToggle;
-    BOOL bMore;
-    BOOL bOn;
-    BOOL bEnabled;
-    RECT rc;
-    RECT rcBadge;
-    RECT rcMore;
-    WCHAR szStatus[64];
-};
 
 struct TFYBTDEVICE
 {
@@ -11135,1490 +10964,10 @@ TfyBluetoothDevices(TFYBTDEVICE *pDevices, UINT cMax)
     return cDevices;
 }
 
-static BOOL
-TfyQsActivePowerPlan(LPWSTR pszName, DWORD cchName)
-{
-    typedef DWORD (WINAPI *PFN_GETACTIVESCHEME)(HKEY, GUID **);
-    typedef DWORD (WINAPI *PFN_READFRIENDLYNAME)(HKEY, const GUID *, const GUID *, const GUID *, PUCHAR, LPDWORD);
-    HMODULE hPowrProf;
-    PFN_GETACTIVESCHEME pfnActive;
-    PFN_READFRIENDLYNAME pfnName;
-    GUID *pScheme = NULL;
-    DWORD cbName = cchName * sizeof(WCHAR);
-    BOOL bResult = FALSE;
-    int iMode = TfyActivePowerMode();
-
-    pszName[0] = UNICODE_NULL;
-    if (iMode >= 0)
-        return SUCCEEDED(StringCchCopyW(pszName, cchName, g_TfyPowerModes[iMode].pszName));
-    hPowrProf = LoadLibraryW(L"powrprof.dll");
-    if (!hPowrProf)
-        return FALSE;
-    pfnActive = (PFN_GETACTIVESCHEME)GetProcAddress(hPowrProf, "PowerGetActiveScheme");
-    pfnName = (PFN_READFRIENDLYNAME)GetProcAddress(hPowrProf, "PowerReadFriendlyName");
-    if (pfnActive && pfnName && pfnActive(NULL, &pScheme) == ERROR_SUCCESS && pScheme)
-    {
-        bResult = pfnName(NULL, pScheme, NULL, NULL, (PUCHAR)pszName, &cbName) == ERROR_SUCCESS;
-        LocalFree(pScheme);
-    }
-    FreeLibrary(hPowrProf);
-    if (!bResult)
-        pszName[0] = UNICODE_NULL;
-    return bResult;
-}
-
-static VOID
+VOID
 TfyQsOpenSettings(LPCWSTR pszUri)
 {
     ShellExecuteW(NULL, L"open", pszUri, NULL, NULL, SW_SHOWNORMAL);
-}
-
-static VOID TrayMediaCard_Open(HWND hwndOwner, const RECT *prcQuickSettings);
-static VOID TrayMediaCard_Close(VOID);
-
-class CTrayQuickSettingsWnd :
-    public CWindowImpl<CTrayQuickSettingsWnd, CWindow, CTrayFlyoutTraits>,
-    public CTrayFlyoutAnimation
-{
-public:
-    DECLARE_WND_CLASS_EX(L"TrayQuickSettingsFlyout", CS_DROPSHADOW, COLOR_WINDOW)
-
-    SM2_FLYOUT_PALETTE m_Pal;
-    HWND m_hwndOwner;
-    RECT m_rcAnchor;
-    HFONT m_hFont;
-    HFONT m_hFontTitle;
-    HFONT m_hFontSmall;
-    TFYQSTILE m_Tiles[8];
-    UINT m_cTiles;
-    BOOL m_bHasWlan;
-    BOOL m_bWifiOn;
-    TFYDEVICES m_Wired;
-    TFYDEVICES m_Radios;
-    BOOL m_bNetConnected;
-    BOOL m_bAirplane;
-    WCHAR m_szPowerPlan[64];
-    TFYVOLUME m_Fallback;
-    CComPtr<IMMDeviceEnumerator> m_pEnum;
-    CComPtr<IMMDevice> m_pDevice;
-    CComPtr<IAudioEndpointVolume> m_pEndpointVolume;
-    BOOL m_bComVolume;
-    BOOL m_bLoaded;
-    BOOL m_bFrameStarted;
-    int m_nMaster;
-    BOOL m_bMute;
-    BOOL m_bDragSlider;
-    int m_nBrightness;
-    BOOL m_bDragBrightness;
-    RECT m_rcBright, m_rcBrightTitle, m_rcBrightIcon, m_rcBrightSlider;
-    SYSTEM_POWER_STATUS m_sps;
-    BOOL m_bBattery;
-    int m_iHot;
-    int m_iPressed;
-    BOOL m_bTracking;
-    SIZE m_size;
-    RECT m_rcSound, m_rcSoundTitle, m_rcMute, m_rcSlider, m_rcSoundMore, m_rcFooter, m_rcBattery, m_rcSettings;
-    BOOL m_bPane;
-    int m_iPaneSlider;
-    HFONT m_hFontPaneTitle;
-    HFONT m_hFontPane;
-    HFONT m_hFontPaneSmall;
-    WCHAR m_szLang[16];
-    RECT m_rcPaneTitle, m_rcPaneSection, m_rcPaneChange, m_rcPaneBox, m_rcPaneValue, m_rcPaneMute, m_rcPaneSlider;
-    RECT m_rcPaneLinks[TFY_PANE_LINKS];
-    RECT m_rcPaneTiles[TFY_PANE_TILES];
-
-    CTrayQuickSettingsWnd() : m_hwndOwner(NULL), m_hFont(NULL), m_hFontTitle(NULL), m_hFontSmall(NULL),
-                              m_cTiles(0), m_bHasWlan(FALSE), m_bWifiOn(FALSE), m_bNetConnected(FALSE),
-                              m_bAirplane(FALSE), m_bComVolume(FALSE), m_bLoaded(FALSE), m_bFrameStarted(FALSE),
-                              m_nMaster(0), m_bMute(FALSE), m_bDragSlider(FALSE),
-                              m_nBrightness(-1), m_bDragBrightness(FALSE), m_bBattery(FALSE),
-                              m_iHot(TFY_QSHIT_NONE), m_iPressed(TFY_QSHIT_NONE), m_bTracking(FALSE),
-                              m_bPane(FALSE), m_iPaneSlider(-1), m_hFontPaneTitle(NULL), m_hFontPane(NULL),
-                              m_hFontPaneSmall(NULL)
-    {
-        ZeroMemory(&m_Pal, sizeof(m_Pal));
-        m_szLang[0] = UNICODE_NULL;
-        SetRectEmpty(&m_rcPaneTitle);
-        SetRectEmpty(&m_rcPaneSection);
-        SetRectEmpty(&m_rcPaneChange);
-        SetRectEmpty(&m_rcPaneBox);
-        SetRectEmpty(&m_rcPaneValue);
-        SetRectEmpty(&m_rcPaneMute);
-        SetRectEmpty(&m_rcPaneSlider);
-        ZeroMemory(m_rcPaneLinks, sizeof(m_rcPaneLinks));
-        ZeroMemory(m_rcPaneTiles, sizeof(m_rcPaneTiles));
-        ZeroMemory(&m_rcAnchor, sizeof(m_rcAnchor));
-        ZeroMemory(m_Tiles, sizeof(m_Tiles));
-        ZeroMemory(&m_Wired, sizeof(m_Wired));
-        ZeroMemory(&m_Radios, sizeof(m_Radios));
-        ZeroMemory(&m_sps, sizeof(m_sps));
-        ZeroMemory(&m_size, sizeof(m_size));
-        m_szPowerPlan[0] = UNICODE_NULL;
-        m_nMaster = (int)InterlockedCompareExchange(&g_TfyAudioPercent, 0, 0);
-        m_bMute = InterlockedCompareExchange(&g_TfyAudioMute, 0, 0) != 0;
-        ZeroMemory(&m_rcBright, sizeof(m_rcBright));
-        ZeroMemory(&m_rcBrightTitle, sizeof(m_rcBrightTitle));
-        ZeroMemory(&m_rcBrightIcon, sizeof(m_rcBrightIcon));
-        ZeroMemory(&m_rcBrightSlider, sizeof(m_rcBrightSlider));
-        if (!TfyBrightnessQuery(&m_nBrightness))
-            m_nBrightness = -1;
-    }
-
-    int Sc(int v) const { return ShellScaleForDpi(v); }
-
-    VOID WifiStatus(LPWSTR pszStatus, SIZE_T cchStatus)
-    {
-        StringCchCopyW(pszStatus, cchStatus, m_bWifiOn ? L"On" : L"Off");
-        if (!m_bWifiOn)
-            return;
-        AcquireSRWLockShared(&g_NetCacheLock);
-        if (g_NetCache.bValid)
-        {
-            for (DWORD i = 0; i < g_NetCache.nWlan; i++)
-            {
-                if (g_NetCache.Wlan[i].bConnected && g_NetCache.Wlan[i].szName[0])
-                {
-                    StringCchCopyW(pszStatus, cchStatus, g_NetCache.Wlan[i].szName);
-                    break;
-                }
-            }
-        }
-        ReleaseSRWLockShared(&g_NetCacheLock);
-    }
-
-    BOOL NetworkConnected()
-    {
-        BOOL bConnected = m_bNetConnected;
-
-        AcquireSRWLockShared(&g_NetCacheLock);
-        if (g_NetCache.bValid)
-        {
-            for (DWORD i = 0; i < g_NetCache.nAdapters && !bConnected; i++)
-                bConnected = g_NetCache.Adapters[i].bConnected;
-        }
-        ReleaseSRWLockShared(&g_NetCacheLock);
-        return bConnected;
-    }
-
-    TFYQSTILE *AddTile(INT Kind, BOOL bToggle, BOOL bMore, BOOL bOn, LPCWSTR pszStatus)
-    {
-        TFYQSTILE *pTile = &m_Tiles[m_cTiles++];
-
-        pTile->Kind = Kind;
-        pTile->bToggle = bToggle;
-        pTile->bMore = bMore;
-        pTile->bOn = bOn;
-        pTile->bEnabled = TRUE;
-        StringCchCopyW(pTile->szStatus, _countof(pTile->szStatus), pszStatus ? pszStatus : L"");
-        return pTile;
-    }
-
-    VOID BuildTiles()
-    {
-        BOOL bRestore = TRUE, bOn;
-        WCHAR szStatus[64];
-
-        m_cTiles = 0;
-        ZeroMemory(m_Tiles, sizeof(m_Tiles));
-        WifiStatus(szStatus, _countof(szStatus));
-        AddTile(TFY_QSTILE_WIFI, TRUE, TRUE, m_bHasWlan && m_bWifiOn,
-                m_bHasWlan ? szStatus : L"Not available")->bEnabled = m_bHasWlan;
-        bOn = TfyDevicesOn(&m_Radios);
-        AddTile(TFY_QSTILE_BLUETOOTH, TRUE, TRUE, bOn,
-                !m_Radios.cDevices ? L"Not available" : bOn ? L"On" : L"Off")->bEnabled = m_Radios.cDevices != 0;
-        bOn = TfyDevicesOn(&m_Wired);
-        AddTile(TFY_QSTILE_ETHERNET, TRUE, TRUE, bOn,
-                !m_Wired.cDevices ? L"Not available" : !bOn ? L"Off" : NetworkConnected() ? L"Connected" :
-                L"Not connected")->bEnabled = m_Wired.cDevices != 0;
-        m_bAirplane = CTrayNetworkWnd::LoadAirplane(&bRestore);
-        AddTile(TFY_QSTILE_POWER, FALSE, TRUE, FALSE, m_szPowerPlan);
-    }
-
-    VOID QueryDevices()
-    {
-        TfyQueryWiredAdapters(&m_Wired);
-        TfyQueryBluetoothRadios(&m_Radios);
-    }
-
-    VOID Layout()
-    {
-        int pad = Sc(16), gap = Sc(10), tileH = Sc(60), badge = Sc(36);
-        int colW, y, rows;
-
-        if (m_bPane)
-        {
-            LayoutPane();
-            return;
-        }
-        m_size.cx = Sc(360);
-        colW = (m_size.cx - pad * 2 - gap) / 2;
-        y = pad;
-        for (UINT i = 0; i < m_cTiles; i++)
-        {
-            TFYQSTILE *pTile = &m_Tiles[i];
-            int x = pad + (int)(i % 2) * (colW + gap);
-            int top = y + (int)(i / 2) * (tileH + gap);
-
-            SetRect(&pTile->rc, x, top, x + colW, top + tileH);
-            SetRect(&pTile->rcBadge, x + Sc(12), top + (tileH - badge) / 2, x + Sc(12) + badge,
-                    top + (tileH - badge) / 2 + badge);
-            if (pTile->bMore)
-                SetRect(&pTile->rcMore, x + colW - Sc(36), top, x + colW, top + tileH);
-            else
-                SetRectEmpty(&pTile->rcMore);
-        }
-        rows = (int)(m_cTiles + 1) / 2;
-        y += rows * (tileH + gap);
-
-        if (m_nBrightness >= 0)
-        {
-            SetRect(&m_rcBright, pad, y, m_size.cx - pad, y + Sc(88));
-            SetRect(&m_rcBrightTitle, m_rcBright.left + Sc(16), m_rcBright.top + Sc(10), m_rcBright.right - Sc(16),
-                    m_rcBright.top + Sc(34));
-            SetRect(&m_rcBrightIcon, m_rcBright.left + Sc(8), m_rcBright.top + Sc(40), m_rcBright.left + Sc(44),
-                    m_rcBright.top + Sc(76));
-            SetRect(&m_rcBrightSlider, m_rcBrightIcon.right + Sc(10), (m_rcBrightIcon.top + m_rcBrightIcon.bottom) / 2 - Sc(2),
-                    m_rcBright.right - Sc(54), (m_rcBrightIcon.top + m_rcBrightIcon.bottom) / 2 + Sc(2));
-            y = m_rcBright.bottom + gap;
-        }
-
-        SetRect(&m_rcSound, pad, y, m_size.cx - pad, y + Sc(88));
-        SetRect(&m_rcSoundTitle, m_rcSound.left + Sc(16), m_rcSound.top + Sc(10), m_rcSound.right - Sc(16),
-                m_rcSound.top + Sc(34));
-        SetRect(&m_rcMute, m_rcSound.left + Sc(8), m_rcSound.top + Sc(40), m_rcSound.left + Sc(44),
-                m_rcSound.top + Sc(76));
-        SetRect(&m_rcSoundMore, m_rcSound.right - Sc(44), m_rcMute.top, m_rcSound.right - Sc(8), m_rcMute.bottom);
-        SetRect(&m_rcSlider, m_rcMute.right + Sc(10), (m_rcMute.top + m_rcMute.bottom) / 2 - Sc(2),
-                m_rcSoundMore.left - Sc(10), (m_rcMute.top + m_rcMute.bottom) / 2 + Sc(2));
-        y = m_rcSound.bottom + pad;
-
-        SetRect(&m_rcFooter, 0, y, m_size.cx, y + Sc(48));
-        SetRect(&m_rcBattery, Sc(12), y + Sc(8), Sc(100), y + Sc(40));
-        SetRect(&m_rcSettings, m_size.cx - Sc(48), y + Sc(8), m_size.cx - Sc(16), y + Sc(40));
-        y += Sc(48);
-        m_size.cy = y;
-    }
-
-    VOID LoadState()
-    {
-        m_pEndpointVolume.Release();
-        m_pDevice.Release();
-        m_pEnum.Release();
-        m_bComVolume = FALSE;
-        if (SUCCEEDED(CoCreateInstance(CLSID_MMDeviceEnumerator, NULL, CLSCTX_INPROC_SERVER,
-                                       IID_PPV_ARG(IMMDeviceEnumerator, &m_pEnum))) &&
-            SUCCEEDED(m_pEnum->GetDefaultAudioEndpoint(eRender, eMultimedia, &m_pDevice)) &&
-            SUCCEEDED(m_pDevice->Activate(IID_IAudioEndpointVolume, CLSCTX_INPROC_SERVER,
-                                          NULL, (void **)&m_pEndpointVolume)))
-        {
-            float fLevel = 0.0f;
-            BOOL bMute = FALSE;
-            if (SUCCEEDED(m_pEndpointVolume->GetMasterVolumeLevelScalar(&fLevel)))
-            {
-                m_nMaster = (int)(fLevel * 100.0f + 0.5f);
-                m_pEndpointVolume->GetMute(&bMute);
-                m_bMute = bMute;
-                m_bComVolume = TRUE;
-            }
-        }
-        if (!m_bComVolume && m_Fallback.Open())
-        {
-            m_nMaster = m_Fallback.GetVolume();
-            m_bMute = m_Fallback.GetMute();
-        }
-        InterlockedExchange(&g_TfyAudioPercent, m_nMaster);
-        InterlockedExchange(&g_TfyAudioMute, m_bMute);
-
-        TfyQsWlanQuery(&m_bHasWlan, &m_bWifiOn);
-        QueryDevices();
-        {
-            TFYNETCACHE *pCache = (TFYNETCACHE *)HeapAlloc(hProcessHeap, HEAP_ZERO_MEMORY, sizeof(TFYNETCACHE));
-            m_bNetConnected = FALSE;
-            if (pCache)
-            {
-                TfyCollectAdapterRows(pCache);
-                for (DWORD i = 0; i < pCache->nAdapters && !m_bNetConnected; i++)
-                    m_bNetConnected = pCache->Adapters[i].bConnected;
-                HeapFree(hProcessHeap, 0, pCache);
-            }
-        }
-        TfyQsActivePowerPlan(m_szPowerPlan, _countof(m_szPowerPlan));
-        m_bLoaded = TRUE;
-        BuildTiles();
-        Layout();
-        SetWindowPos(NULL, 0, 0, m_size.cx, m_size.cy, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
-        Reposition();
-        InvalidateRect(NULL, FALSE);
-    }
-
-    VOID Reposition()
-    {
-        POINT pt;
-        if (m_bPane)
-            TfyPanePosition(&m_rcAnchor, &m_size, &pt);
-        else
-            TfyW11Position(m_hwndOwner, &m_rcAnchor, m_size, FALSE, &pt);
-        m_ptFinal = pt;
-        if (m_AnimPhase == TFY_NONE)
-            SetWindowPos(NULL, pt.x, pt.y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
-    }
-
-    VOID Toggle(HWND hwndOwner, const RECT *prcAnchor)
-    {
-        POINT pt;
-
-        StartMenu2_GetFlyoutPalette(&m_Pal);
-        m_hwndOwner = hwndOwner;
-        m_rcAnchor = *prcAnchor;
-        if (!m_hFont)
-            m_hFont = TfyCreateFont(12, FW_NORMAL);
-        if (!m_hFontTitle)
-            m_hFontTitle = TfyCreateFont(12, FW_SEMIBOLD);
-        if (!m_hFontSmall)
-            m_hFontSmall = TfyCreateFont(11, FW_NORMAL);
-        if (!m_bFrameStarted)
-            m_bFrameStarted = ShellFrame::Startup();
-        m_bBattery = GetSystemPowerStatus(&m_sps) && m_sps.BatteryFlag != 128 && m_sps.BatteryFlag != 255;
-        m_bPane = !IsThemeActive();
-        m_bSlideFromRight = m_bPane;
-        if (m_bPane)
-        {
-            if (!m_hFontPaneTitle)
-                m_hFontPaneTitle = TfyCreateFont(27, FW_LIGHT);
-            if (!m_hFontPane)
-                m_hFontPane = TfyCreateFont(15, FW_NORMAL);
-            if (!m_hFontPaneSmall)
-                m_hFontPaneSmall = TfyCreateFont(13, FW_NORMAL);
-            PaneLanguage(GetKeyboardLayout(GetWindowThreadProcessId(GetForegroundWindow(), NULL)));
-        }
-        AcquireSRWLockShared(&g_NetCacheLock);
-        if (g_NetCache.bValid)
-        {
-            m_bHasWlan = g_NetCache.nWlanIfaces > 0;
-            m_bWifiOn = g_NetCache.bWifiOn;
-        }
-        ReleaseSRWLockShared(&g_NetCacheLock);
-        QueryDevices();
-        BuildTiles();
-        Layout();
-        if (m_bPane)
-            TfyPanePosition(prcAnchor, &m_size, &pt);
-        else
-            TfyW11Position(hwndOwner, prcAnchor, m_size, FALSE, &pt);
-        BeginFlyoutOpen(m_hWnd, pt.x, pt.y, m_size.cx, m_size.cy, m_Pal.PanelBg);
-        SetPropW(m_hWnd, DWM_PROP_CORNER_RADIUS, (HANDLE)(ULONG_PTR)TfyFlyoutRadius());
-        SetTimer(TFY_TIMER_AUDIOLOAD, TFY_ANIM_OPEN_MS + TFY_ANIM_INTERVAL, NULL);
-        ::InvalidateRect(m_hwndOwner, NULL, FALSE);
-        if (!m_bPane)
-        {
-            RECT rcQuickSettings = { pt.x, pt.y, pt.x + m_size.cx, pt.y + m_size.cy };
-            TrayMediaCard_Open(m_hWnd, &rcQuickSettings);
-        }
-    }
-
-    VOID FadeOut();
-
-    VOID ApplyVolume(int nPercent)
-    {
-        if (nPercent < 0) nPercent = 0;
-        if (nPercent > 100) nPercent = 100;
-        m_nMaster = nPercent;
-        if (m_bComVolume && m_pEndpointVolume)
-        {
-            BOOL bUnmute = (m_bMute && nPercent > 0);
-            if (!TfyRequestMaster(m_pDevice, nPercent, bUnmute ? FALSE : -1))
-            {
-                m_pEndpointVolume->SetMasterVolumeLevelScalar((float)nPercent / 100.0f, NULL);
-                if (bUnmute)
-                    m_pEndpointVolume->SetMute(FALSE, NULL);
-            }
-            if (bUnmute)
-                m_bMute = FALSE;
-        }
-        else if (m_Fallback.bValid)
-        {
-            m_Fallback.SetVolume(nPercent);
-            if (m_bMute && nPercent > 0)
-            {
-                m_bMute = FALSE;
-                m_Fallback.SetMute(FALSE);
-            }
-        }
-        InterlockedExchange(&g_TfyAudioPercent, m_nMaster);
-        InterlockedExchange(&g_TfyAudioMute, m_bMute);
-        InvalidateRect(NULL, FALSE);
-        UpdateWindow();
-    }
-
-    VOID ToggleMute()
-    {
-        m_bMute = !m_bMute;
-        if (m_bComVolume && m_pEndpointVolume)
-        {
-            if (!TfyRequestMaster(m_pDevice, -1, m_bMute))
-                m_pEndpointVolume->SetMute(m_bMute, NULL);
-        }
-        else if (m_Fallback.bValid)
-        {
-            m_Fallback.SetMute(m_bMute);
-        }
-        InterlockedExchange(&g_TfyAudioMute, m_bMute);
-        InvalidateRect(NULL, FALSE);
-    }
-
-    int PercentFromX(int x)
-    {
-        int w = m_rcSlider.right - m_rcSlider.left;
-        return w > 0 ? MulDiv(x - m_rcSlider.left, 100, w) : 0;
-    }
-
-    int BrightnessFromX(int x)
-    {
-        int w = m_rcBrightSlider.right - m_rcBrightSlider.left;
-        return w > 0 ? max(0, min(MulDiv(x - m_rcBrightSlider.left, 100, w), 100)) : 0;
-    }
-
-    VOID ApplyBrightness(int nPercent)
-    {
-        int nActual;
-
-        if (!TfyBrightnessSet(nPercent))
-            return;
-        m_nBrightness = TfyBrightnessQuery(&nActual) ? nActual : nPercent;
-        InterlockedExchange(&g_TfyBrightness, m_nBrightness);
-        InvalidateRect(NULL, FALSE);
-        UpdateWindow();
-    }
-
-    VOID LayoutPane()
-    {
-        POINT pt;
-        int pad = Sc(26), gap = Sc(4), tileH = Sc(78), tileW, y, i;
-
-        m_size.cx = Sc(TFY_PANE_WIDTH);
-        TfyPanePosition(&m_rcAnchor, &m_size, &pt);
-        SetRect(&m_rcPaneTitle, pad, Sc(22), m_size.cx - pad, Sc(22) + Sc(46));
-        SetRect(&m_rcPaneSection, pad, m_rcPaneTitle.bottom + Sc(16), m_size.cx - pad, m_rcPaneTitle.bottom + Sc(40));
-        y = m_rcPaneSection.bottom + Sc(6);
-        for (i = 0; i < TFY_PANE_LINKS; i++)
-        {
-            SetRect(&m_rcPaneLinks[i], 0, y, m_size.cx, y + Sc(38));
-            y += Sc(38);
-        }
-        SetRect(&m_rcPaneChange, 0, m_size.cy - Sc(14) - Sc(44), m_size.cx, m_size.cy - Sc(14));
-        tileW = (m_size.cx - 2 * pad - 2 * gap) / 3;
-        y = m_rcPaneChange.top - Sc(18) - 2 * tileH - gap;
-        for (i = 0; i < TFY_PANE_TILES; i++)
-        {
-            int x = pad + (i % 3) * (tileW + gap);
-            int top = y + (i / 3) * (tileH + gap);
-
-            SetRect(&m_rcPaneTiles[i], x, top, x + tileW, top + tileH);
-        }
-        SetRectEmpty(&m_rcPaneBox);
-        SetRectEmpty(&m_rcPaneValue);
-        SetRectEmpty(&m_rcPaneMute);
-        SetRectEmpty(&m_rcPaneSlider);
-        if (m_iPaneSlider >= 0)
-        {
-            const RECT *prcTile = &m_rcPaneTiles[m_iPaneSlider];
-            int xMid = (prcTile->left + prcTile->right) / 2;
-
-            SetRect(&m_rcPaneBox, prcTile->left, y - gap - Sc(236), prcTile->right, y - gap);
-            SetRect(&m_rcPaneValue, m_rcPaneBox.left, m_rcPaneBox.top + Sc(8), m_rcPaneBox.right, m_rcPaneBox.top + Sc(40));
-            if (m_iPaneSlider == TFY_PANE_VOLUME)
-                SetRect(&m_rcPaneMute, m_rcPaneBox.left, m_rcPaneBox.bottom - Sc(40), m_rcPaneBox.right, m_rcPaneBox.bottom);
-            SetRect(&m_rcPaneSlider, xMid - Sc(2), m_rcPaneValue.bottom + Sc(12), xMid + Sc(2),
-                    (m_iPaneSlider == TFY_PANE_VOLUME ? m_rcPaneMute.top : m_rcPaneBox.bottom - Sc(14)) - Sc(12));
-        }
-    }
-
-    int HitTestPane(POINT pt)
-    {
-        RECT rcHit;
-        int i;
-
-        if (m_iPaneSlider >= 0)
-        {
-            rcHit = m_rcPaneSlider;
-            InflateRect(&rcHit, Sc(18), Sc(8));
-            if (PtInRect(&rcHit, pt))
-                return m_iPaneSlider == TFY_PANE_VOLUME ? TFY_QSHIT_SLIDER : TFY_QSHIT_BRIGHTNESS;
-            if (PtInRect(&m_rcPaneMute, pt))
-                return TFY_QSHIT_PANEMUTE;
-            if (PtInRect(&m_rcPaneBox, pt))
-                return TFY_QSHIT_NONE;
-        }
-        for (i = 0; i < TFY_PANE_TILES; i++)
-        {
-            if (PtInRect(&m_rcPaneTiles[i], pt))
-                return TFY_QSHIT_PANETILE + i;
-        }
-        for (i = 0; i < TFY_PANE_LINKS; i++)
-        {
-            if (PtInRect(&m_rcPaneLinks[i], pt))
-                return TFY_QSHIT_PANELINK + i;
-        }
-        if (PtInRect(&m_rcPaneChange, pt))
-            return TFY_QSHIT_PANECHANGE;
-        return TFY_QSHIT_NONE;
-    }
-
-    int DragPercent(POINT pt, BOOL bBrightness)
-    {
-        int h = m_rcPaneSlider.bottom - m_rcPaneSlider.top;
-
-        if (!m_bPane)
-            return bBrightness ? BrightnessFromX(pt.x) : PercentFromX(pt.x);
-        return h > 0 ? max(0, min(MulDiv(m_rcPaneSlider.bottom - pt.y, 100, h), 100)) : 0;
-    }
-
-    VOID PaneLanguage(HKL hkl)
-    {
-        LCID lcid = MAKELCID(LOWORD((ULONG_PTR)hkl), SORT_DEFAULT);
-
-        if (!GetLocaleInfoW(lcid, LOCALE_SISO639LANGNAME2, m_szLang, _countof(m_szLang)) &&
-            !GetLocaleInfoW(lcid, LOCALE_SABBREVLANGNAME, m_szLang, _countof(m_szLang)))
-        {
-            m_szLang[0] = UNICODE_NULL;
-        }
-        CharUpperW(m_szLang);
-    }
-
-    LPCWSTR PaneTileLabel(int i, LPWSTR pszBuf, SIZE_T cchBuf, LPCWSTR *ppszGlyph, BOOL *pbEnabled)
-    {
-        *pbEnabled = TRUE;
-        switch (i)
-        {
-            case TFY_PANE_NETWORK:
-            {
-                if (m_bAirplane)
-                {
-                    *ppszGlyph = L"airplane_20_regular";
-                    return L"Airplane mode";
-                }
-                if (!m_bLoaded)
-                {
-                    *ppszGlyph = L"wifi_1_20_regular";
-                    return L"";
-                }
-                if (m_bHasWlan)
-                {
-                    *ppszGlyph = m_bWifiOn ? L"wifi_1_20_regular" : L"wifi_off_20_regular";
-                    if (!m_bWifiOn)
-                        return L"Unavailable";
-                    WifiStatus(pszBuf, cchBuf);
-                    return wcscmp(pszBuf, L"On") ? pszBuf : L"Available";
-                }
-                *ppszGlyph = L"plug_connected_20_regular";
-                return NetworkConnected() ? L"Connected" : L"Unavailable";
-            }
-            case TFY_PANE_VOLUME:
-                if (m_bMute)
-                    *ppszGlyph = L"speaker_mute_20_regular";
-                else if (m_nMaster == 0)
-                    *ppszGlyph = L"speaker_0_20_regular";
-                else if (m_nMaster < 50)
-                    *ppszGlyph = L"speaker_1_20_regular";
-                else
-                    *ppszGlyph = L"speaker_2_20_regular";
-                if (m_bMute)
-                    return L"Mute";
-                StringCchPrintfW(pszBuf, cchBuf, L"%d", m_nMaster);
-                return pszBuf;
-            case TFY_PANE_BRIGHTNESS:
-                *ppszGlyph = L"brightness_high_20_regular";
-                *pbEnabled = m_nBrightness >= 0;
-                return L"Brightness";
-            case TFY_PANE_NOTIFICATIONS:
-                *ppszGlyph = L"alert_20_regular";
-                return TrayNotifications_IsHidden() ? L"Hidden" : L"Notifications";
-            case TFY_PANE_POWER:
-                *ppszGlyph = L"power_20_regular";
-                return L"Power";
-            default:
-                *ppszGlyph = L"keyboard_20_regular";
-                return m_szLang[0] ? m_szLang : L"Keyboard";
-        }
-    }
-
-    VOID PaneHover(ShellFrame::Canvas &canvas, const RECT *prc, int iHit)
-    {
-        if (m_iHot == iHit)
-            canvas.Fill(*prc, TfyMix(m_Pal.PanelBg, m_Pal.PanelText, m_iPressed == iHit ? 44 : 24));
-    }
-
-    VOID PaintPane(ShellFrame::Canvas &canvas, const RECT &rc)
-    {
-        static const LPCWSTR s_Links[TFY_PANE_LINKS] = { L"Control Panel", L"Personalization", L"PC info", L"Help" };
-        COLORREF crActive = TfyMix(m_Pal.PanelBg, m_Pal.PanelText, 36);
-        RECT rcText;
-        int i;
-
-        canvas.Fill(rc, m_Pal.PanelBg);
-        canvas.Text(L"Settings", m_rcPaneTitle, m_hFontPaneTitle, m_Pal.PanelText, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
-        canvas.Text(L"Desktop", m_rcPaneSection, m_hFontTitle, m_Pal.DimText, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
-        for (i = 0; i < TFY_PANE_LINKS; i++)
-        {
-            PaneHover(canvas, &m_rcPaneLinks[i], TFY_QSHIT_PANELINK + i);
-            rcText = m_rcPaneLinks[i];
-            rcText.left = m_rcPaneTitle.left;
-            rcText.right = m_rcPaneTitle.right;
-            canvas.Text(s_Links[i], rcText, m_hFontPane, m_Pal.PanelText, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
-        }
-
-        if (m_iPaneSlider >= 0)
-        {
-            BOOL bVolume = (m_iPaneSlider == TFY_PANE_VOLUME);
-            int nPercent = bVolume ? m_nMaster : m_nBrightness;
-            int yFill = m_rcPaneSlider.bottom - MulDiv(nPercent, m_rcPaneSlider.bottom - m_rcPaneSlider.top, 100);
-            int xMid = (m_rcPaneSlider.left + m_rcPaneSlider.right) / 2;
-            RECT rcFill = m_rcPaneSlider, rcThumb, rcIcon;
-            WCHAR szValue[8];
-
-            canvas.Fill(m_rcPaneBox, crActive);
-            StringCchPrintfW(szValue, _countof(szValue), L"%d", nPercent);
-            canvas.Text(szValue, m_rcPaneValue, m_hFontPane, m_Pal.PanelText, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
-            canvas.Fill(m_rcPaneSlider, TfyMix(crActive, m_Pal.PanelText, 90));
-            rcFill.top = yFill;
-            canvas.Fill(rcFill, m_Pal.AccentBg);
-            SetRect(&rcThumb, xMid - Sc(12), yFill - Sc(4), xMid + Sc(12), yFill + Sc(4));
-            canvas.Fill(rcThumb, m_Pal.PanelText);
-            if (bVolume)
-            {
-                PaneHover(canvas, &m_rcPaneMute, TFY_QSHIT_PANEMUTE);
-                SetRect(&rcIcon, xMid - Sc(10), (m_rcPaneMute.top + m_rcPaneMute.bottom) / 2 - Sc(10),
-                        xMid + Sc(10), (m_rcPaneMute.top + m_rcPaneMute.bottom) / 2 + Sc(10));
-                canvas.Icon(m_bMute ? L"speaker_mute_20_regular" : L"speaker_2_20_regular", rcIcon, m_Pal.PanelText);
-            }
-        }
-
-        for (i = 0; i < TFY_PANE_TILES; i++)
-        {
-            const RECT *prc = &m_rcPaneTiles[i];
-            WCHAR szBuf[64];
-            LPCWSTR pszGlyph, pszLabel;
-            BOOL bEnabled;
-            RECT rcIcon, rcLabel;
-            COLORREF crText;
-
-            pszLabel = PaneTileLabel(i, szBuf, _countof(szBuf), &pszGlyph, &bEnabled);
-            if (m_iPaneSlider == i)
-                canvas.Fill(*prc, crActive);
-            else if (bEnabled)
-                PaneHover(canvas, prc, TFY_QSHIT_PANETILE + i);
-            crText = bEnabled ? m_Pal.PanelText : m_Pal.DimText;
-            SetRect(&rcIcon, (prc->left + prc->right) / 2 - Sc(14), prc->top + Sc(12),
-                    (prc->left + prc->right) / 2 + Sc(14), prc->top + Sc(40));
-            canvas.Icon(pszGlyph, rcIcon, crText);
-            SetRect(&rcLabel, prc->left + Sc(4), prc->bottom - Sc(32), prc->right - Sc(4), prc->bottom - Sc(8));
-            canvas.Text(pszLabel, rcLabel, m_hFontPaneSmall, crText,
-                        DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
-        }
-
-        PaneHover(canvas, &m_rcPaneChange, TFY_QSHIT_PANECHANGE);
-        rcText = m_rcPaneChange;
-        rcText.left = m_rcPaneTitle.left;
-        rcText.right = m_rcPaneTitle.right;
-        canvas.Text(L"Change PC settings", rcText, m_hFontPane, m_Pal.PanelText, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
-        canvas.Line(0, 0, 0, rc.bottom, m_Pal.Border);
-    }
-
-    UINT PaneTrackMenu(HMENU hMenu, int iTile)
-    {
-        POINT pt = { m_rcPaneTiles[iTile].right, m_rcPaneTiles[iTile].top };
-
-        ClientToScreen(&pt);
-        return (UINT)TrackPopupMenuEx(hMenu, TPM_RIGHTALIGN | TPM_BOTTOMALIGN | TPM_RETURNCMD | TPM_NONOTIFY,
-                                      pt.x, pt.y, m_hWnd, NULL);
-    }
-
-    VOID PaneNotificationsMenu()
-    {
-        HMENU hMenu = CreatePopupMenu();
-        UINT uCmd;
-
-        if (!hMenu)
-            return;
-        if (TrayNotifications_IsHidden())
-        {
-            AppendMenuW(hMenu, MF_STRING, 1, L"Show notifications");
-        }
-        else
-        {
-            AppendMenuW(hMenu, MF_STRING, 60, L"Hide for 1 hour");
-            AppendMenuW(hMenu, MF_STRING, 180, L"Hide for 3 hours");
-            AppendMenuW(hMenu, MF_STRING, 480, L"Hide for 8 hours");
-        }
-        uCmd = PaneTrackMenu(hMenu, TFY_PANE_NOTIFICATIONS);
-        DestroyMenu(hMenu);
-        if (uCmd == 1)
-            g_TfyNotifHideUntil = 0;
-        else if (uCmd)
-            g_TfyNotifHideUntil = GetTickCount64() + (ULONGLONG)uCmd * 60000;
-    }
-
-    VOID PanePowerMenu()
-    {
-        HWND hwndOwner = m_hwndOwner;
-        HMENU hMenu = CreatePopupMenu();
-        UINT uCmd;
-
-        if (!hMenu)
-            return;
-        if (StartMenuPower_IsCommandAllowed(SM2F_SLEEP))
-            AppendMenuW(hMenu, MF_STRING, SM2F_SLEEP, L"Sleep");
-        if (StartMenuPower_IsCommandAllowed(SM2F_HIBERNATE))
-            AppendMenuW(hMenu, MF_STRING, SM2F_HIBERNATE, L"Hibernate");
-        AppendMenuW(hMenu, MF_STRING, SM2F_SHUTDOWN, L"Shut down");
-        AppendMenuW(hMenu, MF_STRING, SM2F_RESTART, L"Restart");
-        uCmd = PaneTrackMenu(hMenu, TFY_PANE_POWER);
-        DestroyMenu(hMenu);
-        if (!uCmd)
-            return;
-        FadeOut();
-        StartMenuPower_DoCommand(hwndOwner, (INT)uCmd);
-    }
-
-    VOID PaneKeyboardMenu()
-    {
-        HKL ahkl[32];
-        HKL hklCur = GetKeyboardLayout(0);
-        int n = GetKeyboardLayoutList(_countof(ahkl), ahkl);
-        HMENU hMenu;
-        UINT uCmd;
-
-        if (n <= 0 || !(hMenu = CreatePopupMenu()))
-            return;
-        for (int i = 0; i < n; i++)
-        {
-            LCID lcid = MAKELCID(LOWORD((ULONG_PTR)ahkl[i]), SORT_DEFAULT);
-            WCHAR szName[128], szItem[160], szAbbrev[16];
-
-            if (!GetLocaleInfoW(lcid, LOCALE_SLANGUAGE, szName, _countof(szName)))
-                szName[0] = UNICODE_NULL;
-            if (!GetLocaleInfoW(lcid, LOCALE_SISO639LANGNAME2, szAbbrev, _countof(szAbbrev)) &&
-                !GetLocaleInfoW(lcid, LOCALE_SABBREVLANGNAME, szAbbrev, _countof(szAbbrev)))
-            {
-                szAbbrev[0] = UNICODE_NULL;
-            }
-            CharUpperW(szAbbrev);
-            StringCchPrintfW(szItem, _countof(szItem), L"%s\t%s", szName, szAbbrev);
-            AppendMenuW(hMenu, MF_STRING | (ahkl[i] == hklCur ? MF_CHECKED : 0), (UINT_PTR)(i + 1), szItem);
-        }
-        uCmd = PaneTrackMenu(hMenu, TFY_PANE_KEYBOARD);
-        DestroyMenu(hMenu);
-        if (!uCmd || uCmd > (UINT)n)
-            return;
-        SystemParametersInfoW(SPI_SETDEFAULTINPUTLANG, 0, &ahkl[uCmd - 1], SPIF_SENDCHANGE);
-        ActivateKeyboardLayout(ahkl[uCmd - 1], 0);
-        ::PostMessageW(HWND_BROADCAST, WM_INPUTLANGCHANGEREQUEST, 0, (LPARAM)ahkl[uCmd - 1]);
-        PaneLanguage(ahkl[uCmd - 1]);
-    }
-
-    VOID OpenPaneLink(int i)
-    {
-        WCHAR szPath[MAX_PATH];
-
-        switch (i)
-        {
-            case 0:
-                ShellExecuteW(NULL, NULL, L"control.exe", NULL, NULL, SW_SHOWNORMAL);
-                break;
-            case 1:
-                if ((INT_PTR)ShellExecuteW(NULL, NULL, L"control.exe", L"disp_b.cpl", NULL, SW_SHOWNORMAL) <= 32)
-                    ShellExecuteW(NULL, NULL, L"control.exe", L"desk.cpl", NULL, SW_SHOWNORMAL);
-                break;
-            case 2:
-                ShellExecuteW(NULL, NULL, L"control.exe", L"/name Microsoft.System", NULL, SW_SHOWNORMAL);
-                break;
-            default:
-                if (ExpandEnvironmentStringsW(L"%SystemRoot%\\readme.txt", szPath, _countof(szPath)))
-                    ShellExecuteW(NULL, NULL, szPath, NULL, NULL, SW_SHOWNORMAL);
-                break;
-        }
-    }
-
-    VOID ActivatePane(int iHit)
-    {
-        RECT rcAnchor = m_rcAnchor;
-        HWND hwndOwner = m_hwndOwner;
-
-        if (iHit == TFY_QSHIT_PANEMUTE)
-        {
-            ToggleMute();
-            return;
-        }
-        if (iHit == TFY_QSHIT_PANECHANGE)
-        {
-            TfyQsOpenSettings(L"ms-settings:");
-            FadeOut();
-            return;
-        }
-        if (iHit >= TFY_QSHIT_PANELINK && iHit < TFY_QSHIT_PANELINK + TFY_PANE_LINKS)
-        {
-            OpenPaneLink(iHit - TFY_QSHIT_PANELINK);
-            FadeOut();
-            return;
-        }
-        if (iHit < TFY_QSHIT_PANETILE || iHit >= TFY_QSHIT_PANETILE + TFY_PANE_TILES)
-            return;
-        switch (iHit - TFY_QSHIT_PANETILE)
-        {
-            case TFY_PANE_NETWORK:
-                HandOffFlyout(m_hWnd);
-                FadeOut();
-                g_bTfyNetFromSettings = TRUE;
-                TrayNetwork_Toggle(hwndOwner, &rcAnchor);
-                return;
-            case TFY_PANE_VOLUME:
-                m_iPaneSlider = (m_iPaneSlider == TFY_PANE_VOLUME) ? -1 : TFY_PANE_VOLUME;
-                break;
-            case TFY_PANE_BRIGHTNESS:
-                if (m_nBrightness < 0)
-                    return;
-                m_iPaneSlider = (m_iPaneSlider == TFY_PANE_BRIGHTNESS) ? -1 : TFY_PANE_BRIGHTNESS;
-                break;
-            case TFY_PANE_NOTIFICATIONS:
-                PaneNotificationsMenu();
-                break;
-            case TFY_PANE_POWER:
-                PanePowerMenu();
-                return;
-            default:
-                PaneKeyboardMenu();
-                break;
-        }
-        Layout();
-        InvalidateRect(NULL, FALSE);
-    }
-
-    int HitTest(POINT pt)
-    {
-        RECT rcSliderHit = m_rcSlider;
-
-        if (m_bPane)
-            return HitTestPane(pt);
-        for (UINT i = 0; i < m_cTiles; i++)
-        {
-            if (!PtInRect(&m_Tiles[i].rc, pt))
-                continue;
-            if (m_Tiles[i].bMore && (!m_Tiles[i].bToggle || PtInRect(&m_Tiles[i].rcMore, pt)))
-                return TFY_QSHIT_ARROW + (int)i;
-            return (int)i;
-        }
-        InflateRect(&rcSliderHit, Sc(4), Sc(14));
-        if (PtInRect(&rcSliderHit, pt))
-            return TFY_QSHIT_SLIDER;
-        if (m_nBrightness >= 0)
-        {
-            rcSliderHit = m_rcBrightSlider;
-            InflateRect(&rcSliderHit, Sc(4), Sc(14));
-            if (PtInRect(&rcSliderHit, pt))
-                return TFY_QSHIT_BRIGHTNESS;
-        }
-        if (PtInRect(&m_rcMute, pt))
-            return TFY_QSHIT_MUTE;
-        if (PtInRect(&m_rcSoundMore, pt))
-            return TFY_QSHIT_SOUNDMORE;
-        if (m_bBattery && PtInRect(&m_rcBattery, pt))
-            return TFY_QSHIT_BATTERY;
-        if (PtInRect(&m_rcSettings, pt))
-            return TFY_QSHIT_SETTINGS;
-        return TFY_QSHIT_NONE;
-    }
-
-    LPCWSTR TileGlyph(const TFYQSTILE *pTile)
-    {
-        switch (pTile->Kind)
-        {
-            case TFY_QSTILE_WIFI: return pTile->bOn ? L"wifi_1_20_regular" : L"wifi_off_20_regular";
-            case TFY_QSTILE_ETHERNET: return L"plug_connected_20_regular";
-            case TFY_QSTILE_BLUETOOTH: return L"bluetooth_20_regular";
-            default: return L"battery_saver_20_regular";
-        }
-    }
-
-    LPCWSTR TileLabel(const TFYQSTILE *pTile)
-    {
-        switch (pTile->Kind)
-        {
-            case TFY_QSTILE_WIFI: return L"Wi-Fi";
-            case TFY_QSTILE_ETHERNET: return L"Ethernet";
-            case TFY_QSTILE_BLUETOOTH: return L"Bluetooth";
-            default: return L"Power mode";
-        }
-    }
-
-    COLORREF CardFill(BOOL bHot, BOOL bPressed)
-    {
-        return TfyMix(m_Pal.PanelBg, m_Pal.PanelText, bPressed ? 16 : (bHot ? 34 : 24));
-    }
-
-    VOID DrawHoverPill(ShellFrame::Canvas &canvas, const RECT *prc, int iHit)
-    {
-        if (m_iHot == iHit)
-            canvas.FillRound(*prc, (float)Sc(6), TfyMix(m_Pal.PanelBg, m_Pal.PanelText, m_iPressed == iHit ? 22 : 36));
-    }
-
-    VOID CenterGlyph(ShellFrame::Canvas &canvas, const RECT *prc, int size, LPCWSTR pszGlyph, COLORREF crGlyph)
-    {
-        RECT rc;
-
-        rc.left = (prc->left + prc->right - size) / 2;
-        rc.top = (prc->top + prc->bottom - size) / 2;
-        rc.right = rc.left + size;
-        rc.bottom = rc.top + size;
-        canvas.Icon(pszGlyph, rc, crGlyph);
-    }
-
-    VOID DrawTile(ShellFrame::Canvas &canvas, UINT i)
-    {
-        TFYQSTILE *pTile = &m_Tiles[i];
-        BOOL bMoreHot = m_iHot == TFY_QSHIT_ARROW + (int)i;
-        BOOL bToggleHot = m_iHot == (int)i && pTile->bEnabled;
-        BOOL bSplit = pTile->bToggle && pTile->bMore;
-        BOOL bActive = pTile->bOn && pTile->bEnabled;
-        COLORREF crBadge, crGlyph, crTitle;
-        RECT rcTitle, rcStatus, rcHot;
-
-        canvas.FillRound(pTile->rc, (float)Sc(18), CardFill(FALSE, FALSE));
-        if (bMoreHot || bToggleHot)
-        {
-            rcHot = pTile->rc;
-            if (bSplit && bMoreHot)
-                rcHot.left = pTile->rcMore.left;
-            else if (bSplit)
-                rcHot.right = pTile->rcMore.left;
-            canvas.Graphics().SetClip(Gdiplus::Rect(rcHot.left, rcHot.top, rcHot.right - rcHot.left,
-                                                    rcHot.bottom - rcHot.top));
-            canvas.FillRound(pTile->rc, (float)Sc(18), CardFill(TRUE, m_iPressed == m_iHot));
-            canvas.Graphics().ResetClip();
-        }
-        if (bSplit)
-        {
-            canvas.Line(pTile->rcMore.left, pTile->rc.top + Sc(14), pTile->rcMore.left, pTile->rc.bottom - Sc(14),
-                        TfyMix(m_Pal.PanelBg, m_Pal.PanelText, 60));
-        }
-        if (pTile->bMore)
-            CenterGlyph(canvas, &pTile->rcMore, Sc(12), L"chevron_right_12_regular", m_Pal.PanelText);
-        if (bActive)
-        {
-            crBadge = bToggleHot ? TfyMix(m_Pal.AccentBg, RGB(255, 255, 255), 28) : m_Pal.AccentBg;
-            crGlyph = m_Pal.AccentText;
-        }
-        else
-        {
-            crBadge = TfyMix(m_Pal.PanelBg, m_Pal.PanelText, bToggleHot ? 70 : 52);
-            crGlyph = pTile->bEnabled ? m_Pal.PanelText : m_Pal.DimText;
-        }
-        canvas.FillRound(pTile->rcBadge, (float)Sc(6), crBadge);
-        CenterGlyph(canvas, &pTile->rcBadge, Sc(20), TileGlyph(pTile), crGlyph);
-
-        crTitle = pTile->bEnabled ? m_Pal.PanelText : m_Pal.DimText;
-        SetRect(&rcTitle, pTile->rcBadge.right + Sc(10), pTile->rc.top + Sc(11),
-                pTile->bMore ? pTile->rcMore.left - Sc(8) : pTile->rc.right - Sc(14), pTile->rc.top + Sc(30));
-        SetRect(&rcStatus, rcTitle.left, rcTitle.bottom, rcTitle.right, pTile->rc.bottom - Sc(10));
-        if (!pTile->szStatus[0])
-            OffsetRect(&rcTitle, 0, Sc(9));
-        canvas.Text(TileLabel(pTile), rcTitle, m_hFontTitle, crTitle,
-                    DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
-        if (pTile->szStatus[0])
-            canvas.Text(pTile->szStatus, rcStatus, m_hFontSmall, m_Pal.DimText,
-                        DT_LEFT | DT_TOP | DT_SINGLELINE | DT_END_ELLIPSIS);
-    }
-
-    VOID DrawSlider(ShellFrame::Canvas &canvas)
-    {
-        DrawSliderAt(canvas, m_rcSlider, m_nMaster, m_iHot == TFY_QSHIT_SLIDER || m_bDragSlider);
-    }
-
-    VOID DrawSliderAt(ShellFrame::Canvas &canvas, const RECT &rcSlider, int nPercent, BOOL bHot)
-    {
-        int xFill = rcSlider.left + MulDiv(nPercent, rcSlider.right - rcSlider.left, 100);
-        int cyMid = (rcSlider.top + rcSlider.bottom) / 2;
-        RECT rcFill = rcSlider, rcThumb, rcDot;
-        int rOuter = Sc(10), rInner = bHot ? Sc(7) : Sc(6);
-
-        canvas.FillRound(rcSlider, (float)Sc(2), TfyMix(m_Pal.PanelBg, m_Pal.PanelText, 90));
-        rcFill.right = max(xFill, rcFill.left + Sc(4));
-        canvas.FillRound(rcFill, (float)Sc(2), m_Pal.AccentBg);
-        SetRect(&rcThumb, xFill - rOuter, cyMid - rOuter, xFill + rOuter, cyMid + rOuter);
-        canvas.FillEllipse(rcThumb, TfyMix(m_Pal.PanelBg, m_Pal.PanelText, 60));
-        SetRect(&rcDot, xFill - rInner, cyMid - rInner, xFill + rInner, cyMid + rInner);
-        canvas.FillEllipse(rcDot, m_Pal.AccentBg);
-    }
-
-    VOID DrawBrightness(ShellFrame::Canvas &canvas)
-    {
-        WCHAR szValue[8];
-        RECT rcValue;
-
-        if (m_nBrightness < 0)
-            return;
-        canvas.FillRound(m_rcBright, (float)Sc(18), CardFill(FALSE, FALSE));
-        canvas.Text(L"Brightness", m_rcBrightTitle, m_hFontTitle, m_Pal.PanelText, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
-        CenterGlyph(canvas, &m_rcBrightIcon, Sc(20), L"brightness_high_20_regular", m_Pal.PanelText);
-        DrawSliderAt(canvas, m_rcBrightSlider, m_nBrightness, m_iHot == TFY_QSHIT_BRIGHTNESS || m_bDragBrightness);
-        SetRect(&rcValue, m_rcBrightSlider.right + Sc(8), m_rcBrightIcon.top, m_rcBright.right - Sc(8), m_rcBrightIcon.bottom);
-        StringCchPrintfW(szValue, _countof(szValue), L"%d", m_nBrightness);
-        canvas.Text(szValue, rcValue, m_hFont, m_Pal.PanelText, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
-    }
-
-    VOID DrawSound(ShellFrame::Canvas &canvas)
-    {
-        LPCWSTR pszSpeaker;
-
-        canvas.FillRound(m_rcSound, (float)Sc(18), CardFill(FALSE, FALSE));
-        canvas.Text(L"Sound", m_rcSoundTitle, m_hFontTitle, m_Pal.PanelText, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
-        if (m_bMute)
-            pszSpeaker = L"speaker_mute_20_regular";
-        else if (m_nMaster == 0)
-            pszSpeaker = L"speaker_0_20_regular";
-        else if (m_nMaster < 50)
-            pszSpeaker = L"speaker_1_20_regular";
-        else
-            pszSpeaker = L"speaker_2_20_regular";
-        DrawHoverPill(canvas, &m_rcMute, TFY_QSHIT_MUTE);
-        CenterGlyph(canvas, &m_rcMute, Sc(20), pszSpeaker, m_Pal.PanelText);
-        DrawSlider(canvas);
-        DrawHoverPill(canvas, &m_rcSoundMore, TFY_QSHIT_SOUNDMORE);
-        CenterGlyph(canvas, &m_rcSoundMore, Sc(12), L"chevron_right_12_regular", m_Pal.PanelText);
-    }
-
-    LRESULT OnPaint(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandled)
-    {
-        PAINTSTRUCT ps;
-        HDC hdcWnd = BeginPaint(&ps);
-        RECT rc;
-
-        GetClientRect(&rc);
-        if (m_bPane)
-        {
-            ShellFrame::Canvas canvas(hdcWnd, rc);
-
-            PaintPane(canvas, rc);
-        }
-        else
-        {
-            ShellFrame::Canvas canvas(hdcWnd, rc);
-
-            canvas.Fill(rc, m_Pal.PanelBg);
-            for (UINT i = 0; i < m_cTiles; i++)
-                DrawTile(canvas, i);
-            DrawBrightness(canvas);
-            DrawSound(canvas);
-            canvas.Fill(m_rcFooter, TfyMix(m_Pal.PanelBg, RGB(0, 0, 0), 60));
-            if (m_bBattery)
-            {
-                WCHAR szPercent[16];
-                RECT rcIcon = m_rcBattery, rcText = m_rcBattery;
-                UINT nBattery;
-
-                if (m_sps.ACLineStatus == 1)
-                    nBattery = IDI_FLU_BATTCHG;
-                else if (m_sps.BatteryLifePercent <= 10)
-                    nBattery = IDI_FLU_BATT0;
-                else if (m_sps.BatteryLifePercent <= 35)
-                    nBattery = IDI_FLU_BATT1;
-                else if (m_sps.BatteryLifePercent <= 60)
-                    nBattery = IDI_FLU_BATT2;
-                else if (m_sps.BatteryLifePercent <= 85)
-                    nBattery = IDI_FLU_BATT3;
-                else
-                    nBattery = IDI_FLU_BATT4;
-                DrawHoverPill(canvas, &m_rcBattery, TFY_QSHIT_BATTERY);
-                canvas.Graphics().Flush(Gdiplus::FlushIntentionSync);
-                rcIcon.right = rcIcon.left + Sc(32);
-                TfyDrawFluent(canvas.Dc(), &rcIcon, nBattery);
-                rcText.left = rcIcon.right;
-                StringCchPrintfW(szPercent, _countof(szPercent), L"%u%%",
-                                 (m_sps.BatteryLifePercent <= 100) ? m_sps.BatteryLifePercent : 0);
-                canvas.Text(szPercent, rcText, m_hFont, m_Pal.PanelText, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
-            }
-            DrawHoverPill(canvas, &m_rcSettings, TFY_QSHIT_SETTINGS);
-            CenterGlyph(canvas, &m_rcSettings, Sc(20), L"settings_20_regular", m_Pal.PanelText);
-            canvas.Graphics().Flush(Gdiplus::FlushIntentionSync);
-            TfyDrawFlyoutFrame(canvas.Dc(), &rc, &m_Pal);
-        }
-        EndPaint(&ps);
-        return 0;
-    }
-
-    LRESULT OnEraseBkgnd(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandled)
-    {
-        return 1;
-    }
-
-    LRESULT OnMouseMove(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandled)
-    {
-        POINT pt = { GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
-        int iHit = HitTest(pt);
-
-        if (!m_bTracking)
-        {
-            TRACKMOUSEEVENT tme = { sizeof(tme), TME_LEAVE, m_hWnd, 0 };
-            TrackMouseEvent(&tme);
-            m_bTracking = TRUE;
-        }
-        if (m_bDragSlider)
-        {
-            ApplyVolume(DragPercent(pt, FALSE));
-            return 0;
-        }
-        if (m_bDragBrightness)
-        {
-            ApplyBrightness(DragPercent(pt, TRUE));
-            return 0;
-        }
-        if (iHit != m_iHot)
-        {
-            m_iHot = iHit;
-            InvalidateRect(NULL, FALSE);
-        }
-        return 0;
-    }
-
-    LRESULT OnMouseLeave(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandled)
-    {
-        m_bTracking = FALSE;
-        if (m_iHot != TFY_QSHIT_NONE && !m_bDragSlider && !m_bDragBrightness)
-        {
-            m_iHot = TFY_QSHIT_NONE;
-            InvalidateRect(NULL, FALSE);
-        }
-        return 0;
-    }
-
-    LRESULT OnLButtonDown(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandled)
-    {
-        POINT pt = { GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
-
-        m_iPressed = HitTest(pt);
-        if (m_iPressed == TFY_QSHIT_SLIDER)
-        {
-            m_bDragSlider = TRUE;
-            SetCapture();
-            ApplyVolume(DragPercent(pt, FALSE));
-        }
-        else if (m_iPressed == TFY_QSHIT_BRIGHTNESS)
-        {
-            m_bDragBrightness = TRUE;
-            SetCapture();
-            ApplyBrightness(DragPercent(pt, TRUE));
-        }
-        InvalidateRect(NULL, FALSE);
-        return 0;
-    }
-
-    VOID ActivateTile(UINT i, BOOL bMore)
-    {
-        TFYQSTILE *pTile = &m_Tiles[i];
-        RECT rcAnchor = m_rcAnchor;
-        HWND hwndOwner = m_hwndOwner;
-
-        switch (pTile->Kind)
-        {
-            case TFY_QSTILE_BLUETOOTH:
-                if (bMore)
-                {
-                    HandOffFlyout(m_hWnd);
-                    FadeOut();
-                    TrayBluetooth_Toggle(hwndOwner, &rcAnchor);
-                    return;
-                }
-                if (!pTile->bEnabled || !TfyToggleDevices(m_hWnd, &m_Radios, !pTile->bOn))
-                    return;
-                break;
-            case TFY_QSTILE_POWER:
-                HandOffFlyout(m_hWnd);
-                FadeOut();
-                TrayPower_Toggle(hwndOwner, &rcAnchor);
-                return;
-            case TFY_QSTILE_ETHERNET:
-                if (bMore)
-                {
-                    TfyQsOpenSettings(L"ms-settings:network-ethernet");
-                    FadeOut();
-                    return;
-                }
-                if (!pTile->bEnabled || !TfyToggleDevices(m_hWnd, &m_Wired, !pTile->bOn))
-                    return;
-                break;
-            case TFY_QSTILE_WIFI:
-                if (bMore)
-                {
-                    HandOffFlyout(m_hWnd);
-                    FadeOut();
-                    TfyNetworkToggle(hwndOwner, &rcAnchor, FALSE);
-                    return;
-                }
-                if (!pTile->bEnabled)
-                    return;
-                m_bWifiOn = !m_bWifiOn;
-                TfyQsWlanSetRadio(m_bWifiOn);
-                break;
-        }
-        BuildTiles();
-        Layout();
-        InvalidateRect(NULL, FALSE);
-    }
-
-    LRESULT OnLButtonUp(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandled)
-    {
-        POINT pt = { GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
-        int iPressed = m_iPressed;
-        int iHit = HitTest(pt);
-        RECT rcAnchor = m_rcAnchor;
-        HWND hwndOwner = m_hwndOwner;
-
-        m_iPressed = TFY_QSHIT_NONE;
-        if (m_bDragSlider || m_bDragBrightness)
-        {
-            m_bDragSlider = FALSE;
-            m_bDragBrightness = FALSE;
-            ReleaseCapture();
-            InvalidateRect(NULL, FALSE);
-            return 0;
-        }
-        InvalidateRect(NULL, FALSE);
-        if (iPressed != iHit || iHit == TFY_QSHIT_NONE)
-            return 0;
-
-        if (m_bPane)
-        {
-            ActivatePane(iHit);
-            return 0;
-        }
-        if (iHit >= 0 && iHit < (int)m_cTiles)
-            ActivateTile((UINT)iHit, FALSE);
-        else if (iHit >= TFY_QSHIT_ARROW && iHit < TFY_QSHIT_ARROW + (int)m_cTiles)
-            ActivateTile((UINT)(iHit - TFY_QSHIT_ARROW), TRUE);
-        else if (iHit == TFY_QSHIT_MUTE)
-            ToggleMute();
-        else if (iHit == TFY_QSHIT_SOUNDMORE)
-        {
-            HandOffFlyout(m_hWnd);
-            FadeOut();
-            TrayVolume_Toggle(hwndOwner, &rcAnchor);
-        }
-        else if (iHit == TFY_QSHIT_BATTERY)
-        {
-            HandOffFlyout(m_hWnd);
-            FadeOut();
-            TrayPower_Toggle(hwndOwner, &rcAnchor);
-        }
-        else if (iHit == TFY_QSHIT_SETTINGS)
-        {
-            TfyQsOpenSettings(L"ms-settings:");
-            FadeOut();
-        }
-        return 0;
-    }
-
-    LRESULT OnMouseWheel(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandled)
-    {
-        int nDelta = GET_WHEEL_DELTA_WPARAM(wParam);
-        ApplyVolume(m_nMaster + (nDelta > 0 ? 2 : -2));
-        return 0;
-    }
-
-    LRESULT OnDevicesChanged(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandled)
-    {
-        QueryDevices();
-        BuildTiles();
-        Layout();
-        InvalidateRect(NULL, FALSE);
-        return 0;
-    }
-
-    LRESULT OnSettingChange(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandled)
-    {
-        SetTimer(TFY_TIMER_QSTHEME, 150, NULL);
-        return 0;
-    }
-
-    LRESULT OnTimer(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandled)
-    {
-        if (wParam == TFY_TIMER_QSTHEME)
-        {
-            KillTimer(TFY_TIMER_QSTHEME);
-            StartMenu2_GetFlyoutPalette(&m_Pal);
-            RefreshFlyoutMaterial(m_hWnd, m_Pal.PanelBg);
-            BuildTiles();
-            Layout();
-            InvalidateRect(NULL, FALSE);
-            return 0;
-        }
-        if (wParam == TFY_TIMER_AUDIOLOAD)
-        {
-            if (m_AnimPhase == TFY_OPEN)
-                return 0;
-            KillTimer(TFY_TIMER_AUDIOLOAD);
-            if (!m_bLoaded)
-                LoadState();
-            return 0;
-        }
-        HandleFlyoutAnimation(m_hWnd, wParam);
-        return 0;
-    }
-
-    LRESULT OnActivate(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandled)
-    {
-        if (LOWORD(wParam) == WA_INACTIVE)
-            FadeOut();
-        return 0;
-    }
-
-    LRESULT OnKeyDown(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandled)
-    {
-        if (wParam == VK_ESCAPE)
-            FadeOut();
-        return 0;
-    }
-
-    LRESULT OnDestroy(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandled)
-    {
-        KillTimer(TFY_TIMER_ANIM);
-        KillTimer(TFY_TIMER_AUDIOLOAD);
-        KillTimer(TFY_TIMER_QSTHEME);
-        TrayMediaCard_Close();
-        if (m_hFont)
-        {
-            DeleteObject(m_hFont);
-            m_hFont = NULL;
-        }
-        if (m_hFontTitle)
-        {
-            DeleteObject(m_hFontTitle);
-            m_hFontTitle = NULL;
-        }
-        if (m_hFontSmall)
-        {
-            DeleteObject(m_hFontSmall);
-            m_hFontSmall = NULL;
-        }
-        if (m_hFontPaneTitle)
-        {
-            DeleteObject(m_hFontPaneTitle);
-            m_hFontPaneTitle = NULL;
-        }
-        if (m_hFontPane)
-        {
-            DeleteObject(m_hFontPane);
-            m_hFontPane = NULL;
-        }
-        if (m_hFontPaneSmall)
-        {
-            DeleteObject(m_hFontPaneSmall);
-            m_hFontPaneSmall = NULL;
-        }
-        if (m_bFrameStarted)
-        {
-            ShellFrame::Shutdown();
-            m_bFrameStarted = FALSE;
-        }
-        m_Fallback.Close();
-        if (::IsWindow(m_hwndOwner))
-            ::InvalidateRect(m_hwndOwner, NULL, FALSE);
-        return 0;
-    }
-
-    LRESULT OnVolumeChanged(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandled)
-    {
-        if (!m_bDragSlider)
-        {
-            m_nMaster = (int)InterlockedCompareExchange(&g_TfyAudioPercent, 0, 0);
-            m_bMute = InterlockedCompareExchange(&g_TfyAudioMute, 0, 0) != 0;
-            InvalidateRect(NULL, FALSE);
-        }
-        return 0;
-    }
-
-    virtual void OnFinalMessage(HWND hWnd) override;
-
-    LRESULT OnBrightnessChanged(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandled)
-    {
-        if (!m_bDragBrightness && m_nBrightness >= 0)
-        {
-            m_nBrightness = (int)InterlockedCompareExchange(&g_TfyBrightness, 0, 0);
-            InvalidateRect(NULL, FALSE);
-        }
-        return 0;
-    }
-
-    BEGIN_MSG_MAP(CTrayQuickSettingsWnd)
-        MESSAGE_HANDLER(TFY_WM_VOLUMECHANGED, OnVolumeChanged)
-        MESSAGE_HANDLER(TFY_WM_BRIGHTNESSCHANGED, OnBrightnessChanged)
-        MESSAGE_HANDLER(TFY_WM_DEVICESCHANGED, OnDevicesChanged)
-        MESSAGE_HANDLER(WM_PAINT, OnPaint)
-        MESSAGE_HANDLER(WM_ERASEBKGND, OnEraseBkgnd)
-        MESSAGE_HANDLER(WM_TIMER, OnTimer)
-        MESSAGE_HANDLER(WM_SETTINGCHANGE, OnSettingChange)
-        MESSAGE_HANDLER(WM_MOUSEMOVE, OnMouseMove)
-        MESSAGE_HANDLER(WM_MOUSELEAVE, OnMouseLeave)
-        MESSAGE_HANDLER(WM_LBUTTONDOWN, OnLButtonDown)
-        MESSAGE_HANDLER(WM_LBUTTONUP, OnLButtonUp)
-        MESSAGE_HANDLER(WM_MOUSEWHEEL, OnMouseWheel)
-        MESSAGE_HANDLER(WM_ACTIVATE, OnActivate)
-        MESSAGE_HANDLER(WM_KEYDOWN, OnKeyDown)
-        MESSAGE_HANDLER(WM_DESTROY, OnDestroy)
-    END_MSG_MAP()
-};
-
-static CTrayQuickSettingsWnd *g_pTrayQuickSettings = NULL;
-static ULONGLONG g_QuickSettingsDismissTick = 0;
-
-void CTrayQuickSettingsWnd::OnFinalMessage(HWND hWnd)
-{
-    if (g_pTrayQuickSettings == this)
-        g_pTrayQuickSettings = NULL;
-    delete this;
-}
-
-VOID CTrayQuickSettingsWnd::FadeOut()
-{
-    if (!BeginFlyoutClose(m_hWnd))
-        return;
-    TrayMediaCard_Close();
-    g_QuickSettingsDismissTick = m_AnimT0;
-    if (::IsWindow(m_hwndOwner))
-        ::InvalidateRect(m_hwndOwner, NULL, FALSE);
-}
-
-BOOL TrayQuickSettings_IsOpen(VOID)
-{
-    return g_pTrayQuickSettings && g_pTrayQuickSettings->IsWindow() &&
-           g_pTrayQuickSettings->IsWindowVisible() && g_pTrayQuickSettings->m_AnimPhase != TFY_CLOSE;
-}
-
-VOID TrayQuickSettings_Toggle(IN HWND hwndOwner, IN const RECT *prcAnchor)
-{
-    if (GetTickCount64() - g_QuickSettingsDismissTick < TFY_REOPEN_GUARD_MS)
-        return;
-
-    if (g_pTrayQuickSettings && g_pTrayQuickSettings->IsWindow())
-    {
-        if (g_pTrayQuickSettings->IsWindowVisible() && g_pTrayQuickSettings->m_AnimPhase != TFY_CLOSE)
-        {
-            g_pTrayQuickSettings->FadeOut();
-            return;
-        }
-        ::DestroyWindow(g_pTrayQuickSettings->m_hWnd);
-        g_pTrayQuickSettings = NULL;
-    }
-
-    CTrayQuickSettingsWnd *pQuickSettings = new CTrayQuickSettingsWnd();
-    if (!pQuickSettings)
-        return;
-    if (!pQuickSettings->Create(hwndOwner, CWindow::rcDefault, NULL))
-    {
-        delete pQuickSettings;
-        return;
-    }
-    g_pTrayQuickSettings = pQuickSettings;
-    pQuickSettings->Toggle(hwndOwner, prcAnchor);
 }
 
 #define TFY_TIMER_BTREFRESH 0x56
@@ -13264,14 +11613,14 @@ void CTrayMediaCardWnd::OnFinalMessage(HWND hWnd)
     delete this;
 }
 
-static VOID
+VOID
 TrayMediaCard_Close(VOID)
 {
     if (g_pTrayMediaCard && g_pTrayMediaCard->IsWindow())
         g_pTrayMediaCard->BeginFlyoutClose(g_pTrayMediaCard->m_hWnd);
 }
 
-static VOID
+VOID
 TrayMediaCard_Open(HWND hwndOwner, const RECT *prcQuickSettings)
 {
     CTrayMediaCardWnd *pCard;
@@ -13735,9 +12084,7 @@ TrayNotifCenter_Refresh(VOID)
 
 VOID TrayFlyoutsAux_Destroy(VOID)
 {
-    if (g_pTrayQuickSettings && g_pTrayQuickSettings->IsWindow())
-        ::DestroyWindow(g_pTrayQuickSettings->m_hWnd);
-    g_pTrayQuickSettings = NULL;
+    TrayQuickSettings_Destroy();
     if (g_pTrayOverflow && g_pTrayOverflow->IsWindow())
         ::DestroyWindow(g_pTrayOverflow->m_hWnd);
     g_pTrayOverflow = NULL;

@@ -2189,6 +2189,27 @@ InstallSelectedDriver(
     return TRUE;
 }
 
+/* A silent install that fails must leave a trace: report it in the event log */
+static VOID
+NewDevReportInstallFailure(
+    IN LPCWSTR InstanceId,
+    IN DWORD Error)
+{
+    WCHAR ErrorText[16];
+    LPCWSTR Strings[2];
+    HANDLE hLog;
+
+    hLog = RegisterEventSourceW(NULL, L"PlugPlayManager");
+    if (!hLog)
+        return;
+    _swprintf(ErrorText, L"0x%08lx", Error);
+    Strings[0] = InstanceId;
+    Strings[1] = ErrorText;
+    if (!ReportEventW(hLog, EVENTLOG_ERROR_TYPE, 0, NEWDEV_EVENT_INSTALL_FAILED, NULL, 2, 0, Strings, NULL))
+        TRACE("ReportEventW() failed with error %lu\n", GetLastError());
+    DeregisterEventSource(hLog);
+}
+
 static BOOL
 DevInstallInternal(
     IN HWND hWndParent,
@@ -2452,6 +2473,9 @@ cleanup:
 
     if (DriverCacheEntry)
         NewDevDriverCacheRelease(DriverCacheEntry);
+
+    if (!retval && Show == SW_HIDE)
+        NewDevReportInstallFailure(InstanceId, LastError);
 
     SetLastError(LastError);
     return retval;

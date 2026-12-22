@@ -2737,7 +2737,7 @@ struct chunk_stream
 {
     ISequentialStream ISequentialStream_iface;
     const BYTE *data;
-    ULONG size, pos, chunk;
+    ULONG size, pos, chunk, pending_every, reads;
 };
 
 static inline struct chunk_stream *impl_from_chunk_stream(ISequentialStream *iface)
@@ -2769,8 +2769,14 @@ static ULONG WINAPI chunkstream_Release(ISequentialStream *iface)
 static HRESULT WINAPI chunkstream_Read(ISequentialStream *iface, void *pv, ULONG cb, ULONG *pread)
 {
     struct chunk_stream *stream = impl_from_chunk_stream(iface);
-    ULONG len = min(cb, min(stream->chunk, stream->size - stream->pos));
+    ULONG len;
 
+    if (stream->pending_every && !(++stream->reads % stream->pending_every))
+    {
+        if (pread) *pread = 0;
+        return E_PENDING;
+    }
+    len = min(cb, min(stream->chunk, stream->size - stream->pos));
     memcpy(pv, stream->data + stream->pos, len);
     stream->pos += len;
     if (pread) *pread = len;
@@ -2795,7 +2801,8 @@ static const ISequentialStreamVtbl chunkstreamvtbl =
 static void test_large_utf16_document_chunks(void)
 {
     static const ULONG chunks[] = { 1, 3, 7, 1001, 4093, 4096, 65536 };
-    unsigned int count = 400, i, c, items, values, comments, pis;
+    static const ULONG pending[] = { 0, 3 };
+    unsigned int count = 400, i, c, p, items, values, comments, pis, rounds;
     struct chunk_stream stream;
     const WCHAR *value;
     IXmlReader *reader;
@@ -2815,6 +2822,7 @@ static void test_large_utf16_document_chunks(void)
     len += swprintf(text + len, size - len, L"</Category>\r\n</MsInfo>\r\n");
     ok(len > 0x8000, "Unexpected document length %Iu.\n", len);
 
+    for (p = 0; p < ARRAY_SIZE(pending); p++)
     for (c = 0; c < ARRAY_SIZE(chunks); c++)
     {
         stream.ISequentialStream_iface.lpVtbl = &chunkstreamvtbl;
@@ -2822,20 +2830,28 @@ static void test_large_utf16_document_chunks(void)
         stream.size = len * sizeof(WCHAR);
         stream.pos = 0;
         stream.chunk = chunks[c];
+        stream.pending_every = pending[p];
+        stream.reads = 0;
 
         hr = CreateXmlReader(&IID_IXmlReader, (void **)&reader, NULL);
         ok(hr == S_OK, "Unexpected hr %#lx.\n", hr);
         hr = IXmlReader_SetInput(reader, (IUnknown *)&stream.ISequentialStream_iface);
         ok(hr == S_OK, "Unexpected hr %#lx.\n", hr);
 
-        items = values = comments = pis = 0;
-        while ((hr = IXmlReader_Read(reader, &type)) == S_OK)
+        items = values = comments = pis = rounds = 0;
+        for (;;)
         {
             WCHAR expected[32];
 
+            hr = IXmlReader_Read(reader, &type);
+            if (hr == E_PENDING && ++rounds < 1000000)
+                continue;
+            if (hr != S_OK)
+                break;
             if (type != XmlNodeType_CDATA && type != XmlNodeType_Comment && type != XmlNodeType_ProcessingInstruction)
                 continue;
-            hr = IXmlReader_GetValue(reader, &value, NULL);
+            while ((hr = IXmlReader_GetValue(reader, &value, NULL)) == E_PENDING && ++rounds < 1000000)
+                ;
             if (hr != S_OK)
                 break;
             if (type == XmlNodeType_Comment)
@@ -2863,11 +2879,12 @@ static void test_large_utf16_document_chunks(void)
                     values++;
             }
         }
-        ok(hr == S_FALSE, "chunk %lu: unexpected hr %#lx after %u items.\n", chunks[c], hr, items);
-        ok(items == count && values == count, "chunk %lu: %u items and %u values in order, expected %u.\n",
-           chunks[c], items, values, count);
-        ok(comments == count && pis == count, "chunk %lu: %u comments and %u PIs in order, expected %u.\n",
-           chunks[c], comments, pis, count);
+        ok(hr == S_FALSE, "chunk %lu, pending %lu: unexpected hr %#lx after %u items.\n",
+           chunks[c], pending[p], hr, items);
+        ok(items == count && values == count, "chunk %lu, pending %lu: %u items and %u values in order, expected %u.\n",
+           chunks[c], pending[p], items, values, count);
+        ok(comments == count && pis == count, "chunk %lu, pending %lu: %u comments and %u PIs in order, expected %u.\n",
+           chunks[c], pending[p], comments, pis, count);
         IXmlReader_Release(reader);
     }
     free(text);

@@ -2084,6 +2084,17 @@ private:
         _In_ ULONGLONG AllocationUnit);
 
     NTSTATUS
+    FoldKeylessIndexNode(
+        _In_ PFileRecord DirectoryFile,
+        _In_ PCWSTR IndexName,
+        _In_ ULONG RecordSize,
+        _In_ ULONGLONG AllocationUnit,
+        _In_ BOOLEAN ViewIndex,
+        _In_reads_(Last + 1) const ULONGLONG* Path,
+        _In_ ULONG Level,
+        _In_ ULONG Last);
+
+    NTSTATUS
     ReleaseEmptyIndexNode(
         _In_ PFileRecord DirectoryFile,
         _In_ PCWSTR IndexName,

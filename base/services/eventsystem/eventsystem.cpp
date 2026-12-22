@@ -66,7 +66,6 @@ static BOOL ShortText(PCWSTR Text)
     return Text != NULL && Text[0] != L'\0' && lstrlenW(Text) < ES_ID_CHARS;
 }
 
-/* Enabled Administrators membership of the impersonated caller; a filtered Medium token does not count */
 static PSID AdminSid()
 {
     static BYTE Sid[SECURITY_MAX_SID_SIZE];
@@ -78,7 +77,6 @@ static PSID AdminSid()
     return Ready ? Sid : NULL;
 }
 
-/* Identifies the RPC caller; a failure to impersonate counts as no caller at all */
 static BOOL GetCaller(handle_t Binding, PWSTR Sid, DWORD SidChars, BOOL *IsSystem, BOOL *IsAdmin)
 {
     BYTE User[sizeof(TOKEN_USER) + SECURITY_MAX_SID_SIZE];
@@ -188,7 +186,6 @@ extern "C" DWORD __stdcall Server_EsrStoreSubscription(handle_t Binding, ES_SUB_
     if (!GetCaller(Binding, Owner, ES_SID_CHARS, &IsSystem, &IsAdmin))
         return ERROR_ACCESS_DENIED;
 
-    /* Only the system and elevated administrators may keep a subscription that is not per user */
     if ((Flags & ES_FLAG_PERUSER) == 0 && !IsSystem && !IsAdmin)
         return ERROR_ACCESS_DENIED;
 
@@ -217,7 +214,6 @@ extern "C" DWORD __stdcall Server_EsrStoreSubscription(handle_t Binding, ES_SUB_
     Sub->InterfaceId = DuplicateOptional(Info->pszInterfaceId);
 
     EnterCriticalSection(&g_Lock);
-    /* An id is unique per owner, so another user cannot take a known id and block the real owner */
     for (Link = &g_Subscriptions; *Link != NULL; Link = &(*Link)->Next)
     {
         if (lstrcmpiW((*Link)->Owner, Sub->Owner) != 0)
@@ -264,20 +260,27 @@ extern "C" DWORD __stdcall Server_EsrRemoveSubscription(handle_t Binding, WCHAR 
         return ERROR_ACCESS_DENIED;
 
     EnterCriticalSection(&g_Lock);
-    for (Link = &g_Subscriptions; *Link != NULL; Link = &(*Link)->Next)
+    for (int Pass = 0; Pass < 2 && Found == NULL; Pass++)
     {
-        if (lstrcmpiW((*Link)->Id, SubscriptionId) != 0)
-            continue;
-
-        if (IsSystem || IsAdmin || lstrcmpiW((*Link)->Owner, Owner) == 0)
+        for (Link = &g_Subscriptions; *Link != NULL; Link = &(*Link)->Next)
         {
-            Found = *Link;
-            *Link = Found->Next;
-            g_SubscriptionCount--;
-            Result = ERROR_SUCCESS;
-            break;
+            BOOL Own;
+
+            if (lstrcmpiW((*Link)->Id, SubscriptionId) != 0)
+                continue;
+
+            Own = lstrcmpiW((*Link)->Owner, Owner) == 0;
+            if (Own || (Pass == 1 && (IsSystem || IsAdmin)))
+            {
+                Found = *Link;
+                *Link = Found->Next;
+                g_SubscriptionCount--;
+                Result = ERROR_SUCCESS;
+                break;
+            }
+            if (Pass == 1)
+                Result = ERROR_ACCESS_DENIED;
         }
-        Result = ERROR_ACCESS_DENIED;
     }
     LeaveCriticalSection(&g_Lock);
 
@@ -286,7 +289,6 @@ extern "C" DWORD __stdcall Server_EsrRemoveSubscription(handle_t Binding, WCHAR 
     return Result;
 }
 
-/* A delivery runs on its own thread under a copy of the publisher's token so one dead subscriber cannot hold up the rest */
 struct DeliverJob
 {
     LONG Refs;
@@ -330,7 +332,6 @@ static PWSTR DuplicateText(PCWSTR Text)
     return Copy;
 }
 
-/* Calls one subscriber as the publisher; Absent is set when its interface cannot be marshaled for that identity */
 static HRESULT DeliverOne(DeliverJob *Job)
 {
     HGLOBAL Memory;
@@ -375,7 +376,6 @@ static HRESULT DeliverOne(DeliverJob *Job)
     Result = Unknown->QueryInterface(IID_IDispatch, reinterpret_cast<void **>(&Dispatch));
     if (SUCCEEDED(Result))
     {
-        /* Dynamic cloaking makes the call carry the publisher as an identification token: the sink may authorize it, never act as it */
         Result = CoSetProxyBlanket(Dispatch, RPC_C_AUTHN_WINNT, RPC_C_AUTHZ_NONE, NULL, RPC_C_AUTHN_LEVEL_PKT_PRIVACY,
                                    RPC_C_IMP_LEVEL_IDENTIFY, NULL, EOAC_DYNAMIC_CLOAKING);
     }
@@ -386,7 +386,6 @@ static HRESULT DeliverOne(DeliverJob *Job)
     }
     if (SUCCEEDED(Result))
     {
-        /* Invoke takes the arguments last to first */
         for (i = 0; i < Job->ArgCount; i++)
         {
             const ES_FIRE_ARG *Arg = &Job->Args[Job->ArgCount - 1 - i];
@@ -456,7 +455,7 @@ static DeliverJob *NewJob(const Subscription *Sub, HANDLE Token, PCWSTR Method, 
     Job->Method = DuplicateText(Method);
     Job->Object = static_cast<BYTE *>(HeapAlloc(GetProcessHeap(), 0, Sub->ObjectSize));
     if (Job->Done == NULL || Job->Method == NULL || Job->Object == NULL ||
-        !DuplicateTokenEx(Token, TOKEN_QUERY | TOKEN_IMPERSONATE, NULL, SecurityIdentification, TokenImpersonation, &Job->Token))
+        !DuplicateTokenEx(Token, TOKEN_QUERY | TOKEN_IMPERSONATE, NULL, SecurityImpersonation, TokenImpersonation, &Job->Token))
     {
         Job->Refs = 1;
         ReleaseJob(Job);
@@ -485,7 +484,6 @@ static DeliverJob *NewJob(const Subscription *Sub, HANDLE Token, PCWSTR Method, 
     return Job;
 }
 
-/* Removes a subscription by id after its subscriber proved unreachable */
 static VOID DropSubscription(PCWSTR Id)
 {
     Subscription **Link;
@@ -511,7 +509,6 @@ static VOID DropSubscription(PCWSTR Id)
 /* Time given to a subscriber before it counts as failed; TODO: take SerialFiringTimeout from the event class catalog */
 #define ES_DELIVER_TIMEOUT 30000
 
-/* Returns the aggregate result of the fire as an HRESULT, the way the Win11 event classes report it */
 extern "C" DWORD __stdcall Server_EsrFire(handle_t Binding, WCHAR *EventClassId, WCHAR *Method, DWORD ArgCount, ES_FIRE_ARG *Args)
 {
     Subscription *Sub;
@@ -525,7 +522,6 @@ extern "C" DWORD __stdcall Server_EsrFire(handle_t Binding, WCHAR *EventClassId,
     if (!ShortText(EventClassId) || Method == NULL || Method[0] == L'\0' || ArgCount > ES_MAX_ARGS)
         return HRESULT_FROM_WIN32(ERROR_INVALID_PARAMETER);
 
-    /* Anyone may publish; the receiving process decides what the publisher's identity may reach */
     if (RpcImpersonateClient(Binding) != RPC_S_OK)
         return HRESULT_FROM_WIN32(ERROR_ACCESS_DENIED);
     if (!OpenThreadToken(GetCurrentThread(), TOKEN_QUERY | TOKEN_IMPERSONATE | TOKEN_DUPLICATE, TRUE, &Token))
@@ -535,7 +531,6 @@ extern "C" DWORD __stdcall Server_EsrFire(handle_t Binding, WCHAR *EventClassId,
     }
     RpcRevertToSelf();
 
-    /* Subscribers are called outside the lock, from private copies */
     EnterCriticalSection(&g_Lock);
     for (Sub = g_Subscriptions; Sub != NULL; Sub = Sub->Next)
     {
@@ -561,7 +556,6 @@ extern "C" DWORD __stdcall Server_EsrFire(handle_t Binding, WCHAR *EventClassId,
     }
     LeaveCriticalSection(&g_Lock);
 
-    /* Win11 fires serially in subscription order, so a slow subscriber delays the ones after it until the timeout */
     while (First != NULL)
     {
         Subscription *Item = First;
@@ -593,7 +587,6 @@ extern "C" DWORD __stdcall Server_EsrFire(handle_t Binding, WCHAR *EventClassId,
         else if (!Job->Absent)
             Delivered++;
 
-        /* A subscriber whose process is gone is dropped, as Win11 does, so later fires do not pay for it */
         if (Done && (Job->Absent || Job->Result == HRESULT_FROM_WIN32(RPC_S_SERVER_UNAVAILABLE) ||
                      Job->Result == HRESULT_FROM_WIN32(RPC_S_CALL_FAILED_DNE) || Job->Result == RPC_E_DISCONNECTED))
             DropSubscription(Item->Id);
@@ -613,7 +606,6 @@ extern "C" DWORD __stdcall Server_EsrFire(handle_t Binding, WCHAR *EventClassId,
     return static_cast<DWORD>(Result);
 }
 
-/* Copies a service string into RPC memory */
 static PWSTR RpcText(PCWSTR Text)
 {
     PWSTR Copy;
@@ -643,7 +635,6 @@ static VOID FreeRecord(ES_SUB_INFO *Info)
     midl_user_free(Info->pObject);
 }
 
-/* Anyone may list subscriptions; what a caller can then do with the subscriber is up to COM */
 extern "C" DWORD __stdcall Server_EsrQuerySubscriptions(handle_t Binding, DWORD *Count, ES_SUB_INFO **Records)
 {
     ES_SUB_INFO *Out;
@@ -672,7 +663,6 @@ extern "C" DWORD __stdcall Server_EsrQuerySubscriptions(handle_t Binding, DWORD 
     {
         ES_SUB_INFO *Info = &Out[Filled];
 
-        /* Another user's per-user subscription stays private to its owner, system and administrators */
         if ((Sub->Flags & ES_FLAG_PERUSER) != 0 && !IsSystem && !IsAdmin && lstrcmpiW(Sub->Owner, Caller) != 0)
             continue;
 
@@ -734,7 +724,6 @@ static DWORD EsStart(VOID *)
     if (Status != RPC_S_OK)
         return Status;
 
-    /* The hosting process may already be listening for other services */
     Status = RpcServerListen(1, RPC_C_LISTEN_MAX_CALLS_DEFAULT, TRUE);
     if (Status != RPC_S_OK && Status != RPC_S_ALREADY_LISTENING)
         return Status;

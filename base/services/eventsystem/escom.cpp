@@ -10,7 +10,6 @@
 #include <rpc.h>
 #include <esrpc_c.h>
 
-/* Interface layouts follow the public Windows SDK (EventSys.Idl) */
 static const IID IID_EsEventSystem = {0x4E14FB9F, 0x2E22, 0x11D1, {0x99, 0x64, 0x00, 0xC0, 0x4F, 0xBB, 0xB3, 0x45}};
 static const IID IID_EsEventSubscription = {0x4A6B0E15, 0x2E38, 0x11D1, {0x99, 0x65, 0x00, 0xC0, 0x4F, 0xBB, 0xB3, 0x45}};
 static const IID IID_EsLoadedMarker = {0x7B3A9C10, 0x5E21, 0x4C8D, {0x9A, 0x6F, 0x1D, 0x42, 0x0B, 0x77, 0xE3, 0x58}};
@@ -92,7 +91,6 @@ struct IEsEventSubscription : public IDispatch
 static LONG g_Objects = 0;
 static LONG g_Locks = 0;
 
-/* Every COM object lives on the process heap; there is no C++ runtime here */
 struct HeapObject
 {
     static void *operator new(size_t Size) { return HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, Size); }
@@ -114,8 +112,6 @@ static handle_t ConnectService()
     RpcStringFreeW(&Text);
     return Binding;
 }
-
-/* ---- automation support ---------------------------------------------------------------- */
 
 static const IID IID_EsEventObjectCollection = {0xF89AC270, 0xD4EB, 0x11D1, {0xB6, 0x82, 0x00, 0x80, 0x5F, 0xC7, 0x92, 0x16}};
 static const IID IID_EsEnumEventObject = {0xF4A07D63, 0x2E25, 0x11D1, {0x99, 0x64, 0x00, 0xC0, 0x4F, 0xBB, 0xB3, 0x45}};
@@ -147,7 +143,6 @@ struct IEsEventProperty : public IDispatch
     STDMETHOD(put_Value)(VARIANT *Value) PURE;
 };
 
-/* The type library ships inside es.dll; each automation interface resolves its ITypeInfo from it once */
 static ITypeLib *g_TypeLib = NULL;
 
 static HRESULT EsGetTypeInfo(REFIID Iid, ITypeInfo **Info)
@@ -178,7 +173,6 @@ static HRESULT EsGetTypeInfo(REFIID Iid, ITypeInfo **Info)
     return Lib->GetTypeInfoOfGuid(Iid, Info);
 }
 
-/* IDispatch of a dual interface through its type library entry */
 #define ES_DISPATCH(Interface, Iid) \
     STDMETHODIMP GetTypeInfoCount(UINT *Count) override { *Count = 1; return S_OK; } \
     STDMETHODIMP GetTypeInfo(UINT Index, LCID, ITypeInfo **Info) override \
@@ -208,7 +202,6 @@ static HRESULT EsGetTypeInfo(REFIID Iid, ITypeInfo **Info)
         return Hr; \
     }
 
-/* A name and a value; the building block of the property collections */
 class EventProperty final : public IEsEventProperty, public HeapObject
 {
 public:
@@ -283,7 +276,6 @@ private:
     VARIANT m_Value;
 };
 
-/* A snapshot of collection members shared by the enumerators; Key is the member's id */
 struct Snapshot
 {
     LONG Refs;
@@ -303,7 +295,6 @@ static VOID ReleaseSnapshot(Snapshot *Shot)
     HeapFree(GetProcessHeap(), 0, Shot);
 }
 
-/* IEnumVARIANT over a snapshot, for script "for each" */
 class VariantEnum final : public IEnumVARIANT, public HeapObject
 {
 public:
@@ -390,7 +381,6 @@ private:
     ULONG m_Position;
 };
 
-/* IEnumEventObject over the same snapshot */
 class ObjectEnum final : public IEsEnumEventObject, public HeapObject
 {
 public:
@@ -464,7 +454,6 @@ private:
     ULONG m_Position;
 };
 
-/* The members of a result set or property list, each reachable by its id */
 class ObjectCollection final : public IEsEventObjectCollection, public HeapObject
 {
 public:
@@ -566,7 +555,6 @@ public:
     }
     STDMETHODIMP Remove(BSTR Key) override { return RemoveItem(Key); }
 
-    /* Takes its own reference to Object; an existing member with the same id is an error */
     HRESULT AddItem(PCWSTR Key, IUnknown *Object)
     {
         BSTR *Keys;
@@ -624,12 +612,10 @@ public:
         return E_INVALIDARG;
     }
 
-    /* Property names are case sensitive on Win11, subscription and class ids are not */
     BOOL m_CaseSensitive = FALSE;
 
     BOOL Same(PCWSTR A, PCWSTR B) const { return (m_CaseSensitive ? lstrcmpW(A, B) : lstrcmpiW(A, B)) == 0; }
 
-    /* Returns the member with a reference, or NULL */
     IUnknown *Find(PCWSTR Key)
     {
         ULONG i;
@@ -676,8 +662,6 @@ private:
     BSTR *m_Keys = NULL;
     IUnknown **m_Items = NULL;
 };
-
-/* ---- IEventSubscription ---------------------------------------------------------------- */
 
 class Subscription final : public IEsEventSubscription, public HeapObject
 {
@@ -777,7 +761,6 @@ public:
     STDMETHODIMP RemoveSubscriberProperty(BSTR Name) override { return RemoveProperty(m_SubscriberProps, Name); }
     STDMETHODIMP GetSubscriberPropertyCollection(IUnknown **Collection) override { return PropertyCollection(&m_SubscriberProps, Collection); }
 
-    /* Rebuilds a subscription object from what the service keeps; a subscriber that cannot be unmarshaled yields NULL */
     static Subscription *FromRecord(const ES_SUB_INFO *Info)
     {
         Subscription *Sub = new Subscription();
@@ -944,15 +927,12 @@ private:
     ObjectCollection *m_SubscriberProps = NULL;
 };
 
-/* ---- IEventSystem ---------------------------------------------------------------------- */
-
 static BOOL IsSubscriptionProgId(BSTR ProgId)
 {
     return ProgId != NULL && (lstrcmpiW(ProgId, L"EventSystem.EventSubscription") == 0 ||
                               lstrcmpiW(ProgId, L"EventSystem.EventSubscriptionCollection") == 0);
 }
 
-/* Pulls the subscription id out of a query such as: SubscriptionID == {guid} */
 static BOOL ParseSubscriptionId(BSTR Criteria, WCHAR *Id, DWORD IdChars)
 {
     PCWSTR Open;
@@ -972,7 +952,6 @@ static BOOL ParseSubscriptionId(BSTR Criteria, WCHAR *Id, DWORD IdChars)
     return TRUE;
 }
 
-/* An event class read from the catalog; the values are copies, the catalog itself is edited through the registry */
 class EventClassRecord final : public IEsEventClass, public HeapObject
 {
 public:
@@ -1020,7 +999,6 @@ public:
     ES_CLASS_PROPERTY(CustomConfigCLSID, 5)
     ES_CLASS_PROPERTY(TypeLib, 6)
 
-    /* Builds the object from one catalog key; the registry value names are the ones Win11 writes */
     static EventClassRecord *FromKey(HKEY Key)
     {
         static const PCWSTR Values[7] = {L"EventClassID", L"EventClassName", L"OwnerSID", L"FiringInterfaceIID",
@@ -1052,7 +1030,6 @@ public:
         return Record;
     }
 
-    /* Value of a field by its automation name, for the query criteria */
     static BOOL FieldSlot(PCWSTR Field, DWORD *Slot)
     {
         static const PCWSTR Names[7] = {L"EventClassID", L"EventClassName", L"OwnerSID", L"FiringInterfaceID",
@@ -1134,7 +1111,6 @@ public:
         return Hr;
     }
 
-    /* Lists the stored subscriptions that match the criteria: ALL, or Field == value terms joined by AND */
     STDMETHODIMP QueryS(BSTR ProgId, BSTR Criteria, IUnknown **Result) override
     {
         int Index;
@@ -1157,7 +1133,6 @@ public:
         Term Terms[8];
     };
 
-    /* Walks the catalog's EventClasses key; every subkey is one class */
     static HRESULT QueryClasses(const QueryTerms *Query, IUnknown **Result)
     {
         HKEY Root;
@@ -1296,7 +1271,6 @@ public:
         if (!IsSubscriptionProgId(ProgId) || Object == NULL)
             return E_NOTIMPL;
 
-        /* A subscription found by a query cannot be stored again through the same object */
         if (SUCCEEDED(Object->QueryInterface(IID_EsLoadedMarker, reinterpret_cast<void **>(&Marker))))
         {
             Marker->Release();
@@ -1324,7 +1298,6 @@ public:
             Sub->get_MachineName(&Extra[4]);
             Sub->get_InterfaceID(&Extra[5]);
 
-            /* Only live subscriber objects are kept; persistent CLSID subscribers are not supported yet */
             if (Subscriber == NULL || EventClass == NULL || EventClass[0] == L'\0')
                 Result = E_INVALIDARG;
         }
@@ -1418,7 +1391,6 @@ private:
         midl_user_free(Records);
     }
 
-    /* Reads one string property of a subscription by its automation name */
     static BOOL ReadField(IEsEventSubscription *Sub, PCWSTR Field, WCHAR *Out, DWORD OutChars)
     {
         BSTR Text = NULL;
@@ -1484,7 +1456,6 @@ private:
         return ReadField(Probe, Field, Scratch, 4);
     }
 
-    /* Field == value / Field != value terms joined by AND or OR; ALL stands alone. Failures carry the Win11 codes and text index */
     static HRESULT ParseCriteria(PCWSTR Text, QueryTerms *Out, int *ErrorIndex, BOOL Classes)
     {
         PCWSTR Cursor = Text;
@@ -1589,7 +1560,6 @@ private:
             {
                 Probe->Release();
                 *ErrorIndex = static_cast<int>(Start - Text);
-                /* Win11 rejects a number as a type mismatch and any other word as a syntax error */
                 return (T->Value[0] >= L'0' && T->Value[0] <= L'9') ? TYPE_E_TYPEMISMATCH : EVENT_E_QUERY_SYNTAX;
             }
             Out->Count++;
@@ -1619,7 +1589,6 @@ private:
         return S_OK;
     }
 
-    /* The terms of one OR group must all hold; the subscription matches when any group does */
     static BOOL Matches(IEsEventSubscription *Sub, EventClassRecord *Class, const QueryTerms *Query)
     {
         DWORD Group;
@@ -1679,7 +1648,6 @@ private:
         if (FAILED(Result))
             return Result;
 
-        /* A strong table entry keeps the object reachable so the service can unmarshal it repeatedly */
         Result = CoMarshalInterface(Stream, IID_IUnknown, Subscriber, MSHCTX_LOCAL, NULL, MSHLFLAGS_TABLESTRONG);
         if (SUCCEEDED(Result))
         {
@@ -1732,7 +1700,6 @@ private:
         RpcBindingFree(&Binding);
         GlobalUnlock(Memory);
 
-        /* On failure the strong table entry is released with the stream's data */
         if (Error != ERROR_SUCCESS)
         {
             LARGE_INTEGER Begin;
@@ -1747,8 +1714,6 @@ private:
 
     LONG m_Refs = 1;
 };
-
-/* ---- SENS event classes ---------------------------------------------------------------- */
 
 struct EventClassInfo
 {
@@ -1775,7 +1740,6 @@ static const EventClassInfo EventClasses[] = {
 #define ES_EVENT_CLASS_COUNT (sizeof(EventClasses) / sizeof(EventClasses[0]))
 #define ES_MAX_FIRE_ARGS 16
 
-/* The publisher side of an event class: every method call is forwarded to the service */
 class EventClassObject final : public IDispatch, public HeapObject
 {
 public:
@@ -1840,7 +1804,6 @@ public:
         if ((Flags & DISPATCH_METHOD) == 0 || Params == NULL || Params->cNamedArgs != 0 || Params->cArgs > ES_MAX_FIRE_ARGS)
             return DISP_E_BADPARAMCOUNT;
 
-        /* Arguments arrive last to first; the service wants them in call order */
         for (i = 0; i < Params->cArgs; i++)
         {
             const VARIANTARG *Value = &Params->rgvarg[Params->cArgs - 1 - i];
@@ -1870,7 +1833,6 @@ public:
         RpcFailed = FALSE;
         Error = FireOnWorker(Binding, m_Info->ClsidText, m_Info->Methods[Id - 1], Params->cArgs, Args, &RpcFailed);
         RpcBindingFree(&Binding);
-        /* The service answers with the aggregate event HRESULT, so success and informational codes pass through */
         return RpcFailed ? HRESULT_FROM_WIN32(Error) : static_cast<HRESULT>(Error);
     }
 
@@ -1908,14 +1870,12 @@ private:
         return 0;
     }
 
-    /* The call runs on a worker while the caller waits in a COM wait, so a publisher on an STA thread still receives callbacks for its own subscribers */
     static DWORD FireOnWorker(handle_t Binding, PCWSTR ClassId, PCWSTR Method, DWORD ArgCount, ES_FIRE_ARG *Args, BOOL *RpcFailed)
     {
         FireCall Call = {Binding, ClassId, Method, ArgCount, Args, NULL, ERROR_SERVICE_NOT_ACTIVE, TRUE};
         HANDLE Thread;
         DWORD Index;
 
-        /* A publisher that impersonates keeps its identity on the worker */
         if (!OpenThreadToken(GetCurrentThread(), TOKEN_QUERY | TOKEN_IMPERSONATE | TOKEN_DUPLICATE, TRUE, &Call.Token))
             Call.Token = NULL;
         Call.RpcFailed = FALSE;
@@ -1940,12 +1900,9 @@ private:
     LONG m_Refs = 1;
 };
 
-/* ---- class factory --------------------------------------------------------------------- */
-
 class Factory final : public IClassFactory, public HeapObject
 {
 public:
-    /* Kind 0..3 is an event class by table index, 4 is the event system, 5 is a subscription */
     explicit Factory(DWORD Kind) : m_Kind(Kind) { InterlockedIncrement(&g_Objects); }
 
     STDMETHODIMP QueryInterface(REFIID Iid, void **Out) override

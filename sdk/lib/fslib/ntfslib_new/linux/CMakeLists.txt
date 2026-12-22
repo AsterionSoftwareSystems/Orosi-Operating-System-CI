@@ -574,6 +574,20 @@ if(BUILD_TESTING AND NTFSLIB_BUILD_FUSE)
                 "${NTFSINFO_EXECUTABLE}"
                 "${NTFSFIX_EXECUTABLE}"
         )
+        add_library(ntfslib_cut_writes MODULE "${CMAKE_CURRENT_LIST_DIR}/tests/cut_writes.c")
+        target_link_libraries(ntfslib_cut_writes PRIVATE ${CMAKE_DL_LIBS})
+        add_test(
+            NAME ntfslib_linux_empty_index_leaf
+            COMMAND /bin/sh
+                "${CMAKE_CURRENT_LIST_DIR}/tests/empty_index_leaf_smoke.sh"
+                "$<TARGET_FILE:ntfslib_fuse>"
+                "${MKNTFS_EXECUTABLE}"
+                "$<TARGET_FILE:ntfslib_cut_writes>"
+        )
+        set_tests_properties(
+            ntfslib_linux_empty_index_leaf
+            PROPERTIES TIMEOUT 600
+        )
     endif()
     if(MKNTFS_EXECUTABLE AND
        NTFS3G_EXECUTABLE AND

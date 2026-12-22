@@ -1464,7 +1464,17 @@ public:
             ToggleDesktop();
             break;
         case IDHK_PAGER:
+        {
+            /* Win+B: keyboard focus on the network, volume and battery button */
+            HWND hwndButton = m_TrayNotify ? FindWindowExW(m_TrayNotify, NULL, L"TrayQuickSettingsButton", NULL) : NULL;
+            if (hwndButton && ::IsWindowVisible(hwndButton))
+            {
+                HWND hwndPrev = ::GetForegroundWindow();
+                SetForegroundWindow(m_hWnd);
+                ::SendMessageW(hwndButton, TQSB_TAKEFOCUS, (WPARAM)hwndPrev, 0);
+            }
             break;
+        }
         case IDHK_SCREENSHOT:
             TrayScreenshot_Capture();
             break;

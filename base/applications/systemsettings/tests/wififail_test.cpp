@@ -6,7 +6,7 @@
  */
 
 #include <cstdio>
-#include "../wififail.h"
+#include "../../../../sdk/include/reactos/wififail.h"
 
 static int g_failures;
 

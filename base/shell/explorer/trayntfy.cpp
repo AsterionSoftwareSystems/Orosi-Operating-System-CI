@@ -28,7 +28,6 @@ static const WCHAR szTrayNotifyWndClass[] = L"TrayNotifyWnd";
 #define TRAY_NOTIFY_WND_SPACING_X   ShellScaleForDpi(1)
 #define TRAY_NOTIFY_WND_SPACING_Y   ShellScaleForDpi(1)
 #define TRAY_CHEVRON_WIDTH          ShellScaleForDpi(32)
-#define TRAY_QS_WIDTH               ShellScaleForDpi(32)
 
 static const WCHAR szTrayChevronClass[] = L"TrayChevronButton";
 static const WCHAR szTrayQuickSettingsClass[] = L"TrayQuickSettingsButton";
@@ -215,28 +214,94 @@ class CTrayQuickSettingsButton :
     BOOL m_bPressed;
     BOOL m_bTracking;
     BOOL m_bFrameStarted;
+    BOOL m_bFocus;
+    HWND m_hwndPager;
+    HWND m_hwndRestore;
+    INT m_iTip;
+    TRAYICONLIST m_Group;
     CTooltips m_Tooltip;
-    WCHAR m_szTip[64];
+    WCHAR m_szGeneric[64];
+    WCHAR m_szTip[128];
+
+    static INT Gap() { return ShellScaleForDpi(6); }
+    static INT Pad() { return ShellScaleForDpi(8); }
+
+    INT IconSize() const
+    {
+        INT cx = 0, cy = 0;
+
+        if (m_Group.himl && ImageList_GetIconSize(m_Group.himl, &cx, &cy))
+            return cx;
+        return GetSystemMetrics(SM_CXSMICON);
+    }
+
+    /* Index of the group icon under x (client coordinates), or -1 */
+    INT IconFromX(INT x) const
+    {
+        RECT rc;
+        INT cx = IconSize(), cxAll, left;
+
+        if (!m_Group.cItems)
+            return -1;
+        ::GetClientRect(m_hWnd, &rc);
+        cxAll = (INT)m_Group.cItems * cx + ((INT)m_Group.cItems - 1) * Gap();
+        left = rc.left + (rc.right - rc.left - cxAll) / 2;
+        for (UINT i = 0; i < m_Group.cItems; i++)
+        {
+            INT l = left + (INT)i * (cx + Gap());
+
+            if (x >= l - Gap() / 2 && x < l + cx + Gap() / 2)
+                return (INT)i;
+        }
+        return x < left ? 0 : (INT)m_Group.cItems - 1;
+    }
 
     static VOID Paint(HWND hWnd, HDC hdc, const RECT *prc, PVOID pContext)
     {
         CTrayQuickSettingsButton *pThis = (CTrayQuickSettingsButton *)pContext;
-        INT iState = 0, cx = GetSystemMetrics(SM_CXSMICON);
+        INT iState = 0, cx = pThis->IconSize();
         RECT rcPill;
-        HICON hIcon;
 
         if (pThis->m_bPressed)
             iState = TRAY_PILL_PRESSED;
         else if (TrayQuickSettings_IsOpen())
             iState = TRAY_PILL_CHECKED;
-        else if (pThis->m_bHot)
+        else if (pThis->m_bHot || pThis->m_bFocus)
             iState = TRAY_PILL_HOT;
         ShellGetTrayPillRect(prc, &rcPill);
         ShellDrawTrayPill(hdc, &rcPill, iState);
+        if (pThis->m_bFocus)
+        {
+            HPEN hPen = CreatePen(PS_SOLID, ShellScaleForDpi(2), ShellTaskbarIsLight() ? RGB(0, 0, 0) : RGB(255, 255, 255));
+            HGDIOBJ hOldPen = SelectObject(hdc, hPen);
+            HGDIOBJ hOldBrush = SelectObject(hdc, GetStockObject(NULL_BRUSH));
+
+            RoundRect(hdc, rcPill.left, rcPill.top, rcPill.right, rcPill.bottom, ShellScaleForDpi(8), ShellScaleForDpi(8));
+            SelectObject(hdc, hOldBrush);
+            SelectObject(hdc, hOldPen);
+            DeleteObject(hPen);
+        }
+
+        if (pThis->m_Group.cItems)
+        {
+            INT cxAll = (INT)pThis->m_Group.cItems * cx + ((INT)pThis->m_Group.cItems - 1) * Gap();
+            INT x = rcPill.left + (rcPill.right - rcPill.left - cxAll) / 2;
+            INT y = rcPill.top + (rcPill.bottom - rcPill.top - cx) / 2;
+
+            for (UINT i = 0; i < pThis->m_Group.cItems; i++, x += cx + Gap())
+            {
+                if (pThis->m_Group.Items[i].iImage >= 0)
+                    ImageList_Draw(pThis->m_Group.himl, pThis->m_Group.Items[i].iImage, hdc, x, y, ILD_TRANSPARENT);
+            }
+            return;
+        }
+
+        /* No network, sound or battery icon: the button still opens quick settings */
         if (!pThis->m_bFrameStarted)
             return;
-        hIcon = ShellFrame::CreateGlyphIcon(L"toggle_multiple_20_regular", cx,
-                                            ShellTaskbarIsLight() ? RGB(25, 25, 25) : RGB(255, 255, 255));
+        cx = GetSystemMetrics(SM_CXSMICON);
+        HICON hIcon = ShellFrame::CreateGlyphIcon(L"toggle_multiple_20_regular", cx,
+                                                  ShellTaskbarIsLight() ? RGB(25, 25, 25) : RGB(255, 255, 255));
         if (!hIcon)
             return;
         DrawIconEx(hdc, rcPill.left + (rcPill.right - rcPill.left - cx) / 2,
@@ -244,23 +309,60 @@ class CTrayQuickSettingsButton :
         DestroyIcon(hIcon);
     }
 
-public:
-    CTrayQuickSettingsButton() : m_bHot(FALSE), m_bPressed(FALSE), m_bTracking(FALSE), m_bFrameStarted(FALSE)
+    VOID SetTip(INT iItem)
     {
-        m_szTip[0] = UNICODE_NULL;
+        if (iItem == m_iTip)
+            return;
+        m_iTip = iItem;
+        StringCchCopyW(m_szTip, _countof(m_szTip),
+                       (iItem >= 0 && m_Group.Items[iItem].szTip[0]) ? m_Group.Items[iItem].szTip : m_szGeneric);
+        m_Tooltip.UpdateTipText(m_hWnd, (UINT)reinterpret_cast<UINT_PTR>(m_hWnd), m_szTip);
+    }
+
+    VOID SendIconEvent(INT iItem, UINT uMsg)
+    {
+        TRAYICONEVENT Event;
+
+        if (iItem < 0 || (UINT)iItem >= m_Group.cItems)
+            return;
+        Event.hWnd = m_Group.Items[iItem].hWnd;
+        Event.uID = m_Group.Items[iItem].uID;
+        Event.uMsg = uMsg;
+        ::SendMessageW(m_hwndPager, TNWM_TRAYICONEVENT, 0, (LPARAM)&Event);
+    }
+
+    VOID Open()
+    {
+        RECT rc;
+
+        m_Tooltip.Pop();
+        GetWindowRect(&rc);
+        TrayQuickSettings_Toggle(m_hWnd, &rc);
+        Invalidate(FALSE);
+    }
+
+public:
+    CTrayQuickSettingsButton() :
+        m_bHot(FALSE), m_bPressed(FALSE), m_bTracking(FALSE), m_bFrameStarted(FALSE), m_bFocus(FALSE),
+        m_hwndPager(NULL), m_hwndRestore(NULL), m_iTip(-2)
+    {
+        ZeroMemory(&m_Group, sizeof(m_Group));
+        m_szGeneric[0] = m_szTip[0] = UNICODE_NULL;
     }
 
     DECLARE_WND_CLASS_EX(szTrayQuickSettingsClass, CS_HREDRAW | CS_VREDRAW | CS_DBLCLKS, COLOR_3DFACE)
 
-    HWND DoCreate(HWND hwndParent)
+    HWND DoCreate(HWND hwndParent, HWND hwndPager)
     {
-        Create(hwndParent, NULL, NULL, WS_CHILD | WS_CLIPSIBLINGS);
+        m_hwndPager = hwndPager;
+        Create(hwndParent, NULL, NULL, WS_CHILD | WS_CLIPSIBLINGS | WS_TABSTOP);
         if (!m_hWnd)
             return NULL;
 
         m_bFrameStarted = ShellFrame::Startup();
-        if (!LoadStringW(hExplorerInstance, IDS_TRAYQUICKSETTINGS_TOOLTIP, m_szTip, _countof(m_szTip)))
-            StringCchCopyW(m_szTip, _countof(m_szTip), L"Quick settings");
+        if (!LoadStringW(hExplorerInstance, IDS_TRAYQUICKSETTINGS_TOOLTIP, m_szGeneric, _countof(m_szGeneric)))
+            StringCchCopyW(m_szGeneric, _countof(m_szGeneric), L"Quick settings");
+        StringCchCopyW(m_szTip, _countof(m_szTip), m_szGeneric);
         m_Tooltip.Create(m_hWnd, WS_POPUP | TTS_NOPREFIX | TTS_ALWAYSTIP);
         TTTOOLINFOW ti = { 0 };
         ti.cbSize = TTTOOLINFOW_V1_SIZE;
@@ -269,7 +371,47 @@ public:
         ti.uId = reinterpret_cast<UINT_PTR>(m_hWnd);
         ti.lpszText = m_szTip;
         m_Tooltip.AddTool(&ti);
+        Refresh();
         return m_hWnd;
+    }
+
+    /* Reread the grouped icons; TRUE when the button width changes */
+    BOOL Refresh()
+    {
+        INT cxOld = Width();
+
+        ZeroMemory(&m_Group, sizeof(m_Group));
+        if (m_hwndPager)
+            ::SendMessageW(m_hwndPager, TNWM_GETTRAYICONS, TNWM_TRAYICONS_QSGROUP, (LPARAM)&m_Group);
+        /* Windows 11 order: network, volume, battery (the kind values follow it) */
+        for (UINT i = 1; i < m_Group.cItems; i++)
+        {
+            for (UINT j = i; j > 0 && m_Group.Items[j - 1].Kind > m_Group.Items[j].Kind; j--)
+            {
+                TRAYICONITEM Tmp = m_Group.Items[j];
+                m_Group.Items[j] = m_Group.Items[j - 1];
+                m_Group.Items[j - 1] = Tmp;
+            }
+        }
+        m_iTip = -2;
+        if (m_hWnd)
+            Invalidate(FALSE);
+        return Width() != cxOld;
+    }
+
+    INT Width() const
+    {
+        INT n = max((INT)m_Group.cItems, 1);
+
+        return max(ShellScaleForDpi(32), 2 * Pad() + n * IconSize() + (n - 1) * Gap());
+    }
+
+    /* Win+B (TQSB_TAKEFOCUS, wParam = window to give the focus back to on Esc) */
+    LRESULT OnTakeFocus(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled)
+    {
+        m_hwndRestore = (HWND)wParam;
+        SetFocus();
+        return TRUE;
     }
 
     LRESULT OnEraseBackground(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled)
@@ -297,6 +439,7 @@ public:
             TrackMouseEvent(&tme);
             m_bTracking = TRUE;
         }
+        SetTip(IconFromX(GET_X_LPARAM(lParam)));
         if (!m_bHot)
         {
             m_bHot = TRUE;
@@ -332,12 +475,20 @@ public:
         ReleaseCapture();
         GetClientRect(&rc);
         if (PtInRect(&rc, pt))
-        {
-            m_Tooltip.Pop();
-            GetWindowRect(&rc);
-            TrayQuickSettings_Toggle(m_hWnd, &rc);
-        }
+            Open();
         Invalidate(FALSE);
+        return 0;
+    }
+
+    LRESULT OnRButtonUp(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled)
+    {
+        INT iItem = IconFromX(GET_X_LPARAM(lParam));
+
+        /* Each icon keeps its own menu, as in Windows 11 */
+        m_Tooltip.Pop();
+        SendIconEvent(iItem, WM_RBUTTONDOWN);
+        SendIconEvent(iItem, WM_RBUTTONUP);
+        SendIconEvent(iItem, WM_CONTEXTMENU);
         return 0;
     }
 
@@ -351,6 +502,53 @@ public:
         return 0;
     }
 
+    LRESULT OnFocus(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled)
+    {
+        m_bFocus = (uMsg == WM_SETFOCUS);
+        Invalidate(FALSE);
+        return 0;
+    }
+
+    LRESULT OnGetDlgCode(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled)
+    {
+        return DLGC_WANTARROWS | DLGC_WANTALLKEYS;
+    }
+
+    LRESULT OnKeyDown(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled)
+    {
+        switch (wParam)
+        {
+            case VK_RETURN:
+            case VK_SPACE:
+                Open();
+                break;
+            case VK_ESCAPE:
+                if (m_hwndRestore && ::IsWindow(m_hwndRestore))
+                    ::SetForegroundWindow(m_hwndRestore);
+                m_hwndRestore = NULL;
+                break;
+            case VK_LEFT:
+            case VK_UP:
+                /* One stop for the group: the next stop is the other tray icons */
+                if (m_hwndPager)
+                {
+                    HWND hwndToolbar = ::FindWindowExW(m_hwndPager, NULL, TOOLBARCLASSNAMEW, NULL);
+                    if (hwndToolbar && ::IsWindowVisible(hwndToolbar) &&
+                        ::SendMessageW(hwndToolbar, TB_BUTTONCOUNT, 0, 0) > 0)
+                    {
+                        ::SetFocus(hwndToolbar);
+                    }
+                }
+                break;
+            case VK_APPS:
+            case VK_F10:
+                if (wParam == VK_APPS || GetKeyState(VK_SHIFT) < 0)
+                    SendIconEvent(0, WM_CONTEXTMENU);
+                break;
+        }
+        return 0;
+    }
+
     BEGIN_MSG_MAP(CTrayQuickSettingsButton)
         MESSAGE_HANDLER(WM_ERASEBKGND, OnEraseBackground)
         MESSAGE_HANDLER(WM_PAINT, OnPaint)
@@ -359,7 +557,13 @@ public:
         MESSAGE_HANDLER(WM_MOUSELEAVE, OnMouseLeave)
         MESSAGE_HANDLER(WM_LBUTTONDOWN, OnLButtonDown)
         MESSAGE_HANDLER(WM_LBUTTONUP, OnLButtonUp)
+        MESSAGE_HANDLER(WM_RBUTTONUP, OnRButtonUp)
         MESSAGE_HANDLER(WM_CAPTURECHANGED, OnCaptureChanged)
+        MESSAGE_HANDLER(WM_SETFOCUS, OnFocus)
+        MESSAGE_HANDLER(WM_KILLFOCUS, OnFocus)
+        MESSAGE_HANDLER(WM_GETDLGCODE, OnGetDlgCode)
+        MESSAGE_HANDLER(WM_KEYDOWN, OnKeyDown)
+        MESSAGE_HANDLER(TQSB_TAKEFOCUS, OnTakeFocus)
     END_MSG_MAP()
 };
 
@@ -483,7 +687,7 @@ public:
         m_hwndShowDesktop = m_ShowDesktopButton.m_hWnd;
 
         m_Chevron.DoCreate(m_hWnd, m_hwndPager);
-        m_QuickSettings.DoCreate(m_hWnd);
+        m_QuickSettings.DoCreate(m_hWnd, m_hwndPager);
 
         return TRUE;
     }
@@ -513,13 +717,14 @@ public:
         trayNotifySize = traySize;
 
         m_bChevron = (GetOverflowCount() != 0);
+        m_QuickSettings.Refresh();
 
         m_ShowDesktopButton.m_bModern = TRUE;
         trayShowDesktopSize.cx = g_TaskbarSettings.bShowDesktopButton ? m_ShowDesktopButton.WidthOrHeight() : 0;
         trayShowDesktopSize.cy = pSize->cy;
 
         pSize->cx = (m_bChevron ? TRAY_CHEVRON_WIDTH : 0) + trayNotifySize.cx +
-                    TRAY_QS_WIDTH + trayClockMinSize.cx + trayShowDesktopSize.cx;
+                    m_QuickSettings.Width() + trayClockMinSize.cx + trayShowDesktopSize.cx;
         return TRUE;
     }
 
@@ -541,8 +746,8 @@ public:
             ::SetWindowPos(m_hwndClock, NULL, x, prcClient->top, trayClockMinSize.cx, cy, swpFlags);
         }
 
-        x -= TRAY_QS_WIDTH;
-        ::SetWindowPos(m_QuickSettings, NULL, x, prcClient->top, TRAY_QS_WIDTH, cy, swpFlags | SWP_SHOWWINDOW);
+        x -= m_QuickSettings.Width();
+        ::SetWindowPos(m_QuickSettings, NULL, x, prcClient->top, m_QuickSettings.Width(), cy, swpFlags | SWP_SHOWWINDOW);
 
         x -= trayNotifySize.cx;
         ::SetWindowPos(m_hwndPager, NULL, x, prcClient->top, trayNotifySize.cx, cy, swpFlags);
@@ -851,6 +1056,12 @@ public:
             return 0;
         m_Chevron.Invalidate(FALSE);
         TrayOverflow_Refresh();
+        if (m_QuickSettings.Refresh())
+        {
+            /* A network, volume or battery icon came or went: the button changes width */
+            NMHDR nmh = { m_hWnd, 0, NTNWM_REALIGN };
+            GetParent().SendMessage(WM_NOTIFY, 0, (LPARAM)&nmh);
+        }
         return 0;
     }
 

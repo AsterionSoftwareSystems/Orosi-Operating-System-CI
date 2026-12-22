@@ -1,5 +1,5 @@
 /*
- * PROJECT:     LiberNT Settings
+ * PROJECT:     Orosi Settings and Explorer
  * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
  * PURPOSE:     One visible Wi-Fi connection failure per network, however often it is reported
  * COPYRIGHT:   Copyright 2026 LeewayOpenSoftware

@@ -1120,6 +1120,7 @@ extern UINT msi_set_last_used_source(LPCWSTR product, LPCWSTR usersid,
                         MSIINSTALLCONTEXT context, DWORD options, LPCWSTR value);
 extern UINT msi_create_empty_local_file(LPWSTR path, LPCWSTR suffix);
 #ifdef __REACTOS__
+extern void msi_set_shell_folders(MSIPACKAGE *package);
 extern BOOL msi_execute_needs_elevation(MSIPACKAGE *package);
 extern UINT msi_execute_elevated(MSIPACKAGE *package);
 extern UINT msi_check_machine_rights(MSIPACKAGE *package, int error);

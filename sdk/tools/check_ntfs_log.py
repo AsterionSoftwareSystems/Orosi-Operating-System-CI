@@ -18,8 +18,13 @@ LFS_RESTART_AREA_CLEAN = 0x0002
 USA_STRIDE = 512
 
 
-def size_field(value, cluster_size):
-    # boot sector sizes: positive = clusters, negative = 2^-n bytes
+def sectors_per_cluster(value):
+    # up to 0x80 the count itself, above that 2^(256 - value) sectors
+    return value if value <= 0x80 else 1 << (256 - value)
+
+
+def file_record_size(value, cluster_size):
+    # signed: positive = clusters, negative = 2^-value bytes
     return value * cluster_size if value > 0 else 1 << -value
 
 
@@ -53,8 +58,8 @@ def main():
         if boot[3:11] != b"NTFS    ":
             sys.exit(f"{path}: no NTFS boot sector at offset {base}")
         sector_size = struct.unpack_from("<H", boot, 11)[0]
-        cluster_size = size_field(struct.unpack_from("<b", boot, 13)[0], sector_size)
-        record_size = size_field(struct.unpack_from("<b", boot, 0x40)[0], cluster_size)
+        cluster_size = sectors_per_cluster(boot[13]) * sector_size
+        record_size = file_record_size(struct.unpack_from("<b", boot, 0x40)[0], cluster_size)
         mft_lcn = struct.unpack_from("<q", boot, 0x30)[0]
 
         image.seek(base + mft_lcn * cluster_size + 2 * record_size)

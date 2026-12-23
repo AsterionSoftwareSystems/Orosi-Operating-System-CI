@@ -170,6 +170,8 @@ START_TEST(removepatches)
         skip("Cannot create the test package\n");
         goto cleanup;
     }
+    r = MsiInstallProductW(package, L"REMOVE=ALL");
+    ok(r == ERROR_UNKNOWN_PRODUCT, "remove before the installation: got %u\n", r);
     r = MsiInstallProductW(package, NULL);
     ok(r == ERROR_SUCCESS, "install: got %u\n", r);
     if (r != ERROR_SUCCESS)
@@ -204,7 +206,10 @@ START_TEST(removepatches)
 
     state = MsiQueryProductStateW(PRODUCT_CODE);
     ok(state == INSTALLSTATE_DEFAULT, "the product is in state %d\n", state);
-    MsiConfigureProductW(PRODUCT_CODE, INSTALLLEVEL_DEFAULT, INSTALLSTATE_ABSENT);
+    r = MsiInstallProductW(package, L"REMOVE=ALL");
+    ok(r == ERROR_SUCCESS, "remove: got %u\n", r);
+    r = MsiInstallProductW(package, L"REMOVE=ALL");
+    ok(r == ERROR_UNKNOWN_PRODUCT, "remove twice: got %u\n", r);
 
 cleanup:
     DeleteFileW(package);

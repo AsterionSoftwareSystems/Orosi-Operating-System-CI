@@ -119,6 +119,12 @@ done:
     if (ServerInfo != NULL)
         NetApiBufferFree(ServerInfo);
 
+    if (Status != NERR_Success)
+    {
+        PrintErrorMessage(Status);
+        return 1;
+    }
+
     return 0;
 }
 
@@ -241,6 +247,12 @@ done:
 
     if (WorkstationInfo != NULL)
         NetApiBufferFree(WorkstationInfo);
+
+    if (Status != NERR_Success)
+    {
+        PrintErrorMessage(Status);
+        return 1;
+    }
 
     return 0;
 }

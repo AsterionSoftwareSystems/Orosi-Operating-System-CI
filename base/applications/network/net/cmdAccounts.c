@@ -386,6 +386,12 @@ done:
     if (Info0 != NULL)
         NetApiBufferFree(Info0);
 
+    if (Status != NERR_Success)
+    {
+        PrintErrorMessage(Status);
+        result = 1;
+    }
+
     return result;
 }
 

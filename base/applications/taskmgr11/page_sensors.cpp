@@ -327,6 +327,13 @@ HWND SensorsPage::Create(HWND parent)
 
     hwnd = CreateWindowExW(0, PGSENSOR_CLASS, L"", WS_CHILD | WS_CLIPCHILDREN, 0, 0, 100, 100, parent, NULL, g_app.hInst, NULL);
     tl = TL_Create(hwnd, this, FALSE);
+    if (!tl)
+    {
+        if (hwnd)
+            DestroyWindow(hwnd);
+        hwnd = NULL;
+        return NULL;
+    }
     ZeroMemory(columns, sizeof(columns));
     columns[0].id = SNC_NAME; StringCchCopyW(columns[0].title, _countof(columns[0].title), L"Sensor"); columns[0].width = S(250); columns[0].minWidth = S(150);
     columns[1].id = SNC_VALUE; StringCchCopyW(columns[1].title, _countof(columns[1].title), L"Value"); columns[1].width = S(130); columns[1].minWidth = S(90); columns[1].flags = TLC_RIGHT;

@@ -37,7 +37,7 @@
 #define VWIFI_BEACON_PERIOD         100
 
 /* Maximum number of simulated BSS entries. */
-#define VWIFI_MAX_BSS               3
+#define VWIFI_MAX_BSS               7
 
 #define VWIFI_MAX_JOBS              8
 
@@ -58,6 +58,10 @@ typedef struct _VWIFI_FAKE_BSS
     USHORT CapabilityInformation;  /* 802.11 capability bits                */
     DOT11_AUTH_ALGORITHM AuthAlgorithm; /* what this AP requires            */
     BOOLEAN RoamAfterConnect;
+    ULONG FailAssociations;         /* the next N association attempts fail  */
+    ULONG AppearAfterMs;            /* hidden from scans until the adapter is this old */
+    ULONG AssocDelayMs;             /* the association answers this late     */
+    ULONG FirstAssocDelayMs;        /* only the first association answers this late */
 } VWIFI_FAKE_BSS, *PVWIFI_FAKE_BSS;
 
 typedef enum _VWIFI_CONN_STATE
@@ -115,6 +119,7 @@ typedef struct _VWIFI_ADAPTER
     VWIFI_DOT11_STATE Dot11;
     VWIFI_FAKE_BSS Bss[VWIFI_MAX_BSS];
     ULONG BssCount;
+    ULONG64 StartTime;              /* KeQueryInterruptTime at adapter start (100 ns) */
 
     /* Connection engine. */
     VWIFI_CONN_STATE ConnState;
@@ -130,6 +135,7 @@ typedef struct _VWIFI_ADAPTER
      * PASSIVE_LEVEL.  PendingJob carries which transition to run. */
     NDIS_HANDLE EngineTimer;
     NDIS_HANDLE EngineWorkItem;
+    NDIS_HANDLE RxNblPool;          /* NBLs of the echo peer's replies       */
     volatile LONG WorkPending;      /* 0/1: a work item is queued/running     */
     VWIFI_JOB JobQueue[VWIFI_MAX_JOBS];
     ULONG JobHead;
@@ -180,6 +186,9 @@ VOID VWifiIndicateAssocComplete(IN PVWIFI_ADAPTER Adapter, IN PVWIFI_FAKE_BSS Bs
 VOID VWifiIndicateConnectComplete(IN PVWIFI_ADAPTER Adapter, IN DOT11_ASSOC_STATUS Status);
 VOID VWifiIndicateDisassociation(IN PVWIFI_ADAPTER Adapter, IN DOT11_ASSOC_STATUS Reason);
 VOID VWifiIndicateLinkState(IN PVWIFI_ADAPTER Adapter, IN BOOLEAN Connected);
+
+/* echo.c */
+PNET_BUFFER_LIST VWifiEchoPeerReply(IN PVWIFI_ADAPTER Adapter, IN const UCHAR *Frame, IN ULONG Length);
 
 /* rxtx.c */
 MINIPORT_SEND_NET_BUFFER_LISTS    VWifiMiniportSendNetBufferLists;

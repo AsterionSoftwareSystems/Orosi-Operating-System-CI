@@ -27,6 +27,7 @@ static const COLORREF LEAF_DARK  = RGB(0x6C, 0xCB, 0x5F);
 void Action_EndTask(HWND owner, ProcRow* p, BOOL confirm)
 {
     if (!p || p->pid <= 4) return;
+    ULONG pid = p->pid;
 
     if ((p->flags & PF_CRITICAL) || p->category == CAT_WINDOWS)
     {
@@ -52,7 +53,7 @@ void Action_EndTask(HWND owner, ProcRow* p, BOOL confirm)
             return;
     }
 
-    if (!Data::KillProcess(p->pid, FALSE))
+    if (!Data::KillProcess(pid, FALSE))
         App_ReportDenied(owner, L"Unable to terminate process",
                          L"The operation could not be completed.\nAccess is denied.", GetLastError());
 }
@@ -61,6 +62,7 @@ void Action_ToggleEfficiency(HWND owner, ProcRow* p)
 {
     if (!p || p->pid <= 4) return;
 
+    ULONG pid = p->pid;
     BOOL on = Data::IsEfficiency(*p);
     if (!on && !g_app.st.noEffPrompt)
     {
@@ -81,7 +83,7 @@ void Action_ToggleEfficiency(HWND owner, ProcRow* p)
         }
         if (!go) return;
     }
-    if (!Data::SetEfficiency(p->pid, !on))
+    if (!Data::SetEfficiency(pid, !on))
         App_ReportDenied(owner, L"Efficiency mode",
                          L"Unable to change efficiency mode.\nAccess is denied.", GetLastError());
     Frame_UpdateCommandStates();
@@ -779,6 +781,13 @@ HWND ProcessesPage::Create(HWND parent)
     hwnd = CreateWindowExW(0, PGP_CLASS, L"", WS_CHILD | WS_CLIPCHILDREN,
                            0, 0, 100, 100, parent, NULL, g_app.hInst, NULL);
     tl = TL_Create(hwnd, this, TRUE);
+    if (!tl)
+    {
+        if (hwnd)
+            DestroyWindow(hwnd);
+        hwnd = NULL;
+        return NULL;
+    }
 
     TLColumn cols[6];
     ZeroMemory(cols, sizeof(cols));

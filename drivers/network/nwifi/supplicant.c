@@ -1081,6 +1081,7 @@ NwifiSupplicantSetAssociation(
     PNWIFI_SUPPLICANT Sup;
     ULONG Offset = 0;
     ULONG Length;
+    BOOLEAN Found = FALSE;
 
     NdisAcquireSpinLock(&Msm->Lock);
     Sup = Msm->Supplicant;
@@ -1097,6 +1098,7 @@ NwifiSupplicantSetAssociation(
                 break;
             if (RequestIes[Offset] == IEEE80211_ELEMENT_RSN)
             {
+                Found = TRUE;
                 RsnaSetRsnIe(&Sup->Ctx, RequestIes + Offset, Length + 2);
                 DPRINT1("NWIFI: msg2 RSN IE taken from the association request, %lu bytes, tail %02x%02x\n",
                         Length + 2, RequestIes[Offset + Length], RequestIes[Offset + Length + 1]);
@@ -1107,6 +1109,8 @@ NwifiSupplicantSetAssociation(
         }
     }
     NdisReleaseSpinLock(&Msm->Lock);
+    if (!Found)
+        DPRINT1("NWIFI: no RSN IE in the association request (%lu bytes), msg2 uses the built-in one\n", RequestIeLength);
 }
 
 /*

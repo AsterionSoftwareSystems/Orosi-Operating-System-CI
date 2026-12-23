@@ -4504,7 +4504,7 @@ HandleTrayContextMenu:
         if (!m_TrayNotify)
             return FALSE;
         ::GetWindowRect(m_TrayNotify, &rcAnchor);
-        TrayNetwork_Toggle(m_hWnd, &rcAnchor);
+        TrayQuickSettings_Toggle(m_hWnd, &rcAnchor);
         return TRUE;
     }
 

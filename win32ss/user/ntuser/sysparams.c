@@ -598,7 +598,7 @@ SpiUpdatePerUserSystemParameters(VOID)
     gspv.dwKbdSpeed = SpiLoadInt(KEY_KBD, VAL_KBDSPD, 31);
     gspv.iKbdDelay = SpiLoadInt(KEY_KBD, VAL_KBDDELAY, 1);
 
-/* Load NONCLIENTMETRICS */
+    /* Load NONCLIENTMETRICS */
     gspv.ncm.cbSize = sizeof(NONCLIENTMETRICSW);
     gspv.ncm.iBorderWidth = SpiLoadMetric(VAL_BORDER, 1);
     gspv.ncm.iScrollWidth = SpiLoadMetric(L"ScrollWidth", 16);
@@ -821,7 +821,7 @@ SpiMigrateCaptionMetrics(VOID)
     DWORD Marker = 1;
     INT iExpected, dWidth, dHeight;
 
-    if (SpiLoadInt(KEY_METRIC, L"CaptionMetricsMigrated", 0))
+    if (SpiLoadDWord(KEY_METRIC, L"CaptionMetricsMigrated", 0))
         return;
 
     iExpected = (19 * (INT)UserGetSystemDpi() + 48) / 96;
@@ -833,15 +833,14 @@ SpiMigrateCaptionMetrics(VOID)
         dHeight = -dHeight;
     if (dWidth <= 1 && dHeight <= 1)
     {
-        gspv.ncm.iCaptionWidth = 46;
-        gspv.ncm.iCaptionHeight = 32;
+        gspv.ncm.iCaptionWidth = UserScaleForSystemDpi(46);
+        gspv.ncm.iCaptionHeight = UserScaleForSystemDpi(32);
         SpiStoreMetric(L"CaptionWidth", gspv.ncm.iCaptionWidth);
         SpiStoreMetric(L"CaptionHeight", gspv.ncm.iCaptionHeight);
     }
 
     RegWriteUserSetting(KEY_METRIC, L"CaptionMetricsMigrated", REG_DWORD, &Marker, sizeof(Marker));
 }
-
 
 static
 VOID

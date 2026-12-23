@@ -9443,11 +9443,6 @@ TfyNetworkToggle(HWND hwndOwner, const RECT *prcAnchor, BOOL bWiredSettings)
     pNetwork->Toggle(hwndOwner, prcAnchor);
 }
 
-VOID TrayNetwork_Toggle(IN HWND hwndOwner, IN const RECT *prcAnchor)
-{
-    TfyNetworkToggle(hwndOwner, prcAnchor, TRUE);
-}
-
 typedef DWORD (WINAPI *PFN_POWERGETACTIVESCHEME)(HKEY, GUID **);
 typedef DWORD (WINAPI *PFN_POWERSETACTIVESCHEME)(HKEY, const GUID *);
 
@@ -9493,6 +9488,26 @@ TfyActivePowerMode(VOID)
     }
     LocalFree(pScheme);
     return iMode;
+}
+
+const GUID *
+TfyQsActiveScheme(VOID)
+{
+    static GUID Scheme;
+    GUID *pScheme = NULL;
+
+    if (!TfyLoadPowrProf() || g_pfnPowerGetActiveScheme(NULL, &pScheme) != ERROR_SUCCESS || !pScheme)
+        return NULL;
+    Scheme = *pScheme;
+    LocalFree(pScheme);
+    return &Scheme;
+}
+
+BOOL
+TfyQsSetActiveScheme(const GUID *pScheme)
+{
+    return pScheme && TfyLoadPowrProf() &&
+           g_pfnPowerSetActiveScheme(NULL, pScheme) == ERROR_SUCCESS;
 }
 
 #define TFY_PWRHIT_NONE  -1

@@ -97,8 +97,7 @@ RunningFromSetupMedia(
     WCHAR SystemDrive[MAX_PATH];
     UINT DriveType;
 
-    if (pSetupData->bUpgradeOnly)
-        return TRUE;
+    UNREFERENCED_PARAMETER(pSetupData);
     if (!GetEnvironmentVariableW(L"SystemDrive", SystemDrive, ARRAYSIZE(SystemDrive) - 1))
         return FALSE;
     StringCchCatW(SystemDrive, ARRAYSIZE(SystemDrive), L"\\");

@@ -3,5 +3,6 @@ resolver = "2"
 members = [
     "audiodg",
     "orosi-audio-dsp",
+    "orosi-audio-engine",
     "orosi-audio-proto",
 ]

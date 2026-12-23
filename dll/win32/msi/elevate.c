@@ -75,6 +75,29 @@ BOOL msi_execute_needs_elevation(MSIPACKAGE *package)
     return uac_is_on() && !process_is_administrator();
 }
 
+BOOL msi_discard_empty_change(MSIPACKAGE *package)
+{
+    MSIFEATURE *feature;
+    MSICOMPONENT *comp;
+    WCHAR *reinstall = msi_dup_property(package->db, L"REINSTALL");
+    BOOL repair = reinstall && *reinstall;
+
+    free(reinstall);
+    if (repair || package->Context != MSIINSTALLCONTEXT_MACHINE || process_is_administrator())
+        return FALSE;
+
+    LIST_FOR_EACH_ENTRY(feature, &package->features, MSIFEATURE, entry)
+    {
+        if (feature->ActionRequest != INSTALLSTATE_UNKNOWN && feature->ActionRequest != feature->Installed)
+            return FALSE;
+    }
+    LIST_FOR_EACH_ENTRY(feature, &package->features, MSIFEATURE, entry)
+        feature->Action = feature->ActionRequest = INSTALLSTATE_UNKNOWN;
+    LIST_FOR_EACH_ENTRY(comp, &package->components, MSICOMPONENT, entry)
+        comp->Action = comp->ActionRequest = INSTALLSTATE_UNKNOWN;
+    return TRUE;
+}
+
 UINT msi_check_machine_rights(MSIPACKAGE *package, int error)
 {
     MSIRECORD *record;

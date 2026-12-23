@@ -407,6 +407,188 @@ TestProfileLifetime(
     WaitForHive(UserSid);
 }
 
+static
+BOOL
+StartSuspended(
+    _Out_ PPROCESS_INFORMATION ProcessInfo)
+{
+    STARTUPINFOW StartupInfo = {sizeof(StartupInfo)};
+    WCHAR CommandLine[MAX_PATH], Exe[MAX_PATH];
+    BOOL Result;
+
+    GetModuleFileNameW(NULL, Exe, ARRAYSIZE(Exe));
+    StringCchPrintfW(CommandLine, ARRAYSIZE(CommandLine), L"\"%ls\"", Exe);
+    Result = CreateProcessWithLogonW(TEST_USER, L".", TEST_PASSWORD, LOGON_WITH_PROFILE, NULL, CommandLine,
+                                     CREATE_NO_WINDOW | CREATE_SUSPENDED, NULL, NULL, &StartupInfo, ProcessInfo);
+    ok(Result, "CreateProcessWithLogonW(suspended) failed %lu\n", GetLastError());
+    return Result;
+}
+
+static
+VOID
+EndProcess(
+    _In_ HANDLE hProcess)
+{
+    TerminateProcess(hProcess, 0);
+    ok(WaitForSingleObject(hProcess, 10000) == WAIT_OBJECT_0, "the process does not end\n");
+}
+
+/* A process of the caller joins after the last one of the start has ended; the next start must not notice */
+static
+VOID
+TestLateProcess(
+    _In_ PCSTR UserSid,
+    _In_ BOOL InnerJob)
+{
+    STARTUPINFOEXW StartupInfo = {{sizeof(StartupInfo)}};
+    PROCESS_INFORMATION First, Late, Next;
+    WCHAR Exe[MAX_PATH];
+    HANDLE hJob = NULL;
+    SIZE_T Size = 0;
+    HKEY hKey;
+    LONG Error;
+    BOOL Result;
+
+    if (!StartSuspended(&First))
+        return;
+    if (InnerJob)
+    {
+        hJob = CreateJobObjectW(NULL, NULL);
+        ok(AssignProcessToJobObject(hJob, First.hProcess), "assigning the first process failed %lu\n", GetLastError());
+    }
+    EndProcess(First.hProcess);
+    WaitForHive(UserSid);
+    if (!StartSuspended(&Next))
+        goto Cleanup;
+
+    GetModuleFileNameW(NULL, Exe, ARRAYSIZE(Exe));
+    InitializeProcThreadAttributeList(NULL, 1, 0, &Size);
+    StartupInfo.lpAttributeList = HeapAlloc(GetProcessHeap(), 0, Size);
+    InitializeProcThreadAttributeList(StartupInfo.lpAttributeList, 1, 0, &Size);
+    if (!InnerJob)
+    {
+        UpdateProcThreadAttribute(StartupInfo.lpAttributeList, 0, PROC_THREAD_ATTRIBUTE_PARENT_PROCESS,
+                                  &First.hProcess, sizeof(HANDLE), NULL, NULL);
+    }
+    Result = CreateProcessW(Exe, NULL, NULL, NULL, FALSE, CREATE_NO_WINDOW | CREATE_SUSPENDED | EXTENDED_STARTUPINFO_PRESENT,
+                            NULL, NULL, &StartupInfo.StartupInfo, &Late);
+    trace("late process, %s: started %d, error %lu\n", InnerJob ? "inner job" : "ended parent", Result, Result ? 0 : GetLastError());
+    if (Result)
+    {
+        if (InnerJob)
+        {
+            Result = AssignProcessToJobObject(hJob, Late.hProcess);
+            trace("late process joins the inner job: %d, error %lu\n", Result, Result ? 0 : GetLastError());
+        }
+        EndProcess(Late.hProcess);
+        CloseHandle(Late.hThread);
+        CloseHandle(Late.hProcess);
+    }
+    DeleteProcThreadAttributeList(StartupInfo.lpAttributeList);
+    HeapFree(GetProcessHeap(), 0, StartupInfo.lpAttributeList);
+
+    Sleep(500);
+    Error = RegOpenKeyExA(HKEY_USERS, UserSid, 0, KEY_READ, &hKey);
+    ok(Error == ERROR_SUCCESS, "%s: the late process took the hive of the next start (error %ld)\n",
+       InnerJob ? "inner job" : "ended parent", Error);
+    if (Error == ERROR_SUCCESS)
+        RegCloseKey(hKey);
+    EndProcess(Next.hProcess);
+    CloseHandle(Next.hThread);
+    CloseHandle(Next.hProcess);
+    WaitForHive(UserSid);
+
+Cleanup:
+    CloseHandle(First.hThread);
+    CloseHandle(First.hProcess);
+    if (hJob)
+        CloseHandle(hJob);
+}
+
+/* Runs in the job of TestCallerInJob; the exit code is the id of the started process */
+static
+DWORD
+RunTokenChild(VOID)
+{
+    STARTUPINFOW StartupInfo = {sizeof(StartupInfo)};
+    PROCESS_INFORMATION ProcessInfo;
+    WCHAR Exe[MAX_PATH];
+    HANDLE hToken;
+
+    GetModuleFileNameW(NULL, Exe, ARRAYSIZE(Exe));
+    if (!LogonUserW(TEST_USER, L".", TEST_PASSWORD, LOGON32_LOGON_INTERACTIVE, LOGON32_PROVIDER_DEFAULT, &hToken))
+        return 0;
+    if (!CreateProcessWithTokenW(hToken, LOGON_WITH_PROFILE, Exe, NULL, CREATE_NO_WINDOW | CREATE_SUSPENDED,
+                                 NULL, NULL, &StartupInfo, &ProcessInfo))
+        return 0;
+    return ProcessInfo.dwProcessId;
+}
+
+/* The job of the profile lies inside the job of the caller, whose limits still apply */
+static
+VOID
+TestCallerInJob(
+    _In_ PCSTR UserSid,
+    _In_ BOOL KillOnClose)
+{
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION Limits = {{{0}}};
+    JOBOBJECT_BASIC_UI_RESTRICTIONS UiLimits = {JOB_OBJECT_UILIMIT_HANDLES};
+    STARTUPINFOW StartupInfo = {sizeof(StartupInfo)};
+    PROCESS_INFORMATION Caller;
+    WCHAR CommandLine[MAX_PATH + 64], Exe[MAX_PATH];
+    PCSTR Name = KillOnClose ? "kill on close" : "user interface limits";
+    HANDLE hJob, hChild;
+    BOOL Result, InJob = FALSE;
+    DWORD ProcessId = 0;
+    LONG Error;
+    HKEY hKey;
+
+    hJob = CreateJobObjectW(NULL, NULL);
+    Limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+    if (KillOnClose)
+        Result = SetInformationJobObject(hJob, JobObjectExtendedLimitInformation, &Limits, sizeof(Limits));
+    else
+        Result = SetInformationJobObject(hJob, JobObjectBasicUIRestrictions, &UiLimits, sizeof(UiLimits));
+    ok(Result, "%s: setting the limits failed %lu\n", Name, GetLastError());
+
+    GetModuleFileNameW(NULL, Exe, ARRAYSIZE(Exe));
+    StringCchPrintfW(CommandLine, ARRAYSIZE(CommandLine), L"\"%ls\" CreateProcessWithLogon token", Exe);
+    Result = CreateProcessW(NULL, CommandLine, NULL, NULL, FALSE, CREATE_NO_WINDOW | CREATE_SUSPENDED, NULL, NULL, &StartupInfo, &Caller);
+    ok(Result, "%s: starting the caller failed %lu\n", Name, GetLastError());
+    if (!Result)
+    {
+        CloseHandle(hJob);
+        return;
+    }
+    ok(AssignProcessToJobObject(hJob, Caller.hProcess), "%s: assigning the caller failed %lu\n", Name, GetLastError());
+    ResumeThread(Caller.hThread);
+    ok(WaitForSingleObject(Caller.hProcess, 30000) == WAIT_OBJECT_0, "%s: the caller does not end\n", Name);
+    GetExitCodeProcess(Caller.hProcess, &ProcessId);
+    CloseHandle(Caller.hThread);
+    CloseHandle(Caller.hProcess);
+
+    hChild = ProcessId ? OpenProcess(PROCESS_ALL_ACCESS, FALSE, ProcessId) : NULL;
+    ok(hChild != NULL, "%s: no process was started (id %lu)\n", Name, ProcessId);
+    if (hChild)
+    {
+        ok(IsProcessInJob(hChild, hJob, &InJob) && InJob, "%s: the process left the job of its caller\n", Name);
+        Sleep(500);
+        Error = RegOpenKeyExA(HKEY_USERS, UserSid, 0, KEY_READ, &hKey);
+        ok(Error == ERROR_SUCCESS, "%s: the hive of the user is not loaded (error %ld)\n", Name, Error);
+        if (Error == ERROR_SUCCESS)
+            RegCloseKey(hKey);
+        if (!KillOnClose)
+            TerminateProcess(hChild, 0);
+    }
+    CloseHandle(hJob);
+    if (hChild)
+    {
+        ok(WaitForSingleObject(hChild, 10000) == WAIT_OBJECT_0, "%s: the process does not end\n", Name);
+        CloseHandle(hChild);
+    }
+    WaitForHive(UserSid);
+}
+
 START_TEST(CreateProcessWithLogon)
 {
     USER_INFO_1 UserInfo = {0};
@@ -424,6 +606,7 @@ START_TEST(CreateProcessWithLogon)
     NET_API_STATUS Status;
     char **argv;
     BOOL Result;
+    ULONG i;
 
     if (winetest_get_mainargs(&argv) >= 4 && !strcmp(argv[2], "child"))
         ExitProcess(RunChild(argv[3]));
@@ -431,6 +614,8 @@ START_TEST(CreateProcessWithLogon)
         ExitProcess(RunProfileChild(argv[3]));
     if (winetest_get_mainargs(&argv) >= 3 && !strcmp(argv[2], "leave"))
         ExitProcess(RunLeaveChild());
+    if (winetest_get_mainargs(&argv) >= 3 && !strcmp(argv[2], "token"))
+        ExitProcess(RunTokenChild());
     if (winetest_get_mainargs(&argv) >= 4 && !strcmp(argv[2], "logonsid"))
         ExitProcess(RunLogonSidChild(argv[3]));
     if (winetest_get_mainargs(&argv) >= 4 &&
@@ -483,6 +668,10 @@ START_TEST(CreateProcessWithLogon)
     }
 
     TestProfileLifetime(UserSid);
+    for (i = 0; i < 6; i++)
+        TestLateProcess(UserSid, i & 1);
+    TestCallerInJob(UserSid, TRUE);
+    TestCallerInJob(UserSid, FALSE);
 
     /* As on Windows, the new logon carries the caller's logon SID and no logon SID of its own */
     {

@@ -851,6 +851,7 @@ PrepareAndDoCopyThread(
     SystemPartition = pSetupData->bUpgrade ? FindInstalledSystemPartition(InstallPartition) : NULL;
     if (SystemPartition)
     {
+        pSetupData->PartitionList->SystemPartition = SystemPartition;
         SystemVolume->NeedsCheck = TRUE;
     }
     else if (!InitSystemPartition(pSetupData->PartitionList, InstallPartition, &SystemPartition,
@@ -954,6 +955,7 @@ PrepareAndDoCopyThread(
                                                   &pSetupData->USetupData.SystemRootPath,
                                                   &pSetupData->USetupData.SourceRootPath,
                                                   &pSetupData->USetupData.DestinationArcPath,
+                                                  &pSetupData->USetupData.DestinationRootPath,
                                                   ((pSetupData->USetupData.BootLoaderLocation == 2) ? 1 : 0) |
                                                   (pSetupData->bWindowsFirst ? BOOT_OPTION_AFTER_WINDOWS : 0) |
                                                   (pSetupData->bUpgrade ? BOOT_OPTION_KEEP_ORDER : 0) |

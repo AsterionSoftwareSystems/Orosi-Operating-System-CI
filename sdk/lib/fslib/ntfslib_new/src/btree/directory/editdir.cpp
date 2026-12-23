@@ -4754,6 +4754,10 @@ Directory::FoldKeylessIndexNode(
                                                                (Path[Freed] * AllocationUnit) / RecordSize, FALSE));
             }
         }
+        else
+        {
+            KeyNotOnDisk = TRUE;
+        }
         Status = STATUS_SUCCESS;
         if (ParentIsRoot || !(FirstIndexEntry(ParentHeader)->Flags & INDEX_ENTRY_END))
             break;

@@ -310,6 +310,19 @@ KindGlyph(TileKind Kind)
     }
 }
 
+static BOOL
+KindAvailable(TileKind Kind, const TFYQSNET *pNet, const TFYDEVICES *pRadios, BOOL bBattery)
+{
+    switch (Kind)
+    {
+        case TileKind::Network: return pNet->bHasWlan || pNet->bWiredActive;
+        case TileKind::Bluetooth: return pRadios->cDevices != 0;
+        case TileKind::Airplane: return pNet->bHasWlan || pRadios->cDevices;
+        case TileKind::EnergySaver: return bBattery;
+        default: return TRUE;
+    }
+}
+
 static UINT
 KindLabelId(TileKind Kind)
 {
@@ -329,9 +342,9 @@ static const WCHAR szTileLayoutKey[] = L"Software\\Orosi\\QuickSettings";
 static UINT
 ReadKindList(LPCWSTR pszValue, WCHAR names[][24], UINT cMax)
 {
-    WCHAR szBuf[16 * 24];
+    WCHAR szBuf[16 * 24 + 2];
     HKEY hKey;
-    DWORD cb = sizeof(szBuf), type = 0;
+    DWORD cb = sizeof(szBuf) - 2 * sizeof(WCHAR), type = 0;
     UINT c = 0;
     LPCWSTR p;
 
@@ -344,6 +357,8 @@ ReadKindList(LPCWSTR pszValue, WCHAR names[][24], UINT cMax)
         return 0;
     }
     RegCloseKey(hKey);
+    szBuf[cb / sizeof(WCHAR)] = 0;
+    szBuf[cb / sizeof(WCHAR) + 1] = 0;
     for (p = szBuf; *p && c < cMax; p += lstrlenW(p) + 1)
     {
         UINT i;
@@ -400,14 +415,24 @@ Panel::LoadTileLayout()
 VOID
 Panel::SaveTileLayout()
 {
-    WCHAR order[16][24], hidden[16][24];
-    UINT cOrder = 0, cHidden = 0, i;
+    WCHAR order[16][24], saved[16][24], hidden[16][24];
+    UINT cOrder = 0, cSaved, cHidden = 0, i, k;
 
     for (i = 0; i < m_cTiles; i++)
     {
         LPCWSTR pszName = TileKindName(m_Tiles[i].Kind);
         if (pszName)
             StringCchCopyW(order[cOrder++], 24, pszName);
+    }
+    cSaved = ReadKindList(L"TileOrder", saved, _countof(saved));
+    for (k = 0; k < cSaved && cOrder < _countof(order); k++)
+    {
+        UINT n;
+        for (n = 0; n < cOrder; n++)
+            if (!lstrcmpW(order[n], saved[k]))
+                break;
+        if (n == cOrder)
+            StringCchCopyW(order[cOrder++], 24, saved[k]);
     }
     for (i = 0; i < m_cHidden; i++)
         StringCchCopyW(hidden[cHidden++], 24, m_szHidden[i]);
@@ -739,12 +764,13 @@ Panel::LayoutAdd()
     for (i = 0; i < m_cHidden; i++)
     {
         TileKind kind;
-        if (TileKindFromName(m_szHidden[i], &kind))
+        if (TileKindFromName(m_szHidden[i], &kind) &&
+            KindAvailable(kind, &m_Net, &m_Radios, m_bBattery))
+        {
             AddItem(ItemKind::AddTileRow, (int)kind, Sc(12), y, m_size.cx - Sc(12), y + Sc(DeviceRowH - 4));
-        y += Sc(DeviceRowH);
+            y += Sc(DeviceRowH);
+        }
     }
-    if (!m_cHidden)
-        y += Sc(DeviceRowH);
     y += Sc(12);
     SetRect(&m_rcDivider, 0, y - Sc(6), m_size.cx, y - Sc(5));
     SetRect(&m_rcFooter, 0, y, m_size.cx, y + Sc(FooterH));
@@ -1114,7 +1140,8 @@ Panel::Activate(int iItem)
             SetEdit(FALSE);
             break;
         case ItemKind::AddButton:
-            ShowPage(Page::Add);
+            if (m_cHidden)
+                ShowPage(Page::Add);
             break;
         case ItemKind::AddTileRow:
             AddHiddenTile((TileKind)item.Index);
@@ -1778,8 +1805,12 @@ Panel::PaintTile(ShellFrame::Canvas &canvas, UINT iTile, const RECT &rcTile, con
         canvas.FillEllipse(rcBadge, m_Pal.PanelText);
         SetRect(&rcBar, rcBadge.left + Sc(3), rcBadge.top + Sc(6), rcBadge.right - Sc(3), rcBadge.top + Sc(8));
         canvas.Fill(rcBar, m_Pal.PanelBg);
-        if (m_bTileDragging && iTile == (UINT)m_iDropBefore)
-            canvas.Line(rcTile.left, rcTile.bottom - Sc(2), rcTile.right, rcTile.bottom - Sc(2), m_Pal.AccentBg);
+        if (m_bTileDragging &&
+            ((UINT)m_iDropBefore == iTile || ((UINT)m_iDropBefore == m_cTiles && iTile == m_cTiles - 1)))
+        {
+            int x = ((UINT)m_iDropBefore == iTile) ? rcTile.left : rcTile.right;
+            canvas.Line(x, rcTile.top + Sc(4), x, rcTile.bottom - Sc(4), m_Pal.AccentBg);
+        }
     }
 }
 
@@ -2002,12 +2033,14 @@ Panel::OnPaint(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandled)
             {
                 WCHAR szText[32];
                 RECT rcText = item.rc;
+                COLORREF cr = m_cHidden ? m_Pal.PanelText : m_Pal.DimText;
 
-                PaintHover(canvas, (int)i, (float)Sc(4));
+                if (m_cHidden)
+                    PaintHover(canvas, (int)i, (float)Sc(4));
                 Glyph(canvas, RECT{ item.rc.left, item.rc.top, item.rc.left + Sc(24), item.rc.bottom },
-                      Sc(16), L"add_16_regular", m_Pal.PanelText);
+                      Sc(16), L"add_16_regular", cr);
                 rcText.left += Sc(28);
-                canvas.Text(String(IDS_QS_ADD, szText, _countof(szText)), rcText, m_hFont, m_Pal.PanelText,
+                canvas.Text(String(IDS_QS_ADD, szText, _countof(szText)), rcText, m_hFont, cr,
                             DT_LEFT | DT_VCENTER | DT_SINGLELINE);
             }
         }
@@ -2033,11 +2066,9 @@ Panel::OnMouseMove(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandled)
 
     if (m_iDragTile >= 0 && m_bEdit)
     {
-        int iItem = FindItem(ItemKind::TileToggle, m_iDragTile);
-
-        if (iItem >= 0 && !m_bTileDragging &&
-            (abs(pt.x - m_Items[iItem].rc.left) > Sc(8) ||
-             abs(pt.y - m_Items[iItem].rc.top) > Sc(8)))
+        if (!m_bTileDragging &&
+            (abs(pt.x - m_ptTilePress.x) > Sc(8) ||
+             abs(pt.y - m_ptTilePress.y) > Sc(8)))
             m_bTileDragging = TRUE;
         if (m_bTileDragging)
         {
@@ -2046,8 +2077,10 @@ Panel::OnMouseMove(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandled)
 
             if (iHit2 >= 0 && m_Items[iHit2].Kind == ItemKind::TileToggle)
             {
-                iBefore = m_Items[iHit2].Index;
-                if (iBefore == m_iDragTile)
+                const RECT &rc = m_Items[iHit2].rc;
+
+                iBefore = m_Items[iHit2].Index + (pt.x >= (rc.left + rc.right) / 2 ? 1 : 0);
+                if (iBefore == m_iDragTile || iBefore == (UINT)m_iDragTile + 1)
                     iBefore = -1;
             }
             if (iBefore != m_iDropBefore)
@@ -2122,6 +2155,7 @@ Panel::OnLButtonDown(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandled)
             m_iDragTile = m_Items[m_iPressed].Index;
             m_bTileDragging = FALSE;
             m_iDropBefore = -1;
+            m_ptTilePress = pt;
             SetCapture();
         }
     }

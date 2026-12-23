@@ -167,6 +167,7 @@ private:
     int m_iDragTile;
     BOOL m_bTileDragging;
     int m_iDropBefore;
+    POINT m_ptTilePress;
     WCHAR m_szHidden[16][24];
     UINT m_cHidden;
 

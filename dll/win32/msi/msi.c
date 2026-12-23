@@ -234,13 +234,13 @@ static DWORD start_trace_tick;
 void msi_start_trace_begin( const WCHAR *package )
 {
     start_trace_tick = GetTickCount() | 1;
-    ERR("install start: %s\n", debugstr_w(package));
+    WARN("install start: %s\n", debugstr_w(package));
 }
 
 void msi_start_trace( const char *stage )
 {
     if (start_trace_tick)
-        ERR("install start: %s after %lu ms\n", stage, GetTickCount() - start_trace_tick);
+        WARN("install start: %s after %lu ms\n", stage, GetTickCount() - start_trace_tick);
 }
 
 void msi_start_trace_end( const char *stage )
@@ -1802,7 +1802,7 @@ UINT WINAPI MsiGetPatchInfoExW(LPCWSTR szPatchCode, LPCWSTR szProductCode,
                                   &prod, FALSE) != ERROR_SUCCESS)
             goto done;
 
-        res = RegOpenKeyExW(prod, L"Patches", 0, KEY_ALL_ACCESS, &prodpatches);
+        res = RegOpenKeyExW(prod, L"Patches", 0, KEY_READ, &prodpatches);
         if (res != ERROR_SUCCESS)
             goto done;
 

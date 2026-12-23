@@ -1,9 +1,11 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # SPDX-FileCopyrightText: 2026 Ahmed ARIF
 #
-# Full ICU icu.dll of a LiberNT release. The image keeps the stub icu.dll; the
-# second stage installs libernt-icu-<release>-<arch>.msi over it. The build
-# only catalogs the payload icu.dll so code integrity accepts the installed one.
+# Full ICU icu.dll of a LiberNT release. When the pinned payload is verified the
+# image ships it (ICU_PAYLOAD_DLL, ICU_PAYLOAD_LICENSE) in place of the stub, as
+# Windows ships icu.dll; without it the stub stays and the second stage installs
+# libernt-icu-<release>-<arch>.msi over it. The payload icu.dll is cataloged so
+# code integrity accepts it either way.
 # sdk/tools/icu_payload.py builds the payload.
 
 set(ICU_PAYLOAD_RELEASE "72.1-1")
@@ -42,8 +44,11 @@ else()
     libernt_download_payload(LiberNT/LiberNT "icu-${ICU_PAYLOAD_RELEASE}" "${_payload_name}"
         "${_payload_zip}" "${_payload_hash}" _payload_error)
     if(NOT _payload_error STREQUAL "")
-        message(STATUS "ICU: downloading the payload failed (${_payload_error}); "
-            "the second-stage icu.dll will not be cataloged.")
+        if(ARCH STREQUAL "amd64")
+            message(FATAL_ERROR "Downloading the ICU payload failed: ${_payload_error}\n"
+                "To build offline, pass a local copy with -DICU_PAYLOAD=<zip>.")
+        endif()
+        message(STATUS "ICU: downloading the payload failed (${_payload_error}); the image keeps the small icu.dll.")
         return()
     endif()
 endif()
@@ -75,3 +80,5 @@ if(_payload_dll_want)
     endif()
 endif()
 set_property(GLOBAL APPEND PROPERTY CI_SYSTEM_FILES "${_payload_extract}/system32/icu.dll")
+set(ICU_PAYLOAD_DLL "${_payload_extract}/system32/icu.dll")
+set(ICU_PAYLOAD_LICENSE "${_payload_extract}/licenses/ICU-LICENSE")

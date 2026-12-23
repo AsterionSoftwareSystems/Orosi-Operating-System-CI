@@ -223,13 +223,13 @@ python3 -I "$tool" "$image" offsets
 # next check has nothing to say.
 python3 -I "$tool" "$image" unoffset
 check
-if ! grep -q "^event 49 $grow " "$workdir/check.txt"; then
+if ! grep -q "^event 50 $grow " "$workdir/check.txt"; then
     cat "$workdir/check.txt" >&2
     echo "name offset 0 in the list of record $grow was not reported" >&2
     exit 1
 fi
 check --fix
-grep -q "^event 50 $grow " "$workdir/check.txt"
+grep -q "^event 51 $grow " "$workdir/check.txt"
 # The entries are valid: nothing may be reported as deleted.
 if grep -q "^event 2[12] " "$workdir/check.txt"; then
     cat "$workdir/check.txt" >&2

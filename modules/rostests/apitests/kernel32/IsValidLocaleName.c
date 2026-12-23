@@ -11,9 +11,11 @@ typedef BOOL (WINAPI *PFN_ISVALIDLOCALENAME)(LPCWSTR);
 START_TEST(IsValidLocaleName)
 {
     PFN_ISVALIDLOCALENAME pIsValidLocaleName;
-    static const PCWSTR Valid[] = { L"en-US", L"es-ES", L"fr-FR", L"de-DE", L"ja-JP" };
-    static const PCWSTR Invalid[] = { L"xx-YY", L"en-", L"-US", L"en_US_x", L"zzzzzzzz",
-                                      L"not a locale", L"en-US-garbage-name" };
+    static const PCWSTR Valid[] = { L"en-US", L"es-ES", L"fr-FR", L"de-DE", L"ja-JP",
+                                    /* Well-formed, although there is no data for them */
+                                    L"xx-YY", L"en-US-garbage-name" };
+    static const PCWSTR Invalid[] = { L"en-", L"-US", L"en_US_x", L"zzzzzzzz",
+                                      L"not a locale" };
     ULONG i;
 
     pIsValidLocaleName = (PFN_ISVALIDLOCALENAME)GetProcAddress(GetModuleHandleW(L"kernel32.dll"),

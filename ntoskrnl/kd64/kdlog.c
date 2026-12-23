@@ -50,6 +50,10 @@ static ULONG64 KdpBootLogReserveEnd;
 static PRETRIEVAL_POINTERS_BUFFER KdpBootLogExtents;
 static UCHAR KdpBootLogTail[PAGE_SIZE];
 
+static ULONG KdpBootLogFailedWrites;
+static NTSTATUS KdpBootLogFailedStatus;
+static ULONG64 KdpBootLogFailedBytes;
+
 static NTSTATUS KdpBootLogAppend(_In_reads_bytes_(Length) PCHAR Data, _In_ ULONG Length)
 {
     IO_STATUS_BLOCK IoStatus;
@@ -80,6 +84,37 @@ static NTSTATUS KdpBootLogAppend(_In_reads_bytes_(Length) PCHAR Data, _In_ ULONG
     }
 
     return STATUS_SUCCESS;
+}
+
+/* One line reports failed writes before the next text that gets through; LogBytes is the log output missing if this one fails. */
+static VOID KdpBootLogWrite(_In_reads_bytes_(Length) PCHAR Data, _In_ ULONG Length, _In_ ULONG64 LogBytes)
+{
+    CHAR Notice[128];
+    NTSTATUS Status = STATUS_SUCCESS;
+
+    if (KdpBootLogFailedWrites != 0)
+    {
+        RtlStringCbPrintfA(Notice, sizeof(Notice), "\n[%lu writes to this log failed, last status 0x%08lx, %I64u bytes of log output were lost]\n",
+                           KdpBootLogFailedWrites, KdpBootLogFailedStatus, KdpBootLogFailedBytes);
+        Status = KdpBootLogAppend(Notice, (ULONG)strlen(Notice));
+        if (NT_SUCCESS(Status))
+        {
+            KdpBootLogFailedWrites = 0;
+            KdpBootLogFailedBytes = 0;
+        }
+    }
+
+    if (Length == 0)
+        return;
+
+    if (NT_SUCCESS(Status))
+        Status = KdpBootLogAppend(Data, Length);
+    if (!NT_SUCCESS(Status))
+    {
+        KdpBootLogFailedWrites++;
+        KdpBootLogFailedStatus = Status;
+        KdpBootLogFailedBytes += LogBytes;
+    }
 }
 
 static VOID KdpBootLogExtendReserve(VOID)
@@ -163,6 +198,7 @@ static VOID NTAPI KdpBootLogThread(_In_ PVOID Context)
     LARGE_INTEGER Interval;
     CHAR Notice[96];
     ULONG64 ReserveEnd;
+    ULONG64 Before;
     ULONG64 Lost;
     ULONG Length;
     BOOLEAN Dirty = FALSE;
@@ -189,11 +225,15 @@ static VOID NTAPI KdpBootLogThread(_In_ PVOID Context)
         if (Lost != 0)
         {
             RtlStringCbPrintfA(Notice, sizeof(Notice), "\n[%I64u bytes of log output were lost before they could be written]\n", Lost);
-            KdpBootLogAppend(Notice, (ULONG)strlen(Notice));
+            KdpBootLogWrite(Notice, (ULONG)strlen(Notice), Lost);
         }
 
-        if (Length != 0)
-            KdpBootLogAppend(KdpBootLogBuffer, Length);
+        if ((Length != 0) || (KdpBootLogFailedWrites != 0))
+        {
+            Before = KdpBootLogWritten;
+            KdpBootLogWrite(KdpBootLogBuffer, Length, Length);
+            Dirty = Dirty || (KdpBootLogWritten != Before);
+        }
 
         if (KdpBootLogStopping)
         {

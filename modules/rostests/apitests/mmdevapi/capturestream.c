@@ -12,6 +12,7 @@
 #include <endpointvolume.h>
 #include <ks.h>
 #include <ksmedia.h>
+#include <reactos/libs/sound/hda_route_search.h>
 #include <stdio.h>
 
 #define BUFFER_DURATION 5000000
@@ -30,6 +31,78 @@ struct capture_client
 };
 
 static IMMDevice *capture_device;
+
+struct route_test_node
+{
+    ULONG id;
+    UCHAR type;
+    ULONG connection_count;
+    USHORT connections[4];
+    BOOLEAN target;
+};
+
+struct route_test_graph
+{
+    struct route_test_node *nodes;
+    ULONG count;
+};
+
+static BOOLEAN NTAPI route_test_describe(void *opaque, ULONG id, UCHAR *type,
+                                         ULONG *connection_count, const USHORT **connections)
+{
+    struct route_test_graph *graph = opaque;
+    ULONG i;
+
+    for (i = 0; i < graph->count; ++i)
+    {
+        if (graph->nodes[i].id != id)
+            continue;
+        *type = graph->nodes[i].type;
+        *connection_count = graph->nodes[i].connection_count;
+        *connections = graph->nodes[i].connections;
+        return TRUE;
+    }
+    return FALSE;
+}
+
+static BOOLEAN NTAPI route_test_is_target(void *opaque, ULONG id)
+{
+    struct route_test_graph *graph = opaque;
+    ULONG i;
+
+    for (i = 0; i < graph->count; ++i)
+    {
+        if (graph->nodes[i].id == id)
+            return graph->nodes[i].target;
+    }
+    return FALSE;
+}
+
+static void test_route_search_graph(void)
+{
+    struct route_test_node nodes[] =
+    {
+        {1, 0x02, 2, {2, 4}, FALSE},
+        {2, 0x03, 2, {1, 3}, FALSE},
+        {3, 0x04, 1, {1}, FALSE}, /* A foreign pin must stop the walk. */
+        {4, 0x02, 2, {2, 5}, FALSE},
+        {5, 0x04, 0, {0}, TRUE},
+    };
+    struct route_test_graph graph = {nodes, ARRAY_SIZE(nodes)};
+    ULONG visits = 0;
+    BOOLEAN found;
+
+    found = HdaRouteReachesPin(&graph, route_test_describe, route_test_is_target, 1, &visits);
+    ok(found, "looped selector/mixer graph did not reach its target pin\n");
+    ok(visits <= ARRAY_SIZE(nodes), "looped graph made %lu visits for %u nodes\n",
+       visits, (unsigned)ARRAY_SIZE(nodes));
+
+    nodes[4].target = FALSE;
+    found = HdaRouteReachesPin(&graph, route_test_describe, route_test_is_target, 1, &visits);
+    ok(!found, "looped graph unexpectedly reached a foreign pin\n");
+    ok(visits <= ARRAY_SIZE(nodes), "failed looped search made %lu visits for %u nodes\n",
+       visits, (unsigned)ARRAY_SIZE(nodes));
+}
 
 static BOOL open_capture_device(void)
 {
@@ -851,6 +924,7 @@ START_TEST(capturestream)
     int argc;
     HRESULT hr;
 
+    test_route_search_graph();
     argc = winetest_get_mainargs(&argv);
     CoInitializeEx(NULL, COINIT_MULTITHREADED);
     if (!open_capture_device())

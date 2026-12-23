@@ -5,22 +5,29 @@
 """check_ntfs_log.py PARTITION_FILE [OFFSET]
 
 Passes when the $LogFile of the NTFS volume at OFFSET (bytes, default 0) is
-unused (all 0xFF, as freshly formatted) or both restart pages say the log was
-closed (no client in use, or the clean flag set). Anything else would start
-as a read-only system volume and stop the boot with 0xC0000218.
+unused (both restart pages all 0xFF, as freshly formatted) or both restart
+pages say the log was closed (no client in use, or the clean flag set).
+Anything else would start as a read-only system volume and stop the boot
+with 0xC0000218.
 """
 import struct
 import sys
 
 LFS_NO_CLIENT = 0xFFFF
 LFS_RESTART_AREA_CLEAN = 0x0002
+USA_STRIDE = 512
 
 
-def fixup(record, sector_size):
+def size_field(value, cluster_size):
+    # boot sector sizes: positive = clusters, negative = 2^-n bytes
+    return value * cluster_size if value > 0 else 1 << -value
+
+
+def fixup(record):
     usa_offset, usa_count = struct.unpack_from("<HH", record, 4)
     usa = record[usa_offset:usa_offset + usa_count * 2]
     for i in range(1, usa_count):
-        end = i * sector_size
+        end = i * USA_STRIDE
         if record[end - 2:end] != usa[0:2]:
             raise ValueError("update sequence mismatch")
         record[end - 2:end] = usa[i * 2:i * 2 + 2]
@@ -46,12 +53,12 @@ def main():
         if boot[3:11] != b"NTFS    ":
             sys.exit(f"{path}: no NTFS boot sector at offset {base}")
         sector_size = struct.unpack_from("<H", boot, 11)[0]
-        cluster_size = sector_size * boot[13]
+        cluster_size = size_field(struct.unpack_from("<b", boot, 13)[0], sector_size)
+        record_size = size_field(struct.unpack_from("<b", boot, 0x40)[0], cluster_size)
         mft_lcn = struct.unpack_from("<q", boot, 0x30)[0]
-        record_size = 1024
 
         image.seek(base + mft_lcn * cluster_size + 2 * record_size)
-        record = fixup(bytearray(image.read(record_size)), sector_size)
+        record = fixup(bytearray(image.read(record_size)))
         offset = struct.unpack_from("<H", record, 0x14)[0]
         log_lcn = None
         while offset + 8 <= record_size:
@@ -65,17 +72,26 @@ def main():
         if log_lcn is None:
             sys.exit(f"{path}: $LogFile has no non-resident data")
 
-        image.seek(base + log_lcn * cluster_size)
-        first = image.read(4096)
-        if first == b"\xff" * len(first):
+        log = base + log_lcn * cluster_size
+        image.seek(log)
+        head = image.read(512)
+        if head == b"\xff" * len(head):
+            # unused log: the second restart page must be unused too
+            image.seek(log)
+            pages = image.read(2 * 4096)
+            if pages != b"\xff" * len(pages):
+                sys.exit(f"{path}: $LogFile restart page 0 is unused but page 1 is not")
             print(f"{path}: $LogFile unused (all 0xFF): OK")
             return
+        if head[:4] != b"RSTR":
+            sys.exit(f"{path}: $LogFile restart page 0 is neither unused nor RSTR")
+        page_size = struct.unpack_from("<I", head, 0x10)[0]
         for page in range(2):
-            image.seek(base + log_lcn * cluster_size + page * 4096)
-            data = bytearray(image.read(4096))
+            image.seek(log + page * page_size)
+            data = bytearray(image.read(page_size))
             if data[:4] != b"RSTR":
-                sys.exit(f"{path}: $LogFile restart page {page} is neither unused nor RSTR")
-            data = fixup(data, sector_size)
+                sys.exit(f"{path}: $LogFile restart page {page} is not RSTR")
+            data = fixup(data)
             area = struct.unpack_from("<H", data, 0x18)[0]
             minor, major = struct.unpack_from("<hh", data, 0x1A)
             in_use, flags = struct.unpack_from("<HH", data, area + 0x0C)

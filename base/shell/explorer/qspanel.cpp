@@ -2721,6 +2721,25 @@ TrayQuickSettings_IsOpen(VOID)
     return g_pPanel && g_pPanel->IsWindow() && g_pPanel->IsWindowVisible() && !g_pPanel->IsClosing();
 }
 
+/* A press on the owner button is a close-press when the panel is open, closing,
+   or was dismissed so recently that this press is what dismissed it. */
+BOOL
+TrayQuickSettings_PressCloses(VOID)
+{
+    if (g_pPanel && g_pPanel->IsWindow() &&
+        (g_pPanel->IsWindowVisible() || g_pPanel->IsClosing()))
+        return TRUE;
+    return GetTickCount64() - g_DismissTick < TFY_REOPEN_GUARD_MS;
+}
+
+VOID
+TrayQuickSettings_Close(VOID)
+{
+    if (g_pPanel && g_pPanel->IsWindow() &&
+        g_pPanel->IsWindowVisible() && !g_pPanel->IsClosing())
+        g_pPanel->FadeOut();
+}
+
 VOID
 TrayQuickSettings_Toggle(IN HWND hwndOwner, IN const RECT *prcAnchor)
 {
@@ -2735,6 +2754,8 @@ TrayQuickSettings_Toggle(IN HWND hwndOwner, IN const RECT *prcAnchor)
             g_pPanel->FadeOut();
             return;
         }
+        if (g_pPanel->IsClosing())
+            return;
         ::DestroyWindow(g_pPanel->m_hWnd);
         g_pPanel = nullptr;
     }

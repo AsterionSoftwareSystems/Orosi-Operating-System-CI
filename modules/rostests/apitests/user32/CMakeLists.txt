@@ -55,6 +55,7 @@ list(APPEND SOURCE
     ForegroundRetake.c
     ForegroundRight.c
     ForegroundSwitchDesktop.c
+    ForegroundNoActivate.c
     ForegroundStartup.c
     GetClassInfo.c
     GetDCEx.c

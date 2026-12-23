@@ -2525,6 +2525,13 @@ static WCHAR *expand_environment( const WCHAR *str )
     return buf.Detach();
 }
 
+/* A batch file runs in cmd.exe, so "runas" elevates its registered command and not the file */
+static BOOL SHELL_IsBatchFile(LPCWSTR lpFile)
+{
+    LPCWSTR pszExt = PathFindExtensionW(lpFile);
+    return !StrCmpIW(pszExt, L".bat") || !StrCmpIW(pszExt, L".cmd");
+}
+
 /*************************************************************************
  *    SHELL_execute [Internal]
  */
@@ -2872,7 +2879,8 @@ static BOOL SHELL_execute(LPSHELLEXECUTEINFOW sei, SHELL_ExecuteW32 execfunc)
     /* Only execute if it has an executable extension */
     BOOL bElevationVerb = sei_tmp.lpVerb &&
                           (!StrCmpIW(sei_tmp.lpVerb, L"runas") || !StrCmpIW(sei_tmp.lpVerb, L"runasuser"));
-    if (PathIsExeW(lpFile) && (!sei_tmp.lpVerb || !*sei_tmp.lpVerb || bVerbResolved || bElevationVerb))
+    BOOL bBatchRunAs = sei_tmp.lpVerb && !StrCmpIW(sei_tmp.lpVerb, L"runas") && SHELL_IsBatchFile(lpFile);
+    if (PathIsExeW(lpFile) && !bBatchRunAs && (!sei_tmp.lpVerb || !*sei_tmp.lpVerb || bVerbResolved || bElevationVerb))
     {
         WCHAR wszExePath[MAX_PATH];
         LPCWSTR SearchPaths[] = { sei_tmp.lpDirectory, NULL };

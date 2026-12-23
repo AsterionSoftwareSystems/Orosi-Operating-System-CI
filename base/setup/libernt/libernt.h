@@ -118,6 +118,7 @@ typedef struct _SETUPDATA
     BOOL bUpgradeOnly;
     BOOL bRestartRequested;
     BOOL bRepairOnly;
+    BOOT_SOURCE_SWEEP BootSources;
     BOOL bAlongside;
     BOOL bWindowsFirst;
     WCHAR WindowsName[32];
@@ -472,6 +473,17 @@ FileSecurityApplyItems(
     _In_ PFILESEC_POLICY Policy,
     _In_ PCWSTR VolumeRoot,
     _In_ PCWSTR InstallationDirectory,
+    _In_ ULONG Count,
+    _In_reads_(Count) const FILESEC_ITEM *Items);
+
+VOID
+CloseBootSourceFolders(
+    _In_ PUSETUP_DATA pSetupData,
+    _Inout_ PBOOT_SOURCE_SWEEP Sweep);
+
+NTSTATUS
+InstallCloseFolders(
+    _In_ PCWSTR VolumeRoot,
     _In_ ULONG Count,
     _In_reads_(Count) const FILESEC_ITEM *Items);
 

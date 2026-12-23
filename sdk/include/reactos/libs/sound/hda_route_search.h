@@ -1,5 +1,5 @@
 /*
- * PROJECT:     ReactOS HDAudio Driver
+ * PROJECT:     Orosi HD Audio driver
  * LICENSE:     GPL-2.0-or-later (https://spdx.org/licenses/GPL-2.0-or-later)
  * PURPOSE:     Allocation-free HDA capture-route graph walk
  * COPYRIGHT:   Copyright 2026 Leeway Open Software

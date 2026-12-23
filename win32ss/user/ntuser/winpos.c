@@ -2404,6 +2404,9 @@ co_WinPosActivateEntry(PWND Window)
 {
    PTHREADINFO pti = PsGetCurrentThreadWin32Thread();
 
+   if (Window->ExStyle & WS_EX_NOACTIVATE)
+      return;
+
    if ( pti->MessageQueue->spwndActive != Window ||
         pti->MessageQueue != gpqForeground )
    {

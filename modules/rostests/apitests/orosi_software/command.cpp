@@ -274,6 +274,10 @@ START_TEST(command)
                                       Action::repair, Privilege::standard);
     ok(msi.plan && msi.plan->msi && msi.plan->elevate && msi.plan->arguments.rfind(L"/fomus {", 0) == 0,
        "msi repair plan: %ls\n", msi.plan ? msi.plan->arguments.c_str() : L"(none)");
+    msi = detail::plan_msi(GUID{0x12345678, 0x1234, 0x5678, {1, 2, 3, 4, 5, 6, 7, 8}}, MsiContext::machine, Action::uninstall,
+                           Privilege::standard);
+    ok(msi.plan && msi.plan->arguments == L"/x {12345678-1234-5678-0102-030405060708} /qb", "msi uninstall plan: %ls\n",
+       msi.plan ? msi.plan->arguments.c_str() : L"(none)");
 
     DeleteFileW(planted.c_str());
     DeleteFileW(planted_rapps.c_str());

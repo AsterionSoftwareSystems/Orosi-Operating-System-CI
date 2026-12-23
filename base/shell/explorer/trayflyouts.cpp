@@ -6064,7 +6064,6 @@ public:
 };
 
 static CTrayVolumeWnd *g_pTrayVolume = NULL;
-static ULONGLONG g_VolDismissTick = 0;
 
 void CTrayVolumeWnd::OnFinalMessage(HWND hWnd)
 {
@@ -6077,7 +6076,6 @@ VOID CTrayVolumeWnd::FadeOut()
 {
     if (!BeginFlyoutClose(m_hWnd))
         return;
-    g_VolDismissTick = m_AnimT0;
 }
 
 struct TFYMIXCOL
@@ -9848,7 +9846,6 @@ public:
 };
 
 static CTrayPowerWnd *g_pTrayPower = NULL;
-static ULONGLONG g_PowerDismissTick = 0;
 
 void CTrayPowerWnd::OnFinalMessage(HWND hWnd)
 {
@@ -9861,7 +9858,6 @@ VOID CTrayPowerWnd::FadeOut()
 {
     if (!BeginFlyoutClose(m_hWnd))
         return;
-    g_PowerDismissTick = m_AnimT0;
 }
 
 VOID

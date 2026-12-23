@@ -721,6 +721,79 @@ static void TestHandshake(void)
     }
 }
 
+static void TestMsg1DescriptorVersions(void)
+{
+    static const struct { rsna_u16 Version; const char *Name; } Cases[] = {
+        { KEYINFO_VER_HMAC_MD5_RC4, "version 1" },
+        { KEYINFO_VER_HMAC_SHA1_AES, "version 2" },
+        { KEYINFO_VER_AES_CMAC_AES, "version 3" },
+    };
+    rsna_u8 ssid[] = { 'V','e','r','N','e','t' };
+    rsna_u8 aa[6]  = { 0x02,0x00,0x00,0x00,0x00,0x01 };
+    rsna_u8 spa[6] = { 0x02,0x00,0x00,0x00,0x00,0x02 };
+    rsna_u8 rsnIe[] = {
+        0x30, 0x14, 0x01, 0x00,
+        0x00, 0x0f, 0xac, 0x04,
+        0x01, 0x00, 0x00, 0x0f, 0xac, 0x04,
+        0x01, 0x00, 0x00, 0x0f, 0xac, 0x02,
+        0x00, 0x00
+    };
+    int c;
+
+    printf("\n--- Message 1 key descriptor versions 1, 2 and 3 (PSK AKM, no AKM hint) ---\n");
+    for (c = 0; c < 3; c++)
+    {
+        RSNA_CTX ctx;
+        rsna_u8 anonce[32], replay[8] = { 0, 0, 0, 0, 0, 0, 0, 1 };
+        rsna_u8 frame[512], reply[512], ptk[64], pmk[RSNA_PMK_LEN], mic[RSNA_SHA1_DIGEST_LEN], rxMic[KEYDESC_MIC_LEN];
+        rsna_size frameLen, replyLen;
+        char name[96];
+        int i;
+
+        RsnaInit(&ctx, ssid, sizeof(ssid), "passphrase123", 13);
+        RsnaSetApAddr(&ctx, aa);
+        RsnaSetStaAddr(&ctx, spa);
+        RsnaSetRsnIe(&ctx, rsnIe, sizeof(rsnIe));
+        RsnaSeed(&ctx, spa, sizeof(spa));
+        RsnaGetPmk(&ctx, pmk);
+        for (i = 0; i < 32; i++) anonce[i] = (rsna_u8)(0x30 + i);
+
+        frameLen = ApBuildKeyFrame(frame, (rsna_u16)(Cases[c].Version | KEYINFO_KEY_TYPE | KEYINFO_KEY_ACK),
+                                   replay, anonce, NULL, NULL, NULL, 0);
+        replyLen = sizeof(reply);
+        RsnaRxEapol(&ctx, frame, frameLen, reply, &replyLen);
+
+        sprintf(name, "%s: msg2 MIC verifies with the key schedule the version implies", Cases[c].Name);
+        {
+            const rsna_u8 *snonce = &reply[EAPOL_HDR_LEN + KEYDESC_OFF_NONCE];
+            rsna_u8 copy[512];
+            int ok;
+
+            memcpy(copy, reply, replyLen);
+            memcpy(rxMic, &copy[EAPOL_HDR_LEN + KEYDESC_OFF_MIC], KEYDESC_MIC_LEN);
+            memset(&copy[EAPOL_HDR_LEN + KEYDESC_OFF_MIC], 0, KEYDESC_MIC_LEN);
+            if (Cases[c].Version == KEYINFO_VER_AES_CMAC_AES)
+            {
+                RsnaDerivePtkSha256(pmk, aa, spa, anonce, snonce, ptk, RSNA_PTK_CCMP_LEN);
+                RsnaAesCmac(ptk, copy, replyLen, mic);
+            }
+            else if (Cases[c].Version == KEYINFO_VER_HMAC_MD5_RC4)
+            {
+                RsnaDerivePtk(pmk, aa, spa, anonce, snonce, ptk, RSNA_PTK_TKIP_LEN);
+                RsnaHmacMd5(ptk, RSNA_KCK_LEN, copy, replyLen, mic);
+            }
+            else
+            {
+                RsnaDerivePtk(pmk, aa, spa, anonce, snonce, ptk, RSNA_PTK_CCMP_LEN);
+                RsnaHmacSha1(ptk, RSNA_KCK_LEN, copy, replyLen, mic);
+            }
+            ok = replyLen != 0 && memcmp(mic, rxMic, KEYDESC_MIC_LEN) == 0;
+            Check(name, ok, NULL, NULL, 0);
+        }
+        RsnaClear(&ctx);
+    }
+}
+
 static int FixedRandom(void *context, rsna_u8 *buffer, rsna_size length)
 {
     rsna_size i;
@@ -1114,6 +1187,7 @@ int main(void)
 
     TestHandshake();
     TestHandshakeTkip();
+    TestMsg1DescriptorVersions();
     TestHandshakeSae();
     TestRandomSource();
 

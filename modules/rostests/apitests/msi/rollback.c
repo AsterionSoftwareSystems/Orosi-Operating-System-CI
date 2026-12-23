@@ -45,6 +45,7 @@ static const PCWSTR Tables[] =
     L"INSERT INTO `InstallExecuteSequence` (`Action`, `Sequence`) VALUES ('CostFinalize', 300)",
     L"INSERT INTO `InstallExecuteSequence` (`Action`, `Sequence`) VALUES ('InstallValidate', 400)",
     L"INSERT INTO `InstallExecuteSequence` (`Action`, `Sequence`) VALUES ('InstallInitialize', 500)",
+    L"INSERT INTO `InstallExecuteSequence` (`Action`, `Sequence`) VALUES ('RemoveFiles', 595)",
     L"INSERT INTO `InstallExecuteSequence` (`Action`, `Sequence`) VALUES ('InstallFiles', 600)",
     L"INSERT INTO `InstallExecuteSequence` (`Action`, `Sequence`) VALUES ('fail', 650)",
     L"INSERT INTO `InstallExecuteSequence` (`Action`, `Sequence`) VALUES ('InstallFinalize', 700)",
@@ -144,6 +145,13 @@ static INT CALLBACK cancel_at_last_file(LPVOID context, UINT type, LPCWSTR messa
     return 0;
 }
 
+static INT CALLBACK count_last_file(LPVOID context, UINT type, LPCWSTR message)
+{
+    if ((type & 0xff000000) == INSTALLMESSAGE_PROGRESS && message && wcsstr(message, L"1: 2 2: 9 "))
+        ++*(UINT *)context;
+    return 0;
+}
+
 static void check_file(PCWSTR name, PCSTR expected, enum ending ending)
 {
     WCHAR path[MAX_PATH];
@@ -168,7 +176,7 @@ static void test_install(enum ending ending)
 {
     BOOL fail = ending != SUCCEEDS;
     UINT expected = ending == SUCCEEDS ? ERROR_SUCCESS : ending == FAILS ? ERROR_INSTALL_FAILURE : ERROR_INSTALL_USEREXIT;
-    UINT cancels = 0;
+    UINT cancels = 0, moves = 0;
     WCHAR properties[MAX_PATH + 32], path[MAX_PATH];
     DWORD attributes;
     UINT r;
@@ -190,10 +198,15 @@ static void test_install(enum ending ending)
     StringCbPrintfW(properties, sizeof(properties), L"INSTALLDIR=\"%ls\"", TargetDir);
     if (ending == CANCELLED)
         MsiSetExternalUIW(cancel_at_last_file, INSTALLLOGMODE_PROGRESS, &cancels);
+    else if (ending == SUCCEEDS)
+        MsiSetExternalUIW(count_last_file, INSTALLLOGMODE_PROGRESS, &moves);
     r = MsiInstallProductW(Package, properties);
     MsiSetExternalUIW(NULL, 0, NULL);
     ok(r == expected, "ending %d: got %u\n", ending, r);
     ok((cancels != 0) == (ending == CANCELLED), "ending %d: %u cancels\n", ending, cancels);
+
+    if (ending == SUCCEEDS)
+        ok(moves == 1, "The copied file moved the bar %u times\n", moves);
 
     check_file(L"changed.txt", fail ? "old" : "package", ending);
     check_file(L"same.txt", "samesame", ending);

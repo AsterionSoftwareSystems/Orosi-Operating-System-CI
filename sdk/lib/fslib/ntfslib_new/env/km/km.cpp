@@ -12,6 +12,7 @@
 #include <ntdddisk.h>
 #include <ntfs_km.h>
 #include <ntfslib_new_internal.h>
+#include "cachestamp.h"
 
 PDEVICE_OBJECT PartDeviceObj = NULL;
 ULONG BytesPerSector = 0;
@@ -138,6 +139,10 @@ static ULONG NtfsCacheDirtyCount = 0;
  * block's DirtySeq. Bumped only under NtfsCacheMutex. ULONGLONG never wraps in
  * practice. */
 static ULONGLONG NtfsCacheWriteSeq = 0;
+/* When each cache set last took new bytes: a block read from the device before
+ * that must not be stored over them. Under NtfsCacheMutex. */
+C_ASSERT(NTFS_CACHE_STAMP_SETS == NTFS_CACHE_SETS);
+static NTFS_CACHE_STAMPS NtfsCacheStamps;
 /* Barrier vs CommitRange selector, read once from the registry. -1 = unread. */
 static volatile LONG NtfsWriteBarrierState = -1;
 
@@ -356,6 +361,7 @@ NtfsCacheInvalidateRange(_In_ PDEVICE_OBJECT Owner,
     {
         NTFS_CACHE_SLOT* Slot = NtfsCacheProbe(Owner, Block);
 
+        NtfsCacheStampNote(&NtfsCacheStamps, Block);
         if (Slot)
         {
             if (Slot->Dirty)
@@ -401,6 +407,7 @@ NtfsCacheUpdateRange(_In_ PDEVICE_OBJECT Owner,
         ULONG Chunk = min(Remaining, NTFS_CACHE_BLOCK_SIZE - BlockOffset);
         NTFS_CACHE_SLOT* Slot = NtfsCacheProbe(Owner, Block);
 
+        NtfsCacheStampNote(&NtfsCacheStamps, Block);
         if (Slot && Slot->Data)
         {
             RtlCopyMemory(Slot->Data + BlockOffset, In, Chunk);
@@ -961,15 +968,19 @@ static
 BOOLEAN
 NtfsCacheCopyOut(_In_ PDEVICE_OBJECT Owner,
                  _In_ ULONGLONG Block, _In_ ULONG BlockOffset,
-                 _In_ ULONG Length, _Out_writes_bytes_(Length) PUCHAR Buffer)
+                 _In_ ULONG Length, _Out_writes_bytes_(Length) PUCHAR Buffer,
+                 _Out_ PULONGLONG MissSeq)
 {
     NTFS_CACHE_SLOT* Slot;
     BOOLEAN Hit = FALSE;
 
+    *MissSeq = 0;
     if (!NtfsCacheReady)
         return FALSE;
 
     ExAcquireFastMutex(&NtfsCacheMutex);
+    /* On a miss the caller reads the device next: the fill is valid only if the block is unchanged since now */
+    *MissSeq = NtfsCacheStampSnapshot(&NtfsCacheStamps);
     Slot = NtfsCacheProbe(Owner, Block);
     if (Slot && Slot->Data)
     {
@@ -984,7 +995,8 @@ static
 NTSTATUS
 NtfsCacheInstall(_In_ PDEVICE_OBJECT Owner,
                  _In_ ULONGLONG Block,
-                 _In_reads_bytes_(NTFS_CACHE_BLOCK_SIZE) PUCHAR Data)
+                 _In_reads_bytes_(NTFS_CACHE_BLOCK_SIZE) PUCHAR Data,
+                 _In_ ULONGLONG ReadSeq)
 {
     NTFS_CACHE_SLOT* Slot;
     NTSTATUS Status;
@@ -996,6 +1008,11 @@ NtfsCacheInstall(_In_ PDEVICE_OBJECT Owner,
 
     /* Never lose an update by dropping the block that is being replaced. */
     ExAcquireFastMutex(&NtfsCacheMutex);
+    if (!NtfsCacheStampAllowsStore(&NtfsCacheStamps, Block, ReadSeq))
+    {
+        ExReleaseFastMutex(&NtfsCacheMutex);
+        return STATUS_SUCCESS;
+    }
     Slot = NtfsCacheVictim(Owner, Block);
     if (!Slot)
     {
@@ -1030,6 +1047,13 @@ NtfsCacheInstall(_In_ PDEVICE_OBJECT Owner,
     // A concurrent writer may have dirtied the newly selected victim.
     // Cache fills must also preserve newer dirty data for this same block.
     if (Slot->Dirty)
+    {
+        ExReleaseFastMutex(&NtfsCacheMutex);
+        return STATUS_SUCCESS;
+    }
+    /* The block took new bytes, and they may already be written back, after
+     * Data was read from the device: storing Data would bring the old bytes back. */
+    if (!NtfsCacheStampAllowsStore(&NtfsCacheStamps, Block, ReadSeq))
     {
         ExReleaseFastMutex(&NtfsCacheMutex);
         return STATUS_SUCCESS;
@@ -1915,7 +1939,9 @@ NtfsReadVolumeContext(_In_opt_ void* Context,
             ULONG BlockOffset = (ULONG)(Current & (NTFS_CACHE_BLOCK_SIZE - 1));
             ULONG Chunk = min(Remaining, NTFS_CACHE_BLOCK_SIZE - BlockOffset);
 
-            if (!NtfsCacheCopyOut(DeviceObject, Block, BlockOffset, Chunk, Out))
+            ULONGLONG MissSeq;
+
+            if (!NtfsCacheCopyOut(DeviceObject, Block, BlockOffset, Chunk, Out, &MissSeq))
             {
                 PUCHAR BlockData = (PUCHAR)ExAllocatePoolUninitialized(
                     NonPagedPoolNx, NTFS_CACHE_BLOCK_SIZE, 'CftN');
@@ -1934,7 +1960,7 @@ NtfsReadVolumeContext(_In_opt_ void* Context,
                 }
 
                 RtlCopyMemory(Out, BlockData + BlockOffset, Chunk);
-                NtfsCacheInstall(DeviceObject, Block, BlockData);
+                NtfsCacheInstall(DeviceObject, Block, BlockData, MissSeq);
                 ExFreePoolWithTag(BlockData, 'CftN');
             }
 
@@ -2355,13 +2381,16 @@ NtfsWriteVolumeInternal(_In_opt_ void* Context,
         {
             NTFS_CACHE_SLOT* Slot;
             BOOLEAN Absorbed = FALSE;
+            ULONGLONG StagedSeq;
 
             ExAcquireFastMutex(&NtfsCacheMutex);
+            StagedSeq = NtfsCacheStampSnapshot(&NtfsCacheStamps);
             Slot = NtfsCacheProbe(DeviceObject, Block);
             if (Slot && Slot->Data)
             {
                 RtlCopyMemory(Slot->Data + BlockOffset, Buffer, Length);
                 Slot->Generation++;
+                NtfsCacheStampNote(&NtfsCacheStamps, Block);
                 if (!Slot->Dirty)
                 {
                     Slot->DirtySeq = ++NtfsCacheWriteSeq;
@@ -2410,7 +2439,7 @@ NtfsWriteVolumeInternal(_In_opt_ void* Context,
                     if (NT_SUCCESS(FillStatus))
                     {
                         RtlCopyMemory(Staged + BlockOffset, Buffer, Length);
-                        NtfsCacheInstall(DeviceObject, Block, Staged);
+                        NtfsCacheInstall(DeviceObject, Block, Staged, StagedSeq);
 
                         /* Mark it held-back; if the slot was lost meanwhile,
                          * fall through and write through instead. */
@@ -2421,6 +2450,7 @@ NtfsWriteVolumeInternal(_In_opt_ void* Context,
                             // Install may preserve a concurrently modified block.
                             RtlCopyMemory(Slot->Data + BlockOffset, Buffer, Length);
                             Slot->Generation++;
+                            NtfsCacheStampNote(&NtfsCacheStamps, Block);
                             if (!Slot->Dirty)
                             {
                                 Slot->DirtySeq = ++NtfsCacheWriteSeq;

@@ -5,27 +5,33 @@
 
 use crate::stream::{Moment, Port, Stream};
 use alloc::boxed::Box;
-use alloc::vec;
 use alloc::vec::Vec;
 use orosi_audio_dsp::format::encode;
 use orosi_audio_dsp::limit::Limiter;
+use orosi_audio_dsp::{zeroed, Refused};
 use orosi_audio_proto::format::Format;
 use orosi_audio_proto::message::StreamId;
 
 pub struct Mixer<P> {
     device: Format,
     streams: Vec<(StreamId, Box<Stream<P>>)>,
+    /// kept here, because the list may have got more room than was asked for
+    most_streams: usize,
+    most_bytes: usize,
+    bytes: usize,
     mix: Vec<f32>,
     limiter: Option<Limiter>,
     mixed: u64,
 }
 
 impl<P: Port> Mixer<P> {
-    /// Room for `limit` streams is taken now, so that adding one does not allocate.
+    /// At most `streams` streams, which together hold at most `bytes`. The room for the list is taken now, so that adding one does not allocate.
     /// Shared sound needs the limiter. A program that has the device alone gets its samples through unchanged.
-    pub fn new(device: Format, period: u32, limit: usize, shared: bool) -> Self {
-        let limiter = shared.then(|| Limiter::new(device.channels(), device.rate(), period));
-        Self { limiter, device, streams: Vec::with_capacity(limit), mix: vec![0.0; period as usize * device.channels()], mixed: 0 }
+    pub fn new(device: Format, period: u32, streams: usize, bytes: usize, shared: bool) -> Result<Self, Refused> {
+        let limiter = if shared { Some(Limiter::new(device.channels(), device.rate(), period)?) } else { None };
+        let mut list = Vec::new();
+        list.try_reserve_exact(streams).map_err(|_| Refused::NoMemory)?;
+        Ok(Self { limiter, device, streams: list, most_streams: streams, most_bytes: bytes, bytes: 0, mix: zeroed(period as usize * device.channels())?, mixed: 0 })
     }
 
     pub fn device(&self) -> Format {
@@ -38,9 +44,11 @@ impl<P: Port> Mixer<P> {
 
     /// Gives the stream back if there is no room or the number is taken.
     pub fn add(&mut self, id: StreamId, stream: Box<Stream<P>>) -> Result<(), Box<Stream<P>>> {
-        if self.streams.len() == self.streams.capacity() || self.get(id).is_some() {
+        let bytes = self.bytes.saturating_add(stream.bytes());
+        if self.streams.len() >= self.most_streams || bytes > self.most_bytes || self.get(id).is_some() {
             return Err(stream);
         }
+        self.bytes = bytes;
         self.streams.push((id, stream));
         Ok(())
     }
@@ -48,7 +56,9 @@ impl<P: Port> Mixer<P> {
     /// The stream goes back to the caller, because freeing memory does not belong on the mixing thread.
     pub fn remove(&mut self, id: StreamId) -> Option<Box<Stream<P>>> {
         let at = self.streams.iter().position(|s| s.0 == id)?;
-        Some(self.streams.swap_remove(at).1)
+        let s = self.streams.swap_remove(at).1;
+        self.bytes -= s.bytes();
+        Some(s)
     }
 
     pub fn get(&mut self, id: StreamId) -> Option<&mut Stream<P>> {
@@ -128,7 +138,7 @@ mod tests {
     }
 
     fn open(m: &mut Mixer<Side>, n: u64, f: Format, capacity: u32) -> Rc<RefCell<Program>> {
-        let p = Rc::new(RefCell::new(Program { ring: vec![0; (capacity * f.frame_bytes()) as usize], counter: 0, status: Status::default(), signals: 0 }));
+        let p = Rc::new(RefCell::new(Program { ring: std::vec![0; (capacity * f.frame_bytes()) as usize], counter: 0, status: Status::default(), signals: 0 }));
         let s = Stream::new(Side(p.clone()), f, NonZeroU32::new(capacity).unwrap(), m.device(), m.period_frames()).unwrap();
         assert!(m.add(id(n), Box::new(s)).is_ok());
         assert!(m.get(id(n)).unwrap().start());
@@ -149,7 +159,7 @@ mod tests {
     }
 
     fn period(m: &mut Mixer<Side>, played: u64) -> Vec<i16> {
-        let mut out = vec![0; PERIOD as usize * 4];
+        let mut out = std::vec![0; PERIOD as usize * 4];
         assert_eq!(m.period(&mut out, played, played * 10), PERIOD as usize);
         out.chunks(4).map(|f| { assert_eq!(f[..2], f[2..]); i16::from_le_bytes([f[0], f[1]]) }).collect()
     }
@@ -160,7 +170,7 @@ mod tests {
 
     #[test]
     fn one_stream_passes_unchanged_across_the_end_of_its_ring() {
-        let mut m = Mixer::new(device(), PERIOD, 4, false);
+        let mut m = Mixer::new(device(), PERIOD, 4, usize::MAX, false).unwrap();
         let p = open(&mut m, 1, device(), 1056);
         for n in 0..50 {
             write(&p, 2, ramp(n * PERIOD, PERIOD));
@@ -172,7 +182,7 @@ mod tests {
 
     #[test]
     fn closing_the_first_stream_leaves_the_others_alone() {
-        let mut m = Mixer::new(device(), PERIOD, 4, false);
+        let mut m = Mixer::new(device(), PERIOD, 4, usize::MAX, false).unwrap();
         let (a, b) = (open(&mut m, 1, device(), 960), open(&mut m, 2, device(), 960));
         write(&a, 2, [1000; 960]);
         write(&b, 2, [300; 960]);
@@ -186,7 +196,7 @@ mod tests {
     #[test]
     fn a_bad_counter_stops_only_that_stream() {
         for bad in [u64::MAX, 961, 1 << 63] {
-            let mut m = Mixer::new(device(), PERIOD, 4, false);
+            let mut m = Mixer::new(device(), PERIOD, 4, usize::MAX, false).unwrap();
             let (a, b) = (open(&mut m, 1, device(), 960), open(&mut m, 2, device(), 960));
             write(&b, 2, [300; 960]);
             a.borrow_mut().counter = bad;
@@ -197,7 +207,7 @@ mod tests {
             assert!(!m.get(id(1)).unwrap().start() && !m.get(id(1)).unwrap().reset());
             assert_eq!(period(&mut m, 0), [300; 480]);
         }
-        let mut m = Mixer::new(device(), PERIOD, 4, false);
+        let mut m = Mixer::new(device(), PERIOD, 4, usize::MAX, false).unwrap();
         let a = open(&mut m, 1, device(), 960);
         write(&a, 2, [5; 500]);
         period(&mut m, 0);
@@ -208,7 +218,7 @@ mod tests {
 
     #[test]
     fn bad_samples_do_not_reach_another_stream() {
-        let mut m = Mixer::new(device(), PERIOD, 4, false);
+        let mut m = Mixer::new(device(), PERIOD, 4, usize::MAX, false).unwrap();
         let a = open(&mut m, 1, format(48000, 2, true), 960);
         let b = open(&mut m, 2, device(), 960);
         write(&b, 2, [300; 960]);
@@ -222,7 +232,7 @@ mod tests {
 
     #[test]
     fn an_empty_buffer_is_silence_and_is_counted() {
-        let mut m = Mixer::new(device(), PERIOD, 4, false);
+        let mut m = Mixer::new(device(), PERIOD, 4, usize::MAX, false).unwrap();
         let p = open(&mut m, 1, device(), 960);
         write(&p, 2, [700; 100]);
         let out = period(&mut m, 0);
@@ -235,7 +245,7 @@ mod tests {
 
     #[test]
     fn position_follows_what_is_heard_and_stands_still_in_a_gap() {
-        let mut m = Mixer::new(device(), PERIOD, 4, false);
+        let mut m = Mixer::new(device(), PERIOD, 4, usize::MAX, false).unwrap();
         let p = open(&mut m, 1, device(), 960);
         let heard = |p: &Rc<RefCell<Program>>| p.borrow().status.heard;
         write(&p, 2, [1; 480]);
@@ -259,7 +269,7 @@ mod tests {
 
     #[test]
     fn a_stopped_stream_is_silent_and_keeps_its_sound() {
-        let mut m = Mixer::new(device(), PERIOD, 4, false);
+        let mut m = Mixer::new(device(), PERIOD, 4, usize::MAX, false).unwrap();
         let p = open(&mut m, 1, device(), 960);
         write(&p, 2, [50; 960]);
         assert!(m.get(id(1)).unwrap().stop() && !m.get(id(1)).unwrap().stop());
@@ -273,7 +283,7 @@ mod tests {
     fn other_rates_and_channels_keep_time() {
         for (rate, channels) in [(44100, 2), (44100, 1), (22050, 6), (96000, 2), (8000, 1), (384000, 8)] {
             let f = format(rate, channels, false);
-            let mut m = Mixer::new(device(), PERIOD, 1, false);
+            let mut m = Mixer::new(device(), PERIOD, 1, usize::MAX, false).unwrap();
             let p = open(&mut m, 1, f, rate / 10);
             let mut last = Vec::new();
             for n in 0..100 {
@@ -291,7 +301,7 @@ mod tests {
 
     #[test]
     fn loud_programs_together_stay_below_full_level_and_the_position_counts_the_delay() {
-        let mut m = Mixer::new(device(), PERIOD, 4, true);
+        let mut m = Mixer::new(device(), PERIOD, 4, usize::MAX, true).unwrap();
         let all: Vec<_> = (1..=4).map(|n| open(&mut m, n, device(), 960)).collect();
         for n in 0..20 {
             all.iter().for_each(|p| write(p, 2, [20000; 480]));
@@ -304,7 +314,7 @@ mod tests {
 
     #[test]
     fn the_limit_and_double_numbers_are_refused() {
-        let mut m = Mixer::new(device(), PERIOD, 2, false);
+        let mut m = Mixer::new(device(), PERIOD, 2, usize::MAX, false).unwrap();
         let room = m.streams.capacity();
         for n in 0..room as u64 {
             open(&mut m, n + 1, device(), 960);
@@ -314,5 +324,19 @@ mod tests {
         m.remove(id(1));
         assert!(m.add(id(2), spare()).is_err());
         assert!(m.add(id(99), spare()).is_ok());
+    }
+
+    #[test]
+    fn memory_has_a_limit() {
+        let slow = Format::parse(&[1, 0, 1, 0, 0x40, 0x1F, 0, 0, 0x80, 0x3E, 0, 0, 2, 0, 16, 0]).unwrap(); // 8 kHz, mono, 16 bit
+        let make = || Box::new(Stream::new(Side(Rc::new(RefCell::new(Program { ring: Vec::new(), counter: 0, status: Status::default(), signals: 0 }))), slow, NonZeroU32::MIN, device(), PERIOD).unwrap());
+        let one = make().bytes();
+        assert!(one > 257 * 64 * 4, "the table of the converter is counted: {one}");
+        let mut m = Mixer::new(device(), PERIOD, 9, 2 * one + 1, false).unwrap();
+        assert!(m.add(StreamId::MIN, make()).is_ok());
+        assert!(m.add(StreamId::new(2).unwrap(), make()).is_ok());
+        assert!(m.add(StreamId::new(3).unwrap(), make()).is_err());
+        drop(m.remove(StreamId::MIN));
+        assert!(m.add(StreamId::new(3).unwrap(), make()).is_ok());
     }
 }

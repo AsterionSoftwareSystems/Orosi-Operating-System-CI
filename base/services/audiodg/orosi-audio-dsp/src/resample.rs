@@ -6,8 +6,7 @@
 //! A windowed-sinc filter bank (Blackman-Harris window). The position is kept as an exact fraction, so there is no drift.
 //! The work for each output frame is fixed when the converter is made.
 
-use crate::MAX_CHANNELS;
-use alloc::vec;
+use crate::{zeroed, Refused, MAX_CHANNELS};
 use alloc::vec::Vec;
 use core::f64::consts::PI;
 
@@ -39,13 +38,10 @@ pub struct Resampler {
 }
 
 impl Resampler {
-    /// `None` for a rate of 0, a ratio above the limit or a bad channel count.
-    pub fn new(in_rate: u32, out_rate: u32, channels: usize) -> Option<Self> {
-        if in_rate == 0 || out_rate == 0 || !(1..=MAX_CHANNELS).contains(&channels) {
-            return None;
-        }
-        if in_rate > out_rate.checked_mul(MAX_RATIO)? || out_rate > in_rate.checked_mul(MAX_RATIO)? {
-            return None;
+    /// `Unsupported` for a rate of 0, a ratio above the limit or a bad channel count.
+    pub fn new(in_rate: u32, out_rate: u32, channels: usize) -> Result<Self, Refused> {
+        if in_rate == 0 || out_rate == 0 || !(1..=MAX_CHANNELS).contains(&channels) || in_rate > out_rate.saturating_mul(MAX_RATIO) || out_rate > in_rate.saturating_mul(MAX_RATIO) {
+            return Err(Refused::Unsupported);
         }
         let g = gcd(in_rate, out_rate);
         let (i, o) = (in_rate / g, out_rate / g);
@@ -53,14 +49,19 @@ impl Resampler {
         let stretch = (f64::from(i) / f64::from(o)).max(1.0);
         let half = (ZERO_CROSSINGS as f64 * stretch) as usize + 1;
         let taps = (2 * half).next_multiple_of(LANES);
-        let mut bank = vec![0.0f32; (PHASES + 1) * taps];
+        let mut bank: Vec<f32> = zeroed((PHASES + 1) * taps)?;
         for (p, row) in bank.chunks_exact_mut(taps).enumerate() {
             let shift = p as f64 / PHASES as f64;
             let w = |t: usize| kernel((t as f64 - (half as f64 - 1.0) - shift) / stretch);
             let sum: f64 = (0..taps).map(w).sum();
             row.iter_mut().enumerate().for_each(|(t, v)| *v = (w(t) / sum) as f32);
         }
-        Some(Self { channels, taps, bank, history: vec![0.0; 2 * taps * channels], weights: vec![0.0; taps], head: 0, half, out_rate: o, in_rate: i, frac: 0, need: 1 })
+        Ok(Self { channels, taps, bank, history: zeroed(2 * taps * channels)?, weights: zeroed(taps)?, head: 0, half, out_rate: o, in_rate: i, frac: 0, need: 1 })
+    }
+
+    /// Memory this converter holds. The table grows with the ratio when the rate goes down, up to 3 MB.
+    pub fn bytes(&self) -> usize {
+        size_of::<f32>() * (self.bank.capacity() + self.history.capacity() + self.weights.capacity())
     }
 
     /// Input frames by which the output is late.
@@ -207,7 +208,7 @@ mod tests {
 
     fn run(i: u32, o: u32, src: &[f32]) -> Vec<f32> {
         let mut r = Resampler::new(i, o, 1).unwrap();
-        let mut dst = vec![0.0; (src.len() as u64 * u64::from(o) / u64::from(i)) as usize + 2];
+        let mut dst = std::vec![0.0; (src.len() as u64 * u64::from(o) / u64::from(i)) as usize + 2];
         let (used, made) = r.process(src, &mut dst);
         assert_eq!(used, src.len());
         dst.truncate(made);
@@ -279,8 +280,8 @@ mod tests {
             let mut r = Resampler::new(i, o, 2).unwrap();
             for out in [1usize, 480, 7, 0, 441, 3] {
                 let need = r.input_needed(out);
-                let mut d = vec![0.0; out * 2];
-                assert_eq!(r.process(&vec![0.1; need * 2], &mut d), (need, out), "{i} to {o}, {out}");
+                let mut d = std::vec![0.0; out * 2];
+                assert_eq!(r.process(&std::vec![0.1; need * 2], &mut d), (need, out), "{i} to {o}, {out}");
             }
         }
     }
@@ -289,7 +290,7 @@ mod tests {
     fn channels_stay_apart() {
         let mut r = Resampler::new(44100, 48000, 2).unwrap();
         let src: Vec<f32> = tone(44100, 500.0, 2000).iter().flat_map(|v| [*v, 0.0]).collect();
-        let mut d = vec![0.0; 4400];
+        let mut d = std::vec![0.0; 4400];
         let (_, made) = r.process(&src, &mut d);
         assert!(d[..made * 2].chunks(2).all(|f| f[1] == 0.0));
         assert!(d[..made * 2].chunks(2).any(|f| f[0] > 0.4));
@@ -298,7 +299,7 @@ mod tests {
     #[test]
     fn bad_rates_are_refused() {
         for (i, o, c) in [(0, 48000, 2), (48000, 0, 2), (1000, 48001, 2), (48001, 1000, 2), (48000, 48000, 0), (48000, 48000, 9), (u32::MAX, 1, 1)] {
-            assert!(Resampler::new(i, o, c).is_none(), "{i} {o} {c}");
+            assert!(Resampler::new(i, o, c).is_err(), "{i} {o} {c}");
         }
     }
 }

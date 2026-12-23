@@ -4,13 +4,13 @@
 // COPYRIGHT:   Copyright 2026 Leeway Open Software
 
 use crate::history::History;
-use alloc::vec;
 use alloc::vec::Vec;
 use core::num::NonZeroU32;
 use orosi_audio_dsp::channels::Matrix;
 use orosi_audio_dsp::format::decode;
 use orosi_audio_dsp::mix::{add, Gain};
 use orosi_audio_dsp::resample::Resampler;
+use orosi_audio_dsp::{zeroed, Refused};
 use orosi_audio_proto::counter::{Fault, Reader, Span};
 use orosi_audio_proto::format::Format;
 
@@ -75,30 +75,35 @@ pub struct Stream<P> {
 }
 
 impl<P: Port> Stream<P> {
-    /// `None` if the format cannot be converted for this device.
-    pub fn new(port: P, format: Format, capacity: NonZeroU32, device: Format, period: u32) -> Option<Self> {
+    /// `Unsupported` if the format cannot be converted for this device.
+    pub fn new(port: P, format: Format, capacity: NonZeroU32, device: Format, period: u32) -> Result<Self, Refused> {
         let period = period as usize;
         let resampler = if format.rate() == device.rate() { None } else { Some(Resampler::new(format.rate(), device.rate(), format.channels())?) };
         // one frame more than the average need, because the need changes by one between periods
         let input = resampler.as_ref().map_or(period, |r| r.input_needed(period).max(period * format.rate() as usize / device.rate() as usize + 2));
-        Some(Self {
+        Ok(Self {
             port,
             format,
             state: State::Stopped,
             reader: Reader::new(capacity),
-            map: Matrix::new(format.channels(), format.mask(), device.channels(), device.mask())?,
+            map: Matrix::new(format.channels(), format.mask(), device.channels(), device.mask()).ok_or(Refused::Unsupported)?,
             gain: Gain::new(1.0),
             history: History::default(),
             base: 0,
             heard: 0,
             time: 0,
             lost: 0,
-            raw: vec![0; input * format.frame_bytes() as usize],
-            samples: vec![0.0; input * format.channels()],
-            at_rate: vec![0.0; if resampler.is_some() { period * format.channels() } else { 0 }],
-            mapped: vec![0.0; period * device.channels()],
+            raw: zeroed(input * format.frame_bytes() as usize)?,
+            samples: zeroed(input * format.channels())?,
+            at_rate: zeroed(if resampler.is_some() { period * format.channels() } else { 0 })?,
+            mapped: zeroed(period * device.channels())?,
             resampler,
         })
+    }
+
+    /// Memory this stream holds, so that the engine can keep all of them below a limit.
+    pub fn bytes(&self) -> usize {
+        size_of::<Self>() + self.raw.capacity() + size_of::<f32>() * (self.samples.capacity() + self.at_rate.capacity() + self.mapped.capacity()) + self.resampler.as_ref().map_or(0, Resampler::bytes)
     }
 
     pub fn state(&self) -> State {

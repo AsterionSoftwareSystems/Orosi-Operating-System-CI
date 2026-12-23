@@ -40,10 +40,10 @@ def restart_page(checkpoint, current):
     return seal(p, 0x1e)
 def record(this, kind, data):
     return struct.pack('<QQQIHHIIH6x', this, 0, 0, len(data), 0, 0, kind, 0, 0) + data
-def record_page(data, last, last_end, next_free):
+def record_page(data, last, last_end, next_free, flags=1):
     p = bytearray(page)
     p[0:4] = b'RCRD'
-    struct.pack_into('<QIHHH6xQ', p, 8, last, 1, 1, 1, next_free, last_end)
+    struct.pack_into('<QIHHH6xQ', p, 8, last, flags, 1, 1, next_free, last_end)
     p[0x40:0x40 + len(data)] = data
     return seal(p, 0x28)
 if command == 'check':
@@ -51,7 +51,7 @@ if command == 'check':
         f.seek(target * cluster)
         sys.exit(f.read(4) != b'\xe0\x1f\0\0')
 first = 4 * page + 0x40
-crossing = command in ('crossing', 'crossing-lost')
+crossing = command in ('crossing', 'crossing-lost', 'start-in-tail', 'fragment')
 restart = struct.pack('<II', 1, 0).ljust(0xf40 if crossing else 0x40, b'\0')
 second = first + 0x30 + len(restart)
 checkpoint = record(lsn(first), 2, restart)
@@ -69,6 +69,17 @@ if crossing:
 else:
     home = record_page(checkpoint, lsn(first), lsn(first), 0x40 + len(checkpoint))
     tail = record_page(checkpoint + change, 4 * page, lsn(second), 0x40 + len(checkpoint + change))
+after = b'\xff' * page
+if command == 'start-in-tail':
+    # page 4 is newer in its tail copy, where the change starts; page 5 is in place
+    after = record_page(rest, lsn(second), lsn(second), (0x40 + len(rest) + 7) & ~7)
+    tail = record_page(stream[:room], 4 * page, lsn(first), 0x40 + len(checkpoint))
+    home = record_page(checkpoint, lsn(first), lsn(first), 0x40 + len(checkpoint))
+if command == 'fragment':
+    # no record ends in the tail copy, and its home page is left from the round before
+    tail = record_page(rest, 5 * page, 0, 0x40, 0)
+    after = record_page(rest, lsn(second) - (1 << (64 - seqbits)), lsn(second) - (1 << (64 - seqbits)),
+                        (0x40 + len(rest) + 7) & ~7)
 if command.endswith('-lost'):
     tail = bytearray(b'\xff' * page)
 if command == 'tail-ahead':
@@ -77,7 +88,7 @@ if command == 'tail-ahead':
 current = lsn(second) if command.endswith('-lost') else lsn(first)
 with open(image, 'r+b') as f:
     f.seek(lcn * cluster)
-    f.write(restart_page(lsn(first), current) * 2 + b'\xff' * page + tail + home)
+    f.write(restart_page(lsn(first), current) * 2 + b'\xff' * page + tail + home + after)
 PY
 
 run() {
@@ -98,7 +109,9 @@ run() {
 
 run tail writable
 run crossing writable
+run start-in-tail writable
 run tail-lost read-only
+run fragment read-only
 run crossing-lost read-only
 run tail-ahead read-only
 

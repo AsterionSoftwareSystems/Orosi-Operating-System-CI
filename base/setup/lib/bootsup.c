@@ -9,6 +9,7 @@
 /* INCLUDES *****************************************************************/
 
 #include "precomp.h"
+#include <pseh/pseh2.h>
 
 #include <ntddstor.h> // For STORAGE_DEVICE_NUMBER
 #include <ntddscsi.h>
@@ -1420,7 +1421,7 @@ BcdStoreNamesPartition(
     HANDLE File, Section;
     PVOID Base;
     ULONG Size, i;
-    BOOLEAN Found = FALSE;
+    volatile BOOLEAN Found = FALSE;
 
     RtlInitUnicodeString(&OsRoot, OsPath);
     if (!NT_SUCCESS(GetVolumeBcdElement(&OsRoot, Element)))
@@ -1430,8 +1431,17 @@ BcdStoreNamesPartition(
     if (!NT_SUCCESS(OpenAndMapFile(NULL, Path, &File, &Size, &Section, &Base, FALSE)))
         return FALSE;
 
-    for (i = 0; !Found && Size >= IdSize && i <= Size - IdSize; i += sizeof(ULONG))
-        Found = RtlEqualMemory((PUCHAR)Base + i, Element + BCD_DEVICE_PARTITION_OFFSET, IdSize);
+    _SEH2_TRY
+    {
+        for (i = 0; !Found && Size >= IdSize && i <= Size - IdSize; i += sizeof(ULONG))
+            Found = RtlEqualMemory((PUCHAR)Base + i, Element + BCD_DEVICE_PARTITION_OFFSET, IdSize);
+    }
+    _SEH2_EXCEPT(EXCEPTION_EXECUTE_HANDLER)
+    {
+        /* The disk with the store could not be read */
+        Found = FALSE;
+    }
+    _SEH2_END;
 
     UnMapAndCloseFile(File, Section, Base);
     return Found;

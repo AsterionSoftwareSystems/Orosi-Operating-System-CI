@@ -261,6 +261,7 @@ BEGIN
     IDS_QS_DISCONNECTING "Disconnecting..."
     IDS_QS_ACCESSIBILITY "Accessibility"
     IDS_QS_AIRPLANE "Airplane mode"
+    IDS_QS_ENERGYSAVER "Energy saver"
     IDS_TASKBARPROP_GROUP_ALWAYS "Always combine, hide labels"
     IDS_TASKBARPROP_GROUP_FULL "Combine when taskbar is full"
     IDS_TASKBARPROP_GROUP_NEVER "Never combine"

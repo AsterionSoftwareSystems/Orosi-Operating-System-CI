@@ -329,6 +329,19 @@ Panel::BuildTiles()
         pTile->pszGlyph = L"airplane_20_regular";
         String(IDS_QS_AIRPLANE, pTile->szLabel, _countof(pTile->szLabel));
     }
+    if (m_bBattery)
+    {
+        /* Energy saver switches to the power-saving scheme; on when that scheme is active */
+        static const GUID g_PowerSaver = { 0xA1841308, 0x3541, 0x4FAB, { 0xBC, 0x81, 0xF7, 0x15, 0x56, 0xF2, 0x0B, 0x4A } };
+        const GUID *pScheme = TfyQsActiveScheme();
+
+        pTile = &m_Tiles[m_cTiles++];
+        pTile->Kind = TileKind::EnergySaver;
+        pTile->bEnabled = pScheme != NULL;
+        pTile->bOn = pScheme && IsEqualGUID(*pScheme, g_PowerSaver);
+        pTile->pszGlyph = L"battery_saver_20_regular";
+        String(IDS_QS_ENERGYSAVER, pTile->szLabel, _countof(pTile->szLabel));
+    }
     if (m_iTilePage * TilesPerPage >= max(m_cTiles, 1u))
         m_iTilePage = 0;
 }
@@ -575,6 +588,42 @@ Panel::ToggleTile(UINT iTile)
             }
             if (m_Radios.cDevices && !TfyToggleDevices(m_hWnd, &m_Radios, bAirplane))
                 return;
+            break;
+        }
+        case TileKind::EnergySaver:
+        {
+            /* On: the power-saving scheme is active; off: restore the scheme saved at turn-on */
+            static const GUID g_PowerSaver = { 0xA1841308, 0x3541, 0x4FAB, { 0xBC, 0x81, 0xF7, 0x15, 0x56, 0xF2, 0x0B, 0x4A } };
+            static const GUID g_Balanced = { 0x381B4222, 0xF694, 0x41F0, { 0x96, 0x85, 0xFF, 0x5B, 0xB2, 0x60, 0xDF, 0x2E } };
+            static const WCHAR szKey[] = L"Software\\Orosi\\QuickSettings";
+            static const WCHAR szValue[] = L"EnergySaverRestore";
+            HKEY hKey;
+            DWORD cb;
+
+            if (tile.bOn)
+            {
+                const GUID *pCurrent = TfyQsActiveScheme();
+                if (RegCreateKeyExW(HKEY_CURRENT_USER, szKey, 0, NULL, 0, KEY_WRITE, NULL, &hKey, NULL) == ERROR_SUCCESS)
+                {
+                    if (pCurrent && !IsEqualGUID(*pCurrent, g_PowerSaver))
+                        RegSetValueExW(hKey, szValue, 0, REG_BINARY, (const BYTE *)pCurrent, sizeof(GUID));
+                    RegCloseKey(hKey);
+                }
+                if (!TfyQsSetActiveScheme(&g_PowerSaver))
+                    return;
+            }
+            else
+            {
+                GUID Restore = g_Balanced;
+                if (RegOpenKeyExW(HKEY_CURRENT_USER, szKey, 0, KEY_READ, &hKey) == ERROR_SUCCESS)
+                {
+                    cb = sizeof(Restore);
+                    RegQueryValueExW(hKey, szValue, NULL, NULL, (BYTE *)&Restore, &cb);
+                    RegCloseKey(hKey);
+                }
+                if (!TfyQsSetActiveScheme(&Restore))
+                    return;
+            }
             break;
         }
         case TileKind::Accessibility:
@@ -1982,6 +2031,8 @@ Panel::ItemName(UINT i, LPWSTR pszName, int cchName) const
                 String(IDS_QS_BLUETOOTH, pszName, cchName);
             else if (m_Tiles[item.Index].Kind == TileKind::Airplane)
                 String(IDS_QS_AIRPLANE, pszName, cchName);
+            else if (m_Tiles[item.Index].Kind == TileKind::EnergySaver)
+                String(IDS_QS_ENERGYSAVER, pszName, cchName);
             else if (m_Tiles[item.Index].Kind == TileKind::Accessibility)
                 String(IDS_QS_ACCESSIBILITY, pszName, cchName);
             else
@@ -2075,7 +2126,8 @@ Panel::ItemState(UINT i) const
     if ((int)i == m_iHot)
         dwState |= STATE_SYSTEM_HOTTRACKED;
     if (item.Kind == ItemKind::TileToggle &&
-        (m_Tiles[item.Index].bSplit || m_Tiles[item.Index].Kind == TileKind::Airplane) &&
+        (m_Tiles[item.Index].bSplit || m_Tiles[item.Index].Kind == TileKind::Airplane ||
+         m_Tiles[item.Index].Kind == TileKind::EnergySaver) &&
         m_Tiles[item.Index].bOn)
         dwState |= STATE_SYSTEM_CHECKED;
     if (item.Kind == ItemKind::TileToggle && !m_Tiles[item.Index].bEnabled)

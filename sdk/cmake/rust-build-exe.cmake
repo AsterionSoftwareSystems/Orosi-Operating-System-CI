@@ -83,7 +83,10 @@ unset(ENV{RUSTC_WRAPPER})
 execute_process(
     COMMAND "${_cargo}" build --release --locked --offline --bin "${CRATE}"
     WORKING_DIRECTORY "${MANIFEST_DIR}"
-    RESULT_VARIABLE _rc)
+    RESULT_VARIABLE _rc OUTPUT_VARIABLE _output ERROR_VARIABLE _output)
+if(_output MATCHES "will be ignored")
+    message(FATAL_ERROR "rust-build-exe: a cargo warning that must not be ignored")
+endif()
 if(NOT _rc EQUAL 0)
     message(FATAL_ERROR "rust-build-exe: cargo build failed (${_rc})")
 endif()

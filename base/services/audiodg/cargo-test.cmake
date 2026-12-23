@@ -44,7 +44,10 @@ endforeach()
 execute_process(
     COMMAND "${_cargo}" test --locked --offline ${_args}
     WORKING_DIRECTORY "${MANIFEST_DIR}"
-    RESULT_VARIABLE _rc)
+    RESULT_VARIABLE _rc OUTPUT_VARIABLE _output ERROR_VARIABLE _output)
+if(_output MATCHES "will be ignored")
+    message(FATAL_ERROR "cargo-test: a cargo warning that must not be ignored")
+endif()
 if(NOT _rc EQUAL 0)
     message(FATAL_ERROR "cargo-test: cargo test failed (${_rc})")
 endif()

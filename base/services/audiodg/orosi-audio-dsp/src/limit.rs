@@ -128,7 +128,7 @@ mod tests {
     fn a_reduction_goes_away_at_the_measured_rate() {
         for (level, seconds) in [(1.5f32, 0.19), (4.0, 0.63)] {
             let mut x = tone(level, 4800);
-            x.extend([0.5f32; 2 * 96000]);
+            x.extend(core::iter::repeat_n(0.5f32, 2 * 96000));
             let (y, d) = run(x);
             let back = y[2 * (4800 + d)..].chunks(2).position(|f| f[0] >= 0.4999).unwrap() as f32 / 48000.0;
             assert!((back - seconds).abs() < 0.02, "{level}: {back}");

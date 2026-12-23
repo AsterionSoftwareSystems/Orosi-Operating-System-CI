@@ -268,8 +268,7 @@ FileRecord::UpdateParentIndexEntry(
         IndexRecordSize < sizeof(IndexBuffer) ||
         IndexRecordSize %
             DiskVolume->BytesPerSector != 0 ||
-        IndexRoot->ClusPerIndexRec !=
-            (UCHAR)DiskVolume->ClustersPerIndexRecord)
+        !IsValidBlocksPerIndexRecord(DiskVolume, IndexRoot->ClusPerIndexRec))
     {
         Status = STATUS_FILE_CORRUPT_ERROR;
         goto Done;

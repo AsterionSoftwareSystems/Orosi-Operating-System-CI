@@ -745,10 +745,6 @@ IntDefWindowProc(
             PointerDefWindowProc(Wnd, Msg, wParam);
             break;
 
-      case WM_TOUCH:
-            PointerDefWindowProcTouch(Wnd, lParam);
-            break;
-
       case WM_GETTEXTLENGTH:
       {
             PWSTR buf;

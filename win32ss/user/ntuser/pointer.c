@@ -464,7 +464,7 @@ PointerProcessTouchFrame(
     PointerCommitFrame(Source, FALSE);
 }
 
-/* A window registered with RegisterTouchWindow gets WM_TOUCH instead of pointer messages */
+/* A window registered with RegisterTouchWindow gets WM_TOUCH from DefWindowProc of its pointer messages */
 static
 BOOLEAN
 PointerIsTouchWindow(
@@ -499,50 +499,35 @@ co_PointerResolveRoute(
     Route->Resolved = TRUE;
 }
 
-/* One WM_TOUCH per frame and window, on the first message of the frame that window retrieves; the others are dropped */
+/* DefWindowProc of a pointer message posts one WM_TOUCH per frame to a registered window, as Windows does */
 static
 VOID
-PointerToTouchMessage(
-    _Inout_ MSG *Msg,
+PointerPostTouch(
     _In_ PPOINTER_FRAME Frame,
-    _In_ HWND hwnd,
-    _In_ UINT32 PointerId)
+    _In_ HWND hwnd)
 {
     PPOINTER_ROUTE Other;
     ULONG Index, Free = MAXULONG, Count = 0;
 
-    UNREFERENCED_PARAMETER(PointerId);
-    if (Msg->message != WM_POINTERENTER && Msg->message != WM_POINTERLEAVE)
+    for (Index = 0; Index < Frame->Count; Index++)
     {
-        for (Index = 0; Index < Frame->Count; Index++)
-        {
-            if (Frame->TouchDelivered[Index] == hwnd)
-                break;
-            if (!Frame->TouchDelivered[Index] && Free == MAXULONG)
-                Free = Index;
-        }
-        if (Index == Frame->Count && Free != MAXULONG)
-        {
-            for (Index = 0; Index < Frame->Count; Index++)
-            {
-                Other = PointerTouchRoute(Frame->Info[Index].pointerInfo.pointerId);
-                if (Other && Other->Resolved && Other->hwndTarget == hwnd && Other->HitTest == HTCLIENT)
-                    Count++;
-            }
-            if (Count)
-                Frame->TouchDelivered[Free] = hwnd;
-        }
+        if (Frame->TouchDelivered[Index] == hwnd)
+            return;
+        if (!Frame->TouchDelivered[Index] && Free == MAXULONG)
+            Free = Index;
+    }
+    if (Free == MAXULONG)
+        return;
+    for (Index = 0; Index < Frame->Count; Index++)
+    {
+        Other = PointerTouchRoute(Frame->Info[Index].pointerInfo.pointerId);
+        if (Other && Other->Resolved && Other->hwndTarget == hwnd && Other->HitTest == HTCLIENT)
+            Count++;
     }
     if (!Count)
-    {
-        Msg->message = WM_NULL;
-        Msg->wParam = 0;
-        Msg->lParam = 0;
         return;
-    }
-    Msg->message = WM_TOUCH;
-    Msg->wParam = Count;
-    Msg->lParam = (LPARAM)Frame->FrameId;
+    Frame->TouchDelivered[Free] = hwnd;
+    UserPostMessage(hwnd, WM_TOUCH, Count, (LPARAM)Frame->FrameId);
 }
 
 VOID
@@ -563,19 +548,8 @@ co_PointerRouteMessage(
         return;
     PointerId = GET_POINTERID_WPARAM(Msg->wParam);
     Route = PointerTouchRoute(PointerId);
-    if (!Route)
+    if (!Route || !PointerFindFrame(ExtraInfo))
         return;
-    if (!PointerFindFrame(ExtraInfo))
-    {
-        /* The frame aged out before the application read it: a registered window gets nothing rather than raw pointer messages */
-        if (PointerIsTouchWindow(ValidateHwndNoErr(Route->Resolved ? Route->hwndTarget : Msg->hwnd)))
-        {
-            Msg->message = WM_NULL;
-            Msg->wParam = 0;
-            Msg->lParam = 0;
-        }
-        return;
-    }
 
     if (Msg->message == WM_POINTERDOWN && !Route->Resolved)
     {
@@ -615,11 +589,6 @@ co_PointerRouteMessage(
                 default:
                     break;
             }
-        }
-        else if ((Frame = PointerFindFrame(ExtraInfo)) &&
-                 PointerIsTouchWindow(ValidateHwndNoErr(Route->hwndTarget)))
-        {
-            PointerToTouchMessage(Msg, Frame, Route->hwndTarget, PointerId);
         }
     }
 
@@ -766,6 +735,11 @@ PointerDefWindowProc(
     Frame = PointerFindFrame(pti->MessageQueue->ExtraInfo);
     if (!Frame)
         return;
+    if ((Msg == WM_POINTERDOWN || Msg == WM_POINTERUPDATE || Msg == WM_POINTERUP) &&
+        Route->Resolved && Route->hwndTarget == UserHMGetHandle(Wnd) && PointerIsTouchWindow(Wnd))
+    {
+        PointerPostTouch(Frame, UserHMGetHandle(Wnd));
+    }
     Info = PointerFindInFrame(Frame, PointerId);
     if (!Info || !(Info->pointerInfo.pointerFlags & POINTER_FLAG_PRIMARY))
         return;
@@ -1019,36 +993,6 @@ PointerGetTouchInputInfo(
         return FALSE;
     }
     return TRUE;
-}
-
-/* DefWindowProc(WM_TOUCH): an application that does not handle touch still gets mouse input */
-VOID
-FASTCALL
-PointerDefWindowProcTouch(
-    _In_ PWND Wnd,
-    _In_ LPARAM lParam)
-{
-    PTHREADINFO pti = PsGetCurrentThreadWin32Thread();
-    POINTER_TOUCH_INFO *Info;
-    PPOINTER_FRAME Frame;
-    PPOINTER_ROUTE Route;
-    POINTER_FLAGS Flags;
-    ULONG Index;
-    UINT Msg;
-
-    if (!pti || !pti->MessageQueue || pti->MessageQueue->ExtraInfo != lParam)
-        return;
-    for (Index = 0; (Frame = PointerFindFrame(lParam)) && Index < Frame->Count; Index++)
-    {
-        Info = &Frame->Info[Index];
-        Route = PointerTouchRoute(Info->pointerInfo.pointerId);
-        if (!Route || !Route->Resolved || Route->hwndTarget != UserHMGetHandle(Wnd))
-            continue;
-        Flags = Info->pointerInfo.pointerFlags;
-        Msg = (Flags & POINTER_FLAG_DOWN) ? WM_POINTERDOWN :
-              (Flags & (POINTER_FLAG_UP | POINTER_FLAG_CANCELED)) ? WM_POINTERUP : WM_POINTERUPDATE;
-        PointerDefWindowProc(Wnd, Msg, MAKEWPARAM(Info->pointerInfo.pointerId, 0));
-    }
 }
 
 VOID

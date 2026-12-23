@@ -263,6 +263,9 @@ PointerPost(
     if (!pwnd || !pwnd->head.pti)
         return;
 
+    if (Message == WM_POINTERDOWN)
+        IntEndStartForeground(pwnd->head.pti->ppi);
+
     Msg.hwnd = hwnd;
     Msg.message = Message;
     Msg.wParam = MAKEWPARAM(Slot->PointerId, LOWORD(Info->pointerInfo.pointerFlags));

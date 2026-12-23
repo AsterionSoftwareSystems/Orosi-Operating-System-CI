@@ -95,6 +95,7 @@ BOOL msi_discard_empty_change(MSIPACKAGE *package)
         feature->Action = feature->ActionRequest = INSTALLSTATE_UNKNOWN;
     LIST_FOR_EACH_ENTRY(comp, &package->components, MSICOMPONENT, entry)
         comp->Action = comp->ActionRequest = INSTALLSTATE_UNKNOWN;
+    package->empty_change = 1;
     return TRUE;
 }
 

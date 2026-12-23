@@ -40,6 +40,8 @@ VWifiMiniportSendNetBufferLists(
     PVWIFI_ADAPTER Adapter = (PVWIFI_ADAPTER)MiniportAdapterContext;
     PNET_BUFFER_LIST Nbl = NetBufferLists;
     ULONG CompleteFlags = 0;
+    PNET_BUFFER_LIST Replies = NULL, *ReplyTail = &Replies;
+    ULONG ReplyCount = 0;
 
     UNREFERENCED_PARAMETER(PortNumber);
 
@@ -61,6 +63,48 @@ VWifiMiniportSendNetBufferLists(
             Adapter->TxOkCount++;
             Adapter->TxBytes += Length;
             NET_BUFFER_LIST_STATUS(Nbl) = NDIS_STATUS_SUCCESS;
+            if (Length <= VWIFI_MAX_FRAME_SIZE && NET_BUFFER_LIST_FIRST_NB(Nbl) != NULL)
+            {
+                PUCHAR Copy = VWifiAllocate(Length);
+
+                if (Copy != NULL)
+                {
+                    PNET_BUFFER_LIST Reply = NULL;
+                    PMDL Mdl = NET_BUFFER_CURRENT_MDL(NET_BUFFER_LIST_FIRST_NB(Nbl));
+                    ULONG Offset = NET_BUFFER_CURRENT_MDL_OFFSET(NET_BUFFER_LIST_FIRST_NB(Nbl));
+                    ULONG Copied = 0;
+
+                    while (Mdl != NULL && Copied < Length)
+                    {
+                        PUCHAR Va = MmGetSystemAddressForMdlSafe(Mdl, LowPagePriority);
+                        ULONG MdlLength = MmGetMdlByteCount(Mdl);
+                        ULONG Chunk;
+
+                        if (Va == NULL)
+                            break;
+                        if (Offset >= MdlLength)
+                        {
+                            Offset -= MdlLength;
+                            Mdl = Mdl->Next;
+                            continue;
+                        }
+                        Chunk = min(MdlLength - Offset, Length - Copied);
+                        RtlCopyMemory(Copy + Copied, Va + Offset, Chunk);
+                        Copied += Chunk;
+                        Offset = 0;
+                        Mdl = Mdl->Next;
+                    }
+                    if (Copied == Length)
+                        Reply = VWifiEchoPeerReply(Adapter, Copy, Length);
+                    VWifiFree(Copy);
+                    if (Reply != NULL)
+                    {
+                        *ReplyTail = Reply;
+                        ReplyTail = &NET_BUFFER_LIST_NEXT_NBL(Reply);
+                        ReplyCount++;
+                    }
+                }
+            }
         }
         else
         {
@@ -75,6 +119,15 @@ VWifiMiniportSendNetBufferLists(
 
     NdisMSendNetBufferListsComplete(Adapter->MiniportAdapterHandle,
                                     NetBufferLists, CompleteFlags);
+
+    if (Replies != NULL)
+    {
+        Adapter->RxOkCount += ReplyCount;
+        NdisMIndicateReceiveNetBufferLists(Adapter->MiniportAdapterHandle, Replies,
+                                           NDIS_DEFAULT_PORT_NUMBER, ReplyCount,
+                                           (CompleteFlags & NDIS_SEND_COMPLETE_FLAGS_DISPATCH_LEVEL) ?
+                                               NDIS_RECEIVE_FLAGS_DISPATCH_LEVEL : 0);
+    }
 }
 
 VOID
@@ -84,11 +137,22 @@ VWifiMiniportReturnNetBufferLists(
     IN PNET_BUFFER_LIST NetBufferLists,
     IN ULONG ReturnFlags)
 {
+    PNET_BUFFER_LIST Nbl = NetBufferLists;
+
     UNREFERENCED_PARAMETER(MiniportAdapterContext);
-    UNREFERENCED_PARAMETER(NetBufferLists);
     UNREFERENCED_PARAMETER(ReturnFlags);
 
-    /* No receive NBLs are indicated, so nothing is ever returned. */
+    while (Nbl != NULL)
+    {
+        PNET_BUFFER_LIST Next = NET_BUFFER_LIST_NEXT_NBL(Nbl);
+        PVOID Frame = Nbl->MiniportReserved[0];
+        PMDL Mdl = Nbl->MiniportReserved[1];
+
+        NdisFreeNetBufferList(Nbl);
+        NdisFreeMdl(Mdl);
+        VWifiFree(Frame);
+        Nbl = Next;
+    }
 }
 
 VOID

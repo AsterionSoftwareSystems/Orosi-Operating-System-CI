@@ -760,6 +760,16 @@ DefWndDoSizeMove(PWND pwnd, WORD wParam)
                                      sizingRect.bottom - sizingRect.top, swp);
             }
          }
+         if (!snap && !iconic && !pWndParent && hittest == HTCAPTION)
+         {
+            PMONITOR pMonitor = UserMonitorFromRect(&pwnd->rcWindow, MONITOR_DEFAULTTONEAREST);
+            if (pMonitor && pwnd->rcWindow.top < pMonitor->rcWork.top)
+            {
+               co_WinPosSetWindowPos(pwnd, NULL, pwnd->rcWindow.left, pMonitor->rcWork.top, 0, 0,
+                                     SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+               ImeUiUpdatePending = TRUE;
+            }
+         }
       }
       else
       {

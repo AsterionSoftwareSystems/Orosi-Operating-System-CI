@@ -167,6 +167,16 @@ if(BUILD_TESTING)
     target_link_libraries(ntfslib_usa_stride_test PRIVATE ntfslib_linux)
     add_test(NAME ntfslib_linux_usa_stride COMMAND ntfslib_usa_stride_test)
 
+    add_executable(ntfslib_usa_stride_a4_test tests/usa_stride_a4.cpp)
+    target_include_directories(ntfslib_usa_stride_a4_test PRIVATE
+        "${NTFSLIB_ROOT}/include/internal")
+    target_link_libraries(ntfslib_usa_stride_a4_test PRIVATE ntfslib_linux)
+    add_test(
+        NAME ntfslib_linux_usa_stride_a4
+        COMMAND ntfslib_usa_stride_a4_test
+            "${CMAKE_CURRENT_LIST_DIR}/tests/fixtures/server2025-4kn"
+    )
+
     add_executable(ntfslib_pool_new_test tests/pool_new.cpp)
     target_include_directories(ntfslib_pool_new_test PRIVATE
         "${NTFSLIB_ROOT}/include/internal")
@@ -177,6 +187,16 @@ if(BUILD_TESTING)
         tests/format_image.cpp
     )
     target_link_libraries(ntfslib_format_image PRIVATE ntfslib_format_host)
+    add_test(
+        NAME ntfslib_linux_format_image_512
+        COMMAND ntfslib_format_image
+            "${CMAKE_CURRENT_BINARY_DIR}/format_image_512.img" 64 4096 SECT512 512
+    )
+    add_test(
+        NAME ntfslib_linux_format_image_4kn
+        COMMAND ntfslib_format_image
+            "${CMAKE_CURRENT_BINARY_DIR}/format_image_4kn.img" 64 4096 SECT4KN 4096
+    )
 
     add_executable(ntfslib_posix_bench
         tests/posix_bench.cpp
@@ -351,6 +371,12 @@ if(BUILD_TESTING AND NTFSLIB_BUILD_FUSE)
             "${CMAKE_CURRENT_LIST_DIR}/tests/format_4k_smoke.sh"
             "$<TARGET_FILE:ntfslib_fuse>"
             ${_ntfslib_format_4k_reference}
+    )
+    add_test(
+        NAME ntfslib_linux_format_4k_entry_header
+        COMMAND /bin/sh
+            "${CMAKE_CURRENT_LIST_DIR}/tests/format_entry_header_smoke.sh"
+            "$<TARGET_FILE:ntfslib_fuse>"
     )
     if(WIM_LIBRARY)
         add_executable(ntfslib_wof_fixture

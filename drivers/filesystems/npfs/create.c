@@ -462,7 +462,8 @@ NpFsdCreate(IN PDEVICE_OBJECT DeviceObject,
     {
         if (Type == NPFS_NTC_ROOT_DCB)
         {
-            Dcb = (PNP_DCB)Ccb;
+            /* The root directory itself; Ccb is only its per-open context (FsContext2) */
+            Dcb = (PNP_DCB)Fcb;
             IoStatus.Status = NpFindRelativePrefix(Dcb,
                                                    &FileName,
                                                    1,
@@ -899,7 +900,7 @@ NpFsdCreateNamedPipe(IN PDEVICE_OBJECT DeviceObject,
             goto Quickie;
         }
 
-        IoStatus.Status = NpFindRelativePrefix(RelatedFileObject->FsContext,
+        IoStatus.Status = NpFindRelativePrefix((PNP_DCB)Fcb,
                                                &FileName,
                                                TRUE,
                                                &Prefix,

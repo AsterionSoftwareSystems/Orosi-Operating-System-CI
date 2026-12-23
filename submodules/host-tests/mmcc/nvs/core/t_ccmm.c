@@ -1326,10 +1326,14 @@ MiDereferenceControlArea(PMI_CONTROL_AREA Control)
     MiSegmentDereference(Control->Segment);
 }
 
+static CCMM_FILE *CcmmImageFlushFile;
+
 BOOLEAN
 MmFlushImageSection(PSECTION_OBJECT_POINTERS Pointers, ULONG Type)
 {
     CHECK(Type == MmFlushForWrite);
+    /* Releasing the file can free the caller's section pointers, so the image flush must come first */
+    CHECK(CcmmImageFlushFile == NULL || MI_ATOMIC_READ32(&CcmmImageFlushFile->Released) == 0);
     return Pointers->ImageSectionObject == NULL;
 }
 
@@ -1531,7 +1535,9 @@ CcmmPurgeWithoutCache(void)
     CHECK(World.System.UnusedSegmentCount == 1);
     CHECK(CcPurgeCacheSection(&Pointers, &Offset, PAGE_SIZE, 0));
     CHECK(File.Released == 0 && World.System.UnusedSegmentCount == 1);
+    CcmmImageFlushFile = &File;
     CHECK(CcPurgeCacheSection(&Pointers, NULL, 0, 0));
+    CcmmImageFlushFile = NULL;
     CHECK(File.Released == 1 && World.System.UnusedSegmentCount == 0);
     if (File.Released == 0)
         CHECK(MiSegmentPurgeUnused(&World.System, 1) == 1);

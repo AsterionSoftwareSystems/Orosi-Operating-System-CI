@@ -269,11 +269,11 @@ PlanResult plan_command(const CommandSource& source, const std::wstring& command
     }
     if (exe.size() < 3 || exe[1] != L':' || exe[2] != L'\\' || exe.find(L'/') != std::wstring::npos)
         return refuse(errc::untrusted_command);
-    if (!ends_with_ci(exe, L".exe"))
+    if (!ends_with_ci(exe, L".exe") || executable_name_banned(exe.substr(exe.find_last_of(L'\\') + 1)))
         return refuse(errc::untrusted_command);
 
     auto pinned = std::make_shared<PinnedFile>();
-    pinned->handle = CreateFileW(exe.c_str(), READ_CONTROL | FILE_READ_ATTRIBUTES, FILE_SHARE_READ, nullptr,
+    pinned->handle = CreateFileW(exe.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
                                  OPEN_EXISTING, 0, nullptr);
     if (pinned->handle == INVALID_HANDLE_VALUE)
         return refuse(GetLastError() == ERROR_ACCESS_DENIED || GetLastError() == ERROR_SHARING_VIOLATION

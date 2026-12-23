@@ -49,6 +49,7 @@ CommunicationsDlgProc(HWND hwndDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
         case WM_INITDIALOG:
         {
             DWORD value = ReadDuckingPreference();
+            SetWindowLongPtrW(hwndDlg, GWLP_USERDATA, FALSE);
             CheckRadioButton(hwndDlg, IDC_COMM_MUTE, IDC_COMM_NONE,
                              IDC_COMM_MUTE + value);
             for (UINT id = IDC_COMM_MUTE; id <= IDC_COMM_NONE; ++id)
@@ -61,6 +62,7 @@ CommunicationsDlgProc(HWND hwndDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
             if (LOWORD(wParam) >= IDC_COMM_MUTE && LOWORD(wParam) <= IDC_COMM_NONE &&
                 HIWORD(wParam) == BN_CLICKED)
             {
+                SetWindowLongPtrW(hwndDlg, GWLP_USERDATA, TRUE);
                 PropSheet_Changed(GetParent(hwndDlg), hwndDlg);
                 return TRUE;
             }
@@ -69,6 +71,11 @@ CommunicationsDlgProc(HWND hwndDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
         case WM_NOTIFY:
             if (((NMHDR *)lParam)->code == PSN_APPLY)
             {
+                if (!GetWindowLongPtrW(hwndDlg, GWLP_USERDATA))
+                {
+                    SetWindowLongPtrW(hwndDlg, DWLP_MSGRESULT, PSNRET_NOERROR);
+                    return TRUE;
+                }
                 DWORD value;
                 for (value = 0; value < 4; value++)
                 {
@@ -80,6 +87,7 @@ CommunicationsDlgProc(HWND hwndDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
                     SetWindowLongPtrW(hwndDlg, DWLP_MSGRESULT, PSNRET_INVALID_NOCHANGEPAGE);
                     return TRUE;
                 }
+                SetWindowLongPtrW(hwndDlg, GWLP_USERDATA, FALSE);
                 SetWindowLongPtrW(hwndDlg, DWLP_MSGRESULT, PSNRET_NOERROR);
                 return TRUE;
             }

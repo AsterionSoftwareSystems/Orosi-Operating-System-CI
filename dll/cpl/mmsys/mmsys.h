@@ -21,6 +21,10 @@
 
 #include "resource.h"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #define CONST_STR_LEN(str) (_countof(str) - 1)
 
 //typedef LONG (CALLBACK *APPLET_PROC)(VOID);
@@ -107,5 +111,9 @@ INT_PTR CALLBACK CommunicationsDlgProc(HWND, UINT, WPARAM, LPARAM);
 
 INT_PTR
 SpeakerVolume(HWND hwndDlg);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif /* _MMSYS_H */

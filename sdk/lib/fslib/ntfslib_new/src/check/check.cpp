@@ -70,8 +70,8 @@ public:
     VolumeCheck(_In_ PVolume TargetVolume,
                 _In_opt_ PNtfsCheckCallback Callback,
                 _In_opt_ void* Context,
-                _In_ ULONG CheckStage,
-                _Out_ PNtfsCheckResult Result)
+                _Out_ PNtfsCheckResult Result,
+                _In_ ULONG CheckStage = 1)
         : V(TargetVolume), Report(Callback), ReportContext(Context), Out(Result), Stage(CheckStage)
     {
         V->ShapeVerifySuppressed++;
@@ -3147,7 +3147,7 @@ NtfsVolumeCheck(
         return STATUS_INVALID_PARAMETER;
 
     {
-        VolumeCheck Check(reinterpret_cast<PVolume>(DiskVolume), Callback, Context, 1, Result);
+        VolumeCheck Check(reinterpret_cast<PVolume>(DiskVolume), Callback, Context, Result);
 
         Status = Check.Run(Repair);
     }
@@ -3166,7 +3166,7 @@ NtfsVolumeCheck(
     }
 
     {
-        VolumeCheck Check(reinterpret_cast<PVolume>(DiskVolume), Callback, Context, 2, &Pass);
+        VolumeCheck Check(reinterpret_cast<PVolume>(DiskVolume), Callback, Context, &Pass, 2);
 
         Status = Check.Run(Repair);
     }

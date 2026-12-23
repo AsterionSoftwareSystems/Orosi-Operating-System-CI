@@ -70,12 +70,13 @@ void report_error(const char* msg, ...)
 #ifdef __REACTOS__
 static void report_package_error(DWORD error)
 {
-    WCHAR *message = NULL;
+    WCHAR title[64], *message = NULL;
 
     if (!FormatMessageW(FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_IGNORE_INSERTS,
                         NULL, error, 0, (WCHAR *)&message, 0, NULL))
         return;
-    MessageBoxW(NULL, message, L"Windows Installer", MB_OK | MB_ICONERROR);
+    LoadStringW(GetModuleHandleW(NULL), IDS_TITLE, title, ARRAY_SIZE(title));
+    MessageBoxW(NULL, message, title, MB_OK | MB_ICONERROR);
     LocalFree(message);
 }
 

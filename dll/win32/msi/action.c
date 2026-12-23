@@ -4509,6 +4509,11 @@ static UINT ACTION_PublishProduct(MSIPACKAGE *package)
     MSIRECORD *uirow;
     BOOL republish = FALSE;
 
+#ifdef __REACTOS__
+    if (package->empty_change)
+        return ERROR_SUCCESS;
+#endif
+
     if (package->script == SCRIPT_NONE)
         return msi_schedule_action(package, SCRIPT_INSTALL, L"PublishProduct");
 
@@ -5274,6 +5279,11 @@ static UINT ACTION_RegisterProduct(MSIPACKAGE *package)
     HKEY hkey, props, upgrade_key;
     UINT rc;
 
+#ifdef __REACTOS__
+    if (package->empty_change)
+        return ERROR_SUCCESS;
+#endif
+
     if (package->script == SCRIPT_NONE)
         return msi_schedule_action(package, SCRIPT_INSTALL, L"RegisterProduct");
 
@@ -5612,6 +5622,11 @@ static UINT ACTION_RegisterUser(MSIPACKAGE *package)
     LPWSTR buffer, productid = NULL;
     UINT i, rc = ERROR_SUCCESS;
     MSIRECORD *uirow;
+
+#ifdef __REACTOS__
+    if (package->empty_change)
+        return ERROR_SUCCESS;
+#endif
 
     if (package->script == SCRIPT_NONE)
         return msi_schedule_action(package, SCRIPT_INSTALL, L"RegisterUser");

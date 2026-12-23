@@ -22,6 +22,8 @@
 #define CHILD_DYNAMIC_CODE_ALLOWED 0x800
 #define CHILD_BIND_FAILED 0x1000
 #define CHILD_NO_RANDOM 0x2000
+#define CHILD_WRITE_REFUSED 0x4000
+#define CHILD_WROTE_HIGH 0x8000
 
 #define APPCONTAINER_TORTURE_CHILDREN 6
 
@@ -379,6 +381,7 @@ RunChild(BOOL Lpac, PCSTR ExpectedDesktop)
     if (ExpectedDesktop)
     {
         HDESK Desktop;
+        HANDLE Object;
         WCHAR ActualDesktop[128], WantedDesktop[128];
         DWORD NameLength;
         BOOL InJob = FALSE;
@@ -404,6 +407,16 @@ RunChild(BOOL Lpac, PCSTR ExpectedDesktop)
                          "window creation on AppContainer desktop", GetLastError());
         else
             DestroyWindow(Window);
+        /* Granted to the package: a missing label is medium, up to there the container may write */
+        Object = OpenEventW(EVENT_MODIFY_STATE, FALSE, L"Global\\sbx_ac_child_nolabel");
+        if (!Object) SbxChildFail(&Failures, CHILD_WRITE_REFUSED, "write to an object without a label", GetLastError());
+        else CloseHandle(Object);
+        Object = OpenEventW(EVENT_MODIFY_STATE, FALSE, L"Global\\sbx_ac_child_high");
+        if (Object)
+        {
+            SbxChildFail(&Failures, CHILD_WROTE_HIGH, "write to an object with a high label", 0);
+            CloseHandle(Object);
+        }
         if (!IsProcessInJob(GetCurrentProcess(), NULL, &InJob) || !InJob)
             SbxChildFail(&Failures, CHILD_JOB_MISSING,
                          "AppContainer process job assignment", GetLastError());
@@ -985,6 +998,7 @@ TestConcurrentCompositeChildren(PSID Package)
     LPWSTR UserString = UserSidString(), PackageString = NULL;
     WCHAR Application[MAX_PATH] = L"", StageDirectory[MAX_PATH] = L"";
     WCHAR DesktopName[64], StationName[128], FullDesktopName[260];
+    HANDLE NoLabel = NULL, High = NULL;
     WCHAR Sddl[512], CommandLine[MAX_PATH * 2];
     DWORD OptOut = PROCESS_CREATION_ALL_APPLICATION_PACKAGES_OPT_OUT;
     DWORD NameLength, ExitCode;
@@ -1019,7 +1033,12 @@ TestConcurrentCompositeChildren(PSID Package)
                      L"D:(A;;GA;;;%s)(A;;GA;;;S-1-15-2-2)S:(ML;;NW;;;LW)",
                      UserString);
     RestrictedPkg = CreateEventWithSddl(L"Global\\sbx_ac_child_restrictedpkg", Sddl);
-    ok(UserOnly && PackageEvent && AllPkg && RestrictedPkg,
+    StringCchPrintfW(Sddl, ARRAYSIZE(Sddl), L"D:(A;;GA;;;%s)(A;;GA;;;%s)", UserString, PackageString);
+    NoLabel = CreateEventWithSddl(L"Global\\sbx_ac_child_nolabel", Sddl);
+    /* Needs an administrator. The child does not find it otherwise */
+    StringCchCatW(Sddl, ARRAYSIZE(Sddl), L"S:(ML;;NW;;;HI)");
+    High = CreateEventWithSddl(L"Global\\sbx_ac_child_high", Sddl);
+    ok(UserOnly && PackageEvent && AllPkg && RestrictedPkg && NoLabel,
        "composite AppContainer event setup failed %lu\n", GetLastError());
     if (!UserOnly || !PackageEvent || !AllPkg || !RestrictedPkg) goto Cleanup;
 
@@ -1110,6 +1129,8 @@ Cleanup:
     if (Job) CloseHandle(Job);
     if (Desktop) CloseDesktop(Desktop);
     if (DesktopSd) LocalFree(DesktopSd);
+    if (NoLabel) CloseHandle(NoLabel);
+    if (High) CloseHandle(High);
     if (UserOnly) CloseHandle(UserOnly);
     if (PackageEvent) CloseHandle(PackageEvent);
     if (AllPkg) CloseHandle(AllPkg);

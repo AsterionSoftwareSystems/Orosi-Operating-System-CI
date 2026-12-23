@@ -17,9 +17,6 @@
 #ifndef PROCESS_QUERY_LIMITED_INFORMATION
 #define PROCESS_QUERY_LIMITED_INFORMATION 0x1000
 #endif
-#ifndef FILE_REMOVABLE_MEDIA
-#define FILE_REMOVABLE_MEDIA 0x00000001
-#endif
 #ifndef FILE_REMOTE_DEVICE
 #define FILE_REMOTE_DEVICE 0x00000010
 #endif
@@ -899,9 +896,10 @@ TrustVolumeOk(HANDLE h)
     BYTE buf[sizeof(FILE_FS_ATTRIBUTE_INFORMATION) + 32 * sizeof(WCHAR)];
     PFILE_FS_ATTRIBUTE_INFORMATION attr = (PFILE_FS_ATTRIBUTE_INFORMATION)buf;
 
+    /* removable is fine: TrustOpenChecked accepts only the volume Orosi runs from */
     if (!NT_SUCCESS(NtQueryVolumeInformationFile(h, &iosb, &dev, sizeof(dev), FileFsDeviceInformation)) ||
         dev.DeviceType != FILE_DEVICE_DISK ||
-        (dev.Characteristics & (FILE_REMOVABLE_MEDIA | FILE_REMOTE_DEVICE | FILE_VIRTUAL_VOLUME)))
+        (dev.Characteristics & (FILE_REMOTE_DEVICE | FILE_VIRTUAL_VOLUME)))
         return FALSE;
     if (!NT_SUCCESS(NtQueryVolumeInformationFile(h, &iosb, attr, sizeof(buf), FileFsAttributeInformation)) ||
         !(attr->FileSystemAttributes & FILE_PERSISTENT_ACLS))

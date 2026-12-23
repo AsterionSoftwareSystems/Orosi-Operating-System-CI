@@ -52,8 +52,6 @@ CommunicationsDlgProc(HWND hwndDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
             SetWindowLongPtrW(hwndDlg, GWLP_USERDATA, FALSE);
             CheckRadioButton(hwndDlg, IDC_COMM_MUTE, IDC_COMM_NONE,
                              IDC_COMM_MUTE + value);
-            for (UINT id = IDC_COMM_MUTE; id <= IDC_COMM_NONE; ++id)
-                EnableWindow(GetDlgItem(hwndDlg, id), FALSE);
             MmsysApplyDark(hwndDlg);
             return TRUE;
         }

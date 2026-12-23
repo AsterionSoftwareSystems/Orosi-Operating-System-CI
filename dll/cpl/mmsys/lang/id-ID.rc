@@ -274,3 +274,8 @@ BEGIN
     IDS_BROWSE_FOR_SOUND "Cari suara baru"
     IDS_WAVE_FILES_FILTER "Berkas Wave (*.wav)|*.wav|"
 END
+
+STRINGTABLE
+BEGIN
+    IDS_SOUND_TITLE "Suara"
+END

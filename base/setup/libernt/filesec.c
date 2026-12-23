@@ -379,12 +379,53 @@ FileSecurityFindDescriptor(
     return Best ? Best->Descriptor : NULL;
 }
 
+static BOOLEAN
+FileSecHasSacl(
+    _In_ PSECURITY_DESCRIPTOR Descriptor)
+{
+    BOOL Present = FALSE, Defaulted;
+    PACL Sacl = NULL;
+
+    return GetSecurityDescriptorSacl(Descriptor, &Present, &Sacl, &Defaulted) && Present && Sacl && Sacl->AceCount;
+}
+
+static BOOLEAN
+FileSecSameDacl(
+    _In_ PSECURITY_DESCRIPTOR First,
+    _In_ PSECURITY_DESCRIPTOR Second)
+{
+    BOOL FirstPresent = FALSE, SecondPresent = FALSE, Defaulted;
+    PACL FirstDacl = NULL, SecondDacl = NULL;
+    PACE_HEADER FirstAce, SecondAce;
+    ULONG Index;
+
+    if (!GetSecurityDescriptorDacl(First, &FirstPresent, &FirstDacl, &Defaulted) ||
+        !GetSecurityDescriptorDacl(Second, &SecondPresent, &SecondDacl, &Defaulted) ||
+        !FirstPresent || !SecondPresent || !FirstDacl || !SecondDacl ||
+        FirstDacl->AceCount != SecondDacl->AceCount)
+    {
+        return FALSE;
+    }
+
+    for (Index = 0; Index < FirstDacl->AceCount; Index++)
+    {
+        if (!GetAce(FirstDacl, Index, (PVOID*)&FirstAce) || !GetAce(SecondDacl, Index, (PVOID*)&SecondAce) ||
+            FirstAce->AceSize != SecondAce->AceSize || memcmp(FirstAce, SecondAce, FirstAce->AceSize) != 0)
+        {
+            return FALSE;
+        }
+    }
+    return TRUE;
+}
+
 static NTSTATUS
 FileSecApplyToHandle(
     _Inout_ PFILESEC_WALK Walk,
     _In_ HANDLE Handle,
     _In_ BOOLEAN Directory)
 {
+    SECURITY_INFORMATION Information = OWNER_SECURITY_INFORMATION | GROUP_SECURITY_INFORMATION |
+                                       DACL_SECURITY_INFORMATION;
     PSECURITY_DESCRIPTOR Descriptor;
     NTSTATUS Status;
 
@@ -392,14 +433,44 @@ FileSecApplyToHandle(
     if (!Descriptor)
         return STATUS_SUCCESS;
 
-    Status = NtSetSecurityObject(Handle,
-                                 OWNER_SECURITY_INFORMATION | GROUP_SECURITY_INFORMATION |
-                                 DACL_SECURITY_INFORMATION,
-                                 Descriptor);
+    if (FileSecHasSacl(Descriptor))
+        Information |= LABEL_SECURITY_INFORMATION;
+    Status = NtSetSecurityObject(Handle, Information, Descriptor);
     if (NT_SUCCESS(Status))
         Walk->Applied++;
     else
         DPRINT1("Setting the security of '%S' failed (Status 0x%08lx)\n", Walk->Path, Status);
+    return Status;
+}
+
+/* The root of a kept volume takes the label only while its access list is still the image's */
+static NTSTATUS
+FileSecLabelKeptRoot(
+    _Inout_ PFILESEC_WALK Walk,
+    _In_ HANDLE Root)
+{
+    PSECURITY_DESCRIPTOR Descriptor;
+    ULONG Buffer[256], Length;
+    NTSTATUS Status;
+
+    Descriptor = FileSecurityFindDescriptor(Walk->Policy, L"", TRUE);
+    if (!Descriptor || !FileSecHasSacl(Descriptor))
+        return STATUS_SUCCESS;
+
+    Status = NtQuerySecurityObject(Root, DACL_SECURITY_INFORMATION | LABEL_SECURITY_INFORMATION,
+                                   Buffer, sizeof(Buffer), &Length);
+    if (Status == STATUS_BUFFER_TOO_SMALL ||
+        (NT_SUCCESS(Status) && (FileSecHasSacl(Buffer) || !FileSecSameDacl(Descriptor, Buffer))))
+    {
+        DPRINT1("The volume root keeps the security it has\n");
+        return STATUS_SUCCESS;
+    }
+    if (NT_SUCCESS(Status))
+        Status = NtSetSecurityObject(Root, LABEL_SECURITY_INFORMATION, Descriptor);
+    if (NT_SUCCESS(Status))
+        Walk->Applied++;
+    else
+        DPRINT1("Labelling the volume root failed (Status 0x%08lx)\n", Status);
     return Status;
 }
 
@@ -600,7 +671,8 @@ FileSecurityApply(
     }
     else
     {
-        /* TODO: on a volume Setup did not format, only the system directory gets the image security */
+        /* Everything else on a volume Setup did not format belongs to its owner */
+        FileSecRecordFailure(Walk, FileSecLabelKeptRoot(Walk, Root));
         FileSecVisit(Walk, Root, SystemDirectory, wcslen(SystemDirectory), FILE_ATTRIBUTE_DIRECTORY);
     }
     NtClose(Root);
@@ -693,6 +765,7 @@ FileSecurityApplyItems(
         return Status;
     }
 
+    FileSecRecordFailure(Walk, FileSecLabelKeptRoot(Walk, Root));
     for (Index = 0; Index < Count; Index++)
         FileSecRecordFailure(Walk, FileSecApplyItem(Walk, Root, &Items[Index]));
     NtClose(Root);
@@ -781,6 +854,107 @@ InstallApplyFileSecurityToItems(
         return Status;
 
     Status = FileSecurityApplyItems(Policy, VolumeRoot, InstallationDirectory, Count, Items);
+
+    FileSecEndInstall(Policy, &Saved);
+    return Status;
+}
+
+/* Gives a folder and its parents their security, one level at a time from the handle of the parent */
+static NTSTATUS
+FileSecCloseFolder(
+    _Inout_ PFILESEC_WALK Walk,
+    _In_ HANDLE Root,
+    _In_ PCWSTR Folder)
+{
+    FILE_BASIC_INFORMATION Basic;
+    IO_STATUS_BLOCK IoStatusBlock;
+    UNICODE_STRING NameU;
+    HANDLE Parent = Root, Handle;
+    NTSTATUS Status = STATUS_SUCCESS;
+    SIZE_T Start = 0, Index;
+
+    if (wcslen(Folder) >= ARRAYSIZE(Walk->Path))
+        return STATUS_NAME_TOO_LONG;
+
+    Walk->Length = 0;
+    for (Index = 0; NT_SUCCESS(Status); Index++)
+    {
+        if (Folder[Index] && Folder[Index] != L'\\')
+        {
+            Walk->Path[Walk->Length++] = towlower(Folder[Index]);
+            continue;
+        }
+
+        Walk->Path[Walk->Length] = UNICODE_NULL;
+        NameU.Buffer = (PWSTR)&Folder[Start];
+        NameU.Length = NameU.MaximumLength = (USHORT)((Index - Start) * sizeof(WCHAR));
+        Status = FileSecOpen(&Handle, Parent, &NameU, FALSE);
+        if (!NT_SUCCESS(Status))
+            break;
+        if (Parent != Root)
+            NtClose(Parent);
+        Parent = Handle;
+
+        Status = NtQueryInformationFile(Handle, &IoStatusBlock, &Basic, sizeof(Basic), FileBasicInformation);
+        if (NT_SUCCESS(Status) && (!(Basic.FileAttributes & FILE_ATTRIBUTE_DIRECTORY) ||
+                                   (Basic.FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)))
+        {
+            Status = STATUS_NOT_A_DIRECTORY;
+        }
+        if (NT_SUCCESS(Status))
+            Status = FileSecApplyToHandle(Walk, Handle, TRUE);
+        if (!Folder[Index])
+            break;
+
+        Walk->Path[Walk->Length++] = L'/';
+        Start = Index + 1;
+    }
+    if (Parent != Root)
+        NtClose(Parent);
+
+    if (!NT_SUCCESS(Status))
+        DPRINT1("Closing '%S' failed at '%S' (Status 0x%08lx)\n", Folder, Walk->Path, Status);
+    return Status;
+}
+
+NTSTATUS
+InstallCloseFolders(
+    _In_ PCWSTR VolumeRoot,
+    _In_ ULONG Count,
+    _In_reads_(Count) const FILESEC_ITEM *Items)
+{
+    FILESEC_PRIVILEGES Saved;
+    PFILESEC_POLICY Policy;
+    PFILESEC_WALK Walk;
+    UNICODE_STRING RootU;
+    HANDLE Root;
+    NTSTATUS Status;
+    ULONG Index;
+
+    ASSERT(Count == 0 || Items != NULL);
+    Status = FileSecBeginInstall(&Policy, &Saved);
+    if (!NT_SUCCESS(Status))
+        return Status;
+
+    Walk = HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*Walk));
+    if (Walk)
+    {
+        Walk->Policy = Policy;
+        RtlInitUnicodeString(&RootU, VolumeRoot);
+        Status = FileSecOpen(&Root, NULL, &RootU, FALSE);
+        if (NT_SUCCESS(Status))
+        {
+            for (Index = 0; Index < Count; Index++)
+                FileSecRecordFailure(Walk, FileSecCloseFolder(Walk, Root, Items[Index].Path));
+            NtClose(Root);
+            Status = Walk->Status;
+        }
+        HeapFree(GetProcessHeap(), 0, Walk);
+    }
+    else
+    {
+        Status = STATUS_INSUFFICIENT_RESOURCES;
+    }
 
     FileSecEndInstall(Policy, &Saved);
     return Status;

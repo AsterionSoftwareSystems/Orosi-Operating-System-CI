@@ -47,6 +47,49 @@ EnumerateUpgradeTargets(
     _In_ PUPGRADE_TARGET_ROUTINE Routine,
     _In_opt_ PVOID Context);
 
+/* Start with zeros; one for each upgrade */
+typedef struct _BOOT_SOURCE_SWEEP
+{
+    WCHAR Quarantine[32];
+    ULONG Restored;         /* folders that were links, one bit each */
+    ULONG Left;             /* entries that could not be moved away */
+    WCHAR First[MAX_PATH];  /* the first of them, as the upgraded system names it */
+    PWSTR Moves;
+    SIZE_T MovesLength;
+} BOOT_SOURCE_SWEEP, *PBOOT_SOURCE_SWEEP;
+
+VOID
+NTAPI
+MoveBootSourceLinks(
+    _In_ PUSETUP_DATA pSetupData,
+    _Inout_ PBOOT_SOURCE_SWEEP Sweep);
+
+VOID
+NTAPI
+EnumerateBootSourceFolders(
+    _In_ PUSETUP_DATA pSetupData,
+    _In_ const BOOT_SOURCE_SWEEP *Sweep,
+    _In_ PUPGRADE_TARGET_ROUTINE Routine,
+    _In_opt_ PVOID Context);
+
+VOID
+NTAPI
+RestoreBootSourceFiles(
+    _In_ PUSETUP_DATA pSetupData,
+    _In_ const BOOT_SOURCE_SWEEP *Sweep);
+
+VOID
+NTAPI
+SweepBootSourceFolders(
+    _In_ PUSETUP_DATA pSetupData,
+    _Inout_ PBOOT_SOURCE_SWEEP Sweep);
+
+NTSTATUS
+NTAPI
+QueueBootSourceMoves(
+    _In_ PUSETUP_DATA pSetupData,
+    _Inout_ PBOOT_SOURCE_SWEEP Sweep);
+
 BOOLEAN
 NTAPI
 DoFileCopy(

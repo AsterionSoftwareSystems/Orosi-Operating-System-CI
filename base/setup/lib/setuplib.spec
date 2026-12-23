@@ -79,6 +79,11 @@
 @ stdcall PrepareFileCopy(ptr ptr)
 @ stdcall PrepareUpgradeFileCopy(ptr ptr)
 @ stdcall EnumerateUpgradeTargets(ptr ptr ptr)
+@ stdcall MoveBootSourceLinks(ptr ptr)
+@ stdcall EnumerateBootSourceFolders(ptr ptr ptr ptr)
+@ stdcall RestoreBootSourceFiles(ptr ptr)
+@ stdcall SweepBootSourceFolders(ptr ptr)
+@ stdcall QueueBootSourceMoves(ptr ptr)
 @ stdcall DoFileCopy(ptr ptr ptr)
 
 ;; bootsup

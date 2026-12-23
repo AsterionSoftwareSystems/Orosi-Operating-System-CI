@@ -705,7 +705,8 @@ RemoveEmptyDirectory(
                             &ObjectAttributes,
                             &IoStatusBlock,
                             FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-                            FILE_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT | FILE_OPEN_FOR_BACKUP_INTENT);
+                            FILE_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT | FILE_OPEN_FOR_BACKUP_INTENT |
+                            FILE_OPEN_REPARSE_POINT);
         if (!NT_SUCCESS(Status))
             return Status;
 
@@ -724,6 +725,7 @@ RemoveEmptyDirectory(
     }
 }
 
+/* Opens the entry itself, also when it is a link */
 static NTSTATUS
 RemoveDirectoryTree(
     _In_ PCWSTR Directory,
@@ -753,7 +755,7 @@ RemoveDirectoryTree(
                         &IoStatusBlock,
                         FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
                         FILE_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT |
-                        FILE_OPEN_FOR_BACKUP_INTENT);
+                        FILE_OPEN_FOR_BACKUP_INTENT | FILE_OPEN_REPARSE_POINT);
     if (!NT_SUCCESS(Status))
         return Status;
 
@@ -927,6 +929,829 @@ QueueInventoryFiles(
     }
 }
 
+/* What a preinstalled image carries of the boot medium. The marker tells our folder from one of the user. */
+static const struct
+{
+    PCWSTR Marker;
+    PCWSTR Name;
+} BootSourceFiles[] =
+{
+    { L"loader\\rosload.exe", L"loader\\btrfs.bin" },
+    { L"loader\\rosload.exe", L"loader\\dosmbr.bin" },
+    { L"loader\\rosload.exe", L"loader\\fat.bin" },
+    { L"loader\\rosload.exe", L"loader\\fat32.bin" },
+    { L"loader\\rosload.exe", L"loader\\freeldr.sys" },
+    { L"loader\\rosload.exe", L"loader\\ntfs.bin" },
+    { L"loader\\rosload.exe", L"loader\\rosload.exe" },
+    { L"loader\\rosload.exe", L"efi\\boot\\bootx64.efi" },
+    { L"loader\\rosload.exe", L"efi\\boot\\bootia32.efi" },
+    { L"amd64\\system32\\oobe\\oros.exe", L"amd64\\caroots.inf" },
+    { L"amd64\\system32\\oobe\\oros.exe", L"amd64\\comreg.inf" },
+    { L"amd64\\system32\\oobe\\oros.exe", L"amd64\\registry.inf" },
+    { L"amd64\\system32\\oobe\\oros.exe", L"amd64\\txtsetup.sif" },
+    { L"amd64\\system32\\oobe\\oros.exe", L"amd64\\system32\\setuplib.dll" },
+    { L"amd64\\system32\\oobe\\oros.exe", L"amd64\\system32\\oobe\\oros.exe" },
+    { L"i386\\system32\\oobe\\oros.exe", L"i386\\caroots.inf" },
+    { L"i386\\system32\\oobe\\oros.exe", L"i386\\comreg.inf" },
+    { L"i386\\system32\\oobe\\oros.exe", L"i386\\registry.inf" },
+    { L"i386\\system32\\oobe\\oros.exe", L"i386\\txtsetup.sif" },
+    { L"i386\\system32\\oobe\\oros.exe", L"i386\\system32\\setuplib.dll" },
+    { L"i386\\system32\\oobe\\oros.exe", L"i386\\system32\\oobe\\oros.exe" },
+};
+
+/* Folders of these files that hold programs. After an upgrade they hold the files of the medium. */
+static const struct
+{
+    PCWSTR Marker;
+    PCWSTR Name;
+    BOOLEAN Starts; /* the volume may start from it: an outdated file is better than none */
+} BootSourceFolders[] =
+{
+    { L"loader\\rosload.exe", L"loader", TRUE },
+    { L"loader\\rosload.exe", L"efi\\boot", TRUE },
+    { L"amd64\\system32\\oobe\\oros.exe", L"amd64\\system32", FALSE },
+    { L"amd64\\system32\\oobe\\oros.exe", L"amd64\\system32\\oobe", FALSE },
+    { L"i386\\system32\\oobe\\oros.exe", L"i386\\system32", FALSE },
+    { L"i386\\system32\\oobe\\oros.exe", L"i386\\system32\\oobe", FALSE },
+};
+
+static NTSTATUS
+GetAttributes(
+    _In_ PCWSTR Path,
+    _Out_ PULONG Attributes)
+{
+    OBJECT_ATTRIBUTES ObjectAttributes;
+    IO_STATUS_BLOCK IoStatusBlock;
+    FILE_BASIC_INFORMATION Basic;
+    UNICODE_STRING PathU;
+    HANDLE Handle;
+    NTSTATUS Status;
+
+    RtlInitUnicodeString(&PathU, Path);
+    InitializeObjectAttributes(&ObjectAttributes, &PathU, OBJ_CASE_INSENSITIVE, NULL, NULL);
+    Status = NtOpenFile(&Handle, FILE_READ_ATTRIBUTES | SYNCHRONIZE, &ObjectAttributes, &IoStatusBlock,
+                        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                        FILE_OPEN_FOR_BACKUP_INTENT | FILE_OPEN_REPARSE_POINT | FILE_SYNCHRONOUS_IO_NONALERT);
+    if (!NT_SUCCESS(Status))
+        return Status;
+    Status = NtQueryInformationFile(Handle, &IoStatusBlock, &Basic, sizeof(Basic), FileBasicInformation);
+    NtClose(Handle);
+    if (NT_SUCCESS(Status))
+        *Attributes = Basic.FileAttributes;
+    return Status;
+}
+
+/* Gives the attributes of Name, or of the first link on the way to it; Link then gets the path of that link */
+static NTSTATUS
+GetPlainAttributes(
+    _In_ PCWSTR Root,
+    _In_ PCWSTR Name,
+    _Out_ PULONG Attributes,
+    _Out_writes_opt_(MAX_PATH) PWSTR Link)
+{
+    WCHAR Path[MAX_PATH];
+    PWCHAR Start, Cursor;
+    NTSTATUS Status;
+    WCHAR Saved;
+
+    Status = CombinePaths(Path, ARRAYSIZE(Path), 2, Root, Name);
+    if (!NT_SUCCESS(Status))
+        return Status;
+
+    ASSERT(wcslen(Path) > wcslen(Name));
+    Start = Cursor = Path + wcslen(Path) - wcslen(Name);
+    for (;;)
+    {
+        while (*Cursor && *Cursor != L'\\')
+            Cursor++;
+        Saved = *Cursor;
+        *Cursor = UNICODE_NULL;
+        Status = GetAttributes(Path, Attributes);
+        if (!NT_SUCCESS(Status) || !Saved || (*Attributes & FILE_ATTRIBUTE_REPARSE_POINT))
+            break;
+        *Cursor++ = Saved;
+    }
+
+    if (Link)
+        RtlStringCchCopyW(Link, MAX_PATH, Start);
+    return Status;
+}
+
+/* TRUE when Name is a folder, or a file, as asked and no part of its path is a link */
+static BOOLEAN
+IsPlainPath(
+    _In_ PCWSTR Root,
+    _In_ PCWSTR Name,
+    _In_ BOOLEAN Directory)
+{
+    ULONG Attributes;
+
+    return NT_SUCCESS(GetPlainAttributes(Root, Name, &Attributes, NULL)) &&
+           !(Attributes & FILE_ATTRIBUTE_REPARSE_POINT) &&
+           !(Attributes & FILE_ATTRIBUTE_DIRECTORY) == !Directory;
+}
+
+static BOOLEAN
+IsLinked(
+    _In_ PCWSTR Root,
+    _In_ PCWSTR Name,
+    _Out_writes_(MAX_PATH) PWSTR Link)
+{
+    ULONG Attributes;
+
+    return NT_SUCCESS(GetPlainAttributes(Root, Name, &Attributes, Link)) &&
+           (Attributes & FILE_ATTRIBUTE_REPARSE_POINT);
+}
+
+/* Compares a file of the volume with the one of the medium */
+static BOOLEAN
+IsBootSourceCurrent(
+    _In_ PUSETUP_DATA pSetupData,
+    _In_ PCWSTR Name)
+{
+    WCHAR Path[MAX_PATH];
+    HANDLE SourceFile, SourceSection, TargetFile, TargetSection;
+    PVOID SourceView, TargetView;
+    ULONG SourceSize, TargetSize;
+    BOOLEAN Current = FALSE;
+
+    if (!NT_SUCCESS(CombinePaths(Path, ARRAYSIZE(Path), 2, pSetupData->SourceRootPath.Buffer, Name)) ||
+        !NT_SUCCESS(OpenAndMapFile(NULL, Path, &SourceFile, &SourceSize, &SourceSection, &SourceView, FALSE)))
+    {
+        return FALSE;
+    }
+
+    if (NT_SUCCESS(CombinePaths(Path, ARRAYSIZE(Path), 2, pSetupData->DestinationRootPath.Buffer, Name)) &&
+        NT_SUCCESS(OpenAndMapFile(NULL, Path, &TargetFile, &TargetSize, &TargetSection, &TargetView, FALSE)))
+    {
+        Current = SourceSize == TargetSize &&
+                  RtlCompareMemory(SourceView, TargetView, SourceSize) == SourceSize;
+        UnMapAndCloseFile(TargetFile, TargetSection, TargetView);
+    }
+    UnMapAndCloseFile(SourceFile, SourceSection, SourceView);
+
+    if (!Current)
+        DPRINT1("'%S' is not the file of this medium; it is not trusted\n", Name);
+    return Current;
+}
+
+static BOOLEAN
+IsBootSourceOnMedium(
+    _In_ PUSETUP_DATA pSetupData,
+    _In_ ULONG Index)
+{
+    PCWSTR Source = pSetupData->SourceRootPath.Buffer;
+    PCWSTR Target = pSetupData->DestinationRootPath.Buffer;
+    WCHAR Path[MAX_PATH];
+
+    ASSERT(Index < ARRAYSIZE(BootSourceFiles));
+    return _wcsicmp(Source, Target) != 0 &&
+           IsPlainPath(Target, BootSourceFiles[Index].Marker, FALSE) &&
+           IsPlainPath(Target, BootSourceFiles[Index].Name, FALSE) &&
+           NT_SUCCESS(CombinePaths(Path, ARRAYSIZE(Path), 2, Source, BootSourceFiles[Index].Name)) &&
+           DoesFileExist(NULL, Path);
+}
+
+static VOID
+QueueBootSources(
+    _In_ PUSETUP_DATA pSetupData)
+{
+    WCHAR Source[MAX_PATH], Target[MAX_PATH];
+    PWCHAR Name;
+    ULONG i;
+
+    for (i = 0; i < ARRAYSIZE(BootSourceFiles); i++)
+    {
+        if (!IsBootSourceOnMedium(pSetupData, i) ||
+            !NT_SUCCESS(CombinePaths(Source, ARRAYSIZE(Source), 2, pSetupData->SourceRootPath.Buffer,
+                                     BootSourceFiles[i].Name)) ||
+            !NT_SUCCESS(CombinePaths(Target, ARRAYSIZE(Target), 2, pSetupData->DestinationRootPath.Buffer,
+                                     BootSourceFiles[i].Name)))
+        {
+            continue;
+        }
+
+        *wcsrchr(Target, L'\\') = UNICODE_NULL;
+        Name = wcsrchr(Source, L'\\');
+        *Name++ = UNICODE_NULL;
+        if (!SpFileQueueCopy((HSPFILEQ)pSetupData->SetupFileQueue, Source, NULL, Name, NULL, NULL, Target, NULL, 0))
+            DPRINT1("SpFileQueueCopy(%S\\%S) failed\n", Source, Name);
+    }
+}
+
+static VOID
+EnumerateBootSources(
+    _In_ PUSETUP_DATA pSetupData,
+    _In_ PUPGRADE_TARGET_ROUTINE Routine,
+    _In_opt_ PVOID Context)
+{
+    WCHAR Target[MAX_PATH];
+    PWCHAR Separator;
+    SIZE_T RootLength;
+    ULONG i;
+
+    for (i = 0; i < ARRAYSIZE(BootSourceFiles); i++)
+    {
+        if (!IsBootSourceOnMedium(pSetupData, i) || !IsBootSourceCurrent(pSetupData, BootSourceFiles[i].Name) ||
+            !NT_SUCCESS(CombinePaths(Target, ARRAYSIZE(Target), 2, pSetupData->DestinationRootPath.Buffer,
+                                     BootSourceFiles[i].Name)))
+        {
+            continue;
+        }
+
+        Routine(Context, Target, FALSE);
+        RootLength = wcslen(Target) - wcslen(BootSourceFiles[i].Name);
+        while ((Separator = wcsrchr(Target + RootLength, L'\\')) != NULL)
+        {
+            *Separator = UNICODE_NULL;
+            Routine(Context, Target, TRUE);
+        }
+    }
+}
+
+static BOOLEAN
+HasSameTop(
+    _In_ PCWSTR First,
+    _In_ PCWSTR Second)
+{
+    SIZE_T Length = wcscspn(First, L"\\");
+
+    return Length == wcscspn(Second, L"\\") && _wcsnicmp(First, Second, Length) == 0;
+}
+
+static BOOLEAN
+IsBootFolderOnMedium(
+    _In_ PUSETUP_DATA pSetupData,
+    _In_ const BOOT_SOURCE_SWEEP *Sweep,
+    _In_ ULONG Index)
+{
+    WCHAR Path[MAX_PATH];
+
+    ASSERT(Index < ARRAYSIZE(BootSourceFolders));
+    return _wcsicmp(pSetupData->SourceRootPath.Buffer, pSetupData->DestinationRootPath.Buffer) != 0 &&
+           ((Sweep->Restored & (1 << Index)) ||
+            IsPlainPath(pSetupData->DestinationRootPath.Buffer, BootSourceFolders[Index].Marker, FALSE)) &&
+           IsPlainPath(pSetupData->DestinationRootPath.Buffer, BootSourceFolders[Index].Name, TRUE) &&
+           NT_SUCCESS(CombinePaths(Path, ARRAYSIZE(Path), 2, pSetupData->SourceRootPath.Buffer,
+                                   BootSourceFolders[Index].Name)) &&
+           DoesDirExist(NULL, Path);
+}
+
+/* TRUE when a link stands where the boot source folder belongs; Link gets its path */
+static BOOLEAN
+IsBootFolderLinked(
+    _In_ PUSETUP_DATA pSetupData,
+    _In_ const BOOT_SOURCE_SWEEP *Sweep,
+    _In_ ULONG Index,
+    _Out_writes_(MAX_PATH) PWSTR Link)
+{
+    PCWSTR Target = pSetupData->DestinationRootPath.Buffer;
+    PCWSTR Marker = BootSourceFolders[Index].Marker;
+    PCWSTR Name = BootSourceFolders[Index].Name;
+    BOOLEAN Own = HasSameTop(Marker, Name);
+    WCHAR Path[MAX_PATH];
+
+    if (_wcsicmp(pSetupData->SourceRootPath.Buffer, Target) == 0 ||
+        !NT_SUCCESS(CombinePaths(Path, ARRAYSIZE(Path), 2, pSetupData->SourceRootPath.Buffer, Marker)) ||
+        !DoesFileExist(NULL, Path))
+    {
+        return FALSE;
+    }
+
+    /* The efi folder says nothing about whose it is; our loader beside it does */
+    if (!Own && !(Sweep->Restored & 1) && !IsPlainPath(Target, Marker, FALSE))
+        return FALSE;
+    return IsLinked(Target, Own ? Marker : Name, Link);
+}
+
+/* Parents come before their children, so the caller can close a folder before it looks inside */
+VOID
+NTAPI
+EnumerateBootSourceFolders(
+    _In_ PUSETUP_DATA pSetupData,
+    _In_ const BOOT_SOURCE_SWEEP *Sweep,
+    _In_ PUPGRADE_TARGET_ROUTINE Routine,
+    _In_opt_ PVOID Context)
+{
+    WCHAR Target[MAX_PATH];
+    PWCHAR Separator;
+    ULONG i;
+
+    ASSERT(Routine != NULL);
+    for (i = 0; i < ARRAYSIZE(BootSourceFolders); i++)
+    {
+        if (!IsBootFolderOnMedium(pSetupData, Sweep, i) ||
+            !NT_SUCCESS(CombinePaths(Target, ARRAYSIZE(Target), 2, pSetupData->DestinationRootPath.Buffer,
+                                     BootSourceFolders[i].Name)))
+        {
+            continue;
+        }
+
+        Separator = Target + wcslen(Target) - wcslen(BootSourceFolders[i].Name);
+        while ((Separator = wcschr(Separator, L'\\')) != NULL)
+        {
+            *Separator = UNICODE_NULL;
+            Routine(Context, Target, TRUE);
+            *Separator++ = L'\\';
+        }
+        Routine(Context, Target, TRUE);
+    }
+}
+
+static BOOLEAN
+BelongsInBootFolder(
+    _In_ PUSETUP_DATA pSetupData,
+    _In_ ULONG Index,
+    _In_ PCWSTR Entry,
+    _In_ BOOLEAN Directory)
+{
+    WCHAR Name[MAX_PATH], Path[MAX_PATH];
+
+    if (!NT_SUCCESS(CombinePaths(Name, ARRAYSIZE(Name), 2, BootSourceFolders[Index].Name, Entry)) ||
+        !NT_SUCCESS(CombinePaths(Path, ARRAYSIZE(Path), 2, pSetupData->SourceRootPath.Buffer, Name)) ||
+        !DoesPathExist(NULL, Path, Directory) ||
+        !IsPlainPath(pSetupData->DestinationRootPath.Buffer, Name, Directory))
+    {
+        return FALSE;
+    }
+
+    return Directory || IsBootSourceCurrent(pSetupData, Name) || BootSourceFolders[Index].Starts;
+}
+
+static NTSTATUS
+OpenSubdirectory(
+    _Out_ PHANDLE Handle,
+    _In_opt_ HANDLE Parent,
+    _In_ PCWSTR Name,
+    _In_ ULONG Disposition)
+{
+    OBJECT_ATTRIBUTES ObjectAttributes;
+    IO_STATUS_BLOCK IoStatusBlock;
+    UNICODE_STRING NameU;
+
+    RtlInitUnicodeString(&NameU, Name);
+    InitializeObjectAttributes(&ObjectAttributes, &NameU, OBJ_CASE_INSENSITIVE, Parent, NULL);
+    return NtCreateFile(Handle, FILE_LIST_DIRECTORY | FILE_ADD_FILE | FILE_ADD_SUBDIRECTORY | FILE_TRAVERSE |
+                        SYNCHRONIZE, &ObjectAttributes, &IoStatusBlock, NULL, FILE_ATTRIBUTE_NORMAL,
+                        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, Disposition,
+                        FILE_DIRECTORY_FILE | FILE_OPEN_FOR_BACKUP_INTENT | FILE_OPEN_REPARSE_POINT |
+                        FILE_SYNCHRONOUS_IO_NONALERT, NULL, 0);
+}
+
+/*
+ * A new folder in the system directory for the entries that are moved away.
+ * It can hold links; delete them as links.
+ */
+static NTSTATUS
+OpenQuarantine(
+    _In_ PUSETUP_DATA pSetupData,
+    _Inout_ PBOOT_SOURCE_SWEEP Sweep,
+    _Out_ PHANDLE Handle)
+{
+    BOOLEAN Known = Sweep->Quarantine[0] != UNICODE_NULL;
+    WCHAR Path[MAX_PATH];
+    NTSTATUS Status;
+    ULONG i = 0;
+
+    do
+    {
+        if (!Known)
+            RtlStringCchPrintfW(Sweep->Quarantine, ARRAYSIZE(Sweep->Quarantine), L"BootSources.%03lu", i);
+        Status = CombinePaths(Path, ARRAYSIZE(Path), 2, pSetupData->DestinationPath.Buffer, Sweep->Quarantine);
+        if (NT_SUCCESS(Status))
+            Status = OpenSubdirectory(Handle, NULL, Path, Known ? FILE_OPEN : FILE_CREATE);
+    } while (!Known && Status == STATUS_OBJECT_NAME_COLLISION && ++i < 1000);
+
+    if (!Known)
+    {
+        DPRINT1("Entries that do not belong to the boot sources go to '%S', links as links (Status 0x%08lx)\n",
+                Path, Status);
+        if (!NT_SUCCESS(Status))
+            Sweep->Quarantine[0] = UNICODE_NULL;
+    }
+    return Status;
+}
+
+static NTSTATUS
+MoveEntry(
+    _In_ HANDLE Folder,
+    _In_ PUNICODE_STRING Name,
+    _In_ HANDLE Destination)
+{
+    union
+    {
+        FILE_RENAME_INFORMATION Info;
+        UCHAR Buffer[sizeof(FILE_RENAME_INFORMATION) + MAX_PATH * sizeof(WCHAR)];
+    } Rename;
+    OBJECT_ATTRIBUTES ObjectAttributes;
+    IO_STATUS_BLOCK IoStatusBlock;
+    HANDLE Handle;
+    NTSTATUS Status;
+
+    InitializeObjectAttributes(&ObjectAttributes, Name, 0, Folder, NULL);
+    Status = NtOpenFile(&Handle, DELETE | SYNCHRONIZE, &ObjectAttributes, &IoStatusBlock,
+                        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                        FILE_OPEN_FOR_BACKUP_INTENT | FILE_OPEN_REPARSE_POINT | FILE_SYNCHRONOUS_IO_NONALERT);
+    if (!NT_SUCCESS(Status))
+        return Status;
+
+    ASSERT(Name->Length <= MAX_PATH * sizeof(WCHAR));
+    RtlZeroMemory(&Rename, sizeof(Rename));
+    Rename.Info.RootDirectory = Destination;
+    Rename.Info.FileNameLength = Name->Length;
+    RtlCopyMemory(Rename.Info.FileName, Name->Buffer, Name->Length);
+    Status = NtSetInformationFile(Handle, &IoStatusBlock, &Rename, sizeof(Rename), FileRenameInformation);
+    NtClose(Handle);
+    return Status;
+}
+
+static NTSTATUS
+MoveAway(
+    _In_ PUSETUP_DATA pSetupData,
+    _Inout_ PBOOT_SOURCE_SWEEP Sweep,
+    _In_ HANDLE Folder,
+    _In_ PCWSTR FolderName,
+    _In_ PCWSTR Name,
+    _Out_writes_(MAX_PATH) PWSTR Place)
+{
+    HANDLE Quarantine, Destination;
+    UNICODE_STRING NameU;
+    NTSTATUS Status;
+    PWCHAR Cursor;
+
+    RtlStringCchCopyW(Place, MAX_PATH, FolderName[0] ? FolderName : L"root");
+    for (Cursor = Place; *Cursor; Cursor++)
+    {
+        if (*Cursor == L'\\')
+            *Cursor = L'-';
+    }
+
+    Status = OpenQuarantine(pSetupData, Sweep, &Quarantine);
+    if (NT_SUCCESS(Status))
+    {
+        Status = OpenSubdirectory(&Destination, Quarantine, Place, FILE_OPEN_IF);
+        NtClose(Quarantine);
+    }
+    if (NT_SUCCESS(Status))
+    {
+        RtlInitUnicodeString(&NameU, Name);
+        Status = MoveEntry(Folder, &NameU, Destination);
+        NtClose(Destination);
+    }
+    DPRINT1("'%S\\%S' does not belong to the boot sources, moving it away: Status 0x%08lx\n",
+            FolderName, Name, Status);
+    return Status;
+}
+
+static VOID
+RecordLeftover(
+    _Inout_ PBOOT_SOURCE_SWEEP Sweep,
+    _In_ PCWSTR Name)
+{
+    if (Sweep->Left++ == 0)
+        RtlStringCchPrintfW(Sweep->First, ARRAYSIZE(Sweep->First), L"C:\\%s", Name);
+}
+
+/* Adds a pair for PendingFileRenameOperations; the upgraded system starts from C: */
+static VOID
+AddPendingMove(
+    _In_ PUSETUP_DATA pSetupData,
+    _Inout_ PBOOT_SOURCE_SWEEP Sweep,
+    _In_ PCWSTR FolderName,
+    _In_ PCWSTR Name,
+    _In_ PCWSTR Place)
+{
+    PCWSTR System = pSetupData->InstallationDirectory;
+    WCHAR From[MAX_PATH + 8], To[MAX_PATH + 8];
+    SIZE_T FromLength, ToLength;
+    PWCHAR Grown;
+
+    if (!Sweep->Quarantine[0])
+        return;
+    while (*System == L'\\')
+        System++;
+    if (!NT_SUCCESS(RtlStringCchPrintfW(From, ARRAYSIZE(From), L"\\??\\C:\\%s\\%s", FolderName, Name)) ||
+        !NT_SUCCESS(CombinePaths(To, ARRAYSIZE(To), 5, L"\\??\\C:\\", System, Sweep->Quarantine, Place, Name)))
+    {
+        return;
+    }
+
+    FromLength = wcslen(From) + 1;
+    ToLength = wcslen(To) + 1;
+    Grown = RtlAllocateHeap(ProcessHeap, 0, (Sweep->MovesLength + FromLength + ToLength) * sizeof(WCHAR));
+    if (!Grown)
+        return;
+    if (Sweep->Moves)
+    {
+        RtlCopyMemory(Grown, Sweep->Moves, Sweep->MovesLength * sizeof(WCHAR));
+        RtlFreeHeap(ProcessHeap, 0, Sweep->Moves);
+    }
+    RtlCopyMemory(Grown + Sweep->MovesLength, From, FromLength * sizeof(WCHAR));
+    RtlCopyMemory(Grown + Sweep->MovesLength + FromLength, To, ToLength * sizeof(WCHAR));
+    Sweep->Moves = Grown;
+    Sweep->MovesLength += FromLength + ToLength;
+}
+
+/* Returns how many entries were moved; the listing is read again after that */
+static ULONG
+SweepBootFolder(
+    _In_ PUSETUP_DATA pSetupData,
+    _Inout_ PBOOT_SOURCE_SWEEP Sweep,
+    _In_ ULONG Index,
+    _In_ HANDLE Folder)
+{
+    union
+    {
+        FILE_DIRECTORY_INFORMATION Info;
+        UCHAR Buffer[sizeof(FILE_DIRECTORY_INFORMATION) + MAX_PATH * sizeof(WCHAR)];
+    } Entry;
+    PCWSTR FolderName = BootSourceFolders[Index].Name;
+    WCHAR Name[MAX_PATH], Place[MAX_PATH], Path[MAX_PATH];
+    IO_STATUS_BLOCK IoStatusBlock;
+    BOOLEAN RestartScan = TRUE;
+    ULONG Moved = 0;
+
+    while (NT_SUCCESS(NtQueryDirectoryFile(Folder, NULL, NULL, NULL, &IoStatusBlock, &Entry, sizeof(Entry),
+                                           FileDirectoryInformation, TRUE, NULL, RestartScan)))
+    {
+        RestartScan = FALSE;
+        if (!NT_SUCCESS(RtlStringCchCopyNW(Name, ARRAYSIZE(Name), Entry.Info.FileName,
+                                           Entry.Info.FileNameLength / sizeof(WCHAR))) ||
+            !wcscmp(Name, L".") || !wcscmp(Name, L"..") ||
+            BelongsInBootFolder(pSetupData, Index, Name, !!(Entry.Info.FileAttributes & FILE_ATTRIBUTE_DIRECTORY)))
+        {
+            continue;
+        }
+
+        if (NT_SUCCESS(MoveAway(pSetupData, Sweep, Folder, FolderName, Name, Place)))
+        {
+            Moved++;
+            continue;
+        }
+
+        CombinePaths(Path, ARRAYSIZE(Path), 2, FolderName, Name);
+        RecordLeftover(Sweep, Path);
+        /* Links are not queued, only named on the last page */
+        if (!(Entry.Info.FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT))
+            AddPendingMove(pSetupData, Sweep, FolderName, Name, Place);
+    }
+    return Moved;
+}
+
+/* Moves links away that stand in place of our folders, and creates the folders again, still empty */
+VOID
+NTAPI
+MoveBootSourceLinks(
+    _In_ PUSETUP_DATA pSetupData,
+    _Inout_ PBOOT_SOURCE_SWEEP Sweep)
+{
+    WCHAR Link[MAX_PATH], Path[MAX_PATH], Place[MAX_PATH];
+    BOOLEAN Backup = FALSE, Restore = FALSE, Ignored;
+    PCWSTR FolderName, Name;
+    PWCHAR Separator;
+    HANDLE Folder;
+    NTSTATUS Status;
+    ULONG i, k, Pass;
+
+    RtlAdjustPrivilege(SE_BACKUP_PRIVILEGE, TRUE, FALSE, &Backup);
+    RtlAdjustPrivilege(SE_RESTORE_PRIVILEGE, TRUE, FALSE, &Restore);
+    for (i = 0; i < ARRAYSIZE(BootSourceFolders); i++)
+    {
+        for (Pass = 0; Pass < 8 && IsBootFolderLinked(pSetupData, Sweep, i, Link); Pass++)
+        {
+            Separator = wcsrchr(Link, L'\\');
+            if (Separator)
+                *Separator = UNICODE_NULL;
+            FolderName = Separator ? Link : L"";
+            Name = Separator ? Separator + 1 : Link;
+
+            Status = CombinePaths(Path, ARRAYSIZE(Path), 2, pSetupData->DestinationRootPath.Buffer, FolderName);
+            if (NT_SUCCESS(Status))
+                Status = OpenSubdirectory(&Folder, NULL, Path, FILE_OPEN);
+            if (!NT_SUCCESS(Status))
+                break;
+            Status = MoveAway(pSetupData, Sweep, Folder, FolderName, Name, Place);
+            NtClose(Folder);
+            if (!NT_SUCCESS(Status))
+                break;
+
+            for (k = 0; k < ARRAYSIZE(BootSourceFolders); k++)
+            {
+                if (HasSameTop(BootSourceFolders[i].Name, BootSourceFolders[k].Name))
+                    Sweep->Restored |= 1 << k;
+            }
+        }
+
+        if ((Sweep->Restored & (1 << i)) &&
+            NT_SUCCESS(CombinePaths(Path, ARRAYSIZE(Path), 2, pSetupData->DestinationRootPath.Buffer,
+                                    BootSourceFolders[i].Name)))
+        {
+            SetupCreateDirectory(Path);
+        }
+    }
+    RtlAdjustPrivilege(SE_RESTORE_PRIVILEGE, Restore, FALSE, &Ignored);
+    RtlAdjustPrivilege(SE_BACKUP_PRIVILEGE, Backup, FALSE, &Ignored);
+}
+
+/* Fills the folders made by MoveBootSourceLinks. Call it when they have their security. */
+VOID
+NTAPI
+RestoreBootSourceFiles(
+    _In_ PUSETUP_DATA pSetupData,
+    _In_ const BOOT_SOURCE_SWEEP *Sweep)
+{
+    PCWSTR Target = pSetupData->DestinationRootPath.Buffer;
+    WCHAR Source[MAX_PATH], Path[MAX_PATH], Folder[MAX_PATH];
+    NTSTATUS Status;
+    ULONG i, k;
+
+    for (i = 0; i < ARRAYSIZE(BootSourceFiles); i++)
+    {
+        for (k = 0; k < ARRAYSIZE(BootSourceFolders); k++)
+        {
+            if ((Sweep->Restored & (1 << k)) && HasSameTop(BootSourceFolders[k].Name, BootSourceFiles[i].Name))
+                break;
+        }
+        RtlStringCchCopyW(Folder, ARRAYSIZE(Folder), BootSourceFiles[i].Name);
+        *wcsrchr(Folder, L'\\') = UNICODE_NULL;
+        if (k == ARRAYSIZE(BootSourceFolders) ||
+            !NT_SUCCESS(CombinePaths(Source, ARRAYSIZE(Source), 2, pSetupData->SourceRootPath.Buffer,
+                                     BootSourceFiles[i].Name)) ||
+            !NT_SUCCESS(CombinePaths(Path, ARRAYSIZE(Path), 2, Target, BootSourceFiles[i].Name)) ||
+            !DoesFileExist(NULL, Source) || DoesFileExist(NULL, Path) || !IsPlainPath(Target, Folder, TRUE))
+        {
+            continue;
+        }
+
+        Status = SetupCopyFile(Source, Path, TRUE);
+        DPRINT1("Restoring '%S': Status 0x%08lx\n", BootSourceFiles[i].Name, Status);
+    }
+}
+
+/* Moves other entries out of the boot source folders. Call it when the folders have their final security. */
+VOID
+NTAPI
+SweepBootSourceFolders(
+    _In_ PUSETUP_DATA pSetupData,
+    _Inout_ PBOOT_SOURCE_SWEEP Sweep)
+{
+    WCHAR Path[MAX_PATH];
+    BOOLEAN Backup = FALSE, Restore = FALSE, Ignored;
+    SIZE_T MovesLength;
+    HANDLE Folder;
+    ULONG i, Pass, Left, Moved;
+
+    RtlAdjustPrivilege(SE_BACKUP_PRIVILEGE, TRUE, FALSE, &Backup);
+    RtlAdjustPrivilege(SE_RESTORE_PRIVILEGE, TRUE, FALSE, &Restore);
+    for (i = 0; i < ARRAYSIZE(BootSourceFolders); i++)
+    {
+        if (IsBootFolderLinked(pSetupData, Sweep, i, Path))
+        {
+            if (i == 0 || !HasSameTop(BootSourceFolders[i].Name, BootSourceFolders[i - 1].Name))
+                RecordLeftover(Sweep, Path);
+            continue;
+        }
+        if (!IsBootFolderOnMedium(pSetupData, Sweep, i) ||
+            !NT_SUCCESS(CombinePaths(Path, ARRAYSIZE(Path), 2, pSetupData->DestinationRootPath.Buffer,
+                                     BootSourceFolders[i].Name)))
+        {
+            continue;
+        }
+        if (!NT_SUCCESS(OpenSubdirectory(&Folder, NULL, Path, FILE_OPEN)))
+        {
+            RecordLeftover(Sweep, BootSourceFolders[i].Name);
+            continue;
+        }
+
+        /* A listing may miss an entry while others leave it; only the last pass counts what stays */
+        Left = Sweep->Left;
+        MovesLength = Sweep->MovesLength;
+        Pass = 0;
+        do
+        {
+            Sweep->Left = Left;
+            Sweep->MovesLength = MovesLength;
+            Moved = SweepBootFolder(pSetupData, Sweep, i, Folder);
+        } while (Moved != 0 && ++Pass < 16);
+        NtClose(Folder);
+    }
+    RtlAdjustPrivilege(SE_RESTORE_PRIVILEGE, Restore, FALSE, &Ignored);
+    RtlAdjustPrivilege(SE_BACKUP_PRIVILEGE, Backup, FALSE, &Ignored);
+}
+
+/*
+ * Finds the end of the last pair in a PendingFileRenameOperations value. The end of the list can be missing,
+ * and an empty second name is a valid pair (delete), so only reading pair by pair tells where it is.
+ */
+static BOOLEAN
+FindEndOfMoves(
+    _In_reads_(Length) const WCHAR *Moves,
+    _In_ ULONG Length,
+    _Out_ PULONG End)
+{
+    ULONG Position = 0, Name;
+
+    *End = 0;
+    while (Position < Length && Moves[Position])
+    {
+        for (Name = 0; Name < 2; Name++)
+        {
+            while (Position < Length && Moves[Position])
+                Position++;
+            if (Position == Length)
+                return FALSE;
+            Position++;
+        }
+        *End = Position;
+    }
+
+    while (Position < Length && !Moves[Position])
+        Position++;
+    return Position == Length;
+}
+
+/* What is held open now moves when the upgraded system starts, after the moves that already wait there */
+NTSTATUS
+NTAPI
+QueueBootSourceMoves(
+    _In_ PUSETUP_DATA pSetupData,
+    _Inout_ PBOOT_SOURCE_SWEEP Sweep)
+{
+    static const UNICODE_STRING ValueName = RTL_CONSTANT_STRING(L"PendingFileRenameOperations");
+    UNICODE_STRING KeyName =
+        RTL_CONSTANT_STRING(REGISTRY_SETUP_MACHINE L"SYSTEM\\ControlSet001\\Control\\Session Manager");
+    OBJECT_ATTRIBUTES ObjectAttributes;
+    PKEY_VALUE_PARTIAL_INFORMATION Old = NULL;
+    ULONG OldSize = 0, OldLength = 0;
+    PWCHAR New = NULL;
+    SIZE_T NewLength;
+    HANDLE Key;
+    NTSTATUS Status;
+
+    if (Sweep->MovesLength == 0)
+        return STATUS_SUCCESS;
+
+    Status = MountTargetRegistry(pSetupData);
+    if (!NT_SUCCESS(Status))
+        goto Quit;
+    InitializeObjectAttributes(&ObjectAttributes, &KeyName, OBJ_CASE_INSENSITIVE, NULL, NULL);
+    Status = NtOpenKey(&Key, KEY_QUERY_VALUE | KEY_SET_VALUE, &ObjectAttributes);
+    if (!NT_SUCCESS(Status))
+        goto Unmount;
+
+    Status = NtQueryValueKey(Key, (PUNICODE_STRING)&ValueName, KeyValuePartialInformation, NULL, 0, &OldSize);
+    if (Status == STATUS_BUFFER_TOO_SMALL || Status == STATUS_BUFFER_OVERFLOW)
+    {
+        Old = RtlAllocateHeap(ProcessHeap, 0, OldSize);
+        Status = Old ? NtQueryValueKey(Key, (PUNICODE_STRING)&ValueName, KeyValuePartialInformation,
+                                       Old, OldSize, &OldSize)
+                     : STATUS_NO_MEMORY;
+        if (NT_SUCCESS(Status) &&
+            (Old->Type != REG_MULTI_SZ || Old->DataLength % sizeof(WCHAR) != 0 ||
+             !FindEndOfMoves((PWCHAR)Old->Data, Old->DataLength / sizeof(WCHAR), &OldLength)))
+        {
+            DPRINT1("The waiting moves are damaged (type %lu, %lu bytes); they stay as they are\n",
+                    Old->Type, Old->DataLength);
+            Status = STATUS_OBJECT_TYPE_MISMATCH;
+        }
+    }
+    else if (Status == STATUS_OBJECT_NAME_NOT_FOUND)
+    {
+        Status = STATUS_SUCCESS;
+    }
+
+    if (NT_SUCCESS(Status))
+    {
+        NewLength = OldLength + Sweep->MovesLength + 1;
+        New = RtlAllocateHeap(ProcessHeap, HEAP_ZERO_MEMORY, NewLength * sizeof(WCHAR));
+        if (New)
+        {
+            if (OldLength)
+                RtlCopyMemory(New, Old->Data, OldLength * sizeof(WCHAR));
+            RtlCopyMemory(New + OldLength, Sweep->Moves, Sweep->MovesLength * sizeof(WCHAR));
+            Status = NtSetValueKey(Key, (PUNICODE_STRING)&ValueName, 0, REG_MULTI_SZ, New,
+                                   (ULONG)(NewLength * sizeof(WCHAR)));
+            RtlFreeHeap(ProcessHeap, 0, New);
+        }
+        else
+        {
+            Status = STATUS_NO_MEMORY;
+        }
+    }
+    if (Old)
+        RtlFreeHeap(ProcessHeap, 0, Old);
+    NtClose(Key);
+
+Unmount:
+    UnmountTargetRegistry();
+Quit:
+    DPRINT1("Moves for the next start queued (Status 0x%08lx)\n", Status);
+    RtlFreeHeap(ProcessHeap, 0, Sweep->Moves);
+    Sweep->Moves = NULL;
+    Sweep->MovesLength = 0;
+    return Status;
+}
+
 NTSTATUS
 NTAPI
 EnumerateUpgradeTargets(
@@ -965,6 +1790,7 @@ EnumerateUpgradeTargets(
         if (MapUpgradeEntry(Plan, New.Entries[i], &Directory))
             Routine(Context, Plan->Target, Directory);
     }
+    EnumerateBootSources(pSetupData, Routine, Context);
 
     FreeInventory(&New);
     RtlFreeHeap(ProcessHeap, 0, Plan);
@@ -1030,6 +1856,7 @@ PrepareUpgradeFileCopy(
         DPRINT1("The system was installed from image '%S', this is image '%S'; nothing is dropped\n",
                 Old.Image ? Old.Image : L"unknown", New.Image ? New.Image : L"unknown");
     QueueInventoryFiles(Plan, &New);
+    QueueBootSources(pSetupData);
 
     CombinePaths(Plan->Source, ARRAYSIZE(Plan->Source), 2, pSetupData->SourceRootPath.Buffer,
                  Plan->Trees[Plan->SystemTree].Media);

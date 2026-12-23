@@ -288,6 +288,14 @@ DrawLogo(
     DeleteDC(hdcMem);
 }
 
+/* A warning must not disappear with an automatic restart */
+static BOOL
+KeepsLeftoverOpen(
+    _In_ PSETUPDATA pSetupData)
+{
+    return pSetupData->bUpgrade && pSetupData->bInstalled && pSetupData->BootSources.Left && !pSetupData->bUnattend;
+}
+
 static INT_PTR CALLBACK
 DonePageProc(
     _In_ HWND hwndDlg,
@@ -322,7 +330,7 @@ DonePageProc(
             break;
 
         case WM_ACTIVATE:
-            if (!pSetupData || !pSetupData->bMustReboot)
+            if (!pSetupData || !pSetupData->bMustReboot || KeepsLeftoverOpen(pSetupData))
                 break;
             if (LOWORD(wParam) != WA_INACTIVE)
                 SetTimer(hwndDlg, RESTART_TIMER, 50, NULL);
@@ -363,14 +371,23 @@ DonePageProc(
                                Success ? (pSetupData->bUpgrade ? IDS_UPGRADE_DONETITLE : IDS_DONETITLE) : IDS_ABORTTITLE,
                                0);
             SetResText(GetDlgItem(hwndDlg, IDC_FINISHTEXT), TextId);
+            if (Success && pSetupData->bUpgrade && pSetupData->BootSources.Left)
+            {
+                WCHAR Text[1024];
+
+                LoadPrintfW(Text, ARRAYSIZE(Text), IDS_UPGRADE_LEFTOVER,
+                            pSetupData->BootSources.Left, pSetupData->BootSources.First);
+                SetDlgItemTextW(hwndDlg, IDC_FINISHTEXT, Text);
+            }
             SetupFrameSetButtonText(hwndDlg, IDC_FRAME_NEXT, IDS_RESTARTBTN);
             SetupFrameSetButtonText(hwndDlg, IDCANCEL, Success ? IDS_POSTPONEBTN : IDS_CLOSEBTN);
             SetupFrameShowButtons(hwndDlg, FALSE, TRUE, !pSetupData->bMustReboot);
             SetupFrameSetButtons(hwndDlg, FALSE, TRUE);
             EnableSetupCancel(GetParent(hwndDlg), !pSetupData->bMustReboot);
-            ShowDlgItem(hwndDlg, IDC_RESTART_PROGRESS, pSetupData->bMustReboot ? SW_SHOW : SW_HIDE);
+            ShowDlgItem(hwndDlg, IDC_RESTART_PROGRESS,
+                        pSetupData->bMustReboot && !KeepsLeftoverOpen(pSetupData) ? SW_SHOW : SW_HIDE);
 
-            if (pSetupData->bMustReboot)
+            if (pSetupData->bMustReboot && !KeepsLeftoverOpen(pSetupData))
             {
                 SendDlgItemMessageW(hwndDlg, IDC_RESTART_PROGRESS, PBM_SETRANGE, 0, MAKELPARAM(0, RESTART_STEPS));
                 SendDlgItemMessageW(hwndDlg, IDC_RESTART_PROGRESS, PBM_SETPOS, 0, 0);

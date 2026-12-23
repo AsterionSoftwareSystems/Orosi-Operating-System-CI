@@ -454,4 +454,5 @@ BEGIN
     IDS_CHECK_REPAIRED "Se encontraron problemas en el disco de su Orosi (%s) y se repararon. Una segunda comprobación no encontró nada más. Pueden faltar archivos que ya estaban dañados."
     IDS_CHECK_LEFTTITLE "El disco todavía tiene problemas"
     IDS_CHECK_LEFT "No se pudieron reparar todos los problemas del disco de su Orosi (%s), por lo que no se actualizó. Copie sus archivos importantes en otro disco antes de seguir usándolo."
+    IDS_UPGRADE_LEFTOVER "Orosi está actualizado, pero el programa no pudo apartar %lu elemento(s) desconocido(s) junto a sus archivos. El primero:\n%s\n\nPuede ser dañino. No ejecute la instalación desde esa carpeta antes de reiniciar el equipo. Haga clic en Reiniciar."
 END

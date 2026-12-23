@@ -340,26 +340,26 @@ BEGIN
 END
 
 IDD_VISUALEFFECTS DIALOGEX 6, 18, 227, 204
-CAPTION "Visual Effects"
+CAPTION "Efectos visuales"
 FONT 8, "MS Shell Dlg"
 STYLE DS_SHELLFONT | DS_MODALFRAME | WS_POPUP | WS_VISIBLE | WS_CAPTION | WS_SYSMENU
 BEGIN
-   LTEXT "Select the settings you want to use for the appearance and performance of Orosi on this computer.", IDC_STATIC, 7, 6, 208, 18
+   LTEXT "Seleccione la configuración que desea usar para la apariencia y el rendimiento de Orosi en este equipo.", IDC_STATIC, 7, 6, 208, 18
    CONTROL "", IDC_TREE, "SysTreeView32", TVS_LINESATROOT | TVS_DISABLEDRAGDROP | WS_CHILD | WS_VISIBLE | WS_BORDER | WS_TABSTOP, 7, 32, 213, 168
 END
 
 IDD_ADVANCEDPERF DIALOGEX 6, 18, 227, 128
-CAPTION "Advanced"
+CAPTION "Opciones avanzadas"
 FONT 8, "MS Shell Dlg"
 STYLE DS_SHELLFONT | DS_MODALFRAME | WS_POPUP | WS_VISIBLE | WS_CAPTION | WS_SYSMENU
 BEGIN
-   GROUPBOX "CPU scheduling", IDC_STATIC, 7, 8, 213, 46
-   LTEXT "Adjust for best performance of:", IDC_STATIC, 14, 23, 199, 8
-   AUTORADIOBUTTON "&Programs", IDC_CPUCLIENT, 14, 36, 75, 12
-   AUTORADIOBUTTON "Background &services", IDC_CPUSERVER, 96, 36, 85, 12
-   GROUPBOX "Virtual memory", IDC_STATIC, 7, 60, 213, 57
-   LTEXT "A paging file is an area on the hard disk that Orosi uses as if it were RAM.", IDC_STATIC, 14, 74, 199, 16
-   PUSHBUTTON "&Change...", IDC_CHANGESWAP, 163, 97, 50, 14
+   GROUPBOX "Programación del procesador", IDC_STATIC, 7, 8, 213, 46
+   LTEXT "Ajustar para obtener el mejor rendimiento de:", IDC_STATIC, 14, 23, 199, 8
+   AUTORADIOBUTTON "&Programas", IDC_CPUCLIENT, 14, 36, 75, 12
+   AUTORADIOBUTTON "&Servicios en segundo plano", IDC_CPUSERVER, 96, 36, 85, 12
+   GROUPBOX "Memoria virtual", IDC_STATIC, 7, 60, 213, 57
+   LTEXT "Un archivo de paginación es un área del disco duro que Orosi usa como si fuera RAM.", IDC_STATIC, 14, 74, 199, 16
+   PUSHBUTTON "&Cambiar...", IDC_CHANGESWAP, 163, 97, 50, 14
 END
 
 IDD_PROPPAGEPROTECTION DIALOGEX 0, 0, 256, 218
@@ -427,7 +427,7 @@ STRINGTABLE
 BEGIN
     IDS_CPLSYSTEMNAME "Sistema"
     IDS_CPLSYSTEMDESCRIPTION "Muestra información sobre el sistema de su equipo y cambia la configuración del hardware, rendimiento y actualizaciones automáticas."
-    IDS_PERFORMANCEOPTIONS "Performance Options"
+    IDS_PERFORMANCEOPTIONS "Opciones de rendimiento"
     IDS_MEGABYTE "MB de RAM"
     IDS_GIGABYTE "GB de RAM"
     IDS_TERABYTE "TB de RAM"
@@ -457,8 +457,8 @@ BEGIN
     IDS_MESSAGEBOXTITLE "Applet de sistema del Panel de control"
     IDS_WARNINITIALSIZE "Introduzca el tamaño inicial del archivo de paginación."
     IDS_WARNMAXIMUMSIZE "Introduzca el tamaño máximo del archivo de paginación."
-    IDS_WARNINITIALRANGE "The initial paging file size must be between 2 MB and %lu MB on the selected drive."
-    IDS_WARNMAXIMUMRANGE "The maximum paging file size must be larger than or equal to its initial size, and less than %lu MB on the selected drive."
+    IDS_WARNINITIALRANGE "El tamaño inicial del archivo de paginación debe estar entre 2 MB y %lu MB en la unidad seleccionada."
+    IDS_WARNMAXIMUMRANGE "El tamaño máximo del archivo de paginación no puede ser menor que el inicial y debe ser menor que %lu MB en la unidad seleccionada."
     IDS_PAGEFILE_MB "%lu MB"
     IDS_PAGEFILE_NONE "Ninguno"
     IDS_PAGEFILE_SYSTEM "Administrado por el sistema"
@@ -470,5 +470,5 @@ BEGIN
     IDS_HWPROFILE_WARNING "Advertencia"
     IDS_ENVIRONMENT_WARNING "Cualquier cambio será descartado y el valor de la variable será editado como texto."
     IDS_ENVIRONMENT_WARNING_TITLE "Propiedades del Sistema"
-    IDS_FILE_BROWSE_FILTER "All Files (*.*)\0*.*\0"
+    IDS_FILE_BROWSE_FILTER "Todos los archivos (*.*)\0*.*\0"
 END

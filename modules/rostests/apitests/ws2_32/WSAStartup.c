@@ -77,6 +77,31 @@ AreLegacyFunctionsSupported(VOID)
     return WSAGetLastError() != WSAEOPNOTSUPP;
 }
 
+static
+VOID
+TestHandleCount(VOID)
+{
+    WSADATA WsaData;
+    DWORD Before = 0, After = 0;
+    INT i;
+
+    if (WSAStartup(MAKEWORD(2, 2), &WsaData) != 0)
+    {
+        skip("WSAStartup failed\n");
+        return;
+    }
+    WSACleanup();
+
+    ok(GetProcessHandleCount(GetCurrentProcess(), &Before), "GetProcessHandleCount failed: %lu\n", GetLastError());
+    for (i = 0; i < 20; i++)
+    {
+        ok_dec(WSAStartup(MAKEWORD(2, 2), &WsaData), 0);
+        ok_dec(WSACleanup(), 0);
+    }
+    ok(GetProcessHandleCount(GetCurrentProcess(), &After), "GetProcessHandleCount failed: %lu\n", GetLastError());
+    ok(After < Before + 10, "20 rounds left %ld handles open\n", (LONG)(After - Before));
+}
+
 START_TEST(WSAStartup)
 {
     BOOLEAN Okay;
@@ -298,4 +323,6 @@ START_TEST(WSAStartup)
     }
 
     FreeGuarded(WsaData);
+
+    TestHandleCount();
 }

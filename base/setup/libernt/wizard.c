@@ -349,6 +349,8 @@ DonePageProc(
             pSetupData->bMustReboot = pSetupData->bUnattend || !GetShellWindow();
             if (pSetupData->bMustReboot)
                 TextId = Success ? IDS_DONE_REBOOT : IDS_ABORT_REBOOT;
+            else if (Success && pSetupData->bUpgradeOnly)
+                TextId = IDS_UPGRADE_FINISH;
             else
                 TextId = Success ? IDS_FINISH_NO_REBOOT : IDS_ABORT_NO_REBOOT;
 

@@ -2116,6 +2116,16 @@ InstallFirmwareBootEntry(
         Status = SetFirmwareVariable(L"BootOrder", Order, (j + 1) * sizeof(USHORT));
     }
 
+    /* One-shot: the restart after Setup starts this disk even if the firmware lists the stick first */
+    if (NT_SUCCESS(Status) && (Options & BOOT_OPTION_SET_BOOT_NEXT))
+    {
+        USHORT Next = (USHORT)Number;
+        NTSTATUS NextStatus = SetFirmwareVariable(L"BootNext", &Next, sizeof(Next));
+
+        if (!NT_SUCCESS(NextStatus))
+            DPRINT1("Setting BootNext to Boot%04lX failed, Status 0x%08lx\n", Number, NextStatus);
+    }
+
     RtlAdjustPrivilege(SE_SYSTEM_ENVIRONMENT_PRIVILEGE, PrivilegeSet, FALSE, &PrivilegeSet);
     return Status;
 }

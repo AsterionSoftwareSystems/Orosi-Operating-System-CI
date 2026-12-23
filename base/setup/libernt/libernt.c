@@ -89,6 +89,22 @@ SetMarquee(
     }
 }
 
+/* Setup started from its own stick or CD (not from an installed system writing a second disk) */
+static BOOL
+RunningFromSetupMedia(
+    _In_ PSETUPDATA pSetupData)
+{
+    WCHAR SystemDrive[MAX_PATH];
+    UINT DriveType;
+
+    UNREFERENCED_PARAMETER(pSetupData);
+    if (!GetEnvironmentVariableW(L"SystemDrive", SystemDrive, ARRAYSIZE(SystemDrive) - 1))
+        return FALSE;
+    StringCchCatW(SystemDrive, ARRAYSIZE(SystemDrive), L"\\");
+    DriveType = GetDriveTypeW(SystemDrive);
+    return DriveType == DRIVE_REMOVABLE || DriveType == DRIVE_CDROM;
+}
+
 static VOID
 ReportStepFailure(
     _In_ UINT StepId,
@@ -823,7 +839,8 @@ PrepareAndDoCopyThread(
                                                   &pSetupData->USetupData.DestinationArcPath,
                                                   ((pSetupData->USetupData.BootLoaderLocation == 2) ? 1 : 0) |
                                                   (pSetupData->bWindowsFirst ? BOOT_OPTION_AFTER_WINDOWS : 0) |
-                                                  (pSetupData->bUpgrade ? BOOT_OPTION_KEEP_ORDER : 0));
+                                                  (pSetupData->bUpgrade ? BOOT_OPTION_KEEP_ORDER : 0) |
+                                                  (RunningFromSetupMedia(pSetupData) ? BOOT_OPTION_SET_BOOT_NEXT : 0));
         if (Status != STATUS_SUCCESS)
         {
             ReportStepFailure(IDS_INSTALL_BOOTLOADER, Status);
@@ -930,7 +947,8 @@ InstallPageProc(
                 ResetEvent(pSetupData->hHaltInstallEvent);
                 nRet = SetupMessage(GetParent(hwndDlg), TD_WARNING_ICON,
                                     TDCBF_YES_BUTTON | TDCBF_NO_BUTTON, IDNO,
-                                    MAKEINTRESOURCEW(IDS_ABORTSETUP2), MAKEINTRESOURCEW(IDS_ABORTSETUP));
+                                    MAKEINTRESOURCEW(IDS_ABORTSETUP2),
+                                    MAKEINTRESOURCEW(pSetupData->bUpgrade ? IDS_ABORTUPGRADE_RUNNING : IDS_ABORTSETUP));
                 if (nRet == IDYES)
                     InterlockedOr8((PCHAR)&pSetupData->bStopInstall, SETUP_ABORT_INSTALL);
                 SetEvent(pSetupData->hHaltInstallEvent);
@@ -1550,6 +1568,9 @@ wWinMain(
 
 Quit:
     FinishSetup(&SetupData.USetupData);
+    /* Started from a stick: msoobe restarts, so a pulled stick cannot fail the shutdown UI */
+    if (SetupData.bMustReboot && SetupData.bUpgradeOnly && UpgradeResult == ERROR_SUCCESS)
+        return ERROR_SUCCESS_REBOOT_REQUIRED;
     if (SetupData.bMustReboot)
         RestartComputer();
     return SetupData.bUpgradeOnly ? (int)UpgradeResult : 0;

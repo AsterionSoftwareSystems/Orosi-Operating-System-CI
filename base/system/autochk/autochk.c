@@ -669,6 +669,69 @@ static BOOLEAN RestartAfterCheck = FALSE;
  */
 static ULONG SystemVolumeSerial = 0;
 static BOOLEAN SystemVolumeKnown = FALSE;
+
+/* The device of the system volume (\Device\HarddiskVolumeN): disks written from one image share serials */
+static WCHAR SystemVolumeDevice[128] = L"";
+
+/* Device part of the object name of a directory opened on the volume, e.g. \Device\HarddiskVolume2 */
+static NTSTATUS
+GetVolumeDeviceName(
+    IN PCWSTR DirectoryPath,
+    OUT PWSTR DeviceName,
+    IN SIZE_T DeviceNameCount)
+{
+    NTSTATUS Status;
+    UNICODE_STRING PathU;
+    OBJECT_ATTRIBUTES ObjectAttributes;
+    IO_STATUS_BLOCK IoStatusBlock;
+    HANDLE Handle;
+    UCHAR Buffer[sizeof(OBJECT_NAME_INFORMATION) + 512 * sizeof(WCHAR)];
+    POBJECT_NAME_INFORMATION NameInfo = (POBJECT_NAME_INFORMATION)Buffer;
+    ULONG Length, Index, Separators = 0;
+
+    DeviceName[0] = UNICODE_NULL;
+    RtlInitUnicodeString(&PathU, DirectoryPath);
+    InitializeObjectAttributes(&ObjectAttributes, &PathU, OBJ_CASE_INSENSITIVE, NULL, NULL);
+    Status = NtOpenFile(&Handle, SYNCHRONIZE | FILE_LIST_DIRECTORY, &ObjectAttributes, &IoStatusBlock,
+                        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                        FILE_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT);
+    if (!NT_SUCCESS(Status))
+        return Status;
+    Status = NtQueryObject(Handle, ObjectNameInformation, NameInfo, sizeof(Buffer) - sizeof(WCHAR), NULL);
+    NtClose(Handle);
+    if (!NT_SUCCESS(Status))
+        return Status;
+
+    Length = NameInfo->Name.Length / sizeof(WCHAR);
+    for (Index = 0; Index < Length; Index++)
+    {
+        if (NameInfo->Name.Buffer[Index] == L'\\' && ++Separators == 3)
+            break;
+    }
+    if (Separators < 2 || Index >= DeviceNameCount)
+        return STATUS_OBJECT_NAME_INVALID;
+    RtlCopyMemory(DeviceName, NameInfo->Name.Buffer, Index * sizeof(WCHAR));
+    DeviceName[Index] = UNICODE_NULL;
+    return STATUS_SUCCESS;
+}
+
+/* Is the DOS drive \??\X: the system volume? By device when known, else by serial */
+static BOOLEAN
+IsSystemVolume(
+    IN PCWSTR DrivePath,
+    IN ULONG VolumeSerial)
+{
+    WCHAR Directory[16];
+    WCHAR Device[128];
+
+    if (SystemVolumeDevice[0] && wcslen(DrivePath) == 6)
+    {
+        _swprintf(Directory, L"%s\\", DrivePath);
+        if (NT_SUCCESS(GetVolumeDeviceName(Directory, Device, ARRAYSIZE(Device))))
+            return _wcsicmp(Device, SystemVolumeDevice) == 0;
+    }
+    return SystemVolumeKnown && VolumeSerial != 0 && VolumeSerial == SystemVolumeSerial;
+}
 static BOOLEAN
 IsVolumeDirty(
     IN PUNICODE_STRING VolumePathU)
@@ -762,8 +825,8 @@ CheckVolume(
     }
 
     /* Unknown identities err on the side of the restart */
-    BootVolume = !SystemVolumeKnown || VolumeSerial == 0 ||
-                 VolumeSerial == SystemVolumeSerial;
+    BootVolume = (!SystemVolumeDevice[0] && (!SystemVolumeKnown || VolumeSerial == 0)) ||
+                 IsSystemVolume(VolumePath, VolumeSerial);
 
     /* Find a suitable file system provider */
     for (Count = 0; Count < RTL_NUMBER_OF(FileSystems); ++Count)
@@ -1023,6 +1086,9 @@ _main(
                                &SystemRootAttributes,
                                &SystemVolumeSerial);
         SystemVolumeKnown = NT_SUCCESS(Status) && SystemVolumeSerial != 0;
+        if (!NT_SUCCESS(GetVolumeDeviceName(L"\\SystemRoot\\", SystemVolumeDevice, ARRAYSIZE(SystemVolumeDevice))))
+            SystemVolumeDevice[0] = UNICODE_NULL;
+        DPRINT1("AUTOCHK: system volume %S, serial %08lx\n", SystemVolumeDevice, SystemVolumeSerial);
         if (!SystemVolumeKnown)
             DPRINT1("AUTOCHK: boot volume not identified (0x%08lx); any repaired volume restarts\n", Status);
     }
@@ -1055,6 +1121,35 @@ _main(
                 (DeviceMap.Query.DriveType[i] == DOSDEVICE_DRIVE_FIXED))
             {
                 CheckVolume(VolumePath, TimeOut, CheckOnlyIfDirty);
+            }
+        }
+        else if (_wcsicmp(VolumePath, L"\\SystemRoot") == 0)
+        {
+            /* Setup media: check only the volume the system runs from, never the computer's disks */
+            for (i = 0; (SystemVolumeDevice[0] || SystemVolumeKnown) && i <= 'Z'-'A'; i++)
+            {
+                UNICODE_STRING DriveU;
+                WCHAR DriveFileSystem[128];
+                ULONG DriveAttributes, DriveSerial = 0;
+
+                if (!(DeviceMap.Query.DriveMap & (1 << i)) ||
+                    (DeviceMap.Query.DriveType[i] != DOSDEVICE_DRIVE_FIXED &&
+                     DeviceMap.Query.DriveType[i] != DOSDEVICE_DRIVE_REMOVABLE))
+                {
+                    continue;
+                }
+                _swprintf(VolumePath, L"\\??\\%c:\\", L'A' + i);
+                RtlInitUnicodeString(&DriveU, VolumePath);
+                if (!NT_SUCCESS(GetFileSystem(&DriveU, DriveFileSystem, sizeof(DriveFileSystem),
+                                              &DriveAttributes, &DriveSerial)))
+                {
+                    continue;
+                }
+                VolumePath[6] = UNICODE_NULL;
+                if (!IsSystemVolume(VolumePath, DriveSerial))
+                    continue;
+                CheckVolume(VolumePath, TimeOut, CheckOnlyIfDirty);
+                break;
             }
         }
         else

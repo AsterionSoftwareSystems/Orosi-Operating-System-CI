@@ -11,6 +11,7 @@
 #define BOOT_OPTION_KEEP_ORDER      0x200
 #define BOOT_OPTION_ADD_LAST        0x400 /* a new firmware boot entry goes last, not first */
 #define BOOT_OPTION_NO_FIRMWARE_ENTRY 0x800 /* leave the firmware boot entries alone */
+#define BOOT_OPTION_SET_BOOT_NEXT   0x1000 /* Setup runs from its media: start the new entry once at the next restart */
 
 NTSTATUS
 NTAPI

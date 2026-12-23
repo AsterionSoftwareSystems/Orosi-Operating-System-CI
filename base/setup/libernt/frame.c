@@ -303,7 +303,9 @@ FrameCancel(VOID)
         return;
 
     if (SetupMessage(Frame.hwnd, TD_WARNING_ICON, TDCBF_YES_BUTTON | TDCBF_NO_BUTTON, IDNO,
-                     MAKEINTRESOURCEW(IDS_ABORTSETUP2), MAKEINTRESOURCEW(IDS_ABORTSETUP)) == IDYES)
+                     MAKEINTRESOURCEW(IDS_ABORTSETUP2),
+                     MAKEINTRESOURCEW(Frame.SetupData && Frame.SetupData->bUpgradeOnly ? IDS_ABORTUPGRADE
+                                                                                       : IDS_ABORTSETUP)) == IDYES)
     {
         EndDialog(Frame.hwnd, IDCANCEL);
     }

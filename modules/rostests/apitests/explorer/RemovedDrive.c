@@ -70,7 +70,8 @@ static BOOL TitleHas(HWND hwnd, PCWSTR name)
     WCHAR want[MAX_PATH + 16];
 
     swprintf(want, _countof(want), L"%s - ", name);
-    return IsWindow(hwnd) && GetWindowTextW(hwnd, title, _countof(title)) && wcsstr(title, want) == title;
+    return IsWindow(hwnd) && GetWindowTextW(hwnd, title, _countof(title)) &&
+           (!wcscmp(title, name) || wcsstr(title, want) == title);
 }
 
 static void CloseAll(void)
@@ -102,8 +103,7 @@ static HWND OpenWindow(PCWSTR path)
         {
             WCHAR title[MAX_PATH];
 
-            if (!Contains(&before, now.List[i]) && GetWindowTextW(now.List[i], title, _countof(title)) &&
-                wcsstr(title, L" - "))
+            if (!Contains(&before, now.List[i]) && GetWindowTextW(now.List[i], title, _countof(title)))
             {
                 Pump(1000);
                 return now.List[i];
@@ -188,7 +188,12 @@ static void Ready(PCWSTR name)
     swprintf(path, _countof(path), L"%sready-%s", g_Sync, name);
     file = CreateFileW(path, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
     if (file != INVALID_HANDLE_VALUE)
+    {
+        DWORD written;
+
+        WriteFile(file, "x", 1, &written, NULL);
         CloseHandle(file);
+    }
 }
 
 static int CountDialogs(void)
@@ -238,6 +243,7 @@ static void PullAndCheck(PCWSTR name, CHECK *checks, int count)
     }
     for (i = 0; i < count; i++)
     {
+        ok(checks[i].Window != NULL, "case %ls: window %d did not open\n", name, i);
         ok(InState(&checks[i]), "case %ls: window %d is not in the Windows 11 state after %d ms\n", name, i, LIMIT_MS);
         ok(checks[i].Expect == StayAsIs || reached[i], "case %ls: window %d was too slow\n", name, i);
     }

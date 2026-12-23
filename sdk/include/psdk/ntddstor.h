@@ -1262,6 +1262,16 @@ typedef struct _STORAGE_PROTOCOL_SPECIFIC_DATA {
     ULONG   ProtocolDataRequestSubValue4;
 } STORAGE_PROTOCOL_SPECIFIC_DATA, *PSTORAGE_PROTOCOL_SPECIFIC_DATA;
 
+/* ProtocolDataRequestSubValue4 of a log page request */
+typedef union _STORAGE_PROTOCOL_DATA_SUBVALUE_GET_LOG_PAGE {
+    struct {
+        ULONG RetainAsynEvent : 1;
+        ULONG LogSpecificField : 4;
+        ULONG Reserved : 27;
+    } DUMMYSTRUCTNAME;
+    ULONG AsUlong;
+} STORAGE_PROTOCOL_DATA_SUBVALUE_GET_LOG_PAGE, *PSTORAGE_PROTOCOL_DATA_SUBVALUE_GET_LOG_PAGE;
+
 typedef struct _STORAGE_PROTOCOL_DATA_DESCRIPTOR {
     ULONG   Version;
     ULONG   Size;

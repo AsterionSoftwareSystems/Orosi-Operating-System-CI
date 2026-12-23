@@ -79,6 +79,9 @@ typedef struct _SETUP_CHOICE
     WCHAR Name[128];
 } SETUP_CHOICE, *PSETUP_CHOICE;
 
+/* Exit code of /upgrade: nothing was upgraded, the user wants the computer restarted */
+#define SETUP_EXIT_RESTART  ERROR_REQUEST_ABORTED
+
 typedef struct _SETUPDATA
 {
     /* General */
@@ -113,6 +116,7 @@ typedef struct _SETUPDATA
     BOOL bInstalled;
     BOOL bUpgrade;
     BOOL bUpgradeOnly;
+    BOOL bRestartRequested;
     BOOL bAlongside;
     BOOL bWindowsFirst;
     WCHAR WindowsName[32];

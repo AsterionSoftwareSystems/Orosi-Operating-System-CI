@@ -103,7 +103,7 @@ static HBRUSH PaneWindowBrush()
 #define WM_CABINET_DETAILS_READY (WM_APP + 5)
 #define WM_CABINET_QUICKACCESS (WM_APP + 6)
 #define WM_CABINET_VOLUME (WM_APP + 7)
-#define WM_CABINET_QUERY_THISPC (WM_APP + 8)
+#define WM_CABINET_QUERY_LIVE (WM_APP + 8)
 #define IDT_CABINET_STATUS 1
 #define IDT_CABINET_SEARCH 2
 #define IDT_CABINET_SELECTION 3
@@ -2220,15 +2220,15 @@ CabinetIsThisPc(PCIDLIST_ABSOLUTE pidl)
 }
 
 static BOOL CALLBACK
-CabinetOtherThisPcProc(HWND hwnd, LPARAM lParam)
+CabinetOtherLiveProc(HWND hwnd, LPARAM lParam)
 {
     WCHAR name[32];
-    DWORD_PTR shows = 0;
+    DWORD_PTR live = 0;
     HWND *self = (HWND *)lParam;
 
     if (hwnd == *self || !GetClassNameW(hwnd, name, _countof(name)) || wcscmp(name, CABINET_CLASS))
         return TRUE;
-    if (SendMessageTimeoutW(hwnd, WM_CABINET_QUERY_THISPC, 0, 0, SMTO_ABORTIFHUNG | SMTO_BLOCK, 500, &shows) && shows)
+    if (SendMessageTimeoutW(hwnd, WM_CABINET_QUERY_LIVE, 0, 0, SMTO_ABORTIFHUNG | SMTO_BLOCK, 500, &live) && live)
     {
         *self = NULL;
         return FALSE;
@@ -2237,7 +2237,22 @@ CabinetOtherThisPcProc(HWND hwnd, LPARAM lParam)
 }
 
 BOOL
-CCabinetWindow::ShowsThisPc(int except)
+CCabinetWindow::HasLiveView()
+{
+    for (int i = 0; i < m_TabCount; i++)
+    {
+        WCHAR letter;
+        BOOL isRoot;
+
+        if (!CabinetDriveLocation(m_Tabs[i].Pidl, &letter, &isRoot) || !CabinetDriveGone(letter))
+            return TRUE;
+    }
+    return FALSE;
+}
+
+// Another window that survives, or another tab of this one on This PC.
+BOOL
+CCabinetWindow::HasOtherView(int except)
 {
     HWND self = m_hwnd;
 
@@ -2246,13 +2261,11 @@ CCabinetWindow::ShowsThisPc(int except)
         if (i != except && CabinetIsThisPc(m_Tabs[i].Pidl))
             return TRUE;
     }
-    if (except < 0)
-        return FALSE;
-    EnumWindows(CabinetOtherThisPcProc, (LPARAM)&self);
+    EnumWindows(CabinetOtherLiveProc, (LPARAM)&self);
     return self == NULL;
 }
 
-// A pulled stick: a view on its root goes to This PC when no other view shows it, every other view on it closes.
+// A pulled stick: a view on its root goes to This PC only if nothing else is left to look at, else it closes.
 void
 CCabinetWindow::CheckRemovedLocations()
 {
@@ -2264,7 +2277,7 @@ CCabinetWindow::CheckRemovedLocations()
 
         if (!CabinetDriveLocation(m_Tabs[i].Pidl, &letter, &isRoot) || !CabinetDriveGone(letter))
             continue;
-        if (isRoot && !ShowsThisPc(i) && SUCCEEDED(Cabinet_GetDefaultFolder(&thisPc)))
+        if (isRoot && !HasOtherView(i) && SUCCEEDED(Cabinet_GetDefaultFolder(&thisPc)))
         {
             BrowseTab(&m_Tabs[i], thisPc);
             ILFree(thisPc);
@@ -4360,8 +4373,8 @@ CCabinetWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
             if (m_hwnd && m_TabCount)
                 SetTimer(m_hwnd, IDT_CABINET_VOLUME, CABINET_VOLUME_POLL_MS, NULL);
             return 0;
-        case WM_CABINET_QUERY_THISPC:
-            return ShowsThisPc(-1);
+        case WM_CABINET_QUERY_LIVE:
+            return HasLiveView();
         case WM_CABINET_FOCUSVIEW:
             FocusView();
             return 0;

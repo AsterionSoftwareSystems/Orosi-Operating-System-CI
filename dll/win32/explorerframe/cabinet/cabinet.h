@@ -117,7 +117,8 @@ private:
     int AddTab(PCIDLIST_ABSOLUTE pidl, BOOL activate);
     void CloseTab(int index);
     void ActivateTab(int index);
-    BOOL ShowsThisPc(int except);
+    BOOL HasLiveView();
+    BOOL HasOtherView(int except);
     void CheckRemovedLocations();
     void WatchVolumes();
     void PlaceBrowsers(HDWP *hdwp = NULL);

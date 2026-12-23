@@ -110,8 +110,6 @@
 #define IDS_REACTOS_DEFAULT_SCHEME 5856
 #define IDS_BROWSE_FOR_SOUND       6144
 #define IDS_WAVE_FILES_FILTER      6166
-#define IDS_ENDPOINT_DEVICE        6200
-#define IDS_ENDPOINT_STATUS        6201
 #define IDS_ENDPOINT_READY         6202
 #define IDS_ENDPOINT_DISABLED      6203
 #define IDS_ENDPOINT_UNPLUGGED     6204
@@ -121,6 +119,7 @@
 #define IDS_CONTROLLER_UNKNOWN     6208
 #define IDS_JACK_UNKNOWN           6209
 #define IDS_USE_DEVICE             6210
+#define IDS_SOUND_TITLE            1004
 
 /* Strings */
 #define IDS_CPLNAME        1000

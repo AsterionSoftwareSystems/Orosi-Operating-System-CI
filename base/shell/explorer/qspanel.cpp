@@ -2067,8 +2067,8 @@ Panel::OnMouseMove(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandled)
     if (m_iDragTile >= 0 && m_bEdit)
     {
         if (!m_bTileDragging &&
-            (abs(pt.x - m_ptTilePress.x) > Sc(8) ||
-             abs(pt.y - m_ptTilePress.y) > Sc(8)))
+            ((pt.x - m_ptTilePress.x > Sc(8) || m_ptTilePress.x - pt.x > Sc(8)) ||
+             (pt.y - m_ptTilePress.y > Sc(8) || m_ptTilePress.y - pt.y > Sc(8))))
             m_bTileDragging = TRUE;
         if (m_bTileDragging)
         {

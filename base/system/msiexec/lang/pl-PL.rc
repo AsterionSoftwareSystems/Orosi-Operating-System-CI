@@ -1,7 +1,0 @@
-LANGUAGE LANG_POLISH, SUBLANG_DEFAULT
-
-STRINGTABLE
-BEGIN
-    IDS_TITLE "Instalator Windows"
-    IDS_CONFIRM_UNINSTALL "Czy na pewno chcesz odinstalować ten produkt?"
-END

@@ -1,7 +1,0 @@
-LANGUAGE LANG_PORTUGUESE, SUBLANG_PORTUGUESE_BRAZILIAN
-
-STRINGTABLE
-BEGIN
-    IDS_TITLE "Windows Installer"
-    IDS_CONFIRM_UNINSTALL "Tem certeza de que deseja desinstalar este produto?"
-END

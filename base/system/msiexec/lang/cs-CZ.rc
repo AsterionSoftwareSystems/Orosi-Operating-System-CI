@@ -1,7 +1,0 @@
-LANGUAGE LANG_CZECH, SUBLANG_DEFAULT
-
-STRINGTABLE
-BEGIN
-    IDS_TITLE "Instalační služba systému Windows"
-    IDS_CONFIRM_UNINSTALL "Opravdu chcete tento produkt odinstalovat?"
-END

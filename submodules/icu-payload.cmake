@@ -44,8 +44,11 @@ else()
     libernt_download_payload(LiberNT/LiberNT "icu-${ICU_PAYLOAD_RELEASE}" "${_payload_name}"
         "${_payload_zip}" "${_payload_hash}" _payload_error)
     if(NOT _payload_error STREQUAL "")
-        message(STATUS "ICU: downloading the payload failed (${_payload_error}); "
-            "the second-stage icu.dll will not be cataloged.")
+        if(ARCH STREQUAL "amd64")
+            message(FATAL_ERROR "Downloading the ICU payload failed: ${_payload_error}\n"
+                "To build offline, pass a local copy with -DICU_PAYLOAD=<zip>.")
+        endif()
+        message(STATUS "ICU: downloading the payload failed (${_payload_error}); the image keeps the small icu.dll.")
         return()
     endif()
 endif()

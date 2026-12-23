@@ -647,7 +647,7 @@ LoadSetupInf(
     return ERROR_SUCCESS;
 }
 
-/* Whether Setup can look into the partition and finds a FreeLoader store at its root */
+/* Whether Setup can look into the partition and finds a boot store: freeldr.ini, or the BCD store of a UEFI installation */
 static BOOLEAN
 HoldsBootLoaderStore(
     _In_ PPARTENTRY PartEntry)
@@ -657,13 +657,14 @@ HoldsBootLoaderStore(
     {
         return FALSE;
     }
-    return DoesFileExist_2(PartEntry->DeviceName, L"freeldr.ini");
+    return DoesFileExist_2(PartEntry->DeviceName, L"freeldr.ini") ||
+           DoesFileExist_2(PartEntry->DeviceName, L"EFI\\Orosi\\Boot\\BCD");
 }
 
 /**
  * @brief
  * Find the system partition an installed copy already boots from:
- * the active partition of its disk when that one holds its freeldr.ini,
+ * the active partition of its disk when that one holds a boot store,
  * otherwise the install partition itself when it does.
  *
  * @return

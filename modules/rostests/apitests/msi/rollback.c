@@ -135,7 +135,8 @@ static void put_file(PCWSTR dir, PCWSTR name, PCSTR data)
 
 static INT CALLBACK cancel_at_last_file(LPVOID context, UINT type, LPCWSTR message)
 {
-    if ((type & 0xff000000) == INSTALLMESSAGE_ACTIONDATA && message && wcsstr(message, L"added.txt"))
+    /* a copied file advances the bar by its size; a short copy sends no action data */
+    if ((type & 0xff000000) == INSTALLMESSAGE_PROGRESS && message && wcsstr(message, L"1: 2 2: 9 "))
     {
         ++*(UINT *)context;
         return IDCANCEL;
@@ -188,7 +189,7 @@ static void test_install(enum ending ending)
 
     StringCbPrintfW(properties, sizeof(properties), L"INSTALLDIR=\"%ls\"", TargetDir);
     if (ending == CANCELLED)
-        MsiSetExternalUIW(cancel_at_last_file, INSTALLLOGMODE_ACTIONDATA, &cancels);
+        MsiSetExternalUIW(cancel_at_last_file, INSTALLLOGMODE_PROGRESS, &cancels);
     r = MsiInstallProductW(Package, properties);
     MsiSetExternalUIW(NULL, 0, NULL);
     ok(r == expected, "ending %d: got %u\n", ending, r);

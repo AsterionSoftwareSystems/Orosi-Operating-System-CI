@@ -3690,7 +3690,7 @@ Directory::RedirectFileName(
     if (!RootOwner || IndexRecordSize != BytesPerIndexRecord(DiskVolume))
         return STATUS_FILE_CORRUPT_ERROR;
     AllocationUnit = IndexRecordSize < BytesPerCluster(DiskVolume)
-        ? DiskVolume->BytesPerSector : BytesPerCluster(DiskVolume);
+        ? 512 : BytesPerCluster(DiskVolume);
 
     Name = NtfsMakeCountedUnicodeString(NewValue->Name, NewValue->NameLength * sizeof(WCHAR));
     Key.CollationRule = ATTRDEF_COLLATION_FILENAME;

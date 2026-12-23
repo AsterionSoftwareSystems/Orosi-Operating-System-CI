@@ -1436,17 +1436,22 @@ CmpHiveLoadFailure(
 {
     static CHAR Message[160];
     static LONG Entered = 0;
+    PCSTR LogFile = "";
     ULONG_PTR Parameters[MAXIMUM_HARDERROR_PARAMETERS] = {(ULONG_PTR)FileName, (ULONG_PTR)(ULONG)Status};
 
     /* Each hive has its own thread, and all of them can fail at once: the first one reports */
     if (InterlockedExchange(&Entered, 1))
         KeWaitForSingleObject(PsGetCurrentThread(), Executive, KernelMode, FALSE, NULL);
 
+    /* The hive itself was opened, but not its log file */
     if (NT_SUCCESS(Status))
-        RtlStringCbPrintfA(Message, sizeof(Message), "%wZ: the log file could not be opened\n", FileName);
-    else
-        RtlStringCbPrintfA(Message, sizeof(Message), "%wZ: status 0x%08lX%s\n", FileName, Status,
-                           Status == STATUS_MEDIA_WRITE_PROTECTED ? " (the volume is read-only)" : "");
+    {
+        LogFile = " log file";
+        Status = CmpLogOpenStatus;
+        Parameters[1] = (ULONG_PTR)(ULONG)Status;
+    }
+    RtlStringCbPrintfA(Message, sizeof(Message), "%wZ%s: status 0x%08lX%s\n", FileName, LogFile, Status,
+                       Status == STATUS_MEDIA_WRITE_PROTECTED ? " (the volume is read-only)" : "");
 
     KeBugCheckEx(FATAL_UNHANDLED_HARD_ERROR,
                  (ULONG)STATUS_CANNOT_LOAD_REGISTRY_FILE,

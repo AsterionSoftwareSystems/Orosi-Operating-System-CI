@@ -27,3 +27,7 @@ feeds.conf
 # Python bytecode caches
 __pycache__/
 *.pyc
+
+# Rust build output (cargo target directories; CMake builds redirect
+# CARGO_TARGET_DIR into the build tree, manual cargo runs must stay ignored)
+target/

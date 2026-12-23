@@ -7,6 +7,11 @@ if(LIBERNT_ENABLE_RUST)
     # Crates without Windows calls (proto, dsp, engine) also run their unit
     # tests on the build machine, on the host target. The audiodg program
     # crate is Windows-only and is excluded.
+    file(GLOB_RECURSE _audio_pure_src CONFIGURE_DEPENDS
+         ${CMAKE_CURRENT_SOURCE_DIR}/orosi-audio-*/src/*.rs
+         ${CMAKE_CURRENT_SOURCE_DIR}/orosi-audio-*/Cargo.toml)
+    set(LIBERNT_AUDIO_PURE_MEMBERS "orosi-audio-dsp,orosi-audio-engine,orosi-audio-proto"
+        CACHE STRING "Workspace members tested by audiodg_cargo_test (no Windows calls)")
     set(_audio_cargo_test ${CMAKE_CURRENT_BINARY_DIR}/audio-cargo-test.stamp)
     add_custom_command(
         OUTPUT ${_audio_cargo_test}
@@ -18,6 +23,8 @@ if(LIBERNT_ENABLE_RUST)
                 -DPURE_MEMBERS=${LIBERNT_AUDIO_PURE_MEMBERS}
                 -P ${CMAKE_CURRENT_SOURCE_DIR}/cargo-test.cmake
         DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/Cargo.toml
+                ${CMAKE_CURRENT_SOURCE_DIR}/Cargo.lock
+                ${_audio_pure_src}
         COMMENT "Rust: cargo test (host target) for the audio workspace"
         VERBATIM)
     add_custom_target(audiodg_cargo_test ALL DEPENDS ${_audio_cargo_test})

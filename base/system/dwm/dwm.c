@@ -3766,6 +3766,7 @@ DwmBlitScaled(ULONG *comp, LONG scrW,
             LONG sy, sx;
             ULONG taps = 0, rb = 0, g = 0, sourceAlpha = 0, s, d, inverse, recip;
             ULONG cover = 255, prior = dstrow[x];
+            BOOL frameBand = FALSE;
 
             if (cornerRow)
             {
@@ -3818,6 +3819,7 @@ DwmBlitScaled(ULONG *comp, LONG scrW,
                 ULONG f = frameKey, red, green, blue;
                 BOOL content = sourceAlpha == 0 && (s & 0x00FFFFFFu) != 0;
 
+                frameBand = TRUE;
                 for (button = 0; button < DWM_CAPTION_BUTTONS; ++button)
                 {
                     const RECTL *Rect = &material->CaptionButtons[button];
@@ -3830,6 +3832,17 @@ DwmBlitScaled(ULONG *comp, LONG scrW,
                         content = FALSE;
                         break;
                     }
+                }
+                /* The material belongs to the frame behind the pixel, never to what is painted on it. */
+                if (matKey != 0xFFFFFFFFu && matOpacity < 255)
+                {
+                    ULONG under = backdropBase != NULL ? backdropBase[(SIZE_T)y * scrW + x] : prior;
+                    const ULONG *wall = matMica ? (const ULONG *)g_backdropBits + (SIZE_T)y * scrW + x : NULL;
+
+                    if (content)
+                        s = DwmFrameMaterial(s, under, material, matKey, matKey2, wall);
+                    else
+                        f = DwmFrameMaterial(f, under, material, matKey, matKey2, wall);
                 }
                 if (!content)
                 {
@@ -3861,7 +3874,7 @@ DwmBlitScaled(ULONG *comp, LONG scrW,
                     dstrow[x] = DwmCoverPixel(prior, dstrow[x], cover);
                 continue;
             }
-            if (matKey != 0xFFFFFFFFu &&
+            if (matKey != 0xFFFFFFFFu && !frameBand &&
                 (matWholeWindow ||
                  sx0 < matCx0 || sx0 >= matCx1 ||
                  sy0 < matCy0 || sy0 >= matCy1))

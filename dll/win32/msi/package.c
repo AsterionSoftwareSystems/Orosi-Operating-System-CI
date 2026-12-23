@@ -1558,6 +1558,11 @@ UINT MSI_OpenPackageW(LPCWSTR szPackage, DWORD dwOptions, MSIPACKAGE **pPackage)
 #endif
         TRACE("opening package %s\n", debugstr_w( localfile ));
         r = MSI_OpenDatabaseW( localfile, MSIDBOPEN_TRANSACT, &db );
+#ifdef __REACTOS__
+        /* a standard user cannot write the cached package */
+        if (r != ERROR_SUCCESS && !delete_on_close)
+            r = MSI_OpenDatabaseW( localfile, MSIDBOPEN_READONLY, &db );
+#endif
         if (r != ERROR_SUCCESS)
         {
             free( product_version );

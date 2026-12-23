@@ -522,7 +522,7 @@ StartStylePreview(bool win11, int width, int height)
     return icon;
 }
 
-/* Personalization > Start: the style of the Start menu; Explorer reads StartMenuStyle live and a policy wins */
+/* Personalization > Start: the style of the Start menu; Explorer swaps the menu on a TraySettings broadcast and a policy wins */
 void
 BuildStart(PageBuilder &page)
 {
@@ -551,8 +551,9 @@ BuildStart(PageBuilder &page)
     row.Enabled = policy == 0xFFFFFFFF;
     row.Invoke = [](int index)
     {
-        if (index == 0 || index == 1)
-            WriteDword(HKEY_CURRENT_USER, ADVANCED_KEY, L"StartMenuStyle", index == 0 ? 1 : 0);
+        if ((index == 0 || index == 1) &&
+            WriteDword(HKEY_CURRENT_USER, ADVANCED_KEY, L"StartMenuStyle", index == 0 ? 1 : 0))
+            BroadcastSetting(L"TraySettings");
     };
     if (policy != 0xFFFFFFFF)
         page.Text(Str(IDS_START_STYLE_POLICY));

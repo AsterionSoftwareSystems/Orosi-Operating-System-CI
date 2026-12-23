@@ -34,6 +34,9 @@
 #include <userenv.h>
 #include <shlwapi.h>
 #include <winsvc_undoc.h>
+
+/* Event id for a device install that did not complete (strings: device instance, error) */
+#define UMPNPMGR_EVENT_INSTALL_INCOMPLETE 2
 #include <pnp_s.h>
 #include <plugplay_s.h>
 #include <drvinst_s.h>
@@ -231,6 +234,11 @@ RpcServerThread(
 BOOL
 IsRootDeviceInstanceID(
     _In_ PWSTR pszDeviceInstanceID);
+
+CONFIGRET
+PnpSetupDeviceInstanceInternal(
+    _In_ PWSTR pszDeviceInstance,
+    _In_ DWORD ulMinorAction);
 
 
 /* umpnpmgr.c */

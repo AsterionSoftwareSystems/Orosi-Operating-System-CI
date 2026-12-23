@@ -1399,7 +1399,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
 	else if(FunctionRepair)
 	{
 		if(IsProductCode(package_unquoted))
-			WINE_FIXME("Product code treatment not implemented yet\n");
+			ReturnCode = MsiReinstallProductW(package_unquoted, RepairMode);
 		else
 		{
 			if ((ReturnCode = MsiReinstallProductW(package_unquoted, RepairMode)) == ERROR_FILE_NOT_FOUND

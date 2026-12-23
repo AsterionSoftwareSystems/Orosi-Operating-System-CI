@@ -229,6 +229,26 @@ end:
     return r;
 }
 
+static DWORD start_trace_tick;
+
+void msi_start_trace_begin( const WCHAR *package )
+{
+    start_trace_tick = GetTickCount() | 1;
+    WARN("install start: %s\n", debugstr_w(package));
+}
+
+void msi_start_trace( const char *stage )
+{
+    if (start_trace_tick)
+        WARN("install start: %s after %lu ms\n", stage, GetTickCount() - start_trace_tick);
+}
+
+void msi_start_trace_end( const char *stage )
+{
+    msi_start_trace( stage );
+    start_trace_tick = 0;
+}
+
 UINT WINAPI MsiInstallProductW(LPCWSTR szPackagePath, LPCWSTR szCommandLine)
 {
     MSIPACKAGE *package = NULL;
@@ -259,13 +279,23 @@ UINT WINAPI MsiInstallProductW(LPCWSTR szPackagePath, LPCWSTR szCommandLine)
 
 #ifdef __REACTOS__
     options |= REACTOS_OPENPACKAGEFLAGS_INSTALL;
+    msi_start_trace_begin( szPackagePath );
+    msi_preparing_show();
+    msi_start_trace( "preparing window shown" );
 #endif
     r = MSI_OpenPackageW( szPackagePath, options, &package );
+#ifdef __REACTOS__
+    msi_start_trace( "package opened" );
+#endif
     if (r == ERROR_SUCCESS)
     {
         r = MSI_InstallPackage( package, szPackagePath, szCommandLine );
         msiobj_release( &package->hdr );
     }
+#ifdef __REACTOS__
+    msi_preparing_hide();
+    msi_start_trace_end( "install call returned" );
+#endif
 
     return r;
 }

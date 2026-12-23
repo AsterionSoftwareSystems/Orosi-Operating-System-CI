@@ -182,10 +182,13 @@ void msconfigTexts(){
         for(int id=IDS_MSCONFIG_CAPTION;id<=IDS_MSCONFIG_LICENCE_MISSING;++id)if(!text(id))missing+=L" string "+std::to_wstring(id);
         for(int id=IDS_MSCONFIG_TOOL;id<IDS_MSCONFIG_TOOL+34;++id)if(!text(id))missing+=L" tool text "+std::to_wstring(id);
         check(missing.empty(),Text(name)+L" is complete"+missing);
-        for(auto [dialog,first,second]:{std::array{20,2001,2002},std::array{20,2002,2003},std::array{27,2701,2702}}){
+        for(auto [dialog,first,second]:{std::array{20,2001,2002},std::array{20,2002,2003},std::array{20,2003,2001},std::array{27,2701,2702},std::array{27,2702,2701}}){
             auto r=FindResourceExW(module,RT_DIALOG,MAKEINTRESOURCEW(dialog),lang);
             HWND page=r?CreateDialogIndirectParamW(module,static_cast<LPCDLGTEMPLATEW>(LockResource(LoadResource(module,r))),GetDesktopWindow(),noDialogMessages,0):nullptr;
-            check(page&&GetNextDlgGroupItem(page,GetDlgItem(page,first),FALSE)==GetDlgItem(page,second),Text(name)+L" radio group of control "+std::to_wstring(first));
+            // The group walk also returns texts; the arrow keys skip them.
+            HWND from=page?GetDlgItem(page,first):nullptr,next=from;
+            if(from)do next=GetNextDlgGroupItem(page,next,FALSE);while(next&&next!=from&&(SendMessageW(next,WM_GETDLGCODE,0,0)&DLGC_STATIC));
+            check(from&&next==GetDlgItem(page,second),Text(name)+L" radio group of control "+std::to_wstring(first));
             if(page)DestroyWindow(page);}}
 }
 // msconfig-service <name>: Services tab disable records the startup type; enable restores it.

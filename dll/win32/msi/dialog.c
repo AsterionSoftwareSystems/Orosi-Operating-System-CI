@@ -4719,7 +4719,12 @@ INT msi_basic_ui_message( MSIPACKAGE *package, INSTALLMESSAGE type, MSIRECORD *r
 static UINT event_end_dialog( msi_dialog *dialog, const WCHAR *argument )
 {
     if (!wcscmp( argument, L"Exit" ))
+    {
         dialog->retval = IDCANCEL;
+#ifdef __REACTOS__
+        if (dialog->package->executing) dialog->package->user_cancelled = 1;
+#endif
+    }
     else if (!wcscmp( argument, L"Retry" ))
         dialog->retval = IDRETRY;
     else if (!wcscmp( argument, L"Ignore" ))

@@ -583,6 +583,16 @@ static UINT create_folder( MSIPACKAGE *package, const WCHAR *dir )
     return ERROR_SUCCESS;
 }
 
+#ifdef __REACTOS__
+static void report_file( MSIPACKAGE *package, MSIFILE *file )
+{
+    if (file->reported) return;
+    file->reported = TRUE;
+    file_update_ui( package, file, L"InstallFiles" );
+    msi_ui_progress( package, 2, file->FileSize, 0, 0 );
+}
+#endif
+
 static MSIFILE *find_file( MSIPACKAGE *package, UINT disk_id, const WCHAR *filename )
 {
     MSIFILE *file;
@@ -608,6 +618,10 @@ static BOOL installfiles_cb(MSIPACKAGE *package, LPCWSTR filename, DWORD action,
             TRACE("unknown file in cabinet (%s)\n", debugstr_w(filename));
             return FALSE;
         }
+#ifdef __REACTOS__
+        report_file( package, file );
+        if (package->user_cancelled) return FALSE;
+#endif
         if (file->state != msifs_missing && file->state != msifs_overwrite)
             return FALSE;
 
@@ -677,7 +691,16 @@ UINT ACTION_InstallFiles(MSIPACKAGE *package)
     {
         BOOL is_global_assembly = msi_is_global_assembly( file->Component );
 
+#ifdef __REACTOS__
+        report_file( package, file );
+        if (package->user_cancelled)
+        {
+            rc = ERROR_INSTALL_USEREXIT;
+            goto done;
+        }
+#else
         file_update_ui( package, file, L"InstallFiles" );
+#endif
 
         rc = msi_load_media_info( package, file->Sequence, mi );
         if (rc != ERROR_SUCCESS)
@@ -712,6 +735,13 @@ UINT ACTION_InstallFiles(MSIPACKAGE *package)
 
             if (file->IsCompressed && !msi_cabextract(package, mi, &data))
             {
+#ifdef __REACTOS__
+                if (package->user_cancelled)
+                {
+                    rc = ERROR_INSTALL_USEREXIT;
+                    goto done;
+                }
+#endif
                 ERR("Failed to extract cabinet: %s\n", debugstr_w(mi->cabinet));
                 rc = ERROR_INSTALL_FAILURE;
                 goto done;

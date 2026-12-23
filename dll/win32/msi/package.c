@@ -353,6 +353,7 @@ static void MSI_FreePackage( MSIOBJECTHDR *arg)
         msi_dialog_destroy( package->dialog );
 
 #ifdef __REACTOS__
+    msi_elevated_disconnect( package );
     msi_basic_ui_end( package );
     if (package->property_table_held)
     {
@@ -1103,6 +1104,9 @@ MSIPACKAGE *MSI_CreatePackage( MSIDATABASE *db )
         set_installer_properties( package );
 
         package->ui_level = gUILevel;
+#ifdef __REACTOS__
+        package->elevated_pipe = INVALID_HANDLE_VALUE;
+#endif
         len = swprintf( uilevel, ARRAY_SIZE(uilevel), L"%u", gUILevel & INSTALLUILEVEL_MASK );
         msi_set_property( package->db, L"UILevel", uilevel, len );
 
@@ -2096,8 +2100,31 @@ INT MSI_ProcessMessageVerbatim(MSIPACKAGE *package, INSTALLMESSAGE eMessageType,
         rc = gUIHandlerA( gUIContext, eMessageType, msg );
     }
 
+#ifdef __REACTOS__
+    if (!rc && package && record && package->elevated_pipe != INVALID_HANDLE_VALUE)
+    {
+        rc = msi_elevated_message(package, eMessageType, record);
+        /* a rollback is not cancelled again */
+        if (rc == IDCANCEL && !package->executing && !(eMessageType & 0x00ffffff))
+            rc = 1;
+    }
+#endif
     if (!rc)
         rc = internal_ui_handler(package, eMessageType, record, message);
+#ifdef __REACTOS__
+    if (package && package->executing)
+    {
+        switch (eMessageType & 0xff000000)
+        {
+        case INSTALLMESSAGE_ACTIONSTART:
+        case INSTALLMESSAGE_ACTIONDATA:
+        case INSTALLMESSAGE_PROGRESS:
+            if (rc == IDCANCEL) package->user_cancelled = 1;
+            else if (package->user_cancelled) rc = IDCANCEL;
+            break;
+        }
+    }
+#endif
 
     if (!rc && package && package->log_file != INVALID_HANDLE_VALUE &&
         (eMessageType & 0xff000000) != INSTALLMESSAGE_PROGRESS)

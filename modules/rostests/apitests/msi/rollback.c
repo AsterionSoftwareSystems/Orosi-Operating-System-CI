@@ -57,6 +57,8 @@ static const PCWSTR NoFailure[] =
     NULL
 };
 
+enum ending { SUCCEEDS, FAILS, CANCELLED };
+
 static WCHAR SourceDir[MAX_PATH], TargetDir[MAX_PATH], Package[MAX_PATH];
 
 static BOOL run_queries(MSIHANDLE db, const PCWSTR *queries)
@@ -131,7 +133,17 @@ static void put_file(PCWSTR dir, PCWSTR name, PCSTR data)
     CloseHandle(file);
 }
 
-static void check_file(PCWSTR name, PCSTR expected, BOOL fail)
+static INT CALLBACK cancel_at_last_file(LPVOID context, UINT type, LPCWSTR message)
+{
+    if ((type & 0xff000000) == INSTALLMESSAGE_ACTIONDATA && message && wcsstr(message, L"added.txt"))
+    {
+        ++*(UINT *)context;
+        return IDCANCEL;
+    }
+    return 0;
+}
+
+static void check_file(PCWSTR name, PCSTR expected, enum ending ending)
 {
     WCHAR path[MAX_PATH];
     CHAR data[16] = "";
@@ -145,19 +157,22 @@ static void check_file(PCWSTR name, PCSTR expected, BOOL fail)
         ReadFile(file, data, sizeof(data) - 1, &read, NULL);
         CloseHandle(file);
     }
-    ok((file != INVALID_HANDLE_VALUE) == (expected != NULL), "fail %d: %ls present: %d\n",
-       fail, name, file != INVALID_HANDLE_VALUE);
+    ok((file != INVALID_HANDLE_VALUE) == (expected != NULL), "ending %d: %ls present: %d\n",
+       ending, name, file != INVALID_HANDLE_VALUE);
     if (expected)
-        ok(!strcmp(data, expected), "fail %d: %ls: expected \"%s\", got \"%s\"\n", fail, name, expected, data);
+        ok(!strcmp(data, expected), "ending %d: %ls: expected \"%s\", got \"%s\"\n", ending, name, expected, data);
 }
 
-static void test_install(BOOL fail)
+static void test_install(enum ending ending)
 {
+    BOOL fail = ending != SUCCEEDS;
+    UINT expected = ending == SUCCEEDS ? ERROR_SUCCESS : ending == FAILS ? ERROR_INSTALL_FAILURE : ERROR_INSTALL_USEREXIT;
+    UINT cancels = 0;
     WCHAR properties[MAX_PATH + 32], path[MAX_PATH];
     DWORD attributes;
     UINT r;
 
-    if (!create_package(fail))
+    if (!create_package(ending == FAILS))
     {
         skip("Cannot create the test package\n");
         return;
@@ -172,12 +187,16 @@ static void test_install(BOOL fail)
     SetFileAttributesW(path, FILE_ATTRIBUTE_READONLY | FILE_ATTRIBUTE_HIDDEN);
 
     StringCbPrintfW(properties, sizeof(properties), L"INSTALLDIR=\"%ls\"", TargetDir);
+    if (ending == CANCELLED)
+        MsiSetExternalUIW(cancel_at_last_file, INSTALLLOGMODE_ACTIONDATA, &cancels);
     r = MsiInstallProductW(Package, properties);
-    ok(r == (fail ? ERROR_INSTALL_FAILURE : ERROR_SUCCESS), "fail %d: got %u\n", fail, r);
+    MsiSetExternalUIW(NULL, 0, NULL);
+    ok(r == expected, "ending %d: got %u\n", ending, r);
+    ok((cancels != 0) == (ending == CANCELLED), "ending %d: %u cancels\n", ending, cancels);
 
-    check_file(L"changed.txt", fail ? "old" : "package", fail);
-    check_file(L"same.txt", "samesame", fail);
-    check_file(L"added.txt", fail ? NULL : "new\tfile\n", fail);
+    check_file(L"changed.txt", fail ? "old" : "package", ending);
+    check_file(L"same.txt", "samesame", ending);
+    check_file(L"added.txt", fail ? NULL : "new\tfile\n", ending);
     if (fail)
     {
         attributes = GetFileAttributesW(path);
@@ -204,8 +223,9 @@ START_TEST(rollback)
 
     MsiSetInternalUI(INSTALLUILEVEL_NONE, NULL);
 
-    test_install(TRUE);
-    test_install(FALSE);
+    test_install(FAILS);
+    test_install(CANCELLED);
+    test_install(SUCCEEDS);
 
     put_file(SourceDir, L"changed.txt", NULL);
     put_file(SourceDir, L"same.txt", NULL);

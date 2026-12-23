@@ -143,6 +143,11 @@ typedef struct tagMSIQUERY
 } MSIQUERY;
 
 /* maybe we can use a Variant instead of doing it ourselves? */
+#define MSIFIELD_NULL   0
+#define MSIFIELD_INT    1
+#define MSIFIELD_WSTR   3
+#define MSIFIELD_STREAM 4
+
 typedef struct tagMSIFIELD
 {
     UINT type;
@@ -494,6 +499,9 @@ typedef struct tagMSIPACKAGE
     unsigned char property_table_held : 1;
     unsigned char install_validated : 1;
     unsigned char short_file_names : 1;
+    unsigned char executing : 1;
+    unsigned char user_cancelled : 1;
+    HANDLE elevated_pipe;
 #endif
 } MSIPACKAGE;
 
@@ -649,6 +657,7 @@ typedef struct tagMSIFILE
     UINT disk_id;
 #ifdef __REACTOS__
     BOOL written;
+    BOOL reported;
     WCHAR *backup;
 #endif
 } MSIFILE;
@@ -1127,6 +1136,9 @@ extern UINT msi_create_empty_local_file(LPWSTR path, LPCWSTR suffix);
 extern void msi_set_shell_folders(MSIPACKAGE *package);
 extern BOOL msi_execute_needs_elevation(MSIPACKAGE *package);
 extern UINT msi_execute_elevated(MSIPACKAGE *package);
+extern void msi_elevated_connect(MSIPACKAGE *package);
+extern void msi_elevated_disconnect(MSIPACKAGE *package);
+extern INT msi_elevated_message(MSIPACKAGE *package, INSTALLMESSAGE type, MSIRECORD *record);
 extern UINT msi_check_machine_rights(MSIPACKAGE *package, int error);
 #endif
 extern UINT msi_set_sourcedir_props(MSIPACKAGE *package, BOOL replace);

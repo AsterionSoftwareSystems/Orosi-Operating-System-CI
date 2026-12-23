@@ -439,7 +439,7 @@ BEGIN
     IDS_UPGRADE_PROCESSTITLE "Upgrading Orosi"
     IDS_UPGRADE_PROCESSSUBTITLE "Setup replaces the system files, updates the registry and installs the bootloader. Your files, apps and settings are kept. This can take a few minutes."
     IDS_UPGRADE_DONETITLE "Orosi is upgraded"
-    IDS_UPGRADE_FINISH "Orosi is upgraded. Click Restart, keep the USB stick in until the screen goes black, then remove it. The computer then starts Orosi from its own disk.\n\nDo not remove the USB stick before you click Restart.\nClick Postpone to quit the installer and restart your computer at a later time."
+    IDS_UPGRADE_FINISH "Orosi is upgraded. Click Restart, then remove the USB stick when the screen goes black or the computer's logo appears. The computer starts Orosi from its own disk, even if the stick is still in.\n\nDo not remove the USB stick before you click Restart.\nClick Postpone to quit the installer and restart your computer at a later time."
     IDS_ABORTUPGRADE "Nothing has been changed on this computer yet. Your Orosi, your files and your settings stay as they are.\n\nQuit Setup?"
     IDS_ABORTUPGRADE_RUNNING "Setup is replacing the Orosi system files. If you stop now, the Orosi on this computer may not start until you run the upgrade again. Your own files are kept.\n\nStop the upgrade?"
 END

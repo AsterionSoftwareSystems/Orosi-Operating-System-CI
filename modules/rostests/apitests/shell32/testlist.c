@@ -29,6 +29,7 @@ extern void func_ExtractIconEx(void);
 extern void func_FileTypeName(void);
 extern void func_FindExecutable(void);
 extern void func_FSFolderGone(void);
+extern void func_FolderViewErrors(void);
 extern void func_FontsFolderExtension(void);
 extern void func_GetDisplayNameOf(void);
 extern void func_GUIDFromString(void);
@@ -143,6 +144,7 @@ const struct test winetest_testlist[] =
     { "FileTypeName", func_FileTypeName },
     { "FindExecutable", func_FindExecutable },
     { "FSFolderGone", func_FSFolderGone },
+    { "FolderViewErrors", func_FolderViewErrors },
     { "FontsFolderExtension", func_FontsFolderExtension },
     { "GetDisplayNameOf", func_GetDisplayNameOf },
     { "GUIDFromString", func_GUIDFromString },

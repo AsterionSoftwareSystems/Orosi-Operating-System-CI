@@ -5,12 +5,12 @@
  * COPYRIGHT:   Copyright 2026 Leeway Open Software
  */
 
-#include <apitest.h>
-
 #include <detail.h>
 
 #include <algorithm>
 #include <string>
+
+#include <apitest.h>
 
 using namespace orosi::software;
 

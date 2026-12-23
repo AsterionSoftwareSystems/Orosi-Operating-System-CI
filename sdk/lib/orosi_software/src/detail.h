@@ -9,6 +9,7 @@
 
 #include <orosi/software.h>
 
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -74,5 +75,39 @@ bool excluded(const ArpFacts& facts);
 std::array<std::byte, 32> observation_token(const ProgramId& id, const ArpFacts& facts);
 
 InstalledProgram make_program(const ArpRoot& root, const ArpFacts& facts, std::optional<MsiContext> msi);
+
+struct FileIdentity {
+    DWORD volume = 0;
+    DWORD index_high = 0, index_low = 0;
+    bool operator==(const FileIdentity&) const = default;
+};
+
+struct CommandPlan {
+    std::wstring executable;
+    std::wstring arguments;
+    std::wstring directory;
+    bool elevate = false;
+    bool msi = false;
+    FileIdentity identity;
+    std::shared_ptr<void> pin;
+};
+
+struct PlanResult {
+    std::optional<CommandPlan> plan;
+    std::error_code error;
+};
+
+struct CommandSource {
+    Scope scope;
+    HKEY hive;
+    std::wstring key_path;
+    REGSAM wow;
+    std::wstring key_name;
+};
+
+bool arp_source(const ArpProgramId& id, ArpRoot& root, ArpFacts& facts);
+bool process_is_elevated();
+PlanResult plan_msi(const GUID& product, MsiContext context, Action action, bool process_elevated);
+PlanResult plan_command(const CommandSource& source, const std::wstring& command, Action action, bool process_elevated);
 
 } // namespace orosi::software::detail

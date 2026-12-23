@@ -206,6 +206,14 @@ InstalledProgram make_program(const ArpRoot& root, const ArpFacts& facts, std::o
     return p;
 }
 
+bool arp_source(const ArpProgramId& id, ArpRoot& root, ArpFacts& facts)
+{
+    bool matched = false;
+    root = root_for(id, matched);
+    LONG native = 0;
+    return matched && read_arp_facts(root, id.key_name, facts, native) == ReadStatus::ok;
+}
+
 } // namespace orosi::software::detail
 
 namespace orosi::software {

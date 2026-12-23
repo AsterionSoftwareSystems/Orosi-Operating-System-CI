@@ -1,6 +1,7 @@
 
 list(APPEND SOURCE
     src/actions.cpp
+    src/command.cpp
     src/inventory.cpp
     src/msi.cpp
     src/registry.cpp

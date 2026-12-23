@@ -5,9 +5,9 @@
  * COPYRIGHT:   Copyright 2026 Leeway Open Software
  */
 
-#include <apitest.h>
-
 #include <orosi/software.h>
+
+#include <apitest.h>
 
 using namespace orosi::software;
 

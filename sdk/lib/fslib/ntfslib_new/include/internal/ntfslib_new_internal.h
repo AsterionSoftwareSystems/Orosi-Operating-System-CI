@@ -772,6 +772,10 @@ public:
      * under the caller's metadata serialization. */
     ULONGLONG IndexBarrierRecordOffset = 0;
 
+    /* Counts the index steps that failed after the change itself was made.
+     * Changed under the caller's metadata serialization. */
+    ULONG IndexDamageCount = 0;
+
     /* Free list of record-sized buffers. Every parsed record allocated and
      * freed 1 KB of pool; recycling them needs its own lock because records
      * are destroyed outside the metadata serialization. */

@@ -452,6 +452,7 @@ WlanSvcScanInterface(const GUID *pInterfaceGuid, PDOT11_SSID pDot11Ssid)
 }
 
 static HANDLE WlanSvcAutoStopEvent = NULL;
+static DWORD WlanSvcAutoPeriodMs = 2000;
 static HANDLE WlanSvcAutoThread = NULL;
 
 static DWORD WINAPI
@@ -459,14 +460,16 @@ WlanSvcAutoConfigThread(PVOID Context)
 {
     UNREFERENCED_PARAMETER(Context);
 
-    while (WaitForSingleObject(WlanSvcAutoStopEvent, 15000) == WAIT_TIMEOUT)
+    while (WaitForSingleObject(WlanSvcAutoStopEvent, WlanSvcAutoPeriodMs) == WAIT_TIMEOUT)
     {
         GUID guids[8];
         DWORD count = 0, i;
         ULONGLONG now = GetTickCount64();
         PLIST_ENTRY entry;
 
+        WlanSvcAutoPeriodMs = 5000;
         EnterCriticalSection(&WlanSvcLock);
+        WlanSvcAbortStuckAttempts(now);
         for (entry = WlanSvcInterfaceListHead.Flink;
              entry != &WlanSvcInterfaceListHead && count < 8;
              entry = entry->Flink)
@@ -479,7 +482,7 @@ WlanSvcAutoConfigThread(PVOID Context)
                 iface->State == wlan_interface_state_associating ||
                 iface->State == wlan_interface_state_authenticating)
                 continue;
-            if (now - iface->LastAutoConnectTick < 30000)
+            if (now < iface->NextAutoTick || now - iface->LastAutoConnectTick < 10000)
                 continue;
             iface->LastAutoConnectTick = now;
             guids[count++] = iface->InterfaceGuid;

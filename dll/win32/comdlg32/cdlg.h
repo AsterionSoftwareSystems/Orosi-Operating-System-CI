@@ -160,6 +160,21 @@ typedef struct {
 #define IDS_SELECT_FOLDER 1206
 #define IDS_FONT_SIZE_INPUT 1207
 
+/* own string block: a language without it falls back to English */
+#define IDS_ORGANIZE       1216
+#define IDS_NEW_FOLDER     1217
+#define IDS_HIDE_FOLDERS   1218
+#define IDS_BROWSE_FOLDERS 1219
+#define IDS_SEARCH         1220
+#define IDS_SEARCH_IN      1221
+#define IDS_MENU_NEW_FOLDER 1222
+#define IDS_PROPERTIES     1223
+#define IDS_LARGE_ICONS    1224
+#define IDS_SMALL_ICONS    1225
+#define IDS_LIST           1226
+#define IDS_DETAILS        1227
+#define IDS_TILES          1228
+
 #define IDS_FAKEDOCTEXT  1300
 
 #include "windef.h"

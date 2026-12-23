@@ -573,7 +573,9 @@ static int DIALOG_FileSaveAs_ItemDialog(LPWSTR szPath, UINT cchPath)
     if (n)
         IFileSaveDialog_SetFileTypes(dialog, n, specs);
     IFileSaveDialog_SetDefaultExtension(dialog, szDefaultExt);
-    IFileSaveDialog_SetTitle(dialog, L"Save As");
+    if (!LoadStringW(Globals.hInstance, STRING_SAVE_AS_TITLE, text, _countof(text)))
+        StringCchCopyW(text, _countof(text), L"Save As");
+    IFileSaveDialog_SetTitle(dialog, text);
     IFileSaveDialog_GetOptions(dialog, &options);
     IFileSaveDialog_SetOptions(dialog, options | FOS_OVERWRITEPROMPT | FOS_PATHMUSTEXIST | FOS_FORCEFILESYSTEM);
     sep = wcsrchr(szPath, L'\\');

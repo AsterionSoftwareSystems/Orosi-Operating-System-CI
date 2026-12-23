@@ -1768,7 +1768,8 @@ CollectDriverFolderTree(
  * device's driver list holds the winner selected. */
 static DRIVER_SEARCH_RESULT
 SearchRankedDriverStoreResult(
-    IN PDEVINSTDATA DevInstData)
+    IN PDEVINSTDATA DevInstData,
+    IN BOOL StoreOnly)
 {
     NEWDEV_CANDIDATE_LIST List = {0};
     DRIVER_SEARCH_RESULT Result = DriverSearchNotFound;
@@ -1790,7 +1791,8 @@ SearchRankedDriverStoreResult(
     else if (SourceResult == DriverSearchError)
         SearchError = GetLastError();
 
-    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, NEWDEV_AUTO_SETUP_KEY, 0, KEY_QUERY_VALUE, &hKey) == ERROR_SUCCESS)
+    /* A silent install uses only packages already in the store */
+    if (!StoreOnly && RegOpenKeyExW(HKEY_LOCAL_MACHINE, NEWDEV_AUTO_SETUP_KEY, 0, KEY_QUERY_VALUE, &hKey) == ERROR_SUCCESS)
     {
         if (RegQueryValueExW(hKey, NEWDEV_AUTO_STORE_VALUE, NULL, &Type, NULL, &Size) == ERROR_SUCCESS &&
             (Type == REG_MULTI_SZ || Type == REG_SZ || Type == REG_EXPAND_SZ) && Size >= sizeof(WCHAR))
@@ -1820,7 +1822,7 @@ SearchRankedDriverStoreResult(
 
     HeapFree(GetProcessHeap(), 0, Paths);
 
-    if (GetSystemWindowsDirectoryW(WinDir, ARRAYSIZE(WinDir)) && WinDir[1] == L':')
+    if (!StoreOnly && GetSystemWindowsDirectoryW(WinDir, ARRAYSIZE(WinDir)) && WinDir[1] == L':')
     {
         /* The default folder is always searched last: \Drivers on the system drive */
         WinDir[2] = UNICODE_NULL;
@@ -2390,7 +2392,8 @@ DevInstallInternal(
 
     /* Rank the INF directory, the configured driver folders and the default
        driver folder as one candidate list */
-    SearchResult = SearchRankedDriverStoreResult(DevInstData);
+    /* The automatic search uses only the store; a folder is searched only when the user picks one */
+    SearchResult = SearchRankedDriverStoreResult(DevInstData, TRUE);
 handle_search_result:
     if (SearchResult == DriverSearchFound)
     {

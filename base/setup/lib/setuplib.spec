@@ -71,6 +71,7 @@
 @ stdcall UnmountTargetRegistry()
 
 ;; fsutil
+@ stdcall ChkdskPartition(ptr long long long long ptr)
 @ stdcall FsVolCommitOpsQueue(ptr ptr ptr ptr ptr)
 @ stdcall GetRegisteredFileSystems(long ptr)
 

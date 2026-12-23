@@ -42,6 +42,28 @@ std::wstring system_directory()
     return (n && n < MAX_PATH) ? std::wstring(buffer, n) : std::wstring();
 }
 
+std::wstring wow64_directory()
+{
+    wchar_t buffer[MAX_PATH];
+    UINT n = GetSystemWow64DirectoryW(buffer, MAX_PATH);
+    return (n && n < MAX_PATH) ? std::wstring(buffer, n) : std::wstring();
+}
+
+bool well_formed(std::wstring_view text)
+{
+    for (size_t i = 0; i < text.size(); i++)
+    {
+        if (!IS_SURROGATE_PAIR(text[i], i + 1 < text.size() ? text[i + 1] : 0))
+        {
+            if (IS_HIGH_SURROGATE(text[i]) || IS_LOW_SURROGATE(text[i]) || text[i] == L'\0')
+                return false;
+            continue;
+        }
+        i++;
+    }
+    return true;
+}
+
 std::wstring trim(std::wstring_view text)
 {
     size_t b = 0, e = text.size();
@@ -70,34 +92,48 @@ std::optional<Split> split_command(std::wstring_view command)
             return std::nullopt;
         return Split{text.substr(1, close - 1), trim(std::wstring_view(text).substr(close + 1))};
     }
-    std::wstring folded = lower(text);
+    size_t space = text.find_first_of(L" \t");
+    std::wstring first = lower(std::wstring_view(text).substr(0, space));
+    bool handler = first == L"msiexec" || first == L"msiexec.exe" || first == L"rundll32" || first == L"rundll32.exe";
+    std::wstring folded = handler ? std::wstring() : lower(text);
     for (size_t at = folded.find(L".exe"); at != std::wstring::npos; at = folded.find(L".exe", at + 1))
     {
         size_t end = at + 4;
         if (end == text.size() || text[end] == L' ' || text[end] == L'\t')
             return Split{text.substr(0, end), trim(std::wstring_view(text).substr(end))};
     }
-    size_t space = text.find_first_of(L" \t");
     return Split{text.substr(0, space), space == std::wstring::npos ? std::wstring() : trim(std::wstring_view(text).substr(space))};
 }
 
-bool sid_is_trusted(PSID sid)
+struct LocalSid {
+    PSID sid = nullptr;
+    explicit LocalSid(const std::wstring& text)
+    {
+        if (!text.empty() && !ConvertStringSidToSidW(text.c_str(), &sid))
+            sid = nullptr;
+    }
+    LocalSid(const LocalSid&) = delete;
+    LocalSid& operator=(const LocalSid&) = delete;
+    ~LocalSid()
+    {
+        if (sid)
+            LocalFree(sid);
+    }
+};
+
+bool sid_is_trusted(PSID sid, PSID also)
 {
+    if (also && EqualSid(sid, also))
+        return true;
     static const WELL_KNOWN_SID_TYPE trusted[] = {WinLocalSystemSid, WinBuiltinAdministratorsSid, WinCreatorOwnerRightsSid};
     for (WELL_KNOWN_SID_TYPE type : trusted)
         if (IsWellKnownSid(sid, type))
             return true;
-    PSID installer = nullptr;
-    bool match = false;
-    if (ConvertStringSidToSidW(L"S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464", &installer))
-    {
-        match = EqualSid(sid, installer) != FALSE;
-        LocalFree(installer);
-    }
-    return match;
+    LocalSid installer(L"S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464");
+    return installer.sid && EqualSid(sid, installer.sid);
 }
 
-bool writable_by_others(HANDLE object, SE_OBJECT_TYPE type, ACCESS_MASK write_mask)
+bool writable_by_others(HANDLE object, SE_OBJECT_TYPE type, ACCESS_MASK write_mask, PSID also = nullptr)
 {
     PSID owner = nullptr;
     PACL dacl = nullptr;
@@ -105,7 +141,7 @@ bool writable_by_others(HANDLE object, SE_OBJECT_TYPE type, ACCESS_MASK write_ma
     if (GetSecurityInfo(object, type, OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION, &owner, nullptr, &dacl,
                         nullptr, &sd) != ERROR_SUCCESS)
         return true;
-    bool writable = !owner || !sid_is_trusted(owner) || !dacl;
+    bool writable = !owner || !sid_is_trusted(owner, also) || !dacl;
     for (DWORD i = 0; !writable && i < dacl->AceCount; i++)
     {
         PACE_HEADER header = nullptr;
@@ -119,7 +155,7 @@ bool writable_by_others(HANDLE object, SE_OBJECT_TYPE type, ACCESS_MASK write_ma
         if (header->AceType != ACCESS_ALLOWED_ACE_TYPE && header->AceType != ACCESS_ALLOWED_CALLBACK_ACE_TYPE)
             continue;
         auto* ace = reinterpret_cast<ACCESS_ALLOWED_ACE*>(header);
-        if ((ace->Mask & write_mask) && !sid_is_trusted(reinterpret_cast<PSID>(&ace->SidStart)))
+        if ((ace->Mask & write_mask) && !sid_is_trusted(reinterpret_cast<PSID>(&ace->SidStart), also))
             writable = true;
     }
     LocalFree(sd);
@@ -132,7 +168,7 @@ constexpr ACCESS_MASK parent_write = object_write | FILE_ADD_FILE | FILE_ADD_SUB
 constexpr ACCESS_MASK ancestor_write = object_write | FILE_DELETE_CHILD;
 constexpr ACCESS_MASK key_write = object_write | KEY_SET_VALUE;
 
-bool path_writable_by_others(const std::wstring& final_path)
+bool path_writable_by_others(const std::wstring& final_path, PSID also)
 {
     size_t root = final_path.find(L'\\');
     if (root == std::wstring::npos)
@@ -145,7 +181,7 @@ bool path_writable_by_others(const std::wstring& final_path)
                                nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
         if (h == INVALID_HANDLE_VALUE)
             return true;
-        bool w = writable_by_others(h, SE_FILE_OBJECT, first ? parent_write : ancestor_write);
+        bool w = writable_by_others(h, SE_FILE_OBJECT, first ? parent_write : ancestor_write, also);
         CloseHandle(h);
         if (w)
             return true;
@@ -181,7 +217,7 @@ std::optional<std::wstring> strip_final_prefix(std::wstring path)
 bool executable_name_banned(const std::wstring& name)
 {
     static const wchar_t* banned[] = {L"cmd.exe", L"powershell.exe", L"pwsh.exe", L"wscript.exe", L"cscript.exe",
-                                      L"mshta.exe", L"rundll32.exe", L"regsvr32.exe", L"conhost.exe", L"explorer.exe",
+                                      L"mshta.exe", L"regsvr32.exe", L"conhost.exe", L"explorer.exe",
                                       L"forfiles.exe", L"wmic.exe"};
     std::wstring n = lower(name);
     return std::any_of(std::begin(banned), std::end(banned), [&](const wchar_t* b) { return n == b; });
@@ -196,6 +232,102 @@ std::optional<GUID> msiexec_product(std::wstring_view arguments)
     if (verb != L'x' && verb != L'i')
         return std::nullopt;
     return parse_guid(trim(std::wstring_view(a).substr(2)));
+}
+
+struct CheckedFile {
+    std::shared_ptr<PinnedFile> pin;
+    std::wstring path, name, directory;
+    FileIdentity identity;
+};
+
+std::error_code open_file(std::wstring path, std::wstring_view extension, CheckedFile& file)
+{
+    if (path.find(L'%') != std::wstring::npos)
+    {
+        wchar_t expanded[MAX_PATH];
+        DWORD n = ExpandEnvironmentStringsW(path.c_str(), expanded, MAX_PATH);
+        if (!n || n > MAX_PATH)
+            return make_error_code(errc::invalid_registration);
+        path = expanded;
+    }
+    if (path.size() < 4 || path[1] != L':' || path[2] != L'\\' || path.find(L'/') != std::wstring::npos ||
+        path.find(L':', 2) != std::wstring::npos)
+        return make_error_code(errc::untrusted_command);
+    UINT drive = GetDriveTypeW(path.substr(0, 3).c_str());
+    if (drive == DRIVE_REMOTE || drive == DRIVE_UNKNOWN)
+        return make_error_code(errc::untrusted_command);
+    if (!ends_with_ci(path, extension) || executable_name_banned(path.substr(path.find_last_of(L'\\') + 1)))
+        return make_error_code(errc::untrusted_command);
+
+    file.pin = std::make_shared<PinnedFile>();
+    HANDLE h = file.pin->handle = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+    if (h == INVALID_HANDLE_VALUE)
+        return make_error_code(GetLastError() == ERROR_ACCESS_DENIED || GetLastError() == ERROR_SHARING_VIOLATION
+                                   ? errc::untrusted_command
+                                   : errc::invalid_registration);
+    BY_HANDLE_FILE_INFORMATION info{};
+    if (!GetFileInformationByHandle(h, &info) || (info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY))
+        return make_error_code(errc::invalid_registration);
+    if (GetFileType(h) != FILE_TYPE_DISK)
+        return make_error_code(errc::untrusted_command);
+
+    wchar_t final_buffer[1024];
+    DWORD n = GetFinalPathNameByHandleW(h, final_buffer, 1024, FILE_NAME_NORMALIZED | VOLUME_NAME_DOS);
+    if (!n || n >= 1024)
+        return make_error_code(errc::untrusted_command);
+    std::optional<std::wstring> final_path = strip_final_prefix(std::wstring(final_buffer, n));
+    if (!final_path)
+        return make_error_code(errc::untrusted_command);
+    file.path = *final_path;
+    file.name = lower(file.path.substr(file.path.find_last_of(L'\\') + 1));
+    file.directory = file.path.substr(0, file.path.find_last_of(L'\\'));
+    file.identity = FileIdentity{info.dwVolumeSerialNumber, info.nFileIndexHigh, info.nFileIndexLow};
+    if (!ends_with_ci(file.name, extension) || executable_name_banned(file.name))
+        return make_error_code(errc::untrusted_command);
+    return {};
+}
+
+bool file_writable_by_others(const CheckedFile& file, PSID also)
+{
+    return writable_by_others(file.pin->handle, SE_FILE_OBJECT, file_write, also) || path_writable_by_others(file.path, also);
+}
+
+struct DllCall {
+    std::wstring dll, entry, tail;
+};
+
+std::optional<DllCall> rundll32_call(std::wstring_view arguments)
+{
+    std::wstring a = trim(arguments);
+    size_t comma;
+    DllCall call;
+    if (!a.empty() && a.front() == L'"')
+    {
+        size_t close = a.find(L'"', 1);
+        if (close == std::wstring::npos)
+            return std::nullopt;
+        call.dll = a.substr(1, close - 1);
+        comma = close + 1;
+    }
+    else
+    {
+        comma = a.find(L',');
+        if (comma == std::wstring::npos)
+            return std::nullopt;
+        call.dll = a.substr(0, comma);
+        if (call.dll.find_first_of(L" \t\"") != std::wstring::npos)
+            return std::nullopt;
+    }
+    if (comma >= a.size() || a[comma] != L',')
+        return std::nullopt;
+    call.tail = a.substr(comma);
+    size_t end = a.find_first_of(L" \t", comma + 1);
+    call.entry = a.substr(comma + 1, end == std::wstring::npos ? end : end - comma - 1);
+    if (call.dll.empty() || call.entry.empty() ||
+        !std::all_of(call.entry.begin(), call.entry.end(),
+                     [](wchar_t c) { return c < 128 && (std::iswalnum(c) || c == L'_' || c == L'@' || c == L'?' || c == L'#'); }))
+        return std::nullopt;
+    return call;
 }
 
 bool rapps_arguments_match(std::wstring_view arguments, const CommandSource& source)
@@ -223,20 +355,26 @@ bool rapps_arguments_match(std::wstring_view arguments, const CommandSource& sou
 
 } // namespace
 
-bool process_is_elevated()
+Privilege process_privilege()
 {
     HANDLE token = nullptr;
     if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token))
-        return true;
+        return Privilege::elevated_split;
     TOKEN_ELEVATION elevation{};
+    TOKEN_ELEVATION_TYPE type = TokenElevationTypeFull;
     DWORD size = 0;
-    BOOL ok = GetTokenInformation(token, TokenElevation, &elevation, sizeof(elevation), &size);
+    BOOL ok = GetTokenInformation(token, TokenElevation, &elevation, sizeof(elevation), &size) &&
+              GetTokenInformation(token, TokenElevationType, &type, sizeof(type), &size);
     CloseHandle(token);
-    return !ok || elevation.TokenIsElevated != 0;
+    if (ok && !elevation.TokenIsElevated)
+        return Privilege::standard;
+    return ok && type == TokenElevationTypeDefault ? Privilege::elevated_only : Privilege::elevated_split;
 }
 
-PlanResult plan_msi(const GUID& product, MsiContext context, Action action, bool process_elevated)
+PlanResult plan_msi(const GUID& product, MsiContext context, Action action, Privilege privilege)
 {
+    if (context == MsiContext::user_unmanaged && privilege == Privilege::elevated_split)
+        return refuse(errc::untrusted_command);
     std::wstring sys = system_directory();
     if (sys.empty())
         return refuse(errc::launch_failed);
@@ -246,78 +384,77 @@ PlanResult plan_msi(const GUID& product, MsiContext context, Action action, bool
     plan.msi = true;
     const wchar_t* verb = action == Action::uninstall ? L"/x " : action == Action::modify ? L"/i " : L"/fomus ";
     plan.arguments = verb + guid_text(product);
-    plan.elevate = context == MsiContext::machine && !process_elevated;
+    plan.elevate = context == MsiContext::machine && privilege == Privilege::standard;
     return PlanResult{std::move(plan), {}};
 }
 
-PlanResult plan_command(const CommandSource& source, const std::wstring& command, Action action, bool process_elevated)
+PlanResult plan_command(const CommandSource& source, const std::wstring& command, Action action, Privilege privilege)
 {
     if (action == Action::repair)
         return refuse(errc::unsupported_action);
+    if (!well_formed(command))
+        return refuse(errc::invalid_registration);
     std::optional<Split> split = split_command(command);
     if (!split || split->executable.empty())
         return refuse(errc::invalid_registration);
 
-    std::wstring exe = split->executable;
-    if (exe.find(L'%') != std::wstring::npos)
-    {
-        wchar_t expanded[MAX_PATH];
-        DWORD n = ExpandEnvironmentStringsW(exe.c_str(), expanded, MAX_PATH);
-        if (!n || n > MAX_PATH)
-            return refuse(errc::invalid_registration);
-        exe = expanded;
-    }
-    if (exe.size() < 3 || exe[1] != L':' || exe[2] != L'\\' || exe.find(L'/') != std::wstring::npos)
-        return refuse(errc::untrusted_command);
-    if (!ends_with_ci(exe, L".exe") || executable_name_banned(exe.substr(exe.find_last_of(L'\\') + 1)))
-        return refuse(errc::untrusted_command);
-
-    auto pinned = std::make_shared<PinnedFile>();
-    pinned->handle = CreateFileW(exe.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
-                                 OPEN_EXISTING, 0, nullptr);
-    if (pinned->handle == INVALID_HANDLE_VALUE)
-        return refuse(GetLastError() == ERROR_ACCESS_DENIED || GetLastError() == ERROR_SHARING_VIOLATION
-                          ? errc::untrusted_command
-                          : errc::invalid_registration);
-    BY_HANDLE_FILE_INFORMATION info{};
-    if (!GetFileInformationByHandle(pinned->handle, &info) || (info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY))
-        return refuse(errc::invalid_registration);
-    if (GetFileType(pinned->handle) != FILE_TYPE_DISK)
-        return refuse(errc::untrusted_command);
-
-    wchar_t final_buffer[1024];
-    DWORD n = GetFinalPathNameByHandleW(pinned->handle, final_buffer, 1024, FILE_NAME_NORMALIZED | VOLUME_NAME_DOS);
-    if (!n || n >= 1024)
-        return refuse(errc::untrusted_command);
-    std::optional<std::wstring> final_path = strip_final_prefix(std::wstring(final_buffer, n));
-    if (!final_path)
-        return refuse(errc::untrusted_command);
-
-    std::wstring name = final_path->substr(final_path->find_last_of(L'\\') + 1);
-    std::wstring dir = final_path->substr(0, final_path->find_last_of(L'\\'));
     std::wstring sys = system_directory();
-    bool in_system = !sys.empty() && lower(dir) == lower(sys);
+    std::wstring wow = wow64_directory();
+    if (sys.empty())
+        return refuse(errc::launch_failed);
+    std::wstring bare = lower(split->executable);
+    if (bare == L"msiexec" || bare == L"msiexec.exe")
+        split->executable = sys + L"\\msiexec.exe";
+    else if (bare == L"rundll32" || bare == L"rundll32.exe")
+        split->executable = (source.wow == KEY_WOW64_32KEY && !wow.empty() ? wow : sys) + L"\\rundll32.exe";
 
-    if (lower(name) == L"msiexec.exe")
+    CheckedFile exe, dll;
+    if (std::error_code error = open_file(split->executable, L".exe", exe))
+        return PlanResult{std::nullopt, error};
+    bool in_system = lower(exe.directory) == lower(sys);
+    bool in_wow = !wow.empty() && lower(exe.directory) == lower(wow);
+
+    if (exe.name == L"msiexec.exe")
     {
         std::optional<GUID> product = msiexec_product(split->arguments);
-        if (!in_system || !product)
+        if ((!in_system && !in_wow) || !product)
             return refuse(errc::untrusted_command);
         std::error_code error;
         MsiContext context = source.scope == Scope::machine ? MsiContext::machine : MsiContext::user_unmanaged;
         if (!msi_product_known(*product, context, current_user_sid(), error))
             return refuse(error ? errc::source_unavailable : errc::untrusted_command);
-        return plan_msi(*product, context, action, process_elevated);
+        return plan_msi(*product, context, action, privilege);
     }
-    if (executable_name_banned(name))
+    if (exe.name == L"rapps.exe" && (!in_system || !rapps_arguments_match(split->arguments, source)))
         return refuse(errc::untrusted_command);
-    if (lower(name) == L"rapps.exe" && (!in_system || !rapps_arguments_match(split->arguments, source)))
-        return refuse(errc::untrusted_command);
+    if (exe.name == L"rundll32.exe")
+    {
+        std::optional<DllCall> call = rundll32_call(split->arguments);
+        if ((!in_system && !in_wow) || !call)
+            return refuse(errc::untrusted_command);
+        bool clickonce = source.scope == Scope::current_user && lower(call->dll) == L"dfshim.dll" && call->entry == L"ShArpMaintain";
+        if (!clickonce)
+        {
+            if (call->dll.find(L'%') != std::wstring::npos)
+                return refuse(errc::untrusted_command);
+            if (std::error_code error = open_file(call->dll, L".dll", dll))
+                return PlanResult{std::nullopt, error};
+            if (lower(dll.directory) == lower(sys) || (!wow.empty() && lower(dll.directory) == lower(wow)))
+                return refuse(errc::untrusted_command);
+            split->arguments = L"\"" + dll.path + L"\"" + call->tail;
+        }
+    }
 
     if (source.scope == Scope::current_user)
     {
-        if (process_elevated)
+        if (privilege == Privilege::elevated_split)
             return refuse(errc::untrusted_command);
+        if (privilege == Privilege::elevated_only)
+        {
+            LocalSid user(current_user_sid());
+            if (!user.sid || file_writable_by_others(exe, user.sid) || (dll.pin && file_writable_by_others(dll, user.sid)))
+                return refuse(errc::untrusted_command);
+        }
     }
     else
     {
@@ -327,18 +464,18 @@ PlanResult plan_command(const CommandSource& source, const std::wstring& command
             return refuse(errc::untrusted_command);
         bool key_open = writable_by_others(key, SE_REGISTRY_KEY, key_write);
         RegCloseKey(key);
-        if (key_open || writable_by_others(pinned->handle, SE_FILE_OBJECT, file_write) ||
-            path_writable_by_others(*final_path))
+        if (key_open || file_writable_by_others(exe, nullptr) || (dll.pin && file_writable_by_others(dll, nullptr)))
             return refuse(errc::untrusted_command);
     }
 
     CommandPlan plan;
-    plan.executable = *final_path;
+    plan.executable = exe.path;
     plan.arguments = split->arguments;
-    plan.directory = dir;
-    plan.elevate = source.scope == Scope::machine && !process_elevated;
-    plan.identity = FileIdentity{info.dwVolumeSerialNumber, info.nFileIndexHigh, info.nFileIndexLow};
-    plan.pin = std::move(pinned);
+    plan.directory = exe.directory;
+    plan.elevate = source.scope == Scope::machine && privilege == Privilege::standard;
+    plan.identity = exe.identity;
+    plan.payload_identity = dll.identity;
+    plan.pin = std::make_shared<std::pair<std::shared_ptr<PinnedFile>, std::shared_ptr<PinnedFile>>>(exe.pin, dll.pin);
     return PlanResult{std::move(plan), {}};
 }
 

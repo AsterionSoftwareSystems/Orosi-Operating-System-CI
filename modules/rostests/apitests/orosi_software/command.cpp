@@ -14,6 +14,7 @@
 using namespace orosi::software;
 using detail::CommandSource;
 using detail::PlanResult;
+using detail::Privilege;
 
 namespace
 {
@@ -34,6 +35,13 @@ std::wstring public_dir()
     return (n && n < MAX_PATH) ? std::wstring(buffer) : std::wstring(L"C:\\Users\\Public");
 }
 
+std::wstring program_files_dir()
+{
+    wchar_t buffer[MAX_PATH];
+    DWORD n = GetEnvironmentVariableW(L"ProgramFiles", buffer, MAX_PATH);
+    return (n && n < MAX_PATH) ? std::wstring(buffer) : std::wstring(L"C:\\Program Files");
+}
+
 const char* name_of(const std::error_code& e)
 {
     if (!e)
@@ -50,18 +58,18 @@ const char* name_of(const std::error_code& e)
     }
 }
 
-void expect_refused(const CommandSource& source, const std::wstring& command, errc expected, bool elevated,
+void expect_refused(const CommandSource& source, const std::wstring& command, errc expected, Privilege privilege,
                     Action action = Action::uninstall)
 {
-    PlanResult r = detail::plan_command(source, command, action, elevated);
+    PlanResult r = detail::plan_command(source, command, action, privilege);
     ok(!r.plan && r.error == expected, "%ls: plan=%d error=%s, expected %s\n", command.c_str(), r.plan.has_value(),
        name_of(r.error), name_of(make_error_code(expected)));
 }
 
-void expect_planned(const CommandSource& source, const std::wstring& command, bool elevated, bool expect_elevate,
-                    const wchar_t* expect_args)
+void expect_planned(const CommandSource& source, const std::wstring& command, Privilege privilege, bool expect_elevate,
+                    const std::wstring& expect_args)
 {
-    PlanResult r = detail::plan_command(source, command, Action::uninstall, elevated);
+    PlanResult r = detail::plan_command(source, command, Action::uninstall, privilege);
     ok(r.plan.has_value(), "%ls: refused with %s\n", command.c_str(), name_of(r.error));
     if (!r.plan)
         return;
@@ -97,59 +105,71 @@ START_TEST(command)
     CommandSource writable_key{Scope::machine, HKEY_CURRENT_USER, fixture_root, 0, L"Entry"};
 
     const std::wstring notepad = L"\"" + sys + L"\\notepad.exe\"";
-    expect_planned(machine, notepad + L" /p x.txt", false, true, L"/p x.txt");
-    expect_planned(machine, notepad, true, false, L"");
-    expect_planned(machine, L"%SystemRoot%\\system32\\notepad.exe /a", false, true, L"/a");
-    expect_planned(user, L"\"" + planted + L"\" /S", false, false, L"/S");
-    expect_planned(machine, notepad + L" & calc.exe", false, true, L"& calc.exe");
+    expect_planned(machine, notepad + L" /p x.txt", Privilege::standard, true, L"/p x.txt");
+    expect_planned(machine, notepad, Privilege::elevated_split, false, L"");
+    expect_planned(machine, L"%SystemRoot%\\system32\\notepad.exe /a", Privilege::standard, true, L"/a");
+    expect_planned(user, L"\"" + planted + L"\" /S", Privilege::standard, false, L"/S");
+    expect_planned(machine, notepad + L" & calc.exe", Privilege::standard, true, L"& calc.exe");
 
-    expect_refused(machine, L"\"" + sys + L"\\cmd.exe\" /c del C:\\x", errc::untrusted_command, false);
-    expect_refused(machine, L"cmd /c calc", errc::untrusted_command, false);
-    expect_refused(machine, L"notepad.exe", errc::untrusted_command, false);
-    expect_refused(machine, L"\"" + sys + L"\\WindowsPowerShell\\v1.0\\powershell.exe\" -c x", errc::untrusted_command, false);
-    expect_refused(machine, L"\"" + sys + L"\\rundll32.exe\" C:\\Users\\Public\\x.dll,Entry", errc::untrusted_command, false);
-    expect_refused(machine, L"\"" + sys + L"\\mshta.exe\" http://example.invalid/x.hta", errc::untrusted_command, false);
-    expect_refused(machine, L"\\\\server\\share\\uninst.exe /S", errc::untrusted_command, false);
-    expect_refused(machine, L"\\\\?\\C:\\Windows\\notepad.exe", errc::untrusted_command, false);
-    expect_refused(machine, L"C:/Windows/notepad.exe", errc::untrusted_command, false);
-    expect_refused(machine, L"\"" + sys + L"\\..\\setup.bat\"", errc::untrusted_command, false);
-    expect_refused(machine, L"\"" + planted + L"\" /S", errc::untrusted_command, false);
-    expect_refused(machine, L"\"" + planted + L"\" /S", errc::untrusted_command, true);
-    expect_refused(user, L"\"" + planted + L"\" /S", errc::untrusted_command, true);
-    expect_refused(writable_key, notepad, errc::untrusted_command, false);
-    expect_refused(machine, L"\"" + sys + L"\\notepad.exe", errc::invalid_registration, false);
-    expect_refused(machine, notepad + L"x", errc::invalid_registration, false);
-    expect_refused(machine, L"", errc::invalid_registration, false);
-    expect_refused(machine, L"\"" + sys + L"\\orosi_sw_missing.exe\"", errc::invalid_registration, false);
-    expect_refused(machine, notepad, errc::unsupported_action, false, Action::repair);
+    expect_refused(machine, L"\"" + sys + L"\\cmd.exe\" /c del C:\\x", errc::untrusted_command, Privilege::standard);
+    expect_refused(machine, L"cmd /c calc", errc::untrusted_command, Privilege::standard);
+    expect_refused(machine, L"notepad.exe", errc::untrusted_command, Privilege::standard);
+    expect_refused(machine, L"\"" + sys + L"\\WindowsPowerShell\\v1.0\\powershell.exe\" -c x", errc::untrusted_command, Privilege::standard);
+    expect_refused(machine, L"\"" + sys + L"\\mshta.exe\" http://example.invalid/x.hta", errc::untrusted_command, Privilege::standard);
+    expect_refused(machine, L"\\\\server\\share\\uninst.exe /S", errc::untrusted_command, Privilege::standard);
+    expect_refused(machine, L"\\\\?\\C:\\Windows\\notepad.exe", errc::untrusted_command, Privilege::standard);
+    expect_refused(machine, L"C:/Windows/notepad.exe", errc::untrusted_command, Privilege::standard);
+    expect_refused(machine, L"\"" + sys + L"\\..\\setup.bat\"", errc::untrusted_command, Privilege::standard);
+    expect_refused(machine, L"\"" + planted + L"\" /S", errc::untrusted_command, Privilege::standard);
+    expect_refused(machine, L"\"" + planted + L"\" /S", errc::untrusted_command, Privilege::elevated_split);
+    expect_refused(user, L"\"" + planted + L"\" /S", errc::untrusted_command, Privilege::elevated_split);
+    expect_refused(user, L"\"" + planted + L"\" /S", errc::untrusted_command, Privilege::elevated_only);
+    wchar_t local[MAX_PATH];
+    DWORD local_length = GetEnvironmentVariableW(L"LOCALAPPDATA", local, MAX_PATH);
+    if (local_length && local_length < MAX_PATH)
+    {
+        const std::wstring own = std::wstring(local) + L"\\orosi_sw_own.exe";
+        ok(CopyFileW((sys + L"\\notepad.exe").c_str(), own.c_str(), FALSE), "own copy: %lu\n", GetLastError());
+        expect_planned(user, L"\"" + own + L"\" /S", Privilege::elevated_only, false, L"/S");
+        expect_refused(user, L"\"" + own + L"\" /S", errc::untrusted_command, Privilege::elevated_split);
+        DeleteFileW(own.c_str());
+    }
+    else
+        skip("no LOCALAPPDATA\n");
+    expect_refused(writable_key, notepad, errc::untrusted_command, Privilege::standard);
+    expect_refused(machine, L"\"" + sys + L"\\notepad.exe", errc::invalid_registration, Privilege::standard);
+    expect_refused(machine, notepad + L"x", errc::invalid_registration, Privilege::standard);
+    expect_refused(machine, L"", errc::invalid_registration, Privilege::standard);
+    expect_refused(machine, L"\"" + sys + L"\\orosi_sw_missing.exe\"", errc::invalid_registration, Privilege::standard);
+    expect_refused(machine, notepad, errc::unsupported_action, Privilege::standard, Action::repair);
 
-    expect_refused(machine, L"MsiExec.exe /X{00000000-0000-0000-0000-000000000001}", errc::untrusted_command, false);
-    expect_refused(machine, L"\"" + sys + L"\\msiexec.exe\" /i C:\\Users\\Public\\x.msi", errc::untrusted_command, false);
+    expect_refused(machine, L"MsiExec.exe /X{00000000-0000-0000-0000-000000000001}", errc::untrusted_command, Privilege::standard);
+    expect_refused(machine, L"\"" + sys + L"\\msiexec.exe\" /i C:\\Users\\Public\\x.msi", errc::untrusted_command, Privilege::standard);
     expect_refused(machine, L"\"" + sys + L"\\msiexec.exe\" /x{00000000-0000-0000-0000-000000000001}",
-                   errc::untrusted_command, false);
+                   errc::untrusted_command, Privilege::standard);
 
     const std::wstring rapps = L"\"" + sys + L"\\rapps.exe\"";
     if (GetFileAttributesW((sys + L"\\rapps.exe").c_str()) != INVALID_FILE_ATTRIBUTES)
     {
-        expect_planned(machine, rapps + L" /UNINSTALL /K \"M64\\Uninstall\"", false, true, L"/UNINSTALL /K \"M64\\Uninstall\"");
-        expect_planned(machine, rapps + L" /UNINSTALL /S /K \"M32\\Uninstall\"", true, false,
+        expect_planned(machine, rapps + L" /UNINSTALL /K \"M64\\Uninstall\"", Privilege::standard, true, L"/UNINSTALL /K \"M64\\Uninstall\"");
+        expect_planned(machine, rapps + L" /UNINSTALL /S /K \"M32\\Uninstall\"", Privilege::elevated_split, false,
                        L"/UNINSTALL /S /K \"M32\\Uninstall\"");
-        expect_refused(machine, rapps + L" /UNINSTALL /K \"M64\\Other\"", errc::untrusted_command, false);
-        expect_refused(machine, rapps + L" /UNINSTALL /K \"U64\\Uninstall\"", errc::untrusted_command, false);
-        expect_refused(machine, rapps + L" /INSTALL evil", errc::untrusted_command, false);
+        expect_refused(machine, rapps + L" /UNINSTALL /K \"M64\\Other\"", errc::untrusted_command, Privilege::standard);
+        expect_refused(machine, rapps + L" /UNINSTALL /K \"U64\\Uninstall\"", errc::untrusted_command, Privilege::standard);
+        expect_refused(machine, rapps + L" /INSTALL evil", errc::untrusted_command, Privilege::standard);
     }
     else
         skip("rapps.exe is not in the system directory\n");
-    expect_refused(machine, L"\"" + planted_rapps + L"\" /UNINSTALL /K \"M64\\Uninstall\"", errc::untrusted_command, false);
-    expect_refused(user, L"\"" + planted_rapps + L"\" /UNINSTALL /K \"U64\\Uninstall\"", errc::untrusted_command, false);
+    expect_refused(machine, L"\"" + planted_rapps + L"\" /UNINSTALL /K \"M64\\Uninstall\"", errc::untrusted_command, Privilege::standard);
+    expect_refused(user, L"\"" + planted_rapps + L"\" /UNINSTALL /K \"U64\\Uninstall\"", errc::untrusted_command, Privilege::standard);
 
     HANDLE writer = CreateFileW(planted.c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
     ok(writer != INVALID_HANDLE_VALUE, "open planted copy for writing: %lu\n", GetLastError());
-    expect_refused(user, L"\"" + planted + L"\"", errc::untrusted_command, false);
+    expect_refused(user, L"\"" + planted + L"\"", errc::untrusted_command, Privilege::standard);
     if (writer != INVALID_HANDLE_VALUE)
         CloseHandle(writer);
     {
-        PlanResult held = detail::plan_command(user, L"\"" + planted + L"\"", Action::uninstall, false);
+        PlanResult held = detail::plan_command(user, L"\"" + planted + L"\"", Action::uninstall, Privilege::standard);
         ok(held.plan.has_value(), "planted copy without a writer: %s\n", name_of(held.error));
         HANDLE late = CreateFileW(planted.c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
         ok(late == INVALID_HANDLE_VALUE, "a planned executable can be opened for writing\n");
@@ -157,8 +177,48 @@ START_TEST(command)
             CloseHandle(late);
     }
 
+    const std::wstring dll_dir = program_files_dir() + L"\\Orosi Software Apitest";
+    const std::wstring dll = dll_dir + L"\\maintain.dll";
+    const std::wstring planted_dll = pub + L"\\orosi_sw_planted.dll";
+    const std::wstring rundll = L"\"" + sys + L"\\rundll32.exe\" ";
+    ok(CreateDirectoryW(dll_dir.c_str(), nullptr), "create the protected folder: %lu\n", GetLastError());
+    ok(CopyFileW((sys + L"\\version.dll").c_str(), dll.c_str(), FALSE), "protected DLL: %lu\n", GetLastError());
+    ok(CopyFileW((sys + L"\\version.dll").c_str(), planted_dll.c_str(), FALSE), "planted DLL: %lu\n", GetLastError());
+    const std::wstring dll_args = L"\"" + dll + L"\",RemoveFixture one two";
+    expect_planned(machine, rundll + dll_args, Privilege::standard, true, dll_args);
+    expect_planned(machine, L"RunDll32 " + dll_args, Privilege::standard, true, dll_args);
+    expect_planned(user, L"rundll32.exe \"" + planted_dll + L"\",Remove", Privilege::standard, false,
+                   L"\"" + planted_dll + L"\",Remove");
+    expect_refused(machine, rundll + L"\"" + planted_dll + L"\",Remove", errc::untrusted_command, Privilege::standard);
+    expect_refused(machine, rundll + L"maintain.dll,Remove", errc::untrusted_command, Privilege::standard);
+    expect_refused(machine, rundll + L"\"" + dll + L"\"", errc::untrusted_command, Privilege::standard);
+    expect_refused(machine, rundll + dll + L",Remove", errc::untrusted_command, Privilege::standard);
+    expect_refused(machine, rundll + L"shell32.dll,ShellExec_RunDLL " + planted, errc::untrusted_command, Privilege::standard);
+    expect_refused(machine, rundll + L"\"" + sys + L"\\shell32.dll\",ShellExec_RunDLL " + planted, errc::untrusted_command,
+                   Privilege::standard);
+    expect_refused(machine, rundll + L"dfshim.dll,ShArpMaintain x", errc::untrusted_command, Privilege::standard);
+    DeleteFileW(dll.c_str());
+    DeleteFileW(planted_dll.c_str());
+    RemoveDirectoryW(dll_dir.c_str());
+
+    expect_refused(machine, L"\"" + sys + L"\\notepad.exe:x.exe\"", errc::untrusted_command, Privilege::standard);
+    expect_refused(machine, L"C:notepad.exe", errc::untrusted_command, Privilege::standard);
+    expect_refused(machine, L"https://example.invalid/x.exe", errc::untrusted_command, Privilege::standard);
+    expect_refused(user, L"Fixture\\remove.exe /S", errc::untrusted_command, Privilege::standard);
+    expect_refused(machine, L"\"C:\\Aster\\" + std::wstring(1, wchar_t(0xD800)) + L".exe\"", errc::invalid_registration,
+                   Privilege::standard);
+    expect_refused(machine, notepad + std::wstring(L"\0 /S", 4), errc::invalid_registration, Privilege::standard);
+
+    PlanResult user_msi = detail::plan_msi(GUID{0x12345678, 0x1234, 0x5678, {1, 2, 3, 4, 5, 6, 7, 8}},
+                                           MsiContext::user_unmanaged, Action::uninstall, Privilege::elevated_split);
+    ok(!user_msi.plan && user_msi.error == errc::untrusted_command, "per-user msi from an elevated caller: %s\n",
+       name_of(user_msi.error));
+    user_msi = detail::plan_msi(GUID{0x12345678, 0x1234, 0x5678, {1, 2, 3, 4, 5, 6, 7, 8}}, MsiContext::user_unmanaged,
+                                Action::uninstall, Privilege::standard);
+    ok(user_msi.plan && !user_msi.plan->elevate, "per-user msi: %s\n", name_of(user_msi.error));
+
     PlanResult msi = detail::plan_msi(GUID{0x12345678, 0x1234, 0x5678, {1, 2, 3, 4, 5, 6, 7, 8}}, MsiContext::machine,
-                                      Action::repair, false);
+                                      Action::repair, Privilege::standard);
     ok(msi.plan && msi.plan->msi && msi.plan->elevate && msi.plan->arguments.rfind(L"/fomus {", 0) == 0,
        "msi repair plan: %ls\n", msi.plan ? msi.plan->arguments.c_str() : L"(none)");
 

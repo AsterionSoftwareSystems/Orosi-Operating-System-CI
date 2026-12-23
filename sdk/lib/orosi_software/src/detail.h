@@ -88,7 +88,7 @@ struct CommandPlan {
     std::wstring directory;
     bool elevate = false;
     bool msi = false;
-    FileIdentity identity;
+    FileIdentity identity, payload_identity;
     std::shared_ptr<void> pin;
 };
 
@@ -106,8 +106,10 @@ struct CommandSource {
 };
 
 bool arp_source(const ArpProgramId& id, ArpRoot& root, ArpFacts& facts);
-bool process_is_elevated();
-PlanResult plan_msi(const GUID& product, MsiContext context, Action action, bool process_elevated);
-PlanResult plan_command(const CommandSource& source, const std::wstring& command, Action action, bool process_elevated);
+enum class Privilege { standard, elevated_split, elevated_only };
+
+Privilege process_privilege();
+PlanResult plan_msi(const GUID& product, MsiContext context, Action action, Privilege privilege);
+PlanResult plan_command(const CommandSource& source, const std::wstring& command, Action action, Privilege privilege);
 
 } // namespace orosi::software::detail

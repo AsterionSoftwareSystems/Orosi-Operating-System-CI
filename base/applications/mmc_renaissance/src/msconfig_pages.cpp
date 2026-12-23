@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <iterator>
 #include <commctrl.h>
-#include <winternl.h>
 extern "C" {
 #include <powrprof.h>
 }
@@ -32,7 +31,7 @@ Text shortProcessor(Text t){
 }
 Text localNumber(double v){
     wchar_t raw[32]{},point[8]{},sep[8]{},out[48]{};swprintf_s(raw,L"%.2f",v);GetLocaleInfoEx(LOCALE_NAME_USER_DEFAULT,LOCALE_SDECIMAL,point,8);GetLocaleInfoEx(LOCALE_NAME_USER_DEFAULT,LOCALE_STHOUSAND,sep,8);
-    NUMBERFMTW f{2,1,3,point,sep,1};return GetNumberFormatEx(LOCALE_NAME_USER_DEFAULT,0,raw,&f,out,48)?Text(out):Text(raw);
+    NUMBERFMTW f{2,1,3,point,sep,1};return GetNumberFormatW(LOCALE_USER_DEFAULT,0,raw,&f,out,48)?Text(out):Text(raw);
 }
 Text memorySize(){
     MEMORYSTATUSEX m{sizeof(m)};if(!GlobalMemoryStatusEx(&m))return {};double v=double(m.ullTotalPhys)/(1024.0*1024.0);const wchar_t* unit=L" MB";

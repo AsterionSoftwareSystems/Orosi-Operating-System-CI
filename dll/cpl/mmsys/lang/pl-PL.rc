@@ -288,3 +288,8 @@ BEGIN
     IDS_BROWSE_FOR_SOUND "Wyszukaj nowe dźwięki"
     IDS_WAVE_FILES_FILTER "Pliki Wav (*.wav)|*.wav|"
 END
+
+STRINGTABLE
+BEGIN
+    IDS_SOUND_TITLE "Dźwięk"
+END

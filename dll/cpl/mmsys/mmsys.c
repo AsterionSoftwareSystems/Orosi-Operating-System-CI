@@ -679,11 +679,11 @@ MmSysApplet(HWND hwnd,
         nPage = _wtoi((PWSTR)lParam);
 
     psh.dwSize = sizeof(PROPSHEETHEADERW);
-    psh.dwFlags =  PSH_PROPSHEETPAGE | PSH_PROPTITLE | PSH_USEICONID | PSH_USECALLBACK;
+    psh.dwFlags =  PSH_PROPSHEETPAGE | PSH_USEICONID | PSH_USECALLBACK;
     psh.hwndParent = hwnd;
     psh.hInstance = hApplet;
     psh.pszIcon = MAKEINTRESOURCEW(IDI_CPLICON);
-    psh.pszCaption = MAKEINTRESOURCEW(IDS_CPLNAME);
+    psh.pszCaption = MAKEINTRESOURCEW(IDS_SOUND_TITLE);
     psh.nPages = _countof(psp);
     psh.nStartPage = 0;
     psh.ppsp = psp;
@@ -774,11 +774,11 @@ ShowAudioPropertySheet(HWND hwnd,
     DPRINT("ShowAudioPropertySheet()\n");
 
     psh.dwSize = sizeof(PROPSHEETHEADERW);
-    psh.dwFlags = PSH_PROPSHEETPAGE | PSH_PROPTITLE | PSH_USEICONID | PSH_USECALLBACK;
+    psh.dwFlags = PSH_PROPSHEETPAGE | PSH_USEICONID | PSH_USECALLBACK;
     psh.hwndParent = hwnd;
     psh.hInstance = hInstance;
     psh.pszIcon = MAKEINTRESOURCEW(IDI_CPLICON);
-    psh.pszCaption = MAKEINTRESOURCEW(IDS_CPLNAME);
+    psh.pszCaption = MAKEINTRESOURCEW(IDS_SOUND_TITLE);
     psh.nPages = _countof(psp);
     psh.nStartPage = 0;
     psh.ppsp = psp;
@@ -804,11 +804,11 @@ ShowFullControlPanel(HWND hwnd,
     DPRINT("ShowFullControlPanel()\n");
 
     psh.dwSize = sizeof(PROPSHEETHEADERW);
-    psh.dwFlags = PSH_PROPSHEETPAGE | PSH_PROPTITLE | PSH_USEICONID | PSH_USECALLBACK;
+    psh.dwFlags = PSH_PROPSHEETPAGE | PSH_USEICONID | PSH_USECALLBACK;
     psh.hwndParent = hwnd;
     psh.hInstance = hInstance;
     psh.pszIcon = MAKEINTRESOURCEW(IDI_CPLICON);
-    psh.pszCaption = MAKEINTRESOURCEW(IDS_CPLNAME);
+    psh.pszCaption = MAKEINTRESOURCEW(IDS_SOUND_TITLE);
     psh.nPages = _countof(psp);
     psh.nStartPage = 0;
     psh.ppsp = psp;

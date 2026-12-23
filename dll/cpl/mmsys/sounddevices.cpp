@@ -16,7 +16,10 @@
 #include <mmdeviceapi.h>
 #include <endpointvolume.h>
 #include <shellapi.h>
+#include <reactos/colorscheme.h>
 
+static const PROPERTYKEY DeviceDescriptionKey =
+    {{0xa45c254e, 0xdf1c, 0x4efd, {0x80, 0x20, 0x67, 0xd1, 0x46, 0xa8, 0x50, 0xe0}}, 2};
 static const PROPERTYKEY DeviceFriendlyNameKey =
     {{0xa45c254e, 0xdf1c, 0x4efd, {0x80, 0x20, 0x67, 0xd1, 0x46, 0xa8, 0x50, 0xe0}}, 14};
 static const PROPERTYKEY DeviceInterfaceFriendlyNameKey =
@@ -29,6 +32,7 @@ struct EndpointItem
     IMMDevice *device = nullptr;
     std::wstring id;
     std::wstring name;
+    std::wstring shortName;
     std::wstring controller;
     std::wstring instanceId;
     DWORD state = 0;
@@ -46,7 +50,7 @@ struct EndpointPageData
 {
     EDataFlow flow;
     std::vector<EndpointItem *> items;
-    HIMAGELIST imageList = nullptr;
+    HICON icon = nullptr;
     bool uninitializeCom = false;
 };
 
@@ -117,7 +121,7 @@ DefaultEndpointId(IMMDeviceEnumerator *enumerator, EDataFlow flow, ERole role)
 static void
 ClearEndpoints(HWND list, EndpointPageData *data)
 {
-    ListView_DeleteAllItems(list);
+    SendMessageW(list, LB_RESETCONTENT, 0, 0);
     for (EndpointItem *item : data->items)
         delete item;
     data->items.clear();
@@ -143,16 +147,13 @@ static EndpointItem *
 SelectedEndpoint(HWND hwndDlg)
 {
     HWND list = GetDlgItem(hwndDlg, IDC_ENDPOINT_LIST);
-    int index = ListView_GetNextItem(list, -1, LVNI_SELECTED);
-    LVITEMW row = {};
+    LRESULT index = SendMessageW(list, LB_GETCURSEL, 0, 0);
+    LRESULT itemData;
 
-    if (index < 0)
+    if (index == LB_ERR)
         return nullptr;
-    row.mask = LVIF_PARAM;
-    row.iItem = index;
-    if (!ListView_GetItem(list, &row))
-        return nullptr;
-    return reinterpret_cast<EndpointItem *>(row.lParam);
+    itemData = SendMessageW(list, LB_GETITEMDATA, index, 0);
+    return itemData == LB_ERR ? nullptr : reinterpret_cast<EndpointItem *>(itemData);
 }
 
 static void
@@ -161,7 +162,8 @@ UpdateEndpointButtons(HWND hwndDlg)
     EndpointItem *item = SelectedEndpoint(hwndDlg);
     EnableWindow(GetDlgItem(hwndDlg, IDC_ENDPOINT_PROPERTIES), item != nullptr);
     EnableWindow(GetDlgItem(hwndDlg, IDC_ENDPOINT_SET_DEFAULT),
-                 item && (item->state & DEVICE_STATE_ACTIVE) && !item->defaultDevice);
+                 item && (item->state & DEVICE_STATE_ACTIVE) &&
+                 (!item->defaultDevice || !item->defaultCommunications));
 }
 
 static void
@@ -212,6 +214,7 @@ RefreshEndpoints(HWND hwndDlg)
             item->device = device;
             item->id = id;
             item->name = ReadStringProperty(device, DeviceFriendlyNameKey);
+            item->shortName = ReadStringProperty(device, DeviceDescriptionKey);
             item->controller = ReadStringProperty(device, DeviceInterfaceFriendlyNameKey);
             item->instanceId = ReadStringProperty(device, DeviceInstanceIdKey);
             item->state = state;
@@ -219,17 +222,19 @@ RefreshEndpoints(HWND hwndDlg)
             item->defaultCommunications = item->id == communicationsId;
             if (item->name.empty())
                 item->name = item->id;
+            if (item->shortName.empty())
+                item->shortName = item->name;
             CoTaskMemFree(id);
 
-            LVITEMW row = {};
-            row.mask = LVIF_TEXT | LVIF_PARAM | LVIF_IMAGE;
-            row.iItem = static_cast<int>(data->items.size());
-            row.pszText = const_cast<LPWSTR>(item->name.c_str());
-            row.lParam = reinterpret_cast<LPARAM>(item);
-            row.iImage = 0;
-            int inserted = ListView_InsertItem(list, &row);
-            std::wstring status = EndpointStatus(item);
-            ListView_SetItemText(list, inserted, 1, const_cast<LPWSTR>(status.c_str()));
+            std::wstring text = item->shortName + L", " + item->controller + L", " + EndpointStatus(item);
+            int inserted = static_cast<int>(SendMessageW(list, LB_ADDSTRING, 0,
+                                                         reinterpret_cast<LPARAM>(text.c_str())));
+            if (inserted < 0)
+            {
+                delete item;
+                continue;
+            }
+            SendMessageW(list, LB_SETITEMDATA, inserted, reinterpret_cast<LPARAM>(item));
             data->items.push_back(item);
 
             if ((!oldSelection.empty() && item->id == oldSelection) ||
@@ -243,16 +248,13 @@ RefreshEndpoints(HWND hwndDlg)
     if (selectIndex < 0 && !data->items.empty())
         selectIndex = 0;
     if (selectIndex >= 0)
-    {
-        ListView_SetItemState(list, selectIndex, LVIS_SELECTED | LVIS_FOCUSED,
-                              LVIS_SELECTED | LVIS_FOCUSED);
-        ListView_EnsureVisible(list, selectIndex, FALSE);
-    }
+        SendMessageW(list, LB_SETCURSEL, selectIndex, 0);
     UpdateEndpointButtons(hwndDlg);
 }
 
+/* An empty id leaves that role as it is */
 static BOOL
-SetPreferredEndpoint(EDataFlow flow, const std::wstring &id)
+SetPreferredEndpoint(EDataFlow flow, const std::wstring &id, const std::wstring &voiceId)
 {
     HKEY key;
     LONG error = RegCreateKeyExW(HKEY_CURRENT_USER, L"Software\\Wine\\Drivers\\wdmaud.drv",
@@ -262,12 +264,14 @@ SetPreferredEndpoint(EDataFlow flow, const std::wstring &id)
 
     const WCHAR *valueName = flow == eRender ? L"DefaultOutput" : L"DefaultInput";
     const WCHAR *voiceValueName = flow == eRender ? L"DefaultVoiceOutput" : L"DefaultVoiceInput";
-    DWORD size = static_cast<DWORD>((id.size() + 1) * sizeof(WCHAR));
-    error = RegSetValueExW(key, valueName, 0, REG_SZ,
-                           reinterpret_cast<const BYTE *>(id.c_str()), size);
-    if (error == ERROR_SUCCESS)
+    if (!voiceId.empty())
         error = RegSetValueExW(key, voiceValueName, 0, REG_SZ,
-                               reinterpret_cast<const BYTE *>(id.c_str()), size);
+                               reinterpret_cast<const BYTE *>(voiceId.c_str()),
+                               static_cast<DWORD>((voiceId.size() + 1) * sizeof(WCHAR)));
+    if (error == ERROR_SUCCESS && !id.empty())
+        error = RegSetValueExW(key, valueName, 0, REG_SZ,
+                               reinterpret_cast<const BYTE *>(id.c_str()),
+                               static_cast<DWORD>((id.size() + 1) * sizeof(WCHAR)));
     RegCloseKey(key);
     return error == ERROR_SUCCESS;
 }
@@ -502,6 +506,165 @@ ShowDeviceProperties(HWND hwndDlg, EndpointItem *item, EDataFlow flow)
     context.device->Release();
 }
 
+static void
+DrawBadge(HDC hdc, const RECT &badge, const EndpointItem *item)
+{
+    bool usable = (item->state & DEVICE_STATE_ACTIVE) != 0;
+    if (usable && !item->defaultDevice && !item->defaultCommunications)
+        return;
+
+    int size = badge.right - badge.left;
+    COLORREF fill = usable ? RGB(16, 124, 16) :
+                    (item->state & DEVICE_STATE_UNPLUGGED) ? RGB(196, 43, 28) : RGB(118, 118, 118);
+    HBRUSH brush = CreateSolidBrush(fill);
+    HPEN edge = CreatePen(PS_SOLID, 1, RGB(255, 255, 255));
+    HPEN mark = CreatePen(PS_SOLID, size / 8 > 1 ? size / 8 : 1, RGB(255, 255, 255));
+    HGDIOBJ oldBrush = SelectObject(hdc, brush);
+    HGDIOBJ oldPen = SelectObject(hdc, edge);
+    Ellipse(hdc, badge.left, badge.top, badge.right, badge.bottom);
+    SelectObject(hdc, mark);
+
+    auto x = [&](int percent) { return badge.left + size * percent / 100; };
+    auto y = [&](int percent) { return badge.top + size * percent / 100; };
+    if (!usable)
+    {
+        POINT arrow[] = {{x(50), y(22)}, {x(50), y(74)}, {x(30), y(54)}, {x(50), y(74)}, {x(70), y(54)}};
+        Polyline(hdc, arrow, _countof(arrow));
+    }
+    else if (item->defaultDevice)
+    {
+        POINT check[] = {{x(24), y(52)}, {x(42), y(70)}, {x(76), y(32)}};
+        Polyline(hdc, check, _countof(check));
+    }
+    else
+    {
+        POINT handset[] = {{x(30), y(26)}, {x(38), y(52)}, {x(48), y(62)}, {x(74), y(70)}};
+        Polyline(hdc, handset, _countof(handset));
+    }
+
+    SelectObject(hdc, oldPen);
+    SelectObject(hdc, oldBrush);
+    DeleteObject(mark);
+    DeleteObject(edge);
+    DeleteObject(brush);
+}
+
+static void
+DrawEndpoint(const DRAWITEMSTRUCT *draw, HICON icon)
+{
+    const EndpointItem *item = reinterpret_cast<const EndpointItem *>(draw->itemData);
+    bool dark = ShellAppsUseDarkMode() != FALSE;
+    bool selected = (draw->itemState & ODS_SELECTED) != 0;
+    COLORREF back = dark ? RGB(43, 43, 43) : GetSysColor(COLOR_WINDOW);
+    COLORREF fore = dark ? RGB(255, 255, 255) : GetSysColor(COLOR_WINDOWTEXT);
+    COLORREF dim = dark ? RGB(200, 200, 200) : GetSysColor(COLOR_GRAYTEXT);
+
+    if (selected)
+    {
+        back = GetSysColor(COLOR_HIGHLIGHT);
+        fore = dim = GetSysColor(COLOR_HIGHLIGHTTEXT);
+    }
+    COLORREF oldBack = SetBkColor(draw->hDC, back);
+    ExtTextOutW(draw->hDC, 0, 0, ETO_OPAQUE, &draw->rcItem, L"", 0, nullptr);
+
+    if (item && draw->itemID != static_cast<UINT>(-1))
+    {
+        int cx = GetSystemMetrics(SM_CXICON);
+        int cy = GetSystemMetrics(SM_CYICON);
+        int left = draw->rcItem.left + 6;
+        int top = draw->rcItem.top + (draw->rcItem.bottom - draw->rcItem.top - cy) / 2;
+        DrawIconEx(draw->hDC, left, top, icon, cx, cy, 0, nullptr, DI_NORMAL);
+        RECT badge = {left + cx / 2, top + cy / 2, left + cx + 2, top + cy + 2};
+        DrawBadge(draw->hDC, badge, item);
+
+        TEXTMETRICW metrics;
+        GetTextMetricsW(draw->hDC, &metrics);
+        RECT line = draw->rcItem;
+        line.left = left + cx + 12;
+        line.right -= 4;
+        line.top += (draw->rcItem.bottom - draw->rcItem.top - 3 * metrics.tmHeight) / 2;
+        const std::wstring texts[] = {item->shortName, item->controller, EndpointStatus(item)};
+        int oldMode = SetBkMode(draw->hDC, TRANSPARENT);
+        COLORREF oldText = SetTextColor(draw->hDC, fore);
+        for (const std::wstring &text : texts)
+        {
+            line.bottom = line.top + metrics.tmHeight;
+            DrawTextW(draw->hDC, text.c_str(), -1, &line, DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+            line.top = line.bottom;
+            SetTextColor(draw->hDC, dim);
+        }
+        SetTextColor(draw->hDC, oldText);
+        SetBkMode(draw->hDC, oldMode);
+    }
+    if (draw->itemState & ODS_FOCUS)
+        DrawFocusRect(draw->hDC, &draw->rcItem);
+    SetBkColor(draw->hDC, oldBack);
+}
+
+static void
+SetEndpointItemHeight(HWND list)
+{
+    HDC hdc = GetDC(list);
+    HGDIOBJ oldFont = SelectObject(hdc, reinterpret_cast<HFONT>(SendMessageW(list, WM_GETFONT, 0, 0)));
+    TEXTMETRICW metrics;
+    GetTextMetricsW(hdc, &metrics);
+    SelectObject(hdc, oldFont);
+    ReleaseDC(list, hdc);
+
+    int text = 3 * metrics.tmHeight;
+    int icon = GetSystemMetrics(SM_CYICON);
+    SendMessageW(list, LB_SETITEMHEIGHT, 0, (text > icon ? text : icon) + 10);
+}
+
+/* role is eMultimedia, eCommunications, or ERole_enum_count for both */
+static void
+MakeDefault(HWND hwndDlg, EDataFlow flow, ERole role)
+{
+    EndpointItem *item = SelectedEndpoint(hwndDlg);
+    std::wstring id, voiceId;
+
+    if (!item)
+        return;
+    if (role != eCommunications)
+        id = item->id;
+    if (role != eMultimedia)
+        voiceId = item->id;
+    if (role == eMultimedia)
+    {
+        /* Without its own value the communications role would follow the default one */
+        IMMDeviceEnumerator *enumerator = nullptr;
+        if (SUCCEEDED(CoCreateInstance(CLSID_MMDeviceEnumerator, nullptr, CLSCTX_INPROC_SERVER,
+                                       IID_IMMDeviceEnumerator, reinterpret_cast<void **>(&enumerator))))
+        {
+            voiceId = DefaultEndpointId(enumerator, flow, eCommunications);
+            enumerator->Release();
+        }
+    }
+    if (SetPreferredEndpoint(flow, id, voiceId))
+        RefreshEndpoints(hwndDlg);
+}
+
+static void
+ShowDefaultMenu(HWND hwndDlg, EDataFlow flow)
+{
+    EndpointItem *item = SelectedEndpoint(hwndDlg);
+    HMENU menu;
+    RECT button;
+
+    if (!item || !(menu = CreatePopupMenu()))
+        return;
+    AppendMenuW(menu, MF_STRING | (item->defaultDevice ? MF_GRAYED : 0), 1,
+                LoadText(IDS_ENDPOINT_DEFAULT).c_str());
+    AppendMenuW(menu, MF_STRING | (item->defaultCommunications ? MF_GRAYED : 0), 2,
+                LoadText(IDS_ENDPOINT_DEFAULT_COMM).c_str());
+    GetWindowRect(GetDlgItem(hwndDlg, IDC_ENDPOINT_SET_DEFAULT), &button);
+    int choice = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTALIGN, button.right, button.bottom,
+                                0, hwndDlg, nullptr);
+    DestroyMenu(menu);
+    if (choice)
+        MakeDefault(hwndDlg, flow, choice == 1 ? eMultimedia : eCommunications);
+}
+
 static INT_PTR
 EndpointDlgProc(HWND hwndDlg, UINT uMsg, WPARAM wParam, LPARAM lParam, EDataFlow flow)
 {
@@ -516,28 +679,11 @@ EndpointDlgProc(HWND hwndDlg, UINT uMsg, WPARAM wParam, LPARAM lParam, EDataFlow
             data->uninitializeCom = SUCCEEDED(hr);
             SetWindowLongPtrW(hwndDlg, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(data));
 
-            HWND list = GetDlgItem(hwndDlg, IDC_ENDPOINT_LIST);
-            ListView_SetExtendedListViewStyle(list, LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER);
-            RECT listRect;
-            GetClientRect(list, &listRect);
-            int listWidth = listRect.right - listRect.left;
-            int statusWidth = listWidth * 48 / 100;
-            int nameWidth = listWidth - statusWidth - GetSystemMetrics(SM_CXVSCROLL) - 4;
-            LVCOLUMNW column = {LVCF_TEXT | LVCF_WIDTH};
-            std::wstring device = LoadText(IDS_ENDPOINT_DEVICE);
-            column.pszText = const_cast<LPWSTR>(device.c_str());
-            column.cx = nameWidth;
-            ListView_InsertColumn(list, 0, &column);
-            std::wstring status = LoadText(IDS_ENDPOINT_STATUS);
-            column.pszText = const_cast<LPWSTR>(status.c_str());
-            column.cx = statusWidth;
-            ListView_InsertColumn(list, 1, &column);
-
-            data->imageList = ImageList_Create(GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON),
-                                               ILC_COLOR32 | ILC_MASK, 1, 0);
-            HICON icon = LoadIconW(hApplet, MAKEINTRESOURCEW(flow == eRender ? IDI_CPLICON : IDI_MICROPHONE_ICON));
-            ImageList_AddIcon(data->imageList, icon);
-            ListView_SetImageList(list, data->imageList, LVSIL_SMALL);
+            SetEndpointItemHeight(GetDlgItem(hwndDlg, IDC_ENDPOINT_LIST));
+            data->icon = static_cast<HICON>(LoadImageW(hApplet,
+                MAKEINTRESOURCEW(flow == eRender ? IDI_CPLICON : IDI_MICROPHONE_ICON), IMAGE_ICON,
+                GetSystemMetrics(SM_CXICON), GetSystemMetrics(SM_CYICON), LR_DEFAULTCOLOR));
+            SendDlgItemMessageW(hwndDlg, IDC_ENDPOINT_SET_DEFAULT, BM_SETSTYLE, BS_SPLITBUTTON, TRUE);
             RefreshEndpoints(hwndDlg);
             MmsysApplyDark(hwndDlg);
             return TRUE;
@@ -546,19 +692,9 @@ EndpointDlgProc(HWND hwndDlg, UINT uMsg, WPARAM wParam, LPARAM lParam, EDataFlow
         case WM_NOTIFY:
         {
             NMHDR *header = reinterpret_cast<NMHDR *>(lParam);
-            if (header->idFrom == IDC_ENDPOINT_LIST &&
-                (header->code == LVN_ITEMCHANGED || header->code == NM_CLICK))
+            if (header->idFrom == IDC_ENDPOINT_SET_DEFAULT && header->code == BCN_DROPDOWN)
             {
-                UpdateEndpointButtons(hwndDlg);
-                return TRUE;
-            }
-            if (header->idFrom == IDC_ENDPOINT_LIST && header->code == NM_DBLCLK)
-            {
-                if (EndpointItem *item = SelectedEndpoint(hwndDlg))
-                {
-                    ShowDeviceProperties(hwndDlg, item, flow);
-                    RefreshEndpoints(hwndDlg);
-                }
+                ShowDefaultMenu(hwndDlg, flow);
                 return TRUE;
             }
             if (header->code == PSN_SETACTIVE)
@@ -569,13 +705,31 @@ EndpointDlgProc(HWND hwndDlg, UINT uMsg, WPARAM wParam, LPARAM lParam, EDataFlow
             break;
         }
 
+        case WM_DRAWITEM:
+            if (data && wParam == IDC_ENDPOINT_LIST)
+            {
+                DrawEndpoint(reinterpret_cast<const DRAWITEMSTRUCT *>(lParam), data->icon);
+                return TRUE;
+            }
+            break;
+
         case WM_COMMAND:
             if (LOWORD(wParam) == IDC_ENDPOINT_SET_DEFAULT && HIWORD(wParam) == BN_CLICKED)
             {
+                MakeDefault(hwndDlg, flow, ERole_enum_count);
+                return TRUE;
+            }
+            if (LOWORD(wParam) == IDC_ENDPOINT_LIST && HIWORD(wParam) == LBN_SELCHANGE)
+            {
+                UpdateEndpointButtons(hwndDlg);
+                return TRUE;
+            }
+            if (LOWORD(wParam) == IDC_ENDPOINT_LIST && HIWORD(wParam) == LBN_DBLCLK)
+            {
                 if (EndpointItem *item = SelectedEndpoint(hwndDlg))
                 {
-                    if (SetPreferredEndpoint(flow, item->id))
-                        RefreshEndpoints(hwndDlg);
+                    ShowDeviceProperties(hwndDlg, item, flow);
+                    RefreshEndpoints(hwndDlg);
                 }
                 return TRUE;
             }
@@ -595,6 +749,8 @@ EndpointDlgProc(HWND hwndDlg, UINT uMsg, WPARAM wParam, LPARAM lParam, EDataFlow
             {
                 ClearEndpoints(GetDlgItem(hwndDlg, IDC_ENDPOINT_LIST), data);
                 bool uninitialize = data->uninitializeCom;
+                if (data->icon)
+                    DestroyIcon(data->icon);
                 delete data;
                 SetWindowLongPtrW(hwndDlg, GWLP_USERDATA, 0);
                 if (uninitialize)

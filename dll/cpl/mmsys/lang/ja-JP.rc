@@ -274,3 +274,8 @@ BEGIN
     IDS_BROWSE_FOR_SOUND "新しい音声を探す"
     IDS_WAVE_FILES_FILTER "音声ファイル (*.wav)|*.wav|"
 END
+
+STRINGTABLE
+BEGIN
+    IDS_SOUND_TITLE "サウンド"
+END

@@ -276,3 +276,8 @@ BEGIN
     IDS_BROWSE_FOR_SOUND "Search for new sounds"
     IDS_WAVE_FILES_FILTER "Wave Files (*.wav)|*.wav|"
 END
+
+STRINGTABLE
+BEGIN
+    IDS_SOUND_TITLE "צליל"
+END

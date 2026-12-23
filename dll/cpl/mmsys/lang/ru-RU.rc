@@ -274,3 +274,8 @@ BEGIN
     IDS_BROWSE_FOR_SOUND "Поиск звука"
     IDS_WAVE_FILES_FILTER "Звукозаписи (*.wav)|*.wav|"
 END
+
+STRINGTABLE
+BEGIN
+    IDS_SOUND_TITLE "Звук"
+END

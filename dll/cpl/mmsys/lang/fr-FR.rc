@@ -274,3 +274,8 @@ BEGIN
     IDS_BROWSE_FOR_SOUND "Chercher de nouveaux sons"
     IDS_WAVE_FILES_FILTER "Fichiers Wave (*.wav)|*.wav|"
 END
+
+STRINGTABLE
+BEGIN
+    IDS_SOUND_TITLE "Son"
+END

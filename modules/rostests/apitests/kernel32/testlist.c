@@ -6,6 +6,7 @@ extern void func_ActCtxWithXmlNamespaces(void);
 extern void func_ActCtxDependencyVersions(void);
 extern void func_AlternateComputerNames(void);
 extern void func_UniversalThunks(void);
+extern void func_UnknownLocaleNames(void);
 extern void func_UsnJournal(void);
 extern void func_LoadAppInitDlls(void);
 extern void func_ComPlusPackageInstallStatus(void);
@@ -265,6 +266,7 @@ const struct test winetest_testlist[] =
     { "ActCtxDependencyVersions",    func_ActCtxDependencyVersions },
     { "AlternateComputerNames",      func_AlternateComputerNames },
     { "UniversalThunks",              func_UniversalThunks },
+    { "UnknownLocaleNames",           func_UnknownLocaleNames },
     { "LoadAppInitDlls",              func_LoadAppInitDlls },
     { "ComPlusPackageInstallStatus",  func_ComPlusPackageInstallStatus },
     { "IntegratedDisplaySize",        func_IntegratedDisplaySize },

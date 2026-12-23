@@ -22,23 +22,6 @@
 extern SERVICE_STATUS_HANDLE service_status_handle;
 
 
-/* List management (pnp_list_manager.c) */
-
-VOID*
-CreateDeviceDescriptor(WCHAR* path, BOOL is_enabled);
-
-#define DestroyDeviceDescriptor(descriptor) free(descriptor)
-
-BOOL
-AppendAudioDeviceToList(PnP_AudioDevice* device);
-
-BOOL
-CreateAudioDeviceList(DWORD max_size);
-
-VOID
-DestroyAudioDeviceList(VOID);
-
-
 /* Plug and Play (pnp.c) */
 
 BOOL

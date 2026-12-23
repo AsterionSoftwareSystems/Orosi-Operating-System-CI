@@ -11,7 +11,6 @@
 #include <winreg.h>
 #include <winuser.h>
 #include <mmsystem.h>
-#include <setupapi.h>
 #include <ks.h>
 #include <ksmedia.h>
 
@@ -22,85 +21,12 @@ static HDEVNOTIFY device_notification_handle = NULL;
 static UINT uWinMMDeviceChange = 0;
 
 /*
-    Finds all devices within the KSCATEGORY_AUDIO category and puts them
-    in the shared device list.
+    Registers the message winmm listens for on device changes.
 */
 
 BOOL
 ProcessExistingDevices(VOID)
 {
-    SP_DEVICE_INTERFACE_DATA interface_data;
-    SP_DEVINFO_DATA device_data;
-    PSP_DEVICE_INTERFACE_DETAIL_DATA_W detail_data;
-    HDEVINFO dev_info;
-    DWORD length;
-    int index = 0;
-
-    const GUID category_guid = {STATIC_KSCATEGORY_AUDIO};
-
-    dev_info = SetupDiGetClassDevsExW(&category_guid,
-                                      NULL,
-                                      NULL,
-                                      DIGCF_PRESENT | DIGCF_DEVICEINTERFACE,
-                                      NULL,
-                                      NULL,
-                                      NULL);
-
-    interface_data.cbSize = sizeof(interface_data);
-    interface_data.Reserved = 0;
-
-    /* Enumerate the devices within the category */
-    index = 0;
-
-    length = sizeof(SP_DEVICE_INTERFACE_DETAIL_DATA)
-                + (MAX_PATH * sizeof(WCHAR));
-
-    detail_data =
-        (PSP_DEVICE_INTERFACE_DETAIL_DATA_W)HeapAlloc(GetProcessHeap(),
-                                                      0,
-                                                      length);
-
-    if ( ! detail_data )
-    {
-        DPRINT("failed to allocate detail_data\n");
-        return TRUE;
-    }
-
-    while (
-    SetupDiEnumDeviceInterfaces(dev_info,
-                                NULL,
-                                &category_guid,
-                                index,
-                                &interface_data) )
-    {
-        PnP_AudioDevice* list_node;
-
-        ZeroMemory(detail_data, length);
-
-        /* NOTE: We don't actually use device_data... */
-        detail_data->cbSize = sizeof(SP_DEVICE_INTERFACE_DETAIL_DATA_W);
-        device_data.cbSize = sizeof(device_data);
-        device_data.Reserved = 0;
-        SetupDiGetDeviceInterfaceDetailW(dev_info,
-                                         &interface_data,
-                                         detail_data,
-                                         length,
-                                         NULL,
-                                         &device_data);
-
-        list_node = CreateDeviceDescriptor(detail_data->DevicePath, TRUE);
-        AppendAudioDeviceToList(list_node);
-        DestroyDeviceDescriptor(list_node);
-
-        /* TODO: Cleanup the device we enumerated? */
-
-        index ++;
-    };
-
-    HeapFree(GetProcessHeap(), 0, detail_data);
-
-    SetupDiDestroyDeviceInfoList(dev_info);
-
     uWinMMDeviceChange = RegisterWindowMessageW(L"winmm_devicechange");
 
     if (uWinMMDeviceChange == 0)
@@ -110,18 +36,9 @@ ProcessExistingDevices(VOID)
 }
 
 
-/*
-    Add new devices to the list as they arrive.
-*/
-
 DWORD
 ProcessDeviceArrival(DEV_BROADCAST_DEVICEINTERFACE* device)
 {
-    PnP_AudioDevice* list_node;
-    list_node = CreateDeviceDescriptor(device->dbcc_name, TRUE);
-    AppendAudioDeviceToList(list_node);
-    DestroyDeviceDescriptor(list_node);
-
     DWORD dwInfo = BSM_ALLDESKTOPS | BSM_APPLICATIONS;
     BroadcastSystemMessageW(BSF_POSTMESSAGE, &dwInfo, uWinMMDeviceChange, 0, 0);
 
@@ -131,7 +48,6 @@ ProcessDeviceArrival(DEV_BROADCAST_DEVICEINTERFACE* device)
 DWORD
 ProcessDeviceRemovalComplete(DEV_BROADCAST_DEVICEINTERFACE* device)
 {
-    /* TODO: clean up appended audio devices */
     DWORD dwInfo = BSM_ALLDESKTOPS | BSM_APPLICATIONS;
     BroadcastSystemMessageW(BSF_POSTMESSAGE, &dwInfo, uWinMMDeviceChange, 0, 0);
 

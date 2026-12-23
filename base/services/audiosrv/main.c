@@ -14,17 +14,6 @@ SERVICE_STATUS_HANDLE service_status_handle;
 SERVICE_STATUS service_status;
 
 
-/* This is for testing only! */
-VOID
-InitializeFakeDevice(VOID)
-{
-    PnP_AudioDevice* list_node;
-
-    list_node = CreateDeviceDescriptor(L"ThisDeviceDoesNotReallyExist", TRUE);
-    AppendAudioDeviceToList(list_node);
-    DestroyDeviceDescriptor(list_node);
-}
-
 DWORD WINAPI
 ServiceControlHandler(
     DWORD dwControl,
@@ -47,9 +36,6 @@ ServiceControlHandler(
 
             DPRINT("Unregistering device notifications\n");
             UnregisterDeviceNotifications();
-
-            DPRINT("Destroying audio device list\n");
-            DestroyAudioDeviceList();
 
             service_status.dwCurrentState = SERVICE_STOP_PENDING;
             SetServiceStatus(service_status_handle, &service_status);
@@ -105,34 +91,13 @@ ServiceMain(DWORD argc, LPWSTR argv)
     service_status.dwCurrentState = SERVICE_START_PENDING;
     SetServiceStatus(service_status_handle, &service_status);
 
-    DPRINT("Creating audio device list\n");
-    /* This creates the audio device list and mutex */
-    if (!CreateAudioDeviceList(AUDIO_LIST_MAX_SIZE))
-    {
-        DPRINT("Failed to create audio device list\n");
-        service_status.dwCurrentState = SERVICE_STOPPED;
-        service_status.dwWin32ExitCode = -1;
-        SetServiceStatus(service_status_handle, &service_status);
-        return;
-    }
-
     DPRINT("Registering for device notifications\n");
     /* We want to know when devices are added/removed */
     if (!RegisterForDeviceNotifications())
     {
         /* FIXME: This is not fatal at present as ROS does not support this */
         DPRINT("Failed to register for device notifications\n");
-/*
-        DestroyAudioDeviceList();
-
-        service_status.dwCurrentState = SERVICE_STOPPED;
-        service_status.dwWin32ExitCode = -1;
-        SetServiceStatus(service_status_handle, &service_status);
-        return;
-*/
     }
-
-    InitializeFakeDevice();
 
     DPRINT("Processing existing devices\n");
     /* Now find any devices that already exist on the system */
@@ -140,7 +105,6 @@ ServiceMain(DWORD argc, LPWSTR argv)
     {
         DPRINT("Could not process existing devices\n");
         UnregisterDeviceNotifications();
-        DestroyAudioDeviceList();
 
         service_status.dwCurrentState = SERVICE_STOPPED;
         service_status.dwWin32ExitCode = -1;

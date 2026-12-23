@@ -4354,6 +4354,19 @@ FindPathToIndexNode(
     return STATUS_FILE_CORRUPT_ERROR;
 }
 
+/* A refused ordering step does not take back what the cache holds: go on, and keep the volume for the check. */
+static BOOLEAN
+IndexStepOrdered(
+    _In_ PVolume DiskVolume,
+    _In_ ULONGLONG Vcn,
+    _In_ NTSTATUS Status)
+{
+    if (NT_SUCCESS(Status))
+        return TRUE;
+    NoteIndexDamage(DiskVolume, "fold ordering", Vcn, Status);
+    return FALSE;
+}
+
 /* Takes the keyless chain Path[Level..Last] out of a parent with keys: Key moves to the neighbour, then the link goes.
  * A cut can show a key twice but never lose one. */
 NTSTATUS
@@ -4453,16 +4466,19 @@ Directory::FoldKeylessIndexNode(
             *GetSubnodeVCN(EndEntry) = KeylessChild;
             Status = OrderRecordAfterIndexNodes(DiskVolume, DirectoryFile, IndexName, &KeylessChild, 1, AllocationUnit,
                                                 RecordSize, RootOwner);
-            if (NT_SUCCESS(Status))
-            {
-                Status = ReplaceIndexRootValue(DiskVolume, DirectoryFile, IndexName, ParentImage,
-                                                      RootPrefix + ParentHeader->TotalIndexSize);
-            }
+            (void)IndexStepOrdered(DiskVolume, KeylessChild, Status);
+            Status = ReplaceIndexRootValue(DiskVolume, DirectoryFile, IndexName, ParentImage,
+                                                  RootPrefix + ParentHeader->TotalIndexSize);
             if (!NT_SUCCESS(Status))
                 break;
             RootAttribute = DirectoryFile->GetAttribute(TypeIndexRoot, const_cast<PWSTR>(IndexName));
             Status = CommitIndexPointerHolder(DiskVolume, DirectoryFile, IndexName, AllocationUnit, RecordSize,
                                               RootAttribute ? DirectoryFile->GetAttributeOwner(RootAttribute) : NULL, 0);
+            if (!IndexStepOrdered(DiskVolume, Path[Last], Status))
+            {
+                Status = STATUS_SUCCESS;
+                break;
+            }
             for (ULONG Freed = Level; NT_SUCCESS(Status) && Freed <= Last; Freed++)
                 Status = SetIndexRecordBitmapBit(DirectoryFile, IndexName, (Path[Freed] * AllocationUnit) / RecordSize, FALSE);
             break;
@@ -4663,8 +4679,7 @@ Directory::FoldKeylessIndexNode(
         {
             Status = OrderRecordAfterIndexNodes(DiskVolume, DirectoryFile, IndexName, Fold ? &SideVcn : &Path[Last], 1,
                                                 AllocationUnit, RecordSize, RootOwner);
-            if (!NT_SUCCESS(Status))
-                break;
+            (void)IndexStepOrdered(DiskVolume, Path[Last], Status);
             ParentHeader->AllocatedSize = ParentHeader->TotalIndexSize;
             Status = ReplaceIndexRootValue(DiskVolume, DirectoryFile, IndexName, ParentImage,
                                                   RootPrefix + ParentHeader->TotalIndexSize);
@@ -4677,8 +4692,7 @@ Directory::FoldKeylessIndexNode(
         {
             Status = OrderNodeAfterIndexNodes(DiskVolume, DirectoryFile, IndexName, Path[Level - 1],
                                               Fold ? &SideVcn : &Path[Last], 1, AllocationUnit, RecordSize);
-            if (!NT_SUCCESS(Status))
-                break;
+            (void)IndexStepOrdered(DiskVolume, Path[Level - 1], Status);
             Status = WriteIndexNode(DiskVolume, DirectoryFile, IndexName, Path[Level - 1], AllocationUnit, RecordSize,
                                     ParentImage);
             if (!NT_SUCCESS(Status))
@@ -4692,22 +4706,27 @@ Directory::FoldKeylessIndexNode(
                 ? OrderNodeAfterRecord(DiskVolume, DirectoryFile, IndexName, SideVcn, AllocationUnit, RecordSize, RootOwner)
                 : OrderNodeAfterIndexNodes(DiskVolume, DirectoryFile, IndexName, SideVcn, &Path[Level - 1], 1,
                                            AllocationUnit, RecordSize);
-            if (NT_SUCCESS(Status))
-            {
-                Status = WriteIndexNode(DiskVolume, DirectoryFile, IndexName, SideVcn, AllocationUnit, RecordSize,
-                                        SideImage);
-            }
+            (void)IndexStepOrdered(DiskVolume, SideVcn, Status);
+            Status = WriteIndexNode(DiskVolume, DirectoryFile, IndexName, SideVcn, AllocationUnit, RecordSize,
+                                    SideImage);
             break;
         }
 
         /* A freed block can be reused at once: the parent must be on the disk before that. */
         Status = CommitIndexPointerHolder(DiskVolume, DirectoryFile, IndexName, AllocationUnit, RecordSize,
                                           ParentIsRoot ? RootOwner : NULL, ParentIsRoot ? 0 : Path[Level - 1]);
-        for (ULONG Freed = Level; NT_SUCCESS(Status) && Freed <= Last; Freed++)
+        /* Without that the blocks stay allocated; the check frees them. */
+        if (IndexStepOrdered(DiskVolume, Path[Last], Status))
         {
-            Status = SetIndexRecordBitmapBit(DirectoryFile, IndexName, (Path[Freed] * AllocationUnit) / RecordSize, FALSE);
+            for (ULONG Freed = Level; Freed <= Last; Freed++)
+            {
+                (void)IndexStepOrdered(DiskVolume, Path[Freed],
+                                       SetIndexRecordBitmapBit(DirectoryFile, IndexName,
+                                                               (Path[Freed] * AllocationUnit) / RecordSize, FALSE));
+            }
         }
-        if (!NT_SUCCESS(Status) || ParentIsRoot || !(FirstIndexEntry(ParentHeader)->Flags & INDEX_ENTRY_END))
+        Status = STATUS_SUCCESS;
+        if (ParentIsRoot || !(FirstIndexEntry(ParentHeader)->Flags & INDEX_ENTRY_END))
             break;
 
         /* The parent gave up its only key: it is the keyless node now. */
@@ -4715,6 +4734,9 @@ Directory::FoldKeylessIndexNode(
         NeighbourSplit = FALSE;
     }
 
+    /* The caller has done its delete and only prints this. */
+    if (!NT_SUCCESS(Status))
+        NoteIndexDamage(DiskVolume, "keyless node", Path[Last], Status);
     delete[] Images;
     return Status;
 }

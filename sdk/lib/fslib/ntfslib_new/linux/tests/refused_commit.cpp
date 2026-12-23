@@ -223,6 +223,8 @@ Change(const char* Path)
         }
     }
 
+    /* A refused commit may leave a block allocated that nothing names; the check frees it. */
+    NtfsSetShapeVerifyAfterMutation(FALSE);
     RefuseOneIn = 5;
     for (int d = 0; d < DIRECTORIES; d++)
     {

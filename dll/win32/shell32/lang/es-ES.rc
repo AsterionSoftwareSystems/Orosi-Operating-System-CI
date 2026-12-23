@@ -1225,7 +1225,7 @@ BEGIN
     IDS_FOLDERSHORTCUT_TYPE "Acceso directo a carpeta"
     IDS_COMPUTER_DEVICES_AND_DRIVES "Dispositivos y unidades (%u)"
     IDS_COMPUTER_SYSTEM_LOCATIONS "Ubicaciones del sistema (%u)"
-    IDS_COMPUTER_FREE_SPACE "%s disponibles de %s"
+    IDS_COMPUTER_FREE_SPACE "%s libres de %s"
     IDS_COMPUTER_FOLDERS "Carpetas (%u)"
     IDS_OPEN_POWERSHELL_WINDOW "Abrir la ventana de PowerShell aquí"
     IDS_POWERSHELL_SCRIPT_TYPE "Script de Windows PowerShell"

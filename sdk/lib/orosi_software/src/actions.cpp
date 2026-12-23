@@ -7,6 +7,12 @@
 
 #include "detail.h"
 
+#include <shellapi.h>
+#include <tlhelp32.h>
+
+#include <algorithm>
+#include <vector>
+
 namespace orosi::software {
 
 namespace {
@@ -50,6 +56,160 @@ std::error_code make_error_code(errc e) noexcept
     return std::error_code(static_cast<int>(e), software_category());
 }
 
+namespace {
+
+ActionResult result(Outcome outcome, std::error_code error, ChangeState changed = ChangeState::no)
+{
+    return ActionResult{outcome, error, std::nullopt, Reboot::none, changed};
+}
+
+bool action_capable(const InstalledProgram& p, Action action)
+{
+    switch (action)
+    {
+    case Action::uninstall: return p.can_uninstall;
+    case Action::modify: return p.can_modify;
+    case Action::repair: return p.can_repair;
+    }
+    return false;
+}
+
+Scope scope_of(const ProgramId& id)
+{
+    if (const MsiProgramId* msi = std::get_if<MsiProgramId>(&id.source_identity))
+        return msi->context == MsiContext::machine ? Scope::machine : Scope::current_user;
+    return std::get<ArpProgramId>(id.source_identity).scope;
+}
+
+detail::PlanResult plan_for(const InstalledProgram& p, Action action, bool elevated)
+{
+    if (!action_capable(p, action))
+        return detail::PlanResult{std::nullopt, make_error_code(errc::unsupported_action)};
+    if (const MsiProgramId* msi = std::get_if<MsiProgramId>(&p.id.source_identity))
+        return detail::plan_msi(msi->product_code, msi->context, action, elevated);
+
+    const ArpProgramId& arp = std::get<ArpProgramId>(p.id.source_identity);
+    detail::ArpRoot root;
+    detail::ArpFacts facts;
+    if (!detail::arp_source(arp, root, facts))
+        return detail::PlanResult{std::nullopt, make_error_code(errc::stale_identity)};
+    const std::wstring& command = action == Action::modify ? facts.modify_path : facts.uninstall_string;
+    detail::CommandSource source{root.scope, root.hive, root.path, root.wow, facts.key_name};
+    return detail::plan_command(source, command, action, elevated);
+}
+
+bool spanish()
+{
+    return PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_SPANISH;
+}
+
+bool confirm(HWND owner, const InstalledProgram& p, Action action, Scope scope, bool elevate)
+{
+    bool es = spanish();
+    std::wstring verb;
+    switch (action)
+    {
+    case Action::uninstall: verb = es ? L"\u00bfDesinstalar este programa?" : L"Uninstall this program?"; break;
+    case Action::modify: verb = es ? L"\u00bfCambiar este programa?" : L"Change this program?"; break;
+    case Action::repair: verb = es ? L"\u00bfReparar este programa?" : L"Repair this program?"; break;
+    }
+    std::wstring text = verb + L"\n\n" + p.display_name;
+    if (!p.publisher.empty())
+        text += (es ? L"\nEditor: " : L"\nPublisher: ") + p.publisher;
+    if (scope == Scope::machine)
+        text += es ? L"\nInstalado para todos los usuarios" : L"\nInstalled for all users";
+    else
+        text += es ? L"\nInstalado solo para este usuario" : L"\nInstalled for this user only";
+    if (elevate)
+        text += es ? L"\n\nWindows pedir\u00e1 permiso de administrador." : L"\n\nWindows will ask for administrator permission.";
+    const wchar_t* title = es ? L"Programas y caracter\u00edsticas" : L"Programs and Features";
+    return MessageBoxW(owner, text.c_str(), title, MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) == IDYES;
+}
+
+void pump_wait(DWORD milliseconds)
+{
+    MsgWaitForMultipleObjects(0, nullptr, FALSE, milliseconds, QS_ALLINPUT);
+    MSG msg;
+    while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE))
+    {
+        TranslateMessage(&msg);
+        DispatchMessageW(&msg);
+    }
+}
+
+ULONGLONG creation_time(HANDLE process)
+{
+    FILETIME created{}, exited{}, kernel{}, user{};
+    if (!GetProcessTimes(process, &created, &exited, &kernel, &user))
+        return 0;
+    return (static_cast<ULONGLONG>(created.dwHighDateTime) << 32) | created.dwLowDateTime;
+}
+
+struct Tracked {
+    DWORD pid;
+    HANDLE handle;
+};
+
+void wait_for_tree(HANDLE root, DWORD root_pid)
+{
+    std::vector<Tracked> tracked{{root_pid, root}};
+    ULONGLONG root_created = creation_time(root);
+    for (;;)
+    {
+        HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if (snapshot != INVALID_HANDLE_VALUE)
+        {
+            PROCESSENTRY32W entry{};
+            entry.dwSize = sizeof(entry);
+            for (BOOL more = Process32FirstW(snapshot, &entry); more; more = Process32NextW(snapshot, &entry))
+            {
+                auto known = [&](DWORD pid) {
+                    return std::any_of(tracked.begin(), tracked.end(), [&](const Tracked& t) { return t.pid == pid; });
+                };
+                if (!known(entry.th32ParentProcessID) || known(entry.th32ProcessID))
+                    continue;
+                HANDLE child = OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, entry.th32ProcessID);
+                if (!child)
+                    continue;
+                if (creation_time(child) < root_created)
+                {
+                    CloseHandle(child);
+                    continue;
+                }
+                tracked.push_back({entry.th32ProcessID, child});
+            }
+            CloseHandle(snapshot);
+        }
+        bool running = std::any_of(tracked.begin(), tracked.end(),
+                                   [](const Tracked& t) { return WaitForSingleObject(t.handle, 0) == WAIT_TIMEOUT; });
+        if (!running)
+            break;
+        pump_wait(200);
+    }
+    for (size_t i = 1; i < tracked.size(); i++)
+        CloseHandle(tracked[i].handle);
+}
+
+ChangeState rescan(const ProgramId& id)
+{
+    ResolveResult r = resolve(id);
+    switch (r.status)
+    {
+    case ResolveStatus::found: return ChangeState::no;
+    case ResolveStatus::not_found:
+    case ResolveStatus::changed_identity: return ChangeState::yes;
+    default: return ChangeState::unknown;
+    }
+}
+
+bool same_plan(const detail::CommandPlan& a, const detail::CommandPlan& b)
+{
+    return a.executable == b.executable && a.arguments == b.arguments && a.directory == b.directory &&
+           a.elevate == b.elevate && a.msi == b.msi && a.identity == b.identity;
+}
+
+} // namespace
+
 PrepareResult prepare(const PrepareRequest& request, std::stop_token stop)
 {
     if (stop.stop_requested())
@@ -65,24 +225,118 @@ PrepareResult prepare(const PrepareRequest& request, std::stop_token stop)
     action.action = request.action;
     action.display_name = p.display_name;
     action.publisher = p.publisher;
-    action.scope = std::holds_alternative<MsiProgramId>(p.id.source_identity)
-        ? (std::get<MsiProgramId>(p.id.source_identity).context == MsiContext::machine ? Scope::machine : Scope::current_user)
-        : std::get<ArpProgramId>(p.id.source_identity).scope;
-    switch (request.action)
+    action.scope = scope_of(p.id);
+    action.capable = action_capable(p, request.action);
+    detail::PlanResult plan = plan_for(p, request.action, detail::process_is_elevated());
+    if (!plan.plan)
     {
-    case Action::uninstall: action.capable = p.can_uninstall; break;
-    case Action::modify: action.capable = p.can_modify; break;
-    case Action::repair: action.capable = p.can_repair; break;
+        action.blocked_reason = plan.error;
+        action.elevation = ElevationExpectation::blocked;
     }
-    /* TODO: enable actions once the hostile-command fixtures land; until then every action is blocked */
-    action.blocked_reason = make_error_code(errc::unsupported_action);
-    action.elevation = ElevationExpectation::blocked;
+    else
+        action.elevation = plan.plan->elevate ? ElevationExpectation::required : ElevationExpectation::none;
     return PrepareResult{ResolveStatus::found, std::move(action), {}};
 }
 
-ActionResult execute(const ActionRequest&, std::stop_token)
+ActionResult execute(const ActionRequest& request, std::stop_token stop)
 {
-    return ActionResult{Outcome::blocked, make_error_code(errc::unsupported_action), std::nullopt, Reboot::none, ChangeState::no};
+    if (!request.interactive)
+        return result(Outcome::blocked, make_error_code(errc::unsupported_action));
+
+    ResolveResult resolved = resolve(request.program);
+    if (resolved.status != ResolveStatus::found)
+        return result(Outcome::blocked, resolved.error ? resolved.error : make_error_code(errc::not_found));
+    const InstalledProgram& p = *resolved.program;
+    bool elevated = detail::process_is_elevated();
+    detail::PlanResult planned = plan_for(p, request.action, elevated);
+    if (!planned.plan)
+        return result(Outcome::blocked, planned.error);
+
+    if (stop.stop_requested() || !confirm(request.owner, p, request.action, scope_of(p.id), planned.plan->elevate))
+        return result(Outcome::cancelled, make_error_code(std::errc::operation_canceled));
+    if (stop.stop_requested())
+        return result(Outcome::cancelled, make_error_code(std::errc::operation_canceled));
+
+    ResolveResult again = resolve(request.program);
+    if (again.status != ResolveStatus::found)
+        return result(Outcome::blocked, make_error_code(errc::stale_identity));
+    detail::PlanResult recheck = plan_for(*again.program, request.action, detail::process_is_elevated());
+    if (!recheck.plan)
+        return result(Outcome::blocked, recheck.error);
+    if (!same_plan(*planned.plan, *recheck.plan))
+        return result(Outcome::blocked, make_error_code(errc::untrusted_command));
+    const detail::CommandPlan& plan = *recheck.plan;
+
+    HANDLE process = nullptr;
+    DWORD pid = 0;
+    if (plan.elevate)
+    {
+        SHELLEXECUTEINFOW info{};
+        info.cbSize = sizeof(info);
+        info.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI;
+        info.hwnd = request.owner;
+        info.lpVerb = L"runas";
+        info.lpFile = plan.executable.c_str();
+        info.lpParameters = plan.arguments.c_str();
+        info.lpDirectory = plan.directory.c_str();
+        info.nShow = SW_SHOWNORMAL;
+        if (!ShellExecuteExW(&info))
+        {
+            DWORD error = GetLastError();
+            if (error == ERROR_CANCELLED)
+                return result(Outcome::elevation_denied, make_error_code(errc::elevation_cancelled));
+            return result(Outcome::failed, make_error_code(errc::launch_failed));
+        }
+        process = info.hProcess;
+        pid = process ? GetProcessId(process) : 0;
+    }
+    else
+    {
+        std::wstring command_line = L"\"" + plan.executable + L"\"";
+        if (!plan.arguments.empty())
+            command_line += L" " + plan.arguments;
+        STARTUPINFOW si{};
+        si.cb = sizeof(si);
+        PROCESS_INFORMATION pi{};
+        if (!CreateProcessW(plan.executable.c_str(), command_line.data(), nullptr, nullptr, FALSE, 0, nullptr,
+                            plan.directory.c_str(), &si, &pi))
+            return result(Outcome::failed, make_error_code(errc::launch_failed));
+        CloseHandle(pi.hThread);
+        process = pi.hProcess;
+        pid = pi.dwProcessId;
+    }
+    if (!process)
+        return ActionResult{Outcome::launched_untracked, make_error_code(errc::result_unknown), std::nullopt, Reboot::unknown,
+                            ChangeState::unknown};
+
+    wait_for_tree(process, pid);
+    DWORD code = 0;
+    BOOL have_code = GetExitCodeProcess(process, &code);
+    CloseHandle(process);
+    if (!have_code)
+        return ActionResult{Outcome::failed, make_error_code(errc::result_unknown), std::nullopt, Reboot::unknown,
+                            rescan(request.program)};
+
+    ActionResult r{Outcome::completed, {}, code, Reboot::none, ChangeState::unknown};
+    if (plan.msi)
+    {
+        switch (code)
+        {
+        case ERROR_SUCCESS: break;
+        case ERROR_SUCCESS_REBOOT_INITIATED: r.reboot = Reboot::initiated; break;
+        case ERROR_SUCCESS_REBOOT_REQUIRED: r.reboot = Reboot::required; break;
+        case ERROR_INSTALL_USEREXIT: r.outcome = Outcome::cancelled; r.error = std::make_error_code(std::errc::operation_canceled); break;
+        case ERROR_INSTALL_ALREADY_RUNNING: r.outcome = Outcome::retryable; r.error = make_error_code(errc::installer_busy); break;
+        default: r.outcome = Outcome::failed; r.error = make_error_code(errc::installer_failed); break;
+        }
+    }
+    else if (code != 0)
+    {
+        r.outcome = Outcome::failed;
+        r.error = make_error_code(errc::installer_failed);
+    }
+    r.inventory_changed = r.outcome == Outcome::cancelled ? ChangeState::unknown : rescan(request.program);
+    return r;
 }
 
 } // namespace orosi::software

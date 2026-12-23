@@ -72,8 +72,12 @@ set(ENV{RUSTC} "${_rustc}")
 set(ENV{CARGO_HOME} "${_cargo_home}")
 set(ENV{CARGO_TARGET_DIR} "${_tgt_native}")
 if(RUST_TARGET MATCHES "windows-msvc")
-    string(APPEND _rustflags " -Cdebuginfo=line-tables-only")
+    string(APPEND _rustflags " -Cdebuginfo=line-tables-only -Ccontrol-flow-guard=yes")
 endif()
+# Control Flow Guard: the msvc leg gets /guard:cf (lld-link); the GNU leg cannot
+# express CFG today (rustc maps -Ccontrol-flow-guard to the msvc linker only), so
+# audiodg.exe from the clang/RosBE build ships without it - recorded in
+# audio-renaissance/stageb-pe-headers.txt.
 set(ENV{RUSTFLAGS} "${_rustflags}")
 set(ENV{CARGO_INCREMENTAL} "0")
 unset(ENV{CARGO_BUILD_RUSTFLAGS})
@@ -88,7 +92,9 @@ if(_output MATCHES "will be ignored")
     message(FATAL_ERROR "rust-build-exe: a cargo warning that must not be ignored")
 endif()
 if(NOT _rc EQUAL 0)
-    message(FATAL_ERROR "rust-build-exe: cargo build failed (${_rc})")
+    message(STATUS "cargo output:
+${_output}")
+    message(FATAL_ERROR "rust-build-exe: cargo build failed (${_rc}); output printed above")
 endif()
 
 set(_exe "${_target_dir}/${RUST_TARGET}/release/${CRATE}.exe")

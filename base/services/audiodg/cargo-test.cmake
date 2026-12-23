@@ -49,7 +49,9 @@ if(_output MATCHES "will be ignored")
     message(FATAL_ERROR "cargo-test: a cargo warning that must not be ignored")
 endif()
 if(NOT _rc EQUAL 0)
-    message(FATAL_ERROR "cargo-test: cargo test failed (${_rc})")
+    message(STATUS "cargo output:
+${_output}")
+    message(FATAL_ERROR "cargo-test: cargo test failed (${_rc}); output printed above")
 endif()
 
 file(WRITE "${STAMP}" "cargo test passed for: ${PURE_MEMBERS}\n")

@@ -93,11 +93,11 @@ bool protect_file(const std::wstring& path)
     return set;
 }
 
-bool folder_takes_new_files(const std::wstring& path)
+bool folder_takes_new_files(std::wstring path)
 {
     PACL dacl = nullptr;
     PSECURITY_DESCRIPTOR sd = nullptr;
-    if (GetNamedSecurityInfoW(path.c_str(), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, nullptr, nullptr, &dacl, nullptr,
+    if (GetNamedSecurityInfoW(path.data(), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, nullptr, nullptr, &dacl, nullptr,
                               &sd) != ERROR_SUCCESS)
         return true;
     bool open = !dacl;

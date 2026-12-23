@@ -93,7 +93,6 @@ jobs:
           if [ "${{ matrix.lrmrs }}" = "on" ]; then EXTRA="-DLIBERNT_ENABLE_LRM_RS=ON"; fi
           ./configure.sh --clang -a amd64 \
             -DREACTOS_TARGET_NT=0xA00 \
-            -DDIAGDATA_CHANNEL= \
             -DLIBERNT_ENABLE_RUST=ON \
             -DLNRSPOC_TEST_IOCTLS=ON \
             $EXTRA

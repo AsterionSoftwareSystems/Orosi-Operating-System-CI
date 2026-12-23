@@ -5,7 +5,9 @@
  * COPYRIGHT:   Copyright 2026 Leeway Open Software
  */
 
+#ifndef NOMINMAX
 #define NOMINMAX
+#endif
 #ifndef UNICODE
 #define UNICODE
 #define _UNICODE

@@ -1762,7 +1762,11 @@ private:
             m_CrumbSkip = (int)crumbs.size() - 1;
         }
         markup += m_Title;
-        SetWindowTextW(m_Crumbs, markup.c_str());
+        if (markup != m_CrumbText)
+        {
+            m_CrumbText = markup;
+            SetWindowTextW(m_Crumbs, markup.c_str());
+        }
     }
 
     void UpdateChrome()
@@ -2742,6 +2746,7 @@ private:
     HWND m_HotRow = NULL;
     HWND m_Crumbs;
     int m_CrumbSkip = 0;
+    std::wstring m_CrumbText;
     HIMAGELIST m_NavImages;
     HICON m_Chevron;
     std::vector<bool> m_GroupCards;

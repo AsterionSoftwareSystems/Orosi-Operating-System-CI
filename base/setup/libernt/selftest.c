@@ -614,16 +614,20 @@ SelfTestCreateItem(
     WCHAR Name[MAX_PATH];
     HANDLE Handle;
     NTSTATUS Status;
+    BOOLEAN Restore = TRUE;
 
     StringCchPrintfW(Name, ARRAYSIZE(Name), L"%s\\%s", Root, Path);
     RtlInitUnicodeString(&NameU, Name);
     InitializeObjectAttributes(&ObjectAttributes, &NameU, OBJ_CASE_INSENSITIVE, NULL, NULL);
+    /* Only for this open: Setup's own code has to enable what it needs. */
+    RtlAdjustPrivilege(SE_RESTORE_PRIVILEGE, TRUE, FALSE, &Restore);
     Status = NtCreateFile(&Handle, FILE_GENERIC_WRITE | SYNCHRONIZE, &ObjectAttributes, &IoStatusBlock,
                           NULL, FILE_ATTRIBUTE_NORMAL, FILE_SHARE_READ | FILE_SHARE_WRITE,
                           Directory ? FILE_OPEN_IF : FILE_OVERWRITE_IF,
                           (Directory ? FILE_DIRECTORY_FILE : FILE_NON_DIRECTORY_FILE) |
-                          FILE_SYNCHRONOUS_IO_NONALERT,
+                          FILE_OPEN_FOR_BACKUP_INTENT | FILE_SYNCHRONOUS_IO_NONALERT,
                           NULL, 0);
+    RtlAdjustPrivilege(SE_RESTORE_PRIVILEGE, Restore, FALSE, &Restore);
     if (NT_SUCCESS(Status))
         NtClose(Handle);
     return Status;
@@ -655,14 +659,15 @@ SelfTestReadSddl(
 
     Status = NtQuerySecurityObject(Handle,
                                    OWNER_SECURITY_INFORMATION | GROUP_SECURITY_INFORMATION |
-                                   DACL_SECURITY_INFORMATION,
+                                   DACL_SECURITY_INFORMATION | LABEL_SECURITY_INFORMATION,
                                    Buffer, sizeof(Buffer), &Length);
     NtClose(Handle);
     if (NT_SUCCESS(Status))
     {
         ConvertSecurityDescriptorToStringSecurityDescriptorW(
             Buffer, SDDL_REVISION_1,
-            OWNER_SECURITY_INFORMATION | GROUP_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION,
+            OWNER_SECURITY_INFORMATION | GROUP_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION |
+            LABEL_SECURITY_INFORMATION,
             &Sddl, NULL);
     }
     return Sddl;
@@ -693,7 +698,8 @@ SelfTestSecurityMatches(
         SetSecurityDescriptorControl(Expected, SE_DACL_AUTO_INHERIT_REQ, 0);
         ConvertSecurityDescriptorToStringSecurityDescriptorW(
             Expected, SDDL_REVISION_1,
-            OWNER_SECURITY_INFORMATION | GROUP_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION,
+            OWNER_SECURITY_INFORMATION | GROUP_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION |
+            LABEL_SECURITY_INFORMATION,
             &Wanted, NULL);
     }
     Actual = SelfTestReadSddl(Root, Path);
@@ -760,6 +766,14 @@ SelfTestFileSecurity(
         { L"Program Files", TRUE },
         { L"Program Files\\SelfTest", TRUE },
         { L"Program Files\\SelfTest\\app.exe", FALSE },
+        { L"loader", TRUE },
+        { L"loader\\rosload.exe", FALSE },
+        { L"efi", TRUE },
+        { L"efi\\boot", TRUE },
+        { L"efi\\boot\\bootx64.efi", FALSE },
+        { L"amd64", TRUE },
+        { L"amd64\\system32", TRUE },
+        { L"amd64\\system32\\setuplib.dll", FALSE },
         { L"Users", TRUE },
         { L"Users\\Default", TRUE },
         { L"Users\\Default\\NTUSER.DAT", FALSE },
@@ -849,6 +863,170 @@ SelfTestUpgradeFileSecurity(
     FileSecurityFreePolicy(Policy);
 }
 
+static BOOLEAN
+SelfTestExists(
+    _In_ PCWSTR Root,
+    _In_ PCWSTR Path)
+{
+    WCHAR Name[MAX_PATH];
+
+    StringCchPrintfW(Name, ARRAYSIZE(Name), L"\\\\?\\GLOBALROOT%s\\%s", Root, Path);
+    return GetFileAttributesW(Name) != INVALID_FILE_ATTRIBUTES;
+}
+
+static BOOL
+SelfTestCreateJunction(
+    _In_ PCWSTR Root,
+    _In_ PCWSTR Path,
+    _In_ PCWSTR Target)
+{
+    union
+    {
+        REPARSE_DATA_BUFFER Reparse;
+        BYTE Bytes[1024];
+    } Data;
+    WCHAR Name[MAX_PATH];
+    USHORT Length;
+    BOOLEAN Restore = TRUE;
+    HANDLE Handle;
+    DWORD Returned;
+    BOOL Success;
+
+    ZeroMemory(&Data, sizeof(Data));
+    StringCchPrintfW(Name, ARRAYSIZE(Name), L"%s\\%s", Root, Target);
+    Length = (USHORT)(wcslen(Name) * sizeof(WCHAR));
+    Data.Reparse.ReparseTag = IO_REPARSE_TAG_MOUNT_POINT;
+    Data.Reparse.MountPointReparseBuffer.SubstituteNameLength = Length;
+    Data.Reparse.MountPointReparseBuffer.PrintNameOffset = Length + sizeof(WCHAR);
+    CopyMemory(Data.Reparse.MountPointReparseBuffer.PathBuffer, Name, Length);
+    Data.Reparse.ReparseDataLength = (USHORT)(FIELD_OFFSET(REPARSE_DATA_BUFFER, MountPointReparseBuffer.PathBuffer) -
+                                              FIELD_OFFSET(REPARSE_DATA_BUFFER, MountPointReparseBuffer) +
+                                              Length + 2 * sizeof(WCHAR));
+
+    StringCchPrintfW(Name, ARRAYSIZE(Name), L"\\\\?\\GLOBALROOT%s\\%s", Root, Path);
+    RtlAdjustPrivilege(SE_RESTORE_PRIVILEGE, TRUE, FALSE, &Restore);
+    Handle = CreateFileW(Name, GENERIC_WRITE, 0, NULL, OPEN_EXISTING,
+                         FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, NULL);
+    RtlAdjustPrivilege(SE_RESTORE_PRIVILEGE, Restore, FALSE, &Restore);
+    if (Handle == INVALID_HANDLE_VALUE)
+        return FALSE;
+    Success = DeviceIoControl(Handle, FSCTL_SET_REPARSE_POINT, &Data,
+                              FIELD_OFFSET(REPARSE_DATA_BUFFER, MountPointReparseBuffer) +
+                              Data.Reparse.ReparseDataLength, NULL, 0, &Returned, NULL);
+    CloseHandle(Handle);
+    return Success;
+}
+
+static VOID
+SelfTestSweep(
+    _In_ PSELFTEST_CONTEXT Context,
+    _In_ PCWSTR InstallDevice)
+{
+    static const struct
+    {
+        PCWSTR Folder;
+        PCWSTR Place;
+        PCWSTR Name;
+        BOOLEAN Directory;
+        BOOLEAN Moved;
+        BOOLEAN Held;
+    } Items[] =
+    {
+        { L"loader", L"loader", L"rosload.exe", FALSE, FALSE },
+        { L"loader", L"loader", L"planted.dll", FALSE, TRUE },
+        { L"loader", L"loader", L"planted", TRUE, TRUE },
+        { L"efi\\boot", L"efi-boot", L"planted.efi", FALSE, TRUE },
+        { L"amd64", L"amd64", L"owner.txt", FALSE, FALSE },
+        { L"amd64\\system32", L"amd64-system32", L"oobe", TRUE, FALSE },
+        { L"amd64\\system32", L"amd64-system32", L"version.dll", FALSE, TRUE },
+        { L"amd64\\system32\\oobe", L"amd64-system32-oobe", L"oros.exe.local", TRUE, TRUE },
+        { L"amd64\\system32\\oobe", L"amd64-system32-oobe", L"version.dll", FALSE, TRUE },
+        { L"amd64\\system32\\oobe", L"amd64-system32-oobe", L"held.dll", FALSE, TRUE, TRUE },
+        { L"amd64\\system32\\oobe", L"amd64-system32-oobe", L"oros.exe", FALSE, TRUE },
+    };
+    PUSETUP_DATA USetupData = &Context->SetupData->USetupData;
+    WCHAR Path[MAX_PATH], Place[MAX_PATH], Source[MAX_PATH];
+    PBOOT_SOURCE_SWEEP Sweep = &Context->SetupData->BootSources;
+    HANDLE Held;
+    BOOLEAN OnMedium, Moved;
+    NTSTATUS Status;
+    ULONG Index;
+
+    for (Index = 0; Index < ARRAYSIZE(Items); Index++)
+    {
+        StringCchPrintfW(Path, ARRAYSIZE(Path), L"%s\\%s", Items[Index].Folder, Items[Index].Name);
+        Status = SelfTestCreateItem(InstallDevice, Path, Items[Index].Directory);
+        if (!SelfTestCheck(Context, NT_SUCCESS(Status), L"sweep.create", L"%s status 0x%08lx", Path, Status))
+            return;
+    }
+    if (!SelfTestCheck(Context, SelfTestCreateJunction(InstallDevice, L"loader\\planted", L"Windows\\system32"),
+                       L"sweep.create", L"junction error %lu", GetLastError()))
+    {
+        return;
+    }
+
+    Status = InitDestinationPaths(USetupData, NULL, Context->InstallVolume);
+    if (!SelfTestCheck(Context, NT_SUCCESS(Status), L"sweep.paths", L"status 0x%08lx", Status))
+        return;
+    StringCchCopyW(Source, ARRAYSIZE(Source), USetupData->SourceRootPath.Buffer);
+    if (Source[0] && Source[wcslen(Source) - 1] == L'\\')
+        Source[wcslen(Source) - 1] = UNICODE_NULL;
+
+    StringCchPrintfW(Path, ARRAYSIZE(Path), L"\\\\?\\GLOBALROOT%s\\amd64\\system32\\oobe\\held.dll", InstallDevice);
+    Held = CreateFileW(Path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
+    SelfTestCheck(Context, Held != INVALID_HANDLE_VALUE, L"sweep.create", L"held.dll error %lu", GetLastError());
+
+    ZeroMemory(Sweep, sizeof(*Sweep));
+    CloseBootSourceFolders(USetupData, Sweep);
+    SweepBootSourceFolders(USetupData, Sweep);
+    if (Held != INVALID_HANDLE_VALUE)
+        CloseHandle(Held);
+
+    OnMedium = SelfTestExists(Source, L"amd64\\system32\\oobe");
+    SelfTestCheck(Context, Sweep->Left == (OnMedium ? 1UL : 0UL) && !Sweep->Moves == !OnMedium, L"sweep.held",
+                  L"%lu left, first '%s', queued '%s'", Sweep->Left, Sweep->First, Sweep->Moves ? Sweep->Moves : L"");
+
+    for (Index = 0; Index < ARRAYSIZE(Items); Index++)
+    {
+        OnMedium = SelfTestExists(Source, Items[Index].Folder);
+        Moved = Items[Index].Moved && !Items[Index].Held && OnMedium;
+        StringCchPrintfW(Path, ARRAYSIZE(Path), L"%s\\%s", Items[Index].Folder, Items[Index].Name);
+        StringCchPrintfW(Place, ARRAYSIZE(Place), L"Windows\\BootSources.000\\%s\\%s",
+                         Items[Index].Place, Items[Index].Name);
+        SelfTestCheck(Context,
+                      SelfTestExists(InstallDevice, Path) == !Moved && SelfTestExists(InstallDevice, Place) == Moved,
+                      L"sweep.result", L"%s moved %u, folder on medium %u", Path, Moved, OnMedium);
+    }
+    SelfTestCheck(Context, SelfTestExists(InstallDevice, L"Windows\\system32\\selftest.dll"), L"sweep.junction",
+                  L"target of the junction untouched");
+
+    /* A junction in place of the whole folder */
+    if (!SelfTestExists(Source, L"loader\\rosload.exe"))
+        return;
+    StringCchPrintfW(Path, ARRAYSIZE(Path), L"\\\\?\\GLOBALROOT%s\\loader", InstallDevice);
+    StringCchPrintfW(Place, ARRAYSIZE(Place), L"%s.real", Path);
+    if (!SelfTestCheck(Context, MoveFileW(Path, Place), L"sweep.link", L"rename error %lu", GetLastError()) ||
+        !SelfTestCheck(Context, NT_SUCCESS(SelfTestCreateItem(InstallDevice, L"loader", TRUE)) &&
+                       SelfTestCreateJunction(InstallDevice, L"loader", L"loader.real"),
+                       L"sweep.link", L"junction error %lu", GetLastError()))
+    {
+        return;
+    }
+    if (Sweep->Moves)
+        HeapFree(ProcessHeap, 0, Sweep->Moves);
+    ZeroMemory(Sweep, sizeof(*Sweep));
+    CloseBootSourceFolders(USetupData, Sweep);
+    SweepBootSourceFolders(USetupData, Sweep);
+    SelfTestCheck(Context,
+                  !(GetFileAttributesW(Path) & FILE_ATTRIBUTE_REPARSE_POINT) &&
+                  SelfTestExists(InstallDevice, L"loader\\rosload.exe") &&
+                  SelfTestExists(InstallDevice, L"loader.real\\rosload.exe") &&
+                  SelfTestExists(InstallDevice, L"Windows\\BootSources.001\\root\\loader"),
+                  L"sweep.link", L"restored 0x%lx, left %lu", Sweep->Restored, Sweep->Left);
+    if (Sweep->Moves)
+        HeapFree(ProcessHeap, 0, Sweep->Moves);
+    ZeroMemory(Sweep, sizeof(*Sweep));
+}
 
 static VOID
 SelfTestResize(
@@ -1455,6 +1633,7 @@ RunSetupSelfTest(
     {
         SelfTestFileSecurity(&Context, InstallDevice);
         SelfTestUpgradeFileSecurity(&Context, InstallDevice);
+        SelfTestSweep(&Context, InstallDevice);
 
         SelfTestResize(&Context, InstallDevice);
         SelfTestVolumeIdle(&Context, L"A.resize", InstallDevice);

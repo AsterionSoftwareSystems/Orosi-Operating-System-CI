@@ -125,6 +125,7 @@
 @ stdcall CopyLZFile(long long) LZCopy
 @ stdcall CreateActCtxA(ptr)
 @ stdcall CreateActCtxW(ptr)
+@ stdcall -private CreateAppContainerToken(ptr ptr ptr)
 @ stdcall -version=0x600+ CreateBoundaryDescriptorA(str long)
 @ stdcall -version=0x600+ CreateBoundaryDescriptorW(wstr long)
 @ stdcall CreateConsoleScreenBuffer(long long ptr long ptr) kernelbase.CreateConsoleScreenBuffer

@@ -496,6 +496,61 @@ CreatePackageDirectoryByPath(PSID Package, PHANDLE Directory)
 }
 
 static void
+TestCreateAppContainerToken(void)
+{
+    typedef BOOL (WINAPI *PFN_CreateAppContainerToken)(HANDLE, PSECURITY_CAPABILITIES, PHANDLE);
+    PFN_CreateAppContainerToken pCreate =
+        (PFN_CreateAppContainerToken)GetProcAddress(GetModuleHandleW(L"kernelbase.dll"), "CreateAppContainerToken");
+    UCHAR Buffer[sizeof(TOKEN_APPCONTAINER_INFORMATION) + SECURITY_MAX_SID_SIZE];
+    SECURITY_CAPABILITIES Capabilities = { 0 };
+    SID_AND_ATTRIBUTES Capability = { NULL, SE_GROUP_ENABLED };
+    HANDLE Base, Token = NULL, Directory = NULL;
+    DWORD Value, Length;
+    PSID Package = NULL;
+    NTSTATUS Status;
+    int Own;
+
+    ok(pCreate != NULL, "CreateAppContainerToken not exported by kernelbase\n");
+    ok(DeriveAppContainerSidFromAppContainerName(L"sandbox_apitest_token", &Package) == S_OK, "Derive failed\n");
+    Capability.Sid = CapabilitySid(SECURITY_CAPABILITY_INTERNET_CLIENT);
+    Base = SbxOpenToken(TOKEN_QUERY | TOKEN_DUPLICATE);
+    if (!pCreate || !Package || !Capability.Sid || !Base) goto Cleanup;
+    Capabilities.AppContainerSid = Package;
+    Capabilities.Capabilities = &Capability;
+    Capabilities.CapabilityCount = 1;
+
+    /* The token of this process, given or not */
+    for (Own = 0; Own < 2; Own++)
+    {
+        Token = NULL;
+        ok(pCreate(Own ? NULL : Base, &Capabilities, &Token) && Token, "CreateAppContainerToken failed %lu\n", GetLastError());
+        if (!Token) continue;
+        ok(GetTokenInformation(Token, TokenIsAppContainer, &Value, sizeof(Value), &Length) && Value == 1, "not an AppContainer token\n");
+        ok(GetTokenInformation(Token, TokenAppContainerSid, Buffer, sizeof(Buffer), &Length) &&
+           ((PTOKEN_APPCONTAINER_INFORMATION)Buffer)->TokenAppContainer &&
+           EqualSid(((PTOKEN_APPCONTAINER_INFORMATION)Buffer)->TokenAppContainer, Package), "package SID mismatch\n");
+        ok(SbxGetTokenIntegrity(Token) == SECURITY_MANDATORY_LOW_RID, "integrity 0x%lx\n", SbxGetTokenIntegrity(Token));
+        /* The token keeps the object directory of its package */
+        Status = CreatePackageDirectoryByPath(Package, &Directory);
+        ok(Status == STATUS_OBJECT_NAME_COLLISION, "no object directory for the package: 0x%lx\n", Status);
+        if (Directory) NtClose(Directory);
+        Directory = NULL;
+        CloseHandle(Token);
+    }
+
+    /* Not a package SID */
+    Capabilities.AppContainerSid = Capability.Sid;
+    Token = NULL;
+    ok(!pCreate(NULL, &Capabilities, &Token) && !Token, "a capability SID was accepted as package\n");
+    if (Token) CloseHandle(Token);
+
+Cleanup:
+    if (Base) CloseHandle(Base);
+    if (Capability.Sid) FreeSid(Capability.Sid);
+    LocalFree(Package);
+}
+
+static void
 TestSavedHandleLifetime(void)
 {
     WCHAR PackageName[96];
@@ -1016,6 +1071,7 @@ START_TEST(AppContainer)
     {
         TestLowBoxToken();
         TestSavedHandleLifetime();
+        TestCreateAppContainerToken();
         DeleteAppContainerProfile(PACKAGE_NAME);
         hr = CreateAppContainerProfile(PACKAGE_NAME, L"Sandbox Test", L"apitest", NULL, 0, &ProfileSid);
         ok(hr == S_OK && ProfileSid != NULL, "child AppContainer profile creation failed 0x%lx\n", hr);

@@ -2170,6 +2170,7 @@ ParseSddlSid(const char*& Cursor, std::vector<UCHAR>& Sid)
         { "SU", "S-1-5-6" },
         { "LS", "S-1-5-19" },
         { "NS", "S-1-5-20" },
+        { "HI", "S-1-16-12288" },
     };
     std::string Text;
     const char* Position;
@@ -2265,6 +2266,8 @@ ParseSddl(const std::string& Text, std::vector<UCHAR>& Descriptor)
         0x001f01ff, 0x00120089, 0x00120116, 0x001200a0,
         0x001, 0x002, 0x004, 0x008, 0x010, 0x020, 0x040, 0x080, 0x100,
     };
+    static const char* const LabelNames[] = { "NW", "NR", "NX" };
+    static const ULONG LabelValues[] = { 0x1, 0x2, 0x4 };
     static const char* const AceFlagNames[] = { "OI", "CI", "NP", "IO", "ID" };
     static const ULONG AceFlagValues[] = { 0x01, 0x02, 0x04, 0x08, 0x10 };
     const USHORT SelfRelative = 0x8000;
@@ -2272,12 +2275,16 @@ ParseSddl(const std::string& Text, std::vector<UCHAR>& Descriptor)
     const USHORT DaclAutoInheritRequired = 0x0100;
     const USHORT DaclAutoInherited = 0x0400;
     const USHORT DaclProtected = 0x1000;
+    const USHORT SaclPresent = 0x0010;
+    const USHORT SaclAutoInheritRequired = 0x0200;
+    const USHORT SaclAutoInherited = 0x0800;
+    const USHORT SaclProtected = 0x2000;
     const char* Cursor = Text.c_str();
     std::vector<UCHAR> Owner;
     std::vector<UCHAR> Group;
-    std::vector<UCHAR> Acl;
+    std::vector<UCHAR> Dacl;
+    std::vector<UCHAR> Sacl;
     USHORT Control = SelfRelative;
-    USHORT AceCount = 0;
     ULONG Offset;
 
     while (*Cursor)
@@ -2294,25 +2301,30 @@ ParseSddl(const std::string& Text, std::vector<UCHAR>& Descriptor)
             if (!ParseSddlSid(Cursor, Group))
                 return false;
         }
-        else if (Cursor[0] == 'D' && Cursor[1] == ':' && Acl.empty())
+        else if ((Cursor[0] == 'D' && Cursor[1] == ':' && Dacl.empty()) ||
+                 (Cursor[0] == 'S' && Cursor[1] == ':' && Sacl.empty()))
         {
+            const bool Label = Cursor[0] == 'S';
+            std::vector<UCHAR>& Acl = Label ? Sacl : Dacl;
+            USHORT AceCount = 0;
+
             Cursor += 2;
-            Control |= DaclPresent;
+            Control |= Label ? SaclPresent : DaclPresent;
             while (*Cursor && *Cursor != '(')
             {
                 if (Cursor[0] == 'P')
                 {
-                    Control |= DaclProtected;
+                    Control |= Label ? SaclProtected : DaclProtected;
                     Cursor++;
                 }
                 else if (Cursor[0] == 'A' && Cursor[1] == 'I')
                 {
-                    Control |= DaclAutoInherited;
+                    Control |= Label ? SaclAutoInherited : DaclAutoInherited;
                     Cursor += 2;
                 }
                 else if (Cursor[0] == 'A' && Cursor[1] == 'R')
                 {
-                    Control |= DaclAutoInheritRequired;
+                    Control |= Label ? SaclAutoInheritRequired : DaclAutoInheritRequired;
                     Cursor += 2;
                 }
                 else
@@ -2349,10 +2361,12 @@ ParseSddl(const std::string& Text, std::vector<UCHAR>& Descriptor)
 
                 if (Field != 5 || !Fields[3].empty() || !Fields[4].empty())
                     return false;
-                if (Fields[0] == "A")
+                if (!Label && Fields[0] == "A")
                     Type = 0;
-                else if (Fields[0] == "D")
+                else if (!Label && Fields[0] == "D")
                     Type = 1;
+                else if (Label && Fields[0] == "ML")
+                    Type = 0x11;
                 else
                     return false;
                 if (!ParseSddlFlags(Fields[1],
@@ -2372,9 +2386,9 @@ ParseSddl(const std::string& Text, std::vector<UCHAR>& Descriptor)
                         return false;
                 }
                 else if (!ParseSddlFlags(Fields[2],
-                                         RightNames,
-                                         RightValues,
-                                         RTL_NUMBER_OF(RightNames),
+                                         Label ? LabelNames : RightNames,
+                                         Label ? LabelValues : RightValues,
+                                         Label ? RTL_NUMBER_OF(LabelNames) : RTL_NUMBER_OF(RightNames),
                                          Mask))
                 {
                     return false;
@@ -2409,7 +2423,7 @@ ParseSddl(const std::string& Text, std::vector<UCHAR>& Descriptor)
             return false;
         }
     }
-    if (Owner.empty() || Group.empty() || Acl.empty())
+    if (Owner.empty() || Group.empty() || Dacl.empty())
         return false;
 
     Descriptor.assign(20, 0);
@@ -2417,10 +2431,17 @@ ParseSddl(const std::string& Text, std::vector<UCHAR>& Descriptor)
     Descriptor[2] = (UCHAR)Control;
     Descriptor[3] = (UCHAR)(Control >> 8);
     Offset = 20;
+    if (!Sacl.empty())
+    {
+        for (int Index = 0; Index < 4; Index++)
+            Descriptor[12 + Index] = (UCHAR)(Offset >> (8 * Index));
+        Descriptor.insert(Descriptor.end(), Sacl.begin(), Sacl.end());
+        Offset += (ULONG)Sacl.size();
+    }
     for (int Index = 0; Index < 4; Index++)
         Descriptor[16 + Index] = (UCHAR)(Offset >> (8 * Index));
-    Descriptor.insert(Descriptor.end(), Acl.begin(), Acl.end());
-    Offset += (ULONG)Acl.size();
+    Descriptor.insert(Descriptor.end(), Dacl.begin(), Dacl.end());
+    Offset += (ULONG)Dacl.size();
     for (int Index = 0; Index < 4; Index++)
         Descriptor[4 + Index] = (UCHAR)(Offset >> (8 * Index));
     Descriptor.insert(Descriptor.end(), Owner.begin(), Owner.end());

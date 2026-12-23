@@ -454,6 +454,7 @@ BEGIN
     IDS_CHECK_REPAIRED "Setup found problems on the disk of your Orosi (%s) and repaired them. A second check found nothing more. Files that were already damaged may be missing."
     IDS_CHECK_LEFTTITLE "The disk still has problems"
     IDS_CHECK_LEFT "Setup could not repair all problems on the disk of your Orosi (%s), so it did not upgrade it. Copy your important files to another disk before you go on using it."
+    IDS_UPGRADE_LEFTOVER "Orosi est mis à niveau, mais %lu élément(s) inconnu(s) à côté de ses fichiers n'ont pas pu être déplacés. Le premier :\n%s\n\nIl peut être dangereux. Ne lancez pas l'installation depuis ce dossier avant le redémarrage. Cliquez sur Redémarrer."
 END
 
 

@@ -68,6 +68,9 @@ WlanSvcAttemptFailed(PWLANSVC_INTERFACE Iface, DWORD Reason)
     WLAN_CONNECTION_PARAMETERS params;
     WCHAR profile[WLAN_MAX_NAME_LENGTH];
 
+    if (Iface->AttemptStartTick == 0)
+        return TRUE;
+
     Iface->Connected = FALSE;
     Iface->State = wlan_interface_state_disconnected;
     Iface->Rssi = -100;
@@ -124,6 +127,7 @@ WlanSvcAbortStuckAttempts(ULONGLONG Now)
     for (entry = WlanSvcInterfaceListHead.Flink; entry != &WlanSvcInterfaceListHead; entry = entry->Flink)
     {
         PWLANSVC_INTERFACE iface = CONTAINING_RECORD(entry, WLANSVC_INTERFACE, ListEntry);
+        WCHAR saved[WLAN_MAX_NAME_LENGTH];
 
         if ((iface->State != wlan_interface_state_associating && iface->State != wlan_interface_state_authenticating) ||
             iface->AttemptStartTick == 0 || Now - iface->AttemptStartTick < WLANSVC_ATTEMPT_TIMEOUT_MS)
@@ -133,11 +137,14 @@ WlanSvcAbortStuckAttempts(ULONGLONG Now)
         WlanSvcLogEvent(EVENTLOG_WARNING_TYPE, 8003,
                         L"A connection attempt did not finish within %lu s and was stopped.",
                         WLANSVC_ATTEMPT_TIMEOUT_MS / 1000);
+        wcsncpy(saved, iface->ConnectedProfile, WLAN_MAX_NAME_LENGTH - 1);
+        saved[WLAN_MAX_NAME_LENGTH - 1] = UNICODE_NULL;
         WlanSvcDisconnect(iface);
+        wcscpy(iface->ConnectedProfile, saved);
         if (!WlanSvcAttemptFailed(iface, WLAN_REASON_CODE_UNKNOWN))
         {
             WlanSvcIndicateConnection(iface, wlan_notification_acm_connection_attempt_fail,
-                                      wlan_connection_mode_profile, iface->ConnectedProfile,
+                                      wlan_connection_mode_profile, saved,
                                       WLAN_REASON_CODE_UNKNOWN);
             iface->ConnectedProfile[0] = UNICODE_NULL;
         }

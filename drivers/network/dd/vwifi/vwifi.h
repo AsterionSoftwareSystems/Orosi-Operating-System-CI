@@ -37,7 +37,7 @@
 #define VWIFI_BEACON_PERIOD         100
 
 /* Maximum number of simulated BSS entries. */
-#define VWIFI_MAX_BSS               6
+#define VWIFI_MAX_BSS               7
 
 #define VWIFI_MAX_JOBS              8
 
@@ -61,6 +61,7 @@ typedef struct _VWIFI_FAKE_BSS
     ULONG FailAssociations;         /* the next N association attempts fail  */
     ULONG AppearAfterMs;            /* hidden from scans until the adapter is this old */
     ULONG AssocDelayMs;             /* the association answers this late     */
+    ULONG FirstAssocDelayMs;        /* only the first association answers this late */
 } VWIFI_FAKE_BSS, *PVWIFI_FAKE_BSS;
 
 typedef enum _VWIFI_CONN_STATE

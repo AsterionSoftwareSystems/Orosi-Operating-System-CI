@@ -16,6 +16,7 @@
 
 static volatile LONG FailEvents;
 static volatile LONG ConnectEvents;
+static volatile LONG EmptyFailEvents;
 
 static VOID WINAPI
 CountCallback(PWLAN_NOTIFICATION_DATA Data, PVOID Context)
@@ -25,7 +26,13 @@ CountCallback(PWLAN_NOTIFICATION_DATA Data, PVOID Context)
     if (Data->NotificationSource != WLAN_NOTIFICATION_SOURCE_ACM)
         return;
     if (Data->NotificationCode == wlan_notification_acm_connection_attempt_fail)
+    {
+        PWLAN_CONNECTION_NOTIFICATION_DATA Info = Data->pData;
+
         InterlockedIncrement(&FailEvents);
+        if (Info == NULL || Data->dwDataSize < sizeof(*Info) || Info->strProfileName[0] == UNICODE_NULL)
+            InterlockedIncrement(&EmptyFailEvents);
+    }
     else if (Data->NotificationCode == wlan_notification_acm_connection_complete)
         InterlockedIncrement(&ConnectEvents);
 }
@@ -80,7 +87,7 @@ SetAutoProfile(HANDLE Client, const GUID *Interface, PCWSTR Name)
 
 /* One scenario on a fresh adapter: the profile is stored and nothing connects it by hand. */
 static VOID
-Scenario(PCWSTR Name, BOOL ManualDuringAttempt, DWORD LimitMs)
+Scenario(PCWSTR Name, BOOL ManualDuringAttempt, DWORD LimitMs, BOOL Hung)
 {
     SP_DEVINFO_DATA Device;
     HDEVINFO Devices = INVALID_HANDLE_VALUE;
@@ -107,6 +114,7 @@ Scenario(PCWSTR Name, BOOL ManualDuringAttempt, DWORD LimitMs)
         {
             FailEvents = 0;
             ConnectEvents = 0;
+            EmptyFailEvents = 0;
             WlanRegisterNotification(Client, WLAN_NOTIFICATION_SOURCE_ACM, FALSE, CountCallback, NULL, NULL, NULL);
             Start = GetTickCount64();
             if (SetAutoProfile(Client, &Interface, Name))
@@ -133,7 +141,8 @@ Scenario(PCWSTR Name, BOOL ManualDuringAttempt, DWORD LimitMs)
                       Name, Took, LimitMs, (LONG)FailEvents);
                 ok(Took >= 0, "%ls: not connected after %lu ms without a manual connect\n", Name, LimitMs);
                 Fails = FailEvents;
-                if (ManualDuringAttempt)
+                ok(EmptyFailEvents == 0, "%ls: %ld failure notifications named no profile\n", Name, (LONG)EmptyFailEvents);
+                if (ManualDuringAttempt && !Hung)
                     ok(Fails == 0, "%ls: the manual connect during an automatic attempt reported %ld failures\n", Name, Fails);
             }
             WlanRegisterNotification(Client, WLAN_NOTIFICATION_SOURCE_NONE, FALSE, NULL, NULL, NULL, NULL);
@@ -152,13 +161,15 @@ Scenario(PCWSTR Name, BOOL ManualDuringAttempt, DWORD LimitMs)
 START_TEST(WlanAutoConnect)
 {
     /* The access point answers at once: baseline, within the first passes of the service */
-    Scenario(L"ReactOS-Open", FALSE, 25000);
+    Scenario(L"ReactOS-Open", FALSE, 25000, FALSE);
     /* The first association is refused after 3 s: the second attempt must follow without help */
-    Scenario(L"ReactOS-Flaky", FALSE, 40000);
+    Scenario(L"ReactOS-Flaky", FALSE, 40000, FALSE);
     /* The access point is absent from scans for the first 20 s */
-    Scenario(L"ReactOS-Late", FALSE, 45000);
+    Scenario(L"ReactOS-Late", FALSE, 45000, FALSE);
     /* The access point answers 8 s late */
-    Scenario(L"ReactOS-Slow", FALSE, 35000);
+    Scenario(L"ReactOS-Slow", FALSE, 35000, FALSE);
     /* A click during the automatic attempt that is going to fail must neither fail nor be lost */
-    Scenario(L"ReactOS-Flaky", TRUE, 40000);
+    Scenario(L"ReactOS-Flaky", TRUE, 40000, FALSE);
+    /* The first association hangs past the 45 s the service waits: a click during it must not lose the profile */
+    Scenario(L"ReactOS-Hung", TRUE, 130000, TRUE);
 }

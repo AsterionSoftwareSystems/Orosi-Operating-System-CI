@@ -2242,6 +2242,12 @@ Done:
                 0,
                 RootOwner);
         }
+        /* The root has switched in the cache; the caller has to finish the split. */
+        if (!NT_SUCCESS(Status))
+        {
+            NoteIndexDamage(DiskVolume, "root commit", Vcn, Status);
+            Status = STATUS_SUCCESS;
+        }
     }
     delete[] RootValue;
     delete[] Image;

@@ -6,6 +6,7 @@
  */
 
 #include "private.h"
+#include <reactos/libs/sound/hda_route_search.h>
 
 #define NDEBUG
 #include <debug.h>
@@ -238,27 +239,50 @@ HdaIsAssociatedPin(
     return FALSE;
 }
 
-static
-BOOLEAN
+typedef struct
+{
+    CFunctionGroupNode *Node;
+    CMiniportTopology *Miniport;
+} HDA_CAPTURE_ROUTE_CONTEXT, *PHDA_CAPTURE_ROUTE_CONTEXT;
+
+static BOOLEAN NTAPI
+HdaDescribeCaptureRouteNode(
+    PVOID OpaqueContext,
+    ULONG NodeId,
+    PUCHAR NodeType,
+    PULONG ConnectionCount,
+    const USHORT **Connections)
+{
+    PHDA_CAPTURE_ROUTE_CONTEXT Route = (PHDA_CAPTURE_ROUTE_CONTEXT)OpaqueContext;
+    PNODE_CONTEXT Context = Route->Node->FindNodeId(NodeId);
+
+    if (!Context)
+        return FALSE;
+
+    *NodeType = Context->NodeType;
+    *ConnectionCount = Context->ConnectionCount;
+    *Connections = Context->Connections;
+    return TRUE;
+}
+
+static BOOLEAN NTAPI
+HdaCaptureRouteIsAssociatedPin(
+    PVOID OpaqueContext,
+    ULONG NodeId)
+{
+    PHDA_CAPTURE_ROUTE_CONTEXT Route = (PHDA_CAPTURE_ROUTE_CONTEXT)OpaqueContext;
+    return HdaIsAssociatedPin(Route->Miniport, NodeId);
+}
+
+static BOOLEAN
 HdaNodeReachesAssociatedPin(
     IN CFunctionGroupNode *Node,
     IN CMiniportTopology *Miniport,
-    IN ULONG NodeId,
-    IN ULONG Depth)
+    IN ULONG NodeId)
 {
-    PNODE_CONTEXT Context;
-
-    if (HdaIsAssociatedPin(Miniport, NodeId))
-        return TRUE;
-    if (Depth >= 16 || !(Context = Node->FindNodeId(NodeId)))
-        return FALSE;
-
-    for (ULONG Index = 0; Index < Context->ConnectionCount; Index++)
-    {
-        if (HdaNodeReachesAssociatedPin(Node, Miniport, Context->Connections[Index], Depth + 1))
-            return TRUE;
-    }
-    return FALSE;
+    HDA_CAPTURE_ROUTE_CONTEXT Route = {Node, Miniport};
+    return HdaRouteReachesPin(&Route, HdaDescribeCaptureRouteNode,
+                              HdaCaptureRouteIsAssociatedPin, NodeId, NULL);
 }
 
 static
@@ -291,6 +315,7 @@ HdaFindCaptureRouteAmp(
     IN CMiniportTopology *Miniport,
     IN ULONG NodeId,
     IN ULONG Depth,
+    IN OUT PULONG Visited,
     OUT PULONG AmpNode,
     OUT PULONG AmpInput,
     OUT PULONG AmpIndex,
@@ -299,14 +324,28 @@ HdaFindCaptureRouteAmp(
     PNODE_CONTEXT Context;
     NTSTATUS Status;
 
-    if (Depth >= 16 || !(Context = Node->FindNodeId(NodeId)))
+    if (NodeId >= 256 || !(Context = Node->FindNodeId(NodeId)))
         return STATUS_NOT_SUPPORTED;
+
+    if (HdaIsAssociatedPin(Miniport, NodeId))
+        return HdaTryCaptureAmp(Node, NodeId, 0, 0, AmpNode, AmpInput, AmpIndex, Caps);
+    if (Depth >= 8 || (Context->NodeType != 0x02 && Context->NodeType != 0x03))
+        return STATUS_NOT_SUPPORTED;
+
+    ULONG Mask = 1u << (NodeId & 31);
+    if (Visited[NodeId >> 5] & Mask)
+        return STATUS_NOT_SUPPORTED;
+    Visited[NodeId >> 5] |= Mask;
 
     for (ULONG Index = 0; Index < Context->ConnectionCount; Index++)
     {
         ULONG Connected = Context->Connections[Index];
+        PNODE_CONTEXT ConnectedContext = Node->FindNodeId(Connected);
 
-        if (!HdaNodeReachesAssociatedPin(Node, Miniport, Connected, 0))
+        if (!ConnectedContext ||
+            (!HdaIsAssociatedPin(Miniport, Connected) &&
+             ConnectedContext->NodeType != 0x02 && ConnectedContext->NodeType != 0x03) ||
+            !HdaNodeReachesAssociatedPin(Node, Miniport, Connected))
             continue;
         Status = HdaTryCaptureAmp(Node, NodeId, 1, Index, AmpNode, AmpInput, AmpIndex, Caps);
         if (NT_SUCCESS(Status))
@@ -314,14 +353,11 @@ HdaFindCaptureRouteAmp(
         Status = HdaTryCaptureAmp(Node, NodeId, 0, 0, AmpNode, AmpInput, AmpIndex, Caps);
         if (NT_SUCCESS(Status))
             return Status;
-        Status = HdaFindCaptureRouteAmp(Node, Miniport, Connected, Depth + 1,
+        Status = HdaFindCaptureRouteAmp(Node, Miniport, Connected, Depth + 1, Visited,
                                        AmpNode, AmpInput, AmpIndex, Caps);
         if (NT_SUCCESS(Status))
             return Status;
     }
-
-    if (HdaIsAssociatedPin(Miniport, NodeId))
-        return HdaTryCaptureAmp(Node, NodeId, 0, 0, AmpNode, AmpInput, AmpIndex, Caps);
     return STATUS_NOT_SUPPORTED;
 }
 
@@ -338,13 +374,14 @@ HdaGetCaptureAmp(
 {
     PNODE_CONTEXT Context;
     ULONG AmpNode;
+    ULONG Visited[8] = {0};
     NTSTATUS Status;
 
     Context = Node->FindNodeId(Miniport->GetConverterNode());
     if (!Context || Miniport->GetConverterConnection() >= Context->ConnectionCount)
         return STATUS_NOT_SUPPORTED;
     if (!HdaNodeReachesAssociatedPin(Node, Miniport,
-                                     Context->Connections[Miniport->GetConverterConnection()], 0))
+                                     Context->Connections[Miniport->GetConverterConnection()]))
         return STATUS_NOT_SUPPORTED;
 
     Status = HdaTryCaptureAmp(Node, Context->NodeId, 1, Miniport->GetConverterConnection(),
@@ -358,6 +395,7 @@ HdaGetCaptureAmp(
     {
         Status = HdaFindCaptureRouteAmp(Node, Miniport,
                                         Context->Connections[Miniport->GetConverterConnection()], 0,
+                                        Visited,
                                         &AmpNode, AmpInput, AmpIndex, Caps);
     }
     if (!NT_SUCCESS(Status))
@@ -479,6 +517,24 @@ HdaQuerySetting(
     return TRUE;
 }
 
+static
+PCWSTR
+HdaGetSettingName(
+    IN CMiniportTopology *Miniport,
+    IN PCWSTR CaptureName,
+    IN PCWSTR RenderName,
+    OUT PWSTR Buffer,
+    IN SIZE_T BufferCount)
+{
+    if (!Miniport->IsCapture())
+        return RenderName;
+    if (!Miniport->GetPinCount() ||
+        !NT_SUCCESS(RtlStringCchPrintfW(Buffer, BufferCount, L"%s%02X",
+                                       CaptureName, Miniport->GetPinId(0))))
+        return CaptureName;
+    return Buffer;
+}
+
 VOID
 HDAUDIO_RestoreMasterSettings(
     IN CMiniportTopology *Miniport)
@@ -489,12 +545,19 @@ HDAUDIO_RestoreMasterSettings(
     PULONG Nids = NULL;
     ULONG Count = 0, Index, Right, Level = 0, Mute = 0, AmpInput, AmpIndex;
     BOOLEAN HaveLevel, HaveMute;
+    WCHAR LevelName[32], MuteName[32];
 
     if (!Node || !NT_SUCCESS(HdaOpenSettingsKey(Miniport, &Key)))
         return;
 
-    HaveLevel = HdaQuerySetting(Key, Miniport->IsCapture() ? L"CaptureLevel" : L"MasterLevel", &Level);
-    HaveMute = HdaQuerySetting(Key, Miniport->IsCapture() ? L"CaptureMute" : L"MasterMute", &Mute);
+    HaveLevel = HdaQuerySetting(Key,
+                                HdaGetSettingName(Miniport, L"CaptureLevel", L"MasterLevel",
+                                                  LevelName, RTL_NUMBER_OF(LevelName)),
+                                &Level);
+    HaveMute = HdaQuerySetting(Key,
+                               HdaGetSettingName(Miniport, L"CaptureMute", L"MasterMute",
+                                                 MuteName, RTL_NUMBER_OF(MuteName)),
+                               &Mute);
     Key->Release();
 
     if (!NT_SUCCESS(HdaGetEndpointAmps(Node, Miniport, &Nids, &Count, &Caps, &AmpInput, &AmpIndex)))
@@ -637,8 +700,13 @@ PropertyHandler_Volume(IN PPCPROPERTY_REQUEST PropertyRequest)
             }
         }
         if (NT_SUCCESS(Status))
-            HdaSaveSetting(Miniport, Miniport->IsCapture() ? L"CaptureLevel" : L"MasterLevel",
+        {
+            WCHAR ValueName[32];
+            HdaSaveSetting(Miniport,
+                           HdaGetSettingName(Miniport, L"CaptureLevel", L"MasterLevel",
+                                             ValueName, RTL_NUMBER_OF(ValueName)),
                            (ULONG)(((LONG)Gain - (LONG)Caps.Offset) * Step));
+        }
     }
     else
     {
@@ -731,7 +799,13 @@ PropertyHandler_Mute(IN PPCPROPERTY_REQUEST PropertyRequest)
             }
         }
         if (NT_SUCCESS(Status))
-            HdaSaveSetting(Miniport, Miniport->IsCapture() ? L"CaptureMute" : L"MasterMute", Mute);
+        {
+            WCHAR ValueName[32];
+            HdaSaveSetting(Miniport,
+                           HdaGetSettingName(Miniport, L"CaptureMute", L"MasterMute",
+                                             ValueName, RTL_NUMBER_OF(ValueName)),
+                           Mute);
+        }
     }
     else
     {

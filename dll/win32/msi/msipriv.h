@@ -1140,6 +1140,7 @@ extern void msi_elevated_connect(MSIPACKAGE *package);
 extern void msi_elevated_disconnect(MSIPACKAGE *package);
 extern INT msi_elevated_message(MSIPACKAGE *package, INSTALLMESSAGE type, MSIRECORD *record);
 extern UINT msi_check_machine_rights(MSIPACKAGE *package, int error);
+extern BOOL msi_discard_empty_change(MSIPACKAGE *package);
 #endif
 extern UINT msi_set_sourcedir_props(MSIPACKAGE *package, BOOL replace);
 extern MSIASSEMBLY *msi_load_assembly(MSIPACKAGE *, MSICOMPONENT *);

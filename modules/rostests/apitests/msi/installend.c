@@ -73,10 +73,14 @@ static const PCWSTR Machine[] =
     L"INSERT INTO `Directory` (`Directory`, `Directory_Parent`, `DefaultDir`) VALUES ('TARGETDIR', '', 'SourceDir')",
     L"CREATE TABLE `Feature` (`Feature` CHAR(38) NOT NULL, `Feature_Parent` CHAR(38), `Title` CHAR(64), `Description` CHAR(255), `Display` SHORT, `Level` SHORT NOT NULL, `Directory_` CHAR(72), `Attributes` SHORT NOT NULL PRIMARY KEY `Feature`)",
     L"INSERT INTO `Feature` (`Feature`, `Feature_Parent`, `Title`, `Description`, `Display`, `Level`, `Directory_`, `Attributes`) VALUES ('f', '', '', '', 0, 1, '', 0)",
+    L"INSERT INTO `Feature` (`Feature`, `Feature_Parent`, `Title`, `Description`, `Display`, `Level`, `Directory_`, `Attributes`) VALUES ('g', '', '', '', 0, 1, '', 0)",
     L"CREATE TABLE `Component` (`Component` CHAR(72) NOT NULL, `ComponentId` CHAR(38), `Directory_` CHAR(72) NOT NULL, `Attributes` SHORT NOT NULL, `Condition` CHAR(255), `KeyPath` CHAR(72) PRIMARY KEY `Component`)",
     L"INSERT INTO `Component` (`Component`, `ComponentId`, `Directory_`, `Attributes`, `Condition`, `KeyPath`) VALUES ('c', '{5D1B7E90-26F4-4C38-9A6E-70B1C2D3E4F5}', 'TARGETDIR', 0, '', '')",
+    L"INSERT INTO `Component` (`Component`, `ComponentId`, `Directory_`, `Attributes`, `Condition`, `KeyPath`) VALUES ('d', '{B3A96C27-7F18-4E05-8D42-1C6E5F0A9B38}', 'TARGETDIR', 0, '', '')",
     L"CREATE TABLE `FeatureComponents` (`Feature_` CHAR(38) NOT NULL, `Component_` CHAR(72) NOT NULL PRIMARY KEY `Feature_`, `Component_`)",
     L"INSERT INTO `FeatureComponents` (`Feature_`, `Component_`) VALUES ('f', 'c')",
+    L"INSERT INTO `FeatureComponents` (`Feature_`, `Component_`) VALUES ('g', 'd')",
+    L"CREATE TABLE `Media` (`DiskId` SHORT NOT NULL, `LastSequence` LONG NOT NULL, `DiskPrompt` CHAR(64), `Cabinet` CHAR(255), `VolumeLabel` CHAR(32), `Source` CHAR(72) PRIMARY KEY `DiskId`)",
     L"INSERT INTO `InstallExecuteSequence` (`Action`, `Sequence`) VALUES ('CostInitialize', 100)",
     L"INSERT INTO `InstallExecuteSequence` (`Action`, `Sequence`) VALUES ('FileCost', 200)",
     L"INSERT INTO `InstallExecuteSequence` (`Action`, `Sequence`) VALUES ('CostFinalize', 300)",
@@ -300,7 +304,7 @@ static void test_standard_user(PCWSTR package, PCWSTR product)
     state = MsiQueryProductStateW(product);
     ok(state == INSTALLSTATE_UNKNOWN, "Install: got state %d\n", state);
 
-    r = MsiInstallProductW(package, L"");
+    r = MsiInstallProductW(package, L"ADDLOCAL=f");
     ok(r == ERROR_SUCCESS, "Administrator install: got %u\n", r);
 
     r = install_as(token, package, L"REMOVE=ALL");
@@ -308,8 +312,13 @@ static void test_standard_user(PCWSTR package, PCWSTR product)
     state = MsiQueryProductStateW(product);
     ok(state == INSTALLSTATE_DEFAULT, "Removal: got state %d\n", state);
 
-    r = install_as(token, package, L"ADDLOCAL=ALL");
-    ok(r == ERROR_INSTALL_FAILURE, "Change: got %u\n", r);
+    /* nothing to change needs no rights */
+    r = install_as(token, package, L"ADDLOCAL=f");
+    ok(r == ERROR_SUCCESS, "No change: got %u\n", r);
+    r = install_as(token, package, L"REMOVE=g");
+    ok(r == ERROR_SUCCESS, "Removal of an absent feature: got %u\n", r);
+    r = install_as(token, package, L"ACTION=INSTALL");
+    ok(r == ERROR_SUCCESS, "Second install: got %u\n", r);
 
     r = MsiInstallProductW(package, L"REMOVE=ALL");
     ok(r == ERROR_SUCCESS, "Administrator removal: got %u\n", r);

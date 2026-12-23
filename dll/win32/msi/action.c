@@ -1536,6 +1536,7 @@ static UINT execute_script( MSIPACKAGE *package, UINT script )
 
 #ifdef __REACTOS__
     if (script == SCRIPT_INSTALL && package->script_actions_count[script] &&
+        !msi_get_property_int(package->db, L"Installed", 0) &&
         (rc = msi_check_machine_rights(package, MSIERR_INSTALLNOTADMIN)))
         return rc;
 #endif
@@ -3260,7 +3261,8 @@ static UINT ACTION_RemoveRegistryValues( MSIPACKAGE *package )
 static UINT ACTION_InstallInitialize(MSIPACKAGE *package)
 {
 #ifdef __REACTOS__
-    if (msi_get_property_int( package->db, L"Installed", 0 ))
+    /* a request that changes nothing needs no rights */
+    if (msi_get_property_int( package->db, L"Installed", 0 ) && !msi_discard_empty_change(package))
         return msi_check_machine_rights(package, MSIERR_REMOVENOTADMIN);
 #endif
     return ERROR_SUCCESS;

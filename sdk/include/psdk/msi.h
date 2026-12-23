@@ -1516,6 +1516,10 @@ MsiApplyMultiplePatchesW(
 
 #define     MsiApplyMultiplePatches WINELIB_NAME_AW(MsiApplyMultiplePatches)
 
+UINT WINAPI MsiRemovePatchesA(LPCSTR, LPCSTR, INSTALLTYPE, LPCSTR);
+UINT WINAPI MsiRemovePatchesW(LPCWSTR, LPCWSTR, INSTALLTYPE, LPCWSTR);
+#define     MsiRemovePatches WINELIB_NAME_AW(MsiRemovePatches)
+
 UINT
 WINAPI
 MsiBeginTransactionA(

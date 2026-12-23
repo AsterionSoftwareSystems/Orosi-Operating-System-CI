@@ -56,7 +56,11 @@ static DWORD RunMsiexec(PCWSTR pszArgs, BOOL fExpectDialog)
     }
     ok(!!find.hwnd == !!fExpectDialog, "%ls: dialog %p\n", pszArgs, find.hwnd);
     for (i = 0; find.hwnd && i < 50 && WaitForSingleObject(pi.hProcess, 200) == WAIT_TIMEOUT; i++)
+    {
+        /* Windows 11 shows a progress window before the message */
+        EnumWindows(FindDialogProc, (LPARAM)&find);
         PostMessageW(find.hwnd, WM_COMMAND, IDOK, 0);
+    }
     if (WaitForSingleObject(pi.hProcess, 10000) != WAIT_OBJECT_0)
     {
         ok(0, "%ls: msiexec did not exit\n", pszArgs);

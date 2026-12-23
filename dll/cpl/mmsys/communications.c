@@ -13,14 +13,14 @@
 static DWORD
 ReadDuckingPreference(VOID)
 {
-    DWORD value = 0, type, size = sizeof(value);
+    DWORD value = 1, type, size = sizeof(value);
     HKEY key;
 
     if (RegOpenKeyExW(HKEY_CURRENT_USER, AUDIO_PREFERENCES_KEY, 0, KEY_QUERY_VALUE, &key) == ERROR_SUCCESS)
     {
         if (RegQueryValueExW(key, DUCKING_VALUE_NAME, NULL, &type, (BYTE *)&value, &size) != ERROR_SUCCESS ||
             type != REG_DWORD || value > 3)
-            value = 0;
+            value = 1;
         RegCloseKey(key);
     }
     return value;
@@ -49,14 +49,16 @@ CommunicationsDlgProc(HWND hwndDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
         case WM_INITDIALOG:
         {
             DWORD value = ReadDuckingPreference();
-            CheckRadioButton(hwndDlg, IDC_COMM_REDUCE80, IDC_COMM_NONE,
-                             IDC_COMM_REDUCE80 + value);
+            CheckRadioButton(hwndDlg, IDC_COMM_MUTE, IDC_COMM_NONE,
+                             IDC_COMM_MUTE + value);
+            for (UINT id = IDC_COMM_MUTE; id <= IDC_COMM_NONE; ++id)
+                EnableWindow(GetDlgItem(hwndDlg, id), FALSE);
             MmsysApplyDark(hwndDlg);
             return TRUE;
         }
 
         case WM_COMMAND:
-            if (LOWORD(wParam) >= IDC_COMM_REDUCE80 && LOWORD(wParam) <= IDC_COMM_NONE &&
+            if (LOWORD(wParam) >= IDC_COMM_MUTE && LOWORD(wParam) <= IDC_COMM_NONE &&
                 HIWORD(wParam) == BN_CLICKED)
             {
                 PropSheet_Changed(GetParent(hwndDlg), hwndDlg);
@@ -70,7 +72,7 @@ CommunicationsDlgProc(HWND hwndDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
                 DWORD value;
                 for (value = 0; value < 4; value++)
                 {
-                    if (IsDlgButtonChecked(hwndDlg, IDC_COMM_REDUCE80 + value) == BST_CHECKED)
+                    if (IsDlgButtonChecked(hwndDlg, IDC_COMM_MUTE + value) == BST_CHECKED)
                         break;
                 }
                 if (value == 4 || !WriteDuckingPreference(value))

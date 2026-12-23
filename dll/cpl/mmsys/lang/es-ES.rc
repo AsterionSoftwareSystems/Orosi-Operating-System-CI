@@ -281,8 +281,8 @@ STYLE DS_SHELLFONT | WS_CHILD | WS_DISABLED | WS_CAPTION
 CAPTION "Reproducción"
 FONT 9, "Segoe UI"
 BEGIN
-    LTEXT "Seleccione un dispositivo de reproducción para modificar su configuración:", -1, 8, 7, 270, 10
-    CONTROL "", IDC_ENDPOINT_LIST, "SysListView32", LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | WS_BORDER | WS_TABSTOP, 8, 21, 270, 163
+    LTEXT "Seleccione un dispositivo de reproducción para modificar su configuración:", -1, 8, 7, 270, 20
+    CONTROL "", IDC_ENDPOINT_LIST, "SysListView32", LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | WS_BORDER | WS_TABSTOP, 8, 28, 270, 156
     PUSHBUTTON "Configurar", IDC_ENDPOINT_CONFIGURE, 8, 195, 63, 17, WS_DISABLED
     PUSHBUTTON "Predeterminar", IDC_ENDPOINT_SET_DEFAULT, 132, 195, 75, 17
     PUSHBUTTON "Propiedades", IDC_ENDPOINT_PROPERTIES, 213, 195, 65, 17
@@ -308,8 +308,8 @@ STYLE DS_SHELLFONT | WS_CHILD | WS_DISABLED | WS_CAPTION
 CAPTION "Grabación"
 FONT 9, "Segoe UI"
 BEGIN
-    LTEXT "Seleccione un dispositivo de grabación para modificar su configuración:", -1, 8, 7, 270, 10
-    CONTROL "", IDC_ENDPOINT_LIST, "SysListView32", LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | WS_BORDER | WS_TABSTOP, 8, 21, 270, 163
+    LTEXT "Seleccione un dispositivo de grabación para modificar su configuración:", -1, 8, 7, 270, 20
+    CONTROL "", IDC_ENDPOINT_LIST, "SysListView32", LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | WS_BORDER | WS_TABSTOP, 8, 28, 270, 156
     PUSHBUTTON "Configurar", IDC_ENDPOINT_CONFIGURE, 8, 195, 63, 17, WS_DISABLED
     PUSHBUTTON "Predeterminar", IDC_ENDPOINT_SET_DEFAULT, 132, 195, 75, 17
     PUSHBUTTON "Propiedades", IDC_ENDPOINT_PROPERTIES, 213, 195, 65, 17
@@ -338,8 +338,9 @@ FONT 9, "Segoe UI"
 BEGIN
     ICON IDI_CPLICON, IDC_DEVICE_ICON, 12, 19, 32, 32
     LTEXT "Volumen", -1, 54, 10, 60, 10
-    CONTROL "", IDC_LEVEL_SLIDER, "msctls_trackbar32", TBS_AUTOTICKS | TBS_HORZ | WS_TABSTOP, 52, 25, 154, 25
-    AUTOCHECKBOX "Silenciar", IDC_LEVEL_MUTE, 207, 28, 52, 14
+    CONTROL "", IDC_LEVEL_SLIDER, "msctls_trackbar32", TBS_NOTICKS | TBS_HORZ | WS_TABSTOP, 52, 25, 134, 25
+    LTEXT "0", IDC_LEVEL_VALUE, 190, 29, 24, 10
+    AUTOCHECKBOX "Silenciar", IDC_LEVEL_MUTE, 211, 28, 48, 14
     PUSHBUTTON "Balance...", IDC_LEVEL_BALANCE, 184, 62, 75, 17
 END
 
@@ -349,9 +350,9 @@ CAPTION "Balance"
 FONT 9, "Segoe UI"
 BEGIN
     LTEXT "Izquierda", -1, 8, 12, 32, 10
-    CONTROL "", IDC_BALANCE_LEFT, "msctls_trackbar32", TBS_AUTOTICKS | TBS_HORZ | WS_TABSTOP, 42, 7, 166, 22
+    CONTROL "", IDC_BALANCE_LEFT, "msctls_trackbar32", TBS_NOTICKS | TBS_HORZ | WS_TABSTOP, 42, 7, 166, 22
     LTEXT "Derecha", -1, 8, 41, 32, 10
-    CONTROL "", IDC_BALANCE_RIGHT, "msctls_trackbar32", TBS_AUTOTICKS | TBS_HORZ | WS_TABSTOP, 42, 36, 166, 22
+    CONTROL "", IDC_BALANCE_RIGHT, "msctls_trackbar32", TBS_NOTICKS | TBS_HORZ | WS_TABSTOP, 42, 36, 166, 22
     DEFPUSHBUTTON "Aceptar", IDOK, 84, 68, 58, 17
     PUSHBUTTON "Cancelar", IDCANCEL, 150, 68, 58, 17
 END
@@ -362,8 +363,8 @@ CAPTION "Comunicaciones"
 FONT 9, "Segoe UI"
 BEGIN
     LTEXT "Cuando Windows detecte actividad de comunicaciones:", -1, 10, 12, 266, 12
-    AUTORADIOBUTTON "Reducir el volumen de los demás sonidos un 80%", IDC_COMM_REDUCE80, 20, 42, 246, 14, WS_GROUP | WS_TABSTOP
-    AUTORADIOBUTTON "Reducir el volumen de los demás sonidos un 50%", IDC_COMM_REDUCE50, 20, 72, 246, 14
-    AUTORADIOBUTTON "Silenciar los demás sonidos", IDC_COMM_MUTE, 20, 102, 246, 14
+    AUTORADIOBUTTON "Silenciar los demás sonidos", IDC_COMM_MUTE, 20, 42, 246, 14, WS_GROUP | WS_TABSTOP
+    AUTORADIOBUTTON "Reducir el volumen de los demás sonidos un 80%", IDC_COMM_REDUCE80, 20, 72, 246, 14
+    AUTORADIOBUTTON "Reducir el volumen de los demás sonidos un 50%", IDC_COMM_REDUCE50, 20, 102, 246, 14
     AUTORADIOBUTTON "No hacer nada", IDC_COMM_NONE, 20, 132, 246, 14
 END

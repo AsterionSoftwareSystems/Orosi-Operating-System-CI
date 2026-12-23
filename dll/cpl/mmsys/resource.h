@@ -87,10 +87,11 @@
 #define IDC_LEVEL_BALANCE         5112
 #define IDC_BALANCE_LEFT          5113
 #define IDC_BALANCE_RIGHT         5114
-#define IDC_COMM_REDUCE80         5115
-#define IDC_COMM_REDUCE50         5116
-#define IDC_COMM_MUTE             5117
+#define IDC_COMM_MUTE             5115
+#define IDC_COMM_REDUCE80         5116
+#define IDC_COMM_REDUCE50         5117
 #define IDC_COMM_NONE             5118
+#define IDC_LEVEL_VALUE           5119
 
 #define IDI_SPEAKIMG  4624
 #define IDC_SPEAKIMG  4625

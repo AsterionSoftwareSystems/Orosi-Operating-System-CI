@@ -823,8 +823,13 @@ InstallMbrBootCode(
     LARGE_INTEGER FileOffset;
     BOOTCODE OrigBootSector = {0};
     BOOTCODE NewBootSector  = {0};
+    ULONG WriteLength;
 
 C_ASSERT(sizeof(PARTITION_SECTOR) == SECTORSIZE);
+
+    WriteLength = GetBootCodeSectorSize(DiskHandle);
+    if (WriteLength < sizeof(PARTITION_SECTOR))
+        WriteLength = sizeof(PARTITION_SECTOR);
 
     /* Allocate and read the current original MBR bootsector */
     Status = ReadBootCodeByHandle(&OrigBootSector,
@@ -854,8 +859,12 @@ C_ASSERT(sizeof(PARTITION_SECTOR) == SECTORSIZE);
                   FIELD_OFFSET(PARTITION_SECTOR, Signature)
                   /* Length of partition table */);
 
-    /* Free the original bootsector */
-    FreeBootCode(&OrigBootSector);
+    RtlCopyMemory(OrigBootSector.BootCode,
+                  NewBootSector.BootCode,
+                  sizeof(PARTITION_SECTOR));
+
+    /* Free the new bootsector */
+    FreeBootCode(&NewBootSector);
 
     /* Write the new bootsector to DstPath */
     FileOffset.QuadPart = 0ULL;
@@ -864,13 +873,13 @@ C_ASSERT(sizeof(PARTITION_SECTOR) == SECTORSIZE);
                          NULL,
                          NULL,
                          &IoStatusBlock,
-                         NewBootSector.BootCode,
-                         NewBootSector.Length,
+                         OrigBootSector.BootCode,
+                         WriteLength,
                          &FileOffset,
                          NULL);
 
-    /* Free the new bootsector */
-    FreeBootCode(&NewBootSector);
+    /* Free the original bootsector */
+    FreeBootCode(&OrigBootSector);
 
     return Status;
 }

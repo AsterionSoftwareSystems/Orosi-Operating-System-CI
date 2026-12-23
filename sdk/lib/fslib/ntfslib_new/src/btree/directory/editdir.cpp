@@ -3124,10 +3124,7 @@ Directory::PushDownResidentRoot(
             ATTRDEF_COLLATION_FILENAME ||
         IndexRoot->BytesPerIndexRec !=
             IndexRecordSize ||
-        IndexRoot->ClusPerIndexRec !=
-            (UCHAR)
-                DiskVolume->
-                    ClustersPerIndexRecord)
+        !IsValidBlocksPerIndexRecord(DiskVolume, IndexRoot->ClusPerIndexRec))
     {
         return STATUS_FILE_CORRUPT_ERROR;
     }
@@ -3276,10 +3273,7 @@ Directory::AddIndexEntryInner(
             Key->CollationRule ||
         IndexRoot->BytesPerIndexRec !=
             IndexRecordSize ||
-        IndexRoot->ClusPerIndexRec !=
-            (UCHAR)
-                DiskVolume->
-                    ClustersPerIndexRecord)
+        !IsValidBlocksPerIndexRecord(DiskVolume, IndexRoot->ClusPerIndexRec))
     {
         Status = STATUS_FILE_CORRUPT_ERROR;
         goto Done;

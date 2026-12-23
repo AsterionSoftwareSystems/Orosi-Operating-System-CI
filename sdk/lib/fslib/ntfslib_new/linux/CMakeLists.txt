@@ -440,6 +440,11 @@ if(BUILD_TESTING AND NTFSLIB_BUILD_FUSE)
             "${CMAKE_CURRENT_LIST_DIR}/tests/replace_4k_smoke.sh"
             "$<TARGET_FILE:ntfslib_fuse>")
     add_test(
+        NAME ntfslib_linux_index_block_count
+        COMMAND /bin/sh
+            "${CMAKE_CURRENT_LIST_DIR}/tests/index_block_count_smoke.sh"
+            "$<TARGET_FILE:ntfslib_fuse>")
+    add_test(
         NAME ntfslib_linux_format_4k_entry_header
         COMMAND /bin/sh
             "${CMAKE_CURRENT_LIST_DIR}/tests/format_entry_header_smoke.sh"

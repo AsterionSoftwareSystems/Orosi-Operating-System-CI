@@ -879,8 +879,7 @@ FindSecurityDescriptorLocation(
         IndexRecordSize != BytesPerIndexRecord(DiskVolume) ||
         IndexRecordSize < sizeof(IndexBuffer) ||
         IndexRecordSize % DiskVolume->BytesPerSector != 0 ||
-        IndexRoot->ClusPerIndexRec !=
-            (UCHAR)DiskVolume->ClustersPerIndexRecord)
+        !IsValidBlocksPerIndexRecord(DiskVolume, IndexRoot->ClusPerIndexRec))
     {
         return STATUS_FILE_CORRUPT_ERROR;
     }
@@ -1546,8 +1545,7 @@ LoadSecureIndex(
         Index->RecordSize != BytesPerIndexRecord(DiskVolume) ||
         Index->RecordSize < sizeof(IndexBuffer) ||
         Index->RecordSize % DiskVolume->BytesPerSector != 0 ||
-        Root->ClusPerIndexRec !=
-            (UCHAR)DiskVolume->ClustersPerIndexRecord)
+        !IsValidBlocksPerIndexRecord(DiskVolume, Root->ClusPerIndexRec))
     {
         return STATUS_FILE_CORRUPT_ERROR;
     }

@@ -186,7 +186,6 @@ VOID NTAPI PointerDestroyTouchSource(struct _POINTER_TOUCH_SOURCE *Source);
 VOID NTAPI PointerProcessTouchFrame(struct _POINTER_TOUCH_SOURCE *Source, const TOUCH_CONTACT *Contacts, ULONG Count);
 VOID FASTCALL co_PointerRouteMessage(PTHREADINFO pti, MSG *Msg, LONG_PTR ExtraInfo);
 VOID FASTCALL PointerDefWindowProc(PWND Wnd, UINT Msg, WPARAM wParam);
-VOID FASTCALL PointerDefWindowProcTouch(PWND Wnd, LPARAM lParam);
 BOOL FASTCALL PointerGetTouchInputInfo(ULONG_PTR Handle, PVOID Request);
 BOOL FASTCALL PointerGetTouchInfoList(UINT32 PointerId, ULONG PointerType, SIZE_T EntrySize, PULONG EntriesCount,
                                       PULONG PointerCount, PVOID PointerInfo);

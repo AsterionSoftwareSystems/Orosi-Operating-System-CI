@@ -1077,7 +1077,6 @@ User32DefWindowProc(HWND hWnd,
         case WM_NCPOINTERDOWN:
         case WM_NCPOINTERUPDATE:
         case WM_NCPOINTERUP:
-        case WM_TOUCH:
 GoSS:
         {
             LRESULT lResult;

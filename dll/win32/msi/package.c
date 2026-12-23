@@ -1944,7 +1944,12 @@ static INT internal_ui_handler(MSIPACKAGE *package, INSTALLMESSAGE eMessageType,
     case INSTALLMESSAGE_ACTIONSTART:
     {
         LPWSTR deformatted;
-        MSIRECORD *uirow = MSI_CreateRecord(1);
+        MSIRECORD *uirow;
+#ifdef __REACTOS__
+        /* "Dialog created" is for the log, not for the status text */
+        if (package->creating_dialog) return 1;
+#endif
+        uirow = MSI_CreateRecord(1);
         if (!uirow) return -1;
         deformat_string(package, MSI_RecordGetString(record, 2), &deformatted);
         MSI_RecordSetStringW(uirow, 1, deformatted);

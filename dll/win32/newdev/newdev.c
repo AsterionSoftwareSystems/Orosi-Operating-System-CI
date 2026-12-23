@@ -2233,11 +2233,17 @@ DevInstallInternal(
     DWORD config_flags;
     BOOL CachedNullDriver = FALSE;
     BOOL retval = FALSE;
+    NEWDEV_LOG Log;
+    PWSTR LogIds;
 
     TRACE("(%p, %p, %s, %d)\n", hWndParent, hInstance, debugstr_w(InstanceId), Show);
 
+    DevLogBegin(&Log, Show == SW_HIDE ? L"Device Install (Hardware initiated)" : L"Device Install (New Device wizard)", InstanceId);
+
     if (!IsUserAdmin())
     {
+        DevLogPrint(&Log, TRUE, L"The installer does not run as an administrator.");
+        DevLogEnd(&Log, FALSE, ERROR_ACCESS_DENIED);
         /* XP kills the process... */
         ExitProcess(ERROR_ACCESS_DENIED);
     }
@@ -2328,6 +2334,7 @@ DevInstallInternal(
             if (!RetryFailedInstall)
             {
                 TRACE("Device installation previously failed\n");
+                DevLogPrint(&Log, FALSE, L"Installation failed before; not tried again.");
                 retval = TRUE;
                 goto cleanup;
             }
@@ -2344,6 +2351,19 @@ DevInstallInternal(
     }
 
     TRACE("Installing %s (%s)\n", debugstr_w((PCWSTR)DevInstData->buffer), debugstr_w(InstanceId));
+
+    if (DevInstData->buffer)
+        DevLogPrint(&Log, FALSE, L"Device description: %s", (PCWSTR)DevInstData->buffer);
+    if (GetDeviceMultiSzProperty(DevInstData, SPDRP_HARDWAREID, &LogIds))
+    {
+        DevLogMultiSz(&Log, L"Hardware IDs:", LogIds);
+        HeapFree(GetProcessHeap(), 0, LogIds);
+    }
+    if (GetDeviceMultiSzProperty(DevInstData, SPDRP_COMPATIBLEIDS, &LogIds))
+    {
+        DevLogMultiSz(&Log, L"Compatible IDs:", LogIds);
+        HeapFree(GetProcessHeap(), 0, LogIds);
+    }
 
     if (Show == SW_HIDE && !DevInstData->bUpdate)
     {
@@ -2367,6 +2387,7 @@ DevInstallInternal(
                 SearchResult = SearchDriverResult(DevInstData, NULL, CachedInfFile);
                 if (SearchResult == DriverSearchFound)
                 {
+                    DevLogPrint(&Log, FALSE, L"Driver chosen for an identical device: %s%s", CachedInfFile, CachedNullDriver ? L" (no function driver)" : L"");
                     retval = CachedNullDriver ? InstallNullDriver(DevInstData) : InstallCurrentDriver(DevInstData);
                     TRACE("Cached driver install returned %d\n", retval);
                     goto cleanup;
@@ -2398,8 +2419,13 @@ handle_search_result:
         if (DriverCacheEntry && GetCurrentDriverInfFileName(DevInstData, InstalledInfFile, sizeof(InstalledInfFile) / sizeof(InstalledInfFile[0])))
             NewDevDriverCacheRememberFound(DriverCacheEntry, InstalledInfFile, IsCurrentDriverNullInstall(DevInstData));
 
+        if (GetCurrentDriverInfFileName(DevInstData, InstalledInfFile, sizeof(InstalledInfFile) / sizeof(InstalledInfFile[0])))
+            DevLogPrint(&Log, FALSE, L"Selected driver: %s", InstalledInfFile);
+
         /* Driver found; install it. */
         retval = InstallCurrentDriver(DevInstData);
+        if (!retval)
+            DevLogPrint(&Log, TRUE, L"Installing the selected driver failed.");
         TRACE("InstallCurrentDriver() returned %d\n", retval);
 
         if (retval && Show != SW_HIDE)
@@ -2427,6 +2453,7 @@ handle_search_result:
         {
             LastError = GetLastError();
             TRACE("Driver discovery failed for %s with error %lu\n", debugstr_w(InstanceId), LastError);
+            DevLogPrint(&Log, TRUE, L"Driver search failed.");
             SetLastError(LastError);
             goto cleanup;
         }
@@ -2436,6 +2463,7 @@ handle_search_result:
 
         /* We can't show the wizard. Fail the install */
         TRACE("No wizard\n");
+        DevLogPrint(&Log, TRUE, L"No matching driver found.");
         if (!DevInstData->bUpdate)
         {
             if (!NewDevSetFailedInstall(DevInstData->hDevInfo, &DevInstData->devInfoData, TRUE))
@@ -2453,6 +2481,7 @@ handle_search_result:
 
 cleanup:
     LastError = GetLastError();
+    DevLogEnd(&Log, retval, LastError);
 
     if (DevInstData)
     {

@@ -1464,7 +1464,7 @@ jobs:
             ForEach-Object { Copy-Item -Verbose $_.FullName apitests-out/amd64/ }
         # Helpers the apitests start from beside them.
         Get-ChildItem -Recurse "$out/modules/rostests/apitests" -File |
-            Where-Object { $_.Name -like '*_helper.exe' -or $_.Name -eq 'sandbox_unsigned.dll' } |
+            Where-Object { $_.Name -like '*_helper.exe' -or $_.Name -in 'mmdevapi_child.exe', 'sandbox_unsigned.dll' } |
             ForEach-Object { Copy-Item -Verbose $_.FullName apitests-out/amd64/ }
         if (Test-Path "$out/modules/rostests/apitests/appinfo") {
             Get-ChildItem -Recurse "$out/modules/rostests/apitests/appinfo" -Filter 'appinfo_*.exe' -File |
@@ -1472,7 +1472,8 @@ jobs:
                 ForEach-Object { Copy-Item -Verbose $_.FullName apitests-out/amd64/ }
         }
         if (Test-Path "$out/_wow64_i386/modules/rostests/apitests") {
-            Get-ChildItem -Recurse "$out/_wow64_i386/modules/rostests/apitests" -Filter '*_apitest.exe' -File |
+            Get-ChildItem -Recurse "$out/_wow64_i386/modules/rostests/apitests" -File |
+                Where-Object { $_.Name -like '*_apitest.exe' -or $_.Name -eq 'mmdevapi_child.exe' } |
                 ForEach-Object { Copy-Item -Verbose $_.FullName apitests-out/wow64/ }
         }
         Get-ChildItem -Recurse "$out/modules/rostests/tests" -File |

@@ -141,6 +141,23 @@ STRINGTABLE
     IDS_FONT_SIZE_INPUT "Font size has to be a number."
 }
 
+STRINGTABLE
+{
+    IDS_ORGANIZE       "Organize"
+    IDS_NEW_FOLDER     "New folder"
+    IDS_HIDE_FOLDERS   "Hide Folders"
+    IDS_BROWSE_FOLDERS "Browse Folders"
+    IDS_SEARCH         "Search"
+    IDS_SEARCH_IN      "Search %s"
+    IDS_MENU_NEW_FOLDER "&New folder"
+    IDS_PROPERTIES     "P&roperties"
+    IDS_LARGE_ICONS    "Large icons"
+    IDS_SMALL_ICONS    "Small icons"
+    IDS_LIST           "List"
+    IDS_DETAILS        "Details"
+    IDS_TILES          "Tiles"
+}
+
 /*
  * WARNING: DO NOT CHANGE THE SIZE OF THE STANDARD DIALOG TEMPLATES.
  */

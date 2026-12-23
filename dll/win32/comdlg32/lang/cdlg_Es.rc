@@ -147,6 +147,23 @@ STRINGTABLE
     IDS_FONT_SIZE_INPUT "El tamaño de la fuente debe ser un número."
 }
 
+STRINGTABLE
+{
+    IDS_ORGANIZE       "Organizar"
+    IDS_NEW_FOLDER     "Nueva carpeta"
+    IDS_HIDE_FOLDERS   "Ocultar carpetas"
+    IDS_BROWSE_FOLDERS "Examinar carpetas"
+    IDS_SEARCH         "Buscar"
+    IDS_SEARCH_IN      "Buscar en %s"
+    IDS_MENU_NEW_FOLDER "&Nueva carpeta"
+    IDS_PROPERTIES     "P&ropiedades"
+    IDS_LARGE_ICONS    "Iconos grandes"
+    IDS_SMALL_ICONS    "Iconos pequeños"
+    IDS_LIST           "Lista"
+    IDS_DETAILS        "Detalles"
+    IDS_TILES          "Mosaicos"
+}
+
 /*
  * WARNING: DO NOT CHANGE THE SIZE OF THE STANDARD DIALOG TEMPLATES.
  */

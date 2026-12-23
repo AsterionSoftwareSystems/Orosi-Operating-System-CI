@@ -963,8 +963,11 @@ static
 NTSTATUS TiCreateSecurityDescriptor(
     _In_ ACCESS_MASK WorldAccess,
     _In_ ACCESS_MASK RestrictedAccess,
+    _In_ ACCESS_MASK PackageAccess,
     _Out_ PSECURITY_DESCRIPTOR *SecurityDescriptor)
 {
+    static SID_IDENTIFIER_AUTHORITY PackageAuthority = {SECURITY_APP_PACKAGE_AUTHORITY};
+    ULONG RestrictedPackages[FIELD_OFFSET(SID, SubAuthority[2]) / sizeof(ULONG)];
     NTSTATUS Status;
     SECURITY_DESCRIPTOR AbsSD;
     ULONG DaclSize, RelSDSize = 0;
@@ -985,7 +988,8 @@ NTSTATUS TiCreateSecurityDescriptor(
                sizeof(ACCESS_ALLOWED_ACE) + RtlLengthSid(SeExports->SeWorldSid) +
                sizeof(ACCESS_ALLOWED_ACE) + RtlLengthSid(SeExports->SeLocalSystemSid) +
                sizeof(ACCESS_ALLOWED_ACE) + RtlLengthSid(SeExports->SeAliasAdminsSid) +
-               sizeof(ACCESS_ALLOWED_ACE) + RtlLengthSid(SeExports->SeRestrictedSid);
+               sizeof(ACCESS_ALLOWED_ACE) + RtlLengthSid(SeExports->SeRestrictedSid) +
+               2 * (sizeof(ACCESS_ALLOWED_ACE) + sizeof(RestrictedPackages));
     Dacl = ExAllocatePoolWithTag(PagedPool,
                                  DaclSize,
                                  DEVICE_OBJ_SECURITY_TAG);
@@ -1044,6 +1048,21 @@ NTSTATUS TiCreateSecurityDescriptor(
     {
         TI_DbgPrint(MIN_TRACE, ("Failed to add access allowed ACE for Restricted SID (0x%X)\n", Status));
         goto Quit;
+    }
+
+    if (PackageAccess)
+    {
+        RtlInitializeSid((PSID)RestrictedPackages, &PackageAuthority, 2);
+        *RtlSubAuthoritySid((PSID)RestrictedPackages, 0) = SECURITY_APP_PACKAGE_BASE_RID;
+        *RtlSubAuthoritySid((PSID)RestrictedPackages, 1) = SECURITY_BUILTIN_PACKAGE_ANY_RESTRICTED_PACKAGE;
+        Status = RtlAddAccessAllowedAce(Dacl, ACL_REVISION, PackageAccess, SeExports->SeAllAppPackagesSid);
+        if (NT_SUCCESS(Status))
+            Status = RtlAddAccessAllowedAce(Dacl, ACL_REVISION, PackageAccess, (PSID)RestrictedPackages);
+        if (!NT_SUCCESS(Status))
+        {
+            TI_DbgPrint(MIN_TRACE, ("Failed to add access allowed ACEs for AppContainers (0x%X)\n", Status));
+            goto Quit;
+        }
     }
 
     /* Assign security data to SD */
@@ -1129,14 +1148,15 @@ static
 NTSTATUS TiSetupTcpDeviceSD(
     _In_ PDEVICE_OBJECT DeviceObject,
     _In_ ACCESS_MASK WorldAccess,
-    _In_ ACCESS_MASK RestrictedAccess)
+    _In_ ACCESS_MASK RestrictedAccess,
+    _In_ ACCESS_MASK PackageAccess)
 {
     NTSTATUS Status;
     PSECURITY_DESCRIPTOR Sd = NULL;
     SECURITY_INFORMATION Info = OWNER_SECURITY_INFORMATION | GROUP_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION;
 
     /* Obtain a security descriptor */
-    Status = TiCreateSecurityDescriptor(WorldAccess, RestrictedAccess, &Sd);
+    Status = TiCreateSecurityDescriptor(WorldAccess, RestrictedAccess, PackageAccess, &Sd);
     if (!NT_SUCCESS(Status))
     {
         TI_DbgPrint(MIN_TRACE, ("Failed to create a security descriptor for the device object\n"));
@@ -1165,6 +1185,7 @@ NTSTATUS TiSecurityStartup(
     /* Set security data for the TCP and IP device objects */
     Status = TiSetupTcpDeviceSD(TCPDeviceObject,
                                 FILE_GENERIC_EXECUTE,
+                                FILE_GENERIC_EXECUTE,
                                 FILE_GENERIC_EXECUTE);
     if (!NT_SUCCESS(Status))
     {
@@ -1176,6 +1197,7 @@ NTSTATUS TiSecurityStartup(
      * administrators and the system, as on Windows */
     Status = TiSetupTcpDeviceSD(IPDeviceObject,
                                 FILE_GENERIC_READ | FILE_GENERIC_EXECUTE,
+                                FILE_GENERIC_READ | FILE_GENERIC_EXECUTE,
                                 FILE_GENERIC_READ | FILE_GENERIC_EXECUTE);
     if (!NT_SUCCESS(Status))
     {
@@ -1184,6 +1206,7 @@ NTSTATUS TiSecurityStartup(
     }
 
     Status = TiSetupTcpDeviceSD(IP6DeviceObject,
+                                FILE_GENERIC_READ | FILE_GENERIC_EXECUTE,
                                 FILE_GENERIC_READ | FILE_GENERIC_EXECUTE,
                                 FILE_GENERIC_READ | FILE_GENERIC_EXECUTE);
     if (!NT_SUCCESS(Status))
@@ -1197,6 +1220,7 @@ NTSTATUS TiSecurityStartup(
      * them by AFD from kernel mode, which the descriptor does not touch */
     Status = TiSetupTcpDeviceSD(UDPDeviceObject,
                                 FILE_GENERIC_READ | FILE_GENERIC_EXECUTE,
+                                FILE_GENERIC_READ | FILE_GENERIC_EXECUTE,
                                 FILE_GENERIC_READ | FILE_GENERIC_EXECUTE);
     if (!NT_SUCCESS(Status))
     {
@@ -1206,7 +1230,8 @@ NTSTATUS TiSecurityStartup(
 
     Status = TiSetupTcpDeviceSD(RawIPDeviceObject,
                                 FILE_GENERIC_READ | FILE_GENERIC_EXECUTE,
-                                FILE_GENERIC_READ | FILE_GENERIC_EXECUTE);
+                                FILE_GENERIC_READ | FILE_GENERIC_EXECUTE,
+                                0);
     if (!NT_SUCCESS(Status))
     {
         TI_DbgPrint(MIN_TRACE, ("Failed to set security data for raw IP device object\n"));

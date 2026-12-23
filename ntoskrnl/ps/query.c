@@ -3165,7 +3165,8 @@ NtSetInformationProcess(
             {
                 LONG OldPolicy;
 
-                if (Flags & ~0x9)
+                /* Thread opt-out (2) and remote downgrade (4) only exist together with the prohibition (1) */
+                if ((Flags & ~0xf) || ((Flags & 0x6) && !(Flags & 0x1)))
                 {
                     Status = STATUS_INVALID_PARAMETER;
                     break;

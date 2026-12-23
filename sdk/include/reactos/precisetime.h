@@ -21,6 +21,14 @@ RtlpMultiplyTimeValues(ULONGLONG Left, ULONGLONG Right, PULONGLONG High)
     return (Carry << 32) | (ULONG)LowProduct;
 }
 
+/* The counter can be slightly behind the baseline that another processor has just published */
+FORCEINLINE
+ULONGLONG
+RtlpCounterSince(ULONGLONG Counter, ULONGLONG Baseline)
+{
+    return Counter > Baseline ? Counter - Baseline : 0;
+}
+
 FORCEINLINE
 ULONGLONG
 RtlpScaleTimeDelta(ULONGLONG Delta,

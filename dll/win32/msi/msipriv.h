@@ -647,6 +647,10 @@ typedef struct tagMSIFILE
     BOOL IsCompressed;
     MSIFILEHASHINFO hash;
     UINT disk_id;
+#ifdef __REACTOS__
+    BOOL written;
+    WCHAR *backup;
+#endif
 } MSIFILE;
 
 typedef struct tagMSIFILEPATCH

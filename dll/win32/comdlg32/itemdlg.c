@@ -1986,7 +1986,7 @@ static void update_layout(FileDialogImpl *This)
 
     /* The "Hide Folders" toggle at the left of the button row */
     hidefolders_rc.left = dialog_rc.left + w11_px(This, 8);
-    hidefolders_rc.right = hidefolders_rc.left + w11_px(This, 100);
+    hidefolders_rc.right = hidefolders_rc.left + (This->w11_hidefolders ? w11_hidefolders_width(This) : 0);
     hidefolders_rc.top = cancel_rc.top;
     hidefolders_rc.bottom = cancel_rc.bottom;
 

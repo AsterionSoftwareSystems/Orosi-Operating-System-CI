@@ -2264,11 +2264,14 @@ NtfsRenameStream(_In_ PVolumeContextBlock VolCB,
 
 static
 NTSTATUS
-NtfsUnlinkReplacedTarget(_In_ PVolumeContextBlock VolCB,
-                         _In_ PUNICODE_STRING Name,
-                         _In_ ULONGLONG RecordNumber,
-                         _In_ PStreamContextBlock Parent,
-                         _In_ PCUNICODE_STRING Leaf)
+NtfsReplaceOpenTarget(_In_ PVolumeContextBlock VolCB,
+                      _In_ PUNICODE_STRING OldName,
+                      _In_ PNTFS_TUNNEL_NAME Tunnel,
+                      _Out_ PBOOLEAN Renamed,
+                      _In_ PUNICODE_STRING Name,
+                      _In_ ULONGLONG RecordNumber,
+                      _In_ PStreamContextBlock Parent,
+                      _In_ PCUNICODE_STRING Leaf)
 {
     PNtfsMasterFileTable Mft = NtfsVolumeGetMft(VolCB->DiskVolume);
     PStreamContextBlock ImageStream = NULL;
@@ -2281,10 +2284,12 @@ NtfsUnlinkReplacedTarget(_In_ PVolumeContextBlock VolCB,
     ULONG RemainingNameLength = 0;
     ULONG RecordCount = 0;
     ULONG Index;
-    BOOLEAN RecordDeleted = FALSE;
+    NTFS_REPLACED_FILE Replace = { 0 };
     BOOLEAN LastLink;
+    BOOLEAN InUse = FALSE;
     NTSTATUS Status;
 
+    *Renamed = FALSE;
     Status = NtfsMasterFileTableGetFileRecordFromQueryEx(Mft, Name->Buffer, Name->Length / sizeof(WCHAR), TRUE,
                                                          &RemainingNameLength, &Target);
     if (NT_SUCCESS(Status) && (RemainingNameLength || !Target || NtfsFileRecordGetNumber(Target) != RecordNumber))
@@ -2309,6 +2314,12 @@ NtfsUnlinkReplacedTarget(_In_ PVolumeContextBlock VolCB,
 
         if (StreamCB->FileReference != TargetReference)
             continue;
+        /* As an open for DELETE: every opener of every data stream has to share it. */
+        if (StreamCB->RequestedType == TypeData &&
+            (StreamCB->PagingFile || StreamCB->ShareAccess.SharedDelete < StreamCB->ShareAccess.OpenCount))
+        {
+            InUse = TRUE;
+        }
         if (!ImageStream && StreamCB->RequestedType == TypeData && !StreamCB->RequestedStream.Length)
         {
             ImageStream = StreamCB;
@@ -2327,22 +2338,37 @@ NtfsUnlinkReplacedTarget(_In_ PVolumeContextBlock VolCB,
                 Records[RecordCount++] = Other->FileRec;
         }
     }
+    if (InUse)
+        Status = STATUS_SHARING_VIOLATION;
     ExReleaseFastMutex(&VolCB->StreamListMutex);
     /* FIXME: open records of the replaced file beyond the eighth distinct one are not refreshed */
     if (ImageStream)
     {
-        if (LastLink && !MmFlushImageSection(&ImageStream->SectionObjectPointers, MmFlushForDelete))
+        if (NT_SUCCESS(Status) && LastLink &&
+            !MmFlushImageSection(&ImageStream->SectionObjectPointers, MmFlushForDelete))
+        {
             Status = STATUS_ACCESS_DENIED;
+        }
         NtfsDereferenceStreamContext(VolCB, ImageStream);
     }
 
     if (NT_SUCCESS(Status))
     {
-        Status = LastLink
-            ? NtfsMasterFileTableUnlinkFile(Mft, Name->Buffer, Name->Length / sizeof(WCHAR), FALSE,
-                                            RecordCount ? Records[0] : NULL)
-            : NtfsMasterFileTableDeleteFileEx(Mft, Name->Buffer, Name->Length / sizeof(WCHAR), FALSE,
-                                              RecordCount ? Records[0] : NULL, FALSE, &RecordDeleted);
+        Replace.OpenRecord = RecordCount ? Records[0] : NULL;
+        Replace.KeepUnlinked = TRUE;
+        Status = NtfsMasterFileTableReplaceFile(Mft, OldName->Buffer, OldName->Length / sizeof(WCHAR),
+                                                Name->Buffer, Name->Length / sizeof(WCHAR),
+                                                Tunnel->Valid ? Tunnel->ShortBuffer : NULL,
+                                                Tunnel->ShortName.Length / sizeof(WCHAR), &Replace);
+        *Renamed = NT_SUCCESS(Status);
+        /* The target was given by its short name: unlink it, the caller renames. */
+        if (Status == STATUS_NOT_SUPPORTED)
+        {
+            Status = NtfsMasterFileTableUnlinkFile(Mft, Name->Buffer, Name->Length / sizeof(WCHAR), FALSE,
+                                                   Replace.OpenRecord);
+        }
+        if (NT_SUCCESS(Status) && RecordCount)
+            LastLink = NtfsFileRecordGetLinkCount(Records[0]) == 0;
         for (Index = 1; NT_SUCCESS(Status) && Index < RecordCount; Index++)
             (void)NtfsFileRecordRefresh(Records[Index], Records[0]);
     }
@@ -2422,6 +2448,8 @@ NtfsSetRenameInformation(_In_ PVolumeContextBlock VolCB,
     BOOLEAN ReplaceIfExists;
     BOOLEAN ExistingIsDirectory;
     BOOLEAN RecordDeleted = FALSE;
+    BOOLEAN Renamed = FALSE;
+    NTFS_REPLACED_FILE ReplacedFile = { 0 };
     BOOLEAN IsDirectory;
     BOOLEAN SameParent = FALSE;
     NTFS_REPLACED_TARGET Replaced = { 0 };
@@ -2661,8 +2689,11 @@ LookupTarget:
         }
         else if (ExistingIsDirectory || NtfsIsFileRecordOpen(VolCB, ExistingRecordNumber))
         {
+            NtfsCaptureTunnelName(VolCB, FileCB->FileRec, &FileCB->FileName, &OldTunnel);
+            NtfsFindTunnelName(VolCB, NewParent->FileReference, &NewLeaf, &NewTunnel);
             Status = (!ExistingIsDirectory && (RenameFlags & FILE_RENAME_POSIX_SEMANTICS))
-                ? NtfsUnlinkReplacedTarget(VolCB, &NewName, ExistingRecordNumber, NewParent, &NewLeaf)
+                ? NtfsReplaceOpenTarget(VolCB, &FileCB->FileName, &NewTunnel, &Renamed, &NewName, ExistingRecordNumber,
+                                        NewParent, &NewLeaf)
                 : STATUS_ACCESS_DENIED;
             if (!NT_SUCCESS(Status))
                 goto Finish;
@@ -2685,8 +2716,22 @@ LookupTarget:
                     goto LookupTarget;
                 }
             }
-            Status = NtfsMasterFileTableDeleteFileEx(NtfsVolumeGetMft(VolCB->DiskVolume), NewName.Buffer,
-                                                    NewName.Length / sizeof(WCHAR), FALSE, NULL, TRUE, &RecordDeleted);
+            NtfsCaptureTunnelName(VolCB, FileCB->FileRec, &FileCB->FileName, &OldTunnel);
+            NtfsFindTunnelName(VolCB, NewParent->FileReference, &NewLeaf, &NewTunnel);
+            Status = NtfsMasterFileTableReplaceFile(NtfsVolumeGetMft(VolCB->DiskVolume), FileCB->FileName.Buffer,
+                                                    FileCB->FileName.Length / sizeof(WCHAR), NewName.Buffer,
+                                                    NewName.Length / sizeof(WCHAR),
+                                                    NewTunnel.Valid ? NewTunnel.ShortBuffer : NULL,
+                                                    NewTunnel.ShortName.Length / sizeof(WCHAR), &ReplacedFile);
+            RecordDeleted = ReplacedFile.RecordDeleted;
+            Renamed = NT_SUCCESS(Status);
+            /* The target was given by its short name: delete it, then rename. */
+            if (Status == STATUS_NOT_SUPPORTED)
+            {
+                Status = NtfsMasterFileTableDeleteFileEx(NtfsVolumeGetMft(VolCB->DiskVolume), NewName.Buffer,
+                                                         NewName.Length / sizeof(WCHAR), FALSE, NULL, TRUE,
+                                                         &RecordDeleted);
+            }
             if (RecordDeleted)
                 NtfsMarkFileRecordStreamsDeleted(VolCB, ExistingRecordNumber);
             NtfsUnlockReplacedTarget(VolCB, &Replaced);
@@ -2705,13 +2750,16 @@ LookupTarget:
     }
 
     RemainingNameLength = 0;
-    NtfsCaptureTunnelName(VolCB, FileCB->FileRec, &FileCB->FileName, &OldTunnel);
-    NtfsFindTunnelName(VolCB, NewParent->FileReference, &NewLeaf, &NewTunnel);
-    Status = NtfsMasterFileTableRenameFileEx(NtfsVolumeGetMft(VolCB->DiskVolume), FileCB->FileName.Buffer, FileCB->FileName.Length / sizeof(WCHAR), NewName.Buffer, NewName.Length / sizeof(WCHAR),
-                                             NewTunnel.Valid ? NewTunnel.ShortBuffer : NULL, NewTunnel.ShortName.Length / sizeof(WCHAR));
-    if (!NT_SUCCESS(Status))
+    if (!Renamed)
     {
-        goto Finish;
+        NtfsCaptureTunnelName(VolCB, FileCB->FileRec, &FileCB->FileName, &OldTunnel);
+        NtfsFindTunnelName(VolCB, NewParent->FileReference, &NewLeaf, &NewTunnel);
+        Status = NtfsMasterFileTableRenameFileEx(NtfsVolumeGetMft(VolCB->DiskVolume), FileCB->FileName.Buffer, FileCB->FileName.Length / sizeof(WCHAR), NewName.Buffer, NewName.Length / sizeof(WCHAR),
+                                                 NewTunnel.Valid ? NewTunnel.ShortBuffer : NULL, NewTunnel.ShortName.Length / sizeof(WCHAR));
+        if (!NT_SUCCESS(Status))
+        {
+            goto Finish;
+        }
     }
     NtfsAddTunnelName(VolCB, &OldTunnel);
 

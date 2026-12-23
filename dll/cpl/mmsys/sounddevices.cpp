@@ -12,6 +12,7 @@
 #include "mmsys.h"
 
 #include <objbase.h>
+#include <initguid.h>
 #include <mmdeviceapi.h>
 #include <endpointvolume.h>
 #include <shellapi.h>
@@ -360,8 +361,8 @@ BalanceDlgProc(HWND hwndDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
         case WM_INITDIALOG:
             data = reinterpret_cast<BalanceData *>(lParam);
             SetWindowLongPtrW(hwndDlg, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(data));
-            for (int id : {IDC_BALANCE_LEFT, IDC_BALANCE_RIGHT})
-                SendDlgItemMessageW(hwndDlg, id, TBM_SETRANGE, TRUE, MAKELPARAM(0, 100));
+            SendDlgItemMessageW(hwndDlg, IDC_BALANCE_LEFT, TBM_SETRANGE, TRUE, MAKELPARAM(0, 100));
+            SendDlgItemMessageW(hwndDlg, IDC_BALANCE_RIGHT, TBM_SETRANGE, TRUE, MAKELPARAM(0, 100));
             SendDlgItemMessageW(hwndDlg, IDC_BALANCE_LEFT, TBM_SETPOS, TRUE,
                                 static_cast<LPARAM>(data->original[0] * 100.0f + 0.5f));
             SendDlgItemMessageW(hwndDlg, IDC_BALANCE_RIGHT, TBM_SETPOS, TRUE,

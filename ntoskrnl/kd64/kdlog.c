@@ -198,6 +198,7 @@ static VOID NTAPI KdpBootLogThread(_In_ PVOID Context)
     LARGE_INTEGER Interval;
     CHAR Notice[96];
     ULONG64 ReserveEnd;
+    ULONG64 Before;
     ULONG64 Lost;
     ULONG Length;
     BOOLEAN Dirty = FALSE;
@@ -210,7 +211,7 @@ static VOID NTAPI KdpBootLogThread(_In_ PVOID Context)
     for (;;)
     {
         Length = KdpCopyPrintBufferFrom(&KdpBootLogPosition, KdpBootLogBuffer, sizeof(KdpBootLogBuffer), &Lost);
-        Dirty = Dirty || (Lost != 0) || (Length != 0) || (KdpBootLogFailedWrites != 0);
+        Dirty = Dirty || (Lost != 0) || (Length != 0);
         if (First)
         {
             /* The log opens after BootExecute, so KD output printed before the
@@ -228,7 +229,11 @@ static VOID NTAPI KdpBootLogThread(_In_ PVOID Context)
         }
 
         if ((Length != 0) || (KdpBootLogFailedWrites != 0))
+        {
+            Before = KdpBootLogWritten;
             KdpBootLogWrite(KdpBootLogBuffer, Length, Length);
+            Dirty = Dirty || (KdpBootLogWritten != Before);
+        }
 
         if (KdpBootLogStopping)
         {

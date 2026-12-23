@@ -1180,9 +1180,6 @@ co_IntSetActiveWindow(
    hWnd = UserHMGetHandle(Wnd);
    //ERR("co_IntSetActiveWindow 2 hWnd 0x%p\n",hWnd);
 
-   if (Wnd->ExStyle & WS_EX_NOACTIVATE)
-       return TRUE;
-
    /* check if the specified window can be set in the input data of a given queue */
    if ( ThreadQueue != Wnd->head.pti->MessageQueue )
    {

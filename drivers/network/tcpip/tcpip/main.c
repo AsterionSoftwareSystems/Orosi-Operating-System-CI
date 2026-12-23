@@ -967,7 +967,7 @@ NTSTATUS TiCreateSecurityDescriptor(
     _Out_ PSECURITY_DESCRIPTOR *SecurityDescriptor)
 {
     static SID_IDENTIFIER_AUTHORITY PackageAuthority = {SECURITY_APP_PACKAGE_AUTHORITY};
-    ULONG RestrictedPackages[FIELD_OFFSET(SID, SubAuthority[2]) / sizeof(ULONG)];
+    ULONG RestrictedPackages[(sizeof(SID) + sizeof(ULONG)) / sizeof(ULONG)];
     NTSTATUS Status;
     SECURITY_DESCRIPTOR AbsSD;
     ULONG DaclSize, RelSDSize = 0;

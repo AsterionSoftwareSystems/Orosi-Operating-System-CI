@@ -8437,6 +8437,16 @@ UINT MSI_InstallPackage( MSIPACKAGE *package, LPCWSTR szPackagePath,
     }
     else free( productcode );
 
+#ifdef __REACTOS__
+    if ((reinstall = msi_dup_property( package->db, L"MSIPATCHREMOVE" )))
+    {
+        rc = msi_remove_patches( reinstall, package->ProductCode );
+        free( reinstall );
+        free( action );
+        return rc;
+    }
+#endif
+
     if (msi_get_property_int( package->db, L"DISABLEROLLBACK", 0 ))
     {
         TRACE("disabling rollback\n");

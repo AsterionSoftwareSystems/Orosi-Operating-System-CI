@@ -56,6 +56,7 @@ typedef struct _POINTER_FRAME
 {
     UINT32 FrameId;
     ULONG Count;
+    HWND *TouchDelivered; /* Count entries after Info: windows that already got this frame's WM_TOUCH */
     POINTER_TOUCH_INFO Info[ANYSIZE_ARRAY];
 } POINTER_FRAME, *PPOINTER_FRAME;
 
@@ -298,11 +299,13 @@ PointerCommitFrame(
     Time = EngGetTickCount32();
     PerformanceCount = KeQueryPerformanceCounter(NULL).QuadPart;
 
-    Frame = ExAllocatePoolWithTag(PagedPool, FIELD_OFFSET(POINTER_FRAME, Info[Count]), USERTAG_HIDDATA);
+    Frame = ExAllocatePoolWithTag(PagedPool, FIELD_OFFSET(POINTER_FRAME, Info[Count]) + Count * sizeof(HWND), USERTAG_HIDDATA);
     if (Frame)
     {
         Frame->FrameId = FrameId;
         Frame->Count = Count;
+        Frame->TouchDelivered = (HWND *)&Frame->Info[Count];
+        RtlZeroMemory(Frame->TouchDelivered, Count * sizeof(HWND));
         for (Index = 0; Index < Source->Capacity; Index++)
         {
             Slot = &Source->Slots[Index];
@@ -496,7 +499,7 @@ co_PointerResolveRoute(
     Route->Resolved = TRUE;
 }
 
-/* One WM_TOUCH per frame and window, on the frame's first contact routed there; the other pointer messages are dropped */
+/* One WM_TOUCH per frame and window, on the first message of the frame that window retrieves; the others are dropped */
 static
 VOID
 PointerToTouchMessage(
@@ -506,23 +509,31 @@ PointerToTouchMessage(
     _In_ UINT32 PointerId)
 {
     PPOINTER_ROUTE Other;
-    UINT32 First = 0;
-    ULONG Index, Count = 0;
+    ULONG Index, Free = MAXULONG, Count = 0;
 
+    UNREFERENCED_PARAMETER(PointerId);
     if (Msg->message != WM_POINTERENTER && Msg->message != WM_POINTERLEAVE)
     {
         for (Index = 0; Index < Frame->Count; Index++)
         {
-            Other = PointerTouchRoute(Frame->Info[Index].pointerInfo.pointerId);
-            if (Other && Other->Resolved && Other->hwndTarget == hwnd && Other->HitTest == HTCLIENT)
+            if (Frame->TouchDelivered[Index] == hwnd)
+                break;
+            if (!Frame->TouchDelivered[Index] && Free == MAXULONG)
+                Free = Index;
+        }
+        if (Index == Frame->Count && Free != MAXULONG)
+        {
+            for (Index = 0; Index < Frame->Count; Index++)
             {
-                if (!Count)
-                    First = Frame->Info[Index].pointerInfo.pointerId;
-                Count++;
+                Other = PointerTouchRoute(Frame->Info[Index].pointerInfo.pointerId);
+                if (Other && Other->Resolved && Other->hwndTarget == hwnd && Other->HitTest == HTCLIENT)
+                    Count++;
             }
+            if (Count)
+                Frame->TouchDelivered[Free] = hwnd;
         }
     }
-    if (!Count || First != PointerId)
+    if (!Count)
     {
         Msg->message = WM_NULL;
         Msg->wParam = 0;
@@ -552,8 +563,19 @@ co_PointerRouteMessage(
         return;
     PointerId = GET_POINTERID_WPARAM(Msg->wParam);
     Route = PointerTouchRoute(PointerId);
-    if (!Route || !PointerFindFrame(ExtraInfo))
+    if (!Route)
         return;
+    if (!PointerFindFrame(ExtraInfo))
+    {
+        /* The frame aged out before the application read it: a registered window gets nothing rather than raw pointer messages */
+        if (PointerIsTouchWindow(ValidateHwndNoErr(Route->Resolved ? Route->hwndTarget : Msg->hwnd)))
+        {
+            Msg->message = WM_NULL;
+            Msg->wParam = 0;
+            Msg->lParam = 0;
+        }
+        return;
+    }
 
     if (Msg->message == WM_POINTERDOWN && !Route->Resolved)
     {

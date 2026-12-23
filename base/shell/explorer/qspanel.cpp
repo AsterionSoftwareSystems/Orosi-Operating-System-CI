@@ -2749,13 +2749,14 @@ TrayQuickSettings_NoteIconPress(VOID)
     g_QsIconPressTick = TrayQuickSettings_PressCloses() ? GetTickCount64() : 0;
 }
 
-/* Consume the remembered press: TRUE when the matching release must not reopen. */
+/* Consume the remembered press: TRUE when the matching release must not reopen.
+   Only a lost release can outlive the next press, so the window is generous. */
 BOOL
 TrayQuickSettings_IconPressDismisses(VOID)
 {
     ULONGLONG tick = g_QsIconPressTick;
     g_QsIconPressTick = 0;
-    return tick && GetTickCount64() - tick < GetDoubleClickTime();
+    return tick && GetTickCount64() - tick < TFY_ICONPRESS_VALID_MS;
 }
 
 VOID

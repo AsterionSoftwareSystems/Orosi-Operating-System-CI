@@ -506,6 +506,103 @@ SeclTargetIsLocal(
     return GetComputerNameW(Computer, &Length) && _wcsicmp(Domain, Computer) == 0;
 }
 
+typedef struct _PROFILE_JOB
+{
+    HANDLE hJob;
+    HANDLE hToken;
+    HANDLE hProfile;
+} PROFILE_JOB, *PPROFILE_JOB;
+
+static HANDLE ProfileJobPort;
+
+/* Unloads a profile when the last process of its job has ended */
+static
+DWORD
+WINAPI
+SeclProfileThread(
+    _In_ PVOID Parameter)
+{
+    PPROFILE_JOB Job;
+    LPOVERLAPPED ProcessId;
+    ULONG_PTR Key;
+    DWORD Message;
+
+    UNREFERENCED_PARAMETER(Parameter);
+    while (GetQueuedCompletionStatus(ProfileJobPort, &Message, &Key, &ProcessId, INFINITE))
+    {
+        /* No process can join later: only this service has the job, so the message comes once */
+        if (Message != JOB_OBJECT_MSG_ACTIVE_PROCESS_ZERO)
+            continue;
+        Job = (PPROFILE_JOB)Key;
+        UnloadUserProfile(Job->hToken, Job->hProfile);
+        CloseHandle(Job->hToken);
+        CloseHandle(Job->hJob);
+        HeapFree(GetProcessHeap(), 0, Job);
+    }
+    return 0;
+}
+
+static
+BOOL
+CALLBACK
+SeclStartProfileThread(
+    _Inout_ PINIT_ONCE InitOnce,
+    _Inout_opt_ PVOID Parameter,
+    _Out_opt_ PVOID *Context)
+{
+    HANDLE hThread;
+
+    UNREFERENCED_PARAMETER(InitOnce);
+    UNREFERENCED_PARAMETER(Parameter);
+    UNREFERENCED_PARAMETER(Context);
+    ProfileJobPort = CreateIoCompletionPort(INVALID_HANDLE_VALUE, NULL, 0, 1);
+    if (ProfileJobPort == NULL)
+        return FALSE;
+    hThread = CreateThread(NULL, 0, SeclProfileThread, NULL, 0, NULL);
+    if (hThread == NULL)
+    {
+        CloseHandle(ProfileJobPort);
+        ProfileJobPort = NULL;
+        return FALSE;
+    }
+    CloseHandle(hThread);
+    return TRUE;
+}
+
+/* As on Windows, each start with a profile gets a job without limits; TRUE takes over hToken and hProfile */
+static
+BOOL
+SeclHoldProfile(
+    _In_ HANDLE hToken,
+    _In_ HANDLE hProfile,
+    _In_ HANDLE hProcess)
+{
+    static INIT_ONCE Once = INIT_ONCE_STATIC_INIT;
+    JOBOBJECT_ASSOCIATE_COMPLETION_PORT Port;
+    PPROFILE_JOB Job;
+
+    if (!InitOnceExecuteOnce(&Once, SeclStartProfileThread, NULL, NULL))
+        return FALSE;
+    Job = HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*Job));
+    if (Job == NULL)
+        return FALSE;
+    Job->hToken = hToken;
+    Job->hProfile = hProfile;
+    Job->hJob = CreateJobObjectW(NULL, NULL);
+    Port.CompletionKey = Job;
+    Port.CompletionPort = ProfileJobPort;
+    if (Job->hJob != NULL &&
+        SetInformationJobObject(Job->hJob, JobObjectAssociateCompletionPortInformation, &Port, sizeof(Port)) &&
+        AssignProcessToJobObject(Job->hJob, hProcess))
+    {
+        return TRUE;
+    }
+    if (Job->hJob != NULL)
+        CloseHandle(Job->hJob);
+    HeapFree(GetProcessHeap(), 0, Job);
+    return FALSE;
+}
+
 VOID
 __stdcall
 SeclCreateProcessWithLogonW(
@@ -657,6 +754,9 @@ SeclCreateProcessWithLogonW(
     /* FIXME: Get the rest of the startup info from the caller */
 
     CreationFlags = pRequest->dwCreationFlags;
+    /* The process joins the job of its profile before it runs */
+    if (ProfileInfo.hProfile != NULL)
+        CreationFlags |= CREATE_SUSPENDED;
     if (pRequest->Environment == NULL)
     {
         if (!CreateEnvironmentBlock(&Environment, hToken, FALSE))
@@ -702,6 +802,23 @@ SeclCreateProcessWithLogonW(
 
     if (Grant && WatchDesktopGrant(Grant, ProcessInfo.hProcess))
         Grant = NULL;
+
+    if (ProfileInfo.hProfile != NULL)
+    {
+        if (SeclHoldProfile(hToken, ProfileInfo.hProfile, ProcessInfo.hProcess))
+        {
+            ProfileInfo.hProfile = NULL;
+            hToken = NULL;
+        }
+        else if (WaitForSingleObject(ProcessInfo.hProcess, 0) != WAIT_OBJECT_0)
+        {
+            /* Without a job nobody knows when the last process ends, so the profile stays loaded */
+            ERR("No job for the profile (Error %lu); it stays loaded\n", GetLastError());
+            ProfileInfo.hProfile = NULL;
+        }
+        if (!(pRequest->dwCreationFlags & CREATE_SUSPENDED))
+            ResumeThread(ProcessInfo.hThread);
+    }
 
     /* Return process info to the caller */
     if (pResponse != NULL)

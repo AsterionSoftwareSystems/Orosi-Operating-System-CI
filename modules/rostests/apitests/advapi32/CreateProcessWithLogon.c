@@ -288,6 +288,125 @@ StartAs(
     return TRUE;
 }
 
+static
+VOID
+EnableDebugPrivilege(VOID)
+{
+    TOKEN_PRIVILEGES Privileges = {1};
+    HANDLE hToken;
+
+    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES, &hToken))
+        return;
+    LookupPrivilegeValueW(NULL, L"SeDebugPrivilege", &Privileges.Privileges[0].Luid);
+    Privileges.Privileges[0].Attributes = SE_PRIVILEGE_ENABLED;
+    AdjustTokenPrivileges(hToken, FALSE, &Privileges, 0, NULL, NULL);
+    CloseHandle(hToken);
+}
+
+static
+DWORD
+RunLeaveChild(VOID)
+{
+    STARTUPINFOW StartupInfo = {sizeof(StartupInfo)};
+    PROCESS_INFORMATION ProcessInfo;
+    WCHAR Exe[MAX_PATH];
+
+    GetModuleFileNameW(NULL, Exe, ARRAYSIZE(Exe));
+    if (!CreateProcessW(Exe, NULL, NULL, NULL, FALSE, CREATE_NO_WINDOW | CREATE_SUSPENDED, NULL, NULL, &StartupInfo, &ProcessInfo))
+        return 0;
+    return ProcessInfo.dwProcessId;
+}
+
+static
+VOID
+WaitForHive(
+    _In_ PCSTR UserSid)
+{
+    LONG Error = ERROR_SUCCESS;
+    HKEY hKey;
+    DWORD i;
+
+    for (i = 0; i < 50; i++)
+    {
+        Error = RegOpenKeyExA(HKEY_USERS, UserSid, 0, KEY_READ, &hKey);
+        if (Error != ERROR_SUCCESS)
+            break;
+        RegCloseKey(hKey);
+        Sleep(200);
+    }
+    ok(Error == ERROR_FILE_NOT_FOUND, "the hive is still loaded 10 s after the last process ended (error %ld)\n", Error);
+}
+
+/* A suspended process opens no key of its own, so only the service can keep the hive loaded */
+static
+VOID
+TestProfileLifetime(
+    _In_ PCSTR UserSid)
+{
+    STARTUPINFOW StartupInfo = {sizeof(StartupInfo)};
+    PROCESS_INFORMATION First, Second;
+    WCHAR CommandLine[MAX_PATH], Exe[MAX_PATH];
+    HKEY hKey;
+    HANDLE hChild;
+    LONG Error;
+    DWORD i;
+    BOOL Result, InJob = FALSE;
+
+    GetModuleFileNameW(NULL, Exe, ARRAYSIZE(Exe));
+    StringCchPrintfW(CommandLine, ARRAYSIZE(CommandLine), L"\"%ls\"", Exe);
+    Result = CreateProcessWithLogonW(TEST_USER, L".", TEST_PASSWORD, LOGON_WITH_PROFILE, NULL, CommandLine,
+                                     CREATE_NO_WINDOW | CREATE_SUSPENDED, NULL, NULL, &StartupInfo, &First);
+    ok(Result, "CreateProcessWithLogonW(suspended) failed %lu\n", GetLastError());
+    if (!Result)
+        return;
+    Result = CreateProcessWithLogonW(TEST_USER, L".", TEST_PASSWORD, LOGON_WITH_PROFILE, NULL, CommandLine,
+                                     CREATE_NO_WINDOW | CREATE_SUSPENDED, NULL, NULL, &StartupInfo, &Second);
+    ok(Result, "CreateProcessWithLogonW(second) failed %lu\n", GetLastError());
+
+    for (i = 0; i < (Result ? 2 : 1); i++)
+    {
+        PPROCESS_INFORMATION Info = i ? &Second : &First;
+
+        Sleep(1000);
+        Error = RegOpenKeyExA(HKEY_USERS, UserSid, 0, KEY_READ, &hKey);
+        ok(Error == ERROR_SUCCESS, "the hive of the user is gone while process %lu exists (error %ld)\n", i + 1, Error);
+        if (Error == ERROR_SUCCESS)
+            RegCloseKey(hKey);
+        TerminateProcess(Info->hProcess, 0);
+        WaitForSingleObject(Info->hProcess, 10000);
+        CloseHandle(Info->hThread);
+        CloseHandle(Info->hProcess);
+    }
+
+    WaitForHive(UserSid);
+
+    /* The process leaves a suspended child behind and ends; its exit code is the id of the child */
+    StringCchCatW(CommandLine, ARRAYSIZE(CommandLine), L" CreateProcessWithLogon leave");
+    Result = CreateProcessWithLogonW(TEST_USER, L".", TEST_PASSWORD, LOGON_WITH_PROFILE, NULL, CommandLine,
+                                     CREATE_NO_WINDOW, NULL, NULL, &StartupInfo, &First);
+    ok(Result, "CreateProcessWithLogonW(leave) failed %lu\n", GetLastError());
+    if (!Result)
+        return;
+    ok(IsProcessInJob(First.hProcess, NULL, &InJob) && InJob, "a process with a profile is in no job\n");
+    ok(WaitForSingleObject(First.hProcess, 30000) == WAIT_OBJECT_0, "the first process does not end\n");
+    GetExitCodeProcess(First.hProcess, &i);
+    CloseHandle(First.hThread);
+    CloseHandle(First.hProcess);
+    EnableDebugPrivilege();
+    hChild = OpenProcess(PROCESS_TERMINATE | SYNCHRONIZE, FALSE, i);
+    ok(hChild != NULL, "opening child %lu failed %lu\n", i, GetLastError());
+    if (hChild == NULL)
+        return;
+    Sleep(1000);
+    Error = RegOpenKeyExA(HKEY_USERS, UserSid, 0, KEY_READ, &hKey);
+    ok(Error == ERROR_SUCCESS, "the hive of the user is gone while the child exists (error %ld)\n", Error);
+    if (Error == ERROR_SUCCESS)
+        RegCloseKey(hKey);
+    TerminateProcess(hChild, 0);
+    CloseHandle(hChild);
+    WaitForHive(UserSid);
+}
+
 START_TEST(CreateProcessWithLogon)
 {
     USER_INFO_1 UserInfo = {0};
@@ -310,6 +429,8 @@ START_TEST(CreateProcessWithLogon)
         ExitProcess(RunChild(argv[3]));
     if (winetest_get_mainargs(&argv) >= 4 && !strcmp(argv[2], "profile"))
         ExitProcess(RunProfileChild(argv[3]));
+    if (winetest_get_mainargs(&argv) >= 3 && !strcmp(argv[2], "leave"))
+        ExitProcess(RunLeaveChild());
     if (winetest_get_mainargs(&argv) >= 4 && !strcmp(argv[2], "logonsid"))
         ExitProcess(RunLogonSidChild(argv[3]));
     if (winetest_get_mainargs(&argv) >= 4 &&
@@ -360,6 +481,8 @@ START_TEST(CreateProcessWithLogon)
         ok(!(ExitCode & CHILD_NO_HIVE), "the user's hive is not loaded under its SID (child code 0x%lx)\n", ExitCode);
         ok(!(ExitCode & CHILD_HKCU_NOT_USER), "HKCU of the child is not the user's hive (child code 0x%lx)\n", ExitCode);
     }
+
+    TestProfileLifetime(UserSid);
 
     /* As on Windows, the new logon carries the caller's logon SID and no logon SID of its own */
     {

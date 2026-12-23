@@ -1,0 +1,7 @@
+LANGUAGE LANG_RUSSIAN, SUBLANG_DEFAULT
+
+STRINGTABLE
+BEGIN
+    IDS_TITLE "Установщик Windows"
+    IDS_CONFIRM_UNINSTALL "Вы действительно хотите удалить этот продукт?"
+END

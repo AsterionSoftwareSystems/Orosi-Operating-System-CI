@@ -5462,7 +5462,7 @@ PrintUsage(const char* Program)
             "  %s --delete-external-backing IMAGE PATH\n"
             "  %s [--short-names] --create-file IMAGE PATH [ATTRS]\n"
             "  %s [--short-names] --create-dir IMAGE PATH [ATTRS]\n"
-            "  %s --remove IMAGE PATH\n"
+            "  %s [--track-dirty] --remove IMAGE PATH\n"
             "  %s --remove-dir IMAGE PATH\n"
             "  %s --unlink IMAGE PATH\n"
             "  %s --unlink-dir IMAGE PATH\n"
@@ -5557,6 +5557,7 @@ main(int Argc, char** Argv)
 #endif
     NtfsFuseState State = {};
     bool ShowMetadata = false;
+    bool TrackDirty = false;
     int First = 1;
     int Result;
     NTSTATUS Status;
@@ -5564,6 +5565,12 @@ main(int Argc, char** Argv)
     if (First < Argc && strcmp(Argv[First], "--short-names") == 0)
     {
         NtfsSetGenerate8dot3Names(TRUE);
+        First++;
+    }
+    /* Handle the dirty flag as the driver does, from the mount to a clean dismount. */
+    if (First < Argc && strcmp(Argv[First], "--track-dirty") == 0)
+    {
+        TrackDirty = true;
         First++;
     }
     if (First < Argc && strcmp(Argv[First], "--show-metadata") == 0)
@@ -6425,10 +6432,17 @@ main(int Argc, char** Argv)
                     strerror(NtStatusToErrno(Status)));
             return 1;
         }
+        if (TrackDirty && !NT_SUCCESS(NtfsVolumeEnableDirtyTracking(State.Volume)))
+        {
+            CloseImage(&State);
+            return 1;
+        }
         Result = RemoveNode(
             &State,
             Argv[First + 2],
             IsDirectory);
+        if (TrackDirty && !NT_SUCCESS(NtfsVolumeMarkCleanForShutdown(State.Volume)))
+            Result = 1;
         CloseImage(&State);
         return Result;
     }

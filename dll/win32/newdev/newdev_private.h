@@ -19,6 +19,9 @@
 #include <regstr.h>
 #include <dll/newdevp.h>
 
+/* Event id for a failed silent device install (strings: device instance, error) */
+#define NEWDEV_EVENT_INSTALL_FAILED 1
+
 #include <wine/debug.h>
 WINE_DEFAULT_DEBUG_CHANNEL(newdev);
 

@@ -70,6 +70,8 @@ END
 STRINGTABLE
 BEGIN
     IDS_SIGNINGOUT "Cerrando sesión"
+    IDS_LOGOFF_FAILED_TITLE "Cerrar sesión"
+    IDS_LOGOFF_FAILED_TEXT "Orosi no pudo cerrar su sesión porque un programa no responde. Ciérrelo e inténtelo de nuevo, o reinicie el equipo.\n\n¿Reiniciar ahora?"
 END
 
 STRINGTABLE

@@ -300,6 +300,10 @@ FrameWindow::HitTest(POINT screen)
     for (int i = 0; ClientCaption() && i < 3; i++)
     {
         RECT rc = CaptionButtonRect(Buttons[i]);
+        /* Maximized, the hidden top border strip above the client belongs to the buttons,
+           so the very corner of the screen still closes the window; restored, the resize
+           border above the buttons keeps working */
+        rc.top = IsZoomed(m_hwnd) ? -border : border;
         if (PtInRect(&rc, pt))
             return Hits[i];
     }

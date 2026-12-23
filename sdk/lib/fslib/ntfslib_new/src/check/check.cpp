@@ -276,8 +276,12 @@ private:
     void RememberOrphan(_In_ ULONGLONG Number);
     NTSTATUS WriteMftBitmap();
     void CommitMftBitmap(_In_ BOOLEAN IndexesRepaired);
+    BOOLEAN IsMappingComplete(_In_ PFileRecord File, _In_ PAttribute Attr);
+    BOOLEAN IsCompleteWithout(_In_ PFileRecord Base, _In_ ULONGLONG Extension);
+    BOOLEAN IsStaleExtension(_In_ ULONGLONG Number, _In_ ULONGLONG BaseReference);
     void PlanRecordFrees();
     void RepairRecordsPass();
+    void DropTakenNames();
     void RelinkOrphans();
     void RememberLost(_In_ ULONGLONG Number, _In_ const FileNameEx* Name);
     void RememberNameKey(_In_ ULONGLONG Owner, _In_ ULONG Hash);
@@ -595,6 +599,119 @@ VolumeCheck::CheckAttributes(_In_ ULONGLONG Number, _In_ ULONGLONG Owner, _In_ P
     Event(NtfsCheckRecordCorrupt, Number, Offset);
 }
 
+struct ListSearchContext
+{
+    ULONGLONG Record;
+    ULONG Names;
+    BOOLEAN Found;
+};
+
+static BOOLEAN
+SearchListEntry(_In_ void* Context, _In_ const AttributeListEx* Entry)
+{
+    ListSearchContext* Search = static_cast<ListSearchContext*>(Context);
+
+    if ((Entry->BaseFileRef & 0x0000FFFFFFFFFFFFULL) == Search->Record)
+        Search->Found = TRUE;
+    if (Entry->Type == TypeFileName)
+        Search->Names++;
+    return TRUE;
+}
+
+/* TRUE if the mapping of the attribute, in all its records, reaches its allocated size. */
+BOOLEAN
+VolumeCheck::IsMappingComplete(_In_ PFileRecord File, _In_ PAttribute Attr)
+{
+    ULONGLONG Clusters = 0;
+    PDataRun Runs;
+
+    if (!Attr->IsNonResident || Attr->NonResident.AllocatedSize == 0)
+        return TRUE;
+    Runs = File->FindNonResidentData(Attr);
+    for (PDataRun Run = Runs; Run; Run = Run->NextRun)
+        Clusters += Run->Length;
+    if (Runs)
+        FreeDataRun(Runs);
+    return Clusters >= Attr->NonResident.AllocatedSize / ClusterSize;
+}
+
+/* TRUE if everything the base says it has is in the base or in a listed record. */
+BOOLEAN
+VolumeCheck::IsCompleteWithout(_In_ PFileRecord Base, _In_ ULONGLONG Extension)
+{
+    ListSearchContext Search = { Extension, 0, FALSE };
+    PWSTR I30 = const_cast<PWSTR>(L"$I30");
+    ULONG Dropped, DroppedNames;
+    BOOLEAN DroppedData;
+    PAttribute Attr;
+
+    if (Base->Header->BaseFileRecord != 0)
+        return FALSE;
+    if (Base->GetAttribute(TypeAttributeList, NULL))
+    {
+        if (!NT_SUCCESS(Base->FilterAttributeList(SearchListEntry, &Search, FALSE, &Dropped, &DroppedNames, &DroppedData)) ||
+            Search.Found)
+            return FALSE;
+    }
+    else
+    {
+        for (ULONG Offset = Base->Header->AttributeOffset; Offset + sizeof(ULONG) * 2 <= Base->Header->ActualSize;)
+        {
+            Attr = reinterpret_cast<PAttribute>(Base->Data + Offset);
+            if (Attr->AttributeType == TypeAttributeEndMarker || Attr->Length < 8)
+                break;
+            Search.Names += Attr->AttributeType == TypeFileName;
+            Offset += Attr->Length;
+        }
+    }
+    if (Search.Names == 0 || Base->Header->HardLinkCount > Search.Names)
+        return FALSE;
+
+    Attr = Base->GetAttribute(TypeStandardInformation, NULL);
+    if (!Attr || Attr->IsNonResident || Attr->Resident.DataLength < FIELD_OFFSET(StandardInformationEx, FilePermissions) + sizeof(ULONG))
+        return FALSE;
+    if ((reinterpret_cast<const StandardInformationEx*>(reinterpret_cast<PUCHAR>(Attr) + Attr->Resident.DataOffset)->FilePermissions &
+         FILE_PERM_REPARSE_PT) && !Base->GetAttribute(TypeReparsePoint, NULL))
+        return FALSE;
+    if (Base->GetAttribute(TypeEAInformation, NULL) && !Base->GetAttribute(TypeEA, NULL))
+        return FALSE;
+
+    if (Base->Header->Flags & FR_IS_DIRECTORY)
+    {
+        const IndexRootEx* Root;
+
+        Attr = Base->GetAttribute(TypeIndexRoot, I30);
+        if (!Attr || Attr->IsNonResident || Attr->Resident.DataLength < sizeof(IndexRootEx))
+            return FALSE;
+        Root = reinterpret_cast<const IndexRootEx*>(reinterpret_cast<PUCHAR>(Attr) + Attr->Resident.DataOffset);
+        if (!(Root->Header.Flags & 1))
+            return TRUE;
+        Attr = Base->GetAttribute(TypeIndexAllocation, I30);
+        return Attr && IsMappingComplete(Base, Attr) && Base->GetAttribute(TypeBitmap, I30);
+    }
+    Attr = Base->GetAttribute(TypeData, NULL);
+    return Attr && IsMappingComplete(Base, Attr);
+}
+
+/* TRUE for an extension record its base does not use. A base that is not
+ * complete without it may have lost its list, so that record is kept. */
+BOOLEAN
+VolumeCheck::IsStaleExtension(_In_ ULONGLONG Number, _In_ ULONGLONG BaseReference)
+{
+    ULONGLONG Owner = BaseReference & 0x0000FFFFFFFFFFFFULL;
+    BOOLEAN Stale;
+    PFileRecord Base;
+
+    if (Number < CHECK_FIRST_USER_RECORD || Owner < CHECK_FIRST_USER_RECORD || Owner >= RecordCount ||
+        !NT_SUCCESS(V->MFT->GetFileRecord((ULONG)Owner, &Base, TRUE)))
+        return FALSE;
+
+    Stale = !(Base->Header->Flags & FR_IN_USE) || Base->Header->SequenceNumber != (USHORT)(BaseReference >> 48) ||
+            IsCompleteWithout(Base, Number);
+    delete Base;
+    return Stale;
+}
+
 void
 VolumeCheck::CheckRecord(_In_ ULONGLONG Number, _Inout_ PUCHAR Record)
 {
@@ -670,6 +787,14 @@ VolumeCheck::CheckRecord(_In_ ULONGLONG Number, _Inout_ PUCHAR Record)
     else if (Owner >= RecordCount)
     {
         Event(NtfsCheckRecordCorrupt, Number, 0);
+        return;
+    }
+
+    if (Owner != Number && IsStaleExtension(Number, Header->BaseFileRecord))
+    {
+        /* Its clusters are not counted: the bitmap pass frees what no file uses. */
+        Event(NtfsCheckRecordCorrupt, Number, 0);
+        RememberCorrupt(Number, RecordFaults - Faults, TRUE);
         return;
     }
 
@@ -1094,6 +1219,45 @@ VolumeCheck::CommitMftBitmap(_In_ BOOLEAN IndexesRepaired)
         Event(NtfsCheckRecordBitmapFixed, MftBitmapFixes + BeyondFixes, 0);
 }
 
+/* A replace cut short leaves two files with one name. The index says whose it is; the other file loses the name. */
+void
+VolumeCheck::DropTakenNames()
+{
+    PUCHAR Buffer = new(PagedPool, TAG_NTFS) UCHAR[NTFS_FILE_NAME_VALUE_MAX];
+    PFileNameEx Name = reinterpret_cast<PFileNameEx>(Buffer);
+
+    for (ULONG Index = 0; Buffer && Index < OrphanCount; Index++)
+    {
+        ULONGLONG Number = Orphans[Index];
+        ULONG Removed, Missing;
+        PFileRecord File;
+        NTSTATUS Status;
+
+        if (!NT_SUCCESS(V->MFT->GetFileRecord((ULONG)Number, &File)))
+            continue;
+        Status = V->MFT->DropTakenNames(File, &Removed, &Missing, Name);
+        delete File;
+        if (Removed)
+        {
+            Out->RemovedNames += Removed;
+            Event(NtfsCheckLostNameRemoved, Number, Removed);
+        }
+        if (!NT_SUCCESS(Status))
+            continue;
+        if (Name->NameLength)
+        {
+            RememberLost(Number, Name);
+            Orphans[Index] = ~0ULL;
+        }
+        else if (Removed && !Missing)
+        {
+            Out->Errors--;
+            Orphans[Index] = ~0ULL;
+        }
+    }
+    delete[] Buffer;
+}
+
 void
 VolumeCheck::RelinkOrphans()
 {
@@ -1113,7 +1277,8 @@ VolumeCheck::RelinkOrphans()
         PFileNameEx DeadName = NULL;
         BOOLEAN Failed = FALSE, OtherFailures = FALSE;
 
-        if (!NT_SUCCESS(V->MFT->GetFileRecordDiskOffset(Number, &DiskOffset)) ||
+        if (Number == ~0ULL ||
+            !NT_SUCCESS(V->MFT->GetFileRecordDiskOffset(Number, &DiskOffset)) ||
             !NT_SUCCESS(V->ReadVolume(DiskOffset, RecordSize, Record)) ||
             RtlCompareMemory(Header->Header.TypeID, "FILE", 4) != 4 ||
             !NT_SUCCESS(NtfsApplyFixup(&Header->Header, RecordSize, V->BytesPerSector)) ||
@@ -3055,6 +3220,7 @@ VolumeCheck::Run(_In_ BOOLEAN Repair)
     Status = CheckBitmap(Repair);
     if (NT_SUCCESS(Status) && RepairIndexes)
     {
+        DropTakenNames();
         RelinkOrphans();
         RecoverLostFiles();
     }
@@ -3062,6 +3228,7 @@ VolumeCheck::Run(_In_ BOOLEAN Repair)
     {
         /* A directory that was emptied gets its names back even when the
          * bitmap check failed; it is never left empty. */
+        DropTakenNames();
         RelinkOrphans();
     }
     if (NT_SUCCESS(Status) && RepairRecords && CrossLinkCount && StructuralErrors == CrossLinkCount)

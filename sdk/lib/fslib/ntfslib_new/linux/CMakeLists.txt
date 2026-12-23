@@ -183,6 +183,13 @@ if(BUILD_TESTING)
     target_link_libraries(ntfslib_pool_new_test PRIVATE ntfslib_linux)
     add_test(NAME ntfslib_linux_pool_new COMMAND ntfslib_pool_new_test)
 
+    add_executable(ntfslib_cache_late_install_test
+        tests/cache_late_install.cpp
+    )
+    target_compile_features(ntfslib_cache_late_install_test PRIVATE cxx_std_17)
+    target_compile_options(ntfslib_cache_late_install_test PRIVATE -Wall -Wextra)
+    add_test(NAME ntfslib_linux_cache_late_install COMMAND ntfslib_cache_late_install_test)
+
     add_executable(ntfslib_format_image
         tests/format_image.cpp
     )
@@ -336,6 +343,24 @@ if(BUILD_TESTING)
         COMMAND ntfslib_lost_write_dirty_test
     )
 
+    add_executable(ntfslib_refused_commit_test
+        tests/refused_commit.cpp
+    )
+    target_compile_features(ntfslib_refused_commit_test PRIVATE cxx_std_17)
+    target_compile_options(ntfslib_refused_commit_test PRIVATE
+        -Wall
+        -Wextra
+    )
+    target_link_options(ntfslib_refused_commit_test PRIVATE
+        -Wl,--wrap=NtfsCommitRangeContext
+        -Wl,--wrap=NtfsFlushVolumeContext
+    )
+    target_link_libraries(ntfslib_refused_commit_test PRIVATE ntfslib_linux ntfslib_format_host)
+    add_test(
+        NAME ntfslib_linux_refused_commit
+        COMMAND ntfslib_refused_commit_test
+    )
+
     add_executable(ntfslib_clean_check_after_lost_write_test
         tests/clean_check_after_lost_write.cpp
     )
@@ -409,6 +434,12 @@ if(BUILD_TESTING AND NTFSLIB_BUILD_FUSE)
             "$<TARGET_FILE:ntfslib_fuse>"
             ${_ntfslib_format_4k_reference}
     )
+    add_test(
+        NAME ntfslib_linux_format_4k_entry_header
+        COMMAND /bin/sh
+            "${CMAKE_CURRENT_LIST_DIR}/tests/format_entry_header_smoke.sh"
+            "$<TARGET_FILE:ntfslib_fuse>"
+    )
     if(WIM_LIBRARY)
         add_executable(ntfslib_wof_fixture
             tests/wof_fixture.cpp
@@ -462,6 +493,20 @@ if(BUILD_TESTING AND NTFSLIB_BUILD_FUSE)
                 "${MKNTFS_EXECUTABLE}"
                 "${NTFSLABEL_EXECUTABLE}"
                 "${NTFSFIX_EXECUTABLE}"
+        )
+        add_library(ntfslib_cut_writes MODULE "${CMAKE_CURRENT_LIST_DIR}/tests/cut_writes.c")
+        target_link_libraries(ntfslib_cut_writes PRIVATE ${CMAKE_DL_LIBS})
+        add_test(
+            NAME ntfslib_linux_replace_file
+            COMMAND /bin/sh
+                "${CMAKE_CURRENT_LIST_DIR}/tests/replace_file_smoke.sh"
+                "$<TARGET_FILE:ntfslib_fuse>"
+                "${MKNTFS_EXECUTABLE}"
+                "$<TARGET_FILE:ntfslib_cut_writes>"
+        )
+        set_tests_properties(
+            ntfslib_linux_replace_file
+            PROPERTIES TIMEOUT 300
         )
     endif()
     if(MKNTFS_EXECUTABLE AND
@@ -808,6 +853,14 @@ if(BUILD_TESTING AND NTFSLIB_BUILD_FUSE)
                 "${NTFSCP_EXECUTABLE}"
         )
         add_test(
+            NAME ntfslib_linux_log11_replay
+            COMMAND /bin/sh
+                "${CMAKE_CURRENT_LIST_DIR}/tests/log11_replay_smoke.sh"
+                "$<TARGET_FILE:ntfslib_fuse>"
+                "${MKNTFS_EXECUTABLE}"
+                "${NTFSINFO_EXECUTABLE}"
+        )
+        add_test(
             NAME ntfslib_linux_legacy_record
             COMMAND /bin/sh
                 "${CMAKE_CURRENT_LIST_DIR}/tests/legacy_record_smoke.sh"
@@ -876,6 +929,15 @@ if(BUILD_TESTING AND NTFSLIB_BUILD_FUSE)
             NAME ntfslib_linux_check_crosslink
             COMMAND /bin/sh
                 "${CMAKE_CURRENT_LIST_DIR}/tests/check_crosslink_smoke.sh"
+                "$<TARGET_FILE:ntfslib_fuse>"
+                "${MKNTFS_EXECUTABLE}"
+                "${NTFSCP_EXECUTABLE}"
+                "${NTFSCAT_EXECUTABLE}"
+        )
+        add_test(
+            NAME ntfslib_linux_check_stale_extension
+            COMMAND /bin/sh
+                "${CMAKE_CURRENT_LIST_DIR}/tests/check_stale_extension_smoke.sh"
                 "$<TARGET_FILE:ntfslib_fuse>"
                 "${MKNTFS_EXECUTABLE}"
                 "${NTFSCP_EXECUTABLE}"

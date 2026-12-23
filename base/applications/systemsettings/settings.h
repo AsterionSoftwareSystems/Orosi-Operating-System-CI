@@ -18,7 +18,7 @@
 #include <string>
 #include <vector>
 #include "resource.h"
-#include "wififail.h"
+#include <reactos/wififail.h>
 
 #ifndef min
 #define min(a, b) (((a) < (b)) ? (a) : (b))

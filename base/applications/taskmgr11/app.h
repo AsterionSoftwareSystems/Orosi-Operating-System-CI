@@ -627,6 +627,8 @@ struct ProcRow
     double   diskBps;
     double   netBps;          /* always 0 (not tracked per-process) */
     ULONG    threads, handles;
+    ULONG    gdiObjects, userObjects;
+    BOOL     guiKnown;
     LONG     basePri;
     LONGLONG createTime;
     ULONG    flags;           /* PF_*                             */

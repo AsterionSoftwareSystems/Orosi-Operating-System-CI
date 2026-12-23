@@ -103,14 +103,16 @@ static void command_append(struct command *cmd, const WCHAR *str)
     cmd->len += add;
 }
 
-static BOOL property_is_passed(const WCHAR *name)
+static BOOL property_is_passed(const WCHAR *name, BOOL costed)
 {
     static const WCHAR *const skipped[] =
     {
-        L"ACTION", L"EXECUTEACTION", L"ADDLOCAL", L"ADDSOURCE", L"ADDDEFAULT", L"ADVERTISE",
-        L"REMOVE", L"REINSTALL", L"REINSTALLMODE", L"COMPADDLOCAL", L"COMPADDSOURCE",
-        L"COMPADDDEFAULT", L"FILEADDLOCAL", L"FILEADDSOURCE", L"FILEADDDEFAULT", L"PATCH",
-        L"SOURCEDIR", L"ORIGINALDATABASE",
+        L"ACTION", L"EXECUTEACTION", L"PATCH", L"SOURCEDIR", L"ORIGINALDATABASE",
+    };
+    static const WCHAR *const settled[] =
+    {
+        L"ADDLOCAL", L"ADDSOURCE", L"ADDDEFAULT", L"ADVERTISE", L"REMOVE", L"COMPADDLOCAL",
+        L"COMPADDSOURCE", L"COMPADDDEFAULT", L"FILEADDLOCAL", L"FILEADDSOURCE", L"FILEADDDEFAULT",
     };
     const WCHAR *p;
     UINT i;
@@ -127,6 +129,11 @@ static BOOL property_is_passed(const WCHAR *name)
         if (!wcscmp(name, skipped[i]))
             return FALSE;
     }
+    for (i = 0; costed && i < ARRAY_SIZE(settled); i++)
+    {
+        if (!wcscmp(name, settled[i]))
+            return FALSE;
+    }
     return TRUE;
 }
 
@@ -134,6 +141,7 @@ struct property_walk
 {
     MSIPACKAGE *package;
     struct command *cmd;
+    BOOL costed;
 };
 
 /* the elevated run reads the package's own defaults itself */
@@ -146,7 +154,7 @@ static UINT append_property(MSIRECORD *record, void *param)
     MSIRECORD *row;
     BOOL same = FALSE;
 
-    if (!name || !value || !property_is_passed(name) || wcschr(value, '"'))
+    if (!name || !value || !property_is_passed(name, walk->costed) || wcschr(value, '"'))
         return ERROR_SUCCESS;
     row = MSI_QueryGetRecord(walk->package->db, L"SELECT `Value` FROM `Property` WHERE `Property` = '%s'", name);
     if (row)
@@ -176,7 +184,7 @@ static void append_feature_list(struct command *cmd, MSIPACKAGE *package, const 
         BOOL installed = feature->Installed == INSTALLSTATE_LOCAL || feature->Installed == INSTALLSTATE_SOURCE ||
                          feature->Installed == INSTALLSTATE_ADVERTISED;
 
-        if (feature->Action != state || (state == INSTALLSTATE_ABSENT && !installed))
+        if (feature->ActionRequest != state || (state == INSTALLSTATE_ABSENT && !installed))
             continue;
         if (wcschr(feature->Feature, '"') || wcschr(feature->Feature, ','))
             continue;
@@ -224,7 +232,7 @@ UINT msi_execute_elevated(MSIPACKAGE *package)
 {
     SHELLEXECUTEINFOW info = { sizeof(info) };
     struct command cmd = { NULL, 0, 0, FALSE }, props = { NULL, 0, 0, FALSE };
-    struct property_walk walk = { package, &props };
+    struct property_walk walk = { package, &props, FALSE };
     WCHAR exe[MAX_PATH], tmpdir[MAX_PATH], file[MAX_PATH], *database;
     HANDLE handle;
     DWORD written;
@@ -252,15 +260,19 @@ UINT msi_execute_elevated(MSIPACKAGE *package)
     command_append(&cmd, database);
     command_append(&cmd, L"\" /qn");
     free(database);
+    walk.costed = msi_get_property_int(package->db, L"CostingComplete", 0) == 1;
     if (!MSI_OpenQuery(package->db, &view, L"SELECT * FROM `_Property`"))
     {
         MSI_IterateRecords(view, NULL, append_property, &walk);
         msiobj_release(&view->hdr);
     }
-    append_feature_list(&props, package, L"ADDLOCAL", INSTALLSTATE_LOCAL);
-    append_feature_list(&props, package, L"ADDSOURCE", INSTALLSTATE_SOURCE);
-    append_feature_list(&props, package, L"ADVERTISE", INSTALLSTATE_ADVERTISED);
-    append_feature_list(&props, package, L"REMOVE", INSTALLSTATE_ABSENT);
+    if (walk.costed)
+    {
+        append_feature_list(&props, package, L"ADDLOCAL", INSTALLSTATE_LOCAL);
+        append_feature_list(&props, package, L"ADDSOURCE", INSTALLSTATE_SOURCE);
+        append_feature_list(&props, package, L"ADVERTISE", INSTALLSTATE_ADVERTISED);
+        append_feature_list(&props, package, L"REMOVE", INSTALLSTATE_ABSENT);
+    }
     command_append(&props, L"");
 
     file[0] = 0;

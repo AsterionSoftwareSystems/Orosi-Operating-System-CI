@@ -52,6 +52,7 @@ extern void func_DisplayConfigTarget(void);
 extern void func_EnumDisplaySettings(void);
 extern void func_ForegroundAfterHide(void);
 extern void func_ForegroundHideLaunch(void);
+extern void func_ForegroundNoActivate(void);
 extern void func_ForegroundRetake(void);
 extern void func_ForegroundRight(void);
 extern void func_ForegroundSwitchDesktop(void);
@@ -222,6 +223,7 @@ const struct test winetest_testlist[] =
     { "EnumDisplaySettings", func_EnumDisplaySettings },
     { "ForegroundAfterHide", func_ForegroundAfterHide },
     { "ForegroundHideLaunch", func_ForegroundHideLaunch },
+    { "ForegroundNoActivate", func_ForegroundNoActivate },
     { "ForegroundRetake", func_ForegroundRetake },
     { "ForegroundRight", func_ForegroundRight },
     { "ForegroundSwitchDesktop", func_ForegroundSwitchDesktop },

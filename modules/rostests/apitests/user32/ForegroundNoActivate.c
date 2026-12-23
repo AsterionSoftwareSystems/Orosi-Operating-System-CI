@@ -1,0 +1,188 @@
+/*
+ * PROJECT:     LiberNT API tests
+ * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
+ * PURPOSE:     A WS_EX_NOACTIVATE window never moves the foreground (Gecko fullscreen transition shape)
+ * COPYRIGHT:   Copyright 2026 Leeway Open Software
+ */
+
+#include "precomp.h"
+
+#define GECKO_EXSTYLE (WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE)
+
+static HWND CreateTestWindow(DWORD exStyle, DWORD style, LPCWSTR name)
+{
+    return CreateWindowExW(exStyle, L"static", name, style,
+                           40, 40, 300, 200, NULL, NULL, GetModuleHandleW(NULL), NULL);
+}
+
+static void PumpMessages(void)
+{
+    MSG msg;
+
+    while (PeekMessageW(&msg, NULL, 0, 0, PM_REMOVE))
+        DispatchMessageW(&msg);
+}
+
+static void CheckStillFront(HWND main, const char *where)
+{
+    ok(GetForegroundWindow() == main, "%s: the foreground moved away from the main window\n", where);
+    ok(GetActiveWindow() == main, "%s: the active window moved away from the main window\n", where);
+}
+
+static void RestoreMain(HWND main, const char *where)
+{
+    SetForegroundWindow(main);
+    PumpMessages();
+    ok(GetForegroundWindow() == main, "%s: SetForegroundWindow did not bring the main window back\n", where);
+}
+
+/* Row 1: the exact Gecko fullscreen-transition sequence must not move the foreground. */
+static void test_gecko_shape(HWND main)
+{
+    HWND trans = CreateTestWindow(GECKO_EXSTYLE, 0, L"Transition");
+
+    ok(trans != NULL, "CreateWindowExW failed, error %lu\n", GetLastError());
+    if (!trans)
+        return;
+
+    SetWindowPos(trans, HWND_TOPMOST, 40, 40, 320, 200, 0);
+    PumpMessages();
+    CheckStillFront(main, "SetWindowPos(HWND_TOPMOST, flags 0) on an invisible no-activate window");
+
+    ShowWindow(trans, SW_SHOWNA);
+    PumpMessages();
+    CheckStillFront(main, "SW_SHOWNA on a no-activate window");
+
+    DestroyWindow(trans);
+    PumpMessages();
+}
+
+/* Row 2: the same shape without WS_EX_NOACTIVATE (expectation: the window is foregrounded). */
+static void test_gecko_shape_without_noactivate(HWND main)
+{
+    HWND trans = CreateTestWindow(GECKO_EXSTYLE & ~WS_EX_NOACTIVATE, 0, L"TransitionAct");
+
+    ok(trans != NULL, "CreateWindowExW failed, error %lu\n", GetLastError());
+    if (!trans)
+        return;
+
+    SetWindowPos(trans, HWND_TOPMOST, 40, 40, 320, 200, 0);
+    PumpMessages();
+    ok(GetForegroundWindow() == trans,
+       "SetWindowPos(HWND_TOPMOST, flags 0) did not foreground the window without no-activate\n");
+
+    DestroyWindow(trans);
+    PumpMessages();
+    RestoreMain(main, "After row 2");
+}
+
+/* Row 3: SetWindowPos flags 0 on a hidden ordinary window activates it (Windows 11 measured). */
+static void test_hidden_ordinary_window(HWND main)
+{
+    HWND hwnd = CreateTestWindow(0, WS_OVERLAPPEDWINDOW, L"HiddenOrdinary");
+
+    ok(hwnd != NULL, "CreateWindowExW failed, error %lu\n", GetLastError());
+    if (!hwnd)
+        return;
+
+    SetWindowPos(hwnd, HWND_TOP, 0, 0, 0, 0, 0);
+    PumpMessages();
+    ok(GetForegroundWindow() == hwnd,
+       "SetWindowPos(flags 0) on a hidden ordinary window did not activate it\n");
+
+    DestroyWindow(hwnd);
+    PumpMessages();
+    RestoreMain(main, "After row 3");
+}
+
+/* Row 4a: a no-activate window shown with SW_SHOW by the foreground thread stays off the foreground. */
+static void test_noactivate_show_same_thread(HWND main)
+{
+    HWND hwnd = CreateTestWindow(WS_EX_NOACTIVATE, WS_POPUP, L"NoActShow");
+
+    ok(hwnd != NULL, "CreateWindowExW failed, error %lu\n", GetLastError());
+    if (!hwnd)
+        return;
+
+    ShowWindow(hwnd, SW_SHOW);
+    PumpMessages();
+    CheckStillFront(main, "SW_SHOW of a no-activate window by the foreground thread");
+
+    DestroyWindow(hwnd);
+    PumpMessages();
+}
+
+/* Row 5 (child process): a no-activate splash must not use up the start right. */
+static DWORD RunChild(void)
+{
+    HWND splash = CreateTestWindow(WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, WS_POPUP, L"Splash");
+    HWND main;
+    DWORD ret;
+
+    if (!splash)
+        return 2;
+    ShowWindow(splash, SW_SHOW);
+    PumpMessages();
+
+    main = CreateTestWindow(0, WS_OVERLAPPEDWINDOW, L"MainAfterSplash");
+    if (!main)
+    {
+        DestroyWindow(splash);
+        return 2;
+    }
+    ShowWindow(main, SW_SHOWNORMAL);
+    PumpMessages();
+    ret = (GetForegroundWindow() == main) ? 0 : 1;
+    DestroyWindow(main);
+    DestroyWindow(splash);
+    return ret;
+}
+
+START_TEST(ForegroundNoActivate)
+{
+    char **test_argv;
+    int argc = winetest_get_mainargs(&test_argv);
+    STARTUPINFOA si = { sizeof(si) };
+    PROCESS_INFORMATION pi = { 0 };
+    char cmdline[MAX_PATH + 32];
+    DWORD code = 0xdeadbeef;
+    HWND main;
+
+    if (argc >= 3 && !strcmp(test_argv[2], "child"))
+        ExitProcess(RunChild());
+
+    main = CreateTestWindow(0, WS_OVERLAPPEDWINDOW, L"ForegroundNoActivate");
+    ok(main != NULL, "CreateWindowExW failed, error %lu\n", GetLastError());
+    if (!main)
+        return;
+    ShowWindow(main, SW_SHOWNORMAL);
+    PumpMessages();
+    if (GetForegroundWindow() != main)
+    {
+        skip("The test process is not the foreground process\n");
+        DestroyWindow(main);
+        return;
+    }
+
+    test_gecko_shape(main);
+    test_gecko_shape_without_noactivate(main);
+    test_hidden_ordinary_window(main);
+    test_noactivate_show_same_thread(main);
+
+    /* Row 5: the child starts from the foreground, shows a no-activate splash, then its main window. */
+    sprintf(cmdline, "\"%s\" ForegroundNoActivate child", test_argv[0]);
+    ok(CreateProcessA(NULL, cmdline, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi),
+       "CreateProcessA failed, error %lu\n", GetLastError());
+    if (pi.hProcess)
+    {
+        WaitForSingleObject(pi.hProcess, 30000);
+        GetExitCodeProcess(pi.hProcess, &code);
+        CloseHandle(pi.hProcess);
+        CloseHandle(pi.hThread);
+    }
+    ok(code == 0, "The child's main window did not come to the front after a no-activate splash (code %lu)\n", code);
+    PumpMessages();
+    ok(GetForegroundWindow() == main, "The foreground did not return to the main window after the child\n");
+
+    DestroyWindow(main);
+}

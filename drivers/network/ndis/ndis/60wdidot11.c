@@ -2848,9 +2848,32 @@ Ndis6WdiReconnect(
     NDIS_STATUS Status = NDIS_STATUS_NOT_ACCEPTED;
     ULONG Attempt;
     ULONG Count;
+    ULONG Penalty;
+    ULONG Waited;
+    ULONG Shift;
     BOOLEAN Roaming;
     BOOLEAN Pending;
     KIRQL OldIrql;
+
+    KeAcquireSpinLock(&Wdi->StateLock, &OldIrql);
+    Shift = Wdi->Dot11.ShortLinks > 5 ? 4 : (Wdi->Dot11.ShortLinks ? Wdi->Dot11.ShortLinks - 1 : 0);
+    Penalty = Wdi->Dot11.ShortLinks ? NDIS6_WDI_RECONNECT_DELAY_MS << Shift : 0;
+    KeReleaseSpinLock(&Wdi->StateLock, OldIrql);
+    if (Penalty > NDIS6_WDI_RECONNECT_MAX_PENALTY_MS)
+        Penalty = NDIS6_WDI_RECONNECT_MAX_PENALTY_MS;
+    if (Penalty != 0)
+        DbgPrint("WDI: the last link lived under %lu s, waiting %lu ms before reconnecting\n",
+                 NDIS6_WDI_SHORT_LINK_MS / 1000, Penalty);
+    for (Waited = 0; Waited < Penalty && !Wdi->WorkerStop; Waited += 500)
+    {
+        KeAcquireSpinLock(&Wdi->StateLock, &OldIrql);
+        Roaming = Wdi->Dot11.Roaming && !Wdi->Dot11.Associated;
+        KeReleaseSpinLock(&Wdi->StateLock, OldIrql);
+        if (!Roaming)
+            return;
+        Delay.QuadPart = -(LONGLONG)500 * 10000;
+        KeDelayExecutionThread(KernelMode, FALSE, &Delay);
+    }
 
     for (Attempt = 0; Attempt < NDIS6_WDI_RECONNECT_ATTEMPTS; Attempt++)
     {
@@ -3214,6 +3237,7 @@ Ndis6WdiHandleAssociationResult(
 
         KeAcquireSpinLock(&Wdi->StateLock, &OldIrql);
         Wdi->Dot11.Associated = TRUE;
+        Wdi->Dot11.AssociatedTick = KeQueryInterruptTime();
         RtlCopyMemory(Wdi->Dot11.Bssid, Bssid, sizeof(Bssid));
         Wdi->Dot11.Qos = Params[27] != 0;
         Wdi->Dot11.BandId = Ndis6WdiRead32(Params + 36);
@@ -3421,7 +3445,15 @@ Ndis6WdiDot11Indication(
                 Roaming = Wdi->Dot11.Roaming;
                 Lost = WasAssociated && !Roaming && !Wdi->Dot11.Connecting && !Wdi->Dot11.Disconnecting;
                 if (Lost)
+                {
+                    ULONG64 Lived = (KeQueryInterruptTime() - Wdi->Dot11.AssociatedTick) / 10000;
+
                     Wdi->Dot11.Roaming = TRUE;
+                    if (Lived < NDIS6_WDI_SHORT_LINK_MS)
+                        Wdi->Dot11.ShortLinks++;
+                    else if (Lived >= NDIS6_WDI_STABLE_LINK_MS)
+                        Wdi->Dot11.ShortLinks = 0;
+                }
                 KeReleaseSpinLock(&Wdi->StateLock, OldIrql);
 
                 if (Lost)

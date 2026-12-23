@@ -156,6 +156,9 @@
 #define NDIS6_WDI_MAX_NON_WDI_OIDS  64
 #define NDIS6_WDI_RECONNECT_ATTEMPTS 3
 #define NDIS6_WDI_RECONNECT_DELAY_MS 2000
+#define NDIS6_WDI_SHORT_LINK_MS 5000
+#define NDIS6_WDI_STABLE_LINK_MS 30000
+#define NDIS6_WDI_RECONNECT_MAX_PENALTY_MS 30000
 #define NDIS6_WDI_MAX_PEERS         16
 #define NDIS6_WDI_MAX_BANDS         4
 #define NDIS6_WDI_MAX_BAND_CHANNELS 64
@@ -333,6 +336,8 @@ typedef struct _NDIS6_WDI_DOT11
     BOOLEAN MediaStreaming;
     BOOLEAN RoamQueued;
     BOOLEAN Roaming;
+    ULONG64 AssociatedTick;
+    ULONG ShortLinks;
     BOOLEAN Disconnecting;
     ULONG RoamReason;
     BOOLEAN BtmQueued;

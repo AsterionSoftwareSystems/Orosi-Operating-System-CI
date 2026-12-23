@@ -231,7 +231,7 @@ private:
             Kind != NtfsCheckIndexEntryNotRemoved && Kind != NtfsCheckMftBitmapNotWritten &&
             Kind != NtfsCheckRecordKept &&
             Kind != NtfsCheckAttributeListRebuilt && Kind != NtfsCheckClusterRangeNotRepaired &&
-            Kind != NtfsCheckBitmapRepairDeferred)
+            Kind != NtfsCheckBitmapRepairDeferred && Kind != NtfsCheckAttributeListOffsetFixed)
         {
             Out->Errors++;
             Out->FoundErrors++;
@@ -1634,12 +1634,12 @@ VolumeCheck::CheckAttributeLists()
         /* So is one whose unnamed entries carry name offset 0 (Windows 11 26100.10251) */
         if (NT_SUCCESS(File->NormalizeAttributeList(FALSE, &Dropped)) && Dropped)
         {
-            Event(NtfsCheckAttributeListBad, Number, Dropped);
+            Event(NtfsCheckAttributeListOffsetBad, Number, Dropped);
             if (RepairRecords && NT_SUCCESS(File->NormalizeAttributeList(TRUE, &Dropped)))
             {
                 Out->Errors--;
                 Out->RepairedAttributeLists++;
-                Event(NtfsCheckAttributeListFixed, Number, Dropped);
+                Event(NtfsCheckAttributeListOffsetFixed, Number, Dropped);
             }
         }
 

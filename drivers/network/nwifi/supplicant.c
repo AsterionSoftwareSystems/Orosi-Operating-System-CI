@@ -1096,7 +1096,11 @@ NwifiSupplicantSetAssociation(
             if (Offset + 2 + Length > RequestIeLength)
                 break;
             if (RequestIes[Offset] == IEEE80211_ELEMENT_RSN)
+            {
                 RsnaSetRsnIe(&Sup->Ctx, RequestIes + Offset, Length + 2);
+                DPRINT1("NWIFI: msg2 RSN IE taken from the association request, %lu bytes, tail %02x%02x\n",
+                        Length + 2, RequestIes[Offset + Length], RequestIes[Offset + Length + 1]);
+            }
             else if (RequestIes[Offset] == IEEE80211_ELEMENT_RSNXE)
                 RsnaSetRsnxe(&Sup->Ctx, RequestIes + Offset, Length + 2);
             Offset += 2 + Length;
@@ -1493,8 +1497,9 @@ NwifiSupplicantRxEapol(
         ReplyUnencrypted = FALSE;
     NdisReleaseSpinLock(&Msm->Lock);
 
-    DPRINT1("NWIFI: sup eapol in %lu out %lu state %d err %d\n",
-            Length, (ULONG)OutLen, NewState, Error);
+    DPRINT1("NWIFI: sup eapol in %lu out %lu state %d err %d key info %02x%02x\n",
+            Length, (ULONG)OutLen, NewState, Error,
+            Length >= 7 ? Eapol[5] : 0, Length >= 7 ? Eapol[6] : 0);
     if (OutLen != 0 && !DeferReply)
     {
         SendStatus = NwifiInjectL2Frame(Msm->Adapter,

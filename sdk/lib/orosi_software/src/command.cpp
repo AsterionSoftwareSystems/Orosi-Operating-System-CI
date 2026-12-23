@@ -385,6 +385,8 @@ PlanResult plan_msi(const GUID& product, MsiContext context, Action action, Priv
     plan.msi = true;
     const wchar_t* verb = action == Action::uninstall ? L"/x " : action == Action::modify ? L"/i " : L"/fomus ";
     plan.arguments = verb + guid_text(product);
+    if (action != Action::modify)
+        plan.arguments += L" /qb";
     plan.elevate = context == MsiContext::machine && privilege == Privilege::standard;
     return PlanResult{std::move(plan), {}};
 }

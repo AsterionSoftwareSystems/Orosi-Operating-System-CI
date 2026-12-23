@@ -312,6 +312,8 @@ ActionResult execute(const ActionRequest& request, std::stop_token stop)
             DWORD error = GetLastError();
             if (error == ERROR_CANCELLED)
                 return result(Outcome::elevation_denied, make_error_code(errc::elevation_cancelled));
+            if (error == ERROR_ACCESS_DISABLED_BY_POLICY)
+                return result(Outcome::elevation_denied, make_error_code(errc::access_denied));
             return result(Outcome::failed, make_error_code(errc::launch_failed));
         }
         process = info.hProcess;

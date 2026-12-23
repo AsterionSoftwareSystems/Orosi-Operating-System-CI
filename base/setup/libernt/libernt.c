@@ -1199,6 +1199,7 @@ LoadUnattendedAccountSettings(
     }
 
     GetPrivateProfileStringW(L"Unattend", L"UserName", L"User", Value, ARRAYSIZE(Value), Path);
+    TrimSetupUserName(Value);
     if (IsValidSetupUserName(Value))
         StringCchCopyW(pSetupData->UserName, ARRAYSIZE(pSetupData->UserName), Value);
 

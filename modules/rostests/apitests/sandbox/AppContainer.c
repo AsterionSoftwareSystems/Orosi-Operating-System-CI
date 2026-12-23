@@ -532,16 +532,20 @@ TestCreateAppContainerToken(void)
     UCHAR Buffer[sizeof(TOKEN_APPCONTAINER_INFORMATION) + SECURITY_MAX_SID_SIZE];
     SECURITY_CAPABILITIES Capabilities = { 0 };
     SID_AND_ATTRIBUTES Capability = { NULL, SE_GROUP_ENABLED };
-    HANDLE Base, Token = NULL, Directory = NULL;
+    HANDLE Base, Restricted = NULL, Token = NULL, Directory = NULL;
+    STARTUPINFOW Startup = { 0 };
+    PROCESS_INFORMATION Info;
+    WCHAR Application[MAX_PATH];
     DWORD Value, Length;
     PSID Package = NULL;
     NTSTATUS Status;
+    BOOL Started;
     int Own;
 
     ok(pCreate != NULL, "CreateAppContainerToken not exported by kernelbase\n");
     ok(DeriveAppContainerSidFromAppContainerName(L"sandbox_apitest_token", &Package) == S_OK, "Derive failed\n");
     Capability.Sid = CapabilitySid(SECURITY_CAPABILITY_INTERNET_CLIENT);
-    Base = SbxOpenToken(TOKEN_QUERY | TOKEN_DUPLICATE);
+    Base = SbxOpenToken(TOKEN_QUERY | TOKEN_DUPLICATE | TOKEN_ASSIGN_PRIMARY);
     if (!pCreate || !Package || !Capability.Sid || !Base) goto Cleanup;
     Capabilities.AppContainerSid = Package;
     Capabilities.Capabilities = &Capability;
@@ -565,6 +569,27 @@ TestCreateAppContainerToken(void)
         Directory = NULL;
         CloseHandle(Token);
     }
+
+    /* Made from a restricted token, it still starts a process without a privilege */
+    Token = NULL;
+    if (CreateRestrictedToken(Base, DISABLE_MAX_PRIVILEGE, 0, NULL, 0, NULL, 0, NULL, &Restricted) &&
+        pCreate(Restricted, &Capabilities, &Token) && Token)
+    {
+        GetModuleFileNameW(NULL, Application, ARRAYSIZE(Application));
+        Startup.cb = sizeof(Startup);
+        Started = CreateProcessAsUserW(Token, Application, NULL, NULL, NULL, FALSE, CREATE_SUSPENDED, NULL, NULL, &Startup, &Info);
+        ok(Started, "no process with an AppContainer token made from a restricted one: %lu\n", GetLastError());
+        if (Started)
+        {
+            TerminateProcess(Info.hProcess, 0);
+            CloseHandle(Info.hThread);
+            CloseHandle(Info.hProcess);
+        }
+        CloseHandle(Token);
+    }
+    else
+        ok(0, "no AppContainer token from a restricted token: %lu\n", GetLastError());
+    if (Restricted) CloseHandle(Restricted);
 
     /* Not a package SID */
     Capabilities.AppContainerSid = Capability.Sid;

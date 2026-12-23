@@ -89,6 +89,23 @@ SetMarquee(
     }
 }
 
+/* Setup started from its own stick or CD (not from an installed system writing a second disk) */
+static BOOL
+RunningFromSetupMedia(
+    _In_ PSETUPDATA pSetupData)
+{
+    WCHAR SystemDrive[MAX_PATH];
+    UINT DriveType;
+
+    if (pSetupData->bUpgradeOnly)
+        return TRUE;
+    if (!GetEnvironmentVariableW(L"SystemDrive", SystemDrive, ARRAYSIZE(SystemDrive) - 1))
+        return FALSE;
+    StringCchCatW(SystemDrive, ARRAYSIZE(SystemDrive), L"\\");
+    DriveType = GetDriveTypeW(SystemDrive);
+    return DriveType == DRIVE_REMOVABLE || DriveType == DRIVE_CDROM;
+}
+
 static VOID
 ReportStepFailure(
     _In_ UINT StepId,
@@ -823,7 +840,8 @@ PrepareAndDoCopyThread(
                                                   &pSetupData->USetupData.DestinationArcPath,
                                                   ((pSetupData->USetupData.BootLoaderLocation == 2) ? 1 : 0) |
                                                   (pSetupData->bWindowsFirst ? BOOT_OPTION_AFTER_WINDOWS : 0) |
-                                                  (pSetupData->bUpgrade ? BOOT_OPTION_KEEP_ORDER : 0));
+                                                  (pSetupData->bUpgrade ? BOOT_OPTION_KEEP_ORDER : 0) |
+                                                  (RunningFromSetupMedia(pSetupData) ? BOOT_OPTION_SET_BOOT_NEXT : 0));
         if (Status != STATUS_SUCCESS)
         {
             ReportStepFailure(IDS_INSTALL_BOOTLOADER, Status);

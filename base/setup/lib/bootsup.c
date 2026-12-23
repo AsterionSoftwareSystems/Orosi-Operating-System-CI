@@ -2117,7 +2117,7 @@ InstallFirmwareBootEntry(
     }
 
     /* One-shot: the restart after Setup starts this disk even if the firmware lists the stick first */
-    if (NT_SUCCESS(Status))
+    if (NT_SUCCESS(Status) && (Options & BOOT_OPTION_SET_BOOT_NEXT))
     {
         USHORT Next = (USHORT)Number;
         NTSTATUS NextStatus = SetFirmwareVariable(L"BootNext", &Next, sizeof(Next));

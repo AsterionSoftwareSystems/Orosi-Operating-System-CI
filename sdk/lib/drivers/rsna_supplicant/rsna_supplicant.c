@@ -694,6 +694,9 @@ static RSNA_STATE RsnaHandleMsg1(RSNA_CTX *ctx,
         ctx->haveSnonce = 1;
     }
 
+    if (ctx->keyDescVer == KEYINFO_VER_AES_CMAC_AES && ctx->akm == RSNA_AKM_PSK)
+        ctx->akm = RSNA_AKM_PSK_SHA256;
+
     if (ctx->akm == RSNA_AKM_SAE || ctx->akm == RSNA_AKM_PSK_SHA256)
         RsnaDerivePtkSha256(ctx->pmk, ctx->aa, ctx->spa, ctx->anonce, ctx->snonce,
                             ctx->keys.ptk, ctx->keys.ptkLen);

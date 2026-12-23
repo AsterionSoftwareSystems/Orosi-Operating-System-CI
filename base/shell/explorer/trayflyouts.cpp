@@ -6080,37 +6080,6 @@ VOID CTrayVolumeWnd::FadeOut()
     g_VolDismissTick = m_AnimT0;
 }
 
-VOID TrayVolume_Toggle(IN HWND hwndOwner, IN const RECT *prcAnchor)
-{
-    if (GetTickCount64() - g_VolDismissTick < TFY_REOPEN_GUARD_MS)
-        return;
-
-    if (g_pTrayVolume && g_pTrayVolume->IsWindow())
-    {
-        if (g_pTrayVolume->IsWindowVisible() &&
-            g_pTrayVolume->m_AnimPhase != TFY_CLOSE)
-        {
-            g_pTrayVolume->FadeOut();
-            return;
-        }
-        ::DestroyWindow(g_pTrayVolume->m_hWnd);
-        g_pTrayVolume = NULL;
-    }
-
-    CTrayVolumeWnd *pVolume = new CTrayVolumeWnd();
-    if (!pVolume)
-        return;
-
-    if (!pVolume->Create(hwndOwner, CWindow::rcDefault, NULL))
-    {
-        delete pVolume;
-        return;
-    }
-
-    g_pTrayVolume = pVolume;
-    pVolume->Toggle(hwndOwner, prcAnchor);
-}
-
 struct TFYMIXCOL
 {
     ISimpleAudioVolume *pVolume;
@@ -9893,34 +9862,6 @@ VOID CTrayPowerWnd::FadeOut()
     if (!BeginFlyoutClose(m_hWnd))
         return;
     g_PowerDismissTick = m_AnimT0;
-}
-
-VOID TrayPower_Toggle(IN HWND hwndOwner, IN const RECT *prcAnchor)
-{
-    if (GetTickCount64() - g_PowerDismissTick < TFY_REOPEN_GUARD_MS)
-        return;
-
-    if (g_pTrayPower && g_pTrayPower->IsWindow())
-    {
-        if (g_pTrayPower->IsWindowVisible() && g_pTrayPower->m_AnimPhase != TFY_CLOSE)
-        {
-            g_pTrayPower->FadeOut();
-            return;
-        }
-        ::DestroyWindow(g_pTrayPower->m_hWnd);
-        g_pTrayPower = NULL;
-    }
-
-    CTrayPowerWnd *pPower = new CTrayPowerWnd();
-    if (!pPower)
-        return;
-    if (!pPower->Create(hwndOwner, CWindow::rcDefault, NULL))
-    {
-        delete pPower;
-        return;
-    }
-    g_pTrayPower = pPower;
-    pPower->Toggle(hwndOwner, prcAnchor);
 }
 
 VOID

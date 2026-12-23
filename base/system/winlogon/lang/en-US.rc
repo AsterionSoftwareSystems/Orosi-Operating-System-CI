@@ -68,6 +68,8 @@ END
 STRINGTABLE
 BEGIN
     IDS_SIGNINGOUT "Signing out"
+    IDS_LOGOFF_FAILED_TITLE "Sign out"
+    IDS_LOGOFF_FAILED_TEXT "Orosi could not sign you out because a program is not responding. Close it and try again, or restart the computer.\n\nRestart now?"
 END
 
 STRINGTABLE

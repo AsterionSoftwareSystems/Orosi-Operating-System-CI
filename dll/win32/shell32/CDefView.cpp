@@ -110,6 +110,7 @@ struct LISTVIEW_SORT_INFO
 #define DEFVIEW_ENUM_BATCH_ITEMS 8
 #define DEFVIEW_ENUM_BATCH_MS 2
 #define DEFVIEW_FILL_TIMER_ID 0x1113
+#define DEFVIEW_FILL_RETRY_TIMER_ID 0x1114
 #define DEFVIEW_FILL_YIELD_MS 50
 #define DEFVIEW_THUMB_TIMER_ID 0x1115
 #define DEFVIEW_THUMB_BATCH 32      /* thumbnail requests per timer tick */
@@ -371,6 +372,99 @@ static inline COLORREF GetViewColor(COLORREF Clr, UINT SysFallback)
 extern HRESULT ShellViewIdToFolderViewMode(const SHELLVIEWID *pVid);
 extern const SHELLVIEWID* FolderViewModeToShellViewId(UINT FVM);
 
+class CDefViewFillItems
+{
+public:
+    struct ITEM
+    {
+        PITEMID_CHILD pidl;
+        ITEM *next;
+    };
+    ITEM *head, *tail;
+    SIZE_T count;
+
+    CDefViewFillItems() : head(NULL), tail(NULL), count(0) {}
+    ~CDefViewFillItems() { Clear(); }
+
+    HRESULT Add(PITEMID_CHILD pidl)
+    {
+        ITEM *item = static_cast<ITEM *>(SHAlloc(sizeof(*item)));
+        if (!item)
+            return E_OUTOFMEMORY;
+        item->pidl = pidl;
+        item->next = NULL;
+        if (tail)
+            tail->next = item;
+        else
+            head = item;
+        tail = item;
+        ++count;
+        return S_OK;
+    }
+
+    void Take(CDefViewFillItems &source)
+    {
+        Clear();
+        head = source.head;
+        tail = source.tail;
+        count = source.count;
+        source.head = source.tail = NULL;
+        source.count = 0;
+    }
+
+    void Clear()
+    {
+        while (head)
+        {
+            ITEM *item = head;
+            head = item->next;
+            ILFree(item->pidl);
+            SHFree(item);
+        }
+        tail = NULL;
+        count = 0;
+    }
+
+private:
+    CDefViewFillItems(const CDefViewFillItems &);
+    CDefViewFillItems &operator=(const CDefViewFillItems &);
+};
+
+struct DEFVIEW_FILL_ITEM
+{
+    ULONG_PTR pidl;
+    SIZE_T ordinal;
+};
+
+static int __cdecl CompareFillPidlPointers(const void *left, const void *right)
+{
+    ULONG_PTR a = static_cast<const DEFVIEW_FILL_ITEM *>(left)->pidl;
+    ULONG_PTR b = static_cast<const DEFVIEW_FILL_ITEM *>(right)->pidl;
+    return (a > b) - (a < b);
+}
+
+struct DEFVIEW_FILL_ORDER
+{
+    DEFVIEW_FILL_ITEM *items;
+    SIZE_T count;
+
+    const DEFVIEW_FILL_ITEM *Find(LPARAM pidl) const
+    {
+        DEFVIEW_FILL_ITEM key = {static_cast<ULONG_PTR>(pidl), 0};
+        return count ? static_cast<const DEFVIEW_FILL_ITEM *>(
+            bsearch(&key, items, count, sizeof(*items), CompareFillPidlPointers)) : NULL;
+    }
+};
+
+static INT CALLBACK CompareFillListItems(LPARAM left, LPARAM right, LPARAM context)
+{
+    const DEFVIEW_FILL_ORDER *order = reinterpret_cast<const DEFVIEW_FILL_ORDER *>(context);
+    const DEFVIEW_FILL_ITEM *a = order->Find(left), *b = order->Find(right);
+    if (a && b)
+        return (a->ordinal > b->ordinal) - (a->ordinal < b->ordinal);
+    return (b != NULL) - (a != NULL);
+}
+
 class CDefView :
     public CWindowImpl<CDefView, CWindow, CControlWinTraits>,
     public CComObjectRootEx<CComMultiThreadModelNoCS>,
@@ -479,6 +573,13 @@ private:
     ULONG m_FillListGeneration;
     BOOL m_FillListRedrawOff;
     DWORD m_FillListLastYield;
+    CDefViewFillItems m_FillItems;
+    BOOL m_FillListPreserveItems;
+    BOOL m_FillListRetryUsed;
+    BOOL m_FillListRetryPending;
+    BOOL m_FillListCommitting;
+    BOOL m_FillListRefreshPending;
+    BOOL m_FillListErrorDialog;
     CSimpleArray<PITEMID_CHILD> m_AddedDuringFill;
     DWORD m_dwPositionCookie;
     struct ITEM_POSITION
@@ -569,6 +670,8 @@ private:
     void _DoCopyToMoveToFolder(BOOL bCopy);
     HRESULT ContinueFillList(ULONG Generation);
     void FinishFillList();
+    HRESULT CommitFillList(ULONG Generation);
+    HRESULT FailFillList(HRESULT Error, ULONG Generation);
     void ClearSavedItemPositions();
     void CaptureItemPositions();
     void ApplySavedItemPositions();
@@ -662,14 +765,14 @@ public:
     PCUITEMID_CHILD _PidlByItem(int i);
     PCUITEMID_CHILD _PidlByItem(LVITEM& lvItem);
     int LV_FindItemByPidl(PCUITEMID_CHILD pidl);
-    int LV_AddItem(PCUITEMID_CHILD pidl);
+    int LV_AddItem(PCUITEMID_CHILD pidl, HRESULT *Result = NULL, PITEMID_CHILD *InsertedPidl = NULL);
     BOOLEAN LV_DeleteItem(PCUITEMID_CHILD pidl);
     BOOLEAN LV_RenameItem(PCUITEMID_CHILD pidlOld, PCUITEMID_CHILD pidlNew);
     BOOL LV_UpdateItem(INT nItem, PCUITEMID_CHILD pidl);
     BOOL LV_UpdateItem(PCUITEMID_CHILD pidl);
     void LV_RefreshItem(INT iItem);
     void LV_RefreshItems();
-    HRESULT FillList(BOOL IsRefreshCommand = TRUE);
+    HRESULT FillList(BOOL IsRefreshCommand = TRUE, BOOL IsRetry = FALSE);
     HRESULT FillFileMenu();
     HRESULT FillEditMenu();
     HRESULT FillViewMenu();
@@ -1031,6 +1134,12 @@ CDefView::CDefView() :
     m_FillListGeneration(0),
     m_FillListRedrawOff(FALSE),
     m_FillListLastYield(0),
+    m_FillListPreserveItems(FALSE),
+    m_FillListRetryUsed(FALSE),
+    m_FillListRetryPending(FALSE),
+    m_FillListCommitting(FALSE),
+    m_FillListRefreshPending(FALSE),
+    m_FillListErrorDialog(FALSE),
     m_dwPositionCookie(0),
     m_hMyComputerIcon(NULL),
     m_IconSize(0),
@@ -3013,7 +3122,7 @@ int CDefView::LV_FindItemByPidl(PCUITEMID_CHILD pidl)
     return -1;
 }
 
-int CDefView::LV_AddItem(PCUITEMID_CHILD pidl)
+int CDefView::LV_AddItem(PCUITEMID_CHILD pidl, HRESULT *Result, PITEMID_CHILD *InsertedPidl)
 {
     WCHAR text[MAX_PATH];
     LVITEMW lvItem;
@@ -3022,13 +3131,26 @@ int CDefView::LV_AddItem(PCUITEMID_CHILD pidl)
 
     ASSERT(m_ListView);
 
-    if (_DoFolderViewCB(SFVM_ADDINGOBJECT, 0, (LPARAM)pidl) == S_FALSE)
+    HRESULT hr;
+    if (InsertedPidl)
+        *InsertedPidl = NULL;
+    if (!Result)
+        Result = &hr;
+    *Result = E_INVALIDARG;
+    if (!pidl)
         return -1;
+    ULONG Generation = m_FillListGeneration;
+    *Result = _DoFolderViewCB(SFVM_ADDINGOBJECT, 0, (LPARAM)pidl);
+    if (*Result == S_FALSE)
+        return -1;
+    *Result = E_OUTOFMEMORY;
 
     lvItem.mask = LVIF_TEXT | LVIF_IMAGE | LVIF_PARAM;
     lvItem.iItem = m_ListView.GetItemCount();             // add item to lists end
     lvItem.iSubItem = 0;
     lvItem.lParam = reinterpret_cast<LPARAM>(ILClone(pidl)); // set item's data
+    if (!lvItem.lParam)
+        return -1;
     lvItem.pszText = LPSTR_TEXTCALLBACKW;                 // get text on a callback basis
     /* List mode measures every callback label before its first paint. Resolve
        labels while the enumeration is already split into bounded batches. */
@@ -3069,7 +3191,16 @@ int CDefView::LV_AddItem(PCUITEMID_CHILD pidl)
         lvItem.puColumns = m_TileColumns;
     }
 
+    if (Generation != m_FillListGeneration || m_Destroyed || !m_ListView)
+    {
+        ILFree(reinterpret_cast<PITEMID_CHILD>(lvItem.lParam));
+        *Result = E_ABORT;
+        return -1;
+    }
     int nItem = m_ListView.InsertItem(&lvItem);
+    *Result = nItem < 0 ? E_FAIL : S_OK;
+    if (nItem >= 0 && InsertedPidl)
+        *InsertedPidl = reinterpret_cast<PITEMID_CHILD>(lvItem.lParam);
     if (nItem < 0)
         ILFree(reinterpret_cast<PITEMID_CHILD>(lvItem.lParam)); // the list did not take it
     else if (m_ThumbSize && !m_pEnumIDList)
@@ -3243,8 +3374,13 @@ void CDefView::CancelFillList()
     if (++m_FillListGeneration == 0)
         ++m_FillListGeneration;
     if (m_hWnd)
+    {
         KillTimer(DEFVIEW_FILL_TIMER_ID);
+        KillTimer(DEFVIEW_FILL_RETRY_TIMER_ID);
+    }
+    m_FillListRetryPending = FALSE;
     m_pEnumIDList.Release();
+    m_FillItems.Clear();
     ClearAddedDuringFill();
     if (m_FillListRedrawOff)
     {
@@ -3568,128 +3704,236 @@ void CDefView::FireFolderViewEvent(DISPID dispid)
     }
 }
 
-HRESULT CDefView::ContinueFillList(ULONG Generation)
+HRESULT CDefView::CommitFillList(ULONG Generation)
 {
-    CComPtr<IEnumIDList> Enumerator;
-    PITEMID_CHILD pidl;
-    ULONG Fetched;
-    ULONG BatchCount = 0;
-    DWORD BatchStart;
-    HRESULT hr = S_OK;
-    BOOL Complete = FALSE;
-
-    if (Generation != m_FillListGeneration || !m_pEnumIDList ||
-        m_Destroyed || !m_ListView)
-    {
-        return E_ABORT;
-    }
-
-    if (ListView_GetEditControl(m_ListView.m_hWnd) && SetTimer(DEFVIEW_FILL_TIMER_ID, USER_TIMER_MINIMUM))
-        return S_OK;
-
-    Enumerator = m_pEnumIDList;
+    CDefViewFillItems Items;
+    CComHeapPtr<DEFVIEW_FILL_ITEM> NewItems;
+    if (m_FillItems.count && !NewItems.Allocate(m_FillItems.count))
+        return E_OUTOFMEMORY;
+    DEFVIEW_FILL_ORDER Order = {NewItems, 0};
+    Items.Take(m_FillItems);
+    m_FillListCommitting = TRUE;
     m_ListView.SetRedraw(FALSE);
     m_FillListRedrawOff = TRUE;
-    BatchStart = GetTickCount();
+    HRESULT hr = S_OK;
+    for (CDefViewFillItems::ITEM *item = Items.head; item; item = item->next)
+    {
+        HRESULT Result;
+        PITEMID_CHILD InsertedPidl;
+        LV_AddItem(item->pidl, &Result, &InsertedPidl);
+        if (Generation != m_FillListGeneration || m_Destroyed || !m_ListView)
+        {
+            hr = E_ABORT;
+            break;
+        }
+        if (FAILED(Result))
+        {
+            hr = Result;
+            break;
+        }
+        if (InsertedPidl)
+        {
+            NewItems[Order.count].pidl = reinterpret_cast<ULONG_PTR>(InsertedPidl);
+            NewItems[Order.count].ordinal = Order.count;
+            ++Order.count;
+        }
+    }
+    if (!m_Destroyed && m_ListView && Generation == m_FillListGeneration)
+    {
+        if (Order.count)
+            qsort(NewItems, Order.count, sizeof(*Order.items), CompareFillPidlPointers);
+        if (SUCCEEDED(hr) && Order.count &&
+            !ListView_SortItems(m_ListView.m_hWnd, CompareFillListItems, &Order))
+            hr = E_FAIL;
+        for (INT i = m_ListView.GetItemCount() - 1; i >= 0; --i)
+        {
+            BOOL Added = Order.Find(reinterpret_cast<LPARAM>(_PidlByItem(i))) != NULL;
+            if (Added == FAILED(hr))
+                m_ListView.DeleteItem(i);
+            if (m_Destroyed || Generation != m_FillListGeneration)
+            {
+                hr = E_ABORT;
+                break;
+            }
+        }
+    }
+    if (!m_Destroyed && m_ListView)
+    {
+        m_ListView.SetRedraw(TRUE);
+        m_ListView.InvalidateRect(NULL, FALSE);
+    }
+    m_FillListRedrawOff = FALSE;
+    m_FillListCommitting = FALSE;
+    if (SUCCEEDED(hr))
+    {
+        ClearComputerTiles();
+        ResetThumbnails();
+    }
+    return hr;
+}
+
+HRESULT CDefView::FailFillList(HRESULT Error, ULONG Generation)
+{
+    if (Generation != m_FillListGeneration || m_Destroyed || !m_ListView)
+        return E_ABORT;
+    ERR("Folder enumeration failed: generation=%lu hr=%08lx retained=%d\n",
+        Generation, Error, m_ListView.GetItemCount());
+    CancelFillList();
+    m_FillListRefreshPending = FALSE;
+    Generation = m_FillListGeneration;
+    UpdateStatusbar();
+    if (Generation != m_FillListGeneration || m_Destroyed || !m_ListView)
+        return E_ABORT;
+    if (Error == HRESULT_FROM_WIN32(ERROR_CANCELLED))
+        return Error;
+    if (!m_FillListRetryUsed)
+    {
+        m_FillListRetryUsed = TRUE;
+        if (SetTimer(DEFVIEW_FILL_RETRY_TIMER_ID, 200))
+        {
+            m_FillListRetryPending = TRUE;
+            return Error;
+        }
+    }
+    Generation = m_FillListGeneration;
+    m_FillListErrorDialog = TRUE;
+    int Choice = ShellMessageBoxW(shell32_hInstance, m_hWnd,
+        MAKEINTRESOURCEW(IDS_FOLDER_READ_ERROR), MAKEINTRESOURCEW(IDS_FILE_EXPLORER),
+        MB_RETRYCANCEL | MB_ICONERROR);
+    m_FillListErrorDialog = FALSE;
+    m_FillListRefreshPending = FALSE;
+    if (Choice == IDRETRY && !m_Destroyed && Generation == m_FillListGeneration)
+        PostMessage(SHV_FILL_LIST, m_FillListIsRefresh, 0);
+    return Error;
+}
+
+HRESULT CDefView::ContinueFillList(ULONG Generation)
+{
+    if (Generation != m_FillListGeneration || !m_pEnumIDList ||
+        m_Destroyed || !m_ListView)
+        return E_ABORT;
+    if (m_FillListCommitting)
+        return S_OK;
+    CComPtr<IShellView> KeepAlive(this);
+    CComPtr<IEnumIDList> Enumerator = m_pEnumIDList;
+    if (ListView_GetEditControl(m_ListView.m_hWnd) &&
+        SetTimer(DEFVIEW_FILL_TIMER_ID, USER_TIMER_MINIMUM))
+        return S_OK;
+
+    DWORD BatchStart = GetTickCount();
+    ULONG BatchCount = 0;
     do
     {
-        pidl = NULL;
-        Fetched = 0;
-        hr = Enumerator->Next(1, &pidl, &Fetched);
-        if (hr != S_OK || Fetched == 0)
-        {
-            Complete = TRUE;
-            break;
-        }
-
-        if (IncludeObject(pidl) == S_OK && m_ListView &&
-            !(IsAddedDuringFill(pidl) && LV_FindItemByPidl(pidl) >= 0))
-        {
-            LV_AddItem(pidl);
-        }
-        SHFree(pidl);
-        ++BatchCount;
-
+        PITEMID_CHILD pidl = NULL;
+        ULONG Fetched = 0;
+        HRESULT hr = Enumerator->Next(1, &pidl, &Fetched);
         if (Generation != m_FillListGeneration || m_Destroyed || !m_ListView)
-            break;
+        {
+            if (SUCCEEDED(hr) && Fetched == 1)
+                ILFree(pidl);
+            return E_ABORT;
+        }
+        if (FAILED(hr))
+            return FailFillList(hr, Generation);
+        if (hr == S_FALSE && Fetched == 0)
+        {
+            hr = m_FillListPreserveItems ? CommitFillList(Generation) : S_OK;
+            if (FAILED(hr))
+                return FailFillList(hr, Generation);
+            m_pEnumIDList.Release();
+            ClearAddedDuringFill();
+            FinishFillList();
+            if (m_FillListRefreshPending && !m_Destroyed)
+            {
+                m_FillListRefreshPending = FALSE;
+                PostMessage(SHV_FILL_LIST, TRUE, 0);
+            }
+            return S_OK;
+        }
+        if (hr != S_OK || Fetched != 1 || !pidl)
+        {
+            if (Fetched == 1)
+                ILFree(pidl);
+            return FailFillList(E_UNEXPECTED, Generation);
+        }
+        hr = IncludeObject(pidl);
+        if (Generation != m_FillListGeneration || m_Destroyed || !m_ListView)
+        {
+            ILFree(pidl);
+            return E_ABORT;
+        }
+        if (hr == S_OK && m_FillListPreserveItems)
+            hr = m_FillItems.Add(pidl);
+        else
+        {
+            if (hr == S_OK && !(IsAddedDuringFill(pidl) && LV_FindItemByPidl(pidl) >= 0))
+                LV_AddItem(pidl, &hr);
+            ILFree(pidl);
+            pidl = NULL;
+        }
+        if (Generation != m_FillListGeneration || m_Destroyed || !m_ListView)
+            return E_ABORT;
+        if (FAILED(hr))
+        {
+            ILFree(pidl);
+            return FailFillList(hr, Generation);
+        }
+        ++BatchCount;
     } while (BatchCount < DEFVIEW_ENUM_BATCH_ITEMS &&
              GetTickCount() - BatchStart < DEFVIEW_ENUM_BATCH_MS);
 
-    if (m_ListView)
+    if (!m_FillListPreserveItems && (ULONG)m_ListView.GetItemCount() <= BatchCount)
     {
-        /* Posted continuation messages run before WM_PAINT. Make the first
-           batch visible instead of leaving an empty view until enumeration. */
-        BOOL FirstBatch = (ULONG)m_ListView.GetItemCount() <= BatchCount;
-        if (FirstBatch || Complete)
-        {
-            m_ListView.SetRedraw(TRUE);
-            m_FillListRedrawOff = FALSE;
-            m_ListView.InvalidateRect(NULL, FALSE);
-        }
-        if (FirstBatch && !Complete)
-        {
-            m_ListView.UpdateWindow();
-            m_ListView.SetRedraw(FALSE);
-            m_FillListRedrawOff = TRUE;
-        }
+        m_ListView.InvalidateRect(NULL, FALSE);
+        m_ListView.UpdateWindow();
+        if (Generation != m_FillListGeneration || m_Destroyed || !m_ListView)
+            return E_ABORT;
     }
-
-    if (Generation != m_FillListGeneration || m_Destroyed || !m_ListView)
-        return E_ABORT;
-
-    if (Complete)
-    {
-        m_pEnumIDList.Release();
-        ClearAddedDuringFill();
-        FinishFillList();
-        return hr == S_FALSE ? S_OK : hr;
-    }
-
     if (GetTickCount() - m_FillListLastYield >= DEFVIEW_FILL_YIELD_MS &&
         HIWORD(GetQueueStatus(QS_KEY | QS_MOUSEBUTTON | QS_PAINT)))
     {
         m_FillListLastYield = GetTickCount();
-        if (m_FillListRedrawOff)
-        {
-            m_ListView.SetRedraw(TRUE);
-            m_FillListRedrawOff = FALSE;
-            m_ListView.InvalidateRect(NULL, FALSE);
-        }
         if (SetTimer(DEFVIEW_FILL_TIMER_ID, USER_TIMER_MINIMUM))
             return S_OK;
     }
-
     if (!PostMessage(SHV_FILL_LIST, 0, Generation))
     {
         DWORD Error = GetLastError();
-        CancelFillList();
-        return HRESULT_FROM_WIN32(Error);
+        return FailFillList(Error ? HRESULT_FROM_WIN32(Error) : E_FAIL, Generation);
     }
     return S_OK;
 }
 
-HRESULT CDefView::FillList(BOOL IsRefreshCommand)
+HRESULT CDefView::FillList(BOOL IsRefreshCommand, BOOL IsRetry)
 {
+    if (m_FillListCommitting || m_FillListErrorDialog)
+    {
+        m_FillListRefreshPending = TRUE;
+        return E_PENDING;
+    }
+    CComPtr<IShellView> KeepAlive(this);
+    CancelFillList();
+    ULONG Generation = m_FillListGeneration;
+    if (!IsRetry)
+        m_FillListRetryUsed = FALSE;
+    m_FillListRefreshPending = FALSE;
+    m_FillListIsRefresh = IsRefreshCommand;
+    m_FillListPreserveItems = m_ListView.GetItemCount() != 0;
+    if (!m_FillListPreserveItems)
+    {
+        ClearComputerTiles();
+        ResetThumbnails();
+    }
     DropPropCache();
+    if (IsComputerTileView())
+        m_ComputerNeedsFinalArrange = true;
     CComPtr<IEnumIDList> Enumerator;
     DWORD dFlags = SHCONTF_NONFOLDERS |
         ((m_FolderSettings.fFlags & FWF_NOSUBFOLDERS) ? 0 : SHCONTF_FOLDERS);
-    HRESULT hr;
-
-    TRACE("%p\n", this);
-
-    CancelFillList();
-    ClearComputerTiles();
-    ResetThumbnails();
-    m_FillListIsRefresh = IsRefreshCommand;
-    if (IsComputerTileView())
-        m_ComputerNeedsFinalArrange = true;
-
     SHELLSTATE shellstate;
     SHGetSetSettings(&shellstate, SSF_SHOWALLOBJECTS | SSF_SHOWSUPERHIDDEN, FALSE);
     if (GetCommDlgViewFlags() & CDB2GVF_SHOWALLFILES)
         shellstate.fShowAllObjects = shellstate.fShowSuperHidden = TRUE;
-
     if (shellstate.fShowAllObjects)
     {
         dFlags |= SHCONTF_INCLUDEHIDDEN;
@@ -3700,24 +3944,24 @@ HRESULT CDefView::FillList(BOOL IsRefreshCommand)
         dFlags |= SHCONTF_INCLUDESUPERHIDDEN;
         m_ListView.SendMessageW(LVM_SETCALLBACKMASK, LVIS_CUT, 0);
     }
-
-    // get the itemlist from the shfolder
-    hr = m_pSFParent->EnumObjects(m_hWnd, dFlags, &Enumerator);
-    if (hr != S_OK)
+    HRESULT hr = m_pSFParent->EnumObjects(m_hWnd, dFlags, &Enumerator);
+    if (Generation != m_FillListGeneration || m_Destroyed || !m_ListView)
+        return E_ABORT;
+    if (hr == S_FALSE)
     {
-        if (hr == S_FALSE)
-        {
-            FinishFillList();
-            return S_OK;
-        }
-        return hr;
+        hr = CommitFillList(Generation);
+        if (FAILED(hr))
+            return FailFillList(hr, Generation);
+        FinishFillList();
+        return S_OK;
     }
-    if (!Enumerator)
-        return E_UNEXPECTED;
-
+    if (FAILED(hr))
+        return FailFillList(hr, Generation);
+    if (hr != S_OK || !Enumerator)
+        return FailFillList(E_UNEXPECTED, Generation);
     m_pEnumIDList = Enumerator;
-    if (!PostMessage(SHV_FILL_LIST, 0, m_FillListGeneration))
-        return ContinueFillList(m_FillListGeneration);
+    if (!PostMessage(SHV_FILL_LIST, 0, Generation))
+        return ContinueFillList(Generation);
     return S_OK;
 }
 
@@ -3734,6 +3978,17 @@ LRESULT CDefView::OnFillList(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHan
 
 LRESULT CDefView::OnTimer(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandled)
 {
+    if (wParam == DEFVIEW_FILL_RETRY_TIMER_ID)
+    {
+        bHandled = TRUE;
+        KillTimer(DEFVIEW_FILL_RETRY_TIMER_ID);
+        if (m_FillListRetryPending && !m_pEnumIDList)
+        {
+            m_FillListRetryPending = FALSE;
+            FillList(m_FillListIsRefresh, TRUE);
+        }
+        return 0;
+    }
     if (wParam == DEFVIEW_THUMB_TIMER_ID)
     {
         bHandled = TRUE;
@@ -5160,6 +5415,8 @@ LRESULT CDefView::OnKillFocus(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHa
 // the CmdID's are the ones from the context menu
 LRESULT CDefView::OnCommand(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandled)
 {
+    if (m_FillListCommitting)
+        return 0;
     DWORD dwCmdID;
     DWORD dwCmd;
     HWND  hwndCmd;
@@ -5341,6 +5598,10 @@ LRESULT CDefView::OnNotify(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandl
     lpnmh = (LPNMHDR)lParam;
     lpnmlv = (LPNMLISTVIEW)lpnmh;
     lpdi = (NMLVDISPINFOW *)lpnmh;
+
+    if (m_FillListCommitting && lpnmh->code != LVN_GETDISPINFOW &&
+        lpnmh->code != LVN_DELETEITEM && lpnmh->code != LVN_DELETEALLITEMS)
+        return 0;
 
     TRACE("%p CtlID=%u lpnmh->code=%x\n", this, CtlID, lpnmh->code);
 
@@ -5788,11 +6049,18 @@ static BOOL ILIsParentOrSpecialParent(PCIDLIST_ABSOLUTE pidl1, PCIDLIST_ABSOLUTE
 
 LRESULT CDefView::OnChangeNotify(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandled)
 {
+    if (m_FillListCommitting || m_FillListErrorDialog)
+    {
+        m_FillListRefreshPending = TRUE;
+        return 0;
+    }
     DropPropCache();
     // The change notify can come before WM_CREATE
     if (!m_ListView)
         return FALSE;
 
+    if (m_pEnumIDList)
+        m_FillListRefreshPending = TRUE;
     HANDLE hChange = (HANDLE)wParam;
     DWORD dwProcID = (DWORD)lParam;
     PIDLIST_ABSOLUTE *Pidls;
@@ -5823,6 +6091,9 @@ LRESULT CDefView::OnChangeNotify(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &
     HRESULT hr;
     PITEMID_CHILD child0 = NULL, child1 = NULL;
     CComHeapPtr<ITEMIDLIST_RELATIVE> pidl0Temp, pidl1Temp;
+    // A drive is an item of This PC only: elsewhere it is a blank row that stops LV_FindItemByPidl
+    const BOOL bComputerView = _ILIsMyComputer(m_pidlParent) && _ILIsPidlSimple(m_pidlParent);
+    BOOL bForeignDrive = FALSE;
     if (lEvent != SHCNE_UPDATEIMAGE && lEvent < SHCNE_EXTENDED_EVENT)
     {
         if (_ILIsSpecialFolder(Pidls[0]) || ILIsParentOrSpecialParent(m_pidlParent, Pidls[0]))
@@ -5831,8 +6102,11 @@ LRESULT CDefView::OnChangeNotify(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &
             hr = SHGetRealIDL(m_pSFParent, child0, &pidl0Temp);
             if (SUCCEEDED(hr))
                 child0 = pidl0Temp;
-            else if (_ILIsDrive(child0) && _ILIsDesktop(m_pidlParent))
-                child0 = NULL; // a path-built drive IDL is no desktop item: blank icon row
+            else if (_ILIsDrive(child0) && !bComputerView)
+            {
+                child0 = NULL;
+                bForeignDrive = TRUE;
+            }
         }
         if (_ILIsSpecialFolder(Pidls[1]) || ILIsParentOrSpecialParent(m_pidlParent, Pidls[1]))
         {
@@ -5840,6 +6114,8 @@ LRESULT CDefView::OnChangeNotify(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &
             hr = SHGetRealIDL(m_pSFParent, child1, &pidl1Temp);
             if (SUCCEEDED(hr))
                 child1 = pidl1Temp;
+            else if (_ILIsDrive(child1) && !bComputerView)
+                child1 = NULL;
         }
     }
 
@@ -5894,7 +6170,7 @@ LRESULT CDefView::OnChangeNotify(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &
                 Refresh();
             else if (child0)
                 LV_UpdateItem(child0);
-            else
+            else if (!bForeignDrive)
                 Refresh();
             UpdateStatusbar();
             break;
@@ -6130,6 +6406,11 @@ HRESULT WINAPI CDefView::UIActivate(UINT uState)
 
 HRESULT WINAPI CDefView::Refresh()
 {
+    if (m_FillListCommitting || m_FillListErrorDialog)
+    {
+        m_FillListRefreshPending = TRUE;
+        return E_PENDING;
+    }
     TRACE("(%p)\n", this);
 
     if (!m_pEnumIDList)
@@ -6143,8 +6424,7 @@ HRESULT WINAPI CDefView::Refresh()
         _MergeMenus();
     }
 
-    m_ListView.DeleteAllItems();
-    FillList();
+    HRESULT hr = FillList();
     DefViewTasks_Refresh(m_hWndTasks);
 
     if (m_bmenuBarInitialized)
@@ -6153,7 +6433,7 @@ HRESULT WINAPI CDefView::Refresh()
         _MergeMenus();
     }
 
-    return S_OK;
+    return hr;
 }
 
 HRESULT WINAPI CDefView::CreateViewWindow(IShellView *lpPrevView, LPCFOLDERSETTINGS lpfs, IShellBrowser *psb, RECT *prcView, HWND *phWnd)
@@ -8760,6 +9040,11 @@ HRESULT STDMETHODCALLTYPE CDefView::AutoArrange()
 
 HRESULT STDMETHODCALLTYPE CDefView::AddObject(PITEMID_CHILD pidl, UINT *item)
 {
+    if (m_FillListCommitting)
+    {
+        m_FillListRefreshPending = TRUE;
+        return E_PENDING;
+    }
     TRACE("(%p)->(%p %p)\n", this, pidl, item);
     if (!m_ListView)
     {
@@ -8778,6 +9063,11 @@ HRESULT STDMETHODCALLTYPE CDefView::GetObject(PITEMID_CHILD *pidl, UINT item)
 
 HRESULT STDMETHODCALLTYPE CDefView::RemoveObject(PITEMID_CHILD pidl, UINT *item)
 {
+    if (m_FillListCommitting)
+    {
+        m_FillListRefreshPending = TRUE;
+        return E_PENDING;
+    }
     TRACE("(%p)->(%p %p)\n", this, pidl, item);
 
     if (!m_ListView)

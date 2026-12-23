@@ -436,7 +436,7 @@ GetSystemVersionString(OUT PWSTR pwszzVersion,
         /* String for Safe Mode */
         Status = RtlStringCchPrintfW(pwszzVersion,
                                      cchDest,
-                                     L"Orosi \u00b7 Development Preview (Target: Windows 11 24H2 %u.%u%s) %wZ-%.*S LBI " LIBERNT_LBI_BUILD_WSTR L"\n",
+                                     L"Orosi \u00b7 Development Preview (Target: Windows 11 24H2 %u.%u%s) %wZ-%.*S LBI " LIBERNT_LBI_BUILD_WSTR OROSI_STAGE_SUFFIX_WSTR L"\n",
                                      (VerInfo.dwBuildNumber & 0xFFFF),
                                      (ULONG)VER_PRODUCTBUILD_QFE,
                                      VersionBuffer,
@@ -451,7 +451,7 @@ GetSystemVersionString(OUT PWSTR pwszzVersion,
                                      cchDest,
                                      L"Orosi \u00b7 Development Preview\n"
                                      L"Target: Windows 11 24H2 %u.%u%s\n"
-                                     L"Build %wZ-%.*S LBI " LIBERNT_LBI_BUILD_WSTR L"\n",
+                                     L"Build %wZ-%.*S LBI " LIBERNT_LBI_BUILD_WSTR OROSI_STAGE_SUFFIX_WSTR L"\n",
                                      (VerInfo.dwBuildNumber & 0xFFFF),
                                      (ULONG)VER_PRODUCTBUILD_QFE,
                                      VersionBuffer,
@@ -465,7 +465,7 @@ GetSystemVersionString(OUT PWSTR pwszzVersion,
         /* Fall-back string */
         Status = RtlStringCchPrintfW(pwszzVersion,
                                      cchDest,
-                                     L"Orosi \u00b7 Development Preview %wZ-%.*S LBI " LIBERNT_LBI_BUILD_WSTR L"\n",
+                                     L"Orosi \u00b7 Development Preview %wZ-%.*S LBI " LIBERNT_LBI_BUILD_WSTR OROSI_STAGE_SUFFIX_WSTR L"\n",
                                      &BuildLabString,
                                      ArchLength,
                                      Arch);

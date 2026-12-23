@@ -25,6 +25,7 @@
 #define WLHL_CPUS_UNLOCK            2   /* CPUS_UNLOCK_WORKSTATION */
 #define WLHL_CPUS_CHANGE_PASSWORD   3   /* CPUS_CHANGE_PASSWORD */
 #define WLHL_CHANGE_SIGNED_IN       0x200   /* g_ChangeFor: a change the signed-in user asked for from the options */
+#define WLHL_ACTION_CANCEL          0x1001  /* g_PendingAction: the fallback dialog sends the user back to the desktop */
 #define WLHL_ACTION_CHANGED         0x1000  /* g_PendingAction: that change went through (never from the host) */
 
 #define WLHL_WINLOGON_KEY   L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon"
@@ -1407,7 +1408,7 @@ WlHlTerminalProc(
             LOGON_STATE State = g_Session ? g_Session->LogonState : STATE_LOGGED_OFF;
             BOOL SignedOut = (State == STATE_LOGGED_OFF || State == STATE_LOGGED_OFF_SAS ||
                               State == STATE_LOCKED || State == STATE_LOCKED_SAS);
-            BOOL Power = !SignedOut || WlHlShutdownWithoutLogon();     /* same gate as the host's flyout */
+            BOOL Power = SignedOut ? WlHlShutdownWithoutLogon() : (g_Session != NULL && WlHostMayPower(g_Session));
 
             if (LoadStringW(hAppInstance, Id, Text, ARRAYSIZE(Text)) == 0)
                 Text[0] = UNICODE_NULL;
@@ -1423,7 +1424,16 @@ WlHlTerminalProc(
                 return TRUE;
             }
             if (LOWORD(wParam) == IDCANCEL)
-                return TRUE;            /* nothing dismisses it but a launch or a power action */
+            {
+                if (g_Session != NULL && g_Session->LogonState == STATE_LOGGED_ON_SAS)
+                {
+                    EnterCriticalSection(&g_SubmitLock);
+                    g_PendingAction = WLHL_ACTION_CANCEL;
+                    LeaveCriticalSection(&g_SubmitLock);
+                    SetEvent(g_SubmitEvent);
+                }
+                return TRUE;
+            }
             break;
         case WM_LUT_CLOSE:
             DestroyWindow(Dialog);
@@ -1747,6 +1757,8 @@ WlHostLoggedOutSas(
     }
     if (!WlHlEnsureHost(WLHL_CPUS_LOGON, CadFlag, WLHL_READY_MS))
     {
+        ERR("WL: no logon UI for the sign-in page, offering restart and shutdown\n");
+        WlHlShowTerminal(WlHostTerminalLevels);
         WlHlSetAccepting(FALSE);
         return WLX_SAS_ACTION_NONE;
     }
@@ -1793,7 +1805,11 @@ WlHostLoggedOutSas(
         {
             /* The host died or hung; the level machine already chose the next tier. */
             if (!WlHlEnsureHost(WLHL_CPUS_LOGON, CadFlag, WLHL_READY_MS))
+            {
+                ERR("WL: logon UI gone and cannot be restarted, offering restart and shutdown\n");
+                WlHlShowTerminal(WlHostTerminalLevels);
                 break;
+            }
             continue;
         }
 
@@ -1956,6 +1972,13 @@ WlHlUserMayShutdown(
     return FALSE;
 }
 
+BOOL
+WlHostMayPower(
+    _In_ PWLSESSION Session)
+{
+    return Session->UserToken == NULL ? WlHlShutdownWithoutLogon() : WlHlUserMayShutdown(Session);
+}
+
 /* What the options page offers, as msgina's LoadOptions decides it (HKLM, then the user's policies). */
 static DWORD
 WlHlOptionsFlags(
@@ -2002,34 +2025,64 @@ WlHostLoggedOnSas(
     HANDLE Waits[2];
     DWORD Result = WLX_SAS_ACTION_NONE;
     DWORD Flags = WlHlOptionsFlags(Session);
+    BOOL Shown = FALSE;
+    BOOL Fallback = FALSE;
 
     if (g_SubmitEvent == NULL)
         return WLX_SAS_ACTION_NONE;
     WlHostOnSas();
     WlHlStopHost();
-    if (!WlHlEnsureHost(0, 0, WLHL_READY_MS))
-        return WLX_SAS_ACTION_NONE;
 
     EnterCriticalSection(&g_SubmitLock);
     g_OptionsFlags = Flags;
     g_PendingAction = 0;
     g_OptionsUp = TRUE;
     LeaveCriticalSection(&g_SubmitLock);
-    EnterCriticalSection(&g_LaunchLock);
-    g_HostScenario = WLHL_SCENARIO_OPTIONS;
-    LeaveCriticalSection(&g_LaunchLock);
-    WlHlPost(WluiCmdShowOptions, WLHL_SCENARIO_OPTIONS, Flags, 0, 0, Session->UserName, NULL);
-    LogonStage("options-shown");
+
+    if (!WlHlEnsureHost(0, 0, WLHL_READY_MS))
+    {
+        ERR("WL: no logon UI for the options page, offering restart and shutdown\n");
+        Fallback = TRUE;
+    }
+    else
+    {
+        EnterCriticalSection(&g_LaunchLock);
+        g_HostScenario = WLHL_SCENARIO_OPTIONS;
+        LeaveCriticalSection(&g_LaunchLock);
+        Shown = WlHlWaitShown(WlHlPost(WluiCmdShowOptions, WLHL_SCENARIO_OPTIONS, Flags, 0, 0, Session->UserName, NULL));
+        LogonStage("options-shown");
+        if (!Shown)
+        {
+            ERR("WL: logon UI never showed the options page, offering restart and shutdown\n");
+            Fallback = TRUE;
+        }
+    }
+    if (Fallback)
+    {
+        LogonStage("options-fallback");
+        WlHlStopHost();
+        WlHlShowTerminal(WlHostTerminalLevels);
+        if (!WlHlTerminalUp())
+        {
+            ERR("WL: the fallback dialog is not up either, back to the desktop\n");
+            Fallback = FALSE;
+            goto Done;
+        }
+    }
 
     for (;;)
     {
-        DWORD Which, Action;
+        DWORD Which, Action, Count = 1;
 
         Waits[0] = g_SubmitEvent;
-        Waits[1] = WlHostEndedEvent(g_Launch);
+        if (!Fallback)
+        {
+            Waits[1] = WlHostEndedEvent(g_Launch);
+            Count = 2;
+        }
         /* Queued messages wake the wait too (see WlHostLoggedOutSas). */
-        Which = MsgWaitForMultipleObjectsEx(2, Waits, INFINITE, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
-        if (Which == WAIT_OBJECT_0 + 2)
+        Which = MsgWaitForMultipleObjectsEx(Count, Waits, INFINITE, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+        if (Which == WAIT_OBJECT_0 + Count)
         {
             MSG Msg;
             BOOL Quit = FALSE;
@@ -2045,11 +2098,11 @@ WlHostLoggedOnSas(
                 DispatchMessageW(&Msg);
             }
             /* A logoff or shutdown notification ran nested in here, or the host went away. */
-            if (Quit || Session->LogonState != STATE_LOGGED_ON_SAS || g_Launch == NULL)
+            if (Quit || Session->LogonState != STATE_LOGGED_ON_SAS || (!Fallback && g_Launch == NULL))
                 break;
             continue;
         }
-        if (Which == WAIT_OBJECT_0 + 1)
+        if (!Fallback && Which == WAIT_OBJECT_0 + 1)
             break;                      /* the host ended: back to the desktop */
 
         EnterCriticalSection(&g_SubmitLock);
@@ -2117,6 +2170,7 @@ WlHostLoggedOnSas(
         break;                          /* Cancel and anything else: back to the desktop */
     }
 
+Done:
     EnterCriticalSection(&g_SubmitLock);
     g_OptionsUp = FALSE;
     g_PendingAction = 0;
@@ -2124,6 +2178,8 @@ WlHostLoggedOnSas(
         g_ChangeFor = 0;
     LeaveCriticalSection(&g_SubmitLock);
     WlHlStopHost();
+    if (Fallback)
+        WlHlCloseTerminal();
     return Result;
 }
 

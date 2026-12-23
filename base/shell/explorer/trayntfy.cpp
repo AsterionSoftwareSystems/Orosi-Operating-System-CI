@@ -212,6 +212,7 @@ class CTrayQuickSettingsButton :
 {
     BOOL m_bHot;
     BOOL m_bPressed;
+    BOOL m_bClosePress;
     BOOL m_bTracking;
     BOOL m_bFrameStarted;
     BOOL m_bFocus;
@@ -343,7 +344,7 @@ class CTrayQuickSettingsButton :
 
 public:
     CTrayQuickSettingsButton() :
-        m_bHot(FALSE), m_bPressed(FALSE), m_bTracking(FALSE), m_bFrameStarted(FALSE), m_bFocus(FALSE),
+        m_bHot(FALSE), m_bPressed(FALSE), m_bClosePress(FALSE), m_bTracking(FALSE), m_bFrameStarted(FALSE), m_bFocus(FALSE),
         m_hwndPager(NULL), m_hwndRestore(NULL), m_iTip(-2)
     {
         ZeroMemory(&m_Group, sizeof(m_Group));
@@ -459,6 +460,7 @@ public:
     LRESULT OnLButtonDown(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled)
     {
         m_bPressed = TRUE;
+        m_bClosePress = TrayQuickSettings_PressCloses();
         SetCapture();
         Invalidate(FALSE);
         return 0;
@@ -475,7 +477,13 @@ public:
         ReleaseCapture();
         GetClientRect(&rc);
         if (PtInRect(&rc, pt))
-            Open();
+        {
+            if (m_bClosePress)
+                TrayQuickSettings_Close();
+            else
+                Open();
+        }
+        m_bClosePress = FALSE;
         Invalidate(FALSE);
         return 0;
     }
@@ -497,6 +505,7 @@ public:
         if (m_bPressed && (HWND)lParam != m_hWnd)
         {
             m_bPressed = FALSE;
+            m_bClosePress = FALSE;
             Invalidate(FALSE);
         }
         return 0;

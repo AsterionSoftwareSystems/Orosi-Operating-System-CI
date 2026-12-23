@@ -86,6 +86,7 @@ typedef struct _REDIRECT_ENTRY
 #define COMPOSITION_ANIM_MINIMIZE_100NS (200LL * 10000LL)
 #define COMPOSITION_ANIM_RESTORE_100NS  (250LL * 10000LL)
 #define COMPOSITION_ANIM_MOVE_100NS     (175LL * 10000LL)
+#define COMPOSITION_ANIM_WAIT_100NS     (50LL * 10000LL) /* maximize waits this long for new content */
 
 static REDIRECT_ENTRY  g_Redirects[COMPOSITION_MAX_WINDOWS];
 static ULONG           g_RedirectHighWater = 0;
@@ -1895,6 +1896,23 @@ IntCompositionStartAnimation(_Inout_ REDIRECT_ENTRY *Entry,
     IntCompositionMarkDamage(FALSE);
 }
 
+/* Animate the retained front when the maximized content is not painted in time. */
+static VOID
+IntCompositionStartHeldMaximize(_Inout_ REDIRECT_ENTRY *Entry, _In_ LONGLONG Now)
+{
+    if (!Entry->AnimPending || Now - Entry->AnimStart < COMPOSITION_ANIM_WAIT_100NS)
+        return;
+
+    IntCompositionDamageHeld(&Entry->Redirect, (PRECTL)&Entry->Wnd->rcWindow);
+    IntCompositionAccumulatePositionDamage(&Entry->AnimDamage);
+    Entry->Redirect.FrontScaled = TRUE;
+    Entry->Redirect.FrontOffset.x = Entry->Redirect.FrontOffset.y = 0;
+    Entry->AnimPending = FALSE;
+    Entry->AnimFlags = DWM_ANIM_MOVE;
+    Entry->AnimStart = Now;
+    IntCompositionMarkDamage(FALSE);
+}
+
 static ULONG
 IntCompositionCubeRoot(_In_ ULONGLONG Value)
 {
@@ -3324,7 +3342,10 @@ IntCompositionDwmGetFrame(_In_ PVOID pUser)
         if (IntCompositionPublishHeld(e, now, TRUE))
             InterlockedExchange(&g_CompositionDamaged, TRUE);
         else if (e->Redirect.FrontHeld)
+        {
             PaintDamageDeferred = TRUE;
+            IntCompositionStartHeldMaximize(e, now);
+        }
     }
 
     /* Consume only the damage that existed before this snapshot. A GDI draw

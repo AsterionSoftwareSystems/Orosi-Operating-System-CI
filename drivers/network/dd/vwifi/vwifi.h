@@ -37,7 +37,7 @@
 #define VWIFI_BEACON_PERIOD         100
 
 /* Maximum number of simulated BSS entries. */
-#define VWIFI_MAX_BSS               3
+#define VWIFI_MAX_BSS               7
 
 #define VWIFI_MAX_JOBS              8
 
@@ -58,6 +58,10 @@ typedef struct _VWIFI_FAKE_BSS
     USHORT CapabilityInformation;  /* 802.11 capability bits                */
     DOT11_AUTH_ALGORITHM AuthAlgorithm; /* what this AP requires            */
     BOOLEAN RoamAfterConnect;
+    ULONG FailAssociations;         /* the next N association attempts fail  */
+    ULONG AppearAfterMs;            /* hidden from scans until the adapter is this old */
+    ULONG AssocDelayMs;             /* the association answers this late     */
+    ULONG FirstAssocDelayMs;        /* only the first association answers this late */
 } VWIFI_FAKE_BSS, *PVWIFI_FAKE_BSS;
 
 typedef enum _VWIFI_CONN_STATE
@@ -115,6 +119,7 @@ typedef struct _VWIFI_ADAPTER
     VWIFI_DOT11_STATE Dot11;
     VWIFI_FAKE_BSS Bss[VWIFI_MAX_BSS];
     ULONG BssCount;
+    ULONG64 StartTime;              /* KeQueryInterruptTime at adapter start (100 ns) */
 
     /* Connection engine. */
     VWIFI_CONN_STATE ConnState;

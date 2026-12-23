@@ -20,9 +20,9 @@ struct IAudioEndpointVolume;
 namespace QuickSettings
 {
 
-enum class Page { Main, Audio, Wifi };
+enum class Page { Main, Audio, Wifi, Add };
 
-enum class TileKind { Network, Bluetooth, Accessibility };
+enum class TileKind { Network, Bluetooth, Airplane, EnergySaver, Accessibility };
 
 /* One focusable or clickable element of the visible page; the accessibility tree mirrors this list */
 enum class ItemKind
@@ -38,6 +38,10 @@ enum class ItemKind
     Settings,
     Back,
     OutputDevice,
+    EditButton,
+    DoneButton,
+    AddButton,
+    AddTileRow,
     WifiRadio,
     WifiNetwork,
     WifiAuto,
@@ -159,6 +163,13 @@ private:
     BOOL m_bFocusVisible;
     int m_iDrag;
     BOOL m_bTracking;
+    BOOL m_bEdit;
+    int m_iDragTile;
+    BOOL m_bTileDragging;
+    int m_iDropBefore;
+    POINT m_ptTilePress;
+    WCHAR m_szHidden[16][24];
+    UINT m_cHidden;
 
     int Sc(int v) const { return ShellScaleForDpi(v); }
     VOID LoadAudio();
@@ -168,6 +179,7 @@ private:
     VOID Layout();
     VOID LayoutMain();
     VOID LayoutAudio();
+    VOID LayoutAdd();
     VOID LayoutWifi();
     int SelectedNetwork() const;
     VOID LoadNetworks();
@@ -186,6 +198,12 @@ private:
     VOID Activate(int iItem);
     VOID ToggleTile(UINT iTile);
     VOID MoreTile(UINT iTile);
+    VOID SetEdit(BOOL bOn);
+    VOID UnpinTile(UINT iTile);
+    VOID MoveTile(UINT iTile, UINT iBefore);
+    VOID AddHiddenTile(TileKind Kind);
+    VOID LoadTileLayout();
+    VOID SaveTileLayout();
     VOID SetVolume(int nPercent);
     VOID ToggleMute();
     VOID SetBrightness(int nPercent);
@@ -197,6 +215,7 @@ private:
     VOID PaintMain(ShellFrame::Canvas &canvas);
     VOID PaintAudio(ShellFrame::Canvas &canvas);
     VOID PaintWifi(ShellFrame::Canvas &canvas);
+    VOID PaintAdd(ShellFrame::Canvas &canvas);
     VOID PaintSwitch(ShellFrame::Canvas &canvas, const RECT &rc, BOOL bOn, BOOL bHot);
     VOID PaintButton(ShellFrame::Canvas &canvas, int iItem, LPCWSTR pszText, BOOL bPrimary);
     VOID PaintTile(ShellFrame::Canvas &canvas, UINT iTile, const RECT &rcTile, const RECT &rcMore);

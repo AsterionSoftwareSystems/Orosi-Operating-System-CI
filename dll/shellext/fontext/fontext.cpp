@@ -103,7 +103,13 @@ STDAPI DllRegisterServer()
 
     // On an installed system only TrustedInstaller may write this file
     if (FileHasContents(Path, DesktopIniContents, strlen(DesktopIniContents)))
+    {
+        const DWORD dwRequired = FILE_ATTRIBUTE_SYSTEM | FILE_ATTRIBUTE_HIDDEN;
+        dwAttributes = GetFileAttributesW(Path);
+        if ((dwAttributes & dwRequired) != dwRequired)
+            SetFileAttributesW(Path, dwAttributes | dwRequired);
         return S_OK;
+    }
 
     hFile = CreateFileW(Path, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_SYSTEM | FILE_ATTRIBUTE_HIDDEN, NULL);
     if (hFile == INVALID_HANDLE_VALUE)

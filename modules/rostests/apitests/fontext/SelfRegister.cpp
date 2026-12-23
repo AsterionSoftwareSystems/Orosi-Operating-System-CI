@@ -32,12 +32,42 @@ static BOOL CanWrite(PCWSTR Path)
     return TRUE;
 }
 
+static BOOL HasRequiredAttributes(PCWSTR Path)
+{
+    const DWORD Required = FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM;
+    DWORD Attributes = GetFileAttributesW(Path);
+    return Attributes != INVALID_FILE_ATTRIBUTES && (Attributes & Required) == Required;
+}
+
+static void TestAttributes(PFN_REGISTER pRegister, PCWSTR Path)
+{
+    if (!SetFileAttributesW(Path, FILE_ATTRIBUTE_NORMAL))
+    {
+        skip("The attributes cannot be changed: error %lu\n", GetLastError());
+        return;
+    }
+    ok(!HasRequiredAttributes(Path), "attributes are still set\n");
+    HRESULT hr = pRegister();
+    ok(hr == S_OK, "DllRegisterServer without the attributes: 0x%08lx\n", hr);
+    ok(HasRequiredAttributes(Path), "attributes 0x%lx\n", GetFileAttributesW(Path));
+}
+
 static void TestReadOnlyRights(PFN_REGISTER pRegister, PCWSTR Path)
 {
     BYTE Saved[1024];
     DWORD Needed;
     PSECURITY_DESCRIPTOR pReadOnly = NULL;
     BOOL Changed = FALSE;
+    WCHAR Volume[MAX_PATH];
+    DWORD Flags = 0;
+
+    if (!GetVolumePathNameW(Path, Volume, _countof(Volume)) ||
+        !GetVolumeInformationW(Volume, NULL, 0, NULL, NULL, &Flags, NULL, 0) ||
+        !(Flags & FILE_PERSISTENT_ACLS))
+    {
+        skip("The volume has no access rights\n");
+        return;
+    }
 
     if (CanWrite(Path))
     {
@@ -97,12 +127,12 @@ START_TEST(SelfRegister)
     DWORD cbBefore = ReadIni(Path, Before, sizeof(Before));
     ok(cbBefore != 0, "desktop.ini is empty\n");
 
+    TestAttributes(pRegister, Path);
     TestReadOnlyRights(pRegister, Path);
 
     DWORD cbAfter = ReadIni(Path, After, sizeof(After));
     ok(cbAfter == cbBefore && !memcmp(Before, After, cbBefore), "desktop.ini changed\n");
-    ok((GetFileAttributesW(Path) & (FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM)) ==
-       (FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM), "attributes 0x%lx\n", GetFileAttributesW(Path));
+    ok(HasRequiredAttributes(Path), "attributes 0x%lx\n", GetFileAttributesW(Path));
 
     FreeLibrary(hModule);
 }

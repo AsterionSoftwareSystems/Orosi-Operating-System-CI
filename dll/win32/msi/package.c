@@ -181,6 +181,10 @@ static void free_package_structures( MSIPACKAGE *package )
         free( file->Version );
         free( file->Language );
         if (msi_is_global_assembly( file->Component )) DeleteFileW( file->TargetPath );
+#ifdef __REACTOS__
+        if (file->backup) DeleteFileW( file->backup );
+        free( file->backup );
+#endif
         free( file->TargetPath );
         free( file );
     }

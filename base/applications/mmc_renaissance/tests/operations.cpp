@@ -6,6 +6,7 @@
 #include "devmgr.hpp"
 #include "fsmgmt.hpp"
 #include "msconfig_pages.hpp"
+#include <array>
 #include <map>
 #include <set>
 #include <winevt.h>
@@ -163,7 +164,8 @@ void msconfigLegacy(){step(L"Legacy page",[&]{
     HWND page=CreateDialogParamW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(27),GetDesktopWindow(),msconfigLegacyPage,0);check(page!=nullptr,L"page created");if(!page)return;
     int on=desktop?2701:2702,other=desktop?2702:2701;
     check(IsDlgButtonChecked(page,on)==BST_CHECKED&&IsDlgButtonChecked(page,other)!=BST_CHECKED,L"the page shows the choice");
-    CheckRadioButton(page,2701,2702,other);SendMessageW(page,WM_COMMAND,MAKEWPARAM(other,BN_CLICKED),LPARAM(GetDlgItem(page,other)));
+    SendDlgItemMessageW(page,other,BM_CLICK,0,0);
+    check(IsDlgButtonChecked(page,other)==BST_CHECKED&&IsDlgButtonChecked(page,on)!=BST_CHECKED,L"a click selects one choice only");
     auto touched=productType();check(touched.present==before.present&&touched.value==before.value,L"nothing is written before Apply");
     PSHNOTIFY n{};n.hdr.code=PSN_APPLY;SendMessageW(page,WM_NOTIFY,0,LPARAM(&n));auto after=productType();
     check(after.present&&after.value==DWORD(!desktop),L"Apply writes the other choice");check(reportedAsWorkstation()==!desktop,L"and it reads back");
@@ -171,6 +173,7 @@ void msconfigLegacy(){step(L"Legacy page",[&]{
     if(before.present)reportAsWorkstation(before.value!=0);else RegDeleteKeyValueW(HKEY_LOCAL_MACHINE,L"SYSTEM\\CurrentControlSet\\Control\\ReactOS\\Settings\\Version",L"ReportAsWorkstation");
     auto last=productType();check(last.present==before.present&&last.value==before.value,L"value put back");
 });}
+INT_PTR CALLBACK noDialogMessages(HWND,UINT,WPARAM,LPARAM){return FALSE;}
 void msconfigTexts(){
     auto module=GetModuleHandleW(nullptr);const std::pair<const wchar_t*,WORD> langs[]={{L"English",MAKELANGID(LANG_ENGLISH,SUBLANG_ENGLISH_US)},{L"Spanish",MAKELANGID(LANG_SPANISH,SUBLANG_NEUTRAL)}};
     for(auto& [name,lang]:langs){Text missing;
@@ -178,7 +181,12 @@ void msconfigTexts(){
         auto text=[&](int id){auto r=FindResourceExW(module,RT_STRING,MAKEINTRESOURCEW(id/16+1),lang);auto p=r?static_cast<const WORD*>(LockResource(LoadResource(module,r))):nullptr;if(p)for(int i=id%16;i>0;--i)p+=1+*p;return p&&*p;};
         for(int id=IDS_MSCONFIG_CAPTION;id<=IDS_MSCONFIG_LICENCE_MISSING;++id)if(!text(id))missing+=L" string "+std::to_wstring(id);
         for(int id=IDS_MSCONFIG_TOOL;id<IDS_MSCONFIG_TOOL+34;++id)if(!text(id))missing+=L" tool text "+std::to_wstring(id);
-        check(missing.empty(),Text(name)+L" is complete"+missing);}
+        check(missing.empty(),Text(name)+L" is complete"+missing);
+        for(auto [dialog,first,second]:{std::array{20,2001,2002},std::array{20,2002,2003},std::array{27,2701,2702}}){
+            auto r=FindResourceExW(module,RT_DIALOG,MAKEINTRESOURCEW(dialog),lang);
+            HWND page=r?CreateDialogIndirectParamW(module,static_cast<LPCDLGTEMPLATEW>(LockResource(LoadResource(module,r))),GetDesktopWindow(),noDialogMessages,0):nullptr;
+            check(page&&GetNextDlgGroupItem(page,GetDlgItem(page,first),FALSE)==GetDlgItem(page,second),Text(name)+L" radio group of control "+std::to_wstring(first));
+            if(page)DestroyWindow(page);}}
 }
 // msconfig-service <name>: Services tab disable records the startup type; enable restores it.
 // reboot-apply / reboot-verify: msconfig General Selective startup (services off) and the Boot timeout,

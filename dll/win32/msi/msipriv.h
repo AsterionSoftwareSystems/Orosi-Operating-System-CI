@@ -498,6 +498,7 @@ typedef struct tagMSIPACKAGE
 #ifdef __REACTOS__
     unsigned char property_table_held : 1;
     unsigned char install_validated : 1;
+    unsigned char creating_dialog : 1;
     unsigned char short_file_names : 1;
     unsigned char executing : 1;
     unsigned char user_cancelled : 1;

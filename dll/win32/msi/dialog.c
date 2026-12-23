@@ -4174,7 +4174,13 @@ static msi_dialog *dialog_create( MSIPACKAGE *package, const WCHAR *name, msi_di
     }
     MSI_RecordSetStringW(rec, 1, name);
     MSI_RecordSetStringW(rec, 2, L"Dialog created");
+#ifdef __REACTOS__
+    package->creating_dialog = 1;
+#endif
     MSI_ProcessMessage(package, INSTALLMESSAGE_ACTIONSTART, rec);
+#ifdef __REACTOS__
+    package->creating_dialog = 0;
+#endif
     msiobj_release(&rec->hdr);
 
     return dialog;

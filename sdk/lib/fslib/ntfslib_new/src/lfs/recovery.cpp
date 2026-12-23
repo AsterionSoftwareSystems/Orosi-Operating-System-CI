@@ -1,7 +1,7 @@
 /*
  * PROJECT:     LiberNT NTFS library
  * LICENSE:     MIT (https://spdx.org/licenses/MIT)
- * PURPOSE:     Restart recovery from an LFS 2.0 $LogFile
+ * PURPOSE:     Restart recovery from an LFS 1.1 or 2.0 $LogFile
  * COPYRIGHT:   Copyright 2026 Ahmed ARIF <arif.ing@outlook.com>
  */
 
@@ -13,6 +13,7 @@ namespace
 
 const ULONG LfsBufferPageCount = 32;
 const ULONG LfsBufferHalf = 16;
+const ULONG Lfs1TailPageCount = 2;
 const ULONG LfsFirstBufferPage = 2;
 const ULONG LfsPageRecordEnd = 0x00000001;
 const ULONG LfsClientRecord = 1;
@@ -194,6 +195,7 @@ private:
     ULONGLONG MftMirrorLcn = 0;
 
     PUCHAR Buffers = NULL;
+    ULONG BufferCount = LfsBufferPageCount;
     BOOLEAN BufferValid[LfsBufferPageCount] = {};
     ULONGLONG BufferHome[LfsBufferPageCount] = {};
     PUCHAR HomePages = NULL;
@@ -366,7 +368,9 @@ LogRecovery::Prepare()
     LogSize = Area->FileSize;
     CurrentLsn = Area->CurrentLsn;
     ClientRestartLsn = Client->ClientRestartLsn;
-    FirstLogPage = (ULONGLONG)(LfsFirstBufferPage + LfsBufferPageCount) * PageSize;
+    if (Restart->MajorVersion == 1)
+        BufferCount = Lfs1TailPageCount;
+    FirstLogPage = (ULONGLONG)(LfsFirstBufferPage + BufferCount) * PageSize;
 
     if (SeqNumberBits < 4 || SeqNumberBits > 60 ||
         RecordHeaderLength != FIELD_OFFSET(LfsRecord, Data) ||
@@ -403,12 +407,12 @@ LogRecovery::Prepare()
     if (!NT_SUCCESS(Status))
         return Status;
 
-    Buffers = new(PagedPool, TAG_LOG_FILE_SERVICE) UCHAR[LfsBufferPageCount * PageSize];
+    Buffers = new(PagedPool, TAG_LOG_FILE_SERVICE) UCHAR[BufferCount * PageSize];
     HomePages = new(PagedPool, TAG_LOG_FILE_SERVICE) UCHAR[2 * PageSize];
     if (!Buffers || !HomePages)
         return STATUS_INSUFFICIENT_RESOURCES;
 
-    for (ULONG Index = 0; Index < LfsBufferPageCount; Index++)
+    for (ULONG Index = 0; Index < BufferCount; Index++)
     {
         PUCHAR Page = Buffers + Index * PageSize;
         PLfsRecordPage Header = reinterpret_cast<PLfsRecordPage>(Page);
@@ -419,6 +423,16 @@ LogRecovery::Prepare()
         BufferValid[Index] = ReadLogPage((ULONGLONG)(LfsFirstBufferPage + Index) * PageSize, Page);
         if (!BufferValid[Index])
             continue;
+
+        if (Restart->MajorVersion == 1)
+        {
+            /* A 1.1 tail copy names its home page by file offset; give it the LSN a home page has there */
+            Offset = Header->LastLsnOrFileOffset;
+            BufferValid[Index] = Offset >= FirstLogPage && Offset < LogSize && !(Offset & (PageSize - 1));
+            BufferHome[Index] = Offset;
+            Header->LastLsnOrFileOffset = Header->LastEndLsn;
+            continue;
+        }
 
         Offset = LsnToOffset(Header->LastLsnOrFileOffset);
         InPage = (ULONG)(Offset & (PageSize - 1));
@@ -475,7 +489,7 @@ LogRecovery::FindStartPage(_In_ ULONGLONG Lsn,
         BestLsn = reinterpret_cast<PLfsRecordPage>(Page)->LastLsnOrFileOffset;
     }
 
-    for (ULONG Index = 0; Index < LfsBufferPageCount; Index++)
+    for (ULONG Index = 0; Index < BufferCount; Index++)
     {
         if (!BufferValid[Index] || BufferHome[Index] != Home)
             continue;
@@ -529,7 +543,7 @@ LogRecovery::FindContinuationPage(_In_ ULONGLONG Home,
     PUCHAR Best = NULL;
     ULONGLONG BestLsn = 0;
 
-    for (LONG Source = SourceHome; Source < (LONG)LfsBufferPageCount; Source++)
+    for (LONG Source = SourceHome; Source < (LONG)BufferCount; Source++)
     {
         PLfsRecordPage Header;
         PUCHAR Page;
@@ -1059,7 +1073,7 @@ LogRecovery::Analyze()
     }
 
     Newest = CurrentLsn > ClientRestartLsn ? CurrentLsn : ClientRestartLsn;
-    for (ULONG Index = 0; Index < LfsBufferPageCount; Index++)
+    for (ULONG Index = 0; Index < BufferCount; Index++)
     {
         PLfsRecordPage Header = reinterpret_cast<PLfsRecordPage>(Buffers + Index * PageSize);
 

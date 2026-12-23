@@ -18,8 +18,8 @@
 
 static const PROPERTYKEY DeviceFriendlyNameKey =
     {{0xa45c254e, 0xdf1c, 0x4efd, {0x80, 0x20, 0x67, 0xd1, 0x46, 0xa8, 0x50, 0xe0}}, 14};
-static const PROPERTYKEY DeviceDescriptionKey =
-    {{0xa45c254e, 0xdf1c, 0x4efd, {0x80, 0x20, 0x67, 0xd1, 0x46, 0xa8, 0x50, 0xe0}}, 2};
+static const PROPERTYKEY DeviceInterfaceFriendlyNameKey =
+    {{0x026e516e, 0xb814, 0x414b, {0x83, 0xcd, 0x85, 0x6d, 0x6f, 0xef, 0x48, 0x22}}, 2};
 static const PROPERTYKEY DeviceInstanceIdKey =
     {{0x78c34fc8, 0x104a, 0x4aca, {0x9e, 0xa4, 0x52, 0x4d, 0x52, 0x99, 0x6e, 0x57}}, 256};
 
@@ -211,7 +211,7 @@ RefreshEndpoints(HWND hwndDlg)
             item->device = device;
             item->id = id;
             item->name = ReadStringProperty(device, DeviceFriendlyNameKey);
-            item->controller = ReadStringProperty(device, DeviceDescriptionKey);
+            item->controller = ReadStringProperty(device, DeviceInterfaceFriendlyNameKey);
             item->instanceId = ReadStringProperty(device, DeviceInstanceIdKey);
             item->state = state;
             item->defaultDevice = item->id == defaultId;
@@ -260,32 +260,15 @@ SetPreferredEndpoint(EDataFlow flow, const std::wstring &id)
         return FALSE;
 
     const WCHAR *valueName = flow == eRender ? L"DefaultOutput" : L"DefaultInput";
+    const WCHAR *voiceValueName = flow == eRender ? L"DefaultVoiceOutput" : L"DefaultVoiceInput";
+    DWORD size = static_cast<DWORD>((id.size() + 1) * sizeof(WCHAR));
     error = RegSetValueExW(key, valueName, 0, REG_SZ,
-                           reinterpret_cast<const BYTE *>(id.c_str()),
-                           static_cast<DWORD>((id.size() + 1) * sizeof(WCHAR)));
+                           reinterpret_cast<const BYTE *>(id.c_str()), size);
+    if (error == ERROR_SUCCESS)
+        error = RegSetValueExW(key, voiceValueName, 0, REG_SZ,
+                               reinterpret_cast<const BYTE *>(id.c_str()), size);
     RegCloseKey(key);
     return error == ERROR_SUCCESS;
-}
-
-static BOOL
-SetFriendlyName(DeviceContext *context, const WCHAR *name)
-{
-    IPropertyStore *store = nullptr;
-    PROPVARIANT value;
-    HRESULT hr = context->device->OpenPropertyStore(STGM_READWRITE, &store);
-    if (FAILED(hr))
-        return FALSE;
-
-    PropVariantInit(&value);
-    value.vt = VT_LPWSTR;
-    value.pwszVal = const_cast<LPWSTR>(name);
-    hr = store->SetValue(DeviceFriendlyNameKey, value);
-    if (SUCCEEDED(hr))
-        hr = store->Commit();
-    store->Release();
-    if (SUCCEEDED(hr))
-        context->name = name;
-    return SUCCEEDED(hr);
 }
 
 static void
@@ -313,6 +296,7 @@ GeneralDlgProc(HWND hwndDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
             context = reinterpret_cast<DeviceContext *>(page->lParam);
             SetWindowLongPtrW(hwndDlg, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(context));
             SetDlgItemTextW(hwndDlg, IDC_DEVICE_RENAME, context->name.c_str());
+            EnableWindow(GetDlgItem(hwndDlg, IDC_DEVICE_RENAME), FALSE);
             SetDlgItemTextW(hwndDlg, IDC_DEVICE_CONTROLLER,
                             context->controller.empty() ? LoadText(IDS_CONTROLLER_UNKNOWN).c_str() : context->controller.c_str());
             SetDlgItemTextW(hwndDlg, IDC_DEVICE_JACK, LoadText(IDS_JACK_UNKNOWN).c_str());
@@ -329,11 +313,6 @@ GeneralDlgProc(HWND hwndDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
         }
 
         case WM_COMMAND:
-            if (LOWORD(wParam) == IDC_DEVICE_RENAME && HIWORD(wParam) == EN_CHANGE)
-            {
-                PropSheet_Changed(GetParent(hwndDlg), hwndDlg);
-                return TRUE;
-            }
             if (LOWORD(wParam) == IDC_CONTROLLER_PROPERTIES && HIWORD(wParam) == BN_CLICKED)
             {
                 OpenControllerProperties(hwndDlg, context->instanceId);
@@ -341,20 +320,6 @@ GeneralDlgProc(HWND hwndDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
             }
             break;
 
-        case WM_NOTIFY:
-            if (((NMHDR *)lParam)->code == PSN_APPLY)
-            {
-                WCHAR name[256];
-                GetDlgItemTextW(hwndDlg, IDC_DEVICE_RENAME, name, _countof(name));
-                if (!name[0] || !SetFriendlyName(context, name))
-                {
-                    SetWindowLongPtrW(hwndDlg, DWLP_MSGRESULT, PSNRET_INVALID_NOCHANGEPAGE);
-                    return TRUE;
-                }
-                SetWindowLongPtrW(hwndDlg, DWLP_MSGRESULT, PSNRET_NOERROR);
-                return TRUE;
-            }
-            break;
     }
     return FALSE;
 }
@@ -379,6 +344,9 @@ RefreshLevels(HWND hwndDlg, LevelsPageData *data)
     {
         SendDlgItemMessageW(hwndDlg, IDC_LEVEL_SLIDER, TBM_SETPOS, TRUE,
                             static_cast<LPARAM>(level * 100.0f + 0.5f));
+        WCHAR value[16];
+        StringCchPrintfW(value, _countof(value), L"%d%%", static_cast<int>(level * 100.0f + 0.5f));
+        SetDlgItemTextW(hwndDlg, IDC_LEVEL_VALUE, value);
         CheckDlgButton(hwndDlg, IDC_LEVEL_MUTE, muted ? BST_CHECKED : BST_UNCHECKED);
     }
 }
@@ -394,8 +362,6 @@ BalanceDlgProc(HWND hwndDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
             SetWindowLongPtrW(hwndDlg, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(data));
             for (int id : {IDC_BALANCE_LEFT, IDC_BALANCE_RIGHT})
                 SendDlgItemMessageW(hwndDlg, id, TBM_SETRANGE, TRUE, MAKELPARAM(0, 100));
-            data->volume->GetChannelVolumeLevelScalar(0, &data->original[0]);
-            data->volume->GetChannelVolumeLevelScalar(1, &data->original[1]);
             SendDlgItemMessageW(hwndDlg, IDC_BALANCE_LEFT, TBM_SETPOS, TRUE,
                                 static_cast<LPARAM>(data->original[0] * 100.0f + 0.5f));
             SendDlgItemMessageW(hwndDlg, IDC_BALANCE_RIGHT, TBM_SETPOS, TRUE,
@@ -463,6 +429,9 @@ LevelsDlgProc(HWND hwndDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
             {
                 float level = static_cast<float>(SendDlgItemMessageW(hwndDlg, IDC_LEVEL_SLIDER, TBM_GETPOS, 0, 0)) / 100.0f;
                 data->volume->SetMasterVolumeLevelScalar(level, nullptr);
+                WCHAR value[16];
+                StringCchPrintfW(value, _countof(value), L"%d%%", static_cast<int>(level * 100.0f + 0.5f));
+                SetDlgItemTextW(hwndDlg, IDC_LEVEL_VALUE, value);
                 return TRUE;
             }
             break;
@@ -476,6 +445,9 @@ LevelsDlgProc(HWND hwndDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
             if (data && data->volume && LOWORD(wParam) == IDC_LEVEL_BALANCE && HIWORD(wParam) == BN_CLICKED)
             {
                 BalanceData balance = {data->volume, {0.0f, 0.0f}};
+                if (FAILED(data->volume->GetChannelVolumeLevelScalar(0, &balance.original[0])) ||
+                    FAILED(data->volume->GetChannelVolumeLevelScalar(1, &balance.original[1])))
+                    return TRUE;
                 DialogBoxParamW(hApplet, MAKEINTRESOURCEW(IDD_DEVICE_BALANCE), hwndDlg,
                                 BalanceDlgProc, reinterpret_cast<LPARAM>(&balance));
                 RefreshLevels(hwndDlg, data);
@@ -545,17 +517,23 @@ EndpointDlgProc(HWND hwndDlg, UINT uMsg, WPARAM wParam, LPARAM lParam, EDataFlow
 
             HWND list = GetDlgItem(hwndDlg, IDC_ENDPOINT_LIST);
             ListView_SetExtendedListViewStyle(list, LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER);
+            RECT listRect;
+            GetClientRect(list, &listRect);
+            int listWidth = listRect.right - listRect.left;
+            int statusWidth = listWidth * 48 / 100;
+            int nameWidth = listWidth - statusWidth - GetSystemMetrics(SM_CXVSCROLL) - 4;
             LVCOLUMNW column = {LVCF_TEXT | LVCF_WIDTH};
             std::wstring device = LoadText(IDS_ENDPOINT_DEVICE);
             column.pszText = const_cast<LPWSTR>(device.c_str());
-            column.cx = 174;
+            column.cx = nameWidth;
             ListView_InsertColumn(list, 0, &column);
             std::wstring status = LoadText(IDS_ENDPOINT_STATUS);
             column.pszText = const_cast<LPWSTR>(status.c_str());
-            column.cx = 90;
+            column.cx = statusWidth;
             ListView_InsertColumn(list, 1, &column);
 
-            data->imageList = ImageList_Create(16, 16, ILC_COLOR32 | ILC_MASK, 1, 0);
+            data->imageList = ImageList_Create(GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON),
+                                               ILC_COLOR32 | ILC_MASK, 1, 0);
             HICON icon = LoadIconW(hApplet, MAKEINTRESOURCEW(flow == eRender ? IDI_CPLICON : IDI_MICROPHONE_ICON));
             ImageList_AddIcon(data->imageList, icon);
             ListView_SetImageList(list, data->imageList, LVSIL_SMALL);
@@ -615,8 +593,6 @@ EndpointDlgProc(HWND hwndDlg, UINT uMsg, WPARAM wParam, LPARAM lParam, EDataFlow
             if (data)
             {
                 ClearEndpoints(GetDlgItem(hwndDlg, IDC_ENDPOINT_LIST), data);
-                if (data->imageList)
-                    ImageList_Destroy(data->imageList);
                 bool uninitialize = data->uninitializeCom;
                 delete data;
                 SetWindowLongPtrW(hwndDlg, GWLP_USERDATA, 0);

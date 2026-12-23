@@ -1195,126 +1195,12 @@ InstallEfiLoaderFiles(
 #define BCD_OS_LOADER_FILE          L"system32\\winload.efi"
 #define BCD_TEMPLATE_PATH           L"Windows\\System32\\config\\BCD-Template"
 #define BCD_BOOT_MANAGER_PATTERN    L"boot*.efi"
-#define BCD_RELATIVE_PARTITION      L"partition("
-#define BCD_SCSI_ADAPTER            L"scsi("
-#define BCD_SCSI_DISK               L")disk("
-#define BCD_SCSI_RDISK              L")rdisk("
-#define BCD_SCSI_PARTITION          L")partition("
-#define BCD_DISK_PREFIX             L"\\Harddisk"
-#define BCD_PARTITION_PREFIX        L"\\Partition"
-
-static
-BOOLEAN
-ParseArcPathNumber(
-    _Inout_ PCWSTR* Text,
-    _In_ PCWSTR Prefix,
-    _Out_ PULONG Value)
-{
-    SIZE_T Length = wcslen(Prefix);
-    PWSTR End;
-
-    if (_wcsnicmp(*Text, Prefix, Length) != 0)
-        return FALSE;
-
-    *Value = wcstoul(*Text + Length, &End, 10);
-    if (End == *Text + Length)
-        return FALSE;
-
-    *Text = End;
-    return TRUE;
-}
-
-static
-NTSTATUS
-GetScsiArcPathPartition(
-    _In_ PCWSTR ArcPath,
-    _Out_ PULONG DiskNumber,
-    _Out_ PULONG PartitionNumber)
-{
-    SYSTEM_DEVICE_INFORMATION DeviceInformation;
-    IO_STATUS_BLOCK IoStatusBlock;
-    SCSI_ADDRESS Address;
-    WCHAR Path[MAX_PATH];
-    ULONG Port, Bus, Target, Partition, i;
-    HANDLE Handle;
-    NTSTATUS Status;
-
-    if (!ParseArcPathNumber(&ArcPath, BCD_SCSI_ADAPTER, &Port) ||
-        !ParseArcPathNumber(&ArcPath, BCD_SCSI_DISK, &Bus) ||
-        !ParseArcPathNumber(&ArcPath, BCD_SCSI_RDISK, &Target) ||
-        !ParseArcPathNumber(&ArcPath, BCD_SCSI_PARTITION, &Partition))
-    {
-        return STATUS_OBJECT_PATH_SYNTAX_BAD;
-    }
-
-    Status = NtQuerySystemInformation(SystemDeviceInformation,
-                                      &DeviceInformation,
-                                      sizeof(DeviceInformation),
-                                      NULL);
-    if (!NT_SUCCESS(Status))
-        return Status;
-
-    for (i = 0; i < DeviceInformation.NumberOfDisks; i++)
-    {
-        RtlStringCchPrintfW(Path, ARRAYSIZE(Path), L"\\Device\\Harddisk%lu\\Partition0", i);
-        if (!NT_SUCCESS(pOpenDevice(Path, &Handle)))
-            continue;
-
-        Status = NtDeviceIoControlFile(Handle, NULL, NULL, NULL, &IoStatusBlock,
-                                       IOCTL_SCSI_GET_ADDRESS,
-                                       NULL, 0,
-                                       &Address, sizeof(Address));
-        NtClose(Handle);
-        if (NT_SUCCESS(Status) &&
-            Address.PortNumber == Port &&
-            Address.PathId == Bus &&
-            Address.TargetId == Target)
-        {
-            *DiskNumber = i;
-            *PartitionNumber = Partition;
-            return STATUS_SUCCESS;
-        }
-    }
-
-    return STATUS_OBJECT_PATH_NOT_FOUND;
-}
-
-static
-BOOLEAN
-FindPartitionByTablePosition(
-    _In_ const DRIVE_LAYOUT_INFORMATION_EX* Layout,
-    _In_ ULONG Position,
-    _Out_ PPARTITION_INFORMATION_EX Partition)
-{
-    ULONG Index, Count = 0;
-
-    for (Index = 0; Index < Layout->PartitionCount; Index++)
-    {
-        const PARTITION_INFORMATION_EX* Entry = &Layout->PartitionEntry[Index];
-
-        if (Entry->PartitionStyle == PARTITION_STYLE_MBR &&
-            (Entry->Mbr.PartitionType == PARTITION_ENTRY_UNUSED ||
-             IsContainerPartition(Entry->Mbr.PartitionType)))
-        {
-            continue;
-        }
-
-        if (++Count == Position)
-        {
-            *Partition = *Entry;
-            return TRUE;
-        }
-    }
-
-    return FALSE;
-}
 
 static
 NTSTATUS
 GetBcdPartitionElement(
     _In_ ULONG DiskNumber,
     _In_ ULONG PartitionNumber,
-    _In_ BOOLEAN TablePosition,
     _Out_writes_bytes_(BCD_DEVICE_ELEMENT_SIZE) PUCHAR Element)
 {
     union
@@ -1328,20 +1214,17 @@ GetBcdPartitionElement(
     HANDLE Handle;
     NTSTATUS Status;
 
-    if (!TablePosition)
-    {
-        RtlStringCchPrintfW(Path, ARRAYSIZE(Path), L"\\Device\\Harddisk%lu\\Partition%lu", DiskNumber, PartitionNumber);
-        Status = pOpenDevice(Path, &Handle);
-        if (!NT_SUCCESS(Status))
-            return Status;
+    RtlStringCchPrintfW(Path, ARRAYSIZE(Path), L"\\Device\\Harddisk%lu\\Partition%lu", DiskNumber, PartitionNumber);
+    Status = pOpenDevice(Path, &Handle);
+    if (!NT_SUCCESS(Status))
+        return Status;
 
-        Status = NtDeviceIoControlFile(Handle, NULL, NULL, NULL, &IoStatusBlock,
-                                       IOCTL_DISK_GET_PARTITION_INFO_EX,
-                                       NULL, 0, &Partition, sizeof(Partition));
-        NtClose(Handle);
-        if (!NT_SUCCESS(Status))
-            return Status;
-    }
+    Status = NtDeviceIoControlFile(Handle, NULL, NULL, NULL, &IoStatusBlock,
+                                   IOCTL_DISK_GET_PARTITION_INFO_EX,
+                                   NULL, 0, &Partition, sizeof(Partition));
+    NtClose(Handle);
+    if (!NT_SUCCESS(Status))
+        return Status;
 
     RtlStringCchPrintfW(Path, ARRAYSIZE(Path), L"\\Device\\Harddisk%lu\\Partition0", DiskNumber);
     Status = pOpenDevice(Path, &Handle);
@@ -1354,9 +1237,6 @@ GetBcdPartitionElement(
     NtClose(Handle);
     if (!NT_SUCCESS(Status))
         return Status;
-
-    if (TablePosition && !FindPartitionByTablePosition(&Drive.Layout, PartitionNumber, &Partition))
-        return STATUS_OBJECT_PATH_NOT_FOUND;
 
     RtlZeroMemory(Element, BCD_DEVICE_ELEMENT_SIZE);
     *(PULONG)(Element + BCD_DEVICE_TYPE_OFFSET) = BCD_DEVICE_PARTITION;
@@ -1461,58 +1341,69 @@ SetBcdStringElement(
     return Status;
 }
 
-/* The BCD device element of the partition a setup ARC path names; an empty or NT-style path means the system
- * partition itself. */
+/* The BCD device element of the partition a volume is on */
 static
 NTSTATUS
-GetArcPathBcdElement(
-    _In_ PCUNICODE_STRING SystemRootPath,
-    _In_ PCUNICODE_STRING DestinationArcPath,
-    _Out_writes_bytes_(BCD_DEVICE_ELEMENT_SIZE) PUCHAR OsElement)
+GetVolumeBcdElement(
+    _In_ PCUNICODE_STRING RootPath,
+    _Out_writes_bytes_(BCD_DEVICE_ELEMENT_SIZE) PUCHAR Element)
 {
     STORAGE_DEVICE_NUMBER DeviceNumber;
-    UNICODE_STRING NtPath;
-    WCHAR Path[MAX_PATH];
-    PCWSTR Text;
-    ULONG Disk, Number;
     NTSTATUS Status;
 
-    Status = GetPartitionDeviceNumber(SystemRootPath, &DeviceNumber);
+    Status = GetPartitionDeviceNumber(RootPath, &DeviceNumber);
     if (!NT_SUCCESS(Status))
         return Status;
 
-    Text = DestinationArcPath->Buffer;
-    Disk = DeviceNumber.DeviceNumber;
-    Number = DeviceNumber.PartitionNumber;
+    return GetBcdPartitionElement(DeviceNumber.DeviceNumber, DeviceNumber.PartitionNumber, Element);
+}
 
-    if (_wcsnicmp(Text, BCD_RELATIVE_PARTITION, ARRAYSIZE(BCD_RELATIVE_PARTITION) - 1) == 0)
+/* Reads a device element back from the store and compares it with the partition it must name */
+static
+NTSTATUS
+VerifyBcdElement(
+    _In_ PCWSTR Store,
+    _In_ PCWSTR Object,
+    _In_ PCWSTR Element,
+    _In_reads_bytes_(BCD_DEVICE_ELEMENT_SIZE) const UCHAR* Expected)
+{
+    static UNICODE_STRING ValueName = RTL_CONSTANT_STRING(L"Element");
+    union
     {
-        Number = wcstoul(Text + ARRAYSIZE(BCD_RELATIVE_PARTITION) - 1, NULL, 10);
-    }
-    else if (_wcsnicmp(Text, BCD_SCSI_ADAPTER, ARRAYSIZE(BCD_SCSI_ADAPTER) - 1) == 0)
+        KEY_VALUE_PARTIAL_INFORMATION Info;
+        UCHAR Buffer[FIELD_OFFSET(KEY_VALUE_PARTIAL_INFORMATION, Data) + BCD_DEVICE_ELEMENT_SIZE];
+    } Value;
+    OBJECT_ATTRIBUTES ObjectAttributes;
+    UNICODE_STRING KeyName;
+    WCHAR Path[MAX_PATH];
+    ULONG Length;
+    HANDLE Key;
+    NTSTATUS Status;
+
+    RtlStringCchPrintfW(Path, ARRAYSIZE(Path),
+                        L"\\Registry\\Machine\\%s\\Objects\\%s\\Elements\\%s",
+                        Store, Object, Element);
+    RtlInitUnicodeString(&KeyName, Path);
+    InitializeObjectAttributes(&ObjectAttributes, &KeyName, OBJ_CASE_INSENSITIVE, NULL, NULL);
+
+    Status = NtOpenKeyEx(&Key, KEY_QUERY_VALUE, &ObjectAttributes, REG_OPTION_BACKUP_RESTORE);
+    if (!NT_SUCCESS(Status))
+        return Status;
+
+    Status = NtQueryValueKey(Key, &ValueName, KeyValuePartialInformation, &Value, sizeof(Value), &Length);
+    NtClose(Key);
+    if (!NT_SUCCESS(Status))
+        return Status;
+
+    if (Value.Info.Type != REG_BINARY ||
+        Value.Info.DataLength != BCD_DEVICE_ELEMENT_SIZE ||
+        !RtlEqualMemory(Value.Info.Data, Expected, BCD_DEVICE_ELEMENT_SIZE))
     {
-        Status = GetScsiArcPathPartition(Text, &Disk, &Number);
-        if (!NT_SUCCESS(Status))
-            return Status;
-    }
-    else if (*Text != UNICODE_NULL && *Text != OBJ_NAME_PATH_SEPARATOR)
-    {
-        RtlInitEmptyUnicodeString(&NtPath, Path, sizeof(Path));
-        if (!ArcPathToNtPath(&NtPath, Text, NULL))
-            return STATUS_OBJECT_PATH_NOT_FOUND;
-
-        Text = wcsstr(Path, BCD_DISK_PREFIX);
-        if (!Text)
-            return STATUS_OBJECT_PATH_SYNTAX_BAD;
-        Disk = wcstoul(Text + ARRAYSIZE(BCD_DISK_PREFIX) - 1, NULL, 10);
-
-        Text = wcsstr(Text, BCD_PARTITION_PREFIX);
-        if (!Text)
-            return STATUS_OBJECT_PATH_SYNTAX_BAD;
-        Number = wcstoul(Text + ARRAYSIZE(BCD_PARTITION_PREFIX) - 1, NULL, 10);
+        DPRINT1("Boot entry %S, element %S does not name the chosen partition\n", Object, Element);
+        return STATUS_DEVICE_CONFIGURATION_ERROR;
     }
 
-    return GetBcdPartitionElement(Disk, Number, *DestinationArcPath->Buffer != UNICODE_NULL && *DestinationArcPath->Buffer != OBJ_NAME_PATH_SEPARATOR, OsElement);
+    return STATUS_SUCCESS;
 }
 
 #define BCD_STORE_LIVE      0x1     /* the store is the system's, loaded at \Registry\Machine\BCD00000000 */
@@ -1593,7 +1484,6 @@ InstallBcdStore(
     static UNICODE_STRING SystemStore = RTL_CONSTANT_STRING(L"\\Registry\\Machine\\BCD00000000");
     OBJECT_ATTRIBUTES KeyAttributes, FileAttributes;
     UCHAR SystemElement[BCD_DEVICE_ELEMENT_SIZE];
-    STORAGE_DEVICE_NUMBER DeviceNumber;
     UNICODE_STRING FileName;
     WCHAR StorePath[MAX_PATH];
     WCHAR BackupPath[MAX_PATH];
@@ -1604,11 +1494,7 @@ InstallBcdStore(
     HANDLE Key = NULL;
     NTSTATUS Status;
 
-    Status = GetPartitionDeviceNumber(SystemRootPath, &DeviceNumber);
-    if (!NT_SUCCESS(Status))
-        return Status;
-
-    Status = GetBcdPartitionElement(DeviceNumber.DeviceNumber, DeviceNumber.PartitionNumber, FALSE, SystemElement);
+    Status = GetVolumeBcdElement(SystemRootPath, SystemElement);
     if (!NT_SUCCESS(Status))
         return Status;
 
@@ -1681,6 +1567,12 @@ InstallBcdStore(
             }
             if (NT_SUCCESS(Status) && Description)
                 Status = SetBcdStringElement(Store, BCD_OSLOADER_OBJECT, BCD_DESCRIPTION, Description);
+            if (NT_SUCCESS(Status))
+                Status = VerifyBcdElement(Store, BCD_BOOTMGR_OBJECT, BCD_APPLICATION_DEVICE, SystemElement);
+            if (NT_SUCCESS(Status))
+                Status = VerifyBcdElement(Store, BCD_OSLOADER_OBJECT, BCD_APPLICATION_DEVICE, OsElement);
+            if (NT_SUCCESS(Status))
+                Status = VerifyBcdElement(Store, BCD_OSLOADER_OBJECT, BCD_OS_DEVICE, OsElement);
             /* The running system must not keep a bare template: put the saved store back. */
             if (!NT_SUCCESS(Status) && Rebuilt && (Flags & BCD_STORE_BACKUP) &&
                 !NT_SUCCESS(RestoreStoreFromFile(Key, BackupPath)))
@@ -2135,7 +2027,7 @@ BOOLEAN
 InstallBcdFromTemplate(
     _In_ PCUNICODE_STRING SystemRootPath,
     _In_ PCUNICODE_STRING SourceRootPath,
-    _In_ PCUNICODE_STRING DestinationArcPath,
+    _In_ PCUNICODE_STRING DestinationRootPath,
     _In_ ULONG_PTR Options,
     _Out_opt_ PBOOLEAN FirmwareEntry,
     _Out_ PNTSTATUS Status)
@@ -2189,7 +2081,7 @@ InstallBcdFromTemplate(
                        Entry.Info.FileNameLength / sizeof(WCHAR));
     CombinePaths(BootManagerPath, ARRAYSIZE(BootManagerPath), 2, SrcDir, FileName);
 
-    *Status = GetArcPathBcdElement(SystemRootPath, DestinationArcPath, OsElement);
+    *Status = GetVolumeBcdElement(DestinationRootPath, OsElement);
     if (NT_SUCCESS(*Status))
         *Status = InstallBcdStore(SystemRootPath, TemplatePath, BootManagerPath, OsElement, NULL, NULL, NULL, 0);
     if (!NT_SUCCESS(*Status))
@@ -2212,6 +2104,7 @@ InstallEfiSystemPartition(
     _In_ PCUNICODE_STRING SystemRootPath,
     _In_ PCUNICODE_STRING SourceRootPath,
     _In_ PCUNICODE_STRING DestinationArcPath,
+    _In_ PCUNICODE_STRING DestinationRootPath,
     _In_ ULONG_PTR Options)
 {
     NTSTATUS Status;
@@ -2235,7 +2128,7 @@ InstallEfiSystemPartition(
         return Status;
     }
 
-    if (InstallBcdFromTemplate(SystemRootPath, SourceRootPath, DestinationArcPath, Options,
+    if (InstallBcdFromTemplate(SystemRootPath, SourceRootPath, DestinationRootPath, Options,
                                &FirmwareEntry, &Status))
     {
         if (NT_SUCCESS(Status) && FallbackKept && !FirmwareEntry)
@@ -2286,7 +2179,6 @@ InstallSystemBootFiles(
     _Out_opt_ PBOOLEAN FallbackKept)
 {
     UCHAR OsElement[BCD_DEVICE_ELEMENT_SIZE];
-    STORAGE_DEVICE_NUMBER DeviceNumber;
     WCHAR BootManagerPath[MAX_PATH];
     WCHAR TemplatePath[MAX_PATH];
     WCHAR OwnManagerPath[MAX_PATH];
@@ -2307,11 +2199,7 @@ InstallSystemBootFiles(
 
     /* The system partition may use any file system, as on Windows 11; an NTFS target
        gets the same layout, and whether UEFI firmware can start it is the firmware's concern. */
-    Status = GetPartitionDeviceNumber(SystemVolume, &DeviceNumber);
-    if (!NT_SUCCESS(Status))
-        return Status;
-
-    Status = GetBcdPartitionElement(DeviceNumber.DeviceNumber, DeviceNumber.PartitionNumber, FALSE, OsElement);
+    Status = GetVolumeBcdElement(SystemVolume, OsElement);
     if (!NT_SUCCESS(Status))
         return Status;
 
@@ -2359,6 +2247,7 @@ InstallFatBootcodeToPartition(
     _In_ PCUNICODE_STRING SystemRootPath,
     _In_ PCUNICODE_STRING SourceRootPath,
     _In_ PCUNICODE_STRING DestinationArcPath,
+    _In_ PCUNICODE_STRING DestinationRootPath,
     _In_ PCWSTR FileSystemName)
 {
     NTSTATUS Status;
@@ -2384,7 +2273,7 @@ InstallFatBootcodeToPartition(
         return Status;
     }
 
-    InstallBcdFromTemplate(SystemRootPath, SourceRootPath, DestinationArcPath, 0, NULL, &Status);
+    InstallBcdFromTemplate(SystemRootPath, SourceRootPath, DestinationRootPath, 0, NULL, &Status);
 
     /* Prepare for possibly updating 'freeldr.ini' */
     DoesFreeLdrExist = DoesFileExist_2(SystemRootPath->Buffer, L"freeldr.ini");
@@ -2854,6 +2743,7 @@ InstallVBRToPartition(
     _In_ PCUNICODE_STRING SystemRootPath,
     _In_ PCUNICODE_STRING SourceRootPath,
     _In_ PCUNICODE_STRING DestinationArcPath,
+    _In_ PCUNICODE_STRING DestinationRootPath,
     _In_ PCWSTR FileSystemName)
 {
     if (_wcsicmp(FileSystemName, L"FAT")   == 0 ||
@@ -2862,6 +2752,7 @@ InstallVBRToPartition(
         return InstallFatBootcodeToPartition(SystemRootPath,
                                              SourceRootPath,
                                              DestinationArcPath,
+                                             DestinationRootPath,
                                              FileSystemName);
     }
     else if (_wcsicmp(FileSystemName, L"NTFS") == 0)
@@ -2934,6 +2825,7 @@ InstallBootManagerAndBootEntriesWorker(
     _In_ PCWSTR FileSystem,
     _In_ PCUNICODE_STRING SourceRootPath,
     _In_ PCUNICODE_STRING DestinationArcPath,
+    _In_ PCUNICODE_STRING DestinationRootPath,
     _In_ ULONG_PTR Options)
 {
     NTSTATUS Status;
@@ -2941,7 +2833,8 @@ InstallBootManagerAndBootEntriesWorker(
     UCHAR InstallType = (Options & 0x03);
 
     if (DiskStyle == PARTITION_STYLE_GPT || IsUefiFirmware())
-        return InstallEfiSystemPartition(SystemRootPath, SourceRootPath, DestinationArcPath, Options);
+        return InstallEfiSystemPartition(SystemRootPath, SourceRootPath, DestinationArcPath,
+                                         DestinationRootPath, Options);
 
     // FIXME: We currently only support BIOS-based PCs
     // TODO: Support other platforms
@@ -2954,6 +2847,7 @@ InstallBootManagerAndBootEntriesWorker(
         Status = InstallVBRToPartition(SystemRootPath,
                                        SourceRootPath,
                                        DestinationArcPath,
+                                       DestinationRootPath,
                                        FileSystem);
         if (!NT_SUCCESS(Status))
         {
@@ -3109,7 +3003,10 @@ GetDeviceInfo(
  * The installation source, where to copy the FreeLdr boot manager from.
  *
  * @param[in]   DestinationArcPath
- * The ReactOS installation path in ARC format.
+ * The ReactOS installation path in ARC format, for freeldr.ini.
+ *
+ * @param[in]   DestinationRootPath
+ * The volume Orosi is installed on; the boot configuration data names its partition.
  *
  * @param[in]   Options
  * For BIOS-based PCs:
@@ -3127,6 +3024,7 @@ InstallBootManagerAndBootEntries(
     _In_ PCUNICODE_STRING SystemRootPath,
     _In_ PCUNICODE_STRING SourceRootPath,
     _In_ PCUNICODE_STRING DestinationArcPath,
+    _In_ PCUNICODE_STRING DestinationRootPath,
     _In_ ULONG_PTR Options)
 {
     NTSTATUS Status;
@@ -3278,7 +3176,7 @@ InstallBootManager:
     Status = InstallBootManagerAndBootEntriesWorker(
                 ArchType, SystemRootPath,
                 DiskNumber, PartitionStyle, IsSuperFloppy, FileSystem,
-                SourceRootPath, DestinationArcPath, Options);
+                SourceRootPath, DestinationArcPath, DestinationRootPath, Options);
 
 Quit:
     NtClose(DeviceHandle);

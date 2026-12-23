@@ -19,6 +19,7 @@ static const struct
 } Policies[] =
 {
     { ProcessDynamicCodePolicy, "dynamic code", 4, 0x1 },
+    { ProcessDynamicCodePolicy, "dynamic code with thread opt-out", 4, 0x3 },
     { ProcessStrictHandleCheckPolicy, "strict handle check", 2, 0x3 },
     { ProcessSystemCallDisablePolicy, "system call disable", 4, 0x1 },
     { ProcessSignaturePolicy, "signature", 5, 0x1 },
@@ -42,7 +43,7 @@ SetPolicy(PROCESS_MITIGATION_POLICY Policy, DWORD Value)
 }
 
 static void
-TestDynamicCode(void)
+TestDynamicCode(BOOL OptOut)
 {
     PFN_SET_THREAD_INFORMATION pSetThreadInformation;
     DWORD Allow = 1;
@@ -62,6 +63,15 @@ TestDynamicCode(void)
         return;
     }
     SetLastError(0xdeadbeef);
+    if (OptOut)
+    {
+        ok(pSetThreadInformation(GetCurrentThread(), ThreadDynamicCodePolicy, &Allow, sizeof(Allow)),
+           "allowed thread opt-out failed %lu\n", GetLastError());
+        Memory = VirtualAlloc(NULL, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE);
+        ok(Memory != NULL, "no executable memory after an allowed opt-out, error %lu\n", GetLastError());
+        if (Memory) VirtualFree(Memory, 0, MEM_RELEASE);
+        return;
+    }
     ok(!pSetThreadInformation(GetCurrentThread(), ThreadDynamicCodePolicy, &Allow, sizeof(Allow)),
        "thread opt-out succeeded although the process policy has no AllowThreadOptOut\n");
     trace("thread opt-out error %lu\n", GetLastError());
@@ -147,7 +157,7 @@ TestPolicyChild(ULONG Index)
         ok(GetPolicy(Policy) == 0xd, "system call disable reads 0x%lx\n", GetPolicy(Policy));
     }
 
-    if (Policy == ProcessDynamicCodePolicy) TestDynamicCode();
+    if (Policy == ProcessDynamicCodePolicy) TestDynamicCode((Flags & 2) != 0);
     else if (Policy == ProcessStrictHandleCheckPolicy) TestStrictHandleCheck();
     else if (Policy == ProcessChildProcessPolicy) TestChildProcess();
 }

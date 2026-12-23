@@ -548,6 +548,92 @@ NvmeKelvinToCelsius(_In_ USHORT Kelvin)
     return Kelvin > 273 ? (UCHAR)(Kelvin - 273) : 0;
 }
 
+/* Accepts only Get Log Page: no command from here can change the drive. */
+static
+BOOLEAN
+NvmeIsValidProtocolCommand(_In_ PSCSI_REQUEST_BLOCK Srb)
+{
+    PSTORAGE_PROTOCOL_COMMAND Protocol = (PSTORAGE_PROTOCOL_COMMAND)Srb->DataBuffer;
+    ULONG HeaderSize = FIELD_OFFSET(STORAGE_PROTOCOL_COMMAND, Command) + sizeof(NVME_COMMAND);
+    PNVME_COMMAND Command;
+    ULONG Length;
+
+    if (Protocol == NULL || Srb->DataTransferLength < HeaderSize ||
+        Protocol->Version != STORAGE_PROTOCOL_STRUCTURE_VERSION ||
+        Protocol->ProtocolType != ProtocolTypeNvme ||
+        Protocol->CommandLength != sizeof(NVME_COMMAND) ||
+        Protocol->CommandSpecific != STORAGE_PROTOCOL_SPECIFIC_NVME_ADMIN_COMMAND ||
+        Protocol->DataToDeviceTransferLength != 0)
+    {
+        return FALSE;
+    }
+
+    Length = Protocol->DataFromDeviceTransferLength;
+    if (Length == 0 || Length > RTL_FIELD_SIZE(NVME_SRB_EXTENSION, Dma) || Length % sizeof(ULONG) != 0 ||
+        Protocol->DataFromDeviceBufferOffset < HeaderSize ||
+        Protocol->DataFromDeviceBufferOffset > Srb->DataTransferLength ||
+        Length > Srb->DataTransferLength - Protocol->DataFromDeviceBufferOffset)
+    {
+        return FALSE;
+    }
+
+    /* The length in the command decides how much the drive writes into our buffer. */
+    Command = (PNVME_COMMAND)Protocol->Command;
+    return Command->CDW0 == NVME_ADMIN_GET_LOG_PAGE &&
+           Command->CDW10 >> 16 == Length / sizeof(ULONG) - 1 &&
+           (Command->CDW11 & 0xFFFF) == 0;
+}
+
+static
+VOID
+NvmeHandleProtocolCommand(_In_ PNVME_DEVICE_EXTENSION Device, _In_ PSCSI_REQUEST_BLOCK Srb)
+{
+    PSTORAGE_PROTOCOL_COMMAND Protocol = (PSTORAGE_PROTOCOL_COMMAND)Srb->DataBuffer;
+    PNVME_SRB_EXTENSION SrbExtension = (PNVME_SRB_EXTENSION)Srb->SrbExtension;
+    NVME_COMMAND Command;
+    NVME_LOCK Lock;
+    ULONG Slot;
+
+    if (SrbExtension == NULL || !NvmeIsValidProtocolCommand(Srb))
+    {
+        NvmeCompleteSrb(Device, Srb, SRB_STATUS_INVALID_REQUEST);
+        return;
+    }
+
+    RtlCopyMemory(&Command, Protocol->Command, sizeof(Command));
+    Command.PRP1 = NvmeSrbExtensionPhysical(Device, SrbExtension);
+    Command.PRP2 = 0;
+    SrbExtension->ProtocolCommand = TRUE;
+
+    NvmeAcquireLock(Device, 0, &Lock);
+    Slot = NvmeAdminSubmitLocked(Device, &Command, NVME_SLOT_SRB_LOG, Srb);
+    NvmeReleaseLock(Device, &Lock);
+    if (Slot == MAXULONG)
+        NvmeCompleteSrb(Device, Srb, SRB_STATUS_BUSY);
+}
+
+static
+VOID
+NvmeCompleteProtocolCommand(_In_ PNVME_DEVICE_EXTENSION Device, _In_ PSCSI_REQUEST_BLOCK Srb, _In_ USHORT NvmeStatus)
+{
+    PSTORAGE_PROTOCOL_COMMAND Protocol = (PSTORAGE_PROTOCOL_COMMAND)Srb->DataBuffer;
+    PNVME_SRB_EXTENSION SrbExtension = (PNVME_SRB_EXTENSION)Srb->SrbExtension;
+
+    Protocol->ErrorCode = NvmeStatus;
+    if (NvmeStatus != 0)
+    {
+        Protocol->ReturnStatus = STORAGE_PROTOCOL_STATUS_ERROR;
+        NvmeCompleteSrb(Device, Srb, SRB_STATUS_ERROR);
+        return;
+    }
+
+    RtlCopyMemory((PUCHAR)Protocol + Protocol->DataFromDeviceBufferOffset,
+                  &SrbExtension->Dma,
+                  Protocol->DataFromDeviceTransferLength);
+    Protocol->ReturnStatus = STORAGE_PROTOCOL_STATUS_SUCCESS;
+    NvmeCompleteSrb(Device, Srb, SRB_STATUS_SUCCESS);
+}
+
 VOID
 NvmeCompleteLogSenseSrb(_In_ PNVME_DEVICE_EXTENSION Device, _In_ PSCSI_REQUEST_BLOCK Srb, _In_ USHORT NvmeStatus)
 {
@@ -557,6 +643,12 @@ NvmeCompleteLogSenseSrb(_In_ PNVME_DEVICE_EXTENSION Device, _In_ PSCSI_REQUEST_B
     UCHAR Buffer[16];
     UCHAR Celsius;
     ULONG Length;
+
+    if (SrbExtension->ProtocolCommand)
+    {
+        NvmeCompleteProtocolCommand(Device, Srb, NvmeStatus);
+        return;
+    }
 
     if (NvmeStatus != 0)
     {
@@ -934,6 +1026,14 @@ NvmeHwStartIo(_In_ PVOID DeviceExtension, _In_ PSCSI_REQUEST_BLOCK Srb)
                 return TRUE;
             }
             NvmeCompleteSrb(Device, Srb, SRB_STATUS_SUCCESS);
+            return TRUE;
+        }
+        if (Srb->Function == SRB_FUNCTION_PROTOCOL_COMMAND)
+        {
+            if (NvmeGetNamespace(Device, Srb) == NULL)
+                NvmeCompleteSrb(Device, Srb, SRB_STATUS_NO_DEVICE);
+            else
+                NvmeHandleProtocolCommand(Device, Srb);
             return TRUE;
         }
         NvmeCompleteSrb(Device, Srb, SRB_STATUS_INVALID_REQUEST);

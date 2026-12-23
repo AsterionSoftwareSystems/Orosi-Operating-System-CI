@@ -1,0 +1,7 @@
+LANGUAGE LANG_UKRAINIAN, SUBLANG_DEFAULT
+
+STRINGTABLE
+BEGIN
+    IDS_TITLE "Інсталятор Windows"
+    IDS_CONFIRM_UNINSTALL "Ви дійсно хочете видалити цей продукт?"
+END

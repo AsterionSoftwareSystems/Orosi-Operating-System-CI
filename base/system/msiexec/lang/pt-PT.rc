@@ -1,0 +1,7 @@
+LANGUAGE LANG_PORTUGUESE, SUBLANG_NEUTRAL
+
+STRINGTABLE
+BEGIN
+    IDS_TITLE "Windows Installer"
+    IDS_CONFIRM_UNINSTALL "Tem a certeza de que pretende desinstalar este produto?"
+END

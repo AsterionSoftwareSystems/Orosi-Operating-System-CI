@@ -1,0 +1,7 @@
+LANGUAGE LANG_DUTCH, SUBLANG_NEUTRAL
+
+STRINGTABLE
+BEGIN
+    IDS_TITLE "Windows Installer"
+    IDS_CONFIRM_UNINSTALL "Weet u zeker dat u dit product wilt verwijderen?"
+END

@@ -31,6 +31,9 @@
 
 #include "wine/debug.h"
 #include "msiexec_internal.h"
+#ifdef __REACTOS__
+#include "resource.h"
+#endif
 
 #include "initguid.h"
 DEFINE_GUID(GUID_NULL,0,0,0,0,0,0,0,0,0,0,0);
@@ -74,6 +77,15 @@ static void report_package_error(DWORD error)
         return;
     MessageBoxW(NULL, message, L"Windows Installer", MB_OK | MB_ICONERROR);
     LocalFree(message);
+}
+
+static BOOL confirm_uninstall(void)
+{
+    WCHAR title[64], text[256];
+
+    LoadStringW(GetModuleHandleW(NULL), IDS_TITLE, title, ARRAY_SIZE(title));
+    LoadStringW(GetModuleHandleW(NULL), IDS_CONFIRM_UNINSTALL, text, ARRAY_SIZE(text));
+    return MessageBoxW(NULL, text, title, MB_YESNO) == IDYES;
 }
 #endif
 
@@ -906,6 +918,9 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
 	INSTALLTYPE InstallType = INSTALLTYPE_DEFAULT;
 
 	INSTALLUILEVEL InstallUILevel = INSTALLUILEVEL_FULL;
+#ifdef __REACTOS__
+	BOOL FunctionUninstall = FALSE, UILevelGiven = FALSE;
+#endif
 
 	LPWSTR DllName = NULL;
 	DWORD ReturnCode;
@@ -1087,6 +1102,9 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
 			}
 			WINE_TRACE("PackageName = %s\n", wine_dbgstr_w(PackageName));
 			StringListAppend(&property_list, L"REMOVE=ALL");
+#ifdef __REACTOS__
+			FunctionUninstall = TRUE;
+#endif
 		}
 		else if(msi_option_prefix(argvW[i], "j"))
 		{
@@ -1254,6 +1272,9 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
 		}
 		else if(msi_option_prefix(argvW[i], "q"))
 		{
+#ifdef __REACTOS__
+			UILevelGiven = TRUE;
+#endif
 			if(lstrlenW(argvW[i]) == 2 || msi_strequal(argvW[i]+2, "n") ||
 			   msi_strequal(argvW[i] + 2, "uiet"))
 			{
@@ -1300,6 +1321,9 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
 		}
                 else if(msi_option_equal(argvW[i], "passive"))
                 {
+#ifdef __REACTOS__
+                    UILevelGiven = TRUE;
+#endif
                     InstallUILevel = INSTALLUILEVEL_BASIC|INSTALLUILEVEL_PROGRESSONLY|INSTALLUILEVEL_HIDECANCEL;
                     StringListAppend(&property_list, L"REBOOTPROMPT=\"S\"");
                 }
@@ -1342,6 +1366,15 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
 		else
 			StringListAppend(&property_list, argvW[i]);
 	}
+
+#ifdef __REACTOS__
+	if (FunctionUninstall && !UILevelGiven)
+	{
+		if (!confirm_uninstall())
+			return ERROR_INSTALL_USEREXIT;
+		InstallUILevel = INSTALLUILEVEL_BASIC;
+	}
+#endif
 
 	/* start the GUI */
 	MsiSetInternalUI(InstallUILevel, NULL);
@@ -1388,11 +1421,14 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
 #ifdef __REACTOS__
 			if (ReturnCode == ERROR_FILE_NOT_FOUND)
 				ReturnCode = ERROR_INSTALL_PACKAGE_OPEN_FAILED;
-			if ((ReturnCode == ERROR_INSTALL_PACKAGE_OPEN_FAILED || ReturnCode == ERROR_INSTALL_PACKAGE_INVALID) &&
-			    (InstallUILevel & 0x7) != INSTALLUILEVEL_NONE)
-				report_package_error(ReturnCode);
 #endif
 		}
+#ifdef __REACTOS__
+		if ((ReturnCode == ERROR_INSTALL_PACKAGE_OPEN_FAILED || ReturnCode == ERROR_INSTALL_PACKAGE_INVALID ||
+		     ReturnCode == ERROR_UNKNOWN_PRODUCT) &&
+		    (InstallUILevel & 0x7) != INSTALLUILEVEL_NONE && !(InstallUILevel & INSTALLUILEVEL_PROGRESSONLY))
+			report_package_error(ReturnCode);
+#endif
 	}
 	else if(FunctionRepair)
 	{

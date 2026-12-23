@@ -596,13 +596,52 @@ SpiUpdatePerUserSystemParameters(VOID)
     gspv.dwKbdSpeed = SpiLoadInt(KEY_KBD, VAL_KBDSPD, 31);
     gspv.iKbdDelay = SpiLoadInt(KEY_KBD, VAL_KBDDELAY, 1);
 
-    /* Load NONCLIENTMETRICS */
+    /* One-time migration: profiles upgraded from builds whose own caption default
+   was 19 px keep that stale size forever (the historical rebase lineage even
+   carried it across DPI changes, e.g. -276 written at 125%). When the stored
+   caption metrics still denote that old default at the current scale they are
+   replaced with the current design values; anything further from it was chosen
+   and stays. */
+static VOID
+SpiMigrateCaptionMetrics(VOID)
+{
+    DWORD Marker = 1;
+    INT iExpected, dWidth, dHeight;
+    HKEY hKey;
+
+    if (SpiLoadInt(KEY_METRIC, L"CaptionMetricsMigrated", 0))
+        return;
+
+    iExpected = (19 * (INT)UserGetSystemDpi() + 48) / 96;
+    dWidth = gspv.ncm.iCaptionWidth - iExpected;
+    if (dWidth < 0)
+        dWidth = -dWidth;
+    dHeight = gspv.ncm.iCaptionHeight - iExpected;
+    if (dHeight < 0)
+        dHeight = -dHeight;
+    if (dWidth <= 1 && dHeight <= 1)
+    {
+        gspv.ncm.iCaptionWidth = 46;
+        gspv.ncm.iCaptionHeight = 32;
+        SpiStoreMetric(L"CaptionWidth", gspv.ncm.iCaptionWidth);
+        SpiStoreMetric(L"CaptionHeight", gspv.ncm.iCaptionHeight);
+    }
+
+    if (RegCreateKeyExW(HKEY_CURRENT_USER, KEY_METRIC, 0, NULL, 0, KEY_WRITE, NULL, &hKey, NULL) == ERROR_SUCCESS)
+    {
+        RegSetValueExW(hKey, L"CaptionMetricsMigrated", 0, REG_DWORD, (BYTE *)&Marker, sizeof(Marker));
+        RegCloseKey(hKey);
+    }
+}
+
+/* Load NONCLIENTMETRICS */
     gspv.ncm.cbSize = sizeof(NONCLIENTMETRICSW);
     gspv.ncm.iBorderWidth = SpiLoadMetric(VAL_BORDER, 1);
     gspv.ncm.iScrollWidth = SpiLoadMetric(L"ScrollWidth", 16);
     gspv.ncm.iScrollHeight = SpiLoadMetric(L"ScrollHeight", 16);
     gspv.ncm.iCaptionWidth = SpiLoadMetric(L"CaptionWidth", 19);
     gspv.ncm.iCaptionHeight = SpiLoadMetric(L"CaptionHeight", 19);
+    SpiMigrateCaptionMetrics();
     gspv.ncm.iSmCaptionWidth = SpiLoadMetric(L"SmCaptionWidth", 12);
     gspv.ncm.iSmCaptionHeight = SpiLoadMetric(L"SmCaptionHeight", 15);
     gspv.ncm.iMenuWidth = SpiLoadMetric(L"MenuWidth", 18);

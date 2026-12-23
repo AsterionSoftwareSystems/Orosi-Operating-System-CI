@@ -284,3 +284,8 @@ BEGIN
     IDS_BROWSE_FOR_SOUND "搜索新声音文件"
     IDS_WAVE_FILES_FILTER "波形声音 (*.wav)|*.wav|"
 END
+
+STRINGTABLE
+BEGIN
+    IDS_SOUND_TITLE "声音"
+END

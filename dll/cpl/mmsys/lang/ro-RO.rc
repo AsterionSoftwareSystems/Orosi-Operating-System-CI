@@ -283,3 +283,8 @@ BEGIN
     IDS_BROWSE_FOR_SOUND "Căutare sunete noi"
     IDS_WAVE_FILES_FILTER "Fișiere Wave (*.wav)|*.wav|"
 END
+
+STRINGTABLE
+BEGIN
+    IDS_SOUND_TITLE "Sunet"
+END

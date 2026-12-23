@@ -21,6 +21,7 @@
 #define CHILD_JOB_MISSING 0x400
 #define CHILD_DYNAMIC_CODE_ALLOWED 0x800
 #define CHILD_BIND_FAILED 0x1000
+#define CHILD_NO_RANDOM 0x2000
 
 #define APPCONTAINER_TORTURE_CHILDREN 6
 
@@ -364,6 +365,8 @@ BindSocket(void)
 static DWORD
 RunChild(BOOL Lpac, PCSTR ExpectedDesktop)
 {
+    typedef BOOL (WINAPI *PFN_ProcessPrng)(PBYTE, SIZE_T);
+    PFN_ProcessPrng pProcessPrng;
     int SocketError;
     DWORD Failures = 0;
     HANDLE Token = SbxOpenToken(TOKEN_QUERY);
@@ -430,7 +433,11 @@ RunChild(BOOL Lpac, PCSTR ExpectedDesktop)
     CloseHandle(Token);
     if (Package) LocalFree(Package);
 
-    SocketError = BindSocket();
+    pProcessPrng = (PFN_ProcessPrng)GetProcAddress(LoadLibraryW(L"bcryptprimitives.dll"), "ProcessPrng");
+    if (!pProcessPrng || !pProcessPrng(Buffer, 16)) SbxChildFail(&Failures, CHILD_NO_RANDOM, "ProcessPrng", GetLastError());
+
+    /* Winsock reads its settings from the registry, which a less privileged AppContainer may not */
+    SocketError = Lpac ? 0 : BindSocket();
     if (SocketError) SbxChildFail(&Failures, CHILD_BIND_FAILED, "bind of a socket", SocketError);
 
     Event = OpenEventW(EVENT_ALL_ACCESS, FALSE, L"Global\\sbx_ac_child_useronly");

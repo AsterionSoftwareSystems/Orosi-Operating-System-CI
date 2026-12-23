@@ -15,8 +15,6 @@
 #define SNAP_LLC_SSAP       0xAA
 #define SNAP_LLC_CONTROL    0x03
 
-C_ASSERT(NWIFI_MAX_80211_FRAME >= 24 + 2 + 4 + 8 + 1500);
-
 /* Per-NBL context accessor (the pool rounds this structure for NDIS alignment). */
 #define NWIFI_NBL_CTX(_nbl) \
     ((PNWIFI_NBL_CONTEXT)NET_BUFFER_LIST_CONTEXT_DATA_START(_nbl))

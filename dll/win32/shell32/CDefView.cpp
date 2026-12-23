@@ -6091,6 +6091,9 @@ LRESULT CDefView::OnChangeNotify(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &
     HRESULT hr;
     PITEMID_CHILD child0 = NULL, child1 = NULL;
     CComHeapPtr<ITEMIDLIST_RELATIVE> pidl0Temp, pidl1Temp;
+    // A drive is an item of This PC only: elsewhere it is a blank row that stops LV_FindItemByPidl
+    const BOOL bComputerView = _ILIsMyComputer(m_pidlParent) && _ILIsPidlSimple(m_pidlParent);
+    BOOL bForeignDrive = FALSE;
     if (lEvent != SHCNE_UPDATEIMAGE && lEvent < SHCNE_EXTENDED_EVENT)
     {
         if (_ILIsSpecialFolder(Pidls[0]) || ILIsParentOrSpecialParent(m_pidlParent, Pidls[0]))
@@ -6099,8 +6102,11 @@ LRESULT CDefView::OnChangeNotify(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &
             hr = SHGetRealIDL(m_pSFParent, child0, &pidl0Temp);
             if (SUCCEEDED(hr))
                 child0 = pidl0Temp;
-            else if (_ILIsDrive(child0) && _ILIsDesktop(m_pidlParent))
-                child0 = NULL; // a path-built drive IDL is no desktop item: blank icon row
+            else if (_ILIsDrive(child0) && !bComputerView)
+            {
+                child0 = NULL;
+                bForeignDrive = TRUE;
+            }
         }
         if (_ILIsSpecialFolder(Pidls[1]) || ILIsParentOrSpecialParent(m_pidlParent, Pidls[1]))
         {
@@ -6108,6 +6114,8 @@ LRESULT CDefView::OnChangeNotify(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &
             hr = SHGetRealIDL(m_pSFParent, child1, &pidl1Temp);
             if (SUCCEEDED(hr))
                 child1 = pidl1Temp;
+            else if (_ILIsDrive(child1) && !bComputerView)
+                child1 = NULL;
         }
     }
 
@@ -6162,7 +6170,7 @@ LRESULT CDefView::OnChangeNotify(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &
                 Refresh();
             else if (child0)
                 LV_UpdateItem(child0);
-            else
+            else if (!bForeignDrive)
                 Refresh();
             UpdateStatusbar();
             break;

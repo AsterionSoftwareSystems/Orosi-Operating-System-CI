@@ -93,6 +93,10 @@ impl Request {
                 let format = b.get(FORMAT_AT..FORMAT_AT + MAX_BYTES).and_then(|f| Format::parse(f).ok()).ok_or(MessageError::Field)?;
                 let capacity = number(n[1])?;
                 section_bytes(capacity.get(), format.frame_bytes()).ok_or(MessageError::Field)?;
+                // the two sections have different rights, so one handle cannot be both
+                if n[2] == n[3] {
+                    return Err(MessageError::Field);
+                }
                 let flow = match op { 1 => Flow::Playback, 2 => Flow::Capture, _ => Flow::Loopback };
                 Command::Open { stream, endpoint: number(n[0])?, flow, format, capacity, engine_section: number(n[2])?, client_section: number(n[3])? }
             }
@@ -214,6 +218,7 @@ mod tests {
             ("capacity 0", set(open, 28, 0), Field),
             ("capacity too large", set(open, 28, u32::MAX), Field),
             ("no section", set(open, 32, 0), Field),
+            ("one section twice", set(open, 36, 0x80), Field),
             ("bad format", set(open, 40, 0), Field),
             ("last field of open", set(open, 92, 1), Field),
             ("unused number of start", set(start, 24, 1), Field),

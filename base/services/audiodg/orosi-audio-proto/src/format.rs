@@ -48,7 +48,8 @@ impl Format {
         }
         let (tag, channels, rate, per_second, block, bits) = (u16_at(b, 0)?, u16_at(b, 2)?, u32_at(b, 4)?, u32_at(b, 8)?, u16_at(b, 12)?, u16_at(b, 14)?);
         let extra = if b.len() >= 18 { usize::from(u16_at(b, 16)?) } else { 0 };
-        if b.len() >= 18 && b.len() - 18 < extra {
+        // programs leave anything in the extra size of plain PCM, and it has no meaning there
+        if tag != TAG_PCM && b.len() >= 18 && b.len() - 18 < extra {
             return Err(FormatError::Size);
         }
         let (kind, valid, mask) = match tag {
@@ -183,6 +184,14 @@ mod tests {
     }
 
     #[test]
+    fn plain_pcm_ignores_the_extra_size() {
+        let good = simple(1, 2, 48000, 16);
+        for extra in [1, 22, u16::MAX] {
+            assert_eq!(Format::parse(&[good.clone(), extra.to_le_bytes().to_vec()].concat()), Format::parse(&good), "{extra}");
+        }
+    }
+
+    #[test]
     fn extensible_with_padding_bits() {
         let mut b = Format::parse(&simple(1, 6, 48000, 32)).unwrap().to_bytes().to_vec();
         b = put(put(b, 18, &24u16.to_le_bytes()), 20, &0x3Fu32.to_le_bytes());
@@ -201,8 +210,8 @@ mod tests {
             ("empty", Vec::new(), Size),
             ("15 bytes", good[..15].to_vec(), Size),
             ("41 bytes", std::vec![0; 41], Size),
-            ("extra size past the end", [good.clone(), std::vec![1, 0]].concat(), Size),
-            ("largest extra size", [good.clone(), std::vec![255, 255]].concat(), Size),
+            ("extra size past the end", [simple(3, 2, 48000, 32), std::vec![1, 0]].concat(), Size),
+            ("largest extra size", [simple(3, 2, 48000, 32), std::vec![255, 255]].concat(), Size),
             ("extensible without its part", put(good.clone(), 0, &[0xFE, 0xFF]), Size),
             ("extensible, extra size too small", put(ext.clone(), 16, &[21, 0]), Size),
             ("extensible cut short", ext[..39].to_vec(), Size),

@@ -105,6 +105,32 @@ NwifiSupplicantRefillRandom(
 }
 
 static
+VOID
+NTAPI
+NwifiSupplicantRefillWorker(
+    _In_opt_ PVOID WorkItemContext,
+    _In_     NDIS_HANDLE NdisIoWorkItemHandle)
+{
+    PNWIFI_MSM Msm = WorkItemContext;
+    NWIFI_SUPPLICANT *Sup;
+    ULONG Generation = 0;
+
+    if (Msm == NULL)
+        return;
+
+    /* The bytes belong to no session, so a session that ended meanwhile still gets them. */
+    NdisAcquireSpinLock(&Msm->Lock);
+    Sup = Msm->Supplicant;
+    if (Sup != NULL)
+        Generation = Sup->Generation;
+    NdisReleaseSpinLock(&Msm->Lock);
+    if (Sup != NULL)
+        NwifiSupplicantRefillRandom(Msm, Sup, Generation);
+
+    NwifiMsmCompleteWorkItem(Msm, NdisIoWorkItemHandle);
+}
+
+static
 BOOLEAN
 NwifiHexNibble(
     _In_ UCHAR Character,
@@ -1081,6 +1107,7 @@ NwifiSupplicantSetAssociation(
     PNWIFI_SUPPLICANT Sup;
     ULONG Offset = 0;
     ULONG Length;
+    BOOLEAN Refill = FALSE;
 
     NdisAcquireSpinLock(&Msm->Lock);
     Sup = Msm->Supplicant;
@@ -1101,8 +1128,13 @@ NwifiSupplicantSetAssociation(
                 RsnaSetRsnxe(&Sup->Ctx, RequestIes + Offset, Length + 2);
             Offset += 2 + Length;
         }
+        Refill = Sup->RandomAvailable < sizeof(Sup->RandomPool);
     }
     NdisReleaseSpinLock(&Msm->Lock);
+
+    /* Failed handshakes use up nonce bytes; the RNG needs a passive-level refill. */
+    if (Refill)
+        (VOID)NwifiMsmQueueWorkItem(Msm, NwifiSupplicantRefillWorker, Msm);
 }
 
 /*

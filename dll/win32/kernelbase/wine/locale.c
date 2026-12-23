@@ -731,7 +731,10 @@ static BOOL parse_locale_name( const WCHAR *name, struct custom_locale *custom )
         out[len] = 0;
 
         if (state == EXTENSION) need_subtag = FALSE;
-        else if (state == VARIANT && (len != 1 || out[0] != 'x')) ;
+        else if (state == VARIANT && (len != 1 || out[0] != 'x'))
+        {
+            /* anything goes after the region */
+        }
         else if (len == 1)
         {
             if (!is_tag( name, 1, TRUE, FALSE )) return FALSE;
@@ -766,6 +769,15 @@ static BOOL parse_locale_name( const WCHAR *name, struct custom_locale *custom )
         if (!name[len]) break;
     }
     return !need_subtag;
+}
+
+/* for callers that need no data, get_custom_locale keeps its entries for good */
+static BOOL is_custom_locale_name( const WCHAR *name )
+{
+    struct custom_locale custom;
+
+    memset( &custom, 0, sizeof(custom) );
+    return parse_locale_name( name, &custom );
 }
 
 static const NLS_LOCALE_DATA *find_region_locale( const WCHAR *region )
@@ -7441,13 +7453,9 @@ BOOL WINAPI DECLSPEC_HOTPATCH IsValidLocale( LCID lcid, DWORD flags )
  */
 BOOL WINAPI DECLSPEC_HOTPATCH IsValidLocaleName( const WCHAR *locale )
 {
+    if (locale == LOCALE_NAME_USER_DEFAULT) return FALSE;
 #ifdef __REACTOS__
-    LCID lcid;
-
-    if (locale == LOCALE_NAME_USER_DEFAULT) return FALSE;
-    if (!find_lcname_entry( locale )) return !!get_custom_locale( locale, &lcid );
-#else
-    if (locale == LOCALE_NAME_USER_DEFAULT) return FALSE;
+    if (!find_lcname_entry( locale )) return is_custom_locale_name( locale );
 #endif
     return !!find_lcname_entry( locale );
 }
@@ -7708,7 +7716,8 @@ LCID WINAPI DECLSPEC_HOTPATCH LocaleNameToLCID( const WCHAR *name, DWORD flags )
         SetLastError( ERROR_INVALID_PARAMETER );
         return 0;
     }
-    locale = get_locale_by_name( name, &lcid );
+    locale = get_table_locale_by_name( name, &lcid );
+    if (!locale && is_custom_locale_name( name )) return LOCALE_CUSTOM_UNSPECIFIED;
 #else
     const NLS_LOCALE_DATA *locale = get_locale_by_name( name, &lcid );
 #endif
@@ -7718,9 +7727,6 @@ LCID WINAPI DECLSPEC_HOTPATCH LocaleNameToLCID( const WCHAR *name, DWORD flags )
         SetLastError( ERROR_INVALID_PARAMETER );
         return 0;
     }
-#ifdef __REACTOS__
-    if (custom_from_locale( locale )) return lcid;
-#endif
     if (!(flags & LOCALE_ALLOW_NEUTRAL_NAMES) && !locale->inotneutral)
         lcid = locale->idefaultlanguage;
     return lcid;

@@ -393,6 +393,18 @@ BuildDisplay(PageBuilder &page)
         offered.push_back(dpi);
         options.push_back(label);
     }
+    /* a value this mode does not offer (150 % on 1280x800, a custom scale) is still the one in use */
+    if (sizeIndex < 0 && next)
+    {
+        std::wstring label = Printf(L"%u%%", MulDiv(next, 100, 96));
+
+        if (next != running)
+            label += Str(IDS_SCALE_PENDING);
+        for (sizeIndex = 0; sizeIndex < (int)offered.size() && offered[sizeIndex] < next;)
+            sizeIndex++;
+        offered.insert(offered.begin() + sizeIndex, next);
+        options.insert(options.begin() + sizeIndex, label);
+    }
     page.Choice(Str(IDS_SCALE), Str(IDS_SCALE_DESC), L"zoom_in_20_regular", options, sizeIndex,
                 [host, offered, machine](int index)
                 {

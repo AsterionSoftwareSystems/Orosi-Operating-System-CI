@@ -885,7 +885,11 @@ static BOOL w11_on_command(FileDialogImpl *This, UINT id)
         tops[4] = This->w11_commands; tops[5] = This->w11_viewbar;
         for (i = 0; i < 6; i++)
             if (tops[i])
-                ShowWindow(tops[i], This->w11_folders_hidden ? SW_HIDE : SW_SHOW);
+            {
+                /* the search edit only shows with text, else the hint the dialog paints stays covered */
+                BOOL show = !This->w11_folders_hidden && (tops[i] != This->w11_search || GetWindowTextLengthW(tops[i]));
+                ShowWindow(tops[i], show ? SW_SHOW : SW_HIDE);
+            }
         w11_load(This->w11_folders_hidden ? IDS_BROWSE_FOLDERS : IDS_HIDE_FOLDERS, text, ARRAY_SIZE(text));
         SetWindowTextW(This->w11_hidefolders, text);
         /* Windows collapses the dialog to the bottom panel (143 px client) and restores the height on Browse Folders */
@@ -900,7 +904,8 @@ static BOOL w11_on_command(FileDialogImpl *This, UINT id)
             h = This->w11_savedh > 0 ? This->w11_savedh : w11_px(This, 480);
         SetWindowPos(This->dlg_hwnd, NULL, 0, 0, wr.right - wr.left, h, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
         update_layout(This);
-        InvalidateRect(This->dlg_hwnd, NULL, TRUE);
+        /* the children moved with the collapsed window are not repainted otherwise */
+        RedrawWindow(This->dlg_hwnd, NULL, NULL, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
         return TRUE;
     }
     case W11_REFRESH:    w11_refresh_view(This); return TRUE;

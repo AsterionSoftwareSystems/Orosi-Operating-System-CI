@@ -2740,6 +2740,29 @@ static UINT dialog_selection_tree( msi_dialog *dialog, MSIRECORD *rec )
     return ERROR_SUCCESS;
 }
 
+#ifdef __REACTOS__
+static void dialog_seltree_announce( msi_dialog *dialog )
+{
+    struct control *control;
+
+    LIST_FOR_EACH_ENTRY( control, &dialog->controls, struct control, entry )
+    {
+        struct msi_selection_tree_info *info;
+        NMTREEVIEWW tv;
+
+        if (control->handler != dialog_seltree_handler)
+            continue;
+        info = GetPropW( control->hwnd, L"MSIDATA" );
+        if (!info || !info->selected)
+            continue;
+        memset( &tv, 0, sizeof(tv) );
+        tv.hdr.code = TVN_SELCHANGINGW;
+        tv.itemNew.hItem = info->selected;
+        dialog_seltree_handler( dialog, control, (WPARAM)&tv );
+    }
+}
+#endif
+
 /******************** Group Box ***************************************/
 
 static UINT dialog_group_box( msi_dialog *dialog, MSIRECORD *rec )
@@ -3889,6 +3912,9 @@ static LRESULT dialog_oncreate( HWND hwnd, CREATESTRUCTW *cs )
     dialog_build_font_list( dialog );
 #endif
     dialog_fill_controls( dialog );
+#ifdef __REACTOS__
+    dialog_seltree_announce( dialog );
+#endif
     dialog_evaluate_control_conditions( dialog );
     dialog_set_tab_order( dialog, MSI_RecordGetString( rec, 8 ) );
     msiobj_release( &rec->hdr );
@@ -4017,6 +4043,10 @@ static UINT dialog_run_message_loop( msi_dialog *dialog )
     if( uiThreadId != GetCurrentThreadId() )
         return SendMessageW( hMsiHiddenWindow, WM_MSI_DIALOG_CREATE, 0, (LPARAM) dialog );
 
+#ifdef __REACTOS__
+    msi_preparing_hide();
+    msi_start_trace_end( "first dialog" );
+#endif
     /* create the dialog window, don't show it yet */
     style = WS_OVERLAPPED | WS_SYSMENU;
     if( dialog->attributes & msidbDialogAttributesVisible )
@@ -4144,7 +4174,13 @@ static msi_dialog *dialog_create( MSIPACKAGE *package, const WCHAR *name, msi_di
     }
     MSI_RecordSetStringW(rec, 1, name);
     MSI_RecordSetStringW(rec, 2, L"Dialog created");
+#ifdef __REACTOS__
+    package->creating_dialog = 1;
+#endif
     MSI_ProcessMessage(package, INSTALLMESSAGE_ACTIONSTART, rec);
+#ifdef __REACTOS__
+    package->creating_dialog = 0;
+#endif
     msiobj_release(&rec->hdr);
 
     return dialog;
@@ -4516,11 +4552,47 @@ static void basic_ui_set_string( HWND hwnd, int id, UINT string_id )
     }
 }
 
+static HWND preparing_hwnd;
+
+void msi_preparing_show( void )
+{
+    HWND hwnd;
+
+    if (preparing_hwnd || (gUILevel & INSTALLUILEVEL_MASK) == INSTALLUILEVEL_NONE ||
+        gUIHandlerA || gUIHandlerW || gUIHandlerRecord)
+        return;
+    hwnd = CreateDialogParamW( msi_hInstance, MAKEINTRESOURCEW(IDD_BASIC_UI), gUIhwnd, basic_ui_proc, 0 );
+    if (!hwnd)
+        return;
+    basic_ui_set_string( hwnd, 0, IDS_BASIC_UI_TITLE );
+    basic_ui_set_string( hwnd, IDC_BASIC_UI_TEXT, IDS_BASIC_UI_PREPARE );
+    ShowWindow( GetDlgItem( hwnd, IDCANCEL ), SW_HIDE );
+    ShowWindow( hwnd, SW_SHOW );
+    preparing_hwnd = hwnd;
+    process_pending_messages( hwnd );
+}
+
+void msi_preparing_hide( void )
+{
+    HWND hwnd = preparing_hwnd;
+
+    if (!hwnd)
+        return;
+    if (GetWindowThreadProcessId( hwnd, NULL ) != GetCurrentThreadId())
+    {
+        ShowWindowAsync( hwnd, SW_HIDE );
+        return;
+    }
+    preparing_hwnd = NULL;
+    DestroyWindow( hwnd );
+}
+
 void msi_basic_ui_start( MSIPACKAGE *package )
 {
     struct basic_ui *ui;
     WCHAR *remove;
 
+    msi_preparing_hide();
     if (package->basic_ui || !basic_ui_wanted( package ))
         return;
     if (!(ui = calloc( 1, sizeof(*ui) )))
@@ -4653,7 +4725,12 @@ INT msi_basic_ui_message( MSIPACKAGE *package, INSTALLMESSAGE type, MSIRECORD *r
 static UINT event_end_dialog( msi_dialog *dialog, const WCHAR *argument )
 {
     if (!wcscmp( argument, L"Exit" ))
+    {
         dialog->retval = IDCANCEL;
+#ifdef __REACTOS__
+        if (dialog->package->executing) dialog->package->user_cancelled = 1;
+#endif
+    }
     else if (!wcscmp( argument, L"Retry" ))
         dialog->retval = IDRETRY;
     else if (!wcscmp( argument, L"Ignore" ))

@@ -91,7 +91,23 @@ static HWND OpenWindow(PCWSTR path)
     DWORD end = GetTickCount() + 20000;
 
     EnumWindows(CollectProc, (LPARAM)&before);
-    ShellExecuteW(NULL, L"open", path, NULL, NULL, SW_SHOWNORMAL);
+    if (!_wcsnicmp(path, L"shell:", 6))
+    {
+        WCHAR cmd[MAX_PATH + 32];
+        STARTUPINFOW si = { sizeof(si) };
+        PROCESS_INFORMATION pi;
+
+        swprintf(cmd, _countof(cmd), L"explorer.exe %s", path);
+        if (CreateProcessW(NULL, cmd, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi))
+        {
+            CloseHandle(pi.hThread);
+            CloseHandle(pi.hProcess);
+        }
+    }
+    else
+    {
+        ShellExecuteW(NULL, L"open", path, NULL, NULL, SW_SHOWNORMAL);
+    }
     while ((LONG)(GetTickCount() - end) < 0)
     {
         WINDOWS now = { { 0 }, 0 };

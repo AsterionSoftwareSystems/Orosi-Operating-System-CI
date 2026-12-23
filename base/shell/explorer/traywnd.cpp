@@ -4484,6 +4484,11 @@ HandleTrayContextMenu:
     {
         RECT rcAnchor, rcButton;
         HWND hwndButton;
+        if (TrayQuickSettings_IconPressDismisses())
+        {
+            TrayQuickSettings_Close();
+            return;
+        }
         ::GetWindowRect(m_TrayNotify, &rcAnchor);
         hwndButton = FindWindowExW(m_TrayNotify, NULL, L"TrayQuickSettingsButton", NULL);
         if (hwndButton && ::GetWindowRect(hwndButton, &rcButton))

@@ -2558,6 +2558,8 @@ LRESULT CSysPagerWnd::OnTrayIconEvent(UINT uMsg, WPARAM wParam, LPARAM lParam, B
 
     if (!pEvent)
         return FALSE;
+    if (pEvent->uMsg == WM_LBUTTONDOWN)
+        TrayQuickSettings_NoteIconPress();
     return Toolbar.ForwardIconEvent(pEvent);
 }
 

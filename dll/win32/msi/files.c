@@ -589,7 +589,6 @@ static void report_file( MSIPACKAGE *package, MSIFILE *file )
     if (file->reported) return;
     file->reported = TRUE;
     file_update_ui( package, file, L"InstallFiles" );
-    msi_ui_progress( package, 2, file->FileSize, 0, 0 );
 }
 #endif
 
@@ -1687,11 +1686,15 @@ UINT ACTION_RemoveFiles( MSIPACKAGE *package )
 
     LIST_FOR_EACH_ENTRY( file, &package->files, MSIFILE, entry )
     {
+#ifndef __REACTOS__
         MSIRECORD *uirow;
+#endif
         VS_FIXEDFILEINFO *ver;
 
         comp = file->Component;
+#ifndef __REACTOS__
         file_update_ui( package, file, L"RemoveFiles" );
+#endif
 
         comp->Action = msi_get_component_action( package, comp );
         if (comp->Action != INSTALLSTATE_ABSENT || comp->Installed == INSTALLSTATE_SOURCE)
@@ -1730,11 +1733,15 @@ UINT ACTION_RemoveFiles( MSIPACKAGE *package )
         }
         file->state = msifs_missing;
 
+#ifdef __REACTOS__
+        file_update_ui( package, file, L"RemoveFiles" );
+#else
         uirow = MSI_CreateRecord( 9 );
         MSI_RecordSetStringW( uirow, 1, file->FileName );
         MSI_RecordSetStringW( uirow, 9, comp->Directory );
         MSI_ProcessMessage(package, INSTALLMESSAGE_ACTIONDATA, uirow);
         msiobj_release( &uirow->hdr );
+#endif
     }
 
 #ifdef __REACTOS__

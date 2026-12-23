@@ -7,6 +7,7 @@
 
 #include "newdev_private.h"
 
+#include <winnls.h>
 #include <stdio.h>
 
 /* A full log is set aside under a dated name, like Windows does */

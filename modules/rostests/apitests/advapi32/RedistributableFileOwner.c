@@ -9,7 +9,12 @@
 #include <aclapi.h>
 #include <sddl.h>
 
-static const WCHAR *Redistributables[] = { L"vulkan-1.dll", L"d3dcompiler_43.dll", L"atl100.dll" };
+static const WCHAR *Redistributables[] =
+{
+    L"vulkan-1.dll", L"d3dcompiler_43.dll", L"atl100.dll", L"vcruntime140.dll", L"vcruntime140_1.dll",
+    L"msvcp140.dll", L"msvcp140_1.dll", L"msvcp140_2.dll", L"msvcp140_atomic_wait.dll", L"msvcp140_codecvt_ids.dll",
+    L"mfc140.dll", L"mfc140d.dll", L"mfc140u.dll", L"mfc140ud.dll"
+};
 
 static void
 CheckFile(const WCHAR *Directory, const WCHAR *Name, PSID TrustedInstaller)

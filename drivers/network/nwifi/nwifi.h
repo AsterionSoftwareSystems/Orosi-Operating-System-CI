@@ -100,10 +100,9 @@ typedef struct _RFC1042_SNAP_HEADER
     (NDIS_PACKET_TYPE_DIRECTED | NDIS_PACKET_TYPE_MULTICAST | \
      NDIS_PACKET_TYPE_ALL_MULTICAST | NDIS_PACKET_TYPE_BROADCAST)
 
-/* Largest 802.11 data frame we parse: QoS and HT control fields included. */
+/* Largest 802.11 MSDU we build = SNAP + payload (no Ethernet addrs/type). */
 #define NWIFI_MAX_80211_FRAME \
-    (IEEE80211_MAC_HEADER_LEN + IEEE80211_QOS_CONTROL_LEN + IEEE80211_HT_CONTROL_LEN + \
-     RFC1042_SNAP_HEADER_LEN + ETH_MTU)
+    (IEEE80211_MAC_HEADER_LEN + RFC1042_SNAP_HEADER_LEN + ETH_MTU)
 
 /* EtherTypes that, per RFC 1042 / IEEE 802.1H, use the bridge-tunnel SNAP OUI
  * (00-00-F8) instead of the RFC 1042 OUI (00-00-00). */

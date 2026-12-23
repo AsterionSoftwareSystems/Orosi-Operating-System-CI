@@ -791,6 +791,14 @@ if(BUILD_TESTING AND NTFSLIB_BUILD_FUSE)
                 "${NTFSCP_EXECUTABLE}"
         )
         add_test(
+            NAME ntfslib_linux_log11_replay
+            COMMAND /bin/sh
+                "${CMAKE_CURRENT_LIST_DIR}/tests/log11_replay_smoke.sh"
+                "$<TARGET_FILE:ntfslib_fuse>"
+                "${MKNTFS_EXECUTABLE}"
+                "${NTFSINFO_EXECUTABLE}"
+        )
+        add_test(
             NAME ntfslib_linux_legacy_record
             COMMAND /bin/sh
                 "${CMAKE_CURRENT_LIST_DIR}/tests/legacy_record_smoke.sh"

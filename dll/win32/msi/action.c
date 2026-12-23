@@ -5722,11 +5722,16 @@ static UINT ACTION_ExecuteAction(MSIPACKAGE *package)
         /* Perform the installation. Always use the ExecuteSequence. */
         package->InWhatSequence |= SEQUENCE_EXEC;
 #ifdef __REACTOS__
+        package->executing = 1;
         if (!wcscmp(action, L"INSTALL") && msi_execute_needs_elevation(package))
             rc = msi_execute_elevated(package);
         else
 #endif
         rc = ACTION_ProcessExecSequence(package, exec_sequence);
+#ifdef __REACTOS__
+        package->executing = 0;
+        package->user_cancelled = 0;
+#endif
 
         /* Send return value and INSTALLEND. */
 #ifdef __REACTOS__
@@ -8370,6 +8375,7 @@ UINT MSI_InstallPackage( MSIPACKAGE *package, LPCWSTR szPackagePath,
     }
 
 #ifdef __REACTOS__
+    msi_elevated_connect( package );
     msi_basic_ui_start( package );
 #endif
     rc = ACTION_PerformAction(package, action);
@@ -8382,7 +8388,15 @@ UINT MSI_InstallPackage( MSIPACKAGE *package, LPCWSTR szPackagePath,
     if (rc == ERROR_SUCCESS)
         ACTION_PerformEndAction(package, action, -1);
     else if (rc == ERROR_INSTALL_USEREXIT)
+#ifdef __REACTOS__
+    {
         ACTION_PerformEndAction(package, action, -2);
+        if (!msi_get_property_int( package->db, L"RollbackDisabled", 0 ))
+            package->need_rollback = TRUE;
+    }
+#else
+        ACTION_PerformEndAction(package, action, -2);
+#endif
     else if (rc == ERROR_INSTALL_SUSPEND)
         ACTION_PerformEndAction(package, action, -4);
     else  /* failed */

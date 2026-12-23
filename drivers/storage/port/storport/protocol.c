@@ -2,6 +2,7 @@
  * PROJECT:     Orosi Storport Driver
  * LICENSE:     GPL-2.0-or-later (https://spdx.org/licenses/GPL-2.0-or-later)
  * PURPOSE:     Protocol-specific property queries (NVMe log pages)
+ * COPYRIGHT:   Copyright 2026 Leeway Open Software
  */
 
 /* INCLUDES *******************************************************************/
@@ -105,6 +106,7 @@ PortQueryProtocolSpecificProperty(
     PSTORAGE_PROTOCOL_DATA_DESCRIPTOR Descriptor = Irp->AssociatedIrp.SystemBuffer;
     ULONG InputLength = IoStack->Parameters.DeviceIoControl.InputBufferLength;
     ULONG OutputLength = IoStack->Parameters.DeviceIoControl.OutputBufferLength;
+    STORAGE_PROTOCOL_DATA_SUBVALUE_GET_LOG_PAGE LogOptions;
     STORAGE_PROTOCOL_SPECIFIC_DATA Request;
     PSTORAGE_PROTOCOL_COMMAND Command;
     PULONG NvmeCommand;
@@ -172,7 +174,11 @@ PortQueryProtocolSpecificProperty(
     NvmeCommand = (PULONG)Command->Command;
     NvmeCommand[0] = NVME_ADMIN_GET_LOG_PAGE;
     NvmeCommand[1] = NVME_NSID_ALL;
-    NvmeCommand[10] = Request.ProtocolDataRequestValue | (DwordCount << 16);
+    LogOptions.AsUlong = Request.ProtocolDataRequestSubValue4;
+    NvmeCommand[10] = Request.ProtocolDataRequestValue |
+                      (LogOptions.LogSpecificField << 8) |
+                      (LogOptions.RetainAsynEvent << 15) |
+                      (DwordCount << 16);
     NvmeCommand[11] = Request.ProtocolDataRequestSubValue3 << 16;
     NvmeCommand[12] = Request.ProtocolDataRequestSubValue;
     NvmeCommand[13] = Request.ProtocolDataRequestSubValue2;

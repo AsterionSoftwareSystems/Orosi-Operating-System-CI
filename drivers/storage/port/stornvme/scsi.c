@@ -556,7 +556,7 @@ NvmeIsValidProtocolCommand(_In_ PSCSI_REQUEST_BLOCK Srb)
     PSTORAGE_PROTOCOL_COMMAND Protocol = (PSTORAGE_PROTOCOL_COMMAND)Srb->DataBuffer;
     ULONG HeaderSize = FIELD_OFFSET(STORAGE_PROTOCOL_COMMAND, Command) + sizeof(NVME_COMMAND);
     PNVME_COMMAND Command;
-    ULONG Length;
+    ULONG Length, Page, SpecificField;
 
     if (Protocol == NULL || Srb->DataTransferLength < HeaderSize ||
         Protocol->Version != STORAGE_PROTOCOL_STRUCTURE_VERSION ||
@@ -577,8 +577,17 @@ NvmeIsValidProtocolCommand(_In_ PSCSI_REQUEST_BLOCK Srb)
         return FALSE;
     }
 
-    /* The length in the command decides how much the drive writes into our buffer. */
+    /* A log specific field can start an action: a new telemetry capture, or anything on vendor pages. */
     Command = (PNVME_COMMAND)Protocol->Command;
+    Page = Command->CDW10 & 0xFF;
+    SpecificField = (Command->CDW10 >> 8) & 0x7F;
+    if (SpecificField > 0xF ||
+        (SpecificField != 0 && (Page == NVME_LOG_TELEMETRY_HOST || Page >= NVME_LOG_VENDOR_FIRST)))
+    {
+        return FALSE;
+    }
+
+    /* The length in the command decides how much the drive writes into our buffer. */
     return Command->CDW0 == NVME_ADMIN_GET_LOG_PAGE &&
            Command->CDW10 >> 16 == Length / sizeof(ULONG) - 1 &&
            (Command->CDW11 & 0xFFFF) == 0;

@@ -2215,18 +2215,32 @@ static UINT_PTR SHELL_execute_class(LPCWSTR wszApplicationName, LPSHELLEXECUTEIN
     /* FIXME: remove following block when SHELL_quote_and_execute supports hkeyClass parameter */
     if (cmask != SEE_MASK_CLASSNAME)
     {
-        WCHAR wcmd[1024];
-        HCR_GetExecuteCommandW((cmask == SEE_MASK_CLASSKEY) ? psei->hkeyClass : NULL,
-                               (cmask == SEE_MASK_CLASSNAME) ? psei->lpClass : NULL,
-                               psei->lpVerb,
-                               execCmd, sizeof(execCmd));
+        WCHAR wcmdBuffer[1024];
+        LPWSTR wcmd = wcmdBuffer;
+        CHeapPtr<WCHAR, CLocalAllocator> wcmdAlloc;
+        LPCWSTR lpDir = (psei->lpDirectory && *psei->lpDirectory) ? psei->lpDirectory : NULL;
+        if (!HCR_GetExecuteCommandW((cmask == SEE_MASK_CLASSKEY) ? psei->hkeyClass : NULL,
+                                    (cmask == SEE_MASK_CLASSNAME) ? psei->lpClass : NULL,
+                                    psei->lpVerb,
+                                    execCmd, sizeof(execCmd)))
+        {
+            return SE_ERR_NOASSOC;
+        }
 
         /* FIXME: get the extension of lpFile, check if it fits to the lpClass */
         TRACE("SEE_MASK_CLASSNAME->%s, doc->%s\n", debugstr_w(execCmd), debugstr_w(wszApplicationName));
 
         wcmd[0] = '\0';
-        done = SHELL_ArgifyW(wcmd, ARRAY_SIZE(wcmd), execCmd, wszApplicationName, (LPITEMIDLIST)psei->lpIDList, psei->lpParameters,
-                             &resultLen, (psei->lpDirectory && *psei->lpDirectory) ? psei->lpDirectory : NULL);
+        done = SHELL_ArgifyW(wcmd, ARRAY_SIZE(wcmdBuffer), execCmd, wszApplicationName, (LPITEMIDLIST)psei->lpIDList, psei->lpParameters,
+                             &resultLen, lpDir);
+        if (resultLen > ARRAY_SIZE(wcmdBuffer))
+        {
+            if (!wcmdAlloc.Allocate(resultLen))
+                return SE_ERR_OOM;
+            wcmd = wcmdAlloc;
+            done = SHELL_ArgifyW(wcmd, resultLen, execCmd, wszApplicationName, (LPITEMIDLIST)psei->lpIDList, psei->lpParameters,
+                                 &resultLen, lpDir);
+        }
         if (!done && wszApplicationName[0])
         {
 #if 0       // Given HKCR\.test=SZ:"test" and HKCR\test\shell\open\command=SZ:"cmd.exe /K echo.Hello", no filename is
@@ -2242,8 +2256,6 @@ static UINT_PTR SHELL_execute_class(LPCWSTR wszApplicationName, LPSHELLEXECUTEIN
                 strcatW(wcmd, wszApplicationName);
 #endif
         }
-        if (resultLen > ARRAY_SIZE(wcmd))
-            ERR("Argify buffer not large enough... truncating\n");
         return execfunc(wcmd, NULL, FALSE, psei, psei_out);
     }
 
@@ -2883,7 +2895,8 @@ static BOOL SHELL_execute(LPSHELLEXECUTEINFOW sei, SHELL_ExecuteW32 execfunc)
                     while(isspaceW(*p))
                         ++p;
 
-                    strcpyW(wszParameters, p);
+                    if (FAILED(StringCchCopyW(wszParameters, parametersLen, p)))
+                        return ExecuteFailed(SE_ERR_FNF, *sei, sei_tmp.lpFile, FALSE) > 32;
                     *space = L'\0';
 
                     break;

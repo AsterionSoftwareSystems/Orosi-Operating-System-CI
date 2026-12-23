@@ -11,7 +11,6 @@ BOOL TaskPreview_IsHover(VOID);
 
 VOID TrayCalendar_Toggle(IN HWND hwndOwner, IN const RECT *prcAnchor);
 BOOL TrayCalendar_IsOpen(VOID);
-VOID TrayVolume_Toggle(IN HWND hwndOwner, IN const RECT *prcAnchor);
 VOID TrayVolume_SetCachedState(IN int nPercent, IN BOOL bMute);
 BOOL TrayVolume_HandleAppCommand(IN UINT uAppCmd);
 VOID TrayVolume_StartWatch(VOID);
@@ -19,7 +18,6 @@ VOID TrayBrightness_StartWatch(VOID);
 HWND TrayMedia_FindSession(BOOL *pbPlaying);
 VOID TrayBluetooth_Toggle(IN HWND hwndOwner, IN const RECT *prcAnchor);
 VOID TrayMixer_Open(IN const RECT *prcAnchor);
-VOID TrayPower_Toggle(IN HWND hwndOwner, IN const RECT *prcAnchor);
 
 VOID TrayNotifications_Add(IN HWND hWndOwner, IN UINT uID, IN LPCWSTR pszApp,
                            IN LPCWSTR pszTitle, IN LPCWSTR pszText, IN HICON hIcon);
@@ -38,6 +36,9 @@ VOID TrayQuickSettings_Destroy(VOID);
    dismissed within the reopen guard; the matching release must then not reopen it */
 BOOL TrayQuickSettings_PressCloses(VOID);
 VOID TrayQuickSettings_Close(VOID);
+/* Notify icons release-toggle the panel; the forwarded press arms the close */
+VOID TrayQuickSettings_NoteIconPress(VOID);
+BOOL TrayQuickSettings_IconPressDismisses(VOID);
 
 VOID TrayScreenshot_Capture(VOID);
 

@@ -60,7 +60,7 @@ typedef int ROS_STORAGE_DUMP_INTERFACE;
 
 struct step { const char *Text; ULONG64 Lost; NTSTATUS Write; };
 static const struct step *Steps;
-static unsigned Step, StepCount;
+static unsigned Step, StepCount, Flushes;
 static char File[8192];
 static jmp_buf Stopped;
 
@@ -97,7 +97,7 @@ static NTSTATUS ZwSetInformationFile(HANDLE H, IO_STATUS_BLOCK *S, PVOID Info, U
     return STATUS_SUCCESS;
 }
 
-static NTSTATUS ZwFlushBuffersFile(HANDLE H, IO_STATUS_BLOCK *S) { (void)H; (void)S; return STATUS_SUCCESS; }
+static NTSTATUS ZwFlushBuffersFile(HANDLE H, IO_STATUS_BLOCK *S) { (void)H; (void)S; Flushes++; return STATUS_SUCCESS; }
 static void KeSetEvent(KEVENT *Event, int Increment, BOOLEAN Wait) { (void)Event; (void)Increment; (void)Wait; }
 static void PsTerminateSystemThread(NTSTATUS Status) { (void)Status; longjmp(Stopped, 1); }
 static void KeWaitForSingleObject(KEVENT *Event, int Reason, int Mode, BOOLEAN Alertable, LARGE_INTEGER *Timeout);
@@ -117,7 +117,7 @@ static void Run(const struct step *List, unsigned Count)
 {
     Steps = List;
     StepCount = Count;
-    Step = 0;
+    Step = Flushes = 0;
     memset(File, 0, sizeof(File));
     KdpBootLogWritten = KdpBootLogPosition = 0;
     KdpBootLogStopping = FALSE;
@@ -159,6 +159,9 @@ int main(void)
     /* It does not wait for new output, and retries of the note are not counted. */
     RUN(Quiet);
     CHECK(!strcmp(File, "\n[1 writes to this log failed, last status 0xc000007f, 5 bytes of log output were lost]\n"));
+
+    /* The first step, the note and the shutdown pass flush; the step where only the note failed does not. */
+    CHECK(Flushes == 3);
 
     /* Bytes the print buffer dropped are not forgotten when that notice fails too. */
     RUN(Ring);

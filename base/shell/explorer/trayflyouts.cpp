@@ -9495,6 +9495,26 @@ TfyActivePowerMode(VOID)
     return iMode;
 }
 
+const GUID *
+TfyQsActiveScheme(VOID)
+{
+    static GUID Scheme;
+    GUID *pScheme = NULL;
+
+    if (!TfyLoadPowrProf() || g_pfnPowerGetActiveScheme(NULL, &pScheme) != ERROR_SUCCESS || !pScheme)
+        return NULL;
+    Scheme = *pScheme;
+    LocalFree(pScheme);
+    return &Scheme;
+}
+
+BOOL
+TfyQsSetActiveScheme(const GUID *pScheme)
+{
+    return pScheme && TfyLoadPowrProf() &&
+           g_pfnPowerSetActiveScheme(NULL, pScheme) == ERROR_SUCCESS;
+}
+
 #define TFY_PWRHIT_NONE  -1
 #define TFY_PWRHIT_LINK  -2
 

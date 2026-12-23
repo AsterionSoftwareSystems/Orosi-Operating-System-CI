@@ -267,6 +267,7 @@ BEGIN
     IDS_QS_DISCONNECTING "Desconectando..."
     IDS_QS_ACCESSIBILITY "Accesibilidad"
     IDS_QS_AIRPLANE "Modo avión"
+    IDS_QS_ENERGYSAVER "Ahorro de energía"
     IDS_TRAYWND_UNDO_CASCADE "&Undo Cascade"
     IDS_TRAYWND_UNDO_TILE "&Undo Tile"
     IDS_TRAYDESKBTN_TOOLTIP "Show Desktop/Windows"

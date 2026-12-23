@@ -22,7 +22,7 @@ namespace QuickSettings
 
 enum class Page { Main, Audio, Wifi };
 
-enum class TileKind { Network, Bluetooth, Airplane, Accessibility };
+enum class TileKind { Network, Bluetooth, Airplane, EnergySaver, Accessibility };
 
 /* One focusable or clickable element of the visible page; the accessibility tree mirrors this list */
 enum class ItemKind

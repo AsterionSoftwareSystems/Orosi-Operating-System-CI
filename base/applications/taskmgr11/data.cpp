@@ -3938,9 +3938,12 @@ BOOL SvcControl(const WCHAR* name, int op)
         {
             ok = StartServiceW(svc, 0, NULL);
         }
-        CloseServiceHandle(svc);
     }
+    DWORD error = ok ? ERROR_SUCCESS : GetLastError();
+    if (svc)
+        CloseServiceHandle(svc);
     CloseServiceHandle(scm);
+    SetLastError(error);
     return ok;
 }
 
@@ -4498,7 +4501,9 @@ static BOOL KillWorker(ULONG pid, BOOL tree, int depth)
     HANDLE h = OpenProcess(PROCESS_TERMINATE, FALSE, pid);
     if (!h) return FALSE;
     BOOL ok = TerminateProcess(h, 1);
+    DWORD error = ok ? ERROR_SUCCESS : GetLastError();
     CloseHandle(h);
+    SetLastError(error);
     return ok;
 }
 
@@ -4523,7 +4528,9 @@ BOOL SetEfficiency(ULONG pid, BOOL on)
     NtSetInformationProcess(h, TM_ProcessPowerThrottlingState, &pts, sizeof(pts));
 
     BOOL ok = SetPriorityClass(h, on ? IDLE_PRIORITY_CLASS : NORMAL_PRIORITY_CLASS);
+    DWORD error = ok ? ERROR_SUCCESS : GetLastError();
     CloseHandle(h);
+    SetLastError(error);
 
     if (ok)
     {
@@ -4578,7 +4585,9 @@ BOOL SetPriClass(ULONG pid, DWORD cls)
     HANDLE h = OpenProcess(PROCESS_SET_INFORMATION, FALSE, pid);
     if (!h) return FALSE;
     BOOL ok = SetPriorityClass(h, cls);
+    DWORD error = ok ? ERROR_SUCCESS : GetLastError();
     CloseHandle(h);
+    SetLastError(error);
     return ok;
 }
 

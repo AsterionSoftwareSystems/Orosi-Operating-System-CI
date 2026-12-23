@@ -160,13 +160,9 @@ struct ServicesPage : Page, ITreeListOwner
         {
             int op = (cmd == 1) ? 1 : (cmd == 2) ? 0 : 2;
             if (!Data::SvcControl(s->name, op))
-            {
-                ConfirmOpts o = { L"Services",
-                                  L"The operation could not be completed.\n"
-                                  L"Access is denied or the service did not respond.",
-                                  L"OK", NULL, NULL, NULL, FALSE };
-                Dlg_Confirm(hwnd, o);
-            }
+                App_ReportDenied(hwnd, L"Services",
+                                 L"The operation could not be completed.\n"
+                                 L"Access is denied or the service did not respond.", GetLastError());
             Data::RefreshServices();
             refreshTick = GetTickCount();
             refreshServices = FALSE;
@@ -264,6 +260,13 @@ HWND ServicesPage::Create(HWND parent)
     hwnd = CreateWindowExW(0, PGS_CLASS, L"", WS_CHILD | WS_CLIPCHILDREN,
                            0, 0, 100, 100, parent, NULL, g_app.hInst, NULL);
     tl = TL_Create(hwnd, this, FALSE);
+    if (!tl)
+    {
+        if (hwnd)
+            DestroyWindow(hwnd);
+        hwnd = NULL;
+        return NULL;
+    }
 
     TLColumn cols[5];
     ZeroMemory(cols, sizeof(cols));

@@ -67,6 +67,20 @@ CcFlushCache(
     }
 }
 
+/* A whole-file purge fails while an image section of the file cannot be flushed */
+static
+BOOLEAN
+CcPurgeImageSection(
+    _In_ PSECTION_OBJECT_POINTERS SectionObjectPointer,
+    _In_opt_ PLARGE_INTEGER FileOffset,
+    _In_ BOOLEAN Purged)
+{
+    if (Purged && FileOffset == NULL && !MmFlushImageSection(SectionObjectPointer, MmFlushForWrite))
+        return FALSE;
+
+    return Purged;
+}
+
 BOOLEAN
 NTAPI
 CcPurgeCacheSection(
@@ -105,6 +119,8 @@ CcPurgeCacheSection(
             CcDirtyDiscard(&NtMap->Map, Offset, (Bytes == 0) ? (ULONG64)-1 : Bytes);
         if (Purged && Offset == 0 && Bytes == 0 && (Flags & UNINITIALIZE_CACHE_MAPS))
             NtMap->PurgeOnClose = TRUE;
+        /* Flush the image while the map still holds the file: the last file reference can free the caller's section pointers */
+        Purged = CcPurgeImageSection(SectionObjectPointer, FileOffset, Purged);
         CcNtDereferenceMap(NtMap);
     }
     else
@@ -113,16 +129,20 @@ CcPurgeCacheSection(
 
         if (Control != NULL)
         {
-            Purged = MiSegmentPurge(Control->Segment, Offset, Bytes, MiPurgeDiscard);
-            if (Purged && Offset == 0 && Bytes == 0)
+            BOOLEAN DataPurged = MiSegmentPurge(Control->Segment, Offset, Bytes, MiPurgeDiscard);
+
+            /* Same here: closing the data section can drop the last file reference */
+            Purged = CcPurgeImageSection(SectionObjectPointer, FileOffset, DataPurged);
+            if (DataPurged && Offset == 0 && Bytes == 0)
                 MiSegmentDereferenceAndClose(Control->Segment);
             else
                 MiDereferenceControlArea(Control);
         }
+        else
+        {
+            Purged = CcPurgeImageSection(SectionObjectPointer, FileOffset, Purged);
+        }
     }
-
-    if (Purged && FileOffset == NULL && !MmFlushImageSection(SectionObjectPointer, MmFlushForWrite))
-        Purged = FALSE;
 
     return Purged;
 }

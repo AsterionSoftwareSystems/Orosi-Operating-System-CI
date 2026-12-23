@@ -35,7 +35,12 @@ struct AppHistoryPage : Page, ITreeListOwner
 
     const WCHAR* Title() { return L"App history"; }
 
-    static AppHistRow* AH(LPARAM data) { return (AppHistRow*)data; }
+    static AppHistRow* AH(LPARAM data)
+    {
+        Vec<AppHistRow>& hist = Data::AppHistory();
+        if (data <= 0 || data > hist.n) return NULL;
+        return &hist[(int)data - 1];
+    }
 
     struct SortCtx { int col; BOOL desc; };
     static SortCtx s_sc;
@@ -103,7 +108,7 @@ struct AppHistoryPage : Page, ITreeListOwner
             for (const WCHAR* c = identity; *c; c++)
                 k = k * 33 + *c;
             r->key = (k << 3);
-            r->data = (LPARAM)list[i];
+            r->data = (LPARAM)(list[i] - hist.p) + 1;
             r->kind = TLR_ITEM;
         }
         TL_SetRows(tl, rows.p, rows.n);
@@ -450,6 +455,13 @@ HWND AppHistoryPage::Create(HWND parent)
     hwnd = CreateWindowExW(0, PGH_CLASS, L"", WS_CHILD | WS_CLIPCHILDREN,
                            0, 0, 100, 100, parent, NULL, g_app.hInst, NULL);
     tl = TL_Create(hwnd, this, FALSE);
+    if (!tl)
+    {
+        if (hwnd)
+            DestroyWindow(hwnd);
+        hwnd = NULL;
+        return NULL;
+    }
 
     TLColumn cols[4];
     ZeroMemory(cols, sizeof(cols));

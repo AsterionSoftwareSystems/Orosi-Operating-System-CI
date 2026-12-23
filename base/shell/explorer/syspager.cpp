@@ -427,7 +427,7 @@ public:
     VOID UpdateVisibility();
     int IndexFromCommand(int idCommand);
     int InsertIndex(INT Kind);
-    VOID GetIcons(PTRAYICONLIST pList);
+    VOID GetIcons(PTRAYICONLIST pList, BOOL bQsGroup);
     BOOL ForwardIconEvent(CONST TRAYICONEVENT *pEvent);
     BOOL SetPromoted(HWND hWnd, UINT uID, BOOL bPromoted);
     POINT GetIconAnchor(INT iBtn);
@@ -1625,6 +1625,9 @@ BOOL CNotifyToolbar::IsItemVisible(InternalIconData *pItem)
 {
     if (pItem->dwState & NIS_HIDDEN)
         return FALSE;
+    /* The quick settings button draws these; they are neither here nor in the overflow */
+    if (m_bModern && TRAYICON_IN_QS_GROUP(pItem->Kind))
+        return FALSE;
     if (!m_bModern || pItem->Kind != TRAYICON_APP)
         return TRUE;
     return pItem->bPromoted || !g_TaskbarSettings.bHideInactiveIcons;
@@ -1695,7 +1698,7 @@ int CNotifyToolbar::IndexFromCommand(int idCommand)
     return (int)SendMessageW(TB_COMMANDTOINDEX, idCommand, 0);
 }
 
-VOID CNotifyToolbar::GetIcons(PTRAYICONLIST pList)
+VOID CNotifyToolbar::GetIcons(PTRAYICONLIST pList, BOOL bQsGroup)
 {
     int count = GetButtonCount();
 
@@ -1711,6 +1714,8 @@ VOID CNotifyToolbar::GetIcons(PTRAYICONLIST pList)
         PTRAYICONITEM pOut;
 
         if ((pItem->dwState & NIS_HIDDEN) || IsItemVisible(pItem))
+            continue;
+        if (!TRAYICON_IN_QS_GROUP(pItem->Kind) != !bQsGroup)
             continue;
 
         GetButton(i, &btn);
@@ -2543,7 +2548,7 @@ LRESULT CSysPagerWnd::OnGetTrayIcons(UINT uMsg, WPARAM wParam, LPARAM lParam, BO
 
     if (!pList)
         return FALSE;
-    Toolbar.GetIcons(pList);
+    Toolbar.GetIcons(pList, wParam == TNWM_TRAYICONS_QSGROUP);
     return TRUE;
 }
 

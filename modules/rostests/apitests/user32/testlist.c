@@ -6,6 +6,7 @@ extern void func_RegisterTouchWindow(void);
 extern void func_AltTabHook(void);
 extern void func_AnimatedCursor(void);
 extern void func_AttachThreadInput(void);
+extern void func_BroadcastDeviceChange(void);
 extern void func_CalculatePopupWindowPosition(void);
 extern void func_CallbackNesting(void);
 extern void func_CallbackException(void);
@@ -164,6 +165,7 @@ extern void func_WindowStationAttributes(void);
 extern void func_WindowStationSecurity(void);
 extern void func_WindowPosInsertAfter(void);
 extern void func_CallWindowProc(void);
+extern void func_CaptionDragTop(void);
 extern void func_WndProc(void);
 extern void func_wsprintfApi(void);
 
@@ -173,9 +175,11 @@ const struct test winetest_testlist[] =
     { "AltTabHook", func_AltTabHook },
     { "AnimatedCursor", func_AnimatedCursor },
     { "AttachThreadInput", func_AttachThreadInput },
+    { "BroadcastDeviceChange", func_BroadcastDeviceChange },
     { "CalculatePopupWindowPosition", func_CalculatePopupWindowPosition },
     { "CallbackNesting", func_CallbackNesting },
     { "CallbackException", func_CallbackException },
+    { "CaptionDragTop", func_CaptionDragTop },
     { "CharFuncs", func_CharFuncs },
     { "CloseWindow", func_CloseWindow },
     { "ComboBox", func_ComboBox },

@@ -2492,6 +2492,7 @@ HKLM,"SYSTEM\CurrentControlSet\Services\Rpcss","ImagePath",0x00020000,"%SystemRo
 HKLM,"SYSTEM\CurrentControlSet\Services\Rpcss","ObjectName",0x00000000,"LocalSystem"
 HKLM,"SYSTEM\CurrentControlSet\Services\Rpcss","Start",0x00010001,0x00000002
 HKLM,"SYSTEM\CurrentControlSet\Services\Rpcss","Type",0x00010001,0x00000010
+HKLM,"SYSTEM\CurrentControlSet\Services\Rpcss\Security","Security",0x00000001,01,00,14,80,90,00,00,00,9c,00,00,00,14,00,00,00,30,00,00,00,02,00,1c,00,01,00,00,00,02,80,14,00,ff,00,0f,00,01,01,00,00,00,00,00,01,00,00,00,00,02,00,60,00,04,00,00,00,00,00,14,00,85,00,02,00,01,01,00,00,00,00,00,05,0b,00,00,00,00,00,14,00,ff,00,0e,00,01,01,00,00,00,00,00,05,12,00,00,00,00,00,18,00,fd,00,0e,00,01,02,00,00,00,00,00,05,20,00,00,00,20,02,00,00,00,00,18,00,85,00,00,00,01,02,00,00,00,00,00,05,20,00,00,00,21,02,00,00,01,01,00,00,00,00,00,05,12,00,00,00,01,01,00,00,00,00,00,05,12,00,00,00
 
 ; SamSs service
 HKLM,"SYSTEM\CurrentControlSet\Services\SamSs","DependOnService",0x00010000,"RPCSS"
@@ -2573,6 +2574,32 @@ HKLM,"SYSTEM\CurrentControlSet\Services\W32Time","ImagePath",0x00020000,"%System
 HKLM,"SYSTEM\CurrentControlSet\Services\W32Time","ObjectName",0x00000000,"NT AUTHORITY\LocalService"
 HKLM,"SYSTEM\CurrentControlSet\Services\W32Time","Start",0x00010001,0x00000002
 HKLM,"SYSTEM\CurrentControlSet\Services\W32Time","Type",0x00010001,0x00000020
+
+; COM+ Event System and System Event Notification services
+HKLM,"SYSTEM\CurrentControlSet\Services\EventSystem","Description",0x00000000,%EVENTSYSTEM_SERVICE_DESCRIPTION%
+HKLM,"SYSTEM\CurrentControlSet\Services\EventSystem","DisplayName",0x00000000,%EVENTSYSTEM_SERVICE%
+HKLM,"SYSTEM\CurrentControlSet\Services\EventSystem","ErrorControl",0x00010001,0x00000001
+HKLM,"SYSTEM\CurrentControlSet\Services\EventSystem","DependOnService",0x00010000,"RPCSS"
+HKLM,"SYSTEM\CurrentControlSet\Services\EventSystem","ImagePath",0x00020000,"%SystemRoot%\system32\svchost.exe -k LocalService"
+HKLM,"SYSTEM\CurrentControlSet\Services\EventSystem","ObjectName",0x00000000,"NT AUTHORITY\LocalService"
+HKLM,"SYSTEM\CurrentControlSet\Services\EventSystem","Start",0x00010001,0x00000002
+HKLM,"SYSTEM\CurrentControlSet\Services\EventSystem","Type",0x00010001,0x00000020
+HKLM,"SYSTEM\CurrentControlSet\Services\EventSystem\Parameters","ServiceDll",0x00020000,"%SystemRoot%\system32\es.dll"
+HKLM,"SYSTEM\CurrentControlSet\Services\EventSystem\Parameters","ServiceMain",0x00000000,"ServiceMain"
+HKLM,"SYSTEM\CurrentControlSet\Services\EventSystem\Parameters","ServiceDllUnLoadOnStop",0x00010001,0x00000001
+HKLM,"SYSTEM\CurrentControlSet\Services\SENS","Description",0x00000000,%SENS_SERVICE_DESCRIPTION%
+HKLM,"SYSTEM\CurrentControlSet\Services\SENS","DisplayName",0x00000000,%SENS_SERVICE%
+HKLM,"SYSTEM\CurrentControlSet\Services\SENS","ErrorControl",0x00010001,0x00000001
+HKLM,"SYSTEM\CurrentControlSet\Services\SENS","DependOnService",0x00010000,"EventSystem"
+HKLM,"SYSTEM\CurrentControlSet\Services\SENS","Group",0x00000000,"ProfSvc_Group"
+HKLM,"SYSTEM\CurrentControlSet\Services\SENS","ImagePath",0x00020000,"%SystemRoot%\system32\svchost.exe -k netsvcs"
+HKLM,"SYSTEM\CurrentControlSet\Services\SENS","ObjectName",0x00000000,"LocalSystem"
+HKLM,"SYSTEM\CurrentControlSet\Services\SENS","Start",0x00010001,0x00000002
+HKLM,"SYSTEM\CurrentControlSet\Services\SENS","Type",0x00010001,0x00000020
+HKLM,"SYSTEM\CurrentControlSet\Services\SENS\Parameters","ServiceDll",0x00020000,"%SystemRoot%\system32\sens.dll"
+HKLM,"SYSTEM\CurrentControlSet\Services\SENS\Parameters","ServiceMain",0x00000000,"ServiceMain"
+HKLM,"SYSTEM\CurrentControlSet\Services\SENS\Parameters","ServiceDllUnloadOnStop",0x00010001,0x00000001
+HKLM,"SYSTEM\CurrentControlSet\Services\SENS\Security","Security",0x00000001,01,00,14,80,a8,00,00,00,b4,00,00,00,14,00,00,00,30,00,00,00,02,00,1c,00,01,00,00,00,02,80,14,00,ff,01,0f,00,01,01,00,00,00,00,00,01,00,00,00,00,02,00,78,00,05,00,00,00,00,00,14,00,8d,01,02,00,01,01,00,00,00,00,00,05,0b,00,00,00,00,00,18,00,ff,01,0f,00,01,02,00,00,00,00,00,05,20,00,00,00,20,02,00,00,00,00,18,00,fd,01,00,00,01,02,00,00,00,00,00,05,20,00,00,00,25,02,00,00,00,00,14,00,fd,01,02,00,01,01,00,00,00,00,00,05,12,00,00,00,00,00,18,00,84,00,02,00,01,02,00,00,00,00,00,0f,02,00,00,00,01,00,00,00,01,01,00,00,00,00,00,05,12,00,00,00,01,01,00,00,00,00,00,05,12,00,00,00
 HKLM,"SYSTEM\CurrentControlSet\Services\Seclogon\Parameters","ServiceDll",0x00020000,"%SystemRoot%\system32\seclogon.dll"
 HKLM,"SYSTEM\CurrentControlSet\Services\Seclogon\Parameters","ServiceMain",0x00000000,"SvcEntry_Seclogon"
 
@@ -2687,6 +2714,7 @@ HKLM,"SYSTEM\CurrentControlSet\Services\DcomLaunch","ObjectName",0x00000000,"Loc
 HKLM,"SYSTEM\CurrentControlSet\Services\DcomLaunch","Start",0x00010001,0x00000002
 HKLM,"SYSTEM\CurrentControlSet\Services\DcomLaunch","Type",0x00010001,0x00000020
 HKLM,"SYSTEM\CurrentControlSet\Services\DcomLaunch\Parameters","ServiceDll",0x00020000,"%SystemRoot%\system32\dcomlaunch.dll"
+HKLM,"SYSTEM\CurrentControlSet\Services\DcomLaunch\Security","Security",0x00000001,01,00,14,80,90,00,00,00,9c,00,00,00,14,00,00,00,30,00,00,00,02,00,1c,00,01,00,00,00,02,80,14,00,ff,00,0f,00,01,01,00,00,00,00,00,01,00,00,00,00,02,00,60,00,04,00,00,00,00,00,14,00,85,00,02,00,01,01,00,00,00,00,00,05,0b,00,00,00,00,00,14,00,ff,00,0e,00,01,01,00,00,00,00,00,05,12,00,00,00,00,00,18,00,fd,00,0e,00,01,02,00,00,00,00,00,05,20,00,00,00,20,02,00,00,00,00,18,00,85,00,00,00,01,02,00,00,00,00,00,05,20,00,00,00,21,02,00,00,01,01,00,00,00,00,00,05,12,00,00,00,01,01,00,00,00,00,00,05,12,00,00,00
 
 ; Sound Blaster (NT4)
 ;HKLM,"SYSTEM\CurrentControlSet\Services\sndblst","Description",0x00000000,"Sound Blaster (NT4)"
@@ -2820,6 +2848,12 @@ SCHEDULE_SERVICE="Scheduler service"
 SCHEDULE_SERVICE_DESCRIPTION="Allows starting of programs at specific times."
 W32TIME_SERVICE="Time Service"
 W32TIME_SERVICE_DESCRIPTION="Maintains date and time synchronization on all clients and servers on the network."
+
+EVENTSYSTEM_SERVICE="COM+ Event System"
+EVENTSYSTEM_SERVICE_DESCRIPTION="Supports System Event Notification Service (SENS), which provides automatic distribution of events to subscribing Component Object Model (COM) components. If the service is stopped, SENS will close and will not be able to provide logon and logoff notifications. If this service is disabled, any services that explicitly depend on it will fail to start."
+
+SENS_SERVICE="System Event Notification Service"
+SENS_SERVICE_DESCRIPTION="Monitors system events and notifies subscribers to COM+ Event System of these events."
 
 APPINFO_SERVICE="Application Information"
 APPINFO_SERVICE_DESCRIPTION="Starts programs with the full administrative token of the signed-in user after consent."

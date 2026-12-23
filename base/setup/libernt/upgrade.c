@@ -319,8 +319,19 @@ UpdateUpgradeNote(
 {
     INT Index = ComboBox_GetCurSel(GetDlgItem(hwndDlg, IDC_UPGRADE_LIST));
     BOOL Repair = IsDlgButtonChecked(hwndDlg, IDC_UPGRADE_REPAIR) == BST_CHECKED;
-    BOOL Keep = Repair || IsDlgButtonChecked(hwndDlg, IDC_UPGRADE_KEEP) == BST_CHECKED;
+    BOOL CanRepair = Index >= 0 && (ULONG)Index < TargetCount &&
+                     _wcsicmp(Targets[Index].Partition->Volume->Info.FileSystem, L"NTFS") == 0;
+    BOOL Keep;
     WCHAR Text[512];
+
+    /* Setup has a full check for NTFS only: do not offer one that would find nothing */
+    if (Repair && !CanRepair)
+    {
+        SelectUpgradeRadio(hwndDlg, IDC_UPGRADE_KEEP);
+        Repair = FALSE;
+    }
+    EnableDlgItem(hwndDlg, IDC_UPGRADE_REPAIR, CanRepair);
+    Keep = Repair || IsDlgButtonChecked(hwndDlg, IDC_UPGRADE_KEEP) == BST_CHECKED;
 
     EnableDlgItem(hwndDlg, IDC_UPGRADE_LIST, Keep);
     if (Keep && Index >= 0 && (ULONG)Index < TargetCount && Targets[Index].Hibernated)

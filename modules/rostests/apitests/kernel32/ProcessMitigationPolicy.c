@@ -122,6 +122,21 @@ TestChildProcess(void)
 static void ExpectSetError(PROCESS_MITIGATION_POLICY Policy, DWORD Value, DWORD Error);
 
 static void
+TestDynamicCodeOnlyStricter(DWORD Flags)
+{
+    const PROCESS_MITIGATION_POLICY Policy = ProcessDynamicCodePolicy;
+
+    ExpectSetError(Policy, 8, ERROR_ACCESS_DENIED);
+    ExpectSetError(Policy, 5, ERROR_ACCESS_DENIED);
+    ExpectSetError(Policy, 7, ERROR_ACCESS_DENIED);
+    ok(SetPolicy(Policy, Flags | 8), "dynamic code 0x%lx failed %lu\n", Flags | 8, GetLastError());
+    ok(GetPolicy(Policy) == Flags, "audit flag kept: 0x%lx\n", GetPolicy(Policy));
+    ok(SetPolicy(Policy, 1), "dropping the exceptions failed %lu\n", GetLastError());
+    ok(GetPolicy(Policy) == 1, "policy 0x%lx\n", GetPolicy(Policy));
+    ExpectSetError(Policy, 3, ERROR_ACCESS_DENIED);
+}
+
+static void
 TestPolicyChild(ULONG Index)
 {
     PROCESS_MITIGATION_POLICY Policy = Policies[Index].Policy;
@@ -157,7 +172,11 @@ TestPolicyChild(ULONG Index)
         ok(GetPolicy(Policy) == 0xd, "system call disable reads 0x%lx\n", GetPolicy(Policy));
     }
 
-    if (Policy == ProcessDynamicCodePolicy) TestDynamicCode((Flags & 2) != 0);
+    if (Policy == ProcessDynamicCodePolicy)
+    {
+        TestDynamicCode((Flags & 2) != 0);
+        TestDynamicCodeOnlyStricter(Flags);
+    }
     else if (Policy == ProcessStrictHandleCheckPolicy) TestStrictHandleCheck();
     else if (Policy == ProcessChildProcessPolicy) TestChildProcess();
 }

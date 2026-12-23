@@ -346,6 +346,13 @@ ExpExpandResourceOwnerTable(IN PERESOURCE Resource,
     Table = ExAllocatePoolWithTag(NonPagedPool,
                                   NewSize * sizeof(OWNER_ENTRY),
                                   TAG_RESOURCE_TABLE);
+    if (!Table)
+    {
+        /* Out of memory: wait a bit, the caller looks at the resource again */
+        KeDelayExecutionThread(KernelMode, FALSE, &ExShortTime);
+        ExAcquireResourceLock(Resource, LockHandle);
+        return;
+    }
 
     /* Zero the table */
     RtlZeroMemory(Table + OldSize,

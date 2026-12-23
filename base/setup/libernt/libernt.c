@@ -649,10 +649,44 @@ CollectUpgradeTarget(
     Collect->Count++;
 }
 
+static VOID
+FreeUpgradeTargets(
+    _Inout_ PUPGRADE_SECURITY_ITEMS Collect)
+{
+    ULONG Index;
+
+    for (Index = 0; Index < Collect->Count; Index++)
+        HeapFree(ProcessHeap, 0, (PVOID)Collect->Items[Index].Path);
+    if (Collect->Items)
+        HeapFree(ProcessHeap, 0, Collect->Items);
+}
+
+/* Gives the boot source folders their security before the files are copied */
+VOID
+CloseBootSourceFolders(
+    _In_ PUSETUP_DATA pSetupData,
+    _Inout_ PBOOT_SOURCE_SWEEP Sweep)
+{
+    UPGRADE_SECURITY_ITEMS Collect = { 0 };
+    NTSTATUS Status = STATUS_NO_MEMORY;
+
+    Collect.VolumeRoot = pSetupData->DestinationRootPath.Buffer;
+    Collect.RootLength = wcslen(Collect.VolumeRoot);
+    MoveBootSourceLinks(pSetupData, Sweep);
+    EnumerateBootSourceFolders(pSetupData, Sweep, CollectUpgradeTarget, &Collect);
+    if (!Collect.Failed)
+        Status = InstallCloseFolders(Collect.VolumeRoot, Collect.Count, Collect.Items);
+    if (!NT_SUCCESS(Status))
+        DPRINT1("Closing the boot source folders failed (Status 0x%08lx)\n", Status);
+    FreeUpgradeTargets(&Collect);
+    RestoreBootSourceFiles(pSetupData, Sweep);
+}
+
 /* The files the upgrade lays down get the image's security, as on a new installation */
 static NTSTATUS
 ApplyUpgradeFileSecurity(
-    _In_ PUSETUP_DATA pSetupData)
+    _In_ PUSETUP_DATA pSetupData,
+    _Inout_ PBOOT_SOURCE_SWEEP Sweep)
 {
     static const PCWSTR ProgramFilesFolders[] =
     {
@@ -710,10 +744,9 @@ ApplyUpgradeFileSecurity(
                                                  Collect.Items);
     }
 
-    for (Index = 0; Index < Collect.Count; Index++)
-        HeapFree(ProcessHeap, 0, (PVOID)Collect.Items[Index].Path);
-    if (Collect.Items)
-        HeapFree(ProcessHeap, 0, Collect.Items);
+    FreeUpgradeTargets(&Collect);
+    SweepBootSourceFolders(pSetupData, Sweep);
+    QueueBootSourceMoves(pSetupData, Sweep);
     return Status;
 }
 
@@ -787,7 +820,7 @@ ConfigureInstalledSystem(
     {
         if (pSetupData->bUpgrade)
         {
-            Status = ApplyUpgradeFileSecurity(&pSetupData->USetupData);
+            Status = ApplyUpgradeFileSecurity(&pSetupData->USetupData, &pSetupData->BootSources);
         }
         else
         {
@@ -885,6 +918,8 @@ PrepareAndDoCopyThread(
 
     SetActivity(IDS_PREPARE_FILES);
     SetMarquee(TRUE);
+    if (pSetupData->bUpgrade)
+        CloseBootSourceFolders(&pSetupData->USetupData, &pSetupData->BootSources);
     Success = pSetupData->bUpgrade ? PrepareUpgradeFileCopy(&pSetupData->USetupData, NULL)
                                    : PrepareFileCopy(&pSetupData->USetupData, NULL);
     SetMarquee(FALSE);

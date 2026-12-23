@@ -1763,7 +1763,7 @@ CollectDriverFolderTree(
         FindClose(hFindFile);
 }
 
-/* Ranks the INF directory against the configured and default driver folders,
+/* Ranks the INF directory and, unless StoreOnly, the configured and default driver folders,
  * then re-selects the single winning INF for the install. On success the
  * device's driver list holds the winner selected. */
 static DRIVER_SEARCH_RESULT
@@ -1791,7 +1791,7 @@ SearchRankedDriverStoreResult(
     else if (SourceResult == DriverSearchError)
         SearchError = GetLastError();
 
-    /* A silent install uses only packages already in the store */
+    /* The folders below are read only when a caller asks for them; no caller does yet */
     if (!StoreOnly && RegOpenKeyExW(HKEY_LOCAL_MACHINE, NEWDEV_AUTO_SETUP_KEY, 0, KEY_QUERY_VALUE, &hKey) == ERROR_SUCCESS)
     {
         if (RegQueryValueExW(hKey, NEWDEV_AUTO_STORE_VALUE, NULL, &Type, NULL, &Size) == ERROR_SUCCESS &&
@@ -2390,8 +2390,6 @@ DevInstallInternal(
         }
     }
 
-    /* Rank the INF directory, the configured driver folders and the default
-       driver folder as one candidate list */
     /* The automatic search uses only the store; a folder is searched only when the user picks one */
     SearchResult = SearchRankedDriverStoreResult(DevInstData, TRUE);
 handle_search_result:

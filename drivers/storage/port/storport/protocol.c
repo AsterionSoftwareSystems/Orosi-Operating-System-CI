@@ -18,13 +18,14 @@
 #define NVME_LOG_PAGE_MAX_LENGTH    0x1000
 #define NVME_LOG_HEALTH             0x02
 #define NVME_LOG_HEALTH_LENGTH      512
+#define PROTOCOL_BUSY_RETRIES       10
 
 C_ASSERT(StorageDeviceProtocolSpecificProperty == 50);
 
 /* Sends one protocol command to the miniport and waits for it. */
 static
 NTSTATUS
-PortSendProtocolCommand(
+PortSendProtocolCommandOnce(
     _In_ PPDO_DEVICE_EXTENSION PdoExtension,
     _Inout_ PSTORAGE_PROTOCOL_COMMAND Command,
     _In_ ULONG CommandSize)
@@ -60,11 +61,36 @@ PortSendProtocolCommand(
     if (IoCallDriver(PdoExtension->Device, Irp) == STATUS_PENDING)
         KeWaitForSingleObject(&Event, Executive, KernelMode, FALSE, NULL);
 
+    if (SRB_STATUS(Srb.SrbStatus) == SRB_STATUS_BUSY)
+        return STATUS_DEVICE_BUSY;
     if (SRB_STATUS(Srb.SrbStatus) == SRB_STATUS_INVALID_REQUEST)
         return STATUS_INVALID_DEVICE_REQUEST;
     if (SRB_STATUS(Srb.SrbStatus) != SRB_STATUS_SUCCESS)
         return STATUS_IO_DEVICE_ERROR;
     return STATUS_SUCCESS;
+}
+
+
+/* The start path retries a busy miniport only for SCSI requests, so do it here. */
+static
+NTSTATUS
+PortSendProtocolCommand(
+    _In_ PPDO_DEVICE_EXTENSION PdoExtension,
+    _Inout_ PSTORAGE_PROTOCOL_COMMAND Command,
+    _In_ ULONG CommandSize)
+{
+    LARGE_INTEGER Delay;
+    NTSTATUS Status;
+    ULONG Retry;
+
+    Delay.QuadPart = -10 * 1000 * 10;
+    for (Retry = 0;; Retry++)
+    {
+        Status = PortSendProtocolCommandOnce(PdoExtension, Command, CommandSize);
+        if (Status != STATUS_DEVICE_BUSY || Retry == PROTOCOL_BUSY_RETRIES)
+            return Status;
+        KeDelayExecutionThread(KernelMode, FALSE, &Delay);
+    }
 }
 
 

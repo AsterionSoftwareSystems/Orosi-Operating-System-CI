@@ -432,6 +432,20 @@ if(BUILD_TESTING AND NTFSLIB_BUILD_FUSE)
                 "${NTFSLABEL_EXECUTABLE}"
                 "${NTFSFIX_EXECUTABLE}"
         )
+        add_library(ntfslib_cut_writes MODULE "${CMAKE_CURRENT_LIST_DIR}/tests/cut_writes.c")
+        target_link_libraries(ntfslib_cut_writes PRIVATE ${CMAKE_DL_LIBS})
+        add_test(
+            NAME ntfslib_linux_replace_file
+            COMMAND /bin/sh
+                "${CMAKE_CURRENT_LIST_DIR}/tests/replace_file_smoke.sh"
+                "$<TARGET_FILE:ntfslib_fuse>"
+                "${MKNTFS_EXECUTABLE}"
+                "$<TARGET_FILE:ntfslib_cut_writes>"
+        )
+        set_tests_properties(
+            ntfslib_linux_replace_file
+            PROPERTIES TIMEOUT 300
+        )
     endif()
     if(MKNTFS_EXECUTABLE AND
        NTFSCP_EXECUTABLE AND

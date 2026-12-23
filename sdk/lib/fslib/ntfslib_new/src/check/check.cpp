@@ -278,6 +278,7 @@ private:
     void CommitMftBitmap(_In_ BOOLEAN IndexesRepaired);
     void PlanRecordFrees();
     void RepairRecordsPass();
+    void DropTakenNames();
     void RelinkOrphans();
     void RememberLost(_In_ ULONGLONG Number, _In_ const FileNameEx* Name);
     void RememberNameKey(_In_ ULONGLONG Owner, _In_ ULONG Hash);
@@ -1094,6 +1095,45 @@ VolumeCheck::CommitMftBitmap(_In_ BOOLEAN IndexesRepaired)
         Event(NtfsCheckRecordBitmapFixed, MftBitmapFixes + BeyondFixes, 0);
 }
 
+/* A replace cut short leaves two files with one name. The index says whose it is; the other file loses the name. */
+void
+VolumeCheck::DropTakenNames()
+{
+    PUCHAR Buffer = new(PagedPool, TAG_NTFS) UCHAR[NTFS_FILE_NAME_VALUE_MAX];
+    PFileNameEx Name = reinterpret_cast<PFileNameEx>(Buffer);
+
+    for (ULONG Index = 0; Buffer && Index < OrphanCount; Index++)
+    {
+        ULONGLONG Number = Orphans[Index];
+        ULONG Removed, Missing;
+        PFileRecord File;
+        NTSTATUS Status;
+
+        if (!NT_SUCCESS(V->MFT->GetFileRecord((ULONG)Number, &File)))
+            continue;
+        Status = V->MFT->DropTakenNames(File, &Removed, &Missing, Name);
+        delete File;
+        if (Removed)
+        {
+            Out->RemovedNames += Removed;
+            Event(NtfsCheckLostNameRemoved, Number, Removed);
+        }
+        if (!NT_SUCCESS(Status))
+            continue;
+        if (Name->NameLength)
+        {
+            RememberLost(Number, Name);
+            Orphans[Index] = ~0ULL;
+        }
+        else if (Removed && !Missing)
+        {
+            Out->Errors--;
+            Orphans[Index] = ~0ULL;
+        }
+    }
+    delete[] Buffer;
+}
+
 void
 VolumeCheck::RelinkOrphans()
 {
@@ -1113,7 +1153,8 @@ VolumeCheck::RelinkOrphans()
         PFileNameEx DeadName = NULL;
         BOOLEAN Failed = FALSE, OtherFailures = FALSE;
 
-        if (!NT_SUCCESS(V->MFT->GetFileRecordDiskOffset(Number, &DiskOffset)) ||
+        if (Number == ~0ULL ||
+            !NT_SUCCESS(V->MFT->GetFileRecordDiskOffset(Number, &DiskOffset)) ||
             !NT_SUCCESS(V->ReadVolume(DiskOffset, RecordSize, Record)) ||
             RtlCompareMemory(Header->Header.TypeID, "FILE", 4) != 4 ||
             !NT_SUCCESS(NtfsApplyFixup(&Header->Header, RecordSize, V->BytesPerSector)) ||
@@ -3055,6 +3096,7 @@ VolumeCheck::Run(_In_ BOOLEAN Repair)
     Status = CheckBitmap(Repair);
     if (NT_SUCCESS(Status) && RepairIndexes)
     {
+        DropTakenNames();
         RelinkOrphans();
         RecoverLostFiles();
     }
@@ -3062,6 +3104,7 @@ VolumeCheck::Run(_In_ BOOLEAN Repair)
     {
         /* A directory that was emptied gets its names back even when the
          * bitmap check failed; it is never left empty. */
+        DropTakenNames();
         RelinkOrphans();
     }
     if (NT_SUCCESS(Status) && RepairRecords && CrossLinkCount && StructuralErrors == CrossLinkCount)

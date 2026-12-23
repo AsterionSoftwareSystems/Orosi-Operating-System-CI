@@ -1867,6 +1867,8 @@ struct FileRecordExtentCacheEntry
     PFileRecord Record;
 };
 
+#define NTFS_FILE_NAME_VALUE_MAX (FIELD_OFFSET(FileNameEx, Name) + 256 * sizeof(WCHAR))
+
 class BTree
 {
 public:
@@ -1966,6 +1968,13 @@ public:
         _In_ const IndexSearchKey* Key,
         _In_ PIndexEntry NewEntry,
         _In_ ULONG EntryLength);
+
+    NTSTATUS
+    RedirectFileName(
+        _In_ PFileRecord DirectoryFile,
+        _In_ PFileNameEx NewValue,
+        _In_ PFileRecord NewFile,
+        _In_ PFileRecord OldFile);
 
     NTSTATUS
     AddFileToDirectory(
@@ -2329,16 +2338,42 @@ public:
         _Out_opt_ PBOOLEAN RecordDeleted = NULL);
 
     NTSTATUS
+    LoadReplacedFile(
+        _In_ ULONGLONG FileReference,
+        _In_ ULONGLONG ParentReference,
+        _In_ PUNICODE_STRING Name,
+        _In_ PNTFS_REPLACED_FILE Replaced,
+        _Out_ PFileRecord* File,
+        _Out_ PFileNameEx* NameValue,
+        _Out_ PFileNameEx* AliasValue);
+
+    NTSTATUS
+    ReleaseReplacedFile(
+        _Inout_ PFileRecord File,
+        _In_ ULONGLONG FileReference,
+        _In_ ULONGLONG ParentReference,
+        _In_ PUNICODE_STRING Name,
+        _Inout_ PNTFS_REPLACED_FILE Replaced);
+
+    NTSTATUS
     RenameFile(
         _Inout_ PWCHAR OldQuery,
         _Inout_ PWCHAR NewQuery,
         _In_opt_ PCWSTR PreferredShortName = NULL,
-        _In_ ULONG PreferredShortNameLength = 0);
+        _In_ ULONG PreferredShortNameLength = 0,
+        _In_opt_ PNTFS_REPLACED_FILE Replaced = NULL);
 
     NTSTATUS
     CreateHardLink(
         _Inout_ PWCHAR ExistingQuery,
         _Inout_ PWCHAR NewQuery);
+
+    NTSTATUS
+    DropTakenNames(
+        _In_ PFileRecord File,
+        _Out_ PULONG Removed,
+        _Out_ PULONG Missing,
+        _Out_writes_bytes_(NTFS_FILE_NAME_VALUE_MAX) PFileNameEx Lost);
 
     NTSTATUS
     ReconnectFile(

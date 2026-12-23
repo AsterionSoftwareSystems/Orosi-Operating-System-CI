@@ -987,6 +987,28 @@ NtfsMasterFileTableRenameFileEx(
     _In_opt_ PCWSTR ShortName,
     _In_ ULONG ShortNameLength);
 
+typedef struct _NTFS_REPLACED_FILE
+{
+    PNtfsFileRecord OpenRecord; /* the caller's record of the replaced file, refreshed; may be NULL */
+    BOOLEAN KeepUnlinked;       /* in: keep a record that loses its last name (open handles) */
+    BOOLEAN RecordDeleted;      /* out */
+} NTFS_REPLACED_FILE, *PNTFS_REPLACED_FILE;
+
+/*
+ * Renames a file over an existing ordinary file. At every point the new name
+ * opens either the old or the new file.
+ */
+NTSTATUS
+NtfsMasterFileTableReplaceFile(
+    _In_ PNtfsMasterFileTable Mft,
+    _In_reads_(OldQueryLength) PWCHAR OldQuery,
+    _In_ ULONG OldQueryLength,
+    _In_reads_(NewQueryLength) PWCHAR NewQuery,
+    _In_ ULONG NewQueryLength,
+    _In_opt_ PCWSTR ShortName,
+    _In_ ULONG ShortNameLength,
+    _Inout_ PNTFS_REPLACED_FILE Replaced);
+
 /*
  * Publishes an additional hard link to an existing ordinary file at a
  * new counted UTF-16 path and raises its link count.

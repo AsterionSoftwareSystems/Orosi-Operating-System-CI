@@ -381,6 +381,51 @@ NtfsMasterFileTableRenameFileEx(
 }
 
 NTSTATUS
+NtfsMasterFileTableReplaceFile(
+    _In_ PNtfsMasterFileTable Mft,
+    _In_reads_(OldQueryLength) PWCHAR OldQuery,
+    _In_ ULONG OldQueryLength,
+    _In_reads_(NewQueryLength) PWCHAR NewQuery,
+    _In_ ULONG NewQueryLength,
+    _In_opt_ PCWSTR ShortName,
+    _In_ ULONG ShortNameLength,
+    _Inout_ PNTFS_REPLACED_FILE Replaced)
+{
+    PWCHAR TerminatedOld = NULL;
+    PWCHAR TerminatedNew = NULL;
+    NTSTATUS Status;
+
+    if (!Mft || !Replaced)
+        return STATUS_INVALID_PARAMETER;
+    Status = NtfsCopyTerminatedQuery(
+        OldQuery,
+        OldQueryLength,
+        &TerminatedOld);
+    if (NT_SUCCESS(Status))
+    {
+        Status = NtfsCopyTerminatedQuery(
+            NewQuery,
+            NewQueryLength,
+            &TerminatedNew);
+    }
+    if (NT_SUCCESS(Status))
+    {
+        Status =
+            reinterpret_cast<PMasterFileTable>(
+                Mft)->
+                RenameFile(
+                    TerminatedOld,
+                    TerminatedNew,
+                    ShortName,
+                    ShortNameLength,
+                    Replaced);
+    }
+    delete[] TerminatedNew;
+    delete[] TerminatedOld;
+    return Status;
+}
+
+NTSTATUS
 NtfsMasterFileTableCreateHardLink(
     _In_ PNtfsMasterFileTable Mft,
     _In_reads_(ExistingQueryLength)

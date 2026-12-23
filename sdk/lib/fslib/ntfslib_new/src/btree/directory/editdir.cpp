@@ -3605,6 +3605,127 @@ Directory::AddFileToDirectory(
     return STATUS_SUCCESS;
 }
 
+/* Points the entry of a name at another file in one block write. The write is ordered after NewFile's record, and
+ * OldFile's record after the write. */
+NTSTATUS
+Directory::RedirectFileName(
+    _In_ PFileRecord DirectoryFile,
+    _In_ PFileNameEx NewValue,
+    _In_ PFileRecord NewFile,
+    _In_ PFileRecord OldFile)
+{
+    const ULONG RootPrefix = FIELD_OFFSET(IndexRootEx, Header);
+    const ULONG NodePrefix = FIELD_OFFSET(IndexBuffer, IndexHeader);
+    const ULONG ValueLength = FIELD_OFFSET(FileNameEx, Name) + NewValue->NameLength * sizeof(WCHAR);
+    PCWSTR IndexName = L"$I30";
+    PAttribute RootAttribute;
+    PFileRecord RootOwner;
+    PIndexRootEx IndexRoot;
+    PIndexNodeHeader Header;
+    PIndexEntry Entry;
+    PFileNameEx OldValue;
+    PUCHAR NodeImage = NULL;
+    UNICODE_STRING Name;
+    IndexSearchKey Key;
+    ULONGLONG ChildVcn = 0;
+    ULONGLONG NodeVcn = 0;
+    ULONG IndexRecordSize;
+    ULONG AllocationUnit;
+    ULONG HeaderBytes;
+    ULONG EntryOffset;
+    ULONG Depth = 0;
+    BOOLEAN Descend;
+    BOOLEAN FoundExact;
+    NTSTATUS Status;
+
+    RootAttribute = DirectoryFile->GetAttribute(TypeIndexRoot, const_cast<PWSTR>(IndexName));
+    if (!RootAttribute || RootAttribute->IsNonResident ||
+        RootAttribute->Resident.DataLength < RootPrefix + sizeof(IndexNodeHeader))
+    {
+        return STATUS_FILE_CORRUPT_ERROR;
+    }
+    RootOwner = DirectoryFile->GetAttributeOwner(RootAttribute);
+    IndexRoot = reinterpret_cast<PIndexRootEx>(GetResidentDataPointer(RootAttribute));
+    IndexRecordSize = IndexRoot->BytesPerIndexRec;
+    if (!RootOwner || IndexRecordSize != BytesPerIndexRecord(DiskVolume))
+        return STATUS_FILE_CORRUPT_ERROR;
+    AllocationUnit = IndexRecordSize < BytesPerCluster(DiskVolume)
+        ? DiskVolume->BytesPerSector : BytesPerCluster(DiskVolume);
+
+    Name = NtfsMakeCountedUnicodeString(NewValue->Name, NewValue->NameLength * sizeof(WCHAR));
+    Key.CollationRule = ATTRDEF_COLLATION_FILENAME;
+    Key.Name = &Name;
+    Key.Value = NULL;
+    Key.ValueLength = 0;
+    Key.CaseSensitive = DirectoryFile->IsCaseSensitiveDirectory();
+
+    Header = &IndexRoot->Header;
+    HeaderBytes = RootAttribute->Resident.DataLength - RootPrefix;
+    for (;;)
+    {
+        Status = NtfsFindIndexInsertionPoint(DiskVolume, Header, HeaderBytes, &Key, &EntryOffset, &ChildVcn, &Descend,
+                                             &FoundExact);
+        if (!NT_SUCCESS(Status) || FoundExact)
+            break;
+        if (!Descend || Depth++ == 64)
+        {
+            Status = Descend ? STATUS_FILE_CORRUPT_ERROR : STATUS_NOT_FOUND;
+            break;
+        }
+        if (!NodeImage)
+        {
+            NodeImage = new(PagedPool, TAG_BTREE) UCHAR[IndexRecordSize];
+            if (!NodeImage)
+                return STATUS_INSUFFICIENT_RESOURCES;
+        }
+        NodeVcn = ChildVcn;
+        Status = ReadIndexNode(DiskVolume, DirectoryFile, IndexName, IndexRecordSize, AllocationUnit, NodeVcn, NodeImage);
+        if (!NT_SUCCESS(Status))
+            break;
+        Header = &reinterpret_cast<PIndexBuffer>(NodeImage)->IndexHeader;
+        HeaderBytes = IndexRecordSize - NodePrefix;
+    }
+    if (!NT_SUCCESS(Status))
+        goto Done;
+
+    /* Names that collate equal have the same length, so the entry keeps its size. */
+    Entry = reinterpret_cast<PIndexEntry>(reinterpret_cast<PUCHAR>(Header) + EntryOffset);
+    OldValue = reinterpret_cast<PFileNameEx>(Entry->IndexStream);
+    if (Entry->Data.Directory.IndexedFile != MakeFileReference(OldFile))
+    {
+        /* Another file's name that differs only in case. */
+        Status = STATUS_NOT_SUPPORTED;
+        goto Done;
+    }
+    if (Entry->StreamLength != ValueLength || OldValue->NameLength != NewValue->NameLength)
+    {
+        Status = STATUS_FILE_CORRUPT_ERROR;
+        goto Done;
+    }
+
+    Status = NodeImage
+        ? OrderNodeAfterRecord(DiskVolume, DirectoryFile, IndexName, NodeVcn, AllocationUnit, IndexRecordSize, NewFile)
+        : OrderRecordAfterRecord(DiskVolume, RootOwner, NewFile);
+    if (!NT_SUCCESS(Status))
+        goto Done;
+    Entry->Data.Directory.IndexedFile = MakeFileReference(NewFile);
+    RtlCopyMemory(OldValue, NewValue, ValueLength);
+    Status = NodeImage
+        ? WriteIndexNode(DiskVolume, DirectoryFile, IndexName, NodeVcn, AllocationUnit, IndexRecordSize, NodeImage)
+        : DiskVolume->MFT->WriteFileRecordToMFT(RootOwner);
+    if (NT_SUCCESS(Status))
+    {
+        Status = NodeImage
+            ? OrderRecordAfterIndexNodes(DiskVolume, DirectoryFile, IndexName, &NodeVcn, 1, AllocationUnit, IndexRecordSize,
+                                         OldFile)
+            : OrderRecordAfterRecord(DiskVolume, OldFile, RootOwner);
+    }
+
+Done:
+    delete[] NodeImage;
+    return Status;
+}
+
 static void
 CutEntryInNodeHeader(
     _Inout_ PIndexNodeHeader Header,

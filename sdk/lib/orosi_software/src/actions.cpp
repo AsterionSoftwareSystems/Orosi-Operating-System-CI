@@ -121,7 +121,7 @@ bool confirm(HWND owner, const InstalledProgram& p, Action action, Scope scope, 
     else
         text += es ? L"\nInstalado solo para este usuario" : L"\nInstalled for this user only";
     if (elevate)
-        text += es ? L"\n\nWindows pedir\u00e1 permiso de administrador." : L"\n\nWindows will ask for administrator permission.";
+        text += es ? L"\n\nSe pedir\u00e1 permiso de administrador." : L"\n\nAdministrator permission will be requested.";
     const wchar_t* title = es ? L"Programas y caracter\u00edsticas" : L"Programs and Features";
     return MessageBoxW(owner, text.c_str(), title, MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) == IDYES;
 }
@@ -150,8 +150,17 @@ struct Tracked {
     HANDLE handle;
 };
 
-void wait_for_tree(HANDLE root, DWORD root_pid)
+enum class WaitEnd { finished, program_gone, stopped };
+
+constexpr ULONGLONG gone_check_interval = 2000;
+constexpr ULONGLONG gone_grace = 10000;
+
+template <typename Gone>
+WaitEnd wait_for_tree(HANDLE root, DWORD root_pid, const std::stop_token& stop, Gone program_gone)
 {
+    WaitEnd end = WaitEnd::finished;
+    ULONGLONG next_check = 0;
+    ULONGLONG gone_since = 0;
     std::vector<Tracked> tracked{{root_pid, root}};
     ULONGLONG root_created = creation_time(root);
     for (;;)
@@ -184,10 +193,28 @@ void wait_for_tree(HANDLE root, DWORD root_pid)
                                    [](const Tracked& t) { return WaitForSingleObject(t.handle, 0) == WAIT_TIMEOUT; });
         if (!running)
             break;
+        if (stop.stop_requested())
+        {
+            end = WaitEnd::stopped;
+            break;
+        }
+        ULONGLONG now = GetTickCount64();
+        if (!gone_since && now >= next_check && WaitForSingleObject(root, 0) == WAIT_OBJECT_0)
+        {
+            if (program_gone())
+                gone_since = now;
+            next_check = now + gone_check_interval;
+        }
+        if (gone_since && now - gone_since >= gone_grace)
+        {
+            end = WaitEnd::program_gone;
+            break;
+        }
         pump_wait(200);
     }
     for (size_t i = 1; i < tracked.size(); i++)
         CloseHandle(tracked[i].handle);
+    return end;
 }
 
 ChangeState rescan(const ProgramId& id)
@@ -309,7 +336,15 @@ ActionResult execute(const ActionRequest& request, std::stop_token stop)
         return ActionResult{Outcome::launched_untracked, make_error_code(errc::result_unknown), std::nullopt, Reboot::unknown,
                             ChangeState::unknown};
 
-    wait_for_tree(process, pid);
+    WaitEnd end = wait_for_tree(process, pid, stop, [&] {
+        return request.action == Action::uninstall && rescan(request.program) == ChangeState::yes;
+    });
+    if (end == WaitEnd::stopped)
+    {
+        CloseHandle(process);
+        return ActionResult{Outcome::launched_untracked, make_error_code(errc::result_unknown), std::nullopt, Reboot::unknown,
+                            rescan(request.program)};
+    }
     DWORD code = 0;
     BOOL have_code = GetExitCodeProcess(process, &code);
     CloseHandle(process);

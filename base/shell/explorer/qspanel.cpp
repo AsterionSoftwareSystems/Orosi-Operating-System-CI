@@ -2735,6 +2735,8 @@ TrayQuickSettings_Toggle(IN HWND hwndOwner, IN const RECT *prcAnchor)
             g_pPanel->FadeOut();
             return;
         }
+        if (g_pPanel->IsClosing())
+            return;
         ::DestroyWindow(g_pPanel->m_hWnd);
         g_pPanel = nullptr;
     }

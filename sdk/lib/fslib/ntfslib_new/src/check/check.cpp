@@ -2960,6 +2960,20 @@ VolumeCheck::CheckDirectory(_In_ ULONGLONG Directory)
                           Frame.High);
         }
         VerifyWholeCuts(&Walk);
+        /* Windows takes a linked block without entries for damage: rebuild such an index. */
+        for (ULONG Block = 0; Block < Walk.Blocks && !Walk.Unwalkable; Block++)
+        {
+            PIndexNodeHeader Node = &reinterpret_cast<PIndexBuffer>(Allocation + (ULONGLONG)Block * Walk.BlockSize)->IndexHeader;
+
+            if (TestBit(Walk.Linked, Block) &&
+                (Walk.Trim[Block] == Node->IndexOffset ||
+                 (reinterpret_cast<PIndexEntry>(reinterpret_cast<PUCHAR>(Node) + Node->IndexOffset)->Flags & INDEX_ENTRY_END)))
+            {
+                Walk.Problems++;
+                Walk.Unwalkable = TRUE;
+                Event(NtfsCheckIndexCorrupt, Directory, (ULONGLONG)Block * Walk.BlockSize / Walk.VcnSize);
+            }
+        }
     }
 
     /* A tree that cannot be walked is emptied; every name in it is then

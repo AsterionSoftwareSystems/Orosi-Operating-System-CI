@@ -2388,6 +2388,53 @@ static ULONGLONG get_volume_space_required( MSIPACKAGE *package )
     return ret;
 }
 
+#ifdef __REACTOS__
+static WCHAR *get_installed_folder( MSIPACKAGE *package, const WCHAR *directory )
+{
+    MSICOMPONENT *comp;
+    WCHAR *path, *end;
+    INSTALLSTATE state;
+    DWORD len;
+
+    LIST_FOR_EACH_ENTRY( comp, &package->components, MSICOMPONENT, entry )
+    {
+        if (!comp->ComponentId || !comp->Directory || wcscmp( comp->Directory, directory )) continue;
+        if (comp->Installed != INSTALLSTATE_LOCAL && comp->Installed != INSTALLSTATE_ABSENT) continue;
+        if (comp->Attributes & (msidbComponentAttributesRegistryKeyPath | msidbComponentAttributesODBCDataSource)) continue;
+        if (msi_is_global_assembly( comp )) continue;
+
+        len = 0;
+        state = MsiGetComponentPathW( package->ProductCode, comp->ComponentId, NULL, &len );
+        if ((state != INSTALLSTATE_LOCAL && state != INSTALLSTATE_ABSENT) || !len) continue;
+        if (!(path = malloc( ++len * sizeof(WCHAR) ))) return NULL;
+        MsiGetComponentPathW( package->ProductCode, comp->ComponentId, path, &len );
+        if (path[0] && path[1] == ':' && path[2] == '\\' && (end = wcsrchr( path, '\\' )))
+        {
+            end[1] = 0;
+            return path;
+        }
+        free( path );
+    }
+    return NULL;
+}
+
+static void use_installed_folders( MSIPACKAGE *package, const WCHAR *directory )
+{
+    MSIFOLDER *folder = msi_get_loaded_folder( package, directory );
+    FolderList *fl;
+    WCHAR *path;
+
+    if (!folder) return;
+    if ((path = get_installed_folder( package, directory )))
+    {
+        msi_change_target_folder( package, folder, path );
+        free( path );
+    }
+    LIST_FOR_EACH_ENTRY( fl, &folder->children, FolderList, entry )
+        use_installed_folders( package, fl->folder->Directory );
+}
+#endif
+
 static UINT ACTION_CostFinalize(MSIPACKAGE *package)
 {
     MSICOMPONENT *comp;
@@ -2414,6 +2461,11 @@ static UINT ACTION_CostFinalize(MSIPACKAGE *package)
     /* read components states from the registry */
     ACTION_GetComponentInstallStates(package);
     ACTION_GetFeatureInstallStates(package);
+
+#ifdef __REACTOS__
+    if (msi_get_property_int( package->db, L"Installed", 0 ))
+        use_installed_folders( package, L"TARGETDIR" );
+#endif
 
     if (!process_overrides( package, msi_get_property_int( package->db, L"INSTALLLEVEL", 1 ) ))
     {

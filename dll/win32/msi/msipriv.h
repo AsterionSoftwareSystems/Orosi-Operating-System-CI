@@ -1110,6 +1110,7 @@ extern int msi_get_property_int( MSIDATABASE *package, LPCWSTR prop, int def );
 extern WCHAR *msi_resolve_source_folder(MSIPACKAGE *package, const WCHAR *name,
                                         MSIFOLDER **folder) __WINE_DEALLOC(free) __WINE_MALLOC;
 extern void msi_resolve_target_folder(MSIPACKAGE *package, const WCHAR *name, BOOL load_prop);
+extern void msi_change_target_folder( MSIPACKAGE *package, MSIFOLDER *folder, const WCHAR *path );
 extern WCHAR *msi_normalize_path(const WCHAR *) __WINE_DEALLOC(free) __WINE_MALLOC;
 extern WCHAR *msi_resolve_file_source(MSIPACKAGE *package,
                                       MSIFILE *file) __WINE_DEALLOC(free) __WINE_MALLOC;
@@ -1139,8 +1140,8 @@ extern UINT msi_execute_elevated(MSIPACKAGE *package);
 extern void msi_elevated_connect(MSIPACKAGE *package);
 extern void msi_elevated_disconnect(MSIPACKAGE *package);
 extern INT msi_elevated_message(MSIPACKAGE *package, INSTALLMESSAGE type, MSIRECORD *record);
-extern UINT msi_check_machine_rights(MSIPACKAGE *package, int error);
 extern BOOL msi_discard_empty_change(MSIPACKAGE *package);
+extern UINT msi_check_machine_rights(MSIPACKAGE *package, int error);
 #endif
 extern UINT msi_set_sourcedir_props(MSIPACKAGE *package, BOOL replace);
 extern MSIASSEMBLY *msi_load_assembly(MSIPACKAGE *, MSICOMPONENT *);

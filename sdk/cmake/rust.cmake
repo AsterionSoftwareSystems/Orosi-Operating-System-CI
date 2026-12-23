@@ -154,7 +154,13 @@ function(add_rust_executable _target)
 
     _libernt_rust_check_toolchain()
 
-    if(MSVC)
+    # The toolchain files already locate the resource compiler for the C build
+    # (toolchain-gcc: MINGW windres; toolchain-clang: llvm-windres; MSVC: rc from
+    # the VS environment). Reuse that exact program so the Rust exe gets the
+    # same one as every C component.
+    if(CMAKE_RC_COMPILER)
+        set(_R_RC_TOOL "${CMAKE_RC_COMPILER}")
+    elseif(MSVC)
         find_program(_R_RC_TOOL rc)
     else()
         find_program(_R_RC_TOOL windres)

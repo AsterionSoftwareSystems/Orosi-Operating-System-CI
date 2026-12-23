@@ -14,6 +14,7 @@
 #include <objbase.h>
 #include <initguid.h>
 #include <mmdeviceapi.h>
+#include <devicetopology.h>
 #include <endpointvolume.h>
 #include <shellapi.h>
 #include <reactos/colorscheme.h>
@@ -98,6 +99,33 @@ ReadStringProperty(IMMDevice *device, const PROPERTYKEY &key)
     PropVariantClear(&value);
     if (store)
         store->Release();
+    return result;
+}
+
+/* The endpoint store has no instance id; the driver's filter device behind the connector does */
+static std::wstring
+ControllerInstanceId(IMMDeviceEnumerator *enumerator, IMMDevice *endpoint)
+{
+    IDeviceTopology *topology = nullptr;
+    IConnector *connector = nullptr;
+    IMMDevice *filter = nullptr;
+    LPWSTR filterId = nullptr;
+    std::wstring result;
+
+    if (SUCCEEDED(endpoint->Activate(IID_IDeviceTopology, CLSCTX_INPROC_SERVER, nullptr,
+                                     reinterpret_cast<void **>(&topology))) &&
+        SUCCEEDED(topology->GetConnector(0, &connector)) &&
+        SUCCEEDED(connector->GetDeviceIdConnectedTo(&filterId)) &&
+        SUCCEEDED(enumerator->GetDevice(filterId, &filter)))
+        result = ReadStringProperty(filter, DeviceInstanceIdKey);
+
+    if (filter)
+        filter->Release();
+    CoTaskMemFree(filterId);
+    if (connector)
+        connector->Release();
+    if (topology)
+        topology->Release();
     return result;
 }
 
@@ -216,7 +244,7 @@ RefreshEndpoints(HWND hwndDlg)
             item->name = ReadStringProperty(device, DeviceFriendlyNameKey);
             item->shortName = ReadStringProperty(device, DeviceDescriptionKey);
             item->controller = ReadStringProperty(device, DeviceInterfaceFriendlyNameKey);
-            item->instanceId = ReadStringProperty(device, DeviceInstanceIdKey);
+            item->instanceId = ControllerInstanceId(enumerator, device);
             item->state = state;
             item->defaultDevice = item->id == defaultId;
             item->defaultCommunications = item->id == communicationsId;
@@ -283,7 +311,7 @@ OpenControllerProperties(HWND hwndDlg, const std::wstring &instanceId)
     if (instanceId.empty())
         return;
     if (SUCCEEDED(StringCchPrintfW(parameters, _countof(parameters),
-                                   L"devmgr.dll,DeviceProperties_RunDLL /DeviceID \"%s\"",
+                                   L"devmgr.dll,DeviceProperties_RunDLL /DeviceID %s",
                                    instanceId.c_str())))
         ShellExecuteW(hwndDlg, L"open", L"rundll32.exe", parameters, nullptr, SW_SHOWNORMAL);
 }

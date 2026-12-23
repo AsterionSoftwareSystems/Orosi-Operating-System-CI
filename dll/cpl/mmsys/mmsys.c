@@ -648,35 +648,6 @@ MediaClassInstaller(IN DI_FUNCTION diFunction,
 }
 
 
-/* Hardware property page dialog callback */
-static INT_PTR CALLBACK
-HardwareDlgProc(HWND hwndDlg,
-                UINT uMsg,
-                [[maybe_unused]] WPARAM wParam,
-                [[maybe_unused]] LPARAM lParam)
-{
-    switch (uMsg)
-    {
-        case WM_INITDIALOG:
-        {
-            GUID Guids[2];
-            Guids[0] = GUID_DEVCLASS_CDROM;
-            Guids[1] = GUID_DEVCLASS_MEDIA;
-
-            /* Create the hardware page */
-            DeviceCreateHardwarePageEx(hwndDlg,
-                                       Guids,
-                                       _countof(Guids),
-                                       HWPD_LARGELIST);
-            /* After the hardware page created its child dialog */
-            MmsysApplyDark(hwndDlg);
-            break;
-        }
-    }
-
-    return FALSE;
-}
-
 static int CALLBACK
 PropSheetProc(HWND hwndDlg, UINT uMsg, LPARAM lParam)
 {
@@ -700,7 +671,7 @@ MmSysApplet(HWND hwnd,
             [[maybe_unused]] LPARAM wParam,
             LPARAM lParam)
 {
-    PROPSHEETPAGEW psp[5];
+    PROPSHEETPAGEW psp[4];
     PROPSHEETHEADERW psh; // = { 0 };
     INT nPage = 0;
 
@@ -718,13 +689,12 @@ MmSysApplet(HWND hwnd,
     psh.ppsp = psp;
     psh.pfnCallback = PropSheetProc;
 
-    InitPropSheetPage(&psp[0], IDD_VOLUME, VolumeDlgProc);
-    InitPropSheetPage(&psp[1], IDD_SOUNDS, SoundsDlgProc);
-    InitPropSheetPage(&psp[2], IDD_AUDIO, AudioDlgProc);
-    InitPropSheetPage(&psp[3], IDD_VOICE, VoiceDlgProc);
-    InitPropSheetPage(&psp[4], IDD_HARDWARE, HardwareDlgProc);
+    InitPropSheetPage(&psp[0], IDD_PLAYBACK, PlaybackDlgProc);
+    InitPropSheetPage(&psp[1], IDD_RECORDING, RecordingDlgProc);
+    InitPropSheetPage(&psp[2], IDD_SOUNDS, SoundsDlgProc);
+    InitPropSheetPage(&psp[3], IDD_COMMUNICATIONS, CommunicationsDlgProc);
 
-    if (nPage != 0 && nPage <= psh.nPages)
+    if (nPage > 0 && (UINT)nPage < psh.nPages)
         psh.nStartPage = nPage;
 
     return (LONG)(PropertySheetW(&psh) != -1);
@@ -798,7 +768,7 @@ ShowAudioPropertySheet(HWND hwnd,
                        LPWSTR lpszCmd,
                        int nCmdShow)
 {
-    PROPSHEETPAGEW psp[1];
+    PROPSHEETPAGEW psp[4];
     PROPSHEETHEADERW psh;
 
     DPRINT("ShowAudioPropertySheet()\n");
@@ -814,7 +784,10 @@ ShowAudioPropertySheet(HWND hwnd,
     psh.ppsp = psp;
     psh.pfnCallback = PropSheetProc;
 
-    InitPropSheetPage(&psp[0], IDD_AUDIO,AudioDlgProc);
+    InitPropSheetPage(&psp[0], IDD_PLAYBACK, PlaybackDlgProc);
+    InitPropSheetPage(&psp[1], IDD_RECORDING, RecordingDlgProc);
+    InitPropSheetPage(&psp[2], IDD_SOUNDS, SoundsDlgProc);
+    InitPropSheetPage(&psp[3], IDD_COMMUNICATIONS, CommunicationsDlgProc);
 
     PropertySheetW(&psh);
 }
@@ -825,7 +798,7 @@ ShowFullControlPanel(HWND hwnd,
                      LPSTR lpszCmd,
                      int nCmdShow)
 {
-    PROPSHEETPAGEW psp[5];
+    PROPSHEETPAGEW psp[4];
     PROPSHEETHEADERW psh;
 
     DPRINT("ShowFullControlPanel()\n");
@@ -841,11 +814,10 @@ ShowFullControlPanel(HWND hwnd,
     psh.ppsp = psp;
     psh.pfnCallback = PropSheetProc;
 
-    InitPropSheetPage(&psp[0], IDD_VOLUME, VolumeDlgProc);
-    InitPropSheetPage(&psp[1], IDD_SOUNDS, SoundsDlgProc);
-    InitPropSheetPage(&psp[2], IDD_AUDIO, AudioDlgProc);
-    InitPropSheetPage(&psp[3], IDD_VOICE, VoiceDlgProc);
-    InitPropSheetPage(&psp[4], IDD_HARDWARE, HardwareDlgProc);
+    InitPropSheetPage(&psp[0], IDD_PLAYBACK, PlaybackDlgProc);
+    InitPropSheetPage(&psp[1], IDD_RECORDING, RecordingDlgProc);
+    InitPropSheetPage(&psp[2], IDD_SOUNDS, SoundsDlgProc);
+    InitPropSheetPage(&psp[3], IDD_COMMUNICATIONS, CommunicationsDlgProc);
 
     PropertySheetW(&psh);
 }

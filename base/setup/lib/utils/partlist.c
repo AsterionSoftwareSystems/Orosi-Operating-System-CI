@@ -1786,6 +1786,28 @@ UpdateHwDiskNumbers(
 
 static
 BOOLEAN
+IsUsbDisk(
+    _In_ HANDLE FileHandle)
+{
+    STORAGE_PROPERTY_QUERY Query = {StorageDeviceProperty, PropertyStandardQuery};
+    union
+    {
+        STORAGE_DEVICE_DESCRIPTOR Descriptor;
+        UCHAR Buffer[1024];
+    } Device;
+    IO_STATUS_BLOCK Iosb;
+    NTSTATUS Status;
+
+    Status = NtDeviceIoControlFile(FileHandle, NULL, NULL, NULL, &Iosb,
+                                   IOCTL_STORAGE_QUERY_PROPERTY,
+                                   &Query, sizeof(Query), &Device, sizeof(Device));
+    return NT_SUCCESS(Status) &&
+           Iosb.Information >= RTL_SIZEOF_THROUGH_FIELD(STORAGE_DEVICE_DESCRIPTOR, BusType) &&
+           Device.Descriptor.BusType == BusTypeUsb;
+}
+
+static
+BOOLEAN
 IsIsoImageDisk(
     _In_ HANDLE FileHandle,
     _In_ ULONG BytesPerSector)
@@ -1982,6 +2004,7 @@ AddDiskToList(
 
     DiskEntry->PartList = List;
     DiskEntry->BootMedium = IsIsoImageDisk(FileHandle, DiskGeometry.BytesPerSector);
+    DiskEntry->UsbDisk = IsUsbDisk(FileHandle);
 
 #if 0
     {
@@ -2303,7 +2326,7 @@ GetFirstEfiSystemDisk(
     {
         DiskEntry = CONTAINING_RECORD(Entry, DISKENTRY, ListEntry);
         if (DiskEntry->MediaType != FixedMedia || DiskEntry->DiskStyle != PARTITION_STYLE_GPT ||
-            DiskEntry->BootMedium)
+            DiskEntry->BootMedium || DiskEntry->UsbDisk)
         {
             continue;
         }

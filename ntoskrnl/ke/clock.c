@@ -156,6 +156,9 @@ KiPublishTime(ULONG Increment,
         SystemShift = KiSystemTimeShift[OldSlot];
         InterruptShift = KiInterruptTimeShift[OldSlot];
         SystemQpc = KiSystemTimeQpc[OldSlot];
+        /* The last tick may come from a processor whose counter is slightly ahead. After a sleep the caller gives the time */
+        if (!NewInterruptTime)
+            Counter.QuadPart = max(Counter.QuadPart, (LONGLONG)max(SystemQpc, KiInterruptTimeQpc[OldSlot]));
         InterruptQpc = Counter.QuadPart;
         InterruptCounter = FrozenCounter ? max(FrozenCounter, KiInterruptTimeQpc[OldSlot]) : InterruptQpc;
         SystemTime = KiSystemTimeBase[OldSlot];
@@ -329,7 +332,7 @@ KiQueryTimePrecise(BOOLEAN System, BOOLEAN Unbiased, PULONG64 QpcTimeStamp)
         if (Generation == ReadULongAcquire(&KiTimeGeneration)) break;
     }
     if (QpcTimeStamp) *QpcTimeStamp = Counter;
-    return Base + RtlpScaleTimeDelta(Counter - Baseline, Increment, Shift, NULL) - Bias;
+    return Base + RtlpScaleTimeDelta(RtlpCounterSince(Counter, Baseline), Increment, Shift, NULL) - Bias;
 }
 
 ULONGLONG

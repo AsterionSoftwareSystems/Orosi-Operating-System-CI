@@ -9,6 +9,7 @@
 
 #include <ntddk.h>
 #include <storport.h>
+#include <ntddstor.h>
 
 #define NDEBUG
 #include <debug.h>
@@ -199,6 +200,7 @@ typedef struct _NVME_SRB_EXTENSION
     ULONG QueueId;
     ULONG Slot;
     UCHAR ScsiLogPage;
+    BOOLEAN ProtocolCommand;
     UCHAR FeatureValue;
     BOOLEAN FeatureIsWce;
 } NVME_SRB_EXTENSION, *PNVME_SRB_EXTENSION;

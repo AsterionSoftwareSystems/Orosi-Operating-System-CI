@@ -17,8 +17,18 @@
  */
 
 #include <windows.h>
+#include "resource.h"
 
 LANGUAGE LANG_NEUTRAL, SUBLANG_NEUTRAL
 
 /* @makedep: msiexec.manifest */
 1 RT_MANIFEST msiexec.manifest
+
+#pragma code_page(65001) // UTF-8
+
+#ifdef LANGUAGE_EN_US
+    #include "lang/en-US.rc"
+#endif
+#ifdef LANGUAGE_ES_ES
+    #include "lang/es-ES.rc"
+#endif

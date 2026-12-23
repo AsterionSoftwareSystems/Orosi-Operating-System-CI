@@ -81,7 +81,7 @@ FONT 8, "MS Shell Dlg"
 BEGIN
     LTEXT "", IDC_STORAGEINFO, 0, 2, 290, 18, SS_NOPREFIX
     AUTORADIOBUTTON "&Expand drive C: now and restart", IDC_EXPANDNOW, 0, 28, 290, 10, WS_GROUP | WS_TABSTOP
-    AUTORADIOBUTTON "&Not now", IDC_EXPANDLATER, 0, 42, 290, 10
+    AUTORADIOBUTTON "No&t now", IDC_EXPANDLATER, 0, 42, 290, 10
     LTEXT "Orosi restarts once to finish, then this setup opens again.", IDC_STATIC, 0, 60, 290, 18
     LTEXT "You can also do it later: run lntexpandstorage in Command Prompt as an administrator. The components this setup offers next need more than 1 GB of free space.", IDC_STATIC, 0, 124, 290, 34
 END

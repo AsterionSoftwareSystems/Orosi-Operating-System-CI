@@ -69,7 +69,7 @@ FONT 8, "MS Shell Dlg"
 BEGIN
     LTEXT "", IDC_STORAGEINFO, 0, 2, 290, 18, SS_NOPREFIX
     AUTORADIOBUTTON "今すぐドライブ C: を拡張して再起動する(&E)", IDC_EXPANDNOW, 0, 28, 290, 10, WS_GROUP | WS_TABSTOP
-    AUTORADIOBUTTON "後で行う(&N)", IDC_EXPANDLATER, 0, 42, 290, 10
+    AUTORADIOBUTTON "後で行う(&T)", IDC_EXPANDLATER, 0, 42, 290, 10
     LTEXT "Orosi は拡張を完了するために一度再起動し、その後このセットアップがもう一度開きます。", IDC_STATIC, 0, 60, 290, 18
     LTEXT "後で行うこともできます。管理者としてコマンド プロンプトで lntexpandstorage を実行してください。次に表示されるコンポーネントには、1 GB を超える空き領域が必要です。", IDC_STATIC, 0, 124, 290, 34
 END

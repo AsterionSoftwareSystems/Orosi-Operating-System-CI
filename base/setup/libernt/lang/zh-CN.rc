@@ -70,7 +70,7 @@ FONT 8, "MS Shell Dlg"
 BEGIN
     LTEXT "", IDC_STORAGEINFO, 0, 2, 290, 18, SS_NOPREFIX
     AUTORADIOBUTTON "立即扩展驱动器 C: 并重新启动(&E)", IDC_EXPANDNOW, 0, 28, 290, 10, WS_GROUP | WS_TABSTOP
-    AUTORADIOBUTTON "暂不(&N)", IDC_EXPANDLATER, 0, 42, 290, 10
+    AUTORADIOBUTTON "暂不(&T)", IDC_EXPANDLATER, 0, 42, 290, 10
     LTEXT "Orosi 会重新启动一次以完成操作，然后此设置程序会再次打开。", IDC_STATIC, 0, 60, 290, 18
     LTEXT "你也可以稍后执行此操作：以管理员身份在命令提示符中运行 lntexpandstorage。接下来提供的组件需要超过 1 GB 的可用空间。", IDC_STATIC, 0, 124, 290, 34
 END

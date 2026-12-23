@@ -116,6 +116,8 @@ ResolveResult finish_resolve(const ProgramId& id, const ArpRoot& root, const Arp
     if (excluded(facts))
         return status_only(ResolveStatus::changed_identity, make_error_code(errc::stale_identity));
     InstalledProgram program = make_program(root, facts, msi);
+    if (program.id.observation_token == std::array<std::byte, 32>{})
+        return status_only(ResolveStatus::source_unavailable, make_error_code(errc::source_unavailable));
     if (program.id.source_identity.index() != id.source_identity.index() ||
         identity_text(program.id) != identity_text(id) ||
         program.id.observation_token != id.observation_token)
@@ -229,7 +231,7 @@ Inventory enumerate(const EnumerationOptions& options, std::stop_token stop)
     if (env.use_msi)
     {
         msi = query_msi_products();
-        if (!msi.available)
+        if (msi.error)
             inventory.problems.push_back({Source::windows_installer, msi.error, L"msi.dll"});
     }
     std::wstring sid = current_user_sid();

@@ -126,15 +126,21 @@ bool confirm(HWND owner, const InstalledProgram& p, Action action, Scope scope, 
     return MessageBoxW(owner, text.c_str(), title, MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) == IDYES;
 }
 
-void pump_wait(DWORD milliseconds)
+bool pump_wait(DWORD milliseconds)
 {
     MsgWaitForMultipleObjects(0, nullptr, FALSE, milliseconds, QS_ALLINPUT);
     MSG msg;
     while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE))
     {
+        if (msg.message == WM_QUIT)
+        {
+            PostQuitMessage(static_cast<int>(msg.wParam));
+            return false;
+        }
         TranslateMessage(&msg);
         DispatchMessageW(&msg);
     }
+    return true;
 }
 
 ULONGLONG creation_time(HANDLE process)
@@ -145,52 +151,71 @@ ULONGLONG creation_time(HANDLE process)
     return (static_cast<ULONGLONG>(created.dwHighDateTime) << 32) | created.dwLowDateTime;
 }
 
+struct ProcessEntry {
+    DWORD pid, parent;
+    bool operator==(const ProcessEntry&) const = default;
+};
+
+std::vector<ProcessEntry> running_processes()
+{
+    std::vector<ProcessEntry> processes;
+    HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (snapshot == INVALID_HANDLE_VALUE)
+        return processes;
+    PROCESSENTRY32W entry{};
+    entry.dwSize = sizeof(entry);
+    for (BOOL more = Process32FirstW(snapshot, &entry); more; more = Process32NextW(snapshot, &entry))
+        processes.push_back({entry.th32ProcessID, entry.th32ParentProcessID});
+    CloseHandle(snapshot);
+    return processes;
+}
+
 struct Tracked {
-    DWORD pid;
+    ProcessEntry entry;
     HANDLE handle;
 };
 
-enum class WaitEnd { finished, program_gone, stopped };
+enum class WaitEnd { finished, program_gone, left_running, stopped };
 
 constexpr ULONGLONG gone_check_interval = 2000;
 constexpr ULONGLONG gone_grace = 10000;
+constexpr ULONGLONG children_limit = 300000;
 
 template <typename Gone>
-WaitEnd wait_for_tree(HANDLE root, DWORD root_pid, const std::stop_token& stop, Gone program_gone)
+WaitEnd wait_for_tree(HANDLE root, DWORD root_pid, bool root_only, const std::vector<ProcessEntry>& before,
+                      const std::stop_token& stop, Gone program_gone)
 {
     WaitEnd end = WaitEnd::finished;
     ULONGLONG next_check = 0;
     ULONGLONG gone_since = 0;
-    std::vector<Tracked> tracked{{root_pid, root}};
+    ULONGLONG root_ended = 0;
+    std::vector<Tracked> tracked{{{root_pid, 0}, root}};
     ULONGLONG root_created = creation_time(root);
     for (;;)
     {
-        HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-        if (snapshot != INVALID_HANDLE_VALUE)
+        std::vector<ProcessEntry> now_running = running_processes();
+        for (const ProcessEntry& entry : now_running)
         {
-            PROCESSENTRY32W entry{};
-            entry.dwSize = sizeof(entry);
-            for (BOOL more = Process32FirstW(snapshot, &entry); more; more = Process32NextW(snapshot, &entry))
+            auto known = [&](DWORD pid) {
+                return std::any_of(tracked.begin(), tracked.end(), [&](const Tracked& t) { return t.entry.pid == pid; });
+            };
+            if (root_only || !known(entry.parent) || known(entry.pid))
+                continue;
+            HANDLE child = OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, entry.pid);
+            if (child ? creation_time(child) < root_created
+                      : std::find(before.begin(), before.end(), entry) != before.end())
             {
-                auto known = [&](DWORD pid) {
-                    return std::any_of(tracked.begin(), tracked.end(), [&](const Tracked& t) { return t.pid == pid; });
-                };
-                if (!known(entry.th32ParentProcessID) || known(entry.th32ProcessID))
-                    continue;
-                HANDLE child = OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, entry.th32ProcessID);
-                if (!child)
-                    continue;
-                if (creation_time(child) < root_created)
-                {
+                if (child)
                     CloseHandle(child);
-                    continue;
-                }
-                tracked.push_back({entry.th32ProcessID, child});
+                continue;
             }
-            CloseHandle(snapshot);
+            tracked.push_back({entry, child});
         }
-        bool running = std::any_of(tracked.begin(), tracked.end(),
-                                   [](const Tracked& t) { return WaitForSingleObject(t.handle, 0) == WAIT_TIMEOUT; });
+        bool running = std::any_of(tracked.begin(), tracked.end(), [&](const Tracked& t) {
+            if (t.handle)
+                return WaitForSingleObject(t.handle, 0) == WAIT_TIMEOUT;
+            return now_running.empty() || std::find(now_running.begin(), now_running.end(), t.entry) != now_running.end();
+        });
         if (!running)
             break;
         if (stop.stop_requested())
@@ -199,7 +224,9 @@ WaitEnd wait_for_tree(HANDLE root, DWORD root_pid, const std::stop_token& stop, 
             break;
         }
         ULONGLONG now = GetTickCount64();
-        if (!gone_since && now >= next_check && WaitForSingleObject(root, 0) == WAIT_OBJECT_0)
+        if (!root_ended && WaitForSingleObject(root, 0) == WAIT_OBJECT_0)
+            root_ended = now;
+        if (root_ended && !gone_since && now >= next_check)
         {
             if (program_gone())
                 gone_since = now;
@@ -210,10 +237,22 @@ WaitEnd wait_for_tree(HANDLE root, DWORD root_pid, const std::stop_token& stop, 
             end = WaitEnd::program_gone;
             break;
         }
-        pump_wait(200);
+        if (root_ended && now - root_ended >= children_limit)
+        {
+            end = WaitEnd::left_running;
+            break;
+        }
+        if (!pump_wait(200))
+        {
+            end = WaitEnd::stopped;
+            break;
+        }
     }
     for (size_t i = 1; i < tracked.size(); i++)
-        CloseHandle(tracked[i].handle);
+    {
+        if (tracked[i].handle)
+            CloseHandle(tracked[i].handle);
+    }
     return end;
 }
 
@@ -292,8 +331,9 @@ ActionResult execute(const ActionRequest& request, std::stop_token stop)
         return result(Outcome::blocked, recheck.error);
     if (!same_plan(*planned.plan, *recheck.plan))
         return result(Outcome::blocked, make_error_code(errc::untrusted_command));
-    const detail::CommandPlan& plan = *recheck.plan;
+    detail::CommandPlan& plan = *recheck.plan;
 
+    std::vector<ProcessEntry> before = running_processes();
     HANDLE process = nullptr;
     DWORD pid = 0;
     if (plan.elevate)
@@ -338,14 +378,17 @@ ActionResult execute(const ActionRequest& request, std::stop_token stop)
         process = pi.hProcess;
         pid = pi.dwProcessId;
     }
+    /* An uninstaller deletes its own file, which the pins would prevent. */
+    planned.plan->pin.reset();
+    plan.pin.reset();
     if (!process)
         return ActionResult{Outcome::launched_untracked, make_error_code(errc::result_unknown), std::nullopt, Reboot::unknown,
                             ChangeState::unknown};
 
-    WaitEnd end = wait_for_tree(process, pid, stop, [&] {
-        return request.action == Action::uninstall && rescan(request.program) == ChangeState::yes;
+    WaitEnd end = wait_for_tree(process, pid, plan.msi, before, stop, [&] {
+        return request.action == Action::uninstall && resolve(request.program).status == ResolveStatus::not_found;
     });
-    if (end == WaitEnd::stopped)
+    if (end == WaitEnd::stopped || end == WaitEnd::left_running)
     {
         CloseHandle(process);
         return ActionResult{Outcome::launched_untracked, make_error_code(errc::result_unknown), std::nullopt, Reboot::unknown,

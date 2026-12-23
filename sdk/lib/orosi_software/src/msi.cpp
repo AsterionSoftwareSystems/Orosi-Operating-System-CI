@@ -81,6 +81,7 @@ MsiView query_msi_products()
         return view;
     }
 
+    DWORD damaged = 0;
     for (DWORD index = 0; index < 100000; index++)
     {
         WCHAR code[39] = {};
@@ -97,6 +98,12 @@ MsiView query_msi_products()
         }
         if (rc == ERROR_MORE_DATA)
             continue;
+        if (rc == ERROR_BAD_CONFIGURATION && damaged < 64)
+        {
+            damaged++;
+            view.error = std::error_code(static_cast<int>(rc), std::system_category());
+            continue;
+        }
         if (rc != ERROR_SUCCESS)
         {
             view.error = std::error_code(static_cast<int>(rc), std::system_category());

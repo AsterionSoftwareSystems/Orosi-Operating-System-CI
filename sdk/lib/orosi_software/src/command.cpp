@@ -163,8 +163,8 @@ bool writable_by_others(HANDLE object, SE_OBJECT_TYPE type, ACCESS_MASK write_ma
 }
 
 constexpr ACCESS_MASK object_write = WRITE_DAC | WRITE_OWNER | DELETE | GENERIC_WRITE | GENERIC_ALL;
-constexpr ACCESS_MASK file_write = object_write | FILE_WRITE_DATA | FILE_APPEND_DATA;
-constexpr ACCESS_MASK parent_write = object_write | FILE_ADD_FILE | FILE_ADD_SUBDIRECTORY | FILE_DELETE_CHILD;
+constexpr ACCESS_MASK file_write = object_write | FILE_WRITE_DATA | FILE_APPEND_DATA | FILE_WRITE_ATTRIBUTES;
+constexpr ACCESS_MASK parent_write = object_write | FILE_ADD_FILE | FILE_ADD_SUBDIRECTORY | FILE_DELETE_CHILD | FILE_WRITE_ATTRIBUTES;
 constexpr ACCESS_MASK ancestor_write = object_write | FILE_DELETE_CHILD;
 constexpr ACCESS_MASK key_write = object_write | KEY_SET_VALUE;
 

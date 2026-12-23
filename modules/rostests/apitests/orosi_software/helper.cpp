@@ -124,6 +124,7 @@ int run(Action action, const wchar_t* part, bool answer)
         return 2;
     ProgramId id = p->id;
     std::wstring name = p->display_name;
+    std::wstring folder = p->install_location;
     ActionResult result{};
     DWORD worker_tid = 0;
     HANDLE ready = CreateEventW(nullptr, TRUE, FALSE, nullptr);
@@ -149,7 +150,8 @@ int run(Action action, const wchar_t* part, bool answer)
     bool listed = false;
     for (const InstalledProgram& q : after.programs)
         listed = listed || q.display_name == name;
-    std::printf("AFTER %ls listed=%d\n", name.c_str(), listed);
+    std::printf("AFTER %ls listed=%d folder=%s\n", name.c_str(), listed,
+                folder.empty() ? "unknown" : GetFileAttributesW(folder.c_str()) == INVALID_FILE_ATTRIBUTES ? "gone" : "present");
     return 0;
 }
 
@@ -180,8 +182,31 @@ int peruser_install()
     return 0;
 }
 
+/* Like NSIS: a copy in the temporary folder deletes the program while the first process has already ended. */
 int peruser_uninstall()
 {
+    wchar_t temp[MAX_PATH], self[MAX_PATH];
+    if (!GetTempPathW(MAX_PATH, temp) || !GetModuleFileNameW(nullptr, self, MAX_PATH))
+        return 1;
+    std::wstring copy = std::wstring(temp) + L"orosi_software_demo_uninstall.exe";
+    if (!CopyFileW(self, copy.c_str(), FALSE))
+        return 1;
+    std::wstring line = L"\"" + copy + L"\" /peruser-remove \"" + self + L"\"";
+    STARTUPINFOW si{};
+    si.cb = sizeof(si);
+    PROCESS_INFORMATION pi{};
+    if (!CreateProcessW(copy.c_str(), line.data(), nullptr, nullptr, FALSE, 0, nullptr, temp, &si, &pi))
+        return 1;
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+    return 0;
+}
+
+int peruser_remove(const std::wstring& program)
+{
+    for (int i = 0; i < 100 && !DeleteFileW(program.c_str()) && GetLastError() != ERROR_FILE_NOT_FOUND; i++)
+        Sleep(100);
+    RemoveDirectoryW(program.substr(0, program.find_last_of(L'\\')).c_str());
     return RegDeleteTreeW(HKEY_CURRENT_USER, demo_key) == ERROR_SUCCESS ? 0 : 1;
 }
 
@@ -192,6 +217,8 @@ int wmain(int argc, wchar_t** argv)
     setvbuf(stdout, nullptr, _IONBF, 0);
     if (argc >= 2 && !_wcsicmp(argv[1], L"/peruser-uninstall"))
         return peruser_uninstall();
+    if (argc >= 3 && !_wcsicmp(argv[1], L"/peruser-remove"))
+        return peruser_remove(argv[2]);
     if (argc >= 2 && !_wcsicmp(argv[1], L"peruser-install"))
         return peruser_install();
     if (argc >= 2 && !_wcsicmp(argv[1], L"list"))

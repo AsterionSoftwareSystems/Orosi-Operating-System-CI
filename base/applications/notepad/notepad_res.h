@@ -82,6 +82,7 @@
 #define STRING_UTF8       0x183
 #define STRING_UTF8_BOM   0
 #define STRING_ENCODING_LABEL 0x1B6
+#define STRING_SAVE_AS_TITLE 0x1B7
 
 #define STRING_CRLF 0x185
 #define STRING_LF   0x186

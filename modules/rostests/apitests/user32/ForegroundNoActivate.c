@@ -241,8 +241,11 @@ static DWORD WINAPI SecondThreadClick(LPVOID arg)
         SetEvent(a->ready);
         return 2;
     }
-    SetWindowPos(a->hwnd, HWND_TOPMOST, 500, 400, 300, 200, 0);
-    ShowWindow(a->hwnd, SW_SHOW);
+    SetWindowPos(a->hwnd, HWND_TOPMOST, 500, 400, 300, 200, SWP_NOACTIVATE);
+    ShowWindow(a->hwnd, SW_SHOWNA);
+    PumpMessages();
+    ok(GetActiveWindow() == NULL,
+       "The second thread's no-activate window activated before the click\n");
     SetEvent(a->ready);
     while (WaitForSingleObject(a->done, 10) != WAIT_OBJECT_0)
     {
@@ -360,13 +363,13 @@ START_TEST(ForegroundNoActivate)
     WNDCLASSW wc = { 0 };
     HWND main;
 
-    if (argc >= 3 && !strcmp(test_argv[2], "child"))
-        ExitProcess(RunChild());
-
     wc.lpfnWndProc = ClickWndProc;
     wc.hInstance = GetModuleHandleW(NULL);
     wc.lpszClassName = L"FnActCls";
     RegisterClassW(&wc);
+
+    if (argc >= 3 && !strcmp(test_argv[2], "child"))
+        ExitProcess(RunChild());
 
     main = CreateTestWindow(0, WS_OVERLAPPEDWINDOW, L"ForegroundNoActivate");
     ok(main != NULL, "CreateWindowExW failed, error %lu\n", GetLastError());

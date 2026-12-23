@@ -162,6 +162,21 @@ static VOID StringListAppend(struct string_list **list, LPCWSTR str)
 	*list = entry;
 }
 
+#ifdef __REACTOS__
+static void StringListRemove(struct string_list **list, const WCHAR *str)
+{
+	struct string_list *entry;
+
+	while ((entry = *list) && wcscmp(entry->str, str))
+		list = &entry->next;
+	if (entry)
+	{
+		*list = entry->next;
+		free(entry);
+	}
+}
+#endif
+
 static LPWSTR build_properties(struct string_list *property_list)
 {
 	struct string_list *list;
@@ -921,6 +936,8 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
 	INSTALLUILEVEL InstallUILevel = INSTALLUILEVEL_FULL;
 #ifdef __REACTOS__
 	BOOL FunctionUninstall = FALSE, UILevelGiven = FALSE;
+	WCHAR *UninstallName = NULL, *InstallName = NULL;
+	BOOL ShortUninstall = FALSE;
 #endif
 
 	LPWSTR DllName = NULL;
@@ -995,6 +1012,9 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
 				argvWi = argvW[i];
 			}
 			PackageName = argvWi;
+#ifdef __REACTOS__
+			InstallName = argvWi;
+#endif
 		}
 		else if(msi_option_equal(argvW[i], "a"))
 		{
@@ -1093,6 +1113,10 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
 		else if(msi_option_prefix(argvW[i], "x") || msi_option_equal(argvW[i], "uninstall"))
 		{
 			FunctionInstall = TRUE;
+#ifdef __REACTOS__
+			PackageName = NULL;
+			ShortUninstall = msi_option_prefix(argvW[i], "x");
+#endif
 			if(msi_option_prefix(argvW[i], "x")) PackageName = argvW[i]+2;
 			if(!PackageName || !PackageName[0])
 			{
@@ -1102,10 +1126,11 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
 				PackageName = argvW[i];
 			}
 			WINE_TRACE("PackageName = %s\n", wine_dbgstr_w(PackageName));
-			StringListAppend(&property_list, L"REMOVE=ALL");
 #ifdef __REACTOS__
+			UninstallName = PackageName;
 			FunctionUninstall = TRUE;
 #endif
+			StringListAppend(&property_list, L"REMOVE=ALL");
 		}
 		else if(msi_option_prefix(argvW[i], "j"))
 		{
@@ -1369,6 +1394,23 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
 	}
 
 #ifdef __REACTOS__
+	/* /package with /uninstall removes a patch, not the product */
+	if (InstallName && UninstallName)
+	{
+		WCHAR *patch = remove_quotes(UninstallName), *property;
+
+		if (ShortUninstall)
+			ShowUsage(ERROR_INVALID_COMMAND_LINE);
+		if (!patch || !(property = malloc((lstrlenW(patch) + 19) * sizeof(WCHAR))))
+			return ERROR_OUTOFMEMORY;
+		swprintf(property, lstrlenW(patch) + 19, L"MSIPATCHREMOVE=\"%s\"", patch);
+		StringListRemove(&property_list, L"REMOVE=ALL");
+		StringListAppend(&property_list, property);
+		free(property);
+		free(patch);
+		PackageName = InstallName;
+		FunctionUninstall = FALSE;
+	}
 	if (FunctionUninstall && !UILevelGiven)
 	{
 		if (!confirm_uninstall())

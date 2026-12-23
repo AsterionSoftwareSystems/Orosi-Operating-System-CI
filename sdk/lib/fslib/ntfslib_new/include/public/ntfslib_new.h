@@ -1347,7 +1347,11 @@ typedef enum NtfsCheckEvent
     NtfsCheckBitmapRepairDeferred,      /* Arg1 = structural errors left, Arg2 = ranges not repaired */
     /* The check moved on, not a problem: Argument1 is the stage (1 check,
      * 2 check again after repairs, 3 shape verifier), Argument2 the percent. */
-    NtfsCheckProgress
+    NtfsCheckProgress,
+    /* Valid unnamed list entries with name offset 0; the repair corrects the
+     * offset and removes nothing. Arg1 = file record, Arg2 = entries */
+    NtfsCheckAttributeListOffsetBad,
+    NtfsCheckAttributeListOffsetFixed
 } NtfsCheckEvent;
 
 typedef struct NtfsCheckResult

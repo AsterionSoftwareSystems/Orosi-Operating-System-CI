@@ -589,7 +589,7 @@ BasepQueryInterruptTimePrecise(BOOLEAN Unbiased)
         if (Sequence == ReadULongAcquire((volatile ULONG *)&SharedUserData->TimeUpdateLock)) break;
     }
     return Time +
-        RtlpScaleTimeDelta(Counter.QuadPart - Baseline, Increment, Shift, NULL) - Bias;
+        RtlpScaleTimeDelta(RtlpCounterSince(Counter.QuadPart, Baseline), Increment, Shift, NULL) - Bias;
 }
 
 VOID

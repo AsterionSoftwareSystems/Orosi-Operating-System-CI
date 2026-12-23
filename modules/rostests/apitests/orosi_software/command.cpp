@@ -7,6 +7,9 @@
 
 #include <detail.h>
 
+#include <aclapi.h>
+#include <sddl.h>
+
 #include <string>
 
 #include <apitest.h>
@@ -79,6 +82,41 @@ void expect_planned(const CommandSource& source, const std::wstring& command, Pr
        command.c_str(), r.plan->executable.c_str());
 }
 
+bool protect_file(const std::wstring& path)
+{
+    PSECURITY_DESCRIPTOR sd = nullptr;
+    if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(L"O:BAD:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;0x1200a9;;;BU)",
+                                                              SDDL_REVISION_1, &sd, nullptr))
+        return false;
+    BOOL set = SetFileSecurityW(path.c_str(), OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION, sd);
+    LocalFree(sd);
+    return set;
+}
+
+bool folder_takes_new_files(const std::wstring& path)
+{
+    PACL dacl = nullptr;
+    PSECURITY_DESCRIPTOR sd = nullptr;
+    if (GetNamedSecurityInfoW(path.c_str(), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, nullptr, nullptr, &dacl, nullptr,
+                              &sd) != ERROR_SUCCESS)
+        return true;
+    bool open = !dacl;
+    for (DWORD i = 0; dacl && i < dacl->AceCount; i++)
+    {
+        ACCESS_ALLOWED_ACE* ace = nullptr;
+        if (!GetAce(dacl, i, reinterpret_cast<void**>(&ace)) || ace->Header.AceType != ACCESS_ALLOWED_ACE_TYPE ||
+            (ace->Header.AceFlags & INHERIT_ONLY_ACE))
+            continue;
+        PSID sid = reinterpret_cast<PSID>(&ace->SidStart);
+        if ((ace->Mask & (FILE_ADD_FILE | FILE_ADD_SUBDIRECTORY | FILE_DELETE_CHILD | GENERIC_WRITE | GENERIC_ALL)) &&
+            (IsWellKnownSid(sid, WinWorldSid) || IsWellKnownSid(sid, WinAuthenticatedUserSid) ||
+             IsWellKnownSid(sid, WinBuiltinUsersSid)))
+            open = true;
+    }
+    LocalFree(sd);
+    return open;
+}
+
 } // namespace
 
 START_TEST(command)
@@ -136,6 +174,21 @@ START_TEST(command)
     }
     else
         skip("no LOCALAPPDATA\n");
+    const std::wstring drive_root = sys.substr(0, 3);
+    const std::wstring in_root = drive_root + L"orosi_sw_root.exe";
+    if (CopyFileW((sys + L"\\notepad.exe").c_str(), in_root.c_str(), FALSE) && protect_file(in_root))
+    {
+        bool open = folder_takes_new_files(drive_root);
+        trace("the root of the system drive %s\n", open ? "is open to users" : "is protected");
+        if (open)
+            expect_refused(machine, L"\"" + in_root + L"\" /S", errc::untrusted_command, Privilege::standard);
+        else
+            expect_planned(machine, L"\"" + in_root + L"\" /S", Privilege::standard, true, L"/S");
+    }
+    else
+        skip("no protected file in the root: %lu\n", GetLastError());
+    DeleteFileW(in_root.c_str());
+
     expect_refused(writable_key, notepad, errc::untrusted_command, Privilege::standard);
     expect_refused(machine, L"\"" + sys + L"\\notepad.exe", errc::invalid_registration, Privilege::standard);
     expect_refused(machine, notepad + L"x", errc::invalid_registration, Privilege::standard);

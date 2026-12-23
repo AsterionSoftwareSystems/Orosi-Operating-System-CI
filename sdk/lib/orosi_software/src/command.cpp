@@ -175,8 +175,10 @@ bool path_writable_by_others(const std::wstring& final_path, PSID also)
         return true;
     std::wstring dir = final_path.substr(0, final_path.find_last_of(L'\\'));
     bool first = true;
-    while (dir.size() > root)
+    for (;;)
     {
+        if (dir.size() <= root)
+            dir = final_path.substr(0, root + 1);
         HANDLE h = CreateFileW(dir.c_str(), READ_CONTROL, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
                                nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
         if (h == INVALID_HANDLE_VALUE)
@@ -187,11 +189,10 @@ bool path_writable_by_others(const std::wstring& final_path, PSID also)
             return true;
         first = false;
         size_t cut = dir.find_last_of(L'\\');
-        if (cut == std::wstring::npos || cut < root)
-            break;
+        if (cut + 1 == dir.size())
+            return false;
         dir.resize(cut);
     }
-    return false;
 }
 
 struct PinnedFile {

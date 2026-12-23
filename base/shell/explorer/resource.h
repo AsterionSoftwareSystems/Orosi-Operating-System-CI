@@ -254,6 +254,10 @@
 #define IDS_QS_ACCESSIBILITY               1188
 #define IDS_QS_AIRPLANE                    1189
 #define IDS_QS_ENERGYSAVER                 1190
+#define IDS_QS_EDIT                        1191
+#define IDS_QS_DONE                        1192
+#define IDS_QS_ADD                         1193
+#define IDS_QS_ADDTITLE                    1194
 #define IDS_SM2_SHUTDOWN                   832
 #define IDS_SM2_RESTART                    833
 #define IDS_SM2_LOGOFF                     834

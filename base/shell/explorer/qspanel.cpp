@@ -139,8 +139,10 @@ Panel::Panel() :
     m_cNetworks(0), m_iNetFirst(0), m_bNetValid(FALSE), m_bScanning(FALSE), m_bPassMode(FALSE),
     m_bAutoConnect(TRUE), m_hwndEdit(NULL), m_hbrEdit(NULL),
     m_nBrightness(-1), m_bBattery(FALSE),
-    m_iHot(-1), m_iPressed(-1), m_iFocus(0), m_bFocusVisible(FALSE), m_iDrag(-1), m_bTracking(FALSE)
+    m_iHot(-1), m_iPressed(-1), m_iFocus(0), m_bFocusVisible(FALSE), m_iDrag(-1), m_bTracking(FALSE),
+    m_bEdit(FALSE), m_iDragTile(-1), m_bTileDragging(FALSE), m_iDropBefore(-1), m_cHidden(0)
 {
+    LoadTileLayout();
     ZeroMemory(&m_Pal, sizeof(m_Pal));
     ZeroMemory(&m_rcAnchor, sizeof(m_rcAnchor));
     ZeroMemory(&m_size, sizeof(m_size));
@@ -260,6 +262,229 @@ Panel::Refresh(BOOL bQueryNetwork)
     Layout();
 }
 
+
+static const struct
+{
+    TileKind Kind;
+    LPCWSTR pszName;
+} g_TileKinds[] =
+{
+    { TileKind::Network, L"Network" },
+    { TileKind::Bluetooth, L"Bluetooth" },
+    { TileKind::Airplane, L"Airplane" },
+    { TileKind::EnergySaver, L"EnergySaver" },
+    { TileKind::Accessibility, L"Accessibility" },
+};
+
+static BOOL
+TileKindFromName(LPCWSTR pszName, TileKind *pKind)
+{
+    for (UINT i = 0; i < _countof(g_TileKinds); i++)
+        if (!lstrcmpiW(g_TileKinds[i].pszName, pszName))
+        {
+            *pKind = g_TileKinds[i].Kind;
+            return TRUE;
+        }
+    return FALSE;
+}
+
+static LPCWSTR
+TileKindName(TileKind Kind)
+{
+    for (UINT i = 0; i < _countof(g_TileKinds); i++)
+        if (g_TileKinds[i].Kind == Kind)
+            return g_TileKinds[i].pszName;
+    return NULL;
+}
+
+static LPCWSTR
+KindGlyph(TileKind Kind)
+{
+    switch (Kind)
+    {
+        case TileKind::Network: return L"wifi_1_20_regular";
+        case TileKind::Bluetooth: return L"bluetooth_20_regular";
+        case TileKind::Airplane: return L"airplane_20_regular";
+        case TileKind::EnergySaver: return L"battery_saver_20_regular";
+        default: return L"accessibility_20_regular";
+    }
+}
+
+static UINT
+KindLabelId(TileKind Kind)
+{
+    switch (Kind)
+    {
+        case TileKind::Network: return IDS_QS_WIFI;
+        case TileKind::Bluetooth: return IDS_QS_BLUETOOTH;
+        case TileKind::Airplane: return IDS_QS_AIRPLANE;
+        case TileKind::EnergySaver: return IDS_QS_ENERGYSAVER;
+        default: return IDS_QS_ACCESSIBILITY;
+    }
+}
+
+/* Per-user tile layout: ordered kind names, and the kinds the user unpinned */
+static const WCHAR szTileLayoutKey[] = L"Software\\Orosi\\QuickSettings";
+
+static UINT
+ReadKindList(LPCWSTR pszValue, WCHAR names[][24], UINT cMax)
+{
+    WCHAR szBuf[16 * 24];
+    HKEY hKey;
+    DWORD cb = sizeof(szBuf), type = 0;
+    UINT c = 0;
+    LPCWSTR p;
+
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, szTileLayoutKey, 0, KEY_READ, &hKey) != ERROR_SUCCESS)
+        return 0;
+    if (RegQueryValueExW(hKey, pszValue, NULL, &type, (BYTE *)szBuf, &cb) != ERROR_SUCCESS ||
+        (type != REG_MULTI_SZ && type != REG_SZ))
+    {
+        RegCloseKey(hKey);
+        return 0;
+    }
+    RegCloseKey(hKey);
+    for (p = szBuf; *p && c < cMax; p += lstrlenW(p) + 1)
+    {
+        UINT i;
+        for (i = 0; i < c; i++)
+            if (!lstrcmpW(names[i], p))
+                break;
+        if (i == c)
+            StringCchCopyW(names[c++], 24, p);
+    }
+    return c;
+}
+
+static VOID
+WriteKindList(LPCWSTR pszValue, WCHAR names[][24], UINT cNames)
+{
+    WCHAR szBuf[16 * 24];
+    LPWSTR p = szBuf;
+    UINT i;
+    HKEY hKey;
+
+    for (i = 0; i < cNames; i++)
+    {
+        StringCchCopyW(p, 24, names[i]);
+        p += lstrlenW(p) + 1;
+    }
+    *p = 0;
+    if (RegCreateKeyExW(HKEY_CURRENT_USER, szTileLayoutKey, 0, NULL, 0, KEY_WRITE, NULL, &hKey, NULL) == ERROR_SUCCESS)
+    {
+        RegSetValueExW(hKey, pszValue, 0, REG_MULTI_SZ, (BYTE *)szBuf, (DWORD)((p - szBuf + 1) * sizeof(WCHAR)));
+        RegCloseKey(hKey);
+    }
+}
+
+static BOOL
+KindInList(TileKind Kind, WCHAR names[][24], UINT cNames)
+{
+    LPCWSTR pszName = TileKindName(Kind);
+    UINT i;
+
+    if (!pszName)
+        return FALSE;
+    for (i = 0; i < cNames; i++)
+        if (!lstrcmpW(names[i], pszName))
+            return TRUE;
+    return FALSE;
+}
+
+VOID
+Panel::LoadTileLayout()
+{
+    m_cHidden = ReadKindList(L"TileHidden", m_szHidden, _countof(m_szHidden));
+}
+
+VOID
+Panel::SaveTileLayout()
+{
+    WCHAR order[16][24], hidden[16][24];
+    UINT cOrder = 0, cHidden = 0, i;
+
+    for (i = 0; i < m_cTiles; i++)
+    {
+        LPCWSTR pszName = TileKindName(m_Tiles[i].Kind);
+        if (pszName)
+            StringCchCopyW(order[cOrder++], 24, pszName);
+    }
+    for (i = 0; i < m_cHidden; i++)
+        StringCchCopyW(hidden[cHidden++], 24, m_szHidden[i]);
+    WriteKindList(L"TileOrder", order, cOrder);
+    WriteKindList(L"TileHidden", hidden, cHidden);
+}
+
+VOID
+Panel::SetEdit(BOOL bOn)
+{
+    m_bEdit = bOn;
+    Layout();
+    Resize();
+}
+
+VOID
+Panel::UnpinTile(UINT iTile)
+{
+    LPCWSTR pszName = TileKindName(m_Tiles[iTile].Kind);
+
+    if (pszName && m_cHidden < _countof(m_szHidden))
+    {
+        StringCchCopyW(m_szHidden[m_cHidden++], 24, pszName);
+        SaveTileLayout();
+    }
+    m_iDragTile = -1;
+    m_bTileDragging = FALSE;
+    BuildTiles();
+    Layout();
+    Resize();
+}
+
+VOID
+Panel::MoveTile(UINT iTile, UINT iBefore)
+{
+    Tile tile;
+    UINT i;
+
+    if (iTile >= m_cTiles || iBefore > m_cTiles)
+        return;
+    tile = m_Tiles[iTile];
+    if (iTile < iBefore)
+        iBefore--;
+    if (iBefore == iTile)
+        return;
+    for (i = iTile; i + 1 < m_cTiles; i++)
+        m_Tiles[i] = m_Tiles[i + 1];
+    for (i = m_cTiles - 1; i > iBefore; i--)
+        m_Tiles[i] = m_Tiles[i - 1];
+    m_Tiles[iBefore] = tile;
+    SaveTileLayout();
+    m_iDragTile = -1;
+    m_bTileDragging = FALSE;
+    BuildTiles();
+    Layout();
+    Resize();
+}
+
+VOID
+Panel::AddHiddenTile(TileKind Kind)
+{
+    UINT i;
+
+    for (i = 0; i < m_cHidden; i++)
+    {
+        TileKind kind;
+        if (TileKindFromName(m_szHidden[i], &kind) && kind == Kind)
+        {
+            MoveMemory(m_szHidden[i], m_szHidden[i + 1], (m_cHidden - i - 1) * sizeof(m_szHidden[0]));
+            m_cHidden--;
+            SaveTileLayout();
+            BuildTiles();
+            return;
+        }
+    }
+}
+
 VOID
 Panel::BuildTiles()
 {
@@ -268,7 +493,8 @@ Panel::BuildTiles()
 
     m_cTiles = 0;
     ZeroMemory(m_Tiles, sizeof(m_Tiles));
-    if (m_Net.bHasWlan || m_Net.bWiredActive)
+    if ((m_Net.bHasWlan || m_Net.bWiredActive) &&
+        !KindInList(TileKind::Network, m_szHidden, m_cHidden))
     {
         pTile = &m_Tiles[m_cTiles++];
         pTile->Kind = TileKind::Network;
@@ -302,7 +528,7 @@ Panel::BuildTiles()
             StringCchCopyW(pTile->szLabel, _countof(pTile->szLabel), m_Net.szWired);
         }
     }
-    if (m_Radios.cDevices)
+    if (m_Radios.cDevices && !KindInList(TileKind::Bluetooth, m_szHidden, m_cHidden))
     {
         pTile = &m_Tiles[m_cTiles++];
         pTile->Kind = TileKind::Bluetooth;
@@ -313,12 +539,16 @@ Panel::BuildTiles()
         String(IDS_QS_BLUETOOTH, pTile->szLabel, _countof(pTile->szLabel));
     }
     /* Shown on every PC as in 24H2; opens Settings > Accessibility until the in-panel page exists */
-    pTile = &m_Tiles[m_cTiles++];
-    pTile->Kind = TileKind::Accessibility;
-    pTile->bEnabled = TRUE;
-    pTile->pszGlyph = L"accessibility_20_regular";
-    String(IDS_QS_ACCESSIBILITY, pTile->szLabel, _countof(pTile->szLabel));
-    if (m_Net.bHasWlan || m_Radios.cDevices)
+    if (!KindInList(TileKind::Accessibility, m_szHidden, m_cHidden))
+    {
+        pTile = &m_Tiles[m_cTiles++];
+        pTile->Kind = TileKind::Accessibility;
+        pTile->bEnabled = TRUE;
+        pTile->pszGlyph = L"accessibility_20_regular";
+        String(IDS_QS_ACCESSIBILITY, pTile->szLabel, _countof(pTile->szLabel));
+    }
+    if ((m_Net.bHasWlan || m_Radios.cDevices) &&
+        !KindInList(TileKind::Airplane, m_szHidden, m_cHidden))
     {
         /* Airplane mode reads the real radio states: on when every radio is off */
         pTile = &m_Tiles[m_cTiles++];
@@ -329,7 +559,7 @@ Panel::BuildTiles()
         pTile->pszGlyph = L"airplane_20_regular";
         String(IDS_QS_AIRPLANE, pTile->szLabel, _countof(pTile->szLabel));
     }
-    if (m_bBattery)
+    if (m_bBattery && !KindInList(TileKind::EnergySaver, m_szHidden, m_cHidden))
     {
         /* Energy saver switches to the power-saving scheme; on when that scheme is active */
         static const GUID g_PowerSaver = { 0xA1841308, 0x3541, 0x4FAB, { 0xBC, 0x81, 0xF7, 0x15, 0x56, 0xF2, 0x0B, 0x4A } };
@@ -341,6 +571,37 @@ Panel::BuildTiles()
         pTile->bOn = pScheme && IsEqualGUID(*pScheme, g_PowerSaver);
         pTile->pszGlyph = L"battery_saver_20_regular";
         String(IDS_QS_ENERGYSAVER, pTile->szLabel, _countof(pTile->szLabel));
+    }
+    /* Apply the user's saved order: emit tiles in saved order first, then the rest */
+    {
+        WCHAR order[16][24];
+        UINT cOrder = ReadKindList(L"TileOrder", order, _countof(order));
+
+        if (cOrder && m_cTiles > 1)
+        {
+            Tile tiles[MaxTiles];
+            BOOL used[MaxTiles] = { 0 };
+            UINT cNew = 0, i, k;
+            TileKind kind;
+
+            memcpy(tiles, m_Tiles, sizeof(tiles));
+            for (i = 0; i < cOrder && cNew < MaxTiles; i++)
+            {
+                if (!TileKindFromName(order[i], &kind))
+                    continue;
+                for (k = 0; k < m_cTiles; k++)
+                    if (!used[k] && tiles[k].Kind == kind)
+                    {
+                        m_Tiles[cNew++] = tiles[k];
+                        used[k] = TRUE;
+                        break;
+                    }
+            }
+            for (k = 0; k < m_cTiles && cNew < MaxTiles; k++)
+                if (!used[k])
+                    m_Tiles[cNew++] = tiles[k];
+            m_cTiles = cNew;
+        }
     }
     if (m_iTilePage * TilesPerPage >= max(m_cTiles, 1u))
         m_iTilePage = 0;
@@ -386,6 +647,8 @@ Panel::Layout()
         LayoutAudio();
     else if (m_Page == Page::Wifi)
         LayoutWifi();
+    else if (m_Page == Page::Add)
+        LayoutAdd();
     else
         LayoutMain();
     m_iFocus = FindItem(FocusKind, FocusIndex);
@@ -450,7 +713,41 @@ Panel::LayoutMain()
     SetRect(&m_rcFooter, 0, y, m_size.cx, y + Sc(FooterH));
     if (m_bBattery)
         AddItem(ItemKind::Battery, 0, Sc(14), y + Sc(8), Sc(104), y + Sc(FooterH - 8));
-    AddItem(ItemKind::Settings, 0, m_size.cx - Sc(59), y + Sc(8), m_size.cx - Sc(27), y + Sc(FooterH - 8));
+    if (m_bEdit)
+    {
+        /* 24H2 edit mode: Done and + Add take the bottom row */
+        AddItem(ItemKind::AddButton, 0, Sc(12), y + Sc(8), Sc(120), y + Sc(FooterH - 8));
+        AddItem(ItemKind::DoneButton, 0, m_size.cx - Sc(90), y + Sc(8), m_size.cx - Sc(12), y + Sc(FooterH - 8));
+    }
+    else
+    {
+        AddItem(ItemKind::Settings, 0, m_size.cx - Sc(59), y + Sc(8), m_size.cx - Sc(27), y + Sc(FooterH - 8));
+        AddItem(ItemKind::EditButton, 0, m_size.cx - Sc(99), y + Sc(8), m_size.cx - Sc(67), y + Sc(FooterH - 8));
+    }
+    m_size.cy = m_rcFooter.bottom;
+}
+
+VOID
+Panel::LayoutAdd()
+{
+    int y = Sc(SubTitleH);
+    UINT i;
+
+    m_size.cx = Sc(PanelWidth);
+    AddItem(ItemKind::Back, 0, Sc(12), Sc(12), Sc(44), Sc(44));
+    SetRect(&m_rcTitle, Sc(52), Sc(12), m_size.cx - Sc(16), Sc(44));
+    for (i = 0; i < m_cHidden; i++)
+    {
+        TileKind kind;
+        if (TileKindFromName(m_szHidden[i], &kind))
+            AddItem(ItemKind::AddTileRow, (int)kind, Sc(12), y, m_size.cx - Sc(12), y + Sc(DeviceRowH - 4));
+        y += Sc(DeviceRowH);
+    }
+    if (!m_cHidden)
+        y += Sc(DeviceRowH);
+    y += Sc(12);
+    SetRect(&m_rcDivider, 0, y - Sc(6), m_size.cx, y - Sc(5));
+    SetRect(&m_rcFooter, 0, y, m_size.cx, y + Sc(FooterH));
     m_size.cy = m_rcFooter.bottom;
 }
 
@@ -810,6 +1107,19 @@ Panel::Activate(int iItem)
             TfyQsOpenSettings(L"ms-settings:");
             FadeOut();
             break;
+        case ItemKind::EditButton:
+            SetEdit(TRUE);
+            break;
+        case ItemKind::DoneButton:
+            SetEdit(FALSE);
+            break;
+        case ItemKind::AddButton:
+            ShowPage(Page::Add);
+            break;
+        case ItemKind::AddTileRow:
+            AddHiddenTile((TileKind)item.Index);
+            ShowPage(Page::Main);
+            break;
         default:
             break;
     }
@@ -1123,6 +1433,39 @@ Panel::PaintButton(ShellFrame::Canvas &canvas, int iItem, LPCWSTR pszText, BOOL 
 }
 
 VOID
+Panel::PaintAdd(ShellFrame::Canvas &canvas)
+{
+    WCHAR szBuf[64];
+    UINT i;
+
+    String(IDS_QS_ADDTITLE, szBuf, _countof(szBuf));
+    canvas.Text(szBuf, m_rcTitle, m_hFont, m_Pal.PanelText, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+    for (i = 0; i < m_cItems; i++)
+    {
+        const Item &item = m_Items[i];
+
+        if (item.Kind == ItemKind::Back)
+        {
+            PaintHover(canvas, (int)i, (float)Sc(4));
+            Glyph(canvas, item.rc, Sc(16), L"arrow_left_16_regular", m_Pal.PanelText);
+        }
+        else if (item.Kind == ItemKind::AddTileRow)
+        {
+            TileKind kind = (TileKind)item.Index;
+            RECT rcText = item.rc;
+
+            PaintHover(canvas, (int)i, (float)Sc(4));
+            rcText.left += Sc(14);
+            Glyph(canvas, RECT{ rcText.left, item.rc.top, rcText.left + Sc(20), item.rc.bottom }, Sc(20),
+                  KindGlyph(kind), m_Pal.PanelText);
+            rcText.left += Sc(32);
+            canvas.Text(String(KindLabelId(kind), szBuf, _countof(szBuf)), rcText, m_hFont, m_Pal.PanelText,
+                        DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+        }
+    }
+}
+
+VOID
 Panel::PaintWifi(ShellFrame::Canvas &canvas)
 {
     WCHAR szBuf[160];
@@ -1425,6 +1768,19 @@ Panel::PaintTile(ShellFrame::Canvas &canvas, UINT iTile, const RECT &rcTile, con
             rcTile.bottom + Sc(8) + Sc(TileLabelH));
     canvas.Text(tile.szLabel, rcLabel, m_hFontLabel, tile.bEnabled ? m_Pal.PanelText : m_Pal.DimText,
                 DT_CENTER | DT_TOP | DT_WORDBREAK | DT_EDITCONTROL | DT_END_ELLIPSIS);
+
+    if (m_bEdit)
+    {
+        /* Edit mode: a minus badge to unpin the tile; a line marks the drop slot */
+        RECT rcBadge = { rcTile.left - Sc(4), rcTile.top - Sc(4), rcTile.left + Sc(12), rcTile.top + Sc(12) };
+        RECT rcBar;
+
+        canvas.FillEllipse(rcBadge, m_Pal.PanelText);
+        SetRect(&rcBar, rcBadge.left + Sc(3), rcBadge.top + Sc(6), rcBadge.right - Sc(3), rcBadge.top + Sc(8));
+        canvas.Fill(rcBar, m_Pal.PanelBg);
+        if (m_bTileDragging && iTile == (UINT)m_iDropBefore)
+            canvas.Line(rcTile.left, rcTile.bottom - Sc(2), rcTile.right, rcTile.bottom - Sc(2), m_Pal.AccentBg);
+    }
 }
 
 VOID
@@ -1597,6 +1953,8 @@ Panel::OnPaint(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandled)
         canvas.Fill(rc, m_Pal.PanelBg);
         if (m_Page == Page::Audio)
             PaintAudio(canvas);
+        else if (m_Page == Page::Add)
+            PaintAdd(canvas);
         else if (m_Page == Page::Wifi)
             PaintWifi(canvas);
         else
@@ -1630,6 +1988,28 @@ Panel::OnPaint(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandled)
                 PaintHover(canvas, (int)i, (float)Sc(4));
                 Glyph(canvas, item.rc, Sc(20), L"settings_20_regular", m_Pal.PanelText);
             }
+            else if (item.Kind == ItemKind::EditButton)
+            {
+                PaintHover(canvas, (int)i, (float)Sc(4));
+                Glyph(canvas, item.rc, Sc(20), L"edit_20_regular", m_Pal.PanelText);
+            }
+            else if (item.Kind == ItemKind::DoneButton)
+            {
+                WCHAR szText[32];
+                PaintButton(canvas, (int)i, String(IDS_QS_DONE, szText, _countof(szText)), TRUE);
+            }
+            else if (item.Kind == ItemKind::AddButton)
+            {
+                WCHAR szText[32];
+                RECT rcText = item.rc;
+
+                PaintHover(canvas, (int)i, (float)Sc(4));
+                Glyph(canvas, RECT{ item.rc.left, item.rc.top, item.rc.left + Sc(24), item.rc.bottom },
+                      Sc(16), L"add_16_regular", m_Pal.PanelText);
+                rcText.left += Sc(28);
+                canvas.Text(String(IDS_QS_ADD, szText, _countof(szText)), rcText, m_hFont, m_Pal.PanelText,
+                            DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+            }
         }
         PaintFocus(canvas);
         canvas.Graphics().Flush(Gdiplus::FlushIntentionSync);
@@ -1650,6 +2030,34 @@ Panel::OnMouseMove(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandled)
 {
     POINT pt = { GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
     int iHit;
+
+    if (m_iDragTile >= 0 && m_bEdit)
+    {
+        int iItem = FindItem(ItemKind::TileToggle, m_iDragTile);
+
+        if (iItem >= 0 && !m_bTileDragging &&
+            (abs(pt.x - m_Items[iItem].rc.left) > Sc(8) ||
+             abs(pt.y - m_Items[iItem].rc.top) > Sc(8)))
+            m_bTileDragging = TRUE;
+        if (m_bTileDragging)
+        {
+            int iHit2 = HitTest(pt);
+            int iBefore = -1;
+
+            if (iHit2 >= 0 && m_Items[iHit2].Kind == ItemKind::TileToggle)
+            {
+                iBefore = m_Items[iHit2].Index;
+                if (iBefore == m_iDragTile)
+                    iBefore = -1;
+            }
+            if (iBefore != m_iDropBefore)
+            {
+                m_iDropBefore = iBefore;
+                InvalidateRect(NULL, FALSE);
+            }
+        }
+        return 0;
+    }
 
     if (!m_bTracking)
     {
@@ -1709,6 +2117,13 @@ Panel::OnLButtonDown(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandled)
             else
                 SetBrightness(SliderPercent(m_iDrag, pt.x));
         }
+        else if (m_bEdit && Kind == ItemKind::TileToggle && m_Page == Page::Main)
+        {
+            m_iDragTile = m_Items[m_iPressed].Index;
+            m_bTileDragging = FALSE;
+            m_iDropBefore = -1;
+            SetCapture();
+        }
     }
     InvalidateRect(NULL, FALSE);
     return 0;
@@ -1721,6 +2136,41 @@ Panel::OnLButtonUp(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandled)
     int iPressed = m_iPressed;
 
     m_iPressed = -1;
+    if (m_iDragTile >= 0)
+    {
+        int iTile = m_iDragTile;
+
+        m_iDragTile = -1;
+        ReleaseCapture();
+        if (m_bTileDragging)
+        {
+            if (m_iDropBefore >= 0)
+                MoveTile((UINT)iTile, (UINT)m_iDropBefore);
+            m_bTileDragging = FALSE;
+            m_iDropBefore = -1;
+            InvalidateRect(NULL, FALSE);
+            return 0;
+        }
+        /* A plain click in edit mode unpins when it lands on the minus badge */
+        {
+            int iItem = FindItem(ItemKind::TileToggle, iTile);
+
+            if (iItem >= 0)
+            {
+                RECT rcBadge;
+
+                SetRect(&rcBadge, m_Items[iItem].rc.left - Sc(4), m_Items[iItem].rc.top - Sc(4),
+                        m_Items[iItem].rc.left + Sc(12), m_Items[iItem].rc.top + Sc(12));
+                if (PtInRect(&rcBadge, pt))
+                {
+                    UnpinTile((UINT)iTile);
+                    return 0;
+                }
+            }
+        }
+        InvalidateRect(NULL, FALSE);
+        return 0;
+    }
     if (m_iDrag >= 0)
     {
         int iDrag = m_iDrag;
@@ -1733,7 +2183,18 @@ Panel::OnLButtonUp(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandled)
     }
     InvalidateRect(NULL, FALSE);
     if (iPressed >= 0 && iPressed == HitTest(pt))
-        Activate(iPressed);
+    {
+        if (m_bEdit && m_Items[iPressed].Kind == ItemKind::TileToggle)
+        {
+            /* In edit mode a tile body click only focuses; unpin is the badge or Delete */
+            m_iFocus = iPressed;
+            InvalidateRect(NULL, FALSE);
+        }
+        else
+        {
+            Activate(iPressed);
+        }
+    }
     return 0;
 }
 
@@ -1794,7 +2255,9 @@ Panel::OnKeyDown(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandled)
     switch (wParam)
     {
         case VK_ESCAPE:
-            if (m_Page != Page::Main)
+            if (m_bEdit)
+                SetEdit(FALSE);
+            else if (m_Page != Page::Main)
                 ShowPage(Page::Main);
             else
                 FadeOut();
@@ -1815,10 +2278,32 @@ Panel::OnKeyDown(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandled)
                 m_bFocusVisible = TRUE;
                 NudgeSlider(m_iFocus, wParam == VK_RIGHT ? 1 : -1);
             }
+            else if (m_bEdit && GetKeyState(VK_CONTROL) < 0 &&
+                     m_iFocus >= 0 && m_Items[m_iFocus].Kind == ItemKind::TileToggle)
+            {
+                UINT iTile = (UINT)m_Items[m_iFocus].Index;
+                UINT iBefore = wParam == VK_RIGHT ? iTile + 2 : iTile - 1;
+                UINT iFinal;
+                if (iBefore <= m_cTiles)
+                {
+                    iFinal = iTile < iBefore ? iBefore - 1 : iBefore;
+                    MoveTile(iTile, iBefore);
+                    if (iFinal >= m_cTiles)
+                        iFinal = m_cTiles - 1;
+                    m_iFocus = FindItem(ItemKind::TileToggle, (int)iFinal);
+                    if (m_iFocus < 0)
+                        m_iFocus = 0;
+                    NotifyFocus();
+                }
+            }
             else
             {
                 MoveFocus(wParam == VK_RIGHT ? 1 : -1);
             }
+            break;
+        case VK_DELETE:
+            if (m_bEdit && m_iFocus >= 0 && m_Items[m_iFocus].Kind == ItemKind::TileToggle)
+                UnpinTile((UINT)m_Items[m_iFocus].Index);
             break;
         case VK_HOME:
         case VK_END:
@@ -1841,7 +2326,10 @@ Panel::OnKeyDown(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandled)
         case VK_RETURN:
         case VK_SPACE:
             m_bFocusVisible = TRUE;
-            Activate(m_iFocus);
+            if (m_bEdit && m_iFocus >= 0 && m_Items[m_iFocus].Kind == ItemKind::TileToggle)
+                UnpinTile((UINT)m_Items[m_iFocus].Index);
+            else
+                Activate(m_iFocus);
             break;
         case VK_BACK:
             if (m_Page != Page::Main)
@@ -2048,6 +2536,12 @@ Panel::ItemName(UINT i, LPWSTR pszName, int cchName) const
         case ItemKind::VolumeSlider: String(IDS_QS_VOLUME, pszName, cchName); break;
         case ItemKind::VolumeOutput: String(IDS_QS_OUTPUT, pszName, cchName); break;
         case ItemKind::Settings: String(IDS_QS_SETTINGS, pszName, cchName); break;
+        case ItemKind::EditButton: String(IDS_QS_EDIT, pszName, cchName); break;
+        case ItemKind::DoneButton: String(IDS_QS_DONE, pszName, cchName); break;
+        case ItemKind::AddButton: String(IDS_QS_ADD, pszName, cchName); break;
+        case ItemKind::AddTileRow:
+            String(KindLabelId((TileKind)item.Index), pszName, cchName);
+            break;
         case ItemKind::Back: String(IDS_QS_BACK, pszName, cchName); break;
         case ItemKind::OutputDevice: StringCchCopyW(pszName, cchName, m_Devices[item.Index].szName); break;
         case ItemKind::WifiRadio: String(IDS_QS_WIFI, pszName, cchName); break;

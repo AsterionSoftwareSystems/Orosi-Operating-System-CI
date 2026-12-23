@@ -4069,6 +4069,14 @@ FindSupportedSystemPartition(
     /* Start fresh */
     CandidatePartition = NULL;
 
+    /* On UEFI the disk we install to boots from its own EFI partition; another disk may be a stick that reports itself as fixed */
+    if (IsUefiFirmware() && AlternativeDisk && AlternativeDisk->DiskStyle == PARTITION_STYLE_GPT)
+    {
+        ActivePartition = GetActiveDiskPartition(AlternativeDisk);
+        if (ActivePartition && IsSupportedActivePartition(ActivePartition))
+            return ActivePartition;
+    }
+
 //
 // Step 1 : Check the system disk.
 //

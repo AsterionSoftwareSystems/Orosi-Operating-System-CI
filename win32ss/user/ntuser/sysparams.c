@@ -814,7 +814,6 @@ SpiStoreMetric(LPCWSTR pwszValue, INT iValue)
    caption metrics still denote that old default at the current scale they are
    replaced with the current design values; anything further from it was chosen
    and stays. */
-static VOID
 static
 VOID
 SpiMigrateCaptionMetrics(VOID)
@@ -841,8 +840,6 @@ SpiMigrateCaptionMetrics(VOID)
     }
 
     RegWriteUserSetting(KEY_METRIC, L"CaptionMetricsMigrated", REG_DWORD, &Marker, sizeof(Marker));
-}
-RegWriteUserSetting(KEY_METRIC, L"CaptionMetricsMigrated", REG_DWORD, &Marker, sizeof(Marker));
 }
 
 

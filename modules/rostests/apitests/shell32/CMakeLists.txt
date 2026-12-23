@@ -28,6 +28,7 @@ list(APPEND SOURCE
     FileTypeName.cpp
     FindExecutable.cpp
     FSFolderGone.cpp
+    FolderViewErrors.cpp
     FontsFolderExtension.cpp
     GetDisplayNameOf.cpp
     GUIDFromString.cpp

@@ -438,6 +438,7 @@
 #define IDS_COMPUTER_FREE_SPACE                     60022
 #define IDS_COMPUTER_FOLDERS                        60023
 #define IDS_FILE_EXPLORER                           60030
+#define IDS_FOLDER_READ_ERROR                       60031
 
 /* Control Panel category pages: the left pane */
 #define IDS_CPL_HOME                                60040

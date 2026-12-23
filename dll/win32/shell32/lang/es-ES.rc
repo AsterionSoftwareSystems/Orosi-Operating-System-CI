@@ -1270,3 +1270,8 @@ BEGIN
     DEFPUSHBUTTON "&Continuar", IDOK, 146, 70, 50, 14
     PUSHBUTTON "Cancelar", IDCANCEL, 200, 70, 50, 14
 END
+
+STRINGTABLE
+BEGIN
+    IDS_FOLDER_READ_ERROR "No se pudo leer la carpeta. ¿Desea reintentarlo?"
+END

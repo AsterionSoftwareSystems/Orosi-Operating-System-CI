@@ -134,6 +134,7 @@ WlanSvcPopulateInterfacesLocked(VOID)
         iface->LinkQuality = 0;
         iface->State = wlan_interface_state_disconnected;
         iface->RadioOn = TRUE;
+        iface->ReadyTick = GetTickCount64();
 
         WlanSvcSeedLinkState(iface);
         WlanSvcLoadRadioState(iface);

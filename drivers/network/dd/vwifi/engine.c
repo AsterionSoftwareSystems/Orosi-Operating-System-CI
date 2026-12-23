@@ -43,6 +43,7 @@ VWifiInitFakeBssList(
     PVWIFI_FAKE_BSS Bss;
 
     Adapter->BssCount = 0;
+    Adapter->StartTime = (ULONG64)KeQueryInterruptTime();
 
     /* "ReactOS-Open": an open infrastructure AP on channel 1. */
     Bss = &Adapter->Bss[Adapter->BssCount++];
@@ -88,6 +89,82 @@ VWifiInitFakeBssList(
     Bss->CapabilityInformation = VWIFI_CAP_ESS | VWIFI_CAP_SHORT_PREAMBLE;
     Bss->AuthAlgorithm = DOT11_AUTH_ALGO_80211_OPEN;
     Bss->RoamAfterConnect = TRUE;
+
+    /* "ReactOS-Flaky": open; the first association attempt fails after 3 s (a warm radio that times out once). */
+    Bss = &Adapter->Bss[Adapter->BssCount++];
+    RtlZeroMemory(Bss, sizeof(*Bss));
+    Bss->Bssid[0] = 0x02; Bss->Bssid[1] = 0x11; Bss->Bssid[2] = 0x22;
+    Bss->Bssid[3] = 0x33; Bss->Bssid[4] = 0x44; Bss->Bssid[5] = 0x88;
+    Bss->BssType = dot11_BSS_type_infrastructure;
+    RtlCopyMemory(Bss->Ssid, "ReactOS-Flaky", sizeof("ReactOS-Flaky") - 1);
+    Bss->SsidLength = sizeof("ReactOS-Flaky") - 1;
+    Bss->ChannelNumber = 3;
+    Bss->ChCenterFrequency = VWifiChannelToFrequency(3);
+    Bss->Rssi = -45;
+    Bss->LinkQuality = 85;
+    Bss->CapabilityInformation = VWIFI_CAP_ESS | VWIFI_CAP_SHORT_PREAMBLE;
+    Bss->AuthAlgorithm = DOT11_AUTH_ALGO_80211_OPEN;
+    Bss->FailAssociations = 1;
+    Bss->AssocDelayMs = 3000;
+
+    /* "ReactOS-Late": open; only in scans once the adapter is 20 s old (an AP that is not up yet). */
+    Bss = &Adapter->Bss[Adapter->BssCount++];
+    RtlZeroMemory(Bss, sizeof(*Bss));
+    Bss->Bssid[0] = 0x02; Bss->Bssid[1] = 0x11; Bss->Bssid[2] = 0x22;
+    Bss->Bssid[3] = 0x33; Bss->Bssid[4] = 0x44; Bss->Bssid[5] = 0x99;
+    Bss->BssType = dot11_BSS_type_infrastructure;
+    RtlCopyMemory(Bss->Ssid, "ReactOS-Late", sizeof("ReactOS-Late") - 1);
+    Bss->SsidLength = sizeof("ReactOS-Late") - 1;
+    Bss->ChannelNumber = 8;
+    Bss->ChCenterFrequency = VWifiChannelToFrequency(8);
+    Bss->Rssi = -48;
+    Bss->LinkQuality = 82;
+    Bss->CapabilityInformation = VWIFI_CAP_ESS | VWIFI_CAP_SHORT_PREAMBLE;
+    Bss->AuthAlgorithm = DOT11_AUTH_ALGO_80211_OPEN;
+    Bss->AppearAfterMs = 20000;
+
+    /* "ReactOS-Slow": open; the association is answered 8 s late. */
+    Bss = &Adapter->Bss[Adapter->BssCount++];
+    RtlZeroMemory(Bss, sizeof(*Bss));
+    Bss->Bssid[0] = 0x02; Bss->Bssid[1] = 0x11; Bss->Bssid[2] = 0x22;
+    Bss->Bssid[3] = 0x33; Bss->Bssid[4] = 0x44; Bss->Bssid[5] = 0xAA;
+    Bss->BssType = dot11_BSS_type_infrastructure;
+    RtlCopyMemory(Bss->Ssid, "ReactOS-Slow", sizeof("ReactOS-Slow") - 1);
+    Bss->SsidLength = sizeof("ReactOS-Slow") - 1;
+    Bss->ChannelNumber = 4;
+    Bss->ChCenterFrequency = VWifiChannelToFrequency(4);
+    Bss->Rssi = -46;
+    Bss->LinkQuality = 84;
+    Bss->CapabilityInformation = VWIFI_CAP_ESS | VWIFI_CAP_SHORT_PREAMBLE;
+    Bss->AuthAlgorithm = DOT11_AUTH_ALGO_80211_OPEN;
+    Bss->AssocDelayMs = 8000;
+
+    /* "ReactOS-Hung": open; the first association answers 60 s late with a refusal. */
+    Bss = &Adapter->Bss[Adapter->BssCount++];
+    RtlZeroMemory(Bss, sizeof(*Bss));
+    Bss->Bssid[0] = 0x02; Bss->Bssid[1] = 0x11; Bss->Bssid[2] = 0x22;
+    Bss->Bssid[3] = 0x33; Bss->Bssid[4] = 0x44; Bss->Bssid[5] = 0xBB;
+    Bss->BssType = dot11_BSS_type_infrastructure;
+    RtlCopyMemory(Bss->Ssid, "ReactOS-Hung", sizeof("ReactOS-Hung") - 1);
+    Bss->SsidLength = sizeof("ReactOS-Hung") - 1;
+    Bss->ChannelNumber = 8;
+    Bss->ChCenterFrequency = VWifiChannelToFrequency(8);
+    Bss->Rssi = -47;
+    Bss->LinkQuality = 83;
+    Bss->CapabilityInformation = VWIFI_CAP_ESS | VWIFI_CAP_SHORT_PREAMBLE;
+    Bss->AuthAlgorithm = DOT11_AUTH_ALGO_80211_OPEN;
+    Bss->FailAssociations = 1;
+    Bss->FirstAssocDelayMs = 60000;
+}
+
+static
+BOOLEAN
+VWifiBssVisible(
+    IN PVWIFI_ADAPTER Adapter,
+    IN PVWIFI_FAKE_BSS Bss)
+{
+    return Bss->AppearAfterMs == 0 ||
+           ((ULONG64)KeQueryInterruptTime() - Adapter->StartTime) / 10000 >= Bss->AppearAfterMs;
 }
 
 /* Build the minimal beacon-IE blob (SSID, supported rates, DS parameters) for
@@ -159,6 +236,11 @@ VWifiBuildBssList(
     /* First pass: size the packed payload. */
     for (i = 0; i < Adapter->BssCount; i++)
     {
+        if (!VWifiBssVisible(Adapter, &Adapter->Bss[i]))
+        {
+            IeLengths[i] = MAXULONG;
+            continue;
+        }
         IeLengths[i] = VWifiBuildBeaconIes(&Adapter->Bss[i], IeScratch,
                                            sizeof(IeScratch));
         PayloadSize += FIELD_OFFSET(DOT11_BSS_ENTRY, ucBuffer) + IeLengths[i];
@@ -187,6 +269,9 @@ VWifiBuildBssList(
         PVWIFI_FAKE_BSS Src = &Adapter->Bss[i];
         PDOT11_BSS_ENTRY Entry = (PDOT11_BSS_ENTRY)Cursor;
         ULONG IeLen = IeLengths[i];
+
+        if (IeLen == MAXULONG)
+            continue;
 
         RtlZeroMemory(Entry, FIELD_OFFSET(DOT11_BSS_ENTRY, ucBuffer));
         Entry->uPhyId = 0;
@@ -227,6 +312,8 @@ VWifiFindDesiredBss(
     {
         PVWIFI_FAKE_BSS Bss = &Adapter->Bss[i];
 
+        if (!VWifiBssVisible(Adapter, Bss))
+            continue;
         if (WantSsid)
         {
             if (Adapter->Dot11.DesiredSsid.uSSIDLength != Bss->SsidLength ||
@@ -642,6 +729,27 @@ VWifiEngineWorker(
                 Adapter->ConnState = VWifiAssociating;
                 NdisReleaseSpinLock(&Adapter->Lock);
                 VWifiIndicateAssocStart(Adapter, Bss);
+
+                if (Bss->FirstAssocDelayMs != 0 || Bss->AssocDelayMs != 0)
+                {
+                    LARGE_INTEGER Delay;
+                    ULONG DelayMs = Bss->FirstAssocDelayMs != 0 ? Bss->FirstAssocDelayMs : Bss->AssocDelayMs;
+
+                    Bss->FirstAssocDelayMs = 0;
+                    Delay.QuadPart = Int32x32To64((LONG)DelayMs, -10000);
+                    KeDelayExecutionThread(KernelMode, FALSE, &Delay);
+                }
+                if (Bss->FailAssociations != 0)
+                {
+                    Bss->FailAssociations--;
+                    DPRINT1("VWIFI: connect: association refused (scripted)\n");
+                    NdisAcquireSpinLock(&Adapter->Lock);
+                    Adapter->ConnState = VWifiDisconnected;
+                    NdisReleaseSpinLock(&Adapter->Lock);
+                    VWifiIndicateAssocComplete(Adapter, Bss, DOT11_ASSOC_STATUS_FAILURE);
+                    VWifiIndicateConnectComplete(Adapter, DOT11_ASSOC_STATUS_FAILURE);
+                    break;
+                }
 
                 VWifiIndicateAssocComplete(Adapter, Bss,
                                            DOT11_ASSOC_STATUS_SUCCESS);

@@ -120,6 +120,7 @@ WlanSvcConnect(PWLANSVC_INTERFACE Iface, const PWLAN_CONNECTION_PARAMETERS pPara
     DOT11_CIPHER_ALGORITHM groupCipher = DOT11_CIPHER_ALGO_NONE;
     WCHAR profileName[WLAN_MAX_NAME_LENGTH] = L"";
     DWORD dwResult;
+    BOOL manual = !Iface->InAutoCall;
 
     ZeroMemory(&ssid, sizeof(ssid));
     bssType = pParams->dot11BssType;
@@ -164,7 +165,18 @@ WlanSvcConnect(PWLANSVC_INTERFACE Iface, const PWLAN_CONNECTION_PARAMETERS pPara
         Iface->ConnectedSsid.uSSIDLength == ssid.uSSIDLength &&
         memcmp(Iface->ConnectedSsid.ucSSID, ssid.ucSSID, ssid.uSSIDLength) == 0)
     {
+        /* A manual connect does not start a second join; it waits for the one in flight and, if that fails, retries once. */
+        if (manual && Iface->AttemptAuto && !Iface->ManualJoined)
+        {
+            Iface->ManualJoined = TRUE;
+            WlanSvcLogEvent(EVENTLOG_INFORMATION_TYPE, 8005, L"A manual connect joined the automatic attempt in flight.");
+        }
         return ERROR_SUCCESS;
+    }
+    if (manual)
+    {
+        Iface->AutoFailures = 0;
+        Iface->NextAutoTick = 0;
     }
 
     /* Choose a BSS from the cache. Scanning is asynchronous and must not be
@@ -231,10 +243,13 @@ WlanSvcConnect(PWLANSVC_INTERFACE Iface, const PWLAN_CONNECTION_PARAMETERS pPara
         ZeroMemory(&Iface->ConnectedBssid, sizeof(DOT11_MAC_ADDRESS));
 
     Iface->State = wlan_interface_state_associating;
+    Iface->AttemptAuto = !manual;
+    Iface->AttemptStartTick = GetTickCount64();
+    Iface->ManualJoined = FALSE;
     dwResult = NwifiConnect(&req);
     if (dwResult != ERROR_SUCCESS)
     {
-        Iface->State = wlan_interface_state_disconnected;
+        WlanSvcAttemptFailed(Iface, dwResult);
         Iface->ConnectedProfile[0] = L'\0';
         WlanSvcIndicateConnection(Iface,
                                   wlan_notification_acm_connection_attempt_fail,

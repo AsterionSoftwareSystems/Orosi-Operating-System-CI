@@ -8,6 +8,7 @@ list(APPEND SOURCE
     core.c
     scan.c
     connect.c
+    autoconn.c
     profile.c
     notify.c
     nwifi_ioctl.c

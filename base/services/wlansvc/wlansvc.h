@@ -289,6 +289,14 @@ typedef struct _WLANSVC_INTERFACE
     BOOL                  RadioOn;
     BOOL                  AutoConfigEnabled;
     ULONGLONG             LastAutoConnectTick;
+    ULONGLONG             NextAutoTick;      /* no automatic attempt before this tick (back-off after a failure) */
+    ULONGLONG             AttemptStartTick;  /* the association in flight began here */
+    ULONGLONG             ReadyTick;         /* the interface became usable here */
+    ULONG                 AutoFailures;      /* consecutive failed attempts since the last success */
+    BOOL                  AttemptAuto;       /* the attempt in flight is an automatic one */
+    BOOL                  InAutoCall;        /* WlanSvcConnect was called by WlanSvcTryAutoConnect */
+    BOOL                  ManualJoined;      /* a manual connect joined the automatic attempt in flight */
+    BOOL                  ManualRetried;
 
     /* Scan/BSS cache. */
     LIST_ENTRY            BssListHead;
@@ -399,6 +407,13 @@ VOID WlanSvcIndicateMsm(PWLANSVC_INTERFACE Iface, DWORD NotificationCode, WLAN_R
 VOID WlanSvcIndicateSignalQuality(PWLANSVC_INTERFACE Iface);
 PWLANSVC_PROFILE WlanSvcMatchProfileForBss(PWLANSVC_INTERFACE Iface, PWLANSVC_BSS_ENTRY bss);
 DWORD WlanSvcTryAutoConnect(PWLANSVC_INTERFACE Iface);
+
+/* autoconn.c */
+#define WLANSVC_ATTEMPT_TIMEOUT_MS 45000
+VOID WlanSvcLogEvent(WORD Type, DWORD Id, PCWSTR Format, ...);
+BOOL WlanSvcAttemptFailed(PWLANSVC_INTERFACE Iface, DWORD Reason);
+VOID WlanSvcAttemptSucceeded(PWLANSVC_INTERFACE Iface);
+VOID WlanSvcAbortStuckAttempts(ULONGLONG Now);
 DWORD WlanSvcScanInterface(const GUID *pInterfaceGuid, PDOT11_SSID pDot11Ssid);
 VOID WlanSvcStartAutoConfig(VOID);
 VOID WlanSvcStopAutoConfig(VOID);

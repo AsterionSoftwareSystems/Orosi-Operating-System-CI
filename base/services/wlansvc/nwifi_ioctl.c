@@ -430,6 +430,7 @@ NwifiDispatchNotification(const NWIFI_NOTIFICATION *pNotif)
                 if (pNotif->StatusCode == 0 /* NDIS_STATUS_SUCCESS */ &&
                     iface->Connected)
                 {
+                    WlanSvcAttemptSucceeded(iface);
                     WlanSvcIndicateMsm(iface, WLANSVC_NOTIFICATION_MSM_CONNECTED, WLAN_REASON_CODE_SUCCESS);
                     WlanSvcIndicateConnection(iface,
                         wlan_notification_acm_connection_complete,
@@ -438,7 +439,7 @@ NwifiDispatchNotification(const NWIFI_NOTIFICATION *pNotif)
                             : wlan_connection_mode_discovery_unsecure,
                         iface->ConnectedProfile, WLAN_REASON_CODE_SUCCESS);
                 }
-                else
+                else if (!WlanSvcAttemptFailed(iface, (DWORD)pNotif->StatusCode))
                 {
                     WlanSvcIndicateConnection(iface,
                         wlan_notification_acm_connection_attempt_fail,
@@ -446,6 +447,7 @@ NwifiDispatchNotification(const NWIFI_NOTIFICATION *pNotif)
                             ? wlan_connection_mode_profile
                             : wlan_connection_mode_discovery_unsecure,
                         iface->ConnectedProfile, NwifiReasonFromStatus(pNotif->StatusCode));
+                    iface->ConnectedProfile[0] = L'\0';
                 }
             }
             break;
@@ -476,7 +478,10 @@ NwifiDispatchNotification(const NWIFI_NOTIFICATION *pNotif)
             {
                 WlanSvcUpdateLinkState(iface);
                 if (iface->Connected)
+                {
+                    WlanSvcAttemptSucceeded(iface);
                     WlanSvcIndicateMsm(iface, WLANSVC_NOTIFICATION_MSM_CONNECTED, WLAN_REASON_CODE_SUCCESS);
+                }
             }
             break;
 

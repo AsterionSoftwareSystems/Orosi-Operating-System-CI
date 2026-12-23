@@ -624,9 +624,11 @@ IsPreservedEntry(
 
 static ULONGLONG
 GetFileVersionNumber(
-    _In_ PCWSTR Path)
+    _In_ PCWSTR Path,
+    _Out_ PBOOLEAN Own)
 {
     static const WCHAR Key[] = L"VS_VERSION_INFO";
+    static const WCHAR Company[] = L"Leeway Open Software";
     const ULONG FixedOffset = ALIGN_UP_BY(3 * sizeof(WORD) + sizeof(Key), sizeof(DWORD));
     LDR_RESOURCE_INFO ResourceInfo = { 16 /* RT_VERSION */, 1 /* VS_VERSION_INFO */, 0 };
     PIMAGE_RESOURCE_DATA_ENTRY DataEntry;
@@ -634,8 +636,9 @@ GetFileVersionNumber(
     VS_FIXEDFILEINFO Info;
     ULONGLONG Version = 0;
     PVOID View, Base, Data;
-    ULONG Size;
+    ULONG Size, i;
 
+    *Own = FALSE;
     if (!NT_SUCCESS(OpenAndMapFile(NULL, Path, &FileHandle, NULL, &SectionHandle, &View, FALSE)))
         return 0;
 
@@ -650,6 +653,8 @@ GetFileVersionNumber(
             RtlCopyMemory(&Info, (PUCHAR)Data + FixedOffset, sizeof(Info));
             if (Info.dwSignature == VS_FFI_SIGNATURE)
                 Version = ((ULONGLONG)Info.dwFileVersionMS << 32) | Info.dwFileVersionLS;
+            for (i = 0; !*Own && i + sizeof(Company) <= Size; i += sizeof(WCHAR))
+                *Own = RtlEqualMemory((PUCHAR)Data + i, Company, sizeof(Company));
         }
     }
     _SEH2_EXCEPT(EXCEPTION_EXECUTE_HANDLER)
@@ -667,9 +672,15 @@ IsNewerInstalledFile(
     _In_ PUPGRADE_PLAN Plan)
 {
     INFCONTEXT Context;
+    ULONGLONG Installed, New;
+    BOOLEAN InstalledOwn, NewOwn;
 
-    return SpInfFindFirstLine(Plan->SetupData->SetupInf, L"SystemTrees.KeepNewer", Plan->Name, &Context) &&
-           GetFileVersionNumber(Plan->Target) > GetFileVersionNumber(Plan->Source);
+    if (!SpInfFindFirstLine(Plan->SetupData->SetupInf, L"SystemTrees.KeepNewer", Plan->Name, &Context))
+        return FALSE;
+
+    Installed = GetFileVersionNumber(Plan->Target, &InstalledOwn);
+    New = GetFileVersionNumber(Plan->Source, &NewOwn);
+    return Installed > New && !(InstalledOwn && NewOwn);
 }
 
 static NTSTATUS

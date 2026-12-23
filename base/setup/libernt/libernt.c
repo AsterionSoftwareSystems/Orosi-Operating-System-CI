@@ -17,6 +17,8 @@
 #define DELAYIMP_INSECURE_WRITABLE_HOOKS
 #include <delayimp.h>
 
+#include <ndk/obfuncs.h>
+
 #include "resource.h"
 
 #define NDEBUG

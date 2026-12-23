@@ -16,6 +16,7 @@
 #include "inicache.h"
 
 #include "setuplib.h"
+#include "bootsup.h"
 
 #define NDEBUG
 #include <debug.h>
@@ -665,7 +666,8 @@ HoldsBootLoaderStore(
  * @brief
  * Find the system partition an installed copy already boots from:
  * the active partition of its disk when that one holds a boot store,
- * otherwise the install partition itself when it does.
+ * otherwise the install partition itself when it does,
+ * otherwise the EFI partition of another internal disk whose store starts this copy.
  *
  * @return
  * The partition, or NULL when the installed copy has no boot store
@@ -677,7 +679,8 @@ FindInstalledSystemPartition(
     _In_ PPARTENTRY InstallPartition)
 {
     PDISKENTRY DiskEntry = InstallPartition->DiskEntry;
-    PLIST_ENTRY Entry;
+    PPARTLIST List = DiskEntry->PartList;
+    PLIST_ENTRY Disk, Entry;
     PPARTENTRY PartEntry;
 
     for (Entry = DiskEntry->PrimaryPartListHead.Flink;
@@ -691,6 +694,28 @@ FindInstalledSystemPartition(
 
     if (HoldsBootLoaderStore(InstallPartition))
         return InstallPartition;
+
+    if (!IsUefiFirmware())
+        return NULL;
+
+    for (Disk = List->DiskListHead.Flink; Disk != &List->DiskListHead; Disk = Disk->Flink)
+    {
+        DiskEntry = CONTAINING_RECORD(Disk, DISKENTRY, ListEntry);
+        if (DiskEntry == InstallPartition->DiskEntry || DiskEntry->BootMedium || DiskEntry->MediaType != FixedMedia)
+            continue;
+
+        for (Entry = DiskEntry->PrimaryPartListHead.Flink;
+             Entry != &DiskEntry->PrimaryPartListHead;
+             Entry = Entry->Flink)
+        {
+            PartEntry = CONTAINING_RECORD(Entry, PARTENTRY, ListEntry);
+            if (IsPartitionActive(PartEntry) && HoldsBootLoaderStore(PartEntry) &&
+                BcdStoreNamesPartition(PartEntry->DeviceName, InstallPartition->DeviceName))
+            {
+                return PartEntry;
+            }
+        }
+    }
 
     return NULL;
 }

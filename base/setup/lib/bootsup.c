@@ -1406,6 +1406,37 @@ VerifyBcdElement(
     return STATUS_SUCCESS;
 }
 
+/* Whether the BCD store on SystemPath starts the copy on OsPath. Reads the file only: loading the hive could write to that disk. */
+BOOLEAN
+NTAPI
+BcdStoreNamesPartition(
+    _In_ PCWSTR SystemPath,
+    _In_ PCWSTR OsPath)
+{
+    const ULONG IdSize = BCD_DEVICE_DISK_OFFSET + sizeof(GUID) - BCD_DEVICE_PARTITION_OFFSET;
+    UCHAR Element[BCD_DEVICE_ELEMENT_SIZE];
+    UNICODE_STRING OsRoot;
+    WCHAR Path[MAX_PATH];
+    HANDLE File, Section;
+    PVOID Base;
+    ULONG Size, i;
+    BOOLEAN Found = FALSE;
+
+    RtlInitUnicodeString(&OsRoot, OsPath);
+    if (!NT_SUCCESS(GetVolumeBcdElement(&OsRoot, Element)))
+        return FALSE;
+
+    CombinePaths(Path, ARRAYSIZE(Path), 2, SystemPath, L"EFI\\Orosi\\Boot\\BCD");
+    if (!NT_SUCCESS(OpenAndMapFile(NULL, Path, &File, &Size, &Section, &Base, FALSE)))
+        return FALSE;
+
+    for (i = 0; !Found && Size >= IdSize && i <= Size - IdSize; i += sizeof(ULONG))
+        Found = RtlEqualMemory((PUCHAR)Base + i, Element + BCD_DEVICE_PARTITION_OFFSET, IdSize);
+
+    UnMapAndCloseFile(File, Section, Base);
+    return Found;
+}
+
 #define BCD_STORE_LIVE      0x1     /* the store is the system's, loaded at \Registry\Machine\BCD00000000 */
 #define BCD_STORE_BACKUP    0x2     /* keep the previous store as BCD.bak */
 

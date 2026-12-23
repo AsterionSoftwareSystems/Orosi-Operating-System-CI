@@ -75,6 +75,20 @@ static BOOL file_times_equal(const FILETIME *left, const FILETIME *right)
            left->dwHighDateTime == right->dwHighDateTime;
 }
 
+/* Compare within the field size */
+static BOOL record_has_endpoint(const struct shared_audio_session *session, const WCHAR *endpoint_id)
+{
+    return !wcsncmp(session->endpoint_id, endpoint_id, ARRAY_SIZE(session->endpoint_id));
+}
+
+/* Out-of-range levels take the fallback */
+static float checked_level(float value, float fallback)
+{
+    if (!(value >= 0.0f && value <= 1.0f))
+        return fallback;
+    return value;
+}
+
 static BOOL get_current_process_start_time(FILETIME *creation_time)
 {
     FILETIME exit_time, kernel_time, user_time;
@@ -345,15 +359,17 @@ struct persisted_session_volume
 static void get_persisted_volume_name(const struct shared_audio_session *session,
                                       WCHAR name[2 * MAX_PATH + 48])
 {
-    WCHAR guid[40];
+    WCHAR guid[40], endpoint_id[MAX_PATH], process_path[MAX_PATH];
 
+    lstrcpynW(endpoint_id, session->endpoint_id, ARRAY_SIZE(endpoint_id));
+    lstrcpynW(process_path, session->process_path, ARRAY_SIZE(process_path));
     if (!StringFromGUID2(&session->session_guid, guid, ARRAY_SIZE(guid)))
         guid[0] = 0;
-    lstrcpyW(name, session->endpoint_id);
+    lstrcpyW(name, endpoint_id);
     lstrcatW(name, L"|");
     lstrcatW(name, guid);
     lstrcatW(name, L"|");
-    lstrcatW(name, session->process_path);
+    lstrcatW(name, process_path);
 }
 
 static void load_persisted_volume(struct shared_audio_session *session)
@@ -399,13 +415,13 @@ static void save_persisted_volume(const struct shared_audio_session *session)
 static void copy_record_snapshot(const struct shared_audio_session *session,
                                  struct reactos_audio_session_snapshot *snapshot)
 {
-    UINT32 i;
+    UINT32 i, channel_count = *(const volatile UINT32 *)&session->channel_count;
 
     snapshot->session_guid = session->session_guid;
     snapshot->grouping_param = session->grouping_param;
     snapshot->process_id = session->process_id;
     snapshot->state = session->state;
-    snapshot->channel_count = session->channel_count;
+    snapshot->channel_count = min(channel_count, REACTOS_AUDIO_SESSION_MAX_CHANNELS);
     snapshot->master_volume = session->master_volume;
     snapshot->mute = session->mute;
     for (i = 0; i < REACTOS_AUDIO_SESSION_MAX_CHANNELS; ++i)
@@ -420,6 +436,7 @@ static void copy_record_snapshot(const struct shared_audio_session *session,
     {
         LONG bits = InterlockedCompareExchange((volatile LONG *)&session->peak_bits, 0, 0);
         memcpy(&snapshot->peak, &bits, sizeof(float));
+        snapshot->peak = checked_level(snapshot->peak, 0.0f);
     }
 }
 
@@ -468,6 +485,7 @@ HRESULT reactos_audio_session_read_peak(
         return AUDCLNT_E_DEVICE_INVALIDATED;
     bits = InterlockedCompareExchange((volatile LONG *)&session->peak_bits, 0, 0);
     memcpy(peak, &bits, sizeof(float));
+    *peak = checked_level(*peak, 0.0f);
     if (tick)
         *tick = (DWORD)InterlockedCompareExchange((volatile LONG *)&session->peak_tick, 0, 0);
     return S_OK;
@@ -496,13 +514,14 @@ HRESULT reactos_audio_session_max_peak(IMMDevice *device, float *peak)
         float value;
         if (!InterlockedCompareExchange(&session->occupied, TRUE, TRUE))
             continue;
-        if (lstrcmpW(session->endpoint_id, endpoint_id))
+        if (!record_has_endpoint(session, endpoint_id))
             continue;
         tick = (DWORD)InterlockedCompareExchange((volatile LONG *)&session->peak_tick, 0, 0);
         if (now - tick > 400)
             continue;
         bits = InterlockedCompareExchange((volatile LONG *)&session->peak_bits, 0, 0);
         memcpy(&value, &bits, sizeof(float));
+        value = checked_level(value, 0.0f);
         if (value > best)
             best = value;
     }
@@ -550,7 +569,7 @@ HRESULT reactos_audio_session_register(
             file_times_equal(&candidate->process_start_time,
                              &current_process_start_time) &&
             IsEqualGUID(&candidate->session_guid, &effective_guid) &&
-            !lstrcmpW(candidate->endpoint_id, endpoint_id))
+            record_has_endpoint(candidate, endpoint_id))
         {
             session = candidate;
             break;
@@ -617,7 +636,7 @@ HRESULT reactos_audio_session_enumerate(IMMDevice *device,
     WCHAR endpoint_id[MAX_PATH];
     struct reactos_audio_session_id *result = NULL;
     UINT32 i;
-    int found = 0;
+    int found = 0, counted;
     HRESULT hr;
 
     if (!device || !ids || !count)
@@ -637,7 +656,7 @@ HRESULT reactos_audio_session_enumerate(IMMDevice *device,
     {
         const struct shared_audio_session *session = &registry->sessions[i];
 
-        if (session->occupied && !lstrcmpW(session->endpoint_id, endpoint_id))
+        if (session->occupied && record_has_endpoint(session, endpoint_id))
             ++found;
     }
 
@@ -647,12 +666,13 @@ HRESULT reactos_audio_session_enumerate(IMMDevice *device,
         return E_OUTOFMEMORY;
     }
 
+    counted = found;
     found = 0;
     for (i = 0; i < SESSION_REGISTRY_CAPACITY; ++i)
     {
         const struct shared_audio_session *session = &registry->sessions[i];
 
-        if (!session->occupied || lstrcmpW(session->endpoint_id, endpoint_id))
+        if (found == counted || !session->occupied || !record_has_endpoint(session, endpoint_id))
             continue;
         result[found].slot = i;
         result[found].instance_guid = session->instance_guid;

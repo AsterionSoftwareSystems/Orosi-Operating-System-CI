@@ -75,6 +75,8 @@ struct reactos_shared_capture_sink
     void *transport;
     ULONGLONG next_owner_attempt;
     BOOL write_dropped;
+    UINT32 frame_size;
+    WAVEFORMATEXTENSIBLE format;
 };
 
 struct reactos_shared_capture_client
@@ -151,12 +153,12 @@ slot_is_current_process(const struct reactos_shared_capture_sink *endpoint, cons
 }
 
 static BOOL
-region_format_matches(const struct shared_capture_region *region, const WAVEFORMATEXTENSIBLE *format)
+capture_format_matches(const WAVEFORMATEXTENSIBLE *current, const WAVEFORMATEXTENSIBLE *format)
 {
-    return region->format.Format.nSamplesPerSec == format->Format.nSamplesPerSec &&
-           region->format.Format.nChannels == format->Format.nChannels &&
-           region->format.Format.wBitsPerSample == format->Format.wBitsPerSample &&
-           region->format.Format.nBlockAlign == format->Format.nBlockAlign;
+    return current->Format.nSamplesPerSec == format->Format.nSamplesPerSec &&
+           current->Format.nChannels == format->Format.nChannels &&
+           current->Format.wBitsPerSample == format->Format.wBitsPerSample &&
+           current->Format.nBlockAlign == format->Format.nBlockAlign;
 }
 
 static BOOL
@@ -189,7 +191,7 @@ open_transport(struct reactos_shared_capture_sink *endpoint)
 {
     HRESULT hr;
 
-    hr = endpoint->transport_ops.create(endpoint->endpoint_index, &endpoint->region->format, endpoint, &endpoint->transport);
+    hr = endpoint->transport_ops.create(endpoint->endpoint_index, &endpoint->format, endpoint, &endpoint->transport);
     if (FAILED(hr))
     {
         endpoint->transport = NULL;
@@ -249,6 +251,8 @@ create_endpoint(
     InitializeCriticalSection(&endpoint->transport_lock);
     endpoint->endpoint_index = endpoint_index;
     endpoint->loopback = loopback;
+    endpoint->frame_size = format->Format.nBlockAlign;
+    endpoint->format = *format;
     if (transport_ops)
         endpoint->transport_ops = *transport_ops;
     GetProcessTimes(GetCurrentProcess(), &endpoint->process_start_time, &exit_time, &kernel_time, &user_time);
@@ -280,7 +284,7 @@ create_endpoint(
     }
     else if (region->magic != CAPTURE_REGION_MAGIC || region->version != CAPTURE_REGION_VERSION ||
              region->size != sizeof(*region) || region->endpoint_index != endpoint_index ||
-             !region_format_matches(region, format))
+             !capture_format_matches(&region->format, format))
     {
         hr = AUDCLNT_E_ENDPOINT_CREATE_FAILED;
     }
@@ -328,7 +332,7 @@ acquire_endpoint(
         endpoint->next = endpoint_list;
         endpoint_list = endpoint;
     }
-    else if (!region_format_matches(endpoint->region, format))
+    else if (!capture_format_matches(&endpoint->format, format))
     {
         LeaveCriticalSection(&endpoint_list_lock);
         return AUDCLNT_E_ENDPOINT_CREATE_FAILED;
@@ -660,14 +664,15 @@ reactos_shared_capture_read(
 {
     struct reactos_shared_capture_sink *endpoint = client->endpoint;
     struct shared_capture_region *region = endpoint->region;
-    UINT32 frame_size = region->format.Format.nBlockAlign;
+    UINT32 frame_size = endpoint->frame_size;
     UINT32 offset, first;
-    UINT64 available;
+    UINT64 available, write_position;
 
     ZeroMemory(result, sizeof(*result));
     if (!lock_region(endpoint))
         return 0;
-    if (region->exclusive_generation != client->exclusive_generation)
+    if (region->exclusive_generation != client->exclusive_generation ||
+        *(const volatile WORD *)&region->format.Format.nBlockAlign != frame_size)
     {
         unlock_region(endpoint);
         result->invalidated = TRUE;
@@ -678,11 +683,12 @@ reactos_shared_capture_read(
         client->owner_epoch = region->owner_epoch;
         result->discontinuity = TRUE;
     }
-    available = region->write_position - client->read_position;
+    write_position = *(const volatile UINT64 *)&region->write_position;
+    available = write_position - client->read_position;
     if (available > CAPTURE_RING_FRAMES)
     {
         result->lost_frames = available - CAPTURE_RING_FRAMES;
-        client->read_position = region->write_position - CAPTURE_RING_FRAMES;
+        client->read_position = write_position - CAPTURE_RING_FRAMES;
         available = CAPTURE_RING_FRAMES;
     }
     frames = (UINT32)min(available, (UINT64)frames);
@@ -701,7 +707,8 @@ void
 reactos_shared_capture_write(struct reactos_shared_capture_sink *endpoint, const BYTE *data, UINT32 frames)
 {
     struct shared_capture_region *region = endpoint->region;
-    UINT32 frame_size = region->format.Format.nBlockAlign;
+    UINT32 frame_size = endpoint->frame_size;
+    UINT64 write_position;
     UINT32 offset, first;
     DWORD wait;
 
@@ -716,13 +723,19 @@ reactos_shared_capture_write(struct reactos_shared_capture_sink *endpoint, const
         endpoint->write_dropped = FALSE;
         ++region->owner_epoch;
     }
+    if (*(const volatile WORD *)&region->format.Format.nBlockAlign != frame_size)
+    {
+        unlock_region(endpoint);
+        return;
+    }
     if (frames > CAPTURE_RING_FRAMES)
     {
         data += (SIZE_T)(frames - CAPTURE_RING_FRAMES) * frame_size;
         region->write_position += frames - CAPTURE_RING_FRAMES;
         frames = CAPTURE_RING_FRAMES;
     }
-    offset = (UINT32)(region->write_position % CAPTURE_RING_FRAMES);
+    write_position = *(const volatile UINT64 *)&region->write_position;
+    offset = (UINT32)(write_position % CAPTURE_RING_FRAMES);
     first = min(frames, (UINT32)CAPTURE_RING_FRAMES - offset);
     memcpy(region->data + (SIZE_T)offset * frame_size, data, (SIZE_T)first * frame_size);
     memcpy(region->data, data + (SIZE_T)first * frame_size, (SIZE_T)(frames - first) * frame_size);

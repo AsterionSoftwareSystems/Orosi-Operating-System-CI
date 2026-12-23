@@ -24,8 +24,11 @@ IntCompositionCaptionCache(DWM_CAPTION_CACHE *Cache, BOOL Held, ULONG Generation
         ULONG InteractionMask = (1u << (DWM_CAPTION_BUTTONS * 3)) - 1;
 
         RtlCopyMemory(Window->CaptionButtons, Cache->Buttons, sizeof(Cache->Buttons));
-        Window->FrameInsets = Cache->FrameInsets;
-        Window->CornerRadius = Cache->CornerRadius;
+        /* A maximized front has neither; its hidden border is cropped with the live values. */
+        if (Cache->FrameInsets.left | Cache->FrameInsets.top | Cache->FrameInsets.right | Cache->FrameInsets.bottom)
+            Window->FrameInsets = Cache->FrameInsets;
+        if (Cache->CornerRadius != 0)
+            Window->CornerRadius = Cache->CornerRadius;
         Window->CaptionState = Cache->State;
         if ((State & DWM_CAPTION_STATE_VALID) && (Cache->State & DWM_CAPTION_STATE_VALID))
             Window->CaptionState = (Cache->State & ~InteractionMask) | (State & InteractionMask);

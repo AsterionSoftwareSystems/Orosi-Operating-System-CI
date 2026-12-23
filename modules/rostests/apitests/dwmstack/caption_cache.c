@@ -63,6 +63,10 @@ START_TEST(caption_cache)
     Window.CornerRadius = 0;
     IntCompositionCaptionCache(&Cache, FALSE, 4, &Window);
     ok(Window.FrameInsets.left == 0 && Window.CornerRadius == 0, "Published front kept old frame insets\n");
+    Window.FrameInsets.left = 7;
+    Window.CornerRadius = 8;
+    IntCompositionCaptionCache(&Cache, TRUE, 4, &Window);
+    ok(Window.FrameInsets.left == 7 && Window.CornerRadius == 8, "Held maximized front lost the live insets\n");
     ZeroMemory(&Cache, sizeof(Cache));
     Window.CaptionButtons[0].top = 4;
     Window.CaptionState = Restored;

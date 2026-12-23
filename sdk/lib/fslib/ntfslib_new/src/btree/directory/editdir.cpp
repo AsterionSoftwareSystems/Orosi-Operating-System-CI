@@ -1259,8 +1259,16 @@ WriteDeferredLeftNodes(
                 RecordSize,
                 TopParentRecord);
         }
+        /*
+         * The parent links the right half already, so the left half has to
+         * lose the moved entries in any case; without the order only a power
+         * loss right now can still cost them.
+         */
         if (!NT_SUCCESS(Status))
-            break;
+        {
+            NoteIndexDamage(DiskVolume, "split ordering",
+                            Deferred[Index].LeftVcn, Status);
+        }
         Status = WriteIndexNode(
             DiskVolume,
             DirectoryFile,
@@ -1270,9 +1278,13 @@ WriteDeferredLeftNodes(
             RecordSize,
             Deferred[Index].Image);
         if (!NT_SUCCESS(Status))
-            break;
+        {
+            NoteIndexDamage(DiskVolume, "split left node",
+                            Deferred[Index].LeftVcn, Status);
+        }
     }
-    return Status;
+    /* The insertion happened with the parent write. */
+    return STATUS_SUCCESS;
 }
 
 static NTSTATUS

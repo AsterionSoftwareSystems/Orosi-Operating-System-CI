@@ -119,7 +119,7 @@ RtlGetSystemTimePrecise(VOID)
         MemoryBarrier();
         if (Sequence == ReadULongAcquire((volatile ULONG *)&SharedUserData->TimeUpdateLock)) break;
     }
-    return Time + RtlpScaleTimeDelta(Counter.QuadPart - Baseline, Increment, Shift, NULL);
+    return Time + RtlpScaleTimeDelta(RtlpCounterSince(Counter.QuadPart, Baseline), Increment, Shift, NULL);
 }
 
 VOID

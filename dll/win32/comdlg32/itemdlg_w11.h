@@ -247,6 +247,12 @@ static HWND w11_toolbar(FileDialogImpl *This, HWND parent, UINT id, DWORD extra)
     return tb;
 }
 
+static void w11_load(UINT id, WCHAR *text, int count)
+{
+    if (!LoadStringW(COMDLG32_hInstance, id, text, count))
+        text[0] = 0;
+}
+
 static void w11_text_button(HWND tb, int id, const WCHAR *text, BYTE style)
 {
     TBBUTTON b;
@@ -317,6 +323,7 @@ static void w11_set_fonts(FileDialogImpl *This)
 
 static void w11_create(FileDialogImpl *This, HWND hwnd)
 {
+    WCHAR text[64];
     static const KNOWNFOLDERID *const roots[] =
     {
         &FOLDERID_Desktop, &FOLDERID_Downloads, &FOLDERID_Documents, &FOLDERID_Pictures, &FOLDERID_Music,
@@ -365,12 +372,14 @@ static void w11_create(FileDialogImpl *This, HWND hwnd)
                                        0, 0, 0, 0, hwnd, (HMENU)W11_SEARCH, COMDLG32_hInstance, NULL);
     SetWindowSubclass(This->w11_search, w11_search_proc, 1, (DWORD_PTR)This);
     ShowWindow(This->w11_search, SW_HIDE);
-    lstrcpyW(This->w11_cue, L"Search");
+    w11_load(IDS_SEARCH, This->w11_cue, ARRAY_SIZE(This->w11_cue));
 
     /* The command row: Organize, New folder; the view and help buttons at the right */
     This->w11_commands = w11_toolbar(This, hwnd, W11_COMMANDS, TBSTYLE_LIST);
-    w11_text_button(This->w11_commands, W11_ORGANIZE, L"Organize", BTNS_WHOLEDROPDOWN);
-    w11_text_button(This->w11_commands, W11_NEWFOLDER, L"New folder", BTNS_BUTTON);
+    w11_load(IDS_ORGANIZE, text, ARRAY_SIZE(text));
+    w11_text_button(This->w11_commands, W11_ORGANIZE, text, BTNS_WHOLEDROPDOWN);
+    w11_load(IDS_NEW_FOLDER, text, ARRAY_SIZE(text));
+    w11_text_button(This->w11_commands, W11_NEWFOLDER, text, BTNS_BUTTON);
     SendMessageW(This->w11_commands, TB_AUTOSIZE, 0, 0);
     This->w11_viewbar = w11_toolbar(This, hwnd, W11_VIEWBAR, 0);
     tbab.nID = IDB_VIEW_SMALL_COLOR;
@@ -419,8 +428,9 @@ static void w11_create(FileDialogImpl *This, HWND hwnd)
     This->w11_folders_hidden = FALSE;
     This->w11_savedh = 0;
     This->w11_hidefolders = NULL;
+    w11_load(IDS_HIDE_FOLDERS, text, ARRAY_SIZE(text));
     if (This->dlg_type == ITEMDLG_TYPE_SAVE) /* the Win11 Open dialog has no such button */
-        This->w11_hidefolders = CreateWindowExW(0, WC_BUTTONW, L"Hide Folders",
+        This->w11_hidefolders = CreateWindowExW(0, WC_BUTTONW, text,
                                                 WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON,
                                                 0, 0, 0, 0, hwnd, (HMENU)W11_HIDEFOLDERS, COMDLG32_hInstance, NULL);
     if (This->w11_hidefolders)
@@ -456,6 +466,7 @@ static void w11_destroy(FileDialogImpl *This)
 /* The crumbs: the last three levels of the current folder, « for the rest; the search box names the folder */
 static void w11_update_address(FileDialogImpl *This)
 {
+    WCHAR text[64];
     IShellItem *chain[W11_CRUMB_MAX], *cur;
     UINT n = 0, i, shown;
     LPWSTR name;
@@ -513,8 +524,9 @@ static void w11_update_address(FileDialogImpl *This)
             This->w11_crumb_count++;
             if (i == 1)
             {
-                lstrcpyW(This->w11_cue, L"Search ");
-                lstrcpynW(This->w11_cue + 7, name, ARRAY_SIZE(This->w11_cue) - 7);
+                w11_load(IDS_SEARCH_IN, text, ARRAY_SIZE(text));
+                _snwprintf(This->w11_cue, ARRAY_SIZE(This->w11_cue) - 1, text, name);
+                This->w11_cue[ARRAY_SIZE(This->w11_cue) - 1] = 0;
                 InvalidateRect(This->dlg_hwnd, &This->w11_search_rc, TRUE);
             }
             CoTaskMemFree(name);
@@ -778,6 +790,7 @@ static void w11_folder_properties(FileDialogImpl *This)
 
 static void w11_dropdown(FileDialogImpl *This, NMTOOLBARW *nm)
 {
+    WCHAR text[64];
     HMENU menu = CreatePopupMenu();
     RECT rc;
     POINT pt;
@@ -791,21 +804,26 @@ static void w11_dropdown(FileDialogImpl *This, NMTOOLBARW *nm)
     ClientToScreen(nm->hdr.hwndFrom, &pt);
     if (nm->iItem == W11_ORGANIZE)
     {
-        AppendMenuW(menu, MF_STRING, W11_NEWFOLDER, L"&New folder");
+        w11_load(IDS_MENU_NEW_FOLDER, text, ARRAY_SIZE(text));
+        AppendMenuW(menu, MF_STRING, W11_NEWFOLDER, text);
         AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
-        AppendMenuW(menu, MF_STRING, W11_PROPERTIES, L"P&roperties");
+        w11_load(IDS_PROPERTIES, text, ARRAY_SIZE(text));
+        AppendMenuW(menu, MF_STRING, W11_PROPERTIES, text);
     }
     else
     {
-        static const struct { FOLDERVIEWMODE mode; const WCHAR *text; } modes[] =
+        static const struct { FOLDERVIEWMODE mode; UINT text; } modes[] =
         {
-            { FVM_ICON, L"Large icons" }, { FVM_SMALLICON, L"Small icons" }, { FVM_LIST, L"List" },
-            { FVM_DETAILS, L"Details" }, { FVM_TILE, L"Tiles" }
+            { FVM_ICON, IDS_LARGE_ICONS }, { FVM_SMALLICON, IDS_SMALL_ICONS }, { FVM_LIST, IDS_LIST },
+            { FVM_DETAILS, IDS_DETAILS }, { FVM_TILE, IDS_TILES }
         };
         UINT i;
         for (i = 0; i < ARRAY_SIZE(modes); i++)
+        {
+            w11_load(modes[i].text, text, ARRAY_SIZE(text));
             AppendMenuW(menu, MF_STRING | (This->w11_viewmode == (UINT)modes[i].mode ? MF_CHECKED : 0),
-                        W11_VIEW_FIRST + modes[i].mode, modes[i].text);
+                        W11_VIEW_FIRST + modes[i].mode, text);
+        }
     }
     id = TrackPopupMenu(menu, TPM_LEFTALIGN | TPM_TOPALIGN | TPM_RETURNCMD, pt.x, pt.y, 0, This->dlg_hwnd, NULL);
     DestroyMenu(menu);
@@ -816,6 +834,7 @@ static void w11_dropdown(FileDialogImpl *This, NMTOOLBARW *nm)
 /* WM_COMMAND of the frame: TRUE when handled */
 static BOOL w11_on_command(FileDialogImpl *This, UINT id)
 {
+    WCHAR text[64];
     if (id >= W11_VIEW_FIRST && id < W11_VIEW_FIRST + 16)
     {
         IFolderView *fv = w11_folder_view(This);
@@ -842,7 +861,8 @@ static BOOL w11_on_command(FileDialogImpl *This, UINT id)
         for (i = 0; i < 6; i++)
             if (tops[i])
                 ShowWindow(tops[i], This->w11_folders_hidden ? SW_HIDE : SW_SHOW);
-        SetWindowTextW(This->w11_hidefolders, This->w11_folders_hidden ? L"Browse Folders" : L"Hide Folders");
+        w11_load(This->w11_folders_hidden ? IDS_BROWSE_FOLDERS : IDS_HIDE_FOLDERS, text, ARRAY_SIZE(text));
+        SetWindowTextW(This->w11_hidefolders, text);
         /* Windows collapses the dialog to the bottom panel (143 px client) and restores the height on Browse Folders */
         GetWindowRect(This->dlg_hwnd, &wr);
         GetClientRect(This->dlg_hwnd, &cr);

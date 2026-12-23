@@ -4388,9 +4388,10 @@ Directory::FoldKeylessIndexNode(
                 ULONG FirstLength = FirstIndexEntry(SideHeader)->EntryLength;
                 ULONG Count;
 
+                /* The delete itself is done: what cannot be folded is left for the check. */
                 if (NeighbourSplit)
                 {
-                    Status = STATUS_FILE_CORRUPT_ERROR;
+                    NoteIndexDamage(DiskVolume, "keyless node", Keyless, STATUS_SUCCESS);
                     break;
                 }
                 /* Split the full neighbour as an insert does; the near half then has room for Key. */
@@ -4401,7 +4402,7 @@ Directory::FoldKeylessIndexNode(
                                          reinterpret_cast<PIndexEntry>(SideList.Bytes), FirstLength, TRUE);
                 if (Status == STATUS_DISK_FULL)
                 {
-                    /* The delete itself is done; the check folds this node once there is room. */
+                    NoteIndexDamage(DiskVolume, "keyless node", Keyless, Status);
                     Status = STATUS_SUCCESS;
                     break;
                 }

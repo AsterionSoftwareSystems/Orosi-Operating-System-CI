@@ -253,6 +253,29 @@ static void w11_load(UINT id, WCHAR *text, int count)
         text[0] = 0;
 }
 
+/* wide enough for either text of the folders toggle, so it keeps its size when clicked */
+static int w11_hidefolders_width(FileDialogImpl *This)
+{
+    static const UINT ids[] = { IDS_HIDE_FOLDERS, IDS_BROWSE_FOLDERS };
+    int width = w11_px(This, 100);
+    HFONT font = (HFONT)SendMessageW(This->w11_hidefolders, WM_GETFONT, 0, 0);
+    HDC dc = GetDC(This->w11_hidefolders);
+    HGDIOBJ old = SelectObject(dc, font ? font : GetStockObject(DEFAULT_GUI_FONT));
+    WCHAR text[64];
+    SIZE size;
+    UINT i;
+
+    for (i = 0; i < ARRAY_SIZE(ids); i++)
+    {
+        w11_load(ids[i], text, ARRAY_SIZE(text));
+        if (GetTextExtentPoint32W(dc, text, lstrlenW(text), &size))
+            width = max(width, size.cx + w11_px(This, 24));
+    }
+    SelectObject(dc, old);
+    ReleaseDC(This->w11_hidefolders, dc);
+    return width;
+}
+
 static void w11_text_button(HWND tb, int id, const WCHAR *text, BYTE style)
 {
     TBBUTTON b;
@@ -746,18 +769,20 @@ static void w11_refresh_view(FileDialogImpl *This)
 static void w11_new_folder(FileDialogImpl *This)
 {
     LPWSTR path, dir;
+    WCHAR name[64];
     size_t cch;
     UINT i;
 
     if (!This->psi_folder || FAILED(IShellItem_GetDisplayName(This->psi_folder, SIGDN_FILESYSPATH, &path)))
         return;
     /* the folder path comes from the shell (deep paths, shares, \\?\ paths): the buffer follows its length */
-    cch = lstrlenW(path) + 32;
+    w11_load(IDS_NEW_FOLDER, name, ARRAY_SIZE(name));
+    cch = lstrlenW(path) + lstrlenW(name) + 16;
     dir = malloc(cch * sizeof(WCHAR));
     for (i = 1; dir && i < 100; i++)
     {
-        HRESULT hr = i == 1 ? StringCchPrintfW(dir, cch, L"%s\\New folder", path)
-                            : StringCchPrintfW(dir, cch, L"%s\\New folder (%u)", path, i);
+        HRESULT hr = i == 1 ? StringCchPrintfW(dir, cch, L"%s\\%s", path, name)
+                            : StringCchPrintfW(dir, cch, L"%s\\%s (%u)", path, name, i);
         if (FAILED(hr))
             break;
         if (CreateDirectoryW(dir, NULL))

@@ -87,7 +87,7 @@ Url = "https://github.com/LiberNT/LiberNT/releases/download/icu-72.1-1/libernt-i
 File = "libernt-icu-72.1-1-i386.msi"
 Type = "msi"
 Space = 36
-Sha256 = "2f82a946f0d3c7a9650334202be9469eb8d66b13c08e5242a39af7858af6a31a"
+Sha256 = "010a3c237824be1126b35a8ddf4b3021352368bda32366ebc907ce24df915514"
 Detect = "%10%\3rdParty\ICU-LICENSE"
 
 [LLVMpipe.amd64]

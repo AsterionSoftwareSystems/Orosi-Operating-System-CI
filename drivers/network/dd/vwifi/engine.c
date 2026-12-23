@@ -138,6 +138,23 @@ VWifiInitFakeBssList(
     Bss->CapabilityInformation = VWIFI_CAP_ESS | VWIFI_CAP_SHORT_PREAMBLE;
     Bss->AuthAlgorithm = DOT11_AUTH_ALGO_80211_OPEN;
     Bss->AssocDelayMs = 8000;
+
+    /* "ReactOS-Hung": open; the first association answers 60 s late with a refusal. */
+    Bss = &Adapter->Bss[Adapter->BssCount++];
+    RtlZeroMemory(Bss, sizeof(*Bss));
+    Bss->Bssid[0] = 0x02; Bss->Bssid[1] = 0x11; Bss->Bssid[2] = 0x22;
+    Bss->Bssid[3] = 0x33; Bss->Bssid[4] = 0x44; Bss->Bssid[5] = 0xBB;
+    Bss->BssType = dot11_BSS_type_infrastructure;
+    RtlCopyMemory(Bss->Ssid, "ReactOS-Hung", sizeof("ReactOS-Hung") - 1);
+    Bss->SsidLength = sizeof("ReactOS-Hung") - 1;
+    Bss->ChannelNumber = 8;
+    Bss->ChCenterFrequency = VWifiChannelToFrequency(8);
+    Bss->Rssi = -47;
+    Bss->LinkQuality = 83;
+    Bss->CapabilityInformation = VWIFI_CAP_ESS | VWIFI_CAP_SHORT_PREAMBLE;
+    Bss->AuthAlgorithm = DOT11_AUTH_ALGO_80211_OPEN;
+    Bss->FailAssociations = 1;
+    Bss->FirstAssocDelayMs = 60000;
 }
 
 static
@@ -221,7 +238,7 @@ VWifiBuildBssList(
     {
         if (!VWifiBssVisible(Adapter, &Adapter->Bss[i]))
         {
-            IeLengths[i] = 0;
+            IeLengths[i] = MAXULONG;
             continue;
         }
         IeLengths[i] = VWifiBuildBeaconIes(&Adapter->Bss[i], IeScratch,
@@ -253,7 +270,7 @@ VWifiBuildBssList(
         PDOT11_BSS_ENTRY Entry = (PDOT11_BSS_ENTRY)Cursor;
         ULONG IeLen = IeLengths[i];
 
-        if (!VWifiBssVisible(Adapter, Src))
+        if (IeLen == MAXULONG)
             continue;
 
         RtlZeroMemory(Entry, FIELD_OFFSET(DOT11_BSS_ENTRY, ucBuffer));
@@ -713,11 +730,13 @@ VWifiEngineWorker(
                 NdisReleaseSpinLock(&Adapter->Lock);
                 VWifiIndicateAssocStart(Adapter, Bss);
 
-                if (Bss->AssocDelayMs != 0)
+                if (Bss->FirstAssocDelayMs != 0 || Bss->AssocDelayMs != 0)
                 {
                     LARGE_INTEGER Delay;
+                    ULONG DelayMs = Bss->FirstAssocDelayMs != 0 ? Bss->FirstAssocDelayMs : Bss->AssocDelayMs;
 
-                    Delay.QuadPart = Int32x32To64((LONG)Bss->AssocDelayMs, -10000);
+                    Bss->FirstAssocDelayMs = 0;
+                    Delay.QuadPart = Int32x32To64((LONG)DelayMs, -10000);
                     KeDelayExecutionThread(KernelMode, FALSE, &Delay);
                 }
                 if (Bss->FailAssociations != 0)

@@ -162,7 +162,7 @@ AddPackageAces(
 {
     static SID_IDENTIFIER_AUTHORITY PackageAuthority = {SECURITY_APP_PACKAGE_AUTHORITY};
     static const DWORD Packages[] = {SECURITY_BUILTIN_PACKAGE_ANY_PACKAGE, SECURITY_BUILTIN_PACKAGE_ANY_RESTRICTED_PACKAGE};
-    ULONG Sid[FIELD_OFFSET(SID, SubAuthority[2]) / sizeof(ULONG)];
+    ULONG Sid[(sizeof(SID) + sizeof(ULONG)) / sizeof(ULONG)];
     ULONG i;
 
     for (i = 0; i < _countof(Packages); i++)

@@ -4500,11 +4500,16 @@ HandleTrayContextMenu:
 
     LRESULT OnShowNetworkFlyout(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled)
     {
-        RECT rcAnchor;
+        RECT rcAnchor, rcButton;
+        HWND hwndButton;
         if (!m_TrayNotify)
             return FALSE;
         ::GetWindowRect(m_TrayNotify, &rcAnchor);
-        TrayQuickSettings_Toggle(m_hWnd, &rcAnchor);
+        hwndButton = FindWindowExW(m_TrayNotify, NULL, L"TrayQuickSettingsButton", NULL);
+        if (hwndButton && ::GetWindowRect(hwndButton, &rcButton))
+            TrayQuickSettings_Toggle(hwndButton, &rcButton);
+        else
+            TrayQuickSettings_Toggle(m_hWnd, &rcAnchor);
         return TRUE;
     }
 

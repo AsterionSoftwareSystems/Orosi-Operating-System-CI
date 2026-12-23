@@ -1,0 +1,13 @@
+[package]
+name = "orosi-audio-proto"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+description = "Layouts, requests and checks shared by the Orosi audio service, engine and client"
+publish = false
+
+[lib]
+name = "orosi_audio_proto"
+
+[dependencies]
+orosi-audio-dsp = { path = "../orosi-audio-dsp" }

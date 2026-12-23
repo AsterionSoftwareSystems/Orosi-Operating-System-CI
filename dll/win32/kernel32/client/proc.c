@@ -2707,25 +2707,35 @@ BasepCreateLowBoxToken(
     return Status;
 }
 
-/*
- * @implemented
- */
+/* CreateAppContainerToken of kernelbase: Windows does not export that name from kernel32 */
 BOOL
 WINAPI
-CreateAppContainerToken(
+BasepCreateAppContainerToken(
     _In_opt_ HANDLE TokenHandle,
     _In_ PSECURITY_CAPABILITIES SecurityCapabilities,
     _Out_ PHANDLE OutToken)
 {
-    HANDLE LowBoxToken;
+    OBJECT_ATTRIBUTES ObjectAttributes;
+    ULONG SidType;
+    HANDLE LowBoxToken, PrimaryToken = NULL;
     NTSTATUS Status;
 
-    if (!SecurityCapabilities || !OutToken || !RtlValidSid(SecurityCapabilities->AppContainerSid))
+    if (!SecurityCapabilities || !OutToken || !RtlValidSid(SecurityCapabilities->AppContainerSid) ||
+        (SecurityCapabilities->CapabilityCount && !SecurityCapabilities->Capabilities))
     {
         SetLastError(ERROR_INVALID_PARAMETER);
         return FALSE;
     }
-    Status = BasepCreateLowBoxToken(TokenHandle, SecurityCapabilities, &LowBoxToken);
+    Status = RtlGetAppContainerSidType(SecurityCapabilities->AppContainerSid, &SidType);
+    if (NT_SUCCESS(Status) && TokenHandle)
+    {
+        /* The result is a primary token, also for an impersonation token */
+        InitializeObjectAttributes(&ObjectAttributes, NULL, 0, NULL, NULL);
+        Status = NtDuplicateToken(TokenHandle, TOKEN_DUPLICATE | TOKEN_QUERY, &ObjectAttributes, FALSE, TokenPrimary, &PrimaryToken);
+    }
+    if (NT_SUCCESS(Status))
+        Status = BasepCreateLowBoxToken(PrimaryToken, SecurityCapabilities, &LowBoxToken);
+    if (PrimaryToken) NtClose(PrimaryToken);
     if (!NT_SUCCESS(Status))
     {
         BaseSetLastNTError(Status);

@@ -539,7 +539,7 @@ TestCreateAppContainerToken(void)
     UCHAR Buffer[sizeof(TOKEN_APPCONTAINER_INFORMATION) + SECURITY_MAX_SID_SIZE];
     SECURITY_CAPABILITIES Capabilities = { 0 };
     SID_AND_ATTRIBUTES Capability = { NULL, SE_GROUP_ENABLED };
-    HANDLE Base, Restricted = NULL, Token = NULL, Directory = NULL;
+    HANDLE Base, Restricted = NULL, Impersonation, Token = NULL, Directory = NULL;
     STARTUPINFOW Startup = { 0 };
     PROCESS_INFORMATION Info;
     WCHAR Application[MAX_PATH];
@@ -598,11 +598,26 @@ TestCreateAppContainerToken(void)
         ok(0, "no AppContainer token from a restricted token: %lu\n", GetLastError());
     if (Restricted) CloseHandle(Restricted);
 
-    /* Not a package SID */
-    Capabilities.AppContainerSid = Capability.Sid;
+    /* An impersonation token gives a primary one */
     Token = NULL;
-    ok(!pCreate(NULL, &Capabilities, &Token) && !Token, "a capability SID was accepted as package\n");
-    if (Token) CloseHandle(Token);
+    if (DuplicateTokenEx(Base, TOKEN_ALL_ACCESS, NULL, SecurityImpersonation, TokenImpersonation, &Impersonation))
+    {
+        ok(pCreate(Impersonation, &Capabilities, &Token) && Token, "impersonation token refused %lu\n", GetLastError());
+        ok(GetTokenInformation(Token, TokenType, &Value, sizeof(Value), &Length) && Value == TokenPrimary, "token type %lu\n", Value);
+        if (Token) CloseHandle(Token);
+        CloseHandle(Impersonation);
+    }
+
+    /* A count without a list, then not a package SID */
+    Capabilities.Capabilities = NULL;
+    Token = NULL;
+    SetLastError(0xdeadbeef);
+    ok(!pCreate(NULL, &Capabilities, &Token) && !Token && GetLastError() == ERROR_INVALID_PARAMETER, "count without a list: %lu\n", GetLastError());
+    Capabilities.Capabilities = &Capability;
+    Capabilities.AppContainerSid = Capability.Sid;
+    SetLastError(0xdeadbeef);
+    ok(!pCreate(NULL, &Capabilities, &Token) && !Token && GetLastError() == ERROR_NOT_APPCONTAINER, "a capability SID as package: %lu\n", GetLastError());
+    ok(!GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "CreateAppContainerToken"), "exported by kernel32\n");
 
 Cleanup:
     if (Base) CloseHandle(Base);

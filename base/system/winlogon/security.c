@@ -31,6 +31,10 @@
 
 #define WINSTA_ADMINS_LIMITED (WINSTA_READATTRIBUTES | WINSTA_ENUMERATE)
 
+#define WINSTA_PACKAGES (WINSTA_ENUMDESKTOPS | WINSTA_READATTRIBUTES | \
+    WINSTA_ACCESSCLIPBOARD | WINSTA_ACCESSGLOBALATOMS | \
+    WINSTA_ENUMERATE | WINSTA_READSCREEN | READ_CONTROL)
+
 #define GENERIC_ACCESS (GENERIC_READ | GENERIC_WRITE | \
     GENERIC_EXECUTE | GENERIC_ALL)
 
@@ -143,6 +147,33 @@ SetLowIntegrityLabel(
 Quit:
     FreeSid(LowLabelSid);
     return Success;
+}
+
+/* Room for one AddPackageAces call */
+#define PACKAGE_ACES_SIZE (2 * (FIELD_OFFSET(ACCESS_ALLOWED_ACE, SidStart) + FIELD_OFFSET(SID, SubAuthority[2])))
+
+/* All packages and all restricted packages: every AppContainer, the less privileged ones included */
+static
+BOOL
+AddPackageAces(
+    _Inout_ PACL Dacl,
+    _In_ DWORD AceFlags,
+    _In_ ACCESS_MASK Access)
+{
+    static SID_IDENTIFIER_AUTHORITY PackageAuthority = {SECURITY_APP_PACKAGE_AUTHORITY};
+    static const DWORD Packages[] = {SECURITY_BUILTIN_PACKAGE_ANY_PACKAGE, SECURITY_BUILTIN_PACKAGE_ANY_RESTRICTED_PACKAGE};
+    ULONG Sid[FIELD_OFFSET(SID, SubAuthority[2]) / sizeof(ULONG)];
+    ULONG i;
+
+    for (i = 0; i < _countof(Packages); i++)
+    {
+        InitializeSid((PSID)Sid, &PackageAuthority, 2);
+        *GetSidSubAuthority((PSID)Sid, 0) = SECURITY_APP_PACKAGE_BASE_RID;
+        *GetSidSubAuthority((PSID)Sid, 1) = Packages[i];
+        if (!AddAccessAllowedAceEx(Dacl, ACL_REVISION, AceFlags, Access, (PSID)Sid))
+            return FALSE;
+    }
+    return TRUE;
 }
 
 /**
@@ -854,7 +885,8 @@ AllowWinstaAccessToUser(
                sizeof(ACCESS_ALLOWED_ACE) - sizeof(DWORD) + GetLengthSid(AdminsSid) +
                sizeof(ACCESS_ALLOWED_ACE) - sizeof(DWORD) + GetLengthSid(AdminsSid) +
                sizeof(ACCESS_ALLOWED_ACE) - sizeof(DWORD) + GetLengthSid(LogonSid) +
-               sizeof(ACCESS_ALLOWED_ACE) - sizeof(DWORD) + GetLengthSid(LogonSid);
+               sizeof(ACCESS_ALLOWED_ACE) - sizeof(DWORD) + GetLengthSid(LogonSid) +
+               2 * PACKAGE_ACES_SIZE;
 
     /* Allocate the DACL now */
     Dacl = RtlAllocateHeap(RtlGetProcessHeap(),
@@ -936,6 +968,14 @@ AllowWinstaAccessToUser(
                                LogonSid))
     {
         ERR("AllowWinstaAccessToUser(): Failed to set ACE for logon user SID (error code %lu)\n", GetLastError());
+        goto Quit;
+    }
+
+    /* Programs in an AppContainer, with the rights Windows 11 gives them */
+    if (!AddPackageAces(Dacl, NO_PROPAGATE_INHERIT_ACE, WINSTA_PACKAGES) ||
+        !AddPackageAces(Dacl, INHERIT_ONLY_ACE | OBJECT_INHERIT_ACE | CONTAINER_INHERIT_ACE, GENERIC_READ | GENERIC_EXECUTE))
+    {
+        ERR("AllowWinstaAccessToUser(): Failed to set ACEs for AppContainers (error code %lu)\n", GetLastError());
         goto Quit;
     }
 
@@ -1059,7 +1099,8 @@ AllowDesktopAccessToUser(
     DaclSize = sizeof(ACL) +
                sizeof(ACCESS_ALLOWED_ACE) - sizeof(DWORD) + GetLengthSid(WinlogonSid) +
                sizeof(ACCESS_ALLOWED_ACE) - sizeof(DWORD) + GetLengthSid(AdminsSid) +
-               sizeof(ACCESS_ALLOWED_ACE) - sizeof(DWORD) + GetLengthSid(LogonSid);
+               sizeof(ACCESS_ALLOWED_ACE) - sizeof(DWORD) + GetLengthSid(LogonSid) +
+               PACKAGE_ACES_SIZE;
 
     /* Allocate the DACL now */
     Dacl = RtlAllocateHeap(RtlGetProcessHeap(),
@@ -1108,6 +1149,13 @@ AllowDesktopAccessToUser(
                                LogonSid))
     {
         ERR("AllowDesktopAccessToUser(): Failed to set ACE for logon user SID (error code %lu)\n", GetLastError());
+        goto Quit;
+    }
+
+    /* Programs in an AppContainer, with the rights Windows 11 gives them */
+    if (!AddPackageAces(Dacl, 0, DESKTOP_ALL & ~DESKTOP_SWITCHDESKTOP))
+    {
+        ERR("AllowDesktopAccessToUser(): Failed to set ACEs for AppContainers (error code %lu)\n", GetLastError());
         goto Quit;
     }
 

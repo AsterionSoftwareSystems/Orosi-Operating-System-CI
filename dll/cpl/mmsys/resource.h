@@ -119,7 +119,7 @@
 #define IDS_CONTROLLER_UNKNOWN     6208
 #define IDS_JACK_UNKNOWN           6209
 #define IDS_USE_DEVICE             6210
-#define IDS_SOUND_TITLE            6211
+#define IDS_SOUND_TITLE            1004
 
 /* Strings */
 #define IDS_CPLNAME        1000

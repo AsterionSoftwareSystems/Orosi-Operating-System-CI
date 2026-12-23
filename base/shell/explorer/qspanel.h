@@ -179,6 +179,7 @@ private:
     VOID Layout();
     VOID LayoutMain();
     VOID LayoutAudio();
+    VOID LayoutAdd();
     VOID LayoutWifi();
     int SelectedNetwork() const;
     VOID LoadNetworks();

@@ -8438,6 +8438,18 @@ UINT MSI_InstallPackage( MSIPACKAGE *package, LPCWSTR szPackagePath,
     else free( productcode );
 
 #ifdef __REACTOS__
+    if ((reinstall = msi_dup_property( package->db, L"REMOVE" )))
+    {
+        BOOL all = !wcscmp( reinstall, L"ALL" );
+
+        free( reinstall );
+        reinstall = NULL;
+        if (all && MsiQueryProductStateW( package->ProductCode ) == INSTALLSTATE_UNKNOWN)
+        {
+            free( action );
+            return ERROR_UNKNOWN_PRODUCT;
+        }
+    }
     if ((reinstall = msi_dup_property( package->db, L"MSIPATCHREMOVE" )))
     {
         rc = msi_remove_patches( reinstall, package->ProductCode );

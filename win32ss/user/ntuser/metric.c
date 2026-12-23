@@ -55,18 +55,15 @@ IntInitMetricValues(_Out_writes_(SM_CMETRICS) INT *piSysMet, _In_ ULONG Width, _
     piSysMet[SM_CYVIRTUALSCREEN] = V(Height);
 
     /* NC area sizes */
-    /* Without the theme hooks, a stored 46x32 pair is the migrated design value,
-       not a size the user picked: classic rendering would draw caption buttons at
-       it, so fall back to the classic 19 px pair for that case only. The stored
-       values stay untouched. */
+    /* No theme hooks and the migrated design pair: classic buttons come from the classic 19 px pair, scaled. */
     piSysMet[SM_CYSMCAPTION] = V(gspv.ncm.iSmCaptionHeight) + 1;
     if (!(gpsi->dwSRVIFlags & SRVINFO_APIHOOK) &&
         gspv.ncm.iCaptionWidth == UserScaleForSystemDpi(46) &&
         gspv.ncm.iCaptionHeight == UserScaleForSystemDpi(32))
     {
-        piSysMet[SM_CYCAPTION] = V(19) + 1;
-        piSysMet[SM_CXSIZE] = max(V(19), 8);
-        piSysMet[SM_CYSIZE] = V(19);
+        piSysMet[SM_CYCAPTION] = D(19) + 1;
+        piSysMet[SM_CXSIZE] = max(D(19), 8);
+        piSysMet[SM_CYSIZE] = D(19);
     }
     else
     {

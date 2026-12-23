@@ -161,7 +161,6 @@ UserRegisterUserApiHook(
 
     /* Register the api hook */
     gpsi->dwSRVIFlags |= SRVINFO_APIHOOK;
-    SpiThemeCaptionMetricsChanged();
 
     strUahModule = *pstrDllName;
     strUahInitFunc = *pstrFuncName;
@@ -202,6 +201,10 @@ UserRegisterUserApiHook(
         ExFreePoolWithTag(List, USERTAG_WINDOWLIST);
     }
 
+    /* Only now that the hook state is fully published, refresh the metrics that
+       depend on SRVINFO_APIHOOK and let the windows recalculate their frames. */
+    SpiThemeCaptionMetricsChanged();
+
     return TRUE;
 }
 
@@ -229,13 +232,17 @@ UserUnregisterUserApiHook(VOID)
 
     /* Unregister the api hook */
     gpsi->dwSRVIFlags &= ~SRVINFO_APIHOOK;
-    SpiThemeCaptionMetricsChanged();
     ppiUahServer = NULL;
     ReleaseCapturedUnicodeString(&strUahModule, UserMode);
     ReleaseCapturedUnicodeString(&strUahInitFunc, UserMode);
 
     /* Notify all applications that the api hook module must be unloaded */
-    return IntHookModuleUnloaded(pti->rpdesk, WH_APIHOOK, 0);
+    BOOL result = IntHookModuleUnloaded(pti->rpdesk, WH_APIHOOK, 0);
+
+    /* Refresh the metrics that depend on SRVINFO_APIHOOK last, when the state is consistent. */
+    SpiThemeCaptionMetricsChanged();
+
+    return result;
 }
 
 static

@@ -126,6 +126,7 @@ jobs:
           . "$HOME/.local/opt/rosbe/rosbe-env.sh"
           ./configure.sh --clang -a ${{ matrix.arch }} \
             -DREACTOS_TARGET_NT=0xA00 \
+            -DDIAGDATA_CHANNEL= \
             -DENABLE_CCACHE=1 \
             -DLBI_REQUIRE_ALLOCATION=OFF \
             ${{ matrix.configure }}

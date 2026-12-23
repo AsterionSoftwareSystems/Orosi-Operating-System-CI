@@ -51,6 +51,7 @@
 @ stdcall BaseUpdateAppcompatCache(long long long)
 @ stdcall BasepCheckBadapp(long ptr long long long long long long long)
 @ stdcall BasepCheckWinSaferRestrictions(long long long long long long)
+@ stdcall BasepCreateAppContainerToken(ptr ptr ptr)
 @ stdcall BasepFreeAppCompatData(ptr ptr)
 @ stdcall Beep(long long)
 @ stdcall BeginUpdateResourceA(str long)
@@ -125,7 +126,6 @@
 @ stdcall CopyLZFile(long long) LZCopy
 @ stdcall CreateActCtxA(ptr)
 @ stdcall CreateActCtxW(ptr)
-@ stdcall -private CreateAppContainerToken(ptr ptr ptr)
 @ stdcall -version=0x600+ CreateBoundaryDescriptorA(str long)
 @ stdcall -version=0x600+ CreateBoundaryDescriptorW(wstr long)
 @ stdcall CreateConsoleScreenBuffer(long long ptr long ptr) kernelbase.CreateConsoleScreenBuffer

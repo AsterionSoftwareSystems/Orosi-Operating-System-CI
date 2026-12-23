@@ -708,6 +708,38 @@ SelfTestSecurityMatches(
 }
 
 static VOID
+SelfTestUserName(
+    _Inout_ PSELFTEST_CONTEXT Context)
+{
+    static const struct
+    {
+        PCWSTR Name;
+        PCWSTR Expected;
+        BOOL Valid;
+    } Cases[] =
+    {
+        { L"owner", L"owner", TRUE },
+        { L"owner    ", L"owner", TRUE },
+        { L"  Ana Mar\u00EDa ", L"Ana Mar\u00EDa", TRUE },
+        { L"    ", L"", FALSE },
+        { L"", L"", FALSE },
+        { L" a/b ", L"a/b", FALSE },
+        { L"  12345678901234567890  ", L"12345678901234567890", TRUE },
+    };
+    WCHAR Name[64];
+    ULONG Index;
+
+    for (Index = 0; Index < ARRAYSIZE(Cases); Index++)
+    {
+        StringCchCopyW(Name, ARRAYSIZE(Name), Cases[Index].Name);
+        TrimSetupUserName(Name);
+        SelfTestCheck(Context,
+                      wcscmp(Name, Cases[Index].Expected) == 0 && IsValidSetupUserName(Name) == Cases[Index].Valid,
+                      L"username", L"case %lu: '%s'", Index, Name);
+    }
+}
+
+static VOID
 SelfTestFileSecurity(
     _In_ PSELFTEST_CONTEXT Context,
     _In_ PCWSTR InstallDevice)
@@ -1404,6 +1436,7 @@ RunSetupSelfTest(
         goto Done;
 
     hrCom = CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
+    SelfTestUserName(&Context);
     DiskInfoRefresh();
     for (Index = 0; Index < Count; Index++)
     {

@@ -420,6 +420,10 @@ BOOL
 IsValidSetupComputerName(
     _In_ PCWSTR Name);
 
+VOID
+TrimSetupUserName(
+    _Inout_ PWSTR Name);
+
 BOOL
 IsValidSetupUserName(
     _In_ PCWSTR Name);

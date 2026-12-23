@@ -52,6 +52,17 @@ START_TEST(caption_cache)
     IntCompositionCaptionCache(&Cache, TRUE, 3, &Window);
     ok(Window.CaptionState == 0 && Window.CaptionButtons[0].top == 0,
        "A front without buttons gained current decorations\n");
+    Window.FrameInsets.left = 7;
+    Window.CornerRadius = 8;
+    IntCompositionCaptionCache(&Cache, FALSE, 4, &Window);
+    Window.FrameInsets.left = 0;
+    Window.CornerRadius = 0;
+    IntCompositionCaptionCache(&Cache, TRUE, 4, &Window);
+    ok(Window.FrameInsets.left == 7 && Window.CornerRadius == 8, "Held front lost its frame insets\n");
+    Window.FrameInsets.left = 0;
+    Window.CornerRadius = 0;
+    IntCompositionCaptionCache(&Cache, FALSE, 4, &Window);
+    ok(Window.FrameInsets.left == 0 && Window.CornerRadius == 0, "Published front kept old frame insets\n");
     ZeroMemory(&Cache, sizeof(Cache));
     Window.CaptionButtons[0].top = 4;
     Window.CaptionState = Restored;

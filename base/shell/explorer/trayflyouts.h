@@ -36,6 +36,9 @@ VOID TrayQuickSettings_Destroy(VOID);
    dismissed within the reopen guard; the matching release must then not reopen it */
 BOOL TrayQuickSettings_PressCloses(VOID);
 VOID TrayQuickSettings_Close(VOID);
+/* Notify icons release-toggle the panel; the forwarded press arms the close */
+VOID TrayQuickSettings_NoteIconPress(VOID);
+BOOL TrayQuickSettings_IconPressDismisses(VOID);
 
 VOID TrayScreenshot_Capture(VOID);
 

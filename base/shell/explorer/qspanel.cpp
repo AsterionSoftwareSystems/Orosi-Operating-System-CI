@@ -125,6 +125,7 @@ String(UINT nId, LPWSTR pszBuf, int cchBuf)
 
 static Panel *g_pPanel = nullptr;
 static ULONGLONG g_DismissTick = 0;
+static ULONGLONG g_QsIconPressTick = 0;
 
 Panel *
 FromWindow(HWND hwnd)
@@ -2738,6 +2739,23 @@ TrayQuickSettings_Close(VOID)
     if (g_pPanel && g_pPanel->IsWindow() &&
         g_pPanel->IsWindowVisible() && !g_pPanel->IsClosing())
         g_pPanel->FadeOut();
+}
+
+/* The tray notify icons toggle the panel on release; remember on the forwarded
+   press whether this click is the one that dismisses the open panel. */
+VOID
+TrayQuickSettings_NoteIconPress(VOID)
+{
+    g_QsIconPressTick = TrayQuickSettings_PressCloses() ? GetTickCount64() : 0;
+}
+
+/* Consume the remembered press: TRUE when the matching release must not reopen. */
+BOOL
+TrayQuickSettings_IconPressDismisses(VOID)
+{
+    ULONGLONG tick = g_QsIconPressTick;
+    g_QsIconPressTick = 0;
+    return tick && GetTickCount64() - tick < GetDoubleClickTime();
 }
 
 VOID

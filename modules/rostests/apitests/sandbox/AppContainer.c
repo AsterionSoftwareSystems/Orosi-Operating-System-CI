@@ -1142,6 +1142,53 @@ Cleanup:
     if (StageDirectory[0]) RemoveDirectoryW(StageDirectory);
 }
 
+/* What an AppContainer may do with the window station and the desktop of the user, measured on Windows 11 26100 */
+static void
+TestDesktopRights(void)
+{
+    static const struct { const char *Name; BOOL Desktop; ACCESS_MASK Access; } Objects[] =
+    {
+        { "window station", FALSE, 0x20327 },
+        { "desktop", TRUE, 0xf00ff },
+    };
+    SID_IDENTIFIER_AUTHORITY Authority = {SECURITY_APP_PACKAGE_AUTHORITY};
+    ULONG i, j;
+
+    for (i = 0; i < ARRAYSIZE(Objects); i++)
+    {
+        HANDLE Object = Objects[i].Desktop ? (HANDLE)GetThreadDesktop(GetCurrentThreadId()) : (HANDLE)GetProcessWindowStation();
+        SECURITY_INFORMATION Information = DACL_SECURITY_INFORMATION;
+        BYTE Buffer[4096];
+        DWORD Length = 0, Package;
+        BOOL Present = FALSE, Defaulted;
+        PACL Dacl = NULL;
+
+        ok(GetUserObjectSecurity(Object, &Information, Buffer, sizeof(Buffer), &Length), "%s: no security, error %lu\n", Objects[i].Name, GetLastError());
+        if (!Length || !GetSecurityDescriptorDacl(Buffer, &Present, &Dacl, &Defaulted) || !Present || !Dacl)
+        {
+            ok(FALSE, "%s: no DACL\n", Objects[i].Name);
+            continue;
+        }
+        for (Package = 1; Package <= 2; Package++)
+        {
+            ACCESS_MASK Access = 0;
+            PSID Sid = NULL;
+
+            AllocateAndInitializeSid(&Authority, 2, SECURITY_APP_PACKAGE_BASE_RID, Package, 0, 0, 0, 0, 0, 0, &Sid);
+            for (j = 0; j < Dacl->AceCount; j++)
+            {
+                ACCESS_ALLOWED_ACE *Ace;
+
+                if (GetAce(Dacl, j, (void **)&Ace) && Ace->Header.AceType == ACCESS_ALLOWED_ACE_TYPE &&
+                    !(Ace->Header.AceFlags & INHERIT_ONLY_ACE) && EqualSid(&Ace->SidStart, Sid))
+                    Access |= Ace->Mask;
+            }
+            ok(Access == Objects[i].Access, "%s: S-1-15-2-%lu has 0x%lx, expected 0x%lx\n", Objects[i].Name, Package, Access, Objects[i].Access);
+            FreeSid(Sid);
+        }
+    }
+}
+
 START_TEST(AppContainer)
 {
     char **Arguments;
@@ -1163,6 +1210,7 @@ START_TEST(AppContainer)
     ok(pNtCreateLowBoxToken != NULL, "NtCreateLowBoxToken not exported\n");
     TestDerive();
     TestProfile();
+    TestDesktopRights();
     if (pNtCreateLowBoxToken)
     {
         TestLowBoxToken();

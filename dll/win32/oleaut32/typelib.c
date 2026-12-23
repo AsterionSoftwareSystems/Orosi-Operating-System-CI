@@ -4633,7 +4633,7 @@ static void TLB_ReloadTypeLibUnit(ITypeLib **lib, int vft_unit)
         return;
 
     if (impl->index != 1)
-        swprintf(file, ARRAY_SIZE(file), L"%s\\%d", impl->path, impl->index);
+        swprintf(file, ARRAY_SIZE(file), L"%ls\\%d", impl->path, impl->index);
     else
         lstrcpynW(file, impl->path, ARRAY_SIZE(file));
 

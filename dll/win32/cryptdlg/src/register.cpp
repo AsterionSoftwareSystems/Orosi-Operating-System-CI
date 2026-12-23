@@ -68,8 +68,8 @@ HRESULT install(bool add) {
         for (auto &entry : entries) {
           wchar_t subkey[256] = {};
           _snwprintf(subkey, _countof(subkey) - 1,
-                     L"SOFTWARE\\Microsoft\\Cryptography\\Providers\\Trust\\%"
-                     L"s\\{7801EBD0-CF4B-11D0-851F-0060979387EA}",
+                     L"SOFTWARE\\Microsoft\\Cryptography\\Providers\\Trust\\%ls"
+                     L"\\{7801EBD0-CF4B-11D0-851F-0060979387EA}",
                      entry.group);
           wchar_t actual[32768];
           DWORD cb = sizeof(actual);

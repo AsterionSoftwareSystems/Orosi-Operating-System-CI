@@ -202,6 +202,6 @@ int wmain(int argc, wchar_t** argv)
         return run(parse_action(argv[2]), argv[3], true);
     if (argc >= 4 && !_wcsicmp(argv[1], L"run-noanswer"))
         return run(parse_action(argv[2]), argv[3], false);
-    std::printf("usage: orosi_sw_drive list | prepare <action> <name> | run <action> <name> | peruser-install\n");
+    std::printf("usage: orosi_software_helper list | prepare <action> <name> | run <action> <name> | peruser-install\n");
     return 2;
 }

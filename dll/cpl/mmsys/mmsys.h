@@ -17,6 +17,7 @@
 #include <setupapi.h>
 #include <stdlib.h>
 #include <strsafe.h>
+#include <commctrl.h>
 
 #include "resource.h"
 
@@ -94,6 +95,13 @@ AudioDlgProc(HWND hwndDlg,
              UINT uMsg,
              WPARAM wParam,
              LPARAM lParam);
+
+/* sounddevices.cpp */
+INT_PTR CALLBACK PlaybackDlgProc(HWND, UINT, WPARAM, LPARAM);
+INT_PTR CALLBACK RecordingDlgProc(HWND, UINT, WPARAM, LPARAM);
+
+/* communications.c */
+INT_PTR CALLBACK CommunicationsDlgProc(HWND, UINT, WPARAM, LPARAM);
 
 /* speakervolume.c */
 

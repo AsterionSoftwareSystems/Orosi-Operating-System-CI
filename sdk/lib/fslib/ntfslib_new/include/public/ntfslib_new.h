@@ -1344,7 +1344,14 @@ typedef enum NtfsCheckEvent
     /* The shape verifier could not run; Argument1: NTSTATUS. Not an error. */
     NtfsCheckShapeNotRun,
     NtfsCheckClusterRangeNotRepaired,   /* Arg1 = first LCN, Arg2 = (NTSTATUS << 32) | cluster count */
-    NtfsCheckBitmapRepairDeferred       /* Arg1 = structural errors left, Arg2 = ranges not repaired */
+    NtfsCheckBitmapRepairDeferred,      /* Arg1 = structural errors left, Arg2 = ranges not repaired */
+    /* The check moved on, not a problem: Argument1 is the stage (1 check,
+     * 2 check again after repairs, 3 shape verifier), Argument2 the percent. */
+    NtfsCheckProgress,
+    /* Valid unnamed list entries with name offset 0; the repair corrects the
+     * offset and removes nothing. Arg1 = file record, Arg2 = entries */
+    NtfsCheckAttributeListOffsetBad,
+    NtfsCheckAttributeListOffsetFixed
 } NtfsCheckEvent;
 
 typedef struct NtfsCheckResult
@@ -1477,6 +1484,8 @@ NtfsVerifyVolumeShapeBounded(
     _In_ PNtfsVolume DiskVolume,
     _In_ ULONG Flags,
     _In_ ULONGLONG IndexByteLimit,
+    _In_opt_ PNtfsCheckCallback Progress,
+    _In_opt_ void* Context,
     _Out_ PNtfsShapeVolumeStats Stats,
     _Out_ PNtfsShapeFault Fault);
 

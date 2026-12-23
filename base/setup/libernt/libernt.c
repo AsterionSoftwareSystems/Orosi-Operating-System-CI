@@ -17,6 +17,8 @@
 #define DELAYIMP_INSECURE_WRITABLE_HOOKS
 #include <delayimp.h>
 
+#include <ndk/obfuncs.h>
+
 #include "resource.h"
 
 #define NDEBUG
@@ -142,7 +144,102 @@ ChkdskCallback(
     _In_ ULONG Modifier,
     _In_ PVOID Argument)
 {
+    WCHAR Text[256];
+
+    if (Command == PROGRESS && SetupData.bUpgrade)
+    {
+        SendMessageW(UiContext.hWndProgress, PBM_SETPOS, *(PULONG)Argument, 0);
+        LoadPrintfW(Text, ARRAYSIZE(Text), IDS_CHECK_PERCENT, GetUpgradeRegion(), *(PULONG)Argument);
+        SetWindowTextW(UiContext.hWndItem, Text);
+    }
+    else if (Command == OUTPUT)
+    {
+        DPRINT1("Check: %s", ((PTEXTOUTPUT)Argument)->Output);
+    }
     return TRUE;
+}
+
+static BOOL
+IsVolumeMarkedDirty(
+    _In_ PCWSTR DeviceName)
+{
+    OBJECT_ATTRIBUTES ObjectAttributes;
+    IO_STATUS_BLOCK IoStatusBlock;
+    UNICODE_STRING Name;
+    HANDLE Handle;
+    ULONG Mask = 0;
+    NTSTATUS Status;
+
+    RtlInitUnicodeString(&Name, DeviceName);
+    InitializeObjectAttributes(&ObjectAttributes, &Name, OBJ_CASE_INSENSITIVE, NULL, NULL);
+    Status = NtOpenFile(&Handle, FILE_GENERIC_READ, &ObjectAttributes, &IoStatusBlock,
+                        FILE_SHARE_READ | FILE_SHARE_WRITE, FILE_SYNCHRONOUS_IO_NONALERT);
+    if (!NT_SUCCESS(Status))
+        return TRUE;
+    Status = NtFsControlFile(Handle, NULL, NULL, NULL, &IoStatusBlock, FSCTL_IS_VOLUME_DIRTY,
+                             NULL, 0, &Mask, sizeof(Mask));
+    NtClose(Handle);
+    return NT_SUCCESS(Status) && (Mask & VOLUME_IS_DIRTY);
+}
+
+/*
+ * Checks the volume of the chosen installation and repairs it when needed; no other volume is touched.
+ * TRUE only when a read-only check that follows any repair finds nothing.
+ */
+static BOOL
+CheckUpgradeVolume(
+    _Out_ PBOOL Repaired)
+{
+    PVOLINFO Volume = &InstallVolume->Info;
+    BOOL IsNtfs = _wcsicmp(Volume->FileSystem, L"NTFS") == 0;
+    BOOL Dirty = IsVolumeMarkedDirty(Volume->DeviceName);
+    NTSTATUS Status = STATUS_SUCCESS;
+
+    *Repaired = FALSE;
+    SendMessageW(UiContext.hWndProgress, PBM_SETRANGE, 0, MAKELPARAM(0, 100));
+    SendMessageW(UiContext.hWndProgress, PBM_SETPOS, 0, 0);
+
+    /* Only the NTFS check has a reliable read-only pass */
+    if (IsNtfs)
+    {
+        SetActivity(IDS_CHECKING_OROSI);
+        Status = ChkdskPartition(InstallPartition, FALSE, FALSE, FALSE, FALSE, ChkdskCallback);
+        DPRINT1("Check of %S: 0x%08lx, dirty %d\n", Volume->DeviceName, Status, Dirty);
+    }
+    if (Status == STATUS_SUCCESS && !Dirty)
+        return TRUE;
+
+    /* A volume that is only marked dirty goes through here too: this clears the mark */
+    *Repaired = (Status != STATUS_SUCCESS);
+    SetActivity(IDS_REPAIRING_OROSI);
+    Status = ChkdskPartition(InstallPartition, TRUE, FALSE, FALSE, FALSE, ChkdskCallback);
+    DPRINT1("Repair of %S: 0x%08lx\n", Volume->DeviceName, Status);
+    if (Status == STATUS_NOT_SUPPORTED)
+        return TRUE;
+    if (!IsNtfs)
+        return NT_SUCCESS(Status) && !IsVolumeMarkedDirty(Volume->DeviceName);
+
+    /* The repair's own status does not say whether problems are left */
+    SetActivity(IDS_VERIFYING_OROSI);
+    Status = ChkdskPartition(InstallPartition, FALSE, FALSE, FALSE, FALSE, ChkdskCallback);
+    Dirty = IsVolumeMarkedDirty(Volume->DeviceName);
+    DPRINT1("Check of %S after the repair: 0x%08lx, dirty %d\n", Volume->DeviceName, Status, Dirty);
+    return Status == STATUS_SUCCESS && !Dirty;
+}
+
+static VOID
+ReportCheckResult(
+    _In_ BOOL Clean,
+    _In_ BOOL Repaired)
+{
+    WCHAR Text[512];
+
+    LoadPrintfW(Text, ARRAYSIZE(Text), !Clean ? IDS_CHECK_LEFT : Repaired ? IDS_CHECK_REPAIRED : IDS_CHECK_CLEAN,
+                GetUpgradeRegion());
+    SetupMessage(GetParent(UiContext.hwndDlg), Clean ? TD_INFORMATION_ICON : TD_ERROR_ICON,
+                 TDCBF_OK_BUTTON, IDOK,
+                 MAKEINTRESOURCEW(!Clean ? IDS_CHECK_LEFTTITLE :
+                                  Repaired ? IDS_CHECK_REPAIREDTITLE : IDS_CHECK_CLEANTITLE), Text);
 }
 
 static FSVOL_OP
@@ -552,10 +649,44 @@ CollectUpgradeTarget(
     Collect->Count++;
 }
 
+static VOID
+FreeUpgradeTargets(
+    _Inout_ PUPGRADE_SECURITY_ITEMS Collect)
+{
+    ULONG Index;
+
+    for (Index = 0; Index < Collect->Count; Index++)
+        HeapFree(ProcessHeap, 0, (PVOID)Collect->Items[Index].Path);
+    if (Collect->Items)
+        HeapFree(ProcessHeap, 0, Collect->Items);
+}
+
+/* Gives the boot source folders their security before the files are copied */
+VOID
+CloseBootSourceFolders(
+    _In_ PUSETUP_DATA pSetupData,
+    _Inout_ PBOOT_SOURCE_SWEEP Sweep)
+{
+    UPGRADE_SECURITY_ITEMS Collect = { 0 };
+    NTSTATUS Status = STATUS_NO_MEMORY;
+
+    Collect.VolumeRoot = pSetupData->DestinationRootPath.Buffer;
+    Collect.RootLength = wcslen(Collect.VolumeRoot);
+    MoveBootSourceLinks(pSetupData, Sweep);
+    EnumerateBootSourceFolders(pSetupData, Sweep, CollectUpgradeTarget, &Collect);
+    if (!Collect.Failed)
+        Status = InstallCloseFolders(Collect.VolumeRoot, Collect.Count, Collect.Items);
+    if (!NT_SUCCESS(Status))
+        DPRINT1("Closing the boot source folders failed (Status 0x%08lx)\n", Status);
+    FreeUpgradeTargets(&Collect);
+    RestoreBootSourceFiles(pSetupData, Sweep);
+}
+
 /* The files the upgrade lays down get the image's security, as on a new installation */
 static NTSTATUS
 ApplyUpgradeFileSecurity(
-    _In_ PUSETUP_DATA pSetupData)
+    _In_ PUSETUP_DATA pSetupData,
+    _Inout_ PBOOT_SOURCE_SWEEP Sweep)
 {
     static const PCWSTR ProgramFilesFolders[] =
     {
@@ -613,10 +744,9 @@ ApplyUpgradeFileSecurity(
                                                  Collect.Items);
     }
 
-    for (Index = 0; Index < Collect.Count; Index++)
-        HeapFree(ProcessHeap, 0, (PVOID)Collect.Items[Index].Path);
-    if (Collect.Items)
-        HeapFree(ProcessHeap, 0, Collect.Items);
+    FreeUpgradeTargets(&Collect);
+    SweepBootSourceFolders(pSetupData, Sweep);
+    QueueBootSourceMoves(pSetupData, Sweep);
     return Status;
 }
 
@@ -690,7 +820,7 @@ ConfigureInstalledSystem(
     {
         if (pSetupData->bUpgrade)
         {
-            Status = ApplyUpgradeFileSecurity(&pSetupData->USetupData);
+            Status = ApplyUpgradeFileSecurity(&pSetupData->USetupData, &pSetupData->BootSources);
         }
         else
         {
@@ -729,11 +859,32 @@ PrepareAndDoCopyThread(
 
     EnableSetupCancel(GetParent(hwndDlg), FALSE);
 
+    /* Before the first write to it: an upgrade onto a damaged file system makes the damage worse */
+    if (pSetupData->bUpgrade)
+    {
+        BOOL Repaired;
+        BOOL Clean = CheckUpgradeVolume(&Repaired);
+
+        if ((!Clean || Repaired || pSetupData->bRepairOnly) && !pSetupData->bUnattend)
+            ReportCheckResult(Clean, Repaired);
+        if (!Clean && pSetupData->bUnattend)
+        {
+            InterlockedOr8((PCHAR)&pSetupData->bStopInstall, SETUP_ABORT_INSTALL);
+            goto Quit;
+        }
+        if (!Clean || pSetupData->bRepairOnly)
+        {
+            PostMessageW(hwndDlg, PM_CHECK_DONE, 0, 0);
+            return Clean;
+        }
+    }
+
     SetActivity(IDS_CONFIG_SYSTEM_PARTITION);
     /* An upgrade keeps booting from where the installed copy already boots */
     SystemPartition = pSetupData->bUpgrade ? FindInstalledSystemPartition(InstallPartition) : NULL;
     if (SystemPartition)
     {
+        pSetupData->PartitionList->SystemPartition = SystemPartition;
         SystemVolume->NeedsCheck = TRUE;
     }
     else if (!InitSystemPartition(pSetupData->PartitionList, InstallPartition, &SystemPartition,
@@ -767,6 +918,8 @@ PrepareAndDoCopyThread(
 
     SetActivity(IDS_PREPARE_FILES);
     SetMarquee(TRUE);
+    if (pSetupData->bUpgrade)
+        CloseBootSourceFolders(&pSetupData->USetupData, &pSetupData->BootSources);
     Success = pSetupData->bUpgrade ? PrepareUpgradeFileCopy(&pSetupData->USetupData, NULL)
                                    : PrepareFileCopy(&pSetupData->USetupData, NULL);
     SetMarquee(FALSE);
@@ -837,6 +990,7 @@ PrepareAndDoCopyThread(
                                                   &pSetupData->USetupData.SystemRootPath,
                                                   &pSetupData->USetupData.SourceRootPath,
                                                   &pSetupData->USetupData.DestinationArcPath,
+                                                  &pSetupData->USetupData.DestinationRootPath,
                                                   ((pSetupData->USetupData.BootLoaderLocation == 2) ? 1 : 0) |
                                                   (pSetupData->bWindowsFirst ? BOOT_OPTION_AFTER_WINDOWS : 0) |
                                                   (pSetupData->bUpgrade ? BOOT_OPTION_KEEP_ORDER : 0) |
@@ -882,7 +1036,9 @@ InstallPageProc(
             return TRUE;
 
         case SPN_SETACTIVE:
-            if (pSetupData->bUpgrade)
+            if (pSetupData->bRepairOnly)
+                SetupFrameSetTitle(hwndDlg, IDS_CHECKTITLE, 0);
+            else if (pSetupData->bUpgrade)
                 SetupFrameSetTitle(hwndDlg, IDS_UPGRADE_PROCESSTITLE, IDS_UPGRADE_PROCESSSUBTITLE);
             SetupFrameShowButtons(hwndDlg, FALSE, FALSE, TRUE);
             PostMessageW(hwndDlg, PM_INSTALL_START, 0, 0);
@@ -996,6 +1152,11 @@ InstallPageProc(
             break;
         }
 
+        case PM_CHECK_DONE:
+            EnableSetupCancel(GetParent(hwndDlg), TRUE);
+            SetupFrameGoTo(hwndDlg, SETUP_PAGE_UPGRADE);
+            break;
+
         case PM_INSTALL_DONE:
         {
             HWND hWndParent = GetParent(hwndDlg);
@@ -1073,6 +1234,7 @@ LoadUnattendedAccountSettings(
     }
 
     GetPrivateProfileStringW(L"Unattend", L"UserName", L"User", Value, ARRAYSIZE(Value), Path);
+    TrimSetupUserName(Value);
     if (IsValidSetupUserName(Value))
         StringCchCopyW(pSetupData->UserName, ARRAYSIZE(pSetupData->UserName), Value);
 
@@ -1568,6 +1730,8 @@ wWinMain(
 
 Quit:
     FinishSetup(&SetupData.USetupData);
+    if (SetupData.bRestartRequested)
+        return SETUP_EXIT_RESTART;
     /* Started from a stick: msoobe restarts, so a pulled stick cannot fail the shutdown UI */
     if (SetupData.bMustReboot && SetupData.bUpgradeOnly && UpgradeResult == ERROR_SUCCESS)
         return ERROR_SUCCESS_REBOOT_REQUIRED;

@@ -362,6 +362,16 @@ NtfsCompareExchangePublished(_Inout_ PVOID volatile* Slot,
  ? (1UL << (-(DiskVolume)->ClustersPerIndexRecord)) \
  : (BytesPerCluster(DiskVolume) * (DiskVolume)->ClustersPerIndexRecord))
 
+/* The index root counts an index record in clusters, or in 512-byte blocks if it is smaller than a cluster. */
+#define BlocksPerIndexRecord(DiskVolume) \
+((UCHAR)(BytesPerIndexRecord(DiskVolume) / \
+         (BytesPerIndexRecord(DiskVolume) < BytesPerCluster(DiskVolume) ? 512 : BytesPerCluster(DiskVolume))))
+
+/* Older Orosi versions stored the boot sector's encoding instead. */
+#define IsValidBlocksPerIndexRecord(DiskVolume, Blocks) \
+((Blocks) == BlocksPerIndexRecord(DiskVolume) || \
+ (Blocks) == (UCHAR)(DiskVolume)->ClustersPerIndexRecord)
+
 #define IsRootFile(Path) \
 ((Path)[0] == L'\0' || ((Path)[0] == L'\\' && (Path)[1] == L'\0'))
 
@@ -384,7 +394,7 @@ NtfsCompareExchangePublished(_Inout_ PVOID volatile* Slot,
 // Calculates start of Index Buffer relative to the index allocation, given the node's VCN
 #define GetAllocationOffsetFromVCN(VCN) \
 (BytesPerIndexRecord(DiskVolume) < BytesPerCluster(DiskVolume)) ? \
-(VCN * (DiskVolume->BytesPerSector)) : \
+(VCN * 512) : \
 (VCN * BytesPerCluster(DiskVolume))
 
 #define IsLastEntry(Key) !!((Key)->Entry->Flags & INDEX_ENTRY_END)
@@ -761,6 +771,10 @@ public:
      * record-before-bitmap fix left). 0 = not inside an insert. Set/cleared
      * under the caller's metadata serialization. */
     ULONGLONG IndexBarrierRecordOffset = 0;
+
+    /* Counts the index steps that failed after the change itself was made.
+     * Changed under the caller's metadata serialization. */
+    ULONG IndexDamageCount = 0;
 
     /* Free list of record-sized buffers. Every parsed record allocated and
      * freed 1 KB of pool; recycling them needs its own lock because records
@@ -2093,6 +2107,18 @@ private:
         _In_ ULONGLONG AllocationUnit);
 
     NTSTATUS
+    FoldKeylessIndexNode(
+        _In_ PFileRecord DirectoryFile,
+        _In_ PCWSTR IndexName,
+        _In_ ULONG RecordSize,
+        _In_ ULONGLONG AllocationUnit,
+        _In_ BOOLEAN ViewIndex,
+        _In_ const IndexSearchKey* PathKey,
+        _Inout_ ULONGLONG* Path,
+        _In_ ULONG Level,
+        _In_ ULONG Last);
+
+    NTSTATUS
     ReleaseEmptyIndexNode(
         _In_ PFileRecord DirectoryFile,
         _In_ PCWSTR IndexName,
@@ -2114,7 +2140,8 @@ private:
         _Inout_updates_bytes_(RecordSize) PUCHAR NodeImage,
         _In_ ULONG LeafInsertionOffset,
         _In_ PIndexEntry FirstPending,
-        _In_ ULONG FirstPendingLength);
+        _In_ ULONG FirstPendingLength,
+        _In_ BOOLEAN ForceSplit = FALSE);
 
     // ./directory.cpp
     PBTreeKey

@@ -17,7 +17,6 @@ BOOL TrayVolume_HandleAppCommand(IN UINT uAppCmd);
 VOID TrayVolume_StartWatch(VOID);
 VOID TrayBrightness_StartWatch(VOID);
 HWND TrayMedia_FindSession(BOOL *pbPlaying);
-VOID TrayNetwork_Toggle(IN HWND hwndOwner, IN const RECT *prcAnchor);
 VOID TrayBluetooth_Toggle(IN HWND hwndOwner, IN const RECT *prcAnchor);
 VOID TrayMixer_Open(IN const RECT *prcAnchor);
 VOID TrayPower_Toggle(IN HWND hwndOwner, IN const RECT *prcAnchor);
@@ -35,6 +34,10 @@ VOID TrayOverflow_Refresh(VOID);
 VOID TrayQuickSettings_Toggle(IN HWND hwndOwner, IN const RECT *prcAnchor);
 BOOL TrayQuickSettings_IsOpen(VOID);
 VOID TrayQuickSettings_Destroy(VOID);
+/* A press on the owner button closes the panel when it is open, closing, or was
+   dismissed within the reopen guard; the matching release must then not reopen it */
+BOOL TrayQuickSettings_PressCloses(VOID);
+VOID TrayQuickSettings_Close(VOID);
 
 VOID TrayScreenshot_Capture(VOID);
 

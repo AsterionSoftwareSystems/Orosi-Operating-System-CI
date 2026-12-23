@@ -71,6 +71,7 @@
 @ stdcall UnmountTargetRegistry()
 
 ;; fsutil
+@ stdcall ChkdskPartition(ptr long long long long ptr)
 @ stdcall FsVolCommitOpsQueue(ptr ptr ptr ptr ptr)
 @ stdcall GetRegisteredFileSystems(long ptr)
 
@@ -78,8 +79,13 @@
 @ stdcall PrepareFileCopy(ptr ptr)
 @ stdcall PrepareUpgradeFileCopy(ptr ptr)
 @ stdcall EnumerateUpgradeTargets(ptr ptr ptr)
+@ stdcall MoveBootSourceLinks(ptr ptr)
+@ stdcall EnumerateBootSourceFolders(ptr ptr ptr ptr)
+@ stdcall RestoreBootSourceFiles(ptr ptr)
+@ stdcall SweepBootSourceFolders(ptr ptr)
+@ stdcall QueueBootSourceMoves(ptr ptr)
 @ stdcall DoFileCopy(ptr ptr ptr)
 
 ;; bootsup
-@ stdcall InstallBootManagerAndBootEntries(long ptr ptr ptr ptr)
+@ stdcall InstallBootManagerAndBootEntries(long ptr ptr ptr ptr ptr)
 @ stdcall InstallSystemBootFiles(ptr ptr wstr wstr wstr ptr ptr)

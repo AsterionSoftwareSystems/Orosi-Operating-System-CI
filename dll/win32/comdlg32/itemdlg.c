@@ -163,6 +163,7 @@ typedef struct FileDialogImpl {
     GUID client_guid;
 
     HANDLE user_actctx;
+    BOOL fn_focus_done;
 } FileDialogImpl;
 
 /**************************************************************************
@@ -1985,7 +1986,7 @@ static void update_layout(FileDialogImpl *This)
 
     /* The "Hide Folders" toggle at the left of the button row */
     hidefolders_rc.left = dialog_rc.left + w11_px(This, 8);
-    hidefolders_rc.right = hidefolders_rc.left + w11_px(This, 100);
+    hidefolders_rc.right = hidefolders_rc.left + (This->w11_hidefolders ? w11_hidefolders_width(This) : 0);
     hidefolders_rc.top = cancel_rc.top;
     hidefolders_rc.bottom = cancel_rc.bottom;
 
@@ -2346,7 +2347,12 @@ static LRESULT on_wm_initdialog(HWND hwnd, LPARAM lParam)
         events_OnTypeChange(This);
 
     if ((hitem = GetDlgItem(This->dlg_hwnd, IDC_FILENAME)))
+    {
         SetFocus(hitem);
+        /* The dialog is not the active window during WM_INITDIALOG, so the
+           focus does not stick; re-assert it once the dialog is up. */
+        PostMessageW(hwnd, WM_APP, 0, 0);
+    }
 
     return FALSE;
 }
@@ -2520,6 +2526,24 @@ static INT_PTR CALLBACK itemdlg_dlgproc(HWND hwnd, UINT umessage, WPARAM wparam,
     switch(umessage)
     {
     case WM_INITDIALOG:       return on_wm_initdialog(hwnd, lparam);
+    case WM_ACTIVATE:
+        if (LOWORD(wparam) != WA_INACTIVE && This && !This->fn_focus_done)
+        {
+            HWND hitem = GetDlgItem(hwnd, IDC_FILENAME);
+            This->fn_focus_done = TRUE;
+            if (hitem && IsWindowVisible(hitem))
+                SetFocus(hitem);
+        }
+        return FALSE;
+    case WM_APP:
+        if (This && !This->fn_focus_done)
+        {
+            HWND hitem = GetDlgItem(hwnd, IDC_FILENAME);
+            This->fn_focus_done = TRUE;
+            if (hitem && IsWindowVisible(hitem))
+                SetFocus(hitem);
+        }
+        return TRUE;
     case WM_COMMAND:          return on_wm_command(This, wparam, lparam);
     case WM_SIZE:             return on_wm_size(This);
     case WM_GETMINMAXINFO:    return on_wm_getminmaxinfo(This, lparam);

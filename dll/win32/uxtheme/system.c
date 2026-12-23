@@ -422,7 +422,22 @@ static void UXTHEME_SaveUnthemedSystemMetrics(struct system_metrics *metrics)
     HKEY theme_manager_key, color_key;
     WCHAR string[13];
     DWORD length;
+    UINT dpi, capW, capH;
     int i;
+
+    /* A stored design pair (46x32 at the current scale) is the migrated default,
+       not a size the user picked; classic sessions must come back to 19. */
+    dpi = GetDpiForSystem();
+    capW = (46 * dpi + USER_DEFAULT_SCREEN_DPI / 2) / USER_DEFAULT_SCREEN_DPI;
+    capH = (32 * dpi + USER_DEFAULT_SCREEN_DPI / 2) / USER_DEFAULT_SCREEN_DPI;
+    if (metrics->non_client_metrics.iCaptionWidth == capW &&
+        metrics->non_client_metrics.iCaptionHeight == capH)
+    {
+        metrics->non_client_metrics.iCaptionWidth =
+            (19 * dpi + USER_DEFAULT_SCREEN_DPI / 2) / USER_DEFAULT_SCREEN_DPI;
+        metrics->non_client_metrics.iCaptionHeight =
+            (19 * dpi + USER_DEFAULT_SCREEN_DPI / 2) / USER_DEFAULT_SCREEN_DPI;
+    }
 
     if (!RegCreateKeyExW(HKEY_CURRENT_USER, szThemeManager, 0, 0, 0, KEY_ALL_ACCESS, 0,
                          &theme_manager_key, 0))
@@ -597,6 +612,17 @@ HRESULT UXTHEME_SetActiveTheme(PTHEME_FILE tf)
     {
         if (UXTHEME_GetUnthemedSystemMetrics(&metrics))
             UXTHEME_SaveSystemMetrics(&metrics, TRUE);
+        else if (UXTHEME_GetSystemMetrics(&metrics))
+        {
+            /* Nothing was saved before the first theme switch: seed the classic
+               caption pair so switching the theme off cannot leave the design size. */
+            UINT dpi = GetDpiForSystem();
+            metrics.non_client_metrics.iCaptionWidth =
+                (19 * dpi + USER_DEFAULT_SCREEN_DPI / 2) / USER_DEFAULT_SCREEN_DPI;
+            metrics.non_client_metrics.iCaptionHeight =
+                (19 * dpi + USER_DEFAULT_SCREEN_DPI / 2) / USER_DEFAULT_SCREEN_DPI;
+            UXTHEME_SaveSystemMetrics(&metrics, TRUE);
+        }
     }
     return hr;
 }

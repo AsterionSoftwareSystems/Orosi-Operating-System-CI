@@ -543,6 +543,8 @@ SpiAdoptBootScreenWallpaper(
     gspv.ustrWallpaper.MaximumLength = sizeof(gspv.awcWallpaper);
 }
 
+static VOID SpiMigrateCaptionMetrics(VOID);
+
 static
 VOID
 SpiUpdatePerUserSystemParameters(VOID)
@@ -603,6 +605,7 @@ SpiUpdatePerUserSystemParameters(VOID)
     gspv.ncm.iScrollHeight = SpiLoadMetric(L"ScrollHeight", 16);
     gspv.ncm.iCaptionWidth = SpiLoadMetric(L"CaptionWidth", 19);
     gspv.ncm.iCaptionHeight = SpiLoadMetric(L"CaptionHeight", 19);
+    SpiMigrateCaptionMetrics();
     gspv.ncm.iSmCaptionWidth = SpiLoadMetric(L"SmCaptionWidth", 12);
     gspv.ncm.iSmCaptionHeight = SpiLoadMetric(L"SmCaptionHeight", 15);
     gspv.ncm.iMenuWidth = SpiLoadMetric(L"MenuWidth", 18);
@@ -803,6 +806,40 @@ VOID
 SpiStoreMetric(LPCWSTR pwszValue, INT iValue)
 {
     SpiStoreSzInt(KEY_METRIC, pwszValue, SpiMetricToRegistry(iValue));
+}
+
+/* One-time migration: profiles upgraded from builds whose own caption default
+   was 19 px keep that stale size forever (the historical rebase lineage even
+   carried it across DPI changes, e.g. -276 written at 125%). When the stored
+   caption metrics still denote that old default at the current scale they are
+   replaced with the current design values; anything further from it was chosen
+   and stays. */
+static
+VOID
+SpiMigrateCaptionMetrics(VOID)
+{
+    DWORD Marker = 1;
+    INT iExpected, dWidth, dHeight;
+
+    if (SpiLoadDWord(KEY_METRIC, L"CaptionMetricsMigrated", 0))
+        return;
+
+    iExpected = (19 * (INT)UserGetSystemDpi() + 48) / 96;
+    dWidth = gspv.ncm.iCaptionWidth - iExpected;
+    if (dWidth < 0)
+        dWidth = -dWidth;
+    dHeight = gspv.ncm.iCaptionHeight - iExpected;
+    if (dHeight < 0)
+        dHeight = -dHeight;
+    if (dWidth <= 1 && dHeight <= 1)
+    {
+        gspv.ncm.iCaptionWidth = UserScaleForSystemDpi(46);
+        gspv.ncm.iCaptionHeight = UserScaleForSystemDpi(32);
+        SpiStoreMetric(L"CaptionWidth", gspv.ncm.iCaptionWidth);
+        SpiStoreMetric(L"CaptionHeight", gspv.ncm.iCaptionHeight);
+    }
+
+    RegWriteUserSetting(KEY_METRIC, L"CaptionMetricsMigrated", REG_DWORD, &Marker, sizeof(Marker));
 }
 
 static

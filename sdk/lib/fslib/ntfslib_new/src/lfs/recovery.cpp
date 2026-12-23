@@ -426,11 +426,30 @@ LogRecovery::Prepare()
 
         if (Restart->MajorVersion == 1)
         {
-            /* A 1.1 tail copy names its home page by file offset; give it the LSN a home page has there */
+            /* A 1.1 tail copy names its home page by file offset, where a home page has its last LSN */
             Offset = Header->LastLsnOrFileOffset;
-            BufferValid[Index] = Offset >= FirstLogPage && Offset < LogSize && !(Offset & (PageSize - 1));
+            if (Offset < FirstLogPage || Offset >= LogSize || (Offset & (PageSize - 1)))
+            {
+                BufferValid[Index] = FALSE;
+                continue;
+            }
+
+            /* Nothing on a page where no record ends tells which record it belongs to */
+            if (!(Header->Flags & LfsPageRecordEnd) || !Header->LastEndLsn)
+                return STATUS_FILE_SYSTEM_LIMITATION;
+
             BufferHome[Index] = Offset;
             Header->LastLsnOrFileOffset = Header->LastEndLsn;
+            for (InPage = PageDataOffset; InPage + RecordHeaderLength <= PageSize; InPage += 8)
+            {
+                ULONGLONG Lsn = reinterpret_cast<PLfsRecord>(Page + InPage)->ThisLsn;
+
+                if (LsnToOffset(Lsn) == Offset + InPage && Lsn > Header->LastLsnOrFileOffset &&
+                    (Lsn >> OffsetBits) - (Header->LastEndLsn >> OffsetBits) <= 1)
+                {
+                    Header->LastLsnOrFileOffset = Lsn;
+                }
+            }
             continue;
         }
 

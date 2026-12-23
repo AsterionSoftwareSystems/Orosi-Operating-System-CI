@@ -20,6 +20,7 @@
 #define CHILD_WINDOW_FAILED 0x200
 #define CHILD_JOB_MISSING 0x400
 #define CHILD_DYNAMIC_CODE_ALLOWED 0x800
+#define CHILD_BIND_FAILED 0x1000
 
 #define APPCONTAINER_TORTURE_CHILDREN 6
 
@@ -337,9 +338,33 @@ Cleanup:
     if (Package) LocalFree(Package);
 }
 
+/* Winsock by name, its header does not go with the ones here. Returns 0 or the socket error */
+static int
+BindSocket(void)
+{
+    typedef int (WINAPI *PFN_WSAStartup)(WORD, PVOID);
+    typedef UINT_PTR (WINAPI *PFN_socket)(int, int, int);
+    typedef int (WINAPI *PFN_bind)(UINT_PTR, const USHORT *, int);
+    typedef int (WINAPI *PFN_WSAGetLastError)(void);
+    HMODULE Winsock = LoadLibraryW(L"ws2_32.dll");
+    PFN_WSAStartup pWSAStartup = (PFN_WSAStartup)GetProcAddress(Winsock, "WSAStartup");
+    PFN_socket pSocket = (PFN_socket)GetProcAddress(Winsock, "socket");
+    PFN_bind pBind = (PFN_bind)GetProcAddress(Winsock, "bind");
+    PFN_WSAGetLastError pWSAGetLastError = (PFN_WSAGetLastError)GetProcAddress(Winsock, "WSAGetLastError");
+    USHORT AnyAddress[8] = { 2 /* AF_INET */ };
+    ULONG_PTR Data[128];
+    int Error;
+
+    if (!pWSAStartup || !pSocket || !pBind || !pWSAGetLastError) return -1;
+    Error = pWSAStartup(MAKEWORD(2, 2), Data);
+    if (Error) return Error;
+    return pBind(pSocket(2, 1 /* SOCK_STREAM */, 0), AnyAddress, sizeof(AnyAddress)) ? pWSAGetLastError() : 0;
+}
+
 static DWORD
 RunChild(BOOL Lpac, PCSTR ExpectedDesktop)
 {
+    int SocketError;
     DWORD Failures = 0;
     HANDLE Token = SbxOpenToken(TOKEN_QUERY);
     DWORD Value = 0, Length;
@@ -404,6 +429,9 @@ RunChild(BOOL Lpac, PCSTR ExpectedDesktop)
         SbxChildFail(&Failures, CHILD_CAPABILITY_MISSING, "TokenCapabilities", GetLastError());
     CloseHandle(Token);
     if (Package) LocalFree(Package);
+
+    SocketError = BindSocket();
+    if (SocketError) SbxChildFail(&Failures, CHILD_BIND_FAILED, "bind of a socket", SocketError);
 
     Event = OpenEventW(EVENT_ALL_ACCESS, FALSE, L"Global\\sbx_ac_child_useronly");
     if (Event) { SbxChildFail(&Failures, CHILD_USERONLY_OPENED, "user-only event opened", 0); CloseHandle(Event); }

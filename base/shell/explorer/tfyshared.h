@@ -227,6 +227,9 @@ BOOL TfyToggleDevices(HWND hWnd, TFYDEVICES *pDevices, BOOL bEnable);
 
 /* Shell */
 VOID TfyQsOpenSettings(LPCWSTR pszUri);
+/* Active power scheme: the GUID lasts until the next call, NULL on failure */
+const GUID *TfyQsActiveScheme(VOID);
+BOOL TfyQsSetActiveScheme(const GUID *pScheme);
 /* Edit subclass that forwards Enter and Esc to the parent as WM_KEYDOWN */
 LRESULT CALLBACK TfyFlyoutEditSubclassProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam, UINT_PTR uIdSubclass, DWORD_PTR dwRefData);
 VOID TrayMediaCard_Open(HWND hwndOwner, const RECT *prcQuickSettings);

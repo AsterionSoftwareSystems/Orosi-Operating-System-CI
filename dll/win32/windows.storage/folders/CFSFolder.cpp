@@ -604,10 +604,14 @@ private:
             }
         }
 
-        if (pidl && !AddToEnumList(pidl))
+        if (!(dwFlags & (bDirectory ? SHCONTF_FOLDERS : SHCONTF_NONFOLDERS)))
+            return S_OK;
+        if (!pidl)
+            return E_OUTOFMEMORY;
+        if (!AddToEnumList(pidl))
         {
-            FAILED_UNEXPECTEDLY(E_FAIL);
-            return E_FAIL;
+            ILFree(pidl);
+            return E_OUTOFMEMORY;
         }
 
         return S_OK;

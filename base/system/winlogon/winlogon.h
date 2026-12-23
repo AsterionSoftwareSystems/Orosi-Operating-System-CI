@@ -481,6 +481,10 @@ BOOL
 WlHostIsLockOk(
     _In_ PWLSESSION Session);
 
+BOOL
+WlHostMayPower(
+    _In_ PWLSESSION Session);
+
 VOID
 WlHostDisplaySasNotice(
     _In_ PWLSESSION Session);

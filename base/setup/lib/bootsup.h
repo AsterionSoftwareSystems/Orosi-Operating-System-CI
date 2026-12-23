@@ -11,6 +11,7 @@
 #define BOOT_OPTION_KEEP_ORDER      0x200
 #define BOOT_OPTION_ADD_LAST        0x400 /* a new firmware boot entry goes last, not first */
 #define BOOT_OPTION_NO_FIRMWARE_ENTRY 0x800 /* leave the firmware boot entries alone */
+#define BOOT_OPTION_SET_BOOT_NEXT   0x1000 /* Setup runs from its media: start the new entry once at the next restart */
 
 NTSTATUS
 NTAPI
@@ -19,6 +20,7 @@ InstallBootManagerAndBootEntries(
     _In_ PCUNICODE_STRING SystemRootPath,
     _In_ PCUNICODE_STRING SourceRootPath,
     _In_ PCUNICODE_STRING DestinationArcPath,
+    _In_ PCUNICODE_STRING DestinationRootPath,
     _In_ ULONG_PTR Options);
 
 NTSTATUS
@@ -31,6 +33,12 @@ InstallSystemBootFiles(
     _In_opt_ PCWSTR Description,
     _In_ ULONG_PTR Options,
     _Out_opt_ PBOOLEAN FallbackKept);
+
+BOOLEAN
+NTAPI
+BcdStoreNamesPartition(
+    _In_ PCWSTR SystemPath,
+    _In_ PCWSTR OsPath);
 
 
 /* EOF */

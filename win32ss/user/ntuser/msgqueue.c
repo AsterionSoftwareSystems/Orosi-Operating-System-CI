@@ -871,6 +871,12 @@ co_MsqInsertMouseMessage(MSG* Msg, DWORD flags, ULONG_PTR dwExtraInfo, BOOL Hook
               IntCoalesceMouseMove(pti);
            }
 
+           if (Msg->message == WM_LBUTTONDOWN || Msg->message == WM_RBUTTONDOWN ||
+               Msg->message == WM_MBUTTONDOWN || Msg->message == WM_XBUTTONDOWN)
+           {
+               IntEndStartForeground(pti->ppi);
+           }
+
            TRACE("Posting mouse message to hwnd=%p!\n", UserHMGetHandle(pwnd));
            MsqPostMessageEx(pti, Msg, TRUE, QS_MOUSEBUTTON, 0, dwExtraInfo, &gMouseInputSource);
        }
@@ -969,10 +975,32 @@ AllocateUserMessage(BOOL KEvent)
    return Message;
 }
 
+/* Drops one reference. The last one frees the record, and the copy too unless
+   the caller still needs it. Returns TRUE when it was the last reference. */
+BOOLEAN FASTCALL
+MsqReleaseSendCapture(
+    _In_ PSEND_CAPTURE Capture,
+    _In_ BOOLEAN FreeMemory)
+{
+   if (InterlockedDecrement(&Capture->References) != 0)
+      return FALSE;
+
+   if (FreeMemory)
+      ExFreePool(Capture->Memory);
+   ExFreePoolWithTag(Capture, TAG_MSG);
+   return TRUE;
+}
+
 VOID FASTCALL
 FreeUserMessage(PUSER_SENT_MESSAGE Message)
 {
    Message->pkCompletionEvent = NULL;
+
+   if (Message->Capture)
+   {
+      MsqReleaseSendCapture(Message->Capture, TRUE);
+      Message->Capture = NULL;
+   }
 
    /* Remove it from the list */
    RemoveEntryList(&Message->ListEntry);
@@ -1064,6 +1092,7 @@ co_MsqDispatchOneSentMessage(
     _In_ PTHREADINFO pti)
 {
    PUSER_SENT_MESSAGE SaveMsg, Message;
+   PSEND_CAPTURE SaveCapture;
    PLIST_ENTRY Entry;
    BOOL Ret;
    LRESULT Result = 0;
@@ -1084,6 +1113,16 @@ co_MsqDispatchOneSentMessage(
 
    SaveMsg = pti->pusmCurrent;
    pti->pusmCurrent = Message;
+
+   /* While this thread works on a message whose lParam is the sender's captured
+      copy, a send of that same copy onward takes a reference of its own. The
+      record stays valid for the whole call: the sender holds it while it waits,
+      and the message holds it once the sender has given up. */
+   SaveCapture = pti->pSendCapture;
+   if (Message->SenderCapture)
+   {
+      pti->pSendCapture = Message->SenderCapture;
+   }
 
    // Processing a message sent to it from another thread.
    if ( ( Message->ptiSender && pti != Message->ptiSender) ||
@@ -1147,6 +1186,8 @@ co_MsqDispatchOneSentMessage(
                                   Message->Msg.lParam);
    }
 
+   pti->pSendCapture = SaveCapture;
+
    /* If the message is a callback, insert it in the callback senders MessageQueue */
    if (Message->CompletionCallback && Message->ptiCallBackSender)
    {
@@ -1200,6 +1241,8 @@ co_MsqDispatchOneSentMessage(
 
    Ret = TRUE;
 Exit:
+   pti->pSendCapture = SaveCapture;
+
    /* do not hangup on the user if this is reentering */
    if (!SaveMsg) pti->pcti->CTI_flags &= ~CTI_INSENDMESSAGE;
    pti->pusmCurrent = SaveMsg;
@@ -1356,6 +1399,10 @@ co_MsqSendMessage(PTHREADINFO ptirec,
    Message->ptiSender = pti;
    Message->HookMessage = HookMessage;
    Message->QS_Flags = QS_SENDMESSAGE;
+   if (pti->pSendCapture && pti->pSendCapture->Memory == (PVOID)lParam)
+   {
+      Message->SenderCapture = pti->pSendCapture;
+   }
 
    SaveMsg = pti->pusmSent;
    pti->pusmSent = Message;
@@ -1538,6 +1585,18 @@ co_MsqSendMessage(PTHREADINFO ptirec,
    if ((Message->flags & (SMF_RECEIVERBUSY|SMF_RECEIVEDMESSAGE)) != SMF_RECEIVEDMESSAGE)
    {
       Message->flags |= SMF_RECEIVERFREE;
+
+      /* A receiver that is still inside the call goes on reading and writing
+         the captured lParam after this thread has returned: the message takes
+         a reference of its own, dropped when the message is freed. */
+      if ((Message->flags & SMF_RECEIVERBUSY) &&
+          pti->pSendCapture &&
+          pti->pSendCapture->Memory == (PVOID)Message->Msg.lParam)
+      {
+         InterlockedIncrement(&pti->pSendCapture->References);
+         pti->pSendCapture->Abandoned = TRUE;
+         Message->Capture = pti->pSendCapture;
+      }
    }
 
    if (!(Message->flags & SMF_RECEIVERFREE))

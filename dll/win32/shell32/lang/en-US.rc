@@ -1267,3 +1267,8 @@ BEGIN
     DEFPUSHBUTTON "&Continue", IDOK, 146, 70, 50, 14
     PUSHBUTTON "Cancel", IDCANCEL, 200, 70, 50, 14
 END
+
+STRINGTABLE
+BEGIN
+    IDS_FOLDER_READ_ERROR "The folder could not be read. Try again?"
+END

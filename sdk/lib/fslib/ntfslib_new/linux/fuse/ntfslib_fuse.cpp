@@ -732,6 +732,8 @@ static void
 PrintCheckEvent(void* Context, NtfsCheckEvent Event, UINT64 Argument1, UINT64 Argument2)
 {
     (void)Context;
+    if (Event == NtfsCheckProgress)
+        return;
     printf("event %d %" PRIx64 " %" PRIx64 "\n", (int)Event, (uint64_t)Argument1, (uint64_t)Argument2);
 }
 
@@ -1493,7 +1495,8 @@ static int
 RenameNode(NtfsFuseState* State,
            const char* OldPath,
            const char* NewPath,
-           bool HardLink)
+           bool HardLink,
+           bool Replace = false)
 {
     std::vector<WCHAR> OldNtfsPath;
     std::vector<WCHAR> NewNtfsPath;
@@ -1517,6 +1520,20 @@ RenameNode(NtfsFuseState* State,
                 (ULONG)(OldNtfsPath.size() - 1),
                 NewNtfsPath.data(),
                 (ULONG)(NewNtfsPath.size() - 1));
+    }
+    else if (Replace)
+    {
+        NTFS_REPLACED_FILE Replaced = {};
+
+        Status = NtfsMasterFileTableReplaceFile(
+            NtfsVolumeGetMft(State->Volume),
+            OldNtfsPath.data(),
+            (ULONG)(OldNtfsPath.size() - 1),
+            NewNtfsPath.data(),
+            (ULONG)(NewNtfsPath.size() - 1),
+            NULL,
+            0,
+            &Replaced);
     }
     else
     {
@@ -4317,7 +4334,8 @@ RemoveNodeByPath(NtfsFuseState* State,
 static NTSTATUS
 RenameNodeByPath(NtfsFuseState* State,
                  const char* OldPath,
-                 const char* NewPath)
+                 const char* NewPath,
+                 bool Replace)
 {
     std::vector<WCHAR> OldNtfsPath;
     std::vector<WCHAR> NewNtfsPath;
@@ -4332,12 +4350,29 @@ RenameNodeByPath(NtfsFuseState* State,
     {
         return STATUS_OBJECT_NAME_INVALID;
     }
-    Status = NtfsMasterFileTableRenameFile(
-        NtfsVolumeGetMft(State->Volume),
-        OldNtfsPath.data(),
-        (ULONG)(OldNtfsPath.size() - 1),
-        NewNtfsPath.data(),
-        (ULONG)(NewNtfsPath.size() - 1));
+    if (Replace)
+    {
+        NTFS_REPLACED_FILE Replaced = {};
+
+        Status = NtfsMasterFileTableReplaceFile(
+            NtfsVolumeGetMft(State->Volume),
+            OldNtfsPath.data(),
+            (ULONG)(OldNtfsPath.size() - 1),
+            NewNtfsPath.data(),
+            (ULONG)(NewNtfsPath.size() - 1),
+            NULL,
+            0,
+            &Replaced);
+    }
+    else
+    {
+        Status = NtfsMasterFileTableRenameFile(
+            NtfsVolumeGetMft(State->Volume),
+            OldNtfsPath.data(),
+            (ULONG)(OldNtfsPath.size() - 1),
+            NewNtfsPath.data(),
+            (ULONG)(NewNtfsPath.size() - 1));
+    }
     if (NT_SUCCESS(Status))
         InvalidateDirectoryCache(State);
     return Status;
@@ -4447,7 +4482,7 @@ NtfsFuseRename(const char* OldPath,
     if (Flags & RENAME_EXCHANGE)
         return -EOPNOTSUPP;
 
-    Status = RenameNodeByPath(State, OldPath, NewPath);
+    Status = RenameNodeByPath(State, OldPath, NewPath, false);
     if (Status == STATUS_OBJECT_NAME_COLLISION &&
         !(Flags & RENAME_NOREPLACE))
     {
@@ -4455,10 +4490,6 @@ NtfsFuseRename(const char* OldPath,
         NTSTATUS TargetStatus;
         bool TargetIsDirectory;
 
-        /* POSIX rename replaces an existing destination. Without LFS
-         * transactions the remove and rename publish separately; every
-         * intermediate state stays readable, but the pair is not atomic.
-         */
         TargetStatus = Lookup(State->Volume, NewPath, &Target);
         if (NT_SUCCESS(TargetStatus))
         {
@@ -4466,9 +4497,14 @@ NtfsFuseRename(const char* OldPath,
                 (NtfsFileRecordGetHeader(Target)->Flags &
                  FR_IS_DIRECTORY) != 0;
             NtfsFileRecordDestroy(Target);
-            Status = RemoveNodeByPath(State, NewPath, TargetIsDirectory);
-            if (NT_SUCCESS(Status))
-                Status = RenameNodeByPath(State, OldPath, NewPath);
+            Status = TargetIsDirectory ? STATUS_NOT_SUPPORTED : RenameNodeByPath(State, OldPath, NewPath, true);
+            if (Status == STATUS_NOT_SUPPORTED)
+            {
+                /* A directory, or a file named by its short name: two steps. */
+                Status = RemoveNodeByPath(State, NewPath, TargetIsDirectory);
+                if (NT_SUCCESS(Status))
+                    Status = RenameNodeByPath(State, OldPath, NewPath, false);
+            }
         }
     }
     return NT_SUCCESS(Status) ? 0 : -NtStatusToErrno(Status);
@@ -5468,6 +5504,7 @@ PrintUsage(const char* Program)
             "  %s --unlink-dir IMAGE PATH\n"
             "  %s --delete-unlinked IMAGE REFERENCE\n"
             "  %s [--short-names] --rename IMAGE OLD NEW\n"
+            "  %s [--short-names] --replace IMAGE OLD NEW\n"
             "  %s --link IMAGE EXISTING NEW\n"
             "  %s --write IMAGE PATH OFFSET SOURCE\n"
             "  %s --addfiles IMAGE LIST\n"
@@ -5486,6 +5523,7 @@ PrintUsage(const char* Program)
             "  %s [--show-metadata] --streams IMAGE PATH\n"
             "  %s [--show-metadata] [--writable] IMAGE MOUNTPOINT"
             " [FUSE options]\n",
+            Program,
             Program,
             Program,
             Program,
@@ -6511,6 +6549,7 @@ main(int Argc, char** Argv)
     }
 
     if (strcmp(Argv[First], "--rename") == 0 ||
+        strcmp(Argv[First], "--replace") == 0 ||
         strcmp(Argv[First], "--link") == 0)
     {
         bool HardLink =
@@ -6538,7 +6577,8 @@ main(int Argc, char** Argv)
             &State,
             Argv[First + 2],
             Argv[First + 3],
-            HardLink);
+            HardLink,
+            strcmp(Argv[First], "--replace") == 0);
         CloseImage(&State);
         return Result;
     }

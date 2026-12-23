@@ -1,8 +1,9 @@
 /*
- * PROJECT:     LiberNT API tests
+ * PROJECT:     Orosi API tests
  * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
  * PURPOSE:     A WS_EX_NOACTIVATE window activates in its own queue; the foreground only moves
- *              when that queue already has it (Windows 11 26100.1742, fgprobe 50 cases)
+ *              when that queue already has it (Windows 11 26100.1742, fgprobe 50 cases
+ *              and fgprobe2 with SetActiveWindow and real clicks)
  * COPYRIGHT:   Copyright 2026 Leeway Open Software
  */
 
@@ -10,9 +11,22 @@
 
 #define GECKO_EXSTYLE (WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE)
 
+static HWND CreateTestWindow(DWORD exStyle, DWORD style, LPCWSTR name);
+static void PumpMessages(void);
+
+static HWND g_main;
+static volatile LONG g_clickCount;
+
+static LRESULT CALLBACK ClickWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
+{
+    if (msg == WM_LBUTTONDOWN)
+        InterlockedIncrement(&g_clickCount);
+    return DefWindowProcW(hwnd, msg, wParam, lParam);
+}
+
 static HWND CreateTestWindow(DWORD exStyle, DWORD style, LPCWSTR name)
 {
-    return CreateWindowExW(exStyle, L"static", name, style,
+    return CreateWindowExW(exStyle, L"FnActCls", name, style,
                            40, 40, 300, 200, NULL, NULL, GetModuleHandleW(NULL), NULL);
 }
 
@@ -35,6 +49,23 @@ static void RestoreMain(HWND main, const char *where)
     SetForegroundWindow(main);
     PumpMessages();
     ok(GetForegroundWindow() == main, "%s: SetForegroundWindow did not bring the main window back\n", where);
+}
+
+static void ClickOn(HWND hwnd)
+{
+    RECT rc;
+    INPUT input[2];
+
+    GetWindowRect(hwnd, &rc);
+    SetCursorPos(rc.left + rc.right / 2, rc.top + rc.bottom / 2);
+    ZeroMemory(input, sizeof(input));
+    input[0].type = input[1].type = INPUT_MOUSE;
+    input[0].mi.dwFlags = MOUSEEVENTF_LEFTDOWN;
+    input[1].mi.dwFlags = MOUSEEVENTF_LEFTUP;
+    SendInput(2, input, sizeof(INPUT));
+    PumpMessages();
+    Sleep(300);
+    PumpMessages();
 }
 
 /* Case 1a: the foreground thread's own no-activate window takes the foreground
@@ -60,11 +91,32 @@ static void test_gecko_shape_own_thread(HWND main)
     RestoreMain(main, "After case 1a");
 }
 
+/* Control for case 1a: the same shape without WS_EX_NOACTIVATE proves the test
+ * sees a foreground change. */
+static void test_gecko_shape_control(HWND main)
+{
+    HWND trans = CreateTestWindow(GECKO_EXSTYLE & ~WS_EX_NOACTIVATE, 0, L"TransitionAct");
+
+    ok(trans != NULL, "CreateWindowExW failed, error %lu\n", GetLastError());
+    if (!trans)
+        return;
+
+    SetWindowPos(trans, HWND_TOPMOST, 40, 40, 320, 200, 0);
+    PumpMessages();
+    CheckFront(trans, "SetWindowPos(HWND_TOPMOST, flags 0) did not foreground the window without no-activate");
+
+    DestroyWindow(trans);
+    PumpMessages();
+    RestoreMain(main, "After the control row");
+}
+
 /* Case 2: the same shape, but the window belongs to a second thread (the Firefox
- * fullscreen-transition shape): the foreground stays with the main window. */
+ * fullscreen-transition shape): the foreground stays with the main window and the
+ * no-activate window becomes the active window of its own thread. */
 static DWORD WINAPI SecondThreadGecko(LPVOID arg)
 {
     HWND trans = CreateTestWindow(GECKO_EXSTYLE, 0, L"TransitionTT");
+    HWND *report = arg;
 
     if (!trans)
         return 2;
@@ -72,13 +124,15 @@ static DWORD WINAPI SecondThreadGecko(LPVOID arg)
     Sleep(300);
     ShowWindow(trans, SW_SHOWNA);
     Sleep(300);
+    *report = GetActiveWindow();
     DestroyWindow(trans);
     return 0;
 }
 
 static void test_gecko_shape_second_thread(HWND main)
 {
-    HANDLE t = CreateThread(NULL, 0, SecondThreadGecko, NULL, 0, NULL);
+    HWND threadActive = NULL;
+    HANDLE t = CreateThread(NULL, 0, SecondThreadGecko, &threadActive, 0, NULL);
 
     ok(t != NULL, "CreateThread failed, error %lu\n", GetLastError());
     if (!t)
@@ -88,6 +142,9 @@ static void test_gecko_shape_second_thread(HWND main)
     PumpMessages();
     ok(GetForegroundWindow() == main,
        "A second thread's no-activate window took the foreground (Gecko shape)\n");
+    ok(threadActive != NULL && threadActive != main,
+       "The no-activate window did not become the active window of its own thread (%p)\n",
+       threadActive);
 }
 
 /* Case 1b: SW_SHOW of a no-activate window by the foreground thread (measured: foreground moves). */
@@ -126,6 +183,89 @@ static void test_noactivate_setactive_own_thread(HWND main)
     DestroyWindow(hwnd);
     PumpMessages();
     RestoreMain(main, "After case 1c");
+}
+
+/* Case 1e: a real (SendInput) click on a no-activate window of the foreground thread:
+ * the window activates and takes the foreground, and the click is delivered. */
+static void test_noactivate_click_own_thread(HWND main)
+{
+    HWND hwnd = CreateTestWindow(WS_EX_NOACTIVATE, WS_POPUP, L"NoActClick");
+    LONG before = g_clickCount;
+
+    ok(hwnd != NULL, "CreateWindowExW failed, error %lu\n", GetLastError());
+    if (!hwnd)
+        return;
+    ShowWindow(hwnd, SW_SHOW);
+    PumpMessages();
+    RestoreMain(main, "Before the own-thread click");
+
+    ClickOn(hwnd);
+    ok(InterlockedCompareExchange(&g_clickCount, 0, 0) > before,
+       "The own-thread click never reached the no-activate window\n");
+    CheckFront(hwnd, "Click on a no-activate window of the foreground thread");
+
+    DestroyWindow(hwnd);
+    PumpMessages();
+    RestoreMain(main, "After the own-thread click");
+}
+
+/* Case 2b: a real click on a second thread's no-activate window: the foreground
+ * stays with the main window, the window becomes active in its own thread, and
+ * the click is delivered there. */
+struct click_thread_arg
+{
+    HWND hwnd;
+    HWND threadActive;
+};
+
+static DWORD WINAPI SecondThreadClick(LPVOID arg)
+{
+    struct click_thread_arg *a = arg;
+
+    a->hwnd = CreateTestWindow(WS_EX_NOACTIVATE, WS_POPUP, L"NoActClickTT");
+    if (!a->hwnd)
+        return 2;
+    ShowWindow(a->hwnd, SW_SHOW);
+    /* Stay alive while the main thread clicks the window, then report the
+     * active window of this thread. */
+    Sleep(1500);
+    a->threadActive = GetActiveWindow();
+    return 0;
+}
+
+static void test_noactivate_click_second_thread(HWND main)
+{
+    struct click_thread_arg a = { 0 };
+    HANDLE t, ready;
+    MSG msg;
+    LONG before;
+
+    ready = CreateEventW(NULL, TRUE, FALSE, NULL);
+    t = CreateThread(NULL, 0, SecondThreadClick, &a, 0, NULL);
+    ok(t != NULL, "CreateThread failed, error %lu\n", GetLastError());
+    if (!t)
+    {
+        CloseHandle(ready);
+        return;
+    }
+    /* Wait until the worker's window exists and is shown. */
+    while (!a.hwnd)
+        Sleep(50);
+    Sleep(500);
+    before = g_clickCount;
+    ClickOn(a.hwnd);
+    Sleep(400);
+    PumpMessages();
+    ok(InterlockedCompareExchange(&g_clickCount, 0, 0) > before,
+       "The second-thread click never reached the no-activate window\n");
+    ok(GetForegroundWindow() == main,
+       "A click on a second thread's no-activate window took the foreground\n");
+    WaitForSingleObject(t, 5000);
+    CloseHandle(t);
+    CloseHandle(ready);
+    if (a.hwnd)
+        DestroyWindow(a.hwnd);
+    PumpMessages();
 }
 
 /* Case 1d: SetWindowPos flags 0 on a hidden ordinary window activates it (unchanged row). */
@@ -183,10 +323,16 @@ START_TEST(ForegroundNoActivate)
     PROCESS_INFORMATION pi = { 0 };
     char cmdline[MAX_PATH + 32];
     DWORD code = 0xdeadbeef;
+    WNDCLASSW wc = { 0 };
     HWND main;
 
     if (argc >= 3 && !strcmp(test_argv[2], "child"))
         ExitProcess(RunChild());
+
+    wc.lpfnWndProc = ClickWndProc;
+    wc.hInstance = GetModuleHandleW(NULL);
+    wc.lpszClassName = L"FnActCls";
+    RegisterClassW(&wc);
 
     main = CreateTestWindow(0, WS_OVERLAPPEDWINDOW, L"ForegroundNoActivate");
     ok(main != NULL, "CreateWindowExW failed, error %lu\n", GetLastError());
@@ -202,10 +348,13 @@ START_TEST(ForegroundNoActivate)
     }
 
     test_gecko_shape_own_thread(main);
+    test_gecko_shape_control(main);
     test_gecko_shape_second_thread(main);
     test_noactivate_show_own_thread(main);
     test_noactivate_setactive_own_thread(main);
     test_hidden_ordinary_window(main);
+    test_noactivate_click_own_thread(main);
+    test_noactivate_click_second_thread(main);
 
     sprintf(cmdline, "\"%s\" ForegroundNoActivate child", test_argv[0]);
     ok(CreateProcessA(NULL, cmdline, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi),

@@ -1405,11 +1405,18 @@ IntUserSetActiveWindow(
 BOOL FASTCALL
 co_IntMouseActivateWindow(PWND Wnd)
 {
-   /* W11 measured (fgprobe2, real clicks): a no-activate window is activated
-      in its own queue; only a cross-queue foreground transfer is refused.
-      co_IntSetForegroundAndFocusWindow already routes the foreign-queue
-      case through an async SAW posted to the window's own thread.
-      WM_MOUSEACTIVATE (MA_NOACTIVATE) still lets the app refuse. */
+   /* W11 measured (fgprobe2, real clicks): a no-activate window activates in
+      its own queue and never takes the foreground from another queue. This
+      runs in the clicked window's thread, so SetActiveWindow reaches it
+      directly; co_IntSetForegroundAndFocusWindow would take the foreground
+      through the CanForceFG path of the same process. WM_MOUSEACTIVATE
+      (MA_NOACTIVATE) still lets the app refuse before we get here. */
+   if (Wnd && (Wnd->ExStyle & WS_EX_NOACTIVATE) &&
+       Wnd->head.pti->MessageQueue != gpqForeground)
+   {
+      co_IntSetActiveWindow(Wnd, TRUE, TRUE, FALSE);
+      return TRUE;
+   }
    return co_IntSetForegroundAndFocusWindow(Wnd, TRUE, TRUE, TRUE);
 }
 

@@ -1315,6 +1315,8 @@ DoUpdate:
          */
         RegRemoveObsoleteSettings(pSetupData->SetupInf, L"HiveInfs.Upgrade.Remove");
 
+        RegMergeWow64Classes(GetRootKeyByName(L"HKLM", NULL));
+
         /*
          * Remove device nodes the carried-over hive encoded under the previous
          * PCI DevFn layout, so the re-enumeration on first boot does not leave

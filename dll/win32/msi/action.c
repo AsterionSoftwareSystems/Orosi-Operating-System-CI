@@ -1018,6 +1018,64 @@ static LPWSTR folder_split_path(LPWSTR p, WCHAR ch)
     return p+1;
 }
 
+#ifdef __REACTOS__
+struct file_index
+{
+    UINT count;
+    MSIFILE **files;
+};
+
+static int __cdecl compare_files(const void *left, const void *right)
+{
+    return wcscmp((*(MSIFILE *const *)left)->File, (*(MSIFILE *const *)right)->File);
+}
+
+static UINT load_file_hash(MSIRECORD *row, void *param)
+{
+    struct file_index *index = param;
+    MSIFILE key, *wanted = &key, **found;
+
+    if (!(key.File = (WCHAR *)MSI_RecordGetString(row, 1)))
+        return ERROR_SUCCESS;
+    if (!(found = bsearch(&wanted, index->files, index->count, sizeof(*index->files), compare_files)))
+        return ERROR_SUCCESS;
+
+    (*found)->hash.dwFileHashInfoSize = sizeof(MSIFILEHASHINFO);
+    (*found)->hash.dwData[0] = MSI_RecordGetInteger(row, 3);
+    (*found)->hash.dwData[1] = MSI_RecordGetInteger(row, 4);
+    (*found)->hash.dwData[2] = MSI_RecordGetInteger(row, 5);
+    (*found)->hash.dwData[3] = MSI_RecordGetInteger(row, 6);
+    return ERROR_SUCCESS;
+}
+
+/* one pass over the table: a query for each file is quadratic, and packages have 20000 files */
+static UINT load_all_file_hashes(MSIPACKAGE *package)
+{
+    struct file_index index = { 0 };
+    MSIQUERY *view;
+    MSIFILE *file;
+    UINT i = 0;
+
+    if (list_empty(&package->files) ||
+        MSI_DatabaseOpenViewW(package->db, L"SELECT * FROM `MsiFileHash`", &view) != ERROR_SUCCESS)
+        return ERROR_SUCCESS;
+
+    index.count = list_count(&package->files);
+    if (!(index.files = malloc(index.count * sizeof(*index.files))))
+    {
+        msiobj_release(&view->hdr);
+        return ERROR_OUTOFMEMORY;
+    }
+    LIST_FOR_EACH_ENTRY(file, &package->files, MSIFILE, entry)
+        index.files[i++] = file;
+    qsort(index.files, index.count, sizeof(*index.files), compare_files);
+
+    MSI_IterateRecords(view, NULL, load_file_hash, &index);
+    msiobj_release(&view->hdr);
+    free(index.files);
+    return ERROR_SUCCESS;
+}
+#else
 static UINT load_file_hash(MSIPACKAGE *package, MSIFILE *file)
 {
     MSIQUERY *view = NULL;
@@ -1049,6 +1107,7 @@ done:
     if (row) msiobj_release(&row->hdr);
     return r;
 }
+#endif
 
 static UINT load_file_disk_id( MSIPACKAGE *package, MSIFILE *file )
 {
@@ -1121,7 +1180,9 @@ static UINT load_file(MSIRECORD *row, LPVOID param)
     }
     else file->IsCompressed = package->WordCount & msidbSumInfoSourceTypeCompressed;
 
+#ifndef __REACTOS__
     load_file_hash(package, file);
+#endif
     load_file_disk_id(package, file);
 
     TRACE("File loaded (file %s sequence %u)\n", debugstr_w(file->File), file->Sequence);
@@ -1144,6 +1205,10 @@ static UINT load_all_files(MSIPACKAGE *package)
 
     rc = MSI_IterateRecords(view, NULL, load_file, package);
     msiobj_release(&view->hdr);
+#ifdef __REACTOS__
+    if (rc == ERROR_SUCCESS)
+        rc = load_all_file_hashes(package);
+#endif
     return rc;
 }
 

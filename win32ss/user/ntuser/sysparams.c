@@ -1478,6 +1478,17 @@ SpiNotifyNCMetricsChanged(VOID)
     return TRUE;
 }
 
+/* Recompute the system metrics and let top level windows recalculate their
+   frames; used when the theme hooks register or unregister, because the classic
+   caption fallback in IntInitMetricValues depends on SRVINFO_APIHOOK. */
+VOID
+SpiThemeCaptionMetricsChanged(VOID)
+{
+    InitMetrics();
+    SpiNotifyNCMetricsChanged();
+}
+
+
 static
 UINT_PTR
 SpiGetSet(UINT uiAction, UINT uiParam, PVOID pvParam, FLONG fl)

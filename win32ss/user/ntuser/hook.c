@@ -161,6 +161,7 @@ UserRegisterUserApiHook(
 
     /* Register the api hook */
     gpsi->dwSRVIFlags |= SRVINFO_APIHOOK;
+    SpiThemeCaptionMetricsChanged();
 
     strUahModule = *pstrDllName;
     strUahInitFunc = *pstrFuncName;
@@ -228,6 +229,7 @@ UserUnregisterUserApiHook(VOID)
 
     /* Unregister the api hook */
     gpsi->dwSRVIFlags &= ~SRVINFO_APIHOOK;
+    SpiThemeCaptionMetricsChanged();
     ppiUahServer = NULL;
     ReleaseCapturedUnicodeString(&strUahModule, UserMode);
     ReleaseCapturedUnicodeString(&strUahInitFunc, UserMode);

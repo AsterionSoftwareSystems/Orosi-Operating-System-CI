@@ -83,6 +83,7 @@ jobs:
         . "$HOME/.local/opt/rosbe/rosbe-env.sh"
         ./configure.sh --clang -a amd64 \
           -DREACTOS_TARGET_NT=0xA00 \
+          -DDIAGDATA_CHANNEL= \
           -DLIBERNT_BUILD_UPDATE_PENDING=ON \
           -DLIBERNT_BUILD_S1_LABSTUBS=ON \
           -DENABLE_CCACHE=1

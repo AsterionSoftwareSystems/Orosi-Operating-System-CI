@@ -81,12 +81,12 @@ Scope scope_of(const ProgramId& id)
     return std::get<ArpProgramId>(id.source_identity).scope;
 }
 
-detail::PlanResult plan_for(const InstalledProgram& p, Action action, bool elevated)
+detail::PlanResult plan_for(const InstalledProgram& p, Action action, detail::Privilege privilege)
 {
     if (!action_capable(p, action))
         return detail::PlanResult{std::nullopt, make_error_code(errc::unsupported_action)};
     if (const MsiProgramId* msi = std::get_if<MsiProgramId>(&p.id.source_identity))
-        return detail::plan_msi(msi->product_code, msi->context, action, elevated);
+        return detail::plan_msi(msi->product_code, msi->context, action, privilege);
 
     const ArpProgramId& arp = std::get<ArpProgramId>(p.id.source_identity);
     detail::ArpRoot root;
@@ -95,7 +95,7 @@ detail::PlanResult plan_for(const InstalledProgram& p, Action action, bool eleva
         return detail::PlanResult{std::nullopt, make_error_code(errc::stale_identity)};
     const std::wstring& command = action == Action::modify ? facts.modify_path : facts.uninstall_string;
     detail::CommandSource source{root.scope, root.hive, root.path, root.wow, facts.key_name};
-    return detail::plan_command(source, command, action, elevated);
+    return detail::plan_command(source, command, action, privilege);
 }
 
 bool spanish()
@@ -232,7 +232,8 @@ ChangeState rescan(const ProgramId& id)
 bool same_plan(const detail::CommandPlan& a, const detail::CommandPlan& b)
 {
     return a.executable == b.executable && a.arguments == b.arguments && a.directory == b.directory &&
-           a.elevate == b.elevate && a.msi == b.msi && a.identity == b.identity;
+           a.elevate == b.elevate && a.msi == b.msi && a.identity == b.identity &&
+           a.payload_identity == b.payload_identity;
 }
 
 } // namespace
@@ -254,7 +255,7 @@ PrepareResult prepare(const PrepareRequest& request, std::stop_token stop)
     action.publisher = p.publisher;
     action.scope = scope_of(p.id);
     action.capable = action_capable(p, request.action);
-    detail::PlanResult plan = plan_for(p, request.action, detail::process_is_elevated());
+    detail::PlanResult plan = plan_for(p, request.action, detail::process_privilege());
     if (!plan.plan)
     {
         action.blocked_reason = plan.error;
@@ -274,8 +275,7 @@ ActionResult execute(const ActionRequest& request, std::stop_token stop)
     if (resolved.status != ResolveStatus::found)
         return result(Outcome::blocked, resolved.error ? resolved.error : make_error_code(errc::not_found));
     const InstalledProgram& p = *resolved.program;
-    bool elevated = detail::process_is_elevated();
-    detail::PlanResult planned = plan_for(p, request.action, elevated);
+    detail::PlanResult planned = plan_for(p, request.action, detail::process_privilege());
     if (!planned.plan)
         return result(Outcome::blocked, planned.error);
 
@@ -287,7 +287,7 @@ ActionResult execute(const ActionRequest& request, std::stop_token stop)
     ResolveResult again = resolve(request.program);
     if (again.status != ResolveStatus::found)
         return result(Outcome::blocked, make_error_code(errc::stale_identity));
-    detail::PlanResult recheck = plan_for(*again.program, request.action, detail::process_is_elevated());
+    detail::PlanResult recheck = plan_for(*again.program, request.action, detail::process_privilege());
     if (!recheck.plan)
         return result(Outcome::blocked, recheck.error);
     if (!same_plan(*planned.plan, *recheck.plan))
@@ -327,7 +327,11 @@ ActionResult execute(const ActionRequest& request, std::stop_token stop)
         PROCESS_INFORMATION pi{};
         if (!CreateProcessW(plan.executable.c_str(), command_line.data(), nullptr, nullptr, FALSE, 0, nullptr,
                             plan.directory.c_str(), &si, &pi))
+        {
+            if (GetLastError() == ERROR_ELEVATION_REQUIRED)
+                return result(Outcome::blocked, make_error_code(errc::untrusted_command));
             return result(Outcome::failed, make_error_code(errc::launch_failed));
+        }
         CloseHandle(pi.hThread);
         process = pi.hProcess;
         pid = pi.dwProcessId;

@@ -363,3 +363,6 @@
 #define IDS_UPGRADE_FINISH          5817
 #define IDS_ABORTUPGRADE            5818
 #define IDS_ABORTUPGRADE_RUNNING    5819
+#define IDS_CANCELUPGRADETITLE      5820
+#define IDS_RESTARTNOWBTN           5821
+#define IDS_STAYBTN                 5822

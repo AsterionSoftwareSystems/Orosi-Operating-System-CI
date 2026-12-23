@@ -435,6 +435,9 @@ BEGIN
     IDS_UPGRADE_PROCESSSUBTITLE "Setup replaces the system files, updates the registry and installs the bootloader. Your files, apps and settings are kept. This can take a few minutes."
     IDS_UPGRADE_DONETITLE "Orosi se ha actualizado"
     IDS_UPGRADE_FINISH "Orosi se ha actualizado. Haga clic en Reiniciar y quite la memoria USB cuando la pantalla se ponga negra o aparezca el logotipo. El equipo iniciará entonces Orosi desde su propio disco.\n\nNo quite la memoria USB antes de hacer clic en Reiniciar.\nHaga clic en Posponer para salir y reiniciar el equipo más tarde."
-    IDS_ABORTUPGRADE "Todavía no se ha cambiado nada en este equipo. Su Orosi, sus archivos y su configuración siguen como están.\n\n¿Desea salir del programa de instalación?"
+    IDS_ABORTUPGRADE "No se ha cambiado nada en este equipo. Su Orosi, sus archivos y su configuración siguen como están.\n\nPara iniciar su Orosi, haga clic en Reiniciar ahora y quite la memoria USB cuando la pantalla se ponga negra. Haga clic en Quedarse para volver al programa de instalación."
     IDS_ABORTUPGRADE_RUNNING "El programa de instalación está reemplazando los archivos de sistema de Orosi. Si lo detiene ahora, es posible que Orosi no se inicie en este equipo hasta que vuelva a ejecutar la actualización. Sus archivos se conservan.\n\n¿Desea detener la actualización?"
+    IDS_CANCELUPGRADETITLE "¿Reiniciar sin actualizar?"
+    IDS_RESTARTNOWBTN "&Reiniciar ahora"
+    IDS_STAYBTN "&Quedarse"
 END

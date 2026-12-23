@@ -1568,6 +1568,8 @@ wWinMain(
 
 Quit:
     FinishSetup(&SetupData.USetupData);
+    if (SetupData.bRestartRequested)
+        return SETUP_EXIT_RESTART;
     /* Started from a stick: msoobe restarts, so a pulled stick cannot fail the shutdown UI */
     if (SetupData.bMustReboot && SetupData.bUpgradeOnly && UpgradeResult == ERROR_SUCCESS)
         return ERROR_SUCCESS_REBOOT_REQUIRED;

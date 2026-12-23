@@ -70,8 +70,9 @@ public:
     VolumeCheck(_In_ PVolume TargetVolume,
                 _In_opt_ PNtfsCheckCallback Callback,
                 _In_opt_ void* Context,
+                _In_ ULONG CheckStage,
                 _Out_ PNtfsCheckResult Result)
-        : V(TargetVolume), Report(Callback), ReportContext(Context), Out(Result)
+        : V(TargetVolume), Report(Callback), ReportContext(Context), Out(Result), Stage(CheckStage)
     {
         V->ShapeVerifySuppressed++;
     }
@@ -107,6 +108,8 @@ private:
     PNtfsCheckCallback Report;
     void* ReportContext;
     PNtfsCheckResult Out;
+    ULONG Stage;
+    ULONG LastPercent = ~0UL;
 
     ULONG ClusterSize = 0;
     ULONG RecordSize = 0;
@@ -200,6 +203,18 @@ private:
         for (ULONG Index = FIELD_OFFSET(FileNameEx, NameLength); Index < Length; Index++)
             Hash = (Hash ^ Bytes[Index]) * 16777619u;
         return Hash;
+    }
+
+    /* Not through Event(), which counts what it does not know as a problem. */
+    void Progress(_In_ ULONGLONG Done, _In_ ULONG From, _In_ ULONG Span)
+    {
+        ULONG Percent = From + (ULONG)(Done * Span / RecordCount);
+
+        if (Report && Percent != LastPercent)
+        {
+            LastPercent = Percent;
+            Report(ReportContext, NtfsCheckProgress, Stage, Percent);
+        }
     }
 
     void Event(_In_ NtfsCheckEvent Kind, _In_ ULONGLONG Arg1, _In_ ULONGLONG Arg2)
@@ -2988,6 +3003,7 @@ VolumeCheck::Run(_In_ BOOLEAN Repair)
             return Status;
         for (ULONG Index = 0; Index < Count; Index++)
             CheckRecord(First + Index, Records + Index * RecordSize);
+        Progress(First + Count, 0, 50);
     }
 
     Status = CheckRecordsBeyondMft();
@@ -3024,6 +3040,7 @@ VolumeCheck::Run(_In_ BOOLEAN Repair)
     {
         if (TestBit(DirectoryMap, Number) && TestBit(InUseMap, Number))
             CheckDirectory(Number);
+        Progress(Number + 1, 50, 50);
     }
 
     for (ULONGLONG Number = 0; Number < RecordCount; Number++)
@@ -3091,7 +3108,8 @@ VerifyCheckedShape(
     NtfsShapeFault Fault;
     NTSTATUS Status;
 
-    Status = NtfsVerifyVolumeShapeBounded(DiskVolume, 0, NTFS_CHECK_SHAPE_INDEX_BYTES, &Stats, &Fault);
+    Status = NtfsVerifyVolumeShapeBounded(DiskVolume, 0, NTFS_CHECK_SHAPE_INDEX_BYTES, Callback, Context, &Stats,
+                                          &Fault);
     Result->ShapeFiles = Stats.FilesChecked;
     Result->ShapeSkippedIndexes = Stats.IndexesSkipped;
     if (Stats.IndexesSkipped && Callback)
@@ -3129,7 +3147,7 @@ NtfsVolumeCheck(
         return STATUS_INVALID_PARAMETER;
 
     {
-        VolumeCheck Check(reinterpret_cast<PVolume>(DiskVolume), Callback, Context, Result);
+        VolumeCheck Check(reinterpret_cast<PVolume>(DiskVolume), Callback, Context, 1, Result);
 
         Status = Check.Run(Repair);
     }
@@ -3148,7 +3166,7 @@ NtfsVolumeCheck(
     }
 
     {
-        VolumeCheck Check(reinterpret_cast<PVolume>(DiskVolume), Callback, Context, &Pass);
+        VolumeCheck Check(reinterpret_cast<PVolume>(DiskVolume), Callback, Context, 2, &Pass);
 
         Status = Check.Run(Repair);
     }

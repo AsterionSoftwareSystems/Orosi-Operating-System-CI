@@ -1,0 +1,18 @@
+[workspace]
+resolver = "2"
+members = [
+    "audiodg",
+    "orosi-audio-dsp",
+    "orosi-audio-engine",
+    "orosi-audio-proto",
+    "orosi-audio-win",
+    "orosi-audiosrv",
+]
+[profile.release]
+# Lives at the workspace root: a profile in a non-root package manifest
+# is ignored by cargo.
+panic = "abort"
+debug = false
+lto = true
+codegen-units = 1
+overflow-checks = true

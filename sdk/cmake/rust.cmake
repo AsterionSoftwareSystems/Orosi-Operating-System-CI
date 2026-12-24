@@ -210,7 +210,4 @@ function(add_rust_executable _target)
         VERBATIM)
 
     add_custom_target(${_target}_rust DEPENDS ${_out})
-    add_executable(${_target} IMPORTED GLOBAL)
-    set_target_properties(${_target} PROPERTIES IMPORTED_LOCATION ${_out})
-    add_dependencies(${_target} ${_target}_rust)
 endfunction()

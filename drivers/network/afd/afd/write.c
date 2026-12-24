@@ -821,6 +821,10 @@ AfdPacketSocketWriteData(PDEVICE_OBJECT DeviceObject, PIRP Irp,
 
     if( !SocketAcquireStateLock( FCB ) ) return LostSocket( Irp );
 
+    /* Datagram endpoints only */
+    if (!(FCB->Flags & AFD_ENDPOINT_CONNECTIONLESS))
+        return UnlockAndMaybeComplete(FCB, STATUS_INVALID_PARAMETER, Irp, 0);
+
     FCB->EventSelectDisabled &= ~AFD_EVENT_SEND;
 
     /* Check that the socket is bound */

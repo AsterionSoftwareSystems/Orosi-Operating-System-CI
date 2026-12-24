@@ -153,6 +153,44 @@ static void test_keep_attributes(void)
 
     }
 
+static void test_failed_copy(void)
+{
+    HANDLE target;
+    DWORD rc;
+
+    CreateDirectoryA("xcopysrc", NULL);
+    CreateDirectoryA("xcopysrc\\a", NULL);
+    CreateDirectoryA("xcopysrc\\b", NULL);
+    CopyFileA("xcopy1", "xcopysrc\\a\\used", FALSE);
+    CopyFileA("xcopy1", "xcopysrc\\b\\later", FALSE);
+    CreateDirectoryA("xcopydst", NULL);
+    CreateDirectoryA("xcopydst\\a", NULL);
+    target = CreateFileA("xcopydst\\a\\used", GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    ok(target != INVALID_HANDLE_VALUE, "Failed to create the target, error %lu\n", GetLastError());
+
+    rc = runcmd("xcopy xcopysrc\\a xcopydst\\a /Y");
+    ok(rc == 4, "xcopy to a file in use returned rc=%lu\n", rc);
+
+    rc = runcmd("xcopy xcopysrc xcopydst /E /Y");
+    ok(rc == 4, "xcopy to a file in use in a subfolder returned rc=%lu\n", rc);
+    ok(GetFileAttributesA("xcopydst\\b\\later") == INVALID_FILE_ATTRIBUTES, "xcopy went on after an error\n");
+
+    runcmd("xcopy xcopysrc xcopydst /E /Y /C");
+    ok(GetFileAttributesA("xcopydst\\b\\later") != INVALID_FILE_ATTRIBUTES, "xcopy /C stopped after an error\n");
+
+    CloseHandle(target);
+    DeleteFileA("xcopydst\\a\\used");
+    DeleteFileA("xcopydst\\b\\later");
+    RemoveDirectoryA("xcopydst\\a");
+    RemoveDirectoryA("xcopydst\\b");
+    RemoveDirectoryA("xcopydst");
+    DeleteFileA("xcopysrc\\a\\used");
+    DeleteFileA("xcopysrc\\b\\later");
+    RemoveDirectoryA("xcopysrc\\a");
+    RemoveDirectoryA("xcopysrc\\b");
+    RemoveDirectoryA("xcopysrc");
+}
+
 START_TEST(xcopy)
 {
     char tmpdir[MAX_PATH];
@@ -176,6 +214,7 @@ START_TEST(xcopy)
     test_date_format();
     test_parms_syntax();
     test_keep_attributes();
+    test_failed_copy();
 
     DeleteFileA("xcopy1");
     RemoveDirectoryA("xcopytest");

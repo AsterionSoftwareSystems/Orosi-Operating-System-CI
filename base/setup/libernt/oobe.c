@@ -1340,7 +1340,6 @@ ExpandStorageAndRestart(
                                    SHTDN_REASON_FLAG_PLANNED))
     {
         DPRINT1("Restart after the storage expansion failed, error %lu\n", GetLastError());
-        EndFirstBootSetup();
         return TRUE;
     }
 

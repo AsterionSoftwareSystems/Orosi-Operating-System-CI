@@ -36,7 +36,7 @@
 
 WINE_DEFAULT_DEBUG_CHANNEL(wevtapi);
 
-enum filter_kind { F_TRUE, F_AND, F_OR, F_NOT, F_CMP, F_PROVIDER, F_TIMEDIFF, F_SYSTEMTIME, F_BAND };
+enum filter_kind { F_TRUE, F_AND, F_OR, F_NOT, F_CMP, F_PROVIDER, F_TIMEDIFF, F_SYSTEMTIME, F_BAND, F_NEVER };
 enum filter_op { OP_EQ, OP_NE, OP_LT, OP_LE, OP_GT, OP_GE };
 enum filter_field { FLD_EVENTID, FLD_LEVEL, FLD_TASK, FLD_KEYWORDS, FLD_RECORDID };
 
@@ -192,49 +192,57 @@ static WCHAR *parse_string(struct parser *ps)
 
 static struct evt_filter *parse_expr(struct parser *ps);
 
-static BOOL time_digits(const WCHAR **text, unsigned int count, WORD *value)
+static BOOL time_digits(const WCHAR **text, unsigned int min, unsigned int max, WORD *value)
 {
+    unsigned int count = 0;
     WORD result = 0;
 
-    while (count--)
+    while (count < max && **text >= L'0' && **text <= L'9')
     {
-        if (**text < L'0' || **text > L'9') return FALSE;
         result = result * 10 + *(*text)++ - L'0';
+        count++;
     }
     *value = result;
-    return TRUE;
+    return count >= min;
 }
 
+/* As Windows: FALSE is a string that matches no event, an impossible date is time 0 */
 static BOOL parse_system_time(const WCHAR *text, ULONGLONG *value)
 {
     SYSTEMTIME st = {0}, check;
     FILETIME ft;
-    DWORD fraction = 0, scale = 1000000;
+    DWORD fraction = 0, scale = 1000000, digits = 0;
 
-    if (!time_digits(&text, 4, &st.wYear) || *text++ != L'-' ||
-        !time_digits(&text, 2, &st.wMonth) || *text++ != L'-' ||
-        !time_digits(&text, 2, &st.wDay) || *text++ != L'T' ||
-        !time_digits(&text, 2, &st.wHour) || *text++ != L':' ||
-        !time_digits(&text, 2, &st.wMinute) || *text++ != L':' ||
-        !time_digits(&text, 2, &st.wSecond))
+    while (*text == L' ') text++;
+    if (!time_digits(&text, 4, 4, &st.wYear) || *text++ != L'-' ||
+        !time_digits(&text, 1, 2, &st.wMonth) || *text++ != L'-' ||
+        !time_digits(&text, 1, 2, &st.wDay) || *text++ != L'T' ||
+        !time_digits(&text, 1, 2, &st.wHour) || *text++ != L':' ||
+        !time_digits(&text, 1, 2, &st.wMinute) || *text++ != L':' ||
+        !time_digits(&text, 1, 2, &st.wSecond))
         return FALSE;
     if (*text == L'.')
     {
         text++;
-        if (*text < L'0' || *text > L'9') return FALSE;
         while (*text >= L'0' && *text <= L'9')
         {
-            if (!scale) return FALSE;
+            if (++digits > 9) return FALSE;
             fraction += (*text++ - L'0') * scale;
             scale /= 10;
         }
+        if (!digits) return FALSE;
     }
-    if (*text++ != L'Z' || *text) return FALSE;
+    if (*text != L'Z')
+    {
+        while (*text == L' ') text++;
+        if (*text) return FALSE;
+    }
     if (!SystemTimeToFileTime(&st, &ft) || !FileTimeToSystemTime(&ft, &check) ||
         st.wYear != check.wYear || st.wMonth != check.wMonth || st.wDay != check.wDay ||
         st.wHour != check.wHour || st.wMinute != check.wMinute || st.wSecond != check.wSecond)
-        return FALSE;
-    *value = (((ULONGLONG)ft.dwHighDateTime << 32) | ft.dwLowDateTime) + fraction;
+        *value = 0;
+    else
+        *value = (((ULONGLONG)ft.dwHighDateTime << 32) | ft.dwLowDateTime) + fraction;
     return TRUE;
 }
 
@@ -254,7 +262,7 @@ static struct evt_filter *parse_predicate(struct parser *ps)
         {
             if (!(f = new_filter(ps, F_SYSTEMTIME))) return NULL;
             if (parse_op(ps, &f->op)) f->str = parse_string(ps);
-            if (f->str && !parse_system_time(f->str, &f->value)) ps->error = TRUE;
+            if (f->str && !parse_system_time(f->str, &f->value)) f->kind = F_NEVER;
             return f;
         }
         if (match_tok(ps, L"timediff"))
@@ -1056,6 +1064,8 @@ static BOOL filter_match_time(const struct evt_filter *f, const EVENTLOGRECORD *
         BOOL eq = !lstrcmpiW((const WCHAR *)(r + 1), f->str);
         return f->op == OP_EQ ? eq : !eq;
     }
+    case F_NEVER:
+        return FALSE;
     case F_SYSTEMTIME:
         return compare(time, f->op, f->value);
     case F_TIMEDIFF:

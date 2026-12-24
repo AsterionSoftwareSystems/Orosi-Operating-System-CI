@@ -2598,16 +2598,18 @@ USBPORT_WorkerThread(IN PVOID StartContext)
                               FALSE,
                               Retry ? &RetryTime : NULL);
 
-        if ((FdoExtension->Flags & USBPORT_FLAG_WORKER_THREAD_EXIT) && !Retry)
-        {
-            break;
-        }
-
         KeQuerySystemTime(&NewTime);
 
         KeAcquireSpinLock(&FdoExtension->WorkerThreadEventSpinLock, &OldIrql);
         KeClearEvent(&FdoExtension->WorkerThreadEvent);
         KeReleaseSpinLock(&FdoExtension->WorkerThreadEventSpinLock, OldIrql);
+
+        /* Only after the clear: a stop that comes in between must not lose its signal. */
+        if ((FdoExtension->Flags & USBPORT_FLAG_WORKER_THREAD_EXIT) && !Retry)
+        {
+            break;
+        }
+
         DPRINT_CORE("USBPORT_WorkerThread: run\n");
 
         if (FdoExtension->MiniPortFlags & USBPORT_MPFLAG_INTERRUPTS_ENABLED)
@@ -2625,7 +2627,7 @@ USBPORT_WorkerThread(IN PVOID StartContext)
 
         Retry = USBPORT_WorkerThreadHandler(FdoDevice);
     }
-    while (!(FdoExtension->Flags & USBPORT_FLAG_WORKER_THREAD_ON));
+    while (Retry || !(FdoExtension->Flags & USBPORT_FLAG_WORKER_THREAD_EXIT));
 
     PsTerminateSystemThread(0);
 }

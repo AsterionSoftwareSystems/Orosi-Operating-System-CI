@@ -100,6 +100,12 @@ LdrUnloadAlternateResourceModule(
 //
 NTSTATUS
 NTAPI
+LdrGetDllFullName(
+    _In_opt_ PVOID BaseAddress,
+    _Inout_ PUNICODE_STRING FullDllName);
+
+NTSTATUS
+NTAPI
 LdrGetProcedureAddress(
     _In_ PVOID BaseAddress,
     _In_opt_ _When_(Ordinal == 0, _Notnull_) PANSI_STRING Name,

@@ -20,6 +20,9 @@ BOOL g_DllMainReturn = TRUE;
 
 ULONG g_BaseHandlers = 0;
 
+/* Another test that loads load_notifications.dll sets this and gets DllMain instead */
+BOOL (WINAPI *g_DllMainHook)(HINSTANCE hDllHandle, DWORD dwReason, LPVOID lpvReserved);
+
 DWORD g_dwWinVer = 0;
 
 ULONG CountHandlers(VOID)
@@ -45,6 +48,9 @@ VOID WINAPI notify_TlsCallback(IN HINSTANCE hDllHandle, IN DWORD dwReason, IN LP
 {
     ULONG handlers = CountHandlers() - g_BaseHandlers;
 
+    if (g_DllMainHook)
+        return;
+
     InterlockedIncrement(&g_TlsCalled);
     if (dwReason == DLL_PROCESS_ATTACH)
     {
@@ -67,6 +73,9 @@ int g_DLL_DETACH = sizeof(void *) == sizeof(ULONGLONG) ? 0 : 2;
 BOOL WINAPI notify_DllMain(IN HINSTANCE hDllHandle, IN DWORD dwReason, IN LPVOID lpvReserved)
 {
     ULONG handlers = CountHandlers() - g_BaseHandlers;
+
+    if (g_DllMainHook)
+        return g_DllMainHook(hDllHandle, dwReason, lpvReserved);
 
     InterlockedIncrement(&g_DllMainCalled);
     if (dwReason == DLL_PROCESS_ATTACH)

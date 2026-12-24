@@ -7,6 +7,7 @@
 
 #include <apitest.h>
 #include <windows.h>
+#include <strsafe.h>
 #include <winevt.h>
 #include "evtxlib.h"
 
@@ -143,6 +144,57 @@ static void query_ids(const WCHAR *path, const WCHAR *xpath, DWORD flags, const 
     EvtClose(query);
 }
 
+static void query_time_strings(const WCHAR *path, const DWORD *all, const DWORD *from3, const DWORD *third)
+{
+    /* Values from Windows 11 26100 */
+    static const WCHAR *readable[] =
+    {
+        L"2026-12-22T21:45:03", L"2026-12-22T21:45:03.000000000Z", L"2026-12-22T21:45:3Z",
+        L" 2026-12-22T21:45:03Z", L"2026-12-22T21:45:03Z ", L"2026-12-22T21:45:03Zx",
+    };
+    static const WCHAR *impossible[] =
+    {
+        L"2026-13-01T00:00:00Z", L"2026-00-01T00:00:00Z", L"2026-02-30T00:00:00Z",
+        L"2026-12-22T24:00:00Z", L"2026-12-22T21:60:00Z", L"1600-01-01T00:00:00Z",
+    };
+    static const WCHAR *unreadable[] =
+    {
+        L"2026-12-22T21:45:03.0000000000Z", L"2026-12-22T21:45:03.Z", L"2026-12-22",
+        L"2026-12-22T21:45Z", L"2026-12-22T21:45:03+03:00", L"2026-12-22T21:45:03+00:00",
+        L"2026-12-22T21:45:03z", L"2026-12-22 21:45:03Z", L"abc", L"",
+    };
+    static const WCHAR *ops[] = { L"=", L"!=", L">=", L"<=", L">", L"<" };
+    WCHAR query[256];
+    unsigned int i, op;
+
+    for (i = 0; i < ARRAYSIZE(readable); i++)
+    {
+        StringCchPrintfW(query, ARRAYSIZE(query), L"*[System[TimeCreated[@SystemTime >= '%s']]]", readable[i]);
+        query_ids(path, query, 0, from3, 4);
+        StringCchPrintfW(query, ARRAYSIZE(query), L"*[System[TimeCreated[@SystemTime = '%s']]]", readable[i]);
+        query_ids(path, query, 0, third, 1);
+    }
+    for (i = 0; i < ARRAYSIZE(impossible); i++)
+    {
+        for (op = 0; op < ARRAYSIZE(ops); op++)
+        {
+            /* != >= > hold for every event */
+            StringCchPrintfW(query, ARRAYSIZE(query), L"*[System[TimeCreated[@SystemTime %s '%s']]]", ops[op], impossible[i]);
+            query_ids(path, query, 0, all, (op == 1 || op == 2 || op == 4) ? 6 : 0);
+        }
+    }
+    for (i = 0; i < ARRAYSIZE(unreadable); i++)
+    {
+        for (op = 0; op < ARRAYSIZE(ops); op++)
+        {
+            StringCchPrintfW(query, ARRAYSIZE(query), L"*[System[TimeCreated[@SystemTime %s '%s']]]", ops[op], unreadable[i]);
+            query_ids(path, query, 0, all, 0);
+        }
+        StringCchPrintfW(query, ARRAYSIZE(query), L"*[System[TimeCreated[@SystemTime = '%s' or @SystemTime >= '2026-12-22T21:45:03Z']]]", unreadable[i]);
+        query_ids(path, query, 0, from3, 4);
+    }
+}
+
 START_TEST(TimeQuery)
 {
     static const DWORD forward[] = {1, 2, 3, 4, 5, 6}, reverse[] = {6, 5, 4, 3, 2, 1};
@@ -175,6 +227,9 @@ START_TEST(TimeQuery)
         query_ids(path, L"*[System[TimeCreated[@SystemTime <= '2026-12-22T21:45:02.9999999Z']]]", 0, lt, ARRAYSIZE(lt));
         query_ids(path, L"*[System[TimeCreated[timediff(@SystemTime) <= 9000000000000]]]", 0, forward, ARRAYSIZE(forward));
         query_ids(path, L"*[System[TimeCreated[timediff(@SystemTime) >= -9000000000000]]]", 0, forward, ARRAYSIZE(forward));
+        query_time_strings(path, forward, ge, equal);
+        query_ids(path, L"*[System[TimeCreated[@SystemTime >= '2026-13-01T00:00:00Z']]]", EvtQueryReverseDirection, reverse, ARRAYSIZE(reverse));
+        query_ids(path, L"*[System[TimeCreated[@SystemTime = '2026-12-22']]]", EvtQueryReverseDirection, reverse, 0);
     }
     made = make_log(path, 1234567);
     ok(made, "Cannot create fractional timestamp fixture: %lu\n", GetLastError());

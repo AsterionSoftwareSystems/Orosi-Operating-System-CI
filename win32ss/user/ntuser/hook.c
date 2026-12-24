@@ -210,6 +210,24 @@ UserRegisterUserApiHook(
 
 BOOL
 FASTCALL
+UserSetThemeActive(BOOL bActive)
+{
+    /* Only the process that registered the api hook may speak for the theme,
+       like UserUnregisterUserApiHook checks ppiUahServer. */
+    if (ppiUahServer != PsGetCurrentProcessWin32Process())
+        return FALSE;
+
+    if (bActive)
+        gpsi->dwSRVIFlags |= SRVINFO_THEMEACTIVE;
+    else
+        gpsi->dwSRVIFlags &= ~SRVINFO_THEMEACTIVE;
+
+    SpiThemeCaptionMetricsChanged();
+    return TRUE;
+}
+
+BOOL
+FASTCALL
 UserUnregisterUserApiHook(VOID)
 {
     PTHREADINFO pti;
@@ -230,8 +248,10 @@ UserUnregisterUserApiHook(VOID)
 
     TRACE("UserUnregisterUserApiHook. Server PID: %p\n", PsGetProcessId(pti->ppi->peProcess));
 
-    /* Unregister the api hook */
+    /* Unregister the api hook; the theme signal dies with it, so a stopped
+       or crashed Themes service cannot leave the session looking themed. */
     gpsi->dwSRVIFlags &= ~SRVINFO_APIHOOK;
+    gpsi->dwSRVIFlags &= ~SRVINFO_THEMEACTIVE;
     ppiUahServer = NULL;
     ReleaseCapturedUnicodeString(&strUahModule, UserMode);
     ReleaseCapturedUnicodeString(&strUahInitFunc, UserMode);

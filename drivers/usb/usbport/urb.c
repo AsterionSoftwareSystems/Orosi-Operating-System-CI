@@ -105,7 +105,7 @@ USBPORT_HandleOpenStaticStreams(IN PDEVICE_OBJECT FdoDevice,
     if (!USBPORT_ValidatePipeHandle(DeviceHandle, PipeHandle))
         return USBPORT_USBDStatusToNtStatus(Urb, USBD_STATUS_INVALID_PIPE_HANDLE);
 
-    if (PipeHandle->BasePipe)
+    if (PipeHandle->BasePipe || (PipeHandle->Flags & PIPE_HANDLE_FLAG_NULL_PACKET_SIZE))
         return USBPORT_USBDStatusToNtStatus(Urb, USBD_STATUS_INVALID_PIPE_HANDLE);
 
     Endpoint = PipeHandle->Endpoint;
@@ -306,7 +306,7 @@ USBPORT_HandleGetIsochPipeDelays(IN PURB Urb)
     ULONG Delay;
 
     PipeHandle = Urb->UrbGetIsochPipeTransferPathDelays.PipeHandle;
-    if (!PipeHandle || !PipeHandle->Endpoint)
+    if (!PipeHandle || !PipeHandle->Endpoint || (PipeHandle->Flags & PIPE_HANDLE_FLAG_NULL_PACKET_SIZE))
     {
         return USBPORT_USBDStatusToNtStatus(Urb,
                                             USBD_STATUS_INVALID_PIPE_HANDLE);
@@ -399,6 +399,11 @@ USBPORT_ResetPipe(IN PDEVICE_OBJECT FdoDevice,
         return USBPORT_USBDStatusToNtStatus(Urb, USBD_STATUS_INVALID_PIPE_HANDLE);
     }
 
+    if (PipeHandle->Flags & PIPE_HANDLE_FLAG_NULL_PACKET_SIZE)
+    {
+        return USBPORT_USBDStatusToNtStatus(Urb, USBD_STATUS_SUCCESS);
+    }
+
     Endpoint = PipeHandle->Endpoint;
 
     KeAcquireSpinLock(&Endpoint->EndpointSpinLock, &Endpoint->EndpointOldIrql);
@@ -477,6 +482,11 @@ USBPORT_ClearStall(IN PDEVICE_OBJECT FdoDevice,
     {
         return USBPORT_USBDStatusToNtStatus(Urb,
                                             USBD_STATUS_INVALID_PIPE_HANDLE);
+    }
+
+    if (PipeHandle->Flags & PIPE_HANDLE_FLAG_NULL_PACKET_SIZE)
+    {
+        return USBPORT_USBDStatusToNtStatus(Urb, USBD_STATUS_SUCCESS);
     }
 
     Endpoint = PipeHandle->Endpoint;
@@ -1025,7 +1035,8 @@ USBPORT_ValidateURB(IN PDEVICE_OBJECT FdoDevice,
         }
     }
 
-    if (!USBPORT_ValidatePipeHandle(DeviceHandle, UrbRequest->PipeHandle))
+    if (!USBPORT_ValidatePipeHandle(DeviceHandle, UrbRequest->PipeHandle) ||
+        (((PUSBPORT_PIPE_HANDLE)UrbRequest->PipeHandle)->Flags & PIPE_HANDLE_FLAG_NULL_PACKET_SIZE))
     {
         Status = USBPORT_USBDStatusToNtStatus(Urb,
                                               USBD_STATUS_INVALID_PIPE_HANDLE);

@@ -1340,7 +1340,7 @@ USBPORT_AbortTransfers(IN PDEVICE_OBJECT FdoDevice,
 
         HandleList = HandleList->Flink;
 
-        if (!(PipeHandle->Flags & DEVICE_HANDLE_FLAG_ROOTHUB))
+        if (!(PipeHandle->Flags & PIPE_HANDLE_FLAG_NULL_PACKET_SIZE))
         {
             PipeHandle->Endpoint->Flags |= ENDPOINT_FLAG_ABORTING;
 
@@ -1382,7 +1382,7 @@ USBPORT_AbortTransfers(IN PDEVICE_OBJECT FdoDevice,
 
                 HandleList = HandleList->Flink;
 
-                if (!(PipeHandle->Flags & DEVICE_HANDLE_FLAG_ROOTHUB) &&
+                if (!(PipeHandle->Flags & PIPE_HANDLE_FLAG_NULL_PACKET_SIZE) &&
                     PipeHandle->Endpoint)
                 {
                     KeAcquireSpinLock(&PipeHandle->Endpoint->EndpointSpinLock, &OldIrql);

@@ -511,28 +511,34 @@ USBPORT_CancelPendingTransferIrp(IN PDEVICE_OBJECT DeviceObject,
 
     IoReleaseCancelSpinLock(Irp->CancelIrql);
 
-    KeAcquireSpinLock(&FdoExtension->FlushPendingTransferSpinLock, &OldIrql);
+    KeRaiseIrql(DISPATCH_LEVEL, &OldIrql);
+    KeAcquireSpinLockAtDpcLevel(&FdoExtension->FlushPendingTransferSpinLock);
 
     irp = USBPORT_RemovePendingTransferIrp(FdoDevice, Irp);
 
     if (!irp)
     {
-        KeReleaseSpinLock(&FdoExtension->FlushPendingTransferSpinLock,
-                          OldIrql);
+        KeReleaseSpinLockFromDpcLevel(&FdoExtension->FlushPendingTransferSpinLock);
+        KeLowerIrql(OldIrql);
         return;
     }
 
     KeAcquireSpinLockAtDpcLevel(&Endpoint->EndpointSpinLock);
 
+    InterlockedIncrement(&Endpoint->PinCount);
     RemoveEntryList(&Transfer->TransferLink);
 
     Transfer->TransferLink.Flink = NULL;
     Transfer->TransferLink.Blink = NULL;
 
     KeReleaseSpinLockFromDpcLevel(&Endpoint->EndpointSpinLock);
-    KeReleaseSpinLock(&FdoExtension->FlushPendingTransferSpinLock, OldIrql);
+    KeReleaseSpinLockFromDpcLevel(&FdoExtension->FlushPendingTransferSpinLock);
 
     USBPORT_CompleteTransferSafe(Transfer, USBD_STATUS_CANCELED);
+    USBPORT_FlushPendingTransfers(Endpoint);
+
+    InterlockedDecrement(&Endpoint->PinCount);
+    KeLowerIrql(OldIrql);
 }
 
 VOID
@@ -560,13 +566,15 @@ USBPORT_CancelActiveTransferIrp(IN PDEVICE_OBJECT DeviceObject,
 
     IoReleaseCancelSpinLock(Irp->CancelIrql);
 
-    KeAcquireSpinLock(&FdoExtension->FlushTransferSpinLock, &OldIrql);
+    KeRaiseIrql(DISPATCH_LEVEL, &OldIrql);
+    KeAcquireSpinLockAtDpcLevel(&FdoExtension->FlushTransferSpinLock);
 
     irp = USBPORT_FindActiveTransferIrp(FdoDevice, Irp);
 
     if (!irp)
     {
-        KeReleaseSpinLock(&FdoExtension->FlushTransferSpinLock, OldIrql);
+        KeReleaseSpinLockFromDpcLevel(&FdoExtension->FlushTransferSpinLock);
+        KeLowerIrql(OldIrql);
         return;
     }
 
@@ -579,6 +587,7 @@ USBPORT_CancelActiveTransferIrp(IN PDEVICE_OBJECT DeviceObject,
                 Urb,
                 Transfer);
 
+    InterlockedIncrement(&Endpoint->PinCount);
     KeAcquireSpinLockAtDpcLevel(&Endpoint->EndpointSpinLock);
 
     Transfer->Flags |= TRANSFER_FLAG_CANCELED;
@@ -604,7 +613,8 @@ USBPORT_CancelActiveTransferIrp(IN PDEVICE_OBJECT DeviceObject,
         KeReleaseSpinLockFromDpcLevel(&Transfer->TransferSpinLock);
     }
 
-    if (!(Transfer->Flags & (TRANSFER_FLAG_SUBMITED | TRANSFER_FLAG_PARENT)) &&
+    if (!(Transfer->Flags & (TRANSFER_FLAG_SUBMITED | TRANSFER_FLAG_PARENT | TRANSFER_FLAG_COMPLETED)) &&
+        !Transfer->MappingLink.Flink &&
         Transfer->TransferLink.Flink &&
         Transfer->TransferLink.Blink)
     {
@@ -614,7 +624,7 @@ USBPORT_CancelActiveTransferIrp(IN PDEVICE_OBJECT DeviceObject,
     }
 
     KeReleaseSpinLockFromDpcLevel(&Endpoint->EndpointSpinLock);
-    KeReleaseSpinLock(&FdoExtension->FlushTransferSpinLock, OldIrql);
+    KeReleaseSpinLockFromDpcLevel(&FdoExtension->FlushTransferSpinLock);
 
     if (CompleteNonSubmitted)
         USBPORT_FlushCancelList(Endpoint);
@@ -622,7 +632,9 @@ USBPORT_CancelActiveTransferIrp(IN PDEVICE_OBJECT DeviceObject,
     USBPORT_InvalidateEndpointHandler(FdoDevice,
                                       Endpoint,
                                       INVALIDATE_ENDPOINT_WORKER_THREAD);
-    return;
+
+    InterlockedDecrement(&Endpoint->PinCount);
+    KeLowerIrql(OldIrql);
 }
 
 VOID
@@ -670,6 +682,20 @@ USBPORT_FlushAbortList(IN PUSBPORT_ENDPOINT Endpoint)
         }
 
         Entry = Transfer->TransferLink.Flink;
+    }
+
+    for (Entry = Endpoint->MappingList.Flink;
+         Entry != &Endpoint->MappingList;
+         Entry = Entry->Flink)
+    {
+        Transfer = CONTAINING_RECORD(Entry, USBPORT_TRANSFER, MappingLink);
+
+        if (Transfer->Flags & TRANSFER_FLAG_ABORTED)
+        {
+            KeReleaseSpinLock(&Endpoint->EndpointSpinLock,
+                              Endpoint->EndpointOldIrql);
+            return;
+        }
     }
 
     Entry = Endpoint->TransferList.Flink;
@@ -750,11 +776,15 @@ USBPORT_FlushCancelList(IN PUSBPORT_ENDPOINT Endpoint)
     PIRP Irp;
     KIRQL OldIrql;
     KIRQL PrevIrql;
+    KIRQL EntryIrql;
 
     DPRINT_CORE("USBPORT_FlushCancelList: ... \n");
 
     FdoDevice = Endpoint->FdoDevice;
     FdoExtension = FdoDevice->DeviceExtension;
+
+    KeRaiseIrql(DISPATCH_LEVEL, &EntryIrql);
+    InterlockedIncrement(&Endpoint->PinCount);
 
     KeAcquireSpinLock(&FdoExtension->FlushTransferSpinLock, &OldIrql);
     KeAcquireSpinLockAtDpcLevel(&Endpoint->EndpointSpinLock);
@@ -814,6 +844,9 @@ USBPORT_FlushCancelList(IN PUSBPORT_ENDPOINT Endpoint)
     KeReleaseSpinLock(&FdoExtension->FlushTransferSpinLock, OldIrql);
 
     USBPORT_FlushAbortList(Endpoint);
+
+    InterlockedDecrement(&Endpoint->PinCount);
+    KeLowerIrql(EntryIrql);
 }
 
 VOID
@@ -824,7 +857,7 @@ USBPORT_FlushPendingTransfers(IN PUSBPORT_ENDPOINT Endpoint)
     PUSBPORT_DEVICE_EXTENSION FdoExtension;
     BOOLEAN IsMapTransfer;
     BOOLEAN IsEnd = FALSE;
-    BOOLEAN PendingDrained;
+    LONG Requests;
     PLIST_ENTRY List;
     PUSBPORT_TRANSFER Transfer;
     PURB Urb;
@@ -837,7 +870,8 @@ USBPORT_FlushPendingTransfers(IN PUSBPORT_ENDPOINT Endpoint)
     FdoDevice = Endpoint->FdoDevice;
     FdoExtension = FdoDevice->DeviceExtension;
 
-    if (InterlockedCompareExchange(&Endpoint->FlushPendingLock, 1, 0))
+    /* A caller that finds the flush busy leaves its count, and the flush makes one more pass. */
+    if (InterlockedIncrement(&Endpoint->FlushPendingRequests) != 1)
     {
         DPRINT_CORE("USBPORT_FlushPendingTransfers: Endpoint Locked \n");
         return;
@@ -846,7 +880,8 @@ USBPORT_FlushPendingTransfers(IN PUSBPORT_ENDPOINT Endpoint)
     while (TRUE)
     {
         IsMapTransfer = 0;
-        PendingDrained = FALSE;
+        IsEnd = FALSE;
+        Requests = InterlockedCompareExchange(&Endpoint->FlushPendingRequests, 0, 0);
 
         KeAcquireSpinLock(&FdoExtension->FlushPendingTransferSpinLock,
                           &OldIrql);
@@ -906,7 +941,6 @@ USBPORT_FlushPendingTransfers(IN PUSBPORT_ENDPOINT Endpoint)
                               OldIrql);
 
             IsEnd = TRUE;
-            PendingDrained = TRUE;
             goto Worker;
         }
 
@@ -951,6 +985,7 @@ USBPORT_FlushPendingTransfers(IN PUSBPORT_ENDPOINT Endpoint)
         RemoveEntryList(&Transfer->TransferLink);
         Transfer->TransferLink.Flink = NULL;
         Transfer->TransferLink.Blink = NULL;
+        InsertTailList(&Endpoint->MappingList, &Transfer->MappingLink);
 
         if (Irp)
         {
@@ -970,6 +1005,10 @@ USBPORT_FlushPendingTransfers(IN PUSBPORT_ENDPOINT Endpoint)
             if (Irp->Cancel && IoSetCancelRoutine(Irp, NULL))
             {
                 DPRINT_CORE("USBPORT_FlushPendingTransfers: irp - %p\n", Irp);
+
+                KeAcquireSpinLockAtDpcLevel(&Endpoint->EndpointSpinLock);
+                USBPORT_EndTransferMapping(Transfer);
+                KeReleaseSpinLockFromDpcLevel(&Endpoint->EndpointSpinLock);
 
                 KeReleaseSpinLock(&FdoExtension->FlushTransferSpinLock,
                                   OldIrql);
@@ -1005,28 +1044,8 @@ Worker:
 Next:
         if (IsEnd)
         {
-            /*
-             * Before releasing the lock, re-check if a new transfer was
-             * queued to PendingTransferList while we held FlushPendingLock.
-             * This happens when a completion callback (running on another
-             * CPU via FlushDoneTransfers) submits a follow-up transfer
-             * while this FlushPendingTransfers instance is still active
-             * (e.g. inside EndpointWorker -> PollEndpoint).  Without this
-             * re-check the new transfer would be stranded because the
-             * WorkerDPC scheduled by FlushDoneTransfers is suppressed by
-             * the IsrDpcHandlerCounter reentrancy guard.
-             */
-            InterlockedDecrement(&Endpoint->FlushPendingLock);
-
-            if (PendingDrained)
-            {
-                KeAcquireSpinLock(&Endpoint->EndpointSpinLock, &OldIrql);
-                IsEnd = IsListEmpty(&Endpoint->PendingTransferList);
-                KeReleaseSpinLock(&Endpoint->EndpointSpinLock, OldIrql);
-
-                if (!IsEnd && !InterlockedCompareExchange(&Endpoint->FlushPendingLock, 1, 0))
-                    continue;
-            }
+            if (InterlockedCompareExchange(&Endpoint->FlushPendingRequests, 0, Requests) != Requests)
+                continue;
 
             DPRINT_CORE("USBPORT_FlushPendingTransfers: Endpoint Unlocked. Exit\n");
             return;
@@ -1051,6 +1070,15 @@ USBPORT_QueuePendingUrbToEndpoint(IN PUSBPORT_ENDPOINT Endpoint,
         Transfer->Time.QuadPart = KeQueryInterruptTime() + (ULONGLONG)Transfer->TimeOut * 10000;
     Urb->UrbHeader.Status = USBD_STATUS_PENDING;
     ExInterlockedInsertTailList(&Endpoint->PendingTransferList, &Transfer->TransferLink, &Endpoint->EndpointSpinLock);
+}
+
+VOID
+NTAPI
+USBPORT_EndTransferMapping(IN PUSBPORT_TRANSFER Transfer)
+{
+    RemoveEntryList(&Transfer->MappingLink);
+    Transfer->MappingLink.Flink = NULL;
+    Transfer->MappingLink.Blink = NULL;
 }
 
 BOOLEAN
@@ -1078,6 +1106,7 @@ USBPORT_QueueActiveUrbToEndpoint(IN PUSBPORT_ENDPOINT Endpoint,
     if ((Endpoint->Flags & ENDPOINT_FLAG_NUKE) ||
         (Transfer->Flags & TRANSFER_FLAG_ABORTED))
     {
+        USBPORT_EndTransferMapping(Transfer);
         InsertTailList(&Endpoint->CancelList, &Transfer->TransferLink);
 
         KeReleaseSpinLock(&Endpoint->EndpointSpinLock,
@@ -1100,6 +1129,7 @@ USBPORT_QueueActiveUrbToEndpoint(IN PUSBPORT_ENDPOINT Endpoint,
                    Transfer->TransferParameters.TransferFlags,
                    Transfer->TransferBufferMDL);
         }
+        USBPORT_EndTransferMapping(Transfer);
         InsertTailList(&Endpoint->TransferList, &Transfer->TransferLink);
 
         KeReleaseSpinLock(&Endpoint->EndpointSpinLock,
@@ -1145,6 +1175,7 @@ USBPORT_QueuePendingTransferIrp(IN PIRP Irp)
     PUSBPORT_ENDPOINT Endpoint;
     PDEVICE_OBJECT FdoDevice;
     PUSBPORT_DEVICE_EXTENSION FdoExtension;
+    KIRQL OldIrql;
 
     DPRINT_CORE("USBPORT_QueuePendingTransferIrp: Irp - %p\n", Irp);
 
@@ -1159,17 +1190,22 @@ USBPORT_QueuePendingTransferIrp(IN PIRP Irp)
     Irp->IoStatus.Status = STATUS_PENDING;
     IoMarkIrpPending(Irp);
 
+    /* USBPORT_CancelPendingTransferIrp takes this lock too. */
+    KeAcquireSpinLock(&FdoExtension->FlushPendingTransferSpinLock, &OldIrql);
+
     IoSetCancelRoutine(Irp, USBPORT_CancelPendingTransferIrp);
 
     if (Irp->Cancel && IoSetCancelRoutine(Irp, NULL))
     {
+        KeReleaseSpinLock(&FdoExtension->FlushPendingTransferSpinLock, OldIrql);
         USBPORT_CompleteTransferSafe(Transfer, USBD_STATUS_CANCELED);
+        return;
     }
-    else
-    {
-        USBPORT_InsertIrpInTable(FdoExtension->PendingIrpTable, Irp);
-        USBPORT_QueuePendingUrbToEndpoint(Endpoint, Urb);
-    }
+
+    USBPORT_InsertIrpInTable(FdoExtension->PendingIrpTable, Irp);
+    USBPORT_QueuePendingUrbToEndpoint(Endpoint, Urb);
+
+    KeReleaseSpinLock(&FdoExtension->FlushPendingTransferSpinLock, OldIrql);
 }
 
 VOID
@@ -1181,6 +1217,7 @@ USBPORT_QueueTransferUrb(IN PURB Urb)
     PIRP Irp;
     PUSBPORT_DEVICE_HANDLE DeviceHandle;
     PUSBPORT_TRANSFER_PARAMETERS Parameters;
+    KIRQL OldIrql;
 
     DPRINT_CORE("USBPORT_QueueTransferUrb: Urb - %p\n", Urb);
 
@@ -1189,6 +1226,7 @@ USBPORT_QueueTransferUrb(IN PURB Urb)
 
     Transfer = Urb->UrbControlTransfer.hca.Reserved8[0];
     Parameters = &Transfer->TransferParameters;
+    DeviceHandle = Urb->UrbHeader.UsbdDeviceHandle;
 
     Endpoint = Transfer->Endpoint;
     Endpoint->Flags &= ~ENDPOINT_FLAG_QUEUENE_EMPTY;
@@ -1241,6 +1279,9 @@ USBPORT_QueueTransferUrb(IN PURB Urb)
 
     Irp = Transfer->Irp;
 
+    KeRaiseIrql(DISPATCH_LEVEL, &OldIrql);
+    InterlockedIncrement(&Endpoint->PinCount);
+
     if (Irp)
     {
         USBPORT_QueuePendingTransferIrp(Irp);
@@ -1250,10 +1291,11 @@ USBPORT_QueueTransferUrb(IN PURB Urb)
         USBPORT_QueuePendingUrbToEndpoint(Endpoint, Urb);
     }
 
-    DeviceHandle = Urb->UrbHeader.UsbdDeviceHandle;
-    InterlockedDecrement(&DeviceHandle->DeviceHandleLock);
-
     USBPORT_FlushPendingTransfers(Endpoint);
+
+    InterlockedDecrement(&DeviceHandle->DeviceHandleLock);
+    InterlockedDecrement(&Endpoint->PinCount);
+    KeLowerIrql(OldIrql);
 }
 
 VOID
@@ -1270,7 +1312,8 @@ USBPORT_FlushAllEndpoints(IN PDEVICE_OBJECT FdoDevice)
 
     FdoExtension = FdoDevice->DeviceExtension;
 
-    KeAcquireSpinLock(&FdoExtension->EndpointListSpinLock, &OldIrql);
+    KeRaiseIrql(DISPATCH_LEVEL, &OldIrql);
+    KeAcquireSpinLockAtDpcLevel(&FdoExtension->EndpointListSpinLock);
 
     InitializeListHead(&List);
 
@@ -1284,13 +1327,14 @@ USBPORT_FlushAllEndpoints(IN PDEVICE_OBJECT FdoDevice)
 
         if (USBPORT_GetEndpointState(Endpoint) != USBPORT_ENDPOINT_CLOSED)
         {
+            InterlockedIncrement(&Endpoint->PinCount);
             InsertTailList(&List, &Endpoint->FlushLink);
         }
 
         Entry = Endpoint->EndpointLink.Flink;
     }
 
-    KeReleaseSpinLock(&FdoExtension->EndpointListSpinLock, OldIrql);
+    KeReleaseSpinLockFromDpcLevel(&FdoExtension->EndpointListSpinLock);
 
     while (!IsListEmpty(&List))
     {
@@ -1307,7 +1351,11 @@ USBPORT_FlushAllEndpoints(IN PDEVICE_OBJECT FdoDevice)
         {
             USBPORT_FlushPendingTransfers(Endpoint);
         }
+
+        InterlockedDecrement(&Endpoint->PinCount);
     }
+
+    KeLowerIrql(OldIrql);
 
     DPRINT_CORE("USBPORT_FlushAllEndpoints: exit\n");
 }
@@ -1320,8 +1368,20 @@ USBPORT_KillEndpointActiveTransfers(IN PDEVICE_OBJECT FdoDevice,
     PLIST_ENTRY ActiveList;
     PUSBPORT_TRANSFER Transfer;
     ULONG KilledTransfers = 0;
+    KIRQL OldIrql;
 
     DPRINT_CORE("USBPORT_KillEndpointActiveTransfers \n");
+
+    KeAcquireSpinLock(&Endpoint->EndpointSpinLock, &OldIrql);
+
+    for (ActiveList = Endpoint->MappingList.Flink;
+         ActiveList != &Endpoint->MappingList;
+         ActiveList = ActiveList->Flink)
+    {
+        Transfer = CONTAINING_RECORD(ActiveList, USBPORT_TRANSFER, MappingLink);
+        Transfer->Flags |= TRANSFER_FLAG_ABORTED;
+        ++KilledTransfers;
+    }
 
     ActiveList = Endpoint->TransferList.Flink;
 
@@ -1345,6 +1405,8 @@ USBPORT_KillEndpointActiveTransfers(IN PDEVICE_OBJECT FdoDevice,
 
         ActiveList = Transfer->TransferLink.Flink;
     }
+
+    KeReleaseSpinLock(&Endpoint->EndpointSpinLock, OldIrql);
 
     USBPORT_FlushPendingTransfers(Endpoint);
     USBPORT_FlushCancelList(Endpoint);
@@ -1457,8 +1519,12 @@ USBPORT_AbortEndpoint(IN PDEVICE_OBJECT FdoDevice,
     PUSBPORT_TRANSFER PendingTransfer;
     PLIST_ENTRY ActiveList;
     PUSBPORT_TRANSFER ActiveTransfer;
+    KIRQL OldIrql;
 
     DPRINT_CORE("USBPORT_AbortEndpoint: Irp - %p\n", Irp);
+
+    KeRaiseIrql(DISPATCH_LEVEL, &OldIrql);
+    InterlockedIncrement(&Endpoint->PinCount);
 
     KeAcquireSpinLock(&Endpoint->EndpointSpinLock, &Endpoint->EndpointOldIrql);
 
@@ -1481,6 +1547,18 @@ USBPORT_AbortEndpoint(IN PDEVICE_OBJECT FdoDevice,
         PendingTransfer->Flags |= TRANSFER_FLAG_ABORTED;
 
         PendingList = PendingTransfer->TransferLink.Flink;
+    }
+
+    for (ActiveList = Endpoint->MappingList.Flink;
+         ActiveList != &Endpoint->MappingList;
+         ActiveList = ActiveList->Flink)
+    {
+        ActiveTransfer = CONTAINING_RECORD(ActiveList, USBPORT_TRANSFER, MappingLink);
+
+        ActiveTransfer->Flags |= TRANSFER_FLAG_ABORTED;
+
+        if (Endpoint->Flags & ENDPOINT_FLAG_ABORTING)
+            ActiveTransfer->Flags |= TRANSFER_FLAG_DEVICE_GONE;
     }
 
     ActiveList = Endpoint->TransferList.Flink;
@@ -1524,4 +1602,7 @@ USBPORT_AbortEndpoint(IN PDEVICE_OBJECT FdoDevice,
 
     USBPORT_FlushPendingTransfers(Endpoint);
     USBPORT_FlushCancelList(Endpoint);
+
+    InterlockedDecrement(&Endpoint->PinCount);
+    KeLowerIrql(OldIrql);
 }

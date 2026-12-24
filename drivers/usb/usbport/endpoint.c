@@ -356,8 +356,11 @@ USBPORT_EndpointHasQueuedTransfers(IN PDEVICE_OBJECT FdoDevice,
 
     KeAcquireSpinLock(&Endpoint->EndpointSpinLock, &Endpoint->EndpointOldIrql);
 
-    if (!IsListEmpty(&Endpoint->PendingTransferList))
+    if (!IsListEmpty(&Endpoint->PendingTransferList) ||
+        !IsListEmpty(&Endpoint->MappingList))
+    {
         Result = TRUE;
+    }
 
     if (!IsListEmpty(&Endpoint->TransferList))
     {
@@ -780,7 +783,7 @@ USBPORT_DeleteEndpoint(IN PDEVICE_OBJECT FdoDevice,
     KeAcquireSpinLock(&FdoExtension->EndpointListSpinLock, &OldIrql);
     if ((Endpoint->WorkerLink.Flink && Endpoint->WorkerLink.Blink) ||
         Endpoint->LockCounter != -1 ||
-        Endpoint->TimeoutPin != 0)
+        Endpoint->PinCount != 0)
     {
         ExInterlockedInsertTailList(&FdoExtension->EndpointClosedList,
                                     &Endpoint->CloseLink,
@@ -962,6 +965,9 @@ USBPORT_ClosePipe(IN PUSBPORT_DEVICE_HANDLE DeviceHandle,
                           &Endpoint->EndpointOldIrql);
 
         if (!IsListEmpty(&Endpoint->PendingTransferList))
+            IsReady = FALSE;
+
+        if (!IsListEmpty(&Endpoint->MappingList))
             IsReady = FALSE;
 
         if (!IsListEmpty(&Endpoint->TransferList))
@@ -1255,7 +1261,7 @@ USBPORT_OpenPipe(IN PDEVICE_OBJECT FdoDevice,
     }
 
 
-    if (PipeHandle->EndpointDescriptor.wMaxPacketSize == 0)
+    if ((PipeHandle->EndpointDescriptor.wMaxPacketSize & 0x7FF) == 0)
     {
         DPRINT1("USBPORT_OpenPipe: wMaxPacketSize==0 (null pipe) IRQL=%lu\n",
                 KeGetCurrentIrql());
@@ -1311,6 +1317,7 @@ USBPORT_OpenPipe(IN PDEVICE_OBJECT FdoDevice,
     KeInitializeSpinLock(&Endpoint->StateChangeSpinLock);
 
     InitializeListHead(&Endpoint->PendingTransferList);
+    InitializeListHead(&Endpoint->MappingList);
     InitializeListHead(&Endpoint->TransferList);
     InitializeListHead(&Endpoint->CancelList);
     InitializeListHead(&Endpoint->AbortList);
@@ -2233,6 +2240,19 @@ USBPORT_DmaEndpointActive(IN PDEVICE_OBJECT FdoDevice,
             InFlight = TRUE;
             Entry = Transfer->TransferLink.Flink;
             continue;
+        }
+
+        if (Transfer->Flags & TRANSFER_FLAG_SPLITED)
+        {
+            if (InFlight)
+                return USBPORT_ENDPOINT_ACTIVE;
+
+            if (Transfer->ParentTransfer->Flags & TRANSFER_FLAG_SPLIT_ENDED)
+            {
+                USBPORT_QueueDoneTransfer(Transfer, USBD_STATUS_SUCCESS, TRUE);
+                Entry = Transfer->TransferLink.Flink;
+                continue;
+            }
         }
 
         if (Endpoint &&

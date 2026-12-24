@@ -203,3 +203,54 @@ pub fn take_back(process: &Handle, number: NonZeroU32) {
     // SAFETY: an open process and the number of a handle in it; without a target the handle is only closed.
     unsafe { ffi::DuplicateHandle(process.raw(), h, null_mut(), null_mut(), 0, 0, ffi::DUPLICATE_CLOSE_SOURCE) };
 }
+
+/// Hears what happens to a device. The calls come on a thread of the system.
+pub trait Holder: Sync {
+    /// Windows wants to take the device away. It asks the drivers when this returns.
+    fn leaves(&self);
+    /// It was not taken away.
+    fn stays(&self);
+    fn gone(&self);
+}
+
+/// Dropping it waits for a call that is going on.
+pub struct Watch(ffi::Raw);
+
+// SAFETY: the system allows every thread to end it.
+unsafe impl Send for Watch {}
+
+impl Devices {
+    /// Watches a playback device for `holder`.
+    pub fn watch<H: Holder>(&self, index: u32, holder: &'static H) -> Result<Watch, SystemError> {
+        const HANDLE: u32 = 1;
+        // the system remembers the device, not the handle
+        let filter = self.filter(index)?;
+        let f = ffi::NotifyFilter { bytes: size_of::<ffi::NotifyFilter>() as u32, flags: 0, kind: HANDLE, reserved: 0, target: filter.raw(), rest: [0; 400 - size_of::<usize>()] };
+        let mut n = null_mut();
+        // SAFETY: a whole filter, and a holder that lives for ever.
+        let r = unsafe { ffi::CM_Register_Notification(&f, (holder as *const H).cast(), heard::<H>, &mut n) };
+        if r == 0 { Ok(Watch(n)) } else { Err(SystemError(r)) }
+    }
+}
+
+impl Drop for Watch {
+    fn drop(&mut self) {
+        // SAFETY: made by the system, and only ended here.
+        unsafe { ffi::CM_Unregister_Notification(self.0) };
+    }
+}
+
+extern "system" fn heard<H: Holder>(_: ffi::Raw, holder: *const core::ffi::c_void, action: u32, _: *const core::ffi::c_void, _: u32) -> u32 {
+    const QUERY_REMOVE: u32 = 2;
+    const QUERY_REMOVE_FAILED: u32 = 3;
+    const REMOVE_COMPLETE: u32 = 5;
+    // SAFETY: the holder of `watch`.
+    let holder = unsafe { &*holder.cast::<H>() };
+    match action {
+        QUERY_REMOVE => holder.leaves(),
+        QUERY_REMOVE_FAILED => holder.stays(),
+        REMOVE_COMPLETE => holder.gone(),
+        _ => {}
+    }
+    0
+}

@@ -39,6 +39,9 @@ pub trait Host {
     fn device(&mut self) -> Option<Device>;
     /// Opens a pin of this device and puts it into the engine. Waits for a limited time only.
     fn pin(&mut self, engine: &Self::Engine, device: &Device) -> Result<HandleNumber, NoPin>;
+    /// Windows takes the device away and waits until it is closed.
+    fn device_leaves(&mut self) -> bool;
+    fn device_closed(&mut self, now: u64);
     fn end(&mut self, engine: &Self::Engine);
     fn ended(&mut self, engine: &Self::Engine, ms: u32) -> bool;
     /// Makes both sections: one page that the engine writes, and this many bytes that the program writes.
@@ -331,6 +334,11 @@ impl<H: Host> Hub<H> {
         if self.old.as_ref().is_some_and(|e| self.host.ended(e, 0)) {
             self.old = None;
         }
+        if self.host.device_leaves() {
+            self.close_device(now, false);
+            self.rest(now);
+            self.host.device_closed(now);
+        }
         let Some(engine) = &self.engine else { return };
         if self.host.ended(engine, 0) {
             return self.lost(now, true);
@@ -458,6 +466,8 @@ mod tests {
         devices: Vec<Command>,
         next_device: Option<Result<Answer, Fault>>,
         no_device: bool,
+        leaves: bool,
+        closed: Vec<(u64, usize)>,
         no_pin: Option<NoPin>,
         pins: u32,
         mark: Option<Mark>,
@@ -490,6 +500,13 @@ mod tests {
         fn pin(&mut self, _: &u32, _: &Device) -> Result<HandleNumber, NoPin> {
             self.pins += 1;
             self.no_pin.map_or(Ok(NonZeroU32::MIN), Err)
+        }
+        fn device_leaves(&mut self) -> bool {
+            self.leaves
+        }
+        fn device_closed(&mut self, now: u64) {
+            self.leaves = false;
+            self.closed.push((now, self.devices.len()));
         }
         fn end(&mut self, engine: &u32) {
             if !self.stuck {
@@ -753,6 +770,25 @@ mod tests {
         assert_eq!((h.host.pins, h.host.started, h.host.made, h.host.notes.len()), (100, 1, 0, 0));
         h.host.no_pin = None;
         assert_eq!((0..100).filter(|_| open(&mut h, A, 100).is_ok()).count(), 64, "at once, and nothing was counted");
+    }
+
+    #[test]
+    fn a_device_that_windows_takes_away_is_closed_first() {
+        let mut h = hub();
+        h.host.leaves = true;
+        h.slice(0);
+        assert_eq!(h.host.closed, [(0, 0)], "nothing was open");
+        let id = open(&mut h, A, 0).unwrap();
+        h.slice(100);
+        assert_eq!((h.host.devices.len(), h.host.closed.len()), (1, 1));
+        h.host.leaves = true;
+        h.slice(200);
+        assert_eq!(h.host.devices.iter().map(number).collect::<Vec<_>>(), [(true, 1), (false, 1)]);
+        assert_eq!(h.host.closed, [(0, 0), (200, 2)], "Windows hears it when the engine has closed it");
+        assert_eq!(h.host.invalidated, [1]);
+        assert_eq!(h.order(1, id, Order::Start, 200), Err(Error::Invalidated));
+        assert!(open(&mut h, B, 201).is_ok(), "it was no failure");
+        assert_eq!((h.host.started, h.host.notes.len()), (1, 0));
     }
 
     #[test]

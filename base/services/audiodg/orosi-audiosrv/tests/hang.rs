@@ -52,6 +52,8 @@ impl Host for World {
     fn device(&mut self) -> Option<Device> { Some(Device { format: Format::parse(&DEVICE).unwrap(), period: NonZeroU32::new(PERIOD).unwrap() }) }
     fn pin(&mut self, _: &u32, _: &Device) -> Result<HandleNumber, NoPin> { Ok(NonZeroU32::MIN) }
     fn note(&mut self, _: Note) {}
+    fn device_leaves(&mut self) -> bool { false }
+    fn device_closed(&mut self, _: u64) {}
     fn end(&mut self, _: &u32) { self.mixer = None }
     fn ended(&mut self, _: &u32, _: u32) -> bool { self.mixer.is_none() }
     fn make(&mut self, _: usize) -> Option<Rc<Page>> { let p = Rc::new(Page::default()); self.made = Some(p.clone()); Some(p) }

@@ -189,8 +189,24 @@ extern "system" {
     pub fn AvSetMmThreadCharacteristicsW(task: *const u16, index: *mut u32) -> Raw;
 }
 
+/// CM_NOTIFY_FILTER for a handle. The rest is room for the name of a device.
+#[repr(C)]
+pub struct NotifyFilter {
+    pub bytes: u32,
+    pub flags: u32,
+    pub kind: u32,
+    pub reserved: u32,
+    pub target: Raw,
+    pub rest: [u8; 400 - size_of::<usize>()],
+}
+const _: () = assert!(size_of::<NotifyFilter>() == 416);
+
+pub type NotifyCall = extern "system" fn(n: Raw, context: *const c_void, action: u32, data: *const c_void, bytes: u32) -> u32;
+
 #[link(name = "cfgmgr32")]
 extern "system" {
+    pub fn CM_Register_Notification(filter: *const NotifyFilter, context: *const c_void, call: NotifyCall, made: *mut Raw) -> u32;
+    pub fn CM_Unregister_Notification(n: Raw) -> u32;
     pub fn CM_Get_Device_Interface_ListW(class: *const Guid, instance: *const u16, to: *mut u16, chars: u32, flags: u32) -> u32;
 }
 

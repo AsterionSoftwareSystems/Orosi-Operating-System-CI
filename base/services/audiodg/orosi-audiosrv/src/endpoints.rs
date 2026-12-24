@@ -8,17 +8,20 @@
 
 use crate::desk::Desk;
 use crate::hub::{Device, NoPin, Note};
+use crate::leave::Leave;
 use crate::times::SLICE;
 use core::num::NonZeroU32;
 use orosi_audio_proto::message::HandleNumber;
-use orosi_audio_win::device::{give_pin, take_back, Devices};
+use orosi_audio_win::device::{give_pin, take_back, Devices, Holder, Watch};
 use orosi_audio_win::events::report_error;
 use orosi_audio_win::handle::{Event, Handle, SystemError};
 use orosi_audio_win::lock::Lock;
-use orosi_audio_win::wait::wait;
+use orosi_audio_win::wait::{milliseconds, wait};
 
 /// Slices that the hub waits for a pin.
 const PATIENCE: u32 = 10;
+/// Slices that Windows waits for the hub when it takes a device away.
+const FAREWELL: u32 = 30;
 /// While there is no device, one is looked for this often.
 const LOOK: u32 = 2_000;
 /// The only device that is used until there is a list for programs to choose from.
@@ -46,6 +49,8 @@ struct Notes {
 pub struct Endpoints {
     notes: Lock<Notes>,
     device: Lock<Option<Device>>,
+    leave: Lock<Leave>,
+    left: Event,
     desk: Lock<Desk<Order, Placed>>,
     asked: Event,
     done: Event,
@@ -54,12 +59,26 @@ pub struct Endpoints {
 
 impl Endpoints {
     pub fn new() -> Result<Self, SystemError> {
-        Ok(Self { notes: Lock::new(Notes::default()), device: Lock::new(None), desk: Lock::new(Desk::Free), asked: Event::new()?, done: Event::new()?, stopping: Lock::new(false) })
+        Ok(Self { notes: Lock::new(Notes::default()), device: Lock::new(None), leave: Lock::new(Leave::Stays), left: Event::new()?, desk: Lock::new(Desk::Free), asked: Event::new()?, done: Event::new()?, stopping: Lock::new(false) })
     }
 
-    /// What the last look has shown.
+    /// What the last look has shown. Nothing while Windows takes the device away.
     pub fn device(&self) -> Option<Device> {
-        *self.device.lock()
+        let open = self.leave.lock().is_open(milliseconds());
+        if open { *self.device.lock() } else { None }
+    }
+
+    /// For the hub: whether it has to close the device.
+    pub fn is_due(&self) -> bool {
+        self.leave.lock().is_due()
+    }
+
+    /// For the hub: the engine has closed the device.
+    pub fn closed(&self, now: u64) {
+        let mut leave = self.leave.lock();
+        *leave = leave.closed(now);
+        drop(leave);
+        self.left.set();
     }
 
     /// For the hub: puts a pin of the device into the engine.
@@ -108,38 +127,70 @@ impl Endpoints {
     }
 
     /// The thread itself.
-    pub fn run(&self) {
+    pub fn run(&'static self) {
+        let mut watch = None;
         loop {
             if *self.stopping.lock() {
                 return;
             }
             let order = self.desk.lock().take();
             if let Some(o) = order {
-                self.carry_out(o);
+                self.carry_out(o, &mut watch);
                 continue;
             }
             self.write_notes();
-            let known = self.device().is_some();
+            let known = self.device.lock().is_some();
             if !known {
-                let found = look();
-                *self.device.lock() = found;
+                self.look(&mut watch);
             }
             wait(&self.asked, if known { u32::MAX } else { LOOK });
         }
     }
 
-    fn carry_out(&self, o: Order) {
+    /// Looks for the device and watches it.
+    fn look(&'static self, watch: &mut Option<Watch>) {
+        // this waits for a call that is going on, so no lock is held
+        *watch = None;
+        let found = look();
+        *watch = found.and_then(|_| Devices::open().ok()?.watch(FIRST, self).ok());
+        *self.device.lock() = found;
+    }
+
+    fn carry_out(&'static self, o: Order, watch: &mut Option<Watch>) {
         let number = place(&o);
         if number == Err(NoPin::Failed) {
             // it may have gone, or another one may have taken its place
-            let found = look();
-            *self.device.lock() = found;
+            self.look(watch);
         }
         let late = self.desk.lock().finish(Placed { engine: o.engine, number });
         self.done.set();
         if let Some(Placed { engine, number: Ok(n) }) = late {
             take_back(&engine, n);
         }
+    }
+}
+
+impl Holder for Endpoints {
+    fn leaves(&self) {
+        *self.leave.lock() = Leave::Asked;
+        for _ in 0..FAREWELL {
+            let due = self.is_due();
+            if !due {
+                return;
+            }
+            wait(&self.left, SLICE);
+        }
+        // if it is still open, the drivers refuse
+    }
+
+    fn stays(&self) {
+        *self.leave.lock() = Leave::Stays;
+    }
+
+    fn gone(&self) {
+        *self.leave.lock() = Leave::Gone;
+        *self.device.lock() = None;
+        self.asked.set();
     }
 }
 

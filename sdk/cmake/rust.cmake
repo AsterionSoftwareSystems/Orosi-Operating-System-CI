@@ -206,9 +206,7 @@ function(add_rust_executable _target)
         COMMENT "Rust: building ${_R_CRATE}.exe with ${LIBERNT_RUST_TOOLCHAIN}"
         VERBATIM)
 
-    # Not the program itself: CMake takes a file <target>.exe for the target, which would then depend on itself
+    # The program is used through this target and its path. With an imported target of the same name some generators
+    # drop the rule that builds the file, because they take <target>.exe for the target.
     add_custom_target(${_target}_rust DEPENDS ${_out}.stamp)
-    add_executable(${_target} IMPORTED GLOBAL)
-    set_target_properties(${_target} PROPERTIES IMPORTED_LOCATION ${_out})
-    add_dependencies(${_target} ${_target}_rust)
 endfunction()

@@ -146,19 +146,17 @@ if(_bad)
     message(FATAL_ERROR "rust-build: ${CRATE} references symbols outside its allowed list: ${_bad}")
 endif()
 
-# USERMODE code is allowed SSE (the kernel scan forbids it); AVX stays forbidden everywhere.
-if(NOT USERMODE)
+# x87 and MMX code is allowed only in USERMODE, AVX nowhere
 execute_process(COMMAND "${LLVM_OBJDUMP}" -d --no-show-raw-insn ${_own}
                 WORKING_DIRECTORY "${_objs}" OUTPUT_VARIABLE _dis RESULT_VARIABLE _rc)
 if(NOT _rc EQUAL 0)
     message(FATAL_ERROR "rust-build: llvm-objdump failed")
 endif()
-if(_dis MATCHES "\n *[0-9a-f]+:[ \t]+(f[a-z0-9]+|emms)[ \t\n]")
+if(NOT USERMODE AND _dis MATCHES "\n *[0-9a-f]+:[ \t]+(f[a-z0-9]+|emms)[ \t\n]")
     message(FATAL_ERROR "rust-build: ${CRATE} contains x87/MMX code ('${CMAKE_MATCH_1}')")
 endif()
 if(_dis MATCHES "%[yz]mm|vzeroupper")
     message(FATAL_ERROR "rust-build: ${CRATE} contains AVX code")
-endif()
 endif()
 
 # Optional (FORBID_PANIC): no reachable Rust panic. A panic in kernel code hangs a processor at its

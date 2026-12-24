@@ -522,7 +522,23 @@ void reclaim_file(DOS_FS * fs)
 	       (unsigned long long)reclaimed * fs->cluster_size, files,
 	       files == 1 ? "" : "s");
 #ifdef __REACTOS__
+    } else {
+	files = reclaimed = 0;
+	for (i = 2; i < total_num_clusters; i++) {
+	    if (get_owner(fs, i) != &orphan)
+		continue;
+	    reclaimed++;
+	    if (!num_refs[i])
+		files++;
 	}
+	if (reclaimed) {
+	    fs_problem_found();
+	    printf("%d unused cluster%s (%llu bytes) in %d chain%s.\n",
+		   reclaimed, reclaimed == 1 ? "" : "s",
+		   (unsigned long long)reclaimed * fs->cluster_size, files,
+		   files == 1 ? "" : "s");
+	}
+    }
 #endif
 
     free(num_refs);

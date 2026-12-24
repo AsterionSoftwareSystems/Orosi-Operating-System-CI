@@ -170,6 +170,7 @@ struct SM3REC
     CStringW Path;
     CStringW Name;
     CStringW Detail;
+    CStringW IconPath;      /* set for a network target: icon by name, the share is not touched */
     ULONGLONG Time;
     HICON hIcon;
 };
@@ -1070,9 +1071,18 @@ public:
             Item.Name = fd.cFileName;
             Item.Name.Truncate(Item.Name.GetLength() - 4);
 
-            /* A link to a folder is no file: left out, as are links to nothing */
+            /* Older than a full list: not worth opening the link */
+            if (List.GetCount() == SM3_REC_MAX && List[SM3_REC_MAX - 1].Time >= Item.Time)
+                continue;
+
+            /* A link to a folder is no file: left out, as are links to nothing.
+               A share can stall the menu, so its targets are taken on trust */
             WCHAR szTarget[MAX_PATH];
-            if (!ResolveLink(Item.Path, szTarget) || !PathFileExistsW(szTarget) || PathIsDirectoryW(szTarget))
+            if (!ResolveLink(Item.Path, szTarget))
+                continue;
+            if (PathIsNetworkPathW(szTarget))
+                Item.IconPath = szTarget;
+            else if (!PathFileExistsW(szTarget) || PathIsDirectoryW(szTarget))
                 continue;
 
             SYSTEMTIME stUtc, st;
@@ -1135,7 +1145,10 @@ public:
         {
             SHFILEINFOW sfi;
             ZeroMemory(&sfi, sizeof(sfi));
-            if (SHGetFileInfoW(m_Rec[i].Path, 0, &sfi, sizeof(sfi), SHGFI_ICON | SHGFI_LARGEICON))
+            BOOL bByName = !m_Rec[i].IconPath.IsEmpty();
+            if (SHGetFileInfoW(bByName ? m_Rec[i].IconPath : m_Rec[i].Path,
+                               bByName ? FILE_ATTRIBUTE_NORMAL : 0, &sfi, sizeof(sfi),
+                               SHGFI_ICON | SHGFI_LARGEICON | (bByName ? SHGFI_USEFILEATTRIBUTES : 0)))
                 m_Rec[i].hIcon = sfi.hIcon;
         }
     }

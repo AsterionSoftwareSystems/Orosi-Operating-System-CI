@@ -1112,7 +1112,7 @@ SepMandatoryIntegrityCheckEx(
     ULONG ObjectRid = SECURITY_MANDATORY_MEDIUM_RID;
     ULONG Policy = SYSTEM_MANDATORY_LABEL_NO_WRITE_UP;
     ULONG TokenRid;
-    ACCESS_MASK Denied = 0;
+    ACCESS_MASK Allowed;
 
     if (!(Token->MandatoryPolicy & TOKEN_MANDATORY_POLICY_NO_WRITE_UP))
         return 0;
@@ -1143,14 +1143,24 @@ SepMandatoryIntegrityCheckEx(
     if (TokenRid >= ObjectRid)
         return 0;
 
-    if (Policy & SYSTEM_MANDATORY_LABEL_NO_WRITE_UP)
-        Denied |= GenericMapping->GenericWrite | DELETE | WRITE_DAC | WRITE_OWNER;
-    if (Policy & SYSTEM_MANDATORY_LABEL_NO_READ_UP)
-        Denied |= GenericMapping->GenericRead;
-    if (Policy & SYSTEM_MANDATORY_LABEL_NO_EXECUTE_UP)
-        Denied |= GenericMapping->GenericExecute;
+    /* [MS-DTYP] 2.5.3.3: a lower caller has the rights of reading and executing, and never those of writing. The label can take each of the two away. SYNCHRONIZE belongs to executing */
+    switch (Policy & (SYSTEM_MANDATORY_LABEL_NO_READ_UP | SYSTEM_MANDATORY_LABEL_NO_EXECUTE_UP))
+    {
+        case 0:
+            Allowed = GenericMapping->GenericRead | GenericMapping->GenericExecute | SYNCHRONIZE;
+            break;
+        case SYSTEM_MANDATORY_LABEL_NO_READ_UP:
+            Allowed = (GenericMapping->GenericExecute & ~GenericMapping->GenericRead) | SYNCHRONIZE;
+            break;
+        case SYSTEM_MANDATORY_LABEL_NO_EXECUTE_UP:
+            Allowed = GenericMapping->GenericRead;
+            break;
+        default:
+            Allowed = 0;
+            break;
+    }
 
-    return Denied & ~(READ_CONTROL | SYNCHRONIZE);
+    return ~Allowed & (STANDARD_RIGHTS_ALL | SPECIFIC_RIGHTS_ALL);
 }
 
 static
@@ -1786,13 +1796,19 @@ ReturnCommonStatus:
             AccessStatusList[ResultListIndex] = Status;
         }
     }
-    if (MandatoryDenied && NT_SUCCESS(Status))
+    if (MandatoryDenied && (UseResultList || NT_SUCCESS(Status)))
     {
         PreviouslyGrantedAccess &= ~MandatoryDenied;
+        if (!UseResultList && PreviouslyGrantedAccess == 0)
+            Status = STATUS_ACCESS_DENIED;
         if (UseResultList)
         {
             for (ResultListIndex = 0; ResultListIndex < ObjectTypeListLength; ResultListIndex++)
+            {
                 GrantedAccessList[ResultListIndex] &= ~MandatoryDenied;
+                if (GrantedAccessList[ResultListIndex] == 0)
+                    AccessStatusList[ResultListIndex] = STATUS_ACCESS_DENIED;
+            }
         }
     }
     if (!UseResultList)

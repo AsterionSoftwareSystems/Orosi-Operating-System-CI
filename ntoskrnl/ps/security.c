@@ -914,8 +914,7 @@ PsReferenceEffectiveToken(IN PETHREAD Thread,
     Process = (PEPROCESS)Thread->ThreadsProcess;
     if (Thread->ActiveImpersonationInfo)
     {
-        /* Lock the Process */
-        PspLockProcessSecurityShared(Process);
+        PspLockThreadSecurityShared(Thread);
 
         /* Make sure impersonation is still active */
         if (Thread->ActiveImpersonationInfo)
@@ -929,13 +928,11 @@ PsReferenceEffectiveToken(IN PETHREAD Thread,
             *EffectiveOnly = Thread->ImpersonationInfo->EffectiveOnly;
             *ImpersonationLevel = Thread->ImpersonationInfo->ImpersonationLevel;
 
-            /* Unlock the Process */
-            PspUnlockProcessSecurityShared(Process);
+            PspUnlockThreadSecurityShared(Thread);
             return Token;
         }
 
-        /* Unlock the Process */
-        PspUnlockProcessSecurityShared(Process);
+        PspUnlockThreadSecurityShared(Thread);
     }
 
     /* Fast Reference the Token */
@@ -1170,7 +1167,7 @@ NtImpersonateThread(IN HANDLE ThreadHandle,
 
     /* Reference the thread */
     Status = ObReferenceObjectByHandle(ThreadHandle,
-                                       THREAD_DIRECT_IMPERSONATION,
+                                       THREAD_IMPERSONATE,
                                        PsThreadType,
                                        PreviousMode,
                                        (PVOID*)&Thread,
@@ -1179,7 +1176,7 @@ NtImpersonateThread(IN HANDLE ThreadHandle,
     {
         /* Reference the impersonating thead */
         Status = ObReferenceObjectByHandle(ThreadToImpersonateHandle,
-                                           THREAD_IMPERSONATE,
+                                           THREAD_DIRECT_IMPERSONATION,
                                            PsThreadType,
                                            PreviousMode,
                                            (PVOID*)&ThreadToImpersonate,
@@ -1194,7 +1191,7 @@ NtImpersonateThread(IN HANDLE ThreadHandle,
             if (NT_SUCCESS(Status))
             {
                 /* Do the impersonation */
-                SeImpersonateClient(&ClientContext, Thread);
+                Status = SeImpersonateClientEx(&ClientContext, Thread);
                 if (ClientContext.ClientToken)
                 {
                     /* Dereference the client token if we had one */

@@ -279,6 +279,13 @@ GetGlobalSettingsFromRegistry()
                                                      L"NtfsTracePagingWrites",
                                                      FALSE);
 
+#ifdef NTFS_LOCK_STATS_ENABLED
+    /* Seconds between two reports of the lock statistics in the debug log. Default is 0 (never). */
+    NtfsLockStatsIntervalSeconds = (ULONG)QueryDwordRegistryValueEx(RegistryKey,
+                                                                    L"NtfsLockStatsSeconds",
+                                                                    0);
+#endif
+
     /* Re-reads and checks the shape of every record (and index) a metadata
      * change touched, right after the change (checked builds only). It runs
      * inside the request and adds deep frames and reads to it, so it is off

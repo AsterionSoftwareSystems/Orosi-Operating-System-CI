@@ -8,7 +8,8 @@
 //! audiosrv.exe makes when it starts and stops.
 
 use crate::engine::{Engine, Fault};
-use crate::hub::{progress, Device, Error, Host, Hub, Order};
+use crate::endpoints::Endpoints;
+use crate::hub::{progress, Device, Error, Host, Hub, Mark, Note, Order};
 use crate::limits::{Limits, Use, Who, REQUESTS, REQUEST_SHARES};
 use crate::programs::{Program, Programs};
 use crate::queue::Queue;
@@ -17,19 +18,18 @@ use core::mem::offset_of;
 use core::num::{NonZeroU32, NonZeroU64};
 use orosi_audio_proto::format::{Format, MAX_BYTES};
 use orosi_audio_proto::layout::{EnginePage, FAULTED, INVALIDATED, PAGE};
-use orosi_audio_proto::message::{Answer, Command, EndpointId, HandleNumber};
+use orosi_audio_proto::message::{Answer, Command, HandleNumber};
 use orosi_audio_win::caller::{give, take_event, Binding, Caller, User, View};
 use orosi_audio_win::child::Rights;
 use orosi_audio_win::handle::{Event, Handle};
 use orosi_audio_win::lock::{Lock, Once};
 use orosi_audio_win::rpc::{allocate, end, free, serve, stop_listening, Connections, Interface};
 use orosi_audio_win::shared::{section, Access, Shared};
-use orosi_audio_win::thread::Thread;
+use orosi_audio_win::thread::{set_priority, Priority, Thread};
 use orosi_audio_win::wait::{milliseconds, wait};
 
-/// The device format until the engine opens devices: 48 kHz, two channels, 32-bit float.
-const DEVICE: [u8; 16] = [3, 0, 2, 0, 0x80, 0xBB, 0, 0, 0, 0xDC, 5, 0, 8, 0, 32, 0];
-const PERIOD: u32 = 480;
+/// What programs call the endpoint that is the default one.
+const DEFAULT_ENDPOINT: u32 = 1;
 /// Each ended process is noticed within this many slices, if its connection does not say so first.
 const PARTS: usize = 10;
 /// Ended programs that are cleaned up in one go, so that programs that come and go do not keep the hub busy.
@@ -41,7 +41,7 @@ const ENDPOINT: &str = "OrosiAudio";
 const ENDPOINT_ACCESS: &str = "D:P(A;;GRGW;;;WD)(A;;GRGW;;;RC)(A;;GRGW;;;AC)(A;;GRGW;;;S-1-15-2-2)(A;;GA;;;SY)S:(ML;;NW;;;S-1-16-0)";
 const CONNECTIONS: Connections = Connections { process: 8, user: 256, weak_user: 64, all: 512 };
 
-struct System;
+struct System(&'static Endpoints);
 
 /// Handles and memory of one stream.
 struct Objects {
@@ -61,6 +61,18 @@ impl Host for System {
 
     fn ask(&mut self, engine: &mut Engine, command: Command) -> Result<Answer, Fault> {
         engine.ask(command)
+    }
+
+    fn device(&mut self) -> Option<Device> {
+        self.0.device()
+    }
+
+    fn pin(&mut self, engine: &Engine, device: &Device) -> Option<HandleNumber> {
+        self.0.pin(engine.child().process(), device)
+    }
+
+    fn note(&mut self, what: Note) {
+        self.0.note(what);
     }
 
     fn end(&mut self, engine: &Engine) {
@@ -87,9 +99,13 @@ impl Host for System {
         engine.give(s.event.as_ref()?.handle(), Rights::SetEvent).ok()
     }
 
-    fn mark(&mut self, s: &Objects) -> Option<u64> {
+    fn mark(&mut self, s: &Objects) -> Mark {
         let value = |at| s.page.load64(at);
-        (s.page.load32(offset_of!(EnginePage, state)) != FAULTED).then(|| progress(value(offset_of!(EnginePage, counter)), value(offset_of!(EnginePage, lost_frames))))
+        match s.page.load32(offset_of!(EnginePage, state)) {
+            FAULTED => Mark::Faulted,
+            INVALIDATED => Mark::NoDevice,
+            _ => Mark::At(progress(value(offset_of!(EnginePage, counter)), value(offset_of!(EnginePage, lost_frames)))),
+        }
     }
 
     fn invalidate(&mut self, s: &Objects) {
@@ -134,6 +150,7 @@ struct Opened {
     stream: u64,
     engine_section: u32,
     client_section: u32,
+    period: u32,
 }
 
 /// Events that are being copied from programs. A program can make its call take as long as it likes, so there is a limit.
@@ -151,6 +168,7 @@ struct Service {
     answered: [Option<Event>; REQUESTS],
     stopping: Lock<bool>,
     thread: Lock<Option<Thread>>,
+    endpoints: Endpoints,
 }
 
 static SERVICE: Once<Service> = Once::new();
@@ -186,9 +204,10 @@ impl Service {
     }
 
     /// The thread of the hub. It never closes a handle that a program has chosen, because that can wait without a limit.
-    fn run(&self) {
-        let Ok(format) = Format::parse(&DEVICE) else { return };
-        let mut hub = Hub::new(System, Device { id: EndpointId::MIN, format, period: PERIOD });
+    fn run(&'static self) {
+        // so that it still notices an engine that uses up the processor
+        set_priority(Priority::Highest);
+        let mut hub = Hub::new(System(&self.endpoints));
         let mut part = 0usize;
         let mut next = milliseconds();
         loop {
@@ -242,11 +261,11 @@ impl Service {
         let process = process.map_err(|_| Error::Memory)?;
         match request {
             Request::Open { format, capacity } => {
-                let (stream, objects) = hub.open(Who { process: program, user: user.sid(), weak }, format, capacity, now)?;
+                let (stream, period, objects) = hub.open(Who { process: program, user: user.sid(), weak }, format, capacity, now)?;
                 let engine_section = give(&process, &objects.engine_section, View::Read);
                 let client_section = give(&process, &objects.client_section, View::ReadWrite);
                 if let (Ok(e), Ok(c)) = (engine_section, client_section) {
-                    return Ok(Opened { stream: stream.get(), engine_section: e.get(), client_section: c.get() });
+                    return Ok(Opened { stream: stream.get(), engine_section: e.get(), client_section: c.get(), period });
                 }
                 // If there is one handle, the program keeps it. Its number may stand for something else by now.
                 let _ = hub.close(program, stream, now);
@@ -267,7 +286,7 @@ impl Service {
 /// The codes that programs get from the audio functions of Windows.
 fn code(e: Error) -> i32 {
     let c: u32 = match e {
-        Error::Streams => 0x8889_000F,     // AUDCLNT_E_ENDPOINT_CREATE_FAILED
+        Error::Streams | Error::NoDevice => 0x8889_000F, // AUDCLNT_E_ENDPOINT_CREATE_FAILED
         Error::Memory => 0x8007_000E,      // E_OUTOFMEMORY
         Error::NotRunning => 0x8889_0010,  // AUDCLNT_E_SERVICE_NOT_RUNNING
         Error::Invalidated => 0x8889_0004, // AUDCLNT_E_DEVICE_INVALIDATED
@@ -316,6 +335,7 @@ fn start() -> Result<(), u32> {
         answered,
         stopping: Lock::new(false),
         thread: Lock::new(None),
+        endpoints: Endpoints::new().map_err(|e| e.0)?,
     };
     let service = SERVICE.set(service).map_err(|_| 1056u32)?;
     let thread = Thread::start(|| {
@@ -325,6 +345,13 @@ fn start() -> Result<(), u32> {
     })
     .map_err(|e| e.0)?;
     *service.thread.lock() = Some(thread);
+    // it is never waited for, because a driver may hold it
+    Thread::start(|| {
+        if let Some(s) = SERVICE.get() {
+            s.endpoints.run();
+        }
+    })
+    .map_err(|e| e.0)?;
     Ok(())
 }
 
@@ -366,6 +393,7 @@ mod exports {
         let Some(s) = SERVICE.get() else { return };
         s.queue.lock().close();
         *s.stopping.lock() = true;
+        s.endpoints.stop();
         s.work.set();
         let thread = s.thread.lock().take();
         if let Some(t) = thread {
@@ -407,10 +435,10 @@ mod exports {
         let q = unsafe { request.read() };
         let Some(s) = SERVICE.get() else { return code(Error::NotRunning) };
         let Ok(format) = Format::parse(&q.format) else { return code(Error::Unsupported) };
-        let Some(capacity) = NonZeroU32::new(q.capacity).filter(|_| q.endpoint == EndpointId::MIN.get()) else { return code(Error::BadRequest) };
+        let Some(capacity) = NonZeroU32::new(q.capacity).filter(|_| q.endpoint == DEFAULT_ENDPOINT) else { return code(Error::BadRequest) };
         match s.ask(program as usize as u64, Request::Open { format, capacity }) {
             Ok(o) => {
-                let r = OpenReply { stream: o.stream, engine_section: o.engine_section, client_section: o.client_section, period: PERIOD, reserved: 0 };
+                let r = OpenReply { stream: o.stream, engine_section: o.engine_section, client_section: o.client_section, period: o.period, reserved: 0 };
                 // SAFETY: as promised by the caller.
                 unsafe { reply.write(r) };
                 0

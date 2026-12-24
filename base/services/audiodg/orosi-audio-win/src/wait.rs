@@ -44,11 +44,11 @@ impl Timer {
         if unsafe { ffi::SetWaitableTimer(self.0.raw(), &due, 0, null(), null(), 0) } == 0 { Err(SystemError::last()) } else { Ok(()) }
     }
 
-    /// Waits for the timer or the event, whichever comes first.
-    pub fn wait_or(&self, event: &Event) -> Result<(), SystemError> {
-        let h = [self.0.raw(), event.handle().raw()];
-        // SAFETY: two open handles.
-        if unsafe { ffi::WaitForMultipleObjects(2, h.as_ptr(), 0, ffi::INFINITE) } > ffi::WAIT_OBJECT_0 + 1 { Err(SystemError::last()) } else { Ok(()) }
+    /// Waits for the timer or one of the events, whichever comes first.
+    pub fn wait_or(&self, a: &Event, b: &Event) -> Result<(), SystemError> {
+        let h = [self.0.raw(), a.handle().raw(), b.handle().raw()];
+        // SAFETY: three open handles.
+        if unsafe { ffi::WaitForMultipleObjects(3, h.as_ptr(), 0, ffi::INFINITE) } > ffi::WAIT_OBJECT_0 + 2 { Err(SystemError::last()) } else { Ok(()) }
     }
 }
 

@@ -18,6 +18,10 @@ pub const USER_BYTES: usize = 68;
 pub struct Use {
     pub shared: u64,
     pub engine: u64,
+    /// time for mixing, in units of the engine
+    pub work: u64,
+    /// of the kind that programs use every day
+    pub ordinary: bool,
 }
 
 /// Who asks. `process` is a number that the service gives to a connection's process, not its process id.
@@ -65,6 +69,11 @@ const fn only(count: u64) -> Limit {
     Limit { count, shared: 0, engine: 0 }
 }
 
+/// Percent of the mixing time.
+const WORK_USER: u64 = 80;
+const WORK_PROCESS: u64 = 60;
+const WORK_WEAK_USER: u64 = 30;
+
 /// Requests that wait at the same time.
 pub const REQUEST_SHARES: Shares = Shares { all: only(REQUESTS as u64), user: only(32), process: only(8), weak_user: only(12), weak_process: only(4) };
 
@@ -75,6 +84,8 @@ struct Entry {
     user_bytes: usize,
     weak: bool,
     uses: Use,
+    /// the program had no other stream
+    first: bool,
 }
 
 impl Entry {
@@ -103,11 +114,30 @@ impl<const N: usize> Limits<N> {
             self.fits(uses, s.weak_user, |e| e.weak && e.is_user(who.user))?;
             self.fits(uses, s.weak_process, |e| e.weak && e.process == who.process)?;
         }
-        let place = self.entries.iter_mut().find(|e| e.is_none()).ok_or(Full::Count)?;
         let mut user = [0; USER_BYTES];
         user.get_mut(..who.user.len()).ok_or(Full::Memory)?.copy_from_slice(who.user);
-        *place = Some(Entry { id, process: who.process, user, user_bytes: who.user.len(), weak: who.weak, uses });
+        let first = !self.entries.iter().flatten().any(|e| e.process == who.process);
+        let place = self.entries.iter_mut().find(|e| e.is_none()).ok_or(Full::Count)?;
+        *place = Some(Entry { id, process: who.process, user, user_bytes: who.user.len(), weak: who.weak, uses, first });
         Ok(())
+    }
+
+    /// Whether the mixing time for a counted entry is there, if the engine can do `all` units. Known only when the device is
+    /// open. The first ordinary stream of a program always gets its time.
+    pub fn work_fits(&self, id: u64, all: u64) -> bool {
+        let Some(new) = self.entries.iter().flatten().find(|e| e.id == id) else { return false };
+        if new.first && new.uses.ordinary {
+            return true;
+        }
+        let user = new.user.get(..new.user_bytes).unwrap_or_default();
+        let fits = |percent: u64, counts: &dyn Fn(&Entry) -> bool| {
+            let sum = self.entries.iter().flatten().filter(|e| counts(e)).fold(0u64, |s, e| s.saturating_add(e.uses.work));
+            sum.saturating_mul(100) <= all.saturating_mul(percent)
+        };
+        fits(100, &|_| true)
+            && fits(WORK_USER, &|e| e.is_user(user))
+            && fits(WORK_PROCESS, &|e| e.process == new.process)
+            && (!new.weak || fits(WORK_WEAK_USER, &|e| e.weak && e.is_user(user)))
     }
 
     pub fn give_back(&mut self, id: u64) {
@@ -156,7 +186,7 @@ mod tests {
     #[test]
     fn numbers() {
         let mut l = Limits::<STREAMS>::new(&STREAM_SHARES);
-        let small = Use { shared: 4096, engine: 4096 };
+        let small = Use { shared: 4096, engine: 4096, ..Use::default() };
         assert_eq!(fill(&mut l, 0, who(1, b"a", false), small), (64, Full::Count));
         assert_eq!(fill(&mut l, 100, who(2, b"a", false), small), (64, Full::Count));
         assert_eq!(fill(&mut l, 200, who(3, b"a", false), small), (0, Full::Count), "the user is full");
@@ -171,22 +201,49 @@ mod tests {
     #[test]
     fn memory() {
         let mut l = Limits::<STREAMS>::new(&STREAM_SHARES);
-        let big = Use { shared: 16 * MB, engine: 0 };
+        let big = Use { shared: 16 * MB, engine: 0, ..Use::default() };
         assert_eq!(fill(&mut l, 0, who(1, b"a", false), big), (8, Full::Memory));
         assert_eq!(fill(&mut l, 10, who(2, b"b", false), big), (8, Full::Memory));
         assert_eq!(fill(&mut l, 20, who(3, b"c", false), big), (0, Full::Memory));
         let mut l = Limits::<STREAMS>::new(&STREAM_SHARES);
-        let work = Use { shared: 0, engine: 4 * MB };
+        let work = Use { shared: 0, engine: 4 * MB, ..Use::default() };
         assert_eq!(fill(&mut l, 0, who(1, b"a", false), work), (8, Full::Memory));
         assert_eq!(fill(&mut l, 10, who(2, b"a", false), work), (8, Full::Memory));
         assert_eq!(fill(&mut l, 20, who(3, b"a", false), work), (0, Full::Memory));
-        assert_eq!(l.take(99, who(9, b"z", false), Use { shared: 0, engine: u64::MAX }), Err(Full::Memory));
+        assert_eq!(l.take(99, who(9, b"z", false), Use { shared: 0, engine: u64::MAX, ..Use::default() }), Err(Full::Memory));
+    }
+
+    #[test]
+    fn mixing_time() {
+        let mut l = Limits::<STREAMS>::new(&STREAM_SHARES);
+        let mut id = 0;
+        let mut fill = |l: &mut Limits<STREAMS>, w: Who, work, ordinary| {
+            for n in 0.. {
+                id += 1;
+                l.take(id, w, Use { work, ordinary, ..Use::default() }).unwrap();
+                if !l.work_fits(id, 1000) {
+                    l.give_back(id);
+                    return n;
+                }
+            }
+            0
+        };
+        assert_eq!(fill(&mut l, who(1, b"a", true), 100, false), 3, "a weaker caller");
+        assert_eq!(fill(&mut l, who(2, b"a", true), 100, false), 0, "all weaker callers of a user together");
+        assert_eq!(fill(&mut l, who(3, b"a", false), 100, false), 5, "the user has 80 %");
+        assert_eq!(fill(&mut l, who(4, b"b", false), 50, false), 4, "all together");
+        assert_eq!(fill(&mut l, who(5, b"c", false), 10, true), 1, "the first ordinary stream of a program is never refused");
+        assert_eq!(fill(&mut l, who(6, b"c", false), 10, false), 0);
+        let mut l = Limits::<STREAMS>::new(&STREAM_SHARES);
+        assert_eq!(fill(&mut l, who(1, b"a", false), 100, false), 6, "one program");
+        assert_eq!(fill(&mut l, who(1, b"a", false), u64::MAX, true), 0);
+        assert!(!l.work_fits(9999, 1000), "nobody");
     }
 
     #[test]
     fn weak_callers_leave_room_for_the_user() {
         let mut l = Limits::<STREAMS>::new(&STREAM_SHARES);
-        let small = Use { shared: 4096, engine: 4096 };
+        let small = Use { shared: 4096, engine: 4096, ..Use::default() };
         let mut all = 0;
         for p in 0..10 {
             all += fill(&mut l, p * 100, who(p, b"a", true), small).0;
@@ -194,7 +251,7 @@ mod tests {
         assert_eq!(all, 64);
         assert_eq!(fill(&mut l, 5000, who(50, b"a", false), small), (64, Full::Count));
         let mut l = Limits::<STREAMS>::new(&STREAM_SHARES);
-        assert_eq!(fill(&mut l, 0, who(1, b"a", true), Use { shared: 16 * MB, engine: 0 }), (3, Full::Memory));
-        assert_eq!(fill(&mut l, 10, who(2, b"a", true), Use { shared: 0, engine: 8 * MB }), (3, Full::Memory));
+        assert_eq!(fill(&mut l, 0, who(1, b"a", true), Use { shared: 16 * MB, engine: 0, ..Use::default() }), (3, Full::Memory));
+        assert_eq!(fill(&mut l, 10, who(2, b"a", true), Use { shared: 0, engine: 8 * MB, ..Use::default() }), (3, Full::Memory));
     }
 }

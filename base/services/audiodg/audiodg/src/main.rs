@@ -29,6 +29,8 @@ const EVENT_ID_STOPPED: u32 = 2;
 const EVENT_ID_REFUSED: u32 = 3;
 const EVENT_ID_PANIC: u32 = 4;
 const EVENT_ID_FAILED: u32 = 5;
+const EVENT_ID_DEVICE: u32 = 6;
+const EVENT_ID_GAPS: u32 = 7;
 
 const EXIT_OK: i32 = 0;
 const EXIT_REFUSED: i32 = 1;

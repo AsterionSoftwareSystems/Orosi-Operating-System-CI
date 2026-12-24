@@ -7879,6 +7879,9 @@ static UINT ITERATE_RemoveExistingProducts( MSIRECORD *rec, LPVOID param )
     const WCHAR *property = MSI_RecordGetString( rec, 7 );
     int attrs = MSI_RecordGetInteger( rec, 5 );
     UINT len = ARRAY_SIZE( L"msiexec /qn /i %s REMOVE=%s" );
+#ifdef __REACTOS__
+    WCHAR system[MAX_PATH];
+#endif
     WCHAR *product, *features, *cmd;
     STARTUPINFOW si;
     PROCESS_INFORMATION info;
@@ -7900,6 +7903,8 @@ static UINT ITERATE_RemoveExistingProducts( MSIRECORD *rec, LPVOID param )
     else
         len += ARRAY_SIZE( L"ALL" );
 #ifdef __REACTOS__
+    if (!GetSystemDirectoryW( system, ARRAY_SIZE(system) )) system[0] = 0;
+    len += ARRAY_SIZE( L"\"\\.exe\"" ) + lstrlenW( system );
     len += ARRAY_SIZE( L" UPGRADINGPRODUCTCODE=" ) + lstrlenW( package->ProductCode );
     len += ARRAY_SIZE( L" MSIRESTOREDIR=" ) + ARRAY_SIZE( folder );
 #endif
@@ -7910,7 +7915,11 @@ static UINT ITERATE_RemoveExistingProducts( MSIRECORD *rec, LPVOID param )
         free( features );
         return ERROR_OUTOFMEMORY;
     }
+#ifdef __REACTOS__
+    swprintf( cmd, len, L"\"%s\\msiexec.exe\" /qn /i %s REMOVE=%s", system, product, features ? features : L"ALL" );
+#else
     swprintf( cmd, len, L"msiexec /qn /i %s REMOVE=%s", product, features ? features : L"ALL" );
+#endif
     free( product );
     free( features );
 #ifdef __REACTOS__

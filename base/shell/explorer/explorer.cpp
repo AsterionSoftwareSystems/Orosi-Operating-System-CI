@@ -23,6 +23,9 @@
 #include "traymanager.h"
 #include <reactos/desktopready.h>
 
+/* LiberNT session theme signal; not part of the public SDK. */
+extern "C" BOOL WINAPI SetThemeActive(BOOL bActive);
+
 HINSTANCE hExplorerInstance;
 HANDLE hProcessHeap;
 HKEY hkExplorer = NULL;
@@ -383,6 +386,11 @@ StartWithDesktop(IN HINSTANCE hInstance)
     }
     ReleaseStartupMutex(); // For ProcessRunOnceItems
 #endif
+
+    /* Publish the session's theme choice once, from the logged-on user's
+       context: uxtheme validated it for this process at init. Per-process
+       loads elsewhere must not speak for the session. */
+    SetThemeActive(IsThemeActive());
 
     TrayMgr.TrayMessageLoop();
 #if !WIN7_DEBUG_MODE

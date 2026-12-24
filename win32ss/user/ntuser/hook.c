@@ -259,10 +259,10 @@ UserUnregisterUserApiHook(VOID)
 
     TRACE("UserUnregisterUserApiHook. Server PID: %p\n", PsGetProcessId(pti->ppi->peProcess));
 
-    /* Unregister the api hook; the theme signal dies with it, so a stopped
-       or crashed Themes service cannot leave the session looking themed. */
+    /* Unregister the api hook. The theme-active choice survives: metric.c
+       only honours it while the hook is registered, so the visual theme
+       and the metrics always drop together. */
     gpsi->dwSRVIFlags &= ~SRVINFO_APIHOOK;
-    gpsi->dwSRVIFlags &= ~SRVINFO_THEMEACTIVE;
     ppiUahServer = NULL;
     ReleaseCapturedUnicodeString(&strUahModule, UserMode);
     ReleaseCapturedUnicodeString(&strUahInitFunc, UserMode);

@@ -11,6 +11,8 @@
 #include <reactos/drivers/dumpstor.h>
 #include <reactos/drivers/dumpscsi.h>
 
+#define PATA_DUMP_TRANSFER_LENGTH 0x10000
+
 /* TYPES **********************************************************************/
 
 typedef struct _PATA_DUMP_CONTEXT
@@ -34,11 +36,12 @@ PataDumpReadStatus(
 static BOOLEAN
 PataDumpWaitClear(
     _In_ PCHANNEL_DATA_PATA ChanData,
-    _In_ UCHAR Mask)
+    _In_ UCHAR Mask,
+    _In_ ULONG Limit)
 {
     ULONG i;
 
-    for (i = 0; i < ROS_DUMP_POLL_ITERATIONS; i++)
+    for (i = 0; i < Limit; i++)
     {
         if ((PataDumpReadStatus(ChanData) & Mask) == 0)
             return TRUE;
@@ -59,10 +62,14 @@ PataDumpWaitSet(
     for (i = 0; i < ROS_DUMP_POLL_ITERATIONS; i++)
     {
         Status = PataDumpReadStatus(ChanData);
-        if (!(Status & IDE_STATUS_BUSY) && (Status & IDE_STATUS_ERROR))
-            return FALSE;
-        if ((Status & Mask) == Mask)
-            return TRUE;
+        /* The other bits mean nothing while the device is busy */
+        if (!(Status & IDE_STATUS_BUSY))
+        {
+            if (Status & IDE_STATUS_ERROR)
+                return FALSE;
+            if ((Status & Mask) == Mask)
+                return TRUE;
+        }
         KeStallExecutionProcessor(1);
     }
     return FALSE;
@@ -80,12 +87,10 @@ PataDumpSelectDevice(
               MRES_TF);
     KeStallExecutionProcessor(1);
 
-    if (!PataDumpWaitClear(ChanData, IDE_STATUS_BUSY))
+    if (!PataDumpWaitClear(ChanData, IDE_STATUS_BUSY, ROS_DUMP_POLL_ITERATIONS))
         return STATUS_IO_TIMEOUT;
 
-    if (PataDumpReadStatus(ChanData) & IDE_STATUS_ERROR)
-        return STATUS_IO_DEVICE_ERROR;
-
+    /* An error bit still set here belongs to the command before this one */
     return STATUS_SUCCESS;
 }
 
@@ -111,7 +116,7 @@ PataDumpWrite(
     UCHAR DeviceValue;
     PVOID VirtualAddress;
 
-    if ((Length == 0) || (Length > PAGE_SIZE) ||
+    if ((Length == 0) || (Length > PATA_DUMP_TRANSFER_LENGTH) ||
         (((DiskByteOffset | Length) % DumpContext->SectorSize) != 0))
     {
         return STATUS_INVALID_PARAMETER;
@@ -156,7 +161,9 @@ PataDumpWrite(
         ThisLength = ChunkSectors * DumpContext->SectorSize;
         for (Done = 0; Done < ThisLength; Done += DumpContext->SectorSize)
         {
-            /* WRITE/WRITE_EXT assert DRQ once per sector, so map and transfer one sector at a time. */
+            /* WRITE/WRITE_EXT assert DRQ once per sector, so map and transfer one sector at a time.
+             * The status is valid 400 ns after the last access. */
+            KeStallExecutionProcessor(1);
             if (!PataDumpWaitSet(ChanData, IDE_STATUS_DRQ))
                 return STATUS_IO_TIMEOUT;
 
@@ -172,7 +179,8 @@ PataDumpWrite(
             Pa.QuadPart += DumpContext->SectorSize;
         }
 
-        if (!PataDumpWaitClear(ChanData, IDE_STATUS_BUSY))
+        KeStallExecutionProcessor(1);
+        if (!PataDumpWaitClear(ChanData, IDE_STATUS_BUSY, ROS_DUMP_POLL_ITERATIONS))
             return STATUS_IO_TIMEOUT;
 
         if (PataDumpReadStatus(ChanData) & IDE_STATUS_ERROR)
@@ -202,7 +210,7 @@ PataDumpFlush(
               ChanData,
               MRES_TF);
 
-    if (!PataDumpWaitClear(ChanData, IDE_STATUS_BUSY))
+    if (!PataDumpWaitClear(ChanData, IDE_STATUS_BUSY, ROS_DUMP_FLUSH_POLL_ITERATIONS))
         return STATUS_IO_TIMEOUT;
 
     if (PataDumpReadStatus(ChanData) & IDE_STATUS_ERROR)
@@ -251,7 +259,7 @@ PataChannelGetDumpInterface(
     Interface->Size = sizeof(*Interface);
     Interface->Context = DumpContext;
     Interface->BytesPerSector = SectorSize;
-    Interface->MaximumTransferLength = PAGE_SIZE;
+    Interface->MaximumTransferLength = PATA_DUMP_TRANSFER_LENGTH;
     Interface->Prepare = PataDumpPrepare;
     Interface->WriteRoutine = PataDumpWrite;
     Interface->Flush = PataDumpFlush;

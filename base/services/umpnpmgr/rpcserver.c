@@ -315,7 +315,8 @@ SetDeviceStatus(
 }
 
 
-/* The devices a removal reaches, children before their parents, as the PnP manager queries them */
+/* The devices a removal reaches, children before their parents, as the PnP manager queries them. The instance ID of
+ * a device that was asked for is replaced by the name of its device object, which cannot be found after the removal */
 typedef struct _REMOVAL_DEVICES
 {
     ULONG Count;
@@ -420,6 +421,25 @@ CollectRemovalDevices(
 }
 
 static
+BOOL
+RememberRemovalObject(
+    _Inout_ PREMOVAL_DEVICES Devices,
+    _In_ ULONG Index,
+    _In_ PCWSTR PdoName)
+{
+    SIZE_T Size = (wcslen(PdoName) + 1) * sizeof(WCHAR);
+    PWSTR Name;
+
+    Name = HeapAlloc(GetProcessHeap(), 0, Size);
+    if (Name == NULL)
+        return FALSE;
+    CopyMemory(Name, PdoName, Size);
+    HeapFree(GetProcessHeap(), 0, Devices->Ids[Index]);
+    Devices->Ids[Index] = Name;
+    return TRUE;
+}
+
+static
 VOID
 SendRemovalEvent(
     _In_ PREMOVAL_DEVICES Devices,
@@ -427,7 +447,6 @@ SendRemovalEvent(
     _In_ DWORD Code)
 {
     DEV_BROADCAST_HANDLE EventData;
-    WCHAR PdoName[MAX_PATH];
     ULONG Index;
 
     ZeroMemory(&EventData, sizeof(EventData));
@@ -436,11 +455,7 @@ SendRemovalEvent(
     EventData.dbch_nameoffset = -1;
 
     for (Index = 0; Index < Count; Index++)
-    {
-        ZeroMemory(PdoName, sizeof(PdoName));
-        if (GetPhysicalDeviceObjectName(Devices->Ids[Index], PdoName, sizeof(PdoName)) && PdoName[0] != UNICODE_NULL)
-            BroadcastListenerEvent(Code, PdoName, (PBYTE)&EventData, EventData.dbch_size);
-    }
+        BroadcastListenerEvent(Code, Devices->Ids[Index], (PBYTE)&EventData, EventData.dbch_size);
 }
 
 /* Applications that registered on a handle to a device of the removal are asked before the PnP manager asks the
@@ -476,6 +491,13 @@ QueryRemovalApplications(
         if (!GetPhysicalDeviceObjectName(Devices->Ids[Index], PdoName, sizeof(PdoName)) || PdoName[0] == UNICODE_NULL)
             continue;
 
+        if (!RememberRemovalObject(Devices, Index, PdoName))
+        {
+            SendRemovalEvent(Devices, Devices->Queried, DBT_DEVICEQUERYREMOVEFAILED);
+            FreeRemovalDevices(Devices);
+            return CR_OUT_OF_MEMORY;
+        }
+
         Devices->Queried = Index + 1;
         if (!QueryListeners(DBT_DEVICEQUERYREMOVE, PdoName, (PBYTE)&EventData, EventData.dbch_size))
         {
@@ -493,13 +515,15 @@ QueryRemovalApplications(
     return CR_SUCCESS;
 }
 
-/* The drivers kept the devices: the applications asked put them back */
+/* The applications asked hear that the devices are gone, or put them back if the drivers kept them */
 static
 VOID
-CancelRemovalApplications(
-    _Inout_ PREMOVAL_DEVICES Devices)
+FinishRemovalApplications(
+    _Inout_ PREMOVAL_DEVICES Devices,
+    _In_ BOOL Removed)
 {
-    SendRemovalEvent(Devices, Devices->Queried, DBT_DEVICEQUERYREMOVEFAILED);
+    SendRemovalEvent(Devices, Devices->Queried, Removed ? DBT_DEVICEREMOVECOMPLETE : DBT_DEVICEQUERYREMOVEFAILED);
+    FreeRemovalDevices(Devices);
 }
 
 
@@ -554,9 +578,7 @@ DisableDeviceInstance(
         SetDeviceStatus(pszDeviceInstance, DN_HAS_PROBLEM, CM_PROB_DISABLED);
     }
 
-    if (!NT_SUCCESS(Status))
-        CancelRemovalApplications(&Devices);
-    FreeRemovalDevices(&Devices);
+    FinishRemovalApplications(&Devices, NT_SUCCESS(Status));
 
     return ret;
 }
@@ -4580,11 +4602,8 @@ PNP_QueryRemove(
     if (pVetoType != NULL)
         *pVetoType = PlugPlayData.VetoType;
     if (!NT_SUCCESS(Status))
-    {
         ret = NtStatusToCrError(Status);
-        CancelRemovalApplications(&Devices);
-    }
-    FreeRemovalDevices(&Devices);
+    FinishRemovalApplications(&Devices, NT_SUCCESS(Status));
 
     return ret;
 }
@@ -4640,11 +4659,8 @@ PNP_RequestDeviceEject(
     if (pVetoType != NULL)
         *pVetoType = PlugPlayData.VetoType;
     if (!NT_SUCCESS(Status))
-    {
         ret = NtStatusToCrError(Status);
-        CancelRemovalApplications(&Devices);
-    }
-    FreeRemovalDevices(&Devices);
+    FinishRemovalApplications(&Devices, NT_SUCCESS(Status));
 
     return ret;
 }

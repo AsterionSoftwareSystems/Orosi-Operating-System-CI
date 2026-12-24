@@ -91,27 +91,32 @@ void evtx_free_log(struct evtx_log *log)
     heap_free(log->records);
     heap_free(log->channels);
     heap_free(log->xmls);
+    heap_free(log->times);
     heap_free(log);
 }
 
-static BOOL add_loaded(struct evtx_log *log, EVENTLOGRECORD *r, WCHAR *channel, WCHAR *xml)
+static BOOL add_loaded(struct evtx_log *log, EVENTLOGRECORD *r, WCHAR *channel, WCHAR *xml, ULONGLONG time)
 {
     if (log->count == log->capacity)
     {
         DWORD cap = log->capacity ? log->capacity * 2 : 64;
         EVENTLOGRECORD **records = heap_realloc(log->records, cap * sizeof(*records));
         WCHAR **channels, **xmls;
+        ULONGLONG *times;
         if (!records) return FALSE;
         log->records = records;
         if (!(channels = heap_realloc(log->channels, cap * sizeof(*channels)))) return FALSE;
         log->channels = channels;
         if (!(xmls = heap_realloc(log->xmls, cap * sizeof(*xmls)))) return FALSE;
         log->xmls = xmls;
+        if (!(times = heap_realloc(log->times, cap * sizeof(*times)))) return FALSE;
+        log->times = times;
         log->capacity = cap;
     }
     log->records[log->count] = r;
     log->channels[log->count] = channel;
     log->xmls[log->count] = xml;
+    log->times[log->count] = time;
     log->count++;
     return TRUE;
 }
@@ -121,6 +126,7 @@ struct loaded
     EVENTLOGRECORD *record;
     WCHAR *channel;
     WCHAR *xml;
+    ULONGLONG time;
 };
 
 static int compare_loaded(const void *a, const void *b)
@@ -141,6 +147,7 @@ static BOOL sort_loaded(struct evtx_log *log)
         all[i].record = log->records[i];
         all[i].channel = log->channels[i];
         all[i].xml = log->xmls[i];
+        all[i].time = log->times[i];
     }
     qsort(all, log->count, sizeof(*all), compare_loaded);
     for (i = 0; i < log->count; i++)
@@ -148,6 +155,7 @@ static BOOL sort_loaded(struct evtx_log *log)
         log->records[i] = all[i].record;
         log->channels[i] = all[i].channel;
         log->xmls[i] = all[i].xml;
+        log->times[i] = all[i].time;
     }
     heap_free(all);
     return TRUE;
@@ -206,7 +214,8 @@ struct evtx_log *evtx_open(const WCHAR *path)
         for (off = EVTX_CHUNK_DATA_START; EvtxChunkNextRecord(buf, end, &off, &rsize, &id, &written); off += rsize)
         {
             WCHAR *channel, *xml;
-            EVENTLOGRECORD *r = EvtxDecodeRecordXml(buf, end, off, &channel, &xml);
+            ULONGLONG time;
+            EVENTLOGRECORD *r = EvtxDecodeRecordXmlTime(buf, end, off, &channel, &xml, &time);
             if (!r)
             {
                 WARN("record %I64u: malformed Binary XML\n", id);
@@ -220,7 +229,7 @@ struct evtx_log *evtx_open(const WCHAR *path)
             else if (xml)
                 xml_bytes += (lstrlenW(xml) + 1) * sizeof(WCHAR);
             if (log->count && r->RecordNumber < log->records[log->count - 1]->RecordNumber) sorted = FALSE;
-            if (!add_loaded(log, r, channel, xml))
+            if (!add_loaded(log, r, channel, xml, time))
             {
                 EvtxFree(r);
                 EvtxFree(channel);

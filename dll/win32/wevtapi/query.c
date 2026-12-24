@@ -36,7 +36,7 @@
 
 WINE_DEFAULT_DEBUG_CHANNEL(wevtapi);
 
-enum filter_kind { F_TRUE, F_AND, F_OR, F_NOT, F_CMP, F_PROVIDER, F_TIMEDIFF, F_BAND };
+enum filter_kind { F_TRUE, F_AND, F_OR, F_NOT, F_CMP, F_PROVIDER, F_TIMEDIFF, F_SYSTEMTIME, F_BAND };
 enum filter_op { OP_EQ, OP_NE, OP_LT, OP_LE, OP_GT, OP_GE };
 enum filter_field { FLD_EVENTID, FLD_LEVEL, FLD_TASK, FLD_KEYWORDS, FLD_RECORDID };
 
@@ -46,6 +46,7 @@ struct evt_filter
     enum filter_op op;
     enum filter_field field;
     ULONGLONG value;
+    BOOL negative;
     WCHAR *str;
     struct evt_filter *left, *right;
 };
@@ -60,6 +61,7 @@ struct parser
     BOOL error;
     int depth;
     int nodes;
+    BOOL time_created;
 };
 
 void evt_free_filter(struct evt_filter *f)
@@ -190,6 +192,52 @@ static WCHAR *parse_string(struct parser *ps)
 
 static struct evt_filter *parse_expr(struct parser *ps);
 
+static BOOL time_digits(const WCHAR **text, unsigned int count, WORD *value)
+{
+    WORD result = 0;
+
+    while (count--)
+    {
+        if (**text < L'0' || **text > L'9') return FALSE;
+        result = result * 10 + *(*text)++ - L'0';
+    }
+    *value = result;
+    return TRUE;
+}
+
+static BOOL parse_system_time(const WCHAR *text, ULONGLONG *value)
+{
+    SYSTEMTIME st = {0}, check;
+    FILETIME ft;
+    DWORD fraction = 0, scale = 1000000;
+
+    if (!time_digits(&text, 4, &st.wYear) || *text++ != L'-' ||
+        !time_digits(&text, 2, &st.wMonth) || *text++ != L'-' ||
+        !time_digits(&text, 2, &st.wDay) || *text++ != L'T' ||
+        !time_digits(&text, 2, &st.wHour) || *text++ != L':' ||
+        !time_digits(&text, 2, &st.wMinute) || *text++ != L':' ||
+        !time_digits(&text, 2, &st.wSecond))
+        return FALSE;
+    if (*text == L'.')
+    {
+        text++;
+        if (*text < L'0' || *text > L'9') return FALSE;
+        while (*text >= L'0' && *text <= L'9')
+        {
+            if (!scale) return FALSE;
+            fraction += (*text++ - L'0') * scale;
+            scale /= 10;
+        }
+    }
+    if (*text++ != L'Z' || *text) return FALSE;
+    if (!SystemTimeToFileTime(&st, &ft) || !FileTimeToSystemTime(&ft, &check) ||
+        st.wYear != check.wYear || st.wMonth != check.wMonth || st.wDay != check.wDay ||
+        st.wHour != check.wHour || st.wMinute != check.wMinute || st.wSecond != check.wSecond)
+        return FALSE;
+    *value = (((ULONGLONG)ft.dwHighDateTime << 32) | ft.dwLowDateTime) + fraction;
+    return TRUE;
+}
+
 static struct evt_filter *parse_predicate(struct parser *ps)
 {
     static const struct { const WCHAR *name; enum filter_field field; } fields[] =
@@ -200,6 +248,33 @@ static struct evt_filter *parse_predicate(struct parser *ps)
     struct evt_filter *f;
     unsigned int i;
 
+    if (ps->time_created)
+    {
+        if (match_tok(ps, L"@SystemTime"))
+        {
+            if (!(f = new_filter(ps, F_SYSTEMTIME))) return NULL;
+            if (parse_op(ps, &f->op)) f->str = parse_string(ps);
+            if (f->str && !parse_system_time(f->str, &f->value)) ps->error = TRUE;
+            return f;
+        }
+        if (match_tok(ps, L"timediff"))
+        {
+            if (!(f = new_filter(ps, F_TIMEDIFF))) return NULL;
+            expect_tok(ps, L"(");
+            expect_tok(ps, L"@SystemTime");
+            expect_tok(ps, L")");
+            if (!ps->error) parse_op(ps, &f->op);
+            if (!ps->error)
+            {
+                f->negative = match_tok(ps, L"-");
+                parse_number(ps, &f->value);
+                if (!f->value) f->negative = FALSE;
+            }
+            return f;
+        }
+        ps->error = TRUE;
+        return NULL;
+    }
     if (match_tok(ps, L"Provider"))
     {
         if (!(f = new_filter(ps, F_PROVIDER))) return NULL;
@@ -212,14 +287,10 @@ static struct evt_filter *parse_predicate(struct parser *ps)
     }
     if (match_tok(ps, L"TimeCreated"))
     {
-        if (!(f = new_filter(ps, F_TIMEDIFF))) return NULL;
         expect_tok(ps, L"[");
-        expect_tok(ps, L"timediff");
-        expect_tok(ps, L"(");
-        expect_tok(ps, L"@SystemTime");
-        expect_tok(ps, L")");
-        if (!ps->error) parse_op(ps, &f->op);
-        if (!ps->error) parse_number(ps, &f->value);
+        ps->time_created = TRUE;
+        f = parse_expr(ps);
+        ps->time_created = FALSE;
         expect_tok(ps, L"]");
         return f;
     }
@@ -257,7 +328,7 @@ static struct evt_filter *parse_unary(struct parser *ps)
         expect_tok(ps, L")");
         return f;
     }
-    if (match_tok(ps, L"System"))
+    if (!ps->time_created && match_tok(ps, L"System"))
     {
         if (match_tok(ps, L"/"))
             return parse_predicate(ps);
@@ -309,6 +380,7 @@ static BOOL parse_xpath(const WCHAR *query, struct evt_filter **out)
     ps.error = FALSE;
     ps.depth = 0;
     ps.nodes = 0;
+    ps.time_created = FALSE;
 
     if (match_tok(&ps, L"*")) { }
     else if (match_tok(&ps, L"Event"))
@@ -964,7 +1036,8 @@ static BOOL compare(ULONGLONG a, enum filter_op op, ULONGLONG b)
     }
 }
 
-BOOL evt_filter_match(const struct evt_filter *f, const EVENTLOGRECORD *r, ULONGLONG now)
+static BOOL filter_match_time(const struct evt_filter *f, const EVENTLOGRECORD *r,
+                              ULONGLONG now, ULONGLONG time)
 {
     ULONGLONG v;
 
@@ -973,21 +1046,26 @@ BOOL evt_filter_match(const struct evt_filter *f, const EVENTLOGRECORD *r, ULONG
     case F_TRUE:
         return TRUE;
     case F_AND:
-        return evt_filter_match(f->left, r, now) && evt_filter_match(f->right, r, now);
+        return filter_match_time(f->left, r, now, time) && filter_match_time(f->right, r, now, time);
     case F_OR:
-        return evt_filter_match(f->left, r, now) || evt_filter_match(f->right, r, now);
+        return filter_match_time(f->left, r, now, time) || filter_match_time(f->right, r, now, time);
     case F_NOT:
-        return !evt_filter_match(f->left, r, now);
+        return !filter_match_time(f->left, r, now, time);
     case F_PROVIDER:
     {
         BOOL eq = !lstrcmpiW((const WCHAR *)(r + 1), f->str);
         return f->op == OP_EQ ? eq : !eq;
     }
+    case F_SYSTEMTIME:
+        return compare(time, f->op, f->value);
     case F_TIMEDIFF:
     {
-        ULONGLONG t = evt_record_filetime(r);
-        v = now > t ? (now - t) / 10000 : 0;   /* milliseconds */
-        return compare(v, f->op, f->value);
+        BOOL negative;
+
+        v = now >= time ? (now - time) / 10000 : (time - now) / 10000;
+        negative = time > now && v != 0;
+        if (negative != f->negative) return compare(!negative, f->op, !f->negative);
+        return negative ? compare(f->value, f->op, v) : compare(v, f->op, f->value);
     }
     case F_BAND:
         return (evt_record_keywords(r) & f->value) != 0;
@@ -1003,6 +1081,11 @@ BOOL evt_filter_match(const struct evt_filter *f, const EVENTLOGRECORD *r, ULONG
         return compare(v, f->op, f->value);
     }
     return FALSE;
+}
+
+BOOL evt_filter_match(const struct evt_filter *f, const EVENTLOGRECORD *r, ULONGLONG now)
+{
+    return filter_match_time(f, r, now, evt_record_filetime(r));
 }
 
 /* --------------------------------------------------------------------------
@@ -1321,7 +1404,7 @@ static const EVENTLOGRECORD *evtx_reader_next(struct evt_result_set *set, ULONGL
         r = log->records[index];
         set->record_channel = log->channels[index];
         set->record_xml = log->xmls[index];
-        if (evt_filter_match(set->filter, r, now))
+        if (filter_match_time(set->filter, r, now, log->times[index]))
             return r;
     }
 }

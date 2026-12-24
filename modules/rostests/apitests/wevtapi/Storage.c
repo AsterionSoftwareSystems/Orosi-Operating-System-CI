@@ -274,6 +274,48 @@ static void test_file_and_readers(const WCHAR *needle, DWORD want)
     DeleteFileW(copy);
 }
 
+static void test_reverse_wrapped_channel(DWORD oldest, DWORD total)
+{
+    EVT_HANDLE query, context, events[7];
+    EVT_VARIANT values[EvtSystemPropertyIdEND + 64];
+    DWORD returned, used, properties, i, found = 0, error;
+    BOOL rendered;
+
+    query = EvtQuery(NULL, CHANNEL, L"*", EvtQueryChannelPath | EvtQueryReverseDirection);
+    ok(query != NULL, "Reverse wrapped channel query: %lu\n", GetLastError());
+    if (!query) return;
+    context = EvtCreateRenderContext(0, NULL, EvtRenderContextSystem);
+    ok(context != NULL, "Render context: %lu\n", GetLastError());
+    if (!context)
+    {
+        EvtClose(query);
+        return;
+    }
+    while (EvtNext(query, ARRAYSIZE(events), events, 0, 0, &returned))
+    {
+        for (i = 0; i < returned; i++)
+        {
+            rendered = EvtRender(context, events[i], EvtRenderEventValues, sizeof(values), values, &used, &properties);
+            ok(rendered, "Render wrapped event: %lu\n", GetLastError());
+            if (rendered)
+            {
+                ok(found < total && values[EvtSystemEventRecordId].UInt64Val == oldest + total - 1 - found,
+                   "Reverse event %lu: record %I64u, oldest %lu, total %lu\n", found,
+                   values[EvtSystemEventRecordId].UInt64Val, oldest, total);
+                if (!found)
+                    ok(values[EvtSystemEventID].UInt16Val == 2999, "Newest event ID %u\n", values[EvtSystemEventID].UInt16Val);
+            }
+            found++;
+            EvtClose(events[i]);
+        }
+    }
+    error = GetLastError();
+    ok(error == ERROR_NO_MORE_ITEMS, "Reverse wrapped query ended with %lu\n", error);
+    ok(found == total, "Reverse read %lu of %lu records\n", found, total);
+    EvtClose(context);
+    EvtClose(query);
+}
+
 static void test_wrap_and_clear(REGHANDLE reg)
 {
     WCHAR live[MAX_PATH], text[320], last[64];
@@ -298,6 +340,7 @@ static void test_wrap_and_clear(REGHANDLE reg)
         ok(GetOldestEventLogRecord(classic, &oldest) && oldest > 1, "oldest %lu: nothing was overwritten\n", oldest);
         ok(GetNumberOfEventLogRecords(classic, &total) && total > 0 && total < 181, "records after wrap %lu\n", total);
         trace("after wrap: %lu records from %lu, file %I64d bytes\n", total, oldest, size.QuadPart);
+        if (oldest && total) test_reverse_wrapped_channel(oldest, total);
         ok(ClearEventLogW(classic, NULL), "ClearEventLog failed: %lu\n", GetLastError());
         ok(GetNumberOfEventLogRecords(classic, &total) && total == 0, "records after clear %lu\n", total);
         CloseEventLog(classic);

@@ -170,6 +170,7 @@ struct evtx_log
     EVENTLOGRECORD **records;
     WCHAR **channels;            /* the Channel each record names */
     WCHAR **xmls;                /* each record's Event element as stored, or NULL */
+    ULONGLONG *times;
     DWORD count;
     DWORD capacity;
 };

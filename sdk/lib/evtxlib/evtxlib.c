@@ -1184,7 +1184,8 @@ static int hexval(WCHAR c)
 #define MAX_STRINGS 256
 
 /* A classic record (the model the rest of wevtapi works on) from an Event tree */
-static EVENTLOGRECORD *record_from_tree(const struct xnode *event, ULONGLONG written, ULONGLONG id, WCHAR **channel)
+static EVENTLOGRECORD *record_from_tree(const struct xnode *event, ULONGLONG written, ULONGLONG id,
+                                      WCHAR **channel, ULONGLONG *time_created)
 {
     const struct xnode *sys = child(event, L"System"), *data, *n;
     const WCHAR *strings[MAX_STRINGS], *source, *computer, *sidstr, *hex = NULL;
@@ -1231,6 +1232,7 @@ static EVENTLOGRECORD *record_from_tree(const struct xnode *event, ULONGLONG wri
     r->Reserved = 0x654c664c;                           /* 'LfLe' */
     r->RecordNumber = (DWORD)(id > 0xFFFFFFFF ? 0xFFFFFFFF : id);
     if (!parse_time(attr(child(sys, L"TimeCreated"), L"SystemTime"), &ft)) ft = written;
+    if (time_created) *time_created = ft;
     r->TimeGenerated = ft > EVT_FILETIME_1970 ? (DWORD)((ft - EVT_FILETIME_1970) / 10000000) : 0;
     r->TimeWritten = written > EVT_FILETIME_1970 ? (DWORD)((written - EVT_FILETIME_1970) / 10000000) : 0;
     qual = (DWORD)number(attr(child(sys, L"EventID"), L"Qualifiers"));
@@ -1461,7 +1463,8 @@ static void tree_xml(struct xbuf *x, const struct xnode *n)
     tree_close(x, n);
 }
 
-EVENTLOGRECORD *EvtxDecodeRecordXml(const BYTE *c, DWORD end, DWORD off, PWSTR *channel, PWSTR *xml)
+EVENTLOGRECORD *EvtxDecodeRecordXmlTime(const BYTE *c, DWORD end, DWORD off, PWSTR *channel,
+                                      PWSTR *xml, ULONGLONG *time_created)
 {
     struct bxml b = { c, end };
     struct xnode root = { 0 };
@@ -1476,7 +1479,7 @@ EVENTLOGRECORD *EvtxDecodeRecordXml(const BYTE *c, DWORD end, DWORD off, PWSTR *
     parse_fragment(&b, &pos, off + size - 4, NULL, 0, &root, FALSE);
     for (event = root.children; event && (!event->name || lstrcmpW(event->name, L"Event")); event = event->next) ;
     if (!b.error && event)
-        r = record_from_tree(event, get64(c + off + 16), get64(c + off + 8), channel);
+        r = record_from_tree(event, get64(c + off + 16), get64(c + off + 8), channel, time_created);
     if (r && xml)
     {
         struct xbuf x = { 0 };
@@ -1487,6 +1490,11 @@ EVENTLOGRECORD *EvtxDecodeRecordXml(const BYTE *c, DWORD end, DWORD off, PWSTR *
     free_tree(root.children);
     heap_free(root.text);
     return r;
+}
+
+EVENTLOGRECORD *EvtxDecodeRecordXml(const BYTE *c, DWORD end, DWORD off, PWSTR *channel, PWSTR *xml)
+{
+    return EvtxDecodeRecordXmlTime(c, end, off, channel, xml, NULL);
 }
 
 EVENTLOGRECORD *EvtxDecodeRecord(const BYTE *c, DWORD end, DWORD off, PWSTR *channel)

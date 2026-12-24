@@ -1563,6 +1563,13 @@ InitCapturePin(
 
         if (NT_SUCCESS(Status))
         {
+            Status = KsAddItemToObjectBag(Pin->Bag, Urb, ExFreePool);
+            if (!NT_SUCCESS(Status))
+            {
+                FreeFunction(Urb);
+                return Status;
+            }
+
             /* get next stack location */
             IoStack = IoGetNextIrpStackLocation(Irp);
 

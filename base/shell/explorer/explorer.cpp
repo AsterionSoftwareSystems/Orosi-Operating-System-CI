@@ -26,6 +26,19 @@
 /* LiberNT session theme signal; not part of the public SDK. */
 extern "C" BOOL WINAPI SetThemeActive(BOOL bActive);
 
+static INT sThemeActiveSent = -1;
+
+/* Report the loaded theme when it changes; uxtheme reloads before callers run. */
+VOID
+ExplorerReportSessionTheme(VOID)
+{
+    BOOL active = IsThemeActive();
+    if (active == sThemeActiveSent)
+        return;
+    if (SetThemeActive(active))
+        sThemeActiveSent = active;
+}
+
 HINSTANCE hExplorerInstance;
 HANDLE hProcessHeap;
 HKEY hkExplorer = NULL;
@@ -337,7 +350,7 @@ StartWithDesktop(IN HINSTANCE hInstance)
 
     InitCommonControls();
     /* Only the shell speaks for the session theme, and before any window exists. */
-    SetThemeActive(IsThemeActive());
+    ExplorerReportSessionTheme();
     OleInitialize(NULL);
 
 #if !WIN7_COMPAT_MODE

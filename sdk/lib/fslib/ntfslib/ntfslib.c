@@ -1094,6 +1094,8 @@ NtfsChkdsk(
      * that wrote nothing left the instance mounted and nothing is stale. */
     if (Locked && !KeptMounted)
         *ExitStatus = FMIFS_CHKDSK_STATUS(FMIFS_CHKDSK_RELOADED | (Repaired ? FMIFS_CHKDSK_REPAIRED : 0));
+    else if (FixErrors && !Locked)
+        *ExitStatus = FMIFS_CHKDSK_STATUS(FMIFS_CHKDSK_NOT_LOCKED);
     else
         *ExitStatus = (ULONG)STATUS_SUCCESS;
     return TRUE;

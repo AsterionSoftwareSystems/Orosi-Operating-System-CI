@@ -91,7 +91,7 @@ public:
         delete[] Names;
         delete[] Records;
         delete[] MendBuffer;
-        delete[] EmptiedMap;
+        delete[] StaleSizeMap;
         delete[] Dangling;
         delete[] Corrupt;
         delete[] Orphans;
@@ -178,7 +178,7 @@ private:
     /* Clusters the size of $Bitmap covers, or all if it is unknown. */
     ULONGLONG BitmapClusters = ~0ULL;
     /* Files whose unnamed $DATA was replaced by an empty one. */
-    PUCHAR EmptiedMap = NULL;
+    PUCHAR StaleSizeMap = NULL;
 
     static BOOLEAN TestBit(_In_ const UCHAR* Map, _In_ ULONGLONG Bit)
     {
@@ -283,7 +283,7 @@ private:
     BOOLEAN IsAttributeDamaged(_In_ PAttribute Attr, _Out_ NtfsCheckEvent* Kind, _Out_ PULONGLONG Detail);
     void MendRecord(_In_ ULONGLONG Number, _Inout_ PUCHAR Record);
     BOOLEAN IsBelowRoot(_In_ ULONGLONG Reference);
-    void ClearEmptiedSizes();
+    void UpdateEntrySizes();
     void CheckNonResidentSizes(_In_ ULONGLONG Number, _In_ BOOLEAN WholeMapping, _In_ PAttribute Attr);
     struct ClusterRange
     {
@@ -919,23 +919,36 @@ VolumeCheck::MendRecord(_In_ ULONGLONG Number, _Inout_ PUCHAR Record)
         Event(NtfsCheckAttributesTruncated, Number, 0);
     if (!HasData && !Directory)
     {
-        SetBit(EmptiedMap, Number);
+        SetBit(StaleSizeMap, Number);
         Event(NtfsCheckDataAttributeInserted, Number, 0);
     }
 }
 
-/* A directory listing takes the sizes from the index entries: show the emptied files as empty. */
+/* A directory listing takes the sizes from the index entries, and a file that got a new entry must not look empty. */
 void
-VolumeCheck::ClearEmptiedSizes()
+VolumeCheck::UpdateEntrySizes()
 {
     for (ULONGLONG Number = 0; Number < RecordCount; Number++)
     {
+        ULONGLONG Allocated = 0, DataSize = 0;
         PFileRecord File;
 
-        if (!TestBit(EmptiedMap, Number) || !TestBit(InUseMap, Number) || !NT_SUCCESS(LoadLiveRecord(Number, &File)))
+        if (!TestBit(StaleSizeMap, Number) || !TestBit(InUseMap, Number) || !NT_SUCCESS(LoadLiveRecord(Number, &File)))
             continue;
+        if (!(File->Header->Flags & FR_IS_DIRECTORY))
+        {
+            PAttribute Data = File->GetAttribute(TypeData, NULL);
+
+            if (Data)
+                DataSize = GetAttributeDataSize(Data);
+            if (Data && Data->IsNonResident)
+                Allocated = (Data->Flags & (ATTR_COMPRESSION_MASK | ATTR_SPARSE)) ? Data->NonResident.CompressedDataSize
+                                                                                  : Data->NonResident.AllocatedSize;
+            else
+                Allocated = (DataSize + 7) & ~7ULL;
+        }
         /* On failure the listing keeps the old size until the file is next written. */
-        if (NT_SUCCESS(File->SynchronizeFileNameSizes(0, 0)))
+        if (NT_SUCCESS(File->SynchronizeFileNameSizes(Allocated, DataSize)))
             (void)V->MFT->WriteFileRecordToMFT(File);
         delete File;
     }
@@ -1707,6 +1720,8 @@ VolumeCheck::RelinkOrphans()
                 {
                     Relinked++;
                     Event(NtfsCheckNameRelinked, Number, Parent);
+                    if (StaleSizeMap)
+                        SetBit(StaleSizeMap, Number);
                 }
                 else
                 {
@@ -2248,6 +2263,8 @@ VolumeCheck::RecoverLostFiles()
             {
                 Out->Errors--;
                 Out->RecoveredFiles++;
+                if (StaleSizeMap)
+                    SetBit(StaleSizeMap, Lost[Other].Number);
                 Event(NtfsCheckFileRecovered, Lost[Other].Number,
                       Target ? Target->RecordNumber : Found->RecordNumber);
             }
@@ -3498,8 +3515,8 @@ VolumeCheck::Run(_In_ BOOLEAN Repair)
     {
         CrossMap = AllocateMap(ClusterCount);
         MendBuffer = new(PagedPool, TAG_NTFS) UCHAR[RecordSize + (NTFS_MAX_FILE_NAME_LENGTH + 1) * sizeof(WCHAR)];
-        EmptiedMap = AllocateMap(RecordCount);
-        if (!CrossMap || !MendBuffer || !EmptiedMap)
+        StaleSizeMap = AllocateMap(RecordCount);
+        if (!CrossMap || !MendBuffer || !StaleSizeMap)
             return STATUS_INSUFFICIENT_RESOURCES;
         MendName = reinterpret_cast<PWSTR>(MendBuffer + RecordSize);
         LoadBitmapSize();
@@ -3601,7 +3618,7 @@ VolumeCheck::Run(_In_ BOOLEAN Repair)
     if (NT_SUCCESS(Status) && RepairRecords && CrossLinkCount && StructuralErrors == CrossLinkCount)
         ResolveCrossLinks();
     if (NT_SUCCESS(Status) && RepairIndexes)
-        ClearEmptiedSizes();
+        UpdateEntrySizes();
     return Status;
 }
 

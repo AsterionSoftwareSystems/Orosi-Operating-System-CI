@@ -78,7 +78,22 @@ InitializeChkDskDialog(HWND hwndDlg, LPCWSTR pwszDrive)
     SetWindowText(hwndDlg, wszText);
 }
 
-static HWND hChkdskDrvDialog = NULL;
+#define WM_CHKDSK_FINISHED (WM_APP + 1)
+
+struct CHKDSK_CHECK
+{
+    HWND hwndDlg;
+    WCHAR wszDrive[MAX_PATH];
+    WCHAR wszFs[30];
+    BOOLEAN bCorrectErrors;
+    BOOLEAN bScanDrive;
+    BOOLEAN bInUse;
+    BOOLEAN bSuccess;
+    ULONG Status;
+};
+
+/* The callback of fmifs has no context, so only one check runs at a time */
+static CHKDSK_CHECK *g_pChkdskCheck = NULL;
 
 static BOOLEAN NTAPI
 ChkdskCallback(
@@ -86,23 +101,21 @@ ChkdskCallback(
     IN ULONG SubAction,
     IN PVOID ActionInfo)
 {
-    PDWORD Progress;
-    switch(Command)
+    CHKDSK_CHECK *pCheck = g_pChkdskCheck;
+
+    switch (Command)
     {
         case PROGRESS:
-            Progress = (PDWORD)ActionInfo;
-            SendDlgItemMessageW(hChkdskDrvDialog, 14002, PBM_SETPOS, (WPARAM)*Progress, 0);
+            PostMessageW(GetDlgItem(pCheck->hwndDlg, 14002), PBM_SETPOS, *(PDWORD)ActionInfo, 0);
             break;
         case DONE:
+            pCheck->bSuccess = *(PBOOLEAN)ActionInfo;
+            pCheck->Status = SubAction;
             break;
-
         case VOLUMEINUSE:
-        case INSUFFICIENTRIGHTS:
-        case FSNOTSUPPORTED:
-        case CLUSTERSIZETOOSMALL:
-            FIXME("\n");
-            break;
-
+            /* TRUE would repair the volume without a lock */
+            pCheck->bInUse = TRUE;
+            return FALSE;
         default:
             break;
     }
@@ -110,43 +123,99 @@ ChkdskCallback(
     return TRUE;
 }
 
+static DWORD WINAPI
+ChkDskThread(LPVOID lpParameter)
+{
+    CHKDSK_CHECK *pCheck = (CHKDSK_CHECK *)lpParameter;
+
+    Chkdsk(pCheck->wszDrive, pCheck->wszFs, pCheck->bCorrectErrors, TRUE, FALSE,
+           pCheck->bScanDrive, NULL, NULL, ChkdskCallback);
+    PostMessageW(pCheck->hwndDlg, WM_CHKDSK_FINISHED, 0, (LPARAM)pCheck);
+    return 0;
+}
+
+static VOID
+EnableChkDskDialog(HWND hwndDlg, BOOL bEnable)
+{
+    static const INT Ids[] = { 14000, 14001, IDOK, IDCANCEL };
+
+    for (UINT i = 0; i < _countof(Ids); i++)
+        EnableWindow(GetDlgItem(hwndDlg, Ids[i]), bEnable);
+}
+
+static VOID
+ShowChkDskResult(HWND hwndDlg, UINT uText, UINT uIcon, ULONG Status = 0)
+{
+    WCHAR wszTitle[200];
+
+    GetWindowTextW(hwndDlg, wszTitle, _countof(wszTitle));
+    ShellMessageBoxW(shell32_hInstance, hwndDlg, MAKEINTRESOURCEW(uText), wszTitle, MB_OK | uIcon, Status);
+}
+
+static VOID
+ChkDskFinished(HWND hwndDlg, const CHKDSK_CHECK *pCheck)
+{
+    ULONG Status = pCheck->Status;
+
+    /* Success only says that the check ran; the status says what it found */
+    if (pCheck->bInUse || (pCheck->bSuccess && FMIFS_CHKDSK_HAS(Status, FMIFS_CHKDSK_NOT_LOCKED)))
+        ShowChkDskResult(hwndDlg, IDS_CHKDSK_IN_USE, MB_ICONWARNING);
+    else if (!pCheck->bSuccess && Status == (ULONG)STATUS_ACCESS_DENIED)
+        ShowChkDskResult(hwndDlg, IDS_CHKDSK_NO_RIGHTS, MB_ICONERROR);
+    else if (!pCheck->bSuccess && Status == (ULONG)STATUS_NOT_SUPPORTED)
+        ShowChkDskResult(hwndDlg, IDS_CHKDSK_NOT_SUPPORTED, MB_ICONERROR);
+    else if (!pCheck->bSuccess)
+        ShowChkDskResult(hwndDlg, IDS_CHKDSK_FAILED, MB_ICONERROR, Status);
+    else if (Status == (ULONG)STATUS_DISK_CORRUPT_ERROR)
+        ShowChkDskResult(hwndDlg, IDS_CHKDSK_ERRORS, MB_ICONWARNING);
+    else if (FMIFS_CHKDSK_HAS(Status, FMIFS_CHKDSK_PROBLEMS_LEFT))
+        ShowChkDskResult(hwndDlg, IDS_CHKDSK_LEFT, MB_ICONWARNING);
+    else if (FMIFS_CHKDSK_HAS(Status, FMIFS_CHKDSK_REPAIRED))
+        ShowChkDskResult(hwndDlg, IDS_CHKDSK_REPAIRED, MB_ICONINFORMATION);
+    else
+        ShowChkDskResult(hwndDlg, IDS_CHKDSK_CLEAN, MB_ICONINFORMATION);
+}
+
 static VOID
 ChkDskNow(HWND hwndDlg, LPCWSTR pwszDrive)
 {
-    //DWORD ClusterSize = 0;
-    WCHAR wszFs[30];
-    ULARGE_INTEGER TotalNumberOfFreeBytes, FreeBytesAvailableUser;
-    BOOLEAN bCorrectErrors = FALSE, bScanDrive = FALSE;
+    CHKDSK_CHECK *pCheck = new CHKDSK_CHECK();
+    HANDLE hThread;
 
-    if(!GetVolumeInformationW(pwszDrive, NULL, 0, NULL, NULL, NULL, wszFs, _countof(wszFs)))
+    pCheck->hwndDlg = hwndDlg;
+    StringCchCopyW(pCheck->wszDrive, _countof(pCheck->wszDrive), pwszDrive);
+    pCheck->bCorrectErrors = IsDlgButtonChecked(hwndDlg, 14000) == BST_CHECKED;
+    pCheck->bScanDrive = IsDlgButtonChecked(hwndDlg, 14001) == BST_CHECKED;
+
+    if (!GetVolumeInformationW(pwszDrive, NULL, 0, NULL, NULL, NULL, pCheck->wszFs, _countof(pCheck->wszFs)))
     {
-        FIXME("failed to get drive fs type\n");
+        ShowChkDskResult(hwndDlg, IDS_CHKDSK_FAILED, MB_ICONERROR, GetLastError());
+        delete pCheck;
         return;
     }
 
-    if (!GetDiskFreeSpaceExW(pwszDrive, &FreeBytesAvailableUser, &TotalNumberOfFreeBytes, NULL))
+    if (InterlockedCompareExchangePointer((PVOID *)&g_pChkdskCheck, pCheck, NULL))
     {
-        FIXME("failed to get drive space type\n");
+        ShowChkDskResult(hwndDlg, IDS_CHKDSK_FAILED, MB_ICONERROR, ERROR_BUSY);
+        delete pCheck;
         return;
     }
 
-    /*if (!GetDefaultClusterSize(wszFs, &ClusterSize, &TotalNumberOfFreeBytes))
-    {
-        FIXME("invalid cluster size\n");
-        return;
-    }*/
-
-    if (SendDlgItemMessageW(hwndDlg, 14000, BM_GETCHECK, 0, 0) == BST_CHECKED)
-        bCorrectErrors = TRUE;
-
-    if (SendDlgItemMessageW(hwndDlg, 14001, BM_GETCHECK, 0, 0) == BST_CHECKED)
-        bScanDrive = TRUE;
-
-    hChkdskDrvDialog = hwndDlg;
     SendDlgItemMessageW(hwndDlg, 14002, PBM_SETRANGE, 0, MAKELPARAM(0, 100));
-    Chkdsk((LPWSTR)pwszDrive, (LPWSTR)wszFs, bCorrectErrors, TRUE, FALSE, bScanDrive, NULL, NULL, ChkdskCallback); // FIXME: casts
+    SendDlgItemMessageW(hwndDlg, 14002, PBM_SETPOS, 0, 0);
+    EnableChkDskDialog(hwndDlg, FALSE);
 
-    hChkdskDrvDialog = NULL;
+    hThread = CreateThread(NULL, 0, ChkDskThread, pCheck, 0, NULL);
+    if (!hThread)
+    {
+        DWORD dwError = GetLastError();
+        InterlockedExchangePointer((PVOID *)&g_pChkdskCheck, NULL);
+        delete pCheck;
+        EnableChkDskDialog(hwndDlg, TRUE);
+        ShowChkDskResult(hwndDlg, IDS_CHKDSK_FAILED, MB_ICONERROR, dwError);
+        return;
+    }
+    CloseHandle(hThread);
 }
 
 static INT_PTR CALLBACK
@@ -162,11 +231,22 @@ ChkDskDlg(
             SetWindowLongPtr(hwndDlg, DWLP_USER, (LONG_PTR)lParam);
             InitializeChkDskDialog(hwndDlg, (LPCWSTR)lParam);
             return TRUE;
+        case WM_CHKDSK_FINISHED:
+        {
+            CHKDSK_CHECK *pCheck = (CHKDSK_CHECK *)lParam;
+            InterlockedExchangePointer((PVOID *)&g_pChkdskCheck, NULL);
+            EnableChkDskDialog(hwndDlg, TRUE);
+            ChkDskFinished(hwndDlg, pCheck);
+            delete pCheck;
+            return TRUE;
+        }
         case WM_COMMAND:
             switch(LOWORD(wParam))
             {
                 case IDCANCEL:
-                    EndDialog(hwndDlg, 0);
+                    /* The check cannot be stopped, so the dialog stays until it is done */
+                    if (IsWindowEnabled(GetDlgItem(hwndDlg, IDCANCEL)))
+                        EndDialog(hwndDlg, 0);
                     break;
                 case IDOK:
                 {

@@ -244,11 +244,16 @@ ClockPropertyFunctionTable(
 
     DPRINT("ClockPropertyFunctionTable\n");
 
+    /* only the kernel can call the functions */
+    if (Irp->RequestorMode != KernelMode)
+        return STATUS_INVALID_DEVICE_REQUEST;
+
     Table->GetCorrelatedPhysicalTime = ClockGetCorrelatedPhysicalTime;
     Table->GetCorrelatedTime = ClockGetCorrelatedTime;
     Table->GetPhysicalTime = ClockGetPhysicalTime;
     Table->GetTime = ClockGetTime;
 
+    Irp->IoStatus.Information = sizeof(KSCLOCK_FUNCTIONTABLE);
     return STATUS_SUCCESS;
 }
 
@@ -314,8 +319,6 @@ IKsClock_DispatchDeviceIoControl(
     IN  PIRP Irp)
 {
     PIO_STACK_LOCATION IoStack;
-    UNICODE_STRING GuidString;
-    PKSPROPERTY Property;
     NTSTATUS Status;
 
     DPRINT("IKsClock_DispatchDeviceIoControl\n");
@@ -324,27 +327,15 @@ IKsClock_DispatchDeviceIoControl(
     IoStack = IoGetCurrentIrpStackLocation(Irp);
 
     /* FIXME support events */
-    ASSERT(IoStack->Parameters.DeviceIoControl.IoControlCode == IOCTL_KS_PROPERTY);
+    if (IoStack->Parameters.DeviceIoControl.IoControlCode == IOCTL_KS_PROPERTY)
+        Status = KsPropertyHandler(Irp, 1, ClockPropertySet);
+    else
+        Status = STATUS_INVALID_DEVICE_REQUEST;
 
-    /* sanity check */
-    ASSERT(IoStack->Parameters.DeviceIoControl.InputBufferLength >= sizeof(KSPROPERTY));
-
-    /* call property handler */
-    Status = KsPropertyHandler(Irp, 1, ClockPropertySet);
-
-    /* get property from input buffer */
-    Property = (PKSPROPERTY)IoStack->Parameters.DeviceIoControl.Type3InputBuffer;
-
-    if (!NT_SUCCESS(RtlStringFromGUID(&Property->Set, &GuidString)))
-        RtlInitEmptyUnicodeString(&GuidString, NULL, 0);
-    DPRINT("IKsClock_DispatchDeviceIoControl property Set |%S| Id %u Flags %x Status %lx ResultLength %lu\n", GuidString.Buffer, Property->Id, Property->Flags, Status, Irp->IoStatus.Information);
-    RtlFreeUnicodeString(&GuidString);
-
-
-    Irp->IoStatus.Status = STATUS_SUCCESS;
+    Irp->IoStatus.Status = Status;
     CompleteRequest(Irp, IO_NO_INCREMENT);
 
-    return STATUS_SUCCESS;
+    return Status;
 }
 
 NTSTATUS

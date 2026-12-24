@@ -2316,13 +2316,26 @@ MsqGetOtherKeyOwner(_In_ PTHREADINFO pti, _In_ PUSER_MESSAGE Message)
     return pWnd->head.pti;
 }
 
+/* Only the thread that owns the first message of a shared queue can go on: wake it if it is another one */
 static VOID
-MsqWakeKeyOwner(_In_ PTHREADINFO ptiOwner)
+MsqWakeNextInputOwner(_In_ PTHREADINFO pti, _In_ PUSER_MESSAGE_QUEUE MessageQueue)
 {
-    BOOLEAN Locked = UserDomainLockExclusive(DLT_QUEUE);
+    PUSER_MESSAGE Message;
+    PTHREADINFO ptiOwner;
+    BOOLEAN Locked;
 
-    ptiOwner->pcti->fsWakeBits |= QS_KEY;
-    ptiOwner->pcti->fsChangeBits |= QS_KEY;
+    if (MessageQueue->cThreads <= 1 || pti->MessageQueue != MessageQueue ||
+        IsListEmpty(&MessageQueue->HardwareMessagesListHead))
+        return;
+
+    Message = CONTAINING_RECORD(MessageQueue->HardwareMessagesListHead.Flink, USER_MESSAGE, ListEntry);
+    ptiOwner = IS_KBD_MESSAGE(Message->Msg.message) ? MsqGetOtherKeyOwner(pti, Message) : Message->pti;
+    if (!ptiOwner || ptiOwner == pti || ptiOwner->MessageQueue != MessageQueue)
+        return;
+
+    Locked = UserDomainLockExclusive(DLT_QUEUE);
+    ptiOwner->pcti->fsWakeBits |= Message->QS_Flags & QS_INPUT;
+    ptiOwner->pcti->fsChangeBits |= Message->QS_Flags & QS_INPUT;
     KeSetEvent(ptiOwner->pEventQueueServer, IO_NO_INCREMENT, FALSE);
     UserDomainUnlockExclusive(DLT_QUEUE, Locked);
 }
@@ -2347,7 +2360,7 @@ co_MsqPeekHardwareMessage(IN PTHREADINFO pti,
    BOOL Ret = FALSE;
    BOOL TookSysLock = FALSE;
    ULONGLONG MessageId;
-   PTHREADINFO ptiTransfer, ptiKeyOwner = NULL;
+   PTHREADINFO ptiTransfer;
    PUSER_MESSAGE_QUEUE MessageQueue = pti->MessageQueue;
    INPUT_MESSAGE_SOURCE Source = { IMDT_UNAVAILABLE, IMO_UNAVAILABLE };
 
@@ -2384,8 +2397,7 @@ co_MsqPeekHardwareMessage(IN PTHREADINFO pti,
       }
 
       /* Input stays in order: nothing behind the key of another thread is taken before that key */
-      ptiKeyOwner = MsqGetOtherKeyOwner(pti, CurrentMessage);
-      if (ptiKeyOwner)
+      if (MsqGetOtherKeyOwner(pti, CurrentMessage))
          break;
 
 /*
@@ -2499,9 +2511,7 @@ co_MsqPeekHardwareMessage(IN PTHREADINFO pti,
       pti->pcti->CTI_flags &= ~CTI_THREADSYSLOCK;
    }
 
-   /* The owner may have looked in vain while this thread had the queue locked */
-   if (ptiKeyOwner)
-      MsqWakeKeyOwner(ptiKeyOwner);
+   MsqWakeNextInputOwner(pti, MessageQueue);
 
    IntDereferenceMessageQueue(MessageQueue);
    return Ret;

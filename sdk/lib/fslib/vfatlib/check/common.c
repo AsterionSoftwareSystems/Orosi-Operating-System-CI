@@ -36,7 +36,7 @@ typedef struct _link {
 
 #ifdef __REACTOS__
 DECLSPEC_NORETURN // __attribute((noreturn))
-void exit(int exitcode)
+void vfexit(int exitcode)
 {
     // DbgBreakPoint();
     RtlRaiseStatus(STATUS_DISK_CORRUPT_ERROR);

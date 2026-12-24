@@ -10,6 +10,22 @@
 extern HANDLE ProcessHeap;
 
 static
+BOOL
+IsElevated(VOID)
+{
+    TOKEN_ELEVATION Elevation = { 0 };
+    HANDLE Token;
+    DWORD Returned;
+
+    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &Token))
+        return FALSE;
+    if (!GetTokenInformation(Token, TokenElevation, &Elevation, sizeof(Elevation), &Returned))
+        Elevation.TokenIsElevated = 0;
+    CloseHandle(Token);
+    return Elevation.TokenIsElevated != 0;
+}
+
+static
 ULONGLONG
 DiskLength(
     _In_ ULONG DiskNumber)
@@ -57,6 +73,12 @@ START_TEST(PartitionListRegions)
     PDISKENTRY Disk;
     ULONGLONG Length;
     ULONG Disks = 0, Regions = 0;
+
+    if (!IsElevated())
+    {
+        skip("Opening the disks needs administrator rights\n");
+        return;
+    }
 
     ProcessHeap = GetProcessHeap();
     List = CreatePartitionList();

@@ -2237,17 +2237,16 @@ static
 ULONG
 UsbAudioCopyIsoData(
     IN PURB Urb,
+    IN ULONG TransferLength,
     IN ULONG SourceOffset,
     OUT PUCHAR Buffer,
     IN ULONG BufferLength)
 {
     PUCHAR TransferBuffer;
-    ULONG TransferLength;
     ULONG Index;
     ULONG Copied = 0;
 
     TransferBuffer = Urb->UrbIsochronousTransfer.TransferBuffer;
-    TransferLength = Urb->UrbIsochronousTransfer.TransferBufferLength;
 
     for (Index = 0;
          Index < Urb->UrbIsochronousTransfer.NumberOfPackets && Copied < BufferLength;
@@ -2585,6 +2584,7 @@ PinCaptureProcess(
         RemainingLength = LeadingStreamPointer->OffsetOut.Remaining;
         Length = min(RemainingLength, AvailableLength - Offset);
         Length = UsbAudioCopyIsoData(Urb,
+                                     PinContext->BufferSize / CAPTURE_IRP_COUNT,
                                      Offset,
                                      OutBuffer + LeadingStreamPointer->StreamHeader->DataUsed,
                                      Length);

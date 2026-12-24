@@ -88,6 +88,8 @@ public:
         delete[] Sequence;
         delete[] Names;
         delete[] Records;
+        delete[] MendBuffer;
+        delete[] EmptiedMap;
         delete[] Dangling;
         delete[] Corrupt;
         delete[] Orphans;
@@ -168,6 +170,9 @@ private:
     PUSHORT Sequence = NULL;
     NameTally* Names = NULL;
     PUCHAR Records = NULL;
+    PUCHAR MendBuffer = NULL;
+    /* Files whose unnamed $DATA was replaced by an empty one. */
+    PUCHAR EmptiedMap = NULL;
 
     static BOOLEAN TestBit(_In_ const UCHAR* Map, _In_ ULONGLONG Bit)
     {
@@ -231,7 +236,8 @@ private:
             Kind != NtfsCheckIndexEntryNotRemoved && Kind != NtfsCheckMftBitmapNotWritten &&
             Kind != NtfsCheckRecordKept &&
             Kind != NtfsCheckAttributeListRebuilt && Kind != NtfsCheckClusterRangeNotRepaired &&
-            Kind != NtfsCheckBitmapRepairDeferred && Kind != NtfsCheckAttributeListOffsetFixed)
+            Kind != NtfsCheckBitmapRepairDeferred && Kind != NtfsCheckAttributeListOffsetFixed &&
+            Kind != NtfsCheckAttributeDeleted && Kind != NtfsCheckAttributesTruncated)
         {
             Out->Errors++;
             Out->FoundErrors++;
@@ -263,7 +269,12 @@ private:
     void ReportBeyondRange(_In_ ULONGLONG First, _In_ ULONGLONG Count);
     BOOLEAN IsLiveBeyondMft(_In_ ULONGLONG Number);
     void CheckAttributes(_In_ ULONGLONG Number, _In_ ULONGLONG Owner, _In_ PUCHAR Record);
+    static BOOLEAN DecodeRun(_Inout_ const UCHAR** Run, _In_ const UCHAR* End, _Inout_ PULONGLONG Lcn,
+                             _Out_ PULONGLONG Length, _Out_ PBOOLEAN Mapped);
     void CheckRunList(_In_ ULONGLONG Number, _In_ ULONGLONG Owner, _In_ PAttribute Attr);
+    BOOLEAN IsAttributeDamaged(_In_ PAttribute Attr, _Out_ NtfsCheckEvent* Kind, _Out_ PULONGLONG Detail);
+    void MendRecord(_In_ ULONGLONG Number, _Inout_ PUCHAR Record);
+    void ClearEmptiedSizes();
     void CheckNonResidentSizes(_In_ ULONGLONG Number, _In_ BOOLEAN WholeMapping, _In_ PAttribute Attr);
     struct ClusterRange
     {
@@ -420,6 +431,48 @@ VolumeCheck::ReadRecords(_In_ ULONGLONG First, _In_ ULONG Count)
     return Status;
 }
 
+/* Decodes one mapping pair and moves Run past it; FALSE if it is malformed. */
+BOOLEAN
+VolumeCheck::DecodeRun(_Inout_ const UCHAR** Run, _In_ const UCHAR* End, _Inout_ PULONGLONG Lcn,
+                       _Out_ PULONGLONG Length, _Out_ PBOOLEAN Mapped)
+{
+    const UCHAR* Pair = *Run + 1;
+    ULONG LengthBytes = **Run & 0x0F;
+    ULONG OffsetBytes = **Run >> 4;
+    LONGLONG Delta = 0;
+
+    *Length = 0;
+    *Mapped = OffsetBytes != 0;
+    if (LengthBytes == 0 || LengthBytes > 8 || OffsetBytes > 8 ||
+        (ULONG)(End - Pair) < LengthBytes + OffsetBytes)
+    {
+        return FALSE;
+    }
+    /*
+     * A run length is a signed value: a top bit in its last byte makes
+     * it negative, and readers reject the whole mapping. Decoding it
+     * unsigned would accept, say, 161 clusters written as the single
+     * byte 0xA1, which every reader takes as -95.
+     */
+    if (Pair[LengthBytes - 1] & 0x80)
+        return FALSE;
+    for (ULONG Index = 0; Index < LengthBytes; Index++)
+        *Length |= (ULONGLONG)Pair[Index] << (Index * 8);
+    Pair += LengthBytes;
+    if (*Length == 0)
+        return FALSE;
+    if (OffsetBytes)
+    {
+        for (ULONG Index = 0; Index < OffsetBytes; Index++)
+            Delta |= (LONGLONG)((ULONGLONG)Pair[Index] << (Index * 8));
+        if (Pair[OffsetBytes - 1] & 0x80)
+            Delta |= (LONGLONG)(~0ULL << (OffsetBytes * 8 - 1) << 1);
+        *Lcn += (ULONGLONG)Delta;
+    }
+    *Run = Pair + OffsetBytes;
+    return TRUE;
+}
+
 void
 VolumeCheck::CheckRunList(_In_ ULONGLONG Number, _In_ ULONGLONG Owner, _In_ PAttribute Attr)
 {
@@ -438,45 +491,16 @@ VolumeCheck::CheckRunList(_In_ ULONGLONG Number, _In_ ULONGLONG Owner, _In_ PAtt
     End = reinterpret_cast<const UCHAR*>(Attr) + Attr->Length;
     while (Run < End && *Run)
     {
-        ULONG LengthBytes = *Run & 0x0F;
-        ULONG OffsetBytes = *Run >> 4;
-        ULONGLONG Length = 0;
-        LONGLONG Delta = 0;
+        ULONGLONG Length;
+        BOOLEAN Mapped;
 
-        Run++;
-        if (LengthBytes == 0 || LengthBytes > 8 || OffsetBytes > 8 ||
-            (ULONG)(End - Run) < LengthBytes + OffsetBytes)
+        if (!DecodeRun(&Run, End, &Lcn, &Length, &Mapped))
         {
             Event(NtfsCheckBadRunList, Number, Attr->AttributeType);
             return;
         }
-        /*
-         * A run length is a signed value: a top bit in its last byte makes
-         * it negative, and readers reject the whole mapping. Decoding it
-         * unsigned would accept, say, 161 clusters written as the single
-         * byte 0xA1, which every reader takes as -95.
-         */
-        if (Run[LengthBytes - 1] & 0x80)
+        if (Mapped)
         {
-            Event(NtfsCheckBadRunList, Number, Attr->AttributeType);
-            return;
-        }
-        for (ULONG Index = 0; Index < LengthBytes; Index++)
-            Length |= (ULONGLONG)Run[Index] << (Index * 8);
-        Run += LengthBytes;
-        if (Length == 0)
-        {
-            Event(NtfsCheckBadRunList, Number, Attr->AttributeType);
-            return;
-        }
-        if (OffsetBytes)
-        {
-            for (ULONG Index = 0; Index < OffsetBytes; Index++)
-                Delta |= (LONGLONG)((ULONGLONG)Run[Index] << (Index * 8));
-            if (Run[OffsetBytes - 1] & 0x80)
-                Delta |= (LONGLONG)(~0ULL << (OffsetBytes * 8 - 1) << 1);
-            Run += OffsetBytes;
-            Lcn += (ULONGLONG)Delta;
             if (Lcn >= ClusterCount || Length > ClusterCount - Lcn)
             {
                 Event(NtfsCheckClusterOutOfRange, Number, Lcn);
@@ -612,6 +636,224 @@ VolumeCheck::CheckAttributes(_In_ ULONGLONG Number, _In_ ULONGLONG Owner, _In_ P
     }
 
     Event(NtfsCheckRecordCorrupt, Number, Offset);
+}
+
+/* The damage that makes Windows 11 chkdsk delete an attribute. The header is known to be valid. */
+BOOLEAN
+VolumeCheck::IsAttributeDamaged(_In_ PAttribute Attr, _Out_ NtfsCheckEvent* Kind, _Out_ PULONGLONG Detail)
+{
+    const UCHAR* Run = reinterpret_cast<const UCHAR*>(Attr) + Attr->NonResident.DataRunsOffset;
+    const UCHAR* End = reinterpret_cast<const UCHAR*>(Attr) + Attr->Length;
+    ULONGLONG Vcn = Attr->NonResident.FirstVCN;
+    ULONGLONG Lcn = 0;
+
+    *Kind = NtfsCheckBadRunList;
+    *Detail = Attr->AttributeType;
+    if (Attr->NonResident.DataRunsOffset >= Attr->Length)
+        return TRUE;
+    while (Run < End && *Run)
+    {
+        ULONGLONG Length;
+        BOOLEAN Mapped;
+
+        if (!DecodeRun(&Run, End, &Lcn, &Length, &Mapped))
+            return TRUE;
+        if (Mapped && (Lcn >= ClusterCount || Length > ClusterCount - Lcn))
+        {
+            *Kind = NtfsCheckClusterOutOfRange;
+            *Detail = Lcn;
+            return TRUE;
+        }
+        Vcn += Length;
+    }
+    if (Vcn != Attr->NonResident.LastVCN + 1)
+        return TRUE;
+
+    *Kind = NtfsCheckAttributeSizeInvalid;
+    return Attr->NonResident.FirstVCN == 0 && Attr->NonResident.DataSize > Attr->NonResident.AllocatedSize;
+}
+
+/*
+ * Deletes the damaged $DATA attributes of a file, as Windows 11 chkdsk does,
+ * and gives it an empty unnamed one if that was among them. Left alone:
+ * metadata, files with an attribute list, records with any other damage.
+ */
+void
+VolumeCheck::MendRecord(_In_ ULONGLONG Number, _Inout_ PUCHAR Record)
+{
+    const ULONG EmptyLength = FIELD_OFFSET(Attribute, Resident) + 8;
+    const ULONG EndLength = 2 * sizeof(ULONG);
+    PFileRecordHeader Header = reinterpret_cast<PFileRecordHeader>(MendBuffer);
+    BOOLEAN HasName = FALSE, HasData = FALSE, Truncated = FALSE, Ended = FALSE;
+    BOOLEAN Directory;
+    NtfsCheckEvent Kinds[8];
+    ULONGLONG Details[RTL_NUMBER_OF(Kinds)];
+    ULONG Damaged = 0, Offset, DataOffset = 0;
+    ULONGLONG DiskOffset;
+
+    if (Number < CHECK_FIRST_USER_RECORD || !TestBit(MftBitmap, Number))
+        return;
+    RtlCopyMemory(MendBuffer, Record, RecordSize);
+    if (RtlCompareMemory(Header->Header.TypeID, "FILE", 4) != 4 ||
+        !NT_SUCCESS(NtfsApplyFixup(&Header->Header, RecordSize, V->BytesPerSector)) ||
+        !(Header->Flags & FR_IN_USE) || (Header->BaseFileRecord & 0x0000FFFFFFFFFFFFULL) != 0 ||
+        Header->AllocatedSize != RecordSize || Header->ActualSize > RecordSize ||
+        Header->AttributeOffset < sizeof(NTFSRecordHeader) || (Header->AttributeOffset & 7) != 0 ||
+        (Header->Header.UpdateSequenceOffset >= FIELD_OFFSET(FileRecordHeader, MFTRecordNumber) + sizeof(UINT32) &&
+         Header->MFTRecordNumber != (UINT32)Number))
+    {
+        return;
+    }
+    Directory = (Header->Flags & FR_IS_DIRECTORY) != 0;
+
+    Offset = Header->AttributeOffset;
+    while (Offset + sizeof(ULONG) <= Header->ActualSize)
+    {
+        PAttribute Attr = reinterpret_cast<PAttribute>(MendBuffer + Offset);
+        BOOLEAN IsData = Attr->AttributeType == TypeData;
+        BOOLEAN Delete = FALSE;
+        ULONG Length;
+
+        if (Attr->AttributeType == TypeAttributeEndMarker)
+        {
+            Ended = TRUE;
+            break;
+        }
+        if (Attr->AttributeType == TypeAttributeList || Damaged == RTL_NUMBER_OF(Kinds))
+            return;
+        Kinds[Damaged] = NtfsCheckRecordCorrupt;
+        Details[Damaged] = Offset;
+        if (Offset + EmptyLength > Header->ActualSize ||
+            Attr->Length < EmptyLength || (Attr->Length & 7) != 0 ||
+            Attr->Length > Header->ActualSize - Offset ||
+            (Attr->NameLength && (ULONG)Attr->NameOffset + Attr->NameLength * sizeof(WCHAR) > Attr->Length) ||
+            (Attr->IsNonResident && Attr->Length < FIELD_OFFSET(Attribute, NonResident.CompressedDataSize)))
+        {
+            /* Where the next attribute starts is unknown: the record ends here. A
+             * directory keeps its index behind this point, so it is left alone. */
+            if (!IsData || Directory || Offset + EmptyLength + EndLength > RecordSize)
+                return;
+            Truncated = TRUE;
+            Damaged++;
+            break;
+        }
+
+        Length = Attr->Length;
+        if (Attr->IsNonResident)
+        {
+            Delete = IsAttributeDamaged(Attr, &Kinds[Damaged], &Details[Damaged]);
+        }
+        else if ((ULONG)Attr->Resident.DataOffset + Attr->Resident.DataLength > Length)
+        {
+            Delete = TRUE;
+        }
+        else if (Attr->AttributeType == TypeFileName)
+        {
+            const FileNameEx* Name = reinterpret_cast<const FileNameEx*>(MendBuffer + Offset + Attr->Resident.DataOffset);
+            ULONGLONG Parent;
+
+            if (Attr->Resident.DataLength < FIELD_OFFSET(FileNameEx, Name) ||
+                Attr->Resident.DataLength < FIELD_OFFSET(FileNameEx, Name) + Name->NameLength * sizeof(WCHAR))
+            {
+                return;
+            }
+            Parent = Name->ParentFileReference & 0x0000FFFFFFFFFFFFULL;
+            if (Parent < CHECK_FIRST_USER_RECORD && Parent != _Root)
+                return;
+            HasName = TRUE;
+        }
+        if (Delete && !IsData)
+            return;
+
+        if (IsData && !DataOffset)
+            DataOffset = Offset;
+        if (Delete)
+        {
+            RtlMoveMemory(MendBuffer + Offset, MendBuffer + Offset + Length, Header->ActualSize - Offset - Length);
+            Header->ActualSize -= Length;
+            Damaged++;
+            continue;
+        }
+        if (IsData && !Attr->NameLength)
+            HasData = TRUE;
+        Offset += Length;
+    }
+    if (!Damaged || !HasName || (!Ended && !Truncated))
+        return;
+
+    if (Truncated)
+    {
+        *reinterpret_cast<PULONG>(MendBuffer + Offset) = TypeAttributeEndMarker;
+        *reinterpret_cast<PULONG>(MendBuffer + Offset + sizeof(ULONG)) = 0;
+        Header->ActualSize = Offset + EndLength;
+        if (!DataOffset)
+            DataOffset = Offset;
+    }
+    if (!HasData && !Directory)
+    {
+        PAttribute Empty = reinterpret_cast<PAttribute>(MendBuffer + DataOffset);
+
+        if (Header->ActualSize + EmptyLength > RecordSize)
+            return;
+        RtlMoveMemory(MendBuffer + DataOffset + EmptyLength, Empty, Header->ActualSize - DataOffset);
+        RtlZeroMemory(Empty, EmptyLength);
+        Empty->AttributeType = TypeData;
+        Empty->Length = EmptyLength;
+        Empty->NameOffset = (UINT16)EmptyLength;
+        Empty->AttributeID = Header->NextAttributeID++;
+        Empty->Resident.DataOffset = (UINT16)EmptyLength;
+        Header->ActualSize += EmptyLength;
+    }
+    RtlZeroMemory(MendBuffer + Header->ActualSize, RecordSize - Header->ActualSize);
+
+    if (!NT_SUCCESS(NtfsCommitFixup(&Header->Header, RecordSize, V->BytesPerSector)) ||
+        !NT_SUCCESS(V->MFT->GetFileRecordDiskOffset(Number, &DiskOffset)) ||
+        !NT_SUCCESS(V->WriteVolume(DiskOffset, RecordSize, MendBuffer)))
+    {
+        return;
+    }
+    RtlCopyMemory(Record, MendBuffer, RecordSize);
+
+    {
+        ULONGLONG Structural = StructuralErrors;
+        ULONG Faults = RecordFaults;
+        ULONG BlockersBefore = BlockerCount;
+
+        /* Found, but repaired: they hold back no other repair. */
+        for (ULONG Index = 0; Index < Damaged; Index++)
+            Event(Kinds[Index], Number, Details[Index]);
+        StructuralErrors = Structural;
+        RecordFaults = Faults;
+        BlockerCount = BlockersBefore;
+        Out->Errors -= Damaged;
+    }
+    Out->RepairedAttributes += Damaged;
+    if (Damaged > (Truncated ? 1u : 0u))
+        Event(NtfsCheckAttributeDeleted, Number, Damaged - (Truncated ? 1 : 0));
+    if (Truncated)
+        Event(NtfsCheckAttributesTruncated, Number, 0);
+    if (!HasData && !Directory)
+    {
+        SetBit(EmptiedMap, Number);
+        Event(NtfsCheckDataAttributeInserted, Number, 0);
+    }
+}
+
+/* A directory listing takes the sizes from the index entries: show the emptied files as empty. */
+void
+VolumeCheck::ClearEmptiedSizes()
+{
+    for (ULONGLONG Number = 0; Number < RecordCount; Number++)
+    {
+        PFileRecord File;
+
+        if (!TestBit(EmptiedMap, Number) || !TestBit(InUseMap, Number) || !NT_SUCCESS(LoadLiveRecord(Number, &File)))
+            continue;
+        /* On failure the listing keeps the old size until the file is next written. */
+        if (NT_SUCCESS(File->SynchronizeFileNameSizes(0, 0)))
+            (void)V->MFT->WriteFileRecordToMFT(File);
+        delete File;
+    }
 }
 
 struct ListSearchContext
@@ -822,8 +1064,8 @@ VolumeCheck::CheckRecord(_In_ ULONGLONG Number, _Inout_ PUCHAR Record)
     /*
      * A file whose record is intact but whose attributes are damaged (a
      * bad header or run list, clusters outside the volume) still has its
-     * names, and possibly most of its data. Deleting it would lose all of
-     * that. Keep it, and report it: its faults stay structural, so this
+     * names, and possibly most of its data. MendRecord repaired what it
+     * could; keep the rest, and report it: its faults stay structural, so this
      * check makes no index or bitmap repair and the volume stays dirty
      * until it is repaired by hand. Only records that cannot be parsed at
      * all (above) are freed.
@@ -3170,7 +3412,9 @@ VolumeCheck::Run(_In_ BOOLEAN Repair)
     if (RepairRecords)
     {
         CrossMap = AllocateMap(ClusterCount);
-        if (!CrossMap)
+        MendBuffer = new(PagedPool, TAG_NTFS) UCHAR[RecordSize];
+        EmptiedMap = AllocateMap(RecordCount);
+        if (!CrossMap || !MendBuffer || !EmptiedMap)
             return STATUS_INSUFFICIENT_RESOURCES;
     }
     for (ULONGLONG First = 0; First < RecordCount; First += CHECK_RECORD_CHUNK)
@@ -3181,7 +3425,11 @@ VolumeCheck::Run(_In_ BOOLEAN Repair)
         if (!NT_SUCCESS(Status))
             return Status;
         for (ULONG Index = 0; Index < Count; Index++)
+        {
+            if (RepairRecords)
+                MendRecord(First + Index, Records + Index * RecordSize);
             CheckRecord(First + Index, Records + Index * RecordSize);
+        }
         Progress(First + Count, 0, 50);
     }
 
@@ -3264,6 +3512,8 @@ VolumeCheck::Run(_In_ BOOLEAN Repair)
     }
     if (NT_SUCCESS(Status) && RepairRecords && CrossLinkCount && StructuralErrors == CrossLinkCount)
         ResolveCrossLinks();
+    if (NT_SUCCESS(Status) && RepairIndexes)
+        ClearEmptiedSizes();
     return Status;
 }
 
@@ -3339,7 +3589,7 @@ NtfsVolumeCheck(
           Result->ResolvedCrossLinks || Result->RecoveredFiles || Result->RepairedAttributeLists ||
           Result->RemovedNames || Result->FixedIndexEntries || Result->ClaimedClusters ||
           Result->FreedClusters || Result->FixedRecordBitmapBits || Result->ResetIndexes ||
-          Result->ReleasedIndexBlocks))
+          Result->ReleasedIndexBlocks || Result->RepairedAttributes))
     {
         if (NT_SUCCESS(Status))
             VerifyCheckedShape(DiskVolume, Callback, Context, Result);
@@ -3366,6 +3616,7 @@ NtfsVolumeCheck(
         Pass.FixedRecordBitmapBits += Result->FixedRecordBitmapBits;
         Pass.ResetIndexes += Result->ResetIndexes;
         Pass.ReleasedIndexBlocks += Result->ReleasedIndexBlocks;
+        Pass.RepairedAttributes += Result->RepairedAttributes;
         /* The verify pass only sees what the repairs left behind. */
         Pass.FoundErrors = Result->FoundErrors;
         *Result = Pass;

@@ -1351,6 +1351,10 @@ public:
         _In_reads_(ExtensionCount) FileRecord* const* Extensions,
         _In_ ULONG ExtensionCount);
 
+    NTSTATUS
+    SynchronizeFileNameSizes(_In_ ULONGLONG AllocatedSize,
+                             _In_ ULONGLONG DataSize);
+
     NTSTATUS ReadSecurityDescriptor(
         _In_opt_ PUCHAR Buffer,
         _Inout_ PULONG BufferLength);
@@ -1794,10 +1798,6 @@ private:
 
     void
     ApplyBasicInformationToFileName(_Inout_ PFileNameEx FileName);
-
-    NTSTATUS
-    SynchronizeFileNameSizes(_In_ ULONGLONG AllocatedSize,
-                             _In_ ULONGLONG DataSize);
 
     NTSTATUS
     SynchronizeFileNameEaSize(_In_ USHORT PackedEaSize);

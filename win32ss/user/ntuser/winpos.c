@@ -2381,15 +2381,21 @@ co_WinPosActivateEntry(PWND Window)
 {
    PTHREADINFO pti = PsGetCurrentThreadWin32Thread();
 
-   if (Window->ExStyle & WS_EX_NOACTIVATE)
-      return;
-
    if ( pti->MessageQueue->spwndActive != Window ||
         pti->MessageQueue != gpqForeground )
    {
       //ERR("WPSWP : set active window\n");
       if (!(Window->state & WNDS_BEINGACTIVATED)) // Inside SAW?
       {
+         /* W11 measured (fgprobe): a no-activate window activates in its own
+            queue but takes the foreground only if that queue has it. */
+         if ((Window->ExStyle & WS_EX_NOACTIVATE) &&
+             (!gpqForeground || Window->head.pti->MessageQueue != gpqForeground))
+         {
+            if (Window->head.pti == pti)
+               UserSetActiveWindow(Window);
+            return;
+         }
          if (Window->head.pti == pti && !CanActivateForeground(pti))
             UserSetActiveWindow(Window);
          else

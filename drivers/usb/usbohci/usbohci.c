@@ -1161,6 +1161,7 @@ OHCI_MapTransferToTD(IN POHCI_EXTENSION OhciExtension,
 {
     PUSBPORT_SCATTER_GATHER_ELEMENT SgElement;
     ULONG SgIdx, CurrentTransferLen, BufferEnd, CurrentBuffer;
+    ULONG SgElementLeft;
     ULONG TransferDataLeft = OhciTransfer->TransferParameters->TransferBufferLength - TransferedLen;
 
     DPRINT_OHCI("OHCI_MapTransferToTD: TransferedLen - %x\n", TransferedLen);
@@ -1182,7 +1183,7 @@ OHCI_MapTransferToTD(IN POHCI_EXTENSION OhciExtension,
 
     ASSERT(SgIdx < SGList->SgElementCount);
     SgElement = &SGList->SgElement[SgIdx];
-    ASSERT(TransferedLen == SgElement->SgOffset);
+    SgElementLeft = SgElement->SgOffset + SgElement->SgTransferLength - TransferedLen;
 
     /* The buffer for a TD can be 0 to 8192 bytes long,
      * and can span within mo more than two 4k pages (see OpenHCI spec 3.3.2)
@@ -1192,34 +1193,23 @@ OHCI_MapTransferToTD(IN POHCI_EXTENSION OhciExtension,
      * of the BufferEnd as a next address (OpenHCI spec, 4.3.1.3.1)
      */
 
-    CurrentBuffer = SgElement->SgPhysicalAddress.LowPart;
+    CurrentBuffer = SgElement->SgPhysicalAddress.LowPart + TransferedLen - SgElement->SgOffset;
+    CurrentTransferLen = TransferDataLeft;
 
-    if (TransferDataLeft <= SgElement->SgTransferLength)
+    if (TransferDataLeft > SgElementLeft)
     {
-        CurrentTransferLen = TransferDataLeft;
-        BufferEnd = SgElement->SgPhysicalAddress.LowPart + CurrentTransferLen - 1;
-    }
-    else
-    {
-        PUSBPORT_SCATTER_GATHER_ELEMENT SgNextElement;
         ASSERT(SGList->SgElementCount - SgIdx > 1);
+        CurrentTransferLen = min(TransferDataLeft, SgElementLeft + SgElement[1].SgTransferLength);
 
-        SgNextElement = &SGList->SgElement[SgIdx + 1];
-
-        TransferDataLeft -= SgElement->SgTransferLength;
-        CurrentTransferLen = SgElement->SgTransferLength;
-
-        if (TransferDataLeft <= SgNextElement->SgTransferLength)
-        {
-            CurrentTransferLen += TransferDataLeft;
-            BufferEnd = SgNextElement->SgPhysicalAddress.LowPart + TransferDataLeft - 1;
-        }
-        else
-        {
-            CurrentTransferLen += SgNextElement->SgTransferLength;
-            BufferEnd = SgNextElement->SgPhysicalAddress.LowPart + SgNextElement->SgTransferLength - 1;
-        }
+        /* Only the last packet of a transfer may be short */
+        if (CurrentTransferLen < TransferDataLeft)
+            CurrentTransferLen -= CurrentTransferLen % OhciTransfer->OhciEndpoint->EndpointProperties.TotalMaxPacketSize;
     }
+
+    if (CurrentTransferLen <= SgElementLeft)
+        BufferEnd = CurrentBuffer + CurrentTransferLen - 1;
+    else
+        BufferEnd = SgElement[1].SgPhysicalAddress.LowPart + CurrentTransferLen - SgElementLeft - 1;
 
     TD->HwTD.gTD.CurrentBuffer = CurrentBuffer;
     TD->HwTD.gTD.BufferEnd = BufferEnd;
@@ -1894,7 +1884,6 @@ NTAPI
 OHCI_PollAsyncEndpoint(IN POHCI_EXTENSION OhciExtension,
                        IN POHCI_ENDPOINT OhciEndpoint)
 {
-    PUSBPORT_TRANSFER_PARAMETERS TransferParameters;
     POHCI_HCD_ED ED;
     ULONG_PTR NextTdPA;
     POHCI_HCD_TD NextTD;
@@ -1903,8 +1892,6 @@ OHCI_PollAsyncEndpoint(IN POHCI_EXTENSION OhciExtension,
     POHCI_TRANSFER OhciTransfer;
     POHCI_HCD_TD ControlStatusTD;
     ULONG_PTR PhysicalAddress;
-    ULONG TransferNumber;
-    POHCI_TRANSFER transfer;
     UCHAR ConditionCode;
     BOOLEAN IsResetOnHalt = FALSE;
 
@@ -1990,39 +1977,14 @@ OHCI_PollAsyncEndpoint(IN POHCI_EXTENSION OhciExtension,
                     }
                     else
                     {
-                        TransferParameters = OhciTransfer->TransferParameters;
+                        PhysicalAddress = OhciTransfer->NextTD->PhysicalAddress;
+                        PhysicalAddress |= (ED->HwED.HeadPointer &
+                                            OHCI_ED_HEAD_POINTER_FLAGS_MASK);
 
-                        if (TransferParameters->IsTransferSplited)
-                        {
-                            TransferNumber = TransferParameters->TransferCounter;
-                            transfer = OhciTransfer;
+                        ED->HwED.HeadPointer = PhysicalAddress;
 
-                            do
-                            {
-                                transfer = transfer->NextTD->OhciTransfer;
-                                NextTD = transfer->NextTD;
-                            }
-                            while (transfer && TransferNumber ==
-                                   transfer->TransferParameters->TransferCounter);
-
-                            PhysicalAddress = NextTD->PhysicalAddress;
-                            PhysicalAddress |= (ED->HwED.HeadPointer &
-                                                OHCI_ED_HEAD_POINTER_FLAGS_MASK);
-
-                            ED->HwED.HeadPointer = PhysicalAddress;
-                            DPRINT("PhysicalAddress - %p, NextTD - %p\n", PhysicalAddress, NextTD);
-                        }
-                        else
-                        {
-                            PhysicalAddress = OhciTransfer->NextTD->PhysicalAddress;
-                            PhysicalAddress |= (ED->HwED.HeadPointer &
-                                                OHCI_ED_HEAD_POINTER_FLAGS_MASK);
-
-                            ED->HwED.HeadPointer = PhysicalAddress;
-
-                            NextTD = OhciTransfer->NextTD;
-                            DPRINT("PhysicalAddress - %p, NextTD - %p\n", PhysicalAddress, NextTD);
-                        }
+                        NextTD = OhciTransfer->NextTD;
+                        DPRINT("PhysicalAddress - %p, NextTD - %p\n", PhysicalAddress, NextTD);
                     }
 
                     TD->Flags |= OHCI_HCD_TD_FLAG_DONE;

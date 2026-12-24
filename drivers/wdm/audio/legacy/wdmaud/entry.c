@@ -86,7 +86,9 @@ WdmAudInitWorkerRoutine(
     if (DeviceCount != DeviceExtension->SysAudioDeviceCount)
     {
         /* init mmixer library */
+        KeWaitForSingleObject(&DeviceExtension->MixerLock, Executive, KernelMode, FALSE, NULL);
         Status = WdmAudMixerInitialize(DeviceObject);
+        KeReleaseMutex(&DeviceExtension->MixerLock, FALSE);
         DPRINT("WDMAUD: MMixerInitialize Status %x WaveIn %lu WaveOut %lu Mixer %lu\n",
                 Status,
                 WdmAudGetWaveInDeviceCount(),

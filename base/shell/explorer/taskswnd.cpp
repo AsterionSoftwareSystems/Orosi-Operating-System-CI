@@ -3954,7 +3954,7 @@ public:
 
         case HSHELL_WINDOWCREATED:
             if (AddTask((HWND) lParam))
-                StartMenuUsage_RecordWindow((HWND)lParam);
+                StartMenuUsage_RecordWindow((HWND)lParam, TRUE);
             ShowHoverPreview(m_HoverIndex);
             break;
 

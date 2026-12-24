@@ -2092,7 +2092,6 @@ UDFGetVolumeBitmap(
     PVOLUME_BITMAP_BUFFER OutputBuffer;
     ULONG i, lim;
     PULONG FSBM;
-//    PULONG Dest;
     ULONG LSh;
 
     // Decode the file object, the only type of opens we accept are
@@ -2124,12 +2123,34 @@ UDFGetVolumeBitmap(
         return STATUS_BUFFER_TOO_SMALL;
     }
 
+    // METHOD_NEITHER
+    _SEH2_TRY {
+        PSTARTING_LCN_INPUT_BUFFER InputBuffer =
+            (PSTARTING_LCN_INPUT_BUFFER)IrpSp->Parameters.FileSystemControl.Type3InputBuffer;
+
+        if (Irp->RequestorMode != KernelMode) {
+            ProbeForRead(InputBuffer, InputBufferLength, sizeof(UCHAR));
+            if ((PVOID)OutputBuffer == Irp->UserBuffer)
+                ProbeForWrite(OutputBuffer, OutputBufferLength, sizeof(UCHAR));
+        }
+        StartingLcn = InputBuffer->StartingLcn;
+
+    } _SEH2_EXCEPT(EXCEPTION_EXECUTE_HANDLER) {
+        UDFUnlockCallersBuffer(IrpContext, Irp, OutputBuffer);
+        Irp->IoStatus.Information = 0;
+        Irp->IoStatus.Status = STATUS_INVALID_USER_BUFFER;
+        _SEH2_YIELD(return STATUS_INVALID_USER_BUFFER);
+    } _SEH2_END;
+
+    // The lock covers the map and its size
+    UDFAcquireResourceExclusive(&(Vcb->VCBResource), TRUE );
+
     //  Check if a starting cluster was specified.
-    TotalClusters = Vcb->FSBM_BitCount;
-    StartingLcn = ((PSTARTING_LCN_INPUT_BUFFER)IrpSp->Parameters.FileSystemControl.Type3InputBuffer)->StartingLcn;
+    TotalClusters = Vcb->FSBM_BitCount >> Vcb->LB2B_Bits;
 
-    if (StartingLcn.HighPart || StartingLcn.LowPart >= TotalClusters) {
+    if (!Vcb->FSBM_Bitmap || StartingLcn.HighPart || StartingLcn.LowPart >= TotalClusters) {
 
+        UDFReleaseResource(&(Vcb->VCBResource));
         UDFUnlockCallersBuffer(IrpContext, Irp, OutputBuffer);
         Irp->IoStatus.Information = 0;
         Irp->IoStatus.Status = STATUS_INVALID_PARAMETER;
@@ -2154,8 +2175,6 @@ UDFGetVolumeBitmap(
 //        RC = STATUS_SUCCESS;
     }
 
-    UDFAcquireResourceExclusive(&(Vcb->VCBResource), TRUE );
-
     _SEH2_TRY {
 
         //  Fill in the fixed part of the output buffer
@@ -2163,23 +2182,19 @@ UDFGetVolumeBitmap(
         OutputBuffer->BitmapSize.QuadPart = DesiredClusters;
 
         RtlZeroMemory( &OutputBuffer->Buffer[0], BytesToCopy );
-        lim = BytesToCopy * 8;
+        lim = min(BytesToCopy * 8, DesiredClusters);
         FSBM = (PULONG)(Vcb->FSBM_Bitmap);
         LSh = Vcb->LB2B_Bits;
-//        Dest = (PULONG)(&OutputBuffer->Buffer[0]);
 
-        for(i=StartingCluster & ~7; i<lim; i++) {
-            if(UDFGetFreeBit(FSBM, i<<LSh))
-                UDFSetFreeBit(FSBM, i);
+        // In the result a set bit is a cluster in use
+        for(i=0; i<lim; i++) {
+            if(!UDFGetFreeBit(FSBM, (StartingCluster + i)<<LSh))
+                OutputBuffer->Buffer[i / 8] |= 1 << (i % 8);
         }
 
-    } _SEH2_EXCEPT(UDFExceptionFilter(IrpContext, _SEH2_GetExceptionInformation())) {
+    } _SEH2_EXCEPT(EXCEPTION_EXECUTE_HANDLER) {
 
-        BrutePoint();
         UDFPrintErr(("UDFGetVolumeBitmap: Exception\n"));
-//        UDFUnlockCallersBuffer(IrpContext, Irp, OutputBuffer);
-        BrutePoint();
-//        RC = UDFExceptionHandler(IrpContext, Irp);
         UDFReleaseResource(&(Vcb->VCBResource));
         UDFUnlockCallersBuffer(IrpContext, Irp, OutputBuffer);
 

@@ -435,7 +435,6 @@ DuFmifsCallback(
 {
     PDU_WORK Work = DuCurrentWork;
 
-    UNREFERENCED_PARAMETER(SubAction);
     if (!Work)
         return TRUE;
     if (Work->Cancel)
@@ -446,7 +445,8 @@ DuFmifsCallback(
             PostMessageW(Work->hDlg, WM_DU_WORK_PROGRESS, *(PULONG)ActionInfo, 0);
             break;
         case DONE:
-            Work->FormatOk = *(PBOOLEAN)ActionInfo;
+            /* TRUE only says that the check ran; the status says whether problems were found */
+            Work->FormatOk = *(PBOOLEAN)ActionInfo && SubAction != (ULONG)STATUS_DISK_CORRUPT_ERROR;
             break;
         case OUTPUT:
         {

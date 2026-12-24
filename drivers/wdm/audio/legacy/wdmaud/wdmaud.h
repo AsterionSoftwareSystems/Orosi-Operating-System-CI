@@ -24,6 +24,8 @@ typedef struct
  */
 #define WDMAUD_DEFER_IRP_COMPLETION ((PVOID)(ULONG_PTR)1)
 
+#define WDMAUD_MAX_MIXER_ITEMS 1024
+
 
 typedef struct
 {

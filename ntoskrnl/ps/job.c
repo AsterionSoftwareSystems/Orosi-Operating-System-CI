@@ -800,6 +800,10 @@ PspSendJobMessageLocked(
  * @param[in] Job
  *     Pointer to the job object to which the process is to be assigned.
  *
+ * @param[in] CheckSession
+ *     TRUE if the process must belong to the session of the job; FALSE for a
+ *     new process that inherits the job of its parent.
+ *
  * @returns
  *     STATUS_SUCCESS if the process is successfully assigned to the job.
  *     An appropriate NTSTATUS error code otherwise.
@@ -808,7 +812,8 @@ NTSTATUS
 NTAPI
 PspAssignProcessToJob(
     _In_ PEPROCESS Process,
-    _In_ PEJOB Job
+    _In_ PEJOB Job,
+    _In_ BOOLEAN CheckSession
 )
 {
     NTSTATUS Status = STATUS_SUCCESS;
@@ -826,6 +831,15 @@ PspAssignProcessToJob(
     ExEnterCriticalRegionAndAcquireResourceExclusive(&PspJobTreeLock);
 
     CurrentJob = Process->Job;
+
+    /* As on Windows 11, the first process decides the session of a job, unless UI limits bind it to its creator */
+    if (CheckSession &&
+        PsGetProcessSessionId(Process) != Job->SessionId &&
+        (Job->TotalProcesses != 0 || Job->UIRestrictionsClass != 0))
+    {
+        Status = STATUS_ACCESS_DENIED;
+        goto Exit;
+    }
 
     if (PspIsJobInChain(Job, CurrentJob))
     {
@@ -904,6 +918,8 @@ PspAssignProcessToJob(
     }
 
     ObReferenceObject(Job);
+    if (Job->TotalProcesses == 0)
+        Job->SessionId = PsGetProcessSessionId(Process);
 
     if (CurrentJob)
     {
@@ -2694,7 +2710,6 @@ NtAssignProcessToJobObject(
     PEPROCESS Process;
     PEJOB Job;
     KPROCESSOR_MODE PreviousMode;
-    ULONG SessionId;
     NTSTATUS Status;
 
     PAGED_CODE();
@@ -2728,17 +2743,7 @@ NtAssignProcessToJobObject(
         return Status;
     }
 
-    /* Get the session ID - it must match the process and the job creator */
-    SessionId = PsGetProcessSessionId(Process);
-
-    if (SessionId != Job->SessionId)
-    {
-        ObDereferenceObject(Job);
-        ObDereferenceObject(Process);
-        return STATUS_ACCESS_DENIED;
-    }
-
-    Status = PspAssignProcessToJob(Process, Job);
+    Status = PspAssignProcessToJob(Process, Job, TRUE);
 
     if (Status == STATUS_QUOTA_EXCEEDED)
     {

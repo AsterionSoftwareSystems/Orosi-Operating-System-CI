@@ -626,7 +626,8 @@ NTSTATUS
 NTAPI
 PspAssignProcessToJob(
     _In_ PEPROCESS Process,
-    _In_ PEJOB Job
+    _In_ PEJOB Job,
+    _In_ BOOLEAN CheckSession
 );
 
 VOID

@@ -1311,7 +1311,6 @@ WSHNotify(
 {
     PSOCKET_CONTEXT Context = HelperDllSocketContext;
     NTSTATUS Status;
-    HANDLE TcpCC;
     TDIEntityID *EntityIDs;
     DWORD EntityCount, i;
     PQUEUED_REQUEST QueuedRequest, NextQueuedRequest;
@@ -1337,16 +1336,10 @@ WSHNotify(
 
         case WSH_NOTIFY_BIND:
             DPRINT("WSHNotify: WSH_NOTIFY_BIND\n");
-            Status = openTcpFile(&TcpCC, 0);
-            if (Status != STATUS_SUCCESS)
-                return WSAEINVAL;
-
-            Status = tdiGetEntityIDSet(TcpCC,
+            /* Through the socket's own handle: a program in an AppContainer cannot open the device */
+            Status = tdiGetEntityIDSet(TdiAddressObjectHandle,
                                        &EntityIDs,
                                        &EntityCount);
-
-            closeTcpFile(TcpCC);
-
             if (Status != STATUS_SUCCESS)
                 return WSAEINVAL;
 

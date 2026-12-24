@@ -582,6 +582,29 @@ IntIsServiceAccountProcess(
     return IsService;
 }
 
+static
+BOOLEAN
+IntIsAppContainerProcess(
+    _In_ PEPROCESS Process)
+{
+    PACCESS_TOKEN Token;
+    HANDLE TokenHandle;
+    ULONG IsAppContainer = 0, Length;
+    NTSTATUS Status;
+
+    Token = PsReferencePrimaryToken(Process);
+    if (Token == NULL)
+        return FALSE;
+    Status = ObOpenObjectByPointer(Token, OBJ_KERNEL_HANDLE, NULL, TOKEN_QUERY, *SeTokenObjectType, KernelMode, &TokenHandle);
+    if (NT_SUCCESS(Status))
+    {
+        Status = ZwQueryInformationToken(TokenHandle, TokenIsAppContainer, &IsAppContainer, sizeof(IsAppContainer), &Length);
+        ZwClose(TokenHandle);
+    }
+    PsDereferencePrimaryToken(Token);
+    return NT_SUCCESS(Status) && IsAppContainer;
+}
+
 /* Checked against the primary token: the open carries the caller's token (NtUserResolveDesktop) or an impersonated one */
 static
 BOOLEAN
@@ -1047,9 +1070,11 @@ IntResolveDesktop(
                 bAccessAllowed = TRUE;
                 Status = STATUS_SUCCESS;
             }
-            /* A named WinSta0 from another logon needs a logon SID grant: admins and the user SID hold less */
+            /* A named WinSta0 from another logon needs a logon SID grant: admins and the user SID hold less.
+             * No package may create desktops, so an AppContainer shows its grant with the global atoms */
             else if (!bUseDefaultWinSta && !IntIsServiceAccountProcess(Process) &&
-                     IntProcessHasWinStaAccess(Process, hTempWinSta, WINSTA_CREATEDESKTOP))
+                     IntProcessHasWinStaAccess(Process, hTempWinSta,
+                                               IntIsAppContainerProcess(Process) ? WINSTA_ACCESSGLOBALATOMS : WINSTA_CREATEDESKTOP))
             {
                 bAccessAllowed = TRUE;
                 Status = STATUS_SUCCESS;

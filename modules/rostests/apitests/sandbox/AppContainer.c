@@ -20,6 +20,10 @@
 #define CHILD_WINDOW_FAILED 0x200
 #define CHILD_JOB_MISSING 0x400
 #define CHILD_DYNAMIC_CODE_ALLOWED 0x800
+#define CHILD_BIND_FAILED 0x1000
+#define CHILD_NO_RANDOM 0x2000
+#define CHILD_WRITE_REFUSED 0x4000
+#define CHILD_WROTE_HIGH 0x8000
 
 #define APPCONTAINER_TORTURE_CHILDREN 6
 
@@ -337,9 +341,35 @@ Cleanup:
     if (Package) LocalFree(Package);
 }
 
+/* Winsock by name, its header does not go with the ones here. Returns 0 or the socket error */
+static int
+BindSocket(void)
+{
+    typedef int (WINAPI *PFN_WSAStartup)(WORD, PVOID);
+    typedef UINT_PTR (WINAPI *PFN_socket)(int, int, int);
+    typedef int (WINAPI *PFN_bind)(UINT_PTR, const USHORT *, int);
+    typedef int (WINAPI *PFN_WSAGetLastError)(void);
+    HMODULE Winsock = LoadLibraryW(L"ws2_32.dll");
+    PFN_WSAStartup pWSAStartup = (PFN_WSAStartup)GetProcAddress(Winsock, "WSAStartup");
+    PFN_socket pSocket = (PFN_socket)GetProcAddress(Winsock, "socket");
+    PFN_bind pBind = (PFN_bind)GetProcAddress(Winsock, "bind");
+    PFN_WSAGetLastError pWSAGetLastError = (PFN_WSAGetLastError)GetProcAddress(Winsock, "WSAGetLastError");
+    USHORT AnyAddress[8] = { 2 /* AF_INET */ };
+    ULONG_PTR Data[128];
+    int Error;
+
+    if (!pWSAStartup || !pSocket || !pBind || !pWSAGetLastError) return -1;
+    Error = pWSAStartup(MAKEWORD(2, 2), Data);
+    if (Error) return Error;
+    return pBind(pSocket(2, 1 /* SOCK_STREAM */, 0), AnyAddress, sizeof(AnyAddress)) ? pWSAGetLastError() : 0;
+}
+
 static DWORD
 RunChild(BOOL Lpac, PCSTR ExpectedDesktop)
 {
+    typedef BOOL (WINAPI *PFN_ProcessPrng)(PBYTE, SIZE_T);
+    PFN_ProcessPrng pProcessPrng;
+    int SocketError;
     DWORD Failures = 0;
     HANDLE Token = SbxOpenToken(TOKEN_QUERY);
     DWORD Value = 0, Length;
@@ -351,6 +381,7 @@ RunChild(BOOL Lpac, PCSTR ExpectedDesktop)
     if (ExpectedDesktop)
     {
         HDESK Desktop;
+        HANDLE Object;
         WCHAR ActualDesktop[128], WantedDesktop[128];
         DWORD NameLength;
         BOOL InJob = FALSE;
@@ -376,6 +407,16 @@ RunChild(BOOL Lpac, PCSTR ExpectedDesktop)
                          "window creation on AppContainer desktop", GetLastError());
         else
             DestroyWindow(Window);
+        /* Granted to the package: a missing label is medium, up to there the container may write */
+        Object = OpenEventW(EVENT_MODIFY_STATE, FALSE, L"Global\\sbx_ac_child_nolabel");
+        if (!Object) SbxChildFail(&Failures, CHILD_WRITE_REFUSED, "write to an object without a label", GetLastError());
+        else CloseHandle(Object);
+        Object = OpenEventW(EVENT_MODIFY_STATE, FALSE, L"Global\\sbx_ac_child_high");
+        if (Object)
+        {
+            SbxChildFail(&Failures, CHILD_WROTE_HIGH, "write to an object with a high label", 0);
+            CloseHandle(Object);
+        }
         if (!IsProcessInJob(GetCurrentProcess(), NULL, &InJob) || !InJob)
             SbxChildFail(&Failures, CHILD_JOB_MISSING,
                          "AppContainer process job assignment", GetLastError());
@@ -404,6 +445,13 @@ RunChild(BOOL Lpac, PCSTR ExpectedDesktop)
         SbxChildFail(&Failures, CHILD_CAPABILITY_MISSING, "TokenCapabilities", GetLastError());
     CloseHandle(Token);
     if (Package) LocalFree(Package);
+
+    pProcessPrng = (PFN_ProcessPrng)GetProcAddress(LoadLibraryW(L"bcryptprimitives.dll"), "ProcessPrng");
+    if (!pProcessPrng || !pProcessPrng(Buffer, 16)) SbxChildFail(&Failures, CHILD_NO_RANDOM, "ProcessPrng", GetLastError());
+
+    /* Winsock reads its settings from the registry, which a less privileged AppContainer may not */
+    SocketError = Lpac ? 0 : BindSocket();
+    if (SocketError) SbxChildFail(&Failures, CHILD_BIND_FAILED, "bind of a socket", SocketError);
 
     Event = OpenEventW(EVENT_ALL_ACCESS, FALSE, L"Global\\sbx_ac_child_useronly");
     if (Event) { SbxChildFail(&Failures, CHILD_USERONLY_OPENED, "user-only event opened", 0); CloseHandle(Event); }
@@ -493,6 +541,101 @@ CreatePackageDirectoryByPath(PSID Package, PHANDLE Directory)
     InitializeObjectAttributes(&Attributes, &Name, OBJ_CASE_INSENSITIVE, NULL, NULL);
     Status = NtCreateDirectoryObject(Directory, DIRECTORY_ALL_ACCESS, &Attributes);
     return Status;
+}
+
+static void
+TestCreateAppContainerToken(void)
+{
+    typedef BOOL (WINAPI *PFN_CreateAppContainerToken)(HANDLE, PSECURITY_CAPABILITIES, PHANDLE);
+    PFN_CreateAppContainerToken pCreate =
+        (PFN_CreateAppContainerToken)GetProcAddress(GetModuleHandleW(L"kernelbase.dll"), "CreateAppContainerToken");
+    UCHAR Buffer[sizeof(TOKEN_APPCONTAINER_INFORMATION) + SECURITY_MAX_SID_SIZE];
+    SECURITY_CAPABILITIES Capabilities = { 0 };
+    SID_AND_ATTRIBUTES Capability = { NULL, SE_GROUP_ENABLED };
+    HANDLE Base, Restricted = NULL, Impersonation, Token = NULL, Directory = NULL;
+    STARTUPINFOW Startup = { 0 };
+    PROCESS_INFORMATION Info;
+    WCHAR Application[MAX_PATH];
+    DWORD Value, Length;
+    PSID Package = NULL;
+    NTSTATUS Status;
+    BOOL Started;
+    int Own;
+
+    ok(pCreate != NULL, "CreateAppContainerToken not exported by kernelbase\n");
+    ok(DeriveAppContainerSidFromAppContainerName(L"sandbox_apitest_token", &Package) == S_OK, "Derive failed\n");
+    Capability.Sid = CapabilitySid(SECURITY_CAPABILITY_INTERNET_CLIENT);
+    Base = SbxOpenToken(TOKEN_QUERY | TOKEN_DUPLICATE | TOKEN_ASSIGN_PRIMARY);
+    if (!pCreate || !Package || !Capability.Sid || !Base) goto Cleanup;
+    Capabilities.AppContainerSid = Package;
+    Capabilities.Capabilities = &Capability;
+    Capabilities.CapabilityCount = 1;
+
+    /* The token of this process, given or not */
+    for (Own = 0; Own < 2; Own++)
+    {
+        Token = NULL;
+        ok(pCreate(Own ? NULL : Base, &Capabilities, &Token) && Token, "CreateAppContainerToken failed %lu\n", GetLastError());
+        if (!Token) continue;
+        ok(GetTokenInformation(Token, TokenIsAppContainer, &Value, sizeof(Value), &Length) && Value == 1, "not an AppContainer token\n");
+        ok(GetTokenInformation(Token, TokenAppContainerSid, Buffer, sizeof(Buffer), &Length) &&
+           ((PTOKEN_APPCONTAINER_INFORMATION)Buffer)->TokenAppContainer &&
+           EqualSid(((PTOKEN_APPCONTAINER_INFORMATION)Buffer)->TokenAppContainer, Package), "package SID mismatch\n");
+        ok(SbxGetTokenIntegrity(Token) == SECURITY_MANDATORY_LOW_RID, "integrity 0x%lx\n", SbxGetTokenIntegrity(Token));
+        /* The token keeps the object directory of its package */
+        Status = CreatePackageDirectoryByPath(Package, &Directory);
+        ok(Status == STATUS_OBJECT_NAME_COLLISION, "no object directory for the package: 0x%lx\n", Status);
+        if (Directory) NtClose(Directory);
+        Directory = NULL;
+        CloseHandle(Token);
+    }
+
+    /* Made from a restricted token, it still starts a process without a privilege */
+    Token = NULL;
+    if (CreateRestrictedToken(Base, DISABLE_MAX_PRIVILEGE, 0, NULL, 0, NULL, 0, NULL, &Restricted) &&
+        pCreate(Restricted, &Capabilities, &Token) && Token)
+    {
+        GetModuleFileNameW(NULL, Application, ARRAYSIZE(Application));
+        Startup.cb = sizeof(Startup);
+        Started = CreateProcessAsUserW(Token, Application, NULL, NULL, NULL, FALSE, CREATE_SUSPENDED, NULL, NULL, &Startup, &Info);
+        ok(Started, "no process with an AppContainer token made from a restricted one: %lu\n", GetLastError());
+        if (Started)
+        {
+            TerminateProcess(Info.hProcess, 0);
+            CloseHandle(Info.hThread);
+            CloseHandle(Info.hProcess);
+        }
+        CloseHandle(Token);
+    }
+    else
+        ok(0, "no AppContainer token from a restricted token: %lu\n", GetLastError());
+    if (Restricted) CloseHandle(Restricted);
+
+    /* An impersonation token gives a primary one */
+    Token = NULL;
+    if (DuplicateTokenEx(Base, TOKEN_ALL_ACCESS, NULL, SecurityImpersonation, TokenImpersonation, &Impersonation))
+    {
+        ok(pCreate(Impersonation, &Capabilities, &Token) && Token, "impersonation token refused %lu\n", GetLastError());
+        ok(GetTokenInformation(Token, TokenType, &Value, sizeof(Value), &Length) && Value == TokenPrimary, "token type %lu\n", Value);
+        if (Token) CloseHandle(Token);
+        CloseHandle(Impersonation);
+    }
+
+    /* A count without a list, then not a package SID */
+    Capabilities.Capabilities = NULL;
+    Token = NULL;
+    SetLastError(0xdeadbeef);
+    ok(!pCreate(NULL, &Capabilities, &Token) && !Token && GetLastError() == ERROR_INVALID_PARAMETER, "count without a list: %lu\n", GetLastError());
+    Capabilities.Capabilities = &Capability;
+    Capabilities.AppContainerSid = Capability.Sid;
+    SetLastError(0xdeadbeef);
+    ok(!pCreate(NULL, &Capabilities, &Token) && !Token && GetLastError() == ERROR_NOT_APPCONTAINER, "a capability SID as package: %lu\n", GetLastError());
+    ok(!GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "CreateAppContainerToken"), "exported by kernel32\n");
+
+Cleanup:
+    if (Base) CloseHandle(Base);
+    if (Capability.Sid) FreeSid(Capability.Sid);
+    LocalFree(Package);
 }
 
 static void
@@ -855,6 +998,7 @@ TestConcurrentCompositeChildren(PSID Package)
     LPWSTR UserString = UserSidString(), PackageString = NULL;
     WCHAR Application[MAX_PATH] = L"", StageDirectory[MAX_PATH] = L"";
     WCHAR DesktopName[64], StationName[128], FullDesktopName[260];
+    HANDLE NoLabel = NULL, High = NULL;
     WCHAR Sddl[512], CommandLine[MAX_PATH * 2];
     DWORD OptOut = PROCESS_CREATION_ALL_APPLICATION_PACKAGES_OPT_OUT;
     DWORD NameLength, ExitCode;
@@ -889,7 +1033,12 @@ TestConcurrentCompositeChildren(PSID Package)
                      L"D:(A;;GA;;;%s)(A;;GA;;;S-1-15-2-2)S:(ML;;NW;;;LW)",
                      UserString);
     RestrictedPkg = CreateEventWithSddl(L"Global\\sbx_ac_child_restrictedpkg", Sddl);
-    ok(UserOnly && PackageEvent && AllPkg && RestrictedPkg,
+    StringCchPrintfW(Sddl, ARRAYSIZE(Sddl), L"D:(A;;GA;;;%s)(A;;GA;;;%s)", UserString, PackageString);
+    NoLabel = CreateEventWithSddl(L"Global\\sbx_ac_child_nolabel", Sddl);
+    /* Needs an administrator. The child does not find it otherwise */
+    StringCchCatW(Sddl, ARRAYSIZE(Sddl), L"S:(ML;;NW;;;HI)");
+    High = CreateEventWithSddl(L"Global\\sbx_ac_child_high", Sddl);
+    ok(UserOnly && PackageEvent && AllPkg && RestrictedPkg && NoLabel,
        "composite AppContainer event setup failed %lu\n", GetLastError());
     if (!UserOnly || !PackageEvent || !AllPkg || !RestrictedPkg) goto Cleanup;
 
@@ -980,6 +1129,8 @@ Cleanup:
     if (Job) CloseHandle(Job);
     if (Desktop) CloseDesktop(Desktop);
     if (DesktopSd) LocalFree(DesktopSd);
+    if (NoLabel) CloseHandle(NoLabel);
+    if (High) CloseHandle(High);
     if (UserOnly) CloseHandle(UserOnly);
     if (PackageEvent) CloseHandle(PackageEvent);
     if (AllPkg) CloseHandle(AllPkg);
@@ -989,6 +1140,53 @@ Cleanup:
     if (Capability) FreeSid(Capability);
     if (Application[0]) DeleteFileW(Application);
     if (StageDirectory[0]) RemoveDirectoryW(StageDirectory);
+}
+
+/* What an AppContainer may do with the window station and the desktop of the user, measured on Windows 11 26100 */
+static void
+TestDesktopRights(void)
+{
+    static const struct { const char *Name; BOOL Desktop; ACCESS_MASK Access; } Objects[] =
+    {
+        { "window station", FALSE, 0x20327 },
+        { "desktop", TRUE, 0xf00ff },
+    };
+    SID_IDENTIFIER_AUTHORITY Authority = {SECURITY_APP_PACKAGE_AUTHORITY};
+    ULONG i, j;
+
+    for (i = 0; i < ARRAYSIZE(Objects); i++)
+    {
+        HANDLE Object = Objects[i].Desktop ? (HANDLE)GetThreadDesktop(GetCurrentThreadId()) : (HANDLE)GetProcessWindowStation();
+        SECURITY_INFORMATION Information = DACL_SECURITY_INFORMATION;
+        BYTE Buffer[4096];
+        DWORD Length = 0, Package;
+        BOOL Present = FALSE, Defaulted;
+        PACL Dacl = NULL;
+
+        ok(GetUserObjectSecurity(Object, &Information, Buffer, sizeof(Buffer), &Length), "%s: no security, error %lu\n", Objects[i].Name, GetLastError());
+        if (!Length || !GetSecurityDescriptorDacl(Buffer, &Present, &Dacl, &Defaulted) || !Present || !Dacl)
+        {
+            ok(FALSE, "%s: no DACL\n", Objects[i].Name);
+            continue;
+        }
+        for (Package = 1; Package <= 2; Package++)
+        {
+            ACCESS_MASK Access = 0;
+            PSID Sid = NULL;
+
+            AllocateAndInitializeSid(&Authority, 2, SECURITY_APP_PACKAGE_BASE_RID, Package, 0, 0, 0, 0, 0, 0, &Sid);
+            for (j = 0; j < Dacl->AceCount; j++)
+            {
+                ACCESS_ALLOWED_ACE *Ace;
+
+                if (GetAce(Dacl, j, (void **)&Ace) && Ace->Header.AceType == ACCESS_ALLOWED_ACE_TYPE &&
+                    !(Ace->Header.AceFlags & INHERIT_ONLY_ACE) && EqualSid(&Ace->SidStart, Sid))
+                    Access |= Ace->Mask;
+            }
+            ok(Access == Objects[i].Access, "%s: S-1-15-2-%lu has 0x%lx, expected 0x%lx\n", Objects[i].Name, Package, Access, Objects[i].Access);
+            FreeSid(Sid);
+        }
+    }
 }
 
 START_TEST(AppContainer)
@@ -1012,10 +1210,12 @@ START_TEST(AppContainer)
     ok(pNtCreateLowBoxToken != NULL, "NtCreateLowBoxToken not exported\n");
     TestDerive();
     TestProfile();
+    TestDesktopRights();
     if (pNtCreateLowBoxToken)
     {
         TestLowBoxToken();
         TestSavedHandleLifetime();
+        TestCreateAppContainerToken();
         DeleteAppContainerProfile(PACKAGE_NAME);
         hr = CreateAppContainerProfile(PACKAGE_NAME, L"Sandbox Test", L"apitest", NULL, 0, &ProfileSid);
         ok(hr == S_OK && ProfileSid != NULL, "child AppContainer profile creation failed 0x%lx\n", hr);

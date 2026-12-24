@@ -1609,6 +1609,7 @@ SeIsTokenSibling(
     PTOKEN ProcessToken;
     LUID ProcessParentId, ProcessAuthId;
     LUID CallerParentId, CallerAuthId;
+    BOOLEAN LeavesLowBox;
 
     /* Assume failure */
     *IsSibling = FALSE;
@@ -1622,6 +1623,9 @@ SeIsTokenSibling(
     ProcessParentId = ProcessToken->ParentTokenId;
     ProcessAuthId = ProcessToken->AuthenticationId;
 
+    /* An AppContainer token has the parent of the token it was made from: that one is no sibling for it */
+    LeavesLowBox = ProcessToken->LowBoxInfo && !Token->LowBoxInfo;
+
     /* Dereference the token */
     ObFastDereferenceObject(&PsGetCurrentProcess()->Token, ProcessToken);
 
@@ -1630,7 +1634,8 @@ SeIsTokenSibling(
     CallerAuthId = Token->AuthenticationId;
 
     /* Compare the token IDs */
-    if (RtlEqualLuid(&CallerParentId, &ProcessParentId) &&
+    if (!LeavesLowBox &&
+        RtlEqualLuid(&CallerParentId, &ProcessParentId) &&
         RtlEqualLuid(&CallerAuthId, &ProcessAuthId))
     {
         *IsSibling = TRUE;

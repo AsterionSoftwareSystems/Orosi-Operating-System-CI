@@ -2907,7 +2907,6 @@ NtCreateLowBoxToken(
     LowBox = NULL;
     NewToken->TokenFlags |= TOKEN_LOWBOX;
     NewToken->TokenFlags &= ~(TOKEN_NOT_LOW | TOKEN_UIACCESS);
-    NewToken->ParentTokenId = Token->TokenId;
 
     if (NewToken->IntegrityLevelIndex != 0)
     {

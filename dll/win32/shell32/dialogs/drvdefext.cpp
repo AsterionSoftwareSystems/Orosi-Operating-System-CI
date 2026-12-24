@@ -152,13 +152,32 @@ ShowChkDskResult(HWND hwndDlg, UINT uText, UINT uIcon, ULONG Status = 0)
     ShellMessageBoxW(shell32_hInstance, hwndDlg, MAKEINTRESOURCEW(uText), wszTitle, MB_OK | uIcon, Status);
 }
 
+static BOOL
+IsVolumeInUse(LPCWSTR pwszDrive)
+{
+    WCHAR wszVolume[] = L"\\\\.\\?:";
+    DWORD cbReturned;
+
+    wszVolume[4] = pwszDrive[0];
+    HANDLE hVolume = CreateFileW(wszVolume, GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                                 NULL, OPEN_EXISTING, 0, NULL);
+    if (hVolume == INVALID_HANDLE_VALUE)
+        return FALSE;
+    BOOL bLocked = DeviceIoControl(hVolume, FSCTL_LOCK_VOLUME, NULL, 0, NULL, 0, &cbReturned, NULL);
+    CloseHandle(hVolume);
+    return !bLocked;
+}
+
 static VOID
 ChkDskFinished(HWND hwndDlg, const CHKDSK_CHECK *pCheck)
 {
     ULONG Status = pCheck->Status;
+    /* The NTFS check does not say why it left the errors it was asked to repair */
+    BOOL bNotRepaired = pCheck->bSuccess && pCheck->bCorrectErrors && Status == (ULONG)STATUS_DISK_CORRUPT_ERROR;
 
     /* Success only says that the check ran; the status says what it found */
-    if (pCheck->bInUse || (pCheck->bSuccess && FMIFS_CHKDSK_HAS(Status, FMIFS_CHKDSK_NOT_LOCKED)))
+    if (pCheck->bInUse || (pCheck->bSuccess && FMIFS_CHKDSK_HAS(Status, FMIFS_CHKDSK_NOT_LOCKED)) ||
+        (bNotRepaired && IsVolumeInUse(pCheck->wszDrive)))
         ShowChkDskResult(hwndDlg, IDS_CHKDSK_IN_USE, MB_ICONWARNING);
     else if (!pCheck->bSuccess && Status == (ULONG)STATUS_ACCESS_DENIED)
         ShowChkDskResult(hwndDlg, IDS_CHKDSK_NO_RIGHTS, MB_ICONERROR);
@@ -166,6 +185,8 @@ ChkDskFinished(HWND hwndDlg, const CHKDSK_CHECK *pCheck)
         ShowChkDskResult(hwndDlg, IDS_CHKDSK_NOT_SUPPORTED, MB_ICONERROR);
     else if (!pCheck->bSuccess)
         ShowChkDskResult(hwndDlg, IDS_CHKDSK_FAILED, MB_ICONERROR, Status);
+    else if (bNotRepaired)
+        ShowChkDskResult(hwndDlg, IDS_CHKDSK_LEFT, MB_ICONWARNING);
     else if (Status == (ULONG)STATUS_DISK_CORRUPT_ERROR)
         ShowChkDskResult(hwndDlg, IDS_CHKDSK_ERRORS, MB_ICONWARNING);
     else if (FMIFS_CHKDSK_HAS(Status, FMIFS_CHKDSK_PROBLEMS_LEFT))

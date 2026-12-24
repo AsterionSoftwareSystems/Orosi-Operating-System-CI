@@ -436,6 +436,7 @@ PinSetStateWorkerRoutine(
         if (PinWorkContext->Pin->m_ConnectDetails->Interface.Id == KSINTERFACE_STANDARD_LOOPED_STREAMING && PinWorkContext->Pin->m_State == KSSTATE_STOP)
         {
             /* FIXME complete pending irps with successful state */
+            KeFlushQueuedDpcs();
             PinWorkContext->Pin->m_IrpQueue->CancelBuffers();
         }
         //HACK
@@ -499,6 +500,7 @@ PinWaveCyclicState(
                 // FIXME
                 // complete with successful state
                 Pin->m_Stream->Silence(Pin->m_CommonBuffer, Pin->m_CommonBufferSize);
+                KeFlushQueuedDpcs();
                 Pin->m_IrpQueue->CancelBuffers();
                 Pin->m_Position.PlayOffset = 0;
                 Pin->m_Position.WriteOffset = 0;
@@ -506,6 +508,7 @@ PinWaveCyclicState(
             else if (Pin->m_State == KSSTATE_STOP)
             {
                 Pin->m_Stream->Silence(Pin->m_CommonBuffer, Pin->m_CommonBufferSize);
+                KeFlushQueuedDpcs();
                 Pin->m_IrpQueue->CancelBuffers();
                 Pin->m_Position.PlayOffset = 0;
                 Pin->m_Position.WriteOffset = 0;
@@ -924,6 +927,7 @@ CPortPinWaveCyclic::DeviceIoControl(
                 m_ResetState = KSRESET_BEGIN;
 
                 // cancel existing buffers
+                KeFlushQueuedDpcs();
                 m_IrpQueue->CancelBuffers();
             }
             else if (ResetValue == KSRESET_END)
@@ -1013,6 +1017,12 @@ CPortPinWaveCyclic::Close(
 
     PC_ASSERT_IRQL(PASSIVE_LEVEL);
 
+    if (m_ServiceGroup)
+    {
+        // remove member from service group
+        m_ServiceGroup->RemoveMember(PSERVICESINK(this));
+    }
+
     IoStack = IoGetCurrentIrpStackLocation(Irp);
     if (m_Descriptor->EventList && m_Descriptor->EventListLock)
     {
@@ -1045,9 +1055,6 @@ CPortPinWaveCyclic::Close(
 
     if (m_ServiceGroup)
     {
-        // remove member from service group
-        m_ServiceGroup->RemoveMember(PSERVICESINK(this));
-
         // Release service group
         m_ServiceGroup->Release();
 

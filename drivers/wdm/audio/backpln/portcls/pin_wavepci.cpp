@@ -211,6 +211,7 @@ PinWavePciState(
             {
                 // FIXME
                 // complete with successful state
+                KeFlushQueuedDpcs();
                 Pin->m_IrpQueue->CancelBuffers();
                 while(Pin->m_IrpQueue->GetAcquiredTagRange(&FirstTag, &LastTag))
                 {
@@ -223,6 +224,7 @@ PinWavePciState(
             }
             else if (Pin->m_State == KSSTATE_STOP)
             {
+                KeFlushQueuedDpcs();
                 Pin->m_IrpQueue->CancelBuffers();
                 while(Pin->m_IrpQueue->GetAcquiredTagRange(&FirstTag, &LastTag))
                 {
@@ -613,6 +615,15 @@ CPortPinWavePci::Close(
 {
     NTSTATUS Status;
 
+    if (m_ServiceGroup)
+    {
+        // remove member from service group
+        m_ServiceGroup->RemoveMember(PSERVICESINK(this));
+
+        // do not release service group, it is released by the miniport object
+        m_ServiceGroup = NULL;
+    }
+
     if (m_Format)
     {
         // free format
@@ -632,15 +643,6 @@ CPortPinWavePci::Close(
 
         // queue is freed
         m_IrpQueue = NULL;
-    }
-
-    if (m_ServiceGroup)
-    {
-        // remove member from service group
-        m_ServiceGroup->RemoveMember(PSERVICESINK(this));
-
-        // do not release service group, it is released by the miniport object
-        m_ServiceGroup = NULL;
     }
 
     if (m_Stream)

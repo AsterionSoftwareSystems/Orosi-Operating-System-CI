@@ -212,8 +212,7 @@ BOOL
 APIENTRY
 NtUserSetThemeActive(BOOL bActive)
 {
-    /* Same gate as caption-size changes through SystemParametersInfo:
-       the interactive session's attributes, not the hook owner. */
+    /* Same gate as caption-size changes through SystemParametersInfo. */
     if (!CheckWinstaAttributeAccess(WINSTA_WRITEATTRIBUTES, ERROR_REQUIRES_INTERACTIVE_WINDOWSTATION))
         return FALSE;
 
@@ -259,9 +258,7 @@ UserUnregisterUserApiHook(VOID)
 
     TRACE("UserUnregisterUserApiHook. Server PID: %p\n", PsGetProcessId(pti->ppi->peProcess));
 
-    /* Unregister the api hook. The theme-active choice survives: metric.c
-       only honours it while the hook is registered, so the visual theme
-       and the metrics always drop together. */
+    /* The choice survives the hook; metric.c honours it only while the hook is registered. */
     gpsi->dwSRVIFlags &= ~SRVINFO_APIHOOK;
     ppiUahServer = NULL;
     ReleaseCapturedUnicodeString(&strUahModule, UserMode);

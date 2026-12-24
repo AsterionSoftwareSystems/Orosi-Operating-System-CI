@@ -55,9 +55,7 @@ IntInitMetricValues(_Out_writes_(SM_CMETRICS) INT *piSysMet, _In_ ULONG Width, _
     piSysMet[SM_CYVIRTUALSCREEN] = V(Height);
 
     /* NC area sizes */
-    /* Theme sizes only while the theme hook is registered and the session chose
-       a theme; with the migrated design pair, anything else takes the classic
-       19 px pair, scaled. */
+    /* Theme sizes only with the hook registered and the session theme chosen; else the classic 19 px pair. */
     piSysMet[SM_CYSMCAPTION] = V(gspv.ncm.iSmCaptionHeight) + 1;
     if ((!(gpsi->dwSRVIFlags & SRVINFO_APIHOOK) ||
          !(gpsi->dwSRVIFlags & SRVINFO_THEMEACTIVE)) &&

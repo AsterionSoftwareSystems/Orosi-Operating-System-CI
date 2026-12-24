@@ -23,6 +23,16 @@
 #include "traymanager.h"
 #include <reactos/desktopready.h>
 
+/* LiberNT session theme signal; not part of the public SDK. */
+extern "C" BOOL WINAPI SetThemeActive(BOOL bActive);
+
+/* Report what the session really draws: loaded and hooked. The syscall no-ops on repeats. */
+VOID
+ExplorerReportSessionTheme(VOID)
+{
+    SetThemeActive(IsAppThemed());
+}
+
 HINSTANCE hExplorerInstance;
 HANDLE hProcessHeap;
 HKEY hkExplorer = NULL;
@@ -333,6 +343,8 @@ StartWithDesktop(IN HINSTANCE hInstance)
     g_TaskbarSettings.Load();
 
     InitCommonControls();
+    /* Only the shell speaks for the session theme, and before any window exists. */
+    ExplorerReportSessionTheme();
     OleInitialize(NULL);
 
 #if !WIN7_COMPAT_MODE

@@ -2,6 +2,7 @@
 Signature = "$Windows NT$"
 
 [Apps.amd64]
+FFmpeg.amd64
 ICU.amd64
 LLVMpipe.amd64
 VCRedist.x64
@@ -63,6 +64,15 @@ Space = 4
 Sha256 = "bd5e871ca61186a13684e4e0970720b7fd928f6e5236cbc11d6a9f2fca0bf7aa"
 Detect = "%11%\avcodec-62.dll"
 
+[FFmpeg.amd64]
+Name = "FFmpeg codecs for H.264 and AAC (x64)"
+Url = "https://github.com/LeewayOpenSoftware/Orosi/releases/download/ffmpeg-n8.1.3-2/orosi-ffmpeg-n8.1.3-2-amd64.msi"
+File = "orosi-ffmpeg-n8.1.3-2-amd64.msi"
+Type = "msi"
+Space = 6
+Sha256 = "106fcd88039cbfabb76c50794d2717c62fafb36a5277187ce8d809d56a8e48ba"
+Detect = "%11%\avcodec-62.dll"
+
 [ICU.arm64]
 Name = "ICU Unicode support for .NET and Qt programs (ARM64)"
 Url = "https://github.com/LiberNT/LiberNT/releases/download/icu-72.1-1/libernt-icu-72.1-1-arm64.msi"
@@ -74,11 +84,11 @@ Detect = "%10%\3rdParty\ICU-LICENSE"
 
 [ICU.amd64]
 Name = "ICU Unicode support for .NET and Qt programs (x64)"
-Url = "https://github.com/LiberNT/LiberNT/releases/download/icu-72.1-1/libernt-icu-72.1-1-amd64.msi"
-File = "libernt-icu-72.1-1-amd64.msi"
+Url = "https://github.com/LeewayOpenSoftware/Orosi/releases/download/icu-79.1-1/orosi-icu-79.1-1-amd64.msi"
+File = "orosi-icu-79.1-1-amd64.msi"
 Type = "msi"
 Space = 36
-Sha256 = "7f99053d78c36513efac3df8bc67912e26b0f73bdc74f226cd84a37c6417c2d0"
+Sha256 = "817cc50928416245bd34de631d25ba9088d05a18c8ff5e383ea23dd39d04af1b"
 Detect = "%10%\3rdParty\ICU-LICENSE"
 
 [ICU.x86]

@@ -331,6 +331,10 @@ WarmSocketForConnection(PAFD_FCB FCB) {
 
 NTSTATUS
 MakeSocketIntoConnection(PAFD_FCB FCB) {
+    BOOLEAN ReceiveClosed = FCB->TdiReceiveClosed;
+    NTSTATUS ReceiveStatus = FCB->LastReceiveStatus;
+    NTSTATUS CloseStatus = FCB->PollStatus[FD_CLOSE_BIT];
+    DWORD PollState = FCB->PollState;
     NTSTATUS Status;
 
     ASSERT(!FCB->Recv.Window);
@@ -369,7 +373,11 @@ MakeSocketIntoConnection(PAFD_FCB FCB) {
                                                  FCB->Send.Size * 2,
                                                  TAG_AFD_DATA_BUFFER);
 
-        if( !FCB->Send.Window ) return STATUS_NO_MEMORY;
+        if( !FCB->Send.Window )
+        {
+            Status = STATUS_NO_MEMORY;
+            goto Failed;
+        }
     }
 
     Status = TdiReceive( &FCB->ReceiveIrp.InFlightRequest,
@@ -381,7 +389,7 @@ MakeSocketIntoConnection(PAFD_FCB FCB) {
                          FCB );
 
    if( Status == STATUS_PENDING ) Status = STATUS_SUCCESS;
-   if( !NT_SUCCESS(Status) ) return Status;
+   if( !NT_SUCCESS(Status) ) goto Failed;
 
    FCB->SharedData.State = SOCKET_STATE_CONNECTED;
    FCB->SharedData.ConnectTime = 0; // Not used
@@ -392,6 +400,25 @@ MakeSocketIntoConnection(PAFD_FCB FCB) {
    PollReeval( FCB->DeviceExt, FCB->FileObject );
 
    return Status;
+
+Failed:
+    /* The receive may have completed inside TdiReceive; restore the state from before */
+    ASSERT(!FCB->ReceiveIrp.InFlightRequest);
+    ExFreePoolWithTag(FCB->Recv.Window, TAG_AFD_DATA_BUFFER);
+    FCB->Recv.Window = NULL;
+    FCB->Recv.Content = 0;
+    FCB->Recv.BytesUsed = 0;
+    FCB->ReceiveWindowAllocationSize = 0;
+    if (FCB->Send.Window)
+    {
+        ExFreePoolWithTag(FCB->Send.Window, TAG_AFD_DATA_BUFFER);
+        FCB->Send.Window = NULL;
+    }
+    FCB->TdiReceiveClosed = ReceiveClosed;
+    FCB->LastReceiveStatus = ReceiveStatus;
+    FCB->PollState = PollState;
+    FCB->PollStatus[FD_CLOSE_BIT] = CloseStatus;
+    return Status;
 }
 
 static IO_COMPLETION_ROUTINE StreamSocketConnectSendComplete;

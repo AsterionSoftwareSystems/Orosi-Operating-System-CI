@@ -645,7 +645,7 @@ IopDeviceFsIoControl(IN HANDLE DeviceHandle,
 
                     /* Write the flags */
                     Irp->Flags = IRP_BUFFERED_IO | IRP_DEALLOCATE_BUFFER;
-                    if (OutputBuffer) Irp->Flags |= IRP_INPUT_OPERATION;
+                    if (OutputBuffer && OutputBufferLength) Irp->Flags |= IRP_INPUT_OPERATION;
 
                     /* Save the Buffer */
                     Irp->UserBuffer = OutputBuffer;

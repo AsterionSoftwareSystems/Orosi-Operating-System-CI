@@ -10,6 +10,57 @@
 
 #include "afd.h"
 
+/* As on Windows 11, only an unbound stream endpoint can take over a connection */
+static BOOLEAN CanTakeConnection( PAFD_FCB FCB ) {
+    return !(FCB->Flags & AFD_ENDPOINT_CONNECTIONLESS) &&
+           FCB->SharedData.State == SOCKET_STATE_CREATED &&
+           !FCB->Connection.Object &&
+           !FCB->CleanedUp;
+}
+
+/* Gives the connection to the endpoint, or closes it and leaves the endpoint unused */
+static NTSTATUS TakeConnection( PAFD_FCB FCB, PAFD_TDI_OBJECT_QELT Qelt ) {
+    PTDI_CONNECTION_INFORMATION CallInfo = NULL, ReturnInfo = NULL;
+    PTRANSPORT_ADDRESS RemoteAddress;
+    NTSTATUS Status;
+
+    RemoveEntryList( &Qelt->ListEntry );
+    FCB->Connection = Qelt->Object;
+
+    RemoteAddress = TaCopyTransportAddress( Qelt->ConnInfo->RemoteAddress );
+    if( !RemoteAddress )
+        Status = STATUS_NO_MEMORY;
+    else
+        Status = TdiBuildConnectionInfo( &CallInfo, RemoteAddress );
+    if( NT_SUCCESS(Status) )
+        Status = TdiBuildConnectionInfo( &ReturnInfo, RemoteAddress );
+    if( NT_SUCCESS(Status) )
+        Status = MakeSocketIntoConnection( FCB );
+
+    if( !NT_SUCCESS(Status) ) {
+        if( ReturnInfo )
+            ExFreePoolWithTag( ReturnInfo, TAG_AFD_TDI_CONNECTION_INFORMATION );
+        if( CallInfo )
+            ExFreePoolWithTag( CallInfo, TAG_AFD_TDI_CONNECTION_INFORMATION );
+        if( RemoteAddress )
+            ExFreePoolWithTag( RemoteAddress, TAG_AFD_TRANSPORT_ADDRESS );
+
+        TdiDisassociateAddressFile( FCB->Connection.Object );
+        ObDereferenceObject( FCB->Connection.Object );
+        FCB->Connection.Object = NULL;
+        ZwClose( FCB->Connection.Handle );
+        FCB->Connection.Handle = INVALID_HANDLE_VALUE;
+        return Status;
+    }
+
+    if( FCB->RemoteAddress )
+        ExFreePoolWithTag( FCB->RemoteAddress, TAG_AFD_TRANSPORT_ADDRESS );
+    FCB->RemoteAddress = RemoteAddress;
+    FCB->ConnectCallInfo = CallInfo;
+    FCB->ConnectReturnInfo = ReturnInfo;
+    return Status;
+}
+
 static NTSTATUS SatisfyAccept( PAFD_DEVICE_EXTENSION DeviceExt,
                                PIRP Irp,
                                PFILE_OBJECT NewFileObject,
@@ -22,29 +73,14 @@ static NTSTATUS SatisfyAccept( PAFD_DEVICE_EXTENSION DeviceExt,
     if( !SocketAcquireStateLock( FCB ) )
         return LostSocket( Irp );
 
-    /* Transfer the connection to the new socket, launch the opening read */
+    /* A refused connection keeps its place in the queue */
+    if( !CanTakeConnection( FCB ) )
+        return UnlockAndMaybeComplete( FCB, STATUS_INVALID_PARAMETER, Irp, 0 );
+
     AFD_DbgPrint(MID_TRACE,("Completing a real accept (FCB %p)\n", FCB));
 
-    FCB->Connection = Qelt->Object;
-
-    if (FCB->RemoteAddress)
-    {
-        ExFreePoolWithTag(FCB->RemoteAddress, TAG_AFD_TRANSPORT_ADDRESS);
-    }
-
-    FCB->RemoteAddress =
-        TaCopyTransportAddress( Qelt->ConnInfo->RemoteAddress );
-
-    if( !FCB->RemoteAddress )
-        Status = STATUS_NO_MEMORY;
-    else
-        Status = MakeSocketIntoConnection( FCB );
-
-    if (NT_SUCCESS(Status))
-        Status = TdiBuildConnectionInfo(&FCB->ConnectCallInfo, FCB->RemoteAddress);
-
-    if (NT_SUCCESS(Status))
-        Status = TdiBuildConnectionInfo(&FCB->ConnectReturnInfo, FCB->RemoteAddress);
+    Status = TakeConnection( FCB, Qelt );
+    ExFreePoolWithTag( Qelt, TAG_AFD_ACCEPT_QUEUE );
 
     return UnlockAndMaybeComplete( FCB, Status, Irp, 0 );
 }
@@ -166,25 +202,18 @@ static NTSTATUS SatisfySuperAccept( PAFD_FCB FCB, PIRP Irp,
     PAFD_SUPER_ACCEPT_INFO Info = Irp->Tail.Overlay.DriverContext[3];
     PCHAR Buffer = Irp->Tail.Overlay.DriverContext[0];
     PAFD_FCB AcceptFCB = AcceptFileObject->FsContext;
+    BOOLEAN Taken = FALSE;
     NTSTATUS Status;
-
-    RemoveEntryList( &Qelt->ListEntry );
 
     if( !SocketAcquireStateLock( AcceptFCB ) ) {
         Status = STATUS_FILE_CLOSED;
+    } else if( !CanTakeConnection( AcceptFCB ) ) {
+        /* As on Windows 11, closing the new socket cancels the request */
+        Status = AcceptFCB->CleanedUp ? STATUS_CANCELLED : STATUS_INVALID_PARAMETER;
+        SocketStateUnlock( AcceptFCB );
     } else {
-        AcceptFCB->Connection = Qelt->Object;
-        if( AcceptFCB->RemoteAddress )
-            ExFreePoolWithTag( AcceptFCB->RemoteAddress, TAG_AFD_TRANSPORT_ADDRESS );
-        AcceptFCB->RemoteAddress = TaCopyTransportAddress( Qelt->ConnInfo->RemoteAddress );
-        if( !AcceptFCB->RemoteAddress )
-            Status = STATUS_NO_MEMORY;
-        else
-            Status = MakeSocketIntoConnection( AcceptFCB );
-        if( NT_SUCCESS(Status) )
-            Status = TdiBuildConnectionInfo( &AcceptFCB->ConnectCallInfo, AcceptFCB->RemoteAddress );
-        if( NT_SUCCESS(Status) )
-            Status = TdiBuildConnectionInfo( &AcceptFCB->ConnectReturnInfo, AcceptFCB->RemoteAddress );
+        Taken = TRUE;
+        Status = TakeConnection( AcceptFCB, Qelt );
         if( NT_SUCCESS(Status) ) {
             AcceptFCB->SharedData.State = SOCKET_STATE_CONNECTED;
             AcceptFCB->PollState |= AFD_EVENT_SEND;
@@ -203,7 +232,8 @@ static NTSTATUS SatisfySuperAccept( PAFD_FCB FCB, PIRP Irp,
                                           Info->RemoteAddressLength,
                                           Qelt->ConnInfo->RemoteAddress );
 
-    ExFreePoolWithTag( Qelt, TAG_AFD_ACCEPT_QUEUE );
+    if( Taken )
+        ExFreePoolWithTag( Qelt, TAG_AFD_ACCEPT_QUEUE );
 
     if( NT_SUCCESS(Status) && Info->ReceiveDataLength &&
         SocketAcquireStateLock( AcceptFCB ) ) {
@@ -321,8 +351,8 @@ static NTSTATUS NTAPI ListenComplete( PDEVICE_OBJECT DeviceObject,
         }
     }
 
-    /* Satisfy a pre-accept request if one is available */
-    if( !IsListEmpty( &FCB->PendingIrpList[FUNCTION_PREACCEPT] ) &&
+    /* Go on with the next waiting request if one did not use the connection */
+    while( !IsListEmpty( &FCB->PendingIrpList[FUNCTION_PREACCEPT] ) &&
         !IsListEmpty( &FCB->PendingConnections ) ) {
         PLIST_ENTRY PendingIrp  =
             RemoveHeadList( &FCB->PendingIrpList[FUNCTION_PREACCEPT] );
@@ -331,8 +361,8 @@ static NTSTATUS NTAPI ListenComplete( PDEVICE_OBJECT DeviceObject,
         PAFD_TDI_OBJECT_QELT AcceptQelt = CONTAINING_RECORD( PendingConn, AFD_TDI_OBJECT_QELT, ListEntry );
         if( IsSuperAcceptIrp( AcceptIrp ) )
             SatisfySuperAccept( FCB, AcceptIrp, AcceptQelt );
-        else
-            SatisfyPreAccept( AcceptIrp, AcceptQelt );
+        else if( NT_SUCCESS(SatisfyPreAccept( AcceptIrp, AcceptQelt )) )
+            break;
     }
 
     /* Launch new accept socket */
@@ -575,6 +605,18 @@ NTSTATUS AfdSuperAccept( PDEVICE_OBJECT DeviceObject, PIRP Irp,
         Status = STATUS_INVALID_PARAMETER;
     }
 
+    if( NT_SUCCESS(Status) ) {
+        PAFD_FCB AcceptFCB = AcceptFileObject->FsContext;
+
+        if( !SocketAcquireStateLock( AcceptFCB ) ) {
+            Status = STATUS_FILE_CLOSED;
+        } else {
+            if( !CanTakeConnection( AcceptFCB ) )
+                Status = STATUS_INVALID_PARAMETER;
+            SocketStateUnlock( AcceptFCB );
+        }
+    }
+
     if( NT_SUCCESS(Status) && !LockRequest( Irp, IrpSp, TRUE, NULL ) )
         Status = STATUS_ACCESS_VIOLATION;
 
@@ -655,8 +697,6 @@ NTSTATUS AfdAccept( PDEVICE_OBJECT DeviceObject, PIRP Irp,
         if( PendingConnObj->Seq == AcceptData->SequenceNumber ) {
             PFILE_OBJECT NewFileObject = NULL;
 
-            RemoveEntryList( PendingConn );
-
             Status = ObReferenceObjectByHandle
                 ( ListenHandle,
                   FILE_READ_DATA | FILE_WRITE_DATA,
@@ -671,7 +711,6 @@ NTSTATUS AfdAccept( PDEVICE_OBJECT DeviceObject, PIRP Irp,
                 !NewFileObject->FsContext ||
                 NewFileObject->FsContext == FCB ) {
                 if( NT_SUCCESS(Status) ) ObDereferenceObject( NewFileObject );
-                ExFreePoolWithTag(PendingConnObj, TAG_AFD_ACCEPT_QUEUE);
                 return UnlockAndMaybeComplete
                     ( FCB,
                       NT_SUCCESS(Status) ? STATUS_INVALID_PARAMETER : Status,
@@ -684,8 +723,6 @@ NTSTATUS AfdAccept( PDEVICE_OBJECT DeviceObject, PIRP Irp,
             ObDereferenceObject( NewFileObject );
 
             AFD_DbgPrint(MID_TRACE,("Completed a wait for accept\n"));
-
-            ExFreePoolWithTag(PendingConnObj, TAG_AFD_ACCEPT_QUEUE);
 
             if( !IsListEmpty( &FCB->PendingConnections ) )
             {

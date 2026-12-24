@@ -1243,8 +1243,8 @@ NTSTATUS DispTdiSendDatagram(
             Irp->IoStatus.Information = DataUsed;
         }
         else {
-            Status = STATUS_UNSUCCESSFUL;
-            ASSERT(FALSE);
+            /* A stream address file has no datagram send */
+            Status = STATUS_INVALID_PARAMETER;
         }
     }
 

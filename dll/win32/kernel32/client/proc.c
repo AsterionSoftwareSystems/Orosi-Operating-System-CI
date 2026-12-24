@@ -2674,6 +2674,77 @@ BasepCreateAppContainerDirectory(
     return Status;
 }
 
+static
+NTSTATUS
+BasepCreateLowBoxToken(
+    _In_opt_ HANDLE BaseToken,
+    _In_ PSECURITY_CAPABILITIES SecurityCapabilities,
+    _Out_ PHANDLE LowBoxToken)
+{
+    HANDLE Handles[BASEP_LOWBOX_HANDLE_COUNT];
+    HANDLE ProcessToken = NULL;
+    ULONG HandleCount = 0;
+    NTSTATUS Status;
+
+    if (!BaseToken)
+    {
+        Status = NtOpenProcessToken(NtCurrentProcess(), TOKEN_DUPLICATE | TOKEN_QUERY, &ProcessToken);
+        if (!NT_SUCCESS(Status)) return Status;
+        BaseToken = ProcessToken;
+    }
+    BasepCreateAppContainerDirectory(SecurityCapabilities->AppContainerSid, Handles, &HandleCount);
+    Status = NtCreateLowBoxToken(LowBoxToken,
+                                 BaseToken,
+                                 TOKEN_ALL_ACCESS,
+                                 NULL,
+                                 SecurityCapabilities->AppContainerSid,
+                                 SecurityCapabilities->CapabilityCount,
+                                 SecurityCapabilities->Capabilities,
+                                 HandleCount,
+                                 HandleCount ? Handles : NULL);
+    while (HandleCount) NtClose(Handles[--HandleCount]);
+    if (ProcessToken) NtClose(ProcessToken);
+    return Status;
+}
+
+/* CreateAppContainerToken of kernelbase: Windows does not export that name from kernel32 */
+BOOL
+WINAPI
+BasepCreateAppContainerToken(
+    _In_opt_ HANDLE TokenHandle,
+    _In_ PSECURITY_CAPABILITIES SecurityCapabilities,
+    _Out_ PHANDLE OutToken)
+{
+    OBJECT_ATTRIBUTES ObjectAttributes;
+    ULONG SidType;
+    HANDLE LowBoxToken, PrimaryToken = NULL;
+    NTSTATUS Status;
+
+    if (!SecurityCapabilities || !OutToken || !RtlValidSid(SecurityCapabilities->AppContainerSid) ||
+        (SecurityCapabilities->CapabilityCount && !SecurityCapabilities->Capabilities))
+    {
+        SetLastError(ERROR_INVALID_PARAMETER);
+        return FALSE;
+    }
+    Status = RtlGetAppContainerSidType(SecurityCapabilities->AppContainerSid, &SidType);
+    if (NT_SUCCESS(Status) && TokenHandle)
+    {
+        /* The result is a primary token, also for an impersonation token */
+        InitializeObjectAttributes(&ObjectAttributes, NULL, 0, NULL, NULL);
+        Status = NtDuplicateToken(TokenHandle, TOKEN_DUPLICATE | TOKEN_QUERY, &ObjectAttributes, FALSE, TokenPrimary, &PrimaryToken);
+    }
+    if (NT_SUCCESS(Status))
+        Status = BasepCreateLowBoxToken(PrimaryToken, SecurityCapabilities, &LowBoxToken);
+    if (PrimaryToken) NtClose(PrimaryToken);
+    if (!NT_SUCCESS(Status))
+    {
+        BaseSetLastNTError(Status);
+        return FALSE;
+    }
+    *OutToken = LowBoxToken;
+    return TRUE;
+}
+
 typedef struct _BASE_CREATE_EXTENDED_ATTRIBUTES
 {
     ULONGLONG MitigationOptions[3];
@@ -2914,8 +2985,6 @@ BasepCreateUserProcess(IN HANDLE UserToken,
         PS_ATTRIBUTE Attributes[12];
     } AttributeBuffer;
     HANDLE LowBoxToken = NULL;
-    HANDLE LowBoxHandles[BASEP_LOWBOX_HANDLE_COUNT];
-    ULONG LowBoxHandleCount = 0;
     ULONG JobIndex;
     BASE_API_MESSAGE CsrMessage;
     PBASE_CREATE_PROCESS CreateProcessMessage;
@@ -3081,25 +3150,7 @@ BasepCreateUserProcess(IN HANDLE UserToken,
     EffectiveToken = SaferToken ? SaferToken : UserToken;
     if (Extended->SecurityCapabilities)
     {
-        HANDLE BaseToken = EffectiveToken;
-
-        if (!BaseToken)
-        {
-            Status = NtOpenProcessToken(NtCurrentProcess(), TOKEN_DUPLICATE | TOKEN_QUERY, &BaseToken);
-            if (!NT_SUCCESS(Status)) goto Failure;
-        }
-        BasepCreateAppContainerDirectory(Extended->SecurityCapabilities->AppContainerSid, LowBoxHandles, &LowBoxHandleCount);
-        Status = NtCreateLowBoxToken(&LowBoxToken,
-                                     BaseToken,
-                                     TOKEN_ALL_ACCESS,
-                                     NULL,
-                                     Extended->SecurityCapabilities->AppContainerSid,
-                                     Extended->SecurityCapabilities->CapabilityCount,
-                                     Extended->SecurityCapabilities->Capabilities,
-                                     LowBoxHandleCount,
-                                     LowBoxHandleCount ? LowBoxHandles : NULL);
-        while (LowBoxHandleCount) NtClose(LowBoxHandles[--LowBoxHandleCount]);
-        if (BaseToken != EffectiveToken) NtClose(BaseToken);
+        Status = BasepCreateLowBoxToken(EffectiveToken, Extended->SecurityCapabilities, &LowBoxToken);
         if (!NT_SUCCESS(Status)) goto Failure;
         EffectiveToken = LowBoxToken;
     }

@@ -231,7 +231,7 @@ private:
             Kind != NtfsCheckIndexEntryNotRemoved && Kind != NtfsCheckMftBitmapNotWritten &&
             Kind != NtfsCheckRecordKept &&
             Kind != NtfsCheckAttributeListRebuilt && Kind != NtfsCheckClusterRangeNotRepaired &&
-            Kind != NtfsCheckBitmapRepairDeferred)
+            Kind != NtfsCheckBitmapRepairDeferred && Kind != NtfsCheckAttributeListOffsetFixed)
         {
             Out->Errors++;
             Out->FoundErrors++;
@@ -1634,12 +1634,12 @@ VolumeCheck::CheckAttributeLists()
         /* So is one whose unnamed entries carry name offset 0 (Windows 11 26100.10251) */
         if (NT_SUCCESS(File->NormalizeAttributeList(FALSE, &Dropped)) && Dropped)
         {
-            Event(NtfsCheckAttributeListBad, Number, Dropped);
+            Event(NtfsCheckAttributeListOffsetBad, Number, Dropped);
             if (RepairRecords && NT_SUCCESS(File->NormalizeAttributeList(TRUE, &Dropped)))
             {
                 Out->Errors--;
                 Out->RepairedAttributeLists++;
-                Event(NtfsCheckAttributeListFixed, Number, Dropped);
+                Event(NtfsCheckAttributeListOffsetFixed, Number, Dropped);
             }
         }
 
@@ -2960,6 +2960,20 @@ VolumeCheck::CheckDirectory(_In_ ULONGLONG Directory)
                           Frame.High);
         }
         VerifyWholeCuts(&Walk);
+        /* Windows takes a linked block without entries for damage: rebuild such an index. */
+        for (ULONG Block = 0; Block < Walk.Blocks && !Walk.Unwalkable; Block++)
+        {
+            PIndexNodeHeader Node = &reinterpret_cast<PIndexBuffer>(Allocation + (ULONGLONG)Block * Walk.BlockSize)->IndexHeader;
+
+            if (TestBit(Walk.Linked, Block) &&
+                (Walk.Trim[Block] == Node->IndexOffset ||
+                 (reinterpret_cast<PIndexEntry>(reinterpret_cast<PUCHAR>(Node) + Node->IndexOffset)->Flags & INDEX_ENTRY_END)))
+            {
+                Walk.Problems++;
+                Walk.Unwalkable = TRUE;
+                Event(NtfsCheckIndexCorrupt, Directory, (ULONGLONG)Block * Walk.BlockSize / Walk.VcnSize);
+            }
+        }
     }
 
     /* A tree that cannot be walked is emptied; every name in it is then

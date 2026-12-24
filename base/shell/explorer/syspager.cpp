@@ -1922,6 +1922,9 @@ LRESULT CNotifyToolbar::OnCtxMenu(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL&
 
 bool CNotifyToolbar::SendNotifyCallback(InternalIconData* notifyItem, UINT uMsg)
 {
+    if (uMsg == WM_LBUTTONDOWN || uMsg == WM_LBUTTONDBLCLK)
+        TrayQuickSettings_NoteIconPress();
+
     if (!::IsWindow(notifyItem->hWnd))
     {
         // We detect and destroy icons with invalid handles only on mouse move over systray, same as MS does.

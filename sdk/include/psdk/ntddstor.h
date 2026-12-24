@@ -1242,6 +1242,13 @@ typedef enum _STORAGE_PROTOCOL_ATA_DATA_TYPE {
     AtaDataTypeLogPage,
 } STORAGE_PROTOCOL_ATA_DATA_TYPE, *PSTORAGE_PROTOCOL_ATA_DATA_TYPE;
 
+typedef enum _STORAGE_PROTOCOL_NVME_DATA_TYPE {
+    NVMeDataTypeUnknown = 0,
+    NVMeDataTypeIdentify,
+    NVMeDataTypeLogPage,
+    NVMeDataTypeFeature,
+} STORAGE_PROTOCOL_NVME_DATA_TYPE, *PSTORAGE_PROTOCOL_NVME_DATA_TYPE;
+
 typedef struct _STORAGE_PROTOCOL_SPECIFIC_DATA {
     STORAGE_PROTOCOL_TYPE ProtocolType;
     ULONG   DataType;
@@ -1255,11 +1262,58 @@ typedef struct _STORAGE_PROTOCOL_SPECIFIC_DATA {
     ULONG   ProtocolDataRequestSubValue4;
 } STORAGE_PROTOCOL_SPECIFIC_DATA, *PSTORAGE_PROTOCOL_SPECIFIC_DATA;
 
+/* ProtocolDataRequestSubValue4 of a log page request */
+typedef union _STORAGE_PROTOCOL_DATA_SUBVALUE_GET_LOG_PAGE {
+    struct {
+        ULONG RetainAsynEvent : 1;
+        ULONG LogSpecificField : 4;
+        ULONG Reserved : 27;
+    } DUMMYSTRUCTNAME;
+    ULONG AsUlong;
+} STORAGE_PROTOCOL_DATA_SUBVALUE_GET_LOG_PAGE, *PSTORAGE_PROTOCOL_DATA_SUBVALUE_GET_LOG_PAGE;
+
 typedef struct _STORAGE_PROTOCOL_DATA_DESCRIPTOR {
     ULONG   Version;
     ULONG   Size;
     STORAGE_PROTOCOL_SPECIFIC_DATA ProtocolSpecificData;
 } STORAGE_PROTOCOL_DATA_DESCRIPTOR, *PSTORAGE_PROTOCOL_DATA_DESCRIPTOR;
+
+typedef struct _STORAGE_PROTOCOL_COMMAND {
+    ULONG   Version;
+    ULONG   Length;
+    STORAGE_PROTOCOL_TYPE ProtocolType;
+    ULONG   Flags;
+    ULONG   ReturnStatus;
+    ULONG   ErrorCode;
+    ULONG   CommandLength;
+    ULONG   ErrorInfoLength;
+    ULONG   DataToDeviceTransferLength;
+    ULONG   DataFromDeviceTransferLength;
+    ULONG   TimeOutValue;
+    ULONG   ErrorInfoOffset;
+    ULONG   DataToDeviceBufferOffset;
+    ULONG   DataFromDeviceBufferOffset;
+    ULONG   CommandSpecific;
+    ULONG   Reserved0;
+    ULONG   FixedProtocolReturnData;
+    ULONG   FixedProtocolReturnData2;
+    ULONG   Reserved1[2];
+    UCHAR   Command[ANYSIZE_ARRAY];
+} STORAGE_PROTOCOL_COMMAND, *PSTORAGE_PROTOCOL_COMMAND;
+
+#define STORAGE_PROTOCOL_STRUCTURE_VERSION                  0x1
+
+#define STORAGE_PROTOCOL_COMMAND_FLAG_ADAPTER_REQUEST       0x80000000
+
+#define STORAGE_PROTOCOL_STATUS_PENDING                     0x0
+#define STORAGE_PROTOCOL_STATUS_SUCCESS                     0x1
+#define STORAGE_PROTOCOL_STATUS_ERROR                       0x2
+#define STORAGE_PROTOCOL_STATUS_INVALID_REQUEST             0x3
+
+#define STORAGE_PROTOCOL_COMMAND_LENGTH_NVME                0x40
+
+#define STORAGE_PROTOCOL_SPECIFIC_NVME_ADMIN_COMMAND        0x01
+#define STORAGE_PROTOCOL_SPECIFIC_NVME_NVM_COMMAND          0x02
 
 #define STORAGE_COMPONENT_ROLE_DATA         0x00000004
 

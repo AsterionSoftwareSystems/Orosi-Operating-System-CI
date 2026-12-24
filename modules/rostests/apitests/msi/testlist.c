@@ -8,7 +8,9 @@ extern void func_folders(void);
 extern void func_installdir(void);
 extern void func_installend(void);
 extern void func_msgbox(void);
+extern void func_readaccess(void);
 extern void func_reboot(void);
+extern void func_removepatches(void);
 extern void func_rollback(void);
 extern void func_uiphase(void);
 
@@ -21,7 +23,9 @@ const struct test winetest_testlist[] =
     { "installdir", func_installdir },
     { "installend", func_installend },
     { "msgbox", func_msgbox },
+    { "readaccess", func_readaccess },
     { "reboot", func_reboot },
+    { "removepatches", func_removepatches },
     { "rollback", func_rollback },
     { "uiphase", func_uiphase },
     { 0, 0 }

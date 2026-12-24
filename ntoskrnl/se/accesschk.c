@@ -152,8 +152,9 @@ SepAceSidMatchesToken(
     _In_ ULONG SidSet,
     _In_ BOOLEAN TokenIsOwner)
 {
+    /* The user is the owner, not the container: its own check takes only the deny ACE */
     if (TokenIsOwner && SeOwnerRightsSid && RtlEqualSid(Sid, SeOwnerRightsSid))
-        return TRUE;
+        return DenyAce || SidSet != SEP_SID_SET_CAPABILITIES;
 
     return SepSidInTokenEx(AccessToken,
                            PrincipalSelfSid,
@@ -1098,10 +1099,11 @@ SepAnalyzeAcesFromDacl(
  */
 static
 ACCESS_MASK
-SepMandatoryIntegrityCheck(
+SepMandatoryIntegrityCheckEx(
     _In_ PACCESS_TOKEN _Token,
     _In_ PSECURITY_DESCRIPTOR SecurityDescriptor,
-    _In_ PGENERIC_MAPPING GenericMapping)
+    _In_ PGENERIC_MAPPING GenericMapping,
+    _In_ ULONG MinimumRid)
 {
     PTOKEN Token = (PTOKEN)_Token;
     PACL Sacl;
@@ -1137,7 +1139,7 @@ SepMandatoryIntegrityCheck(
         }
     }
 
-    TokenRid = SepGetTokenIntegrityRid(Token);
+    TokenRid = max(SepGetTokenIntegrityRid(Token), MinimumRid);
     if (TokenRid >= ObjectRid)
         return 0;
 
@@ -1149,6 +1151,16 @@ SepMandatoryIntegrityCheck(
         Denied |= GenericMapping->GenericExecute;
 
     return Denied & ~(READ_CONTROL | SYNCHRONIZE);
+}
+
+static
+ACCESS_MASK
+SepMandatoryIntegrityCheck(
+    _In_ PACCESS_TOKEN Token,
+    _In_ PSECURITY_DESCRIPTOR SecurityDescriptor,
+    _In_ PGENERIC_MAPPING GenericMapping)
+{
+    return SepMandatoryIntegrityCheckEx(Token, SecurityDescriptor, GenericMapping, SECURITY_MANDATORY_UNTRUSTED_RID);
 }
 
 static
@@ -1261,7 +1273,7 @@ SepAccessCheckWorker(
     BOOLEAN ResultListWritten = FALSE;
     PACCESS_TOKEN Token = NULL;
     ACCESS_CHECK_RIGHTS AccessCheckRights = {0};
-    ACCESS_MASK MandatoryDenied = 0;
+    ACCESS_MASK MandatoryDenied = 0, OwnLevelDenied;
     ULONG SidSet;
     BOOLEAN TokenIsOwner;
 
@@ -1325,22 +1337,21 @@ SepAccessCheckWorker(
     Token = ClientAccessToken ? ClientAccessToken : PrimaryAccessToken;
     TokenIsOwner = SepTokenIsOwner(Token, SecurityDescriptor, TRUE);
 
-    MandatoryDenied = SepMandatoryIntegrityCheck(
-        ClientAccessToken && (((PTOKEN)ClientAccessToken)->TokenFlags & TOKEN_LOWBOX) ?
-            PrimaryAccessToken : Token,
-        SecurityDescriptor,
-        GenericMapping);
-    if (MandatoryDenied)
+    /* What the DACL gives to its container, an AppContainer may use up to medium. Everything else goes by its own level */
+    OwnLevelDenied = MandatoryDenied = SepMandatoryIntegrityCheck(Token, SecurityDescriptor, GenericMapping);
+    if ((((PTOKEN)Token)->TokenFlags & TOKEN_LOWBOX) && SepGetDaclFromDescriptor(SecurityDescriptor))
+        MandatoryDenied = SepMandatoryIntegrityCheckEx(Token, SecurityDescriptor, GenericMapping, SECURITY_MANDATORY_MEDIUM_RID);
+    if (OwnLevelDenied)
     {
         if (((DesiredAccess & ~MAXIMUM_ALLOWED) & MandatoryDenied) ||
-            (!(DesiredAccess & MAXIMUM_ALLOWED) && (PreviouslyGrantedAccess & MandatoryDenied)))
+            (!(DesiredAccess & MAXIMUM_ALLOWED) && (PreviouslyGrantedAccess & OwnLevelDenied)))
         {
             DPRINT("Mandatory integrity check denied 0x%08lx (desired 0x%08lx)\n", MandatoryDenied, DesiredAccess);
             PreviouslyGrantedAccess = 0;
             Status = STATUS_ACCESS_DENIED;
             goto ReturnCommonStatus;
         }
-        PreviouslyGrantedAccess &= ~MandatoryDenied;
+        PreviouslyGrantedAccess &= ~OwnLevelDenied;
     }
     /*
      * We should at least expect a primary token
@@ -1364,6 +1375,10 @@ SepAccessCheckWorker(
     {
         goto ReturnCommonStatus;
     }
+
+    /* A right from a privilege that the own level refuses has to come from the DACL */
+    RemainingAccess |= PreviouslyGrantedAccess & OwnLevelDenied & DesiredAccess;
+    PreviouslyGrantedAccess &= ~OwnLevelDenied;
 
     /* Succeed if there are no more rights to grant */
     if (RemainingAccess == 0)

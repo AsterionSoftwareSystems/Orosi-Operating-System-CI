@@ -17,8 +17,13 @@
 #include <setupapi.h>
 #include <stdlib.h>
 #include <strsafe.h>
+#include <commctrl.h>
 
 #include "resource.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
 
 #define CONST_STR_LEN(str) (_countof(str) - 1)
 
@@ -95,9 +100,20 @@ AudioDlgProc(HWND hwndDlg,
              WPARAM wParam,
              LPARAM lParam);
 
+/* sounddevices.cpp */
+INT_PTR CALLBACK PlaybackDlgProc(HWND, UINT, WPARAM, LPARAM);
+INT_PTR CALLBACK RecordingDlgProc(HWND, UINT, WPARAM, LPARAM);
+
+/* communications.c */
+INT_PTR CALLBACK CommunicationsDlgProc(HWND, UINT, WPARAM, LPARAM);
+
 /* speakervolume.c */
 
 INT_PTR
 SpeakerVolume(HWND hwndDlg);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif /* _MMSYS_H */

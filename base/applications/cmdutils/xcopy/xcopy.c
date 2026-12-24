@@ -575,18 +575,19 @@ static int XCOPY_DoCopy(WCHAR *srcstem, WCHAR *srcspec,
                 if (flags & OPT_SIMULATE || flags & OPT_NOCOPY) {
                     /* Skip copy */
                 } else if (CopyFileW(copyFrom, copyTo, FALSE) == 0) {
+                    DWORD error = GetLastError();
                     skipFile = TRUE;
                     if (XCOPY_IsSameFile(copyFrom, copyTo)) {
                         XCOPY_wprintf(XCOPY_LoadMessage(STRING_NOCOPYTOSELF));
                         ret = RC_INITERROR;
                     } else {
-                        DWORD error = GetLastError();
                         XCOPY_wprintf(XCOPY_LoadMessage(STRING_COPYFAIL),
                                copyFrom, copyTo, error);
                         XCOPY_FailMessage(error);
 
-                        if (!(flags & OPT_IGNOREERRORS)) {
-                            ret = RC_WRITEERROR;
+                        /* A full disk ends the copy, with /C too */
+                        if (!(flags & OPT_IGNOREERRORS) || error == ERROR_DISK_FULL) {
+                            ret = RC_INITERROR;
                         }
                     }
                 } else {
@@ -633,7 +634,7 @@ static int XCOPY_DoCopy(WCHAR *srcstem, WCHAR *srcspec,
         WINE_TRACE("Processing subdirs with spec: %s\n", wine_dbgstr_w(inputpath));
 
         h = FindFirstFileW(inputpath, finddata);
-        while (h != INVALID_HANDLE_VALUE && findres) {
+        while (h != INVALID_HANDLE_VALUE && !ret && findres) {
 
             /* Only looking for dirs */
             if ((finddata->dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) &&
@@ -653,11 +654,13 @@ static int XCOPY_DoCopy(WCHAR *srcstem, WCHAR *srcspec,
                     lstrcatW(outputpath, L"\\");
                 }
 
-                XCOPY_DoCopy(inputpath, srcspec, outputpath, destspec, flags);
+                ret = XCOPY_DoCopy(inputpath, srcspec, outputpath, destspec, flags);
             }
 
             /* Find next one */
-            findres = FindNextFileW(h, finddata);
+            if (!ret) {
+                findres = FindNextFileW(h, finddata);
+            }
         }
         FindClose(h);
     }

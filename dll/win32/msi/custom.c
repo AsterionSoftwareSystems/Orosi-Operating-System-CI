@@ -1809,6 +1809,12 @@ UINT ACTION_CustomAction(MSIPACKAGE *package, const WCHAR *action)
     TRACE("Handling custom action %s (%x %s %s)\n",debugstr_w(action),type,
           debugstr_w(source), debugstr_w(target));
 
+#ifdef __REACTOS__
+    /* As on Windows, a product that comes back does not run its actions again. */
+    if (package->restoring && ((type & 0x3f) != (msidbCustomActionTypeTextData | msidbCustomActionTypeProperty) ||
+                               msi_get_loaded_folder( package, source ))) goto end;
+#endif
+
     /* handle some of the deferred actions */
     if (type & msidbCustomActionTypeTSAware)
         FIXME("msidbCustomActionTypeTSAware not handled\n");

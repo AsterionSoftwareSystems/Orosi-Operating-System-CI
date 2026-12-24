@@ -517,6 +517,9 @@ static int handle_dot(DOS_FS * fs, DOS_FILE * file, int dots)
 		MSDOS_NAME) ? ".." : ".";
     if (!(file->dir_ent.attr & ATTR_DIR)) {
 	printf("%s\n  Is a non-directory.\n", path_name(file));
+#ifdef __REACTOS__
+	fs_problem_found();
+#endif
 	if (interactive)
 	    printf("1) Drop it\n2) Auto-rename\n3) Rename\n"
 		   "4) Convert to directory\n");
@@ -565,6 +568,9 @@ static int check_file(DOS_FS * fs, DOS_FILE * file)
 
     if (file->dir_ent.attr & ATTR_DIR) {
 	if (le32toh(file->dir_ent.size)) {
+#ifdef __REACTOS__
+	    fs_problem_found();
+#endif
 #ifndef __REACTOS__
 	    printf("%s\n  Directory has non-zero size. Fixing it.\n",
 		   path_name(file));
@@ -583,6 +589,9 @@ static int check_file(DOS_FS * fs, DOS_FILE * file)
 		printf("%s\n  Start (%lu) does not point to parent (%lu)\n",
 		       path_name(file), (unsigned long)FSTART(file, fs), (long)expect);
 #ifdef __REACTOS__
+		fs_problem_found();
+#endif
+#ifdef __REACTOS__
 		if (rw)
 #endif
 		MODIFY_START(file, expect, fs);
@@ -600,6 +609,9 @@ static int check_file(DOS_FS * fs, DOS_FILE * file)
 		printf("%s\n  Start (%lu) does not point to .. (%lu)\n",
 		       path_name(file), (unsigned long)FSTART(file, fs), (unsigned long)expect);
 #ifdef __REACTOS__
+		fs_problem_found();
+#endif
+#ifdef __REACTOS__
 		if (rw)
 #endif
 		MODIFY_START(file, expect, fs);
@@ -607,6 +619,9 @@ static int check_file(DOS_FS * fs, DOS_FILE * file)
 	    return 0;
 	}
 	if (FSTART(file, fs) == 0) {
+#ifdef __REACTOS__
+	    fs_problem_found();
+#endif
 #ifndef __REACTOS__
 	    printf("%s\n Start does point to root directory. Deleting dir. \n",
 		   path_name(file));
@@ -620,6 +635,9 @@ static int check_file(DOS_FS * fs, DOS_FILE * file)
 	}
     }
     if (FSTART(file, fs) == 1) {
+#ifdef __REACTOS__
+	fs_problem_found();
+#endif
 	printf("%s\n  Bad start cluster 1. Truncating file.\n",
 	       path_name(file));
 	if (!file->offset)
@@ -630,6 +648,9 @@ static int check_file(DOS_FS * fs, DOS_FILE * file)
 	MODIFY_START(file, 0, fs);
     }
     if (FSTART(file, fs) >= fs->data_clusters + 2) {
+#ifdef __REACTOS__
+	fs_problem_found();
+#endif
 	printf
 #ifndef __REACTOS__
 	    ("%s\n  Start cluster beyond limit (%lu > %lu). Truncating file.\n",
@@ -657,6 +678,9 @@ static int check_file(DOS_FS * fs, DOS_FILE * file)
 	get_fat(&curEntry, fs->fat, curr, fs);
 
 	if (!curEntry.value || bad_cluster(fs, curr)) {
+#ifdef __REACTOS__
+	    fs_problem_found();
+#endif
 #ifndef __REACTOS__
 	    printf("%s\n  Contains a %s cluster (%lu). Assuming EOF.\n",
 		   path_name(file), curEntry.value ? "bad" : "free", (unsigned long)curr);
@@ -697,6 +721,7 @@ static int check_file(DOS_FS * fs, DOS_FILE * file)
 	    truncate_file(fs, file, clusters);
 #ifdef __REACTOS__
 	    } else {
+	    fs_problem_found();
 	    printf
 		("%s\n  File size is %u bytes, cluster chain length is > %llu "
 		 "bytes.\n", path_name(file),
@@ -810,6 +835,15 @@ static int check_file(DOS_FS * fs, DOS_FILE * file)
 	MODIFY(file, size,
 	       htole32((uint64_t)clusters * fs->cluster_size));
     }
+#ifdef __REACTOS__
+    else if (!(file->dir_ent.attr & ATTR_DIR) &&
+	     le32toh(file->dir_ent.size) > (uint64_t)clusters * fs->cluster_size) {
+	fs_problem_found();
+	printf("%s\n  File size is %u bytes, cluster chain length is %llu bytes.\n",
+	       path_name(file), le32toh(file->dir_ent.size),
+	       (unsigned long long)clusters * fs->cluster_size);
+    }
+#endif
     return 0;
 }
 
@@ -874,6 +908,9 @@ static int check_dir(DOS_FS * fs, DOS_FILE ** root, int dots)
 		dotdot++;
 	}
 	if (!((*walk)->dir_ent.attr & ATTR_VOLUME) && bad_name(*walk)) {
+#ifdef __REACTOS__
+	    fs_problem_found();
+#endif
 #ifndef __REACTOS__
 	    puts(path_name(*walk));
 	    printf("  Bad short file name (%s).\n",
@@ -921,6 +958,9 @@ static int check_dir(DOS_FS * fs, DOS_FILE ** root, int dots)
 		if (!((*scan)->dir_ent.attr & ATTR_VOLUME) &&
 		    !memcmp((*walk)->dir_ent.name, (*scan)->dir_ent.name,
 			    MSDOS_NAME)) {
+#ifdef __REACTOS__
+		    fs_problem_found();
+#endif
 		    printf("%s\n  Duplicate directory entry.\n  First  %s\n",
 			   path_name(*walk), file_stat(*walk));
 		    printf("  Second %s\n", file_stat(*scan));

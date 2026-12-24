@@ -503,6 +503,11 @@ void fs_write_summary(off_t pos, int size, void *data)
     repairs = old;
 }
 
+void fs_problem_found(void)
+{
+    repairs = 1;
+}
+
 int fs_repaired(void)
 {
     return repairs;

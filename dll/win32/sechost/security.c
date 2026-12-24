@@ -1264,8 +1264,9 @@ static DWORD parse_ace_rights( const WCHAR **string_ptr )
 
     while (*string != ';')
     {
+        BOOL number = iswdigit( string[0] );
         DWORD right = parse_ace_right( &string );
-        if (!right) return 0;
+        if (!right && !number) return 0;
         rights |= right;
     }
 

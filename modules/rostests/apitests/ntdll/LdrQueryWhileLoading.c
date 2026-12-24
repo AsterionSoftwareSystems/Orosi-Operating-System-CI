@@ -7,12 +7,14 @@
 
 #include "precomp.h"
 
+#include <pseh/pseh2.h>
+
 #define WAIT_TIME   5000
 #define RUN_TIME    3000
 
 static HMODULE s_hKernel32, s_hNtdll;
 static HANDLE s_hMutex, s_hInside, s_hDone;
-static volatile LONG s_Stop, s_Errors, s_Loads;
+static volatile LONG s_Stop, s_Errors, s_Loads, s_Found;
 
 static int QueryProcAddress(void)
 {
@@ -161,6 +163,28 @@ static DWORD WINAPI QueryThread(PVOID Parameter)
     return 0;
 }
 
+/* Asks for a module that comes and goes; "not there" is a good answer at any step */
+static DWORD WINAPI MovingThread(PVOID Parameter)
+{
+    WCHAR Path[MAX_PATH];
+    HMODULE Module;
+    DWORD Length;
+
+    while (!s_Stop)
+    {
+        Module = GetModuleHandleW(Parameter);
+        if (!Module)
+            continue;
+        GetProcAddress(Module, "GetFileVersionInfoW");
+        GetProcAddress(Module, "NoSuchFunction");
+        Length = GetModuleFileNameW(Module, Path, ARRAYSIZE(Path));
+        if (Length && Length != wcslen(Path))
+            InterlockedIncrement(&s_Errors);
+        InterlockedIncrement(&s_Found);
+    }
+    return 0;
+}
+
 static DWORD WINAPI LoadThread(PVOID Parameter)
 {
     HMODULE Module;
@@ -177,20 +201,185 @@ static DWORD WINAPI LoadThread(PVOID Parameter)
 
 static void Test_Concurrency(void)
 {
-    HANDLE Threads[5];
+    HANDLE Threads[7];
     ULONG i;
 
     Threads[0] = CreateThread(NULL, 0, LoadThread, L"version.dll", 0, NULL);
     Threads[1] = CreateThread(NULL, 0, LoadThread, L"winmm.dll", 0, NULL);
-    for (i = 2; i < ARRAYSIZE(Threads); i++)
+    Threads[2] = CreateThread(NULL, 0, MovingThread, L"version.dll", 0, NULL);
+    Threads[3] = CreateThread(NULL, 0, MovingThread, L"version.dll", 0, NULL);
+    for (i = 4; i < ARRAYSIZE(Threads); i++)
         Threads[i] = CreateThread(NULL, 0, QueryThread, NULL, 0, NULL);
     Sleep(RUN_TIME);
     s_Stop = TRUE;
     ok(WaitForMultipleObjects(ARRAYSIZE(Threads), Threads, TRUE, 30000) == WAIT_OBJECT_0, "the threads hang\n");
     ok(s_Errors == 0, "%ld wrong answers\n", s_Errors);
     ok(s_Loads > 10, "only %ld loads\n", s_Loads);
+    ok(s_Found > 10, "version.dll was only found %ld times\n", s_Found);
     for (i = 0; i < ARRAYSIZE(Threads); i++)
         CloseHandle(Threads[i]);
+}
+
+static volatile LONG s_Armed;
+static DWORD s_HandlerWait;
+
+static DWORD WINAPI AskThread(PVOID Parameter)
+{
+    WaitForSingleObject((HANDLE)Parameter, INFINITE);
+    s_Result = QueryFileName() && QueryProcAddress() && QueryHeader();
+    SetEvent(s_hDone);
+    return 0;
+}
+
+static LONG WINAPI FaultHandler(PEXCEPTION_POINTERS Pointers)
+{
+    if (Pointers->ExceptionRecord->ExceptionCode == STATUS_ACCESS_VIOLATION && InterlockedExchange(&s_Armed, FALSE))
+    {
+        SetEvent(s_hInside);
+        s_HandlerWait = WaitForSingleObject(s_hDone, WAIT_TIME);
+    }
+    return EXCEPTION_CONTINUE_SEARCH;
+}
+
+/* An exception handler that runs because of a bad buffer does not run under a lock of the loader */
+static void Test_BadBuffer(void)
+{
+    HANDLE Thread;
+    PVOID Handler;
+
+    ResetEvent(s_hInside);
+    ResetEvent(s_hDone);
+    s_Result = -1;
+    s_HandlerWait = WAIT_FAILED;
+    Thread = CreateThread(NULL, 0, AskThread, s_hInside, 0, NULL);
+    Handler = AddVectoredExceptionHandler(TRUE, FaultHandler);
+    s_Armed = TRUE;
+    _SEH2_TRY
+    {
+        GetModuleFileNameW(s_hKernel32, (PWSTR)(ULONG_PTR)16, MAX_PATH);
+    }
+    _SEH2_EXCEPT(EXCEPTION_EXECUTE_HANDLER)
+    {
+    }
+    _SEH2_END;
+    RemoveVectoredExceptionHandler(Handler);
+
+    ok(!s_Armed, "the handler did not run\n");
+    ok(s_HandlerWait == WAIT_OBJECT_0, "queries wait while the handler runs: %lu\n", s_HandlerWait);
+    SetEvent(s_hInside);
+    WaitForSingleObject(Thread, INFINITE);
+    ok(s_Result == 1, "wrong result %ld\n", s_Result);
+    CloseHandle(Thread);
+}
+
+extern BOOL (WINAPI *g_DllMainHook)(HINSTANCE hDllHandle, DWORD dwReason, LPVOID lpvReserved);
+BOOL extract_resource(const WCHAR* Filename, LPCWSTR ResourceName);
+
+static WCHAR s_LoadingPath[MAX_PATH];
+static HMODULE s_hLoading;
+static ULONG s_Returned;
+
+static int LoadingHandle(void)
+{
+    return GetModuleHandleW(wcsrchr(s_LoadingPath, L'\\') + 1) == s_hLoading;
+}
+
+static int LoadingFileName(void)
+{
+    WCHAR Path[MAX_PATH];
+
+    return GetModuleFileNameW(s_hLoading, Path, ARRAYSIZE(Path)) != 0;
+}
+
+static int LoadingHeader(void)
+{
+    PVOID Base = NULL;
+
+    return RtlPcToFileHeader((PCHAR)s_hLoading + 0x1000, &Base) == s_hLoading && Base == s_hLoading;
+}
+
+static int LoadingProcAddress(void)
+{
+    return GetProcAddress(s_hLoading, "NoSuchFunction") == NULL;
+}
+
+/* GetProcAddress waits until DllMain is through, the others answer */
+static const struct
+{
+    PCSTR Name;
+    int (*Function)(void);
+    BOOL Waits;
+} s_LoadingQueries[] =
+{
+    { "GetModuleHandle", LoadingHandle, FALSE },
+    { "GetModuleFileName", LoadingFileName, FALSE },
+    { "RtlPcToFileHeader", LoadingHeader, FALSE },
+    { "GetProcAddress", LoadingProcAddress, TRUE },
+};
+static HANDLE s_LoadingThreads[ARRAYSIZE(s_LoadingQueries)];
+static volatile LONG s_LoadingResults[ARRAYSIZE(s_LoadingQueries)];
+
+static DWORD WINAPI LoadingThread(PVOID Parameter)
+{
+    WaitForSingleObject(s_hInside, INFINITE);
+    s_LoadingResults[(ULONG_PTR)Parameter] = s_LoadingQueries[(ULONG_PTR)Parameter].Function();
+    return 0;
+}
+
+static BOOL WINAPI LoadingDllMain(HINSTANCE hDllHandle, DWORD dwReason, LPVOID lpvReserved)
+{
+    ULONG i;
+
+    if (dwReason == DLL_PROCESS_ATTACH)
+    {
+        s_hLoading = hDllHandle;
+        SetEvent(s_hInside);
+        Sleep(1500);
+        for (i = 0; i < ARRAYSIZE(s_LoadingThreads); i++)
+        {
+            /* A thread cannot end while this one is in DllMain, but its result is there */
+            if (s_LoadingResults[i] != -1)
+                s_Returned |= 1 << i;
+        }
+    }
+    return TRUE;
+}
+
+static void Test_DllMain(void)
+{
+    WCHAR Directory[MAX_PATH];
+    HMODULE Module;
+    ULONG i;
+
+    GetTempPathW(ARRAYSIZE(Directory), Directory);
+    GetTempFileNameW(Directory, L"ldrq", 0, s_LoadingPath);
+    if (!extract_resource(s_LoadingPath, (LPCWSTR)101))
+        return;
+
+    ResetEvent(s_hInside);
+    for (i = 0; i < ARRAYSIZE(s_LoadingThreads); i++)
+    {
+        s_LoadingResults[i] = -1;
+        s_LoadingThreads[i] = CreateThread(NULL, 0, LoadingThread, (PVOID)(ULONG_PTR)i, 0, NULL);
+    }
+    g_DllMainHook = LoadingDllMain;
+    Module = LoadLibraryW(s_LoadingPath);
+    ok(Module != NULL && Module == s_hLoading, "LoadLibraryW returned %p, error %lu\n", Module, GetLastError());
+    SetEvent(s_hInside);
+
+    ok(WaitForMultipleObjects(ARRAYSIZE(s_LoadingThreads), s_LoadingThreads, TRUE, 30000) == WAIT_OBJECT_0,
+       "the threads hang\n");
+    for (i = 0; i < ARRAYSIZE(s_LoadingThreads); i++)
+    {
+        ok(!!(s_Returned & (1 << i)) != s_LoadingQueries[i].Waits, "%s %s for DllMain\n",
+           s_LoadingQueries[i].Name, s_LoadingQueries[i].Waits ? "does not wait" : "waits");
+        ok(s_LoadingResults[i] == 1, "%s: wrong result %ld\n", s_LoadingQueries[i].Name, s_LoadingResults[i]);
+        CloseHandle(s_LoadingThreads[i]);
+    }
+    if (Module)
+        FreeLibrary(Module);
+    g_DllMainHook = NULL;
+    DeleteFileW(s_LoadingPath);
 }
 
 /* What a load brought in goes away with it */
@@ -224,6 +413,8 @@ START_TEST(LdrQueryWhileLoading)
     Test_Unload();
     for (i = 0; i < ARRAYSIZE(s_Queries); i++)
         Test_LockOrder(i);
+    Test_BadBuffer();
+    Test_DllMain();
     Test_Concurrency();
     Test_Unload();
 

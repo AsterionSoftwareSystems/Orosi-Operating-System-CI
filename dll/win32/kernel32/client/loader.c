@@ -896,10 +896,14 @@ GetModuleFileNameW(HINSTANCE hModule,
     _SEH2_TRY
     {
         Status = LdrGetDllFullName(hModule, &FileName);
-        if (Status != STATUS_DLL_NOT_FOUND)
+        if (NT_SUCCESS(Status) || Status == STATUS_BUFFER_TOO_SMALL)
         {
             Length = FileName.Length;
             SetLastError(NT_SUCCESS(Status) ? ERROR_SUCCESS : ERROR_INSUFFICIENT_BUFFER);
+        }
+        else if (Status != STATUS_DLL_NOT_FOUND)
+        {
+            BaseSetLastNTError(Status);
         }
     }
     _SEH2_EXCEPT(EXCEPTION_EXECUTE_HANDLER)

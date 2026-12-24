@@ -300,6 +300,9 @@ extern "system" fn heard<H: Holder>(_: ffi::Raw, holder: *const core::ffi::c_voi
     const ARRIVAL: u32 = 0;
     const QUERY_REMOVE: u32 = 2;
     const QUERY_REMOVE_FAILED: u32 = 3;
+    // after a question that was agreed to
+    const REMOVE_PENDING: u32 = 4;
+    // without a question
     const REMOVE_COMPLETE: u32 = 5;
     // SAFETY: the holder of `watch`.
     let holder = unsafe { &*holder.cast::<H>() };
@@ -307,7 +310,7 @@ extern "system" fn heard<H: Holder>(_: ffi::Raw, holder: *const core::ffi::c_voi
         ARRIVAL => holder.arrives(),
         QUERY_REMOVE => holder.leaves(),
         QUERY_REMOVE_FAILED => holder.stays(),
-        REMOVE_COMPLETE => holder.gone(),
+        REMOVE_PENDING | REMOVE_COMPLETE => holder.gone(),
         _ => {}
     }
     0

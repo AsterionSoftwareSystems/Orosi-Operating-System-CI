@@ -46,7 +46,6 @@ pub const TOKEN_IS_APP_CONTAINER: u32 = 29;
 pub const PROCESS_DUP_HANDLE: u32 = 0x40;
 pub const PROCESS_QUERY_INFORMATION: u32 = 0x400;
 pub const SYNCHRONIZE: u32 = 0x10_0000;
-pub const DUPLICATE_CLOSE_SOURCE: u32 = 1;
 pub const DUPLICATE_SAME_ACCESS: u32 = 2;
 pub const PAGE_READWRITE: u32 = 4;
 

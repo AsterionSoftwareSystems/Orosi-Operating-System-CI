@@ -9,7 +9,7 @@
 
 use crate::engine::{Engine, Fault};
 use crate::hub::{Device, Error, Host, Hub, Order};
-use crate::limits::Who;
+use crate::limits::{Limits, Use, Who, REQUESTS, REQUEST_SHARES};
 use crate::programs::{Program, Programs};
 use crate::queue::Queue;
 use crate::times::SLICE;
@@ -18,11 +18,11 @@ use core::num::{NonZeroU32, NonZeroU64};
 use orosi_audio_proto::format::{Format, MAX_BYTES};
 use orosi_audio_proto::layout::{EnginePage, FAULTED, INVALIDATED, PAGE};
 use orosi_audio_proto::message::{Answer, Command, EndpointId, HandleNumber};
-use orosi_audio_win::caller::{give, take_back, take_event, Binding, Caller, User, View};
+use orosi_audio_win::caller::{give, take_event, Binding, Caller, User, View};
 use orosi_audio_win::child::Rights;
 use orosi_audio_win::handle::{Event, Handle};
 use orosi_audio_win::lock::{Lock, Once};
-use orosi_audio_win::rpc::{allocate, end, free, serve, Connections, Interface};
+use orosi_audio_win::rpc::{allocate, end, free, serve, stop_listening, Connections, Interface};
 use orosi_audio_win::shared::{section, Access, Shared};
 use orosi_audio_win::thread::Thread;
 use orosi_audio_win::wait::{milliseconds, wait};
@@ -32,6 +32,8 @@ const DEVICE: [u8; 16] = [3, 0, 2, 0, 0x80, 0xBB, 0, 0, 0, 0xDC, 5, 0, 8, 0, 32,
 const PERIOD: u32 = 480;
 /// Each ended process is noticed within this many slices, if its connection does not say so first.
 const PARTS: usize = 10;
+/// Ended programs that are cleaned up in one go, so that programs that come and go do not keep the hub busy.
+const GONE: usize = 32;
 
 const ENDPOINT: &str = "OrosiAudio";
 /// Every program may play: also restricted ones, those in an AppContainer, and those with the lowest integrity. What it may
@@ -121,7 +123,7 @@ impl Program for Connected {
 enum Request {
     Open { format: Format, capacity: NonZeroU32 },
     Order { stream: NonZeroU64, order: Order },
-    Event { stream: NonZeroU64, handle: u32 },
+    Event { stream: NonZeroU64, event: Event },
     Close { stream: NonZeroU64 },
 }
 
@@ -133,12 +135,19 @@ struct Opened {
     client_section: u32,
 }
 
+/// Events that are being copied from programs. A program can make its call take as long as it likes, so there is a limit.
+struct Copies {
+    limits: Limits<REQUESTS>,
+    last: u64,
+}
+
 struct Service {
     queue: Lock<Queue<(u64, Request), Result<Opened, Error>>>,
     programs: Lock<Programs<Connected>>,
+    copies: Lock<Copies>,
     work: Event,
     /// one for each place in the queue
-    answered: [Option<Event>; crate::limits::REQUESTS],
+    answered: [Option<Event>; REQUESTS],
     stopping: Lock<bool>,
     thread: Lock<Option<Thread>>,
 }
@@ -160,7 +169,22 @@ impl Service {
         }
     }
 
-    /// The thread of the hub.
+    /// Copies an event of the program. Runs on the thread of the call: if the program makes it wait, only that call waits.
+    fn copy_event(&self, program: u64, handle: u32) -> Result<Event, Error> {
+        let begin = |c: &Connected, who: Who| {
+            let mut copies = self.copies.lock();
+            copies.last = copies.last.wrapping_add(1);
+            let id = copies.last;
+            copies.limits.take(id, who, Use::default()).map_err(|_| Error::Memory)?;
+            Ok((id, c.process.duplicate()))
+        };
+        let (id, process) = self.programs.lock().with(program, begin).ok_or(Error::Unknown)??;
+        let event = process.map_err(|_| Error::Memory).and_then(|p| take_event(&p, handle).map_err(|_| Error::BadRequest));
+        self.copies.lock().limits.give_back(id);
+        event
+    }
+
+    /// The thread of the hub. It never closes a handle that a program has chosen, because that can wait without a limit.
     fn run(&self) {
         let Ok(format) = Format::parse(&DEVICE) else { return };
         let mut hub = Hub::new(System, Device { id: EndpointId::MIN, format, period: PERIOD });
@@ -192,7 +216,7 @@ impl Service {
 
     /// A slice, if it is time for one. After a pause of the whole computer there is one, not many.
     fn tick(&self, hub: &mut Hub<System>, next: &mut u64, part: &mut usize) {
-        loop {
+        for _ in 0..GONE {
             let gone = self.programs.lock().next_gone();
             let Some(number) = gone else { break };
             hub.gone(number, milliseconds());
@@ -220,19 +244,18 @@ impl Service {
                 let (stream, objects) = hub.open(Who { process: program, user: user.sid(), weak }, format, capacity, now)?;
                 let engine_section = give(&process, &objects.engine_section, View::Read);
                 let client_section = give(&process, &objects.client_section, View::ReadWrite);
-                match (engine_section, client_section) {
-                    (Ok(e), Ok(c)) => return Ok(Opened { stream: stream.get(), engine_section: e.get(), client_section: c.get() }),
-                    (Ok(n), _) | (_, Ok(n)) => take_back(&process, n),
-                    _ => {}
+                if let (Ok(e), Ok(c)) = (engine_section, client_section) {
+                    return Ok(Opened { stream: stream.get(), engine_section: e.get(), client_section: c.get() });
                 }
+                // If there is one handle, the program keeps it. Its number may stand for something else by now.
                 let _ = hub.close(program, stream, now);
                 Err(Error::Memory)
             }
             Request::Order { stream, order } => hub.order(program, stream, order, now).map(|()| Opened::default()),
-            Request::Event { stream, handle } => {
+            Request::Event { stream, event } => {
                 let objects = hub.stream_mut(program, stream)?;
                 // the old event is still in the engine until the new one has arrived there, which holds its own handle
-                objects.event = Some(take_event(&process, handle).map_err(|_| Error::BadRequest)?);
+                objects.event = Some(event);
                 hub.order(program, stream, Order::Event, now).map(|()| Opened::default())
             }
             Request::Close { stream } => hub.close(program, stream, now).map(|()| Opened::default()),
@@ -287,6 +310,7 @@ fn start() -> Result<(), u32> {
     let service = Service {
         queue: Lock::new(Queue::new()),
         programs: Lock::new(Programs::new()),
+        copies: Lock::new(Copies { limits: Limits::new(&REQUEST_SHARES), last: 0 }),
         work,
         answered,
         stopping: Lock::new(false),
@@ -335,7 +359,7 @@ mod exports {
         unsafe { free(p) }
     }
 
-    /// Ends the engine. Waiting requests get an error.
+    /// Ends the engine. Waiting requests get an error. A call that a program holds up does not hold up the service.
     #[no_mangle]
     pub extern "C" fn OrosiAudioStop() {
         let Some(s) = SERVICE.get() else { return };
@@ -346,7 +370,10 @@ mod exports {
         if let Some(t) = thread {
             t.wait(3000);
         }
-        end(interface());
+        stop_listening();
+        if let Ok(t) = Thread::start(|| end(interface())) {
+            t.wait(1000);
+        }
     }
 
     /// # Safety
@@ -401,7 +428,10 @@ mod exports {
             2 => Request::Order { stream, order: Order::Stop },
             3 => Request::Order { stream, order: Order::Reset },
             4 => Request::Order { stream, order: Order::Gain(f32::from_bits(value)) },
-            5 => Request::Event { stream, handle: value },
+            5 => match s.copy_event(program as usize as u64, value) {
+                Ok(event) => Request::Event { stream, event },
+                Err(e) => return code(e),
+            },
             _ => return code(Error::BadRequest),
         };
         result(s.ask(program as usize as u64, request))

@@ -168,19 +168,10 @@ pub fn give(process: &Handle, h: &Handle, view: View) -> Result<NonZeroU32, Syst
     NonZeroU32::new(there as usize as u32).ok_or(INVALID_HANDLE)
 }
 
-/// Closes a handle that `give` has made, because the program will not hear of it.
-pub fn take_back(process: &Handle, n: NonZeroU32) {
-    let mut h = null_mut();
-    // SAFETY: open handle. If the program has closed or replaced its handle meanwhile, that is its own loss.
-    unsafe {
-        if ffi::DuplicateHandle(process.raw(), number_to_handle(n), ffi::GetCurrentProcess(), &mut h, 0, 0, ffi::DUPLICATE_CLOSE_SOURCE | ffi::DUPLICATE_SAME_ACCESS) != 0 {
-            ffi::CloseHandle(h);
-        }
-    }
-}
-
 /// Copies an event of the program. The program must be allowed to set it: the copy is made with the program's own rights,
 /// and only a handle that had `EVENT_MODIFY_STATE` before is accepted.
+///
+/// Not for a thread that others depend on: a program can make this take as long as it likes.
 pub fn take_event(process: &Handle, n: u32) -> Result<Event, SystemError> {
     // 0, the pseudo handles, and numbers that are no handles
     let n = NonZeroU32::new(n).filter(|n| n.get() & 3 == 0 && n.get() <= i32::MAX as u32).ok_or(INVALID_HANDLE)?;

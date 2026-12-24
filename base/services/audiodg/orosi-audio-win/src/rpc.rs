@@ -47,13 +47,16 @@ pub fn serve(interface: Interface, endpoint: &str, access: &str, most: &Connecti
     }
 }
 
-/// Accepts no more calls and waits for those that run.
+/// Accepts no more connections and calls. Does not wait for those that run.
+pub fn stop_listening() {
+    // SAFETY: no arguments. Fails and does nothing if `serve` has not succeeded.
+    unsafe { ffi::RpcMgmtStopServerListening(null_mut()) };
+}
+
+/// Waits for the calls that still run, without a limit.
 pub fn end(interface: Interface) {
     // SAFETY: the interface was registered by `serve`; otherwise the call fails and does nothing.
-    unsafe {
-        ffi::RpcMgmtStopServerListening(null_mut());
-        ffi::RpcServerUnregisterIf(interface.0, null(), 1);
-    }
+    unsafe { ffi::RpcServerUnregisterIf(interface.0, null(), 1) };
 }
 
 fn check(status: i32) -> Result<(), SystemError> {

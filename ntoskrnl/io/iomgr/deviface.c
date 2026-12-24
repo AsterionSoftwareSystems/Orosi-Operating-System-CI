@@ -2411,6 +2411,9 @@ IopDisableDeviceInterfaces(
                 Link.Length = Link.MaximumLength = (USHORT)(LinkInfo->DataLength & ~(sizeof(WCHAR) - 1));
                 while (Link.Length && Link.Buffer[Link.Length / sizeof(WCHAR) - 1] == UNICODE_NULL)
                     Link.Length -= sizeof(WCHAR);
+                /* The registry has the user mode form \\?\; listeners know the interface by \??\ from its arrival */
+                if (Link.Length > sizeof(WCHAR))
+                    Link.Buffer[1] = L'?';
                 Status = IoSetDeviceInterfaceState(&Link, FALSE);
                 if (!NT_SUCCESS(Status) && Status != STATUS_OBJECT_NAME_NOT_FOUND)
                     DPRINT1("Failed to disable %wZ, Status 0x%08lx\n", &Link, Status);

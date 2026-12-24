@@ -1205,7 +1205,7 @@ public:
 
         static const PCWSTR Arguments[SMPLACE_COUNT] =
         {
-            NULL, L"", L"shell:Personal", L"shell:Downloads", L"shell:My Music", L"shell:My Pictures",
+            NULL, L"shell:MyComputerFolder", L"shell:Personal", L"shell:Downloads", L"shell:My Music", L"shell:My Pictures",
             L"shell:My Video", L"shell:NetworkPlacesFolder", L"shell:Profile"
         };
         ShellExecuteW(NULL, NULL, L"explorer.exe", Arguments[Place], NULL, SW_SHOWNORMAL);

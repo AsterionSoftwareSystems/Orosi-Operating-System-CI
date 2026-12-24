@@ -21,7 +21,7 @@ _CRTALLOC(".tls") ULONG _tls_start = 0;
 _CRTALLOC(".tls$M") ULONG TlsValue = 0x1234;
 _CRTALLOC(".tls$ZZZ") ULONG _tls_end = 0;
 
-ULONG _tls_index = 0;
+ULONG _tls_index = 0xffffffff;
 
 _CRTALLOC(".rdata$T") const IMAGE_TLS_DIRECTORY _tls_used = {
   (ULONG_PTR) &_tls_start, (ULONG_PTR) &_tls_end,
@@ -29,9 +29,19 @@ _CRTALLOC(".rdata$T") const IMAGE_TLS_DIRECTORY _tls_used = {
   (ULONG) 0, (ULONG) 0
 };
 
+DWORD LoadTime;
+
+/* Windows gives a DLL without an import directory no thread data, so this one calls kernel32. */
 BOOL WINAPI DllMain(HINSTANCE hinstDLL, DWORD fdwReason, LPVOID lpvReserved)
 {
+    if (fdwReason == DLL_PROCESS_ATTACH)
+        LoadTime = GetTickCount();
     return TRUE;
+}
+
+ULONG WINAPI GetTlsIndex(VOID)
+{
+    return _tls_index;
 }
 
 ULONG WINAPI ExchangeTlsValue(PVOID *TlsVector, ULONG Value)

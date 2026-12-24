@@ -11,10 +11,12 @@
 #define ROUNDS 100
 
 typedef ULONG (WINAPI *PFN_EXCHANGE)(PVOID *, ULONG);
+typedef ULONG (WINAPI *PFN_INDEX)(VOID);
 
 static HANDLE s_hGo, s_hDone;
 static PFN_EXCHANGE volatile s_pfnExchange;
 static ULONG s_Seen;
+static PVOID s_ProgramBlock;
 
 static DWORD WINAPI Worker(PVOID Parameter)
 {
@@ -59,27 +61,40 @@ static BOOL ExtractDll(PCWSTR Path)
     return Ret;
 }
 
-static void Round(PCWSTR Path)
+static BOOL Round(PCWSTR Path)
 {
     HMODULE hModule = LoadLibraryW(Path);
     PFN_EXCHANGE pfnExchange;
+    PFN_INDEX pfnIndex;
+    PVOID *TlsVector;
+    ULONG Index;
 
     ok(hModule != NULL, "LoadLibraryW failed with %lu\n", GetLastError());
     if (!hModule)
-        return;
+        return FALSE;
 
     pfnExchange = (PFN_EXCHANGE)GetProcAddress(hModule, "ExchangeTlsValue");
-    ok(pfnExchange != NULL, "ExchangeTlsValue is missing\n");
-    if (pfnExchange)
+    pfnIndex = (PFN_INDEX)GetProcAddress(hModule, "GetTlsIndex");
+    ok(pfnExchange && pfnIndex, "A function is missing\n");
+    if (!pfnExchange || !pfnIndex)
+        return FALSE;
+
+    Index = pfnIndex();
+    TlsVector = NtCurrentTeb()->ThreadLocalStoragePointer;
+    if (Index == MAXULONG || !TlsVector || !TlsVector[Index] || TlsVector[Index] == s_ProgramBlock)
     {
-        ok_hex(pfnExchange(NtCurrentTeb()->ThreadLocalStoragePointer, 0x9abc), 0x1234);
-        s_pfnExchange = pfnExchange;
-        SetEvent(s_hGo);
-        ok(WaitForSingleObject(s_hDone, 10000) == WAIT_OBJECT_0, "The other thread did not answer\n");
-        ok_hex(s_Seen, 0x1234);
-        ok_hex(pfnExchange(NtCurrentTeb()->ThreadLocalStoragePointer, 0), 0x9abc);
+        ok(FALSE, "The DLL has no thread data of its own, index %lx\n", Index);
+        return FALSE;
     }
+
+    ok_hex(pfnExchange(TlsVector, 0x9abc), 0x1234);
+    s_pfnExchange = pfnExchange;
+    SetEvent(s_hGo);
+    ok(WaitForSingleObject(s_hDone, 10000) == WAIT_OBJECT_0, "The other thread did not answer\n");
+    ok_hex(s_Seen, 0x1234);
+    ok_hex(pfnExchange(TlsVector, 0), 0x9abc);
     ok(FreeLibrary(hModule), "FreeLibrary failed with %lu\n", GetLastError());
+    return TRUE;
 }
 
 START_TEST(LdrUnloadMemory)
@@ -100,13 +115,17 @@ START_TEST(LdrUnloadMemory)
     hThread = CreateThread(NULL, 0, Worker, NULL, 0, NULL);
     ok(hThread != NULL, "CreateThread failed with %lu\n", GetLastError());
 
-    for (i = 0; i < 10; i++)
-        Round(Path);
-    Before = CountBlocks();
-    for (i = 0; i < ROUNDS; i++)
-        Round(Path);
-    After = CountBlocks();
-    ok(After < Before + ROUNDS / 2, "The heap went from %lu to %lu blocks\n", Before, After);
+    if (NtCurrentTeb()->ThreadLocalStoragePointer)
+        s_ProgramBlock = *(PVOID *)NtCurrentTeb()->ThreadLocalStoragePointer;
+
+    for (i = 0; i < 10 && Round(Path); i++);
+    if (i == 10)
+    {
+        Before = CountBlocks();
+        for (i = 0; i < ROUNDS && Round(Path); i++);
+        After = CountBlocks();
+        ok(After < Before + ROUNDS / 2, "The heap went from %lu to %lu blocks\n", Before, After);
+    }
 
     s_pfnExchange = NULL;
     SetEvent(s_hGo);

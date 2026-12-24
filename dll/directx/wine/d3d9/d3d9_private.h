@@ -198,6 +198,7 @@ struct d3d9_device *d3d9_surface_get_device(const struct d3d9_surface *surface);
 #ifdef __REACTOS__
 HRESULT d3d9_surface_get_dxva_binding(struct d3d9_surface *surface,
         IReactOSDxvaSurfaceFence **binding);
+BOOL d3d9_surface_is_video_blt_target(struct d3d9_surface *surface);
 HRESULT d3d9_surface_prepare_dxva_composition(struct d3d9_surface *surface,
         DWORD flags);
 HRESULT d3d9_surface_prepare_dxva_fallback(struct d3d9_surface *surface,

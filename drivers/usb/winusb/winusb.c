@@ -187,9 +187,13 @@ WinUsbGetPipePolicy(
         return STATUS_SUCCESS;
     }
 
+    KeAcquireSpinLock(&Device->Lock, &OldIrql);
     Pipe = WinUsbFindPipe(Device, Request->InterfaceIndex, Request->PipeId);
     if (!Pipe)
+    {
+        KeReleaseSpinLock(&Device->Lock, OldIrql);
         return STATUS_INVALID_PARAMETER;
+    }
 
     switch (Request->PolicyType)
     {
@@ -213,9 +217,11 @@ WinUsbGetPipePolicy(
             break;
     }
     if (!Valid)
+    {
+        KeReleaseSpinLock(&Device->Lock, OldIrql);
         return STATUS_INVALID_PARAMETER;
+    }
 
-    KeAcquireSpinLock(&Device->Lock, &OldIrql);
     switch (Request->PolicyType)
     {
         case SHORT_PACKET_TERMINATE: Request->Value = Pipe->ShortPacketTerminate; break;
@@ -266,11 +272,14 @@ WinUsbSetPipePolicy(
         return STATUS_SUCCESS;
     }
 
+    KeAcquireSpinLock(&Device->Lock, &OldIrql);
     Pipe = WinUsbFindPipe(Device, Request->InterfaceIndex, Request->PipeId);
     if (!Pipe)
+    {
+        KeReleaseSpinLock(&Device->Lock, OldIrql);
         return STATUS_INVALID_PARAMETER;
+    }
 
-    KeAcquireSpinLock(&Device->Lock, &OldIrql);
     switch (Request->PolicyType)
     {
         case SHORT_PACKET_TERMINATE: Pipe->ShortPacketTerminate = Flag; break;
@@ -323,17 +332,55 @@ WinUsbPowerPolicy(
 }
 
 static
-PWINUSB_PIPE
-WinUsbPipeFromRequest(
+NTSTATUS
+WinUsbPipeOperation(
     _In_ PWINUSB_DEVICE Device,
     _In_ PIO_STACK_LOCATION IoStack,
     _In_ PVOID Buffer)
 {
     PLNT_WINUSB_PIPE_REQUEST Request = Buffer;
+    PWINUSB_INTERFACE Interface;
+    PWINUSB_PIPE Pipe;
+    NTSTATUS Status;
+    KIRQL OldIrql;
 
-    if (IoStack->Parameters.DeviceIoControl.InputBufferLength < sizeof(*Request))
-        return NULL;
-    return WinUsbFindPipe(Device, Request->InterfaceIndex, Request->PipeId);
+    if (IoStack->Parameters.DeviceIoControl.InputBufferLength < sizeof(*Request) ||
+        Request->InterfaceIndex >= Device->InterfaceCount)
+    {
+        return STATUS_INVALID_PARAMETER;
+    }
+    Interface = &Device->Interfaces[Request->InterfaceIndex];
+
+    KeAcquireSpinLock(&Device->Lock, &OldIrql);
+    Pipe = WinUsbFindPipe(Device, Request->InterfaceIndex, Request->PipeId);
+    if (Interface->Selecting || !Pipe)
+    {
+        Status = Interface->Selecting ? STATUS_DEVICE_BUSY : STATUS_INVALID_PARAMETER;
+        KeReleaseSpinLock(&Device->Lock, OldIrql);
+        return Status;
+    }
+    Interface->PipeOperations++;
+    KeReleaseSpinLock(&Device->Lock, OldIrql);
+
+    switch (IoStack->Parameters.DeviceIoControl.IoControlCode)
+    {
+        case IOCTL_LNT_WINUSB_RESET_PIPE:
+            Status = WinUsbResetPipe(Device, Pipe);
+            break;
+        case IOCTL_LNT_WINUSB_ABORT_PIPE:
+            Status = WinUsbAbortPipe(Device, Pipe);
+            break;
+        default:
+            WinUsbFlushPipe(Device, Pipe);
+            Status = STATUS_SUCCESS;
+            break;
+    }
+
+    KeAcquireSpinLock(&Device->Lock, &OldIrql);
+    ASSERT(Interface->PipeOperations != 0);
+    Interface->PipeOperations--;
+    KeReleaseSpinLock(&Device->Lock, OldIrql);
+    return Status;
 }
 
 NTSTATUS
@@ -351,7 +398,6 @@ WinUsbDispatchDeviceControl(
     PLNT_WINUSB_POLICY_REQUEST Policy;
     PLNT_WINUSB_SETTING_REQUEST Setting;
     ULONG_PTR Information = 0;
-    PWINUSB_PIPE Pipe;
     NTSTATUS Status;
 
     ASSERT(KeGetCurrentIrql() == PASSIVE_LEVEL);
@@ -431,25 +477,7 @@ WinUsbDispatchDeviceControl(
         case IOCTL_LNT_WINUSB_RESET_PIPE:
         case IOCTL_LNT_WINUSB_ABORT_PIPE:
         case IOCTL_LNT_WINUSB_FLUSH_PIPE:
-            Pipe = WinUsbPipeFromRequest(Device, IoStack, Buffer);
-            if (!Pipe)
-            {
-                Status = STATUS_INVALID_PARAMETER;
-                break;
-            }
-            if (Code == IOCTL_LNT_WINUSB_RESET_PIPE)
-            {
-                Status = WinUsbResetPipe(Device, Pipe);
-            }
-            else if (Code == IOCTL_LNT_WINUSB_ABORT_PIPE)
-            {
-                Status = WinUsbAbortPipe(Device, Pipe);
-            }
-            else
-            {
-                WinUsbFlushPipe(Device, Pipe);
-                Status = STATUS_SUCCESS;
-            }
+            Status = WinUsbPipeOperation(Device, IoStack, Buffer);
             break;
 
         case IOCTL_LNT_WINUSB_GET_FRAME_NUMBER:

@@ -61,6 +61,11 @@ SetIrpIoStatus(
     IN NTSTATUS Status,
     IN ULONG Length)
 {
+    PIO_STACK_LOCATION IoStack = IoGetCurrentIrpStackLocation(Irp);
+
+    if (IoStack->MajorFunction == IRP_MJ_DEVICE_CONTROL)
+        Length = min(Length, IoStack->Parameters.DeviceIoControl.OutputBufferLength);
+
     Irp->IoStatus.Information = Length;
     Irp->IoStatus.Status = Status;
 

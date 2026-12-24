@@ -477,7 +477,7 @@ WdmAudFrameSize(
     IN  PWDMAUD_CLIENT ClientInfo)
 {
     KSPROPERTY Property;
-    KSALLOCATOR_FRAMING Framing;
+    KSALLOCATOR_FRAMING Framing = {0};
     NTSTATUS Status;
 
     /* Setup get framing request */

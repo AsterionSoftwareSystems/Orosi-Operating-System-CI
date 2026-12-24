@@ -72,6 +72,7 @@ static DWORD WINAPI ChildThread(PVOID Parameter)
 static void Test_KeyBehindKey(void)
 {
     DWORD End;
+    MSG Msg;
 
     OtherWaits = TRUE;
     EnableWindow(ChildWindow, TRUE);
@@ -84,9 +85,18 @@ static void Test_KeyBehindKey(void)
     keybd_event('B', 0, 0, 0);
     Sleep(500);
 
-    End = GetTickCount() + 2000;
-    while (MainDown + OtherKeys < 2 && (LONG)(End - GetTickCount()) > 0)
-        PumpUntil(10);
+    /* This thread does not look again after its key, because every look can wake the other thread */
+    End = GetTickCount() + 500;
+    while (MainDown + OtherKeys == 0 && (LONG)(End - GetTickCount()) > 0)
+    {
+        if (!PeekMessageW(&Msg, NULL, 0, 0, PM_REMOVE))
+            Sleep(5);
+        else if (Msg.message == WM_KEYDOWN)
+            MainDown++;
+        else
+            DispatchMessageW(&Msg);
+    }
+    Sleep(300);
     ok(MainDown + OtherKeys == 2, "This thread got %ld keys, the other one %ld\n", MainDown, OtherKeys);
     ok(OtherKeys >= 1, "The other thread got no key\n");
 

@@ -268,7 +268,7 @@ DoGetHandbagFromTicket(HANDLE hTicket, DWORD dwOwnerPID)
 static HANDLE
 CreateRegistrationParam(ULONG nRegID, HWND hwnd, UINT wMsg, INT fSources, LONG fEvents,
                         LONG fRecursive, LPCITEMIDLIST pidl, DWORD dwOwnerPID,
-                        HWND hwndBroker)
+                        HWND hwndBroker, BOOL fWatchOnly = FALSE)
 {
     // pidl has variable length. To store it into the registration entry,
     // we have to consider the length of pidl.
@@ -301,6 +301,7 @@ CreateRegistrationParam(ULONG nRegID, HWND hwnd, UINT wMsg, INT fSources, LONG f
     pRegEntry->fEvents = fEvents;
     pRegEntry->fRecursive = fRecursive;
     pRegEntry->hwndBroker = HandleToLong(hwndBroker);
+    pRegEntry->fWatchOnly = fWatchOnly;
     pRegEntry->ibPidl = 0;
     if (pidl)
     {
@@ -340,6 +341,10 @@ CreateNotificationParamAndSend(LONG wEventId, UINT uFlags, LPCITEMIDLIST pidl1, 
         SHELL32_AliasTranslatePidl(pidl1, &pidl1Alias, ALIAS_ANY);
     if (pidl2)
         SHELL32_AliasTranslatePidl(pidl2, &pidl2Alias, ALIAS_ANY);
+
+    // A new Desktop folder is no new desktop (Win11)
+    if ((wEventId & (SHCNE_CREATE | SHCNE_MKDIR)) && pidl1Alias && ILIsEmpty(pidl1Alias))
+        pidl1Alias.Free();
 
     HANDLE hTicket2 = NULL;
     if (((pidl1 && pidl1Alias && !ILIsEqual(pidl1, pidl1Alias)) ||
@@ -522,49 +527,29 @@ SHChangeNotifyRegister(HWND hwnd, INT fSources, LONG wEventMask, UINT uMsg,
             break;
         }
 
-        // PIDL alias
+        // Changes sent by programs already come in the alias form too, so the folders behind
+        // an alias are only watched on disk and get no delivery of their own
+        if (!(fSources & SHCNRF_InterruptLevel))
+            continue;
+
         LPITEMIDLIST apidlAlias[2];
-        if (DoGetAliasPIDLs(apidlAlias, lpItems[iItem].pidl))
+        DoGetAliasPIDLs(apidlAlias, lpItems[iItem].pidl);
+        for (SIZE_T iAlias = 0; iAlias < _countof(apidlAlias); ++iAlias)
         {
-            if (apidlAlias[0])
+            if (!apidlAlias[iAlias])
+                continue;
+
+            hRegEntry = CreateRegistrationParam(nRegID, hwnd, uMsg, fSources, wEventMask,
+                                                lpItems[iItem].fRecursive, apidlAlias[iAlias],
+                                                dwOwnerPID, hwndBroker, TRUE);
+            if (hRegEntry)
             {
-                // create another registration entry
-                hRegEntry = CreateRegistrationParam(nRegID, hwnd, uMsg, fSources, wEventMask,
-                                                    lpItems[iItem].fRecursive, apidlAlias[0],
-                                                    dwOwnerPID, hwndBroker);
-                if (hRegEntry)
-                {
-                    TRACE("CN_REGISTER: hwnd:%p, hRegEntry:%p, pid:0x%lx\n",
-                          hwndServer, hRegEntry, dwOwnerPID);
-
-                    // send CN_REGISTER to the server
-                    SendMessageW(hwndServer, CN_REGISTER, (WPARAM)hRegEntry, dwOwnerPID);
-
-                    // free registration entry
-                    SHFreeShared(hRegEntry, dwOwnerPID);
-                }
-                ILFree(apidlAlias[0]);
+                TRACE("CN_REGISTER: hwnd:%p, hRegEntry:%p, pid:0x%lx\n",
+                      hwndServer, hRegEntry, dwOwnerPID);
+                SendMessageW(hwndServer, CN_REGISTER, (WPARAM)hRegEntry, dwOwnerPID);
+                SHFreeShared(hRegEntry, dwOwnerPID);
             }
-
-            if (apidlAlias[1])
-            {
-                // create another registration entry
-                hRegEntry = CreateRegistrationParam(nRegID, hwnd, uMsg, fSources, wEventMask,
-                                                    lpItems[iItem].fRecursive, apidlAlias[1],
-                                                    dwOwnerPID, hwndBroker);
-                if (hRegEntry)
-                {
-                    TRACE("CN_REGISTER: hwnd:%p, hRegEntry:%p, pid:0x%lx\n",
-                          hwndServer, hRegEntry, dwOwnerPID);
-
-                    // send CN_REGISTER to the server
-                    SendMessageW(hwndServer, CN_REGISTER, (WPARAM)hRegEntry, dwOwnerPID);
-
-                    // free registration entry
-                    SHFreeShared(hRegEntry, dwOwnerPID);
-                }
-                ILFree(apidlAlias[1]);
-            }
+            ILFree(apidlAlias[iAlias]);
         }
     }
 

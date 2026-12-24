@@ -64,8 +64,8 @@ static void NTAPI _RequestAllTerminationAPC(ULONG_PTR Parameter)
     s_hThreadAPC = NULL;
 }
 
-CDirectoryWatcher::CDirectoryWatcher(HWND hNotifyWnd, LPCWSTR pszDirectoryPath, BOOL fSubTree)
-    : m_hNotifyWnd(hNotifyWnd)
+CDirectoryWatcher::CDirectoryWatcher(LPCWSTR pszDirectoryPath, BOOL fSubTree)
+    : m_cUsers(0)
     , m_fDead(FALSE)
     , m_fRecursive(fSubTree)
     , m_dir_list(pszDirectoryPath, fSubTree)
@@ -83,10 +83,10 @@ CDirectoryWatcher::CDirectoryWatcher(HWND hNotifyWnd, LPCWSTR pszDirectoryPath, 
 }
 
 /*static*/ CDirectoryWatcher *
-CDirectoryWatcher::Create(HWND hNotifyWnd, LPCWSTR pszDirectoryPath, BOOL fSubTree)
+CDirectoryWatcher::Create(LPCWSTR pszDirectoryPath, BOOL fSubTree)
 {
     CDirectoryWatcher *pDirectoryWatcher =
-        new CDirectoryWatcher(hNotifyWnd, pszDirectoryPath, fSubTree);
+        new CDirectoryWatcher(pszDirectoryPath, fSubTree);
     if (pDirectoryWatcher->m_hDirectory == INVALID_HANDLE_VALUE)
     {
         ERR("CreateFileW failed\n");
@@ -311,15 +311,6 @@ BOOL CDirectoryWatcher::RestartWatching()
         return FALSE; // the watch is dead
     }
 
-    // The window it watched for is gone: stop watching, but the server still owns
-    // this watcher until it calls QuitWatching
-    if (m_hNotifyWnd && !::IsWindow(m_hNotifyWnd))
-    {
-        m_hNotifyWnd = NULL;
-        StopIdle();
-        return FALSE;
-    }
-
     // initialize the buffer and the overlapped
     ZeroMemory(m_Buffer, sizeof(m_Buffer));
     ZeroMemory(&m_overlapped, sizeof(m_overlapped));
@@ -399,7 +390,6 @@ void CDirectoryWatcher::StopIdle()
 void CDirectoryWatcher::QuitWatching()
 {
     m_fDead = TRUE;
-    m_hNotifyWnd = NULL;
     if (m_hDirectory == INVALID_HANDLE_VALUE)
     {
         delete this; // idle: see StopIdle

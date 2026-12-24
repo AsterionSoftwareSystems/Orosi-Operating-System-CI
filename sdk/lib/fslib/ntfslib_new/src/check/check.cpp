@@ -725,9 +725,7 @@ VolumeCheck::MendRecord(_In_ ULONGLONG Number, _Inout_ PUCHAR Record)
         Details[Damaged] = Offset;
         if (Offset + EmptyLength > Header->ActualSize ||
             Attr->Length < EmptyLength || (Attr->Length & 7) != 0 ||
-            Attr->Length > Header->ActualSize - Offset ||
-            (Attr->NameLength && (ULONG)Attr->NameOffset + Attr->NameLength * sizeof(WCHAR) > Attr->Length) ||
-            (Attr->IsNonResident && Attr->Length < FIELD_OFFSET(Attribute, NonResident.CompressedDataSize)))
+            Attr->Length > Header->ActualSize - Offset)
         {
             /* Where the next attribute starts is unknown: the record ends here. A
              * directory keeps its index behind this point, so it is left alone. */
@@ -739,7 +737,12 @@ VolumeCheck::MendRecord(_In_ ULONGLONG Number, _Inout_ PUCHAR Record)
         }
 
         Length = Attr->Length;
-        if (Attr->IsNonResident)
+        if ((Attr->NameLength && (ULONG)Attr->NameOffset + Attr->NameLength * sizeof(WCHAR) > Length) ||
+            (Attr->IsNonResident && Length < FIELD_OFFSET(Attribute, NonResident.CompressedDataSize)))
+        {
+            Delete = TRUE;
+        }
+        else if (Attr->IsNonResident)
         {
             Delete = IsAttributeDamaged(Attr, &Kinds[Damaged], &Details[Damaged]);
         }

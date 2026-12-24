@@ -2300,6 +2300,33 @@ static inline BOOL is_mouse_message( UINT message )
              ( message >= WM_LBUTTONDOWN  && message <= WM_RBUTTONDBLCLK ) );
 }
 
+/* Threads that are attached to each other share the queue: the thread that owns the window of a key message, if it is another one */
+static PTHREADINFO
+MsqGetOtherKeyOwner(_In_ PTHREADINFO pti, _In_ PUSER_MESSAGE Message)
+{
+    PWND pWnd;
+
+    if (pti->MessageQueue->cThreads <= 1 || !IS_KBD_MESSAGE(Message->Msg.message))
+        return NULL;
+
+    pWnd = ValidateHwndNoErr(Message->Msg.hwnd);
+    if (!pWnd || pWnd->head.pti == pti || pWnd->head.pti->MessageQueue != pti->MessageQueue)
+        return NULL;
+
+    return pWnd->head.pti;
+}
+
+static VOID
+MsqWakeKeyOwner(_In_ PTHREADINFO ptiOwner)
+{
+    BOOLEAN Locked = UserDomainLockExclusive(DLT_QUEUE);
+
+    ptiOwner->pcti->fsWakeBits |= QS_KEY;
+    ptiOwner->pcti->fsChangeBits |= QS_KEY;
+    KeSetEvent(ptiOwner->pEventQueueServer, IO_NO_INCREMENT, FALSE);
+    UserDomainUnlockExclusive(DLT_QUEUE, Locked);
+}
+
 BOOL APIENTRY
 co_MsqPeekHardwareMessage(IN PTHREADINFO pti,
                          IN BOOL Remove,
@@ -2320,7 +2347,7 @@ co_MsqPeekHardwareMessage(IN PTHREADINFO pti,
    BOOL Ret = FALSE;
    BOOL TookSysLock = FALSE;
    ULONGLONG MessageId;
-   PTHREADINFO ptiTransfer;
+   PTHREADINFO ptiTransfer, ptiKeyOwner = NULL;
    PUSER_MESSAGE_QUEUE MessageQueue = pti->MessageQueue;
    INPUT_MESSAGE_SOURCE Source = { IMDT_UNAVAILABLE, IMO_UNAVAILABLE };
 
@@ -2355,6 +2382,12 @@ co_MsqPeekHardwareMessage(IN PTHREADINFO pti,
          TRACE("Skip this message due to it is in play!\n");
          continue;
       }
+
+      /* Input stays in order: nothing behind the key of another thread is taken before that key */
+      ptiKeyOwner = MsqGetOtherKeyOwner(pti, CurrentMessage);
+      if (ptiKeyOwner)
+         break;
+
 /*
  MSDN:
  1: any window that belongs to the current thread, and any messages on the current thread's message queue whose hwnd value is NULL.
@@ -2465,6 +2498,11 @@ co_MsqPeekHardwareMessage(IN PTHREADINFO pti,
       MessageQueue->ptiSysLock = NULL;
       pti->pcti->CTI_flags &= ~CTI_THREADSYSLOCK;
    }
+
+   /* The owner may have looked in vain while this thread had the queue locked */
+   if (ptiKeyOwner)
+      MsqWakeKeyOwner(ptiKeyOwner);
+
    IntDereferenceMessageQueue(MessageQueue);
    return Ret;
 }

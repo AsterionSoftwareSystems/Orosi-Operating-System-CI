@@ -275,25 +275,28 @@ KiDispatchExceptionToUser(
     return TRUE;
 }
 
+#define KI_MAX_DEBUG_MODULES        500
+#define KI_MAX_DEBUG_DIRECTORY_SIZE (16 * 1024 * 1024)
+
 static
 VOID
 KiPageInDirectory(PVOID ImageBase, USHORT Directory)
 {
     volatile CHAR *Pointer;
-    ULONG Size;
+    ULONG Size, Offset;
 
-   /* Get a pointer to the debug directory */
-    Pointer = RtlImageDirectoryEntryToData(ImageBase, 1, Directory, &Size);
+    ProbeForRead(ImageBase, PAGE_SIZE, 1);
+
+    /* Get a pointer to the directory */
+    Pointer = RtlImageDirectoryEntryToData(ImageBase, TRUE, Directory, &Size);
     if (!Pointer) return;
 
-    /* Loop all pages */
-    while ((LONG)Size > 0)
-    {
-        /* Touch it, to page it in */
-        (void)*Pointer;
-        Pointer += PAGE_SIZE;
-        Size -= PAGE_SIZE;
-    }
+    Size = min(Size, KI_MAX_DEBUG_DIRECTORY_SIZE);
+    ProbeForRead((PVOID)Pointer, Size, 1);
+
+    /* Touch all pages, to page them in */
+    for (Offset = 0; Offset < Size; Offset += PAGE_SIZE)
+        (void)Pointer[Offset];
 }
 
 VOID
@@ -301,39 +304,40 @@ KiPrepareUserDebugData(void)
 {
     PLDR_DATA_TABLE_ENTRY LdrEntry;
     PPEB_LDR_DATA PebLdr;
-    PLIST_ENTRY ListEntry;
-    PTEB Teb;
+    PLIST_ENTRY ListHead, ListEntry;
+    PVOID DllBase;
+    PPEB Peb;
+    ULONG i;
 
-    /* Get the Teb for this process */
-    Teb = KeGetCurrentThread()->Teb;
-    if (!Teb) return;
+    /* Only a connected kernel debugger needs the data */
+    if (!KdDebuggerEnabled || KdDebuggerNotPresent) return;
 
-    /* Enable interrupts */
-    _enable();
+    Peb = PsGetCurrentProcess()->Peb;
+    if (!Peb) return;
 
     _SEH2_TRY
     {
-        /* Get a pointer to the loader data */
-        PebLdr = Teb->ProcessEnvironmentBlock->Ldr;
+        ProbeForRead(Peb, sizeof(*Peb), 1);
+        PebLdr = *(PPEB_LDR_DATA volatile *)&Peb->Ldr;
         if (!PebLdr) _SEH2_LEAVE;
+        ProbeForRead(PebLdr, sizeof(*PebLdr), 1);
 
-        /* Now loop all entries in the module list */
-        for (ListEntry = PebLdr->InLoadOrderModuleList.Flink;
-             ListEntry != &PebLdr->InLoadOrderModuleList;
-             ListEntry = ListEntry->Flink)
+        ListHead = &PebLdr->InLoadOrderModuleList;
+        ListEntry = *(PLIST_ENTRY volatile *)&ListHead->Flink;
+        for (i = 0; ListEntry != ListHead && i < KI_MAX_DEBUG_MODULES; i++)
         {
             /* Get the loader entry */
             LdrEntry = CONTAINING_RECORD(ListEntry,
                                          LDR_DATA_TABLE_ENTRY,
                                          InLoadOrderLinks);
+            ProbeForRead(LdrEntry, sizeof(*LdrEntry), 1);
+            DllBase = *(PVOID volatile *)&LdrEntry->DllBase;
 
-            KiPageInDirectory((PVOID)LdrEntry->DllBase,
-                              IMAGE_DIRECTORY_ENTRY_DEBUG);
+            KiPageInDirectory(DllBase, IMAGE_DIRECTORY_ENTRY_DEBUG);
+            KiPageInDirectory(DllBase, IMAGE_DIRECTORY_ENTRY_EXCEPTION);
 
-            KiPageInDirectory((PVOID)LdrEntry->DllBase,
-                              IMAGE_DIRECTORY_ENTRY_EXCEPTION);
+            ListEntry = *(PLIST_ENTRY volatile *)&ListEntry->Flink;
         }
-
     }
     _SEH2_EXCEPT(EXCEPTION_EXECUTE_HANDLER)
     {
@@ -455,6 +459,9 @@ KiDispatchException(IN PEXCEPTION_RECORD ExceptionRecord,
         {
             return;
         }
+
+        /* Enable interrupts */
+        _enable();
 
         /* User mode exception, was it first-chance? */
         if (FirstChance && ExceptionRecord->ExceptionCode != STATUS_STACK_BUFFER_OVERRUN)

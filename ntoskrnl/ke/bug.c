@@ -202,53 +202,75 @@ KiPcToFileHeader(IN PVOID Pc,
     return PcBase;
 }
 
+/* Can run at any IRQL */
+static
+BOOLEAN
+KiIsUserRangePresent(
+    _In_ PVOID Address,
+    _In_ SIZE_T Size)
+{
+    ULONG_PTR Page, Last = (ULONG_PTR)Address + Size - 1;
+
+    if (Last < (ULONG_PTR)Address || Last > (ULONG_PTR)MmHighestUserAddress)
+        return FALSE;
+
+    for (Page = (ULONG_PTR)PAGE_ALIGN(Address); Page <= Last; Page += PAGE_SIZE)
+    {
+        if (!MmIsAddressValid((PVOID)Page))
+            return FALSE;
+    }
+    return TRUE;
+}
+
 PVOID
 NTAPI
 KiRosPcToUserFileHeader(IN PVOID Pc,
                         OUT PLDR_DATA_TABLE_ENTRY *LdrEntry)
 {
-    PVOID ImageBase, PcBase = NULL;
     PLDR_DATA_TABLE_ENTRY Entry;
     PLIST_ENTRY ListHead, NextEntry;
+    PPEB Peb = PsGetCurrentProcess()->Peb;
+    PPEB_LDR_DATA Ldr;
+    ULONG i;
 
-    /*
-     * We know this is valid because we should only be called after a
-     * succesfull address from RtlWalkFrameChain for UserMode, which
-     * validates everything for us.
-     */
-    ListHead = &KeGetCurrentThread()->
-               Teb->ProcessEnvironmentBlock->Ldr->InLoadOrderModuleList;
+    if (!Peb || !KiIsUserRangePresent(Peb, RTL_SIZEOF_THROUGH_FIELD(PEB, Ldr)))
+        return NULL;
+    Ldr = Peb->Ldr;
+    if (!Ldr || !KiIsUserRangePresent(Ldr, sizeof(*Ldr)))
+        return NULL;
 
-    /* Set list pointers and make sure it's valid */
+    ListHead = &Ldr->InLoadOrderModuleList;
     NextEntry = ListHead->Flink;
-    if (NextEntry)
+    for (i = 0; NextEntry != ListHead && i < KI_BUGCHECK_MAX_MODULES; i++)
     {
-        /* Start loop */
-        while (NextEntry != ListHead)
+        /* Get the loader entry */
+        Entry = CONTAINING_RECORD(NextEntry,
+                                  LDR_DATA_TABLE_ENTRY,
+                                  InLoadOrderLinks);
+        if (!KiIsUserRangePresent(Entry, RTL_SIZEOF_THROUGH_FIELD(LDR_DATA_TABLE_ENTRY, BaseDllName)))
+            break;
+
+        /* Check if this is the right one */
+        if (((ULONG_PTR)Pc >= (ULONG_PTR)Entry->DllBase) &&
+            ((ULONG_PTR)Pc < ((ULONG_PTR)Entry->DllBase + Entry->SizeOfImage)))
         {
-            /* Get the loader entry */
-            Entry = CONTAINING_RECORD(NextEntry,
-                                      LDR_DATA_TABLE_ENTRY,
-                                      InLoadOrderLinks);
-
-            /* Move to the next entry */
-            NextEntry = NextEntry->Flink;
-            ImageBase = Entry->DllBase;
-
-            /* Check if this is the right one */
-            if (((ULONG_PTR)Pc >= (ULONG_PTR)Entry->DllBase) &&
-                ((ULONG_PTR)Pc < ((ULONG_PTR)Entry->DllBase + Entry->SizeOfImage)))
+            /* The caller prints the name */
+            if (Entry->BaseDllName.Length &&
+                !KiIsUserRangePresent(Entry->BaseDllName.Buffer, Entry->BaseDllName.Length))
             {
-                /* Return this entry */
-                *LdrEntry = Entry;
-                PcBase = ImageBase;
                 break;
             }
+
+            /* Return this entry */
+            *LdrEntry = Entry;
+            return Entry->DllBase;
         }
+
+        /* Move to the next entry */
+        NextEntry = NextEntry->Flink;
     }
 
-    /* Return the base address */
-    return PcBase;
+    return NULL;
 }
 
 USHORT

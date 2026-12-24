@@ -2,9 +2,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 Ahmed ARIF <arif.ing@outlook.com>
 #
-# Builds the ICU payload of a LiberNT release in a Docker container:
-#   libernt-icu-<release>-<arch>.zip  system32\icu.dll and the license, cataloged by the build
-#   libernt-icu-<release>-<arch>.msi  what the second stage installs over the stub icu.dll
+# Builds the ICU payload of an Orosi release in a Docker container:
+#   orosi-icu-<release>-<arch>.zip  system32\icu.dll and the license, cataloged by the build
+#   orosi-icu-<release>-<arch>.msi  what the second stage installs over the stub icu.dll
 # icu.dll is ICU4C with the data built in, the unversioned C API exported and a 72.1 file
 # version, like the icu.dll of Windows 11. The MSI is written by wixl and msibuild (msitools).
 
@@ -82,8 +82,8 @@ strip_cdecl_underscore() {
 } > icu.def
 cat > icu.rc <<RC
 1 VERSIONINFO
-FILEVERSION 72,1,0,2
-PRODUCTVERSION 72,1,0,2
+FILEVERSION 72,1,0,3
+PRODUCTVERSION 72,1,0,3
 FILEOS 0x40004
 FILETYPE 0x2
 BEGIN
@@ -92,12 +92,12 @@ BEGIN
     BLOCK "040904B0"
     BEGIN
       VALUE "CompanyName", "Unicode, Inc."
-      VALUE "FileDescription", "ICU for LiberNT"
-      VALUE "FileVersion", "72.1.0.2"
+      VALUE "FileDescription", "ICU for Orosi"
+      VALUE "FileVersion", "72.1.0.3"
       VALUE "InternalName", "icu"
       VALUE "OriginalFilename", "icu.dll"
       VALUE "ProductName", "International Components for Unicode"
-      VALUE "ProductVersion", "72.1.0.2"
+      VALUE "ProductVersion", "72.1.0.3"
     END
   END
   BLOCK "VarFileInfo"
@@ -144,7 +144,7 @@ def build(arch, out):
 
 def write_zip(root, arch, release, output):
     manifest = json.dumps({
-        "name": "libernt-icu",
+        "name": "orosi-icu",
         "release": release,
         "arch": arch,
         "icu": ICU_VERSION,
@@ -171,10 +171,10 @@ def write_msi(root, arch, release, version, output, work):
     wxs = work / "icu.wxs"
     wxs.write_text(f'''<?xml version="1.0" encoding="utf-8"?>
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
-  <Product Id="*" Name="LiberNT ICU {release}" Language="1033" Version="{version}"
-           Manufacturer="LiberNT" UpgradeCode="{upgrade}">
+  <Product Id="*" Name="Orosi ICU {release}" Language="1033" Version="{version}"
+           Manufacturer="Orosi" UpgradeCode="{upgrade}">
     <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine"/>
-    <MajorUpgrade DowngradeErrorMessage="A newer LiberNT ICU is already installed."/>
+    <MajorUpgrade DowngradeErrorMessage="A newer Orosi ICU is already installed."/>
     <Media Id="1" Cabinet="icu.cab" EmbedCab="yes"/>
     <Directory Id="TARGETDIR" Name="SourceDir">
       <Directory Id="{folder}">
@@ -195,14 +195,14 @@ def write_msi(root, arch, release, version, output, work):
 ''')
     subprocess.run(["wixl", "-a", wixl_arch, "-o", str(output), str(wxs)], check=True)
     if arch == "arm64":
-        subprocess.run(["msibuild", str(output), "-s", f"LiberNT ICU {release}", "LiberNT",
+        subprocess.run(["msibuild", str(output), "-s", f"Orosi ICU {release}", "Orosi",
                         template, "{" + str(uuid.uuid4()).upper() + "}"], check=True)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--arch", required=True, choices=sorted(MSI_ARCH))
-    parser.add_argument("--release", required=True, help="payload release, e.g. 72.1-1")
+    parser.add_argument("--release", required=True, help="payload release, e.g. 72.1-2")
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--no-build", action="store_true", help="package an existing icu.dll in --out")
     parser.add_argument("--no-msi", action="store_true",
@@ -219,8 +219,9 @@ def main():
     if not (args.out / "icu.dll").is_file() or not (args.out / LICENSE).is_file():
         sys.exit(f"{args.out} lacks icu.dll or {LICENSE}")
 
-    version = ".".join(ICU_VERSION.split(".") + ["0", args.release.rsplit("-", 1)[1]])
-    stem = f"libernt-icu-{args.release}-{args.arch}"
+    # Windows Installer compares three fields only, so the package release goes into the third
+    version = ".".join(ICU_VERSION.split(".") + [args.release.rsplit("-", 1)[1]])
+    stem = f"orosi-icu-{args.release}-{args.arch}"
     with tempfile.TemporaryDirectory() as work:
         write_zip(args.out, args.arch, args.release, args.out / f"{stem}.zip")
         if not args.no_msi:

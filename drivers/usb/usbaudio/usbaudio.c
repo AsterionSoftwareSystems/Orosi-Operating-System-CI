@@ -299,15 +299,6 @@ USBAudioSelectConfiguration(
     DeviceExtension->ConfigurationHandle =
         Urb->UrbSelectConfiguration.ConfigurationHandle;
 
-    DeviceExtension->InterfaceInfo = AllocFunction(
-        Urb->UrbSelectConfiguration.Interface.Length);
-    if (DeviceExtension->InterfaceInfo)
-    {
-        RtlCopyMemory(DeviceExtension->InterfaceInfo,
-                      &Urb->UrbSelectConfiguration.Interface,
-                      Urb->UrbSelectConfiguration.Interface.Length);
-    }
-
     ExFreePool(Urb);
     FreeFunction(InterfaceList);
     return STATUS_SUCCESS;
@@ -755,15 +746,8 @@ USBAudioPnPStop(
     _In_ PKSDEVICE Device,
     _In_ PIRP      Irp)
 {
-    PDEVICE_EXTENSION DeviceExtension = Device->Context;
-
+    UNREFERENCED_PARAMETER(Device);
     UNREFERENCED_PARAMETER(Irp);
-
-    if (DeviceExtension && DeviceExtension->InterfaceInfo)
-    {
-        FreeFunction(DeviceExtension->InterfaceInfo);
-        DeviceExtension->InterfaceInfo = NULL;
-    }
 }
 
 NTSTATUS
@@ -793,15 +777,8 @@ USBAudioPnPRemove(
     _In_ PKSDEVICE Device,
     _In_ PIRP      Irp)
 {
-    PDEVICE_EXTENSION DeviceExtension = Device->Context;
-
+    UNREFERENCED_PARAMETER(Device);
     UNREFERENCED_PARAMETER(Irp);
-
-    if (DeviceExtension && DeviceExtension->InterfaceInfo)
-    {
-        FreeFunction(DeviceExtension->InterfaceInfo);
-        DeviceExtension->InterfaceInfo = NULL;
-    }
 }
 
 NTSTATUS
@@ -864,18 +841,10 @@ USBAudioPnPSetPower(
     _In_ DEVICE_POWER_STATE To,
     _In_ DEVICE_POWER_STATE From)
 {
-    PDEVICE_EXTENSION DeviceExtension = Device->Context;
-
+    UNREFERENCED_PARAMETER(Device);
     UNREFERENCED_PARAMETER(Irp);
-
-    if (To == PowerDeviceD3 && From == PowerDeviceD0)
-    {
-        if (DeviceExtension && DeviceExtension->InterfaceInfo)
-        {
-            FreeFunction(DeviceExtension->InterfaceInfo);
-            DeviceExtension->InterfaceInfo = NULL;
-        }
-    }
+    UNREFERENCED_PARAMETER(To);
+    UNREFERENCED_PARAMETER(From);
 }
 
 /* ──────────────────────────────────────────────────────────────────

@@ -1297,7 +1297,6 @@ KsCancelIo(
     PDRIVER_CANCEL OldDriverCancel;
     PIO_STACK_LOCATION IoStack;
     PLIST_ENTRY Entry;
-    PLIST_ENTRY NextEntry;
     PIRP Irp;
     KIRQL OldLevel;
 
@@ -1310,9 +1309,6 @@ KsCancelIo(
     {
         /* get irp offset */
         Irp = (PIRP)CONTAINING_RECORD(Entry, IRP, Tail.Overlay.ListEntry);
-
-        /* get next entry */
-        NextEntry = Entry->Flink;
 
         /* set cancelled bit */
         Irp->Cancel = TRUE;
@@ -1335,10 +1331,14 @@ KsCancelIo(
 
             /* re-acquire spinlock */
             KeAcquireSpinLock(SpinLock, &OldLevel);
+
+            /* Start from the head again */
+            Entry = QueueHead->Flink;
+            continue;
         }
 
         /* move on to next entry */
-        Entry = NextEntry;
+        Entry = Entry->Flink;
     }
 
     /* the irp has already been canceled */
@@ -1357,7 +1357,6 @@ KsReleaseIrpOnCancelableQueue(
     IN  PDRIVER_CANCEL DriverCancel OPTIONAL)
 {
     PKSPIN_LOCK SpinLock;
-    PDRIVER_CANCEL OldDriverCancel;
     PIO_STACK_LOCATION IoStack;
     KIRQL OldLevel;
 
@@ -1381,9 +1380,9 @@ KsReleaseIrpOnCancelableQueue(
     KeAcquireSpinLock(SpinLock, &OldLevel);
 
     /* now set the cancel routine */
-    OldDriverCancel = IoSetCancelRoutine(Irp, DriverCancel);
+    IoSetCancelRoutine(Irp, DriverCancel);
 
-    if (Irp->Cancel && OldDriverCancel == NULL)
+    if (Irp->Cancel && IoSetCancelRoutine(Irp, NULL))
     {
         /* the irp has already been canceled */
         KeReleaseSpinLock(SpinLock, OldLevel);
@@ -1698,7 +1697,6 @@ KsAddIrpToCancelableQueue(
     IN  KSLIST_ENTRY_LOCATION ListLocation,
     IN  PDRIVER_CANCEL DriverCancel OPTIONAL)
 {
-    PDRIVER_CANCEL OldDriverCancel;
     PIO_STACK_LOCATION IoStack;
     KIRQL OldLevel;
 
@@ -1748,9 +1746,9 @@ KsAddIrpToCancelableQueue(
     KSQUEUE_SPINLOCK_IRP_STORAGE(Irp) = SpinLock;
 
     /* now set the cancel routine */
-    OldDriverCancel = IoSetCancelRoutine(Irp, DriverCancel);
+    IoSetCancelRoutine(Irp, DriverCancel);
 
-    if (Irp->Cancel && OldDriverCancel == NULL)
+    if (Irp->Cancel && IoSetCancelRoutine(Irp, NULL))
     {
         /* the irp has already been canceled */
         KeReleaseSpinLock(SpinLock, OldLevel);
@@ -1789,14 +1787,14 @@ KsCancelRoutine(
     /* sanity check */
     ASSERT(KeGetCurrentIrql() == DISPATCH_LEVEL);
 
-    /* release cancel spinlock */
-    IoReleaseCancelSpinLock(Irp->CancelIrql);
-
     /* remove the irp from the list */
     RemoveEntryList(&Irp->Tail.Overlay.ListEntry);
 
     /* release spinlock */
-    KeReleaseSpinLock(SpinLock, Irp->CancelIrql);
+    KeReleaseSpinLockFromDpcLevel(SpinLock);
+
+    /* release cancel spinlock */
+    IoReleaseCancelSpinLock(Irp->CancelIrql);
 
     /* has the irp already been canceled */
     if (Irp->IoStatus.Status != STATUS_CANCELLED)

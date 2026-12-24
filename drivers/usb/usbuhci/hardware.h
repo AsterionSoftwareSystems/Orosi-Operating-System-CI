@@ -161,6 +161,11 @@ typedef struct _UHCI_HW_REGISTERS {
 #define UHCI_TD_STS_TIMEOUT_CRC_ERROR (1 << 2)
 #define UHCI_TD_STS_BITSTUFF_ERROR    (1 << 1)
 //#define UHCI_TD_STS_Reserved        (1 << 0)
+#define UHCI_TD_STS_ERRORS            (UHCI_TD_STS_STALLED | \
+                                       UHCI_TD_STS_DATA_BUFFER_ERROR | \
+                                       UHCI_TD_STS_BABBLE_DETECTED | \
+                                       UHCI_TD_STS_TIMEOUT_CRC_ERROR | \
+                                       UHCI_TD_STS_BITSTUFF_ERROR)
 
 #define UHCI_TD_VALID_LENGTH    0x4FF
 #define UHCI_TD_LENGTH_INVALID  0x7FE

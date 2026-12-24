@@ -5,6 +5,7 @@
 
 set(FFMPEG_PAYLOAD_RELEASE "n8.1.3-1")
 set(FFMPEG_PAYLOAD_SHA256_arm64 "c8d237f30aa51387173baf6ff20380c361f9b338b9ce8926887dd08afc8f6e62")
+set(FFMPEG_PAYLOAD_SHA256_amd64 "70fdb116f25187cf595cc202a5cf96b539e6c25566820f08753452d526582ac8")
 set(FFMPEG_PAYLOAD "" CACHE FILEPATH "Local FFmpeg payload .zip used instead of downloading the release asset")
 
 include("${CMAKE_CURRENT_LIST_DIR}/payload-download.cmake")
@@ -34,6 +35,11 @@ else()
     libernt_download_payload(LiberNT/LiberNT "ffmpeg-${FFMPEG_PAYLOAD_RELEASE}" "${_payload_name}"
         "${_payload_zip}" "${_payload_hash}" _payload_error)
     if(NOT _payload_error STREQUAL "")
+        if(ARCH STREQUAL "amd64")
+            message(FATAL_ERROR "Downloading the FFmpeg payload failed: ${_payload_error}\n"
+                "To build offline, pass a local copy with -DFFMPEG_PAYLOAD=<zip>, "
+                "or build without the H.264 and AAC decoders with -DENABLE_FFMPEG=OFF.")
+        endif()
         message(STATUS "FFmpeg: downloading the payload failed (${_payload_error}); "
             "building the decoders without FFmpeg.")
         return()

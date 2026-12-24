@@ -951,8 +951,13 @@ LdrpRunInitializeRoutines(IN PCONTEXT Context OPTIONAL)
             }
         }
 
-        /* Set the flag */
-        LdrEntry->Flags |= LDRP_ENTRY_PROCESSED;
+        /* Without an entry point, other threads may use the module without the loader lock from here on */
+        if (!(LdrEntry->Flags & LDRP_ENTRY_PROCESSED))
+        {
+            LdrpLockModuleList();
+            LdrEntry->Flags |= LDRP_ENTRY_PROCESSED;
+            LdrpUnlockModuleList();
+        }
         NextEntry = NextEntry->Flink;
     }
 
@@ -1083,7 +1088,11 @@ LdrpRunInitializeRoutines(IN PCONTEXT Context OPTIONAL)
 
             /* Mark the entry as processed */
             if (DllInitCompleted)
+            {
+                LdrpLockModuleList();
                 LdrEntry->Flags |= LDRP_PROCESS_ATTACH_CALLED;
+                LdrpUnlockModuleList();
+            }
 
             /* Fail if DLL init failed */
             if (!DllStatus)
@@ -2938,6 +2947,7 @@ LdrpInitializeProcess(IN PCONTEXT Context,
     //InsertTailList(&RtlCriticalSectionList, &LdrpLoaderLock.DebugInfo->ProcessLocksList);
     //LdrpLoaderLock.DebugInfo->CriticalSection = &LdrpLoaderLock;
     RtlInitializeCriticalSection(&LdrpLoaderLock);
+    LdrpInitializeModuleListLock();
     LdrpLoaderLockInit = TRUE;
 
     /* Check if User Stack Trace Database support was requested */

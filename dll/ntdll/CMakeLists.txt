@@ -46,6 +46,7 @@ list(APPEND SOURCE
     ldr/ldrinit.c
     ldr/ldrmui.c
     ldr/ldrpe.c
+    ldr/ldrquery.c
     ldr/ldrutils.c
     ldr/verifier.c
     rtl/barrier.c

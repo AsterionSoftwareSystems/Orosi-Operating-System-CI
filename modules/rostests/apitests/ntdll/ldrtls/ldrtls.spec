@@ -1,0 +1,1 @@
+@ stdcall ExchangeTlsValue(ptr long)

@@ -152,6 +152,7 @@ Pin_fnClose(
         ZwClose(Context->hMixerPin);
     }
 
+    KsFreeObjectHeader(Context->ObjectHeader);
     FreeItem(Context);
 
     Irp->IoStatus.Status = STATUS_SUCCESS;
@@ -493,6 +494,7 @@ DispatchCreateSysAudioPin(
     if (!DispatchContext)
     {
         /* failed */
+        FreeItem(Connect);
         Irp->IoStatus.Status = STATUS_INSUFFICIENT_RESOURCES;
         IoCompleteRequest(Irp, IO_NO_INCREMENT);
         return STATUS_INSUFFICIENT_RESOURCES;
@@ -506,6 +508,7 @@ DispatchCreateSysAudioPin(
     if (!NT_SUCCESS(Status))
     {
         /* failed */
+        FreeItem(Connect);
         FreeItem(DispatchContext);
         Irp->IoStatus.Status = Status;
         IoCompleteRequest(Irp, IO_NO_INCREMENT);
@@ -525,6 +528,7 @@ DispatchCreateSysAudioPin(
                              DesiredAccess,
                              DispatchContext,
                              (PSYSAUDIODEVEXT)DeviceObject->DeviceExtension);
+    FreeItem(Connect);
     if (!NT_SUCCESS(Status))
     {
         /* failed */

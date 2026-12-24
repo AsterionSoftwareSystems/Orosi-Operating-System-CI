@@ -85,6 +85,7 @@ CPortFilterWavePci::NewIrpTarget(
         (m_Descriptor->Factory.Instances[ConnectDetails->PinId].CurrentPinInstanceCount == m_Descriptor->Factory.Instances[ConnectDetails->PinId].MaxFilterInstanceCount))
     {
         // no available instance
+        ExFreePool(ConnectDetails);
         return STATUS_UNSUCCESSFUL;
     }
 
@@ -92,6 +93,7 @@ CPortFilterWavePci::NewIrpTarget(
     Status = NewPortPinWavePci(&Pin);
     if (!NT_SUCCESS(Status))
     {
+        ExFreePool(ConnectDetails);
         return Status;
     }
 

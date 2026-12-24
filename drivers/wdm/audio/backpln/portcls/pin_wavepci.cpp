@@ -20,7 +20,13 @@ public:
     IMP_IServiceSink;
     IMP_IPortWavePciStream;
     CPortPinWavePci(IUnknown *OuterUnknown) {}
-    virtual ~CPortPinWavePci(){}
+    virtual ~CPortPinWavePci()
+    {
+        if (m_IrpQueue)
+            m_IrpQueue->Release();
+        if (m_ConnectDetails)
+            ExFreePool(m_ConnectDetails);
+    }
 protected:
 
     friend NTSTATUS NTAPI PinWavePciState(IN PIRP Irp, IN PKSIDENTIFIER Request, IN OUT PVOID Data);
@@ -205,6 +211,7 @@ PinWavePciState(
             {
                 // FIXME
                 // complete with successful state
+                KeFlushQueuedDpcs();
                 Pin->m_IrpQueue->CancelBuffers();
                 while(Pin->m_IrpQueue->GetAcquiredTagRange(&FirstTag, &LastTag))
                 {
@@ -217,6 +224,7 @@ PinWavePciState(
             }
             else if (Pin->m_State == KSSTATE_STOP)
             {
+                KeFlushQueuedDpcs();
                 Pin->m_IrpQueue->CancelBuffers();
                 while(Pin->m_IrpQueue->GetAcquiredTagRange(&FirstTag, &LastTag))
                 {
@@ -607,6 +615,15 @@ CPortPinWavePci::Close(
 {
     NTSTATUS Status;
 
+    if (m_ServiceGroup)
+    {
+        // remove member from service group
+        m_ServiceGroup->RemoveMember(PSERVICESINK(this));
+
+        // do not release service group, it is released by the miniport object
+        m_ServiceGroup = NULL;
+    }
+
     if (m_Format)
     {
         // free format
@@ -626,15 +643,6 @@ CPortPinWavePci::Close(
 
         // queue is freed
         m_IrpQueue = NULL;
-    }
-
-    if (m_ServiceGroup)
-    {
-        // remove member from service group
-        m_ServiceGroup->RemoveMember(PSERVICESINK(this));
-
-        // do not release service group, it is released by the miniport object
-        m_ServiceGroup = NULL;
     }
 
     if (m_Stream)
@@ -686,6 +694,8 @@ CPortPinWavePci::Close(
     Irp->IoStatus.Status = STATUS_SUCCESS;
     Irp->IoStatus.Information = 0;
     IoCompleteRequest(Irp, IO_NO_INCREMENT);
+
+    Release();
 
     return STATUS_SUCCESS;
 }

@@ -677,6 +677,55 @@ PcFreeEventTable(
 }
 
 VOID
+PcFreeSubdeviceDescriptor(
+    IN PSUBDEVICE_DESCRIPTOR Descriptor)
+{
+    ULONG Index;
+
+    PcFreeEventTable(Descriptor);
+
+    if (Descriptor->FilterPropertySet)
+    {
+        for (Index = 0; Index < Descriptor->FilterPropertySetCount; Index++)
+        {
+            if (Descriptor->FilterPropertySet[Index].PropertiesCount &&
+                Descriptor->FilterPropertySet[Index].PropertyItem)
+            {
+                FreeItem((PVOID)Descriptor->FilterPropertySet[Index].PropertyItem,
+                         TAG_PORTCLASS);
+            }
+        }
+
+        FreeItem(Descriptor->FilterPropertySet, TAG_PORTCLASS);
+    }
+
+    if (Descriptor->Topology)
+    {
+        if (Descriptor->Topology->TopologyConnections)
+            FreeItem((PVOID)Descriptor->Topology->TopologyConnections, TAG_PORTCLASS);
+
+        if (Descriptor->Topology->TopologyNodes)
+            FreeItem((PVOID)Descriptor->Topology->TopologyNodes, TAG_PORTCLASS);
+
+        if (Descriptor->Topology->TopologyNodesNames)
+            FreeItem((PVOID)Descriptor->Topology->TopologyNodesNames, TAG_PORTCLASS);
+
+        FreeItem(Descriptor->Topology, TAG_PORTCLASS);
+    }
+
+    if (Descriptor->Factory.Instances)
+        FreeItem(Descriptor->Factory.Instances, TAG_PORTCLASS);
+
+    if (Descriptor->Factory.KsPinDescriptor)
+        FreeItem(Descriptor->Factory.KsPinDescriptor, TAG_PORTCLASS);
+
+    if (Descriptor->Interfaces)
+        FreeItem(Descriptor->Interfaces, TAG_PORTCLASS);
+
+    FreeItem(Descriptor, TAG_PORTCLASS);
+}
+
+VOID
 NTAPI
 PcGenerateEventList(
     IN PSUBDEVICE_DESCRIPTOR Descriptor,
@@ -1074,7 +1123,6 @@ PcAddToPropertyTable(
     ULONG Index, PropertySetIndex, PropertySetItemIndex;
     PKSPROPERTY_SET NewPropertySet;
     PKSPROPERTY_ITEM FilterPropertyItem, NewFilterPropertyItem;
-    LPGUID Guid;
     UNICODE_STRING GuidBuffer;
 
     ASSERT(PropertyItem->Set);
@@ -1112,15 +1160,6 @@ PcAddToPropertyTable(
             return STATUS_INSUFFICIENT_RESOURCES;
         }
 
-        // need to allocate property set guid
-        Guid = (LPGUID)AllocateItem(NonPagedPool, sizeof(GUID), TAG_PORTCLASS);
-        if (!Guid)
-        {
-            // out of memory
-            FreeItem(NewPropertySet, TAG_PORTCLASS);
-            return STATUS_INSUFFICIENT_RESOURCES;
-        }
-
         // are any existing property sets
         if (SubDeviceDescriptor->FilterPropertySetCount)
         {
@@ -1140,11 +1179,8 @@ PcAddToPropertyTable(
         // increment property set count
         SubDeviceDescriptor->FilterPropertySetCount++;
 
-        // copy property guid
-        RtlMoveMemory(Guid, PropertyItem->Set, sizeof(GUID));
-
         // initialize property set
-        SubDeviceDescriptor->FilterPropertySet[PropertySetIndex].Set = Guid;
+        SubDeviceDescriptor->FilterPropertySet[PropertySetIndex].Set = PropertyItem->Set;
         SubDeviceDescriptor->FilterPropertySet[PropertySetIndex].PropertiesCount = 0;
     }
 
@@ -1771,15 +1807,7 @@ PcCreateSubdeviceDescriptor(
 cleanup:
     if (Descriptor)
     {
-        PcFreeEventTable(Descriptor);
-
-        if (Descriptor->Interfaces)
-            FreeItem(Descriptor->Interfaces, TAG_PORTCLASS);
-
-        if (Descriptor->Factory.KsPinDescriptor)
-            FreeItem(Descriptor->Factory.KsPinDescriptor, TAG_PORTCLASS);
-
-        FreeItem(Descriptor, TAG_PORTCLASS);
+        PcFreeSubdeviceDescriptor(Descriptor);
     }
     return Status;
 }

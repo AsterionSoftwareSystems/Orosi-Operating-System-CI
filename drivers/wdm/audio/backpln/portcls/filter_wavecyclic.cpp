@@ -85,6 +85,7 @@ CPortFilterWaveCyclic::NewIrpTarget(
         (m_Descriptor->Factory.Instances[ConnectDetails->PinId].CurrentPinInstanceCount == m_Descriptor->Factory.Instances[ConnectDetails->PinId].MaxFilterInstanceCount))
     {
         // No pins available
+        ExFreePool(ConnectDetails);
         return STATUS_UNSUCCESSFUL;
     }
 
@@ -92,6 +93,7 @@ CPortFilterWaveCyclic::NewIrpTarget(
     Status = NewPortPinWaveCyclic(&Pin);
     if (!NT_SUCCESS(Status))
     {
+        ExFreePool(ConnectDetails);
         return Status;
     }
 

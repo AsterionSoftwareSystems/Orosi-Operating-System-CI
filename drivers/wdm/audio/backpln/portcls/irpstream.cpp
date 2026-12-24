@@ -83,6 +83,36 @@ typedef struct
 
 #define STREAM_DATA_OFFSET   (0)
 
+static
+VOID
+FreeStreamData(
+    IN PIRP Irp)
+{
+    PKSSTREAM_DATA StreamData = (PKSSTREAM_DATA)Irp->Tail.Overlay.DriverContext[STREAM_DATA_OFFSET];
+
+    Irp->Tail.Overlay.DriverContext[STREAM_DATA_OFFSET] = NULL;
+
+    FreeItem(StreamData->Data, TAG_PORTCLASS);
+    if (StreamData->Tags)
+        FreeItem(StreamData->Tags, TAG_PORTCLASS);
+    FreeItem(StreamData, TAG_PORTCLASS);
+}
+
+static
+VOID
+NTAPI
+CancelStreamIrp(
+    IN PDEVICE_OBJECT DeviceObject,
+    IN PIRP Irp)
+{
+    // With this status KsCancelRoutine only takes the irp off the queue and leaves its completion to the caller
+    Irp->IoStatus.Status = STATUS_CANCELLED;
+    KsCancelRoutine(DeviceObject, Irp);
+
+    FreeStreamData(Irp);
+    IoCompleteRequest(Irp, IO_NO_INCREMENT);
+}
+
 NTSTATUS
 NTAPI
 CIrpQueue::QueryInterface(
@@ -233,7 +263,7 @@ CIrpQueue::AddMapping(
     {
         // allocate array for storing the pointers of the data */
         StreamData->Tags = (PKSSTREAM_TAG)AllocateItem(NonPagedPool, sizeof(KSSTREAM_TAG) * StreamPageCount, TAG_PORTCLASS);
-        if (!StreamData->Data)
+        if (!StreamData->Tags)
         {
             // out of memory
             FreeItem(StreamData->Data, TAG_PORTCLASS);
@@ -285,7 +315,7 @@ CIrpQueue::AddMapping(
     IoMarkIrpPending(Irp);
 
     // add irp to cancelable queue
-    KsAddIrpToCancelableQueue(&m_IrpList, &m_IrpListLock, Irp, KsListEntryTail, NULL);
+    KsAddIrpToCancelableQueue(&m_IrpList, &m_IrpListLock, Irp, KsListEntryTail, CancelStreamIrp);
 
     // done
     return STATUS_SUCCESS;
@@ -313,6 +343,7 @@ CIrpQueue::GetMapping(
         else
         {
             // irp has been cancelled
+            FreeStreamData(m_Irp);
             m_Irp->IoStatus.Status = STATUS_CANCELLED;
             IoCompleteRequest(m_Irp, IO_NO_INCREMENT);
             m_Irp = Irp = NULL;
@@ -436,7 +467,7 @@ CIrpQueue::UpdateMapping(
             // the caller decides to stop the streams
 
             // re-insert irp
-            KsAddIrpToCancelableQueue(&m_IrpList, &m_IrpListLock, m_Irp, KsListEntryTail, NULL);
+            KsAddIrpToCancelableQueue(&m_IrpList, &m_IrpListLock, m_Irp, KsListEntryTail, CancelStreamIrp);
 
             // clear current irp
             m_Irp = NULL;
@@ -455,17 +486,7 @@ CIrpQueue::UpdateMapping(
             Mdl = Mdl->Next;
         }
 
-        // free stream data array
-        FreeItem(StreamData->Data, TAG_PORTCLASS);
-
-        if (m_TagSupportEnabled)
-        {
-            // free tag array
-            FreeItem(StreamData->Tags, TAG_PORTCLASS);
-        }
-
-        // free stream data
-        FreeItem(StreamData, TAG_PORTCLASS);
+        FreeStreamData(m_Irp);
 
         // get io stack
         IoStack = IoGetCurrentIrpStackLocation(m_Irp);
@@ -567,7 +588,7 @@ CIrpQueue::CancelBuffers()
     if (m_Irp)
     {
         // re-insert it to cancelable queue
-        KsAddIrpToCancelableQueue(&m_IrpList, &m_IrpListLock, m_Irp, KsListEntryTail, NULL);
+        KsAddIrpToCancelableQueue(&m_IrpList, &m_IrpListLock, m_Irp, KsListEntryTail, CancelStreamIrp);
         //set it to zero
         m_Irp = NULL;
     }
@@ -780,7 +801,7 @@ CIrpQueue::ReleaseMappingWithTag(
             KeReleaseSpinLock(&m_IrpListLock, OldLevel);
 
             // re-insert irp
-            KsAddIrpToCancelableQueue(&m_IrpList, &m_IrpListLock, Irp, KsListEntryTail, NULL);
+            KsAddIrpToCancelableQueue(&m_IrpList, &m_IrpListLock, Irp, KsListEntryTail, CancelStreamIrp);
 
             // done
             return STATUS_SUCCESS;
@@ -792,14 +813,7 @@ CIrpQueue::ReleaseMappingWithTag(
 
         KeReleaseSpinLock(&m_IrpListLock, OldLevel);
 
-        // free stream data array
-        FreeItem(StreamData->Data, TAG_PORTCLASS);
-
-        // free stream tags array
-        FreeItem(StreamData->Tags, TAG_PORTCLASS);
-
-        // free stream data
-        FreeItem(StreamData, TAG_PORTCLASS);
+        FreeStreamData(Irp);
 
         // get io stack
         IoStack = IoGetCurrentIrpStackLocation(Irp);

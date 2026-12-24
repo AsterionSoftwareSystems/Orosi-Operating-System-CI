@@ -88,6 +88,7 @@ CPortFilterDMus::NewIrpTarget(
     Status = NewPortPinDMus(&Pin);
     if (!NT_SUCCESS(Status))
     {
+        ExFreePool(ConnectDetails);
         return Status;
     }
 

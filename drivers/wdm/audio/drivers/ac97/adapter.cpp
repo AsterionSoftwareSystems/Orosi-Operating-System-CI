@@ -358,53 +358,19 @@ NTSTATUS GZCALL StartDevice
         ntStatus = InstallSubdevice (DeviceObject,
                                      Irp,
                                      L"Wave",
-                                     CLSID_PortWaveRT,
-                                     CLSID_PortWaveRT,      // not used
-                                     CreateAC97MiniportWaveRT,
+                                     CLSID_PortWaveCyclic,
+                                     CLSID_PortWaveCyclic,   // not used
+                                     CreateAC97MiniportWaveCyclic,
                                      pAdapterCommon,
                                      ResourceList,
-                                     IID_IPortWaveRT,
+                                     IID_IPortWaveCyclic,
                                      NULL,
                                      &unknownWave);
 
-        if (!NT_SUCCESS (ntStatus))
-        {
-            //
-            // If creation of the RT port failed we can fall back to the WavePCI
-            // or WaveCyc port of portcls. In this case, we try the WavePCI port.
-            //
-#if 1
-            ntStatus = InstallSubdevice (DeviceObject,
-                                         Irp,
-                                         L"Wave",
-                                         CLSID_PortWaveCyclic,
-                                         CLSID_PortWaveCyclic,   // not used
-                                         CreateAC97MiniportWaveCyclic,
-                                         pAdapterCommon,
-                                         ResourceList,
-                                         IID_IPortWaveCyclic,
-                                         NULL,
-                                         &unknownWave);
-#else
-            ntStatus = InstallSubdevice (DeviceObject,
-                                         Irp,
-                                         L"Wave",
-                                         CLSID_PortWavePci,
-                                         CLSID_PortWavePci,   // not used
-                                         CreateAC97MiniportWavePCI,
-                                         pAdapterCommon,
-                                         ResourceList,
-                                         IID_IPortWavePci,
-                                         NULL,
-                                         &unknownWave);
-#endif
-
-
-        }
         // print error message.
         if (!NT_SUCCESS (ntStatus))
         {
-            DOUT (DBG_ERROR, ("WaveRT and WavePCI miniport installation failed!"));
+            DOUT (DBG_ERROR, ("WaveCyclic miniport installation failed!"));
         }
     }
 

@@ -16,6 +16,10 @@ base="$workdir/base.ntfs"
 truncate -s 16M "$base"
 "$mkntfs" -F -Q -q -c 4096 "$base" >/dev/null 2>&1
 "$driver" --create-dir "$base" /folder >/dev/null
+head -c 8192 /dev/zero | tr '\0' o >"$workdir/data"
+"$ntfscp" -f -q "$base" "$workdir/data" /before
+printf small >"$workdir/data"
+"$ntfscp" -f -q "$base" "$workdir/data" /after
 for number in 0 1 2 3 4 5 6 7 8 9; do
     printf 'old content %s' "$number" >"$workdir/data"
     "$ntfscp" -f -q "$base" "$workdir/data" "/file$number"
@@ -88,7 +92,7 @@ for offset in range(0, len(img) - cluster, cluster):
 
 if command == 'tear':
     for name in sys.argv[3:]:
-        offset = blocks[0] if name == 'index' else mft + records[name] * 1024
+        offset = blocks[0] if name == 'index' else mft + (int(name) if name.isdigit() else records[name]) * 1024
         img[offset + 510] ^= 0x5a
 elif command == 'log':
     stream = b''
@@ -114,6 +118,19 @@ elif command == 'log':
             # The log holds this record completely, and then one more change to it.
             change(0x02, offset, r)
         change(0x07, offset, b'new', p, struct.unpack_from('<H', r, p + 20)[0])
+    # The clusters of the file "before" now belong to the file "after", whose record the log holds completely.
+    old = plain(mft + records['before'] * 1024, 1024)
+    new = plain(mft + records['after'] * 1024, 1024)
+    p = next(p for kind, p in attributes(old) if kind == 0x80)
+    data = old[p:p + struct.unpack_from('<I', old, p + 4)[0]]
+    n, o = data[0x40] & 15, data[0x40] >> 4
+    lcn = int.from_bytes(data[0x41 + n:0x41 + n + o], 'little', signed=True)
+    img[lcn * cluster:lcn * cluster + 8192] = b'n' * 8192
+    p = next(p for kind, p in attributes(new) if kind == 0x80)
+    end = p + len(data)
+    new[p:end + 8] = data + b'\xff\xff\xff\xff\0\0\0\0'
+    struct.pack_into('<I', new, 0x18, end + 8)
+    change(0x02, mft + records['after'] * 1024, new[:end + 8])
     # A new time in an index entry: file name attribute at 0x10 in the entry, last access at 0x20 in the name.
     b = plain(blocks[0], 4096)
     entry = 0x18 + struct.unpack_from('<I', b, 0x18)[0]
@@ -161,6 +178,7 @@ contents() {
         esac
         [ "$("$ntfscat" "$1" "/file$number")" = "new content $number" ] || fail "$name: file$number"
     done
+    "$ntfscat" "$1" /after | cmp -s - "$workdir/reused" || fail "$name: the file that got the clusters"
     number=10
     while [ "$number" -lt 50 ]; do
         [ "$("$ntfscat" "$1" "/folder/a-longer-name-to-fill-the-index-$number")" = 'old content 9' ] ||
@@ -177,8 +195,11 @@ finish() {
     contents "$1" "$2"
 }
 
+head -c 8192 /dev/zero | tr '\0' n >"$workdir/reused"
 python3 -I "$workdir/log.py" log "$base"
 image="$workdir/image.ntfs"
+
+python3 -I "$workdir/log.py" tear "$base" before
 
 name=whole
 cp "$base" "$image"
@@ -215,6 +236,16 @@ state "$image" clean
 cp "$image" "$workdir/before"
 "$driver" --check "$image" --fix >/dev/null 2>&1 && fail "$name: accepted"
 cmp -s "$image" "$workdir/before" || fail "$name: the check wrote to the volume"
+
+# The first records are not replaced from the mirror: the volume stays as it is.
+for number in 0 3; do
+    name="record $number"
+    cp "$base" "$image"
+    python3 -I "$workdir/log.py" tear "$image" "$number"
+    cp "$image" "$workdir/before"
+    "$driver" --check "$image" --fix >/dev/null 2>&1 && fail "$name: accepted"
+    cmp -s "$image" "$workdir/before" || fail "$name: the check wrote to the volume"
+done
 
 # the mark of an interrupted repair, in one page or in both
 for pages in 0 1 '0 1'; do

@@ -20,6 +20,8 @@ if(LIBERNT_ENABLE_RUST)
             AcquireSRWLockExclusive
             AssignProcessToJobObject
             CM_Get_Device_Interface_ListW
+            CM_Register_Notification
+            CM_Unregister_Notification
             CancelIoEx
             CloseHandle
             ConvertStringSecurityDescriptorToSecurityDescriptorW

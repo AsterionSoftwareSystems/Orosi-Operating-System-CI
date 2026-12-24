@@ -15,7 +15,9 @@ pub mod desk;
 pub mod endpoints;
 pub mod engine;
 pub mod hub;
+pub mod leave;
 pub mod limits;
+pub mod list;
 pub mod programs;
 pub mod queue;
 #[cfg(all(windows, not(build_machine), feature = "link"))]

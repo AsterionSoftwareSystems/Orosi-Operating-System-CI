@@ -49,6 +49,24 @@ STDAPI DllGetClassObject(REFCLSID rclsid, REFIID riid, LPVOID *ppv)
     return gModule.DllGetClassObject(rclsid, riid, ppv);
 }
 
+static BOOL
+FileHasContents(_In_ PCWSTR Path, _In_reads_bytes_(Size) const char* Contents, _In_ DWORD Size)
+{
+    char Buffer[256];
+    DWORD BytesRead = 0;
+    BOOL Same;
+
+    HANDLE hFile = CreateFileW(Path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
+    if (hFile == INVALID_HANDLE_VALUE)
+        return FALSE;
+
+    Same = Size < sizeof(Buffer) &&
+           ReadFile(hFile, Buffer, sizeof(Buffer), &BytesRead, NULL) &&
+           BytesRead == Size && !memcmp(Buffer, Contents, Size);
+    CloseHandle(hFile);
+    return Same;
+}
+
 STDAPI DllRegisterServer()
 {
     WCHAR Path[MAX_PATH] = { 0 };
@@ -82,6 +100,16 @@ STDAPI DllRegisterServer()
 
     if (!PathAppendW(Path, L"desktop.ini"))
         return E_FAIL;
+
+    // On an installed system only TrustedInstaller may write this file
+    if (FileHasContents(Path, DesktopIniContents, strlen(DesktopIniContents)))
+    {
+        const DWORD dwRequired = FILE_ATTRIBUTE_SYSTEM | FILE_ATTRIBUTE_HIDDEN;
+        dwAttributes = GetFileAttributesW(Path);
+        if ((dwAttributes & dwRequired) != dwRequired)
+            SetFileAttributesW(Path, dwAttributes | dwRequired);
+        return S_OK;
+    }
 
     hFile = CreateFileW(Path, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_SYSTEM | FILE_ATTRIBUTE_HIDDEN, NULL);
     if (hFile == INVALID_HANDLE_VALUE)

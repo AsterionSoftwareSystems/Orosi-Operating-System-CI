@@ -626,6 +626,7 @@ WlanSvcTryAutoConnect(PWLANSVC_INTERFACE Iface)
     PWLANSVC_BSS_ENTRY best = NULL;
     PWLANSVC_PROFILE bestProf = NULL;
     WLAN_CONNECTION_PARAMETERS params;
+    DWORD result;
 
     if (Iface->Connected || !Iface->RadioOn || !Iface->AutoConfigEnabled)
         return ERROR_INVALID_STATE;
@@ -653,11 +654,18 @@ WlanSvcTryAutoConnect(PWLANSVC_INTERFACE Iface)
 
     if (best == NULL)
         return ERROR_NOT_FOUND;
+    if (GetTickCount64() < Iface->NextAutoTick)
+        return ERROR_RETRY;
 
     ZeroMemory(&params, sizeof(params));
     params.wlanConnectionMode = wlan_connection_mode_profile;
     params.strProfile = bestProf->Name;
     params.dot11BssType = best->BssType;
     Iface->LastAutoConnectTick = GetTickCount64();
-    return WlanSvcConnect(Iface, &params);
+    WlanSvcLogEvent(EVENTLOG_INFORMATION_TYPE, 8000, L"Automatic connection attempt %lu started (%lu networks in range).",
+                    Iface->AutoFailures + 1, Iface->BssCount);
+    Iface->InAutoCall = TRUE;
+    result = WlanSvcConnect(Iface, &params);
+    Iface->InAutoCall = FALSE;
+    return result;
 }

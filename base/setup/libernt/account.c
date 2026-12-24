@@ -69,6 +69,22 @@ IsValidSetupComputerName(
     return !OnlyDigits;
 }
 
+VOID
+TrimSetupUserName(
+    _Inout_ PWSTR Name)
+{
+    PCWSTR Start = Name;
+    SIZE_T Length;
+
+    while (*Start == L' ')
+        Start++;
+    Length = wcslen(Start);
+    while (Length > 0 && Start[Length - 1] == L' ')
+        Length--;
+    RtlMoveMemory(Name, Start, Length * sizeof(WCHAR));
+    Name[Length] = UNICODE_NULL;
+}
+
 BOOL
 IsValidSetupUserName(
     _In_ PCWSTR Name)
@@ -251,6 +267,7 @@ ApplyAccountSettings(
 
     GetDlgItemTextW(hwndDlg, IDC_COMPUTERNAME, ComputerName, ARRAYSIZE(ComputerName));
     GetDlgItemTextW(hwndDlg, IDC_USERNAME, UserName, ARRAYSIZE(UserName));
+    TrimSetupUserName(UserName);
     GetDlgItemTextW(hwndDlg, IDC_PASSWORD1, Password1, ARRAYSIZE(Password1));
     GetDlgItemTextW(hwndDlg, IDC_PASSWORD2, Password2, ARRAYSIZE(Password2));
     GetDlgItemTextW(hwndDlg, IDC_PASSWORDHINT, Hint, ARRAYSIZE(Hint));

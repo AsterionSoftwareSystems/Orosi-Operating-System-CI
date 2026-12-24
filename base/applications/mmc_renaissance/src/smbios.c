@@ -1,14 +1,15 @@
 /*
- * PROJECT:     ReactOS System Control Panel Applet
+ * PROJECT:     Orosi System Configuration
  * LICENSE:     GPL - See COPYING in the top level directory
- * FILE:        dll/cpl/sysdm/smbios.c
  * PURPOSE:     Retrieve device or motherboard name identifier from DMI/SMBIOS
  * COPYRIGHT:   Copyright 2018-2020 Stanislav Motylkov <x86corez@gmail.com>
  *
  */
 
-#include "precomp.h"
-
+#include <windows.h>
+#include <strsafe.h>
+#include <stdlib.h>
+#include <wchar.h>
 #include <udmihelp.h>
 
 typedef struct GENERIC_NAME
@@ -428,7 +429,7 @@ void AppendSystemFamily(PWSTR pBuf, SIZE_T cchBuf, PCHAR * DmiStrings, PWSTR dev
 
     for (i = 0; i < _countof(KnownFamilies); i++)
     {
-        StringCchPrintfW(wideStr, _countof(wideStr), L"%S", KnownFamilies[i]);
+        StringCchPrintfW(wideStr, _countof(wideStr), L"%hs", KnownFamilies[i]);
 
         if (wcsistr(dev, wideStr) == NULL &&
             (!Aliases[i] || wcsistr(dev, Aliases[i]) == NULL) &&

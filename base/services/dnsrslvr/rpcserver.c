@@ -8,6 +8,8 @@
 
 #include "precomp.h"
 
+#include <sddl.h>
+
 #define NDEBUG
 #include <debug.h>
 
@@ -15,9 +17,22 @@ DWORD
 WINAPI
 RpcThreadRoutine(LPVOID lpParameter)
 {
+    PSECURITY_DESCRIPTOR EndpointSd = NULL;
     RPC_STATUS Status;
 
-    Status = RpcServerUseProtseqEpW(L"ncalrpc", 20, L"DNSResolver", NULL);
+    /* Everyone, anonymous, administrators, and containers with a network capability: internet, internet server, private network */
+    if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(L"D:(A;;GRGW;;;WD)(A;;GRGW;;;AN)(A;;GA;;;BA)"
+                                                              L"(A;;GRGW;;;S-1-15-3-1)(A;;GRGW;;;S-1-15-3-2)(A;;GRGW;;;S-1-15-3-3)",
+                                                              SDDL_REVISION_1,
+                                                              &EndpointSd,
+                                                              NULL))
+    {
+        DPRINT1("No security descriptor for the endpoint (Error %lu)\n", GetLastError());
+        return 0;
+    }
+
+    Status = RpcServerUseProtseqEpW(L"ncalrpc", 20, L"DNSResolver", EndpointSd);
+    LocalFree(EndpointSd);
     if (Status != RPC_S_OK)
     {
         DPRINT("RpcServerUseProtseqEpW() failed (Status %lx)\n", Status);

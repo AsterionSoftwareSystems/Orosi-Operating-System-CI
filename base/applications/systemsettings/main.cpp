@@ -45,6 +45,7 @@ struct RowPlace
     RECT Control;
     RECT Bar;
     std::vector<RECT> Actions;
+    bool Stacked = false; /* slider whose value text goes under the title */
 };
 
 struct RowControl
@@ -550,7 +551,7 @@ protected:
                 if (header->hwndFrom == m_Crumbs && (header->code == NM_CLICK || header->code == NM_RETURN))
                 {
                     std::vector<std::pair<PageId, std::wstring>> crumbs = Breadcrumb();
-                    int link = ((NMLINK *)lParam)->item.iLink;
+                    int link = ((NMLINK *)lParam)->item.iLink + m_CrumbSkip;
                     if (link >= 0 && link < (int)crumbs.size())
                         PostMessageW(m_hwnd, WM_SETTINGS_NAVIGATE, (WPARAM)crumbs[link].first, 0);
                     return 0;
@@ -1188,9 +1189,21 @@ private:
                 break;
             }
             case RowKind::Slider:
-                SetRect(&control, right - ControlWidth(35, m_Theme.Scale(220)), middle - m_Theme.Scale(14), right,
-                        middle + m_Theme.Scale(14));
+            {
+                int width = ControlWidth(35, m_Theme.Scale(220)), widest = 0;
+
+                /* measured over every position, so the row does not change shape while the slider moves */
+                if (row.Label && row.Max - row.Min < 16)
+                {
+                    for (int i = row.Min; i <= row.Max; i++)
+                        widest = max(widest, MeasureWidth(row.Label(i), m_Theme.Font(TextStyle::Body)));
+                    place.Stacked = right - width - rc.left - m_Theme.Scale(56 + 12 + 16) - widest < m_Theme.Scale(160);
+                    if (place.Stacked)
+                        width = ControlWidth(25, m_Theme.Scale(160));
+                }
+                SetRect(&control, right - width, middle - m_Theme.Scale(14), right, middle + m_Theme.Scale(14));
                 break;
+            }
             case RowKind::Hero:
             case RowKind::Button:
             {
@@ -1521,10 +1534,13 @@ private:
                 textRight = value.left - m_Theme.Scale(16);
             }
         }
+        std::wstring second = row.Detail;
         if (row.Kind == RowKind::Slider)
         {
             std::wstring label = row.Label ? row.Label(row.Position) : row.Value;
-            if (!label.empty())
+            if (where.Stacked)
+                second = label;
+            else if (!label.empty())
             {
                 int width = MeasureWidth(label, m_Theme.Font(TextStyle::Body));
                 RECT value = { control.left - m_Theme.Scale(12) - width, rc.top, control.left - m_Theme.Scale(12), rc.bottom };
@@ -1533,7 +1549,7 @@ private:
                 textRight = value.left - m_Theme.Scale(16);
             }
         }
-        if (row.Detail.empty())
+        if (second.empty())
         {
             SetRect(&text, textLeft, rc.top, textRight, rc.bottom);
             canvas.Text(row.Title.c_str(), text, m_Theme.Font(TextStyle::Body), title,
@@ -1546,7 +1562,7 @@ private:
             canvas.Text(row.Title.c_str(), text, m_Theme.Font(TextStyle::Body), title,
                         DT_SINGLELINE | DT_BOTTOM | DT_LEFT | DT_END_ELLIPSIS);
             SetRect(&text, textLeft, middle + m_Theme.Scale(1), textRight, middle + m_Theme.Scale(20));
-            canvas.Text(row.Detail.c_str(), text, m_Theme.Font(TextStyle::Caption), detail,
+            canvas.Text(second.c_str(), text, m_Theme.Font(TextStyle::Caption), detail,
                         DT_SINGLELINE | DT_TOP | DT_LEFT | DT_END_ELLIPSIS);
         }
     }
@@ -1720,8 +1736,37 @@ private:
             SetWindowPos(m_NavTree, NULL, m_Theme.Scale(12), NavTop() - m_Theme.Scale(4), PanelLeft() - m_Theme.Scale(24),
                          max(0, (int)client.bottom - NavTop() - m_Theme.Scale(4)), SWP_NOZORDER | SWP_NOACTIVATE);
         if (m_Crumbs)
+        {
             SetWindowPos(m_Crumbs, NULL, header.left, header.top, header.right - header.left, header.bottom - header.top,
                          SWP_NOZORDER | SWP_NOACTIVATE);
+            SetCrumbText(Breadcrumb());
+        }
+    }
+
+    /* "A > B > Title"; when that is wider than the header, one "..." link to the parent page */
+    void SetCrumbText(const std::vector<std::pair<PageId, std::wstring>> &crumbs)
+    {
+        std::wstring markup, plain;
+        RECT header = HeaderRect();
+
+        for (size_t i = 0; i < crumbs.size(); i++)
+        {
+            markup += L"<a>" + crumbs[i].second + L"</a>  \x203A  ";
+            plain += crumbs[i].second + L"  \x203A  ";
+        }
+        m_CrumbSkip = 0;
+        if (!crumbs.empty() &&
+            MeasureWidth(plain + m_Title, m_Theme.Font(TextStyle::Title)) > header.right - header.left)
+        {
+            markup = L"<a>\x2026</a>  \x203A  ";
+            m_CrumbSkip = (int)crumbs.size() - 1;
+        }
+        markup += m_Title;
+        if (markup != m_CrumbText)
+        {
+            m_CrumbText = markup;
+            SetWindowTextW(m_Crumbs, markup.c_str());
+        }
     }
 
     void UpdateChrome()
@@ -1746,12 +1791,7 @@ private:
         }
         if (m_Crumbs)
         {
-            std::wstring markup;
-
-            for (size_t i = 0; i < crumbs.size(); i++)
-                markup += L"<a>" + crumbs[i].second + L"</a>  \x203A  ";
-            markup += m_Title;
-            SetWindowTextW(m_Crumbs, markup.c_str());
+            SetCrumbText(crumbs);
             ShowWindow(m_Crumbs, crumbs.empty() ? SW_HIDE : SW_SHOWNA);
         }
     }
@@ -1974,11 +2014,32 @@ private:
         if (current || hot)
             FillRoundSmooth(hdc, rc, m_Theme.ScaleF(6.0f), current ? c.Accent : c.ControlStrongStroke);
         InflateRect(&screen, -m_Theme.Scale(TILE_INSET), -m_Theme.Scale(TILE_INSET));
+        RECT caption = screen;
+        if (row.Captions)
+        {
+            screen.bottom -= m_Theme.Scale(TILE_CAPTION);
+            caption.top = screen.bottom;
+        }
         if (image)
             DrawIconEx(hdc, screen.left, screen.top, image, screen.right - screen.left, screen.bottom - screen.top, 0,
                        NULL, DI_NORMAL);
         else
             FillRoundSmooth(hdc, screen, m_Theme.ScaleF(4.0f), fill);
+        if (row.Captions)
+        {
+            FillRect(hdc, &caption, PageBrush());
+            SetBkMode(hdc, TRANSPARENT);
+            if (control.Action < (int)row.Options.size())
+                DrawLabel(hdc, row.Options[control.Action], caption, m_Theme.Font(TextStyle::Body),
+                          c.Text, DT_SINGLELINE | DT_VCENTER | DT_CENTER | DT_END_ELLIPSIS);
+            if ((item->itemState & ODS_FOCUS) && !(item->itemState & ODS_NOFOCUSRECT))
+            {
+                RECT focus = rc;
+                InflateRect(&focus, -m_Theme.Scale(1), -m_Theme.Scale(1));
+                DrawFocusRect(hdc, &focus);
+            }
+            return;
+        }
         ww = screen.right - screen.left;
         wh = screen.bottom - screen.top;
         SetRect(&window, screen.right - ww * 44 / 100, screen.bottom - wh * 50 / 100, screen.right - ww * 8 / 100,
@@ -2684,6 +2745,8 @@ private:
     HWND m_NavTree;
     HWND m_HotRow = NULL;
     HWND m_Crumbs;
+    int m_CrumbSkip = 0;
+    std::wstring m_CrumbText;
     HIMAGELIST m_NavImages;
     HICON m_Chevron;
     std::vector<bool> m_GroupCards;

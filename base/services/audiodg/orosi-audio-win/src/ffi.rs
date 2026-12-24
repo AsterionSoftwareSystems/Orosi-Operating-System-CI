@@ -196,8 +196,9 @@ pub struct NotifyFilter {
     pub flags: u32,
     pub kind: u32,
     pub reserved: u32,
-    pub target: Raw,
-    pub rest: [u8; 400 - size_of::<usize>()],
+    /// a handle, or a GUID
+    pub target: [usize; 2],
+    pub rest: [u8; 400 - 2 * size_of::<usize>()],
 }
 const _: () = assert!(size_of::<NotifyFilter>() == 416);
 

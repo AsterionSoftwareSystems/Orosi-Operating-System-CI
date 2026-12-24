@@ -16,10 +16,13 @@ use orosi_audio_proto::format::{Format, MAX_BYTES};
 /// KSCATEGORY_WDMAUD
 const WDMAUD: ffi::Guid = ffi::Guid([0x76, 0x7E, 0x22, 0x3E, 0x0D, 0x69, 0xD2, 0x11, 0x81, 0x61, 0, 0, 0xF8, 0x77, 0x5B, 0xF1]);
 const WAVE_OUT: u32 = 2;
+/// The longest name of a device that is asked for.
+pub const UNITS: usize = 520;
 
 const OPEN: u32 = 0;
 const COUNT: u32 = 2;
 const PATH: u32 = 15;
+const CONNECTOR: u32 = 22;
 const DUPLICATE_PIN: u32 = 18;
 const PREFERRED_FORMAT: u32 = 19;
 
@@ -51,6 +54,12 @@ const _: () = assert!(size_of::<Info>() == 352 && core::mem::offset_of!(Info, va
 impl Info {
     fn new(index: usize) -> Self {
         Self { header: [0; 40 + 2 * size_of::<usize>()], kind: WAVE_OUT, index, device: null_mut(), count: 0, flags: 0, values: Values([0; VALUES]) }
+    }
+
+    /// For requests that write a text: its address and size. The driver checks both, and writes while the call lasts.
+    fn point_to(&mut self, text: &mut [u16; UNITS]) {
+        let (address, bytes) = (text.as_mut_ptr() as usize, (UNITS * 2) as u32);
+        self.values.0.iter_mut().zip(address.to_ne_bytes().into_iter().chain(bytes.to_ne_bytes())).for_each(|(d, v)| *d = v);
     }
 }
 
@@ -153,16 +162,35 @@ impl Devices {
         Ok(false)
     }
 
+    /// What stays the same when wdmaud counts anew: the name of the driver part with the jack, and the pin there. The name
+    /// is that of the part with the sound if there is no jack.
+    pub fn name(&self, index: u32, name: &mut [u16; UNITS]) -> Result<u32, SystemError> {
+        const NOT_FOUND: SystemError = SystemError(1168);
+        const NO_PIN: u32 = u32::MAX;
+        let mut i = Info::new(index as usize);
+        i.point_to(name);
+        match self.ask(CONNECTOR, &mut i) {
+            Ok(()) => {
+                const AT: usize = size_of::<usize>() + 4;
+                let pin = i.values.0.get(AT..AT + 4).and_then(|b| b.try_into().ok()).map_or(NO_PIN, u32::from_ne_bytes);
+                Ok(pin)
+            }
+            Err(NOT_FOUND) => {
+                let mut i = Info::new(index as usize);
+                i.point_to(name);
+                self.ask(PATH, &mut i).map(|()| NO_PIN)
+            }
+            Err(e) => Err(e),
+        }
+    }
+
     /// The part of the driver that has the pins for sound.
     fn filter(&self, index: u32) -> Result<Handle, SystemError> {
-        const UNITS: usize = 520;
         const PREFIX: usize = 4;
         const INVALID_DATA: SystemError = SystemError(13);
         let mut path = [0u16; UNITS];
         let mut i = Info::new(index as usize);
-        let (address, bytes) = (path.as_mut_ptr() as usize, (UNITS * 2) as u32);
-        i.values.0.iter_mut().zip(address.to_ne_bytes().into_iter().chain(bytes.to_ne_bytes())).for_each(|(d, v)| *d = v);
-        // the driver checks the address and writes no more than these bytes, while this call lasts
+        i.point_to(&mut path);
         self.ask(PATH, &mut i)?;
         // the driver says it with the prefix of the kernel
         let mut name = Text::<UNITS>::new("\\\\?\\");
@@ -211,6 +239,7 @@ pub trait Holder: Sync {
     /// It was not taken away.
     fn stays(&self);
     fn gone(&self);
+    fn arrives(&self);
 }
 
 /// Dropping it waits for a call that is going on.
@@ -225,12 +254,32 @@ impl Devices {
         const HANDLE: u32 = 1;
         // the system remembers the device, not the handle
         let filter = self.filter(index)?;
-        let f = ffi::NotifyFilter { bytes: size_of::<ffi::NotifyFilter>() as u32, flags: 0, kind: HANDLE, reserved: 0, target: filter.raw(), rest: [0; 400 - size_of::<usize>()] };
-        let mut n = null_mut();
-        // SAFETY: a whole filter, and a holder that lives for ever.
-        let r = unsafe { ffi::CM_Register_Notification(&f, (holder as *const H).cast(), heard::<H>, &mut n) };
-        if r == 0 { Ok(Watch(n)) } else { Err(SystemError(r)) }
+        let f = ffi::NotifyFilter { bytes: size_of::<ffi::NotifyFilter>() as u32, flags: 0, kind: HANDLE, reserved: 0, target: [filter.raw() as usize, 0], rest: REST };
+        register(&f, holder)
     }
+}
+
+/// `arrives` is called when a playback device is added.
+pub fn watch_arrivals<H: Holder>(holder: &'static H) -> Result<Watch, SystemError> {
+    /// KSCATEGORY_RENDER
+    const RENDER: [u8; 16] = [0x3E, 0x77, 0xE8, 0x65, 0x56, 0x8F, 0xD0, 0x11, 0xA3, 0xB9, 0, 0xA0, 0xC9, 0x22, 0x31, 0x96];
+    const INTERFACE: u32 = 0;
+    let mut f = ffi::NotifyFilter { bytes: size_of::<ffi::NotifyFilter>() as u32, flags: 0, kind: INTERFACE, reserved: 0, target: [0; 2], rest: REST };
+    let (_, class, _) = {
+        // SAFETY: plain numbers, seen as bytes.
+        unsafe { f.target.align_to_mut::<u8>() }
+    };
+    class.iter_mut().chain(f.rest.iter_mut()).zip(RENDER).for_each(|(d, v)| *d = v);
+    register(&f, holder)
+}
+
+const REST: [u8; 400 - 2 * size_of::<usize>()] = [0; 400 - 2 * size_of::<usize>()];
+
+fn register<H: Holder>(f: &ffi::NotifyFilter, holder: &'static H) -> Result<Watch, SystemError> {
+    let mut n = null_mut();
+    // SAFETY: a whole filter, and a holder that lives for ever.
+    let r = unsafe { ffi::CM_Register_Notification(f, (holder as *const H).cast(), heard::<H>, &mut n) };
+    if r == 0 { Ok(Watch(n)) } else { Err(SystemError(r)) }
 }
 
 impl Drop for Watch {
@@ -241,12 +290,14 @@ impl Drop for Watch {
 }
 
 extern "system" fn heard<H: Holder>(_: ffi::Raw, holder: *const core::ffi::c_void, action: u32, _: *const core::ffi::c_void, _: u32) -> u32 {
+    const ARRIVAL: u32 = 0;
     const QUERY_REMOVE: u32 = 2;
     const QUERY_REMOVE_FAILED: u32 = 3;
     const REMOVE_COMPLETE: u32 = 5;
     // SAFETY: the holder of `watch`.
     let holder = unsafe { &*holder.cast::<H>() };
     match action {
+        ARRIVAL => holder.arrives(),
         QUERY_REMOVE => holder.leaves(),
         QUERY_REMOVE_FAILED => holder.stays(),
         REMOVE_COMPLETE => holder.gone(),

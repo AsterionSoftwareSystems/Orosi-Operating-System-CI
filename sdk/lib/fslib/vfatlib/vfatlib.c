@@ -685,8 +685,9 @@ VfatChkdsk(
         // https://technet.microsoft.com/en-us/library/cc730714.aspx
         // https://support.microsoft.com/en-us/kb/265533
 
-        /* Close the volume; fs_close() tells whether the check found something to change */
-        if (fs_close(FsCheckFlags & FSCHECK_READ_WRITE) == 0)
+        /* Close the volume */
+        fs_close(FsCheckFlags & FSCHECK_READ_WRITE);
+        if (!fs_repaired())
             Status = STATUS_SUCCESS;
         else if (FsCheckFlags & FSCHECK_READ_WRITE)
             Status = FMIFS_CHKDSK_STATUS(FMIFS_CHKDSK_REPAIRED);

@@ -7,7 +7,7 @@
 //! alone closes handles of devices. The hub waits a limited time and goes on without a device if need be.
 
 use crate::desk::Desk;
-use crate::hub::{Device, Note};
+use crate::hub::{Device, NoPin, Note};
 use crate::times::SLICE;
 use core::num::NonZeroU32;
 use orosi_audio_proto::message::HandleNumber;
@@ -33,7 +33,7 @@ struct Order {
 /// The handle is there in the engine. The process belongs to it, so that the handle can be taken back.
 struct Placed {
     engine: Handle,
-    number: Option<HandleNumber>,
+    number: Result<HandleNumber, NoPin>,
 }
 
 /// Entries that wait for the event log.
@@ -63,10 +63,10 @@ impl Endpoints {
     }
 
     /// For the hub: puts a pin of the device into the engine.
-    pub fn pin(&self, engine: &Handle, device: &Device) -> Option<HandleNumber> {
-        let order = Order { engine: engine.duplicate().ok()?, device: *device };
+    pub fn pin(&self, engine: &Handle, device: &Device) -> Result<HandleNumber, NoPin> {
+        let order = Order { engine: engine.duplicate().map_err(|_| NoPin::Failed)?, device: *device };
         if !self.desk.lock().ask(order) {
-            return None;
+            return Err(NoPin::Failed);
         }
         self.asked.set();
         for _ in 0..PATIENCE {
@@ -78,7 +78,7 @@ impl Endpoints {
             }
         }
         let placed = self.desk.lock().give_up();
-        placed.and_then(|p| p.number)
+        placed.map_or(Err(NoPin::Failed), |p| p.number)
     }
 
     /// For the hub: this thread writes it into the event log.
@@ -129,23 +129,27 @@ impl Endpoints {
     }
 
     fn carry_out(&self, o: Order) {
-        let number = place(&o).ok();
-        if number.is_none() {
+        let number = place(&o);
+        if number == Err(NoPin::Failed) {
             // it may have gone, or another one may have taken its place
             let found = look();
             *self.device.lock() = found;
         }
         let late = self.desk.lock().finish(Placed { engine: o.engine, number });
         self.done.set();
-        if let Some(Placed { engine, number: Some(n) }) = late {
+        if let Some(Placed { engine, number: Ok(n) }) = late {
             take_back(&engine, n);
         }
     }
 }
 
-fn place(o: &Order) -> Result<HandleNumber, SystemError> {
-    let pin = Devices::open()?.pin(FIRST, o.device.format)?;
-    give_pin(&o.engine, &pin)
+fn place(o: &Order) -> Result<HandleNumber, NoPin> {
+    let devices = Devices::open().map_err(|_| NoPin::Failed)?;
+    match devices.pin(FIRST, o.device.format) {
+        Ok(pin) => give_pin(&o.engine, &pin).map_err(|_| NoPin::Failed),
+        Err(_) if devices.is_taken(FIRST) == Ok(true) => Err(NoPin::Taken),
+        Err(_) => Err(NoPin::Failed),
+    }
 }
 
 fn look() -> Option<Device> {

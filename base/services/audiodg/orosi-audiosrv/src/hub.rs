@@ -38,7 +38,7 @@ pub trait Host {
     /// The device that shared sound goes to, as far as the service knows. Does not wait.
     fn device(&mut self) -> Option<Device>;
     /// Opens a pin of this device and puts it into the engine. Waits for a limited time only.
-    fn pin(&mut self, engine: &Self::Engine, device: &Device) -> Option<HandleNumber>;
+    fn pin(&mut self, engine: &Self::Engine, device: &Device) -> Result<HandleNumber, NoPin>;
     fn end(&mut self, engine: &Self::Engine);
     fn ended(&mut self, engine: &Self::Engine, ms: u32) -> bool;
     /// Makes both sections: one page that the engine writes, and this many bytes that the program writes.
@@ -51,6 +51,14 @@ pub trait Host {
     fn note(&mut self, what: Note);
     /// Tells the program that the stream is dead.
     fn invalidate(&mut self, stream: &Self::Stream);
+}
+
+/// Why there is no pin.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NoPin {
+    /// Another program uses the device alone. That is no fault, and it can end at any time.
+    Taken,
+    Failed,
 }
 
 /// What an administrator should know.
@@ -77,6 +85,8 @@ pub enum Mark {
 pub enum Error {
     /// There is no device, or it cannot be opened now.
     NoDevice,
+    /// Another program uses the device alone.
+    Taken,
     /// No room for one more stream.
     Streams,
     Memory,
@@ -260,9 +270,13 @@ impl<H: Host> Hub<H> {
         let id = self.last_device.checked_add(1).and_then(NonZeroU32::new).ok_or(Error::NoDevice)?;
         self.last_device = id.get();
         let engine = self.engine.as_mut().ok_or(Error::NotRunning)?;
-        let Some(pin) = self.host.pin(engine, &device) else {
-            self.device_failed(now);
-            return Err(Error::NoDevice);
+        let pin = match self.host.pin(engine, &device) {
+            Ok(pin) => pin,
+            Err(NoPin::Taken) => return Err(Error::Taken),
+            Err(NoPin::Failed) => {
+                self.device_failed(now);
+                return Err(Error::NoDevice);
+            }
         };
         match self.host.ask(engine, Command::OpenDevice { endpoint: id, period: device.period, pin, format: device.format }) {
             Ok(Answer::Opened(fits)) => {
@@ -444,7 +458,7 @@ mod tests {
         devices: Vec<Command>,
         next_device: Option<Result<Answer, Fault>>,
         no_device: bool,
-        no_pin: bool,
+        no_pin: Option<NoPin>,
         pins: u32,
         mark: Option<Mark>,
         invalidated: Vec<u32>,
@@ -473,9 +487,9 @@ mod tests {
         fn device(&mut self) -> Option<Device> {
             (!self.no_device).then_some(Device { format: Format::parse(&PCM).unwrap(), period: NonZeroU32::new(480).unwrap() })
         }
-        fn pin(&mut self, _: &u32, _: &Device) -> Option<HandleNumber> {
+        fn pin(&mut self, _: &u32, _: &Device) -> Result<HandleNumber, NoPin> {
             self.pins += 1;
-            (!self.no_pin).then_some(NonZeroU32::MIN)
+            self.no_pin.map_or(Ok(NonZeroU32::MIN), Err)
         }
         fn end(&mut self, engine: &u32) {
             if !self.stuck {
@@ -717,16 +731,28 @@ mod tests {
     fn a_device_that_cannot_be_opened_is_asked_less_and_less() {
         for by_engine in [false, true] {
             let mut h = hub();
-            h.host.no_pin = !by_engine;
+            h.host.no_pin = (!by_engine).then_some(NoPin::Failed);
             for now in 0..60_000 {
                 h.host.next_device = by_engine.then_some(Ok(Answer::DeviceFailed));
                 assert_eq!(open(&mut h, A, now), Err(Error::NoDevice));
             }
             assert_eq!(h.host.pins, 5, "0, 0.25, 1.25, 5.25 and 20.25 s");
             assert_eq!((h.host.started, h.host.commands.len(), h.host.made), (1, 0, 0));
-            (h.host.no_pin, h.host.next_device) = (false, None);
+            (h.host.no_pin, h.host.next_device) = (None, None);
             assert_eq!((0..100).filter(|_| open(&mut h, A, 700_000).is_ok()).count(), 64, "nothing was counted");
         }
+    }
+
+    #[test]
+    fn a_device_that_another_program_uses_alone_is_no_fault() {
+        let mut h = hub();
+        h.host.no_pin = Some(NoPin::Taken);
+        for now in 0..100 {
+            assert_eq!(open(&mut h, A, now), Err(Error::Taken));
+        }
+        assert_eq!((h.host.pins, h.host.started, h.host.made, h.host.notes.len()), (100, 1, 0, 0));
+        h.host.no_pin = None;
+        assert_eq!((0..100).filter(|_| open(&mut h, A, 100).is_ok()).count(), 64, "at once, and nothing was counted");
     }
 
     #[test]

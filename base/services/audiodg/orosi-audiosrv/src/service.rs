@@ -9,7 +9,7 @@
 
 use crate::engine::{Engine, Fault};
 use crate::endpoints::Endpoints;
-use crate::hub::{progress, Device, Error, Host, Hub, Mark, Note, Order};
+use crate::hub::{progress, Device, Error, Host, Hub, Mark, NoPin, Note, Order};
 use crate::limits::{Limits, Use, Who, REQUESTS, REQUEST_SHARES};
 use crate::programs::{Program, Programs};
 use crate::queue::Queue;
@@ -67,7 +67,7 @@ impl Host for System {
         self.0.device()
     }
 
-    fn pin(&mut self, engine: &Engine, device: &Device) -> Option<HandleNumber> {
+    fn pin(&mut self, engine: &Engine, device: &Device) -> Result<HandleNumber, NoPin> {
         self.0.pin(engine.child().process(), device)
     }
 
@@ -287,6 +287,7 @@ impl Service {
 fn code(e: Error) -> i32 {
     let c: u32 = match e {
         Error::Streams | Error::NoDevice => 0x8889_000F, // AUDCLNT_E_ENDPOINT_CREATE_FAILED
+        Error::Taken => 0x8889_000A,       // AUDCLNT_E_DEVICE_IN_USE
         Error::Memory => 0x8007_000E,      // E_OUTOFMEMORY
         Error::NotRunning => 0x8889_0010,  // AUDCLNT_E_SERVICE_NOT_RUNNING
         Error::Invalidated => 0x8889_0004, // AUDCLNT_E_DEVICE_INVALIDATED

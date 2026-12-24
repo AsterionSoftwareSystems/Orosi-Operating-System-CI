@@ -7,6 +7,7 @@
 
 use crate::ffi;
 use crate::handle::{Handle, SystemError};
+use crate::pin::{control, Property, GET};
 use crate::text::Text;
 use core::num::NonZeroU32;
 use core::ptr::{null, null_mut};
@@ -18,6 +19,7 @@ const WAVE_OUT: u32 = 2;
 
 const OPEN: u32 = 0;
 const COUNT: u32 = 2;
+const PATH: u32 = 15;
 const DUPLICATE_PIN: u32 = 18;
 const PREFERRED_FORMAT: u32 = 19;
 
@@ -51,6 +53,31 @@ impl Info {
         Self { header: [0; 40 + 2 * size_of::<usize>()], kind: WAVE_OUT, index, device: null_mut(), count: 0, flags: 0, values: Values([0; VALUES]) }
     }
 }
+
+/// KSPROPSETID_Pin
+const PIN: [u8; 16] = [0x60, 0x49, 0x13, 0x8C, 0xAD, 0x51, 0xCF, 0x11, 0x87, 0x8A, 0x94, 0xF8, 1, 0xC1, 0, 0];
+const INSTANCES: u32 = 0;
+const PINS: u32 = 1;
+const DATA_FLOW: u32 = 2;
+const COMMUNICATION: u32 = 7;
+
+/// KSP_PIN
+#[repr(C)]
+struct AboutPin {
+    property: Property,
+    pin: u32,
+    reserved: u32,
+}
+
+/// KSPIN_CINSTANCES
+#[repr(C)]
+#[derive(Default)]
+struct Instances {
+    possible: u32,
+    current: u32,
+}
+
+const _: () = assert!(size_of::<AboutPin>() == 32 && size_of::<Instances>() == 8);
 
 /// An open connection to wdmaud. Pins that were opened through it live on when it is closed, as long as they have a handle.
 pub struct Devices(Handle);
@@ -100,6 +127,53 @@ impl Devices {
         let mut h = [0; size_of::<usize>()];
         h.iter_mut().zip(pin.values.0).for_each(|(d, v)| *d = v);
         Handle::new(usize::from_ne_bytes(h) as ffi::Raw)
+    }
+
+    /// Whether the device plays for somebody else and has no pin left. Opening a pin says only that it did not work.
+    pub fn is_taken(&self, index: u32) -> Result<bool, SystemError> {
+        const IN: u32 = 1;
+        const SINK: u32 = 1;
+        const MOST_PINS: u32 = 64;
+        let filter = self.filter(index)?;
+        let mut pins = 0u32;
+        control(&filter, None, &Property { set: PIN, id: PINS, flags: GET }, &mut pins)?;
+        for pin in 0..pins.min(MOST_PINS) {
+            let about = |id| AboutPin { property: Property { set: PIN, id, flags: GET }, pin, reserved: 0 };
+            let (mut flow, mut communication, mut i) = (0u32, 0u32, Instances::default());
+            control(&filter, None, &about(DATA_FLOW), &mut flow)?;
+            control(&filter, None, &about(COMMUNICATION), &mut communication)?;
+            if (flow, communication) != (IN, SINK) {
+                continue;
+            }
+            control(&filter, None, &about(INSTANCES), &mut i)?;
+            if i.possible != 0 && i.current >= i.possible {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    /// The part of the driver that has the pins for sound.
+    fn filter(&self, index: u32) -> Result<Handle, SystemError> {
+        const UNITS: usize = 520;
+        const PREFIX: usize = 4;
+        const INVALID_DATA: SystemError = SystemError(13);
+        let mut path = [0u16; UNITS];
+        let mut i = Info::new(index as usize);
+        let (address, bytes) = (path.as_mut_ptr() as usize, (UNITS * 2) as u32);
+        i.values.0.iter_mut().zip(address.to_ne_bytes().into_iter().chain(bytes.to_ne_bytes())).for_each(|(d, v)| *d = v);
+        // the driver checks the address and writes no more than these bytes, while this call lasts
+        self.ask(PATH, &mut i)?;
+        // the driver says it with the prefix of the kernel
+        let mut name = Text::<UNITS>::new("\\\\?\\");
+        path.get(PREFIX..).unwrap_or_default().iter().take_while(|u| **u != 0).for_each(|u| name.push(*u));
+        if name.units().len() <= PREFIX {
+            return Err(INVALID_DATA);
+        }
+        // SAFETY: a text that ends with zero.
+        Handle::new(unsafe {
+            ffi::CreateFileW(name.pointer()?, ffi::GENERIC_READ | ffi::GENERIC_WRITE, ffi::FILE_SHARE_READ | ffi::FILE_SHARE_WRITE, null(), ffi::OPEN_EXISTING, 0, null_mut())
+        })
     }
 
     fn ask(&self, request: u32, info: &mut Info) -> Result<(), SystemError> {

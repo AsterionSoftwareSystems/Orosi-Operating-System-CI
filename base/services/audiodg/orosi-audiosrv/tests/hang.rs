@@ -7,7 +7,7 @@
 
 use orosi_audio_engine::{mixer::Mixer, stream::{Port, Status, Stream}};
 use orosi_audio_proto::{format::Format, message::{Answer, Command, HandleNumber, StreamId}};
-use orosi_audiosrv::{engine::Fault, hub::{progress, Device, Error, Host, Hub, Mark, Note, Order}, limits::Who};
+use orosi_audiosrv::{engine::Fault, hub::{progress, Device, Error, Host, Hub, Mark, NoPin, Note, Order}, limits::Who};
 use std::{cell::Cell, num::NonZeroU32, rc::Rc};
 
 const DEVICE: [u8; 16] = [3, 0, 2, 0, 0x80, 0xBB, 0, 0, 0, 0xDC, 5, 0, 8, 0, 32, 0];
@@ -50,7 +50,7 @@ impl Host for World {
         Ok(if ok { Answer::Done } else { Answer::WrongState })
     }
     fn device(&mut self) -> Option<Device> { Some(Device { format: Format::parse(&DEVICE).unwrap(), period: NonZeroU32::new(PERIOD).unwrap() }) }
-    fn pin(&mut self, _: &u32, _: &Device) -> Option<HandleNumber> { Some(NonZeroU32::MIN) }
+    fn pin(&mut self, _: &u32, _: &Device) -> Result<HandleNumber, NoPin> { Ok(NonZeroU32::MIN) }
     fn note(&mut self, _: Note) {}
     fn end(&mut self, _: &u32) { self.mixer = None }
     fn ended(&mut self, _: &u32, _: u32) -> bool { self.mixer.is_none() }

@@ -1271,4 +1271,12 @@ END
 STRINGTABLE
 BEGIN
     IDS_FOLDER_READ_ERROR "The folder could not be read. Try again?"
+    IDS_CHKDSK_CLEAN "The drive was successfully scanned. No errors were found."
+    IDS_CHKDSK_ERRORS "Errors were found on this drive that need to be repaired. Select ""Automatically fix file system errors"" and start again."
+    IDS_CHKDSK_REPAIRED "The drive was successfully repaired."
+    IDS_CHKDSK_LEFT "Some errors on this drive could not be repaired."
+    IDS_CHKDSK_IN_USE "The drive can't be repaired while it's in use. Close all programs and windows that use it, and then try again."
+    IDS_CHKDSK_NO_RIGHTS "You need administrator rights to check this drive."
+    IDS_CHKDSK_NOT_SUPPORTED "The file system of this drive cannot be checked."
+    IDS_CHKDSK_FAILED "There was a problem scanning this drive (error 0x%1!08lX!)."
 END

@@ -99,6 +99,7 @@
 @ stub I_RpcServerIsClientDisconnected
 @ stub I_RpcServerRegisterForwardFunction
 @ stub I_RpcServerSetAddressChangeFn
+@ stdcall I_RpcServerSetConnectionLimits(wstr long long long long)
 @ stdcall I_RpcServerStartListening(ptr)
 @ stdcall I_RpcServerStopListening()
 @ stub I_RpcServerUseProtseq2A

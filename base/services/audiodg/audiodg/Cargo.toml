@@ -1,0 +1,19 @@
+[package]
+name = "audiodg"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+publish = false
+
+# No outside packages, so an offline build has nothing to fetch.
+
+[features]
+# Test-only hooks (deliberate panic path). Built only when a test asks for it;
+# the shipped configuration never enables this.
+testhooks = []
+
+[dependencies]
+orosi-audio-dsp = { path = "../orosi-audio-dsp" }
+orosi-audio-engine = { path = "../orosi-audio-engine" }
+orosi-audio-proto = { path = "../orosi-audio-proto" }
+orosi-audio-win = { path = "../orosi-audio-win" }

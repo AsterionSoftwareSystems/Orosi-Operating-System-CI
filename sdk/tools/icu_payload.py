@@ -169,6 +169,8 @@ def write_msi(root, arch, release, version, output, work):
     wixl_arch, folder, win64, template = MSI_ARCH[arch]
     upgrade = str(uuid.uuid5(UPGRADE_NAMESPACE, arch)).upper()
     wxs = work / "icu.wxs"
+    # The image owns ICU-LICENSE and administrators cannot replace it, so the package has its own name.
+    # Permanent: removing the package must not leave the system without icu.dll.
     wxs.write_text(f'''<?xml version="1.0" encoding="utf-8"?>
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
   <Product Id="*" Name="Orosi ICU {release}" Language="1033" Version="{version}"
@@ -178,11 +180,11 @@ def write_msi(root, arch, release, version, output, work):
     <Media Id="1" Cabinet="icu.cab" EmbedCab="yes"/>
     <Directory Id="TARGETDIR" Name="SourceDir">
       <Directory Id="{folder}">
-        <Component Id="icu" Guid="*" Win64="{win64}"><File Id="icu" Source={quoteattr(str(root / "icu.dll"))} KeyPath="yes"/></Component>
+        <Component Id="icu" Guid="*" Win64="{win64}" Permanent="yes"><File Id="icu" Source={quoteattr(str(root / "icu.dll"))} KeyPath="yes"/></Component>
       </Directory>
       <Directory Id="WindowsFolder">
         <Directory Id="ThirdParty" Name="3rdParty">
-          <Component Id="license" Guid="*" Win64="{win64}"><File Id="license" Source={quoteattr(str(root / LICENSE))} KeyPath="yes"/></Component>
+          <Component Id="license" Guid="*" Win64="{win64}" Permanent="yes"><File Id="license" Name="ICU-{ICU_VERSION}-LICENSE" Source={quoteattr(str(root / LICENSE))} KeyPath="yes"/></Component>
         </Directory>
       </Directory>
     </Directory>
@@ -194,6 +196,10 @@ def write_msi(root, arch, release, version, output, work):
 </Wix>
 ''')
     subprocess.run(["wixl", "-a", wixl_arch, "-o", str(output), str(wxs)], check=True)
+    # wixl writes no file version, and a file without one does not replace a DLL that has one
+    subprocess.run(["msibuild", str(output), "-q",
+                    f"UPDATE `File` SET `Version` = '{ICU_VERSION}.0.0', `Language` = '1033' WHERE `File` = 'icu'"],
+                   check=True)
     if arch == "arm64":
         subprocess.run(["msibuild", str(output), "-s", f"Orosi ICU {release}", "Orosi",
                         template, "{" + str(uuid.uuid4()).upper() + "}"], check=True)

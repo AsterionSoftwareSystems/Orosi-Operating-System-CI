@@ -410,7 +410,7 @@ Ext2QueryRegistrySettings(IN PUNICODE_STRING  RegistryPath)
     } else {
         DEBUG(DL_ERR, ( "Ext2QueryParameters: HidingSuffix not specified.\n"));
     }
-    Ext2Global->sHidingPrefix[HIDINGPAT_LEN - 1] = 0;
+    Ext2Global->sHidingSuffix[HIDINGPAT_LEN - 1] = 0;
 
     Ext2Global->RegistryPath.Buffer = ParameterPath.Buffer;
     Ext2Global->RegistryPath.Length = 0;

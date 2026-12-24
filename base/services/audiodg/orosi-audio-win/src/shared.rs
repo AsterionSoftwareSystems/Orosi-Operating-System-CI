@@ -116,8 +116,15 @@ impl Shared {
         if self.access != Access::Write {
             return;
         }
-        for (i, b) in from.iter().enumerate() {
-            if let Some(p) = self.place::<AtomicU8>(at + i) {
+        let (words, rest) = from.split_at(if at % 4 == 0 { from.len() / 4 * 4 } else { 0 });
+        for (i, s) in words.chunks_exact(4).enumerate() {
+            if let (Some(p), Ok(s)) = (self.place::<AtomicU32>(at.saturating_add(i * 4)), s.try_into()) {
+                p.store(u32::from_le_bytes(s), Ordering::Relaxed);
+            }
+        }
+        let at = at.saturating_add(words.len());
+        for (i, b) in rest.iter().enumerate() {
+            if let Some(p) = self.place::<AtomicU8>(at.saturating_add(i)) {
                 p.store(*b, Ordering::Relaxed);
             }
         }

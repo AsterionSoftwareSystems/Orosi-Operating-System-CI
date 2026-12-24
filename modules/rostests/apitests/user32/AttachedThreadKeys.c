@@ -12,6 +12,7 @@
 static HWND MainWindow, ChildWindow;
 static HANDLE ReadyEvent;
 static LONG MainDown, MainUp, OtherKeys;
+static BOOL OtherWaits;
 
 static void PumpUntil(DWORD Milliseconds)
 {
@@ -32,7 +33,7 @@ static void PumpUntil(DWORD Milliseconds)
     } while ((LONG)(End - GetTickCount()) > 0);
 }
 
-/* Looks for messages of any window all the time */
+/* Looks for messages of any window: all the time, or only when it is woken */
 static DWORD WINAPI ChildThread(PVOID Parameter)
 {
     MSG Msg;
@@ -45,6 +46,16 @@ static DWORD WINAPI ChildThread(PVOID Parameter)
 
     for (;;)
     {
+        if (OtherWaits)
+        {
+            if (GetMessageW(&Msg, NULL, 0, 0) <= 0)
+                return 0;
+            if (Msg.message == WM_KEYDOWN)
+                InterlockedIncrement(&OtherKeys);
+            DispatchMessageW(&Msg);
+            continue;
+        }
+
         MsgWaitForMultipleObjects(0, NULL, FALSE, 1, QS_ALLINPUT);
         while (PeekMessageW(&Msg, NULL, 0, 0, PM_REMOVE))
         {
@@ -55,6 +66,32 @@ static DWORD WINAPI ChildThread(PVOID Parameter)
             DispatchMessageW(&Msg);
         }
     }
+}
+
+/* A key for this thread, then one for the other thread, and nothing after them */
+static void Test_KeyBehindKey(void)
+{
+    DWORD End;
+
+    OtherWaits = TRUE;
+    PumpUntil(100);
+    MainDown = OtherKeys = 0;
+
+    keybd_event('A', 0, 0, 0);
+    Sleep(50);
+    SetFocus(ChildWindow);
+    keybd_event('B', 0, 0, 0);
+    Sleep(500);
+
+    End = GetTickCount() + 2000;
+    while (MainDown + OtherKeys < 2 && (LONG)(End - GetTickCount()) > 0)
+        PumpUntil(10);
+    ok(MainDown + OtherKeys == 2, "This thread got %ld keys, the other one %ld\n", MainDown, OtherKeys);
+    ok(OtherKeys >= 1, "The other thread got no key\n");
+
+    keybd_event('A', 0, KEYEVENTF_KEYUP, 0);
+    keybd_event('B', 0, KEYEVENTF_KEYUP, 0);
+    PumpUntil(100);
 }
 
 START_TEST(AttachedThreadKeys)
@@ -97,6 +134,8 @@ START_TEST(AttachedThreadKeys)
         ok(MainDown == KEYS, "WM_KEYDOWN %ld, expected %d\n", MainDown, KEYS);
         ok(MainUp == KEYS, "WM_KEYUP %ld, expected %d\n", MainUp, KEYS);
         ok(OtherKeys == 0, "The other thread got %ld key messages\n", OtherKeys);
+
+        Test_KeyBehindKey();
     }
 
     PostThreadMessageW(ThreadId, WM_QUIT, 0, 0);

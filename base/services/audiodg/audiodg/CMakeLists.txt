@@ -14,7 +14,9 @@ add_rust_executable(audiodg
         api-ms-win-crt-string-l1-1-0
         api-ms-win-crt-time-l1-1-0)
 
-# FILE form, like registry_inf: a literal path keeps the file list off $<TARGET_FILE:audiodg>
-add_cd_file(TARGET audiodg
+# FILE form, like registry_inf: a literal path keeps the file list off
+# $<TARGET_FILE:audiodg>; TARGET names the custom target, which carries the
+# dependency into the image build.
+add_cd_file(TARGET audiodg_rust
             FILE ${CMAKE_CURRENT_BINARY_DIR}/audiodg.exe
             DESTINATION reactos/system32 FOR all)

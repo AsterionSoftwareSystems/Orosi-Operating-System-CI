@@ -8606,6 +8606,9 @@ UINT MSI_InstallPackage( MSIPACKAGE *package, LPCWSTR szPackagePath,
     {
         WARN("installation failed, running rollback script\n");
         execute_script( package, SCRIPT_ROLLBACK );
+#ifdef __REACTOS__
+        msi_cancel_swaps( package );
+#endif
     }
 #ifdef __REACTOS__
     if (package->need_rollback) msi_restore_products( package );

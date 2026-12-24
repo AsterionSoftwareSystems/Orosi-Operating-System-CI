@@ -138,6 +138,7 @@ list(APPEND SOURCE
     ObTraverse.c
     NtOpenFileBackupIntent.c
     NtQueryAttributesFile.c
+    NtQueryEaFile.c
     NtQueryInformationFile.c
     NtQueryDirectoryFile.c
     NtQueryInformationProcess.c

@@ -951,8 +951,13 @@ LdrpRunInitializeRoutines(IN PCONTEXT Context OPTIONAL)
             }
         }
 
-        /* Set the flag */
-        LdrEntry->Flags |= LDRP_ENTRY_PROCESSED;
+        /* From here on, other threads may use the module without the loader lock */
+        if (!(LdrEntry->Flags & LDRP_ENTRY_PROCESSED))
+        {
+            LdrpLockModuleList();
+            LdrEntry->Flags |= LDRP_ENTRY_PROCESSED;
+            LdrpUnlockModuleList();
+        }
         NextEntry = NextEntry->Flink;
     }
 
@@ -2894,6 +2899,7 @@ LdrpInitializeProcess(IN PCONTEXT Context,
     //InsertTailList(&RtlCriticalSectionList, &LdrpLoaderLock.DebugInfo->ProcessLocksList);
     //LdrpLoaderLock.DebugInfo->CriticalSection = &LdrpLoaderLock;
     RtlInitializeCriticalSection(&LdrpLoaderLock);
+    LdrpInitializeModuleListLock();
     LdrpLoaderLockInit = TRUE;
 
     /* Check if User Stack Trace Database support was requested */

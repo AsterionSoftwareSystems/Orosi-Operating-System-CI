@@ -885,70 +885,29 @@ GetModuleFileNameW(HINSTANCE hModule,
                    LPWSTR lpFilename,
                    DWORD nSize)
 {
-    PLIST_ENTRY ModuleListHead, Entry;
-    PLDR_DATA_TABLE_ENTRY Module;
+    UNICODE_STRING FileName;
     ULONG Length = 0;
-    ULONG_PTR Cookie;
-    PPEB Peb;
+    NTSTATUS Status;
 
     hModule = BasepMapModuleHandle(hModule, FALSE);
 
-    /* Upscale nSize from chars to bytes */
-    nSize *= sizeof(WCHAR);
+    RtlInitEmptyUnicodeString(&FileName, lpFilename, (USHORT)min(nSize, UNICODE_STRING_MAX_CHARS) * sizeof(WCHAR));
 
     _SEH2_TRY
     {
-        /* We don't use per-thread cur dir now */
-        //PRTL_PERTHREAD_CURDIR PerThreadCurdir = (PRTL_PERTHREAD_CURDIR)teb->NtTib.SubSystemTib;
-
-        Peb = NtCurrentPeb ();
-
-        /* Acquire a loader lock */
-        LdrLockLoaderLock(LDR_LOCK_LOADER_LOCK_FLAG_RAISE_ON_ERRORS, NULL, &Cookie);
-
-        /* Traverse the module list */
-        ModuleListHead = &Peb->Ldr->InLoadOrderModuleList;
-        Entry = ModuleListHead->Flink;
-        while (Entry != ModuleListHead)
+        Status = LdrGetDllFullName(hModule, &FileName);
+        if (Status != STATUS_DLL_NOT_FOUND)
         {
-            Module = CONTAINING_RECORD(Entry, LDR_DATA_TABLE_ENTRY, InLoadOrderLinks);
-
-            /* Check if this is the requested module */
-            if (Module->DllBase == (PVOID)hModule)
-            {
-                /* Calculate size to copy */
-                Length = min(nSize, Module->FullDllName.MaximumLength);
-
-                /* Copy contents */
-                RtlMoveMemory(lpFilename, Module->FullDllName.Buffer, Length);
-
-                /* Subtract a terminating zero */
-                if (Length == Module->FullDllName.MaximumLength)
-                {
-                    Length -= sizeof(WCHAR);
-                    SetLastError(ERROR_SUCCESS);
-                }
-                else
-                {
-                    SetLastError(ERROR_INSUFFICIENT_BUFFER);
-                }
-
-                /* Break out of the loop */
-                break;
-            }
-
-            /* Advance to the next entry */
-            Entry = Entry->Flink;
+            Length = FileName.Length;
+            SetLastError(NT_SUCCESS(Status) ? ERROR_SUCCESS : ERROR_INSUFFICIENT_BUFFER);
         }
     }
     _SEH2_EXCEPT(EXCEPTION_EXECUTE_HANDLER)
     {
         BaseSetLastNTError(_SEH2_GetExceptionCode());
         Length = 0;
-    } _SEH2_END
-
-    /* Release the loader lock */
-    LdrUnlockLoaderLock(LDR_UNLOCK_LOADER_LOCK_FLAG_RAISE_ON_ERRORS, Cookie);
+    }
+    _SEH2_END;
 
     return Length / sizeof(WCHAR);
 }
@@ -1018,6 +977,10 @@ BasepGetModuleHandleExW(BOOLEAN NoLock, DWORD dwPublicFlags, LPCWSTR lpwModuleNa
     /* Validate parameters */
     dwValid = BasepGetModuleHandleExParameterValidation(dwPublicFlags, lpwModuleName, phModule);
     ASSERT(dwValid == BASEP_GET_MODULE_HANDLE_EX_PARAMETER_VALIDATION_CONTINUE);
+
+    /* Only a change of the reference count has to wait for the loader */
+    if (dwPublicFlags & GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT)
+        NoLock = TRUE;
 
     /* Acquire lock if necessary */
     if (!NoLock)

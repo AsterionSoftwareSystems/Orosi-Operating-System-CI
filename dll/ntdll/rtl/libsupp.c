@@ -879,7 +879,7 @@ RtlPcToFileHeader(IN PVOID PcValue,
     PLDR_DATA_TABLE_ENTRY Module;
     PVOID ImageBase = NULL;
 
-    RtlEnterCriticalSection (NtCurrentPeb()->LoaderLock);
+    LdrpLockModuleList();
     ModuleListHead = &NtCurrentPeb()->Ldr->InLoadOrderModuleList;
     Entry = ModuleListHead->Flink;
     while (Entry != ModuleListHead)
@@ -894,7 +894,7 @@ RtlPcToFileHeader(IN PVOID PcValue,
         }
         Entry = Entry->Flink;
     }
-    RtlLeaveCriticalSection (NtCurrentPeb()->LoaderLock);
+    LdrpUnlockModuleList();
 
     *BaseOfImage = ImageBase;
     return ImageBase;

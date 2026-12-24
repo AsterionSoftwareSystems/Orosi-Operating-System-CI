@@ -586,13 +586,13 @@ jobs:
         mkdir -p apitests-out/amd64 apitests-out/wow64
         find "$OUT/modules/rostests/apitests" -type f -name '*_apitest.exe' -exec cp -v {} apitests-out/amd64/ \;
         # Helpers the apitests start from beside them.
-        find "$OUT/modules/rostests/apitests" -type f \( -name '*_helper.exe' -o -name 'sandbox_unsigned.dll' \) -exec cp -v {} apitests-out/amd64/ \;
+        find "$OUT/modules/rostests/apitests" -type f \( -name '*_helper.exe' -o -name 'mmdevapi_child.exe' -o -name 'sandbox_unsigned.dll' \) -exec cp -v {} apitests-out/amd64/ \;
         # The appinfo test probes (add_rostests_file targets) run beside appinfo_apitest.
         [ -d "$OUT/modules/rostests/apitests/appinfo" ] && find "$OUT/modules/rostests/apitests/appinfo" -type f -name 'appinfo_*.exe' ! -name '*_apitest.exe' -exec cp -v {} apitests-out/amd64/ \;
         # wevtapi_apitest PublisherMetadata loads its test provider (a resource-only DLL) from beside it.
         [ -d "$OUT/modules/rostests/apitests/wevtapi" ] && find "$OUT/modules/rostests/apitests/wevtapi" -type f -name 'wevtapi_*.dll' -exec cp -v {} apitests-out/amd64/ \;
         if [ -d "$OUT/_wow64_i386/modules/rostests/apitests" ]; then
-          find "$OUT/_wow64_i386/modules/rostests/apitests" -type f -name '*_apitest.exe' -exec cp -v {} apitests-out/wow64/ \;
+          find "$OUT/_wow64_i386/modules/rostests/apitests" -type f \( -name '*_apitest.exe' -o -name 'mmdevapi_child.exe' \) -exec cp -v {} apitests-out/wow64/ \;
         fi
         find "$OUT/modules/rostests/tests" -type f \( -name 'lowil.exe' -o -name 'lowilrun.exe' -o -name 'elevadm.exe' -o -name 'uacvirt.exe' -o -name 'uacvirt_m.exe' -o -name 'uacvirt_a.exe' \) -exec cp -v {} apitests-out/amd64/ \;
         if [ -d "$OUT/_wow64_i386/modules/rostests/tests" ]; then
@@ -802,12 +802,8 @@ jobs:
 
   ntfslib-host-tests:
     if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.lrm_rs == 'on') }}
-    # The host tests of the NTFS library, outside the image build: the
-    # volume check (index walk unit test, cluster claim smoke test), a
-    # directory index that grows past its base record, a size change made
-    # with the automatic timestamps masked (the cleanup-time persist), and
-    # the shape verifier, which also runs after every change here. Built
-    # under ASan and UBSan with the library's asserts live.
+    # All host tests of the NTFS library, outside the image build, under
+    # ASan and UBSan with the library's asserts live.
     runs-on: ubuntu-24.04
     # Minutes normally; a wedged runner must not hold it for hours
     timeout-minutes: 45
@@ -823,7 +819,7 @@ jobs:
       timeout-minutes: 15
       run: |
         sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 update
-        sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 install -y g++ cmake ninja-build pkg-config libfuse3-dev ntfs-3g
+        sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 install -y g++ cmake ninja-build pkg-config libfuse3-dev ntfs-3g fuse3 fakeroot xxd libwim-dev
 
     - name: Configure
       run: |
@@ -832,15 +828,30 @@ jobs:
 
     - name: Build
       run: |
-        cmake --build build/ntfslib-linux --target ntfslib_check_split_trim_test ntfslib_size_persist_times_test ntfslib_lookup_index_cache_test ntfslib_mft_mirror_fallback_test ntfslib_corrupt_runlist_dirty_test ntfslib_lost_write_dirty_test ntfslib_fuse
+        cmake --build build/ntfslib-linux
 
     - name: Run the host tests
       env:
-        ASAN_OPTIONS: detect_leaks=1:abort_on_error=1
+        ASAN_OPTIONS: detect_leaks=1:abort_on_error=1:verify_asan_link_order=0
         UBSAN_OPTIONS: print_stacktrace=1
         NTFSLIB_KEEP_FAILED: ${{ runner.temp }}/ntfslib-failed
+        # Raise it with every new test: CMake leaves tests out when a tool is missing.
+        NTFSLIB_TESTS: 62
+      # All tests but create, which fails on a known bug (ntfslib-create-rollback-bitmap).
       run: |
-        ctest --test-dir build/ntfslib-linux --output-on-failure -R "check_split_trim|check_claim|grow_fragmented_index|size_persist_times|verify_shape|check_attrlist|data_mapping_spill|check_shape|index_spill|crash_consistency|lookup_index_cache|mft_mirror_fallback|corrupt_runlist_dirty|lost_write_dirty|full_base_growth|format_4k"
+        mounts='linux_(compressed_write|crash_consistency|mount_write|security_write|sparse_write)$'
+        ctest --test-dir build/ntfslib-linux -N -E "linux_create$" -O "$RUNNER_TEMP/list.txt"
+        n=$(sed -n 's/^Total Tests: //p' "$RUNNER_TEMP/list.txt")
+        [ "$n" -ge "$NTFSLIB_TESTS" ] || { echo "::error::$n NTFS host tests, expected at least $NTFSLIB_TESTS: a tool is missing"; exit 1; }
+        status=0
+        ctest --test-dir build/ntfslib-linux -j3 --output-on-failure --no-tests=error -E "linux_create$|$mounts" -O "$RUNNER_TEMP/user.txt" || status=1
+        # NTFS-3G may mount only as root here.
+        sudo --preserve-env=ASAN_OPTIONS,UBSAN_OPTIONS,NTFSLIB_KEEP_FAILED "$(command -v ctest)" --test-dir build/ntfslib-linux -V --no-tests=error -R "$mounts" -O "$RUNNER_TEMP/root.txt" || status=1
+        if [ -d "$NTFSLIB_KEEP_FAILED" ]; then sudo chmod -R a+rX "$NTFSLIB_KEEP_FAILED"; fi
+        # FUSE, python3 and the right to mount are there, so a skip is an error.
+        if grep -hF "***Skipped" "$RUNNER_TEMP/user.txt" "$RUNNER_TEMP/root.txt"; then echo "::error::NTFS host tests were skipped"; status=1; fi
+        grep -qF "NTFS-3G cross-check: 1" "$RUNNER_TEMP/root.txt" || { echo "::error::crash_consistency did not read the volume with NTFS-3G"; status=1; }
+        exit $status
 
     - name: Upload the images of failed host tests
       if: ${{ failure() }}
@@ -1464,7 +1475,7 @@ jobs:
             ForEach-Object { Copy-Item -Verbose $_.FullName apitests-out/amd64/ }
         # Helpers the apitests start from beside them.
         Get-ChildItem -Recurse "$out/modules/rostests/apitests" -File |
-            Where-Object { $_.Name -like '*_helper.exe' -or $_.Name -eq 'sandbox_unsigned.dll' } |
+            Where-Object { $_.Name -like '*_helper.exe' -or $_.Name -in 'mmdevapi_child.exe', 'sandbox_unsigned.dll' } |
             ForEach-Object { Copy-Item -Verbose $_.FullName apitests-out/amd64/ }
         if (Test-Path "$out/modules/rostests/apitests/appinfo") {
             Get-ChildItem -Recurse "$out/modules/rostests/apitests/appinfo" -Filter 'appinfo_*.exe' -File |
@@ -1472,7 +1483,8 @@ jobs:
                 ForEach-Object { Copy-Item -Verbose $_.FullName apitests-out/amd64/ }
         }
         if (Test-Path "$out/_wow64_i386/modules/rostests/apitests") {
-            Get-ChildItem -Recurse "$out/_wow64_i386/modules/rostests/apitests" -Filter '*_apitest.exe' -File |
+            Get-ChildItem -Recurse "$out/_wow64_i386/modules/rostests/apitests" -File |
+                Where-Object { $_.Name -like '*_apitest.exe' -or $_.Name -eq 'mmdevapi_child.exe' } |
                 ForEach-Object { Copy-Item -Verbose $_.FullName apitests-out/wow64/ }
         }
         Get-ChildItem -Recurse "$out/modules/rostests/tests" -File |

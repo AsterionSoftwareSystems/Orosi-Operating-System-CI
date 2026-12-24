@@ -6,6 +6,7 @@
  */
 
 #include "precomp.h"
+#include <winuser.h>
 
 #define ROUNDS 100
 

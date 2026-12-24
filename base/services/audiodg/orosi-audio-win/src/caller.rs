@@ -1,0 +1,214 @@
+// PROJECT:     Orosi audio engine
+// LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
+// PURPOSE:     Programs that use the service
+// COPYRIGHT:   Copyright 2026 Leeway Open Software
+
+//! Which user a caller is and what it may do comes from the connection. The process is only used to give it handles, and
+//! only if it belongs to the same user and Windows session as the connection.
+
+use crate::ffi::{self, Raw};
+use crate::handle::{Event, Handle, SystemError};
+use core::num::NonZeroU32;
+use core::ptr::null_mut;
+
+const ACCESS_DENIED: SystemError = SystemError(5);
+const INVALID_HANDLE: SystemError = SystemError(6);
+const MEDIUM: u32 = 0x2000;
+
+/// A binding handle that rpcrt4 has given to a server routine.
+#[derive(Clone, Copy)]
+pub struct Binding(Raw);
+
+impl Binding {
+    /// # Safety
+    /// `h` is the binding handle of the call that this thread carries out now.
+    pub unsafe fn new(h: Raw) -> Self {
+        Self(h)
+    }
+}
+
+/// The user id (SID) of a caller.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct User {
+    sid: [u8; 68],
+    bytes: usize,
+}
+
+impl User {
+    pub fn sid(&self) -> &[u8] {
+        self.sid.get(..self.bytes).unwrap_or(&[])
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Identity {
+    user: User,
+    session: u32,
+    weak: bool,
+}
+
+pub struct Caller {
+    pub process: Handle,
+    pub process_id: u32,
+    pub user: User,
+    /// Restricted, below medium integrity, or in an AppContainer.
+    pub weak: bool,
+}
+
+impl Caller {
+    pub fn of(binding: Binding) -> Result<Self, SystemError> {
+        // SAFETY: the binding belongs to the running call.
+        let status = unsafe { ffi::RpcImpersonateClient(binding.0) };
+        if status != 0 {
+            return Err(SystemError(status as u32));
+        }
+        let mut token = null_mut();
+        // SAFETY: a place for the handle. The thread always stops acting as the client.
+        let token = unsafe {
+            let ok = ffi::OpenThreadToken(ffi::GetCurrentThread(), ffi::TOKEN_QUERY, 1, &mut token) != 0;
+            let error = SystemError::last();
+            if ffi::RpcRevertToSelfEx(binding.0) != 0 {
+                // carrying on as somebody else would be worse than ending
+                ffi::TerminateProcess(ffi::GetCurrentProcess(), 1);
+            }
+            if ok { Handle::new(token)? } else { return Err(error) }
+        };
+        let connection = identity(&token)?;
+
+        let mut process = null_mut();
+        let access = ffi::PROCESS_DUP_HANDLE | ffi::PROCESS_QUERY_INFORMATION | ffi::SYNCHRONIZE;
+        // SAFETY: as above.
+        let status = unsafe { ffi::I_RpcOpenClientProcess(binding.0, access, &mut process) };
+        if status != 0 {
+            return Err(SystemError(status as u32));
+        }
+        let process = Handle::new(process)?;
+        // SAFETY: open handles.
+        let (process_id, token) = unsafe {
+            let mut token = null_mut();
+            if ffi::OpenProcessToken(process.raw(), ffi::TOKEN_QUERY, &mut token) == 0 {
+                return Err(SystemError::last());
+            }
+            (ffi::GetProcessId(process.raw()), Handle::new(token)?)
+        };
+        let own = identity(&token)?;
+        if own.user != connection.user || own.session != connection.session {
+            return Err(ACCESS_DENIED);
+        }
+        // a program may lock itself down after it has connected, so the weaker one of the two counts
+        Ok(Self { process, process_id, user: connection.user, weak: connection.weak || own.weak })
+    }
+}
+
+fn identity(token: &Handle) -> Result<Identity, SystemError> {
+    let mut user = User { sid: [0; 68], bytes: 0 };
+    sid(token, ffi::TOKEN_USER, |sid| user = sid)?;
+    let session = number(token, ffi::TOKEN_SESSION_ID)?;
+    let container = number(token, ffi::TOKEN_IS_APP_CONTAINER)?;
+    // SAFETY: open handle.
+    let restricted = unsafe { ffi::IsTokenRestricted(token.raw()) } != 0;
+    let mut level = 0;
+    // a label has one part, which is the level
+    sid(token, ffi::TOKEN_INTEGRITY_LEVEL, |sid| level = sid.sid().last_chunk::<4>().map_or(0, |v| u32::from_le_bytes(*v)))?;
+    Ok(Identity { user, session, weak: restricted || container != 0 || level < MEDIUM })
+}
+
+#[repr(C, align(8))]
+struct Buffer([u8; 200]);
+
+/// Fills the buffer. What the system writes can contain pointers into it, so it must not be moved afterwards.
+fn information(token: &Handle, class: u32, b: &mut [u8]) -> Result<(), SystemError> {
+    let mut n = 0;
+    // SAFETY: a buffer with its length.
+    if unsafe { ffi::GetTokenInformation(token.raw(), class, b.as_mut_ptr().cast(), b.len() as u32, &mut n) } == 0 {
+        return Err(SystemError::last());
+    }
+    Ok(())
+}
+
+fn number(token: &Handle, class: u32) -> Result<u32, SystemError> {
+    // some classes accept no other length
+    let mut b = [0; 4];
+    information(token, class, &mut b).map(|()| u32::from_le_bytes(b))
+}
+
+/// For the two classes whose data start with `SID_AND_ATTRIBUTES`.
+fn sid(token: &Handle, class: u32, to: impl FnOnce(User)) -> Result<(), SystemError> {
+    let mut b = Buffer([0; 200]);
+    information(token, class, &mut b.0)?;
+    let mut u = User { sid: [0; 68], bytes: 0 };
+    // SAFETY: the system has put the SID into the buffer, which has not moved.
+    unsafe {
+        let sid = b.0.as_ptr().cast::<Raw>().read();
+        let n = ffi::GetLengthSid(sid) as usize;
+        if ffi::CopySid(u.sid.len() as u32, u.sid.as_mut_ptr().cast(), sid) == 0 {
+            return Err(SystemError::last());
+        }
+        u.bytes = n;
+    }
+    to(u);
+    Ok(())
+}
+
+/// What a program may do with a section of its stream.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum View {
+    Read,
+    ReadWrite,
+}
+
+/// Makes a handle in the program.
+pub fn give(process: &Handle, h: &Handle, view: View) -> Result<NonZeroU32, SystemError> {
+    let access = match view { View::Read => ffi::FILE_MAP_READ, View::ReadWrite => ffi::FILE_MAP_READ | ffi::FILE_MAP_WRITE };
+    let mut there = null_mut();
+    // SAFETY: open handles and a place for the result.
+    if unsafe { ffi::DuplicateHandle(ffi::GetCurrentProcess(), h.raw(), process.raw(), &mut there, access, 0, 0) } == 0 {
+        return Err(SystemError::last());
+    }
+    NonZeroU32::new(there as usize as u32).ok_or(INVALID_HANDLE)
+}
+
+/// Closes a handle that `give` has made, because the program will not hear of it.
+pub fn take_back(process: &Handle, n: NonZeroU32) {
+    let mut h = null_mut();
+    // SAFETY: open handle. If the program has closed or replaced its handle meanwhile, that is its own loss.
+    unsafe {
+        if ffi::DuplicateHandle(process.raw(), number_to_handle(n), ffi::GetCurrentProcess(), &mut h, 0, 0, ffi::DUPLICATE_CLOSE_SOURCE | ffi::DUPLICATE_SAME_ACCESS) != 0 {
+            ffi::CloseHandle(h);
+        }
+    }
+}
+
+/// Copies an event of the program. The program must be allowed to set it: the copy is made with the program's own rights,
+/// and only a handle that had `EVENT_MODIFY_STATE` before is accepted.
+pub fn take_event(process: &Handle, n: u32) -> Result<Event, SystemError> {
+    // 0, the pseudo handles, and numbers that are no handles
+    let n = NonZeroU32::new(n).filter(|n| n.get() & 3 == 0 && n.get() <= i32::MAX as u32).ok_or(INVALID_HANDLE)?;
+    let mut h = null_mut();
+    // SAFETY: open handles and a place for the result.
+    if unsafe { ffi::DuplicateHandle(process.raw(), number_to_handle(n), ffi::GetCurrentProcess(), &mut h, 0, 0, ffi::DUPLICATE_SAME_ACCESS) } == 0 {
+        return Err(SystemError::last());
+    }
+    let h = Handle::new(h)?;
+    let mut basic = [0u32; 14];
+    let mut kind = [0u64; 128];
+    // SAFETY: buffers with their lengths. Type information starts with a UNICODE_STRING whose text lies in the buffer.
+    let is_event = unsafe {
+        if ffi::NtQueryObject(h.raw(), 0, basic.as_mut_ptr().cast(), size_of_val(&basic) as u32, null_mut()) < 0
+            || ffi::NtQueryObject(h.raw(), 2, kind.as_mut_ptr().cast(), size_of_val(&kind) as u32, null_mut()) < 0
+        {
+            return Err(INVALID_HANDLE);
+        }
+        let name = kind.as_ptr().cast::<ffi::UnicodeString>().read();
+        name.bytes == 10 && core::slice::from_raw_parts(name.text, 5).iter().copied().eq("Event".encode_utf16())
+    };
+    let granted = basic.get(1).copied().unwrap_or(0);
+    if !is_event || granted & ffi::EVENT_MODIFY_STATE == 0 {
+        return Err(INVALID_HANDLE);
+    }
+    Ok(Event::from_handle(h))
+}
+
+fn number_to_handle(n: NonZeroU32) -> Raw {
+    n.get() as i32 as isize as Raw
+}

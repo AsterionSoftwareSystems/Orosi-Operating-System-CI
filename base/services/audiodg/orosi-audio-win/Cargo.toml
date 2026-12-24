@@ -1,0 +1,17 @@
+[package]
+name = "orosi-audio-win"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+description = "The Windows calls of the Orosi audio engine: shared memory, handles, pipes, waiting"
+publish = false
+
+[lib]
+name = "orosi_audio_win"
+
+[dependencies]
+orosi-audio-engine = { path = "../orosi-audio-engine" }
+orosi-audio-proto = { path = "../orosi-audio-proto" }
+
+[dev-dependencies]
+orosi-audio-dsp = { path = "../orosi-audio-dsp" }

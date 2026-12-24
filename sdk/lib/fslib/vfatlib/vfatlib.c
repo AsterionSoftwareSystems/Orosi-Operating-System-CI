@@ -689,13 +689,17 @@ VfatChkdsk(
 
         /* Close the volume */
         fs_close(FsCheckFlags & FSCHECK_READ_WRITE);
-        if (!fs_repaired())
+        if (fs_problems_left())
+            VfatPrint("Some of the problems cannot be repaired by this check.\n");
+        if (!fs_repaired() && !fs_problems_left())
             Status = STATUS_SUCCESS;
         else if (FsCheckFlags & FSCHECK_READ_WRITE)
-            Status = FMIFS_CHKDSK_STATUS(FMIFS_CHKDSK_REPAIRED);
+            Status = FMIFS_CHKDSK_STATUS((fs_repaired() ? FMIFS_CHKDSK_REPAIRED : 0) |
+                                         (fs_problems_left() ? FMIFS_CHKDSK_PROBLEMS_LEFT : 0));
         else
         {
-            VfatPrint("Problems were found but not repaired. Run chkdsk with /f to repair them.\n");
+            if (fs_repaired())
+                VfatPrint("Problems were found but not repaired. Run chkdsk with /f to repair them.\n");
             Status = STATUS_DISK_CORRUPT_ERROR;
         }
         Completed = TRUE;

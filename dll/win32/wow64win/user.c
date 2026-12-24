@@ -6209,6 +6209,13 @@ NTSTATUS WINAPI wow64_NtUserSetSystemCursor( UINT *args )
     return NtUserSetSystemCursor( cursor, id );
 }
 
+NTSTATUS WINAPI wow64_NtUserSetThemeActive( UINT *args )
+{
+    BOOL active = get_ulong( &args );
+
+    return NtUserSetThemeActive( active );
+}
+
 NTSTATUS WINAPI wow64_NtUserPaintDesktop( UINT *args )
 {
     HDC hdc = get_handle( &args );

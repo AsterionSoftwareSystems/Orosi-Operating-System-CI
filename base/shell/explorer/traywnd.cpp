@@ -3698,6 +3698,9 @@ ChangePos:
 
     LRESULT OnThemeChanged(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled)
     {
+        /* The session may now draw a different theme (e.g. the machine default
+           after a Themes service restart): report what is really loaded. */
+        ExplorerReportSessionTheme();
         UpdateDarkModeProp(m_hWnd);
         /* Sizes fitted under the previous theme no longer hold for any edge */
         m_FittedEdges = 0;

@@ -1478,6 +1478,17 @@ SpiNotifyNCMetricsChanged(VOID)
     return TRUE;
 }
 
+/* Recompute the metrics that depend on SRVINFO_APIHOOK and let windows recalculate their frames. */
+VOID
+SpiThemeCaptionMetricsChanged(VOID)
+{
+    InitMetrics();
+    SpiNotifyNCMetricsChanged();
+    /* The frame move above is SWP_NOREDRAW; repaint so open windows show the
+       new caption live, as the caption-alignment case does. */
+    SpiRedrawAllFrames();
+}
+
 static
 UINT_PTR
 SpiGetSet(UINT uiAction, UINT uiParam, PVOID pvParam, FLONG fl)

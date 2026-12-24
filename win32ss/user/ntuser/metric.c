@@ -55,10 +55,23 @@ IntInitMetricValues(_Out_writes_(SM_CMETRICS) INT *piSysMet, _In_ ULONG Width, _
     piSysMet[SM_CYVIRTUALSCREEN] = V(Height);
 
     /* NC area sizes */
-    piSysMet[SM_CYCAPTION] = V(gspv.ncm.iCaptionHeight) + 1;
+    /* Theme sizes only with the hook registered and the session theme chosen; else the classic 19 px pair. */
     piSysMet[SM_CYSMCAPTION] = V(gspv.ncm.iSmCaptionHeight) + 1;
-    piSysMet[SM_CXSIZE] = max(V(gspv.ncm.iCaptionWidth), 8);
-    piSysMet[SM_CYSIZE] = V(gspv.ncm.iCaptionHeight);              // 18;
+    if ((!(gpsi->dwSRVIFlags & SRVINFO_APIHOOK) ||
+         !(gpsi->dwSRVIFlags & SRVINFO_THEMEACTIVE)) &&
+        gspv.ncm.iCaptionWidth == UserScaleForSystemDpi(46) &&
+        gspv.ncm.iCaptionHeight == UserScaleForSystemDpi(32))
+    {
+        piSysMet[SM_CYCAPTION] = D(19) + 1;
+        piSysMet[SM_CXSIZE] = max(D(19), 8);
+        piSysMet[SM_CYSIZE] = D(19);
+    }
+    else
+    {
+        piSysMet[SM_CYCAPTION] = V(gspv.ncm.iCaptionHeight) + 1;
+        piSysMet[SM_CXSIZE] = max(V(gspv.ncm.iCaptionWidth), 8);
+        piSysMet[SM_CYSIZE] = V(gspv.ncm.iCaptionHeight);              // 18;
+    }
     piSysMet[SM_CXSMSIZE] = V(gspv.ncm.iSmCaptionWidth);   // 12; XP: piSysMet(SM_CYSMCAPTION) - 1
     piSysMet[SM_CYSMSIZE] = V(gspv.ncm.iSmCaptionHeight);  // 14;
     piSysMet[SM_CXBORDER] = 1;

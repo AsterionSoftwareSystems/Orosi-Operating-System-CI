@@ -502,6 +502,18 @@ static void UXTHEME_SaveSystemMetrics(struct system_metrics *metrics, BOOL send_
     SetThreadDpiAwarenessContext(old_context);
 }
 
+void UXTHEME_NotifyThemeActive(BOOL bActive)
+{
+    typedef BOOL (WINAPI *PSETTHEMEACTIVE)(BOOL);
+    static PSETTHEMEACTIVE set_theme_active;
+
+    /* Same GetProcAddress-on-user32 pattern as ThemeHooksInstall. */
+    if (!set_theme_active)
+        set_theme_active = (PSETTHEMEACTIVE)GetProcAddress(GetModuleHandleW(L"user32.dll"), "SetThemeActive");
+    if (set_theme_active)
+        set_theme_active(bActive);
+}
+
 /***********************************************************************
  *      UXTHEME_SetActiveTheme
  *
@@ -538,7 +550,11 @@ HRESULT UXTHEME_SetActiveTheme(PTHEME_FILE tf)
             RegCloseKey(hKey);
         }
         if (loaded_before && same_theme)
+        {
+            /* EnableTheming(FALSE) keeps LoadedBefore set; report the state anyway. */
+            UXTHEME_NotifyThemeActive(TRUE);
             return MSSTYLES_SetActiveTheme(tf, FALSE);
+        }
 
         if (!loaded_before && ret)
             UXTHEME_SaveUnthemedSystemMetrics(&metrics);
@@ -598,6 +614,8 @@ HRESULT UXTHEME_SetActiveTheme(PTHEME_FILE tf)
         if (UXTHEME_GetUnthemedSystemMetrics(&metrics))
             UXTHEME_SaveSystemMetrics(&metrics, TRUE);
     }
+    if (SUCCEEDED(hr))
+        UXTHEME_NotifyThemeActive(tf != NULL);
     return hr;
 }
 
@@ -753,6 +771,7 @@ HRESULT WINAPI EnableTheming(BOOL fEnable)
             RegSetValueExW(hKey, L"ThemeActive", 0, REG_SZ, (BYTE *)L"0", 2 * sizeof(WCHAR));
             RegCloseKey(hKey);
         }
+        UXTHEME_NotifyThemeActive(fEnable);
 #ifdef __REACTOS__
         UXTHEME_broadcast_theme_changed(NULL, fEnable);
 #else

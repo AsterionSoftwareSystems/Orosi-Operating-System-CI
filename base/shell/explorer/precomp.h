@@ -630,4 +630,7 @@ Tray_OnStartMenuDismissed(ITrayWindow* Tray);
 HRESULT
 IsSameObject(IN IUnknown *punk1, IN IUnknown *punk2);
 
+VOID
+ExplorerReportSessionTheme(VOID);
+
 #endif /* _EXPLORER_PRECOMP__H_ */

@@ -82,6 +82,7 @@ NTSTATUS FASTCALL InitSessionImpl(VOID);
 /*************** METRIC.C ***************/
 
 BOOL NTAPI InitMetrics(VOID);
+VOID SpiThemeCaptionMetricsChanged(VOID);
 LONG NTAPI UserGetSystemMetrics(ULONG Index);
 LONG NTAPI UserGetCallerSystemMetrics(ULONG Index);
 LONG NTAPI UserGetCallerUnfoldedSystemMetrics(ULONG Index);

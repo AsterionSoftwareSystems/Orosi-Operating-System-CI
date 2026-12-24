@@ -1266,6 +1266,8 @@ DriverEntry(
     }
 
     RtlZeroMemory(gpsi, sizeof(*gpsi));
+    /* Theme-sized captions until the shell reports the user's choice. */
+    gpsi->dwSRVIFlags |= SRVINFO_THEMEACTIVE;
     DPRINT("Global Server Data -> %p\n", gpsi);
 
     NT_ROF(InitGdiHandleTable());

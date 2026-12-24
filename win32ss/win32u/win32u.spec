@@ -716,6 +716,7 @@
 @ stdcall NtUserSetSystemCursor(ptr long)
 @ stdcall NtUserSetSystemMenu(ptr ptr)
 @ stdcall NtUserSetSystemTimer(ptr ptr long ptr)
+@ stdcall NtUserSetThemeActive(long)
 @ stdcall NtUserSetThreadDesktop(ptr)
 @ stdcall NtUserSetThreadDpiAwarenessContext(long)
 @ stdcall NtUserSetThreadDpiHostingBehavior(long)

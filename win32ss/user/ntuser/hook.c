@@ -201,6 +201,38 @@ UserRegisterUserApiHook(
         ExFreePoolWithTag(List, USERTAG_WINDOWLIST);
     }
 
+    /* Only now that the hook state is fully published, refresh the metrics that
+       depend on SRVINFO_APIHOOK and let the windows recalculate their frames. */
+    SpiThemeCaptionMetricsChanged();
+
+    return TRUE;
+}
+
+BOOL
+APIENTRY
+NtUserSetThemeActive(BOOL bActive)
+{
+    /* Same gate as caption-size changes through SystemParametersInfo. */
+    if (!CheckWinstaAttributeAccess(WINSTA_WRITEATTRIBUTES, ERROR_REQUIRES_INTERACTIVE_WINDOWSTATION))
+        return FALSE;
+
+    UserEnterExclusive();
+
+    /* Nothing to do: avoid recomputing metrics and repainting every window. */
+    if (!!(gpsi->dwSRVIFlags & SRVINFO_THEMEACTIVE) == !!bActive)
+    {
+        UserLeave();
+        return TRUE;
+    }
+
+    if (bActive)
+        gpsi->dwSRVIFlags |= SRVINFO_THEMEACTIVE;
+    else
+        gpsi->dwSRVIFlags &= ~SRVINFO_THEMEACTIVE;
+
+    SpiThemeCaptionMetricsChanged();
+    UserLeave();
+
     return TRUE;
 }
 
@@ -226,14 +258,19 @@ UserUnregisterUserApiHook(VOID)
 
     TRACE("UserUnregisterUserApiHook. Server PID: %p\n", PsGetProcessId(pti->ppi->peProcess));
 
-    /* Unregister the api hook */
+    /* The choice survives the hook; metric.c honours it only while the hook is registered. */
     gpsi->dwSRVIFlags &= ~SRVINFO_APIHOOK;
     ppiUahServer = NULL;
     ReleaseCapturedUnicodeString(&strUahModule, UserMode);
     ReleaseCapturedUnicodeString(&strUahInitFunc, UserMode);
 
     /* Notify all applications that the api hook module must be unloaded */
-    return IntHookModuleUnloaded(pti->rpdesk, WH_APIHOOK, 0);
+    BOOL result = IntHookModuleUnloaded(pti->rpdesk, WH_APIHOOK, 0);
+
+    /* Refresh the metrics that depend on SRVINFO_APIHOOK last, when the state is consistent. */
+    SpiThemeCaptionMetricsChanged();
+
+    return result;
 }
 
 static

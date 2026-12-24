@@ -62,6 +62,7 @@ WdmAudInitWorkerRoutine(
     NTSTATUS Status;
     PWDMAUD_DEVICE_EXTENSION DeviceExtension;
     ULONG DeviceCount;
+    BOOLEAN Outdated;
 
     /* get device extension */
     DeviceExtension = (PWDMAUD_DEVICE_EXTENSION)DeviceObject->DeviceExtension;
@@ -80,10 +81,11 @@ WdmAudInitWorkerRoutine(
 
 
     /* get device count */
+    Outdated = InterlockedExchange(&DeviceExtension->MixerOutdated, FALSE) != FALSE;
     DeviceCount = GetSysAudioDeviceCount(DeviceObject);
 
     /* was a device added / removed */
-    if (DeviceCount != DeviceExtension->SysAudioDeviceCount)
+    if (Outdated || DeviceCount != DeviceExtension->SysAudioDeviceCount)
     {
         /* init mmixer library */
         KeWaitForSingleObject(&DeviceExtension->MixerLock, Executive, KernelMode, FALSE, NULL);

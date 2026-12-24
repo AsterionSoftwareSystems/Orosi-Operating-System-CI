@@ -54,6 +54,7 @@ typedef struct _WINUSB_INTERFACE
     UCHAR Setting;
     UCHAR PipeCount;
     BOOLEAN Selecting;
+    ULONG PipeOperations;
     WINUSB_PIPE Pipes[WINUSB_MAX_PIPES];
 } WINUSB_INTERFACE, *PWINUSB_INTERFACE;
 

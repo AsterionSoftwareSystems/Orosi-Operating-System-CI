@@ -1484,6 +1484,9 @@ SpiThemeCaptionMetricsChanged(VOID)
 {
     InitMetrics();
     SpiNotifyNCMetricsChanged();
+    /* The frame move above is SWP_NOREDRAW; repaint so open windows show the
+       new caption live, as the caption-alignment case does. */
+    SpiRedrawAllFrames();
 }
 
 static

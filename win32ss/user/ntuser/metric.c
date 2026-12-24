@@ -57,7 +57,7 @@ IntInitMetricValues(_Out_writes_(SM_CMETRICS) INT *piSysMet, _In_ ULONG Width, _
     /* NC area sizes */
     /* No theme hooks and the migrated design pair: classic buttons come from the classic 19 px pair, scaled. */
     piSysMet[SM_CYSMCAPTION] = V(gspv.ncm.iSmCaptionHeight) + 1;
-    if (!(gpsi->dwSRVIFlags & SRVINFO_APIHOOK) &&
+    if (!(gpsi->dwSRVIFlags & SRVINFO_THEMEACTIVE) &&
         gspv.ncm.iCaptionWidth == UserScaleForSystemDpi(46) &&
         gspv.ncm.iCaptionHeight == UserScaleForSystemDpi(32))
     {

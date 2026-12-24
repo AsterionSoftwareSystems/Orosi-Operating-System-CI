@@ -76,7 +76,14 @@ int fs_changed(void);
 /* As fs_write(), for the dirty mark and the free cluster summary: not a repair. */
 void fs_write_summary(off_t pos, int size, void *data);
 
-/* Whether fs_write() was called since fs_open(). */
+/* For a problem that a read-only check does not write down with fs_write(). */
+void fs_problem_found(void);
+
+/* For a problem that this checker can never repair. */
+void fs_problem_left(void);
+int fs_problems_left(void);
+
+/* Whether a problem was found since fs_open(); with write access it is repaired. */
 int fs_repaired(void);
 #endif
 

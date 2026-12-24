@@ -1018,6 +1018,6 @@ Ext2Chkdsk(
     IN PULONG ExitStatus)
 {
     UNIMPLEMENTED;
-    *ExitStatus = (ULONG)STATUS_SUCCESS;
-    return TRUE;
+    *ExitStatus = (ULONG)STATUS_NOT_SUPPORTED;
+    return FALSE;
 }

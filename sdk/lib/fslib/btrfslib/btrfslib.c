@@ -276,8 +276,8 @@ BtrfsChkdsk(
 #ifndef __REACTOS__
     return STATUS_SUCCESS;
 #else
-    *ExitStatus = (ULONG)STATUS_SUCCESS;
-    return TRUE;
+    *ExitStatus = (ULONG)STATUS_NOT_SUPPORTED;
+    return FALSE;
 #endif
 }
 

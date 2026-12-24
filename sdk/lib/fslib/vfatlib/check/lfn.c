@@ -198,6 +198,14 @@ void lfn_fix_checksum(off_t from, off_t to, const char *short_name)
     }
 }
 
+static void not_corrected(void)
+{
+#ifdef __REACTOS__
+    fs_problem_left();
+#endif
+    printf("  Not auto-correcting this.\n");
+}
+
 void lfn_reset(void)
 {
     if (lfn_unicode)
@@ -249,7 +257,7 @@ void lfn_add_slot(DIR_ENT * de, off_t dir_offset)
 		if (can_clear)
 		    printf("3: Clear start bit and concatenate LFNs\n");
 	    } else
-		printf("  Not auto-correcting this.\n");
+		not_corrected();
 	    if (interactive) {
 		switch (get_key(can_clear ? "123" : "12", "?")) {
 		case '1':
@@ -285,7 +293,7 @@ void lfn_add_slot(DIR_ENT * de, off_t dir_offset)
 	    printf("1: Delete fragment\n2: Leave it as it is.\n"
 		   "3: Set start bit\n");
 	} else
-	    printf("  Not auto-correcting this.\n");
+	    not_corrected();
 	switch (interactive ? get_key("123", "?") : '2') {
 	case '1':
 	    if (!lfn_offsets)
@@ -332,7 +340,7 @@ void lfn_add_slot(DIR_ENT * de, off_t dir_offset)
 	    if (can_fix)
 		printf("3: Correct sequence number\n");
 	} else
-	    printf("  Not auto-correcting this.\n");
+	    not_corrected();
 	switch (interactive ? get_key(can_fix ? "123" : "12", "?") : '2') {
 	case '1':
 	    if (!lfn_offsets) {
@@ -365,7 +373,7 @@ void lfn_add_slot(DIR_ENT * de, off_t dir_offset)
 	    printf("1: Delete LFN\n2: Leave it as it is.\n"
 		   "3: Correct checksum\n");
 	} else
-	    printf("  Not auto-correcting this.\n");
+	    not_corrected();
 	if (interactive) {
 	    switch (get_key("123", "?")) {
 	    case '1':
@@ -459,7 +467,7 @@ char *lfn_get(DIR_ENT * de, off_t * lfn_offset)
 		   "3: Fix numbering (truncates long name and attaches "
 		   "it to short name %s)\n", short_name);
 	} else
-	    printf("  Not auto-correcting this.\n");
+	    not_corrected();
 	switch (interactive ? get_key("123", "?") : '2') {
 	case '1':
 	    clear_lfn_slots(0, lfn_parts - 1);
@@ -496,7 +504,7 @@ char *lfn_get(DIR_ENT * de, off_t * lfn_offset)
 	    printf("1: Delete LFN\n2: Leave it as it is.\n"
 		   "3: Fix checksum (attaches to short name %s)\n", short_name);
 	} else
-	    printf("  Not auto-correcting this.\n");
+	    not_corrected();
 	if (interactive) {
 	    switch (get_key("123", "?")) {
 	    case '1':
@@ -531,6 +539,9 @@ void lfn_check_orphaned(void)
 
     long_name = CNV_PARTS_SO_FAR();
     printf("Orphaned long file name part \"%s\"\n", long_name);
+#ifdef __REACTOS__
+    fs_problem_found();
+#endif
     free(long_name);
     if (interactive)
 	printf("1: Delete.\n2: Leave it.\n");

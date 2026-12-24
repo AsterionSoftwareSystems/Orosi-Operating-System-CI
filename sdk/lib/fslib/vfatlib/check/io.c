@@ -52,6 +52,7 @@ static int fd, did_change = 0;
 #else
 static int did_change = 0;
 static int repairs = 0;
+static int unrepaired = 0;
 static HANDLE fd;
 static LARGE_INTEGER CurrentOffset;
 
@@ -202,6 +203,7 @@ NTSTATUS fs_open(PUNICODE_STRING DriveRoot, int read_write)
     changes = last = NULL;
     did_change = 0;
     repairs = 0;
+    unrepaired = 0;
 
     return Status;
 }
@@ -501,6 +503,21 @@ void fs_write_summary(off_t pos, int size, void *data)
 
     fs_write(pos, size, data);
     repairs = old;
+}
+
+void fs_problem_found(void)
+{
+    repairs = 1;
+}
+
+void fs_problem_left(void)
+{
+    unrepaired = 1;
+}
+
+int fs_problems_left(void)
+{
+    return unrepaired;
 }
 
 int fs_repaired(void)

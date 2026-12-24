@@ -432,7 +432,7 @@ static NTSTATUS USBPORT_GetDumpInterface(_Inout_ PROS_USB_DUMP_INTERFACE Interfa
     DeviceHandle = Interface->DeviceHandle;
     BulkInPipe = Interface->BulkInPipe;
     BulkOutPipe = Interface->BulkOutPipe;
-    if (!USBPORT_ValidatePipeHandle(DeviceHandle, BulkInPipe) || !USBPORT_ValidatePipeHandle(DeviceHandle, BulkOutPipe))
+    if (!USBPORT_ValidatePipeHandle(DeviceHandle, BulkInPipe) || !USBPORT_ValidatePipeHandle(DeviceHandle, BulkOutPipe) || ((BulkInPipe->Flags | BulkOutPipe->Flags) & PIPE_HANDLE_FLAG_NULL_PACKET_SIZE))
     {
         DPRINT1("USBPORT: dump interface pipe validation failed: device %p in %p out %p\n", DeviceHandle, BulkInPipe, BulkOutPipe);
         return STATUS_INVALID_PARAMETER;
@@ -496,7 +496,7 @@ static NTSTATUS USBPORT_GetKeyboardInterface(_Inout_ PROS_USB_KEYBOARD_INTERFACE
 
     DeviceHandle = Interface->DeviceHandle;
     InterruptPipe = Interface->InterruptInPipe;
-    if (!USBPORT_ValidatePipeHandle(DeviceHandle, InterruptPipe))
+    if (!USBPORT_ValidatePipeHandle(DeviceHandle, InterruptPipe) || (InterruptPipe->Flags & PIPE_HANDLE_FLAG_NULL_PACKET_SIZE))
         return STATUS_INVALID_PARAMETER;
 
     ControlEndpoint = DeviceHandle->PipeHandle.Endpoint;

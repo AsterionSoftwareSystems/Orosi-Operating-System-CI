@@ -75,6 +75,14 @@ impl Host for System {
         self.0.note(what);
     }
 
+    fn device_leaves(&mut self) -> bool {
+        self.0.is_due()
+    }
+
+    fn device_closed(&mut self, now: u64) {
+        self.0.closed(now);
+    }
+
     fn end(&mut self, engine: &Engine) {
         engine.child().end();
         // so that it does not write into the page after `invalidate`; a stuck one is waited for elsewhere

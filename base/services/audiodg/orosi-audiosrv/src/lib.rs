@@ -15,6 +15,7 @@ pub mod desk;
 pub mod endpoints;
 pub mod engine;
 pub mod hub;
+pub mod leave;
 pub mod limits;
 pub mod programs;
 pub mod queue;

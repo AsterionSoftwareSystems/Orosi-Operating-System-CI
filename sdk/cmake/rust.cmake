@@ -13,7 +13,7 @@
 # Everything here is inert unless LIBERNT_ENABLE_RUST is ON (default OFF).
 
 option(LIBERNT_ENABLE_RUST "Build Rust components (experimental, not part of the ISO)" OFF)
-# Loopback and the audio of 32-bit programs do not work with it yet.
+# Loopback does not work with it yet.
 option(OROSI_AUDIO_CLIENT "Programs play through the audio service instead of the mixer in mmdevapi. Needs LIBERNT_ENABLE_RUST" OFF)
 
 set(LIBERNT_RUST_TOOLCHAIN "1.97.1" CACHE STRING "Pinned Rust toolchain (rustup name)")

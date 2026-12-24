@@ -88,6 +88,10 @@ void RPCRT4_new_client(RpcConnection* conn);
 const struct protseq_ops *rpcrt4_get_protseq_ops(const char *protseq);
 
 void RPCRT4_destroy_all_protseqs(void);
+#ifdef __REACTOS__
+RPC_STATUS rpcrt4_ncalrpc_set_limits(RpcServerProtseq *protseq, const char *endpoint, ULONG process, ULONG user,
+                                     ULONG weak_user, ULONG total);
+#endif
 void RPCRT4_ServerFreeAllRegisteredAuthInfo(void);
 
 #endif  /* __WINE_RPC_SERVER_H */

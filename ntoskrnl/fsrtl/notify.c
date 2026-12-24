@@ -859,6 +859,7 @@ FsRtlNotifyFilterChangeDirectory(IN PNOTIFY_SYNC NotifySync,
             {
                 SavedLength = NotifyChange->DataLength;
                 NotifyChange->DataLength = 0;
+                NotifyChange->LastEntry = 0;
                 FsRtlNotifyCompleteIrp(NotifyIrp, NotifyChange, SavedLength, STATUS_SUCCESS, FALSE);
             }
 

@@ -17,6 +17,7 @@ use crate::limits::{Full, Limits, Use, Who, STREAMS, STREAM_SHARES};
 use crate::times::{Failures, Watch};
 use core::num::{NonZeroU32, NonZeroU64};
 use orosi_audio_engine::stream::most_bytes;
+use orosi_audio_engine::work;
 use orosi_audio_proto::format::Format;
 use orosi_audio_proto::layout::{section_bytes, PAGE};
 use orosi_audio_proto::message::{Answer, Command, EndpointId, Flow, HandleNumber, StreamId};
@@ -128,6 +129,8 @@ pub struct Hub<H: Host> {
     pub host: H,
     /// open in the engine
     device: Option<(EndpointId, Device)>,
+    /// what the engine can mix for this device
+    work: u64,
     last_device: u32,
     device_failures: Failures,
     engine: Option<H::Engine>,
@@ -145,6 +148,7 @@ impl<H: Host> Hub<H> {
         Self {
             host,
             device: None,
+            work: 0,
             last_device: 0,
             device_failures: Failures::default(),
             engine: None,
@@ -162,7 +166,12 @@ impl<H: Host> Hub<H> {
         let bytes = section_bytes(capacity.get(), format.frame_bytes()).ok_or(Error::Memory)?;
         let id = self.last.checked_add(1).and_then(NonZeroU64::new).ok_or(Error::Streams)?;
         let device = self.device.map(|d| d.1).or_else(|| self.host.device()).ok_or(Error::NoDevice)?;
-        let uses = Use { shared: (bytes as u64).saturating_add(PAGE as u64), engine: most_bytes(format, device.format, device.period.get()) };
+        let uses = Use {
+            shared: (bytes as u64).saturating_add(PAGE as u64),
+            engine: most_bytes(format, device.format, device.period.get()),
+            work: work::units(format, device.format, device.period.get()),
+            ordinary: work::is_ordinary(format),
+        };
         self.limits.take(id.get(), who, uses).map_err(|full| match full {
             Full::Count => Error::Streams,
             Full::Memory => Error::Memory,
@@ -181,6 +190,9 @@ impl<H: Host> Hub<H> {
     fn open_counted(&mut self, who: Who, id: StreamId, device: Device, format: Format, capacity: NonZeroU32, bytes: usize, now: u64) -> Result<(), Error> {
         self.run(now)?;
         let endpoint = self.open_device(device, now)?;
+        if !self.limits.work_fits(id.get(), self.work) {
+            return Err(Error::Streams);
+        }
         let stream = self.host.make(bytes).ok_or(Error::Memory)?;
         let engine = self.engine.as_ref().ok_or(Error::NotRunning)?;
         let Some((engine_section, client_section)) = self.host.give(engine, &stream) else {
@@ -253,16 +265,17 @@ impl<H: Host> Hub<H> {
             return Err(Error::NoDevice);
         };
         match self.host.ask(engine, Command::OpenDevice { endpoint: id, period: device.period, pin, format: device.format }) {
-            Ok(Answer::Done) => {
+            Ok(Answer::Opened(fits)) => {
+                self.work = u64::from(fits.get()).max(work::least(device.format, device.period.get()));
                 self.device = Some((id, device));
                 Ok(id)
             }
-            Ok(_) => {
+            Ok(Answer::DeviceFailed | Answer::Unsupported | Answer::NoMemory) => {
                 self.device_failed(now);
                 Err(Error::NoDevice)
             }
             // the pin may be there without an owner, so the engine has to go
-            Err(_) => {
+            Ok(_) | Err(_) => {
                 self.lost(now, true);
                 Err(Error::NotRunning)
             }
@@ -387,7 +400,7 @@ impl<H: Host> Hub<H> {
             }
             Ok(Answer::Unsupported) => Err(Error::Unsupported),
             // the service only asks about streams that the engine has confirmed
-            Ok(Answer::UnknownStream) | Err(_) => {
+            Ok(Answer::UnknownStream | Answer::Opened(_)) | Err(_) => {
                 self.lost(now, true);
                 Err(Error::Invalidated)
             }
@@ -451,7 +464,8 @@ mod tests {
             assert!(!self.dead.contains(engine), "a dead engine was asked");
             if matches!(command, Command::OpenDevice { .. } | Command::CloseDevice(_)) {
                 self.devices.push(command);
-                return self.next_device.take().unwrap_or(Ok(Answer::Done));
+                let done = if matches!(command, Command::OpenDevice { .. }) { Answer::Opened(NonZeroU32::new(100_000_000).unwrap()) } else { Answer::Done };
+                return self.next_device.take().unwrap_or(Ok(done));
             }
             self.commands.push(command);
             self.next.take().unwrap_or(Ok(Answer::Done))
@@ -754,5 +768,41 @@ mod tests {
         h.host.next_device = Some(Err(Fault::Hangs));
         h.slice(130_000);
         assert_eq!(h.host.dead, [1]);
+    }
+
+    #[test]
+    fn a_stream_that_would_take_too_much_time_is_refused_and_leaves_nothing() {
+        // 32-bit float, 8 channels, 192 kHz
+        let big = Format::parse(&big_bytes()).unwrap();
+        let device = Format::parse(&PCM).unwrap();
+        let one = work::units(big, device, 480);
+        let mut h = hub();
+        // room for ten: one program may take six
+        h.host.next_device = Some(Ok(Answer::Opened(NonZeroU32::new(one as u32 * 10).unwrap())));
+        let more = |h: &mut Hub<Fake>, who| h.open(who, big, NonZeroU32::new(1920).unwrap(), 0).map(|(id, _, _)| id);
+        let mine: Vec<_> = (0..6).map(|_| more(&mut h, A).unwrap()).collect();
+        assert_eq!(more(&mut h, A), Err(Error::Streams));
+        assert_eq!((h.host.commands.len(), h.host.made), (6, 6), "the engine did not hear of it");
+        assert!(open(&mut h, B, 0).is_ok());
+        assert_eq!((0..9).filter(|_| more(&mut h, B).is_ok()).count(), 3, "what is left for another");
+        assert_eq!(h.close(1, mine[0], 0), Ok(()));
+        assert!(more(&mut h, A).is_ok(), "its time has come back");
+        // an engine that says next to nothing: some streams always play
+        let mut h = hub();
+        h.host.next_device = Some(Ok(Answer::Opened(NonZeroU32::MIN)));
+        assert!((0..5).all(|_| open(&mut h, A, 0).is_ok()));
+        // the wrong kind of answer ends the engine
+        for (device, answer) in [(true, Answer::Done), (true, Answer::WrongState), (false, Answer::Opened(NonZeroU32::MIN))] {
+            let mut h = hub();
+            *if device { &mut h.host.next_device } else { &mut h.host.next } = Some(Ok(answer));
+            assert!(open(&mut h, A, 0).is_err());
+            assert_eq!(h.host.dead, [1], "{answer:?}");
+        }
+    }
+
+    fn big_bytes() -> [u8; 16] {
+        let mut b = [3, 0, 8, 0, 0, 0xEE, 2, 0, 0, 0, 0, 0, 32, 0, 32, 0];
+        b[8..12].copy_from_slice(&(192_000u32 * 32).to_le_bytes());
+        b
     }
 }

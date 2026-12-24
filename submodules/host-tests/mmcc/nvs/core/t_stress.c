@@ -235,7 +235,6 @@ StressWorker(void *Argument)
               Value == *(ULONG64 *)(Shared->File->Data + (ULONG64)i * PAGE_SIZE + Thread->Index * 16));
     }
 
-    __atomic_store_n(&Shared->Spaces[Thread->Index], NULL, __ATOMIC_SEQ_CST);
     return NULL;
 }
 
@@ -493,6 +492,7 @@ TestStress(void)
         Operations += Threads[i].Operations;
         Retries += Threads[i].Retries;
         MiHostCpu = i;
+        __atomic_store_n(&Shared.Spaces[i], NULL, __ATOMIC_SEQ_CST);
         MiCleanAddressSpace(&Threads[i].Space);
         CHECK(MI_ATOMIC_READ64(&Threads[i].Space.CommittedPages) == 0);
         CHECK(MI_ATOMIC_READ64(&Threads[i].Space.ResidentPages) == 0);

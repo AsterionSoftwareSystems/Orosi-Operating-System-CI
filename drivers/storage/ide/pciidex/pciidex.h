@@ -773,6 +773,10 @@ VOID
 PciIdeDmaStop(
     _In_ PCHANNEL_DATA_PATA ChanData);
 
+VOID
+PataIssueSoftwareReset(
+    _In_ PCHANNEL_DATA_PATA ChanData);
+
 /* misc ***********************************************************************/
 
 #if defined(ATA_DETECT_LEGACY_DEVICES)

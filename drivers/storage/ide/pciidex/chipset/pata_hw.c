@@ -43,7 +43,6 @@ PataIsDevicePresent(
     return TRUE;
 }
 
-static
 VOID
 PataIssueSoftwareReset(
     _In_ PCHANNEL_DATA_PATA ChanData)

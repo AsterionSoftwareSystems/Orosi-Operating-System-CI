@@ -12,6 +12,7 @@
 #include <reactos/drivers/dumpscsi.h>
 
 #define PATA_DUMP_TRANSFER_LENGTH 0x10000
+#define PATA_DUMP_RESET_POLL_ITERATIONS (2 * ROS_DUMP_POLL_ITERATIONS)
 
 /* TYPES **********************************************************************/
 
@@ -97,16 +98,36 @@ PataDumpSelectDevice(
     return STATUS_SUCCESS;
 }
 
+/* Get a device out of a command that does not end. It may lose its DMA mode. */
+static VOID
+PataDumpReset(
+    _In_ PPATA_DUMP_CONTEXT DumpContext)
+{
+    PCHANNEL_DATA_PATA ChanData = DumpContext->ChanData;
+
+    DumpContext->UseDma = FALSE;
+    PataIssueSoftwareReset(ChanData);
+
+    /* The status is valid 2 ms after the reset */
+    KeStallExecutionProcessor(2000);
+    PataDumpWaitClear(ChanData, IDE_STATUS_BUSY, PATA_DUMP_RESET_POLL_ITERATIONS);
+    ATA_WRITE(ChanData->Regs.Control, IDE_DC_ALWAYS, ChanData, MRES_CTRL);
+}
+
 static NTSTATUS NTAPI
 PataDumpPrepare(
     _In_ PVOID Context)
 {
     PPATA_DUMP_CONTEXT DumpContext = Context;
     PCHANNEL_DATA_PATA ChanData = DumpContext->ChanData;
+    BOOLEAN Idle;
 
-    /* The crash may have come in the middle of a transfer */
-    if (DumpContext->DmaBuffer != NULL)
+    /* The crash may have come in the middle of a transfer, a device hangs when that is cut off */
+    Idle = PataDumpWaitClear(ChanData, IDE_STATUS_BUSY | IDE_STATUS_DRQ, ROS_DUMP_POLL_ITERATIONS);
+    if (ChanData->Regs.Dma != NULL)
         PciIdeDmaStop(ChanData);
+    if (!Idle)
+        PataDumpReset(DumpContext);
 
     return PataDumpSelectDevice(DumpContext);
 }
@@ -160,8 +181,9 @@ PataDumpDmaStart(
 /* Wait for the end of a DMA write. FALSE: the data may not be on the disk. */
 static BOOLEAN
 PataDumpDmaFinish(
-    _In_ PCHANNEL_DATA_PATA ChanData)
+    _In_ PPATA_DUMP_CONTEXT DumpContext)
 {
+    PCHANNEL_DATA_PATA ChanData = DumpContext->ChanData;
     BOOLEAN Done;
     UCHAR DmaStatus;
 
@@ -169,8 +191,13 @@ PataDumpDmaFinish(
     Done = PataDumpWaitClear(ChanData, IDE_STATUS_BUSY | IDE_STATUS_DRQ, ROS_DUMP_POLL_ITERATIONS);
     DmaStatus = ATA_READ(ChanData->Regs.Dma + PCIIDE_DMA_STATUS, ChanData, MRES_DMA);
     PciIdeDmaStop(ChanData);
+    if (!Done)
+    {
+        PataDumpReset(DumpContext);
+        return FALSE;
+    }
 
-    return Done && !(DmaStatus & PCIIDE_DMA_STATUS_ERROR) &&
+    return !(DmaStatus & PCIIDE_DMA_STATUS_ERROR) &&
            !(PataDumpReadStatus(ChanData) & (IDE_STATUS_ERROR | IDE_STATUS_DEVICE_FAULT));
 }
 
@@ -271,7 +298,7 @@ PataDumpWrite(
             if (!(ChanData->ChanInfo & CHANNEL_FLAG_DMA_BEFORE_CMD))
                 PataDumpDmaStart(ChanData);
 
-            if (!PataDumpDmaFinish(ChanData))
+            if (!PataDumpDmaFinish(DumpContext))
             {
                 /* Write the same sectors again without DMA */
                 DumpContext->UseDma = FALSE;
@@ -391,7 +418,8 @@ PataChannelGetDumpInterface(
                                                                                            PATA_DUMP_TRANSFER_LENGTH,
                                                                                            &LogicalAddress,
                                                                                            TRUE);
-        DumpContext->DmaAddress = LogicalAddress.LowPart;
+        if (DumpContext->DmaBuffer != NULL)
+            DumpContext->DmaAddress = LogicalAddress.LowPart;
     }
     DumpContext->UseDma = UseDma && (DumpContext->DmaBuffer != NULL);
 

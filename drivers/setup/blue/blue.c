@@ -12,6 +12,9 @@
 
 #include "blue.h"
 #include <ndk/inbvfuncs.h>
+#include <wdmsec.h>
+
+#include <pseh/pseh2.h>
 
 #define NDEBUG
 #include <debug.h>
@@ -25,6 +28,7 @@
 
 typedef struct _DEVICE_EXTENSION
 {
+    KMUTEX Lock; /* Held while the fields below are used */
     PUCHAR  VideoMemory;    /* Pointer to video memory */
     SIZE_T  VideoMemorySize;
     BOOLEAN Enabled;
@@ -240,7 +244,11 @@ InbvMonitorThread(
 
         /* Re-enable the screen, keeping the original screen settings */
         if (ResetDisplayParametersDeviceExtension)
+        {
+            KeWaitForSingleObject(&ResetDisplayParametersDeviceExtension->Lock, Executive, KernelMode, FALSE, NULL);
             ScrResetScreen(ResetDisplayParametersDeviceExtension, FALSE, TRUE);
+            KeReleaseMutex(&ResetDisplayParametersDeviceExtension->Lock, FALSE);
+        }
     }
 
     // FIXME: See ScrInbvCleanup().
@@ -477,6 +485,9 @@ ScrAcquireOwnership(
     /* Calculate number of text rows */
     DeviceExtension->Rows = DeviceExtension->Rows / DeviceExtension->ScanLines;
 
+    /* The CRTC can report more than the 32 KB colour text window holds */
+    DeviceExtension->Rows = min(DeviceExtension->Rows, 0x8000 / (DeviceExtension->Columns * 2));
+
     /* Set the cursor position, clipping it to the screen */
     DeviceExtension->CursorX = (USHORT)(offset % DeviceExtension->Columns);
     DeviceExtension->CursorY = (USHORT)(offset / DeviceExtension->Columns);
@@ -697,7 +708,7 @@ ScrWrite(
     PCHAR pch = Irp->UserBuffer;
     PUCHAR vidmem;
     ULONG i;
-    ULONG j, offset;
+    ULONG j, offset, Length;
     USHORT cursorx, cursory;
     USHORT rows, columns;
     BOOLEAN processed = !!(DeviceExtension->Mode & ENABLE_PROCESSED_OUTPUT);
@@ -719,113 +730,127 @@ ScrWrite(
     cursorx = DeviceExtension->CursorX;
     cursory = DeviceExtension->CursorY;
 
-    if (!processed)
+    /* Copy from the caller's buffer */
+    _SEH2_TRY
     {
-        /* Raw output mode */
-
-        /* Calculate the offset from the cursor position */
-        offset = cursorx + cursory * columns;
-
-        // FIXME: Does the buffer only contains chars? or chars + attributes?
-        // FIXME2: Fix buffer overflow.
-        RtlCopyMemory(&vidmem[offset * 2], pch, stk->Parameters.Write.Length);
-        offset += (stk->Parameters.Write.Length / 2);
-
-        /* Set the cursor position, clipping it to the screen */
-        cursorx = (USHORT)(offset % columns);
-        cursory = (USHORT)(offset / columns);
-        // cursorx = min(max(cursorx, 0), columns - 1);
-        cursory = min(max(cursory, 0), rows - 1);
-    }
-    else
-    {
-        /* Cooked output mode */
-        for (i = 0; i < stk->Parameters.Write.Length; i++, pch++)
+        if (!processed)
         {
-            switch (*pch)
-            {
-            case '\b':
-            {
-                if (cursorx > 0)
-                {
-                    cursorx--;
-                }
-                else if (cursory > 0)
-                {
-                    cursory--;
-                    cursorx = columns - 1;
-                }
-                offset = cursorx + cursory * columns;
-                vidmem[offset * 2] = ' ';
-                vidmem[offset * 2 + 1] = (char)DeviceExtension->CharAttribute;
-                break;
-            }
+            /* Raw output mode */
 
-            case '\n':
-                cursory++;
-                /* Fall back */
-            case '\r':
-                cursorx = 0;
-                break;
+            /* Calculate the offset from the cursor position */
+            offset = cursorx + cursory * columns;
 
-            case '\t':
+            // FIXME: Does the buffer only contains chars? or chars + attributes?
+            /* Stop at the end of the screen */
+            Length = 0;
+            if (offset * 2 < DeviceExtension->VideoMemorySize)
+                Length = min(stk->Parameters.Write.Length, DeviceExtension->VideoMemorySize - offset * 2);
+            RtlCopyMemory(&vidmem[offset * 2], pch, Length);
+            offset += (Length / 2);
+
+            /* Set the cursor position, clipping it to the screen */
+            cursorx = (USHORT)(offset % columns);
+            cursory = (USHORT)(offset / columns);
+            // cursorx = min(max(cursorx, 0), columns - 1);
+            cursory = min(max(cursory, 0), rows - 1);
+        }
+        else
+        {
+            /* Cooked output mode */
+            for (i = 0; i < stk->Parameters.Write.Length; i++, pch++)
             {
-                offset = TAB_WIDTH - (cursorx % TAB_WIDTH);
-                while (offset--)
+                switch (*pch)
                 {
-                    vidmem[(cursorx + cursory * columns) * 2] = ' ';
+                case '\b':
+                {
+                    if (cursorx > 0)
+                    {
+                        cursorx--;
+                    }
+                    else if (cursory > 0)
+                    {
+                        cursory--;
+                        cursorx = columns - 1;
+                    }
+                    offset = cursorx + cursory * columns;
+                    vidmem[offset * 2] = ' ';
+                    vidmem[offset * 2 + 1] = (char)DeviceExtension->CharAttribute;
+                    break;
+                }
+
+                case '\n':
+                    cursory++;
+                    /* Fall back */
+                case '\r':
+                    cursorx = 0;
+                    break;
+
+                case '\t':
+                {
+                    offset = TAB_WIDTH - (cursorx % TAB_WIDTH);
+                    while (offset--)
+                    {
+                        vidmem[(cursorx + cursory * columns) * 2] = ' ';
+                        cursorx++;
+                        if (cursorx >= columns)
+                        {
+                            cursorx = 0;
+                            cursory++;
+                            /* We jumped to the next line, stop there */
+                            break;
+                        }
+                    }
+                    break;
+                }
+
+                default:
+                {
+                    offset = cursorx + cursory * columns;
+                    vidmem[offset * 2] = *pch;
+                    vidmem[offset * 2 + 1] = (char)DeviceExtension->CharAttribute;
                     cursorx++;
                     if (cursorx >= columns)
                     {
                         cursorx = 0;
                         cursory++;
-                        /* We jumped to the next line, stop there */
-                        break;
                     }
+                    break;
                 }
-                break;
-            }
-
-            default:
-            {
-                offset = cursorx + cursory * columns;
-                vidmem[offset * 2] = *pch;
-                vidmem[offset * 2 + 1] = (char)DeviceExtension->CharAttribute;
-                cursorx++;
-                if (cursorx >= columns)
-                {
-                    cursorx = 0;
-                    cursory++;
                 }
-                break;
-            }
-            }
 
-            /* Scroll up the contents of the screen if we are at the end */
-            if (cursory >= rows)
-            {
-                PUSHORT LinePtr;
-
-                RtlCopyMemory(vidmem,
-                              &vidmem[columns * 2],
-                              columns * (rows - 1) * 2);
-
-                LinePtr = (PUSHORT)&vidmem[columns * (rows - 1) * 2];
-
-                for (j = 0; j < columns; j++)
+                /* Scroll up the contents of the screen if we are at the end */
+                if (cursory >= rows)
                 {
-                    LinePtr[j] = DeviceExtension->CharAttribute << 8;
-                }
-                cursory = rows - 1;
-                for (j = 0; j < columns; j++)
-                {
-                    offset = j + cursory * columns;
-                    vidmem[offset * 2] = ' ';
-                    vidmem[offset * 2 + 1] = (char)DeviceExtension->CharAttribute;
+                    PUSHORT LinePtr;
+
+                    RtlCopyMemory(vidmem,
+                                  &vidmem[columns * 2],
+                                  columns * (rows - 1) * 2);
+
+                    LinePtr = (PUSHORT)&vidmem[columns * (rows - 1) * 2];
+
+                    for (j = 0; j < columns; j++)
+                    {
+                        LinePtr[j] = DeviceExtension->CharAttribute << 8;
+                    }
+                    cursory = rows - 1;
+                    for (j = 0; j < columns; j++)
+                    {
+                        offset = j + cursory * columns;
+                        vidmem[offset * 2] = ' ';
+                        vidmem[offset * 2 + 1] = (char)DeviceExtension->CharAttribute;
+                    }
                 }
             }
         }
     }
+    _SEH2_EXCEPT(EXCEPTION_EXECUTE_HANDLER)
+    {
+        Irp->IoStatus.Status = Status = _SEH2_GetExceptionCode();
+        IoCompleteRequest(Irp, IO_NO_INCREMENT);
+        _SEH2_YIELD(return Status);
+    }
+    _SEH2_END;
 
     /* Set the cursor position */
     ASSERT((0 <= cursorx) && (cursorx < DeviceExtension->Columns));
@@ -1559,6 +1584,25 @@ ScrDispatch(
     return STATUS_NOT_IMPLEMENTED;
 }
 
+static DRIVER_DISPATCH ScrSerialize;
+static NTSTATUS
+NTAPI
+ScrSerialize(
+    _In_ PDEVICE_OBJECT DeviceObject,
+    _In_ PIRP Irp)
+{
+    PDEVICE_EXTENSION DeviceExtension = DeviceObject->DeviceExtension;
+    NTSTATUS Status;
+
+    KeWaitForSingleObject(&DeviceExtension->Lock, Executive, KernelMode, FALSE, NULL);
+    if (IoGetCurrentIrpStackLocation(Irp)->MajorFunction == IRP_MJ_WRITE)
+        Status = ScrWrite(DeviceObject, Irp);
+    else
+        Status = ScrIoControl(DeviceObject, Irp);
+    KeReleaseMutex(&DeviceExtension->Lock, FALSE);
+    return Status;
+}
+
 /*
  * Module entry point
  */
@@ -1578,20 +1622,24 @@ DriverEntry(
     DriverObject->MajorFunction[IRP_MJ_CREATE] = ScrCreateClose;
     DriverObject->MajorFunction[IRP_MJ_CLOSE]  = ScrCreateClose;
     DriverObject->MajorFunction[IRP_MJ_READ]   = ScrDispatch;
-    DriverObject->MajorFunction[IRP_MJ_WRITE]  = ScrWrite;
-    DriverObject->MajorFunction[IRP_MJ_DEVICE_CONTROL] = ScrIoControl;
+    DriverObject->MajorFunction[IRP_MJ_WRITE]  = ScrSerialize;
+    DriverObject->MajorFunction[IRP_MJ_DEVICE_CONTROL] = ScrSerialize;
 
-    Status = IoCreateDevice(DriverObject,
-                            sizeof(DEVICE_EXTENSION),
-                            &DeviceName,
-                            FILE_DEVICE_SCREEN,
-                            FILE_DEVICE_SECURE_OPEN,
-                            TRUE,
-                            &DeviceObject);
+    Status = IoCreateDeviceSecure(DriverObject,
+                                  sizeof(DEVICE_EXTENSION),
+                                  &DeviceName,
+                                  FILE_DEVICE_SCREEN,
+                                  FILE_DEVICE_SECURE_OPEN,
+                                  TRUE,
+                                  &SDDL_DEVOBJ_SYS_ALL_ADM_ALL,
+                                  NULL,
+                                  &DeviceObject);
     if (!NT_SUCCESS(Status))
     {
         return Status;
     }
+
+    KeInitializeMutex(&((PDEVICE_EXTENSION)DeviceObject->DeviceExtension)->Lock, 0);
 
     Status = IoCreateSymbolicLink(&SymlinkName, &DeviceName);
     if (NT_SUCCESS(Status))

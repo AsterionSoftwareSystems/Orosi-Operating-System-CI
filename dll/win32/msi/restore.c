@@ -128,6 +128,51 @@ static HANDLE open_parent( MSIPACKAGE *package, const WCHAR *path, DWORD sharing
     return dir;
 }
 
+/* With dst: copies the data. Without: compares it. */
+static BOOL transfer_data( HANDLE src, HANDLE dst, HANDLE other )
+{
+    BYTE *buffer = malloc( 0x20000 );
+    DWORD read, done;
+    BOOL ret;
+
+    if (!buffer) return FALSE;
+    do
+    {
+        ret = ReadFile( src, buffer, 0x10000, &read, NULL );
+        if (ret && dst) ret = WriteFile( dst, buffer, read, &done, NULL ) && done == read;
+        else if (ret) ret = ReadFile( other, buffer + 0x10000, 0x10000, &done, NULL ) && done == read &&
+                            !memcmp( buffer, buffer + 0x10000, read );
+    } while (ret && read);
+    free( buffer );
+    return ret;
+}
+
+static void restore_attributes( HANDLE file, HANDLE copy )
+{
+    FILE_BASIC_INFO basic;
+
+    if (!GetFileInformationByHandleEx( copy, FileBasicInfo, &basic, sizeof(basic) )) return;
+    basic.CreationTime.QuadPart = basic.LastAccessTime.QuadPart = basic.ChangeTime.QuadPart = 0;
+    basic.FileAttributes &= FILE_ATTRIBUTE_READONLY | FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM |
+                            FILE_ATTRIBUTE_ARCHIVE | FILE_ATTRIBUTE_NOT_CONTENT_INDEXED;
+    if (!basic.FileAttributes) basic.FileAttributes = FILE_ATTRIBUTE_NORMAL;
+    SetFileInformationByHandle( file, FileBasicInfo, &basic, sizeof(basic) );
+}
+
+#define SAVED_SECURITY (OWNER_SECURITY_INFORMATION | GROUP_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION)
+
+static BYTE *get_security( HANDLE file, DWORD *size )
+{
+    BYTE *sd;
+
+    *size = 0;
+    GetKernelObjectSecurity( file, SAVED_SECURITY, NULL, 0, size );
+    if (!*size || !(sd = malloc( *size ))) return NULL;
+    if (GetKernelObjectSecurity( file, SAVED_SECURITY, sd, *size, size )) return sd;
+    free( sd );
+    return NULL;
+}
+
 static WCHAR *folder_path( const WCHAR *name )
 {
     WCHAR windir[MAX_PATH];
@@ -260,55 +305,53 @@ static void save_features( struct saver *saver, const WCHAR *property, INSTALLST
     free( list );
 }
 
-static BYTE *get_file_security( MSIPACKAGE *package, const WCHAR *path, DWORD *size )
+/* Everything comes from one handle, so that data, access rights and place belong to the same file. */
+static BOOL copy_file( HANDLE file, const WCHAR *path, BYTE **sd, DWORD *size, WCHAR **folder )
 {
-    const SECURITY_INFORMATION info = OWNER_SECURITY_INFORMATION | GROUP_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION;
-    BYTE *sd = NULL;
+    FILE_BASIC_INFO basic;
+    HANDLE copy;
+    WCHAR *end;
+    BOOL ret;
 
-    *size = 0;
-    msi_disable_fs_redirection( package );
-    GetFileSecurityW( path, info, NULL, 0, size );
-    if (*size && (sd = malloc( *size )) && !GetFileSecurityW( path, info, sd, *size, size ))
-    {
-        free( sd );
-        sd = NULL;
-    }
-    msi_revert_fs_redirection( package );
-    if (!sd) *size = 0;
-    return sd;
+    if (!GetFileInformationByHandleEx( file, FileBasicInfo, &basic, sizeof(basic) ) ||
+        (basic.FileAttributes & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY))) return FALSE;
+    if (!(*folder = get_final_path( file )) || !(end = wcsrchr( *folder, '\\' ))) return FALSE;
+    *end = 0;
+    if (!(*sd = get_security( file, size ))) return FALSE;
+
+    copy = CreateFileW( path, GENERIC_WRITE, 0, NULL, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, NULL );
+    if (copy == INVALID_HANDLE_VALUE) return FALSE;
+    ret = transfer_data( file, copy, NULL );
+    if (ret) restore_attributes( copy, file );
+    CloseHandle( copy );
+    return ret;
 }
 
 static void save_file( struct saver *saver, MSIFILE *file )
 {
-    WCHAR name[16], *copy = NULL, *folder = NULL;
-    HANDLE dir;
-    BYTE *sd;
+    WCHAR name[16], *copy, *folder = NULL;
+    HANDLE handle;
+    BYTE *sd = NULL;
     DWORD size;
 
-    if (msi_get_file_attributes( saver->package, file->TargetPath ) == INVALID_FILE_ATTRIBUTES)
+    handle = msi_create_file( saver->package, file->TargetPath, GENERIC_READ,
+                              FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT );
+    if (handle == INVALID_HANDLE_VALUE && (GetLastError() == ERROR_FILE_NOT_FOUND || GetLastError() == ERROR_PATH_NOT_FOUND))
     {
         write_record( saver, RECORD_FILE, file->TargetPath, string_size( file->TargetPath ), NULL, 0, NULL, 0, NULL );
         return;
     }
-    dir = open_parent( saver->package, file->TargetPath, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE );
-    if (dir != INVALID_HANDLE_VALUE)
-    {
-        folder = get_final_path( dir );
-        CloseHandle( dir );
-    }
     swprintf( name, ARRAY_SIZE(name), L"f%x", saver->copies++ );
-    if (!folder || !(copy = join( saver->folder, L"\\", name )) ||
-        !msi_copy_file( saver->package, file->TargetPath, copy, TRUE ))
+    copy = join( saver->folder, L"\\", name );
+    if (handle != INVALID_HANDLE_VALUE && copy && copy_file( handle, copy, &sd, &size, &folder ))
+        write_record( saver, RECORD_FILE, file->TargetPath, string_size( file->TargetPath ), name, string_size( name ), sd, size, folder );
+    else
     {
         WARN( "failed to save %s (%lu)\n", debugstr_w(file->TargetPath), GetLastError() );
         saver->failed = TRUE;
-        free( copy );
-        free( folder );
-        return;
     }
+    if (handle != INVALID_HANDLE_VALUE) CloseHandle( handle );
     free( copy );
-    sd = get_file_security( saver->package, file->TargetPath, &size );
-    write_record( saver, RECORD_FILE, file->TargetPath, string_size( file->TargetPath ), name, string_size( name ), sd, size, folder );
     free( sd );
     free( folder );
 }
@@ -573,9 +616,10 @@ static BOOL is_string( const void *data, DWORD size, BOOL optional )
     return !(size % sizeof(WCHAR)) && !((const WCHAR *)data)[size / sizeof(WCHAR) - 1];
 }
 
-static BOOL is_security( const void *data, DWORD size )
+static BOOL is_security( const void *data, DWORD size, BOOL optional )
 {
-    return !size || (size >= sizeof(SECURITY_DESCRIPTOR_RELATIVE) && IsValidSecurityDescriptor( (void *)data ) &&
+    if (!size) return optional;
+    return (size >= sizeof(SECURITY_DESCRIPTOR_RELATIVE) && IsValidSecurityDescriptor( (void *)data ) &&
                      GetSecurityDescriptorLength( (void *)data ) <= size);
 }
 
@@ -599,7 +643,7 @@ static BOOL is_state_valid( MSIPACKAGE *package )
         case RECORD_COMPONENT:
             break;
         case RECORD_FILE:
-            if (!is_string( data[1], size[1], TRUE ) || !is_security( data[2], size[2] ) ||
+            if (!is_string( data[1], size[1], TRUE ) || !is_security( data[2], size[2], !size[1] ) ||
                 !is_string( data[3], size[3], !size[1] )) return FALSE;
             break;
         case RECORD_KEY:
@@ -616,7 +660,7 @@ static BOOL is_state_valid( MSIPACKAGE *package )
     return pos == package->restore_data + package->restore_size;
 }
 
-static void restore_security( HANDLE file, const void *data )
+static BOOL restore_security( HANDLE file, const void *data )
 {
     PSECURITY_DESCRIPTOR sd = (void *)data;
     SECURITY_DESCRIPTOR_CONTROL control;
@@ -625,9 +669,35 @@ static void restore_security( HANDLE file, const void *data )
     if (GetSecurityDescriptorControl( sd, &control, &revision ) && (control & SE_DACL_AUTO_INHERITED))
         SetSecurityDescriptorControl( sd, SE_DACL_AUTO_INHERIT_REQ, SE_DACL_AUTO_INHERIT_REQ );
 
-    if (!SetKernelObjectSecurity( file, OWNER_SECURITY_INFORMATION | GROUP_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION, sd ) &&
-        !SetKernelObjectSecurity( file, DACL_SECURITY_INFORMATION, sd ))
-        WARN( "failed to restore the access rights (%lu)\n", GetLastError() );
+    /* Only the owner and the group may fail. */
+    return SetKernelObjectSecurity( file, SAVED_SECURITY, sd ) || SetKernelObjectSecurity( file, DACL_SECURITY_INFORMATION, sd );
+}
+
+static BOOL is_same_security( HANDLE file, const void *saved )
+{
+    SECURITY_DESCRIPTOR_CONTROL control[2];
+    ACL_SIZE_INFORMATION info[2];
+    BOOL present[2], defaulted, ret = FALSE;
+    PSID owner[2];
+    ACL *acl[2];
+    DWORD size, revision, i;
+    PSECURITY_DESCRIPTOR sd[2] = { get_security( file, &size ), (void *)saved };
+
+    if (!sd[0]) return FALSE;
+    for (i = 0; i < 2; i++)
+    {
+        if (!GetSecurityDescriptorControl( sd[i], &control[i], &revision ) ||
+            !GetSecurityDescriptorOwner( sd[i], &owner[i], &defaulted ) || !owner[i] ||
+            !GetSecurityDescriptorDacl( sd[i], &present[i], &acl[i], &defaulted )) goto done;
+        if (!present[i]) acl[i] = NULL;
+        if (acl[i] && !GetAclInformation( acl[i], &info[i], sizeof(info[i]), AclSizeInformation )) goto done;
+    }
+    if (!EqualSid( owner[0], owner[1] ) || ((control[0] ^ control[1]) & SE_DACL_PROTECTED) || !acl[0] != !acl[1]) goto done;
+    ret = !acl[0] || (info[0].AceCount == info[1].AceCount && info[0].AclBytesInUse == info[1].AclBytesInUse &&
+                      !memcmp( acl[0] + 1, acl[1] + 1, info[0].AclBytesInUse - sizeof(ACL) ));
+done:
+    free( sd[0] );
+    return ret;
 }
 
 static BOOL is_in_folder( HANDLE file, const WCHAR *folder )
@@ -636,7 +706,6 @@ static BOOL is_in_folder( HANDLE file, const WCHAR *folder )
     SIZE_T len = lstrlenW( folder );
     BOOL ret = FALSE;
 
-    if (len && folder[len - 1] == '\\') len--; /* the root of a drive */
     if (end) ret = (SIZE_T)(end - path) == len && !wcsnicmp( path, folder, len );
     free( path );
     return ret;
@@ -652,85 +721,60 @@ static BOOL delete_by_handle( HANDLE file )
     return SetFileInformationByHandle( file, FileDispositionInfo, &disposition, sizeof(disposition) );
 }
 
-/* With dst: copies the data. Without: compares it. */
-static BOOL transfer_data( HANDLE src, HANDLE dst, HANDLE other )
-{
-    BYTE *buffer = malloc( 0x20000 );
-    DWORD read, done;
-    BOOL ret;
-
-    if (!buffer) return FALSE;
-    do
-    {
-        ret = ReadFile( src, buffer, 0x10000, &read, NULL );
-        if (ret && dst) ret = WriteFile( dst, buffer, read, &done, NULL ) && done == read;
-        else if (ret) ret = ReadFile( other, buffer + 0x10000, 0x10000, &done, NULL ) && done == read &&
-                            !memcmp( buffer, buffer + 0x10000, read );
-    } while (ret && read);
-    free( buffer );
-    return ret;
-}
-
 /* A file that was in use could not be removed. That is fine if it is still the one that was saved. */
-static BOOL is_unchanged( MSIPACKAGE *package, HANDLE copy, const WCHAR *target, const WCHAR *final )
+static BOOL is_unchanged( HANDLE file, HANDLE copy, const WCHAR *final, const void *sd )
 {
     LARGE_INTEGER start = { { 0 } };
-    HANDLE file = msi_create_file( package, target, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-                                   OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT );
-    BOOL ret;
+    BOOL ret = is_in_folder( file, final ) && is_same_security( file, sd ) && transfer_data( copy, NULL, file );
 
-    if (file == INVALID_HANDLE_VALUE) return FALSE;
-    ret = is_in_folder( file, final ) && transfer_data( copy, NULL, file );
-    CloseHandle( file );
     SetFilePointerEx( copy, start, NULL, FILE_BEGIN );
     return ret;
-}
-
-static void restore_attributes( HANDLE file, HANDLE copy )
-{
-    FILE_BASIC_INFO basic;
-
-    if (!GetFileInformationByHandleEx( copy, FileBasicInfo, &basic, sizeof(basic) )) return;
-    basic.CreationTime.QuadPart = basic.LastAccessTime.QuadPart = basic.ChangeTime.QuadPart = 0;
-    basic.FileAttributes &= FILE_ATTRIBUTE_READONLY | FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM |
-                            FILE_ATTRIBUTE_ARCHIVE | FILE_ATTRIBUTE_NOT_CONTENT_INDEXED;
-    if (!basic.FileAttributes) basic.FileAttributes = FILE_ATTRIBUTE_NORMAL;
-    SetFileInformationByHandle( file, FileBasicInfo, &basic, sizeof(basic) );
 }
 
 /* The folder may have been replaced since the removal, so each step checks where the opened file really is. */
 static BOOL write_file( MSIPACKAGE *package, HANDLE copy, const WCHAR *target, const WCHAR *final, const void *sd )
 {
+    const DWORD sharing = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
+    const DWORD remove = DELETE | FILE_READ_ATTRIBUTES | FILE_WRITE_ATTRIBUTES;
     const DWORD access = GENERIC_READ | GENERIC_WRITE | DELETE | WRITE_DAC;
+    BOOL ret, readable = TRUE;
     HANDLE file;
-    BOOL ret;
 
-    file = msi_create_file( package, target, DELETE | FILE_READ_ATTRIBUTES | FILE_WRITE_ATTRIBUTES,
-                            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT );
+    file = msi_create_file( package, target, GENERIC_READ | remove, sharing, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT );
+    if (file == INVALID_HANDLE_VALUE && GetLastError() != ERROR_FILE_NOT_FOUND)
+    {
+        file = msi_create_file( package, target, GENERIC_READ, sharing, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT );
+        if (file != INVALID_HANDLE_VALUE)
+        {
+            ret = is_unchanged( file, copy, final, sd );
+            CloseHandle( file );
+            return ret;
+        }
+        readable = FALSE;
+        file = msi_create_file( package, target, remove, sharing, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT );
+        if (file == INVALID_HANDLE_VALUE) return FALSE;
+    }
     if (file != INVALID_HANDLE_VALUE)
     {
-        ret = is_in_folder( file, final );
-        if (ret && is_unchanged( package, copy, target, final ))
+        if (readable && is_unchanged( file, copy, final, sd ))
         {
             restore_attributes( file, copy );
             CloseHandle( file );
             return TRUE;
         }
-        if (ret) ret = delete_by_handle( file );
+        ret = is_in_folder( file, final ) && delete_by_handle( file );
         CloseHandle( file );
         if (!ret) return FALSE;
     }
-    else if (GetLastError() != ERROR_FILE_NOT_FOUND) return is_unchanged( package, copy, target, final );
 
     file = msi_create_file( package, target, access | WRITE_OWNER, 0, CREATE_NEW, FILE_ATTRIBUTE_NORMAL );
     if (file == INVALID_HANDLE_VALUE)
         file = msi_create_file( package, target, access, 0, CREATE_NEW, FILE_ATTRIBUTE_NORMAL );
     if (file == INVALID_HANDLE_VALUE) return FALSE;
 
-    ret = is_in_folder( file, final ) && transfer_data( copy, file, NULL );
-    if (ret && sd) restore_security( file, sd );
+    ret = is_in_folder( file, final ) && restore_security( file, sd ) && transfer_data( copy, file, NULL );
     if (ret) restore_attributes( file, copy );
-    if (!ret) delete_by_handle( file );
+    else delete_by_handle( file );
     CloseHandle( file );
     return ret;
 }
@@ -755,6 +799,7 @@ static void restore_file( MSIPACKAGE *package, const WCHAR *folder, const WCHAR 
     if (dir != INVALID_HANDLE_VALUE)
     {
         now = get_final_path( dir );
+        if (now && (end = wcsrchr( now, '\\' )) && !end[1]) *end = 0; /* the root of a drive */
         if (now && !wcsicmp( now, final ) && copy != INVALID_HANDLE_VALUE) ret = write_file( package, copy, target, final, sd );
         CloseHandle( dir );
     }

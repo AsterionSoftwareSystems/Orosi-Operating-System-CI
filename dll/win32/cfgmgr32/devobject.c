@@ -1781,7 +1781,7 @@ HRESULT WINAPI DevGetObjectPropertiesEx( DEV_OBJECT_TYPE type, const WCHAR *id, 
         HKEY hkey;
 
         if ((err = init_device_interface( &iface, id ))) break;
-        if ((err = open_device_interface_key( &iface, KEY_ALL_ACCESS, TRUE, &hkey ))) break;
+        if ((err = open_device_interface_key( &iface, KEY_READ, TRUE, &hkey ))) break;
 
         if (all_props) err = copy_device_interface_property_keys( hkey, &iface, &keys, &keys_len );
         if (!err)

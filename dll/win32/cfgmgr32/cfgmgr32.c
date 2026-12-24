@@ -88,7 +88,7 @@ static HKEY cache_root_key( HKEY root, const WCHAR *key, const WCHAR **path )
         if (wcsnicmp( key, entry->prefix, entry->prefix_len )) continue;
         if (path) *path = key + entry->prefix_len;
 
-        if (entry->hkey != (HKEY)-1 || RegOpenKeyExW( root, entry->prefix, 0, KEY_ALL_ACCESS, &hkey )) return entry->hkey;
+        if (entry->hkey != (HKEY)-1 || RegOpenKeyExW( root, entry->prefix, 0, MAXIMUM_ALLOWED, &hkey )) return entry->hkey;
         if (InterlockedCompareExchangePointer( (void *)&entry->hkey, hkey, (HKEY)-1 ) != (HKEY)-1) RegCloseKey( hkey );
         return entry->hkey;
     }
@@ -560,7 +560,7 @@ static LSTATUS get_class_property_keys( const GUID *class, DEVPROPKEY *buffer, U
     HKEY hkey;
 
     guid_string( class, path, ARRAY_SIZE(path) );
-    if ((err = open_class_key( HKEY_LOCAL_MACHINE, path, KEY_ALL_ACCESS, TRUE, &hkey ))) return err;
+    if ((err = open_class_key( HKEY_LOCAL_MACHINE, path, KEY_READ, TRUE, &hkey ))) return err;
     err = enum_class_property_keys( hkey, buffer, size );
     RegCloseKey( hkey );
 
@@ -963,7 +963,7 @@ static LSTATUS get_device_interface_property_keys( const struct device_interface
     LSTATUS err;
     HKEY hkey;
 
-    if ((err = open_device_interface_key( iface, KEY_ALL_ACCESS, TRUE, &hkey ))) return err;
+    if ((err = open_device_interface_key( iface, KEY_READ, TRUE, &hkey ))) return err;
     err = enum_device_interface_property_keys( hkey, iface, buffer, size );
     RegCloseKey( hkey );
 
@@ -2247,7 +2247,7 @@ CONFIGRET WINAPI CM_Open_Device_Interface_Key_ExW( const WCHAR *name, REGSAM acc
     if (!hkey) return CR_INVALID_POINTER;
     if (flags) return CR_INVALID_FLAG;
 
-    if (open_device_interface_key( &iface, KEY_ALL_ACCESS, TRUE, &iface_key )) return CR_NO_SUCH_DEVICE_INTERFACE;
+    if (open_device_interface_key( &iface, MAXIMUM_ALLOWED, TRUE, &iface_key )) return CR_NO_SUCH_DEVICE_INTERFACE;
     swprintf( path, ARRAY_SIZE(path), L"%s\\Device Parameters", iface.refstr );
     err = open_key( iface_key, path, access, open, hkey );
     RegCloseKey( iface_key );

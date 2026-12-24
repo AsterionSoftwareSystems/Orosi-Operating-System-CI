@@ -150,6 +150,8 @@ enum Request {
     Order { stream: NonZeroU64, order: Order },
     Event { stream: NonZeroU64, event: Event },
     Close { stream: NonZeroU64 },
+    Take { device: DeviceNumber },
+    GiveBack { device: DeviceNumber },
 }
 
 /// Number of the stream and of the two handles in the program.
@@ -288,6 +290,8 @@ impl Service {
                 hub.order(program, stream, Order::Event, now).map(|()| Opened::default())
             }
             Request::Close { stream } => hub.close(program, stream, now).map(|()| Opened::default()),
+            Request::Take { device } => hub.take(Who { process: program, user: user.sid(), weak }, device, now).map(|()| Opened::default()),
+            Request::GiveBack { device } => hub.give_back(program, device).map(|()| Opened::default()),
         }
     }
 }
@@ -302,6 +306,7 @@ fn code(e: Error) -> i32 {
         Error::Invalidated => 0x8889_0004, // AUDCLNT_E_DEVICE_INVALIDATED
         Error::Unsupported => 0x8889_0008, // AUDCLNT_E_UNSUPPORTED_FORMAT
         Error::WrongState => 0x8889_0005,  // AUDCLNT_E_NOT_STOPPED
+        Error::NotAllowed => 0x8889_000E,  // AUDCLNT_E_EXCLUSIVE_MODE_NOT_ALLOWED
         Error::Unknown => 0x8007_0006,     // E_HANDLE
         Error::BadRequest => 0x8007_0057,  // E_INVALIDARG
     };
@@ -509,6 +514,21 @@ mod exports {
         let Some(s) = SERVICE.get() else { return code(Error::NotRunning) };
         let Some(stream) = NonZeroU64::new(stream) else { return code(Error::Unknown) };
         result(s.ask(program as usize as u64, Request::Close { stream }))
+    }
+
+    /// Before the program opens the device itself, to play alone.
+    #[no_mangle]
+    pub extern "C" fn AudioTake(program: Context, endpoint: u32) -> i32 {
+        let Some(s) = SERVICE.get() else { return code(Error::NotRunning) };
+        let Some(device) = NonZeroU32::new(endpoint) else { return code(Error::BadRequest) };
+        result(s.ask(program as usize as u64, Request::Take { device }))
+    }
+
+    #[no_mangle]
+    pub extern "C" fn AudioGiveBack(program: Context, endpoint: u32) -> i32 {
+        let Some(s) = SERVICE.get() else { return code(Error::NotRunning) };
+        let Some(device) = NonZeroU32::new(endpoint) else { return code(Error::BadRequest) };
+        result(s.ask(program as usize as u64, Request::GiveBack { device }))
     }
 
     /// # Safety

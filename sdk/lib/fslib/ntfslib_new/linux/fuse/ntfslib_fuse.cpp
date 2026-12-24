@@ -734,6 +734,14 @@ PrintCheckEvent(void* Context, NtfsCheckEvent Event, UINT64 Argument1, UINT64 Ar
     (void)Context;
     if (Event == NtfsCheckProgress)
         return;
+    if (Event == NtfsCheckDamagedFileName)
+    {
+        printf("event %d %" PRIx64 " ", (int)Event, (uint64_t)Argument1);
+        for (const WCHAR* Name = (const WCHAR*)(uintptr_t)Argument2; *Name; Name++)
+            putchar(*Name >= 0x20 && *Name < 0x7F ? (int)*Name : '?');
+        putchar('\n');
+        return;
+    }
     printf("event %d %" PRIx64 " %" PRIx64 "\n", (int)Event, (uint64_t)Argument1, (uint64_t)Argument2);
 }
 

@@ -1351,7 +1351,14 @@ typedef enum NtfsCheckEvent
     /* Valid unnamed list entries with name offset 0; the repair corrects the
      * offset and removes nothing. Arg1 = file record, Arg2 = entries */
     NtfsCheckAttributeListOffsetBad,
-    NtfsCheckAttributeListOffsetFixed
+    NtfsCheckAttributeListOffsetFixed,
+    /* Damaged $DATA attributes deleted. Arg1 = file record, Arg2 = attributes */
+    NtfsCheckAttributeDeleted,
+    /* Attributes after one with an unusable length dropped. Arg1 = file record */
+    NtfsCheckAttributesTruncated,
+    /* The file whose data is repaired next. Arg1 = file record, Arg2 = its name, a
+     * NUL-terminated WCHAR string that is valid only during the callback */
+    NtfsCheckDamagedFileName
 } NtfsCheckEvent;
 
 typedef struct NtfsCheckResult
@@ -1381,6 +1388,8 @@ typedef struct NtfsCheckResult
     UINT64 ResetIndexes;
     /* Index blocks in use that no node referenced, released. */
     UINT64 ReleasedIndexBlocks;
+    /* Damaged $DATA attributes deleted from files that were kept. */
+    UINT64 RepairedAttributes;
     /* Files the shape verifier went through after the check (it stops at the
      * first broken invariant), and indexes it skipped as too large. */
     UINT64 ShapeFiles;

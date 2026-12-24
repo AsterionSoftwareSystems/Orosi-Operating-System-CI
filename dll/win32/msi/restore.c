@@ -971,7 +971,8 @@ void msi_add_removed_product( MSIPACKAGE *package, const WCHAR *name, BOOL remov
 
 static BOOL run_restore( const WCHAR *path, const WCHAR *name )
 {
-    static const WCHAR format[] = L"\"%s\\msiexec.exe\" /qn /i \"%s\\" PRODUCT_FILE L"\" REBOOT=ReallySuppress MSIRESTOREDIR=%s";
+    static const WCHAR format[] = L"\"%s\\msiexec.exe\" /qn /l*v \"%s\\restore.log\" /i \"%s\\" PRODUCT_FILE
+                                  L"\" REBOOT=ReallySuppress MSIRESTOREDIR=%s";
     WCHAR system[MAX_PATH], *cmd;
     SIZE_T len;
     STARTUPINFOW si = { sizeof(si) };
@@ -980,9 +981,9 @@ static BOOL run_restore( const WCHAR *path, const WCHAR *name )
     BOOL ret;
 
     if (!GetSystemDirectoryW( system, ARRAY_SIZE(system) )) return FALSE;
-    len = ARRAY_SIZE(format) + lstrlenW( system ) + lstrlenW( path ) + lstrlenW( name );
+    len = ARRAY_SIZE(format) + lstrlenW( system ) + 2 * lstrlenW( path ) + lstrlenW( name );
     if (!(cmd = malloc( len * sizeof(WCHAR) ))) return FALSE;
-    swprintf( cmd, len, format, system, path, name );
+    swprintf( cmd, len, format, system, path, path, name );
     ret = CreateProcessW( NULL, cmd, NULL, NULL, FALSE, 0, NULL, NULL, &si, &info );
     free( cmd );
     if (!ret) return FALSE;
@@ -1004,7 +1005,7 @@ UINT msi_restore_products( MSIPACKAGE *package )
         if ((path = folder_path( product->name )))
         {
             if (run_restore( path, product->name )) delete_folder( path );
-            else log_text( package, L"The old product could not be restored completely. Its files are in ", path );
+            else log_text( package, L"The old product could not be restored completely. Its files and restore.log are in ", path );
         }
         free( path );
         free( product );

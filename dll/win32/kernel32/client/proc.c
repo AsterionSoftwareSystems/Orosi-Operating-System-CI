@@ -2679,11 +2679,19 @@ NTSTATUS
 BasepCreateLowBoxToken(
     _In_opt_ HANDLE BaseToken,
     _In_ PSECURITY_CAPABILITIES SecurityCapabilities,
+    _In_ BOOLEAN CopyAllowed,
     _Out_ PHANDLE LowBoxToken)
 {
+    union
+    {
+        TOKEN_APPCONTAINER_INFORMATION Info;
+        UCHAR Buffer[sizeof(TOKEN_APPCONTAINER_INFORMATION) + SECURITY_MAX_SID_SIZE];
+    } Package;
+    OBJECT_ATTRIBUTES ObjectAttributes;
     HANDLE Handles[BASEP_LOWBOX_HANDLE_COUNT];
     HANDLE ProcessToken = NULL;
     ULONG HandleCount = 0;
+    ULONG IsAppContainer = 0, Length;
     NTSTATUS Status;
 
     if (!BaseToken)
@@ -2691,6 +2699,21 @@ BasepCreateLowBoxToken(
         Status = NtOpenProcessToken(NtCurrentProcess(), TOKEN_DUPLICATE | TOKEN_QUERY, &ProcessToken);
         if (!NT_SUCCESS(Status)) return Status;
         BaseToken = ProcessToken;
+    }
+    /* The token of an AppContainer gives a copy for its own package and nothing for another one */
+    Status = NtQueryInformationToken(BaseToken, TokenIsAppContainer, &IsAppContainer, sizeof(IsAppContainer), &Length);
+    if (CopyAllowed && NT_SUCCESS(Status) && IsAppContainer)
+    {
+        Status = NtQueryInformationToken(BaseToken, TokenAppContainerSid, &Package, sizeof(Package), &Length);
+        if (NT_SUCCESS(Status) && !RtlEqualSid(Package.Info.TokenAppContainer, SecurityCapabilities->AppContainerSid))
+            Status = STATUS_INVALID_PARAMETER;
+        if (NT_SUCCESS(Status))
+        {
+            InitializeObjectAttributes(&ObjectAttributes, NULL, 0, NULL, NULL);
+            Status = NtDuplicateToken(BaseToken, TOKEN_ALL_ACCESS, &ObjectAttributes, FALSE, TokenPrimary, LowBoxToken);
+        }
+        if (ProcessToken) NtClose(ProcessToken);
+        return Status;
     }
     BasepCreateAppContainerDirectory(SecurityCapabilities->AppContainerSid, Handles, &HandleCount);
     Status = NtCreateLowBoxToken(LowBoxToken,
@@ -2705,6 +2728,53 @@ BasepCreateLowBoxToken(
     while (HandleCount) NtClose(Handles[--HandleCount]);
     if (ProcessToken) NtClose(ProcessToken);
     return Status;
+}
+
+/* The list that the token gives to new objects; the caller frees Dacl */
+static
+NTSTATUS
+BasepGetLowBoxDescriptor(
+    _In_ HANDLE Token,
+    _Out_ PSECURITY_DESCRIPTOR SecurityDescriptor,
+    _Out_ PTOKEN_DEFAULT_DACL *Dacl)
+{
+    ULONG Length = 0;
+    NTSTATUS Status;
+
+    *Dacl = NULL;
+    Status = NtQueryInformationToken(Token, TokenDefaultDacl, NULL, 0, &Length);
+    if (Status != STATUS_BUFFER_TOO_SMALL)
+        return NT_SUCCESS(Status) ? STATUS_UNSUCCESSFUL : Status;
+    *Dacl = RtlAllocateHeap(RtlGetProcessHeap(), 0, Length);
+    if (!*Dacl)
+        return STATUS_NO_MEMORY;
+    Status = NtQueryInformationToken(Token, TokenDefaultDacl, *Dacl, Length, &Length);
+    if (NT_SUCCESS(Status))
+        Status = RtlCreateSecurityDescriptor(SecurityDescriptor, SECURITY_DESCRIPTOR_REVISION);
+    if (NT_SUCCESS(Status))
+        Status = RtlSetDaclSecurityDescriptor(SecurityDescriptor, TRUE, (*Dacl)->DefaultDacl, FALSE);
+    if (!NT_SUCCESS(Status))
+    {
+        RtlFreeHeap(RtlGetProcessHeap(), 0, *Dacl);
+        *Dacl = NULL;
+    }
+    return Status;
+}
+
+/* A descriptor given by the caller goes first */
+static
+LPSECURITY_ATTRIBUTES
+BasepUseDescriptor(
+    _In_opt_ LPSECURITY_ATTRIBUTES Attributes,
+    _In_ PSECURITY_DESCRIPTOR SecurityDescriptor,
+    _Out_ LPSECURITY_ATTRIBUTES LocalAttributes)
+{
+    if (Attributes && Attributes->lpSecurityDescriptor)
+        return Attributes;
+    LocalAttributes->nLength = sizeof(*LocalAttributes);
+    LocalAttributes->lpSecurityDescriptor = SecurityDescriptor;
+    LocalAttributes->bInheritHandle = Attributes ? Attributes->bInheritHandle : FALSE;
+    return LocalAttributes;
 }
 
 /* CreateAppContainerToken of kernelbase: Windows does not export that name from kernel32 */
@@ -2734,7 +2804,7 @@ BasepCreateAppContainerToken(
         Status = NtDuplicateToken(TokenHandle, TOKEN_DUPLICATE | TOKEN_QUERY, &ObjectAttributes, FALSE, TokenPrimary, &PrimaryToken);
     }
     if (NT_SUCCESS(Status))
-        Status = BasepCreateLowBoxToken(PrimaryToken, SecurityCapabilities, &LowBoxToken);
+        Status = BasepCreateLowBoxToken(PrimaryToken, SecurityCapabilities, TRUE, &LowBoxToken);
     if (PrimaryToken) NtClose(PrimaryToken);
     if (!NT_SUCCESS(Status))
     {
@@ -2985,6 +3055,9 @@ BasepCreateUserProcess(IN HANDLE UserToken,
         PS_ATTRIBUTE Attributes[12];
     } AttributeBuffer;
     HANDLE LowBoxToken = NULL;
+    PTOKEN_DEFAULT_DACL LowBoxDacl = NULL;
+    SECURITY_DESCRIPTOR LowBoxSd;
+    SECURITY_ATTRIBUTES LocalProcessAttributes, LocalThreadAttributes;
     ULONG JobIndex;
     BASE_API_MESSAGE CsrMessage;
     PBASE_CREATE_PROCESS CreateProcessMessage;
@@ -3150,7 +3223,7 @@ BasepCreateUserProcess(IN HANDLE UserToken,
     EffectiveToken = SaferToken ? SaferToken : UserToken;
     if (Extended->SecurityCapabilities)
     {
-        Status = BasepCreateLowBoxToken(EffectiveToken, Extended->SecurityCapabilities, &LowBoxToken);
+        Status = BasepCreateLowBoxToken(EffectiveToken, Extended->SecurityCapabilities, FALSE, &LowBoxToken);
         if (!NT_SUCCESS(Status)) goto Failure;
         EffectiveToken = LowBoxToken;
     }
@@ -3229,6 +3302,14 @@ BasepCreateUserProcess(IN HANDLE UserToken,
     }
     AttributeList->TotalLength = FIELD_OFFSET(PS_ATTRIBUTE_LIST, Attributes) + AttributeCount * sizeof(PS_ATTRIBUTE);
 
+    if (LowBoxToken)
+    {
+        /* The package must be able to open its own process and thread, as the list of its token says */
+        Status = BasepGetLowBoxDescriptor(LowBoxToken, &LowBoxSd, &LowBoxDacl);
+        if (!NT_SUCCESS(Status)) goto Failure;
+        ProcessAttributes = BasepUseDescriptor(ProcessAttributes, &LowBoxSd, &LocalProcessAttributes);
+        ThreadAttributes = BasepUseDescriptor(ThreadAttributes, &LowBoxSd, &LocalThreadAttributes);
+    }
     ProcessObjectAttributesPtr = BaseFormatObjectAttributes(&ProcessObjectAttributes, ProcessAttributes, NULL);
     ThreadObjectAttributesPtr = BaseFormatObjectAttributes(&ThreadObjectAttributes, ThreadAttributes, NULL);
     RtlZeroMemory(&CreateInfo, sizeof(CreateInfo));
@@ -3243,6 +3324,11 @@ BasepCreateUserProcess(IN HANDLE UserToken,
     {
         NtClose(LowBoxToken);
         LowBoxToken = NULL;
+    }
+    if (LowBoxDacl)
+    {
+        RtlFreeHeap(RtlGetProcessHeap(), 0, LowBoxDacl);
+        LowBoxDacl = NULL;
     }
     RtlDestroyProcessParameters(ProcessParameters);
     ProcessParameters = NULL;
@@ -3354,6 +3440,8 @@ BasepCreateUserProcess(IN HANDLE UserToken,
     return TRUE;
 
 Failure:
+    if (LowBoxToken) NtClose(LowBoxToken);
+    if (LowBoxDacl) RtlFreeHeap(RtlGetProcessHeap(), 0, LowBoxDacl);
     if (ProcessParameters) RtlDestroyProcessParameters(ProcessParameters);
     if (ProcessHandle) NtTerminateProcess(ProcessHandle, Status);
     if (ThreadHandle) NtClose(ThreadHandle);

@@ -417,6 +417,50 @@ Quit:
 }
 #endif
 
+#ifdef __REACTOS__
+static DWORD rpcrt4_label_level(PACL sacl)
+{
+    SYSTEM_MANDATORY_LABEL_ACE *ace;
+    DWORD i;
+
+    for (i = 0; sacl && i < sacl->AceCount; i++)
+    {
+        if (GetAce(sacl, i, (void **)&ace) && ace->Header.AceType == SYSTEM_MANDATORY_LABEL_ACE_TYPE)
+            return *GetSidSubAuthority((PSID)&ace->SidStart, *GetSidSubAuthorityCount((PSID)&ace->SidStart) - 1);
+    }
+    return SECURITY_MANDATORY_MEDIUM_RID; /* what an object without a label counts as */
+}
+
+/* Every instance of our pipes is created with the user of the process as its owner, and with the endpoint's label */
+static BOOL rpcrt4_np_is_own_pipe(HANDLE pipe, PACL label)
+{
+    BYTE sd[SECURITY_DESCRIPTOR_MIN_LENGTH + sizeof(ACL) + sizeof(SYSTEM_MANDATORY_LABEL_ACE) + 2 * SECURITY_MAX_SID_SIZE];
+    BYTE user[sizeof(TOKEN_USER) + SECURITY_MAX_SID_SIZE], level[sizeof(TOKEN_MANDATORY_LABEL) + SECURITY_MAX_SID_SIZE];
+    BOOL present, defaulted, ok = FALSE;
+    PSID owner = NULL, sid;
+    PACL sacl = NULL;
+    DWORD expected;
+    HANDLE token;
+    DWORD size;
+
+    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token))
+        return FALSE;
+    if (GetTokenInformation(token, TokenUser, user, sizeof(user), &size) &&
+        GetTokenInformation(token, TokenIntegrityLevel, level, sizeof(level), &size) &&
+        GetKernelObjectSecurity(pipe, OWNER_SECURITY_INFORMATION | LABEL_SECURITY_INFORMATION, sd, sizeof(sd), &size) &&
+        GetSecurityDescriptorOwner(sd, &owner, &defaulted) && owner &&
+        GetSecurityDescriptorSacl(sd, &present, &sacl, &defaulted))
+    {
+        sid = ((TOKEN_MANDATORY_LABEL *)level)->Label.Sid;
+        expected = min(rpcrt4_label_level(label), *GetSidSubAuthority(sid, *GetSidSubAuthorityCount(sid) - 1));
+        ok = EqualSid(owner, ((TOKEN_USER *)user)->User.Sid) &&
+             rpcrt4_label_level(present ? sacl : NULL) >= expected;
+    }
+    CloseHandle(token);
+    return ok;
+}
+#endif
+
 static RPC_STATUS rpcrt4_conn_create_pipe(RpcConnection *conn)
 {
     RpcConnection_np *connection = (RpcConnection_np *) conn;
@@ -454,6 +498,11 @@ static RPC_STATUS rpcrt4_conn_create_pipe(RpcConnection *conn)
 #endif
     if (connection->pipe == INVALID_HANDLE_VALUE)
     {
+#ifdef __REACTOS__
+        ErrCode = GetLastError();
+        connection->pipe = NULL;
+        SetLastError(ErrCode);
+#endif
         WARN("CreateNamedPipe failed with error %ld\n", GetLastError());
         if (GetLastError() == ERROR_FILE_EXISTS)
         {
@@ -464,6 +513,15 @@ static RPC_STATUS rpcrt4_conn_create_pipe(RpcConnection *conn)
             return RPC_S_CANT_CREATE_ENDPOINT;
         }
     }
+#ifdef __REACTOS__
+    if (!rpcrt4_np_is_own_pipe(connection->pipe, connection->label))
+    {
+        ERR("%s is already in use\n", debugstr_a(connection->listen_pipe));
+        CloseHandle(connection->pipe);
+        connection->pipe = NULL;
+        return RPC_S_DUPLICATE_ENDPOINT;
+    }
+#endif
 
     return RPC_S_OK;
 }
@@ -702,6 +760,18 @@ static RPC_STATUS rpcrt4_np_set_security(RpcConnection_np *npc, PSECURITY_DESCRI
 }
 #endif
 
+#ifdef __REACTOS__
+static void rpcrt4_np_drop_listener(RpcConnection *Connection)
+{
+    RpcConnection_np *npc = (RpcConnection_np *)Connection;
+
+    HeapFree(GetProcessHeap(), 0, npc->dacl);
+    HeapFree(GetProcessHeap(), 0, npc->label);
+    I_RpcFree(npc->listen_pipe);
+    RPCRT4_ReleaseConnection(Connection);
+}
+#endif
+
 static RPC_STATUS rpcrt4_protseq_ncalrpc_open_endpoint(RpcServerProtseq* protseq, const char *endpoint)
 {
   RPC_STATUS r;
@@ -733,6 +803,13 @@ static RPC_STATUS rpcrt4_protseq_ncalrpc_open_endpoint(RpcServerProtseq* protseq
 #endif
   ((RpcConnection_np*)Connection)->listen_pipe = ncalrpc_pipe_name(Connection->Endpoint);
   r = rpcrt4_conn_create_pipe(Connection);
+#ifdef __REACTOS__
+  if (r != RPC_S_OK)
+  {
+      rpcrt4_np_drop_listener(Connection);
+      return r;
+  }
+#endif
 
   EnterCriticalSection(&protseq->cs);
   list_add_head(&protseq->listeners, &Connection->protseq_entry);
@@ -848,6 +925,13 @@ static RPC_STATUS rpcrt4_protseq_ncacn_np_open_endpoint(RpcServerProtseq *protse
   ((RpcConnection_np*)Connection)->listen_pipe = ncacn_pipe_name(Connection->Endpoint);
 #endif
   r = rpcrt4_conn_create_pipe(Connection);
+#ifdef __REACTOS__
+  if (r != RPC_S_OK)
+  {
+      rpcrt4_np_drop_listener(Connection);
+      return r;
+  }
+#endif
 
   EnterCriticalSection(&protseq->cs);
   list_add_head(&protseq->listeners, &Connection->protseq_entry);
@@ -1302,10 +1386,20 @@ static int rpcrt4_protseq_np_wait_for_new_connection(RpcServerProtseq *protseq, 
     RpcConnection_np *conn;
 #ifdef __REACTOS__
     BOOL listen_failed = FALSE;
+    DWORD timeout = INFINITE;
 #endif
 
     if (!objs)
         return -1;
+
+#ifdef __REACTOS__
+    /* A listener without a pipe gets a new one with the next wait array, so do not wait for ever */
+    EnterCriticalSection(&protseq->cs);
+    LIST_FOR_EACH_ENTRY(conn, &protseq->listeners, RpcConnection_np, common.protseq_entry)
+        if (!conn->pipe)
+            timeout = 1000;
+    LeaveCriticalSection(&protseq->cs);
+#endif
 
     do
     {
@@ -1313,11 +1407,19 @@ static int rpcrt4_protseq_np_wait_for_new_connection(RpcServerProtseq *protseq, 
          * overlapped I/O implementation in Wine we need to free some memory
          * by the file user APC being called, even if no completion routine was
          * specified at the time of starting the async operation */
+#ifdef __REACTOS__
+        res = WaitForMultipleObjectsEx(count, objs, FALSE, timeout, TRUE);
+#else
         res = WaitForMultipleObjectsEx(count, objs, FALSE, INFINITE, TRUE);
+#endif
     } while (res == WAIT_IO_COMPLETION);
 
     if (res == WAIT_OBJECT_0)
         return 0;
+#ifdef __REACTOS__
+    else if (res == WAIT_TIMEOUT)
+        return 1;
+#endif
     else if (res == WAIT_FAILED)
     {
         ERR("wait failed with error %ld\n", GetLastError());

@@ -297,6 +297,14 @@ PspSetPrimaryToken(IN PEPROCESS Process,
 
     if (Duplicate)
     {
+        /* The rule of NtDuplicateToken for a primary copy */
+        if (((PTOKEN)NewToken)->TokenType == TokenImpersonation &&
+            ((PTOKEN)NewToken)->ImpersonationLevel < SecurityImpersonation)
+        {
+            if (!Token) ObDereferenceObject(NewToken);
+            return STATUS_BAD_IMPERSONATION_LEVEL;
+        }
+
         Status = SeSubProcessToken((PTOKEN)NewToken,
                                    &ProcessToken,
                                    FALSE,

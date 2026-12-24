@@ -2566,7 +2566,75 @@ Quit:
 
 /* EOF */
 
+/* One number for each package and session, as long as a token of it exists */
+typedef struct _SEP_LOWBOX_NUMBER
+{
+    struct _SEP_LOWBOX_NUMBER *Next;
+    LONG References;
+    ULONG SessionId;
+    ULONG Number;
+    ULONG PackageSid[ANYSIZE_ARRAY];
+} SEP_LOWBOX_NUMBER, *PSEP_LOWBOX_NUMBER;
+
 static LONG SepLowBoxNumberSeed = 0;
+static PSEP_LOWBOX_NUMBER SepLowBoxNumbers = NULL;
+static EX_PUSH_LOCK SepLowBoxNumberLock;
+
+static
+PSEP_LOWBOX_NUMBER
+SepReferenceLowBoxNumber(
+    _In_ PSID PackageSid,
+    _In_ ULONG SessionId)
+{
+    PSEP_LOWBOX_NUMBER Entry;
+    ULONG SidLength = RtlLengthSid(PackageSid);
+
+    KeEnterCriticalRegion();
+    ExAcquirePushLockExclusive(&SepLowBoxNumberLock);
+    for (Entry = SepLowBoxNumbers; Entry; Entry = Entry->Next)
+    {
+        if (Entry->SessionId == SessionId && RtlEqualSid((PSID)Entry->PackageSid, PackageSid))
+        {
+            Entry->References++;
+            break;
+        }
+    }
+    if (!Entry)
+    {
+        Entry = ExAllocatePoolWithTag(PagedPool, FIELD_OFFSET(SEP_LOWBOX_NUMBER, PackageSid) + SidLength, TAG_SE_LOWBOX);
+        if (Entry)
+        {
+            Entry->References = 1;
+            Entry->SessionId = SessionId;
+            Entry->Number = (ULONG)InterlockedIncrement(&SepLowBoxNumberSeed);
+            RtlCopySid(SidLength, (PSID)Entry->PackageSid, PackageSid);
+            Entry->Next = SepLowBoxNumbers;
+            SepLowBoxNumbers = Entry;
+        }
+    }
+    ExReleasePushLockExclusive(&SepLowBoxNumberLock);
+    KeLeaveCriticalRegion();
+    return Entry;
+}
+
+static
+VOID
+SepDereferenceLowBoxNumber(
+    _In_ PSEP_LOWBOX_NUMBER Entry)
+{
+    PSEP_LOWBOX_NUMBER *Link;
+
+    KeEnterCriticalRegion();
+    ExAcquirePushLockExclusive(&SepLowBoxNumberLock);
+    if (--Entry->References == 0)
+    {
+        for (Link = &SepLowBoxNumbers; *Link != Entry; Link = &(*Link)->Next);
+        *Link = Entry->Next;
+        ExFreePoolWithTag(Entry, TAG_SE_LOWBOX);
+    }
+    ExReleasePushLockExclusive(&SepLowBoxNumberLock);
+    KeLeaveCriticalRegion();
+}
 
 VOID
 NTAPI
@@ -2580,6 +2648,7 @@ SepFreeLowBoxInfo(
         if (LowBox->Handles[Index])
             ObCloseHandle(LowBox->Handles[Index], KernelMode);
     }
+    if (LowBox->Number) SepDereferenceLowBoxNumber(LowBox->Number);
     ExFreePoolWithTag(LowBox, TAG_SE_LOWBOX);
 }
 
@@ -2670,6 +2739,15 @@ SepCopyLowBoxInfo(
 
     LowBox->Flags = Source->Flags;
     LowBox->LowBoxNumber = Source->LowBoxNumber;
+    if (Source->Number)
+    {
+        KeEnterCriticalRegion();
+        ExAcquirePushLockExclusive(&SepLowBoxNumberLock);
+        Source->Number->References++;
+        ExReleasePushLockExclusive(&SepLowBoxNumberLock);
+        KeLeaveCriticalRegion();
+        LowBox->Number = Source->Number;
+    }
     for (Index = 0; Index < Source->HandleCount; Index++)
     {
         PVOID Object;
@@ -2702,6 +2780,68 @@ SepIsValidPackageSid(
     if (Sid->SubAuthorityCount < SECURITY_BUILTIN_APP_PACKAGE_RID_COUNT)
         return FALSE;
     return Sid->SubAuthority[0] == SECURITY_APP_PACKAGE_BASE_RID;
+}
+
+/* The token object itself also names the package, ahead of the entry that lets administrators query it */
+static
+NTSTATUS
+SepSetLowBoxTokenSecurity(
+    _In_ PTOKEN Token,
+    _In_ PSID PackageSid)
+{
+    PSECURITY_DESCRIPTOR OldSd;
+    PACCESS_ALLOWED_ACE Last, Entry;
+    ULONG EntryLength = FIELD_OFFSET(ACCESS_ALLOWED_ACE, SidStart) + RtlLengthSid(PackageSid), Position = MAXULONG;
+    SECURITY_DESCRIPTOR NewSd;
+    BOOLEAN SdAllocated;
+    PACL OldDacl, NewDacl;
+    ULONG Length;
+    NTSTATUS Status;
+
+    PAGED_CODE();
+
+    Status = ObGetObjectSecurity(Token, &OldSd, &SdAllocated);
+    if (!NT_SUCCESS(Status))
+        return Status;
+
+    OldDacl = OldSd ? SepGetDaclFromDescriptor(OldSd) : NULL;
+    if (OldDacl)
+    {
+        Length = OldDacl->AclSize + EntryLength;
+        NewDacl = Length > MAXUSHORT ? NULL : ExAllocatePoolWithTag(PagedPool, Length + EntryLength, TAG_ACL);
+        if (NewDacl)
+        {
+            RtlCopyMemory(NewDacl, OldDacl, OldDacl->AclSize);
+            NewDacl->AclSize = (USHORT)Length;
+            Entry = (PACCESS_ALLOWED_ACE)((PUCHAR)NewDacl + Length);
+            Entry->Header.AceType = ACCESS_ALLOWED_ACE_TYPE;
+            Entry->Header.AceFlags = 0;
+            Entry->Header.AceSize = (USHORT)EntryLength;
+            Entry->Mask = TOKEN_ALL_ACCESS;
+            RtlCopySid(RtlLengthSid(PackageSid), (PSID)&Entry->SidStart, PackageSid);
+            if (OldDacl->AceCount != 0 &&
+                NT_SUCCESS(RtlGetAce(OldDacl, OldDacl->AceCount - 1, (PVOID*)&Last)) &&
+                Last->Header.AceType == ACCESS_ALLOWED_ACE_TYPE && Last->Mask == TOKEN_QUERY &&
+                RtlEqualSid((PSID)&Last->SidStart, SeAliasAdminsSid))
+            {
+                Position = OldDacl->AceCount - 1;
+            }
+            Status = RtlAddAce(NewDacl, NewDacl->AclRevision, Position, Entry, EntryLength);
+            if (NT_SUCCESS(Status))
+            {
+                RtlCreateSecurityDescriptor(&NewSd, SECURITY_DESCRIPTOR_REVISION);
+                RtlSetDaclSecurityDescriptor(&NewSd, TRUE, NewDacl, FALSE);
+                Status = ObSetSecurityObjectByPointer(Token, DACL_SECURITY_INFORMATION, &NewSd);
+            }
+            ExFreePoolWithTag(NewDacl, TAG_ACL);
+        }
+        else
+        {
+            Status = STATUS_INSUFFICIENT_RESOURCES;
+        }
+    }
+    ObReleaseObjectSecurity(OldSd, SdAllocated);
+    return Status;
 }
 
 static
@@ -2858,9 +2998,17 @@ NtCreateLowBoxToken(
                                        NULL);
     if (!NT_SUCCESS(Status)) goto Quit;
 
+    /* The new token is a primary one, so the same rule as in NtDuplicateToken */
+    if (Token->TokenType == TokenImpersonation && Token->ImpersonationLevel < SecurityImpersonation)
+    {
+        Status = STATUS_BAD_IMPERSONATION_LEVEL;
+        goto Quit;
+    }
+
+    /* The token of an AppContainer never becomes another one */
     if (Token->LowBoxInfo)
     {
-        Status = STATUS_INVALID_PARAMETER;
+        Status = STATUS_ACCESS_DENIED;
         goto Quit;
     }
 
@@ -2888,14 +3036,20 @@ NtCreateLowBoxToken(
         if (!NT_SUCCESS(Status)) goto Quit;
         LowBox->Handles[Index] = KernelHandle;
     }
-    LowBox->LowBoxNumber = (ULONG)InterlockedIncrement(&SepLowBoxNumberSeed);
+    LowBox->Number = SepReferenceLowBoxNumber(CapturedPackageSid, Token->SessionId);
+    if (!LowBox->Number)
+    {
+        Status = STATUS_INSUFFICIENT_RESOURCES;
+        goto Quit;
+    }
+    LowBox->LowBoxNumber = LowBox->Number->Number;
 
     InitializeObjectAttributes(&LocalAttributes, NULL, 0, NULL, NULL);
     Status = SepDuplicateToken(Token,
                                &LocalAttributes,
                                FALSE,
-                               Token->TokenType,
-                               QosPresent ? CapturedQos->ImpersonationLevel : Token->ImpersonationLevel,
+                               TokenPrimary,
+                               SecurityAnonymous,
                                KernelMode,
                                &NewToken);
     if (!NT_SUCCESS(Status)) goto Quit;
@@ -2903,10 +3057,26 @@ NtCreateLowBoxToken(
     Status = SepAddPackageSidToDefaultDacl(NewToken, CapturedPackageSid);
     if (!NT_SUCCESS(Status)) goto Quit;
 
+    if (NewToken->LowBoxInfo) SepFreeLowBoxInfo(NewToken->LowBoxInfo);
     NewToken->LowBoxInfo = LowBox;
     LowBox = NULL;
+
+    /* Two privileges stay, on or off as they were; what a privilege elevated is not elevated any more */
+    for (Index = NewToken->PrivilegeCount; Index-- > 0;)
+    {
+        PLUID Luid = &NewToken->Privileges[Index].Luid;
+
+        if (Luid->HighPart != 0 ||
+            (Luid->LowPart != SE_CHANGE_NOTIFY_PRIVILEGE && Luid->LowPart != SE_INC_WORKING_SET_PRIVILEGE))
+        {
+            NewToken->Privileges[Index].Attributes &= ~SE_PRIVILEGE_ENABLED;
+            SepUpdateSinglePrivilegeFlagToken(NewToken, Index);
+            SepRemovePrivilegeToken(NewToken, Index);
+        }
+    }
     NewToken->TokenFlags |= TOKEN_LOWBOX;
-    NewToken->TokenFlags &= ~(TOKEN_NOT_LOW | TOKEN_UIACCESS);
+    NewToken->TokenFlags &= ~(TOKEN_NOT_LOW | TOKEN_UIACCESS | TOKEN_ELEVATED_LOGON);
+    NewToken->MandatoryPolicy &= ~TOKEN_MANDATORY_POLICY_NEW_PROCESS_MIN;
 
     if (NewToken->IntegrityLevelIndex != 0)
     {
@@ -2916,18 +3086,23 @@ NtCreateLowBoxToken(
     }
     ExAllocateLocallyUniqueId(&NewToken->ModifiedId);
 
+    ObReferenceObject(NewToken);
     Status = ObInsertObject(NewToken,
                             NULL,
                             DesiredAccess,
                             0,
                             NULL,
                             &hToken);
-    if (!NT_SUCCESS(Status))
+    if (NT_SUCCESS(Status))
     {
-        NewToken = NULL;
-        goto Quit;
+        Status = SepSetLowBoxTokenSecurity(NewToken, CapturedPackageSid);
+        if (!NT_SUCCESS(Status))
+            ObCloseHandle(hToken, PreviousMode);
     }
+    ObDereferenceObject(NewToken);
     NewToken = NULL;
+    if (!NT_SUCCESS(Status))
+        goto Quit;
 
     _SEH2_TRY
     {

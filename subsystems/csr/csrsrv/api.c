@@ -1195,6 +1195,8 @@ CsrApiPortInitialize(VOID)
 {
     static SECURITY_DESCRIPTOR CsrApiPortSd;
     static PACL CsrApiPortSacl;
+    static DECLSPEC_ALIGN(8) UCHAR DaclBuffer[256];
+    PACL CsrApiPortDacl = (PACL)DaclBuffer;
     ULONG Size;
     OBJECT_ATTRIBUTES ObjectAttributes;
     ALPC_PORT_ATTRIBUTES PortAttributes;
@@ -1226,6 +1228,13 @@ CsrApiPortInitialize(VOID)
 
     {
         SID_IDENTIFIER_AUTHORITY LabelAuthority = {SECURITY_MANDATORY_LABEL_AUTHORITY};
+        static const struct { UCHAR Revision, Count; SID_IDENTIFIER_AUTHORITY Authority; ULONG SubAuthority[2]; } PortUsers[] =
+        {
+            { SID_REVISION, 1, SECURITY_WORLD_SID_AUTHORITY, { SECURITY_WORLD_RID } },
+            { SID_REVISION, 1, SECURITY_NT_AUTHORITY, { SECURITY_RESTRICTED_CODE_RID } },
+            { SID_REVISION, 2, SECURITY_APP_PACKAGE_AUTHORITY, { SECURITY_APP_PACKAGE_BASE_RID, SECURITY_BUILTIN_PACKAGE_ANY_PACKAGE } },
+            { SID_REVISION, 2, SECURITY_APP_PACKAGE_AUTHORITY, { SECURITY_APP_PACKAGE_BASE_RID, SECURITY_BUILTIN_PACKAGE_ANY_RESTRICTED_PACKAGE } },
+        };
         PSID UntrustedSid = NULL;
         ULONG SaclSize;
 
@@ -1239,7 +1248,15 @@ CsrApiPortInitialize(VOID)
         RtlAddMandatoryAce(CsrApiPortSacl, ACL_REVISION, 0, SYSTEM_MANDATORY_LABEL_NO_WRITE_UP,
                            SYSTEM_MANDATORY_LABEL_ACE_TYPE, UntrustedSid);
         RtlCreateSecurityDescriptor(&CsrApiPortSd, SECURITY_DESCRIPTOR_REVISION);
-        RtlSetDaclSecurityDescriptor(&CsrApiPortSd, TRUE, NULL, FALSE);
+
+        /* Every program connects to this port when it starts, containers too */
+        Status = RtlCreateAcl(CsrApiPortDacl, sizeof(DaclBuffer), ACL_REVISION);
+        for (Size = 0; NT_SUCCESS(Status) && Size < RTL_NUMBER_OF(PortUsers); Size++)
+        {
+            Status = RtlAddAccessAllowedAce(CsrApiPortDacl, ACL_REVISION, PORT_CONNECT | READ_CONTROL | SYNCHRONIZE, (PSID)&PortUsers[Size]);
+        }
+        if (!NT_SUCCESS(Status)) return Status;
+        RtlSetDaclSecurityDescriptor(&CsrApiPortSd, TRUE, CsrApiPortDacl, FALSE);
         RtlSetSaclSecurityDescriptor(&CsrApiPortSd, TRUE, CsrApiPortSacl, FALSE);
     }
 

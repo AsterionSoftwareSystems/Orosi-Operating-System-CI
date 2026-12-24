@@ -1803,7 +1803,7 @@ NTSTATUS WINAPI wow64_NtSetInformationThread( UINT *args )
         if (len == sizeof(GROUP_AFFINITY32))
         {
             GROUP_AFFINITY32 *info32 = ptr;
-            GROUP_AFFINITY info = { info32->Mask, info32->Group };
+            GROUP_AFFINITY info = { info32->Mask, info32->Group, { info32->Reserved[0], info32->Reserved[1], info32->Reserved[2] } };
 
             return NtSetInformationThread( handle, class, &info, sizeof(info) );
         }

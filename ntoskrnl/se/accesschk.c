@@ -1143,7 +1143,7 @@ SepMandatoryIntegrityCheckEx(
     if (TokenRid >= ObjectRid)
         return 0;
 
-    /* [MS-DTYP] 2.5.3.3: a lower caller has the rights of reading and executing, and never those of writing. The label can take each of the two away */
+    /* [MS-DTYP] 2.5.3.3: a lower caller has the rights of reading and executing, and never those of writing. The label can take each of the two away. SYNCHRONIZE belongs to executing */
     switch (Policy & (SYSTEM_MANDATORY_LABEL_NO_READ_UP | SYSTEM_MANDATORY_LABEL_NO_EXECUTE_UP))
     {
         case 0:
@@ -1153,7 +1153,7 @@ SepMandatoryIntegrityCheckEx(
             Allowed = (GenericMapping->GenericExecute & ~GenericMapping->GenericRead) | SYNCHRONIZE;
             break;
         case SYSTEM_MANDATORY_LABEL_NO_EXECUTE_UP:
-            Allowed = GenericMapping->GenericRead | SYNCHRONIZE;
+            Allowed = GenericMapping->GenericRead;
             break;
         default:
             Allowed = 0;

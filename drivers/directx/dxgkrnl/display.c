@@ -4630,6 +4630,22 @@ DxgkpDisplayDispatch(
     NTSTATUS           Status = STATUS_NOT_SUPPORTED;
     ULONG              BytesReturned = 0;
 
+    /* Only for win32k and its display drivers. */
+    if (Irp->RequestorMode != KernelMode)
+    {
+        switch (Stack->Parameters.DeviceIoControl.IoControlCode)
+        {
+            case IOCTL_VIDEO_INIT_WIN32K_CALLBACKS:
+            case IOCTL_VIDEO_ENUM_MONITOR_PDO:
+            case IOCTL_VIDEO_MAP_VIDEO_MEMORY:
+            case IOCTL_VIDEO_UNMAP_VIDEO_MEMORY:
+                Irp->IoStatus.Status = STATUS_ACCESS_DENIED;
+                Irp->IoStatus.Information = 0;
+                IoCompleteRequest(Irp, IO_NO_INCREMENT);
+                return STATUS_ACCESS_DENIED;
+        }
+    }
+
     switch (Stack->Parameters.DeviceIoControl.IoControlCode)
     {
         case IOCTL_VIDEO_INIT_WIN32K_CALLBACKS:
@@ -5587,21 +5603,8 @@ DxgkpDisplayDispatch(
 
         default:
         {
-            /*
-             * Forward D3DKMT IOCTLs (0x2300xx) to the main dxgkrnl dispatcher.
-             * This lets CDD call D3DKMTGetSharedPrimaryHandle, D3DKMTLock, etc.
-             * through its existing \Device\Video0 handle without needing a
-             * separate handle to \Device\DxgKrnl.
-             */
-            ULONG IoCode = Stack->Parameters.DeviceIoControl.IoControlCode;
-            if ((IoCode & 0xFFFF0000) == 0x00230000)
-            {
-                Status = DxgkpDispatchBufferedIoctl(Irp, Stack);
-                Irp->IoStatus.Status = Status;
-                IoCompleteRequest(Irp, IO_NO_INCREMENT);
-                return Status;
-            }
-            DXGKRNL_WARN("DxgkpDisplayDispatch: unhandled IOCTL 0x%08lX\n", IoCode);
+            DXGKRNL_WARN("DxgkpDisplayDispatch: unhandled IOCTL 0x%08lX\n",
+                         Stack->Parameters.DeviceIoControl.IoControlCode);
             Status = STATUS_NOT_SUPPORTED;
             break;
         }

@@ -7,6 +7,7 @@
 
 #include "precomp.h"
 #include <winioctl.h>
+#include <winternl.h>
 #include <reactos/rddm/rxgkioctl.h>
 
 #define IOCTL_DXGKRNL_GET_LEGACY_FULL_INIT_ENTRY 0x23003F
@@ -140,6 +141,33 @@ TestD3dkmtIoctlDenied(
     ok(memcmp(OutputCanary, ExpectedCanary, sizeof(OutputCanary)) == 0, "%s changed the output canary\n", Name);
 }
 
+static void
+TestOpenDenied(PCWSTR Name)
+{
+    static const ACCESS_MASK Access[] = { SYNCHRONIZE | FILE_READ_ATTRIBUTES, SYNCHRONIZE | GENERIC_READ | GENERIC_WRITE };
+    OBJECT_ATTRIBUTES ObjectAttributes;
+    IO_STATUS_BLOCK IoStatus;
+    UNICODE_STRING NameString;
+    HANDLE Handle;
+    NTSTATUS Status;
+    ULONG i;
+
+    RtlInitUnicodeString(&NameString, Name);
+    InitializeObjectAttributes(&ObjectAttributes, &NameString, OBJ_CASE_INSENSITIVE, NULL, NULL);
+    for (i = 0; i < RTL_NUMBER_OF(Access); ++i)
+    {
+        Status = NtOpenFile(&Handle, Access[i], &ObjectAttributes, &IoStatus, FILE_SHARE_READ | FILE_SHARE_WRITE, FILE_SYNCHRONOUS_IO_NONALERT);
+        if (Status == STATUS_OBJECT_NAME_NOT_FOUND)
+        {
+            skip("%ls does not exist\n", Name);
+            return;
+        }
+        ok(Status == STATUS_ACCESS_DENIED, "Opening %ls with access 0x%lx returned 0x%lx\n", Name, Access[i], Status);
+        if (NT_SUCCESS(Status))
+            NtClose(Handle);
+    }
+}
+
 START_TEST(privateioctl)
 {
     D3DKMT_GETDISPLAYMODELIST ModeList;
@@ -148,12 +176,15 @@ START_TEST(privateioctl)
     D3DKMT_PRESENT Present;
     HANDLE Device;
 
+    TestOpenDenied(L"\\Device\\DxgKrnl");
+    TestOpenDenied(L"\\Device\\Video0");
+    TestOpenDenied(L"\\??\\DISPLAY1");
+
+    /* Windows 11 refuses this open, so the requests below only run where it succeeds. */
     Device = CreateFileW(L"\\\\.\\DxgKrnl", 0, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    ok(Device == INVALID_HANDLE_VALUE, "\\\\.\\DxgKrnl opened from user mode\n");
     if (Device == INVALID_HANDLE_VALUE)
-    {
-        skip("Cannot open \\\\.\\DxgKrnl for private IOCTL isolation tests (error %lu)\n", GetLastError());
         return;
-    }
 
     TestResolverIoctl(Device, IOCTL_DXGKRNL_GET_LEGACY_FULL_INIT_ENTRY, "IOCTL_DXGKRNL_GET_LEGACY_FULL_INIT_ENTRY (0x23003F)");
     TestResolverIoctl(Device, IOCTL_DXGKRNL_GET_DOD_INIT_ENTRY, "IOCTL_DXGKRNL_GET_DOD_INIT_ENTRY (0x230043)");

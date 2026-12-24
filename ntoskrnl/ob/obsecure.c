@@ -531,16 +531,21 @@ ObpAssignTokenSecurity(
 {
     PISECURITY_DESCRIPTOR ExplicitDescriptor = AccessState->SecurityDescriptor;
     SECURITY_DESCRIPTOR TokenDescriptor;
-    PACL OldSacl = NULL, Sacl;
+    UCHAR LabelSidBuffer[FIELD_OFFSET(SID, SubAuthority) + sizeof(ULONG)];
+    PACL OldSacl = NULL, Sacl, Dacl = NULL;
+    PTOKEN Creator;
     PACE_HEADER Ace;
     PSID LabelSid;
     ULONG Index, Length;
     NTSTATUS Status;
 
-    LabelSid = SeMediumMandatorySid;
-    if (Token->IntegrityLevelIndex != 0 &&
-        Token->IntegrityLevelIndex < Token->UserAndGroupCount)
-        LabelSid = Token->UserAndGroups[Token->IntegrityLevelIndex].Sid;
+    /* The label is the level of whoever makes the token, not the level in the token */
+    Creator = AccessState->SubjectSecurityContext.ClientToken;
+    if (!Creator)
+        Creator = AccessState->SubjectSecurityContext.PrimaryToken;
+    LabelSid = SepMandatorySidFromRidBuffered(SepGetTokenIntegrityRid(Creator ? Creator : Token), (PSID)LabelSidBuffer);
+    if (!LabelSid)
+        LabelSid = SeMediumMandatorySid;
 
     RtlCreateSecurityDescriptor(&TokenDescriptor, SECURITY_DESCRIPTOR_REVISION);
     if (ExplicitDescriptor)
@@ -591,6 +596,30 @@ ObpAssignTokenSecurity(
     if (!NT_SUCCESS(Status)) goto Cleanup;
     RtlSetSaclSecurityDescriptor(&TokenDescriptor, TRUE, Sacl, FALSE);
 
+    /* Administrators may query a token whose default list does not name them */
+    if (Creator && !(TokenDescriptor.Control & SE_DACL_PRESENT))
+    {
+        SepAcquireTokenLockShared(Creator);
+        if (Creator->DefaultDacl && !SepDaclAllowsSid(Creator->DefaultDacl, SeAliasAdminsSid))
+        {
+            Length = Creator->DefaultDacl->AclSize + FIELD_OFFSET(ACCESS_ALLOWED_ACE, SidStart) + RtlLengthSid(SeAliasAdminsSid);
+            Dacl = Length > MAXUSHORT ? NULL : ExAllocatePoolWithTag(PagedPool, Length, TAG_ACL);
+            if (Dacl)
+            {
+                RtlCopyMemory(Dacl, Creator->DefaultDacl, Creator->DefaultDacl->AclSize);
+                Dacl->AclSize = (USHORT)Length;
+                Status = RtlAddAccessAllowedAce(Dacl, Dacl->AclRevision, TOKEN_QUERY, SeAliasAdminsSid);
+            }
+            else
+            {
+                Status = STATUS_INSUFFICIENT_RESOURCES;
+            }
+        }
+        SepReleaseTokenLock(Creator);
+        if (!NT_SUCCESS(Status)) goto Cleanup;
+        if (Dacl) RtlSetDaclSecurityDescriptor(&TokenDescriptor, TRUE, Dacl, FALSE);
+    }
+
     Status = SeAssignSecurityEx(ParentDescriptor,
                                 &TokenDescriptor,
                                 NewDescriptor,
@@ -601,6 +630,7 @@ ObpAssignTokenSecurity(
                                 &Type->TypeInfo.GenericMapping,
                                 PagedPool);
 Cleanup:
+    if (Dacl) ExFreePoolWithTag(Dacl, TAG_ACL);
     ExFreePoolWithTag(Sacl, TAG_ACL);
     return Status;
 }

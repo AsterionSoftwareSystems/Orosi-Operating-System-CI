@@ -1264,8 +1264,9 @@ static DWORD parse_ace_rights( const WCHAR **string_ptr )
 
     while (*string != ';')
     {
+        const WCHAR *start = string;
         DWORD right = parse_ace_right( &string );
-        if (!right) return 0;
+        if (string == start) return 0;
         rights |= right;
     }
 

@@ -210,6 +210,11 @@ PspCreateThread(OUT PHANDLE ThreadHandle,
     AUX_ACCESS_DATA AuxData;
     BOOLEAN Result, SdAllocated;
     PSECURITY_DESCRIPTOR SecurityDescriptor;
+    POBJECT_CREATE_INFORMATION CreateInfo;
+    PACL LabelAcl;
+    PSYSTEM_MANDATORY_LABEL_ACE LabelAce;
+    ULONG LabelRid = 0;
+    BOOLEAN GivenLabel = FALSE;
     SECURITY_SUBJECT_CONTEXT SubjectContext;
     BOOLEAN CreateSuspended = (CreateFlags & THREAD_CREATE_FLAGS_CREATE_SUSPENDED) != 0;
     PAGED_CODE();
@@ -481,6 +486,18 @@ PspCreateThread(OUT PHANDLE ThreadHandle,
         return Status;
     }
 
+    /* A label in the given descriptor counts, and the descriptor is gone after the insertion */
+    CreateInfo = OBJECT_TO_OBJECT_HEADER(Thread)->ObjectCreateInfo;
+    LabelAcl = CreateInfo->SecurityDescriptor ? SepGetSaclFromDescriptor(CreateInfo->SecurityDescriptor) : NULL;
+    LabelAce = LabelAcl ? RtlFindAceByType(LabelAcl, SYSTEM_MANDATORY_LABEL_ACE_TYPE, NULL) : NULL;
+    if (LabelAce && LabelAce->Header.AceSize >= FIELD_OFFSET(SYSTEM_MANDATORY_LABEL_ACE, SidStart) + FIELD_OFFSET(SID, SubAuthority) + sizeof(ULONG))
+    {
+        PISID LabelSid = (PISID)&LabelAce->SidStart;
+
+        LabelRid = LabelSid->SubAuthority[0];
+        GivenLabel = LabelSid->SubAuthorityCount == 1 && LabelRid <= SECURITY_MANDATORY_SYSTEM_RID;
+    }
+
     /* Insert the Thread into the Object Manager */
     Status = ObInsertObject(Thread,
                             AccessState,
@@ -500,7 +517,7 @@ PspCreateThread(OUT PHANDLE ThreadHandle,
             NTSTATUS LabelStatus;
 
             LabelStatus = SeSetObjectMandatoryLabel(Thread,
-                                                    SepGetTokenIntegrityRid(LabelToken),
+                                                    GivenLabel ? LabelRid : SepGetTokenIntegrityRid(LabelToken),
                                                     SYSTEM_MANDATORY_LABEL_NO_WRITE_UP | SYSTEM_MANDATORY_LABEL_NO_READ_UP);
             ASSERT(NT_SUCCESS(LabelStatus));
             if (!NT_SUCCESS(LabelStatus))

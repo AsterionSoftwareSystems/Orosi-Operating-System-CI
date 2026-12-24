@@ -31,7 +31,8 @@ static const SETUP_PAGE_INFO SetupPages[SETUP_PAGE_COUNT] =
       SETUP_PAGE_BACK | SETUP_PAGE_OPTIONAL | SETUP_PAGE_SKIP_UPGRADE },
     { IDD_ACCOUNTPAGE,  AccountPageProc,  IDS_ACCOUNTTITLE,  IDS_ACCOUNTZONESUBTITLE,
       SETUP_PAGE_BACK | SETUP_PAGE_SKIP_UNATTEND | SETUP_PAGE_SKIP_UPGRADE },
-    { IDD_READYPAGE,    ReadyPageProc,    IDS_READYTITLE,    IDS_READYSUBTITLE,       SETUP_PAGE_BACK | SETUP_PAGE_SKIP_UNATTEND },
+    { IDD_READYPAGE,    ReadyPageProc,    IDS_READYTITLE,    IDS_READYSUBTITLE,
+      SETUP_PAGE_BACK | SETUP_PAGE_SKIP_UNATTEND | SETUP_PAGE_OPTIONAL },
     { IDD_PROCESSPAGE,  InstallPageProc,  IDS_PROCESSTITLE,  IDS_PROCESSSUBTITLE,     0 },
     { IDD_FINISHPAGE,   DonePageProc,     IDS_DONETITLE,     0,                       0 },
 };
@@ -159,6 +160,10 @@ ReadyPageProc(
             }
             break;
 
+        case SPN_QUERYSKIP:
+            SetWindowLongPtrW(hwndDlg, DWLP_MSGRESULT, pSetupData->bRepairOnly);
+            return TRUE;
+
         case SPN_SETACTIVE:
             FillSummary(hwndDlg, pSetupData);
             CheckDlgButton(hwndDlg, IDC_CONFIRM_INSTALL, BST_UNCHECKED);
@@ -283,6 +288,14 @@ DrawLogo(
     DeleteDC(hdcMem);
 }
 
+/* A warning must not disappear with an automatic restart */
+static BOOL
+KeepsLeftoverOpen(
+    _In_ PSETUPDATA pSetupData)
+{
+    return pSetupData->bUpgrade && pSetupData->bInstalled && pSetupData->BootSources.Left && !pSetupData->bUnattend;
+}
+
 static INT_PTR CALLBACK
 DonePageProc(
     _In_ HWND hwndDlg,
@@ -317,7 +330,7 @@ DonePageProc(
             break;
 
         case WM_ACTIVATE:
-            if (!pSetupData || !pSetupData->bMustReboot)
+            if (!pSetupData || !pSetupData->bMustReboot || KeepsLeftoverOpen(pSetupData))
                 break;
             if (LOWORD(wParam) != WA_INACTIVE)
                 SetTimer(hwndDlg, RESTART_TIMER, 50, NULL);
@@ -349,6 +362,8 @@ DonePageProc(
             pSetupData->bMustReboot = pSetupData->bUnattend || !GetShellWindow();
             if (pSetupData->bMustReboot)
                 TextId = Success ? IDS_DONE_REBOOT : IDS_ABORT_REBOOT;
+            else if (Success && pSetupData->bUpgradeOnly)
+                TextId = IDS_UPGRADE_FINISH;
             else
                 TextId = Success ? IDS_FINISH_NO_REBOOT : IDS_ABORT_NO_REBOOT;
 
@@ -356,14 +371,23 @@ DonePageProc(
                                Success ? (pSetupData->bUpgrade ? IDS_UPGRADE_DONETITLE : IDS_DONETITLE) : IDS_ABORTTITLE,
                                0);
             SetResText(GetDlgItem(hwndDlg, IDC_FINISHTEXT), TextId);
+            if (Success && pSetupData->bUpgrade && pSetupData->BootSources.Left)
+            {
+                WCHAR Text[1024];
+
+                LoadPrintfW(Text, ARRAYSIZE(Text), IDS_UPGRADE_LEFTOVER,
+                            pSetupData->BootSources.Left, pSetupData->BootSources.First);
+                SetDlgItemTextW(hwndDlg, IDC_FINISHTEXT, Text);
+            }
             SetupFrameSetButtonText(hwndDlg, IDC_FRAME_NEXT, IDS_RESTARTBTN);
             SetupFrameSetButtonText(hwndDlg, IDCANCEL, Success ? IDS_POSTPONEBTN : IDS_CLOSEBTN);
             SetupFrameShowButtons(hwndDlg, FALSE, TRUE, !pSetupData->bMustReboot);
             SetupFrameSetButtons(hwndDlg, FALSE, TRUE);
             EnableSetupCancel(GetParent(hwndDlg), !pSetupData->bMustReboot);
-            ShowDlgItem(hwndDlg, IDC_RESTART_PROGRESS, pSetupData->bMustReboot ? SW_SHOW : SW_HIDE);
+            ShowDlgItem(hwndDlg, IDC_RESTART_PROGRESS,
+                        pSetupData->bMustReboot && !KeepsLeftoverOpen(pSetupData) ? SW_SHOW : SW_HIDE);
 
-            if (pSetupData->bMustReboot)
+            if (pSetupData->bMustReboot && !KeepsLeftoverOpen(pSetupData))
             {
                 SendDlgItemMessageW(hwndDlg, IDC_RESTART_PROGRESS, PBM_SETRANGE, 0, MAKELPARAM(0, RESTART_STEPS));
                 SendDlgItemMessageW(hwndDlg, IDC_RESTART_PROGRESS, PBM_SETPOS, 0, 0);

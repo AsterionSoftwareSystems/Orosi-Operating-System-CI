@@ -645,7 +645,7 @@ static const struct geo_id *find_geo_name_entry( const WCHAR *name )
 static void refresh_user_locale(void);
 #endif
 
-static const NLS_LOCALE_DATA *get_locale_by_name( const WCHAR *name, LCID *lcid )
+static const NLS_LOCALE_DATA *get_table_locale_by_name( const WCHAR *name, LCID *lcid )
 {
     const NLS_LOCALE_LCNAME_INDEX *entry;
 
@@ -665,6 +665,193 @@ static const NLS_LOCALE_DATA *get_locale_by_name( const WCHAR *name, LCID *lcid 
     if (!(entry = find_lcname_entry( name ))) return NULL;
     *lcid = entry->id;
     return get_locale_data( entry->idx );
+}
+
+
+#ifdef __REACTOS__
+/* A well-formed language name outside the table: the data of its nearest known parent with its own names and region */
+struct custom_locale
+{
+    struct custom_locale *next;
+    NLS_LOCALE_DATA data;                      /* handed out as the locale */
+    const NLS_LOCALE_LCNAME_INDEX *base;       /* nearest known parent, NULL if there is none */
+    WCHAR name[LOCALE_NAME_MAX_LENGTH];
+    WCHAR parent[LOCALE_NAME_MAX_LENGTH];
+    WCHAR iso639[9];
+    WCHAR region[4];
+    BOOL same_region;                          /* as the base */
+};
+
+static struct custom_locale *custom_locales;
+
+static struct custom_locale *custom_from_locale( const NLS_LOCALE_DATA *locale )
+{
+    const char *start = (const char *)get_locale_data( 0 );
+
+    if ((const char *)locale >= start &&
+        (const char *)locale < start + (SIZE_T)locale_table->nb_locales * locale_table->locale_size) return NULL;
+    return CONTAINING_RECORD( locale, struct custom_locale, data );
+}
+
+static BOOL is_tag( const WCHAR *str, UINT len, BOOL alpha, BOOL digit )
+{
+    for (; len; str++, len--)
+    {
+        if ((*str | 0x20) >= 'a' && (*str | 0x20) <= 'z' && alpha) continue;
+        if (*str >= '0' && *str <= '9' && digit) continue;
+        return FALSE;
+    }
+    return TRUE;
+}
+
+/* language[-script][-region[-anything...]][-letter-subtag...], or letter-subtag...
+ * Windows puts the case right, except in names that start with a single letter. */
+static BOOL parse_locale_name( const WCHAR *name, struct custom_locale *custom )
+{
+    enum { LANGUAGE, SCRIPT, REGION, VARIANT, EXTENSION } state = LANGUAGE;
+    BOOL need_subtag = FALSE, keep_case;
+    WCHAR *out = custom->name;
+    UINT i, len, last_len = 0;
+
+    if (wcsnlen( name, LOCALE_NAME_MAX_LENGTH ) == LOCALE_NAME_MAX_LENGTH) return FALSE;
+    keep_case = name[0] && (name[1] == '-' || name[1] == '_');
+    for (;; name += len + 1)
+    {
+        for (len = 0; name[len] && name[len] != '-' && name[len] != '_'; len++) ;
+        if (!len || len > 8 || !is_tag( name, len, TRUE, TRUE )) return FALSE;
+
+        if (out != custom->name)
+        {
+            /* a single letter goes together with what follows it */
+            if (last_len > 1) wcscpy( custom->parent, custom->name );
+            *out++ = '-';
+        }
+        for (i = 0; i < len; i++)
+            out[i] = name[i] >= 'A' && name[i] <= 'Z' && !keep_case ? name[i] | 0x20 : name[i];
+        out[len] = 0;
+
+        if (state == EXTENSION) need_subtag = FALSE;
+        else if (state == VARIANT && (len != 1 || out[0] != 'x'))
+        {
+            /* anything goes after the region */
+        }
+        else if (len == 1)
+        {
+            if (!is_tag( name, 1, TRUE, FALSE )) return FALSE;
+            if (state == LANGUAGE) wcscpy( custom->iso639, L"und" );
+            state = EXTENSION;
+            need_subtag = TRUE;
+        }
+        else if (state == LANGUAGE)
+        {
+            if (len > 3 || !is_tag( name, len, TRUE, FALSE )) return FALSE;
+            wcscpy( custom->iso639, out );
+            state = SCRIPT;
+        }
+        else if (state == SCRIPT && len == 4 && is_tag( name, len, TRUE, FALSE ))
+        {
+            out[0] &= ~0x20;
+            state = REGION;
+        }
+        else if (state <= REGION && ((len == 2 && is_tag( name, 2, TRUE, FALSE )) || (len == 3 && is_tag( name, 3, FALSE, TRUE ))))
+        {
+            if (len == 2)
+            {
+                out[0] &= ~0x20;
+                out[1] &= ~0x20;
+            }
+            wcscpy( custom->region, out );
+            state = VARIANT;
+        }
+        else return FALSE;
+        out += len;
+        last_len = len;
+        if (!name[len]) break;
+    }
+    return !need_subtag;
+}
+
+/* for callers that need no data, get_custom_locale keeps its entries for good */
+static BOOL is_custom_locale_name( const WCHAR *name )
+{
+    struct custom_locale custom;
+
+    memset( &custom, 0, sizeof(custom) );
+    return parse_locale_name( name, &custom );
+}
+
+static const NLS_LOCALE_DATA *find_region_locale( const WCHAR *region )
+{
+    int i;
+
+    for (i = 0; i < locale_table->nb_lcnames; i++)
+    {
+        const NLS_LOCALE_DATA *locale = get_locale_data( lcnames_index[i].idx );
+
+        if (!locale->inotneutral || (lcnames_index[i].id & 0x80000000)) continue;
+        if (!wcscmp( locale_strings + locale->siso3166ctryname + 1, region )) return locale;
+    }
+    return NULL;
+}
+
+static const NLS_LOCALE_DATA *get_custom_locale( const WCHAR *name, LCID *lcid )
+{
+    const NLS_LOCALE_DATA *invariant = get_locale_data( find_lcname_entry( L"" )->idx ), *region;
+    struct custom_locale *custom, *ptr;
+    WCHAR tmp[LOCALE_NAME_MAX_LENGTH], *p;
+
+    if (!(custom = RtlAllocateHeap( GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*custom) ))) return NULL;
+    if (!parse_locale_name( name, custom ))
+    {
+        RtlFreeHeap( GetProcessHeap(), 0, custom );
+        return NULL;
+    }
+    *lcid = LOCALE_CUSTOM_UNSPECIFIED;
+    for (ptr = ReadPointerAcquire( (void *const volatile *)&custom_locales ); ptr; ptr = ptr->next)
+    {
+        if (wcsicmp( ptr->name, custom->name )) continue;
+        RtlFreeHeap( GetProcessHeap(), 0, custom );
+        return &ptr->data;
+    }
+
+    wcscpy( tmp, custom->parent );
+    while (tmp[0] && !(custom->base = find_lcname_entry( tmp )))
+    {
+        if (!(p = wcsrchr( tmp, '-' ))) break;
+        *p = 0;
+    }
+    custom->data = custom->base ? *get_locale_data( custom->base->idx ) : *invariant;
+    custom->data.ilanguage = LOCALE_CUSTOM_UNSPECIFIED;
+    custom->data.inotneutral = custom->region[0] != 0;
+    custom->same_region = custom->region[0] && custom->base &&
+                          !wcscmp( locale_strings + custom->data.siso3166ctryname + 1, custom->region );
+    if (!custom->same_region)
+    {
+        region = custom->region[0] ? find_region_locale( custom->region ) : NULL;
+        if (region) custom->data.igeoid = region->igeoid;
+        else custom->data.igeoid = custom->region[0] ? 39070 /* World */ : 244 /* United States */;
+        if (!region) region = invariant;
+        custom->data.icountry = region->icountry;
+        custom->data.scurrency = locale_strings[region->scurrency] ? region->scurrency : invariant->scurrency;
+        custom->data.sintlsymbol = region->sintlsymbol;
+        custom->data.sengcurrname = invariant->sengcurrname;
+        custom->data.snativecurrname = invariant->snativecurrname;
+    }
+
+    do custom->next = ptr = ReadPointerAcquire( (void *const volatile *)&custom_locales );
+    while (InterlockedCompareExchangePointer( (void **)&custom_locales, custom, ptr ) != ptr);
+    return &custom->data;
+}
+#endif
+
+static const NLS_LOCALE_DATA *get_locale_by_name( const WCHAR *name, LCID *lcid )
+{
+    const NLS_LOCALE_DATA *locale = get_table_locale_by_name( name, lcid );
+
+#ifdef __REACTOS__
+    if (!locale) locale = get_custom_locale( name, lcid );
+#endif
+    return locale;
 }
 
 
@@ -690,7 +877,12 @@ static const struct sortguid *get_language_sort( const WCHAR *name )
         name = locale_strings + system_locale->sname + 1;
     }
 
-    if (!(entry = find_lcname_entry( name )))
+    entry = find_lcname_entry( name );
+#ifdef __REACTOS__
+    if (!entry && (locale = get_custom_locale( name, &lcid )) && !(entry = custom_from_locale( locale )->base))
+        entry = find_lcname_entry( L"" );
+#endif
+    if (!entry)
     {
         WARN( "unknown locale %s\n", debugstr_w(name) );
         SetLastError( ERROR_INVALID_PARAMETER );
@@ -714,7 +906,7 @@ static const struct sortguid *get_language_sort( const WCHAR *name )
             }
             if (!name[0]) break;
             name = locale_strings + (SORTIDFROMLCID( lcid ) ? locale->sname : locale->sparent) + 1;
-            if (!(locale = get_locale_by_name( name, &lcid ))) break;
+            if (!(locale = get_table_locale_by_name( name, &lcid ))) break;
         }
         RegCloseKey( key );
     }
@@ -1141,6 +1333,75 @@ static const WCHAR *get_locale_sortname( LCID lcid )
 }
 
 
+#ifdef __REACTOS__
+/* the values that do not come from the parent, -1 for all others */
+static int get_custom_locale_info( const struct custom_locale *custom, LCTYPE type, WCHAR *buffer, int len )
+{
+    WCHAR tmp[LOCALE_NAME_MAX_LENGTH + 20];
+    const WCHAR *str = tmp;
+
+    switch (LOWORD(type))
+    {
+    case LOCALE_ILANGUAGE:
+        return locale_return_number( LOCALE_CUSTOM_UNSPECIFIED, type, buffer, len );
+    case LOCALE_IDEFAULTCOUNTRY:
+        if (custom->same_region) return -1;
+        return locale_return_number( 1, type, buffer, len );
+    case 0x007d: /* undocumented */
+        return locale_return_number( 1, type, buffer, len );
+    case LOCALE_SNAME:
+    case LOCALE_SSORTLOCALE:
+        str = custom->name;
+        break;
+    case LOCALE_SPARENT:
+        str = custom->parent;
+        break;
+    case LOCALE_SISO639LANGNAME:
+        str = custom->iso639;
+        break;
+    case LOCALE_SISO639LANGNAME2:
+        if (custom->base) return -1;
+        str = custom->iso639;
+        break;
+    case LOCALE_SABBREVLANGNAME:
+        if (custom->base) return -1;
+        str = L"ZZZ";
+        break;
+    case LOCALE_SABBREVCTRYNAME:
+    case LOCALE_SISO3166CTRYNAME2:
+        if (custom->same_region) return -1;
+        str = L"ZZZ";
+        break;
+    case LOCALE_SISO3166CTRYNAME:
+        str = custom->region[0] ? custom->region : L"ZZ";
+        break;
+    case LOCALE_SSORTNAME:
+        str = L"Default";
+        break;
+    case LOCALE_SLOCALIZEDDISPLAYNAME:
+    case LOCALE_SENGLISHDISPLAYNAME:
+    case LOCALE_SNATIVEDISPLAYNAME:
+        swprintf( tmp, ARRAY_SIZE(tmp), L"Unknown Locale (%s)", custom->name );
+        break;
+    case LOCALE_SLOCALIZEDLANGUAGENAME:
+    case LOCALE_SENGLANGUAGE:
+    case LOCALE_SNATIVELANGNAME:
+        swprintf( tmp, ARRAY_SIZE(tmp), L"Unknown Language (%s)",
+                  custom->region[0] ? custom->parent : custom->name );
+        break;
+    case LOCALE_SLOCALIZEDCOUNTRYNAME:
+    case LOCALE_SENGCOUNTRY:
+    case LOCALE_SNATIVECTRYNAME:
+        /* Windows leaves the bracket open without a region */
+        swprintf( tmp, ARRAY_SIZE(tmp), custom->region[0] ? L"Unknown Region (%s)" : L"Unknown Region (", custom->region );
+        break;
+    default:
+        return -1;
+    }
+    return locale_return_data( str, wcslen( str ) + 1, type, buffer, len );
+}
+#endif
+
 /* get locale information from the locale.nls file */
 static int get_locale_info( const NLS_LOCALE_DATA *locale, LCID lcid, LCTYPE type,
                             WCHAR *buffer, int len )
@@ -1149,12 +1410,20 @@ static int get_locale_info( const NLS_LOCALE_DATA *locale, LCID lcid, LCTYPE typ
     static const BYTE ipossignposn[]    = { 3, 3, 4, 2, 1, 1, 3, 4, 1, 3, 4, 2, 4, 3, 3, 1 };
     static const BYTE inegsignposn[]    = { 0, 3, 4, 2, 0, 1, 3, 4, 1, 3, 4, 2, 4, 3, 0, 0 };
     static const BYTE inegsymprecedes[] = { 1, 1, 1, 1, 0, 0, 0, 0, 0, 1, 0, 1, 1, 0, 1, 0, };
+#ifdef __REACTOS__
+    const struct custom_locale *custom;
+#endif
     const WCHAR *sort;
     WCHAR *str, *end, tmp[80];
     UINT val;
     int ret;
 
     if (locale != user_locale) type |= LOCALE_NOUSEROVERRIDE;
+
+#ifdef __REACTOS__
+    if ((custom = custom_from_locale( locale )) && (ret = get_custom_locale_info( custom, type, buffer, len )) != -1)
+        return ret;
+#endif
 
     switch (LOWORD(type))
     {
@@ -2119,7 +2388,7 @@ void init_locale( HMODULE module )
     if (!(user_locale = NlsValidateLocale( &user_lcid, 0 )))
     {
         if (GetEnvironmentVariableW( L"WINEUSERLOCALE", bufferW, ARRAY_SIZE(bufferW) ))
-            user_locale = get_locale_by_name( bufferW, &user_lcid );
+            user_locale = get_table_locale_by_name( bufferW, &user_lcid );
         if (!user_locale) user_locale = system_locale;
     }
     user_lcid = user_locale->ilanguage;
@@ -7185,6 +7454,9 @@ BOOL WINAPI DECLSPEC_HOTPATCH IsValidLocale( LCID lcid, DWORD flags )
 BOOL WINAPI DECLSPEC_HOTPATCH IsValidLocaleName( const WCHAR *locale )
 {
     if (locale == LOCALE_NAME_USER_DEFAULT) return FALSE;
+#ifdef __REACTOS__
+    if (!find_lcname_entry( locale )) return is_custom_locale_name( locale );
+#endif
     return !!find_lcname_entry( locale );
 }
 
@@ -7444,7 +7716,8 @@ LCID WINAPI DECLSPEC_HOTPATCH LocaleNameToLCID( const WCHAR *name, DWORD flags )
         SetLastError( ERROR_INVALID_PARAMETER );
         return 0;
     }
-    locale = get_locale_by_name( name, &lcid );
+    locale = get_table_locale_by_name( name, &lcid );
+    if (!locale && is_custom_locale_name( name )) return LOCALE_CUSTOM_UNSPECIFIED;
 #else
     const NLS_LOCALE_DATA *locale = get_locale_by_name( name, &lcid );
 #endif
@@ -7545,7 +7818,7 @@ INT WINAPI DECLSPEC_HOTPATCH ResolveLocaleName( LPCWSTR name, LPWSTR buffer, INT
 {
     LCID lcid;
     UINT pos, datalen;
-    const NLS_LOCALE_DATA *locale = get_locale_by_name( name, &lcid );
+    const NLS_LOCALE_DATA *locale = get_table_locale_by_name( name, &lcid );
 
     if (!locale)
     {
@@ -7563,7 +7836,7 @@ INT WINAPI DECLSPEC_HOTPATCH ResolveLocaleName( LPCWSTR name, LPWSTR buffer, INT
             for (p = tmp + wcslen(tmp) - 1; p >= tmp; p--) if (*p == '-' || *p == '_') break;
             if (p <= tmp) break;
             *p = 0;
-            locale = get_locale_by_name( tmp, &lcid );
+            locale = get_table_locale_by_name( tmp, &lcid );
         }
     }
 

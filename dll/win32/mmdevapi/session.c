@@ -60,6 +60,14 @@ static BOOL shared_session_id_equal(const struct reactos_audio_session_id *left,
            IsEqualGUID(&left->instance_guid, &right->instance_guid);
 }
 
+/* Out-of-range levels take full scale */
+static float shared_level(float level)
+{
+    if (!(level >= 0.0f && level <= 1.0f))
+        return 1.0f;
+    return level;
+}
+
 static void apply_shared_snapshot(
     struct audio_session *session,
     const struct reactos_audio_session_snapshot *snapshot)
@@ -71,11 +79,11 @@ static void apply_shared_snapshot(
     session->grouping_param = snapshot->grouping_param;
     session->process_id = snapshot->process_id;
     session->shared_state = snapshot->state;
-    session->master_vol = snapshot->master_volume;
+    session->master_vol = shared_level(snapshot->master_volume);
     session->mute = snapshot->mute;
     count = min(session->channel_count, snapshot->channel_count);
     for (i = 0; i < count; ++i)
-        session->channel_vols[i] = snapshot->channel_volumes[i];
+        session->channel_vols[i] = shared_level(snapshot->channel_volumes[i]);
 
     if (!session->process_path ||
         lstrcmpW(session->process_path, snapshot->process_path))

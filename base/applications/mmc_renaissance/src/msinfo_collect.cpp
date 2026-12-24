@@ -585,7 +585,7 @@ Text grouped(ULONGLONG v){Text d=num(v),o;for(size_t i=0;i<d.size();++i){if(i&&(
 Text sizeText(ULONGLONG bytes,bool exact){
     static const wchar_t* units[]={L"KB",L"MB",L"GB",L"TB",L"PB"};
     if(bytes<1024)return num(bytes)+L" bytes";double v=double(bytes);int u=-1;while(v>=1024&&u<4){v/=1024;++u;}
-    wchar_t b[64];swprintf(b,64,L"%.2f %s",v,units[u]);return exact?Text(b)+L" ("+grouped(bytes)+L" bytes)":Text(b);}
+    wchar_t b[64];swprintf(b,64,L"%.2f %ls",v,units[u]);return exact?Text(b)+L" ("+grouped(bytes)+L" bytes)":Text(b);}
 Table collect(size_t index,const Target& t,const Cancel& stop){
     auto& page=pages().at(index);Table out;out.columns=split(page.columns);if(!page.columns)return out;
     checkpoint(stop);

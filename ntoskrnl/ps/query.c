@@ -3165,15 +3165,21 @@ NtSetInformationProcess(
             {
                 LONG OldPolicy;
 
-                if (Flags & ~0x9)
+                /* Thread opt-out (2) and remote downgrade (4) only exist together with the prohibition (1) */
+                if ((Flags & ~0xf) || ((Flags & 0x6) && !(Flags & 0x1)))
                 {
                     Status = STATUS_INVALID_PARAMETER;
                     break;
                 }
 
+                /* The audit flag means nothing once dynamic code is prohibited */
+                if (Flags & 1)
+                    Flags &= ~0x8;
+
                 PspLockMitigationPolicy();
                 OldPolicy = PsGetProcessMitigationPolicyFlags(Process, PSP_DYNAMIC_CODE_POLICY);
-                if ((OldPolicy & 1) && !(Flags & 1) &&
+                /* Only stricter: prohibition and audit stay, and exceptions cannot be added later */
+                if ((((OldPolicy & 1) && (!(Flags & 1) || (Flags & ~OldPolicy & 0x6))) || (OldPolicy && !Flags)) &&
                     ((Process == PsGetCurrentProcess()) || !(OldPolicy & 4)))
                     Status = STATUS_ACCESS_DENIED;
                 else

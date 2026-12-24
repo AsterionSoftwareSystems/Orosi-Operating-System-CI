@@ -31,6 +31,7 @@ enum
     TFY_ANIM_INITIAL_ALPHA = 48,
     TFY_ANIM_OFFSET = 8,
     TFY_REOPEN_GUARD_MS = TFY_ANIM_CLOSE_MS + 20,
+    TFY_ICONPRESS_VALID_MS = 5000,
     TFY_ANIM_MORPH_MS = 175,
     TFY_MORPH_HANDOFF_MS = 400,
     TFY_FLYOUT_RADIUS = 8
@@ -227,6 +228,9 @@ BOOL TfyToggleDevices(HWND hWnd, TFYDEVICES *pDevices, BOOL bEnable);
 
 /* Shell */
 VOID TfyQsOpenSettings(LPCWSTR pszUri);
+/* Active power scheme: the GUID lasts until the next call, NULL on failure */
+const GUID *TfyQsActiveScheme(VOID);
+BOOL TfyQsSetActiveScheme(const GUID *pScheme);
 /* Edit subclass that forwards Enter and Esc to the parent as WM_KEYDOWN */
 LRESULT CALLBACK TfyFlyoutEditSubclassProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam, UINT_PTR uIdSubclass, DWORD_PTR dwRefData);
 VOID TrayMediaCard_Open(HWND hwndOwner, const RECT *prcQuickSettings);

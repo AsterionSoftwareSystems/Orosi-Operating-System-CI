@@ -347,34 +347,26 @@ HRESULT STDMETHODCALLTYPE Power_Message(_In_ CSysTray * pSysTray, UINT uMsg, WPA
             }
             return S_FALSE;
 
-        case WM_TIMER:
-            if (wParam == POWER_TIMER_ID)
-            {
-                HWND hwndTaskbar;
-                KillTimer(pSysTray->GetHWnd(), POWER_TIMER_ID);
-                hwndTaskbar = FindWindowW(L"Shell_TrayWnd", NULL);
-                if (!hwndTaskbar ||
-                    !SendMessageW(hwndTaskbar, WM_USER + 273, 0, 0))
-                {
-                    ShowPowerSchemesPopupMenu(pSysTray);
-                }
-            }
-            break;
-
         case ID_ICON_POWER:
             Power_Update(pSysTray);
 
             switch (lParam)
             {
                 case WM_LBUTTONDOWN:
-                    SetTimer(pSysTray->GetHWnd(), POWER_TIMER_ID, GetDoubleClickTime(), NULL);
                     break;
 
                 case WM_LBUTTONUP:
+                {
+                    HWND hwndTaskbar = FindWindowW(L"Shell_TrayWnd", NULL);
+                    if (!hwndTaskbar ||
+                        !SendMessageW(hwndTaskbar, WM_USER + 273, 0, 0))
+                    {
+                        ShowPowerSchemesPopupMenu(pSysTray);
+                    }
                     break;
+                }
 
                 case WM_LBUTTONDBLCLK:
-                    KillTimer(pSysTray->GetHWnd(), POWER_TIMER_ID);
                     _RunPower();
                     break;
 

@@ -234,13 +234,13 @@ static DWORD start_trace_tick;
 void msi_start_trace_begin( const WCHAR *package )
 {
     start_trace_tick = GetTickCount() | 1;
-    ERR("install start: %s\n", debugstr_w(package));
+    WARN("install start: %s\n", debugstr_w(package));
 }
 
 void msi_start_trace( const char *stage )
 {
     if (start_trace_tick)
-        ERR("install start: %s after %lu ms\n", stage, GetTickCount() - start_trace_tick);
+        WARN("install start: %s after %lu ms\n", stage, GetTickCount() - start_trace_tick);
 }
 
 void msi_start_trace_end( const char *stage )
@@ -1802,7 +1802,7 @@ UINT WINAPI MsiGetPatchInfoExW(LPCWSTR szPatchCode, LPCWSTR szProductCode,
                                   &prod, FALSE) != ERROR_SUCCESS)
             goto done;
 
-        res = RegOpenKeyExW(prod, L"Patches", 0, KEY_ALL_ACCESS, &prodpatches);
+        res = RegOpenKeyExW(prod, L"Patches", 0, KEY_READ, &prodpatches);
         if (res != ERROR_SUCCESS)
             goto done;
 
@@ -4576,15 +4576,101 @@ UINT WINAPI Migrate10CachedPackagesW( void *a, void *b, void *c, DWORD d )
  */
 UINT WINAPI MsiRemovePatchesA(LPCSTR patchlist, LPCSTR product, INSTALLTYPE type, LPCSTR propertylist)
 {
+#ifdef __REACTOS__
+    WCHAR *patchlistW = strdupAtoW(patchlist), *productW = strdupAtoW(product), *propertylistW = strdupAtoW(propertylist);
+    UINT r = ERROR_OUTOFMEMORY;
+
+    if ((patchlistW || !patchlist) && (productW || !product) && (propertylistW || !propertylist))
+        r = MsiRemovePatchesW(patchlistW, productW, type, propertylistW);
+    free(patchlistW);
+    free(productW);
+    free(propertylistW);
+    return r;
+#else
     FIXME("(%s %s %d %s\n", debugstr_a(patchlist), debugstr_a(product), type, debugstr_a(propertylist));
     return ERROR_SUCCESS;
+#endif
 }
+
+#ifdef __REACTOS__
+static UINT get_patch_code(const WCHAR *patch, WCHAR *code)
+{
+    MSIDATABASE *db;
+    MSISUMMARYINFO *si;
+    WCHAR *codes = NULL;
+    GUID guid;
+    UINT r = ERROR_PATCH_PACKAGE_INVALID;
+
+    if (lstrlenW(patch) == GUID_SIZE - 1 && SUCCEEDED(CLSIDFromString(patch, &guid)))
+    {
+        lstrcpyW(code, patch);
+        return ERROR_SUCCESS;
+    }
+    if (GetFileAttributesW(patch) == INVALID_FILE_ATTRIBUTES)
+        return ERROR_PATCH_PACKAGE_OPEN_FAILED;
+    if (MSI_OpenDatabaseW(patch, MSIDBOPEN_READONLY + MSIDBOPEN_PATCHFILE, &db) != ERROR_SUCCESS)
+        return ERROR_PATCH_PACKAGE_INVALID;
+    if (msi_get_suminfo(db->storage, 0, &si) == ERROR_SUCCESS)
+    {
+        codes = msi_suminfo_dup_string(si, PID_REVNUMBER);
+        msiobj_release(&si->hdr);
+    }
+    msiobj_release(&db->hdr);
+    if (codes && lstrlenW(codes) >= GUID_SIZE - 1)
+    {
+        lstrcpynW(code, codes, GUID_SIZE);
+        if (SUCCEEDED(CLSIDFromString(code, &guid)))
+            r = ERROR_SUCCESS;
+    }
+    free(codes);
+    return r;
+}
+
+UINT msi_remove_patches(const WCHAR *patchlist, const WCHAR *product)
+{
+    MSIINSTALLCONTEXT context;
+    WCHAR code[GUID_SIZE], *list, *patch, *next;
+    DWORD len;
+    UINT r;
+
+    r = msi_locate_product(product, &context);
+    if (r != ERROR_SUCCESS)
+        return r;
+    if (!(list = wcsdup(patchlist)))
+        return ERROR_OUTOFMEMORY;
+    for (patch = list; patch && r == ERROR_SUCCESS; patch = next)
+    {
+        if ((next = wcschr(patch, ';')))
+            *next++ = 0;
+        r = get_patch_code(patch, code);
+        if (r != ERROR_SUCCESS)
+            break;
+        len = 0;
+        r = MsiGetPatchInfoExW(code, product, NULL, context, INSTALLPROPERTY_PATCHSTATEW, NULL, &len);
+        if (r != ERROR_SUCCESS)
+            r = ERROR_UNKNOWN_PATCH;
+    }
+    free(list);
+    if (r != ERROR_SUCCESS)
+        return r;
+    FIXME("Removing installed patches is not implemented\n");
+    return ERROR_PATCH_REMOVAL_UNSUPPORTED;
+}
+#endif
 
 /***********************************************************************
  * MsiRemovePatchesW    [MSI.@]
  */
 UINT WINAPI MsiRemovePatchesW(LPCWSTR patchlist, LPCWSTR product, INSTALLTYPE type, LPCWSTR propertylist)
 {
+#ifdef __REACTOS__
+    TRACE("(%s %s %d %s)\n", debugstr_w(patchlist), debugstr_w(product), type, debugstr_w(propertylist));
+    if (!patchlist || !patchlist[0] || !product || lstrlenW(product) != GUID_SIZE - 1 ||
+        type != INSTALLTYPE_SINGLE_INSTANCE)
+        return ERROR_INVALID_PARAMETER;
+    return msi_remove_patches(patchlist, product);
+#else
     FIXME("(%s %s %d %s\n", debugstr_w(patchlist), debugstr_w(product), type, debugstr_w(propertylist));
     return ERROR_SUCCESS;
+#endif
 }

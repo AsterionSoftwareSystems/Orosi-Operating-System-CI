@@ -4480,6 +4480,23 @@ HandleTrayContextMenu:
         return TRUE;
     }
 
+    VOID ToggleQuickSettingsAtPill(VOID)
+    {
+        RECT rcAnchor, rcButton;
+        HWND hwndButton;
+        if (TrayQuickSettings_IconPressDismisses())
+        {
+            TrayQuickSettings_Close();
+            return;
+        }
+        ::GetWindowRect(m_TrayNotify, &rcAnchor);
+        hwndButton = FindWindowExW(m_TrayNotify, NULL, L"TrayQuickSettingsButton", NULL);
+        if (hwndButton && ::GetWindowRect(hwndButton, &rcButton))
+            TrayQuickSettings_Toggle(hwndButton, &rcButton);
+        else
+            TrayQuickSettings_Toggle(m_hWnd, &rcAnchor);
+    }
+
     LRESULT OnShowVolumeFlyout(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled)
     {
         RECT rcAnchor;
@@ -4493,18 +4510,16 @@ HandleTrayContextMenu:
             WORD state = HIWORD(lParam);
             if (state & 0x8000)
                 TrayVolume_SetCachedState((int)LOWORD(lParam), (state & 1) != 0);
-            TrayVolume_Toggle(m_hWnd, &rcAnchor);
+            ToggleQuickSettingsAtPill();
         }
         return TRUE;
     }
 
     LRESULT OnShowNetworkFlyout(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled)
     {
-        RECT rcAnchor;
         if (!m_TrayNotify)
             return FALSE;
-        ::GetWindowRect(m_TrayNotify, &rcAnchor);
-        TrayNetwork_Toggle(m_hWnd, &rcAnchor);
+        ToggleQuickSettingsAtPill();
         return TRUE;
     }
 
@@ -4520,11 +4535,9 @@ HandleTrayContextMenu:
 
     LRESULT OnShowPowerFlyout(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled)
     {
-        RECT rcAnchor;
         if (!m_TrayNotify)
             return FALSE;
-        ::GetWindowRect(m_TrayNotify, &rcAnchor);
-        TrayPower_Toggle(m_hWnd, &rcAnchor);
+        ToggleQuickSettingsAtPill();
         return TRUE;
     }
 

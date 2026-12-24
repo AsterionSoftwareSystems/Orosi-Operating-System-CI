@@ -113,7 +113,7 @@ LogFileService::InitializeLFS()
     PAttribute FileDataAttr;
     ULONGLONG AttributeSize;
     ULONG BytesRemaining, LogFileDataSize, LogFileSize, SystemPageSize;
-    BOOLEAN LogFileEmpty, RestartPage1Valid, RestartPage2Valid;
+    BOOLEAN LogFileEmpty, LogIsOpen, RestartPage1Valid, RestartPage2Valid;
     PLfsRestartPage SelectedPage;
 
     // Find the Log File.
@@ -271,7 +271,16 @@ LogFileService::InitializeLFS()
     ClientMajorVersion = SelectedPage->MajorVersion;
     ClientMinorVersion = SelectedPage->MinorVersion;
 
-    if (ClientMajorVersion == 2 && ClientMinorVersion == 0)
+    {
+        PLfsRestartArea Area = reinterpret_cast<PLfsRestartArea>(
+            reinterpret_cast<PUCHAR>(SelectedPage) + SelectedPage->RestartOffset);
+
+        LogIsOpen = Area->ClientInUseList != 0xffff && !(Area->Flags & LFS_RESTART_AREA_CLEAN);
+    }
+
+    /* Windows keeps the log of a removable disk at 1.1, so a stick pulled out of it leaves an open 1.1 log */
+    if ((ClientMajorVersion == 2 && ClientMinorVersion == 0) ||
+        (ClientMajorVersion == 1 && ClientMinorVersion == 1 && LogIsOpen))
     {
         SelectedRestartPage = SelectedPage;
         Status = PerformFileSystemRecovery();
@@ -302,18 +311,12 @@ LogFileService::InitializeLFS()
         goto Done;
     }
 
-    /* Only a 2.0 log is replayed: an older one is written to only if it says its volume was closed cleanly */
+    /* Older logs are not replayed: write to the volume only if it was closed cleanly */
+    if (LogIsOpen)
     {
-        PLfsRestartArea Area = reinterpret_cast<PLfsRestartArea>(
-            reinterpret_cast<PUCHAR>(SelectedPage) + SelectedPage->RestartOffset);
-
-        if (Area->ClientInUseList != 0xffff && !(Area->Flags & LFS_RESTART_AREA_CLEAN))
-        {
-            DPRINT1("Log %ld.%ld was not closed cleanly and cannot be replayed\n",
-                    ClientMajorVersion, ClientMinorVersion);
-            Status = STATUS_VOLUME_DIRTY;
-            goto Done;
-        }
+        DPRINT1("Log %ld.%ld was not closed cleanly and cannot be replayed\n",
+                ClientMajorVersion, ClientMinorVersion);
+        Status = STATUS_VOLUME_DIRTY;
     }
 
 Done:

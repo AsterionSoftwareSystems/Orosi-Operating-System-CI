@@ -110,6 +110,7 @@ static VOID SmpRecordInsufficientDumpFile(VOID)
 {
     static const UNICODE_STRING KeyName = RTL_CONSTANT_STRING(L"\\Registry\\Machine\\System\\CurrentControlSet\\Control\\CrashControl");
     static const UNICODE_STRING ValueName = RTL_CONSTANT_STRING(L"LastCrashTime");
+    static const UNICODE_STRING TooSmallName = RTL_CONSTANT_STRING(L"PagefileTooSmall");
     OBJECT_ATTRIBUTES ObjectAttributes;
     LARGE_INTEGER Now;
     HANDLE KeyHandle;
@@ -121,6 +122,7 @@ static VOID SmpRecordInsufficientDumpFile(VOID)
         return;
 
     NtQuerySystemTime(&Now);
+    NtSetValueKey(KeyHandle, (PUNICODE_STRING)&TooSmallName, 0, REG_QWORD, &Now, sizeof(Now));
     Status = NtSetValueKey(KeyHandle, (PUNICODE_STRING)&ValueName, 0, REG_QWORD, &Now, sizeof(Now));
     NtClose(KeyHandle);
     if (NT_SUCCESS(Status))

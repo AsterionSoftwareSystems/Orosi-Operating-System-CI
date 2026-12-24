@@ -689,3 +689,64 @@ MmBuildDumpPageBitmap(
 
     return Count;
 }
+
+/* The order in which pages are left out of a dump that has too little space, lowest first */
+typedef enum _MI_DUMP_PAGE_VALUE
+{
+    MiDumpPageMappedIdle,
+    MiDumpPageMapped,
+    MiDumpPageUserTable,
+    MiDumpPagePagedPool,
+    MiDumpPageKernel,
+    MiDumpPageKernelTable
+} MI_DUMP_PAGE_VALUE;
+
+static MI_DUMP_PAGE_VALUE
+MiDumpPageValue(
+    _In_ ULONG Frame)
+{
+    PMI_PFN Entry = &MiSystem.Pfn.Pfn[Frame];
+    ULONG64 Address;
+
+    if (MI_PFN_FLAGS(Entry) & MI_PFN_FLAG_PROTOTYPE)
+        return (Entry->State == MiPageActive) ? MiDumpPageMapped : MiDumpPageMappedIdle;
+
+    if (MI_PFN_FLAGS(Entry) & MI_PFN_FLAG_PAGE_TABLE)
+    {
+        if (Entry->PteFrame != 0 && Entry->PageTableOwner != NULL && !Entry->PageTableOwner->IsSystem)
+            return MiDumpPageUserTable;
+        return MiDumpPageKernelTable;
+    }
+
+    if (Entry->PteFrame != 0 && MiPtVirtualAddressFromSlot(&MiSystem.SystemSpace, Entry->PteAddress, &Address) &&
+        Address >= (ULONG64)(ULONG_PTR)MmPagedPoolStart && Address <= (ULONG64)(ULONG_PTR)MmPagedPoolEnd)
+    {
+        return MiDumpPagePagedPool;
+    }
+
+    return MiDumpPageKernel;
+}
+
+PFN_NUMBER
+NTAPI
+MmTrimDumpPageBitmap(
+    _Inout_ PRTL_BITMAP Bitmap,
+    _In_ PFN_NUMBER Count,
+    _In_ PFN_NUMBER MaximumCount)
+{
+    ULONG Value, Frame;
+
+    for (Value = MiDumpPageMappedIdle; Value <= MiDumpPageKernelTable; Value++)
+    {
+        for (Frame = Bitmap->SizeOfBitMap; Frame-- > 0 && Count > MaximumCount;)
+        {
+            if (RtlCheckBit(Bitmap, Frame) && MiDumpPageValue(Frame) == Value)
+            {
+                RtlClearBit(Bitmap, Frame);
+                Count--;
+            }
+        }
+    }
+
+    return Count;
+}

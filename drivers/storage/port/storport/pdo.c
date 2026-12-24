@@ -408,7 +408,9 @@ static NTSTATUS PortDumpSubmitOnce(_In_ PPORT_DUMP_CONTEXT DumpContext, _In_ UCH
     PFDO_DEVICE_EXTENSION FdoExtension;
     ULONG64 BlockAddress;
     ULONG BlockCount;
-    ULONG Timeout;
+    ULONG Timeout, Limit;
+    ULONG Offset, PageLength;
+    PVOID Page;
 
     FdoExtension = DumpContext->PdoExtension->FdoExtension;
 
@@ -434,9 +436,17 @@ static NTSTATUS PortDumpSubmitOnce(_In_ PPORT_DUMP_CONTEXT DumpContext, _In_ UCH
     {
         DumpContext->Srb.SrbFlags = SRB_FLAGS_DATA_OUT | SRB_FLAGS_DISABLE_SYNCH_TRANSFER | SRB_FLAGS_NO_QUEUE_FREEZE;
         DumpContext->Srb.DataTransferLength = Length;
-        /* The dump path cannot allocate map registers. Its page-sized
-         * common buffer was mapped during normal device initialization. */
-        RtlCopyMemory(DumpContext->DataBuffer, MmGetVirtualForPhysical(Buffer), Length);
+        /* The dump path cannot allocate map registers. Its common buffer
+         * was mapped during normal device initialization. */
+        for (Offset = 0; Offset < Length; Offset += PageLength)
+        {
+            PageLength = min(Length - Offset, PAGE_SIZE - BYTE_OFFSET(Buffer.LowPart));
+            Page = MmGetVirtualForPhysical(Buffer);
+            if (Page == NULL)
+                return STATUS_IO_DEVICE_ERROR;
+            RtlCopyMemory((PUCHAR)DumpContext->DataBuffer + Offset, Page, PageLength);
+            Buffer.QuadPart += PageLength;
+        }
         KeMemoryBarrier();
         DumpContext->Srb.DataBuffer = DumpContext->DataBuffer;
 
@@ -456,7 +466,8 @@ static NTSTATUS PortDumpSubmitOnce(_In_ PPORT_DUMP_CONTEXT DumpContext, _In_ UCH
     if (!MiniportStartIo(&FdoExtension->Miniport, &DumpContext->Srb))
         return STATUS_DEVICE_BUSY;
 
-    for (Timeout = 0; Timeout < ROS_DUMP_POLL_ITERATIONS; Timeout++)
+    Limit = (Function == SRB_FUNCTION_FLUSH) ? ROS_DUMP_FLUSH_POLL_ITERATIONS : ROS_DUMP_POLL_ITERATIONS;
+    for (Timeout = 0; Timeout < Limit; Timeout++)
     {
         PortDumpPollInterrupts(FdoExtension);
         if (InterlockedCompareExchange(&DumpContext->Completed, 0, 0) != 0)
@@ -506,7 +517,7 @@ static NTSTATUS PortDumpSubmit(_In_ PPORT_DUMP_CONTEXT DumpContext, _In_ UCHAR F
     NTSTATUS Status;
     ULONG Attempt;
 
-    if ((Function == SRB_FUNCTION_EXECUTE_SCSI) && (((DiskByteOffset | Length) % DumpContext->BytesPerSector) != 0 || (Length == 0) || (Length > PAGE_SIZE)))
+    if ((Function == SRB_FUNCTION_EXECUTE_SCSI) && (((DiskByteOffset | Length) % DumpContext->BytesPerSector) != 0 || (Length == 0) || (Length > DumpContext->DataLength)))
     {
         return STATUS_INVALID_PARAMETER;
     }
@@ -541,7 +552,31 @@ static NTSTATUS NTAPI PortDumpPrepare(_In_ PVOID Context)
 
 static NTSTATUS NTAPI PortDumpWrite(_In_ PVOID Context, _In_ ULONG64 DiskByteOffset, _In_ PHYSICAL_ADDRESS Buffer, _In_ ULONG Length)
 {
-    return PortDumpSubmit(Context, SRB_FUNCTION_EXECUTE_SCSI, DiskByteOffset, Buffer, Length);
+    PPORT_DUMP_CONTEXT DumpContext = Context;
+    NTSTATUS Status;
+    ULONG Part;
+
+    if (!DumpContext->SinglePages || (Length <= PAGE_SIZE))
+    {
+        Status = PortDumpSubmit(DumpContext, SRB_FUNCTION_EXECUTE_SCSI, DiskByteOffset, Buffer, Length);
+        if (NT_SUCCESS(Status) || (Status == STATUS_IO_TIMEOUT) || (Length <= PAGE_SIZE))
+            return Status;
+
+        /* This miniport refuses larger requests here */
+        DumpContext->SinglePages = TRUE;
+    }
+
+    for (; Length != 0; Length -= Part)
+    {
+        Part = min(Length, PAGE_SIZE);
+        Status = PortDumpSubmit(DumpContext, SRB_FUNCTION_EXECUTE_SCSI, DiskByteOffset, Buffer, Part);
+        if (!NT_SUCCESS(Status))
+            return Status;
+        DiskByteOffset += Part;
+        Buffer.QuadPart += Part;
+    }
+
+    return STATUS_SUCCESS;
 }
 
 static NTSTATUS NTAPI PortDumpFlush(_In_ PVOID Context)
@@ -603,8 +638,15 @@ NTSTATUS PortGetDumpInterface(_In_ PPDO_DEVICE_EXTENSION PdoExtension, _Out_ PRO
                 goto Failure;
         }
 
+        DumpContext->DataLength = max(min(FdoExtension->Miniport.PortConfig.MaximumTransferLength, PORT_DUMP_TRANSFER_LENGTH) & ~(PAGE_SIZE - 1), PAGE_SIZE);
         DumpContext->DataBuffer = PortAllocateDmaBuffer(
-            FdoExtension, PAGE_SIZE, FALSE, &DumpContext->DataAddress);
+            FdoExtension, DumpContext->DataLength, FALSE, &DumpContext->DataAddress);
+        if (!DumpContext->DataBuffer && (DumpContext->DataLength > PAGE_SIZE))
+        {
+            DumpContext->DataLength = PAGE_SIZE;
+            DumpContext->DataBuffer = PortAllocateDmaBuffer(
+                FdoExtension, PAGE_SIZE, FALSE, &DumpContext->DataAddress);
+        }
         if (!DumpContext->DataBuffer)
             goto Failure;
 
@@ -628,7 +670,7 @@ NTSTATUS PortGetDumpInterface(_In_ PPDO_DEVICE_EXTENSION PdoExtension, _Out_ PRO
     Interface->Size = sizeof(*Interface);
     Interface->Context = DumpContext;
     Interface->BytesPerSector = DumpContext->BytesPerSector;
-    Interface->MaximumTransferLength = PAGE_SIZE;
+    Interface->MaximumTransferLength = DumpContext->DataLength;
     Interface->Prepare = PortDumpPrepare;
     Interface->WriteRoutine = PortDumpWrite;
     Interface->Flush = PortDumpFlush;

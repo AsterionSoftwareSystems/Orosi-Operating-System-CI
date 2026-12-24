@@ -95,16 +95,17 @@ TrustHandleName(HANDLE h, LPWSTR out, DWORD cch)
 static BOOL
 TrustWinDirNt(void)
 {
+    UNICODE_STRING name = RTL_CONSTANT_STRING(L"\\SystemRoot");
+    OBJECT_ATTRIBUTES oa;
+    IO_STATUS_BLOCK iosb;
     HANDLE h;
     BOOL ok;
 
     if (g_windirNt[0])
         return TRUE;
-    if (!TrustWinDir())
-        return FALSE;
-    h = CreateFileW(g_windir, FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL,
-                    OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, NULL);
-    if (h == INVALID_HANDLE_VALUE)
+    InitializeObjectAttributes(&oa, &name, OBJ_CASE_INSENSITIVE, NULL, NULL);
+    if (!NT_SUCCESS(NtOpenFile(&h, FILE_READ_ATTRIBUTES, &oa, &iosb, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                               FILE_DIRECTORY_FILE | FILE_OPEN_REPARSE_POINT)))
         return FALSE;
     ok = TrustHandleName(h, g_windirNt, ARRAY_SIZE(g_windirNt));
     CloseHandle(h);

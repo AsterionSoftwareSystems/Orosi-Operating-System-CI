@@ -24,16 +24,14 @@ START_TEST(SetThemeAppProperties)
         return;
     }
 
-    SetLastError(0xdeadbeef);
-
+    /* Themed before the first window */
     bThemeActive = IsAppThemed();
-    ok (bThemeActive == FALSE, "\n");
-    ok( GetLastError() == 0, "Expected 0 last error, got 0x%lx\n", GetLastError());
+    ok (bThemeActive == TRUE, "The program is not themed before its first window\n");
 
-    SetLastError(0xdeadbeef);
     hTheme = OpenThemeData(NULL, L"BUTTON");
-    ok (hTheme == NULL, "\n");
-    ok( GetLastError() == E_PROP_ID_UNSUPPORTED, "Expected E_PROP_ID_UNSUPPORTED last error, got 0x%lx\n", GetLastError());
+    ok (hTheme != NULL, "OpenThemeData failed before the first window, error 0x%lx\n", GetLastError());
+    if (hTheme)
+        CloseThemeData(hTheme);
 
     hWnd = CreateWindowExA(0, "static", "", WS_POPUP, 0,0,100,100,0, 0, 0, NULL);
     ok (hWnd != NULL, "\n");

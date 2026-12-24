@@ -120,6 +120,7 @@ protected:
     KSRESET m_ResetState;
 
     ULONG m_Delay;
+    KMUTEX m_Mutex;
 };
 
 typedef struct
@@ -486,6 +487,9 @@ PinWaveCyclicState(
 
     if (Request->Flags & KSPROPERTY_TYPE_SET)
     {
+        if (*State < KSSTATE_STOP || *State > KSSTATE_RUN)
+            return STATUS_INVALID_PARAMETER;
+
         // try set stream
         Status = Pin->m_Stream->SetState(*State);
 
@@ -564,9 +568,19 @@ PinWaveCyclicDataFormat(
     if (Request->Flags & KSPROPERTY_TYPE_SET)
     {
         // try to change data format
-        PKSDATAFORMAT NewDataFormat, DataFormat = (PKSDATAFORMAT)Irp->UserBuffer;
-        ULONG Size = min(Pin->m_Format->FormatSize, DataFormat->FormatSize);
+        PKSDATAFORMAT NewDataFormat, DataFormat = (PKSDATAFORMAT)Data;
+        ULONG Size;
 
+        // the handler works on the copy that ks has made of the caller's format
+        if (IoStack->Parameters.DeviceIoControl.OutputBufferLength < sizeof(KSDATAFORMAT) ||
+            DataFormat->FormatSize < sizeof(KSDATAFORMAT) ||
+            DataFormat->FormatSize > IoStack->Parameters.DeviceIoControl.OutputBufferLength ||
+            !PcIsFormatComplete(DataFormat))
+        {
+            return STATUS_INVALID_PARAMETER;
+        }
+
+        Size = min(Pin->m_Format->FormatSize, DataFormat->FormatSize);
         if (RtlCompareMemory(DataFormat, Pin->m_Format, Size) == Size)
         {
             // format is identical
@@ -575,7 +589,8 @@ PinWaveCyclicDataFormat(
         }
 
         // new change request
-        PC_ASSERT(Pin->m_State != KSSTATE_RUN);
+        if (Pin->m_State == KSSTATE_RUN)
+            return STATUS_INVALID_DEVICE_STATE;
         // FIXME queue a work item when Irql != PASSIVE_LEVEL
         PC_ASSERT(KeGetCurrentIrql() == PASSIVE_LEVEL);
 
@@ -631,7 +646,7 @@ PinWaveCyclicDataFormat(
         {
             // buffer too small
             Irp->IoStatus.Information = Pin->m_Format->FormatSize;
-            return STATUS_MORE_ENTRIES;
+            return IoStack->Parameters.DeviceIoControl.OutputBufferLength ? STATUS_BUFFER_TOO_SMALL : STATUS_BUFFER_OVERFLOW;
         }
         // copy data format
         RtlMoveMemory(Data, Pin->m_Format, Pin->m_Format->FormatSize);
@@ -902,7 +917,7 @@ CPortPinWaveCyclic::DeviceIoControl(
     if (IoStack->Parameters.DeviceIoControl.IoControlCode == IOCTL_KS_PROPERTY)
     {
         /* handle property with subdevice descriptor */
-        Status = PcHandlePropertyWithTable(Irp,  m_Descriptor->FilterPropertySetCount, m_Descriptor->FilterPropertySet, m_Descriptor);
+        Status = PcHandlePinProperty(&m_Mutex, Irp, m_Descriptor);
     }
     else if (IoStack->Parameters.DeviceIoControl.IoControlCode == IOCTL_KS_ENABLE_EVENT)
     {
@@ -919,6 +934,8 @@ CPortPinWaveCyclic::DeviceIoControl(
         /* check for success */
         if (NT_SUCCESS(Status))
         {
+            CPinLock Lock(&m_Mutex);
+
             //determine state of reset request
             if (ResetValue == KSRESET_BEGIN)
             {
@@ -1224,11 +1241,11 @@ CPortPinWaveCyclic::Init(
     if (!NT_SUCCESS(Status))
         return Status;
 
-    if (KsPinDescriptor->Communication == KSPIN_COMMUNICATION_SINK && KsPinDescriptor->DataFlow == KSPIN_DATAFLOW_IN)
+    if (KsPinDescriptor->DataFlow == KSPIN_DATAFLOW_IN)
     {
         Capture = FALSE;
     }
-    else if (KsPinDescriptor->Communication == KSPIN_COMMUNICATION_SINK && KsPinDescriptor->DataFlow == KSPIN_DATAFLOW_OUT)
+    else if (KsPinDescriptor->DataFlow == KSPIN_DATAFLOW_OUT)
     {
         Capture = TRUE;
     }
@@ -1355,8 +1372,11 @@ CPortPinWaveCyclic::Init(
     PC_ASSERT(m_CommonBuffer);
 
     Status = m_Stream->SetNotificationFreq(10, &m_FrameSize);
-    PC_ASSERT(NT_SUCCESS(Status));
-    PC_ASSERT(m_FrameSize);
+    if (!NT_SUCCESS(Status) || !m_FrameSize)
+    {
+        m_ServiceGroup->RemoveMember(PSERVICESINK(this));
+        return NT_SUCCESS(Status) ? STATUS_INVALID_PARAMETER : Status;
+    }
 
     DPRINT1("Bits %u Samples %u Channels %u Tag %u FrameSize %u CommonBufferSize %lu, CommonBuffer %p\n", ((PKSDATAFORMAT_WAVEFORMATEX)(DataFormat))->WaveFormatEx.wBitsPerSample, ((PKSDATAFORMAT_WAVEFORMATEX)(DataFormat))->WaveFormatEx.nSamplesPerSec, ((PKSDATAFORMAT_WAVEFORMATEX)(DataFormat))->WaveFormatEx.nChannels, ((PKSDATAFORMAT_WAVEFORMATEX)(DataFormat))->WaveFormatEx.wFormatTag, m_FrameSize, m_CommonBufferSize, m_DmaChannel->SystemAddress());
 
@@ -1376,6 +1396,8 @@ CPortPinWaveCyclic::Init(
        m_ServiceGroup->RemoveMember(PSERVICESINK(this));
        return Status;
     }
+
+    KeInitializeMutex(&m_Mutex, 0);
 
     Port->AddRef();
     Filter->AddRef();

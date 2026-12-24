@@ -204,6 +204,9 @@ PcCompletePropertyRequestContext(
     PIRP Irp = Context->Request.Irp;
 
     Irp->IoStatus.Information = Context->Request.ValueSize;
+    /* A length beyond the buffer tells how much is needed: there is nothing to copy then */
+    if (Irp->IoStatus.Information > IoGetCurrentIrpStackLocation(Irp)->Parameters.DeviceIoControl.OutputBufferLength)
+        Irp->Flags &= ~IRP_INPUT_OPERATION;
     Irp->IoStatus.Status = Context->Status;
     FreeItem(Context, TAG_PORTCLASS);
     IoCompleteRequest(Irp, IO_SOUND_INCREMENT);

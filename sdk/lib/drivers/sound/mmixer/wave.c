@@ -718,14 +718,17 @@ MMixerGetWaveConnectionState(
         PKSJACK_DESCRIPTION Description =
             (PKSJACK_DESCRIPTION)(Descriptions + 1);
 
+        /* One jack in use is enough: a built-in speaker shares its pin with the empty headphone jack. */
         for (Index = 0; Index < Descriptions->Count; ++Index)
         {
-            if (!Description[Index].IsConnected)
-            {
-                *PresenceDetection = TRUE;
-                *IsConnected = FALSE;
+            if (Description[Index].IsConnected)
                 break;
-            }
+        }
+
+        if (Index == Descriptions->Count)
+        {
+            *PresenceDetection = TRUE;
+            *IsConnected = FALSE;
         }
     }
 

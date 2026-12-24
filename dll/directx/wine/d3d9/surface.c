@@ -25,6 +25,7 @@ WINE_DEFAULT_DEBUG_CHANNEL(d3d9);
 
 #ifdef __REACTOS__
 static const GUID reactos_dxva_surface_fence_guid = REACTOS_DXVA_SURFACE_FENCE_GUID_INIT;
+static const GUID orosi_video_blt_target_guid = OROSI_VIDEO_BLT_TARGET_GUID_INIT;
 
 static HRESULT d3d9_surface_get_dxva_color_space(
         IReactOSDxvaSurfaceFence *binding,
@@ -337,6 +338,16 @@ static HRESULT WINAPI d3d9_surface_GetDesc(IDirect3DSurface9 *iface, D3DSURFACE_
 }
 
 #ifdef __REACTOS__
+BOOL d3d9_surface_is_video_blt_target(struct d3d9_surface *surface)
+{
+    BOOL ret;
+
+    wined3d_mutex_lock();
+    ret = !!wined3d_private_store_get_private_data(&surface->resource.private_store, &orosi_video_blt_target_guid);
+    wined3d_mutex_unlock();
+    return ret;
+}
+
 HRESULT d3d9_surface_get_dxva_binding(struct d3d9_surface *surface,
         IReactOSDxvaSurfaceFence **binding)
 {

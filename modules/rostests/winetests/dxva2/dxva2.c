@@ -693,6 +693,117 @@ done:
     DestroyWindow(window);
 }
 
+#ifdef __REACTOS__
+/* The video processor scales into a plain surface, where StretchRect refuses to. */
+static void test_video_process_blt(void)
+{
+    static const D3DFORMAT formats[] = { D3DFMT_X8R8G8B8, D3DFMT_YUY2 };
+    IDirectXVideoProcessorService *service;
+    DXVA2_VideoProcessBltParams params;
+    IDirect3DSurface9 *source, *target;
+    IDirectXVideoProcessor *processor;
+    DXVA2_VideoDesc video_desc;
+    DXVA2_VideoSample sample;
+    D3DLOCKED_RECT locked;
+    IDirect3DDevice9 *device;
+    unsigned int i, x, y;
+    IDirect3D9 *d3d;
+    DWORD colour;
+    HWND window;
+    HRESULT hr;
+
+    window = create_window();
+    d3d = Direct3DCreate9(D3D_SDK_VERSION);
+    ok(!!d3d, "Failed to create a D3D object.\n");
+    if (!(device = create_device(d3d, window)))
+    {
+        skip("Failed to create a D3D device, skipping tests.\n");
+        goto done;
+    }
+
+    hr = DXVA2CreateVideoService(device, &IID_IDirectXVideoProcessorService, (void **)&service);
+    ok(hr == S_OK, "Unexpected hr %#lx.\n", hr);
+
+    for (i = 0; i < ARRAY_SIZE(formats); ++i)
+    {
+        winetest_push_context("format %u", formats[i]);
+
+        init_video_desc(&video_desc, formats[i]);
+        video_desc.SampleFormat.SampleFormat = DXVA2_SampleProgressiveFrame;
+        video_desc.InputSampleFreq.Numerator = video_desc.OutputFrameFreq.Numerator = 30;
+        video_desc.InputSampleFreq.Denominator = video_desc.OutputFrameFreq.Denominator = 1;
+
+        /* Without this device in the driver Windows has only the software one, which reads system memory. */
+        hr = IDirectXVideoProcessorService_CreateVideoProcessor(service, &DXVA2_VideoProcProgressiveDevice,
+                &video_desc, D3DFMT_X8R8G8B8, 0, &processor);
+        if (FAILED(hr))
+        {
+            skip("No progressive video processor, hr %#lx.\n", hr);
+            winetest_pop_context();
+            continue;
+        }
+
+        hr = IDirectXVideoProcessorService_CreateSurface(service, 64, 64, 0, formats[i], D3DPOOL_DEFAULT, 0,
+                DXVA2_VideoProcessorRenderTarget, &source, NULL);
+        ok(hr == S_OK, "Unexpected hr %#lx.\n", hr);
+        hr = IDirectXVideoProcessorService_CreateSurface(service, 160, 96, 0, D3DFMT_X8R8G8B8, D3DPOOL_DEFAULT, 0,
+                DXVA2_VideoProcessorRenderTarget, &target, NULL);
+        ok(hr == S_OK, "Unexpected hr %#lx.\n", hr);
+
+        hr = IDirect3DSurface9_LockRect(source, &locked, NULL, 0);
+        ok(hr == S_OK, "Unexpected hr %#lx.\n", hr);
+        for (y = 0; y < 64; ++y)
+        {
+            DWORD *row = (DWORD *)((BYTE *)locked.pBits + y * locked.Pitch);
+
+            for (x = 0; x < (formats[i] == D3DFMT_YUY2 ? 32 : 64); ++x)
+                row[x] = formats[i] == D3DFMT_YUY2 ? 0xf0515a51 : 0xffff0000;
+        }
+        hr = IDirect3DSurface9_UnlockRect(source);
+        ok(hr == S_OK, "Unexpected hr %#lx.\n", hr);
+
+        memset(&params, 0, sizeof(params));
+        SetRect(&params.TargetRect, 0, 0, 160, 96);
+        params.BackgroundColor.Y = 0x1000;
+        params.BackgroundColor.Cb = params.BackgroundColor.Cr = 0x8000;
+        params.BackgroundColor.Alpha = 0xffff;
+        params.Alpha = DXVA2_Fixed32OpaqueAlpha();
+        memset(&sample, 0, sizeof(sample));
+        sample.SampleFormat = video_desc.SampleFormat;
+        sample.SrcSurface = source;
+        SetRect(&sample.SrcRect, 0, 0, 64, 64);
+        sample.DstRect = params.TargetRect;
+        sample.PlanarAlpha = DXVA2_Fixed32OpaqueAlpha();
+
+        hr = IDirectXVideoProcessor_VideoProcessBlt(processor, target, &params, &sample, 1, NULL);
+        ok(hr == S_OK, "Unexpected hr %#lx.\n", hr);
+
+        hr = IDirect3DSurface9_LockRect(target, &locked, NULL, D3DLOCK_READONLY);
+        ok(hr == S_OK, "Unexpected hr %#lx.\n", hr);
+        colour = ((DWORD *)((BYTE *)locked.pBits + 48 * locked.Pitch))[80];
+        ok((colour & 0xff0000) >= 0xf00000 && (colour & 0xff00) <= 0x1000 && (colour & 0xff) <= 0x10,
+                "Unexpected colour %#lx.\n", colour);
+        hr = IDirect3DSurface9_UnlockRect(target);
+        ok(hr == S_OK, "Unexpected hr %#lx.\n", hr);
+
+        hr = IDirect3DDevice9_StretchRect(device, source, NULL, target, NULL, D3DTEXF_POINT);
+        ok(hr == D3DERR_INVALIDCALL, "Unexpected hr %#lx.\n", hr);
+
+        IDirect3DSurface9_Release(target);
+        IDirect3DSurface9_Release(source);
+        IDirectXVideoProcessor_Release(processor);
+        winetest_pop_context();
+    }
+
+    IDirectXVideoProcessorService_Release(service);
+    IDirect3DDevice9_Release(device);
+
+done:
+    IDirect3D9_Release(d3d);
+    DestroyWindow(window);
+}
+#endif
+
 START_TEST(dxva2)
 {
     IDirect3D9 *d3d;
@@ -708,4 +819,7 @@ START_TEST(dxva2)
     test_device_manager();
     test_video_processor();
     test_progressive_device();
+#ifdef __REACTOS__
+    test_video_process_blt();
+#endif
 }

@@ -6,6 +6,7 @@ extern void func_RegisterTouchWindow(void);
 extern void func_AltTabHook(void);
 extern void func_AnimatedCursor(void);
 extern void func_AttachThreadInput(void);
+extern void func_AttachedThreadKeys(void);
 extern void func_BroadcastDeviceChange(void);
 extern void func_CalculatePopupWindowPosition(void);
 extern void func_CallbackNesting(void);
@@ -176,6 +177,7 @@ const struct test winetest_testlist[] =
     { "AltTabHook", func_AltTabHook },
     { "AnimatedCursor", func_AnimatedCursor },
     { "AttachThreadInput", func_AttachThreadInput },
+    { "AttachedThreadKeys", func_AttachedThreadKeys },
     { "BroadcastDeviceChange", func_BroadcastDeviceChange },
     { "CalculatePopupWindowPosition", func_CalculatePopupWindowPosition },
     { "CallbackNesting", func_CallbackNesting },

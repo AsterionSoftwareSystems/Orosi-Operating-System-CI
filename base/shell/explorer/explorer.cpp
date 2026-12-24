@@ -26,17 +26,11 @@
 /* LiberNT session theme signal; not part of the public SDK. */
 extern "C" BOOL WINAPI SetThemeActive(BOOL bActive);
 
-static INT sThemeActiveSent = -1;
-
-/* Report the loaded theme when it changes; uxtheme reloads before callers run. */
+/* Report the loaded theme; uxtheme reloads before callers run (no loop: the syscall no-ops). */
 VOID
 ExplorerReportSessionTheme(VOID)
 {
-    BOOL active = IsThemeActive();
-    if (active == sThemeActiveSent)
-        return;
-    if (SetThemeActive(active))
-        sThemeActiveSent = active;
+    SetThemeActive(IsThemeActive());
 }
 
 HINSTANCE hExplorerInstance;

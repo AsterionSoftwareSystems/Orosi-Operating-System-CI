@@ -108,8 +108,9 @@ KspMethodHandlerWithAllocator(
     PIO_STACK_LOCATION IoStack;
     NTSTATUS Status;
     PFNKSHANDLER MethodHandler = NULL;
-    ULONG Index;
+    ULONG Index, InputLength, OutputLength, DataLength;
     LPGUID Guid;
+    PVOID Data;
 
     /* get current irp stack */
     IoStack = IoGetCurrentIrpStackLocation(Irp);
@@ -122,10 +123,42 @@ KspMethodHandlerWithAllocator(
         return STATUS_INVALID_BUFFER_SIZE;
     }
 
-    /* FIXME probe the input / output buffer if from user mode */
+    InputLength = IoStack->Parameters.DeviceIoControl.InputBufferLength;
+    DataLength = IoStack->Parameters.DeviceIoControl.OutputBufferLength;
 
-    /* get input property request */
-    Method = (PKSMETHOD)IoStack->Parameters.DeviceIoControl.Type3InputBuffer;
+    if (Irp->RequestorMode == KernelMode)
+    {
+        Method = (PKSMETHOD)IoStack->Parameters.DeviceIoControl.Type3InputBuffer;
+        Data = Irp->UserBuffer;
+    }
+    else
+    {
+        /* the handlers get copies: first the data, behind it the method */
+        if (DataLength > MAXULONG - 7)
+            return STATUS_INVALID_BUFFER_SIZE;
+        OutputLength = (DataLength + 7) & ~7;
+        if (InputLength > MAXULONG - OutputLength)
+            return STATUS_INVALID_BUFFER_SIZE;
+
+        Status = KspAllocateRequestBuffer(Irp, InputLength + OutputLength);
+        if (!NT_SUCCESS(Status))
+            return Status;
+
+        Data = DataLength ? Irp->AssociatedIrp.SystemBuffer : NULL;
+        Method = (PKSMETHOD)((ULONG_PTR)Irp->AssociatedIrp.SystemBuffer + OutputLength);
+        Status = KspReadRequest(Irp, Method, IoStack->Parameters.DeviceIoControl.Type3InputBuffer, InputLength);
+        if (NT_SUCCESS(Status) && DataLength)
+            Status = KspReadRequest(Irp, Data, Irp->UserBuffer, DataLength);
+        if (!NT_SUCCESS(Status))
+        {
+            KspFreeRequestBuffer(Irp);
+            return Status;
+        }
+
+        /* the I/O manager copies the result back, and answers with an error when the memory cannot be written */
+        if (DataLength)
+            Irp->Flags |= IRP_INPUT_OPERATION;
+    }
 
 //    DPRINT("KspMethodHandlerWithAllocator Irp %p PropertySetsCount %u PropertySet %p Allocator %p PropertyItemSize %u ExpectedPropertyItemSize %u\n", Irp, PropertySetsCount, PropertySet, Allocator, PropertyItemSize, sizeof(KSPROPERTY_ITEM));
 
@@ -133,18 +166,18 @@ KspMethodHandlerWithAllocator(
     ASSERT(MethodItemSize == 0 || MethodItemSize == sizeof(KSMETHOD_ITEM));
 
     /* find the method handler */
-    Status = FindMethodHandler(&Irp->IoStatus, MethodSet, MethodSetsCount, Method, IoStack->Parameters.DeviceIoControl.InputBufferLength, IoStack->Parameters.DeviceIoControl.OutputBufferLength, Irp->UserBuffer, &MethodHandler, &Set);
+    Status = FindMethodHandler(&Irp->IoStatus, MethodSet, MethodSetsCount, Method, IoStack->Parameters.DeviceIoControl.InputBufferLength, IoStack->Parameters.DeviceIoControl.OutputBufferLength, Data, &MethodHandler, &Set);
 
     if (NT_SUCCESS(Status) && MethodHandler)
     {
         /* call method handler */
         KSMETHOD_SET_IRP_STORAGE(Irp) = Set;
-        Status = MethodHandler(Irp, Method, Irp->UserBuffer);
+        Status = MethodHandler(Irp, Method, Data);
 
         if (Status == STATUS_BUFFER_TOO_SMALL)
         {
             /* output buffer is too small */
-            if (Allocator)
+            if (Allocator && Irp->RequestorMode == KernelMode)
             {
                 /* allocate the requested amount */
                 Status = Allocator(Irp, (ULONG)Irp->IoStatus.Information, FALSE);
@@ -168,19 +201,25 @@ KspMethodHandlerWithAllocator(
         if (IoStack->Parameters.DeviceIoControl.OutputBufferLength < sizeof(GUID) * MethodSetsCount)
         {
             // buffer too small
-            return STATUS_MORE_ENTRIES;
+            Status = STATUS_MORE_ENTRIES;
         }
+        else
+        {
+            // get output buffer
+            Guid = (LPGUID)Data;
 
-        // get output buffer
-        Guid = (LPGUID)Irp->UserBuffer;
-
-       // copy property guids from property sets
-       for(Index = 0; Index < MethodSetsCount; Index++)
-       {
-           RtlMoveMemory(&Guid[Index], MethodSet[Index].Set, sizeof(GUID));
-       }
-       return STATUS_SUCCESS;
+            // copy property guids from property sets
+            for(Index = 0; Index < MethodSetsCount; Index++)
+            {
+                RtlMoveMemory(&Guid[Index], MethodSet[Index].Set, sizeof(GUID));
+            }
+            Status = STATUS_SUCCESS;
+        }
     }
+
+    /* A length beyond the buffer tells how much is needed: there is nothing to copy then */
+    if (Status != STATUS_PENDING && Irp->IoStatus.Information > DataLength)
+        Irp->Flags &= ~IRP_INPUT_OPERATION;
 
     /* done */
     return Status;
@@ -316,8 +355,10 @@ KsFastMethodHandler(
                 if (NT_SUCCESS(Status))
                 {
                     /* call fast property handler */
-                    ASSERT(MethodLength == sizeof(KSMETHOD)); /* FIXME check if property length is bigger -> copy params */
-                    ASSERT(Mode == KernelMode); /* FIXME need to probe usermode output buffer */
+                    /* FIXME copy longer methods here; until then they take the slow way */
+                    if (MethodLength != sizeof(KSMETHOD) || Mode != KernelMode)
+                        return FALSE;
+
                     return FastMethodHandler(FileObject, &MethodRequest, sizeof(KSMETHOD), Data, DataLength, IoStatus);
                 }
             }

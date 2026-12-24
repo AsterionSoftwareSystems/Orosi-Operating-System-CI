@@ -2399,7 +2399,7 @@ MiQuerySectionName(
     PEPROCESS Process;
     NTSTATUS Status;
 
-    Status = ObReferenceObjectByHandle(ProcessHandle, PROCESS_QUERY_INFORMATION, PsProcessType, PreviousMode,
+    Status = ObReferenceObjectByHandle(ProcessHandle, PROCESS_QUERY_LIMITED_INFORMATION, PsProcessType, PreviousMode,
                                        (PVOID *)&Process, NULL);
     if (!NT_SUCCESS(Status))
         return Status;

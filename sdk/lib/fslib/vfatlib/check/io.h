@@ -73,6 +73,14 @@ int fs_changed(void);
 /* Determines whether the filesystem has changed. See fs_close. */
 
 #ifdef __REACTOS__
+/* As fs_write(), for the dirty mark and the free cluster summary: not a repair. */
+void fs_write_summary(off_t pos, int size, void *data);
+
+/* Whether fs_write() was called since fs_open(). */
+int fs_repaired(void);
+#endif
+
+#ifdef __REACTOS__
 void fs_abort(void);
 
 NTSTATUS fs_lock(BOOLEAN LockVolume);

@@ -580,8 +580,8 @@ uint32_t update_free(DOS_FS * fs)
     if (do_set) {
 	uint32_t le_free = htole32(free);
 	fs->free_clusters = free;
-	fs_write(fs->fsinfo_start + offsetof(struct info_sector, free_clusters),
-		 sizeof(le_free), &le_free);
+	fs_write_summary(fs->fsinfo_start + offsetof(struct info_sector, free_clusters),
+			 sizeof(le_free), &le_free);
     }
 
     return free;

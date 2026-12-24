@@ -686,7 +686,13 @@ VfatChkdsk(
         // https://support.microsoft.com/en-us/kb/265533
 
         /* Close the volume */
-        Status = (fs_close(FsCheckFlags & FSCHECK_READ_WRITE) == 0 ? STATUS_SUCCESS : STATUS_DISK_CORRUPT_ERROR);
+        fs_close(FsCheckFlags & FSCHECK_READ_WRITE);
+        if (!fs_repaired())
+            Status = STATUS_SUCCESS;
+        else if (FsCheckFlags & FSCHECK_READ_WRITE)
+            Status = FMIFS_CHKDSK_STATUS(FMIFS_CHKDSK_REPAIRED);
+        else
+            Status = STATUS_DISK_CORRUPT_ERROR;
     }
     _SEH2_EXCEPT(_SEH2_GetExceptionCode() == STATUS_DISK_CORRUPT_ERROR ? EXCEPTION_EXECUTE_HANDLER : EXCEPTION_CONTINUE_SEARCH)
     {
@@ -697,7 +703,7 @@ VfatChkdsk(
     _SEH2_END;
 
     *ExitStatus = (ULONG)Status;
-    return (Status == STATUS_SUCCESS);
+    return NT_SUCCESS(Status);
 }
 
 /* EOF */

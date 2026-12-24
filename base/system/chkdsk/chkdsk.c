@@ -63,7 +63,13 @@
 //
 // Globals
 //
-BOOL    Error = FALSE;
+
+/* Exit codes, as Windows documents and returns them */
+#define CHKDSK_EXIT_CLEAN       0
+#define CHKDSK_EXIT_REPAIRED    1
+#define CHKDSK_EXIT_FAILED      3   /* not checked, or problems are left */
+
+int     ExitCode = CHKDSK_EXIT_FAILED;
 
 // Switches
 BOOL    FixErrors = FALSE;
@@ -312,7 +318,20 @@ ChkdskCallback(
                     ConResPuts(StdOut, IDS_RUN_AGAIN);
                 else
                     ConPrintf(StdOut, L"\n");
-                Error = TRUE;
+                ExitCode = CHKDSK_EXIT_FAILED;
+            }
+            else if (Modifier == STATUS_DISK_CORRUPT_ERROR ||
+                     FMIFS_CHKDSK_HAS(Modifier, FMIFS_CHKDSK_PROBLEMS_LEFT | FMIFS_CHKDSK_NOT_LOCKED))
+            {
+                ExitCode = CHKDSK_EXIT_FAILED;
+            }
+            else if (FMIFS_CHKDSK_HAS(Modifier, FMIFS_CHKDSK_REPAIRED))
+            {
+                ExitCode = CHKDSK_EXIT_REPAIRED;
+            }
+            else
+            {
+                ExitCode = CHKDSK_EXIT_CLEAN;
             }
             break;
     }
@@ -380,7 +399,7 @@ wmain(int argc, WCHAR *argv[])
     if (!LoadFMIFSEntryPoints())
     {
         ConResPuts(StdErr, IDS_NO_ENTRY_POINT);
-        return -1;
+        return CHKDSK_EXIT_FAILED;
     }
 #endif
 
@@ -392,7 +411,7 @@ wmain(int argc, WCHAR *argv[])
     {
         ConResPrintf(StdOut, IDS_BAD_ARGUMENT, argv[badArg]);
         Usage(argv[0]);
-        return -1;
+        return CHKDSK_EXIT_FAILED;
     }
 
     //
@@ -403,7 +422,7 @@ wmain(int argc, WCHAR *argv[])
         if (!GetCurrentDirectoryW(ARRAYSIZE(CurrentDirectory), CurrentDirectory))
         {
             PrintWin32Error(IDS_NO_CURRENT_DIR, GetLastError());
-            return -1;
+            return CHKDSK_EXIT_FAILED;
         }
     }
     else
@@ -428,7 +447,7 @@ wmain(int argc, WCHAR *argv[])
                                ARRAYSIZE(fileSystem)))
     {
         PrintWin32Error(IDS_NO_QUERY_VOL, GetLastError());
-        return -1;
+        return CHKDSK_EXIT_FAILED;
     }
 
     //
@@ -447,7 +466,7 @@ wmain(int argc, WCHAR *argv[])
         if (volumeHandle == INVALID_HANDLE_VALUE)
         {
             ConResPuts(StdErr, IDS_VOLUME_IN_USE_PROC);
-            return -1;
+            return CHKDSK_EXIT_FAILED;
         }
         CloseHandle(volumeHandle);
 
@@ -471,8 +490,7 @@ wmain(int argc, WCHAR *argv[])
            NULL,
            ChkdskCallback);
 
-    if (Error) return -1;
-    return 0;
+    return ExitCode;
 }
 
 /* EOF */

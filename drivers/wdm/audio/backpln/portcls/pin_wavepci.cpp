@@ -20,7 +20,13 @@ public:
     IMP_IServiceSink;
     IMP_IPortWavePciStream;
     CPortPinWavePci(IUnknown *OuterUnknown) {}
-    virtual ~CPortPinWavePci(){}
+    virtual ~CPortPinWavePci()
+    {
+        if (m_IrpQueue)
+            m_IrpQueue->Release();
+        if (m_ConnectDetails)
+            ExFreePool(m_ConnectDetails);
+    }
 protected:
 
     friend NTSTATUS NTAPI PinWavePciState(IN PIRP Irp, IN PKSIDENTIFIER Request, IN OUT PVOID Data);
@@ -686,6 +692,8 @@ CPortPinWavePci::Close(
     Irp->IoStatus.Status = STATUS_SUCCESS;
     Irp->IoStatus.Information = 0;
     IoCompleteRequest(Irp, IO_NO_INCREMENT);
+
+    Release();
 
     return STATUS_SUCCESS;
 }

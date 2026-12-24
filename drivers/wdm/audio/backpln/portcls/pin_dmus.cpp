@@ -22,7 +22,13 @@ public:
     IMP_IAllocatorMXF;
 
      CPortPinDMus(IUnknown * OuterUnknown){}
-     virtual ~CPortPinDMus(){}
+     virtual ~CPortPinDMus()
+     {
+         if (m_IrpQueue)
+             m_IrpQueue->Release();
+         if (m_ConnectDetails)
+             ExFreePool(m_ConnectDetails);
+     }
 
 protected:
     VOID TransferMidiDataToDMus();

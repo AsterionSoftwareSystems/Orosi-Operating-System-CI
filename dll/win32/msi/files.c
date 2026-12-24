@@ -332,6 +332,13 @@ static msi_file_state calculate_install_state( MSIPACKAGE *package, MSIFILE *fil
         TRACE("skipping %s (obsoleted by patch)\n", debugstr_w(file->File));
         return msifs_skipped;
     }
+#ifdef __REACTOS__
+    if (package->restoring && msi_restore_has_file( package, file->TargetPath ))
+    {
+        TRACE("keeping %s (restored)\n", debugstr_w(file->File));
+        return msifs_hashmatch;
+    }
+#endif
     if (msi_get_file_attributes( package, file->TargetPath ) == INVALID_FILE_ATTRIBUTES)
     {
         TRACE("installing %s (missing)\n", debugstr_w(file->File));

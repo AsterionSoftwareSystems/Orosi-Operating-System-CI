@@ -4,8 +4,16 @@
 # run time; the second stage installs them, so the image does not carry them.
 
 set(FFMPEG_PAYLOAD_RELEASE "n8.1.3-1")
+set(_payload_repository "LiberNT/LiberNT")
+set(_payload_prefix "libernt-ffmpeg")
+if(ARCH STREQUAL "amd64")
+    # The libraries of the other release only load when ntdll.dll names LiberNT
+    set(FFMPEG_PAYLOAD_RELEASE "n8.1.3-2")
+    set(_payload_repository "LeewayOpenSoftware/Orosi")
+    set(_payload_prefix "orosi-ffmpeg")
+endif()
 set(FFMPEG_PAYLOAD_SHA256_arm64 "c8d237f30aa51387173baf6ff20380c361f9b338b9ce8926887dd08afc8f6e62")
-set(FFMPEG_PAYLOAD_SHA256_amd64 "70fdb116f25187cf595cc202a5cf96b539e6c25566820f08753452d526582ac8")
+set(FFMPEG_PAYLOAD_SHA256_amd64 "90c89309672d74b8546c64a884f5ce9b242ea56da2ca3d33ba37d95c606937e9")
 set(FFMPEG_PAYLOAD "" CACHE FILEPATH "Local FFmpeg payload .zip used instead of downloading the release asset")
 
 include("${CMAKE_CURRENT_LIST_DIR}/payload-download.cmake")
@@ -14,7 +22,7 @@ if(ARM64EC_RUNTIME)
     return()
 endif()
 
-set(_payload_name "libernt-ffmpeg-${FFMPEG_PAYLOAD_RELEASE}-${ARCH}.zip")
+set(_payload_name "${_payload_prefix}-${FFMPEG_PAYLOAD_RELEASE}-${ARCH}.zip")
 set(_payload_dir "${CMAKE_CURRENT_BINARY_DIR}/ffmpeg-payload")
 set(_payload_extract "${_payload_dir}/${FFMPEG_PAYLOAD_RELEASE}")
 file(MAKE_DIRECTORY "${_payload_dir}")
@@ -32,7 +40,7 @@ else()
         return()
     endif()
     set(_payload_zip "${_payload_dir}/${_payload_name}")
-    libernt_download_payload(LiberNT/LiberNT "ffmpeg-${FFMPEG_PAYLOAD_RELEASE}" "${_payload_name}"
+    libernt_download_payload("${_payload_repository}" "ffmpeg-${FFMPEG_PAYLOAD_RELEASE}" "${_payload_name}"
         "${_payload_zip}" "${_payload_hash}" _payload_error)
     if(NOT _payload_error STREQUAL "")
         if(ARCH STREQUAL "amd64")

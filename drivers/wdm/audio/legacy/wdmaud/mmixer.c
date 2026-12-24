@@ -1026,7 +1026,7 @@ WdmAudGetPosition(
     _In_ PWDMAUD_DEVICE_INFO DeviceInfo,
     _In_ PWDMAUD_CLIENT ClientInfo)
 {
-    KSAUDIO_POSITION AudioPosition;
+    KSAUDIO_POSITION AudioPosition = {0};
     KSPROPERTY Property;
     NTSTATUS Status;
 

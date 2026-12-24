@@ -47,6 +47,7 @@ extern void func_WSAIoctl(void);
 extern void func_WSARecv(void);
 extern void func_WSABufferArray(void);
 extern void func_WSAStartup(void);
+extern void func_WSCProviderInfo(void);
 
 const struct test winetest_testlist[] =
 {
@@ -95,6 +96,7 @@ const struct test winetest_testlist[] =
     { "WSARecv", func_WSARecv },
     { "WSABufferArray", func_WSABufferArray },
     { "WSAStartup", func_WSAStartup },
+    { "WSCProviderInfo", func_WSCProviderInfo },
     { 0, 0 }
 };
 

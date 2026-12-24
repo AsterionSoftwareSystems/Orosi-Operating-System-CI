@@ -38,7 +38,7 @@ static DWORD WINAPI ChildThread(PVOID Parameter)
 {
     MSG Msg;
 
-    ChildWindow = CreateWindowExW(WS_EX_NOPARENTNOTIFY, L"static", L"", WS_CHILD | WS_VISIBLE | WS_DISABLED,
+    ChildWindow = CreateWindowExW(WS_EX_NOPARENTNOTIFY, L"AttachedThreadKeys", L"", WS_CHILD | WS_VISIBLE | WS_DISABLED,
                                   0, 0, 100, 100, MainWindow, NULL, NULL, NULL);
     SetEvent(ReadyEvent);
     if (!ChildWindow)
@@ -121,7 +121,7 @@ static DWORD WINAPI GuestThread(PVOID Parameter)
     PGUEST Guest = Parameter;
     MSG Msg;
 
-    Guest->hWnd = CreateWindowExW(WS_EX_NOPARENTNOTIFY, L"button", L"", WS_CHILD | WS_VISIBLE,
+    Guest->hWnd = CreateWindowExW(WS_EX_NOPARENTNOTIFY, L"AttachedThreadKeys", L"", WS_CHILD | WS_VISIBLE,
                                   0, Guest->Reads ? 0 : 60, 200, 50, MainWindow, NULL, NULL, NULL);
     SetEvent(Guest->Ready);
     if (!Guest->Reads)
@@ -179,6 +179,8 @@ static void Test_OwnerEnds(BOOL Mouse)
     DWORD End;
     MSG Msg;
 
+    /* The window of this thread is under the mouse when the other thread is gone */
+    ShowWindow(ChildWindow, SW_HIDE);
     StartGuest(&Silent, FALSE);
     StartGuest(&Reader, TRUE);
 
@@ -223,11 +225,17 @@ static void Test_OwnerEnds(BOOL Mouse)
 
 START_TEST(AttachedThreadKeys)
 {
+    WNDCLASSW Class = { 0 };
     DWORD ThreadId, End;
     HANDLE Thread;
     ULONG i;
 
-    MainWindow = CreateWindowExW(WS_EX_TOPMOST, L"static", L"AttachedThreadKeys", WS_OVERLAPPEDWINDOW | WS_VISIBLE,
+    /* A static control lets the mouse through, so it cannot be used here */
+    Class.lpfnWndProc = DefWindowProcW;
+    Class.lpszClassName = L"AttachedThreadKeys";
+    ok(RegisterClassW(&Class) != 0, "RegisterClassW failed: %lu\n", GetLastError());
+
+    MainWindow = CreateWindowExW(WS_EX_TOPMOST, L"AttachedThreadKeys", L"AttachedThreadKeys", WS_OVERLAPPEDWINDOW | WS_VISIBLE,
                                  50, 50, 300, 200, NULL, NULL, NULL, NULL);
     ok(MainWindow != NULL, "CreateWindowExW failed: %lu\n", GetLastError());
     ReadyEvent = CreateEventW(NULL, TRUE, FALSE, NULL);

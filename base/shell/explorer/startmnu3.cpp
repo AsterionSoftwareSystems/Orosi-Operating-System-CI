@@ -1124,16 +1124,18 @@ public:
         return CompareFileTime(&((const SM3RECENTFILE *)pB)->Written, &((const SM3RECENTFILE *)pA)->Written);
     }
 
-    static BOOL ResolveLink(PCWSTR pszLink, WCHAR (&szTarget)[MAX_PATH])
+    static BOOL ResolveLink(PCWSTR pszLink, WCHAR (&szTarget)[MAX_PATH], BOOL bPlainOnly = FALSE)
     {
         CComPtr<IShellLinkW> Link;
         CComPtr<IPersistFile> File;
 
         szTarget[0] = UNICODE_NULL;
+        WCHAR szArguments[2] = L"";
         return SUCCEEDED(Link.CoCreateInstance(CLSID_ShellLink)) &&
                SUCCEEDED(Link->QueryInterface(IID_PPV_ARG(IPersistFile, &File))) &&
                SUCCEEDED(File->Load(pszLink, STGM_READ)) &&
-               Link->GetPath(szTarget, _countof(szTarget), NULL, 0) == S_OK && szTarget[0];
+               Link->GetPath(szTarget, _countof(szTarget), NULL, 0) == S_OK && szTarget[0] &&
+               (!bPlainOnly || (SUCCEEDED(Link->GetArguments(szArguments, _countof(szArguments))) && !szArguments[0]));
     }
 
     VOID BuildRecommended()
@@ -1271,7 +1273,9 @@ public:
             if (!p->bTargetKnown)
             {
                 WCHAR szTarget[MAX_PATH];
-                if (ResolveLink(p->Path, szTarget))
+                /* A shortcut with arguments is one use of a shared host (explorer, rundll32):
+                   the host's windows say nothing about it */
+                if (ResolveLink(p->Path, szTarget, TRUE))
                     StartMenuUsage_NormalizePath(szTarget, p->Target);
                 p->bTargetKnown = TRUE;
             }

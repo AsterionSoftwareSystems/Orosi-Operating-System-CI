@@ -439,6 +439,14 @@
 #define IDS_COMPUTER_FOLDERS                        60023
 #define IDS_FILE_EXPLORER                           60030
 #define IDS_FOLDER_READ_ERROR                       60031
+#define IDS_CHKDSK_CLEAN                            60032
+#define IDS_CHKDSK_ERRORS                           60033
+#define IDS_CHKDSK_REPAIRED                         60034
+#define IDS_CHKDSK_LEFT                             60035
+#define IDS_CHKDSK_IN_USE                           60036
+#define IDS_CHKDSK_NO_RIGHTS                        60037
+#define IDS_CHKDSK_NOT_SUPPORTED                    60038
+#define IDS_CHKDSK_FAILED                           60039
 
 /* Control Panel category pages: the left pane */
 #define IDS_CPL_HOME                                60040

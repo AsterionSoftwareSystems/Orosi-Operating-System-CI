@@ -1093,8 +1093,6 @@ PinCompletePendingIrp(
 
     KeAcquireSpinLock(&PinContext->IrpListLock, &OldLevel);
     RemoveEntryList(&Irp->Tail.Overlay.ListEntry);
-    ASSERT(PinContext->PendingIrpCount != 0);
-    PinContext->PendingIrpCount--;
 
     Active = !PinContext->Closing;
     ProcessMore = Active && PinContext->Streaming;
@@ -1105,10 +1103,23 @@ PinCompletePendingIrp(
                        &Irp->Tail.Overlay.ListEntry);
     }
 
-    if (PinContext->PendingIrpCount == 0)
-        KeSetEvent(&PinContext->NoPendingIrpsEvent, IO_NO_INCREMENT, FALSE);
     KeReleaseSpinLock(&PinContext->IrpListLock, OldLevel);
     return ProcessMore;
+}
+
+/* The last use of the pin in a completion routine: a close waits for it */
+static
+VOID
+PinReleasePendingIrp(
+    IN PPIN_CONTEXT PinContext)
+{
+    KIRQL OldLevel;
+
+    KeAcquireSpinLock(&PinContext->IrpListLock, &OldLevel);
+    ASSERT(PinContext->PendingIrpCount != 0);
+    if (--PinContext->PendingIrpCount == 0)
+        KeSetEvent(&PinContext->NoPendingIrpsEvent, IO_NO_INCREMENT, FALSE);
+    KeReleaseSpinLock(&PinContext->IrpListLock, OldLevel);
 }
 
 static
@@ -1212,6 +1223,10 @@ PinCancelPendingIrps(
                           KernelMode,
                           FALSE,
                           NULL);
+
+    /* The event is set with the lock held: wait until the lock is free too */
+    KeAcquireSpinLock(&PinContext->IrpListLock, &OldLevel);
+    KeReleaseSpinLock(&PinContext->IrpListLock, OldLevel);
 }
 
 static
@@ -1941,6 +1956,8 @@ USBAudioPinClose(
         PinContext->Streaming = FALSE;
         KeReleaseSpinLock(&PinContext->IrpListLock, OldLevel);
 
+        PinCancelPendingIrps(PinContext);
+
         if (PinContext->CaptureWorker)
         {
             KsUnregisterWorker(PinContext->CaptureWorker);
@@ -1962,8 +1979,6 @@ USBAudioPinClose(
                                   FALSE,
                                   NULL);
         }
-
-        PinCancelPendingIrps(PinContext);
     }
 
     return STATUS_SUCCESS;
@@ -2024,6 +2039,8 @@ UsbAudioRenderComplete(
     if (PinCompletePendingIrp(PinContext, Irp, FALSE))
         KsPinAttemptProcessing(Pin, TRUE);
 
+    PinReleasePendingIrp(PinContext);
+
     /* done */
     return STATUS_MORE_PROCESSING_REQUIRED;
 }
@@ -2062,6 +2079,8 @@ UsbAudioCaptureComplete(
         if (Active)
             KsIncrementCountedWorker(PinContext->CaptureWorker);
     }
+
+    PinReleasePendingIrp(PinContext);
 
     /* done */
     return STATUS_MORE_PROCESSING_REQUIRED;

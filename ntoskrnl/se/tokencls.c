@@ -1851,7 +1851,7 @@ NtQueryInformationToken(
                 /* ObInsertObject dereferences the token on failure */
                 Status = ObInsertObject(NewToken,
                                         NULL,
-                                        HasTcbPrivilege ? TOKEN_ALL_ACCESS : (TOKEN_QUERY | TOKEN_QUERY_SOURCE),
+                                        HasTcbPrivilege ? TOKEN_ALL_ACCESS : (TOKEN_QUERY | TOKEN_QUERY_SOURCE | TOKEN_DUPLICATE),
                                         0,
                                         NULL,
                                         &Handle);
@@ -2775,9 +2775,6 @@ NtSetInformationToken(
                 *RtlSubAuthoritySid(Integrity->Sid, 0) = NewRid;
                 ExAllocateLocallyUniqueId(&Token->ModifiedId);
                 SepReleaseTokenLock(Token);
-                SeSetObjectMandatoryLabel(Token,
-                                          NewRid,
-                                          SYSTEM_MANDATORY_LABEL_NO_WRITE_UP);
                 break;
             }
 

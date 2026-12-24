@@ -195,7 +195,7 @@ impl Thread {
                 }
                 self.replied.set();
             }
-            let next = if self.failed { Ok(Next::Sleep) } else { self.output.turn(now()) };
+            let next = if self.failed { Ok(Next::Sleep) } else { self.output.turn(now) };
             let waited = match next {
                 Ok(Next::Sleep) => {
                     while !wait(&self.ordered, u32::MAX) {}

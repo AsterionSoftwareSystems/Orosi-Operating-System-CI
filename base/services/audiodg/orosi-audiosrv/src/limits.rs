@@ -73,6 +73,8 @@ const fn only(count: u64) -> Limit {
 const WORK_USER: u64 = 80;
 const WORK_PROCESS: u64 = 60;
 const WORK_WEAK_USER: u64 = 30;
+/// So many programs of a weaker caller play one ordinary stream each, whatever the computer can do.
+const WEAK_FIRST: usize = 8;
 
 /// Requests that wait at the same time.
 pub const REQUEST_SHARES: Shares = Shares { all: only(REQUESTS as u64), user: only(32), process: only(8), weak_user: only(12), weak_process: only(4) };
@@ -123,13 +125,15 @@ impl<const N: usize> Limits<N> {
     }
 
     /// Whether the mixing time for a counted entry is there, if the engine can do `all` units. Known only when the device is
-    /// open. The first ordinary stream of a program always gets its time.
+    /// open. The first ordinary stream of a program always gets its time, for a weaker caller only in the first few programs
+    /// of the user.
     pub fn work_fits(&self, id: u64, all: u64) -> bool {
         let Some(new) = self.entries.iter().flatten().find(|e| e.id == id) else { return false };
-        if new.first && new.uses.ordinary {
+        let user = new.user.get(..new.user_bytes).unwrap_or_default();
+        let weak_first = self.entries.iter().flatten().filter(|e| e.weak && e.first && e.is_user(user)).fold(0usize, |n, _| n.saturating_add(1));
+        if new.first && new.uses.ordinary && (!new.weak || weak_first <= WEAK_FIRST) {
             return true;
         }
-        let user = new.user.get(..new.user_bytes).unwrap_or_default();
         let fits = |percent: u64, counts: &dyn Fn(&Entry) -> bool| {
             let sum = self.entries.iter().flatten().filter(|e| counts(e)).fold(0u64, |s, e| s.saturating_add(e.uses.work));
             sum.saturating_mul(100) <= all.saturating_mul(percent)
@@ -238,6 +242,10 @@ mod tests {
         assert_eq!(fill(&mut l, who(1, b"a", false), 100, false), 6, "one program");
         assert_eq!(fill(&mut l, who(1, b"a", false), u64::MAX, true), 0);
         assert!(!l.work_fits(9999, 1000), "nobody");
+        let mut l = Limits::<STREAMS>::new(&STREAM_SHARES);
+        let mut programs = |l: &mut Limits<STREAMS>, from, weak| (from..from + 20).filter(|p| fill(l, who(*p, b"a", weak), 100, true) > 0).count();
+        assert_eq!(programs(&mut l, 100, true), 8, "programs of a weaker caller");
+        assert_eq!(programs(&mut l, 200, false), 20, "programs of the user itself");
     }
 
     #[test]

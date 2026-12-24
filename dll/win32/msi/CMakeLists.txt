@@ -34,6 +34,7 @@ list(APPEND SOURCE
     patch.c
     record.c
     registry.c
+    restore.c
     script.c
     select.c
     source.c

@@ -334,6 +334,10 @@ static void free_package_structures( MSIPACKAGE *package )
         msi_free_patchinfo( patch );
     }
 
+#ifdef __REACTOS__
+    msi_forget_products( package );
+    free( package->restore_data );
+#endif
     free( package->PackagePath );
     free( package->ProductCode );
     free( package->ActionFormat );
@@ -1040,6 +1044,9 @@ static MSIPACKAGE *alloc_package( void )
         list_init( &package->binaries );
         list_init( &package->cabinet_streams );
         list_init( &package->drlocators );
+#ifdef __REACTOS__
+        list_init( &package->removed_products );
+#endif
     }
 
     return package;

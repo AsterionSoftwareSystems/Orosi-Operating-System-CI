@@ -74,6 +74,7 @@ static void Test_KeyBehindKey(void)
     DWORD End;
 
     OtherWaits = TRUE;
+    EnableWindow(ChildWindow, TRUE);
     PumpUntil(100);
     MainDown = OtherKeys = 0;
 

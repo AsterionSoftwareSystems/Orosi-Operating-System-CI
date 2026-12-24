@@ -111,8 +111,6 @@ START_TEST(QueryInterruptTimePrecise)
 {
     PFN_QUERY_INTERRUPT_TIME QueryTick, QueryPrecise;
     ULONGLONG Tick1, Tick2, Precise1, Precise2, Spin;
-    DWORD Adjustment, Increment;
-    BOOL AdjustmentDisabled;
     LARGE_INTEGER Frequency;
     ULONG Attempt;
     BOOL Checked = FALSE;
@@ -128,15 +126,17 @@ START_TEST(QueryInterruptTimePrecise)
     }
 
     ok(QueryPerformanceFrequency(&Frequency), "QueryPerformanceFrequency failed\n");
-    ok(GetSystemTimeAdjustment(&Adjustment, &Increment, &AdjustmentDisabled), "GetSystemTimeAdjustment failed: %lu\n", GetLastError());
-    if (Frequency.QuadPart == 0 || Increment == 0)
+    if (Frequency.QuadPart == 0)
         return;
-
-    /* A quarter of a tick fits between two ticks most of the time */
-    Spin = Increment / 4;
 
     for (Attempt = 0; Attempt < PRECISE_ATTEMPTS && !Checked; Attempt++)
     {
+        /* From one tick to the next; a quarter of that fits after the tick that starts now */
+        QueryTick(&Tick1);
+        do QueryTick(&Tick2); while (Tick2 == Tick1);
+        do QueryTick(&Tick1); while (Tick1 == Tick2);
+        Spin = (Tick1 - Tick2) / 4;
+
         QueryTick(&Tick1);
         QueryPrecise(&Precise1);
         SpinFor100ns(Spin, Frequency.QuadPart);

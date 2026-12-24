@@ -380,6 +380,8 @@ USBSTOR_DataCompletionRoutine(
     }
     else
     {
+        Request = FDODeviceExtension->ActiveSrb;
+        IoStack->Parameters.Scsi.Srb = Request;
         USBSTOR_SetResetRecoveryStatus(FDODeviceExtension, Irp, Request);
 
         if (!USBSTOR_FinishRequest(FDODeviceExtension, Irp, TRUE))

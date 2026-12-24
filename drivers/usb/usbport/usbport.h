@@ -131,7 +131,6 @@ typedef struct _USBPORT_TIMESYNC_CONTEXT {
 #define USBPORT_FLAG_HC_STARTED        0x00000002
 #define USBPORT_FLAG_HC_POLLING        0x00000004
 #define USBPORT_FLAG_WORKER_THREAD_ON  0x00000008
-#define USBPORT_FLAG_WORKER_THREAD_EXIT 0x00000010
 #define USBPORT_FLAG_HC_SUSPEND        0x00000100
 #define USBPORT_FLAG_INTERRUPT_ENABLED 0x00000400
 #define USBPORT_FLAG_SELECTIVE_SUSPEND 0x00000800
@@ -339,7 +338,6 @@ typedef struct _USBPORT_ENDPOINT {
   LIST_ENTRY DispatchLink;
   LIST_ENTRY FlushLink;
   LIST_ENTRY FlushControllerLink;
-  LIST_ENTRY FlushAbortLink;
   LIST_ENTRY TtLink;
   LIST_ENTRY RebalanceLink;
   LIST_ENTRY TimeoutLink;
@@ -532,6 +530,7 @@ typedef struct _USBPORT_DEVICE_EXTENSION {
   HANDLE WorkerThreadHandle;
   KEVENT WorkerThreadEvent;
   KSPIN_LOCK WorkerThreadEventSpinLock;
+  volatile BOOLEAN WorkerThreadStop;
   /* Usb Devices */
   ULONG UsbAddressBitMap[4];
   LIST_ENTRY DeviceHandleList;
@@ -1330,7 +1329,7 @@ USBPORT_IsEndpointOnList(
   IN PUSBPORT_DEVICE_EXTENSION FdoExtension,
   IN PUSBPORT_ENDPOINT Endpoint);
 
-VOID
+BOOLEAN
 NTAPI
 USBPORT_FlushClosedEndpointList(
   IN PDEVICE_OBJECT FdoDevice);

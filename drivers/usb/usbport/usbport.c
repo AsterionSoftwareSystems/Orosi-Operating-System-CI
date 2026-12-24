@@ -2291,16 +2291,18 @@ USBPORT_QueueTtClear(IN PUSBPORT_ENDPOINT Endpoint)
     return TRUE;
 }
 
-VOID
+BOOLEAN
 NTAPI
 USBPORT_WorkerThreadHandler(IN PDEVICE_OBJECT FdoDevice)
 {
     PUSBPORT_DEVICE_EXTENSION FdoExtension;
     PUSBPORT_REGISTRATION_PACKET Packet;
     PLIST_ENTRY workerList;
+    PLIST_ENTRY Entry;
     KIRQL OldIrql;
     PUSBPORT_ENDPOINT Endpoint;
-    LIST_ENTRY list;
+    ULONG Waiting = 0;
+    ULONG Count;
     BOOLEAN Result;
 
     DPRINT_CORE("USBPORT_WorkerThreadHandler: ...\n");
@@ -2317,8 +2319,6 @@ USBPORT_WorkerThreadHandler(IN PDEVICE_OBJECT FdoDevice)
 
     KeReleaseSpinLock(&FdoExtension->MiniportSpinLock, OldIrql);
 
-    InitializeListHead(&list);
-
     USBPORT_FlushAllEndpoints(FdoDevice);
 
     while (TRUE)
@@ -2328,7 +2328,12 @@ USBPORT_WorkerThreadHandler(IN PDEVICE_OBJECT FdoDevice)
 
         workerList = &FdoExtension->WorkerList;
 
-        if (IsListEmpty(workerList))
+        Count = 0;
+        for (Entry = workerList->Flink; Entry != workerList; Entry = Entry->Flink)
+            Count++;
+
+        /* Done when every endpoint in the list has said in a row that it has to wait */
+        if (Waiting >= Count)
             break;
 
         Endpoint = CONTAINING_RECORD(workerList->Flink,
@@ -2348,32 +2353,17 @@ USBPORT_WorkerThreadHandler(IN PDEVICE_OBJECT FdoDevice)
 
         if (Result)
         {
-            if (Endpoint->FlushAbortLink.Flink == NULL ||
-                Endpoint->FlushAbortLink.Blink == NULL)
-            {
-                InsertTailList(&list, &Endpoint->FlushAbortLink);
-            }
-        }
-
-        while (!IsListEmpty(&list))
-        {
-            Endpoint = CONTAINING_RECORD(list.Flink,
-                                         USBPORT_ENDPOINT,
-                                         FlushAbortLink);
-
-            RemoveHeadList(&list);
-
-            Endpoint->FlushAbortLink.Flink = NULL;
-            Endpoint->FlushAbortLink.Blink = NULL;
+            Waiting++;
 
             if (Endpoint->WorkerLink.Flink == NULL ||
                 Endpoint->WorkerLink.Blink == NULL)
             {
-                InsertTailList(&FdoExtension->WorkerList,
-                               &Endpoint->WorkerLink);
-
-                USBPORT_SignalWorkerThread(FdoDevice);
+                InsertTailList(workerList, &Endpoint->WorkerLink);
             }
+        }
+        else
+        {
+            Waiting = 0;
         }
 
         KeReleaseSpinLockFromDpcLevel(&FdoExtension->EndpointListSpinLock);
@@ -2384,6 +2374,8 @@ USBPORT_WorkerThreadHandler(IN PDEVICE_OBJECT FdoDevice)
     KeLowerIrql(OldIrql);
 
     USBPORT_FlushClosedEndpointList(FdoDevice);
+
+    return Waiting != 0;
 }
 
 VOID
@@ -2581,9 +2573,14 @@ USBPORT_WorkerThread(IN PVOID StartContext)
     PUSBPORT_DEVICE_EXTENSION FdoExtension;
     LARGE_INTEGER OldTime;
     LARGE_INTEGER NewTime;
+    LARGE_INTEGER RetryTime;
+    BOOLEAN Retry = FALSE;
     KIRQL OldIrql;
 
     DPRINT_CORE("USBPORT_WorkerThread ...\n");
+
+    /* One frame */
+    RetryTime.QuadPart = -10000;
 
     FdoDevice = StartContext;
     FdoExtension = FdoDevice->DeviceExtension;
@@ -2598,7 +2595,7 @@ USBPORT_WorkerThread(IN PVOID StartContext)
                               Suspended,
                               KernelMode,
                               FALSE,
-                              NULL);
+                              Retry ? &RetryTime : NULL);
 
         if (FdoExtension->Flags & USBPORT_FLAG_WORKER_THREAD_EXIT)
         {
@@ -2625,7 +2622,7 @@ USBPORT_WorkerThread(IN PVOID StartContext)
             }
         }
 
-        USBPORT_WorkerThreadHandler(FdoDevice);
+        Retry = USBPORT_WorkerThreadHandler(FdoDevice);
     }
     while (!(FdoExtension->Flags & USBPORT_FLAG_WORKER_THREAD_ON));
 

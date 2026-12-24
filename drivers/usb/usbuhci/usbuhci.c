@@ -2707,7 +2707,10 @@ UhciPollIsoEndpoint(IN PUHCI_EXTENSION UhciExtension,
         }
         else
         {
-            PacketStatus = UhciGetErrorFromTD(UhciExtension, TD);
+            PacketStatus = USBD_STATUS_SUCCESS;
+            if (TD->HwTD.ControlStatus.Status & UHCI_TD_STS_ERRORS)
+                PacketStatus = UhciGetErrorFromTD(UhciExtension, TD);
+
             if (PacketStatus == USBD_STATUS_SUCCESS &&
                 TD->HwTD.ControlStatus.ActualLength != UHCI_TD_LENGTH_NULL)
             {

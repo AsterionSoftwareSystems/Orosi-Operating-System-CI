@@ -502,6 +502,9 @@ NtfsIsRepairOutcome(
         case NtfsCheckRecordKept:
         case NtfsCheckAttributeListRebuilt:
         case NtfsCheckIndexReset:
+        case NtfsCheckAttributeDeleted:
+        case NtfsCheckAttributesTruncated:
+        case NtfsCheckDamagedFileName:
             return TRUE;
         default:
             return FALSE;
@@ -715,6 +718,27 @@ NtfsCheckReport(
             break;
         case NtfsCheckDataAttributeInserted:
             NtfsFormatReport(Check->Callback, "Inserting data attribute into file %I64X.\n", Argument1);
+            break;
+        case NtfsCheckDamagedFileName:
+        {
+            PCWSTR Name = (PCWSTR)(ULONG_PTR)Argument2;
+            CHAR Text[160];
+            ULONG Length = 0;
+
+            RtlUnicodeToMultiByteN(Text, sizeof(Text) - 1, &Length, (PWCH)Name, (ULONG)(wcslen(Name) * sizeof(WCHAR)));
+            Text[Length] = ANSI_NULL;
+            NtfsFormatReport(Check->Callback, "The data of file %I64X (%s) is damaged and cannot be kept.\n", Argument1, Text);
+            break;
+        }
+        case NtfsCheckAttributeDeleted:
+            NtfsFormatReport(Check->Callback,
+                             "Deleted %I64u corrupt data attributes from file record segment %I64X.\n",
+                             Argument2, Argument1);
+            break;
+        case NtfsCheckAttributesTruncated:
+            NtfsFormatReport(Check->Callback,
+                             "Truncated badly linked attribute records from file record segment %I64X.\n",
+                             Argument1);
             break;
         case NtfsCheckRepairsBlocked:
             if (Argument2 == ~0ULL)
@@ -1066,7 +1090,7 @@ NtfsChkdsk(
                Result.RemovedIndexEntries || Result.RelinkedNames || Result.FreedRecords ||
                Result.ResolvedCrossLinks || Result.RecoveredFiles || Result.RepairedAttributeLists ||
                Result.RemovedNames || Result.FixedRecordBitmapBits || Result.ResetIndexes ||
-               Result.ReleasedIndexBlocks;
+               Result.ReleasedIndexBlocks || Result.RepairedAttributes;
     if (Result.Errors)
     {
         NtfsVerdictReport(Callback, "Problems were found on the volume (%I64u left of %I64u found).\n",

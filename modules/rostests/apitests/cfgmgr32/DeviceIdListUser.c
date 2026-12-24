@@ -8,6 +8,53 @@
 #include <apitest.h>
 #include <winreg.h>
 #include <cfgmgr32.h>
+#include <initguid.h>
+#include <devpkey.h>
+#include <devfiltertypes.h>
+#include <devquery.h>
+
+DEFINE_GUID(TestClassGuid, 0x6a1c5b1e, 0x3f0d, 0x4c57, 0x9b, 0x52, 0x1d, 0x8e, 0x70, 0x4a, 0x2c, 0x93);
+DEFINE_GUID(DiskInterfaceGuid, 0x53f56307, 0xb6bf, 0x11d0, 0x94, 0xf2, 0x00, 0xa0, 0xc9, 0x1e, 0xfb, 0x8b);
+#define TEST_CLASS_KEY L"System\\CurrentControlSet\\Control\\Class\\{6a1c5b1e-3f0d-4c57-9b52-1d8e704a2c93}"
+
+static VOID
+TestInterfaceProperties(VOID)
+{
+    const DEVPROPERTY *Properties = NULL;
+    WCHAR Interfaces[2048];
+    ULONG Count = 0;
+    CONFIGRET cr;
+    HRESULT hr;
+
+    cr = CM_Get_Device_Interface_ListW((LPGUID)&DiskInterfaceGuid, NULL, Interfaces, _countof(Interfaces),
+                                       CM_GET_DEVICE_INTERFACE_LIST_PRESENT);
+    ok(cr == CR_SUCCESS, "CM_Get_Device_Interface_ListW returned 0x%lx\n", cr);
+    if (cr != CR_SUCCESS || !*Interfaces)
+    {
+        skip("No disk interface\n");
+        return;
+    }
+
+    hr = DevGetObjectProperties(DevObjectTypeDeviceInterface, Interfaces, DevQueryFlagAllProperties, 0, NULL,
+                                &Count, &Properties);
+    ok(hr == S_OK, "DevGetObjectProperties returned 0x%lx\n", hr);
+    ok(Count > 0, "No properties\n");
+    if (hr == S_OK)
+        DevFreeObjectProperties(Count, Properties);
+}
+
+static CONFIGRET
+CreateTestClass(VOID)
+{
+    CONFIGRET cr;
+    HKEY Key;
+
+    cr = CM_Open_Class_Key_ExW((LPGUID)&TestClassGuid, NULL, KEY_ALL_ACCESS, RegDisposition_OpenAlways, &Key,
+                               CM_OPEN_CLASS_KEY_INSTALLER, NULL);
+    if (cr == CR_SUCCESS)
+        RegCloseKey(Key);
+    return cr;
+}
 
 START_TEST(DeviceIdListUser)
 {
@@ -56,9 +103,23 @@ START_TEST(DeviceIdListUser)
             ok(*List != UNICODE_NULL, "The list is empty\n");
             HeapFree(GetProcessHeap(), 0, List);
         }
+
+        TestInterfaceProperties();
+        ok(CreateTestClass() != CR_SUCCESS, "The restricted caller created a class key\n");
     }
 
     RevertToSelf();
+
+    /* The restricted caller left no key behind and does not limit the callers after it */
+    Error = RegOpenKeyExW(HKEY_LOCAL_MACHINE, TEST_CLASS_KEY, 0, KEY_READ, &Key);
+    ok(Error == ERROR_FILE_NOT_FOUND, "Error %ld\n", Error);
+    if (Error == ERROR_SUCCESS)
+        RegCloseKey(Key);
+    cr = CreateTestClass();
+    ok(cr == CR_SUCCESS, "CM_Open_Class_Key_ExW returned 0x%lx\n", cr);
+    Error = RegDeleteKeyW(HKEY_LOCAL_MACHINE, TEST_CLASS_KEY);
+    ok(Error == ERROR_SUCCESS, "Error %ld\n", Error);
+
     CloseHandle(Thread);
     CloseHandle(Restricted);
     CloseHandle(Process);

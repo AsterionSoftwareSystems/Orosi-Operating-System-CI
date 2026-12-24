@@ -850,6 +850,8 @@ CreateProcessAsUserCommon(
     ULONG ReturnLength;
     PSECURITY_DESCRIPTOR DefaultSd = NULL, ProcessSd, ThreadSd;
     HANDLE hTokenDup = NULL;
+    HANDLE hContainerToken = NULL;
+    ULONG IsAppContainer = 0;
     HANDLE OriginalImpersonationToken = NULL;
     HANDLE NullToken = NULL;
     DBG_UNREFERENCED_LOCAL_VARIABLE(StatusOnExit);
@@ -945,7 +947,20 @@ CreateProcessAsUserCommon(
          * Create a security descriptor that will be common for the
          * newly created process on behalf of the context user.
          */
-        if (!CreateDefaultProcessSecurityCommon(hTokenDup, &DefaultSd))
+        /* An AppContainer runs with a token of its own, whose list names the package */
+        if (TokenAssigned &&
+            NT_SUCCESS(NtOpenProcessToken(lpProcessInformation->hProcess, TOKEN_QUERY, &hContainerToken)) &&
+            (!NT_SUCCESS(NtQueryInformationToken(hContainerToken,
+                                                 TokenIsAppContainer,
+                                                 &IsAppContainer,
+                                                 sizeof(IsAppContainer),
+                                                 &ReturnLength)) ||
+             !IsAppContainer))
+        {
+            NtClose(hContainerToken);
+            hContainerToken = NULL;
+        }
+        if (!CreateDefaultProcessSecurityCommon(hContainerToken ? hContainerToken : hTokenDup, &DefaultSd))
         {
             ERR("Failed to create common security descriptor for the token for new process\n");
             Success = FALSE;
@@ -1082,6 +1097,7 @@ CreateProcessAsUserCommon(
 
 Quit:
     if (hTokenDup != NULL) NtClose(hTokenDup);
+    if (hContainerToken != NULL) NtClose(hContainerToken);
 
     /*
      * If we successfully opened the thread token before

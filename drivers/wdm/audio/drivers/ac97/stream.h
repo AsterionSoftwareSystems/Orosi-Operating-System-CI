@@ -38,6 +38,12 @@ class CMiniportStream : public IDrmAudioStream
 {
     UCHAR UpdateDMA(void);
 
+    static NTSTATUS NTAPI RemoveStream
+    (
+        IN  PINTERRUPTSYNC  InterruptSync,
+        IN  PVOID           Context
+    );
+
 public:
     CMiniport*                  Miniport;
     WavePins                    Pin;        // channel this stream handles.
@@ -62,6 +68,8 @@ public:
 
 public:
     ~CMiniportStream();
+
+    void Detach (void);
 
 
 

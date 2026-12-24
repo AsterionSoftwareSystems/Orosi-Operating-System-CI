@@ -36,7 +36,7 @@ pub trait Host {
     /// Handles for the engine: the section it writes, and the section it reads.
     fn give(&mut self, engine: &Self::Engine, stream: &Self::Stream) -> Option<(HandleNumber, HandleNumber)>;
     fn give_event(&mut self, engine: &Self::Engine, stream: &Self::Stream) -> Option<HandleNumber>;
-    /// When the engine last moved the position. `None` if it has stopped this stream because of a bad counter.
+    /// `progress` of the stream. `None` if the engine has stopped it because of a bad counter.
     fn mark(&mut self, stream: &Self::Stream) -> Option<u64>;
     /// Tells the program that the stream is dead.
     fn invalidate(&mut self, stream: &Self::Stream);
@@ -56,6 +56,12 @@ pub enum Error {
     /// The caller has no such stream.
     Unknown,
     BadRequest,
+}
+
+/// A value that changes in every period in which a stream runs: the engine takes frames from it, or it counts lost ones.
+/// The time of the last sound would not do, because a stream without sound is no hang.
+pub fn progress(consumed: u64, lost: u64) -> u64 {
+    consumed.wrapping_add(lost)
 }
 
 /// What a program can ask for its own stream.
@@ -82,6 +88,8 @@ struct Entry<S> {
     process: u64,
     alive: bool,
     running: bool,
+    /// starts anew when the stream starts, so that a program cannot make a healthy engine look like one that hangs
+    watch: Watch,
     stream: S,
 }
 
@@ -94,7 +102,6 @@ pub struct Hub<H: Host> {
     streams: [Option<Entry<H::Stream>>; STREAMS],
     limits: Limits<STREAMS>,
     failures: Failures,
-    watch: Watch,
     last: u64,
     idle_since: u64,
 }
@@ -109,7 +116,6 @@ impl<H: Host> Hub<H> {
             streams: [const { None }; STREAMS],
             limits: Limits::new(&STREAM_SHARES),
             failures: Failures::default(),
-            watch: Watch::default(),
             last: 0,
             idle_since: 0,
         }
@@ -146,7 +152,7 @@ impl<H: Host> Hub<H> {
         let command = Command::Open { stream: id, endpoint: self.device.id, flow: Flow::Playback, format, capacity, engine_section, client_section };
         self.ask(command, now)?;
         let place = self.streams.iter_mut().find(|e| e.is_none()).ok_or(Error::Streams)?;
-        *place = Some(Entry { id, process: who.process, alive: true, running: false, stream });
+        *place = Some(Entry { id, process: who.process, alive: true, running: false, watch: Watch::default(), stream });
         Ok(())
     }
 
@@ -169,6 +175,7 @@ impl<H: Host> Hub<H> {
         self.ask(command, now)?;
         if let (Some(e), Order::Start | Order::Stop) = (self.find_mut(process, id), order) {
             e.running = order == Order::Start;
+            e.watch = Watch::default();
         }
         Ok(())
     }
@@ -200,15 +207,14 @@ impl<H: Host> Hub<H> {
         if self.host.ended(engine, 0) {
             return self.lost(now, true);
         }
-        let mut mark = None;
-        let mut any = false;
-        for e in self.streams.iter().flatten().filter(|e| e.alive) {
+        let (mut any, mut hangs) = (false, false);
+        for e in self.streams.iter_mut().flatten().filter(|e| e.alive) {
             any = true;
             if e.running {
-                mark = mark.max(self.host.mark(&e.stream));
+                hangs |= e.watch.slice(self.host.mark(&e.stream));
             }
         }
-        if self.watch.slice(mark) {
+        if hangs {
             self.lost(now, true);
         } else if !any && now.saturating_sub(self.idle_since) >= IDLE {
             self.lost(now, false);
@@ -251,7 +257,6 @@ impl<H: Host> Hub<H> {
             self.old = None;
         }
         self.engine = self.host.start();
-        self.watch = Watch::default();
         self.idle_since = now;
         if self.engine.is_none() {
             self.failures.add(now);

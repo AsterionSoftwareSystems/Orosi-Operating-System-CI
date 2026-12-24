@@ -61,6 +61,7 @@ impl Child {
         let access = Descriptor::new(PROCESS_ACCESS)?;
         let security = access.attributes(false);
         let environment = environment();
+        let done = Event::new()?;
         let inherited = [input.raw(), output.raw()];
         let list = AttributeList::new(&inherited)?;
         let startup = ffi::StartupInfoEx {
@@ -84,7 +85,7 @@ impl Child {
             return Err(SystemError::last());
         }
         let (process, thread) = (Handle::new(made.process)?, Handle::new(made.thread)?);
-        let child = Self { process, _job: job, requests, answers, done: Event::new()? };
+        let child = Self { process, _job: job, requests, answers, done };
         // SAFETY: open handles. The process has not run yet, so it is in the job before its first instruction.
         let started = unsafe { ffi::AssignProcessToJobObject(child._job.raw(), child.process.raw()) != 0 && ffi::ResumeThread(thread.raw()) != u32::MAX };
         if !started {

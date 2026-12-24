@@ -8,7 +8,7 @@
 //! audiosrv.exe makes when it starts and stops.
 
 use crate::engine::{Engine, Fault};
-use crate::hub::{Device, Error, Host, Hub, Order};
+use crate::hub::{progress, Device, Error, Host, Hub, Order};
 use crate::limits::{Limits, Use, Who, REQUESTS, REQUEST_SHARES};
 use crate::programs::{Program, Programs};
 use crate::queue::Queue;
@@ -88,7 +88,8 @@ impl Host for System {
     }
 
     fn mark(&mut self, s: &Objects) -> Option<u64> {
-        (s.page.load32(offset_of!(EnginePage, state)) != FAULTED).then(|| s.page.load64(offset_of!(EnginePage, played_qpc)))
+        let value = |at| s.page.load64(at);
+        (s.page.load32(offset_of!(EnginePage, state)) != FAULTED).then(|| progress(value(offset_of!(EnginePage, counter)), value(offset_of!(EnginePage, lost_frames))))
     }
 
     fn invalidate(&mut self, s: &Objects) {

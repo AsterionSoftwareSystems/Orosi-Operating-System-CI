@@ -16,6 +16,7 @@
 #define CHECK_BITMAP_CHUNK      0x10000
 #define CHECK_FIRST_USER_RECORD NTFS_FIRST_USER_FILE_RECORD
 #define CHECK_FOLDER_DEPTH 4096
+#define CHECK_FOLDER_READS 100000
 #define CHECK_DOS_NAME 2
 #define CHECK_RETRY_CLUSTERS    0x10000
 
@@ -175,6 +176,10 @@ private:
     /* One file record, then the NUL-terminated name of its file. */
     PUCHAR MendBuffer = NULL;
     PWSTR MendName = NULL;
+    /* The folder IsBelowRoot looked at last, and all its reads: a damaged tree must not hold up a start for hours. */
+    ULONGLONG LastFolder = ~0ULL;
+    BOOLEAN LastFolderBelowRoot = FALSE;
+    ULONG FolderReads = 0;
     /* Clusters the size of $Bitmap covers, or all if it is unknown. */
     ULONGLONG BitmapClusters = ~0ULL;
     /* Files whose unnamed $DATA was replaced by an empty one. */
@@ -708,7 +713,13 @@ VolumeCheck::IsBelowRoot(_In_ ULONGLONG Reference)
     PFileRecordHeader Header = reinterpret_cast<PFileRecordHeader>(Folder);
     BOOLEAN Below = FALSE;
 
-    for (ULONG Depth = 0; Folder && Depth < CHECK_FOLDER_DEPTH; Depth++)
+    if (Reference == LastFolder)
+    {
+        delete[] Folder;
+        return LastFolderBelowRoot;
+    }
+    LastFolder = Reference;
+    for (ULONG Depth = 0; Folder && Depth < CHECK_FOLDER_DEPTH && FolderReads < CHECK_FOLDER_READS; Depth++, FolderReads++)
     {
         ULONGLONG Number = Reference & 0x0000FFFFFFFFFFFFULL;
         USHORT Expected = (USHORT)(Reference >> 48);
@@ -749,6 +760,7 @@ VolumeCheck::IsBelowRoot(_In_ ULONGLONG Reference)
             break;
     }
     delete[] Folder;
+    LastFolderBelowRoot = Below;
     return Below;
 }
 

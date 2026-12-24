@@ -2680,6 +2680,7 @@ SmpLoadDataFromRegistry(OUT PUNICODE_STRING InitialCommand)
 
         /* Now create all the paging files for the descriptors that we have */
         SmpCreatePagingFiles();
+        SmpProtectCrashFiles();
     }
 
     /* Tell Cm it's now safe to fully enable write access to the registry */

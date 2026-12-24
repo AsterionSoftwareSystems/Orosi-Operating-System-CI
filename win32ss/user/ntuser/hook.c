@@ -209,21 +209,29 @@ UserRegisterUserApiHook(
 }
 
 BOOL
-FASTCALL
-UserSetThemeActive(BOOL bActive)
+APIENTRY
+NtUserSetThemeActive(BOOL bActive)
 {
+    BOOL ret = FALSE;
+
+    UserEnterExclusive();
+
     /* Only the process that registered the api hook may speak for the theme,
        like UserUnregisterUserApiHook checks ppiUahServer. */
-    if (ppiUahServer != PsGetCurrentProcessWin32Process())
-        return FALSE;
+    if (ppiUahServer == PsGetCurrentProcessWin32Process())
+    {
+        if (bActive)
+            gpsi->dwSRVIFlags |= SRVINFO_THEMEACTIVE;
+        else
+            gpsi->dwSRVIFlags &= ~SRVINFO_THEMEACTIVE;
 
-    if (bActive)
-        gpsi->dwSRVIFlags |= SRVINFO_THEMEACTIVE;
-    else
-        gpsi->dwSRVIFlags &= ~SRVINFO_THEMEACTIVE;
+        SpiThemeCaptionMetricsChanged();
+        ret = TRUE;
+    }
 
-    SpiThemeCaptionMetricsChanged();
-    return TRUE;
+    UserLeave();
+
+    return ret;
 }
 
 BOOL

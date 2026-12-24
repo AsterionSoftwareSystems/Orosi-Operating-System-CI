@@ -153,9 +153,9 @@ impl Device for Pin {
     }
 
     fn stop(&mut self) -> Result<(), Failed> {
-        self.state(PAUSE)?;
-        self.state(ACQUIRE)?;
-        self.state(STOP)
+        // all three, also if one is refused
+        let r = [PAUSE, ACQUIRE, STOP].map(|s| self.state(s));
+        r.into_iter().collect()
     }
 
     fn position(&mut self) -> Result<Position, Failed> {

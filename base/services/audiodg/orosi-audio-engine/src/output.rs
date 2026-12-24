@@ -73,24 +73,38 @@ struct Track {
     played: u64,
     /// `None` until the device has started, which can take longer than a turn
     time: Option<u64>,
+    /// since when the position has not moved, and how often that was seen
+    still: Option<(u64, u32)>,
 }
 
 impl Track {
-    fn update(&mut self, play: u64, now: u64) {
+    /// A device whose position does not move for half a second is broken. Fewer looks than this can be a computer that slept.
+    const LOOKS: u32 = 10;
+
+    fn update(&mut self, play: u64, now: u64) -> Result<(), Failed> {
         let size = self.size;
-        let elapsed = u128::from(now.saturating_sub(self.time.unwrap_or(now))) * u128::from(self.rate) / u128::from(self.steps);
+        let before = self.time.replace(now).unwrap_or(now);
+        let elapsed = u128::from(now.saturating_sub(before)) * u128::from(self.rate) / u128::from(self.steps);
         let elapsed = elapsed.min(u128::from(u64::MAX / 4)) as u64;
-        let mut moved = (play % size + size - self.offset) % size;
-        if moved > elapsed + size / 2 {
-            // some devices go back by a few frames now and then
-            self.time.get_or_insert(now);
-            return;
+        let moved = (play % size + size - self.offset) % size;
+        // some devices go back by a few frames now and then
+        let back = moved > elapsed + size / 2;
+        if moved == 0 || back {
+            let (since, looks) = self.still.map_or((before, 1), |(s, n)| (s, n.saturating_add(1)));
+            self.still = Some((since, looks));
+            if looks >= Self::LOOKS && now.saturating_sub(since) >= self.steps / 2 {
+                return Err(Failed);
+            }
+        } else {
+            self.still = None;
         }
-        // whole turns that nobody has seen
-        moved += (elapsed + size / 2).saturating_sub(moved) / size * size;
-        self.offset = play % size;
-        self.played += moved;
-        self.time = Some(now);
+        if !back {
+            // whole turns that nobody has seen, but only if the clock clearly shows one
+            let turns = (elapsed + size / 4).saturating_sub(moved) / size;
+            self.offset = play % size;
+            self.played += moved + turns * size;
+        }
+        Ok(())
     }
 }
 
@@ -136,6 +150,13 @@ impl<D: Device, P: Port> Output<D, P> {
         self.gaps
     }
 
+    /// Stops the device at once, so that it does not play its buffer again and again after a failure.
+    pub fn halt(&mut self) {
+        self.track = None;
+        // it may be gone already
+        let _ = self.device.stop();
+    }
+
     /// Fills what is free. `now` never goes back.
     pub fn turn(&mut self, now: u64) -> Result<Next, Failed> {
         let running = self.mixer.is_running();
@@ -143,7 +164,7 @@ impl<D: Device, P: Port> Output<D, P> {
             return if running { self.begin(now) } else { Ok(Next::Sleep) };
         };
         let p = self.device.position()?;
-        track.update(u64::from(p.play), now);
+        track.update(u64::from(p.play), now)?;
         let (played, size) = (track.played, track.size);
         let taken = (u64::from(p.read) + size - u64::from(p.play) % size) % size;
         // a device that has read more than half of the buffer ahead would leave no room at all
@@ -174,7 +195,7 @@ impl<D: Device, P: Port> Output<D, P> {
         let offset = u64::from(self.device.position()?.play) % size;
         self.waiting = 0;
         let played = self.mixer.mixed();
-        self.track = Some(Track { size, rate: u64::from(self.mixer.device().rate()), steps: self.steps, offset, played, time: None });
+        self.track = Some(Track { size, rate: u64::from(self.mixer.device().rate()), steps: self.steps, offset, played, time: None, still: None });
         self.fill(played, now);
         self.active = self.mixer.mixed();
         self.device.play()?;
@@ -341,6 +362,60 @@ mod tests {
                 assert_eq!([first, middle, last].concat(), samples[..bytes], "{at} {bytes}");
             }
         }
+    }
+
+    #[test]
+    fn a_position_that_stands_still_is_a_failure() {
+        for every in [100u64, 470, 480, 481, 500, 719, 960] {
+            let (mut o, card, program) = all(960, 0, 0);
+            o.mixer().get(ID).unwrap().start();
+            o.turn(0).unwrap();
+            o.turn(0).unwrap();
+            let failed = (1..=300).find(|i| o.turn(i * every * STEP).is_err()).unwrap() * every;
+            assert!((24_000..=24_000 + every).contains(&failed), "{every}: {failed}");
+            if every < 720 {
+                assert_eq!((o.gaps(), program.borrow().status.consumed), (0, 960), "{every}: nothing was played");
+            }
+            assert!(card.borrow().playing);
+            o.halt();
+            assert!(!card.borrow().playing);
+        }
+    }
+
+    #[test]
+    fn a_device_that_moves_now_and_then_or_a_computer_that_slept_is_no_failure() {
+        let (mut o, card, _) = all(960, 0, 0);
+        o.mixer().get(ID).unwrap().start();
+        o.turn(0).unwrap();
+        o.turn(0).unwrap();
+        let mut now = 0;
+        // the position stands for 0.4 s, then the device goes on
+        for _ in 0..5 {
+            for _ in 0..40 {
+                now += 480 * STEP;
+                o.turn(now).unwrap();
+            }
+            pass(&card, 300);
+            o.turn(now + 1).unwrap();
+        }
+        // a pause of whole turns, after which the position is the same
+        for _ in 0..9 {
+            now += 960 * 100 * STEP;
+            o.turn(now).unwrap();
+        }
+        // every period is seen twice, once a moment too early
+        let (mut o, card, _) = all(960, 0, 0);
+        o.mixer().get(ID).unwrap().start();
+        o.turn(0).unwrap();
+        o.turn(0).unwrap();
+        for i in 1..=200u64 {
+            o.turn((i * 480 - 1) * STEP).unwrap();
+            pass(&card, 480);
+            o.turn(i * 480 * STEP).unwrap();
+        }
+        let heard = &card.borrow().heard;
+        assert!(heard.windows(2).all(|w| w[1] == after(w[0])));
+        assert_eq!((o.gaps(), o.track.as_ref().unwrap().played), (0, 96_000));
     }
 
     #[test]

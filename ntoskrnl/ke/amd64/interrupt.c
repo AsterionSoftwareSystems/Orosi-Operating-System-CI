@@ -84,7 +84,7 @@ KeInitializeInterrupt(
                   KiInterruptDispatchTemplate,
                   sizeof(Interrupt->DispatchCode));
 
-    Interrupt->DispatchAddress = 0;
+    Interrupt->DispatchAddress = KiInterruptDispatch;
 }
 
 BOOLEAN
@@ -132,9 +132,6 @@ KeConnectInterrupt(IN PKINTERRUPT Interrupt)
     {
         /* Initialize the list for chained interrupts */
         InitializeListHead(&Interrupt->InterruptListEntry);
-
-        /* Set normal dispatch address */
-        Interrupt->DispatchAddress = KiInterruptDispatch;
 
         /* Set the new handler */
         KeRegisterInterruptHandler(Interrupt->Vector,
@@ -242,18 +239,17 @@ KeDisconnectInterrupt(IN PKINTERRUPT Interrupt)
         /* If the interrupt to be disconnected is the list head, but some others follow */
         else if (VectorFirstInterrupt == Interrupt)
         {
-            /* Relocate the head to the next element */
-            HandlerHead = HandlerHead->Flink;
-            RemoveTailList(HandlerHead);
-
             /* Get the next interrupt from the list head */
-            NextInterrupt = CONTAINING_RECORD(HandlerHead,
+            NextInterrupt = CONTAINING_RECORD(HandlerHead->Flink,
                                               KINTERRUPT,
                                               InterruptListEntry);
 
             /* Set the next interrupt as the handler for this vector */
             KeRegisterInterruptHandler(Interrupt->Vector,
                                        NextInterrupt->DispatchCode);
+
+            /* Only now: an interrupt that still starts at the old head must find it in the list */
+            RemoveEntryList(HandlerHead);
         }
         /* If the interrupt to be disconnected is not the list head */
         else

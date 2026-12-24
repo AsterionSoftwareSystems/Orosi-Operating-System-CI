@@ -7,7 +7,7 @@
 
 use orosi_audio_engine::{mixer::Mixer, stream::{Port, Status, Stream}};
 use orosi_audio_proto::{format::Format, message::{Answer, Command, HandleNumber, StreamId}};
-use orosi_audiosrv::{engine::Fault, hub::{progress, Device, Error, Host, Hub, Mark, NoPin, Note, Order}, limits::Who};
+use orosi_audiosrv::{engine::Fault, hub::{progress, Device, DeviceNumber, Error, Host, Hub, Mark, NoPin, Note, Order}, limits::Who};
 use std::{cell::Cell, num::NonZeroU32, rc::Rc};
 
 const DEVICE: [u8; 16] = [3, 0, 2, 0, 0x80, 0xBB, 0, 0, 0, 0xDC, 5, 0, 8, 0, 32, 0];
@@ -49,11 +49,11 @@ impl Host for World {
         };
         Ok(if ok { Answer::Done } else { Answer::WrongState })
     }
-    fn device(&mut self) -> Option<Device> { Some(Device { format: Format::parse(&DEVICE).unwrap(), period: NonZeroU32::new(PERIOD).unwrap() }) }
-    fn pin(&mut self, _: &u32, _: &Device) -> Result<HandleNumber, NoPin> { Ok(NonZeroU32::MIN) }
+    fn device(&mut self, _: DeviceNumber) -> Option<Device> { Some(Device { format: Format::parse(&DEVICE).unwrap(), period: NonZeroU32::new(PERIOD).unwrap() }) }
+    fn pin(&mut self, _: &u32, _: DeviceNumber, _: &Device) -> Result<HandleNumber, NoPin> { Ok(NonZeroU32::MIN) }
     fn note(&mut self, _: Note) {}
-    fn device_leaves(&mut self) -> bool { false }
-    fn device_closed(&mut self, _: u64) {}
+    fn device_leaves(&mut self) -> Option<DeviceNumber> { None }
+    fn device_closed(&mut self, _: DeviceNumber, _: u64) {}
     fn end(&mut self, _: &u32) { self.mixer = None }
     fn ended(&mut self, _: &u32, _: u32) -> bool { self.mixer.is_none() }
     fn make(&mut self, _: usize) -> Option<Rc<Page>> { let p = Rc::new(Page::default()); self.made = Some(p.clone()); Some(p) }
@@ -74,7 +74,7 @@ impl Run {
     fn play(&mut self, process: u64) -> Result<Rc<Page>, Error> { self.start(process).map(|(_, p)| p) }
     fn start(&mut self, process: u64) -> Result<(StreamId, Rc<Page>), Error> {
         let who = Who { process, user: b"u", weak: true };
-        let (id, _, p) = self.hub.open(who, Format::parse(&DEVICE).unwrap(), NonZeroU32::new(4800).unwrap(), self.ms)?;
+        let (id, _, p) = self.hub.open(who, NonZeroU32::MIN, Format::parse(&DEVICE).unwrap(), NonZeroU32::new(4800).unwrap(), self.ms)?;
         let p = p.clone();
         self.hub.order(process, id, Order::Start, self.ms)?;
         Ok((id, p))
@@ -182,7 +182,7 @@ fn random_programs_never_look_like_a_hang() {
             let mut b = vec![3u8, 0]; b.extend(ch.to_le_bytes()); b.extend(rate.to_le_bytes());
             b.extend((rate * ch as u32 * 4).to_le_bytes()); b.extend((ch * 4).to_le_bytes()); b.extend(32u16.to_le_bytes());
             let cap = [1u32, 7, 480, 4800, 50000][rnd(5) as usize];
-            let Ok((id, _, p)) = r.hub.open(Who { process: n, user: b"u", weak: false }, Format::parse(&b).unwrap(), NonZeroU32::new(cap).unwrap(), r.ms) else { continue };
+            let Ok((id, _, p)) = r.hub.open(Who { process: n, user: b"u", weak: false }, NonZeroU32::MIN, Format::parse(&b).unwrap(), NonZeroU32::new(cap).unwrap(), r.ms) else { continue };
             mine.push((n, id, p.clone(), cap as u64));
         }
         assert!(!mine.is_empty());

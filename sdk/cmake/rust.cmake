@@ -35,6 +35,7 @@ endif()
 set(LIBERNT_RUST_TARGET "${_libernt_rust_default_target}" CACHE STRING "Rust target for kernel-mode staticlibs")
 
 set(_LIBERNT_RUST_BUILD_SCRIPT ${CMAKE_CURRENT_LIST_DIR}/rust-build.cmake)
+set(_LIBERNT_RUST_BUILD_EXE_SCRIPT ${CMAKE_CURRENT_LIST_DIR}/rust-build-exe.cmake)
 
 function(_libernt_rust_check_toolchain)
     if(DEFINED CACHE{LIBERNT_RUSTUP_EXECUTABLE} AND LIBERNT_RUST_CHECKED STREQUAL "${LIBERNT_RUST_TOOLCHAIN}/${LIBERNT_RUST_TARGET}")
@@ -83,7 +84,9 @@ endfunction()
 #     MANIFEST_DIR <crate directory>
 #     CRATE <library name, as in [lib] name>
 #     [FEATURES <feature>...]
-#     [ALLOWED_EXTERNS <symbol>...])
+#     [ALLOWED_EXTERNS <symbol>...]
+#     [CRATE_SOURCES <crate directory>...]
+#     [FORBID_PANIC] [USERMODE])
 #
 # Builds the crate as a staticlib and exposes ONLY the crate's own objects as
 # the imported static library <target>: the compiler_builtins members that
@@ -91,7 +94,7 @@ endfunction()
 # its own libraries. The build fails if the crate's objects reference any
 # symbol outside ALLOWED_EXTERNS, or contain x87, MMX or AVX instructions.
 function(add_rust_staticlib _target)
-    cmake_parse_arguments(_R "FORBID_PANIC" "MANIFEST_DIR;CRATE" "FEATURES;ALLOWED_EXTERNS" ${ARGN})
+    cmake_parse_arguments(_R "FORBID_PANIC;USERMODE" "MANIFEST_DIR;CRATE" "FEATURES;ALLOWED_EXTERNS;CRATE_SOURCES" ${ARGN})
     if(NOT _R_MANIFEST_DIR OR NOT _R_CRATE)
         message(FATAL_ERROR "add_rust_staticlib(${_target}): MANIFEST_DIR and CRATE are required")
     endif()
@@ -105,6 +108,10 @@ function(add_rust_staticlib _target)
          ${_R_MANIFEST_DIR}/src/*.rs
          ${_R_MANIFEST_DIR}/Cargo.toml
          ${_R_MANIFEST_DIR}/Cargo.lock)
+    foreach(_crate ${_R_CRATE_SOURCES})
+        file(GLOB_RECURSE _more CONFIGURE_DEPENDS ${_crate}/src/*.rs ${_crate}/Cargo.toml)
+        list(APPEND _src ${_more})
+    endforeach()
 
     string(REPLACE ";" "," _features "${_R_FEATURES}")
     string(REPLACE ";" "," _externs "${_R_ALLOWED_EXTERNS}")
@@ -125,6 +132,7 @@ function(add_rust_staticlib _target)
                 -DFEATURES=${_features}
                 -DALLOWED_EXTERNS=${_externs}
                 -DFORBID_PANIC=${_R_FORBID_PANIC}
+                -DUSERMODE=${_R_USERMODE}
                 -P ${_LIBERNT_RUST_BUILD_SCRIPT}
         DEPENDS ${_src} ${_LIBERNT_RUST_BUILD_SCRIPT}
         COMMENT "Rust: building ${_R_CRATE} with ${LIBERNT_RUST_TOOLCHAIN}"
@@ -132,6 +140,75 @@ function(add_rust_staticlib _target)
 
     add_custom_target(${_target}_rust DEPENDS ${_out})
     add_library(${_target} STATIC IMPORTED GLOBAL)
+    set_target_properties(${_target} PROPERTIES IMPORTED_LOCATION ${_out})
+    add_dependencies(${_target} ${_target}_rust)
+endfunction()
+
+# add_rust_executable(<target>
+#     MANIFEST_DIR <crate directory>
+#     CRATE <binary name, as in [[bin]] name>
+#     RESOURCE_RC <resource script, compiled without headers>
+#     [ALLOWED_DLLS <name>...]   lowercase, no extension; imports outside fail the build
+#     [CRATE_SOURCES <crate directory>...]   the crates it uses; a change there builds it again
+#
+# Builds a user-mode PE from the crate with the pinned toolchain and exposes
+# it as the imported executable <target>. The PE links the C runtime
+# statically and may only import the DLLs in ALLOWED_DLLS.
+function(add_rust_executable _target)
+    cmake_parse_arguments(_R "" "MANIFEST_DIR;CRATE;RESOURCE_RC" "ALLOWED_DLLS;CRATE_SOURCES" ${ARGN})
+    if(NOT _R_MANIFEST_DIR OR NOT _R_CRATE)
+        message(FATAL_ERROR "add_rust_executable(${_target}): MANIFEST_DIR and CRATE are required")
+    endif()
+
+    _libernt_rust_check_toolchain()
+
+    set(_work ${CMAKE_CURRENT_BINARY_DIR}/${_target}.rust)
+    set(_out ${CMAKE_CURRENT_BINARY_DIR}/${_target}.exe)
+
+    file(GLOB_RECURSE _src CONFIGURE_DEPENDS
+         ${_R_MANIFEST_DIR}/src/*.rs
+         ${_R_MANIFEST_DIR}/Cargo.toml
+         ${_R_MANIFEST_DIR}/Cargo.lock
+         ${_R_MANIFEST_DIR}/.cargo/config.toml)
+    foreach(_crate ${_R_CRATE_SOURCES})
+        file(GLOB_RECURSE _more CONFIGURE_DEPENDS ${_crate}/src/*.rs ${_crate}/Cargo.toml)
+        list(APPEND _src ${_more})
+    endforeach()
+
+    set(_extra_args "")
+    if(_R_RESOURCE_RC)
+        list(APPEND _extra_args -DRESOURCE_RC=${_R_RESOURCE_RC})
+    endif()
+    if(_R_ALLOWED_DLLS)
+        string(REPLACE ";" "," _dlls "${_R_ALLOWED_DLLS}")
+        list(APPEND _extra_args -DALLOWED_DLLS=${_dlls})
+    endif()
+
+    add_custom_command(
+        OUTPUT ${_out}.stamp
+        BYPRODUCTS ${_out}
+        COMMAND ${CMAKE_COMMAND}
+                -DRUSTUP=${LIBERNT_RUSTUP_EXECUTABLE}
+                -DTOOLCHAIN=${LIBERNT_RUST_TOOLCHAIN}
+                -DRUST_TARGET=${LIBERNT_RUST_TARGET}
+                -DLLVM_OBJDUMP=${LIBERNT_RUST_LLVM_OBJDUMP}
+                -DRC_COMPILER=${CMAKE_RC_COMPILER}
+                -DCLANG=${CMAKE_C_COMPILER}
+                -DLLVM_AR=${LIBERNT_RUST_LLVM_AR}
+                -DMANIFEST_DIR=${_R_MANIFEST_DIR}
+                -DCRATE=${_R_CRATE}
+                -DWORK_DIR=${_work}
+                -DOUTPUT=${_out}
+                ${_extra_args}
+                -P ${_LIBERNT_RUST_BUILD_EXE_SCRIPT}
+        COMMAND ${CMAKE_COMMAND} -E touch ${_out}.stamp
+        DEPENDS ${_src} ${_LIBERNT_RUST_BUILD_EXE_SCRIPT} ${_R_RESOURCE_RC}
+        COMMENT "Rust: building ${_R_CRATE}.exe with ${LIBERNT_RUST_TOOLCHAIN}"
+        VERBATIM)
+
+    # Not the program itself: CMake takes a file <target>.exe for the target, which would then depend on itself
+    add_custom_target(${_target}_rust DEPENDS ${_out}.stamp)
+    add_executable(${_target} IMPORTED GLOBAL)
     set_target_properties(${_target} PROPERTIES IMPORTED_LOCATION ${_out})
     add_dependencies(${_target} ${_target}_rust)
 endfunction()

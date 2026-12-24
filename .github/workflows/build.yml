@@ -579,12 +579,12 @@ jobs:
         if-no-files-found: error
 
     - name: Collect the apitests binaries
-      # Every *_apitest.exe, native amd64 and the WoW64 i386 build, for a lab run
+      # Every *_apitest.exe and *_unittest.exe, native amd64 and the WoW64 i386 build, for a lab run
       # against the LiberNT.img of the same commit; the images carry no apitest.
       run: |
         OUT=${{steps.configure.outputs.outdir}}
         mkdir -p apitests-out/amd64 apitests-out/wow64
-        find "$OUT/modules/rostests/apitests" -type f -name '*_apitest.exe' -exec cp -v {} apitests-out/amd64/ \;
+        find "$OUT/modules/rostests/apitests" "$OUT/modules/rostests/unittests" -type f \( -name '*_apitest.exe' -o -name '*_unittest.exe' \) -exec cp -v {} apitests-out/amd64/ \;
         # Helpers the apitests start from beside them.
         find "$OUT/modules/rostests/apitests" -type f \( -name '*_helper.exe' -o -name 'mmdevapi_child.exe' -o -name 'sandbox_unsigned.dll' \) -exec cp -v {} apitests-out/amd64/ \;
         # The appinfo test probes (add_rostests_file targets) run beside appinfo_apitest.
@@ -592,7 +592,7 @@ jobs:
         # wevtapi_apitest PublisherMetadata loads its test provider (a resource-only DLL) from beside it.
         [ -d "$OUT/modules/rostests/apitests/wevtapi" ] && find "$OUT/modules/rostests/apitests/wevtapi" -type f -name 'wevtapi_*.dll' -exec cp -v {} apitests-out/amd64/ \;
         if [ -d "$OUT/_wow64_i386/modules/rostests/apitests" ]; then
-          find "$OUT/_wow64_i386/modules/rostests/apitests" -type f \( -name '*_apitest.exe' -o -name 'mmdevapi_child.exe' \) -exec cp -v {} apitests-out/wow64/ \;
+          find "$OUT/_wow64_i386/modules/rostests/apitests" "$OUT/_wow64_i386/modules/rostests/unittests" -type f \( -name '*_apitest.exe' -o -name '*_unittest.exe' -o -name 'mmdevapi_child.exe' \) -exec cp -v {} apitests-out/wow64/ \;
         fi
         find "$OUT/modules/rostests/tests" -type f \( -name 'lowil.exe' -o -name 'lowilrun.exe' -o -name 'elevadm.exe' -o -name 'uacvirt.exe' -o -name 'uacvirt_m.exe' -o -name 'uacvirt_a.exe' \) -exec cp -v {} apitests-out/amd64/ \;
         if [ -d "$OUT/_wow64_i386/modules/rostests/tests" ]; then
@@ -1465,13 +1465,13 @@ jobs:
         if-no-files-found: error
 
     - name: Collect the apitests binaries
-      # Every *_apitest.exe, native amd64 and the WoW64 i386 build, for a lab run
+      # Every *_apitest.exe and *_unittest.exe, native amd64 and the WoW64 i386 build, for a lab run
       # against the LiberNT.img of the same commit; the images carry no apitest.
       shell: pwsh
       run: |
         $out = "${{steps.configure.outputs.outdir}}"
         New-Item -ItemType Directory -Force -Path apitests-out/amd64, apitests-out/wow64 | Out-Null
-        Get-ChildItem -Recurse "$out/modules/rostests/apitests" -Filter '*_apitest.exe' -File |
+        Get-ChildItem -Recurse "$out/modules/rostests/apitests", "$out/modules/rostests/unittests" -Include '*_apitest.exe', '*_unittest.exe' -File |
             ForEach-Object { Copy-Item -Verbose $_.FullName apitests-out/amd64/ }
         # Helpers the apitests start from beside them.
         Get-ChildItem -Recurse "$out/modules/rostests/apitests" -File |
@@ -1483,8 +1483,8 @@ jobs:
                 ForEach-Object { Copy-Item -Verbose $_.FullName apitests-out/amd64/ }
         }
         if (Test-Path "$out/_wow64_i386/modules/rostests/apitests") {
-            Get-ChildItem -Recurse "$out/_wow64_i386/modules/rostests/apitests" -File |
-                Where-Object { $_.Name -like '*_apitest.exe' -or $_.Name -eq 'mmdevapi_child.exe' } |
+            Get-ChildItem -Recurse "$out/_wow64_i386/modules/rostests/apitests", "$out/_wow64_i386/modules/rostests/unittests" -File |
+                Where-Object { $_.Name -like '*_apitest.exe' -or $_.Name -like '*_unittest.exe' -or $_.Name -eq 'mmdevapi_child.exe' } |
                 ForEach-Object { Copy-Item -Verbose $_.FullName apitests-out/wow64/ }
         }
         Get-ChildItem -Recurse "$out/modules/rostests/tests" -File |

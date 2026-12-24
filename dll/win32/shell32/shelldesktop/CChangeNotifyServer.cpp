@@ -116,6 +116,9 @@ private:
     BOOL RemoveItemsByProcess(DWORD dwUserPID);
     void DestroyItem(CWatchItem *pItem, HWND *phwndBroker);
     void DestroyAllItems();
+    BOOL AcquireDirWatch(LPREGENTRY pRegEntry, CDirectoryWatcher **ppDirWatch);
+    static void ReleaseDirWatch(CDirectoryWatcher *pDirWatch);
+    void SweepDeadItems();
 
     UINT GetNextRegID();
     BOOL DeliverNotification(HANDLE hTicket, DWORD dwOwnerPID, BOOL *pbTicketTaken);
@@ -256,11 +259,9 @@ void CChangeNotifyServer::DestroyItem(CWatchItem *pItem, HWND *phwndBroker)
         *phwndBroker = hwndBroker;
     }
 
-    // request termination of pDirWatch if any
     CDirectoryWatcher *pDirWatch = pItem->pDirWatch;
     pItem->pDirWatch = NULL;
-    if (pDirWatch)
-        pDirWatch->RequestTermination();
+    ReleaseDirWatch(pDirWatch);
 
     // free
     SHFree(pItem->pRegEntry);
@@ -331,26 +332,80 @@ GetDriveBit(LPCWSTR pszPath)
     return 1 << (ch - L'A');
 }
 
-// create a CDirectoryWatcher from a REGENTRY
-static CDirectoryWatcher *
-CreateDirectoryWatcherFromRegEntry(LPREGENTRY pRegEntry)
+// Take the running watcher of this folder, or start one. One change on disk must be
+// reported once, however many registrations watch the folder.
+BOOL CChangeNotifyServer::AcquireDirWatch(LPREGENTRY pRegEntry, CDirectoryWatcher **ppDirWatch)
 {
-    if (pRegEntry->ibPidl == 0)
-        return NULL;
+    *ppDirWatch = NULL;
+    if (pRegEntry->ibPidl == 0 || !(pRegEntry->fSources & SHCNRF_InterruptLevel))
+        return TRUE;
 
-    // get the path
-    WCHAR szPath[MAX_PATH];
+    WCHAR szPath[MAX_PATH], szFull[MAX_PATH];
     LPITEMIDLIST pidl = (LPITEMIDLIST)((LPBYTE)pRegEntry + pRegEntry->ibPidl);
     if (!SHGetPathFromIDListW(pidl, szPath) || !PathIsDirectoryW(szPath))
-        return NULL;
+        return TRUE;
 
-    // create a CDirectoryWatcher
-    CDirectoryWatcher *pDirectoryWatcher =
-        CDirectoryWatcher::Create((HWND)LongToHandle(pRegEntry->hwnd), szPath, pRegEntry->fRecursive);
-    if (pDirectoryWatcher == NULL)
-        return NULL;
+    DWORD cch = GetFullPathNameW(szPath, _countof(szFull), szFull, NULL);
+    if (cch == 0 || cch >= _countof(szFull))
+        return TRUE;
 
-    return pDirectoryWatcher;
+    for (INT i = 0; i < m_items.GetSize(); ++i)
+    {
+        CDirectoryWatcher *pOther = m_items[i] ? m_items[i]->pDirWatch : NULL;
+        if (pOther && pOther->m_hDirectory != INVALID_HANDLE_VALUE &&
+            (pOther->IsRecursive() || !pRegEntry->fRecursive) &&
+            lstrcmpiW(pOther->m_szDirectoryPath, szFull) == 0)
+        {
+            pOther->m_cUsers++;
+            *ppDirWatch = pOther;
+            return TRUE;
+        }
+    }
+
+    CDirectoryWatcher *pNew = CDirectoryWatcher::Create(szFull, pRegEntry->fRecursive);
+    if (!pNew)
+        return TRUE;
+    if (!pNew->RequestAddWatcher())
+    {
+        delete pNew;
+        return FALSE;
+    }
+    pNew->m_cUsers = 1;
+    *ppDirWatch = pNew;
+
+    // It also covers the registrations that watched the same folder without subfolders
+    for (INT i = 0; i < m_items.GetSize(); ++i)
+    {
+        CDirectoryWatcher *pOther = m_items[i] ? m_items[i]->pDirWatch : NULL;
+        if (pOther && pOther != pNew && lstrcmpiW(pOther->m_szDirectoryPath, szFull) == 0)
+        {
+            pNew->m_cUsers++;
+            m_items[i]->pDirWatch = pNew;
+            ReleaseDirWatch(pOther);
+        }
+    }
+    return TRUE;
+}
+
+void CChangeNotifyServer::ReleaseDirWatch(CDirectoryWatcher *pDirWatch)
+{
+    if (pDirWatch && --pDirWatch->m_cUsers == 0 && !pDirWatch->RequestTermination())
+        delete pDirWatch; // no watcher thread, so nothing is in flight
+}
+
+// A program can end without deregistering; its folders must not stay watched
+void CChangeNotifyServer::SweepDeadItems()
+{
+    for (INT i = 0; i < m_items.GetSize(); ++i)
+    {
+        if (m_items[i] && !::IsWindow((HWND)LongToHandle(m_items[i]->pRegEntry->hwnd)))
+        {
+            CWatchItem *pItem = m_items[i];
+            HWND hwndBroker = NULL;
+            m_items[i] = NULL;
+            DestroyItem(pItem, &hwndBroker);
+        }
+    }
 }
 
 // Message CN_REGISTER: Register the registration entry.
@@ -397,19 +452,15 @@ LRESULT CChangeNotifyServer::OnRegister(UINT uMsg, WPARAM wParam, LPARAM lParam,
     CopyMemory(pNewEntry, pRegEntry, pRegEntry->cbSize);
 
     // create a directory watch if necessary
-    CDirectoryWatcher *pDirWatch = NULL;
-    if (pRegEntry->ibPidl && (pRegEntry->fSources & SHCNRF_InterruptLevel))
+    SweepDeadItems();
+    CDirectoryWatcher *pDirWatch;
+    if (!AcquireDirWatch(pRegEntry, &pDirWatch))
     {
-        pDirWatch = CreateDirectoryWatcherFromRegEntry(pRegEntry);
-        if (pDirWatch && !pDirWatch->RequestAddWatcher())
-        {
-            ERR("RequestAddWatcher failed: %u\n", pRegEntry->nRegID);
-            pRegEntry->nRegID = INVALID_REG_ID;
-            SHUnlockShared(pRegEntry);
-            delete pDirWatch;
-            SHFree(pNewEntry);
-            return FALSE;
-        }
+        ERR("RequestAddWatcher failed: %u\n", pRegEntry->nRegID);
+        pRegEntry->nRegID = INVALID_REG_ID;
+        SHUnlockShared(pRegEntry);
+        SHFree(pNewEntry);
+        return FALSE;
     }
 
     // unlock the registry entry
@@ -509,8 +560,7 @@ LRESULT CChangeNotifyServer::OnDriveChange(UINT uMsg, WPARAM wParam, LPARAM lPar
             if (dwRemoved & GetDriveBit(pItem->pDirWatch->m_szDirectoryPath))
             {
                 TRACE("closing the watch on '%S'\n", pItem->pDirWatch->m_szDirectoryPath);
-                if (!pItem->pDirWatch->RequestTermination())
-                    delete pItem->pDirWatch; // no watcher thread, so nothing is in flight
+                ReleaseDirWatch(pItem->pDirWatch);
                 pItem->pDirWatch = NULL;
             }
         }
@@ -522,13 +572,9 @@ LRESULT CChangeNotifyServer::OnDriveChange(UINT uMsg, WPARAM wParam, LPARAM lPar
             if (!SHGetPathFromIDListW(pidl, szPath) || !(dwAdded & GetDriveBit(szPath)))
                 continue;
 
-            CDirectoryWatcher *pDirWatch = CreateDirectoryWatcherFromRegEntry(pItem->pRegEntry);
-            if (pDirWatch && !pDirWatch->RequestAddWatcher())
-            {
+            CDirectoryWatcher *pDirWatch;
+            if (!AcquireDirWatch(pItem->pRegEntry, &pDirWatch))
                 ERR("RequestAddWatcher failed: %u\n", pItem->pRegEntry->nRegID);
-                delete pDirWatch;
-                pDirWatch = NULL;
-            }
             pItem->pDirWatch = pDirWatch;
         }
     }
@@ -646,6 +692,7 @@ BOOL CChangeNotifyServer::DeliverNotification(HANDLE hTicket, DWORD dwOwnerPID, 
     }
 
     SweepPendingDeliveries();
+    SweepDeadItems();
 
     // The ticket can outlive this call only if it belongs to this process, which is
     // how SHChangeNotify creates it; otherwise deliver synchronously as before.
@@ -740,6 +787,9 @@ BOOL CChangeNotifyServer::ShouldNotify(LPDELITICKET pTicket, LPREGENTRY pRegEntr
     TRACE("ShouldNotify return %d\n", (x)); \
     return (x); \
 } while (0)
+
+    if (pRegEntry->fWatchOnly)
+        RETURN(FALSE);
 
     if (pTicket->wEventId & SHCNE_INTERRUPT)
     {

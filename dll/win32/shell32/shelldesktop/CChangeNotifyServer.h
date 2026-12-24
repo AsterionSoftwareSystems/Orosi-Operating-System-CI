@@ -78,6 +78,7 @@ typedef struct REGENTRY
     LONG fEvents;       /* the event flags */
     BOOL fRecursive;    /* is it recursive? */
     LONG hwndBroker;    /* broker window (if any) */
+    BOOL fWatchOnly;    /* only watches its folder, gets no notifications */
     UINT ibPidl;        /* offset to the PIDL */
     /* followed by a PIDL */
 } REGENTRY, *LPREGENTRY;

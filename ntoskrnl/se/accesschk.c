@@ -1241,6 +1241,29 @@ SepIntersectSecondaryPass(
     }
 }
 
+/* What the owner of an object may do without an entry; for an AppContainer only as far as its package may do it too */
+static
+ACCESS_MASK
+SepImplicitOwnerRights(
+    _In_ PACCESS_TOKEN Token,
+    _In_ PSECURITY_DESCRIPTOR SecurityDescriptor,
+    _In_ PGENERIC_MAPPING GenericMapping)
+{
+    ACCESS_MASK OwnerRights = WRITE_DAC | READ_CONTROL;
+    ACCESS_CHECK_RIGHTS Package = {0};
+    PACL Dacl;
+
+    if (!SepUseSidSet(Token, SEP_SID_SET_CAPABILITIES))
+        return OwnerRights & ~SepMandatoryIntegrityCheck(Token, SecurityDescriptor, GenericMapping);
+
+    Dacl = SepGetDaclFromDescriptor(SecurityDescriptor);
+    if (!Dacl)
+        return 0;
+    SepAnalyzeAcesFromDacl(AccessCheckMaximum, 0, Dacl, Token, Token, SEP_SID_SET_CAPABILITIES, TRUE, NULL, NULL, 0, FALSE, &Package);
+    return OwnerRights & Package.GrantedAccessRights &
+           ~SepMandatoryIntegrityCheckEx(Token, SecurityDescriptor, GenericMapping, SECURITY_MANDATORY_MEDIUM_RID);
+}
+
 static
 BOOLEAN
 SepAccessCheckWorker(
@@ -1340,7 +1363,12 @@ SepAccessCheckWorker(
     /* What the DACL gives to its container, an AppContainer may use up to medium. Everything else goes by its own level */
     OwnLevelDenied = MandatoryDenied = SepMandatoryIntegrityCheck(Token, SecurityDescriptor, GenericMapping);
     if ((((PTOKEN)Token)->TokenFlags & TOKEN_LOWBOX) && SepGetDaclFromDescriptor(SecurityDescriptor))
+    {
         MandatoryDenied = SepMandatoryIntegrityCheckEx(Token, SecurityDescriptor, GenericMapping, SECURITY_MANDATORY_MEDIUM_RID);
+        /* What it has as the owner was checked against its package already */
+        if (TokenIsOwner && !SepDaclContainsOwnerRightsAce(SecurityDescriptor))
+            OwnLevelDenied &= ~SepImplicitOwnerRights(Token, SecurityDescriptor, GenericMapping);
+    }
     if (OwnLevelDenied)
     {
         if (((DesiredAccess & ~MAXIMUM_ALLOWED) & MandatoryDenied) ||
@@ -1394,6 +1422,14 @@ SepAccessCheckWorker(
                                           &Defaulted);
     if (!NT_SUCCESS(Status))
     {
+        goto ReturnCommonStatus;
+    }
+
+    /* No list names the package, so an unprotected object gives an AppContainer nothing */
+    if ((Present == FALSE || Dacl == NULL) && SepUseSidSet(Token, SEP_SID_SET_CAPABILITIES))
+    {
+        PreviouslyGrantedAccess = 0;
+        Status = STATUS_ACCESS_DENIED;
         goto ReturnCommonStatus;
     }
 
@@ -1847,8 +1883,7 @@ SepAccessCheckClientToken(
         if (SepTokenIsOwner(Token, SecurityDescriptor, FALSE) &&
             !SepDaclContainsOwnerRightsAce(SecurityDescriptor))
         {
-            ACCESS_MASK OwnerRights = (WRITE_DAC | READ_CONTROL) &
-                ~SepMandatoryIntegrityCheck(Token, SecurityDescriptor, GenericMapping);
+            ACCESS_MASK OwnerRights = SepImplicitOwnerRights(Token, SecurityDescriptor, GenericMapping);
 
             if (DesiredAccess & MAXIMUM_ALLOWED)
                 PreviouslyGrantedAccess |= OwnerRights;
@@ -2361,8 +2396,7 @@ SepAccessCheck(
         if (SepTokenIsOwner(Token, CapturedSecurityDescriptor, FALSE) &&
             !SepDaclContainsOwnerRightsAce(CapturedSecurityDescriptor))
         {
-            ACCESS_MASK OwnerRights = (WRITE_DAC | READ_CONTROL) &
-                ~SepMandatoryIntegrityCheck(Token, CapturedSecurityDescriptor, GenericMapping);
+            ACCESS_MASK OwnerRights = SepImplicitOwnerRights(Token, CapturedSecurityDescriptor, GenericMapping);
 
             if (DesiredAccess & MAXIMUM_ALLOWED)
                 PreviouslyGrantedAccess |= OwnerRights;
@@ -2560,8 +2594,7 @@ SeAccessCheck(
                             FALSE) &&
             !SepDaclContainsOwnerRightsAce(SecurityDescriptor))
         {
-            ACCESS_MASK OwnerRights = (WRITE_DAC | READ_CONTROL) &
-                ~SepMandatoryIntegrityCheck(Token, SecurityDescriptor, GenericMapping);
+            ACCESS_MASK OwnerRights = SepImplicitOwnerRights(Token, SecurityDescriptor, GenericMapping);
 
             if (DesiredAccess & MAXIMUM_ALLOWED)
                 PreviouslyGrantedAccess |= OwnerRights;

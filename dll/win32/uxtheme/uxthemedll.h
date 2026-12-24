@@ -115,7 +115,6 @@ extern void UXTHEME_InitSystem(HINSTANCE hInst);
 extern HRESULT UXTHEME_SetActiveTheme(PTHEME_FILE tf);
 extern void UXTHEME_UninitSystem(void);
 extern void UXTHEME_NotifyThemeActive(BOOL bActive);
-extern BOOL UXTHEME_IsThemeActive(void);
 
 /* Process-init attach defer gate (trustdefer.c): park trust events raised during DllMain attach */
 void UXTHEME_TrustBeginAttachDefer(void);

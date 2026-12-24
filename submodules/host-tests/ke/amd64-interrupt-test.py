@@ -63,7 +63,15 @@ static void KeRevertToUserAffinityThread(void) {}
 static KIRQL KiAcquireDispatcherLock(void) { if (Race) pthread_barrier_wait(&RaceBarrier); assert(pthread_mutex_lock(&Dispatcher)==0); return 0; }
 static void KiReleaseDispatcherLock(KIRQL Old) { (void)Old; assert(pthread_mutex_unlock(&Dispatcher)==0); }
 static PVOID KeQueryInterruptHandler(ULONG Vector) { return Handlers[Vector]; }
-static void KeRegisterInterruptHandler(ULONG Vector, PVOID Handler) { Handlers[Vector] = Handler; }
+static _Thread_local BOOLEAN InterruptsOff;
+static BOOLEAN KeDisableInterrupts(void) { BOOLEAN Enabled = !InterruptsOff; InterruptsOff = TRUE; return Enabled; }
+static void KeRestoreInterrupts(BOOLEAN Enabled) { InterruptsOff = !Enabled; }
+static void KeRegisterInterruptHandler(ULONG Vector, PVOID Handler)
+{
+    PVOID Unused = &KiUnexpectedRange[Vector]._Op_push;
+    assert(InterruptsOff || Handlers[Vector] == Unused || Handler == Unused);
+    Handlers[Vector] = Handler;
+}
 static int HalEnableSystemInterrupt(ULONG Vector, KIRQL Irql, int Mode) { (void)Vector; (void)Irql; (void)Mode; return Enable; }
 static void HalDisableSystemInterrupt(ULONG Vector, KIRQL Irql) { (void)Vector; (void)Irql; DisableCount++; }
 static void InitializeListHead(PLIST_ENTRY H) { H->Flink = H->Blink = H; }
@@ -90,6 +98,7 @@ int main(int argc, char **argv) {
     assert(KeDisconnectInterrupt(&A)); assert(!A.Connected && Handlers[A.Vector]==C.DispatchCode);
     assert(KeDisconnectInterrupt(&C)); assert(!C.Connected && DisableCount==1);
     assert(KeDisconnectInterrupt(&C));
+    assert(!InterruptsOff);
     {
         KINTERRUPT Head=MakeInterrupt(1,0), Shared=MakeInterrupt(1,0);
         pthread_t First, Second;

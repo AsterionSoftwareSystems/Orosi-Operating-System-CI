@@ -79,6 +79,10 @@ void fs_write_summary(off_t pos, int size, void *data);
 /* For a problem that a read-only check does not write down with fs_write(). */
 void fs_problem_found(void);
 
+/* For a problem that this checker can never repair. */
+void fs_problem_left(void);
+int fs_problems_left(void);
+
 /* Whether a problem was found since fs_open(); with write access it is repaired. */
 int fs_repaired(void);
 #endif

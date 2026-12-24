@@ -1024,6 +1024,10 @@ static int check_dir(DOS_FS * fs, DOS_FILE ** root, int dots)
 	    dot = dotdot = redo = 0;
 	}
     }
+#ifdef __REACTOS__
+    if (dots && (!dot || !dotdot))
+	fs_problem_left();
+#endif
     if (dots && !dot)
 	printf("%s\n  \".\" is missing. Can't fix this yet.\n",
 	       path_name(parent));

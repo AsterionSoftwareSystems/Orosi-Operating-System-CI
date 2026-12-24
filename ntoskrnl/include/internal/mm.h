@@ -555,6 +555,13 @@ MmBuildDumpPageBitmap(
     _Inout_ PRTL_BITMAP Bitmap,
     _In_ BOOLEAN IncludeUserPages);
 
+PFN_NUMBER
+NTAPI
+MmTrimDumpPageBitmap(
+    _Inout_ PRTL_BITMAP Bitmap,
+    _In_ PFN_NUMBER Count,
+    _In_ PFN_NUMBER MaximumCount);
+
 #define MM_HIBERNATE_SKIP 0
 #define MM_HIBERNATE_ZERO 1
 #define MM_HIBERNATE_SAVE 2

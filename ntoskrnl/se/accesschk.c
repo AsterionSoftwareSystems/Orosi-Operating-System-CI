@@ -1112,7 +1112,7 @@ SepMandatoryIntegrityCheckEx(
     ULONG ObjectRid = SECURITY_MANDATORY_MEDIUM_RID;
     ULONG Policy = SYSTEM_MANDATORY_LABEL_NO_WRITE_UP;
     ULONG TokenRid;
-    ACCESS_MASK Denied = 0;
+    ACCESS_MASK Allowed = ~0UL;
 
     if (!(Token->MandatoryPolicy & TOKEN_MANDATORY_POLICY_NO_WRITE_UP))
         return 0;
@@ -1143,14 +1143,15 @@ SepMandatoryIntegrityCheckEx(
     if (TokenRid >= ObjectRid)
         return 0;
 
+    /* A lower caller keeps only the rights that belong to reading and executing */
     if (Policy & SYSTEM_MANDATORY_LABEL_NO_WRITE_UP)
-        Denied |= GenericMapping->GenericWrite | DELETE | WRITE_DAC | WRITE_OWNER;
+        Allowed &= GenericMapping->GenericRead | GenericMapping->GenericExecute;
     if (Policy & SYSTEM_MANDATORY_LABEL_NO_READ_UP)
-        Denied |= GenericMapping->GenericRead;
+        Allowed &= ~GenericMapping->GenericRead;
     if (Policy & SYSTEM_MANDATORY_LABEL_NO_EXECUTE_UP)
-        Denied |= GenericMapping->GenericExecute;
+        Allowed &= ~GenericMapping->GenericExecute;
 
-    return Denied & ~(READ_CONTROL | SYNCHRONIZE);
+    return ~(Allowed | SYNCHRONIZE) & (STANDARD_RIGHTS_ALL | SPECIFIC_RIGHTS_ALL);
 }
 
 static
@@ -1786,13 +1787,19 @@ ReturnCommonStatus:
             AccessStatusList[ResultListIndex] = Status;
         }
     }
-    if (MandatoryDenied && NT_SUCCESS(Status))
+    if (MandatoryDenied && (UseResultList || NT_SUCCESS(Status)))
     {
         PreviouslyGrantedAccess &= ~MandatoryDenied;
+        if (!UseResultList && PreviouslyGrantedAccess == 0)
+            Status = STATUS_ACCESS_DENIED;
         if (UseResultList)
         {
             for (ResultListIndex = 0; ResultListIndex < ObjectTypeListLength; ResultListIndex++)
+            {
                 GrantedAccessList[ResultListIndex] &= ~MandatoryDenied;
+                if (GrantedAccessList[ResultListIndex] == 0)
+                    AccessStatusList[ResultListIndex] = STATUS_ACCESS_DENIED;
+            }
         }
     }
     if (!UseResultList)

@@ -169,6 +169,7 @@ MmsysDarkControl(HWND hwnd)
         TreeView_SetTextColor(hwnd, MMSYS_DARK_TEXT);
     }
     else if (!lstrcmpiW(szClass, WC_BUTTONW) || !lstrcmpiW(szClass, WC_SCROLLBARW) ||
+             !lstrcmpiW(szClass, WC_LISTBOXW) ||
              !lstrcmpiW(szClass, TRACKBAR_CLASSW))
     {
         SetWindowTheme(hwnd, L"DarkMode_Explorer", NULL);

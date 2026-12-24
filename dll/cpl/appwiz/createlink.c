@@ -331,7 +331,7 @@ WelcomeDlgProc(HWND hwndDlg,
                     LoadStringW(hApplet, IDS_ERROR_NOT_FOUND, szPath, _countof(szPath));
 
                     WCHAR szError[MAX_PATH + 100];
-                    StringCchPrintfW(szError, _countof(szError), szPath, pContext->szTarget);
+                    wnsprintfW(szError, _countof(szError), szPath, pContext->szTarget);
                     MessageBoxW(hwndDlg, szError, szDesc, MB_ICONERROR);
 
                     /* Prevent the wizard to go next */
@@ -420,8 +420,8 @@ FinishDlgProc(HWND hwndDlg,
                     HMODULE hShell32 = GetModuleHandleW(L"shell32.dll");
                     LoadStringW(hShell32, IDS_NEWITEMFORMAT, szText, _countof(szText));
                     LoadStringW(hShell32, IDS_LNK_FILE, szMessage, _countof(szMessage));
-                    StringCchPrintfW(pContext->szDescription, _countof(pContext->szDescription),
-                                     szText, szMessage);
+                    wnsprintfW(pContext->szDescription, _countof(pContext->szDescription),
+                               szText, szMessage);
                 }
 
                 /* Build a path from szOldFile */

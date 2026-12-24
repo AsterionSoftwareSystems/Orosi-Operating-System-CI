@@ -278,12 +278,7 @@ co_WinPosSetOtherForegroundWindow(PWND Wnd)
 {
     PTHREADINFO pti = gptiCurrent;
     ULONG AllowForeground = pti->TIF_flags & TIF_ALLOWFOREGROUNDACTIVATE;
-    BOOL Ret;
-    DbgPrint("FOCUSDBG AOWM-SET pid=%lu chosen=%p owner=%p\n",
-             HandleToUlong(PsGetCurrentProcessId()),
-             Wnd ? UserHMGetHandle(Wnd) : NULL,
-             (Wnd && Wnd->spwndOwner) ? UserHMGetHandle(Wnd->spwndOwner) : NULL);
-    Ret = co_IntSetForegroundWindow(Wnd);
+    BOOL Ret = co_IntSetForegroundWindow(Wnd);
 
     if (!Wnd || Wnd->head.pti != pti)
         pti->TIF_flags |= AllowForeground;
@@ -304,27 +299,9 @@ BOOL FASTCALL ActivateOtherWindowMin(PWND Wnd)
     ActivePrev = (pti->MessageQueue->spwndActivePrev != NULL);
     FindTopWnd = TRUE;
 
-    DbgPrint("FOCUSDBG AOWM pid=%lu hidden=%p atom=%04x style=%lx ex=%lx owner=%p activePrev=%p\n",
-             HandleToUlong(PsGetCurrentProcessId()),
-             Wnd ? UserHMGetHandle(Wnd) : NULL,
-             Wnd ? Wnd->pcls->atomClassName : 0,
-             Wnd ? Wnd->style : 0,
-             Wnd ? Wnd->ExStyle : 0,
-             (Wnd && Wnd->spwndOwner) ? UserHMGetHandle(Wnd->spwndOwner) : NULL,
-             pti->MessageQueue->spwndActivePrev ? UserHMGetHandle(pti->MessageQueue->spwndActivePrev) : NULL);
-
     if (Wnd->spwndOwner)
     {
         PWND OwnerRoot = UserGetAncestor(Wnd->spwndOwner, GA_ROOTOWNER);
-        DbgPrint("FOCUSDBG AOWM-OWN owner=%p root=%p style=%lx ex=%lx accept=%d\n",
-                 UserHMGetHandle(Wnd->spwndOwner),
-                 (OwnerRoot && OwnerRoot != Wnd) ? UserHMGetHandle(OwnerRoot) : NULL,
-                 OwnerRoot ? OwnerRoot->style : 0,
-                 OwnerRoot ? OwnerRoot->ExStyle : 0,
-                 (OwnerRoot && OwnerRoot != Wnd && VerifyWnd(OwnerRoot) &&
-                  !(OwnerRoot->ExStyle & WS_EX_NOACTIVATE) &&
-                  (OwnerRoot->style & (WS_VISIBLE | WS_DISABLED)) == WS_VISIBLE &&
-                  !(OwnerRoot->style & WS_ICONIC)));
         if (OwnerRoot && OwnerRoot != Wnd && VerifyWnd(OwnerRoot) &&
             !(OwnerRoot->ExStyle & WS_EX_NOACTIVATE) &&
             (OwnerRoot->style & (WS_VISIBLE | WS_DISABLED)) == WS_VISIBLE &&
@@ -601,28 +578,33 @@ done:
    if (WndTo) UserDerefObjectCo(WndTo);
 }
 
+/* The size decides, not the position: a moved window still counts as filling the work area */
+static BOOL
+IntMaximizedFillsWorkArea(PWND Wnd)
+{
+   PMONITOR pmonitor;
+
+   if ((Wnd->style & (WS_MAXIMIZE | WS_MINIMIZE)) != WS_MAXIMIZE)
+      return FALSE;
+   if (Wnd->spwndParent && !UserIsDesktopWindow(Wnd->spwndParent))
+      return FALSE;
+
+   pmonitor = UserMonitorFromRect(&Wnd->rcWindow, MONITOR_DEFAULTTOPRIMARY);
+   return pmonitor &&
+          Wnd->rcWindow.right - Wnd->rcWindow.left >= pmonitor->rcWork.right - pmonitor->rcWork.left &&
+          Wnd->rcWindow.bottom - Wnd->rcWindow.top >= pmonitor->rcWork.bottom - pmonitor->rcWork.top;
+}
+
 static VOID
 IntUpdateMaximizedPos(PWND Wnd)
 {
-   RECTL WorkArea = {0};
-
    if (Wnd->spwndParent && !UserIsDesktopWindow(Wnd->spwndParent))
       return;
 
    if (Wnd->style & WS_MAXIMIZE)
    {
-      if (!(Wnd->style & WS_MINIMIZE))
-      {
-         PMONITOR pmonitor = UserMonitorFromRect(&Wnd->rcWindow, MONITOR_DEFAULTTOPRIMARY);
-         if (pmonitor)
-            WorkArea = pmonitor->rcWork;
-      }
-
-      if (Wnd->rcWindow.left <= WorkArea.left && Wnd->rcWindow.top <= WorkArea.top &&
-          Wnd->rcWindow.right >= WorkArea.right && Wnd->rcWindow.bottom >= WorkArea.bottom)
-      {
+      if (IntMaximizedFillsWorkArea(Wnd))
          Wnd->InternalPos.MaxPos.x = Wnd->InternalPos.MaxPos.y = -1;
-      }
    }
    else
    {
@@ -781,10 +763,16 @@ IntSetWindowPlacement(PWND Wnd, WINDOWPLACEMENT *wpl, UINT Flags)
    UINT SWP_Flags;
 
    if ( Flags & PLACE_MIN) make_point_onscreen( &wpl->ptMinPosition );
-   if ( Flags & PLACE_MAX) make_point_onscreen( &wpl->ptMaxPosition );
    if ( Flags & PLACE_RECT) make_rect_onscreen( &wpl->rcNormalPosition );
 
    if (!Wnd || Wnd == Wnd->head.rpdesk->pDeskInfo->spwnd) return FALSE;
+
+   /* (-1,-1) means that no position is set; the position of a child is relative to its parent */
+   if ((Flags & PLACE_MAX) && !EMPTYPOINT(wpl->ptMaxPosition) &&
+       (!Wnd->spwndParent || UserIsDesktopWindow(Wnd->spwndParent)))
+   {
+      make_point_onscreen(&wpl->ptMaxPosition);
+   }
 
    if (!Wnd->InternalPosInitialized)
       WinPosInitInternalPos(Wnd, &Wnd->rcWindow);
@@ -811,7 +799,7 @@ IntSetWindowPlacement(PWND Wnd, WINDOWPLACEMENT *wpl, UINT Flags)
    }
    else if (Wnd->style & WS_MAXIMIZE )
    {
-      if (Flags & PLACE_MAX)
+      if ((Flags & PLACE_MAX) && !EMPTYPOINT(wpl->ptMaxPosition) && !IntMaximizedFillsWorkArea(Wnd))
       {
          co_WinPosSetWindowPos(Wnd, HWND_TOP,
                                wpl->ptMaxPosition.x, wpl->ptMaxPosition.y, 0, 0,
@@ -2392,6 +2380,9 @@ static VOID FASTCALL
 co_WinPosActivateEntry(PWND Window)
 {
    PTHREADINFO pti = PsGetCurrentThreadWin32Thread();
+
+   if (Window->ExStyle & WS_EX_NOACTIVATE)
+      return;
 
    if ( pti->MessageQueue->spwndActive != Window ||
         pti->MessageQueue != gpqForeground )
@@ -4624,7 +4615,8 @@ NtUserGetWindowPlacement(HWND hWnd,
    if (UserDpiIsVirtualCaller())
    {
       UserDpiPointToLogical(&Safepl.ptMinPosition);
-      UserDpiPointToLogical(&Safepl.ptMaxPosition);
+      if (!EMPTYPOINT(Safepl.ptMaxPosition))
+         UserDpiPointToLogical(&Safepl.ptMaxPosition);
       UserDpiRectToLogical(&Safepl.rcNormalPosition);
    }
 
@@ -5078,7 +5070,8 @@ NtUserSetWindowPlacement(HWND hWnd,
     if (UserDpiIsVirtualCaller())
     {
         UserDpiPointToPhysical(&Safepl.ptMinPosition);
-        UserDpiPointToPhysical(&Safepl.ptMaxPosition);
+        if (!EMPTYPOINT(Safepl.ptMaxPosition))
+            UserDpiPointToPhysical(&Safepl.ptMaxPosition);
         UserDpiRectToPhysical(&Safepl.rcNormalPosition);
     }
 

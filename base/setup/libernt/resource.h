@@ -380,3 +380,4 @@
 #define IDS_CHECK_REPAIRED          5833
 #define IDS_CHECK_LEFTTITLE         5834
 #define IDS_CHECK_LEFT              5835
+#define IDS_UPGRADE_LEFTOVER        5836

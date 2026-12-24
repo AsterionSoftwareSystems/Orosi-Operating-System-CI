@@ -77,7 +77,7 @@ FONT 8, "MS Shell Dlg"
 BEGIN
     LTEXT "", IDC_STORAGEINFO, 0, 2, 290, 18, SS_NOPREFIX
     AUTORADIOBUTTON "&Expand drive C: now and restart", IDC_EXPANDNOW, 0, 28, 290, 10, WS_GROUP | WS_TABSTOP
-    AUTORADIOBUTTON "&Not now", IDC_EXPANDLATER, 0, 42, 290, 10
+    AUTORADIOBUTTON "No&t now", IDC_EXPANDLATER, 0, 42, 290, 10
     LTEXT "Orosi restarts once to finish, then this setup opens again.", IDC_STATIC, 0, 60, 290, 18
     LTEXT "You can also do it later: run lntexpandstorage in Command Prompt as an administrator. The components this setup offers next need more than 1 GB of free space.", IDC_STATIC, 0, 124, 290, 34
 END
@@ -461,4 +461,5 @@ BEGIN
     IDS_CHECK_REPAIRED "Setup found problems on the disk of your Orosi (%s) and repaired them. A second check found nothing more. Files that were already damaged may be missing."
     IDS_CHECK_LEFTTITLE "The disk still has problems"
     IDS_CHECK_LEFT "Setup could not repair all problems on the disk of your Orosi (%s), so it did not upgrade it. Copy your important files to another disk before you go on using it."
+    IDS_UPGRADE_LEFTOVER "Orosi is upgraded, but Setup could not move away %lu unknown item(s) beside its own files. The first one:\n%s\n\nIt can be harmful. Do not run Setup from that folder before the computer has restarted. Click Restart to restart now."
 END

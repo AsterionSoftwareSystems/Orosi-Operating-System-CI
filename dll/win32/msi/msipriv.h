@@ -870,6 +870,9 @@ extern UINT msi_patch_assembly( MSIPACKAGE *, MSIASSEMBLY *, MSIFILEPATCH * );
 
 /* action internals */
 extern UINT MSI_InstallPackage( MSIPACKAGE *, LPCWSTR, LPCWSTR );
+#ifdef __REACTOS__
+extern UINT msi_remove_patches( const WCHAR *patchlist, const WCHAR *product );
+#endif
 extern INT ACTION_ShowDialog( MSIPACKAGE*, LPCWSTR);
 extern INT ACTION_DialogBox( MSIPACKAGE*, LPCWSTR);
 extern UINT ACTION_ForceReboot(MSIPACKAGE *package);

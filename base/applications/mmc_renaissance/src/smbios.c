@@ -429,7 +429,7 @@ void AppendSystemFamily(PWSTR pBuf, SIZE_T cchBuf, PCHAR * DmiStrings, PWSTR dev
 
     for (i = 0; i < _countof(KnownFamilies); i++)
     {
-        StringCchPrintfW(wideStr, _countof(wideStr), L"%S", KnownFamilies[i]);
+        StringCchPrintfW(wideStr, _countof(wideStr), L"%hs", KnownFamilies[i]);
 
         if (wcsistr(dev, wideStr) == NULL &&
             (!Aliases[i] || wcsistr(dev, Aliases[i]) == NULL) &&

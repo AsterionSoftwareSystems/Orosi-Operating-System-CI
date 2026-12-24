@@ -27,6 +27,10 @@ for name in good $damaged stream name system; do
     "$ntfscp" -f -q "$image" "$workdir/$source" "/$name"
 done
 "$ntfscp" -f -q -N s "$image" "$workdir/data" /stream
+for folder in folder hidden; do
+    "$driver" --create-dir "$image" "/$folder" >/dev/null
+    "$ntfscp" -f -q "$image" "$workdir/data" "/$folder/in-$folder"
+done
 "$ntfscp" -f -q -N s "$image" "$workdir/data" /name
 "$ntfscp" -f -q -N tt "$image" "$workdir/data" /name
 
@@ -55,7 +59,7 @@ def damage(name, r, pos, used):
     first = pos + struct.unpack_from('<H', r, pos + 0x20)[0]
     lb, ob = r[first] & 15, r[first] >> 4
     lcn = int.from_bytes(r[first + 1 + lb:first + 1 + lb + ob], 'little', signed=True)
-    if name in ('range', 'stream', 'system'):
+    if name in ('range', 'stream', 'system', 'in-folder', 'in-hidden'):
         new = pairs([(lcn, 8), (0x500000, 4), (-0x500000 + 12, 4)]) + b'\0'
     elif name == 'range0':
         new = pairs([(0x500000, 16)]) + b'\0'
@@ -107,9 +111,10 @@ with open(image, 'r+b') as f:
             pos += alen
         if name not in wanted:
             continue
-        damage(name, r, streams[1 if name in ('stream', 'name') else 0], used)
-        if name == 'system':
-            # A child of $Extend is metadata, which the repair leaves alone.
+        if name != 'hidden':
+            damage(name, r, streams[1 if name in ('stream', 'name') else 0], used)
+        if name in ('system', 'hidden'):
+            # $Extend and all below it is metadata, which the repair leaves alone.
             struct.pack_into('<Q', r, parent, 11 | 11 << 48)
         for i in range(1, count):
             r[usa + 2 * i:usa + 2 * i + 2] = r[i * 512 - 2:i * 512]
@@ -123,7 +128,9 @@ with open(image, 'r+b') as f:
 PY
 
 cp "$image" "$workdir/system.ntfs"
-python3 -I "$workdir/damage.py" "$image" $damaged stream name
+cp "$image" "$workdir/hidden.ntfs"
+cp "$image" "$workdir/small.ntfs"
+python3 -I "$workdir/damage.py" "$image" $damaged stream name in-folder
 
 # Without --fix the damage is reported and not one byte changes.
 cp "$image" "$workdir/before.ntfs"
@@ -132,11 +139,14 @@ if "$driver" --check "$image" >"$workdir/before.txt"; then
 fi
 cmp "$image" "$workdir/before.ntfs"
 
-# One repair deletes 8 attributes, cuts 1 record, inserts 7 empty attributes and leaves nothing to report.
+# One repair deletes 9 attributes, cuts 1 record, inserts 8 empty attributes and leaves nothing to report.
 "$driver" --check "$image" --fix >"$workdir/fix.txt"
-test "$(grep -c '^event 52 ' "$workdir/fix.txt")" -eq 8
+test "$(grep -c '^event 52 ' "$workdir/fix.txt")" -eq 9
 test "$(grep -c '^event 53 ' "$workdir/fix.txt")" -eq 1
-test "$(grep -c '^event 23 ' "$workdir/fix.txt")" -eq 7
+test "$(grep -c '^event 23 ' "$workdir/fix.txt")" -eq 8
+for name in $damaged stream name in-folder; do
+    grep -Eq "^event 54 [0-9a-f]+ $name\$" "$workdir/fix.txt"
+done
 "$driver" --check "$image" >"$workdir/after.txt"
 grep -q 'lost=0 .*errors=0$' "$workdir/after.txt"
 
@@ -164,9 +174,32 @@ cmp "$image" "$workdir/repaired.ntfs"
 
 # Damaged metadata is reported and stays as it is.
 python3 -I "$workdir/damage.py" "$workdir/system.ntfs" system
-if "$driver" --check "$workdir/system.ntfs" --fix >"$workdir/system.txt"; then
-    exit 1
-fi
-if grep -Eq '^event (23|52|53) ' "$workdir/system.txt"; then
-    exit 1
-fi
+python3 -I "$workdir/damage.py" "$workdir/hidden.ntfs" hidden in-hidden
+
+# So is an intact volume whose boot sector gives a size that ends at the first file.
+first=$("$driver" --retrieval-pointers "$workdir/small.ntfs" /good 0 | awk 'NR == 2 { print $2 }')
+python3 -I - "$workdir/small.ntfs" "$first" <<'PY'
+import struct
+import sys
+
+with open(sys.argv[1], 'r+b') as f:
+    boot = bytearray(f.read(512))
+    struct.pack_into('<Q', boot, 0x28, int(sys.argv[2]) * boot[0x0D])
+    f.seek(0)
+    f.write(boot)
+PY
+for kind in system hidden small; do
+    if "$driver" --check "$workdir/$kind.ntfs" --fix >"$workdir/$kind.txt"; then
+        exit 1
+    fi
+    grep -q '^event 3 ' "$workdir/$kind.txt"
+    if grep -Eq '^event (23|52|53|54) ' "$workdir/$kind.txt"; then
+        exit 1
+    fi
+done
+dd if="$image" of="$workdir/small.ntfs" bs=512 count=1 conv=notrunc 2>/dev/null
+for name in good $damaged; do
+    source=data
+    test "$name" = resident && source=small
+    "$ntfscat" "$workdir/small.ntfs" "/$name" | cmp - "$workdir/$source"
+done

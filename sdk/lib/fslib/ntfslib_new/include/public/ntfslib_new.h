@@ -1355,7 +1355,10 @@ typedef enum NtfsCheckEvent
     /* Damaged $DATA attributes deleted. Arg1 = file record, Arg2 = attributes */
     NtfsCheckAttributeDeleted,
     /* Attributes after one with an unusable length dropped. Arg1 = file record */
-    NtfsCheckAttributesTruncated
+    NtfsCheckAttributesTruncated,
+    /* The file whose data is repaired next. Arg1 = file record, Arg2 = its name, a
+     * NUL-terminated WCHAR string that is valid only during the callback */
+    NtfsCheckDamagedFileName
 } NtfsCheckEvent;
 
 typedef struct NtfsCheckResult

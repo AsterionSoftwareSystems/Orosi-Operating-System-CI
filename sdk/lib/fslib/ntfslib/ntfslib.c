@@ -504,6 +504,7 @@ NtfsIsRepairOutcome(
         case NtfsCheckIndexReset:
         case NtfsCheckAttributeDeleted:
         case NtfsCheckAttributesTruncated:
+        case NtfsCheckDamagedFileName:
             return TRUE;
         default:
             return FALSE;
@@ -718,6 +719,17 @@ NtfsCheckReport(
         case NtfsCheckDataAttributeInserted:
             NtfsFormatReport(Check->Callback, "Inserting data attribute into file %I64X.\n", Argument1);
             break;
+        case NtfsCheckDamagedFileName:
+        {
+            PCWSTR Name = (PCWSTR)(ULONG_PTR)Argument2;
+            CHAR Text[160];
+            ULONG Length = 0;
+
+            RtlUnicodeToMultiByteN(Text, sizeof(Text) - 1, &Length, (PWCH)Name, (ULONG)(wcslen(Name) * sizeof(WCHAR)));
+            Text[Length] = ANSI_NULL;
+            NtfsFormatReport(Check->Callback, "The data of file %I64X (%s) is damaged and cannot be kept.\n", Argument1, Text);
+            break;
+        }
         case NtfsCheckAttributeDeleted:
             NtfsFormatReport(Check->Callback,
                              "Deleted %I64u corrupt data attributes from file record segment %I64X.\n",

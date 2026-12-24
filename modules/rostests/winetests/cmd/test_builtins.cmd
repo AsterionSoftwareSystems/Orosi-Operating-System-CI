@@ -1860,6 +1860,16 @@ if exist %~D0 (echo ok) else echo failure
 if exist %~D0\ (echo ok) else echo failure
 if exist %~D0\. (echo ok) else echo failure
 
+echo ------ if exist with quoted loop variables
+echo x> "a b.txt"
+for %%p in ("a b.txt") do if exist %%p (echo quoted value ok) else echo quoted value failure
+for %%p in ("a b.txt") do if exist "%%~p" (echo quoted variable ok) else echo quoted variable failure
+for %%p in ("a b.txt") do if exist "%%p" (echo quoted twice ok) else echo quoted twice failure
+for %%p in ("a b.txt") do if not exist %%p (echo negated failure) else echo negated ok
+for %%p in ("c d.txt") do if exist %%p (echo missing file failure) else echo missing file ok
+for %%p in ("a b") do if exist %%p.txt (echo name with suffix ok) else echo name with suffix failure
+del "a b.txt"
+
 echo ------ for numbers
 if -1 LSS 1 (echo negative numbers handled)
 if not -1 LSS -10 (echo negative numbers handled)

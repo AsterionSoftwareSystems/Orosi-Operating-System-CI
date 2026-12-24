@@ -9,6 +9,7 @@
 #include "wdmaud.h"
 
 #include <mmixer.h>
+#include <wdmguid.h>
 
 #define NDEBUG
 #include <debug.h>
@@ -44,6 +45,8 @@ MIXER_CONTEXT MixerContext =
 };
 
 GUID CategoryGuid = {STATIC_KSCATEGORY_AUDIO};
+
+static LIST_ENTRY WdmAudFilterList = {&WdmAudFilterList, &WdmAudFilterList};
 
 MIXER_STATUS
 QueryKeyValue(
@@ -156,13 +159,180 @@ PVOID Alloc(ULONG NumBytes)
     return AllocateItem(NonPagedPool, NumBytes);
 }
 
+static
+VOID
+WdmAudCloseFilterFile(
+    _Inout_ PWDMAUD_FILTER Filter)
+{
+    PAGED_CODE();
+    ASSERT((Filter->FileObject == NULL) == (Filter->Handle == NULL));
+
+    if (Filter->FileObject)
+    {
+        ObDereferenceObject(Filter->FileObject);
+        ZwClose(Filter->Handle);
+        Filter->FileObject = NULL;
+        Filter->Handle = NULL;
+    }
+}
+
+static DRIVER_NOTIFICATION_CALLBACK_ROUTINE WdmAudFilterRemovalCallback;
+
+static
+NTSTATUS
+WdmAudOpenFilterFile(
+    _Inout_ PWDMAUD_FILTER Filter)
+{
+    NTSTATUS Status;
+
+    PAGED_CODE();
+    ASSERT(Filter->FileObject == NULL && Filter->Notification == NULL);
+
+    Status = OpenDevice(Filter->DeviceName, &Filter->Handle, &Filter->FileObject);
+    if (!NT_SUCCESS(Status))
+    {
+        Filter->Handle = NULL;
+        Filter->FileObject = NULL;
+        return Status;
+    }
+
+    Filter->NotificationFile = Filter->FileObject;
+    Status = IoRegisterPlugPlayNotification(EventCategoryTargetDeviceChange,
+                                            0,
+                                            Filter->FileObject,
+                                            Filter->DriverObject,
+                                            WdmAudFilterRemovalCallback,
+                                            Filter,
+                                            &Filter->Notification);
+    if (!NT_SUCCESS(Status))
+    {
+        DPRINT1("WDMAUD: no removal notification for %S: %x\n", Filter->DeviceName, Status);
+        Filter->Notification = NULL;
+    }
+
+    return STATUS_SUCCESS;
+}
+
+static
+NTSTATUS
+NTAPI
+WdmAudFilterRemovalCallback(
+    _In_ PVOID NotificationStructure,
+    _Inout_opt_ PVOID Context)
+{
+    PTARGET_DEVICE_REMOVAL_NOTIFICATION Event = NotificationStructure;
+    PWDMAUD_FILTER Filter = Context;
+    PVOID Previous = NULL;
+    NTSTATUS Status;
+
+    PAGED_CODE();
+    ASSERT(Filter != NULL);
+
+    KeWaitForSingleObject(&Filter->Lock, Executive, KernelMode, FALSE, NULL);
+
+    /* Unregistering does not wait: a late event of an earlier registration names another file */
+    if (Filter->Notification && Event->FileObject == Filter->NotificationFile)
+    {
+        if (IsEqualGUIDAligned(&Event->Event, &GUID_TARGET_DEVICE_QUERY_REMOVE))
+        {
+            WdmAudCloseFilterFile(Filter);
+        }
+        else if (IsEqualGUIDAligned(&Event->Event, &GUID_TARGET_DEVICE_REMOVE_CANCELLED))
+        {
+            if (!Filter->FileObject)
+            {
+                Previous = Filter->Notification;
+                Filter->Notification = NULL;
+                Status = WdmAudOpenFilterFile(Filter);
+                if (!NT_SUCCESS(Status))
+                {
+                    DPRINT1("WDMAUD: failed to reopen %S: %x\n", Filter->DeviceName, Status);
+                    InterlockedExchange(&Filter->DeviceExtension->MixerOutdated, TRUE);
+                }
+            }
+        }
+        else if (IsEqualGUIDAligned(&Event->Event, &GUID_TARGET_DEVICE_REMOVE_COMPLETE))
+        {
+            WdmAudCloseFilterFile(Filter);
+            Previous = Filter->Notification;
+            Filter->Notification = NULL;
+            InterlockedExchange(&Filter->DeviceExtension->MixerOutdated, TRUE);
+        }
+    }
+
+    KeReleaseMutex(&Filter->Lock, FALSE);
+
+    if (Previous)
+        IoUnregisterPlugPlayNotification(Previous);
+
+    return STATUS_SUCCESS;
+}
+
 MIXER_STATUS
 Close(HANDLE hDevice)
 {
-    if (ZwClose(hDevice) == STATUS_SUCCESS)
-        return MM_STATUS_SUCCESS;
-    else
-        return MM_STATUS_UNSUCCESSFUL;
+    PWDMAUD_FILTER Filter = hDevice;
+    PVOID Notification;
+
+    PAGED_CODE();
+
+    KeWaitForSingleObject(&Filter->Lock, Executive, KernelMode, FALSE, NULL);
+    WdmAudCloseFilterFile(Filter);
+    Notification = Filter->Notification;
+    Filter->Notification = NULL;
+    KeReleaseMutex(&Filter->Lock, FALSE);
+
+    if (Notification)
+        IoUnregisterPlugPlayNotification(Notification);
+
+    return MM_STATUS_SUCCESS;
+}
+
+static
+NTSTATUS
+WdmAudOpenFilter(
+    _In_ PDEVICE_OBJECT DeviceObject,
+    _In_ LPCWSTR DeviceName,
+    _Out_ PHANDLE OutHandle)
+{
+    PWDMAUD_FILTER Filter = NULL;
+    PLIST_ENTRY Entry;
+    NTSTATUS Status;
+    SIZE_T Size;
+
+    PAGED_CODE();
+    ASSERT(((PWDMAUD_DEVICE_EXTENSION)DeviceObject->DeviceExtension)->MixerLock.OwnerThread == KeGetCurrentThread());
+
+    for (Entry = WdmAudFilterList.Flink; Entry != &WdmAudFilterList; Entry = Entry->Flink)
+    {
+        Filter = CONTAINING_RECORD(Entry, WDMAUD_FILTER, Entry);
+        if (!_wcsicmp(Filter->DeviceName, DeviceName))
+            break;
+    }
+
+    if (Entry == &WdmAudFilterList)
+    {
+        Size = (wcslen(DeviceName) + 1) * sizeof(WCHAR);
+        Filter = AllocateItem(NonPagedPool, FIELD_OFFSET(WDMAUD_FILTER, DeviceName) + Size);
+        if (!Filter)
+            return STATUS_INSUFFICIENT_RESOURCES;
+
+        RtlZeroMemory(Filter, FIELD_OFFSET(WDMAUD_FILTER, DeviceName));
+        KeInitializeMutex(&Filter->Lock, 0);
+        Filter->DeviceExtension = DeviceObject->DeviceExtension;
+        Filter->DriverObject = DeviceObject->DriverObject;
+        RtlCopyMemory(Filter->DeviceName, DeviceName, Size);
+        InsertTailList(&WdmAudFilterList, &Filter->Entry);
+    }
+
+    KeWaitForSingleObject(&Filter->Lock, Executive, KernelMode, FALSE, NULL);
+    Status = Filter->FileObject ? STATUS_DEVICE_BUSY : WdmAudOpenFilterFile(Filter);
+    KeReleaseMutex(&Filter->Lock, FALSE);
+
+    if (NT_SUCCESS(Status))
+        *OutHandle = Filter;
+
+    return Status;
 }
 
 VOID
@@ -198,22 +368,17 @@ Control(
     ULONG nOutBufferSize,
     PULONG lpBytesReturned)
 {
-    NTSTATUS Status;
-    PFILE_OBJECT FileObject;
+    PWDMAUD_FILTER Filter = hMixer;
+    NTSTATUS Status = STATUS_DEVICE_NOT_CONNECTED;
 
-    /* get file object */
-    Status = ObReferenceObjectByHandle(hMixer, GENERIC_READ | GENERIC_WRITE, *IoFileObjectType, KernelMode, (PVOID*)&FileObject, NULL);
-    if (!NT_SUCCESS(Status))
-    {
-        DPRINT("failed to reference %p with %lx\n", hMixer, Status);
+    if (!Filter)
         return MM_STATUS_UNSUCCESSFUL;
-    }
 
-    /* perform request */
-    Status = KsSynchronousIoControlDevice(FileObject, KernelMode, dwIoControlCode, lpInBuffer, nInBufferSize, lpOutBuffer, nOutBufferSize, lpBytesReturned);
-
-    /* release object reference */
-    ObDereferenceObject(FileObject);
+    /* The lock keeps the file open for the request, and a removal waits for the request */
+    KeWaitForSingleObject(&Filter->Lock, Executive, KernelMode, FALSE, NULL);
+    if (Filter->FileObject)
+        Status = KsSynchronousIoControlDevice(Filter->FileObject, KernelMode, dwIoControlCode, lpInBuffer, nInBufferSize, lpOutBuffer, nOutBufferSize, lpBytesReturned);
+    KeReleaseMutex(&Filter->Lock, FALSE);
 
     if (Status == STATUS_MORE_ENTRIES || Status == STATUS_BUFFER_OVERFLOW || Status == STATUS_BUFFER_TOO_SMALL)
     {
@@ -296,11 +461,14 @@ Enum(
 #endif
 
     /* open device handle */
-    Status = OpenDevice(*DeviceName, OutHandle, NULL);
+    Status = WdmAudOpenFilter(DeviceObject, *DeviceName, OutHandle);
     if (!NT_SUCCESS(Status))
     {
         /* failed to open device */
         DPRINT1("WDMAUD: OpenDevice(%S) failed %x\n", *DeviceName, Status);
+        if (*OutKey)
+            ZwClose(*OutKey);
+        FreeItem(*DeviceName);
         return MM_STATUS_UNSUCCESSFUL;
     }
 

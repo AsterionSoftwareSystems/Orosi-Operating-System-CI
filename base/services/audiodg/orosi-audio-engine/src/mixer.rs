@@ -254,6 +254,27 @@ mod tests {
     }
 
     #[test]
+    fn a_sample_of_128_silences_one_period_of_its_own_stream() {
+        for (rate, channels) in [(48_000, 2), (44_100, 2), (48_000, 1)] {
+            let mut m = Mixer::new(device(), PERIOD, 4, usize::MAX, true).unwrap();
+            let a = open(&mut m, 1, format(rate, channels, true), rate / 10);
+            let ring = (rate / 10 * u32::from(channels)) as usize;
+            for n in 0..ring {
+                // a very quiet stream, with one damaged sample in its fourth period
+                let v: f32 = if n == ring * 35 / 100 { 128.0 } else { 0.01 };
+                a.borrow_mut().ring[n * 4..n * 4 + 4].copy_from_slice(&v.to_le_bytes());
+            }
+            a.borrow_mut().counter = u64::from(rate / 10);
+            let b = open(&mut m, 2, device(), 4800);
+            write(&b, 2, [3000; 4800]);
+            let loudest: Vec<_> = (0..9).map(|_| period(&mut m, 0).into_iter().fold((i16::MAX, 0), |(l, h), v| (l.min(v), h.max(v)))).collect();
+            assert!(loudest[1..].iter().all(|(low, high)| *low >= 2940 && *high <= 3400), "{rate} {channels}: {loudest:?}");
+            assert!(loudest.iter().any(|(low, _)| *low <= 3010) && loudest[8].1 >= 3300, "{rate} {channels}: {loudest:?}");
+            assert_eq!(a.borrow().status.lost, 0);
+        }
+    }
+
+    #[test]
     fn an_empty_buffer_is_silence_and_is_counted() {
         let mut m = Mixer::new(device(), PERIOD, 4, usize::MAX, false).unwrap();
         let p = open(&mut m, 1, device(), 960);

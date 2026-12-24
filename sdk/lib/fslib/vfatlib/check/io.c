@@ -51,6 +51,7 @@ static CHANGE *changes, *last;
 static int fd, did_change = 0;
 #else
 static int did_change = 0;
+static int repairs = 0;
 static HANDLE fd;
 static LARGE_INTEGER CurrentOffset;
 
@@ -200,6 +201,7 @@ NTSTATUS fs_open(PUNICODE_STRING DriveRoot, int read_write)
 
     changes = last = NULL;
     did_change = 0;
+    repairs = 0;
 
     return Status;
 }
@@ -341,6 +343,7 @@ void fs_write(off_t pos, int size, void *data)
     int did;
 
 #ifdef __REACTOS__
+    repairs = 1;
 
     if (FsCheckFlags & FSCHECK_IMMEDIATE_WRITE) {
         void *scratch;
@@ -489,3 +492,18 @@ int fs_changed(void)
 {
     return ! !changes || did_change;
 }
+
+#ifdef __REACTOS__
+void fs_write_summary(off_t pos, int size, void *data)
+{
+    int old = repairs;
+
+    fs_write(pos, size, data);
+    repairs = old;
+}
+
+int fs_repaired(void)
+{
+    return repairs;
+}
+#endif

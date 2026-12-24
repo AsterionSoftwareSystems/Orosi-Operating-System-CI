@@ -1521,6 +1521,7 @@ UsbAudioFeedbackComplete(
 {
     PPIN_CONTEXT PinContext = Context;
     PUCHAR Buffer;
+    KIRQL OldLevel;
     ULONG Value = 0;
 
     UNREFERENCED_PARAMETER(DeviceObject);
@@ -1574,8 +1575,10 @@ UsbAudioFeedbackComplete(
         }
     }
 
+    KeAcquireSpinLock(&PinContext->IrpListLock, &OldLevel);
     PinContext->FeedbackPending = FALSE;
     KeSetEvent(&PinContext->FeedbackEvent, IO_NO_INCREMENT, FALSE);
+    KeReleaseSpinLock(&PinContext->IrpListLock, OldLevel);
     return STATUS_MORE_PROCESSING_REQUIRED;
 }
 
@@ -1587,13 +1590,20 @@ UsbAudioSubmitFeedbackRequest(
     PURB Urb;
     PIRP Irp;
     PIO_STACK_LOCATION IoStack;
+    KIRQL OldLevel;
     ULONG Length;
     ULONG Index;
 
     if (!PinContext || !PinContext->FeedbackPipeHandle ||
-        !PinContext->FeedbackIrp || PinContext->FeedbackPending ||
-        PinContext->Closing)
+        !PinContext->FeedbackIrp)
     {
+        return;
+    }
+
+    KeAcquireSpinLock(&PinContext->IrpListLock, &OldLevel);
+    if (PinContext->FeedbackPending || PinContext->Closing)
+    {
+        KeReleaseSpinLock(&PinContext->IrpListLock, OldLevel);
         return;
     }
 
@@ -1631,6 +1641,7 @@ UsbAudioSubmitFeedbackRequest(
 
     KeClearEvent(&PinContext->FeedbackEvent);
     PinContext->FeedbackPending = TRUE;
+    KeReleaseSpinLock(&PinContext->IrpListLock, OldLevel);
     IoCallDriver(PinContext->LowerDevice, Irp);
 }
 
@@ -1978,6 +1989,8 @@ USBAudioPinClose(
                                   KernelMode,
                                   FALSE,
                                   NULL);
+            KeAcquireSpinLock(&PinContext->IrpListLock, &OldLevel);
+            KeReleaseSpinLock(&PinContext->IrpListLock, OldLevel);
         }
     }
 

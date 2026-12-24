@@ -52,6 +52,18 @@ RtlpGetThreadUILanguage(VOID)
     return 0;
 }
 
+VOID
+NTAPI
+LdrpLockModuleList(VOID)
+{
+}
+
+VOID
+NTAPI
+LdrpUnlockModuleList(VOID)
+{
+}
+
 BOOLEAN
 LdrpFindImageByAddress(
     _In_ PVOID Address,

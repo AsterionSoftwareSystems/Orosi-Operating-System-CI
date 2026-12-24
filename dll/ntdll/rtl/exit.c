@@ -42,6 +42,7 @@ NTAPI
 RtlExitUserProcess(NTSTATUS Status)
 {
     RtlEnterCriticalSection(&LdrpLoaderLock);
+    LdrpLockModuleList();
     RtlAcquirePebLock();
     NtTerminateProcess(NULL, Status);
     RtlpWaitForOtherThreads();

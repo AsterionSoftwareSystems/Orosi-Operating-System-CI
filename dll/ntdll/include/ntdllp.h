@@ -126,7 +126,44 @@ VOID NTAPI LdrpValidateImageForMp(IN PLDR_DATA_TABLE_ENTRY LdrDataTableEntry);
 VOID NTAPI LdrpEnsureLoaderLockIsHeld(VOID);
 NTSTATUS NTAPI LdrpInitializeGuard(IN PLDR_DATA_TABLE_ENTRY LdrEntry);
 
+/* ldrquery.c */
+VOID NTAPI LdrpInitializeModuleListLock(VOID);
+VOID NTAPI LdrpLockModuleList(VOID);
+VOID NTAPI LdrpUnlockModuleList(VOID);
+
+BOOLEAN
+NTAPI
+LdrpQueryDllHandle(
+    _In_opt_ PWSTR DllPath,
+    _In_ PUNICODE_STRING DllName,
+    _In_ BOOLEAN Redirected,
+    _Out_ PVOID *DllHandle,
+    _Out_ PNTSTATUS Status);
+
+BOOLEAN
+NTAPI
+LdrpQueryProcedureAddress(
+    _In_ PVOID BaseAddress,
+    _In_opt_ PCSTR Name,
+    _In_ ULONG Ordinal,
+    _Out_ PVOID *ProcedureAddress,
+    _Out_ PNTSTATUS Status);
+
 /* ldrpe.c */
+USHORT
+NTAPI
+LdrpNameToOrdinal(
+    IN LPSTR ImportName,
+    IN ULONG NumberOfNames,
+    IN PVOID ExportBase,
+    IN PULONG NameTable,
+    IN PUSHORT OrdinalTable);
+
+BOOLEAN
+LdrpIsForwarderReferenced(
+    _In_ PVOID OwnerBase,
+    _In_ PVOID TargetBase);
+
 VOID
 NTAPI
 LdrpReleaseForwarderReferences(IN PVOID OwnerBase);
@@ -198,6 +235,9 @@ LdrpAllocateDataTableEntry(IN PVOID BaseAddress);
 
 VOID NTAPI
 LdrpInsertMemoryTableEntry(IN PLDR_DATA_TABLE_ENTRY LdrEntry);
+
+VOID NTAPI
+LdrpRemoveMemoryTableEntry(IN PLDR_DATA_TABLE_ENTRY LdrEntry);
 
 PWSTR NTAPI
 LdrpGetDefaultDllPath(VOID);

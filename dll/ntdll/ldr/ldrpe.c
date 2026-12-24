@@ -1102,7 +1102,6 @@ typedef struct _LDRP_FORWARDER_REFERENCE
 
 static LIST_ENTRY LdrpForwarderReferenceList = { &LdrpForwarderReferenceList, &LdrpForwarderReferenceList };
 
-static
 BOOLEAN
 LdrpIsForwarderReferenced(
     _In_ PVOID OwnerBase,
@@ -1135,7 +1134,9 @@ LdrpAddForwarderReference(
 
     Reference->OwnerBase = OwnerBase;
     Reference->TargetBase = TargetBase;
+    LdrpLockModuleList();
     InsertTailList(&LdrpForwarderReferenceList, &Reference->Links);
+    LdrpUnlockModuleList();
 }
 
 VOID
@@ -1157,7 +1158,9 @@ LdrpReleaseForwarderReferences(IN PVOID OwnerBase)
         }
 
         TargetBase = Reference->TargetBase;
+        LdrpLockModuleList();
         RemoveEntryList(&Reference->Links);
+        LdrpUnlockModuleList();
         RtlFreeHeap(LdrpHeap, 0, Reference);
 
         LdrUnloadDll(TargetBase);

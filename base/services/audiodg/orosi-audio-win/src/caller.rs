@@ -13,6 +13,7 @@ use core::ptr::null_mut;
 
 const ACCESS_DENIED: SystemError = SystemError(5);
 const INVALID_HANDLE: SystemError = SystemError(6);
+const LOW: u32 = 0x1000;
 const MEDIUM: u32 = 0x2000;
 
 /// A binding handle that rpcrt4 has given to a server routine.
@@ -46,6 +47,7 @@ struct Identity {
     session: u32,
     weak: bool,
     boxed: bool,
+    may_record: bool,
 }
 
 pub struct Caller {
@@ -56,6 +58,8 @@ pub struct Caller {
     pub weak: bool,
     /// Restricted or in an AppContainer.
     pub boxed: bool,
+    /// What the computer plays, which comes from the programs of all users.
+    pub may_record: bool,
 }
 
 impl Caller {
@@ -68,7 +72,7 @@ impl Caller {
         let mut token = null_mut();
         // SAFETY: a place for the handle. The thread always stops acting as the client.
         let token = unsafe {
-            let ok = ffi::OpenThreadToken(ffi::GetCurrentThread(), ffi::TOKEN_QUERY, 1, &mut token) != 0;
+            let ok = ffi::OpenThreadToken(ffi::GetCurrentThread(), ffi::TOKEN_QUERY | ffi::TOKEN_DUPLICATE, 1, &mut token) != 0;
             let error = SystemError::last();
             if ffi::RpcRevertToSelfEx(binding.0) != 0 {
                 // carrying on as somebody else would be worse than ending
@@ -89,7 +93,7 @@ impl Caller {
         // SAFETY: open handles.
         let (process_id, token) = unsafe {
             let mut token = null_mut();
-            if ffi::OpenProcessToken(process.raw(), ffi::TOKEN_QUERY, &mut token) == 0 {
+            if ffi::OpenProcessToken(process.raw(), ffi::TOKEN_QUERY | ffi::TOKEN_DUPLICATE, &mut token) == 0 {
                 return Err(SystemError::last());
             }
             (ffi::GetProcessId(process.raw()), Handle::new(token)?)
@@ -99,7 +103,7 @@ impl Caller {
             return Err(ACCESS_DENIED);
         }
         // a program may lock itself down after it has connected, so the weaker one of the two counts
-        Ok(Self { process, process_id, user: connection.user, weak: connection.weak || own.weak, boxed: connection.boxed || own.boxed })
+        Ok(Self { process, process_id, user: connection.user, weak: connection.weak || own.weak, boxed: connection.boxed || own.boxed, may_record: connection.may_record && own.may_record })
     }
 }
 
@@ -114,7 +118,32 @@ fn identity(token: &Handle) -> Result<Identity, SystemError> {
     // a label has one part, which is the level
     sid(token, ffi::TOKEN_INTEGRITY_LEVEL, |sid| level = sid.sid().last_chunk::<4>().map_or(0, |v| u32::from_le_bytes(*v)))?;
     let boxed = restricted || container != 0;
-    Ok(Identity { user, session, weak: boxed || level < MEDIUM, boxed })
+    // What an AppContainer hears on Windows is not measured yet.
+    let may_record = container == 0 && level >= LOW && is_ordinary(token)?;
+    Ok(Identity { user, session, weak: boxed || level < MEDIUM, boxed, may_record })
+}
+
+/// Whether the token passes a check for Authenticated Users. One that has given up its usual groups does not, and a
+/// restricted one has to pass with its second list too.
+fn is_ordinary(token: &Handle) -> Result<bool, SystemError> {
+    const RIGHT: u32 = 1;
+    /// Owner and group are S-1-5-18. One entry gives `RIGHT` to S-1-5-11.
+    static LIST: [u32; 18] = [0x8004_0001, 20, 32, 0, 44, 0x101, 0x0500_0000, 18, 0x101, 0x0500_0000, 18, 0x001C_0002, 1, 0x0014_0000, RIGHT, 0x101, 0x0500_0000, 11];
+    const IDENTIFY: u32 = 1;
+    let mapping = [RIGHT; 4];
+    let mut privileges = [0u32; 16];
+    let (mut bytes, mut granted, mut passed, mut copy) = (size_of_val(&privileges) as u32, 0, 0, null_mut());
+    // SAFETY: an open token, a valid descriptor, and places for all results.
+    unsafe {
+        if ffi::DuplicateToken(token.raw(), IDENTIFY, &mut copy) == 0 {
+            return Err(SystemError::last());
+        }
+        let copy = Handle::new(copy)?;
+        if ffi::AccessCheck(LIST.as_ptr().cast(), copy.raw(), RIGHT, mapping.as_ptr(), privileges.as_mut_ptr().cast(), &mut bytes, &mut granted, &mut passed) == 0 {
+            return Err(SystemError::last());
+        }
+    }
+    Ok(passed != 0 && granted & RIGHT != 0)
 }
 
 #[repr(C, align(8))]

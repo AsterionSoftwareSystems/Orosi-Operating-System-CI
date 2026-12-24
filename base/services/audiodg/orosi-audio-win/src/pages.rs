@@ -24,6 +24,41 @@ impl ProgramPages {
     }
 }
 
+/// The sections of a recording.
+pub struct RecordingPages {
+    engine: Shared,
+    client: Shared,
+}
+
+impl RecordingPages {
+    /// As for `ProgramPages`.
+    pub fn open(engine: Handle, client: Handle, capacity: NonZeroU32, frame_bytes: u32) -> Result<Self, SystemError> {
+        const INVALID_PARAMETER: u32 = 87;
+        let bytes = section_bytes(capacity.get(), frame_bytes).ok_or(SystemError(INVALID_PARAMETER))?;
+        Ok(Self { engine: Shared::map(&engine, bytes, Access::Read)?, client: Shared::map(&client, PAGE, Access::Write)? })
+    }
+
+    pub fn playable(&self) -> bool {
+        self.engine.load32(offset_of!(EnginePage, state)) == PLAYABLE
+    }
+
+    pub fn written(&self) -> u64 {
+        self.engine.load64(offset_of!(EnginePage, counter))
+    }
+
+    pub fn lost(&self) -> u64 {
+        self.engine.load64(offset_of!(EnginePage, lost_frames))
+    }
+
+    pub fn fetch(&self, offset: usize, samples: &mut [u8]) {
+        self.engine.read(PAGE.saturating_add(offset), samples);
+    }
+
+    pub fn publish(&mut self, read: u64) {
+        self.client.store64(offset_of!(ClientPage, counter), read);
+    }
+}
+
 impl Pages for ProgramPages {
     fn playable(&self) -> bool {
         self.engine.load32(offset_of!(EnginePage, state)) == PLAYABLE

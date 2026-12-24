@@ -7900,6 +7900,7 @@ static UINT ITERATE_RemoveExistingProducts( MSIRECORD *rec, LPVOID param )
     else
         len += ARRAY_SIZE( L"ALL" );
 #ifdef __REACTOS__
+    len += ARRAY_SIZE( L" UPGRADINGPRODUCTCODE=" ) + lstrlenW( package->ProductCode );
     len += ARRAY_SIZE( L" MSIRESTOREDIR=" ) + ARRAY_SIZE( folder );
 #endif
 
@@ -7913,6 +7914,8 @@ static UINT ITERATE_RemoveExistingProducts( MSIRECORD *rec, LPVOID param )
     free( product );
     free( features );
 #ifdef __REACTOS__
+    lstrcatW( cmd, L" UPGRADINGPRODUCTCODE=" );
+    lstrcatW( cmd, package->ProductCode );
     /* Windows brings the old product back only if it was removed after InstallInitialize. */
     save = package->install_initialized && !package->need_rollback &&
            !msi_get_property_int( package->db, L"RollbackDisabled", 0 ) && msi_create_restore_folder( folder );

@@ -681,17 +681,6 @@ LdrGetDllHandleEx(
         goto Quickie;
     }
 
-    /* If not initializing */
-    if (!LdrpInLdrInit)
-    {
-        /* Acquire the lock */
-        Status = LdrLockLoaderLock(0, NULL, &Cookie);
-        if (!NT_SUCCESS(Status)) goto Quickie;
-
-        /* Remember we own it */
-        Locked = TRUE;
-    }
-
     Status = LdrpApplyFileNameRedirection(pRedirectName, &LdrApiDefaultExtension, NULL, &DynamicString, &pRedirectName, &RedirectedDll, NULL);
     if (!NT_SUCCESS(Status))
     {
@@ -699,51 +688,6 @@ LdrGetDllHandleEx(
         goto Quickie;
     }
 
-    /* Set default failure code */
-    Status = STATUS_DLL_NOT_FOUND;
-
-    /* Use the cache if we can */
-    if (LdrpGetModuleHandleCache)
-    {
-        /* Check if we were redirected */
-        if (RedirectedDll)
-        {
-            /* Check the flag */
-            if (!(LdrpGetModuleHandleCache->Flags & LDRP_REDIRECTED))
-            {
-                goto DontCompare;
-            }
-
-            /* Use the right name */
-            CompareName = &LdrpGetModuleHandleCache->FullDllName;
-        }
-        else
-        {
-            /* Check the flag */
-            if (LdrpGetModuleHandleCache->Flags & LDRP_REDIRECTED)
-            {
-                goto DontCompare;
-            }
-
-            /* Use the right name */
-            CompareName = &LdrpGetModuleHandleCache->BaseDllName;
-        }
-
-        /* Check if the name matches */
-        if (RtlEqualUnicodeString(pRedirectName,
-                                  CompareName,
-                                  TRUE))
-        {
-            /* Skip the rest */
-            LdrEntry = LdrpGetModuleHandleCache;
-
-            /* Return success */
-            Status = STATUS_SUCCESS;
-            goto Quickie;
-        }
-    }
-
-DontCompare:
     /* Find the name without the extension */
     p1 = pRedirectName->Buffer;
     p2 = NULL;
@@ -826,6 +770,69 @@ DontCompare:
                 DllPath ? ((ULONG_PTR)DllPath == 1 ? L"" : DllPath) : L"");
     }
 
+    /* Without a change of the reference count there is mostly no need to wait for the loader */
+    if ((Flags & LDR_GET_DLL_HANDLE_EX_UNCHANGED_REFCOUNT) &&
+        LdrpQueryDllHandle(DllPath, &RawDllName, RedirectedDll, DllHandle, &Status))
+    {
+        goto Cleanup;
+    }
+
+    /* If not initializing */
+    if (!LdrpInLdrInit)
+    {
+        /* Acquire the lock */
+        Status = LdrLockLoaderLock(0, NULL, &Cookie);
+        if (!NT_SUCCESS(Status)) goto Quickie;
+
+        /* Remember we own it */
+        Locked = TRUE;
+    }
+
+    /* Set default failure code */
+    Status = STATUS_DLL_NOT_FOUND;
+
+    /* Use the cache if we can */
+    if (LdrpGetModuleHandleCache)
+    {
+        /* Check if we were redirected */
+        if (RedirectedDll)
+        {
+            /* Check the flag */
+            if (!(LdrpGetModuleHandleCache->Flags & LDRP_REDIRECTED))
+            {
+                goto DontCompare;
+            }
+
+            /* Use the right name */
+            CompareName = &LdrpGetModuleHandleCache->FullDllName;
+        }
+        else
+        {
+            /* Check the flag */
+            if (LdrpGetModuleHandleCache->Flags & LDRP_REDIRECTED)
+            {
+                goto DontCompare;
+            }
+
+            /* Use the right name */
+            CompareName = &LdrpGetModuleHandleCache->BaseDllName;
+        }
+
+        /* Check if the name matches */
+        if (RtlEqualUnicodeString(pRedirectName,
+                                  CompareName,
+                                  TRUE))
+        {
+            /* Skip the rest */
+            LdrEntry = LdrpGetModuleHandleCache;
+
+            /* Return success */
+            Status = STATUS_SUCCESS;
+            goto Quickie;
+        }
+    }
+
+DontCompare:
     /* Do the lookup */
     if (LdrpCheckForLoadedDll(DllPath,
                               &RawDllName,
@@ -879,6 +886,7 @@ Quickie:
         if (DllHandle) *DllHandle = LdrEntry->DllBase;
     }
 
+Cleanup:
     /* Free string if needed */
     if (DynamicString.Buffer) RtlFreeUnicodeString(&DynamicString);
 
@@ -1593,6 +1601,7 @@ LdrUnloadDll(
 
             /* Unlink it */
             CurrentEntry = LdrEntry;
+            LdrpLockModuleList();
             RemoveEntryList(&CurrentEntry->InInitializationOrderLinks);
             RemoveEntryList(&CurrentEntry->InMemoryOrderLinks);
             RemoveEntryList(&CurrentEntry->HashLinks);
@@ -1607,6 +1616,7 @@ LdrUnloadDll(
 
             /* Add the entry on the unload list */
             InsertTailList(&LdrpUnloadHead, &CurrentEntry->HashLinks);
+            LdrpUnlockModuleList();
         }
     }
 
@@ -1627,7 +1637,9 @@ LdrUnloadDll(
         /* Set the entry and clear it from the list */
         CurrentEntry = LdrEntry;
         LdrpLoadedDllHandleCache = NULL;
+        LdrpLockModuleList();
         CurrentEntry->InMemoryOrderLinks.Flink = NULL;
+        LdrpUnlockModuleList();
 
         /* Move it from the global to the local list */
         RemoveEntryList(&CurrentEntry->HashLinks);
@@ -1676,7 +1688,9 @@ LdrUnloadDll(
         LdrpReleaseForwarderReferences(LdrEntry->DllBase);
 
         /* Remove it from the list */
+        LdrpLockModuleList();
         RemoveEntryList(&CurrentEntry->InLoadOrderLinks);
+        LdrpUnlockModuleList();
         CurrentEntry = NULL;
         NextEntry = LdrpUnloadHead.Flink;
     }
@@ -1917,7 +1931,9 @@ LdrGetDllHandleByName(
  */
 NTSTATUS
 NTAPI
-LdrGetDllFullName(HMODULE hModule, UNICODE_STRING *FullDllName)
+LdrGetDllFullName(
+    _In_opt_ PVOID BaseAddress,
+    _Inout_ PUNICODE_STRING FullDllName)
 {
     PLDR_DATA_TABLE_ENTRY LdrEntry;
     PLIST_ENTRY ListHead, NextEntry;
@@ -1930,26 +1946,35 @@ LdrGetDllFullName(HMODULE hModule, UNICODE_STRING *FullDllName)
     if (!Peb->Ldr)
         return STATUS_DLL_NOT_FOUND;
 
-    if (!hModule)
-        hModule = Peb->ImageBaseAddress;
+    if (!BaseAddress)
+        BaseAddress = Peb->ImageBaseAddress;
 
-    ListHead = &Peb->Ldr->InMemoryOrderModuleList;
-    NextEntry = ListHead->Flink;
-    while (NextEntry != ListHead)
+    Status = STATUS_DLL_NOT_FOUND;
+    LdrpLockModuleList();
+    _SEH2_TRY
     {
-        LdrEntry = CONTAINING_RECORD(NextEntry, LDR_DATA_TABLE_ENTRY, InMemoryOrderLinks);
-        if (LdrEntry->DllBase == hModule)
+        /* A module that is being unloaded is still in this list, and may ask for its own name */
+        ListHead = &Peb->Ldr->InLoadOrderModuleList;
+        for (NextEntry = ListHead->Flink; NextEntry != ListHead; NextEntry = NextEntry->Flink)
         {
-            Status = (FullDllName->MaximumLength <
-                      LdrEntry->FullDllName.Length + sizeof(WCHAR)) ?
-                     STATUS_BUFFER_TOO_SMALL : STATUS_SUCCESS;
-            RtlCopyUnicodeString(FullDllName, &LdrEntry->FullDllName);
-            return Status;
+            LdrEntry = CONTAINING_RECORD(NextEntry, LDR_DATA_TABLE_ENTRY, InLoadOrderLinks);
+            if (LdrEntry->DllBase == BaseAddress)
+            {
+                Status = (FullDllName->MaximumLength <
+                          LdrEntry->FullDllName.Length + sizeof(WCHAR)) ?
+                         STATUS_BUFFER_TOO_SMALL : STATUS_SUCCESS;
+                RtlCopyUnicodeString(FullDllName, &LdrEntry->FullDllName);
+                break;
+            }
         }
-        NextEntry = NextEntry->Flink;
     }
+    _SEH2_FINALLY
+    {
+        LdrpUnlockModuleList();
+    }
+    _SEH2_END;
 
-    return STATUS_DLL_NOT_FOUND;
+    return Status;
 }
 
 /* EOF */

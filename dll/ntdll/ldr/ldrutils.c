@@ -1630,9 +1630,7 @@ SkipCheck:
         if (NT_SUCCESS(HardErrorStatus) && Response == ResponseCancel)
         {
             /* Remove the DLL from the lists */
-            RemoveEntryList(&LdrEntry->InLoadOrderLinks);
-            RemoveEntryList(&LdrEntry->InMemoryOrderLinks);
-            RemoveEntryList(&LdrEntry->HashLinks);
+            LdrpRemoveMemoryTableEntry(LdrEntry);
 
             /* Remove the LDR Entry */
             RtlFreeHeap(LdrpHeap, 0, LdrEntry );
@@ -1822,9 +1820,7 @@ FailRelocate:
             if (!NT_SUCCESS(Status))
             {
                 /* Remove it from the lists */
-                RemoveEntryList(&LdrEntry->InLoadOrderLinks);
-                RemoveEntryList(&LdrEntry->InMemoryOrderLinks);
-                RemoveEntryList(&LdrEntry->HashLinks);
+                LdrpRemoveMemoryTableEntry(LdrEntry);
 
                 /* Unmap it, clear the entry */
                 NtUnmapViewOfSection(NtCurrentProcess(), ViewBase);
@@ -1881,9 +1877,7 @@ RelocDone:;
         {
             DPRINT1("LDR: CFG initialization failed for %wZ, Status = 0x%08lx\n", &LdrEntry->BaseDllName, Status);
 
-            RemoveEntryList(&LdrEntry->InLoadOrderLinks);
-            RemoveEntryList(&LdrEntry->InMemoryOrderLinks);
-            RemoveEntryList(&LdrEntry->HashLinks);
+            LdrpRemoveMemoryTableEntry(LdrEntry);
 
             NtUnmapViewOfSection(NtCurrentProcess(), LdrEntry->DllBase);
             LdrEntry = NULL;
@@ -1896,9 +1890,7 @@ RelocDone:;
     {
         DPRINT1("LDR: CHPE failed to register image code ranges for %wZ\n", &LdrEntry->BaseDllName);
 
-        RemoveEntryList(&LdrEntry->InLoadOrderLinks);
-        RemoveEntryList(&LdrEntry->InMemoryOrderLinks);
-        RemoveEntryList(&LdrEntry->HashLinks);
+        LdrpRemoveMemoryTableEntry(LdrEntry);
 
         NtUnmapViewOfSection(NtCurrentProcess(), LdrEntry->DllBase);
         LdrEntry = NULL;
@@ -1965,6 +1957,8 @@ LdrpInsertMemoryTableEntry(IN PLDR_DATA_TABLE_ENTRY LdrEntry)
     PPEB_LDR_DATA PebData = NtCurrentPeb()->Ldr;
     ULONG i;
 
+    LdrpLockModuleList();
+
     /* Insert into hash table */
     i = LDR_GET_HASH_ENTRY(LdrEntry->BaseDllName.Buffer[0]);
     InsertTailList(&LdrpHashTable[i], &LdrEntry->HashLinks);
@@ -1973,7 +1967,20 @@ LdrpInsertMemoryTableEntry(IN PLDR_DATA_TABLE_ENTRY LdrEntry)
     InsertTailList(&PebData->InLoadOrderModuleList, &LdrEntry->InLoadOrderLinks);
     InsertTailList(&PebData->InMemoryOrderModuleList, &LdrEntry->InMemoryOrderLinks);
 
+    LdrpUnlockModuleList();
+
     LdrpGuardInvalidateModuleCache();
+}
+
+VOID
+NTAPI
+LdrpRemoveMemoryTableEntry(IN PLDR_DATA_TABLE_ENTRY LdrEntry)
+{
+    LdrpLockModuleList();
+    RemoveEntryList(&LdrEntry->InLoadOrderLinks);
+    RemoveEntryList(&LdrEntry->InMemoryOrderLinks);
+    RemoveEntryList(&LdrEntry->HashLinks);
+    LdrpUnlockModuleList();
 }
 
 VOID
@@ -2723,6 +2730,19 @@ LdrpGetProcedureAddress(
         /* Set the original flag in the thunk */
         Thunk.u1.Ordinal = Ordinal | IMAGE_ORDINAL_FLAG;
     }
+
+    /* The loader lock is only needed when the answer takes a load */
+    if (LdrpQueryProcedureAddress(BaseAddress,
+                                  Name ? (PCSTR)ImportName->Name : NULL,
+                                  Ordinal,
+                                  ProcedureAddress,
+                                  &Status))
+    {
+        if (ImportName && (ImportName != (PIMAGE_IMPORT_BY_NAME)ImportBuffer))
+            RtlFreeHeap(RtlGetProcessHeap(), 0, ImportName);
+        return Status;
+    }
+    Status = STATUS_SUCCESS;
 
     /* Acquire lock unless we are initting */
     if (!LdrpInLdrInit) RtlEnterCriticalSection(&LdrpLoaderLock);

@@ -75,6 +75,7 @@ list(APPEND SOURCE
     LdrInitLoaderLock.c
     LdrLoadDll.c
     LdrQueryProcessModuleInformation.c
+    LdrQueryWhileLoading.c
     Breakpoint.c
     ExceptionLoaderList.c
     FastFail.c

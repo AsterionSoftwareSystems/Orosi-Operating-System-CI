@@ -45,6 +45,7 @@ extern void func_LdrGetDllHandleByName(void);
 extern void func_LdrInitLoaderLock(void);
 extern void func_LdrLoadDll(void);
 extern void func_LdrQueryProcessModuleInformation(void);
+extern void func_LdrQueryWhileLoading(void);
 extern void func_load_notifications(void);
 extern void func_memmove(void);
 extern void func_memset(void);
@@ -316,6 +317,7 @@ const struct test winetest_testlist[] =
     { "LdrInitLoaderLock",              func_LdrInitLoaderLock },
     { "LdrLoadDll",                     func_LdrLoadDll },
     { "LdrQueryProcessModuleInformation", func_LdrQueryProcessModuleInformation },
+    { "LdrQueryWhileLoading", func_LdrQueryWhileLoading },
     { "load_notifications",             func_load_notifications },
     { "memmove",                        func_memmove },
     { "memset",                         func_memset },

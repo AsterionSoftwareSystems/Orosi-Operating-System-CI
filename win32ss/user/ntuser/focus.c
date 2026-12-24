@@ -1180,9 +1180,6 @@ co_IntSetActiveWindow(
    hWnd = UserHMGetHandle(Wnd);
    //ERR("co_IntSetActiveWindow 2 hWnd 0x%p\n",hWnd);
 
-   if (Wnd->ExStyle & WS_EX_NOACTIVATE)
-       return TRUE;
-
    /* check if the specified window can be set in the input data of a given queue */
    if ( ThreadQueue != Wnd->head.pti->MessageQueue )
    {
@@ -1408,9 +1405,18 @@ IntUserSetActiveWindow(
 BOOL FASTCALL
 co_IntMouseActivateWindow(PWND Wnd)
 {
-   TRACE("Mouse Active\n");
-   if (Wnd && (Wnd->ExStyle & WS_EX_NOACTIVATE))
+   /* W11 measured (fgprobe2, real clicks): a no-activate window activates in
+      its own queue and never takes the foreground from another queue. This
+      runs in the clicked window's thread, so SetActiveWindow reaches it
+      directly; co_IntSetForegroundAndFocusWindow would take the foreground
+      through the CanForceFG path of the same process. WM_MOUSEACTIVATE
+      (MA_NOACTIVATE) still lets the app refuse before we get here. */
+   if (Wnd && (Wnd->ExStyle & WS_EX_NOACTIVATE) &&
+       Wnd->head.pti->MessageQueue != gpqForeground)
+   {
+      co_IntSetActiveWindow(Wnd, TRUE, TRUE, FALSE);
       return TRUE;
+   }
    return co_IntSetForegroundAndFocusWindow(Wnd, TRUE, TRUE, TRUE);
 }
 

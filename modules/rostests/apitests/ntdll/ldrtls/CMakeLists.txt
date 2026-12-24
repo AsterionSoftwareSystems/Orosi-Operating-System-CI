@@ -1,0 +1,5 @@
+spec2def(ldrtls.dll ldrtls.spec)
+add_library(ldrtls MODULE ldrtls.c ${CMAKE_CURRENT_BINARY_DIR}/ldrtls.def)
+set_module_type(ldrtls win32dll ENTRYPOINT DllMain 12)
+add_importlibs(ldrtls kernel32 ntdll)
+add_dependencies(ldrtls psdk)

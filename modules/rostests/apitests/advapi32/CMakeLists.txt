@@ -94,6 +94,7 @@ list(APPEND SOURCE
     TokenBnoIsolation.c
     TokenLinkedToken.c
     TokenLua.c
+    TokenMembership.c
     TraceControlCodes.c
     TraceEvents.c
     TokenDefaultPrivileges.c

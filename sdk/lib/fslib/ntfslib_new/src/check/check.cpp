@@ -15,6 +15,8 @@
 #define CHECK_LIST_EXTENSIONS   64
 #define CHECK_BITMAP_CHUNK      0x10000
 #define CHECK_FIRST_USER_RECORD NTFS_FIRST_USER_FILE_RECORD
+#define CHECK_FOLDER_DEPTH 4096
+#define CHECK_DOS_NAME 2
 #define CHECK_RETRY_CLUSTERS    0x10000
 
 namespace
@@ -170,7 +172,11 @@ private:
     PUSHORT Sequence = NULL;
     NameTally* Names = NULL;
     PUCHAR Records = NULL;
+    /* One file record, then the NUL-terminated name of its file. */
     PUCHAR MendBuffer = NULL;
+    PWSTR MendName = NULL;
+    /* Clusters the size of $Bitmap covers, or all if it is unknown. */
+    ULONGLONG BitmapClusters = ~0ULL;
     /* Files whose unnamed $DATA was replaced by an empty one. */
     PUCHAR EmptiedMap = NULL;
 
@@ -237,7 +243,8 @@ private:
             Kind != NtfsCheckRecordKept &&
             Kind != NtfsCheckAttributeListRebuilt && Kind != NtfsCheckClusterRangeNotRepaired &&
             Kind != NtfsCheckBitmapRepairDeferred && Kind != NtfsCheckAttributeListOffsetFixed &&
-            Kind != NtfsCheckAttributeDeleted && Kind != NtfsCheckAttributesTruncated)
+            Kind != NtfsCheckAttributeDeleted && Kind != NtfsCheckAttributesTruncated &&
+            Kind != NtfsCheckDamagedFileName)
         {
             Out->Errors++;
             Out->FoundErrors++;
@@ -263,6 +270,7 @@ private:
     }
 
     NTSTATUS LoadMftBitmap();
+    void LoadBitmapSize();
     NTSTATUS ReadRecords(_In_ ULONGLONG First, _In_ ULONG Count);
     void CheckRecord(_In_ ULONGLONG Number, _Inout_ PUCHAR Record);
     NTSTATUS CheckRecordsBeyondMft();
@@ -274,6 +282,7 @@ private:
     void CheckRunList(_In_ ULONGLONG Number, _In_ ULONGLONG Owner, _In_ PAttribute Attr);
     BOOLEAN IsAttributeDamaged(_In_ PAttribute Attr, _Out_ NtfsCheckEvent* Kind, _Out_ PULONGLONG Detail);
     void MendRecord(_In_ ULONGLONG Number, _Inout_ PUCHAR Record);
+    BOOLEAN IsBelowRoot(_In_ ULONGLONG Reference);
     void ClearEmptiedSizes();
     void CheckNonResidentSizes(_In_ ULONGLONG Number, _In_ BOOLEAN WholeMapping, _In_ PAttribute Attr);
     struct ClusterRange
@@ -404,6 +413,21 @@ VolumeCheck::LoadMftBitmap()
     if (NT_SUCCESS(Status) && (ULONGLONG)MftBitmapLength * 8 < RecordCount)
         Status = STATUS_FILE_CORRUPT_ERROR;
     return Status;
+}
+
+void
+VolumeCheck::LoadBitmapSize()
+{
+    PFileRecord File;
+    PAttribute Attr;
+
+    if (!NT_SUCCESS(V->MFT->GetFileAttributeFromFileRecordNumber(TypeData, NULL, _Bitmap, &File, &Attr)))
+        return;
+    if (Attr->IsNonResident && Attr->NonResident.DataSize < (~0ULL >> 3))
+        BitmapClusters = Attr->NonResident.DataSize * 8;
+    else if (!Attr->IsNonResident)
+        BitmapClusters = (ULONGLONG)Attr->Resident.DataLength * 8;
+    delete File;
 }
 
 NTSTATUS
@@ -644,6 +668,7 @@ VolumeCheck::IsAttributeDamaged(_In_ PAttribute Attr, _Out_ NtfsCheckEvent* Kind
 {
     const UCHAR* Run = reinterpret_cast<const UCHAR*>(Attr) + Attr->NonResident.DataRunsOffset;
     const UCHAR* End = reinterpret_cast<const UCHAR*>(Attr) + Attr->Length;
+    ULONGLONG Limit = BitmapClusters > ClusterCount ? BitmapClusters : ClusterCount;
     ULONGLONG Vcn = Attr->NonResident.FirstVCN;
     ULONGLONG Lcn = 0;
 
@@ -658,7 +683,9 @@ VolumeCheck::IsAttributeDamaged(_In_ PAttribute Attr, _Out_ NtfsCheckEvent* Kind
 
         if (!DecodeRun(&Run, End, &Lcn, &Length, &Mapped))
             return TRUE;
-        if (Mapped && (Lcn >= ClusterCount || Length > ClusterCount - Lcn))
+        /* ClusterCount comes from the boot sector alone. If $Bitmap covers the run, that
+         * number may be the wrong one, and the file intact: it is only reported. */
+        if (Mapped && (Lcn >= Limit || Length > Limit - Lcn))
         {
             *Kind = NtfsCheckClusterOutOfRange;
             *Detail = Lcn;
@@ -673,10 +700,62 @@ VolumeCheck::IsAttributeDamaged(_In_ PAttribute Attr, _Out_ NtfsCheckEvent* Kind
     return Attr->NonResident.FirstVCN == 0 && Attr->NonResident.DataSize > Attr->NonResident.AllocatedSize;
 }
 
+/* TRUE if the folders above end at the root; FALSE for $Extend and all below it, or a broken path. */
+BOOLEAN
+VolumeCheck::IsBelowRoot(_In_ ULONGLONG Reference)
+{
+    PUCHAR Folder = new(PagedPool, TAG_NTFS) UCHAR[RecordSize];
+    PFileRecordHeader Header = reinterpret_cast<PFileRecordHeader>(Folder);
+    BOOLEAN Below = FALSE;
+
+    for (ULONG Depth = 0; Folder && Depth < CHECK_FOLDER_DEPTH; Depth++)
+    {
+        ULONGLONG Number = Reference & 0x0000FFFFFFFFFFFFULL;
+        USHORT Expected = (USHORT)(Reference >> 48);
+        BOOLEAN Found = FALSE;
+        ULONGLONG DiskOffset;
+        ULONG Offset;
+
+        Below = Number == _Root;
+        if (Number < CHECK_FIRST_USER_RECORD || Number >= RecordCount ||
+            !NT_SUCCESS(V->MFT->GetFileRecordDiskOffset(Number, &DiskOffset)) ||
+            !NT_SUCCESS(V->ReadVolume(DiskOffset, RecordSize, Folder)) ||
+            RtlCompareMemory(Header->Header.TypeID, "FILE", 4) != 4 ||
+            !NT_SUCCESS(NtfsApplyFixup(&Header->Header, RecordSize, V->BytesPerSector)) ||
+            (Header->Flags & (FR_IN_USE | FR_IS_DIRECTORY)) != (FR_IN_USE | FR_IS_DIRECTORY) ||
+            (Expected && Header->SequenceNumber != Expected) || Header->ActualSize > RecordSize)
+        {
+            break;
+        }
+        for (Offset = Header->AttributeOffset; !Found && Offset + FIELD_OFFSET(Attribute, Resident) + 8 <= Header->ActualSize;)
+        {
+            PAttribute Attr = reinterpret_cast<PAttribute>(Folder + Offset);
+
+            if (Attr->AttributeType == TypeAttributeEndMarker || (Offset & 7) != 0 ||
+                Attr->Length < FIELD_OFFSET(Attribute, Resident) + 8 || Attr->Length > Header->ActualSize - Offset)
+            {
+                break;
+            }
+            if (Attr->AttributeType == TypeFileName && !Attr->IsNonResident &&
+                Attr->Resident.DataLength >= FIELD_OFFSET(FileNameEx, Name) &&
+                (ULONG)Attr->Resident.DataOffset + FIELD_OFFSET(FileNameEx, Name) <= Attr->Length)
+            {
+                Reference = reinterpret_cast<const FileNameEx*>(Folder + Offset + Attr->Resident.DataOffset)->ParentFileReference;
+                Found = TRUE;
+            }
+            Offset += Attr->Length;
+        }
+        if (!Found)
+            break;
+    }
+    delete[] Folder;
+    return Below;
+}
+
 /*
  * Deletes the damaged $DATA attributes of a file, as Windows 11 chkdsk does,
  * and gives it an empty unnamed one if that was among them. Left alone:
- * metadata, files with an attribute list, records with any other damage.
+ * $Extend and all below it, files with an attribute list, records with any other damage.
  */
 void
 VolumeCheck::MendRecord(_In_ ULONGLONG Number, _Inout_ PUCHAR Record)
@@ -689,7 +768,7 @@ VolumeCheck::MendRecord(_In_ ULONGLONG Number, _Inout_ PUCHAR Record)
     NtfsCheckEvent Kinds[8];
     ULONGLONG Details[RTL_NUMBER_OF(Kinds)];
     ULONG Damaged = 0, Offset, DataOffset = 0;
-    ULONGLONG DiskOffset;
+    ULONGLONG DiskOffset, Parent = 0;
 
     if (Number < CHECK_FIRST_USER_RECORD || !TestBit(MftBitmap, Number))
         return;
@@ -753,16 +832,18 @@ VolumeCheck::MendRecord(_In_ ULONGLONG Number, _Inout_ PUCHAR Record)
         else if (Attr->AttributeType == TypeFileName)
         {
             const FileNameEx* Name = reinterpret_cast<const FileNameEx*>(MendBuffer + Offset + Attr->Resident.DataOffset);
-            ULONGLONG Parent;
 
             if (Attr->Resident.DataLength < FIELD_OFFSET(FileNameEx, Name) ||
                 Attr->Resident.DataLength < FIELD_OFFSET(FileNameEx, Name) + Name->NameLength * sizeof(WCHAR))
             {
                 return;
             }
-            Parent = Name->ParentFileReference & 0x0000FFFFFFFFFFFFULL;
-            if (Parent < CHECK_FIRST_USER_RECORD && Parent != _Root)
-                return;
+            if (!HasName || Name->NameType != CHECK_DOS_NAME)
+            {
+                Parent = Name->ParentFileReference;
+                RtlCopyMemory(MendName, Name->Name, Name->NameLength * sizeof(WCHAR));
+                MendName[Name->NameLength] = 0;
+            }
             HasName = TRUE;
         }
         if (Delete && !IsData)
@@ -781,7 +862,7 @@ VolumeCheck::MendRecord(_In_ ULONGLONG Number, _Inout_ PUCHAR Record)
             HasData = TRUE;
         Offset += Length;
     }
-    if (!Damaged || !HasName || (!Ended && !Truncated))
+    if (!Damaged || !HasName || (!Ended && !Truncated) || !IsBelowRoot(Parent))
         return;
 
     if (Truncated)
@@ -831,6 +912,7 @@ VolumeCheck::MendRecord(_In_ ULONGLONG Number, _Inout_ PUCHAR Record)
         Out->Errors -= Damaged;
     }
     Out->RepairedAttributes += Damaged;
+    Event(NtfsCheckDamagedFileName, Number, (ULONG_PTR)MendName);
     if (Damaged > (Truncated ? 1u : 0u))
         Event(NtfsCheckAttributeDeleted, Number, Damaged - (Truncated ? 1 : 0));
     if (Truncated)
@@ -3415,10 +3497,12 @@ VolumeCheck::Run(_In_ BOOLEAN Repair)
     if (RepairRecords)
     {
         CrossMap = AllocateMap(ClusterCount);
-        MendBuffer = new(PagedPool, TAG_NTFS) UCHAR[RecordSize];
+        MendBuffer = new(PagedPool, TAG_NTFS) UCHAR[RecordSize + (NTFS_MAX_FILE_NAME_LENGTH + 1) * sizeof(WCHAR)];
         EmptiedMap = AllocateMap(RecordCount);
         if (!CrossMap || !MendBuffer || !EmptiedMap)
             return STATUS_INSUFFICIENT_RESOURCES;
+        MendName = reinterpret_cast<PWSTR>(MendBuffer + RecordSize);
+        LoadBitmapSize();
     }
     for (ULONGLONG First = 0; First < RecordCount; First += CHECK_RECORD_CHUNK)
     {
@@ -3429,7 +3513,8 @@ VolumeCheck::Run(_In_ BOOLEAN Repair)
             return Status;
         for (ULONG Index = 0; Index < Count; Index++)
         {
-            if (RepairRecords)
+            /* Volumes before NTFS 3.0 are left alone: their mapping pairs were not tested. */
+            if (RepairRecords && Information.MajorVersion >= 3)
                 MendRecord(First + Index, Records + Index * RecordSize);
             CheckRecord(First + Index, Records + Index * RecordSize);
         }

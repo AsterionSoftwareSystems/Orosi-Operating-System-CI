@@ -1,0 +1,10 @@
+[package]
+name = "orosi-audio-dsp"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+description = "Sample formats, channel mapping, rate conversion and mixing for the Orosi audio engine"
+publish = false
+
+[lib]
+name = "orosi_audio_dsp"

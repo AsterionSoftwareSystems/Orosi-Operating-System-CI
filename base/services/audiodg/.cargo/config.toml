@@ -1,0 +1,13 @@
+[build]
+# Stage B evaluates no_std vs std with real builds; the skeleton ships std
+# first because a service-side process needs the crt-backed heap and the
+# panic runtime before the Stage C/D engine work can judge what no_std buys.
+
+[net]
+offline = true
+
+[source.crates-io]
+replace-with = "vendored-sources"
+
+[source.vendored-sources]
+directory = "vendor"

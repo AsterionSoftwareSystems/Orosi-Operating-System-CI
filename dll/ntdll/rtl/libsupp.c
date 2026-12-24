@@ -1820,27 +1820,27 @@ RtlGetTickCount(VOID)
 
 static
 NTSTATUS
-RtlpQueryTokenBuffer(
-    _In_ HANDLE Token,
-    _In_ TOKEN_INFORMATION_CLASS Class,
-    _Out_ PVOID *Buffer)
+RtlpOpenEffectiveToken(
+    _Out_ PHANDLE Token)
 {
-    ULONG Length = 0;
+    SECURITY_QUALITY_OF_SERVICE Qos = { sizeof(Qos), SecurityImpersonation, SECURITY_STATIC_TRACKING, FALSE };
+    OBJECT_ATTRIBUTES ObjectAttributes;
+    HANDLE ProcessToken;
     NTSTATUS Status;
 
-    *Buffer = NULL;
-    Status = NtQueryInformationToken(Token, Class, NULL, 0, &Length);
-    if (Status != STATUS_BUFFER_TOO_SMALL && !NT_SUCCESS(Status))
+    Status = NtOpenThreadTokenEx(NtCurrentThread(), TOKEN_QUERY, FALSE, 0, Token);
+    if (Status != STATUS_NO_TOKEN)
         return Status;
-    *Buffer = RtlAllocateHeap(RtlGetProcessHeap(), 0, Length);
-    if (!*Buffer)
-        return STATUS_NO_MEMORY;
-    Status = NtQueryInformationToken(Token, Class, *Buffer, Length, &Length);
+
+    Status = NtOpenProcessTokenEx(NtCurrentProcess(), TOKEN_DUPLICATE, 0, &ProcessToken);
     if (!NT_SUCCESS(Status))
-    {
-        RtlFreeHeap(RtlGetProcessHeap(), 0, *Buffer);
-        *Buffer = NULL;
-    }
+        return Status;
+
+    InitializeObjectAttributes(&ObjectAttributes, NULL, 0, NULL, NULL);
+    ObjectAttributes.SecurityQualityOfService = &Qos;
+    Status = NtDuplicateToken(ProcessToken, TOKEN_QUERY, &ObjectAttributes,
+                              FALSE, TokenImpersonation, Token);
+    NtClose(ProcessToken);
     return Status;
 }
 
@@ -1852,50 +1852,54 @@ RtlCheckTokenMembershipEx(
     _In_ ULONG Flags,
     _Out_ PBOOLEAN IsMember)
 {
+    struct { SID Sid; ULONG Rid; } AllPackages = { { SID_REVISION, 2, { SECURITY_APP_PACKAGE_AUTHORITY }, { SECURITY_APP_PACKAGE_BASE_RID } }, 1 };
+    struct { SID Sid; ULONG Rid; } RestrictedPackages = { { SID_REVISION, 2, { SECURITY_APP_PACKAGE_AUTHORITY }, { SECURITY_APP_PACKAGE_BASE_RID } }, 2 };
+    GENERIC_MAPPING Mapping = { 1, 0, 0, 1 };
+    DECLSPEC_ALIGN(4) UCHAR AclBuffer[sizeof(ACL) + 3 * (sizeof(ACCESS_ALLOWED_ACE) + SECURITY_MAX_SID_SIZE)];
+    DECLSPEC_ALIGN(4) UCHAR PrivilegeBuffer[sizeof(PRIVILEGE_SET) + 3 * sizeof(LUID_AND_ATTRIBUTES)];
+    ULONG PrivilegeLength = sizeof(PrivilegeBuffer);
+    PACL Acl = (PACL)AclBuffer;
+    SECURITY_DESCRIPTOR Descriptor;
     HANDLE Token = TokenHandle;
-    BOOLEAN Opened = FALSE;
-    PTOKEN_USER User = NULL;
-    PTOKEN_GROUPS Groups = NULL;
-    ULONG Index;
-    NTSTATUS Status;
+    ACCESS_MASK Granted = 0;
+    NTSTATUS Status, AccessStatus;
 
     if (!IsMember || !SidToCheck || (Flags & ~3))
         return STATUS_INVALID_PARAMETER;
     *IsMember = FALSE;
 
-    if (!Token)
+    if (!TokenHandle)
     {
-        Status = NtOpenThreadTokenEx(NtCurrentThread(), TOKEN_QUERY, TRUE, 0, &Token);
-        if (!NT_SUCCESS(Status))
-            Status = NtOpenProcessTokenEx(NtCurrentProcess(), TOKEN_QUERY, 0, &Token);
+        Status = RtlpOpenEffectiveToken(&Token);
         if (!NT_SUCCESS(Status))
             return Status;
-        Opened = TRUE;
     }
 
-    Status = RtlpQueryTokenBuffer(Token, TokenUser, (PVOID*)&User);
-    if (!NT_SUCCESS(Status)) goto Quit;
-    Status = RtlpQueryTokenBuffer(Token, TokenGroups, (PVOID*)&Groups);
-    if (!NT_SUCCESS(Status)) goto Quit;
-
-    if (RtlEqualSid(User->User.Sid, SidToCheck))
-        *IsMember = TRUE;
-    for (Index = 0; Index < Groups->GroupCount && !*IsMember; Index++)
+    Status = RtlCreateAcl(Acl, sizeof(AclBuffer), ACL_REVISION);
+    if (NT_SUCCESS(Status))
+        Status = RtlAddAccessAllowedAce(Acl, ACL_REVISION, 1, SidToCheck);
+    if (NT_SUCCESS(Status) && (Flags & 1))
+        Status = RtlAddAccessAllowedAce(Acl, ACL_REVISION, 1, &AllPackages.Sid);
+    if (NT_SUCCESS(Status) && (Flags & 2))
+        Status = RtlAddAccessAllowedAce(Acl, ACL_REVISION, 1, &RestrictedPackages.Sid);
+    if (NT_SUCCESS(Status))
+        Status = RtlCreateSecurityDescriptor(&Descriptor, SECURITY_DESCRIPTOR_REVISION);
+    if (NT_SUCCESS(Status))
+        Status = RtlSetOwnerSecurityDescriptor(&Descriptor, SidToCheck, FALSE);
+    if (NT_SUCCESS(Status))
+        Status = RtlSetGroupSecurityDescriptor(&Descriptor, SidToCheck, FALSE);
+    if (NT_SUCCESS(Status))
+        Status = RtlSetDaclSecurityDescriptor(&Descriptor, TRUE, Acl, FALSE);
+    if (NT_SUCCESS(Status))
     {
-        if ((Groups->Groups[Index].Attributes & SE_GROUP_ENABLED) &&
-            !(Groups->Groups[Index].Attributes & SE_GROUP_USE_FOR_DENY_ONLY) &&
-            RtlEqualSid(Groups->Groups[Index].Sid, SidToCheck))
-        {
-            *IsMember = TRUE;
-        }
+        Status = NtAccessCheck(&Descriptor, Token, 1, &Mapping, (PPRIVILEGE_SET)PrivilegeBuffer,
+                               &PrivilegeLength, &Granted, &AccessStatus);
     }
+    if (NT_SUCCESS(Status))
+        *IsMember = NT_SUCCESS(AccessStatus);
 
-    Status = STATUS_SUCCESS;
-
-Quit:
-    if (Groups) RtlFreeHeap(RtlGetProcessHeap(), 0, Groups);
-    if (User) RtlFreeHeap(RtlGetProcessHeap(), 0, User);
-    if (Opened) NtClose(Token);
+    if (!TokenHandle)
+        NtClose(Token);
     return Status;
 }
 

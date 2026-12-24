@@ -127,6 +127,7 @@ list(APPEND SOURCE
     CancelIoEx.c
     CdRomFilteredAccess.c
     IsDBCSLeadByteEx.c
+    IsProcessCritical.c
     JapaneseCalendar.c
     JobObject.c
     JobObjectUI.c

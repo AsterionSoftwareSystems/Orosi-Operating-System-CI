@@ -30,6 +30,7 @@ add_library(kernelbase MODULE
     MemoryApi.c
     NlsScripts.c
     PackageFamily.c
+    ProcessCritical.c
     PssSnapshot.c
     Security.c
     SyncObjects.c

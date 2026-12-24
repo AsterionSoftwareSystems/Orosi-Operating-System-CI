@@ -847,6 +847,7 @@
 @ stdcall IsDebuggerPresent() kernelbase.IsDebuggerPresent
 @ stdcall IsNLSDefinedString(long long ptr wstr long) kernelbase.IsNLSDefinedString
 @ stdcall -version=0x600+ IsNormalizedString(long wstr long) kernelbase.IsNormalizedString
+@ stdcall -version=0x603+ IsProcessCritical(ptr ptr) kernelbase.IsProcessCritical
 @ stdcall IsProcessInJob(long long ptr)
 @ stdcall IsProcessorFeaturePresent(long)
 @ stdcall IsSystemResumeAutomatic()

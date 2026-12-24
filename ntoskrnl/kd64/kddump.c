@@ -1536,29 +1536,20 @@ NTSTATUS NTAPI KdpWriteCrashDump(VOID)
         goto Exit;
     }
 
-    RtlCopyMemory(KdpCrashDumpState.Header->Comment, "ReactOS crash dump", sizeof("ReactOS crash dump"));
+    RtlCopyMemory(KdpCrashDumpState.Header->Comment, "Orosi crash dump", sizeof("Orosi crash dump"));
 
     if (KdpCrashDumpState.DumpType != DUMP_TYPE_FULL)
     {
         PSUMMARY_DUMP64 Summary = KdpCrashDumpState.Summary;
         ULONG64 MaxPages;
-        ULONG Bit;
 
         TotalPages = MmBuildDumpPageBitmap(&KdpCrashDumpState.PageBitmap, KdpCrashDumpState.IncludeUserPages);
         RequestedPages = TotalPages;
 
-        /* Drop the highest pages first if the dedicated target cannot take them all. */
         MaxPages = (KdpCrashDumpState.Capacity.QuadPart - DUMP_HEADER64_SIZE - KdpCrashDumpState.SummarySize) >> PAGE_SHIFT;
         if (TotalPages > MaxPages)
         {
-            for (Bit = KdpCrashDumpState.PageBitmap.SizeOfBitMap; (Bit-- > 0) && (TotalPages > MaxPages);)
-            {
-                if (RtlCheckBit(&KdpCrashDumpState.PageBitmap, Bit))
-                {
-                    RtlClearBit(&KdpCrashDumpState.PageBitmap, Bit);
-                    TotalPages--;
-                }
-            }
+            TotalPages = MmTrimDumpPageBitmap(&KdpCrashDumpState.PageBitmap, TotalPages, MaxPages);
             KdpCrashDumpState.Header->Attributes.InsufficientDumpfileSize = TRUE;
         }
 
@@ -1733,8 +1724,16 @@ NTSTATUS NTAPI KdpWriteCrashDump(VOID)
         if (!KdpCrashDumpState.Dedicated)
         {
             KdpDisplayCrashDumpProgress(100);
-            DbgPrint("\nKD: Memory dump saved successfully.\n");
-            InbvDisplayString("\r\nCrash dump status: memory dump saved successfully.\r\n");
+            if (KdpCrashDumpState.Header->Attributes.InsufficientDumpfileSize)
+            {
+                DbgPrint("\nKD: Memory dump saved, %I64u of %I64u pages: the paging file is too small.\n", TotalPages, RequestedPages);
+                InbvDisplayString("\r\nCrash dump status: memory dump saved, but it is incomplete. The paging file is too small.\r\n");
+            }
+            else
+            {
+                DbgPrint("\nKD: Memory dump saved successfully.\n");
+                InbvDisplayString("\r\nCrash dump status: memory dump saved successfully.\r\n");
+            }
         }
         else if (LogSaved)
         {
@@ -1916,7 +1915,7 @@ NTSTATUS NTAPI KdpWriteLiveKernelDump(_In_ PSYSDBG_LIVEDUMP_CONTROL Control, _In
     Header->BugCheckParameter3 = Control->BugCheckParam3;
     Header->BugCheckParameter4 = Control->BugCheckParam4;
     Header->Attributes.LiveDumpGeneratedDump = TRUE;
-    RtlCopyMemory(Header->Comment, "ReactOS live kernel dump", sizeof("ReactOS live kernel dump"));
+    RtlCopyMemory(Header->Comment, "Orosi live kernel dump", sizeof("Orosi live kernel dump"));
 
     /* Live dumps carry only the in-use pages: kernel-space ones by default,
      * user-space ones as well when the caller asked for them */

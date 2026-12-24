@@ -5219,7 +5219,7 @@ DxgkQueryAdapterInfo(
 /* ========================================================================
  * DxgkDispatchCreate
  *
- * IRP_MJ_CREATE handler.  Accept all opens of the control device.
+ * IRP_MJ_CREATE handler.  Accept kernel-mode opens of the control device.
  * Also handles opens of the \Device\Video0 display device.
  *
  * IRQL: PASSIVE_LEVEL
@@ -5232,6 +5232,16 @@ DxgkDispatchCreate(
 {
     PIO_STACK_LOCATION Stack;
     PDXGKRNL_FILE_CONTEXT Context;
+
+    /* Applications reach dxgkrnl through the D3DKMT system calls, never through a handle. */
+    if (Irp->RequestorMode != KernelMode &&
+        (DeviceObject == GDxgControlDeviceObject || DxgkDisplayIsBridgeDevice(DeviceObject)))
+    {
+        Irp->IoStatus.Status = STATUS_ACCESS_DENIED;
+        Irp->IoStatus.Information = 0;
+        IoCompleteRequest(Irp, IO_NO_INCREMENT);
+        return STATUS_ACCESS_DENIED;
+    }
 
     /* Route \Device\Video0 opens to the display handler */
     if (DxgkDisplayDispatchCreate(DeviceObject, Irp))
@@ -12044,7 +12054,7 @@ DxgkpDispatchBufferedIoctl(
     Request.RequestorMode = Irp->RequestorMode;
     Request.Information = Irp->IoStatus.Information;
     Status = DxgkpDispatchKmtRequest(&Request);
-    Irp->IoStatus.Information = Request.Information;
+    Irp->IoStatus.Information = min(Request.Information, Request.OutputLength);
     return Status;
 }
 
@@ -12068,7 +12078,7 @@ DxgkpDispatchBufferedIoctlWorker(
     {
         case IOCTL_D3DKMT_ENUMADAPTERS:
         {
-            if (InputLength < sizeof(D3DKMT_ENUMADAPTERS) || SystemBuffer == NULL)
+            if (min(InputLength, OutputLength) < sizeof(D3DKMT_ENUMADAPTERS) || SystemBuffer == NULL)
                 return STATUS_BUFFER_TOO_SMALL;
 
             Status = DxgkEnumAdapters((D3DKMT_ENUMADAPTERS *)SystemBuffer);
@@ -12079,7 +12089,7 @@ DxgkpDispatchBufferedIoctlWorker(
 
         case IOCTL_D3DKMT_ENUMADAPTERS2:
         {
-            if (InputLength < sizeof(D3DKMT_ENUMADAPTERS2) || SystemBuffer == NULL)
+            if (min(InputLength, OutputLength) < sizeof(D3DKMT_ENUMADAPTERS2) || SystemBuffer == NULL)
                 return STATUS_BUFFER_TOO_SMALL;
 
             Status = DxgkpEnumAdapters2((D3DKMT_ENUMADAPTERS2 *)SystemBuffer, EmbeddedBufferMode);
@@ -12098,7 +12108,7 @@ DxgkpDispatchBufferedIoctlWorker(
 
         case IOCTL_D3DKMT_OPENADAPTERFROMLUID:
         {
-            if (InputLength < sizeof(D3DKMT_OPENADAPTERFROMLUID) || SystemBuffer == NULL)
+            if (min(InputLength, OutputLength) < sizeof(D3DKMT_OPENADAPTERFROMLUID) || SystemBuffer == NULL)
                 return STATUS_BUFFER_TOO_SMALL;
 
             Status = DxgkOpenAdapterFromLuid((D3DKMT_OPENADAPTERFROMLUID *)SystemBuffer);
@@ -12118,7 +12128,7 @@ DxgkpDispatchBufferedIoctlWorker(
 
         case IOCTL_D3DKMT_QUERYADAPTERINFO:
         {
-            if (InputLength < sizeof(D3DKMT_QUERYADAPTERINFO) || SystemBuffer == NULL)
+            if (min(InputLength, OutputLength) < sizeof(D3DKMT_QUERYADAPTERINFO) || SystemBuffer == NULL)
                 return STATUS_BUFFER_TOO_SMALL;
 
             Status = DxgkpQueryAdapterInfoWithAccessMode((CONST D3DKMT_QUERYADAPTERINFO *)SystemBuffer, EmbeddedBufferMode);
@@ -12185,7 +12195,7 @@ DxgkpDispatchBufferedIoctlWorker(
 
         case IOCTL_D3DKMT_GETDISPLAYMODELIST:
         {
-            if (InputLength < sizeof(D3DKMT_GETDISPLAYMODELIST) || SystemBuffer == NULL)
+            if (min(InputLength, OutputLength) < sizeof(D3DKMT_GETDISPLAYMODELIST) || SystemBuffer == NULL)
                 return STATUS_BUFFER_TOO_SMALL;
 
             Status = DxgkGetDisplayModeList((D3DKMT_GETDISPLAYMODELIST *)SystemBuffer);
@@ -12207,7 +12217,7 @@ DxgkpDispatchBufferedIoctlWorker(
         {
             D3DKMT_OPENADAPTERFROMHDC *pData;
 
-            if (InputLength < sizeof(D3DKMT_OPENADAPTERFROMHDC) || SystemBuffer == NULL)
+            if (min(InputLength, OutputLength) < sizeof(D3DKMT_OPENADAPTERFROMHDC) || SystemBuffer == NULL)
                 return STATUS_BUFFER_TOO_SMALL;
             if (!KmtRequest->Internal)
                 return STATUS_ACCESS_DENIED;
@@ -12231,7 +12241,7 @@ DxgkpDispatchBufferedIoctlWorker(
             D3DKMT_OPENADAPTERFROMGDIDISPLAYNAME *pData;
             ULONG DisplayOrdinal;
 
-            if (InputLength < sizeof(D3DKMT_OPENADAPTERFROMGDIDISPLAYNAME) || SystemBuffer == NULL)
+            if (min(InputLength, OutputLength) < sizeof(D3DKMT_OPENADAPTERFROMGDIDISPLAYNAME) || SystemBuffer == NULL)
                 return STATUS_BUFFER_TOO_SMALL;
             if (!KmtRequest->Internal)
                 return STATUS_ACCESS_DENIED;
@@ -12259,7 +12269,7 @@ DxgkpDispatchBufferedIoctlWorker(
             D3DKMT_OPENADAPTERFROMDEVICENAME *pData;
             WCHAR NameBuffer[260];
 
-            if (InputLength < sizeof(D3DKMT_OPENADAPTERFROMDEVICENAME) || SystemBuffer == NULL)
+            if (min(InputLength, OutputLength) < sizeof(D3DKMT_OPENADAPTERFROMDEVICENAME) || SystemBuffer == NULL)
                 return STATUS_BUFFER_TOO_SMALL;
             if (!KmtRequest->Internal)
                 return STATUS_ACCESS_DENIED;
@@ -12285,7 +12295,7 @@ DxgkpDispatchBufferedIoctlWorker(
             D3DKMT_CREATEDEVICE CreateDeviceCopy;
             PDXGKRNL_ADAPTER Adapter;
 
-            if (InputLength < sizeof(D3DKMT_CREATEDEVICE) || SystemBuffer == NULL)
+            if (min(InputLength, OutputLength) < sizeof(D3DKMT_CREATEDEVICE) || SystemBuffer == NULL)
                 return STATUS_BUFFER_TOO_SMALL;
 
             pData = (D3DKMT_CREATEDEVICE *)SystemBuffer;
@@ -12371,7 +12381,7 @@ DxgkpDispatchBufferedIoctlWorker(
             BOOLEAN UserMappingCaller;
             BOOLEAN SwizzlePrepared;
 
-            if (InputLength < sizeof(D3DKMT_LOCK) || SystemBuffer == NULL)
+            if (min(InputLength, OutputLength) < sizeof(D3DKMT_LOCK) || SystemBuffer == NULL)
                 return STATUS_BUFFER_TOO_SMALL;
 
             pLock = (D3DKMT_LOCK *)SystemBuffer;
@@ -12523,7 +12533,7 @@ DxgkpDispatchBufferedIoctlWorker(
         case IOCTL_D3DKMT_GETSHAREDPRIMARYHANDLE:
         {
             D3DKMT_GETSHAREDPRIMARYHANDLE *pGSPH;
-            if (InputLength < sizeof(D3DKMT_GETSHAREDPRIMARYHANDLE) || SystemBuffer == NULL)
+            if (min(InputLength, OutputLength) < sizeof(D3DKMT_GETSHAREDPRIMARYHANDLE) || SystemBuffer == NULL)
             {
                 DXGKRNL_WARN("GETSHAREDPRIMARYHANDLE: buffer too small (%u < %Iu)\n",
                              InputLength, sizeof(D3DKMT_GETSHAREDPRIMARYHANDLE));
@@ -12548,7 +12558,7 @@ DxgkpDispatchBufferedIoctlWorker(
         {
             DXGKMT_GETSHADOWSURFACE *pData;
 
-            if (InputLength < sizeof(DXGKMT_GETSHADOWSURFACE) || SystemBuffer == NULL)
+            if (min(InputLength, OutputLength) < sizeof(DXGKMT_GETSHADOWSURFACE) || SystemBuffer == NULL)
                 return STATUS_BUFFER_TOO_SMALL;
 
             pData = (DXGKMT_GETSHADOWSURFACE *)SystemBuffer;
@@ -12560,7 +12570,7 @@ DxgkpDispatchBufferedIoctlWorker(
 
         case IOCTL_D3DKMT_QUERYRESOURCEINFO:
         {
-            if (InputLength < sizeof(D3DKMT_QUERYRESOURCEINFO) || SystemBuffer == NULL)
+            if (min(InputLength, OutputLength) < sizeof(D3DKMT_QUERYRESOURCEINFO) || SystemBuffer == NULL)
                 return STATUS_BUFFER_TOO_SMALL;
 
             Status = DxgkQueryResourceInfo(
@@ -12572,7 +12582,7 @@ DxgkpDispatchBufferedIoctlWorker(
 
         case IOCTL_D3DKMT_OPENRESOURCE:
         {
-            if (InputLength < sizeof(D3DKMT_OPENRESOURCE) || SystemBuffer == NULL)
+            if (min(InputLength, OutputLength) < sizeof(D3DKMT_OPENRESOURCE) || SystemBuffer == NULL)
                 return STATUS_BUFFER_TOO_SMALL;
 
             Status = DxgkOpenResource((D3DKMT_OPENRESOURCE *)SystemBuffer);
@@ -12965,7 +12975,7 @@ DxgkpDispatchBufferedIoctlWorker(
 
         case IOCTL_D3DKMT_RENDER:
         {
-            if (InputLength < sizeof(D3DKMT_RENDER) || SystemBuffer == NULL)
+            if (min(InputLength, OutputLength) < sizeof(D3DKMT_RENDER) || SystemBuffer == NULL)
                 return STATUS_BUFFER_TOO_SMALL;
 
             Status = DxgkRender((D3DKMT_RENDER *)SystemBuffer);
@@ -13074,7 +13084,7 @@ DxgkpDispatchBufferedIoctlWorker(
 
         case IOCTL_D3DKMT_CREATECONTEXT:
         {
-            if (InputLength < sizeof(D3DKMT_CREATECONTEXT) || SystemBuffer == NULL)
+            if (min(InputLength, OutputLength) < sizeof(D3DKMT_CREATECONTEXT) || SystemBuffer == NULL)
                 return STATUS_BUFFER_TOO_SMALL;
 
             Status = DxgkpCreateContextWithAccessMode((D3DKMT_CREATECONTEXT *)SystemBuffer, EmbeddedBufferMode);
@@ -13094,7 +13104,7 @@ DxgkpDispatchBufferedIoctlWorker(
 
         case IOCTL_D3DKMT_CREATESYNCHRONIZATIONOBJECT:
         {
-            if (InputLength < sizeof(D3DKMT_CREATESYNCHRONIZATIONOBJECT) || SystemBuffer == NULL)
+            if (min(InputLength, OutputLength) < sizeof(D3DKMT_CREATESYNCHRONIZATIONOBJECT) || SystemBuffer == NULL)
                 return STATUS_BUFFER_TOO_SMALL;
 
             Status = DxgkCreateSynchronizationObject(
@@ -13135,7 +13145,7 @@ DxgkpDispatchBufferedIoctlWorker(
         {
             D3DKMT_GETDEVICESTATE *pDevState;
 
-            if (InputLength < sizeof(D3DKMT_GETDEVICESTATE) || SystemBuffer == NULL)
+            if (min(InputLength, OutputLength) < sizeof(D3DKMT_GETDEVICESTATE) || SystemBuffer == NULL)
                 return STATUS_BUFFER_TOO_SMALL;
 
             pDevState = (D3DKMT_GETDEVICESTATE *)SystemBuffer;
@@ -13477,7 +13487,7 @@ DxgkpDispatchBufferedIoctlWorker(
             BOOLEAN FenceTransactionActive = FALSE;
             UINT i;
 
-            if (InputLength < sizeof(D3DDDI_MAKERESIDENT_LOCAL) || SystemBuffer == NULL)
+            if (min(InputLength, OutputLength) < sizeof(D3DDDI_MAKERESIDENT_LOCAL) || SystemBuffer == NULL)
                 return STATUS_BUFFER_TOO_SMALL;
 
             pMakeResident = (D3DDDI_MAKERESIDENT_LOCAL *)SystemBuffer;
@@ -13635,7 +13645,7 @@ DxgkpDispatchBufferedIoctlWorker(
             D3DKMT_HANDLE *AllocationList = NULL;
             SIZE_T AllocationListSize;
 
-            if (InputLength < sizeof(D3DKMT_EVICT_LOCAL) || SystemBuffer == NULL)
+            if (min(InputLength, OutputLength) < sizeof(D3DKMT_EVICT_LOCAL) || SystemBuffer == NULL)
                 return STATUS_BUFFER_TOO_SMALL;
 
             pEvict = (D3DKMT_EVICT_LOCAL *)SystemBuffer;
@@ -13791,7 +13801,7 @@ DxgkpDispatchBufferedIoctlWorker(
         {
             D3DKMT_GETSCANLINE *pScanLine;
 
-            if (InputLength < sizeof(D3DKMT_GETSCANLINE) || SystemBuffer == NULL)
+            if (min(InputLength, OutputLength) < sizeof(D3DKMT_GETSCANLINE) || SystemBuffer == NULL)
                 return STATUS_BUFFER_TOO_SMALL;
 
             pScanLine = (D3DKMT_GETSCANLINE *)SystemBuffer;
@@ -13856,7 +13866,7 @@ DxgkpDispatchBufferedIoctlWorker(
             {
                 D3DKMT_GETCONTEXTSCHEDULINGPRIORITY *pPriority;
 
-                if (InputLength < sizeof(D3DKMT_GETCONTEXTSCHEDULINGPRIORITY) || SystemBuffer == NULL)
+                if (min(InputLength, OutputLength) < sizeof(D3DKMT_GETCONTEXTSCHEDULINGPRIORITY) || SystemBuffer == NULL)
                     return STATUS_BUFFER_TOO_SMALL;
 
                 pPriority = (D3DKMT_GETCONTEXTSCHEDULINGPRIORITY *)SystemBuffer;
@@ -14161,6 +14171,8 @@ DxgkpDispatchBufferedIoctlWorker(
             pRequest = (DXGKP_PROCESS_PRIORITY_REQUEST *)SystemBuffer;
             if (IoControlCode == IOCTL_D3DKMT_SETPROCESSSCHEDULINGPRIORITYCLASS)
                 return DxgkSetProcessSchedulingPriorityClass(pRequest->hProcess, pRequest->Class);
+            if (OutputLength < sizeof(DXGKP_PROCESS_PRIORITY_REQUEST))
+                return STATUS_BUFFER_TOO_SMALL;
             Status = DxgkGetProcessSchedulingPriorityClass(pRequest->hProcess, &pRequest->Class);
             if (NT_SUCCESS(Status))
                 KmtRequest->Information = sizeof(DXGKP_PROCESS_PRIORITY_REQUEST);
@@ -14178,7 +14190,7 @@ DxgkpDispatchBufferedIoctlWorker(
         {
             D3DKMT_SETQUEUEDLIMIT *pQueuedLimit;
 
-            if (InputLength < sizeof(D3DKMT_SETQUEUEDLIMIT) || SystemBuffer == NULL)
+            if (min(InputLength, OutputLength) < sizeof(D3DKMT_SETQUEUEDLIMIT) || SystemBuffer == NULL)
                 return STATUS_BUFFER_TOO_SMALL;
 
             pQueuedLimit = (D3DKMT_SETQUEUEDLIMIT *)SystemBuffer;
@@ -14206,7 +14218,7 @@ DxgkpDispatchBufferedIoctlWorker(
         {
             D3DKMT_GETMULTISAMPLEMETHODLIST *pMethods;
 
-            if (InputLength < sizeof(D3DKMT_GETMULTISAMPLEMETHODLIST) || SystemBuffer == NULL)
+            if (min(InputLength, OutputLength) < sizeof(D3DKMT_GETMULTISAMPLEMETHODLIST) || SystemBuffer == NULL)
                 return STATUS_BUFFER_TOO_SMALL;
 
             pMethods = (D3DKMT_GETMULTISAMPLEMETHODLIST *)SystemBuffer;
@@ -14316,7 +14328,7 @@ DxgkpDispatchBufferedIoctlWorker(
 
         case IOCTL_D3DKMT_QUERYCLOCKCALIBRATION:
         {
-            if (InputLength < sizeof(D3DKMT_QUERYCLOCKCALIBRATION) || SystemBuffer == NULL)
+            if (min(InputLength, OutputLength) < sizeof(D3DKMT_QUERYCLOCKCALIBRATION) || SystemBuffer == NULL)
                 return STATUS_BUFFER_TOO_SMALL;
             Status = DxgkQueryClockCalibration((D3DKMT_QUERYCLOCKCALIBRATION *)SystemBuffer);
             if (NT_SUCCESS(Status))
@@ -14340,7 +14352,7 @@ DxgkpDispatchBufferedIoctlWorker(
 
         case IOCTL_D3DKMT_CREATEHWQUEUE:
         {
-            if (InputLength < sizeof(D3DKMT_CREATEHWQUEUE) || SystemBuffer == NULL)
+            if (min(InputLength, OutputLength) < sizeof(D3DKMT_CREATEHWQUEUE) || SystemBuffer == NULL)
                 return STATUS_BUFFER_TOO_SMALL;
             Status = DxgkCreateHwQueue((D3DKMT_CREATEHWQUEUE *)SystemBuffer);
             if (NT_SUCCESS(Status))
@@ -14392,7 +14404,7 @@ DxgkpDispatchBufferedIoctlWorker(
 
         case IOCTL_D3DKMT_REGISTERTRIMNOTIFICATION:
         {
-            if (InputLength < sizeof(D3DKMT_REGISTERTRIMNOTIFICATION) || SystemBuffer == NULL)
+            if (min(InputLength, OutputLength) < sizeof(D3DKMT_REGISTERTRIMNOTIFICATION) || SystemBuffer == NULL)
                 return STATUS_BUFFER_TOO_SMALL;
             Status = DxgkRegisterTrimNotification((D3DKMT_REGISTERTRIMNOTIFICATION *)SystemBuffer);
             if (NT_SUCCESS(Status))
@@ -14409,7 +14421,7 @@ DxgkpDispatchBufferedIoctlWorker(
 
         case IOCTL_D3DKMT_CREATEKEYEDMUTEX:
         {
-            if (InputLength < sizeof(D3DKMT_CREATEKEYEDMUTEX) || SystemBuffer == NULL)
+            if (min(InputLength, OutputLength) < sizeof(D3DKMT_CREATEKEYEDMUTEX) || SystemBuffer == NULL)
                 return STATUS_BUFFER_TOO_SMALL;
             Status = DxgkCreateKeyedMutex((D3DKMT_CREATEKEYEDMUTEX *)SystemBuffer);
             if (NT_SUCCESS(Status))
@@ -14419,7 +14431,7 @@ DxgkpDispatchBufferedIoctlWorker(
 
         case IOCTL_D3DKMT_CREATEKEYEDMUTEX2:
         {
-            if (InputLength < sizeof(D3DKMT_CREATEKEYEDMUTEX2) || SystemBuffer == NULL)
+            if (min(InputLength, OutputLength) < sizeof(D3DKMT_CREATEKEYEDMUTEX2) || SystemBuffer == NULL)
                 return STATUS_BUFFER_TOO_SMALL;
             Status = DxgkCreateKeyedMutex2((D3DKMT_CREATEKEYEDMUTEX2 *)SystemBuffer, EmbeddedBufferMode);
             if (NT_SUCCESS(Status))
@@ -14429,7 +14441,7 @@ DxgkpDispatchBufferedIoctlWorker(
 
         case IOCTL_D3DKMT_OPENKEYEDMUTEX:
         {
-            if (InputLength < sizeof(D3DKMT_OPENKEYEDMUTEX) || SystemBuffer == NULL)
+            if (min(InputLength, OutputLength) < sizeof(D3DKMT_OPENKEYEDMUTEX) || SystemBuffer == NULL)
                 return STATUS_BUFFER_TOO_SMALL;
             Status = DxgkOpenKeyedMutex((D3DKMT_OPENKEYEDMUTEX *)SystemBuffer);
             if (NT_SUCCESS(Status))
@@ -14439,7 +14451,7 @@ DxgkpDispatchBufferedIoctlWorker(
 
         case IOCTL_D3DKMT_OPENKEYEDMUTEX2:
         {
-            if (InputLength < sizeof(D3DKMT_OPENKEYEDMUTEX2) || SystemBuffer == NULL)
+            if (min(InputLength, OutputLength) < sizeof(D3DKMT_OPENKEYEDMUTEX2) || SystemBuffer == NULL)
                 return STATUS_BUFFER_TOO_SMALL;
             Status = DxgkOpenKeyedMutex2((D3DKMT_OPENKEYEDMUTEX2 *)SystemBuffer, EmbeddedBufferMode);
             if (NT_SUCCESS(Status))
@@ -14456,7 +14468,7 @@ DxgkpDispatchBufferedIoctlWorker(
 
         case IOCTL_D3DKMT_ACQUIREKEYEDMUTEX:
         {
-            if (InputLength < sizeof(D3DKMT_ACQUIREKEYEDMUTEX) || SystemBuffer == NULL)
+            if (min(InputLength, OutputLength) < sizeof(D3DKMT_ACQUIREKEYEDMUTEX) || SystemBuffer == NULL)
                 return STATUS_BUFFER_TOO_SMALL;
             Status = DxgkAcquireKeyedMutex((D3DKMT_ACQUIREKEYEDMUTEX *)SystemBuffer);
             if (NT_SUCCESS(Status))
@@ -14466,7 +14478,7 @@ DxgkpDispatchBufferedIoctlWorker(
 
         case IOCTL_D3DKMT_ACQUIREKEYEDMUTEX2:
         {
-            if (InputLength < sizeof(D3DKMT_ACQUIREKEYEDMUTEX2) || SystemBuffer == NULL)
+            if (min(InputLength, OutputLength) < sizeof(D3DKMT_ACQUIREKEYEDMUTEX2) || SystemBuffer == NULL)
                 return STATUS_BUFFER_TOO_SMALL;
             Status = DxgkAcquireKeyedMutex2((D3DKMT_ACQUIREKEYEDMUTEX2 *)SystemBuffer, EmbeddedBufferMode);
             if (NT_SUCCESS(Status))
@@ -14490,7 +14502,7 @@ DxgkpDispatchBufferedIoctlWorker(
 
         case IOCTL_D3DKMT_CREATEOVERLAY:
         {
-            if (InputLength < sizeof(D3DKMT_CREATEOVERLAY) || SystemBuffer == NULL)
+            if (min(InputLength, OutputLength) < sizeof(D3DKMT_CREATEOVERLAY) || SystemBuffer == NULL)
                 return STATUS_BUFFER_TOO_SMALL;
             Status = DxgkCreateOverlayWithAccessMode(
                          (D3DKMT_CREATEOVERLAY *)SystemBuffer,
@@ -14528,7 +14540,7 @@ DxgkpDispatchBufferedIoctlWorker(
 
         case IOCTL_D3DKMT_GETOVERLAYSTATE:
         {
-            if (InputLength < sizeof(D3DKMT_GETOVERLAYSTATE) || SystemBuffer == NULL)
+            if (min(InputLength, OutputLength) < sizeof(D3DKMT_GETOVERLAYSTATE) || SystemBuffer == NULL)
                 return STATUS_BUFFER_TOO_SMALL;
             Status = DxgkGetOverlayState((D3DKMT_GETOVERLAYSTATE *)SystemBuffer);
             if (NT_SUCCESS(Status))
@@ -14690,7 +14702,7 @@ DxgkpDispatchBufferedIoctlWorker(
 
         case IOCTL_D3DKMT_CREATESYNCHRONIZATIONOBJECT2:
         {
-            if (InputLength < sizeof(D3DKMT_CREATESYNCHRONIZATIONOBJECT2) || SystemBuffer == NULL)
+            if (min(InputLength, OutputLength) < sizeof(D3DKMT_CREATESYNCHRONIZATIONOBJECT2) || SystemBuffer == NULL)
                 return STATUS_BUFFER_TOO_SMALL;
 
             Status = DxgkCreateSynchronizationObject2(
@@ -14731,7 +14743,7 @@ DxgkpDispatchBufferedIoctlWorker(
 
         case IOCTL_D3DKMT_CREATEPAGINGQUEUE:
         {
-            if (InputLength < sizeof(D3DKMT_CREATEPAGINGQUEUE) || SystemBuffer == NULL)
+            if (min(InputLength, OutputLength) < sizeof(D3DKMT_CREATEPAGINGQUEUE) || SystemBuffer == NULL)
                 return STATUS_BUFFER_TOO_SMALL;
 
             Status = DxgkCreatePagingQueue((D3DKMT_CREATEPAGINGQUEUE *)SystemBuffer);
@@ -14750,7 +14762,7 @@ DxgkpDispatchBufferedIoctlWorker(
 
         case IOCTL_D3DKMT_QUERYVIDEOMEMORYINFO:
         {
-            if (InputLength < sizeof(D3DKMT_QUERYVIDEOMEMORYINFO) || SystemBuffer == NULL)
+            if (min(InputLength, OutputLength) < sizeof(D3DKMT_QUERYVIDEOMEMORYINFO) || SystemBuffer == NULL)
                 return STATUS_BUFFER_TOO_SMALL;
 
             Status = DxgkQueryVideoMemoryInfo((D3DKMT_QUERYVIDEOMEMORYINFO *)SystemBuffer);

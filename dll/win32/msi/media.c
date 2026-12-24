@@ -475,6 +475,14 @@ static INT_PTR cabinet_copy_file(FDINOTIFICATIONTYPE fdint,
 
             handle = msi_create_file( data->package, tmpfileW, GENERIC_READ | GENERIC_WRITE, 0, CREATE_ALWAYS, attrs );
 
+#ifdef __REACTOS__
+            if (handle != INVALID_HANDLE_VALUE && !msi_plan_swap( data->package, path, tmpfileW ))
+            {
+                CloseHandle( handle );
+                handle = INVALID_HANDLE_VALUE;
+            }
+            if (handle == INVALID_HANDLE_VALUE)
+#else
             if (handle != INVALID_HANDLE_VALUE &&
                 msi_move_file( data->package, path, NULL, MOVEFILE_DELAY_UNTIL_REBOOT ) &&
                 msi_move_file( data->package, tmpfileW, path, MOVEFILE_DELAY_UNTIL_REBOOT ))
@@ -482,6 +490,7 @@ static INT_PTR cabinet_copy_file(FDINOTIFICATIONTYPE fdint,
                 data->package->need_reboot_at_end = 1;
             }
             else
+#endif
             {
                 WARN( "failed to schedule rename operation %s (error %lu)\n", debugstr_w(path), GetLastError() );
                 msi_delete_file( data->package, tmpfileW );

@@ -32,6 +32,7 @@ list(APPEND SOURCE
     msiquery.c
     package.c
     patch.c
+    pending.c
     record.c
     registry.c
     restore.c

@@ -555,10 +555,15 @@ static UINT copy_install_file(MSIPACKAGE *package, MSIFILE *file, LPWSTR source)
         free( pathW );
 
         if (msi_copy_file( package, source, tmpfileW, FALSE ) &&
+#ifdef __REACTOS__
+            msi_plan_swap( package, file->TargetPath, tmpfileW ))
+        {
+#else
             msi_move_file( package, file->TargetPath, NULL, MOVEFILE_DELAY_UNTIL_REBOOT ) &&
             msi_move_file( package, tmpfileW, file->TargetPath, MOVEFILE_DELAY_UNTIL_REBOOT ))
         {
             package->need_reboot_at_end = 1;
+#endif
             gle = ERROR_SUCCESS;
         }
         else

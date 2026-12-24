@@ -508,6 +508,7 @@ typedef struct tagMSIPACKAGE
     unsigned char restoring : 1;
     unsigned char restore_failed : 1;
     struct list removed_products;
+    struct list planned_swaps;
     BYTE *restore_data;
     DWORD restore_size;
     const BYTE *restore_pos;
@@ -1147,6 +1148,9 @@ extern UINT msi_set_last_used_source(LPCWSTR product, LPCWSTR usersid,
                         MSIINSTALLCONTEXT context, DWORD options, LPCWSTR value);
 extern UINT msi_create_empty_local_file(LPWSTR path, LPCWSTR suffix);
 #ifdef __REACTOS__
+extern BOOL msi_plan_swap(MSIPACKAGE *package, const WCHAR *target, const WCHAR *tmpfile);
+extern void msi_cancel_swaps(MSIPACKAGE *package);
+extern void msi_forget_swaps(MSIPACKAGE *package);
 extern void msi_set_shell_folders(MSIPACKAGE *package);
 extern BOOL msi_execute_needs_elevation(MSIPACKAGE *package);
 extern UINT msi_execute_elevated(MSIPACKAGE *package);

@@ -59,7 +59,8 @@ static BOOLEAN NTAPI VerifyCallback(CALLBACKCOMMAND command, ULONG sub, PVOID in
         }
         case DONE:
             r->Completed = true;
-            r->Clean = *(PBOOLEAN)info != FALSE;
+            /* TRUE only says that the check ran; the status says whether problems were found */
+            r->Clean = *(PBOOLEAN)info != FALSE && sub != 0xC0000032 /* STATUS_DISK_CORRUPT_ERROR */;
             r->Status = sub;
             break;
         default:

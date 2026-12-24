@@ -207,8 +207,9 @@ function(add_rust_executable _target)
         VERBATIM)
 
     # Not the program itself: CMake takes a file <target>.exe for the target, which would then depend on itself
+    # Not the program itself: CMake takes a file <target>.exe for the target,
+    # which would then depend on itself. An IMPORTED EXECUTABLE claiming the
+    # same path makes the generator drop the output rule for it, so the file
+    # is consumed through the stamp target and an explicit FILE reference.
     add_custom_target(${_target}_rust DEPENDS ${_out}.stamp)
-    add_executable(${_target} IMPORTED GLOBAL)
-    set_target_properties(${_target} PROPERTIES IMPORTED_LOCATION ${_out})
-    add_dependencies(${_target} ${_target}_rust)
 endfunction()

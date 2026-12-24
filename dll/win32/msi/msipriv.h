@@ -1142,6 +1142,7 @@ extern UINT msi_create_empty_local_file(LPWSTR path, LPCWSTR suffix);
 extern void msi_set_shell_folders(MSIPACKAGE *package);
 extern BOOL msi_execute_needs_elevation(MSIPACKAGE *package);
 extern UINT msi_execute_elevated(MSIPACKAGE *package);
+extern BOOL msi_lua_origin(const WCHAR *package, WCHAR *origin);
 extern void msi_elevated_connect(MSIPACKAGE *package);
 extern void msi_elevated_disconnect(MSIPACKAGE *package);
 extern INT msi_elevated_message(MSIPACKAGE *package, INSTALLMESSAGE type, MSIRECORD *record);

@@ -114,6 +114,8 @@ ServiceMain(
 
     UpdateServiceStatus(SERVICE_START_PENDING, NO_ERROR);
 
+    SweepLuaStages();
+
     dwError = StartRpcServer();
     if (dwError != ERROR_SUCCESS)
     {

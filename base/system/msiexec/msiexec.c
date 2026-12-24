@@ -768,47 +768,38 @@ static BOOL file_directly_in(HANDLE file, const WCHAR *dir)
            file_final[len] == '\\' && !wcschr(file_final + len + 1, '\\');
 }
 
-/* A standard user's hand-off runs as the administrator whose credentials were given, so the file's owner names the client */
-static BOOL file_in_owner_temp(HANDLE file)
-{
-    static const WCHAR list[] = L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\ProfileList\\";
-    WCHAR key[256], profile[MAX_PATH], temp[MAX_PATH], *sid_text = NULL;
-    PSECURITY_DESCRIPTOR sd = NULL;
-    DWORD size = sizeof(profile);
-    PSID owner = NULL;
-    BOOL ok = FALSE;
+static WCHAR lua_stage[MAX_PATH];
 
-    if (GetSecurityInfo(file, SE_FILE_OBJECT, OWNER_SECURITY_INFORMATION, &owner, NULL, NULL, NULL, &sd) ||
-        !owner || !ConvertSidToStringSidW(owner, &sid_text))
-        goto done;
-    if (lstrlenW(list) + lstrlenW(sid_text) >= ARRAY_SIZE(key))
-        goto done;
-    lstrcpyW(key, list);
-    lstrcatW(key, sid_text);
-    if (RegGetValueW(HKEY_LOCAL_MACHINE, key, L"ProfileImagePath", RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ | RRF_NOEXPAND, NULL,
-                     profile, &size))
-        goto done;
-    size = ExpandEnvironmentStringsW(profile, temp, ARRAY_SIZE(temp));
-    if (!size || size + 20 > ARRAY_SIZE(temp))
-        goto done;
-    lstrcatW(temp, L"\\AppData\\Local\\Temp");
-    ok = file_directly_in(file, temp);
-done:
-    if (sid_text)
-        LocalFree(sid_text);
-    if (sd)
-        LocalFree(sd);
+static BOOL lua_stage_dir(const WCHAR *package)
+{
+    WCHAR root[MAX_PATH], final[MAX_PATH], *slash;
+    UINT len = GetSystemWindowsDirectoryW(root, ARRAY_SIZE(root));
+    HANDLE handle;
+    DWORD flen;
+    BOOL ok;
+
+    if (!len || len + 16 >= ARRAY_SIZE(root))
+        return FALSE;
+    lstrcatW(root, L"\\Installer\\$Lua");
+    handle = CreateFileW(package, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
+    if (handle == INVALID_HANDLE_VALUE)
+        return FALSE;
+    flen = GetFinalPathNameByHandleW(handle, final, ARRAY_SIZE(final), FILE_NAME_NORMALIZED | VOLUME_NAME_DOS);
+    CloseHandle(handle);
+    if (!flen || flen >= ARRAY_SIZE(final) || !(slash = wcsrchr(final, '\\')))
+        return FALSE;
+    *slash = 0;
+    if (!(slash = wcsrchr(final, '\\')) || slash[1] != '{')
+        return FALSE;
+    handle = CreateFileW(final, FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL,
+                         OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, NULL);
+    if (handle == INVALID_HANDLE_VALUE)
+        return FALSE;
+    ok = file_directly_in(handle, root);
+    CloseHandle(handle);
+    if (ok)
+        lstrcpyW(lua_stage, final);
     return ok;
-}
-
-/* msi.dll writes the state file directly in the client's own temporary directory; judged by the opened handle */
-static BOOL lua_state_in_temp(HANDLE file)
-{
-    WCHAR dir[MAX_PATH];
-
-    if (GetTempPathW(ARRAY_SIZE(dir), dir) && file_directly_in(file, dir))
-        return TRUE;
-    return file_in_owner_temp(file);
 }
 
 static WCHAR *lua_execute_state(int argc, WCHAR **argv)
@@ -831,7 +822,7 @@ static WCHAR *lua_execute_state(int argc, WCHAR **argv)
     free(path);
     if (handle == INVALID_HANDLE_VALUE)
         return NULL;
-    if (!lua_state_in_temp(handle))
+    if (!file_directly_in(handle, lua_stage))
     {
         CloseHandle(handle);
         return NULL;
@@ -974,8 +965,16 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
 		LuaExecute = TRUE;
 	if (LuaExecute)
 	{
-		if (!lua_execute_form_ok(argc, argvW))
+		WCHAR *staged;
+
+		if (!lua_execute_form_ok(argc, argvW) || !(staged = remove_quotes(argvW[3])))
 			return ERROR_INVALID_COMMAND_LINE;
+		if (!lua_stage_dir(staged))
+		{
+			free(staged);
+			return ERROR_INVALID_COMMAND_LINE;
+		}
+		free(staged);
 		/* a run that is still not elevated must not hand off again */
 		if (!lua_execute_elevated())
 			return ERROR_INSTALL_FAILURE;
@@ -1456,6 +1455,9 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
 		else
 		{
 			if ((ReturnCode = MsiInstallProductW(package_unquoted, Properties)) == ERROR_FILE_NOT_FOUND
+#ifdef __REACTOS__
+					&& !LuaExecute
+#endif
 					&& (path = get_path_with_extension(package_unquoted)))
 			{
 				ReturnCode = MsiInstallProductW(path, Properties);

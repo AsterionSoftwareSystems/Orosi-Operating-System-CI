@@ -53,6 +53,9 @@ StartRpcServer(VOID);
 DWORD
 StopRpcServer(VOID);
 
+VOID
+SweepLuaStages(VOID);
+
 /* autoelev.c */
 PCWSTR
 GetCommandArguments(

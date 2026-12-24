@@ -902,7 +902,7 @@ AfdPacketSocketWriteData(PDEVICE_OBJECT DeviceObject, PIRP Irp,
                                       Address[0].AddressType );
 
         if( FCB->LocalAddress ) {
-            Status = WarmSocketForBind( FCB, AFD_SHARE_WILDCARD );
+            Status = WarmSocketForBind( FCB, AFD_SHARE_WILDCARD, NULL );
 
             if( NT_SUCCESS(Status) )
                 FCB->SharedData.State = SOCKET_STATE_BOUND;

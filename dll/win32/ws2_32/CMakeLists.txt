@@ -44,6 +44,7 @@ list(APPEND SOURCE
     src/send.c
     src/sockctrl.c
     src/socklife.c
+    src/spinfo.c
     src/spinstal.c
     src/sputil.c
     src/startup.c

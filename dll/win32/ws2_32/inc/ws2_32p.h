@@ -755,6 +755,10 @@ PTCATALOG
 WSAAPI
 WsTcAllocate(VOID);
 
+PTCATALOG
+WSAAPI
+OpenInitializedCatalog(VOID);
+
 VOID
 WSAAPI
 WsTcDelete(IN PTCATALOG Catalog);

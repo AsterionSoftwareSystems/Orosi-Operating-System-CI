@@ -79,8 +79,33 @@ TestAbbreviation(PCWSTR Abbreviation, PCWSTR Numeric)
     }
 }
 
+static void
+TestMask(PCWSTR Input, BOOL Accepted, ACCESS_MASK Mask)
+{
+    PSECURITY_DESCRIPTOR Descriptor = NULL;
+    BOOL Present, Defaulted, Result;
+    PACL Dacl = NULL;
+    PACCESS_ALLOWED_ACE Ace;
+
+    Result = ConvertStringSecurityDescriptorToSecurityDescriptorW(Input, SDDL_REVISION_1, &Descriptor, NULL);
+    ok(Result == Accepted, "%s: result %d, error %lu\n", wine_dbgstr_w(Input), Result, GetLastError());
+    if (!Result)
+        return;
+
+    ok(GetSecurityDescriptorDacl(Descriptor, &Present, &Dacl, &Defaulted) && Present && Dacl, "%s: no DACL\n", wine_dbgstr_w(Input));
+    if (Dacl && GetAce(Dacl, 0, (PVOID *)&Ace))
+        ok(Ace->Mask == Mask, "%s: mask 0x%lx, expected 0x%lx\n", wine_dbgstr_w(Input), Ace->Mask, Mask);
+    LocalFree(Descriptor);
+}
+
 START_TEST(SddlMandatoryLabel)
 {
+    /* A mask can be a number, zero included */
+    TestMask(L"D:(A;;0x1200a9;;;WD)", TRUE, 0x1200a9);
+    TestMask(L"D:(A;;0x0;;;WD)", TRUE, 0);
+    TestMask(L"D:(A;;0;;;WD)", TRUE, 0);
+    TestMask(L"D:(A;;0x;;;WD)", FALSE, 0);
+
     /* A label ACE printed as part of the SACL keeps its type and policy */
     TestRoundTrip(L"S:(ML;OICI;NW;;;HI)", SACL_SECURITY_INFORMATION, L"S:(ML;OICI;NW;;;HI)");
     TestRoundTrip(L"S:(ML;;NWNRNX;;;LW)", SACL_SECURITY_INFORMATION, L"S:(ML;;NRNWNX;;;LW)");

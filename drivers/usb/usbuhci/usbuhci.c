@@ -97,53 +97,60 @@ UhciFrameHasPassed(IN ULONG CurrentFrame,
 }
 
 static
-PUHCI_HCD_TD
-NTAPI
-UhciGetFrameListTD(IN PUHCI_EXTENSION UhciExtension,
-                   IN PUHCI_ENDPOINT UhciEndpoint,
-                   IN ULONG Link)
-{
-    if (Link & (UHCI_TD_LINK_PTR_TERMINATE | UHCI_TD_LINK_PTR_QH))
-        return NULL;
-
-    return RegPacket.UsbPortGetMappedVirtualAddress(Link & UHCI_TD_LINK_POINTER_MASK,
-                                                    UhciExtension,
-                                                    UhciEndpoint);
-}
-
-static
 VOID
 NTAPI
 UhciUnlinkIsoTDFromFrameList(IN PUHCI_EXTENSION UhciExtension,
-                             IN PUHCI_ENDPOINT UhciEndpoint,
                              IN PUHCI_HCD_TD TargetTD)
 {
     PUHCI_HC_RESOURCES UhciResources;
-    ULONG Frame;
+    PUHCI_HCD_TD PrevTD = NULL;
+    PUHCI_HCD_TD TD;
+    PULONG Link;
+    ULONG LinkPA;
+    ULONG SofOffset;
+    ULONG ix;
 
     UhciResources = UhciExtension->HcResourcesVA;
 
-    for (Frame = 0; Frame < UHCI_FRAME_LIST_MAX_ENTRIES; Frame++)
+    TD = UhciResources->IsoFrameTD[TargetTD->FrameIndex];
+    while (TD && TD != TargetTD)
     {
-        PULONG Link;
-        ULONG LinkValue;
-        PUHCI_HCD_TD TD;
+        PrevTD = TD;
+        TD = TD->NextFrameTD;
+    }
 
-        Link = &UhciResources->FrameList[Frame];
-        LinkValue = *Link;
+    if (!TD)
+        return;
 
-        while ((TD = UhciGetFrameListTD(UhciExtension, UhciEndpoint, LinkValue)) != NULL)
+    if (PrevTD)
+    {
+        PrevTD->NextFrameTD = TargetTD->NextFrameTD;
+        Link = &PrevTD->HwTD.NextElement;
+    }
+    else
+    {
+        UhciResources->IsoFrameTD[TargetTD->FrameIndex] = TargetTD->NextFrameTD;
+        Link = &UhciResources->FrameList[TargetTD->FrameIndex];
+    }
+
+    TargetTD->NextFrameTD = NULL;
+
+    /* UhciInterruptNextSOF can put its TDs in front, UhciCleanupFrameList can already have dropped the TD */
+    for (ix = 0; ix <= UHCI_MAX_STATIC_SOF_TDS; ix++)
+    {
+        LinkPA = *Link & UHCI_TD_LINK_POINTER_MASK;
+
+        if (LinkPA == TargetTD->PhysicalAddress)
         {
-            if (TD == TargetTD)
-            {
-                *Link = TD->HwTD.NextElement;
-                LinkValue = *Link;
-                continue;
-            }
-
-            Link = &TD->HwTD.NextElement;
-            LinkValue = *Link;
+            *Link = TargetTD->HwTD.NextElement;
+            break;
         }
+
+        SofOffset = LinkPA - UhciExtension->SOF_HcdTDs->PhysicalAddress;
+        if (SofOffset >= sizeof(UhciResources->StaticSofTD))
+            break;
+
+        Link = &UhciExtension->SOF_HcdTDs[SofOffset / sizeof(UHCI_HCD_TD)].HwTD.NextElement;
     }
 }
 
@@ -187,6 +194,16 @@ UhciGetIsoPacketPhysicalAddress(IN PUSBPORT_SCATTER_GATHER_LIST SgList,
             ElementOffset = Offset - ElementStart;
             *PhysicalAddress = SgElement->SgPhysicalAddress.LowPart + ElementOffset;
             *ChunkLength = ElementEnd - Offset;
+
+            /* A packet has to go out in one TD, the elements end at every page */
+            while (*ChunkLength < RemainingLength &&
+                   ++Index < SgList->SgElementCount &&
+                   SgList->SgElement[Index].SgPhysicalAddress.LowPart ==
+                       *PhysicalAddress + *ChunkLength)
+            {
+                *ChunkLength += SgList->SgElement[Index].SgTransferLength;
+            }
+
             if (*ChunkLength > RemainingLength)
                 *ChunkLength = RemainingLength;
             return TRUE;
@@ -220,6 +237,52 @@ UhciMpStatusFromUsbdStatus(IN USBD_STATUS UsbdStatus)
 static
 VOID
 NTAPI
+UhciUnlinkSofTDFromFrameList(IN PUHCI_EXTENSION UhciExtension,
+                             IN PUHCI_HCD_TD TargetTD)
+{
+    PUHCI_HC_RESOURCES UhciResources;
+    PUHCI_HCD_TD IsoTD;
+    PULONG Link;
+    ULONG LinkPA;
+    ULONG SofOffset;
+    ULONG ix = 0;
+
+    UhciResources = UhciExtension->HcResourcesVA;
+
+    Link = &UhciResources->FrameList[TargetTD->FrameIndex];
+    IsoTD = UhciResources->IsoFrameTD[TargetTD->FrameIndex];
+
+    while (ix <= UHCI_MAX_STATIC_SOF_TDS)
+    {
+        LinkPA = *Link & UHCI_TD_LINK_POINTER_MASK;
+
+        if (LinkPA == TargetTD->PhysicalAddress)
+        {
+            *Link = TargetTD->HwTD.NextElement;
+            break;
+        }
+
+        SofOffset = LinkPA - UhciExtension->SOF_HcdTDs->PhysicalAddress;
+        if (SofOffset < sizeof(UhciResources->StaticSofTD))
+        {
+            Link = &UhciExtension->SOF_HcdTDs[SofOffset / sizeof(UHCI_HCD_TD)].HwTD.NextElement;
+            ix++;
+        }
+        else if (IsoTD && LinkPA == IsoTD->PhysicalAddress)
+        {
+            Link = &IsoTD->HwTD.NextElement;
+            IsoTD = IsoTD->NextFrameTD;
+        }
+        else
+        {
+            break;
+        }
+    }
+}
+
+static
+VOID
+NTAPI
 UhciReleaseIsoTransferTDs(IN PUHCI_EXTENSION UhciExtension,
                           IN PUHCI_ENDPOINT UhciEndpoint,
                           IN PUHCI_TRANSFER UhciTransfer,
@@ -239,7 +302,7 @@ UhciReleaseIsoTransferTDs(IN PUHCI_EXTENSION UhciExtension,
         {
             ULONG PacketIndex;
 
-            UhciUnlinkIsoTDFromFrameList(UhciExtension, UhciEndpoint, TD);
+            UhciUnlinkIsoTDFromFrameList(UhciExtension, TD);
 
             PacketIndex = TD->SetupPacket.wIndex.W;
             if (UhciTransfer->IsoBlock &&
@@ -265,7 +328,7 @@ UhciReleaseIsoTransferTDs(IN PUHCI_EXTENSION UhciExtension,
             if (UhciTransfer->PendingTds)
                 UhciTransfer->PendingTds--;
 
-            TD->HwTD.NextElement = 0;
+            TD->HwTD.NextElement = UHCI_TD_LINK_PTR_TERMINATE;
             TD->HwTD.ControlStatus.AsULONG = 0;
             TD->HwTD.Token.AsULONG = 0;
             TD->HwTD.Buffer = 0;
@@ -289,7 +352,7 @@ UhciReleaseIsoTransferTDs(IN PUHCI_EXTENSION UhciExtension,
         if (TD->UhciTransfer != UhciTransfer)
             continue;
 
-        UhciUnlinkIsoTDFromFrameList(UhciExtension, UhciEndpoint, TD);
+        UhciUnlinkIsoTDFromFrameList(UhciExtension, TD);
 
         PacketIndex = TD->SetupPacket.wIndex.W;
         if (UhciTransfer->IsoBlock &&
@@ -307,7 +370,7 @@ UhciReleaseIsoTransferTDs(IN PUHCI_EXTENSION UhciExtension,
         if (UhciTransfer->PendingTds)
             UhciTransfer->PendingTds--;
 
-        TD->HwTD.NextElement = 0;
+        TD->HwTD.NextElement = UHCI_TD_LINK_PTR_TERMINATE;
         TD->HwTD.ControlStatus.AsULONG = 0;
         TD->HwTD.Token.AsULONG = 0;
         TD->HwTD.Buffer = 0;
@@ -628,7 +691,7 @@ UhciCloseEndpoint(IN PVOID uhciExtension,
         {
             TD = &UhciEndpoint->FirstTD[Index];
             if (TD->Flags & UHCI_HCD_TD_FLAG_ALLOCATED)
-                UhciUnlinkIsoTDFromFrameList(UhciExtension, UhciEndpoint, TD);
+                UhciUnlinkIsoTDFromFrameList(UhciExtension, TD);
         }
     }
 
@@ -902,6 +965,8 @@ UhciInitializeSchedule(IN PUHCI_EXTENSION UhciExtension,
 
     PhysicalAddress = StaticBulkTdPA | UHCI_QH_ELEMENT_LINK_PTR_TD;
     UhciExtension->BulkQH->HwQH.NextElement = PhysicalAddress;
+
+    RtlZeroMemory(HcResourcesVA->IsoFrameTD, sizeof(HcResourcesVA->IsoFrameTD));
 
     /* Set Frame List pointers */
     for (Idx = 0; Idx < UHCI_FRAME_LIST_MAX_ENTRIES; Idx++)
@@ -1988,7 +2053,7 @@ UhciProcessDoneNonIsoTD(IN PUHCI_EXTENSION UhciExtension,
 
     UhciEndpoint->AllocatedTDs--;
 
-    TD->HwTD.NextElement = 0;
+    TD->HwTD.NextElement = UHCI_TD_LINK_PTR_TERMINATE;
     TD->UhciTransfer = NULL;
     TD->Flags = 0;
 
@@ -2027,6 +2092,8 @@ UhciIsochTransfer(IN PVOID ehciExtension,
     ULONG PacketIndex;
     ULONG CurrentFrame;
     ULONG StartFrame;
+    ULONG NextFrame;
+    PUSBPORT_ISO_BLOCK LastIsoBlock;
     ULONG MaxIsoPacketSize;
     UCHAR PIDCode;
     USHORT DeviceSpeed;
@@ -2074,6 +2141,16 @@ UhciIsochTransfer(IN PVOID ehciExtension,
     if (IsoBlock->TransferFlags & USBD_START_ISO_TRANSFER_ASAP)
     {
         StartFrame = CurrentFrame + 2;
+
+        if (UhciEndpoint->TailTD)
+        {
+            LastIsoBlock = UhciEndpoint->TailTD->UhciTransfer->IsoBlock;
+            NextFrame = LastIsoBlock->StartFrame + LastIsoBlock->NumberOfPackets;
+
+            if (!UhciFrameHasPassed(StartFrame, NextFrame))
+                StartFrame = NextFrame;
+        }
+
         IsoBlock->StartFrame = StartFrame;
     }
     else
@@ -2106,6 +2183,7 @@ UhciIsochTransfer(IN PVOID ehciExtension,
         Packet = &IsoBlock->Packets[PacketIndex];
         PacketOffset = Packet->Offset;
         PacketRemaining = Packet->Length;
+        FrameIndex = (StartFrame + PacketIndex) & UHCI_FRAME_LIST_INDEX_MASK;
 
         do
         {
@@ -2154,6 +2232,8 @@ UhciIsochTransfer(IN PVOID ehciExtension,
 
             TD->UhciTransfer = UhciTransfer;
             TD->SetupPacket.wIndex.W = (USHORT)PacketIndex;
+            TD->FrameIndex = FrameIndex;
+            TD->NextFrameTD = NULL;
             TD->Flags |= UHCI_HCD_TD_FLAG_PROCESSED;
 
             if (PacketLastTD)
@@ -2161,6 +2241,7 @@ UhciIsochTransfer(IN PVOID ehciExtension,
                 PacketLastTD->HwTD.NextElement =
                     TD->PhysicalAddress & UHCI_TD_LINK_POINTER_MASK;
                 PacketLastTD->NextHcdTD = TD;
+                PacketLastTD->NextFrameTD = TD;
             }
             else
             {
@@ -2180,7 +2261,10 @@ UhciIsochTransfer(IN PVOID ehciExtension,
         }
         while (PacketRemaining);
 
-        FrameIndex = (StartFrame + PacketIndex) & UHCI_FRAME_LIST_INDEX_MASK;
+        PacketLastTD->NextFrameTD =
+            UhciExtension->HcResourcesVA->IsoFrameTD[FrameIndex];
+        UhciExtension->HcResourcesVA->IsoFrameTD[FrameIndex] = PacketFirstTD;
+
         PacketLastTD->HwTD.NextElement =
             UhciExtension->HcResourcesVA->FrameList[FrameIndex];
         UhciExtension->HcResourcesVA->FrameList[FrameIndex] =
@@ -2266,7 +2350,7 @@ UhciAbortNonIsoTransfer(IN PUHCI_EXTENSION UhciExtension,
 
             DPRINT_UHCI("UhciAbortNonIsoTransfer: Active TD - %p\n", TD);
 
-            TD->HwTD.NextElement = 0;
+            TD->HwTD.NextElement = UHCI_TD_LINK_PTR_TERMINATE;
             TD->Flags = 0;
             TD->UhciTransfer = NULL;
         }
@@ -2669,7 +2753,10 @@ UhciPollIsoEndpoint(IN PUHCI_EXTENSION UhciExtension,
         }
         else
         {
-            PacketStatus = UhciGetErrorFromTD(UhciExtension, TD);
+            PacketStatus = USBD_STATUS_SUCCESS;
+            if (TD->HwTD.ControlStatus.Status & UHCI_TD_STS_ERRORS)
+                PacketStatus = UhciGetErrorFromTD(UhciExtension, TD);
+
             if (PacketStatus == USBD_STATUS_SUCCESS &&
                 TD->HwTD.ControlStatus.ActualLength != UHCI_TD_LENGTH_NULL)
             {
@@ -2689,7 +2776,7 @@ UhciPollIsoEndpoint(IN PUHCI_EXTENSION UhciExtension,
             Packet->Status = PacketStatus;
         }
 
-        UhciUnlinkIsoTDFromFrameList(UhciExtension, UhciEndpoint, TD);
+        UhciUnlinkIsoTDFromFrameList(UhciExtension, TD);
 
         UhciEndpoint->HeadTD = NextTD;
         if (UhciEndpoint->TailTD == TD)
@@ -2698,7 +2785,7 @@ UhciPollIsoEndpoint(IN PUHCI_EXTENSION UhciExtension,
         if (UhciEndpoint->AllocatedTDs)
             UhciEndpoint->AllocatedTDs--;
 
-        TD->HwTD.NextElement = 0;
+        TD->HwTD.NextElement = UHCI_TD_LINK_PTR_TERMINATE;
         TD->HwTD.ControlStatus.AsULONG = 0;
         TD->HwTD.Token.AsULONG = 0;
         TD->HwTD.Buffer = 0;
@@ -3140,12 +3227,15 @@ UhciInterruptNextSOF(IN PVOID uhciExtension)
 
         if (SofFrame < CurrentFrame)
         {
+            UhciUnlinkSofTDFromFrameList(UhciExtension, SOF_HcdTDs);
+
             SOF_HcdTDs->Frame = NextFrame;
             SOF_HcdTDs->Flags |= UHCI_HCD_TD_FLAG_GOOD_FRAME;
 
             /* Insert SOF_HcdTD (InterruptOnComplete = TRUE) in Frame List */
             UhciResources = UhciExtension->HcResourcesVA;
             Idx = SOF_HcdTDs->Frame & UHCI_FRAME_LIST_INDEX_MASK;
+            SOF_HcdTDs->FrameIndex = Idx;
 
             InterlockedExchange((PLONG)&SOF_HcdTDs->HwTD.NextElement,
                                 UhciResources->FrameList[Idx]);

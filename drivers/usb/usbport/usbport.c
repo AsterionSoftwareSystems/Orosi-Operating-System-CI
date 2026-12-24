@@ -181,6 +181,58 @@ USBPORT_UhciNeedsPacketAlignedBounce(IN PUSBPORT_DEVICE_EXTENSION FdoExtension,
            (PAGE_SIZE % MaxPacketSize) != 0;
 }
 
+static
+BOOLEAN
+USBPORT_UhciNeedsIsoBounce(IN PUSBPORT_DEVICE_EXTENSION FdoExtension,
+                           IN PURB Urb,
+                           IN PMDL Mdl,
+                           IN SIZE_T TransferLength)
+{
+    PFN_NUMBER *PfnArray;
+    SIZE_T Offset;
+    SIZE_T NextOffset;
+    SIZE_T Page;
+    ULONG_PTR ByteOffset;
+    ULONG PacketCount;
+    ULONG ix;
+
+    if (!FdoExtension ||
+        !FdoExtension->MiniPortInterface ||
+        FdoExtension->MiniPortInterface->Packet.MiniPortVersion != USB_MINIPORT_VERSION_UHCI)
+    {
+        return FALSE;
+    }
+
+    PfnArray = MmGetMdlPfnArray(Mdl);
+    ByteOffset = (ULONG_PTR)MmGetMdlVirtualAddress(Mdl) & (PAGE_SIZE - 1);
+    PacketCount = Urb->UrbIsochronousTransfer.NumberOfPackets;
+
+    for (ix = 0; ix < PacketCount; ix++)
+    {
+        Offset = Urb->UrbIsochronousTransfer.IsoPacket[ix].Offset;
+        NextOffset = (ix + 1 < PacketCount) ?
+                     Urb->UrbIsochronousTransfer.IsoPacket[ix + 1].Offset :
+                     TransferLength;
+
+        /* USBPORT_InitializeIsoTransfer rejects these */
+        if (NextOffset < Offset || NextOffset > TransferLength)
+            return FALSE;
+
+        if (NextOffset == Offset)
+            continue;
+
+        for (Page = (ByteOffset + Offset) >> PAGE_SHIFT;
+             Page < (ByteOffset + NextOffset - 1) >> PAGE_SHIFT;
+             Page++)
+        {
+            if (PfnArray[Page + 1] != PfnArray[Page] + 1)
+                return TRUE;
+        }
+    }
+
+    return FALSE;
+}
+
 NTSTATUS
 USBPORT_SetupTransferBounceBuffer(IN PDEVICE_OBJECT FdoDevice,
                                   IN PUSBPORT_TRANSFER Transfer,
@@ -213,9 +265,16 @@ USBPORT_SetupTransferBounceBuffer(IN PDEVICE_OBJECT FdoDevice,
      * buffering (and copy-back) for xHCI miniports.
      */
     FdoExtension = FdoDevice ? FdoDevice->DeviceExtension : NULL;
-    if (FdoExtension &&
-        FdoExtension->MiniPortInterface &&
-        FdoExtension->MiniPortInterface->Packet.MiniPortVersion == USB_MINIPORT_VERSION_XHCI)
+    if (Transfer->Flags & TRANSFER_FLAG_ISO)
+    {
+        NeedsBounce = USBPORT_UhciNeedsIsoBounce(FdoExtension,
+                                                 Urb,
+                                                 OriginalMdl,
+                                                 TransferLength);
+    }
+    else if (FdoExtension &&
+             FdoExtension->MiniPortInterface &&
+             FdoExtension->MiniPortInterface->Packet.MiniPortVersion == USB_MINIPORT_VERSION_XHCI)
     {
         if (!Transfer->Endpoint ||
             Transfer->Endpoint->EndpointProperties.TransferType != USBPORT_TRANSFER_TYPE_CONTROL ||
@@ -4075,7 +4134,8 @@ SkipDmaCleanup:
             Transfer->BounceBuffer &&
             Transfer->BounceOriginalVa)
         {
-            if (BytesToCopy == 0 && Transfer->TransferParameters.TransferBufferLength)
+            /* Short isochronous packets leave gaps, the data does not end at CompletedTransferLen */
+            if (BytesToCopy == 0 || (Transfer->Flags & TRANSFER_FLAG_ISO))
                 BytesToCopy = Transfer->TransferParameters.TransferBufferLength;
             if (BytesToCopy > Transfer->BounceBufferLength)
                 BytesToCopy = Transfer->BounceBufferLength;
@@ -4893,9 +4953,7 @@ USBPORT_AllocateTransfer(IN PDEVICE_OBJECT FdoDevice,
     Urb->UrbControlTransfer.hca.Reserved8[0] = Transfer;
     Urb->UrbHeader.UsbdFlags |= USBD_FLAG_ALLOCATED_TRANSFER;
 
-    if (TransferLength &&
-        Transfer->TransferBufferMDL &&
-        !(Transfer->Flags & TRANSFER_FLAG_ISO))
+    if (TransferLength && Transfer->TransferBufferMDL)
     {
         NTSTATUS BounceStatus;
 

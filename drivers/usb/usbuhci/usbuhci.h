@@ -60,10 +60,12 @@ typedef struct _UHCI_HCD_TD {
 #endif
   } DUMMYUNIONNAME;
   LIST_ENTRY TdLink;
+  struct _UHCI_HCD_TD * NextFrameTD;
+  ULONG FrameIndex;
 #ifndef _WIN64
-  ULONG Padded[4];
+  ULONG Padded[2];
 #else
-  ULONG Padded[15];
+  ULONG Padded[13];
 #endif
 } UHCI_HCD_TD, *PUHCI_HCD_TD;
 
@@ -147,6 +149,7 @@ typedef struct _UHCI_HC_RESOURCES {
   UHCI_HCD_TD StaticBulkTD;
   UHCI_HCD_TD StaticTD;
   UHCI_HCD_TD StaticSofTD[UHCI_MAX_STATIC_SOF_TDS];
+  PUHCI_HCD_TD IsoFrameTD[UHCI_FRAME_LIST_MAX_ENTRIES];
 } UHCI_HC_RESOURCES, *PUHCI_HC_RESOURCES;
 
 #define UHCI_EXTENSION_FLAG_SUSPENDED  0x00000002

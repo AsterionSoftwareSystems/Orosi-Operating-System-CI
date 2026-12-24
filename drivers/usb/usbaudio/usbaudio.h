@@ -585,7 +585,6 @@ typedef struct _DEVICE_EXTENSION
     PDEVICE_OBJECT LowerDevice;
     PUSB_CONFIGURATION_DESCRIPTOR ConfigurationDescriptor;
     PUSB_DEVICE_DESCRIPTOR DeviceDescriptor;
-    PUSBD_INTERFACE_INFORMATION InterfaceInfo;
     USBD_CONFIGURATION_HANDLE ConfigurationHandle;
     UCHAR AudioControlInterfaceNumber;
     PNODE_CONTEXT NodeContext;

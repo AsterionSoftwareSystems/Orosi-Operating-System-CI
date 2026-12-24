@@ -232,6 +232,12 @@ CIrpQueue::AddMapping(
             HeaderLength = Header->FrameExtent;
         }
 
+        if (!HeaderLength || !Mdl)
+        {
+            FreeItem(StreamData, TAG_PORTCLASS);
+            return STATUS_INVALID_BUFFER_SIZE;
+        }
+
         // increment available data
         TotalStreamData += HeaderLength;
 

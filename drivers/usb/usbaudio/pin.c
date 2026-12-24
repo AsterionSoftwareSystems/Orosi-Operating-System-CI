@@ -22,42 +22,6 @@ typedef struct
     USHORT ValidBitsPerSample;
 } USB_AUDIO_PCM_FORMAT, *PUSB_AUDIO_PCM_FORMAT;
 
-NTSTATUS
-GetMaxPacketSizeForInterface(
-    IN PUSB_CONFIGURATION_DESCRIPTOR ConfigurationDescriptor,
-    IN PUSB_INTERFACE_DESCRIPTOR InterfaceDescriptor,
-    KSPIN_DATAFLOW DataFlow)
-{
-    PUSB_COMMON_DESCRIPTOR CommonDescriptor;
-    PUSB_ENDPOINT_DESCRIPTOR EndpointDescriptor;
-
-    /* loop descriptors */
-    CommonDescriptor = (PUSB_COMMON_DESCRIPTOR)((ULONG_PTR)InterfaceDescriptor + InterfaceDescriptor->bLength);
-    ASSERT(InterfaceDescriptor->bNumEndpoints > 0);
-    while (CommonDescriptor)
-    {
-        if (CommonDescriptor->bDescriptorType == USB_ENDPOINT_DESCRIPTOR_TYPE)
-        {
-            EndpointDescriptor = (PUSB_ENDPOINT_DESCRIPTOR)CommonDescriptor;
-            return EndpointDescriptor->wMaxPacketSize;
-        }
-
-        if (CommonDescriptor->bDescriptorType == USB_INTERFACE_DESCRIPTOR_TYPE)
-        {
-            /* reached next interface descriptor */
-            break;
-        }
-
-        if ((ULONG_PTR)CommonDescriptor + CommonDescriptor->bLength >= ((ULONG_PTR)ConfigurationDescriptor + ConfigurationDescriptor->wTotalLength))
-            break;
-
-        CommonDescriptor = (PUSB_COMMON_DESCRIPTOR)((ULONG_PTR)CommonDescriptor + CommonDescriptor->bLength);
-    }
-
-    /* default to 100 */
-    return 100;
-}
-
 static
 ULONG
 UsbAudioCountSetBits(
@@ -490,56 +454,6 @@ UsbAudioAllocCaptureUrbIso(
 }
 
 NTSTATUS
-UsbAudioQuerySampleRate(
-    IN PPIN_CONTEXT PinContext,
-    IN UCHAR Request,
-    OUT PULONG OutSampleRate)
-{
-    PURB Urb;
-    PUCHAR Buffer;
-    NTSTATUS Status;
-    ULONG SampleRate;
-
-    if (!OutSampleRate)
-        return STATUS_INVALID_PARAMETER;
-
-    Buffer = AllocFunction(sizeof(ULONG));
-    if (!Buffer)
-        return STATUS_INSUFFICIENT_RESOURCES;
-
-    Urb = AllocFunction(sizeof(struct _URB_CONTROL_VENDOR_OR_CLASS_REQUEST));
-    if (!Urb)
-    {
-        FreeFunction(Buffer);
-        return STATUS_INSUFFICIENT_RESOURCES;
-    }
-
-    UsbBuildVendorRequest(Urb,
-        URB_FUNCTION_CLASS_ENDPOINT,
-        sizeof(struct _URB_CONTROL_VENDOR_OR_CLASS_REQUEST),
-        USBD_TRANSFER_DIRECTION_IN,
-        0,
-        Request,
-        USB_AUDIO_SAMPLING_FREQ_CONTROL,
-        PinContext->DeviceExtension->InterfaceInfo->Pipes[0].EndpointAddress,
-        Buffer,
-        NULL,
-        3,
-        NULL);
-
-    Status = SubmitUrbSync(PinContext->LowerDevice, Urb);
-
-    if (NT_SUCCESS(Status))
-    {
-        SampleRate = ((ULONG)Buffer[2] << 16) | ((ULONG)Buffer[1] << 8) | Buffer[0];
-        *OutSampleRate = SampleRate;
-    }
-
-    FreeFunction(Urb);
-    FreeFunction(Buffer);
-    return Status;
-}
-NTSTATUS
 UsbAudioSetFormat(
     IN PKSPIN Pin)
 {
@@ -679,6 +593,7 @@ UsbAudioInitializePinStreaming(
     IN PPIN_CONTEXT PinContext,
     IN PDEVICE_EXTENSION DeviceExtension,
     IN PUSB_INTERFACE_DESCRIPTOR InterfaceDescriptor,
+    IN PUSBD_INTERFACE_INFORMATION InterfaceInfo,
     IN UCHAR TerminalId)
 {
     PUSB_CONFIGURATION_DESCRIPTOR ConfigurationDescriptor;
@@ -706,9 +621,6 @@ UsbAudioInitializePinStreaming(
     if (DeviceExtension->AudioVersion >= USB_AUDIO_VERSION_2)
         PinContext->ClockId = UsbAudioGetTerminalClockId(DeviceExtension, TerminalId);
 
-    if (!DeviceExtension->InterfaceInfo)
-        return;
-
     ConfigurationEnd = (PUCHAR)ConfigurationDescriptor +
                        ConfigurationDescriptor->wTotalLength;
     CommonDescriptor = (PUSB_COMMON_DESCRIPTOR)((PUCHAR)InterfaceDescriptor +
@@ -729,13 +641,13 @@ UsbAudioInitializePinStreaming(
                     USB_ENDPOINT_TYPE_ISOCHRONOUS &&
                 (EndpointDescriptor->bmAttributes & 0x30) == 0x10)
             {
-                for (Index = 0; Index < DeviceExtension->InterfaceInfo->NumberOfPipes; Index++)
+                for (Index = 0; Index < InterfaceInfo->NumberOfPipes; Index++)
                 {
-                    if (DeviceExtension->InterfaceInfo->Pipes[Index].EndpointAddress ==
+                    if (InterfaceInfo->Pipes[Index].EndpointAddress ==
                         EndpointDescriptor->bEndpointAddress)
                     {
                         PinContext->FeedbackPipeHandle =
-                            DeviceExtension->InterfaceInfo->Pipes[Index].PipeHandle;
+                            InterfaceInfo->Pipes[Index].PipeHandle;
                         break;
                     }
                 }
@@ -745,6 +657,37 @@ UsbAudioInitializePinStreaming(
         CommonDescriptor = (PUSB_COMMON_DESCRIPTOR)((PUCHAR)CommonDescriptor +
                                                     CommonDescriptor->bLength);
     }
+}
+
+static
+NTSTATUS
+UsbAudioFindDataPipe(
+    IN PKSPIN Pin,
+    IN PPIN_CONTEXT PinContext,
+    IN PUSBD_INTERFACE_INFORMATION InterfaceInfo)
+{
+    PUSB_ENDPOINT_DESCRIPTOR EndpointDescriptor;
+    ULONG Index;
+
+    EndpointDescriptor = UsbAudioFindStreamingEndpoint(PinContext->DeviceExtension->ConfigurationDescriptor,
+                                                       PinContext->InterfaceDescriptor,
+                                                       Pin->DataFlow);
+    if (!EndpointDescriptor)
+        return STATUS_INVALID_DEVICE_STATE;
+
+    for (Index = 0; Index < InterfaceInfo->NumberOfPipes; Index++)
+    {
+        if (InterfaceInfo->Pipes[Index].EndpointAddress == EndpointDescriptor->bEndpointAddress &&
+            InterfaceInfo->Pipes[Index].MaximumPacketSize)
+        {
+            PinContext->DataPipeHandle = InterfaceInfo->Pipes[Index].PipeHandle;
+            PinContext->MaxPacketSize = InterfaceInfo->Pipes[Index].MaximumPacketSize;
+            return STATUS_SUCCESS;
+        }
+    }
+
+    DPRINT1("UsbAudioFindDataPipe: no data pipe for pin %lu\n", Pin->Id);
+    return STATUS_INVALID_DEVICE_STATE;
 }
 
 NTSTATUS
@@ -857,30 +800,14 @@ USBAudioSelectAudioStreamingInterface(
      /* did it succeeed */
      if (NT_SUCCESS(Status))
      {
-         /* free old interface info */
-         if (DeviceExtension->InterfaceInfo)
-         {
-             /* free old info */
-             FreeFunction(DeviceExtension->InterfaceInfo);
-         }
-
-         /* alloc interface info */
-         DeviceExtension->InterfaceInfo = AllocFunction(Urb->UrbSelectInterface.Interface.Length);
-         if (DeviceExtension->InterfaceInfo == NULL)
-         {
-             /* no memory */
-             FreeFunction(Urb);
-             return STATUS_INSUFFICIENT_RESOURCES;
-         }
-
-         /* copy interface info */
-         RtlCopyMemory(DeviceExtension->InterfaceInfo, &Urb->UrbSelectInterface.Interface, Urb->UrbSelectInterface.Interface.Length);
          PinContext->InterfaceDescriptor = InterfaceDescriptor;
          UsbAudioInitializePinStreaming(Pin,
                                         PinContext,
                                         DeviceExtension,
                                         InterfaceDescriptor,
+                                        &Urb->UrbSelectInterface.Interface,
                                         TerminalDescriptor->bTerminalID);
+         Status = UsbAudioFindDataPipe(Pin, PinContext, &Urb->UrbSelectInterface.Interface);
      }
 
      /* free urb */
@@ -1346,17 +1273,17 @@ CaptureInitializeUrbAndIrp(
 
     /* init urb */
     Urb->UrbIsochronousTransfer.Hdr.Function = URB_FUNCTION_ISOCH_TRANSFER;
-    Urb->UrbIsochronousTransfer.Hdr.Length = GET_ISO_URB_SIZE(10);
-    Urb->UrbIsochronousTransfer.PipeHandle = PinContext->DeviceExtension->InterfaceInfo->Pipes[0].PipeHandle;
+    Urb->UrbIsochronousTransfer.Hdr.Length = GET_ISO_URB_SIZE(PACKET_COUNT);
+    Urb->UrbIsochronousTransfer.PipeHandle = PinContext->DataPipeHandle;
     Urb->UrbIsochronousTransfer.TransferFlags = USBD_TRANSFER_DIRECTION_IN | USBD_START_ISO_TRANSFER_ASAP;
-    Urb->UrbIsochronousTransfer.TransferBufferLength = PinContext->DeviceExtension->InterfaceInfo->Pipes[0].MaximumPacketSize * 10;
+    Urb->UrbIsochronousTransfer.TransferBufferLength = PinContext->MaxPacketSize * PACKET_COUNT;
     Urb->UrbIsochronousTransfer.TransferBuffer = TransferBuffer;
     Urb->UrbIsochronousTransfer.NumberOfPackets = PACKET_COUNT;
     Urb->UrbIsochronousTransfer.StartFrame = 0;
 
     for (Index = 0; Index < PACKET_COUNT; Index++)
     {
-        Urb->UrbIsochronousTransfer.IsoPacket[Index].Offset = Index * PinContext->DeviceExtension->InterfaceInfo->Pipes[0].MaximumPacketSize;
+        Urb->UrbIsochronousTransfer.IsoPacket[Index].Offset = Index * PinContext->MaxPacketSize;
     }
 }
 
@@ -1443,8 +1370,7 @@ InitCapturePin(
     PinContext = Pin->Context;
 
     /* lets get maximum packet size */
-    MaximumPacketSize = GetMaxPacketSizeForInterface(PinContext->DeviceExtension->ConfigurationDescriptor, PinContext->InterfaceDescriptor, Pin->DataFlow);
-    PinContext->MaxPacketSize = MaximumPacketSize;
+    MaximumPacketSize = PinContext->MaxPacketSize;
 
     /* initialize work item for capture worker */
     ExInitializeWorkItem(&PinContext->CaptureWorkItem, CaptureGateOnWorkItem, (PVOID)Pin);
@@ -1533,36 +1459,20 @@ InitCapturePin(
             return STATUS_INSUFFICIENT_RESOURCES;
         }
 
-        /* Select pipe matching the data flow direction */
-        {
-            ULONG PipeIndex;
-            USBD_PIPE_HANDLE PipeHandle = NULL;
-
-            for (PipeIndex = 0; PipeIndex < PinContext->InterfaceDescriptor->bNumEndpoints; PipeIndex++)
-            {
-                if (PinContext->DeviceExtension->InterfaceInfo->Pipes[PipeIndex].PipeType == UsbdPipeTypeIsochronous &&
-                    USB_ENDPOINT_DIRECTION_IN(PinContext->DeviceExtension->InterfaceInfo->Pipes[PipeIndex].EndpointAddress))
-                {
-                    PipeHandle = PinContext->DeviceExtension->InterfaceInfo->Pipes[PipeIndex].PipeHandle;
-                    break;
-                }
-            }
-
-            if (!PipeHandle)
-            {
-                /* fallback to first pipe */
-                PipeHandle = PinContext->DeviceExtension->InterfaceInfo->Pipes[0].PipeHandle;
-            }
-
-            Status = UsbAudioAllocCaptureUrbIso(PipeHandle,
-                                                MaximumPacketSize,
-                                                &PinContext->Buffer[MaximumPacketSize * PACKET_COUNT * Index],
-                                                MaximumPacketSize * PACKET_COUNT,
-                                                &Urb);
-        }
-
+        Status = UsbAudioAllocCaptureUrbIso(PinContext->DataPipeHandle,
+                                            MaximumPacketSize,
+                                            &PinContext->Buffer[MaximumPacketSize * PACKET_COUNT * Index],
+                                            MaximumPacketSize * PACKET_COUNT,
+                                            &Urb);
         if (NT_SUCCESS(Status))
         {
+            Status = KsAddItemToObjectBag(Pin->Bag, Urb, ExFreePool);
+            if (!NT_SUCCESS(Status))
+            {
+                FreeFunction(Urb);
+                return Status;
+            }
+
             /* get next stack location */
             IoStack = IoGetNextIrpStackLocation(Irp);
 
@@ -1731,41 +1641,19 @@ InitStreamPin(
         return STATUS_INSUFFICIENT_RESOURCES;
     }
 
+    if (!NT_SUCCESS(KsAddItemToObjectBag(Pin->Bag, PinContext->Buffer, ExFreePool)))
+    {
+        FreeFunction(PinContext->Buffer);
+        PinContext->Buffer = NULL;
+        return STATUS_INSUFFICIENT_RESOURCES;
+    }
+
     /* init buffer size*/
     PinContext->BufferSize = WaveFormatEx->WaveFormatEx.nAvgBytesPerSec;
     PinContext->BufferOffset = 0;
     PinContext->BufferLength = 0;
     PinContext->RenderPacketRemainder = 0;
     PinContext->RenderPendingPacketSize = 0;
-
-    /* Select the correct isochronous OUT pipe for render */
-    {
-        ULONG PipeIndex;
-
-        PinContext->DataPipeHandle = NULL;
-        for (PipeIndex = 0;
-             PipeIndex < PinContext->InterfaceDescriptor->bNumEndpoints;
-             PipeIndex++)
-        {
-            if (PinContext->DeviceExtension->InterfaceInfo->Pipes[PipeIndex].PipeType == UsbdPipeTypeIsochronous &&
-                !USB_ENDPOINT_DIRECTION_IN(PinContext->DeviceExtension->InterfaceInfo->Pipes[PipeIndex].EndpointAddress))
-            {
-                PinContext->DataPipeHandle =
-                    PinContext->DeviceExtension->InterfaceInfo->Pipes[PipeIndex].PipeHandle;
-                PinContext->MaxPacketSize =
-                    PinContext->DeviceExtension->InterfaceInfo->Pipes[PipeIndex].MaximumPacketSize;
-                break;
-            }
-        }
-
-        if (!PinContext->DataPipeHandle)
-        {
-            PinContext->DataPipeHandle =
-                PinContext->DeviceExtension->InterfaceInfo->Pipes[0].PipeHandle;
-            PinContext->MaxPacketSize =
-                PinContext->DeviceExtension->InterfaceInfo->Pipes[0].MaximumPacketSize;
-        }
-    }
 
     KeInitializeEvent(&PinContext->FeedbackEvent, NotificationEvent, TRUE);
     PinContext->FeedbackPending = FALSE;
@@ -2230,17 +2118,16 @@ static
 ULONG
 UsbAudioCopyIsoData(
     IN PURB Urb,
+    IN ULONG TransferLength,
     IN ULONG SourceOffset,
     OUT PUCHAR Buffer,
     IN ULONG BufferLength)
 {
     PUCHAR TransferBuffer;
-    ULONG TransferLength;
     ULONG Index;
     ULONG Copied = 0;
 
     TransferBuffer = Urb->UrbIsochronousTransfer.TransferBuffer;
-    TransferLength = Urb->UrbIsochronousTransfer.TransferBufferLength;
 
     for (Index = 0;
          Index < Urb->UrbIsochronousTransfer.NumberOfPackets && Copied < BufferLength;
@@ -2578,6 +2465,7 @@ PinCaptureProcess(
         RemainingLength = LeadingStreamPointer->OffsetOut.Remaining;
         Length = min(RemainingLength, AvailableLength - Offset);
         Length = UsbAudioCopyIsoData(Urb,
+                                     PinContext->BufferSize / CAPTURE_IRP_COUNT,
                                      Offset,
                                      OutBuffer + LeadingStreamPointer->StreamHeader->DataUsed,
                                      Length);
@@ -2662,7 +2550,11 @@ PinCaptureProcess(
         CaptureInitializeUrbAndIrp(Pin, Irp);
 
         if (PinSubmitIrp(PinContext, Irp) == STATUS_DELETE_PENDING)
+        {
             PinReturnIrpToReadyList(PinContext, Irp);
+            KeAcquireSpinLock(&PinContext->IrpListLock, &OldLevel);
+            break;
+        }
 
         /* acquire spin lock */
         KeAcquireSpinLock(&PinContext->IrpListLock, &OldLevel);
@@ -2784,6 +2676,7 @@ StartCaptureIsocTransfer(
         if (PinSubmitIrp(PinContext, Irp) == STATUS_DELETE_PENDING)
         {
             PinReturnIrpToReadyList(PinContext, Irp);
+            KeAcquireSpinLock(&PinContext->IrpListLock, &OldLevel);
             break;
         }
 

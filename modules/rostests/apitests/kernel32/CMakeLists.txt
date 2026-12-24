@@ -189,6 +189,7 @@ list(APPEND SOURCE
     PrivMoveFileIdentityW.c
     QueryPerformanceCounter.c
     QueueUserAPC.c
+    ReadDirectoryChanges.c
     QueryProcessCycleTime.c
     ReadFile.c
     ResourceUILanguage.c

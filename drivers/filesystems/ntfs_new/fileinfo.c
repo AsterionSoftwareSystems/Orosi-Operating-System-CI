@@ -4130,7 +4130,15 @@ DirectoryDone:
             {
                 KeEnterCriticalRegion();
                 NtfsAcquireMetadata(VolCB);
-                Status = FileCB->NotifyName.Buffer ? STATUS_SUCCESS : NtfsCaptureNotifyName(VolCB, FileCB);
+                if (FileCB->DeletePending || FileCB->StreamCB->DeletePending ||
+                    FileCB->StreamCB->Deleted)
+                {
+                    Status = STATUS_DELETE_PENDING;
+                }
+                else
+                {
+                    Status = FileCB->NotifyName.Buffer ? STATUS_SUCCESS : NtfsCaptureNotifyName(VolCB, FileCB);
+                }
                 if (NT_SUCCESS(Status))
                 {
                     FsRtlNotifyFullChangeDirectory(

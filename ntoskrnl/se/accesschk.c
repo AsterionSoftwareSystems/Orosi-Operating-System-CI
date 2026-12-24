@@ -1112,7 +1112,7 @@ SepMandatoryIntegrityCheckEx(
     ULONG ObjectRid = SECURITY_MANDATORY_MEDIUM_RID;
     ULONG Policy = SYSTEM_MANDATORY_LABEL_NO_WRITE_UP;
     ULONG TokenRid;
-    ACCESS_MASK Allowed = ~0UL;
+    ACCESS_MASK Allowed;
 
     if (!(Token->MandatoryPolicy & TOKEN_MANDATORY_POLICY_NO_WRITE_UP))
         return 0;
@@ -1143,15 +1143,24 @@ SepMandatoryIntegrityCheckEx(
     if (TokenRid >= ObjectRid)
         return 0;
 
-    /* A lower caller keeps only the rights that belong to reading and executing */
-    if (Policy & SYSTEM_MANDATORY_LABEL_NO_WRITE_UP)
-        Allowed &= GenericMapping->GenericRead | GenericMapping->GenericExecute;
-    if (Policy & SYSTEM_MANDATORY_LABEL_NO_READ_UP)
-        Allowed &= ~GenericMapping->GenericRead;
-    if (Policy & SYSTEM_MANDATORY_LABEL_NO_EXECUTE_UP)
-        Allowed &= ~GenericMapping->GenericExecute;
+    /* [MS-DTYP] 2.5.3.3: a lower caller has the rights of reading and executing, and never those of writing. The label can take each of the two away */
+    switch (Policy & (SYSTEM_MANDATORY_LABEL_NO_READ_UP | SYSTEM_MANDATORY_LABEL_NO_EXECUTE_UP))
+    {
+        case 0:
+            Allowed = GenericMapping->GenericRead | GenericMapping->GenericExecute | SYNCHRONIZE;
+            break;
+        case SYSTEM_MANDATORY_LABEL_NO_READ_UP:
+            Allowed = (GenericMapping->GenericExecute & ~GenericMapping->GenericRead) | SYNCHRONIZE;
+            break;
+        case SYSTEM_MANDATORY_LABEL_NO_EXECUTE_UP:
+            Allowed = GenericMapping->GenericRead | SYNCHRONIZE;
+            break;
+        default:
+            Allowed = 0;
+            break;
+    }
 
-    return ~(Allowed | SYNCHRONIZE) & (STANDARD_RIGHTS_ALL | SPECIFIC_RIGHTS_ALL);
+    return ~Allowed & (STANDARD_RIGHTS_ALL | SPECIFIC_RIGHTS_ALL);
 }
 
 static

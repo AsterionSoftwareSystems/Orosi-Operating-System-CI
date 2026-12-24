@@ -29,7 +29,6 @@ use orosi_audio_win::shared::{section, Access, Shared};
 use orosi_audio_win::thread::{set_priority, Priority, Thread};
 use orosi_audio_win::wait::{milliseconds, wait};
 
-/// What programs call the endpoint that is the default one.
 /// Each ended process is noticed within this many slices, if its connection does not say so first.
 const PARTS: usize = 10;
 /// Ended programs that are cleaned up in one go, so that programs that come and go do not keep the hub busy.

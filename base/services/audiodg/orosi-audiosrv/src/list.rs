@@ -102,16 +102,16 @@ impl List {
     }
 
     pub fn is_empty(&self) -> bool {
-        self.first().is_none()
+        !self.places.iter().flatten().any(|p| p.index.is_some())
     }
 
     pub fn find(&self, name: &Name) -> Option<DeviceNumber> {
         self.places.iter().flatten().find(|p| p.index.is_some() && p.name == *name).map(|p| p.number)
     }
 
-    /// The first device of wdmaud, for programs that do not choose one.
-    pub fn first(&self) -> Option<DeviceNumber> {
-        self.places.iter().flatten().filter(|p| p.index.is_some()).min_by_key(|p| p.index).map(|p| p.number)
+    /// The first device of wdmaud, for programs that do not choose one. Not one that Windows is taking away.
+    pub fn first(&self, now: u64) -> Option<DeviceNumber> {
+        self.places.iter().flatten().filter(|p| p.index.is_some() && p.leave.is_open(now)).min_by_key(|p| p.index).map(|p| p.number)
     }
 
     /// Nothing while Windows takes the device away.
@@ -201,19 +201,19 @@ mod tests {
     #[test]
     fn a_number_stays_with_its_device() {
         let mut l = List::new();
-        assert!(l.is_empty() && l.first().is_none());
+        assert!(l.is_empty() && l.first(0).is_none());
         look(&mut l, &[(r"\\?\one", 1), (r"\\?\one", 2)]);
         let (a, b) = (l.find(&name(r"\\?\one", 1)).unwrap(), l.find(&name(r"\\?\one", 2)).unwrap());
         assert_ne!(a, b);
-        assert_eq!((l.first(), l.index(b)), (Some(a), Some(1)));
+        assert_eq!((l.first(0), l.index(b)), (Some(a), Some(1)));
         // another device takes the first place in wdmaud
         look(&mut l, &[(r"\\?\usb", 1), (r"\\?\one", 1), (r"\\?\one", 2)]);
         let c = l.find(&name(r"\\?\usb", 1)).unwrap();
-        assert_eq!((l.first(), l.index(a), l.index(b)), (Some(c), Some(1), Some(2)));
+        assert_eq!((l.first(0), l.index(a), l.index(b)), (Some(c), Some(1), Some(2)));
         assert_eq!(l.device(b, 0).unwrap().period.get(), 482, "as seen last");
         // it goes, and comes back
         look(&mut l, &[(r"\\?\one", 1)]);
-        assert_eq!((l.first(), l.index(c), l.device(c, 0), l.find(&name(r"\\?\usb", 1))), (Some(a), None, None, None));
+        assert_eq!((l.first(0), l.index(c), l.device(c, 0), l.find(&name(r"\\?\usb", 1))), (Some(a), None, None, None));
         look(&mut l, &[(r"\\?\one", 1), (r"\\?\usb", 1)]);
         assert_eq!(l.find(&name(r"\\?\usb", 1)), Some(c));
         assert!(l.is_named(c, &name(r"\\?\USB", 1)) && !l.is_named(a, &name(r"\\?\usb", 1)));
@@ -248,7 +248,7 @@ mod tests {
     fn a_device_that_leaves() {
         let mut l = List::new();
         look(&mut l, &[(r"\\?\a", 1), (r"\\?\b", 1)]);
-        let (a, b) = (l.first().unwrap(), l.find(&name(r"\\?\b", 1)).unwrap());
+        let (a, b) = (l.first(0).unwrap(), l.find(&name(r"\\?\b", 1)).unwrap());
         assert_eq!([l.watched(0), l.watched(0), l.watched(5)], [(true, Some(0)), (false, Some(0)), (true, None)]);
         l.set_leave(1, Leave::Asked);
         assert_eq!((l.due(), l.device(a, 0).is_some(), l.device(b, 0)), (Some(b), true, None));

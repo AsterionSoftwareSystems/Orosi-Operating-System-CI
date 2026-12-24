@@ -8,6 +8,7 @@
 #include "precomp.h"
 #include <commctrl.h>
 #include <oleacc.h>
+#include <shellframe.h>
 #include "appsindex.h"
 
 /* Geometry at 96 dpi, measured on Windows 11 */
@@ -44,6 +45,17 @@ enum
     SM3_POWER_Y = 629,
     SM3_POWER_D = 16,
     SM3_EDGE_MARGIN = 12,
+    SM3_PLACE_W = 40,           /* folder buttons left of the power button */
+
+    /* Recommended items: two columns of three */
+    SM3_REC_X = 32,
+    SM3_REC_Y = 455,
+    SM3_REC_W = 289,
+    SM3_REC_H = 48,
+    SM3_REC_MAX = 6,
+    SM3_RECENT_OPEN_MAX = 30,
+    SM3_REC_APP_DAYS = 7,
+    SM3_MOST_MAX = 6,
     SM3_HOT_PAD = 12,           /* hover rectangle around the bottom bar glyphs */
     SM3_SLIDE = 24,
     SM3_ORIGIN_DIV = 6,
@@ -85,7 +97,7 @@ enum
 
 #define WM_SM3_APPSCHANGED (WM_APP + 0x31)
 
-enum SM3ROWKIND { SM3R_HEADER, SM3R_APP, SM3R_FOLDER, SM3R_CHILD };
+enum SM3ROWKIND { SM3R_HEADER, SM3R_TITLE, SM3R_APP, SM3R_FOLDER, SM3R_CHILD };
 
 /* One line of the All apps list; pEntry lives as long as the host's snapshot */
 struct SM3ROW
@@ -109,12 +121,16 @@ enum SM3ANIMPHASE { SM3A_NONE, SM3A_OPEN, SM3A_CLOSE };
 enum SM3HOT
 {
     SM3H_NONE, SM3H_ALLAPPS, SM3H_MORE, SM3H_POWER, SM3H_USER, SM3H_BACK,
+    SM3H_PLACE0 = 20,       /* + shown folder button */
+    SM3H_REC0 = 40,         /* + recommended item */
     SM3H_PIN0 = 100,        /* + visible pin index */
     SM3H_JUMP0 = 5000,      /* + jump grid cell */
     SM3H_ROW0 = 10000,      /* + All apps row */
     SM3H_RES0 = 20000       /* + search result index */
 };
 
+static inline BOOL SM3IsPlaceHit(int iHit) { return iHit >= SM3H_PLACE0 && iHit < SM3H_REC0; }
+static inline BOOL SM3IsRecHit(int iHit) { return iHit >= SM3H_REC0 && iHit < SM3H_PIN0; }
 static inline BOOL SM3IsPinHit(int iHit) { return iHit >= SM3H_PIN0 && iHit < SM3H_JUMP0; }
 static inline BOOL SM3IsJumpHit(int iHit) { return iHit >= SM3H_JUMP0 && iHit < SM3H_ROW0; }
 static inline BOOL SM3IsRowHit(int iHit) { return iHit >= SM3H_ROW0 && iHit < SM3H_RES0; }
@@ -124,7 +140,7 @@ enum { SM3_RESULTS_MAX = 18, SM3_RES_ROW_H = 36, SM3_RES_BEST_H = 64, SM3_RES_HE
 
 
 /* Keyboard focus zones, in Tab order */
-enum SM3FOCUS { SM3F_SEARCH, SM3F_PINS, SM3F_ALLAPPS, SM3F_MORE, SM3F_USER, SM3F_POWER, SM3F_LIST };
+enum SM3FOCUS { SM3F_SEARCH, SM3F_PINS, SM3F_ALLAPPS, SM3F_MORE, SM3F_REC, SM3F_USER, SM3F_PLACES, SM3F_POWER, SM3F_LIST };
 
 /* The pinned list a new profile starts with, in grid order */
 static const START_PIN_DEFAULT g_StartPinDefaults[] =
@@ -147,6 +163,42 @@ struct SM3PIN
     WCHAR szShortcut[MAX_PATH];
     WCHAR szName[MAX_PATH];
     HICON hIcon;
+};
+
+/* One Recommended line: a recently added app or a recently opened file */
+struct SM3REC
+{
+    CStringW Path;
+    CStringW Name;
+    CStringW Detail;
+    CStringW IconPath;      /* set for a network target: icon by name, the share is not touched */
+    ULONGLONG Time;
+    HICON hIcon;
+};
+
+struct SM3RECENTFILE
+{
+    CStringW Name;
+    FILETIME Written;
+};
+
+struct SM3PLACEINFO
+{
+    LPCWSTR Glyph;
+    UINT idsName;
+};
+
+static const SM3PLACEINFO g_SM3Places[SMPLACE_COUNT] =
+{
+    { L"settings_20_regular", IDS_SM3_PIN_SETTINGS },
+    { L"folder_open_20_regular", IDS_SM3_PIN_EXPLORER },
+    { L"document_20_regular", IDS_SM3_DOCUMENTS },
+    { L"arrow_download_20_regular", IDS_SM3_DOWNLOADS },
+    { L"music_note_2_20_regular", IDS_SM3_MUSIC },
+    { L"image_20_regular", IDS_SM3_PICTURES },
+    { L"video_20_regular", IDS_SM3_VIDEOS },
+    { L"globe_20_regular", IDS_SM3_NETWORK },
+    { L"person_20_regular", IDS_SM3_PERSONAL },
 };
 
 struct SM3PALETTE
@@ -582,6 +634,13 @@ public:
     WCHAR m_szUser[128];
 
     CAtlArray<SM3PIN> m_Pins;   /* the Start pinned list, in list order */
+    SMSTARTOPTIONS m_Opt;       /* read at each open */
+    CAtlArray<SM3REC> m_Rec;
+    int m_iRecSel;
+    int m_Places[SMPLACE_COUNT];    /* the shown folder buttons, left to right */
+    int m_cPlaces;
+    int m_iPlaceSel;
+    BOOL m_bFrame;              /* shellframe started for the glyphs */
     int m_iPage;
     RECT m_rcGrid;
     int m_iFocus;               /* SM3FOCUS zone the keyboard is in */
@@ -614,11 +673,13 @@ public:
         m_iDpi(96), m_bClamped(FALSE), m_iHot(SM3H_NONE), m_iPressed(SM3H_NONE),
         m_bTracking(FALSE), m_bInMenu(FALSE), m_bDestroyPending(FALSE), m_bDeleteOnFinal(FALSE),
         m_AnimPhase(SM3A_NONE), m_AnimT0(0), m_LastDismiss(0),
-        m_dxSlide(0), m_dySlide(0), m_bAnimate(TRUE), m_uPosition(ABE_BOTTOM), m_iPage(0),
+        m_dxSlide(0), m_dySlide(0), m_bAnimate(TRUE), m_uPosition(ABE_BOTTOM),
+        m_iRecSel(0), m_cPlaces(0), m_iPlaceSel(0), m_bFrame(FALSE), m_iPage(0),
         m_iFocus(SM3F_SEARCH), m_iSel(-1), m_bSearch(FALSE), m_bIndexFresh(FALSE), m_iResSel(-1),
         m_pApps(NULL), m_bAllApps(FALSE), m_bJump(FALSE), m_iScroll(0), m_iRowSel(-1), m_iJumpSel(0),
         m_himlLarge(NULL)
     {
+        ZeroMemory(&m_Opt, sizeof(m_Opt));
         ZeroMemory(&m_rcList, sizeof(m_rcList));
         ZeroMemory(&m_rcGrid, sizeof(m_rcGrid));
         ZeroMemory(&m_size, sizeof(m_size));
@@ -725,6 +786,22 @@ public:
             DeleteObject(hrgn);
     }
 
+    /* The right edge stays; a longer translation grows the button to the left */
+    VOID FitChevronButton(RECT &rc, UINT idsText)
+    {
+        HDC hdc = ::GetDC(m_hWnd);
+        if (!hdc)
+            return;
+        HGDIOBJ hOld = SelectObject(hdc, m_hFontSmall);
+        SM2Str Text(idsText);
+        PCWSTR pszText = Text;
+        SIZE size;
+        if (GetTextExtentPoint32W(hdc, pszText, (int)wcslen(pszText), &size))
+            rc.left = min(rc.left, rc.right - size.cx - Sc(34));
+        SelectObject(hdc, hOld);
+        ::ReleaseDC(m_hWnd, hdc);
+    }
+
     VOID Layout()
     {
         SetRect(&m_rcSearch, Sc(SM3_SEARCH_X), Sc(SM3_SEARCH_Y),
@@ -733,12 +810,14 @@ public:
                 Sc(SM3_ALLAPPS_X + SM3_ALLAPPS_W), Sc(SM3_ALLAPPS_Y + SM3_ALLAPPS_H));
         SetRect(&m_rcMore, Sc(SM3_MORE_X), Sc(SM3_MORE_Y),
                 Sc(SM3_MORE_X + SM3_MORE_W), Sc(SM3_MORE_Y + SM3_MORE_H));
+        FitChevronButton(m_rcAllApps, IDS_SM3_ALLAPPS);
+        FitChevronButton(m_rcMore, IDS_SM3_MORE);
         SetRect(&m_rcPower, Sc(SM3_POWER_X - SM3_HOT_PAD), FromBottom(SM3_POWER_Y - SM3_HOT_PAD),
                 Sc(SM3_POWER_X + SM3_POWER_D + SM3_HOT_PAD), FromBottom(SM3_POWER_Y + SM3_POWER_D + SM3_HOT_PAD));
         SetRect(&m_rcUser, Sc(SM3_AVATAR_X), FromBottom(SM3_AVATAR_Y),
                 Sc(SM3_AVATAR_X + SM3_AVATAR_D), FromBottom(SM3_AVATAR_Y + SM3_AVATAR_D));
         SetRect(&m_rcName, Sc(SM3_NAME_X), FromBottom(SM3_AVATAR_Y),
-                Sc(SM3_POWER_X - SM3_HOT_PAD), FromBottom(SM3_AVATAR_Y + SM3_AVATAR_D));
+                Sc(SM3_POWER_X - SM3_HOT_PAD - m_cPlaces * SM3_PLACE_W), FromBottom(SM3_AVATAR_Y + SM3_AVATAR_D));
         SetRect(&m_rcGrid, Sc(SM3_GRID_X), Sc(SM3_GRID_Y),
                 Sc(SM3_GRID_X + SM3_GRID_COLS * SM3_CELL_W), Sc(SM3_GRID_Y + SM3_GRID_ROWS * SM3_CELL_H));
         /* A clamped menu cuts the grid at the bottom bar: nothing under the bar
@@ -773,6 +852,7 @@ public:
 
         m_uPosition = uPos;
         SM3SelectPalette();
+        ReadOptions();
 
         MONITORINFO mi;
         mi.cbSize = sizeof(mi);
@@ -904,6 +984,343 @@ public:
         EndSearch();
     }
 
+    /* ---- Settings > Personalization > Start -------------------------------------- */
+
+    BOOL ShowRecommended() const
+    {
+        return !m_bClamped && (m_Opt.bRecentApps || m_Opt.bRecentFiles || m_Opt.bTips);
+    }
+
+    VOID ReadOptions()
+    {
+        StartMenu_ReadOptions(&m_Opt);
+        m_cPlaces = 0;
+        for (int p = 0; p < SMPLACE_COUNT; p++)
+        {
+            if (m_Opt.dwPlaces & (1 << p))
+                m_Places[m_cPlaces++] = p;
+        }
+        m_iPlaceSel = 0;
+        BuildRecommended();
+    }
+
+    RECT PlaceRect(int i) const
+    {
+        int x = SM3_POWER_X - SM3_HOT_PAD - (m_cPlaces - i) * SM3_PLACE_W;
+        RECT rc = { Sc(x), FromBottom(SM3_POWER_Y - SM3_HOT_PAD),
+                    Sc(x + SM3_PLACE_W), FromBottom(SM3_POWER_Y + SM3_POWER_D + SM3_HOT_PAD) };
+        return rc;
+    }
+
+    RECT RecRect(int i) const
+    {
+        int x = SM3_REC_X + (i % 2) * SM3_REC_W, y = SM3_REC_Y + (i / 2) * SM3_REC_H;
+        RECT rc = { Sc(x), Sc(y), Sc(x + SM3_REC_W), Sc(y + SM3_REC_H) };
+        return rc;
+    }
+
+    int RecCount() const
+    {
+        return ShowRecommended() ? (int)m_Rec.GetCount() : 0;
+    }
+
+    VOID FreeRecommended()
+    {
+        for (SIZE_T i = 0; i < m_Rec.GetCount(); i++)
+        {
+            if (m_Rec[i].hIcon)
+                DestroyIcon(m_Rec[i].hIcon);
+        }
+        m_Rec.SetCount(0);
+    }
+
+    /* Keeps m_Rec newest first and at most SM3_REC_MAX long */
+    static VOID InsertRec(CAtlArray<SM3REC> &List, const SM3REC &Item)
+    {
+        SIZE_T i = 0;
+
+        while (i < List.GetCount() && List[i].Time >= Item.Time)
+            i++;
+        if (i >= SM3_REC_MAX)
+            return;
+        if (List.GetCount() < SM3_REC_MAX)
+            List.Add(SM3REC());
+        for (SIZE_T j = List.GetCount() - 1; j > i; j--)
+            List[j] = List[j - 1];
+        List[i] = Item;
+    }
+
+    static VOID AddRecentApps(CAtlArray<SM3REC> &List, const CAtlArray<APPSINDEX_ENTRY *> &Entries,
+                              ULONGLONG Since)
+    {
+        for (SIZE_T i = 0; i < Entries.GetCount(); i++)
+        {
+            const APPSINDEX_ENTRY *p = Entries[i];
+            if (p->bFolder)
+            {
+                AddRecentApps(List, p->Children, Since);
+                continue;
+            }
+            if (p->Created <= Since)
+                continue;
+            SM3REC Item;
+            Item.Path = p->Path;
+            Item.Name = p->Name;
+            Item.Detail = SM2Str(IDS_SM3_RECENTLYADDED);
+            Item.Time = p->Created;
+            Item.hIcon = NULL;
+            InsertRec(List, Item);
+        }
+    }
+
+    VOID AddRecentFiles(CAtlArray<SM3REC> &List)
+    {
+        WCHAR szDir[MAX_PATH], szFind[MAX_PATH];
+
+        if (!SHGetSpecialFolderPathW(NULL, szDir, CSIDL_RECENT, FALSE) ||
+            FAILED(StringCchPrintfW(szFind, _countof(szFind), L"%s\\*.lnk", szDir)))
+        {
+            return;
+        }
+
+        /* Names and times first: links are opened newest first, only as many as are shown */
+        CAtlArray<SM3RECENTFILE> Files;
+        WIN32_FIND_DATAW fd;
+        HANDLE hFind = FindFirstFileW(szFind, &fd);
+        if (hFind == INVALID_HANDLE_VALUE)
+            return;
+        do
+        {
+            if (fd.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_HIDDEN))
+                continue;
+
+            SM3RECENTFILE File;
+            File.Name = fd.cFileName;
+            File.Written = fd.ftLastWriteTime;
+            Files.Add(File);
+        } while (FindNextFileW(hFind, &fd));
+        FindClose(hFind);
+
+        if (Files.GetCount())
+            qsort(Files.GetData(), Files.GetCount(), sizeof(SM3RECENTFILE), CompareRecentFiles);
+
+        /* Dead links in Recent must not make every open of the menu read all of them */
+        for (SIZE_T i = 0; i < Files.GetCount() && i < SM3_RECENT_OPEN_MAX; i++)
+        {
+            SM3REC Item;
+            Item.Time = ((ULONGLONG)Files[i].Written.dwHighDateTime << 32) | Files[i].Written.dwLowDateTime;
+            Item.hIcon = NULL;
+            Item.Path.Format(L"%s\\%s", szDir, (LPCWSTR)Files[i].Name);
+            Item.Name = Files[i].Name;
+            Item.Name = Item.Name.Left(Item.Name.GetLength() - 4);
+
+            /* The list is full of newer lines: no older file can get in */
+            if (List.GetCount() == SM3_REC_MAX && List[SM3_REC_MAX - 1].Time >= Item.Time)
+                break;
+
+            /* A link to a folder is no file: left out, as are links to nothing.
+               A share can stall the menu, so its targets are taken on trust */
+            WCHAR szTarget[MAX_PATH];
+            if (!ResolveLink(Item.Path, szTarget))
+                continue;
+            if (PathIsNetworkPathW(szTarget))
+                Item.IconPath = szTarget;
+            else if (!PathFileExistsW(szTarget) || PathIsDirectoryW(szTarget))
+                continue;
+
+            SYSTEMTIME stUtc, st;
+            WCHAR szDate[64];
+            if (FileTimeToSystemTime(&Files[i].Written, &stUtc) &&
+                SystemTimeToTzSpecificLocalTime(NULL, &stUtc, &st) &&
+                GetDateFormatW(LOCALE_USER_DEFAULT, DATE_SHORTDATE, &st, NULL, szDate, _countof(szDate)))
+            {
+                Item.Detail = szDate;
+            }
+            InsertRec(List, Item);
+        }
+    }
+
+    static int __cdecl CompareRecentFiles(const void *pA, const void *pB)
+    {
+        return CompareFileTime(&((const SM3RECENTFILE *)pB)->Written, &((const SM3RECENTFILE *)pA)->Written);
+    }
+
+    static BOOL ResolveLink(PCWSTR pszLink, WCHAR (&szTarget)[MAX_PATH], BOOL bPlainOnly = FALSE)
+    {
+        CComPtr<IShellLinkW> Link;
+        CComPtr<IPersistFile> File;
+
+        szTarget[0] = UNICODE_NULL;
+        WCHAR szArguments[2] = L"";
+        return SUCCEEDED(Link.CoCreateInstance(CLSID_ShellLink)) &&
+               SUCCEEDED(Link->QueryInterface(IID_PPV_ARG(IPersistFile, &File))) &&
+               SUCCEEDED(File->Load(pszLink, STGM_READ)) &&
+               Link->GetPath(szTarget, _countof(szTarget), NULL, 0) == S_OK && szTarget[0] &&
+               (!bPlainOnly || (SUCCEEDED(Link->GetArguments(szArguments, _countof(szArguments))) && !szArguments[0]));
+    }
+
+    VOID BuildRecommended()
+    {
+        FreeRecommended();
+        m_iRecSel = 0;
+
+        if (m_Opt.bRecentApps)
+        {
+            /* Programs installed before the first open are not news */
+            ULONGLONG Since = StartMenuUsage_GetLastUsed(SM2_KEY, L"RecentlyAddedSince");
+            if (!Since)
+            {
+                StartMenuUsage_SetLastUsed(SM2_KEY, L"RecentlyAddedSince");
+                Since = StartMenuUsage_GetLastUsed(SM2_KEY, L"RecentlyAddedSince");
+            }
+            FILETIME ft;
+            GetSystemTimeAsFileTime(&ft);
+            ULONGLONG Now = ((ULONGLONG)ft.dwHighDateTime << 32) | ft.dwLowDateTime;
+            ULONGLONG Window = (ULONGLONG)SM3_REC_APP_DAYS * 24 * 3600 * 10000000;
+            if (Now > Window && Since < Now - Window)
+                Since = Now - Window;
+
+            CAppsSnapshot *pApps = m_Apps.AcquireSnapshot();
+            if (pApps)
+            {
+                AddRecentApps(m_Rec, pApps->Entries, Since);
+                pApps->Release();
+            }
+        }
+        if (m_Opt.bRecentFiles && !SHRestricted(REST_NORECENTDOCSHISTORY))
+            AddRecentFiles(m_Rec);
+
+        for (SIZE_T i = 0; i < m_Rec.GetCount(); i++)
+        {
+            SHFILEINFOW sfi;
+            ZeroMemory(&sfi, sizeof(sfi));
+            BOOL bByName = !m_Rec[i].IconPath.IsEmpty();
+            if (SHGetFileInfoW(bByName ? m_Rec[i].IconPath : m_Rec[i].Path,
+                               bByName ? FILE_ATTRIBUTE_NORMAL : 0, &sfi, sizeof(sfi),
+                               SHGFI_ICON | SHGFI_LARGEICON | (bByName ? SHGFI_USEFILEATTRIBUTES : 0)))
+                m_Rec[i].hIcon = sfi.hIcon;
+        }
+    }
+
+    VOID LaunchRec(int i)
+    {
+        if (i < 0 || i >= RecCount())
+            return;
+        CStringW Path = m_Rec[i].Path;
+        Hide();
+        ShellExecuteW(NULL, NULL, Path, NULL, NULL, SW_SHOWNORMAL);
+    }
+
+    VOID OpenPlace(int i)
+    {
+        if (i < 0 || i >= m_cPlaces)
+            return;
+
+        int Place = m_Places[i];
+        Hide();
+        if (Place == SMPLACE_SETTINGS)
+        {
+            ShellExecuteW(NULL, NULL, L"ms-settings:", NULL, NULL, SW_SHOWNORMAL);
+            return;
+        }
+
+        static const PCWSTR Arguments[SMPLACE_COUNT] =
+        {
+            NULL, L"shell:MyComputerFolder", L"shell:Personal", L"shell:Downloads", L"shell:My Music", L"shell:My Pictures",
+            L"shell:My Video", L"shell:NetworkPlacesFolder", L"shell:Profile"
+        };
+        ShellExecuteW(NULL, NULL, L"explorer.exe", Arguments[Place], NULL, SW_SHOWNORMAL);
+    }
+
+    VOID DrawPlaces(HDC hdc)
+    {
+        for (int i = 0; i < m_cPlaces; i++)
+        {
+            RECT rc = PlaceRect(i);
+            if (m_iHot == SM3H_PLACE0 + i || (m_iFocus == SM3F_PLACES && m_iPlaceSel == i))
+                FillHot(hdc, rc, m_iPressed == SM3H_PLACE0 + i);
+            int d = Sc(SM3_POWER_D);
+            HICON hIcon = ShellFrame::CreateGlyphIcon(g_SM3Places[m_Places[i]].Glyph, d, g_SM3Pal.Text);
+            if (!hIcon)
+                continue;
+            DrawIconEx(hdc, (rc.left + rc.right - d) / 2, (rc.top + rc.bottom - d) / 2, hIcon, d, d, 0, NULL, DI_NORMAL);
+            DestroyIcon(hIcon);
+        }
+    }
+
+    VOID DrawRecommended(HDC hdc)
+    {
+        for (int i = 0; i < RecCount(); i++)
+        {
+            const SM3REC &Item = m_Rec[i];
+            RECT rc = RecRect(i);
+            if (m_iHot == SM3H_REC0 + i || (m_iFocus == SM3F_REC && m_iRecSel == i))
+                FillHot(hdc, rc, m_iPressed == SM3H_REC0 + i);
+            int d = Sc(SM3_CELL_ICON);
+            if (Item.hIcon)
+                DrawIconEx(hdc, rc.left + Sc(12), (rc.top + rc.bottom - d) / 2, Item.hIcon, d, d, 0, NULL, DI_NORMAL);
+            RECT rcName = { rc.left + Sc(56), rc.top + Sc(6), rc.right - Sc(8), rc.top + Sc(24) };
+            DrawTextAt(hdc, m_hFontText, g_SM3Pal.Text, Item.Name, &rcName, DT_LEFT | DT_VCENTER | DT_END_ELLIPSIS);
+            RECT rcDetail = { rcName.left, rcName.bottom, rcName.right, rc.bottom - Sc(4) };
+            DrawTextAt(hdc, m_hFontSmall, g_SM3Pal.Cue, Item.Detail, &rcDetail, DT_LEFT | DT_VCENTER | DT_END_ELLIPSIS);
+        }
+    }
+
+    /* The most launched programs, above the alphabetic list */
+    VOID AddMostUsed()
+    {
+        APPSINDEX_ENTRY *Top[SM3_MOST_MAX] = { NULL };
+        DWORD Count[SM3_MOST_MAX] = { 0 };
+
+        CountApps(m_pApps->Entries, Top, Count);
+        if (!Top[0])
+            return;
+        AddRow(SM3R_TITLE, 0, NULL);
+        for (int i = 0; i < SM3_MOST_MAX && Top[i]; i++)
+            AddRow(SM3R_APP, 0, Top[i]);
+    }
+
+    static VOID CountApps(const CAtlArray<APPSINDEX_ENTRY *> &Entries, APPSINDEX_ENTRY **Top, DWORD *Count)
+    {
+        for (SIZE_T i = 0; i < Entries.GetCount(); i++)
+        {
+            APPSINDEX_ENTRY *p = Entries[i];
+            if (p->bFolder)
+            {
+                CountApps(p->Children, Top, Count);
+                continue;
+            }
+
+            if (!p->bTargetKnown)
+            {
+                WCHAR szTarget[MAX_PATH];
+                /* A shortcut with arguments is one use of a shared host (explorer, rundll32):
+                   the host's windows say nothing about it */
+                if (ResolveLink(p->Path, szTarget, TRUE))
+                    StartMenuUsage_NormalizePath(szTarget, p->Target);
+                p->bTargetKnown = TRUE;
+            }
+            if (p->Target.IsEmpty())
+                continue;
+            DWORD c = StartMenuUsage_GetCount(p->Target);
+            if (!c)
+                continue;
+
+            int at = 0;
+            while (at < SM3_MOST_MAX && Count[at] >= c)
+                at++;
+            if (at == SM3_MOST_MAX)
+                continue;
+            for (int j = SM3_MOST_MAX - 1; j > at; j--)
+            {
+                Top[j] = Top[j - 1];
+                Count[j] = Count[j - 1];
+            }
+            Top[at] = p;
+            Count[at] = c;
+        }
+    }
+
     /* ---- All apps page ---------------------------------------------------------- */
 
     VOID ReleaseApps()
@@ -946,6 +1363,9 @@ public:
         m_iRowSel = -1;
         if (!m_pApps)
             return;
+
+        if (m_Opt.bMostUsed)
+            AddMostUsed();
 
         WCHAR LastGroup = 0;
         for (SIZE_T i = 0; i < m_pApps->Entries.GetCount(); i++)
@@ -1017,7 +1437,8 @@ public:
         if (bKeyboard && m_Rows.GetCount())
         {
             m_iFocus = SM3F_LIST;
-            m_iRowSel = 0;
+            /* the Most used title does nothing on Enter: the first program under it */
+            m_iRowSel = (m_Rows[0].Kind == SM3R_TITLE && m_Rows.GetCount() > 1) ? 1 : 0;
         }
         else
         {
@@ -1124,6 +1545,8 @@ public:
         if (iRow < 0 || (SIZE_T)iRow >= m_Rows.GetCount())
             return;
         const SM3ROW &Row = m_Rows[iRow];
+        if (Row.Kind == SM3R_TITLE)
+            return;
         if (Row.Kind == SM3R_HEADER)
         {
             OpenJump();
@@ -1312,6 +1735,12 @@ public:
                 FillHot(hdc, rc, m_iPressed == SM3H_ROW0 + i);
 
             int x = rc.left + Sc(12);
+            if (Row.Kind == SM3R_TITLE)
+            {
+                RECT rcText = { x, rc.top, rc.right, rc.bottom };
+                DrawTextAt(hdc, m_hFontHeader, g_SM3Pal.Text, SM2Str(IDS_SM3_MOSTUSED), &rcText, DT_LEFT | DT_VCENTER);
+                continue;
+            }
             if (Row.Kind == SM3R_HEADER)
             {
                 WCHAR sz[2] = { Row.Group, 0 };
@@ -1748,10 +2177,10 @@ public:
        reached with Right from the account */
     int NextFocusZone(int iZone, int dir) const
     {
-        static const int MainOrder[] = { SM3F_SEARCH, SM3F_PINS, SM3F_ALLAPPS, SM3F_MORE, SM3F_USER };
+        static const int MainOrder[] = { SM3F_SEARCH, SM3F_PINS, SM3F_ALLAPPS, SM3F_MORE, SM3F_REC, SM3F_USER };
         static const int AppsOrder[] = { SM3F_SEARCH, SM3F_LIST, SM3F_ALLAPPS, SM3F_USER };
         const int *Order = m_bAllApps ? AppsOrder : MainOrder;
-        if (iZone == SM3F_POWER)
+        if (iZone == SM3F_POWER || iZone == SM3F_PLACES)
             iZone = SM3F_USER;
         const int cZones = m_bAllApps ? (int)_countof(AppsOrder) : (int)_countof(MainOrder);
         int i = 0;
@@ -1765,7 +2194,9 @@ public:
                 continue;
             if (Order[i] == SM3F_LIST && m_Rows.GetCount() == 0)
                 continue;
-            if (Order[i] == SM3F_MORE && m_bClamped)
+            if (Order[i] == SM3F_MORE && !ShowRecommended())
+                continue;
+            if (Order[i] == SM3F_REC && RecCount() == 0)
                 continue;
             return Order[i];
         }
@@ -1868,6 +2299,13 @@ public:
         AccNotifyFocus();
     }
 
+    VOID MoveZone(int &iSel, int d)
+    {
+        iSel += d;
+        InvalidateRect(NULL, FALSE);
+        AccNotifyFocus();
+    }
+
     /* Keys the search box hands over; TRUE when the menu took the key */
     BOOL OnEditKey(UINT vk)
     {
@@ -1957,19 +2395,38 @@ public:
         {
             case VK_LEFT:
                 if (bPins) MoveSel(-1, 0);
+                else if (m_iFocus == SM3F_REC && m_iRecSel > 0) MoveZone(m_iRecSel, -1);
+                else if (m_iFocus == SM3F_PLACES && m_iPlaceSel > 0) MoveZone(m_iPlaceSel, -1);
+                else if (m_iFocus == SM3F_PLACES) SetFocusZone(SM3F_USER);
+                else if (m_iFocus == SM3F_POWER && m_cPlaces)
+                {
+                    m_iPlaceSel = m_cPlaces - 1;
+                    SetFocusZone(SM3F_PLACES);
+                }
                 else if (m_iFocus == SM3F_POWER) SetFocusZone(SM3F_USER);
                 else SetFocusZone(NextFocusZone(m_iFocus, -1));
                 return TRUE;
             case VK_RIGHT:
                 if (bPins) MoveSel(1, 0);
-                else if (m_iFocus == SM3F_USER) SetFocusZone(SM3F_POWER);
+                else if (m_iFocus == SM3F_REC && m_iRecSel + 1 < RecCount()) MoveZone(m_iRecSel, 1);
+                else if (m_iFocus == SM3F_USER && m_cPlaces)
+                {
+                    m_iPlaceSel = 0;
+                    SetFocusZone(SM3F_PLACES);
+                }
+                else if (m_iFocus == SM3F_PLACES && m_iPlaceSel + 1 < m_cPlaces) MoveZone(m_iPlaceSel, 1);
+                else if (m_iFocus == SM3F_USER || m_iFocus == SM3F_PLACES) SetFocusZone(SM3F_POWER);
                 else SetFocusZone(NextFocusZone(m_iFocus, 1));
                 return TRUE;
             case VK_UP:
-                if (bPins) MoveSel(0, -1); else SetFocusZone(NextFocusZone(m_iFocus, -1));
+                if (bPins) MoveSel(0, -1);
+                else if (m_iFocus == SM3F_REC && m_iRecSel >= 2) MoveZone(m_iRecSel, -2);
+                else SetFocusZone(NextFocusZone(m_iFocus, -1));
                 return TRUE;
             case VK_DOWN:
-                if (bPins) MoveSel(0, 1); else SetFocusZone(NextFocusZone(m_iFocus, 1));
+                if (bPins) MoveSel(0, 1);
+                else if (m_iFocus == SM3F_REC && m_iRecSel + 2 < RecCount()) MoveZone(m_iRecSel, 2);
+                else SetFocusZone(NextFocusZone(m_iFocus, 1));
                 return TRUE;
             case VK_PRIOR:
                 if (bPins) TurnPage(-1);
@@ -1995,6 +2452,10 @@ public:
                     ShowAllApps(TRUE);
                 else if (m_iFocus == SM3F_USER)
                     ShowUserMenu();
+                else if (m_iFocus == SM3F_REC)
+                    LaunchRec(m_iRecSel);
+                else if (m_iFocus == SM3F_PLACES)
+                    OpenPlace(m_iPlaceSel);
                 return TRUE;
         }
         return FALSE;
@@ -2039,6 +2500,16 @@ public:
             case SM3F_POWER:
                 rc = m_rcPower;
                 break;
+            case SM3F_REC:
+                if (m_bSearch || m_iRecSel >= RecCount())
+                    return;
+                rc = RecRect(m_iRecSel);
+                break;
+            case SM3F_PLACES:
+                if (m_iPlaceSel >= m_cPlaces)
+                    return;
+                rc = PlaceRect(m_iPlaceSel);
+                break;
             default:
                 return;
         }
@@ -2055,6 +2526,12 @@ public:
 
     int HitTest(POINT pt)
     {
+        for (int i = 0; i < m_cPlaces; i++)
+        {
+            RECT rc = PlaceRect(i);
+            if (PtInRect(&rc, pt))
+                return SM3H_PLACE0 + i;
+        }
         if (m_bSearch)
         {
             for (SIZE_T i = 0; i < m_ResRects.GetCount(); i++)
@@ -2106,8 +2583,14 @@ public:
         }
         if (PtInRect(&m_rcAllApps, pt))
             return SM3H_ALLAPPS;
-        if (!m_bClamped && PtInRect(&m_rcMore, pt))
+        if (ShowRecommended() && PtInRect(&m_rcMore, pt))
             return SM3H_MORE;
+        for (int i = 0; i < RecCount(); i++)
+        {
+            RECT rc = RecRect(i);
+            if (PtInRect(&rc, pt))
+                return SM3H_REC0 + i;
+        }
         if (PtInRect(&m_rcPower, pt))
             return SM3H_POWER;
         if (PtInRect(&m_rcUser, pt) || PtInRect(&m_rcName, pt))
@@ -2375,6 +2858,7 @@ public:
         DrawAvatar(hdcMem);
         DrawTextAt(hdcMem, m_hFontText, g_SM3Pal.Text, m_szUser, &m_rcName, DT_LEFT | DT_VCENTER | DT_END_ELLIPSIS);
         DrawPowerButton(hdcMem);
+        DrawPlaces(hdcMem);
         DrawFocus(hdcMem);
 
         /* Border, inside the rounded region */
@@ -2411,13 +2895,14 @@ public:
 
         DrawTextAt(hdcMem, m_hFontHeader, g_SM3Pal.Text, SM2Str(IDS_SM3_PINNED), &rcText, DT_LEFT | DT_TOP);
 
-        /* Recommended: on the reference the section stays empty, header and More
-           button only, and it is left out when the monitor clamps the menu */
-        if (!m_bClamped)
+        /* Recommended: left out when its three switches are off or the monitor clamps
+           the menu; with nothing to list it is header and More button, as on a new profile */
+        if (ShowRecommended())
         {
             SetRect(&rcText, Sc(SM3_HEADER_X), Sc(SM3_RECOMMENDED_Y) - Sc(4), m_rcMore.left, Sc(SM3_RECOMMENDED_Y) + Sc(18));
             DrawTextAt(hdcMem, m_hFontHeader, g_SM3Pal.Text, SM2Str(IDS_SM3_RECOMMENDED), &rcText, DT_LEFT | DT_TOP);
             DrawChevronButton(hdcMem, m_rcMore, IDS_SM3_MORE, m_iHot == SM3H_MORE);
+            DrawRecommended(hdcMem);
         }
 
         DrawPins(hdcMem);
@@ -2490,6 +2975,7 @@ public:
 
         BuildFonts();
         SM3SelectPalette();
+        m_bFrame = ShellFrame::Startup();
 
         if (!GetCurrentLoggedOnUserName(m_szUser, _countof(m_szUser)))
             StringCchCopyW(m_szUser, _countof(m_szUser), L"User");
@@ -2529,6 +3015,11 @@ public:
         else
         {
             ReleaseApps();
+            if (IsMenuVisible())
+            {
+                BuildRecommended();
+                InvalidateRect(NULL, FALSE);
+            }
         }
         return 0;
     }
@@ -2543,6 +3034,12 @@ public:
         }
         DestroyFonts();
         FreePins();
+        FreeRecommended();
+        if (m_bFrame)
+        {
+            ShellFrame::Shutdown();
+            m_bFrame = FALSE;
+        }
         ReleaseApps();
         m_Apps.Shutdown();
         return 0;
@@ -2663,6 +3160,8 @@ public:
         m_iPressed = HitTest(pt);
         if (m_iPressed == SM3H_NONE)
             ::SetFocus(m_hwndEdit);
+        else if (SM3IsPlaceHit(m_iPressed) || SM3IsRecHit(m_iPressed))
+            ;
         else if (m_iPressed >= SM3H_RES0)
         {
             m_iResSel = m_iPressed - SM3H_RES0;
@@ -2709,6 +3208,10 @@ public:
             ShowPowerMenu();
         else if (iHit == SM3H_USER)
             ShowUserMenu();
+        else if (SM3IsPlaceHit(iHit))
+            OpenPlace(iHit - SM3H_PLACE0);
+        else if (SM3IsRecHit(iHit))
+            LaunchRec(iHit - SM3H_REC0);
         else
             InvalidateRect(NULL, FALSE);
         return 0;
@@ -2820,13 +3323,25 @@ public:
                 AccFocusRole(&rc, m_iFocus == SM3F_PINS && m_iSel == i, m_iHot == SM3H_PIN0 + i,
                              ROLE_SYSTEM_PUSHBUTTON, m_Pins[m_iPage * PerPage() + i].szName, Items);
             }
-            if (!m_bClamped)
+            if (ShowRecommended())
                 AccFocusRole(&m_rcMore, m_iFocus == SM3F_MORE, m_iHot == SM3H_MORE, ROLE_SYSTEM_PUSHBUTTON,
                              SM2Str(IDS_SM3_MORE), Items);
             AccFocusRole(&m_rcAllApps, m_iFocus == SM3F_ALLAPPS, m_iHot == SM3H_ALLAPPS, ROLE_SYSTEM_PUSHBUTTON,
                          SM2Str(IDS_SM3_ALLAPPS), Items);
+            for (int i = 0; i < RecCount(); i++)
+            {
+                RECT rc = RecRect(i);
+                AccFocusRole(&rc, m_iFocus == SM3F_REC && m_iRecSel == i, m_iHot == SM3H_REC0 + i,
+                             ROLE_SYSTEM_PUSHBUTTON, m_Rec[i].Name, Items);
+            }
         }
         AccFocusRole(&m_rcUser, m_iFocus == SM3F_USER, m_iHot == SM3H_USER, ROLE_SYSTEM_PUSHBUTTON, m_szUser, Items);
+        for (int i = 0; i < m_cPlaces; i++)
+        {
+            RECT rc = PlaceRect(i);
+            AccFocusRole(&rc, m_iFocus == SM3F_PLACES && m_iPlaceSel == i, m_iHot == SM3H_PLACE0 + i,
+                         ROLE_SYSTEM_PUSHBUTTON, SM2Str(g_SM3Places[m_Places[i]].idsName), Items);
+        }
         AccFocusRole(&m_rcPower, m_iFocus == SM3F_POWER, m_iHot == SM3H_POWER, ROLE_SYSTEM_PUSHBUTTON,
                      SM2Str(IDS_SM2_SHUTDOWN), Items);
     }

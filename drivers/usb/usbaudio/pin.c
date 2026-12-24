@@ -1731,6 +1731,13 @@ InitStreamPin(
         return STATUS_INSUFFICIENT_RESOURCES;
     }
 
+    if (!NT_SUCCESS(KsAddItemToObjectBag(Pin->Bag, PinContext->Buffer, ExFreePool)))
+    {
+        FreeFunction(PinContext->Buffer);
+        PinContext->Buffer = NULL;
+        return STATUS_INSUFFICIENT_RESOURCES;
+    }
+
     /* init buffer size*/
     PinContext->BufferSize = WaveFormatEx->WaveFormatEx.nAvgBytesPerSec;
     PinContext->BufferOffset = 0;

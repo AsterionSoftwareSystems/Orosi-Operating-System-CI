@@ -853,8 +853,8 @@ BOOL msi_restore_skips_action( const WCHAR *action )
 {
     static const WCHAR *const actions[] =
     {
-        L"AppSearch", L"CCPSearch", L"FindRelatedProducts", L"LaunchConditions", L"MoveFiles", L"PatchFiles",
-        L"RemoveExistingProducts", L"RemoveFiles", L"RemoveIniValues", L"RemoveRegistryValues", L"RMCCPSearch"
+        L"AppSearch", L"CCPSearch", L"FindRelatedProducts", L"ForceReboot", L"LaunchConditions", L"MoveFiles",
+        L"PatchFiles", L"RemoveExistingProducts", L"RemoveFiles", L"RemoveIniValues", L"RemoveRegistryValues", L"RMCCPSearch"
     };
     UINT i;
 
@@ -971,7 +971,7 @@ void msi_add_removed_product( MSIPACKAGE *package, const WCHAR *name, BOOL remov
 
 static BOOL run_restore( const WCHAR *path, const WCHAR *name )
 {
-    static const WCHAR format[] = L"\"%s\\msiexec.exe\" /qn /i \"%s\\" PRODUCT_FILE L"\" MSIRESTOREDIR=%s";
+    static const WCHAR format[] = L"\"%s\\msiexec.exe\" /qn /i \"%s\\" PRODUCT_FILE L"\" REBOOT=ReallySuppress MSIRESTOREDIR=%s";
     WCHAR system[MAX_PATH], *cmd;
     SIZE_T len;
     STARTUPINFOW si = { sizeof(si) };

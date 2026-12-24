@@ -43,6 +43,7 @@ typedef struct
     IKsFilter * Filter;
     KMUTEX ProcessingMutex;
     PFILE_OBJECT FileObject;
+    PFILE_OBJECT FilterFileObject;
 
     PKSGATE AttachedGate;
     BOOL OrGate;
@@ -468,7 +469,12 @@ IKsPin_PinStatePropertyHandler(
                 This->Pin.DeviceState = *NewState;
 
                 if (*NewState == KSSTATE_STOP)
+                {
+                    KsPinAcquireProcessingMutex(&This->Pin);
                     IKsPin_FlushQueuedIrps(This);
+                    IKsPin_EjectStreamPointer(&This->LeadingEdgeStreamPointer, STATUS_SUCCESS);
+                    KsPinReleaseProcessingMutex(&This->Pin);
+                }
             }
         }
         else
@@ -2738,6 +2744,7 @@ IKsPin_Close(
     PKSIOBJECT_HEADER ObjectHeader;
     PKSOBJECT_CREATE_ITEM CreateItems;
     IKsPinImpl * This;
+    PFILE_OBJECT FilterFileObject;
     NTSTATUS Status = STATUS_SUCCESS;
 
     /* get current irp stack */
@@ -2800,8 +2807,10 @@ IKsPin_Close(
     CompleteRequest(Irp, IO_NO_INCREMENT);
 
     CreateItems = This->CreateItems;
+    FilterFileObject = This->FilterFileObject;
     KsFreeObjectHeader(ObjectHeader);
     FreeItem(CreateItems);
+    ObDereferenceObject(FilterFileObject);
 
     return Status;
 }
@@ -3318,6 +3327,9 @@ KspCreatePin(
         /* return failure code */
         return Status;
     }
+
+    This->FilterFileObject = IoStack->FileObject->RelatedFileObject;
+    ObReferenceObject(This->FilterFileObject);
 
     return Status;
 }

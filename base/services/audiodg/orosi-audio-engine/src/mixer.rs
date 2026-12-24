@@ -3,7 +3,7 @@
 // PURPOSE:     All streams of one playback endpoint
 // COPYRIGHT:   Copyright 2026 Leeway Open Software
 
-use crate::stream::{Moment, Port, Stream};
+use crate::stream::{Moment, Port, State, Stream};
 use alloc::boxed::Box;
 use alloc::vec::Vec;
 use orosi_audio_dsp::format::encode;
@@ -47,6 +47,16 @@ impl<P: Port> Mixer<P> {
         self.mixed
     }
 
+    /// At least one stream takes frames.
+    pub fn is_running(&self) -> bool {
+        self.streams.iter().any(|(_, s)| s.state() == State::Running)
+    }
+
+    /// The device has gone on without us: the next period will be heard this many frames later.
+    pub fn skip(&mut self, frames: u64) {
+        self.mixed += frames;
+    }
+
     pub fn period_frames(&self) -> u32 {
         (self.mix.len() / self.device.channels()) as u32
     }
@@ -74,6 +84,10 @@ impl<P: Port> Mixer<P> {
         self.streams.iter_mut().find(|s| s.0 == id).map(|s| &mut *s.1)
     }
 
+    pub fn each(&mut self, mut f: impl FnMut(&mut Stream<P>)) {
+        self.streams.iter_mut().for_each(|(_, s)| f(s));
+    }
+
     /// Mixes the next period into `out` and returns the frames. `played` device frames had been heard at `time`.
     pub fn period(&mut self, out: &mut [u8], played: u64, time: u64) -> usize {
         self.mix.fill(0.0);
@@ -94,7 +108,7 @@ impl<P: Port> Mixer<P> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::stream::{State, Status};
+    use crate::stream::Status;
     use core::num::NonZeroU32;
     use std::cell::RefCell;
     use std::rc::Rc;

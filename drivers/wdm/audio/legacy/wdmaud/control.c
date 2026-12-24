@@ -105,7 +105,7 @@ WdmAudMixerLine32ToNative(
     _In_ const WDMAUD_MIXERLINEW32 *Source)
 {
     RtlZeroMemory(Target, sizeof(*Target));
-    Target->cbStruct = Source->cbStruct;
+    Target->cbStruct = Source->cbStruct == sizeof(*Source) ? sizeof(*Target) : 0;
     Target->dwDestination = Source->dwDestination;
     Target->dwSource = Source->dwSource;
     Target->dwLineID = Source->dwLineID;
@@ -133,7 +133,7 @@ WdmAudMixerLineNativeTo32(
     _In_ const MIXERLINEW *Source)
 {
     RtlZeroMemory(Target, sizeof(*Target));
-    Target->cbStruct = Source->cbStruct;
+    Target->cbStruct = sizeof(*Target);
     Target->dwDestination = Source->dwDestination;
     Target->dwSource = Source->dwSource;
     Target->dwLineID = Source->dwLineID;
@@ -162,6 +162,7 @@ WdmAudMixerLineControls32ToNative(
 {
     RtlZeroMemory(Target, sizeof(*Target));
     RtlCopyMemory(Target, Source, FIELD_OFFSET(WDMAUD_MIXERLINECONTROLSW32, pamxctrl));
+    Target->cbStruct = Source->cbStruct == sizeof(*Source) ? sizeof(*Target) : 0;
     Target->pamxctrl = (LPMIXERCONTROLW)(ULONG_PTR)Source->pamxctrl;
 }
 
@@ -172,6 +173,7 @@ WdmAudMixerLineControlsNativeTo32(
 {
     RtlZeroMemory(Target, sizeof(*Target));
     RtlCopyMemory(Target, Source, FIELD_OFFSET(WDMAUD_MIXERLINECONTROLSW32, pamxctrl));
+    Target->cbStruct = sizeof(*Target);
     Target->pamxctrl = (ULONG)(ULONG_PTR)Source->pamxctrl;
 }
 
@@ -181,7 +183,7 @@ WdmAudMixerControlDetails32ToNative(
     _In_ const WDMAUD_MIXERCONTROLDETAILS32 *Source)
 {
     RtlZeroMemory(Target, sizeof(*Target));
-    Target->cbStruct = Source->cbStruct;
+    Target->cbStruct = Source->cbStruct == sizeof(*Source) ? sizeof(*Target) : 0;
     Target->dwControlID = Source->dwControlID;
     Target->cChannels = Source->cChannels;
     Target->hwndOwner = (HWND)LongToHandle((LONG)Source->OwnerOrMultipleItems);
@@ -195,7 +197,7 @@ WdmAudMixerControlDetailsNativeTo32(
     _In_ const MIXERCONTROLDETAILS *Source)
 {
     RtlZeroMemory(Target, sizeof(*Target));
-    Target->cbStruct = Source->cbStruct;
+    Target->cbStruct = sizeof(*Target);
     Target->dwControlID = Source->dwControlID;
     Target->cChannels = Source->cChannels;
     Target->OwnerOrMultipleItems = HandleToUlong(Source->hwndOwner);

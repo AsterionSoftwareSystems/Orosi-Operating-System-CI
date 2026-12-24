@@ -196,6 +196,7 @@ WdmAudOpenFilterFile(
         return Status;
     }
 
+    Filter->NotificationFile = Filter->FileObject;
     Status = IoRegisterPlugPlayNotification(EventCategoryTargetDeviceChange,
                                             0,
                                             Filter->FileObject,
@@ -229,7 +230,8 @@ WdmAudFilterRemovalCallback(
 
     KeWaitForSingleObject(&Filter->Lock, Executive, KernelMode, FALSE, NULL);
 
-    if (Filter->Notification)
+    /* Unregistering does not wait: a late event of an earlier registration names another file */
+    if (Filter->Notification && Event->FileObject == Filter->NotificationFile)
     {
         if (IsEqualGUIDAligned(&Event->Event, &GUID_TARGET_DEVICE_QUERY_REMOVE))
         {
@@ -280,7 +282,6 @@ Close(HANDLE hDevice)
     Filter->Notification = NULL;
     KeReleaseMutex(&Filter->Lock, FALSE);
 
-    /* This waits for a running callback, which takes the lock */
     if (Notification)
         IoUnregisterPlugPlayNotification(Notification);
 
@@ -369,6 +370,9 @@ Control(
 {
     PWDMAUD_FILTER Filter = hMixer;
     NTSTATUS Status = STATUS_DEVICE_NOT_CONNECTED;
+
+    if (!Filter)
+        return MM_STATUS_UNSUCCESSFUL;
 
     /* The lock keeps the file open for the request, and a removal waits for the request */
     KeWaitForSingleObject(&Filter->Lock, Executive, KernelMode, FALSE, NULL);

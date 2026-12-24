@@ -87,6 +87,7 @@ typedef struct
     HANDLE Handle;
     PFILE_OBJECT FileObject;
     PVOID Notification;
+    PVOID NotificationFile;
     WCHAR DeviceName[ANYSIZE_ARRAY];
 }WDMAUD_FILTER, *PWDMAUD_FILTER;
 

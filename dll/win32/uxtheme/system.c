@@ -274,6 +274,7 @@ static void UXTHEME_LoadTheme(void)
 
             /* Loading a process's theme must not read or change desktop metrics. */
             MSSTYLES_SetActiveTheme(pt, FALSE);
+            UXTHEME_NotifyThemeActive(TRUE);
             TRACE("Theme active: %s %s %s\n", debugstr_w(szCurrentTheme),
                 debugstr_w(szCurrentColor), debugstr_w(szCurrentSize));
             MSSTYLES_CloseThemeFile(pt);
@@ -281,6 +282,7 @@ static void UXTHEME_LoadTheme(void)
     }
     if(!bThemeActive) {
         MSSTYLES_SetActiveTheme(NULL, FALSE);
+        UXTHEME_NotifyThemeActive(FALSE);
         TRACE("Theming not active\n");
     }
 }
@@ -502,7 +504,7 @@ static void UXTHEME_SaveSystemMetrics(struct system_metrics *metrics, BOOL send_
     SetThreadDpiAwarenessContext(old_context);
 }
 
-static void UXTHEME_NotifyThemeActive(BOOL bActive)
+void UXTHEME_NotifyThemeActive(BOOL bActive)
 {
     typedef BOOL (WINAPI *PSETTHEMEACTIVE)(BOOL);
     static PSETTHEMEACTIVE set_theme_active;
@@ -512,6 +514,11 @@ static void UXTHEME_NotifyThemeActive(BOOL bActive)
         set_theme_active = (PSETTHEMEACTIVE)GetProcAddress(GetModuleHandleW(L"user32.dll"), "SetThemeActive");
     if (set_theme_active)
         set_theme_active(bActive);
+}
+
+BOOL UXTHEME_IsThemeActive(void)
+{
+    return bThemeActive;
 }
 
 /***********************************************************************

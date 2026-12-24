@@ -1339,6 +1339,11 @@ ThemeHooksInstall()
     uah.m_funname2 = NULL;
     ret = register_hook(&uah);
 
+    /* Tell win32k whether this session really draws a theme, so the
+       caption metrics follow the theme state, not just the hook. */
+    if (ret)
+        UXTHEME_NotifyThemeActive(UXTHEME_IsThemeActive());
+
     UXTHEME_broadcast_theme_changed (NULL, TRUE);
     ThemeBroadcastToInteractiveDesktop();
 

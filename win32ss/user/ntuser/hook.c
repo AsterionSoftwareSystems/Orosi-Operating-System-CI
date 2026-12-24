@@ -212,26 +212,29 @@ BOOL
 APIENTRY
 NtUserSetThemeActive(BOOL bActive)
 {
-    BOOL ret = FALSE;
+    /* Same gate as caption-size changes through SystemParametersInfo:
+       the interactive session's attributes, not the hook owner. */
+    if (!CheckWinstaAttributeAccess(WINSTA_WRITEATTRIBUTES, ERROR_REQUIRES_INTERACTIVE_WINDOWSTATION))
+        return FALSE;
 
     UserEnterExclusive();
 
-    /* Only the process that registered the api hook may speak for the theme,
-       like UserUnregisterUserApiHook checks ppiUahServer. */
-    if (ppiUahServer == PsGetCurrentProcessWin32Process())
+    /* Nothing to do: avoid recomputing metrics and repainting every window. */
+    if (!!(gpsi->dwSRVIFlags & SRVINFO_THEMEACTIVE) == !!bActive)
     {
-        if (bActive)
-            gpsi->dwSRVIFlags |= SRVINFO_THEMEACTIVE;
-        else
-            gpsi->dwSRVIFlags &= ~SRVINFO_THEMEACTIVE;
-
-        SpiThemeCaptionMetricsChanged();
-        ret = TRUE;
+        UserLeave();
+        return TRUE;
     }
 
+    if (bActive)
+        gpsi->dwSRVIFlags |= SRVINFO_THEMEACTIVE;
+    else
+        gpsi->dwSRVIFlags &= ~SRVINFO_THEMEACTIVE;
+
+    SpiThemeCaptionMetricsChanged();
     UserLeave();
 
-    return ret;
+    return TRUE;
 }
 
 BOOL

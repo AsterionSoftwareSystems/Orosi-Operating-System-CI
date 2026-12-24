@@ -984,6 +984,7 @@ public:
     LRESULT OnKillFocus(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandled);
     LRESULT OnCommand(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandled);
     LRESULT OnNotify(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandled);
+    BOOL IsOwnFolder(PCIDLIST_ABSOLUTE pidl);
     LRESULT OnChangeNotify(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandled);
     LRESULT OnUpdateStatusbar(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandled);
     LRESULT OnFillList(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandled);
@@ -6047,6 +6048,23 @@ static BOOL ILIsParentOrSpecialParent(PCIDLIST_ABSOLUTE pidl1, PCIDLIST_ABSOLUTE
     return ILIsEqual(pidl1, pidl2Clone);
 }
 
+// Changes of the watched folder itself are delivered too, but a folder is not one of its own items.
+// The desktop shows two folders: the user's and the common one.
+BOOL CDefView::IsOwnFolder(PCIDLIST_ABSOLUTE pidl)
+{
+    WCHAR szPath[MAX_PATH], szOwn[MAX_PATH];
+
+    if (_ILIsDesktop(pidl) || ILIsEqual(pidl, m_pidlParent))
+        return TRUE;
+    if (!SHGetPathFromIDListW(pidl, szPath))
+        return FALSE;
+    if (SHGetPathFromIDListW(m_pidlParent, szOwn) && !lstrcmpiW(szPath, szOwn))
+        return TRUE;
+    return _ILIsDesktop(m_pidlParent) &&
+           SHGetSpecialFolderPathW(NULL, szOwn, CSIDL_COMMON_DESKTOPDIRECTORY, FALSE) &&
+           !lstrcmpiW(szPath, szOwn);
+}
+
 LRESULT CDefView::OnChangeNotify(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandled)
 {
     if (m_FillListCommitting || m_FillListErrorDialog)
@@ -6124,7 +6142,7 @@ LRESULT CDefView::OnChangeNotify(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &
         case SHCNE_MKDIR:
         case SHCNE_CREATE:
         case SHCNE_DRIVEADD:
-            if (!child0)
+            if (!child0 || IsOwnFolder(Pidls[0]))
                 break;
             if (LV_FindItemByPidl(child0) < 0)
             {
@@ -6148,7 +6166,7 @@ LRESULT CDefView::OnChangeNotify(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &
                 LV_RenameItem(child0, child1);
             else if (child0)
                 LV_DeleteItem(child0);
-            else if (child1)
+            else if (child1 && !IsOwnFolder(Pidls[1]))
             {
                 RecordAddedDuringFill(child1);
                 MoveItemToFreeSlot(LV_AddItem(child1));

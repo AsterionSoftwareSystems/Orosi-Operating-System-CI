@@ -1311,6 +1311,9 @@ void nfs41_invalidate_cache (
     ULONG flag = DISABLE_CACHING;
     PMRX_SRV_OPEN srv_open;
 
+    if (buf == NULL || LowIoContext->ParamsFor.IoCtl.InputBufferLength < sizeof(HANDLE))
+        return;
+
     RtlCopyMemory(&srv_open, buf, sizeof(HANDLE));
 #ifdef DEBUG_INVALIDATE_CACHE
     DbgP("nfs41_invalidate_cache: received srv_open=%p %wZ\n",
@@ -2092,8 +2095,11 @@ NTSTATUS GetConnectionHandle(
     IN PUNICODE_STRING ConnectionName,
     IN PVOID EaBuffer,
     IN ULONG EaLength,
+    IN KPROCESSOR_MODE RequestorMode,
     OUT PHANDLE Handle)
 {
+    static const UNICODE_STRING Prefix = RTL_CONSTANT_STRING(NFS41_DEVICE_NAME L"\\");
+    ULONG Flags = OBJ_CASE_INSENSITIVE | OBJ_KERNEL_HANDLE;
     NTSTATUS status = STATUS_UNSUCCESSFUL;
     IO_STATUS_BLOCK IoStatusBlock;
     OBJECT_ATTRIBUTES ObjectAttributes;
@@ -2101,8 +2107,14 @@ NTSTATUS GetConnectionHandle(
 #ifdef DEBUG_MOUNT
     DbgEn();
 #endif
-    InitializeObjectAttributes(&ObjectAttributes, ConnectionName,
-        OBJ_CASE_INSENSITIVE|OBJ_KERNEL_HANDLE, NULL, NULL);
+    /* Connection names start with the device name */
+    if (ConnectionName->Length <= Prefix.Length ||
+            !RtlPrefixUnicodeString((PUNICODE_STRING)&Prefix, ConnectionName, TRUE))
+        return STATUS_BAD_NETWORK_NAME;
+    if (RequestorMode != KernelMode)
+        Flags |= OBJ_FORCE_ACCESS_CHECK;
+
+    InitializeObjectAttributes(&ObjectAttributes, ConnectionName, Flags, NULL, NULL);
 
     print_error("Len %d Buf %p\n", EaLength, EaBuffer);
 
@@ -2128,7 +2140,7 @@ NTSTATUS nfs41_GetConnectionInfoFromBuffer(
 {
     NTSTATUS status = STATUS_SUCCESS;
     USHORT NameLength, EaPadding;
-    ULONG EaLength, BufferLenExpected;
+    ULONG EaLength, Remaining;
     PBYTE ptr;
 
     /* make sure buffer is at least big enough for header */
@@ -2149,13 +2161,21 @@ NTSTATUS nfs41_GetConnectionInfoFromBuffer(
     EaLength = *(PULONG)ptr;
     ptr += sizeof(ULONG);
 
-    /* validate buffer length */
-    BufferLenExpected = sizeof(USHORT) + sizeof(USHORT) + sizeof(ULONG) +
-        NameLength + EaPadding + EaLength;
-    if (BufferLen != BufferLenExpected) {
+    /* Validate the lengths */
+    Remaining = BufferLen - (sizeof(USHORT) + sizeof(USHORT) + sizeof(ULONG));
+    if (NameLength < 2 * sizeof(WCHAR) || (NameLength & 1) || NameLength > Remaining ||
+            EaPadding > Remaining - NameLength ||
+            EaLength != Remaining - NameLength - EaPadding) {
         status = STATUS_BAD_NETWORK_NAME;
-        print_error("Received buffer of length %lu, but expected %lu bytes.\n",
-            BufferLen, BufferLenExpected);
+        print_error("Invalid lengths in a buffer of %lu bytes.\n", BufferLen);
+        pConnectionName->Length = pConnectionName->MaximumLength = 0;
+        *ppEaBuffer = NULL;
+        *pEaLength = 0;
+        goto out;
+    }
+
+    if (((PWCH)ptr)[NameLength / sizeof(WCHAR) - 1] != UNICODE_NULL) {
+        status = STATUS_BAD_NETWORK_NAME;
         pConnectionName->Length = pConnectionName->MaximumLength = 0;
         *ppEaBuffer = NULL;
         *pEaLength = 0;
@@ -2193,6 +2213,10 @@ NTSTATUS nfs41_CreateConnection(
 #endif
 
     if (!Wait) {
+        if (RxContext->CurrentIrp->RequestorMode != KernelMode) {
+            status = STATUS_INVALID_PARAMETER;
+            goto out;
+        }
         //just post right now!
         DbgP("returning STATUS_PENDING\n");
         *PostToFsp = TRUE;
@@ -2205,7 +2229,8 @@ NTSTATUS nfs41_CreateConnection(
     if (status != STATUS_SUCCESS)
         goto out;
 
-    status = GetConnectionHandle(&FileName, EaBuffer, EaLength, &Handle);
+    status = GetConnectionHandle(&FileName, EaBuffer, EaLength,
+        RxContext->CurrentIrp->RequestorMode, &Handle);
     if (!status && Handle != INVALID_HANDLE_VALUE)
         ZwClose(Handle);
 out:
@@ -2293,6 +2318,8 @@ NTSTATUS nfs41_DeleteConnection (
 #endif
 
     if (!Wait) {
+        if (RxContext->CurrentIrp->RequestorMode != KernelMode)
+            goto out;
         //just post right now!
         *PostToFsp = TRUE;
         DbgP("returning STATUS_PENDING\n");
@@ -2300,11 +2327,16 @@ NTSTATUS nfs41_DeleteConnection (
         goto out;
     }
 
+    if (ConnectName == NULL || ConnectNameLen < 2 * sizeof(WCHAR) || ConnectNameLen > MAXUSHORT ||
+            (ConnectNameLen & 1) || ConnectName[ConnectNameLen / sizeof(WCHAR) - 1] != UNICODE_NULL)
+        goto out;
+
     FileName.Buffer = ConnectName;
     FileName.Length = (USHORT) ConnectNameLen - sizeof(WCHAR);
     FileName.MaximumLength = (USHORT) ConnectNameLen;
 
-    status = GetConnectionHandle(&FileName, NULL, 0, &Handle);
+    status = GetConnectionHandle(&FileName, NULL, 0,
+        RxContext->CurrentIrp->RequestorMode, &Handle);
     if (status != STATUS_SUCCESS)
         goto out;
 
@@ -2316,7 +2348,8 @@ NTSTATUS nfs41_DeleteConnection (
         // VNetRoot exists as FOBx in the FsContext2
         VNetRoot = (PV_NET_ROOT) pFileObject->FsContext2;
         // make sure the node looks right
-        if (NodeType(VNetRoot) == RDBSS_NTC_V_NETROOT)
+        if (pFileObject->DeviceObject == (PDEVICE_OBJECT)nfs41_dev &&
+            VNetRoot != NULL && NodeType(VNetRoot) == RDBSS_NTC_V_NETROOT)
         {
 #ifdef DEBUG_MOUNT
             DbgP("Calling RxFinalizeConnection for NetRoot %p from VNetRoot %p\n",
@@ -2335,6 +2368,22 @@ out:
     DbgEx();
 #endif
     return status;
+}
+
+/* The process token: the daemon answers upcalls while impersonating the client */
+static BOOLEAN nfs41_CallerIsDaemon(
+    IN PIRP Irp)
+{
+    PACCESS_TOKEN token;
+    BOOLEAN is_admin;
+
+    if (Irp->RequestorMode == KernelMode)
+        return TRUE;
+
+    token = PsReferencePrimaryToken(IoGetRequestorProcess(Irp));
+    is_admin = SeTokenIsAdmin(token);
+    PsDereferencePrimaryToken(token);
+    return is_admin;
 }
 
 #ifdef __REACTOS__
@@ -2363,6 +2412,13 @@ NTSTATUS nfs41_DevFcbXXXControlFile(
     case IRP_MJ_DEVICE_CONTROL:
     case IRP_MJ_INTERNAL_DEVICE_CONTROL:
         print_fs_ioctl(0, fsop);
+        if ((fsop == IOCTL_NFS41_START || fsop == IOCTL_NFS41_STOP ||
+                fsop == IOCTL_NFS41_READ || fsop == IOCTL_NFS41_WRITE ||
+                fsop == IOCTL_NFS41_INVALCACHE) &&
+                !nfs41_CallerIsDaemon(RxContext->CurrentIrp)) {
+            status = STATUS_ACCESS_DENIED;
+            break;
+        }
         switch (fsop) {
         case IOCTL_NFS41_INVALCACHE:
             nfs41_invalidate_cache(RxContext);
@@ -2500,9 +2556,17 @@ NTSTATUS nfs41_DevFcbXXXControlFile(
                     state = RDR_STARTED;
                     break;
                 }
-                *(ULONG *)io_ctx->ParamsFor.IoCtl.pOutputBuffer = state;
-                RxContext->InformationToReturn = sizeof(ULONG);
-                status = STATUS_SUCCESS;
+                /* METHOD_NEITHER */
+                _SEH2_TRY {
+                    if (RxContext->CurrentIrp->RequestorMode != KernelMode)
+                        ProbeForWrite(io_ctx->ParamsFor.IoCtl.pOutputBuffer,
+                                      sizeof(ULONG), sizeof(ULONG));
+                    *(ULONG *)io_ctx->ParamsFor.IoCtl.pOutputBuffer = state;
+                    RxContext->InformationToReturn = sizeof(ULONG);
+                    status = STATUS_SUCCESS;
+                } _SEH2_EXCEPT(EXCEPTION_EXECUTE_HANDLER) {
+                    status = _SEH2_GetExceptionCode();
+                } _SEH2_END;
             } else
                 status = STATUS_INVALID_PARAMETER;
             break;

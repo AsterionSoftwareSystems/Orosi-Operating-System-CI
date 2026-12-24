@@ -97,8 +97,9 @@ static void Test_KeyBehindKey(void)
             DispatchMessageW(&Msg);
     }
     Sleep(300);
-    ok(MainDown + OtherKeys == 2, "This thread got %ld keys, the other one %ld\n", MainDown, OtherKeys);
     ok(OtherKeys >= 1, "The other thread got no key\n");
+    PumpUntil(200);
+    ok(MainDown + OtherKeys == 2, "This thread got %ld keys, the other one %ld\n", MainDown, OtherKeys);
 
     keybd_event('A', 0, KEYEVENTF_KEYUP, 0);
     keybd_event('B', 0, KEYEVENTF_KEYUP, 0);

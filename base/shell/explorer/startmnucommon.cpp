@@ -105,7 +105,7 @@ StartMenu_ReadOptions(SMSTARTOPTIONS *pOptions)
 {
     static const WCHAR StartKey[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Start";
     static const WCHAR AdvancedKey[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced";
-    BYTE Places[SMPLACE_COUNT * 16];
+    BYTE Places[SMPLACE_MAX_STORED * 16];
     DWORD cbPlaces = sizeof(Places), dwType = 0;
 
     pOptions->bRecentApps = ReadOption(StartKey, L"ShowRecentList", TRUE);

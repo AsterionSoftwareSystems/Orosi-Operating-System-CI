@@ -175,6 +175,12 @@ struct SM3REC
     HICON hIcon;
 };
 
+struct SM3RECENTFILE
+{
+    CStringW Name;
+    FILETIME Written;
+};
+
 struct SM3PLACEINFO
 {
     LPCWSTR Glyph;
@@ -1055,6 +1061,8 @@ public:
             return;
         }
 
+        /* Names and times first: links are opened newest first, only as many as are shown */
+        CAtlArray<SM3RECENTFILE> Files;
         WIN32_FIND_DATAW fd;
         HANDLE hFind = FindFirstFileW(szFind, &fd);
         if (hFind == INVALID_HANDLE_VALUE)
@@ -1064,16 +1072,28 @@ public:
             if (fd.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_HIDDEN))
                 continue;
 
+            SM3RECENTFILE File;
+            File.Name = fd.cFileName;
+            File.Written = fd.ftLastWriteTime;
+            Files.Add(File);
+        } while (FindNextFileW(hFind, &fd));
+        FindClose(hFind);
+
+        if (Files.GetCount())
+            qsort(Files.GetData(), Files.GetCount(), sizeof(SM3RECENTFILE), CompareRecentFiles);
+
+        for (SIZE_T i = 0; i < Files.GetCount(); i++)
+        {
             SM3REC Item;
-            Item.Time = ((ULONGLONG)fd.ftLastWriteTime.dwHighDateTime << 32) | fd.ftLastWriteTime.dwLowDateTime;
+            Item.Time = ((ULONGLONG)Files[i].Written.dwHighDateTime << 32) | Files[i].Written.dwLowDateTime;
             Item.hIcon = NULL;
-            Item.Path.Format(L"%s\\%s", szDir, fd.cFileName);
-            Item.Name = fd.cFileName;
+            Item.Path.Format(L"%s\\%s", szDir, (LPCWSTR)Files[i].Name);
+            Item.Name = Files[i].Name;
             Item.Name.Truncate(Item.Name.GetLength() - 4);
 
-            /* Older than a full list: not worth opening the link */
+            /* The list is full of newer lines: no older file can get in */
             if (List.GetCount() == SM3_REC_MAX && List[SM3_REC_MAX - 1].Time >= Item.Time)
-                continue;
+                break;
 
             /* A link to a folder is no file: left out, as are links to nothing.
                A share can stall the menu, so its targets are taken on trust */
@@ -1087,15 +1107,19 @@ public:
 
             SYSTEMTIME stUtc, st;
             WCHAR szDate[64];
-            if (FileTimeToSystemTime(&fd.ftLastWriteTime, &stUtc) &&
+            if (FileTimeToSystemTime(&Files[i].Written, &stUtc) &&
                 SystemTimeToTzSpecificLocalTime(NULL, &stUtc, &st) &&
                 GetDateFormatW(LOCALE_USER_DEFAULT, DATE_SHORTDATE, &st, NULL, szDate, _countof(szDate)))
             {
                 Item.Detail = szDate;
             }
             InsertRec(List, Item);
-        } while (FindNextFileW(hFind, &fd));
-        FindClose(hFind);
+        }
+    }
+
+    static int __cdecl CompareRecentFiles(const void *pA, const void *pB)
+    {
+        return CompareFileTime(&((const SM3RECENTFILE *)pB)->Written, &((const SM3RECENTFILE *)pA)->Written);
     }
 
     static BOOL ResolveLink(PCWSTR pszLink, WCHAR (&szTarget)[MAX_PATH])
@@ -1138,7 +1162,7 @@ public:
                 pApps->Release();
             }
         }
-        if (m_Opt.bRecentFiles)
+        if (m_Opt.bRecentFiles && !SHRestricted(REST_NORECENTDOCSHISTORY))
             AddRecentFiles(m_Rec);
 
         for (SIZE_T i = 0; i < m_Rec.GetCount(); i++)
@@ -1242,11 +1266,16 @@ public:
                 continue;
             }
 
-            WCHAR szTarget[MAX_PATH];
-            CStringW Path;
-            if (!ResolveLink(p->Path, szTarget) || !StartMenuUsage_NormalizePath(szTarget, Path))
+            if (!p->bTargetKnown)
+            {
+                WCHAR szTarget[MAX_PATH];
+                if (ResolveLink(p->Path, szTarget))
+                    StartMenuUsage_NormalizePath(szTarget, p->Target);
+                p->bTargetKnown = TRUE;
+            }
+            if (p->Target.IsEmpty())
                 continue;
-            DWORD c = StartMenuUsage_GetCount(Path);
+            DWORD c = StartMenuUsage_GetCount(p->Target);
             if (!c)
                 continue;
 
@@ -1381,7 +1410,8 @@ public:
         if (bKeyboard && m_Rows.GetCount())
         {
             m_iFocus = SM3F_LIST;
-            m_iRowSel = 0;
+            /* the Most used title does nothing on Enter: the first program under it */
+            m_iRowSel = (m_Rows[0].Kind == SM3R_TITLE && m_Rows.GetCount() > 1) ? 1 : 0;
         }
         else
         {
@@ -2242,7 +2272,6 @@ public:
         AccNotifyFocus();
     }
 
-    /* Keys the search box hands over; TRUE when the menu took the key */
     VOID MoveZone(int &iSel, int d)
     {
         iSel += d;
@@ -2250,6 +2279,7 @@ public:
         AccNotifyFocus();
     }
 
+    /* Keys the search box hands over; TRUE when the menu took the key */
     BOOL OnEditKey(UINT vk)
     {
         BOOL bShift = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
@@ -2838,8 +2868,8 @@ public:
 
         DrawTextAt(hdcMem, m_hFontHeader, g_SM3Pal.Text, SM2Str(IDS_SM3_PINNED), &rcText, DT_LEFT | DT_TOP);
 
-        /* Recommended: on the reference the section stays empty, header and More
-           button only, and it is left out when the monitor clamps the menu */
+        /* Recommended: left out when its three switches are off or the monitor clamps
+           the menu; with nothing to list it is header and More button, as on a new profile */
         if (ShowRecommended())
         {
             SetRect(&rcText, Sc(SM3_HEADER_X), Sc(SM3_RECOMMENDED_Y) - Sc(4), m_rcMore.left, Sc(SM3_RECOMMENDED_Y) + Sc(18));

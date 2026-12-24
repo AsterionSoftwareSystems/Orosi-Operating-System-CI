@@ -567,7 +567,7 @@ AddStartOptions(PageBuilder &page)
 static std::vector<BYTE>
 ReadStartPlaces()
 {
-    BYTE data[32 * 16];
+    BYTE data[SMPLACE_MAX_STORED * 16];
     DWORD size = sizeof(data);
 
     if (RegGetValueW(HKEY_CURRENT_USER, StartKey, L"VisiblePlaces", RRF_RT_REG_BINARY, NULL, data, &size) !=

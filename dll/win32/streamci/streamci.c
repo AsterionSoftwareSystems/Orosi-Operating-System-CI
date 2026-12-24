@@ -128,6 +128,24 @@ RequeueStreamingDeviceSetup(IN LPCWSTR CmdLine,
     RegCloseKey(hKey);
 }
 
+/* The bus asks for the right to load drivers, which administrators have but do not use by default */
+static
+VOID
+EnableLoadDriverPrivilege(VOID)
+{
+    TOKEN_PRIVILEGES Privileges;
+    HANDLE hToken;
+
+    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES, &hToken))
+        return;
+
+    Privileges.PrivilegeCount = 1;
+    Privileges.Privileges[0].Attributes = SE_PRIVILEGE_ENABLED;
+    if (LookupPrivilegeValueW(NULL, L"SeLoadDriverPrivilege", &Privileges.Privileges[0].Luid))
+        AdjustTokenPrivileges(hToken, FALSE, &Privileges, 0, NULL, NULL);
+    CloseHandle(hToken);
+}
+
 DWORD
 InstallSoftwareDeviceInterface(IN LPGUID DeviceId,
                                IN LPGUID InterfaceId,
@@ -200,6 +218,7 @@ InstallSoftwareDeviceInterface(IN LPGUID DeviceId,
     InstallInterface->InterfaceId = *InterfaceId;
     wcscpy(InstallInterface->ReferenceString, ReferenceString);
 
+    EnableLoadDriverPrivilege();
     dwResult = PerformIO(hDevice,
                          IOCTL_SWENUM_INSTALL_INTERFACE,
                          InstallInterface,

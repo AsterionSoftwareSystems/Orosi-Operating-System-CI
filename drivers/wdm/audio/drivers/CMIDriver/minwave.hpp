@@ -61,6 +61,13 @@ private:
     CMiniportWaveStreamCMI  *stream[3];
     bool                    isStreamRunning[3];
     KMUTEX                  mutex;
+#ifndef WAVERT
+    PSERVICEGROUP           notifyGroup[3]; // changed only in step with the interrupt
+
+    struct NotifyChange { CMiniportWaveCMI *miniport; UInt32 streamIndex; PSERVICEGROUP group; };
+    static NTSTATUS NTAPI changeNotifyGroup(PINTERRUPTSYNC InterruptSync, PVOID context);
+    void setNotifyGroup(UInt32 streamIndex, PSERVICEGROUP group);
+#endif
 
     NTSTATUS processResources(PRESOURCELIST resourceList);
 

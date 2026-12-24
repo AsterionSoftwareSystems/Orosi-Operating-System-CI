@@ -108,6 +108,41 @@ FindMatchingCreateItem(
     OUT PCREATE_ITEM_ENTRY *OutCreateItem);
 
 NTSTATUS
+KspCaptureProperty(
+    IN PIRP Irp,
+    IN PFNKSALLOCATOR Allocator OPTIONAL,
+    OUT PKSPROPERTY *OutProperty);
+
+NTSTATUS
+KspReadRequest(
+    IN PIRP Irp,
+    OUT PVOID Target,
+    IN const VOID *Source,
+    IN ULONG Length);
+
+NTSTATUS
+KspWriteResult(
+    IN PIRP Irp,
+    OUT PVOID Target,
+    IN const VOID *Source,
+    IN ULONG Length);
+
+NTSTATUS
+KspProbeResult(
+    IN PIRP Irp,
+    IN PVOID Target,
+    IN ULONG Length);
+
+NTSTATUS
+KspAllocateRequestBuffer(
+    IN PIRP Irp,
+    IN ULONG Length);
+
+VOID
+KspFreeRequestBuffer(
+    IN PIRP Irp);
+
+NTSTATUS
 KspCopyCreateRequest(
     IN PIRP Irp,
     IN LPWSTR ObjectClass,

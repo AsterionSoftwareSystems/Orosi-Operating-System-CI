@@ -150,8 +150,9 @@ IKsAllocator_fnDeviceIoControl(
     PALLOCATOR This = (PALLOCATOR)CONTAINING_RECORD(iface, ALLOCATOR, lpVtbl);
     PIO_STACK_LOCATION IoStack;
     PKSSTREAMALLOCATOR_FUNCTIONTABLE FunctionTable;
-    PKSSTREAMALLOCATOR_STATUS State;
     PKSPROPERTY Property;
+    KSPROPERTY Request;
+    NTSTATUS Status;
 
     /* FIXME locks */
 
@@ -180,7 +181,15 @@ IKsAllocator_fnDeviceIoControl(
     }
 
     /* check the request */
-    Property = (PKSPROPERTY)IoStack->Parameters.DeviceIoControl.Type3InputBuffer;
+    Status = KspReadRequest(Irp, &Request, IoStack->Parameters.DeviceIoControl.Type3InputBuffer, sizeof(Request));
+    if (!NT_SUCCESS(Status))
+    {
+        Irp->IoStatus.Status = Status;
+        CompleteRequest(Irp, IO_NO_INCREMENT);
+
+        return Status;
+    }
+    Property = &Request;
 
     if (IsEqualGUIDAligned(&Property->Set, &KSPROPSETID_StreamAllocator))
     {
@@ -195,9 +204,9 @@ IKsAllocator_fnDeviceIoControl(
                 CompleteRequest(Irp, IO_NO_INCREMENT);
                 return STATUS_BUFFER_TOO_SMALL;
             }
-            if (!(Property->Flags & KSPROPERTY_TYPE_GET))
+            if (!(Property->Flags & KSPROPERTY_TYPE_GET) || Irp->RequestorMode != KernelMode)
             {
-                /* only support retrieving the property */
+                /* only support retrieving the property, and only the kernel can call the functions */
                 Irp->IoStatus.Status = STATUS_UNSUCCESSFUL;
                 /* complete and forget irp */
                 CompleteRequest(Irp, IO_NO_INCREMENT);
@@ -219,11 +228,11 @@ IKsAllocator_fnDeviceIoControl(
         }
         else if (Property->Id == KSPROPERTY_STREAMALLOCATOR_STATUS)
         {
-            if (IoStack->Parameters.DeviceIoControl.OutputBufferLength < sizeof(KSPROPERTY_STREAMALLOCATOR_STATUS))
+            if (IoStack->Parameters.DeviceIoControl.OutputBufferLength < sizeof(KSSTREAMALLOCATOR_STATUS))
             {
                 /* buffer too small */
                 Irp->IoStatus.Status = STATUS_BUFFER_TOO_SMALL;
-                Irp->IoStatus.Information = sizeof(KSPROPERTY_STREAMALLOCATOR_STATUS);
+                Irp->IoStatus.Information = sizeof(KSSTREAMALLOCATOR_STATUS);
                 /* complete and forget irp */
                 CompleteRequest(Irp, IO_NO_INCREMENT);
                 return STATUS_BUFFER_TOO_SMALL;
@@ -237,19 +246,16 @@ IKsAllocator_fnDeviceIoControl(
                 return STATUS_UNSUCCESSFUL;
             }
 
-            /* get output buffer */
-            State = (PKSSTREAMALLOCATOR_STATUS)Irp->UserBuffer;
-
             /* copy allocator status */
-            RtlMoveMemory(State, &This->Status, sizeof(KSSTREAMALLOCATOR_STATUS));
+            Status = KspWriteResult(Irp, Irp->UserBuffer, &This->Status, sizeof(KSSTREAMALLOCATOR_STATUS));
 
             /* save result */
-            Irp->IoStatus.Status = STATUS_SUCCESS;
-            Irp->IoStatus.Information = sizeof(KSSTREAMALLOCATOR_STATUS);
+            Irp->IoStatus.Status = Status;
+            Irp->IoStatus.Information = NT_SUCCESS(Status) ? sizeof(KSSTREAMALLOCATOR_STATUS) : 0;
 
             /* complete request */
             CompleteRequest(Irp, IO_NO_INCREMENT);
-            return STATUS_SUCCESS;
+            return Status;
         }
     }
 

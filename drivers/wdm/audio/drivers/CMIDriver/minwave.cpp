@@ -1207,6 +1207,13 @@ CMiniportWaveStreamCMI::~CMiniportWaveStreamCMI(void)
 		SetState(KSSTATE_STOP);
 	}
 
+#ifndef WAVERT
+	// take the service group away in step with the interrupt
+	if (Miniport) {
+		Miniport->setNotifyGroup(streamIndex, NULL);
+	}
+#endif
+
 #ifdef WAVERT
 	if (Port) {
 		Port->Release();
@@ -1323,6 +1330,9 @@ NTSTATUS CMiniportWaveStreamCMI::Init(CMiniportWaveCMI* Miniport_, UInt32 stream
 	}
 
 	Miniport->isStreamRunning[streamIndex] = true;
+#ifndef WAVERT
+	Miniport->setNotifyGroup(streamIndex, ServiceGroup);
+#endif
 
 	return ntStatus;
 }
@@ -1724,8 +1734,26 @@ STDMETHODIMP_(void) CMiniportWaveCMI::ServiceWaveISR(UInt32 streamIndex)
 	if ((streamIndex == PCM_OUT_STREAM) && isStreamRunning[AC3_OUT_STREAM]) {
 		streamIndex = AC3_OUT_STREAM;
 	}
-	if (Port && stream[streamIndex]->ServiceGroup) {
-		Port->Notify(stream[streamIndex]->ServiceGroup);
+	if (Port && notifyGroup[streamIndex]) {
+		Port->Notify(notifyGroup[streamIndex]);
 	}
 #endif
 }
+
+#ifndef WAVERT
+NTSTATUS NTAPI CMiniportWaveCMI::changeNotifyGroup(PINTERRUPTSYNC InterruptSync, PVOID context)
+{
+	NotifyChange *change = (NotifyChange *)context;
+
+	UNREFERENCED_PARAMETER(InterruptSync);
+	change->miniport->notifyGroup[change->streamIndex] = change->group;
+	return STATUS_SUCCESS;
+}
+
+void CMiniportWaveCMI::setNotifyGroup(UInt32 streamIndex, PSERVICEGROUP group)
+{
+	NotifyChange change = { this, streamIndex, group };
+
+	CMIAdapter->getInterruptSync()->CallSynchronizedRoutine(changeNotifyGroup, &change);
+}
+#endif

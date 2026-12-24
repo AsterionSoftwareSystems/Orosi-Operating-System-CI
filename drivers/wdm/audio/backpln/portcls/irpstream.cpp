@@ -169,6 +169,10 @@ CIrpQueue::AddMapping(
 
     PC_ASSERT(KeGetCurrentIrql() == PASSIVE_LEVEL);
 
+    // data goes into a pin by writing and comes out of it by reading
+    if (m_Descriptor->DataFlow != (IoGetCurrentIrpStackLocation(Irp)->Parameters.DeviceIoControl.IoControlCode == IOCTL_KS_WRITE_STREAM ? KSPIN_DATAFLOW_IN : KSPIN_DATAFLOW_OUT))
+        return STATUS_INVALID_DEVICE_REQUEST;
+
     // allocate stream data
     StreamData = (PKSSTREAM_DATA)AllocateItem(NonPagedPool, sizeof(KSSTREAM_DATA), TAG_PORTCLASS);
     if (!StreamData)

@@ -84,6 +84,8 @@ CMiniportWaveICHStream::~CMiniportWaveICHStream ()
                    stBDList.nHead, stBDList.nTail,
                    stBDList.nBDEntries));
 
+    Detach ();
+
     // Release the scatter/gather table.
     BDList_Free();
 }

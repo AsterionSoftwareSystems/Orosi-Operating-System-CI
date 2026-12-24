@@ -77,7 +77,6 @@ CPortFilterWaveCyclic::NewIrpTarget(
     Status = PcValidateConnectRequest(Irp, &m_Descriptor->Factory, &ConnectDetails);
     if (!NT_SUCCESS(Status))
     {
-        ASSERT(FALSE);
         return STATUS_UNSUCCESSFUL;
     }
 
@@ -131,11 +130,7 @@ CPortFilterWaveCyclic::DeviceIoControl(
     if (IoStack->Parameters.DeviceIoControl.IoControlCode != IOCTL_KS_PROPERTY)
     {
         DPRINT("Unhandled function %lx Length %x\n", IoStack->Parameters.DeviceIoControl.IoControlCode, IoStack->Parameters.DeviceIoControl.InputBufferLength);
-
-        Irp->IoStatus.Status = STATUS_NOT_FOUND;
-
-        IoCompleteRequest(Irp, IO_NO_INCREMENT);
-        return STATUS_NOT_FOUND;
+        return KsDefaultDeviceIoCompletion(DeviceObject, Irp);
     }
 
     Status = PcHandlePropertyWithTable(Irp, m_Descriptor->FilterPropertySetCount, m_Descriptor->FilterPropertySet, m_Descriptor);

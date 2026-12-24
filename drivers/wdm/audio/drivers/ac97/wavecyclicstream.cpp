@@ -78,6 +78,8 @@ CMiniportWaveCyclicStream::~CMiniportWaveCyclicStream ()
 
     DOUT (DBG_PRINT, ("[CMiniportWaveCyclicStream::~CMiniportWaveCyclicStream]"));
 
+    Detach ();
+
     // Release the scatter/gather table.
     BDList_Free();
 }

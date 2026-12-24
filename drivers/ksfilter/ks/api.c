@@ -1124,7 +1124,7 @@ KsSynchronousIoControlDevice(
     ObjectHeader = (PKSIOBJECT_HEADER)FileObject->FsContext2;
 
     /* check if there is fast device io function */
-    if (ObjectHeader && ObjectHeader->DispatchTable.FastDeviceIoControl)
+    if (RequestorMode == KernelMode && ObjectHeader && ObjectHeader->DispatchTable.FastDeviceIoControl)
     {
         IoStatusBlock.Status = STATUS_UNSUCCESSFUL;
         IoStatusBlock.Information = 0;
@@ -1159,7 +1159,14 @@ KsSynchronousIoControlDevice(
     IoStack = IoGetNextIrpStackLocation(Irp);
     IoStack->FileObject = FileObject;
 
-    if (IoControl == IOCTL_KS_WRITE_STREAM)
+    /* the driver checks the addresses for this mode */
+    Irp->RequestorMode = RequestorMode;
+
+    if (RequestorMode != KernelMode)
+    {
+        /* KsProbeStreamIrp makes the copy of the stream headers */
+    }
+    else if (IoControl == IOCTL_KS_WRITE_STREAM)
     {
         Irp->AssociatedIrp.SystemBuffer = OutBuffer;
     }
@@ -1173,7 +1180,8 @@ KsSynchronousIoControlDevice(
     Status = IoCallDriver(DeviceObject, Irp);
     if (Status == STATUS_PENDING)
     {
-        KeWaitForSingleObject(&Event, Executive, RequestorMode, FALSE, NULL);
+        /* wait until the request has ended, the event is on this stack */
+        KeWaitForSingleObject(&Event, Executive, KernelMode, FALSE, NULL);
         Status = IoStatusBlock.Status;
     }
 

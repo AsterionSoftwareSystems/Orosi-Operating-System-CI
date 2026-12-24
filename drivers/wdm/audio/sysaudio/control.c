@@ -8,6 +8,8 @@
 
 #include "sysaudio.h"
 
+#include <pseh/pseh2.h>
+
 #define NDEBUG
 #include <debug.h>
 
@@ -62,11 +64,13 @@ GetListEntry(
     return (PKSAUDIO_DEVICE_ENTRY)CONTAINING_RECORD(Entry, KSAUDIO_DEVICE_ENTRY, Entry);
 }
 
-/* An audio device closed for its removal answers no request */
+/* An audio device closed for its removal answers no request.
+ * With the mode of the caller the audio device checks and copies the buffers itself. */
 static
 NTSTATUS
 ForwardAudioDeviceRequest(
     IN PKSAUDIO_DEVICE_ENTRY Entry,
+    IN KPROCESSOR_MODE Mode,
     IN PVOID InBuffer,
     IN ULONG InSize,
     OUT PVOID OutBuffer,
@@ -81,9 +85,44 @@ ForwardAudioDeviceRequest(
     if (!FileObject)
         return STATUS_NO_SUCH_DEVICE;
 
-    Status = KsSynchronousIoControlDevice(FileObject, KernelMode, IOCTL_KS_PROPERTY, InBuffer, InSize, OutBuffer, OutSize,
+    Status = KsSynchronousIoControlDevice(FileObject, Mode, IOCTL_KS_PROPERTY, InBuffer, InSize, OutBuffer, OutSize,
                                           BytesReturned);
     ObDereferenceObject(FileObject);
+    return Status;
+}
+
+/* Copies between the driver and the caller */
+static
+NTSTATUS
+CopyRequestData(
+    IN PIRP Irp,
+    OUT PVOID Target,
+    IN const VOID *Source,
+    IN ULONG Length,
+    IN BOOLEAN ToCaller)
+{
+    NTSTATUS Status = STATUS_SUCCESS;
+
+    if (Irp->RequestorMode == KernelMode)
+    {
+        RtlCopyMemory(Target, Source, Length);
+        return STATUS_SUCCESS;
+    }
+
+    _SEH2_TRY
+    {
+        if (ToCaller)
+            ProbeForWrite(Target, Length, sizeof(UCHAR));
+        else
+            ProbeForRead(Source, Length, sizeof(UCHAR));
+        RtlCopyMemory(Target, Source, Length);
+    }
+    _SEH2_EXCEPT(EXCEPTION_EXECUTE_HANDLER)
+    {
+        Status = _SEH2_GetExceptionCode();
+    }
+    _SEH2_END;
+
     return Status;
 }
 
@@ -110,7 +149,8 @@ SysAudioOpenVirtualDevice(
 
     /* get device context */
     Entry = GetListEntry(DeviceExtension, DeviceNumber);
-    ASSERT(Entry != NULL);
+    if (!Entry)
+        return SetIrpIoStatus(Irp, STATUS_INVALID_PARAMETER, 0);
 
     /* store device entry in FsContext
      * see pin.c DispatchCreateSysAudioPin for details
@@ -151,6 +191,7 @@ HandleSysAudioFilterPinProperties(
 
     /* forward request to the filter implementing the property */
     Status = ForwardAudioDeviceRequest(Entry,
+                                       Irp->RequestorMode,
                                        (PVOID)IoStack->Parameters.DeviceIoControl.Type3InputBuffer,
                                        IoStack->Parameters.DeviceIoControl.InputBufferLength,
                                        Irp->UserBuffer,
@@ -195,7 +236,7 @@ ComputeCompatibleFormat(
 
     RtlMoveMemory(MultipleItem + 1, ClientFormat, ClientFormat->DataFormat.FormatSize);
     /* Query the miniport data intersection handler */
-    Status = ForwardAudioDeviceRequest(Entry, (PVOID)PinRequest, Length, (PVOID)MixerFormat, sizeof(KSDATAFORMAT_WAVEFORMATEX), &BytesReturned);
+    Status = ForwardAudioDeviceRequest(Entry, KernelMode, (PVOID)PinRequest, Length, (PVOID)MixerFormat, sizeof(KSDATAFORMAT_WAVEFORMATEX), &BytesReturned);
 
     DPRINT("Status %x\n", Status);
 
@@ -208,11 +249,12 @@ ComputeCompatibleFormat(
     /* Setup request block */
     PinRequest->Property.Id = KSPROPERTY_PIN_DATARANGES;
     /* Query pin data ranges */
-    Status = ForwardAudioDeviceRequest(Entry, (PVOID)PinRequest, sizeof(KSP_PIN), NULL, 0, &BytesReturned);
+    Status = ForwardAudioDeviceRequest(Entry, KernelMode, (PVOID)PinRequest, sizeof(KSP_PIN), NULL, 0, &BytesReturned);
 
     if (Status != STATUS_MORE_ENTRIES)
     {
         /* Failed to get data ranges */
+        FreeItem(PinRequest);
         return Status;
     }
 
@@ -223,7 +265,7 @@ ComputeCompatibleFormat(
         return STATUS_NO_MEMORY;
     }
 
-    Status = ForwardAudioDeviceRequest(Entry, (PVOID)PinRequest, sizeof(KSP_PIN), (PVOID)MultipleItem, BytesReturned, &BytesReturned);
+    Status = ForwardAudioDeviceRequest(Entry, KernelMode, (PVOID)PinRequest, sizeof(KSP_PIN), (PVOID)MultipleItem, BytesReturned, &BytesReturned);
     if (!NT_SUCCESS(Status))
     {
         DPRINT("Property Request KSPROPERTY_PIN_DATARANGES failed with %x\n", Status);
@@ -367,7 +409,7 @@ GetPinInstanceCount(
     PinRequest.Property.Set = KSPROPSETID_Pin;
     PinRequest.Property.Flags = KSPROPERTY_TYPE_GET;
     PinRequest.Property.Id = KSPROPERTY_PIN_CINSTANCES;
-    return ForwardAudioDeviceRequest(Entry, (PVOID)&PinRequest, sizeof(KSP_PIN), (PVOID)PinInstances, sizeof(KSPIN_CINSTANCES), &BytesReturned);
+    return ForwardAudioDeviceRequest(Entry, KernelMode, (PVOID)&PinRequest, sizeof(KSP_PIN), (PVOID)PinInstances, sizeof(KSPIN_CINSTANCES), &BytesReturned);
 
 }
 
@@ -381,7 +423,14 @@ SysAudioHandleProperty(
     KSPROPERTY PropertyRequest;
     KSCOMPONENTID ComponentId;
     PULONG Index;
+    ULONG DeviceNumber, Count;
     PKSPROPERTY Property;
+    union
+    {
+        KSPROPERTY Property;
+        KSP_PIN Pin;
+        SYSAUDIO_INSTANCE_INFO InstanceInfo;
+    } Request;
     PSYSAUDIODEVEXT DeviceExtension;
     PKSAUDIO_DEVICE_ENTRY Entry;
     PSYSAUDIO_INSTANCE_INFO InstanceInfo;
@@ -398,7 +447,14 @@ SysAudioHandleProperty(
         return SetIrpIoStatus(Irp, STATUS_BUFFER_TOO_SMALL, sizeof(KSPROPERTY));
     }
 
-    Property = (PKSPROPERTY)IoStack->Parameters.DeviceIoControl.Type3InputBuffer;
+    /* sysaudio decides on its own copy */
+    RtlZeroMemory(&Request, sizeof(Request));
+    Status = CopyRequestData(Irp, &Request, IoStack->Parameters.DeviceIoControl.Type3InputBuffer,
+                             min(IoStack->Parameters.DeviceIoControl.InputBufferLength, sizeof(Request)), FALSE);
+    if (!NT_SUCCESS(Status))
+        return SetIrpIoStatus(Irp, Status, 0);
+
+    Property = &Request.Property;
     DeviceExtension = (PSYSAUDIODEVEXT)DeviceObject->DeviceExtension;
 
     if (IsEqualGUIDAligned(&Property->Set, &KSPROPSETID_Pin))
@@ -412,7 +468,7 @@ SysAudioHandleProperty(
             /* too small buffer */
             return SetIrpIoStatus(Irp, STATUS_BUFFER_TOO_SMALL, sizeof(KSP_PIN));
         }
-        Pin = (PKSP_PIN)IoStack->Parameters.DeviceIoControl.Type3InputBuffer;
+        Pin = &Request.Pin;
         Entry = GetListEntry(DeviceExtension, Pin->Reserved);
         if (!Entry)
         {
@@ -422,6 +478,7 @@ SysAudioHandleProperty(
 
         /* forward request to the filter implementing the property */
         Status = ForwardAudioDeviceRequest(Entry,
+                                           Irp->RequestorMode,
                                            (PVOID)IoStack->Parameters.DeviceIoControl.Type3InputBuffer,
                                            IoStack->Parameters.DeviceIoControl.InputBufferLength,
                                            Irp->UserBuffer,
@@ -448,7 +505,8 @@ SysAudioHandleProperty(
             }
 
             Entry = GetListEntry(DeviceExtension, *Index);
-            ASSERT(Entry != NULL);
+            if (!Entry)
+                return SetIrpIoStatus(Irp, STATUS_INVALID_PARAMETER, 0);
 
             BytesReturned = Entry->DeviceName.Length + sizeof(WCHAR);
             if (IoStack->Parameters.DeviceIoControl.OutputBufferLength < BytesReturned)
@@ -460,9 +518,10 @@ SysAudioHandleProperty(
             /* copy device name */
             DeviceName = (LPWSTR)Irp->UserBuffer;
 
-            RtlMoveMemory(DeviceName, Entry->DeviceName.Buffer, Entry->DeviceName.Length);
-            DeviceName[Entry->DeviceName.Length / sizeof(WCHAR)] = L'\0';
-            return SetIrpIoStatus(Irp, STATUS_SUCCESS, BytesReturned);
+            Status = CopyRequestData(Irp, DeviceName, Entry->DeviceName.Buffer, Entry->DeviceName.Length, TRUE);
+            if (NT_SUCCESS(Status))
+                Status = CopyRequestData(Irp, &DeviceName[Entry->DeviceName.Length / sizeof(WCHAR)], L"", sizeof(WCHAR), TRUE);
+            return SetIrpIoStatus(Irp, Status, NT_SUCCESS(Status) ? BytesReturned : 0);
         }
 
         if (Property->Id == KSPROPERTY_SYSAUDIO_COMPONENT_ID)
@@ -487,21 +546,22 @@ SysAudioHandleProperty(
                 return SetIrpIoStatus(Irp, STATUS_INVALID_PARAMETER, 0);
             }
             Entry = GetListEntry(DeviceExtension, *Index);
-            ASSERT(Entry != NULL);
+            if (!Entry)
+                return SetIrpIoStatus(Irp, STATUS_INVALID_PARAMETER, 0);
 
             PropertyRequest.Set = KSPROPSETID_General;
             PropertyRequest.Id = KSPROPERTY_GENERAL_COMPONENTID;
             PropertyRequest.Flags = KSPROPERTY_TYPE_GET;
 
             /* call the filter */
-            Status = ForwardAudioDeviceRequest(Entry, (PVOID)&PropertyRequest, sizeof(KSPROPERTY), (PVOID)&ComponentId, sizeof(KSCOMPONENTID), &BytesReturned);
+            Status = ForwardAudioDeviceRequest(Entry, KernelMode, (PVOID)&PropertyRequest, sizeof(KSPROPERTY), (PVOID)&ComponentId, sizeof(KSCOMPONENTID), &BytesReturned);
             if (!NT_SUCCESS(Status))
             {
                 DPRINT("KsSynchronousIoControlDevice failed with %x for KSPROPERTY_GENERAL_COMPONENTID\n", Status);
                 return SetIrpIoStatus(Irp, Status, 0);
             }
-            RtlMoveMemory(Irp->UserBuffer, &ComponentId, sizeof(KSCOMPONENTID));
-            return SetIrpIoStatus(Irp, STATUS_SUCCESS, sizeof(KSCOMPONENTID));
+            Status = CopyRequestData(Irp, Irp->UserBuffer, &ComponentId, sizeof(KSCOMPONENTID), TRUE);
+            return SetIrpIoStatus(Irp, Status, NT_SUCCESS(Status) ? sizeof(KSCOMPONENTID) : 0);
         }
         else if (Property->Id == KSPROPERTY_SYSAUDIO_DEVICE_COUNT)
         {
@@ -511,8 +571,9 @@ SysAudioHandleProperty(
                 return SetIrpIoStatus(Irp, STATUS_BUFFER_TOO_SMALL, sizeof(ULONG));
             }
 
-            *((PULONG)Irp->UserBuffer) = DeviceExtension->NumberOfKsAudioDevices;
-            return SetIrpIoStatus(Irp, STATUS_SUCCESS, sizeof(ULONG));
+            Count = DeviceExtension->NumberOfKsAudioDevices;
+            Status = CopyRequestData(Irp, Irp->UserBuffer, &Count, sizeof(Count), TRUE);
+            return SetIrpIoStatus(Irp, Status, NT_SUCCESS(Status) ? sizeof(Count) : 0);
         }
         else if (Property->Id == KSPROPERTY_SYSAUDIO_DEVICE_INSTANCE)
         {
@@ -524,8 +585,10 @@ SysAudioHandleProperty(
 
             if (Property->Flags & KSPROPERTY_TYPE_SET)
             {
-                Index = (PULONG)Irp->UserBuffer;
-                return SysAudioOpenVirtualDevice(Irp, *Index, DeviceExtension);
+                Status = CopyRequestData(Irp, &DeviceNumber, Irp->UserBuffer, sizeof(DeviceNumber), FALSE);
+                if (!NT_SUCCESS(Status))
+                    return SetIrpIoStatus(Irp, Status, 0);
+                return SysAudioOpenVirtualDevice(Irp, DeviceNumber, DeviceExtension);
             }
         }
         else if (Property->Id == KSPROPERTY_SYSAUDIO_INSTANCE_INFO)

@@ -921,7 +921,7 @@ KsPinDataIntersection(
     KSMULTIPLE_ITEM * Item;
     KSDATARANGE * DataRange;
     PIO_STACK_LOCATION IoStack;
-    ULONG Size;
+    ULONG Size, Remaining, RangeSize;
     ULONG Index;
     NTSTATUS Status;
 
@@ -950,26 +950,29 @@ KsPinDataIntersection(
     Item = (KSMULTIPLE_ITEM*)(Pin + 1);
     /* get first data range */
     DataRange = (KSDATARANGE*)(Item + 1);
+    Remaining = IoStack->Parameters.DeviceIoControl.InputBufferLength - sizeof(KSP_PIN) - sizeof(KSMULTIPLE_ITEM);
     /* iterate through all data ranges */
-    for(Index = 0; Index < Item->Count; Index++, DataRange++)
+    for(Index = 0; Index < Item->Count; Index++)
     {
-        /* call intersect handler */
-        Status = IntersectHandler(Irp, Pin, DataRange, Data);
-        if (NT_SUCCESS(Status))
+        if (Remaining < sizeof(KSDATARANGE) || DataRange->FormatSize < sizeof(KSDATARANGE) || DataRange->FormatSize > Remaining)
         {
-            if (IoStack->Parameters.DeviceIoControl.OutputBufferLength < DataRange->FormatSize)
-            {
-                /* buffer is too small */
-                Irp->IoStatus.Information = DataRange->FormatSize;
-                Irp->IoStatus.Status = STATUS_BUFFER_TOO_SMALL;
-                return STATUS_BUFFER_TOO_SMALL;
-            }
-            RtlMoveMemory(Irp->UserBuffer, DataRange, sizeof(KSDATARANGE));
-            Irp->IoStatus.Information = sizeof(KSDATARANGE);
-            Irp->IoStatus.Status = STATUS_SUCCESS;
-            return STATUS_SUCCESS;
+            Irp->IoStatus.Information = 0;
+            Irp->IoStatus.Status = STATUS_INVALID_PARAMETER;
+            return STATUS_INVALID_PARAMETER;
         }
 
+        /* the handler writes the format and its length, and answers no match for a range it cannot use */
+        Status = IntersectHandler(Irp, Pin, DataRange, Data);
+        if (Status != STATUS_NO_MATCH)
+        {
+            Irp->IoStatus.Status = Status;
+            return Status;
+        }
+
+        /* the ranges are aligned to 8 bytes, the last one may end earlier */
+        RangeSize = min(Remaining, (DataRange->FormatSize + 7) & ~7UL);
+        Remaining -= RangeSize;
+        DataRange = (KSDATARANGE*)((PUCHAR)DataRange + RangeSize);
     }
 
     Irp->IoStatus.Information = 0;

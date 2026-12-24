@@ -995,6 +995,20 @@ KspQueryId(
     }
 }
 
+/* The bus that a request is for, NULL when it is for one of the devices on it */
+static
+PBUS_ENUM_DEVICE_EXTENSION
+KspGetBusOfRequest(
+    IN PIRP Irp)
+{
+    PDEV_EXTENSION DeviceExtension = (PDEV_EXTENSION)IoGetCurrentIrpStackLocation(Irp)->DeviceObject->DeviceExtension;
+
+    if (!DeviceExtension->Ext || !DeviceExtension->Ext->IsBus)
+        return NULL;
+
+    return (PBUS_ENUM_DEVICE_EXTENSION)DeviceExtension->Ext;
+}
+
 NTSTATUS
 KspInstallInterface(
     IN PBUS_ENUM_DEVICE_EXTENSION BusDeviceExtension,
@@ -1065,12 +1079,12 @@ KspInstallInterface(
                             /* close key */
                             ZwClose(hReferenceKey);
                         }
+
+                        /* close interface key */
+                        ZwClose(hInterfaceKey);
                     }
                     /* free interface string */
                     RtlFreeUnicodeString(&InterfaceString);
-
-                    /* close reference key */
-                    ZwClose(hInterfaceKey);
                 }
                 /* close device key */
                 ZwClose(hDeviceKey);
@@ -1096,6 +1110,7 @@ KspInstallBusEnumInterface(
     PLIST_ENTRY Entry;
     PBUS_DEVICE_ENTRY DeviceEntry;
     PSWENUM_INSTALL_INTERFACE InstallInterface;
+    ULONG Length, Count, Index;
     KIRQL OldLevel;
     PBUS_INSTALL_ENUM_CONTEXT Context = (PBUS_INSTALL_ENUM_CONTEXT)Ctx;
 
@@ -1105,11 +1120,14 @@ KspInstallBusEnumInterface(
     /* get install request */
     InstallInterface = (PSWENUM_INSTALL_INTERFACE)Context->Irp->AssociatedIrp.SystemBuffer;
 
-    /* sanity check */
-    ASSERT(InstallInterface);
-    ASSERT(Context->BusDeviceExtension);
+    /* the name has to end inside the buffer */
+    Length = IoStack->Parameters.DeviceIoControl.InputBufferLength;
+    Count = 0;
+    if (InstallInterface && Length >= sizeof(SWENUM_INSTALL_INTERFACE))
+        Count = (Length - FIELD_OFFSET(SWENUM_INSTALL_INTERFACE, ReferenceString)) / sizeof(WCHAR);
+    for (Index = 0; Index < Count && InstallInterface->ReferenceString[Index]; Index++);
 
-    if (IoStack->Parameters.DeviceIoControl.InputBufferLength < sizeof(SWENUM_INSTALL_INTERFACE))
+    if (Index == Count)
     {
         /* buffer too small */
         Context->Status = STATUS_INVALID_PARAMETER;
@@ -1383,71 +1401,35 @@ NTAPI
 KsGetBusEnumIdentifier(
     IN PIRP Irp)
 {
-    PDEV_EXTENSION DeviceExtension;
     PBUS_ENUM_DEVICE_EXTENSION BusDeviceExtension;
     PIO_STACK_LOCATION IoStack;
-    SIZE_T Length;
+    ULONG Length;
     NTSTATUS Status;
-    LPWSTR Buffer;
 
     DPRINT("KsGetBusEnumIdentifier\n");
 
     /* get stack location */
     IoStack = IoGetCurrentIrpStackLocation(Irp);
 
-    /* sanity checks */
-    ASSERT(IoStack->DeviceObject);
-    ASSERT(IoStack->DeviceObject->DeviceExtension);
-
-    /* get device extension */
-    DeviceExtension = (PDEV_EXTENSION)IoStack->DeviceObject->DeviceExtension;
-
-    /* get bus device extension */
-    BusDeviceExtension = (PBUS_ENUM_DEVICE_EXTENSION)DeviceExtension->Ext;
-
-    /* sanity checks */
-    ASSERT(BusDeviceExtension);
-    ASSERT(BusDeviceExtension->Common.IsBus);
-
+    BusDeviceExtension = KspGetBusOfRequest(Irp);
     if (!BusDeviceExtension)
-    {
-        /* invalid parameter */
-        return STATUS_INVALID_PARAMETER;
-    }
+        return STATUS_INVALID_DEVICE_REQUEST;
 
     /* get length */
-    Length = (wcslen(BusDeviceExtension->BusIdentifier)+1) * sizeof(WCHAR);
+    Length = (ULONG)(wcslen(BusDeviceExtension->BusIdentifier) + 1) * sizeof(WCHAR);
 
     /* is there an output buffer provided */
-    if (IoStack->Parameters.DeviceIoControl.InputBufferLength)
+    if (IoStack->Parameters.DeviceIoControl.OutputBufferLength)
     {
-        if (Length > IoStack->Parameters.DeviceIoControl.InputBufferLength)
+        if (Length > IoStack->Parameters.DeviceIoControl.OutputBufferLength)
         {
             /* buffer is too small */
             return STATUS_BUFFER_TOO_SMALL;
         }
 
-        /* now allocate buffer */
-        Buffer = AllocateItem(NonPagedPool, Length);
-        if (!Buffer)
-        {
-            /* no memory */
-            Status = STATUS_INSUFFICIENT_RESOURCES;
-        }
-        else
-        {
-            /* copy bus identifier */
-            wcscpy(Buffer, BusDeviceExtension->BusIdentifier);
-
-            /* store buffer */
-            Irp->AssociatedIrp.SystemBuffer = Buffer;
-
-            /* set flag that buffer gets copied back */
-            Irp->Flags |= IRP_BUFFERED_IO | IRP_DEALLOCATE_BUFFER | IRP_INPUT_OPERATION;
-
-            /* done */
-            Status = STATUS_SUCCESS;
-        }
+        Status = KspWriteResult(Irp, Irp->UserBuffer, BusDeviceExtension->BusIdentifier, Length);
+        if (!NT_SUCCESS(Status))
+            return Status;
     }
     else
     {
@@ -1456,6 +1438,7 @@ KsGetBusEnumIdentifier(
     }
 
     /* done */
+    Irp->IoStatus.Information = Length;
     Irp->IoStatus.Status = Status;
     return Status;
 }
@@ -1794,17 +1777,16 @@ KsInstallBusEnumInterface(
     BUS_INSTALL_ENUM_CONTEXT Context;
     KPROCESSOR_MODE Mode;
     LUID luid;
-    PIO_STACK_LOCATION IoStack;
-    PDEV_EXTENSION DeviceExtension;
     PBUS_ENUM_DEVICE_EXTENSION BusDeviceExtension;
 
     DPRINT("KsInstallBusEnumInterface\n");
 
-    /* get current irp stack location */
-    IoStack = IoGetCurrentIrpStackLocation(Irp);
+    BusDeviceExtension = KspGetBusOfRequest(Irp);
+    if (!BusDeviceExtension)
+        return STATUS_INVALID_DEVICE_REQUEST;
 
-    /* get previous mode */
-    Mode = ExGetPreviousMode();
+    /* get mode of the caller */
+    Mode = Irp->RequestorMode;
 
     /* convert to luid */
     luid = RtlConvertUlongToLuid(SE_LOAD_DRIVER_PRIVILEGE);
@@ -1812,16 +1794,9 @@ KsInstallBusEnumInterface(
     /* perform access check */
     if (!SeSinglePrivilegeCheck(luid, Mode))
     {
-        /* FIXME insufficient privileges */
-        //return STATUS_PRIVILEGE_NOT_HELD;
+        /* insufficient privileges */
+        return STATUS_PRIVILEGE_NOT_HELD;
     }
-
-    /* get device extension */
-    DeviceExtension = (PDEV_EXTENSION)IoStack->DeviceObject->DeviceExtension;
-
-    /* get bus device extension */
-    BusDeviceExtension = (PBUS_ENUM_DEVICE_EXTENSION)DeviceExtension->Ext;
-
 
     /* initialize context */
     Context.Irp = Irp;
@@ -2201,23 +2176,16 @@ KsRemoveBusEnumInterface(
     KPROCESSOR_MODE Mode;
     LUID luid;
     BUS_INSTALL_ENUM_CONTEXT Ctx;
-    PDEV_EXTENSION DeviceExtension;
     PBUS_ENUM_DEVICE_EXTENSION BusDeviceExtension;
-    PIO_STACK_LOCATION IoStack;
 
     DPRINT("KsRemoveBusEnumInterface\n");
 
-    /* get io stack location */
-    IoStack = IoGetCurrentIrpStackLocation(Irp);
+    BusDeviceExtension = KspGetBusOfRequest(Irp);
+    if (!BusDeviceExtension)
+        return STATUS_INVALID_DEVICE_REQUEST;
 
-    /* get device extension */
-    DeviceExtension = (PDEV_EXTENSION)IoStack->DeviceObject->DeviceExtension;
-
-    /* get bus device extension */
-    BusDeviceExtension = DeviceExtension->Ext->BusDeviceExtension;
-
-    /* get previous mode */
-    Mode = ExGetPreviousMode();
+    /* get mode of the caller */
+    Mode = Irp->RequestorMode;
 
     /* convert to luid */
     luid = RtlConvertUlongToLuid(SE_LOAD_DRIVER_PRIVILEGE);

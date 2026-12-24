@@ -117,33 +117,9 @@ KspEnableEvent(
         return STATUS_NOT_SUPPORTED;
     }
 
-    if (Irp->RequestorMode == UserMode)
-    {
-        _SEH2_TRY
-        {
-           ProbeForRead(IoStack->Parameters.DeviceIoControl.Type3InputBuffer, sizeof(KSEVENT), sizeof(UCHAR));
-           RtlMoveMemory(&Event, IoStack->Parameters.DeviceIoControl.Type3InputBuffer, sizeof(KSEVENT));
-           Status = STATUS_SUCCESS;
-        }
-        _SEH2_EXCEPT(EXCEPTION_EXECUTE_HANDLER)
-        {
-            /* Exception, get the error code */
-            Status = _SEH2_GetExceptionCode();
-        }
-        _SEH2_END;
-
-        /* check for success */
-        if (!NT_SUCCESS(Status))
-        {
-            /* failed to probe parameters */
-            return Status;
-        }
-    }
-    else
-    {
-        /* copy event struct */
-        RtlMoveMemory(&Event, IoStack->Parameters.DeviceIoControl.Type3InputBuffer, sizeof(KSEVENT));
-    }
+    Status = KspReadRequest(Irp, &Event, IoStack->Parameters.DeviceIoControl.Type3InputBuffer, sizeof(KSEVENT));
+    if (!NT_SUCCESS(Status))
+        return Status;
 
     FoundEventItem = NULL;
     FoundEventSet = NULL;
@@ -178,24 +154,12 @@ KspEnableEvent(
 
         Guid = (LPGUID)Irp->UserBuffer;
 
-        if (Irp->RequestorMode == UserMode && Irp->IoStatus.Information)
+        for (Index = 0; Index < EventSetsCount; Index++)
         {
-            _SEH2_TRY
-            {
-                ProbeForWrite(Guid, Irp->IoStatus.Information, sizeof(UCHAR));
-            }
-            _SEH2_EXCEPT(EXCEPTION_EXECUTE_HANDLER)
-            {
-                Status = _SEH2_GetExceptionCode();
-            }
-            _SEH2_END;
-
+            Status = KspWriteResult(Irp, &Guid[Index], EventSet[Index].Set, sizeof(GUID));
             if (!NT_SUCCESS(Status))
                 return Status;
         }
-
-        for (Index = 0; Index < EventSetsCount; Index++)
-            RtlMoveMemory(&Guid[Index], EventSet[Index].Set, sizeof(GUID));
 
         return STATUS_SUCCESS;
     }
@@ -252,10 +216,30 @@ KspEnableEvent(
 
         if (FoundEventItem->SupportHandler)
         {
-            return FoundEventItem->SupportHandler(
-                Irp,
-                (PKSIDENTIFIER)IoStack->Parameters.DeviceIoControl.Type3InputBuffer,
-                Irp->UserBuffer);
+            _SEH2_TRY
+            {
+                if (Irp->RequestorMode == UserMode)
+                {
+                    ProbeForRead(IoStack->Parameters.DeviceIoControl.Type3InputBuffer,
+                                 IoStack->Parameters.DeviceIoControl.InputBufferLength,
+                                 sizeof(UCHAR));
+                    ProbeForWrite(Irp->UserBuffer,
+                                  IoStack->Parameters.DeviceIoControl.OutputBufferLength,
+                                  sizeof(UCHAR));
+                }
+
+                Status = FoundEventItem->SupportHandler(
+                    Irp,
+                    (PKSIDENTIFIER)IoStack->Parameters.DeviceIoControl.Type3InputBuffer,
+                    Irp->UserBuffer);
+            }
+            _SEH2_EXCEPT(EXCEPTION_EXECUTE_HANDLER)
+            {
+                Status = _SEH2_GetExceptionCode();
+            }
+            _SEH2_END;
+
+            return Status;
         }
 
         return STATUS_SUCCESS;
@@ -292,17 +276,13 @@ KspEnableEvent(
 
     if (Irp->RequestorMode == UserMode)
     {
-        _SEH2_TRY
-        {
-            ProbeForRead(EventData, FoundEventItem->DataInput, sizeof(UCHAR));
-            Status = STATUS_SUCCESS;
-        }
-        _SEH2_EXCEPT(EXCEPTION_EXECUTE_HANDLER)
-        {
-            Status = _SEH2_GetExceptionCode();
-        }
-        _SEH2_END;
+        /* From here on only the copy counts. The address stays the name of the event for KsDisableEvent. */
+        Status = KspAllocateRequestBuffer(Irp, FoundEventItem->DataInput);
+        if (!NT_SUCCESS(Status))
+            return Status;
 
+        EventData = Irp->AssociatedIrp.SystemBuffer;
+        Status = KspReadRequest(Irp, EventData, Irp->UserBuffer, FoundEventItem->DataInput);
         if (!NT_SUCCESS(Status))
             return Status;
 
@@ -416,7 +396,7 @@ KspEnableEvent(
     RtlZeroMemory(EventEntry, Size);
 
     /* initialize event entry */
-    EventEntry->EventData = EventData;
+    EventEntry->EventData = Irp->UserBuffer;
     EventEntry->NotificationType = EventData->NotificationType;
     EventEntry->EventItem = FoundEventItem;
     EventEntry->EventSet = FoundEventSet;

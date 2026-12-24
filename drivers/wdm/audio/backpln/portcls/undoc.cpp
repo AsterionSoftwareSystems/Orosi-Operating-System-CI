@@ -76,7 +76,86 @@ PcFindAutomationEvent(
     return NULL;
 }
 
-static
+BOOLEAN
+PcIsFormatComplete(
+    IN const KSDATAFORMAT *Format)
+{
+    const WAVEFORMATEX *Wave;
+    ULONG Offset;
+
+    if (IsEqualGUIDAligned(Format->Specifier, KSDATAFORMAT_SPECIFIER_WAVEFORMATEX))
+        Offset = FIELD_OFFSET(KSDATAFORMAT_WAVEFORMATEX, WaveFormatEx);
+    else if (IsEqualGUIDAligned(Format->Specifier, KSDATAFORMAT_SPECIFIER_DSOUND))
+        Offset = FIELD_OFFSET(KSDATAFORMAT_DSOUND, BufferDesc.WaveFormatEx);
+    else
+        return TRUE;
+
+    if (Format->FormatSize < Offset + sizeof(WAVEFORMATEX))
+        return FALSE;
+
+    Wave = (const WAVEFORMATEX *)((ULONG_PTR)Format + Offset);
+    return Wave->wFormatTag != WAVE_FORMAT_EXTENSIBLE ||
+           Format->FormatSize >= Offset + sizeof(WAVEFORMATEXTENSIBLE);
+}
+
+NTSTATUS
+PcReadRequest(
+    IN PIRP Irp,
+    OUT PVOID Target,
+    IN const VOID *Source,
+    IN ULONG Length)
+{
+    NTSTATUS Status = STATUS_SUCCESS;
+
+    if (Irp->RequestorMode == KernelMode)
+    {
+        RtlCopyMemory(Target, Source, Length);
+        return STATUS_SUCCESS;
+    }
+
+    _SEH2_TRY
+    {
+        ProbeForRead(Source, Length, sizeof(UCHAR));
+        RtlCopyMemory(Target, Source, Length);
+    }
+    _SEH2_EXCEPT(EXCEPTION_EXECUTE_HANDLER)
+    {
+        Status = _SEH2_GetExceptionCode();
+    }
+    _SEH2_END;
+
+    return Status;
+}
+
+NTSTATUS
+PcWriteResult(
+    IN PIRP Irp,
+    OUT PVOID Target,
+    IN const VOID *Source,
+    IN ULONG Length)
+{
+    NTSTATUS Status = STATUS_SUCCESS;
+
+    if (Irp->RequestorMode == KernelMode)
+    {
+        RtlCopyMemory(Target, Source, Length);
+        return STATUS_SUCCESS;
+    }
+
+    _SEH2_TRY
+    {
+        ProbeForWrite(Target, Length, sizeof(UCHAR));
+        RtlCopyMemory(Target, Source, Length);
+    }
+    _SEH2_EXCEPT(EXCEPTION_EXECUTE_HANDLER)
+    {
+        Status = _SEH2_GetExceptionCode();
+    }
+    _SEH2_END;
+
+    return Status;
+}
+
 NTSTATUS
 PcResolveMiniportEvent(
     IN PIRP Irp,
@@ -987,7 +1066,12 @@ PropertyItemDispatch(
     }
     else
     {
-        ASSERT(InstanceSize >= sizeof(KSNODEPROPERTY));
+        if (InstanceSize < sizeof(KSNODEPROPERTY))
+        {
+            FreeItem(Context, TAG_PORTCLASS);
+            return STATUS_INVALID_PARAMETER;
+        }
+
         // request is for a node
         InstanceSize -= sizeof(KSNODEPROPERTY);
         Instance = (PVOID)((ULONG_PTR)Instance + sizeof(KSNODEPROPERTY));
@@ -1819,5 +1903,35 @@ PcValidateConnectRequest(
     IN KSPIN_FACTORY * Factory,
     OUT PKSPIN_CONNECT * Connect)
 {
-    return KsValidateConnectRequest(Irp, Factory->PinDescriptorCount, Factory->KsPinDescriptor, Connect);
+    NTSTATUS Status;
+    const KSPIN_DESCRIPTOR *Descriptor;
+
+    Status = KsValidateConnectRequest(Irp, Factory->PinDescriptorCount, Factory->KsPinDescriptor, Connect);
+    if (!NT_SUCCESS(Status))
+        return Status;
+
+    /* a client streams through a sink, or a pin that can be one; bridge pins are lines inside the device */
+    Descriptor = &Factory->KsPinDescriptor[(*Connect)->PinId];
+    if ((Descriptor->Communication != KSPIN_COMMUNICATION_SINK && Descriptor->Communication != KSPIN_COMMUNICATION_BOTH) ||
+        (*Connect)->PinToHandle ||
+        (Descriptor->DataFlow != KSPIN_DATAFLOW_IN && Descriptor->DataFlow != KSPIN_DATAFLOW_OUT) ||
+        !PcIsFormatComplete((PKSDATAFORMAT)(*Connect + 1)))
+    {
+        ExFreePool(*Connect);
+        *Connect = NULL;
+        return STATUS_INVALID_PARAMETER;
+    }
+
+    return STATUS_SUCCESS;
+}
+
+NTSTATUS
+PcHandlePinProperty(
+    IN PKMUTEX Mutex,
+    IN PIRP Irp,
+    IN PSUBDEVICE_DESCRIPTOR Descriptor)
+{
+    CPinLock Lock(Mutex);
+
+    return PcHandlePropertyWithTable(Irp, Descriptor->FilterPropertySetCount, Descriptor->FilterPropertySet, Descriptor);
 }

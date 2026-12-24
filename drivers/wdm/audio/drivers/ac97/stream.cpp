@@ -198,36 +198,47 @@ NTSTATUS CMiniportStream::Init
 }
 
 
-CMiniportStream::~CMiniportStream()
+/*****************************************************************************
+ * CMiniportStream::Detach
+ *****************************************************************************
+ * Stops the DMA engine and hides the stream from the ISR. Every derived class
+ * calls it first in its destructor, as the ISR uses its methods and memory.
+ */
+void CMiniportStream::Detach (void)
 {
-    if (Miniport)
+    PAGED_CODE ();
+
+    if (!Miniport)
+        return;
+
+    //
+    // Disable interrupts and stop DMA just in case.
+    //
+    if (Miniport->AdapterCommon)
     {
-        //
-        // Disable interrupts and stop DMA just in case.
-        //
-        if (Miniport->AdapterCommon)
-        {
-            WriteReg8 (X_CR, (UCHAR)0);
-
-            //
-            // Update also the topology miniport if this was the render stream.
-            //
-            if (Miniport->AdapterCommon->GetMiniportTopology () &&
-                (Pin == PIN_WAVEOUT))
-            {
-                Miniport->AdapterCommon->GetMiniportTopology ()->SetCopyProtectFlag (FALSE);
-            }
-        }
+        WriteReg8 (X_CR, (UCHAR)0);
 
         //
-        // Remove stream from miniport Streams array.
+        // Update also the topology miniport if this was the render stream.
         //
-        if (Miniport->Streams[Pin/2] == this)
+        if (Miniport->AdapterCommon->GetMiniportTopology () &&
+            (Pin == PIN_WAVEOUT))
         {
-            Miniport->Streams[Pin/2] = NULL;
+            Miniport->AdapterCommon->GetMiniportTopology ()->SetCopyProtectFlag (FALSE);
         }
     }
 
+    //
+    // Remove stream from miniport Streams array. The ISR is not running
+    // while this is done, and does not find the stream any more afterwards.
+    //
+    if (Miniport->InterruptSync)
+        Miniport->InterruptSync->CallSynchronizedRoutine (RemoveStream, (PVOID)this);
+}
+
+
+CMiniportStream::~CMiniportStream()
+{
     obj_Release((PVOID *)&Miniport);
     obj_Release((PVOID *)&ServiceGroup);
     obj_Release((PVOID *)&PortStream);
@@ -489,6 +500,22 @@ STDMETHODIMP_(NTSTATUS) CMiniportStream::SetFormat
 #ifdef _MSC_VER
 #pragma code_seg()
 #endif
+
+NTSTATUS NTAPI CMiniportStream::RemoveStream
+(
+    IN  PINTERRUPTSYNC  InterruptSync,
+    IN  PVOID           Context
+)
+{
+    CMiniportStream *that = (CMiniportStream *)Context;
+
+    UNREFERENCED_PARAMETER (InterruptSync);
+
+    if (that->Miniport->Streams[that->Pin/2] == that)
+        that->Miniport->Streams[that->Pin/2] = NULL;
+
+    return STATUS_SUCCESS;
+}
 
 UCHAR CMiniportStream::UpdateDMA (void)
 {

@@ -34,6 +34,7 @@ public:
     IMP_IServiceGroup;
     CServiceGroup(IUnknown * OuterUnknown);
     virtual ~CServiceGroup() {}
+    STDMETHODIMP_(ULONG) Release();
 
 protected:
 
@@ -43,6 +44,9 @@ protected:
     KTIMER m_Timer;
     KDPC m_Dpc;
     KSPIN_LOCK m_Lock;
+    WORK_QUEUE_ITEM m_WorkItem;
+
+    static VOID NTAPI FreeGroup(IN PVOID Context);
 
     friend VOID NTAPI IServiceGroupDpc(IN struct _KDPC  *Dpc, IN PVOID  DeferredContext, IN PVOID  SystemArgument1, IN PVOID  SystemArgument2);
 };
@@ -80,7 +84,8 @@ CServiceGroup::QueryInterface(
 // IServiceSink methods
 //
 
-CServiceGroup::CServiceGroup(IUnknown * OuterUnknown)
+CServiceGroup::CServiceGroup(IUnknown * OuterUnknown) :
+    m_TimerInitialized(FALSE)
 {
     // initialize dpc
     KeInitializeDpc(&m_Dpc, IServiceGroupDpc, (PVOID)this);
@@ -93,6 +98,49 @@ CServiceGroup::CServiceGroup(IUnknown * OuterUnknown)
 
     // initialize service group list
     InitializeListHead(&m_ServiceSinkHead);
+}
+
+VOID
+NTAPI
+CServiceGroup::FreeGroup(
+    IN PVOID Context)
+{
+    // a dpc of the timer which has already been taken from its queue may still be running
+    KeFlushQueuedDpcs();
+    delete (CServiceGroup*)Context;
+}
+
+STDMETHODIMP_(ULONG)
+CServiceGroup::Release()
+{
+    ULONG Ref = InterlockedDecrement(&m_Ref);
+
+    ASSERT(Ref < 0x10000);
+    if (Ref)
+        return Ref;
+
+    if (!m_TimerInitialized)
+    {
+        // a queued dpc has its own reference
+        delete this;
+        return 0;
+    }
+
+    // nothing may start the dpc from here on
+    KeCancelTimer(&m_Timer);
+    KeRemoveQueueDpc(&m_Dpc);
+
+    if (KeGetCurrentIrql() == PASSIVE_LEVEL)
+    {
+        FreeGroup(this);
+    }
+    else
+    {
+        // waiting for a running dpc is only possible at passive level
+        ExInitializeWorkItem(&m_WorkItem, FreeGroup, this);
+        ExQueueWorkItem(&m_WorkItem, DelayedWorkQueue);
+    }
+    return 0;
 }
 
 VOID
@@ -115,21 +163,20 @@ CServiceGroup::RequestService()
     }
     else
     {
-        // check current irql
-        if (KeGetCurrentIrql() >= DISPATCH_LEVEL)
-        {
-            //insert dpc to queue
-            KeInsertQueueDpc(&m_Dpc, NULL, NULL);
-        }
-        else
-        {
-            // raise irql to dispatch level to make dpc fire immediately
+        // the dpc keeps the group until it has run, so that nobody has to wait for it
+        AddRef();
+
+        // raise irql to dispatch level to make dpc fire immediately
+        OldIrql = KeGetCurrentIrql();
+        if (OldIrql < DISPATCH_LEVEL)
             KeRaiseIrql(DISPATCH_LEVEL, &OldIrql);
-            // insert dpc to queue
-            KeInsertQueueDpc(&m_Dpc, NULL, NULL);
-            // lower irql to old level
+
+        // it is queued only once
+        if (!KeInsertQueueDpc(&m_Dpc, this, this))
+            InterlockedDecrement(&m_Ref);
+
+        if (OldIrql < DISPATCH_LEVEL)
             KeLowerIrql(OldIrql);
-        }
     }
 }
 
@@ -179,7 +226,7 @@ CServiceGroup::RemoveMember(
     IN PSERVICESINK pServiceSink)
 {
     PLIST_ENTRY CurEntry;
-    PGROUP_ENTRY Entry;
+    PGROUP_ENTRY Entry, Found = NULL;
     KIRQL OldLevel;
 
     // sanity check
@@ -202,12 +249,7 @@ CServiceGroup::RemoveMember(
         {
             // remove entry from list
             RemoveEntryList(&Entry->Entry);
-
-            // release service sink reference
-            pServiceSink->Release();
-
-            // free service sink entry
-            FreeItem(Entry, TAG_PORTCLASS);
+            Found = Entry;
 
             // leave loop
             break;
@@ -219,6 +261,12 @@ CServiceGroup::RemoveMember(
     // release service group list lock
     KeReleaseSpinLock(&m_Lock, OldLevel);
 
+    if (Found)
+    {
+        // release the sink outside the lock
+        pServiceSink->Release();
+        FreeItem(Found, TAG_PORTCLASS);
+    }
 }
 
 VOID
@@ -258,6 +306,10 @@ IServiceGroupDpc(
 
     // release service group list lock
     KeReleaseSpinLockFromDpcLevel(&This->m_Lock);
+
+    // the timer has no reference, and gives the time as arguments
+    if (SystemArgument1 == This && SystemArgument2 == This)
+        This->Release();
 }
 
 VOID

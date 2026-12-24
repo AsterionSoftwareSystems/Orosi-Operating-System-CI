@@ -2605,7 +2605,7 @@ USBPORT_WorkerThread(IN PVOID StartContext)
         KeReleaseSpinLock(&FdoExtension->WorkerThreadEventSpinLock, OldIrql);
 
         /* Only after the clear: a stop that comes in between must not lose its signal. */
-        if ((FdoExtension->Flags & USBPORT_FLAG_WORKER_THREAD_EXIT) && !Retry)
+        if (FdoExtension->WorkerThreadStop && !Retry)
         {
             break;
         }
@@ -2627,7 +2627,7 @@ USBPORT_WorkerThread(IN PVOID StartContext)
 
         Retry = USBPORT_WorkerThreadHandler(FdoDevice);
     }
-    while (Retry || !(FdoExtension->Flags & USBPORT_FLAG_WORKER_THREAD_EXIT));
+    while (Retry || !FdoExtension->WorkerThreadStop);
 
     PsTerminateSystemThread(0);
 }
@@ -2682,7 +2682,7 @@ USBPORT_StopWorkerThread(IN PDEVICE_OBJECT FdoDevice)
         return;
     }
 
-    FdoExtension->Flags |= USBPORT_FLAG_WORKER_THREAD_EXIT;
+    FdoExtension->WorkerThreadStop = TRUE;
     USBPORT_SignalWorkerThread(FdoDevice);
     Status = ZwWaitForSingleObject(ThreadHandle, FALSE, NULL);
 #if DBG
@@ -2691,7 +2691,7 @@ USBPORT_StopWorkerThread(IN PDEVICE_OBJECT FdoDevice)
     ZwClose(ThreadHandle);
     FdoExtension->WorkerThreadHandle = NULL;
     FdoExtension->WorkerThread = NULL;
-    FdoExtension->Flags &= ~USBPORT_FLAG_WORKER_THREAD_EXIT;
+    FdoExtension->WorkerThreadStop = FALSE;
 }
 
 VOID

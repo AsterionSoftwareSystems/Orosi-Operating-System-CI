@@ -55,6 +55,14 @@ pub fn buffer_is_usable(address: usize, bytes: u32, frame: u32, period: u32) -> 
         && address.checked_add(bytes as usize).is_some()
 }
 
+/// Splits what goes to the offset `at` of the buffer: single bytes up to the next word, whole words, single bytes.
+/// A frame can begin anywhere, for example with 24 bits or with one channel.
+pub fn words(at: usize, samples: &[u8]) -> (&[u8], &[u8], &[u8]) {
+    let (first, rest) = samples.split_at(samples.len().min(at.wrapping_neg() % 4));
+    let (middle, last) = rest.split_at(rest.len() / 4 * 4);
+    (first, middle, last)
+}
+
 /// Turns the position in the buffer into frames since the start.
 struct Track {
     size: u64,
@@ -320,6 +328,19 @@ mod tests {
     /// The next value of the program's ramp.
     fn after(v: i16) -> i16 {
         if v == RING as i16 { 1 } else { v + 1 }
+    }
+
+    #[test]
+    fn every_byte_is_written_wherever_a_frame_begins() {
+        let samples: Vec<u8> = (1..=40).collect();
+        for at in 0..9 {
+            for bytes in 0..=samples.len() {
+                let (first, middle, last) = words(at, &samples[..bytes]);
+                assert!(first.len() < 4 && last.len() < 4 && middle.len() % 4 == 0);
+                assert!(middle.is_empty() || (at + first.len()) % 4 == 0, "{at} {bytes}");
+                assert_eq!([first, middle, last].concat(), samples[..bytes], "{at} {bytes}");
+            }
+        }
     }
 
     #[test]

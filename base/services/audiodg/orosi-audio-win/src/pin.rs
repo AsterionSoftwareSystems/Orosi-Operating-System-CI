@@ -11,7 +11,7 @@ use crate::handle::{Event, Handle, SystemError};
 use core::ffi::c_void;
 use core::ptr::{null_mut, NonNull};
 use core::sync::atomic::{AtomicU32, AtomicU8, Ordering};
-use orosi_audio_engine::output::{buffer_is_usable, Device, Failed, Position, MOST_BYTES};
+use orosi_audio_engine::output::{buffer_is_usable, words, Device, Failed, Position, MOST_BYTES};
 
 type Guid = [u8; 16];
 const REAL_TIME: Guid = [0x8C, 0xA4, 0x55, 0xA8, 0x78, 0x2F, 0x29, 0x47, 0x90, 0x51, 0x19, 0x68, 0x74, 0x6B, 0x9E, 0xEF];
@@ -113,20 +113,24 @@ impl Pin {
     }
 
     fn put(&self, at: usize, samples: &[u8]) {
-        let end = at.checked_add(samples.len()).filter(|e| *e <= self.bytes as usize);
-        if end.is_none() || at % 4 != 0 {
+        if at.checked_add(samples.len()).is_none_or(|end| end > self.bytes as usize) {
             return;
         }
-        let (words, rest) = samples.split_at(samples.len() / 4 * 4);
-        for (i, w) in words.chunks_exact(4).enumerate() {
+        let (first, middle, last) = words(at, samples);
+        let bytes = |at: usize, samples: &[u8]| {
+            for (i, b) in samples.iter().enumerate() {
+                // SAFETY: inside the buffer, checked above. The device reads it at any time.
+                unsafe { &*self.base.as_ptr().add(at + i).cast::<AtomicU8>() }.store(*b, Ordering::Relaxed);
+            }
+        };
+        bytes(at, first);
+        let at = at + first.len();
+        for (i, w) in middle.chunks_exact(4).enumerate() {
             let Ok(w) = <[u8; 4]>::try_from(w) else { return };
-            // SAFETY: inside the buffer and aligned, both checked above and in `new`. The device reads it at any time.
+            // SAFETY: as above. The buffer begins at a word, checked in `new`, and `words` splits at the words.
             unsafe { &*self.base.as_ptr().add(at + i * 4).cast::<AtomicU32>() }.store(u32::from_ne_bytes(w), Ordering::Relaxed);
         }
-        for (i, b) in rest.iter().enumerate() {
-            // SAFETY: as above, a byte needs no alignment.
-            unsafe { &*self.base.as_ptr().add(at + words.len() + i).cast::<AtomicU8>() }.store(*b, Ordering::Relaxed);
-        }
+        bytes(at + middle.len(), last);
     }
 }
 

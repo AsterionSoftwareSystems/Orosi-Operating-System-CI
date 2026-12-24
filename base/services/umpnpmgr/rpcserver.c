@@ -529,7 +529,7 @@ FinishRemovalApplications(
     _Inout_ PREMOVAL_DEVICES Devices,
     _In_ BOOL Removed)
 {
-    SendRemovalEvent(Devices, Devices->Queried, Removed ? DBT_DEVICEREMOVECOMPLETE : DBT_DEVICEQUERYREMOVEFAILED);
+    SendRemovalEvent(Devices, Devices->Queried, Removed ? DBT_DEVICEREMOVEPENDING : DBT_DEVICEQUERYREMOVEFAILED);
     FreeRemovalDevices(Devices);
 }
 

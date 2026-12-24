@@ -73,12 +73,12 @@ struct Track {
     played: u64,
     /// `None` until the device has started, which can take longer than a turn
     time: Option<u64>,
-    /// since when the position has not moved, and how often that was seen
-    still: Option<(u64, u32)>,
+    /// for how long the position has not moved, and how often that was seen
+    still: (u64, u32),
 }
 
 impl Track {
-    /// A device whose position does not move for half a second is broken. Fewer looks than this can be a computer that slept.
+    /// A device whose position does not move for half a second is broken. Fewer looks than this say too little.
     const LOOKS: u32 = 10;
 
     fn update(&mut self, play: u64, now: u64) -> Result<(), Failed> {
@@ -90,13 +90,15 @@ impl Track {
         // some devices go back by a few frames now and then
         let back = moved > elapsed + size / 2;
         if moved == 0 || back {
-            let (since, looks) = self.still.map_or((before, 1), |(s, n)| (s, n.saturating_add(1)));
-            self.still = Some((since, looks));
-            if looks >= Self::LOOKS && now.saturating_sub(since) >= self.steps / 2 {
+            // no look counts for more than half a buffer: the computer may have slept, or the device has made a whole turn
+            let half = (u128::from(size) * u128::from(self.steps) / u128::from(self.rate.max(1) * 2)) as u64;
+            let (time, looks) = self.still;
+            self.still = (time.saturating_add(now.saturating_sub(before).min(half)), looks.saturating_add(1));
+            if self.still.1 >= Self::LOOKS && self.still.0 >= self.steps / 2 {
                 return Err(Failed);
             }
         } else {
-            self.still = None;
+            self.still = (0, 0);
         }
         if !back {
             // whole turns that nobody has seen, but only if the clock clearly shows one
@@ -195,7 +197,7 @@ impl<D: Device, P: Port> Output<D, P> {
         let offset = u64::from(self.device.position()?.play) % size;
         self.waiting = 0;
         let played = self.mixer.mixed();
-        self.track = Some(Track { size, rate: u64::from(self.mixer.device().rate()), steps: self.steps, offset, played, time: None, still: None });
+        self.track = Some(Track { size, rate: u64::from(self.mixer.device().rate()), steps: self.steps, offset, played, time: None, still: (0, 0) });
         self.fill(played, now);
         self.active = self.mixer.mixed();
         self.device.play()?;
@@ -372,7 +374,9 @@ mod tests {
             o.turn(0).unwrap();
             o.turn(0).unwrap();
             let failed = (1..=300).find(|i| o.turn(i * every * STEP).is_err()).unwrap() * every;
-            assert!((24_000..=24_000 + every).contains(&failed), "{every}: {failed}");
+            // half a second, or longer if the looks are further apart than half a buffer
+            let least = 24_000 * every.max(480) / 480;
+            assert!((least..=least + every).contains(&failed), "{every}: {failed}");
             if every < 720 {
                 assert_eq!((o.gaps(), program.borrow().status.consumed), (0, 960), "{every}: nothing was played");
             }
@@ -380,6 +384,28 @@ mod tests {
             o.halt();
             assert!(!card.borrow().playing);
         }
+    }
+
+    #[test]
+    fn after_sleep_the_device_has_time_to_move_again() {
+        let (mut o, card, _) = all(960, 0, 0);
+        o.mixer().get(ID).unwrap().start();
+        o.turn(0).unwrap();
+        let mut now = 0;
+        for _ in 0..100 {
+            pass(&card, 480);
+            now += 480 * STEP;
+            o.turn(now).unwrap();
+        }
+        // an hour of sleep, then 0.4 s until the device plays again
+        now += 3600 * 48_000 * STEP;
+        for _ in 0..40 {
+            o.turn(now).unwrap();
+            now += 480 * STEP;
+        }
+        pass(&card, 480);
+        o.turn(now).unwrap();
+        assert_eq!(o.track.as_ref().unwrap().still, (0, 0));
     }
 
     #[test]

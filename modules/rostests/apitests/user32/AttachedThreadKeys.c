@@ -182,10 +182,7 @@ static void Test_OwnerEnds(BOOL Mouse)
     StartGuest(&Silent, FALSE);
     StartGuest(&Reader, TRUE);
 
-    /* Mouse input for a window of this thread would make the other thread wait for this one */
     ClientToScreen(MainWindow, &Point);
-    if (!Mouse)
-        Point.x = Point.y = 700;
     SetCursorPos(Point.x, Point.y);
     SetFocus(Silent.hWnd);
     PumpUntil(100);
@@ -214,8 +211,7 @@ static void Test_OwnerEnds(BOOL Mouse)
     if (Mouse)
         PeekMessageW(&Msg, NULL, WM_KEYFIRST, WM_KEYLAST, PM_NOREMOVE);
     Sleep(300);
-    if (Mouse)
-        PumpUntil(500);
+    PumpUntil(500);
     ok(Reader.Keys >= 1, "Mouse %d: the other thread got no key, focus %p, its window %p\n",
        Mouse, GetFocus(), Reader.hWnd);
 

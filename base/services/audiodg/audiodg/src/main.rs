@@ -1,25 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright 2026 Leeway Open Software
-//! audiodg.exe — Audio Renaissance Phase I, Stage B bring-up skeleton.
+//! audiodg.exe: the audio engine of Orosi, the one process that mixes all shared sound.
 //!
-//! Independent Orosi implementation (brief section 10). Windows 11 facts used
-//! here: audiodg.exe is a separate process normally started by the audio
-//! service, not by a user (documented); hand-starting the real binary is not
-//! a user workflow (inferred). No audio logic lives here; the binary proves
-//! the Rust user-mode build, packaging, launch and controlled-failure path.
+//! Independent Orosi implementation. AudioSrv starts it with `/run`, sends requests through the pipe that is the standard
+//! input, and reads the answers from the standard output. When AudioSrv closes the pipe, the engine ends. Started in any
+//! other way it writes an event and does nothing.
 //!
-//! Lifecycle contract for this stage:
-//!   `/run`          — service-launched mode (AudioSrv in Stage C). Logs start
-//!                     and runs until the inherited pipe AudioSrv passed as
-//!                     stdin closes, which is the stop signal; logs stop and
-//!                     exits 0. Without a pipe it runs until killed (service
-//!                     shape; Stage C replaces this with the control channel).
-//!   `/test-panic`   — test-only build hook (feature `testhooks`): deliberate
-//!                     panic to prove `panic = "abort"` ends the process
-//!                     (reviewer checklist). Never compiled into the shipped
-//!                     configuration.
-//!   anything else   — refused: logs an error and exits non-zero, doing nothing
-//!                     else (SECURITY-REVIEW.md, Stage B checklist 3).
+//! `/test-panic` exists only in builds with the feature `testhooks` and proves that a panic ends the process.
 //!
 //! Panics: `panic = "abort"` in Cargo.toml (R29). The panic hook writes the
 //! panic message to the event log first, so a crash leaves a record instead
@@ -27,6 +14,9 @@
 
 #![cfg_attr(feature = "testhooks", allow(dead_code))]
 #![windows_subsystem = "windows"]
+
+mod control;
+mod endpoint;
 
 use std::ffi::OsStr;
 use std::iter::once;
@@ -38,25 +28,18 @@ const EVENT_ID_STARTED: u32 = 1;
 const EVENT_ID_STOPPED: u32 = 2;
 const EVENT_ID_REFUSED: u32 = 3;
 const EVENT_ID_PANIC: u32 = 4;
+const EVENT_ID_FAILED: u32 = 5;
 
 const EXIT_OK: i32 = 0;
 const EXIT_REFUSED: i32 = 1;
+const EXIT_FAILED: i32 = 2;
 
-#[link(name = "kernel32")]
-extern "system" {
-    fn GetStdHandle(nStdHandle: u32) -> *mut core::ffi::c_void;
-    fn GetFileType(hFile: *mut core::ffi::c_void) -> u32;
-    fn ReadFile(
-        hFile: *mut core::ffi::c_void,
-        lpBuffer: *mut u8,
-        nNumberOfBytesToRead: u32,
-        lpNumberOfBytesRead: *mut u32,
-        lpOverlapped: *mut core::ffi::c_void,
-    ) -> i32;
+/// Event type, with the numbers of ReportEventW.
+#[derive(Clone, Copy)]
+enum Kind {
+    Error = 1,
+    Information = 4,
 }
-
-const STD_INPUT_HANDLE: u32 = 0xffff_fff6;
-const FILE_TYPE_PIPE: u32 = 3;
 
 #[link(name = "advapi32")]
 extern "system" {
@@ -79,7 +62,7 @@ fn wide(s: &str) -> Vec<u16> {
     OsStr::new(s).encode_wide().chain(once(0)).collect()
 }
 
-fn report(event_id: u32, text: &str) {
+fn report(kind: Kind, event_id: u32, text: &str) {
     // SAFETY: `source` and `strings` are NUL-terminated wide strings that
     // outlive the call; ReportEventW copies its inputs, so borrowing stack
     // memory is sound. The handle returned by RegisterEventSourceW is valid
@@ -94,7 +77,7 @@ fn report(event_id: u32, text: &str) {
         let strings: [*const u16; 1] = [message.as_ptr()];
         ReportEventW(
             h,
-            1, // EVENTLOG_ERROR_TYPE: every Stage B entry is an error-class record
+            kind as u16,
             0,
             event_id,
             ptr::null(),
@@ -110,51 +93,22 @@ fn report(event_id: u32, text: &str) {
 fn install_panic_hook() {
     std::panic::set_hook(Box::new(|info| {
         let msg = format!("audiodg panic (aborting): {info}");
-        report(EVENT_ID_PANIC, &msg);
+        report(Kind::Error, EVENT_ID_PANIC, &msg);
     }));
 }
 
-fn pipe_close_notifier() -> Option<std::sync::mpsc::Receiver<()>> {
-    // SAFETY: the stdin handle is owned by the process and outlives the
-    // watcher thread; the one-byte buffer lives in the thread stack frame for
-    // the whole ReadFile call. Blocking ReadFile on a pipe returns success
-    // with 0 bytes read once every writer handle is closed, which is the
-    // signal AudioSrv uses to stop the engine.
-    let handle = unsafe { GetStdHandle(STD_INPUT_HANDLE) };
-    if handle.is_null() || handle == usize::MAX as *mut core::ffi::c_void {
-        return None;
-    }
-    if unsafe { GetFileType(handle) } != FILE_TYPE_PIPE {
-        return None;
-    }
-    let (tx, rx) = std::sync::mpsc::channel();
-    let handle_as_usize = handle as usize;
-    std::thread::spawn(move || {
-        let mut byte: u8 = 0;
-        let mut read: u32 = 0;
-        unsafe {
-            ReadFile(handle_as_usize as *mut core::ffi::c_void, &mut byte, 1, &mut read, ptr::null_mut());
-        }
-        let _ = tx.send(());
-    });
-    Some(rx)
-}
-
 fn run() -> i32 {
-    report(EVENT_ID_STARTED, "audiodg skeleton started (run mode)");
-    match pipe_close_notifier() {
-        // AudioSrv stops the engine by closing the pipe it passed as stdin.
-        Some(rx) => {
-            let _ = rx.recv();
+    report(Kind::Information, EVENT_ID_STARTED, "The audio engine has started.");
+    match control::serve() {
+        Ok(()) => {
+            report(Kind::Information, EVENT_ID_STOPPED, "The audio engine has ended, because the audio service closed its connection.");
+            EXIT_OK
         }
-        // No pipe: service shape, run until killed. The Stage C control
-        // channel replaces this wait.
-        None => loop {
-            std::thread::park();
-        },
+        Err(why) => {
+            report(Kind::Error, EVENT_ID_FAILED, &format!("The audio engine has ended: {why}"));
+            EXIT_FAILED
+        }
     }
-    report(EVENT_ID_STOPPED, "audiodg skeleton stopped cleanly");
-    EXIT_OK
 }
 
 fn main() {
@@ -168,10 +122,7 @@ fn main() {
         #[cfg(feature = "testhooks")]
         Some("/test-panic") => panic!("deliberate test panic (testhooks build)"),
         _ => {
-            report(
-                EVENT_ID_REFUSED,
-                "audiodg refused: not launched by AudioSrv (hand start does nothing)",
-            );
+            report(Kind::Error, EVENT_ID_REFUSED, "The audio engine was not started by the audio service and does nothing.");
             std::process::exit(EXIT_REFUSED);
         }
     }

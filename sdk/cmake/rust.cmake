@@ -142,12 +142,13 @@ endfunction()
 #     CRATE <binary name, as in [[bin]] name>
 #     RESOURCE_RC <resource script, compiled with windres (GNU) or rc (MSVC)>
 #     [ALLOWED_DLLS <name>...]   lowercase, no extension; imports outside fail the build
+#     [CRATE_SOURCES <crate directory>...]   the crates it uses; a change there builds it again
 #
 # Builds a user-mode PE from the crate with the pinned toolchain and exposes
 # it as the imported executable <target>. The PE links the C runtime
 # statically and may only import the DLLs in ALLOWED_DLLS.
 function(add_rust_executable _target)
-    cmake_parse_arguments(_R "" "MANIFEST_DIR;CRATE;RESOURCE_RC" "ALLOWED_DLLS" ${ARGN})
+    cmake_parse_arguments(_R "" "MANIFEST_DIR;CRATE;RESOURCE_RC" "ALLOWED_DLLS;CRATE_SOURCES" ${ARGN})
     if(NOT _R_MANIFEST_DIR OR NOT _R_CRATE)
         message(FATAL_ERROR "add_rust_executable(${_target}): MANIFEST_DIR and CRATE are required")
     endif()
@@ -175,6 +176,10 @@ function(add_rust_executable _target)
          ${_R_MANIFEST_DIR}/Cargo.toml
          ${_R_MANIFEST_DIR}/Cargo.lock
          ${_R_MANIFEST_DIR}/.cargo/config.toml)
+    foreach(_crate ${_R_CRATE_SOURCES})
+        file(GLOB_RECURSE _more CONFIGURE_DEPENDS ${_crate}/src/*.rs ${_crate}/Cargo.toml)
+        list(APPEND _src ${_more})
+    endforeach()
 
     set(_extra_args "")
     if(_R_RESOURCE_RC)

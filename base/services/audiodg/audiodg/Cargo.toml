@@ -16,4 +16,8 @@ publish = false
 testhooks = []
 
 [dependencies]
+orosi-audio-dsp = { path = "../orosi-audio-dsp" }
+orosi-audio-engine = { path = "../orosi-audio-engine" }
+orosi-audio-proto = { path = "../orosi-audio-proto" }
+orosi-audio-win = { path = "../orosi-audio-win" }
 

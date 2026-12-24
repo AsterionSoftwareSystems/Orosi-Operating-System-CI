@@ -126,13 +126,15 @@ pub enum Answer {
     WrongState,
     NoMemory,
     DeviceFailed,
+    /// The engine cannot convert this format for the device.
+    Unsupported,
 }
 
 const ANSWER: u32 = 0x100;
 
 pub fn answer_bytes(sequence: u32, answer: Answer) -> [u8; MESSAGE_BYTES] {
     let mut b = header(ANSWER, sequence);
-    b[16] = match answer { Answer::Done => 0, Answer::UnknownStream => 1, Answer::WrongState => 2, Answer::NoMemory => 3, Answer::DeviceFailed => 4 };
+    b[16] = match answer { Answer::Done => 0, Answer::UnknownStream => 1, Answer::WrongState => 2, Answer::NoMemory => 3, Answer::DeviceFailed => 4, Answer::Unsupported => 5 };
     b
 }
 
@@ -144,7 +146,7 @@ pub fn parse_answer(b: &[u8; MESSAGE_BYTES], expected: u32) -> Result<Answer, Me
     if b.iter().skip(17).any(|v| *v != 0) {
         return Err(MessageError::Field);
     }
-    [Answer::Done, Answer::UnknownStream, Answer::WrongState, Answer::NoMemory, Answer::DeviceFailed].get(usize::from(b[16])).copied().ok_or(MessageError::Field)
+    [Answer::Done, Answer::UnknownStream, Answer::WrongState, Answer::NoMemory, Answer::DeviceFailed, Answer::Unsupported].get(usize::from(b[16])).copied().ok_or(MessageError::Field)
 }
 
 fn header(op: u32, sequence: u32) -> [u8; MESSAGE_BYTES] {
@@ -233,12 +235,12 @@ mod tests {
 
     #[test]
     fn answers() {
-        for a in [Answer::Done, Answer::UnknownStream, Answer::WrongState, Answer::NoMemory, Answer::DeviceFailed] {
+        for a in [Answer::Done, Answer::UnknownStream, Answer::WrongState, Answer::NoMemory, Answer::DeviceFailed, Answer::Unsupported] {
             assert_eq!(parse_answer(&answer_bytes(7, a), 7), Ok(a));
             assert_eq!(parse_answer(&answer_bytes(7, a), 8), Err(MessageError::Operation));
         }
         let mut b = answer_bytes(7, Answer::Done);
-        b[16] = 5;
+        b[16] = 6;
         assert_eq!(parse_answer(&b, 7), Err(MessageError::Field));
         b[16] = 0;
         b[95] = 1;

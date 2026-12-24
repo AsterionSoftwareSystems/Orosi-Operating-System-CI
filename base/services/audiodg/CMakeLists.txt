@@ -4,14 +4,14 @@
 if(LIBERNT_ENABLE_RUST)
     add_subdirectory(audiodg)
 
-    # Crates without Windows calls (proto, dsp, engine) also run their unit
-    # tests on the build machine, on the host target. The audiodg program
-    # crate is Windows-only and is excluded.
+    # The unit tests of the crates run on the build machine, on the host
+    # target. orosi-audio-win leaves out its Windows calls there and tests the
+    # rest. The audiodg program crate is Windows-only and is excluded.
     file(GLOB_RECURSE _audio_pure_src CONFIGURE_DEPENDS
          ${CMAKE_CURRENT_SOURCE_DIR}/orosi-audio-*/src/*.rs
          ${CMAKE_CURRENT_SOURCE_DIR}/orosi-audio-*/Cargo.toml)
-    set(LIBERNT_AUDIO_PURE_MEMBERS "orosi-audio-dsp,orosi-audio-engine,orosi-audio-proto"
-        CACHE STRING "Workspace members tested by audiodg_cargo_test (no Windows calls)")
+    set(LIBERNT_AUDIO_PURE_MEMBERS "orosi-audio-dsp,orosi-audio-engine,orosi-audio-proto,orosi-audio-win"
+        CACHE STRING "Workspace members tested by audiodg_cargo_test")
     set(_audio_cargo_test ${CMAKE_CURRENT_BINARY_DIR}/audio-cargo-test.stamp)
     add_custom_command(
         OUTPUT ${_audio_cargo_test}

@@ -38,6 +38,15 @@ impl<P: Port> Mixer<P> {
         self.device
     }
 
+    pub fn is_empty(&self) -> bool {
+        self.streams.is_empty()
+    }
+
+    /// Device frames mixed since the start.
+    pub fn mixed(&self) -> u64 {
+        self.mixed
+    }
+
     pub fn period_frames(&self) -> u32 {
         (self.mix.len() / self.device.channels()) as u32
     }

@@ -5,6 +5,7 @@ members = [
     "orosi-audio-dsp",
     "orosi-audio-engine",
     "orosi-audio-proto",
+    "orosi-audio-win",
 ]
 [profile.release]
 # Lives at the workspace root: a profile in a non-root package manifest

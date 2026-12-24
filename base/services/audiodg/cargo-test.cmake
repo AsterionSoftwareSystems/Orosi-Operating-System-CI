@@ -3,7 +3,7 @@
 # PURPOSE:     cargo test on the host target for pure audio crates (cmake -P)
 # COPYRIGHT:   Copyright 2026 Leeway Open Software
 #
-# Pure crates (no Windows calls: proto, dsp, engine) run their unit tests on
+# The library crates (proto, dsp, engine, win) run their unit tests on
 # the build machine's host target. PURE_MEMBERS is a comma separated list of
 # workspace member names to test; empty means none exist yet and the step is
 # a no-op.

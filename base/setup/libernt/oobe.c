@@ -47,6 +47,7 @@ static const SETUP_PAGE_INFO ComponentPages[] =
 
 static BOOL ComponentsOnly;
 static BOOL FirstBootRun;
+static BOOL EndFirstBootSetup(VOID);
 
 static const SETUP_PAGE_INFO OobePages[] =
 {
@@ -778,7 +779,6 @@ DisableSetupAccount(
                         KEY_SET_VALUE, &hKey) == ERROR_SUCCESS)
     {
         RegDeleteValueW(hKey, L"SetupAccountRid");
-        RegDeleteValueW(hKey, L"SetupAccountPrevDisabled");
         RegCloseKey(hKey);
         hKey = NULL;
     }
@@ -793,104 +793,6 @@ done:
     if (AccountDomain != NULL)
         LsaFreeMemory(AccountDomain);
     return Error;
-}
-
-/* An in-place upgrade keeps every migrated account, so it creates no new user
- * and the setup account is never retired through the first-boot wizard. Once
- * the upgrade has finished, undo what the setup session did to the built-in
- * administrator (RID 500) and drop the preinstall markers. SetupAccountPrevDisabled
- * records the state RID 500 had before the session enabled it; its absence means
- * the session left RID 500 alone (skip-on-upgrade, or an account that already had
- * a password), so there is nothing to undo. When it was disabled before, restore
- * that FIRST (keeping its password), and only then drop the markers, so a failed
- * restore leaves them to retry from. While the restore has not taken, SetupAccountRid
- * is kept too, so the automatic blank sign-in stays suppressed until RID 500 is actually
- * disabled; the installed-system boot is not MiniNT, so the CD setup autologon cannot
- * fire from it regardless. Returns TRUE once nothing is left owed, FALSE when the
- * re-disable did not take and a retry is needed. */
-static BOOL
-RetireUpgradeSetupAccount(VOID)
-{
-    LSA_OBJECT_ATTRIBUTES ObjectAttributes;
-    LSA_HANDLE PolicyHandle = NULL;
-    PPOLICY_ACCOUNT_DOMAIN_INFO AccountDomain = NULL;
-    SAM_HANDLE ServerHandle = NULL, DomainHandle = NULL, UserHandle = NULL;
-    PUSER_CONTROL_INFORMATION ControlInfo = NULL;
-    DWORD PrevDisabled = 0, Size, dwType;
-    HKEY hKey;
-    BOOL RestoreDone = TRUE;
-    NTSTATUS Status;
-
-    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"SYSTEM\\Setup", 0, KEY_QUERY_VALUE, &hKey) != ERROR_SUCCESS)
-        return FALSE;   /* fail-closed: the caller arms a retry */
-    Size = sizeof(PrevDisabled);
-    if (RegQueryValueExW(hKey, L"SetupAccountPrevDisabled", NULL, &dwType,
-                         (PBYTE)&PrevDisabled, &Size) != ERROR_SUCCESS || dwType != REG_DWORD)
-        PrevDisabled = 0;
-    RegCloseKey(hKey);
-
-    /* RID 500 was disabled before the setup session enabled it: restore that,
-       keeping its password. With skip-on-upgrade this normally does not run,
-       because the session never enables RID 500 on an upgrade. */
-    if (PrevDisabled == 1)
-    {
-        RestoreDone = FALSE;
-        memset(&ObjectAttributes, 0, sizeof(ObjectAttributes));
-        if (NT_SUCCESS(LsaOpenPolicy(NULL, &ObjectAttributes,
-                                     POLICY_VIEW_LOCAL_INFORMATION, &PolicyHandle)) &&
-            NT_SUCCESS(LsaQueryInformationPolicy(PolicyHandle, PolicyAccountDomainInformation,
-                                                 (PVOID *)&AccountDomain)) && AccountDomain != NULL &&
-            NT_SUCCESS(SamConnect(NULL, &ServerHandle,
-                                  SAM_SERVER_CONNECT | SAM_SERVER_LOOKUP_DOMAIN, NULL)) &&
-            NT_SUCCESS(SamOpenDomain(ServerHandle, DOMAIN_LOOKUP,
-                                     AccountDomain->DomainSid, &DomainHandle)) &&
-            NT_SUCCESS(SamOpenUser(DomainHandle, USER_ALL_ACCESS,
-                                   DOMAIN_USER_RID_ADMIN, &UserHandle)) &&
-            NT_SUCCESS(SamQueryInformationUser(UserHandle, UserControlInformation,
-                                               (PVOID *)&ControlInfo)) && ControlInfo != NULL)
-        {
-            ControlInfo->UserAccountControl |= USER_ACCOUNT_DISABLED;
-            Status = SamSetInformationUser(UserHandle, UserControlInformation, ControlInfo);
-            RestoreDone = NT_SUCCESS(Status);
-            DPRINT1("RetireUpgradeSetupAccount: re-disable RID 500 returned 0x%08lx\n", Status);
-        }
-        else
-        {
-            DPRINT1("RetireUpgradeSetupAccount: could not open RID 500 to restore its disabled state\n");
-        }
-
-        if (ControlInfo != NULL)
-            SamFreeMemory(ControlInfo);
-        if (UserHandle != NULL)
-            SamCloseHandle(UserHandle);
-        if (DomainHandle != NULL)
-            SamCloseHandle(DomainHandle);
-        if (ServerHandle != NULL)
-            SamCloseHandle(ServerHandle);
-        if (AccountDomain != NULL)
-            LsaFreeMemory(AccountDomain);
-        if (PolicyHandle != NULL)
-            LsaClose(PolicyHandle);
-    }
-
-    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"SYSTEM\\Setup", 0, KEY_SET_VALUE, &hKey) == ERROR_SUCCESS)
-    {
-        /* While the re-disable has not taken, keep both SetupAccountPrevDisabled (so the
-           next boot retries it) and SetupAccountRid: dropping SetupAccountRid while RID 500
-           is still enabled would lift the automatic blank sign-in suppression. The installed-system
-           boot is not MiniNT, so the CD setup autologon cannot fire from it regardless. */
-        if (RestoreDone)
-        {
-            RegDeleteValueW(hKey, L"SetupAccountPrevDisabled");
-            RegDeleteValueW(hKey, L"SetupAccountRid");
-        }
-        RegDeleteValueW(hKey, L"OrosiUpgradeSetupSession");
-        RegCloseKey(hKey);
-        DPRINT1("RetireUpgradeSetupAccount: RestoreDone=%d; SetupAccountRid %s\n",
-                RestoreDone, RestoreDone ? "dropped" : "kept for retry");
-    }
-
-    return RestoreDone;
 }
 
 static VOID
@@ -1005,6 +907,7 @@ FinishThread(
     }
     if (FirstBootRun)
     {
+        EndFirstBootSetup();
         Error = DisableSetupAccount(pSetupData);
         DPRINT1("Setup account disabled with result %lu\n", Error);
         ReportBuiltinAdministratorFallback(GetParent(Context->hwndDlg));
@@ -1262,12 +1165,11 @@ ScheduleFirstBootSetup(VOID)
 /* A setup-account retirement that could not complete on first boot is retried on the
  * next boot. The owed retirement is recorded under SYSTEM\Setup: SetupAccountRetirePending
  * is 1 for a fresh install (DisableSetupAccount, vouched for by the just-created admin named
- * in SetupAccountRetireUser) or 2 for an upgrade (RetireUpgradeSetupAccount). Both markers
- * are non-volatile, so they survive the reboot the retry rides on. */
+ * in SetupAccountRetireUser). Both markers are non-volatile, so they survive the reboot the
+ * retry rides on. */
 #define SETUP_ACCOUNT_RETIRE_KIND L"SetupAccountRetirePending"
 #define SETUP_ACCOUNT_RETIRE_USER L"SetupAccountRetireUser"
-#define SETUP_ACCOUNT_RETIRE_FRESH   1
-#define SETUP_ACCOUNT_RETIRE_UPGRADE 2
+#define SETUP_ACCOUNT_RETIRE_FRESH 1
 
 static BOOL
 IsSetupAccountRidPresent(VOID)
@@ -1374,47 +1276,35 @@ static VOID
 TrySetupAccountRetire(VOID)
 {
     WCHAR User[UNLEN + 1];
-    DWORD Kind;
-    BOOL Done;
+    SETUPDATA RetryData;
 
-    Kind = GetSetupAccountRetireRetry(User, ARRAYSIZE(User));
-    if (Kind == 0)
+    if (GetSetupAccountRetireRetry(User, ARRAYSIZE(User)) != SETUP_ACCOUNT_RETIRE_FRESH)
     {
         ClearSetupAccountRetireRetry();
         return;
     }
 
-    if (Kind == SETUP_ACCOUNT_RETIRE_UPGRADE)
+    if (User[0] == UNICODE_NULL)
     {
-        Done = RetireUpgradeSetupAccount();
+        /* No recorded admin to vouch for lockout safety: do not risk disabling the
+           only administrator; leave the marker so the next boot retries, rather than
+           lock anyone out. */
+        DPRINT1("Setup account retry has no recorded user; marker kept\n");
+        return;
     }
-    else
-    {
-        SETUPDATA RetryData;
+    ZeroMemory(&RetryData, sizeof(RetryData));
+    StringCchCopyW(RetryData.UserName, ARRAYSIZE(RetryData.UserName), User);
+    DisableSetupAccount(&RetryData);
 
-        if (User[0] == UNICODE_NULL)
-        {
-            /* No recorded admin to vouch for lockout safety: do not risk disabling the
-               only administrator; leave the marker so the next boot retries, rather than
-               lock anyone out. */
-            DPRINT1("Setup account retry (fresh) has no recorded user; marker kept\n");
-            return;
-        }
-        ZeroMemory(&RetryData, sizeof(RetryData));
-        StringCchCopyW(RetryData.UserName, ARRAYSIZE(RetryData.UserName), User);
-        DisableSetupAccount(&RetryData);
-        Done = !IsSetupAccountRidPresent();
-    }
-
-    if (Done)
+    if (!IsSetupAccountRidPresent())
     {
         ClearSetupAccountRetireRetry();
-        DPRINT1("Setup account retirement retry succeeded (kind %lu)\n", Kind);
+        DPRINT1("Setup account retirement retry succeeded\n");
     }
     else
     {
         /* Leave the marker; winlogon runs this pass again as SYSTEM on the next boot. */
-        DPRINT1("Setup account retirement still pending (kind %lu); marker kept\n", Kind);
+        DPRINT1("Setup account retirement still pending; marker kept\n");
     }
 }
 
@@ -1450,7 +1340,6 @@ ExpandStorageAndRestart(
                                    SHTDN_REASON_FLAG_PLANNED))
     {
         DPRINT1("Restart after the storage expansion failed, error %lu\n", GetLastError());
-        EndFirstBootSetup();
         return TRUE;
     }
 
@@ -1549,8 +1438,7 @@ RestartAfterStickUpgrade(VOID)
 
 static BOOL
 UpgradeInstalledCopy(
-    _Out_ PBOOL RestartNow,
-    _Out_ PBOOL Upgraded)
+    _Out_ PBOOL RestartNow)
 {
     WCHAR SystemDrive[MAX_PATH];
     WCHAR Architecture[32];
@@ -1561,7 +1449,6 @@ UpgradeInstalledCopy(
     DWORD ExitCode = ERROR_GEN_FAILURE;
 
     *RestartNow = FALSE;
-    *Upgraded = FALSE;
     if (!GetEnvironmentVariableW(L"SystemDrive", SystemDrive, ARRAYSIZE(SystemDrive)) ||
         !GetEnvironmentVariableW(L"PROCESSOR_ARCHITECTURE", Architecture, ARRAYSIZE(Architecture)) ||
         FAILED(StringCchPrintfW(Path, ARRAYSIZE(Path), L"%s\\%s\\system32\\oobe\\oros.exe", SystemDrive,
@@ -1592,7 +1479,6 @@ UpgradeInstalledCopy(
     if (ExitCode == ERROR_SUCCESS_REBOOT_REQUIRED || ExitCode == ERROR_SUCCESS)
     {
         *RestartNow = (ExitCode == ERROR_SUCCESS_REBOOT_REQUIRED);
-        *Upgraded = TRUE;
         return TRUE;
     }
     /* Setup stays scheduled: a stick that is started again offers the upgrade again */
@@ -1688,7 +1574,6 @@ wWinMain(
     ULONG FirstPage;
     HANDLE hInstanceMutex;
     BOOL RestartNow = FALSE;
-    BOOL Upgraded;
 
     ProcessHeap = GetProcessHeap();
     SetupData.hInstance = hInst;
@@ -1773,10 +1658,9 @@ wWinMain(
     OobeAppCount = LoadOobeApps(&OobeApps, ComponentsOnly);
     DPRINT1("First-boot setup lists %lu components\n", OobeAppCount);
 
-    if (!ComponentsOnly && UpgradeInstalledCopy(&RestartNow, &Upgraded))
+    if (!ComponentsOnly && UpgradeInstalledCopy(&RestartNow))
     {
-        if (Upgraded && FirstBootRun && !RetireUpgradeSetupAccount())
-            ArmSetupAccountRetireRetry(SETUP_ACCOUNT_RETIRE_UPGRADE, NULL);
+        /* This is the stick: its setup account stays enabled, so it can be started again */
         if (SUCCEEDED(hrCom))
             CoUninitialize();
         if (RestartNow)
@@ -1786,6 +1670,9 @@ wWinMain(
 
     if (!ComponentsOnly)
     {
+        /* Stays scheduled until the account exists: a power cut must not lose Setup */
+        if (FirstBootRun)
+            ScheduleFirstBootSetup();
         StorageCheckExit = RunExpandStorage(L"/n", &StorageCheckNotRun);
         FirstPage = (!StorageCheckNotRun && StorageCheckExit == EXPAND_CHECK_NOTHING) ? 1 : 0;
         DPRINT1("Storage expansion %s (lntexpandstorage /n: 0x%lx)\n", FirstPage == 0 ? "offered" : "not offered", StorageCheckExit);
@@ -1801,8 +1688,6 @@ wWinMain(
     if (!SetupData.bInstalled)
     {
         PostponeFirstBootSetup();
-        if (FirstBootRun)
-            ScheduleFirstBootSetup();
     }
     else if (FirstBootRun && IsSetupAccountRidPresent())
     {

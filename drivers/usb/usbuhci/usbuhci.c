@@ -2036,6 +2036,8 @@ UhciIsochTransfer(IN PVOID ehciExtension,
     ULONG PacketIndex;
     ULONG CurrentFrame;
     ULONG StartFrame;
+    ULONG NextFrame;
+    PUSBPORT_ISO_BLOCK LastIsoBlock;
     ULONG MaxIsoPacketSize;
     UCHAR PIDCode;
     USHORT DeviceSpeed;
@@ -2083,6 +2085,16 @@ UhciIsochTransfer(IN PVOID ehciExtension,
     if (IsoBlock->TransferFlags & USBD_START_ISO_TRANSFER_ASAP)
     {
         StartFrame = CurrentFrame + 2;
+
+        if (UhciEndpoint->TailTD)
+        {
+            LastIsoBlock = UhciEndpoint->TailTD->UhciTransfer->IsoBlock;
+            NextFrame = LastIsoBlock->StartFrame + LastIsoBlock->NumberOfPackets;
+
+            if (!UhciFrameHasPassed(StartFrame, NextFrame))
+                StartFrame = NextFrame;
+        }
+
         IsoBlock->StartFrame = StartFrame;
     }
     else

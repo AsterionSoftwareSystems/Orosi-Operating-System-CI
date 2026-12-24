@@ -336,6 +336,8 @@ StartWithDesktop(IN HINSTANCE hInstance)
     g_TaskbarSettings.Load();
 
     InitCommonControls();
+    /* Only the shell speaks for the session theme, and before any window exists. */
+    SetThemeActive(IsThemeActive());
     OleInitialize(NULL);
 
 #if !WIN7_COMPAT_MODE
@@ -386,11 +388,6 @@ StartWithDesktop(IN HINSTANCE hInstance)
     }
     ReleaseStartupMutex(); // For ProcessRunOnceItems
 #endif
-
-    /* Publish the session's theme choice once, from the logged-on user's
-       context: uxtheme validated it for this process at init. Per-process
-       loads elsewhere must not speak for the session. */
-    SetThemeActive(IsThemeActive());
 
     TrayMgr.TrayMessageLoop();
 #if !WIN7_DEBUG_MODE

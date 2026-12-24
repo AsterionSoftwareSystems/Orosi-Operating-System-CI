@@ -550,7 +550,11 @@ HRESULT UXTHEME_SetActiveTheme(PTHEME_FILE tf)
             RegCloseKey(hKey);
         }
         if (loaded_before && same_theme)
+        {
+            /* EnableTheming(FALSE) keeps LoadedBefore set; report the state anyway. */
+            UXTHEME_NotifyThemeActive(TRUE);
             return MSSTYLES_SetActiveTheme(tf, FALSE);
+        }
 
         if (!loaded_before && ret)
             UXTHEME_SaveUnthemedSystemMetrics(&metrics);

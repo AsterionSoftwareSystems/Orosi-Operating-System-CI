@@ -111,6 +111,60 @@ TestGetModuleFileNameW(VOID)
     ok(Relative == FALSE, "GetModuleFileNameW returned relative path: %ls\n", Buffer);
 }
 
+static
+VOID
+TestSmallBufferA(VOID)
+{
+    CHAR Full[MAX_PATH], Buffer[MAX_PATH + 1];
+    DWORD FullLength, Length, Size, Error;
+
+    FullLength = GetModuleFileNameA(NULL, Full, MAX_PATH);
+    ok(FullLength > 3 && FullLength < MAX_PATH, "Length = %lu\n", FullLength);
+
+    for (Size = 0; Size <= FullLength + 1; Size++)
+    {
+        memset(Buffer, 0xCC, sizeof(Buffer));
+        SetLastError(0xdeadbeef);
+        Length = GetModuleFileNameA(NULL, Buffer, Size);
+        Error = GetLastError();
+        ok(Length == min(Size, FullLength), "Size %lu: Length = %lu\n", Size, Length);
+        ok(Buffer[Size] == (CHAR)0xCC, "Size %lu: wrote behind the buffer\n", Size);
+        if (Size <= FullLength)
+            ok(Error == ERROR_INSUFFICIENT_BUFFER, "Size %lu: error %lu\n", Size, Error);
+        if (Size == 0)
+            continue;
+        ok(Buffer[min(Size - 1, FullLength)] == 0, "Size %lu: not null terminated\n", Size);
+        ok(!strncmp(Buffer, Full, min(Size - 1, FullLength)), "Size %lu: wrong name\n", Size);
+    }
+}
+
+static
+VOID
+TestSmallBufferW(VOID)
+{
+    WCHAR Full[MAX_PATH], Buffer[MAX_PATH + 1];
+    DWORD FullLength, Length, Size, Error;
+
+    FullLength = GetModuleFileNameW(NULL, Full, MAX_PATH);
+    ok(FullLength > 3 && FullLength < MAX_PATH, "Length = %lu\n", FullLength);
+
+    for (Size = 0; Size <= FullLength + 1; Size++)
+    {
+        memset(Buffer, 0xCC, sizeof(Buffer));
+        SetLastError(0xdeadbeef);
+        Length = GetModuleFileNameW(NULL, Buffer, Size);
+        Error = GetLastError();
+        ok(Length == min(Size, FullLength), "Size %lu: Length = %lu\n", Size, Length);
+        ok(Buffer[Size] == 0xCCCC, "Size %lu: wrote behind the buffer\n", Size);
+        if (Size <= FullLength)
+            ok(Error == ERROR_INSUFFICIENT_BUFFER, "Size %lu: error %lu\n", Size, Error);
+        if (Size == 0)
+            continue;
+        ok(Buffer[min(Size - 1, FullLength)] == 0, "Size %lu: not null terminated\n", Size);
+        ok(!wcsncmp(Buffer, Full, min(Size - 1, FullLength)), "Size %lu: wrong name\n", Size);
+    }
+}
+
 START_TEST(GetModuleFileName)
 {
     int argc;
@@ -123,5 +177,7 @@ START_TEST(GetModuleFileName)
     {
         TestGetModuleFileNameA();
         TestGetModuleFileNameW();
+        TestSmallBufferA();
+        TestSmallBufferW();
     }
 }

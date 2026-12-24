@@ -2676,7 +2676,11 @@ PinCaptureProcess(
         CaptureInitializeUrbAndIrp(Pin, Irp);
 
         if (PinSubmitIrp(PinContext, Irp) == STATUS_DELETE_PENDING)
+        {
             PinReturnIrpToReadyList(PinContext, Irp);
+            KeAcquireSpinLock(&PinContext->IrpListLock, &OldLevel);
+            break;
+        }
 
         /* acquire spin lock */
         KeAcquireSpinLock(&PinContext->IrpListLock, &OldLevel);
@@ -2798,6 +2802,7 @@ StartCaptureIsocTransfer(
         if (PinSubmitIrp(PinContext, Irp) == STATUS_DELETE_PENDING)
         {
             PinReturnIrpToReadyList(PinContext, Irp);
+            KeAcquireSpinLock(&PinContext->IrpListLock, &OldLevel);
             break;
         }
 

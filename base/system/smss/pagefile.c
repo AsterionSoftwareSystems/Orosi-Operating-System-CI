@@ -679,8 +679,8 @@ RetryPageFile:
     /* Check if we weren't able to create it */
     if (Descriptor->ActualMinSize.QuadPart < RequiredMinimum.QuadPart)
     {
-        /* Delete the current page file and fail */
-        if (ShouldDelete)
+        /* Keep the current page file for the caller's second try with the smallest size */
+        if (ShouldDelete && MinimumSize->QuadPart <= 16 * MEGABYTE)
         {
             if (NT_SUCCESS(SmpDeletePagingFile(&Descriptor->Name)))
                 SmpGetVolumeFreeSpace(Volume);

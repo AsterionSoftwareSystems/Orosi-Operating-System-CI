@@ -1065,7 +1065,8 @@ NtfsChkdsk(
     Repaired = Result.FreedClusters || Result.ClaimedClusters || Result.FixedIndexEntries ||
                Result.RemovedIndexEntries || Result.RelinkedNames || Result.FreedRecords ||
                Result.ResolvedCrossLinks || Result.RecoveredFiles || Result.RepairedAttributeLists ||
-               Result.RemovedNames || Result.FixedRecordBitmapBits;
+               Result.RemovedNames || Result.FixedRecordBitmapBits || Result.ResetIndexes ||
+               Result.ReleasedIndexBlocks;
     if (Result.Errors)
     {
         NtfsVerdictReport(Callback, "Problems were found on the volume (%I64u left of %I64u found).\n",
@@ -1081,7 +1082,7 @@ NtfsChkdsk(
         {
             NtfsVerdictReport(Callback, "%lu writes were made to the volume; it must be restarted.\n",
                              CheckWrites);
-            *ExitStatus = NTFSLIB_CHKDSK_VOLUME_RELOADED;
+            *ExitStatus = FMIFS_CHKDSK_STATUS(FMIFS_CHKDSK_RELOADED | FMIFS_CHKDSK_REPAIRED | FMIFS_CHKDSK_PROBLEMS_LEFT);
         }
         return TRUE;
     }
@@ -1092,6 +1093,11 @@ NtfsChkdsk(
     /* A check that wrote went around the mounted file system, which was then
      * dismounted: only a restart drops what was opened on it before. A check
      * that wrote nothing left the instance mounted and nothing is stale. */
-    *ExitStatus = (Locked && !KeptMounted) ? NTFSLIB_CHKDSK_VOLUME_RELOADED : (ULONG)STATUS_SUCCESS;
+    if (Locked && !KeptMounted)
+        *ExitStatus = FMIFS_CHKDSK_STATUS(FMIFS_CHKDSK_RELOADED | (Repaired ? FMIFS_CHKDSK_REPAIRED : 0));
+    else if (FixErrors && !Locked)
+        *ExitStatus = FMIFS_CHKDSK_STATUS(FMIFS_CHKDSK_NOT_LOCKED);
+    else
+        *ExitStatus = (ULONG)STATUS_SUCCESS;
     return TRUE;
 }

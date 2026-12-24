@@ -896,7 +896,7 @@ CheckVolume(
                                                     NULL,
                                                     NULL,
                                                     (PULONG)&Status);
-            if (Success && (ULONG)Status == NTFSLIB_CHKDSK_VOLUME_RELOADED)
+            if (Success && FMIFS_CHKDSK_HAS(Status, FMIFS_CHKDSK_RELOADED))
             {
                 if (BootVolume)
                 {

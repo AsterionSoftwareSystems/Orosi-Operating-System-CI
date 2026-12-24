@@ -1020,6 +1020,7 @@ typedef LONG_PTR
 #define SRVINFO_DBCSENABLED 0x0002
 #define SRVINFO_IMM32       0x0004
 #define SRVINFO_APIHOOK     0x0010
+#define SRVINFO_THEMEACTIVE 0x0040
 #define SRVINFO_CTFIME_ENABLED 0x0020
 #define SRVINFO_KBDPREF     0x0080
 #define SRVINFO_DPIVIRTUALIZATION 0x0100
@@ -3141,6 +3142,11 @@ NtUserRegisterUserApiHook(
     PUNICODE_STRING m_funname1,
     DWORD dwUnknown3,
     DWORD dwUnknown4);
+
+BOOL
+NTAPI
+NtUserSetThemeActive(
+    IN BOOL bActive);
 
 BOOL
 NTAPI

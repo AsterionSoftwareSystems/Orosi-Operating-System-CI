@@ -1535,6 +1535,22 @@ LdrpAllocateTlsBlock(
     return STATUS_SUCCESS;
 }
 
+/* A slot that is used again still holds the block of the module that was unloaded. */
+static NTSTATUS
+LdrpReplaceTlsBlock(
+    _In_ PIMAGE_TLS_DIRECTORY TlsDirectory,
+    _Inout_ PVOID *Slot)
+{
+    PVOID NewBlock = NULL, OldBlock;
+    NTSTATUS Status;
+
+    Status = LdrpAllocateTlsBlock(TlsDirectory, &NewBlock);
+    OldBlock = InterlockedExchangePointer((PVOID volatile *)Slot, NewBlock);
+    if (OldBlock) RtlFreeHeap(RtlGetProcessHeap(), 0, OldBlock);
+
+    return Status;
+}
+
 /*
  * Grow one thread's TLS vector so a newly assigned index becomes addressable,
  * installing fresh blocks for every slot missing from a shorter or absent old
@@ -1547,6 +1563,7 @@ LdrpAllocateTlsBlock(
 static NTSTATUS
 LdrpGrowThreadTlsVector(
     IN PTEB Teb,
+    IN PIMAGE_TLS_DIRECTORY TlsDirectory,
     IN ULONG Index)
 {
     PLDRP_TLS_DATA TlsData;
@@ -1569,6 +1586,10 @@ LdrpGrowThreadTlsVector(
         OldVector = NULL;
     }
     _SEH2_END;
+
+    if (OldVector && RtlSizeHeap(RtlGetProcessHeap(), 0, OldVector) / sizeof(PVOID) > Index)
+        return LdrpReplaceTlsBlock(TlsDirectory, &OldVector[Index]);
+
     NewVector = RtlAllocateHeap(RtlGetProcessHeap(),
                                 HEAP_ZERO_MEMORY,
                                 (Index + 1) * sizeof(PVOID));
@@ -1646,6 +1667,7 @@ LdrpGrowThreadTlsVector(
  */
 static VOID
 LdrpPropagateTlsToLiveThreads(
+    IN PIMAGE_TLS_DIRECTORY TlsDirectory,
     IN ULONG Index)
 {
     PSYSTEM_PROCESS_INFORMATION ProcessInfo;
@@ -1734,7 +1756,7 @@ LdrpPropagateTlsToLiveThreads(
                 ThreadBasic.TebBaseAddress != NULL &&
                 ThreadBasic.ExitStatus == STATUS_PENDING)
             {
-                LdrpGrowThreadTlsVector((PTEB)ThreadBasic.TebBaseAddress, Index);
+                LdrpGrowThreadTlsVector((PTEB)ThreadBasic.TebBaseAddress, TlsDirectory, Index);
             }
 
             NtClose(hThread);
@@ -1751,6 +1773,21 @@ LdrpPropagateTlsToLiveThreads(
     }
 
     RtlFreeHeap(RtlGetProcessHeap(), 0, Buffer);
+}
+
+static PLDRP_TLS_DATA
+LdrpFindRetiredTlsData(VOID)
+{
+    PLDRP_TLS_DATA TlsData;
+    PLIST_ENTRY Link;
+
+    for (Link = LdrpTlsList.Flink; Link != &LdrpTlsList; Link = Link->Flink)
+    {
+        TlsData = CONTAINING_RECORD(Link, LDRP_TLS_DATA, TlsLinks);
+        if (!TlsData->Active) return TlsData;
+    }
+
+    return NULL;
 }
 
 /*
@@ -1805,16 +1842,24 @@ LdrpHandleTlsData(IN PLDR_DATA_TABLE_ENTRY LdrEntry)
     }
 
     /* Cache the directory and assign the module its TLS index */
-    TlsData = RtlAllocateHeap(RtlGetProcessHeap(), 0, sizeof(LDRP_TLS_DATA));
-    if (!TlsData) return STATUS_NO_MEMORY;
+    TlsData = LdrpFindRetiredTlsData();
+    if (TlsData)
+    {
+        Index = TlsData->TlsDirectory.Characteristics;
+    }
+    else
+    {
+        TlsData = RtlAllocateHeap(RtlGetProcessHeap(), 0, sizeof(LDRP_TLS_DATA));
+        if (!TlsData) return STATUS_NO_MEMORY;
+
+        InsertTailList(&LdrpTlsList, &TlsData->TlsLinks);
+        Index = LdrpNumberOfTlsEntries++;
+    }
 
     LdrEntry->TlsIndex = -1;
     TlsData->TlsDirectory = *TlsDirectory;
     TlsData->DllBase = LdrEntry->DllBase;
     TlsData->Active = TRUE;
-    InsertTailList(&LdrpTlsList, &TlsData->TlsLinks);
-
-    Index = LdrpNumberOfTlsEntries++;
     TlsData->TlsDirectory.Characteristics = Index;
 
     /*
@@ -1838,17 +1883,17 @@ LdrpHandleTlsData(IN PLDR_DATA_TABLE_ENTRY LdrEntry)
         }
         Teb->ThreadLocalStoragePointer = TlsVector;
 
-        Status = LdrpAllocateTlsBlock(&TlsData->TlsDirectory, &TlsVector[Index]);
+        Status = LdrpReplaceTlsBlock(&TlsData->TlsDirectory, &TlsVector[Index]);
         if (!NT_SUCCESS(Status)) goto Failure;
 
         /* ...and every sibling thread's vector aside-and-swap */
-        LdrpPropagateTlsToLiveThreads(Index);
+        LdrpPropagateTlsToLiveThreads(&TlsData->TlsDirectory, Index);
     }
     else if (!LdrpInLdrInit)
     {
         Status = LdrpAllocateTls();
         if (!NT_SUCCESS(Status)) goto Failure;
-        LdrpPropagateTlsToLiveThreads(Index);
+        LdrpPropagateTlsToLiveThreads(&TlsData->TlsDirectory, Index);
     }
 
     /*
@@ -1865,16 +1910,14 @@ LdrpHandleTlsData(IN PLDR_DATA_TABLE_ENTRY LdrEntry)
     return STATUS_SUCCESS;
 
 Failure:
-    RemoveEntryList(&TlsData->TlsLinks);
-    LdrpNumberOfTlsEntries--;
+    TlsData->Active = FALSE;
     LdrEntry->TlsIndex = 0;
-    RtlFreeHeap(RtlGetProcessHeap(), 0, TlsData);
     return Status;
 }
 
 /*
- * Retire a dynamically unloaded module's TLS slot without reusing its index.
- * Existing thread vectors keep their private block until thread teardown, so
+ * Retire a dynamically unloaded module's TLS slot. Existing thread vectors keep
+ * their private block until the next module takes the slot or the thread ends, so
  * concurrent readers never observe freed TLS storage. New thread vectors leave
  * the retired slot empty and no longer read template data from the unmapped DLL.
  */
@@ -2042,6 +2085,7 @@ LdrpFreeTls(VOID)
     }
 
     /* Free the array itself */
+    Teb->ThreadLocalStoragePointer = NULL;
     RtlFreeHeap(RtlGetProcessHeap(),
                 0,
                 TlsVector);

@@ -2003,8 +2003,9 @@ LdrpFinalizeAndDeallocateDataTableEntry(IN PLDR_DATA_TABLE_ENTRY Entry)
 
     LdrpFreeModuleLoadPath(Entry);
 
-    /* Release the full dll name string */
+    /* Release the dll name strings */
     if (Entry->FullDllName.Buffer) LdrpFreeUnicodeString(&Entry->FullDllName);
+    if (Entry->BaseDllName.Buffer) LdrpFreeUnicodeString(&Entry->BaseDllName);
 
     /* Finally free the entry's memory */
     RtlFreeHeap(LdrpHeap, 0, Entry);

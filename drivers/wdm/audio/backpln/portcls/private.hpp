@@ -281,6 +281,10 @@ PcCreateSubdeviceDescriptor(
     IN KSEVENT_SET * EventSet,
     IN PPCFILTER_DESCRIPTOR FilterDescription);
 
+VOID
+PcFreeSubdeviceDescriptor(
+    IN PSUBDEVICE_DESCRIPTOR Descriptor);
+
 extern
 "C"
 NTSTATUS

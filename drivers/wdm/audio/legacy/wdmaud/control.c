@@ -847,6 +847,25 @@ WdmAudDeviceControl(
                                        IoControlCode);
 }
 
+static
+VOID
+WdmAudFreeStreamMdls(
+    PMDL Mdl)
+{
+    PMDL NextMdl;
+
+    while (Mdl)
+    {
+        NextMdl = Mdl->Next;
+
+        if (Mdl->MdlFlags & MDL_PAGES_LOCKED)
+            MmUnlockPages(Mdl);
+        IoFreeMdl(Mdl);
+
+        Mdl = NextMdl;
+    }
+}
+
 NTSTATUS
 NTAPI
 IoCompletion (
@@ -855,7 +874,6 @@ IoCompletion (
     PVOID Ctx)
 {
     PKSSTREAM_HEADER Header;
-    PMDL Mdl, NextMdl;
     PWDMAUD_COMPLETION_CONTEXT Context = (PWDMAUD_COMPLETION_CONTEXT)Ctx;
 
 #if defined(_WIN64)
@@ -869,20 +887,7 @@ IoCompletion (
     ASSERT(Header);
 
     /* time to free all allocated mdls */
-    Mdl = Irp->MdlAddress;
-
-    while(Mdl)
-    {
-        /* get next mdl */
-        NextMdl = Mdl->Next;
-
-        /* unlock pages */
-        MmUnlockPages(Mdl);
-
-        /* grab next mdl */
-        Mdl = NextMdl;
-    }
-    //IoFreeMdl(Mdl);
+    WdmAudFreeStreamMdls(Irp->MdlAddress);
 
 #if defined(_WIN64)
     if (Context->IsWow64)
@@ -1036,6 +1041,7 @@ WdmAudReadWrite(
     if (!NT_SUCCESS(Status))
     {
         DPRINT1("KsProbeStreamIrp failed with Status %x Cancel %u\n", Status, Irp->Cancel);
+        WdmAudFreeStreamMdls(Irp->MdlAddress);
         Irp->MdlAddress = Mdl;
 #if defined(_WIN64)
         if (Context->IsWow64)
@@ -1057,6 +1063,7 @@ WdmAudReadWrite(
     if (!NT_SUCCESS(Status))
     {
         DPRINT1("Invalid pin handle %p\n", DeviceInfo->hDevice);
+        WdmAudFreeStreamMdls(Irp->MdlAddress);
         Irp->MdlAddress = Mdl;
 #if defined(_WIN64)
         if (Context->IsWow64)

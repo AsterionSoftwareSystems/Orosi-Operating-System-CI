@@ -3,7 +3,7 @@
 // PURPOSE:     All streams of one playback endpoint
 // COPYRIGHT:   Copyright 2026 Leeway Open Software
 
-use crate::stream::{Moment, Port, Stream};
+use crate::stream::{Moment, Port, State, Stream};
 use alloc::boxed::Box;
 use alloc::vec::Vec;
 use orosi_audio_dsp::format::encode;
@@ -47,6 +47,16 @@ impl<P: Port> Mixer<P> {
         self.mixed
     }
 
+    /// At least one stream takes frames.
+    pub fn is_running(&self) -> bool {
+        self.streams.iter().any(|(_, s)| s.state() == State::Running)
+    }
+
+    /// The device has gone on without us: the next period will be heard this many frames later.
+    pub fn skip(&mut self, frames: u64) {
+        self.mixed += frames;
+    }
+
     pub fn period_frames(&self) -> u32 {
         (self.mix.len() / self.device.channels()) as u32
     }
@@ -74,6 +84,10 @@ impl<P: Port> Mixer<P> {
         self.streams.iter_mut().find(|s| s.0 == id).map(|s| &mut *s.1)
     }
 
+    pub fn each(&mut self, mut f: impl FnMut(&mut Stream<P>)) {
+        self.streams.iter_mut().for_each(|(_, s)| f(s));
+    }
+
     /// Mixes the next period into `out` and returns the frames. `played` device frames had been heard at `time`.
     pub fn period(&mut self, out: &mut [u8], played: u64, time: u64) -> usize {
         self.mix.fill(0.0);
@@ -94,7 +108,7 @@ impl<P: Port> Mixer<P> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::stream::{State, Status};
+    use crate::stream::Status;
     use core::num::NonZeroU32;
     use std::cell::RefCell;
     use std::rc::Rc;
@@ -237,6 +251,27 @@ mod tests {
         a.borrow_mut().counter = 960;
         assert_eq!(period(&mut m, 0), [300; 480]);
         assert_eq!(period(&mut m, 0), [300; 480]);
+    }
+
+    #[test]
+    fn a_sample_of_128_silences_one_period_of_its_own_stream() {
+        for (rate, channels) in [(48_000, 2), (44_100, 2), (48_000, 1)] {
+            let mut m = Mixer::new(device(), PERIOD, 4, usize::MAX, true).unwrap();
+            let a = open(&mut m, 1, format(rate, channels, true), rate / 10);
+            let ring = (rate / 10 * u32::from(channels)) as usize;
+            for n in 0..ring {
+                // a very quiet stream, with one damaged sample in its fourth period
+                let v: f32 = if n == ring * 35 / 100 { 128.0 } else { 0.01 };
+                a.borrow_mut().ring[n * 4..n * 4 + 4].copy_from_slice(&v.to_le_bytes());
+            }
+            a.borrow_mut().counter = u64::from(rate / 10);
+            let b = open(&mut m, 2, device(), 4800);
+            write(&b, 2, [3000; 4800]);
+            let loudest: Vec<_> = (0..9).map(|_| period(&mut m, 0).into_iter().fold((i16::MAX, 0), |(l, h), v| (l.min(v), h.max(v)))).collect();
+            assert!(loudest[1..].iter().all(|(low, high)| *low >= 2940 && *high <= 3400), "{rate} {channels}: {loudest:?}");
+            assert!(loudest.iter().any(|(low, _)| *low <= 3010) && loudest[8].1 >= 3300, "{rate} {channels}: {loudest:?}");
+            assert_eq!(a.borrow().status.lost, 0);
+        }
     }
 
     #[test]

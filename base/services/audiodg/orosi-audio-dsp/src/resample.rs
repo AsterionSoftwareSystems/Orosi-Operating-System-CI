@@ -64,11 +64,16 @@ impl Resampler {
         size_of::<f32>() * (self.bank.capacity() + self.history.capacity() + self.weights.capacity())
     }
 
-    /// At least the memory that a converter for these rates will hold.
-    pub fn most_bytes(in_rate: u32, out_rate: u32, channels: usize) -> u64 {
+    /// At least the input frames that go into each output frame.
+    pub fn most_taps(in_rate: u32, out_rate: u32) -> u64 {
         let half = in_rate.max(out_rate).saturating_mul(ZERO_CROSSINGS as u32).div_ceil(out_rate.max(1)).saturating_add(1);
         // rounded up to whole lanes
-        let taps = u64::from(half.saturating_mul(2).saturating_add(LANES as u32 - 1) & !(LANES as u32 - 1));
+        u64::from(half.saturating_mul(2).saturating_add(LANES as u32 - 1) & !(LANES as u32 - 1))
+    }
+
+    /// At least the memory that a converter for these rates will hold.
+    pub fn most_bytes(in_rate: u32, out_rate: u32, channels: usize) -> u64 {
+        let taps = Self::most_taps(in_rate, out_rate);
         let rows = (channels as u64).saturating_mul(2).saturating_add(PHASES as u64 + 2);
         taps.saturating_mul(rows).saturating_mul(size_of::<f32>() as u64)
     }

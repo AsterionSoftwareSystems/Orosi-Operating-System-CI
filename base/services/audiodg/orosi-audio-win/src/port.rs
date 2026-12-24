@@ -10,7 +10,7 @@ use core::num::NonZeroU32;
 use core::sync::atomic::{fence, Ordering};
 use orosi_audio_engine::stream::{Port, Status};
 use orosi_audio_proto::format::Format;
-use orosi_audio_proto::layout::{section_bytes, ClientPage, EnginePage, FAULTED, MAGIC, PAGE, PLAYABLE, VERSION};
+use orosi_audio_proto::layout::{section_bytes, ClientPage, EnginePage, FAULTED, INVALIDATED, MAGIC, PAGE, PLAYABLE, VERSION};
 
 pub struct StreamPort {
     engine: Shared,
@@ -43,6 +43,12 @@ impl StreamPort {
     /// The old event comes back, so that it is not closed on the mixing thread.
     pub fn set_event(&mut self, event: Event) -> Option<Event> {
         self.event.replace(event)
+    }
+
+    /// Tells the program and the service that this stream is over, because its device is gone.
+    pub fn invalidate(&mut self) {
+        self.engine.store32(offset_of!(EnginePage, state), INVALIDATED);
+        self.signal();
     }
 }
 

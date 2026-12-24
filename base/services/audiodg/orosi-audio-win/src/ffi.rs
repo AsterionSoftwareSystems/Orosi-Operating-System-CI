@@ -14,6 +14,8 @@ pub const WAIT_OBJECT_0: u32 = 0;
 pub const WAIT_TIMEOUT: u32 = 258;
 pub const EVENT_MODIFY_STATE: u32 = 2;
 pub const INFINITE: u32 = u32::MAX;
+pub const THREAD_PRIORITY_HIGHEST: i32 = 2;
+pub const THREAD_PRIORITY_TIME_CRITICAL: i32 = 15;
 
 pub const STARTF_USESTDHANDLES: u32 = 0x100;
 pub const CREATE_SUSPENDED: u32 = 4;
@@ -48,6 +50,14 @@ pub const PROCESS_QUERY_INFORMATION: u32 = 0x400;
 pub const SYNCHRONIZE: u32 = 0x10_0000;
 pub const DUPLICATE_SAME_ACCESS: u32 = 2;
 pub const PAGE_READWRITE: u32 = 4;
+pub const EVENTLOG_ERROR_TYPE: u16 = 1;
+pub const DUPLICATE_CLOSE_SOURCE: u32 = 1;
+pub const FILE_SHARE_READ: u32 = 1;
+pub const FILE_SHARE_WRITE: u32 = 2;
+pub const ERROR_IO_PENDING: u32 = 997;
+
+#[repr(C, align(4))]
+pub struct Guid(pub [u8; 16]);
 
 #[repr(C)]
 pub struct UnicodeString {
@@ -151,6 +161,7 @@ extern "system" {
         inherit: i32, flags: u32, environment: *const c_void, directory: *const u16, startup: *const StartupInfoEx, made: *mut ProcessInformation) -> i32;
     pub fn CopySid(bytes: u32, to: Raw, from: Raw) -> i32;
     pub fn CreateRestrictedToken(token: Raw, flags: u32, disable: u32, d: *const c_void, delete: u32, p: *const c_void, restrict: u32, r: *const c_void, made: *mut Raw) -> i32;
+    pub fn DeregisterEventSource(log: Raw) -> i32;
     pub fn GetAce(list: Raw, index: u32, ace: *mut Raw) -> i32;
     pub fn GetLengthSid(sid: Raw) -> u32;
     pub fn GetSecurityDescriptorDacl(d: Raw, present: *mut i32, list: *mut Raw, defaulted: *mut i32) -> i32;
@@ -160,6 +171,8 @@ extern "system" {
     pub fn LogonUserW(user: *const u16, domain: *const u16, password: *const u16, kind: u32, provider: u32, token: *mut Raw) -> i32;
     pub fn OpenProcessToken(process: Raw, access: u32, token: *mut Raw) -> i32;
     pub fn OpenThreadToken(thread: Raw, access: u32, as_self: i32, token: *mut Raw) -> i32;
+    pub fn RegisterEventSourceW(server: *const u16, source: *const u16) -> Raw;
+    pub fn ReportEventW(log: Raw, kind: u16, category: u16, id: u32, user: Raw, texts: u16, bytes: u32, text: *const *const u16, data: *const c_void) -> i32;
     pub fn SetTokenInformation(token: Raw, class: u32, value: *const c_void, bytes: u32) -> i32;
     /// RtlGenRandom
     pub fn SystemFunction036(to: *mut u8, bytes: u32) -> u8;
@@ -168,6 +181,17 @@ extern "system" {
 #[link(name = "ntdll")]
 extern "system" {
     pub fn NtQueryObject(h: Raw, class: u32, to: *mut c_void, bytes: u32, got: *mut u32) -> i32;
+}
+
+#[link(name = "avrt")]
+extern "system" {
+    pub fn AvRevertMmThreadCharacteristics(h: Raw) -> i32;
+    pub fn AvSetMmThreadCharacteristicsW(task: *const u16, index: *mut u32) -> Raw;
+}
+
+#[link(name = "cfgmgr32")]
+extern "system" {
+    pub fn CM_Get_Device_Interface_ListW(class: *const Guid, instance: *const u16, to: *mut u16, chars: u32, flags: u32) -> u32;
 }
 
 #[link(name = "rpcrt4")]
@@ -193,6 +217,7 @@ extern "system" {
     pub fn CreateJobObjectW(security: *const SecurityAttributes, name: *const u16) -> Raw;
     pub fn CreateNamedPipeW(name: *const u16, open: u32, mode: u32, instances: u32, out: u32, into: u32, ms: u32, security: *const SecurityAttributes) -> Raw;
     pub fn DeleteProcThreadAttributeList(list: *mut c_void);
+    pub fn DeviceIoControl(h: Raw, code: u32, from: *const c_void, bytes: u32, to: *mut c_void, room: u32, got: *mut u32, overlapped: *mut c_void) -> i32;
     pub fn DuplicateHandle(from: Raw, h: Raw, to: Raw, made: *mut Raw, access: u32, inherit: i32, options: u32) -> i32;
     pub fn GetCurrentProcess() -> Raw;
     pub fn GetCurrentThread() -> Raw;
@@ -222,6 +247,7 @@ extern "system" {
     pub fn QueryPerformanceFrequency(v: *mut i64) -> i32;
     pub fn ReadFile(h: Raw, to: *mut u8, bytes: u32, done: *mut u32, overlapped: *mut c_void) -> i32;
     pub fn SetEvent(h: Raw) -> i32;
+    pub fn SetThreadPriority(h: Raw, priority: i32) -> i32;
     pub fn SetWaitableTimer(h: Raw, due: *const i64, period: i32, routine: *const c_void, arg: *const c_void, resume: i32) -> i32;
     pub fn UnmapViewOfFile(p: *const c_void) -> i32;
     pub fn WaitForMultipleObjects(n: u32, h: *const Raw, all: i32, ms: u32) -> u32;

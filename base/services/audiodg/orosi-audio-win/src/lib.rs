@@ -19,9 +19,15 @@ pub mod caller;
 #[cfg(all(windows, not(build_machine)))]
 pub mod child;
 #[cfg(all(windows, not(build_machine)))]
+pub mod device;
+#[cfg(all(windows, not(build_machine)))]
+pub mod events;
+#[cfg(all(windows, not(build_machine)))]
 mod ffi;
 #[cfg(all(windows, not(build_machine)))]
 pub mod handle;
+#[cfg(all(windows, not(build_machine)))]
+pub mod pin;
 #[cfg(all(windows, not(build_machine)))]
 pub mod pipe;
 #[cfg(all(windows, not(build_machine)))]

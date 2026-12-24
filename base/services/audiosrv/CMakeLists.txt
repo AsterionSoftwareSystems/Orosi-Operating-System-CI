@@ -19,6 +19,7 @@ if(LIBERNT_ENABLE_RUST)
             ___chkstk_ms __chkstk_ms __chkstk _chkstk _alloca
             AcquireSRWLockExclusive
             AssignProcessToJobObject
+            CM_Get_Device_Interface_ListW
             CancelIoEx
             CloseHandle
             ConvertStringSecurityDescriptorToSecurityDescriptorW
@@ -32,6 +33,8 @@ if(LIBERNT_ENABLE_RUST)
             CreateRestrictedToken
             CreateThread
             DeleteProcThreadAttributeList
+            DeregisterEventSource
+            DeviceIoControl
             DuplicateHandle
             GetAce
             GetCurrentProcess
@@ -60,7 +63,9 @@ if(LIBERNT_ENABLE_RUST)
             OpenProcessToken
             OpenThreadToken
             ReadFile
+            RegisterEventSourceW
             ReleaseSRWLockExclusive
+            ReportEventW
             ResumeThread
             RpcImpersonateClient
             RpcMgmtStopServerListening
@@ -71,6 +76,7 @@ if(LIBERNT_ENABLE_RUST)
             RpcServerUseProtseqEpW
             SetEvent
             SetInformationJobObject
+            SetThreadPriority
             SetTokenInformation
             SystemFunction036
             TerminateProcess
@@ -91,6 +97,8 @@ if(LIBERNT_ENABLE_RUST)
     set(_rpc ${CMAKE_CURRENT_BINARY_DIR}/orosiaudio_s.c)
 endif()
 
+add_message_headers(UNICODE audioevent.mc)
+include_directories(${CMAKE_CURRENT_BINARY_DIR})
 add_executable(audiosrv ${SOURCE} ${_rpc} audiosrv.rc)
 set_module_type(audiosrv win32cui UNICODE)
 if(LIBERNT_ENABLE_RUST)
@@ -99,8 +107,9 @@ if(LIBERNT_ENABLE_RUST)
     if(NOT MSVC)
         target_link_libraries(audiosrv ${PSEH_LIB})
     endif()
-    add_importlibs(audiosrv rpcrt4)
+    add_importlibs(audiosrv rpcrt4 cfgmgr32)
 endif()
 add_importlibs(audiosrv advapi32 user32 msvcrt kernel32 ntdll)
 add_pch(audiosrv audiosrv.h SOURCE)
+add_dependencies(audiosrv audioevent)
 add_cd_file(TARGET audiosrv DESTINATION reactos/system32 FOR all)

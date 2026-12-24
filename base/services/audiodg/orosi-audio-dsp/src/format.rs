@@ -35,17 +35,24 @@ impl Sample {
     }
 }
 
-/// Far above any real sound (+48 dB), so a larger number is damage.
-const LARGEST: f32 = 256.0;
+/// Far above any real sound (+42 dB), so a number of this size is damage. Windows 11 plays 127.998 and not 128.002.
+const DAMAGED: f32 = 128.0;
 
-/// Samples from a program can be NaN, infinite or absurdly large. They become silence so that they cannot spoil the sound of others.
-/// Windows 11 also leaves other programs unchanged when one sends NaN, infinity or 3e38.
+/// `false` also for NaN and infinity.
+#[inline]
+fn is_usable(v: f32) -> bool {
+    v.abs() < DAMAGED
+}
+
 #[inline]
 pub fn usable_or_zero(v: f32) -> f32 {
-    if v.abs() <= LARGEST { v } else { 0.0 }
+    if is_usable(v) { v } else { 0.0 }
 }
 
 /// Converts as many whole samples as both slices hold and returns the count.
+///
+/// One damaged sample silences all of them, as on Windows 11 for a period: what lies around it is not trusted either, and
+/// it cannot hold down the sound of others.
 pub fn decode(kind: Sample, src: &[u8], dst: &mut [f32]) -> usize {
     let mut n = 0;
     let pairs = src.chunks_exact(kind.bytes()).zip(dst.iter_mut());
@@ -57,7 +64,17 @@ pub fn decode(kind: Sample, src: &[u8], dst: &mut [f32]) -> usize {
             let mask = valid_mask(valid);
             pairs.for_each(|(s, d)| { *d = (i32::from_le_bytes([s[0], s[1], s[2], s[3]]) & mask) as f32 / 2_147_483_648.0; n += 1; });
         }
-        Sample::F32 => pairs.for_each(|(s, d)| { *d = usable_or_zero(f32::from_le_bytes([s[0], s[1], s[2], s[3]])); n += 1; }),
+        Sample::F32 => {
+            let mut usable = true;
+            pairs.for_each(|(s, d)| {
+                *d = f32::from_le_bytes([s[0], s[1], s[2], s[3]]);
+                usable &= is_usable(*d);
+                n += 1;
+            });
+            if !usable {
+                dst.iter_mut().take(n).for_each(|d| *d = 0.0);
+            }
+        }
     }
     n
 }
@@ -132,11 +149,19 @@ mod tests {
     }
 
     #[test]
-    fn bad_floats_become_silence() {
-        let bytes: Vec<u8> = [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, 0.25, 3e38, -4.0].iter().flat_map(|v| v.to_le_bytes()).collect();
-        let mut f = [9.0; 6];
-        decode(Sample::F32, &bytes, &mut f);
-        assert_eq!(f, [0.0, 0.0, 0.0, 0.25, 0.0, -4.0]);
+    fn a_damaged_float_silences_everything_around_it() {
+        let go = |bad: f32| {
+            let bytes: Vec<u8> = [0.5, -4.0, bad, 0.25].iter().flat_map(|v| v.to_le_bytes()).collect();
+            let mut f = [9.0; 5];
+            assert_eq!(decode(Sample::F32, &bytes, &mut f), 4);
+            f
+        };
+        for bad in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, 3e38, 128.0, -128.002] {
+            assert_eq!(go(bad), [0.0, 0.0, 0.0, 0.0, 9.0], "{bad}");
+        }
+        for good in [127.998, -127.998, 0.0, 1e-40] {
+            assert_eq!(go(good), [0.5, -4.0, good, 0.25, 9.0]);
+        }
     }
 
     #[test]

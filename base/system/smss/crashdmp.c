@@ -75,6 +75,42 @@ static NTSTATUS SmpProtectDumpFile(_In_ HANDLE FileHandle)
     return Status;
 }
 
+/* Give a file of an earlier start the same descriptor, unless an administrator has protected it already. */
+static VOID SmpProtectExistingFile(_In_ PUNICODE_STRING FilePath)
+{
+    OBJECT_ATTRIBUTES ObjectAttributes;
+    IO_STATUS_BLOCK IoStatus;
+    SECURITY_DESCRIPTOR_CONTROL Control;
+    HANDLE FileHandle;
+    ULONG Length;
+    ULONG Revision;
+    NTSTATUS Status;
+    PSECURITY_DESCRIPTOR Descriptor;
+
+    InitializeObjectAttributes(&ObjectAttributes, FilePath, OBJ_CASE_INSENSITIVE, NULL, NULL);
+    Status = NtOpenFile(&FileHandle, READ_CONTROL | WRITE_DAC | SYNCHRONIZE, &ObjectAttributes, &IoStatus, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, FILE_NON_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT | FILE_OPEN_REPARSE_POINT);
+    if (!NT_SUCCESS(Status))
+        return;
+
+    Status = NtQuerySecurityObject(FileHandle, DACL_SECURITY_INFORMATION, NULL, 0, &Length);
+    if (Status == STATUS_BUFFER_TOO_SMALL)
+    {
+        Descriptor = RtlAllocateHeap(RtlGetProcessHeap(), 0, Length);
+        if (Descriptor != NULL)
+        {
+            Status = NtQuerySecurityObject(FileHandle, DACL_SECURITY_INFORMATION, Descriptor, Length, &Length);
+            if (NT_SUCCESS(Status))
+                Status = RtlGetControlSecurityDescriptor(Descriptor, &Control, &Revision);
+            if (NT_SUCCESS(Status) && !(Control & SE_DACL_PROTECTED))
+                Status = SmpProtectDumpFile(FileHandle);
+            if (!NT_SUCCESS(Status))
+                DPRINT1("SMSS: The descriptor of %wZ was not set (0x%08lx)\n", FilePath, Status);
+            RtlFreeHeap(RtlGetProcessHeap(), 0, Descriptor);
+        }
+    }
+    NtClose(FileHandle);
+}
+
 static BOOLEAN SmpIsDedicatedCrashDumpActive(VOID)
 {
     static const UNICODE_STRING KeyName = RTL_CONSTANT_STRING(L"\\Registry\\Machine\\System\\CurrentControlSet\\Control\\CrashControl");
@@ -299,6 +335,28 @@ static NTSTATUS SmpQueryCrashControlPath(_In_ PCWSTR Name, _Out_ PUNICODE_STRING
 }
 
 /* Small dumps are kept side by side: MinidumpDir\MMDDYY-<uptime in ms>-NN.dmp */
+VOID NTAPI SmpProtectCrashFiles(VOID)
+{
+    static const PCWSTR LogNames[] = {L"\\??\\C:\\KDWATCHDOG.LOG", L"\\??\\C:\\lastboot.log"};
+    WCHAR Buffer[32];
+    UNICODE_STRING Path;
+    ULONG Index;
+
+    if (NT_SUCCESS(SmpQueryCrashControlPath(L"DumpFile", &Path)))
+    {
+        SmpProtectExistingFile(&Path);
+        RtlFreeHeap(RtlGetProcessHeap(), 0, Path.Buffer);
+    }
+
+    for (Index = 0; Index < RTL_NUMBER_OF(LogNames); Index++)
+    {
+        wcscpy(Buffer, LogNames[Index]);
+        Buffer[4] = SharedUserData->NtSystemRoot[0];
+        RtlInitUnicodeString(&Path, Buffer);
+        SmpProtectExistingFile(&Path);
+    }
+}
+
 static NTSTATUS SmpCreateSmallDumpFile(_In_ PDUMP_HEADER64 Header, _Out_ PUNICODE_STRING DumpPath, _Out_ PHANDLE DumpFileHandle)
 {
     OBJECT_ATTRIBUTES ObjectAttributes;

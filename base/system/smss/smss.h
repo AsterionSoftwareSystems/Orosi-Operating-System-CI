@@ -127,6 +127,8 @@ SmpQueryCrashDumpPageFileSize(
     IN ULONGLONG Ram
 );
 
+VOID NTAPI SmpProtectCrashFiles(VOID);
+
 /* pagefile.c */
 
 VOID

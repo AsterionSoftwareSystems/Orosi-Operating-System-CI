@@ -38,6 +38,10 @@ impl Sample {
 /// Far above any real sound (+42 dB), so a number of this size is damage. Windows 11 plays 127.998 and not 128.002.
 const DAMAGED: f32 = 128.0;
 
+/// Nobody hears less than this (-300 dB). The processor needs far longer for numbers close to the smallest one there is,
+/// and with this limit neither the rate converter nor a volume leads there.
+const NOTHING: f32 = 1e-15;
+
 /// `false` also for NaN and infinity.
 #[inline]
 fn is_usable(v: f32) -> bool {
@@ -67,8 +71,9 @@ pub fn decode(kind: Sample, src: &[u8], dst: &mut [f32]) -> usize {
         Sample::F32 => {
             let mut usable = true;
             pairs.for_each(|(s, d)| {
-                *d = f32::from_le_bytes([s[0], s[1], s[2], s[3]]);
-                usable &= is_usable(*d);
+                let v = f32::from_le_bytes([s[0], s[1], s[2], s[3]]);
+                usable &= is_usable(v);
+                *d = if v.abs() < NOTHING { 0.0 } else { v };
                 n += 1;
             });
             if !usable {
@@ -159,8 +164,11 @@ mod tests {
         for bad in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, 3e38, 128.0, -128.002] {
             assert_eq!(go(bad), [0.0, 0.0, 0.0, 0.0, 9.0], "{bad}");
         }
-        for good in [127.998, -127.998, 0.0, 1e-40] {
+        for good in [127.998, -127.998, 0.0, 1e-14, -1e-14] {
             assert_eq!(go(good), [0.5, -4.0, good, 0.25, 9.0]);
+        }
+        for tiny in [1e-16, -1e-16, 1e-40, -1e-44] {
+            assert_eq!(go(tiny), [0.5, -4.0, 0.0, 0.25, 9.0], "{tiny}: silence, and no damage");
         }
     }
 

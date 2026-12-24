@@ -328,7 +328,7 @@ UhciReleaseIsoTransferTDs(IN PUHCI_EXTENSION UhciExtension,
             if (UhciTransfer->PendingTds)
                 UhciTransfer->PendingTds--;
 
-            TD->HwTD.NextElement = 0;
+            TD->HwTD.NextElement = UHCI_TD_LINK_PTR_TERMINATE;
             TD->HwTD.ControlStatus.AsULONG = 0;
             TD->HwTD.Token.AsULONG = 0;
             TD->HwTD.Buffer = 0;
@@ -370,7 +370,7 @@ UhciReleaseIsoTransferTDs(IN PUHCI_EXTENSION UhciExtension,
         if (UhciTransfer->PendingTds)
             UhciTransfer->PendingTds--;
 
-        TD->HwTD.NextElement = 0;
+        TD->HwTD.NextElement = UHCI_TD_LINK_PTR_TERMINATE;
         TD->HwTD.ControlStatus.AsULONG = 0;
         TD->HwTD.Token.AsULONG = 0;
         TD->HwTD.Buffer = 0;
@@ -2053,7 +2053,7 @@ UhciProcessDoneNonIsoTD(IN PUHCI_EXTENSION UhciExtension,
 
     UhciEndpoint->AllocatedTDs--;
 
-    TD->HwTD.NextElement = 0;
+    TD->HwTD.NextElement = UHCI_TD_LINK_PTR_TERMINATE;
     TD->UhciTransfer = NULL;
     TD->Flags = 0;
 
@@ -2350,7 +2350,7 @@ UhciAbortNonIsoTransfer(IN PUHCI_EXTENSION UhciExtension,
 
             DPRINT_UHCI("UhciAbortNonIsoTransfer: Active TD - %p\n", TD);
 
-            TD->HwTD.NextElement = 0;
+            TD->HwTD.NextElement = UHCI_TD_LINK_PTR_TERMINATE;
             TD->Flags = 0;
             TD->UhciTransfer = NULL;
         }
@@ -2785,7 +2785,7 @@ UhciPollIsoEndpoint(IN PUHCI_EXTENSION UhciExtension,
         if (UhciEndpoint->AllocatedTDs)
             UhciEndpoint->AllocatedTDs--;
 
-        TD->HwTD.NextElement = 0;
+        TD->HwTD.NextElement = UHCI_TD_LINK_PTR_TERMINATE;
         TD->HwTD.ControlStatus.AsULONG = 0;
         TD->HwTD.Token.AsULONG = 0;
         TD->HwTD.Buffer = 0;

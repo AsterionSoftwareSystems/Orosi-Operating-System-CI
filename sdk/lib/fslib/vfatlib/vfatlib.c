@@ -533,6 +533,7 @@ VfatChkdsk(
 {
     BOOLEAN verify;
     BOOLEAN salvage_files;
+    BOOLEAN Completed = FALSE;
     ULONG free_clusters;
     DOS_FS fs;
     NTSTATUS Status;
@@ -693,7 +694,11 @@ VfatChkdsk(
         else if (FsCheckFlags & FSCHECK_READ_WRITE)
             Status = FMIFS_CHKDSK_STATUS(FMIFS_CHKDSK_REPAIRED);
         else
+        {
+            VfatPrint("Problems were found but not repaired. Run chkdsk with /f to repair them.\n");
             Status = STATUS_DISK_CORRUPT_ERROR;
+        }
+        Completed = TRUE;
     }
     _SEH2_EXCEPT(_SEH2_GetExceptionCode() == STATUS_DISK_CORRUPT_ERROR ? EXCEPTION_EXECUTE_HANDLER : EXCEPTION_CONTINUE_SEARCH)
     {
@@ -704,7 +709,7 @@ VfatChkdsk(
     _SEH2_END;
 
     *ExitStatus = (ULONG)Status;
-    return NT_SUCCESS(Status);
+    return Completed;
 }
 
 /* EOF */

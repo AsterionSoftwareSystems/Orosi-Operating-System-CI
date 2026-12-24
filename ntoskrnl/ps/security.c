@@ -914,8 +914,7 @@ PsReferenceEffectiveToken(IN PETHREAD Thread,
     Process = (PEPROCESS)Thread->ThreadsProcess;
     if (Thread->ActiveImpersonationInfo)
     {
-        /* Lock the Process */
-        PspLockProcessSecurityShared(Process);
+        PspLockThreadSecurityShared(Thread);
 
         /* Make sure impersonation is still active */
         if (Thread->ActiveImpersonationInfo)
@@ -929,13 +928,11 @@ PsReferenceEffectiveToken(IN PETHREAD Thread,
             *EffectiveOnly = Thread->ImpersonationInfo->EffectiveOnly;
             *ImpersonationLevel = Thread->ImpersonationInfo->ImpersonationLevel;
 
-            /* Unlock the Process */
-            PspUnlockProcessSecurityShared(Process);
+            PspUnlockThreadSecurityShared(Thread);
             return Token;
         }
 
-        /* Unlock the Process */
-        PspUnlockProcessSecurityShared(Process);
+        PspUnlockThreadSecurityShared(Thread);
     }
 
     /* Fast Reference the Token */

@@ -1194,7 +1194,7 @@ NtImpersonateThread(IN HANDLE ThreadHandle,
             if (NT_SUCCESS(Status))
             {
                 /* Do the impersonation */
-                SeImpersonateClient(&ClientContext, Thread);
+                Status = SeImpersonateClientEx(&ClientContext, Thread);
                 if (ClientContext.ClientToken)
                 {
                     /* Dereference the client token if we had one */

@@ -8,7 +8,7 @@ use core::mem::MaybeUninit;
 use core::ops::{Deref, DerefMut};
 use core::sync::atomic::{AtomicU8, Ordering};
 
-#[cfg(windows)]
+#[cfg(all(windows, not(build_machine)))]
 mod raw {
     use crate::ffi;
     use core::cell::UnsafeCell;
@@ -32,7 +32,7 @@ mod raw {
 }
 
 /// For the tests on the build machine.
-#[cfg(not(windows))]
+#[cfg(any(not(windows), build_machine))]
 mod raw {
     use core::sync::atomic::{AtomicBool, Ordering};
 

@@ -3,10 +3,10 @@
 // PURPOSE:     Test: starts the engine as the service does. Has to run as LocalSystem; writes to the file in its argument
 // COPYRIGHT:   Copyright 2026 Leeway Open Software
 
-#[cfg(not(windows))]
+#[cfg(any(not(windows), build_machine))]
 fn main() {}
 
-#[cfg(windows)]
+#[cfg(all(windows, not(build_machine)))]
 fn main() {
     use orosi_audio_proto::message::{Answer, Command};
     use orosi_audiosrv::engine::{Engine, Fault};

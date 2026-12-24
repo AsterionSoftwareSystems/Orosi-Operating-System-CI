@@ -128,6 +128,10 @@ if(NOT _rc EQUAL 0)
 endif()
 string(REPLACE "\n" ";" _undef "${_undef}")
 string(REPLACE "," ";" _allowed "${ALLOWED_EXTERNS}")
+if(USERMODE AND RUST_TARGET MATCHES "-msvc$")
+    # the mark that MSVC objects with floating point carry; the startup code of the module defines it
+    list(APPEND _allowed _fltused)
+endif()
 set(_bad "")
 foreach(_s ${_undef})
     # user mode: the list has plain names; an import can also be written as __imp_Name, and on i386 as _Name@8

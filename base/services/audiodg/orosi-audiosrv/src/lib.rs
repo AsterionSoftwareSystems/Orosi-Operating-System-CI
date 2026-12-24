@@ -15,7 +15,7 @@ pub mod hub;
 pub mod limits;
 pub mod programs;
 pub mod queue;
-#[cfg(all(windows, feature = "link"))]
+#[cfg(all(windows, not(build_machine), feature = "link"))]
 pub mod service;
 pub mod times;
 

@@ -17,3 +17,7 @@ link = []
 orosi-audio-engine = { path = "../orosi-audio-engine" }
 orosi-audio-proto = { path = "../orosi-audio-proto" }
 orosi-audio-win = { path = "../orosi-audio-win" }
+
+[lints.rust]
+# build_machine: the tests on the machine that builds, see cargo-test.cmake
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(build_machine)'] }

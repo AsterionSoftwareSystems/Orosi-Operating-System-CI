@@ -326,6 +326,15 @@
 #define IDS_SM3_PIN_TASKMGR                984
 #define IDS_SM3_PIN_MPLAY                  985
 
+#define IDS_SM3_MOSTUSED                   1152
+#define IDS_SM3_RECENTLYADDED              1153
+#define IDS_SM3_DOCUMENTS                  1154
+#define IDS_SM3_DOWNLOADS                  1155
+#define IDS_SM3_MUSIC                      1156
+#define IDS_SM3_PICTURES                   1157
+#define IDS_SM3_VIDEOS                     1158
+#define IDS_SM3_NETWORK                    1159
+#define IDS_SM3_PERSONAL                   1160
 /* These values must be synchronized with shell32 */
 #define IDS_ADVANCED_DISPLAY_FAVORITES              30466
 #define IDS_ADVANCED_DISPLAY_LOG_OFF                30467

@@ -670,7 +670,6 @@ MMixerSetGetVolumeControlDetails(
 {
     LPMIXERCONTROLDETAILS_UNSIGNED Input;
     PKSPROPERTY_STEPPING_LONG Range;
-    LONGLONG RangeSpan;
     LONGLONG LogicalValue;
     LONG Value;
     ULONG Channel;
@@ -701,16 +700,15 @@ MMixerSetGetVolumeControlDetails(
     {
         RangeIndex = min(Channel, VolumeData->RangeCount - 1);
         Range = &VolumeData->Ranges[RangeIndex];
-        RangeSpan = (LONGLONG)Range->Bounds.SignedMaximum -
-                    Range->Bounds.SignedMinimum;
-        if (RangeSpan <= 0)
+        if (Range->Bounds.SignedMaximum <= Range->Bounds.SignedMinimum)
             return MM_STATUS_UNSUCCESSFUL;
 
         if (bSet)
         {
             LogicalValue = min(Input[Channel].dwValue, 0xffff);
-            Value = Range->Bounds.SignedMinimum +
-                    (LONG)((LogicalValue * RangeSpan + 0x7fff) / 0xffff);
+            Value = VolumeCurveLevelFromSlider((ULONG)LogicalValue,
+                                               Range->Bounds.SignedMinimum,
+                                               Range->Bounds.SignedMaximum);
         }
 
         Status = MMixerSetGetControlDetails(MixerContext, MixerControl->hDevice, NodeId, bSet, KSPROPERTY_AUDIO_VOLUMELEVEL, Channel, &Value);
@@ -738,14 +736,9 @@ MMixerSetGetVolumeControlDetails(
         }
         else
         {
-            if (Value < Range->Bounds.SignedMinimum)
-                Value = Range->Bounds.SignedMinimum;
-            else if (Value > Range->Bounds.SignedMaximum)
-                Value = Range->Bounds.SignedMaximum;
-
-            Input[Channel].dwValue = (ULONG)
-                (((LONGLONG)Value - Range->Bounds.SignedMinimum) * 0xffff /
-                 RangeSpan);
+            Input[Channel].dwValue = VolumeCurveSliderFromLevel(Value,
+                                                                Range->Bounds.SignedMinimum,
+                                                                Range->Bounds.SignedMaximum);
         }
     }
 

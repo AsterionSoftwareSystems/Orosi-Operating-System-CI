@@ -1170,7 +1170,7 @@ NtImpersonateThread(IN HANDLE ThreadHandle,
 
     /* Reference the thread */
     Status = ObReferenceObjectByHandle(ThreadHandle,
-                                       THREAD_DIRECT_IMPERSONATION,
+                                       THREAD_IMPERSONATE,
                                        PsThreadType,
                                        PreviousMode,
                                        (PVOID*)&Thread,
@@ -1179,7 +1179,7 @@ NtImpersonateThread(IN HANDLE ThreadHandle,
     {
         /* Reference the impersonating thead */
         Status = ObReferenceObjectByHandle(ThreadToImpersonateHandle,
-                                           THREAD_IMPERSONATE,
+                                           THREAD_DIRECT_IMPERSONATION,
                                            PsThreadType,
                                            PreviousMode,
                                            (PVOID*)&ThreadToImpersonate,

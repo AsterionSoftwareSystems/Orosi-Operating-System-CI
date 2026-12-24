@@ -74,11 +74,11 @@ Detect = "%10%\3rdParty\ICU-LICENSE"
 
 [ICU.amd64]
 Name = "ICU Unicode support for .NET and Qt programs (x64)"
-Url = "https://github.com/LeewayOpenSoftware/Orosi/releases/download/icu-72.1-2/orosi-icu-72.1-2-amd64.msi"
-File = "orosi-icu-72.1-2-amd64.msi"
+Url = "https://github.com/LeewayOpenSoftware/Orosi/releases/download/icu-79.1-1/orosi-icu-79.1-1-amd64.msi"
+File = "orosi-icu-79.1-1-amd64.msi"
 Type = "msi"
 Space = 36
-Sha256 = "7dc3bc91c8803cda034f25b6935d6f77da80b11469715066f60db31d2ef91500"
+Sha256 = "88e6fca8b652074d3567247018c44a35d4c432615cd88df89ee3e6bd4fe4cca1"
 Detect = "%10%\3rdParty\ICU-LICENSE"
 
 [ICU.x86]

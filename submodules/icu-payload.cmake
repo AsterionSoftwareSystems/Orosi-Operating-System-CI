@@ -12,14 +12,14 @@ set(ICU_PAYLOAD_RELEASE "72.1-1")
 set(_payload_repository "LiberNT/LiberNT")
 set(_payload_prefix "libernt-icu")
 if(ARCH STREQUAL "amd64")
-    set(ICU_PAYLOAD_RELEASE "72.1-2")
+    set(ICU_PAYLOAD_RELEASE "79.1-1")
     set(_payload_repository "LeewayOpenSoftware/Orosi")
     set(_payload_prefix "orosi-icu")
 endif()
 set(ICU_PAYLOAD_SHA256_arm64 "9d5d74e3f85066116953d168303d0577e2a218bfc48ed12b003fb9339906e8c8")
-set(ICU_PAYLOAD_SHA256_amd64 "5f3c70da0ddfdcc3dbe38956846adaba33cdb6363fa197db2e2f7de130c6b38b")
+set(ICU_PAYLOAD_SHA256_amd64 "373dc979feb52a5198e84b7eb0fc1a73970b23647b233c78cd0cd39bbc3b69e4")
 # The dll that actually ships, checked after the extract below; empty means "do not check".
-set(ICU_PAYLOAD_DLL_SHA256_amd64 "d54687fef64983f5acb5a2312d01ede7318e6a5d2bafeee1ef3dc554d779e76e")
+set(ICU_PAYLOAD_DLL_SHA256_amd64 "cb6729a77f595f1d57b6c35ccfaadef8c3e1ee11dcc2bf9788613984379fb63f")
 # i386: a provisional local-build hash that matches nothing, so the stub stays; rebuild it the way
 # amd64 was done when i386 is wanted.
 set(ICU_PAYLOAD_SHA256_i386 "bb2057ed660e78538afc28bb39904ec72ecf3279375840ff88f4751aacd5b2bc")

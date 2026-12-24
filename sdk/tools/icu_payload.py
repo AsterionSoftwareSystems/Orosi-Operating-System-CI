@@ -5,8 +5,8 @@
 # Builds the ICU payload of an Orosi release in a Docker container:
 #   orosi-icu-<release>-<arch>.zip  system32\icu.dll and the license, cataloged by the build
 #   orosi-icu-<release>-<arch>.msi  what the second stage installs over the stub icu.dll
-# icu.dll is ICU4C with the data built in, the unversioned C API exported and a 72.1 file
-# version, like the icu.dll of Windows 11. The MSI is written by wixl and msibuild (msitools).
+# icu.dll is ICU4C with the data built in, the unversioned C API exported, like the
+# icu.dll of Windows 11. The MSI is written by wixl and msibuild (msitools).
 
 import argparse
 import hashlib
@@ -21,9 +21,9 @@ import zipfile
 from pathlib import Path
 from xml.sax.saxutils import quoteattr
 
-ICU_VERSION = "72.1"
-ICU_SOURCE = "https://github.com/unicode-org/icu/releases/download/release-72-1/icu4c-72_1-src.tgz"
-ICU_SHA256 = "a2d2d38217092a7ed56635e34467f92f976b370e20182ad325edea6681a71d68"
+ICU_VERSION = "79.1"
+ICU_SOURCE = "https://github.com/unicode-org/icu/releases/download/release-79.1/icu4c-79.1-sources.tgz"
+ICU_SHA256 = "06fa63ecb521048f8082f12ad988f6b678d90cbd88aafce24cbc94902b191d99"
 # The llvm-mingw host build and the container platform follow the build machine; each one cross-builds every arch.
 LLVM_MINGW_RELEASE = "20260616"
 LLVM_MINGW_HOST = {
@@ -82,8 +82,8 @@ strip_cdecl_underscore() {
 } > icu.def
 cat > icu.rc <<RC
 1 VERSIONINFO
-FILEVERSION 72,1,0,3
-PRODUCTVERSION 72,1,0,3
+FILEVERSION 79,1,0,0
+PRODUCTVERSION 79,1,0,0
 FILEOS 0x40004
 FILETYPE 0x2
 BEGIN
@@ -93,11 +93,11 @@ BEGIN
     BEGIN
       VALUE "CompanyName", "Unicode, Inc."
       VALUE "FileDescription", "ICU for Orosi"
-      VALUE "FileVersion", "72.1.0.3"
+      VALUE "FileVersion", "79.1.0.0"
       VALUE "InternalName", "icu"
       VALUE "OriginalFilename", "icu.dll"
       VALUE "ProductName", "International Components for Unicode"
-      VALUE "ProductVersion", "72.1.0.3"
+      VALUE "ProductVersion", "79.1.0.0"
     END
   END
   BLOCK "VarFileInfo"
@@ -202,7 +202,7 @@ def write_msi(root, arch, release, version, output, work):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--arch", required=True, choices=sorted(MSI_ARCH))
-    parser.add_argument("--release", required=True, help="payload release, e.g. 72.1-2")
+    parser.add_argument("--release", required=True, help="payload release, e.g. 79.1-1")
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--no-build", action="store_true", help="package an existing icu.dll in --out")
     parser.add_argument("--no-msi", action="store_true",

@@ -7,6 +7,7 @@ if(LIBERNT_ENABLE_RUST)
     # rest. The audiodg program crate is Windows-only and is excluded.
     file(GLOB_RECURSE _audio_pure_src CONFIGURE_DEPENDS
          ${CMAKE_CURRENT_SOURCE_DIR}/orosi-audio*/src/*.rs
+         ${CMAKE_CURRENT_SOURCE_DIR}/orosi-audio*/tests/*.rs
          ${CMAKE_CURRENT_SOURCE_DIR}/orosi-audio*/Cargo.toml)
     set(LIBERNT_AUDIO_PURE_MEMBERS "orosi-audio-dsp,orosi-audio-engine,orosi-audio-proto,orosi-audio-win,orosi-audiosrv"
         CACHE STRING "Workspace members tested by audiodg_cargo_test")

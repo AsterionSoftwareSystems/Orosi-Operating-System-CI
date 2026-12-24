@@ -587,6 +587,25 @@ Ext2ProcessVolumeProperty(
     return Status;
 }
 
+/* Settings and drive letters are system wide: administrators only */
+static BOOLEAN
+Ext2CallerIsAdmin(
+    IN PIRP Irp
+)
+{
+    PACCESS_TOKEN   Token;
+    BOOLEAN         IsAdmin;
+
+    if (Irp->RequestorMode == KernelMode) {
+        return TRUE;
+    }
+
+    Token = PsReferencePrimaryToken(IoGetRequestorProcess(Irp));
+    IsAdmin = SeTokenIsAdmin(Token);
+    PsDereferencePrimaryToken(Token);
+    return IsAdmin;
+}
+
 NTSTATUS
 Ext2ProcessUserProperty(
     IN PEXT2_IRP_CONTEXT        IrpContext,
@@ -597,12 +616,36 @@ Ext2ProcessUserProperty(
     NTSTATUS    Status = STATUS_SUCCESS;
     PEXT2_VCB   Vcb = NULL;
     PDEVICE_OBJECT  DeviceObject = NULL;
+    ULONG       InputLength;
 
     _SEH2_TRY {
 
         ASSERT(IrpContext != NULL);
         ASSERT((IrpContext->Identifier.Type == EXT2ICX) &&
                (IrpContext->Identifier.Size == sizeof(EXT2_IRP_CONTEXT)));
+
+        InputLength = IoGetCurrentIrpStackLocation(IrpContext->Irp)->
+                          Parameters.DeviceIoControl.InputBufferLength;
+        if (InputLength < RTL_SIZEOF_THROUGH_FIELD(EXT2_VOLUME_PROPERTY, Command) ||
+            Length < RTL_SIZEOF_THROUGH_FIELD(EXT2_VOLUME_PROPERTY, Command)) {
+            Status = STATUS_INVALID_PARAMETER;
+            _SEH2_LEAVE;
+        }
+
+        if (Property->Command == APP_CMD_SET_PROPERTY ||
+            Property->Command == APP_CMD_SET_PROPERTY2 ||
+            Property->Command == APP_CMD_SET_PROPERTY3) {
+            if (!Ext2CallerIsAdmin(IrpContext->Irp)) {
+                Status = STATUS_ACCESS_DENIED;
+                _SEH2_LEAVE;
+            }
+            if (InputLength < Length) {
+                Status = STATUS_INVALID_PARAMETER;
+                _SEH2_LEAVE;
+            }
+        } else if (InputLength < Length) {
+            RtlZeroMemory((PUCHAR)Property + InputLength, Length - InputLength);
+        }
 
         if (Property->Magic != EXT2_VOLUME_PROPERTY_MAGIC) {
             Status = STATUS_INVALID_PARAMETER;
@@ -660,6 +703,17 @@ Ex2ProcessUserPerfStat(
 
         DeviceObject = IrpContext->DeviceObject;
         if (IsExt2FsDevice(DeviceObject)) {
+            ULONG InputLength = IoGetCurrentIrpStackLocation(IrpContext->Irp)->
+                                    Parameters.DeviceIoControl.InputBufferLength;
+
+            if (InputLength < RTL_SIZEOF_THROUGH_FIELD(EXT2_QUERY_PERFSTAT, Command) ||
+                Length < RTL_SIZEOF_THROUGH_FIELD(EXT2_QUERY_PERFSTAT, Command)) {
+                Status = STATUS_INVALID_PARAMETER;
+                _SEH2_LEAVE;
+            }
+            if (InputLength < Length) {
+                RtlZeroMemory((PUCHAR)QueryPerf + InputLength, Length - InputLength);
+            }
 
             if (QueryPerf->Magic != EXT2_QUERY_PERFSTAT_MAGIC) {
                 Status = STATUS_INVALID_PARAMETER;
@@ -730,6 +784,7 @@ Ex2ProcessMountPoint(
     UNICODE_STRING  Target;
     WCHAR           Buffer[] = L"\\DosDevices\\Global\\Z:";
     NTSTATUS        status = STATUS_SUCCESS;
+    ULONG           Index;
 
     PDEVICE_OBJECT  DeviceObject = NULL;
 
@@ -745,8 +800,25 @@ Ex2ProcessMountPoint(
             _SEH2_LEAVE;
         }
 
-        if (Length != sizeof(EXT2_MOUNT_POINT) ||
+        if (!Ext2CallerIsAdmin(IrpContext->Irp)) {
+            status = STATUS_ACCESS_DENIED;
+            _SEH2_LEAVE;
+        }
+
+        if (IoGetCurrentIrpStackLocation(IrpContext->Irp)->
+                Parameters.DeviceIoControl.InputBufferLength < sizeof(EXT2_MOUNT_POINT) ||
+            Length != sizeof(EXT2_MOUNT_POINT) ||
             MountPoint->Magic != EXT2_APP_MOUNTPOINT_MAGIC) {
+            status = STATUS_INVALID_PARAMETER;
+            _SEH2_LEAVE;
+        }
+
+        for (Index = 0; Index < RTL_NUMBER_OF(MountPoint->Name); Index++) {
+            if (MountPoint->Name[Index] == UNICODE_NULL) {
+                break;
+            }
+        }
+        if (Index == RTL_NUMBER_OF(MountPoint->Name)) {
             status = STATUS_INVALID_PARAMETER;
             _SEH2_LEAVE;
         }

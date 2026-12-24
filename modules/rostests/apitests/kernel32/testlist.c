@@ -120,6 +120,7 @@ extern void func_IoCompletion(void);
 extern void func_CancelIoEx(void);
 extern void func_CdRomFilteredAccess(void);
 extern void func_IsDBCSLeadByteEx(void);
+extern void func_IsProcessCritical(void);
 extern void func_JapaneseCalendar(void);
 extern void func_JobObject(void);
 extern void func_JobObjectUI(void);
@@ -376,6 +377,7 @@ const struct test winetest_testlist[] =
     { "IoCompletion",                func_IoCompletion },
     { "CancelIoEx",                  func_CancelIoEx },
     { "CdRomFilteredAccess",         func_CdRomFilteredAccess },
+    { "IsProcessCritical",           func_IsProcessCritical },
     { "IsDBCSLeadByteEx",            func_IsDBCSLeadByteEx },
     { "JapaneseCalendar",            func_JapaneseCalendar },
     { "JobObject",                   func_JobObject },

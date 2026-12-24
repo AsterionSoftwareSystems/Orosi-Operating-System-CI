@@ -2573,6 +2573,9 @@ BOOL WINAPI IsDebuggerPresent(void);
 #if (_WIN32_WINNT >= 0x0501)
 BOOL WINAPI IsProcessInJob(HANDLE,HANDLE,PBOOL);
 #endif
+#if (_WIN32_WINNT >= 0x0603)
+BOOL WINAPI IsProcessCritical(_In_ HANDLE,_Out_ PBOOL);
+#endif
 BOOL WINAPI IsProcessorFeaturePresent(DWORD);
 BOOL WINAPI IsSystemResumeAutomatic(void);
 

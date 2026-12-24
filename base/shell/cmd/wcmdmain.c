@@ -1889,7 +1889,7 @@ static BOOL if_condition_parse(WCHAR *start, WCHAR **end, CMD_IF_CONDITION *cond
 #ifdef __REACTOS__
         if (cond) wcscpy(cond->unary, param_copy);
 #endif
-        param_copy = WCMD_parameter(start, narg++, &param_start, FALSE, FALSE);
+        param_copy = WCMD_parameter(start, narg++, &param_start, TRUE, FALSE);
         if (cond) cond->op = CMD_IF_EXIST;
         if (cond) cond->operand = wcsdup(param_copy);
     }
@@ -4525,13 +4525,17 @@ static BOOL if_condition_evaluate(CMD_IF_CONDITION *cond, int *test)
         break;
     case CMD_IF_EXIST:
         {
-            size_t len;
+            WCHAR *src, *dest;
             WIN32_FIND_DATAW fd;
             HANDLE hff;
 
             wcscpy(expanded_left, cond->operand);
             handleExpansion(expanded_left, TRUE);
-            if ((len = wcslen(expanded_left)))
+            /* Loop variables can bring quotes of their own */
+            for (src = dest = expanded_left; *src; src++)
+                if (*src != L'"') *dest++ = *src;
+            *dest = L'\0';
+            if (*expanded_left)
             {
                 if (!wcspbrk(expanded_left, L"*?"))
                     *test = GetFileAttributesW(expanded_left) != INVALID_FILE_ATTRIBUTES;

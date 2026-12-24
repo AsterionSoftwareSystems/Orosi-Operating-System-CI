@@ -695,6 +695,7 @@ typedef enum _MI_DUMP_PAGE_VALUE
 {
     MiDumpPageMappedIdle,
     MiDumpPageMapped,
+    MiDumpPageUser,
     MiDumpPageUserTable,
     MiDumpPagePagedPool,
     MiDumpPageKernel,
@@ -713,10 +714,13 @@ MiDumpPageValue(
 
     if (MI_PFN_FLAGS(Entry) & MI_PFN_FLAG_PAGE_TABLE)
     {
-        if (Entry->PteFrame != 0 && Entry->PageTableOwner != NULL && !Entry->PageTableOwner->IsSystem)
+        if (Entry->PteFrame != 0 && Entry->PageTableOwner != &MiSystem.SystemSpace)
             return MiDumpPageUserTable;
         return MiDumpPageKernelTable;
     }
+
+    if (MiPtIsUserFrame(&MiSystem, Frame))
+        return MiDumpPageUser;
 
     if (Entry->PteFrame != 0 && MiPtVirtualAddressFromSlot(&MiSystem.SystemSpace, Entry->PteAddress, &Address) &&
         Address >= (ULONG64)(ULONG_PTR)MmPagedPoolStart && Address <= (ULONG64)(ULONG_PTR)MmPagedPoolEnd)

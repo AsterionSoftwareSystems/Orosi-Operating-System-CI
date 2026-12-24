@@ -21,12 +21,14 @@ truncate -s 32M "$image"
 "$mkntfs" -F -Q -q -c 4096 -L DAMAGED "$image"
 python3 -I -c 'import sys; sys.stdout.buffer.write(bytes((i * 7 + i // 4096) & 0xff for i in range(65536)))' >"$workdir/data"
 printf 'small text' >"$workdir/small"
-for name in good $damaged stream system; do
+for name in good $damaged stream name system; do
     source=data
     test "$name" = resident && source=small
     "$ntfscp" -f -q "$image" "$workdir/$source" "/$name"
 done
 "$ntfscp" -f -q -N s "$image" "$workdir/data" /stream
+"$ntfscp" -f -q -N s "$image" "$workdir/data" /name
+"$ntfscp" -f -q -N tt "$image" "$workdir/data" /name
 
 cat >"$workdir/damage.py" <<'PY'
 import struct
@@ -44,6 +46,9 @@ def pairs(runs):
 def damage(name, r, pos, used):
     alen = struct.unpack_from('<I', r, pos + 4)[0]
     new = None
+    if name == 'name':
+        struct.pack_into('<H', r, pos + 10, 0x7F0)
+        return
     if name == 'resident':
         struct.pack_into('<I', r, pos + 16, 0x400)
         return
@@ -102,7 +107,7 @@ with open(image, 'r+b') as f:
             pos += alen
         if name not in wanted:
             continue
-        damage(name, r, streams[1 if name == 'stream' else 0], used)
+        damage(name, r, streams[1 if name in ('stream', 'name') else 0], used)
         if name == 'system':
             # A child of $Extend is metadata, which the repair leaves alone.
             struct.pack_into('<Q', r, parent, 11 | 11 << 48)
@@ -118,7 +123,7 @@ with open(image, 'r+b') as f:
 PY
 
 cp "$image" "$workdir/system.ntfs"
-python3 -I "$workdir/damage.py" "$image" $damaged stream
+python3 -I "$workdir/damage.py" "$image" $damaged stream name
 
 # Without --fix the damage is reported and not one byte changes.
 cp "$image" "$workdir/before.ntfs"
@@ -127,9 +132,9 @@ if "$driver" --check "$image" >"$workdir/before.txt"; then
 fi
 cmp "$image" "$workdir/before.ntfs"
 
-# One repair deletes 7 attributes, cuts 1 record, inserts 7 empty attributes and leaves nothing to report.
+# One repair deletes 8 attributes, cuts 1 record, inserts 7 empty attributes and leaves nothing to report.
 "$driver" --check "$image" --fix >"$workdir/fix.txt"
-test "$(grep -c '^event 52 ' "$workdir/fix.txt")" -eq 7
+test "$(grep -c '^event 52 ' "$workdir/fix.txt")" -eq 8
 test "$(grep -c '^event 53 ' "$workdir/fix.txt")" -eq 1
 test "$(grep -c '^event 23 ' "$workdir/fix.txt")" -eq 7
 "$driver" --check "$image" >"$workdir/after.txt"
@@ -141,12 +146,16 @@ for name in $damaged; do
     grep -Eq "^- +0 +0 $name " "$workdir/list.txt"
     test "$("$ntfscat" "$image" "/$name" | wc -c)" -eq 0
 done
-for name in good stream system; do
+for name in good stream name system; do
     "$ntfscat" "$image" "/$name" | cmp - "$workdir/data"
 done
-if "$ntfscat" -n s "$image" /stream >/dev/null 2>&1; then
-    exit 1
-fi
+for name in stream name; do
+    if "$ntfscat" -n s "$image" "/$name" >/dev/null 2>&1; then
+        exit 1
+    fi
+done
+# Only the length of an attribute decides whether what follows can be kept.
+"$ntfscat" -n tt "$image" /name | cmp - "$workdir/data"
 
 # A second repair has nothing to write.
 cp "$image" "$workdir/repaired.ntfs"

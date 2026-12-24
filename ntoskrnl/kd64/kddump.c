@@ -28,6 +28,7 @@
 #define KDP_RAW_DUMP_LAYOUT_PARTITIONS 16
 #define KDP_RAW_DUMP_COPY_SIZE (1024 * 1024)
 #define KDP_RAW_LOG_RESERVE_SIZE (256 * 1024)
+#define KDP_SMALL_DUMP_BUFFER_SIZE (512 * 1024)
 #define KDP_RAW_LOG_SIGNATURE 0x474f4c4bUL
 #define KDP_RAW_LOG_VERSION 1
 #define KDP_RAW_LOG_FLAG_ROLLED 0x00000001
@@ -99,6 +100,18 @@ typedef struct _KDP_CRASH_DUMP_STATE
 } KDP_CRASH_DUMP_STATE, *PKDP_CRASH_DUMP_STATE;
 
 static KDP_CRASH_DUMP_STATE KdpCrashDumpState;
+
+static BOOLEAN KdpDumpHasPageBitmap(VOID)
+{
+    return KdpCrashDumpState.DumpType != DUMP_TYPE_FULL && KdpCrashDumpState.DumpType != DUMP_TYPE_TRIAGE;
+}
+
+static PCSTR KdpDumpTypeName(VOID)
+{
+    if (KdpCrashDumpState.DumpType == DUMP_TYPE_TRIAGE)
+        return "small";
+    return KdpCrashDumpState.DumpType == DUMP_TYPE_FULL ? "full" : "summary";
+}
 
 typedef struct _KDP_DRIVE_LAYOUT_BUFFER
 {
@@ -454,6 +467,12 @@ static VOID KdpQueryCrashControlPolicy(_Out_ PULONG DumpType, _Out_ PBOOLEAN Inc
             *DumpType = FilterPages ? DUMP_TYPE_BITMAP_FULL : DUMP_TYPE_FULL;
             *IncludeUserPages = FilterPages ? TRUE : FALSE;
             break;
+#if defined(_M_AMD64)
+        case KDP_DUMP_SMALL:
+            *DumpType = DUMP_TYPE_TRIAGE;
+            *IncludeUserPages = FALSE;
+            break;
+#endif
         case KDP_DUMP_KERNEL:
         case KDP_DUMP_AUTOMATIC:
         default:
@@ -537,7 +556,8 @@ static NTSTATUS KdpAllocateCrashDumpCoreResources(VOID)
         return STATUS_NOT_SUPPORTED;
     }
 
-    KdpCrashDumpState.Header = ExAllocatePoolWithTag(NonPagedPool, DUMP_HEADER64_SIZE, TAG_CRASH_DUMP);
+    /* The small dump is built in memory, right after its header. */
+    KdpCrashDumpState.Header = ExAllocatePoolWithTag(NonPagedPool, KdpCrashDumpState.DumpType == DUMP_TYPE_TRIAGE ? KDP_SMALL_DUMP_BUFFER_SIZE : DUMP_HEADER64_SIZE, TAG_CRASH_DUMP);
     if (KdpCrashDumpState.Header == NULL)
         return STATUS_INSUFFICIENT_RESOURCES;
 
@@ -560,7 +580,7 @@ static NTSTATUS KdpAllocateCrashDumpCoreResources(VOID)
     if (KdpCrashDumpState.CrashLogIoBuffer == NULL)
         return STATUS_INSUFFICIENT_RESOURCES;
 
-    if (KdpCrashDumpState.DumpType != DUMP_TYPE_FULL)
+    if (KdpDumpHasPageBitmap())
     {
         PPHYSICAL_MEMORY_RUN LastRun;
         ULONG BitmapBits;
@@ -599,6 +619,11 @@ static NTSTATUS KdpValidateCrashDumpTarget(_In_ PCSTR TargetKind)
         if (KdpCrashDumpState.Capacity.QuadPart < KdpCrashDumpState.Header->RequiredDumpSpace.QuadPart)
             return STATUS_DISK_FULL;
     }
+    else if (KdpCrashDumpState.DumpType == DUMP_TYPE_TRIAGE)
+    {
+        if (KdpCrashDumpState.Capacity.QuadPart < KDP_SMALL_DUMP_BUFFER_SIZE)
+            return STATUS_DISK_FULL;
+    }
     else if (KdpCrashDumpState.Capacity.QuadPart < (LONGLONG)(DUMP_HEADER64_SIZE + KdpCrashDumpState.SummarySize + PAGE_SIZE))
     {
         return STATUS_DISK_FULL;
@@ -607,7 +632,7 @@ static NTSTATUS KdpValidateCrashDumpTarget(_In_ PCSTR TargetKind)
     KdpCrashDumpState.Initialized = TRUE;
     DPRINT1("KD: Crash dump target initialized (%s, %s%s dump, %I64u bytes available, %I64u required for full)\n",
             TargetKind,
-            KdpCrashDumpState.DumpType == DUMP_TYPE_FULL ? "full" : "summary",
+            KdpDumpTypeName(),
             KdpCrashDumpState.IncludeUserPages ? "+user" : "",
             KdpCrashDumpState.Capacity.QuadPart,
             KdpCrashDumpState.Header->RequiredDumpSpace.QuadPart);
@@ -638,7 +663,7 @@ BOOLEAN NTAPI KdpInitializeCrashDumpCore(_In_opt_ PLOADER_PARAMETER_BLOCK Loader
     KdpCrashDumpInitializationStage = "dump core ready; waiting for storage target";
     KdpCrashDumpInitializationStatus = STATUS_DEVICE_NOT_READY;
     DPRINT("KD: Crash dump core initialized before boot drivers (%s%s dump, %lu-byte crash log reserve)\n",
-            KdpCrashDumpState.DumpType == DUMP_TYPE_FULL ? "full" : "summary",
+            KdpDumpTypeName(),
             KdpCrashDumpState.IncludeUserPages ? "+user" : "",
             KdpCrashDumpState.CrashLogBufferSize);
     return TRUE;
@@ -818,6 +843,8 @@ static NTSTATUS KdpSizeBootDumpFile(_In_ HANDLE FileHandle)
     Size = (ULONG64)KdpCrashDumpState.Header->RequiredDumpSpace.QuadPart + KdpCrashDumpState.SummarySize;
     if (KdpCrashDumpState.DumpType == DUMP_TYPE_FULL)
         Minimum = Size;
+    else if (KdpCrashDumpState.DumpType == DUMP_TYPE_TRIAGE)
+        Size = Minimum = KDP_SMALL_DUMP_BUFFER_SIZE;
     else
         Minimum = DUMP_HEADER64_SIZE + KdpCrashDumpState.SummarySize + PAGE_SIZE;
 
@@ -869,7 +896,7 @@ BOOLEAN NTAPI KdpInitializeBootPageFileCrashDump(_In_ PCUNICODE_STRING BootDevic
     RtlCopyUnicodeString(&FilePath, BootDeviceName);
     RtlAppendUnicodeStringToString(&FilePath, &PageFileName);
 
-    InitializeObjectAttributes(&ObjectAttributes, &FilePath, OBJ_CASE_INSENSITIVE | OBJ_KERNEL_HANDLE, NULL, NULL);
+    InitializeObjectAttributes(&ObjectAttributes, &FilePath, OBJ_CASE_INSENSITIVE | OBJ_KERNEL_HANDLE, NULL, SeSystemFileSd);
     Status = ZwCreateFile(&FileHandle, FILE_READ_DATA | FILE_WRITE_DATA | SYNCHRONIZE, &ObjectAttributes, &IoStatus, NULL, FILE_ATTRIBUTE_SYSTEM | FILE_ATTRIBUTE_HIDDEN, FILE_SHARE_READ | FILE_SHARE_WRITE, FILE_OPEN_IF, FILE_NON_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT | FILE_NO_INTERMEDIATE_BUFFERING, NULL, 0);
     if (!NT_SUCCESS(Status))
     {
@@ -963,10 +990,15 @@ static NTSTATUS KdpCopyRawRangeToFile(_In_ HANDLE RawHandle, _Inout_updates_byte
     NTSTATUS Status;
 
     RtlInitUnicodeString(&ObjectName, FilePath);
-    InitializeObjectAttributes(&ObjectAttributes, &ObjectName, OBJ_CASE_INSENSITIVE | OBJ_KERNEL_HANDLE, NULL, NULL);
-    Status = ZwCreateFile(&FileHandle, FILE_WRITE_DATA | DELETE | SYNCHRONIZE, &ObjectAttributes, &IoStatus, NULL, FILE_ATTRIBUTE_NORMAL, FILE_SHARE_READ, FILE_OVERWRITE_IF, FILE_NON_DIRECTORY_FILE | FILE_SEQUENTIAL_ONLY | FILE_SYNCHRONOUS_IO_NONALERT, NULL, 0);
+    InitializeObjectAttributes(&ObjectAttributes, &ObjectName, OBJ_CASE_INSENSITIVE | OBJ_KERNEL_HANDLE, NULL, SeSystemFileSd);
+    Status = ZwCreateFile(&FileHandle, FILE_WRITE_DATA | WRITE_DAC | DELETE | SYNCHRONIZE, &ObjectAttributes, &IoStatus, NULL, FILE_ATTRIBUTE_NORMAL, FILE_SHARE_READ, FILE_OVERWRITE_IF, FILE_NON_DIRECTORY_FILE | FILE_SEQUENTIAL_ONLY | FILE_SYNCHRONOUS_IO_NONALERT, NULL, 0);
     if (!NT_SUCCESS(Status))
         return Status;
+
+    /* A volume without security has nothing to set. */
+    Status = ZwSetSecurityObject(FileHandle, DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION, SeSystemFileSd);
+    if (!NT_SUCCESS(Status) && Status != STATUS_INVALID_DEVICE_REQUEST && Status != STATUS_NOT_SUPPORTED)
+        goto Exit;
 
     RawOffset.QuadPart = RawByteOffset;
     FileOffset.QuadPart = 0;
@@ -1538,7 +1570,18 @@ NTSTATUS NTAPI KdpWriteCrashDump(VOID)
 
     RtlCopyMemory(KdpCrashDumpState.Header->Comment, "Orosi crash dump", sizeof("Orosi crash dump"));
 
-    if (KdpCrashDumpState.DumpType != DUMP_TYPE_FULL)
+#if defined(_M_AMD64)
+    if (KdpCrashDumpState.DumpType == DUMP_TYPE_TRIAGE)
+    {
+        Status = KdpBuildSmallDump(KdpCrashDumpState.Header, KDP_SMALL_DUMP_BUFFER_SIZE, &HeaderSize);
+        if (!NT_SUCCESS(Status))
+            goto Exit;
+        TotalPages = HeaderSize >> PAGE_SHIFT;
+        RequestedPages = TotalPages;
+    }
+    else
+#endif
+    if (KdpDumpHasPageBitmap())
     {
         PSUMMARY_DUMP64 Summary = KdpCrashDumpState.Summary;
         ULONG64 MaxPages;
@@ -1601,11 +1644,12 @@ NTSTATUS NTAPI KdpWriteCrashDump(VOID)
     }
 
     FileOffset = 0;
-    Status = KdpWriteStorageVirtual(KdpCrashDumpState.Header, DUMP_HEADER64_SIZE, &FileOffset);
+    /* HeaderSize covers the whole file of a small dump. */
+    Status = KdpWriteStorageVirtual(KdpCrashDumpState.Header, HeaderSize, &FileOffset);
     if (!NT_SUCCESS(Status))
         goto Exit;
 
-    if (KdpCrashDumpState.DumpType != DUMP_TYPE_FULL)
+    if (KdpDumpHasPageBitmap())
     {
         Status = KdpWriteStorageVirtual(KdpCrashDumpState.Summary, KdpCrashDumpState.SummarySize, &FileOffset);
         if (!NT_SUCCESS(Status))
@@ -1620,7 +1664,11 @@ NTSTATUS NTAPI KdpWriteCrashDump(VOID)
     for (ProgressIndex = 0; ProgressIndex < RTL_NUMBER_OF(ProgressPages); ProgressIndex++)
         ProgressPages[ProgressIndex] = (TotalPages * (ProgressIndex + 1) + KDP_DUMP_DATA_PROGRESS_STEPS - 1) / KDP_DUMP_DATA_PROGRESS_STEPS;
 
-    if (KdpCrashDumpState.DumpType != DUMP_TYPE_FULL)
+    if (KdpCrashDumpState.DumpType == DUMP_TYPE_TRIAGE)
+    {
+        PagesWritten = TotalPages;
+    }
+    else if (KdpDumpHasPageBitmap())
     {
         ULONG Bit;
 

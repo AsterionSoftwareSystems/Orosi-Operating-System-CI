@@ -347,6 +347,8 @@ PSECURITY_DESCRIPTOR SePublicOpenUnrestrictedSd = NULL;
 PSECURITY_DESCRIPTOR SeSystemDefaultSd = NULL;
 PSECURITY_DESCRIPTOR SeUnrestrictedSd = NULL;
 PSECURITY_DESCRIPTOR SeSystemAnonymousLogonSd = NULL;
+/* Paging files and crash dumps */
+PSECURITY_DESCRIPTOR SeSystemFileSd = NULL;
 
 /* PRIVATE FUNCTIONS **********************************************************/
 
@@ -363,6 +365,9 @@ BOOLEAN
 NTAPI
 SepInitSDs(VOID)
 {
+    ULONG AclLength;
+    PACL Acl;
+
     /* Create PublicDefaultSd */
     SePublicDefaultSd = ExAllocatePoolWithTag(PagedPool,
                                               sizeof(SECURITY_DESCRIPTOR), TAG_SD);
@@ -453,6 +458,20 @@ SepInitSDs(VOID)
                                  TRUE,
                                  SeSystemAnonymousLogonDacl,
                                  FALSE);
+
+    /* Create SystemFileSd */
+    AclLength = sizeof(ACL) + 2 * sizeof(ACCESS_ALLOWED_ACE) + RtlLengthSid(SeLocalSystemSid) + RtlLengthSid(SeAliasAdminsSid);
+    SeSystemFileSd = ExAllocatePoolWithTag(PagedPool, sizeof(SECURITY_DESCRIPTOR) + AclLength, TAG_SD);
+    if (SeSystemFileSd == NULL)
+        return FALSE;
+
+    Acl = (PACL)((PUCHAR)SeSystemFileSd + sizeof(SECURITY_DESCRIPTOR));
+    RtlCreateSecurityDescriptor(SeSystemFileSd, SECURITY_DESCRIPTOR_REVISION);
+    RtlCreateAcl(Acl, AclLength, ACL_REVISION);
+    RtlAddAccessAllowedAce(Acl, ACL_REVISION, FILE_ALL_ACCESS, SeLocalSystemSid);
+    RtlAddAccessAllowedAce(Acl, ACL_REVISION, FILE_ALL_ACCESS, SeAliasAdminsSid);
+    RtlSetDaclSecurityDescriptor(SeSystemFileSd, TRUE, Acl, FALSE);
+    RtlSetControlSecurityDescriptor(SeSystemFileSd, SE_DACL_PROTECTED, SE_DACL_PROTECTED);
 
     return TRUE;
 }

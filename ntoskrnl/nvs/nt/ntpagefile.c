@@ -508,7 +508,7 @@ NtCreatePagingFile(
     PagingFile->Name = CapturedName;
 
     InitializeObjectAttributes(&ObjectAttributes, &CapturedName, OBJ_KERNEL_HANDLE | OBJ_CASE_INSENSITIVE, NULL,
-                               NULL);
+                               SeSystemFileSd);
     AllocationSize = SafeMinimum;
 
     for (;;)

@@ -10,3 +10,4 @@
 #include <reactos/dump.h>
 
 NTSTATUS NTAPI KeInitializeCrashDumpHeader(_In_ ULONG Type, _In_ ULONG Flags, _Out_writes_bytes_(BufferSize) PVOID Buffer, _In_ ULONG BufferSize, _Out_opt_ PULONG BufferNeeded);
+NTSTATUS NTAPI KdpBuildSmallDump(_Inout_updates_bytes_(BufferSize) PVOID Buffer, _In_ ULONG BufferSize, _Out_ PULONG DumpSize);

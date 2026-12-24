@@ -21,7 +21,59 @@
 #define SMP_LARGE_PAGEFILE_PERIOD (28LL * 24 * 60 * 60 * 10000000)
 #define SMP_VOLUME_PREFIX_LENGTH (6 * sizeof(WCHAR))
 
+typedef struct _SMP_DUMP_SECURITY
+{
+    SECURITY_DESCRIPTOR Descriptor;
+    /* Room for the two entries */
+    ULONG Acl[(sizeof(ACL) + 2 * sizeof(ACCESS_ALLOWED_ACE) + 2 * SECURITY_MAX_SID_SIZE) / sizeof(ULONG)];
+} SMP_DUMP_SECURITY, *PSMP_DUMP_SECURITY;
+
 /* FUNCTIONS ******************************************************************/
+
+/* The descriptor Windows gives its crash dumps */
+static NTSTATUS SmpInitializeDumpSecurity(_Out_ PSMP_DUMP_SECURITY Security, _In_ ULONG AceFlags)
+{
+    static SID_IDENTIFIER_AUTHORITY NtAuthority = {SECURITY_NT_AUTHORITY};
+    ULONG SystemSid[SECURITY_MAX_SID_SIZE / sizeof(ULONG)];
+    ULONG AdminsSid[SECURITY_MAX_SID_SIZE / sizeof(ULONG)];
+    PACL Acl = (PACL)Security->Acl;
+    NTSTATUS Status;
+
+    RtlInitializeSid(SystemSid, &NtAuthority, 1);
+    *RtlSubAuthoritySid(SystemSid, 0) = SECURITY_LOCAL_SYSTEM_RID;
+    RtlInitializeSid(AdminsSid, &NtAuthority, 2);
+    *RtlSubAuthoritySid(AdminsSid, 0) = SECURITY_BUILTIN_DOMAIN_RID;
+    *RtlSubAuthoritySid(AdminsSid, 1) = DOMAIN_ALIAS_RID_ADMINS;
+
+    Status = RtlCreateSecurityDescriptor(&Security->Descriptor, SECURITY_DESCRIPTOR_REVISION);
+    if (NT_SUCCESS(Status))
+        Status = RtlCreateAcl(Acl, sizeof(Security->Acl), ACL_REVISION);
+    if (NT_SUCCESS(Status))
+        Status = RtlAddAccessAllowedAceEx(Acl, ACL_REVISION, AceFlags, FILE_ALL_ACCESS, SystemSid);
+    if (NT_SUCCESS(Status))
+        Status = RtlAddAccessAllowedAceEx(Acl, ACL_REVISION, AceFlags, FILE_ALL_ACCESS, AdminsSid);
+    if (NT_SUCCESS(Status))
+        Status = RtlSetDaclSecurityDescriptor(&Security->Descriptor, TRUE, Acl, FALSE);
+    if (NT_SUCCESS(Status))
+        Status = RtlSetControlSecurityDescriptor(&Security->Descriptor, SE_DACL_PROTECTED, SE_DACL_PROTECTED);
+    return Status;
+}
+
+/* A volume without security has nothing to set, that is no error. */
+static NTSTATUS SmpProtectDumpFile(_In_ HANDLE FileHandle)
+{
+    SMP_DUMP_SECURITY Security;
+    NTSTATUS Status;
+
+    Status = SmpInitializeDumpSecurity(&Security, 0);
+    if (!NT_SUCCESS(Status))
+        return Status;
+
+    Status = NtSetSecurityObject(FileHandle, DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION, &Security.Descriptor);
+    if (Status == STATUS_INVALID_DEVICE_REQUEST || Status == STATUS_NOT_SUPPORTED)
+        Status = STATUS_SUCCESS;
+    return Status;
+}
 
 static BOOLEAN SmpIsDedicatedCrashDumpActive(VOID)
 {
@@ -159,7 +211,7 @@ static NTSTATUS SmpRenamePageFileToDump(_In_ PUNICODE_STRING FileName, _In_ PUNI
         return STATUS_NO_MEMORY;
 
     InitializeObjectAttributes(&ObjectAttributes, FileName, OBJ_CASE_INSENSITIVE, NULL, NULL);
-    Status = NtOpenFile(&FileHandle, FILE_WRITE_DATA | FILE_WRITE_ATTRIBUTES | DELETE | SYNCHRONIZE, &ObjectAttributes, &IoStatus, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, FILE_NON_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT);
+    Status = NtOpenFile(&FileHandle, FILE_WRITE_DATA | FILE_WRITE_ATTRIBUTES | WRITE_DAC | DELETE | SYNCHRONIZE, &ObjectAttributes, &IoStatus, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, FILE_NON_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT);
     if (!NT_SUCCESS(Status))
     {
         RtlFreeHeap(RtlGetProcessHeap(), 0, RenameInfo);
@@ -167,7 +219,9 @@ static NTSTATUS SmpRenamePageFileToDump(_In_ PUNICODE_STRING FileName, _In_ PUNI
     }
 
     EndOfFile.EndOfFile = DumpSize;
-    Status = NtSetInformationFile(FileHandle, &IoStatus, &EndOfFile, sizeof(EndOfFile), FileEndOfFileInformation);
+    Status = SmpProtectDumpFile(FileHandle);
+    if (NT_SUCCESS(Status))
+        Status = NtSetInformationFile(FileHandle, &IoStatus, &EndOfFile, sizeof(EndOfFile), FileEndOfFileInformation);
     if (NT_SUCCESS(Status))
     {
         RtlZeroMemory(&BasicInfo, sizeof(BasicInfo));
@@ -190,11 +244,11 @@ static NTSTATUS SmpRenamePageFileToDump(_In_ PUNICODE_STRING FileName, _In_ PUNI
     return Status;
 }
 
-static NTSTATUS SmpQueryDumpFilePath(_Out_ PUNICODE_STRING NtPath)
+static NTSTATUS SmpQueryCrashControlPath(_In_ PCWSTR Name, _Out_ PUNICODE_STRING NtPath)
 {
     static const UNICODE_STRING KeyName = RTL_CONSTANT_STRING(L"\\Registry\\Machine\\System\\CurrentControlSet\\Control\\CrashControl");
-    static const UNICODE_STRING ValueName = RTL_CONSTANT_STRING(L"DumpFile");
     OBJECT_ATTRIBUTES ObjectAttributes;
+    UNICODE_STRING ValueName;
     UNICODE_STRING Source;
     UNICODE_STRING Expanded;
     HANDLE KeyHandle;
@@ -212,7 +266,8 @@ static NTSTATUS SmpQueryDumpFilePath(_Out_ PUNICODE_STRING NtPath)
     if (!NT_SUCCESS(Status))
         return Status;
 
-    Status = NtQueryValueKey(KeyHandle, (PUNICODE_STRING)&ValueName, KeyValuePartialInformation, &ValueBuffer, sizeof(ValueBuffer), &Length);
+    RtlInitUnicodeString(&ValueName, Name);
+    Status = NtQueryValueKey(KeyHandle, &ValueName, KeyValuePartialInformation, &ValueBuffer, sizeof(ValueBuffer), &Length);
     NtClose(KeyHandle);
     if (!NT_SUCCESS(Status))
         return Status;
@@ -241,6 +296,74 @@ static NTSTATUS SmpQueryDumpFilePath(_Out_ PUNICODE_STRING NtPath)
         return STATUS_OBJECT_PATH_INVALID;
 
     return STATUS_SUCCESS;
+}
+
+/* Small dumps are kept side by side: MinidumpDir\MMDDYY-<uptime in ms>-NN.dmp */
+static NTSTATUS SmpCreateSmallDumpFile(_In_ PDUMP_HEADER64 Header, _Out_ PUNICODE_STRING DumpPath, _Out_ PHANDLE DumpFileHandle)
+{
+    OBJECT_ATTRIBUTES ObjectAttributes;
+    SMP_DUMP_SECURITY Security;
+    IO_STATUS_BLOCK IoStatus;
+    UNICODE_STRING Directory;
+    LARGE_INTEGER LocalTime;
+    TIME_FIELDS Time;
+    HANDLE DirectoryHandle;
+    SIZE_T Characters;
+    PWSTR Buffer;
+    ULONG Number;
+    NTSTATUS Status;
+
+    Status = SmpQueryCrashControlPath(L"MinidumpDir", &Directory);
+    if (!NT_SUCCESS(Status))
+        return Status;
+
+    Status = SmpInitializeDumpSecurity(&Security, OBJECT_INHERIT_ACE | CONTAINER_INHERIT_ACE);
+    if (!NT_SUCCESS(Status))
+        goto Exit;
+
+    InitializeObjectAttributes(&ObjectAttributes, &Directory, OBJ_CASE_INSENSITIVE, NULL, &Security.Descriptor);
+    Status = NtCreateFile(&DirectoryHandle, FILE_LIST_DIRECTORY | SYNCHRONIZE, &ObjectAttributes, &IoStatus, NULL, FILE_ATTRIBUTE_NORMAL, FILE_SHARE_READ | FILE_SHARE_WRITE, FILE_OPEN_IF, FILE_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT, NULL, 0);
+    if (!NT_SUCCESS(Status))
+        goto Exit;
+    NtClose(DirectoryHandle);
+
+    Status = SmpInitializeDumpSecurity(&Security, 0);
+    if (!NT_SUCCESS(Status))
+        goto Exit;
+
+    Characters = Directory.Length / sizeof(WCHAR) + sizeof("\\MMDDYY-4294967295-99.dmp");
+    Buffer = RtlAllocateHeap(RtlGetProcessHeap(), 0, Characters * sizeof(WCHAR));
+    if (!Buffer)
+    {
+        Status = STATUS_NO_MEMORY;
+        goto Exit;
+    }
+
+    if (!NT_SUCCESS(RtlSystemTimeToLocalTime(&Header->SystemTime, &LocalTime)))
+        LocalTime = Header->SystemTime;
+    RtlTimeToTimeFields(&LocalTime, &Time);
+
+    for (Number = 1; Number < 100; Number++)
+    {
+        _snwprintf(Buffer, Characters, L"%wZ\\%02u%02u%02u-%lu-%02lu.dmp", &Directory, Time.Month, Time.Day, Time.Year % 100, NtGetTickCount(), Number);
+        Buffer[Characters - 1] = UNICODE_NULL;
+        RtlInitUnicodeString(DumpPath, Buffer);
+        InitializeObjectAttributes(&ObjectAttributes, DumpPath, OBJ_CASE_INSENSITIVE, NULL, &Security.Descriptor);
+        Status = NtCreateFile(DumpFileHandle, FILE_WRITE_DATA | DELETE | SYNCHRONIZE, &ObjectAttributes, &IoStatus, &Header->RequiredDumpSpace, FILE_ATTRIBUTE_NORMAL, FILE_SHARE_READ, FILE_CREATE, FILE_NON_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT | FILE_NO_INTERMEDIATE_BUFFERING, NULL, 0);
+        if (Status != STATUS_OBJECT_NAME_COLLISION)
+            break;
+    }
+
+    if (!NT_SUCCESS(Status))
+    {
+        RtlFreeHeap(RtlGetProcessHeap(), 0, Buffer);
+        RtlZeroMemory(DumpPath, sizeof(*DumpPath));
+        *DumpFileHandle = NULL;
+    }
+
+Exit:
+    RtlFreeUnicodeString(&Directory);
+    return Status;
 }
 
 BOOLEAN
@@ -296,7 +419,8 @@ SmpCheckForCrashDump(IN PUNICODE_STRING FileName)
         (Header->ValidDump != DUMP_VALID_DUMP64) ||
         ((Header->DumpType != DUMP_TYPE_FULL) &&
          (Header->DumpType != DUMP_TYPE_BITMAP_FULL) &&
-         (Header->DumpType != DUMP_TYPE_BITMAP_KERNEL)) ||
+         (Header->DumpType != DUMP_TYPE_BITMAP_KERNEL) &&
+         (Header->DumpType != DUMP_TYPE_TRIAGE)) ||
         (Header->RequiredDumpSpace.QuadPart < DUMP_HEADER64_SIZE))
     {
         DPRINT1("SMSS: No valid crash dump in `%wZ' (%08lx/%08lx, type %lu, size %I64d)\n", FileName, Header->Signature, Header->ValidDump, Header->DumpType, Header->RequiredDumpSpace.QuadPart);
@@ -311,7 +435,18 @@ SmpCheckForCrashDump(IN PUNICODE_STRING FileName)
         goto Cleanup;
     }
 
-    Status = SmpQueryDumpFilePath(&DumpPath);
+    if (Header->DumpType == DUMP_TYPE_TRIAGE)
+    {
+        Status = SmpCreateSmallDumpFile(Header, &DumpPath, &DumpFileHandle);
+        if (!NT_SUCCESS(Status))
+        {
+            DPRINT1("SMSS: Failed to create a small crash dump file (0x%08lx)\n", Status);
+            goto Cleanup;
+        }
+        goto CopyDump;
+    }
+
+    Status = SmpQueryCrashControlPath(L"DumpFile", &DumpPath);
     if (!NT_SUCCESS(Status))
     {
         DPRINT1("SMSS: Failed to query the crash dump path (0x%08lx)\n", Status);
@@ -331,13 +466,21 @@ SmpCheckForCrashDump(IN PUNICODE_STRING FileName)
     }
 
     InitializeObjectAttributes(&ObjectAttributes, &DumpPath, OBJ_CASE_INSENSITIVE, NULL, NULL);
-    Status = NtCreateFile(&DumpFileHandle, FILE_WRITE_DATA | DELETE | SYNCHRONIZE, &ObjectAttributes, &IoStatus, &Header->RequiredDumpSpace, FILE_ATTRIBUTE_NORMAL, FILE_SHARE_READ, FILE_OVERWRITE_IF, FILE_NON_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT | FILE_NO_INTERMEDIATE_BUFFERING, NULL, 0);
+    Status = NtCreateFile(&DumpFileHandle, FILE_WRITE_DATA | WRITE_DAC | DELETE | SYNCHRONIZE, &ObjectAttributes, &IoStatus, &Header->RequiredDumpSpace, FILE_ATTRIBUTE_NORMAL, FILE_SHARE_READ, FILE_OVERWRITE_IF, FILE_NON_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT | FILE_NO_INTERMEDIATE_BUFFERING, NULL, 0);
     if (!NT_SUCCESS(Status))
     {
         DPRINT1("SMSS: Failed to create crash dump `%wZ' (0x%08lx)\n", &DumpPath, Status);
         goto Cleanup;
     }
 
+    Status = SmpProtectDumpFile(DumpFileHandle);
+    if (!NT_SUCCESS(Status))
+    {
+        DPRINT1("SMSS: Failed to protect crash dump `%wZ' (0x%08lx)\n", &DumpPath, Status);
+        goto Cleanup;
+    }
+
+CopyDump:
     BufferAllocation = RtlAllocateHeap(RtlGetProcessHeap(), 0, SMP_DUMP_COPY_SIZE + PAGE_SIZE - 1);
     if (!BufferAllocation)
     {

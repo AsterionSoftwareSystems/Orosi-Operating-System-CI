@@ -201,3 +201,66 @@ typedef struct _SUMMARY_DUMP64
 } SUMMARY_DUMP64, *PSUMMARY_DUMP64;
 
 C_ASSERT(FIELD_OFFSET(SUMMARY_DUMP64, Buffer) == 0x38);
+
+/*
+ * Small (triage) dump, stored right after DUMP_HEADER64. Offsets count from the start of
+ * the file. Layout verified against a small dump written by Windows 11 (build 26100).
+ */
+#define TRIAGE_DUMP_VALID 'DGRT'
+/* The values Windows 11 stores; the meaning of the single bits is not documented. */
+#define TRIAGE_OPTIONS_WINDOWS11 0x41
+#define TRIAGE_FIELDS_WINDOWS11 0xdff
+
+typedef struct _TRIAGE_DUMP64
+{
+    ULONG ServicePackBuild;
+    ULONG SizeOfDump;
+    ULONG ValidOffset;
+    ULONG ContextOffset;
+    ULONG ExceptionOffset;
+    ULONG MmOffset;
+    ULONG UnloadedDriversOffset;
+    ULONG PrcbOffset;
+    ULONG ProcessOffset;
+    ULONG ThreadOffset;
+    ULONG CallStackOffset;
+    ULONG SizeOfCallStack;
+    ULONG DriverListOffset;
+    ULONG DriverCount;
+    ULONG StringPoolOffset;
+    ULONG StringPoolSize;
+    ULONG BrokenDriverOffset;
+    ULONG TriageOptions;
+    ULONG64 TopOfStack;
+    ULONG BStoreOffset;
+    ULONG SizeOfBStore;
+    ULONG64 LimitOfBStore;
+    ULONG64 Reserved[2];
+    ULONG DebuggerDataOffset;
+    ULONG DebuggerDataSize;
+    ULONG DataBlocksOffset;
+    ULONG DataBlocksCount;
+} TRIAGE_DUMP64, *PTRIAGE_DUMP64;
+
+/* The name is a ULONG character count, the characters and a terminator. */
+typedef struct _TRIAGE_DRIVER_ENTRY64
+{
+    ULONG NameOffset;
+    ULONG Reserved;
+    UCHAR LoaderEntry[0x88];
+} TRIAGE_DRIVER_ENTRY64, *PTRIAGE_DRIVER_ENTRY64;
+
+typedef struct _TRIAGE_DATA_BLOCK64
+{
+    ULONG64 Address;
+    ULONG Offset;
+    ULONG Size;
+} TRIAGE_DATA_BLOCK64, *PTRIAGE_DATA_BLOCK64;
+
+C_ASSERT(sizeof(TRIAGE_DUMP64) == 0x80);
+C_ASSERT(FIELD_OFFSET(TRIAGE_DUMP64, TopOfStack) == 0x48);
+C_ASSERT(FIELD_OFFSET(TRIAGE_DUMP64, DebuggerDataOffset) == 0x70);
+C_ASSERT(sizeof(TRIAGE_DRIVER_ENTRY64) == 0x90);
+C_ASSERT(sizeof(TRIAGE_DATA_BLOCK64) == 0x10);
+C_ASSERT(FIELD_OFFSET(DUMP_HEADER64, ContextRecord) == 0x348);
+C_ASSERT(FIELD_OFFSET(DUMP_HEADER64, Exception) == 0xf00);

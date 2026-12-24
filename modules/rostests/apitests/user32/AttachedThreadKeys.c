@@ -115,7 +115,9 @@ static DWORD WINAPI GuestThread(PVOID Parameter)
     SetEvent(Guest->Ready);
     if (!Guest->Reads)
     {
-        WaitForSingleObject(Guest->Go, 10000);
+        /* Answers sent messages, but takes no input */
+        while (MsgWaitForMultipleObjects(1, &Guest->Go, FALSE, 10000, QS_SENDMESSAGE) == WAIT_OBJECT_0 + 1)
+            PeekMessageW(&Msg, NULL, 0, 0, PM_NOREMOVE | PM_QS_SENDMESSAGE);
         return 0;
     }
 
@@ -200,7 +202,8 @@ static void Test_OwnerEnds(BOOL Mouse)
     Sleep(300);
     if (Mouse)
         PumpUntil(200);
-    ok(Reader.Keys >= 1, "Mouse %d: the other thread got no key\n", Mouse);
+    ok(Reader.Keys >= 1, "Mouse %d: the other thread got no key, focus %p, its window %p\n",
+       Mouse, GetFocus(), Reader.hWnd);
 
     EndGuest(&Reader);
     EndGuest(&Silent);

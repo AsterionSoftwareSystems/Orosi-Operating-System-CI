@@ -62,7 +62,74 @@ StartMenuUsage_SetLastUsed(LPCWSTR pszKey, LPCWSTR pszPath)
                 REG_QWORD, &Time.QuadPart, sizeof(Time.QuadPart));
 }
 
-VOID StartMenuUsage_RecordWindow(IN HWND hWnd)
+DWORD
+StartMenuUsage_GetCount(LPCWSTR pszPath)
+{
+    DWORD dwCount = 0, cbData = sizeof(dwCount), dwType = 0;
+
+    if (SHGetValueW(HKEY_CURRENT_USER, SM2_COUNT_KEY, pszPath, &dwType, &dwCount, &cbData) != ERROR_SUCCESS ||
+        dwType != REG_DWORD)
+    {
+        return 0;
+    }
+    return dwCount;
+}
+
+VOID
+StartMenuUsage_AddCount(LPCWSTR pszPath)
+{
+    DWORD dwCount = StartMenuUsage_GetCount(pszPath);
+
+    if (dwCount < MAXDWORD)
+        dwCount++;
+    SHSetValueW(HKEY_CURRENT_USER, SM2_COUNT_KEY, pszPath, REG_DWORD, &dwCount, sizeof(dwCount));
+}
+
+/* ---- Start options -------------------------------------------------------------- */
+
+static BOOL
+ReadOption(LPCWSTR pszKey, LPCWSTR pszValue, BOOL bDefault)
+{
+    DWORD dwData = 0, cbData = sizeof(dwData), dwType = 0;
+
+    if (SHGetValueW(HKEY_CURRENT_USER, pszKey, pszValue, &dwType, &dwData, &cbData) != ERROR_SUCCESS ||
+        dwType != REG_DWORD)
+    {
+        return bDefault;
+    }
+    return dwData != 0;
+}
+
+VOID
+StartMenu_ReadOptions(SMSTARTOPTIONS *pOptions)
+{
+    static const WCHAR StartKey[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Start";
+    static const WCHAR AdvancedKey[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced";
+    BYTE Places[SMPLACE_MAX_STORED * 16];
+    DWORD cbPlaces = sizeof(Places), dwType = 0;
+
+    pOptions->bRecentApps = ReadOption(StartKey, L"ShowRecentList", TRUE);
+    pOptions->bRecentFiles = ReadOption(AdvancedKey, L"Start_TrackDocs", TRUE);
+    pOptions->bTips = ReadOption(AdvancedKey, L"Start_IrisRecommendations", TRUE);
+    pOptions->bMostUsed = ReadOption(StartKey, L"ShowFrequentList", FALSE);
+
+    pOptions->dwPlaces = 0;
+    if (SHGetValueW(HKEY_CURRENT_USER, StartKey, L"VisiblePlaces", &dwType, Places, &cbPlaces) != ERROR_SUCCESS ||
+        dwType != REG_BINARY)
+    {
+        return;
+    }
+    for (DWORD i = 0; i + 16 <= cbPlaces; i += 16)
+    {
+        for (int p = 0; p < SMPLACE_COUNT; p++)
+        {
+            if (!memcmp(Places + i, SmPlaceIds[p], 16))
+                pOptions->dwPlaces |= 1 << p;
+        }
+    }
+}
+
+VOID StartMenuUsage_RecordWindow(IN HWND hWnd, IN BOOL bLaunch)
 {
     DWORD dwProcessId;
     WCHAR szPath[MAX_PATH];
@@ -82,7 +149,11 @@ VOID StartMenuUsage_RecordWindow(IN HWND hWnd)
     {
         CStringW Path;
         if (StartMenuUsage_NormalizePath(szPath, Path))
+        {
             StartMenuUsage_SetLastUsed(SM2_RECENT_EXE_KEY, Path);
+            if (bLaunch)
+                StartMenuUsage_AddCount(Path);
+        }
     }
     CloseHandle(hProcess);
 }

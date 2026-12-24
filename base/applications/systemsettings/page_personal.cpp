@@ -522,6 +522,113 @@ StartStylePreview(bool win11, int width, int height)
     return icon;
 }
 
+static const WCHAR StartKey[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Start";
+
+/* A switch over one of the values Windows 11 keeps for Start; the menu reads it at its next open */
+static void
+AddStartSwitch(PageBuilder &page, UINT title, UINT detail, LPCWSTR icon, LPCWSTR key, LPCWSTR value, DWORD fallback)
+{
+    page.Toggle(Str(title), detail ? Str(detail) : std::wstring(), icon,
+                ReadDword(HKEY_CURRENT_USER, key, value, fallback) != 0,
+                [key, value](int on)
+                {
+                    WriteDword(HKEY_CURRENT_USER, key, value, on != 0);
+                    BroadcastSetting(L"TraySettings");
+                });
+}
+
+/* Recommended, All and Other, as on the Windows 11 page */
+static void
+AddStartOptions(PageBuilder &page)
+{
+    page.Group(Str(IDS_START_RECOMMENDED));
+    AddStartSwitch(page, IDS_START_RECENT_APPS, 0, L"arrow_download_20_regular", StartKey, L"ShowRecentList", 1);
+    page.Toggle(Str(IDS_START_RECENT_FILES), std::wstring(), L"document_20_regular",
+                ReadDword(HKEY_CURRENT_USER, ADVANCED_KEY, L"Start_TrackDocs", 1) != 0,
+                [](int on)
+                {
+                    WriteDword(HKEY_CURRENT_USER, ADVANCED_KEY, L"Start_TrackDocs", on != 0);
+                    if (!on)
+                        SHAddToRecentDocs(SHARD_PIDL, NULL);
+                    BroadcastSetting(L"TraySettings");
+                });
+    AddStartSwitch(page, IDS_START_TIPS, 0, L"info_20_regular", ADVANCED_KEY, L"Start_IrisRecommendations", 1);
+
+    page.Group(Str(IDS_START_ALL));
+    AddStartSwitch(page, IDS_START_MOST_USED, 0, L"apps_20_regular", StartKey, L"ShowFrequentList", 0);
+
+    page.Group(Str(IDS_START_OTHER));
+    AddStartSwitch(page, IDS_START_ACCOUNT, IDS_START_ACCOUNT_DESC, L"alert_20_regular", ADVANCED_KEY,
+                   L"Start_AccountNotifications", 1);
+    page.Navigate(Str(IDS_PAGE_START_FOLDERS), Str(IDS_START_FOLDERS_DESC), L"folder_20_regular",
+                  PageId::StartFolders);
+}
+
+static std::vector<BYTE>
+ReadStartPlaces()
+{
+    BYTE data[SMPLACE_MAX_STORED * 16];
+    DWORD size = sizeof(data);
+
+    if (RegGetValueW(HKEY_CURRENT_USER, StartKey, L"VisiblePlaces", RRF_RT_REG_BINARY, NULL, data, &size) !=
+        ERROR_SUCCESS)
+    {
+        return std::vector<BYTE>();
+    }
+    return std::vector<BYTE>(data, data + (size & ~15));
+}
+
+/* Adds or removes one folder; identifiers this page does not know stay as they are */
+static void
+SetStartPlace(int place, bool on)
+{
+    std::vector<BYTE> old = ReadStartPlaces(), places;
+
+    for (size_t i = 0; i < old.size(); i += 16)
+    {
+        if (memcmp(&old[i], SmPlaceIds[place], 16))
+            places.insert(places.end(), old.begin() + i, old.begin() + i + 16);
+    }
+    if (on)
+        places.insert(places.end(), SmPlaceIds[place], SmPlaceIds[place] + 16);
+    RegSetKeyValueW(HKEY_CURRENT_USER, StartKey, L"VisiblePlaces", REG_BINARY,
+                    places.empty() ? (const BYTE *)L"" : &places[0], (DWORD)places.size());
+    BroadcastSetting(L"TraySettings");
+}
+
+void
+BuildStartFolders(PageBuilder &page)
+{
+    static const struct
+    {
+        UINT Title;
+        LPCWSTR Icon;
+    } Places[SMPLACE_COUNT] =
+    {
+        { IDS_START_F_SETTINGS, L"settings_20_regular" },
+        { IDS_START_F_EXPLORER, L"folder_open_20_regular" },
+        { IDS_START_F_DOCUMENTS, L"document_20_regular" },
+        { IDS_START_F_DOWNLOADS, L"arrow_download_20_regular" },
+        { IDS_START_F_MUSIC, L"music_note_2_20_regular" },
+        { IDS_START_F_PICTURES, L"image_20_regular" },
+        { IDS_START_F_VIDEOS, L"video_20_regular" },
+        { IDS_START_F_NETWORK, L"globe_20_regular" },
+        { IDS_START_F_PERSONAL, L"person_20_regular" },
+    };
+    std::vector<BYTE> shown = ReadStartPlaces();
+
+    page.Group();
+    for (int place = 0; place < SMPLACE_COUNT; place++)
+    {
+        bool on = false;
+
+        for (size_t i = 0; i < shown.size(); i += 16)
+            on = on || !memcmp(&shown[i], SmPlaceIds[place], 16);
+        page.Toggle(Str(Places[place].Title), std::wstring(), Places[place].Icon, on,
+                    [place](int value) { SetStartPlace(place, value != 0); });
+    }
+}
+
 /* Personalization > Start: the style of the Start menu; Explorer swaps the menu on a TraySettings broadcast and a policy wins */
 void
 BuildStart(PageBuilder &page)
@@ -557,6 +664,7 @@ BuildStart(PageBuilder &page)
     };
     if (policy != 0xFFFFFFFF)
         page.Text(Str(IDS_START_STYLE_POLICY));
+    AddStartOptions(page);
 }
 
 void

@@ -12,6 +12,7 @@ use orosi_audio_dsp::Refused;
 use orosi_audio_engine::mixer::Mixer;
 use orosi_audio_engine::output::{Next, Output};
 use orosi_audio_engine::stream::Stream;
+use orosi_audio_engine::work::measure;
 use orosi_audio_proto::format::Format;
 use orosi_audio_proto::message::{Answer, EndpointId, StreamId};
 use orosi_audio_win::handle::{Event, Handle};
@@ -52,6 +53,7 @@ pub struct Endpoint {
     number: EndpointId,
     device: Format,
     period: u32,
+    work: NonZeroU32,
     streams: Vec<StreamId>,
     orders: Sender<Order>,
     replies: Receiver<Reply>,
@@ -70,6 +72,7 @@ impl Endpoint {
         let pin = Pin::new(pin, device.frame_bytes(), period).map_err(|e| (Answer::DeviceFailed, format!("its driver gave no usable buffer, error {}", e.0)))?;
         let signal = pin.signal().handle().duplicate().map(Event::from_handle).map_err(|_| none("handle"))?;
         let mixer = Mixer::new(device, period, MOST_STREAMS, MOST_BYTES, true).map_err(refused)?;
+        let work = measure(device, period, frequency(), now).map_err(refused)?;
         let output = Output::new(pin, mixer, frequency()).map_err(refused)?;
         let (orders, inbox) = queue(4).ok_or_else(|| none("memory"))?;
         let (outbox, replies) = queue(4).ok_or_else(|| none("memory"))?;
@@ -78,12 +81,17 @@ impl Endpoint {
         let timer = Timer::new().map_err(|_| none("timer"))?;
         let thread = Thread { timer, signal, output, rate: u64::from(device.rate()), failed: false, inbox, outbox, ordered: ordered.clone(), replied: replied.clone() };
         std::thread::Builder::new().name("mix".into()).spawn(move || thread.run()).map_err(|_| none("thread"))?;
-        Ok(Self { number, device, period, streams: Vec::new(), orders, replies, ordered, replied })
+        Ok(Self { number, device, period, work, streams: Vec::new(), orders, replies, ordered, replied })
     }
 
     /// The number that the service uses for this endpoint.
     pub fn number(&self) -> EndpointId {
         self.number
+    }
+
+    /// How much this computer can mix in half a period.
+    pub fn work(&self) -> NonZeroU32 {
+        self.work
     }
 
     pub fn period_frames(&self) -> u32 {

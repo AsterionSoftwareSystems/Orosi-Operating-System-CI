@@ -46,8 +46,9 @@ impl Endpoints {
                 self.last = endpoint.get();
                 match Endpoint::open(endpoint, pin, format, period.get()) {
                     Ok(e) => {
+                        let answer = Answer::Opened(e.work());
                         self.open.push(e);
-                        Answer::Done
+                        answer
                     }
                     Err((answer, why)) => {
                         crate::report(crate::Kind::Error, crate::EVENT_ID_DEVICE, &format!("The audio engine could not use the playback device: {why}."));

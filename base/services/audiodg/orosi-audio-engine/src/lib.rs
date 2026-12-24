@@ -16,3 +16,4 @@ pub mod history;
 pub mod mixer;
 pub mod output;
 pub mod stream;
+pub mod work;

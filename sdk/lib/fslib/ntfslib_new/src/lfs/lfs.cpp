@@ -206,6 +206,28 @@ LogFileService::InitializeLFS()
         }
     }
 
+    /* The mark of an interrupted repair. Only the check opens such a volume for writing, and with one page
+     * marked nothing has been repaired yet, so it replays the log from the other page. */
+    if (LogFileDataSize == 2 * INITIAL_SYSTEM_PAGE_SIZE)
+    {
+        PUCHAR Second = LogFileData + INITIAL_SYSTEM_PAGE_SIZE;
+        BOOLEAN FirstMarked = RtlCompareMemory(LogFileData, "CHKD", 4) == 4;
+        BOOLEAN SecondMarked = RtlCompareMemory(Second, "CHKD", 4) == 4;
+
+        RepairPending = NtfsDefaultLogRepairMode && FirstMarked &&
+                        (SecondMarked || RtlCompareMemory(Second, "\xff\xff\xff\xff", 4) == 4);
+        if (RepairPending || ((FirstMarked || SecondMarked) && !NtfsDefaultLogRepairMode))
+        {
+            delete[] LogFileData;
+            LogFileData = NULL;
+            ClientMajorVersion = 0;
+            ClientMinorVersion = 0;
+            NeedsCheck = !RepairPending;
+            Status = RepairPending ? STATUS_SUCCESS : STATUS_VOLUME_DIRTY;
+            goto Done;
+        }
+    }
+
     RestartPage1 = reinterpret_cast<PLfsRestartPage>(LogFileData);
     SystemPageSize = RestartPage1->SystemPageSize;
     if (!IsPowerOfTwo(SystemPageSize) ||

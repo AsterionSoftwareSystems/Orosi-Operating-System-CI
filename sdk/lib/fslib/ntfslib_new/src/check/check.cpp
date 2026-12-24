@@ -3650,9 +3650,8 @@ VerifyCheckedShape(
     }
 }
 
-extern "C"
-NTSTATUS
-NtfsVolumeCheck(
+static NTSTATUS
+CheckAndVerify(
     _In_ PNtfsVolume DiskVolume,
     _In_ BOOLEAN Repair,
     _In_opt_ PNtfsCheckCallback Callback,
@@ -3711,5 +3710,80 @@ NtfsVolumeCheck(
     }
     if (NT_SUCCESS(Status))
         VerifyCheckedShape(DiskVolume, Callback, Context, Result);
+    return Status;
+}
+
+/* Other NTFS tools refuse a volume whose $MFTMirr is not a copy of the first records of $MFT. */
+static NTSTATUS
+RepairMirror(_In_ PVolume Volume, _In_opt_ PNtfsCheckCallback Callback, _In_opt_ void* Context)
+{
+    const ULONG Records = 4;
+    ULONG Size = Volume->MFT->FileRecordSize;
+    PUCHAR Buffer = new(PagedPool, TAG_NTFS) UCHAR[3 * Size];
+    PUCHAR Copy = Buffer + Size, Raw = Buffer + 2 * Size;
+    NTSTATUS Status = Buffer ? STATUS_SUCCESS : STATUS_INSUFFICIENT_RESOURCES;
+    BOOLEAN Reported = FALSE;
+
+    for (ULONG Number = 0; Number < Records && NT_SUCCESS(Status); Number++)
+    {
+        PFileRecordHeader Header = reinterpret_cast<PFileRecordHeader>(Buffer);
+        PNTFSRecordHeader Mirror = reinterpret_cast<PNTFSRecordHeader>(Copy);
+        ULONGLONG Offset, MirrorOffset = Volume->MFT->GetMirrorDiskOffset() + Number * Size;
+        BOOLEAN Same;
+        ULONG Usa, UsaEnd;
+
+        Status = Volume->MFT->GetFileRecordDiskOffset(Number, &Offset);
+        if (NT_SUCCESS(Status))
+            Status = Volume->ReadVolume(Offset, Size, Buffer);
+        if (NT_SUCCESS(Status))
+            Status = Volume->ReadVolume(MirrorOffset, Size, Copy);
+        if (!NT_SUCCESS(Status))
+            break;
+        RtlCopyMemory(Raw, Buffer, Size);
+        /* $MFT wins, but only a sound record is copied. */
+        if (RtlCompareMemory(Buffer, "FILE", 4) != 4 ||
+            !NT_SUCCESS(NtfsApplyFixup(&Header->Header, Size, Volume->BytesPerSector)))
+        {
+            break;
+        }
+        Same = RtlCompareMemory(Copy, "FILE", 4) == 4 && NT_SUCCESS(NtfsApplyFixup(Mirror, Size, Volume->BytesPerSector)) &&
+               Mirror->UpdateSequenceOffset == Header->Header.UpdateSequenceOffset;
+        Usa = Header->Header.UpdateSequenceOffset;
+        UsaEnd = Usa + Header->Header.SizeOfUpdateSequence * sizeof(USHORT);
+        Same = Same && RtlCompareMemory(Buffer, Copy, Usa) == Usa &&
+               RtlCompareMemory(Buffer + UsaEnd, Copy + UsaEnd, Size - UsaEnd) == Size - UsaEnd;
+        if (Same)
+            continue;
+        if (!Reported && Callback)
+            Callback(Context, NtfsCheckMirrorRepaired, Number, 0);
+        Reported = TRUE;
+        Status = Volume->WriteVolume(MirrorOffset, Size, Raw);
+    }
+    delete[] Buffer;
+    return Status;
+}
+
+extern "C"
+NTSTATUS
+NtfsVolumeCheck(
+    _In_ PNtfsVolume DiskVolume,
+    _In_ BOOLEAN Repair,
+    _In_opt_ PNtfsCheckCallback Callback,
+    _In_opt_ void* Context,
+    _Out_ PNtfsCheckResult Result)
+{
+    PVolume Volume = reinterpret_cast<PVolume>(DiskVolume);
+    LogFileService* Log = Volume ? Volume->LFS : NULL;
+    BOOLEAN Pending = Repair && Log && Log->RepairPending;
+    NTSTATUS Status;
+
+    if (Pending && Callback)
+        Callback(Context, Log->LeftOutCount ? NtfsCheckLogPartlyReplayed : NtfsCheckLogRepairResumed, Log->LeftOutCount, 0);
+    Status = CheckAndVerify(DiskVolume, Repair, Callback, Context, Result);
+    if (Repair && NT_SUCCESS(Status) && !Volume->IsReadOnly)
+        Status = RepairMirror(Volume, Callback, Context);
+    /* With errors left the volume stays dirty, but it gets its log back: only an unfinished check keeps it closed. */
+    if (Pending && NT_SUCCESS(Status))
+        Status = Log->FinishLogRepair();
     return Status;
 }

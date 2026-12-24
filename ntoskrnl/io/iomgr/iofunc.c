@@ -2667,8 +2667,7 @@ NtQueryEaFile(IN HANDLE FileHandle,
     PAGED_CODE();
     IOTRACE(IO_API_DEBUG, "FileHandle: %p\n", FileHandle);
 
-    if ((!EaList && EaListLength) ||
-        (EaList && !EaListLength))
+    if (!EaList && EaListLength)
         return STATUS_INVALID_PARAMETER;
 
     _SEH2_TRY

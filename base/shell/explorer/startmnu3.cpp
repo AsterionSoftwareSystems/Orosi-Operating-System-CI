@@ -785,6 +785,22 @@ public:
             DeleteObject(hrgn);
     }
 
+    /* The right edge stays; a longer translation grows the button to the left */
+    VOID FitChevronButton(RECT &rc, UINT idsText)
+    {
+        HDC hdc = ::GetDC(m_hWnd);
+        if (!hdc)
+            return;
+        HGDIOBJ hOld = SelectObject(hdc, m_hFontSmall);
+        SM2Str Text(idsText);
+        PCWSTR pszText = Text;
+        SIZE size;
+        if (GetTextExtentPoint32W(hdc, pszText, (int)wcslen(pszText), &size))
+            rc.left = min(rc.left, rc.right - size.cx - Sc(34));
+        SelectObject(hdc, hOld);
+        ::ReleaseDC(m_hWnd, hdc);
+    }
+
     VOID Layout()
     {
         SetRect(&m_rcSearch, Sc(SM3_SEARCH_X), Sc(SM3_SEARCH_Y),
@@ -793,6 +809,8 @@ public:
                 Sc(SM3_ALLAPPS_X + SM3_ALLAPPS_W), Sc(SM3_ALLAPPS_Y + SM3_ALLAPPS_H));
         SetRect(&m_rcMore, Sc(SM3_MORE_X), Sc(SM3_MORE_Y),
                 Sc(SM3_MORE_X + SM3_MORE_W), Sc(SM3_MORE_Y + SM3_MORE_H));
+        FitChevronButton(m_rcAllApps, IDS_SM3_ALLAPPS);
+        FitChevronButton(m_rcMore, IDS_SM3_MORE);
         SetRect(&m_rcPower, Sc(SM3_POWER_X - SM3_HOT_PAD), FromBottom(SM3_POWER_Y - SM3_HOT_PAD),
                 Sc(SM3_POWER_X + SM3_POWER_D + SM3_HOT_PAD), FromBottom(SM3_POWER_Y + SM3_POWER_D + SM3_HOT_PAD));
         SetRect(&m_rcUser, Sc(SM3_AVATAR_X), FromBottom(SM3_AVATAR_Y),

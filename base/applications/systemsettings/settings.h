@@ -19,6 +19,7 @@
 #include <vector>
 #include "resource.h"
 #include <reactos/wififail.h>
+#include <reactos/startplaces.h>
 
 #ifndef min
 #define min(a, b) (((a) < (b)) ? (a) : (b))
@@ -65,6 +66,7 @@ enum class PageId
     Background,
     Taskbar,
     Start,
+    StartFolders,
     Colors,
     LockScreen,
     Fonts,
@@ -441,6 +443,7 @@ void BuildPersonalization(PageBuilder &page);
 void BuildBackground(PageBuilder &page);
 void BuildTaskbar(PageBuilder &page);
 void BuildStart(PageBuilder &page);
+void BuildStartFolders(PageBuilder &page);
 void BuildColors(PageBuilder &page);
 void BuildLockScreen(PageBuilder &page);
 void BuildFonts(PageBuilder &page);

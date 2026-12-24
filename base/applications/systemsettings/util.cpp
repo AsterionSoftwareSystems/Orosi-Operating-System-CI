@@ -55,6 +55,8 @@ static const PageInfo Pages[] =
     { PageId::Taskbar, IDS_PAGE_TASKBAR, L"panel_bottom_20_regular", PageId::Personalization, BuildTaskbar,
       L"taskbar" },
     { PageId::Start, IDS_PAGE_START, L"apps_20_regular", PageId::Personalization, BuildStart, L"start;startmenu" },
+    { PageId::StartFolders, IDS_PAGE_START_FOLDERS, L"folder_20_regular", PageId::Start, BuildStartFolders,
+      L"personalization-start-places" },
     { PageId::Colors, IDS_PAGE_COLORS, L"color_20_regular", PageId::Personalization, BuildColors,
       L"colors;personalization-colors" },
     { PageId::LockScreen, IDS_PAGE_LOCKSCREEN, L"lock_closed_20_regular", PageId::Personalization, BuildLockScreen,

@@ -95,6 +95,119 @@ static void Test_KeyBehindKey(void)
     PumpUntil(100);
 }
 
+/* A window of its own thread, which reads its messages only after Go */
+typedef struct _GUEST
+{
+    HANDLE Thread, Ready, Go;
+    DWORD ThreadId;
+    HWND hWnd;
+    LONG Keys;
+    BOOL Reads;
+} GUEST, *PGUEST;
+
+static DWORD WINAPI GuestThread(PVOID Parameter)
+{
+    PGUEST Guest = Parameter;
+    MSG Msg;
+
+    Guest->hWnd = CreateWindowExW(WS_EX_NOPARENTNOTIFY, L"button", L"", WS_CHILD | WS_VISIBLE,
+                                  0, Guest->Reads ? 0 : 60, 200, 50, MainWindow, NULL, NULL, NULL);
+    SetEvent(Guest->Ready);
+    if (!Guest->Reads)
+    {
+        WaitForSingleObject(Guest->Go, 10000);
+        return 0;
+    }
+
+    while (GetMessageW(&Msg, NULL, 0, 0) > 0)
+    {
+        if (Msg.message == WM_KEYDOWN && Msg.hwnd == Guest->hWnd)
+            InterlockedIncrement(&Guest->Keys);
+        else
+            DispatchMessageW(&Msg);
+    }
+    return 0;
+}
+
+static void PumpUntilSignaled(HANDLE Object)
+{
+    DWORD End = GetTickCount() + 5000;
+
+    while (WaitForSingleObject(Object, 0) == WAIT_TIMEOUT && (LONG)(End - GetTickCount()) > 0)
+        PumpUntil(10);
+}
+
+static void StartGuest(PGUEST Guest, BOOL Reads)
+{
+    ZeroMemory(Guest, sizeof(*Guest));
+    Guest->Reads = Reads;
+    Guest->Ready = CreateEventW(NULL, TRUE, FALSE, NULL);
+    Guest->Go = CreateEventW(NULL, TRUE, FALSE, NULL);
+    Guest->Thread = CreateThread(NULL, 0, GuestThread, Guest, 0, &Guest->ThreadId);
+    PumpUntilSignaled(Guest->Ready);
+    ok(Guest->hWnd != NULL, "There is no child window\n");
+}
+
+static void EndGuest(PGUEST Guest)
+{
+    SetEvent(Guest->Go);
+    PostThreadMessageW(Guest->ThreadId, WM_QUIT, 0, 0);
+    PumpUntilSignaled(Guest->Thread);
+    CloseHandle(Guest->Thread);
+    CloseHandle(Guest->Ready);
+    CloseHandle(Guest->Go);
+}
+
+/* The thread that has the first message of the shared queue ends and never reads it */
+static void Test_OwnerEnds(BOOL Mouse)
+{
+    GUEST Silent, Reader;
+    POINT Point = { 20, 80 };
+    DWORD End;
+    MSG Msg;
+
+    StartGuest(&Silent, FALSE);
+    StartGuest(&Reader, TRUE);
+
+    ClientToScreen(MainWindow, &Point);
+    SetCursorPos(Point.x, Point.y);
+    SetFocus(Silent.hWnd);
+    PumpUntil(100);
+
+    if (Mouse)
+    {
+        mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0);
+        mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0);
+    }
+    else
+    {
+        keybd_event('A', 0, 0, 0);
+        keybd_event('A', 0, KEYEVENTF_KEYUP, 0);
+    }
+    Sleep(50);
+    SetFocus(Reader.hWnd);
+    keybd_event('B', 0, 0, 0);
+    keybd_event('B', 0, KEYEVENTF_KEYUP, 0);
+    Sleep(100);
+
+    SetEvent(Silent.Go);
+    /* Only sent messages, so that this thread takes no input */
+    End = GetTickCount() + 5000;
+    while (WaitForSingleObject(Silent.Thread, 10) == WAIT_TIMEOUT && (LONG)(End - GetTickCount()) > 0)
+        PeekMessageW(&Msg, NULL, 0, 0, PM_NOREMOVE | PM_QS_SENDMESSAGE);
+    if (Mouse)
+        PeekMessageW(&Msg, NULL, WM_KEYFIRST, WM_KEYLAST, PM_NOREMOVE);
+    Sleep(300);
+    if (Mouse)
+        PumpUntil(200);
+    ok(Reader.Keys >= 1, "Mouse %d: the other thread got no key\n", Mouse);
+
+    EndGuest(&Reader);
+    EndGuest(&Silent);
+    SetFocus(MainWindow);
+    PumpUntil(100);
+}
+
 START_TEST(AttachedThreadKeys)
 {
     DWORD ThreadId, End;
@@ -137,6 +250,8 @@ START_TEST(AttachedThreadKeys)
         ok(OtherKeys == 0, "The other thread got %ld key messages\n", OtherKeys);
 
         Test_KeyBehindKey();
+        Test_OwnerEnds(FALSE);
+        Test_OwnerEnds(TRUE);
     }
 
     PostThreadMessageW(ThreadId, WM_QUIT, 0, 0);

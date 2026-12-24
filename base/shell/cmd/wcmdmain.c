@@ -4526,6 +4526,7 @@ static BOOL if_condition_evaluate(CMD_IF_CONDITION *cond, int *test)
     case CMD_IF_EXIST:
         {
             WCHAR *src, *dest;
+            WIN32_FILE_ATTRIBUTE_DATA data;
             WIN32_FIND_DATAW fd;
             HANDLE hff;
 
@@ -4537,8 +4538,10 @@ static BOOL if_condition_evaluate(CMD_IF_CONDITION *cond, int *test)
             *dest = L'\0';
             if (*expanded_left)
             {
+                /* "dir\nul" in quotes is no device, but dir\nul is: batch files look for folders that way */
                 if (!wcspbrk(expanded_left, L"*?"))
-                    *test = GetFileAttributesW(expanded_left) != INVALID_FILE_ATTRIBUTES;
+                    *test = dest != src ? GetFileAttributesExW(expanded_left, GetFileExInfoStandard, &data)
+                                        : GetFileAttributesW(expanded_left) != INVALID_FILE_ATTRIBUTES;
                 else
                 {
                     hff = FindFirstFileW(expanded_left, &fd);

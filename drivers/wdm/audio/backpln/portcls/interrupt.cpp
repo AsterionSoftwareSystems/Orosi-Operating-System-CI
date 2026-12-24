@@ -25,7 +25,7 @@ public:
 
     IMP_IInterruptSync;
     CInterruptSync(IUnknown *OuterUnknown){}
-    virtual ~CInterruptSync(){}
+    virtual ~CInterruptSync();
 
 public:
 
@@ -36,11 +36,6 @@ public:
     PRESOURCELIST m_ResourceList;
     ULONG m_ResourceIndex;
 
-    PINTERRUPTSYNCROUTINE m_SyncRoutine;
-    PVOID m_DynamicContext;
-    NTSTATUS m_Status;
-
-    friend BOOLEAN NTAPI CInterruptSynchronizedRoutine(IN PVOID  ServiceContext);
     friend BOOLEAN NTAPI IInterruptServiceRoutine(IN PKINTERRUPT  Interrupt, IN PVOID  ServiceContext);
 };
 
@@ -79,15 +74,37 @@ CInterruptSync::QueryInterface(
 // CInterruptSync methods
 //
 
+CInterruptSync::~CInterruptSync()
+{
+    // miniports may release the object without disconnecting it first
+    if (m_Interrupt)
+        IoDisconnectInterrupt(m_Interrupt);
+
+    while (m_ServiceRoutines.Flink && !IsListEmpty(&m_ServiceRoutines))
+    {
+        PLIST_ENTRY Entry = RemoveHeadList(&m_ServiceRoutines);
+        FreeItem(CONTAINING_RECORD(Entry, SYNC_ENTRY, ListEntry), TAG_PORTCLASS);
+    }
+}
+
+// the arguments of one call
+typedef struct
+{
+    PINTERRUPTSYNC InterruptSync;
+    PINTERRUPTSYNCROUTINE Routine;
+    PVOID DynamicContext;
+    NTSTATUS Status;
+}SYNC_CALL, *PSYNC_CALL;
+
+static
 BOOLEAN
 NTAPI
 CInterruptSynchronizedRoutine(
     IN PVOID  ServiceContext)
 {
-    CInterruptSync * This = (CInterruptSync*)ServiceContext;
-    This->m_Status = This->m_SyncRoutine(This, This->m_DynamicContext);
+    PSYNC_CALL Call = (PSYNC_CALL)ServiceContext;
 
-    DPRINT("CInterruptSynchronizedRoutine this %p SyncRoutine %p Context %p Status %x\n", This, This->m_SyncRoutine, This->m_DynamicContext, This->m_Status);
+    Call->Status = Call->Routine(Call->InterruptSync, Call->DynamicContext);
     return TRUE;
 }
 
@@ -98,6 +115,7 @@ CInterruptSync::CallSynchronizedRoutine(
     IN PVOID DynamicContext)
 {
     KIRQL OldIrql;
+    SYNC_CALL Call = { this, Routine, DynamicContext, STATUS_UNSUCCESSFUL };
 
     DPRINT("CInterruptSync::CallSynchronizedRoutine this %p Routine %p DynamicContext %p Irql %x Interrupt %p\n", this, Routine, DynamicContext, KeGetCurrentIrql(), m_Interrupt);
 
@@ -108,21 +126,14 @@ CInterruptSync::CallSynchronizedRoutine(
             return STATUS_UNSUCCESSFUL;
 
         KeAcquireSpinLock(&m_Lock, &OldIrql);
-        m_SyncRoutine = Routine;
-        m_DynamicContext = DynamicContext;
-        CInterruptSynchronizedRoutine((PVOID)this);
+        CInterruptSynchronizedRoutine(&Call);
         KeReleaseSpinLock(&m_Lock, OldIrql);
 
-        return m_Status;
+        return Call.Status;
     }
 
-    m_SyncRoutine = Routine;
-    m_DynamicContext = DynamicContext;
-
-    if (KeSynchronizeExecution(m_Interrupt, CInterruptSynchronizedRoutine, (PVOID)this))
-        return m_Status;
-    else
-        return STATUS_UNSUCCESSFUL;
+    KeSynchronizeExecution(m_Interrupt, CInterruptSynchronizedRoutine, &Call);
+    return Call.Status;
 }
 
 PKINTERRUPT

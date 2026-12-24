@@ -58,6 +58,7 @@ protected:
     SUBDEVICE_DESCRIPTOR m_Descriptor;
 
     KSALLOCATOR_FRAMING m_AllocatorFraming;
+    KMUTEX m_Mutex;
 
     NTSTATUS NTAPI HandleKsProperty(IN PIRP Irp);
     NTSTATUS NTAPI HandleKsStream(IN PIRP Irp);
@@ -199,6 +200,9 @@ PinWavePciState(
 
     if (Request->Flags & KSPROPERTY_TYPE_SET)
     {
+        if (*State < KSSTATE_STOP || *State > KSSTATE_RUN)
+            return STATUS_INVALID_PARAMETER;
+
         // try set stream
         Status = Pin->m_Stream->SetState(*State);
 
@@ -289,9 +293,19 @@ PinWavePciDataFormat(
     if (Request->Flags & KSPROPERTY_TYPE_SET)
     {
         // try to change data format
-        PKSDATAFORMAT NewDataFormat, DataFormat = (PKSDATAFORMAT)Irp->UserBuffer;
-        ULONG Size = min(Pin->m_Format->FormatSize, DataFormat->FormatSize);
+        PKSDATAFORMAT NewDataFormat, DataFormat = (PKSDATAFORMAT)Data;
+        ULONG Size;
 
+        // the handler works on the copy that ks has made of the caller's format
+        if (IoStack->Parameters.DeviceIoControl.OutputBufferLength < sizeof(KSDATAFORMAT) ||
+            DataFormat->FormatSize < sizeof(KSDATAFORMAT) ||
+            DataFormat->FormatSize > IoStack->Parameters.DeviceIoControl.OutputBufferLength ||
+            !PcIsFormatComplete(DataFormat))
+        {
+            return STATUS_INVALID_PARAMETER;
+        }
+
+        Size = min(Pin->m_Format->FormatSize, DataFormat->FormatSize);
         if (RtlCompareMemory(DataFormat, Pin->m_Format, Size) == Size)
         {
             // format is identical
@@ -300,7 +314,8 @@ PinWavePciDataFormat(
         }
 
         // new change request
-        PC_ASSERT(Pin->m_State == KSSTATE_STOP);
+        if (Pin->m_State != KSSTATE_STOP)
+            return STATUS_INVALID_DEVICE_STATE;
         // FIXME queue a work item when Irql != PASSIVE_LEVEL
         PC_ASSERT(KeGetCurrentIrql() == PASSIVE_LEVEL);
 
@@ -356,7 +371,7 @@ PinWavePciDataFormat(
         {
             // buffer too small
             Irp->IoStatus.Information = Pin->m_Format->FormatSize;
-            return STATUS_MORE_ENTRIES;
+            return IoStack->Parameters.DeviceIoControl.OutputBufferLength ? STATUS_BUFFER_TOO_SMALL : STATUS_BUFFER_OVERFLOW;
         }
         // copy data format
         RtlMoveMemory(Data, Pin->m_Format, Pin->m_Format->FormatSize);
@@ -492,14 +507,10 @@ CPortPinWavePci::HandleKsProperty(
     if (IoStack->Parameters.DeviceIoControl.IoControlCode != IOCTL_KS_PROPERTY)
     {
         //DPRINT("Unhandled function %lx Length %x\n", IoStack->Parameters.DeviceIoControl.IoControlCode, IoStack->Parameters.DeviceIoControl.InputBufferLength);
-
-        Irp->IoStatus.Status = STATUS_SUCCESS;
-
-        IoCompleteRequest(Irp, IO_NO_INCREMENT);
-        return STATUS_SUCCESS;
+        return KsDefaultDeviceIoCompletion(IoStack->DeviceObject, Irp);
     }
 
-    Status = PcHandlePropertyWithTable(Irp,  m_Descriptor.FilterPropertySetCount, m_Descriptor.FilterPropertySet, &m_Descriptor);
+    Status = PcHandlePinProperty(&m_Mutex, Irp, &m_Descriptor);
 
     if (Status == STATUS_NOT_FOUND)
     {
@@ -783,12 +794,12 @@ CPortPinWavePci::Init(
     PSUBDEVICE_DESCRIPTOR SubDeviceDescriptor = NULL;
 
     // check if it is a source / sink pin
-    if (KsPinDescriptor->Communication == KSPIN_COMMUNICATION_SINK && KsPinDescriptor->DataFlow == KSPIN_DATAFLOW_IN)
+    if (KsPinDescriptor->DataFlow == KSPIN_DATAFLOW_IN)
     {
         // sink pin
         Capture = FALSE;
     }
-    else if (KsPinDescriptor->Communication == KSPIN_COMMUNICATION_SINK && KsPinDescriptor->DataFlow == KSPIN_DATAFLOW_OUT)
+    else if (KsPinDescriptor->DataFlow == KSPIN_DATAFLOW_OUT)
     {
         // source pin
         Capture = TRUE;
@@ -801,6 +812,8 @@ CPortPinWavePci::Init(
     }
 
     // add port / filter reference
+    KeInitializeMutex(&m_Mutex, 0);
+
     Port->AddRef();
     Filter->AddRef();
 

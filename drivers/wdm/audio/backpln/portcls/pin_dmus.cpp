@@ -524,11 +524,11 @@ CPortPinDMus::Init(
 
     RtlMoveMemory(m_Format, DataFormat, DataFormat->FormatSize);
 
-    if (KsPinDescriptor->Communication == KSPIN_COMMUNICATION_SINK && KsPinDescriptor->DataFlow == KSPIN_DATAFLOW_IN)
+    if (KsPinDescriptor->DataFlow == KSPIN_DATAFLOW_IN)
     {
         Type = DMUS_STREAM_MIDI_RENDER;
     }
-    else if (KsPinDescriptor->Communication == KSPIN_COMMUNICATION_SINK && KsPinDescriptor->DataFlow == KSPIN_DATAFLOW_OUT)
+    else if (KsPinDescriptor->DataFlow == KSPIN_DATAFLOW_OUT)
     {
         Type = DMUS_STREAM_MIDI_CAPTURE;
     }

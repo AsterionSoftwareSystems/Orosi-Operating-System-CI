@@ -98,6 +98,117 @@ FreeItem(
     ExFreePoolWithTag(Item, TAG_KS);
 }
 
+/* Copies from the memory of the caller */
+NTSTATUS
+KspReadRequest(
+    IN PIRP Irp,
+    OUT PVOID Target,
+    IN const VOID *Source,
+    IN ULONG Length)
+{
+    NTSTATUS Status = STATUS_SUCCESS;
+
+    if (Irp->RequestorMode == KernelMode)
+    {
+        RtlCopyMemory(Target, Source, Length);
+        return STATUS_SUCCESS;
+    }
+
+    _SEH2_TRY
+    {
+        ProbeForRead(Source, Length, sizeof(UCHAR));
+        RtlCopyMemory(Target, Source, Length);
+    }
+    _SEH2_EXCEPT(EXCEPTION_EXECUTE_HANDLER)
+    {
+        Status = _SEH2_GetExceptionCode();
+    }
+    _SEH2_END;
+
+    return Status;
+}
+
+NTSTATUS
+KspWriteResult(
+    IN PIRP Irp,
+    OUT PVOID Target,
+    IN const VOID *Source,
+    IN ULONG Length)
+{
+    NTSTATUS Status = STATUS_SUCCESS;
+
+    if (Irp->RequestorMode == KernelMode)
+    {
+        RtlCopyMemory(Target, Source, Length);
+        return STATUS_SUCCESS;
+    }
+
+    _SEH2_TRY
+    {
+        ProbeForWrite(Target, Length, sizeof(UCHAR));
+        RtlCopyMemory(Target, Source, Length);
+    }
+    _SEH2_EXCEPT(EXCEPTION_EXECUTE_HANDLER)
+    {
+        Status = _SEH2_GetExceptionCode();
+    }
+    _SEH2_END;
+
+    return Status;
+}
+
+NTSTATUS
+KspProbeResult(
+    IN PIRP Irp,
+    IN PVOID Target,
+    IN ULONG Length)
+{
+    NTSTATUS Status = STATUS_SUCCESS;
+
+    if (Irp->RequestorMode == KernelMode)
+        return STATUS_SUCCESS;
+
+    _SEH2_TRY
+    {
+        ProbeForWrite(Target, Length, sizeof(UCHAR));
+    }
+    _SEH2_EXCEPT(EXCEPTION_EXECUTE_HANDLER)
+    {
+        Status = _SEH2_GetExceptionCode();
+    }
+    _SEH2_END;
+
+    return Status;
+}
+
+/* The I/O manager frees the buffer when the request is completed */
+NTSTATUS
+KspAllocateRequestBuffer(
+    IN PIRP Irp,
+    IN ULONG Length)
+{
+    PVOID Buffer = AllocateItem(NonPagedPool, Length);
+
+    if (!Buffer)
+        return STATUS_INSUFFICIENT_RESOURCES;
+
+    KspFreeRequestBuffer(Irp);
+    Irp->AssociatedIrp.SystemBuffer = Buffer;
+    Irp->Flags |= IRP_DEALLOCATE_BUFFER | IRP_BUFFERED_IO;
+    return STATUS_SUCCESS;
+}
+
+VOID
+KspFreeRequestBuffer(
+    IN PIRP Irp)
+{
+    if (Irp->AssociatedIrp.SystemBuffer && (Irp->Flags & IRP_DEALLOCATE_BUFFER))
+        ExFreePool(Irp->AssociatedIrp.SystemBuffer);
+
+    Irp->AssociatedIrp.SystemBuffer = NULL;
+    Irp->Flags &= ~(IRP_DEALLOCATE_BUFFER | IRP_BUFFERED_IO | IRP_INPUT_OPERATION);
+}
+
 NTSTATUS
 KspCopyCreateRequest(
     IN PIRP Irp,

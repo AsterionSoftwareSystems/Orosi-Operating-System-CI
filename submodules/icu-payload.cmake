@@ -1,19 +1,25 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # SPDX-FileCopyrightText: 2026 Ahmed ARIF
 #
-# Full ICU icu.dll of a LiberNT release. When the pinned payload is verified the
+# Full ICU icu.dll of a release. When the pinned payload is verified the
 # image ships it (ICU_PAYLOAD_DLL, ICU_PAYLOAD_LICENSE) in place of the stub, as
 # Windows ships icu.dll; without it the stub stays and the second stage installs
-# libernt-icu-<release>-<arch>.msi over it. The payload icu.dll is cataloged so
+# the package of [ICU.<arch>] in oobeapps.inf over it. The payload icu.dll is cataloged so
 # code integrity accepts it either way.
 # sdk/tools/icu_payload.py builds the payload.
 
 set(ICU_PAYLOAD_RELEASE "72.1-1")
+set(_payload_repository "LiberNT/LiberNT")
+set(_payload_prefix "libernt-icu")
+if(ARCH STREQUAL "amd64")
+    set(ICU_PAYLOAD_RELEASE "79.1-1")
+    set(_payload_repository "LeewayOpenSoftware/Orosi")
+    set(_payload_prefix "orosi-icu")
+endif()
 set(ICU_PAYLOAD_SHA256_arm64 "9d5d74e3f85066116953d168303d0577e2a218bfc48ed12b003fb9339906e8c8")
-# amd64: the published release asset, reproduced from the SHASUM512-verified icu4c-72_1 source.
-set(ICU_PAYLOAD_SHA256_amd64 "5c583b89b122298d6e9765a2537ad30dea7327a1a1ac13a62ab9048aa67f53aa")
+set(ICU_PAYLOAD_SHA256_amd64 "373dc979feb52a5198e84b7eb0fc1a73970b23647b233c78cd0cd39bbc3b69e4")
 # The dll that actually ships, checked after the extract below; empty means "do not check".
-set(ICU_PAYLOAD_DLL_SHA256_amd64 "b579d2c841e62fddf26d6ccb337e29eb8c8eddb629ddb103976d1578cb6cb3b5")
+set(ICU_PAYLOAD_DLL_SHA256_amd64 "cb6729a77f595f1d57b6c35ccfaadef8c3e1ee11dcc2bf9788613984379fb63f")
 # i386: a provisional local-build hash that matches nothing, so the stub stays; rebuild it the way
 # amd64 was done when i386 is wanted.
 set(ICU_PAYLOAD_SHA256_i386 "bb2057ed660e78538afc28bb39904ec72ecf3279375840ff88f4751aacd5b2bc")
@@ -25,7 +31,7 @@ if(ARM64EC_RUNTIME)
     return()
 endif()
 
-set(_payload_name "libernt-icu-${ICU_PAYLOAD_RELEASE}-${ARCH}.zip")
+set(_payload_name "${_payload_prefix}-${ICU_PAYLOAD_RELEASE}-${ARCH}.zip")
 set(_payload_dir "${REACTOS_BINARY_DIR}/submodules/icu-payload")
 set(_payload_extract "${_payload_dir}/${ICU_PAYLOAD_RELEASE}")
 file(MAKE_DIRECTORY "${_payload_dir}")
@@ -41,7 +47,7 @@ else()
         return()
     endif()
     set(_payload_zip "${_payload_dir}/${_payload_name}")
-    libernt_download_payload(LiberNT/LiberNT "icu-${ICU_PAYLOAD_RELEASE}" "${_payload_name}"
+    libernt_download_payload("${_payload_repository}" "icu-${ICU_PAYLOAD_RELEASE}" "${_payload_name}"
         "${_payload_zip}" "${_payload_hash}" _payload_error)
     if(NOT _payload_error STREQUAL "")
         if(ARCH STREQUAL "amd64")

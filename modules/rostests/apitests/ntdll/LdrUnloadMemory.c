@@ -1,0 +1,117 @@
+/*
+ * PROJECT:     LiberNT API tests
+ * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
+ * PURPOSE:     Loading and unloading a DLL again and again keeps the heap level and its thread data fresh
+ * COPYRIGHT:   Copyright 2026 Leeway Open Software
+ */
+
+#include "precomp.h"
+
+#define ROUNDS 100
+
+typedef ULONG (WINAPI *PFN_EXCHANGE)(PVOID *, ULONG);
+
+static HANDLE s_hGo, s_hDone;
+static PFN_EXCHANGE volatile s_pfnExchange;
+static ULONG s_Seen;
+
+static DWORD WINAPI Worker(PVOID Parameter)
+{
+    while (WaitForSingleObject(s_hGo, INFINITE) == WAIT_OBJECT_0 && s_pfnExchange)
+    {
+        s_Seen = s_pfnExchange(NtCurrentTeb()->ThreadLocalStoragePointer, 0x5678);
+        SetEvent(s_hDone);
+    }
+    return 0;
+}
+
+static ULONG CountBlocks(void)
+{
+    PROCESS_HEAP_ENTRY Entry = { NULL };
+    ULONG Count = 0;
+
+    HeapLock(GetProcessHeap());
+    while (HeapWalk(GetProcessHeap(), &Entry))
+    {
+        if (Entry.wFlags & PROCESS_HEAP_ENTRY_BUSY)
+            Count++;
+    }
+    HeapUnlock(GetProcessHeap());
+    return Count;
+}
+
+static BOOL ExtractDll(PCWSTR Path)
+{
+    HRSRC hResource = FindResourceW(NULL, MAKEINTRESOURCEW(106), MAKEINTRESOURCEW(10));
+    HGLOBAL hGlobal = hResource ? LoadResource(NULL, hResource) : NULL;
+    HANDLE hFile;
+    DWORD Written;
+    BOOL Ret;
+
+    if (!hGlobal)
+        return FALSE;
+    hFile = CreateFileW(Path, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (hFile == INVALID_HANDLE_VALUE)
+        return FALSE;
+    Ret = WriteFile(hFile, LockResource(hGlobal), SizeofResource(NULL, hResource), &Written, NULL);
+    CloseHandle(hFile);
+    return Ret;
+}
+
+static void Round(PCWSTR Path)
+{
+    HMODULE hModule = LoadLibraryW(Path);
+    PFN_EXCHANGE pfnExchange;
+
+    ok(hModule != NULL, "LoadLibraryW failed with %lu\n", GetLastError());
+    if (!hModule)
+        return;
+
+    pfnExchange = (PFN_EXCHANGE)GetProcAddress(hModule, "ExchangeTlsValue");
+    ok(pfnExchange != NULL, "ExchangeTlsValue is missing\n");
+    if (pfnExchange)
+    {
+        ok_hex(pfnExchange(NtCurrentTeb()->ThreadLocalStoragePointer, 0x9abc), 0x1234);
+        s_pfnExchange = pfnExchange;
+        SetEvent(s_hGo);
+        ok(WaitForSingleObject(s_hDone, 10000) == WAIT_OBJECT_0, "The other thread did not answer\n");
+        ok_hex(s_Seen, 0x1234);
+        ok_hex(pfnExchange(NtCurrentTeb()->ThreadLocalStoragePointer, 0), 0x9abc);
+    }
+    ok(FreeLibrary(hModule), "FreeLibrary failed with %lu\n", GetLastError());
+}
+
+START_TEST(LdrUnloadMemory)
+{
+    WCHAR Directory[MAX_PATH], Path[MAX_PATH];
+    HANDLE hThread;
+    ULONG Before, After, i;
+
+    GetTempPathW(ARRAYSIZE(Directory), Directory);
+    if (!GetTempFileNameW(Directory, L"ltl", 0, Path) || !ExtractDll(Path))
+    {
+        skip("Cannot extract the test DLL: %lu\n", GetLastError());
+        return;
+    }
+
+    s_hGo = CreateEventW(NULL, FALSE, FALSE, NULL);
+    s_hDone = CreateEventW(NULL, FALSE, FALSE, NULL);
+    hThread = CreateThread(NULL, 0, Worker, NULL, 0, NULL);
+    ok(hThread != NULL, "CreateThread failed with %lu\n", GetLastError());
+
+    for (i = 0; i < 10; i++)
+        Round(Path);
+    Before = CountBlocks();
+    for (i = 0; i < ROUNDS; i++)
+        Round(Path);
+    After = CountBlocks();
+    ok(After < Before + ROUNDS / 2, "The heap went from %lu to %lu blocks\n", Before, After);
+
+    s_pfnExchange = NULL;
+    SetEvent(s_hGo);
+    WaitForSingleObject(hThread, 10000);
+    CloseHandle(hThread);
+    CloseHandle(s_hGo);
+    CloseHandle(s_hDone);
+    DeleteFileW(Path);
+}

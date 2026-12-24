@@ -88,9 +88,12 @@ TestMask(PCWSTR Input, BOOL Accepted, ACCESS_MASK Mask)
     PACCESS_ALLOWED_ACE Ace;
 
     Result = ConvertStringSecurityDescriptorToSecurityDescriptorW(Input, SDDL_REVISION_1, &Descriptor, NULL);
-    ok(Result == Accepted, "%s: result %d, error %lu\n", wine_dbgstr_w(Input), Result, GetLastError());
+    ok(Result == Accepted, "%s: result %d\n", wine_dbgstr_w(Input), Result);
     if (!Result)
+    {
+        ok(GetLastError() == ERROR_INVALID_ACL, "%s: error %lu\n", wine_dbgstr_w(Input), GetLastError());
         return;
+    }
 
     ok(GetSecurityDescriptorDacl(Descriptor, &Present, &Dacl, &Defaulted) && Present && Dacl, "%s: no DACL\n", wine_dbgstr_w(Input));
     if (Dacl && GetAce(Dacl, 0, (PVOID *)&Ace))

@@ -18,6 +18,18 @@ static BOOLEAN CanTakeConnection( PAFD_FCB FCB ) {
            !FCB->CleanedUp;
 }
 
+/* Waits only for an unused endpoint. A listener is never unused again, so two listeners cannot wait for each other */
+static BOOLEAN LockUnusedEndpoint( PAFD_FCB FCB ) {
+    return *(volatile SOCKET_STATE *)&FCB->SharedData.State == SOCKET_STATE_CREATED &&
+           SocketAcquireStateLock( FCB );
+}
+
+VOID AfdFreeQueuedConnection( PAFD_TDI_OBJECT_QELT Qelt ) {
+    if( Qelt->ConnInfo )
+        ExFreePoolWithTag( Qelt->ConnInfo, TAG_AFD_TDI_CONNECTION_INFORMATION );
+    ExFreePoolWithTag( Qelt, TAG_AFD_ACCEPT_QUEUE );
+}
+
 /* Gives the connection to the endpoint, or closes it and leaves the endpoint unused */
 static NTSTATUS TakeConnection( PAFD_FCB FCB, PAFD_TDI_OBJECT_QELT Qelt ) {
     PTDI_CONNECTION_INFORMATION CallInfo = NULL, ReturnInfo = NULL;
@@ -70,8 +82,14 @@ static NTSTATUS SatisfyAccept( PAFD_DEVICE_EXTENSION DeviceExt,
 
     UNREFERENCED_PARAMETER(DeviceExt);
 
-    if( !SocketAcquireStateLock( FCB ) )
-        return LostSocket( Irp );
+    if( !LockUnusedEndpoint( FCB ) ) {
+        if( Irp->MdlAddress ) UnlockRequest( Irp, IoGetCurrentIrpStackLocation( Irp ) );
+        Irp->IoStatus.Status = STATUS_INVALID_PARAMETER;
+        Irp->IoStatus.Information = 0;
+        (void)IoSetCancelRoutine(Irp, NULL);
+        IoCompleteRequest( Irp, IO_NETWORK_INCREMENT );
+        return STATUS_INVALID_PARAMETER;
+    }
 
     /* A refused connection keeps its place in the queue */
     if( !CanTakeConnection( FCB ) )
@@ -80,7 +98,7 @@ static NTSTATUS SatisfyAccept( PAFD_DEVICE_EXTENSION DeviceExt,
     AFD_DbgPrint(MID_TRACE,("Completing a real accept (FCB %p)\n", FCB));
 
     Status = TakeConnection( FCB, Qelt );
-    ExFreePoolWithTag( Qelt, TAG_AFD_ACCEPT_QUEUE );
+    AfdFreeQueuedConnection( Qelt );
 
     return UnlockAndMaybeComplete( FCB, Status, Irp, 0 );
 }
@@ -205,10 +223,10 @@ static NTSTATUS SatisfySuperAccept( PAFD_FCB FCB, PIRP Irp,
     BOOLEAN Taken = FALSE;
     NTSTATUS Status;
 
-    if( !SocketAcquireStateLock( AcceptFCB ) ) {
-        Status = STATUS_FILE_CLOSED;
+    /* As on Windows 11, closing the new socket cancels the request */
+    if( !LockUnusedEndpoint( AcceptFCB ) ) {
+        Status = AcceptFCB->CleanedUp ? STATUS_CANCELLED : STATUS_INVALID_PARAMETER;
     } else if( !CanTakeConnection( AcceptFCB ) ) {
-        /* As on Windows 11, closing the new socket cancels the request */
         Status = AcceptFCB->CleanedUp ? STATUS_CANCELLED : STATUS_INVALID_PARAMETER;
         SocketStateUnlock( AcceptFCB );
     } else {
@@ -233,7 +251,7 @@ static NTSTATUS SatisfySuperAccept( PAFD_FCB FCB, PIRP Irp,
                                           Qelt->ConnInfo->RemoteAddress );
 
     if( Taken )
-        ExFreePoolWithTag( Qelt, TAG_AFD_ACCEPT_QUEUE );
+        AfdFreeQueuedConnection( Qelt );
 
     if( NT_SUCCESS(Status) && Info->ReceiveDataLength &&
         SocketAcquireStateLock( AcceptFCB ) ) {
@@ -348,8 +366,19 @@ static NTSTATUS NTAPI ListenComplete( PDEVICE_OBJECT DeviceObject,
                ( Qelt->ConnInfo->RemoteAddress,
                  FCB->ListenIrp.ConnectionReturnInfo->RemoteAddress );
             InsertTailList( &FCB->PendingConnections, &Qelt->ListEntry );
+        } else {
+            ExFreePoolWithTag( Qelt, TAG_AFD_ACCEPT_QUEUE );
         }
     }
+
+    /* The queue owns the connection now. One that cannot be queued is closed */
+    if( !NT_SUCCESS(Status) ) {
+        TdiDisassociateAddressFile( FCB->Connection.Object );
+        ObDereferenceObject( FCB->Connection.Object );
+        ZwClose( FCB->Connection.Handle );
+    }
+    FCB->Connection.Object = NULL;
+    FCB->Connection.Handle = INVALID_HANDLE_VALUE;
 
     /* Go on with the next waiting request if one did not use the connection */
     while( !IsListEmpty( &FCB->PendingIrpList[FUNCTION_PREACCEPT] ) &&
@@ -776,7 +805,7 @@ NTSTATUS AfdDeferAccept( PDEVICE_OBJECT DeviceObject, PIRP Irp,
             TdiDisassociateAddressFile( Qelt->Object.Object );
             ObDereferenceObject( Qelt->Object.Object );
             ZwClose( Qelt->Object.Handle );
-            ExFreePoolWithTag( Qelt, TAG_AFD_ACCEPT_QUEUE );
+            AfdFreeQueuedConnection( Qelt );
 
             if( IsListEmpty( &FCB->PendingConnections ) )
                 FCB->PollState &= ~AFD_EVENT_ACCEPT;

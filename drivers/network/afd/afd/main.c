@@ -559,7 +559,7 @@ AfdRundownTdi(PAFD_FCB FCB, PFILE_OBJECT FileObject)
         ObDereferenceObject(Qelt->Object.Object);
         ZwClose(Qelt->Object.Handle);
 
-        ExFreePoolWithTag(Qelt, TAG_AFD_ACCEPT_QUEUE);
+        AfdFreeQueuedConnection(Qelt);
     }
 
     SocketStateUnlock( FCB );

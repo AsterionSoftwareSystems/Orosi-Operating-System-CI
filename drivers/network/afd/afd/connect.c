@@ -308,6 +308,18 @@ AfdRouteSourceAddress(
     FCB->ConnectedSourceAddress = Source.Ipv4.sin_addr.s_addr;
 }
 
+VOID AfdCloseConnection( PAFD_FCB FCB ) {
+    if( FCB->Connection.Object ) {
+        TdiDisassociateAddressFile( FCB->Connection.Object );
+        ObDereferenceObject( FCB->Connection.Object );
+        FCB->Connection.Object = NULL;
+    }
+    if( FCB->Connection.Handle != INVALID_HANDLE_VALUE ) {
+        ZwClose( FCB->Connection.Handle );
+        FCB->Connection.Handle = INVALID_HANDLE_VALUE;
+    }
+}
+
 NTSTATUS
 WarmSocketForConnection(PAFD_FCB FCB) {
     NTSTATUS Status;
@@ -317,6 +329,12 @@ WarmSocketForConnection(PAFD_FCB FCB) {
         return STATUS_NO_SUCH_DEVICE;
     }
 
+    /* Start with a new connection object */
+    ASSERT( !FCB->Connection.Object ||
+            (!FCB->ListenIrp.InFlightRequest && !FCB->ConnectIrp.InFlightRequest &&
+             !FCB->ReceiveIrp.InFlightRequest) );
+    AfdCloseConnection( FCB );
+
     Status = TdiOpenConnectionEndpointFile(&FCB->TdiDeviceName,
                                            &FCB->Connection.Handle,
                                            &FCB->Connection.Object );
@@ -324,6 +342,8 @@ WarmSocketForConnection(PAFD_FCB FCB) {
     if( NT_SUCCESS(Status) ) {
         Status = TdiAssociateAddressFile( FCB->AddressFile.Handle,
                                           FCB->Connection.Object );
+        if( !NT_SUCCESS(Status) )
+            AfdCloseConnection( FCB );
     }
 
     return Status;
@@ -754,7 +774,7 @@ AfdStreamSocketConnect(PDEVICE_OBJECT DeviceObject, PIRP Irp,
             TaBuildNullTransportAddress( ConnectReq->RemoteAddress.Address[0].AddressType );
 
         if( FCB->LocalAddress ) {
-            Status = WarmSocketForBind( FCB, AFD_SHARE_WILDCARD );
+            Status = WarmSocketForBind( FCB, AFD_SHARE_WILDCARD, NULL );
 
             if( NT_SUCCESS(Status) )
                 FCB->SharedData.State = SOCKET_STATE_BOUND;

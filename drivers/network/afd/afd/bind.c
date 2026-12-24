@@ -10,7 +10,7 @@
 
 #include "afd.h"
 
-NTSTATUS WarmSocketForBind( PAFD_FCB FCB, ULONG ShareType ) {
+NTSTATUS WarmSocketForBind( PAFD_FCB FCB, ULONG ShareType, PHANDLE UserHandle ) {
     NTSTATUS Status;
     ULONG ReceiveWindowAllocationSize;
 
@@ -34,7 +34,21 @@ NTSTATUS WarmSocketForBind( PAFD_FCB FCB, ULONG ShareType ) {
     if (!NT_SUCCESS(Status))
         return Status;
 
-    if (FCB->Flags & AFD_ENDPOINT_CONNECTIONLESS)
+    /* Before the receive below starts, so that the address file can be closed on failure */
+    if (UserHandle)
+    {
+        Status = ObOpenObjectByPointer(FCB->AddressFile.Object,
+                                       0,
+                                       NULL,
+                                       GENERIC_READ | GENERIC_WRITE,
+                                       *IoFileObjectType,
+                                       KernelMode,
+                                       UserHandle);
+        if (!NT_SUCCESS(Status))
+            *UserHandle = NULL;
+    }
+
+    if (NT_SUCCESS(Status) && (FCB->Flags & AFD_ENDPOINT_CONNECTIONLESS))
     {
         if (NT_SUCCESS(Status) && !FCB->Recv.Window)
         {
@@ -71,6 +85,20 @@ NTSTATUS WarmSocketForBind( PAFD_FCB FCB, ULONG ShareType ) {
         }
     }
 
+    if (!NT_SUCCESS(Status))
+    {
+        ASSERT(!FCB->ReceiveIrp.InFlightRequest);
+        if (UserHandle && *UserHandle)
+        {
+            ObCloseHandle(*UserHandle, UserMode);
+            *UserHandle = NULL;
+        }
+        ObDereferenceObject(FCB->AddressFile.Object);
+        FCB->AddressFile.Object = NULL;
+        ZwClose(FCB->AddressFile.Handle);
+        FCB->AddressFile.Handle = INVALID_HANDLE_VALUE;
+    }
+
     AFD_DbgPrint(MID_TRACE,("Returning %x\n", Status));
 
     return Status;
@@ -102,9 +130,19 @@ AfdBindSocket(PDEVICE_OBJECT DeviceObject, PIRP Irp,
         return UnlockAndMaybeComplete( FCB, STATUS_INVALID_PARAMETER,
                                        Irp, 0 );
 
+    /* As on Windows 11, an endpoint is bound once */
+    if (FCB->SharedData.State != SOCKET_STATE_CREATED)
+        return UnlockAndMaybeComplete( FCB, STATUS_INVALID_PARAMETER,
+                                       Irp, 0 );
+
     if (FCB->LocalAddress)
     {
         ExFreePoolWithTag(FCB->LocalAddress, TAG_AFD_TRANSPORT_ADDRESS);
+    }
+    if (FCB->AddressFrom)
+    {
+        ExFreePoolWithTag(FCB->AddressFrom, TAG_AFD_TDI_CONNECTION_INFORMATION);
+        FCB->AddressFrom = NULL;
     }
 
     FCB->LocalAddress = TaCopyTransportAddress( &BindReq->Address );
@@ -112,23 +150,15 @@ AfdBindSocket(PDEVICE_OBJECT DeviceObject, PIRP Irp,
     if( FCB->LocalAddress )
         Status = TdiBuildConnectionInfo( &FCB->AddressFrom,
                                          FCB->LocalAddress );
+    else
+        Status = STATUS_NO_MEMORY;
 
     if( NT_SUCCESS(Status) )
-        Status = WarmSocketForBind( FCB, BindReq->ShareType );
+        Status = WarmSocketForBind( FCB, BindReq->ShareType, &UserHandle );
     AFD_DbgPrint(MID_TRACE,("FCB->Flags %x\n", FCB->Flags));
 
     if (NT_SUCCESS(Status))
-    {
-        Status = ObOpenObjectByPointer(FCB->AddressFile.Object,
-                                       0,
-                                       NULL,
-                                       GENERIC_READ | GENERIC_WRITE,
-                                       *IoFileObjectType,
-                                       KernelMode,
-                                       &UserHandle);
-        if (NT_SUCCESS(Status))
-            FCB->SharedData.State = SOCKET_STATE_BOUND;
-    }
+        FCB->SharedData.State = SOCKET_STATE_BOUND;
 
     /* MSAFD relies on us returning the address file handle in the IOSB */
     return UnlockAndMaybeComplete( FCB, Status, Irp,

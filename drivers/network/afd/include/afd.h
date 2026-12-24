@@ -12,6 +12,7 @@
 #define _AFD_H
 
 #include <ntifs.h>
+#include <ndk/obfuncs.h>
 #include <ndk/obtypes.h>
 #include <tdi.h>
 #include <tdikrnl.h>
@@ -312,7 +313,7 @@ typedef struct _AFD_FCB {
 
 /* bind.c */
 
-NTSTATUS WarmSocketForBind( PAFD_FCB FCB, ULONG ShareType );
+NTSTATUS WarmSocketForBind( PAFD_FCB FCB, ULONG ShareType, PHANDLE UserHandle );
 NTSTATUS NTAPI
 AfdBindSocket(PDEVICE_OBJECT DeviceObject, PIRP Irp,
 	      PIO_STACK_LOCATION IrpSp);
@@ -320,6 +321,7 @@ AfdBindSocket(PDEVICE_OBJECT DeviceObject, PIRP Irp,
 /* connect.c */
 
 NTSTATUS MakeSocketIntoConnection( PAFD_FCB FCB );
+VOID AfdCloseConnection( PAFD_FCB FCB );
 NTSTATUS WarmSocketForConnection( PAFD_FCB FCB );
 NTSTATUS NTAPI
 AfdStreamSocketConnect(PDEVICE_OBJECT DeviceObject, PIRP Irp,
@@ -385,6 +387,7 @@ AfdGetPeerName( PDEVICE_OBJECT DeviceObject, PIRP Irp,
 /* listen.c */
 NTSTATUS AfdSuperAccept( PDEVICE_OBJECT DeviceObject, PIRP Irp,
                          PIO_STACK_LOCATION IrpSp );
+VOID AfdFreeQueuedConnection( PAFD_TDI_OBJECT_QELT Qelt );
 VOID AfdSuperAcceptRelease( PIRP Irp );
 VOID AfdCompleteAcceptData( PIRP Irp, NTSTATUS Status, ULONG_PTR Information );
 NTSTATUS AfdWaitForListen( PDEVICE_OBJECT DeviceObject, PIRP Irp,

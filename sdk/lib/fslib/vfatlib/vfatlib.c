@@ -601,9 +601,10 @@ VfatChkdsk(
     {
         if (!(FsCheckFlags & FSCHECK_READ_WRITE) && !(FsCheckFlags & FSCHECK_INTERACTIVE))
         {
+            /* TRUE as in NtfsChkdsk(): the check worked, autochk now has to repair */
             fs_close(FALSE);
             *ExitStatus = (ULONG)STATUS_DISK_CORRUPT_ERROR;
-            return FALSE;
+            return TRUE;
         }
     }
 

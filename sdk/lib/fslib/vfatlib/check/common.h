@@ -57,6 +57,7 @@ void *alloc(int size);
 void *vfalloc(int size);
 void *vfcalloc(int size, int count);
 void vffree(void *ptr);
+DECLSPEC_NORETURN void vfexit(int exitcode);
 #endif
 
 /* mallocs SIZE bytes and returns a pointer to the data. Terminates the program

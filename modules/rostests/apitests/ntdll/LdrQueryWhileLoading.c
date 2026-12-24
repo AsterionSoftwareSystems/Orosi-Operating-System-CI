@@ -192,6 +192,9 @@ static DWORD WINAPI LoadThread(PVOID Parameter)
     while (!s_Stop)
     {
         Module = LoadLibraryW(Parameter);
+        /* Gives the others a chance to find it */
+        if (s_Loads & 1)
+            Sleep(1);
         if (!Module || GetProcAddress(Module, "NoSuchFunction") || !FreeLibrary(Module))
             InterlockedIncrement(&s_Errors);
         InterlockedIncrement(&s_Loads);
@@ -278,6 +281,7 @@ BOOL extract_resource(const WCHAR* Filename, LPCWSTR ResourceName);
 static WCHAR s_LoadingPath[MAX_PATH];
 static HMODULE s_hLoading;
 static ULONG s_Returned;
+static volatile LONG s_Started;
 
 static int LoadingHandle(void)
 {
@@ -321,6 +325,7 @@ static volatile LONG s_LoadingResults[ARRAYSIZE(s_LoadingQueries)];
 
 static DWORD WINAPI LoadingThread(PVOID Parameter)
 {
+    InterlockedIncrement(&s_Started);
     WaitForSingleObject(s_hInside, INFINITE);
     s_LoadingResults[(ULONG_PTR)Parameter] = s_LoadingQueries[(ULONG_PTR)Parameter].Function();
     return 0;
@@ -362,6 +367,9 @@ static void Test_DllMain(void)
         s_LoadingResults[i] = -1;
         s_LoadingThreads[i] = CreateThread(NULL, 0, LoadingThread, (PVOID)(ULONG_PTR)i, 0, NULL);
     }
+    /* A thread needs the loader lock to start */
+    while (s_Started != ARRAYSIZE(s_LoadingThreads))
+        Sleep(10);
     g_DllMainHook = LoadingDllMain;
     Module = LoadLibraryW(s_LoadingPath);
     ok(Module != NULL && Module == s_hLoading, "LoadLibraryW returned %p, error %lu\n", Module, GetLastError());

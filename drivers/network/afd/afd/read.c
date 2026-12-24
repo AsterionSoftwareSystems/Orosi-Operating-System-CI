@@ -596,7 +596,7 @@ SatisfyPacketRecvRequest( PAFD_FCB FCB, PIRP Irp,
     UINT ControlLength = 0;
     ULONG MsgFlags = 0;
     PAFD_MAPBUF Map;
-    BOOLEAN ExtraBuffers = CheckUnlockExtraBuffers(FCB, IrpSp);
+    BOOLEAN ExtraBuffers = CheckUnlockExtraBuffers(IrpSp);
     BOOLEAN Message = ExtraBuffers && AfdIsRecvMsgRequest(Irp, IrpSp);
 
     Map = (PAFD_MAPBUF)(RecvReq->BufferArray +
@@ -984,7 +984,7 @@ PacketSocketRecvProcess(
             RecvReq = GetLockedData(NextIrp, NextIrpSp);
             NextIrp->IoStatus.Status = STATUS_FILE_CLOSED;
             NextIrp->IoStatus.Information = 0;
-            UnlockBuffers(RecvReq->BufferArray, RecvReq->BufferCount, CheckUnlockExtraBuffers(FCB, NextIrpSp));
+            UnlockBuffers(RecvReq->BufferArray, RecvReq->BufferCount, CheckUnlockExtraBuffers(NextIrpSp));
             if( NextIrp->MdlAddress ) UnlockRequest( NextIrp, IoGetCurrentIrpStackLocation( NextIrp ) );
             (void)IoSetCancelRoutine(NextIrp, NULL);
             IoCompleteRequest( NextIrp, IO_NETWORK_INCREMENT );
@@ -1106,7 +1106,7 @@ SatisfyRequests:
         }
 
         AFD_DbgPrint(MID_TRACE,("Unlocking\n"));
-        UnlockBuffers( RecvReq->BufferArray, RecvReq->BufferCount, CheckUnlockExtraBuffers(FCB, NextIrpSp) );
+        UnlockBuffers( RecvReq->BufferArray, RecvReq->BufferCount, CheckUnlockExtraBuffers(NextIrpSp) );
         if ( NextIrp->MdlAddress ) UnlockRequest( NextIrp, IoGetCurrentIrpStackLocation( NextIrp ) );
 
         AFD_DbgPrint(MID_TRACE,("Completing\n"));
@@ -1198,6 +1198,10 @@ AfdPacketSocketReadData(PDEVICE_OBJECT DeviceObject, PIRP Irp,
     AFD_DbgPrint(MID_TRACE,("Called on %p\n", FCB));
 
     if( !SocketAcquireStateLock( FCB ) ) return LostSocket( Irp );
+
+    /* Datagram endpoints only */
+    if (!(FCB->Flags & AFD_ENDPOINT_CONNECTIONLESS))
+        return UnlockAndMaybeComplete(FCB, STATUS_INVALID_PARAMETER, Irp, 0);
 
     FCB->EventSelectDisabled &= ~AFD_EVENT_RECEIVE;
 

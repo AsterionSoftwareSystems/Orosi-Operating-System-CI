@@ -194,6 +194,16 @@ UhciGetIsoPacketPhysicalAddress(IN PUSBPORT_SCATTER_GATHER_LIST SgList,
             ElementOffset = Offset - ElementStart;
             *PhysicalAddress = SgElement->SgPhysicalAddress.LowPart + ElementOffset;
             *ChunkLength = ElementEnd - Offset;
+
+            /* A packet has to go out in one TD, the elements end at every page */
+            while (*ChunkLength < RemainingLength &&
+                   ++Index < SgList->SgElementCount &&
+                   SgList->SgElement[Index].SgPhysicalAddress.LowPart ==
+                       *PhysicalAddress + *ChunkLength)
+            {
+                *ChunkLength += SgList->SgElement[Index].SgTransferLength;
+            }
+
             if (*ChunkLength > RemainingLength)
                 *ChunkLength = RemainingLength;
             return TRUE;

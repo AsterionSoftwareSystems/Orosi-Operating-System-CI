@@ -2,15 +2,16 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 Ahmed ARIF <arif.ing@outlook.com>
 #
-# Builds the LGPL FFmpeg payload of a LiberNT release from a build directory
+# Builds the LGPL FFmpeg payload of an Orosi release from a build directory
 # configured with -DENABLE_FFMPEG=ON -DFFMPEG_FROM_SOURCE=ON:
-#   libernt-ffmpeg-<release>-<arch>.zip  headers for the build, system32 DLLs, licenses
-#   libernt-ffmpeg-<release>-<arch>.msi  the DLLs the second stage installs
+#   orosi-ffmpeg-<release>-<arch>.zip  headers for the build, system32 DLLs, licenses
+#   orosi-ffmpeg-<release>-<arch>.msi  the DLLs the second stage installs
 # The MSI is written by wixl and msibuild (msitools).
 
 import argparse
 import hashlib
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -47,7 +48,7 @@ def write_zip(root, source_release, arch, release, output):
             archive.write(root / "bin" / dll, Path("system32") / dll)
         archive.write(root / LICENSE, Path("licenses") / LICENSE)
         archive.writestr("payload.json", json.dumps({
-            "name": "libernt-ffmpeg",
+            "name": "orosi-ffmpeg",
             "release": release,
             "arch": arch,
             "ffmpeg": source_release,
@@ -67,10 +68,10 @@ def write_msi(root, arch, release, version, output, work):
     wxs = work / "ffmpeg.wxs"
     wxs.write_text(f'''<?xml version="1.0" encoding="utf-8"?>
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
-  <Product Id="*" Name="LiberNT FFmpeg {release}" Language="1033" Version="{version}"
-           Manufacturer="LiberNT" UpgradeCode="{upgrade}">
+  <Product Id="*" Name="Orosi FFmpeg {release}" Language="1033" Version="{version}"
+           Manufacturer="Orosi" UpgradeCode="{upgrade}">
     <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine"/>
-    <MajorUpgrade DowngradeErrorMessage="A newer LiberNT FFmpeg is already installed."/>
+    <MajorUpgrade DowngradeErrorMessage="A newer Orosi FFmpeg is already installed."/>
     <Media Id="1" Cabinet="ffmpeg.cab" EmbedCab="yes"/>
     <Directory Id="TARGETDIR" Name="SourceDir">
       <Directory Id="{folder}">
@@ -91,7 +92,7 @@ def write_msi(root, arch, release, version, output, work):
 ''')
     subprocess.run(["wixl", "-a", wixl_arch, "-o", str(output), str(wxs)], check=True)
     if arch == "arm64":
-        subprocess.run(["msibuild", str(output), "-s", f"LiberNT FFmpeg {release}", "LiberNT",
+        subprocess.run(["msibuild", str(output), "-s", f"Orosi FFmpeg {release}", "Orosi",
                         template, "{" + str(uuid.uuid4()).upper() + "}"], check=True)
 
 
@@ -99,7 +100,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--build-dir", required=True, type=Path)
     parser.add_argument("--arch", required=True, choices=sorted(MSI_ARCH))
-    parser.add_argument("--release", required=True, help="payload release, e.g. n8.1.3-1")
+    parser.add_argument("--release", required=True, help="payload release, e.g. n8.1.3-2")
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--no-build", action="store_true", help="package an existing ffmpeg-install")
     args = parser.parse_args()
@@ -115,16 +116,24 @@ def main():
     if missing or not (root / LICENSE).is_file() or not (root / "include" / "libavcodec" / "avcodec.h").is_file():
         sys.exit(f"{root} is not a complete FFmpeg install: {missing}")
 
+    # FFmpeg puts its configure line into every library
+    private = [dll for dll in DLLS
+               if re.search(rb"(?<![\w.-])(/home/|/Users/|[A-Za-z]:[/\\]+Users[/\\])", (root / "bin" / dll).read_bytes())]
+    if private:
+        sys.exit(f"these files name a user folder of this machine, build in a neutral folder: {private}")
+
     cache = (args.build_dir / "CMakeCache.txt").read_text()
     source_dir = Path(next(line.split("=", 1)[1] for line in cache.splitlines()
                            if line.startswith("CMAKE_HOME_DIRECTORY:")))
     source_release = (source_dir / "submodules" / "ffmpeg" / "RELEASE").read_text().strip()
     numbers = [int(part) for part in source_release.split(".")[:3]]
     numbers += [0] * (3 - len(numbers))
-    version = ".".join(str(n) for n in numbers + [int(args.release.rsplit("-", 1)[1])])
+    # Windows Installer compares three fields only, so the package release goes into the third
+    numbers[2] = numbers[2] * 100 + int(args.release.rsplit("-", 1)[1])
+    version = ".".join(str(n) for n in numbers)
 
     args.out.mkdir(parents=True, exist_ok=True)
-    stem = f"libernt-ffmpeg-{args.release}-{args.arch}"
+    stem = f"orosi-ffmpeg-{args.release}-{args.arch}"
     with tempfile.TemporaryDirectory() as work:
         write_zip(root, source_release, args.arch, args.release, args.out / f"{stem}.zip")
         write_msi(root, args.arch, args.release, version, args.out / f"{stem}.msi", Path(work))

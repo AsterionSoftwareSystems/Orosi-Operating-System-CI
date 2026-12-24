@@ -18,6 +18,17 @@ pub enum Desk<O, R> {
     Done(R),
 }
 
+/// What is there when nobody wants to wait any longer.
+#[derive(Debug, PartialEq, Eq)]
+pub enum End<R> {
+    /// It has come just now.
+    Done(R),
+    /// The worker was busy with something else, so this says nothing about the order.
+    NotBegun,
+    /// The worker is at it and hears later that nobody waits.
+    Begun,
+}
+
 impl<O, R> Desk<O, R> {
     /// `false` if the worker is still busy.
     pub fn ask(&mut self, order: O) -> bool {
@@ -61,18 +72,18 @@ impl<O, R> Desk<O, R> {
         }
     }
 
-    /// Stops waiting. A result that has come just now is handed out.
-    pub fn give_up(&mut self) -> Option<R> {
+    /// Stops waiting.
+    pub fn give_up(&mut self) -> End<R> {
         match core::mem::replace(self, Self::Unwanted) {
             Self::Done(r) => {
                 *self = Self::Free;
-                Some(r)
+                End::Done(r)
             }
             Self::Free | Self::Asked(_) => {
                 *self = Self::Free;
-                None
+                End::NotBegun
             }
-            Self::Working | Self::Unwanted => None,
+            Self::Working | Self::Unwanted => End::Begun,
         }
     }
 }
@@ -98,20 +109,20 @@ mod tests {
     fn a_result_that_comes_too_late_goes_back() {
         let mut d = Desk::default();
         d.ask(1);
-        assert_eq!(d.give_up(), None);
-        assert_eq!(d.take(), None, "it had not begun");
+        assert_eq!(d.give_up(), End::NotBegun);
+        assert_eq!(d.take(), None);
         d.ask(2);
         d.take();
-        assert_eq!(d.give_up(), None);
+        assert_eq!(d.give_up(), End::Begun);
         for _ in 0..3 {
             assert!(!d.ask(3), "still busy");
-            assert_eq!((d.collect(), d.take(), d.give_up()), (None, None, None));
+            assert_eq!((d.collect(), d.take(), d.give_up()), (None, None, End::Begun));
         }
         assert_eq!(d.finish("late"), Some("late"));
         assert!(d.ask(3));
         d.take();
         d.finish("just now");
-        assert_eq!(d.give_up(), Some("just now"));
+        assert_eq!(d.give_up(), End::Done("just now"));
         assert!(d.ask(4));
     }
 }

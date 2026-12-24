@@ -22,7 +22,7 @@ const BUFFER_WITH_NOTIFICATION: u32 = 5;
 const REGISTER_EVENT: u32 = 6;
 const AUDIO_POSITION: u32 = 5;
 const STATE: u32 = 0;
-const GET: u32 = 1;
+pub(crate) const GET: u32 = 1;
 const SET: u32 = 2;
 
 const STOP: u32 = 0;
@@ -31,10 +31,10 @@ const PAUSE: u32 = 2;
 const RUN: u32 = 3;
 
 #[repr(C)]
-struct Property {
-    set: Guid,
-    id: u32,
-    flags: u32,
+pub(crate) struct Property {
+    pub set: Guid,
+    pub id: u32,
+    pub flags: u32,
 }
 
 #[repr(C)]
@@ -91,14 +91,14 @@ impl Pin {
         let (done, signal) = (Event::new()?, Event::new()?);
         let request = BufferRequest { property: Property { set: REAL_TIME, id: BUFFER_WITH_NOTIFICATION, flags: GET }, address: null_mut(), bytes: wanted, signals: 2 };
         let mut buffer = Buffer { address: null_mut(), bytes: 0, barrier: 0 };
-        control(&handle, &done, &request, &mut buffer)?;
+        control(&handle, Some(&done), &request, &mut buffer)?;
         let base = NonNull::new(buffer.address.cast::<u8>()).ok_or(SystemError(INVALID_DATA))?;
         if !buffer_is_usable(base.as_ptr() as usize, buffer.bytes, frame, period) {
             return Err(SystemError(INVALID_DATA));
         }
         let pin = Self { handle, done, signal, base, bytes: buffer.bytes, frame };
         let request = EventRequest { property: Property { set: REAL_TIME, id: REGISTER_EVENT, flags: GET }, event: pin.signal.handle().raw() };
-        control(&pin.handle, &pin.done, &request, &mut ())?;
+        control(&pin.handle, Some(&pin.done), &request, &mut ())?;
         Ok(pin)
     }
 
@@ -109,7 +109,7 @@ impl Pin {
 
     fn state(&self, state: u32) -> Result<(), Failed> {
         let mut state = state;
-        control(&self.handle, &self.done, &Property { set: CONNECTION, id: STATE, flags: SET }, &mut state).map(|_| ()).map_err(|_| Failed)
+        control(&self.handle, Some(&self.done), &Property { set: CONNECTION, id: STATE, flags: SET }, &mut state).map(|_| ()).map_err(|_| Failed)
     }
 
     fn put(&self, at: usize, samples: &[u8]) {
@@ -160,7 +160,7 @@ impl Device for Pin {
 
     fn position(&mut self) -> Result<Position, Failed> {
         let mut o = Offsets::default();
-        let got = control(&self.handle, &self.done, &Property { set: AUDIO, id: AUDIO_POSITION, flags: GET }, &mut o).map_err(|_| Failed)?;
+        let got = control(&self.handle, Some(&self.done), &Property { set: AUDIO, id: AUDIO_POSITION, flags: GET }, &mut o).map_err(|_| Failed)?;
         let inside = |v: u64| u32::try_from(v).ok().filter(|v| *v <= self.bytes).map(|v| v % self.bytes / self.frame);
         match (inside(o.play), inside(o.read)) {
             (Some(play), Some(read)) if got as usize == size_of::<Offsets>() => Ok(Position { play, read }),
@@ -182,11 +182,12 @@ impl Drop for Pin {
     }
 }
 
-/// One request to the pin. It waits for the driver, so the buffers stay valid as long as the driver can use them.
-fn control<I, O>(pin: &Handle, done: &Event, input: &I, output: &mut O) -> Result<u32, SystemError> {
+/// One request to a pin or a filter. It waits for the driver, so the buffers stay valid as long as the driver can use them.
+/// `done` is needed if the handle was opened for requests that go on by themselves.
+pub(crate) fn control<I, O>(pin: &Handle, done: Option<&Event>, input: &I, output: &mut O) -> Result<u32, SystemError> {
     const IOCTL_KS_PROPERTY: u32 = 0x2F_0003;
-    let mut o = ffi::Overlapped { internal: 0, internal_high: 0, offset: 0, offset_high: 0, event: done.handle().raw() };
-    let o: *mut ffi::Overlapped = &mut o;
+    let mut o = ffi::Overlapped { internal: 0, internal_high: 0, offset: 0, offset_high: 0, event: done.map_or(null_mut(), |d| d.handle().raw()) };
+    let o: *mut ffi::Overlapped = if done.is_some() { &mut o } else { null_mut() };
     let mut got = 0;
     let out = if size_of::<O>() == 0 { null_mut() } else { (output as *mut O).cast::<c_void>() };
     // SAFETY: both structures are plain data of this size and live until the request has ended.

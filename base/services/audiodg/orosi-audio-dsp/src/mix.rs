@@ -29,7 +29,8 @@ impl Gain {
     }
 
     fn checked(v: f32) -> Option<f32> {
-        (0.0..=1.0).contains(&v).then_some(v)
+        // below -200 dB it is silence, and the products stay far from the smallest numbers, which are slow
+        (0.0..=1.0).contains(&v).then_some(if v < 1e-10 { 0.0 } else { v })
     }
 }
 

@@ -9,8 +9,9 @@
 
 use crate::engine::{Engine, Fault};
 use crate::endpoints::Endpoints;
-use crate::hub::{progress, Device, Error, Host, Hub, Mark, Note, Order};
+use crate::hub::{progress, Device, DeviceNumber, Error, Host, Hub, Mark, NoPin, Note, Order};
 use crate::limits::{Limits, Use, Who, REQUESTS, REQUEST_SHARES};
+use crate::list::{Name, LONGEST};
 use crate::programs::{Program, Programs};
 use crate::queue::Queue;
 use crate::times::SLICE;
@@ -28,8 +29,6 @@ use orosi_audio_win::shared::{section, Access, Shared};
 use orosi_audio_win::thread::{set_priority, Priority, Thread};
 use orosi_audio_win::wait::{milliseconds, wait};
 
-/// What programs call the endpoint that is the default one.
-const DEFAULT_ENDPOINT: u32 = 1;
 /// Each ended process is noticed within this many slices, if its connection does not say so first.
 const PARTS: usize = 10;
 /// Ended programs that are cleaned up in one go, so that programs that come and go do not keep the hub busy.
@@ -63,16 +62,24 @@ impl Host for System {
         engine.ask(command)
     }
 
-    fn device(&mut self) -> Option<Device> {
-        self.0.device()
+    fn device(&mut self, number: DeviceNumber) -> Option<Device> {
+        self.0.device(number)
     }
 
-    fn pin(&mut self, engine: &Engine, device: &Device) -> Option<HandleNumber> {
-        self.0.pin(engine.child().process(), device)
+    fn pin(&mut self, engine: &Engine, number: DeviceNumber, device: &Device) -> Result<HandleNumber, NoPin> {
+        self.0.pin(engine.child().process(), number, device)
     }
 
     fn note(&mut self, what: Note) {
         self.0.note(what);
+    }
+
+    fn device_leaves(&mut self) -> Option<DeviceNumber> {
+        self.0.due()
+    }
+
+    fn device_closed(&mut self, number: DeviceNumber, now: u64) {
+        self.0.closed(number, now);
     }
 
     fn end(&mut self, engine: &Engine) {
@@ -138,7 +145,8 @@ impl Program for Connected {
 }
 
 enum Request {
-    Open { format: Format, capacity: NonZeroU32 },
+    /// Without a number: the first device.
+    Open { device: Option<DeviceNumber>, format: Format, capacity: NonZeroU32 },
     Order { stream: NonZeroU64, order: Order },
     Event { stream: NonZeroU64, event: Event },
     Close { stream: NonZeroU64 },
@@ -260,8 +268,9 @@ impl Service {
             self.programs.lock().with(program, |p, _| (p.user, p.weak, p.process.duplicate())).ok_or(Error::Unknown)?;
         let process = process.map_err(|_| Error::Memory)?;
         match request {
-            Request::Open { format, capacity } => {
-                let (stream, period, objects) = hub.open(Who { process: program, user: user.sid(), weak }, format, capacity, now)?;
+            Request::Open { device, format, capacity } => {
+                let device = device.or_else(|| self.endpoints.first()).ok_or(Error::NoDevice)?;
+                let (stream, period, objects) = hub.open(Who { process: program, user: user.sid(), weak }, device, format, capacity, now)?;
                 let engine_section = give(&process, &objects.engine_section, View::Read);
                 let client_section = give(&process, &objects.client_section, View::ReadWrite);
                 if let (Ok(e), Ok(c)) = (engine_section, client_section) {
@@ -287,6 +296,7 @@ impl Service {
 fn code(e: Error) -> i32 {
     let c: u32 = match e {
         Error::Streams | Error::NoDevice => 0x8889_000F, // AUDCLNT_E_ENDPOINT_CREATE_FAILED
+        Error::Taken => 0x8889_000A,       // AUDCLNT_E_DEVICE_IN_USE
         Error::Memory => 0x8007_000E,      // E_OUTOFMEMORY
         Error::NotRunning => 0x8889_0010,  // AUDCLNT_E_SERVICE_NOT_RUNNING
         Error::Invalidated => 0x8889_0004, // AUDCLNT_E_DEVICE_INVALIDATED
@@ -308,6 +318,14 @@ pub struct OpenRequest {
     capacity: u32,
     endpoint: u32,
     format: [u8; MAX_BYTES],
+}
+
+/// `AUDIO_NAME` in orosiaudio.idl.
+#[repr(C)]
+pub struct NameRequest {
+    pin: u32,
+    twin: u32,
+    name: [u16; LONGEST],
 }
 
 /// `AUDIO_OPENED` in orosiaudio.idl.
@@ -427,6 +445,26 @@ mod exports {
         }
     }
 
+    /// The number of a playback device that the program knows by its name.
+    ///
+    /// # Safety
+    /// Called by the RPC runtime, which has checked the context and made both structures.
+    #[no_mangle]
+    pub unsafe extern "C" fn AudioFind(program: Context, name: *const NameRequest, endpoint: *mut u32) -> i32 {
+        // SAFETY: as promised by the caller. It is not written while the call lasts.
+        let q = unsafe { &*name };
+        let Some(s) = SERVICE.get() else { return code(Error::NotRunning) };
+        if s.programs.lock().with(program as usize as u64, |_, _| ()).is_none() {
+            return code(Error::Unknown);
+        }
+        // a name without its zero may have been cut off
+        let Some(name) = Name::new(&q.name, q.pin, q.twin).filter(|_| q.name.contains(&0)) else { return code(Error::BadRequest) };
+        let Some(number) = s.endpoints.find(&name) else { return code(Error::NoDevice) };
+        // SAFETY: as promised by the caller.
+        unsafe { endpoint.write(number.get()) };
+        0
+    }
+
     /// # Safety
     /// Called by the RPC runtime, which has checked the context and made both structures.
     #[no_mangle]
@@ -435,8 +473,8 @@ mod exports {
         let q = unsafe { request.read() };
         let Some(s) = SERVICE.get() else { return code(Error::NotRunning) };
         let Ok(format) = Format::parse(&q.format) else { return code(Error::Unsupported) };
-        let Some(capacity) = NonZeroU32::new(q.capacity).filter(|_| q.endpoint == DEFAULT_ENDPOINT) else { return code(Error::BadRequest) };
-        match s.ask(program as usize as u64, Request::Open { format, capacity }) {
+        let Some(capacity) = NonZeroU32::new(q.capacity) else { return code(Error::BadRequest) };
+        match s.ask(program as usize as u64, Request::Open { device: NonZeroU32::new(q.endpoint), format, capacity }) {
             Ok(o) => {
                 let r = OpenReply { stream: o.stream, engine_section: o.engine_section, client_section: o.client_section, period: o.period, reserved: 0 };
                 // SAFETY: as promised by the caller.
@@ -485,7 +523,7 @@ mod exports {
 
     /// The connection is gone.
     #[no_mangle]
-    pub extern "C" fn AUDIO_PROGRAM_rundown(program: Context) {
+    pub extern "system" fn AUDIO_PROGRAM_rundown(program: Context) {
         if let Some(s) = SERVICE.get() {
             s.programs.lock().disconnect(program as usize as u64);
             s.work.set();

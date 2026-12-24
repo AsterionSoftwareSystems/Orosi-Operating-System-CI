@@ -73,12 +73,12 @@ struct Track {
     played: u64,
     /// `None` until the device has started, which can take longer than a turn
     time: Option<u64>,
-    /// since when the position has not moved, and how often that was seen
-    still: Option<(u64, u32)>,
+    /// for how long the position has not moved, and how often that was seen
+    still: (u64, u32),
 }
 
 impl Track {
-    /// A device whose position does not move for half a second is broken. Fewer looks than this can be a computer that slept.
+    /// A device whose position does not move for half a second is broken. Fewer looks than this say too little.
     const LOOKS: u32 = 10;
 
     fn update(&mut self, play: u64, now: u64) -> Result<(), Failed> {
@@ -90,13 +90,15 @@ impl Track {
         // some devices go back by a few frames now and then
         let back = moved > elapsed + size / 2;
         if moved == 0 || back {
-            let (since, looks) = self.still.map_or((before, 1), |(s, n)| (s, n.saturating_add(1)));
-            self.still = Some((since, looks));
-            if looks >= Self::LOOKS && now.saturating_sub(since) >= self.steps / 2 {
+            // no look counts for more than half a buffer: the computer may have slept, or the device has made a whole turn
+            let half = (u128::from(size) * u128::from(self.steps) / u128::from(self.rate.max(1) * 2)) as u64;
+            let (time, looks) = self.still;
+            self.still = (time.saturating_add(now.saturating_sub(before).min(half)), looks.saturating_add(1));
+            if self.still.1 >= Self::LOOKS && self.still.0 >= self.steps / 2 {
                 return Err(Failed);
             }
         } else {
-            self.still = None;
+            self.still = (0, 0);
         }
         if !back {
             // whole turns that nobody has seen, but only if the clock clearly shows one
@@ -157,13 +159,30 @@ impl<D: Device, P: Port> Output<D, P> {
         let _ = self.device.stop();
     }
 
-    /// Fills what is free. `now` never goes back.
-    pub fn turn(&mut self, now: u64) -> Result<Next, Failed> {
+    /// The position and its time. If the thread had to wait between the two they do not belong together, and it looks again.
+    fn look(&mut self, clock: &mut impl FnMut() -> u64) -> Result<(Position, u64), Failed> {
+        let short = u64::from(self.device.frames()) * self.steps / (8 * u64::from(self.mixer.device().rate()));
+        let mut before = clock();
+        let mut looks = 0;
+        loop {
+            let p = self.device.position()?;
+            let after = clock();
+            looks += 1;
+            if after.saturating_sub(before) <= short || looks == 3 {
+                return Ok((p, after));
+            }
+            before = after;
+        }
+    }
+
+    /// Fills what is free. The clock never goes back.
+    pub fn turn(&mut self, mut clock: impl FnMut() -> u64) -> Result<Next, Failed> {
         let running = self.mixer.is_running();
-        let Some(track) = &mut self.track else {
-            return if running { self.begin(now) } else { Ok(Next::Sleep) };
-        };
-        let p = self.device.position()?;
+        if self.track.is_none() {
+            return if running { self.begin(clock()) } else { Ok(Next::Sleep) };
+        }
+        let (p, now) = self.look(&mut clock)?;
+        let Some(track) = &mut self.track else { return Ok(Next::Sleep) };
         track.update(u64::from(p.play), now)?;
         let (played, size) = (track.played, track.size);
         let taken = (u64::from(p.read) + size - u64::from(p.play) % size) % size;
@@ -195,7 +214,7 @@ impl<D: Device, P: Port> Output<D, P> {
         let offset = u64::from(self.device.position()?.play) % size;
         self.waiting = 0;
         let played = self.mixer.mixed();
-        self.track = Some(Track { size, rate: u64::from(self.mixer.device().rate()), steps: self.steps, offset, played, time: None, still: None });
+        self.track = Some(Track { size, rate: u64::from(self.mixer.device().rate()), steps: self.steps, offset, played, time: None, still: (0, 0) });
         self.fill(played, now);
         self.active = self.mixer.mixed();
         self.device.play()?;
@@ -369,10 +388,12 @@ mod tests {
         for every in [100u64, 470, 480, 481, 500, 719, 960] {
             let (mut o, card, program) = all(960, 0, 0);
             o.mixer().get(ID).unwrap().start();
-            o.turn(0).unwrap();
-            o.turn(0).unwrap();
-            let failed = (1..=300).find(|i| o.turn(i * every * STEP).is_err()).unwrap() * every;
-            assert!((24_000..=24_000 + every).contains(&failed), "{every}: {failed}");
+            o.turn(|| 0).unwrap();
+            o.turn(|| 0).unwrap();
+            let failed = (1..=300).find(|i| o.turn(|| i * every * STEP).is_err()).unwrap() * every;
+            // half a second, or longer if the looks are further apart than half a buffer
+            let least = 24_000 * every.max(480) / 480;
+            assert!((least..=least + every).contains(&failed), "{every}: {failed}");
             if every < 720 {
                 assert_eq!((o.gaps(), program.borrow().status.consumed), (0, 960), "{every}: nothing was played");
             }
@@ -383,35 +404,85 @@ mod tests {
     }
 
     #[test]
+    fn a_pause_between_time_and_position_is_no_turn() {
+        // the thread loses the processor for almost a whole buffer, right before or right after it reads the position
+        for after_position in [false, true] {
+            let (mut o, card, _) = all(960, 0, 0);
+            o.mixer().get(ID).unwrap().start();
+            o.turn(|| 0).unwrap();
+            let (mut now, mut real) = (0, 0);
+            for i in 0..200 {
+                pass(&card, 480);
+                (now, real) = (now + 480 * STEP, real + 480);
+                let mut reads = 0;
+                o.turn(|| {
+                    reads += 1;
+                    let early = now;
+                    let hit = i % 50 == 7 && reads == if after_position { 2 } else { 1 };
+                    if hit {
+                        pass(&card, 900);
+                        (now, real) = (now + 900 * STEP, real + 900);
+                    }
+                    if after_position { now } else { early }
+                })
+                .unwrap();
+                assert_eq!(o.track.as_ref().unwrap().played, real, "look {i}");
+            }
+        }
+    }
+
+    #[test]
+    fn after_sleep_the_device_has_time_to_move_again() {
+        let (mut o, card, _) = all(960, 0, 0);
+        o.mixer().get(ID).unwrap().start();
+        o.turn(|| 0).unwrap();
+        let mut now = 0;
+        for _ in 0..100 {
+            pass(&card, 480);
+            now += 480 * STEP;
+            o.turn(|| now).unwrap();
+        }
+        // an hour of sleep, then 0.4 s until the device plays again
+        now += 3600 * 48_000 * STEP;
+        for _ in 0..40 {
+            o.turn(|| now).unwrap();
+            now += 480 * STEP;
+        }
+        pass(&card, 480);
+        o.turn(|| now).unwrap();
+        assert_eq!(o.track.as_ref().unwrap().still, (0, 0));
+    }
+
+    #[test]
     fn a_device_that_moves_now_and_then_or_a_computer_that_slept_is_no_failure() {
         let (mut o, card, _) = all(960, 0, 0);
         o.mixer().get(ID).unwrap().start();
-        o.turn(0).unwrap();
-        o.turn(0).unwrap();
+        o.turn(|| 0).unwrap();
+        o.turn(|| 0).unwrap();
         let mut now = 0;
         // the position stands for 0.4 s, then the device goes on
         for _ in 0..5 {
             for _ in 0..40 {
                 now += 480 * STEP;
-                o.turn(now).unwrap();
+                o.turn(|| now).unwrap();
             }
             pass(&card, 300);
-            o.turn(now + 1).unwrap();
+            o.turn(|| now + 1).unwrap();
         }
         // a pause of whole turns, after which the position is the same
         for _ in 0..9 {
             now += 960 * 100 * STEP;
-            o.turn(now).unwrap();
+            o.turn(|| now).unwrap();
         }
         // every period is seen twice, once a moment too early
         let (mut o, card, _) = all(960, 0, 0);
         o.mixer().get(ID).unwrap().start();
-        o.turn(0).unwrap();
-        o.turn(0).unwrap();
+        o.turn(|| 0).unwrap();
+        o.turn(|| 0).unwrap();
         for i in 1..=200u64 {
-            o.turn((i * 480 - 1) * STEP).unwrap();
+            o.turn(|| (i * 480 - 1) * STEP).unwrap();
             pass(&card, 480);
-            o.turn(i * 480 * STEP).unwrap();
+            o.turn(|| i * 480 * STEP).unwrap();
         }
         let heard = &card.borrow().heard;
         assert!(heard.windows(2).all(|w| w[1] == after(w[0])));
@@ -422,17 +493,17 @@ mod tests {
     fn sound_has_no_gap_when_signals_are_late_or_early() {
         for (size, at, ahead) in [(960, 0, 0), (960, 0, 64), (960, 313, 0), (1000, 77, 20), (1920, 5, 300)] {
             let (mut o, card, program) = all(size, at, ahead);
-            assert_eq!(o.turn(0), Ok(Next::Sleep));
+            assert_eq!(o.turn(|| 0), Ok(Next::Sleep));
             assert!(o.mixer().get(ID).unwrap().start());
             let mut now = 1000;
-            assert_eq!((o.turn(now), o.turn(now)), (Ok(Next::Again), Ok(Next::Within(PERIOD))));
+            assert_eq!((o.turn(|| now), o.turn(|| now)), (Ok(Next::Again), Ok(Next::Within(PERIOD))));
             for i in 0..2000u64 {
                 // up to the last frame that is there
                 let left = o.written() - o.track.as_ref().unwrap().played - ahead;
                 let frames = [480, 300, 660, 100, 860, 480, 1, 0][i as usize % 8].min(left);
                 pass(&card, frames);
                 now += frames * STEP + i % 3;
-                o.turn(now).unwrap();
+                o.turn(|| now).unwrap();
             }
             let heard = &card.borrow().heard;
             assert!(heard.len() > 400_000);
@@ -450,9 +521,9 @@ mod tests {
         for frames in [961, 1300, 1919, 4000, 100_123] {
             let (mut o, card, _) = all(960, 0, 0);
             o.mixer().get(ID).unwrap().start();
-            o.turn(0).unwrap();
+            o.turn(|| 0).unwrap();
             let mut now = 0;
-            let mut go = |o: &mut Output<_, _>, frames| { pass(&card, frames); now += frames * STEP; o.turn(now).unwrap(); };
+            let mut go = |o: &mut Output<_, _>, frames| { pass(&card, frames); now += frames * STEP; o.turn(|| now).unwrap(); };
             for _ in 0..10 { go(&mut o, PERIOD.into()); }
             go(&mut o, frames);
             assert_eq!(o.gaps(), 1, "{frames}");
@@ -469,14 +540,14 @@ mod tests {
         for back in [1, 7, 48, 200, 239] {
             let (mut o, card, _) = all(960, 0, 0);
             o.mixer().get(ID).unwrap().start();
-            assert_eq!(o.turn(0), Ok(Next::Again));
-            o.turn(0).unwrap();
+            assert_eq!(o.turn(|| 0), Ok(Next::Again));
+            o.turn(|| 0).unwrap();
             card.borrow_mut().back = back;
             for i in 1..500 {
                 // every second signal is 5 ms late
                 let (frames, late) = if i % 2 == 0 { (240, 0) } else { (720, 240) };
                 pass(&card, frames);
-                o.turn((i * u64::from(PERIOD) + late) * STEP).unwrap();
+                o.turn(|| (i * u64::from(PERIOD) + late) * STEP).unwrap();
             }
             let heard = &card.borrow().heard;
             let bad = heard.windows(2).filter(|w| w[1] != after(w[0])).count();
@@ -488,14 +559,14 @@ mod tests {
     fn a_device_that_starts_slowly_has_made_no_turn() {
         let (mut o, card, _) = all(960, 0, 0);
         o.mixer().get(ID).unwrap().start();
-        o.turn(0).unwrap();
+        o.turn(|| 0).unwrap();
         // the call that started it took 40 ms
         let mut now = 1920 * STEP;
-        o.turn(now).unwrap();
+        o.turn(|| now).unwrap();
         for _ in 0..100 {
             pass(&card, PERIOD.into());
             now += u64::from(PERIOD) * STEP;
-            o.turn(now).unwrap();
+            o.turn(|| now).unwrap();
         }
         assert_eq!(o.gaps(), 0);
         assert!(card.borrow().heard.windows(2).all(|w| w[1] == after(w[0])));
@@ -505,14 +576,14 @@ mod tests {
     fn a_position_that_goes_back_a_little_is_no_turn() {
         let (mut o, card, _) = all(960, 0, 0);
         o.mixer().get(ID).unwrap().start();
-        o.turn(0).unwrap();
+        o.turn(|| 0).unwrap();
         let mut now = 0;
         for i in 0..500u32 {
             pass(&card, 240);
             now += 240 * STEP;
-            o.turn(now).unwrap();
+            o.turn(|| now).unwrap();
             card.borrow_mut().back = 1 + i % 7;
-            o.turn(now + 1).unwrap();
+            o.turn(|| now + 1).unwrap();
             card.borrow_mut().back = 0;
         }
         assert_eq!(o.gaps(), 0);
@@ -525,8 +596,8 @@ mod tests {
         let mut now = 0;
         for round in 1..4 {
             o.mixer().get(ID).unwrap().start();
-            o.turn(now).unwrap();
-            let mut go = |o: &mut Output<_, _>, n: u32| { let mut r = Ok(Next::Sleep); for _ in 0..n { pass(&card, 480); now += 480 * STEP; r = o.turn(now); } r };
+            o.turn(|| now).unwrap();
+            let mut go = |o: &mut Output<_, _>, n: u32| { let mut r = Ok(Next::Sleep); for _ in 0..n { pass(&card, 480); now += 480 * STEP; r = o.turn(|| now); } r };
             go(&mut o, 20).unwrap();
             o.mixer().get(ID).unwrap().stop();
             assert_eq!(go(&mut o, 90), Ok(Next::Within(PERIOD)));
@@ -547,8 +618,8 @@ mod tests {
         let (mut o, card, program) = all(960, 0, 0);
         program.borrow_mut().silent = true;
         o.mixer().get(ID).unwrap().start();
-        o.turn(0).unwrap();
-        for i in 1..100 { pass(&card, 480); o.turn(i * 480 * STEP).unwrap(); }
+        o.turn(|| 0).unwrap();
+        for i in 1..100 { pass(&card, 480); o.turn(|| i * 480 * STEP).unwrap(); }
         assert_eq!(o.gaps(), 0);
         assert!(card.borrow().heard.iter().all(|v| *v == 0));
     }
@@ -557,9 +628,9 @@ mod tests {
     fn a_broken_device_is_an_error() {
         let (mut o, card, _) = all(960, 0, 0);
         o.mixer().get(ID).unwrap().start();
-        o.turn(0).unwrap();
+        o.turn(|| 0).unwrap();
         card.borrow_mut().broken = true;
-        assert_eq!(o.turn(1), Err(Failed));
+        assert_eq!(o.turn(|| 1), Err(Failed));
         let f = o.mixer().device();
         let small = Rc::new(RefCell::new(Sim { buffer: std::vec![0; 959], at: 0, ahead: 0, playing: false, heard: Vec::new(), back: 0, starts: 0, broken: false }));
         assert!(Output::<_, Side>::new(Card(small), Mixer::new(f, PERIOD, 1, 0, true).unwrap(), 1).is_err());

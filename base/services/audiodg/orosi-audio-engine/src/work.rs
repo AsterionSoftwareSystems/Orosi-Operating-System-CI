@@ -21,11 +21,18 @@ const INPUT_SAMPLE: u64 = 35;
 const OUTPUT_SAMPLE: u64 = 5;
 const STREAM: u64 = 2000;
 
+/// Frames of the stream for one period of the device, or up to one more for each thousand frames of the period. The service
+/// has no division of 64-bit numbers on 32-bit processors, and the product of period and rate does not fit into 32 bits.
+fn input_frames(from: u32, to: u32, period: u32) -> u32 {
+    let thousandths = from.saturating_mul(1000).div_ceil(to.max(1));
+    period.saturating_mul(thousandths).div_ceil(1000)
+}
+
 /// Units for one period of this stream.
 pub fn units(format: Format, device: Format, period: u32) -> u64 {
-    let (from, to, period) = (u64::from(format.rate()), u64::from(device.rate().max(1)), u64::from(period));
-    let channels = format.channels() as u64;
-    let input = period.saturating_mul(from).div_ceil(to).saturating_mul(channels);
+    let (from, to, channels) = (format.rate(), device.rate().max(1), format.channels() as u64);
+    let input = u64::from(input_frames(from, to, period)).saturating_mul(channels);
+    let period = u64::from(period);
     // each output frame needs its own weights, which costs as much as two channels
     let converter = if from == to { 0 } else { Resampler::most_taps(format.rate(), device.rate()).saturating_mul(period).saturating_mul(channels + 2) };
     let output = period.saturating_mul(device.channels() as u64);
@@ -143,6 +150,19 @@ mod tests {
             assert!((0.8..1.35).contains(&ratio), "{rate} {channels}: {ratio}");
         }
         assert!(is_ordinary(format(48_000, 2)) && !is_ordinary(format(48_001, 2)) && !is_ordinary(format(48_000, 3)));
+    }
+
+    #[test]
+    fn input_frames_are_enough_and_not_many_too_many() {
+        for from in [8_000, 11_025, 22_050, 44_100, 48_000, 88_200, 96_001, 192_000, 383_999, 384_000] {
+            for to in [8_000, 44_100, 48_000, 96_000, 192_000, 384_000] {
+                for period in [1, 80, to / 100, to / 10] {
+                    let exact = (u64::from(period) * u64::from(from)).div_ceil(to.into());
+                    let n = u64::from(input_frames(from, to, period));
+                    assert!(n >= exact && n <= exact + u64::from(period.div_ceil(1000)), "{from} {to} {period}: {n}, exact {exact}");
+                }
+            }
+        }
     }
 
     #[test]

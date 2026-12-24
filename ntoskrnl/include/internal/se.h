@@ -296,6 +296,7 @@ extern PSECURITY_DESCRIPTOR SePublicOpenUnrestrictedSd;
 extern PSECURITY_DESCRIPTOR SeSystemDefaultSd;
 extern PSECURITY_DESCRIPTOR SeUnrestrictedSd;
 extern PSECURITY_DESCRIPTOR SeSystemAnonymousLogonSd;
+extern PSECURITY_DESCRIPTOR SeSystemFileSd;
 
 //
 // Anonymous Logon Tokens

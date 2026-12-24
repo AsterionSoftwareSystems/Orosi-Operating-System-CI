@@ -21,6 +21,9 @@ NotifyFileSystemChange(LONG wEventId, LPCWSTR path1, LPCWSTR path2)
 // The handle of the APC thread
 static HANDLE s_hThreadAPC = NULL;
 
+// The watchers with a read in flight. Only the APC thread uses this list.
+static CSimpleArray<CDirectoryWatcher *> s_running;
+
 // Terminate now?
 static BOOL s_fTerminateAllWatchers = FALSE;
 
@@ -60,6 +63,7 @@ static void NTAPI _RequestTerminationAPC(ULONG_PTR Parameter)
 static void NTAPI _RequestAllTerminationAPC(ULONG_PTR Parameter)
 {
     s_fTerminateAllWatchers = TRUE;
+    s_running.RemoveAll();
     CloseHandle(s_hThreadAPC);
     s_hThreadAPC = NULL;
 }
@@ -124,6 +128,27 @@ ConvertActionToEvent(DWORD Action, BOOL fDir)
             break;
     }
     return 0;
+}
+
+// Does a running watcher deeper in the tree report this path too?
+BOOL CDirectoryWatcher::IsReportedDeeper(LPCWSTR pszPath) const
+{
+    if (!m_fRecursive)
+        return FALSE;
+
+    INT cchThis = lstrlenW(m_szDirectoryPath);
+    for (INT i = 0; i < s_running.GetSize(); ++i)
+    {
+        const CDirectoryWatcher *pOther = s_running[i];
+        INT cch = lstrlenW(pOther->m_szDirectoryPath);
+        if (cch > cchThis && StrCmpNIW(pOther->m_szDirectoryPath, pszPath, cch) == 0 &&
+            pszPath[cch] == L'\\' &&
+            (pOther->m_fRecursive || !StrChrW(&pszPath[cch + 1], L'\\')))
+        {
+            return TRUE;
+        }
+    }
+    return FALSE;
 }
 
 // Notify a filesystem notification using pDirectoryWatcher.
@@ -204,7 +229,11 @@ void CDirectoryWatcher::ProcessNotification()
                 break;
         }
 
-        if (dwEvent != 0)
+        if (dwEvent != 0 && IsReportedDeeper(szPath))
+        {
+            // the deeper watcher notifies; m_dir_list is up to date all the same
+        }
+        else if (dwEvent != 0)
         {
             // notify
             if (pInfo->Action == FILE_ACTION_RENAMED_NEW_NAME)
@@ -328,6 +357,8 @@ BOOL CDirectoryWatcher::RestartWatching()
         return FALSE; // failure
     }
 
+    if (s_running.Find(this) < 0)
+        s_running.Add(this);
     return TRUE; // success
 }
 
@@ -378,6 +409,7 @@ BOOL CDirectoryWatcher::RequestTermination()
 // now, and let QuitWatching free the watcher, since no completion will come to do it
 void CDirectoryWatcher::StopIdle()
 {
+    s_running.Remove(this);
     if (m_hDirectory != INVALID_HANDLE_VALUE)
     {
         CloseHandle(m_hDirectory);
@@ -390,6 +422,7 @@ void CDirectoryWatcher::StopIdle()
 void CDirectoryWatcher::QuitWatching()
 {
     m_fDead = TRUE;
+    s_running.Remove(this);
     if (m_hDirectory == INVALID_HANDLE_VALUE)
     {
         delete this; // idle: see StopIdle

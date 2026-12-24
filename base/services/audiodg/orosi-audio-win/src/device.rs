@@ -103,8 +103,15 @@ impl Devices {
             return Err(NO_DEVICE);
         }
         // SAFETY: a text that ends with zero; an empty one is refused by the system.
+        unsafe { Self::at(path.pointer()?) }
+    }
+
+    /// # Safety
+    /// `path` is a text that ends with zero.
+    pub unsafe fn at(path: *const u16) -> Result<Self, SystemError> {
+        // SAFETY: as promised by the caller.
         Handle::new(unsafe {
-            ffi::CreateFileW(path.pointer()?, ffi::GENERIC_READ | ffi::GENERIC_WRITE, ffi::FILE_SHARE_READ | ffi::FILE_SHARE_WRITE, null(), ffi::OPEN_EXISTING, 0, null_mut())
+            ffi::CreateFileW(path, ffi::GENERIC_READ | ffi::GENERIC_WRITE, ffi::FILE_SHARE_READ | ffi::FILE_SHARE_WRITE, null(), ffi::OPEN_EXISTING, 0, null_mut())
         })
         .map(Self)
     }

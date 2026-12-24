@@ -45,6 +45,7 @@ struct Identity {
     user: User,
     session: u32,
     weak: bool,
+    boxed: bool,
 }
 
 pub struct Caller {
@@ -53,6 +54,8 @@ pub struct Caller {
     pub user: User,
     /// Restricted, below medium integrity, or in an AppContainer.
     pub weak: bool,
+    /// Restricted or in an AppContainer.
+    pub boxed: bool,
 }
 
 impl Caller {
@@ -96,7 +99,7 @@ impl Caller {
             return Err(ACCESS_DENIED);
         }
         // a program may lock itself down after it has connected, so the weaker one of the two counts
-        Ok(Self { process, process_id, user: connection.user, weak: connection.weak || own.weak })
+        Ok(Self { process, process_id, user: connection.user, weak: connection.weak || own.weak, boxed: connection.boxed || own.boxed })
     }
 }
 
@@ -110,7 +113,8 @@ fn identity(token: &Handle) -> Result<Identity, SystemError> {
     let mut level = 0;
     // a label has one part, which is the level
     sid(token, ffi::TOKEN_INTEGRITY_LEVEL, |sid| level = sid.sid().last_chunk::<4>().map_or(0, |v| u32::from_le_bytes(*v)))?;
-    Ok(Identity { user, session, weak: restricted || container != 0 || level < MEDIUM })
+    let boxed = restricted || container != 0;
+    Ok(Identity { user, session, weak: boxed || level < MEDIUM, boxed })
 }
 
 #[repr(C, align(8))]

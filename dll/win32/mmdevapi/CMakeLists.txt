@@ -53,10 +53,10 @@ if(OROSI_AUDIO_CLIENT)
             memcpy memmove memset memcmp
             # stack probes of the C compilers for large frames
             ___chkstk_ms __chkstk_ms __chkstk _chkstk _alloca
+            reactos_wdmaud_path
             # made from orosiaudio.idl
             AudioClose AudioConnect AudioDisconnect AudioFind AudioGiveBack AudioOpen AudioOrder AudioTake
             AcquireSRWLockExclusive
-            CM_Get_Device_Interface_ListW
             CloseHandle
             CreateEventW
             CreateFileW
@@ -93,8 +93,9 @@ if(WOW64_I386_RUNTIME)
 endif()
 target_link_libraries(mmdevapi uuid wine)
 if(OROSI_AUDIO_CLIENT)
+    target_compile_definitions(mmdevapi PRIVATE OROSI_AUDIO_CLIENT)
     target_link_libraries(mmdevapi orosi_audio_client)
-    add_importlibs(mmdevapi rpcrt4 cfgmgr32)
+    add_importlibs(mmdevapi rpcrt4)
 endif()
 add_importlibs(mmdevapi ole32 oleaut32 user32 advapi32 version setupapi msvcrt kernel32_vista kernel32 ntdll)
 add_delay_importlibs(mmdevapi winmm)

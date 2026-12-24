@@ -52,6 +52,7 @@ extern "C" {
     fn AudioFind(program: Raw, name: *const DeviceName, endpoint: *mut u32) -> i32;
     fn AudioOpen(program: Raw, request: *const Request, reply: *mut Reply) -> i32;
     fn AudioOrder(program: Raw, stream: u64, order: u32, value: u32) -> i32;
+    fn reactos_wdmaud_path() -> *const u16;
     fn AudioClose(program: Raw, stream: u64) -> i32;
     fn AudioTake(program: Raw, endpoint: u32) -> i32;
     fn AudioGiveBack(program: Raw, endpoint: u32) -> i32;
@@ -186,7 +187,15 @@ impl Drop for Connection {
 /// The name of the playback device that wdmaud has at `index`.
 pub fn device_name(index: u32) -> Result<DeviceName, SystemError> {
     const TOO_LONG: SystemError = SystemError(206);
-    let devices = Devices::open()?;
+    // Asking for the path again would need the Plug and Play service, which programs with low integrity cannot reach.
+    // SAFETY: mmdevapi keeps the text as long as it is loaded, or has none.
+    let devices = unsafe {
+        let path = reactos_wdmaud_path();
+        if path.is_null() {
+            return Err(SystemError(20)); // ERROR_BAD_UNIT
+        }
+        Devices::at(path)?
+    };
     let (mut units, mut other) = ([0u16; UNITS], [0u16; UNITS]);
     let pin = devices.name(index, &mut units)?;
     let mut n = DeviceName { pin, twin: 0, name: [0; NAME] };

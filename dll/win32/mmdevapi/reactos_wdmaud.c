@@ -317,6 +317,13 @@ done:
     return ret;
 }
 
+#ifdef OROSI_AUDIO_CLIENT
+const WCHAR *reactos_wdmaud_path(void)
+{
+    return open_wdmaud() ? wdmaud_path : NULL;
+}
+#endif
+
 static void close_wdmaud(void)
 {
     if (wdmaud_handle != INVALID_HANDLE_VALUE)

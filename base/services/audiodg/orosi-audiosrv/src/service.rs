@@ -127,6 +127,7 @@ struct Connected {
     process: Handle,
     user: User,
     weak: bool,
+    boxed: bool,
 }
 
 impl Program for Connected {
@@ -138,6 +139,7 @@ impl Program for Connected {
     }
     fn also(&mut self, other: Self) {
         self.weak |= other.weak;
+        self.boxed |= other.boxed;
     }
     fn has_ended(&self) -> bool {
         self.process.is_signaled()
@@ -266,8 +268,8 @@ impl Service {
     fn carry_out(&self, hub: &mut Hub<System>, program: u64, request: Request) -> Result<Opened, Error> {
         let now = milliseconds();
         // a copy, so that the table is not locked while the engine works
-        let (user, weak, process) =
-            self.programs.lock().with(program, |p, _| (p.user, p.weak, p.process.duplicate())).ok_or(Error::Unknown)?;
+        let (user, weak, boxed, process) =
+            self.programs.lock().with(program, |p, _| (p.user, p.weak, p.boxed, p.process.duplicate())).ok_or(Error::Unknown)?;
         let process = process.map_err(|_| Error::Memory)?;
         match request {
             Request::Open { device, format, capacity } => {
@@ -290,6 +292,8 @@ impl Service {
                 hub.order(program, stream, Order::Event, now).map(|()| Opened::default())
             }
             Request::Close { stream } => hub.close(program, stream, now).map(|()| Opened::default()),
+            // On Windows programs with low integrity may do this too. What it does for an AppContainer is not measured yet.
+            Request::Take { .. } if boxed => Err(Error::NotAllowed),
             Request::Take { device } => hub.take(Who { process: program, user: user.sid(), weak }, device, now).map(|()| Opened::default()),
             Request::GiveBack { device } => hub.give_back(program, device).map(|()| Opened::default()),
         }
@@ -439,7 +443,7 @@ mod exports {
             Ok(c) => c,
             Err(e) => return (0x8007_0000 | (e.0 & 0xFFFF)) as i32, // HRESULT_FROM_WIN32
         };
-        let number = s.programs.lock().connect(c.process_id, Connected { process: c.process, user: c.user, weak: c.weak });
+        let number = s.programs.lock().connect(c.process_id, Connected { process: c.process, user: c.user, weak: c.weak, boxed: c.boxed });
         match number.and_then(|n| usize::try_from(n).ok()) {
             Some(n) => {
                 // SAFETY: as promised by the caller.

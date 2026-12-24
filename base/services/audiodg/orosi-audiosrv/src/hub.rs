@@ -311,9 +311,6 @@ impl<H: Host> Hub<H> {
     /// A program wants to play alone and opens the device itself. Shared streams on it end, as on Windows, and there are no
     /// new ones until the program gives it back or ends.
     pub fn take(&mut self, who: Who, number: DeviceNumber, now: u64) -> Result<(), Error> {
-        if who.weak {
-            return Err(Error::NotAllowed);
-        }
         self.host.device(number).ok_or(Error::NoDevice)?;
         if self.place(number, now)?.alone.is_some() {
             return Err(Error::Taken);
@@ -1060,7 +1057,6 @@ mod tests {
     fn a_program_that_plays_alone() {
         let mut h = hub();
         let (a, b) = (on(&mut h, A, 1, 0).unwrap(), on(&mut h, A, 2, 0).unwrap());
-        assert_eq!(h.take(Who { weak: true, ..B }, FIRST, 0), Err(Error::NotAllowed));
         assert_eq!(h.take(B, FIRST, 0), Ok(()));
         assert_eq!(h.host.devices.iter().map(number).collect::<Vec<_>>(), [(true, 1), (true, 2), (false, 1)], "closed when the call returns");
         assert_eq!((h.order(1, a, Order::Start, 0), h.order(1, b, Order::Start, 0)), (Err(Error::Invalidated), Ok(())));

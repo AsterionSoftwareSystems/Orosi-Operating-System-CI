@@ -736,6 +736,14 @@ PortPdoPnp(
     _In_ PIRP Irp);
 
 
+/* protocol.c */
+
+NTSTATUS
+PortQueryProtocolSpecificProperty(
+    _In_ PPDO_DEVICE_EXTENSION PdoExtension,
+    _In_ PIRP Irp);
+
+
 /* storport.c */
 
 PHW_INITIALIZATION_DATA

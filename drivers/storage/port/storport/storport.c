@@ -1095,6 +1095,18 @@ PortDispatchDeviceControl(
                                                       Query,
                                                       Stack->Parameters.DeviceIoControl.OutputBufferLength);
                 }
+                else if (Query->PropertyId == StorageAdapterProtocolSpecificProperty ||
+                         Query->PropertyId == StorageDeviceProtocolSpecificProperty)
+                {
+                    if (Query->QueryType == PropertyExistsQuery)
+                        Status = STATUS_SUCCESS;
+                    else if (Query->QueryType != PropertyStandardQuery)
+                        Status = STATUS_INVALID_PARAMETER;
+                    else if (PortStorageBusType(PdoDeviceExtension->FdoExtension) != BusTypeNvme)
+                        Status = STATUS_INVALID_DEVICE_REQUEST;
+                    else
+                        Status = PortQueryProtocolSpecificProperty(PdoDeviceExtension, Irp);
+                }
                 else
                 {
                     Status = PortQueryDeviceProperty(PdoDeviceExtension,

@@ -237,6 +237,52 @@ UhciMpStatusFromUsbdStatus(IN USBD_STATUS UsbdStatus)
 static
 VOID
 NTAPI
+UhciUnlinkSofTDFromFrameList(IN PUHCI_EXTENSION UhciExtension,
+                             IN PUHCI_HCD_TD TargetTD)
+{
+    PUHCI_HC_RESOURCES UhciResources;
+    PUHCI_HCD_TD IsoTD;
+    PULONG Link;
+    ULONG LinkPA;
+    ULONG SofOffset;
+    ULONG ix = 0;
+
+    UhciResources = UhciExtension->HcResourcesVA;
+
+    Link = &UhciResources->FrameList[TargetTD->FrameIndex];
+    IsoTD = UhciResources->IsoFrameTD[TargetTD->FrameIndex];
+
+    while (ix <= UHCI_MAX_STATIC_SOF_TDS)
+    {
+        LinkPA = *Link & UHCI_TD_LINK_POINTER_MASK;
+
+        if (LinkPA == TargetTD->PhysicalAddress)
+        {
+            *Link = TargetTD->HwTD.NextElement;
+            break;
+        }
+
+        SofOffset = LinkPA - UhciExtension->SOF_HcdTDs->PhysicalAddress;
+        if (SofOffset < sizeof(UhciResources->StaticSofTD))
+        {
+            Link = &UhciExtension->SOF_HcdTDs[SofOffset / sizeof(UHCI_HCD_TD)].HwTD.NextElement;
+            ix++;
+        }
+        else if (IsoTD && LinkPA == IsoTD->PhysicalAddress)
+        {
+            Link = &IsoTD->HwTD.NextElement;
+            IsoTD = IsoTD->NextFrameTD;
+        }
+        else
+        {
+            break;
+        }
+    }
+}
+
+static
+VOID
+NTAPI
 UhciReleaseIsoTransferTDs(IN PUHCI_EXTENSION UhciExtension,
                           IN PUHCI_ENDPOINT UhciEndpoint,
                           IN PUHCI_TRANSFER UhciTransfer,
@@ -3181,12 +3227,15 @@ UhciInterruptNextSOF(IN PVOID uhciExtension)
 
         if (SofFrame < CurrentFrame)
         {
+            UhciUnlinkSofTDFromFrameList(UhciExtension, SOF_HcdTDs);
+
             SOF_HcdTDs->Frame = NextFrame;
             SOF_HcdTDs->Flags |= UHCI_HCD_TD_FLAG_GOOD_FRAME;
 
             /* Insert SOF_HcdTD (InterruptOnComplete = TRUE) in Frame List */
             UhciResources = UhciExtension->HcResourcesVA;
             Idx = SOF_HcdTDs->Frame & UHCI_FRAME_LIST_INDEX_MASK;
+            SOF_HcdTDs->FrameIndex = Idx;
 
             InterlockedExchange((PLONG)&SOF_HcdTDs->HwTD.NextElement,
                                 UhciResources->FrameList[Idx]);

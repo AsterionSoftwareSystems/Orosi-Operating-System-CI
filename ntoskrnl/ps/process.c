@@ -837,7 +837,7 @@ PspCreateProcess(OUT PHANDLE ProcessHandle,
         if (ParentJob)
         {
             /* Under normal conditions, child should join a parent's job */
-            Status = PspAssignProcessToJob(Process, ParentJob);
+            Status = PspAssignProcessToJob(Process, ParentJob, FALSE);
             if (!NT_SUCCESS(Status))
             {
                 goto CleanupWithRef;

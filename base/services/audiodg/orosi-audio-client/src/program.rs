@@ -3,15 +3,15 @@
 // PURPOSE:     The streams of this program and its connection to the service
 // COPYRIGHT:   Copyright 2026 Leeway Open Software
 
-use crate::playback::{hundred_nanoseconds, Playback, Problem};
+use crate::playback::{hundred_nanoseconds, is_over, Playback, Problem};
 use core::num::{NonZeroU32, NonZeroU64};
 use orosi_audio_proto::format::{Format, MAX_BYTES};
 use orosi_audio_proto::layout::most_frames;
 use orosi_audio_win::calls::{device_name, Connection, Failed, Order};
 use orosi_audio_win::handle::Event;
-use orosi_audio_win::lock::Lock;
+use orosi_audio_win::lock::{Guard, Lock};
 use orosi_audio_win::pages::ProgramPages;
-use orosi_audio_win::wait::{frequency, milliseconds, now};
+use orosi_audio_win::wait::{frequency, milliseconds, now, program_is_ending};
 
 pub const NOT_STOPPED: i32 = 0x8889_0005_u32 as i32;
 const INVALIDATED: i32 = 0x8889_0004_u32 as i32;
@@ -37,8 +37,15 @@ struct Links {
 /// other. Writing sound and asking for the position do not need it.
 static LINKS: Lock<Links> = Lock::new(Links { link: None, last: 0 });
 
+/// While the program ends, its other threads are gone and may have left a lock behind, so nothing is locked any more. The
+/// service sees the end of the program and closes everything itself.
+fn unless_ending() -> Result<(), i32> {
+    if program_is_ending() { Err(INVALIDATED) } else { Ok(()) }
+}
+
 /// Connects if necessary. `f` runs again on a new connection if the service has been restarted.
 fn join<T>(f: impl Fn(&Connection) -> Result<T, Failed>) -> Result<(u32, T), i32> {
+    unless_ending()?;
     let mut links = LINKS.lock();
     loop {
         let fresh = links.link.is_none();
@@ -69,6 +76,7 @@ fn join<T>(f: impl Fn(&Connection) -> Result<T, Failed>) -> Result<(u32, T), i32
 
 /// For a stream or device of connection `number`.
 fn call(number: u32, f: impl FnOnce(&Connection) -> Result<(), Failed>) -> Result<(), i32> {
+    unless_ending()?;
     let mut links = LINKS.lock();
     let Some(link) = links.link.as_ref().filter(|l| l.number == number) else { return Err(INVALIDATED) };
     match f(&link.connection) {
@@ -83,6 +91,9 @@ fn call(number: u32, f: impl FnOnce(&Connection) -> Result<(), Failed>) -> Resul
 
 fn leave(number: u32, f: impl FnOnce(&Connection) -> Result<(), Failed>) {
     let _ = call(number, f);
+    if program_is_ending() {
+        return;
+    }
     let mut links = LINKS.lock();
     if let Some(link) = links.link.as_mut().filter(|l| l.number == number) {
         link.users = link.users.saturating_sub(1);
@@ -136,73 +147,83 @@ impl Stream {
         &self.event
     }
 
-    fn order(&self, order: Order) -> Result<(), i32> {
-        let r = call(self.link, |c| c.order(self.id, order, 0));
-        if r == Err(INVALIDATED) {
-            self.playback.lock().lose();
+    fn playback(&self) -> Result<Guard<'_, Playback<ProgramPages>>, i32> {
+        unless_ending()?;
+        Ok(self.playback.lock())
+    }
+
+    fn order(&self, order: Order, value: u32) -> Result<(), i32> {
+        match call(self.link, |c| c.order(self.id, order, value)) {
+            Err(e) if is_over(e) => {
+                self.playback()?.lose();
+                Err(INVALIDATED)
+            }
+            r => r,
         }
-        r
     }
 
     pub fn start(&self) -> Result<(), i32> {
+        unless_ending()?;
         let _turn = self.turn.lock();
         {
-            let p = self.playback.lock();
+            let p = self.playback()?;
             p.check().map_err(problem)?;
             if p.is_running() {
                 return Err(NOT_STOPPED);
             }
         }
-        self.order(Order::Start)?;
-        self.playback.lock().started(milliseconds());
+        self.order(Order::Start, 0)?;
+        self.playback()?.started(milliseconds());
         Ok(())
     }
 
     /// Returns false if it did not run.
     pub fn stop(&self) -> Result<bool, i32> {
+        unless_ending()?;
         let _turn = self.turn.lock();
         {
-            let p = self.playback.lock();
+            let p = self.playback()?;
             p.check().map_err(problem)?;
             if !p.is_running() {
                 return Ok(false);
             }
         }
-        self.order(Order::Stop)?;
-        self.playback.lock().stopped();
+        self.order(Order::Stop, 0)?;
+        self.playback()?.stopped();
         Ok(true)
     }
 
     pub fn reset(&self) -> Result<(), i32> {
+        unless_ending()?;
         let _turn = self.turn.lock();
         {
-            let p = self.playback.lock();
+            let p = self.playback()?;
             p.check().map_err(problem)?;
             if p.is_running() {
                 return Err(NOT_STOPPED);
             }
         }
-        self.order(Order::Reset)?;
-        self.playback.lock().was_reset();
+        self.order(Order::Reset, 0)?;
+        self.playback()?.was_reset();
         Ok(())
     }
 
     pub fn write(&self, samples: &[u8]) -> Result<(), i32> {
-        self.playback.lock().write(samples).map_err(problem)
+        self.playback()?.write(samples).map_err(problem)
     }
 
     pub fn padding(&self) -> Result<u32, i32> {
-        let quiet = self.playback.lock().is_quiet(milliseconds());
+        let quiet = self.playback()?.is_quiet(milliseconds());
         if quiet {
             // changes nothing, but says whether the stream is still there
-            let _ = call(self.link, |c| c.order(self.id, Order::Volume, 1f32.to_bits())).map_err(|_| self.playback.lock().lose());
+            let _ = self.order(Order::Volume, 1f32.to_bits());
         }
-        self.playback.lock().padding().map_err(problem)
+        self.playback()?.padding().map_err(problem)
     }
 
     /// Frames, and the time that belongs to them in steps of 100 ns.
     pub fn position(&self) -> Result<(u64, u64), i32> {
-        let (frames, time) = self.playback.lock().position().map_err(problem)?;
+        let (frames, time) = self.playback()?.position().map_err(problem)?;
         Ok((frames, hundred_nanoseconds(if time == 0 { now() } else { time }, frequency())))
     }
 }

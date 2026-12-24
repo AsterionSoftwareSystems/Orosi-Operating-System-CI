@@ -7905,7 +7905,7 @@ static UINT ITERATE_RemoveExistingProducts( MSIRECORD *rec, LPVOID param )
 #ifdef __REACTOS__
     if (!GetSystemDirectoryW( system, ARRAY_SIZE(system) )) system[0] = 0;
     len += ARRAY_SIZE( L"\"\\.exe\"" ) + lstrlenW( system );
-    len += ARRAY_SIZE( L" UPGRADINGPRODUCTCODE=" ) + lstrlenW( package->ProductCode );
+    len += ARRAY_SIZE( L" REBOOT=ReallySuppress UPGRADINGPRODUCTCODE=" ) + lstrlenW( package->ProductCode );
     len += ARRAY_SIZE( L" MSIRESTOREDIR=" ) + ARRAY_SIZE( folder );
 #endif
 
@@ -7923,7 +7923,8 @@ static UINT ITERATE_RemoveExistingProducts( MSIRECORD *rec, LPVOID param )
     free( product );
     free( features );
 #ifdef __REACTOS__
-    lstrcatW( cmd, L" UPGRADINGPRODUCTCODE=" );
+    /* a restart now would leave the upgrade half done */
+    lstrcatW( cmd, L" REBOOT=ReallySuppress UPGRADINGPRODUCTCODE=" );
     lstrcatW( cmd, package->ProductCode );
     /* Windows brings the old product back only if it was removed after InstallInitialize. */
     save = package->install_initialized && !package->need_rollback &&
@@ -7953,6 +7954,7 @@ static UINT ITERATE_RemoveExistingProducts( MSIRECORD *rec, LPVOID param )
     WaitForSingleObject( info.hProcess, INFINITE );
 #ifdef __REACTOS__
     GetExitCodeProcess( info.hProcess, &code );
+    if (code == ERROR_SUCCESS_REBOOT_REQUIRED) package->need_reboot_at_end = 1;
     if (save)
         msi_add_removed_product( package, folder, code == ERROR_SUCCESS || code == ERROR_SUCCESS_REBOOT_REQUIRED ||
                                  code == ERROR_SUCCESS_REBOOT_INITIATED );

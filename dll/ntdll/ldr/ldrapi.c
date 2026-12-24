@@ -1938,7 +1938,10 @@ LdrGetDllFullName(
     PLDR_DATA_TABLE_ENTRY LdrEntry;
     PLIST_ENTRY ListHead, NextEntry;
     PPEB Peb = NtCurrentPeb();
+    WCHAR LocalBuffer[MAX_PATH];
+    UNICODE_STRING Name;
     NTSTATUS Status;
+    USHORT Needed;
 
     if (!FullDllName)
         return STATUS_INVALID_PARAMETER;
@@ -1949,28 +1952,53 @@ LdrGetDllFullName(
     if (!BaseAddress)
         BaseAddress = Peb->ImageBaseAddress;
 
-    Status = STATUS_DLL_NOT_FOUND;
-    LdrpLockModuleList();
-    _SEH2_TRY
+    /* The caller's buffer is only touched without the lock: a fault there runs exception handlers */
+    RtlInitEmptyUnicodeString(&Name, LocalBuffer, sizeof(LocalBuffer));
+    for (;;)
     {
+        Status = STATUS_DLL_NOT_FOUND;
+        Needed = 0;
+
         /* A module that is being unloaded is still in this list, and may ask for its own name */
+        LdrpLockModuleList();
         ListHead = &Peb->Ldr->InLoadOrderModuleList;
         for (NextEntry = ListHead->Flink; NextEntry != ListHead; NextEntry = NextEntry->Flink)
         {
             LdrEntry = CONTAINING_RECORD(NextEntry, LDR_DATA_TABLE_ENTRY, InLoadOrderLinks);
             if (LdrEntry->DllBase == BaseAddress)
             {
-                Status = (FullDllName->MaximumLength <
-                          LdrEntry->FullDllName.Length + sizeof(WCHAR)) ?
-                         STATUS_BUFFER_TOO_SMALL : STATUS_SUCCESS;
-                RtlCopyUnicodeString(FullDllName, &LdrEntry->FullDllName);
+                Needed = LdrEntry->FullDllName.Length;
+                RtlCopyUnicodeString(&Name, &LdrEntry->FullDllName);
+                Status = STATUS_SUCCESS;
                 break;
             }
+        }
+        LdrpUnlockModuleList();
+
+        if (Needed <= Name.MaximumLength)
+            break;
+
+        if (Name.Buffer != LocalBuffer)
+            RtlFreeHeap(RtlGetProcessHeap(), 0, Name.Buffer);
+        Name.Buffer = RtlAllocateHeap(RtlGetProcessHeap(), 0, Needed);
+        if (!Name.Buffer)
+            return STATUS_NO_MEMORY;
+        Name.MaximumLength = Needed;
+    }
+
+    _SEH2_TRY
+    {
+        if (NT_SUCCESS(Status))
+        {
+            if (FullDllName->MaximumLength < Name.Length + sizeof(WCHAR))
+                Status = STATUS_BUFFER_TOO_SMALL;
+            RtlCopyUnicodeString(FullDllName, &Name);
         }
     }
     _SEH2_FINALLY
     {
-        LdrpUnlockModuleList();
+        if (Name.Buffer != LocalBuffer)
+            RtlFreeHeap(RtlGetProcessHeap(), 0, Name.Buffer);
     }
     _SEH2_END;
 

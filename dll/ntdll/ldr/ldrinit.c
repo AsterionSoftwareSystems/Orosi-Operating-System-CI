@@ -951,7 +951,7 @@ LdrpRunInitializeRoutines(IN PCONTEXT Context OPTIONAL)
             }
         }
 
-        /* From here on, other threads may use the module without the loader lock */
+        /* Without an entry point, other threads may use the module without the loader lock from here on */
         if (!(LdrEntry->Flags & LDRP_ENTRY_PROCESSED))
         {
             LdrpLockModuleList();
@@ -1088,7 +1088,11 @@ LdrpRunInitializeRoutines(IN PCONTEXT Context OPTIONAL)
 
             /* Mark the entry as processed */
             if (DllInitCompleted)
+            {
+                LdrpLockModuleList();
                 LdrEntry->Flags |= LDRP_PROCESS_ATTACH_CALLED;
+                LdrpUnlockModuleList();
+            }
 
             /* Fail if DLL init failed */
             if (!DllStatus)

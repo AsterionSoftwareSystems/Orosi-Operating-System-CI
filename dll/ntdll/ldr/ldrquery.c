@@ -14,7 +14,8 @@
 #define MAX_FORWARDER_DEPTH     16
 
 /*
- * Guards the links of the module lists, LDRP_ENTRY_PROCESSED and the forwarder references.
+ * Guards the links of the module lists, the flags for a processed entry and a called DllMain, and the
+ * forwarder references.
  * The loader writes them with the loader lock held as well. Order: loader lock, then this lock;
  * no loader, heap or user code may run under it.
  */
@@ -49,13 +50,27 @@ LdrpCanQueryModules(VOID)
     return !LdrpInLdrInit && !LdrpShutdownInProgress && !RtlIsCriticalSectionLockedByThread(&LdrpLoaderLock);
 }
 
-/* Completely loaded, and not on its way out */
+/* Not on its way out */
 static
 BOOLEAN
-LdrpIsModuleReady(
+LdrpIsModuleReferenced(
     _In_ PLDR_DATA_TABLE_ENTRY LdrEntry)
 {
-    return LdrEntry->InMemoryOrderLinks.Flink && LdrEntry->LoadCount && (LdrEntry->Flags & LDRP_ENTRY_PROCESSED);
+    return LdrEntry->InMemoryOrderLinks.Flink && LdrEntry->LoadCount;
+}
+
+/* DllMain has returned; until then only the loading thread gets at the exports, as on Windows */
+static
+BOOLEAN
+LdrpIsModuleInitialized(
+    _In_ PLDR_DATA_TABLE_ENTRY LdrEntry)
+{
+    if (!LdrpIsModuleReferenced(LdrEntry) || !(LdrEntry->Flags & LDRP_ENTRY_PROCESSED))
+        return FALSE;
+
+    return !LdrEntry->EntryPoint ||
+           !(LdrEntry->Flags & LDRP_IMAGE_DLL) ||
+           (LdrEntry->Flags & LDRP_PROCESS_ATTACH_CALLED);
 }
 
 static
@@ -126,7 +141,7 @@ LdrpQueryDllHandle(
     LdrEntry = LdrpFindListedModuleByName(DllName, FullName);
     if (LdrEntry)
     {
-        Answered = LdrpIsModuleReady(LdrEntry);
+        Answered = LdrpIsModuleReferenced(LdrEntry);
         *DllHandle = Answered ? LdrEntry->DllBase : NULL;
         *Status = STATUS_SUCCESS;
     }
@@ -162,7 +177,7 @@ LdrpQueryExport(
     PCSTR Source;
 
     LdrEntry = LdrpFindListedModuleByBase(BaseAddress);
-    if (!LdrEntry || !LdrpIsModuleReady(LdrEntry))
+    if (!LdrEntry || !LdrpIsModuleInitialized(LdrEntry))
         return FALSE;
 
     ExportDirectory = RtlImageDirectoryEntryToData(BaseAddress, TRUE, IMAGE_DIRECTORY_ENTRY_EXPORT, &ExportSize);
@@ -246,7 +261,7 @@ LdrpQueryForwarderTarget(
 
     LdrpLockModuleList();
     LdrEntry = LdrpFindListedModuleByName(Target, Redirected);
-    if (LdrEntry && LdrpIsModuleReady(LdrEntry) &&
+    if (LdrEntry && LdrpIsModuleReferenced(LdrEntry) &&
         (LdrEntry->LoadCount == 0xFFFF || LdrpIsForwarderReferenced(OwnerBase, LdrEntry->DllBase)))
     {
         TargetBase = LdrEntry->DllBase;

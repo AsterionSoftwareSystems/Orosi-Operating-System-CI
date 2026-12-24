@@ -13,6 +13,7 @@
 #define  alloc vfalloc
 #define calloc vfcalloc
 #define free   vffree
+#define exit   vfexit
 
 
 // extern int interactive, rw, list, verbose, test, write_immed;

@@ -119,6 +119,7 @@ extern void func_ObTraverse(void);
 extern void func_DbgPrintEx(void);
 extern void func_NtOpenFileBackupIntent(void);
 extern void func_NtQueryAttributesFile(void);
+extern void func_NtQueryEaFile(void);
 extern void func_NtQueryInformationFile(void);
 extern void func_NtQueryDirectoryFile(void);
 extern void func_NtQueryInformationProcess(void);
@@ -390,6 +391,7 @@ const struct test winetest_testlist[] =
     { "DbgPrintEx",                     func_DbgPrintEx },
     { "NtOpenFileBackupIntent",         func_NtOpenFileBackupIntent },
     { "NtQueryAttributesFile",          func_NtQueryAttributesFile },
+    { "NtQueryEaFile",                  func_NtQueryEaFile },
     { "NtQueryInformationFile",         func_NtQueryInformationFile },
     { "NtQueryDirectoryFile",           func_NtQueryDirectoryFile },
     { "NtQueryInformationProcess",      func_NtQueryInformationProcess },

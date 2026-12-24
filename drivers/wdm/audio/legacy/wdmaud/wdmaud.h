@@ -69,12 +69,26 @@ typedef struct
     LIST_ENTRY WdmAudClientList;
 
     ULONG SysAudioDeviceCount;
+    LONG MixerOutdated;
     PIO_WORKITEM WorkItem;
     KEVENT InitializationCompletionEvent;
     ULONG WorkItemActive;
 
     PDEVICE_OBJECT NextDeviceObject;
 }WDMAUD_DEVICE_EXTENSION, *PWDMAUD_DEVICE_EXTENSION;
+
+/* The mixer library holds this as the handle of a filter. It stays allocated, because old mixer lists still point to it */
+typedef struct
+{
+    LIST_ENTRY Entry;
+    KMUTEX Lock;
+    PWDMAUD_DEVICE_EXTENSION DeviceExtension;
+    PDRIVER_OBJECT DriverObject;
+    HANDLE Handle;
+    PFILE_OBJECT FileObject;
+    PVOID Notification;
+    WCHAR DeviceName[ANYSIZE_ARRAY];
+}WDMAUD_FILTER, *PWDMAUD_FILTER;
 
 typedef struct
 {

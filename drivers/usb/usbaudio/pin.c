@@ -1093,8 +1093,6 @@ PinCompletePendingIrp(
 
     KeAcquireSpinLock(&PinContext->IrpListLock, &OldLevel);
     RemoveEntryList(&Irp->Tail.Overlay.ListEntry);
-    ASSERT(PinContext->PendingIrpCount != 0);
-    PinContext->PendingIrpCount--;
 
     Active = !PinContext->Closing;
     ProcessMore = Active && PinContext->Streaming;
@@ -1105,10 +1103,23 @@ PinCompletePendingIrp(
                        &Irp->Tail.Overlay.ListEntry);
     }
 
-    if (PinContext->PendingIrpCount == 0)
-        KeSetEvent(&PinContext->NoPendingIrpsEvent, IO_NO_INCREMENT, FALSE);
     KeReleaseSpinLock(&PinContext->IrpListLock, OldLevel);
     return ProcessMore;
+}
+
+/* The last use of the pin in a completion routine: a close waits for it */
+static
+VOID
+PinReleasePendingIrp(
+    IN PPIN_CONTEXT PinContext)
+{
+    KIRQL OldLevel;
+
+    KeAcquireSpinLock(&PinContext->IrpListLock, &OldLevel);
+    ASSERT(PinContext->PendingIrpCount != 0);
+    if (--PinContext->PendingIrpCount == 0)
+        KeSetEvent(&PinContext->NoPendingIrpsEvent, IO_NO_INCREMENT, FALSE);
+    KeReleaseSpinLock(&PinContext->IrpListLock, OldLevel);
 }
 
 static
@@ -1212,6 +1223,10 @@ PinCancelPendingIrps(
                           KernelMode,
                           FALSE,
                           NULL);
+
+    /* The event is set with the lock held: wait until the lock is free too */
+    KeAcquireSpinLock(&PinContext->IrpListLock, &OldLevel);
+    KeReleaseSpinLock(&PinContext->IrpListLock, OldLevel);
 }
 
 static
@@ -1506,6 +1521,7 @@ UsbAudioFeedbackComplete(
 {
     PPIN_CONTEXT PinContext = Context;
     PUCHAR Buffer;
+    KIRQL OldLevel;
     ULONG Value = 0;
 
     UNREFERENCED_PARAMETER(DeviceObject);
@@ -1559,8 +1575,10 @@ UsbAudioFeedbackComplete(
         }
     }
 
+    KeAcquireSpinLock(&PinContext->IrpListLock, &OldLevel);
     PinContext->FeedbackPending = FALSE;
     KeSetEvent(&PinContext->FeedbackEvent, IO_NO_INCREMENT, FALSE);
+    KeReleaseSpinLock(&PinContext->IrpListLock, OldLevel);
     return STATUS_MORE_PROCESSING_REQUIRED;
 }
 
@@ -1572,13 +1590,20 @@ UsbAudioSubmitFeedbackRequest(
     PURB Urb;
     PIRP Irp;
     PIO_STACK_LOCATION IoStack;
+    KIRQL OldLevel;
     ULONG Length;
     ULONG Index;
 
     if (!PinContext || !PinContext->FeedbackPipeHandle ||
-        !PinContext->FeedbackIrp || PinContext->FeedbackPending ||
-        PinContext->Closing)
+        !PinContext->FeedbackIrp)
     {
+        return;
+    }
+
+    KeAcquireSpinLock(&PinContext->IrpListLock, &OldLevel);
+    if (PinContext->FeedbackPending || PinContext->Closing)
+    {
+        KeReleaseSpinLock(&PinContext->IrpListLock, OldLevel);
         return;
     }
 
@@ -1616,6 +1641,7 @@ UsbAudioSubmitFeedbackRequest(
 
     KeClearEvent(&PinContext->FeedbackEvent);
     PinContext->FeedbackPending = TRUE;
+    KeReleaseSpinLock(&PinContext->IrpListLock, OldLevel);
     IoCallDriver(PinContext->LowerDevice, Irp);
 }
 
@@ -1941,6 +1967,8 @@ USBAudioPinClose(
         PinContext->Streaming = FALSE;
         KeReleaseSpinLock(&PinContext->IrpListLock, OldLevel);
 
+        PinCancelPendingIrps(PinContext);
+
         if (PinContext->CaptureWorker)
         {
             KsUnregisterWorker(PinContext->CaptureWorker);
@@ -1961,9 +1989,9 @@ USBAudioPinClose(
                                   KernelMode,
                                   FALSE,
                                   NULL);
+            KeAcquireSpinLock(&PinContext->IrpListLock, &OldLevel);
+            KeReleaseSpinLock(&PinContext->IrpListLock, OldLevel);
         }
-
-        PinCancelPendingIrps(PinContext);
     }
 
     return STATUS_SUCCESS;
@@ -2024,6 +2052,8 @@ UsbAudioRenderComplete(
     if (PinCompletePendingIrp(PinContext, Irp, FALSE))
         KsPinAttemptProcessing(Pin, TRUE);
 
+    PinReleasePendingIrp(PinContext);
+
     /* done */
     return STATUS_MORE_PROCESSING_REQUIRED;
 }
@@ -2062,6 +2092,8 @@ UsbAudioCaptureComplete(
         if (Active)
             KsIncrementCountedWorker(PinContext->CaptureWorker);
     }
+
+    PinReleasePendingIrp(PinContext);
 
     /* done */
     return STATUS_MORE_PROCESSING_REQUIRED;

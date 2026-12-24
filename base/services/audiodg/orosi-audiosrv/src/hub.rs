@@ -105,6 +105,8 @@ pub enum Error {
     Invalidated,
     Unsupported,
     WrongState,
+    /// Weaker programs may not use a device alone. Windows was not measured here; this is our own careful choice.
+    NotAllowed,
     /// The caller has no such stream.
     Unknown,
     BadRequest,
@@ -159,6 +161,8 @@ struct Used {
     /// when another program had it alone
     taken: Option<u64>,
     idle_since: u64,
+    /// the program that plays on it alone, without the engine
+    alone: Option<u64>,
 }
 
 pub struct Hub<H: Host> {
@@ -283,24 +287,56 @@ impl<H: Host> Hub<H> {
         while let Some(id) = self.streams.iter().flatten().find(|e| e.process == process).map(|e| e.id) {
             let _ = self.close(process, id, now);
         }
+        self.devices.iter_mut().flatten().filter(|u| u.alone == Some(process)).for_each(|u| (u.alone, u.taken) = (None, None));
     }
 
     fn used(&mut self, number: DeviceNumber) -> Option<&mut Used> {
         self.devices.iter_mut().flatten().find(|u| u.number == number)
     }
 
-    /// The number of the device in the engine, and what it can mix. Opens the device if it is not open.
-    fn open_device(&mut self, number: DeviceNumber, device: Device, now: u64) -> Result<(EndpointId, u64), Error> {
+    /// The entry of this device, new if there is none.
+    fn place(&mut self, number: DeviceNumber, now: u64) -> Result<&mut Used, Error> {
         if self.used(number).is_none() {
             // a free place, or that of a device that is closed
             let mut place = self.devices.iter_mut().find(|u| u.is_none());
             if place.is_none() {
                 // its failures are not forgotten before their time
-                place = self.devices.iter_mut().find(|u| u.as_ref().is_some_and(|u| u.open.is_none() && now >= u.failures.next_start(now)));
+                place = self.devices.iter_mut().find(|u| u.as_ref().is_some_and(|u| u.open.is_none() && u.alone.is_none() && now >= u.failures.next_start(now)));
             }
-            *place.ok_or(Error::NoDevice)? = Some(Used { number, open: None, work: 0, failures: Failures::default(), taken: None, idle_since: now });
+            *place.ok_or(Error::NoDevice)? = Some(Used { number, open: None, work: 0, failures: Failures::default(), taken: None, idle_since: now, alone: None });
         }
-        let used = self.used(number).ok_or(Error::NoDevice)?;
+        self.used(number).ok_or(Error::NoDevice)
+    }
+
+    /// A program wants to play alone and opens the device itself. Shared streams on it end, as on Windows, and there are no
+    /// new ones until the program gives it back or ends.
+    pub fn take(&mut self, who: Who, number: DeviceNumber, now: u64) -> Result<(), Error> {
+        if who.weak {
+            return Err(Error::NotAllowed);
+        }
+        self.host.device(number).ok_or(Error::NoDevice)?;
+        if self.place(number, now)?.alone.is_some() {
+            return Err(Error::Taken);
+        }
+        self.close_device(number, now, false);
+        if let Some(u) = self.used(number) {
+            u.alone = Some(who.process);
+        }
+        Ok(())
+    }
+
+    pub fn give_back(&mut self, process: u64, number: DeviceNumber) -> Result<(), Error> {
+        let used = self.used(number).filter(|u| u.alone == Some(process)).ok_or(Error::Unknown)?;
+        (used.alone, used.taken) = (None, None);
+        Ok(())
+    }
+
+    /// The number of the device in the engine, and what it can mix. Opens the device if it is not open.
+    fn open_device(&mut self, number: DeviceNumber, device: Device, now: u64) -> Result<(EndpointId, u64), Error> {
+        let used = self.place(number, now)?;
+        if used.alone.is_some() {
+            return Err(Error::Taken);
+        }
         if let Some((id, _)) = used.open {
             return Ok((id, used.work));
         }
@@ -1018,6 +1054,34 @@ mod tests {
             assert_eq!(number(h.host.devices.last().unwrap()), (true, 3), "a new number in the engine");
             assert_eq!((h.host.started, h.host.dead.len()), (1, 0));
         }
+    }
+
+    #[test]
+    fn a_program_that_plays_alone() {
+        let mut h = hub();
+        let (a, b) = (on(&mut h, A, 1, 0).unwrap(), on(&mut h, A, 2, 0).unwrap());
+        assert_eq!(h.take(Who { weak: true, ..B }, FIRST, 0), Err(Error::NotAllowed));
+        assert_eq!(h.take(B, FIRST, 0), Ok(()));
+        assert_eq!(h.host.devices.iter().map(number).collect::<Vec<_>>(), [(true, 1), (true, 2), (false, 1)], "closed when the call returns");
+        assert_eq!((h.order(1, a, Order::Start, 0), h.order(1, b, Order::Start, 0)), (Err(Error::Invalidated), Ok(())));
+        for who in [A, B] {
+            assert_eq!(h.take(who, FIRST, 0), Err(Error::Taken), "one at a time");
+        }
+        assert_eq!((on(&mut h, A, 1, 0), on(&mut h, B, 1, 0)), (Err(Error::Taken), Err(Error::Taken)));
+        assert_eq!((h.give_back(1, FIRST), h.give_back(2, NonZeroU32::MAX)), (Err(Error::Unknown), Err(Error::Unknown)));
+        assert_eq!((h.give_back(2, FIRST), h.give_back(2, FIRST)), (Ok(()), Err(Error::Unknown)));
+        assert!(on(&mut h, A, 1, 0).is_ok(), "at once");
+        // a program that ends without giving it back, and others that take the last places
+        assert_eq!(h.take(B, FIRST, 1), Ok(()));
+        for d in 3..=8 {
+            on(&mut h, B, d, 1).unwrap();
+        }
+        assert_eq!(on(&mut h, A, 9, 1), Err(Error::NoDevice), "a taken place is not given away");
+        h.gone(2, 1);
+        assert!(on(&mut h, A, 1, 1).is_ok());
+        assert_eq!((h.host.started, h.host.notes.len()), (1, 0));
+        h.host.no_device = true;
+        assert_eq!(h.take(B, FIRST, 2), Err(Error::NoDevice));
     }
 
     #[test]

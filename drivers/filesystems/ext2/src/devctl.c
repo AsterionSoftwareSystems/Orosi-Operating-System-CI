@@ -434,22 +434,14 @@ Ext2ProcessVolumeProperty(
         case APP_CMD_SET_PROPERTY2:
 
             RtlZeroMemory(Vcb->sHidingPrefix, HIDINGPAT_LEN);
-#ifdef __REACTOS__
-            if (Vcb->bHidingPrefix == Property2->bHidingPrefix) {
-#else
-            if (Vcb->bHidingPrefix = Property2->bHidingPrefix) {
-#endif
+            if ((Vcb->bHidingPrefix = Property2->bHidingPrefix)) {
                 RtlCopyMemory( Vcb->sHidingPrefix,
                                Property2->sHidingPrefix,
                                HIDINGPAT_LEN - 1);
             }
 
             RtlZeroMemory(Vcb->sHidingSuffix, HIDINGPAT_LEN);
-#ifdef __REACTOS__
-            if (Vcb->bHidingSuffix == Property2->bHidingSuffix) {
-#else
-            if (Vcb->bHidingSuffix = Property2->bHidingSuffix) {
-#endif
+            if ((Vcb->bHidingSuffix = Property2->bHidingSuffix)) {
                 RtlCopyMemory( Vcb->sHidingSuffix,
                                Property2->sHidingSuffix,
                                HIDINGPAT_LEN - 1);
@@ -527,11 +519,7 @@ Ext2ProcessVolumeProperty(
             RtlCopyMemory(Property2->UUID, Vcb->SuperBlock->s_uuid, 16);
             Property2->DrvLetter = Vcb->DrvLetter;
 
-#ifdef __REACTOS__
-            if (Property2->bHidingPrefix == Vcb->bHidingPrefix) {
-#else
-            if (Property2->bHidingPrefix = Vcb->bHidingPrefix) {
-#endif
+            if ((Property2->bHidingPrefix = Vcb->bHidingPrefix)) {
                 RtlCopyMemory( Property2->sHidingPrefix,
                                Vcb->sHidingPrefix,
                                HIDINGPAT_LEN);
@@ -540,11 +528,7 @@ Ext2ProcessVolumeProperty(
                                HIDINGPAT_LEN);
             }
 
-#ifdef __REACTOS__
-            if (Property2->bHidingSuffix == Vcb->bHidingSuffix) {
-#else
-            if (Property2->bHidingSuffix = Vcb->bHidingSuffix) {
-#endif
+            if ((Property2->bHidingSuffix = Vcb->bHidingSuffix)) {
                 RtlCopyMemory( Property2->sHidingSuffix,
                                Vcb->sHidingSuffix,
                                HIDINGPAT_LEN);

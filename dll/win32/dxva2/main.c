@@ -30,6 +30,7 @@
 #include "dxva2api.h"
 #include "dxvahd.h"
 
+#include <reactos/dxva_surface_fence.h>
 #include "decoder.h"
 
 #include "wine/debug.h"
@@ -38,6 +39,7 @@ WINE_DEFAULT_DEBUG_CHANNEL(dxva2);
 
 #define D3DFMT_NV12 MAKEFOURCC('N','V','1','2')
 
+static const GUID orosi_video_blt_target_guid = OROSI_VIDEO_BLT_TARGET_GUID_INIT;
 static const GUID dxva2_surface_group_guid =
     {0x2a539302, 0xdb1a, 0x43e1, {0x8e, 0xa9, 0x58, 0x0f, 0x88, 0x84, 0xe9, 0x49}};
 
@@ -412,6 +414,12 @@ static HRESULT WINAPI video_processor_VideoProcessBlt(IDirectXVideoProcessor *if
         return hr;
     }
 
+    if (FAILED(hr = IDirect3DSurface9_SetPrivateData(rt, &orosi_video_blt_target_guid, &sample_count, sizeof(sample_count), 0)))
+    {
+        IDirect3DDevice9_Release(device);
+        return hr;
+    }
+
     IDirect3DDevice9_ColorFill(device, rt, &params->TargetRect, video_processor_get_background_color(&params->BackgroundColor));
 
     for (i = 0; i < sample_count; ++i)
@@ -428,6 +436,7 @@ static HRESULT WINAPI video_processor_VideoProcessBlt(IDirectXVideoProcessor *if
         }
     }
 
+    IDirect3DSurface9_FreePrivateData(rt, &orosi_video_blt_target_guid);
     IDirect3DDevice9_Release(device);
 
     return S_OK;

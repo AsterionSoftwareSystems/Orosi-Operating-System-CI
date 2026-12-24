@@ -13,6 +13,10 @@
 #define REACTOS_DXVA_SURFACE_FENCE_GUID_INIT \
     {0x0f57f428, 0x6532, 0x4f35, {0xa6, 0x8d, 0x51, 0xd0, 0x97, 0xec, 0x43, 0x6f}}
 
+/* Set on the target while the video processor copies into it, which may scale between plain surfaces. */
+#define OROSI_VIDEO_BLT_TARGET_GUID_INIT \
+    {0x43a5f3f5, 0x5a51, 0x4b46, {0x92, 0xb1, 0x8d, 0x67, 0x1c, 0x0e, 0x36, 0xd4}}
+
 #define REACTOS_DXVA_SURFACE_FENCE_DONOTWAIT 0x00000001u
 
 #define REACTOS_DXVA_SURFACE_PRESENT_LIMITED_RGB 0x00000001u

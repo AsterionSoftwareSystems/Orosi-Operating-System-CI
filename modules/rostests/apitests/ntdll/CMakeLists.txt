@@ -154,6 +154,7 @@ list(APPEND SOURCE
     NtQuerySystemInformation.c
     NtQuerySystemMemoryInformation.c
     NtQueryValueKey.c
+    NtQueryVirtualMemory.c
     NtQueryVolumeInformationFile.c
     VolumeDeviceOpen.c
     NtRaiseException.c

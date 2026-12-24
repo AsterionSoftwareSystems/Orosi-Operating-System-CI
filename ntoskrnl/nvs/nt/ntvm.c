@@ -1026,7 +1026,7 @@ MiQueryRegionInformation(
     }
     _SEH2_END;
 
-    Status = MiReferenceTargetProcess(ProcessHandle, PROCESS_QUERY_INFORMATION, &Target);
+    Status = MiReferenceTargetProcess(ProcessHandle, PROCESS_QUERY_LIMITED_INFORMATION, &Target);
     if (!NT_SUCCESS(Status))
         return Status;
 
@@ -1167,7 +1167,7 @@ MiQueryWorkingSetExList(
         }
         _SEH2_END;
 
-        Status = MiReferenceTargetProcess(ProcessHandle, PROCESS_QUERY_INFORMATION, &Target);
+        Status = MiReferenceTargetProcess(ProcessHandle, PROCESS_QUERY_LIMITED_INFORMATION, &Target);
         if (!NT_SUCCESS(Status))
             return Status;
 
@@ -1246,7 +1246,7 @@ MiQueryWorkingSetInformation(
 
     do
     {
-        Status = MiReferenceTargetProcess(ProcessHandle, PROCESS_QUERY_INFORMATION, &Target);
+        Status = MiReferenceTargetProcess(ProcessHandle, PROCESS_QUERY_LIMITED_INFORMATION, &Target);
         if (!NT_SUCCESS(Status))
             return Status;
 
@@ -1358,7 +1358,7 @@ NtQueryVirtualMemory(
     }
     _SEH2_END;
 
-    Status = MiReferenceTargetProcess(ProcessHandle, PROCESS_QUERY_INFORMATION, &Target);
+    Status = MiReferenceTargetProcess(ProcessHandle, PROCESS_QUERY_LIMITED_INFORMATION, &Target);
     if (!NT_SUCCESS(Status))
         return Status;
 

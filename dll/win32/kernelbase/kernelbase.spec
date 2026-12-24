@@ -750,6 +750,7 @@
 @ stdcall IsInternetESCEnabled()
 @ stdcall IsNLSDefinedString(long long ptr wstr long)
 @ stdcall IsNormalizedString(long wstr long)
+@ stdcall -version=0x603+ IsProcessCritical(ptr ptr)
 @ stdcall IsProcessInJob(long long ptr) kernel32.IsProcessInJob
 @ stdcall IsProcessorFeaturePresent(long) kernel32.IsProcessorFeaturePresent
 @ stdcall -version=0x600+ IsThreadAFiber() kernel32.IsThreadAFiber

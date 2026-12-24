@@ -6,11 +6,11 @@
 //! Opening a device calls its driver, and a driver may need long or never come back. So only this thread does it, and it
 //! alone closes handles of devices. The hub waits a limited time and goes on without a device if need be.
 
-use crate::desk::Desk;
+use crate::desk::{Desk, End};
 use crate::hub::{Device, DeviceNumber, NoPin, Note};
 use crate::leave::Leave;
 use crate::list::{List, Name, PLACES};
-use crate::times::SLICE;
+use crate::times::{Rarely, SLICE};
 use core::num::NonZeroU32;
 use orosi_audio_proto::message::HandleNumber;
 use orosi_audio_win::device::{give_pin, take_back, watch_arrivals, Devices, Holder, Watch, UNITS};
@@ -25,6 +25,8 @@ const PATIENCE: u32 = 10;
 const FAREWELL: u32 = 30;
 /// While there is no device, one is looked for this often.
 const LOOK: u32 = 2_000;
+/// Between two looks for names that are not there, in milliseconds.
+const MISSED: u64 = 2_000;
 /// Looks after a change. Some time passes between the news and the moment when wdmaud knows the device.
 const LOOKS: u8 = 3;
 /// More devices than this are not asked about.
@@ -61,6 +63,8 @@ pub struct Endpoints {
     list: Lock<List>,
     /// looks that are still to be made
     looks: Lock<u8>,
+    /// looks because of names that are not there
+    missed: Lock<Rarely>,
     seats: [Seat; PLACES],
     left: Event,
     desk: Lock<Desk<Order, Placed>>,
@@ -73,7 +77,7 @@ impl Endpoints {
     pub fn new() -> Result<Self, SystemError> {
         let mut seats = [const { Seat { place: 0, home: Once::new() } }; PLACES];
         seats.iter_mut().zip(0..).for_each(|(s, place)| s.place = place);
-        Ok(Self { notes: Lock::new(Notes::default()), list: Lock::new(List::new()), looks: Lock::new(1), seats, left: Event::new()?, desk: Lock::new(Desk::Free), asked: Event::new()?, done: Event::new()?, stopping: Lock::new(false) })
+        Ok(Self { notes: Lock::new(Notes::default()), list: Lock::new(List::new()), looks: Lock::new(1), missed: Lock::new(Rarely::default()), seats, left: Event::new()?, desk: Lock::new(Desk::Free), asked: Event::new()?, done: Event::new()?, stopping: Lock::new(false) })
     }
 
     /// What the last look has shown. Nothing while Windows takes the device away.
@@ -83,14 +87,18 @@ impl Endpoints {
 
     /// The device that programs use if they do not choose one.
     pub fn first(&self) -> Option<DeviceNumber> {
-        self.list.lock().first()
+        self.list.lock().first(milliseconds())
     }
 
     /// The number of a device that a program knows by its name. If there is none, the next look may find it.
     pub fn find(&self, name: &Name) -> Option<DeviceNumber> {
         let found = self.list.lock().find(name);
         if found.is_none() {
-            self.look_again(1);
+            // however many programs ask, because pins have to wait for a look
+            let due = self.missed.lock().is_due(milliseconds(), MISSED);
+            if due {
+                self.look_again(1);
+            }
         }
         found
     }
@@ -117,7 +125,7 @@ impl Endpoints {
     pub fn pin(&self, engine: &Handle, number: DeviceNumber, device: &Device) -> Result<HandleNumber, NoPin> {
         let order = Order { engine: engine.duplicate().map_err(|_| NoPin::Failed)?, number, device: *device };
         if !self.desk.lock().ask(order) {
-            return Err(NoPin::Failed);
+            return Err(NoPin::Busy);
         }
         self.asked.set();
         for _ in 0..PATIENCE {
@@ -129,7 +137,11 @@ impl Endpoints {
             }
         }
         let placed = self.desk.lock().give_up();
-        placed.map_or(Err(NoPin::Failed), |p| p.number)
+        match placed {
+            End::Done(p) => p.number,
+            End::NotBegun => Err(NoPin::Busy),
+            End::Begun => Err(NoPin::Failed),
+        }
     }
 
     /// For the hub: this thread writes it into the event log.

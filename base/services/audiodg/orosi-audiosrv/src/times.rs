@@ -64,6 +64,21 @@ impl Failures {
     }
 }
 
+/// For work that others can ask for as often as they like.
+#[derive(Debug, Default)]
+pub struct Rarely(Option<u64>);
+
+impl Rarely {
+    /// True at most once in `pause` milliseconds.
+    pub fn is_due(&mut self, now: u64, pause: u64) -> bool {
+        let due = self.0.is_none_or(|t| now.saturating_sub(t) >= pause);
+        if due {
+            self.0 = Some(now);
+        }
+        due
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -86,6 +101,13 @@ mod tests {
             assert!(!w.slice(Some(99)), "counts from the new start");
         }
         assert!(!w.slice(Some(100)));
+    }
+
+    #[test]
+    fn many_requests_and_little_work() {
+        let mut r = Rarely::default();
+        let done = (0..10_000).filter(|now| r.is_due(*now, 2000)).count();
+        assert_eq!(done, 5);
     }
 
     #[test]

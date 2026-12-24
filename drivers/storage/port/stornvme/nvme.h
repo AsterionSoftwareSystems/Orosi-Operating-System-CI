@@ -89,6 +89,8 @@
 #define NVME_LOG_ERROR          0x01
 #define NVME_LOG_SMART          0x02
 #define NVME_LOG_FW_SLOT        0x03
+#define NVME_LOG_TELEMETRY_HOST 0x07
+#define NVME_LOG_VENDOR_FIRST   0xC0
 
 /* ONCS bits. */
 #define NVME_ONCS_COMPARE       0x0001

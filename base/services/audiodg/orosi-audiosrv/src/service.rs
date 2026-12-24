@@ -485,7 +485,7 @@ mod exports {
 
     /// The connection is gone.
     #[no_mangle]
-    pub extern "C" fn AUDIO_PROGRAM_rundown(program: Context) {
+    pub extern "system" fn AUDIO_PROGRAM_rundown(program: Context) {
         if let Some(s) = SERVICE.get() {
             s.programs.lock().disconnect(program as usize as u64);
             s.work.set();

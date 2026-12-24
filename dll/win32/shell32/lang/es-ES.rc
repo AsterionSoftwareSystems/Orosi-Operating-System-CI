@@ -1278,4 +1278,12 @@ END
 STRINGTABLE
 BEGIN
     IDS_FOLDER_READ_ERROR "No se pudo leer la carpeta. ¿Desea reintentarlo?"
+    IDS_CHKDSK_CLEAN "La unidad se examinó correctamente. No se encontraron errores."
+    IDS_CHKDSK_ERRORS "Se encontraron errores en esta unidad que se deben reparar. Seleccione ""Reparar automáticamente errores en el sistema de archivos"" e inicie de nuevo."
+    IDS_CHKDSK_REPAIRED "La unidad se reparó correctamente."
+    IDS_CHKDSK_LEFT "No se pudieron reparar algunos errores de esta unidad."
+    IDS_CHKDSK_IN_USE "No se puede reparar la unidad mientras está en uso. Cierre todos los programas y ventanas que la usan e inténtelo de nuevo."
+    IDS_CHKDSK_NO_RIGHTS "Necesita derechos de administrador para comprobar esta unidad."
+    IDS_CHKDSK_NOT_SUPPORTED "No se puede comprobar el sistema de archivos de esta unidad."
+    IDS_CHKDSK_FAILED "Hubo un problema al examinar esta unidad (error 0x%1!08lX!)."
 END

@@ -119,6 +119,12 @@ impl<P: Pages> Playback<P> {
     }
 }
 
+/// Whether this answer of the service means that the stream is over: its device is gone (AUDCLNT_E_DEVICE_INVALIDATED), or
+/// the service does not know it (E_HANDLE). Any other one says something about the service, such as that it is busy.
+pub fn is_over(answer: i32) -> bool {
+    matches!(answer as u32, 0x8889_0004 | 0x8007_0006)
+}
+
 /// Windows gives times of the performance counter in steps of 100 ns.
 pub fn hundred_nanoseconds(time: u64, per_second: u64) -> u64 {
     const STEPS: u64 = 10_000_000;
@@ -137,6 +143,15 @@ pub fn hundred_nanoseconds(time: u64, per_second: u64) -> u64 {
 mod tests {
     use super::*;
     use std::vec::Vec;
+
+    #[test]
+    fn a_busy_service_ends_no_stream() {
+        // out of memory (too many requests), not running, failed, not stopped
+        for busy in [0x8007_000E_u32, 0x8889_0010, 0x8000_4005, 0x8889_0005, 0] {
+            assert!(!is_over(busy as i32), "{busy:x}");
+        }
+        assert!(is_over(0x8889_0004_u32 as i32) && is_over(0x8007_0006_u32 as i32));
+    }
 
     const CAPACITY: NonZeroU32 = NonZeroU32::new(100).unwrap();
 

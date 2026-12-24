@@ -180,6 +180,7 @@ extern "system" {
 
 #[link(name = "ntdll")]
 extern "system" {
+    pub fn RtlDllShutdownInProgress() -> u8;
     pub fn NtQueryObject(h: Raw, class: u32, to: *mut c_void, bytes: u32, got: *mut u32) -> i32;
 }
 

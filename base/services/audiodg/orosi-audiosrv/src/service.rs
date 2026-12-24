@@ -12,7 +12,7 @@ use crate::endpoints::Endpoints;
 use crate::hub::{progress, Device, DeviceNumber, Error, Host, Hub, Mark, NoPin, Note, Order};
 use crate::limits::{Limits, Use, Who, REQUESTS, REQUEST_SHARES};
 use crate::list::{Name, LONGEST};
-use crate::programs::{Program, Programs};
+use crate::programs::{Left, Program, Programs};
 use crate::queue::Queue;
 use crate::times::SLICE;
 use core::mem::offset_of;
@@ -176,6 +176,8 @@ struct Service {
     programs: Lock<Programs<Connected>>,
     copies: Lock<Copies>,
     work: Event,
+    /// a note was taken, see `ask_to_leave`
+    room: Event,
     /// one for each place in the queue
     answered: [Option<Event>; REQUESTS],
     stopping: Lock<bool>,
@@ -186,6 +188,40 @@ struct Service {
 static SERVICE: Once<Service> = Once::new();
 
 impl Service {
+    /// Giving something up always gets through. If too many requests are waiting, the hub does it later, before anything else of
+    /// this program.
+    fn ask_to_leave(&self, program: u64, left: Left) -> Result<Opened, Error> {
+        const PATIENCE: u32 = 20;
+        for _ in 0..PATIENCE {
+            let request = match left {
+                Left::Stream(stream) => Request::Close { stream },
+                Left::Device(device) => Request::GiveBack { device },
+            };
+            match self.ask(program, request) {
+                Err(Error::Memory) => {}
+                r => return r,
+            }
+            if self.programs.lock().note(program, left) {
+                self.work.set();
+                return Ok(Opened::default());
+            }
+            wait(&self.room, SLICE);
+        }
+        Err(Error::Memory)
+    }
+
+    fn leave(&self, hub: &mut Hub<System>, program: u64, left: Left) {
+        let _ = match left {
+            Left::Stream(stream) => hub.close(program, stream, milliseconds()),
+            Left::Device(device) => hub.give_back(program, device),
+        };
+        self.room.set();
+    }
+
+    fn left_by(&self, program: u64) -> Option<Left> {
+        self.programs.lock().left_by(program)
+    }
+
     fn ask(&self, program: u64, request: Request) -> Result<Opened, Error> {
         let put = |_: &Connected, who: Who| self.queue.lock().put(who, (program, request));
         let place = self.programs.lock().with(program, put).ok_or(Error::Unknown)?.ok_or(Error::Memory)?;
@@ -255,6 +291,11 @@ impl Service {
             let program = self.programs.lock().remove(number);
             drop(program);
         }
+        for _ in 0..GONE {
+            let left = self.programs.lock().next_left();
+            let Some((number, left)) = left else { break };
+            self.leave(hub, number, left);
+        }
         let now = milliseconds();
         if now < *next {
             return;
@@ -266,13 +307,16 @@ impl Service {
     }
 
     fn carry_out(&self, hub: &mut Hub<System>, program: u64, request: Request) -> Result<Opened, Error> {
+        while let Some(left) = self.left_by(program) {
+            self.leave(hub, program, left);
+        }
         let now = milliseconds();
         // a copy, so that the table is not locked while the engine works
         let (user, weak, boxed, process) =
             self.programs.lock().with(program, |p, _| (p.user, p.weak, p.boxed, p.process.duplicate())).ok_or(Error::Unknown)?;
-        let process = process.map_err(|_| Error::Memory)?;
         match request {
             Request::Open { device, format, capacity } => {
+                let process = process.map_err(|_| Error::Memory)?;
                 let device = device.or_else(|| self.endpoints.first()).ok_or(Error::NoDevice)?;
                 let (stream, period, objects) = hub.open(Who { process: program, user: user.sid(), weak }, device, format, capacity, now)?;
                 let engine_section = give(&process, &objects.engine_section, View::Read);
@@ -353,12 +397,14 @@ type Context = *mut core::ffi::c_void;
 
 fn start() -> Result<(), u32> {
     let work = Event::new().map_err(|e| e.0)?;
+    let room = Event::new().map_err(|e| e.0)?;
     let answered = Event::several().map_err(|e| e.0)?;
     let service = Service {
         queue: Lock::new(Queue::new()),
         programs: Lock::new(Programs::new()),
         copies: Lock::new(Copies { limits: Limits::new(&REQUEST_SHARES), last: 0 }),
         work,
+        room,
         answered,
         stopping: Lock::new(false),
         thread: Lock::new(None),
@@ -517,7 +563,7 @@ mod exports {
     pub extern "C" fn AudioClose(program: Context, stream: u64) -> i32 {
         let Some(s) = SERVICE.get() else { return code(Error::NotRunning) };
         let Some(stream) = NonZeroU64::new(stream) else { return code(Error::Unknown) };
-        result(s.ask(program as usize as u64, Request::Close { stream }))
+        result(s.ask_to_leave(program as usize as u64, Left::Stream(stream)))
     }
 
     /// Before the program opens the device itself, to play alone.
@@ -532,7 +578,7 @@ mod exports {
     pub extern "C" fn AudioGiveBack(program: Context, endpoint: u32) -> i32 {
         let Some(s) = SERVICE.get() else { return code(Error::NotRunning) };
         let Some(device) = NonZeroU32::new(endpoint) else { return code(Error::BadRequest) };
-        result(s.ask(program as usize as u64, Request::GiveBack { device }))
+        result(s.ask_to_leave(program as usize as u64, Left::Device(device)))
     }
 
     /// # Safety

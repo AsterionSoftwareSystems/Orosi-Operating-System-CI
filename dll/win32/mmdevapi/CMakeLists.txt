@@ -74,6 +74,7 @@ if(OROSI_AUDIO_CLIENT)
             RpcBindingFromStringBindingW
             RpcBindingSetAuthInfoExW
             RpcSsDestroyClientContext
+            RtlDllShutdownInProgress
             UnmapViewOfFile)
 endif()
 

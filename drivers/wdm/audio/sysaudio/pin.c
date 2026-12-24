@@ -11,6 +11,28 @@
 #define NDEBUG
 #include <debug.h>
 
+/* Hands a request on to the real pin and gives back the reference to its file */
+static
+NTSTATUS
+CallPin(
+    PFILE_OBJECT FileObject,
+    PIRP Irp)
+{
+    PIO_STACK_LOCATION IoStack;
+    NTSTATUS Status;
+
+    IoSkipCurrentIrpStackLocation(Irp);
+
+    IoStack = IoGetNextIrpStackLocation(Irp);
+    IoStack->FileObject = FileObject;
+    IoStack->MajorFunction = IRP_MJ_DEVICE_CONTROL;
+
+    Status = IoCallDriver(IoGetRelatedDeviceObject(FileObject), Irp);
+
+    ObDereferenceObject(FileObject);
+    return Status;
+}
+
 NTSTATUS
 NTAPI
 Pin_fnDeviceIoControl(
@@ -34,6 +56,15 @@ Pin_fnDeviceIoControl(
     /* Sanity check */
     ASSERT(Context);
 
+    /* the buffers are only where the pin looks for them in requests that hand them on as they are */
+    if ((IoStack->Parameters.DeviceIoControl.IoControlCode & 3) != METHOD_NEITHER)
+    {
+        Irp->IoStatus.Information = 0;
+        Irp->IoStatus.Status = STATUS_INVALID_DEVICE_REQUEST;
+        IoCompleteRequest(Irp, IO_NO_INCREMENT);
+        return STATUS_INVALID_DEVICE_REQUEST;
+    }
+
     /* acquire real pin file object */
     Status = ObReferenceObjectByHandle(Context->Handle, GENERIC_WRITE, *IoFileObjectType, KernelMode, (PVOID*)&FileObject, NULL);
     if (!NT_SUCCESS(Status))
@@ -45,8 +76,16 @@ Pin_fnDeviceIoControl(
         return Status;
     }
 
-    /* Re-dispatch the request to the real target pin */
-    Status = KsSynchronousIoControlDevice(FileObject, KernelMode, IoStack->Parameters.DeviceIoControl.IoControlCode,
+    /* a stream request can wait for a long time: the pin gets the request itself, so that it can be cancelled there */
+    if ((IoStack->Parameters.DeviceIoControl.IoControlCode == IOCTL_KS_WRITE_STREAM ||
+         IoStack->Parameters.DeviceIoControl.IoControlCode == IOCTL_KS_READ_STREAM) &&
+        Irp->CurrentLocation >= IoGetRelatedDeviceObject(FileObject)->StackSize)
+    {
+        return CallPin(FileObject, Irp);
+    }
+
+    /* Re-dispatch the request to the real target pin, which checks the buffers for the mode of the caller */
+    Status = KsSynchronousIoControlDevice(FileObject, Irp->RequestorMode, IoStack->Parameters.DeviceIoControl.IoControlCode,
                                           IoStack->Parameters.DeviceIoControl.Type3InputBuffer,
                                           IoStack->Parameters.DeviceIoControl.InputBufferLength,
                                           Irp->UserBuffer,
@@ -86,6 +125,14 @@ Pin_fnWrite(
     /* Sanity check */
     ASSERT(Context);
 
+    /* wdmaud passes its streams on this way: the header is captured and the memory locked. A plain write has only one of both */
+    if (!Irp->MdlAddress || !Irp->AssociatedIrp.SystemBuffer ||
+        (IoStack->Parameters.DeviceIoControl.IoControlCode != IOCTL_KS_WRITE_STREAM &&
+         IoStack->Parameters.DeviceIoControl.IoControlCode != IOCTL_KS_READ_STREAM))
+    {
+        return KsDispatchInvalidDeviceRequest(DeviceObject, Irp);
+    }
+
     if (Context->hMixerPin)
     {
         // FIXME
@@ -105,24 +152,7 @@ Pin_fnWrite(
         return Status;
     }
 
-    /* skip current irp location */
-    IoSkipCurrentIrpStackLocation(Irp);
-
-    /* get next stack location */
-    IoStack = IoGetNextIrpStackLocation(Irp);
-    /* store file object of next device object */
-    IoStack->FileObject = FileObject;
-    IoStack->MajorFunction = IRP_MJ_DEVICE_CONTROL;
-    //ASSERT(Irp->AssociatedIrp.SystemBuffer);
-
-    /* now call the driver */
-    Status = IoCallDriver(IoGetRelatedDeviceObject(FileObject), Irp);
-
-    /* dereference file object */
-    ObDereferenceObject(FileObject);
-
-    return Status;
-
+    return CallPin(FileObject, Irp);
 }
 
 NTSTATUS
@@ -409,8 +439,9 @@ GetConnectRequest(
     OUT PKSPIN_CONNECT * Result)
 {
     PIO_STACK_LOCATION IoStack;
-    ULONG ObjectLength, ParametersLength;
+    ULONG ObjectLength, ParametersLength, FormatLength;
     PVOID Buffer;
+    PKSDATAFORMAT Format;
 
     /* get current irp stack */
     IoStack = IoGetCurrentIrpStackLocation(Irp);
@@ -419,11 +450,11 @@ GetConnectRequest(
     ObjectLength = (wcslen(KSSTRING_Pin) + 1) * sizeof(WCHAR);
 
     /* check for minium length requirement */
-    if (ObjectLength  + sizeof(KSPIN_CONNECT) > IoStack->FileObject->FileName.MaximumLength)
-        return STATUS_UNSUCCESSFUL;
+    if (ObjectLength + sizeof(KSPIN_CONNECT) + sizeof(KSDATAFORMAT) > IoStack->FileObject->FileName.Length)
+        return STATUS_INVALID_BUFFER_SIZE;
 
     /* extract parameters length */
-    ParametersLength = IoStack->FileObject->FileName.MaximumLength - ObjectLength;
+    ParametersLength = IoStack->FileObject->FileName.Length - ObjectLength;
 
     /* allocate buffer */
     Buffer = AllocateItem(NonPagedPool, ParametersLength);
@@ -432,6 +463,16 @@ GetConnectRequest(
 
     /* copy parameters */
     RtlMoveMemory(Buffer, &IoStack->FileObject->FileName.Buffer[ObjectLength / sizeof(WCHAR)], ParametersLength);
+
+    /* the format has to end inside the request, together with the extra bytes that it names */
+    Format = (PKSDATAFORMAT)((PKSPIN_CONNECT)Buffer + 1);
+    FormatLength = ParametersLength - sizeof(KSPIN_CONNECT);
+    if (Format->FormatSize < sizeof(KSDATAFORMAT) || Format->FormatSize > FormatLength ||
+        (Format->FormatSize != sizeof(KSDATAFORMAT) && Format->FormatSize < sizeof(KSDATAFORMAT) + sizeof(WAVEFORMATEX)))
+    {
+        FreeItem(Buffer);
+        return STATUS_INVALID_BUFFER_SIZE;
+    }
 
     /* store result */
     *Result = (PKSPIN_CONNECT)Buffer;
@@ -462,18 +503,16 @@ DispatchCreateSysAudioPin(
     /* sanity checks */
     ASSERT(IoStack->FileObject);
     ASSERT(IoStack->FileObject->RelatedFileObject);
-    ASSERT(IoStack->FileObject->RelatedFileObject->FsContext);
 
     /* get current attached virtual device */
     DeviceEntry = (PKSAUDIO_DEVICE_ENTRY)IoStack->FileObject->RelatedFileObject->FsContext;
 
-    /* check for success */
-    if (!NT_SUCCESS(Status))
+    /* the caller has to choose a device first */
+    if (!DeviceEntry)
     {
-        /* failed */
-        Irp->IoStatus.Status = Status;
+        Irp->IoStatus.Status = STATUS_INVALID_DEVICE_REQUEST;
         IoCompleteRequest(Irp, IO_NO_INCREMENT);
-        return Status;
+        return STATUS_INVALID_DEVICE_REQUEST;
     }
 
     /* get connect details */

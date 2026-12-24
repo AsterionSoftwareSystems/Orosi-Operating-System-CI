@@ -1023,9 +1023,11 @@ public:
             i++;
         if (i >= SM3_REC_MAX)
             return;
-        List.InsertAt(i, Item);
-        if (List.GetCount() > SM3_REC_MAX)
-            List.SetCount(SM3_REC_MAX);
+        if (List.GetCount() < SM3_REC_MAX)
+            List.Add(SM3REC());
+        for (SIZE_T j = List.GetCount() - 1; j > i; j--)
+            List[j] = List[j - 1];
+        List[i] = Item;
     }
 
     static VOID AddRecentApps(CAtlArray<SM3REC> &List, const CAtlArray<APPSINDEX_ENTRY *> &Entries,
@@ -1089,7 +1091,7 @@ public:
             Item.hIcon = NULL;
             Item.Path.Format(L"%s\\%s", szDir, (LPCWSTR)Files[i].Name);
             Item.Name = Files[i].Name;
-            Item.Name.Truncate(Item.Name.GetLength() - 4);
+            Item.Name = Item.Name.Left(Item.Name.GetLength() - 4);
 
             /* The list is full of newer lines: no older file can get in */
             if (List.GetCount() == SM3_REC_MAX && List[SM3_REC_MAX - 1].Time >= Item.Time)

@@ -2316,28 +2316,39 @@ MsqGetOtherKeyOwner(_In_ PTHREADINFO pti, _In_ PUSER_MESSAGE Message)
     return pWnd->head.pti;
 }
 
-/* Only the thread that owns the first message of a shared queue can go on: wake it if it is another one */
-static VOID
-MsqWakeNextInputOwner(_In_ PTHREADINFO pti, _In_ PUSER_MESSAGE_QUEUE MessageQueue)
+/* Threads that share a queue wait for each other: wake the owner of the first message that has one, unless it is pti.
+   If pti leaves the queue, its messages do not count.
+   The owner comes from the window, because the thread that a message was posted to may be gone. */
+VOID FASTCALL
+MsqWakeNextInputOwner(_In_ PUSER_MESSAGE_QUEUE MessageQueue, _In_ PTHREADINFO pti, _In_ BOOL Leaving)
 {
+    PLIST_ENTRY Entry;
     PUSER_MESSAGE Message;
-    PTHREADINFO ptiOwner;
+    PWND pWnd;
     BOOLEAN Locked;
 
-    if (MessageQueue->cThreads <= 1 || pti->MessageQueue != MessageQueue ||
-        IsListEmpty(&MessageQueue->HardwareMessagesListHead))
-        return;
+    for (Entry = MessageQueue->HardwareMessagesListHead.Flink;
+         Entry != &MessageQueue->HardwareMessagesListHead;
+         Entry = Entry->Flink)
+    {
+        Message = CONTAINING_RECORD(Entry, USER_MESSAGE, ListEntry);
+        pWnd = ValidateHwndNoErr(Message->Msg.hwnd);
+        if (!pWnd || pWnd->head.pti->MessageQueue != MessageQueue)
+            continue;
 
-    Message = CONTAINING_RECORD(MessageQueue->HardwareMessagesListHead.Flink, USER_MESSAGE, ListEntry);
-    ptiOwner = IS_KBD_MESSAGE(Message->Msg.message) ? MsqGetOtherKeyOwner(pti, Message) : Message->pti;
-    if (!ptiOwner || ptiOwner == pti || ptiOwner->MessageQueue != MessageQueue)
-        return;
+        if (pWnd->head.pti == pti && Leaving)
+            continue;
 
-    Locked = UserDomainLockExclusive(DLT_QUEUE);
-    ptiOwner->pcti->fsWakeBits |= Message->QS_Flags & QS_INPUT;
-    ptiOwner->pcti->fsChangeBits |= Message->QS_Flags & QS_INPUT;
-    KeSetEvent(ptiOwner->pEventQueueServer, IO_NO_INCREMENT, FALSE);
-    UserDomainUnlockExclusive(DLT_QUEUE, Locked);
+        if (pWnd->head.pti != pti)
+        {
+            Locked = UserDomainLockExclusive(DLT_QUEUE);
+            pWnd->head.pti->pcti->fsWakeBits |= Message->QS_Flags & QS_INPUT;
+            pWnd->head.pti->pcti->fsChangeBits |= Message->QS_Flags & QS_INPUT;
+            KeSetEvent(pWnd->head.pti->pEventQueueServer, IO_NO_INCREMENT, FALSE);
+            UserDomainUnlockExclusive(DLT_QUEUE, Locked);
+        }
+        return;
+    }
 }
 
 BOOL APIENTRY
@@ -2511,7 +2522,8 @@ co_MsqPeekHardwareMessage(IN PTHREADINFO pti,
       pti->pcti->CTI_flags &= ~CTI_THREADSYSLOCK;
    }
 
-   MsqWakeNextInputOwner(pti, MessageQueue);
+   if (MessageQueue->cThreads > 1)
+      MsqWakeNextInputOwner(MessageQueue, pti, FALSE);
 
    IntDereferenceMessageQueue(MessageQueue);
    return Ret;
@@ -2855,6 +2867,7 @@ MsqCleanupMessageQueue(PTHREADINFO pti)
    if (MessageQueue->cThreads)
    {
       if (MessageQueue->ptiSysLock == pti) MessageQueue->ptiSysLock = NULL;
+      MsqWakeNextInputOwner(MessageQueue, pti, TRUE);
    }
 
    if (MessageQueue->cThreads == 0) //// Fix a crash related to CORE-10471 testing.

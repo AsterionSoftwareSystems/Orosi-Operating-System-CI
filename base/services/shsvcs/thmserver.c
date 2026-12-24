@@ -76,9 +76,9 @@ CALLBACK
 ThemeStopCallback(PVOID lpParameter, BOOLEAN TimerOrWaitFired)
 {
     CloseHandle(hServiceProcess);
+    hServiceProcess = NULL;
     UnregisterWait(hThemeServiceWaitObject);
 
-    ThemeWatchForStart();
     ThemeHooksRemove();
 }
 
@@ -88,12 +88,9 @@ CALLBACK
 ThemeServiceDiedCallback(PVOID lpParameter, BOOLEAN TimerOrWaitFired)
 {
     /* The theme service died and we don't know if it could set its events properly */
-    ResetEvent(hStartEvent);
-    ResetEvent(hStopEvent);
-
     CloseHandle(hServiceProcess);
+    hServiceProcess = NULL;
     UnregisterWait(hThemeStopWaitObject);
-    ThemeWatchForStart();
     ThemeHooksRemove();
 }
 
@@ -102,10 +99,23 @@ VOID
 CALLBACK
 ThemeStartCallback(PVOID lpParameter, BOOLEAN TimerOrWaitFired)
 {
-    hServiceProcess = GetThemeServiceProcessHandle();
+    UINT i;
 
-    RegisterWaitForSingleObject(&hThemeStopWaitObject, hStopEvent, ThemeStopCallback, NULL, INFINITE, WT_EXECUTEONLYONCE);
-    RegisterWaitForSingleObject(&hThemeServiceWaitObject, hServiceProcess, ThemeServiceDiedCallback, NULL, INFINITE, WT_EXECUTEONLYONCE);
+    /* Manual-reset event with a repeating wait: consume it so this fires once per start; a set no wait saw stays set and self-heals on the next arm. */
+    ResetEvent(hStartEvent);
+
+    for (i = 0; i < 50 && !hServiceProcess; ++i)
+    {
+        hServiceProcess = GetThemeServiceProcessHandle();
+        if (!hServiceProcess)
+            Sleep(100);
+    }
+
+    if (hServiceProcess)
+    {
+        RegisterWaitForSingleObject(&hThemeStopWaitObject, hStopEvent, ThemeStopCallback, NULL, INFINITE, WT_EXECUTEONLYONCE);
+        RegisterWaitForSingleObject(&hThemeServiceWaitObject, hServiceProcess, ThemeServiceDiedCallback, NULL, INFINITE, WT_EXECUTEONLYONCE);
+    }
 
     ThemeHooksInstall();
 }
@@ -117,7 +127,7 @@ ThemeWatchForStart(VOID)
     hStartEvent = CreateEventW(NULL, TRUE, FALSE, L"Global\\ThemeStartEvent");
     hStopEvent = CreateEventW(NULL, TRUE, FALSE, L"Global\\ThemeStopEvent");
 
-    RegisterWaitForSingleObject(&hThemeStartWaitObject, hStartEvent, ThemeStartCallback, NULL, INFINITE, WT_EXECUTEONLYONCE);
+    RegisterWaitForSingleObject(&hThemeStartWaitObject, hStartEvent, ThemeStartCallback, NULL, INFINITE, 0);
 
     return TRUE;
 }

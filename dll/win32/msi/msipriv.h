@@ -503,6 +503,14 @@ typedef struct tagMSIPACKAGE
     unsigned char short_file_names : 1;
     unsigned char executing : 1;
     unsigned char user_cancelled : 1;
+    unsigned char install_initialized : 1;
+    unsigned char state_saved : 1;
+    unsigned char restoring : 1;
+    unsigned char restore_failed : 1;
+    struct list removed_products;
+    BYTE *restore_data;
+    DWORD restore_size;
+    const BYTE *restore_pos;
     HANDLE elevated_pipe;
 #endif
 } MSIPACKAGE;
@@ -1147,6 +1155,18 @@ extern void msi_elevated_disconnect(MSIPACKAGE *package);
 extern INT msi_elevated_message(MSIPACKAGE *package, INSTALLMESSAGE type, MSIRECORD *record);
 extern BOOL msi_discard_empty_change(MSIPACKAGE *package);
 extern UINT msi_check_machine_rights(MSIPACKAGE *package, int error);
+extern const WCHAR *msi_get_root_key(MSIPACKAGE *package, INT root, HKEY *root_key);
+extern REGSAM msi_get_registry_view(const MSICOMPONENT *comp);
+extern void msi_save_state(MSIPACKAGE *package);
+extern UINT msi_load_state(MSIPACKAGE *package);
+extern BOOL msi_restore_has_component(MSIPACKAGE *package, const WCHAR *component);
+extern BOOL msi_restore_has_file(MSIPACKAGE *package, const WCHAR *path);
+extern BOOL msi_restore_skips_action(const WCHAR *action);
+extern void msi_restore_registry(MSIPACKAGE *package, BOOL last);
+extern BOOL msi_create_restore_folder(WCHAR name[9]);
+extern void msi_add_removed_product(MSIPACKAGE *package, const WCHAR *name, BOOL removed);
+extern UINT msi_restore_products(MSIPACKAGE *package);
+extern void msi_forget_products(MSIPACKAGE *package);
 #endif
 extern UINT msi_set_sourcedir_props(MSIPACKAGE *package, BOOL replace);
 extern MSIASSEMBLY *msi_load_assembly(MSIPACKAGE *, MSICOMPONENT *);

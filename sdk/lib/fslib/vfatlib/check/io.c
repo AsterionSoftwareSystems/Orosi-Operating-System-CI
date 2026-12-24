@@ -421,7 +421,8 @@ static void fs_flush(void)
 	this = changes;
 	changes = changes->next;
 
-    fs_write(this->pos, this->size, this->data);
+    /* Counted when it was queued */
+    fs_write_summary(this->pos, this->size, this->data);
 
 	free(this->data);
 	free(this);

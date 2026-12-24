@@ -35,6 +35,10 @@
 #include "audiopolicy.h"
 #include "spatialaudioclient.h"
 
+#ifdef __REACTOS__
+#include <reactos/libs/sound/volume_curve.h>
+#endif
+
 #include "mmdevapi_private.h"
 
 WINE_DEFAULT_DEBUG_CHANNEL(mmdevapi);
@@ -97,14 +101,17 @@ static float endpoint_volume_master(const float *levels, UINT count)
 
 static float endpoint_volume_db_from_scalar(float level)
 {
-    return ENDPOINT_VOLUME_MIN_DB +
-           level * (ENDPOINT_VOLUME_MAX_DB - ENDPOINT_VOLUME_MIN_DB);
+    return VolumeCurveLevelFromSlider((ULONG)(level * VOLUME_CURVE_SLIDER_MAX + 0.5f),
+                                      (LONG)(ENDPOINT_VOLUME_MIN_DB * 65536.0f),
+                                      (LONG)(ENDPOINT_VOLUME_MAX_DB * 65536.0f)) / 65536.0f;
 }
 
 static float endpoint_volume_scalar_from_db(float level)
 {
-    return (level - ENDPOINT_VOLUME_MIN_DB) /
-           (ENDPOINT_VOLUME_MAX_DB - ENDPOINT_VOLUME_MIN_DB);
+    return VolumeCurveSliderFromLevel((LONG)(level * 65536.0f),
+                                      (LONG)(ENDPOINT_VOLUME_MIN_DB * 65536.0f),
+                                      (LONG)(ENDPOINT_VOLUME_MAX_DB * 65536.0f)) /
+           (float)VOLUME_CURVE_SLIDER_MAX;
 }
 
 static void endpoint_volume_notify(AEVImpl *This, const GUID *ctx)

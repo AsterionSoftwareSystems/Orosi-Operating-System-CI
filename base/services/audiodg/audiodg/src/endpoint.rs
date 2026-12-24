@@ -210,6 +210,7 @@ impl Thread {
     fn fail(&mut self) {
         self.failed = true;
         self.output.mixer().each(|s| s.port().invalidate());
+        self.output.halt();
     }
 }
 

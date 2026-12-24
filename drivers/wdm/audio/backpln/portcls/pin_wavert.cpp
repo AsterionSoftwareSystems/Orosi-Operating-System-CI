@@ -18,7 +18,19 @@ public:
 
     IMP_IPortPinWaveRT;
     CPortPinWaveRT(IUnknown *OuterUnknown){}
-    virtual ~CPortPinWaveRT(){}
+    virtual ~CPortPinWaveRT()
+    {
+        if (m_PortStream)
+            m_PortStream->Release();
+        if (m_Descriptor)
+            PcFreeSubdeviceDescriptor(m_Descriptor);
+        if (m_ConnectDetails)
+            ExFreePool(m_ConnectDetails);
+        if (m_Filter)
+            m_Filter->Release();
+        if (m_Port)
+            m_Port->Release();
+    }
 
 protected:
 
@@ -1137,15 +1149,6 @@ cleanup:
     {
         m_Stream->Release();
         m_Stream = NULL;
-    }
-    else
-    {
-        if (m_PortStream)
-        {
-            m_PortStream->Release();
-            m_PortStream = NULL;
-        }
-
     }
     return Status;
 }

@@ -26,11 +26,11 @@
 /* LiberNT session theme signal; not part of the public SDK. */
 extern "C" BOOL WINAPI SetThemeActive(BOOL bActive);
 
-/* Report the loaded theme; uxtheme reloads before callers run (no loop: the syscall no-ops). */
+/* Report what the session really draws: loaded and hooked. The syscall no-ops on repeats. */
 VOID
 ExplorerReportSessionTheme(VOID)
 {
-    SetThemeActive(IsThemeActive());
+    SetThemeActive(IsAppThemed());
 }
 
 HINSTANCE hExplorerInstance;

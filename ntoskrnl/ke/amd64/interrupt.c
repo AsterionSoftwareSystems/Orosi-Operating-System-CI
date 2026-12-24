@@ -198,6 +198,7 @@ KeDisconnectInterrupt(IN PKINTERRUPT Interrupt)
     PVOID VectorHandler, UnexpectedHandler;
     PKINTERRUPT VectorFirstInterrupt, NextInterrupt;
     PLIST_ENTRY HandlerHead;
+    BOOLEAN Enable;
 
     if (Interrupt->Irql == PASSIVE_LEVEL)
         return KiDisconnectPassiveInterrupt(Interrupt);
@@ -244,9 +245,12 @@ KeDisconnectInterrupt(IN PKINTERRUPT Interrupt)
                                               KINTERRUPT,
                                               InterruptListEntry);
 
-            /* Set the next interrupt as the handler for this vector */
+            /* Set the next interrupt as the handler for this vector.
+             * The line is in use and the address is written in three steps. */
+            Enable = KeDisableInterrupts();
             KeRegisterInterruptHandler(Interrupt->Vector,
                                        NextInterrupt->DispatchCode);
+            KeRestoreInterrupts(Enable);
 
             /* Only now: an interrupt that still starts at the old head must find it in the list */
             RemoveEntryList(HandlerHead);

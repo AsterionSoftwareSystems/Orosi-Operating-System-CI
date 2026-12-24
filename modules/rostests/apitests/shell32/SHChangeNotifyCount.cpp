@@ -43,15 +43,23 @@ static LRESULT CALLBACK CountWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM
     return 0;
 }
 
-static void Send(LONG lEvent, PCWSTR pszPath)
+static void Send(LONG lEvent, PCWSTR pszPath, INT cExpected)
 {
     s_cTotal = s_cShort = s_cOther = 0;
     SHChangeNotify(lEvent, SHCNF_PATHW | SHCNF_FLUSH, pszPath, NULL);
 
+    // Up to 5 seconds for the expected messages, then a moment for surplus ones
     MSG msg;
-    DWORD dwStart = GetTickCount();
-    while (GetTickCount() - dwStart < 300)
+    DWORD dwStart = GetTickCount(), dwWait = cExpected ? 5000 : 700;
+    BOOL bDone = !cExpected;
+    while (GetTickCount() - dwStart < dwWait)
     {
+        if (!bDone && s_cTotal >= cExpected)
+        {
+            bDone = TRUE;
+            dwStart = GetTickCount();
+            dwWait = 700;
+        }
         while (PeekMessageW(&msg, NULL, 0, 0, PM_REMOVE))
             DispatchMessageW(&msg);
         MsgWaitForMultipleObjects(0, NULL, FALSE, 50, QS_ALLINPUT);
@@ -79,6 +87,7 @@ START_TEST(SHChangeNotifyCount)
     GetTempPathW(_countof(szTemp), szTemp);
     PathAppendW(szTemp, L"SHChangeNotifyCount");
     CreateDirectoryW(szTemp, NULL);
+    GetLongPathNameW(szTemp, szTemp, _countof(szTemp)); // a short name gives another PIDL
     PathCombineW(szTempItem, szTemp, L"item.txt");
 
     LPITEMIDLIST pidlDesktop = NULL;
@@ -90,7 +99,7 @@ START_TEST(SHChangeNotifyCount)
     const INT fSources = SHCNRF_ShellLevel | SHCNRF_NewDelivery;
     ULONG nID = SHChangeNotifyRegister(hwnd, fSources, SHCNE_ALLEVENTS, WM_NOTIFY_A, 1, entries);
     ok(nID != 0, "SHChangeNotifyRegister failed\n");
-    Send(SHCNE_UPDATEITEM, szTempItem);
+    Send(SHCNE_UPDATEITEM, szTempItem, 1);
     ok_int(s_cTotal, 1);
     SHChangeNotifyDeregister(nID);
     if (!s_cTotal)
@@ -101,23 +110,23 @@ START_TEST(SHChangeNotifyCount)
 
     // The same folder twice in one registration counts twice
     nID = SHChangeNotifyRegister(hwnd, fSources, SHCNE_ALLEVENTS, WM_NOTIFY_A, 2, entries);
-    Send(SHCNE_UPDATEITEM, szTempItem);
+    Send(SHCNE_UPDATEITEM, szTempItem, 2);
     ok_int(s_cTotal, 2);
     SHChangeNotifyDeregister(nID);
 
     // The desktop without subfolders: only the form directly below the desktop
     entries[0].pidl = pidlDesktop;
     nID = SHChangeNotifyRegister(hwnd, fSources, SHCNE_ALLEVENTS, WM_NOTIFY_A, 1, entries);
-    Send(SHCNE_UPDATEITEM, szItem);
+    Send(SHCNE_UPDATEITEM, szItem, 1);
     ok_int(s_cTotal, 1);
     ok_int(s_cShort, 1);
-    Send(SHCNE_MKDIR, szDesktop);
+    Send(SHCNE_MKDIR, szDesktop, 0);
     ok_int(s_cTotal, 0);
 
     // A second registration gets its own message
     {
         ULONG nID2 = SHChangeNotifyRegister(hwnd, fSources, SHCNE_ALLEVENTS, WM_NOTIFY_B, 1, entries);
-        Send(SHCNE_UPDATEITEM, szItem);
+        Send(SHCNE_UPDATEITEM, szItem, 2);
         ok_int(s_cTotal, 2);
         SHChangeNotifyDeregister(nID2);
     }
@@ -126,10 +135,10 @@ START_TEST(SHChangeNotifyCount)
     // With subfolders: a new Desktop folder is reported once and not as the desktop itself
     entries[0].fRecursive = TRUE;
     nID = SHChangeNotifyRegister(hwnd, fSources, SHCNE_ALLEVENTS, WM_NOTIFY_A, 1, entries);
-    Send(SHCNE_MKDIR, szDesktop);
+    Send(SHCNE_MKDIR, szDesktop, 1);
     ok_int(s_cTotal, 1);
     ok_int(s_cOther, 0);
-    Send(SHCNE_UPDATEITEM, szItem);
+    Send(SHCNE_UPDATEITEM, szItem, 2);
     ok_int(s_cShort, 1);
     ok(s_cTotal == 2 || s_cTotal == 3, "s_cTotal is %d\n", s_cTotal); // Win11 adds the user folder form
     SHChangeNotifyDeregister(nID);

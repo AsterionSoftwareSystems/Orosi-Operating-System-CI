@@ -1539,6 +1539,8 @@ static UINT execute_script( MSIPACKAGE *package, UINT script )
         !msi_get_property_int(package->db, L"Installed", 0) &&
         (rc = msi_check_machine_rights(package, MSIERR_INSTALLNOTADMIN)))
         return rc;
+
+    if (script == SCRIPT_INSTALL) msi_save_state( package );
 #endif
 
     package->script = script;
@@ -2455,6 +2457,9 @@ static UINT ACTION_CostFinalize(MSIPACKAGE *package)
         }
         else
             comp->Enabled = TRUE;
+#ifdef __REACTOS__
+        if (package->restoring) comp->Enabled = msi_restore_has_component( package, comp->Component );
+#endif
     }
     get_client_counts( package );
 
@@ -2650,7 +2655,13 @@ static BYTE *parse_value( MSIPACKAGE *package, const WCHAR *value, DWORD len, DW
     return data;
 }
 
+#ifdef __REACTOS__
+#define get_root_key msi_get_root_key
+#define get_registry_view msi_get_registry_view
+const WCHAR *get_root_key( MSIPACKAGE *package, INT root, HKEY *root_key )
+#else
 static const WCHAR *get_root_key( MSIPACKAGE *package, INT root, HKEY *root_key )
+#endif
 {
     const WCHAR *ret;
 
@@ -2692,7 +2703,11 @@ static const WCHAR *get_root_key( MSIPACKAGE *package, INT root, HKEY *root_key 
     return ret;
 }
 
+#ifdef __REACTOS__
+REGSAM get_registry_view( const MSICOMPONENT *comp )
+#else
 static inline REGSAM get_registry_view( const MSICOMPONENT *comp )
+#endif
 {
     REGSAM view = 0;
     if (is_wow64 || is_64bit)
@@ -3313,6 +3328,7 @@ static UINT ACTION_RemoveRegistryValues( MSIPACKAGE *package )
 static UINT ACTION_InstallInitialize(MSIPACKAGE *package)
 {
 #ifdef __REACTOS__
+    package->install_initialized = 1;
     /* a request that changes nothing needs no rights */
     if (msi_get_property_int( package->db, L"Installed", 0 ) && !msi_discard_empty_change(package))
         return msi_check_machine_rights(package, MSIERR_REMOVENOTADMIN);
@@ -7850,6 +7866,11 @@ static UINT ITERATE_RemoveExistingProducts( MSIRECORD *rec, LPVOID param )
     STARTUPINFOW si;
     PROCESS_INFORMATION info;
     BOOL ret;
+#ifdef __REACTOS__
+    WCHAR folder[9];
+    BOOL save;
+    DWORD code = ERROR_INSTALL_FAILURE;
+#endif
 
     if (attrs & msidbUpgradeAttributesOnlyDetect) return ERROR_SUCCESS;
     if (!(product = msi_dup_property( package->db, property ))) return ERROR_SUCCESS;
@@ -7861,6 +7882,9 @@ static UINT ITERATE_RemoveExistingProducts( MSIRECORD *rec, LPVOID param )
         len += lstrlenW( features );
     else
         len += ARRAY_SIZE( L"ALL" );
+#ifdef __REACTOS__
+    len += ARRAY_SIZE( L" MSIRESTOREDIR=" ) + ARRAY_SIZE( folder );
+#endif
 
     if (!(cmd = malloc( len * sizeof(WCHAR) )))
     {
@@ -7871,14 +7895,39 @@ static UINT ITERATE_RemoveExistingProducts( MSIRECORD *rec, LPVOID param )
     swprintf( cmd, len, L"msiexec /qn /i %s REMOVE=%s", product, features ? features : L"ALL" );
     free( product );
     free( features );
+#ifdef __REACTOS__
+    /* Windows brings the old product back only if it was removed after InstallInitialize. */
+    save = package->install_initialized && !package->need_rollback &&
+           !msi_get_property_int( package->db, L"RollbackDisabled", 0 ) && msi_create_restore_folder( folder );
+    if (save)
+    {
+        lstrcatW( cmd, L" MSIRESTOREDIR=" );
+        lstrcatW( cmd, folder );
+    }
+#endif
 
     memset( &si, 0, sizeof(STARTUPINFOW) );
     ret = CreateProcessW( NULL, cmd, NULL, NULL, FALSE, 0, NULL, NULL, &si, &info );
     free( cmd );
+#ifdef __REACTOS__
+    if (!ret)
+    {
+        DWORD error = GetLastError();
+        if (save) msi_add_removed_product( package, folder, FALSE );
+        return error;
+    }
+#else
     if (!ret) return GetLastError();
+#endif
     CloseHandle( info.hThread );
 
     WaitForSingleObject( info.hProcess, INFINITE );
+#ifdef __REACTOS__
+    GetExitCodeProcess( info.hProcess, &code );
+    if (save)
+        msi_add_removed_product( package, folder, code == ERROR_SUCCESS || code == ERROR_SUCCESS_REBOOT_REQUIRED ||
+                                 code == ERROR_SUCCESS_REBOOT_INITIATED );
+#endif
     CloseHandle( info.hProcess );
     return ERROR_SUCCESS;
 }
@@ -8119,7 +8168,12 @@ StandardActions[] =
     { L"RegisterUser", IDS_DESC_REGISTERUSER, 0, ACTION_RegisterUser, NULL },
     { L"RemoveDuplicateFiles", IDS_DESC_REMOVEDUPLICATEFILES, IDS_TEMP_REMOVEDUPLICATEFILES, ACTION_RemoveDuplicateFiles, L"DuplicateFiles" },
     { L"RemoveEnvironmentStrings", IDS_DESC_REMOVEENVIRONMENTSTRINGS, IDS_TEMP_REMOVEENVIRONMENTSTRINGS, ACTION_RemoveEnvironmentStrings, L"WriteEnvironmentStrings" },
-    { L"RemoveExistingProducts", IDS_DESC_REMOVEEXISTINGPRODUCTS, IDS_TEMP_REMOVEEXISTINGPRODUCTS, ACTION_RemoveExistingProducts, NULL },
+    { L"RemoveExistingProducts", IDS_DESC_REMOVEEXISTINGPRODUCTS, IDS_TEMP_REMOVEEXISTINGPRODUCTS, ACTION_RemoveExistingProducts,
+#ifdef __REACTOS__
+      L"RestoreExistingProducts" },
+#else
+      NULL },
+#endif
     { L"RemoveFiles", IDS_DESC_REMOVEFILES, IDS_TEMP_REMOVEFILES, ACTION_RemoveFiles, L"InstallFiles" },
     { L"RemoveFolders", IDS_DESC_REMOVEFOLDERS, IDS_TEMP_REMOVEFOLDERS, ACTION_RemoveFolders, L"CreateFolders" },
     { L"RemoveIniValues", IDS_DESC_REMOVEINIVALUES, IDS_TEMP_REMOVEINIVALUES, ACTION_RemoveIniValues, L"WriteIniValues" },
@@ -8148,6 +8202,9 @@ StandardActions[] =
     { L"WriteEnvironmentStrings", IDS_DESC_WRITEENVIRONMENTSTRINGS, IDS_TEMP_WRITEENVIRONMENTSTRINGS, ACTION_WriteEnvironmentStrings, L"RemoveEnvironmentStrings" },
     { L"WriteIniValues", IDS_DESC_WRITEINIVALUES, IDS_TEMP_WRITEINIVALUES, ACTION_WriteIniValues, L"RemoveIniValues" },
     { L"WriteRegistryValues", IDS_DESC_WRITEREGISTRYVALUES, IDS_TEMP_WRITEREGISTRYVALUES, ACTION_WriteRegistryValues, L"RemoveRegistryValues" },
+#ifdef __REACTOS__
+    { L"RestoreExistingProducts", 0, 0, msi_restore_products, NULL },
+#endif
     { L"INSTALL", 0, 0, ACTION_INSTALL, NULL },
     { L"ADMIN", 0, 0, ACTION_ADMIN, NULL },
     { 0 }
@@ -8158,6 +8215,9 @@ static UINT ACTION_HandleStandardAction(MSIPACKAGE *package, LPCWSTR action)
     UINT rc = ERROR_FUNCTION_NOT_CALLED;
     UINT i;
 
+#ifdef __REACTOS__
+    if (package->restoring && msi_restore_skips_action( action )) return ERROR_SUCCESS;
+#endif
     i = 0;
     while (StandardActions[i].action != NULL)
     {
@@ -8412,6 +8472,9 @@ UINT MSI_InstallPackage( MSIPACKAGE *package, LPCWSTR szPackagePath,
     if (rc != ERROR_SUCCESS)
         return rc;
 
+#ifdef __REACTOS__
+    if ((rc = msi_load_state( package ))) return rc;
+#endif
     msi_apply_transforms( package );
     msi_apply_patches( package );
 
@@ -8473,6 +8536,12 @@ UINT MSI_InstallPackage( MSIPACKAGE *package, LPCWSTR szPackagePath,
 #ifdef __REACTOS__
     if (rc == ERROR_FUNCTION_NOT_CALLED)
         rc = ERROR_INSTALL_FAILURE;
+    if (package->restoring)
+    {
+        if (rc == ERROR_SUCCESS) msi_restore_registry( package );
+        if (rc == ERROR_SUCCESS && package->restore_failed) rc = ERROR_INSTALL_FAILURE;
+        package->restoring = 0;
+    }
 #endif
 
     /* process the ending type action */
@@ -8507,6 +8576,10 @@ UINT MSI_InstallPackage( MSIPACKAGE *package, LPCWSTR szPackagePath,
         WARN("installation failed, running rollback script\n");
         execute_script( package, SCRIPT_ROLLBACK );
     }
+#ifdef __REACTOS__
+    if (package->need_rollback) msi_restore_products( package );
+    else msi_forget_products( package );
+#endif
     free( reinstall );
     free( action );
 

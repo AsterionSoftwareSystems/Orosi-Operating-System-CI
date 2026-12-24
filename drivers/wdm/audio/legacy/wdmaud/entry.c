@@ -191,6 +191,7 @@ WdmaudAddDevice(
 
     /* initialize spinlock */
     KeInitializeSpinLock(&DeviceExtension->Lock);
+    KeInitializeMutex(&DeviceExtension->MixerLock, 0);
 
     /* initialization completion event */
     KeInitializeEvent(&DeviceExtension->InitializationCompletionEvent, NotificationEvent, FALSE);

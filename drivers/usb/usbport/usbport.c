@@ -2373,7 +2373,8 @@ USBPORT_WorkerThreadHandler(IN PDEVICE_OBJECT FdoDevice)
     KeReleaseSpinLockFromDpcLevel(&FdoExtension->EndpointListSpinLock);
     KeLowerIrql(OldIrql);
 
-    USBPORT_FlushClosedEndpointList(FdoDevice);
+    if (USBPORT_FlushClosedEndpointList(FdoDevice))
+        return TRUE;
 
     return Waiting != 0;
 }
@@ -2597,7 +2598,7 @@ USBPORT_WorkerThread(IN PVOID StartContext)
                               FALSE,
                               Retry ? &RetryTime : NULL);
 
-        if (FdoExtension->Flags & USBPORT_FLAG_WORKER_THREAD_EXIT)
+        if ((FdoExtension->Flags & USBPORT_FLAG_WORKER_THREAD_EXIT) && !Retry)
         {
             break;
         }

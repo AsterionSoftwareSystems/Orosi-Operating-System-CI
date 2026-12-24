@@ -1912,14 +1912,17 @@ USBPORT_ReopenPipe(IN PDEVICE_OBJECT FdoDevice,
     return Status;
 }
 
-VOID
+BOOLEAN
 NTAPI
 USBPORT_FlushClosedEndpointList(IN PDEVICE_OBJECT FdoDevice)
 {
     PUSBPORT_DEVICE_EXTENSION  FdoExtension;
     KIRQL OldIrql;
     PLIST_ENTRY ClosedList;
+    PLIST_ENTRY Entry;
     PUSBPORT_ENDPOINT Endpoint;
+    ULONG Count = 0;
+    BOOLEAN IsLeft;
 
     DPRINT_CORE("USBPORT_FlushClosedEndpointList: ... \n");
 
@@ -1928,7 +1931,11 @@ USBPORT_FlushClosedEndpointList(IN PDEVICE_OBJECT FdoDevice)
     KeAcquireSpinLock(&FdoExtension->EndpointClosedSpinLock, &OldIrql);
     ClosedList = &FdoExtension->EndpointClosedList;
 
-    while (!IsListEmpty(ClosedList))
+    /* Try each endpoint once: one that is still in use goes back to the end of this list */
+    for (Entry = ClosedList->Flink; Entry != ClosedList; Entry = Entry->Flink)
+        Count++;
+
+    while (Count-- != 0)
     {
         Endpoint = CONTAINING_RECORD(ClosedList->Flink,
                                      USBPORT_ENDPOINT,
@@ -1945,7 +1952,10 @@ USBPORT_FlushClosedEndpointList(IN PDEVICE_OBJECT FdoDevice)
         KeAcquireSpinLock(&FdoExtension->EndpointClosedSpinLock, &OldIrql);
     }
 
+    IsLeft = !IsListEmpty(ClosedList);
     KeReleaseSpinLock(&FdoExtension->EndpointClosedSpinLock, OldIrql);
+
+    return IsLeft;
 }
 
 VOID

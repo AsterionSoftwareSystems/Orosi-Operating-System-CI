@@ -61,6 +61,7 @@ typedef struct
     BOOL DeviceInterfaceSupport;
 
     KSPIN_LOCK Lock;
+    KMUTEX MixerLock;
     ULONG NumSysAudioDevices;
     LIST_ENTRY SysAudioDeviceList;
     HANDLE hSysAudio;

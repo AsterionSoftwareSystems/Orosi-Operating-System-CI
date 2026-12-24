@@ -421,6 +421,7 @@ WdmAudControlOpenMixer(
 {
     HANDLE hMixer;
     WDMAUD_HANDLE Handle;
+    MIXER_STATUS MixerStatus;
     //PWDMAUD_DEVICE_EXTENSION DeviceExtension;
     NTSTATUS Status;
     PKEVENT EventObject = NULL;
@@ -440,7 +441,11 @@ WdmAudControlOpenMixer(
         }
     }
 
-    if (MMixerOpen(&MixerContext, DeviceInfo->DeviceIndex, ClientInfo, EventCallback, &hMixer) != MM_STATUS_SUCCESS)
+    KeWaitForSingleObject(&ClientInfo->DeviceExtension->MixerLock, Executive, KernelMode, FALSE, NULL);
+    MixerStatus = MMixerOpen(&MixerContext, DeviceInfo->DeviceIndex, ClientInfo, EventCallback, &hMixer);
+    KeReleaseMutex(&ClientInfo->DeviceExtension->MixerLock, FALSE);
+
+    if (MixerStatus != MM_STATUS_SUCCESS)
     {
         if (EventObject)
             ObDereferenceObject(EventObject);
@@ -471,8 +476,13 @@ WdmAudCloseMixer(
     IN PWDMAUD_HANDLE Handle)
 {
     BOOLEAN Closed = TRUE;
+    MIXER_STATUS Status;
 
-    if (MMixerClose(&MixerContext, Handle->DeviceIndex, ClientInfo, EventCallback) != MM_STATUS_SUCCESS)
+    KeWaitForSingleObject(&ClientInfo->DeviceExtension->MixerLock, Executive, KernelMode, FALSE, NULL);
+    Status = MMixerClose(&MixerContext, Handle->DeviceIndex, ClientInfo, EventCallback);
+    KeReleaseMutex(&ClientInfo->DeviceExtension->MixerLock, FALSE);
+
+    if (Status != MM_STATUS_SUCCESS)
     {
         DPRINT1("Failed to close mixer %lu\n", Handle->DeviceIndex);
         Closed = FALSE;
@@ -566,6 +576,7 @@ WdmAudGetControlDataSize(
 static
 NTSTATUS
 WdmAudControlDetails(
+    _In_ PWDMAUD_CLIENT ClientInfo,
     _In_ const WDMAUD_DEVICE_INFO *DeviceInfo,
     _In_ BOOLEAN Set)
 {
@@ -603,9 +614,15 @@ WdmAudControlDetails(
     if (NT_SUCCESS(Status))
     {
         if (Set)
+        {
+            KeWaitForSingleObject(&ClientInfo->DeviceExtension->MixerLock, Executive, KernelMode, FALSE, NULL);
             MixerStatus = MMixerSetControlDetails(&MixerContext, NULL, MixerIndex, Flags, &Details);
+            KeReleaseMutex(&ClientInfo->DeviceExtension->MixerLock, FALSE);
+        }
         else
+        {
             MixerStatus = MMixerGetControlDetails(&MixerContext, NULL, MixerIndex, Flags, &Details);
+        }
 
         if (MixerStatus != MM_STATUS_SUCCESS)
             Status = STATUS_UNSUCCESSFUL;
@@ -625,7 +642,7 @@ WdmAudGetControlDetails(
     IN  PWDMAUD_DEVICE_INFO DeviceInfo,
     IN  PWDMAUD_CLIENT ClientInfo)
 {
-    return SetIrpIoStatus(Irp, WdmAudControlDetails(DeviceInfo, FALSE), sizeof(WDMAUD_DEVICE_INFO));
+    return SetIrpIoStatus(Irp, WdmAudControlDetails(ClientInfo, DeviceInfo, FALSE), sizeof(WDMAUD_DEVICE_INFO));
 }
 
 NTSTATUS
@@ -695,7 +712,7 @@ WdmAudSetControlDetails(
     IN  PWDMAUD_DEVICE_INFO DeviceInfo,
     IN  PWDMAUD_CLIENT ClientInfo)
 {
-    return SetIrpIoStatus(Irp, WdmAudControlDetails(DeviceInfo, TRUE), sizeof(WDMAUD_DEVICE_INFO));
+    return SetIrpIoStatus(Irp, WdmAudControlDetails(ClientInfo, DeviceInfo, TRUE), sizeof(WDMAUD_DEVICE_INFO));
 }
 
 NTSTATUS

@@ -682,6 +682,7 @@ typedef struct _SEP_LOWBOX_INFO
 {
     ULONG Flags;
     ULONG LowBoxNumber;
+    struct _SEP_LOWBOX_NUMBER *Number;
     PSID PackageSid;
     ULONG CapabilityCount;
     PSID_AND_ATTRIBUTES Capabilities;
@@ -752,6 +753,12 @@ VOID
 NTAPI
 SepFreeLowBoxInfo(
     _In_ PSEP_LOWBOX_INFO LowBox);
+
+BOOLEAN
+NTAPI
+SepDaclAllowsSid(
+    _In_ PACL Dacl,
+    _In_ PSID Sid);
 
 NTSTATUS
 NTAPI

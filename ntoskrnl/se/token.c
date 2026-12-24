@@ -1342,6 +1342,29 @@ SepOpenThreadToken(
     return Status;
 }
 
+BOOLEAN
+NTAPI
+SepDaclAllowsSid(
+    _In_ PACL Dacl,
+    _In_ PSID Sid)
+{
+    PACCESS_ALLOWED_ACE Ace;
+    ULONG Index;
+
+    PAGED_CODE();
+
+    for (Index = 0; Index < Dacl->AceCount; Index++)
+    {
+        if (NT_SUCCESS(RtlGetAce(Dacl, Index, (PVOID*)&Ace)) &&
+            Ace->Header.AceType == ACCESS_ALLOWED_ACE_TYPE &&
+            RtlEqualSid((PSID)&Ace->SidStart, Sid))
+        {
+            return TRUE;
+        }
+    }
+    return FALSE;
+}
+
 static
 NTSTATUS
 SepCreateSubProcessTokenSd(
@@ -1392,8 +1415,12 @@ SepCreateSubProcessTokenSd(
 
     SepReleaseTokenLock(Token);
 
-    Dacl->AclSize = (USHORT)AclLength;
-    Status = RtlAddAccessAllowedAce(Dacl, ACL_REVISION, TOKEN_QUERY, SeAliasAdminsSid);
+    Status = STATUS_SUCCESS;
+    if (!SepDaclAllowsSid(Dacl, SeAliasAdminsSid))
+    {
+        Dacl->AclSize = (USHORT)AclLength;
+        Status = RtlAddAccessAllowedAce(Dacl, ACL_REVISION, TOKEN_QUERY, SeAliasAdminsSid);
+    }
     if (NT_SUCCESS(Status))
         Status = RtlCreateSecurityDescriptor(SecurityDescriptor, SECURITY_DESCRIPTOR_REVISION);
     if (NT_SUCCESS(Status))

@@ -47,6 +47,7 @@ static const SETUP_PAGE_INFO ComponentPages[] =
 
 static BOOL ComponentsOnly;
 static BOOL FirstBootRun;
+static BOOL EndFirstBootSetup(VOID);
 
 static const SETUP_PAGE_INFO OobePages[] =
 {
@@ -906,6 +907,7 @@ FinishThread(
     }
     if (FirstBootRun)
     {
+        EndFirstBootSetup();
         Error = DisableSetupAccount(pSetupData);
         DPRINT1("Setup account disabled with result %lu\n", Error);
         ReportBuiltinAdministratorFallback(GetParent(Context->hwndDlg));
@@ -1669,6 +1671,9 @@ wWinMain(
 
     if (!ComponentsOnly)
     {
+        /* Stays scheduled until the account exists: a power cut must not lose Setup */
+        if (FirstBootRun)
+            ScheduleFirstBootSetup();
         StorageCheckExit = RunExpandStorage(L"/n", &StorageCheckNotRun);
         FirstPage = (!StorageCheckNotRun && StorageCheckExit == EXPAND_CHECK_NOTHING) ? 1 : 0;
         DPRINT1("Storage expansion %s (lntexpandstorage /n: 0x%lx)\n", FirstPage == 0 ? "offered" : "not offered", StorageCheckExit);
@@ -1684,8 +1689,6 @@ wWinMain(
     if (!SetupData.bInstalled)
     {
         PostponeFirstBootSetup();
-        if (FirstBootRun)
-            ScheduleFirstBootSetup();
     }
     else if (FirstBootRun && IsSetupAccountRidPresent())
     {

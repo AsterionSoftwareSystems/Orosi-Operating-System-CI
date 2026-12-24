@@ -53,6 +53,7 @@ enum
     SM3_REC_W = 289,
     SM3_REC_H = 48,
     SM3_REC_MAX = 6,
+    SM3_RECENT_OPEN_MAX = 30,
     SM3_REC_APP_DAYS = 7,
     SM3_MOST_MAX = 6,
     SM3_HOT_PAD = 12,           /* hover rectangle around the bottom bar glyphs */
@@ -1103,7 +1104,8 @@ public:
         if (Files.GetCount())
             qsort(Files.GetData(), Files.GetCount(), sizeof(SM3RECENTFILE), CompareRecentFiles);
 
-        for (SIZE_T i = 0; i < Files.GetCount(); i++)
+        /* Dead links in Recent must not make every open of the menu read all of them */
+        for (SIZE_T i = 0; i < Files.GetCount() && i < SM3_RECENT_OPEN_MAX; i++)
         {
             SM3REC Item;
             Item.Time = ((ULONGLONG)Files[i].Written.dwHighDateTime << 32) | Files[i].Written.dwLowDateTime;

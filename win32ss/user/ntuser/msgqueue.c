@@ -529,18 +529,6 @@ MsqWakeQueue(PTHREADINFO pti, DWORD MessageBits, BOOL KeyEvent)
    UserDomainUnlockExclusive(DLT_QUEUE, bDom0);
 }
 
-/* The input is in the queue already and was counted when it was posted */
-static VOID
-MsqWakeForInput(_In_ PTHREADINFO pti, _In_ DWORD MessageBits)
-{
-    BOOLEAN Locked = UserDomainLockExclusive(DLT_QUEUE);
-
-    pti->pcti->fsWakeBits |= MessageBits & QS_INPUT;
-    pti->pcti->fsChangeBits |= MessageBits & QS_INPUT;
-    KeSetEvent(pti->pEventQueueServer, IO_NO_INCREMENT, FALSE);
-    UserDomainUnlockExclusive(DLT_QUEUE, Locked);
-}
-
 static BOOL FASTCALL
 MsqHasPostedMessage(PTHREADINFO pti)
 {
@@ -1883,8 +1871,6 @@ BOOL co_IntProcessMouseMessage(MSG* msg, BOOL* RemoveMessages, BOOL* NotForUs, L
          MessageQueue->cThreads > 1 ) // and is attached...
     {
         // This is not for us and we should leave so the other thread can check for messages!!!
-        // It can be another one than the message was posted to, if the window under the mouse changed.
-        MsqWakeForInput(pwndMsg->head.pti, QS_MOUSE);
         *NotForUs = TRUE;
         *RemoveMessages = FALSE;
         return FALSE;
@@ -2339,6 +2325,7 @@ MsqWakeNextInputOwner(_In_ PUSER_MESSAGE_QUEUE MessageQueue, _In_ PTHREADINFO pt
     PLIST_ENTRY Entry;
     PUSER_MESSAGE Message;
     PWND pWnd;
+    BOOLEAN Locked;
 
     for (Entry = MessageQueue->HardwareMessagesListHead.Flink;
          Entry != &MessageQueue->HardwareMessagesListHead;
@@ -2353,7 +2340,13 @@ MsqWakeNextInputOwner(_In_ PUSER_MESSAGE_QUEUE MessageQueue, _In_ PTHREADINFO pt
             continue;
 
         if (pWnd->head.pti != pti)
-            MsqWakeForInput(pWnd->head.pti, Message->QS_Flags);
+        {
+            Locked = UserDomainLockExclusive(DLT_QUEUE);
+            pWnd->head.pti->pcti->fsWakeBits |= Message->QS_Flags & QS_INPUT;
+            pWnd->head.pti->pcti->fsChangeBits |= Message->QS_Flags & QS_INPUT;
+            KeSetEvent(pWnd->head.pti->pEventQueueServer, IO_NO_INCREMENT, FALSE);
+            UserDomainUnlockExclusive(DLT_QUEUE, Locked);
+        }
         return;
     }
 }

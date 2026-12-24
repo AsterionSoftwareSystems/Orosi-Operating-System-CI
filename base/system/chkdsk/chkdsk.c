@@ -321,7 +321,7 @@ ChkdskCallback(
                 ExitCode = CHKDSK_EXIT_FAILED;
             }
             else if (Modifier == STATUS_DISK_CORRUPT_ERROR ||
-                     FMIFS_CHKDSK_HAS(Modifier, FMIFS_CHKDSK_PROBLEMS_LEFT))
+                     FMIFS_CHKDSK_HAS(Modifier, FMIFS_CHKDSK_PROBLEMS_LEFT | FMIFS_CHKDSK_NOT_LOCKED))
             {
                 ExitCode = CHKDSK_EXIT_FAILED;
             }

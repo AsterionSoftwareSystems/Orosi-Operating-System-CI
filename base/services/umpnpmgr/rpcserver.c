@@ -455,7 +455,10 @@ SendRemovalEvent(
     EventData.dbch_nameoffset = -1;
 
     for (Index = 0; Index < Count; Index++)
-        BroadcastListenerEvent(Code, Devices->Ids[Index], (PBYTE)&EventData, EventData.dbch_size);
+    {
+        if (Devices->Ids[Index][0] != UNICODE_NULL)
+            BroadcastListenerEvent(Code, Devices->Ids[Index], (PBYTE)&EventData, EventData.dbch_size);
+    }
 }
 
 /* Applications that registered on a handle to a device of the removal are asked before the PnP manager asks the
@@ -489,7 +492,11 @@ QueryRemovalApplications(
     {
         ZeroMemory(PdoName, sizeof(PdoName));
         if (!GetPhysicalDeviceObjectName(Devices->Ids[Index], PdoName, sizeof(PdoName)) || PdoName[0] == UNICODE_NULL)
+        {
+            /* Nobody can be asked for it, so nobody hears about it later */
+            Devices->Ids[Index][0] = UNICODE_NULL;
             continue;
+        }
 
         if (!RememberRemovalObject(Devices, Index, PdoName))
         {

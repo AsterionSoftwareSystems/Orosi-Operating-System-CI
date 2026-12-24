@@ -1,0 +1,23 @@
+[package]
+name = "orosi-audiosrv"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+description = "The part of the Orosi audio service that checks callers, holds the limits and runs the engine"
+publish = false
+
+[lib]
+name = "orosi_audiosrv"
+
+[features]
+# the panic handler and the allocator that a library for C needs
+link = []
+
+[dependencies]
+orosi-audio-engine = { path = "../orosi-audio-engine" }
+orosi-audio-proto = { path = "../orosi-audio-proto" }
+orosi-audio-win = { path = "../orosi-audio-win" }
+
+[lints.rust]
+# build_machine: the tests on the machine that builds, see cargo-test.cmake
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(build_machine)'] }

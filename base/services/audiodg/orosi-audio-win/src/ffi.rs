@@ -1,0 +1,229 @@
+// PROJECT:     Orosi audio engine
+// LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
+// PURPOSE:     Declarations of the system functions that are used
+// COPYRIGHT:   Copyright 2026 Leeway Open Software
+
+use core::ffi::c_void;
+use core::ptr::null_mut;
+
+pub type Raw = *mut c_void;
+
+pub const FILE_MAP_WRITE: u32 = 2;
+pub const FILE_MAP_READ: u32 = 4;
+pub const WAIT_OBJECT_0: u32 = 0;
+pub const WAIT_TIMEOUT: u32 = 258;
+pub const EVENT_MODIFY_STATE: u32 = 2;
+pub const INFINITE: u32 = u32::MAX;
+
+pub const STARTF_USESTDHANDLES: u32 = 0x100;
+pub const CREATE_SUSPENDED: u32 = 4;
+pub const CREATE_UNICODE_ENVIRONMENT: u32 = 0x400;
+pub const EXTENDED_STARTUPINFO_PRESENT: u32 = 0x8_0000;
+pub const CREATE_NO_WINDOW: u32 = 0x800_0000;
+pub const ATTRIBUTE_HANDLE_LIST: usize = 0x2_0002;
+pub const LOGON32_LOGON_SERVICE: u32 = 5;
+pub const DISABLE_MAX_PRIVILEGE: u32 = 1;
+pub const TOKEN_DEFAULT_DACL: u32 = 6;
+pub const TOKEN_INTEGRITY_LEVEL: u32 = 25;
+pub const SE_GROUP_INTEGRITY: u32 = 0x20;
+pub const JOB_EXTENDED_LIMITS: u32 = 9;
+pub const JOB_ACTIVE_PROCESS: u32 = 8;
+pub const JOB_DIE_ON_UNHANDLED_EXCEPTION: u32 = 0x400;
+pub const JOB_KILL_ON_CLOSE: u32 = 0x2000;
+pub const PIPE_ACCESS_INBOUND: u32 = 1;
+pub const PIPE_ACCESS_OUTBOUND: u32 = 2;
+pub const FILE_FLAG_OVERLAPPED: u32 = 0x4000_0000;
+pub const FILE_FLAG_FIRST_PIPE_INSTANCE: u32 = 0x8_0000;
+pub const PIPE_REJECT_REMOTE_CLIENTS: u32 = 8;
+pub const GENERIC_READ: u32 = 0x8000_0000;
+pub const GENERIC_WRITE: u32 = 0x4000_0000;
+pub const OPEN_EXISTING: u32 = 3;
+
+pub const TOKEN_QUERY: u32 = 8;
+pub const TOKEN_USER: u32 = 1;
+pub const TOKEN_SESSION_ID: u32 = 12;
+pub const TOKEN_IS_APP_CONTAINER: u32 = 29;
+pub const PROCESS_DUP_HANDLE: u32 = 0x40;
+pub const PROCESS_QUERY_INFORMATION: u32 = 0x400;
+pub const SYNCHRONIZE: u32 = 0x10_0000;
+pub const DUPLICATE_SAME_ACCESS: u32 = 2;
+pub const PAGE_READWRITE: u32 = 4;
+
+#[repr(C)]
+pub struct UnicodeString {
+    pub bytes: u16,
+    pub room: u16,
+    pub text: *const u16,
+}
+
+#[repr(C)]
+pub struct SecurityAttributes {
+    pub bytes: u32,
+    pub descriptor: Raw,
+    pub inherit: i32,
+}
+
+#[repr(C)]
+pub struct StartupInfo {
+    pub bytes: u32,
+    pub strings: [Raw; 3],
+    pub numbers: [u32; 7],
+    pub flags: u32,
+    pub show: u16,
+    pub reserved_bytes: u16,
+    pub reserved: Raw,
+    pub input: Raw,
+    pub output: Raw,
+    pub error: Raw,
+}
+
+impl StartupInfo {
+    pub const EMPTY: Self = Self {
+        bytes: 0,
+        strings: [null_mut(); 3],
+        numbers: [0; 7],
+        flags: 0,
+        show: 0,
+        reserved_bytes: 0,
+        reserved: null_mut(),
+        input: null_mut(),
+        output: null_mut(),
+        error: null_mut(),
+    };
+}
+
+#[repr(C)]
+pub struct StartupInfoEx {
+    pub info: StartupInfo,
+    pub attributes: *const c_void,
+}
+
+#[repr(C)]
+pub struct ProcessInformation {
+    pub process: Raw,
+    pub thread: Raw,
+    pub process_id: u32,
+    pub thread_id: u32,
+}
+
+#[repr(C)]
+pub struct SidAndAttributes {
+    pub sid: *const c_void,
+    pub attributes: u32,
+}
+
+#[repr(C)]
+pub struct Overlapped {
+    pub internal: usize,
+    pub internal_high: usize,
+    pub offset: u32,
+    pub offset_high: u32,
+    pub event: Raw,
+}
+
+/// JOBOBJECT_EXTENDED_LIMIT_INFORMATION
+#[repr(C)]
+pub struct ExtendedLimits {
+    pub times: [i64; 2],
+    pub flags: u32,
+    pub working_set: [usize; 2],
+    pub active_processes: u32,
+    pub affinity: usize,
+    pub classes: [u32; 2],
+    pub io: [u64; 6],
+    pub memory: [usize; 4],
+}
+
+impl ExtendedLimits {
+    pub const EMPTY: Self =
+        Self { times: [0; 2], flags: 0, working_set: [0; 2], active_processes: 0, affinity: 0, classes: [0; 2], io: [0; 6], memory: [0; 4] };
+}
+
+#[cfg(target_pointer_width = "64")]
+const _: () = assert!(size_of::<StartupInfoEx>() == 112 && size_of::<ExtendedLimits>() == 144 && size_of::<Overlapped>() == 32);
+#[cfg(target_pointer_width = "32")]
+const _: () = assert!(size_of::<StartupInfoEx>() == 72 && size_of::<ExtendedLimits>() == 112 && size_of::<Overlapped>() == 20);
+
+#[link(name = "advapi32")]
+extern "system" {
+    pub fn ConvertStringSecurityDescriptorToSecurityDescriptorW(text: *const u16, revision: u32, to: *mut Raw, bytes: *mut u32) -> i32;
+    pub fn CreateProcessAsUserW(token: Raw, program: *const u16, line: *mut u16, process: *const SecurityAttributes, thread: *const SecurityAttributes,
+        inherit: i32, flags: u32, environment: *const c_void, directory: *const u16, startup: *const StartupInfoEx, made: *mut ProcessInformation) -> i32;
+    pub fn CopySid(bytes: u32, to: Raw, from: Raw) -> i32;
+    pub fn CreateRestrictedToken(token: Raw, flags: u32, disable: u32, d: *const c_void, delete: u32, p: *const c_void, restrict: u32, r: *const c_void, made: *mut Raw) -> i32;
+    pub fn GetAce(list: Raw, index: u32, ace: *mut Raw) -> i32;
+    pub fn GetLengthSid(sid: Raw) -> u32;
+    pub fn GetSecurityDescriptorDacl(d: Raw, present: *mut i32, list: *mut Raw, defaulted: *mut i32) -> i32;
+    pub fn GetSecurityDescriptorSacl(d: Raw, present: *mut i32, list: *mut Raw, defaulted: *mut i32) -> i32;
+    pub fn GetTokenInformation(token: Raw, class: u32, to: *mut c_void, bytes: u32, got: *mut u32) -> i32;
+    pub fn IsTokenRestricted(token: Raw) -> i32;
+    pub fn LogonUserW(user: *const u16, domain: *const u16, password: *const u16, kind: u32, provider: u32, token: *mut Raw) -> i32;
+    pub fn OpenProcessToken(process: Raw, access: u32, token: *mut Raw) -> i32;
+    pub fn OpenThreadToken(thread: Raw, access: u32, as_self: i32, token: *mut Raw) -> i32;
+    pub fn SetTokenInformation(token: Raw, class: u32, value: *const c_void, bytes: u32) -> i32;
+    /// RtlGenRandom
+    pub fn SystemFunction036(to: *mut u8, bytes: u32) -> u8;
+}
+
+#[link(name = "ntdll")]
+extern "system" {
+    pub fn NtQueryObject(h: Raw, class: u32, to: *mut c_void, bytes: u32, got: *mut u32) -> i32;
+}
+
+#[link(name = "rpcrt4")]
+extern "system" {
+    pub fn I_RpcServerSetConnectionLimits(endpoint: *const u16, process: u32, user: u32, weak_user: u32, all: u32) -> i32;
+    pub fn I_RpcOpenClientProcess(binding: Raw, access: u32, process: *mut Raw) -> i32;
+    pub fn RpcImpersonateClient(binding: Raw) -> i32;
+    pub fn RpcRevertToSelfEx(binding: Raw) -> i32;
+    pub fn RpcMgmtStopServerListening(binding: Raw) -> i32;
+    pub fn RpcServerListen(threads: u32, calls: u32, no_wait: u32) -> i32;
+    pub fn RpcServerRegisterIfEx(interface: Raw, manager: *const c_void, table: *mut c_void, flags: u32, calls: u32, callback: *const c_void) -> i32;
+    pub fn RpcServerUnregisterIf(interface: Raw, manager: *const c_void, wait: u32) -> i32;
+    pub fn RpcServerUseProtseqEpW(kind: *const u16, calls: u32, endpoint: *const u16, security: Raw) -> i32;
+}
+
+#[link(name = "kernel32")]
+extern "system" {
+    pub fn AcquireSRWLockExclusive(lock: *mut Raw);
+    pub fn AssignProcessToJobObject(job: Raw, process: Raw) -> i32;
+    pub fn CancelIoEx(h: Raw, overlapped: *const c_void) -> i32;
+    pub fn CreateFileMappingW(file: Raw, security: *const SecurityAttributes, protect: u32, high: u32, low: u32, name: *const u16) -> Raw;
+    pub fn CreateFileW(name: *const u16, access: u32, share: u32, security: *const SecurityAttributes, how: u32, flags: u32, template: Raw) -> Raw;
+    pub fn CreateJobObjectW(security: *const SecurityAttributes, name: *const u16) -> Raw;
+    pub fn CreateNamedPipeW(name: *const u16, open: u32, mode: u32, instances: u32, out: u32, into: u32, ms: u32, security: *const SecurityAttributes) -> Raw;
+    pub fn DeleteProcThreadAttributeList(list: *mut c_void);
+    pub fn DuplicateHandle(from: Raw, h: Raw, to: Raw, made: *mut Raw, access: u32, inherit: i32, options: u32) -> i32;
+    pub fn GetCurrentProcess() -> Raw;
+    pub fn GetCurrentThread() -> Raw;
+    pub fn GetEnvironmentVariableW(name: *const u16, to: *mut u16, chars: u32) -> u32;
+    pub fn GetOverlappedResult(h: Raw, overlapped: *const c_void, bytes: *mut u32, wait: i32) -> i32;
+    pub fn GetProcessHeap() -> Raw;
+    pub fn GetProcessId(h: Raw) -> u32;
+    pub fn GetSystemDirectoryW(to: *mut u16, chars: u32) -> u32;
+    pub fn GetTickCount64() -> u64;
+    pub fn HeapAlloc(heap: Raw, flags: u32, bytes: usize) -> Raw;
+    pub fn HeapFree(heap: Raw, flags: u32, p: Raw) -> i32;
+    pub fn InitializeProcThreadAttributeList(list: *mut c_void, count: u32, flags: u32, bytes: *mut usize) -> i32;
+    pub fn LocalFree(p: Raw) -> Raw;
+    pub fn ReleaseSRWLockExclusive(lock: *mut Raw);
+    pub fn ResumeThread(h: Raw) -> u32;
+    pub fn SetInformationJobObject(job: Raw, class: u32, value: *const c_void, bytes: u32) -> i32;
+    pub fn TerminateProcess(h: Raw, code: u32) -> i32;
+    pub fn UpdateProcThreadAttribute(list: *mut c_void, flags: u32, which: usize, value: *const c_void, bytes: usize, old: *mut c_void, back: *const usize) -> i32;
+    pub fn CloseHandle(h: Raw) -> i32;
+    pub fn CreateEventW(security: *const c_void, manual: i32, set: i32, name: *const u16) -> Raw;
+    pub fn CreateThread(security: *const c_void, stack: usize, run: unsafe extern "system" fn(*mut c_void) -> u32, arg: *mut c_void, flags: u32, id: *mut u32) -> Raw;
+    pub fn CreateWaitableTimerW(security: *const c_void, manual: i32, name: *const u16) -> Raw;
+    pub fn GetLastError() -> u32;
+    pub fn GetStdHandle(which: u32) -> Raw;
+    pub fn MapViewOfFile(section: Raw, access: u32, high: u32, low: u32, bytes: usize) -> *mut c_void;
+    pub fn QueryPerformanceCounter(v: *mut i64) -> i32;
+    pub fn QueryPerformanceFrequency(v: *mut i64) -> i32;
+    pub fn ReadFile(h: Raw, to: *mut u8, bytes: u32, done: *mut u32, overlapped: *mut c_void) -> i32;
+    pub fn SetEvent(h: Raw) -> i32;
+    pub fn SetWaitableTimer(h: Raw, due: *const i64, period: i32, routine: *const c_void, arg: *const c_void, resume: i32) -> i32;
+    pub fn UnmapViewOfFile(p: *const c_void) -> i32;
+    pub fn WaitForMultipleObjects(n: u32, h: *const Raw, all: i32, ms: u32) -> u32;
+    pub fn WriteFile(h: Raw, from: *const u8, bytes: u32, done: *mut u32, overlapped: *mut c_void) -> i32;
+}

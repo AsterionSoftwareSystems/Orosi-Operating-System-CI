@@ -672,10 +672,11 @@ public:
         m_iDpi(96), m_bClamped(FALSE), m_iHot(SM3H_NONE), m_iPressed(SM3H_NONE),
         m_bTracking(FALSE), m_bInMenu(FALSE), m_bDestroyPending(FALSE), m_bDeleteOnFinal(FALSE),
         m_AnimPhase(SM3A_NONE), m_AnimT0(0), m_LastDismiss(0),
-        m_dxSlide(0), m_dySlide(0), m_bAnimate(TRUE), m_uPosition(ABE_BOTTOM), m_iPage(0),
+        m_dxSlide(0), m_dySlide(0), m_bAnimate(TRUE), m_uPosition(ABE_BOTTOM),
+        m_iRecSel(0), m_cPlaces(0), m_iPlaceSel(0), m_bFrame(FALSE), m_iPage(0),
         m_iFocus(SM3F_SEARCH), m_iSel(-1), m_bSearch(FALSE), m_bIndexFresh(FALSE), m_iResSel(-1),
         m_pApps(NULL), m_bAllApps(FALSE), m_bJump(FALSE), m_iScroll(0), m_iRowSel(-1), m_iJumpSel(0),
-        m_himlLarge(NULL), m_iRecSel(0), m_cPlaces(0), m_iPlaceSel(0), m_bFrame(FALSE)
+        m_himlLarge(NULL)
     {
         ZeroMemory(&m_Opt, sizeof(m_Opt));
         ZeroMemory(&m_rcList, sizeof(m_rcList));

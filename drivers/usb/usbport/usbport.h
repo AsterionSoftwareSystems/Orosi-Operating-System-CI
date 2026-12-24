@@ -1076,16 +1076,6 @@ USBPORT_IsInterruptTransferReusable(
 
 VOID
 NTAPI
-USBPORT_ResetTransferForResubmit(
-  IN PUSBPORT_TRANSFER Transfer);
-
-VOID
-NTAPI
-USBPORT_ResubmitInterruptTransfer(
-  IN PUSBPORT_TRANSFER Transfer);
-
-VOID
-NTAPI
 USBPORT_FreeReusableTransfer(
   IN PUSBPORT_ENDPOINT Endpoint);
 

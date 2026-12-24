@@ -15,3 +15,7 @@ orosi-audio-proto = { path = "../orosi-audio-proto" }
 
 [dev-dependencies]
 orosi-audio-dsp = { path = "../orosi-audio-dsp" }
+
+[lints.rust]
+# build_machine: the tests on the machine that builds, see cargo-test.cmake
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(build_machine)'] }

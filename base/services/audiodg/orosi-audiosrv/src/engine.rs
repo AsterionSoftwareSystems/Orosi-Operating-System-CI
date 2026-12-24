@@ -5,7 +5,7 @@
 
 //! One thread owns this value. A fault means that the engine is not usable any more: drop the value, which ends the process.
 
-#[cfg(windows)]
+#[cfg(all(windows, not(build_machine)))]
 pub use connection::Engine;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -18,7 +18,7 @@ pub enum Fault {
     Nonsense,
 }
 
-#[cfg(windows)]
+#[cfg(all(windows, not(build_machine)))]
 mod connection {
     use super::Fault;
     use crate::times::{REQUEST, SLICE};

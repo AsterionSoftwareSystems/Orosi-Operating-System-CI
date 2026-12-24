@@ -34,6 +34,8 @@ set(ENV{RUSTUP_TOOLCHAIN} "${TOOLCHAIN}")
 set(ENV{RUSTC} "${_rustc}")
 set(ENV{CARGO_NET_OFFLINE} "true")
 set(ENV{CARGO_INCREMENTAL} "0")
+# leaves the Windows calls out on a Windows machine too: its import libraries are not ours
+set(ENV{RUSTFLAGS} "--cfg build_machine")
 
 string(REPLACE "," ";" _members "${PURE_MEMBERS}")
 set(_args "")

@@ -14,25 +14,25 @@ extern crate std;
 pub mod lock;
 pub mod queue;
 
-#[cfg(windows)]
+#[cfg(all(windows, not(build_machine)))]
 pub mod caller;
-#[cfg(windows)]
+#[cfg(all(windows, not(build_machine)))]
 pub mod child;
-#[cfg(windows)]
+#[cfg(all(windows, not(build_machine)))]
 mod ffi;
-#[cfg(windows)]
+#[cfg(all(windows, not(build_machine)))]
 pub mod handle;
-#[cfg(windows)]
+#[cfg(all(windows, not(build_machine)))]
 pub mod pipe;
-#[cfg(windows)]
+#[cfg(all(windows, not(build_machine)))]
 pub mod port;
-#[cfg(windows)]
+#[cfg(all(windows, not(build_machine)))]
 pub mod rpc;
-#[cfg(windows)]
+#[cfg(all(windows, not(build_machine)))]
 pub mod shared;
-#[cfg(windows)]
+#[cfg(all(windows, not(build_machine)))]
 mod text;
-#[cfg(windows)]
+#[cfg(all(windows, not(build_machine)))]
 pub mod thread;
-#[cfg(windows)]
+#[cfg(all(windows, not(build_machine)))]
 pub mod wait;

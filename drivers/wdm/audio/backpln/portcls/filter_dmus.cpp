@@ -80,8 +80,9 @@ CPortFilterDMus::NewIrpTarget(
 
     if (m_Pins[ConnectDetails->PinId] && m_Descriptor->Factory.Instances[ConnectDetails->PinId].CurrentPinInstanceCount)
     {
-        // release existing instance
-        PC_ASSERT(0);
+        // no available instance
+        ExFreePool(ConnectDetails);
+        return STATUS_UNSUCCESSFUL;
     }
 
     // now create the pin
@@ -126,11 +127,7 @@ CPortFilterDMus::DeviceIoControl(
     if (IoStack->Parameters.DeviceIoControl.IoControlCode != IOCTL_KS_PROPERTY)
     {
         DPRINT("Unhandled function %lx Length %x\n", IoStack->Parameters.DeviceIoControl.IoControlCode, IoStack->Parameters.DeviceIoControl.InputBufferLength);
-
-        Irp->IoStatus.Status = STATUS_SUCCESS;
-
-        IoCompleteRequest(Irp, IO_NO_INCREMENT);
-        return STATUS_SUCCESS;
+        return KsDefaultDeviceIoCompletion(DeviceObject, Irp);
     }
 
     Status = PcHandlePropertyWithTable(Irp, m_Descriptor->FilterPropertySetCount, m_Descriptor->FilterPropertySet, m_Descriptor);

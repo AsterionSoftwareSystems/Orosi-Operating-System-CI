@@ -40,6 +40,7 @@ protected:
 
     BOOL CreateAPCThread();
     void ProcessNotification();
+    BOOL IsReportedDeeper(LPCWSTR pszPath) const;
     void StopIdle();
     CDirectoryWatcher(LPCWSTR pszDirectoryPath, BOOL fSubTree);
 };

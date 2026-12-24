@@ -336,6 +336,7 @@ static void free_package_structures( MSIPACKAGE *package )
 
 #ifdef __REACTOS__
     msi_forget_products( package );
+    msi_forget_swaps( package );
     free( package->restore_data );
 #endif
     free( package->PackagePath );
@@ -1046,6 +1047,7 @@ static MSIPACKAGE *alloc_package( void )
         list_init( &package->drlocators );
 #ifdef __REACTOS__
         list_init( &package->removed_products );
+        list_init( &package->planned_swaps );
 #endif
     }
 

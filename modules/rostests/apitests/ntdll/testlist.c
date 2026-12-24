@@ -135,6 +135,7 @@ extern void func_NtQuerySystemEnvironmentValue(void);
 extern void func_NtQuerySystemInformation(void);
 extern void func_NtQuerySystemMemoryInformation(void);
 extern void func_NtQueryValueKey(void);
+extern void func_NtQueryVirtualMemory(void);
 extern void func_NtQueryVolumeInformationFile(void);
 extern void func_VolumeDeviceOpen(void);
 extern void func_NtRaiseException(void);
@@ -407,6 +408,7 @@ const struct test winetest_testlist[] =
     { "NtQuerySystemInformation",       func_NtQuerySystemInformation },
     { "NtQuerySystemMemoryInformation", func_NtQuerySystemMemoryInformation },
     { "NtQueryValueKey",                func_NtQueryValueKey },
+    { "NtQueryVirtualMemory",           func_NtQueryVirtualMemory },
     { "NtQueryVolumeInformationFile",   func_NtQueryVolumeInformationFile },
     { "VolumeDeviceOpen",               func_VolumeDeviceOpen },
     { "NtRaiseException",               func_NtRaiseException },

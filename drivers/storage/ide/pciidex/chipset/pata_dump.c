@@ -90,9 +90,7 @@ PataDumpSelectDevice(
     if (!PataDumpWaitClear(ChanData, IDE_STATUS_BUSY, ROS_DUMP_POLL_ITERATIONS))
         return STATUS_IO_TIMEOUT;
 
-    if (PataDumpReadStatus(ChanData) & IDE_STATUS_ERROR)
-        return STATUS_IO_DEVICE_ERROR;
-
+    /* An error bit still set here belongs to the command before this one */
     return STATUS_SUCCESS;
 }
 

@@ -791,7 +791,9 @@ NtfsQueryLxMetadata(_In_ PFileContextBlock FileCB,
  * outermost acquire of each call site, how long the caller waited for the
  * gate and how long the lock was then held, as totals, maxima and
  * microsecond histograms. A summary goes to the debug log every
- * NtfsLockStatsIntervalSeconds (0 = never). Counters are cumulative.
+ * NtfsLockStatsIntervalSeconds (0 = never, the default; registry value
+ * NtfsLockStatsSeconds, or set the variable in a debugger). Counters are
+ * cumulative.
  */
 #if DBG || defined(NTFS_LOCK_STATS)
 #define NTFS_LOCK_STATS_ENABLED 1

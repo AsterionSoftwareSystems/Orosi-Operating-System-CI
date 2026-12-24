@@ -177,11 +177,12 @@ set(dir_startmenu_systemtools   "${dir_startmenu_accessories}/System Tools")
 set(dir_quicklaunch             "reactos/system32/config/systemprofile/AppData/Roaming/Microsoft/Internet Explorer/Quick Launch")
 
 cmdenvvar(envvar_systemdrive "SystemDrive" TRUE)
+cmdenvvar(envvar_icondrive   "SystemDrive" FALSE)
 cmdenvvar(envvar_archdir     "PROCESSOR_ARCHITECTURE:x86=I386" TRUE)
 add_livecd_shortcut("Install Orosi"
     "shell:system\\cmd.exe"
     CMDLINE_ARGS "/D /E:ON /C \"start ${envvar_systemdrive}\\${envvar_archdir}\\system32\\oobe\\oros.exe\""
-    ICON "${envvar_systemdrive}\\${ARCH}\\system32\\oobe\\oros.exe"
+    ICON "${envvar_icondrive}\\${ARCH}\\system32\\oobe\\oros.exe"
     MINIMIZE
     DESTINATION "${dir_allusers_desktop}")
 add_cd_file(FILE "${CMAKE_CURRENT_BINARY_DIR}/Install Orosi.lnk"

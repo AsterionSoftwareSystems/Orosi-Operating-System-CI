@@ -24,13 +24,15 @@ struct APPSINDEX_ENTRY
     BOOL bFolder;
     BOOL bCommon;
     ULONGLONG Created;
+    CStringW Target;        /* the shortcut's program, filled by the menu the first time it asks */
+    BOOL bTargetKnown;
     volatile LONG SmallIcon;
     volatile LONG LargeIcon;
     CAtlArray<APPSINDEX_ENTRY*> Children;
 
     APPSINDEX_ENTRY()
         : Group(APPSINDEX_GROUP_SYMBOL), bFolder(FALSE), bCommon(FALSE), Created(0),
-          SmallIcon(APPSINDEX_ICON_UNKNOWN), LargeIcon(APPSINDEX_ICON_UNKNOWN) {}
+          bTargetKnown(FALSE), SmallIcon(APPSINDEX_ICON_UNKNOWN), LargeIcon(APPSINDEX_ICON_UNKNOWN) {}
     ~APPSINDEX_ENTRY();
 };
 

@@ -907,7 +907,7 @@ BEGIN
     IDS_START_F_DOWNLOADS "Descargas"
     IDS_START_F_MUSIC "Música"
     IDS_START_F_PICTURES "Imágenes"
-    IDS_START_F_VIDEOS "Videos"
+    IDS_START_F_VIDEOS "Vídeos"
     IDS_START_F_NETWORK "Red"
     IDS_START_F_PERSONAL "Carpeta personal"
 END

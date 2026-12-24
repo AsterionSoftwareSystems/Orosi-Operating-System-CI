@@ -22,6 +22,9 @@ enum SMPLACE
     SMPLACE_COUNT
 };
 
+/* Stored identifiers that are read; more than are known, for those other software adds */
+#define SMPLACE_MAX_STORED 32
+
 /* REG_BINARY VisiblePlaces is a run of these 16-byte identifiers, as measured on Windows 11 */
 static const unsigned char SmPlaceIds[SMPLACE_COUNT][16] =
 {

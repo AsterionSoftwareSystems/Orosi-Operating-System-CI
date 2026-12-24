@@ -40,6 +40,10 @@ ServiceControlHandler(
             service_status.dwCurrentState = SERVICE_STOP_PENDING;
             SetServiceStatus(service_status_handle, &service_status);
 
+#ifdef OROSI_AUDIO_ENGINE
+            OrosiAudioStop();
+#endif
+
             service_status.dwWin32ExitCode = 0;
             service_status.dwCurrentState = SERVICE_STOPPED;
 
@@ -111,6 +115,20 @@ ServiceMain(DWORD argc, LPWSTR argv)
         SetServiceStatus(service_status_handle, &service_status);
         return;
     }
+
+#ifdef OROSI_AUDIO_ENGINE
+    service_status.dwWin32ExitCode = OrosiAudioStart();
+    if (service_status.dwWin32ExitCode != NO_ERROR)
+    {
+        /* For example because a program has taken the name of the endpoint. The service manager writes the error into the event log */
+        DPRINT1("The audio interface did not start (error %lu)\n", service_status.dwWin32ExitCode);
+        OrosiAudioStop();
+        UnregisterDeviceNotifications();
+        service_status.dwCurrentState = SERVICE_STOPPED;
+        SetServiceStatus(service_status_handle, &service_status);
+        return;
+    }
+#endif
 
     DPRINT("* Service started\n");
     /* Tell SCM we are now running, and we may be stopped */

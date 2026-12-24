@@ -1,0 +1,14 @@
+[package]
+name = "orosi-audio-engine"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+description = "Streams, endpoints and the mixing graph of the Orosi audio engine, without operating system calls"
+publish = false
+
+[lib]
+name = "orosi_audio_engine"
+
+[dependencies]
+orosi-audio-dsp = { path = "../orosi-audio-dsp" }
+orosi-audio-proto = { path = "../orosi-audio-proto" }

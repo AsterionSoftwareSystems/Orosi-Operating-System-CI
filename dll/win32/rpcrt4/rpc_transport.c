@@ -58,6 +58,16 @@ static RpcConnection *rpcrt4_spawn_connection(RpcConnection *old_connection);
 
 /**** ncacn_np support ****/
 
+#ifdef __REACTOS__
+struct np_limits
+{
+    ULONG process;
+    ULONG user;
+    ULONG weak_user;
+    ULONG total;
+};
+#endif
+
 typedef struct _RpcConnection_np
 {
     RpcConnection common;
@@ -71,6 +81,11 @@ typedef struct _RpcConnection_np
     PACL label; /* the endpoint's mandatory label, put on every instance of the pipe */
     PACL dacl;  /* the endpoint's DACL; NULL with has_dacl set is a NULL DACL */
     BOOL has_dacl;
+    struct np_limits limits; /* listener: what I_RpcServerSetConnectionLimits set; no limits if total is 0 */
+    HANDLE client_process;   /* server side of an endpoint with limits: the client, open so its id stays taken */
+    ULONG client_pid;
+    BOOL client_weak;        /* restricted, or below medium integrity */
+    BYTE client_user[SECURITY_MAX_SID_SIZE];
 #endif
 } RpcConnection_np;
 
@@ -1096,6 +1111,13 @@ static int rpcrt4_conn_np_close(RpcConnection *conn)
         CloseHandle(connection->event_cache);
         connection->event_cache = 0;
     }
+#ifdef __REACTOS__
+    if (connection->client_process)
+    {
+        CloseHandle(connection->client_process);
+        connection->client_process = NULL;
+    }
+#endif
     return 0;
 }
 
@@ -1377,6 +1399,105 @@ static void rpcrt4_protseq_np_free_wait_array(RpcServerProtseq *protseq, void *a
     free(array);
 }
 
+#ifdef __REACTOS__
+RPC_STATUS rpcrt4_ncalrpc_set_limits(RpcServerProtseq *protseq, const char *endpoint, ULONG process, ULONG user,
+                                     ULONG weak_user, ULONG total)
+{
+    RPC_STATUS status = RPC_S_NO_ENDPOINT_FOUND;
+    RpcConnection_np *conn;
+
+    EnterCriticalSection(&protseq->cs);
+    LIST_FOR_EACH_ENTRY(conn, &protseq->listeners, RpcConnection_np, common.protseq_entry)
+    {
+        if (strcmp(conn->common.Endpoint, endpoint))
+            continue;
+        conn->limits.process = process;
+        conn->limits.user = user;
+        conn->limits.weak_user = weak_user;
+        conn->limits.total = total;
+        status = RPC_S_OK;
+        break;
+    }
+    LeaveCriticalSection(&protseq->cs);
+    return status;
+}
+
+static BOOL rpcrt4_np_identify_client(RpcConnection_np *npc)
+{
+    BYTE user[sizeof(TOKEN_USER) + SECURITY_MAX_SID_SIZE], label[sizeof(TOKEN_MANDATORY_LABEL) + SECURITY_MAX_SID_SIZE];
+    FILE_PIPE_LOCAL_INFORMATION info;
+    IO_STATUS_BLOCK io;
+    HANDLE token;
+    DWORD size;
+    PSID sid;
+    BOOL ok;
+
+    if (!GetNamedPipeClientProcessId(npc->pipe, &npc->client_pid) ||
+        !(npc->client_process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE, FALSE, npc->client_pid)))
+        return FALSE;
+    /* A client that is still there kept its id. One that handed its end of the pipe on and ended may not be the process
+       opened here: good enough to count connections, never to decide what a caller may do */
+    if (WaitForSingleObject(npc->client_process, 0) != WAIT_TIMEOUT ||
+        NtQueryInformationFile(npc->pipe, &io, &info, sizeof(info), FilePipeLocalInformation) ||
+        info.NamedPipeState != FILE_PIPE_CONNECTED_STATE)
+        return FALSE;
+
+    if (!OpenProcessToken(npc->client_process, TOKEN_QUERY, &token))
+        return FALSE;
+    ok = GetTokenInformation(token, TokenUser, user, sizeof(user), &size) &&
+         CopySid(sizeof(npc->client_user), npc->client_user, ((TOKEN_USER *)user)->User.Sid) &&
+         GetTokenInformation(token, TokenIntegrityLevel, label, sizeof(label), &size);
+    if (ok)
+    {
+        sid = ((TOKEN_MANDATORY_LABEL *)label)->Label.Sid;
+        npc->client_weak = IsTokenRestricted(token) ||
+                           *GetSidSubAuthority(sid, *GetSidSubAuthorityCount(sid) - 1) < SECURITY_MANDATORY_MEDIUM_RID;
+    }
+    CloseHandle(token);
+    return ok;
+}
+
+/* The connection is already on the list; only the server thread adds to it, so the count cannot grow meanwhile */
+static BOOL rpcrt4_np_admit_client(RpcServerProtseq *protseq, RpcConnection_np *npc, const struct np_limits *limits)
+{
+    ULONG process = 0, user = 0, weak_user = 0, total = 0;
+    RpcConnection_np *other;
+
+    if (!limits->total)
+        return TRUE;
+    if (!rpcrt4_np_identify_client(npc))
+    {
+        WARN("closing a connection whose client cannot be identified\n");
+        return FALSE;
+    }
+
+    EnterCriticalSection(&protseq->cs);
+    LIST_FOR_EACH_ENTRY(other, &protseq->connections, RpcConnection_np, common.protseq_entry)
+    {
+        if (!other->client_process || strcmp(other->common.Endpoint, npc->common.Endpoint))
+            continue;
+        total++;
+        if (other->client_pid == npc->client_pid)
+            process++;
+        if (EqualSid(other->client_user, npc->client_user))
+        {
+            user++;
+            if (other->client_weak)
+                weak_user++;
+        }
+    }
+    LeaveCriticalSection(&protseq->cs);
+
+    /* The counts include the new connection */
+    if (total <= limits->total && process <= limits->process && user <= limits->user &&
+        (!npc->client_weak || weak_user <= limits->weak_user))
+        return TRUE;
+    WARN("closing a connection of process %lu: %lu of the process, %lu of the user (%lu weak), %lu in all\n",
+         npc->client_pid, process, user, weak_user, total);
+    return FALSE;
+}
+#endif
+
 static int rpcrt4_protseq_np_wait_for_new_connection(RpcServerProtseq *protseq, unsigned int count, void *wait_array)
 {
     HANDLE b_handle;
@@ -1385,6 +1506,7 @@ static int rpcrt4_protseq_np_wait_for_new_connection(RpcServerProtseq *protseq, 
     RpcConnection *cconn = NULL;
     RpcConnection_np *conn;
 #ifdef __REACTOS__
+    struct np_limits limits = { 0 };
     BOOL listen_failed = FALSE;
     DWORD timeout = INFINITE;
 #endif
@@ -1437,7 +1559,12 @@ static int rpcrt4_protseq_np_wait_for_new_connection(RpcServerProtseq *protseq, 
                 release_np_event(conn, conn->listen_event);
                 conn->listen_event = NULL;
                 if (conn->io_status.Status == STATUS_SUCCESS || conn->io_status.Status == STATUS_PIPE_CONNECTED)
+                {
                     cconn = rpcrt4_spawn_connection(&conn->common);
+#ifdef __REACTOS__
+                    limits = conn->limits;
+#endif
+                }
                 else
                 {
                     ERR("listen failed %lx\n", conn->io_status.Status);
@@ -1460,6 +1587,13 @@ static int rpcrt4_protseq_np_wait_for_new_connection(RpcServerProtseq *protseq, 
             ERR("failed to locate connection for handle %p\n", b_handle);
             return -1;
         }
+#ifdef __REACTOS__
+        if (!rpcrt4_np_admit_client(protseq, (RpcConnection_np *)cconn, &limits))
+        {
+            RPCRT4_ReleaseConnection(cconn);
+            return 1;
+        }
+#endif
         RPCRT4_new_client(cconn);
         return 1;
     }

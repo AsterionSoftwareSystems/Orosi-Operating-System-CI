@@ -1122,6 +1122,32 @@ static BOOL RPCRT4_is_duplicate_listener(RpcServerProtseq *ps, RpcConnection *co
 }
 #endif
 
+#ifdef __REACTOS__
+/* No Windows equivalent: our ncalrpc server spends a thread on every connection, so a service that must accept
+   everybody bounds their number. Call it between RpcServerUseProtseqEp and RpcServerListen. */
+RPC_STATUS WINAPI I_RpcServerSetConnectionLimits(LPCWSTR Endpoint, ULONG PerProcess, ULONG PerUser, ULONG PerWeakUser, ULONG Total)
+{
+  RPC_STATUS status = RPC_S_NO_ENDPOINT_FOUND;
+  RpcServerProtseq *ps;
+  char *endpoint;
+
+  TRACE("%s %lu %lu %lu %lu\n", debugstr_w(Endpoint), PerProcess, PerUser, PerWeakUser, Total);
+
+  if (!Endpoint || !PerProcess || !PerUser || !PerWeakUser || !Total)
+    return RPC_S_INVALID_ARG;
+  if (!(endpoint = RPCRT4_strdupWtoA(Endpoint)))
+    return RPC_S_OUT_OF_MEMORY;
+
+  EnterCriticalSection(&server_cs);
+  LIST_FOR_EACH_ENTRY(ps, &protseqs, RpcServerProtseq, entry)
+    if (!strcmp(ps->Protseq, "ncalrpc"))
+      status = rpcrt4_ncalrpc_set_limits(ps, endpoint, PerProcess, PerUser, PerWeakUser, Total);
+  LeaveCriticalSection(&server_cs);
+  free(endpoint);
+  return status;
+}
+#endif
+
 /***********************************************************************
  *             RpcServerInqBindings (RPCRT4.@)
  */

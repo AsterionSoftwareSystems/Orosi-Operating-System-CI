@@ -1,0 +1,34 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright 2026 Leeway Open Software
+
+// Plain numbers instead of names: this file is compiled without any header.
+
+1 24 "audiodg.manifest"
+
+1 VERSIONINFO
+ FILEVERSION 1,0,0,0
+ PRODUCTVERSION 1,0,0,0
+ FILEFLAGSMASK 0x3fL
+ FILEFLAGS 0x0L
+ FILEOS 0x40004L
+ FILETYPE 0x1L
+ FILESUBTYPE 0x0L
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904b0"
+        BEGIN
+            VALUE "CompanyName", "Leeway Open Software"
+            VALUE "FileDescription", "Orosi Audio Device Graph Isolation"
+            VALUE "FileVersion", "1.0.0.0"
+            VALUE "InternalName", "audiodg"
+            VALUE "OriginalFilename", "audiodg.exe"
+            VALUE "ProductName", "Orosi"
+            VALUE "ProductVersion", "1.0.0.0"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1200
+    END
+END

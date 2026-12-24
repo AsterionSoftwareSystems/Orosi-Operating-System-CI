@@ -44,6 +44,12 @@ HandleDeviceEvent(
 BOOL
 StartSystemAudioServices(VOID);
 
+#ifdef OROSI_AUDIO_ENGINE
+/* Rust library orosi-audiosrv */
+DWORD OrosiAudioStart(VOID);
+VOID OrosiAudioStop(VOID);
+#endif
+
 #endif
 
 #endif /* _AUDIOSRV_PCH_ */

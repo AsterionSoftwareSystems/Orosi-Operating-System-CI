@@ -1,0 +1,43 @@
+/*
+ * PROJECT:     Orosi audio service
+ * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
+ * PURPOSE:     Interface between programs and the audio service
+ * COPYRIGHT:   Copyright 2026 Leeway Open Software
+ */
+
+[
+    uuid(6f39b677-688d-4b58-8721-b58dcd811d0c),
+    version(1.0),
+    pointer_default(unique)
+]
+interface OrosiAudio
+{
+    const unsigned long OROSI_AUDIO_VERSION = 1;
+
+    typedef [context_handle] void *AUDIO_PROGRAM;
+
+    typedef struct _AUDIO_OPEN
+    {
+        unsigned long Capacity;      /* frames */
+        unsigned long Endpoint;
+        unsigned char Format[40];    /* WAVEFORMATEX or WAVEFORMATEXTENSIBLE, the rest is zero */
+    } AUDIO_OPEN;
+
+    typedef struct _AUDIO_OPENED
+    {
+        unsigned hyper Stream;
+        unsigned long EngineSection; /* handle in the calling process, read only */
+        unsigned long ClientSection; /* handle in the calling process, read and write */
+        unsigned long Period;        /* frames of the device */
+        unsigned long Reserved;
+    } AUDIO_OPENED;
+
+    /* All return an HRESULT */
+    long AudioConnect([in] handle_t Binding, [in] unsigned long Version, [out] AUDIO_PROGRAM *Program);
+    long AudioOpen([in] AUDIO_PROGRAM Program, [in] const AUDIO_OPEN *Request, [out] AUDIO_OPENED *Reply);
+
+    /* Order: 1 start, 2 stop, 3 reset, 4 volume (Value is a float from 0 to 1), 5 event (Value is a handle of the caller) */
+    long AudioOrder([in] AUDIO_PROGRAM Program, [in] unsigned hyper Stream, [in] unsigned long Order, [in] unsigned long Value);
+    long AudioClose([in] AUDIO_PROGRAM Program, [in] unsigned hyper Stream);
+    long AudioDisconnect([in, out] AUDIO_PROGRAM *Program);
+}

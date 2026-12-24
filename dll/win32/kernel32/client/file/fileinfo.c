@@ -536,7 +536,7 @@ GetFileAttributesExW(LPCWSTR lpFileName,
 				     NULL))
     {
       WARN ("Invalid path '%S'\n", lpFileName);
-      SetLastError (ERROR_BAD_PATHNAME);
+      SetLastError (ERROR_PATH_NOT_FOUND);
       return FALSE;
     }
 

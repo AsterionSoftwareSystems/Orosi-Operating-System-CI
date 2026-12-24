@@ -35,7 +35,6 @@ const UNICODE_STRING DeviceRootString = RTL_CONSTANT_STRING(L"\\\\.\\");
 
 const UNICODE_STRING RtlpDosDevicesUncPrefix = RTL_CONSTANT_STRING(L"\\??\\UNC\\");
 const UNICODE_STRING RtlpWin32NtRootSlash    = RTL_CONSTANT_STRING(L"\\\\?\\");
-const UNICODE_STRING RtlpDosSlashCONDevice   = RTL_CONSTANT_STRING(L"\\\\.\\CON");
 const UNICODE_STRING RtlpDosDevicesPrefix    = RTL_CONSTANT_STRING(L"\\??\\");
 
 const UNICODE_STRING RtlpDosLPTDevice = RTL_CONSTANT_STRING(L"LPT");
@@ -95,165 +94,72 @@ ULONG
 NTAPI
 RtlIsDosDeviceName_Ustr(IN PCUNICODE_STRING PathString)
 {
-    UNICODE_STRING PathCopy;
-    PWCHAR Start, End;
-    USHORT PathChars, ColonCount = 0;
-    USHORT ReturnOffset = 0, ReturnLength, OriginalLength;
-    WCHAR c;
+    UNICODE_STRING Name;
+    USHORT Chars, Offset;
+    PCWSTR Buffer;
 
     /* Validate the input */
     if (!PathString) return 0;
 
-    /* Check what type of path this is */
+    /* UNC paths and paths into the device namespace name no DOS device */
     switch (RtlDetermineDosPathNameType_Ustr(PathString))
     {
-        /* Fail for UNC or unknown paths */
         case RtlPathTypeUnknown:
         case RtlPathTypeUncAbsolute:
-            return 0;
-
-        /* Make special check for the CON device */
         case RtlPathTypeLocalDevice:
-            if (RtlEqualUnicodeString(PathString, &RtlpDosSlashCONDevice, TRUE))
-            {
-                /* This should return 0x80006 */
-                return MAKELONG(RtlpDosCONDevice.Length, DeviceRootString.Length);
-            }
             return 0;
 
         default:
             break;
     }
 
-    /* Make a copy of the string */
-    PathCopy = *PathString;
-    OriginalLength = PathString->Length;
+    Buffer = PathString->Buffer;
+    Chars = PathString->Length / sizeof(WCHAR);
 
-    /* Return if there's no characters */
-    PathChars = PathCopy.Length / sizeof(WCHAR);
-    if (!PathChars) return 0;
+    /* One colon at the end, then any periods and spaces do not count */
+    if (Chars && (Buffer[Chars - 1] == L':')) Chars--;
+    while (Chars && ((Buffer[Chars - 1] == L'.') || (Buffer[Chars - 1] == L' '))) Chars--;
 
-    /* Check for drive path and truncate */
-    if (PathCopy.Buffer[PathChars - 1] == L':')
+    /* Find the last element of the path */
+    for (Offset = Chars; Offset > 0; Offset--)
     {
-        /* Fixup the lengths */
-        PathCopy.Length -= sizeof(WCHAR);
-        if (!--PathChars) return 0;
-
-        /* Remember this for later */
-        ColonCount = 1;
+        if (IS_PATH_SEPARATOR(Buffer[Offset - 1]) || ((Buffer[Offset - 1] == L':') && (Offset == 2))) break;
     }
 
-    /* Check for extension or space, and truncate */
-    do
+    /* NUL:: is accepted as well */
+    if ((Chars > Offset) && (Buffer[Chars - 1] == L':')) Chars--;
+    while ((Chars > Offset) && (Buffer[Chars - 1] == L' ')) Chars--;
+
+    Name.Buffer = (PWSTR)&Buffer[Offset];
+    Name.Length = Name.MaximumLength = (Chars - Offset) * sizeof(WCHAR);
+    Chars -= Offset;
+
+    /* Since Windows 11, only NUL is a device behind a drive or a folder, and no name with an extension is one */
+    if ((Chars == 3) && RtlEqualUnicodeString(&Name, &RtlpDosNULDevice, TRUE))
+        return MAKELONG(Name.Length, Offset * sizeof(WCHAR));
+    if (Offset) return 0;
+
+    if (((Chars == 3) &&
+         (RtlEqualUnicodeString(&Name, &RtlpDosPRNDevice, TRUE) ||
+          RtlEqualUnicodeString(&Name, &RtlpDosAUXDevice, TRUE) ||
+          RtlEqualUnicodeString(&Name, &RtlpDosCONDevice, TRUE))) ||
+        ((Chars == 6) && RtlEqualUnicodeString(&Name, &RtlpDosCONINDevice, TRUE)) ||
+        ((Chars == 7) && RtlEqualUnicodeString(&Name, &RtlpDosCONOUTDevice, TRUE)))
     {
-        /* Stop if we hit something else than a space or period */
-        c = PathCopy.Buffer[PathChars - 1];
-        if ((c != L'.') && (c != L' ')) break;
+        return MAKELONG(Name.Length, 0);
+    }
 
-        /* Fixup the lengths */
-        PathCopy.Length -= sizeof(WCHAR);
-
-        /* Remember this for later */
-        ColonCount++;
-    } while (--PathChars);
-
-    /* Anything still left? */
-    if (PathChars)
+    /* COM and LPT have a digit from 1 to 9 behind them */
+    if ((Chars == 4) && iswdigit(Name.Buffer[3]) && (Name.Buffer[3] != L'0'))
     {
-        /* Loop from the end */
-        for (End = &PathCopy.Buffer[PathChars - 1];
-             End >= PathCopy.Buffer;
-             --End)
+        Name.Length -= sizeof(WCHAR);
+        if (RtlEqualUnicodeString(&Name, &RtlpDosLPTDevice, TRUE) ||
+            RtlEqualUnicodeString(&Name, &RtlpDosCOMDevice, TRUE))
         {
-            /* Check if the character is a path or drive separator */
-            c = *End;
-            if (IS_PATH_SEPARATOR(c) || ((c == L':') && (End == PathCopy.Buffer + 1)))
-            {
-                /* Get the next lower case character */
-                End++;
-                c = RtlpDowncaseUnicodeChar(*End);
-
-                /* Check if it's a DOS device (LPT, COM, PRN, AUX, or NUL) */
-                if ((End < &PathCopy.Buffer[OriginalLength / sizeof(WCHAR)]) &&
-                    ((c == L'l') || (c == L'c') || (c == L'p') || (c == L'a') || (c == L'n')))
-                {
-                    /* Calculate the offset */
-                    ReturnOffset = (USHORT)((PCHAR)End - (PCHAR)PathCopy.Buffer);
-
-                    /* Build the final string */
-                    PathCopy.Length = OriginalLength - ReturnOffset - (ColonCount * sizeof(WCHAR));
-                    PathCopy.Buffer = End;
-
-                    /* Save new amount of chars in the path */
-                    PathChars = PathCopy.Length / sizeof(WCHAR);
-
-                    break;
-                }
-                else
-                {
-                    return 0;
-                }
-            }
-        }
-
-        /* Get the next lower case character and check if it's a DOS device */
-        c = RtlpDowncaseUnicodeChar(*PathCopy.Buffer);
-        if ((c != L'l') && (c != L'c') && (c != L'p') && (c != L'a') && (c != L'n'))
-        {
-            /* Not LPT, COM, PRN, AUX, or NUL */
-            return 0;
+            return MAKELONG(4 * sizeof(WCHAR), 0);
         }
     }
 
-    /* Now skip past any extra extension or drive letter characters */
-    Start = PathCopy.Buffer;
-    End = &Start[PathChars];
-    while (Start < End)
-    {
-        c = *Start;
-        if ((c == L'.') || (c == L':')) break;
-        Start++;
-    }
-
-    /* And then go backwards to get rid of spaces */
-    while ((Start > PathCopy.Buffer) && (Start[-1] == L' ')) --Start;
-
-    /* Finally see how many characters are left, and that's our size */
-    PathChars = (USHORT)(Start - PathCopy.Buffer);
-    PathCopy.Length = PathChars * sizeof(WCHAR);
-
-    /* Check if this is a COM or LPT port, which has a digit after it */
-    if ((PathChars == 4) &&
-        (iswdigit(PathCopy.Buffer[3]) && (PathCopy.Buffer[3] != L'0')))
-    {
-        /* Don't compare the number part, just check for LPT or COM */
-        PathCopy.Length -= sizeof(WCHAR);
-        if ((RtlEqualUnicodeString(&PathCopy, &RtlpDosLPTDevice, TRUE)) ||
-            (RtlEqualUnicodeString(&PathCopy, &RtlpDosCOMDevice, TRUE)))
-        {
-            /* Found it */
-            ReturnLength = sizeof(L"COM1") - sizeof(WCHAR);
-            return MAKELONG(ReturnLength, ReturnOffset);
-        }
-    }
-    else if ((PathChars == 3) &&
-             ((RtlEqualUnicodeString(&PathCopy, &RtlpDosPRNDevice, TRUE)) ||
-              (RtlEqualUnicodeString(&PathCopy, &RtlpDosAUXDevice, TRUE)) ||
-              (RtlEqualUnicodeString(&PathCopy, &RtlpDosNULDevice, TRUE)) ||
-              (RtlEqualUnicodeString(&PathCopy, &RtlpDosCONDevice, TRUE))))
-    {
-        /* Otherwise this was something like AUX, NUL, PRN, or CON */
-        ReturnLength = sizeof(L"AUX") - sizeof(WCHAR);
-        return MAKELONG(ReturnLength, ReturnOffset);
-    }
-    else if (((PathChars == 6) && RtlEqualUnicodeString(&PathCopy, &RtlpDosCONINDevice, TRUE)) ||
-             ((PathChars == 7) && RtlEqualUnicodeString(&PathCopy, &RtlpDosCONOUTDevice, TRUE)))
-    {
-        return MAKELONG(PathCopy.Length, ReturnOffset);
-    }
-
-    /* Otherwise, this is not a valid DOS device */
     return 0;
 }
 

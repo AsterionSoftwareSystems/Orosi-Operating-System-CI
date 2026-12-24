@@ -1,0 +1,147 @@
+/*
+ * PROJECT:     Orosi API tests
+ * LICENSE:     LGPL-2.1-or-later (https://spdx.org/licenses/LGPL-2.1-or-later)
+ * PURPOSE:     Test for RtlIsDosDeviceName_U
+ * COPYRIGHT:   Copyright 2026 Leeway Open Software
+ */
+
+#include "precomp.h"
+
+/* Results of Windows 11 26100 */
+static const struct
+{
+    PCWSTR Path;
+    ULONG Result;
+} Tests[] =
+{
+    { L"nul", 0x6 },
+    { L"con", 0x6 },
+    { L"prn", 0x6 },
+    { L"com1", 0x8 },
+    { L"com0", 0x0 },
+    { L"conin$", 0xc },
+    { L"conout$", 0xe },
+    { L"nul:", 0x6 },
+    { L"con:", 0x6 },
+    { L"prn:", 0x6 },
+    { L"com1:", 0x8 },
+    { L"com0:", 0x0 },
+    { L"conin$:", 0xc },
+    { L"conout$:", 0xe },
+    { L"nul.txt", 0x0 },
+    { L"con.txt", 0x0 },
+    { L"prn.txt", 0x0 },
+    { L"com1.txt", 0x0 },
+    { L"com0.txt", 0x0 },
+    { L"conin$.txt", 0x0 },
+    { L"conout$.txt", 0x0 },
+    { L"nul ", 0x6 },
+    { L"con ", 0x6 },
+    { L"prn ", 0x6 },
+    { L"com1 ", 0x8 },
+    { L"com0 ", 0x0 },
+    { L"conin$ ", 0xc },
+    { L"conout$ ", 0xe },
+    { L"nul.", 0x6 },
+    { L"con.", 0x6 },
+    { L"prn.", 0x6 },
+    { L"com1.", 0x8 },
+    { L"com0.", 0x0 },
+    { L"conin$.", 0xc },
+    { L"conout$.", 0xe },
+    { L"nul.txt.gz", 0x0 },
+    { L"con.txt.gz", 0x0 },
+    { L"prn.txt.gz", 0x0 },
+    { L"com1.txt.gz", 0x0 },
+    { L"com0.txt.gz", 0x0 },
+    { L"conin$.txt.gz", 0x0 },
+    { L"conout$.txt.gz", 0x0 },
+    { L"nul:x", 0x0 },
+    { L"con:x", 0x0 },
+    { L"prn:x", 0x0 },
+    { L"com1:x", 0x0 },
+    { L"com0:x", 0x0 },
+    { L"conin$:x", 0x0 },
+    { L"conout$:x", 0x0 },
+    { L".\\nul", 0x40006 },
+    { L".\\con", 0x0 },
+    { L".\\prn", 0x0 },
+    { L".\\com1", 0x0 },
+    { L".\\com0", 0x0 },
+    { L".\\conin$", 0x0 },
+    { L".\\conout$", 0x0 },
+    { L"dir\\nul", 0x80006 },
+    { L"dir\\con", 0x0 },
+    { L"dir\\prn", 0x0 },
+    { L"dir\\com1", 0x0 },
+    { L"dir\\com0", 0x0 },
+    { L"dir\\conin$", 0x0 },
+    { L"dir\\conout$", 0x0 },
+    { L"dir\\nul.txt", 0x0 },
+    { L"dir\\con.txt", 0x0 },
+    { L"dir\\prn.txt", 0x0 },
+    { L"dir\\com1.txt", 0x0 },
+    { L"dir\\com0.txt", 0x0 },
+    { L"dir\\conin$.txt", 0x0 },
+    { L"dir\\conout$.txt", 0x0 },
+    { L"dir\\nul:", 0x80006 },
+    { L"dir\\con:", 0x0 },
+    { L"dir\\prn:", 0x0 },
+    { L"dir\\com1:", 0x0 },
+    { L"dir\\com0:", 0x0 },
+    { L"dir\\conin$:", 0x0 },
+    { L"dir\\conout$:", 0x0 },
+    { L"dir/nul", 0x80006 },
+    { L"C:nul", 0x40006 },
+    { L"C:con", 0x0 },
+    { L"C:com1", 0x0 },
+    { L"C:conin$", 0x0 },
+    { L"C:\\nul", 0x60006 },
+    { L"C:\\con", 0x0 },
+    { L"C:\\com1", 0x0 },
+    { L"C:\\conin$", 0x0 },
+    { L"C:\\Windows\\nul", 0x160006 },
+    { L"C:\\Windows\\con", 0x0 },
+    { L"C:\\Windows\\com1", 0x0 },
+    { L"C:\\Windows\\conin$", 0x0 },
+    { L"C:\\Windows\\nul.txt", 0x0 },
+    { L"C:\\Windows\\con.txt", 0x0 },
+    { L"C:\\Windows\\com1.txt", 0x0 },
+    { L"C:\\Windows\\conin$.txt", 0x0 },
+    { L"C:\\missing\\nul", 0x160006 },
+    { L"\\nul", 0x20006 },
+    { L"\\con", 0x0 },
+    { L"\\com1", 0x0 },
+    { L"\\conin$", 0x0 },
+    { L"\\\\.\\nul", 0x0 },
+    { L"\\\\.\\con", 0x0 },
+    { L"\\\\.\\com1", 0x0 },
+    { L"\\\\.\\conin$", 0x0 },
+    { L"\\\\?\\nul", 0x0 },
+    { L"\\\\?\\con", 0x0 },
+    { L"\\\\?\\com1", 0x0 },
+    { L"\\\\?\\conin$", 0x0 },
+    { L"\\\\.\\C:\\Windows\\nul", 0x0 },
+    { L"\\\\.\\C:\\Windows\\con", 0x0 },
+    { L"\\\\.\\C:\\Windows\\com1", 0x0 },
+    { L"\\\\.\\C:\\Windows\\conin$", 0x0 },
+    { L"\\\\server\\share\\nul", 0x0 },
+    { L"\\\\server\\share\\con", 0x0 },
+    { L"\\\\server\\share\\com1", 0x0 },
+    { L"\\\\server\\share\\conin$", 0x0 },
+    { L"nulx", 0x0 },
+    { L"conx", 0x0 },
+    { L"com1x", 0x0 },
+    { L"conin$x", 0x0 },
+};
+
+START_TEST(RtlIsDosDeviceName)
+{
+    ULONG i, Result;
+
+    for (i = 0; i < RTL_NUMBER_OF(Tests); i++)
+    {
+        Result = RtlIsDosDeviceName_U(Tests[i].Path);
+        ok(Result == Tests[i].Result, "'%S': got 0x%lx, expected 0x%lx\n", Tests[i].Path, Result, Tests[i].Result);
+    }
+}

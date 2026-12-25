@@ -1633,6 +1633,70 @@ static unsigned int fill_params_array( const type_t *iface, const var_t *func,
     return count;
 }
 
+#ifdef __REACTOS__
+/* Whether a call reports its RPC errors in a return value or a parameter instead of raising an exception */
+static int has_comm_or_fault( const type_t *iface, const var_t *func )
+{
+    var_list_t *args = type_function_get_args( func->declspec.type );
+    const var_t *var;
+
+    if (is_object( iface ) || !is_interpreted_func( iface, func )) return 0;
+    if (is_attr( func->attrs, ATTR_COMMSTATUS ) || is_attr( func->attrs, ATTR_FAULTSTATUS )) return 1;
+    if (args) LIST_FOR_EACH_ENTRY( var, args, const var_t, entry )
+        if (is_attr( var->attrs, ATTR_COMMSTATUS ) || is_attr( var->attrs, ATTR_FAULTSTATUS )) return 1;
+    return 0;
+}
+
+/* -1 is the return value, -2 is nowhere, everything else is the place of the parameter on the stack */
+static int get_status_offset( const var_t *func, enum attr_type attr )
+{
+    var_list_t *args = type_function_get_args( func->declspec.type );
+    unsigned int offset = 0, align;
+    const var_t *var;
+
+    if (is_attr( func->attrs, attr )) return -1;
+    if (args) LIST_FOR_EACH_ENTRY( var, args, const var_t, entry )
+    {
+        unsigned int size = get_stack_size( var, &align, NULL );
+
+        offset = ROUND_SIZE( offset, align );
+        if (is_attr( var->attrs, attr )) return offset;
+        offset += size;
+    }
+    return -2;
+}
+
+/* The table that NdrClientCall2 looks into, by the number of the procedure. Returns 0 if no function needs it */
+int write_comm_fault_offsets( FILE *file, const type_t *iface )
+{
+    const type_t *parent = type_iface_get_inherit( iface );
+    int i, count = parent ? count_methods( parent ) : 0, needed = 0;
+    const statement_t *stmt;
+
+    STATEMENTS_FOR_EACH_FUNC( stmt, type_iface_get_stmts(iface) )
+        if (!is_local( stmt->u.var->attrs ) && has_comm_or_fault( iface, stmt->u.var )) needed = 1;
+    if (!needed) return 0;
+
+    print_file( file, 0, "static const COMM_FAULT_OFFSETS %s_CommFaultOffsets[] =\n", iface->name );
+    print_file( file, 0, "{\n" );
+    for (i = 0; i < count; i++) print_file( file, 1, "{ -2, -2 },\n" );
+    STATEMENTS_FOR_EACH_FUNC( stmt, type_iface_get_stmts(iface) )
+    {
+        const var_t *func = stmt->u.var;
+
+        if (is_local( func->attrs ))
+        {
+            if (!get_callas_source( iface, func )) print_file( file, 1, "{ -2, -2 },\n" );
+            continue;
+        }
+        print_file( file, 1, "{ %d, %d },  /* %s */\n", get_status_offset( func, ATTR_COMMSTATUS ),
+                    get_status_offset( func, ATTR_FAULTSTATUS ), func->name );
+    }
+    print_file( file, 0, "};\n\n" );
+    return 1;
+}
+#endif
+
 static void write_proc_func_interp( FILE *file, int indent, const type_t *iface,
                                     const var_t *func, unsigned int *offset,
                                     unsigned short num_proc )
@@ -1658,6 +1722,9 @@ static void write_proc_func_interp( FILE *file, int indent, const type_t *iface,
     unsigned int size;
 
     if (is_full_pointer_function( func )) oi_flags |= Oi_FULL_PTR_USED;
+#ifdef __REACTOS__
+    if (has_comm_or_fault( iface, func )) oi_flags |= Oi_HAS_COMM_OR_FAULT;
+#endif
     if (is_object( iface ))
     {
         oi_flags |= Oi_OBJECT_PROC | Oi_OBJ_USE_V2_INTERPRETER;

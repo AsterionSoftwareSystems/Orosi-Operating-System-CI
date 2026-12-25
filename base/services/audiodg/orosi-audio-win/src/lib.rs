@@ -17,6 +17,8 @@ pub mod queue;
 #[cfg(all(windows, not(build_machine)))]
 pub mod caller;
 #[cfg(all(windows, not(build_machine)))]
+pub mod calls;
+#[cfg(all(windows, not(build_machine)))]
 pub mod child;
 #[cfg(all(windows, not(build_machine)))]
 pub mod device;
@@ -26,6 +28,8 @@ pub mod events;
 mod ffi;
 #[cfg(all(windows, not(build_machine)))]
 pub mod handle;
+#[cfg(all(windows, not(build_machine)))]
+pub mod pages;
 #[cfg(all(windows, not(build_machine)))]
 pub mod pin;
 #[cfg(all(windows, not(build_machine)))]

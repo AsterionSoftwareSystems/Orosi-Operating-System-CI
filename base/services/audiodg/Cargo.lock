@@ -13,6 +13,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "orosi-audio-client"
+version = "0.1.0"
+dependencies = [
+ "orosi-audio-proto",
+ "orosi-audio-win",
+]
+
+[[package]]
 name = "orosi-audio-dsp"
 version = "0.1.0"
 

@@ -394,6 +394,9 @@ static void write_stubdescdecl(type_t *iface)
 static void write_stubdescriptor(type_t *iface, int expr_eval_routines)
 {
     const var_t *implicit_handle = get_attrp(iface->attrs, ATTR_IMPLICIT_HANDLE);
+#ifdef __REACTOS__
+    int comm_fault = write_comm_fault_offsets(client, iface);
+#endif
 
     print_client("static const MIDL_STUB_DESC %s_StubDesc =\n", iface->name);
     print_client("{\n");
@@ -424,6 +427,11 @@ static void write_stubdescriptor(type_t *iface, int expr_eval_routines)
     print_client("0x%x, /* Ndr library version */\n", interpreted_mode ? 0x50002 : 0x10001);
     print_client("0,\n");
     print_client("0x50200ca, /* MIDL Version 5.2.202 */\n");
+#ifdef __REACTOS__
+    if (comm_fault)
+        print_client("%s_CommFaultOffsets,\n", iface->name);
+    else
+#endif
     print_client("0,\n");
     print_client("%s,\n", list_empty(&user_type_list) ? "0" : "UserMarshalRoutines");
     print_client("0,  /* notify & notify_flag routine table */\n");

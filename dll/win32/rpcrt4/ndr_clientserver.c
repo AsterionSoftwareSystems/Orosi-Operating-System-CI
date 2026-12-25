@@ -253,12 +253,22 @@ RPC_STATUS RPC_ENTRY NdrMapCommAndFaultStatus( PMIDL_STUB_MESSAGE pStubMsg,
     case RPC_S_PROCNUM_OUT_OF_RANGE:
     case EPT_S_NOT_REGISTERED:
     case RPC_S_COMM_FAILURE:
+#ifdef __REACTOS__
+        /* Both can be the same place, and one of them can be missing */
+        if (pFaultStatus) *pFaultStatus = 0;
+        if (pCommStatus) *pCommStatus = Status;
+        break;
+    default:
+        if (pCommStatus) *pCommStatus = 0;
+        if (pFaultStatus) *pFaultStatus = Status;
+#else
         *pCommStatus = Status;
         *pFaultStatus = 0;
         break;
     default:
         *pCommStatus = 0;
         *pFaultStatus = Status;
+#endif
     }
 
     return RPC_S_OK;

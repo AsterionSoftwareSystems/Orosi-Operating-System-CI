@@ -69,6 +69,9 @@ void write_formatstringsdecl(FILE *f, int indent, const statement_list_t *stmts,
 void write_procformatstring(FILE *file, const statement_list_t *stmts, type_pred_t pred);
 void write_typeformatstring(FILE *file, const statement_list_t *stmts, type_pred_t pred);
 void write_procformatstring_offsets( FILE *file, const type_t *iface );
+#ifdef __REACTOS__
+int write_comm_fault_offsets( FILE *file, const type_t *iface );
+#endif
 void print_phase_basetype(FILE *file, int indent, const char *local_var_prefix, enum remoting_phase phase,
                           enum pass pass, const var_t *var, const char *varname);
 void write_parameter_conf_or_var_exprs(FILE *file, int indent, const char *local_var_prefix,

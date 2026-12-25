@@ -9,7 +9,7 @@ if(LIBERNT_ENABLE_RUST)
          ${CMAKE_CURRENT_SOURCE_DIR}/orosi-audio*/src/*.rs
          ${CMAKE_CURRENT_SOURCE_DIR}/orosi-audio*/tests/*.rs
          ${CMAKE_CURRENT_SOURCE_DIR}/orosi-audio*/Cargo.toml)
-    set(LIBERNT_AUDIO_PURE_MEMBERS "orosi-audio-dsp,orosi-audio-engine,orosi-audio-proto,orosi-audio-win,orosi-audiosrv"
+    set(LIBERNT_AUDIO_PURE_MEMBERS "orosi-audio-dsp,orosi-audio-engine,orosi-audio-proto,orosi-audio-win,orosi-audiosrv,orosi-audio-client"
         CACHE STRING "Workspace members tested by audiodg_cargo_test")
     set(_audio_cargo_test ${CMAKE_CURRENT_BINARY_DIR}/audio-cargo-test.stamp)
     add_custom_command(

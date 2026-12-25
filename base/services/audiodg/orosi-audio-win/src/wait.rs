@@ -29,6 +29,12 @@ pub fn milliseconds() -> u64 {
     unsafe { ffi::GetTickCount64() }
 }
 
+/// DLLs are told now that the program ends. All other threads are gone.
+pub fn program_is_ending() -> bool {
+    // SAFETY: no arguments.
+    unsafe { ffi::RtlDllShutdownInProgress() != 0 }
+}
+
 pub struct Timer(Handle);
 
 impl Timer {

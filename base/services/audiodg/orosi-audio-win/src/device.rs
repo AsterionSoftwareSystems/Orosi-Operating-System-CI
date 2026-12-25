@@ -103,8 +103,15 @@ impl Devices {
             return Err(NO_DEVICE);
         }
         // SAFETY: a text that ends with zero; an empty one is refused by the system.
+        unsafe { Self::at(path.pointer()?) }
+    }
+
+    /// # Safety
+    /// `path` is a text that ends with zero.
+    pub unsafe fn at(path: *const u16) -> Result<Self, SystemError> {
+        // SAFETY: as promised by the caller.
         Handle::new(unsafe {
-            ffi::CreateFileW(path.pointer()?, ffi::GENERIC_READ | ffi::GENERIC_WRITE, ffi::FILE_SHARE_READ | ffi::FILE_SHARE_WRITE, null(), ffi::OPEN_EXISTING, 0, null_mut())
+            ffi::CreateFileW(path, ffi::GENERIC_READ | ffi::GENERIC_WRITE, ffi::FILE_SHARE_READ | ffi::FILE_SHARE_WRITE, null(), ffi::OPEN_EXISTING, 0, null_mut())
         })
         .map(Self)
     }
@@ -293,6 +300,9 @@ extern "system" fn heard<H: Holder>(_: ffi::Raw, holder: *const core::ffi::c_voi
     const ARRIVAL: u32 = 0;
     const QUERY_REMOVE: u32 = 2;
     const QUERY_REMOVE_FAILED: u32 = 3;
+    // after a question that was agreed to
+    const REMOVE_PENDING: u32 = 4;
+    // without a question
     const REMOVE_COMPLETE: u32 = 5;
     // SAFETY: the holder of `watch`.
     let holder = unsafe { &*holder.cast::<H>() };
@@ -300,7 +310,7 @@ extern "system" fn heard<H: Holder>(_: ffi::Raw, holder: *const core::ffi::c_voi
         ARRIVAL => holder.arrives(),
         QUERY_REMOVE => holder.leaves(),
         QUERY_REMOVE_FAILED => holder.stays(),
-        REMOVE_COMPLETE => holder.gone(),
+        REMOVE_PENDING | REMOVE_COMPLETE => holder.gone(),
         _ => {}
     }
     0

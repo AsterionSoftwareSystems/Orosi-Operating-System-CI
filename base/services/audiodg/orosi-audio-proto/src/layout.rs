@@ -61,11 +61,38 @@ const _: () = {
     assert!(offset_of!(EnginePage, lost_frames) == 88);
 };
 
+/// The two sections, as the program sees them.
+pub trait Pages {
+    /// The stream is neither broken nor over.
+    fn playable(&self) -> bool;
+    /// The engine's counter, read once.
+    fn consumed(&self) -> u64;
+    /// Values that belong together. `None` if the engine never left them alone long enough.
+    fn heard(&self) -> Option<Heard>;
+    /// Copies samples into the ring. They do not cross its end.
+    fn copy(&mut self, offset: usize, samples: &[u8]);
+    fn publish(&mut self, written: u64);
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Heard {
+    /// Changes with every new state.
+    pub sequence: u32,
+    pub frames: u64,
+    /// Performance counter that belongs to `frames`.
+    pub time: u64,
+}
+
 /// Bytes of a section that holds `capacity` frames after its page. `None` if that does not fit the limit for one stream.
 pub fn section_bytes(capacity: u32, frame_bytes: u32) -> Option<usize> {
     let data = u64::from(capacity).checked_mul(u64::from(frame_bytes))?;
     let all = data.checked_add(PAGE as u64)?;
     if data == 0 || all > MAX_STREAM_BYTES { None } else { usize::try_from(all).ok() }
+}
+
+/// The largest ring that a stream can have, for frames of this size.
+pub fn most_frames(frame_bytes: u32) -> u32 {
+    (MAX_STREAM_BYTES as u32 - PAGE as u32).checked_div(frame_bytes).unwrap_or(0)
 }
 
 pub const MAX_STREAM_BYTES: u64 = 16 << 20;
@@ -79,6 +106,10 @@ mod tests {
         assert_eq!(section_bytes(480, 4), Some(PAGE + 1920));
         for (c, f) in [(0, 4), (480, 0), (u32::MAX, u32::MAX), (1 << 22, 4)] {
             assert_eq!(section_bytes(c, f), None, "{c} {f}");
+        }
+        assert_eq!(most_frames(0), 0);
+        for f in [1, 3, 4, 8, 32] {
+            assert!(section_bytes(most_frames(f), f).is_some() && section_bytes(most_frames(f) + 1, f).is_none(), "{f}");
         }
     }
 }

@@ -683,7 +683,7 @@ USBHI_QueryDeviceInformation(IN PVOID BusContext,
                  ix < InterfaceHandle->InterfaceDescriptor.bNumEndpoints;
                  ix++)
             {
-                if (PipeHandle->Flags & PIPE_HANDLE_FLAG_NULL_PACKET_SIZE)
+                if (PipeHandle->Flags & (PIPE_HANDLE_FLAG_NULL_PACKET_SIZE | PIPE_HANDLE_FLAG_CLOSED))
                 {
                     PipeInfo->ScheduleOffset = 1;
                 }
@@ -878,6 +878,12 @@ USBHI_GetExtendedHubInformation(IN PVOID BusContext,
     {
         *LenDataReturned = sizeof(USB_EXTHUB_INFORMATION_0);
         return STATUS_SUCCESS;
+    }
+
+    if (!(FdoExtension->Flags & USBPORT_FLAG_HC_STARTED))
+    {
+        *LenDataReturned = 0;
+        return STATUS_DEVICE_NOT_CONNECTED;
     }
 
     AcpiAttributes = USBPORT_QueryAcpiPortAttributesAll(FdoExtension, NumPorts);
@@ -1433,8 +1439,6 @@ USBDI_QueryBusTime(IN PVOID BusContext,
     PUSBPORT_RHDEVICE_EXTENSION PdoExtension;
     PDEVICE_OBJECT FdoDevice;
     PUSBPORT_DEVICE_EXTENSION FdoExtension;
-    PUSBPORT_REGISTRATION_PACKET Packet;
-    KIRQL OldIrql;
 
     DPRINT("USBDI_QueryBusTime: ...\n");
 
@@ -1451,11 +1455,9 @@ USBDI_QueryBusTime(IN PVOID BusContext,
 
     FdoDevice = PdoExtension->FdoDevice;
     FdoExtension = FdoDevice->DeviceExtension;
-    Packet = &FdoExtension->MiniPortInterface->Packet;
 
-    KeAcquireSpinLock(&FdoExtension->MiniportSpinLock, &OldIrql);
-    *CurrentFrame = Packet->Get32BitFrameNumber(FdoExtension->MiniPortExt);
-    KeReleaseSpinLock(&FdoExtension->MiniportSpinLock, OldIrql);
+    if (!USBPORT_QueryFrameNumber(FdoExtension, CurrentFrame))
+        return STATUS_DEVICE_NOT_CONNECTED;
 
     return STATUS_SUCCESS;
 }

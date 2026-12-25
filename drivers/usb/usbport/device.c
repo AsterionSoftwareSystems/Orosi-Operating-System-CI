@@ -44,6 +44,13 @@ USBPORT_SendSetupPacket(IN PUSBPORT_DEVICE_HANDLE DeviceHandle,
            TransferedLen,
            pUSBDStatus);
 
+    if (DeviceHandle->PipeHandle.Flags & PIPE_HANDLE_FLAG_CLOSED)
+    {
+        if (pUSBDStatus)
+            *pUSBDStatus = USBD_STATUS_DEVICE_GONE;
+        return USBPORT_USBDStatusToNtStatus(NULL, USBD_STATUS_DEVICE_GONE);
+    }
+
     KeInitializeEvent(&Event, NotificationEvent, FALSE);
 
     Urb = ExAllocatePoolWithTag(NonPagedPool,
@@ -1225,8 +1232,12 @@ USBPORT_NotifyMiniportRemoveDevice(IN PDEVICE_OBJECT FdoDevice,
     FdoExtension = FdoDevice->DeviceExtension;
     Packet = &FdoExtension->MiniPortInterface->Packet;
 
-    if (!Packet->RemoveUsbDevice || DeviceHandle->IsRootHub)
+    if (!Packet->RemoveUsbDevice ||
+        DeviceHandle->IsRootHub ||
+        !(FdoExtension->Flags & USBPORT_FLAG_HC_STARTED))
+    {
         return;
+    }
 
     RtlZeroMemory(&Topology, sizeof(Topology));
     Topology.PortNumber = DeviceHandle->PortNumber;
@@ -1576,6 +1587,15 @@ USBPORT_CreateDevice(IN OUT PUSB_DEVICE_HANDLE *pUsbdDeviceHandle,
                            FALSE);
 
         DPRINT1("USBPORT_CreateDevice: Not valid hub DeviceHandle\n");
+        return STATUS_DEVICE_NOT_CONNECTED;
+    }
+
+    if (!(FdoExtension->Flags & USBPORT_FLAG_HC_STARTED))
+    {
+        KeReleaseSemaphore(&FdoExtension->DeviceSemaphore,
+                           LOW_REALTIME_PRIORITY,
+                           1,
+                           FALSE);
         return STATUS_DEVICE_NOT_CONNECTED;
     }
 
@@ -2143,6 +2163,12 @@ USBPORT_InitializeDevice(IN PUSBPORT_DEVICE_HANDLE DeviceHandle,
                           FALSE,
                           NULL);
 
+    if (!(FdoExtension->Flags & USBPORT_FLAG_HC_STARTED))
+    {
+        Status = STATUS_DEVICE_NOT_CONNECTED;
+        goto ExitError;
+    }
+
     /* The miniport ResetDevice callback takes a ROOT port number. For a
      * device behind an external hub, PortNumber is hub-relative and would
      * alias an unrelated root-attached slot; those devices get a fresh slot
@@ -2691,6 +2717,79 @@ Exit:
                        FALSE);
 
     return USBPORT_USBDStatusToNtStatus(Urb, USBDStatus);
+}
+
+/* The caller holds the DeviceSemaphore. The device handles stay valid without pipes until USBPORT_RemoveDevice. */
+VOID
+NTAPI
+USBPORT_CloseDevices(IN PDEVICE_OBJECT FdoDevice)
+{
+    PUSBPORT_DEVICE_EXTENSION FdoExtension;
+    PUSBPORT_DEVICE_HANDLE DeviceHandle;
+    PUSBPORT_PIPE_HANDLE PipeHandle;
+    LIST_ENTRY DeviceList;
+    PLIST_ENTRY Entry;
+    PLIST_ENTRY Next;
+    KIRQL OldIrql;
+
+    FdoExtension = FdoDevice->DeviceExtension;
+    InitializeListHead(&DeviceList);
+
+    KeAcquireSpinLock(&FdoExtension->DeviceHandleSpinLock, &OldIrql);
+    for (Entry = FdoExtension->DeviceHandleList.Flink;
+         Entry != &FdoExtension->DeviceHandleList;
+         Entry = Next)
+    {
+        Next = Entry->Flink;
+        DeviceHandle = CONTAINING_RECORD(Entry, USBPORT_DEVICE_HANDLE, DeviceHandleLink);
+
+        if (!(DeviceHandle->Flags & DEVICE_HANDLE_FLAG_ROOTHUB))
+        {
+            RemoveEntryList(Entry);
+            InsertTailList(&DeviceList, Entry);
+        }
+    }
+    KeReleaseSpinLock(&FdoExtension->DeviceHandleSpinLock, OldIrql);
+
+    for (Entry = DeviceList.Flink; Entry != &DeviceList; Entry = Entry->Flink)
+    {
+        DeviceHandle = CONTAINING_RECORD(Entry, USBPORT_DEVICE_HANDLE, DeviceHandleLink);
+
+        USBPORT_AbortTransfers(FdoDevice, DeviceHandle);
+
+        while (InterlockedDecrement(&DeviceHandle->DeviceHandleLock) >= 0)
+        {
+            InterlockedIncrement(&DeviceHandle->DeviceHandleLock);
+            USBPORT_Wait(FdoDevice, 100);
+        }
+        InterlockedIncrement(&DeviceHandle->DeviceHandleLock);
+
+        for (Next = DeviceHandle->PipeHandleList.Flink;
+             Next != &DeviceHandle->PipeHandleList;
+             Next = DeviceHandle->PipeHandleList.Flink)
+        {
+            PipeHandle = CONTAINING_RECORD(Next, USBPORT_PIPE_HANDLE, PipeLink);
+
+            if (PipeHandle == &DeviceHandle->PipeHandle)
+            {
+                if (Next->Flink == &DeviceHandle->PipeHandleList)
+                    break;
+
+                PipeHandle = CONTAINING_RECORD(Next->Flink, USBPORT_PIPE_HANDLE, PipeLink);
+            }
+
+            USBPORT_CloseStaticStreamsInternal(FdoDevice, DeviceHandle, PipeHandle, FALSE);
+            USBPORT_ClosePipe(DeviceHandle, FdoDevice, PipeHandle);
+        }
+
+        USBPORT_NotifyMiniportRemoveDevice(FdoDevice, DeviceHandle);
+        USBPORT_ClosePipe(DeviceHandle, FdoDevice, &DeviceHandle->PipeHandle);
+    }
+
+    KeAcquireSpinLock(&FdoExtension->DeviceHandleSpinLock, &OldIrql);
+    while (!IsListEmpty(&DeviceList))
+        InsertTailList(&FdoExtension->DeviceHandleList, RemoveHeadList(&DeviceList));
+    KeReleaseSpinLock(&FdoExtension->DeviceHandleSpinLock, OldIrql);
 }
 
 NTSTATUS

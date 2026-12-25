@@ -659,6 +659,7 @@ static void ticket_to_devmode(const struct ticket *ticket, DEVMODEW *dm)
 {
     memset(dm, 0, sizeof(*dm));
 
+    dm->dmSpecVersion = DM_SPECVERSION;
     dm->dmSize = sizeof(*dm);
     dm->dmFields = DM_ORIENTATION | DM_PAPERSIZE | DM_PAPERLENGTH | DM_PAPERWIDTH | DM_SCALE |
                    DM_COPIES | DM_DEFAULTSOURCE | DM_COLOR | DM_PRINTQUALITY | DM_YRESOLUTION | DM_COLLATE;

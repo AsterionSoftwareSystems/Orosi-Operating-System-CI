@@ -1,5 +1,5 @@
 /*
- * PROJECT:     ReactOS API Tests
+ * PROJECT:     Orosi API tests
  * LICENSE:     LGPL-2.1-or-later (https://spdx.org/licenses/LGPL-2.1-or-later)
  * PURPOSE:     Test for the Print Ticket API
  * COPYRIGHT:   Copyright 2026 Leeway Open Software
@@ -117,6 +117,7 @@ static void test_with_printer(WCHAR *name)
         ok(out->dmOrientation == DMORIENT_LANDSCAPE, "orientation %d\n", out->dmOrientation);
         ok(out->dmPaperSize == DMPAPER_A4, "paper %d\n", out->dmPaperSize);
         ok(out->dmCopies == 3, "copies %d\n", out->dmCopies);
+        ok(out->dmSpecVersion == DM_SPECVERSION, "spec version %#x\n", out->dmSpecVersion);
         PTReleaseMemory(out);
     }
 

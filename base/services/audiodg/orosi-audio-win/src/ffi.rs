@@ -180,6 +180,7 @@ extern "system" {
 
 #[link(name = "ntdll")]
 extern "system" {
+    pub fn RtlDllShutdownInProgress() -> u8;
     pub fn NtQueryObject(h: Raw, class: u32, to: *mut c_void, bytes: u32, got: *mut u32) -> i32;
 }
 
@@ -211,8 +212,24 @@ extern "system" {
     pub fn CM_Get_Device_Interface_ListW(class: *const Guid, instance: *const u16, to: *mut u16, chars: u32, flags: u32) -> u32;
 }
 
+/// RPC_SECURITY_QOS_V3_W
+#[repr(C)]
+pub struct ServerQuality {
+    pub version: u32,
+    pub capabilities: u32,
+    pub identity: u32,
+    pub impersonation: u32,
+    pub kind: u32,
+    pub credentials: *const c_void,
+    pub server: *const c_void,
+}
+
 #[link(name = "rpcrt4")]
 extern "system" {
+    pub fn RpcBindingFree(binding: *mut Raw) -> i32;
+    pub fn RpcBindingFromStringBindingW(text: *const u16, binding: *mut Raw) -> i32;
+    pub fn RpcBindingSetAuthInfoExW(binding: Raw, name: *const u16, level: u32, kind: u32, identity: *const c_void, authority: u32, quality: *const ServerQuality) -> i32;
+    pub fn RpcSsDestroyClientContext(context: *mut Raw) -> i32;
     pub fn I_RpcServerSetConnectionLimits(endpoint: *const u16, process: u32, user: u32, weak_user: u32, all: u32) -> i32;
     pub fn I_RpcOpenClientProcess(binding: Raw, access: u32, process: *mut Raw) -> i32;
     pub fn RpcImpersonateClient(binding: Raw) -> i32;

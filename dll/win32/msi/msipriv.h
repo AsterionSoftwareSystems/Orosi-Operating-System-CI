@@ -499,6 +499,7 @@ typedef struct tagMSIPACKAGE
     unsigned char property_table_held : 1;
     unsigned char install_validated : 1;
     unsigned char empty_change : 1;
+    unsigned char allusers_both : 1;
     unsigned char creating_dialog : 1;
     unsigned char short_file_names : 1;
     unsigned char executing : 1;
@@ -1152,6 +1153,18 @@ extern BOOL msi_plan_swap(MSIPACKAGE *package, const WCHAR *target, const WCHAR 
 extern void msi_cancel_swaps(MSIPACKAGE *package);
 extern void msi_forget_swaps(MSIPACKAGE *package);
 extern void msi_set_shell_folders(MSIPACKAGE *package);
+extern BOOL msi_process_is_administrator(void);
+extern BOOL msi_registers_through_service(MSIPACKAGE *package);
+extern UINT msi_service_register_product(MSIPACKAGE *package);
+struct service_batch;
+extern struct service_batch *msi_service_open_batch(MSIPACKAGE *package, BOOL features);
+extern UINT msi_service_add_component(struct service_batch *batch, const WCHAR *component, const WCHAR *keypath,
+                                      DWORD flags);
+extern UINT msi_service_add_feature(struct service_batch *batch, const WCHAR *feature, WCHAR *components);
+extern UINT msi_service_flush_batch(struct service_batch *batch);
+extern UINT msi_service_close_batch(struct service_batch *batch, UINT r);
+extern BOOL msi_product_has_owner(const WCHAR *product);
+extern UINT msi_service_remove_product(MSIPACKAGE *package);
 extern BOOL msi_execute_needs_elevation(MSIPACKAGE *package);
 extern UINT msi_execute_elevated(MSIPACKAGE *package);
 extern BOOL msi_lua_origin(const WCHAR *package, WCHAR *origin);

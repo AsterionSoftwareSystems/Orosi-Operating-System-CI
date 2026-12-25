@@ -3,3 +3,5 @@
 @ stdcall NewLinkHere(ptr long ptr ptr) NewLinkHereA
 @ stdcall NewLinkHereA(ptr long ptr ptr)
 @ stdcall NewLinkHereW(ptr long ptr ptr)
+@ stdcall ProgramsAndFeaturesCreateView(ptr ptr ptr)
+@ stdcall ProgramsAndFeaturesTranslateKey(ptr ptr)

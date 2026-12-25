@@ -317,6 +317,13 @@ done:
     return ret;
 }
 
+#ifdef OROSI_AUDIO_CLIENT
+const WCHAR *reactos_wdmaud_path(void)
+{
+    return open_wdmaud() ? wdmaud_path : NULL;
+}
+#endif
+
 static void close_wdmaud(void)
 {
     if (wdmaud_handle != INVALID_HANDLE_VALUE)
@@ -4361,6 +4368,9 @@ static void reactos_shared_render_timer_loop(struct reactos_stream *stream)
         EnterCriticalSection(&stream->lock);
         if (FAILED(shared_render_pump(stream)) || FAILED(shared_render_client_padding(stream, &padding)))
         {
+            /* The stream is over. A program that waits for the event asks next and gets the error */
+            if (stream->event)
+                SetEvent(stream->event);
             LeaveCriticalSection(&stream->lock);
             break;
         }

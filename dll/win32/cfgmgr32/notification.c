@@ -87,6 +87,9 @@ DWORD CALLBACK devnotify_callback( HANDLE handle, DWORD flags, DEV_BROADCAST_HDR
     case DBT_DEVICEQUERYREMOVEFAILED:
         action = CM_NOTIFY_ACTION_DEVICEQUERYREMOVEFAILED;
         break;
+    case DBT_DEVICEREMOVEPENDING:
+        action = CM_NOTIFY_ACTION_DEVICEREMOVEPENDING;
+        break;
 #endif
     default:
         FIXME( "Unexpected flags value: %#lx\n", flags );

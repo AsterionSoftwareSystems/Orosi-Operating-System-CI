@@ -40,7 +40,7 @@ const ENDPOINT: &str = "OrosiAudio";
 /// Every program may play: also restricted ones, those in an AppContainer, and those with the lowest integrity. What it may
 /// do is decided for each request.
 const ENDPOINT_ACCESS: &str = "D:P(A;;GRGW;;;WD)(A;;GRGW;;;RC)(A;;GRGW;;;AC)(A;;GRGW;;;S-1-15-2-2)(A;;GA;;;SY)S:(ML;;NW;;;S-1-16-0)";
-const CONNECTIONS: Connections = Connections { process: 8, user: 256, weak_user: 64, all: 512 };
+const CONNECTIONS: Connections = Connections { process: 8, user: 128, weak_user: 64, all: 512 };
 
 struct System(&'static Endpoints);
 

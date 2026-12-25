@@ -918,7 +918,15 @@ CheckVolume(
 Quit:
     PrintString("\r\n\r\n");
     if (FixAttempted)
+    {
+        /* The repair can remove what made the volume read-only, such as a torn root folder. */
+        if (!LogVolumeWritable &&
+            NT_SUCCESS(GetFileSystem(&VolumePathU, FileSystem, sizeof(FileSystem), &FileSystemAttributes, NULL)))
+        {
+            LogVolumeWritable = !(FileSystemAttributes & FILE_READ_ONLY_VOLUME);
+        }
         LogWriteBootEx();
+    }
     DPRINT1("AUTOCHK: %wZ done, status 0x%08lx\n", &VolumePathU, Status);
     return Status;
 }

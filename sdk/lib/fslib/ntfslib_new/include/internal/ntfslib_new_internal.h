@@ -692,6 +692,16 @@ NtfsJ31cResetNowContext(_In_opt_ void* Context);
 
 #ifdef __cplusplus
 
+/* Index 0 is $SDH, 1 is $SII. Missing: entries that only the other index has, or all when both are empty.
+ * Unlinked: blocks in use that no node links. */
+typedef struct NtfsSecurityIndexCheck
+{
+    BOOLEAN Damaged[2];
+    ULONG Missing[2];
+    ULONG Unlinked[2];
+    ULONG Added[2];
+} *PNtfsSecurityIndexCheck;
+
 typedef class Volume
 {
 public:
@@ -1185,6 +1195,12 @@ public:
         _In_reads_bytes_(DescriptorLength) const UCHAR* Descriptor,
         _In_ ULONG DescriptorLength,
         _Out_ PULONG SecurityId);
+
+    /* Compares $SDH and $SII with each other; a repair fills them from $SDS. */
+    NTSTATUS
+    CheckSecurityIndexes(
+        _In_ BOOLEAN Repair,
+        _Out_ PNtfsSecurityIndexCheck Result);
 
 private:
     PAttrDefCacheEntry AttrDefCache = NULL;

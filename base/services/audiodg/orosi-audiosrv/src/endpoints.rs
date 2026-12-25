@@ -162,7 +162,7 @@ impl Endpoints {
         const LOST: &str = "Programs that were playing have lost their sound. It starts again when a program plays.";
         match notes.engine {
             Some(Some(code)) => report("AudioSrv", Kind::Error, 1, format_args!("The audio engine ended unexpectedly with exit code {code:#x}. {LOST}")),
-            Some(None) => report("AudioSrv", Kind::Error, 1, format_args!("The audio engine did not start or did not answer. {LOST}")),
+            Some(None) => report("AudioSrv", Kind::Error, 1, format_args!("The audio engine did not start or did not answer correctly. {LOST}")),
             None => {}
         }
         if notes.device {

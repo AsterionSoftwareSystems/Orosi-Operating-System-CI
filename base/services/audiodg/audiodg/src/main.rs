@@ -17,6 +17,8 @@
 mod control;
 mod endpoint;
 
+use orosi_audio_win::pipe::{Pipe, Standard};
+
 /// Exit codes. A panic ends the process with the code of `abort` (R29).
 #[derive(Clone, Copy)]
 #[repr(i32)]
@@ -32,10 +34,20 @@ pub enum Exit {
     Answering = 5,
 }
 
+/// Exits while both pipes are open: the service ends the engine as soon as one closes, and the exit code would be lost.
+fn run() -> ! {
+    let (requests, answers) = (Pipe::standard(Standard::Input), Pipe::standard(Standard::Output));
+    let exit = match (&requests, &answers) {
+        (Ok(requests), Ok(answers)) => control::serve(requests, answers).err().unwrap_or(Exit::Done),
+        _ => Exit::NoPipe,
+    };
+    std::process::exit(exit as i32)
+}
+
 fn main() {
     let first = std::env::args().nth(1);
     let exit = match first.as_deref() {
-        Some("/run") => control::serve().err().unwrap_or(Exit::Done),
+        Some("/run") => run(),
         #[cfg(feature = "testhooks")]
         Some("/test-panic") => panic!("deliberate test panic (testhooks build)"),
         _ => Exit::Refused,

@@ -9,13 +9,11 @@ use crate::endpoint::Endpoint;
 use crate::Exit;
 use orosi_audio_proto::message::{answer_bytes, Answer, Command, Flow, HandleNumber, Request, StreamId, MESSAGE_BYTES};
 use orosi_audio_win::handle::{Event, Handle};
-use orosi_audio_win::pipe::{Pipe, Standard};
+use orosi_audio_win::pipe::Pipe;
 use orosi_audio_win::port::StreamPort;
 
 /// Works until the service closes the pipe. An error means that the engine cannot go on.
-pub fn serve() -> Result<(), Exit> {
-    let requests = Pipe::standard(Standard::Input).map_err(|_| Exit::NoPipe)?;
-    let answers = Pipe::standard(Standard::Output).map_err(|_| Exit::NoPipe)?;
+pub fn serve(requests: &Pipe, answers: &Pipe) -> Result<(), Exit> {
     let mut endpoints = Endpoints::default();
     let mut message = [0; MESSAGE_BYTES];
     while requests.read(&mut message).map_err(|_| Exit::Reading)? {

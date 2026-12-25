@@ -33,6 +33,7 @@ extern USBPORT_REGISTRATION_PACKET RegPacket;
 
 /* The controller may still walk over the descriptors that were freed last */
 #define EHCI_ISO_TD_RESERVE  8
+#define EHCI_FRAME_WAIT_COUNT 200
 
 #define EHCI_MAX_HS_ISO_PACKET_SIZE  1024
 
@@ -186,6 +187,8 @@ typedef struct _EHCI_ENDPOINT {
   ULONG IsoFramesPerPacket;
   ULONG IsoFirstMicroframe;
   ULONG NextIsoFrame;
+  LONG ScheduleNumber;
+  BOOLEAN IsMemoryInUse;
 } EHCI_ENDPOINT, *PEHCI_ENDPOINT;
 
 /* EHCI Transfer follows USBPORT Transfer */
@@ -262,6 +265,7 @@ typedef struct _EHCI_EXTENSION {
   ULONGLONG AsyncReclaimDeadline;
   BOOLEAN AsyncReclaimRestoreEnable;
   BOOLEAN AsyncReclaimFailed;
+  LONG ScheduleNumber;
 } EHCI_EXTENSION, *PEHCI_EXTENSION;
 
 /* usbehci.c */

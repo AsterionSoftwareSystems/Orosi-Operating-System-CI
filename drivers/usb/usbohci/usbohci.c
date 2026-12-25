@@ -15,6 +15,13 @@
 
 USBPORT_REGISTRATION_PACKET RegPacket;
 
+/* Counts the starts, so that an endpoint knows if its schedule still exists */
+static LONG ScheduleNumber;
+
+VOID
+NTAPI
+OHCI_RemoveEndpointFromSchedule(IN POHCI_ENDPOINT OhciEndpoint);
+
 static const UCHAR Index[8] =
 {
     ENDPOINT_INTERRUPT_1ms - 1,
@@ -415,6 +422,8 @@ OHCI_OpenEndpoint(IN PVOID ohciExtension,
                   sizeof(OhciEndpoint->EndpointProperties));
 
     InitializeListHead(&OhciEndpoint->TDList);
+    OhciEndpoint->ScheduleNumber = OhciExtension->ScheduleNumber;
+    OhciEndpoint->IsMemoryInUse = FALSE;
 
     TransferType = EndpointProperties->TransferType;
 
@@ -527,16 +536,99 @@ OHCI_QueryEndpointRequirements(IN PVOID ohciExtension,
     }
 }
 
+/**
+ * @brief      Waits until the controller has left the descriptors that it may be reading now
+ *
+ * @return     FALSE if the controller runs, but no frame began within the limit
+ */
+static
+BOOLEAN
+OHCI_WaitForNextFrame(IN POHCI_EXTENSION OhciExtension)
+{
+    POHCI_OPERATIONAL_REGISTERS OperationalRegs = OhciExtension->OperationalRegs;
+    OHCI_REG_CONTROL Control;
+    USHORT StartFrame;
+    USHORT Frame;
+    ULONG ix;
+
+    StartFrame = (USHORT)READ_REGISTER_ULONG(&OperationalRegs->HcFmNumber);
+
+    for (ix = 0; ix < OHCI_FRAME_WAIT_COUNT; ix++)
+    {
+        Control.AsULONG = READ_REGISTER_ULONG(&OperationalRegs->HcControl.AsULONG);
+        Frame = (USHORT)READ_REGISTER_ULONG(&OperationalRegs->HcFmNumber);
+
+        /* All bits are set when the controller is gone */
+        if (Control.HostControllerFunctionalState != OHCI_HC_STATE_OPERATIONAL ||
+            (USHORT)(Frame - StartFrame) >= 2)
+        {
+            return TRUE;
+        }
+
+        KeStallExecutionProcessor(50);
+    }
+
+    DPRINT1("OHCI_WaitForNextFrame: the controller stands still, control %lx\n", Control.AsULONG);
+    return FALSE;
+}
+
 VOID
 NTAPI
 OHCI_CloseEndpoint(IN PVOID ohciExtension,
                    IN PVOID ohciEndpoint,
                    IN BOOLEAN IsDoDisablePeriodic)
 {
-#if DBG
-    DPRINT1("OHCI_CloseEndpoint: Not supported\n");
-#endif
-    return;
+    POHCI_EXTENSION OhciExtension = ohciExtension;
+    POHCI_ENDPOINT OhciEndpoint = ohciEndpoint;
+    POHCI_OPERATIONAL_REGISTERS OperationalRegs = OhciExtension->OperationalRegs;
+    POHCI_HCD_ED ED = OhciEndpoint->HcdED;
+    PULONG CurrentEDReg = NULL;
+    OHCI_REG_CONTROL OldControl;
+    OHCI_REG_CONTROL Control;
+
+    UNREFERENCED_PARAMETER(IsDoDisablePeriodic);
+
+    if (!OhciEndpoint->HeadED ||
+        OhciEndpoint->ScheduleNumber != OhciExtension->ScheduleNumber)
+    {
+        return;
+    }
+
+    OldControl.AsULONG = READ_REGISTER_ULONG(&OperationalRegs->HcControl.AsULONG);
+    Control = OldControl;
+
+    /* The current ED registers may only be changed while their list is disabled */
+    if (OhciEndpoint->HeadED->Type == OHCI_STATIC_ED_TYPE_CONTROL)
+    {
+        CurrentEDReg = &OperationalRegs->HcControlCurrentED;
+        Control.ControlListEnable = 0;
+    }
+    else if (OhciEndpoint->HeadED->Type == OHCI_STATIC_ED_TYPE_BULK)
+    {
+        CurrentEDReg = &OperationalRegs->HcBulkCurrentED;
+        Control.BulkListEnable = 0;
+    }
+
+    ED->HwED.EndpointControl.sKip = 1;
+    ED->Flags |= OHCI_HCD_ED_FLAG_NOT_ACCESSED;
+
+    if (CurrentEDReg)
+        WRITE_REGISTER_ULONG(&OperationalRegs->HcControl.AsULONG, Control.AsULONG);
+
+    OHCI_RemoveEndpointFromSchedule(OhciEndpoint);
+    OhciEndpoint->IsMemoryInUse = !OHCI_WaitForNextFrame(OhciExtension);
+
+    if (CurrentEDReg)
+    {
+        if (!OhciEndpoint->IsMemoryInUse &&
+            READ_REGISTER_ULONG(CurrentEDReg) == ED->PhysicalAddress)
+        {
+            WRITE_REGISTER_ULONG(CurrentEDReg, ED->HwED.NextED);
+        }
+
+        WRITE_REGISTER_ULONG(&OperationalRegs->HcControl.AsULONG, OldControl.AsULONG);
+        OHCI_EnableList(OhciExtension, OhciEndpoint);
+    }
 }
 
 MPSTATUS
@@ -671,6 +763,8 @@ OHCI_StartController(IN PVOID ohciExtension,
     DPRINT_OHCI("OHCI_StartController: ohciExtension - %p, Resources - %p\n",
                 ohciExtension,
                 Resources);
+
+    OhciExtension->ScheduleNumber = InterlockedIncrement(&ScheduleNumber);
 
     /* HC on-chip operational registers */
     OperationalRegs = (POHCI_OPERATIONAL_REGISTERS)Resources->ResourceBase;
@@ -2109,6 +2203,9 @@ OHCI_GetEndpointState(IN PVOID ohciExtension,
 
     DPRINT_OHCI("OHCI_GetEndpointState: ... \n");
 
+    if (OhciEndpoint->IsMemoryInUse)
+        return USBPORT_ENDPOINT_UNKNOWN;
+
     ED = OhciEndpoint->HcdED;
 
     if (ED->Flags & OHCI_HCD_TD_FLAG_NOT_ACCESSED)
@@ -2871,6 +2968,7 @@ DriverEntry(IN PDRIVER_OBJECT DriverObject,
 
     RegPacket.MiniPortFlags = USB_MINIPORT_FLAGS_INTERRUPT |
                               USB_MINIPORT_FLAGS_MEMORY_IO |
+                              USB_MINIPORT_FLAGS_CLOSE_STATE |
                               USB_MINIPORT_FLAGS_DUMP_POLLING;
 
     RegPacket.MiniPortBusBandwidth = TOTAL_USB11_BUS_BANDWIDTH;

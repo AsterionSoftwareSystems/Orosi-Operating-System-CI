@@ -21,6 +21,9 @@
 
 USBPORT_REGISTRATION_PACKET RegPacket;
 
+/* Counts the starts, so that an endpoint knows if its schedule still exists */
+static LONG ScheduleNumber;
+
 /* Forward declarations for local routines referenced before definition */
 VOID
 NTAPI
@@ -34,6 +37,10 @@ BOOLEAN
 NTAPI
 EHCI_RemoveQhFromAsyncList(IN PEHCI_EXTENSION EhciExtension,
                            IN PEHCI_HCD_QH QH);
+
+static
+BOOLEAN
+EHCI_WaitForNextFrame(IN PEHCI_EXTENSION EhciExtension);
 
 static const UCHAR ClassicPeriod[8] = {
     ENDPOINT_INTERRUPT_1ms - 1,
@@ -665,6 +672,9 @@ EHCI_OpenEndpoint(IN PVOID ehciExtension,
             break;
     }
 
+    EhciEndpoint->ScheduleNumber = EhciExtension->ScheduleNumber;
+    EhciEndpoint->IsMemoryInUse = FALSE;
+
     if (MPStatus == MP_STATUS_SUCCESS && EhciEndpoint->QH)
         EhciEndpoint->QH->TransferType = TransferType;
 
@@ -834,6 +844,7 @@ EHCI_CloseEndpoint(IN PVOID ehciExtension,
     PEHCI_EXTENSION EhciExtension = ehciExtension;
     PEHCI_ENDPOINT EhciEndpoint = ehciEndpoint;
     ULONG TransferType;
+    BOOLEAN IsInPeriodicList;
 
     DPRINT_EHCI("EHCI_CloseEndpoint: EhciEndpoint - %p, DisablePeriodic - %X\n",
             EhciEndpoint,
@@ -841,8 +852,25 @@ EHCI_CloseEndpoint(IN PVOID ehciExtension,
 
     TransferType = EhciEndpoint->EndpointProperties.TransferType;
 
-    if (TransferType == USBPORT_TRANSFER_TYPE_ISOCHRONOUS)
+    if (EhciEndpoint->ScheduleNumber != EhciExtension->ScheduleNumber)
+    {
+        EhciEndpoint->EndpointState = USBPORT_ENDPOINT_REMOVE;
+    }
+    else if (TransferType == USBPORT_TRANSFER_TYPE_ISOCHRONOUS)
+    {
         EHCI_RemoveIsoTDs(EhciExtension, EhciEndpoint);
+        EhciEndpoint->EndpointState = USBPORT_ENDPOINT_REMOVE;
+    }
+    else
+    {
+        IsInPeriodicList = TransferType == USBPORT_TRANSFER_TYPE_INTERRUPT &&
+                           (EhciEndpoint->QH->sqh.QhFlags & EHCI_QH_FLAG_IN_SCHEDULE);
+
+        EHCI_SetAsyncEndpointState(EhciExtension, EhciEndpoint, USBPORT_ENDPOINT_REMOVE);
+
+        if (IsInPeriodicList)
+            EhciEndpoint->IsMemoryInUse = !EHCI_WaitForNextFrame(EhciExtension);
+    }
 
     if (DisablePeriodic)
     {
@@ -1357,6 +1385,8 @@ EHCI_StartController(IN PVOID ehciExtension,
     UCHAR Fladj;
 
     DPRINT_EHCI("EHCI_StartController: ResourcesTypes=0x%lx\n", Resources->ResourcesTypes);
+
+    EhciExtension->ScheduleNumber = InterlockedIncrement(&ScheduleNumber);
 
     if ((Resources->ResourcesTypes & (USBPORT_RESOURCES_MEMORY | USBPORT_RESOURCES_INTERRUPT)) !=
                                      (USBPORT_RESOURCES_MEMORY | USBPORT_RESOURCES_INTERRUPT))
@@ -3051,9 +3081,11 @@ EHCI_UnlinkIsoTD(IN PEHCI_EXTENSION EhciExtension,
  * @brief      Waits until the controller has left the frame lists that it may be reading now
  *
  * The controller may read the entry of the next frame early, so two frames must begin.
+ *
+ * @return     FALSE if the controller runs, but no frame began within the limit
  */
 static
-VOID
+BOOLEAN
 EHCI_WaitForNextFrame(IN PEHCI_EXTENSION EhciExtension)
 {
     PEHCI_HW_REGISTERS OperationalRegs = EhciExtension->OperationalRegs;
@@ -3063,7 +3095,7 @@ EHCI_WaitForNextFrame(IN PEHCI_EXTENSION EhciExtension)
 
     StartFrame = EHCI_Get32BitFrameNumber(EhciExtension);
 
-    for (ix = 0; ix < 60; ix++)
+    for (ix = 0; ix < EHCI_FRAME_WAIT_COUNT; ix++)
     {
         Status.AsULONG = READ_REGISTER_ULONG(&OperationalRegs->HcStatus.AsULONG);
 
@@ -3071,20 +3103,18 @@ EHCI_WaitForNextFrame(IN PEHCI_EXTENSION EhciExtension)
         if (Status.HCHalted || !Status.PeriodicStatus ||
             EHCI_Get32BitFrameNumber(EhciExtension) - StartFrame >= 2)
         {
-            return;
+            return TRUE;
         }
 
         KeStallExecutionProcessor(50);
     }
 
     DPRINT1("EHCI_WaitForNextFrame: the controller stands still, status %lx\n", Status.AsULONG);
+    return FALSE;
 }
 
 /**
- * @brief      Takes all descriptors of an endpoint out of the schedule before their memory goes
- *
- * usbport can close an endpoint without a pause, so the controller may still
- * read a descriptor.
+ * @brief      Takes all descriptors of an endpoint out of the schedule
  */
 VOID
 NTAPI
@@ -3107,7 +3137,7 @@ EHCI_RemoveIsoTDs(IN PEHCI_EXTENSION EhciExtension,
     EhciEndpoint->IsoTailTD = NULL;
 
     if (IsRemoved)
-        EHCI_WaitForNextFrame(EhciExtension);
+        EhciEndpoint->IsMemoryInUse = !EHCI_WaitForNextFrame(EhciExtension);
 }
 
 /**
@@ -3622,7 +3652,7 @@ NTAPI
 EHCI_GetEndpointState(IN PVOID ehciExtension, IN PVOID ehciEndpoint)
 {
     PEHCI_ENDPOINT Endpoint = ehciEndpoint;
-    if (!Endpoint)
+    if (!Endpoint || Endpoint->IsMemoryInUse)
         return USBPORT_ENDPOINT_UNKNOWN;
     if (Endpoint->EndpointState == USBPORT_ENDPOINT_UNKNOWN)
         EHCI_SetAsyncEndpointState(ehciExtension, Endpoint, Endpoint->RequestedState);
@@ -5003,6 +5033,7 @@ DriverEntry(IN PDRIVER_OBJECT DriverObject,
                               USB_MINIPORT_FLAGS_MEMORY_IO |
                               USB_MINIPORT_FLAGS_USB2 |
                               USB_MINIPORT_FLAGS_ASYNC_ENDPOINT_STATE |
+                              USB_MINIPORT_FLAGS_CLOSE_STATE |
                               USB_MINIPORT_FLAGS_WAKE_SUPPORT |
                               USB_MINIPORT_FLAGS_POLLING |
                               USB_MINIPORT_FLAGS_DUMP_POLLING;

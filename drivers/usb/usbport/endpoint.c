@@ -881,6 +881,15 @@ MiniportCloseEndpoint(IN PDEVICE_OBJECT FdoDevice,
     Packet->CloseEndpoint(FdoExtension->MiniPortExt,
                           Endpoint + 1,
                           IsDoDisablePeriodic);
+
+    if ((Packet->MiniPortFlags & USB_MINIPORT_FLAGS_CLOSE_STATE) &&
+        Packet->GetEndpointState(FdoExtension->MiniPortExt, Endpoint + 1) == USBPORT_ENDPOINT_UNKNOWN)
+    {
+        /* The miniport has not released the memory of this endpoint */
+        DPRINT1("MiniportCloseEndpoint: the miniport keeps the memory of endpoint %p\n", Endpoint);
+        Endpoint->HeaderBuffer = NULL;
+    }
+
     KeReleaseSpinLock(&FdoExtension->MiniportSpinLock, OldIrql);
 }
 

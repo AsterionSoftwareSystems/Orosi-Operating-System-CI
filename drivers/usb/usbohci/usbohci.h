@@ -41,6 +41,8 @@ extern USBPORT_REGISTRATION_PACKET RegPacket;
 
 #define OHCI_NON_DATA_CONTROL_TDS  2
 
+#define OHCI_FRAME_WAIT_COUNT  200
+
 #define OHCI_TRANSFER_FLAGS_SHORT_TRANSFER_OK  1
 
 typedef struct _OHCI_TRANSFER *POHCI_TRANSFER;
@@ -129,6 +131,8 @@ typedef struct _OHCI_ENDPOINT {
   POHCI_HCD_TD HcdTailP;
   LIST_ENTRY TDList;
   ULONG NextIsoFrame;
+  LONG ScheduleNumber;
+  BOOLEAN IsMemoryInUse;
 } OHCI_ENDPOINT, *POHCI_ENDPOINT;
 
 /* OHCI Transfer follows USBPORT Transfer */
@@ -157,6 +161,7 @@ typedef struct _OHCI_EXTENSION {
   OHCI_STATIC_ED IntStaticED[63];
   OHCI_STATIC_ED ControlStaticED;
   OHCI_STATIC_ED BulkStaticED;
+  LONG ScheduleNumber;
 } OHCI_EXTENSION, *POHCI_EXTENSION;
 
 /* usbohci.c */

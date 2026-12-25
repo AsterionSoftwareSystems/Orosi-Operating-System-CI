@@ -31,6 +31,11 @@ extern USBPORT_REGISTRATION_PACKET RegPacket;
 /* The queue of an endpoint ends before the frame list starts again */
 #define EHCI_MAX_ISO_QUEUE_FRAMES  1000
 
+/* The controller may still walk over the descriptors that were freed last */
+#define EHCI_ISO_TD_RESERVE  8
+
+#define EHCI_MAX_HS_ISO_PACKET_SIZE  1024
+
 #define EHCI_MAX_CONTROL_TD_COUNT    6
 #define EHCI_MAX_INTERRUPT_TD_COUNT  4
 #define EHCI_MAX_BULK_TD_COUNT       209
@@ -260,6 +265,12 @@ typedef struct _EHCI_EXTENSION {
 } EHCI_EXTENSION, *PEHCI_EXTENSION;
 
 /* usbehci.c */
+VOID
+NTAPI
+EHCI_RemoveIsoTDs(
+  IN PEHCI_EXTENSION EhciExtension,
+  IN PEHCI_ENDPOINT EhciEndpoint);
+
 ULONG
 NTAPI
 EHCI_Get32BitFrameNumber(

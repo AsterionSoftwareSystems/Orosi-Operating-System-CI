@@ -549,6 +549,13 @@ EHCI_OpenHsIsoEndpoint(IN PEHCI_EXTENSION EhciExtension,
 
     DPRINT_EHCI("EHCI_OpenHsIsoEndpoint: EhciEndpoint - %p\n", EhciEndpoint);
 
+    if (EndpointProperties->TransactionPerMicroframe < 1 ||
+        EndpointProperties->TransactionPerMicroframe > 3 ||
+        EndpointProperties->MaxPacketSize > EHCI_MAX_HS_ISO_PACKET_SIZE)
+    {
+        return MP_STATUS_NOT_SUPPORTED;
+    }
+
     Period = EndpointProperties->Period;
     ASSERT(Period != 0);
     ASSERT((EndpointProperties->BufferPA & (sizeof(EHCI_HCD_ITD) - 1)) == 0);
@@ -832,10 +839,13 @@ EHCI_CloseEndpoint(IN PVOID ehciExtension,
             EhciEndpoint,
             DisablePeriodic);
 
+    TransferType = EhciEndpoint->EndpointProperties.TransferType;
+
+    if (TransferType == USBPORT_TRANSFER_TYPE_ISOCHRONOUS)
+        EHCI_RemoveIsoTDs(EhciExtension, EhciEndpoint);
+
     if (DisablePeriodic)
     {
-        TransferType = EhciEndpoint->EndpointProperties.TransferType;
-
         if (TransferType == USBPORT_TRANSFER_TYPE_ISOCHRONOUS ||
             TransferType == USBPORT_TRANSFER_TYPE_INTERRUPT)
         {
@@ -1868,8 +1878,10 @@ EHCI_InterruptDpc(IN PVOID ehciExtension,
 
     if (iStatus.Interrupt == 1 ||
         iStatus.ErrorInterrupt == 1 ||
-        iStatus.InterruptOnAsyncAdvance == 1)
+        iStatus.InterruptOnAsyncAdvance == 1 ||
+        iStatus.FrameListRollover == 1)
     {
+        /* An isochronous descriptor that the controller did not get to gives no interrupt */
         DPRINT_EHCI("EHCI_InterruptDpc: [%p] InterruptStatus=0x%08lx\n", EhciExtension, iStatus.AsULONG);
         RegPacket.UsbPortInvalidateEndpoint(EhciExtension, NULL);
     }
@@ -3020,15 +3032,82 @@ EHCI_UnlinkIsoTD(IN PEHCI_EXTENSION EhciExtension,
     else
     {
         PrevTD = EhciExtension->IsoFrameHead[Index];
-        while (PrevTD->NextInFrame != TD)
+        while (PrevTD && PrevTD->NextInFrame != TD)
             PrevTD = PrevTD->NextInFrame;
 
-        PrevTD->HwTD.NextLink.AsULONG = TD->HwTD.NextLink.AsULONG;
-        PrevTD->NextInFrame = TD->NextInFrame;
+        /* The lists are empty after the controller was started again */
+        if (PrevTD)
+        {
+            PrevTD->HwTD.NextLink.AsULONG = TD->HwTD.NextLink.AsULONG;
+            PrevTD->NextInFrame = TD->NextInFrame;
+        }
     }
 
     TD->NextInFrame = NULL;
     TD->InSchedule = FALSE;
+}
+
+/**
+ * @brief      Waits until the controller has left the frame lists that it may be reading now
+ *
+ * The controller may read the entry of the next frame early, so two frames must begin.
+ */
+static
+VOID
+EHCI_WaitForNextFrame(IN PEHCI_EXTENSION EhciExtension)
+{
+    PEHCI_HW_REGISTERS OperationalRegs = EhciExtension->OperationalRegs;
+    EHCI_USB_STATUS Status;
+    ULONG StartFrame;
+    ULONG ix;
+
+    StartFrame = EHCI_Get32BitFrameNumber(EhciExtension);
+
+    for (ix = 0; ix < 60; ix++)
+    {
+        Status.AsULONG = READ_REGISTER_ULONG(&OperationalRegs->HcStatus.AsULONG);
+
+        /* All bits are set when the controller is gone */
+        if (Status.HCHalted || !Status.PeriodicStatus ||
+            EHCI_Get32BitFrameNumber(EhciExtension) - StartFrame >= 2)
+        {
+            return;
+        }
+
+        KeStallExecutionProcessor(50);
+    }
+
+    DPRINT1("EHCI_WaitForNextFrame: the controller stands still, status %lx\n", Status.AsULONG);
+}
+
+/**
+ * @brief      Takes all descriptors of an endpoint out of the schedule before their memory goes
+ *
+ * usbport can close an endpoint without a pause, so the controller may still
+ * read a descriptor.
+ */
+VOID
+NTAPI
+EHCI_RemoveIsoTDs(IN PEHCI_EXTENSION EhciExtension,
+                  IN PEHCI_ENDPOINT EhciEndpoint)
+{
+    PEHCI_HCD_ITD TD;
+    BOOLEAN IsRemoved = FALSE;
+
+    for (TD = EhciEndpoint->IsoHeadTD; TD; TD = TD->NextTD)
+    {
+        if (TD->InSchedule)
+        {
+            EHCI_UnlinkIsoTD(EhciExtension, TD);
+            IsRemoved = TRUE;
+        }
+    }
+
+    EhciEndpoint->IsoHeadTD = NULL;
+    EhciEndpoint->IsoTailTD = NULL;
+
+    if (IsRemoved)
+        EHCI_WaitForNextFrame(EhciExtension);
 }
 
 /**
@@ -3183,13 +3262,13 @@ EHCI_SubmitIsoTransfer(IN PVOID ehciExtension,
 
     TdCount = IsoBlock->NumberOfPackets / EhciEndpoint->IsoPacketsPerFrame;
 
-    if (TdCount > EhciEndpoint->MaxTDs ||
+    if (TdCount + EHCI_ISO_TD_RESERVE > EhciEndpoint->MaxTDs ||
         TdCount * FramesPerPacket > EHCI_MAX_ISO_QUEUE_FRAMES / 2)
     {
         return MP_STATUS_FAILURE;
     }
 
-    if (TdCount > EhciEndpoint->RemainTDs)
+    if (TdCount + EHCI_ISO_TD_RESERVE > EhciEndpoint->RemainTDs)
         return MP_STATUS_NO_RESOURCES;
 
     CurrentFrame = EHCI_Get32BitFrameNumber(EhciExtension);

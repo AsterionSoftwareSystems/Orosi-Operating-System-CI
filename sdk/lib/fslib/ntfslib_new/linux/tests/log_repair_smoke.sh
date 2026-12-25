@@ -357,7 +357,7 @@ done
 # Every write to the restart pages: stopped before it, after its first sector, and with only the other sectors written.
 # With both pages sound, one of them older, and one not readable.
 range=$(python3 -I "$workdir/log.py" where "$workdir/torn.ntfs")
-for damage in none '0 older' '1 older' '1 unreadable'; do
+for damage in none '0 older' '1 older' '0 unreadable' '1 unreadable'; do
     cp "$workdir/torn.ntfs" "$workdir/pages.ntfs"
     [ "$damage" = none ] || python3 -I "$workdir/log.py" damage-page "$workdir/pages.ntfs" $damage
     for part in none first last; do

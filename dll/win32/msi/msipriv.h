@@ -440,6 +440,7 @@ typedef struct tagMSIPACKAGE
     UINT   LastActionResult;
     UINT   action_progress_increment;
     HANDLE log_file;
+    DWORD log_mode;             /* INSTALLLOGMODE_*, 0: everything */
 
     struct list classes;
     struct list extensions;

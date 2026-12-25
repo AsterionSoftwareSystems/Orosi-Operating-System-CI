@@ -2169,6 +2169,7 @@ INT MSI_ProcessMessageVerbatim(MSIPACKAGE *package, INSTALLMESSAGE eMessageType,
 #endif
 
     if (!rc && package && package->log_file != INVALID_HANDLE_VALUE &&
+        (!package->log_mode || (package->log_mode & (1u << (eMessageType >> 24)))) &&
         (eMessageType & 0xff000000) != INSTALLMESSAGE_PROGRESS)
     {
         DWORD written;

@@ -8507,6 +8507,61 @@ static UINT restart_after_install( MSIPACKAGE *package, UINT rc )
  * TOP level entry points
  *****************************************************/
 
+/* HKLM policy "Logging": log every install to %TEMP%\MSI*.LOG unless the caller asked for a log */
+static void open_policy_log( MSIPACKAGE *package )
+{
+    static const WCHAR letters[] = L"meawuciopr";
+    static const INSTALLMESSAGE messages[] =
+    {
+        INSTALLMESSAGE_FATALEXIT, INSTALLMESSAGE_ERROR, INSTALLMESSAGE_ACTIONSTART, INSTALLMESSAGE_WARNING,
+        INSTALLMESSAGE_USER, INSTALLMESSAGE_INITIALIZE, INSTALLMESSAGE_INFO, INSTALLMESSAGE_OUTOFDISKSPACE,
+        INSTALLMESSAGE_PROGRESS, INSTALLMESSAGE_ACTIONDATA
+    };
+    WCHAR value[32], dir[MAX_PATH], path[MAX_PATH + 16];
+    DWORD size = sizeof(value), mode = 0, seed, i;
+    const WCHAR *p, *letter;
+
+    if (gszLogFile || package->log_file != INVALID_HANDLE_VALUE) return;
+    if (RegGetValueW( HKEY_LOCAL_MACHINE, L"SOFTWARE\\Policies\\Microsoft\\Windows\\Installer", L"Logging",
+                      RRF_RT_REG_SZ, NULL, value, &size )) return;
+
+    for (p = value; *p; p++)
+    {
+        if (*p == 'v' || *p == 'V' || *p == 'x' || *p == 'X') mode = ~0u;
+        else if ((letter = wcschr( letters, towlower( *p ) )))
+            mode |= 1u << (messages[letter - letters] >> 24);
+    }
+    i = GetTempPathW( ARRAY_SIZE(dir), dir );
+    if (!mode || !i || i >= ARRAY_SIZE(dir)) return;
+
+    seed = GetTickCount() ^ (GetCurrentProcessId() << 8);
+    for (i = 0; i < 16; i++)
+    {
+        swprintf( path, ARRAY_SIZE(path), L"%sMSI%05x.LOG", dir, (seed + i) & 0xfffff );
+        package->log_file = CreateFileW( path, GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL,
+                                         CREATE_NEW, FILE_ATTRIBUTE_NORMAL, NULL );
+        if (package->log_file != INVALID_HANDLE_VALUE)
+        {
+            package->log_mode = mode;
+            msi_set_property( package->db, L"MsiLogFileLocation", path, -1 );
+            return;
+        }
+        if (GetLastError() != ERROR_FILE_EXISTS) return;
+    }
+}
+
+/* the package path and the result, which no installer message carries */
+static void log_install_line( MSIPACKAGE *package, const WCHAR *what, UINT result )
+{
+    char line[MAX_PATH * 3 + 32];
+    DWORD written;
+    int len;
+
+    if (package->log_file == INVALID_HANDLE_VALUE) return;
+    len = snprintf( line, sizeof(line), "MSI: %ls %u\r\n", what, result );
+    if (len > 0 && len < sizeof(line)) WriteFile( package->log_file, line, len, &written, NULL );
+}
+
 UINT MSI_InstallPackage( MSIPACKAGE *package, LPCWSTR szPackagePath,
                          LPCWSTR szCommandLine )
 {
@@ -8520,6 +8575,9 @@ UINT MSI_InstallPackage( MSIPACKAGE *package, LPCWSTR szPackagePath,
     if (szPackagePath && msi_lua_origin( szPackagePath, lua_origin ))
         szPackagePath = lua_origin;
 #endif
+
+    open_policy_log( package );
+    log_install_line( package, szPackagePath ? szPackagePath : L"(installed product), session", GetCurrentProcessId() );
 
     if (szPackagePath)
     {
@@ -8712,6 +8770,7 @@ UINT MSI_InstallPackage( MSIPACKAGE *package, LPCWSTR szPackagePath,
 
 #ifdef __REACTOS__
     rc = restart_after_install( package, rc );
+    log_install_line( package, L"return value", rc );
     msi_basic_ui_end( package );
     return rc;
 #else

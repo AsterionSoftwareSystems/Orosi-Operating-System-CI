@@ -4763,7 +4763,8 @@ static NTSTATUS reactos_set_volumes(struct set_volumes_params *params)
         else if (session_volume > 1.0f)
             session_volume = 1.0f;
 
-        volume = master_volume * stream_volume * session_volume;
+        /* As measured on Windows 11, only the volume of the stream is linear */
+        volume = stream_volume * master_volume * master_volume * session_volume * session_volume;
         stream->channel_volumes[channel] = volume;
         if (volume != 1.0f)
             passthrough = FALSE;

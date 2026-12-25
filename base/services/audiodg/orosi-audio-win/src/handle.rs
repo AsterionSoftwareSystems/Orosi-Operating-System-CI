@@ -102,4 +102,14 @@ impl Event {
     pub fn handle(&self) -> &Handle {
         &self.0
     }
+
+    /// For the service, which copies the handle out of this process.
+    pub fn number(&self) -> u32 {
+        self.0.raw() as usize as u32
+    }
+
+    /// For code in C. The event has to outlive the use.
+    pub fn pointer(&self) -> *mut core::ffi::c_void {
+        self.0.raw()
+    }
 }

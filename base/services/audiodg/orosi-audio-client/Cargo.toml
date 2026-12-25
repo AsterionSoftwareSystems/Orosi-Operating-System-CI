@@ -1,0 +1,22 @@
+[package]
+name = "orosi-audio-client"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+description = "The part of the Orosi audio engine that runs inside programs"
+publish = false
+
+[lib]
+name = "orosi_audio_client"
+
+[features]
+# the functions for C, the panic handler and the allocator that a library for C needs
+link = []
+
+[dependencies]
+orosi-audio-proto = { path = "../orosi-audio-proto" }
+orosi-audio-win = { path = "../orosi-audio-win" }
+
+[lints.rust]
+# build_machine: the tests on the machine that builds, see cargo-test.cmake
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(build_machine)'] }

@@ -314,8 +314,11 @@ IopFindDeviceInstanceTraverse(
     return STATUS_SUCCESS;
 }
 
+static
 PDEVICE_OBJECT
-IopGetDeviceObjectFromDeviceInstance(PUNICODE_STRING DeviceInstance)
+PiFindDeviceObject(
+    _In_opt_ PUNICODE_STRING DeviceInstance,
+    _In_ BOOLEAN IncludeGone)
 {
     PDEVICE_NODE Node;
     PDEVICE_OBJECT DeviceObject = NULL;
@@ -330,7 +333,8 @@ IopGetDeviceObjectFromDeviceInstance(PUNICODE_STRING DeviceInstance)
     while (Node)
     {
         if (DeviceInstance == NULL || DeviceInstance->Length == 0 ||
-            RtlEqualUnicodeString(&Node->InstancePath, DeviceInstance, TRUE))
+            ((IncludeGone || Node->State != DeviceNodeRemoved || !(Node->Flags & DNF_DEVICE_GONE)) &&
+             RtlEqualUnicodeString(&Node->InstancePath, DeviceInstance, TRUE)))
         {
             DeviceObject = Node->PhysicalDeviceObject;
             if (DeviceObject && !ObReferenceObjectSafe(DeviceObject))
@@ -351,6 +355,21 @@ IopGetDeviceObjectFromDeviceInstance(PUNICODE_STRING DeviceInstance)
     ExReleaseResourceLite(&IopDeviceTreeResource);
     KeLeaveCriticalRegion();
     return DeviceObject;
+}
+
+PDEVICE_OBJECT
+IopGetDeviceObjectFromDeviceInstance(PUNICODE_STRING DeviceInstance)
+{
+    return PiFindDeviceObject(DeviceInstance, TRUE);
+}
+
+/* For requests of programs: the object of a device that is gone may be held a while longer, but they do not find it. */
+static
+PDEVICE_OBJECT
+PiGetPresentDeviceObject(
+    _In_ PUNICODE_STRING DeviceInstance)
+{
+    return PiFindDeviceObject(DeviceInstance, FALSE);
 }
 
 static NTSTATUS
@@ -590,7 +609,7 @@ IopGetInterfaceDeviceList(PPLUGPLAY_CONTROL_INTERFACE_DEVICE_LIST_DATA DeviceLis
     if (DeviceInstance.Length != 0)
     {
         /* Get the device object */
-        DeviceObject = IopGetDeviceObjectFromDeviceInstance(&DeviceInstance);
+        DeviceObject = PiGetPresentDeviceObject(&DeviceInstance);
     }
     if (DeviceInstance.Buffer != NULL)
     {
@@ -791,7 +810,7 @@ IopGetDeviceProperty(PPLUGPLAY_CONTROL_PROPERTY_DATA PropertyData)
     _SEH2_END;
 
     /* Get the device object */
-    DeviceObject = IopGetDeviceObjectFromDeviceInstance(&DeviceInstance);
+    DeviceObject = PiGetPresentDeviceObject(&DeviceInstance);
     if (DeviceInstance.Buffer != NULL)
     {
         ExFreePool(DeviceInstance.Buffer);
@@ -1047,7 +1066,7 @@ IopGetRelatedDevice(PPLUGPLAY_CONTROL_RELATED_DEVICE_DATA RelatedDeviceData)
     else
     {
         /* Get the device object */
-        DeviceObject = IopGetDeviceObjectFromDeviceInstance(&TargetDeviceInstance);
+        DeviceObject = PiGetPresentDeviceObject(&TargetDeviceInstance);
         if (TargetDeviceInstance.Buffer != NULL)
         {
             ExFreePool(TargetDeviceInstance.Buffer);
@@ -1263,7 +1282,7 @@ IopDeviceStatus(PPLUGPLAY_CONTROL_STATUS_DATA StatusData)
     _SEH2_END;
 
     /* Get the device object */
-    DeviceObject = IopGetDeviceObjectFromDeviceInstance(&DeviceInstance);
+    DeviceObject = PiGetPresentDeviceObject(&DeviceInstance);
     if (DeviceInstance.Buffer != NULL)
     {
         ExFreePool(DeviceInstance.Buffer);
@@ -1393,10 +1412,10 @@ IopGetDeviceRelations(PPLUGPLAY_CONTROL_DEVICE_RELATIONS_DATA RelationsData)
     DPRINT1("Device name: %wZ\n", &DeviceInstance);
 
     /* Get the device object */
-    DeviceObject = IopGetDeviceObjectFromDeviceInstance(&DeviceInstance);
+    DeviceObject = PiGetPresentDeviceObject(&DeviceInstance);
     if (DeviceObject == NULL)
     {
-        DPRINT1("IopGetDeviceObjectFromDeviceInstance() returned NULL\n");
+        DPRINT1("PiGetPresentDeviceObject() returned NULL\n");
         Status = STATUS_NO_SUCH_DEVICE;
         goto done;
     }
@@ -1544,7 +1563,7 @@ IopGetDeviceDepth(PPLUGPLAY_CONTROL_DEPTH_DATA DepthData)
     }
 
     /* Get the device object */
-    DeviceObject = IopGetDeviceObjectFromDeviceInstance(&DeviceInstance);
+    DeviceObject = PiGetPresentDeviceObject(&DeviceInstance);
     if (DeviceInstance.Buffer != NULL)
     {
         ExFreePool(DeviceInstance.Buffer);
@@ -1627,7 +1646,7 @@ PiControlSyncDeviceAction(
         return Status;
     }
 
-    DeviceObject = IopGetDeviceObjectFromDeviceInstance(&DeviceInstance);
+    DeviceObject = PiGetPresentDeviceObject(&DeviceInstance);
     if (DeviceInstance.Buffer != NULL)
     {
         ExFreePool(DeviceInstance.Buffer);
@@ -1705,7 +1724,7 @@ PiControlQueryRemoveDevice(
         return Status;
     }
 
-    DeviceObject = IopGetDeviceObjectFromDeviceInstance(&DeviceInstance);
+    DeviceObject = PiGetPresentDeviceObject(&DeviceInstance);
     if (DeviceInstance.Buffer != NULL)
     {
         ExFreePool(DeviceInstance.Buffer);
@@ -1891,7 +1910,7 @@ PiControlDeviceClassAssociation(
         return Status;
     }
 
-    DeviceObject = IopGetDeviceObjectFromDeviceInstance(&DeviceInstance);
+    DeviceObject = PiGetPresentDeviceObject(&DeviceInstance);
     ExFreePool(DeviceInstance.Buffer);
     if (DeviceObject == NULL)
     {

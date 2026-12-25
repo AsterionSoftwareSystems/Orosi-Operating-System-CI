@@ -252,6 +252,22 @@ mod tests {
     }
 
     #[test]
+    fn a_pause_is_one_gap_when_the_packets_come_back_one_by_one() {
+        let (mut o, cable, _) = all();
+        o.mixer().get(ID).unwrap().start();
+        o.turn(|| 0).unwrap();
+        let mut now = 0;
+        for i in 1..=100 {
+            // the thread sleeps for less, then for more than the four packets last
+            now += u64::from(PERIOD) * if i % 20 == 0 { 5 } else if i % 20 == 10 { 3 } else { 1 };
+            cable.play(1);
+            o.turn(|| now).unwrap();
+        }
+        assert_eq!(o.gaps(), 5);
+        assert!(is_whole(&cable.0.borrow().heard));
+    }
+
+    #[test]
     fn it_rests_and_starts_again_from_the_first_packet() {
         let (mut o, cable, _) = all();
         let mut now = 0;

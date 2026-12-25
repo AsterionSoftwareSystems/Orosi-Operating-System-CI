@@ -1343,8 +1343,9 @@ USB2_AllocateTimeForEndpoint(IN PUSB2_TT_ENDPOINT TtEndpoint,
             }
         }
 
-        TtEndpoint->CalcBusTime = USB2_GetOverhead(TtEndpoint) +
-                                  USB2_AddDataBitStuff(TtEndpoint->MaxPacketSize);
+        TtEndpoint->CalcBusTime = (USB2_GetOverhead(TtEndpoint) +
+                                   USB2_AddDataBitStuff(TtEndpoint->MaxPacketSize)) *
+                                  TtEndpoint->Endpoint->EndpointProperties.TransactionPerMicroframe;
 
         DPRINT("USB2_AllocateTimeForEndpoint: StartFrame - %X, StartMicroframe - %X, CalcBusTime - %X\n",
                TtEndpoint->StartFrame,
@@ -1633,6 +1634,10 @@ USB2_PromotePeriods(IN PUSB2_TT_ENDPOINT TtEndpoint,
     ULONG TransferType;
     ULONG ix;
 
+    /* The complete-splits of a late start would fall into the next frame. High speed has no splits. */
+    if (TtEndpoint->TtEndpointParams.DeviceSpeed == UsbHighSpeed)
+        return TRUE;
+
     TransferType = TtEndpoint->TtEndpointParams.TransferType;
 
     if (TtEndpoint->ActualPeriod != ENDPOINT_INTERRUPT_1ms &&
@@ -1713,8 +1718,8 @@ USB2_PromotePeriods(IN PUSB2_TT_ENDPOINT TtEndpoint,
                                               USB2_FRAMES);
             }
 
-            TtEndpoint->Period = TtEndpoint->PreviosPeriod;
-            TtEndpoint->PreviosPeriod = 0;
+            ttEndpoint->Period = ttEndpoint->PreviosPeriod;
+            ttEndpoint->PreviosPeriod = 0;
 
             USB2_AllocateTimeForEndpoint(ttEndpoint,
                                          Rebalance,

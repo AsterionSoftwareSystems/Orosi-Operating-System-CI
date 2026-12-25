@@ -42,85 +42,7 @@ static
 BOOLEAN
 EHCI_WaitForNextFrame(IN PEHCI_EXTENSION EhciExtension);
 
-static const UCHAR ClassicPeriod[8] = {
-    ENDPOINT_INTERRUPT_1ms - 1,
-    ENDPOINT_INTERRUPT_2ms - 1,
-    ENDPOINT_INTERRUPT_4ms - 1,
-    ENDPOINT_INTERRUPT_8ms - 1,
-    ENDPOINT_INTERRUPT_16ms - 1,
-    ENDPOINT_INTERRUPT_32ms - 1,
-    ENDPOINT_INTERRUPT_32ms - 1,
-    ENDPOINT_INTERRUPT_32ms - 1
-};
-
-static const EHCI_PERIOD pTable[] = {
-    { ENDPOINT_INTERRUPT_1ms, 0x00, 0xFF },
-    { ENDPOINT_INTERRUPT_2ms, 0x00, 0x55 },
-    { ENDPOINT_INTERRUPT_2ms, 0x00, 0xAA },
-    { ENDPOINT_INTERRUPT_4ms, 0x00, 0x11 },
-    { ENDPOINT_INTERRUPT_4ms, 0x00, 0x44 },
-    { ENDPOINT_INTERRUPT_4ms, 0x00, 0x22 },
-    { ENDPOINT_INTERRUPT_4ms, 0x00, 0x88 },
-    { ENDPOINT_INTERRUPT_8ms, 0x00, 0x01 },
-    { ENDPOINT_INTERRUPT_8ms, 0x00, 0x10 },
-    { ENDPOINT_INTERRUPT_8ms, 0x00, 0x04 },
-    { ENDPOINT_INTERRUPT_8ms, 0x00, 0x40 },
-    { ENDPOINT_INTERRUPT_8ms, 0x00, 0x02 },
-    { ENDPOINT_INTERRUPT_8ms, 0x00, 0x20 },
-    { ENDPOINT_INTERRUPT_8ms, 0x00, 0x08 },
-    { ENDPOINT_INTERRUPT_8ms, 0x00, 0x80 },
-    { ENDPOINT_INTERRUPT_16ms, 0x01, 0x01 },
-    { ENDPOINT_INTERRUPT_16ms, 0x02, 0x01 },
-    { ENDPOINT_INTERRUPT_16ms, 0x01, 0x10 },
-    { ENDPOINT_INTERRUPT_16ms, 0x02, 0x10 },
-    { ENDPOINT_INTERRUPT_16ms, 0x01, 0x04 },
-    { ENDPOINT_INTERRUPT_16ms, 0x02, 0x04 },
-    { ENDPOINT_INTERRUPT_16ms, 0x01, 0x40 },
-    { ENDPOINT_INTERRUPT_16ms, 0x02, 0x40 },
-    { ENDPOINT_INTERRUPT_16ms, 0x01, 0x02 },
-    { ENDPOINT_INTERRUPT_16ms, 0x02, 0x02 },
-    { ENDPOINT_INTERRUPT_16ms, 0x01, 0x20 },
-    { ENDPOINT_INTERRUPT_16ms, 0x02, 0x20 },
-    { ENDPOINT_INTERRUPT_16ms, 0x01, 0x08 },
-    { ENDPOINT_INTERRUPT_16ms, 0x02, 0x08 },
-    { ENDPOINT_INTERRUPT_16ms, 0x01, 0x80 },
-    { ENDPOINT_INTERRUPT_16ms, 0x02, 0x80 },
-    { ENDPOINT_INTERRUPT_32ms, 0x03, 0x01 },
-    { ENDPOINT_INTERRUPT_32ms, 0x05, 0x01 },
-    { ENDPOINT_INTERRUPT_32ms, 0x04, 0x01 },
-    { ENDPOINT_INTERRUPT_32ms, 0x06, 0x01 },
-    { ENDPOINT_INTERRUPT_32ms, 0x03, 0x10 },
-    { ENDPOINT_INTERRUPT_32ms, 0x05, 0x10 },
-    { ENDPOINT_INTERRUPT_32ms, 0x04, 0x10 },
-    { ENDPOINT_INTERRUPT_32ms, 0x06, 0x10 },
-    { ENDPOINT_INTERRUPT_32ms, 0x03, 0x04 },
-    { ENDPOINT_INTERRUPT_32ms, 0x05, 0x04 },
-    { ENDPOINT_INTERRUPT_32ms, 0x04, 0x04 },
-    { ENDPOINT_INTERRUPT_32ms, 0x06, 0x04 },
-    { ENDPOINT_INTERRUPT_32ms, 0x03, 0x40 },
-    { ENDPOINT_INTERRUPT_32ms, 0x05, 0x40 },
-    { ENDPOINT_INTERRUPT_32ms, 0x04, 0x40 },
-    { ENDPOINT_INTERRUPT_32ms, 0x06, 0x40 },
-    { ENDPOINT_INTERRUPT_32ms, 0x03, 0x02 },
-    { ENDPOINT_INTERRUPT_32ms, 0x05, 0x02 },
-    { ENDPOINT_INTERRUPT_32ms, 0x04, 0x02 },
-    { ENDPOINT_INTERRUPT_32ms, 0x06, 0x02 },
-    { ENDPOINT_INTERRUPT_32ms, 0x03, 0x20 },
-    { ENDPOINT_INTERRUPT_32ms, 0x05, 0x20 },
-    { ENDPOINT_INTERRUPT_32ms, 0x04, 0x20 },
-    { ENDPOINT_INTERRUPT_32ms, 0x06, 0x20 },
-    { ENDPOINT_INTERRUPT_32ms, 0x03, 0x08 },
-    { ENDPOINT_INTERRUPT_32ms, 0x05, 0x08 },
-    { ENDPOINT_INTERRUPT_32ms, 0x04, 0x08 },
-    { ENDPOINT_INTERRUPT_32ms, 0x06, 0x08 },
-    { ENDPOINT_INTERRUPT_32ms, 0x03, 0x80 },
-    { ENDPOINT_INTERRUPT_32ms, 0x05, 0x80 },
-    { ENDPOINT_INTERRUPT_32ms, 0x04, 0x80 },
-    { ENDPOINT_INTERRUPT_32ms, 0x06, 0x80 },
-    { 0x00, 0x00, 0x00 }
-};
-C_ASSERT(RTL_NUMBER_OF(pTable) == INTERRUPT_ENDPOINTs + 1);
-
+/* The 5 bits of a number from 0 to 31 in reverse order */
 static const UCHAR Balance[] = {
     0, 16, 8, 24, 4, 20, 12, 28, 2, 18, 10, 26, 6, 22, 14, 30,
     1, 17, 9, 25, 5, 21, 13, 29, 3, 19, 11, 27, 7, 23, 15, 31
@@ -393,6 +315,41 @@ EHCI_OpenBulkOrControlEndpoint(IN PEHCI_EXTENSION EhciExtension,
     return MP_STATUS_SUCCESS;
 }
 
+/* Chooses the frames and the microframes in which the controller asks an interrupt endpoint */
+static
+VOID
+EHCI_PlaceInterruptEndpoint(
+    _In_ PEHCI_EXTENSION EhciExtension,
+    _In_ PUSBPORT_ENDPOINT_PROPERTIES EndpointProperties,
+    _Inout_ PEHCI_ENDPOINT EhciEndpoint,
+    _Inout_ PEHCI_HCD_QH QH)
+{
+    ULONG Frames = EndpointProperties->Period;
+    ULONG ScheduleMask = EndpointProperties->InterruptScheduleMask;
+    ULONG Offset;
+    ULONG ix;
+
+    if (EndpointProperties->DeviceSpeed == UsbHighSpeed)
+    {
+        for (ix = EndpointProperties->Period; ix < EHCI_MICROFRAMES; ix += EndpointProperties->Period)
+            ScheduleMask |= ScheduleMask << EndpointProperties->Period;
+
+        Frames = max(EndpointProperties->Period / EHCI_MICROFRAMES, 1);
+    }
+
+    ASSERT(Frames != 0 && Frames <= EHCI_FRAMES && (Frames & (Frames - 1)) == 0);
+    ASSERT(EndpointProperties->ScheduleOffset < Frames);
+    ASSERT((UCHAR)ScheduleMask != 0);
+
+    /* The tree of heads has the frames of each period in bit-reversed order */
+    Offset = Balance[EndpointProperties->ScheduleOffset & (Frames - 1)] / (EHCI_FRAMES / Frames);
+    EhciEndpoint->StaticQH = EhciExtension->PeriodicHead[Frames - 1 + Offset];
+
+    QH->sqh.HwQH.EndpointCaps.InterruptMask = (UCHAR)ScheduleMask;
+    if (EndpointProperties->DeviceSpeed != UsbHighSpeed)
+        QH->sqh.HwQH.EndpointCaps.SplitCompletionMask = EndpointProperties->SplitCompletionMask;
+}
+
 MPSTATUS
 NTAPI
 EHCI_OpenInterruptEndpoint(IN PEHCI_EXTENSION EhciExtension,
@@ -407,54 +364,13 @@ EHCI_OpenInterruptEndpoint(IN PEHCI_EXTENSION EhciExtension,
     PEHCI_HCD_TD DummyTD;
     ULONG TdCount;
     ULONG ix;
-    const EHCI_PERIOD * PeriodTable = NULL;
-    ULONG ScheduleOffset;
-    ULONG Idx = 0;
-    UCHAR Period;
 
     DPRINT("EHCI_OpenInterruptEndpoint: EhciExtension - %p, EndpointProperties - %p, EhciEndpoint - %p\n",
            EhciExtension,
            EndpointProperties,
            EhciEndpoint);
 
-    Period = EndpointProperties->Period;
-    ScheduleOffset = EndpointProperties->ScheduleOffset;
-
-    ASSERT(Period < (INTERRUPT_ENDPOINTs + 1));
-
-    while (!(Period & 1))
-    {
-        Idx++;
-        Period >>= 1;
-    }
-
-    ASSERT(Idx < 8);
-
     InitializeListHead(&EhciEndpoint->ListTDs);
-
-    if (EhciEndpoint->EndpointProperties.DeviceSpeed == UsbHighSpeed)
-    {
-        PeriodTable = &pTable[ClassicPeriod[Idx] + ScheduleOffset];
-        EhciEndpoint->PeriodTable = PeriodTable;
-
-        DPRINT("EHCI_OpenInterruptEndpoint: EhciEndpoint - %p, ScheduleMask - %X, Index - %X\n",
-               EhciEndpoint,
-               PeriodTable->ScheduleMask,
-               ClassicPeriod[Idx]);
-
-        EhciEndpoint->StaticQH = EhciExtension->PeriodicHead[PeriodTable->PeriodIdx];
-    }
-    else
-    {
-        EhciEndpoint->PeriodTable = NULL;
-
-        DPRINT("EHCI_OpenInterruptEndpoint: EhciEndpoint - %p, Index - %X\n",
-               EhciEndpoint,
-               ClassicPeriod[Idx]);
-
-        EhciEndpoint->StaticQH = EhciExtension->PeriodicHead[ClassicPeriod[Idx] +
-                                                             ScheduleOffset];
-    }
 
     EhciEndpoint->DmaBufferVA = (PVOID)EndpointProperties->BufferVA;
     EhciEndpoint->DmaBufferPA = EndpointProperties->BufferPA;
@@ -503,18 +419,7 @@ EHCI_OpenInterruptEndpoint(IN PEHCI_EXTENSION EhciExtension,
                                          QH,
                                          QhPA);
 
-    if (EhciEndpoint->EndpointProperties.DeviceSpeed == UsbHighSpeed)
-    {
-        QH->sqh.HwQH.EndpointCaps.InterruptMask = PeriodTable->ScheduleMask;
-    }
-    else
-    {
-        QH->sqh.HwQH.EndpointCaps.InterruptMask =
-        EndpointProperties->InterruptScheduleMask;
-
-        QH->sqh.HwQH.EndpointCaps.SplitCompletionMask =
-        EndpointProperties->SplitCompletionMask;
-    }
+    EHCI_PlaceInterruptEndpoint(EhciExtension, EndpointProperties, EhciEndpoint, QH);
 
     DummyTD = EHCI_AllocTd(EhciExtension, EhciEndpoint);
 
@@ -891,7 +796,7 @@ EHCI_GetQhForFrame(IN PEHCI_EXTENSION EhciExtension,
     //            FrameIdx,
     //            Balance[FrameIdx & 0x1F]);
 
-    return EhciExtension->PeriodicHead[Balance[FrameIdx & (EHCI_FRAMES - 1)]];
+    return EhciExtension->PeriodicHead[EHCI_FRAMES - 1 + Balance[FrameIdx & (EHCI_FRAMES - 1)]];
 }
 
 PEHCI_HCD_QH
@@ -4796,6 +4701,7 @@ EHCI_RebalanceEndpoint(IN PVOID ohciExtension,
 
         if (EhciEndpoint->QH)
         {
+            EHCI_PlaceInterruptEndpoint(EhciExtension, EndpointProperties, EhciEndpoint, EhciEndpoint->QH);
             EHCI_InsertQhInPeriodicList(EhciExtension, EhciEndpoint);
         }
     }

@@ -86,7 +86,15 @@ want = open(sys.argv[2], "rb").read()
 if acl != want:
     raise SystemExit("NTFS-3G returned a different descriptor")
 PYEOF
-    "$fusermount3" -u "$mountpoint" 2>/dev/null || umount "$mountpoint"
+    # The mount can stay busy for a moment after the last file is closed.
+    for _try in 1 2 3 4 5 6 7 8 9 10; do
+        if "$fusermount3" -u "$mountpoint" 2>/dev/null || umount "$mountpoint" 2>/dev/null; then
+            mounted=0
+            return
+        fi
+        sleep 0.2
+    done
+    umount "$mountpoint"
     mounted=0
 }
 

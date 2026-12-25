@@ -1277,6 +1277,8 @@ public:
     NTSTATUS SetObjectId(_In_ const ObjectIdEx* ObjectId);
     NTSTATUS SetObjectIdExtended(_In_reads_bytes_(48) const UCHAR* ExtendedInfo);
     NTSTATUS DeleteObjectId();
+    /* Leaves the index alone */
+    NTSTATUS RemoveObjectIdAttribute();
     NTSTATUS RenameDataStream(_In_opt_ PWSTR OldName, _In_opt_ PWSTR NewName, _In_ BOOLEAN ReplaceIfExists);
     NTSTATUS ReadExtendedAttributes(
         _In_opt_ PUCHAR Buffer,
@@ -1839,9 +1841,6 @@ private:
     NTSTATUS
     InsertObjectIdAttribute(_In_ const ObjectIdEx* ObjectId);
 
-    NTSTATUS
-    RemoveObjectIdAttribute();
-
     // ./write.cpp
     NTSTATUS
     UpdateNonResidentData(_In_ PAttribute TargetAttribute,
@@ -2313,6 +2312,10 @@ public:
 
     /* For the check: a free record in place of one that cannot be read */
     NTSTATUS WriteFreeRecord(_In_ ULONG RecordNumber);
+
+    /* An empty view index file in $Extend; FN_INDEX_VIEW is not set in its $STANDARD_INFORMATION yet */
+    NTSTATUS CreateViewIndexFile(_In_ PFileRecord Parent, _In_ PCWSTR Name, _In_ PCWSTR IndexName,
+                                 _Out_ PFileRecord* File);
 
     ULONGLONG GetMirrorDiskOffset() const { return MFTMirrDiskOffset; }
 

@@ -141,6 +141,7 @@ private:
     ULONG OrphanCapacity = 0;
     LostFile* Lost = NULL;
     ULONG LostCount = 0;
+    BOOLEAN UsnSeen = FALSE;
     ULONG LostCapacity = 0;
     ULONGLONG* NameKeys = NULL;
     ULONG NameKeyCount = 0;
@@ -249,7 +250,8 @@ private:
             Kind != NtfsCheckAttributeListRebuilt && Kind != NtfsCheckClusterRangeNotRepaired &&
             Kind != NtfsCheckBitmapRepairDeferred && Kind != NtfsCheckAttributeListOffsetFixed &&
             Kind != NtfsCheckAttributeDeleted && Kind != NtfsCheckAttributesTruncated &&
-            Kind != NtfsCheckDamagedFileName)
+            Kind != NtfsCheckDamagedFileName && Kind != NtfsCheckIndexFileMade &&
+            Kind != NtfsCheckUsnCleared && Kind != NtfsCheckObjectIdDeleted)
         {
             Out->Errors++;
             Out->FoundErrors++;
@@ -289,6 +291,10 @@ private:
     void MendRecord(_In_ ULONGLONG Number, _Inout_ PUCHAR Record);
     BOOLEAN IsBelowRoot(_In_ ULONGLONG Reference);
     void UpdateEntrySizes();
+    NTSTATUS DeleteExtendFile(_In_ PCWSTR Name);
+    void MakeLinkIndexes();
+    void ClearUsns();
+    NTSTATUS FillLinkIndexes(_In_ BOOLEAN ObjectIds, _In_ BOOLEAN ReparsePoints);
     void CheckNonResidentSizes(_In_ ULONGLONG Number, _In_ BOOLEAN WholeMapping, _In_ PAttribute Attr);
     struct ClusterRange
     {
@@ -654,6 +660,12 @@ VolumeCheck::CheckAttributes(_In_ ULONGLONG Number, _In_ ULONGLONG Owner, _In_ P
                 Names[Owner].Expected++;
                 Names[Owner].ExpectedHash += HashName(Name);
                 RememberNameKey(Owner, HashName(Name));
+            }
+            else if (Attr->AttributeType == TypeStandardInformation &&
+                     Attr->Resident.DataLength >= sizeof(StandardInformationEx))
+            {
+                UsnSeen |= reinterpret_cast<PStandardInformationEx>(reinterpret_cast<PUCHAR>(Attr) +
+                                                                    Attr->Resident.DataOffset)->UpdateSequenceNumber != 0;
             }
             else if (Attr->AttributeType == TypeIndexRoot && Attr->NameLength == 4 &&
                      RtlCompareMemory(reinterpret_cast<PUCHAR>(Attr) + Attr->NameOffset, L"$I30", 8) == 8)
@@ -2185,6 +2197,205 @@ CreateLostDirectory(_In_ PVolume V,
     return Status;
 }
 
+/* One entry for each object ID and reparse point. As with Windows' chkdsk the first file keeps an ID that occurs twice. */
+NTSTATUS
+VolumeCheck::FillLinkIndexes(_In_ BOOLEAN ObjectIds, _In_ BOOLEAN ReparsePoints)
+{
+    for (ULONGLONG Number = 0; Number < RecordCount; Number++)
+    {
+        ULONGLONG Reference;
+        ObjectIdEx ObjectId;
+        PAttribute Attr;
+        PFileRecord File;
+        NTSTATUS Status = STATUS_SUCCESS;
+        ULONG Tag = 0, Length = sizeof(Tag);
+
+        if (!TestBit(InUseMap, Number) || !NT_SUCCESS(V->MFT->GetFileRecord((ULONG)Number, &File)))
+            continue;
+        if (File->Header->BaseFileRecord == 0 && (File->Header->Flags & FR_IN_USE))
+        {
+            Reference = ((ULONGLONG)File->Header->SequenceNumber << 48) | Number;
+            if (ObjectIds && NT_SUCCESS(File->ReadObjectId(&ObjectId)))
+            {
+                Status = NtfsUpdateObjectIdIndex(V, &ObjectId, Reference, FALSE);
+                if (Status == STATUS_DUPLICATE_NAME)
+                {
+                    Status = File->RemoveObjectIdAttribute();
+                    if (NT_SUCCESS(Status))
+                        Event(NtfsCheckObjectIdDeleted, Number, 0);
+                }
+            }
+            Attr = ReparsePoints && NT_SUCCESS(Status) ? File->GetAttribute(TypeReparsePoint, NULL) : NULL;
+            if (Attr && NT_SUCCESS(File->CopyData(Attr, reinterpret_cast<PUCHAR>(&Tag), &Length, 0)) && Length == 0)
+                Status = NtfsUpdateReparseIndex(V, Tag, Reference, FALSE);
+        }
+        delete File;
+        if (!NT_SUCCESS(Status))
+            return Status;
+    }
+    return STATUS_SUCCESS;
+}
+
+NTSTATUS
+VolumeCheck::DeleteExtendFile(_In_ PCWSTR Name)
+{
+    WCHAR Path[24] = L"\\$Extend\\";
+
+    RtlCopyMemory(Path + 9, Name, sizeof(WCHAR) * (NtfsWcsLen(Name) + 1));
+    return V->MFT->DeleteFile(Path, FALSE);
+}
+
+/*
+ * Windows marks a volume dirty that has no $ObjId or $Reparse, and new
+ * reparse points and object IDs need them. FN_INDEX_VIEW is set in the
+ * $STANDARD_INFORMATION last: a file without it was not filled to the end,
+ * so it is made again. One that cannot be filled is deleted, and the volume
+ * stays dirty.
+ */
+void
+VolumeCheck::MakeLinkIndexes()
+{
+    static const PCWSTR FileNames[2] = { L"$ObjId", L"$Reparse" };
+    static const PCWSTR IndexNames[2] = { L"$O", L"$R" };
+    PFileRecord Extend, Files[2] = { NULL, NULL };
+    PAttribute Attr;
+    NTSTATUS Filled;
+
+    if (!TestBit(InUseMap, _Extend) || !TestBit(DirectoryMap, _Extend))
+        return;
+    for (ULONG Index = 0; Index < 2; Index++)
+    {
+        WCHAR Name[16];
+        NTSTATUS Status;
+
+        /* A volume of an old version has no $Extend here. Read it again, the first file changes it. */
+        if (!NT_SUCCESS(V->MFT->GetFileRecord(_Extend, &Extend)))
+            break;
+        RtlCopyMemory(Name, FileNames[Index], (NtfsWcsLen(FileNames[Index]) + 1) * sizeof(WCHAR));
+        Status = V->MFT->GetFileRecordInDirectory(Extend, Name, &Files[Index]);
+        if (NT_SUCCESS(Status))
+        {
+            BOOLEAN Unfinished;
+
+            Attr = Files[Index]->GetAttribute(TypeStandardInformation, NULL);
+            Unfinished = Attr && !Attr->IsNonResident &&
+                !(reinterpret_cast<PStandardInformationEx>(GetResidentDataPointer(Attr))->FilePermissions & FN_INDEX_VIEW);
+            delete Files[Index];
+            Files[Index] = NULL;
+            if (Unfinished)
+            {
+                delete Extend;
+                Status = DeleteExtendFile(Name);
+                if (!NT_SUCCESS(Status))
+                {
+                    Event(NtfsCheckIndexFileNotMade, Index, (ULONG)Status);
+                    continue;
+                }
+                if (!NT_SUCCESS(V->MFT->GetFileRecord(_Extend, &Extend)))
+                    break;
+                Status = STATUS_NOT_FOUND;
+            }
+        }
+        if (Status == STATUS_NOT_FOUND || Status == STATUS_OBJECT_NAME_NOT_FOUND)
+        {
+            Files[Index] = NULL;
+            Status = V->MFT->CreateViewIndexFile(Extend, FileNames[Index], IndexNames[Index], &Files[Index]);
+            if (!NT_SUCCESS(Status))
+                Event(NtfsCheckIndexFileNotMade, Index, (ULONG)Status);
+        }
+        delete Extend;
+    }
+
+    if (!Files[0] && !Files[1])
+        return;
+    Filled = V->FlushVolume();
+    /* Each on its own: without room for one of them the other can still be complete. */
+    for (ULONG Index = 0; Index < 2; Index++)
+    {
+        PFileRecord File;
+        NTSTATUS Status = Filled;
+
+        if (!Files[Index])
+            continue;
+        if (NT_SUCCESS(Status))
+            Status = FillLinkIndexes(Index == 0, Index == 1);
+        if (NT_SUCCESS(Status))
+            Status = V->FlushVolume();
+        /* Filling the index changed the record. */
+        if (NT_SUCCESS(Status))
+            Status = V->MFT->GetFileRecord(Files[Index]->RecordNumber, &File);
+        if (NT_SUCCESS(Status))
+        {
+            Attr = File->GetAttribute(TypeStandardInformation, NULL);
+            Status = STATUS_FILE_CORRUPT_ERROR;
+            if (Attr && !Attr->IsNonResident)
+            {
+                reinterpret_cast<PStandardInformationEx>(GetResidentDataPointer(Attr))->FilePermissions |= FN_INDEX_VIEW;
+                Status = V->MFT->WriteFileRecordToMFT(File);
+            }
+            delete File;
+        }
+        if (NT_SUCCESS(Status))
+        {
+            Event(NtfsCheckIndexFileMade, Files[Index]->RecordNumber, Index);
+            Out->ResetIndexes++;
+        }
+        else
+        {
+            Event(NtfsCheckIndexFileNotMade, Index, (ULONG)Status);
+            DeleteExtendFile(FileNames[Index]);
+        }
+        delete Files[Index];
+    }
+}
+
+/* A new journal starts at 0, and Windows' chkdsk reports files with a higher USN than its end. */
+void
+VolumeCheck::ClearUsns()
+{
+    WCHAR Name[] = L"$UsnJrnl";
+    PFileRecord Extend, File;
+    ULONGLONG Cleared = 0, Failed = 0;
+    NTSTATUS Status;
+
+    if (!UsnSeen || !TestBit(InUseMap, _Extend) || !TestBit(DirectoryMap, _Extend) ||
+        !NT_SUCCESS(V->MFT->GetFileRecord(_Extend, &Extend)))
+        return;
+    Status = V->MFT->GetFileRecordInDirectory(Extend, Name, &File);
+    delete Extend;
+    if (NT_SUCCESS(Status))
+        delete File;
+    if (Status != STATUS_NOT_FOUND && Status != STATUS_OBJECT_NAME_NOT_FOUND)
+        return;
+
+    for (ULONGLONG Number = 0; Number < RecordCount; Number++)
+    {
+        PStandardInformationEx Standard;
+        PAttribute Attr;
+
+        if (!TestBit(InUseMap, Number) || !NT_SUCCESS(V->MFT->GetFileRecord((ULONG)Number, &File)))
+            continue;
+        Attr = File->Header->BaseFileRecord == 0 ? File->GetAttribute(TypeStandardInformation, NULL) : NULL;
+        if (Attr && !Attr->IsNonResident && Attr->Resident.DataLength >= sizeof(StandardInformationEx))
+        {
+            Standard = reinterpret_cast<PStandardInformationEx>(GetResidentDataPointer(Attr));
+            if (Standard->UpdateSequenceNumber != 0)
+            {
+                Standard->UpdateSequenceNumber = 0;
+                if (NT_SUCCESS(V->MFT->WriteFileRecordToMFT(File)))
+                    Cleared++;
+                else
+                    Failed++;
+            }
+        }
+        delete File;
+    }
+    if (Cleared)
+        Event(NtfsCheckUsnCleared, Cleared, 0);
+    if (Failed)
+        Event(NtfsCheckUsnNotCleared, Failed, 0);
+}
+
 void
 VolumeCheck::RecoverLostFiles()
 {
@@ -3625,6 +3836,8 @@ VolumeCheck::Run(_In_ BOOLEAN Repair)
         DropTakenNames();
         RelinkOrphans();
         RecoverLostFiles();
+        MakeLinkIndexes();
+        ClearUsns();
     }
     else if (RepairIndexes && Out->ResetIndexes)
     {

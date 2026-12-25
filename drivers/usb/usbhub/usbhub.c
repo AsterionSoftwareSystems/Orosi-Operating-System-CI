@@ -104,15 +104,53 @@ USBH_IsVirtualXhciPort(
 }
 
 /* A removed device that is still plugged in keeps its object on the port. */
-static
 BOOLEAN
 USBH_IsRemovedDeviceOnPort(
     _In_ PUSBHUB_FDO_EXTENSION HubExtension,
     _In_ USHORT Port)
 {
-    PDEVICE_OBJECT PortDevice = HubExtension->PortData[Port - 1].DeviceObject;
+    PDEVICE_OBJECT PortDevice;
+    BOOLEAN Removed;
+    KIRQL Irql;
 
-    return PortDevice && (PdoExt(PortDevice)->PortPdoFlags & USBHUB_PDO_FLAG_REMOVED);
+    KeAcquireSpinLock(&HubExtension->RelationsWorkerSpinLock, &Irql);
+    PortDevice = HubExtension->PortData[Port - 1].DeviceObject;
+    Removed = PortDevice && (PdoExt(PortDevice)->PortPdoFlags & USBHUB_PDO_FLAG_REMOVED);
+    KeReleaseSpinLock(&HubExtension->RelationsWorkerSpinLock, Irql);
+
+    return Removed;
+}
+
+/* Takes a removed device off its port. PdoList holds it until the next bus relations, or until the hub is removed. */
+BOOLEAN
+USBH_GiveUpRemovedDevice(
+    _In_ PUSBHUB_FDO_EXTENSION HubExtension,
+    _In_ USHORT Port,
+    _In_ USB_CONNECTION_STATUS ConnectionStatus)
+{
+    PUSBHUB_PORT_DATA PortData = &HubExtension->PortData[Port - 1];
+    PUSBHUB_PORT_PDO_EXTENSION PortExtension;
+    BOOLEAN GivenUp = FALSE;
+    KIRQL Irql;
+
+    KeAcquireSpinLock(&HubExtension->RelationsWorkerSpinLock, &Irql);
+
+    if (PortData->DeviceObject && (PdoExt(PortData->DeviceObject)->PortPdoFlags & USBHUB_PDO_FLAG_REMOVED))
+    {
+        PortExtension = PdoExt(PortData->DeviceObject);
+        PortExtension->PortPdoFlags |= USBHUB_PDO_FLAG_DELETE_PENDING;
+        PortExtension->EnumFlags &= ~USBHUB_ENUM_FLAG_DEVICE_PRESENT;
+        InsertTailList(&HubExtension->PdoList, &PortExtension->PortLink);
+
+        PortData->DeviceObject = NULL;
+        PortData->ConnectionStatus = ConnectionStatus;
+        PortData->SynthConnectPending = FALSE;
+        GivenUp = TRUE;
+    }
+
+    KeReleaseSpinLock(&HubExtension->RelationsWorkerSpinLock, Irql);
+
+    return GivenUp;
 }
 
 static
@@ -2467,26 +2505,16 @@ USBH_ProcessPortStateChange(IN PUSBHUB_FDO_EXTENSION HubExtension,
                                  USBHUB_FEATURE_C_PORT_CONNECTION);
 
         PortData = &HubExtension->PortData[Port - 1];
-        PortDevice = PortData->DeviceObject;
 
-        if (USBH_IsRemovedDeviceOnPort(HubExtension, Port))
+        if (USBH_GiveUpRemovedDevice(HubExtension, Port, Connected ? DeviceConnected : NoDeviceConnected))
         {
             /* It was pulled out: the Plug and Play manager removes the old object, and a device plugged in since then gets a new one. */
-            PortExtension = PortDevice->DeviceExtension;
-
-            KeAcquireSpinLock(&HubExtension->RelationsWorkerSpinLock, &Irql);
-            PortExtension->PortPdoFlags |= USBHUB_PDO_FLAG_DELETE_PENDING;
-            PortExtension->EnumFlags &= ~USBHUB_ENUM_FLAG_DEVICE_PRESENT;
-            PortExtension->HubExtension = NULL;
-            PortData->DeviceObject = NULL;
-            PortData->ConnectionStatus = Connected ? DeviceConnected : NoDeviceConnected;
-            PortData->SynthConnectPending = FALSE;
-            KeReleaseSpinLock(&HubExtension->RelationsWorkerSpinLock, Irql);
-
             HubExtension->HubFlags |= USBHUB_FDO_FLAG_DO_ENUMERATION;
             IoInvalidateDeviceRelations(HubExtension->LowerPDO, BusRelations);
             return;
         }
+
+        PortDevice = PortData->DeviceObject;
 
         if (Connected && PortDevice)
         {

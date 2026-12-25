@@ -822,6 +822,17 @@ NTAPI
 USBH_CheckHubIdle(
   IN PUSBHUB_FDO_EXTENSION HubExtension);
 
+BOOLEAN
+USBH_IsRemovedDeviceOnPort(
+  _In_ PUSBHUB_FDO_EXTENSION HubExtension,
+  _In_ USHORT Port);
+
+BOOLEAN
+USBH_GiveUpRemovedDevice(
+  _In_ PUSBHUB_FDO_EXTENSION HubExtension,
+  _In_ USHORT Port,
+  _In_ USB_CONNECTION_STATUS ConnectionStatus);
+
 VOID
 NTAPI
 USBH_CheckIdleDeferred(

@@ -16,6 +16,7 @@
 
 #include <commctrl.h>
 #include <shellapi.h>
+#include <shlobj.h>
 #include <shlwapi.h>
 #include <windowsx.h>
 
@@ -28,10 +29,13 @@
 
 namespace sw = orosi::software;
 
+extern "C" HINSTANCE hApplet;
+
 namespace {
 
 constexpr wchar_t window_class[] = L"OrosiProgramsAndFeatures";
 constexpr UINT WM_INVENTORY = WM_APP + 1;
+constexpr UINT WM_PF_HOME = WM_APP + 2;
 constexpr int column_count = 5;
 
 enum : int
@@ -93,6 +97,25 @@ struct Page
     bool loading = false;
     bool problems = false;
     bool refresh_again = false;
+    bool destroyed = false;
+    int depth = 0;
+    IShellBrowser* browser = nullptr; /* set when the page is a view of an Explorer window */
+    Page() = default;
+    Page(const Page&) = delete;
+    ~Page()
+    {
+        if (small_icons)
+            ImageList_Destroy(small_icons);
+        if (large_icons)
+            ImageList_Destroy(large_icons);
+        if (detail_icon)
+            DestroyIcon(detail_icon);
+        DeleteObject(font);
+        DeleteObject(bold);
+        DeleteObject(big);
+        if (browser)
+            browser->Release();
+    }
 
     int scale(int value) const { return MulDiv(value, dpi, 96); }
     HWND item(int id) const { return GetDlgItem(window, id); }
@@ -423,6 +446,8 @@ DWORD WINAPI load_thread(void* parameter)
 
 void refresh(Page& page)
 {
+    if (page.stop.stop_requested())
+        return;
     if (page.loading)
     {
         page.refresh_again = true;
@@ -802,7 +827,7 @@ void on_command(Page& page, int id, int code)
     case cmd_details_pane: page.details_pane = !page.details_pane; layout(page); break;
     case cmd_left_pane: page.left_pane = !page.left_pane; layout(page); break;
     case cmd_refresh: refresh(page); break;
-    case cmd_close: PostMessageW(page.window, WM_CLOSE, 0, 0); break;
+    case cmd_close: PostMessageW(GetAncestor(page.window, GA_ROOT), WM_CLOSE, 0, 0); break;
     case IDCANCEL: SetDlgItemTextW(page.window, ctl_search, L""); break;
     case cmd_view_large:
     case cmd_view_small:
@@ -844,7 +869,13 @@ LRESULT on_notify(Page& page, NMHDR* header)
     else if (header->code == NM_CLICK || header->code == NM_RETURN)
     {
         if (header->idFrom == ctl_home)
-            ShellExecuteW(page.window, nullptr, L"control.exe", nullptr, nullptr, SW_SHOWNORMAL);
+        {
+            /* Posted: browsing destroys this view and with it the link being handled */
+            if (page.browser)
+                PostMessageW(page.window, WM_PF_HOME, 0, 0);
+            else
+                ShellExecuteW(page.window, nullptr, L"control.exe", nullptr, nullptr, SW_SHOWNORMAL);
+        }
         else if (header->idFrom == ctl_features)
             ShellExecuteW(page.window, nullptr, L"OptionalFeatures.exe", nullptr, nullptr, SW_SHOWNORMAL);
         else if (header->idFrom == ctl_details)
@@ -929,6 +960,136 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lp
     return DefWindowProcW(window, message, wparam, lparam);
 }
 
+constexpr wchar_t view_class[] = L"OrosiProgramsAndFeaturesView";
+constexpr UINT WM_PF_EDITKEY = WM_APP + 3;
+
+/* The keys both hosts share; true when the message is used up */
+bool page_key(Page& page, MSG& message)
+{
+    if (message.message == WM_KEYDOWN && (message.hwnd == page.window || IsChild(page.window, message.hwnd)))
+    {
+        if (message.wParam == VK_F5)
+        {
+            refresh(page);
+            return true;
+        }
+        if (message.wParam == VK_F3 || (message.wParam == 'F' && GetKeyState(VK_CONTROL) < 0))
+        {
+            SetFocus(page.item(ctl_search));
+            return true;
+        }
+        if (message.wParam == VK_RETURN && message.hwnd == page.list)
+        {
+            run_action(page, sw::Action::uninstall);
+            return true;
+        }
+    }
+    return false;
+}
+
+/* The browser can destroy the view while an uninstaller or a message box pumps
+   messages, so the page is freed only when no handler of it is on the stack */
+LRESULT CALLBACK view_proc(HWND window, UINT message, WPARAM wparam, LPARAM lparam)
+{
+    Page* page = reinterpret_cast<Page*>(GetWindowLongPtrW(window, GWLP_USERDATA));
+    if (message == WM_NCCREATE)
+        page = static_cast<Page*>(reinterpret_cast<CREATESTRUCTW*>(lparam)->lpCreateParams);
+    if (!page)
+        return DefWindowProcW(window, message, wparam, lparam);
+
+    ++page->depth;
+    LRESULT result = 0;
+    if (message == WM_PF_EDITKEY)
+    {
+        if (wparam == VK_F5)
+            refresh(*page);
+        else if (wparam == VK_ESCAPE)
+            SetDlgItemTextW(window, ctl_search, L"");
+        else if (wparam == VK_TAB)
+            SetFocus(GetNextDlgTabItem(window, page->item(ctl_search), GetKeyState(VK_SHIFT) < 0));
+    }
+    else if (message == WM_PF_HOME)
+    {
+        PIDLIST_ABSOLUTE pidl = nullptr;
+        IShellBrowser* browser = page->browser;
+        if (browser && SUCCEEDED(SHGetSpecialFolderLocation(window, CSIDL_CONTROLS, &pidl)))
+        {
+            browser->AddRef();
+            browser->BrowseObject(pidl, SBSP_SAMEBROWSER | SBSP_ABSOLUTE);
+            browser->Release();
+            ILFree(pidl);
+        }
+    }
+    else if (message != WM_GETMINMAXINFO && message != WM_CLOSE && message != WM_ACTIVATE)
+    {
+        result = window_proc(window, message, wparam, lparam);
+    }
+    else
+    {
+        result = DefWindowProcW(window, message, wparam, lparam);
+    }
+    if (message == WM_NCDESTROY)
+    {
+        page->destroyed = true;
+        SetWindowLongPtrW(window, GWLP_USERDATA, 0);
+    }
+    if (--page->depth == 0 && page->destroyed)
+        delete page;
+    return result;
+}
+
+/* Explorer dispatches an edit control's keys without asking the view */
+LRESULT CALLBACK search_proc(HWND window, UINT message, WPARAM wparam, LPARAM lparam, UINT_PTR id, DWORD_PTR)
+{
+    if (message == WM_KEYDOWN && (wparam == VK_TAB || wparam == VK_ESCAPE || wparam == VK_F5))
+    {
+        SendMessageW(GetParent(window), WM_PF_EDITKEY, wparam, 0);
+        return 0;
+    }
+    if (message == WM_CHAR && (wparam == VK_TAB || wparam == VK_ESCAPE))
+        return 0;
+    if (message == WM_NCDESTROY)
+        RemoveWindowSubclass(window, search_proc, id);
+    return DefSubclassProc(window, message, wparam, lparam);
+}
+
+HWND create_view(HINSTANCE instance, HWND parent, const RECT& rect, IShellBrowser* browser)
+{
+    INITCOMMONCONTROLSEX controls{sizeof(controls), ICC_LISTVIEW_CLASSES | ICC_LINK_CLASS | ICC_STANDARD_CLASSES};
+    InitCommonControlsEx(&controls);
+
+    auto page = std::make_unique<Page>();
+    page->instance = instance;
+    HDC screen = GetDC(nullptr);
+    page->dpi = GetDeviceCaps(screen, LOGPIXELSX);
+    ReleaseDC(nullptr, screen);
+
+    WNDCLASSEXW cls{};
+    cls.cbSize = sizeof(cls);
+    cls.lpfnWndProc = view_proc;
+    cls.hInstance = instance;
+    cls.hCursor = LoadCursorW(nullptr, MAKEINTRESOURCEW(32512));
+    cls.hbrBackground = GetSysColorBrush(COLOR_WINDOW);
+    cls.lpszClassName = view_class;
+    if (!RegisterClassExW(&cls) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS)
+        return nullptr;
+
+    page->browser = browser;
+    if (browser)
+        browser->AddRef();
+    Page* raw = page.release(); /* view_proc frees it */
+    HWND window = CreateWindowExW(WS_EX_CONTROLPARENT, view_class, nullptr,
+                                  WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN | WS_CLIPSIBLINGS, rect.left, rect.top,
+                                  rect.right - rect.left, rect.bottom - rect.top, parent, nullptr, instance, raw);
+    if (window)
+    {
+        SetWindowSubclass(raw->item(ctl_search), search_proc, 0, 0);
+        update_commands(*raw);
+        refresh(*raw);
+    }
+    return window;
+}
+
 void run_page(HINSTANCE instance)
 {
     if (HWND existing = FindWindowW(window_class, nullptr))
@@ -978,24 +1139,8 @@ void run_page(HINSTANCE instance)
         MSG message;
         while (IsWindow(window) && GetMessageW(&message, nullptr, 0, 0) > 0)
         {
-            if (message.message == WM_KEYDOWN && (message.hwnd == window || IsChild(window, message.hwnd)))
-            {
-                if (message.wParam == VK_F5)
-                {
-                    refresh(page);
-                    continue;
-                }
-                if (message.wParam == VK_F3 || (message.wParam == 'F' && GetKeyState(VK_CONTROL) < 0))
-                {
-                    SetFocus(page.item(ctl_search));
-                    continue;
-                }
-                if (message.wParam == VK_RETURN && message.hwnd == page.list)
-                {
-                    run_action(page, sw::Action::uninstall);
-                    continue;
-                }
-            }
+            if (page_key(page, message))
+                continue;
             if (!IsDialogMessageW(window, &message))
             {
                 TranslateMessage(&message);
@@ -1004,13 +1149,6 @@ void run_page(HINSTANCE instance)
         }
     }
 
-    ImageList_Destroy(page.small_icons);
-    ImageList_Destroy(page.large_icons);
-    if (page.detail_icon)
-        DestroyIcon(page.detail_icon);
-    DeleteObject(page.font);
-    DeleteObject(page.bold);
-    DeleteObject(page.big);
     UnregisterClassW(window_class, instance);
 }
 
@@ -1026,4 +1164,42 @@ extern "C" void ShowProgramsAndFeatures(HINSTANCE instance)
     {
         OutputDebugStringW(L"appwiz: Programs and Features stopped on an exception\n");
     }
+}
+
+/* The page as a child of an Explorer window (shell32, the Programs and Features folder) */
+extern "C" HWND WINAPI ProgramsAndFeaturesCreateView(HWND parent, const RECT* rect, IShellBrowser* browser)
+{
+    try
+    {
+        return create_view(hApplet, parent, *rect, browser);
+    }
+    catch (...)
+    {
+        return nullptr;
+    }
+}
+
+/* A key from the hosting browser; TRUE when the page used it */
+extern "C" BOOL WINAPI ProgramsAndFeaturesTranslateKey(HWND view, MSG* message)
+{
+    wchar_t name[ARRAYSIZE(view_class) + 1];
+    if (!message || GetWindowThreadProcessId(view, nullptr) != GetCurrentThreadId() ||
+        !GetClassNameW(view, name, ARRAYSIZE(name)) || wcscmp(name, view_class))
+        return FALSE;
+    Page* page = reinterpret_cast<Page*>(GetWindowLongPtrW(view, GWLP_USERDATA));
+    if (!page)
+        return FALSE;
+
+    ++page->depth;
+    BOOL used = FALSE;
+    try
+    {
+        used = page_key(*page, *message) || (IsChild(view, message->hwnd) && IsDialogMessageW(view, message));
+    }
+    catch (...)
+    {
+    }
+    if (--page->depth == 0 && page->destroyed)
+        delete page;
+    return used;
 }

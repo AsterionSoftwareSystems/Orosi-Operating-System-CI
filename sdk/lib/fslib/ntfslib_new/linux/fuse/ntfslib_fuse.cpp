@@ -6054,6 +6054,20 @@ main(int Argc, char** Argv)
         return 0;
     }
 
+    if (strcmp(Argv[First], "--reports-dirty") == 0 && First + 2 == Argc)
+    {
+        USHORT Flags = 0;
+
+        Status = OpenImageWritable(Argv[First + 1], &State);
+        if (NT_SUCCESS(Status))
+            Status = NtfsVolumeQueryFlags(State.Volume, &Flags);
+        if (!NT_SUCCESS(Status))
+            return 1;
+        puts(NtfsVolumeReportsDirty(State.Volume, Flags) ? "dirty" : "clean");
+        CloseImage(&State);
+        return 0;
+    }
+
     if (strcmp(Argv[First], "--check") == 0)
     {
         NtfsCheckResult Check;
@@ -6065,8 +6079,10 @@ main(int Argc, char** Argv)
             PrintUsage(Argv[0]);
             return 2;
         }
+        NtfsSetLogRepairMode(Fix ? TRUE : FALSE);
         Status = Fix ? OpenImageWritable(Argv[First + 1], &State)
                      : OpenImage(Argv[First + 1], false, &State);
+        NtfsSetLogRepairMode(FALSE);
         if (NT_SUCCESS(Status))
             Status = NtfsVolumeQueryFlags(State.Volume, &Flags);
         if (NT_SUCCESS(Status))

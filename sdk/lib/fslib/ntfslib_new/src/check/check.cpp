@@ -16,6 +16,7 @@
 #define CHECK_BITMAP_CHUNK      0x10000
 #define CHECK_FIRST_USER_RECORD NTFS_FIRST_USER_FILE_RECORD
 #define CHECK_FOLDER_DEPTH 4096
+#define CHECK_FOLDER_READS 100000
 #define CHECK_DOS_NAME 2
 #define CHECK_RETRY_CLUSTERS    0x10000
 
@@ -91,7 +92,7 @@ public:
         delete[] Names;
         delete[] Records;
         delete[] MendBuffer;
-        delete[] EmptiedMap;
+        delete[] StaleSizeMap;
         delete[] Dangling;
         delete[] Corrupt;
         delete[] Orphans;
@@ -175,10 +176,14 @@ private:
     /* One file record, then the NUL-terminated name of its file. */
     PUCHAR MendBuffer = NULL;
     PWSTR MendName = NULL;
+    /* The folder IsBelowRoot looked at last, and all its reads: a damaged tree must not hold up a start for hours. */
+    ULONGLONG LastFolder = ~0ULL;
+    BOOLEAN LastFolderBelowRoot = FALSE;
+    ULONG FolderReads = 0;
     /* Clusters the size of $Bitmap covers, or all if it is unknown. */
     ULONGLONG BitmapClusters = ~0ULL;
     /* Files whose unnamed $DATA was replaced by an empty one. */
-    PUCHAR EmptiedMap = NULL;
+    PUCHAR StaleSizeMap = NULL;
 
     static BOOLEAN TestBit(_In_ const UCHAR* Map, _In_ ULONGLONG Bit)
     {
@@ -283,7 +288,7 @@ private:
     BOOLEAN IsAttributeDamaged(_In_ PAttribute Attr, _Out_ NtfsCheckEvent* Kind, _Out_ PULONGLONG Detail);
     void MendRecord(_In_ ULONGLONG Number, _Inout_ PUCHAR Record);
     BOOLEAN IsBelowRoot(_In_ ULONGLONG Reference);
-    void ClearEmptiedSizes();
+    void UpdateEntrySizes();
     void CheckNonResidentSizes(_In_ ULONGLONG Number, _In_ BOOLEAN WholeMapping, _In_ PAttribute Attr);
     struct ClusterRange
     {
@@ -708,7 +713,13 @@ VolumeCheck::IsBelowRoot(_In_ ULONGLONG Reference)
     PFileRecordHeader Header = reinterpret_cast<PFileRecordHeader>(Folder);
     BOOLEAN Below = FALSE;
 
-    for (ULONG Depth = 0; Folder && Depth < CHECK_FOLDER_DEPTH; Depth++)
+    if (Reference == LastFolder)
+    {
+        delete[] Folder;
+        return LastFolderBelowRoot;
+    }
+    LastFolder = Reference;
+    for (ULONG Depth = 0; Folder && Depth < CHECK_FOLDER_DEPTH && FolderReads < CHECK_FOLDER_READS; Depth++, FolderReads++)
     {
         ULONGLONG Number = Reference & 0x0000FFFFFFFFFFFFULL;
         USHORT Expected = (USHORT)(Reference >> 48);
@@ -749,6 +760,7 @@ VolumeCheck::IsBelowRoot(_In_ ULONGLONG Reference)
             break;
     }
     delete[] Folder;
+    LastFolderBelowRoot = Below;
     return Below;
 }
 
@@ -919,23 +931,36 @@ VolumeCheck::MendRecord(_In_ ULONGLONG Number, _Inout_ PUCHAR Record)
         Event(NtfsCheckAttributesTruncated, Number, 0);
     if (!HasData && !Directory)
     {
-        SetBit(EmptiedMap, Number);
+        SetBit(StaleSizeMap, Number);
         Event(NtfsCheckDataAttributeInserted, Number, 0);
     }
 }
 
-/* A directory listing takes the sizes from the index entries: show the emptied files as empty. */
+/* A directory listing takes the sizes from the index entries, and a file that got a new entry must not look empty. */
 void
-VolumeCheck::ClearEmptiedSizes()
+VolumeCheck::UpdateEntrySizes()
 {
     for (ULONGLONG Number = 0; Number < RecordCount; Number++)
     {
+        ULONGLONG Allocated = 0, DataSize = 0;
         PFileRecord File;
 
-        if (!TestBit(EmptiedMap, Number) || !TestBit(InUseMap, Number) || !NT_SUCCESS(LoadLiveRecord(Number, &File)))
+        if (!TestBit(StaleSizeMap, Number) || !TestBit(InUseMap, Number) || !NT_SUCCESS(LoadLiveRecord(Number, &File)))
             continue;
+        if (!(File->Header->Flags & FR_IS_DIRECTORY))
+        {
+            PAttribute Data = File->GetAttribute(TypeData, NULL);
+
+            if (Data)
+                DataSize = GetAttributeDataSize(Data);
+            if (Data && Data->IsNonResident)
+                Allocated = (Data->Flags & (ATTR_COMPRESSION_MASK | ATTR_SPARSE)) ? Data->NonResident.CompressedDataSize
+                                                                                  : Data->NonResident.AllocatedSize;
+            else
+                Allocated = (DataSize + 7) & ~7ULL;
+        }
         /* On failure the listing keeps the old size until the file is next written. */
-        if (NT_SUCCESS(File->SynchronizeFileNameSizes(0, 0)))
+        if (NT_SUCCESS(File->SynchronizeFileNameSizes(Allocated, DataSize)))
             (void)V->MFT->WriteFileRecordToMFT(File);
         delete File;
     }
@@ -1077,9 +1102,10 @@ VolumeCheck::CheckRecord(_In_ ULONGLONG Number, _Inout_ PUCHAR Record)
             if (Owner != 0 && Owner < RecordCount)
                 SetBit(ExtendedMap, Owner);
         }
+        if (Allocated)
+            Event(NtfsCheckRecordCorrupt, Number, 0);
         if (Allocated && Number >= CHECK_FIRST_USER_RECORD)
         {
-            Event(NtfsCheckRecordCorrupt, Number, 0);
             RememberCorrupt(Number, RecordFaults - Faults, FALSE);
         }
         return;
@@ -1497,6 +1523,11 @@ VolumeCheck::RepairRecordsPass()
                         NT_SUCCESS(V->WriteVolume(DiskOffset, RecordSize, Record));
             }
         }
+        else
+        {
+            /* Windows reads the old content when it uses the record again, and then asks for a full check. */
+            Freed = NT_SUCCESS(V->MFT->WriteFreeRecord((ULONG)Number));
+        }
         if (!Freed)
         {
             StructuralErrors += Corrupt[Index].Faults;
@@ -1707,6 +1738,8 @@ VolumeCheck::RelinkOrphans()
                 {
                     Relinked++;
                     Event(NtfsCheckNameRelinked, Number, Parent);
+                    if (StaleSizeMap)
+                        SetBit(StaleSizeMap, Number);
                 }
                 else
                 {
@@ -2248,6 +2281,8 @@ VolumeCheck::RecoverLostFiles()
             {
                 Out->Errors--;
                 Out->RecoveredFiles++;
+                if (StaleSizeMap)
+                    SetBit(StaleSizeMap, Lost[Other].Number);
                 Event(NtfsCheckFileRecovered, Lost[Other].Number,
                       Target ? Target->RecordNumber : Found->RecordNumber);
             }
@@ -3498,8 +3533,8 @@ VolumeCheck::Run(_In_ BOOLEAN Repair)
     {
         CrossMap = AllocateMap(ClusterCount);
         MendBuffer = new(PagedPool, TAG_NTFS) UCHAR[RecordSize + (NTFS_MAX_FILE_NAME_LENGTH + 1) * sizeof(WCHAR)];
-        EmptiedMap = AllocateMap(RecordCount);
-        if (!CrossMap || !MendBuffer || !EmptiedMap)
+        StaleSizeMap = AllocateMap(RecordCount);
+        if (!CrossMap || !MendBuffer || !StaleSizeMap)
             return STATUS_INSUFFICIENT_RESOURCES;
         MendName = reinterpret_cast<PWSTR>(MendBuffer + RecordSize);
         LoadBitmapSize();
@@ -3601,7 +3636,7 @@ VolumeCheck::Run(_In_ BOOLEAN Repair)
     if (NT_SUCCESS(Status) && RepairRecords && CrossLinkCount && StructuralErrors == CrossLinkCount)
         ResolveCrossLinks();
     if (NT_SUCCESS(Status) && RepairIndexes)
-        ClearEmptiedSizes();
+        UpdateEntrySizes();
     return Status;
 }
 
@@ -3650,9 +3685,8 @@ VerifyCheckedShape(
     }
 }
 
-extern "C"
-NTSTATUS
-NtfsVolumeCheck(
+static NTSTATUS
+CheckAndVerify(
     _In_ PNtfsVolume DiskVolume,
     _In_ BOOLEAN Repair,
     _In_opt_ PNtfsCheckCallback Callback,
@@ -3711,5 +3745,142 @@ NtfsVolumeCheck(
     }
     if (NT_SUCCESS(Status))
         VerifyCheckedShape(DiskVolume, Callback, Context, Result);
+    return Status;
+}
+
+struct SystemListContext
+{
+    PVolume DiskVolume;
+    PUCHAR Buffer;
+    BOOLEAN Torn;
+};
+
+static BOOLEAN
+IsRecordReadable(_In_ PVolume DiskVolume, _In_ ULONGLONG Number, _Out_ PUCHAR Buffer)
+{
+    ULONG Size = DiskVolume->MFT->FileRecordSize;
+    ULONGLONG Offset;
+
+    RtlZeroMemory(Buffer, Size);
+    return NT_SUCCESS(DiskVolume->MFT->GetFileRecordDiskOffset(Number, &Offset)) &&
+           NT_SUCCESS(DiskVolume->ReadVolume(Offset, Size, Buffer)) &&
+           RtlCompareMemory(Buffer, "FILE", 4) == 4 &&
+           NT_SUCCESS(NtfsApplyFixup(reinterpret_cast<PNTFSRecordHeader>(Buffer), Size, DiskVolume->BytesPerSector));
+}
+
+static BOOLEAN
+FindTornExtension(_In_ void* Context, _In_ const AttributeListEx* Entry)
+{
+    SystemListContext* List = static_cast<SystemListContext*>(Context);
+
+    if (!IsRecordReadable(List->DiskVolume, Entry->BaseFileRef & 0x0000FFFFFFFFFFFFULL, List->Buffer))
+        List->Torn = TRUE;
+    return TRUE;
+}
+
+BOOLEAN
+NtfsSystemRecordsReadable(_In_ PVolume DiskVolume)
+{
+    const ULONG LastRecord = DiskVolume->NtfsMajorVersion >= 3 ? 11 : 10;    /* $Extend came with NTFS 3.0 */
+    PUCHAR Buffer = new(PagedPool, TAG_NTFS) UCHAR[DiskVolume->MFT->FileRecordSize];
+    BOOLEAN Readable = Buffer != NULL;
+
+    for (ULONG Number = 0; Readable && Number <= LastRecord; Number++)
+    {
+        SystemListContext List = { DiskVolume, Buffer, FALSE };
+        PFileRecord File = NULL;
+        ULONG Dropped, DroppedNames;
+        BOOLEAN DroppedData;
+
+        Readable = IsRecordReadable(DiskVolume, Number, Buffer) &&
+                   NT_SUCCESS(DiskVolume->MFT->GetFileRecord(Number, &File));
+        if (Readable)
+        {
+            NTSTATUS Status = File->FilterAttributeList(FindTornExtension, &List, FALSE, &Dropped, &DroppedNames, &DroppedData);
+
+            /* No list, or a damaged one, which the check writes again from the records. */
+            Readable = !List.Torn && (NT_SUCCESS(Status) || Status == STATUS_NOT_FOUND || Status == STATUS_FILE_CORRUPT_ERROR);
+            delete File;
+        }
+    }
+    delete[] Buffer;
+    return Readable;
+}
+
+/* Other NTFS tools refuse a volume whose $MFTMirr is not a copy of the first records of $MFT. */
+static NTSTATUS
+RepairMirror(_In_ PVolume Volume, _In_opt_ PNtfsCheckCallback Callback, _In_opt_ void* Context)
+{
+    const ULONG Records = 4;
+    ULONG Size = Volume->MFT->FileRecordSize;
+    PUCHAR Buffer = new(PagedPool, TAG_NTFS) UCHAR[3 * Size];
+    PUCHAR Copy = Buffer + Size, Raw = Buffer + 2 * Size;
+    NTSTATUS Status = Buffer ? STATUS_SUCCESS : STATUS_INSUFFICIENT_RESOURCES;
+    BOOLEAN Reported = FALSE;
+
+    for (ULONG Number = 0; Number < Records && NT_SUCCESS(Status); Number++)
+    {
+        PFileRecordHeader Header = reinterpret_cast<PFileRecordHeader>(Buffer);
+        PNTFSRecordHeader Mirror = reinterpret_cast<PNTFSRecordHeader>(Copy);
+        ULONGLONG Offset, MirrorOffset = Volume->MFT->GetMirrorDiskOffset() + Number * Size;
+        BOOLEAN Same;
+        ULONG Usa, UsaEnd;
+
+        Status = Volume->MFT->GetFileRecordDiskOffset(Number, &Offset);
+        if (NT_SUCCESS(Status))
+            Status = Volume->ReadVolume(Offset, Size, Buffer);
+        if (NT_SUCCESS(Status))
+            Status = Volume->ReadVolume(MirrorOffset, Size, Copy);
+        if (!NT_SUCCESS(Status))
+            break;
+        RtlCopyMemory(Raw, Buffer, Size);
+        /* $MFT wins, but only a sound record is copied. */
+        if (RtlCompareMemory(Buffer, "FILE", 4) != 4 ||
+            !NT_SUCCESS(NtfsApplyFixup(&Header->Header, Size, Volume->BytesPerSector)))
+        {
+            break;
+        }
+        Same = RtlCompareMemory(Copy, "FILE", 4) == 4 && NT_SUCCESS(NtfsApplyFixup(Mirror, Size, Volume->BytesPerSector)) &&
+               Mirror->UpdateSequenceOffset == Header->Header.UpdateSequenceOffset;
+        Usa = Header->Header.UpdateSequenceOffset;
+        UsaEnd = Usa + Header->Header.SizeOfUpdateSequence * sizeof(USHORT);
+        Same = Same && RtlCompareMemory(Buffer, Copy, Usa) == Usa &&
+               RtlCompareMemory(Buffer + UsaEnd, Copy + UsaEnd, Size - UsaEnd) == Size - UsaEnd;
+        if (Same)
+            continue;
+        if (!Reported && Callback)
+            Callback(Context, NtfsCheckMirrorRepaired, Number, 0);
+        Reported = TRUE;
+        Status = Volume->WriteVolume(MirrorOffset, Size, Raw);
+    }
+    delete[] Buffer;
+    return Status;
+}
+
+extern "C"
+NTSTATUS
+NtfsVolumeCheck(
+    _In_ PNtfsVolume DiskVolume,
+    _In_ BOOLEAN Repair,
+    _In_opt_ PNtfsCheckCallback Callback,
+    _In_opt_ void* Context,
+    _Out_ PNtfsCheckResult Result)
+{
+    PVolume Volume = reinterpret_cast<PVolume>(DiskVolume);
+    LogFileService* Log = Volume ? Volume->LFS : NULL;
+    BOOLEAN Pending = Repair && Log && Log->RepairPending;
+    NTSTATUS Status;
+
+    /* Without a system record the check would remove names, streams and clusters of that file: write nothing. */
+    if (Repair && Volume && !NtfsSystemRecordsReadable(Volume))
+        Repair = Pending = FALSE;
+    if (Pending && Callback)
+        Callback(Context, Log->LeftOutCount ? NtfsCheckLogPartlyReplayed : NtfsCheckLogRepairResumed, Log->LeftOutCount, 0);
+    Status = CheckAndVerify(DiskVolume, Repair, Callback, Context, Result);
+    if (Repair && NT_SUCCESS(Status) && !Volume->IsReadOnly)
+        Status = RepairMirror(Volume, Callback, Context);
+    /* With errors left the volume stays dirty, but it gets its log back: only an unfinished check keeps it closed. */
+    if (Pending && NT_SUCCESS(Status))
+        Status = Log->FinishLogRepair();
     return Status;
 }

@@ -16,6 +16,7 @@ extern "C" {
 BOOLEAN NtfsDefaultShowMetadataFiles = FALSE;
 BOOLEAN NtfsDefaultGenerate8dot3Names = FALSE;
 BOOLEAN NtfsDefaultReadOnlyMode = FALSE;
+BOOLEAN NtfsDefaultLogRepairMode = FALSE;
 
 void
 NtfsSetShowMetadataFiles(
@@ -36,6 +37,13 @@ NtfsSetReadOnlyMode(
     _In_ BOOLEAN ReadOnly)
 {
     NtfsDefaultReadOnlyMode = ReadOnly;
+}
+
+void
+NtfsSetLogRepairMode(
+    _In_ BOOLEAN Repair)
+{
+    NtfsDefaultLogRepairMode = Repair;
 }
 
 NTSTATUS
@@ -333,7 +341,9 @@ NtfsVolumeReportsDirty(
     _In_ PNtfsVolume DiskVolume,
     _In_ USHORT Flags)
 {
-    return reinterpret_cast<PVolume>(DiskVolume)->ReportsDirty(Flags);
+    PVolume Volume = reinterpret_cast<PVolume>(DiskVolume);
+
+    return Volume->ReportsDirty(Flags) || (Volume->LFS && Volume->LFS->NeedsCheck);
 }
 
 NTSTATUS

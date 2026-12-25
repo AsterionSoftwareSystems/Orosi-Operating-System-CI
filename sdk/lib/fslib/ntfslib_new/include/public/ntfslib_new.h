@@ -1066,6 +1066,12 @@ void
 NtfsSetShapeVerifyAfterMutation(
     _In_ BOOLEAN Enable);
 
+/* For a locked check only: a log whose replay stops at half written records is
+ * replayed without them, and no driver writes to the volume until the check ends. */
+void
+NtfsSetLogRepairMode(
+    _In_ BOOLEAN Repair);
+
 /*
  * Opens subsequent volumes without journal recovery or write support.
  * Intended for diagnostic readers such as the Linux FUSE frontend.
@@ -1358,7 +1364,13 @@ typedef enum NtfsCheckEvent
     NtfsCheckAttributesTruncated,
     /* The file whose data is repaired next. Arg1 = file record, Arg2 = its name, a
      * NUL-terminated WCHAR string that is valid only during the callback */
-    NtfsCheckDamagedFileName
+    NtfsCheckDamagedFileName,
+    /* The log was replayed without the changes to half written records. Arg1 = changes left out */
+    NtfsCheckLogPartlyReplayed,
+    /* An earlier repair of this volume was interrupted; its log is not used */
+    NtfsCheckLogRepairResumed,
+    /* $MFTMirr differed from $MFT and was written again. Arg1 = first record that differed */
+    NtfsCheckMirrorRepaired
 } NtfsCheckEvent;
 
 typedef struct NtfsCheckResult

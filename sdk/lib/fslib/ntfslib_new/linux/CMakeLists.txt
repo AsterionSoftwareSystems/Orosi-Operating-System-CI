@@ -518,6 +518,22 @@ if(BUILD_TESTING AND NTFSLIB_BUILD_FUSE)
             ntfslib_linux_replace_file
             PROPERTIES TIMEOUT 300
         )
+        if(NTFSCP_EXECUTABLE AND NTFSCAT_EXECUTABLE)
+            add_test(
+                NAME ntfslib_linux_log_repair
+                COMMAND /bin/sh
+                    "${CMAKE_CURRENT_LIST_DIR}/tests/log_repair_smoke.sh"
+                    "$<TARGET_FILE:ntfslib_fuse>"
+                    "${MKNTFS_EXECUTABLE}"
+                    "${NTFSCP_EXECUTABLE}"
+                    "${NTFSCAT_EXECUTABLE}"
+                    "$<TARGET_FILE:ntfslib_cut_writes>"
+            )
+            set_tests_properties(
+                ntfslib_linux_log_repair
+                PROPERTIES TIMEOUT 300
+            )
+        endif()
         add_test(
             NAME ntfslib_linux_empty_index_leaf
             COMMAND /bin/sh

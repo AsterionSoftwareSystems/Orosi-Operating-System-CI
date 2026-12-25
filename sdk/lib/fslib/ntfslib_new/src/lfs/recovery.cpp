@@ -31,6 +31,8 @@ const ULONG NonResidentHeaderLength = FIELD_OFFSET(Attribute, NonResident.Compre
 const USHORT VolumeIsDirty = 0x0001;
 const ULONG VolumeRecordNumber = 3;
 const ULONG MaximumRecordClusters = 8;
+const char LogRepairSignature[] = "CHKD";
+const ULONG RestartPageSize = 4096;
 
 struct LcnSlot
 {
@@ -172,6 +174,15 @@ public:
 
     NTSTATUS Run(_Out_ PBOOLEAN Modified);
     NTSTATUS ResetLog();
+    /* Fills the log from its end, so that the restart pages stay marked until the last write. */
+    NTSTATUS ResetLogBackwards();
+
+    /* Leave out changes to half written records instead of failing. */
+    BOOLEAN SkipTorn = FALSE;
+    /* Only the check may continue then; a mount stops before the first write. */
+    BOOLEAN MayRepair = FALSE;
+    BOOLEAN SecondPageInUse = FALSE;
+    ULONG LeftOutCount = 0;
 
 private:
     PVolume DiskVolume;
@@ -208,6 +219,7 @@ private:
     ULONG RecordLength = 0;
     PUCHAR Block = NULL;
     ULONG BlockCapacity = 0;
+    BOOLEAN BlockTorn = FALSE;
 
     LcnMap Clusters;
     ULONGLONG CachedBytes = 0;
@@ -280,12 +292,15 @@ private:
             AppliedCount++;
     }
     NTSTATUS ResizeAttribute(_In_ ULONG AttributeStart, _In_ ULONG NewLength);
+    NTSTATUS TargetUnreadable();
+    NTSTATUS MarkLogForRepair();
     NTSTATUS ApplyToFileRecord(_In_ const LogAction& Action);
     NTSTATUS ApplyToIndexBuffer(_In_ const LogAction& Action);
     NTSTATUS ApplyToClusters(_In_ const LogAction& Action);
     NTSTATUS Apply(_In_ const LogAction& Action);
     NTSTATUS SetVolumeDirty(_In_ BOOLEAN Dirty, _Inout_ PBOOLEAN WasDirty);
     NTSTATUS WriteClusters(_In_ BOOLEAN UndoState, _Inout_ PBOOLEAN Modified);
+    BOOLEAN HoldsVolumeRecord(_In_ ULONGLONG Lcn) const;
 };
 
 LogRecovery::LogRecovery(_In_ PVolume TargetVolume,
@@ -1213,6 +1228,36 @@ LogRecovery::StoreBlock(_In_ const LogAction& Action,
     return STATUS_SUCCESS;
 }
 
+/* What a power cut leaves in a record. Any other content means that the log points to the wrong place. */
+static BOOLEAN
+IsTornRecord(_In_ const UCHAR* Data, _In_ const char* Signature, _In_ ULONG Size)
+{
+    const NTFSRecordHeader* Header = reinterpret_cast<const NTFSRecordHeader*>(Data);
+    ULONG Index = 0;
+
+    if (RtlCompareMemory(Data, "BAAD", 4) == 4)
+        return TRUE;
+    if (RtlCompareMemory(Data, Signature, 4) == 4)
+    {
+        return Header->UpdateSequenceOffset >= sizeof(NTFSRecordHeader) && !(Header->UpdateSequenceOffset & 1) &&
+               Header->SizeOfUpdateSequence == Size / NTFS_USA_STRIDE + 1 &&
+               Header->UpdateSequenceOffset + Header->SizeOfUpdateSequence * sizeof(USHORT) <= NTFS_USA_STRIDE - sizeof(USHORT);
+    }
+    while (Index < Size && !Data[Index])
+        Index++;
+    return Index == Size;
+}
+
+/* A record that was left out stays torn, so that no old content comes back before the check has decided about it. */
+NTSTATUS
+LogRecovery::TargetUnreadable()
+{
+    if (!BlockTorn)
+        return STATUS_FILE_CORRUPT_ERROR;
+    LeftOutCount++;
+    return STATUS_SUCCESS;
+}
+
 NTSTATUS
 LogRecovery::LoadStructure(_In_ const LogAction& Action,
                            _In_ const char* Signature,
@@ -1226,6 +1271,7 @@ LogRecovery::LoadStructure(_In_ const LogAction& Action,
     if (!NT_SUCCESS(Status))
         return Status;
 
+    BlockTorn = SkipTorn && IsTornRecord(Block, Signature, Size);
     *Valid = RtlCompareMemory(Block, Signature, 4) == 4 &&
              NT_SUCCESS(NtfsApplyFixup(reinterpret_cast<PNTFSRecordHeader>(Block),
                                        Size,
@@ -1306,6 +1352,8 @@ LogRecovery::ApplyToFileRecord(_In_ const LogAction& Action)
     {
         if (!Action.Data || Start > FileRecordSize || Length > FileRecordSize - Start)
             return STATUS_FILE_CORRUPT_ERROR;
+        if (!Valid && Start)
+            return TargetUnreadable();
         if (!Valid)
             RtlZeroMemory(Block, FileRecordSize);
         RtlCopyMemory(Block + Start, Action.Data, Length);
@@ -1314,7 +1362,7 @@ LogRecovery::ApplyToFileRecord(_In_ const LogAction& Action)
     }
 
     if (!Valid)
-        return STATUS_FILE_CORRUPT_ERROR;
+        return TargetUnreadable();
     InUse = Header->ActualSize;
     if (InUse > FileRecordSize || (Start > InUse && Action.Operation != ZeroEndOfFileRecord))
         return STATUS_FILE_CORRUPT_ERROR;
@@ -1560,6 +1608,8 @@ LogRecovery::ApplyToIndexBuffer(_In_ const LogAction& Action)
     {
         if (Position > Size || Length > Size - Position)
             return STATUS_FILE_CORRUPT_ERROR;
+        if (!Valid && Position)
+            return TargetUnreadable();
         if (!Valid)
             RtlZeroMemory(Block, Size);
         if (Action.Data)
@@ -1571,7 +1621,7 @@ LogRecovery::ApplyToIndexBuffer(_In_ const LogAction& Action)
     }
 
     if (!Valid)
-        return STATUS_FILE_CORRUPT_ERROR;
+        return TargetUnreadable();
     Used = FIELD_OFFSET(IndexBuffer, IndexHeader) + Buffer->IndexHeader.TotalIndexSize;
     if (Used > Size || Position > Size)
         return STATUS_FILE_CORRUPT_ERROR;
@@ -1918,6 +1968,92 @@ Done:
 }
 
 NTSTATUS
+LogRecovery::ResetLogBackwards()
+{
+    PUCHAR Fill = new(PagedPool, TAG_LOG_FILE_SERVICE) UCHAR[ResetChunkSize];
+    PDataRun Runs = LogFile->FindNonResidentData(LogData);
+    ULONG BytesPerCluster = DiskVolume->BytesPerSector * (ULONG)DiskVolume->SectorsPerCluster;
+    ULONG Restarts = 2 * RestartPageSize;
+    ULONGLONG End = StreamSize;
+    NTSTATUS Status = Runs && Fill ? STATUS_SUCCESS : STATUS_INSUFFICIENT_RESOURCES;
+
+    if (Fill)
+        RtlFillMemory(Fill, ResetChunkSize, 0xff);
+    while (NT_SUCCESS(Status) && End)
+    {
+        ULONGLONG Start = 0;
+        ULONGLONG Bytes;
+        PDataRun Run = Runs;
+
+        /* The rest, the second restart page, the first one, and its first sector alone: a page that is half
+         * written still carries the mark until the log is empty. */
+        ULONG Sector = DiskVolume->BytesPerSector;
+        ULONGLONG Floor = End > Restarts ? Restarts : End > Restarts / 2 ? Restarts / 2 : End > Sector ? Sector : 0;
+
+        if (End == Restarts || End == Restarts / 2 || End == Sector)
+            Status = DiskVolume->FlushVolume();
+        while (Run && Start + Run->Length * BytesPerCluster < End)
+        {
+            Start += Run->Length * BytesPerCluster;
+            Run = Run->NextRun;
+        }
+        if (!Run || Run->IsSparse)
+            Status = STATUS_FILE_CORRUPT_ERROR;
+        if (!NT_SUCCESS(Status))
+            break;
+        if (Floor < Start)
+            Floor = Start;
+        Bytes = min(End - Floor, (ULONGLONG)ResetChunkSize);
+        End -= Bytes;
+        Status = DiskVolume->WriteVolume(Run->LCN * BytesPerCluster + End - Start, (ULONG)Bytes, Fill);
+    }
+    if (NT_SUCCESS(Status))
+        Status = DiskVolume->FlushVolume();
+    FreeDataRun(Runs);
+    delete[] Fill;
+    return Status;
+}
+
+/* Every driver takes a log with this mark for one that a check left behind, and does not write to the volume. */
+NTSTATUS
+LogRecovery::MarkLogForRepair()
+{
+    PDataRun Runs = LogFile->FindNonResidentData(LogData);
+    ULONG BytesPerCluster = DiskVolume->BytesPerSector * (ULONG)DiskVolume->SectorsPerCluster;
+    PUCHAR Sector = new(PagedPool, TAG_LOG_FILE_SERVICE) UCHAR[DiskVolume->BytesPerSector];
+    NTSTATUS Status = Runs && Sector ? STATUS_SUCCESS : STATUS_INSUFFICIENT_RESOURCES;
+
+    /* The page in use comes last: after a stop in between the log is replayed from it once more. */
+    for (ULONG Step = 0; Step < 2 && NT_SUCCESS(Status); Step++)
+    {
+        ULONGLONG Offset = (Step == 0) != SecondPageInUse ? Restart->SystemPageSize : 0;
+        PDataRun Run = Runs;
+
+        while (Run && Offset >= Run->Length * BytesPerCluster)
+        {
+            Offset -= Run->Length * BytesPerCluster;
+            Run = Run->NextRun;
+        }
+        if (!Run || Run->IsSparse)
+        {
+            Status = STATUS_FILE_CORRUPT_ERROR;
+            break;
+        }
+        Offset += Run->LCN * BytesPerCluster;
+        Status = DiskVolume->ReadVolume(Offset, DiskVolume->BytesPerSector, Sector);
+        if (!NT_SUCCESS(Status))
+            break;
+        RtlCopyMemory(Sector, LogRepairSignature, 4);
+        Status = DiskVolume->WriteVolume(Offset, DiskVolume->BytesPerSector, Sector);
+        if (NT_SUCCESS(Status))
+            Status = DiskVolume->FlushVolume();
+    }
+    FreeDataRun(Runs);
+    delete[] Sector;
+    return Status;
+}
+
+NTSTATUS
 LogRecovery::SetVolumeDirty(_In_ BOOLEAN Dirty,
                             _Inout_ PBOOLEAN WasDirty)
 {
@@ -2033,6 +2169,14 @@ LogRecovery::SetVolumeDirty(_In_ BOOLEAN Dirty,
     return STATUS_SUCCESS;
 }
 
+BOOLEAN
+LogRecovery::HoldsVolumeRecord(_In_ ULONGLONG Lcn) const
+{
+    ULONGLONG Start = MftLcn * ClusterSize + VolumeRecordNumber * FileRecordSize;
+
+    return Lcn * ClusterSize < Start + FileRecordSize && (Lcn + 1) * ClusterSize > Start;
+}
+
 NTSTATUS
 LogRecovery::WriteClusters(_In_ BOOLEAN UndoState,
                            _Inout_ PBOOLEAN Modified)
@@ -2042,11 +2186,21 @@ LogRecovery::WriteClusters(_In_ BOOLEAN UndoState,
     BOOLEAN MirrorStale = FALSE;
     NTSTATUS Status;
 
-    for (ULONG Index = 0; Index < Clusters.Capacity; Index++)
+    /* With changes left out, the dirty mark is on the disk before anything else. */
+    for (ULONG Step = LeftOutCount ? 0 : Clusters.Capacity; Step < 2 * Clusters.Capacity; Step++)
     {
-        LcnSlot* Slot = &Clusters.Slots[Index];
+        LcnSlot* Slot = &Clusters.Slots[Step % Clusters.Capacity];
         ULONGLONG Offset;
         PUCHAR Data;
+
+        if (Step == Clusters.Capacity && LeftOutCount)
+        {
+            Status = DiskVolume->FlushVolume();
+            if (!NT_SUCCESS(Status))
+                return Status;
+        }
+        if (Step < Clusters.Capacity && !HoldsVolumeRecord(Slot->Lcn))
+            continue;
 
         if (!Slot->Used || !(UndoState ? Slot->UndoDirty : Slot->Dirty))
             continue;
@@ -2100,12 +2254,16 @@ LogRecovery::Run(_Out_ PBOOLEAN Modified)
         Status = Redo();
     if (NT_SUCCESS(Status))
         Status = Undo();
-    if (NT_SUCCESS(Status) && UndoneCount)
+    if (NT_SUCCESS(Status) && LeftOutCount && !NtfsSystemRecordsReadable(DiskVolume))
+        return STATUS_FILE_CORRUPT_ERROR;
+    if (NT_SUCCESS(Status) && LeftOutCount && !MayRepair)
+        return STATUS_VOLUME_DIRTY;
+    if (NT_SUCCESS(Status) && (UndoneCount || LeftOutCount))
         Status = SetVolumeDirty(TRUE, &WasDirty);
     if (NT_SUCCESS(Status))
         Status = WriteClusters(FALSE, Modified);
     if (NT_SUCCESS(Status))
-        Status = ResetLog();
+        Status = LeftOutCount ? MarkLogForRepair() : ResetLog();
     if (!NT_SUCCESS(Status) || !UndoneCount)
         goto Done;
 
@@ -2115,7 +2273,7 @@ LogRecovery::Run(_Out_ PBOOLEAN Modified)
         delete[] Clusters.Slots[Index].RedoData;
         Clusters.Slots[Index].RedoData = NULL;
     }
-    if (NT_SUCCESS(Status) && !WasDirty)
+    if (NT_SUCCESS(Status) && !WasDirty && !LeftOutCount)
     {
         Status = SetVolumeDirty(FALSE, &WasDirty);
         if (NT_SUCCESS(Status))
@@ -2153,7 +2311,36 @@ LogFileService::PerformFileSystemRecovery()
     if (!Recovery)
         return STATUS_INSUFFICIENT_RESOURCES;
 
+    Recovery->MayRepair = NtfsDefaultLogRepairMode;
+    Recovery->SecondPageInUse = SelectedRestartPage && SelectedRestartPage == RestartPage2;
+    Recovery->SkipTorn = SelectedRestartPage &&
+                         SelectedRestartPage->SystemPageSize == RestartPageSize;
     Status = SelectedRestartPage ? Recovery->Run(&VolumeRecovered) : Recovery->ResetLog();
+    LeftOutCount = Recovery->LeftOutCount;
+    RepairPending = NT_SUCCESS(Status) && LeftOutCount != 0;
+    NeedsCheck = Status == STATUS_VOLUME_DIRTY;
     delete Recovery;
+    return Status;
+}
+
+NTSTATUS
+LogFileService::FinishLogRepair()
+{
+    LogRecovery* Recovery = NULL;
+    PFileRecord File;
+    PAttribute Data;
+    NTSTATUS Status;
+
+    Status = DiskVolume->MFT->GetFileRecord(_LogFile, &File);
+    if (!NT_SUCCESS(Status))
+        return Status;
+    Data = File->GetAttribute(TypeData, NULL);
+    if (Data && Data->IsNonResident)
+        Recovery = new(PagedPool, TAG_LOG_FILE_SERVICE) LogRecovery(DiskVolume, File, Data, NULL, GetAttributeDataSize(Data));
+    Status = Recovery ? Recovery->ResetLogBackwards() : STATUS_FILE_CORRUPT_ERROR;
+    delete Recovery;
+    delete File;
+    if (NT_SUCCESS(Status))
+        RepairPending = FALSE;
     return Status;
 }

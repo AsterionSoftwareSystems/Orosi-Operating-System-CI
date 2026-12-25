@@ -505,6 +505,9 @@ NtfsIsRepairOutcome(
         case NtfsCheckAttributeDeleted:
         case NtfsCheckAttributesTruncated:
         case NtfsCheckDamagedFileName:
+        case NtfsCheckLogPartlyReplayed:
+        case NtfsCheckLogRepairResumed:
+        case NtfsCheckMirrorRepaired:
             return TRUE;
         default:
             return FALSE;
@@ -718,6 +721,15 @@ NtfsCheckReport(
             break;
         case NtfsCheckDataAttributeInserted:
             NtfsFormatReport(Check->Callback, "Inserting data attribute into file %I64X.\n", Argument1);
+            break;
+        case NtfsCheckLogPartlyReplayed:
+            NtfsFormatReport(Check->Callback, "The log was applied except for %I64u changes to half written records.\n", Argument1);
+            break;
+        case NtfsCheckMirrorRepaired:
+            NtfsFormatReport(Check->Callback, "Correcting errors in the master file table (MFT) mirror.\n");
+            break;
+        case NtfsCheckLogRepairResumed:
+            NtfsFormatReport(Check->Callback, "An earlier repair was interrupted. The log is not used.\n");
             break;
         case NtfsCheckDamagedFileName:
         {
@@ -996,7 +1008,9 @@ NtfsChkdsk(
     if (NT_SUCCESS(Status))
     {
         NtfsSetReadOnlyMode(Locked ? FALSE : TRUE);
+        NtfsSetLogRepairMode(Locked);
         Status = NtfsProbePartitionAndOpenVolume(BytesPerSector, &Volume);
+        NtfsSetLogRepairMode(FALSE);
         NtfsSetReadOnlyMode(FALSE);
     }
     /* The on-disk flag of a read-write mount is the mount's own marker, not a check request: when the mounted file system

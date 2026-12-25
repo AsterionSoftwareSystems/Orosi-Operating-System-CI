@@ -1313,6 +1313,25 @@ public:
         _Out_ PULONG DroppedNames,
         _Out_ PBOOLEAN DroppedUnnamedData);
 
+    /* Maps Runs at FirstVcn of a $DATA stream that has a gap there, in new extension records. Published = clusters
+     * that the file has now, also after a failure. */
+    NTSTATUS
+    FillMappingGap(
+        _In_opt_ PWSTR Name,
+        _In_ PDataRun Runs,
+        _In_ ULONGLONG FirstVcn,
+        _In_ USHORT Flags,
+        _In_ USHORT CompressionUnitSize,
+        _Out_ PULONGLONG Published);
+
+    /* Removes the attributes of a $DATA stream from FirstVcn on. The unnamed stream stays as an empty one. The
+     * clusters are left for the bitmap check to free. */
+    NTSTATUS
+    RemoveStreamPieces(
+        _In_reads_(NameLength) PCWSTR Name,
+        _In_ ULONG NameLength,
+        _In_ ULONGLONG FirstVcn);
+
     /* Removes the $ATTRIBUTE_LIST of a base record whose attributes all live
      * in that record, and commits the record. The caller makes sure no
      * extension record belongs to it; the list clusters are left for the

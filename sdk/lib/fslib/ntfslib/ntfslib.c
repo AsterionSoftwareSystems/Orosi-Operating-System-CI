@@ -473,6 +473,29 @@ static const PCSTR NtfsShapeInvariantNames[] =
  * detection messages are capped when the output is not verbose.
  */
 static
+VOID
+NtfsReportName(
+    IN PFMIFSCALLBACK Callback,
+    IN PCWSTR Name)
+{
+    CHAR Text[200];
+    ULONG Length;
+
+    /* In parts, a path can be longer than one line of output */
+    for (SIZE_T Left = wcslen(Name); Left;)
+    {
+        ULONG Count = (ULONG)min(Left, 60);
+
+        Length = 0;
+        RtlUnicodeToMultiByteN(Text, sizeof(Text) - 1, &Length, (PWCH)Name, Count * sizeof(WCHAR));
+        Text[Length] = ANSI_NULL;
+        NtfsFormatReport(Callback, "%s", Text);
+        Name += Count;
+        Left -= Count;
+    }
+}
+
+static
 BOOLEAN
 NtfsIsRepairOutcome(
     IN NtfsCheckEvent Event)
@@ -511,6 +534,8 @@ NtfsIsRepairOutcome(
         case NtfsCheckIndexFileMade:
         case NtfsCheckUsnCleared:
         case NtfsCheckObjectIdDeleted:
+        case NtfsCheckStreamPartZeroed:
+        case NtfsCheckStreamEmptied:
             return TRUE;
         default:
             return FALSE;
@@ -744,6 +769,29 @@ NtfsCheckReport(
             RtlUnicodeToMultiByteN(Text, sizeof(Text) - 1, &Length, (PWCH)Name, (ULONG)(wcslen(Name) * sizeof(WCHAR)));
             Text[Length] = ANSI_NULL;
             NtfsFormatReport(Check->Callback, "The data of file %I64X (%s) is damaged and cannot be kept.\n", Argument1, Text);
+            break;
+        }
+        case NtfsCheckStreamPartLost:
+        case NtfsCheckStreamPartZeroed:
+        case NtfsCheckStreamEmptied:
+        {
+            PNtfsCheckStreamPart Part = (PNtfsCheckStreamPart)(ULONG_PTR)Argument2;
+
+            NtfsFormatReport(Check->Callback, "File %I64X, ", Argument1);
+            NtfsReportName(Check->Callback, Part->Path);
+            if (Part->Stream[0])
+            {
+                NtfsFormatReport(Check->Callback, ":");
+                NtfsReportName(Check->Callback, Part->Stream);
+            }
+            NtfsFormatReport(Check->Callback, "\n");
+            if (Event == NtfsCheckStreamPartLost)
+                NtfsFormatReport(Check->Callback, "    A part of its data was lost with a damaged file record.\n");
+            else if (Event == NtfsCheckStreamPartZeroed)
+                NtfsFormatReport(Check->Callback, "    Bytes %I64u to %I64u are lost and read as zeros now. The rest is unchanged.\n",
+                                 Part->FirstByte, Part->LastByte);
+            else
+                NtfsFormatReport(Check->Callback, "    The data is damaged and could not be kept.\n");
             break;
         }
         case NtfsCheckAttributeDeleted:

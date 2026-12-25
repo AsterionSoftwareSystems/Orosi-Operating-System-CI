@@ -1382,8 +1382,21 @@ typedef enum NtfsCheckEvent
     /* The USN of files could not be set to 0. Arg1 = files */
     NtfsCheckUsnNotCleared,
     /* A record that is free in the bitmap is torn and says it is in use. Arg1 = file record */
-    NtfsCheckFreeRecordTorn
+    NtfsCheckFreeRecordTorn,
+    /* A stream lost a part, or all of it, with a damaged record. Arg1 = file record, Arg2 = PNtfsCheckStreamPart,
+     * valid only during the callback. Found; the lost part reads as zeros now; the stream was emptied or removed */
+    NtfsCheckStreamPartLost,
+    NtfsCheckStreamPartZeroed,
+    NtfsCheckStreamEmptied
 } NtfsCheckEvent;
+
+typedef struct NtfsCheckStreamPart
+{
+    const WCHAR* Path;      /* Of the file, from the root of the volume */
+    const WCHAR* Stream;    /* Empty for the unnamed stream */
+    UINT64 FirstByte;
+    UINT64 LastByte;        /* Lower than FirstByte if the lost part held no data */
+} NtfsCheckStreamPart, *PNtfsCheckStreamPart;
 
 typedef struct NtfsCheckResult
 {

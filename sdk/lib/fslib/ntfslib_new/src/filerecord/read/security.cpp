@@ -2017,15 +2017,446 @@ WriteSecurityLocation(
                   sizeof(ULONG));
 }
 
+/* Adds the entry of a descriptor to $SDH (ByHash) or $SII. */
+static NTSTATUS
+AddSecurityIndexEntry(
+    _In_ PVolume DiskVolume,
+    _In_ PFileRecord SecureFile,
+    _In_ PNTFS_SECURITY_LOCATION Location,
+    _In_ BOOLEAN ByHash)
+{
+    const ULONG KeyLength = ByHash ? 2 * sizeof(ULONG) : sizeof(ULONG);
+    const ULONG EntryLength = ByHash ? 48 : 40;
+    const ULONG Padding = NTFS_SDH_PADDING;
+    ULONGLONG Buffer[6] = {};
+    PIndexEntry Entry = reinterpret_cast<PIndexEntry>(Buffer);
+    UCHAR KeyValue[2 * sizeof(ULONG)];
+    IndexSearchKey Key;
+    Directory SecureIndex(DiskVolume);
+
+    if (ByHash)
+    {
+        RtlCopyMemory(KeyValue, &Location->Hash, sizeof(ULONG));
+        RtlCopyMemory(reinterpret_cast<PUCHAR>(Buffer) + EntryLength - sizeof(ULONG), &Padding, sizeof(ULONG));
+    }
+    RtlCopyMemory(KeyValue + KeyLength - sizeof(ULONG), &Location->SecurityId, sizeof(ULONG));
+    Entry->Data.ViewIndex.DataOffset = (USHORT)(FIELD_OFFSET(IndexEntry, IndexStream) + KeyLength);
+    Entry->Data.ViewIndex.DataLength = NTFS_SECURITY_DESCRIPTOR_HEADER_SIZE;
+    Entry->EntryLength = (UINT16)EntryLength;
+    Entry->StreamLength = (UINT16)KeyLength;
+    RtlCopyMemory(Entry->IndexStream, KeyValue, KeyLength);
+    WriteSecurityLocation(reinterpret_cast<PUCHAR>(Entry) + Entry->Data.ViewIndex.DataOffset, Location);
+
+    Key.CollationRule = ByHash ? ATTRDEF_COLLATION_SEC_HASH : ATTRDEF_COLLATION_ULONG;
+    Key.Name = NULL;
+    Key.Value = KeyValue;
+    Key.ValueLength = KeyLength;
+    return SecureIndex.AddIndexEntry(SecureFile, ByHash ? NtfsSdhName : NtfsSiiName, 0, &Key, Entry, EntryLength);
+}
+
+struct SecurityLocationList
+{
+    PNTFS_SECURITY_LOCATION Items = NULL;
+    ULONG Count = 0;
+    ULONG Capacity = 0;
+
+    ~SecurityLocationList() { delete[] Items; }
+
+    NTSTATUS Add(_In_ const NTFS_SECURITY_LOCATION* Location)
+    {
+        if (Count == Capacity)
+        {
+            ULONG NewCapacity = Capacity ? Capacity * 2 : 64;
+            PNTFS_SECURITY_LOCATION Grown;
+
+            if (NewCapacity < Capacity)
+                return STATUS_INSUFFICIENT_RESOURCES;
+            Grown = new(PagedPool, TAG_NTFS) NTFS_SECURITY_LOCATION[NewCapacity];
+            if (!Grown)
+                return STATUS_INSUFFICIENT_RESOURCES;
+            if (Items)
+                RtlCopyMemory(Grown, Items, Count * sizeof(*Items));
+            delete[] Items;
+            Items = Grown;
+            Capacity = NewCapacity;
+        }
+        Items[Count++] = *Location;
+        return STATUS_SUCCESS;
+    }
+
+    static BOOLEAN Before(_In_ const NTFS_SECURITY_LOCATION* First, _In_ const NTFS_SECURITY_LOCATION* Second)
+    {
+        return First->SecurityId != Second->SecurityId ? First->SecurityId < Second->SecurityId
+                                                       : First->Offset < Second->Offset;
+    }
+
+    /* By ID; of two entries with one ID only the later one in the stream stays. */
+    void Sort()
+    {
+        ULONG Kept = 0;
+
+        for (ULONG Gap = Count / 2; Gap; Gap /= 2)
+        {
+            for (ULONG Index = Gap; Index < Count; Index++)
+            {
+                NTFS_SECURITY_LOCATION Moved = Items[Index];
+                ULONG Place = Index;
+
+                for (; Place >= Gap && Before(&Moved, &Items[Place - Gap]); Place -= Gap)
+                    Items[Place] = Items[Place - Gap];
+                Items[Place] = Moved;
+            }
+        }
+        for (ULONG Index = 0; Index < Count; Index++)
+        {
+            if (Index + 1 < Count && Items[Index + 1].SecurityId == Items[Index].SecurityId)
+                continue;
+            Items[Kept++] = Items[Index];
+        }
+        Count = Kept;
+    }
+
+    const NTFS_SECURITY_LOCATION* Find(_In_ ULONG SecurityId) const
+    {
+        ULONG Low = 0, High = Count;
+
+        while (Low < High)
+        {
+            ULONG Middle = Low + (High - Low) / 2;
+
+            if (Items[Middle].SecurityId == SecurityId)
+                return &Items[Middle];
+            if (Items[Middle].SecurityId < SecurityId)
+                Low = Middle + 1;
+            else
+                High = Middle;
+        }
+        return NULL;
+    }
+};
+
+/* A split that was cut short leaves blocks in use that no node links: counts and, for a repair, frees them. */
+static NTSTATUS
+CheckSecurityIndexBlocks(
+    _In_ PNTFS_SECURE_INDEX Index,
+    _In_ PCWSTR Name,
+    _In_reads_(LinkedCount) const ULONGLONG* Linked,
+    _In_ ULONG LinkedCount,
+    _In_ BOOLEAN Repair,
+    _Out_ PULONG Unlinked)
+{
+    PUCHAR Bitmap = NULL, Wanted;
+    ULONG Length = 0;
+    NTSTATUS Status;
+
+    *Unlinked = 0;
+    if (!Index->Bitmap)
+        return STATUS_SUCCESS;
+    Status = Index->SecureFile->ReadAttributeAlloc(Index->Bitmap, &Bitmap, &Length);
+    if (!NT_SUCCESS(Status))
+        return Status;
+    Wanted = new(PagedPool, TAG_NTFS) UCHAR[Length];
+    if (!Wanted)
+    {
+        delete[] Bitmap;
+        return STATUS_INSUFFICIENT_RESOURCES;
+    }
+    RtlZeroMemory(Wanted, Length);
+    for (ULONG Item = 0; Item < LinkedCount; Item++)
+    {
+        /* ReadSecureIndexNode found the bit of each of them. */
+        ULONGLONG Block = Linked[Item] * Index->AllocationUnit / Index->RecordSize;
+
+        Wanted[Block >> 3] |= (UCHAR)(1 << (Block & 7));
+    }
+    for (ULONG Byte = 0; Byte < Length; Byte++)
+    {
+        for (UCHAR Extra = Bitmap[Byte] & ~Wanted[Byte]; Extra; Extra &= (UCHAR)(Extra - 1))
+            ++*Unlinked;
+    }
+    if (*Unlinked && Repair)
+    {
+        ULONG WriteLength = Length;
+        LARGE_INTEGER Offset = {};
+
+        Status = Index->SecureFile->WriteFileData(TypeBitmap, const_cast<PWSTR>(Name), Wanted, &WriteLength, &Offset);
+        if (NT_SUCCESS(Status) && WriteLength != Length)
+            Status = STATUS_END_OF_FILE;
+    }
+    delete[] Wanted;
+    delete[] Bitmap;
+    return Status;
+}
+
+/* Every entry of $SDH (ByHash) or $SII. Fails when a node or an entry is damaged. */
+static NTSTATUS
+ListSecurityIndex(
+    _In_ PVolume DiskVolume,
+    _In_ PFileRecord SecureFile,
+    _In_ BOOLEAN ByHash,
+    _In_ BOOLEAN Repair,
+    _Out_ SecurityLocationList* List,
+    _Out_ PULONG Unlinked)
+{
+    const ULONG KeyLength = ByHash ? 2 * sizeof(ULONG) : sizeof(ULONG);
+    NTFS_SECURE_INDEX Index;
+    PIndexNodeHeader Header;
+    ULONG HeaderBytes;
+    PUCHAR Node = NULL;
+    PULONGLONG Children = NULL;
+    ULONGLONG Blocks = 0;
+    ULONG Pushed = 0, Next = 0;
+    NTSTATUS Status;
+
+    *Unlinked = 0;
+    Status = LoadSecureIndex(DiskVolume, SecureFile, ByHash ? NtfsSdhName : NtfsSiiName,
+                             ByHash ? ATTRDEF_COLLATION_SEC_HASH : ATTRDEF_COLLATION_ULONG, &Header, &HeaderBytes, &Index);
+    if (!NT_SUCCESS(Status))
+        return Status;
+    if (Index.Allocation)
+    {
+        Blocks = GetAttributeDataSize(Index.Allocation) / Index.RecordSize;
+        if (Blocks > MAXULONG / sizeof(ULONGLONG))
+            return STATUS_FILE_CORRUPT_ERROR;
+        Node = new(PagedPool, TAG_NTFS) UCHAR[Index.RecordSize];
+        Children = new(PagedPool, TAG_NTFS) ULONGLONG[(ULONG)Blocks + 1];
+        if (!Node || !Children)
+            Status = STATUS_INSUFFICIENT_RESOURCES;
+    }
+    while (NT_SUCCESS(Status))
+    {
+        ULONG Offset = Header->IndexOffset;
+        BOOLEAN Ended = FALSE;
+
+        if (HeaderBytes < sizeof(*Header) || Offset < sizeof(*Header) || Header->TotalIndexSize > HeaderBytes)
+            Status = STATUS_FILE_CORRUPT_ERROR;
+        while (NT_SUCCESS(Status) && !Ended)
+        {
+            PIndexEntry Entry = reinterpret_cast<PIndexEntry>(reinterpret_cast<PUCHAR>(Header) + Offset);
+            NTFS_SECURITY_LOCATION Location;
+            ULONG Length;
+
+            if (Offset > Header->TotalIndexSize ||
+                !IsSecureIndexEntryValid(Entry, Header->TotalIndexSize - Offset, KeyLength, &Length))
+            {
+                Status = STATUS_FILE_CORRUPT_ERROR;
+                break;
+            }
+            if (Entry->Flags & INDEX_ENTRY_NODE)
+            {
+                /* More children than blocks: a block is linked twice. */
+                if (Pushed >= Blocks)
+                {
+                    Status = STATUS_FILE_CORRUPT_ERROR;
+                    break;
+                }
+                Children[Pushed++] = ReadUnalignedU64(reinterpret_cast<PUCHAR>(Entry) + Length);
+            }
+            Ended = (Entry->Flags & INDEX_ENTRY_END) != 0;
+            if (!Ended)
+            {
+                ReadSecurityLocation(reinterpret_cast<PUCHAR>(Entry) + Entry->Data.ViewIndex.DataOffset, &Location);
+                if (ReadUnalignedU32(Entry->IndexStream + KeyLength - sizeof(ULONG)) != Location.SecurityId ||
+                    (ByHash && ReadUnalignedU32(Entry->IndexStream) != Location.Hash))
+                {
+                    Status = STATUS_FILE_CORRUPT_ERROR;
+                }
+                else
+                {
+                    Status = List->Add(&Location);
+                }
+            }
+            Offset += Entry->EntryLength;
+        }
+        if (!NT_SUCCESS(Status) || Next == Pushed)
+            break;
+        Status = ReadSecureIndexNode(DiskVolume, &Index, Children[Next++], Node);
+        Header = &reinterpret_cast<PIndexBuffer>(Node)->IndexHeader;
+        HeaderBytes = Index.RecordSize - FIELD_OFFSET(IndexBuffer, IndexHeader);
+    }
+    delete[] Node;
+    if (NT_SUCCESS(Status))
+    {
+        ULONG Found = List->Count;
+
+        List->Sort();
+        if (List->Count != Found)
+            Status = STATUS_FILE_CORRUPT_ERROR;
+    }
+    if (NT_SUCCESS(Status))
+        Status = CheckSecurityIndexBlocks(&Index, ByHash ? NtfsSdhName : NtfsSiiName, Children, Pushed, Repair, Unlinked);
+    delete[] Children;
+    return Status;
+}
+
+/* Every sound descriptor of $SDS, from the stream or from its copy. An entry says itself where it is. */
+static NTSTATUS
+ListSecurityStream(
+    _In_ PFileRecord SecureFile,
+    _In_ PAttribute SdsAttribute,
+    _Out_ SecurityLocationList* List)
+{
+    ULONGLONG Size = GetAttributeDataSize(SdsAttribute);
+    PUCHAR Buffer = new(PagedPool, TAG_NTFS) UCHAR[NTFS_SDS_BLOCK_SIZE];
+    NTSTATUS Status = Buffer ? STATUS_SUCCESS : STATUS_INSUFFICIENT_RESOURCES;
+
+    for (ULONGLONG Base = 0; NT_SUCCESS(Status) && Base < Size; Base += NTFS_SDS_BLOCK_SIZE)
+    {
+        ULONG Filled = (ULONG)min(Size - Base, (ULONGLONG)NTFS_SDS_BLOCK_SIZE);
+        ULONG Offset = 0;
+
+        RtlZeroMemory(Buffer, NTFS_SDS_BLOCK_SIZE);
+        Status = ReadExactAttribute(SecureFile, SdsAttribute, Buffer, Filled, Base);
+        while (NT_SUCCESS(Status) && Offset <= NTFS_SDS_DUPLICATE_OFFSET - NTFS_SECURITY_DESCRIPTOR_HEADER_SIZE)
+        {
+            ULONG Step = NTFS_SDS_ALIGNMENT;
+
+            for (ULONG Copy = 0; Copy < 2; Copy++)
+            {
+                PUCHAR Header = Buffer + Copy * NTFS_SDS_DUPLICATE_OFFSET + Offset;
+                NTFS_SECURITY_LOCATION Location;
+                ULONG Length;
+
+                ReadSecurityLocation(Header, &Location);
+                if (Location.SecurityId < NTFS_FIRST_SECURITY_ID || Location.Offset != Base + Offset ||
+                    Location.Length <= NTFS_SECURITY_DESCRIPTOR_HEADER_SIZE ||
+                    Location.Length > NTFS_SDS_DUPLICATE_OFFSET - Offset)
+                {
+                    continue;
+                }
+                Length = Location.Length - NTFS_SECURITY_DESCRIPTOR_HEADER_SIZE;
+                Header += NTFS_SECURITY_DESCRIPTOR_HEADER_SIZE;
+                if (!ValidateSecurityDescriptor(Header, Length) || SecurityDescriptorHash(Header, Length) != Location.Hash)
+                    continue;
+                Status = List->Add(&Location);
+                Step = ALIGN_UP_BY(Location.Length, NTFS_SDS_ALIGNMENT);
+                break;
+            }
+            Offset += Step;
+        }
+    }
+    delete[] Buffer;
+    if (NT_SUCCESS(Status))
+        List->Sort();
+    return Status;
+}
+
+/*
+ * $SDH and $SII must hold the same descriptors. A damaged one is emptied, and
+ * both get what they lack from the other or from $SDS. A stop in between
+ * leaves them unequal or both empty, so the next check goes on. $SDH comes
+ * first: a file finds its descriptor by $SII. An entry that only $SDS has is
+ * no fault, a power cut leaves such entries.
+ */
+NTSTATUS
+Volume::CheckSecurityIndexes(
+    _In_ BOOLEAN Repair,
+    _Out_ PNtfsSecurityIndexCheck Result)
+{
+    SecurityLocationList Lists[2], Stream;
+    PFileRecord SecureFile;
+    PAttribute SdsAttribute;
+    NTSTATUS Status;
+
+    RtlZeroMemory(Result, sizeof(*Result));
+    Status = MFT->GetFileRecord(_Secure, &SecureFile);
+    if (!NT_SUCCESS(Status))
+        return Status;
+    SdsAttribute = SecureFile->GetAttribute(TypeData, const_cast<PWSTR>(NtfsSdsName));
+    if (NtfsMajorVersion < 3 || !SdsAttribute)
+        goto Done;
+
+    for (ULONG Which = 0; Which < 2; Which++)
+    {
+        Status = ListSecurityIndex(this, SecureFile, Which == 0, Repair, &Lists[Which], &Result->Unlinked[Which]);
+        if (Status == STATUS_INSUFFICIENT_RESOURCES)
+            goto Done;
+        if (Status == STATUS_NOT_IMPLEMENTED)
+        {
+            Status = STATUS_SUCCESS;
+            goto Done;
+        }
+        if (!NT_SUCCESS(Status))
+        {
+            Result->Damaged[Which] = TRUE;
+            Lists[Which].Count = 0;
+        }
+    }
+    /* Two sound indexes that place one descriptor differently: files use $SII. */
+    for (ULONG Index = 0; !Result->Damaged[1] && Index < Lists[0].Count; Index++)
+    {
+        const NTFS_SECURITY_LOCATION* Other = Lists[1].Find(Lists[0].Items[Index].SecurityId);
+
+        if (Other && (Other->Offset != Lists[0].Items[Index].Offset || Other->Hash != Lists[0].Items[Index].Hash ||
+                      Other->Length != Lists[0].Items[Index].Length))
+        {
+            Result->Damaged[0] = TRUE;
+            Lists[0].Count = 0;
+        }
+    }
+    for (ULONG Which = 0; Which < 2; Which++)
+    {
+        for (ULONG Index = 0; Index < Lists[!Which].Count; Index++)
+            Result->Missing[Which] += !Lists[Which].Find(Lists[!Which].Items[Index].SecurityId);
+    }
+    Status = STATUS_SUCCESS;
+    if (!Result->Damaged[0] && !Result->Damaged[1] && !Result->Missing[0] && !Result->Missing[1] && Lists[0].Count)
+        goto Done;
+
+    Status = ListSecurityStream(SecureFile, SdsAttribute, &Stream);
+    if (!NT_SUCCESS(Status))
+        goto Done;
+    if (!Lists[0].Count && !Lists[1].Count)
+        Result->Missing[0] = Result->Missing[1] = Stream.Count;
+    if (!Repair)
+        goto Done;
+
+    for (ULONG Which = 0; Which < 2 && NT_SUCCESS(Status); Which++)
+    {
+        if (Result->Damaged[Which])
+        {
+            Directory Index(this);
+
+            Status = Index.ResetIndex(SecureFile, Which == 0 ? NtfsSdhName : NtfsSiiName);
+            if (NT_SUCCESS(Status))
+                Status = FlushVolume();
+        }
+    }
+    for (ULONG Which = 0; Which < 2 && NT_SUCCESS(Status); Which++)
+    {
+        const SecurityLocationList* Sources[3] = { &Lists[1], &Lists[0], &Stream };
+
+        for (ULONG Source = 0; Source < RTL_NUMBER_OF(Sources); Source++)
+        {
+            for (ULONG Index = 0; Index < Sources[Source]->Count && NT_SUCCESS(Status); Index++)
+            {
+                NTFS_SECURITY_LOCATION Location = Sources[Source]->Items[Index];
+
+                if (Lists[Which].Find(Location.SecurityId) || (Source > 0 && Lists[1].Find(Location.SecurityId)) ||
+                    (Source > 1 && Lists[0].Find(Location.SecurityId)))
+                {
+                    continue;
+                }
+                Status = AddSecurityIndexEntry(this, SecureFile, &Location, Which == 0);
+                if (NT_SUCCESS(Status))
+                    Result->Added[Which]++;
+            }
+        }
+        if (NT_SUCCESS(Status))
+            Status = FlushVolume();
+    }
+
+Done:
+    delete SecureFile;
+    return Status;
+}
+
 NTSTATUS
 Volume::AssignSecurityId(
     _In_reads_bytes_(DescriptorLength) const UCHAR* Descriptor,
     _In_ ULONG DescriptorLength,
     _Out_ PULONG SecurityId)
 {
-    const ULONG SiiEntryLength = 40;
-    const ULONG SdhEntryLength = 48;
-    const ULONG SdhPadding = NTFS_SDH_PADDING;
     NTFS_SECURE_INDEX SdhIndex;
     NTFS_SECURE_INDEX SiiIndex;
     NTFS_SECURITY_LOCATION Last;
@@ -2034,13 +2465,11 @@ Volume::AssignSecurityId(
     PIndexNodeHeader SiiRoot;
     PFileRecord SecureFile = NULL;
     PAttribute SdsAttribute;
-    PIndexEntry SiiEntry = NULL;
-    PIndexEntry SdhEntry = NULL;
     PUCHAR Scratch = NULL;
     PUCHAR Record = NULL;
     PUCHAR Saved = NULL;
     IndexSearchKey Key;
-    UCHAR KeyValue[2 * sizeof(ULONG)];
+    UCHAR KeyValue[sizeof(ULONG)];
     ULONGLONG SdsSize;
     ULONGLONG NextOffset;
     ULONG SdhRootBytes;
@@ -2147,9 +2576,7 @@ Volume::AssignSecurityId(
     Location.Offset = NextOffset;
 
     Record = new(PagedPool, TAG_NTFS) UCHAR[RecordLength];
-    SiiEntry = reinterpret_cast<PIndexEntry>(new(PagedPool, TAG_NTFS) UCHAR[SiiEntryLength]);
-    SdhEntry = reinterpret_cast<PIndexEntry>(new(PagedPool, TAG_NTFS) UCHAR[SdhEntryLength]);
-    if (!Record || !SiiEntry || !SdhEntry)
+    if (!Record)
     {
         Status = STATUS_INSUFFICIENT_RESOURCES;
         goto Done;
@@ -2201,68 +2628,22 @@ Volume::AssignSecurityId(
     if (!NT_SUCCESS(Status))
         goto RollbackAppend;
 
-    RtlZeroMemory(SiiEntry, SiiEntryLength);
-    SiiEntry->Data.ViewIndex.DataOffset =
-        (USHORT)(FIELD_OFFSET(IndexEntry, IndexStream) + sizeof(ULONG));
-    SiiEntry->Data.ViewIndex.DataLength = NTFS_SECURITY_DESCRIPTOR_HEADER_SIZE;
-    SiiEntry->EntryLength = (UINT16)SiiEntryLength;
-    SiiEntry->StreamLength = sizeof(ULONG);
-    RtlCopyMemory(SiiEntry->IndexStream, &Location.SecurityId, sizeof(ULONG));
-    WriteSecurityLocation(reinterpret_cast<PUCHAR>(SiiEntry) +
-                              SiiEntry->Data.ViewIndex.DataOffset,
-                          &Location);
-
-    RtlZeroMemory(SdhEntry, SdhEntryLength);
-    SdhEntry->Data.ViewIndex.DataOffset =
-        (USHORT)(FIELD_OFFSET(IndexEntry, IndexStream) + 2 * sizeof(ULONG));
-    SdhEntry->Data.ViewIndex.DataLength = NTFS_SECURITY_DESCRIPTOR_HEADER_SIZE;
-    SdhEntry->EntryLength = (UINT16)SdhEntryLength;
-    SdhEntry->StreamLength = 2 * sizeof(ULONG);
-    RtlCopyMemory(SdhEntry->IndexStream, &Location.Hash, sizeof(ULONG));
-    RtlCopyMemory(SdhEntry->IndexStream + sizeof(ULONG),
-                  &Location.SecurityId,
-                  sizeof(ULONG));
-    WriteSecurityLocation(reinterpret_cast<PUCHAR>(SdhEntry) +
-                              SdhEntry->Data.ViewIndex.DataOffset,
-                          &Location);
-    RtlCopyMemory(reinterpret_cast<PUCHAR>(SdhEntry) + SdhEntryLength - sizeof(ULONG),
-                  &SdhPadding,
-                  sizeof(ULONG));
-
+    Status = AddSecurityIndexEntry(this, SecureFile, &Location, FALSE);
+    if (NT_SUCCESS(Status))
     {
-        Directory SecureIndex(this);
-
-        RtlCopyMemory(KeyValue, &Location.SecurityId, sizeof(ULONG));
-        Key.CollationRule = ATTRDEF_COLLATION_ULONG;
-        Key.Name = NULL;
-        Key.Value = KeyValue;
-        Key.ValueLength = sizeof(ULONG);
-        Status = SecureIndex.AddIndexEntry(SecureFile, NtfsSiiName, 0,
-                                           &Key, SiiEntry, SiiEntryLength);
-        if (NT_SUCCESS(Status))
+        Status = AddSecurityIndexEntry(this, SecureFile, &Location, TRUE);
+        if (!NT_SUCCESS(Status))
         {
-            RtlCopyMemory(KeyValue, &Location.Hash, sizeof(ULONG));
-            RtlCopyMemory(KeyValue + sizeof(ULONG),
-                          &Location.SecurityId,
-                          sizeof(ULONG));
-            Key.CollationRule = ATTRDEF_COLLATION_SEC_HASH;
-            Key.ValueLength = 2 * sizeof(ULONG);
-            Status = SecureIndex.AddIndexEntry(SecureFile, NtfsSdhName, 0,
-                                               &Key, SdhEntry, SdhEntryLength);
-            if (!NT_SUCCESS(Status))
-            {
-                RtlCopyMemory(KeyValue, &Location.SecurityId, sizeof(ULONG));
-                Key.CollationRule = ATTRDEF_COLLATION_ULONG;
-                Key.ValueLength = sizeof(ULONG);
-                RollbackStatus = SecureIndex.RemoveIndexEntry(
-                    SecureFile, NtfsSiiName, 0, &Key, 0);
-                if (!NT_SUCCESS(RollbackStatus))
-                {
-                    DPRINT1(
-                        "AssignSecurityId: $SII undo failed 0x%lx\n",
-                        RollbackStatus);
-                }
-            }
+            Directory SecureIndex(this);
+
+            RtlCopyMemory(KeyValue, &Location.SecurityId, sizeof(ULONG));
+            Key.CollationRule = ATTRDEF_COLLATION_ULONG;
+            Key.Name = NULL;
+            Key.Value = KeyValue;
+            Key.ValueLength = sizeof(ULONG);
+            RollbackStatus = SecureIndex.RemoveIndexEntry(SecureFile, NtfsSiiName, 0, &Key, 0);
+            if (!NT_SUCCESS(RollbackStatus))
+                DPRINT1("AssignSecurityId: $SII undo failed 0x%lx\n", RollbackStatus);
         }
     }
     if (!NT_SUCCESS(Status))
@@ -2285,8 +2666,6 @@ Done:
     if (NT_SUCCESS(Status) && *SecurityId != 0)
         CacheSecurityDescriptor(*SecurityId, Descriptor, DescriptorLength, Hash);
     delete[] Saved;
-    delete[] reinterpret_cast<PUCHAR>(SdhEntry);
-    delete[] reinterpret_cast<PUCHAR>(SiiEntry);
     delete[] Record;
     delete[] Scratch;
     delete SecureFile;

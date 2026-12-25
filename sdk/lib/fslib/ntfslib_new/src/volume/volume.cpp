@@ -303,6 +303,132 @@ Volume::ReleaseIndexScratch(_In_opt_ PUCHAR Buffer,
         delete[] Buffer;
 }
 
+/* TRUE when a record names a hiberfil.sys of the root folder. A torn record is searched too, so nothing in it is trusted. */
+static
+BOOLEAN
+RecordNamesHibernationFile(_Inout_ PUCHAR Record, _In_ ULONG Size)
+{
+    static const WCHAR Wanted[] = L"hiberfil.sys";
+    const ULONG WantedLength = RTL_NUMBER_OF(Wanted) - 1;
+    PFileRecordHeader Header = reinterpret_cast<PFileRecordHeader>(Record);
+    ULONG Usa = Header->Header.UpdateSequenceOffset;
+    ULONG Offset = Header->AttributeOffset;
+
+    for (ULONG Index = 1; Index <= Size / 512; Index++)
+    {
+        if (Usa + (Index + 1) * sizeof(USHORT) <= 510)
+            RtlCopyMemory(Record + Index * 512 - sizeof(USHORT), Record + Usa + Index * sizeof(USHORT), sizeof(USHORT));
+    }
+    while (Offset % 8 == 0 && Offset + FIELD_OFFSET(Attribute, Resident) + sizeof(ULONGLONG) <= Size)
+    {
+        PAttribute Attr = reinterpret_cast<PAttribute>(Record + Offset);
+
+        if ((ULONG)Attr->AttributeType == MAXULONG || Attr->Length < 8 || Attr->Length > Size - Offset)
+            break;
+        if (Attr->AttributeType == TypeFileName && !Attr->IsNonResident &&
+            Attr->Resident.DataOffset <= Attr->Length &&
+            FIELD_OFFSET(FileNameEx, Name) + WantedLength * sizeof(WCHAR) <= Attr->Length - Attr->Resident.DataOffset)
+        {
+            PFileNameEx Name = reinterpret_cast<PFileNameEx>(Record + Offset + Attr->Resident.DataOffset);
+            BOOLEAN Same = Name->NameLength == WantedLength &&
+                           (Name->ParentFileReference & 0x0000FFFFFFFFFFFFULL) == _Root;
+
+            for (ULONG Index = 0; Same && Index < WantedLength; Index++)
+            {
+                WCHAR Char = Name->Name[Index];
+
+                if (Char >= L'A' && Char <= L'Z')
+                    Char += L'a' - L'A';
+                Same = Char == Wanted[Index];
+            }
+            if (Same)
+                return TRUE;
+        }
+        Offset += Attr->Length;
+    }
+    return FALSE;
+}
+
+/* For a repair: finds hiberfil.sys by the file records when the root folder cannot be searched. */
+static
+NTSTATUS
+FindHibernationRecord(_In_ PVolume DiskVolume, _Out_ PFileRecord* File)
+{
+    const ULONG ChunkRecords = 64;
+    ULONG Size = DiskVolume->MFT->FileRecordSize;
+    NtfsVolumeInformation Information;
+    PFileRecord MftFile;
+    PAttribute BitmapAttribute;
+    PUCHAR Bitmap = NULL, Records = NULL;
+    ULONG BitmapLength = 0;
+    ULONGLONG Count;
+    NTSTATUS Status;
+
+    *File = NULL;
+    Status = DiskVolume->QueryInformation(&Information);
+    if (!NT_SUCCESS(Status))
+        return Status;
+    Count = Information.MftValidDataLength / Size;
+    if (Count > MAXULONG)
+        return STATUS_FILE_CORRUPT_ERROR;
+    Status = DiskVolume->MFT->GetFileAttributeFromFileRecordNumber(TypeBitmap, NULL, _MFT, &MftFile, &BitmapAttribute);
+    if (!NT_SUCCESS(Status))
+        return Status;
+    Status = MftFile->ReadAttributeAlloc(BitmapAttribute, &Bitmap, &BitmapLength);
+    delete MftFile;
+    if (NT_SUCCESS(Status) && (ULONGLONG)BitmapLength * 8 < Count)
+        Status = STATUS_FILE_CORRUPT_ERROR;
+    if (NT_SUCCESS(Status))
+    {
+        Records = new(PagedPool, TAG_NTFS) UCHAR[ChunkRecords * Size];
+        if (!Records)
+            Status = STATUS_INSUFFICIENT_RESOURCES;
+    }
+
+    for (ULONG Number = 0; NT_SUCCESS(Status) && !*File && Number < Count;)
+    {
+        ULONGLONG Start, Next;
+        ULONG Run = 1;
+
+        Status = DiskVolume->MFT->GetFileRecordDiskOffset(Number, &Start);
+        while (NT_SUCCESS(Status) && Run < ChunkRecords && Number + Run < Count &&
+               NT_SUCCESS(DiskVolume->MFT->GetFileRecordDiskOffset(Number + Run, &Next)) &&
+               Next == Start + (ULONGLONG)Run * Size)
+        {
+            Run++;
+        }
+        if (NT_SUCCESS(Status))
+            Status = DiskVolume->ReadVolume(Start, Run * Size, Records);
+        for (ULONG Index = 0; NT_SUCCESS(Status) && !*File && Index < Run; Index++)
+        {
+            ULONG Current = Number + Index;
+            PUCHAR Record = Records + Index * Size;
+            PFileRecordHeader Header = reinterpret_cast<PFileRecordHeader>(Record);
+
+            if (!(Bitmap[Current >> 3] & (1 << (Current & 7))))
+                continue;
+            /* Nothing tells which file this was. */
+            if (RtlCompareMemory(Record, "FILE", 4) != 4)
+                Status = STATUS_FILE_CORRUPT_ERROR;
+            else if (RecordNamesHibernationFile(Record, Size))
+            {
+                ULONGLONG Base = Header->BaseFileRecord & 0x0000FFFFFFFFFFFFULL;
+
+                Status = Base > MAXULONG ? STATUS_FILE_CORRUPT_ERROR
+                                         : DiskVolume->MFT->GetFileRecord(Base ? (ULONG)Base : Current, File);
+            }
+        }
+        Number += Run;
+    }
+    delete[] Records;
+    delete[] Bitmap;
+    if (!NT_SUCCESS(Status))
+        *File = NULL;
+    else if (!*File)
+        Status = STATUS_NOT_FOUND;
+    return Status;
+}
+
 static
 BOOLEAN
 VolumeIsHibernated(_In_ PVolume DiskVolume)
@@ -315,6 +441,12 @@ VolumeIsHibernated(_In_ PVolume DiskVolume)
     NTSTATUS Status;
 
     Status = DiskVolume->MFT->GetFileRecordFromQuery(Name, &File);
+    /* A torn index block of the root folder must not keep the check from repairing it. */
+    if (NtfsDefaultLogRepairMode && !NT_SUCCESS(Status) && Status != STATUS_NOT_FOUND &&
+        Status != STATUS_OBJECT_NAME_NOT_FOUND && Status != STATUS_NO_MORE_FILES)
+    {
+        Status = FindHibernationRecord(DiskVolume, &File);
+    }
     if (Status == STATUS_NOT_FOUND || Status == STATUS_OBJECT_NAME_NOT_FOUND ||
         Status == STATUS_NO_MORE_FILES)
     {

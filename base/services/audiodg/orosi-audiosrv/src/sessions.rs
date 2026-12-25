@@ -170,10 +170,10 @@ impl Session {
         self.state
     }
 
-    /// What the engine multiplies each channel with. Windows 11 squares both volumes.
+    /// What the engine multiplies each channel with.
     pub fn factors(&self) -> [f32; CHANNELS] {
-        let all = if self.mute { 0.0 } else { self.master.get() * self.master.get() };
-        self.levels.map(|l| all * l.get() * l.get())
+        let all = if self.mute { 0.0 } else { self.master.get() };
+        self.levels.map(|l| all * l.get())
     }
 
     fn is_for(&self, a: &Asker) -> bool {
@@ -542,9 +542,9 @@ mod tests {
         let a = asker(1, b"u", 1, true);
         let n = t.open(&a, &Wanted { master: level(0.5), ..wanted("d", 1) }, 4, Path::EMPTY, [0; 16]).unwrap();
         t.change(&a, n, &Change::Channel(1, level(0.5))).unwrap();
-        assert_eq!(t.read(&a, n).unwrap().factors(), [0.25, 0.0625, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25]);
+        assert_eq!(t.read(&a, n).unwrap().factors(), [0.5, 0.25, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5]);
         t.change(&a, n, &Change::Channels([level(0.0); CHANNELS])).unwrap();
-        assert_eq!(t.read(&a, n).unwrap().factors(), [0.0, 0.0, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25], "only its two channels");
+        assert_eq!(t.read(&a, n).unwrap().factors(), [0.0, 0.0, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5], "only its two channels");
         t.change(&a, n, &Change::Mute(true)).unwrap();
         assert_eq!(t.read(&a, n).unwrap().factors(), [0.0; CHANNELS]);
         assert_eq!(t.read(&a, n).unwrap().master, level(0.5), "mute keeps the volume");
@@ -617,10 +617,10 @@ mod tests {
         assert_eq!(sent(&mut t).len(), 4, "a new stream has to get its volumes");
         assert!(sent(&mut t).is_empty());
         t.change(&a, n, &Change::Master(level(0.5))).unwrap();
-        assert_eq!(sent(&mut t), [(10, [0.25; 2].to_vec()), (11, [0.25; 2].to_vec())], "only streams of this session");
+        assert_eq!(sent(&mut t), [(10, [0.5; 2].to_vec()), (11, [0.5; 2].to_vec())], "only streams of this session");
         t.volumes(1, 10, [level(0.5); CHANNELS]).unwrap();
         t.volumes(1, 13, [level(0.5); CHANNELS]).unwrap();
-        assert_eq!(sent(&mut t), [(10, [0.125; 2].to_vec()), (13, [0.5; 2].to_vec())]);
+        assert_eq!(sent(&mut t), [(10, [0.25; 2].to_vec()), (13, [0.5; 2].to_vec())]);
         assert_eq!(t.volumes(2, 10, [level(0.0); CHANNELS]), Err(Error::Unknown));
         t.change(&a, n, &Change::Name(text("x"))).unwrap();
         assert!(sent(&mut t).is_empty(), "a name is not heard");

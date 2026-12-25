@@ -4796,9 +4796,6 @@ static NTSTATUS reactos_set_volumes(struct set_volumes_params *params)
             session_volume = 1.0f;
 
         volume = stream_volume * master_volume * session_volume;
-        /* As measured on Windows 11 with shared playback, only the volume of the stream is linear */
-        if (stream->shared_render)
-            volume *= master_volume * session_volume;
         /* The service multiplies with the volume of the session */
         if (joined)
             volume = stream_volume;

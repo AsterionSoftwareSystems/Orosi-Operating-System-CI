@@ -55,6 +55,7 @@ pub const EVENTLOG_ERROR_TYPE: u16 = 1;
 pub const DUPLICATE_CLOSE_SOURCE: u32 = 1;
 pub const FILE_SHARE_READ: u32 = 1;
 pub const FILE_SHARE_WRITE: u32 = 2;
+pub const ERROR_IO_INCOMPLETE: u32 = 996;
 pub const ERROR_IO_PENDING: u32 = 997;
 
 #[repr(C, align(4))]

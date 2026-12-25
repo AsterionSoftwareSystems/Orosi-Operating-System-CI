@@ -98,11 +98,11 @@ elif command == 'log':
     stream = b''
     first = 4 * PAGE + 0x40
 
-    def add(kind, data):
+    def add(kind, data, transaction=0):
         global stream, last
         data += b'\0' * (-len(data) % 8)
         last = lsn(first + len(stream))
-        stream += struct.pack('<QQQIHHIIH6x', last, 0, 0, len(data), 0, 0, kind, 0, 0) + data
+        stream += struct.pack('<QQQIHHIIH6x', last, 0, 0, len(data), 0, 0, kind, transaction, 0) + data
 
     def change(operation, offset, data, at=0, inner=0):
         data = bytes(data)
@@ -135,6 +135,13 @@ elif command == 'log':
     b = plain(blocks[0], 4096)
     entry = 0x18 + struct.unpack_from('<I', b, 0x18)[0]
     change(0x14, blocks[0], b[entry + 0x18:entry + 0x18 + 0x38], entry, 0)
+    if 'undo' in sys.argv[3:]:
+        # A change whose transaction never ended: replayed, and then taken back
+        offset = mft + records['file8'] * 1024
+        r = plain(offset, 1024)
+        p = next(p for kind, p in attributes(r) if kind == 0x80)
+        add(1, struct.pack('<12HQQ', 0x07, 0x07, 0x28, 3, 0x30, 3, 0, 1, p, struct.unpack_from('<H', r, p + 20)[0],
+                           offset % cluster // 512, 0, 0, offset // cluster) + b'bad'.ljust(8, b'\0') + b'new', 0x18)
     assert len(stream) <= PAGE - 0x40
 
     p = bytearray(PAGE)
@@ -194,6 +201,16 @@ elif command == 'free':
     usa = struct.unpack_from('<H', r, 4)[0]
     sound = r[:4] == b'FILE' and all(r[i * 512 + 510:i * 512 + 512] == r[usa:usa + 2] for i in range(2))
     sys.exit(not (sound and not r[22] & 1 and struct.unpack_from('<H', r, 16)[0] == int(sys.argv[4]) + 1))
+elif command == 'missize':
+    # The record says it is larger than it is; its fixup stays sound
+    struct.pack_into('<I', img, mft + records[sys.argv[3]] * 1024 + 28, 2048)
+elif command == 'clear-bit':
+    # The bitmap of $MFT says that the record is free
+    at = next(p for kind, p in attributes(plain(mft, 1024)) if kind == 0xb0) + mft
+    run = at + struct.unpack_from('<H', img, at + 32)[0]
+    start = run + 1 + (img[run] & 15)
+    first = int.from_bytes(img[start:start + (img[run] >> 4)], 'little') * cluster
+    img[first + records[sys.argv[3]] // 8] &= ~(1 << records[sys.argv[3]] % 8)
 elif command == 'where':
     print('%d-%d' % (log, log + 2 * PAGE))
 elif command == 'damage-page':
@@ -250,6 +267,9 @@ finish() {
 }
 
 head -c 8192 /dev/zero | tr '\0' n >"$workdir/reused"
+cp "$base" "$workdir/undo.ntfs"
+python3 -I "$workdir/log.py" log "$workdir/undo.ntfs" undo
+python3 -I "$workdir/log.py" tear "$workdir/undo.ntfs" before
 python3 -I "$workdir/log.py" log "$base"
 image="$workdir/image.ntfs"
 
@@ -287,6 +307,23 @@ name='freed record'
 record=$(python3 -I "$workdir/log.py" number "$workdir/base.ntfs" file4)
 cp "$base" "$image"
 python3 -I "$workdir/log.py" tear "$image" file4
+finish "$image" file4
+python3 -I "$workdir/log.py" free "$image" $record || fail "$name: not a sound free record"
+
+# The same for a record that can be read, but is damaged.
+name='freed readable record'
+cp "$base" "$image"
+finish "$image" ""
+python3 -I "$workdir/log.py" missize "$image" file4
+finish "$image" file4
+python3 -I "$workdir/log.py" free "$image" $record || fail "$name: not a sound free record"
+
+# An older check left torn records like this: free in the bitmap, but still marked as in use.
+name='torn free record'
+cp "$base" "$image"
+finish "$image" ""
+python3 -I "$workdir/log.py" tear "$image" file4
+python3 -I "$workdir/log.py" clear-bit "$image" file4
 finish "$image" file4
 python3 -I "$workdir/log.py" free "$image" $record || fail "$name: not a sound free record"
 
@@ -392,5 +429,58 @@ for damage in none '0 older' '1 older' '0 unreadable' '1 unreadable'; do
         [ "$status" = 0 ] || fail "$name: status $status"
         [ "$writes" -ge 5 ] || fail "$name: only $writes writes"
     done
+done
+
+# The same for a log that is replayed as a whole and then emptied. A mount accepts the volume at every stop.
+for damage in none '0 older' '1 older' '0 unreadable' '1 unreadable'; do
+    cp "$base" "$workdir/pages.ntfs"
+    [ "$damage" = none ] || python3 -I "$workdir/log.py" damage-page "$workdir/pages.ntfs" $damage
+    for part in none first last; do
+        writes=0
+        while :; do
+            name="empty the log: $damage, write $writes, part $part"
+            cp "$workdir/pages.ntfs" "$image"
+            status=0
+            LD_PRELOAD="$cut${LD_PRELOAD:+:$LD_PRELOAD}" CUT_AFTER_WRITES=$writes CUT_RANGE=$range CUT_PART=$part \
+                "$driver" --check "$image" --fix >/dev/null 2>&1 || status=$?
+            [ "$status" = 99 ] || break
+            cp "$image" "$workdir/mount.ntfs"
+            result=$("$driver" --reports-dirty "$workdir/mount.ntfs" 2>/dev/null || true)
+            [ "$result" = clean ] || fail "$name: a mount reports '$result'"
+            finish "$image" ""
+            writes=$((writes + 1))
+            stops=$((stops + 1))
+        done
+        [ "$status" = 0 ] || fail "$name: status $status"
+        [ "$writes" -ge 1 ] || fail "$name: no write"
+    done
+done
+# A change that was taken back. That is written after the log is emptied: a stop between the two leaves the change in
+# the file, and the dirty mark, written before, makes the next mount ask for the check.
+name='undo'
+cp "$workdir/undo.ntfs" "$image"
+finish "$image" ""
+for part in none first last; do
+    writes=0
+    while :; do
+        name="empty the log after an undo: write $writes, part $part"
+        cp "$workdir/undo.ntfs" "$image"
+        status=0
+        LD_PRELOAD="$cut${LD_PRELOAD:+:$LD_PRELOAD}" CUT_AFTER_WRITES=$writes CUT_RANGE=$range CUT_PART=$part \
+            "$driver" --check "$image" --fix >/dev/null 2>&1 || status=$?
+        [ "$status" = 99 ] || break
+        cp "$image" "$workdir/mount.ntfs"
+        result=$("$driver" --reports-dirty "$workdir/mount.ntfs" 2>/dev/null || true)
+        [ "$result" = dirty ] || fail "$name: a mount reports '$result'"
+        finish "$image" file8
+        case "$("$ntfscat" "$image" /file8)" in
+            'new content 8'|'bad content 8') ;;
+            *) fail "$name: file8" ;;
+        esac
+        writes=$((writes + 1))
+        stops=$((stops + 1))
+    done
+    [ "$status" = 0 ] || fail "$name: status $status"
+    [ "$writes" -ge 3 ] || fail "$name: only $writes writes"
 done
 echo "log repair smoke passed, $stops stops"

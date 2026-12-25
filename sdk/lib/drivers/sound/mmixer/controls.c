@@ -1850,6 +1850,8 @@ MMixerInitializeFilter(
             /* try get name with component id */
             Status = MMixerGetDeviceNameWithComponentId(MixerContext, MixerData->hDevice, MixerInfo->MixCaps.szPname);
             if (Status != MM_STATUS_SUCCESS)
+                Status = MMixerGetDeviceNameFromInstance(MixerContext, MixerData->DeviceName, MixerInfo->MixCaps.szPname);
+            if (Status != MM_STATUS_SUCCESS)
             {
                 MixerInfo->MixCaps.szPname[0] = L'\0';
             }

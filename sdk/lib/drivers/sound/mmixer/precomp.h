@@ -384,6 +384,12 @@ MMixerGetDeviceName(
     IN HANDLE hKey);
 
 MIXER_STATUS
+MMixerGetDeviceNameFromInstance(
+    IN PMIXER_CONTEXT MixerContext,
+    IN LPCWSTR InterfaceName,
+    OUT LPWSTR OutDeviceName);
+
+MIXER_STATUS
 MMixerGetDeviceNameWithComponentId(
     IN PMIXER_CONTEXT MixerContext,
     IN HANDLE hMixer,

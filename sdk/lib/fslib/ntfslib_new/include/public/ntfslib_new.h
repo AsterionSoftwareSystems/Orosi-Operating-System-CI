@@ -1370,8 +1370,39 @@ typedef enum NtfsCheckEvent
     /* An earlier repair of this volume was interrupted; its log is not used */
     NtfsCheckLogRepairResumed,
     /* $MFTMirr differed from $MFT and was written again. Arg1 = first record that differed */
-    NtfsCheckMirrorRepaired
+    NtfsCheckMirrorRepaired,
+    /* A missing index file of $Extend was made again. Arg1 = its file record, Arg2 = 0 $ObjId, 1 $Reparse */
+    NtfsCheckIndexFileMade,
+    /* The USN of files was set to 0 because there is no change journal. Arg1 = files */
+    NtfsCheckUsnCleared,
+    /* An object ID that a file with a lower record number has too was deleted. Arg1 = file record */
+    NtfsCheckObjectIdDeleted,
+    /* $ObjId (Arg1 = 0) or $Reparse (1) could not be made or filled. Arg2 = status */
+    NtfsCheckIndexFileNotMade,
+    /* The USN of files could not be set to 0. Arg1 = files */
+    NtfsCheckUsnNotCleared,
+    /* A record that is free in the bitmap is torn and says it is in use. Arg1 = file record */
+    NtfsCheckFreeRecordTorn,
+    /* A stream lost a part, or all of it, with a damaged record. Arg1 = file record, Arg2 = PNtfsCheckStreamPart,
+     * valid only during the callback. Found; the lost part reads as zeros now; the stream was emptied or removed */
+    NtfsCheckStreamPartLost,
+    NtfsCheckStreamPartZeroed,
+    NtfsCheckStreamEmptied,
+    /* Wrong numbers of sound attributes were corrected; the data is kept. Arg1 = file record, Arg2 = attributes */
+    NtfsCheckAttributesCorrected,
+    /* A list lacks entries for records of its file, or has some twice. Arg1 = file record, Arg2 = records missing */
+    NtfsCheckAttributeListIncomplete,
+    /* The valid length was lowered to the data size: the end of the file may hold old content. Arg1 = file record */
+    NtfsCheckValidLengthLowered
 } NtfsCheckEvent;
+
+typedef struct NtfsCheckStreamPart
+{
+    const WCHAR* Path;      /* Of the file, from the root of the volume */
+    const WCHAR* Stream;    /* Empty for the unnamed stream */
+    UINT64 FirstByte;
+    UINT64 LastByte;        /* Lower than FirstByte if the lost part held no data */
+} NtfsCheckStreamPart, *PNtfsCheckStreamPart;
 
 typedef struct NtfsCheckResult
 {

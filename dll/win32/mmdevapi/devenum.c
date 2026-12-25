@@ -1707,6 +1707,15 @@ static DWORD WINAPI notif_thread_proc(void *user)
 
     SetThreadDescription(GetCurrentThread(), L"wine_mmdevapi_notification");
 
+#ifdef __REACTOS__
+    if (!events[0])
+    {
+        ERR("CreateEvent failed: %lu\n", GetLastError());
+        g_notif_thread = NULL;
+        return 1;
+    }
+#endif
+
     lstrcpyW(reg_key, drv_keyW);
     lstrcatW(reg_key, L"\\");
     lstrcatW(reg_key, drvs.module_name);
@@ -1750,6 +1759,14 @@ static DWORD WINAPI notif_thread_proc(void *user)
 
 #ifdef __REACTOS__
         wait = WaitForMultipleObjects(g_change_event ? 2 : 1, events, FALSE, timeout);
+        if (wait == WAIT_FAILED)
+        {
+            ERR("The wait for sound devices failed: %lu\n", GetLastError());
+            RegCloseKey(key);
+            CloseHandle(events[0]);
+            g_notif_thread = NULL;
+            return 1;
+        }
         if (wait != WAIT_OBJECT_0)
         {
             /* Look again a second later: a device may need a moment after its notice */

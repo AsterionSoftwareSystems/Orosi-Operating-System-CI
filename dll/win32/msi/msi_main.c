@@ -48,6 +48,8 @@ DWORD                    gUIFilterRecord  = 0;
 LPVOID                   gUIContext       = NULL;
 LPVOID                   gUIContextRecord = NULL;
 WCHAR                   *gszLogFile       = NULL;
+DWORD                    gLogFileMode     = 0;
+DWORD                    gLogFileAttributes = 0;
 HINSTANCE msi_hInstance;
 
 WCHAR sysdir[MAX_PATH];

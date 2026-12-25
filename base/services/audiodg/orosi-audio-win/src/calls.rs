@@ -13,6 +13,7 @@ use crate::text::Text;
 use core::num::{NonZeroU32, NonZeroU64};
 use core::ptr::{null, null_mut, NonNull};
 use orosi_audio_proto::format::MAX_BYTES;
+use orosi_audio_proto::message::{Volumes, VOLUMES};
 
 const NAME: usize = 300;
 
@@ -53,6 +54,7 @@ extern "C" {
     fn AudioOpen(program: Raw, request: *const Request, reply: *mut Reply) -> i32;
     fn AudioOrder(program: Raw, stream: u64, order: u32, value: u32) -> i32;
     fn reactos_wdmaud_path() -> *const u16;
+    fn AudioVolumes(program: Raw, stream: u64, volumes: *const [u32; VOLUMES]) -> i32;
     fn AudioClose(program: Raw, stream: u64) -> i32;
     fn AudioTake(program: Raw, endpoint: u32) -> i32;
     fn AudioGiveBack(program: Raw, endpoint: u32) -> i32;
@@ -89,7 +91,8 @@ pub enum Order {
     Start = 1,
     Stop = 2,
     Reset = 3,
-    Volume = 4,
+    /// Changes nothing. Says whether the stream is still there.
+    Look = 4,
     Event = 5,
 }
 
@@ -156,6 +159,11 @@ impl Connection {
     pub fn order(&self, stream: NonZeroU64, order: Order, value: u32) -> Result<(), Failed> {
         // SAFETY: a connected program; everything else is a number.
         check(unsafe { AudioOrder(self.program, stream.get(), order as u32, value) })
+    }
+
+    pub fn set_volumes(&self, stream: NonZeroU64, volumes: &Volumes) -> Result<(), Failed> {
+        // SAFETY: a connected program, and eight numbers that live during the call.
+        check(unsafe { AudioVolumes(self.program, stream.get(), &volumes.map(f32::to_bits)) })
     }
 
     pub fn set_event(&self, stream: NonZeroU64, event: &Event) -> Result<(), Failed> {

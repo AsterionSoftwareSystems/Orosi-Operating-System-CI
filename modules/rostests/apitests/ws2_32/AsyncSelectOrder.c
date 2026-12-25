@@ -55,6 +55,40 @@ static void Test_Connect(HWND hwnd, SOCKET Listener, const struct sockaddr_in *A
     while (PeekMessageW(&msg, hwnd, WM_SOCKET, WM_SOCKET, PM_REMOVE));
 }
 
+/* Nobody listens at Address: one FD_CONNECT with the error, and nothing else */
+static void Test_Refused(HWND hwnd, const struct sockaddr_in *Address)
+{
+    int Count = 0, Error, Length = sizeof(Error);
+    DWORD Start = GetTickCount();
+    SOCKET Client;
+    MSG msg;
+
+    Client = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    ok(Client != INVALID_SOCKET, "socket failed, error %d\n", WSAGetLastError());
+    ok_int(WSAAsyncSelect(Client, hwnd, WM_SOCKET, FD_CONNECT | FD_WRITE | FD_READ | FD_CLOSE), 0);
+    ok_int(connect(Client, (const struct sockaddr *)Address, sizeof(*Address)), SOCKET_ERROR);
+    ok_int(WSAGetLastError(), WSAEWOULDBLOCK);
+
+    /* Windows tries again for two seconds */
+    while (GetTickCount() - Start < (Count ? 200 : 10000))
+    {
+        if (!PeekMessageW(&msg, hwnd, WM_SOCKET, WM_SOCKET, PM_REMOVE))
+        {
+            Sleep(5);
+            continue;
+        }
+        ok(WSAGETSELECTEVENT(msg.lParam) == FD_CONNECT, "event %x\n", WSAGETSELECTEVENT(msg.lParam));
+        ok(WSAGETSELECTERROR(msg.lParam) == WSAECONNREFUSED, "error %d\n", WSAGETSELECTERROR(msg.lParam));
+        Count++;
+        Start = GetTickCount();
+    }
+    ok_int(Count, 1);
+    Error = 0;
+    ok_int(getsockopt(Client, SOL_SOCKET, SO_ERROR, (char *)&Error, &Length), 0);
+    ok_int(Error, WSAECONNREFUSED);
+    closesocket(Client);
+}
+
 START_TEST(AsyncSelectOrder)
 {
     WSADATA WsaData;
@@ -82,6 +116,8 @@ START_TEST(AsyncSelectOrder)
     }
 
     closesocket(Listener);
+    Test_Refused(hwnd, &Address);
+
     DestroyWindow(hwnd);
     WSACleanup();
 }

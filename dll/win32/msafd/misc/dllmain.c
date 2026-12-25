@@ -5219,12 +5219,19 @@ VOID SockAsyncSelectCompletionRoutine(PVOID Context, PIO_STATUS_BLOCK IoStatusBl
                 if (0 != (Socket->SharedData->AsyncEvents & FD_CONNECT) &&
                     0 == (Socket->SharedData->AsyncDisabledEvents & FD_CONNECT))
                 {
+                    INT Errno = NO_ERROR;
+
+                    /* The status can belong to another event of the same poll */
+                    if (Order[x] == AFD_EVENT_CONNECT_FAIL)
+                        Errno = TranslateNtStatusError(AsyncData->AsyncSelectInfo.Handles[0].Status);
+                    if (Errno)
+                        Socket->SharedData->SocketLastError = Errno;
                     InterlockedOr(&Socket->SharedData->AsyncDisabledEvents, FD_CONNECT);
                     /* Make the Notification */
                     (Upcalls.lpWPUPostMessage)(Socket->SharedData->hWnd,
                         Socket->SharedData->wMsg,
                         Socket->Handle,
-                        WSAMAKESELECTREPLY(FD_CONNECT, 0));
+                        WSAMAKESELECTREPLY(FD_CONNECT, Errno));
                 }
                 break;
 

@@ -1401,7 +1401,7 @@ KiIsRestartWanted(VOID)
     return IopAutoReboot != 0;
 }
 
-/* Seconds for one step of the stop, and for one percent of the dump */
+/* Seconds for one step of the stop, and for one block of the dump */
 #define KI_RESTART_TIME_LIMIT 30
 #define KI_RESTART_DUMP_TIME_LIMIT 120
 
@@ -1420,6 +1420,14 @@ KiSetRestartDeadline(
 
     Counter = KeQueryPerformanceCounter(&Frequency);
     InterlockedExchange64(&KiRestartDeadline, Counter.QuadPart + Seconds * Frequency.QuadPart);
+}
+
+/* Slow is fine while the dump makes progress; only a disk that no longer answers is not */
+VOID
+KiCrashDumpBlockWritten(VOID)
+{
+    if (InterlockedCompareExchange64(&KiRestartDeadline, 0, 0) != 0)
+        KiSetRestartDeadline(KI_RESTART_DUMP_TIME_LIMIT);
 }
 
 VOID

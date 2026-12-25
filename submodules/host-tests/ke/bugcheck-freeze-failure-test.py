@@ -98,6 +98,7 @@ static volatile LONG64 KiRestartDeadline;
 static void HalReturnToFirmware(int r) { (void)r; longjmp(Jump, 2); }
 static void KiSetRestartDeadline(ULONG Seconds) { @ARM@ }
 static void KiCheckRestartDeadline(void) { @CHECK@ }
+static void KiCrashDumpBlockWritten(void) { @BLOCK@ }
 static void Nested(void);
 static void KiDrawRestart(ULONG s) { (void)s; Draws++; if (DrawFaults) Nested(); }
 static void RestartReal(void) { @RESTART@ }
@@ -208,6 +209,22 @@ int main(void) {
     assert(i == 2);
     KiCheckRestartDeadline(); /* only one processor does it */
     RestartOff = TRUE; KiSetRestartDeadline(1); assert(KiRestartDeadline == 0);
+
+    /* a slow dump goes on as long as blocks are written, a disk that stops answering ends it */
+    RestartOff = FALSE;
+    KiCrashDumpBlockWritten(); assert(KiRestartDeadline == 0); /* outside a stop */
+    KiSetRestartDeadline(KI_RESTART_DUMP_TIME_LIMIT);
+    for (int n = 0; n < 100; n++) {
+        Clock += KI_RESTART_DUMP_TIME_LIMIT * 1000 - 1;
+        i = setjmp(Jump);
+        if (i == 0) KiCheckRestartDeadline();
+        assert(i == 0);
+        KiCrashDumpBlockWritten();
+    }
+    Clock += KI_RESTART_DUMP_TIME_LIMIT * 1000;
+    i = setjmp(Jump);
+    if (i == 0) KiCheckRestartDeadline();
+    assert(i == 2);
     puts("bugcheck ownership and failed debugger freeze passed");
     return 0;
 }
@@ -221,12 +238,15 @@ for marker, source, name in [
     ('NESTED', bug, 'KiHandleNestedBugCheck'),
     ('ARM', bug, 'KiSetRestartDeadline'),
     ('CHECK', bug, 'KiCheckRestartDeadline'),
+    ('BLOCK', bug, 'KiCrashDumpBlockWritten'),
     ('ENTER', kd, 'KdEnterDebugger'),
 ]:
     fixture = fixture.replace('@' + marker + '@', body(source, name))
 fixture = fixture.replace('@PROLOGUE@', prologue)
 fixture = fixture.replace('@LIMITS@', '\n'.join(l for l in bug.splitlines() if l.startswith('#define KI_RESTART_')))
 assert 'KiSetRestartDeadline(KI_RESTART_TIME_LIMIT);\n    KiDoBugCheckCallbacks();' in bug
+dump = (root / 'ntoskrnl/kd64/kddump.c').read_text().split('static NTSTATUS KdpWriteStoragePhysical(', 1)[1].split('\n}\n', 1)[0]
+assert dump.index('KiCrashDumpBlockWritten();') > dump.index('Storage.WriteRoutine(')
 assert 'KiCheckRestartDeadline();' in body((root / 'ntoskrnl/ke/amd64/freeze.c').read_text(), 'KiFreezeWaitForThaw')
 with tempfile.TemporaryDirectory(prefix='ke-bugcheck-freeze-') as tmp:
     path = pathlib.Path(tmp)

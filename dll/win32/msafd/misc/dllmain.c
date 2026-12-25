@@ -5170,7 +5170,7 @@ VOID SockAsyncSelectCompletionRoutine(PVOID Context, PIO_STATUS_BLOCK IoStatusBl
         return;
     }
 
-    for (x = 0; x < _countof(Order); x++)
+    for (x = 0; x < RTL_NUMBER_OF(Order); x++)
     {
         switch (AsyncData->AsyncSelectInfo.Handles[0].Events & Order[x])
         {

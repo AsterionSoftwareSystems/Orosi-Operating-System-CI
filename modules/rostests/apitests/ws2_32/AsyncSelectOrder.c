@@ -6,6 +6,7 @@
  */
 
 #include "ws2_32.h"
+#include <winuser.h>
 
 #define WM_SOCKET (WM_USER + 1)
 #define ROUNDS 20

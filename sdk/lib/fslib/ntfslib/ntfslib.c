@@ -538,6 +538,7 @@ NtfsIsRepairOutcome(
         case NtfsCheckStreamEmptied:
         case NtfsCheckAttributesCorrected:
         case NtfsCheckValidLengthLowered:
+        case NtfsCheckSecurityIndexFixed:
             return TRUE;
         default:
             return FALSE;
@@ -874,6 +875,14 @@ NtfsCheckReport(
         case NtfsCheckIndexFileNotMade:
             NtfsFormatReport(Check->Callback, "The %s file could not be created (status %08I64X).\n",
                              Argument1 ? "reparse point" : "object id", Argument2);
+            break;
+        case NtfsCheckSecurityIndexBad:
+            NtfsFormatReport(Check->Callback, "Index %s of the security file is damaged or incomplete.\n",
+                             Argument1 ? "$SII" : "$SDH");
+            break;
+        case NtfsCheckSecurityIndexFixed:
+            NtfsFormatReport(Check->Callback, "Index %s of the security file was repaired, %I64u entries added.\n",
+                             Argument1 ? "$SII" : "$SDH", Argument2);
             break;
         case NtfsCheckUsnNotCleared:
             NtfsFormatReport(Check->Callback, "The change journal number of %I64u files could not be cleared.\n", Argument1);

@@ -33,6 +33,8 @@ use orosi_audio_win::wait::{milliseconds, wait};
 const PARTS: usize = 10;
 /// Ended programs that are cleaned up in one go, so that programs that come and go do not keep the hub busy.
 const GONE: usize = 32;
+/// While a device is being opened or closed, the engine is asked this often, in milliseconds.
+const SOON: u32 = 10;
 
 const ENDPOINT: &str = "OrosiAudio";
 /// Every program may play: also restricted ones, those in an AppContainer, and those with the lowest integrity. What it may
@@ -66,16 +68,24 @@ impl Host for System {
         self.0.device(number)
     }
 
-    fn pin(&mut self, engine: &Engine, number: DeviceNumber, device: &Device) -> Result<HandleNumber, NoPin> {
-        self.0.pin(engine.child().process(), number, device)
+    fn begin_pin(&mut self, engine: &Engine, number: DeviceNumber, device: &Device) -> Result<(), NoPin> {
+        self.0.begin_pin(engine.child().process(), number, device)
+    }
+
+    fn pin(&mut self) -> Option<Result<HandleNumber, NoPin>> {
+        self.0.pin()
+    }
+
+    fn forget_pin(&mut self) {
+        self.0.forget_pin();
     }
 
     fn note(&mut self, what: Note) {
         self.0.note(what);
     }
 
-    fn device_leaves(&mut self) -> Option<DeviceNumber> {
-        self.0.due()
+    fn device_leaves(&mut self, at: usize) -> Option<DeviceNumber> {
+        self.0.due(at)
     }
 
     fn device_closed(&mut self, number: DeviceNumber, now: u64) {
@@ -159,6 +169,17 @@ enum Request {
     Close { stream: NonZeroU64 },
     Take { device: DeviceNumber },
     GiveBack { device: DeviceNumber },
+}
+
+impl Request {
+    /// The same once more, if it may have to wait for a device.
+    fn again(&self) -> Option<Self> {
+        match *self {
+            Self::Open { device, flow, format, capacity } => Some(Self::Open { device, flow, format, capacity }),
+            Self::Take { device } => Some(Self::Take { device }),
+            _ => None,
+        }
+    }
 }
 
 /// Number of the stream and of the two handles in the program.
@@ -264,12 +285,20 @@ impl Service {
         let mut part = 0usize;
         let mut next = milliseconds();
         loop {
-            wait(&self.work, SLICE);
+            wait(&self.work, if hub.is_waiting() { SOON } else { SLICE });
             let stopping = *self.stopping.lock();
             loop {
+                hub.advance(milliseconds());
+                if hub.has_changed() || stopping {
+                    self.queue.lock().again();
+                }
                 let Some((place, (program, request))) = self.take() else { break };
+                let again = request.again();
                 let r = if stopping { Err(Error::NotRunning) } else { self.carry_out(&mut hub, program, request) };
-                self.queue.lock().answer(place, r);
+                match again.filter(|_| matches!(r, Err(Error::Later))) {
+                    Some(request) => self.queue.lock().later(place, (program, request)),
+                    None => self.queue.lock().answer(place, r),
+                }
                 if let Some(Some(e)) = self.answered.get(place) {
                     e.set();
                 }
@@ -354,7 +383,7 @@ impl Service {
 /// The codes that programs get from the audio functions of Windows.
 fn code(e: Error) -> i32 {
     let c: u32 = match e {
-        Error::Streams | Error::NoDevice => 0x8889_000F, // AUDCLNT_E_ENDPOINT_CREATE_FAILED
+        Error::Streams | Error::NoDevice | Error::Later => 0x8889_000F, // AUDCLNT_E_ENDPOINT_CREATE_FAILED
         Error::Taken => 0x8889_000A,       // AUDCLNT_E_DEVICE_IN_USE
         Error::Memory => 0x8007_000E,      // E_OUTOFMEMORY
         Error::NotRunning => 0x8889_0010,  // AUDCLNT_E_SERVICE_NOT_RUNNING
@@ -432,7 +461,7 @@ fn start() -> Result<(), u32> {
     // it is never waited for, because a driver may hold it
     Thread::start(|| {
         if let Some(s) = SERVICE.get() {
-            s.endpoints.run();
+            s.endpoints.run(&s.work);
         }
     })
     .map_err(|e| e.0)?;

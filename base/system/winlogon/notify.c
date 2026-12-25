@@ -10,6 +10,8 @@
 
 #include "winlogon.h"
 #include <reactos/wtssession.h>
+#include <winsvc.h>
+#include <winsvc_undoc.h>
 
 /* GLOBALS *******************************************************************/
 
@@ -526,7 +528,15 @@ CallNotificationDlls(
         default: break;
     }
     if (Event && ProcessIdToSessionId(GetCurrentProcessId(), &SessionId))
+    {
+        WTSSESSION_NOTIFICATION Notification = { sizeof(Notification), SessionId };
+
         NtUserCallTwoParam(Event, SessionId, ROS_WTS_NOTIFY);
+
+        /* Services that accept SERVICE_CONTROL_SESSIONCHANGE get the same change; the call does not wait for them */
+        if (!I_ScSendTSMessage(SERVICE_CONTROL_SESSIONCHANGE, Event, sizeof(Notification), &Notification))
+            WARN("Services were not told about session change %lu: %lu\n", Event, GetLastError());
+    }
 
     /* Set up the notification info structure template */
     Info.Size = sizeof(Info);

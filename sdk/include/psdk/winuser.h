@@ -3884,6 +3884,13 @@ typedef struct tagTRACKMOUSEEVENT {
 	DWORD dwHoverTime;
 } TRACKMOUSEEVENT,*LPTRACKMOUSEEVENT;
 
+#if (_WIN32_WINNT >= 0x0501)
+typedef struct tagWTSSESSION_NOTIFICATION {
+	DWORD cbSize;
+	DWORD dwSessionId;
+} WTSSESSION_NOTIFICATION,*PWTSSESSION_NOTIFICATION;
+#endif
+
 typedef struct tagTPMPARAMS {
 	UINT cbSize;
 	RECT rcExclude;

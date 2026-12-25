@@ -7928,6 +7928,41 @@ RFunction55(
 }
 
 
+/* Function 56 */
+DWORD
+WINAPI
+RI_ScSendTSMessage(
+    _In_opt_ SVCCTL_HANDLEW lpMachineName,
+    _In_ DWORD dwControl,
+    _In_ DWORD dwEventType,
+    _In_ DWORD dwEventSize,
+    _In_reads_bytes_(dwEventSize) LPBYTE pEventData)
+{
+    WTSSESSION_NOTIFICATION Notification;
+
+    DPRINT("RI_ScSendTSMessage(%lu %lu %lu %p)\n", dwControl, dwEventType, dwEventSize, pEventData);
+
+    UNREFERENCED_PARAMETER(lpMachineName);
+
+    /* Only the logon process sends these */
+    if (!ScmIsCallerLocalSystem())
+        return ERROR_ACCESS_DENIED;
+
+    if (dwControl != SERVICE_CONTROL_SESSIONCHANGE)
+        return ERROR_INVALID_SERVICE_CONTROL;
+
+    if (dwEventType < WTS_CONSOLE_CONNECT || dwEventType > WTS_SESSION_TERMINATE ||
+        dwEventSize != sizeof(Notification) || pEventData == NULL)
+        return ERROR_INVALID_PARAMETER;
+
+    RtlCopyMemory(&Notification, pEventData, sizeof(Notification));
+    if (Notification.cbSize != sizeof(Notification))
+        return ERROR_INVALID_PARAMETER;
+
+    return ScmQueueSessionChange(dwEventType, &Notification);
+}
+
+
 void __RPC_FAR * __RPC_USER midl_user_allocate(SIZE_T len)
 {
     return HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, len);

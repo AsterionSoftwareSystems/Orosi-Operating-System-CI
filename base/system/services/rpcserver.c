@@ -3709,6 +3709,23 @@ RQueryServiceLockStatusW(
 }
 
 
+static BOOL
+ScmStartArgumentsFitW(
+    _In_ DWORD argc,
+    _In_reads_opt_(argc) const STRING_PTRSW *argv)
+{
+    DWORD i;
+
+    for (i = 0; argv != NULL && i < argc; i++)
+    {
+        if (argv[i].StringPtr != NULL && wcsnlen(argv[i].StringPtr, SC_MAX_ARGUMENT_LENGTH) == SC_MAX_ARGUMENT_LENGTH)
+            return FALSE;
+    }
+
+    return TRUE;
+}
+
+
 /* Function 19 */
 DWORD
 WINAPI
@@ -3734,6 +3751,10 @@ RStartServiceW(
         }
     }
 #endif
+
+    /* Windows refuses such a call while it unpacks the arguments */
+    if (!ScmStartArgumentsFitW(argc, argv))
+        return RPC_X_BAD_STUB_DATA;
 
     if (ScmShutdown)
         return ERROR_SHUTDOWN_IN_PROGRESS;
@@ -4804,6 +4825,23 @@ RQueryServiceLockStatusA(
 }
 
 
+static BOOL
+ScmStartArgumentsFitA(
+    _In_ DWORD argc,
+    _In_reads_opt_(argc) const STRING_PTRSA *argv)
+{
+    DWORD i;
+
+    for (i = 0; argv != NULL && i < argc; i++)
+    {
+        if (argv[i].StringPtr != NULL && strnlen(argv[i].StringPtr, SC_MAX_ARGUMENT_LENGTH) == SC_MAX_ARGUMENT_LENGTH)
+            return FALSE;
+    }
+
+    return TRUE;
+}
+
+
 /* Function 31 */
 DWORD
 WINAPI
@@ -4820,6 +4858,10 @@ RStartServiceA(
     DWORD dwLength;
 
     DPRINT("RStartServiceA() called\n");
+
+    /* Windows refuses such a call while it unpacks the arguments */
+    if (!ScmStartArgumentsFitA(argc, argv))
+        return RPC_X_BAD_STUB_DATA;
 
     if (ScmShutdown)
         return ERROR_SHUTDOWN_IN_PROGRESS;

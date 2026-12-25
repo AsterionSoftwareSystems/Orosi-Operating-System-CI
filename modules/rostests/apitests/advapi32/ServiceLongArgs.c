@@ -13,16 +13,19 @@ static const struct
 {
     DWORD Count;
     DWORD Length;
+    DWORD Error;
 } Cases[] =
 {
-    { 1, 10 },
-    { 1, 200 },
-    { 1, 300 },
-    { 6, 80 },
-    { 5, 259 },
-    { 3, 1500 },
-    { 1, 9000 },
-    { 200, 20 },
+    { 1, 10, ERROR_SUCCESS },
+    { 1, 200, ERROR_SUCCESS },
+    { 1, 300, ERROR_SUCCESS },
+    { 6, 80, ERROR_SUCCESS },
+    { 5, 259, ERROR_SUCCESS },
+    { 200, 20, ERROR_SUCCESS },
+    { 100, 1000, ERROR_SUCCESS },
+    { 1, 1023, ERROR_SUCCESS },
+    { 1, 1024, RPC_X_BAD_STUB_DATA },
+    { 3, 1500, RPC_X_BAD_STUB_DATA },
 };
 
 static WCHAR ServiceName[64];
@@ -92,37 +95,52 @@ ServiceMain(DWORD Count, PWSTR *Arguments)
 }
 
 static VOID
-TestCase(SC_HANDLE Service, DWORD Case)
+TestCase(SC_HANDLE Service, DWORD Case, BOOL Unicode)
 {
-    DWORD Count = Cases[Case].Count, Length = Cases[Case].Length, i, j;
+    DWORD Count = Cases[Case].Count, Length = Cases[Case].Length, Error, i, j;
     SERVICE_STATUS Status = { 0 };
+    PCSTR *VectorA;
     PCWSTR *Vector;
     PWSTR Text;
+    PSTR TextA;
     WCHAR Index[12];
+    CHAR IndexA[12];
     BOOL Result;
 
     Vector = HeapAlloc(GetProcessHeap(), 0, (Count + 1) * sizeof(*Vector));
+    VectorA = HeapAlloc(GetProcessHeap(), 0, (Count + 1) * sizeof(*VectorA));
     Text = HeapAlloc(GetProcessHeap(), 0, Count * (Length + 1) * sizeof(WCHAR));
-    if (Vector == NULL || Text == NULL)
+    TextA = HeapAlloc(GetProcessHeap(), 0, Count * (Length + 1));
+    if (Vector == NULL || VectorA == NULL || Text == NULL || TextA == NULL)
     {
         skip("No memory\n");
         goto Done;
     }
 
     StringCbPrintfW(Index, sizeof(Index), L"%lu", Case);
+    StringCbPrintfA(IndexA, sizeof(IndexA), "%lu", Case);
     Vector[0] = Index;
+    VectorA[0] = IndexA;
     for (i = 0; i < Count; i++)
     {
         PWSTR Argument = Text + i * (Length + 1);
+        PSTR ArgumentA = TextA + i * (Length + 1);
 
         for (j = 0; j < Length; j++)
+        {
             Argument[j] = ExpectedChar(i, j);
+            ArgumentA[j] = (CHAR)Argument[j];
+        }
         Argument[Length] = UNICODE_NULL;
+        ArgumentA[Length] = ANSI_NULL;
         Vector[i + 1] = Argument;
+        VectorA[i + 1] = ArgumentA;
     }
 
-    Result = StartServiceW(Service, Count + 1, Vector);
-    ok(Result, "%lu x %lu: StartServiceW failed with %lu\n", Count, Length, GetLastError());
+    SetLastError(0xdeadbeef);
+    Result = Unicode ? StartServiceW(Service, Count + 1, Vector) : StartServiceA(Service, Count + 1, VectorA);
+    Error = Result ? ERROR_SUCCESS : GetLastError();
+    ok(Error == Cases[Case].Error, "%lu x %lu, %d: error %lu\n", Count, Length, Unicode, Error);
     if (!Result)
         goto Done;
 
@@ -141,8 +159,12 @@ TestCase(SC_HANDLE Service, DWORD Case)
 Done:
     if (Text != NULL)
         HeapFree(GetProcessHeap(), 0, Text);
+    if (TextA != NULL)
+        HeapFree(GetProcessHeap(), 0, TextA);
     if (Vector != NULL)
         HeapFree(GetProcessHeap(), 0, Vector);
+    if (VectorA != NULL)
+        HeapFree(GetProcessHeap(), 0, VectorA);
 }
 
 START_TEST(ServiceLongArgs)
@@ -181,7 +203,10 @@ START_TEST(ServiceLongArgs)
     if (Service != NULL)
     {
         for (i = 0; i < _countof(Cases); i++)
-            TestCase(Service, i);
+        {
+            TestCase(Service, i, TRUE);
+            TestCase(Service, i, FALSE);
+        }
         ok(DeleteService(Service), "DeleteService failed with %lu\n", GetLastError());
         CloseServiceHandle(Service);
     }

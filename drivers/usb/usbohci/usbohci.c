@@ -1707,6 +1707,15 @@ OHCI_SubmitIsoTransfer(IN PVOID ohciExtension,
     if (IsoBlock->NumberOfPackets == 0)
         return MP_STATUS_FAILURE;
 
+    if (OhciEndpoint->EndpointProperties.Direction)
+    {
+        for (PacketIndex = 0; PacketIndex < IsoBlock->NumberOfPackets; PacketIndex++)
+        {
+            if (IsoBlock->Packets[PacketIndex].Length > OhciEndpoint->EndpointProperties.TotalMaxPacketSize)
+                return MP_STATUS_FAILURE;
+        }
+    }
+
     for (PacketIndex = 0; PacketIndex < IsoBlock->NumberOfPackets; PacketIndex += Count)
     {
         Count = OHCI_CountIsoPackets(IsoBlock, PacketIndex);
@@ -1964,6 +1973,13 @@ OHCI_AbortIsoTransfer(IN POHCI_EXTENSION OhciExtension,
         }
 
         OHCI_ProcessDoneIsoTD(OhciExtension, TD, FALSE);
+    }
+
+    /* The next transfer follows the last one that is still queued */
+    if (PrevTD)
+    {
+        OhciEndpoint->NextIsoFrame = PrevTD->OhciTransfer->IsoBlock->StartFrame +
+                                     PrevTD->OhciTransfer->IsoBlock->NumberOfPackets;
     }
 }
 

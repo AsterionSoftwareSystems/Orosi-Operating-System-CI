@@ -1786,6 +1786,27 @@ KiDisplayBlueScreen(IN ULONG MessageId,
 }
 
 static
+VOID
+KiRestartAfterBugCheck(VOID)
+{
+    ULONG Milliseconds;
+
+    if (!IopAutoReboot)
+        return;
+
+#ifdef _WINKD_
+    if (KdDebuggerEnabled && !KdDebuggerNotPresent)
+        return;
+#endif
+
+    /* A system that stops right after every start must leave time to read why */
+    Milliseconds = KeQueryInterruptTime() < 120 * 10000000ULL ? 60000 : 10000;
+    while (Milliseconds--)
+        KeStallExecutionProcessor(1000);
+    HalReturnToFirmware(HalRebootRoutine);
+}
+
+static
 DECLSPEC_NORETURN
 VOID
 KiHandleNestedBugCheck(
@@ -1823,6 +1844,7 @@ KiHandleNestedBugCheck(
         KiDoBugCheckCallbacks();
     else if (KeBugCheckOwnerRecursionCount > 2)
         for (;;) HalHaltSystem();
+    KiRestartAfterBugCheck();
 
 #ifndef _WINKD_
     KdEnableBugCheckDebugger();
@@ -1876,6 +1898,7 @@ KeBugCheckWithTf(IN ULONG BugCheckCode,
         KiBugCheckData[3] = BugCheckParameter3;
         KiBugCheckData[4] = BugCheckParameter4;
         _disable();
+        KiRestartAfterBugCheck();
         for (;;) HalHaltSystem();
     }
 
@@ -2262,7 +2285,10 @@ KeBugCheckWithTf(IN ULONG BugCheckCode,
 #endif
 
         if (KiHasFreezeFailure())
+        {
+            KiRestartAfterBugCheck();
             for (;;) HalHaltSystem();
+        }
 
         KiBuildCrashReport(Prcb, HardErrCaption, HardErrMessage, TrapFrame, &Context, IsDoubleFault);
 
@@ -2332,7 +2358,7 @@ KeBugCheckWithTf(IN ULONG BugCheckCode,
     {
         /* Unload symbols */
         DbgUnLoadImageSymbols(NULL, (PVOID)MAXULONG_PTR, 0);
-        HalReturnToFirmware(HalRebootRoutine);
+        KiRestartAfterBugCheck();
     }
 
     /* A double fault is already using the emergency IST. Do not recursively

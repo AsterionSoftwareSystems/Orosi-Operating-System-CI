@@ -519,6 +519,40 @@ VOID NTAPI KdInitializeBootLog(_In_ PLOADER_PARAMETER_BLOCK LoaderBlock)
     KeInitializeEvent(&KdpBootLogStopped, NotificationEvent, FALSE);
 }
 
+static VOID KdpKeepPreviousBootLog(_In_ PUNICODE_STRING FileName)
+{
+    static const WCHAR PreviousName[] = L"lastboot.prev.log";
+    UCHAR Buffer[FIELD_OFFSET(FILE_RENAME_INFORMATION, FileName) + sizeof(PreviousName)];
+    PFILE_RENAME_INFORMATION Rename = (PFILE_RENAME_INFORMATION)Buffer;
+    OBJECT_ATTRIBUTES ObjectAttributes;
+    IO_STATUS_BLOCK IoStatus;
+    HANDLE FileHandle;
+    NTSTATUS Status;
+    PAGED_CODE();
+
+    InitializeObjectAttributes(&ObjectAttributes, FileName, OBJ_CASE_INSENSITIVE | OBJ_KERNEL_HANDLE, NULL, NULL);
+    Status = ZwOpenFile(&FileHandle, DELETE | WRITE_DAC | SYNCHRONIZE, &ObjectAttributes, &IoStatus, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, FILE_NON_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT | FILE_OPEN_REPARSE_POINT);
+    if (!NT_SUCCESS(Status))
+        return;
+
+    /* An older version may have left the file readable for everyone */
+    Status = ZwSetSecurityObject(FileHandle, DACL_SECURITY_INFORMATION, SeSystemFileSd);
+    if (!NT_SUCCESS(Status))
+    {
+        ZwClose(FileHandle);
+        return;
+    }
+
+    RtlZeroMemory(Buffer, sizeof(Buffer));
+    Rename->ReplaceIfExists = TRUE;
+    Rename->FileNameLength = sizeof(PreviousName) - sizeof(WCHAR);
+    RtlCopyMemory(Rename->FileName, PreviousName, Rename->FileNameLength);
+    Status = ZwSetInformationFile(FileHandle, &IoStatus, Rename, sizeof(Buffer), FileRenameInformation);
+    if (!NT_SUCCESS(Status))
+        DPRINT1("KD: The previous boot log is not kept (0x%08lx)\n", Status);
+    ZwClose(FileHandle);
+}
+
 VOID NTAPI KdStartBootLog(VOID)
 {
     OBJECT_ATTRIBUTES ObjectAttributes;
@@ -545,6 +579,7 @@ VOID NTAPI KdStartBootLog(VOID)
     if (!NT_SUCCESS(Status))
         return;
 
+    KdpKeepPreviousBootLog(&FileName);
     InitializeObjectAttributes(&ObjectAttributes, &FileName, OBJ_CASE_INSENSITIVE | OBJ_KERNEL_HANDLE, NULL, SeSystemFileSd);
     Status = ZwCreateFile(&KdpBootLogHandle, FILE_READ_DATA | FILE_WRITE_DATA | SYNCHRONIZE, &ObjectAttributes, &IoStatus, NULL, FILE_ATTRIBUTE_NORMAL, FILE_SHARE_READ, FILE_OVERWRITE_IF, FILE_NON_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT | FILE_SEQUENTIAL_ONLY | FILE_WRITE_THROUGH, NULL, 0);
     RtlFreeUnicodeString(&FileName);

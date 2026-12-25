@@ -10,9 +10,17 @@
 #define KEYS 60
 
 static HWND MainWindow, ChildWindow;
+static BOOL Transparent;
 static HANDLE ReadyEvent;
-static LONG MainDown, MainUp, OtherKeys;
+static LONG MainDown, MainUp, MainClicks, OtherKeys;
 static BOOL OtherWaits;
+
+static LRESULT CALLBACK WindowProc(HWND hWnd, UINT Message, WPARAM wParam, LPARAM lParam)
+{
+    if (Message == WM_NCHITTEST && Transparent && hWnd != MainWindow)
+        return HTTRANSPARENT;
+    return DefWindowProcW(hWnd, Message, wParam, lParam);
+}
 
 static void PumpUntil(DWORD Milliseconds)
 {
@@ -28,6 +36,8 @@ static void PumpUntil(DWORD Milliseconds)
                 MainDown++;
             if (Msg.hwnd == MainWindow && Msg.message == WM_KEYUP)
                 MainUp++;
+            if (Msg.hwnd == MainWindow && Msg.message == WM_LBUTTONDOWN)
+                MainClicks++;
             DispatchMessageW(&Msg);
         }
     } while ((LONG)(End - GetTickCount()) > 0);
@@ -112,7 +122,7 @@ typedef struct _GUEST
     HANDLE Thread, Ready, Go;
     DWORD ThreadId;
     HWND hWnd;
-    LONG Keys;
+    LONG Keys, Clicks;
     BOOL Reads;
 } GUEST, *PGUEST;
 
@@ -136,6 +146,8 @@ static DWORD WINAPI GuestThread(PVOID Parameter)
     {
         if (Msg.message == WM_KEYDOWN && Msg.hwnd == Guest->hWnd)
             InterlockedIncrement(&Guest->Keys);
+        else if (Msg.message == WM_LBUTTONDOWN)
+            InterlockedIncrement(&Guest->Clicks);
         else
             DispatchMessageW(&Msg);
     }
@@ -223,6 +235,35 @@ static void Test_OwnerEnds(BOOL Mouse)
     PumpUntil(100);
 }
 
+/* A window of another thread lets the mouse through to the window of this thread */
+static void Test_Transparent(void)
+{
+    POINT Point = { 20, 20 };
+    GUEST Reader;
+
+    ShowWindow(ChildWindow, SW_HIDE);
+    StartGuest(&Reader, TRUE);
+    Transparent = TRUE;
+    ClientToScreen(MainWindow, &Point);
+    SetCursorPos(Point.x, Point.y);
+    SetFocus(MainWindow);
+    PumpUntil(200);
+    MainDown = MainClicks = 0;
+
+    mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0);
+    mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0);
+    keybd_event('A', 0, 0, 0);
+    keybd_event('A', 0, KEYEVENTF_KEYUP, 0);
+    PumpUntil(500);
+    ok(MainDown == 1, "This thread got %ld keys\n", MainDown);
+    ok(MainClicks == 0, "This thread got %ld clicks\n", MainClicks);
+    ok(Reader.Clicks == 0, "The other thread got %ld clicks\n", Reader.Clicks);
+
+    Transparent = FALSE;
+    EndGuest(&Reader);
+    PumpUntil(100);
+}
+
 START_TEST(AttachedThreadKeys)
 {
     WNDCLASSW Class = { 0 };
@@ -230,8 +271,7 @@ START_TEST(AttachedThreadKeys)
     HANDLE Thread;
     ULONG i;
 
-    /* A static control lets the mouse through, so it cannot be used here */
-    Class.lpfnWndProc = DefWindowProcW;
+    Class.lpfnWndProc = WindowProc;
     Class.lpszClassName = L"AttachedThreadKeys";
     ok(RegisterClassW(&Class) != 0, "RegisterClassW failed: %lu\n", GetLastError());
 
@@ -273,6 +313,7 @@ START_TEST(AttachedThreadKeys)
         Test_KeyBehindKey();
         Test_OwnerEnds(FALSE);
         Test_OwnerEnds(TRUE);
+        Test_Transparent();
     }
 
     PostThreadMessageW(ThreadId, WM_QUIT, 0, 0);

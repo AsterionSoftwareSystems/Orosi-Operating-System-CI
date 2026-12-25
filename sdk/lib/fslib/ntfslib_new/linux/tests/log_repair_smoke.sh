@@ -150,6 +150,40 @@ elif command == 'log':
     struct.pack_into('<I8s', p, 0x70 + 0x1c, 8, 'NTFS'.encode('utf-16le'))
     restart = seal(p, 0x1e)
     img[log:log + 5 * PAGE] = restart * 2 + b'\xff' * 2 * PAGE + page
+elif command == 'extend':
+    # Moves the stream $Bad of $BadClus to record 16, as a long run list would.
+    base, extension = plain(mft + 8 * 1024, 1024), plain(mft + 12 * 1024, 1024)
+    parts = [bytes(base[p:p + struct.unpack_from('<I', base, p + 4)[0]]) for kind, p in attributes(base)]
+    start = struct.unpack_from('<H', base, 20)[0]
+    entries = b''
+    for part in parts:
+        name = part[struct.unpack_from('<H', part, 10)[0]:][:2 * part[9]]
+        size = (0x1a + len(name) + 7) & ~7
+        entry = struct.pack('<IHBBQQH', struct.unpack_from('<I', part)[0], size, part[9], 0x1a, 0,
+                            16 | 16 << 48 if name else 8 | 8 << 48,
+                            struct.unpack_from('<H', part, 14)[0])
+        entries += (entry + name).ljust(size, b'\0')
+    moved = next(part for part in parts if part[9])
+    parts.remove(moved)
+    parts.insert(1, struct.pack('<IIBBHHHIHH', 0x20, 24 + len(entries), 0, 0, 24, 0, 100, len(entries), 24, 0) + entries)
+    for number, record, content in ((8, base, parts), (16, extension, [moved])):
+        begin = struct.unpack_from('<H', record, 20)[0]
+        content = b''.join(content) + b'\xff\xff\xff\xff\0\0\0\0'
+        record[begin:] = content.ljust(1024 - begin, b'\0')
+        struct.pack_into('<I', record, 24, begin + len(content))
+        struct.pack_into('<H', record, 40, 101)
+        if number == 16:
+            struct.pack_into('<HHH', record, 16, 16, 0, begin)
+            if struct.unpack_from('<H', record, 4)[0] >= 48:
+                struct.pack_into('<I', record, 44, 16)
+            struct.pack_into('<H', record, 22, 1)
+            struct.pack_into('<Q', record, 32, 8 | 8 << 48)
+        img[mft + number * 1024:mft + number * 1024 + 1024] = seal(record, struct.unpack_from('<H', record, 4)[0])
+    r = plain(mft, 1024)
+    p = next(p for kind, p in attributes(r) if kind == 0xb0)
+    p += struct.unpack_from('<H', r, p + 32)[0]
+    n, o = r[p] & 15, r[p] >> 4
+    img[int.from_bytes(r[p + 1 + n:p + 1 + n + o], 'little', signed=True) * cluster + 2] |= 1
 elif command == 'mark':
     for page in sys.argv[3:]:
         img[log + int(page) * PAGE:log + int(page) * PAGE + 4] = b'CHKD'
@@ -261,6 +295,17 @@ for number in 1 4 5 6 7 8 9 10 11; do
     "$driver" --check "$image" --fix >/dev/null 2>&1 && fail "$name: accepted"
     cmp -s "$image" "$workdir/before" || fail "$name: the check wrote to the volume"
 done
+
+name=extension
+cp "$workdir/closed.ntfs" "$image"
+python3 -I "$workdir/log.py" extend "$image"
+cp "$image" "$workdir/before"
+"$driver" --check "$image" --fix >"$workdir/fix.txt" 2>&1 || fail "$name: $(cat "$workdir/fix.txt")"
+grep -q '^event ' "$workdir/fix.txt" && fail "$name: $(cat "$workdir/fix.txt")"
+python3 -I "$workdir/log.py" tear "$image" 16
+cp "$image" "$workdir/before"
+"$driver" --check "$image" --fix >/dev/null 2>&1 && fail "$name: accepted"
+cmp -s "$image" "$workdir/before" || fail "$name: the check wrote to the volume"
 
 # the mark of an interrupted repair, in one page or in both
 for pages in 0 1 '0 1'; do

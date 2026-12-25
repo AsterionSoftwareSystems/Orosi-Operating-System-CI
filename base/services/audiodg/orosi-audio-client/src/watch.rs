@@ -25,6 +25,8 @@ const E_POINTER: i32 = 0x8000_4003_u32 as i32;
 const OUT_OF_MEMORY: i32 = 0x8007_000E_u32 as i32;
 const INVALID_HANDLE: i32 = 0x8007_0006_u32 as i32;
 const NOT_FOUND: i32 = 0x8007_0490_u32 as i32;
+const INACTIVE: u32 = 0;
+const ACTIVE: u32 = 1;
 const EXPIRED: u32 = 2;
 
 extern "C" {
@@ -158,6 +160,10 @@ fn look(number: u64, events: &Events, session: u64, seen: &View) {
         Ok(Some(v)) => v,
         Err(INVALID_HANDLE) => {
             if change_watch(number, |w| w.over = true) {
+                // As on Windows 11: a session that played when its program ended becomes inactive first.
+                if seen.state == ACTIVE {
+                    events.state(INACTIVE);
+                }
                 events.state(EXPIRED);
             }
             return;
@@ -175,7 +181,12 @@ fn look(number: u64, events: &Events, session: u64, seen: &View) {
             Notice::Name => events.name(&name, &context),
             Notice::Icon => events.icon(&icon, &context),
             Notice::Group => events.group(&new.group, &context),
-            Notice::State => events.state(new.state),
+            Notice::State => {
+                if seen.state == ACTIVE && new.state == EXPIRED {
+                    events.state(INACTIVE);
+                }
+                events.state(new.state)
+            }
         }
     }
 }

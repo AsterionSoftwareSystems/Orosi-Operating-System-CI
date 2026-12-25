@@ -1074,7 +1074,7 @@ USB2_DeallocateEndpointBudget(IN PUSB2_TT_ENDPOINT TtEndpoint,
              ix += TtEndpoint->ActualPeriod)
         {
             frame = ix / USB2_MICROFRAMES;
-            uframe = ix % (USB2_MICROFRAMES - 1);
+            uframe = ix % USB2_MICROFRAMES;
 
             HcExtension->TimeUsed[frame][uframe] -= TtEndpoint->CalcBusTime;
         }
@@ -1331,7 +1331,7 @@ USB2_AllocateTimeForEndpoint(IN PUSB2_TT_ENDPOINT TtEndpoint,
         for (ix = 1; ix < TtEndpoint->ActualPeriod; ix++)
         {
             frame = ix / USB2_MICROFRAMES;
-            uframe = ix % (USB2_MICROFRAMES - 1);
+            uframe = ix % USB2_MICROFRAMES;
 
             TimeUsed = HcExtension->TimeUsed[frame][uframe];
 
@@ -1365,7 +1365,7 @@ USB2_AllocateTimeForEndpoint(IN PUSB2_TT_ENDPOINT TtEndpoint,
              ix += TtEndpoint->ActualPeriod)
         {
             frame = ix / USB2_MICROFRAMES;
-            uframe = ix % (USB2_MICROFRAMES - 1);
+            uframe = ix % USB2_MICROFRAMES;
 
             DPRINT("USB2_AllocateTimeForEndpoint: frame - %X, uframe - %X, TimeUsed[f][uf] - %X\n",
                    frame,
@@ -1387,14 +1387,16 @@ USB2_AllocateTimeForEndpoint(IN PUSB2_TT_ENDPOINT TtEndpoint,
                  ix += TtEndpoint->ActualPeriod)
             {
                 frame = ix / USB2_MICROFRAMES;
-                uframe = ix % (USB2_MICROFRAMES - 1);
+                uframe = ix % USB2_MICROFRAMES;
 
                 HcExtension->TimeUsed[frame][uframe] -= TtEndpoint->CalcBusTime;
             }
+
+            TtEndpoint->CalcBusTime = 0;
         }
 
-        DPRINT("USB2_AllocateTimeForEndpoint: Result - TRUE\n");
-        return TRUE;
+        DPRINT("USB2_AllocateTimeForEndpoint: Result - %X\n", Result);
+        return Result;
     }
 
     /* Speed != UsbHighSpeed (FS/LS) */

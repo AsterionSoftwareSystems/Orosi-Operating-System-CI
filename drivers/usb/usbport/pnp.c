@@ -1218,7 +1218,8 @@ USBPORT_CheckAbortLimit(IN PDEVICE_OBJECT FdoDevice)
 
         /* Read without the endpoint lock, which comes before this list lock: a stale value only moves the count by one run. */
         IsWaiting = !(Endpoint->Flags & (ENDPOINT_FLAG_ROOTHUB_EP0 | ENDPOINT_FLAG_NUKE)) &&
-                    (!IsListEmpty(&Endpoint->AbortList) ||
+                    (Endpoint->StateLast != Endpoint->StateNext ||
+                     !IsListEmpty(&Endpoint->AbortList) ||
                      ((Endpoint->Flags & ENDPOINT_FLAG_ABORTING) && !IsListEmpty(&Endpoint->TransferList)));
 
         if (!IsWaiting)

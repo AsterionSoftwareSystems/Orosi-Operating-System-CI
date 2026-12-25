@@ -4675,6 +4675,7 @@ EHCI_RebalanceEndpoint(IN PVOID ohciExtension,
     PEHCI_EXTENSION EhciExtension = (PEHCI_EXTENSION)ohciExtension;
     PEHCI_ENDPOINT EhciEndpoint = (PEHCI_ENDPOINT)ohciEndpoint;
     ULONG TransferType;
+    BOOLEAN IsInSchedule;
 
     if (!EhciExtension || !EhciEndpoint || !EndpointProperties)
         return;
@@ -4690,10 +4691,20 @@ EHCI_RebalanceEndpoint(IN PVOID ohciExtension,
     /* Only interrupt endpoints are placed on periodic tree here */
     if (TransferType == USBPORT_TRANSFER_TYPE_INTERRUPT)
     {
-        /* If scheduled, remove, update props, and reinsert */
-        if (EhciEndpoint->QH && (EhciEndpoint->QH->sqh.QhFlags & EHCI_QH_FLAG_IN_SCHEDULE))
+        /* A paused endpoint is not in the schedule. It gets its new place now, and is inserted when it runs again. */
+        IsInSchedule = EhciEndpoint->QH && (EhciEndpoint->QH->sqh.QhFlags & EHCI_QH_FLAG_IN_SCHEDULE);
+
+        if (IsInSchedule)
         {
             EHCI_RemoveQhFromPeriodicList(EhciExtension, EhciEndpoint);
+
+            /* FIXME: A split transaction may be half done. "Inactivate on Next Transaction" would end it first (EHCI 4.12.2.5). */
+            if (!EHCI_WaitForNextFrame(EhciExtension))
+            {
+                DPRINT1("EHCI_RebalanceEndpoint: EP=%p stays in its old place\n", EhciEndpoint);
+                EHCI_InsertQhInPeriodicList(EhciExtension, EhciEndpoint);
+                return;
+            }
         }
 
         EhciEndpoint->EndpointProperties.Period = EndpointProperties->Period;
@@ -4702,7 +4713,9 @@ EHCI_RebalanceEndpoint(IN PVOID ohciExtension,
         if (EhciEndpoint->QH)
         {
             EHCI_PlaceInterruptEndpoint(EhciExtension, EndpointProperties, EhciEndpoint, EhciEndpoint->QH);
-            EHCI_InsertQhInPeriodicList(EhciExtension, EhciEndpoint);
+
+            if (IsInSchedule)
+                EHCI_InsertQhInPeriodicList(EhciExtension, EhciEndpoint);
         }
     }
 }

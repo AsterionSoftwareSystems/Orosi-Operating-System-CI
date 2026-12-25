@@ -858,7 +858,8 @@ USB2_RebalanceEndpoint(IN PDEVICE_OBJECT FdoDevice,
     ULONG EndpointBandwidth;
     ULONG Factor;
     ULONG ScheduleOffset;
-    ULONG Bandwidth;
+    PULONG Bandwidth;
+    ULONG First;
     ULONG n;
     ULONG ix;
     KIRQL OldIrql;
@@ -897,16 +898,20 @@ USB2_RebalanceEndpoint(IN PDEVICE_OBJECT FdoDevice,
         Endpoint->EndpointProperties.InterruptScheduleMask = SMask;
         Endpoint->EndpointProperties.SplitCompletionMask = CMask;
 
-        if (Endpoint->EndpointProperties.Period != NewPeriod)
+        if (Endpoint->EndpointProperties.Period != NewPeriod ||
+            Endpoint->EndpointProperties.ScheduleOffset != ScheduleOffset)
         {
+            /* Counted as in USBPORT_AllocateBandwidthUSB2, which leaves out the first share without a translator */
+            Bandwidth = Endpoint->TtExtension ? Endpoint->TtExtension->Bandwidth : FdoExtension->Bandwidth;
+            First = Endpoint->TtExtension ? 0 : 1;
+
             ASSERT(Endpoint->EndpointProperties.Period);
             Factor = USB2_FRAMES / Endpoint->EndpointProperties.Period;
+            n = Factor * Endpoint->EndpointProperties.ScheduleOffset;
 
-            for (ix = 0; ix < Factor; ix++)
+            for (ix = First; ix < Factor; ix++)
             {
-                Bandwidth = Endpoint->EndpointProperties.UsbBandwidth;
-                n = Factor * Endpoint->EndpointProperties.ScheduleOffset;
-                Endpoint->TtExtension->Bandwidth[n + ix] += Bandwidth;
+                Bandwidth[n + ix] += Endpoint->EndpointProperties.UsbBandwidth;
             }
 
             Endpoint->EndpointProperties.Period = NewPeriod;
@@ -915,11 +920,11 @@ USB2_RebalanceEndpoint(IN PDEVICE_OBJECT FdoDevice,
 
             ASSERT(NewPeriod);
             Factor = USB2_FRAMES / NewPeriod;
+            n = Factor * ScheduleOffset;
 
-            for (ix = 0; ix < Factor; ix++)
+            for (ix = First; ix < Factor; ix++)
             {
-                n = Factor * ScheduleOffset;
-                Endpoint->TtExtension->Bandwidth[n + ix] += EndpointBandwidth;
+                Bandwidth[n + ix] -= EndpointBandwidth;
             }
         }
 

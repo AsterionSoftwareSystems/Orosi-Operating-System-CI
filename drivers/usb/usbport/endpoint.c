@@ -1928,6 +1928,59 @@ USBPORT_ReopenPipe(IN PDEVICE_OBJECT FdoDevice,
     return Status;
 }
 
+VOID
+NTAPI
+USBPORT_FinishEndpointRemoval(IN PDEVICE_OBJECT FdoDevice)
+{
+    PUSBPORT_DEVICE_EXTENSION FdoExtension = FdoDevice->DeviceExtension;
+    PUSBPORT_ENDPOINT Endpoint;
+    PLIST_ENTRY Entry;
+    KIRQL OldIrql;
+    ULONG Tries;
+    BOOLEAN IsWaiting;
+
+    for (Tries = 0; Tries <= USBPORT_ENDPOINT_REMOVE_TRIES; Tries++)
+    {
+        IsWaiting = FALSE;
+
+        KeAcquireSpinLock(&FdoExtension->EndpointListSpinLock, &OldIrql);
+
+        for (Entry = FdoExtension->EndpointList.Flink;
+             Entry != &FdoExtension->EndpointList;
+             Entry = Entry->Flink)
+        {
+            Endpoint = CONTAINING_RECORD(Entry, USBPORT_ENDPOINT, EndpointLink);
+
+            KeAcquireSpinLockAtDpcLevel(&Endpoint->StateChangeSpinLock);
+
+            if (Endpoint->StateNext == USBPORT_ENDPOINT_REMOVE &&
+                Endpoint->StateLast < USBPORT_ENDPOINT_REMOVE)
+            {
+                IsWaiting = TRUE;
+
+                /* No frame has passed, so the controller may still read this memory: it is never given back. */
+                if (Tries == USBPORT_ENDPOINT_REMOVE_TRIES)
+                {
+                    DPRINT1("USBPORT_FinishEndpointRemoval: the memory of endpoint %p is kept\n", Endpoint);
+                    Endpoint->HeaderBuffer = NULL;
+                    InterlockedOr((volatile LONG *)&Endpoint->Flags, ENDPOINT_FLAG_NUKE);
+                    Endpoint->StateLast = USBPORT_ENDPOINT_REMOVE;
+                }
+            }
+
+            KeReleaseSpinLockFromDpcLevel(&Endpoint->StateChangeSpinLock);
+        }
+
+        KeReleaseSpinLock(&FdoExtension->EndpointListSpinLock, OldIrql);
+
+        if (!IsWaiting)
+            break;
+
+        if (Tries < USBPORT_ENDPOINT_REMOVE_TRIES)
+            USBPORT_Wait(FdoDevice, 1);
+    }
+}
+
 BOOLEAN
 NTAPI
 USBPORT_FlushClosedEndpointList(IN PDEVICE_OBJECT FdoDevice)

@@ -49,8 +49,10 @@ static void Test_Connect(HWND hwnd, SOCKET Listener, const struct sockaddr_in *A
     else
         ok(Seen[0] == FD_WRITE, "round %lu: event %x\n", Round, Seen[0]);
 
-    closesocket(Server);
+    /* The client first, and no message of this round may reach the next one: the handle can be the same */
     closesocket(Client);
+    closesocket(Server);
+    while (PeekMessageW(&msg, hwnd, WM_SOCKET, WM_SOCKET, PM_REMOVE));
 }
 
 START_TEST(AsyncSelectOrder)

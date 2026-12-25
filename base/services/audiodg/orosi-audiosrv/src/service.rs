@@ -651,4 +651,8 @@ mod exports {
             s.work.set();
         }
     }
+
+    /// The generated file wants one for each type of handle. No handle is ever made with this type.
+    #[no_mangle]
+    pub extern "system" fn AUDIO_PROGRAM_WAITING_rundown(_: Context) {}
 }

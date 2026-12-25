@@ -452,7 +452,11 @@ static HRESULT stream_init(struct audio_client *client, const BOOLEAN force_def_
 
     sessions_lock();
 
+#ifdef __REACTOS__
+    if (client->stream || client->initializing) {
+#else
     if (client->stream) {
+#endif
         sessions_unlock();
         return AUDCLNT_E_ALREADY_INITIALIZED;
     }
@@ -508,11 +512,17 @@ static HRESULT stream_init(struct audio_client *client, const BOOLEAN force_def_
     params.stream        = &stream;
 #ifdef __REACTOS__
     params.aligned_frames = 0;
+
+    /* A device can take seconds to open. Every other stream of the program needs this lock to go on playing */
+    client->initializing = TRUE;
+    sessions_unlock();
 #endif
 
     wine_unix_call(create_stream, &params);
 
 #ifdef __REACTOS__
+    sessions_lock();
+    client->initializing = FALSE;
     client->stream_flags = flags;
 #endif
     free(name);

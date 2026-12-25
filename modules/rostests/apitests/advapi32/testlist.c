@@ -88,6 +88,7 @@ extern void func_ServiceCrash(void);
 extern void func_ServiceEnv(void);
 extern void func_ServiceRegistryState(void);
 extern void func_TriggerInfo(void);
+extern void func_ServiceLongArgs(void);
 extern void func_ServiceNetwork(void);
 extern void func_ServicePowerSetting(void);
 extern void func_StartServiceCtrlDispatcher(void);
@@ -195,6 +196,7 @@ const struct test winetest_testlist[] =
     { "ServiceEnv", func_ServiceEnv },
     { "ServiceRegistryState", func_ServiceRegistryState },
     { "TriggerInfo", func_TriggerInfo },
+    { "ServiceLongArgs", func_ServiceLongArgs },
     { "ServiceNetwork", func_ServiceNetwork },
     { "ServicePowerSetting", func_ServicePowerSetting },
     { "StartServiceCtrlDispatcher", func_StartServiceCtrlDispatcher },

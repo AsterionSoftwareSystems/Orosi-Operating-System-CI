@@ -87,6 +87,7 @@ list(APPEND SOURCE
     ServiceCrash.c
     ServiceEnv.c
     ServiceRegistryState.c
+    ServiceLongArgs.c
     ServiceNetwork.c
     ServicePowerSetting.c
     StartServiceCtrlDispatcher.c

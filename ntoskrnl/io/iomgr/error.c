@@ -335,7 +335,7 @@ IopLogWorker(IN PVOID Parameter)
 
         /* Update the string offset */
         ErrorMessage->EntryData.StringOffset =
-            (USHORT)((ULONG_PTR)StringBuffer - (ULONG_PTR)ErrorMessage);
+            (USHORT)((ULONG_PTR)StringBuffer - (ULONG_PTR)&ErrorMessage->EntryData);
 
         /* Check if we have a device object */
         if (LogEntry->DeviceObject)

@@ -77,10 +77,13 @@ START_TEST(IoErrorLogRecord)
     Source = (PCWSTR)(Record + 1);
     ok(wcslen(Source) >= wcslen(L"Kmtest") && wcscmp(Source + wcslen(Source) - wcslen(L"Kmtest"), L"Kmtest") == 0,
        "source %ls does not name the driver\n", Source);
-    ok_eq_uint(Record->NumStrings, 2);
-    if (Record->NumStrings != 2)
+    /* The I/O manager puts the device name first; an entry of a driver object has none */
+    ok_eq_uint(Record->NumStrings, 3);
+    if (Record->NumStrings != 3)
         return;
     String = (PCWSTR)((PBYTE)Record + Record->StringOffset);
+    ok(*String == UNICODE_NULL, "device name is %ls\n", String);
+    String += wcslen(String) + 1;
     ok(wcscmp(String, L"\\Device\\KmtestErrorLog") == 0, "first string is %ls\n", String);
     String += wcslen(String) + 1;
     ok(wcscmp(String, L"kmtest insertion string") == 0, "second string is %ls\n", String);

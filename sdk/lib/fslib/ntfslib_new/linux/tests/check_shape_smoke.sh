@@ -22,6 +22,8 @@ tool="$workdir/damage.py"
 #   allocation: grow the allocated size of its $I30 $INDEX_ALLOCATION
 #   extension:  write an in-use record whose base is /big, which has no
 #               attribute list
+#   late:       grow the allocated size in the last extension record of the
+#               volume
 cat >"$tool" <<'EOF'
 import struct
 import sys
@@ -59,6 +61,21 @@ with open(image, 'r+b') as f:
                 return
             yield kind, pos
             pos += length
+
+    if action == 'late':
+        m = load(0)
+        pos = next(p for k, p in attrs(m) if k == 0x80 and not m[p + 9])
+        records = struct.unpack_from('<Q', m, pos + 0x38)[0] // size
+        used = [n for n in range(24, records) if load(n) and struct.unpack_from('<H', load(n), 0x16)[0] & 1 and
+                struct.unpack_from('<Q', load(n), 0x20)[0]]
+        assert len(used) > 256
+        r = load(used[-1])
+        pos = next(p for k, p in attrs(r) if k == 0x80 and r[p + 8])
+        struct.pack_into('<Q', r, pos + 0x28, struct.unpack_from('<Q', r, pos + 0x28)[0] + cluster)
+        store(used[-1], r)
+        f.seek(0)
+        f.write(data)
+        sys.exit()
 
     big = None
     for n in range(16, 64):
@@ -193,3 +210,19 @@ if test "$rc" -ne 0 || grep -q "^event $shape_event " "$image.out"; then
     exit 1
 fi
 clean "$image"
+
+# A file with more than 256 records is sound, and damage in its last one is
+# found.
+image="$workdir/records.ntfs"
+truncate -s 32M "$image"
+"$mkntfs" -F -Q -q -L CHKSHAPE "$image"
+"$driver" --create-file "$image" /many >/dev/null
+head -c 4096 /dev/zero >"$workdir/block"
+count=0
+while test "$count" -lt 300; do
+    count=$((count + 1))
+    "$driver" --write "$image" "/many:s$count" 0 "$workdir/block" >/dev/null
+done
+clean "$image"
+python3 -I "$tool" "$image" late
+reported "$image" ro 10

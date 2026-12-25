@@ -8,7 +8,7 @@ use alloc::vec::Vec;
 use core::num::NonZeroU32;
 use orosi_audio_dsp::channels::Matrix;
 use orosi_audio_dsp::format::decode;
-use orosi_audio_dsp::mix::{add, Gain};
+use orosi_audio_dsp::mix::{add, Gain, Volumes};
 use orosi_audio_dsp::resample::Resampler;
 use orosi_audio_dsp::{zeroed, Refused};
 use orosi_audio_proto::counter::{Fault, Reader, Span};
@@ -100,7 +100,7 @@ impl<P: Port> Stream<P> {
             state: State::Stopped,
             reader: Reader::new(capacity),
             map: Matrix::new(format.channels(), format.mask(), device.channels(), device.mask()).ok_or(Refused::Unsupported)?,
-            gain: Gain::new(1.0),
+            gain: Gain::full(),
             history: History::default(),
             base: 0,
             heard: 0,
@@ -159,8 +159,12 @@ impl<P: Port> Stream<P> {
         true
     }
 
-    pub fn set_gain(&mut self, v: f32) -> bool {
-        self.gain.set(v)
+    pub fn set_volumes(&mut self, v: Volumes) -> bool {
+        let ok = self.gain.set(v);
+        if self.state != State::Running {
+            self.gain.arrive();
+        }
+        ok
     }
 
     pub fn port(&mut self) -> &mut P {
@@ -207,13 +211,14 @@ impl<P: Port> Stream<P> {
             Some(r) => {
                 let out = self.at_rate.get_mut(..frames * channels).ok_or(Fault)?;
                 r.process(input, out);
-                &*out
+                out
             }
-            None => &*input,
+            None => input,
         };
         let mapped = self.mapped.get_mut(..frames * device_channels).ok_or(Fault)?;
+        self.gain.apply(source, channels);
         self.map.apply(source, mapped);
-        add(mix, mapped, device_channels, &mut self.gain);
+        add(mix, mapped);
         if got > 0 {
             let part = (frames as u64 * got as u64).div_ceil(want as u64);
             let late = self.resampler.as_ref().map_or(0, |r| r.delay_frames() as u64 * frames as u64 / want as u64);

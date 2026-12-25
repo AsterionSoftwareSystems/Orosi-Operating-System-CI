@@ -8,6 +8,7 @@ use crate::playback::{hundred_nanoseconds, is_over, Playback, Problem};
 use core::num::{NonZeroU32, NonZeroU64};
 use orosi_audio_proto::format::{Format, MAX_BYTES};
 use orosi_audio_proto::layout::most_frames;
+use orosi_audio_proto::message::{Volumes, VOLUMES};
 use orosi_audio_win::calls::{device_name, Connection, Failed, Order, StreamFlow};
 use orosi_audio_win::handle::Event;
 use orosi_audio_win::lock::{Guard, Lock};
@@ -118,6 +119,8 @@ pub struct Stream {
     event: Event,
     /// Held during start, stop and reset, so that they happen one after the other.
     turn: Lock<()>,
+    /// What the engine has. Held while they change, so that the last ones stay.
+    volumes: Lock<Volumes>,
     playback: Lock<Playback<ProgramPages>>,
 }
 
@@ -137,7 +140,7 @@ impl Stream {
             Ok((id, pages))
         })?;
         let playback = Lock::new(Playback::new(pages, capacity, frame_bytes));
-        Ok((Self { id, link, frame_bytes: frame_bytes as usize, event, turn: Lock::new(()), playback }, capacity.get()))
+        Ok((Self { id, link, frame_bytes: frame_bytes as usize, event, turn: Lock::new(()), volumes: Lock::new([1.0; VOLUMES]), playback }, capacity.get()))
     }
 
     pub fn frame_bytes(&self) -> usize {
@@ -154,7 +157,11 @@ impl Stream {
     }
 
     fn order(&self, order: Order, value: u32) -> Result<(), i32> {
-        match call(self.link, |c| c.order(self.id, order, value)) {
+        self.tell(|c| c.order(self.id, order, value))
+    }
+
+    fn tell(&self, f: impl Fn(&Connection) -> Result<(), Failed>) -> Result<(), i32> {
+        match call(self.link, f) {
             Err(e) if is_over(e) => {
                 self.playback()?.lose();
                 Err(INVALIDATED)
@@ -209,6 +216,17 @@ impl Stream {
         Ok(())
     }
 
+    /// One factor from 0 to 1 for each channel of the program's format.
+    pub fn set_volumes(&self, new: &Volumes) -> Result<(), i32> {
+        unless_ending()?;
+        let mut volumes = self.volumes.lock();
+        if *volumes != *new {
+            self.tell(|c| c.set_volumes(self.id, new))?;
+            *volumes = *new;
+        }
+        Ok(())
+    }
+
     pub fn write(&self, samples: &[u8]) -> Result<(), i32> {
         self.playback()?.write(samples).map_err(problem)
     }
@@ -217,7 +235,7 @@ impl Stream {
         let quiet = self.playback()?.is_quiet(milliseconds());
         if quiet {
             // changes nothing, but says whether the stream is still there
-            let _ = self.order(Order::Volume, 1f32.to_bits());
+            let _ = self.order(Order::Look, 0);
         }
         self.playback()?.padding().map_err(problem)
     }
@@ -303,9 +321,9 @@ impl Recorder {
         self.recording().map_or(Got { over: true, ..Got::default() }, |mut r| r.read(out, milliseconds()))
     }
 
-    /// Asks the service whether it still knows this stream. A recording has no volume, so nothing changes.
+    /// Asks the service whether it still knows this stream.
     pub fn look(&self) {
-        let _ = self.order(Order::Volume, 1f32.to_bits());
+        let _ = self.order(Order::Look, 0);
     }
 
     pub fn is_over(&self) -> bool {

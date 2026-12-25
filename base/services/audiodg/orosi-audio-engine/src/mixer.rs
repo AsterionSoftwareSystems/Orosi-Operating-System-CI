@@ -9,6 +9,7 @@ use alloc::boxed::Box;
 use alloc::vec::Vec;
 use orosi_audio_dsp::format::encode;
 use orosi_audio_dsp::limit::Limiter;
+use orosi_audio_dsp::mix::Volumes;
 use orosi_audio_dsp::{zeroed, Refused};
 use orosi_audio_proto::format::Format;
 use orosi_audio_proto::message::StreamId;
@@ -68,9 +69,9 @@ impl<P: Port> Member<P> {
     }
 
     /// A recording has no volume here. Its program changes the samples itself.
-    pub fn set_gain(&mut self, v: f32) -> bool {
+    pub fn set_volumes(&mut self, v: Volumes) -> bool {
         match self {
-            Self::Plays(s) => s.set_gain(v),
+            Self::Plays(s) => s.set_volumes(v),
             Self::Records(_) => false,
         }
     }
@@ -424,6 +425,29 @@ mod tests {
         assert_eq!((p.borrow().status.consumed, p.borrow().signals), (0, 0));
         assert!(m.get(id(1)).unwrap().start() && !m.get(id(1)).unwrap().start() && !m.get(id(1)).unwrap().reset());
         assert_eq!(period(&mut m, 0), [50; 480]);
+    }
+
+    #[test]
+    fn volumes_belong_to_the_channels_of_the_program() {
+        let mut m = Mixer::new(device(), PERIOD, 4, usize::MAX, false).unwrap();
+        let p = open(&mut m, 1, device(), 4800);
+        let volumes = |left, right| [left, right, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0];
+        let hear = |m: &mut Mixer<Side>| {
+            let mut out = std::vec![0; PERIOD as usize * 4];
+            assert_eq!(m.period(&mut out, 0, 0), PERIOD as usize);
+            out.chunks(4).map(|f| (i16::from_le_bytes([f[0], f[1]]), i16::from_le_bytes([f[2], f[3]]))).collect::<Vec<_>>()
+        };
+        write(&p, 2, [8000; 1920]);
+        let s = m.get(id(1)).unwrap();
+        assert!(s.stop() && s.set_volumes(volumes(0.0, 0.5)) && s.start());
+        assert_eq!(hear(&mut m), [(0, 4000); 480], "from the first frame");
+        // while it plays, the volume moves over one period
+        assert!(m.get(id(1)).unwrap().set_volumes(volumes(1.0, 0.5)));
+        let moving = hear(&mut m);
+        assert!(moving.windows(2).all(|w| (16..=17).contains(&(w[1].0 - w[0].0)) && w[1].1 == 4000));
+        assert_eq!(hear(&mut m), [(8000, 4000); 480]);
+        assert!(!m.get(id(1)).unwrap().set_volumes(volumes(f32::NAN, 1.0)));
+        assert_eq!(hear(&mut m), [(8000, 4000); 480]);
     }
 
     #[test]

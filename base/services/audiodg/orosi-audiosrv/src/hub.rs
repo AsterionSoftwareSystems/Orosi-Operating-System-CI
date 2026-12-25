@@ -20,7 +20,7 @@ use orosi_audio_engine::stream::most_bytes;
 use orosi_audio_engine::work;
 use orosi_audio_proto::format::Format;
 use orosi_audio_proto::layout::{section_bytes, PAGE};
-use orosi_audio_proto::message::{Answer, Command, EndpointId, Flow, HandleNumber, StreamId};
+use orosi_audio_proto::message::{Answer, Command, EndpointId, Flow, HandleNumber, StreamId, Volumes};
 
 /// Without a stream for this long, the engine ends.
 const IDLE: u64 = 60_000;
@@ -129,7 +129,9 @@ pub enum Order {
     Start,
     Stop,
     Reset,
-    Gain(f32),
+    Volumes(Volumes),
+    /// Changes nothing. Says whether the stream is still there.
+    Look,
     /// The host has put the event into the stream.
     Event,
 }
@@ -263,8 +265,9 @@ impl<H: Host> Hub<H> {
             Order::Start => Command::Start(id),
             Order::Stop => Command::Stop(id),
             Order::Reset => Command::Reset(id),
-            Order::Gain(g) if (0.0..=1.0).contains(&g) => Command::SetGain(id, g),
-            Order::Gain(_) => return Err(Error::BadRequest),
+            Order::Volumes(v) if v.iter().all(|v| (0.0..=1.0).contains(v)) => Command::SetVolumes(id, v),
+            Order::Volumes(_) => return Err(Error::BadRequest),
+            Order::Look => return Ok(()),
             Order::Event => {
                 let engine = self.engine.as_ref().ok_or(Error::Invalidated)?;
                 Command::SetEvent(id, self.host.give_event(engine, &entry.stream).ok_or(Error::Memory)?)
@@ -699,7 +702,7 @@ mod tests {
     fn a_stream_lives_and_ends() {
         let mut h = hub();
         let id = open(&mut h, A, 0).unwrap();
-        for o in [Order::Event, Order::Gain(0.5), Order::Start, Order::Stop, Order::Reset] {
+        for o in [Order::Event, Order::Volumes([0.5; 8]), Order::Look, Order::Start, Order::Stop, Order::Reset] {
             assert_eq!(h.order(1, id, o, 0), Ok(()));
         }
         assert_eq!(h.close(1, id, 0), Ok(()));
@@ -724,7 +727,7 @@ mod tests {
         let mut h = hub();
         let id = open(&mut h, A, 0).unwrap();
         for g in [f32::NAN, -0.1, 1.1, f32::INFINITY] {
-            assert_eq!(h.order(1, id, Order::Gain(g), 0), Err(Error::BadRequest));
+            assert_eq!(h.order(1, id, Order::Volumes([1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, g]), 0), Err(Error::BadRequest));
         }
         assert_eq!(h.host.commands.len(), 1);
     }

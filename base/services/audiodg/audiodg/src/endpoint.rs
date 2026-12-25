@@ -15,7 +15,7 @@ use orosi_audio_engine::stream::Stream;
 use orosi_audio_engine::tap::Tap;
 use orosi_audio_engine::work::measure;
 use orosi_audio_proto::format::Format;
-use orosi_audio_proto::message::{Answer, EndpointId, StreamId};
+use orosi_audio_proto::message::{Answer, EndpointId, StreamId, Volumes};
 use orosi_audio_win::handle::{Event, Handle};
 use orosi_audio_win::pin::Pin;
 use orosi_audio_win::port::StreamPort;
@@ -34,7 +34,7 @@ enum Order {
     Start(StreamId),
     Stop(StreamId),
     Reset(StreamId),
-    Gain(StreamId, f32),
+    Volumes(StreamId, Volumes),
     Event(StreamId, Event),
     Remove(StreamId),
     /// Stops the device, frees everything and ends the thread.
@@ -140,8 +140,8 @@ impl Endpoint {
         self.ask(Order::Reset(id))
     }
 
-    pub fn set_gain(&mut self, id: StreamId, gain: f32) -> Answer {
-        self.ask(Order::Gain(id, gain))
+    pub fn set_volumes(&mut self, id: StreamId, volumes: Volumes) -> Answer {
+        self.ask(Order::Volumes(id, volumes))
     }
 
     pub fn set_event(&mut self, id: StreamId, event: Event) -> Answer {
@@ -267,7 +267,7 @@ fn carry_out(mixer: &mut Mixer<StreamPort>, order: Order) -> Reply {
         Order::Start(id) => mixer.get(id).map(|s| s.start()),
         Order::Stop(id) => mixer.get(id).map(|s| s.stop()),
         Order::Reset(id) => mixer.get(id).map(|s| s.reset()),
-        Order::Gain(id, gain) => mixer.get(id).map(|s| s.set_gain(gain)),
+        Order::Volumes(id, volumes) => mixer.get(id).map(|s| s.set_volumes(volumes)),
     };
     reply.answer = match known {
         Some(true) => Answer::Done,

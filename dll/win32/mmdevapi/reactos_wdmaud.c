@@ -46,6 +46,13 @@ WINE_DEFAULT_DEBUG_CHANNEL(mmdevapi);
 #define REACTOS_DEVICE_CAPTURE "capture"
 #define REACTOS_DEVICE_LOOPBACK "loopback"
 #define REACTOS_MMDEV_MAGIC 0x524d4d44
+/* Rate, channels and volume of shared playback: in the audio engine, or here in the program */
+#ifdef OROSI_AUDIO_CLIENT
+#define ENGINE_CONVERTS TRUE
+#else
+#define ENGINE_CONVERTS FALSE
+#endif
+
 #define REACTOS_DEFAULT_PERIOD 100000
 #define REACTOS_MIN_PERIOD 30000
 #define REACTOS_DEFAULT_BUFFER_FRAMES 4096
@@ -2961,7 +2968,7 @@ static NTSTATUS reactos_create_stream(struct create_stream_params *params)
         }
         conversion = !is_pcm_format(params->fmt) ||
                      !format_fields_match(params->fmt, &mix.Format);
-        render_conversion = shared_render && conversion;
+        render_conversion = shared_render && conversion && !ENGINE_CONVERTS;
         capture_conversion = !shared_render && conversion;
     }
     else if (FAILED(hr = validate_format(params->device, params->flow, params->fmt)))
@@ -3006,7 +3013,7 @@ static NTSTATUS reactos_create_stream(struct create_stream_params *params)
     stream->frame_size = params->fmt->nBlockAlign;
     stream->device_frame_size = stream->frame_size;
     stream->client_float = is_float_format(params->fmt);
-    if (shared_render || capture_conversion || render_conversion)
+    if ((shared_render && !ENGINE_CONVERTS) || capture_conversion || render_conversion)
     {
         copy_wdmaud_format(&stream->device_format, &mix.Format);
         stream->device_frame_size = stream->device_format.Format.nBlockAlign;
@@ -4720,6 +4727,10 @@ static NTSTATUS reactos_is_started(struct is_started_params *params)
     return STATUS_SUCCESS;
 }
 
+#ifdef OROSI_AUDIO_CLIENT
+HRESULT orosi_audio_set_volumes(struct reactos_shared_render_client *client, const float *volumes, UINT32 channels);
+#endif
+
 static NTSTATUS reactos_set_volumes(struct set_volumes_params *params)
 {
     struct reactos_stream *stream = stream_from_handle(params->stream);
@@ -4757,8 +4768,13 @@ static NTSTATUS reactos_set_volumes(struct set_volumes_params *params)
         if (volume != 1.0f)
             passthrough = FALSE;
     }
-    stream->volume_passthrough = passthrough;
+    /* The engine applies them to shared streams */
+    stream->volume_passthrough = passthrough || (ENGINE_CONVERTS && stream->shared_render);
     LeaveCriticalSection(&stream->lock);
+#ifdef OROSI_AUDIO_CLIENT
+    if (stream->shared_render)
+        orosi_audio_set_volumes(stream->shared_render, stream->channel_volumes, stream->format.Format.nChannels);
+#endif
     return STATUS_SUCCESS;
 }
 

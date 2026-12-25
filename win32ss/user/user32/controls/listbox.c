@@ -3339,6 +3339,12 @@ LRESULT WINAPI ListBoxWndProc_common( HWND hwnd, UINT msg, WPARAM wParam, LPARAM
         }
         break;
 
+#ifdef __REACTOS__
+    case WM_THEMECHANGED:
+        RedrawWindow(hwnd, NULL, NULL, RDW_INVALIDATE | RDW_FRAME | RDW_ERASE);
+        return 0;
+#endif
+
     default:
         if ((msg >= WM_USER) && (msg < 0xc000))
             WARN("[%p]: unknown msg %04x wp %08Ix lp %08Ix\n",

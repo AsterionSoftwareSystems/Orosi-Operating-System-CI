@@ -3548,9 +3548,18 @@ LRESULT COMCTL32_ThemeChanged(HWND hwnd, const WCHAR *theme_class, BOOL invalida
     }
 
     if (invalidate)
+#ifdef __REACTOS__
+        /* The scroll bars and the border have the colors of the theme, too */
+        RedrawWindow(hwnd, NULL, NULL, RDW_INVALIDATE | RDW_FRAME | (erase ? RDW_ERASE : 0));
+#else
         InvalidateRect(hwnd, NULL, erase);
+#endif
     return 0;
 #else
+#ifdef __REACTOS__
+    if (invalidate)
+        RedrawWindow(hwnd, NULL, NULL, RDW_INVALIDATE | RDW_FRAME | (erase ? RDW_ERASE : 0));
+#endif
     return DefWindowProcW(hwnd, WM_THEMECHANGED, 0, 0);
 #endif
 }

@@ -6,6 +6,7 @@ extern void func_CaptionGlyphs(void);
 extern void func_ScrollGlyphKey(void);
 extern void func_CloseThemeData(void);
 extern void func_ColorPreference(void);
+extern void func_DarkMode(void);
 extern void func_DrawThemeParentBackground(void);
 extern void func_DwmCaptionButton(void);
 extern void func_GetThemeParseErrorInfo(void);
@@ -36,6 +37,7 @@ const struct test winetest_testlist[] =
     { "ScrollGlyphKey", func_ScrollGlyphKey },
     { "CloseThemeData", func_CloseThemeData },
     { "ColorPreference", func_ColorPreference },
+    { "DarkMode", func_DarkMode },
     { "DrawThemeParentBackground", func_DrawThemeParentBackground },
     { "DwmCaptionButton", func_DwmCaptionButton },
     { "GetThemeParseErrorInfo", func_GetThemeParseErrorInfo },

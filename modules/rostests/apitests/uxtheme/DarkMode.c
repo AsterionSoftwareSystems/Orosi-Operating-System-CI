@@ -37,6 +37,42 @@ static int IsDarkClass(HWND hwnd, LPCWSTR class, int part, int state)
     return GetGValue(text) > GetGValue(fill);
 }
 
+static WPARAM ThemeWParam;
+static LPARAM ThemeLParam;
+
+static LRESULT CALLBACK ThemeWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
+{
+    if (msg == WM_THEMECHANGED)
+    {
+        ThemeWParam = wParam;
+        ThemeLParam = lParam;
+    }
+    return DefWindowProcW(hwnd, msg, wParam, lParam);
+}
+
+/* A program may set the theme of its window while it paints: the client area must stay valid. */
+static void TestThemeWhilePainting(DWORD style)
+{
+    WNDCLASSW wc = { 0 };
+    HWND hwnd;
+
+    wc.lpfnWndProc = ThemeWndProc;
+    wc.lpszClassName = L"DarkModeRepaint";
+    wc.hbrBackground = (HBRUSH)(COLOR_WINDOW + 1);
+    RegisterClassW(&wc);
+    hwnd = CreateWindowW(wc.lpszClassName, L"Repaint", style, 10, 10, 200, 200, NULL, NULL, NULL, NULL);
+    ok(hwnd != NULL, "No window\n");
+    ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+    RedrawWindow(hwnd, NULL, NULL, RDW_UPDATENOW | RDW_ALLCHILDREN);
+    ok(!GetUpdateRect(hwnd, NULL, FALSE), "0x%lx: the window is not painted yet\n", style);
+    SetWindowTheme(hwnd, L"Explorer", NULL);
+    ok(ThemeWParam == (WPARAM)-1 && ThemeLParam == 0x80000001, "got %Ix %Ix\n", ThemeWParam, ThemeLParam);
+    ok(!GetUpdateRect(hwnd, NULL, FALSE), "0x%lx: a new theme asks for a new client area\n", style);
+    SetWindowTheme(hwnd, NULL, NULL);
+    ok(!GetUpdateRect(hwnd, NULL, FALSE), "0x%lx: no theme asks for a new client area\n", style);
+    DestroyWindow(hwnd);
+}
+
 static void TestFrameAttribute(HWND hwnd)
 {
     PFN_SET_ATTRIBUTE pSetAttribute = (PFN_SET_ATTRIBUTE)GetProcAddress(LoadLibraryW(L"dwmapi.dll"), "DwmSetWindowAttribute");
@@ -118,5 +154,8 @@ START_TEST(DarkMode)
     pSetPreferredAppMode(MODE_DEFAULT);
 
     TestFrameAttribute(hwnd);
+    TestThemeWhilePainting(WS_OVERLAPPEDWINDOW);
+    TestThemeWhilePainting(WS_OVERLAPPEDWINDOW | WS_VSCROLL);
+    TestThemeWhilePainting(WS_POPUP);
     DestroyWindow(hwnd);
 }

@@ -770,7 +770,7 @@ NtfsCheckReport(
 
             RtlUnicodeToMultiByteN(Text, sizeof(Text) - 1, &Length, (PWCH)Name, (ULONG)(wcslen(Name) * sizeof(WCHAR)));
             Text[Length] = ANSI_NULL;
-            NtfsFormatReport(Check->Callback, "The data of file %I64X (%s) is damaged and cannot be kept.\n", Argument1, Text);
+            NtfsFormatReport(Check->Callback, "The data of file %I64X (%s) is damaged.\n", Argument1, Text);
             break;
         }
         case NtfsCheckStreamPartLost:
@@ -808,7 +808,7 @@ NtfsCheckReport(
             break;
         case NtfsCheckAttributeDeleted:
             NtfsFormatReport(Check->Callback,
-                             "Deleted %I64u corrupt data attributes from file record segment %I64X.\n",
+                             "Deleted %I64u corrupt data attributes from file record segment %I64X. That data could not be kept.\n",
                              Argument2, Argument1);
             break;
         case NtfsCheckAttributesTruncated:

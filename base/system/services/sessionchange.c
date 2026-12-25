@@ -30,6 +30,7 @@ static
 DWORD
 ScmSendSessionChange(
     _In_ PSERVICE pService,
+    _In_ HANDLE hControlPipe,
     _In_ DWORD dwEventType,
     _In_ const WTSSESSION_NOTIFICATION *pNotification)
 {
@@ -58,7 +59,7 @@ ScmSendSessionChange(
     ControlPacket->dwServiceNameOffset = ALIGN_UP(sizeof(SCM_CONTROL_PACKET) + sizeof(DWORD) + sizeof(*pNotification), DWORD);
     wcscpy((PWSTR)((ULONG_PTR)ControlPacket + ControlPacket->dwServiceNameOffset), pService->lpServiceName);
 
-    dwError = ScmSendControlPacket(pService->lpImage->hControlPipe,
+    dwError = ScmSendControlPacket(hControlPipe,
                                    pService->lpServiceName,
                                    SERVICE_CONTROL_SESSIONCHANGE,
                                    PacketSize,
@@ -78,6 +79,7 @@ ScmTellServices(
     PLIST_ENTRY ServiceEntry;
     PSERVICE pService;
     PSERVICE *Services;
+    HANDLE *Pipes = NULL;
     DWORD dwCount = 0, dwSize = 0, i;
 
     /* Take a reference on each service that wants the change, then tell them without the database lock */
@@ -88,6 +90,8 @@ ScmTellServices(
 
     Services = HeapAlloc(GetProcessHeap(), 0, (dwSize ? dwSize : 1) * sizeof(PSERVICE));
     if (Services)
+        Pipes = HeapAlloc(GetProcessHeap(), 0, (dwSize ? dwSize : 1) * sizeof(HANDLE));
+    if (Services && Pipes)
     {
         for (ServiceEntry = ServiceListHead.Flink; ServiceEntry != &ServiceListHead; ServiceEntry = ServiceEntry->Flink)
         {
@@ -95,7 +99,10 @@ ScmTellServices(
             if ((pService->Status.dwServiceType & SERVICE_DRIVER) == 0 &&
                 pService->Status.dwCurrentState == SERVICE_RUNNING &&
                 (pService->Status.dwControlsAccepted & SERVICE_ACCEPT_SESSIONCHANGE) != 0 &&
-                pService->lpImage != NULL)
+                pService->lpImage != NULL &&
+                /* The image can go once the lock is dropped; its own copy of the pipe stays valid */
+                DuplicateHandle(GetCurrentProcess(), pService->lpImage->hControlPipe,
+                                GetCurrentProcess(), &Pipes[dwCount], 0, FALSE, DUPLICATE_SAME_ACCESS))
             {
                 ScmReferenceService(pService);
                 Services[dwCount++] = pService;
@@ -105,17 +112,19 @@ ScmTellServices(
 
     ScmUnlockDatabase();
 
-    if (!Services)
+    if (!Services || !Pipes)
+    {
+        if (Services)
+            HeapFree(GetProcessHeap(), 0, Services);
         return;
+    }
 
     for (i = 0; i < dwCount; i++)
     {
-        if (Services[i]->lpImage != NULL)
-        {
-            DWORD dwError = ScmSendSessionChange(Services[i], dwEventType, pNotification);
-            if (dwError != ERROR_SUCCESS)
-                DPRINT1("Service %S did not take session change %lu: %lu\n", Services[i]->lpServiceName, dwEventType, dwError);
-        }
+        DWORD dwError = ScmSendSessionChange(Services[i], Pipes[i], dwEventType, pNotification);
+        if (dwError != ERROR_SUCCESS)
+            DPRINT1("Service %S did not take session change %lu: %lu\n", Services[i]->lpServiceName, dwEventType, dwError);
+        CloseHandle(Pipes[i]);
     }
 
     ScmLockDatabaseExclusive();
@@ -123,6 +132,7 @@ ScmTellServices(
         ScmDereferenceService(Services[i]);
     ScmUnlockDatabase();
 
+    HeapFree(GetProcessHeap(), 0, Pipes);
     HeapFree(GetProcessHeap(), 0, Services);
 }
 

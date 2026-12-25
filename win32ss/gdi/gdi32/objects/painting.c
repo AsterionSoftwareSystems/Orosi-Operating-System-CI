@@ -611,7 +611,8 @@ PolyPatBlt(
 
     /* Get the DC attribute */
     pdcattr = GdiGetDcAttr(hdc);
-    if (nCount && pdcattr && !(pdcattr->ulDirty_ & DC_DIBSECTION))
+    if (nCount && nCount <= GDIBATCHBUFSIZE / sizeof(PATRECT) && !dwMode && !ROP_USES_SOURCE(dwRop) &&
+        pdcattr && !(pdcattr->ulDirty_ & DC_DIBSECTION))
     {
         PGDIBSPPATBLT pgO;
         PTEB pTeb = NtCurrentTeb();

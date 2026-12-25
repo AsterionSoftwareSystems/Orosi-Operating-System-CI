@@ -350,6 +350,86 @@ static void free_package_structures( MSIPACKAGE *package )
     msi_event_cleanup_all_subscriptions( package );
 }
 
+static LONG own_logs;
+
+static void write_log( MSIPACKAGE *package, const WCHAR *text )
+{
+    DWORD written;
+
+    WriteFile( package->log_file, text, lstrlenW( text ) * sizeof(WCHAR), &written, NULL );
+    WriteFile( package->log_file, L"\r\n", 2 * sizeof(WCHAR), &written, NULL );
+}
+
+static void write_log_banner( MSIPACKAGE *package, BOOL start )
+{
+    const BOOL verbose = (package->log_mode & INSTALLLOGMODE_VERBOSE) != 0;
+    WCHAR date[64], time[64], exe[MAX_PATH], line[MAX_PATH + 256];
+
+    if (!GetDateFormatW( LOCALE_USER_DEFAULT, DATE_SHORTDATE, NULL, NULL, date, ARRAY_SIZE(date) )) date[0] = 0;
+    if (!GetTimeFormatW( LOCALE_USER_DEFAULT, TIME_FORCE24HOURFORMAT | TIME_NOTIMEMARKER, NULL, NULL, time, ARRAY_SIZE(time) ))
+        time[0] = 0;
+    if (start && verbose)
+    {
+        exe[0] = 0;
+        GetModuleFileNameW( NULL, exe, ARRAY_SIZE(exe) );
+        exe[ARRAY_SIZE(exe) - 1] = 0;
+        swprintf( line, ARRAY_SIZE(line), L"=== Verbose logging started: %s  %s  Build type: SHIP UNICODE %u.%02u.%u.00  Calling process: %s ===",
+                  date, time, MSI_MAJORVERSION, MSI_MINORVERSION, MSI_BUILDNUMBER, exe );
+    }
+    else
+        swprintf( line, ARRAY_SIZE(line), L"=== %s %s: %s  %s ===", verbose ? L"Verbose logging" : L"Logging",
+                  start ? L"started" : L"stopped", date, time );
+    write_log( package, line );
+    if (!start && verbose) write_log( package, L"" );
+}
+
+BOOL msi_open_log( MSIPACKAGE *package, const WCHAR *path, DWORD mode, DWORD disposition )
+{
+    static const WCHAR bom = 0xfeff;
+    WCHAR full[MAX_PATH];
+    LARGE_INTEGER size;
+    DWORD written;
+
+    package->log_file = CreateFileW( path, FILE_APPEND_DATA | FILE_READ_ATTRIBUTES | SYNCHRONIZE,
+                                     FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, disposition, FILE_ATTRIBUTE_NORMAL, NULL );
+    if (package->log_file == INVALID_HANDLE_VALUE) return FALSE;
+    package->log_mode = mode ? mode : ~MSI_LOG_NEVER;
+    if (GetFileSizeEx( package->log_file, &size ) && !size.QuadPart)
+        WriteFile( package->log_file, &bom, sizeof(bom), &written, NULL );
+    write_log_banner( package, TRUE );
+    written = GetFullPathNameW( path, ARRAY_SIZE(full), full, NULL );
+    msi_set_property( package->db, L"MsiLogFileLocation", written && written < ARRAY_SIZE(full) ? full : path, -1 );
+    return TRUE;
+}
+
+static BOOL is_logged( const MSIPACKAGE *package, INSTALLMESSAGE type )
+{
+    DWORD wanted = package->log_as ? package->log_as : 1u << ((type >> 24) & 0x1f), mode = package->log_mode;
+
+    switch (type & 0xff000000)
+    {
+    case INSTALLMESSAGE_PROGRESS:
+        return FALSE;
+    case INSTALLMESSAGE_ACTIONSTART:
+    case INSTALLMESSAGE_ACTIONDATA:
+    case INSTALLMESSAGE_COMMONDATA:
+        if ((package->ui_level & INSTALLUILEVEL_MASK) == INSTALLUILEVEL_NONE) return FALSE;
+        break;
+    }
+    if (mode & INSTALLLOGMODE_VERBOSE) mode |= ~(MSI_LOG_NEVER | INSTALLLOGMODE_PROPERTYDUMP);
+    return (mode & wanted) != 0;
+}
+
+INT msi_process_message_as( MSIPACKAGE *package, INSTALLMESSAGE type, MSIRECORD *record, DWORD log_as )
+{
+    INT rc;
+
+    package->log_as = log_as;
+    rc = MSI_ProcessMessage( package, type, record );
+    package->log_as = 0;
+    return rc;
+}
+
 static void MSI_FreePackage( MSIOBJECTHDR *arg)
 {
     MSIPACKAGE *package = (MSIPACKAGE *)arg;
@@ -376,7 +456,12 @@ static void MSI_FreePackage( MSIOBJECTHDR *arg)
 #endif
     msiobj_release( &package->db->hdr );
     free_package_structures(package);
-    CloseHandle( package->log_file );
+    if (package->log_file != INVALID_HANDLE_VALUE)
+    {
+        write_log_banner( package, FALSE );
+        CloseHandle( package->log_file );
+        if (package->own_log) InterlockedDecrement( &own_logs );
+    }
     if (package->rpc_server_started)
         RpcServerUnregisterIf(s_IWineMsiRemote_v0_0_s_ifspec, NULL, FALSE);
     if (rpc_handle)
@@ -1043,6 +1128,7 @@ static MSIPACKAGE *alloc_package( void )
                                MSI_FreePackage );
     if( package )
     {
+        package->log_file = INVALID_HANDLE_VALUE;
         list_init( &package->components );
         list_init( &package->features );
         list_init( &package->files );
@@ -1158,7 +1244,6 @@ MSIPACKAGE *MSI_CreatePackage( MSIDATABASE *db )
         if (package->WordCount & msidbSumInfoSourceTypeAdminImage)
             load_admin_properties( package );
 
-        package->log_file = INVALID_HANDLE_VALUE;
         package->script = SCRIPT_NONE;
     }
     return package;
@@ -1692,8 +1777,13 @@ UINT MSI_OpenPackageW(LPCWSTR szPackage, DWORD dwOptions, MSIPACKAGE **pPackage)
         return r;
     }
     if (gszLogFile)
-        package->log_file = CreateFileW( gszLogFile, GENERIC_WRITE, FILE_SHARE_WRITE, NULL,
-                                         OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL );
+    {
+        /* each installation starts the file again, one inside of another does not */
+        BOOL again = InterlockedIncrement( &own_logs ) == 1 && !(gLogFileAttributes & INSTALLLOGATTRIBUTES_APPEND);
+
+        package->own_log = msi_open_log( package, gszLogFile, gLogFileMode, again ? CREATE_ALWAYS : OPEN_ALWAYS );
+        if (!package->own_log) InterlockedDecrement( &own_logs );
+    }
 
     /* FIXME: when should these messages be sent? */
     data_row = MSI_CreateRecord(3);
@@ -1718,7 +1808,11 @@ UINT MSI_OpenPackageW(LPCWSTR szPackage, DWORD dwOptions, MSIPACKAGE **pPackage)
     info_template = msi_get_error_message(package->db, MSIERR_INFO_LOGGINGSTART);
     MSI_RecordSetStringW(info_row, 0, info_template);
     free(info_template);
+#ifdef __REACTOS__
+    msi_process_message_as(package, INSTALLMESSAGE_INFO|MB_ICONHAND, info_row, MSI_LOG_NEVER);
+#else
     MSI_ProcessMessage(package, INSTALLMESSAGE_INFO|MB_ICONHAND, info_row);
+#endif
 
     MSI_ProcessMessage(package, INSTALLMESSAGE_COMMONDATA, data_row);
 
@@ -2170,13 +2264,9 @@ INT MSI_ProcessMessageVerbatim(MSIPACKAGE *package, INSTALLMESSAGE eMessageType,
     }
 #endif
 
-    if (!rc && package && package->log_file != INVALID_HANDLE_VALUE &&
-        (eMessageType & 0xff000000) != INSTALLMESSAGE_PROGRESS)
-    {
-        DWORD written;
-        WriteFile( package->log_file, msg, len - 1, &written, NULL );
-        WriteFile( package->log_file, "\n", 1, &written, NULL );
-    }
+    if (package && package->log_file != INVALID_HANDLE_VALUE &&
+        message && is_logged( package, eMessageType ))
+        write_log( package, message );
     free( msg );
     free( message );
 

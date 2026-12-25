@@ -1435,6 +1435,39 @@ Done:
     return Status;
 }
 
+/* Gives a file a name back that its folder still has. The index entry exists already. Links counts the names it has when
+ * all are back: if a stop leaves some out, the next check still misses them. */
+NTSTATUS
+MasterFileTable::RestoreFileName(
+    _In_ PFileRecord File,
+    _In_ const FileNameEx* Name,
+    _In_ USHORT Links)
+{
+    WCHAR NameBuffer[NTFS_MAX_FILE_NAME_LENGTH + 1];
+    PAttribute NameAttribute;
+    PFileRecord Parent;
+    PFileNameEx Value;
+    NTSTATUS Status;
+
+    if (DiskVolume->IsReadOnly)
+        return STATUS_ACCESS_DENIED;
+    Status = GetFileRecord((ULONG)Name->ParentFileReference, &Parent);
+    if (!NT_SUCCESS(Status))
+        return Status;
+    Status = EnsureFileNameSpace(File, Name->NameLength, Parent, Parent);
+    delete Parent;
+    if (!NT_SUCCESS(Status))
+        return Status;
+    RtlCopyMemory(NameBuffer, Name->Name, Name->NameLength * sizeof(WCHAR));
+    Status = InsertFileNameLink(File, Name, Name->ParentFileReference, NameBuffer, Name->NameLength, Name->NameType,
+                                &NameAttribute, &Value);
+    if (!NT_SUCCESS(Status))
+        return Status;
+    File->Header->HardLinkCount = Links;
+    return WriteFileRecordToMFT(File);
+}
+
+/* With NewName, OldParentReference 0 is for a file without any name. */
 NTSTATUS
 MasterFileTable::ReconnectFile(
     _In_ PFileRecord File,
@@ -1501,7 +1534,31 @@ MasterFileTable::ReconnectFile(
             Moved++;
         }
         if (!Moved)
-            return STATUS_NOT_FOUND;
+        {
+            PAttribute Attr = File->GetAttribute(TypeStandardInformation, NULL);
+            PFileNameEx Name = reinterpret_cast<PFileNameEx>(Source);
+
+            WalkOffset = 0;
+            Status = EnumerateFileNames(File, &WalkOffset, &NameAttribute, &Value);
+            if (!NT_SUCCESS(Status))
+                return Status;
+            if (OldParentReference != 0 || NameAttribute)
+                return STATUS_NOT_FOUND;
+            RtlZeroMemory(Source, sizeof(Source));
+            if (Attr && !Attr->IsNonResident &&
+                Attr->Resident.DataLength >= FIELD_OFFSET(StandardInformationEx, FilePermissions) + sizeof(ULONG))
+            {
+                PStandardInformationEx Standard = reinterpret_cast<PStandardInformationEx>(GetResidentDataPointer(Attr));
+
+                Name->CreationTime = Standard->CreationTime;
+                Name->LastWriteTime = Standard->LastWriteTime;
+                Name->ChangeTime = Standard->ChangeTime;
+                Name->LastAccessTime = Standard->LastAccessTime;
+                Name->Flags = Standard->FilePermissions;
+            }
+            if (File->Header->Flags & FR_IS_DIRECTORY)
+                Name->Flags |= FN_DIRECTORY;
+        }
 
         Status = EnsureFileNameSpace(File, NameLength, NewParent, NewParent);
         if (!NT_SUCCESS(Status))
@@ -1516,7 +1573,7 @@ MasterFileTable::ReconnectFile(
                                     &NewValue);
         if (!NT_SUCCESS(Status))
             return Status;
-        File->Header->HardLinkCount = (USHORT)(File->Header->HardLinkCount > Moved
+        File->Header->HardLinkCount = (USHORT)(Moved && File->Header->HardLinkCount > Moved
                                                    ? File->Header->HardLinkCount - Moved + 1
                                                    : 1);
         Status = WriteFileRecordToMFT(File);

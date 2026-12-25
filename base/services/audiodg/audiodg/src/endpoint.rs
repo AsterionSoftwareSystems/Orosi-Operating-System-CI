@@ -9,9 +9,10 @@
 //! If the device fails, the thread stays and tells every program so. Other endpoints play on.
 
 use orosi_audio_dsp::Refused;
-use orosi_audio_engine::mixer::Mixer;
+use orosi_audio_engine::mixer::{Member, Mixer};
 use orosi_audio_engine::output::{Next, Output};
 use orosi_audio_engine::stream::Stream;
+use orosi_audio_engine::tap::Tap;
 use orosi_audio_engine::work::measure;
 use orosi_audio_proto::format::Format;
 use orosi_audio_proto::message::{Answer, EndpointId, StreamId};
@@ -28,10 +29,8 @@ use std::sync::Arc;
 const MOST_STREAMS: usize = 256;
 const MOST_BYTES: usize = 128 << 20;
 
-type Playback = Box<Stream<StreamPort>>;
-
 enum Order {
-    Add(StreamId, Playback),
+    Add(StreamId, Member<StreamPort>),
     Start(StreamId),
     Stop(StreamId),
     Reset(StreamId),
@@ -45,7 +44,7 @@ enum Order {
 /// The answer, and what the other thread has to free.
 struct Reply {
     answer: Answer,
-    _stream: Option<Playback>,
+    _stream: Option<Member<StreamPort>>,
     _event: Option<Event>,
 }
 
@@ -103,8 +102,19 @@ impl Endpoint {
     }
 
     pub fn add(&mut self, id: StreamId, port: StreamPort, format: Format, capacity: NonZeroU32) -> Answer {
-        let answer = match Stream::new(port, format, capacity, self.device, self.period) {
-            Ok(s) => self.ask(Order::Add(id, Box::new(s))),
+        let stream = Stream::new(port, format, capacity, self.device, self.period);
+        self.join(id, stream.map(|s| Box::new(s).into()))
+    }
+
+    /// The stream hears what this endpoint plays.
+    pub fn record(&mut self, id: StreamId, port: StreamPort, format: Format, capacity: NonZeroU32) -> Answer {
+        let tap = Tap::new(port, format, capacity, self.device, self.period);
+        self.join(id, tap.map(|t| Box::new(t).into()))
+    }
+
+    fn join(&mut self, id: StreamId, member: Result<Member<StreamPort>, Refused>) -> Answer {
+        let answer = match member {
+            Ok(m) => self.ask(Order::Add(id, m)),
             Err(Refused::Unsupported) => Answer::Unsupported,
             Err(Refused::NoMemory) => Answer::NoMemory,
         };

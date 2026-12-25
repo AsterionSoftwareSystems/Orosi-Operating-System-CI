@@ -3,14 +3,15 @@
 // PURPOSE:     The streams of this program and its connection to the service
 // COPYRIGHT:   Copyright 2026 Leeway Open Software
 
+use crate::recording::{Got, Pages, Recording};
 use crate::playback::{hundred_nanoseconds, is_over, Playback, Problem};
 use core::num::{NonZeroU32, NonZeroU64};
 use orosi_audio_proto::format::{Format, MAX_BYTES};
 use orosi_audio_proto::layout::most_frames;
-use orosi_audio_win::calls::{device_name, Connection, Failed, Order};
+use orosi_audio_win::calls::{device_name, Connection, Failed, Order, StreamFlow};
 use orosi_audio_win::handle::Event;
 use orosi_audio_win::lock::{Guard, Lock};
-use orosi_audio_win::pages::ProgramPages;
+use orosi_audio_win::pages::{ProgramPages, RecordingPages};
 use orosi_audio_win::wait::{frequency, milliseconds, now, program_is_ending};
 
 pub const NOT_STOPPED: i32 = 0x8889_0005_u32 as i32;
@@ -128,7 +129,7 @@ impl Stream {
         let event = Event::new().map_err(|_| OUT_OF_MEMORY)?;
         let name = device_name(index).map_err(|_| INVALIDATED)?;
         let (link, (id, pages)) = join(|c| {
-            let (id, pages) = c.open_stream(c.find(&name)?, format, frame_bytes, capacity)?;
+            let (id, pages) = c.open_stream(c.find(&name)?, StreamFlow::Plays, format, capacity, |e, p| ProgramPages::open(e, p, capacity, frame_bytes))?;
             if let Err(e) = c.set_event(id, &event) {
                 let _ = c.close(id);
                 return Err(e);
@@ -229,6 +230,90 @@ impl Stream {
 }
 
 impl Drop for Stream {
+    fn drop(&mut self) {
+        leave(self.link, |c| c.close(self.id));
+    }
+}
+
+impl Pages for RecordingPages {
+    fn playable(&self) -> bool {
+        self.playable()
+    }
+    fn written(&self) -> u64 {
+        self.written()
+    }
+    fn lost(&self) -> u64 {
+        self.lost()
+    }
+    fn fetch(&self, offset: usize, samples: &mut [u8]) {
+        self.fetch(offset, samples);
+    }
+    fn publish(&mut self, read: u64) {
+        self.publish(read);
+    }
+}
+
+/// Records what a device plays.
+pub struct Recorder {
+    id: NonZeroU64,
+    link: u32,
+    frame_bytes: usize,
+    recording: Lock<Recording<RecordingPages>>,
+}
+
+impl Recorder {
+    /// `format` has the rate and the channels of the device `index`.
+    pub fn open(index: u32, format: &[u8; MAX_BYTES], frames: u32) -> Result<Self, i32> {
+        let frame_bytes = Format::parse(format).map_err(|_| UNSUPPORTED)?.frame_bytes();
+        let capacity = NonZeroU32::new(frames.min(most_frames(frame_bytes))).ok_or(INVALID_ARGUMENT)?;
+        let name = device_name(index).map_err(|_| INVALIDATED)?;
+        let (link, (id, pages)) = join(|c| c.open_stream(c.find(&name)?, StreamFlow::Records, format, capacity, |e, p| RecordingPages::open(e, p, capacity, frame_bytes)))?;
+        Ok(Self { id, link, frame_bytes: frame_bytes as usize, recording: Lock::new(Recording::new(pages, capacity, frame_bytes)) })
+    }
+
+    pub fn frame_bytes(&self) -> usize {
+        self.frame_bytes
+    }
+
+    fn recording(&self) -> Result<Guard<'_, Recording<RecordingPages>>, i32> {
+        unless_ending()?;
+        Ok(self.recording.lock())
+    }
+
+    fn order(&self, order: Order, value: u32) -> Result<(), i32> {
+        match call(self.link, |c| c.order(self.id, order, value)) {
+            Err(e) if is_over(e) => {
+                self.recording()?.lose();
+                Err(INVALIDATED)
+            }
+            r => r,
+        }
+    }
+
+    pub fn start(&self) -> Result<(), i32> {
+        self.recording()?.begin(milliseconds());
+        self.order(Order::Start, 0)
+    }
+
+    pub fn stop(&self) -> Result<(), i32> {
+        self.order(Order::Stop, 0)
+    }
+
+    pub fn read(&self, out: &mut [u8]) -> Got {
+        self.recording().map_or(Got { over: true, ..Got::default() }, |mut r| r.read(out, milliseconds()))
+    }
+
+    /// Asks the service whether it still knows this stream. A recording has no volume, so nothing changes.
+    pub fn look(&self) {
+        let _ = self.order(Order::Volume, 1f32.to_bits());
+    }
+
+    pub fn is_over(&self) -> bool {
+        self.recording().map_or(true, |r| r.is_over())
+    }
+}
+
+impl Drop for Recorder {
     fn drop(&mut self) {
         leave(self.link, |c| c.close(self.id));
     }

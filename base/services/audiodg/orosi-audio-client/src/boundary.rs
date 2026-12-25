@@ -7,7 +7,7 @@
 //! device is not used here, because the service opens the device.
 #![allow(unsafe_code, non_snake_case)]
 
-use crate::program::{Alone, Stream};
+use crate::program::{Alone, Recorder, Stream};
 use core::ffi::c_void;
 use core::ptr::NonNull;
 use orosi_audio_proto::format::MAX_BYTES;
@@ -184,4 +184,102 @@ pub unsafe extern "C" fn reactos_shared_render_close_exclusive(exclusive: *mut A
         // SAFETY: as promised by the caller.
         unsafe { take_back(p) };
     }
+}
+
+/// `reactos_shared_capture_read_result` in reactos_capture_engine.h.
+#[repr(C)]
+pub struct ReadResult {
+    lost: u64,
+    discontinuity: i32,
+    invalidated: i32,
+    look: i32,
+}
+
+/// # Safety
+/// `format` is a WAVEFORMATEXTENSIBLE, and there is a place for the result.
+#[no_mangle]
+pub unsafe extern "C" fn orosi_audio_record_create(index: u32, format: *const [u8; MAX_BYTES], frames: u32, client: *mut *mut Recorder) -> i32 {
+    if format.is_null() || client.is_null() {
+        return E_POINTER;
+    }
+    // SAFETY: as promised by the caller; bytes need no alignment.
+    let format = unsafe { format.read() };
+    match Recorder::open(index, &format, frames) {
+        Ok(r) => match hand_out(r) {
+            Some(p) => {
+                // SAFETY: as promised by the caller.
+                unsafe { client.write(p.as_ptr()) };
+                0
+            }
+            None => OUT_OF_MEMORY,
+        },
+        Err(e) => e,
+    }
+}
+
+/// # Safety
+/// `client` came from `orosi_audio_record_create` and is not used any more.
+#[no_mangle]
+pub unsafe extern "C" fn orosi_audio_record_release(client: *mut Recorder) {
+    if let Some(p) = NonNull::new(client) {
+        // SAFETY: as promised by the caller.
+        unsafe { take_back(p) };
+    }
+}
+
+/// # Safety
+/// `client` came from `orosi_audio_record_create` and lives.
+#[no_mangle]
+pub unsafe extern "C" fn orosi_audio_record_start(client: *const Recorder) -> i32 {
+    // SAFETY: as promised by the caller.
+    unsafe { client.as_ref() }.map_or(INVALIDATED, |r| code(r.start()))
+}
+
+/// # Safety
+/// As for `orosi_audio_record_start`.
+#[no_mangle]
+pub unsafe extern "C" fn orosi_audio_record_stop(client: *const Recorder) {
+    // SAFETY: as promised by the caller.
+    if let Some(r) = unsafe { client.as_ref() } {
+        // one that does not run is stopped
+        let _ = r.stop();
+    }
+}
+
+/// # Safety
+/// As for `orosi_audio_record_start`.
+#[no_mangle]
+pub unsafe extern "C" fn orosi_audio_record_look(client: *const Recorder) {
+    // SAFETY: as promised by the caller.
+    if let Some(r) = unsafe { client.as_ref() } {
+        r.look();
+    }
+}
+
+/// # Safety
+/// As for `orosi_audio_record_start`.
+#[no_mangle]
+pub unsafe extern "C" fn orosi_audio_record_is_over(client: *const Recorder) -> i32 {
+    // SAFETY: as promised by the caller.
+    unsafe { client.as_ref() }.map_or(1, |r| i32::from(r.is_over()))
+}
+
+/// Returns the number of frames.
+///
+/// # Safety
+/// As for `orosi_audio_record_start`. `data` has room for that many frames, and there is a place for the result.
+#[no_mangle]
+pub unsafe extern "C" fn orosi_audio_record_read(client: *const Recorder, data: *mut u8, frames: u32, result: *mut ReadResult) -> u32 {
+    let over = ReadResult { lost: 0, discontinuity: 0, invalidated: 1, look: 0 };
+    // SAFETY: as promised by the caller.
+    let (Some(r), Some(to)) = (unsafe { client.as_ref() }, NonNull::new(result)) else { return 0 };
+    let bytes = (frames as usize).checked_mul(r.frame_bytes()).filter(|b| *b > 0 && isize::try_from(*b).is_ok() && !data.is_null());
+    let got = bytes.map(|n| {
+        // SAFETY: as promised by the caller, and nobody else uses it during the call.
+        r.read(unsafe { core::slice::from_raw_parts_mut(data, n) })
+    });
+    let (n, out) = got.map_or((0, over), |g| (g.frames, ReadResult { lost: g.lost, discontinuity: i32::from(g.lost > 0), invalidated: i32::from(g.over), look: i32::from(g.quiet) }));
+    // SAFETY: as promised by the caller.
+    unsafe { to.as_ptr().write(out) };
+    n
 }

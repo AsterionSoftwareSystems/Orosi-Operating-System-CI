@@ -60,12 +60,15 @@ if(OROSI_AUDIO_CLIENT)
             # made from orosiaudio.idl
             AudioClose AudioConnect AudioDisconnect AudioFind AudioGiveBack AudioJoin AudioOpen AudioOrder AudioTake AudioVolumes
             AudioSessionChange AudioSessionList AudioSessionOpen AudioLevels
-            AudioSessionRead AudioSessionSetText AudioSessionText
+            AudioSessionRead AudioSessionSetText AudioSessionText AudioSessionNotices
+            orosi_audio_session_object
             AcquireSRWLockExclusive
             CloseHandle
+            CoInitializeEx
             CoTaskMemFree
             CreateEventW
             CreateFileW
+            CreateThread
             DeviceIoControl
             GetCurrentProcess
             GetLastError
@@ -89,7 +92,9 @@ if(OROSI_AUDIO_CLIENT)
             RpcBindingSetAuthInfoExW
             RpcSsDestroyClientContext
             RtlDllShutdownInProgress
+            SetEvent
             UnmapViewOfFile
+            WaitForMultipleObjects
             malloc)
 endif()
 

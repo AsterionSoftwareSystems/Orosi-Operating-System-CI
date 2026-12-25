@@ -36,9 +36,17 @@ pub struct SessionReply {
     pub guid: Guid,
     pub group: Guid,
     pub same_user: u32,
+    pub names: u32,
+    pub icons: u32,
+    pub volumes: u32,
+    pub level_sets: u32,
+    pub context: Guid,
+    pub level_set: u32,
+    pub reserved: u32,
+    pub context_from: u64,
 }
 
-const _: () = assert!(size_of::<OpenSession>() == 156 && size_of::<SessionReply>() == 96);
+const _: () = assert!(size_of::<OpenSession>() == 156 && size_of::<SessionReply>() == 144);
 
 /// A text without its zero may have been cut off.
 fn text<const N: usize>(units: &[u16]) -> Result<Text<N>, Error> {
@@ -74,6 +82,14 @@ impl From<&Session> for SessionReply {
             guid: s.guid,
             group: s.group,
             same_user: 0,
+            names: s.names,
+            icons: s.icons,
+            volumes: s.volumes,
+            level_sets: s.level_sets,
+            level_set: s.level_set,
+            context: s.context,
+            reserved: 0,
+            context_from: s.context_from,
         }
     }
 }

@@ -66,6 +66,14 @@ interface OrosiAudio
         unsigned char Guid[16];
         unsigned char Group[16];
         unsigned long SameUser;      /* 1 if the caller runs as the same user */
+        unsigned long Names;         /* how often each was set: name, icon, volume and mute, channels */
+        unsigned long Icons;
+        unsigned long Volumes;
+        unsigned long LevelSets;
+        unsigned char Context[16];   /* of the last change. All changes from version ContextFrom on had the same */
+        unsigned long LevelSet;      /* the channel that was set last, 0xFFFFFFFF for all */
+        unsigned long Reserved;
+        unsigned hyper ContextFrom;
     } AUDIO_SESSION;
 
     /* All return an HRESULT, or in a program a positive number if the call itself failed */
@@ -106,9 +114,13 @@ interface OrosiAudio
 
     /* Kind: 1 volume, 2 mute, 3 volume of the channel Index, 4 volumes of all channels, 5 group (a GUID),
        6 whether the program plays or records without the service. 5 and 6 only for the program itself */
-    [comm_status, fault_status] long AudioSessionChange([in] AUDIO_PROGRAM Program, [in] unsigned hyper Session, [in] unsigned long Kind, [in] unsigned long Index, [in] const unsigned long Values[8]);
+    [comm_status, fault_status] long AudioSessionChange([in] AUDIO_PROGRAM Program, [in] unsigned hyper Session, [in] unsigned long Kind, [in] unsigned long Index, [in] const unsigned long Values[8], [in] const unsigned char Context[16]);
 
     /* Kind: 2 name, 3 icon. Only for the program itself */
-    [comm_status, fault_status] long AudioSessionSetText([in] AUDIO_PROGRAM Program, [in] unsigned hyper Session, [in] unsigned long Kind, [in] const wchar_t Text[260]);
+    [comm_status, fault_status] long AudioSessionSetText([in] AUDIO_PROGRAM Program, [in] unsigned hyper Session, [in] unsigned long Kind, [in] const wchar_t Text[260], [in] const unsigned char Context[16]);
+
+    /* Event is a handle of the caller. It is set when a session that the caller may see is new, different or gone. The list and
+       the version say what it is. A second event replaces the first */
+    [comm_status, fault_status] long AudioSessionNotices([in] AUDIO_PROGRAM Program, [in] unsigned long Event);
     [comm_status, fault_status] long AudioDisconnect([in, out] AUDIO_PROGRAM *Program);
 }

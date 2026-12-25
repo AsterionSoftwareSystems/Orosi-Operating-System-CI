@@ -246,6 +246,7 @@ extern "system" {
 
 #[link(name = "ole32")]
 extern "system" {
+    pub fn CoInitializeEx(reserved: *mut c_void, kind: u32) -> i32;
     pub fn CoTaskMemFree(p: *mut c_void);
 }
 

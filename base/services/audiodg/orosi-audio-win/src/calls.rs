@@ -73,9 +73,17 @@ pub struct SessionReply {
     pub guid: [u8; 16],
     pub group: [u8; 16],
     pub same_user: u32,
+    pub names: u32,
+    pub icons: u32,
+    pub volumes: u32,
+    pub level_sets: u32,
+    pub context: [u8; 16],
+    pub level_set: u32,
+    pub reserved: u32,
+    pub context_from: u64,
 }
 
-const _: () = assert!(size_of::<SessionRequest>() == 156 && size_of::<SessionReply>() == 96);
+const _: () = assert!(size_of::<SessionRequest>() == 156 && size_of::<SessionReply>() == 144);
 
 pub type SessionText = [u16; 260];
 /// Numbers in one answer of `sessions`.
@@ -95,6 +103,7 @@ pub enum Setting {
     Mute(bool),
     Channel(u32, f32),
     Channels([f32; VOLUMES]),
+    Group([u8; 16]),
     Elsewhere(bool),
 }
 
@@ -105,8 +114,9 @@ extern "C" {
     fn AudioSessionRead(program: Raw, session: u64, reply: *mut SessionReply) -> i32;
     fn AudioLevels(program: Raw, session: u64, device: *const [u16; 64], channels: *mut u32, peaks: *mut [u32; VOLUMES]) -> i32;
     fn AudioSessionText(program: Raw, session: u64, kind: u32, text: *mut SessionText) -> i32;
-    fn AudioSessionChange(program: Raw, session: u64, kind: u32, index: u32, values: *const [u32; VOLUMES]) -> i32;
-    fn AudioSessionSetText(program: Raw, session: u64, kind: u32, text: *const SessionText) -> i32;
+    fn AudioSessionChange(program: Raw, session: u64, kind: u32, index: u32, values: *const [u32; VOLUMES], context: *const [u8; 16]) -> i32;
+    fn AudioSessionNotices(program: Raw, event: u32) -> i32;
+    fn AudioSessionSetText(program: Raw, session: u64, kind: u32, text: *const SessionText, context: *const [u8; 16]) -> i32;
     fn AudioConnect(binding: Raw, version: u32, program: *mut Raw) -> i32;
     fn AudioDisconnect(program: *mut Raw) -> i32;
     fn AudioFind(program: Raw, name: *const DeviceName, endpoint: *mut u32) -> i32;
@@ -279,7 +289,8 @@ impl Connection {
         check(unsafe { AudioSessionText(self.program, session, kind as u32, &mut t) }).map(|()| t)
     }
 
-    pub fn set_session(&self, session: u64, setting: Setting) -> Result<(), Failed> {
+    /// `context` goes into the notices about this change.
+    pub fn set_session(&self, session: u64, setting: Setting, context: &[u8; 16]) -> Result<(), Failed> {
         let mut v = [0; VOLUMES];
         let [first, ..] = &mut v;
         let (kind, index) = match setting {
@@ -287,15 +298,27 @@ impl Connection {
             Setting::Mute(m) => { *first = u32::from(m); (2, 0) }
             Setting::Channel(i, l) => { *first = l.to_bits(); (3, i) }
             Setting::Channels(all) => { v = all.map(f32::to_bits); (4, 0) }
+            Setting::Group(g) => {
+                for (to, from) in v.iter_mut().zip(g.chunks_exact(4)) {
+                    *to = u32::from_le_bytes(from.try_into().unwrap_or_default());
+                }
+                (5, 0)
+            }
             Setting::Elsewhere(e) => { *first = u32::from(e); (6, 0) }
         };
-        // SAFETY: a connected program, and eight numbers that live during the call.
-        check(unsafe { AudioSessionChange(self.program, session, kind, index, &v) })
+        // SAFETY: a connected program, and eight numbers and a GUID that live during the call.
+        check(unsafe { AudioSessionChange(self.program, session, kind, index, &v, context) })
     }
 
-    pub fn set_session_text(&self, session: u64, kind: TextKind, text: &SessionText) -> Result<(), Failed> {
-        // SAFETY: a connected program, and a text with its length.
-        check(unsafe { AudioSessionSetText(self.program, session, kind as u32, text) })
+    pub fn set_session_text(&self, session: u64, kind: TextKind, text: &SessionText, context: &[u8; 16]) -> Result<(), Failed> {
+        // SAFETY: a connected program, a text with its length, and a GUID.
+        check(unsafe { AudioSessionSetText(self.program, session, kind as u32, text, context) })
+    }
+
+    /// The event is set when a session that this program may see is new, different or gone.
+    pub fn session_notices(&self, event: &Event) -> Result<(), Failed> {
+        // SAFETY: a connected program, and an open handle.
+        check(unsafe { AudioSessionNotices(self.program, event.number()) })
     }
 
     pub fn give_back(&self, device: NonZeroU32) -> Result<(), Failed> {

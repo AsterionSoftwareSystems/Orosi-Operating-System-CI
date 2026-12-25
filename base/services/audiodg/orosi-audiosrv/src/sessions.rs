@@ -12,6 +12,7 @@
 use crate::limits::{Limits, Use, Who, SESSIONS, SESSION_SHARES, STREAMS};
 
 pub const CHANNELS: usize = 8;
+const ALL: u32 = u32::MAX;
 pub type Guid = [u8; 16];
 
 /// Text of a fixed greatest length, without a zero at the end.
@@ -82,6 +83,19 @@ pub enum State {
     Active,
 }
 
+/// Whose session is new, different or gone.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct News {
+    process: u64,
+    windows_session: u32,
+}
+
+impl News {
+    pub fn is_for(&self, a: &Asker) -> bool {
+        self.process == a.who.process || a.others && self.windows_session == a.windows_session
+    }
+}
+
 /// What a program says about a session that it opens.
 pub struct Wanted {
     pub device: Device,
@@ -131,6 +145,18 @@ pub struct Session {
     pub icon: Path,
     /// grows with every change
     pub version: u64,
+    /// how often each has been set
+    pub names: u32,
+    pub icons: u32,
+    pub volumes: u32,
+    pub level_sets: u32,
+    /// the channel that was set last, `ALL` for all of them
+    pub level_set: u32,
+    /// from the program that changed it last, and from which version on all changes had the same
+    pub context: Guid,
+    pub context_from: u64,
+    /// the version that programs have been told about
+    told: u64,
     process: u64,
     windows_session: u32,
     /// the number of the device of its streams, known from the first one on
@@ -159,6 +185,14 @@ impl Session {
         name: Name::EMPTY,
         icon: Path::EMPTY,
         version: 0,
+        names: 0,
+        icons: 0,
+        volumes: 0,
+        level_sets: 0,
+        level_set: 0,
+        context: [0; 16],
+        context_from: 0,
+        told: 0,
         process: 0,
         windows_session: 0,
         plays_on: None,
@@ -208,6 +242,11 @@ impl Sessions {
         Self { places: [Session::FREE; SESSIONS], streams: [const { None }; STREAMS], limits: Limits::new(&SESSION_SHARES), last: 0 }
     }
 
+    /// Numbers begin after this one. So a number from before a restart of the service never fits a new session.
+    pub fn begin_after(&mut self, number: u64) {
+        self.last = self.last.max(number);
+    }
+
     /// The program's session with this GUID on this device, a new one if there is none. `process_id`, `path` and `group` are
     /// what the service knows, not what the program says.
     pub fn open(&mut self, a: &Asker, w: &Wanted, process_id: u32, path: Path, group: Guid) -> Result<u64, Error> {
@@ -239,6 +278,14 @@ impl Sessions {
             name: Name::EMPTY,
             icon: Path::EMPTY,
             version: 1,
+            names: 0,
+            icons: 0,
+            volumes: 0,
+            level_sets: 0,
+            level_set: 0,
+            context: [0; 16],
+            context_from: 0,
+            told: 0,
             process: a.who.process,
             windows_session: a.windows_session,
             plays_on: None,
@@ -266,25 +313,41 @@ impl Sessions {
     }
 
     /// Says whether something is different now. Name, icon and group are only for the program itself.
-    pub fn change(&mut self, a: &Asker, number: u64, change: &Change) -> Result<bool, Error> {
+    /// `context` is what the program wants to find in the notice.
+    pub fn change(&mut self, a: &Asker, number: u64, change: &Change, context: Guid) -> Result<bool, Error> {
         let s = self.places.iter_mut().filter(|s| s.number != 0).find(|s| s.number == number && s.is_for(a)).ok_or(Error::Unknown)?;
         let own = s.process == a.who.process;
         let before = *s;
         match *change {
-            Change::Master(l) => s.master = l,
-            Change::Mute(m) => s.mute = m,
+            // a volume that is set again is told again, a mute is not: measured on Windows 11
+            Change::Master(l) => {
+                s.master = l;
+                s.volumes = s.volumes.wrapping_add(1);
+            }
+            Change::Mute(m) => {
+                s.volumes = s.volumes.wrapping_add(u32::from(s.mute != m));
+                s.mute = m;
+            }
             Change::Channel(n, l) => {
                 let channels = s.channels;
                 *s.levels.get_mut(n).filter(|_| n < channels).ok_or(Error::Value)? = l;
+                (s.level_sets, s.level_set) = (s.level_sets.wrapping_add(1), n as u32);
             }
             Change::Channels(all) => {
                 for (to, from) in s.levels.iter_mut().zip(all).take(s.channels) {
                     *to = from;
                 }
+                (s.level_sets, s.level_set) = (s.level_sets.wrapping_add(1), ALL);
             }
-            Change::Name(t) if own => s.name = t,
+            Change::Name(t) if own => {
+                s.names = s.names.wrapping_add(u32::from(s.name != t));
+                s.name = t;
+            }
             Change::Icon(t) if own && is_on_network(t.get()) => return Err(Error::Value),
-            Change::Icon(t) if own => s.icon = t,
+            Change::Icon(t) if own => {
+                s.icons = s.icons.wrapping_add(u32::from(s.icon != t));
+                s.icon = t;
+            }
             Change::Group(g) if own => s.group = g,
             Change::Elsewhere(e) if own => {
                 let state = s.state;
@@ -297,6 +360,9 @@ impl Sessions {
         let changed = *s != before;
         if changed {
             s.version = s.version.wrapping_add(1);
+            if s.context != context {
+                (s.context, s.context_from) = (context, s.version);
+            }
             if s.factors() != before.factors() {
                 self.streams.iter_mut().flatten().filter(|e| e.session == number).for_each(|e| e.sent = false);
             }
@@ -402,10 +468,19 @@ impl Sessions {
         self.streams.iter().flatten().find(|e| e.running && Some(e.device) == s.plays_on).map(|e| e.number)
     }
 
-    /// The program has ended.
-    pub fn end_of(&mut self, process: u64) {
+    /// Something that nobody has been told about yet.
+    pub fn news(&mut self) -> Option<News> {
+        let s = self.places.iter_mut().filter(|s| s.number != 0).find(|s| s.told != s.version)?;
+        s.told = s.version;
+        Some(News { process: s.process, windows_session: s.windows_session })
+    }
+
+    /// The program has ended. Says so if it had sessions.
+    pub fn end_of(&mut self, process: u64) -> Option<News> {
+        let mut news = None;
         for p in &mut self.places {
             if p.number != 0 && p.process == process {
+                news = Some(News { process, windows_session: p.windows_session });
                 self.limits.give_back(p.number);
                 *p = Session::FREE;
             }
@@ -413,6 +488,7 @@ impl Sessions {
         for p in &mut self.streams {
             p.take_if(|e| e.process == process);
         }
+        news
     }
 
     fn stream(&mut self, process: u64, number: u64) -> Option<&mut Stream> {
@@ -487,8 +563,8 @@ mod tests {
         assert_eq!(open(&mut t, &a, "", 1), Err(Error::Value));
         assert_eq!(t.open(&a, &Wanted { channels: 9, ..wanted("d", 1) }, 4, Path::EMPTY, [0; 16]), Err(Error::Value));
         let n = open(&mut t, &a, "d", 1).unwrap();
-        assert_eq!(t.change(&a, n, &Change::Channel(2, level(0.5))), Err(Error::Value));
-        assert_eq!(t.change(&a, n, &Change::Channel(usize::MAX, level(0.5))), Err(Error::Value));
+        assert_eq!(t.change(&a, n, &Change::Channel(2, level(0.5)), [0; 16]), Err(Error::Value));
+        assert_eq!(t.change(&a, n, &Change::Channel(usize::MAX, level(0.5)), [0; 16]), Err(Error::Value));
     }
 
     #[test]
@@ -521,18 +597,18 @@ mod tests {
             (asker(4, b"u", 2, true), "another Windows session"),
         ] {
             assert_eq!(t.read(&a, n).err(), Some(Error::Unknown), "{why}");
-            assert_eq!(t.change(&a, n, &volume), Err(Error::Unknown), "{why}");
+            assert_eq!(t.change(&a, n, &volume, [0; 16]), Err(Error::Unknown), "{why}");
             assert!(listed(&t, &a, "d").is_empty(), "{why}");
             assert_eq!(t.read(&a, 77).err(), Some(Error::Unknown), "same answer as for one that is not there");
             assert_eq!(play(&mut t, a.who.process, n, 1, 1), Err(Error::Unknown));
         }
         assert!(t.read(&asker(3, b"v", 1, true), n).is_ok(), "another user in the same Windows session");
         let mixer = asker(5, b"u", 1, true);
-        assert_eq!(t.change(&mixer, n, &volume), Ok(true));
-        assert_eq!(t.change(&mixer, n, &volume), Ok(false), "nothing new");
+        assert_eq!(t.change(&mixer, n, &volume, [0; 16]), Ok(true));
+        assert_eq!(t.change(&mixer, n, &volume, [0; 16]), Ok(true), "a volume counts every time");
         assert_eq!(t.read(&owner, n).unwrap().master, level(0.5));
-        assert_eq!(t.change(&mixer, n, &Change::Name(text("x"))), Err(Error::Unknown), "the name is the program's own");
-        assert_eq!(t.change(&owner, n, &Change::Name(text("x"))), Ok(true));
+        assert_eq!(t.change(&mixer, n, &Change::Name(text("x")), [0; 16]), Err(Error::Unknown), "the name is the program's own");
+        assert_eq!(t.change(&owner, n, &Change::Name(text("x")), [0; 16]), Ok(true));
         assert_eq!(play(&mut t, 5, n, 1, 1), Err(Error::Unknown), "nobody plays in the session of another program");
     }
 
@@ -541,11 +617,11 @@ mod tests {
         let mut t = Box::new(Sessions::new());
         let a = asker(1, b"u", 1, true);
         let n = t.open(&a, &Wanted { master: level(0.5), ..wanted("d", 1) }, 4, Path::EMPTY, [0; 16]).unwrap();
-        t.change(&a, n, &Change::Channel(1, level(0.5))).unwrap();
+        t.change(&a, n, &Change::Channel(1, level(0.5)), [0; 16]).unwrap();
         assert_eq!(t.read(&a, n).unwrap().factors(), [0.5, 0.25, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5]);
-        t.change(&a, n, &Change::Channels([level(0.0); CHANNELS])).unwrap();
+        t.change(&a, n, &Change::Channels([level(0.0); CHANNELS]), [0; 16]).unwrap();
         assert_eq!(t.read(&a, n).unwrap().factors(), [0.0, 0.0, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5], "only its two channels");
-        t.change(&a, n, &Change::Mute(true)).unwrap();
+        t.change(&a, n, &Change::Mute(true), [0; 16]).unwrap();
         assert_eq!(t.read(&a, n).unwrap().factors(), [0.0; CHANNELS]);
         assert_eq!(t.read(&a, n).unwrap().master, level(0.5), "mute keeps the volume");
     }
@@ -588,12 +664,12 @@ mod tests {
         t.remove_stream(1, 13);
         assert_eq!(look(&t), (State::Inactive, 5), "one that goes while it plays");
         // records, or plays alone
-        assert_eq!(t.change(&a, n, &Change::Elsewhere(true)), Ok(true));
+        assert_eq!(t.change(&a, n, &Change::Elsewhere(true), [0; 16]), Ok(true));
         assert_eq!(look(&t), (State::Active, 6));
         play(&mut t, 1, n, 14, 7).unwrap();
         t.runs(1, 14, true);
-        assert_eq!(t.change(&a, n, &Change::Elsewhere(false)), Ok(false), "the other one still plays");
-        assert_eq!(t.change(&asker(2, b"u", 1, true), n, &Change::Elsewhere(true)), Err(Error::Unknown));
+        assert_eq!(t.change(&a, n, &Change::Elsewhere(false), [0; 16]), Ok(false), "the other one still plays");
+        assert_eq!(t.change(&asker(2, b"u", 1, true), n, &Change::Elsewhere(true), [0; 16]), Err(Error::Unknown));
         t.look(|process, number| (process, number) != (1, 14));
         assert_eq!(look(&t), (State::Inactive, 7), "its device is gone");
     }
@@ -616,15 +692,15 @@ mod tests {
         };
         assert_eq!(sent(&mut t).len(), 4, "a new stream has to get its volumes");
         assert!(sent(&mut t).is_empty());
-        t.change(&a, n, &Change::Master(level(0.5))).unwrap();
+        t.change(&a, n, &Change::Master(level(0.5)), [0; 16]).unwrap();
         assert_eq!(sent(&mut t), [(10, [0.5; 2].to_vec()), (11, [0.5; 2].to_vec())], "only streams of this session");
         t.volumes(1, 10, [level(0.5); CHANNELS]).unwrap();
         t.volumes(1, 13, [level(0.5); CHANNELS]).unwrap();
         assert_eq!(sent(&mut t), [(10, [0.25; 2].to_vec()), (13, [0.5; 2].to_vec())]);
         assert_eq!(t.volumes(2, 10, [level(0.0); CHANNELS]), Err(Error::Unknown));
-        t.change(&a, n, &Change::Name(text("x"))).unwrap();
+        t.change(&a, n, &Change::Name(text("x")), [0; 16]).unwrap();
         assert!(sent(&mut t).is_empty(), "a name is not heard");
-        t.change(&a, n, &Change::Mute(true)).unwrap();
+        t.change(&a, n, &Change::Mute(true), [0; 16]).unwrap();
         assert_eq!(t.to_send(1, 11), Some([0.0; CHANNELS]));
         t.not_sent(1, 11);
         assert_eq!(sent(&mut t).len(), 2, "what failed is sent again");
@@ -665,5 +741,32 @@ mod tests {
         assert_eq!(listed(&t, &a, "d"), [other]);
         let new = open(&mut t, &a, "d", 1).unwrap();
         assert!(new > other, "a number never comes back");
+    }
+
+    #[test]
+    fn notices() {
+        let mut t = Box::new(Sessions::new());
+        let (a, b, boxed) = (asker(1, b"u", 1, true), asker(2, b"v", 1, true), asker(3, b"u", 1, false));
+        let n = open(&mut t, &a, "d", 1).unwrap();
+        let news = t.news().unwrap();
+        assert!(news.is_for(&a) && news.is_for(&b) && !news.is_for(&boxed) && !news.is_for(&asker(4, b"u", 2, true)), "a new session");
+        assert_eq!(t.news(), None, "told once");
+
+        let mut set = |c: Change, g: u8| t.change(&b, n, &c, [g; 16]).unwrap();
+        assert!(set(Change::Master(level(0.5)), 1) && set(Change::Mute(true), 1));
+        assert!(!set(Change::Mute(true), 2), "nothing new");
+        let s = *t.read(&a, n).unwrap();
+        assert_eq!((s.version, s.context, s.context_from, s.volumes), (3, [1; 16], 2, 2), "both changes had it");
+        assert!(t.news().is_some() && t.news().is_none(), "several changes are one notice");
+
+        t.change(&a, n, &Change::Name(text("x")), [2; 16]).unwrap();
+        t.change(&a, n, &Change::Name(text("x")), [3; 16]).unwrap();
+        t.change(&a, n, &Change::Elsewhere(true), [4; 16]).unwrap();
+        let s = *t.read(&a, n).unwrap();
+        assert_eq!((s.version, s.context, s.context_from, s.names, s.icons), (5, [2; 16], 4, 1, 0), "the state has no context");
+        assert!(t.news().is_some());
+
+        assert_eq!(t.end_of(9), None);
+        assert!(t.end_of(1).is_some_and(|n| n.is_for(&b)) && t.news().is_none());
     }
 }

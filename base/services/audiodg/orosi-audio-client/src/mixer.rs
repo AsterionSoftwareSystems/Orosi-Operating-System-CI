@@ -12,6 +12,7 @@ use core::ffi::c_void;
 use core::ptr::null_mut;
 use orosi_audio_proto::message::VOLUMES;
 use orosi_audio_win::calls::{Connection, Failed, SessionReply, SessionRequest, SessionText, Setting, TextKind, NUMBERS};
+use orosi_audio_win::lock::Lock;
 use orosi_audio_win::mixer::{device_id, memory_for_c, own_path, save_volume, saved_volume};
 
 const S_FALSE: i32 = 1;
@@ -32,7 +33,7 @@ pub struct SessionId {
 }
 
 impl SessionId {
-    fn new(n: u64) -> Self {
+    pub fn new(n: u64) -> Self {
         Self { slot: 0, number: n.to_le_bytes(), rest: [0; 8] }
     }
 
@@ -61,6 +62,23 @@ pub struct Snapshot {
 }
 
 const _: () = assert!(size_of::<SessionId>() == 20 && size_of::<Snapshot>() == 1488);
+
+/// For the next change. mmdevapi holds its own lock from here until the change is made.
+static CONTEXT: Lock<[u8; 16]> = Lock::new([0; 16]);
+
+fn context() -> [u8; 16] {
+    core::mem::take(&mut *CONTEXT.lock())
+}
+
+/// The GUID that goes into the notices about the next change. Null stands for zeros, as on Windows 11.
+///
+/// # Safety
+/// `guid` points to a GUID or is null.
+#[no_mangle]
+pub unsafe extern "C" fn orosi_audio_context(guid: *const [u8; 16]) {
+    // SAFETY: as promised by the caller.
+    *CONTEXT.lock() = unsafe { guid.as_ref() }.copied().unwrap_or_default();
+}
 
 /// mmdevapi knows a session that is gone by this code.
 fn gone(e: i32) -> i32 {
@@ -99,8 +117,9 @@ fn snapshot(c: &Connection, session: u64, r: &SessionReply) -> Result<Snapshot, 
 
 /// The program that changes a volume saves it for the other one, if it is the same user.
 fn change_and_save(session: u64, setting: Setting) -> Result<(), i32> {
+    let context = context();
     let (r, device, path) = with_sessions(|c| {
-        c.set_session(session, setting)?;
+        c.set_session(session, setting, &context)?;
         Ok((c.read_session(session)?, c.session_text(session, TextKind::Device)?, c.session_text(session, TextKind::Path)?))
     })?;
     if r.same_user != 0 {
@@ -246,11 +265,12 @@ pub unsafe extern "C" fn reactos_audio_session_set_strings(id: *const SessionId,
     let Some(n) = (unsafe { id.as_ref() }).map(SessionId::get) else { return E_POINTER };
     // SAFETY: as promised by the caller. They are cut off as in reactos_session.c.
     let (name, icon) = unsafe { ((!name.is_null()).then(|| copy::<128>(name)), (!icon.is_null()).then(|| copy::<260>(icon))) };
+    let context = context();
     code(with_sessions(|c| {
         if let Some(t) = &name {
-            c.set_session_text(n, TextKind::Name, t)?;
+            c.set_session_text(n, TextKind::Name, t, &context)?;
         }
-        icon.as_ref().map_or(Ok(()), |t| c.set_session_text(n, TextKind::Icon, t))
+        icon.as_ref().map_or(Ok(()), |t| c.set_session_text(n, TextKind::Icon, t, &context))
     }))
 }
 
@@ -275,7 +295,19 @@ pub unsafe extern "C" fn reactos_audio_session_set_mute(id: *const SessionId, mu
 #[no_mangle]
 pub unsafe extern "C" fn reactos_audio_session_set_channel(id: *const SessionId, channel: u32, level: f32) -> i32 {
     // SAFETY: as promised by the caller.
-    unsafe { id.as_ref() }.map_or(E_POINTER, |id| code(with_sessions(|c| c.set_session(id.get(), Setting::Channel(channel, level)))))
+    let Some(n) = (unsafe { id.as_ref() }).map(SessionId::get) else { return E_POINTER };
+    let context = context();
+    code(with_sessions(|c| c.set_session(n, Setting::Channel(channel, level), &context)))
+}
+
+/// # Safety
+/// `id` came from here, and `group` is a GUID.
+#[no_mangle]
+pub unsafe extern "C" fn orosi_audio_set_group(id: *const SessionId, group: *const [u8; 16]) -> i32 {
+    // SAFETY: as promised by the caller.
+    let (Some(n), Some(group)) = (unsafe { (id.as_ref().map(SessionId::get), group.as_ref()) }) else { return E_POINTER };
+    let context = context();
+    code(with_sessions(|c| c.set_session(n, Setting::Group(*group), &context)))
 }
 
 /// # Safety
@@ -292,11 +324,12 @@ pub unsafe extern "C" fn reactos_audio_session_set_channels(id: *const SessionId
         // SAFETY: as promised by the caller.
         *to = unsafe { levels.add(i).read() };
     }
+    let context = context();
     code(with_sessions(|c| {
         if c.read_session(n)?.channels != count {
             return Err(Failed::Refused(INVALID_ARGUMENT));
         }
-        c.set_session(n, Setting::Channels(all))
+        c.set_session(n, Setting::Channels(all), &context)
     }))
 }
 
@@ -308,7 +341,7 @@ pub unsafe extern "C" fn reactos_audio_session_set_channels(id: *const SessionId
 pub unsafe extern "C" fn reactos_audio_session_set_state(id: *const SessionId, state: u32) -> i32 {
     const ACTIVE: u32 = 1;
     // SAFETY: as promised by the caller.
-    unsafe { id.as_ref() }.map_or(E_POINTER, |id| code(with_sessions(|c| c.set_session(id.get(), Setting::Elsewhere(state == ACTIVE)))))
+    unsafe { id.as_ref() }.map_or(E_POINTER, |id| code(with_sessions(|c| c.set_session(id.get(), Setting::Elsewhere(state == ACTIVE), &[0; 16]))))
 }
 
 /// The engine measures the peak itself.

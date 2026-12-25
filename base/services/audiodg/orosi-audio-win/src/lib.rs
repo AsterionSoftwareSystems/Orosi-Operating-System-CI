@@ -33,6 +33,8 @@ pub mod levels;
 #[cfg(all(windows, not(build_machine)))]
 mod line;
 #[cfg(all(windows, not(build_machine)))]
+pub mod listeners;
+#[cfg(all(windows, not(build_machine)))]
 pub mod mixer;
 #[cfg(all(windows, not(build_machine)))]
 pub mod pages;

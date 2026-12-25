@@ -380,6 +380,9 @@ static ULONG WINAPI control_Release(IAudioSessionControl2 *iface)
     TRACE("(%p) Refcount now %lu\n", This, ref);
 
     if (!ref) {
+#ifdef OROSI_AUDIO_CLIENT
+        orosi_audio_unwatch_all(This);
+#endif
         if (This->client) {
             sessions_lock();
             This->client->session_wrapper = NULL;
@@ -475,7 +478,9 @@ static HRESULT WINAPI control_SetDisplayName(IAudioSessionControl2 *iface, const
     HRESULT hr = S_OK;
 
     TRACE("(%p)->(%p, %s) - stub\n", This, name, debugstr_guid(event_context));
+#ifndef OROSI_AUDIO_CLIENT
     FIXME("Ignoring event_context\n");
+#endif
 
     if (!name)
         return HRESULT_FROM_WIN32(RPC_X_NULL_REF_POINTER);
@@ -483,6 +488,9 @@ static HRESULT WINAPI control_SetDisplayName(IAudioSessionControl2 *iface, const
         return E_OUTOFMEMORY;
 
     sessions_lock();
+#ifdef OROSI_AUDIO_CLIENT
+    orosi_audio_context(event_context);
+#endif
     if (session->shared_valid)
         hr = reactos_audio_session_set_strings(&session->shared_id, name, NULL);
     if (SUCCEEDED(hr))
@@ -525,7 +533,9 @@ static HRESULT WINAPI control_SetIconPath(IAudioSessionControl2 *iface, const WC
     HRESULT hr = S_OK;
 
     TRACE("(%p)->(%s, %s) - stub\n", This, debugstr_w(path), debugstr_guid(event_context));
+#ifndef OROSI_AUDIO_CLIENT
     FIXME("Ignoring event_context\n");
+#endif
 
     if (!path)
         return HRESULT_FROM_WIN32(RPC_X_NULL_REF_POINTER);
@@ -533,6 +543,9 @@ static HRESULT WINAPI control_SetIconPath(IAudioSessionControl2 *iface, const WC
         return E_OUTOFMEMORY;
 
     sessions_lock();
+#ifdef OROSI_AUDIO_CLIENT
+    orosi_audio_context(event_context);
+#endif
     if (session->shared_valid)
         hr = reactos_audio_session_set_strings(&session->shared_id, NULL, path);
     if (SUCCEEDED(hr))
@@ -569,11 +582,27 @@ static HRESULT WINAPI control_SetGroupingParam(IAudioSessionControl2 *iface, con
     struct audio_session *session = This->session;
 
     TRACE("(%p)->(%s, %s) - stub\n", This, debugstr_guid(group), debugstr_guid(event_context));
+#ifndef OROSI_AUDIO_CLIENT
     FIXME("Ignoring event_context\n");
+#endif
 
     if (!group)
         return HRESULT_FROM_WIN32(RPC_X_NULL_REF_POINTER);
 
+#ifdef OROSI_AUDIO_CLIENT
+    if (session->shared_valid)
+    {
+        HRESULT hr;
+
+        sessions_lock();
+        orosi_audio_context(event_context);
+        hr = orosi_audio_set_group(&session->shared_id, group);
+        if (SUCCEEDED(hr))
+            session->grouping_param = *group;
+        sessions_unlock();
+        return hr;
+    }
+#endif
     session->grouping_param = *group;
 
     return S_OK;
@@ -583,16 +612,30 @@ static HRESULT WINAPI control_RegisterAudioSessionNotification(IAudioSessionCont
                                                            IAudioSessionEvents *events)
 {
     struct audio_session_wrapper *This = impl_from_IAudioSessionControl2(iface);
+#ifdef OROSI_AUDIO_CLIENT
+    TRACE("(%p)->(%p)\n", This, events);
+    if (!events)
+        return E_POINTER;
+    if (!This->session->shared_valid)
+        return AUDCLNT_E_SERVICE_NOT_RUNNING;
+    return orosi_audio_watch(This, &This->session->shared_id, events);
+#else
     FIXME("(%p)->(%p) - stub\n", This, events);
     return S_OK;
+#endif
 }
 
 static HRESULT WINAPI control_UnregisterAudioSessionNotification(IAudioSessionControl2 *iface,
                                                              IAudioSessionEvents *events)
 {
     struct audio_session_wrapper *This = impl_from_IAudioSessionControl2(iface);
+#ifdef OROSI_AUDIO_CLIENT
+    TRACE("(%p)->(%p)\n", This, events);
+    return orosi_audio_unwatch(This, events);
+#else
     FIXME("(%p)->(%p) - stub\n", This, events);
     return S_OK;
+#endif
 }
 
 static HRESULT WINAPI control_GetSessionIdentifier(IAudioSessionControl2 *iface, WCHAR **id)
@@ -806,8 +849,10 @@ static HRESULT WINAPI channelvolume_SetChannelVolume(IChannelAudioVolume *iface,
     if (level < 0.f || level > 1.f)
         return E_INVALIDARG;
 
+#ifndef OROSI_AUDIO_CLIENT
     if (context)
         FIXME("Notifications not supported yet\n");
+#endif
 
     sessions_lock();
 
@@ -822,6 +867,9 @@ static HRESULT WINAPI channelvolume_SetChannelVolume(IChannelAudioVolume *iface,
 #ifdef __REACTOS__
     if (session->shared_valid)
     {
+#ifdef OROSI_AUDIO_CLIENT
+        orosi_audio_context(context);
+#endif
         hr = reactos_audio_session_set_channel(&session->shared_id, index,
                                                level);
         if (FAILED(hr) && session->shared_proxy)
@@ -890,8 +938,10 @@ static HRESULT WINAPI channelvolume_SetAllVolumes(IChannelAudioVolume *iface, UI
     if (!levels)
         return NULL_PTR_ERR;
 
+#ifndef OROSI_AUDIO_CLIENT
     if (context)
         FIXME("Notifications not supported yet\n");
+#endif
 
     sessions_lock();
 
@@ -906,6 +956,9 @@ static HRESULT WINAPI channelvolume_SetAllVolumes(IChannelAudioVolume *iface, UI
 #ifdef __REACTOS__
     if (session->shared_valid)
     {
+#ifdef OROSI_AUDIO_CLIENT
+        orosi_audio_context(context);
+#endif
         hr = reactos_audio_session_set_channels(&session->shared_id, count,
                                                 levels);
         if (FAILED(hr) && session->shared_proxy)
@@ -1021,14 +1074,19 @@ static HRESULT WINAPI simplevolume_SetMasterVolume(ISimpleAudioVolume *iface, fl
     if (level < 0.f || level > 1.f)
         return E_INVALIDARG;
 
+#ifndef OROSI_AUDIO_CLIENT
     if (context)
         FIXME("Notifications not supported yet\n");
+#endif
 
     sessions_lock();
 
 #ifdef __REACTOS__
     if (session->shared_valid)
     {
+#ifdef OROSI_AUDIO_CLIENT
+        orosi_audio_context(context);
+#endif
         hr = reactos_audio_session_set_master(&session->shared_id, level);
         if (FAILED(hr) && session->shared_proxy)
         {
@@ -1083,14 +1141,19 @@ static HRESULT WINAPI simplevolume_SetMute(ISimpleAudioVolume *iface, BOOL mute,
 
     TRACE("(%p)->(%u, %s)\n", session, mute, debugstr_guid(context));
 
+#ifndef OROSI_AUDIO_CLIENT
     if (context)
         FIXME("Notifications not supported yet\n");
+#endif
 
     sessions_lock();
 
 #ifdef __REACTOS__
     if (session->shared_valid)
     {
+#ifdef OROSI_AUDIO_CLIENT
+        orosi_audio_context(context);
+#endif
         hr = reactos_audio_session_set_mute(&session->shared_id, mute);
         if (FAILED(hr) && session->shared_proxy)
         {
@@ -1358,6 +1421,23 @@ found:
     (*out)->session = session;
     return S_OK;
 }
+
+#ifdef OROSI_AUDIO_CLIENT
+/* For the notice about a new session */
+HRESULT orosi_audio_session_object(const struct reactos_audio_session_id *id, IMMDevice *device,
+                                   IAudioSessionControl **control)
+{
+    struct audio_session_wrapper *wrapper;
+    HRESULT hr;
+
+    sessions_lock();
+    hr = get_audio_session_wrapper_by_id(id, device, &wrapper);
+    sessions_unlock();
+    if (SUCCEEDED(hr))
+        *control = (IAudioSessionControl *)&wrapper->IAudioSessionControl2_iface;
+    return hr;
+}
+#endif
 #endif
 
 HRESULT get_audio_sessions(IMMDevice *device, GUID **ret, int *ret_count)

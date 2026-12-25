@@ -11,7 +11,7 @@ use orosi_audio_proto::layout::most_frames;
 use orosi_audio_proto::message::Volumes;
 use orosi_audio_win::calls::{device_name, Common, Connection, Failed, Order, StreamFlow};
 use orosi_audio_win::handle::Event;
-use orosi_audio_win::lock::{Guard, Lock};
+use orosi_audio_win::lock::{Guard, Lock, Once};
 use orosi_audio_win::mixer::stay_loaded;
 use orosi_audio_win::pages::{ProgramPages, RecordingPages};
 use orosi_audio_win::wait::{frequency, milliseconds, now, program_is_ending};
@@ -59,6 +59,9 @@ static LINKS: Lock<Links> = Lock::new(Links { link: None, last: 0 });
 /// Held while a device is opened, which can take seconds. So a program never has more than two calls at the same time, and
 /// the service allows only a few.
 static OPENING: Lock<()> = Lock::new(());
+
+/// Set when there is something new about sessions, once somebody wants to know.
+pub static NEWS: Once<Event> = Once::new();
 
 /// While the program ends, its other threads are gone and may have left a lock behind, so nothing is locked any more. The
 /// service sees the end of the program and closes everything itself.
@@ -108,6 +111,11 @@ pub fn with_sessions<T>(f: impl Fn(&Connection) -> Result<T, Failed>) -> Result<
             }
             link.sessions = true;
             link.users = link.users.saturating_add(1);
+            if let Some(news) = NEWS.get() {
+                // the service was restarted, so everything has to be looked at again
+                let _ = link.connection.session_notices(news);
+                news.set();
+            }
         }
         match f(&link.connection) {
             Ok(v) => return Ok(v),

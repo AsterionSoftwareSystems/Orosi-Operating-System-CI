@@ -234,6 +234,17 @@ extern HRESULT reactos_audio_session_max_peak(IMMDevice *device, float *peak);
 #ifdef OROSI_AUDIO_CLIENT
 /* Peaks of the last period: of a session before its volumes, or without id of the device. No channels: nothing plays */
 extern HRESULT orosi_audio_levels(const struct reactos_audio_session_id *id, IMMDevice *device, UINT32 *channels, float peaks[8]);
+/* The GUID for the notices about the next change, under sessions_lock */
+extern void orosi_audio_context(const GUID *context);
+extern HRESULT orosi_audio_set_group(const struct reactos_audio_session_id *id, const GUID *group);
+/* The first argument is the object that the program has registered with */
+extern HRESULT orosi_audio_watch(const void *control, const struct reactos_audio_session_id *id, IAudioSessionEvents *events);
+extern HRESULT orosi_audio_unwatch(const void *control, const IAudioSessionEvents *events);
+extern void orosi_audio_unwatch_all(const void *control);
+extern HRESULT orosi_audio_watch_new(const void *manager, IMMDevice *device, IAudioSessionNotification *listener, BOOL listed);
+extern HRESULT orosi_audio_unwatch_new(const void *manager, const IAudioSessionNotification *listener);
+extern void orosi_audio_unwatch_new_all(const void *manager);
+extern void orosi_audio_listed(const void *manager);
 #endif
 extern HRESULT AudioEndpointMeter_Create(IMMDevice *parent, void **ppv);
 extern HRESULT reactos_audio_session_set_state(const struct reactos_audio_session_id *id,

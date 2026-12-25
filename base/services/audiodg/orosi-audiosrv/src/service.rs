@@ -14,7 +14,7 @@ use crate::limits::{Limits, Use, Who, REQUESTS, REQUEST_SHARES};
 use crate::list::{Name, LONGEST};
 use crate::programs::{Left, Program, Programs};
 use crate::queue::Queue;
-use crate::sessions::{self, Asker, Level, Path, Sessions};
+use crate::sessions::{self, Asker, Level, News, Path, Sessions};
 use crate::times::SLICE;
 use crate::wire;
 use core::mem::offset_of;
@@ -154,6 +154,8 @@ struct Connected {
     weak: bool,
     boxed: bool,
     may_record: bool,
+    /// set when a session that the program may see is new, different or gone
+    news: Option<Event>,
 }
 
 impl Program for Connected {
@@ -302,6 +304,20 @@ impl Service {
         })
     }
 
+    /// Tells programs about sessions that are new, different or gone. What it is they ask for themselves.
+    fn tell(&self, ended: Option<News>) {
+        let mut news = ended;
+        loop {
+            let Some(n) = news.or_else(|| SESSIONS.lock().news()) else { return };
+            self.programs.lock().each(|c, who| {
+                if n.is_for(&Asker { who, windows_session: c.windows_session, others: c.may_record }) {
+                    c.news.iter().for_each(Event::set);
+                }
+            });
+            news = None;
+        }
+    }
+
     fn open_session(&self, program: u64, wanted: &wire::OpenSession) -> Result<u64, Error> {
         let wanted = wanted.parse().map_err(|_| Error::BadRequest)?;
         let (process, process_id) = self.programs.lock().with(program, |c, _| (c.process.duplicate(), c.process_id)).ok_or(Error::Unknown)?;
@@ -358,15 +374,19 @@ impl Service {
             let gone = self.programs.lock().next_gone();
             let Some(number) = gone else { break };
             hub.gone(number, milliseconds());
-            SESSIONS.lock().end_of(number);
+            let ended = SESSIONS.lock().end_of(number);
             let program = self.programs.lock().remove(number);
             drop(program);
+            if ended.is_some() {
+                self.tell(ended);
+            }
         }
         for _ in 0..GONE {
             let left = self.programs.lock().next_left();
             let Some((number, left)) = left else { break };
             self.leave(hub, number, left);
         }
+        self.tell(None);
         let now = milliseconds();
         if now < *next {
             return;
@@ -535,6 +555,7 @@ fn start() -> Result<(), u32> {
         endpoints: Endpoints::new().map_err(|e| e.0)?,
         levels: Levels::new().ok(),
     };
+    SESSIONS.lock().begin_after(milliseconds().wrapping_shl(20));
     let service = SERVICE.set(service).map_err(|_| 1056u32)?;
     let thread = Thread::start(|| {
         if let Some(s) = SERVICE.get() {
@@ -614,7 +635,7 @@ mod exports {
             Ok(c) => c,
             Err(e) => return (0x8007_0000 | (e.0 & 0xFFFF)) as i32, // HRESULT_FROM_WIN32
         };
-        let number = s.programs.lock().connect(c.process_id, Connected { process: c.process, process_id: c.process_id, user: c.user, windows_session: c.session, weak: c.weak, boxed: c.boxed, may_record: c.may_record });
+        let number = s.programs.lock().connect(c.process_id, Connected { process: c.process, process_id: c.process_id, user: c.user, windows_session: c.session, weak: c.weak, boxed: c.boxed, may_record: c.may_record, news: None });
         match number.and_then(|n| usize::try_from(n).ok()) {
             Some(n) => {
                 // SAFETY: as promised by the caller.
@@ -713,7 +734,9 @@ mod exports {
     pub extern "C" fn AudioJoin(program: Context, stream: u64, session: u64) -> i32 {
         let Some(s) = SERVICE.get() else { return code(Error::NotRunning) };
         let p = program as usize as u64;
-        s.sessions(p, |all, _| all.join(p, stream, session)).map_or_else(code, |()| 0)
+        let r = s.sessions(p, |all, _| all.join(p, stream, session));
+        s.tell(None);
+        r.map_or_else(code, |()| 0)
     }
 
     /// Returns the number of the program's own session, a new one if there is none.
@@ -727,6 +750,7 @@ mod exports {
         let Some(s) = SERVICE.get() else { return code(Error::NotRunning) };
         match s.open_session(program as usize as u64, q) {
             Ok(n) => {
+                s.tell(None);
                 // SAFETY: as promised by the caller.
                 unsafe { session.write(n) };
                 0
@@ -839,25 +863,43 @@ mod exports {
         }
     }
 
-    fn change_session(program: Context, session: u64, change: Result<sessions::Change, sessions::Error>) -> i32 {
+    fn change_session(program: Context, session: u64, change: Result<sessions::Change, sessions::Error>, context: sessions::Guid) -> i32 {
         let Some(s) = SERVICE.get() else { return code(Error::NotRunning) };
-        s.sessions(program as usize as u64, |all, a| all.change(a, session, &change?)).map_or_else(code, |_| 0)
+        let r = s.sessions(program as usize as u64, |all, a| all.change(a, session, &change?, context));
+        s.tell(None);
+        r.map_or_else(code, |_| 0)
+    }
+
+    /// From now on the event is set when there is something new about sessions that the program may see. It replaces the one before.
+    #[no_mangle]
+    pub extern "C" fn AudioSessionNotices(program: Context, event: u32) -> i32 {
+        let Some(s) = SERVICE.get() else { return code(Error::NotRunning) };
+        let p = program as usize as u64;
+        let event = match s.copy_event(p, event) {
+            Ok(e) => e,
+            Err(e) => return code(e),
+        };
+        // the old one is closed when the lock is free again
+        let old = s.programs.lock().with_mut(p, |c| c.news.replace(event));
+        old.map_or(code(Error::Unknown), |_| 0)
     }
 
     /// # Safety
-    /// Called by the RPC runtime with eight numbers.
+    /// Called by the RPC runtime with eight numbers and a GUID.
     #[no_mangle]
-    pub unsafe extern "C" fn AudioSessionChange(program: Context, session: u64, kind: u32, index: u32, values: *const [u32; sessions::CHANNELS]) -> i32 {
+    pub unsafe extern "C" fn AudioSessionChange(program: Context, session: u64, kind: u32, index: u32, values: *const [u32; sessions::CHANNELS], context: *const sessions::Guid) -> i32 {
         // SAFETY: as promised by the caller.
-        change_session(program, session, wire::change(kind, index, &unsafe { values.read() }))
+        let (values, context) = unsafe { (values.read(), context.read()) };
+        change_session(program, session, wire::change(kind, index, &values), context)
     }
 
     /// # Safety
-    /// Called by the RPC runtime with a text of that length.
+    /// Called by the RPC runtime with a text of that length and a GUID.
     #[no_mangle]
-    pub unsafe extern "C" fn AudioSessionSetText(program: Context, session: u64, kind: u32, text: *const [u16; wire::LONGEST]) -> i32 {
+    pub unsafe extern "C" fn AudioSessionSetText(program: Context, session: u64, kind: u32, text: *const [u16; wire::LONGEST], context: *const sessions::Guid) -> i32 {
         // SAFETY: as promised by the caller.
-        change_session(program, session, wire::text_change(kind, &unsafe { text.read() }))
+        let (text, context) = unsafe { (text.read(), context.read()) };
+        change_session(program, session, wire::text_change(kind, &text), context)
     }
 
     /// Before the program opens the device itself, to play alone.

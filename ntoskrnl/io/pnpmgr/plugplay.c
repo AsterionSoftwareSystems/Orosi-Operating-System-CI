@@ -314,6 +314,15 @@ IopFindDeviceInstanceTraverse(
     return STATUS_SUCCESS;
 }
 
+/* The device was pulled out and its removal is complete; its object may be held a while longer. */
+static
+BOOLEAN
+PiIsNodeGone(
+    _In_ PDEVICE_NODE Node)
+{
+    return Node->State == DeviceNodeRemoved && (Node->Flags & DNF_DEVICE_GONE);
+}
+
 static
 PDEVICE_OBJECT
 PiFindDeviceObject(
@@ -333,7 +342,7 @@ PiFindDeviceObject(
     while (Node)
     {
         if (DeviceInstance == NULL || DeviceInstance->Length == 0 ||
-            ((IncludeGone || Node->State != DeviceNodeRemoved || !(Node->Flags & DNF_DEVICE_GONE)) &&
+            ((IncludeGone || !PiIsNodeGone(Node)) &&
              RtlEqualUnicodeString(&Node->InstancePath, DeviceInstance, TRUE)))
         {
             DeviceObject = Node->PhysicalDeviceObject;
@@ -363,7 +372,7 @@ IopGetDeviceObjectFromDeviceInstance(PUNICODE_STRING DeviceInstance)
     return PiFindDeviceObject(DeviceInstance, TRUE);
 }
 
-/* For requests of programs: the object of a device that is gone may be held a while longer, but they do not find it. */
+/* For requests of programs: they do not find a device that is gone. */
 static
 PDEVICE_OBJECT
 PiGetPresentDeviceObject(
@@ -1107,7 +1116,7 @@ IopGetRelatedDevice(PPLUGPLAY_CONTROL_RELATED_DEVICE_DATA RelatedDeviceData)
 
     while (Relation != PNP_GET_PARENT_DEVICE &&
            RelatedDeviceNode != NULL &&
-           RelatedDeviceNode->InstancePath.Length == 0)
+           (RelatedDeviceNode->InstancePath.Length == 0 || PiIsNodeGone(RelatedDeviceNode)))
     {
         RelatedDeviceNode = RelatedDeviceNode->Sibling;
     }

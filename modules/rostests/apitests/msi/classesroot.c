@@ -10,6 +10,8 @@
 #include <windows.h>
 #include <ole2.h>
 #include <oleauto.h>
+#include <aclapi.h>
+#include <sddl.h>
 #include <msi.h>
 #include <msidefs.h>
 #include <msiquery.h>
@@ -286,6 +288,109 @@ static void test_failed_upgrade(PCWSTR package, PCWSTR upgrade, PCWSTR propertie
     check_keys("removed after the upgrade", properties, 0, 0, win64, FALSE);
 }
 
+#define NODE L"Software\\Classes\\Wow6432Node"
+
+static BOOL delete_node(void)
+{
+    HKEY key;
+
+    RegDeleteKeyExW(HKEY_CURRENT_USER, NODE L"\\CLSID", KEY_WOW64_64KEY, 0);
+    RegDeleteKeyExW(HKEY_CURRENT_USER, NODE, KEY_WOW64_64KEY, 0);
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, NODE, 0, KEY_READ | KEY_WOW64_64KEY, &key))
+        return TRUE;
+    RegCloseKey(key);
+    return FALSE;
+}
+
+static PWSTR get_security(PCWSTR name)
+{
+    const SECURITY_INFORMATION info = OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION;
+    PSECURITY_DESCRIPTOR descriptor;
+    PWSTR string = NULL;
+    HKEY key;
+    LONG r;
+
+    r = RegOpenKeyExW(HKEY_CURRENT_USER, name, 0, READ_CONTROL | KEY_WOW64_64KEY, &key);
+    ok(r == ERROR_SUCCESS, "%ls: %ld\n", name, r);
+    if (r)
+        return NULL;
+    r = GetSecurityInfo(key, SE_REGISTRY_KEY, info, NULL, NULL, NULL, NULL, &descriptor);
+    ok(r == ERROR_SUCCESS, "%ls: security %ld\n", name, r);
+    if (!r)
+    {
+        ConvertSecurityDescriptorToStringSecurityDescriptorW(descriptor, SDDL_REVISION_1, info, &string, NULL);
+        LocalFree(descriptor);
+    }
+    RegCloseKey(key);
+    return string;
+}
+
+static HANDLE create_impersonation_token(HANDLE token)
+{
+    HANDLE copy = NULL;
+
+    ok(DuplicateTokenEx(token, TOKEN_ALL_ACCESS, NULL, SecurityImpersonation, TokenImpersonation, &copy), "Token: %lu\n", GetLastError());
+    return copy;
+}
+
+/* The user must keep the rights to the 32-bit classes which an installation creates first */
+static void test_security(HANDLE token, HANDLE installer, PCWSTR package)
+{
+    static const PCWSTR names[] = { NODE, NODE L"\\CLSID" };
+    PWSTR user[2] = { NULL }, installed;
+    HANDLE thread = create_impersonation_token(token);
+    HKEY key;
+    UINT i, r;
+
+    if (!delete_node())
+    {
+        skip("The user has 32-bit classes\n");
+        CloseHandle(thread);
+        return;
+    }
+    SetThreadToken(NULL, thread);
+    r = RegCreateKeyExW(HKEY_CURRENT_USER, NODE L"\\CLSID", 0, NULL, 0, KEY_READ | KEY_WOW64_64KEY, NULL, &key, NULL);
+    SetThreadToken(NULL, NULL);
+    ok(r == ERROR_SUCCESS, "Create as the user: %u\n", r);
+    if (!r)
+        RegCloseKey(key);
+    for (i = 0; i < 2; i++)
+        user[i] = get_security(names[i]);
+    ok(delete_node(), "The key is still there\n");
+
+    r = installer ? run_as(installer, package, L"ACTION=INSTALL") : MsiInstallProductW(package, L"ACTION=INSTALL");
+    ok(r == ERROR_SUCCESS, "Install: %u\n", r);
+    for (i = 0; i < 2; i++)
+    {
+        installed = get_security(names[i]);
+        ok(installed && user[i] && !wcscmp(wcsstr(installed, L"D:"), wcsstr(user[i], L"D:")), "%s, %ls: '%ls', by the user '%ls'\n",
+           installer ? "standard" : "elevated", names[i], installed, user[i]);
+        if (installer)
+            ok(installed && user[i] && !wcscmp(installed, user[i]), "%ls: owner '%ls', by the user '%ls'\n", names[i], installed, user[i]);
+        else
+            ok(installed && !wcsncmp(installed, L"O:BAD:", 6), "%ls: owner '%ls'\n", names[i], installed);
+        LocalFree(installed);
+        LocalFree(user[i]);
+    }
+
+    SetThreadToken(NULL, thread);
+    r = RegCreateKeyExW(HKEY_CURRENT_USER, NODE L"\\CLSID\\apitest", 0, NULL, 0, KEY_ALL_ACCESS | KEY_WOW64_64KEY, NULL, &key, NULL);
+    ok(r == ERROR_SUCCESS, "Create below: %u\n", r);
+    if (!r)
+    {
+        r = RegSetValueExW(key, NULL, 0, REG_SZ, (const BYTE *)L"", sizeof(WCHAR));
+        ok(r == ERROR_SUCCESS, "Write: %u\n", r);
+        RegCloseKey(key);
+    }
+    r = RegDeleteKeyExW(HKEY_CURRENT_USER, NODE L"\\CLSID\\apitest", KEY_WOW64_64KEY, 0);
+    ok(r == ERROR_SUCCESS, "Delete: %u\n", r);
+    SetThreadToken(NULL, NULL);
+    CloseHandle(thread);
+
+    r = installer ? run_as(installer, package, L"REMOVE=ALL") : MsiInstallProductW(package, L"REMOVE=ALL");
+    ok(r == ERROR_SUCCESS, "Removal: %u\n", r);
+}
+
 START_TEST(classesroot)
 {
     WCHAR temp[MAX_PATH], package[MAX_PATH], upgrade[MAX_PATH], library[MAX_PATH];
@@ -315,6 +420,11 @@ START_TEST(classesroot)
         {
             skip("Cannot create the package\n");
             continue;
+        }
+        if (!i && !Native32)
+        {
+            test_security(token, token, package);
+            test_security(token, NULL, package);
         }
         test_install(token, package, L"ACTION=INSTALL", i, USER, FALSE);
         test_install(token, package, L"ALLUSERS=2 MSIINSTALLPERUSER=1", i, USER, FALSE);

@@ -268,6 +268,31 @@ mod tests {
     }
 
     #[test]
+    fn a_pause_is_one_gap_however_the_packets_come_back() {
+        for looks in [&[4][..], &[1, 3], &[0, 4], &[0, 0, 1, 3], &[2, 0, 2], &[0, 1, 1, 1, 1]] {
+            let (mut o, cable, _) = all();
+            o.mixer().get(ID).unwrap().start();
+            o.turn(|| 0).unwrap();
+            let mut now = 0;
+            for round in 1..=5 {
+                for _ in 0..3 {
+                    now += u64::from(PERIOD);
+                    cable.play(1);
+                    o.turn(|| now).unwrap();
+                }
+                now += u64::from(PERIOD) * 60;
+                for packets in looks {
+                    cable.play(*packets);
+                    o.turn(|| now).unwrap();
+                    now += 1;
+                }
+                assert_eq!(o.gaps(), round, "{looks:?}");
+            }
+            assert!(is_whole(&cable.0.borrow().heard));
+        }
+    }
+
+    #[test]
     fn it_rests_and_starts_again_from_the_first_packet() {
         let (mut o, cable, _) = all();
         let mut now = 0;

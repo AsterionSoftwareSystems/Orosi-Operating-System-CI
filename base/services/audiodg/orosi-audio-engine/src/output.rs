@@ -152,6 +152,8 @@ pub struct Output<D, P> {
     out: Vec<u8>,
     waiting: u32,
     gaps: u64,
+    /// `written` at the last gap of a device that counts. Until there is more, it is still the same gap.
+    empty_at: Option<u64>,
 }
 
 impl<D: Device, P: Port> Output<D, P> {
@@ -161,7 +163,7 @@ impl<D: Device, P: Port> Output<D, P> {
             return Err(Refused::Unsupported);
         }
         let out = zeroed(mixer.period_frames() as usize * mixer.device().frame_bytes() as usize)?;
-        Ok(Self { device, mixer, track: None, steps, active: 0, out, waiting: 0, gaps: 0 })
+        Ok(Self { device, mixer, track: None, steps, active: 0, out, waiting: 0, gaps: 0, empty_at: None })
     }
 
     pub fn mixer(&mut self) -> &mut Mixer<P> {
@@ -219,10 +221,11 @@ impl<D: Device, P: Port> Output<D, P> {
             let dropped = late.min(self.waiting.into());
             self.waiting -= dropped as u32;
             self.mixer.skip(late - dropped);
-        } else if p.total.is_some() && (played == written || dry) {
+        } else if p.total.is_some() && (played == written || dry) && self.empty_at != Some(written) {
             // Such a device waits when it has nothing left, so nothing is skipped. After a pause its packets may come back
             // one by one, and then only the time shows that it had nothing to play.
             self.gaps += 1;
+            self.empty_at = Some(written);
         }
         self.fill(played, now);
         if running {

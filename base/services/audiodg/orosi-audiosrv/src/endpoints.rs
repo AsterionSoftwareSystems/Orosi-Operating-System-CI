@@ -166,7 +166,7 @@ impl Endpoints {
             report("AudioSrv", Kind::Error, 2, format_args!("The playback device could not be opened or failed while it was playing. It is tried again when a program plays."));
         }
         if notes.gaps > 0 {
-            report("AudioSrv", Kind::Information, 3, format_args!("The playback device ran out of sound {} times while it was playing. The usual reason is that the computer was busy.", notes.gaps));
+            report("AudioSrv", Kind::Information, 3, format_args!("Breaks in the sound of a playback device, because it got no new sound in time: {}. The usual reason is that the computer was busy.", notes.gaps));
         }
     }
 

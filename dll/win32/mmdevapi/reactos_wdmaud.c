@@ -184,6 +184,7 @@ struct reactos_stream
     BOOL rt_packet_mode;
     BOOL started;
     BOOL event_callback;
+    BOOL reset_done; /* Stopped and reset: no events until the next Start. */
     REFERENCE_TIME latency;
     UINT64 position_floor;
     UINT32 engine_capacity_frames;
@@ -3364,6 +3365,7 @@ static NTSTATUS reactos_stop(struct stop_params *params)
         return STATUS_SUCCESS;
     }
     stream->started = FALSE;
+    stream->reset_done = FALSE;
     LeaveCriticalSection(&stream->lock);
     if (!stream->event_callback)
     {
@@ -3420,6 +3422,7 @@ static NTSTATUS reactos_reset(struct reset_params *params)
         if (SUCCEEDED(params->result))
         {
             EnterCriticalSection(&stream->lock);
+            stream->reset_done = TRUE;
             stream->overflow_read_frame = 0;
             stream->overflow_frames = 0;
             stream->render_locked = FALSE;
@@ -4378,7 +4381,7 @@ static void reactos_shared_render_timer_loop(struct reactos_stream *stream)
             LeaveCriticalSection(&stream->lock);
             break;
         }
-        if (stream->event && (!stream->started || padding < stream->buffer_frames))
+        if (stream->event && (stream->started ? padding < stream->buffer_frames : !stream->reset_done))
             SetEvent(stream->event);
         LeaveCriticalSection(&stream->lock);
     }

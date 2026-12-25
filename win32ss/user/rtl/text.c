@@ -797,7 +797,7 @@ static const WCHAR *TEXT_NextLineW( HDC hdc, const WCHAR *str, int *count,
                                 max_seg_width, &size, *p_retstr, pellip);
             line_fits = (size.cx <= max_seg_width);
             ellipsified = 1;
-            count_shown = (pellip->after > 0) && (!(format & DT_NOCLIP) || (format & DT_SINGLELINE));
+            count_shown = (pellip->after > 0) && (last_line || (format & DT_SINGLELINE));
         }
         /* NB we may end up ellipsifying a word-broken or path_ellipsified
          * string */
@@ -1353,7 +1353,14 @@ INT WINAPI DrawTextExWorker( HDC hdc,
 
         y += invert_y ? -lh : lh;
         if (dtp)
-            dtp->uiLengthDrawn = (ellip.shown >= 0) ? (line_start - str) + ellip.shown : total - count;
+        {
+            if (ellip.shown >= 0)
+                dtp->uiLengthDrawn = (line_start - str) + ellip.shown;
+            else if (last_line && (flags & (DT_PATH_ELLIPSIS | DT_SINGLELINE)) == DT_PATH_ELLIPSIS)
+                dtp->uiLengthDrawn = total;     /* Windows counts the clipped lines as well */
+            else
+                dtp->uiLengthDrawn = total - count;
+        }
     }
     while (strPtr && !last_line);
 

@@ -1792,7 +1792,7 @@ FileRecord::RemoveStreamPieces(
 /*
  * A file needs an attribute list only while some of its attributes live in
  * extension records. A list whose entries all name the base record is
- * vestigial, and Windows treats a record carrying one as corrupt. With Commit
+ * vestigial, though Windows accepts it. With Commit
  * set, the list attribute is removed and the base record written. The
  * clusters of a non-resident list stay allocated until the caller releases
  * them after that write; the volume check frees them as lost clusters.

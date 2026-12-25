@@ -5249,6 +5249,57 @@ static UINT ACTION_UnpublishFeatures(MSIPACKAGE *package)
     return ERROR_SUCCESS;
 }
 
+static UINT ITERATE_EmbeddedCabinetSize(MSIRECORD *row, LPVOID param)
+{
+    const WCHAR *cabinet = MSI_RecordGetString(row, 1);
+    MSIPACKAGE *package = ((void **)param)[0];
+    ULONGLONG *total = ((void **)param)[1];
+    IStream *stream;
+    STATSTG stat;
+
+    if (cabinet && cabinet[0] == '#' && msi_get_stream(package->db, cabinet + 1, &stream) == ERROR_SUCCESS)
+    {
+        if (SUCCEEDED(IStream_Stat(stream, &stat, STATFLAG_NONAME))) *total += stat.cbSize.QuadPart;
+        IStream_Release(stream);
+    }
+    return ERROR_SUCCESS;
+}
+
+/* EstimatedSize in KiB: installed files and the cached package, each in 4 KiB clusters */
+DWORD msi_get_estimated_size(MSIPACKAGE *package)
+{
+    WIN32_FILE_ATTRIBUTE_DATA data;
+    ULONGLONG size = 0, cabinets = 0;
+    void *param[] = { package, &cabinets };
+    MSIQUERY *view;
+    MSIFILE *file;
+
+    LIST_FOR_EACH_ENTRY(file, &package->files, MSIFILE, entry)
+    {
+        MSICOMPONENT *comp = file->Component;
+        INSTALLSTATE state = comp->Action != INSTALLSTATE_UNKNOWN ? comp->Action : comp->Installed;
+
+        if (comp->Enabled && state == INSTALLSTATE_LOCAL)
+            size += ((ULONGLONG)(DWORD)file->FileSize + 4095) & ~(ULONGLONG)4095;
+    }
+
+    if (GetFileAttributesExW(package->localfile, GetFileExInfoStandard, &data))
+    {
+        ULONGLONG msi = (ULONGLONG)data.nFileSizeHigh << 32 | data.nFileSizeLow;
+
+        /* Windows caches the package without its embedded cabinets */
+        if (MSI_DatabaseOpenViewW(package->db, L"SELECT `Cabinet` FROM `Media`", &view) == ERROR_SUCCESS)
+        {
+            MSI_IterateRecords(view, NULL, ITERATE_EmbeddedCabinetSize, param);
+            msiobj_release(&view->hdr);
+        }
+        if (msi > cabinets) msi -= cabinets;
+        size += (msi + 4095) & ~(ULONGLONG)4095;
+    }
+
+    return min(size / 1024, MAXDWORD);
+}
+
 static UINT publish_install_properties(MSIPACKAGE *package, HKEY hkey)
 {
     static const WCHAR *propval[] =
@@ -5312,8 +5363,7 @@ static UINT publish_install_properties(MSIPACKAGE *package, HKEY hkey)
         free(buffer);
     }
 
-    /* FIXME: Write real Estimated Size when we have it */
-    msi_reg_set_val_dword(hkey, L"EstimatedSize", 0);
+    msi_reg_set_val_dword(hkey, L"EstimatedSize", msi_get_estimated_size(package));
 
     GetLocalTime(&systime);
     swprintf(date, ARRAY_SIZE(date), L"%d%02d%02d", systime.wYear, systime.wMonth, systime.wDay);

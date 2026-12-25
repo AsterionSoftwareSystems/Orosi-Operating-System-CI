@@ -23,6 +23,10 @@
 
 #include "rpc_defs.h"
 
+/* limit for messages that belong to no registered interface */
+#define RPC_MAX_UNBOUND_SIZE 0x10000
+#define RPC_INITIAL_BUFFER_SIZE 0x10000
+
 typedef unsigned int NCA_STATUS;
 
 RpcPktHdr *RPCRT4_BuildFaultHeader(ULONG DataRepresentation, RPC_STATUS Status);
@@ -37,6 +41,7 @@ RPC_STATUS RPCRT4_Send(RpcConnection *Connection, RpcPktHdr *Header, void *Buffe
 RPC_STATUS RPCRT4_SendWithAuth(RpcConnection *Connection, RpcPktHdr *Header, void *Buffer, unsigned int BufferLength, const void *Auth, unsigned int AuthLength);
 RPC_STATUS RPCRT4_ReceiveWithAuth(RpcConnection *Connection, RpcPktHdr **Header, PRPC_MESSAGE pMsg, unsigned char **auth_data_out, ULONG *auth_length_out);
 DWORD RPCRT4_GetHeaderSize(const RpcPktHdr *Header);
+ULONG RPCRT4_GetRequestLimit(RpcConnection *conn, const RpcPktRequestHdr *hdr);
 RPC_STATUS RPCRT4_ValidateCommonHeader(const RpcPktCommonHdr *hdr);
 
 BOOL RPCRT4_IsValidHttpPacket(RpcPktHdr *hdr, unsigned char *data, unsigned short data_len);

@@ -21,6 +21,7 @@
  */
 
 #include <stdarg.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -155,6 +156,24 @@ static RpcServerInterface* RPCRT4_find_interface(UUID* object,
     debugstr_guid(object), if_id->SyntaxVersion.MajorVersion,
     if_id->SyntaxVersion.MinorVersion, debugstr_guid(&if_id->SyntaxGUID));
   return cif;
+}
+
+static void RPCRT4_release_server_interface(RpcServerInterface *sif);
+
+ULONG RPCRT4_GetRequestLimit(RpcConnection *conn, const RpcPktRequestHdr *hdr)
+{
+  UUID *object = (hdr->common.flags & RPC_FLG_OBJECT_UUID) ? (UUID *)(hdr + 1) : NULL;
+  RpcServerInterface *sif = RPCRT4_find_interface(object, &conn->ActiveInterface, NULL, TRUE);
+  ULONG limit;
+
+  if (!sif) return RPC_MAX_UNBOUND_SIZE;
+  limit = sif->MaxRpcSize;
+  RPCRT4_release_server_interface(sif);
+
+  /* Windows has no limit for local calls, and a limit of 0 allows one fragment */
+  if (!strcmp(conn->ops->name, "ncalrpc")) return ULONG_MAX;
+  if (!limit && (hdr->common.flags & RPC_FLG_LAST)) return hdr->common.frag_len;
+  return limit;
 }
 
 static void RPCRT4_release_server_interface(RpcServerInterface *sif)

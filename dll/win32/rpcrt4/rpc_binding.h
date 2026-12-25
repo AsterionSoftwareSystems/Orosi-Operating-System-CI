@@ -99,6 +99,7 @@ typedef struct _RpcConnection
   struct _RpcAssoc *assoc; /* association this connection is part of */
 
   /* server-only */
+  BOOL skip_flush; /* close without waiting for the client */
   /* The active interface bound to server. */
   RPC_SYNTAX_IDENTIFIER ActiveInterface;
   USHORT NextCallId;

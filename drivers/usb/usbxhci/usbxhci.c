@@ -11776,6 +11776,9 @@ XHCI_RecoverControllerAfterCommandTimeout(
     if (Status != MP_STATUS_SUCCESS)
         return Status;
 
+    if (!XHCI_EnablePciBusMaster(Extension))
+        return MP_STATUS_HW_ERROR;
+
     XHCI_WRITE_REGISTER_ULONG(&Extension->OperationalRegisters->UsbSts,
                          XHCI_USBSTS_EINT |
                          XHCI_USBSTS_PCD |
@@ -16677,6 +16680,9 @@ XHCI_ShutdownController(
     _Inout_ PXHCI_EXTENSION Extension,
     _In_ BOOLEAN FullReset)
 {
+    BOOLEAN IsHalted = TRUE;
+    USHORT Command;
+
     if (!Extension)
         return;
 
@@ -16686,6 +16692,7 @@ XHCI_ShutdownController(
     {
         if (XHCI_HaltController(Extension, XHCI_WAIT_HALT_US) != MP_STATUS_SUCCESS)
         {
+            IsHalted = FALSE;
             DPRINT1("usbxhci: warning - halt failed during shutdown\n");
         }
     }
@@ -16693,8 +16700,25 @@ XHCI_ShutdownController(
     if (FullReset)
     {
         MPSTATUS Status = XHCI_ResetController(Extension);
-        if (Status != MP_STATUS_SUCCESS)
+        if (Status == MP_STATUS_SUCCESS)
+            IsHalted = TRUE;
+        else
             DPRINT1("usbxhci: warning - reset failed during shutdown (status=%lu)\n", Status);
+    }
+
+    /* The transfers are given back after this, so the controller must not reach their buffers any more. */
+    if (!IsHalted &&
+        XHCI_ReadPciConfig(Extension, PCI_COMMAND_OFFSET, &Command, sizeof(Command)) &&
+        Command != 0xFFFF &&
+        (Command & PCI_ENABLE_BUS_MASTER))
+    {
+        Command &= ~PCI_ENABLE_BUS_MASTER;
+        XHCI_WritePciConfig(Extension, PCI_COMMAND_OFFSET, &Command, sizeof(Command));
+        if (!XHCI_ReadPciConfig(Extension, PCI_COMMAND_OFFSET, &Command, sizeof(Command)) ||
+            (Command != 0xFFFF && (Command & PCI_ENABLE_BUS_MASTER)))
+        {
+            DPRINT1("usbxhci: the bus access of the controller cannot be switched off\n");
+        }
     }
 }
 

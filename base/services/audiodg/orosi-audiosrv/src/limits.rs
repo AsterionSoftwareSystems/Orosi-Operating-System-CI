@@ -11,6 +11,8 @@
 pub const STREAMS: usize = 256;
 /// Requests of all programs together.
 pub const REQUESTS: usize = 128;
+/// Sessions of all programs together.
+pub const SESSIONS: usize = 256;
 /// Length of the longest user id (a SID).
 pub const USER_BYTES: usize = 68;
 
@@ -101,6 +103,16 @@ pub const REQUEST_SHARES: Shares = Shares {
     process: only(8),
     weak_user: only(12),
     weak_process: only(4),
+};
+
+pub const SESSION_SHARES: Shares = Shares {
+    all: only(SESSIONS as u64),
+    kept: only(64),
+    little: only(8),
+    user: only(96),
+    process: only(32),
+    weak_user: only(32),
+    weak_process: only(8),
 };
 
 struct Entry {

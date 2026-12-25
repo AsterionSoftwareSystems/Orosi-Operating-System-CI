@@ -81,6 +81,14 @@ impl<P: Program> Programs<P> {
         Some(f(&e.program, Who { process: number, user: e.program.user(), weak: e.program.weak() }))
     }
 
+    pub fn with_mut<T>(&mut self, number: u64, f: impl FnOnce(&mut P) -> T) -> Option<T> {
+        self.entries.iter_mut().flatten().find(|e| e.number == number && !e.gone).map(|e| f(&mut e.program))
+    }
+
+    pub fn each(&self, f: impl Fn(&P, Who)) {
+        self.entries.iter().flatten().filter(|e| !e.gone).for_each(|e| f(&e.program, Who { process: e.number, user: e.program.user(), weak: e.program.weak() }));
+    }
+
     /// False if there is no room or the program is not known.
     pub fn note(&mut self, number: u64, left: Left) -> bool {
         let Some(e) = self.entries.iter_mut().flatten().find(|e| e.number == number && !e.gone) else { return false };

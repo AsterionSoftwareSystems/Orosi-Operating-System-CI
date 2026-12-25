@@ -11,7 +11,8 @@ use orosi_audio_proto::layout::most_frames;
 use orosi_audio_proto::message::Volumes;
 use orosi_audio_win::calls::{device_name, Common, Connection, Failed, Order, StreamFlow};
 use orosi_audio_win::handle::Event;
-use orosi_audio_win::lock::{Guard, Lock};
+use orosi_audio_win::lock::{Guard, Lock, Once};
+use orosi_audio_win::mixer::stay_loaded;
 use orosi_audio_win::pages::{ProgramPages, RecordingPages};
 use orosi_audio_win::wait::{frequency, milliseconds, now, program_is_ending};
 
@@ -28,11 +29,27 @@ struct Link {
     /// Streams and devices that need it, and those that are being opened. The last one closes it.
     users: u32,
     number: u32,
+    /// Sessions end with the connection, so it stays open from the first use of one.
+    sessions: bool,
 }
 
 struct Links {
     link: Option<Link>,
     last: u32,
+}
+
+impl Links {
+    /// The connection, a new one if there is none, and whether it is new.
+    fn connect(&mut self) -> Result<(&mut Link, bool), i32> {
+        let fresh = self.link.is_none();
+        if fresh {
+            let connection = Connection::open().map_err(|e| if let Failed::Refused(r) = e { r } else { NOT_RUNNING })?;
+            let connection = Common::new(connection).ok_or(OUT_OF_MEMORY)?;
+            self.last = self.last.wrapping_add(1);
+            self.link = Some(Link { connection, users: 0, number: self.last, sessions: false });
+        }
+        Ok((self.link.as_mut().ok_or(NOT_RUNNING)?, fresh))
+    }
 }
 
 /// One connection for the whole program. The lock is held during a call, so calls of several threads go one after the
@@ -42,6 +59,9 @@ static LINKS: Lock<Links> = Lock::new(Links { link: None, last: 0 });
 /// Held while a device is opened, which can take seconds. So a program never has more than two calls at the same time, and
 /// the service allows only a few.
 static OPENING: Lock<()> = Lock::new(());
+
+/// Set when there is something new about sessions, once somebody wants to know.
+pub static NEWS: Once<Event> = Once::new();
 
 /// While the program ends, its other threads are gone and may have left a lock behind, so nothing is locked any more. The
 /// service sees the end of the program and closes everything itself.
@@ -74,16 +94,38 @@ fn join<T>(f: impl Fn(&Connection) -> Result<T, Failed>) -> Result<(u32, T), i32
 /// The connection with one more user, its number, and whether it is new.
 fn enter() -> Result<(Common<Connection>, u32, bool), i32> {
     let mut links = LINKS.lock();
-    let fresh = links.link.is_none();
-    if fresh {
-        let connection = Connection::open().map_err(|e| if let Failed::Refused(r) = e { r } else { NOT_RUNNING })?;
-        let connection = Common::new(connection).ok_or(OUT_OF_MEMORY)?;
-        links.last = links.last.wrapping_add(1);
-        links.link = Some(Link { connection, users: 0, number: links.last });
-    }
-    let Some(link) = &mut links.link else { return Err(NOT_RUNNING) };
+    let (link, fresh) = links.connect()?;
     link.users = link.users.saturating_add(1);
     Ok((link.connection.share(), link.number, fresh))
+}
+
+/// For sessions. Connects if necessary, and once more if the service has been restarted.
+pub fn with_sessions<T>(f: impl Fn(&Connection) -> Result<T, Failed>) -> Result<T, i32> {
+    unless_ending()?;
+    let mut links = LINKS.lock();
+    loop {
+        let (link, fresh) = links.connect()?;
+        if !link.sessions {
+            if !stay_loaded() {
+                return Err(OUT_OF_MEMORY);
+            }
+            link.sessions = true;
+            link.users = link.users.saturating_add(1);
+            if let Some(news) = NEWS.get() {
+                // the service was restarted, so everything has to be looked at again
+                let _ = link.connection.session_notices(news);
+                news.set();
+            }
+        }
+        match f(&link.connection) {
+            Ok(v) => return Ok(v),
+            Err(Failed::Refused(r)) => return Err(r),
+            Err(Failed::Lost) => links.link = None,
+        }
+        if fresh {
+            return Err(NOT_RUNNING);
+        }
+    }
 }
 
 /// One user less. The last one closes the connection, and so does one who has found it broken.
@@ -135,6 +177,8 @@ pub struct Stream {
     turn: Lock<()>,
     /// Held while they change, so that the last ones stay.
     volumes: Lock<Levels>,
+    /// 0: none
+    session: Lock<u64>,
     playback: Lock<Playback<ProgramPages>>,
 }
 
@@ -154,7 +198,7 @@ impl Stream {
             Ok((id, pages))
         })?;
         let playback = Lock::new(Playback::new(pages, capacity, frame_bytes));
-        Ok((Self { id, link, frame_bytes: frame_bytes as usize, event, turn: Lock::new(()), volumes: Lock::new(Levels::new()), playback }, capacity.get()))
+        Ok((Self { id, link, frame_bytes: frame_bytes as usize, event, turn: Lock::new(()), volumes: Lock::new(Levels::new()), session: Lock::new(0), playback }, capacity.get()))
     }
 
     pub fn frame_bytes(&self) -> usize {
@@ -234,6 +278,17 @@ impl Stream {
         }
         self.order(Order::Reset, 0)?;
         self.playback()?.was_reset();
+        Ok(())
+    }
+
+    /// Puts the stream into a session. The service then applies the volume of the session.
+    pub fn join(&self, session: u64) -> Result<(), i32> {
+        unless_ending()?;
+        let mut now = self.session.lock();
+        if *now != session {
+            self.tell(|c| c.join(self.id, session))?;
+            *now = session;
+        }
         Ok(())
     }
 

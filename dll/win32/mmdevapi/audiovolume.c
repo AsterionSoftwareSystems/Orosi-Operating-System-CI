@@ -840,32 +840,95 @@ static ULONG WINAPI endpointmeter_Release(IAudioMeterInformation *iface)
     return ref;
 }
 
+#ifdef OROSI_AUDIO_CLIENT
+static void endpoint_peaks(struct endpoint_meter *This, float peaks[8])
+{
+    UINT32 channels;
+    UINT i;
+
+    memset(peaks, 0, 8 * sizeof(*peaks));
+    orosi_audio_levels(NULL, This->device, &channels, peaks);
+    for (i = 0; i < 8; i++)
+        peaks[i] = min(peaks[i], 1.0f);
+}
+#endif
+
 static HRESULT WINAPI endpointmeter_GetPeakValue(IAudioMeterInformation *iface, float *peak)
 {
     struct endpoint_meter *This = impl_from_meter(iface);
+#ifdef OROSI_AUDIO_CLIENT
+    float peaks[8];
+    UINT i;
+
+    if (!peak)
+        return E_POINTER;
+    endpoint_peaks(This, peaks);
+    *peak = 0.0f;
+    for (i = 0; i < ARRAY_SIZE(peaks); i++)
+        *peak = max(*peak, peaks[i]);
+    return S_OK;
+#else
     if (!peak)
         return E_POINTER;
     return reactos_audio_session_max_peak(This->device, peak);
+#endif
 }
 
 static HRESULT WINAPI endpointmeter_GetMeteringChannelCount(IAudioMeterInformation *iface, UINT *count)
 {
+#ifdef OROSI_AUDIO_CLIENT
+    struct endpoint_meter *This = impl_from_meter(iface);
+    IAudioClient *client;
+    WAVEFORMATEX *mix;
+    HRESULT hr;
+
+    if (!count)
+        return E_POINTER;
+    hr = IMMDevice_Activate(This->device, &IID_IAudioClient, CLSCTX_INPROC_SERVER, NULL, (void **)&client);
+    if (FAILED(hr))
+        return hr;
+    hr = IAudioClient_GetMixFormat(client, &mix);
+    IAudioClient_Release(client);
+    if (FAILED(hr))
+        return hr;
+    *count = mix->nChannels;
+    CoTaskMemFree(mix);
+    return S_OK;
+#else
     if (!count)
         return E_POINTER;
     *count = 1;
     return S_OK;
+#endif
 }
 
 static HRESULT WINAPI endpointmeter_GetChannelsPeakValues(IAudioMeterInformation *iface, UINT32 count, float *peaks)
 {
     struct endpoint_meter *This = impl_from_meter(iface);
-    float peak = 0.0f;
     UINT32 i;
+#ifdef OROSI_AUDIO_CLIENT
+    float all[8];
+    UINT channels;
+    HRESULT hr;
+
+    if (!peaks)
+        return E_POINTER;
+    hr = endpointmeter_GetMeteringChannelCount(iface, &channels);
+    if (FAILED(hr))
+        return hr;
+    if (count != channels)
+        return E_INVALIDARG;
+    endpoint_peaks(This, all);
+    for (i = 0; i < count; i++)
+        peaks[i] = i < ARRAY_SIZE(all) ? all[i] : 0.0f;
+#else
+    float peak = 0.0f;
     if (!peaks)
         return E_POINTER;
     reactos_audio_session_max_peak(This->device, &peak);
     for (i = 0; i < count; i++)
         peaks[i] = peak;
+#endif
     return S_OK;
 }
 

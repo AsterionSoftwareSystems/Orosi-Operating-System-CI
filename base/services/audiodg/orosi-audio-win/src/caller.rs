@@ -54,6 +54,8 @@ pub struct Caller {
     pub process: Handle,
     pub process_id: u32,
     pub user: User,
+    /// The number of the Windows session.
+    pub session: u32,
     /// Restricted, below medium integrity, or in an AppContainer.
     pub weak: bool,
     /// Restricted or in an AppContainer.
@@ -96,7 +98,7 @@ impl Caller {
             return Err(ACCESS_DENIED);
         }
         // a program may lock itself down after it has connected, so the weaker one of the two counts
-        Ok(Self { process, process_id, user: connection.user, weak: connection.weak || own.weak, boxed: connection.boxed || own.boxed, may_record: connection.may_record && own.may_record })
+        Ok(Self { process, process_id, user: connection.user, session: connection.session, weak: connection.weak || own.weak, boxed: connection.boxed || own.boxed, may_record: connection.may_record && own.may_record })
     }
 }
 
@@ -183,6 +185,28 @@ fn sid(token: &Handle, class: u32, to: impl FnOnce(User)) -> Result<(), SystemEr
     }
     to(u);
     Ok(())
+}
+
+/// The program file, without a zero at the end. Empty if it is unknown or longer than 259 characters.
+pub fn program_path(process: &Handle, to: &mut [u16; 260]) -> usize {
+    let mut n = to.len() as u32;
+    // SAFETY: an open handle, and a buffer with its length.
+    if unsafe { ffi::QueryFullProcessImageNameW(process.raw(), 0, to.as_mut_ptr(), &mut n) } == 0 {
+        return 0;
+    }
+    n as usize
+}
+
+/// 16 random bytes, marked as a random GUID.
+pub fn new_guid() -> Result<[u8; 16], SystemError> {
+    let mut g = [0u8; 16];
+    // SAFETY: writes the buffer.
+    if unsafe { ffi::SystemFunction036(g.as_mut_ptr(), g.len() as u32) } == 0 {
+        return Err(SystemError(13)); // ERROR_INVALID_DATA
+    }
+    let [.., version, variant, _, _, _, _, _, _, _] = &mut g;
+    (*version, *variant) = (*version & 0x0F | 0x40, *variant & 0x3F | 0x80);
+    Ok(g)
 }
 
 /// What a program may do with a section of its stream.

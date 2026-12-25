@@ -966,6 +966,12 @@ USBPORT_ClosePipe(IN PUSBPORT_DEVICE_HANDLE DeviceHandle,
 
     KeReleaseSpinLock(&FdoExtension->EndpointListSpinLock, OldIrql);
 
+    if (USBPORT_EndpointHasQueuedTransfers(FdoDevice, Endpoint, NULL))
+    {
+        USBPORT_AbortEndpoint(FdoDevice, Endpoint, NULL);
+        USBPORT_FlushMapTransfers(FdoDevice);
+    }
+
     while (TRUE)
     {
         IsReady = TRUE;

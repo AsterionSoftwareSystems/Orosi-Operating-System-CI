@@ -20,7 +20,7 @@ use orosi_audio_engine::stream::most_bytes;
 use orosi_audio_engine::work;
 use orosi_audio_proto::format::Format;
 use orosi_audio_proto::layout::{section_bytes, PAGE};
-use orosi_audio_proto::message::{Answer, Command, EndpointId, Flow, HandleNumber, StreamId, Volumes};
+use orosi_audio_proto::message::{Answer, Command, EndpointId, Flow, HandleNumber, StreamId, Volumes, VOLUMES};
 
 /// Without a stream for this long, the engine ends.
 const IDLE: u64 = 60_000;
@@ -267,13 +267,19 @@ impl<H: Host> Hub<H> {
             Order::Reset => Command::Reset(id),
             Order::Volumes(v) if v.iter().all(|v| (0.0..=1.0).contains(v)) => Command::SetVolumes(id, v),
             Order::Volumes(_) => return Err(Error::BadRequest),
-            Order::Look => return Ok(()),
+            // the watch sees when playback does not go on
+            Order::Look if !entry.records => return Ok(()),
+            // a recording has no volume, so this changes nothing, but the engine has to answer
+            Order::Look => Command::SetVolumes(id, [1.0; VOLUMES]),
             Order::Event => {
                 let engine = self.engine.as_ref().ok_or(Error::Invalidated)?;
                 Command::SetEvent(id, self.host.give_event(engine, &entry.stream).ok_or(Error::Memory)?)
             }
         };
-        self.ask(device, command, now)?;
+        match self.ask(device, command, now) {
+            Err(Error::WrongState) if order == Order::Look => {}
+            answer => answer?,
+        }
         if let (Some(e), Order::Start | Order::Stop) = (self.find_mut(process, id), order) {
             e.running = order == Order::Start;
             e.watch = Watch::default();
@@ -761,6 +767,20 @@ mod tests {
         let n = h.host.commands.len();
         assert_eq!(h.close(2, b, 1300), Ok(()), "the dead one can be closed");
         assert_eq!(h.host.commands.len(), n, "without the engine");
+    }
+
+    #[test]
+    fn a_look_at_a_recording_finds_a_hang() {
+        let mut h = hub();
+        let (n, format) = (|v| NonZeroU32::new(v).unwrap(), Format::parse(&PCM).unwrap());
+        let id = h.open(A, n(1), Flow::Loopback, format, n(4800), 0).map(|(id, _, _)| id).unwrap();
+        assert_eq!(h.order(1, id, Order::Start, 0), Ok(()));
+        h.host.next = Some(Ok(Answer::WrongState));
+        assert_eq!(h.order(1, id, Order::Look, 10), Ok(()), "it has no volume, but it is there");
+        assert!(h.host.invalidated.is_empty());
+        h.host.next = Some(Err(Fault::Hangs));
+        assert_eq!(h.order(1, id, Order::Look, 20), Err(Error::Invalidated));
+        assert_eq!(h.host.invalidated, [1]);
     }
 
     #[test]

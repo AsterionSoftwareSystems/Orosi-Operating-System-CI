@@ -4,11 +4,11 @@
 // COPYRIGHT:   Copyright 2026 Leeway Open Software
 
 use crate::recording::{Got, Pages, Recording};
-use crate::playback::{hundred_nanoseconds, is_over, Playback, Problem};
+use crate::playback::{hundred_nanoseconds, is_over, Levels, Playback, Problem};
 use core::num::{NonZeroU32, NonZeroU64};
 use orosi_audio_proto::format::{Format, MAX_BYTES};
 use orosi_audio_proto::layout::most_frames;
-use orosi_audio_proto::message::{Volumes, VOLUMES};
+use orosi_audio_proto::message::Volumes;
 use orosi_audio_win::calls::{device_name, Connection, Failed, Order, StreamFlow};
 use orosi_audio_win::handle::Event;
 use orosi_audio_win::lock::{Guard, Lock};
@@ -119,8 +119,8 @@ pub struct Stream {
     event: Event,
     /// Held during start, stop and reset, so that they happen one after the other.
     turn: Lock<()>,
-    /// What the engine has. Held while they change, so that the last ones stay.
-    volumes: Lock<Volumes>,
+    /// Held while they change, so that the last ones stay.
+    volumes: Lock<Levels>,
     playback: Lock<Playback<ProgramPages>>,
 }
 
@@ -140,7 +140,7 @@ impl Stream {
             Ok((id, pages))
         })?;
         let playback = Lock::new(Playback::new(pages, capacity, frame_bytes));
-        Ok((Self { id, link, frame_bytes: frame_bytes as usize, event, turn: Lock::new(()), volumes: Lock::new([1.0; VOLUMES]), playback }, capacity.get()))
+        Ok((Self { id, link, frame_bytes: frame_bytes as usize, event, turn: Lock::new(()), volumes: Lock::new(Levels::new()), playback }, capacity.get()))
     }
 
     pub fn frame_bytes(&self) -> usize {
@@ -180,6 +180,8 @@ impl Stream {
                 return Err(NOT_STOPPED);
             }
         }
+        // volumes that did not arrive before: it must not play louder than wanted
+        self.volumes.lock().send(|v| self.tell(|c| c.set_volumes(self.id, v)))?;
         self.order(Order::Start, 0)?;
         self.playback()?.started(milliseconds());
         Ok(())
@@ -220,11 +222,8 @@ impl Stream {
     pub fn set_volumes(&self, new: &Volumes) -> Result<(), i32> {
         unless_ending()?;
         let mut volumes = self.volumes.lock();
-        if *volumes != *new {
-            self.tell(|c| c.set_volumes(self.id, new))?;
-            *volumes = *new;
-        }
-        Ok(())
+        volumes.want(new);
+        volumes.send(|v| self.tell(|c| c.set_volumes(self.id, v)))
     }
 
     pub fn write(&self, samples: &[u8]) -> Result<(), i32> {

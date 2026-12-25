@@ -85,6 +85,8 @@ NtfsUpdateObjectIdIndex(
     NTSTATUS Status;
 
     Status = OpenObjectIdIndex(DiskVolume, &IndexFile);
+    if (Status == STATUS_VOLUME_NOT_UPGRADED && Remove)
+        return STATUS_SUCCESS;
     if (!NT_SUCCESS(Status))
         return Status;
 

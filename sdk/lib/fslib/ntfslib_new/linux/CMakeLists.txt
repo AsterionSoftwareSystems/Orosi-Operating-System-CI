@@ -597,6 +597,14 @@ if(BUILD_TESTING AND NTFSLIB_BUILD_FUSE)
             endif()
         endif()
         add_test(
+            NAME ntfslib_linux_missing_link_index
+            COMMAND /bin/sh
+                "${CMAKE_CURRENT_LIST_DIR}/tests/missing_link_index_smoke.sh"
+                "$<TARGET_FILE:ntfslib_fuse>"
+                "${MKNTFS_EXECUTABLE}"
+                "${NTFSCP_EXECUTABLE}"
+        )
+        add_test(
             NAME ntfslib_linux_growth_write
             COMMAND /bin/sh
                 "${CMAKE_CURRENT_LIST_DIR}/tests/growth_write_smoke.sh"

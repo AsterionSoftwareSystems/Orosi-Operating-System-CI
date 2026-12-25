@@ -317,12 +317,16 @@ HalpAimClockTick(ULONGLONG Now, BOOLEAN BetweenTicks)
     if (BetweenTicks && (ApicRead(Irr) & (1UL << (APIC_CLOCK_VECTOR % 32))))
         return;
 
+    /* A tick that is about to come is left to come, and it aims the next one */
+    if (BetweenTicks && HalpClockCountBase + HalpClockCountTime <= Elapsed + HALP_CLOCK_SOONEST)
+        return;
+
     Previous = HalpClockCountBase + HalpClockCountTime;
 
     if (Target >= HalpCurrentTimeIncrement && !BetweenTicks)
         HalpRestartApicTimerClock(Elapsed, HalpCurrentTimeIncrement);
     else if (Target > Elapsed)
-        HalpRestartApicTimerClock(Elapsed, Target - Elapsed);
+        HalpRestartApicTimerClock(Elapsed, max(Target - Elapsed, HALP_CLOCK_SOONEST));
     else
         HalpRestartApicTimerClock(Elapsed, HALP_CLOCK_SOONEST);
 

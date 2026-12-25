@@ -220,6 +220,10 @@ typedef struct _BTreeKey BTreeKey, *PBTreeKey;
 void NtfsDestroyBTreeNode(_In_opt_ PBTreeNode Node);
 #endif
 
+/* FALSE when a record of a system file is half written: nobody may repair around it. */
+BOOLEAN
+NtfsSystemRecordsReadable(_In_ class Volume* DiskVolume);
+
 NTSTATUS
 NtfsApplyFixup(_Inout_ PNTFSRecordHeader Header,
                _In_ ULONG RecordSize,

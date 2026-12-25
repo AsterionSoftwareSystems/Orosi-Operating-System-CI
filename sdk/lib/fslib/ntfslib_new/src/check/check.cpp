@@ -1102,9 +1102,10 @@ VolumeCheck::CheckRecord(_In_ ULONGLONG Number, _Inout_ PUCHAR Record)
             if (Owner != 0 && Owner < RecordCount)
                 SetBit(ExtendedMap, Owner);
         }
+        if (Allocated)
+            Event(NtfsCheckRecordCorrupt, Number, 0);
         if (Allocated && Number >= CHECK_FIRST_USER_RECORD)
         {
-            Event(NtfsCheckRecordCorrupt, Number, 0);
             RememberCorrupt(Number, RecordFaults - Faults, FALSE);
         }
         return;
@@ -3742,6 +3743,30 @@ CheckAndVerify(
     return Status;
 }
 
+BOOLEAN
+NtfsSystemRecordsReadable(_In_ PVolume DiskVolume)
+{
+    const ULONG LastRecord = 11;    /* $Extend; empty before NTFS 3.0 */
+    ULONG Size = DiskVolume->MFT->FileRecordSize;
+    PUCHAR Buffer = new(PagedPool, TAG_NTFS) UCHAR[Size];
+    BOOLEAN Readable = Buffer != NULL;
+
+    for (ULONG Number = 0; Readable && Number <= LastRecord; Number++)
+    {
+        ULONGLONG Offset;
+
+        Readable = NT_SUCCESS(DiskVolume->MFT->GetFileRecordDiskOffset(Number, &Offset)) &&
+                   NT_SUCCESS(DiskVolume->ReadVolume(Offset, Size, Buffer));
+        if (Readable && !(Number == LastRecord && !*reinterpret_cast<PULONG>(Buffer)))
+        {
+            Readable = RtlCompareMemory(Buffer, "FILE", 4) == 4 &&
+                       NT_SUCCESS(NtfsApplyFixup(reinterpret_cast<PNTFSRecordHeader>(Buffer), Size, DiskVolume->BytesPerSector));
+        }
+    }
+    delete[] Buffer;
+    return Readable;
+}
+
 /* Other NTFS tools refuse a volume whose $MFTMirr is not a copy of the first records of $MFT. */
 static NTSTATUS
 RepairMirror(_In_ PVolume Volume, _In_opt_ PNtfsCheckCallback Callback, _In_opt_ void* Context)
@@ -3806,6 +3831,9 @@ NtfsVolumeCheck(
     BOOLEAN Pending = Repair && Log && Log->RepairPending;
     NTSTATUS Status;
 
+    /* Without a system file the check would remove its name and its clusters: report the fault and write nothing. */
+    if (Repair && Volume && !NtfsSystemRecordsReadable(Volume))
+        Repair = Pending = FALSE;
     if (Pending && Callback)
         Callback(Context, Log->LeftOutCount ? NtfsCheckLogPartlyReplayed : NtfsCheckLogRepairResumed, Log->LeftOutCount, 0);
     Status = CheckAndVerify(DiskVolume, Repair, Callback, Context, Result);

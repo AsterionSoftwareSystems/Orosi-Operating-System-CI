@@ -2248,6 +2248,8 @@ LogRecovery::Run(_Out_ PBOOLEAN Modified)
         Status = Redo();
     if (NT_SUCCESS(Status))
         Status = Undo();
+    if (NT_SUCCESS(Status) && LeftOutCount && !NtfsSystemRecordsReadable(DiskVolume))
+        return STATUS_FILE_CORRUPT_ERROR;
     if (NT_SUCCESS(Status) && LeftOutCount && !MayRepair)
         return STATUS_VOLUME_DIRTY;
     if (NT_SUCCESS(Status) && (UndoneCount || LeftOutCount))

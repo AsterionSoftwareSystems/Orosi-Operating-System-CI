@@ -1894,6 +1894,13 @@ RPC_STATUS WINAPI I_RpcSend(PRPC_MESSAGE pMsg)
       pMsg->ReservedForRuntime = conn;
   }
 
+  if (status != RPC_S_OK && pMsg->ReservedForRuntime && !conn->server)
+  {
+      RPCRT4_ReleaseConnection(conn);
+      pMsg->ReservedForRuntime = NULL;
+      RPCRT4_ReleaseBinding(bind);
+  }
+
   if (status == RPC_S_OK && pMsg->RpcFlags & RPC_BUFFER_ASYNC)
   {
     if (!QueueUserWorkItem(async_notifier_proc, conn, WT_EXECUTEDEFAULT | WT_EXECUTELONGFUNCTION))

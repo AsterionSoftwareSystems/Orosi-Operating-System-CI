@@ -1133,6 +1133,7 @@ MasterFileTable::ReleaseFileRecordSet(
     ULONG ReparseTag = 0;
     PAttribute ReparseAttribute;
     ObjectIdEx ObjectId;
+    NTSTATUS IndexStatus = STATUS_SUCCESS;
     NTSTATUS Status;
 
     HasObjectId = NT_SUCCESS(File->ReadObjectId(&ObjectId));
@@ -1182,14 +1183,20 @@ MasterFileTable::ReleaseFileRecordSet(
             *RecordDeleted = TRUE;
         if (HasReparseTag)
         {
-            Status = NtfsUpdateReparseIndex(DiskVolume,
-                                            ReparseTag,
-                                            FileReference,
-                                            TRUE);
+            IndexStatus = NtfsUpdateReparseIndex(DiskVolume,
+                                                 ReparseTag,
+                                                 FileReference,
+                                                 TRUE);
         }
-        if (NT_SUCCESS(Status) && HasObjectId)
-            Status = NtfsUpdateObjectIdIndex(DiskVolume, &ObjectId, FileReference, TRUE);
+        if (HasObjectId)
+        {
+            NTSTATUS ObjectIdStatus = NtfsUpdateObjectIdIndex(DiskVolume, &ObjectId, FileReference, TRUE);
+
+            if (NT_SUCCESS(IndexStatus))
+                IndexStatus = ObjectIdStatus;
+        }
     }
+    /* The record is gone, so its clusters are released even if an index update failed. */
     if (NT_SUCCESS(Status) && ReleaseRuns)
     {
         /*
@@ -1216,7 +1223,7 @@ MasterFileTable::ReleaseFileRecordSet(
         }
     }
     FreeDataRun(ReleaseRuns);
-    return Status;
+    return NT_SUCCESS(Status) ? IndexStatus : Status;
 }
 
 NTSTATUS

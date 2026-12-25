@@ -154,6 +154,26 @@ FileRecord::DeleteReparsePoint(
                               TRUE);
 }
 
+static NTSTATUS
+OpenReparseIndex(
+    _In_ PVolume DiskVolume,
+    _Out_ PFileRecord* IndexFile)
+{
+    WCHAR Path[] = L"\\$Extend\\$Reparse";
+    NTSTATUS Status;
+
+    *IndexFile = NULL;
+    if (!DiskVolume || !DiskVolume->MFT)
+        return STATUS_INVALID_PARAMETER;
+    Status = DiskVolume->MFT->GetFileRecordFromQuery(Path, IndexFile);
+    if (Status == STATUS_OBJECT_NAME_NOT_FOUND || Status == STATUS_OBJECT_PATH_NOT_FOUND ||
+        Status == STATUS_NOT_FOUND)
+    {
+        return STATUS_VOLUME_NOT_UPGRADED;
+    }
+    return Status;
+}
+
 NTSTATUS
 NtfsUpdateReparseIndex(
     _In_ PVolume DiskVolume,
@@ -161,7 +181,6 @@ NtfsUpdateReparseIndex(
     _In_ ULONGLONG FileReference,
     _In_ BOOLEAN Remove)
 {
-    WCHAR Path[] = L"\\$Extend\\$Reparse";
     UCHAR KeyValue[sizeof(ULONG) + sizeof(ULONGLONG)];
     UCHAR EntryData[0x20];
     PIndexEntry Entry = reinterpret_cast<PIndexEntry>(EntryData);
@@ -169,9 +188,9 @@ NtfsUpdateReparseIndex(
     PFileRecord ReparseFile = NULL;
     NTSTATUS Status;
 
-    if (!DiskVolume || !DiskVolume->MFT)
-        return STATUS_INVALID_PARAMETER;
-    Status = DiskVolume->MFT->GetFileRecordFromQuery(Path, &ReparseFile);
+    Status = OpenReparseIndex(DiskVolume, &ReparseFile);
+    if (Status == STATUS_VOLUME_NOT_UPGRADED && Remove)
+        return STATUS_SUCCESS;
     if (!NT_SUCCESS(Status))
         return Status;
 
@@ -410,6 +429,17 @@ FileRecord::UpdateReparsePoint(
             Status = STATUS_FILE_CORRUPT_ERROR;
             goto Done;
         }
+    }
+
+    if (!Delete && !HadReparsePoint)
+    {
+        PFileRecord IndexFile;
+
+        /* The index is updated last, so refuse before the record is written. */
+        Status = OpenReparseIndex(DiskVolume, &IndexFile);
+        delete IndexFile;
+        if (!NT_SUCCESS(Status))
+            goto Done;
     }
 
     RecordBackup =

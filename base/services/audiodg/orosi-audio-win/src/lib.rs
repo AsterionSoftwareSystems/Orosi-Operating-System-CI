@@ -29,6 +29,8 @@ mod ffi;
 #[cfg(all(windows, not(build_machine)))]
 pub mod handle;
 #[cfg(all(windows, not(build_machine)))]
+mod line;
+#[cfg(all(windows, not(build_machine)))]
 pub mod pages;
 #[cfg(all(windows, not(build_machine)))]
 pub mod pin;

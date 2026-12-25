@@ -433,6 +433,34 @@ InstantiatePins(
     return Status;
 }
 
+/* Requests for a pin get as many stack locations as the device of the real pin needs, so that they can be handed on */
+static
+NTSTATUS
+RaiseStackSize(
+    IN PSYSAUDIODEVEXT DeviceExtension,
+    IN PDEVICE_OBJECT DeviceObject,
+    IN HANDLE PinHandle)
+{
+    PFILE_OBJECT FileObject;
+    CCHAR StackSize;
+    NTSTATUS Status;
+    KIRQL OldIrql;
+
+    Status = ObReferenceObjectByHandle(PinHandle, 0, *IoFileObjectType, KernelMode, (PVOID*)&FileObject, NULL);
+    if (!NT_SUCCESS(Status))
+        return Status;
+
+    StackSize = IoGetRelatedDeviceObject(FileObject)->StackSize;
+    ObDereferenceObject(FileObject);
+
+    KeAcquireSpinLock(&DeviceExtension->Lock, &OldIrql);
+    if (DeviceObject->StackSize < StackSize)
+        DeviceObject->StackSize = StackSize;
+    KeReleaseSpinLock(&DeviceExtension->Lock, OldIrql);
+
+    return STATUS_SUCCESS;
+}
+
 NTSTATUS
 GetConnectRequest(
     IN PIRP Irp,
@@ -568,6 +596,16 @@ DispatchCreateSysAudioPin(
                              DispatchContext,
                              (PSYSAUDIODEVEXT)DeviceObject->DeviceExtension);
     FreeItem(Connect);
+    if (NT_SUCCESS(Status))
+    {
+        Status = RaiseStackSize((PSYSAUDIODEVEXT)DeviceObject->DeviceExtension, DeviceObject, DispatchContext->Handle);
+        if (!NT_SUCCESS(Status))
+        {
+            ZwClose(DispatchContext->Handle);
+            if (DispatchContext->hMixerPin)
+                ZwClose(DispatchContext->hMixerPin);
+        }
+    }
     if (!NT_SUCCESS(Status))
     {
         /* failed */

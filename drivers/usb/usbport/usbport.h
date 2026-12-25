@@ -863,6 +863,21 @@ USBPORT_USBDStatusToNtStatus(
   IN PURB Urb,
   IN USBD_STATUS USBDStatus);
 
+VOID
+NTAPI
+USBPORT_IsrDpcHandler(
+  IN PDEVICE_OBJECT FdoDevice,
+  IN BOOLEAN IsDpcHandler);
+
+NTSTATUS
+NTAPI
+USBPORT_GetSetConfigSpaceData(
+  IN PDEVICE_OBJECT FdoDevice,
+  IN BOOLEAN IsReadData,
+  IN PVOID Buffer,
+  IN ULONG Offset,
+  IN ULONG Length);
+
 BOOLEAN
 NTAPI
 USBPORT_QueryFrameNumber(

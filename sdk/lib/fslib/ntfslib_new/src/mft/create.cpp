@@ -361,6 +361,96 @@ MasterFileTable::CreateFile(
 }
 
 NTSTATUS
+MasterFileTable::CreateViewIndexFile(
+    _In_ PFileRecord Parent,
+    _In_ PCWSTR Name,
+    _In_ PCWSTR IndexName,
+    _Out_ PFileRecord* File)
+{
+    UCHAR RootData[FIELD_OFFSET(IndexRootEx, Header) + sizeof(IndexNodeHeader) +
+                   ALIGN_UP_BY(FIELD_OFFSET(IndexEntry, IndexStream), sizeof(ULONGLONG))];
+    PIndexRootEx Root = reinterpret_cast<PIndexRootEx>(RootData);
+    PIndexEntry End;
+    PFileRecord NewFile = NULL;
+    PFileNameEx FileName;
+    PAttribute Attribute;
+    NTSTATUS Status;
+
+    *File = NULL;
+    Status = AllocateBaseFileRecord(FALSE, &NewFile);
+    if (!NT_SUCCESS(Status))
+        return Status;
+    Status = NewFile->InitializeNewFileRecord(Parent, const_cast<PWCHAR>(Name), (ULONG)NtfsWcsLen(Name), FALSE,
+                                              FILE_PERM_HIDDEN | FILE_PERM_SYSTEM, &FileName);
+    if (!NT_SUCCESS(Status))
+        goto Rollback;
+
+    Attribute = NewFile->GetAttribute(TypeData, NULL);
+    Status = Attribute ? NewFile->RemoveAttributeRecord(Attribute) : STATUS_FILE_CORRUPT_ERROR;
+    if (!NT_SUCCESS(Status))
+        goto Rollback;
+
+    RtlZeroMemory(RootData, sizeof(RootData));
+    Root->CollationRule = ATTRDEF_COLLATION_ULONG_MULTI;
+    Root->BytesPerIndexRec = BytesPerIndexRecord(DiskVolume);
+    Root->ClusPerIndexRec = BlocksPerIndexRecord(DiskVolume);
+    Root->Header.IndexOffset = sizeof(IndexNodeHeader);
+    Root->Header.TotalIndexSize = sizeof(RootData) - FIELD_OFFSET(IndexRootEx, Header);
+    Root->Header.AllocatedSize = Root->Header.TotalIndexSize;
+    End = reinterpret_cast<PIndexEntry>(reinterpret_cast<PUCHAR>(&Root->Header) + sizeof(IndexNodeHeader));
+    End->EntryLength = (USHORT)ALIGN_UP_BY(FIELD_OFFSET(IndexEntry, IndexStream), sizeof(ULONGLONG));
+    End->Flags = INDEX_ENTRY_END;
+    Status = NewFile->InsertResidentAttribute(TypeIndexRoot, const_cast<PWSTR>(IndexName), &Attribute);
+    if (NT_SUCCESS(Status))
+        Status = NewFile->ReplaceResidentData(Attribute, RootData, sizeof(RootData));
+    if (!NT_SUCCESS(Status))
+        goto Rollback;
+
+    Attribute = NewFile->GetAttribute(TypeFileName, NULL);
+    if (!Attribute)
+    {
+        Status = STATUS_FILE_CORRUPT_ERROR;
+        goto Rollback;
+    }
+    FileName = reinterpret_cast<PFileNameEx>(GetResidentDataPointer(Attribute));
+    FileName->Flags |= FN_INDEX_VIEW;
+    NewFile->Header->Flags |= FR_IS_EXTENSION | FR_SPECIAL_INDEX;
+    Status = WriteFileRecordToMFT(NewFile);
+    if (!NT_SUCCESS(Status))
+        goto Rollback;
+
+    {
+        Directory ParentIndex(DiskVolume);
+
+        Status = ParentIndex.AddFileToDirectory(Parent, MakeFileReference(NewFile), FileName);
+    }
+    if (NT_SUCCESS(Status))
+    {
+        *File = NewFile;
+        return STATUS_SUCCESS;
+    }
+
+    {
+        Directory UndoIndex(DiskVolume);
+        UNICODE_STRING LongName = NtfsMakeCountedUnicodeString(FileName->Name,
+                                                               (USHORT)(FileName->NameLength * sizeof(WCHAR)));
+        NTSTATUS UndoStatus = UndoIndex.RemoveFileFromDirectory(Parent, MakeFileReference(NewFile), &LongName);
+
+        /* While the entry may be in the index, the record must stay. */
+        if (!NT_SUCCESS(UndoStatus) && UndoStatus != STATUS_NOT_FOUND)
+        {
+            delete NewFile;
+            return Status;
+        }
+    }
+
+Rollback:
+    (void)DeallocateBaseFileRecord(NewFile);
+    delete NewFile;
+    return Status;
+}
+
+NTSTATUS
 MasterFileTable::CreateFileInDirectory(
     _In_ PFileRecord Parent,
     _In_reads_(NameLength) PWCHAR Name,

@@ -43,6 +43,44 @@ if command == 'tear':
     for name in sys.argv[3:]:
         img[mft + find(name) * 1024 + 510] ^= 0x5a
     open(path, 'wb').write(img)
+elif command == 'drop':
+    # Remove the files as a repair does: name, record, bit in the bitmap of $MFT
+    def attribute(number, kind):
+        at = mft + number * 1024 + struct.unpack_from('<H', img, mft + number * 1024 + 20)[0]
+        while struct.unpack_from('<I', img, at)[0] != kind:
+            at += struct.unpack_from('<I', img, at + 4)[0]
+        return at
+    def fixup(commit):
+        at = mft + 11 * 1024
+        usa = at + struct.unpack_from('<H', img, at + 4)[0]
+        for i in (1, 2):
+            tail = at + i * 512 - 2
+            if commit:
+                img[usa + 2 * i:usa + 2 * i + 2] = img[tail:tail + 2]
+                img[tail:tail + 2] = img[usa:usa + 2]
+            else:
+                img[tail:tail + 2] = img[usa + 2 * i:usa + 2 * i + 2]
+    for name in sys.argv[3:]:
+        number = find(name)
+        fixup(False)
+        at = attribute(11, 0x90)
+        node = at + struct.unpack_from('<H', img, at + 20)[0] + 16
+        end = node + struct.unpack_from('<I', img, node + 4)[0]
+        entry = node + struct.unpack_from('<I', img, node)[0]
+        while struct.unpack_from('<Q', img, entry)[0] & 0xffffffffffff != number:
+            assert not img[entry + 12] & 2
+            entry += struct.unpack_from('<H', img, entry + 8)[0]
+        size = struct.unpack_from('<H', img, entry + 8)[0]
+        img[entry:end] = img[entry + size:end] + bytes(size)
+        struct.pack_into('<I', img, node + 4, struct.unpack_from('<I', img, node + 4)[0] - size)
+        fixup(True)
+        img[mft + number * 1024 + 22] &= 0xfe
+        at = attribute(0, 0xb0)
+        run = at + struct.unpack_from('<H', img, at + 32)[0]
+        first = run + 1 + (img[run] & 15)
+        cluster = int.from_bytes(img[first:first + (img[run] >> 4)], 'little')
+        img[cluster * img[13] * 512 + number // 8] &= ~(1 << number % 8)
+    open(path, 'wb').write(img)
 elif command == 'record':
     number = find(sys.argv[3])
     sys.stdout.write(img[mft + number * 1024:mft + number * 1024 + 1024].hex())
@@ -95,8 +133,7 @@ for name in tagged both withid; do
     [ $(($(free "$workdir/unreadable") - full)) -ge 49 ] || fail "unreadable index: the clusters of $name are lost"
 done
 
-python3 -I "$workdir/tool.py" tear "$image" '$Reparse' '$ObjId'
-"$driver" --check "$image" --fix >/dev/null 2>&1 || true
+python3 -I "$workdir/tool.py" drop "$image" '$Reparse' '$ObjId'
 clean "$image" "files removed"
 "$driver" --show-metadata --list "$image" '/$Extend' >"$workdir/extend"
 if grep -q 'Reparse\|ObjId' "$workdir/extend"; then

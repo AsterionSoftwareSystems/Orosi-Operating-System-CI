@@ -58,6 +58,15 @@ static DWORD dwThemeAppProperties = STAP_ALLOW_NONCLIENT | STAP_ALLOW_CONTROLS;
 static ATOM atWindowTheme;
 static ATOM atSubAppName;
 static ATOM atSubIdList;
+#ifdef __REACTOS__
+static ATOM atDarkModeAllowed;
+
+/* What the program asked for with SetPreferredAppMode; the values are those of Windows. */
+enum { APP_MODE_DEFAULT, APP_MODE_ALLOW_DARK, APP_MODE_FORCE_DARK, APP_MODE_FORCE_LIGHT };
+static LONG preferred_app_mode = APP_MODE_DEFAULT;
+BOOLEAN WINAPI ShouldAppsUseDarkMode(void);
+BOOLEAN WINAPI IsDarkModeAllowedForWindow(HWND hwnd);
+#endif
 
 static BOOL bThemeActive = FALSE;
 #ifdef __REACTOS__
@@ -631,6 +640,9 @@ void UXTHEME_InitSystem(HINSTANCE hInst)
     atWindowTheme        = GlobalAddAtomW(L"ux_theme");
     atSubAppName         = GlobalAddAtomW(L"ux_subapp");
     atSubIdList          = GlobalAddAtomW(L"ux_subidlst");
+#ifdef __REACTOS__
+    atDarkModeAllowed    = GlobalAddAtomW(L"ux_darkmode");
+#endif
     atDialogThemeEnabled = GlobalAddAtomW(L"ux_dialogtheme");
     atDialogBrush        = GlobalAddAtomW(L"wine_dialog_brush");
     atDialogHook         = GlobalAddAtomW(L"uxtheme_dlg_hook");
@@ -955,11 +967,20 @@ static BOOL UXTHEME_IsDarkAppName(LPCWSTR appName)
     return appName && (!_wcsnicmp(appName, L"DarkMode_", 9) || !lstrcmpiW(appName, L"ContentDark"));
 }
 
-static BOOL UXTHEME_UseLightClasses(HWND hwnd, LPCWSTR appName, LPCWSTR classList, DWORD flags)
+/* A program that supports dark mode says so for itself and for each window; without a window only the program counts. */
+static BOOL UXTHEME_UseDarkClasses(HWND hwnd)
+{
+    if (preferred_app_mode != APP_MODE_FORCE_DARK &&
+        (preferred_app_mode != APP_MODE_ALLOW_DARK || !ShouldAppsUseDarkMode()))
+        return FALSE;
+    return !hwnd || GetPropW(hwnd, (LPCWSTR)MAKEINTATOM(atDarkModeAllowed)) != NULL;
+}
+
+static BOOL UXTHEME_UseLightClasses(HWND hwnd, LPCWSTR appName, LPCWSTR classList, DWORD flags, BOOL dark)
 {
     if ((flags & OTD_NONCLIENT) && !lstrcmpiW(classList, L"WINDOW"))
         return !UXTHEME_WindowWantsDarkFrame(hwnd) && UXTHEME_UsesDefaultSysColors();
-    return !UXTHEME_IsDarkAppName(appName) && UXTHEME_UsesDefaultSysColors();
+    return !dark && !UXTHEME_IsDarkAppName(appName) && UXTHEME_UsesDefaultSysColors();
 }
 
 static PTHEME_CLASS UXTHEME_OpenShellMaterial(DWORD scheme, UINT dpi)
@@ -1106,6 +1127,10 @@ static HTHEME open_theme_data(HWND hwnd, LPCWSTR pszClassList, DWORD flags, UINT
     LPCWSTR pszAppName;
     LPCWSTR pszUseClassList;
     HTHEME hTheme = NULL;
+#ifdef __REACTOS__
+    WCHAR szDarkApp[ARRAY_SIZE(szAppBuff) + 9];
+    BOOL dark;
+#endif
     TRACE("(%p,%s, %lx)\n", hwnd, debugstr_w(pszClassList), flags);
 
     if(!pszClassList)
@@ -1149,13 +1174,21 @@ static HTHEME open_theme_data(HWND hwnd, LPCWSTR pszClassList, DWORD flags, UINT
             pszUseClassList = pszClassList;
 
 #ifdef __REACTOS__
+        /* In a dark window <app> means DarkMode_<app>. The frame follows only the attribute for a dark frame */
+        dark = UXTHEME_UseDarkClasses(hwnd) && (!(flags & OTD_NONCLIENT) || lstrcmpiW(pszClassList, L"WINDOW"));
+        if (dark && pszAppName && *pszAppName && !UXTHEME_IsDarkAppName(pszAppName))
+        {
+            lstrcpyW(szDarkApp, L"DarkMode_");
+            lstrcatW(szDarkApp, pszAppName);
+            pszAppName = szDarkApp;
+        }
         if (pszUseClassList)
             hTheme = MSSTYLES_OpenThemeClassForApp(
                 pszAppName,
                 /* DarkMode_<app> opens its own classes, then <app>'s, then the style's own (dark) ones;
                    a light window falls back from <app>'s classes to the ContentLight ones */
                 (pszAppName && !_wcsnicmp(pszAppName, L"DarkMode_", 9)) ? pszAppName + 9 :
-                UXTHEME_UseLightClasses(hwnd, pszAppName, pszUseClassList, flags) ? L"ContentLight" : NULL,
+                UXTHEME_UseLightClasses(hwnd, pszAppName, pszUseClassList, flags, dark) ? L"ContentLight" : NULL,
                 pszUseClassList, dpi);
 #else
         if (pszUseClassList)
@@ -1273,7 +1306,11 @@ HRESULT WINAPI SetWindowTheme(HWND hwnd, LPCWSTR pszSubAppName,
     if(SUCCEEDED(hr))
         hr = UXTHEME_SetWindowProperty(hwnd, atSubIdList, pszSubIdList);
     if(SUCCEEDED(hr))
+#ifdef __REACTOS__
+        SendMessageW(hwnd, WM_THEMECHANGED, ONE_WINDOW_THEME_WPARAM, ONE_WINDOW_THEME_LPARAM);
+#else
         SendMessageW(hwnd, WM_THEMECHANGED, 0, 0);
+#endif
     return hr;
 }
 
@@ -1925,6 +1962,10 @@ BOOLEAN WINAPI ShouldAppsUseDarkMode(void)
 {
     DWORD light_theme = TRUE, light_theme_size = sizeof(light_theme);
 
+#ifdef __REACTOS__
+    if (preferred_app_mode == APP_MODE_FORCE_DARK || preferred_app_mode == APP_MODE_FORCE_LIGHT)
+        return preferred_app_mode == APP_MODE_FORCE_DARK;
+#endif
     RegGetValueW(HKEY_CURRENT_USER,
                  L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
                  L"AppsUseLightTheme", RRF_RT_REG_DWORD, NULL, &light_theme, &light_theme_size);
@@ -1935,21 +1976,43 @@ BOOLEAN WINAPI ShouldAppsUseDarkMode(void)
 /**********************************************************************
  *      AllowDarkModeForWindow                          (UXTHEME.133)
  *
+ * RETURNS
+ *     Whether dark mode was allowed for the window before.
  */
 BOOLEAN WINAPI AllowDarkModeForWindow(HWND hwnd, BOOLEAN allow)
 {
+#ifdef __REACTOS__
+    BOOLEAN before = IsDarkModeAllowedForWindow(hwnd);
+
+    TRACE("%p %d\n", hwnd, allow);
+    if (allow)
+        SetPropW(hwnd, (LPCWSTR)MAKEINTATOM(atDarkModeAllowed), (HANDLE)1);
+    else
+        RemovePropW(hwnd, (LPCWSTR)MAKEINTATOM(atDarkModeAllowed));
+    return before;
+#else
     FIXME("%p %d: stub\n", hwnd, allow);
     return FALSE;
+#endif
 }
 
 /**********************************************************************
  *      SetPreferredAppMode                             (UXTHEME.135)
  *
+ * RETURNS
+ *     The mode before the call.
  */
 int WINAPI SetPreferredAppMode(int app_mode)
 {
+#ifdef __REACTOS__
+    TRACE("%d\n", app_mode);
+    if (app_mode < APP_MODE_DEFAULT || app_mode > APP_MODE_FORCE_LIGHT)
+        return preferred_app_mode;
+    return InterlockedExchange(&preferred_app_mode, app_mode);
+#else
     FIXME("%d: stub\n", app_mode);
     return 0;
+#endif
 }
 
 /**********************************************************************
@@ -1967,8 +2030,13 @@ void WINAPI FlushMenuThemes(void)
  */
 BOOLEAN WINAPI IsDarkModeAllowedForWindow(HWND hwnd)
 {
+#ifdef __REACTOS__
+    return (preferred_app_mode == APP_MODE_ALLOW_DARK || preferred_app_mode == APP_MODE_FORCE_DARK) &&
+           GetPropW(hwnd, (LPCWSTR)MAKEINTATOM(atDarkModeAllowed)) != NULL;
+#else
     FIXME("%p: stub\n", hwnd);
     return FALSE;
+#endif
 }
 
 /**********************************************************************

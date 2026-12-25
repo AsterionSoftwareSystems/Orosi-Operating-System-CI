@@ -2183,6 +2183,12 @@ LRESULT WINAPI ComboWndProc_common( HWND hwnd, UINT message, WPARAM wParam, LPAR
 		}
 		return TRUE;
 
+#ifdef __REACTOS__
+	case WM_THEMECHANGED:
+		RedrawWindow(hwnd, NULL, NULL, RDW_INVALIDATE | RDW_FRAME | RDW_ERASE);
+		return 0;
+#endif
+
 	default:
 		if (message >= WM_USER)
 		    WARN("unknown msg WM_USER+%04x wp=%04Ix lp=%08Ix\n",

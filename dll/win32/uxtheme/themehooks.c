@@ -775,6 +775,14 @@ ThemePostWindowProc(HWND hWnd, UINT Msg, WPARAM wParam, LPARAM lParam, ULONG_PTR
             DWORD style = GetWindowLongW(hWnd, GWL_STYLE);
             UXTHEME_DestroyDialogBrush(hWnd);
 
+            /* SetWindowTheme changes the frame only; programs call it while they paint their client area. */
+            if (wParam == ONE_WINDOW_THEME_WPARAM && lParam == ONE_WINDOW_THEME_LPARAM)
+            {
+                if ((style & WS_CAPTION) == WS_CAPTION)
+                    SetWindowPos(hWnd, NULL, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOOWNERZORDER);
+                return 0;
+            }
+
             if ((style & WS_CAPTION) == WS_CAPTION)
             {
                 SetWindowPos(hWnd, NULL, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOOWNERZORDER);

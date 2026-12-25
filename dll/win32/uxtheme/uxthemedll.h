@@ -127,6 +127,10 @@ extern DWORD gdwErrorInfoTlsIndex;
 extern BOOL g_bThemeHooksActive;
 BOOL CALLBACK UXTHEME_broadcast_theme_changed(HWND hwnd, LPARAM enable);
 BOOL UXTHEME_UsesDefaultSysColors(void);
+
+/* The parameters of WM_THEMECHANGED when SetWindowTheme changed only this window, as on Windows */
+#define ONE_WINDOW_THEME_WPARAM ((WPARAM)-1)
+#define ONE_WINDOW_THEME_LPARAM ((LPARAM)0x80000001)
 BOOL UXTHEME_LoadThemeHooks(void);
 void UXTHEME_DeleteParseErrorInfo(void);
 HRESULT UXTHEME_MakeParseError(UINT nID, LPCWSTR pszParam1, LPCWSTR pszParam2,

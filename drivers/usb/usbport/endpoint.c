@@ -1928,57 +1928,112 @@ USBPORT_ReopenPipe(IN PDEVICE_OBJECT FdoDevice,
     return Status;
 }
 
+static
+BOOLEAN
+USBPORT_IsRemovalPending(IN PUSBPORT_ENDPOINT Endpoint)
+{
+    BOOLEAN IsPending;
+    KIRQL OldIrql;
+
+    KeAcquireSpinLock(&Endpoint->StateChangeSpinLock, &OldIrql);
+    IsPending = Endpoint->StateNext == USBPORT_ENDPOINT_REMOVE &&
+                Endpoint->StateLast < USBPORT_ENDPOINT_REMOVE;
+    KeReleaseSpinLock(&Endpoint->StateChangeSpinLock, OldIrql);
+
+    return IsPending;
+}
+
+/* The caller has to release PinCount of the returned endpoint. */
+static
+PUSBPORT_ENDPOINT
+USBPORT_FindPendingRemoval(IN PUSBPORT_DEVICE_EXTENSION FdoExtension)
+{
+    PUSBPORT_ENDPOINT Found = NULL;
+    PUSBPORT_ENDPOINT Endpoint;
+    PLIST_ENTRY Entry;
+    KIRQL OldIrql;
+
+    KeAcquireSpinLock(&FdoExtension->EndpointListSpinLock, &OldIrql);
+
+    for (Entry = FdoExtension->EndpointList.Flink;
+         Entry != &FdoExtension->EndpointList;
+         Entry = Entry->Flink)
+    {
+        Endpoint = CONTAINING_RECORD(Entry, USBPORT_ENDPOINT, EndpointLink);
+
+        if (USBPORT_IsRemovalPending(Endpoint))
+        {
+            InterlockedIncrement(&Endpoint->PinCount);
+            Found = Endpoint;
+            break;
+        }
+    }
+
+    KeReleaseSpinLock(&FdoExtension->EndpointListSpinLock, OldIrql);
+
+    return Found;
+}
+
 VOID
 NTAPI
 USBPORT_FinishEndpointRemoval(IN PDEVICE_OBJECT FdoDevice)
 {
     PUSBPORT_DEVICE_EXTENSION FdoExtension = FdoDevice->DeviceExtension;
     PUSBPORT_ENDPOINT Endpoint;
-    PLIST_ENTRY Entry;
+    ULONGLONG Deadline;
     KIRQL OldIrql;
-    ULONG Tries;
-    BOOLEAN IsWaiting;
 
-    for (Tries = 0; Tries <= USBPORT_ENDPOINT_REMOVE_TRIES; Tries++)
+    Deadline = KeQueryInterruptTime() + USBPORT_ENDPOINT_REMOVE_TIMEOUT_MS * 10000ULL;
+
+    while ((Endpoint = USBPORT_FindPendingRemoval(FdoExtension)) != NULL)
     {
-        IsWaiting = FALSE;
+        InterlockedDecrement(&Endpoint->PinCount);
 
-        KeAcquireSpinLock(&FdoExtension->EndpointListSpinLock, &OldIrql);
+        if (KeQueryInterruptTime() >= Deadline)
+            break;
 
-        for (Entry = FdoExtension->EndpointList.Flink;
-             Entry != &FdoExtension->EndpointList;
-             Entry = Entry->Flink)
+        USBPORT_Wait(FdoDevice, 1);
+    }
+
+    if (!Endpoint)
+        return;
+
+    /* A state change handler can hold an endpoint that is on no list, so keep the handlers out. */
+    for (;;)
+    {
+        KeRaiseIrql(DISPATCH_LEVEL, &OldIrql);
+        if (InterlockedCompareExchange(&FdoExtension->IsrDpcHandlerCounter, 0, -1) == -1)
+            break;
+        KeLowerIrql(OldIrql);
+        USBPORT_Wait(FdoDevice, 1);
+    }
+
+    while ((Endpoint = USBPORT_FindPendingRemoval(FdoExtension)) != NULL)
+    {
+        KeAcquireSpinLockAtDpcLevel(&Endpoint->EndpointSpinLock);
+        USBPORT_PurgeEndpointStateChange(Endpoint);
+
+        if (USBPORT_IsRemovalPending(Endpoint))
         {
-            Endpoint = CONTAINING_RECORD(Entry, USBPORT_ENDPOINT, EndpointLink);
+            DPRINT1("USBPORT_FinishEndpointRemoval: the memory of endpoint %p is kept\n", Endpoint);
+
+            /* No frame has passed, so the controller may still read this memory: it is never given back. */
+            Endpoint->HeaderBuffer = NULL;
+            InterlockedOr((volatile LONG *)&Endpoint->Flags, ENDPOINT_FLAG_NUKE);
 
             KeAcquireSpinLockAtDpcLevel(&Endpoint->StateChangeSpinLock);
-
-            if (Endpoint->StateNext == USBPORT_ENDPOINT_REMOVE &&
-                Endpoint->StateLast < USBPORT_ENDPOINT_REMOVE)
-            {
-                IsWaiting = TRUE;
-
-                /* No frame has passed, so the controller may still read this memory: it is never given back. */
-                if (Tries == USBPORT_ENDPOINT_REMOVE_TRIES)
-                {
-                    DPRINT1("USBPORT_FinishEndpointRemoval: the memory of endpoint %p is kept\n", Endpoint);
-                    Endpoint->HeaderBuffer = NULL;
-                    InterlockedOr((volatile LONG *)&Endpoint->Flags, ENDPOINT_FLAG_NUKE);
-                    Endpoint->StateLast = USBPORT_ENDPOINT_REMOVE;
-                }
-            }
-
+            Endpoint->StateLast = USBPORT_ENDPOINT_REMOVE;
             KeReleaseSpinLockFromDpcLevel(&Endpoint->StateChangeSpinLock);
         }
 
-        KeReleaseSpinLock(&FdoExtension->EndpointListSpinLock, OldIrql);
+        KeReleaseSpinLockFromDpcLevel(&Endpoint->EndpointSpinLock);
 
-        if (!IsWaiting)
-            break;
-
-        if (Tries < USBPORT_ENDPOINT_REMOVE_TRIES)
-            USBPORT_Wait(FdoDevice, 1);
+        USBPORT_InvalidateEndpointHandler(FdoDevice, Endpoint, INVALIDATE_ENDPOINT_WORKER_THREAD);
+        InterlockedDecrement(&Endpoint->PinCount);
     }
+
+    InterlockedDecrement(&FdoExtension->IsrDpcHandlerCounter);
+    KeLowerIrql(OldIrql);
 }
 
 BOOLEAN

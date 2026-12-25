@@ -180,6 +180,7 @@ co_MsqPeekHardwareMessage(IN PTHREADINFO pti,
 	                      IN UINT MsgFilterHigh,
 	                      IN UINT QSflags,
 	                      OUT MSG* pMsg);
+VOID FASTCALL MsqWakeNextInputOwner(_In_ PUSER_MESSAGE_QUEUE MessageQueue, _In_ PTHREADINFO pti, _In_ BOOL Leaving);
 BOOLEAN FASTCALL MsqInitializeMessageQueue(PTHREADINFO, PUSER_MESSAGE_QUEUE);
 PUSER_MESSAGE_QUEUE FASTCALL MsqCreateMessageQueue(PTHREADINFO);
 VOID FASTCALL MsqCleanupThreadCallbacks(PTHREADINFO);

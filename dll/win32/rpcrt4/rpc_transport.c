@@ -1097,7 +1097,7 @@ static int rpcrt4_conn_np_close(RpcConnection *conn)
     RpcConnection_np *connection = (RpcConnection_np *) conn;
     if (connection->pipe)
     {
-        FlushFileBuffers(connection->pipe);
+        if (!conn->skip_flush) FlushFileBuffers(connection->pipe);
         CloseHandle(connection->pipe);
         connection->pipe = 0;
     }

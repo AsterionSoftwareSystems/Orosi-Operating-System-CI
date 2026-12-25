@@ -21,6 +21,7 @@
  */
 
 #include <stdarg.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1345,6 +1346,11 @@ static RPC_STATUS RPCRT4_default_receive_fragment(RpcConnection *Connection, Rpc
   }
 
   *Header = malloc(hdr_length);
+  if (!*Header)
+  {
+    status = RPC_S_OUT_OF_RESOURCES;
+    goto fail;
+  }
   memcpy(*Header, &common_hdr, sizeof(common_hdr));
 
   /* read the rest of packet header */
@@ -1396,6 +1402,18 @@ static RPC_STATUS RPCRT4_receive_fragment(RpcConnection *Connection, RpcPktHdr *
         return RPCRT4_default_receive_fragment(Connection, Header, Payload);
 }
 
+static void refuse_request(RpcConnection *Connection, const RpcPktHdr *Header, BOOL last)
+{
+  RpcPktHdr *fault = RPCRT4_BuildFaultHeader(NDR_LOCAL_DATA_REPRESENTATION, RPC_S_ACCESS_DENIED);
+
+  /* a client that still sends does not read the fault */
+  Connection->skip_flush = !last;
+  if (!fault) return;
+  fault->common.call_id = Header->common.call_id;
+  RPCRT4_Send(Connection, fault, NULL, 0);
+  free(fault);
+}
+
 /***********************************************************************
  *           RPCRT4_ReceiveWithAuth (internal)
  *
@@ -1410,8 +1428,9 @@ RPC_STATUS RPCRT4_ReceiveWithAuth(RpcConnection *Connection, RpcPktHdr **Header,
   RPC_STATUS status;
   DWORD hdr_length;
   unsigned short first_flag;
-  ULONG data_length;
+  ULONG data_length, pad_length;
   ULONG buffer_length;
+  ULONG announced, limit;
   ULONG auth_length = 0;
   unsigned char *auth_data = NULL;
   RpcPktHdr *CurrentHeader = NULL;
@@ -1434,16 +1453,21 @@ RPC_STATUS RPCRT4_ReceiveWithAuth(RpcConnection *Connection, RpcPktHdr **Header,
   /* read packet body */
   switch ((*Header)->common.ptype) {
   case PKT_RESPONSE:
-    pMsg->BufferLength = (*Header)->response.alloc_hint;
+    announced = (*Header)->response.alloc_hint;
+    limit = ULONG_MAX;
     break;
   case PKT_REQUEST:
-    pMsg->BufferLength = (*Header)->request.alloc_hint;
+    announced = (*Header)->request.alloc_hint;
+    limit = RPCRT4_GetRequestLimit(Connection, &(*Header)->request);
     break;
   default:
-    pMsg->BufferLength = (*Header)->common.frag_len - hdr_length - RPC_AUTH_VERIFIER_LEN(&(*Header)->common);
+    announced = 0;
+    limit = RPC_MAX_UNBOUND_SIZE;
   }
 
-  TRACE("buffer length = %u\n", pMsg->BufferLength);
+  /* the announced size only avoids copies, the buffer grows with the data */
+  pMsg->BufferLength = max(min(announced, RPC_INITIAL_BUFFER_SIZE), (*Header)->common.frag_len);
+  TRACE("announced %lu, limit %lu, buffer length = %u\n", announced, limit, pMsg->BufferLength);
 
   pMsg->Buffer = I_RpcAllocate(pMsg->BufferLength);
   if (!pMsg->Buffer)
@@ -1491,10 +1515,29 @@ RPC_STATUS RPCRT4_ReceiveWithAuth(RpcConnection *Connection, RpcPktHdr **Header,
     }
 
     data_length = CurrentHeader->common.frag_len - hdr_length - header_auth_len;
-    if (data_length + buffer_length > pMsg->BufferLength) {
-      TRACE("allocation hint exceeded, new buffer length = %ld\n",
-        data_length + buffer_length);
-      pMsg->BufferLength = data_length + buffer_length;
+    pad_length = 0;
+    if (header_auth_len >= sizeof(RpcAuthVerifier) && !packet_does_auth_negotiation(*Header))
+      pad_length = ((const RpcAuthVerifier *)((unsigned char *)payload + data_length))->auth_pad_length;
+    if (pad_length > data_length) {
+      WARN("padding of %lu bytes in a packet with %lu\n", pad_length, data_length);
+      status = RPC_S_PROTOCOL_ERROR;
+      goto fail;
+    }
+    if (data_length - pad_length > limit - buffer_length || data_length > ULONG_MAX - buffer_length) {
+      WARN("message larger than %lu bytes\n", limit);
+      if ((*Header)->common.ptype == PKT_REQUEST)
+        refuse_request(Connection, *Header, (CurrentHeader->common.flags & RPC_FLG_LAST) != 0);
+      status = RPC_S_ACCESS_DENIED;
+      goto fail;
+    }
+    if (data_length > pMsg->BufferLength - buffer_length) {
+      ULONG needed = data_length + buffer_length;
+      ULONG length = pMsg->BufferLength;
+
+      length = (length > ULONG_MAX / 2) ? ULONG_MAX : length * 2;
+      if (announced >= needed) length = min(length, announced);
+      pMsg->BufferLength = max(length, needed);
+      TRACE("new buffer length = %u\n", pMsg->BufferLength);
       status = I_RpcReAllocateBuffer(pMsg);
       if (status != RPC_S_OK) goto fail;
     }
@@ -1555,7 +1598,7 @@ RPC_STATUS RPCRT4_ReceiveWithAuth(RpcConnection *Connection, RpcPktHdr **Header,
       }
     }
 
-    buffer_length += data_length;
+    buffer_length += data_length - pad_length;
     if (!(CurrentHeader->common.flags & RPC_FLG_LAST)) {
       TRACE("next header\n");
 
@@ -1569,6 +1612,14 @@ RPC_STATUS RPCRT4_ReceiveWithAuth(RpcConnection *Connection, RpcPktHdr **Header,
 
       status = RPCRT4_receive_fragment(Connection, &CurrentHeader, &payload);
       if (status != RPC_S_OK) goto fail;
+
+      if (CurrentHeader->common.ptype != (*Header)->common.ptype) {
+        WARN("packet type changed from %u to %u\n",
+          (*Header)->common.ptype, CurrentHeader->common.ptype);
+        status = RPC_S_PROTOCOL_ERROR;
+        goto fail;
+      }
+      hdr_length = RPCRT4_GetHeaderSize(CurrentHeader);
 
       first_flag = 0;
     } else {
@@ -1725,11 +1776,15 @@ RPC_STATUS WINAPI I_RpcGetBuffer(PRPC_MESSAGE pMsg)
  */
 static RPC_STATUS I_RpcReAllocateBuffer(PRPC_MESSAGE pMsg)
 {
-  TRACE("(%p): BufferLength=%d\n", pMsg, pMsg->BufferLength);
-  pMsg->Buffer = realloc(pMsg->Buffer, pMsg->BufferLength);
+  void *buffer;
 
+  TRACE("(%p): BufferLength=%d\n", pMsg, pMsg->BufferLength);
+  buffer = realloc(pMsg->Buffer, pMsg->BufferLength);
+  if (!buffer) return ERROR_OUTOFMEMORY;
+
+  pMsg->Buffer = buffer;
   TRACE("Buffer=%p\n", pMsg->Buffer);
-  return pMsg->Buffer ? RPC_S_OK : ERROR_OUTOFMEMORY;
+  return RPC_S_OK;
 }
 
 /***********************************************************************
@@ -1884,6 +1939,13 @@ RPC_STATUS WINAPI I_RpcSend(PRPC_MESSAGE pMsg)
       if (status != RPC_S_OK) break;
 #endif
       pMsg->ReservedForRuntime = conn;
+  }
+
+  if (status != RPC_S_OK && pMsg->ReservedForRuntime && !conn->server)
+  {
+      RPCRT4_ReleaseConnection(conn);
+      pMsg->ReservedForRuntime = NULL;
+      RPCRT4_ReleaseBinding(bind);
   }
 
   if (status == RPC_S_OK && pMsg->RpcFlags & RPC_BUFFER_ASYNC)

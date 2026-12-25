@@ -10,6 +10,7 @@
 
 extern void func_EmbeddedPointers(void);
 extern void func_LocalAuth(void);
+extern void func_MessageSize(void);
 extern void func_ServerIdentity(void);
 extern void func_ServerPid(void);
 extern void func_ServerRestart(void);
@@ -19,6 +20,7 @@ const struct test winetest_testlist[] =
 {
     { "EmbeddedPointers", func_EmbeddedPointers },
     { "LocalAuth", func_LocalAuth },
+    { "MessageSize", func_MessageSize },
     { "ServerIdentity", func_ServerIdentity },
     { "ServerPid", func_ServerPid },
     { "ServerRestart", func_ServerRestart },

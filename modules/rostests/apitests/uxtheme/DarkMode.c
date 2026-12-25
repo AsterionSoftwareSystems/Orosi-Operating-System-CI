@@ -1,5 +1,5 @@
 /*
- * PROJECT:     LiberNT API tests
+ * PROJECT:     Orosi API tests
  * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
  * PURPOSE:     Tests for the dark mode ordinals of uxtheme and the classes they select
  * COPYRIGHT:   Copyright 2026 Leeway Software
@@ -7,6 +7,7 @@
 
 #include <apitest.h>
 #include <windows.h>
+#include <commctrl.h>
 #include <uxtheme.h>
 #include <vssym32.h>
 
@@ -73,6 +74,44 @@ static void TestThemeWhilePainting(DWORD style)
     DestroyWindow(hwnd);
 }
 
+static WNDPROC ControlWndProc;
+static int FramesPainted;
+
+static LRESULT CALLBACK CountFramesProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
+{
+    if (msg == WM_NCPAINT)
+        FramesPainted++;
+    return CallWindowProcW(ControlWndProc, hwnd, msg, wParam, lParam);
+}
+
+/* Scroll bars have the colors of the theme, so a control paints them again. */
+static void TestControlFrame(HWND parent, LPCWSTR class, DWORD style)
+{
+    HWND hwnd = CreateWindowW(class, L"", WS_CHILD | WS_VISIBLE | WS_VSCROLL | style, 0, 0, 100, 100, parent, NULL, NULL, NULL);
+
+    ok(hwnd != NULL, "%S: no window\n", class);
+    if (!hwnd)
+        return;
+    ControlWndProc = (WNDPROC)SetWindowLongPtrW(hwnd, GWLP_WNDPROC, (LONG_PTR)CountFramesProc);
+    RedrawWindow(parent, NULL, NULL, RDW_UPDATENOW | RDW_ALLCHILDREN);
+    ok(!GetUpdateRect(hwnd, NULL, FALSE), "%S: not painted yet\n", class);
+    FramesPainted = 0;
+    SetWindowTheme(hwnd, L"DarkMode_Explorer", NULL);
+    RedrawWindow(hwnd, NULL, NULL, RDW_UPDATENOW);
+    ok(FramesPainted > 0, "%S: the scroll bar keeps the colors of the old theme\n", class);
+    DestroyWindow(hwnd);
+}
+
+static COLORREF FrameColor(HWND hwnd)
+{
+    HTHEME theme = OpenThemeDataEx(hwnd, L"WINDOW", OTD_NONCLIENT);
+    COLORREF color = CLR_INVALID;
+
+    GetThemeColor(theme, WP_CAPTION, CS_ACTIVE, TMT_FILLCOLORHINT, &color);
+    CloseThemeData(theme);
+    return color;
+}
+
 static void TestFrameAttribute(HWND hwnd)
 {
     PFN_SET_ATTRIBUTE pSetAttribute = (PFN_SET_ATTRIBUTE)GetProcAddress(LoadLibraryW(L"dwmapi.dll"), "DwmSetWindowAttribute");
@@ -100,6 +139,7 @@ START_TEST(DarkMode)
     PFN_ALLOW_DARK pAllowDarkModeForWindow = (PFN_ALLOW_DARK)GetProcAddress(uxtheme, MAKEINTRESOURCEA(133));
     PFN_SET_APP_MODE pSetPreferredAppMode = (PFN_SET_APP_MODE)GetProcAddress(uxtheme, MAKEINTRESOURCEA(135));
     PFN_IS_DARK_ALLOWED pIsDarkModeAllowedForWindow = (PFN_IS_DARK_ALLOWED)GetProcAddress(uxtheme, MAKEINTRESOURCEA(137));
+    COLORREF frame;
     HWND hwnd;
     int mode;
 
@@ -122,7 +162,9 @@ START_TEST(DarkMode)
         ok(IsDarkClass(NULL, L"ItemsView", 0, 0) == 1, "ItemsView without a window is not dark\n");
         ok(IsDarkClass(hwnd, L"ItemsView", 0, 0) == 1, "ItemsView is not dark\n");
         ok(IsDarkClass(hwnd, L"Toolbar", 0, 0) == 1, "Toolbar is not dark\n");
+        frame = FrameColor(hwnd);
         SetWindowTheme(hwnd, L"Explorer", NULL);
+        ok(FrameColor(hwnd) == frame, "The frame changed from 0x%lx to 0x%lx\n", frame, FrameColor(hwnd));
         ok(IsDarkClass(hwnd, L"ItemsView", 0, 0) == 1, "ItemsView of Explorer is not dark\n");
         SetWindowTheme(hwnd, NULL, NULL);
         pAllowDarkModeForWindow(hwnd, FALSE);
@@ -154,6 +196,14 @@ START_TEST(DarkMode)
     pSetPreferredAppMode(MODE_DEFAULT);
 
     TestFrameAttribute(hwnd);
+    if (IsThemeActive())
+    {
+        InitCommonControls();
+        TestControlFrame(hwnd, WC_LISTVIEWW, LVS_REPORT);
+        TestControlFrame(hwnd, WC_TREEVIEWW, 0);
+        TestControlFrame(hwnd, L"Edit", ES_MULTILINE);
+        TestControlFrame(hwnd, L"ListBox", LBS_DISABLENOSCROLL);
+    }
     TestThemeWhilePainting(WS_OVERLAPPEDWINDOW);
     TestThemeWhilePainting(WS_OVERLAPPEDWINDOW | WS_VSCROLL);
     TestThemeWhilePainting(WS_POPUP);

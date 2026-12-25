@@ -1376,7 +1376,11 @@ typedef enum NtfsCheckEvent
     /* The USN of files was set to 0 because there is no change journal. Arg1 = files */
     NtfsCheckUsnCleared,
     /* An object ID that a file with a lower record number has too was deleted. Arg1 = file record */
-    NtfsCheckObjectIdDeleted
+    NtfsCheckObjectIdDeleted,
+    /* $ObjId (Arg1 = 0) or $Reparse (1) could not be made or filled. Arg2 = status */
+    NtfsCheckIndexFileNotMade,
+    /* The USN of files could not be set to 0. Arg1 = files */
+    NtfsCheckUsnNotCleared
 } NtfsCheckEvent;
 
 typedef struct NtfsCheckResult

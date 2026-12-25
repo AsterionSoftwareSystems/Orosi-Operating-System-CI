@@ -810,6 +810,13 @@ NtfsCheckReport(
                              Argument2 ? "Creating reparse point file %I64X.\n" : "Creating object id file %I64X.\n",
                              Argument1);
             break;
+        case NtfsCheckIndexFileNotMade:
+            NtfsFormatReport(Check->Callback, "The %s file could not be created (status %08I64X).\n",
+                             Argument1 ? "reparse point" : "object id", Argument2);
+            break;
+        case NtfsCheckUsnNotCleared:
+            NtfsFormatReport(Check->Callback, "The change journal number of %I64u files could not be cleared.\n", Argument1);
+            break;
         case NtfsCheckObjectIdDeleted:
             NtfsFormatReport(Check->Callback, "Deleted the duplicate object id of file %I64X.\n", Argument1);
             break;

@@ -41,6 +41,15 @@ def find(name):
             at += length
     sys.exit('no record for ' + name)
 
+def runs(at):
+    run, cluster = at + struct.unpack_from('<H', img, at + 32)[0], 0
+    while img[run]:
+        first = run + 1 + (img[run] & 15)
+        after = first + (img[run] >> 4)
+        cluster += int.from_bytes(img[first:after], 'little', signed=True)
+        yield cluster, int.from_bytes(img[run + 1:first], 'little')
+        run = after
+
 if command == 'tear':
     for name in sys.argv[3:]:
         img[mft + find(name) * 1024 + 510] ^= 0x5a
@@ -64,6 +73,14 @@ elif command == 'drop':
                 img[tail:tail + 2] = img[usa + 2 * i:usa + 2 * i + 2]
     for name in sys.argv[3:]:
         number = find(name)
+        at = mft + number * 1024 + struct.unpack_from('<H', img, mft + number * 1024 + 20)[0]
+        while struct.unpack_from('<I', img, at)[0] != 0xffffffff:
+            if img[at + 8]:
+                used = next(runs(attribute(6, 0x80)))[0] * img[13] * 512
+                for cluster, count in runs(at):
+                    for bit in range(cluster, cluster + count):
+                        img[used + bit // 8] &= ~(1 << bit % 8)
+            at += struct.unpack_from('<I', img, at + 4)[0]
         fixup(False)
         at = attribute(11, 0x90)
         node = at + struct.unpack_from('<H', img, at + 20)[0] + 16
@@ -82,6 +99,12 @@ elif command == 'drop':
         first = run + 1 + (img[run] & 15)
         cluster = int.from_bytes(img[first:first + (img[run] >> 4)], 'little')
         img[cluster * img[13] * 512 + number // 8] &= ~(1 << number % 8)
+    open(path, 'wb').write(img)
+elif command == 'dirty':
+    at = mft + 3 * 1024 + struct.unpack_from('<H', img, mft + 3 * 1024 + 20)[0]
+    while struct.unpack_from('<I', img, at)[0] != 0x70:
+        at += struct.unpack_from('<I', img, at + 4)[0]
+    img[at + struct.unpack_from('<H', img, at + 20)[0] + 10] |= 1
     open(path, 'wb').write(img)
 elif command == 'same-id':
     # The second file gets the object ID of the first
@@ -103,9 +126,14 @@ elif command == 'usns':
     print(count)
 elif command == 'entries':
     # Every object ID and reparse point has its entry, and both files are finished.
-    wanted, found, files = set(), set(), []
-    for number in range(256):
-        r = bytearray(img[mft + number * 1024:mft + number * 1024 + 1024])
+    wanted, found, files, table = set(), set(), [], b''
+    at = mft + struct.unpack_from('<H', img, mft + 20)[0]
+    while struct.unpack_from('<I', img, at)[0] != 0x80:
+        at += struct.unpack_from('<I', img, at + 4)[0]
+    for cluster, count in runs(at):
+        table += img[cluster * img[13] * 512:(cluster + count) * img[13] * 512]
+    for number in range(len(table) // 1024):
+        r = bytearray(table[number * 1024:number * 1024 + 1024])
         if r[:4] != b'FILE' or not r[22] & 1:
             continue
         usa = struct.unpack_from('<H', r, 4)[0]
@@ -131,10 +159,24 @@ elif command == 'entries':
                 while not r[entry + 12] & 2:
                     entries.append(bytes(r[entry:entry + 64]))
                     entry += struct.unpack_from('<H', r, entry + 8)[0]
+            elif kind == 0xa0 and number > 11:
+                for cluster, count in runs(mft + number * 1024 + at):
+                    start = cluster * img[13] * 512
+                    for block in range(start, start + count * img[13] * 512, 4096):
+                        b = bytearray(img[block:block + 4096])
+                        if b[:4] != b'INDX':
+                            continue
+                        usa = struct.unpack_from('<H', b, 4)[0]
+                        for i in range(1, 9):
+                            b[i * 512 - 2:i * 512] = b[usa + 2 * i:usa + 2 * i + 2]
+                        entry = 24 + struct.unpack_from('<I', b, 24)[0]
+                        while not b[entry + 12] & 2:
+                            entries.append(bytes(b[entry:entry + 64]))
+                            entry += struct.unpack_from('<H', b, entry + 8)[0]
             at += length
         if name in ('$ObjId', '$Reparse'):
             files.append(name)
-            if not view or r[22] != 0x0d:
+            if not view or r[22] != 0x0d or len(entries) != len(set(entries)):
                 sys.exit(name + ' is not finished')
             for e in entries:
                 if name == '$ObjId':
@@ -226,4 +268,50 @@ python3 -I "$workdir/tool.py" tear "$image" '$UsnJrnl'
 "$driver" --check "$image" --fix >/dev/null 2>&1 || true
 "$driver" --check "$image" >/dev/null || fail "the journal was not removed cleanly"
 [ "$(usns)" -eq 0 ] || fail "$(usns) files keep the number of the removed journal"
-echo "make link indexes smoke passed, $writes stops"
+
+# Enough entries for index blocks, again with stops
+truncate -s 16M "$workdir/many.new"
+"$mkntfs" -F -Q -q "$workdir/many.new" 2>/dev/null
+i=1
+while [ $i -le 60 ]; do
+    "$ntfscp" -f -q "$workdir/many.new" "$workdir/data" /n$i
+    "$driver" --set-reparse "$workdir/many.new" /n$i "$workdir/tag"
+    "$driver" --set-object-id "$workdir/many.new" /n$i "$(printf '%032x' $((i * 7919)))"
+    i=$((i + 1))
+done
+base="$workdir/many.new"
+cp "$base" "$image"
+finished "many before" 120
+python3 -I "$workdir/tool.py" drop "$base" '$Reparse' '$ObjId'
+many=0
+while :; do
+    cp "$base" "$image"
+    status=0
+    LD_PRELOAD="$cut${LD_PRELOAD:+:$LD_PRELOAD}" CUT_AFTER_WRITES=$many "$driver" --check "$image" --fix >/dev/null 2>&1 || status=$?
+    [ "$status" -eq 0 ] && break
+    [ "$status" -eq 99 ] || fail "many, write $many: unexpected status $status"
+    "$driver" --check "$image" --fix >/dev/null 2>&1 || fail "many, write $many: the second run failed"
+    finished "many, stopped after write $many" 120
+    many=$((many + ${NTFSLIB_STOP_STEP:-23}))
+done
+finished "many without a stop" 120
+
+# Without room for the index blocks nothing half made stays, and the volume stays dirty.
+cp "$base" "$image"
+for size in 4194304 1048576 262144 65536 16384 4096; do
+    head -c $size /dev/zero >"$workdir/fill"
+    i=0
+    while "$ntfscp" -f -q "$image" "$workdir/fill" /fill$size.$i 2>/dev/null; do
+        i=$((i + 1))
+    done
+done
+python3 -I "$workdir/tool.py" dirty "$image"
+"$driver" --check "$image" --fix >"$workdir/check" 2>&1 && fail "full: success reported"
+[ "$(grep -c '^event 61 ' "$workdir/check")" -ge 2 ] || { cat "$workdir/check" >&2; fail "full: not reported"; }
+grep -q '^event 58 ' "$workdir/check" && fail "full: a file was reported as made"
+"$driver" --show-metadata --list "$image" '/$Extend' | grep 'ObjId\|Reparse' && fail "full: an unfinished file stayed"
+[ "$("$driver" --reports-dirty "$image" 2>/dev/null || true)" = dirty ] || fail "full: the volume is not dirty"
+"$driver" --remove "$image" /fill1048576.0 >/dev/null
+"$driver" --check "$image" --fix >/dev/null 2>&1 || fail "full: failed with room again"
+finished "full, with room again" 120
+echo "make link indexes smoke passed, $writes stops, many up to $many"

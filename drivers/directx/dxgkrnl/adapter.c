@@ -1248,10 +1248,24 @@ DxgkpInbvResetDisplay(
     _In_ ULONG Cols,
     _In_ ULONG Rows)
 {
+    PDXGKRNL_ADAPTER Owner;
+    BOOLEAN Shown;
+
     UNREFERENCED_PARAMETER(Cols);
     UNREFERENCED_PARAMETER(Rows);
 
-    if (KeGetCurrentIrql() == HIGH_LEVEL && g_BootScreenCopy != NULL)
+    if (KeGetCurrentIrql() != HIGH_LEVEL || g_BootScreenCopy == NULL ||
+        !KeTryToAcquireSpinLockAtDpcLevel(&g_PostDisplayOwnerLock))
+    {
+        return TRUE;
+    }
+
+    Owner = g_PostDisplayOwnerAdapter;
+    Shown = Owner != NULL && Owner->State == DxgkAdapterStateStarted && Owner->MiniportContext != NULL &&
+            DXGK_CB(Owner, DxgkDdiSystemDisplayEnable) != NULL &&
+            DXGK_CB(Owner, DxgkDdiSystemDisplayWrite) != NULL;
+    KeReleaseSpinLockFromDpcLevel(&g_PostDisplayOwnerLock);
+    if (Shown)
         (VOID)InbvSetVirtualFrameBuffer(g_BootScreenCopy);
     return TRUE;
 }

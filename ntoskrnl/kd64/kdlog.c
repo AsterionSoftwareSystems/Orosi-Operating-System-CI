@@ -26,6 +26,7 @@ typedef struct _KDP_BOOT_LOG_STATE
 } KDP_BOOT_LOG_STATE, *PKDP_BOOT_LOG_STATE;
 
 static CHAR KdpBootLogName[128];
+static CHAR KdpPreviousBootLogName[128];
 static CHAR KdpBootLogBuffer[KDP_BOOT_LOG_CHUNK_SIZE];
 static UCHAR KdpBootLogZeroes[KDP_BOOT_LOG_CHUNK_SIZE];
 static ULONG64 KdpBootLogExtentBuffers[2][PAGE_SIZE / sizeof(ULONG64)];
@@ -86,6 +87,30 @@ static NTSTATUS KdpBootLogAppend(_In_reads_bytes_(Length) PCHAR Data, _In_ ULONG
     return STATUS_SUCCESS;
 }
 
+/* The current log is worth more than the previous one when the volume is full. */
+static BOOLEAN KdpDropPreviousBootLog(VOID)
+{
+    OBJECT_ATTRIBUTES ObjectAttributes;
+    ANSI_STRING AnsiName;
+    UNICODE_STRING FileName;
+    NTSTATUS Status;
+    PAGED_CODE();
+
+    if (KdpPreviousBootLogName[0] == '\0')
+        return FALSE;
+
+    RtlInitAnsiString(&AnsiName, KdpPreviousBootLogName);
+    Status = RtlAnsiStringToUnicodeString(&FileName, &AnsiName, TRUE);
+    KdpPreviousBootLogName[0] = '\0';
+    if (!NT_SUCCESS(Status))
+        return FALSE;
+
+    InitializeObjectAttributes(&ObjectAttributes, &FileName, OBJ_CASE_INSENSITIVE | OBJ_KERNEL_HANDLE, NULL, NULL);
+    Status = ZwDeleteFile(&ObjectAttributes);
+    RtlFreeUnicodeString(&FileName);
+    return NT_SUCCESS(Status);
+}
+
 /* One line reports failed writes before the next text that gets through; LogBytes is the log output missing if this one fails. */
 static VOID KdpBootLogWrite(_In_reads_bytes_(Length) PCHAR Data, _In_ ULONG Length, _In_ ULONG64 LogBytes)
 {
@@ -108,6 +133,8 @@ static VOID KdpBootLogWrite(_In_reads_bytes_(Length) PCHAR Data, _In_ ULONG Leng
         return;
 
     if (NT_SUCCESS(Status))
+        Status = KdpBootLogAppend(Data, Length);
+    if (Status == STATUS_DISK_FULL && KdpDropPreviousBootLog())
         Status = KdpBootLogAppend(Data, Length);
     if (!NT_SUCCESS(Status))
     {
@@ -515,6 +542,7 @@ VOID NTAPI KdInitializeBootLog(_In_ PLOADER_PARAMETER_BLOCK LoaderBlock)
      * still reaches the debugger/serial until then.
      */
     RtlStringCbPrintfA(KdpBootLogName, sizeof(KdpBootLogName), "\\ArcName\\%s\\lastboot.log", LoaderBlock->ArcBootDeviceName);
+    RtlStringCbPrintfA(KdpPreviousBootLogName, sizeof(KdpPreviousBootLogName), "\\ArcName\\%s\\lastboot.prev.log", LoaderBlock->ArcBootDeviceName);
     KeInitializeEvent(&KdpBootLogWake, SynchronizationEvent, FALSE);
     KeInitializeEvent(&KdpBootLogStopped, NotificationEvent, FALSE);
 }
@@ -582,6 +610,8 @@ VOID NTAPI KdStartBootLog(VOID)
     KdpKeepPreviousBootLog(&FileName);
     InitializeObjectAttributes(&ObjectAttributes, &FileName, OBJ_CASE_INSENSITIVE | OBJ_KERNEL_HANDLE, NULL, SeSystemFileSd);
     Status = ZwCreateFile(&KdpBootLogHandle, FILE_READ_DATA | FILE_WRITE_DATA | SYNCHRONIZE, &ObjectAttributes, &IoStatus, NULL, FILE_ATTRIBUTE_NORMAL, FILE_SHARE_READ, FILE_OVERWRITE_IF, FILE_NON_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT | FILE_SEQUENTIAL_ONLY | FILE_WRITE_THROUGH, NULL, 0);
+    if (Status == STATUS_DISK_FULL && KdpDropPreviousBootLog())
+        Status = ZwCreateFile(&KdpBootLogHandle, FILE_READ_DATA | FILE_WRITE_DATA | SYNCHRONIZE, &ObjectAttributes, &IoStatus, NULL, FILE_ATTRIBUTE_NORMAL, FILE_SHARE_READ, FILE_OVERWRITE_IF, FILE_NON_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT | FILE_SEQUENTIAL_ONLY | FILE_WRITE_THROUGH, NULL, 0);
     RtlFreeUnicodeString(&FileName);
     if (!NT_SUCCESS(Status))
     {

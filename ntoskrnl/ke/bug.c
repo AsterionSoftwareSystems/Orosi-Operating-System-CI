@@ -1786,18 +1786,24 @@ KiDisplayBlueScreen(IN ULONG MessageId,
 }
 
 static
+BOOLEAN
+KiIsRestartWanted(VOID)
+{
+#ifdef _WINKD_
+    if (KdDebuggerEnabled && !KdDebuggerNotPresent)
+        return FALSE;
+#endif
+    return IopAutoReboot != 0;
+}
+
+static
 VOID
 KiRestartAfterBugCheck(VOID)
 {
     ULONG Milliseconds;
 
-    if (!IopAutoReboot)
+    if (!KiIsRestartWanted())
         return;
-
-#ifdef _WINKD_
-    if (KdDebuggerEnabled && !KdDebuggerNotPresent)
-        return;
-#endif
 
     /* A system that stops right after every start must leave time to read why */
     Milliseconds = KeQueryInterruptTime() < 120 * 10000000ULL ? 60000 : 10000;
@@ -2267,7 +2273,11 @@ KeBugCheckWithTf(IN ULONG BugCheckCode,
     }
 
     if (KiHasFreezeFailure())
+    {
+        _disable();
+        KiRestartAfterBugCheck();
         for (;;) HalHaltSystem();
+    }
 
     /* Raise IRQL to HIGH_LEVEL */
     _disable();
@@ -2354,7 +2364,7 @@ KeBugCheckWithTf(IN ULONG BugCheckCode,
     /* FIXME: Call Watchdog if enabled */
 
     /* Check if we have to reboot */
-    if (Reboot)
+    if (Reboot && KiIsRestartWanted())
     {
         /* Unload symbols */
         DbgUnLoadImageSymbols(NULL, (PVOID)MAXULONG_PTR, 0);

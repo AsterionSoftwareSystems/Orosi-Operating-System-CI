@@ -32,7 +32,7 @@ CutWrite(const char* Symbol, int File, const void* Buffer, size_t Length, off_t 
     {
         if (Part && Length > 512 && !strcmp(Part, "first"))
             Real(File, Buffer, 512, Offset);
-        else if (Part && Length > 512)
+        else if (Part && Length > 512 && !strcmp(Part, "last"))
             Real(File, (const char*)Buffer + 512, Length - 512, Offset + 512);
         _exit(99);
     }

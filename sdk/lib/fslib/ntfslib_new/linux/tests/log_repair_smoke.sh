@@ -98,11 +98,11 @@ elif command == 'log':
     stream = b''
     first = 4 * PAGE + 0x40
 
-    def add(kind, data):
+    def add(kind, data, transaction=0):
         global stream, last
         data += b'\0' * (-len(data) % 8)
         last = lsn(first + len(stream))
-        stream += struct.pack('<QQQIHHIIH6x', last, 0, 0, len(data), 0, 0, kind, 0, 0) + data
+        stream += struct.pack('<QQQIHHIIH6x', last, 0, 0, len(data), 0, 0, kind, transaction, 0) + data
 
     def change(operation, offset, data, at=0, inner=0):
         data = bytes(data)
@@ -135,6 +135,13 @@ elif command == 'log':
     b = plain(blocks[0], 4096)
     entry = 0x18 + struct.unpack_from('<I', b, 0x18)[0]
     change(0x14, blocks[0], b[entry + 0x18:entry + 0x18 + 0x38], entry, 0)
+    if 'undo' in sys.argv[3:]:
+        # A change whose transaction never ended: replayed, and then taken back
+        offset = mft + records['file8'] * 1024
+        r = plain(offset, 1024)
+        p = next(p for kind, p in attributes(r) if kind == 0x80)
+        add(1, struct.pack('<12HQQ', 0x07, 0x07, 0x28, 3, 0x30, 3, 0, 1, p, struct.unpack_from('<H', r, p + 20)[0],
+                           offset % cluster // 512, 0, 0, offset // cluster) + b'bad'.ljust(8, b'\0') + b'new', 0x18)
     assert len(stream) <= PAGE - 0x40
 
     p = bytearray(PAGE)
@@ -260,6 +267,9 @@ finish() {
 }
 
 head -c 8192 /dev/zero | tr '\0' n >"$workdir/reused"
+cp "$base" "$workdir/undo.ntfs"
+python3 -I "$workdir/log.py" log "$workdir/undo.ntfs" undo
+python3 -I "$workdir/log.py" tear "$workdir/undo.ntfs" before
 python3 -I "$workdir/log.py" log "$base"
 image="$workdir/image.ntfs"
 
@@ -419,5 +429,58 @@ for damage in none '0 older' '1 older' '0 unreadable' '1 unreadable'; do
         [ "$status" = 0 ] || fail "$name: status $status"
         [ "$writes" -ge 5 ] || fail "$name: only $writes writes"
     done
+done
+
+# The same for a log that is replayed as a whole and then emptied. A mount accepts the volume at every stop.
+for damage in none '0 older' '1 older' '0 unreadable' '1 unreadable'; do
+    cp "$base" "$workdir/pages.ntfs"
+    [ "$damage" = none ] || python3 -I "$workdir/log.py" damage-page "$workdir/pages.ntfs" $damage
+    for part in none first last; do
+        writes=0
+        while :; do
+            name="empty the log: $damage, write $writes, part $part"
+            cp "$workdir/pages.ntfs" "$image"
+            status=0
+            LD_PRELOAD="$cut${LD_PRELOAD:+:$LD_PRELOAD}" CUT_AFTER_WRITES=$writes CUT_RANGE=$range CUT_PART=$part \
+                "$driver" --check "$image" --fix >/dev/null 2>&1 || status=$?
+            [ "$status" = 99 ] || break
+            cp "$image" "$workdir/mount.ntfs"
+            result=$("$driver" --reports-dirty "$workdir/mount.ntfs" 2>/dev/null || true)
+            [ "$result" = clean ] || fail "$name: a mount reports '$result'"
+            finish "$image" ""
+            writes=$((writes + 1))
+            stops=$((stops + 1))
+        done
+        [ "$status" = 0 ] || fail "$name: status $status"
+        [ "$writes" -ge 1 ] || fail "$name: no write"
+    done
+done
+# A change that was taken back. That is written after the log is emptied: a stop between the two leaves the change in
+# the file, and the dirty mark, written before, makes the next mount ask for the check.
+name='undo'
+cp "$workdir/undo.ntfs" "$image"
+finish "$image" ""
+for part in none first last; do
+    writes=0
+    while :; do
+        name="empty the log after an undo: write $writes, part $part"
+        cp "$workdir/undo.ntfs" "$image"
+        status=0
+        LD_PRELOAD="$cut${LD_PRELOAD:+:$LD_PRELOAD}" CUT_AFTER_WRITES=$writes CUT_RANGE=$range CUT_PART=$part \
+            "$driver" --check "$image" --fix >/dev/null 2>&1 || status=$?
+        [ "$status" = 99 ] || break
+        cp "$image" "$workdir/mount.ntfs"
+        result=$("$driver" --reports-dirty "$workdir/mount.ntfs" 2>/dev/null || true)
+        [ "$result" = dirty ] || fail "$name: a mount reports '$result'"
+        finish "$image" file8
+        case "$("$ntfscat" "$image" /file8)" in
+            'new content 8'|'bad content 8') ;;
+            *) fail "$name: file8" ;;
+        esac
+        writes=$((writes + 1))
+        stops=$((stops + 1))
+    done
+    [ "$status" = 0 ] || fail "$name: status $status"
+    [ "$writes" -ge 3 ] || fail "$name: only $writes writes"
 done
 echo "log repair smoke passed, $stops stops"

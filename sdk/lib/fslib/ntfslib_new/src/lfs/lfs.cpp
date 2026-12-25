@@ -89,6 +89,18 @@ Done:
     return Status;
 }
 
+static BOOLEAN
+IsSectorEmptied(_In_ PUCHAR Data,
+                _In_ ULONG BytesPerSector)
+{
+    for (ULONG Index = 0; Index < BytesPerSector; Index++)
+    {
+        if (Data[Index] != 0xff)
+            return FALSE;
+    }
+    return TRUE;
+}
+
 LogFileService::LogFileService(_In_ PVolume TargetVolume)
 {
     // Store volume pointer
@@ -113,6 +125,7 @@ LogFileService::InitializeLFS()
     PAttribute FileDataAttr;
     ULONGLONG AttributeSize;
     ULONG BytesRemaining, LogFileDataSize, LogFileSize, SystemPageSize;
+    BOOLEAN FirstEmptied = FALSE;
     BOOLEAN LogFileEmpty, LogIsOpen, RestartPage1Valid, RestartPage2Valid;
     PLfsRestartPage SelectedPage;
 
@@ -179,15 +192,11 @@ LogFileService::InitializeLFS()
             goto Done;
         if (!LogFileEmpty)
         {
-            LogFileEmpty = TRUE;
-            for (ULONG Index = 0; Index < LogFileDataSize; Index++)
-            {
-                if (LogFileData[Index] != 0xff)
-                {
-                    LogFileEmpty = FALSE;
-                    break;
-                }
-            }
+            /* A reset that was cut: it goes on when the first sector of both restart pages is empty */
+            FirstEmptied = LogFileDataSize == 2 * INITIAL_SYSTEM_PAGE_SIZE &&
+                           IsSectorEmptied(LogFileData, DiskVolume->BytesPerSector);
+            LogFileEmpty = FirstEmptied &&
+                           IsSectorEmptied(LogFileData + INITIAL_SYSTEM_PAGE_SIZE, DiskVolume->BytesPerSector);
             if (LogFileEmpty)
             {
                 Status = PerformFileSystemRecovery();
@@ -228,8 +237,9 @@ LogFileService::InitializeLFS()
         }
     }
 
+    /* With the first page emptied, the second one is still in use */
     RestartPage1 = reinterpret_cast<PLfsRestartPage>(LogFileData);
-    SystemPageSize = RestartPage1->SystemPageSize;
+    SystemPageSize = FirstEmptied ? INITIAL_SYSTEM_PAGE_SIZE : RestartPage1->SystemPageSize;
     if (!IsPowerOfTwo(SystemPageSize) ||
         SystemPageSize < DiskVolume->BytesPerSector ||
         SystemPageSize > 65536 ||

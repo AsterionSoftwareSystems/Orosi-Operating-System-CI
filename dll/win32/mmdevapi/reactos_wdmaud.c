@@ -184,7 +184,6 @@ struct reactos_stream
     BOOL rt_packet_mode;
     BOOL started;
     BOOL event_callback;
-    BOOL reset_done; /* Stopped and reset: no events until the next Start. */
     REFERENCE_TIME latency;
     UINT64 position_floor;
     UINT32 engine_capacity_frames;
@@ -3365,7 +3364,6 @@ static NTSTATUS reactos_stop(struct stop_params *params)
         return STATUS_SUCCESS;
     }
     stream->started = FALSE;
-    stream->reset_done = FALSE;
     LeaveCriticalSection(&stream->lock);
     if (!stream->event_callback)
     {
@@ -3414,7 +3412,6 @@ static NTSTATUS reactos_reset(struct reset_params *params)
         params->result = AUDCLNT_E_BUFFER_OPERATION_PENDING;
         return STATUS_SUCCESS;
     }
-    stream->reset_done = TRUE;
     LeaveCriticalSection(&stream->lock);
 
     if (stream->shared_render)
@@ -4381,7 +4378,7 @@ static void reactos_shared_render_timer_loop(struct reactos_stream *stream)
             LeaveCriticalSection(&stream->lock);
             break;
         }
-        if (stream->event && (stream->started ? padding < stream->buffer_frames : !stream->reset_done))
+        if (stream->event && (!stream->started || padding < stream->buffer_frames))
             SetEvent(stream->event);
         LeaveCriticalSection(&stream->lock);
     }

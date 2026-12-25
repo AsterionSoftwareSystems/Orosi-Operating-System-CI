@@ -30,7 +30,7 @@
  *   - every block marked in use is referenced (no unreachable child).
  */
 
-#define SHAPE_MAX_RECORDS   256
+#define SHAPE_INLINE_RECORDS 256
 #define SHAPE_MAX_DEPTH     32
 #define SHAPE_LIST_LIMIT    (16 * 1024 * 1024)
 #define SHAPE_HOOK_SCAN_RECORDS 8192
@@ -66,6 +66,12 @@ public:
     {
         for (ULONG Index = 0; Index < Count; Index++)
             delete[] Buffers[Index];
+        if (Buffers != InlineBuffers)
+            delete[] Buffers;
+        if (Numbers != InlineNumbers)
+            delete[] Numbers;
+        if (Segments != InlineSegments)
+            delete[] Segments;
         delete[] ListData;
     }
 
@@ -89,8 +95,14 @@ private:
     ULONGLONG RecordCount = 0;
     ULONGLONG BaseNumber = 0;
     ULONGLONG BaseReference = 0;
-    PUCHAR Buffers[SHAPE_MAX_RECORDS] = {};
-    ULONGLONG Numbers[SHAPE_MAX_RECORDS] = {};
+    /* Allocated only for a file whose list has more entries than fit here. */
+    PUCHAR InlineBuffers[SHAPE_INLINE_RECORDS] = {};
+    ULONGLONG InlineNumbers[SHAPE_INLINE_RECORDS] = {};
+    ShapeSegment InlineSegments[SHAPE_INLINE_RECORDS] = {};
+    PUCHAR* Buffers = InlineBuffers;
+    ULONGLONG* Numbers = InlineNumbers;
+    ShapeSegment* Segments = InlineSegments;
+    ULONG Capacity = SHAPE_INLINE_RECORDS;
     ULONG Count = 0;
     PUCHAR ListData = NULL;
     ULONG ListLength = 0;
@@ -108,6 +120,7 @@ private:
     PAttribute NextAttribute(_In_ PUCHAR Record, _Inout_ PULONG Offset, _Out_ PBOOLEAN Malformed);
     NTSTATUS LoadFile(_In_ ULONGLONG Base);
     NTSTATUS LoadList(_In_ PAttribute List);
+    NTSTATUS Reserve(_In_ ULONG Entries);
     NTSTATUS CheckList();
     NTSTATUS ScanExtensions();
     NTSTATUS CheckMappings();
@@ -355,6 +368,32 @@ ShapeVerifier::LoadList(_In_ PAttribute List)
     return Status;
 }
 
+/* Room for a file with that many list entries. Only the base record is loaded yet. */
+NTSTATUS
+ShapeVerifier::Reserve(_In_ ULONG Entries)
+{
+    if (Entries <= Capacity)
+        return STATUS_SUCCESS;
+    PUCHAR* NewBuffers = new(PagedPool, TAG_NTFS) PUCHAR[Entries];
+    ULONGLONG* NewNumbers = new(PagedPool, TAG_NTFS) ULONGLONG[Entries];
+    ShapeSegment* NewSegments = new(PagedPool, TAG_NTFS) ShapeSegment[Entries];
+
+    if (!NewBuffers || !NewNumbers || !NewSegments)
+    {
+        delete[] NewBuffers;
+        delete[] NewNumbers;
+        delete[] NewSegments;
+        return STATUS_INSUFFICIENT_RESOURCES;
+    }
+    NewBuffers[0] = Buffers[0];
+    NewNumbers[0] = Numbers[0];
+    Buffers = NewBuffers;
+    Numbers = NewNumbers;
+    Segments = NewSegments;
+    Capacity = Entries;
+    return STATUS_SUCCESS;
+}
+
 /* Reads the base record, its attribute list and every record the list names. */
 NTSTATUS
 ShapeVerifier::LoadFile(_In_ ULONGLONG Base)
@@ -395,6 +434,9 @@ ShapeVerifier::LoadFile(_In_ ULONGLONG Base)
     Status = LoadList(List);
     if (!NT_SUCCESS(Status))
         return Fail(NtfsShapeListUnreadable, Base, (ULONG)Status);
+    Status = Reserve(ListLength / FIELD_OFFSET(AttributeListEx, Padding) + 1);
+    if (!NT_SUCCESS(Status))
+        return Status;
 
     for (ULONG Position = 0; Position < ListLength;)
     {
@@ -416,7 +458,7 @@ ShapeVerifier::LoadFile(_In_ ULONGLONG Base)
         {
             PFileRecordHeader Extension;
 
-            if (Count == SHAPE_MAX_RECORDS)
+            if (Count == Capacity)
                 return Fail(NtfsShapeListEntryBad, Base, Position);
             Buffers[Count] = new(PagedPool, TAG_NTFS) UCHAR[RecordSize];
             if (!Buffers[Count])
@@ -595,8 +637,6 @@ ShapeVerifier::CollectSegments(_In_ ULONG Type,
 NTSTATUS
 ShapeVerifier::CheckMappings()
 {
-    ShapeSegment Segments[SHAPE_MAX_RECORDS];
-
     for (ULONG Index = 0; Index < Count; Index++)
     {
         ULONG Offset = 0;
@@ -613,8 +653,8 @@ ShapeVerifier::CheckMappings()
             if (!Attr->IsNonResident || Attr->NonResident.FirstVCN != 0)
                 continue;
             Found = CollectSegments(Attr->AttributeType, AttrName(Attr), Attr->NameLength,
-                                    Segments, RTL_NUMBER_OF(Segments));
-            if (Found > RTL_NUMBER_OF(Segments))
+                                    Segments, Capacity);
+            if (Found > Capacity)
                 return Fail(NtfsShapeMappingGap, Numbers[Index], Attr->AttributeType);
             Allocated = Attr->NonResident.AllocatedSize;
             if (Allocated % ClusterSize || Attr->NonResident.DataSize > Allocated)
@@ -793,7 +833,6 @@ ShapeVerifier::CheckNode(_In_ PIndexNodeHeader Node,
 NTSTATUS
 ShapeVerifier::VerifyIndex(_In_ ULONGLONG Base, _In_ PCWSTR IndexName, _In_ ULONG Flags)
 {
-    ShapeSegment Segments[SHAPE_MAX_RECORDS];
     UCHAR NameLength = 0;
     PAttribute Root = NULL, BitmapAttr = NULL;
     ULONGLONG RootRecord = Base;
@@ -856,8 +895,8 @@ ShapeVerifier::VerifyIndex(_In_ ULONGLONG Base, _In_ PCWSTR IndexName, _In_ ULON
         goto Done;
 
     /* A child needs the allocation and its bitmap. */
-    Found = CollectSegments(TypeIndexAllocation, IndexName, NameLength, Segments, RTL_NUMBER_OF(Segments));
-    if (!Found || Found > RTL_NUMBER_OF(Segments) || !BitmapAttr)
+    Found = CollectSegments(TypeIndexAllocation, IndexName, NameLength, Segments, Capacity);
+    if (!Found || Found > Capacity || !BitmapAttr)
     {
         Status = Fail(NtfsShapeIndexRootBad, RootRecord, Found);
         goto Done;

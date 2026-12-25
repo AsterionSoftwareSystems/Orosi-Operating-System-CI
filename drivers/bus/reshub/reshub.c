@@ -1194,6 +1194,9 @@ RhAccessSpbConnection(
                 Status = RhExecuteSpbTransfers(Context, TransferList->Transfers, TransferList->TransferCount, &BytesTransferred);
             if (NT_SUCCESS(Status))
                 Irp->IoStatus.Information = BytesTransferred;
+
+            /* the length counts what was transferred, and there is nothing to copy back */
+            Irp->Flags &= ~IRP_INPUT_OPERATION;
             return Status;
 
         default:
@@ -1268,7 +1271,8 @@ RhDeviceControl(
             break;
 
         case IOCTL_RH_REGISTER_CONNECTION:
-            Status = RhRegisterConnection(Irp, IrpStack);
+            /* only the drivers of buses describe connections */
+            Status = Irp->RequestorMode == KernelMode ? RhRegisterConnection(Irp, IrpStack) : STATUS_INVALID_DEVICE_REQUEST;
             break;
 
         default:

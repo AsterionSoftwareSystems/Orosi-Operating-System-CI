@@ -32,8 +32,10 @@ list(APPEND SOURCE
     msiquery.c
     package.c
     patch.c
+    pending.c
     record.c
     registry.c
+    restore.c
     script.c
     select.c
     source.c
@@ -54,10 +56,14 @@ set(IDL_FLAGS ${IDL_FLAGS} --prefix-server=s_)
 add_rpc_files(client winemsi.idl)
 add_rpc_files(server winemsi.idl)
 set(IDL_FLAGS ${OLD_IDL_FLAGS})
+include_directories(${REACTOS_SOURCE_DIR}/sdk/include/reactos/idl)
+add_rpc_files(client ${REACTOS_SOURCE_DIR}/sdk/include/reactos/idl/msiuser.idl)
 
 list(APPEND PCH_SKIP_SOURCE
     custom.c    # Need custom defines for WIN32_NO_STATUS
     suminfo.c   # The only file without NONAMELESSUNION
+    userservice.c
+    ${CMAKE_CURRENT_BINARY_DIR}/msiuser_c.c
     ${BISON_cond_OUTPUTS}
     ${BISON_sql_OUTPUTS}
     ${CMAKE_CURRENT_BINARY_DIR}/msiserver_i.c

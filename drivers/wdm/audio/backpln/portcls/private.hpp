@@ -201,6 +201,26 @@ PMINIPORTWAVECYCLIC
 GetWaveCyclicMiniport(
     IN IPortWaveCyclic* iface);
 
+/* A wave format is as long as its kind needs; FormatSize itself is checked before */
+BOOLEAN
+PcIsFormatComplete(
+    IN const KSDATAFORMAT *Format);
+
+/* Copy from and to the caller of a request */
+NTSTATUS
+PcReadRequest(
+    IN PIRP Irp,
+    OUT PVOID Target,
+    IN const VOID *Source,
+    IN ULONG Length);
+
+NTSTATUS
+PcWriteResult(
+    IN PIRP Irp,
+    OUT PVOID Target,
+    IN const VOID *Source,
+    IN ULONG Length);
+
 PVOID
 AllocateItem(
     IN POOL_TYPE PoolType,
@@ -498,9 +518,8 @@ PcCompletePropertyRequestContext(
 template<typename... Interfaces>
 class CUnknownImpl : public Interfaces...
 {
-private:
-    volatile LONG m_Ref;
 protected:
+    volatile LONG m_Ref;
     CUnknownImpl() :
         m_Ref(0)
     {
@@ -527,5 +546,35 @@ public:
         return Ref;
     }
 };
+
+/* The requests of one pin that change it run one after the other */
+class CPinLock
+{
+public:
+    CPinLock(PKMUTEX Mutex) : m_Mutex(KeGetCurrentIrql() < DISPATCH_LEVEL ? Mutex : NULL)
+    {
+        if (m_Mutex)
+            KeWaitForSingleObject(m_Mutex, Executive, KernelMode, FALSE, NULL);
+    }
+    ~CPinLock()
+    {
+        if (m_Mutex)
+            KeReleaseMutex(m_Mutex, FALSE);
+    }
+private:
+    PKMUTEX m_Mutex;
+};
+
+NTSTATUS
+PcHandlePinProperty(
+    IN PKMUTEX Mutex,
+    IN PIRP Irp,
+    IN PSUBDEVICE_DESCRIPTOR Descriptor);
+
+extern "C"
+{
+NTKERNELAPI NTSTATUS NTAPI PsAcquireProcessExitSynchronization(_Inout_ PEPROCESS Process);
+NTKERNELAPI VOID NTAPI PsReleaseProcessExitSynchronization(_Inout_ PEPROCESS Process);
+}
 
 #endif /* PORTCLS_PRIVATE_H */

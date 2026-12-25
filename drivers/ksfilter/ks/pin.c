@@ -43,6 +43,7 @@ typedef struct
     IKsFilter * Filter;
     KMUTEX ProcessingMutex;
     PFILE_OBJECT FileObject;
+    PFILE_OBJECT FilterFileObject;
 
     PKSGATE AttachedGate;
     BOOL OrGate;
@@ -468,7 +469,12 @@ IKsPin_PinStatePropertyHandler(
                 This->Pin.DeviceState = *NewState;
 
                 if (*NewState == KSSTATE_STOP)
+                {
+                    KsPinAcquireProcessingMutex(&This->Pin);
                     IKsPin_FlushQueuedIrps(This);
+                    IKsPin_EjectStreamPointer(&This->LeadingEdgeStreamPointer, STATUS_SUCCESS);
+                    KsPinReleaseProcessingMutex(&This->Pin);
+                }
             }
         }
         else
@@ -2432,7 +2438,6 @@ IKsPin_DispatchKsStream(
 {
     PKSPROCESSPIN_INDEXENTRY ProcessPinIndex;
     PKSSTREAM_HEADER Header;
-    ULONG NumHeaders;
     PKSFILTER Filter;
     PIO_STACK_LOCATION IoStack;
     NTSTATUS Status = STATUS_SUCCESS;
@@ -2458,6 +2463,15 @@ IKsPin_DispatchKsStream(
 
     /* get current stack location */
     IoStack = IoGetCurrentIrpStackLocation(Irp);
+
+    /* data goes into a pin by writing and comes out of it by reading */
+    if (This->Pin.DataFlow != (IoStack->Parameters.DeviceIoControl.IoControlCode == IOCTL_KS_WRITE_STREAM ? KSPIN_DATAFLOW_IN : KSPIN_DATAFLOW_OUT))
+    {
+        Irp->IoStatus.Status = STATUS_INVALID_DEVICE_REQUEST;
+        Irp->IoStatus.Information = 0;
+        CompleteRequest(Irp, IO_NO_INCREMENT);
+        return STATUS_INVALID_DEVICE_REQUEST;
+    }
 
     if (KspIs32bitRequest(Irp))
     {
@@ -2496,30 +2510,29 @@ IKsPin_DispatchKsStream(
         DPRINT("NoHeader Canceling Irp %p\n", Irp);
         Irp->IoStatus.Status = STATUS_INSUFFICIENT_RESOURCES;
         CompleteRequest(Irp, IO_NO_INCREMENT);
-        return Status;
+        return STATUS_INSUFFICIENT_RESOURCES;
     }
 
-    /* calculate num headers */
-    NumHeaders = IoStack->Parameters.DeviceIoControl.OutputBufferLength / Header->Size;
-
-    /* assume headers of same length */
-    ASSERT(IoStack->Parameters.DeviceIoControl.OutputBufferLength % Header->Size == 0);
-
     /* FIXME support multiple stream headers */
-    ASSERT(NumHeaders == 1);
+    if (IoStack->Parameters.DeviceIoControl.OutputBufferLength != Header->Size)
+    {
+        Irp->IoStatus.Status = STATUS_NOT_IMPLEMENTED;
+        Irp->IoStatus.Information = 0;
+        CompleteRequest(Irp, IO_NO_INCREMENT);
+        return STATUS_NOT_IMPLEMENTED;
+    }
 
     if (Irp->RequestorMode == UserMode)
     {
-        /* prepare header */
-        if (Irp->MdlAddress)
-            Header->Data = MmGetSystemAddressForMdlSafe(Irp->MdlAddress, NormalPagePriority);
+        /* prepare header; one without memory has no address either */
+        Header->Data = Irp->MdlAddress ? MmGetSystemAddressForMdlSafe(Irp->MdlAddress, NormalPagePriority) : NULL;
 
         if (Irp->MdlAddress && !Header->Data)
         {
             DPRINT("NoHeader->Data Canceling Irp %p\n", Irp);
             Irp->IoStatus.Status = STATUS_INSUFFICIENT_RESOURCES;
             CompleteRequest(Irp, IO_NO_INCREMENT);
-            return Status;
+            return STATUS_INSUFFICIENT_RESOURCES;
         }
 
     }
@@ -2589,8 +2602,6 @@ IKsPin_DispatchDeviceIoControl(
     PKSIOBJECT_HEADER ObjectHeader;
     IKsPinImpl * This;
     NTSTATUS Status;
-    UNICODE_STRING GuidString;
-    PKSPROPERTY Property;
     KSRESET ResetValue;
     ULONG SetCount = 0;
 
@@ -2651,18 +2662,7 @@ IKsPin_DispatchDeviceIoControl(
         return Status;
     }
 
-    /* get property from input buffer */
-    Property = (PKSPROPERTY)IoStack->Parameters.DeviceIoControl.Type3InputBuffer;
-
-    /* sanity check */
-    ASSERT(IoStack->Parameters.DeviceIoControl.InputBufferLength >= sizeof(KSIDENTIFIER));
     ASSERT(This->Pin.Descriptor->AutomationTable);
-
-    if (!NT_SUCCESS(RtlStringFromGUID(&Property->Set, &GuidString)))
-        RtlInitEmptyUnicodeString(&GuidString, NULL, 0);
-    DPRINT("IKsPin_DispatchDeviceIoControl property Set |%S| Id %u Flags %x\n", GuidString.Buffer, Property->Id, Property->Flags);
-    RtlFreeUnicodeString(&GuidString);
-
 
     if (IoStack->Parameters.DeviceIoControl.IoControlCode == IOCTL_KS_METHOD)
     {
@@ -2701,10 +2701,6 @@ IKsPin_DispatchDeviceIoControl(
     }
     else
     {
-        /* sanity check */
-        ASSERT(IoStack->Parameters.DeviceIoControl.IoControlCode == IOCTL_KS_ENABLE_EVENT ||
-               IoStack->Parameters.DeviceIoControl.IoControlCode == IOCTL_KS_DISABLE_EVENT);
-
         if (IoStack->Parameters.DeviceIoControl.IoControlCode == IOCTL_KS_ENABLE_EVENT)
         {
             /* call enable event handlers */
@@ -2717,17 +2713,16 @@ IKsPin_DispatchDeviceIoControl(
                                     NULL,
                                     This->Pin.Descriptor->AutomationTable->EventItemSize);
         }
-        else
+        else if (IoStack->Parameters.DeviceIoControl.IoControlCode == IOCTL_KS_DISABLE_EVENT)
         {
             /* disable event handler */
             Status = KsDisableEvent(Irp, &This->BasicHeader.EventList, KSEVENTS_SPINLOCK, &This->BasicHeader.EventListLock);
         }
+        else
+        {
+            Status = STATUS_INVALID_DEVICE_REQUEST;
+        }
     }
-
-    if (!NT_SUCCESS(RtlStringFromGUID(&Property->Set, &GuidString)))
-        RtlInitEmptyUnicodeString(&GuidString, NULL, 0);
-    DPRINT("IKsPin_DispatchDeviceIoControl property Set |%S| Id %u Flags %x Status %lx ResultLength %lu\n", GuidString.Buffer, Property->Id, Property->Flags, Status, Irp->IoStatus.Information);
-    RtlFreeUnicodeString(&GuidString);
 
     if (Status != STATUS_PENDING)
     {
@@ -2749,6 +2744,7 @@ IKsPin_Close(
     PKSIOBJECT_HEADER ObjectHeader;
     PKSOBJECT_CREATE_ITEM CreateItems;
     IKsPinImpl * This;
+    PFILE_OBJECT FilterFileObject;
     NTSTATUS Status = STATUS_SUCCESS;
 
     /* get current irp stack */
@@ -2811,8 +2807,10 @@ IKsPin_Close(
     CompleteRequest(Irp, IO_NO_INCREMENT);
 
     CreateItems = This->CreateItems;
+    FilterFileObject = This->FilterFileObject;
     KsFreeObjectHeader(ObjectHeader);
     FreeItem(CreateItems);
+    ObDereferenceObject(FilterFileObject);
 
     return Status;
 }
@@ -3329,6 +3327,9 @@ KspCreatePin(
         /* return failure code */
         return Status;
     }
+
+    This->FilterFileObject = IoStack->FileObject->RelatedFileObject;
+    ObReferenceObject(This->FilterFileObject);
 
     return Status;
 }

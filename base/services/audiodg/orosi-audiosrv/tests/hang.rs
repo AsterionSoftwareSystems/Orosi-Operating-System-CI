@@ -6,8 +6,8 @@
 //! Only the clock, the pages and the process are made up.
 
 use orosi_audio_engine::{mixer::Mixer, stream::{Port, Status, Stream}};
-use orosi_audio_proto::{format::Format, message::{Answer, Command, EndpointId, HandleNumber, StreamId}};
-use orosi_audiosrv::{engine::Fault, hub::{progress, Device, Error, Host, Hub, Order}, limits::Who};
+use orosi_audio_proto::{format::Format, message::{Answer, Command, HandleNumber, StreamId}};
+use orosi_audiosrv::{engine::Fault, hub::{progress, Device, DeviceNumber, Error, Host, Hub, Mark, NoPin, Note, Order}, limits::Who};
 use std::{cell::Cell, num::NonZeroU32, rc::Rc};
 
 const DEVICE: [u8; 16] = [3, 0, 2, 0, 0x80, 0xBB, 0, 0, 0, 0xDC, 5, 0, 8, 0, 32, 0];
@@ -44,18 +44,24 @@ impl Host for World {
             Command::Stop(s) => m.get(s).unwrap().stop(),
             Command::Reset(s) => m.get(s).unwrap().reset(),
             Command::Close(s) => m.remove(s).is_some(),
+            Command::OpenDevice { .. } => return Ok(Answer::Opened(NonZeroU32::MAX)),
             _ => true,
         };
         Ok(if ok { Answer::Done } else { Answer::WrongState })
     }
+    fn device(&mut self, _: DeviceNumber) -> Option<Device> { Some(Device { format: Format::parse(&DEVICE).unwrap(), period: NonZeroU32::new(PERIOD).unwrap() }) }
+    fn pin(&mut self, _: &u32, _: DeviceNumber, _: &Device) -> Result<HandleNumber, NoPin> { Ok(NonZeroU32::MIN) }
+    fn note(&mut self, _: Note) {}
+    fn device_leaves(&mut self) -> Option<DeviceNumber> { None }
+    fn device_closed(&mut self, _: DeviceNumber, _: u64) {}
     fn end(&mut self, _: &u32) { self.mixer = None }
     fn ended(&mut self, _: &u32, _: u32) -> bool { self.mixer.is_none() }
     fn make(&mut self, _: usize) -> Option<Rc<Page>> { let p = Rc::new(Page::default()); self.made = Some(p.clone()); Some(p) }
     fn give(&mut self, _: &u32, _: &Rc<Page>) -> Option<(HandleNumber, HandleNumber)> { Some((NonZeroU32::MIN, NonZeroU32::MAX)) }
     fn give_event(&mut self, _: &u32, _: &Rc<Page>) -> Option<HandleNumber> { None }
-    fn mark(&mut self, s: &Rc<Page>) -> Option<u64> {
+    fn mark(&mut self, s: &Rc<Page>) -> Mark {
         let v = s.status.get();
-        (!v.faulted).then(|| progress(v.consumed, v.lost))
+        if v.faulted { Mark::Faulted } else { Mark::At(progress(v.consumed, v.lost)) }
     }
     fn invalidate(&mut self, s: &Rc<Page>) { s.invalid.set(true) }
 }
@@ -63,12 +69,12 @@ impl Host for World {
 struct Run { hub: Hub<World>, ms: u64 }
 impl Run {
     fn new() -> Self {
-        Self { hub: Hub::new(World::default(), Device { id: EndpointId::MIN, format: Format::parse(&DEVICE).unwrap(), period: PERIOD }), ms: 1000 }
+        Self { hub: Hub::new(World::default()), ms: 1000 }
     }
     fn play(&mut self, process: u64) -> Result<Rc<Page>, Error> { self.start(process).map(|(_, p)| p) }
     fn start(&mut self, process: u64) -> Result<(StreamId, Rc<Page>), Error> {
         let who = Who { process, user: b"u", weak: true };
-        let (id, p) = self.hub.open(who, Format::parse(&DEVICE).unwrap(), NonZeroU32::new(4800).unwrap(), self.ms)?;
+        let (id, _, p) = self.hub.open(who, NonZeroU32::MIN, Format::parse(&DEVICE).unwrap(), NonZeroU32::new(4800).unwrap(), self.ms)?;
         let p = p.clone();
         self.hub.order(process, id, Order::Start, self.ms)?;
         Ok((id, p))
@@ -157,4 +163,59 @@ fn a_program_that_always_begins_again_is_no_hang() {
         }
         assert!(!p.invalid.get(), "a healthy engine was ended, close {close}");
     }
+}
+
+/// Whatever a program writes and orders, a healthy engine is never ended for it, and a bystander keeps playing.
+#[test]
+fn random_programs_never_look_like_a_hang() {
+    let mut x: u64 = 0x9E3779B97F4A7C15;
+    let mut rnd = move |n: u64| { x ^= x << 13; x ^= x >> 7; x ^= x << 17; x % n };
+    let mut faults = 0;
+    let mut orders = 0;
+    for round in 0..24 {
+        let mut r = Run::new();
+        let quiet = r.play(99).unwrap(); // never writes, never orders
+        let mut mine: Vec<(u64, StreamId, Rc<Page>, u64)> = Vec::new();
+        for n in 1..=4u64 {
+            let rate = [8000u32, 11025, 22050, 44100, 48000, 96000, 192000, 384000][rnd(8) as usize];
+            let ch = 1 + rnd(8) as u16;
+            let mut b = vec![3u8, 0]; b.extend(ch.to_le_bytes()); b.extend(rate.to_le_bytes());
+            b.extend((rate * ch as u32 * 4).to_le_bytes()); b.extend((ch * 4).to_le_bytes()); b.extend(32u16.to_le_bytes());
+            let cap = [1u32, 7, 480, 4800, 50000][rnd(5) as usize];
+            let Ok((id, _, p)) = r.hub.open(Who { process: n, user: b"u", weak: false }, NonZeroU32::MIN, Format::parse(&b).unwrap(), NonZeroU32::new(cap).unwrap(), r.ms) else { continue };
+            mine.push((n, id, p.clone(), cap as u64));
+        }
+        assert!(!mine.is_empty());
+        for _ in 0..300 {
+            for (n, id, p, cap) in &mine {
+                let used = p.written.get().saturating_sub(p.status.get().consumed);
+                match rnd(12) {
+                    0 | 1 => { orders += 1; let _ = r.hub.order(*n, *id, Order::Start, r.ms); }
+                    2 => { let _ = r.hub.order(*n, *id, Order::Stop, r.ms); }
+                    3 => { let _ = r.hub.order(*n, *id, Order::Reset, r.ms); }
+                    4 if round % 4 == 0 && rnd(40) == 0 => { p.written.set(rnd(u64::MAX)); faults += 1; }
+                    5..=8 => p.written.set(p.written.get().wrapping_add(rnd(cap.saturating_sub(used) + 1))),
+                    _ => (),
+                }
+            }
+            r.pass(10 * (1 + rnd(12)), |_| ());
+        }
+        assert_eq!(r.hub.host.started, 1, "round {round}: a healthy engine was ended");
+        assert!(!quiet.invalid.get());
+        for (_, _, p, _) in &mine { assert!(!p.invalid.get()) }
+    }
+    assert!(faults > 0 && orders > 500);
+}
+
+/// One stream that really stands still is noticed although the others move.
+#[test]
+fn one_dead_stream_among_living_ones_ends_the_engine() {
+    let mut r = Run::new();
+    let (a, b) = (r.play(1).unwrap(), r.play(2).unwrap());
+    r.pass(1000, |_| ());
+    let stuck = Status { consumed: 0, lost: 1, ..Status::default() };
+    r.pass(500, |_| ());
+    assert!(!b.invalid.get());
+    for _ in 0..25 { r.pass(90, |_| ()); a.status.set(stuck); r.ms += 10; r.hub.slice(r.ms); }
+    assert!(b.invalid.get() || r.hub.host.mixer.is_none());
 }

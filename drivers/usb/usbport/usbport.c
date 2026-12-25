@@ -1478,6 +1478,7 @@ USBPORT_FlushDoneTransfers(IN PDEVICE_OBJECT FdoDevice)
             if (Endpoint)
             {
                 KeAcquireSpinLockAtDpcLevel(&Endpoint->EndpointSpinLock);
+                InterlockedIncrement(&Endpoint->PinCount);
                 if (Transfer->TransferLink.Flink != NULL &&
                     Transfer->TransferLink.Blink != NULL)
                 {
@@ -1531,6 +1532,9 @@ USBPORT_FlushDoneTransfers(IN PDEVICE_OBJECT FdoDevice)
                                                   Endpoint,
                                                   INVALIDATE_ENDPOINT_WORKER_DPC);
             }
+
+            if (Endpoint)
+                InterlockedDecrement(&Endpoint->PinCount);
         }
     }
 
@@ -1647,6 +1651,13 @@ USBPORT_QueueDoneTransfer(IN PUSBPORT_TRANSFER Transfer,
      */
     Transfer->USBDStatus = USBDStatus;
 
+    if ((Transfer->Flags & TRANSFER_FLAG_SPLITED) &&
+        (USBDStatus != USBD_STATUS_SUCCESS ||
+         Transfer->CompletedTransferLen < Transfer->TransferParameters.TransferBufferLength))
+    {
+        InterlockedOr((volatile LONG *)&Transfer->ParentTransfer->Flags, TRANSFER_FLAG_SPLIT_ENDED);
+    }
+
     ExInterlockedInsertTailList(&FdoExtension->DoneTransferList,
                                 &Transfer->DoneLink,
                                 &FdoExtension->DoneTransferSpinLock);
@@ -1694,7 +1705,7 @@ USBPORT_DpcHandler(IN PDEVICE_OBJECT FdoDevice)
         }
         else
         {
-            InterlockedIncrement(&Endpoint->TimeoutPin);
+            InterlockedIncrement(&Endpoint->PinCount);
             InsertTailList(&List, &Endpoint->DispatchLink);
 
             if (Endpoint->WorkerLink.Flink && Endpoint->WorkerLink.Blink)
@@ -1723,7 +1734,7 @@ USBPORT_DpcHandler(IN PDEVICE_OBJECT FdoDevice)
 
         USBPORT_EndpointWorker(Endpoint, TRUE);
         USBPORT_FlushPendingTransfers(Endpoint);
-        InterlockedDecrement(&Endpoint->TimeoutPin);
+        InterlockedDecrement(&Endpoint->PinCount);
     }
 
     KeAcquireSpinLockAtDpcLevel(&FdoExtension->EndpointListSpinLock);
@@ -2291,16 +2302,18 @@ USBPORT_QueueTtClear(IN PUSBPORT_ENDPOINT Endpoint)
     return TRUE;
 }
 
-VOID
+BOOLEAN
 NTAPI
 USBPORT_WorkerThreadHandler(IN PDEVICE_OBJECT FdoDevice)
 {
     PUSBPORT_DEVICE_EXTENSION FdoExtension;
     PUSBPORT_REGISTRATION_PACKET Packet;
     PLIST_ENTRY workerList;
+    PLIST_ENTRY Entry;
     KIRQL OldIrql;
     PUSBPORT_ENDPOINT Endpoint;
-    LIST_ENTRY list;
+    ULONG Waiting = 0;
+    ULONG Count;
     BOOLEAN Result;
 
     DPRINT_CORE("USBPORT_WorkerThreadHandler: ...\n");
@@ -2317,8 +2330,6 @@ USBPORT_WorkerThreadHandler(IN PDEVICE_OBJECT FdoDevice)
 
     KeReleaseSpinLock(&FdoExtension->MiniportSpinLock, OldIrql);
 
-    InitializeListHead(&list);
-
     USBPORT_FlushAllEndpoints(FdoDevice);
 
     while (TRUE)
@@ -2328,7 +2339,12 @@ USBPORT_WorkerThreadHandler(IN PDEVICE_OBJECT FdoDevice)
 
         workerList = &FdoExtension->WorkerList;
 
-        if (IsListEmpty(workerList))
+        Count = 0;
+        for (Entry = workerList->Flink; Entry != workerList; Entry = Entry->Flink)
+            Count++;
+
+        /* Done when every endpoint in the list has said in a row that it has to wait */
+        if (Waiting >= Count)
             break;
 
         Endpoint = CONTAINING_RECORD(workerList->Flink,
@@ -2348,32 +2364,17 @@ USBPORT_WorkerThreadHandler(IN PDEVICE_OBJECT FdoDevice)
 
         if (Result)
         {
-            if (Endpoint->FlushAbortLink.Flink == NULL ||
-                Endpoint->FlushAbortLink.Blink == NULL)
-            {
-                InsertTailList(&list, &Endpoint->FlushAbortLink);
-            }
-        }
-
-        while (!IsListEmpty(&list))
-        {
-            Endpoint = CONTAINING_RECORD(list.Flink,
-                                         USBPORT_ENDPOINT,
-                                         FlushAbortLink);
-
-            RemoveHeadList(&list);
-
-            Endpoint->FlushAbortLink.Flink = NULL;
-            Endpoint->FlushAbortLink.Blink = NULL;
+            Waiting++;
 
             if (Endpoint->WorkerLink.Flink == NULL ||
                 Endpoint->WorkerLink.Blink == NULL)
             {
-                InsertTailList(&FdoExtension->WorkerList,
-                               &Endpoint->WorkerLink);
-
-                USBPORT_SignalWorkerThread(FdoDevice);
+                InsertTailList(workerList, &Endpoint->WorkerLink);
             }
+        }
+        else
+        {
+            Waiting = 0;
         }
 
         KeReleaseSpinLockFromDpcLevel(&FdoExtension->EndpointListSpinLock);
@@ -2383,7 +2384,10 @@ USBPORT_WorkerThreadHandler(IN PDEVICE_OBJECT FdoDevice)
     KeReleaseSpinLockFromDpcLevel(&FdoExtension->EndpointListSpinLock);
     KeLowerIrql(OldIrql);
 
-    USBPORT_FlushClosedEndpointList(FdoDevice);
+    if (USBPORT_FlushClosedEndpointList(FdoDevice))
+        return TRUE;
+
+    return Waiting != 0;
 }
 
 VOID
@@ -2581,9 +2585,14 @@ USBPORT_WorkerThread(IN PVOID StartContext)
     PUSBPORT_DEVICE_EXTENSION FdoExtension;
     LARGE_INTEGER OldTime;
     LARGE_INTEGER NewTime;
+    LARGE_INTEGER RetryTime;
+    BOOLEAN Retry = FALSE;
     KIRQL OldIrql;
 
     DPRINT_CORE("USBPORT_WorkerThread ...\n");
+
+    /* One frame */
+    RetryTime.QuadPart = -10000;
 
     FdoDevice = StartContext;
     FdoExtension = FdoDevice->DeviceExtension;
@@ -2598,18 +2607,20 @@ USBPORT_WorkerThread(IN PVOID StartContext)
                               Suspended,
                               KernelMode,
                               FALSE,
-                              NULL);
-
-        if (FdoExtension->Flags & USBPORT_FLAG_WORKER_THREAD_EXIT)
-        {
-            break;
-        }
+                              Retry ? &RetryTime : NULL);
 
         KeQuerySystemTime(&NewTime);
 
         KeAcquireSpinLock(&FdoExtension->WorkerThreadEventSpinLock, &OldIrql);
         KeClearEvent(&FdoExtension->WorkerThreadEvent);
         KeReleaseSpinLock(&FdoExtension->WorkerThreadEventSpinLock, OldIrql);
+
+        /* Only after the clear: a stop that comes in between must not lose its signal. */
+        if (FdoExtension->WorkerThreadStop && !Retry)
+        {
+            break;
+        }
+
         DPRINT_CORE("USBPORT_WorkerThread: run\n");
 
         if (FdoExtension->MiniPortFlags & USBPORT_MPFLAG_INTERRUPTS_ENABLED)
@@ -2625,9 +2636,9 @@ USBPORT_WorkerThread(IN PVOID StartContext)
             }
         }
 
-        USBPORT_WorkerThreadHandler(FdoDevice);
+        Retry = USBPORT_WorkerThreadHandler(FdoDevice);
     }
-    while (!(FdoExtension->Flags & USBPORT_FLAG_WORKER_THREAD_ON));
+    while (Retry || !FdoExtension->WorkerThreadStop);
 
     PsTerminateSystemThread(0);
 }
@@ -2682,7 +2693,7 @@ USBPORT_StopWorkerThread(IN PDEVICE_OBJECT FdoDevice)
         return;
     }
 
-    FdoExtension->Flags |= USBPORT_FLAG_WORKER_THREAD_EXIT;
+    FdoExtension->WorkerThreadStop = TRUE;
     USBPORT_SignalWorkerThread(FdoDevice);
     Status = ZwWaitForSingleObject(ThreadHandle, FALSE, NULL);
 #if DBG
@@ -2691,7 +2702,7 @@ USBPORT_StopWorkerThread(IN PDEVICE_OBJECT FdoDevice)
     ZwClose(ThreadHandle);
     FdoExtension->WorkerThreadHandle = NULL;
     FdoExtension->WorkerThread = NULL;
-    FdoExtension->Flags &= ~USBPORT_FLAG_WORKER_THREAD_EXIT;
+    FdoExtension->WorkerThreadStop = FALSE;
 }
 
 VOID
@@ -2906,7 +2917,7 @@ USBPORT_TimeoutAllEndpoints(IN PDEVICE_OBJECT FdoDevice)
         Endpoint = CONTAINING_RECORD(Entry, USBPORT_ENDPOINT, EndpointLink);
         /* TimerFlagsSpinLock serializes the use of TimeoutLink. Pin while
          * holding the list lock, also used by DeleteEndpoint's final check. */
-        InterlockedIncrement(&Endpoint->TimeoutPin);
+        InterlockedIncrement(&Endpoint->PinCount);
         InsertTailList(&Endpoints, &Endpoint->TimeoutLink);
     }
     KeReleaseSpinLock(&FdoExtension->EndpointListSpinLock, OldIrql);
@@ -2927,7 +2938,7 @@ USBPORT_TimeoutAllEndpoints(IN PDEVICE_OBJECT FdoDevice)
             USBPORT_FlushCancelList(Endpoint);
         if (Expired)
             USBPORT_InvalidateEndpointHandler(FdoDevice, Endpoint, INVALIDATE_ENDPOINT_WORKER_THREAD);
-        InterlockedDecrement(&Endpoint->TimeoutPin);
+        InterlockedDecrement(&Endpoint->PinCount);
     }
 }
 
@@ -3440,12 +3451,7 @@ USBPORT_MiniportCompleteTransfer(IN PVOID MiniPortExtension,
                                  IN ULONG TransferLength)
 {
     PUSBPORT_TRANSFER Transfer;
-    PUSBPORT_TRANSFER ParentTransfer;
-    PUSBPORT_TRANSFER SplitTransfer;
     PUSBPORT_DUMP_CONTEXT DumpContext;
-    PLIST_ENTRY SplitHead;
-    PLIST_ENTRY Entry;
-    KIRQL OldIrql;
 
     DPRINT_CORE("USBPORT_MiniportCompleteTransfer: USBDStatus - %x, TransferLength - %x\n",
                 USBDStatus,
@@ -3508,44 +3514,6 @@ USBPORT_MiniportCompleteTransfer(IN PVOID MiniPortExtension,
 
     Transfer->CompletedTransferLen = TransferLength;
 
-    if (((Transfer->Flags & TRANSFER_FLAG_SPLITED) == 0) ||
-        TransferLength >= Transfer->TransferParameters.TransferBufferLength)
-    {
-        goto Exit;
-    }
-
-    ParentTransfer = Transfer->ParentTransfer;
-
-    KeAcquireSpinLock(&ParentTransfer->TransferSpinLock, &OldIrql);
-
-    if (IsListEmpty(&ParentTransfer->SplitTransfersList))
-    {
-        KeReleaseSpinLock(&ParentTransfer->TransferSpinLock, OldIrql);
-        goto Exit;
-    }
-
-    SplitHead = &ParentTransfer->SplitTransfersList;
-    Entry = SplitHead->Flink;
-
-    while (Entry && !IsListEmpty(SplitHead))
-    {
-        SplitTransfer = CONTAINING_RECORD(Entry,
-                                          USBPORT_TRANSFER,
-                                          SplitLink);
-
-        if (!(SplitTransfer->Flags & TRANSFER_FLAG_SUBMITED))
-        {
-            DPRINT_CORE("USBPORT_MiniportCompleteTransfer: SplitTransfer->Flags - %X\n",
-                    SplitTransfer->Flags);
-            //Add TRANSFER_FLAG_xxx
-        }
-
-        Entry = Entry->Flink;
-    }
-
-    KeReleaseSpinLock(&ParentTransfer->TransferSpinLock, OldIrql);
-
-Exit:
     USBPORT_QueueDoneTransfer(Transfer, USBDStatus, FALSE);
 }
 
@@ -3778,99 +3746,6 @@ USBPORT_IsInterruptTransferReusable(IN PUSBPORT_TRANSFER Transfer)
         return FALSE;
 
     return TRUE;
-}
-
-VOID
-NTAPI
-USBPORT_ResetTransferForResubmit(IN PUSBPORT_TRANSFER Transfer)
-{
-    /*
-     * Reset the transfer structure for resubmission.
-     * Keep: Endpoint, Urb, buffer pointers, direction, period
-     * Reset: Flags (completion-related), status, completed length
-     */
-
-    /* Clear completion and submission flags, keep REUSABLE */
-    Transfer->Flags &= ~(TRANSFER_FLAG_COMPLETED | TRANSFER_FLAG_SUBMITED |
-                         TRANSFER_FLAG_DMA_MAPPED | TRANSFER_FLAG_HIGH_SPEED);
-    Transfer->Flags |= TRANSFER_FLAG_REUSABLE;
-
-    /* Reset status */
-    Transfer->USBDStatus = USBD_STATUS_SUCCESS;
-    Transfer->CompletedTransferLen = 0;
-
-    /* Reset DMA mapping state */
-    Transfer->MapRegisterBase = NULL;
-    Transfer->NumberOfMapRegisters = 0;
-
-    /* Reset link pointers */
-    Transfer->TransferLink.Flink = NULL;
-    Transfer->TransferLink.Blink = NULL;
-
-    /* Reset time tracking */
-    Transfer->Time.QuadPart = 0;
-}
-
-VOID
-NTAPI
-USBPORT_ResubmitInterruptTransfer(IN PUSBPORT_TRANSFER Transfer)
-{
-    PUSBPORT_ENDPOINT Endpoint;
-    PDEVICE_OBJECT FdoDevice;
-    PUSBPORT_DEVICE_EXTENSION FdoExtension;
-    KIRQL OldIrql;
-
-    if (!Transfer || !Transfer->Endpoint)
-        return;
-
-    Endpoint = Transfer->Endpoint;
-    FdoDevice = Endpoint->FdoDevice;
-    FdoExtension = FdoDevice->DeviceExtension;
-
-    DPRINT_CORE("USBPORT_ResubmitInterruptTransfer: Transfer - %p, Endpoint - %p\n",
-                Transfer, Endpoint);
-
-    /* Reset the transfer for resubmission */
-    USBPORT_ResetTransferForResubmit(Transfer);
-
-    KeAcquireSpinLock(&Endpoint->EndpointSpinLock, &OldIrql);
-
-    /* Check endpoint is still healthy */
-    if (Endpoint->Flags & (ENDPOINT_FLAG_NUKE | ENDPOINT_FLAG_ABORTING |
-                           ENDPOINT_FLAG_CLOSED))
-    {
-        /* Endpoint is being torn down, don't resubmit */
-        KeReleaseSpinLock(&Endpoint->EndpointSpinLock, OldIrql);
-
-        /* Clear reusable flag and mark for normal completion/free */
-        Transfer->Flags &= ~TRANSFER_FLAG_REUSABLE;
-        InterlockedExchange(&Endpoint->ReusableTransferInFlight, 0);
-        Endpoint->ReusableTransfer = NULL;
-
-        /* Free the transfer */
-        ExFreePoolWithTag(Transfer, USB_PORT_TAG);
-        return;
-    }
-
-    KeReleaseSpinLock(&Endpoint->EndpointSpinLock, OldIrql);
-
-    /*
-     * Queue straight to the map list; USBPORT_MapTransfer links the mapped
-     * transfer into Endpoint->TransferList itself. Parking it on the
-     * endpoint list first meant unlinking it again under the map lock,
-     * mutating Endpoint->TransferList under the wrong lock.
-     */
-    KeAcquireSpinLock(&FdoExtension->MapTransferSpinLock, &OldIrql);
-    InsertTailList(&FdoExtension->MapTransferList, &Transfer->TransferLink);
-    KeReleaseSpinLock(&FdoExtension->MapTransferSpinLock, OldIrql);
-
-    /* Flush the map transfer list */
-    USBPORT_FlushMapTransfers(FdoDevice);
-
-    /* Trigger endpoint worker to submit the transfer */
-    USBPORT_InvalidateEndpointHandler(FdoDevice,
-                                      Endpoint,
-                                      INVALIDATE_ENDPOINT_WORKER_DPC);
 }
 
 VOID
@@ -4342,6 +4217,7 @@ USBPORT_MapTransfer(IN PDEVICE_OBJECT FdoDevice,
     Transfer = Context;
 
     Urb = Transfer->Urb;
+    DeviceHandle = Urb->UrbHeader.UsbdDeviceHandle;
     Endpoint = Transfer->Endpoint;
     TransferLength = Transfer->TransferParameters.TransferBufferLength;
 
@@ -4451,6 +4327,11 @@ USBPORT_MapTransfer(IN PDEVICE_OBJECT FdoDevice,
                Transfer->TransferParameters.TransferBufferLength);
     }
 
+    InterlockedIncrement(&Endpoint->PinCount);
+
+    KeAcquireSpinLock(&Endpoint->EndpointSpinLock,
+                      &Endpoint->EndpointOldIrql);
+
     if (Endpoint->EndpointProperties.DeviceSpeed == UsbHighSpeed ||
         Endpoint->EndpointProperties.DeviceSpeed == UsbSuperSpeed)
     {
@@ -4459,10 +4340,15 @@ USBPORT_MapTransfer(IN PDEVICE_OBJECT FdoDevice,
 
     Transfer->Flags |= TRANSFER_FLAG_DMA_MAPPED;
 
+    KeReleaseSpinLock(&Endpoint->EndpointSpinLock,
+                      Endpoint->EndpointOldIrql);
+
     if (USBDStatus != USBD_STATUS_SUCCESS)
     {
         KeAcquireSpinLock(&Endpoint->EndpointSpinLock,
                           &Endpoint->EndpointOldIrql);
+        USBPORT_EndTransferMapping(Transfer);
+        InsertTailList(&Endpoint->TransferList, &Transfer->TransferLink);
         USBPORT_QueueDoneTransfer(Transfer, USBDStatus, TRUE);
         KeReleaseSpinLock(&Endpoint->EndpointSpinLock,
                           Endpoint->EndpointOldIrql);
@@ -4472,6 +4358,7 @@ USBPORT_MapTransfer(IN PDEVICE_OBJECT FdoDevice,
         KeAcquireSpinLock(&Endpoint->EndpointSpinLock,
                           &Endpoint->EndpointOldIrql);
 
+        USBPORT_EndTransferMapping(Transfer);
         USBPORT_SplitTransfer(FdoDevice, Endpoint, Transfer, &List);
 
         while (!IsListEmpty(&List))
@@ -4498,6 +4385,8 @@ USBPORT_MapTransfer(IN PDEVICE_OBJECT FdoDevice,
             KeAcquireSpinLock(&Endpoint->EndpointSpinLock,
                               &Endpoint->EndpointOldIrql);
 
+            USBPORT_EndTransferMapping(Transfer);
+            InsertTailList(&Endpoint->TransferList, &Transfer->TransferLink);
             USBPORT_QueueDoneTransfer(Transfer, USBDStatus, TRUE);
 
             KeReleaseSpinLock(&Endpoint->EndpointSpinLock,
@@ -4508,6 +4397,7 @@ USBPORT_MapTransfer(IN PDEVICE_OBJECT FdoDevice,
             KeAcquireSpinLock(&Endpoint->EndpointSpinLock,
                               &Endpoint->EndpointOldIrql);
 
+            USBPORT_EndTransferMapping(Transfer);
             InsertTailList(&Endpoint->TransferList, &Transfer->TransferLink);
 
             KeReleaseSpinLock(&Endpoint->EndpointSpinLock,
@@ -4515,15 +4405,15 @@ USBPORT_MapTransfer(IN PDEVICE_OBJECT FdoDevice,
         }
     }
 
-    DeviceHandle = Urb->UrbHeader.UsbdDeviceHandle;
-    InterlockedDecrement(&DeviceHandle->DeviceHandleLock);
-
     if (USBPORT_EndpointWorker(Endpoint, 0))
     {
         USBPORT_InvalidateEndpointHandler(FdoDevice,
                                           Endpoint,
                                           INVALIDATE_ENDPOINT_WORKER_THREAD);
     }
+
+    InterlockedDecrement(&DeviceHandle->DeviceHandleLock);
+    InterlockedDecrement(&Endpoint->PinCount);
 
     CallbackState = InterlockedExchange(&FdoExtension->MapTransferCallbackState,
                                         USBPORT_MAP_CALLBACK_DONE);
@@ -4614,15 +4504,25 @@ USBPORT_SubmitMapTransfer(IN PDEVICE_OBJECT FdoDevice)
         if (!NT_SUCCESS(Status))
         {
             PUSBPORT_DEVICE_HANDLE DeviceHandle = Transfer->Urb->UrbHeader.UsbdDeviceHandle;
+            PUSBPORT_ENDPOINT Endpoint = Transfer->Endpoint;
 
             DPRINT1("USBPORT_FlushMapTransfers: AllocateAdapterChannel failed (0x%lx)\n", Status);
             if (NT_SUCCESS(FlushStatus))
                 FlushStatus = Status;
 
+            InterlockedIncrement(&Endpoint->PinCount);
+            KeAcquireSpinLockAtDpcLevel(&Endpoint->EndpointSpinLock);
+            USBPORT_EndTransferMapping(Transfer);
+            InsertTailList(&Endpoint->TransferList, &Transfer->TransferLink);
             USBPORT_QueueDoneTransfer(Transfer,
                                       USBD_STATUS_INSUFFICIENT_RESOURCES,
                                       TRUE);
+            KeReleaseSpinLockFromDpcLevel(&Endpoint->EndpointSpinLock);
+            USBPORT_InvalidateEndpointHandler(FdoDevice,
+                                              Endpoint,
+                                              INVALIDATE_ENDPOINT_WORKER_THREAD);
             InterlockedDecrement(&DeviceHandle->DeviceHandleLock);
+            InterlockedDecrement(&Endpoint->PinCount);
             continue;
         }
 

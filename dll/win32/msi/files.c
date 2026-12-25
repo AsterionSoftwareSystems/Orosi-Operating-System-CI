@@ -332,6 +332,13 @@ static msi_file_state calculate_install_state( MSIPACKAGE *package, MSIFILE *fil
         TRACE("skipping %s (obsoleted by patch)\n", debugstr_w(file->File));
         return msifs_skipped;
     }
+#ifdef __REACTOS__
+    if (package->restoring && msi_restore_has_file( package, file->TargetPath ))
+    {
+        TRACE("keeping %s (restored)\n", debugstr_w(file->File));
+        return msifs_hashmatch;
+    }
+#endif
     if (msi_get_file_attributes( package, file->TargetPath ) == INVALID_FILE_ATTRIBUTES)
     {
         TRACE("installing %s (missing)\n", debugstr_w(file->File));
@@ -548,10 +555,15 @@ static UINT copy_install_file(MSIPACKAGE *package, MSIFILE *file, LPWSTR source)
         free( pathW );
 
         if (msi_copy_file( package, source, tmpfileW, FALSE ) &&
+#ifdef __REACTOS__
+            msi_plan_swap( package, file->TargetPath, tmpfileW ))
+        {
+#else
             msi_move_file( package, file->TargetPath, NULL, MOVEFILE_DELAY_UNTIL_REBOOT ) &&
             msi_move_file( package, tmpfileW, file->TargetPath, MOVEFILE_DELAY_UNTIL_REBOOT ))
         {
             package->need_reboot_at_end = 1;
+#endif
             gle = ERROR_SUCCESS;
         }
         else

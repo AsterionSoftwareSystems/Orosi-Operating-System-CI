@@ -2105,7 +2105,16 @@ static BOOL notification_filter_matches( DEV_BROADCAST_HDR *filter, const WCHAR 
         return IsEqualGUID( &filter_iface->dbcc_classguid, &event_iface->dbcc_classguid );
     }
 
+#ifdef __REACTOS__
+    /* The handle can also belong to something below the device, like a pin or a file: its name continues after the device */
+    if (filter->dbch_devicetype == DBT_DEVTYP_HANDLE)
+    {
+        size_t len = wcslen( event_path );
+        return len && !wcsncmp( path, event_path, len ) && (!path[len] || path[len] == '\\');
+    }
+#else
     if (filter->dbch_devicetype == DBT_DEVTYP_HANDLE) return !wcscmp(path, event_path);
+#endif
 
     FIXME( "Filter dbch_devicetype %lu not implemented\n", filter->dbch_devicetype );
     return TRUE;

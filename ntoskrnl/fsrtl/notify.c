@@ -26,6 +26,8 @@ FsRtlNotifyAcquireFastMutex(IN PREAL_NOTIFY_SYNC RealNotifySync)
     /* Only acquire fast mutex if it's not already acquired by the current thread */
     if (RealNotifySync->OwningThread != CurrentThread)
     {
+        /* No APCs while the mutex is held */
+        KeEnterGuardedRegion();
         ExAcquireFastMutexUnsafe(&(RealNotifySync->FastMutex));
         RealNotifySync->OwningThread = CurrentThread;
     }
@@ -44,8 +46,10 @@ FsRtlNotifyReleaseFastMutex(IN PREAL_NOTIFY_SYNC RealNotifySync)
     /* Release the fast mutex only if no other instance needs it */
     if (!RealNotifySync->OwnerCount)
     {
-        ExReleaseFastMutexUnsafe(&(RealNotifySync->FastMutex));
+        /* The owner is set and cleared while the mutex is held */
         RealNotifySync->OwningThread = (ULONG_PTR)0;
+        ExReleaseFastMutexUnsafe(&(RealNotifySync->FastMutex));
+        KeLeaveGuardedRegion();
     }
 }
 
@@ -72,6 +76,59 @@ FsRtlNotifySetCancelRoutine(IN PIRP Irp,
                             IN PNOTIFY_CHANGE NotifyChange OPTIONAL);
 
 /*
+ * Moves the collected changes out of the buffer of a read that ends without them.
+ * They wait in a buffer of our own; the caller holds the mutex.
+ */
+static VOID
+FsRtlNotifySaveBuffer(IN PNOTIFY_CHANGE NotifyChange,
+                      IN PIRP Irp)
+{
+    PVOID volatile Buffer = NULL;
+    ULONG BufferLength = NotifyChange->ThisBufferLength;
+    volatile BOOLEAN PoolQuotaCharged = FALSE;
+
+    if (NotifyChange->Buffer == NULL || NotifyChange->AllocatedBuffer != NULL ||
+        !((Irp->MdlAddress && MmGetSystemAddressForMdl(Irp->MdlAddress) == NotifyChange->Buffer) ||
+          NotifyChange->Buffer == Irp->AssociatedIrp.SystemBuffer))
+    {
+        return;
+    }
+
+    if (NotifyChange->DataLength != 0)
+    {
+        _SEH2_TRY
+        {
+            PsChargePoolQuota(NotifyChange->OwningProcess, PagedPool, BufferLength);
+            PoolQuotaCharged = TRUE;
+
+            Buffer = ExAllocatePoolWithTag(PagedPool | POOL_RAISE_IF_ALLOCATION_FAILURE, BufferLength, TAG_FS_NOTIFICATIONS);
+            RtlCopyMemory(Buffer, NotifyChange->Buffer, NotifyChange->DataLength);
+        }
+        _SEH2_EXCEPT(EXCEPTION_EXECUTE_HANDLER)
+        {
+            if (PoolQuotaCharged)
+            {
+                PsReturnProcessPagedPoolQuota(NotifyChange->OwningProcess, BufferLength);
+            }
+
+            /* The changes are lost: the next read is told to list the directory */
+            Buffer = NULL;
+            NotifyChange->Flags |= NOTIFY_IMMEDIATELY;
+        }
+        _SEH2_END;
+    }
+
+    NotifyChange->Buffer = Buffer;
+    NotifyChange->AllocatedBuffer = Buffer;
+    if (Buffer == NULL)
+    {
+        NotifyChange->LastEntry = 0;
+        NotifyChange->DataLength = 0;
+        NotifyChange->ThisBufferLength = 0;
+    }
+}
+
+/*
  * @implemented
  */
 VOID
@@ -79,13 +136,8 @@ NTAPI
 FsRtlCancelNotify(IN PDEVICE_OBJECT DeviceObject,
                   IN PIRP Irp)
 {
-    PVOID Buffer;
-    PIRP NotifyIrp;
-    ULONG BufferLength;
-    PIO_STACK_LOCATION Stack;
     PNOTIFY_CHANGE NotifyChange;
     PREAL_NOTIFY_SYNC RealNotifySync;
-    BOOLEAN PoolQuotaCharged;
     PSECURITY_SUBJECT_CONTEXT _SEH2_VOLATILE SubjectContext = NULL;
 
     /* Get the NOTIFY_CHANGE struct and reset it */
@@ -102,114 +154,15 @@ FsRtlCancelNotify(IN PDEVICE_OBJECT DeviceObject,
 
    _SEH2_TRY
    {
-       /* Remove the IRP from the notifications list and mark it pending */
-       RemoveEntryList(&(Irp->Tail.Overlay.ListEntry));
+       /* Remove the IRP from the notifications list if it is still there and mark it pending */
+       if (Irp->Tail.Overlay.ListEntry.Flink != NULL)
+       {
+           RemoveEntryList(&(Irp->Tail.Overlay.ListEntry));
+       }
        IoMarkIrpPending(Irp);
 
-       /* Now, the tricky part - let's find a buffer big enough to hold the return data */
-       if (NotifyChange->Buffer && NotifyChange->AllocatedBuffer == NULL &&
-           ((Irp->MdlAddress && MmGetSystemAddressForMdl(Irp->MdlAddress) == NotifyChange->Buffer) ||
-           NotifyChange->Buffer == Irp->AssociatedIrp.SystemBuffer))
-       {
-           /* Assume we didn't find any */
-           Buffer = NULL;
-           BufferLength = 0;
-
-           /* If we don't have IRPs, check if current buffer is big enough */
-           if (IsListEmpty(&NotifyChange->NotifyIrps))
-           {
-               if (NotifyChange->BufferLength >= NotifyChange->DataLength)
-               {
-                   BufferLength = NotifyChange->BufferLength;
-               }
-           }
-           else
-           {
-               /* Otherwise, try to look at next IRP available */
-               NotifyIrp = CONTAINING_RECORD(NotifyChange->NotifyIrps.Flink, IRP, Tail.Overlay.ListEntry);
-               Stack = IoGetCurrentIrpStackLocation(NotifyIrp);
-
-               /* If its buffer is big enough, get it */
-               if (Stack->Parameters.NotifyDirectory.Length >= NotifyChange->BufferLength)
-               {
-                   /* Is it MDL? */
-                   if (NotifyIrp->AssociatedIrp.SystemBuffer == NULL)
-                   {
-                       if (NotifyIrp->MdlAddress != NULL)
-                       {
-                           Buffer = MmGetSystemAddressForMdl(NotifyIrp->MdlAddress);
-                       }
-                   }
-                   else
-                   {
-                       Buffer = NotifyIrp->AssociatedIrp.MasterIrp;
-                   }
-
-                   /* Backup our accepted buffer length */
-                   BufferLength = Stack->Parameters.NotifyDirectory.Length;
-                   if (BufferLength > NotifyChange->BufferLength)
-                   {
-                       BufferLength = NotifyChange->BufferLength;
-                   }
-               }
-           }
-
-           /* At that point, we *may* have a buffer */
-
-           /* If it has null length, then note that we won't use it */
-           if (BufferLength == 0)
-           {
-               NotifyChange->Flags |= NOTIFY_IMMEDIATELY;
-           }
-           else
-           {
-               /* If we have a buffer length, but no buffer then allocate one */
-               if (Buffer == NULL)
-               {
-                   /* Assume we haven't charged quotas */
-                   PoolQuotaCharged = FALSE;
-
-                   _SEH2_TRY
-                   {
-                       /* Charge quotas */
-                       PsChargePoolQuota(NotifyChange->OwningProcess, PagedPool, BufferLength);
-                       PoolQuotaCharged = TRUE;
-
-                       /* Allocate buffer */
-                       Buffer = ExAllocatePoolWithTag(PagedPool | POOL_RAISE_IF_ALLOCATION_FAILURE, BufferLength, TAG_FS_NOTIFICATIONS);
-                       NotifyChange->AllocatedBuffer = Buffer;
-
-                       /* Copy data in that buffer */
-                       RtlCopyMemory(Buffer, NotifyChange->Buffer, NotifyChange->DataLength);
-                       NotifyChange->ThisBufferLength = BufferLength;
-                       NotifyChange->Buffer = Buffer;
-                   }
-                   _SEH2_EXCEPT(EXCEPTION_EXECUTE_HANDLER)
-                   {
-                       /* Something went wrong, have we charged quotas? */
-                       if (PoolQuotaCharged)
-                       {
-                           /* We did, return quotas */
-                           PsReturnProcessPagedPoolQuota(NotifyChange->OwningProcess, BufferLength);
-                       }
-
-                       /* And notify immediately */
-                       NotifyChange->Flags |= NOTIFY_IMMEDIATELY;
-                   }
-                   _SEH2_END;
-               }
-           }
-
-           /* If we have to notify immediately, ensure that any buffer is 0-ed out */
-           if (NotifyChange->Flags & NOTIFY_IMMEDIATELY)
-           {
-               NotifyChange->Buffer = 0;
-               NotifyChange->AllocatedBuffer = 0;
-               NotifyChange->LastEntry = 0;
-               NotifyChange->DataLength = 0;
-               NotifyChange->ThisBufferLength = 0;
-           }
-       }
+       /* Keep the collected changes for the next read */
+       FsRtlNotifySaveBuffer(NotifyChange, Irp);
 
        /* It's now time to complete - data are ready */
 
@@ -310,7 +263,7 @@ FsRtlIsNotifyOnList(IN PLIST_ENTRY NotifyList,
 /*
  * @implemented
  */
-VOID
+BOOLEAN
 FsRtlNotifyCompleteIrp(IN PIRP Irp,
                        IN PNOTIFY_CHANGE NotifyChange,
                        IN ULONG DataLength,
@@ -325,7 +278,7 @@ FsRtlNotifyCompleteIrp(IN PIRP Irp,
     /* Check if we need to complete */
     if (!FsRtlNotifySetCancelRoutine(Irp, NotifyChange) && SkipCompletion)
     {
-        return;
+        return FALSE;
     }
 
     /* No succes => no data to return just complete */
@@ -407,9 +360,17 @@ ReleaseAndComplete:
 
     /* Finally complete */
 Completion:
+    /* The data went with the read */
+    if (NotifyChange->AllocatedBuffer == NULL)
+    {
+        NotifyChange->Buffer = NULL;
+        NotifyChange->ThisBufferLength = 0;
+    }
+
     IoMarkIrpPending(Irp);
     Irp->IoStatus.Status = Status;
     IoCompleteRequest(Irp, IO_DISK_INCREMENT);
+    return TRUE;
 }
 
 /*
@@ -420,25 +381,35 @@ FsRtlNotifyCompleteIrpList(IN PNOTIFY_CHANGE NotifyChange,
                            IN NTSTATUS Status)
 {
     PIRP Irp;
-    ULONG DataLength;
     PLIST_ENTRY NextEntry;
-
-    DataLength = NotifyChange->DataLength;
+    BOOLEAN Completed = FALSE;
 
     NotifyChange->Flags &= (NOTIFY_IMMEDIATELY | WATCH_TREE | WATCH_ROOT);
-    NotifyChange->DataLength = 0;
-    NotifyChange->LastEntry = 0;
 
     while (!IsListEmpty(&(NotifyChange->NotifyIrps)))
     {
         /* We take the first entry */
         NextEntry = RemoveHeadList(&(NotifyChange->NotifyIrps));
         Irp = CONTAINING_RECORD(NextEntry, IRP, Tail.Overlay.ListEntry);
-        /* We complete it */
-        FsRtlNotifyCompleteIrp(Irp, NotifyChange, DataLength, Status, TRUE);
+        if (!FsRtlNotifyCompleteIrp(Irp, NotifyChange, NotifyChange->DataLength, Status, TRUE))
+        {
+            /* This read is being cancelled and is off the list now */
+            NextEntry->Flink = NULL;
+            FsRtlNotifySaveBuffer(NotifyChange, Irp);
+            continue;
+        }
+
+        Completed = TRUE;
         /* If we're notifying success, just notify first one */
         if (Status == STATUS_SUCCESS)
             break;
+    }
+
+    /* Changes that no read has taken wait for the next one */
+    if (Completed || Status != STATUS_SUCCESS)
+    {
+        NotifyChange->DataLength = 0;
+        NotifyChange->LastEntry = 0;
     }
 }
 
@@ -686,12 +657,13 @@ FsRtlNotifyCleanup(IN PNOTIFY_SYNC NotifySync,
                 FsRtlNotifyCompleteIrpList(NotifyChange, STATUS_NOTIFY_CLEANUP);
             }
 
+            /* Take it off the notifications list */
+            RemoveEntryList(&NotifyChange->NotifyList);
+            NotifyChange->NotifyList.Flink = NULL;
+
             /* Decrease reference number and if 0 is reached, it's time to do complete cleanup */
             if (!InterlockedDecrement((PLONG)&(NotifyChange->ReferenceCount)))
             {
-                /* Remove it from the notifications list */
-                RemoveEntryList(&NotifyChange->NotifyList);
-
                 /* In case there was an allocated buffer, free it */
                 if (NotifyChange->AllocatedBuffer)
                 {
@@ -787,6 +759,7 @@ FsRtlNotifyFilterChangeDirectory(IN PNOTIFY_SYNC NotifySync,
     PIO_STACK_LOCATION Stack;
     PNOTIFY_CHANGE NotifyChange = NULL;
     PREAL_NOTIFY_SYNC RealNotifySync;
+    volatile BOOLEAN KeepContext = FALSE;
 
     PAGED_CODE();
 
@@ -827,12 +800,16 @@ FsRtlNotifyFilterChangeDirectory(IN PNOTIFY_SYNC NotifySync,
         NotifyChange = FsRtlIsNotifyOnList(NotifyList, FsContext);
         if (NotifyChange)
         {
+            /* Without a name, the caller's context is only a value to compare with */
+            KeepContext = (NotifyChange->FullDirectoryName == NULL);
+
             /* If it's been found, and is cleaned up, immediatly complete */
             if (NotifyChange->Flags & CLEANUP_IN_PROCESS)
             {
                 IoMarkIrpPending(NotifyIrp);
                 NotifyIrp->IoStatus.Status = STATUS_NOTIFY_CLEANUP;
                 IoCompleteRequest(NotifyIrp, IO_DISK_INCREMENT);
+                _SEH2_LEAVE;
             }
             /* Or if it's about to be deleted, complete */
             else if (NotifyChange->Flags & DELETE_IN_PROCESS)
@@ -840,6 +817,7 @@ FsRtlNotifyFilterChangeDirectory(IN PNOTIFY_SYNC NotifySync,
                 IoMarkIrpPending(NotifyIrp);
                 NotifyIrp->IoStatus.Status = STATUS_DELETE_PENDING;
                 IoCompleteRequest(NotifyIrp, IO_DISK_INCREMENT);
+                _SEH2_LEAVE;
             }
             /* Complete now if asked to (and not asked to notify later on) */
             if ((NotifyChange->Flags & NOTIFY_IMMEDIATELY) && !(NotifyChange->Flags & NOTIFY_LATER))
@@ -859,6 +837,7 @@ FsRtlNotifyFilterChangeDirectory(IN PNOTIFY_SYNC NotifySync,
             {
                 SavedLength = NotifyChange->DataLength;
                 NotifyChange->DataLength = 0;
+                NotifyChange->LastEntry = 0;
                 FsRtlNotifyCompleteIrp(NotifyIrp, NotifyChange, SavedLength, STATUS_SUCCESS, FALSE);
             }
 
@@ -876,6 +855,7 @@ FsRtlNotifyFilterChangeDirectory(IN PNOTIFY_SYNC NotifySync,
         NotifyChange->StreamID = Stack->FileObject->FsContext;
         NotifyChange->TraverseCallback = TraverseCallback;
         NotifyChange->SubjectContext = SubjectContext;
+        KeepContext = TRUE;
         NotifyChange->FullDirectoryName = FullDirectoryName;
         NotifyChange->FilterCallback = FilterCallback;
         InitializeListHead(&(NotifyChange->NotifyIrps));
@@ -942,8 +922,8 @@ HandleIRP:
         /* Release fast mutex */
         FsRtlNotifyReleaseFastMutex(RealNotifySync);
 
-        /* If the subject security context was captured and there's no notify */
-        if (SubjectContext && (!NotifyChange || NotifyChange->FullDirectoryName))
+        /* Release the subject context unless the notification keeps it */
+        if (SubjectContext && !KeepContext)
         {
             SeReleaseSubjectContext(SubjectContext);
             ExFreePool(SubjectContext);

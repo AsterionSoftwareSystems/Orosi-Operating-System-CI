@@ -10,9 +10,14 @@
 #[cfg(test)]
 extern crate std;
 
+pub mod desk;
+#[cfg(all(windows, not(build_machine)))]
+pub mod endpoints;
 pub mod engine;
 pub mod hub;
+pub mod leave;
 pub mod limits;
+pub mod list;
 pub mod programs;
 pub mod queue;
 #[cfg(all(windows, not(build_machine), feature = "link"))]

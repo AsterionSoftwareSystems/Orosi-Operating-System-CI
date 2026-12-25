@@ -19,7 +19,7 @@ interface OrosiAudio
     typedef struct _AUDIO_OPEN
     {
         unsigned long Capacity;      /* frames */
-        unsigned long Endpoint;
+        unsigned long Endpoint;      /* from AudioFind, or 0 for the first playback device */
         unsigned char Format[40];    /* WAVEFORMATEX or WAVEFORMATEXTENSIBLE, the rest is zero */
     } AUDIO_OPEN;
 
@@ -32,9 +32,20 @@ interface OrosiAudio
         unsigned long Reserved;
     } AUDIO_OPENED;
 
+    /* A playback device as wdmaud names it: IOCTL_GETWAVECONNECTOR, or IOCTL_QUERYDEVICEINTERFACESTRING and the pin -1 if there is no connector */
+    typedef struct _AUDIO_NAME
+    {
+        unsigned long Pin;
+        unsigned long Twin;          /* number of devices before it in wdmaud with the same name and pin */
+        wchar_t Name[300];
+    } AUDIO_NAME;
+
     /* All return an HRESULT */
     long AudioConnect([in] handle_t Binding, [in] unsigned long Version, [out] AUDIO_PROGRAM *Program);
     long AudioOpen([in] AUDIO_PROGRAM Program, [in] const AUDIO_OPEN *Request, [out] AUDIO_OPENED *Reply);
+
+    /* The number stands for this device as long as the service runs, also when the device goes and comes back */
+    long AudioFind([in] AUDIO_PROGRAM Program, [in] const AUDIO_NAME *Name, [out] unsigned long *Endpoint);
 
     /* Order: 1 start, 2 stop, 3 reset, 4 volume (Value is a float from 0 to 1), 5 event (Value is a handle of the caller) */
     long AudioOrder([in] AUDIO_PROGRAM Program, [in] unsigned hyper Stream, [in] unsigned long Order, [in] unsigned long Value);

@@ -186,6 +186,7 @@ extern void func_QueryPerformanceCounter(void);
 extern void func_RenameAsyncHandle(void);
 extern void func_RenameDirectoryOldPath(void);
 extern void func_QueueUserAPC(void);
+extern void func_ReadDirectoryChanges(void);
 extern void func_QueryProcessCycleTime(void);
 extern void func_ResizePseudoConsole(void);
 extern void func_SetCalendarInfo(void);
@@ -442,6 +443,7 @@ const struct test winetest_testlist[] =
     { "RenameAsyncHandle",           func_RenameAsyncHandle },
     { "RenameDirectoryOldPath",      func_RenameDirectoryOldPath },
     { "QueueUserAPC",                func_QueueUserAPC },
+    { "ReadDirectoryChanges",        func_ReadDirectoryChanges },
     { "QueryPerformanceCounter",     func_QueryPerformanceCounter },
     { "QueryProcessCycleTime",       func_QueryProcessCycleTime },
     { "ProcessThreadsApiSet",        func_ProcessThreadsApiSet },

@@ -39,6 +39,7 @@
 #include "winver.h"
 
 #include "msipriv.h"
+#include "msiuser_c.h"
 #include "resource.h"
 
 #define REG_PROGRESS_VALUE 13200
@@ -1539,6 +1540,8 @@ static UINT execute_script( MSIPACKAGE *package, UINT script )
         !msi_get_property_int(package->db, L"Installed", 0) &&
         (rc = msi_check_machine_rights(package, MSIERR_INSTALLNOTADMIN)))
         return rc;
+
+    if (script == SCRIPT_INSTALL) msi_save_state( package );
 #endif
 
     package->script = script;
@@ -1563,6 +1566,16 @@ static UINT execute_script( MSIPACKAGE *package, UINT script )
             rc = ACTION_PerformAction(package, package->script_actions[script][i]);
             if (rc != ERROR_SUCCESS)
             {
+#ifdef __REACTOS__
+                if (package->restoring)
+                {
+                    /* the other actions still bring back what they can */
+                    WARN("action %s returned %u\n", debugstr_w(package->script_actions[script][i]), rc);
+                    package->restore_failed = 1;
+                    rc = ERROR_SUCCESS;
+                    continue;
+                }
+#endif
                 ERR("Execution of script %i halted; action %s returned %u\n",
                     script, debugstr_w(package->script_actions[script][i]), rc);
                 break;
@@ -1583,6 +1596,7 @@ static UINT ACTION_FileCost(MSIPACKAGE *package)
 
 static void get_client_counts( MSIPACKAGE *package )
 {
+    const WCHAR *sid = package->Context == MSIINSTALLCONTEXT_MACHINE ? L"S-1-5-18" : NULL;
     MSICOMPONENT *comp;
     HKEY hkey;
 
@@ -1590,8 +1604,7 @@ static void get_client_counts( MSIPACKAGE *package )
     {
         if (!comp->ComponentId) continue;
 
-        if (MSIREG_OpenUserDataComponentKey( comp->ComponentId, L"S-1-5-18", &hkey, FALSE ) &&
-            MSIREG_OpenUserDataComponentKey( comp->ComponentId, NULL, &hkey, FALSE ))
+        if (MSIREG_OpenUserDataComponentKey( comp->ComponentId, sid, &hkey, FALSE ))
         {
             comp->num_clients = 0;
             continue;
@@ -1611,22 +1624,10 @@ static void ACTION_GetComponentInstallStates(MSIPACKAGE *package)
     {
         if (!comp->ComponentId) continue;
 
-        r = MsiQueryComponentStateW( package->ProductCode, NULL,
-                                     MSIINSTALLCONTEXT_USERMANAGED, comp->ComponentId,
+        r = MsiQueryComponentStateW( package->ProductCode, NULL, package->Context, comp->ComponentId,
                                      &comp->Installed );
-        if (r == ERROR_SUCCESS) continue;
-
-        r = MsiQueryComponentStateW( package->ProductCode, NULL,
-                                     MSIINSTALLCONTEXT_USERUNMANAGED, comp->ComponentId,
-                                     &comp->Installed );
-        if (r == ERROR_SUCCESS) continue;
-
-        r = MsiQueryComponentStateW( package->ProductCode, NULL,
-                                     MSIINSTALLCONTEXT_MACHINE, comp->ComponentId,
-                                     &comp->Installed );
-        if (r == ERROR_SUCCESS) continue;
-
-        comp->Installed = INSTALLSTATE_ABSENT;
+        if (r != ERROR_SUCCESS)
+            comp->Installed = INSTALLSTATE_ABSENT;
     }
 }
 
@@ -2455,6 +2456,9 @@ static UINT ACTION_CostFinalize(MSIPACKAGE *package)
         }
         else
             comp->Enabled = TRUE;
+#ifdef __REACTOS__
+        if (package->restoring) comp->Enabled = msi_restore_has_component( package, comp->Component );
+#endif
     }
     get_client_counts( package );
 
@@ -2650,7 +2654,13 @@ static BYTE *parse_value( MSIPACKAGE *package, const WCHAR *value, DWORD len, DW
     return data;
 }
 
+#ifdef __REACTOS__
+#define get_root_key msi_get_root_key
+#define get_registry_view msi_get_registry_view
+const WCHAR *get_root_key( MSIPACKAGE *package, INT root, HKEY *root_key )
+#else
 static const WCHAR *get_root_key( MSIPACKAGE *package, INT root, HKEY *root_key )
+#endif
 {
     const WCHAR *ret;
 
@@ -2692,7 +2702,11 @@ static const WCHAR *get_root_key( MSIPACKAGE *package, INT root, HKEY *root_key 
     return ret;
 }
 
+#ifdef __REACTOS__
+REGSAM get_registry_view( const MSICOMPONENT *comp )
+#else
 static inline REGSAM get_registry_view( const MSICOMPONENT *comp )
+#endif
 {
     REGSAM view = 0;
     if (is_wow64 || is_64bit)
@@ -3053,6 +3067,13 @@ static UINT ACTION_WriteRegistryValues(MSIPACKAGE *package)
 
     if (package->script == SCRIPT_NONE)
         return msi_schedule_action(package, SCRIPT_INSTALL, L"WriteRegistryValues");
+#ifdef __REACTOS__
+    if (package->restoring)
+    {
+        msi_restore_registry( package, FALSE );
+        return ERROR_SUCCESS;
+    }
+#endif
 
     rc = MSI_DatabaseOpenViewW(package->db, L"SELECT * FROM `Registry`", &view);
     if (rc != ERROR_SUCCESS)
@@ -3313,6 +3334,7 @@ static UINT ACTION_RemoveRegistryValues( MSIPACKAGE *package )
 static UINT ACTION_InstallInitialize(MSIPACKAGE *package)
 {
 #ifdef __REACTOS__
+    package->install_initialized = 1;
     /* a request that changes nothing needs no rights */
     if (msi_get_property_int( package->db, L"Installed", 0 ) && !msi_discard_empty_change(package))
         return msi_check_machine_rights(package, MSIERR_REMOVENOTADMIN);
@@ -3578,6 +3600,7 @@ static UINT ACTION_ProcessComponents(MSIPACKAGE *package)
 {
     WCHAR squashed_pc[SQUASHED_GUID_SIZE], squashed_cc[SQUASHED_GUID_SIZE];
     UINT rc;
+    struct service_batch *batch = NULL;
     MSICOMPONENT *comp;
     HKEY hkey;
 
@@ -3589,6 +3612,8 @@ static UINT ACTION_ProcessComponents(MSIPACKAGE *package)
         return msi_schedule_action(package, SCRIPT_INSTALL, L"ProcessComponents");
 
     squash_guid( package->ProductCode, squashed_pc );
+    if (msi_registers_through_service(package) && !(batch = msi_service_open_batch(package, FALSE)))
+        return ERROR_OUTOFMEMORY;
 
     LIST_FOR_EACH_ENTRY( comp, &package->components, MSICOMPONENT, entry )
     {
@@ -3612,7 +3637,22 @@ static UINT ACTION_ProcessComponents(MSIPACKAGE *package)
                             debugstr_w(comp->Component), debugstr_w(squashed_cc),
                             debugstr_w(comp->FullKeypath), comp->RefCount, comp->num_clients, action);
 
-        if (action == INSTALLSTATE_LOCAL || action == INSTALLSTATE_SOURCE)
+        if (batch && action != INSTALLSTATE_SOURCE)
+        {
+            rc = ERROR_SUCCESS;
+            if (action == INSTALLSTATE_LOCAL)
+                rc = msi_service_add_component(batch, comp->ComponentId, comp->FullKeypath,
+                                               comp->Attributes & msidbComponentAttributesPermanent ?
+                                               MSIUSER_COMPONENT_PERMANENT : 0);
+            else if (action == INSTALLSTATE_ABSENT)
+                rc = msi_service_add_component(batch, comp->ComponentId, NULL, MSIUSER_COMPONENT_REMOVE);
+            if (rc != ERROR_SUCCESS)
+            {
+                msi_service_close_batch(batch, rc);
+                return ERROR_INSTALL_FAILURE;
+            }
+        }
+        else if (action == INSTALLSTATE_LOCAL || action == INSTALLSTATE_SOURCE)
         {
             if (package->Context == MSIINSTALLCONTEXT_MACHINE)
                 rc = MSIREG_OpenUserDataComponentKey(comp->ComponentId, L"S-1-5-18", &hkey, TRUE);
@@ -3700,6 +3740,8 @@ static UINT ACTION_ProcessComponents(MSIPACKAGE *package)
         MSI_ProcessMessage(package, INSTALLMESSAGE_ACTIONDATA, uirow);
         msiobj_release( &uirow->hdr );
     }
+    if (batch && msi_service_close_batch(batch, ERROR_SUCCESS))
+        return ERROR_INSTALL_FAILURE;
     return ERROR_SUCCESS;
 }
 
@@ -4568,10 +4610,13 @@ static UINT ACTION_PublishProduct(MSIPACKAGE *package)
             goto end;
     }
 
-    rc = MSIREG_OpenUserDataProductKey(package->ProductCode, package->Context,
-                                       NULL, &hudkey, TRUE);
-    if (rc != ERROR_SUCCESS)
-        goto end;
+    if (!msi_registers_through_service(package))
+    {
+        rc = MSIREG_OpenUserDataProductKey(package->ProductCode, package->Context,
+                                           NULL, &hudkey, TRUE);
+        if (rc != ERROR_SUCCESS)
+            goto end;
+    }
 
     rc = publish_upgrade_code(package);
     if (rc != ERROR_SUCCESS)
@@ -5016,6 +5061,7 @@ static UINT ACTION_SelfUnregModules( MSIPACKAGE *package )
 
 static UINT ACTION_PublishFeatures(MSIPACKAGE *package)
 {
+    struct service_batch *batch = NULL;
     MSIFEATURE *feature;
     UINT rc;
     HKEY hkey = NULL, userdata = NULL;
@@ -5031,10 +5077,18 @@ static UINT ACTION_PublishFeatures(MSIPACKAGE *package)
     if (rc != ERROR_SUCCESS)
         goto end;
 
-    rc = MSIREG_OpenUserDataFeaturesKey(package->ProductCode, NULL, package->Context,
-                                        &userdata, TRUE);
-    if (rc != ERROR_SUCCESS)
+    if (!msi_registers_through_service(package))
+    {
+        rc = MSIREG_OpenUserDataFeaturesKey(package->ProductCode, NULL, package->Context,
+                                            &userdata, TRUE);
+        if (rc != ERROR_SUCCESS)
+            goto end;
+    }
+    else if (!(batch = msi_service_open_batch(package, TRUE)))
+    {
+        rc = ERROR_OUTOFMEMORY;
         goto end;
+    }
 
     /* here the guids are base 85 encoded */
     LIST_FOR_EACH_ENTRY( feature, &package->features, MSIFEATURE, entry )
@@ -5091,8 +5145,17 @@ static UINT ACTION_PublishFeatures(MSIPACKAGE *package)
             lstrcatW(data, feature->Feature_Parent);
         }
 
-        msi_reg_set_val_str( userdata, feature->Feature, data );
-        free(data);
+        if (batch)
+        {
+            rc = msi_service_add_feature(batch, feature->Feature, data);
+            if (rc != ERROR_SUCCESS)
+                goto end;
+        }
+        else
+        {
+            msi_reg_set_val_str( userdata, feature->Feature, data );
+            free(data);
+        }
 
         size = 0;
         if (feature->Feature_Parent)
@@ -5129,6 +5192,8 @@ static UINT ACTION_PublishFeatures(MSIPACKAGE *package)
     }
 
 end:
+    if (batch && msi_service_close_batch(batch, rc))
+        rc = ERROR_INSTALL_FAILURE;
     RegCloseKey(hkey);
     RegCloseKey(userdata);
     return rc;
@@ -5291,6 +5356,18 @@ static UINT ACTION_RegisterProduct(MSIPACKAGE *package)
     if (!msi_get_property_int( package->db, L"ProductToBeRegistered", 0 ) && !check_publish(package))
         return ERROR_SUCCESS;
 
+    if (!package->need_rollback && !msi_get_property_int(package->db, L"Installed", 0))
+        msi_schedule_action(package, SCRIPT_ROLLBACK, L"UnpublishProduct");
+
+    if (msi_registers_through_service(package))
+        return msi_service_register_product(package) ? ERROR_INSTALL_FAILURE : ERROR_SUCCESS;
+
+    if (package->Context == MSIINSTALLCONTEXT_MACHINE &&
+        MSIREG_OpenInstallProps(package->ProductCode, package->Context, NULL, &props, FALSE))
+        MSIREG_DeleteUninstallKey(package->ProductCode, package->platform);
+    else if (package->Context == MSIINSTALLCONTEXT_MACHINE)
+        RegCloseKey(props);
+
     rc = MSIREG_OpenUninstallKey(package->ProductCode, package->platform, &hkey, TRUE);
     if (rc != ERROR_SUCCESS)
         return rc;
@@ -5317,8 +5394,12 @@ static UINT ACTION_RegisterProduct(MSIPACKAGE *package)
             msi_reg_set_val_str( upgrade_key, squashed_pc, NULL );
             RegCloseKey( upgrade_key );
         }
-        free( upgrade_code );
     }
+    /* the installer service looks for it when a user removes the product */
+    if (package->Context != MSIINSTALLCONTEXT_MACHINE)
+        msi_reg_set_val_str( props, L"UpgradeCode",
+                             upgrade_code && squash_guid( upgrade_code, squashed_pc ) ? squashed_pc : L"" );
+    free( upgrade_code );
     msi_reg_set_val_str( props, INSTALLPROPERTY_LOCALPACKAGEW, package->localfile );
     package->delete_on_close = FALSE;
 
@@ -5387,24 +5468,24 @@ static void remove_product_upgrade_code( MSIPACKAGE *package )
         WARN( "upgrade code not found\n" );
         return;
     }
-    if (!MSIREG_OpenUpgradeCodesKey( code, &hkey, FALSE ))
+    if (!msi_product_has_owner( package->ProductCode ) && !MSIREG_OpenUpgradeCodesKey( code, &hkey, FALSE ))
     {
         RegDeleteValueW( hkey, product );
-        res = RegQueryInfoKeyW( hkey, NULL, NULL, NULL, NULL, NULL, &count, NULL, NULL, NULL, NULL, NULL );
+        res = RegQueryInfoKeyW( hkey, NULL, NULL, NULL, NULL, NULL, NULL, &count, NULL, NULL, NULL, NULL );
         RegCloseKey( hkey );
         if (!res && !count) MSIREG_DeleteUpgradeCodesKey( code );
     }
-    if (!MSIREG_OpenUserUpgradeCodesKey( code, &hkey, FALSE ))
+    if (package->Context != MSIINSTALLCONTEXT_MACHINE && !MSIREG_OpenUserUpgradeCodesKey( code, &hkey, FALSE ))
     {
         RegDeleteValueW( hkey, product );
-        res = RegQueryInfoKeyW( hkey, NULL, NULL, NULL, NULL, NULL, &count, NULL, NULL, NULL, NULL, NULL );
+        res = RegQueryInfoKeyW( hkey, NULL, NULL, NULL, NULL, NULL, NULL, &count, NULL, NULL, NULL, NULL );
         RegCloseKey( hkey );
         if (!res && !count) MSIREG_DeleteUserUpgradeCodesKey( code );
     }
-    if (!MSIREG_OpenClassesUpgradeCodesKey( code, &hkey, FALSE ))
+    if (package->Context == MSIINSTALLCONTEXT_MACHINE && !MSIREG_OpenClassesUpgradeCodesKey( code, &hkey, FALSE ))
     {
         RegDeleteValueW( hkey, product );
-        res = RegQueryInfoKeyW( hkey, NULL, NULL, NULL, NULL, NULL, &count, NULL, NULL, NULL, NULL, NULL );
+        res = RegQueryInfoKeyW( hkey, NULL, NULL, NULL, NULL, NULL, NULL, &count, NULL, NULL, NULL, NULL );
         RegCloseKey( hkey );
         if (!res && !count) MSIREG_DeleteClassesUpgradeCodesKey( code );
     }
@@ -5415,15 +5496,30 @@ static void remove_product_upgrade_code( MSIPACKAGE *package )
 static UINT ACTION_UnpublishProduct(MSIPACKAGE *package)
 {
     MSIPATCHINFO *patch;
+    UINT rc;
+
+    if (msi_registers_through_service(package))
+    {
+        rc = msi_service_remove_product(package);
+        if (rc != ERROR_SUCCESS && rc != ERROR_UNKNOWN_PRODUCT)
+            return ERROR_INSTALL_FAILURE;
+    }
 
     MSIREG_DeleteProductKey(package->ProductCode);
     MSIREG_DeleteUserDataProductKey(package->ProductCode, package->Context);
-    MSIREG_DeleteUninstallKey(package->ProductCode, package->platform);
+    if (!msi_product_has_owner(package->ProductCode))
+        MSIREG_DeleteUninstallKey(package->ProductCode, package->platform);
 
-    MSIREG_DeleteLocalClassesProductKey(package->ProductCode);
-    MSIREG_DeleteLocalClassesFeaturesKey(package->ProductCode);
-    MSIREG_DeleteUserProductKey(package->ProductCode);
-    MSIREG_DeleteUserFeaturesKey(package->ProductCode);
+    if (package->Context == MSIINSTALLCONTEXT_MACHINE)
+    {
+        MSIREG_DeleteLocalClassesProductKey(package->ProductCode);
+        MSIREG_DeleteLocalClassesFeaturesKey(package->ProductCode);
+    }
+    else
+    {
+        MSIREG_DeleteUserProductKey(package->ProductCode);
+        MSIREG_DeleteUserFeaturesKey(package->ProductCode);
+    }
 
     remove_product_upgrade_code( package );
 
@@ -5638,7 +5734,7 @@ static UINT ACTION_RegisterUser(MSIPACKAGE *package)
     }
 
     productid = msi_dup_property( package->db, INSTALLPROPERTY_PRODUCTIDW );
-    if (!productid)
+    if (!productid || msi_registers_through_service(package))
         goto end;
 
     rc = MSIREG_OpenInstallProps(package->ProductCode, package->Context,
@@ -7846,10 +7942,18 @@ static UINT ITERATE_RemoveExistingProducts( MSIRECORD *rec, LPVOID param )
     const WCHAR *property = MSI_RecordGetString( rec, 7 );
     int attrs = MSI_RecordGetInteger( rec, 5 );
     UINT len = ARRAY_SIZE( L"msiexec /qn /i %s REMOVE=%s" );
+#ifdef __REACTOS__
+    WCHAR system[MAX_PATH];
+#endif
     WCHAR *product, *features, *cmd;
     STARTUPINFOW si;
     PROCESS_INFORMATION info;
     BOOL ret;
+#ifdef __REACTOS__
+    WCHAR folder[9];
+    BOOL save;
+    DWORD code = ERROR_INSTALL_FAILURE;
+#endif
 
     if (attrs & msidbUpgradeAttributesOnlyDetect) return ERROR_SUCCESS;
     if (!(product = msi_dup_property( package->db, property ))) return ERROR_SUCCESS;
@@ -7861,6 +7965,12 @@ static UINT ITERATE_RemoveExistingProducts( MSIRECORD *rec, LPVOID param )
         len += lstrlenW( features );
     else
         len += ARRAY_SIZE( L"ALL" );
+#ifdef __REACTOS__
+    if (!GetSystemDirectoryW( system, ARRAY_SIZE(system) )) system[0] = 0;
+    len += ARRAY_SIZE( L"\"\\.exe\"" ) + lstrlenW( system );
+    len += ARRAY_SIZE( L" REBOOT=ReallySuppress UPGRADINGPRODUCTCODE=" ) + lstrlenW( package->ProductCode );
+    len += ARRAY_SIZE( L" MSIRESTOREDIR=" ) + ARRAY_SIZE( folder );
+#endif
 
     if (!(cmd = malloc( len * sizeof(WCHAR) )))
     {
@@ -7868,17 +7978,50 @@ static UINT ITERATE_RemoveExistingProducts( MSIRECORD *rec, LPVOID param )
         free( features );
         return ERROR_OUTOFMEMORY;
     }
+#ifdef __REACTOS__
+    swprintf( cmd, len, L"\"%s\\msiexec.exe\" /qn /i %s REMOVE=%s", system, product, features ? features : L"ALL" );
+#else
     swprintf( cmd, len, L"msiexec /qn /i %s REMOVE=%s", product, features ? features : L"ALL" );
+#endif
     free( product );
     free( features );
+#ifdef __REACTOS__
+    /* a restart now would leave the upgrade half done */
+    lstrcatW( cmd, L" REBOOT=ReallySuppress UPGRADINGPRODUCTCODE=" );
+    lstrcatW( cmd, package->ProductCode );
+    /* Windows brings the old product back only if it was removed after InstallInitialize. */
+    save = package->install_initialized && !package->need_rollback &&
+           !msi_get_property_int( package->db, L"RollbackDisabled", 0 ) && msi_create_restore_folder( folder );
+    if (save)
+    {
+        lstrcatW( cmd, L" MSIRESTOREDIR=" );
+        lstrcatW( cmd, folder );
+    }
+#endif
 
     memset( &si, 0, sizeof(STARTUPINFOW) );
     ret = CreateProcessW( NULL, cmd, NULL, NULL, FALSE, 0, NULL, NULL, &si, &info );
     free( cmd );
+#ifdef __REACTOS__
+    if (!ret)
+    {
+        DWORD error = GetLastError();
+        if (save) msi_add_removed_product( package, folder, FALSE );
+        return error;
+    }
+#else
     if (!ret) return GetLastError();
+#endif
     CloseHandle( info.hThread );
 
     WaitForSingleObject( info.hProcess, INFINITE );
+#ifdef __REACTOS__
+    GetExitCodeProcess( info.hProcess, &code );
+    if (code == ERROR_SUCCESS_REBOOT_REQUIRED) package->need_reboot_at_end = 1;
+    if (save)
+        msi_add_removed_product( package, folder, code == ERROR_SUCCESS || code == ERROR_SUCCESS_REBOOT_REQUIRED ||
+                                 code == ERROR_SUCCESS_REBOOT_INITIATED );
+#endif
     CloseHandle( info.hProcess );
     return ERROR_SUCCESS;
 }
@@ -8119,7 +8262,12 @@ StandardActions[] =
     { L"RegisterUser", IDS_DESC_REGISTERUSER, 0, ACTION_RegisterUser, NULL },
     { L"RemoveDuplicateFiles", IDS_DESC_REMOVEDUPLICATEFILES, IDS_TEMP_REMOVEDUPLICATEFILES, ACTION_RemoveDuplicateFiles, L"DuplicateFiles" },
     { L"RemoveEnvironmentStrings", IDS_DESC_REMOVEENVIRONMENTSTRINGS, IDS_TEMP_REMOVEENVIRONMENTSTRINGS, ACTION_RemoveEnvironmentStrings, L"WriteEnvironmentStrings" },
-    { L"RemoveExistingProducts", IDS_DESC_REMOVEEXISTINGPRODUCTS, IDS_TEMP_REMOVEEXISTINGPRODUCTS, ACTION_RemoveExistingProducts, NULL },
+    { L"RemoveExistingProducts", IDS_DESC_REMOVEEXISTINGPRODUCTS, IDS_TEMP_REMOVEEXISTINGPRODUCTS, ACTION_RemoveExistingProducts,
+#ifdef __REACTOS__
+      L"RestoreExistingProducts" },
+#else
+      NULL },
+#endif
     { L"RemoveFiles", IDS_DESC_REMOVEFILES, IDS_TEMP_REMOVEFILES, ACTION_RemoveFiles, L"InstallFiles" },
     { L"RemoveFolders", IDS_DESC_REMOVEFOLDERS, IDS_TEMP_REMOVEFOLDERS, ACTION_RemoveFolders, L"CreateFolders" },
     { L"RemoveIniValues", IDS_DESC_REMOVEINIVALUES, IDS_TEMP_REMOVEINIVALUES, ACTION_RemoveIniValues, L"WriteIniValues" },
@@ -8148,6 +8296,9 @@ StandardActions[] =
     { L"WriteEnvironmentStrings", IDS_DESC_WRITEENVIRONMENTSTRINGS, IDS_TEMP_WRITEENVIRONMENTSTRINGS, ACTION_WriteEnvironmentStrings, L"RemoveEnvironmentStrings" },
     { L"WriteIniValues", IDS_DESC_WRITEINIVALUES, IDS_TEMP_WRITEINIVALUES, ACTION_WriteIniValues, L"RemoveIniValues" },
     { L"WriteRegistryValues", IDS_DESC_WRITEREGISTRYVALUES, IDS_TEMP_WRITEREGISTRYVALUES, ACTION_WriteRegistryValues, L"RemoveRegistryValues" },
+#ifdef __REACTOS__
+    { L"RestoreExistingProducts", 0, 0, msi_restore_products, NULL },
+#endif
     { L"INSTALL", 0, 0, ACTION_INSTALL, NULL },
     { L"ADMIN", 0, 0, ACTION_ADMIN, NULL },
     { 0 }
@@ -8158,6 +8309,9 @@ static UINT ACTION_HandleStandardAction(MSIPACKAGE *package, LPCWSTR action)
     UINT rc = ERROR_FUNCTION_NOT_CALLED;
     UINT i;
 
+#ifdef __REACTOS__
+    if (package->restoring && msi_restore_skips_action( action )) return ERROR_SUCCESS;
+#endif
     i = 0;
     while (StandardActions[i].action != NULL)
     {
@@ -8411,10 +8565,18 @@ UINT MSI_InstallPackage( MSIPACKAGE *package, LPCWSTR szPackagePath,
         msi_set_sourcedir_props(package, FALSE);
     }
 
+#ifdef __REACTOS__
+    if (package->allusers_both)
+        msi_set_property( package->db, L"ALLUSERS", L"2", -1 );
+    package->allusers_both = 0;
+#endif
     rc = msi_parse_command_line( package, szCommandLine, FALSE );
     if (rc != ERROR_SUCCESS)
         return rc;
 
+#ifdef __REACTOS__
+    if ((rc = msi_load_state( package ))) return rc;
+#endif
     msi_apply_transforms( package );
     msi_apply_patches( package );
 
@@ -8476,6 +8638,12 @@ UINT MSI_InstallPackage( MSIPACKAGE *package, LPCWSTR szPackagePath,
 #ifdef __REACTOS__
     if (rc == ERROR_FUNCTION_NOT_CALLED)
         rc = ERROR_INSTALL_FAILURE;
+    if (package->restoring)
+    {
+        msi_restore_registry( package, TRUE );
+        if (rc == ERROR_SUCCESS && package->restore_failed) rc = ERROR_INSTALL_FAILURE;
+        package->restoring = 0;
+    }
 #endif
 
     /* process the ending type action */
@@ -8509,7 +8677,14 @@ UINT MSI_InstallPackage( MSIPACKAGE *package, LPCWSTR szPackagePath,
     {
         WARN("installation failed, running rollback script\n");
         execute_script( package, SCRIPT_ROLLBACK );
+#ifdef __REACTOS__
+        msi_cancel_swaps( package );
+#endif
     }
+#ifdef __REACTOS__
+    if (package->need_rollback) msi_restore_products( package );
+    else msi_forget_products( package );
+#endif
     free( reinstall );
     free( action );
 

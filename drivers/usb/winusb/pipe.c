@@ -168,6 +168,25 @@ WinUsbReleaseRequest(
 }
 
 static
+BOOLEAN
+WinUsbReferenceActive(
+    _In_ PWINUSB_REQUEST Request)
+{
+    LONG References = Request->References;
+    LONG Previous;
+
+    while (References != 0)
+    {
+        ASSERT(References > 0);
+        Previous = InterlockedCompareExchange(&Request->References, References + 1, References);
+        if (Previous == References)
+            return TRUE;
+        References = Previous;
+    }
+    return FALSE;
+}
+
+static
 VOID
 WinUsbFinishRequest(
     _In_ PWINUSB_REQUEST Request,
@@ -687,6 +706,52 @@ WinUsbFailTransfer(
     return Status;
 }
 
+static
+NTSTATUS
+WinUsbCheckTransfer(
+    _In_ PWINUSB_DEVICE Device,
+    _Inout_ PWINUSB_REQUEST Request,
+    _In_ PLNT_WINUSB_PIPE_REQUEST Input,
+    _In_ ULONG Length,
+    _In_ BOOLEAN In)
+{
+    PWINUSB_INTERFACE Interface;
+    PWINUSB_PIPE Pipe;
+    BOOLEAN RawIo;
+
+    if (Device->Gone)
+        return STATUS_DEVICE_BUSY;
+    if (Input->InterfaceIndex >= Device->InterfaceCount)
+        return STATUS_INVALID_PARAMETER;
+    Interface = &Device->Interfaces[Input->InterfaceIndex];
+    if (Interface->Selecting)
+        return STATUS_DEVICE_BUSY;
+
+    Pipe = WinUsbFindPipe(Device, Input->InterfaceIndex, Input->PipeId);
+    if (!Pipe || !!In != !!USB_ENDPOINT_DIRECTION_IN(Pipe->EndpointAddress) ||
+        (Length && !Request->Irp->MdlAddress))
+    {
+        return STATUS_INVALID_PARAMETER;
+    }
+    if ((Pipe->Type != UsbdPipeTypeBulk && Pipe->Type != UsbdPipeTypeInterrupt) || !Pipe->MaximumPacketSize)
+        return STATUS_INVALID_DEVICE_REQUEST;
+
+    RawIo = In && Pipe->RawIo;
+    if (RawIo && (!Length || Length % Pipe->MaximumPacketSize || Length > LNT_WINUSB_MAXIMUM_TRANSFER_SIZE))
+        return STATUS_INVALID_DEVICE_REQUEST;
+    if (In && !RawIo && !Length && Pipe->AllowPartialReads)
+        return STATUS_SUCCESS;
+
+    Request->Pipe = Pipe;
+    Request->Interface = Interface;
+    Request->In = In;
+    Request->RawIo = RawIo;
+    Request->Length = Length;
+    Request->Timeout = Pipe->Timeout;
+    Request->TailAllowed = Length <= LNT_WINUSB_MAXIMUM_TRANSFER_SIZE;
+    return STATUS_PENDING;
+}
+
 NTSTATUS
 WinUsbQueueTransfer(
     _In_ PWINUSB_DEVICE Device,
@@ -696,53 +761,34 @@ WinUsbQueueTransfer(
     PIO_STACK_LOCATION IoStack = IoGetCurrentIrpStackLocation(Irp);
     PLNT_WINUSB_PIPE_REQUEST Input = Irp->AssociatedIrp.SystemBuffer;
     ULONG Length = IoStack->Parameters.DeviceIoControl.OutputBufferLength;
-    PWINUSB_INTERFACE Interface;
     PWINUSB_REQUEST Request;
     PWINUSB_PIPE Pipe;
     BOOLEAN RawIo, Queue;
+    NTSTATUS Status;
     KIRQL OldIrql;
 
     ASSERT(KeGetCurrentIrql() <= APC_LEVEL);
 
     if (IoStack->Parameters.DeviceIoControl.InputBufferLength < sizeof(*Input))
         return WinUsbFailTransfer(Device, Irp, STATUS_INVALID_PARAMETER, 0);
-    Pipe = WinUsbFindPipe(Device, Input->InterfaceIndex, Input->PipeId);
-    if (!Pipe || !!In != !!USB_ENDPOINT_DIRECTION_IN(Pipe->EndpointAddress) ||
-        (Length && !Irp->MdlAddress))
-    {
-        return WinUsbFailTransfer(Device, Irp, STATUS_INVALID_PARAMETER, 0);
-    }
-    if (Pipe->Type != UsbdPipeTypeBulk && Pipe->Type != UsbdPipeTypeInterrupt)
-        return WinUsbFailTransfer(Device, Irp, STATUS_INVALID_DEVICE_REQUEST, 0);
-    Interface = &Device->Interfaces[Input->InterfaceIndex];
-
-    RawIo = In && Pipe->RawIo;
-    if (RawIo && (!Length || Length % Pipe->MaximumPacketSize || Length > LNT_WINUSB_MAXIMUM_TRANSFER_SIZE))
-        return WinUsbFailTransfer(Device, Irp, STATUS_INVALID_DEVICE_REQUEST, 0);
-    if (In && !RawIo && !Length && Pipe->AllowPartialReads)
-        return WinUsbFailTransfer(Device, Irp, STATUS_SUCCESS, 0);
 
     Request = WinUsbAllocateRequest(Device, Irp);
     if (!Request)
         return WinUsbFailTransfer(Device, Irp, STATUS_INSUFFICIENT_RESOURCES, 0);
-    Request->Pipe = Pipe;
-    Request->Interface = Interface;
-    Request->In = In;
-    Request->RawIo = RawIo;
-    Request->Length = Length;
-    Request->Timeout = Pipe->Timeout;
-    Request->TailAllowed = Length <= LNT_WINUSB_MAXIMUM_TRANSFER_SIZE;
 
-    IoMarkIrpPending(Irp);
     KeAcquireSpinLock(&Device->Lock, &OldIrql);
-    if (Interface->Selecting || Device->Gone)
+    Status = WinUsbCheckTransfer(Device, Request, Input, Length, In);
+    if (Status != STATUS_PENDING)
     {
         KeReleaseSpinLock(&Device->Lock, OldIrql);
         Irp->Tail.Overlay.DriverContext[0] = NULL;
         WinUsbFreeRequest(Request);
-        WinUsbFailTransfer(Device, Irp, STATUS_DEVICE_BUSY, 0);
-        return STATUS_PENDING;
+        return WinUsbFailTransfer(Device, Irp, Status, 0);
     }
+    Pipe = Request->Pipe;
+    RawIo = Request->RawIo;
+
+    IoMarkIrpPending(Irp);
     Queue = !RawIo || Pipe->Halted || !IsListEmpty(&Pipe->Queue);
     if (Queue)
     {
@@ -820,7 +866,9 @@ WinUsbCancelActive(
             Request = CONTAINING_RECORD(Entry, WINUSB_REQUEST, Link);
             if ((FileObject && Request->FileObject != FileObject) || Request->Irp->Cancel)
                 continue;
-            InterlockedIncrement(&Request->References);
+            /* A request that is ending stays on the list until its completion takes the lock */
+            if (!WinUsbReferenceActive(Request))
+                continue;
             Targets[Count++] = Request;
         }
         KeReleaseSpinLock(&Device->Lock, OldIrql);
@@ -963,6 +1011,8 @@ WinUsbInterfaceBusy(
 
     UNREFERENCED_PARAMETER(Device);
 
+    if (Interface->PipeOperations)
+        return TRUE;
     for (Index = 0; Index < Interface->PipeCount; Index++)
     {
         if (Interface->Pipes[Index].Active || !IsListEmpty(&Interface->Pipes[Index].Queue))

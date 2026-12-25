@@ -499,10 +499,20 @@ typedef struct tagMSIPACKAGE
     unsigned char property_table_held : 1;
     unsigned char install_validated : 1;
     unsigned char empty_change : 1;
+    unsigned char allusers_both : 1;
     unsigned char creating_dialog : 1;
     unsigned char short_file_names : 1;
     unsigned char executing : 1;
     unsigned char user_cancelled : 1;
+    unsigned char install_initialized : 1;
+    unsigned char state_saved : 1;
+    unsigned char restoring : 1;
+    unsigned char restore_failed : 1;
+    struct list removed_products;
+    struct list planned_swaps;
+    BYTE *restore_data;
+    DWORD restore_size;
+    const BYTE *restore_pos;
     HANDLE elevated_pipe;
 #endif
 } MSIPACKAGE;
@@ -1139,7 +1149,22 @@ extern UINT msi_set_last_used_source(LPCWSTR product, LPCWSTR usersid,
                         MSIINSTALLCONTEXT context, DWORD options, LPCWSTR value);
 extern UINT msi_create_empty_local_file(LPWSTR path, LPCWSTR suffix);
 #ifdef __REACTOS__
+extern BOOL msi_plan_swap(MSIPACKAGE *package, const WCHAR *target, const WCHAR *tmpfile);
+extern void msi_cancel_swaps(MSIPACKAGE *package);
+extern void msi_forget_swaps(MSIPACKAGE *package);
 extern void msi_set_shell_folders(MSIPACKAGE *package);
+extern BOOL msi_process_is_administrator(void);
+extern BOOL msi_registers_through_service(MSIPACKAGE *package);
+extern UINT msi_service_register_product(MSIPACKAGE *package);
+struct service_batch;
+extern struct service_batch *msi_service_open_batch(MSIPACKAGE *package, BOOL features);
+extern UINT msi_service_add_component(struct service_batch *batch, const WCHAR *component, const WCHAR *keypath,
+                                      DWORD flags);
+extern UINT msi_service_add_feature(struct service_batch *batch, const WCHAR *feature, WCHAR *components);
+extern UINT msi_service_flush_batch(struct service_batch *batch);
+extern UINT msi_service_close_batch(struct service_batch *batch, UINT r);
+extern BOOL msi_product_has_owner(const WCHAR *product);
+extern UINT msi_service_remove_product(MSIPACKAGE *package);
 extern BOOL msi_execute_needs_elevation(MSIPACKAGE *package);
 extern UINT msi_execute_elevated(MSIPACKAGE *package);
 extern BOOL msi_lua_origin(const WCHAR *package, WCHAR *origin);
@@ -1148,6 +1173,18 @@ extern void msi_elevated_disconnect(MSIPACKAGE *package);
 extern INT msi_elevated_message(MSIPACKAGE *package, INSTALLMESSAGE type, MSIRECORD *record);
 extern BOOL msi_discard_empty_change(MSIPACKAGE *package);
 extern UINT msi_check_machine_rights(MSIPACKAGE *package, int error);
+extern const WCHAR *msi_get_root_key(MSIPACKAGE *package, INT root, HKEY *root_key);
+extern REGSAM msi_get_registry_view(const MSICOMPONENT *comp);
+extern void msi_save_state(MSIPACKAGE *package);
+extern UINT msi_load_state(MSIPACKAGE *package);
+extern BOOL msi_restore_has_component(MSIPACKAGE *package, const WCHAR *component);
+extern BOOL msi_restore_has_file(MSIPACKAGE *package, const WCHAR *path);
+extern BOOL msi_restore_skips_action(const WCHAR *action);
+extern void msi_restore_registry(MSIPACKAGE *package, BOOL last);
+extern BOOL msi_create_restore_folder(WCHAR name[9]);
+extern void msi_add_removed_product(MSIPACKAGE *package, const WCHAR *name, BOOL removed);
+extern UINT msi_restore_products(MSIPACKAGE *package);
+extern void msi_forget_products(MSIPACKAGE *package);
 #endif
 extern UINT msi_set_sourcedir_props(MSIPACKAGE *package, BOOL replace);
 extern MSIASSEMBLY *msi_load_assembly(MSIPACKAGE *, MSICOMPONENT *);

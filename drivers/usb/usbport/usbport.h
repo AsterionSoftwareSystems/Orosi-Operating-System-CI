@@ -131,7 +131,6 @@ typedef struct _USBPORT_TIMESYNC_CONTEXT {
 #define USBPORT_FLAG_HC_STARTED        0x00000002
 #define USBPORT_FLAG_HC_POLLING        0x00000004
 #define USBPORT_FLAG_WORKER_THREAD_ON  0x00000008
-#define USBPORT_FLAG_WORKER_THREAD_EXIT 0x00000010
 #define USBPORT_FLAG_HC_SUSPEND        0x00000100
 #define USBPORT_FLAG_INTERRUPT_ENABLED 0x00000400
 #define USBPORT_FLAG_SELECTIVE_SUSPEND 0x00000800
@@ -210,6 +209,7 @@ typedef struct _USBPORT_TIMESYNC_CONTEXT {
 #define TRANSFER_FLAG_ALLOCATED_MDL 0x00002000
 #define TRANSFER_FLAG_DUMP       0x00004000
 #define TRANSFER_FLAG_TIMED_OUT  0x00008000
+#define TRANSFER_FLAG_SPLIT_ENDED 0x00010000
 
 extern KSPIN_LOCK USBPORT_SpinLock;
 extern LIST_ENTRY USBPORT_MiniPortDrivers;
@@ -317,8 +317,8 @@ typedef struct _USBPORT_ENDPOINT {
   KIRQL EndpointStateOldIrql;
   UCHAR Padded[2];
   LONG LockCounter;
-  LONG FlushPendingLock;
-  LONG TimeoutPin;
+  LONG FlushPendingRequests;
+  LONG PinCount;
   /* State */
   ULONG StateLast;
   ULONG StateNext;
@@ -326,6 +326,7 @@ typedef struct _USBPORT_ENDPOINT {
   KSPIN_LOCK StateChangeSpinLock;
   /* Transfer lists */
   LIST_ENTRY PendingTransferList;
+  LIST_ENTRY MappingList; // taken from PendingTransferList, not yet in TransferList
   LIST_ENTRY TransferList;
   LIST_ENTRY CancelList;
   LIST_ENTRY AbortList;
@@ -339,7 +340,6 @@ typedef struct _USBPORT_ENDPOINT {
   LIST_ENTRY DispatchLink;
   LIST_ENTRY FlushLink;
   LIST_ENTRY FlushControllerLink;
-  LIST_ENTRY FlushAbortLink;
   LIST_ENTRY TtLink;
   LIST_ENTRY RebalanceLink;
   LIST_ENTRY TimeoutLink;
@@ -388,6 +388,7 @@ typedef struct _USBPORT_TRANSFER {
   LIST_ENTRY SplitLink; // for splitted transfers
   ULONG Period;
   PUSBPORT_ISO_BLOCK IsoBlockPtr; // pointer on IsoBlock
+  LIST_ENTRY MappingLink;
   LIST_ENTRY DoneLink; // separate link for DoneTransferList (avoids conflict with TransferLink)
   PVOID DumpContext;
   // SgList should be LAST field
@@ -532,6 +533,7 @@ typedef struct _USBPORT_DEVICE_EXTENSION {
   HANDLE WorkerThreadHandle;
   KEVENT WorkerThreadEvent;
   KSPIN_LOCK WorkerThreadEventSpinLock;
+  volatile BOOLEAN WorkerThreadStop;
   /* Usb Devices */
   ULONG UsbAddressBitMap[4];
   LIST_ENTRY DeviceHandleList;
@@ -1076,16 +1078,6 @@ USBPORT_IsInterruptTransferReusable(
 
 VOID
 NTAPI
-USBPORT_ResetTransferForResubmit(
-  IN PUSBPORT_TRANSFER Transfer);
-
-VOID
-NTAPI
-USBPORT_ResubmitInterruptTransfer(
-  IN PUSBPORT_TRANSFER Transfer);
-
-VOID
-NTAPI
 USBPORT_FreeReusableTransfer(
   IN PUSBPORT_ENDPOINT Endpoint);
 
@@ -1330,7 +1322,7 @@ USBPORT_IsEndpointOnList(
   IN PUSBPORT_DEVICE_EXTENSION FdoExtension,
   IN PUSBPORT_ENDPOINT Endpoint);
 
-VOID
+BOOLEAN
 NTAPI
 USBPORT_FlushClosedEndpointList(
   IN PDEVICE_OBJECT FdoDevice);
@@ -1668,6 +1660,11 @@ VOID
 NTAPI
 USBPORT_FlushPendingTransfers(
   IN PUSBPORT_ENDPOINT Endpoint);
+
+VOID
+NTAPI
+USBPORT_EndTransferMapping(
+  IN PUSBPORT_TRANSFER Transfer);
 
 BOOLEAN
 NTAPI

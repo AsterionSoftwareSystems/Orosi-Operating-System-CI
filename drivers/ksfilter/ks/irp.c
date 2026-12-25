@@ -673,13 +673,9 @@ KsStreamIo(
     return Status;
 }
 
-/*
-    @implemented
-*/
-KSDDKAPI
+static
 NTSTATUS
-NTAPI
-KsProbeStreamIrp(
+KspProbeStreamIrp(
     IN  PIRP Irp,
     IN  ULONG ProbeFlags,
     IN  ULONG HeaderSize)
@@ -830,6 +826,12 @@ ProbeMdl:
         {
             do
             {
+                if (Length < sizeof(KSSTREAM_HEADER))
+                {
+                    /* not even the header is complete */
+                    ExRaiseStatus(STATUS_INVALID_BUFFER_SIZE);
+                }
+
                 if (HeaderSize)
                 {
                     /* does the supplied header size match stream header size and no type changed */
@@ -912,8 +914,7 @@ ProbeMdl:
                 if (StreamHeader->FrameExtent)
                 {
                     /* allocate an mdl */
-                    ASSERT(Irp->MdlAddress == NULL);
-                    Mdl = IoAllocateMdl(StreamHeader->Data, StreamHeader->FrameExtent, FALSE, TRUE, Irp);
+                    Mdl = IoAllocateMdl(StreamHeader->Data, StreamHeader->FrameExtent, Irp->MdlAddress != NULL, TRUE, Irp);
                     if (!Mdl)
                     {
                         /* not enough memory */
@@ -1003,6 +1004,12 @@ ProbeMdl:
         {
             do
             {
+                if (Length < sizeof(KSSTREAM_HEADER))
+                {
+                    /* not even the header is complete */
+                    ExRaiseStatus(STATUS_INVALID_BUFFER_SIZE);
+                }
+
                 if (HeaderSize)
                 {
                     /* does the supplied header size match stream header size and no type changed */
@@ -1102,6 +1109,48 @@ ProbeMdl:
     }
 
     return STATUS_INVALID_BUFFER_SIZE;
+}
+
+static
+VOID
+KspFreeStreamMdls(
+    IN PIRP Irp)
+{
+    PMDL Mdl;
+
+    while ((Mdl = Irp->MdlAddress) != NULL)
+    {
+        Irp->MdlAddress = Mdl->Next;
+        if (Mdl->MdlFlags & MDL_PAGES_LOCKED)
+            MmUnlockPages(Mdl);
+        IoFreeMdl(Mdl);
+    }
+}
+
+/*
+    @implemented
+*/
+KSDDKAPI
+NTSTATUS
+NTAPI
+KsProbeStreamIrp(
+    IN  PIRP Irp,
+    IN  ULONG ProbeFlags,
+    IN  ULONG HeaderSize)
+{
+    NTSTATUS Status;
+    BOOLEAN Ready = Irp->MdlAddress && (Irp->MdlAddress->MdlFlags & (MDL_PAGES_LOCKED | MDL_SOURCE_IS_NONPAGED_POOL));
+
+    Status = KspProbeStreamIrp(Irp, ProbeFlags, HeaderSize);
+    if (!NT_SUCCESS(Status))
+    {
+        /* a refused request goes back without memory of its own */
+        if (!Ready)
+            KspFreeStreamMdls(Irp);
+        Irp->IoStatus.Information = 0;
+    }
+
+    return Status;
 }
 
 /*
@@ -1817,6 +1866,9 @@ FindMatchingCreateItem(
     LPWSTR pStr;
     ULONG Count;
 
+    if (!String->Buffer || String->Length < sizeof(WCHAR))
+        return STATUS_NOT_FOUND;
+
     /* Copy the input string */
     RefString = *String;
 
@@ -1838,10 +1890,7 @@ FindMatchingCreateItem(
             Count--;
         }
 
-        /* sanity check */
-        ASSERT(Count != 0);
-
-        // request is for pin / node / allocator
+        // request is for pin / node / allocator; a name without parameters is the class alone
         RefString.Length = (USHORT)((PCHAR)pStr - (PCHAR)String->Buffer);
     }
 
@@ -1924,7 +1973,7 @@ KspCreate(
     DeviceHeader = DeviceExtension->DeviceHeader;
 
 
-    if (IoStack->FileObject->FileName.Buffer == NULL)
+    if (IoStack->FileObject->FileName.Buffer == NULL && IoStack->FileObject->RelatedFileObject == NULL)
     {
         /* FIXME Pnp-Issue */
         DPRINT("Using reference string hack\n");
@@ -1940,13 +1989,17 @@ KspCreate(
         /* request is to instantiate a pin / node / clock / allocator */
         ObjectHeader = (PKSIOBJECT_HEADER)IoStack->FileObject->RelatedFileObject->FsContext2;
 
-        /* sanity check */
-        ASSERT(ObjectHeader);
-
-        /* find a matching a create item */
-        Status = FindMatchingCreateItem(&ObjectHeader->ItemList,
-                                        &IoStack->FileObject->FileName,
-                                        &CreateItemEntry);
+        /* find a matching a create item; a handle to the device alone has none */
+        if (ObjectHeader)
+        {
+            Status = FindMatchingCreateItem(&ObjectHeader->ItemList,
+                                            &IoStack->FileObject->FileName,
+                                            &CreateItemEntry);
+        }
+        else
+        {
+            Status = STATUS_NOT_FOUND;
+        }
     }
     else
     {
@@ -2003,6 +2056,14 @@ KspDispatchIrp(
 
     if (!ObjectHeader)
     {
+        /* a handle to the device alone: nothing behind it answers requests */
+        if (IoStack->MajorFunction == IRP_MJ_DEVICE_CONTROL ||
+            IoStack->MajorFunction == IRP_MJ_READ ||
+            IoStack->MajorFunction == IRP_MJ_WRITE)
+        {
+            return KsDispatchInvalidDeviceRequest(DeviceObject, Irp);
+        }
+
         /* FIXME Pnp-Issue*/
         Irp->IoStatus.Status = STATUS_SUCCESS;
         Irp->IoStatus.Information = 0;

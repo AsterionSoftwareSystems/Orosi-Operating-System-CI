@@ -356,8 +356,11 @@ USBPORT_EndpointHasQueuedTransfers(IN PDEVICE_OBJECT FdoDevice,
 
     KeAcquireSpinLock(&Endpoint->EndpointSpinLock, &Endpoint->EndpointOldIrql);
 
-    if (!IsListEmpty(&Endpoint->PendingTransferList))
+    if (!IsListEmpty(&Endpoint->PendingTransferList) ||
+        !IsListEmpty(&Endpoint->MappingList))
+    {
         Result = TRUE;
+    }
 
     if (!IsListEmpty(&Endpoint->TransferList))
     {
@@ -780,7 +783,7 @@ USBPORT_DeleteEndpoint(IN PDEVICE_OBJECT FdoDevice,
     KeAcquireSpinLock(&FdoExtension->EndpointListSpinLock, &OldIrql);
     if ((Endpoint->WorkerLink.Flink && Endpoint->WorkerLink.Blink) ||
         Endpoint->LockCounter != -1 ||
-        Endpoint->TimeoutPin != 0)
+        Endpoint->PinCount != 0)
     {
         ExInterlockedInsertTailList(&FdoExtension->EndpointClosedList,
                                     &Endpoint->CloseLink,
@@ -962,6 +965,9 @@ USBPORT_ClosePipe(IN PUSBPORT_DEVICE_HANDLE DeviceHandle,
                           &Endpoint->EndpointOldIrql);
 
         if (!IsListEmpty(&Endpoint->PendingTransferList))
+            IsReady = FALSE;
+
+        if (!IsListEmpty(&Endpoint->MappingList))
             IsReady = FALSE;
 
         if (!IsListEmpty(&Endpoint->TransferList))
@@ -1255,7 +1261,7 @@ USBPORT_OpenPipe(IN PDEVICE_OBJECT FdoDevice,
     }
 
 
-    if (PipeHandle->EndpointDescriptor.wMaxPacketSize == 0)
+    if ((PipeHandle->EndpointDescriptor.wMaxPacketSize & 0x7FF) == 0)
     {
         DPRINT1("USBPORT_OpenPipe: wMaxPacketSize==0 (null pipe) IRQL=%lu\n",
                 KeGetCurrentIrql());
@@ -1311,6 +1317,7 @@ USBPORT_OpenPipe(IN PDEVICE_OBJECT FdoDevice,
     KeInitializeSpinLock(&Endpoint->StateChangeSpinLock);
 
     InitializeListHead(&Endpoint->PendingTransferList);
+    InitializeListHead(&Endpoint->MappingList);
     InitializeListHead(&Endpoint->TransferList);
     InitializeListHead(&Endpoint->CancelList);
     InitializeListHead(&Endpoint->AbortList);
@@ -1912,14 +1919,17 @@ USBPORT_ReopenPipe(IN PDEVICE_OBJECT FdoDevice,
     return Status;
 }
 
-VOID
+BOOLEAN
 NTAPI
 USBPORT_FlushClosedEndpointList(IN PDEVICE_OBJECT FdoDevice)
 {
     PUSBPORT_DEVICE_EXTENSION  FdoExtension;
     KIRQL OldIrql;
     PLIST_ENTRY ClosedList;
+    PLIST_ENTRY Entry;
     PUSBPORT_ENDPOINT Endpoint;
+    ULONG Count = 0;
+    BOOLEAN IsLeft;
 
     DPRINT_CORE("USBPORT_FlushClosedEndpointList: ... \n");
 
@@ -1928,7 +1938,11 @@ USBPORT_FlushClosedEndpointList(IN PDEVICE_OBJECT FdoDevice)
     KeAcquireSpinLock(&FdoExtension->EndpointClosedSpinLock, &OldIrql);
     ClosedList = &FdoExtension->EndpointClosedList;
 
-    while (!IsListEmpty(ClosedList))
+    /* Try each endpoint once: one that is still in use goes back to the end of this list */
+    for (Entry = ClosedList->Flink; Entry != ClosedList; Entry = Entry->Flink)
+        Count++;
+
+    while (Count-- != 0)
     {
         Endpoint = CONTAINING_RECORD(ClosedList->Flink,
                                      USBPORT_ENDPOINT,
@@ -1945,7 +1959,10 @@ USBPORT_FlushClosedEndpointList(IN PDEVICE_OBJECT FdoDevice)
         KeAcquireSpinLock(&FdoExtension->EndpointClosedSpinLock, &OldIrql);
     }
 
+    IsLeft = !IsListEmpty(ClosedList);
     KeReleaseSpinLock(&FdoExtension->EndpointClosedSpinLock, OldIrql);
+
+    return IsLeft;
 }
 
 VOID
@@ -2223,6 +2240,19 @@ USBPORT_DmaEndpointActive(IN PDEVICE_OBJECT FdoDevice,
             InFlight = TRUE;
             Entry = Transfer->TransferLink.Flink;
             continue;
+        }
+
+        if (Transfer->Flags & TRANSFER_FLAG_SPLITED)
+        {
+            if (InFlight)
+                return USBPORT_ENDPOINT_ACTIVE;
+
+            if (Transfer->ParentTransfer->Flags & TRANSFER_FLAG_SPLIT_ENDED)
+            {
+                USBPORT_QueueDoneTransfer(Transfer, USBD_STATUS_SUCCESS, TRUE);
+                Entry = Transfer->TransferLink.Flink;
+                continue;
+            }
         }
 
         if (Endpoint &&

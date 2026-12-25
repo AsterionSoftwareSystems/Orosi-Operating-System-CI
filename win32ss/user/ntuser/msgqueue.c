@@ -1870,6 +1870,14 @@ BOOL co_IntProcessMouseMessage(MSG* msg, BOOL* RemoveMessages, BOOL* NotForUs, L
     if ( pwndMsg->head.pti != pti &&  // window thread is not current,
          MessageQueue->cThreads > 1 ) // and is attached...
     {
+        /* A window of this thread let the mouse through. The other thread would give the message
+           back to that window, so nobody would ever take it. */
+        if (hittest == (USHORT)HTTRANSPARENT)
+        {
+            *RemoveMessages = TRUE;
+            return FALSE;
+        }
+
         // This is not for us and we should leave so the other thread can check for messages!!!
         *NotForUs = TRUE;
         *RemoveMessages = FALSE;
@@ -2300,6 +2308,57 @@ static inline BOOL is_mouse_message( UINT message )
              ( message >= WM_LBUTTONDOWN  && message <= WM_RBUTTONDBLCLK ) );
 }
 
+/* Threads that are attached to each other share the queue: the thread that owns the window of a key message, if it is another one */
+static PTHREADINFO
+MsqGetOtherKeyOwner(_In_ PTHREADINFO pti, _In_ PUSER_MESSAGE Message)
+{
+    PWND pWnd;
+
+    if (pti->MessageQueue->cThreads <= 1 || !IS_KBD_MESSAGE(Message->Msg.message))
+        return NULL;
+
+    pWnd = ValidateHwndNoErr(Message->Msg.hwnd);
+    if (!pWnd || pWnd->head.pti == pti || pWnd->head.pti->MessageQueue != pti->MessageQueue)
+        return NULL;
+
+    return pWnd->head.pti;
+}
+
+/* Threads that share a queue wait for each other: wake the owner of the first message that has one, unless it is pti.
+   If pti leaves the queue, its messages do not count.
+   The owner comes from the window, because the thread that a message was posted to may be gone. */
+VOID FASTCALL
+MsqWakeNextInputOwner(_In_ PUSER_MESSAGE_QUEUE MessageQueue, _In_ PTHREADINFO pti, _In_ BOOL Leaving)
+{
+    PLIST_ENTRY Entry;
+    PUSER_MESSAGE Message;
+    PWND pWnd;
+    BOOLEAN Locked;
+
+    for (Entry = MessageQueue->HardwareMessagesListHead.Flink;
+         Entry != &MessageQueue->HardwareMessagesListHead;
+         Entry = Entry->Flink)
+    {
+        Message = CONTAINING_RECORD(Entry, USER_MESSAGE, ListEntry);
+        pWnd = ValidateHwndNoErr(Message->Msg.hwnd);
+        if (!pWnd || pWnd->head.pti->MessageQueue != MessageQueue)
+            continue;
+
+        if (pWnd->head.pti == pti && Leaving)
+            continue;
+
+        if (pWnd->head.pti != pti)
+        {
+            Locked = UserDomainLockExclusive(DLT_QUEUE);
+            pWnd->head.pti->pcti->fsWakeBits |= Message->QS_Flags & QS_INPUT;
+            pWnd->head.pti->pcti->fsChangeBits |= Message->QS_Flags & QS_INPUT;
+            KeSetEvent(pWnd->head.pti->pEventQueueServer, IO_NO_INCREMENT, FALSE);
+            UserDomainUnlockExclusive(DLT_QUEUE, Locked);
+        }
+        return;
+    }
+}
+
 BOOL APIENTRY
 co_MsqPeekHardwareMessage(IN PTHREADINFO pti,
                          IN BOOL Remove,
@@ -2355,6 +2414,11 @@ co_MsqPeekHardwareMessage(IN PTHREADINFO pti,
          TRACE("Skip this message due to it is in play!\n");
          continue;
       }
+
+      /* Input stays in order: nothing behind the key of another thread is taken before that key */
+      if (MsqGetOtherKeyOwner(pti, CurrentMessage))
+         break;
+
 /*
  MSDN:
  1: any window that belongs to the current thread, and any messages on the current thread's message queue whose hwnd value is NULL.
@@ -2465,6 +2529,10 @@ co_MsqPeekHardwareMessage(IN PTHREADINFO pti,
       MessageQueue->ptiSysLock = NULL;
       pti->pcti->CTI_flags &= ~CTI_THREADSYSLOCK;
    }
+
+   if (MessageQueue->cThreads > 1)
+      MsqWakeNextInputOwner(MessageQueue, pti, FALSE);
+
    IntDereferenceMessageQueue(MessageQueue);
    return Ret;
 }
@@ -2807,6 +2875,7 @@ MsqCleanupMessageQueue(PTHREADINFO pti)
    if (MessageQueue->cThreads)
    {
       if (MessageQueue->ptiSysLock == pti) MessageQueue->ptiSysLock = NULL;
+      MsqWakeNextInputOwner(MessageQueue, pti, TRUE);
    }
 
    if (MessageQueue->cThreads == 0) //// Fix a crash related to CORE-10471 testing.

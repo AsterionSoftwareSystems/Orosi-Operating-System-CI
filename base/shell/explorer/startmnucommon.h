@@ -7,10 +7,27 @@
 
 #pragma once
 
+#include <reactos/startplaces.h>
+
 /* Registry home of the Start menu state; the recent-apps lists hang below it */
 #define SM2_KEY             L"Software\\ReactOS\\StartMenu2"
 #define SM2_RECENT_LINK_KEY L"Software\\ReactOS\\StartMenu2\\RecentApps\\Links"
 #define SM2_RECENT_EXE_KEY  L"Software\\ReactOS\\StartMenu2\\RecentApps\\Executables"
+#define SM2_COUNT_KEY       L"Software\\ReactOS\\StartMenu2\\RecentApps\\Counts"
+
+/* Settings > Personalization > Start, in the values Windows 11 uses */
+struct SMSTARTOPTIONS
+{
+    BOOL bRecentApps;       /* Start\ShowRecentList */
+    BOOL bRecentFiles;      /* Explorer\Advanced\Start_TrackDocs */
+    BOOL bTips;             /* Explorer\Advanced\Start_IrisRecommendations */
+    BOOL bMostUsed;         /* Start\ShowFrequentList */
+    DWORD dwPlaces;         /* bit per SMPLACE, from Start\VisiblePlaces */
+};
+
+VOID StartMenu_ReadOptions(SMSTARTOPTIONS *pOptions);
+DWORD StartMenuUsage_GetCount(LPCWSTR pszPath);
+VOID StartMenuUsage_AddCount(LPCWSTR pszPath);
 
 enum SM2SHUTCMD
 {
@@ -40,7 +57,7 @@ struct SM2Str
 BOOL StartMenuUsage_NormalizePath(LPCWSTR pszPath, CStringW &Path);
 ULONGLONG StartMenuUsage_GetLastUsed(LPCWSTR pszKey, LPCWSTR pszPath);
 VOID StartMenuUsage_SetLastUsed(LPCWSTR pszKey, LPCWSTR pszPath);
-VOID StartMenuUsage_RecordWindow(IN HWND hWnd);
+VOID StartMenuUsage_RecordWindow(IN HWND hWnd, IN BOOL bLaunch = FALSE);
 
 /* Power commands (SM2SHUTCMD) with their policy and capability checks */
 BOOL StartMenuPower_IsCommandAllowed(IN INT nCmd);

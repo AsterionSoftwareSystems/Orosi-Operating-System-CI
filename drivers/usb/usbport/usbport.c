@@ -2615,8 +2615,9 @@ USBPORT_WorkerThread(IN PVOID StartContext)
         KeClearEvent(&FdoExtension->WorkerThreadEvent);
         KeReleaseSpinLock(&FdoExtension->WorkerThreadEventSpinLock, OldIrql);
 
-        /* Only after the clear: a stop that comes in between must not lose its signal. */
-        if (FdoExtension->WorkerThreadStop && !Retry)
+        /* Only after the clear, and a started controller gets a last pass for work queued before the stop. */
+        if (FdoExtension->WorkerThreadStop && !Retry &&
+            !(FdoExtension->Flags & USBPORT_FLAG_HC_STARTED))
         {
             break;
         }

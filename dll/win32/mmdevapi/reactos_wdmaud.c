@@ -3823,7 +3823,7 @@ static NTSTATUS reactos_release_render_buffer(struct release_render_buffer_param
             stream->render_device_frames += device_frames;
         }
         LeaveCriticalSection(&stream->lock);
-        /* The timer thread sets the event in each period. */
+        /* The timer thread sets the event in each period, from the first Start on. */
         params->result = hr;
         return STATUS_SUCCESS;
     }

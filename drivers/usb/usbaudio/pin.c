@@ -14,6 +14,7 @@
 #define CAPTURE_IRP_COUNT 8
 #define RENDER_IRP_COUNT 12
 #define MAX_PIN_IRP_COUNT RENDER_IRP_COUNT
+#define RENDER_DRAIN_TIMEOUT_MS 1000
 #define MAXIMUM_ISO_PACKET_COUNT 1024
 
 typedef struct
@@ -1229,6 +1230,30 @@ PinCancelPendingIrps(
     KeReleaseSpinLock(&PinContext->IrpListLock, OldLevel);
 }
 
+/* The sound that the controller already has is played before a pause or a stop */
+static
+VOID
+PinDrainRender(
+    IN PKSPIN Pin,
+    IN PPIN_CONTEXT PinContext)
+{
+    LARGE_INTEGER Timeout;
+
+    /* No frame is taken from the queue after this */
+    KsPinAcquireProcessingMutex(Pin);
+    PinSetStreaming(PinContext, FALSE);
+    KsPinReleaseProcessingMutex(Pin);
+
+    Timeout.QuadPart = -RENDER_DRAIN_TIMEOUT_MS * 10000LL;
+    KeWaitForSingleObject(&PinContext->NoPendingIrpsEvent,
+                          Executive,
+                          KernelMode,
+                          FALSE,
+                          &Timeout);
+
+    PinCancelPendingIrps(PinContext);
+}
+
 static
 VOID
 PinReturnCompletedCaptureIrps(
@@ -2222,6 +2247,10 @@ PinRenderProcess(
         return STATUS_INVALID_PARAMETER;
     }
 
+    /* The frames of a paused pin stay in the queue until it runs again */
+    if (!PinContext->Streaming)
+        return STATUS_PENDING;
+
     UsbAudioSubmitFeedbackRequest(PinContext);
 
     for (;;)
@@ -2792,21 +2821,21 @@ USBAudioPinSetDeviceState(
         /* Render (streaming) pin state transitions */
         if (ToState == KSSTATE_RUN)
         {
-            /* Start streaming — buffer will be consumed in PinRenderProcess */
-            PinContext->BufferOffset = 0;
-            PinContext->BufferLength = 0;
-            PinContext->RenderPacketRemainder = 0;
-            PinContext->RenderPendingPacketSize = 0;
             PinSetStreaming(PinContext, TRUE);
+            KsPinAttemptProcessing(Pin, TRUE);
         }
-        else if (ToState == KSSTATE_PAUSE || ToState == KSSTATE_STOP)
+        else
         {
-            PinSetStreaming(PinContext, FALSE);
-            PinCancelPendingIrps(PinContext);
-            /* Flush remaining buffer */
-            PinContext->BufferLength = 0;
-            PinContext->RenderPacketRemainder = 0;
-            PinContext->RenderPendingPacketSize = 0;
+            if (FromState == KSSTATE_RUN)
+                PinDrainRender(Pin, PinContext);
+
+            if (ToState == KSSTATE_STOP)
+            {
+                PinContext->BufferOffset = 0;
+                PinContext->BufferLength = 0;
+                PinContext->RenderPacketRemainder = 0;
+                PinContext->RenderPendingPacketSize = 0;
+            }
         }
     }
 

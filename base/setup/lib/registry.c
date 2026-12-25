@@ -1477,6 +1477,29 @@ RegRestoreKeptSettings(
     RtlFreeHeap(ProcessHeap, 0, List);
 }
 
+/* An old default: the value still has that number, and MarkerName does not say that it was replaced once already */
+static BOOLEAN
+IsOldDefault(
+    _In_ HANDLE KeyHandle,
+    _In_ PUNICODE_STRING ValueName,
+    _In_ ULONG OldNumber,
+    _In_ PCWSTR Marker)
+{
+    UCHAR Buffer[FIELD_OFFSET(KEY_VALUE_PARTIAL_INFORMATION, Data) + sizeof(ULONG)];
+    PKEY_VALUE_PARTIAL_INFORMATION Info = (PKEY_VALUE_PARTIAL_INFORMATION)Buffer;
+    UNICODE_STRING MarkerName;
+    ULONG Length;
+
+    RtlInitUnicodeString(&MarkerName, Marker);
+    if (NtQueryValueKey(KeyHandle, &MarkerName, KeyValuePartialInformation, Info, sizeof(Buffer), &Length) != STATUS_OBJECT_NAME_NOT_FOUND)
+        return FALSE;
+
+    return NT_SUCCESS(NtQueryValueKey(KeyHandle, ValueName, KeyValuePartialInformation, Info, sizeof(Buffer), &Length)) &&
+           Info->Type == REG_DWORD &&
+           Info->DataLength == sizeof(ULONG) &&
+           *(PULONG)Info->Data == OldNumber;
+}
+
 VOID
 RegRemoveObsoleteSettings(
     _In_ HINF SetupInf,
@@ -1488,6 +1511,8 @@ RegRemoveObsoleteSettings(
     WCHAR Root[16];
     WCHAR Key[MAX_PATH];
     WCHAR Value[MAX_PATH];
+    WCHAR Number[16];
+    WCHAR Marker[MAX_PATH];
     NTSTATUS Status;
     ULONG Removed = 0;
 
@@ -1506,11 +1531,21 @@ RegRemoveObsoleteSettings(
         if (SpInfGetFieldCount(&Context) >= 3 &&
             SpInfGetStringField(&Context, 3, Value, ARRAYSIZE(Value), NULL))
         {
-            Status = OpenKeptKeyPath(RootKey, Key, KEY_SET_VALUE, &KeyHandle);
+            Status = OpenKeptKeyPath(RootKey, Key, KEY_QUERY_VALUE | KEY_SET_VALUE, &KeyHandle);
             if (NT_SUCCESS(Status))
             {
                 RtlInitUnicodeString(&Name, Value);
-                Status = NtDeleteValueKey(KeyHandle, &Name);
+                if (SpInfGetFieldCount(&Context) >= 5 &&
+                    (!SpInfGetStringField(&Context, 4, Number, ARRAYSIZE(Number), NULL) ||
+                     !SpInfGetStringField(&Context, 5, Marker, ARRAYSIZE(Marker), NULL) ||
+                     !IsOldDefault(KeyHandle, &Name, wcstoul(Number, NULL, 0), Marker)))
+                {
+                    Status = STATUS_OBJECT_NAME_NOT_FOUND;
+                }
+                else
+                {
+                    Status = NtDeleteValueKey(KeyHandle, &Name);
+                }
                 NtClose(KeyHandle);
             }
         }

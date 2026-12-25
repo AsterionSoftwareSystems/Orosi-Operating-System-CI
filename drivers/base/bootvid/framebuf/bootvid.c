@@ -682,7 +682,7 @@ VidQueryCrashSurface(
 
     RtlZeroMemory(Surface, sizeof(*Surface));
 
-    if ((FrameBufferStart == 0) || (FrameBufferStart != PhysicalFrameBufferStart))
+    if (FrameBufferStart == 0)
         return FALSE;
     if ((BytesPerPixel != 4) || (FrameBufferRotation != LoaderFramebufferRotationIdentity))
         return FALSE;

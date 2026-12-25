@@ -73,6 +73,8 @@ static PKPRCB KeGetCurrentPrcb(void) { return Current; }
 static int KeGetCurrentIrql(void) { return 0; }
 static void HalHaltSystem(void) { longjmp(Jump, 1); }
 static void Disable(void) { Disabled++; }
+static int Restarts;
+static void KiRestartAfterBugCheck(void) { assert(Disabled); Restarts++; }
 static int NestedEntries;
 static void KiHandleNestedBugCheck(ULONG c, ULONG_PTR p1, ULONG_PTR p2, ULONG_PTR p3, ULONG_PTR p4) {
     (void)c; (void)p1; (void)p2; (void)p3; (void)p4;
@@ -123,9 +125,11 @@ int main(void) {
     KiSetFreezeFailure();
     if (setjmp(Jump) == 0) CrashPrologue(0x1db, 11, 22, 33, 44);
     assert(KeBugCheckActive && Disabled == 1 && KiIsBugCheckEntryOwner(Current));
+    assert(Restarts == 1);
     assert(KiBugCheckData[0] == 0x1db && KiBugCheckData[1] == 11 && KiBugCheckData[4] == 44);
     Current = &Cpus[1];
     if (setjmp(Jump) == 0) CrashPrologue(0x101, 1, 2, 3, 4);
+    assert(Restarts == 1);
     assert(KiBugCheckData[0] == 0x1db && KiBugCheckData[1] == 11);
     if (setjmp(Jump) == 0) { (void)KdEnterDebugger(NULLPTR, NULLPTR); assert(!"nonowner returned"); }
 

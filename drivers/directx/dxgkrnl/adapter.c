@@ -1153,7 +1153,11 @@ DxgkpBugCheckCallback(
 {
     PDXGKRNL_ADAPTER Owner;
     PDXGKDDI_SYSTEM_DISPLAY_ENABLE PfnEnable;
+    PDXGKDDI_SYSTEM_DISPLAY_WRITE PfnWrite;
     DXGKARG_SYSTEM_DISPLAY_ENABLE_FLAGS Flags;
+    LOADER_PARAMETER_FRAMEBUFFER Fb;
+    D3DDDI_VIDEO_PRESENT_TARGET_ID TargetId;
+    NTSTATUS Status;
     UINT Width = 0;
     UINT Height = 0;
     D3DDDIFORMAT ColorFormat = D3DDDIFMT_UNKNOWN;
@@ -1185,8 +1189,21 @@ DxgkpBugCheckCallback(
         goto ReleaseLock;
 
     RtlZeroMemory(&Flags, sizeof(Flags));
-    (VOID)PfnEnable(Owner->MiniportDeviceContext, 0, &Flags, &Width, &Height, &ColorFormat);
-    /* TODO: write the stop screen with DxgkDdiSystemDisplayWrite; a detached boot screen draws to its copy and shows nothing */
+    TargetId = Owner->CommittedTargetCount != 0 ? Owner->CommittedTargetIds[0] : 0;
+    Status = PfnEnable(Owner->MiniportDeviceContext, TargetId, &Flags, &Width, &Height, &ColorFormat);
+    DXGKRNL_ERR("Stop screen: target 0x%lX status 0x%08lX %ux%u format %d\n", TargetId, Status, Width, Height, ColorFormat);
+
+    PfnWrite = DXGK_CB(Owner, DxgkDdiSystemDisplayWrite);
+    if (!NT_SUCCESS(Status) || PfnWrite == NULL || g_BootScreenCopy == NULL ||
+        !InbvGetGopFrameBufferInfo(&Fb) ||
+        Fb.PixelsPerScanLine == 0 || Fb.VerticalResolution == 0 ||
+        Fb.FrameBufferSize / Fb.VerticalResolution / sizeof(ULONG) < Fb.PixelsPerScanLine)
+    {
+        goto ReleaseLock;
+    }
+    PfnWrite(Owner->MiniportDeviceContext, g_BootScreenCopy,
+             min(Width, Fb.HorizontalResolution), min(Height, Fb.VerticalResolution),
+             Fb.PixelsPerScanLine * sizeof(ULONG), 0, 0);
 
 ReleaseLock:
     if (LockAtDpcLevel)
@@ -1195,7 +1212,35 @@ ReleaseLock:
         KeReleaseSpinLock(&g_PostDisplayOwnerLock, OldIrql);
 }
 
-/* Marks the boot frame buffer as no longer scanned out; DxgkpBugCheckCallback brings it back. */
+static VOID
+DxgkpPrepareStopScreen(
+    _In_ PDXGKRNL_ADAPTER Adapter)
+{
+    LOADER_PARAMETER_FRAMEBUFFER Fb;
+    PVOID Copy;
+
+    PAGED_CODE();
+
+    if (DXGK_CB(Adapter, DxgkDdiSystemDisplayEnable) == NULL ||
+        DXGK_CB(Adapter, DxgkDdiSystemDisplayWrite) == NULL ||
+        InterlockedCompareExchangePointer(&g_BootScreenCopy, NULL, NULL) != NULL ||
+        !InbvIsBootDriverInstalled() ||
+        !InbvHasValidGopFrameBuffer() ||
+        !InbvGetGopFrameBufferInfo(&Fb) ||
+        Fb.FrameBufferSize == 0)
+    {
+        return;
+    }
+
+    Copy = ExAllocatePoolWithTag(NonPagedPool, Fb.FrameBufferSize, TAG_DXGK_DISPLAY);
+    if (Copy == NULL)
+        return;
+    RtlZeroMemory(Copy, Fb.FrameBufferSize);
+    if (InterlockedCompareExchangePointer(&g_BootScreenCopy, Copy, NULL) != NULL)
+        ExFreePoolWithTag(Copy, TAG_DXGK_DISPLAY);
+}
+
+/* The stop screen is drawn to memory; the owner shows it once the dump is written. */
 static
 BOOLEAN
 NTAPI
@@ -1203,9 +1248,25 @@ DxgkpInbvResetDisplay(
     _In_ ULONG Cols,
     _In_ ULONG Rows)
 {
+    PDXGKRNL_ADAPTER Owner;
+    BOOLEAN Shown;
+
     UNREFERENCED_PARAMETER(Cols);
     UNREFERENCED_PARAMETER(Rows);
 
+    if (KeGetCurrentIrql() != HIGH_LEVEL || g_BootScreenCopy == NULL ||
+        !KeTryToAcquireSpinLockAtDpcLevel(&g_PostDisplayOwnerLock))
+    {
+        return TRUE;
+    }
+
+    Owner = g_PostDisplayOwnerAdapter;
+    Shown = Owner != NULL && Owner->State == DxgkAdapterStateStarted && Owner->MiniportContext != NULL &&
+            DXGK_CB(Owner, DxgkDdiSystemDisplayEnable) != NULL &&
+            DXGK_CB(Owner, DxgkDdiSystemDisplayWrite) != NULL;
+    KeReleaseSpinLockFromDpcLevel(&g_PostDisplayOwnerLock);
+    if (Shown)
+        (VOID)InbvSetVirtualFrameBuffer(g_BootScreenCopy);
     return TRUE;
 }
 
@@ -14975,6 +15036,7 @@ DxgkAdapterStart(
     {
         /* TODO: keep boot output in a virtual frame buffer for the boot image relay instead of dropping it */
         DXGKRNL_TRACE("DxgkAdapterStart: POST display adapter %p takes the display from the boot screen\n", Adapter);
+        DxgkpPrepareStopScreen(Adapter);
         InbvNotifyDisplayOwnershipLost(Adapter->MiniportContext->IsBasicDisplayFallback ? NULL : DxgkpInbvResetDisplay);
     }
 

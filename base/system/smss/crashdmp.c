@@ -334,10 +334,9 @@ static NTSTATUS SmpQueryCrashControlPath(_In_ PCWSTR Name, _Out_ PUNICODE_STRING
     return STATUS_SUCCESS;
 }
 
-/* Small dumps are kept side by side: MinidumpDir\MMDDYY-<uptime in ms>-NN.dmp */
 VOID NTAPI SmpProtectCrashFiles(VOID)
 {
-    static const PCWSTR LogNames[] = {L"\\??\\C:\\KDWATCHDOG.LOG", L"\\??\\C:\\lastboot.log"};
+    static const PCWSTR LogNames[] = {L"\\??\\C:\\KDWATCHDOG.LOG", L"\\??\\C:\\lastboot.log", L"\\??\\C:\\lastboot.prev.log"};
     WCHAR Buffer[32];
     UNICODE_STRING Path;
     ULONG Index;
@@ -357,6 +356,7 @@ VOID NTAPI SmpProtectCrashFiles(VOID)
     }
 }
 
+/* Small dumps are kept side by side: MinidumpDir\MMDDYY-<uptime in ms>-NN.dmp */
 static NTSTATUS SmpCreateSmallDumpFile(_In_ PDUMP_HEADER64 Header, _Out_ PUNICODE_STRING DumpPath, _Out_ PHANDLE DumpFileHandle)
 {
     OBJECT_ATTRIBUTES ObjectAttributes;

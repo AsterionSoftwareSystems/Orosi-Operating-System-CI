@@ -186,6 +186,14 @@ elif command == 'extend':
     img[int.from_bytes(r[p + 1 + n:p + 1 + n + o], 'little', signed=True) * cluster + 2] |= 1
 elif command == 'zero':
     img[mft + int(sys.argv[3]) * 1024:mft + int(sys.argv[3]) * 1024 + 1024] = bytes(1024)
+elif command == 'number':
+    print(records[sys.argv[3]], struct.unpack_from('<H', img, mft + records[sys.argv[3]] * 1024 + 16)[0])
+elif command == 'free':
+    # Sound, not in use, and with the next sequence number
+    r = img[mft + int(sys.argv[3]) * 1024:mft + int(sys.argv[3]) * 1024 + 1024]
+    usa = struct.unpack_from('<H', r, 4)[0]
+    sound = r[:4] == b'FILE' and all(r[i * 512 + 510:i * 512 + 512] == r[usa:usa + 2] for i in range(2))
+    sys.exit(not (sound and not r[22] & 1 and struct.unpack_from('<H', r, 16)[0] == int(sys.argv[4]) + 1))
 elif command == 'where':
     print('%d-%d' % (log, log + 2 * PAGE))
 elif command == 'damage-page':
@@ -273,6 +281,14 @@ done <<'LIST'
 3 file0 file5 index
 1 file3 file9
 LIST
+
+# The freed record holds nothing of the old file: Windows reads it when it uses the record again.
+name='freed record'
+record=$(python3 -I "$workdir/log.py" number "$workdir/base.ntfs" file4)
+cp "$base" "$image"
+python3 -I "$workdir/log.py" tear "$image" file4
+finish "$image" file4
+python3 -I "$workdir/log.py" free "$image" $record || fail "$name: not a sound free record"
 
 # a record that was never torn by a power cut: the log points to the wrong place
 name=foreign

@@ -1523,6 +1523,11 @@ VolumeCheck::RepairRecordsPass()
                         NT_SUCCESS(V->WriteVolume(DiskOffset, RecordSize, Record));
             }
         }
+        else
+        {
+            /* Windows reads the old content when it uses the record again, and then asks for a full check. */
+            Freed = NT_SUCCESS(V->MFT->WriteFreeRecord((ULONG)Number));
+        }
         if (!Freed)
         {
             StructuralErrors += Corrupt[Index].Faults;

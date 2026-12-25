@@ -1386,6 +1386,7 @@ UserAttachThreadInput(PTHREADINFO ptiFrom, PTHREADINFO ptiTo, BOOL fAttach)
               }
            }
            ptiTo->MessageQueue->iCursorLevel -= ptiFrom->iCursorLevel;
+           MsqWakeNextInputOwner(ptiTo->MessageQueue, ptiFrom, TRUE);
         }
         else
         {

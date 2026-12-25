@@ -46,6 +46,13 @@ WINE_DEFAULT_DEBUG_CHANNEL(mmdevapi);
 #define REACTOS_DEVICE_CAPTURE "capture"
 #define REACTOS_DEVICE_LOOPBACK "loopback"
 #define REACTOS_MMDEV_MAGIC 0x524d4d44
+/* Rate, channels and volume of shared playback: in the audio engine, or here in the program */
+#ifdef OROSI_AUDIO_CLIENT
+#define ENGINE_CONVERTS TRUE
+#else
+#define ENGINE_CONVERTS FALSE
+#endif
+
 #define REACTOS_DEFAULT_PERIOD 100000
 #define REACTOS_MIN_PERIOD 30000
 #define REACTOS_DEFAULT_BUFFER_FRAMES 4096
@@ -1059,7 +1066,7 @@ static BOOL is_float_format(const WAVEFORMATEX *fmt)
     return IsEqualGUID(&ext->SubFormat, &KSDATAFORMAT_SUBTYPE_IEEE_FLOAT);
 }
 
-static HRESULT validate_pcm_format(const WAVEFORMATEX *fmt)
+static HRESULT validate_pcm_format_up_to(const WAVEFORMATEX *fmt, DWORD max_rate)
 {
     WORD valid_bits;
     UINT block_align;
@@ -1069,7 +1076,7 @@ static HRESULT validate_pcm_format(const WAVEFORMATEX *fmt)
 
     valid_bits = valid_bits_from_format(fmt);
     if (!fmt->nChannels || !fmt->nSamplesPerSec ||
-        fmt->nSamplesPerSec > 192000 || !valid_bits ||
+        fmt->nSamplesPerSec > max_rate || !valid_bits ||
         valid_bits > fmt->wBitsPerSample ||
         (fmt->wBitsPerSample != 8 && fmt->wBitsPerSample != 16 &&
          fmt->wBitsPerSample != 24 && fmt->wBitsPerSample != 32))
@@ -1084,16 +1091,22 @@ static HRESULT validate_pcm_format(const WAVEFORMATEX *fmt)
     return S_OK;
 }
 
+static HRESULT validate_pcm_format(const WAVEFORMATEX *fmt)
+{
+    return validate_pcm_format_up_to(fmt, 192000);
+}
+
 static HRESULT validate_render_client_format(const WAVEFORMATEX *fmt)
 {
+    const DWORD max_rate = ENGINE_CONVERTS ? 384000 : 192000;
     UINT block_align;
 
     if (is_pcm_format(fmt))
-        return validate_pcm_format(fmt);
+        return validate_pcm_format_up_to(fmt, max_rate);
 
     if (!is_float_format(fmt) || fmt->wBitsPerSample != 32 ||
         valid_bits_from_format(fmt) != 32 || !fmt->nChannels ||
-        !fmt->nSamplesPerSec || fmt->nSamplesPerSec > 192000)
+        !fmt->nSamplesPerSec || fmt->nSamplesPerSec > max_rate)
     {
         return AUDCLNT_E_UNSUPPORTED_FORMAT;
     }
@@ -2977,7 +2990,7 @@ static NTSTATUS reactos_create_stream(struct create_stream_params *params)
         }
         conversion = !is_pcm_format(params->fmt) ||
                      !format_fields_match(params->fmt, &mix.Format);
-        render_conversion = shared_render && conversion;
+        render_conversion = shared_render && conversion && !ENGINE_CONVERTS;
         capture_conversion = !shared_render && conversion;
     }
     else if (FAILED(hr = validate_format(params->device, params->flow, params->fmt)))
@@ -3022,7 +3035,7 @@ static NTSTATUS reactos_create_stream(struct create_stream_params *params)
     stream->frame_size = params->fmt->nBlockAlign;
     stream->device_frame_size = stream->frame_size;
     stream->client_float = is_float_format(params->fmt);
-    if (shared_render || capture_conversion || render_conversion)
+    if ((shared_render && !ENGINE_CONVERTS) || capture_conversion || render_conversion)
     {
         copy_wdmaud_format(&stream->device_format, &mix.Format);
         stream->device_frame_size = stream->device_format.Format.nBlockAlign;
@@ -3068,7 +3081,8 @@ static NTSTATUS reactos_create_stream(struct create_stream_params *params)
         UINT64 device_frames = ((UINT64)stream->buffer_frames * stream->device_format.Format.nSamplesPerSec + params->fmt->nSamplesPerSec - 1) / params->fmt->nSamplesPerSec;
         UINT32 capacity;
 
-        if (device_frames > MAXDWORD)
+        /* The samples have to fit into memory, also with 32-bit sizes */
+        if (device_frames >= MAXDWORD / stream->device_frame_size)
         {
             params->result = AUDCLNT_E_BUFFER_SIZE_ERROR;
             goto failed;
@@ -4739,6 +4753,10 @@ static NTSTATUS reactos_is_started(struct is_started_params *params)
     return STATUS_SUCCESS;
 }
 
+#ifdef OROSI_AUDIO_CLIENT
+HRESULT orosi_audio_set_volumes(struct reactos_shared_render_client *client, const float *volumes, UINT32 channels);
+#endif
+
 static NTSTATUS reactos_set_volumes(struct set_volumes_params *params)
 {
     struct reactos_stream *stream = stream_from_handle(params->stream);
@@ -4771,13 +4789,21 @@ static NTSTATUS reactos_set_volumes(struct set_volumes_params *params)
         else if (session_volume > 1.0f)
             session_volume = 1.0f;
 
-        volume = master_volume * stream_volume * session_volume;
+        volume = stream_volume * master_volume * session_volume;
+        /* As measured on Windows 11 with shared playback, only the volume of the stream is linear */
+        if (stream->shared_render)
+            volume *= master_volume * session_volume;
         stream->channel_volumes[channel] = volume;
         if (volume != 1.0f)
             passthrough = FALSE;
     }
-    stream->volume_passthrough = passthrough;
+    /* The engine applies them to shared streams */
+    stream->volume_passthrough = passthrough || (ENGINE_CONVERTS && stream->shared_render);
     LeaveCriticalSection(&stream->lock);
+#ifdef OROSI_AUDIO_CLIENT
+    if (stream->shared_render)
+        orosi_audio_set_volumes(stream->shared_render, stream->channel_volumes, stream->format.Format.nChannels);
+#endif
     return STATUS_SUCCESS;
 }
 

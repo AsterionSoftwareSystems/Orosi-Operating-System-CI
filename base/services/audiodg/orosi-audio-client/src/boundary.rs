@@ -11,6 +11,7 @@ use crate::program::{Alone, Recorder, Stream};
 use core::ffi::c_void;
 use core::ptr::NonNull;
 use orosi_audio_proto::format::MAX_BYTES;
+use orosi_audio_proto::message::VOLUMES;
 use orosi_audio_win::calls::{hand_out, take_back};
 use orosi_audio_win::rpc::{allocate, free};
 
@@ -96,6 +97,21 @@ pub unsafe extern "C" fn reactos_shared_render_stop(client: *const Stream) -> i3
 pub unsafe extern "C" fn reactos_shared_render_reset(client: *const Stream) -> i32 {
     // SAFETY: as promised by the caller.
     unsafe { client.as_ref() }.map_or(INVALIDATED, |s| code(s.reset()))
+}
+
+/// # Safety
+/// As for `reactos_shared_render_start`, and `volumes` has `channels` factors from 0 to 1.
+#[no_mangle]
+pub unsafe extern "C" fn orosi_audio_set_volumes(client: *const Stream, volumes: *const f32, channels: u32) -> i32 {
+    // SAFETY: as promised by the caller.
+    let Some(s) = (unsafe { client.as_ref() }) else { return E_POINTER };
+    if volumes.is_null() || channels as usize > VOLUMES {
+        return E_POINTER;
+    }
+    let mut all = [1.0; VOLUMES];
+    // SAFETY: as promised by the caller, and nobody writes there during the call.
+    all.iter_mut().zip(unsafe { core::slice::from_raw_parts(volumes, channels as usize) }).for_each(|(to, from)| *to = *from);
+    code(s.set_volumes(&all))
 }
 
 /// # Safety

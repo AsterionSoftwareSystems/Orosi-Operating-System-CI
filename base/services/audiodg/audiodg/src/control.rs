@@ -72,7 +72,7 @@ impl Endpoints {
             Command::Start(s) => self.of(s, |e| e.start(s)),
             Command::Stop(s) => self.of(s, |e| e.stop(s)),
             Command::Reset(s) => self.of(s, |e| e.reset(s)),
-            Command::SetGain(s, gain) => self.of(s, |e| e.set_gain(s, gain)),
+            Command::SetVolumes(s, volumes) => self.of(s, |e| e.set_volumes(s, volumes)),
             Command::SetEvent(s, event) => {
                 let event = Event::from_handle(own(event));
                 self.of(s, |e| e.set_event(s, event))

@@ -7,7 +7,8 @@
 
 use orosi_audio_dsp::format::Sample;
 
-pub const MIN_RATE: u32 = 8_000;
+/// One frame in a period of 10 ms. Windows 11 converts from here too.
+pub const MIN_RATE: u32 = 100;
 pub const MAX_RATE: u32 = 384_000;
 pub const MAX_CHANNELS: u16 = 8;
 /// Size of WAVEFORMATEXTENSIBLE.
@@ -171,7 +172,7 @@ mod tests {
     fn good_formats() {
         for (tag, bits, want) in [(1, 8, Sample::U8), (1, 16, Sample::S16), (1, 24, Sample::S24), (1, 32, Sample::S32(32)), (3, 32, Sample::F32)] {
             for channels in 1..=8 {
-                for rate in [8000, 44100, 384000] {
+                for rate in [100, 44100, 384000] {
                     let mut b = simple(tag, channels, rate, bits);
                     let f = Format::parse(&b).unwrap();
                     assert_eq!((f.sample(), f.channels(), f.rate()), (want, usize::from(channels), rate));
@@ -223,7 +224,7 @@ mod tests {
             ("9 channels", simple(1, 9, 48000, 16), Channels),
             ("65535 channels", simple(1, 65535, 48000, 16), Channels),
             ("rate 0", simple(1, 2, 0, 16), Rate),
-            ("rate 7999", simple(1, 2, 7999, 16), Rate),
+            ("rate 99", simple(1, 2, 99, 16), Rate),
             ("rate 384001", simple(1, 2, 384001, 16), Rate),
             ("largest rate", simple(1, 2, u32::MAX, 16), Rate),
             ("0 bits", simple(1, 2, 48000, 0), Bits),

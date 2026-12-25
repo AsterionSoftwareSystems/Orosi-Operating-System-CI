@@ -125,7 +125,7 @@ typedef struct tag_ellipsis_data
     int len;
     int under;
     int after;
-    int cut;    /* source characters of the line before its end ellipsis, -1 if it has none */
+    int shown;  /* uiLengthDrawn counts this many characters of the line, dots included; -1: all used */
 } ellipsis_data;
 
 /*********************************************************************
@@ -685,8 +685,9 @@ static const WCHAR *TEXT_NextLineW( HDC hdc, const WCHAR *str, int *count,
     int line_fits;
     unsigned int j_in_seg;
     int ellipsified;
+    BOOL count_shown = FALSE;
     *pprefix_offset = -1;
-    pellip->cut = -1;
+    pellip->shown = -1;
 
     /* For each text segment in the line */
 
@@ -796,6 +797,7 @@ static const WCHAR *TEXT_NextLineW( HDC hdc, const WCHAR *str, int *count,
                                 max_seg_width, &size, *p_retstr, pellip);
             line_fits = (size.cx <= max_seg_width);
             ellipsified = 1;
+            count_shown = (pellip->after > 0);
         }
         /* NB we may end up ellipsifying a word-broken or path_ellipsified
          * string */
@@ -807,14 +809,6 @@ static const WCHAR *TEXT_NextLineW( HDC hdc, const WCHAR *str, int *count,
             int before, len_ellipsis;
             TEXT_Ellipsify (hdc, dest + seg_j, maxl-seg_j, &j_in_seg,
                             max_seg_width, &size, *p_retstr, &before, &len_ellipsis);
-            if (!ellipsified)
-            {
-                const WCHAR *end;
-                int rest;
-                TEXT_SkipChars (&rest, &end, seg_count, str + seg_i, i - seg_i,
-                                before, !(format & DT_NOPREFIX));
-                pellip->cut = end - str;
-            }
             if (before > pellip->before)
             {
                 /* We must have done a path ellipsis too */
@@ -835,6 +829,7 @@ static const WCHAR *TEXT_NextLineW( HDC hdc, const WCHAR *str, int *count,
             }
             line_fits = (size.cx <= max_seg_width);
             ellipsified = 1;
+            count_shown = (format & DT_SINGLELINE) || ((format & DT_END_ELLIPSIS) && last_line);
         }
         /* As an optimisation if we have ellipsified and we are expanding
          * tabs and we haven't reached the end of the line we can skip to it
@@ -854,6 +849,8 @@ static const WCHAR *TEXT_NextLineW( HDC hdc, const WCHAR *str, int *count,
         }
 
         j = seg_j + j_in_seg;
+        if (count_shown)
+            pellip->shown = j;
         if (*pprefix_offset >= seg_j + pellip->before)
         {
             *pprefix_offset = TEXT_Reprefix (str + seg_i, i - seg_i, pellip);
@@ -1147,6 +1144,8 @@ INT WINAPI DrawTextExWorker( HDC hdc,
 
     if (dtp && dtp->cbSize != sizeof(DRAWTEXTPARAMS))
         return 0;
+    if (dtp)
+        dtp->uiLengthDrawn = 0;     /* This param RECEIVES number of chars processed */
 #ifdef _WIN32K_
     if (GreGetGraphicsMode(hdc) == GM_COMPATIBLE)
     {
@@ -1194,7 +1193,6 @@ INT WINAPI DrawTextExWorker( HDC hdc,
         rmargin = dtp->iRightMargin;
         if (!(flags & (DT_CENTER | DT_RIGHT)))
             x += lmargin;
-        dtp->uiLengthDrawn = 0;     /* This param RECEIVES number of chars processed */
     }
 
     if (flags & DT_EXPANDTABS)
@@ -1348,7 +1346,7 @@ INT WINAPI DrawTextExWorker( HDC hdc,
 
         y += invert_y ? -lh : lh;
         if (dtp)
-            dtp->uiLengthDrawn = (ellip.cut >= 0) ? (line_start - str) + ellip.cut : total - count;
+            dtp->uiLengthDrawn = (ellip.shown >= 0) ? (line_start - str) + ellip.shown : total - count;
     }
     while (strPtr && !last_line);
 

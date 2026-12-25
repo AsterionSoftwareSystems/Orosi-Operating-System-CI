@@ -1174,8 +1174,8 @@ static HTHEME open_theme_data(HWND hwnd, LPCWSTR pszClassList, DWORD flags, UINT
             pszUseClassList = pszClassList;
 
 #ifdef __REACTOS__
-        /* In a dark window <app> means DarkMode_<app> */
-        dark = UXTHEME_UseDarkClasses(hwnd);
+        /* In a dark window <app> means DarkMode_<app>. The frame follows only the attribute for a dark frame */
+        dark = UXTHEME_UseDarkClasses(hwnd) && (!(flags & OTD_NONCLIENT) || lstrcmpiW(pszClassList, L"WINDOW"));
         if (dark && pszAppName && *pszAppName && !UXTHEME_IsDarkAppName(pszAppName))
         {
             lstrcpyW(szDarkApp, L"DarkMode_");

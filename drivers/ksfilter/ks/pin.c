@@ -70,6 +70,7 @@ typedef struct
     PKSDEFAULTCLOCK DefaultClock;
 
     PKSWORKER PinWorker;
+    BOOLEAN Running;
     WORK_QUEUE_ITEM PinWorkQueueItem;
     KEVENT FrameComplete;
     ULONG FrameSize;
@@ -401,6 +402,32 @@ IKsPin_FlushQueuedIrps(
     }
 }
 
+static
+BOOLEAN
+IKsPin_MayProcess(
+    IN IKsPinImpl *This)
+{
+    return This->Running || !(This->Pin.Descriptor->Flags & KSPIN_FLAG_PROCESS_IN_RUN_STATE_ONLY);
+}
+
+/* With FALSE, no processing is under way any more when this returns */
+static
+VOID
+IKsPin_SetRunning(
+    IN IKsPinImpl *This,
+    IN BOOLEAN Running)
+{
+    if (!(This->Pin.Descriptor->Flags & KSPIN_FLAG_PROCESS_IN_RUN_STATE_ONLY))
+        return;
+
+    KsPinAcquireProcessingMutex(&This->Pin);
+    This->Running = Running;
+    KsPinReleaseProcessingMutex(&This->Pin);
+
+    if (Running && This->PinWorker)
+        KsIncrementCountedWorker(This->PinWorker);
+}
+
 NTSTATUS
 NTAPI
 IKsPin_PinStatePropertyHandler(
@@ -448,6 +475,9 @@ IKsPin_PinStatePropertyHandler(
             /* backup old state */
             OldState = This->Pin.ClientState;
 
+            if (*NewState != KSSTATE_RUN)
+                IKsPin_SetRunning(This, FALSE);
+
             /* set new state */
             This->Pin.ClientState  = *NewState;
             This->Pin.DeviceState = KSSTATE_RUN;
@@ -462,6 +492,7 @@ IKsPin_PinStatePropertyHandler(
                 /* revert to old state */
                 This->Pin.ClientState = OldState;
                 This->Pin.DeviceState = OldState;
+                IKsPin_SetRunning(This, OldState == KSSTATE_RUN);
                 DPRINT("IKsPin_PinStatePropertyHandler failed to set state %lx Result %lx\n", *NewState, Status);
             }
             else
@@ -476,6 +507,10 @@ IKsPin_PinStatePropertyHandler(
                     IKsPin_EjectStreamPointer(&This->LeadingEdgeStreamPointer, STATUS_SUCCESS);
                     KsPinReleaseProcessingMutex(&This->Pin);
                 }
+                else if (*NewState == KSSTATE_RUN)
+                {
+                    IKsPin_SetRunning(This, TRUE);
+                }
             }
         }
         else
@@ -483,6 +518,7 @@ IKsPin_PinStatePropertyHandler(
             /* just set new state */
             This->Pin.DeviceState = *NewState;
             This->Pin.ClientState = *NewState;
+            IKsPin_SetRunning(This, *NewState == KSSTATE_RUN);
         }
     }
 
@@ -1179,7 +1215,8 @@ KsPinAttemptProcessing(
         return;
     }
 
-    Dispatch->Process(Pin);
+    if (IKsPin_MayProcess(This))
+        Dispatch->Process(Pin);
 }
 
 /*
@@ -2447,7 +2484,7 @@ IKsPin_PinCentricWorker(
     do
     {
         KsPinAcquireProcessingMutex(&This->Pin);
-        if (This->Pin.ResetState == KSRESET_END)
+        if (This->Pin.ResetState == KSRESET_END && IKsPin_MayProcess(This))
             This->Pin.Descriptor->Dispatch->Process(&This->Pin);
         KsPinReleaseProcessingMutex(&This->Pin);
 

@@ -121,6 +121,7 @@ private:
     ULONGLONG ClusterCount = 0;
     ULONGLONG RecordCount = 0;
     ULONGLONG StructuralErrors = 0;
+    ULONGLONG WaitingFaults = 0;    /* of torn records that the next pass frees */
     /* The first file records that raised a structural problem, to name the
      * one that keeps the index and bitmap repairs off. */
     ULONGLONG Blockers[16];
@@ -1518,6 +1519,8 @@ VolumeCheck::RepairRecordsPass()
         if (!RepairIndexes)
         {
             StructuralErrors += Corrupt[Index].Faults;
+            if (!Corrupt[Index].Readable)
+                WaitingFaults += Corrupt[Index].Faults;
             continue;
         }
         if (IsStillReferenced(Number))
@@ -2282,8 +2285,12 @@ VolumeCheck::MakeLinkIndexes()
         NTSTATUS Status;
 
         /* A volume of an old version has no $Extend here. Read it again, the first file changes it. */
-        if (!NT_SUCCESS(V->MFT->GetFileRecord(_Extend, &Extend)))
+        Status = V->MFT->GetFileRecord(_Extend, &Extend);
+        if (!NT_SUCCESS(Status))
+        {
+            Event(NtfsCheckIndexFileNotMade, Index, (ULONG)Status);
             break;
+        }
         RtlCopyMemory(Name, FileNames[Index], (NtfsWcsLen(FileNames[Index]) + 1) * sizeof(WCHAR));
         Status = V->MFT->GetFileRecordInDirectory(Extend, Name, &Files[Index]);
         if (NT_SUCCESS(Status))
@@ -2304,8 +2311,12 @@ VolumeCheck::MakeLinkIndexes()
                     Event(NtfsCheckIndexFileNotMade, Index, (ULONG)Status);
                     continue;
                 }
-                if (!NT_SUCCESS(V->MFT->GetFileRecord(_Extend, &Extend)))
+                Status = V->MFT->GetFileRecord(_Extend, &Extend);
+                if (!NT_SUCCESS(Status))
+                {
+                    Event(NtfsCheckIndexFileNotMade, Index, (ULONG)Status);
                     break;
+                }
                 Status = STATUS_NOT_FOUND;
             }
         }
@@ -3859,7 +3870,7 @@ VolumeCheck::Run(_In_ BOOLEAN Repair)
         DropTakenNames();
         RelinkOrphans();
     }
-    if (NT_SUCCESS(Status) && RepairRecords && CrossLinkCount && StructuralErrors == CrossLinkCount)
+    if (NT_SUCCESS(Status) && RepairRecords && CrossLinkCount && StructuralErrors - WaitingFaults == CrossLinkCount)
         ResolveCrossLinks();
     if (NT_SUCCESS(Status) && RepairIndexes)
         UpdateEntrySizes();

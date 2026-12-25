@@ -1798,17 +1798,33 @@ KiIsRestartWanted(VOID)
 
 static
 VOID
+KiDrawRestart(
+    _In_ ULONG Seconds)
+{
+    KiCrashReport.RestartSeconds = Seconds;
+    KiCrashRenderActive = TRUE;
+    KiCrashRenderProgress(&KiCrashReport, &KiCrashProfile, &KiCrashSurface);
+    KiCrashRenderActive = FALSE;
+}
+
+static
+VOID
 KiRestartAfterBugCheck(VOID)
 {
-    ULONG Milliseconds;
+    ULONG Seconds, Milliseconds;
 
     if (!KiIsRestartWanted())
         return;
 
     /* A system that stops right after every start must leave time to read why */
-    Milliseconds = KeQueryInterruptTime() < 120 * 10000000ULL ? 60000 : 10000;
-    while (Milliseconds--)
-        KeStallExecutionProcessor(1000);
+    for (Seconds = KeQueryInterruptTime() < 120 * 10000000ULL ? 60 : 10; Seconds > 0; Seconds--)
+    {
+        /* After a nested stop another fault would halt the system instead of restarting it */
+        if (KiCrashFrameDrawn && KeBugCheckOwnerRecursionCount == 0)
+            KiDrawRestart(Seconds);
+        for (Milliseconds = 1000; Milliseconds > 0; Milliseconds--)
+            KeStallExecutionProcessor(1000);
+    }
     HalReturnToFirmware(HalRebootRoutine);
 }
 
@@ -2356,6 +2372,15 @@ KeBugCheckWithTf(IN ULONG BugCheckCode,
             /* Halt execution */
             while (TRUE);
         }
+    }
+
+    /* A display driver gets the finished screen once, in the callbacks: no number that would stand still */
+    if (Reboot && KiIsRestartWanted())
+    {
+        if (KiCrashFrameDrawn)
+            KiDrawRestart(KI_CRASH_RESTART_SOON);
+        else
+            InbvDisplayString("\r\nThe computer will restart by itself in a moment.\r\n");
     }
 
     /* Call the Callbacks */

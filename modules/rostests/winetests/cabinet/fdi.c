@@ -935,6 +935,145 @@ static void test_FDICopy(void)
 }
 
 
+#ifdef __REACTOS__
+static struct two_files_cab
+{
+    char  sig[4];
+    ULONG res1, size, res2, files, res3;
+    BYTE  minor, major;
+    WORD  folders, file_count, flags, set, index;
+    ULONG data_offset;
+    WORD  blocks, type;
+    struct { ULONG size, offset; WORD folder, date, time, attr; char name[4]; } file[2];
+    struct { ULONG sum; WORD size, plain; BYTE data[32768]; } first;
+    struct { ULONG sum; WORD size, plain; BYTE data[7242]; } second;
+} two_files;
+
+static struct
+{
+    char  events[64];
+    UINT  writes, fail_at, result;
+} write_test;
+
+static void add_event(char c)
+{
+    size_t len = strlen(write_test.events);
+    if (len < sizeof(write_test.events) - 1) write_test.events[len] = c;
+}
+
+static INT_PTR CDECL two_open(char *name, int oflag, int pmode)
+{
+    struct mem_data *data = HeapAlloc(GetProcessHeap(), 0, sizeof(*data));
+
+    if (!data) return -1;
+    data->base = (const char *)&two_files;
+    data->size = sizeof(two_files);
+    data->pos = 0;
+    return (INT_PTR)data;
+}
+
+static UINT CDECL two_write(INT_PTR hf, void *pv, UINT cb)
+{
+    add_event('w');
+    if (++write_test.writes != write_test.fail_at) return cb;
+    SetLastError(ERROR_DISK_FULL);
+    return write_test.result == 1 ? cb - 1 : write_test.result;
+}
+
+static int CDECL two_close(INT_PTR hf)
+{
+    if (hf == 0x12345678)
+    {
+        add_event('x');
+        return 0;
+    }
+    return fdi_mem_close(hf);
+}
+
+static INT_PTR CDECL two_notify(FDINOTIFICATIONTYPE fdint, FDINOTIFICATION *info)
+{
+    if (fdint == fdintCOPY_FILE)
+    {
+        add_event(info->psz1[0]);
+        return 0x12345678;
+    }
+    if (fdint == fdintCLOSE_FILE_INFO)
+    {
+        add_event('i');
+        return TRUE;
+    }
+    return 0;
+}
+
+static void test_write_error(void)
+{
+    static const struct
+    {
+        UINT fail_at, result;
+        BOOL ret;
+        const char *events;
+    }
+    tests[] =
+    {
+        { 0, 0,   TRUE,  "awwibwi" },
+        { 1, 0,   FALSE, "awx" },
+        { 1, ~0u, FALSE, "awx" },
+        { 1, 1,   FALSE, "awx" },
+        { 2, 0,   FALSE, "awwx" },
+        { 2, 1,   FALSE, "awwx" },
+        { 3, 0,   FALSE, "awwibwx" },
+    };
+    char name[] = "block", path[] = "memory\\";
+    DWORD error;
+    HFDI hfdi;
+    ERF erf;
+    BOOL ret;
+    UINT i;
+
+    memcpy(two_files.sig, "MSCF", 4);
+    two_files.size = sizeof(two_files);
+    two_files.files = FIELD_OFFSET(struct two_files_cab, file);
+    two_files.minor = 3;
+    two_files.major = 1;
+    two_files.folders = 1;
+    two_files.file_count = 2;
+    two_files.data_offset = FIELD_OFFSET(struct two_files_cab, first);
+    two_files.blocks = 2;
+    two_files.file[0].size = 40000;
+    two_files.file[1].size = 10;
+    two_files.file[1].offset = 40000;
+    strcpy(two_files.file[0].name, "aaa");
+    strcpy(two_files.file[1].name, "bbb");
+    two_files.file[0].date = two_files.file[1].date = 0x1225;
+    two_files.first.size = two_files.first.plain = sizeof(two_files.first.data);
+    two_files.second.size = two_files.second.plain = sizeof(two_files.second.data);
+
+    for (i = 0; i < ARRAY_SIZE(tests); i++)
+    {
+        memset(&write_test, 0, sizeof(write_test));
+        write_test.fail_at = tests[i].fail_at;
+        write_test.result = tests[i].result;
+        memset(&erf, 0, sizeof(erf));
+        hfdi = FDICreate(fdi_alloc, fdi_free, two_open, fdi_mem_read,
+                         two_write, two_close, fdi_mem_seek, cpuUNKNOWN, &erf);
+        ok(hfdi != NULL, "FDICreate error %d\n", erf.erfOper);
+        SetLastError(0xdeadbeef);
+        ret = FDICopy(hfdi, name, path, 0, two_notify, NULL, 0);
+        error = GetLastError();
+        ok(ret == tests[i].ret, "%u: got %d\n", i, ret);
+        ok(!strcmp(write_test.events, tests[i].events), "%u: got %s\n", i, write_test.events);
+        if (!tests[i].ret)
+        {
+            ok(erf.fError == TRUE, "%u: got %d\n", i, erf.fError);
+            ok(erf.erfOper == FDIERROR_TARGET_FILE, "%u: got %d\n", i, erf.erfOper);
+            ok(erf.erfType == 0, "%u: got %d\n", i, erf.erfType);
+            ok(error == ERROR_DISK_FULL, "%u: got %lu\n", i, error);
+        }
+        FDIDestroy(hfdi);
+    }
+}
+#endif
+
 START_TEST(fdi)
 {
     int len;
@@ -947,4 +1086,7 @@ START_TEST(fdi)
     test_FDIDestroy();
     test_FDIIsCabinet();
     test_FDICopy();
+#ifdef __REACTOS__
+    test_write_error();
+#endif
 }

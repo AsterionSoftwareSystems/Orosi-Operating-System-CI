@@ -3,6 +3,7 @@
 
 extern void func_basicui(void);
 extern void func_classesroot(void);
+extern void func_diskfull(void);
 extern void func_exeaction(void);
 extern void func_filesource(void);
 extern void func_folders(void);
@@ -22,6 +23,7 @@ const struct test winetest_testlist[] =
 {
     { "basicui", func_basicui },
     { "classesroot", func_classesroot },
+    { "diskfull", func_diskfull },
     { "exeaction", func_exeaction },
     { "filesource", func_filesource },
     { "folders", func_folders },

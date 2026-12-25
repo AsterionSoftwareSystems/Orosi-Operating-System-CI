@@ -57,6 +57,8 @@ STRINGTABLE
     IDS_INFO_ACTIONENDED "Acción terminada [Time]: [1]. Devuelve valor [2]."
     IDS_INFO_LOGGINGSTART "=== El diario ha empezado: [Date]  [Time] ==="
     IDS_INFO_LOGGINGSTOPPED "=== El diario se ha detenido: [Date]  [Time] ==="
+    IDS_ERR_DISKFULL "No hay suficiente espacio en disco para instalar este archivo: [2]. Libere espacio en disco y haga clic en Reintentar, o haga clic en Cancelar para salir."
+    IDS_ERR_OUTOFDISKSPACE "Espacio en disco insuficiente. Volumen: '[2]'; espacio necesario: [3] KB; espacio disponible: [4] KB. Libere espacio en disco y vuelva a intentarlo."
     IDS_ERR_RESTARTSUSPENDED "No se puede completar la configuración de [2] hasta que reinicie el sistema. Para reiniciar ahora y continuar la configuración, haga clic en Sí; haga clic en No para detener esta configuración."
     IDS_ERR_RESTARTREQUIRED "Para que los cambios de configuración de [2] surtan efecto, debe reiniciar el sistema. Para reiniciar ahora, haga clic en Sí; haga clic en No si va a reiniciar manualmente más tarde."
 

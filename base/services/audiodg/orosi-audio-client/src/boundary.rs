@@ -10,7 +10,7 @@
 use crate::program::{Alone, Recorder, Stream};
 use core::ffi::c_void;
 use core::ptr::NonNull;
-use orosi_audio_proto::format::MAX_BYTES;
+use orosi_audio_proto::format::{known_fields_only, MAX_BYTES};
 use orosi_audio_proto::message::VOLUMES;
 use orosi_audio_win::calls::{hand_out, take_back};
 use orosi_audio_win::rpc::{allocate, free};
@@ -45,7 +45,7 @@ pub unsafe extern "C" fn reactos_shared_render_create(index: u32, format: *const
         return E_POINTER;
     }
     // SAFETY: as promised by the caller; bytes need no alignment.
-    let format = unsafe { format.read() };
+    let format = known_fields_only(unsafe { format.read() });
     match Stream::open(index, &format, frames) {
         Ok((stream, frames)) => match hand_out(stream) {
             Some(p) => {
@@ -219,7 +219,7 @@ pub unsafe extern "C" fn orosi_audio_record_create(index: u32, format: *const [u
         return E_POINTER;
     }
     // SAFETY: as promised by the caller; bytes need no alignment.
-    let format = unsafe { format.read() };
+    let format = known_fields_only(unsafe { format.read() });
     match Recorder::open(index, &format, frames) {
         Ok(r) => match hand_out(r) {
             Some(p) => {

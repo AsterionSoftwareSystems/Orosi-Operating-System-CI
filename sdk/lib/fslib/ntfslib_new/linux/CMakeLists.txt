@@ -680,6 +680,10 @@ if(BUILD_TESTING AND NTFSLIB_BUILD_FUSE)
                 "${NTFS3G_EXECUTABLE}"
                 "${FUSERMOUNT3_EXECUTABLE}"
         )
+        set_tests_properties(
+            ntfslib_linux_create
+            PROPERTIES SKIP_RETURN_CODE 77
+        )
     endif()
     if(MKNTFS_EXECUTABLE AND
        NTFSLS_EXECUTABLE AND

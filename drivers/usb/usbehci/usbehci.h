@@ -46,12 +46,6 @@ extern USBPORT_REGISTRATION_PACKET RegPacket;
 
 #define EHCI_MAX_HC_SYSTEM_ERRORS  256
 
-typedef struct _EHCI_PERIOD {
-  UCHAR Period;
-  UCHAR PeriodIdx;
-  UCHAR ScheduleMask;
-} EHCI_PERIOD, *PEHCI_PERIOD;
-
 /* Transfer Descriptor */
 #define EHCI_HCD_TD_FLAG_ALLOCATED 0x01
 #define EHCI_HCD_TD_FLAG_PROCESSED 0x02
@@ -176,7 +170,6 @@ typedef struct _EHCI_ENDPOINT {
   PEHCI_HCD_TD HcdHeadP;
   PEHCI_HCD_TD HcdTailP;
   LIST_ENTRY ListTDs;
-  const EHCI_PERIOD * PeriodTable;
   PEHCI_STATIC_QH StaticQH;
   ULONG NextDataToggle;
   PEHCI_HCD_ITD FirstIsoTD;

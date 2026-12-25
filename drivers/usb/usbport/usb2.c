@@ -69,6 +69,15 @@ USB2_GetPrevMicroFrame(OUT PUCHAR frame,
         *frame = USB2_FRAMES - 1;
 }
 
+VOID
+NTAPI
+USB2_WrapMicroFrame(IN OUT PUCHAR frame,
+                    IN OUT PUCHAR uframe)
+{
+    *frame = (*frame + *uframe / USB2_MICROFRAMES) & (USB2_FRAMES - 1);
+    *uframe %= USB2_MICROFRAMES;
+}
+
 BOOLEAN
 NTAPI
 USB2_CheckTtEndpointInsert(IN PUSB2_TT_ENDPOINT nextTtEndpoint,
@@ -379,6 +388,8 @@ USB2_AllocateHS(IN PUSB2_TT_ENDPOINT TtEndpoint,
 
     if (TtEndpoint->StartMicroframe == USB2_PREV_MICROFRAME)
         USB2_GetPrevMicroFrame(&frame, &uframe);
+    else
+        USB2_WrapMicroFrame(&frame, &uframe);
 
     for (ix = 0; ix < TtEndpoint->Nums.NumStarts; ix++)
     {
@@ -404,6 +415,7 @@ USB2_AllocateHS(IN PUSB2_TT_ENDPOINT TtEndpoint,
 
     frame = TtEndpoint->StartFrame + Frame;
     uframe = TtEndpoint->StartMicroframe + TtEndpoint->Nums.NumStarts + 1;
+    USB2_WrapMicroFrame(&frame, &uframe);
 
     for (ix = 0; ix < TtEndpoint->Nums.NumCompletes; ix++)
     {
@@ -427,6 +439,8 @@ USB2_AllocateHS(IN PUSB2_TT_ENDPOINT TtEndpoint,
 
         if (uframe == USB2_PREV_MICROFRAME)
             USB2_GetPrevMicroFrame(&frame, &uframe);
+        else
+            USB2_WrapMicroFrame(&frame, &uframe);
 
         DataTime = 0;
 
@@ -460,6 +474,7 @@ USB2_AllocateHS(IN PUSB2_TT_ENDPOINT TtEndpoint,
     {
         frame = TtEndpoint->StartFrame + Frame;
         uframe = TtEndpoint->StartMicroframe + TtEndpoint->Nums.NumStarts + 1;
+        USB2_WrapMicroFrame(&frame, &uframe);
 
         for (ix = 0; ix < TtEndpoint->Nums.NumCompletes; ix++)
         {
@@ -536,6 +551,8 @@ USB2_DeallocateHS(IN PUSB2_TT_ENDPOINT TtEndpoint,
 
     if (TtEndpoint->StartMicroframe == USB2_PREV_MICROFRAME)
         USB2_GetPrevMicroFrame(&frame, &uframe);
+    else
+        USB2_WrapMicroFrame(&frame, &uframe);
 
     for (ix = 0; ix < TtEndpoint->Nums.NumStarts; ix++)
     {
@@ -546,6 +563,7 @@ USB2_DeallocateHS(IN PUSB2_TT_ENDPOINT TtEndpoint,
 
     frame = TtEndpoint->StartFrame + Frame;
     uframe = TtEndpoint->StartMicroframe + TtEndpoint->Nums.NumStarts + 1;
+    USB2_WrapMicroFrame(&frame, &uframe);
 
     for (ix = 0; ix < TtEndpoint->Nums.NumCompletes; ix++)
     {
@@ -564,6 +582,8 @@ USB2_DeallocateHS(IN PUSB2_TT_ENDPOINT TtEndpoint,
 
         if (TtEndpoint->StartMicroframe == USB2_PREV_MICROFRAME)
             USB2_GetPrevMicroFrame(&frame, &uframe);
+        else
+            USB2_WrapMicroFrame(&frame, &uframe);
 
         DataTime = 0;
 
@@ -585,6 +605,7 @@ USB2_DeallocateHS(IN PUSB2_TT_ENDPOINT TtEndpoint,
     {
         frame = TtEndpoint->StartFrame + Frame;
         uframe = TtEndpoint->StartMicroframe + TtEndpoint->Nums.NumStarts + 1;
+        USB2_WrapMicroFrame(&frame, &uframe);
 
         for (ix = 0; ix < TtEndpoint->Nums.NumCompletes; ix++)
         {
@@ -690,7 +711,7 @@ USB2_MoveTtEndpoint(IN PUSB2_TT_ENDPOINT TtEndpoint,
         if (!USB2_AllocateHS(TtEndpoint, ix))
         {
             DPRINT("USB2_MoveTtEndpoint: OutResult - FALSE\n");
-            OutResult = FALSE;
+            *OutResult = FALSE;
         }
     }
 
@@ -737,17 +758,10 @@ USB2_ConvertFrame(IN UCHAR Frame,
         *HcFrame = Frame;
         *HcMicroframe = 0;
     }
-
-    if (Microframe <= (USB2_MICROFRAMES - 2))
+    else
     {
-        *HcFrame = Frame;
-        *HcMicroframe = Microframe + 1;
-    }
-
-    if (Microframe == (USB2_MICROFRAMES - 1))
-    {
-        *HcFrame = Frame + 1;
-        *HcMicroframe = 0;
+        *HcFrame = Frame + (Microframe + 1) / USB2_MICROFRAMES;
+        *HcMicroframe = (Microframe + 1) % USB2_MICROFRAMES;
     }
 }
 
@@ -858,7 +872,8 @@ USB2_RebalanceEndpoint(IN PDEVICE_OBJECT FdoDevice,
     ULONG EndpointBandwidth;
     ULONG Factor;
     ULONG ScheduleOffset;
-    ULONG Bandwidth;
+    PULONG Bandwidth;
+    ULONG First;
     ULONG n;
     ULONG ix;
     KIRQL OldIrql;
@@ -897,16 +912,20 @@ USB2_RebalanceEndpoint(IN PDEVICE_OBJECT FdoDevice,
         Endpoint->EndpointProperties.InterruptScheduleMask = SMask;
         Endpoint->EndpointProperties.SplitCompletionMask = CMask;
 
-        if (Endpoint->EndpointProperties.Period != NewPeriod)
+        if (Endpoint->EndpointProperties.Period != NewPeriod ||
+            Endpoint->EndpointProperties.ScheduleOffset != ScheduleOffset)
         {
+            /* Counted as in USBPORT_AllocateBandwidthUSB2, which leaves out the first share without a translator */
+            Bandwidth = Endpoint->TtExtension ? Endpoint->TtExtension->Bandwidth : FdoExtension->Bandwidth;
+            First = Endpoint->TtExtension ? 0 : 1;
+
             ASSERT(Endpoint->EndpointProperties.Period);
             Factor = USB2_FRAMES / Endpoint->EndpointProperties.Period;
+            n = Factor * Endpoint->EndpointProperties.ScheduleOffset;
 
-            for (ix = 0; ix < Factor; ix++)
+            for (ix = First; ix < Factor; ix++)
             {
-                Bandwidth = Endpoint->EndpointProperties.UsbBandwidth;
-                n = Factor * Endpoint->EndpointProperties.ScheduleOffset;
-                Endpoint->TtExtension->Bandwidth[n + ix] += Bandwidth;
+                Bandwidth[n + ix] += Endpoint->EndpointProperties.UsbBandwidth;
             }
 
             Endpoint->EndpointProperties.Period = NewPeriod;
@@ -915,11 +934,11 @@ USB2_RebalanceEndpoint(IN PDEVICE_OBJECT FdoDevice,
 
             ASSERT(NewPeriod);
             Factor = USB2_FRAMES / NewPeriod;
+            n = Factor * ScheduleOffset;
 
-            for (ix = 0; ix < Factor; ix++)
+            for (ix = First; ix < Factor; ix++)
             {
-                n = Factor * ScheduleOffset;
-                Endpoint->TtExtension->Bandwidth[n + ix] += EndpointBandwidth;
+                Bandwidth[n + ix] -= EndpointBandwidth;
             }
         }
 
@@ -1297,7 +1316,7 @@ USB2_AllocateTimeForEndpoint(IN PUSB2_TT_ENDPOINT TtEndpoint,
     PUSB2_TT_ENDPOINT nextEndpoint;
     PUSB2_TT_ENDPOINT IntEndpoint;
     ULONG StartTime;
-    ULONG calcBusTime;
+    LONG calcBusTime;
     BOOLEAN Result = TRUE;
 
     DPRINT("USB2_AllocateTimeForEndpoint: TtEndpoint - %p\n", TtEndpoint);
@@ -1343,8 +1362,9 @@ USB2_AllocateTimeForEndpoint(IN PUSB2_TT_ENDPOINT TtEndpoint,
             }
         }
 
-        TtEndpoint->CalcBusTime = USB2_GetOverhead(TtEndpoint) +
-                                  USB2_AddDataBitStuff(TtEndpoint->MaxPacketSize);
+        TtEndpoint->CalcBusTime = (USB2_GetOverhead(TtEndpoint) +
+                                   USB2_AddDataBitStuff(TtEndpoint->MaxPacketSize)) *
+                                  TtEndpoint->Endpoint->EndpointProperties.TransactionPerMicroframe;
 
         DPRINT("USB2_AllocateTimeForEndpoint: StartFrame - %X, StartMicroframe - %X, CalcBusTime - %X\n",
                TtEndpoint->StartFrame,
@@ -1633,6 +1653,10 @@ USB2_PromotePeriods(IN PUSB2_TT_ENDPOINT TtEndpoint,
     ULONG TransferType;
     ULONG ix;
 
+    /* The complete-splits of a late start would fall into the next frame. High speed has no splits. */
+    if (TtEndpoint->TtEndpointParams.DeviceSpeed == UsbHighSpeed)
+        return TRUE;
+
     TransferType = TtEndpoint->TtEndpointParams.TransferType;
 
     if (TtEndpoint->ActualPeriod != ENDPOINT_INTERRUPT_1ms &&
@@ -1713,8 +1737,8 @@ USB2_PromotePeriods(IN PUSB2_TT_ENDPOINT TtEndpoint,
                                               USB2_FRAMES);
             }
 
-            TtEndpoint->Period = TtEndpoint->PreviosPeriod;
-            TtEndpoint->PreviosPeriod = 0;
+            ttEndpoint->Period = ttEndpoint->PreviosPeriod;
+            ttEndpoint->PreviosPeriod = 0;
 
             USB2_AllocateTimeForEndpoint(ttEndpoint,
                                          Rebalance,
@@ -1766,7 +1790,7 @@ USBPORT_AllocateBandwidthUSB2(IN PDEVICE_OBJECT FdoDevice,
     PUSBPORT_ENDPOINT_PROPERTIES EndpointProperties;
     PUSB2_TT_EXTENSION TtExtension;
     ULONG TransferType;
-    PUSB2_REBALANCE Rebalance;
+    USB2_REBALANCE Rebalance;
     LIST_ENTRY RebalanceList;
     ULONG RebalanceListEntries;
     PUSB2_TT_ENDPOINT TtEndpoint;
@@ -1817,106 +1841,88 @@ USBPORT_AllocateBandwidthUSB2(IN PDEVICE_OBJECT FdoDevice,
 
     InitializeListHead(&RebalanceList);
 
-    Rebalance = ExAllocatePoolWithTag(NonPagedPool,
-                                      sizeof(USB2_REBALANCE),
-                                      USB_PORT_TAG);
+    RtlZeroMemory(&Rebalance, sizeof(Rebalance));
 
-    DPRINT("USBPORT_AllocateBandwidthUSB2: Rebalance - %p, TtExtension - %p\n",
-           Rebalance,
-           TtExtension);
+    TtEndpoint = Endpoint->TtEndpoint;
+    TtEndpoint->Endpoint = Endpoint;
 
-    if (Rebalance)
+    Direction = EndpointProperties->Direction == USBPORT_TRANSFER_DIRECTION_OUT;
+    DeviceSpeed = EndpointProperties->DeviceSpeed;
+
+    switch (DeviceSpeed)
     {
-        RtlZeroMemory(Rebalance, sizeof(USB2_REBALANCE));
-
-        TtEndpoint = Endpoint->TtEndpoint;
-        TtEndpoint->Endpoint = Endpoint;
-
-        Direction = EndpointProperties->Direction == USBPORT_TRANSFER_DIRECTION_OUT;
-        DeviceSpeed = EndpointProperties->DeviceSpeed;
-
-        switch (DeviceSpeed)
+        case UsbLowSpeed:
+        case UsbFullSpeed:
         {
-            case UsbLowSpeed:
-            case UsbFullSpeed:
+            if (TtExtension)
             {
-                if (TtExtension)
-                {
-                    Tt = &TtExtension->Tt;
-                }
-                else if (FdoExtension->MiniPortInterface->Packet.MiniPortFlags & USB_MINIPORT_FLAGS_USB2_DIRECT_FSLS)
-                {
-                    Tt = &FdoExtension->Usb2Extension->HcTt;
-                    DPRINT1("USBPORT_AllocateBandwidthUSB2: scheduling direct root FS/LS endpoint without a TT\n");
-                }
-                else
-                {
-                    DPRINT1("USBPORT_AllocateBandwidthUSB2: FS/LS endpoint has no transaction translator\n");
-                    ExFreePoolWithTag(Rebalance, USB_PORT_TAG);
-                    return FALSE;
-                }
-
-                Period = USB2_FRAMES;
-
-                while (Period > 0 && Period > EndpointProperties->Period)
-                {
-                    Period >>= 1;
-                }
-
-                DPRINT("USBPORT_AllocateBandwidthUSB2: Period - %X\n", Period);
-                break;
+                Tt = &TtExtension->Tt;
             }
-
-            case UsbHighSpeed:
+            else if (FdoExtension->MiniPortInterface->Packet.MiniPortFlags & USB_MINIPORT_FLAGS_USB2_DIRECT_FSLS)
             {
                 Tt = &FdoExtension->Usb2Extension->HcTt;
-                Period = EndpointProperties->Period;
-
-                break;
+                DPRINT1("USBPORT_AllocateBandwidthUSB2: scheduling direct root FS/LS endpoint without a TT\n");
             }
-
-            default:
+            else
             {
-                DPRINT1("USBPORT_AllocateBandwidthUSB2: unknown DeviceSpeed - %X!\n",
-                        DeviceSpeed);
-
-                ExFreePoolWithTag(Rebalance, USB_PORT_TAG);
+                DPRINT1("USBPORT_AllocateBandwidthUSB2: FS/LS endpoint has no transaction translator\n");
                 return FALSE;
             }
+
+            Period = USB2_FRAMES;
+
+            while (Period > 0 && Period > EndpointProperties->Period)
+            {
+                Period >>= 1;
+            }
+
+            DPRINT("USBPORT_AllocateBandwidthUSB2: Period - %X\n", Period);
+            break;
         }
 
-        USB2_InitTtEndpoint(TtEndpoint,
-                            TransferType,
-                            Direction,
-                            DeviceSpeed,
-                            Period,
-                            EndpointProperties->MaxPacketSize,
-                            Tt);
-
-        RebalanceListEntries = USB2_FRAMES - 2;
-
-        Result = USB2_AllocateTimeForEndpoint(TtEndpoint,
-                                              Rebalance,
-                                              &RebalanceListEntries);
-
-        if (Result)
+        case UsbHighSpeed:
         {
-            Result = USB2_PromotePeriods(TtEndpoint,
-                                         Rebalance,
-                                         &RebalanceListEntries);
+            Tt = &FdoExtension->Usb2Extension->HcTt;
+            Period = EndpointProperties->Period;
+
+            break;
         }
 
-        RebalanceListEntries = 0;
-
-        for (ix = 0; Rebalance->RebalanceEndpoint[ix]; ix++)
+        default:
         {
-            RebalanceListEntries = ix + 1;
+            DPRINT1("USBPORT_AllocateBandwidthUSB2: unknown DeviceSpeed - %X!\n",
+                    DeviceSpeed);
+
+            return FALSE;
         }
     }
-    else
+
+    USB2_InitTtEndpoint(TtEndpoint,
+                        TransferType,
+                        Direction,
+                        DeviceSpeed,
+                        Period,
+                        EndpointProperties->MaxPacketSize,
+                        Tt);
+
+    RebalanceListEntries = USB2_FRAMES - 2;
+
+    Result = USB2_AllocateTimeForEndpoint(TtEndpoint,
+                                          &Rebalance,
+                                          &RebalanceListEntries);
+
+    if (Result)
     {
-        RebalanceListEntries = 0;
-        Result = FALSE;
+        Result = USB2_PromotePeriods(TtEndpoint,
+                                     &Rebalance,
+                                     &RebalanceListEntries);
+    }
+
+    RebalanceListEntries = 0;
+
+    for (ix = 0; Rebalance.RebalanceEndpoint[ix]; ix++)
+    {
+        RebalanceListEntries = ix + 1;
     }
 
     DPRINT("USBPORT_AllocateBandwidthUSB2: RebalanceListEntries - %X, Result - %X\n",
@@ -1925,7 +1931,7 @@ USBPORT_AllocateBandwidthUSB2(IN PDEVICE_OBJECT FdoDevice,
 
     for (ix = 0; ix < RebalanceListEntries; ix++)
     {
-        RebalanceTtEndpoint = Rebalance->RebalanceEndpoint[ix];
+        RebalanceTtEndpoint = Rebalance.RebalanceEndpoint[ix];
 
         DPRINT("USBPORT_AllocateBandwidthUSB2: RebalanceTtEndpoint[%X] - %p, RebalanceTtEndpoint - %p, RebalanceLink - %p\n",
                ix,
@@ -1935,9 +1941,6 @@ USBPORT_AllocateBandwidthUSB2(IN PDEVICE_OBJECT FdoDevice,
         InsertTailList(&RebalanceList,
                        &RebalanceTtEndpoint->Endpoint->RebalanceLink);
     }
-
-    if (Rebalance)
-        ExFreePoolWithTag(Rebalance, USB_PORT_TAG);
 
     if (Result)
     {
@@ -2022,7 +2025,7 @@ USBPORT_FreeBandwidthUSB2(IN PDEVICE_OBJECT FdoDevice,
     ULONG EndpointBandwidth;
     LIST_ENTRY RebalanceList;
     ULONG TransferType;
-    PUSB2_REBALANCE Rebalance;
+    USB2_REBALANCE Rebalance;
     ULONG RebalanceListEntries;
     ULONG Factor;
     ULONG ix;
@@ -2049,17 +2052,7 @@ USBPORT_FreeBandwidthUSB2(IN PDEVICE_OBJECT FdoDevice,
         return;
     }
 
-    Rebalance = ExAllocatePoolWithTag(NonPagedPool,
-                                      sizeof(USB2_REBALANCE),
-                                      USB_PORT_TAG);
-
-    if (!Rebalance)
-    {
-        DPRINT1("USBPORT_FreeBandwidthUSB2: Rebalance == NULL!\n");
-        return;
-    }
-
-    RtlZeroMemory(Rebalance, sizeof(USB2_REBALANCE));
+    RtlZeroMemory(&Rebalance, sizeof(Rebalance));
 
     ASSERT(Period != 0);
     Factor = USB2_FRAMES / Period;
@@ -2085,20 +2078,20 @@ USBPORT_FreeBandwidthUSB2(IN PDEVICE_OBJECT FdoDevice,
     RebalanceListEntries = USB2_FRAMES - 2;
 
     USB2_DeallocateEndpointBudget(Endpoint->TtEndpoint,
-                                  Rebalance,
+                                  &Rebalance,
                                   &RebalanceListEntries,
                                   USB2_FRAMES);
 
     RebalanceListEntries = 0;
 
-    for (ix = 0; Rebalance->RebalanceEndpoint[ix]; ix++)
+    for (ix = 0; Rebalance.RebalanceEndpoint[ix]; ix++)
     {
         RebalanceListEntries = ix + 1;
     }
 
     for (ix = 0; ix < RebalanceListEntries; ix++)
     {
-        RebalanceTtEndpoint = Rebalance->RebalanceEndpoint[ix];
+        RebalanceTtEndpoint = Rebalance.RebalanceEndpoint[ix];
 
         DPRINT("USBPORT_AllocateBandwidthUSB2: RebalanceTtEndpoint[%X] - %p, RebalanceTtEndpoint - %p, RebalanceLink - %p\n",
                ix,
@@ -2108,8 +2101,6 @@ USBPORT_FreeBandwidthUSB2(IN PDEVICE_OBJECT FdoDevice,
         InsertTailList(&RebalanceList,
                        &RebalanceTtEndpoint->Endpoint->RebalanceLink);
     }
-
-    ExFreePoolWithTag(Rebalance, USB_PORT_TAG);
 
     USB2_Rebalance(FdoDevice, &RebalanceList);
 

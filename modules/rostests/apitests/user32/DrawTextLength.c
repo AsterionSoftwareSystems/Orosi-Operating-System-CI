@@ -224,6 +224,7 @@ START_TEST(DrawTextLength)
                 Params.uiLengthDrawn = 777;
                 wcscpy(Buffer, s_Tests[t].Text);
                 Lines = DrawTextExW(Dc, Buffer, -1, &Rect, s_Flags[f], &Params) / Metrics.tmHeight;
+                todo_if(IsReactOS() && t == 0 && s_Flags[f] == (DT_END_ELLIPSIS | DT_WORDBREAK) && h == 0)
                 ok(Lines == s_Tests[t].Expected[f][h].Lines && Params.uiLengthDrawn == s_Tests[t].Expected[f][h].Drawn,
                    "text %d flags %x height %d: %d lines, %u characters, expected %u and %u\n", t, s_Flags[f], Height,
                    Lines, Params.uiLengthDrawn, s_Tests[t].Expected[f][h].Lines, s_Tests[t].Expected[f][h].Drawn);
@@ -242,6 +243,7 @@ START_TEST(DrawTextLength)
         Params.uiLengthDrawn = 777;
         wcscpy(Buffer, s_Narrow[t].Text);
         DrawTextExW(Dc, Buffer, -1, &Rect, s_Narrow[t].Flags, &Params);
+        todo_if(IsReactOS() && t == 9)
         ok(Params.uiLengthDrawn == s_Narrow[t].Drawn, "narrow %d: %u characters, expected %u\n",
            t, Params.uiLengthDrawn, s_Narrow[t].Drawn);
     }

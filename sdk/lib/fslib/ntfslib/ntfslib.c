@@ -536,6 +536,7 @@ NtfsIsRepairOutcome(
         case NtfsCheckObjectIdDeleted:
         case NtfsCheckStreamPartZeroed:
         case NtfsCheckStreamEmptied:
+        case NtfsCheckAttributesCorrected:
             return TRUE;
         default:
             return FALSE;
@@ -794,6 +795,10 @@ NtfsCheckReport(
                 NtfsFormatReport(Check->Callback, "    The data is damaged and could not be kept.\n");
             break;
         }
+        case NtfsCheckAttributesCorrected:
+            NtfsFormatReport(Check->Callback, "Corrected sizes of %I64u attribute(s) in file record segment %I64X. The data is kept.\n",
+                             Argument2, Argument1);
+            break;
         case NtfsCheckAttributeDeleted:
             NtfsFormatReport(Check->Callback,
                              "Deleted %I64u corrupt data attributes from file record segment %I64X.\n",

@@ -1387,7 +1387,9 @@ typedef enum NtfsCheckEvent
      * valid only during the callback. Found; the lost part reads as zeros now; the stream was emptied or removed */
     NtfsCheckStreamPartLost,
     NtfsCheckStreamPartZeroed,
-    NtfsCheckStreamEmptied
+    NtfsCheckStreamEmptied,
+    /* Wrong numbers of sound attributes were corrected; the data is kept. Arg1 = file record, Arg2 = attributes */
+    NtfsCheckAttributesCorrected
 } NtfsCheckEvent;
 
 typedef struct NtfsCheckStreamPart

@@ -295,7 +295,8 @@ private:
             Kind != NtfsCheckAttributeDeleted && Kind != NtfsCheckAttributesTruncated &&
             Kind != NtfsCheckDamagedFileName && Kind != NtfsCheckIndexFileMade &&
             Kind != NtfsCheckUsnCleared && Kind != NtfsCheckObjectIdDeleted &&
-            Kind != NtfsCheckStreamPartZeroed && Kind != NtfsCheckStreamEmptied)
+            Kind != NtfsCheckStreamPartZeroed && Kind != NtfsCheckStreamEmptied &&
+            Kind != NtfsCheckAttributesCorrected)
         {
             Out->Errors++;
             Out->FoundErrors++;
@@ -333,6 +334,7 @@ private:
     void CheckRunList(_In_ ULONGLONG Number, _In_ ULONGLONG Owner, _In_ PAttribute Attr);
     BOOLEAN IsAttributeDamaged(_In_ PAttribute Attr, _Out_ NtfsCheckEvent* Kind, _Out_ PULONGLONG Detail);
     void MendRecord(_In_ ULONGLONG Number, _Inout_ PUCHAR Record);
+    BOOLEAN CorrectNumbers(_Inout_ PAttribute Attr, _Inout_ PBOOLEAN Delete, _Out_ NtfsCheckEvent* Kind, _Out_ PULONGLONG Detail);
     BOOLEAN IsBelowRoot(_In_ ULONGLONG Reference);
     void UpdateEntrySizes();
     NTSTATUS DeleteExtendFile(_In_ PCWSTR Name);
@@ -833,9 +835,40 @@ VolumeCheck::IsBelowRoot(_In_ ULONGLONG Reference)
     return Below;
 }
 
+/* For a $DATA whose run list is sound and covers the data: only the numbers beside it are wrong. TRUE if one was
+ * corrected. Without the clusters for its data, the attribute is to be deleted. */
+BOOLEAN
+VolumeCheck::CorrectNumbers(_Inout_ PAttribute Attr, _Inout_ PBOOLEAN Delete, _Out_ NtfsCheckEvent* Kind, _Out_ PULONGLONG Detail)
+{
+    ULONGLONG Mapped = (Attr->NonResident.LastVCN + 1) * ClusterSize;
+    BOOLEAN Corrected = FALSE;
+
+    *Detail = Attr->AttributeType;
+    if (Attr->NonResident.FirstVCN != 0)
+        return FALSE;
+    if (Attr->NonResident.AllocatedSize != Mapped)
+    {
+        *Kind = Attr->NonResident.DataSize > Attr->NonResident.AllocatedSize || Attr->NonResident.AllocatedSize % ClusterSize != 0
+                    ? NtfsCheckAttributeSizeInvalid : NtfsCheckAttributeMappingMismatch;
+        *Delete = Attr->NonResident.DataSize > Mapped;
+        if (*Delete)
+            return FALSE;
+        Attr->NonResident.AllocatedSize = Mapped;
+        Corrected = TRUE;
+    }
+    if (!*Delete && Attr->NonResident.InitalizedDataSize > Attr->NonResident.DataSize)
+    {
+        *Kind = NtfsCheckAttributeSizeInvalid;
+        Attr->NonResident.InitalizedDataSize = Attr->NonResident.DataSize;
+        Corrected = TRUE;
+    }
+    return Corrected;
+}
+
 /*
  * Deletes the damaged $DATA attributes of a file, as Windows 11 chkdsk does,
- * and gives it an empty unnamed one if that was among them. Left alone:
+ * and gives it an empty unnamed one if that was among them. One with only a
+ * wrong size keeps its data, unlike in Windows. Left alone:
  * $Extend and all below it, files with an attribute list, records with any other damage.
  */
 void
@@ -844,8 +877,9 @@ VolumeCheck::MendRecord(_In_ ULONGLONG Number, _Inout_ PUCHAR Record)
     const ULONG EmptyLength = FIELD_OFFSET(Attribute, Resident) + 8;
     const ULONG EndLength = 2 * sizeof(ULONG);
     PFileRecordHeader Header = reinterpret_cast<PFileRecordHeader>(MendBuffer);
-    BOOLEAN HasName = FALSE, HasData = FALSE, Truncated = FALSE, Ended = FALSE;
-    BOOLEAN Directory;
+    BOOLEAN HasName = FALSE, HasData = FALSE, Truncated = FALSE, Ended = FALSE, RestOfDeleted = FALSE;
+    BOOLEAN Directory, AfterDeleted = FALSE;
+    ULONG Corrected = 0;
     NtfsCheckEvent Kinds[8];
     ULONGLONG Details[RTL_NUMBER_OF(Kinds)];
     ULONG Damaged = 0, Offset, DataOffset = 0;
@@ -871,12 +905,19 @@ VolumeCheck::MendRecord(_In_ ULONGLONG Number, _Inout_ PUCHAR Record)
     {
         PAttribute Attr = reinterpret_cast<PAttribute>(MendBuffer + Offset);
         BOOLEAN IsData = Attr->AttributeType == TypeData;
-        BOOLEAN Delete = FALSE;
+        BOOLEAN Delete = FALSE, Correct = FALSE;
         ULONG Length;
 
         if (Attr->AttributeType == TypeAttributeEndMarker)
         {
             Ended = TRUE;
+            break;
+        }
+        /* The length of the deleted one was too short, and this is the rest of its content. */
+        if (AfterDeleted && !Directory && Offset + EmptyLength + EndLength <= RecordSize &&
+            (Attr->AttributeType < TypeData || Attr->AttributeType > TypeLoggedUtilityStream || (Attr->AttributeType & 0xF)))
+        {
+            RestOfDeleted = TRUE;
             break;
         }
         if (Attr->AttributeType == TypeAttributeList || Damaged == RTL_NUMBER_OF(Kinds))
@@ -905,6 +946,8 @@ VolumeCheck::MendRecord(_In_ ULONGLONG Number, _Inout_ PUCHAR Record)
         else if (Attr->IsNonResident)
         {
             Delete = IsAttributeDamaged(Attr, &Kinds[Damaged], &Details[Damaged]);
+            if (IsData && (!Delete || Kinds[Damaged] == NtfsCheckAttributeSizeInvalid))
+                Correct = CorrectNumbers(Attr, &Delete, &Kinds[Damaged], &Details[Damaged]);
         }
         else if ((ULONG)Attr->Resident.DataOffset + Attr->Resident.DataLength > Length)
         {
@@ -937,16 +980,34 @@ VolumeCheck::MendRecord(_In_ ULONGLONG Number, _Inout_ PUCHAR Record)
             RtlMoveMemory(MendBuffer + Offset, MendBuffer + Offset + Length, Header->ActualSize - Offset - Length);
             Header->ActualSize -= Length;
             Damaged++;
+            AfterDeleted = TRUE;
             continue;
+        }
+        AfterDeleted = FALSE;
+        if (!Attr->NameLength && Attr->NameOffset > Length)
+        {
+            if (!Correct)
+            {
+                Kinds[Damaged] = NtfsCheckRecordCorrupt;
+                Details[Damaged] = Offset;
+            }
+            Attr->NameOffset = !Attr->IsNonResident ? FIELD_OFFSET(Attribute, Resident) + 8
+                               : (Attr->Flags & (ATTR_COMPRESSION_MASK | ATTR_SPARSE)) ? 0x48 : 0x40;
+            Correct = TRUE;
+        }
+        if (Correct)
+        {
+            Damaged++;
+            Corrected++;
         }
         if (IsData && !Attr->NameLength)
             HasData = TRUE;
         Offset += Length;
     }
-    if (!Damaged || !HasName || (!Ended && !Truncated) || !IsBelowRoot(Parent))
+    if (!Damaged || !HasName || (!Ended && !Truncated && !RestOfDeleted) || !IsBelowRoot(Parent))
         return;
 
-    if (Truncated)
+    if (Truncated || RestOfDeleted)
     {
         *reinterpret_cast<PULONG>(MendBuffer + Offset) = TypeAttributeEndMarker;
         *reinterpret_cast<PULONG>(MendBuffer + Offset + sizeof(ULONG)) = 0;
@@ -994,9 +1055,14 @@ VolumeCheck::MendRecord(_In_ ULONGLONG Number, _Inout_ PUCHAR Record)
     }
     Out->RepairedAttributes += Damaged;
     Event(NtfsCheckDamagedFileName, Number, (ULONG_PTR)MendName);
-    if (Damaged > (Truncated ? 1u : 0u))
-        Event(NtfsCheckAttributeDeleted, Number, Damaged - (Truncated ? 1 : 0));
-    if (Truncated)
+    if (Damaged > Corrected + (Truncated ? 1u : 0u))
+        Event(NtfsCheckAttributeDeleted, Number, Damaged - Corrected - (Truncated ? 1 : 0));
+    if (Corrected)
+    {
+        SetBit(StaleSizeMap, Number);
+        Event(NtfsCheckAttributesCorrected, Number, Corrected);
+    }
+    if (Truncated || RestOfDeleted)
         Event(NtfsCheckAttributesTruncated, Number, 0);
     if (!HasData && !Directory)
     {

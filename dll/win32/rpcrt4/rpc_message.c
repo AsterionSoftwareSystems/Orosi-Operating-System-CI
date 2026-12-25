@@ -1410,7 +1410,7 @@ RPC_STATUS RPCRT4_ReceiveWithAuth(RpcConnection *Connection, RpcPktHdr **Header,
   RPC_STATUS status;
   DWORD hdr_length;
   unsigned short first_flag;
-  ULONG data_length;
+  ULONG data_length, pad_length;
   ULONG buffer_length;
   ULONG auth_length = 0;
   unsigned char *auth_data = NULL;
@@ -1491,6 +1491,14 @@ RPC_STATUS RPCRT4_ReceiveWithAuth(RpcConnection *Connection, RpcPktHdr **Header,
     }
 
     data_length = CurrentHeader->common.frag_len - hdr_length - header_auth_len;
+    pad_length = 0;
+    if (header_auth_len >= sizeof(RpcAuthVerifier) && !packet_does_auth_negotiation(*Header))
+      pad_length = ((const RpcAuthVerifier *)((unsigned char *)payload + data_length))->auth_pad_length;
+    if (pad_length > data_length) {
+      WARN("padding of %lu bytes in a packet with %lu\n", pad_length, data_length);
+      status = RPC_S_PROTOCOL_ERROR;
+      goto fail;
+    }
     if (data_length + buffer_length > pMsg->BufferLength) {
       TRACE("allocation hint exceeded, new buffer length = %ld\n",
         data_length + buffer_length);
@@ -1555,7 +1563,7 @@ RPC_STATUS RPCRT4_ReceiveWithAuth(RpcConnection *Connection, RpcPktHdr **Header,
       }
     }
 
-    buffer_length += data_length;
+    buffer_length += data_length - pad_length;
     if (!(CurrentHeader->common.flags & RPC_FLG_LAST)) {
       TRACE("next header\n");
 

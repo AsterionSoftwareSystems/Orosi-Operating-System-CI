@@ -160,6 +160,21 @@ ResetUserApiHook(PUSERAPIHOOK puah)
   puah->GetRealWindowOwner = GetRealWindowOwner;
 }
 
+static VOID
+RearmUserApiHookIfActive(VOID)
+{
+    USERAPIHOOK uah;
+
+    RtlEnterCriticalSection(&gcsUserApiHook);
+    if ( gfUserApiHook && gpfnInitUserApi )
+    {
+        /* A load came in while the theme was switched off: load it again. */
+        ResetUserApiHook(&uah);
+        gpfnInitUserApi(uahLoadInit, &uah);
+    }
+    RtlLeaveCriticalSection(&gcsUserApiHook);
+}
+
 BOOL
 FASTCALL
 EndUserApiHook(VOID)
@@ -171,7 +186,7 @@ EndUserApiHook(VOID)
   if ( !InterlockedDecrement(&gcCallUserApiHook) )
   {
      RtlEnterCriticalSection(&gcsUserApiHook);
-     if ( !gcLoadUserApiHook && !gcCallUserApiHook && !gfUserApiHook )
+     if ( !gcLoadUserApiHook && !gcCallUserApiHook && !gfUserApiHook && !gfUnloadRunning )
      {
         pfn = gpfnInitUserApi;
         hModule = ghmodUserApiHook;
@@ -181,6 +196,7 @@ EndUserApiHook(VOID)
         RtlLeaveCriticalSection(&gcsUserApiHook);
 
         if ( pfn ) Ret = pfn(uahStop, 0);
+        RearmUserApiHookIfActive();
 
         if ( hModule ) Ret = FreeLibrary(hModule);
         return Ret;
@@ -196,13 +212,13 @@ ClearUserApiHook(HINSTANCE hInstance)
 {
   HMODULE hModule;
   USERAPIHOOKPROC pfn = NULL, pfn1 = NULL;
+  USERAPIHOOK uah;
 
   RtlEnterCriticalSection(&gcsUserApiHook);
   hModule = ghmodUserApiHook;
-  if ( ghmodUserApiHook != hInstance || gfUnloadRunning )
+  if ( ghmodUserApiHook != hInstance || gfUnloadRunning || gcLoadUserApiHook == 0 )
   {
-     /* Stale handle (a concurrent unload already released the module) or a
-        second unload while one is in its shutdown callback. */
+     /* No matching load, a stale handle, or an unload already running. */
      RtlLeaveCriticalSection(&gcsUserApiHook);
      return FALSE;
   }
@@ -234,9 +250,11 @@ ClearUserApiHook(HINSTANCE hInstance)
      RtlEnterCriticalSection(&gcsUserApiHook);
      gfUnloadRunning = FALSE;
 
-     if ( gfUserApiHook )
+     if ( gfUserApiHook && gpfnInitUserApi )
      {
         /* A load re-armed the hook while the shutdown callback ran. */
+        ResetUserApiHook(&uah);
+        gpfnInitUserApi(uahLoadInit, &uah);
         RtlLeaveCriticalSection(&gcsUserApiHook);
         return FALSE;
      }
@@ -255,6 +273,7 @@ ClearUserApiHook(HINSTANCE hInstance)
   }
 
   if ( pfn1 ) pfn1(uahStop, 0);
+  RearmUserApiHookIfActive();
 
   return hInstance != 0;
 }

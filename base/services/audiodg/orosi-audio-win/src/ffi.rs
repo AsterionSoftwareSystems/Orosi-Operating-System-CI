@@ -265,6 +265,7 @@ extern "system" {
     pub fn GetSystemDirectoryW(to: *mut u16, chars: u32) -> u32;
     pub fn GetTickCount64() -> u64;
     pub fn HeapAlloc(heap: Raw, flags: u32, bytes: usize) -> Raw;
+    pub fn GetExitCodeProcess(h: Raw, code: *mut u32) -> i32;
     pub fn HeapFree(heap: Raw, flags: u32, p: Raw) -> i32;
     pub fn InitializeProcThreadAttributeList(list: *mut c_void, count: u32, flags: u32, bytes: *mut usize) -> i32;
     pub fn LocalFree(p: Raw) -> Raw;

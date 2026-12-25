@@ -82,10 +82,11 @@ impl Host for System {
         self.0.closed(number, now);
     }
 
-    fn end(&mut self, engine: &Engine) {
+    fn end(&mut self, engine: &Engine) -> Option<u32> {
         engine.child().end();
         // so that it does not write into the page after `invalidate`; a stuck one is waited for elsewhere
         engine.child().has_ended(SLICE);
+        engine.child().own_exit()
     }
 
     fn ended(&mut self, engine: &Engine, ms: u32) -> bool {

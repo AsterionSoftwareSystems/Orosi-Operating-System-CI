@@ -56,7 +56,7 @@ impl Host for World {
     fn note(&mut self, _: Note) {}
     fn device_leaves(&mut self) -> Option<DeviceNumber> { None }
     fn device_closed(&mut self, _: DeviceNumber, _: u64) {}
-    fn end(&mut self, _: &u32) { self.mixer = None }
+    fn end(&mut self, _: &u32) -> Option<u32> { self.mixer = None; None }
     fn ended(&mut self, _: &u32, _: u32) -> bool { self.mixer.is_none() }
     fn make(&mut self, _: usize, _: Flow) -> Option<Rc<Page>> { let p = Rc::new(Page::default()); self.made = Some(p.clone()); Some(p) }
     fn give(&mut self, _: &u32, _: &Rc<Page>) -> Option<(HandleNumber, HandleNumber)> { Some((NonZeroU32::MIN, NonZeroU32::MAX)) }

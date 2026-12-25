@@ -805,6 +805,16 @@ static HRESULT reroute_mapper_device(WINMM_Device *device, BOOL is_out)
 
     device->remainder_frames = MulDiv(clock_pos, device->samples_per_sec, clock_freq) - device->last_clock_pos;
 
+    /* Closing the device frees its format */
+    info.format = malloc(sizeof(WAVEFORMATEX) + device->orig_fmt->cbSize);
+    if(!info.format){
+        if(!stopped)
+            IAudioClient_Start(device->client);
+        LeaveCriticalSection(&device->lock);
+        return E_OUTOFMEMORY;
+    }
+    memcpy(info.format, device->orig_fmt, sizeof(WAVEFORMATEX) + device->orig_fmt->cbSize);
+
     info.handle = device->handle;
     info.flags = (device->cb_info.flags << 16) | WAVE_FORMAT_DIRECT;
 
@@ -824,6 +834,7 @@ static HRESULT reroute_mapper_device(WINMM_Device *device, BOOL is_out)
 
     if(mr != MMSYSERR_NOERROR){
         ERR("Opening new default device failed! %u\n", mr);
+        free(info.format);
         LeaveCriticalSection(&device->lock);
         return E_FAIL;
     }
@@ -2574,7 +2585,8 @@ static DWORD WINAPI WINMM_DevicesThreadProc(void *arg)
                 break;
         }else if(wait < g_devhandle_count + WAIT_OBJECT_0){
             WINMM_Device *device = g_handle_devices[wait - WAIT_OBJECT_0];
-            if(device->render)
+            /* render is NULL for a moment while the stream moves to another device */
+            if(device->parent->dataflow == eRender)
                 WOD_PushData(device);
             else
                 WID_PullData(device);

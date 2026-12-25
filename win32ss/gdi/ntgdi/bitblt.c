@@ -1461,7 +1461,7 @@ NtGdiPolyPatBlt(
     NTSTATUS Status = STATUS_SUCCESS;
     BOOL Ret;
 
-    /* The size must not wrap; Windows sets no error */
+    /* Windows fails larger counts and sets no error */
     if (cRects > MAXLONG / sizeof(PATRECT))
         return FALSE;
 

@@ -303,7 +303,8 @@ private:
             Kind != NtfsCheckDamagedFileName && Kind != NtfsCheckIndexFileMade &&
             Kind != NtfsCheckUsnCleared && Kind != NtfsCheckObjectIdDeleted &&
             Kind != NtfsCheckStreamPartZeroed && Kind != NtfsCheckStreamEmptied &&
-            Kind != NtfsCheckAttributesCorrected && Kind != NtfsCheckValidLengthLowered)
+            Kind != NtfsCheckAttributesCorrected && Kind != NtfsCheckValidLengthLowered &&
+            Kind != NtfsCheckSecurityIndexFixed)
         {
             Out->Errors++;
             Out->FoundErrors++;
@@ -346,6 +347,7 @@ private:
     void UpdateEntrySizes();
     NTSTATUS DeleteExtendFile(_In_ PCWSTR Name);
     void MakeLinkIndexes();
+    NTSTATUS CheckSecurityIndexes();
     void ClearUsns();
     NTSTATUS FillLinkIndexes(_In_ BOOLEAN ObjectIds, _In_ BOOLEAN ReparsePoints);
     void CheckNonResidentSizes(_In_ ULONGLONG Number, _In_ BOOLEAN WholeMapping, _In_ PAttribute Attr);
@@ -377,7 +379,8 @@ private:
     void CommitMftBitmap(_In_ BOOLEAN IndexesRepaired);
     BOOLEAN IsMappingComplete(_In_ PFileRecord File, _In_ PAttribute Attr);
     BOOLEAN IsCompleteWithout(_In_ PFileRecord Base, _In_ ULONGLONG Extension);
-    BOOLEAN IsStaleExtension(_In_ ULONGLONG Number, _In_ ULONGLONG BaseReference);
+    BOOLEAN IsRepeatedInBase(_In_ PFileRecord Base, _In_ ULONGLONG Extension, _In_ const UCHAR* Record);
+    BOOLEAN IsStaleExtension(_In_ ULONGLONG Number, _In_ ULONGLONG BaseReference, _In_ const UCHAR* Record);
     void PlanRecordFrees();
     void RepairRecordsPass();
     void DropTakenNames();
@@ -1211,21 +1214,62 @@ VolumeCheck::IsCompleteWithout(_In_ PFileRecord Base, _In_ ULONGLONG Extension)
     return Attr && IsMappingComplete(Base, Attr);
 }
 
+/* TRUE if the base does not list the extension and has each of its attributes itself, complete. */
+BOOLEAN
+VolumeCheck::IsRepeatedInBase(_In_ PFileRecord Base, _In_ ULONGLONG Extension, _In_ const UCHAR* Record)
+{
+    const FileRecordHeader* Header = reinterpret_cast<const FileRecordHeader*>(Record);
+    ListSearchContext Search = { Extension, 0, FALSE };
+    ULONG Dropped, DroppedNames, Offset = Header->AttributeOffset;
+    BOOLEAN DroppedData;
+
+    if (Base->Header->BaseFileRecord != 0)
+        return FALSE;
+    if (Base->GetAttribute(TypeAttributeList, NULL) &&
+        (!NT_SUCCESS(Base->FilterAttributeList(SearchListEntry, &Search, FALSE, &Dropped, &DroppedNames, &DroppedData)) ||
+         Search.Found))
+        return FALSE;
+
+    while (Offset + FIELD_OFFSET(Attribute, Resident) <= Header->ActualSize)
+    {
+        const Attribute* Attr = reinterpret_cast<const Attribute*>(Record + Offset);
+        WCHAR Name[256] = {};
+        PAttribute Own;
+
+        if (Attr->AttributeType == TypeAttributeEndMarker)
+            return TRUE;
+        if (Attr->Length < FIELD_OFFSET(Attribute, Resident) || Attr->Length > Header->ActualSize - Offset ||
+            Attr->NameOffset + Attr->NameLength * sizeof(WCHAR) > Attr->Length)
+            return FALSE;
+        RtlCopyMemory(Name, Record + Offset + Attr->NameOffset, Attr->NameLength * sizeof(WCHAR));
+        Own = Base->GetAttribute((AttributeType)Attr->AttributeType, Attr->NameLength ? Name : NULL);
+        if (!Own || Own->NameLength != Attr->NameLength || !IsMappingComplete(Base, Own))
+            return FALSE;
+        Offset += Attr->Length;
+    }
+    /* The end marker is shorter than an attribute. */
+    return Offset + sizeof(ULONG) <= Header->ActualSize &&
+           *reinterpret_cast<const ULONG*>(Record + Offset) == (ULONG)TypeAttributeEndMarker;
+}
+
 /* TRUE for an extension record its base does not use. A base that is not
  * complete without it may have lost its list, so that record is kept. */
 BOOLEAN
-VolumeCheck::IsStaleExtension(_In_ ULONGLONG Number, _In_ ULONGLONG BaseReference)
+VolumeCheck::IsStaleExtension(_In_ ULONGLONG Number, _In_ ULONGLONG BaseReference, _In_ const UCHAR* Record)
 {
     ULONGLONG Owner = BaseReference & 0x0000FFFFFFFFFFFFULL;
     BOOLEAN Stale;
     PFileRecord Base;
 
-    if (Number < CHECK_FIRST_USER_RECORD || Owner < CHECK_FIRST_USER_RECORD || Owner >= RecordCount ||
+    if (Number < CHECK_FIRST_USER_RECORD || Owner == 0 || Owner >= RecordCount ||
         !NT_SUCCESS(V->MFT->GetFileRecord((ULONG)Owner, &Base, TRUE)))
         return FALSE;
 
-    Stale = !(Base->Header->Flags & FR_IN_USE) || Base->Header->SequenceNumber != (USHORT)(BaseReference >> 48) ||
-            IsCompleteWithout(Base, Number);
+    if (Owner < CHECK_FIRST_USER_RECORD)
+        Stale = IsRepeatedInBase(Base, Number, Record);
+    else
+        Stale = !(Base->Header->Flags & FR_IN_USE) || Base->Header->SequenceNumber != (USHORT)(BaseReference >> 48) ||
+                IsCompleteWithout(Base, Number);
     delete Base;
     return Stale;
 }
@@ -1323,7 +1367,7 @@ VolumeCheck::CheckRecord(_In_ ULONGLONG Number, _Inout_ PUCHAR Record)
     if (Owner != Number &&
         ((Number >= CHECK_FIRST_USER_RECORD &&
           reinterpret_cast<PAttribute>(Record + Header->AttributeOffset)->AttributeType == TypeAttributeEndMarker) ||
-         IsStaleExtension(Number, Header->BaseFileRecord)))
+         IsStaleExtension(Number, Header->BaseFileRecord, Record)))
     {
         /* Its clusters are not counted: the bitmap pass frees what no file uses. */
         Event(NtfsCheckRecordCorrupt, Number, 0);
@@ -3248,6 +3292,32 @@ VolumeCheck::MakeLinkIndexes()
     }
 }
 
+/* Before the repairs that make files: those need security IDs. */
+NTSTATUS
+VolumeCheck::CheckSecurityIndexes()
+{
+    NtfsSecurityIndexCheck Result;
+    NTSTATUS Status = V->CheckSecurityIndexes(RepairIndexes, &Result);
+
+    if (Status == STATUS_INSUFFICIENT_RESOURCES)
+        return Status;
+    /* Not readable, so not proven sound */
+    if (!NT_SUCCESS(Status) && !Result.Damaged[0] && !Result.Damaged[1] && !Result.Missing[0] && !Result.Missing[1])
+        Result.Damaged[0] = Result.Damaged[1] = TRUE;
+    for (ULONG Which = 0; Which < 2; Which++)
+    {
+        if (!Result.Damaged[Which] && !Result.Missing[Which] && !Result.Unlinked[Which])
+            continue;
+        Event(NtfsCheckSecurityIndexBad, Which, Result.Missing[Which]);
+        if (!RepairIndexes || !NT_SUCCESS(Status))
+            continue;
+        Out->Errors--;
+        Out->ResetIndexes++;
+        Event(NtfsCheckSecurityIndexFixed, Which, Result.Added[Which]);
+    }
+    return STATUS_SUCCESS;
+}
+
 /* A new journal starts at 0, and Windows' chkdsk reports files with a higher USN than its end. */
 void
 VolumeCheck::ClearUsns()
@@ -4733,6 +4803,8 @@ VolumeCheck::Run(_In_ BOOLEAN Repair)
     for (ULONG Index = 0; RepairIndexes && Stage == 1 && Index < LostPartCount; Index++)
         NextPassNeeded |= LostParts[Index].Kind == LostPartGap && !LostParts[Index].Blocked;
     Status = CheckBitmap(Repair);
+    if (NT_SUCCESS(Status))
+        Status = CheckSecurityIndexes();
     if (NT_SUCCESS(Status) && RepairIndexes)
     {
         RepairLostParts();

@@ -1393,7 +1393,11 @@ typedef enum NtfsCheckEvent
     /* A list lacks entries for records of its file, or has some twice. Arg1 = file record, Arg2 = records missing */
     NtfsCheckAttributeListIncomplete,
     /* The valid length was lowered to the data size: the end of the file may hold old content. Arg1 = file record */
-    NtfsCheckValidLengthLowered
+    NtfsCheckValidLengthLowered,
+    /* $SDH (Arg1 = 0) or $SII (1) of the security file is damaged, or lacks Arg2 entries that the other one or $SDS has */
+    NtfsCheckSecurityIndexBad,
+    /* It was filled again. Arg2 = entries added */
+    NtfsCheckSecurityIndexFixed
 } NtfsCheckEvent;
 
 typedef struct NtfsCheckStreamPart

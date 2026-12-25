@@ -11,10 +11,13 @@
 //!
 //! The device is opened for the first stream and closed some time after the last one. A device that fails ends its streams
 //! and is opened again after a delay; the engine goes on.
+//!
+//! Drivers may need long to open or close a device. Nobody waits for that here: what needs the device gets `Error::Later`
+//! and is asked again after `has_changed`.
 
 use crate::engine::Fault;
 use crate::limits::{Full, Limits, Use, Who, STREAMS, STREAM_SHARES};
-use crate::times::{Failures, Watch};
+use crate::times::{Failures, Watch, DEVICE, SLICE};
 use core::num::{NonZeroU32, NonZeroU64};
 use orosi_audio_engine::stream::most_bytes;
 use orosi_audio_engine::work;
@@ -41,10 +44,14 @@ pub trait Host {
     fn ask(&mut self, engine: &mut Self::Engine, command: Command) -> Result<Answer, Fault>;
     /// The device with this number in the list, as far as the service knows. Does not wait.
     fn device(&mut self, number: DeviceNumber) -> Option<Device>;
-    /// Opens a pin of this device and puts it into the engine. Waits for a limited time only.
-    fn pin(&mut self, engine: &Self::Engine, number: DeviceNumber, device: &Device) -> Result<HandleNumber, NoPin>;
-    /// A device that Windows takes away. It waits until `device_closed`.
-    fn device_leaves(&mut self) -> Option<DeviceNumber>;
+    /// Begins to open a pin of this device and to put it into the engine. One at a time. Does not wait.
+    fn begin_pin(&mut self, engine: &Self::Engine, number: DeviceNumber, device: &Device) -> Result<(), NoPin>;
+    /// What has come out of it, once.
+    fn pin(&mut self) -> Option<Result<HandleNumber, NoPin>>;
+    /// Nobody wants it any more, because the engine has gone.
+    fn forget_pin(&mut self);
+    /// The devices that Windows takes away. Each one waits until `device_closed`.
+    fn device_leaves(&mut self, at: usize) -> Option<DeviceNumber>;
     fn device_closed(&mut self, number: DeviceNumber, now: u64);
     /// Returns the exit code if the engine had ended by itself.
     fn end(&mut self, engine: &Self::Engine) -> Option<u32>;
@@ -66,7 +73,7 @@ pub trait Host {
 pub enum NoPin {
     /// Another program uses the device alone. That is no fault, and it can end at any time.
     Taken,
-    /// Nobody has asked the device yet, because another one takes long.
+    /// The device is not asked, because a driver still holds the thread that would do it.
     Busy,
     Failed,
 }
@@ -95,6 +102,8 @@ pub enum Mark {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
+    /// The device is being opened or closed. Not for programs: the request is made again after `has_changed`.
+    Later,
     /// There is no device, or it cannot be opened now.
     NoDevice,
     /// Another program uses the device alone.
@@ -159,11 +168,23 @@ struct Entry<S> {
     stream: S,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum State {
+    Closed,
+    /// The pin is on its way into the engine.
+    Pin(Device),
+    /// The engine gets the device ready.
+    Opening(EndpointId, Device),
+    Open(EndpointId, Device),
+    Closing(EndpointId),
+}
+
 /// A device that is or was open.
 struct Used {
     number: DeviceNumber,
-    /// open in the engine
-    open: Option<(EndpointId, Device)>,
+    state: State,
+    /// slices that opening or closing has taken so far
+    slices: u32,
     /// what the engine can mix for this device
     work: u64,
     failures: Failures,
@@ -186,6 +207,20 @@ pub struct Hub<H: Host> {
     failures: Failures,
     last: u64,
     idle_since: u64,
+    /// a device has become ready, closed or late
+    changed: bool,
+}
+
+impl Used {
+    /// The driver has the word.
+    fn is_between(&self) -> bool {
+        !matches!(self.state, State::Closed | State::Open(..))
+    }
+
+    /// Nobody waits for it any more. If it gets ready after all, it can be used again.
+    fn is_late(&self) -> bool {
+        self.is_between() && self.slices >= DEVICE / SLICE
+    }
 }
 
 impl<H: Host> Hub<H> {
@@ -201,14 +236,25 @@ impl<H: Host> Hub<H> {
             failures: Failures::default(),
             last: 0,
             idle_since: 0,
+            changed: false,
         }
+    }
+
+    /// Whether requests that got `Error::Later` can have another answer now. Says so once.
+    pub fn has_changed(&mut self) -> bool {
+        core::mem::take(&mut self.changed)
+    }
+
+    /// Whether to come back soon, because a device may be ready in a moment.
+    pub fn is_waiting(&self) -> bool {
+        self.devices.iter().flatten().any(|u| u.is_between() && !u.is_late())
     }
 
     /// The number of the stream, the period of the device in frames, and the stream. `now` is in milliseconds and never goes back.
     pub fn open(&mut self, who: Who, number: DeviceNumber, flow: Flow, format: Format, capacity: NonZeroU32, now: u64) -> Result<(StreamId, u32, &H::Stream), Error> {
         let bytes = section_bytes(capacity.get(), format.frame_bytes()).ok_or(Error::Memory)?;
         let id = self.last.checked_add(1).and_then(NonZeroU64::new).ok_or(Error::Streams)?;
-        let device = self.used(number).and_then(|u| u.open).map(|d| d.1).or_else(|| self.host.device(number)).ok_or(Error::NoDevice)?;
+        let device = self.used(number).and_then(|u| if let State::Open(_, d) = u.state { Some(d) } else { None }).or_else(|| self.host.device(number)).ok_or(Error::NoDevice)?;
         let uses = Use {
             shared: (bytes as u64).saturating_add(PAGE as u64),
             engine: most_bytes(format, device.format, device.period.get()),
@@ -233,7 +279,7 @@ impl<H: Host> Hub<H> {
     fn open_counted(&mut self, who: Who, id: StreamId, number: DeviceNumber, device: Device, flow: Flow, format: Format, capacity: NonZeroU32, bytes: usize, now: u64) -> Result<(), Error> {
         self.run(now)?;
         // the old engine may have ended just now, and Windows may be taking the device away
-        if self.used(number).is_none_or(|u| u.open.is_none()) && self.host.device(number).is_none() {
+        if self.used(number).is_none_or(|u| !matches!(u.state, State::Open(..))) && self.host.device(number).is_none() {
             return Err(Error::NoDevice);
         }
         let (endpoint, work) = self.open_device(number, device, now)?;
@@ -317,9 +363,9 @@ impl<H: Host> Hub<H> {
             let mut place = self.devices.iter_mut().find(|u| u.is_none());
             if place.is_none() {
                 // its failures are not forgotten before their time
-                place = self.devices.iter_mut().find(|u| u.as_ref().is_some_and(|u| u.open.is_none() && u.alone.is_none() && now >= u.failures.next_start(now)));
+                place = self.devices.iter_mut().find(|u| u.as_ref().is_some_and(|u| u.state == State::Closed && u.alone.is_none() && now >= u.failures.next_start(now)));
             }
-            *place.ok_or(Error::NoDevice)? = Some(Used { number, open: None, work: 0, failures: Failures::default(), taken: None, idle_since: now, alone: None });
+            *place.ok_or(Error::NoDevice)? = Some(Used { number, state: State::Closed, slices: 0, work: 0, failures: Failures::default(), taken: None, idle_since: now, alone: None });
         }
         self.used(number).ok_or(Error::NoDevice)
     }
@@ -332,9 +378,11 @@ impl<H: Host> Hub<H> {
             return Err(Error::Taken);
         }
         self.close_device(number, now, false);
-        if let Some(u) = self.used(number) {
-            u.alone = Some(who.process);
+        let u = self.used(number).ok_or(Error::NoDevice)?;
+        if u.state != State::Closed {
+            return Err(if u.is_late() { Error::NoDevice } else { Error::Later });
         }
+        u.alone = Some(who.process);
         Ok(())
     }
 
@@ -344,61 +392,129 @@ impl<H: Host> Hub<H> {
         Ok(())
     }
 
-    /// The number of the device in the engine, and what it can mix. Opens the device if it is not open.
+    /// The number of the device in the engine, and what it can mix. Begins to open the device if it is not open.
     fn open_device(&mut self, number: DeviceNumber, device: Device, now: u64) -> Result<(EndpointId, u64), Error> {
-        let used = self.place(number, now)?;
-        if used.alone.is_some() {
-            return Err(Error::Taken);
+        if let Some(open) = self.ready(number, now)? {
+            return Ok(open);
         }
-        if let Some((id, _)) = used.open {
-            return Ok((id, used.work));
-        }
-        if now < used.failures.next_start(now) {
-            return Err(Error::NoDevice);
-        }
-        if used.taken.is_some_and(|t| now.saturating_sub(t) < TAKEN) {
-            return Err(Error::Taken);
-        }
-        let id = self.last_endpoint.checked_add(1).and_then(NonZeroU32::new).ok_or(Error::NoDevice)?;
-        self.last_endpoint = id.get();
-        let engine = self.engine.as_mut().ok_or(Error::NotRunning)?;
-        let pin = match self.host.pin(engine, number, &device) {
-            Ok(pin) => pin,
-            Err(NoPin::Taken) => {
-                if let Some(u) = self.used(number) {
-                    u.taken = Some(now);
-                }
-                return Err(Error::Taken);
-            }
+        let engine = self.engine.as_ref().ok_or(Error::NotRunning)?;
+        match self.host.begin_pin(engine, number, &device) {
+            Ok(()) => self.enter(number, State::Pin(device)),
             Err(NoPin::Busy) => return Err(Error::NoDevice),
-            Err(NoPin::Failed) => {
-                self.device_failed(number, now);
-                return Err(Error::NoDevice);
+            Err(e) => self.no_pin(number, e, now),
+        }
+        self.advance(now);
+        self.ready(number, now)?.ok_or(Error::NoDevice)
+    }
+
+    /// The device if it is open, or nothing if it can be opened now.
+    fn ready(&mut self, number: DeviceNumber, now: u64) -> Result<Option<(EndpointId, u64)>, Error> {
+        let running = self.engine.is_some();
+        let used = self.place(number, now)?;
+        match used.state {
+            _ if used.alone.is_some() => Err(Error::Taken),
+            State::Open(id, _) => Ok(Some((id, used.work))),
+            State::Closed if !running => Err(Error::NotRunning),
+            State::Closed if now < used.failures.next_start(now) => Err(Error::NoDevice),
+            State::Closed if used.taken.is_some_and(|t| now.saturating_sub(t) < TAKEN) => Err(Error::Taken),
+            State::Closed => match self.devices.iter().flatten().find(|u| matches!(u.state, State::Pin(_))) {
+                Some(u) if u.is_late() => Err(Error::NoDevice),
+                Some(_) => Err(Error::Later),
+                None => Ok(None),
+            },
+            _ if used.is_late() => Err(Error::NoDevice),
+            _ => Err(Error::Later),
+        }
+    }
+
+    fn enter(&mut self, number: DeviceNumber, state: State) {
+        if let Some(u) = self.used(number) {
+            // the pin and the engine have one time together
+            if !matches!(state, State::Opening(..)) {
+                u.slices = 0;
             }
-        };
-        match self.host.ask(engine, Command::OpenDevice { endpoint: id, period: device.period, pin, format: device.format }) {
-            Ok(Answer::Opened(fits)) => {
-                let work = u64::from(fits.get()).max(work::least(device.format, device.period.get()));
-                if let Some(u) = self.used(number) {
-                    (u.open, u.work, u.idle_since) = (Some((id, device)), work, now);
-                }
-                Ok((id, work))
+            u.state = state;
+        }
+        self.changed = true;
+    }
+
+    fn no_pin(&mut self, number: DeviceNumber, why: NoPin, now: u64) {
+        let late = self.used(number).is_some_and(|u| u.is_late());
+        self.enter(number, State::Closed);
+        match why {
+            // a late one was counted already
+            NoPin::Failed if late => {}
+            NoPin::Failed => self.device_failed(number, now),
+            NoPin::Taken | NoPin::Busy => self.used(number).into_iter().for_each(|u| u.taken = Some(now)),
+        }
+    }
+
+    /// Looks how far the devices are that are being opened or closed. Late ones are looked at in each slice only.
+    pub fn advance(&mut self, now: u64) {
+        if !self.devices.iter().flatten().any(Used::is_between) {
+            return;
+        }
+        if self.engine.as_ref().is_some_and(|e| self.host.ended(e, 0)) {
+            return self.lost(now, true);
+        }
+        let pin = self.devices.iter().flatten().find_map(|u| if let State::Pin(d) = u.state { Some((u.number, d)) } else { None });
+        if let Some((number, device)) = pin {
+            match self.host.pin() {
+                Some(Ok(pin)) => self.pin_there(number, device, pin, now),
+                Some(Err(e)) => self.no_pin(number, e, now),
+                None => {}
             }
-            Ok(Answer::DeviceFailed | Answer::Unsupported | Answer::NoMemory) => {
-                self.device_failed(number, now);
-                Err(Error::NoDevice)
-            }
-            // the pin may be there without an owner, so the engine has to go
-            Ok(_) | Err(_) => {
-                self.lost_by(number, now);
-                Err(Error::NotRunning)
+        }
+        for at in 0..DEVICES {
+            if let Some(number) = self.devices.get(at).and_then(Option::as_ref).filter(|u| !u.is_late()).map(|u| u.number) {
+                self.look_at(number, now);
             }
         }
     }
 
-    /// Ends the streams of the device and closes it. The engine and other devices go on.
+    fn pin_there(&mut self, number: DeviceNumber, device: Device, pin: HandleNumber, now: u64) {
+        let Some(id) = self.last_endpoint.checked_add(1).and_then(NonZeroU32::new) else { return self.lost(now, false) };
+        self.last_endpoint = id.get();
+        let Some(engine) = self.engine.as_mut() else { return };
+        match self.host.ask(engine, Command::OpenDevice { endpoint: id, period: device.period, pin, format: device.format }) {
+            Ok(Answer::Done) => self.enter(number, State::Opening(id, device)),
+            Ok(Answer::NoMemory) => self.no_pin(number, NoPin::Failed, now),
+            // the pin may be there without an owner, so the engine has to go
+            Ok(_) | Err(_) => self.lost_by(number, now),
+        }
+    }
+
+    /// Asks the engine about a device that it opens or closes.
+    fn look_at(&mut self, number: DeviceNumber, now: u64) {
+        let Some(state) = self.used(number).map(|u| u.state) else { return };
+        let (State::Opening(id, _) | State::Closing(id)) = state else { return };
+        let Some(engine) = self.engine.as_mut() else { return };
+        match (self.host.ask(engine, Command::LookDevice(id)), state) {
+            (Ok(Answer::NotYet), _) => {}
+            (Ok(Answer::Opened(fits)), State::Opening(_, device)) => {
+                let work = u64::from(fits.get()).max(work::least(device.format, device.period.get()));
+                self.enter(number, State::Open(id, device));
+                if let Some(u) = self.used(number) {
+                    (u.work, u.idle_since) = (work, now);
+                }
+            }
+            (Ok(Answer::DeviceFailed | Answer::Unsupported | Answer::NoMemory), State::Opening(..)) => {
+                self.no_pin(number, NoPin::Failed, now);
+            }
+            (Ok(Answer::Closed(gaps)), State::Closing(_)) => {
+                self.enter(number, State::Closed);
+                if let Some(gaps) = NonZeroU32::new(gaps) {
+                    self.host.note(Note::Gaps(gaps));
+                }
+            }
+            // the pin may still be open
+            _ => self.lost_by(number, now),
+        }
+    }
+
+    /// Ends the streams of the device and begins to close it. The engine and other devices go on.
     fn close_device(&mut self, number: DeviceNumber, now: u64, failure: bool) {
-        let Some((id, _)) = self.used(number).and_then(|u| u.open.take()) else { return };
+        let Some(State::Open(id, _)) = self.used(number).map(|u| u.state) else { return };
         if failure {
             self.device_failed(number, now);
         }
@@ -408,14 +524,43 @@ impl<H: Host> Hub<H> {
         }
         let Some(engine) = self.engine.as_mut() else { return };
         match self.host.ask(engine, Command::CloseDevice(id)) {
-            Ok(Answer::Closed(gaps)) => {
-                if let Some(gaps) = NonZeroU32::new(gaps) {
-                    self.host.note(Note::Gaps(gaps));
-                }
+            Ok(Answer::Done) => {
+                self.enter(number, State::Closing(id));
+                self.look_at(number, now);
             }
             // the pin may still be open
             _ if failure => self.lost(now, false),
             _ => self.lost_by(number, now),
+        }
+    }
+
+    /// Counts the time of the devices that are being opened or closed, and looks at the late ones.
+    fn count_slices(&mut self, now: u64) {
+        for at in 0..DEVICES {
+            let Some(u) = self.devices.get_mut(at).and_then(Option::as_mut).filter(|u| u.is_between()) else { continue };
+            let (number, before) = (u.number, u.is_late());
+            u.slices = u.slices.saturating_add(1);
+            if u.is_late() && !before {
+                self.changed = true;
+                self.device_failed(number, now);
+            }
+            if before {
+                self.look_at(number, now);
+            }
+        }
+    }
+
+    /// Closes the devices that Windows takes away, and says so when they are closed.
+    fn let_go(&mut self, now: u64) {
+        let mut at = 0usize;
+        for _ in 0..DEVICES.saturating_mul(2) {
+            let Some(number) = self.host.device_leaves(at) else { break };
+            self.close_device(number, now, false);
+            if self.used(number).is_none_or(|u| u.state == State::Closed) {
+                self.host.device_closed(number, now);
+            } else {
+                at = at.saturating_add(1);
+            }
         }
     }
 
@@ -426,8 +571,8 @@ impl<H: Host> Hub<H> {
         self.host.note(Note::DeviceFailed);
     }
 
-    /// The engine is stuck in this device. It has to go with all streams, but only the device has to wait: other devices can
-    /// play again at once.
+    /// The engine cannot go on because of this device. It has to go with all streams, but only the device has to wait: other
+    /// devices can play again at once.
     fn lost_by(&mut self, number: DeviceNumber, now: u64) {
         self.device_failed(number, now);
         self.lost(now, false);
@@ -451,14 +596,14 @@ impl<H: Host> Hub<H> {
         if self.old.as_ref().is_some_and(|e| self.host.ended(e, 0)) {
             self.old = None;
         }
-        for _ in 0..DEVICES {
-            let Some(number) = self.host.device_leaves() else { break };
-            self.close_device(number, now, false);
-            self.host.device_closed(number, now);
+        if self.engine.as_ref().is_some_and(|e| self.host.ended(e, 0)) {
+            self.lost(now, true);
         }
-        let Some(engine) = &self.engine else { return };
-        if self.host.ended(engine, 0) {
-            return self.lost(now, true);
+        self.advance(now);
+        self.count_slices(now);
+        self.let_go(now);
+        if self.engine.is_none() {
+            return;
         }
         let (mut any, mut hangs, mut several, mut failed) = (false, None, false, None);
         for e in self.streams.iter_mut().flatten().filter(|e| e.alive) {
@@ -476,6 +621,8 @@ impl<H: Host> Hub<H> {
         }
         match hangs {
             Some(_) if several => return self.lost(now, true),
+            // the driver holds the thread of this device, and others play on
+            Some(number) if self.streams.iter().flatten().any(|e| e.alive && e.device != number) => return self.close_device(number, now, true),
             Some(number) => return self.lost_by(number, now),
             None => {}
         }
@@ -483,7 +630,9 @@ impl<H: Host> Hub<H> {
         if let Some(number) = failed {
             return self.close_device(number, now, true);
         }
-        if !any && now.saturating_sub(self.idle_since) >= IDLE {
+        // a device that does not come back is given a new engine as soon as nobody else plays
+        let stuck = self.devices.iter().flatten().any(|u| u.is_late() && !matches!(u.state, State::Pin(_)));
+        if !any && (stuck || now.saturating_sub(self.idle_since) >= IDLE) {
             return self.lost(now, false);
         }
         if let Some(number) = self.unused(now) {
@@ -493,7 +642,7 @@ impl<H: Host> Hub<H> {
 
     /// A device that has been open without a stream for long enough.
     fn unused(&self, now: u64) -> Option<DeviceNumber> {
-        let long = |u: &&Used| u.open.is_some() && now.saturating_sub(u.idle_since) >= DEVICE_IDLE;
+        let long = |u: &&Used| matches!(u.state, State::Open(..)) && now.saturating_sub(u.idle_since) >= DEVICE_IDLE;
         self.devices.iter().flatten().filter(long).find(|u| !self.plays(u.number)).map(|u| u.number)
     }
 
@@ -562,7 +711,7 @@ impl<H: Host> Hub<H> {
                 Err(Error::Invalidated)
             }
             // the service only asks about streams that the engine has confirmed
-            Ok(Answer::UnknownStream | Answer::Opened(_) | Answer::Closed(_)) | Err(_) => {
+            Ok(Answer::UnknownStream | Answer::Opened(_) | Answer::Closed(_) | Answer::NotYet) | Err(_) => {
                 self.lost(now, true);
                 Err(Error::Invalidated)
             }
@@ -571,7 +720,11 @@ impl<H: Host> Hub<H> {
 
     fn lost(&mut self, now: u64, failure: bool) {
         let Some(engine) = self.engine.take() else { return };
-        self.devices.iter_mut().flatten().for_each(|u| u.open = None);
+        if self.devices.iter().flatten().any(|u| matches!(u.state, State::Pin(_))) {
+            self.host.forget_pin();
+        }
+        self.devices.iter_mut().flatten().for_each(|u| u.state = State::Closed);
+        self.changed = true;
         let code = self.host.end(&engine);
         self.old = Some(engine);
         if failure {
@@ -617,6 +770,12 @@ mod tests {
         closed: Vec<(u64, usize)>,
         no_pin: Option<NoPin>,
         pins: u32,
+        pin: Option<Result<HandleNumber, NoPin>>,
+        /// devices whose driver takes its time: with the pin, or in the engine
+        slow_pin: bool,
+        slow: Vec<u32>,
+        looks: u32,
+        forgotten: u32,
         mark: Option<Mark>,
         invalidated: Vec<u32>,
         made: u32,
@@ -635,7 +794,15 @@ mod tests {
             assert!(!self.dead.contains(engine), "a dead engine was asked");
             if matches!(command, Command::OpenDevice { .. } | Command::CloseDevice(_)) {
                 self.devices.push(command);
-                let done = if matches!(command, Command::OpenDevice { .. }) { Answer::Opened(NonZeroU32::new(100_000_000).unwrap()) } else { Answer::Closed(0) };
+                return Ok(Answer::Done);
+            }
+            if let Command::LookDevice(id) = command {
+                self.looks += 1;
+                if self.slow.contains(&id.get()) {
+                    return Ok(Answer::NotYet);
+                }
+                let closing = self.devices.contains(&Command::CloseDevice(id));
+                let done = if closing { Answer::Closed(0) } else { Answer::Opened(NonZeroU32::new(100_000_000).unwrap()) };
                 return self.next_device.take().unwrap_or(Ok(done));
             }
             self.commands.push(command);
@@ -644,13 +811,25 @@ mod tests {
         fn device(&mut self, _: DeviceNumber) -> Option<Device> {
             (!self.no_device).then_some(Device { format: Format::parse(&PCM).unwrap(), period: NonZeroU32::new(480).unwrap() })
         }
-        fn pin(&mut self, _: &u32, number: DeviceNumber, _: &Device) -> Result<HandleNumber, NoPin> {
+        fn begin_pin(&mut self, _: &u32, number: DeviceNumber, _: &Device) -> Result<(), NoPin> {
+            assert!(self.pin.is_none(), "one at a time");
             self.pins += 1;
             self.opened.push(number.get());
-            self.no_pin.map_or(Ok(NonZeroU32::MIN), Err)
+            if self.no_pin == Some(NoPin::Busy) {
+                return Err(NoPin::Busy);
+            }
+            self.pin = Some(self.no_pin.map_or(Ok(NonZeroU32::MIN), Err));
+            Ok(())
         }
-        fn device_leaves(&mut self) -> Option<DeviceNumber> {
-            self.leaves
+        fn pin(&mut self) -> Option<Result<HandleNumber, NoPin>> {
+            if self.slow_pin { None } else { self.pin.take() }
+        }
+        fn forget_pin(&mut self) {
+            self.pin = None;
+            self.forgotten += 1;
+        }
+        fn device_leaves(&mut self, at: usize) -> Option<DeviceNumber> {
+            self.leaves.filter(|_| at == 0)
         }
         fn device_closed(&mut self, number: DeviceNumber, now: u64) {
             assert_eq!(self.leaves.take(), Some(number));
@@ -876,7 +1055,9 @@ mod tests {
                     h.host.mark = None;
                 }
                 h.host.next_device = None;
-                assert!(id.is_ok() == (way != 0) && h.engine.is_none(), "way {way}");
+                // while the good one has a stream, a device that hangs is closed and the engine stays
+                let ends = way != 1;
+                assert!(id.is_ok() == (way != 0) && h.engine.is_none() == ends, "way {way}");
                 assert_eq!(on(&mut h, B, 2, now), Err(Error::NoDevice), "way {way}: the bad one waits");
                 h.gone(1, now);
                 h.gone(2, now);
@@ -885,6 +1066,121 @@ mod tests {
             assert_eq!(h.failures.next_start(now), 0);
             assert!(h.host.notes.iter().all(|n| *n == Note::DeviceFailed), "way {way}");
             assert_eq!(h.host.notes.len(), 8, "way {way}: each time once");
+        }
+    }
+
+    /// Everything that a program can get while a driver takes its time, and that the others notice nothing.
+    #[test]
+    fn a_slow_device_holds_up_nobody() {
+        let second = NonZeroU32::new(2).unwrap();
+        for pin in [true, false] {
+            let mut h = hub();
+            let a = on(&mut h, A, 1, 0).unwrap();
+            h.host.slow_pin = pin;
+            h.host.slow = std::vec![2];
+            assert!(h.has_changed() && !h.has_changed());
+            for who in [A, B] {
+                assert_eq!(on(&mut h, who, 2, 0), Err(Error::Later));
+            }
+            assert_eq!(h.take(B, second, 0), Err(Error::Later));
+            assert_eq!(h.host.opened, [1, 2], "asked once");
+            assert_eq!((on(&mut h, B, 3, 0).err(), h.host.pins), if pin { (Some(Error::Later), 2) } else { (None, 3) }, "one pin at a time");
+            h.has_changed();
+            for i in 1..90 {
+                h.slice(i * 100);
+                assert_eq!(h.order(1, a, Order::Start, i * 100), Ok(()));
+            }
+            assert!(h.is_waiting() && !h.has_changed());
+            h.host.leaves = Some(second);
+            h.slice(9_000);
+            assert!(h.host.closed.is_empty(), "Windows waits as long as the driver has it");
+            (h.host.slow_pin, h.host.leaves) = (false, None);
+            h.host.slow.clear();
+            h.advance(9_010);
+            assert!(h.has_changed() && !h.is_waiting());
+            assert!(on(&mut h, B, 2, 9_010).is_ok());
+            assert_eq!((h.host.started, h.host.notes.len(), h.host.invalidated.len()), (1, 0, 0));
+        }
+    }
+
+    #[test]
+    fn a_device_that_does_not_open_fails_alone() {
+        for pin in [true, false] {
+            for works in [true, false] {
+                let mut h = hub();
+                let a = on(&mut h, A, 1, 0).unwrap();
+                h.host.slow_pin = pin;
+                h.host.slow = std::vec![2];
+                assert_eq!(on(&mut h, B, 2, 0), Err(Error::Later));
+                h.has_changed();
+                for i in 1..=300 {
+                    h.slice(i * 100);
+                    assert_eq!(h.has_changed(), i == 100, "{i}");
+                    assert_eq!(on(&mut h, B, 2, i * 100), Err(if i < 100 { Error::Later } else { Error::NoDevice }));
+                }
+                assert!(!h.is_waiting());
+                assert_eq!(h.host.notes, [Note::DeviceFailed], "once");
+                // it comes back in the end, and is as good as any other
+                h.host.slow_pin = false;
+                h.host.slow.clear();
+                if !works {
+                    h.host.next_device = Some(Ok(Answer::DeviceFailed));
+                }
+                h.slice(30_100);
+                assert!(on(&mut h, B, 2, 30_100).is_ok(), "it has waited long enough");
+                assert_eq!(h.order(1, a, Order::Start, 30_100), Ok(()));
+                assert_eq!((h.host.started, h.host.notes.len(), h.host.pins), (1, 1, if works { 2 } else { 3 }));
+            }
+        }
+    }
+
+    #[test]
+    fn a_device_that_does_not_close_keeps_the_engine_only_while_others_play() {
+        let second = NonZeroU32::new(2).unwrap();
+        for others in [true, false] {
+            let mut h = hub();
+            let a = on(&mut h, A, 1, 0).unwrap();
+            let b = on(&mut h, B, 2, 0).unwrap();
+            h.host.slow = std::vec![2];
+            h.host.next = Some(Ok(Answer::DeviceFailed));
+            assert_eq!(h.order(2, b, Order::Start, 0), Err(Error::Invalidated));
+            h.host.leaves = Some(second);
+            assert_eq!((on(&mut h, B, 2, 0), h.take(B, second, 0)), (Err(Error::Later), Err(Error::Later)));
+            if !others {
+                h.close(1, a, 0).unwrap();
+            }
+            (1..=99).for_each(|i| h.slice(i * 100));
+            assert!(h.host.dead.is_empty() && h.host.closed.is_empty());
+            h.slice(10_000);
+            assert_eq!(h.host.dead.is_empty(), others);
+            assert_eq!(h.host.closed.len(), 0);
+            if others {
+                assert_eq!((on(&mut h, B, 2, 10_000), h.take(B, second, 10_000)), (Err(Error::NoDevice), Err(Error::NoDevice)));
+                assert_eq!(h.order(1, a, Order::Start, 10_000), Ok(()));
+                h.host.slow.clear();
+            }
+            h.slice(10_100);
+            assert_eq!(h.host.closed.len(), 1, "now it is free");
+            assert_eq!((h.host.started, h.host.notes.len()), (1, 2));
+            assert!(on(&mut h, B, 2, 20_000).is_ok());
+        }
+    }
+
+    #[test]
+    fn an_engine_that_ends_while_a_device_opens() {
+        for pin in [true, false] {
+            let mut h = hub();
+            h.host.slow_pin = pin;
+            h.host.slow = std::vec![1];
+            assert_eq!(open(&mut h, A, 0), Err(Error::Later));
+            h.host.dead.push(1);
+            h.has_changed();
+            h.advance(10);
+            assert!(h.has_changed() && !h.is_waiting());
+            assert_eq!((h.host.forgotten, h.host.notes.len()), (u32::from(pin), 1));
+            assert_eq!(open(&mut h, A, 10), Err(Error::NotRunning));
+            (h.host.slow_pin, h.host.slow) = (false, Vec::new());
+            assert!(open(&mut h, A, 300).is_ok());
         }
     }
 

@@ -194,6 +194,16 @@ elif command == 'free':
     usa = struct.unpack_from('<H', r, 4)[0]
     sound = r[:4] == b'FILE' and all(r[i * 512 + 510:i * 512 + 512] == r[usa:usa + 2] for i in range(2))
     sys.exit(not (sound and not r[22] & 1 and struct.unpack_from('<H', r, 16)[0] == int(sys.argv[4]) + 1))
+elif command == 'missize':
+    # The record says it is larger than it is; its fixup stays sound
+    struct.pack_into('<I', img, mft + records[sys.argv[3]] * 1024 + 28, 2048)
+elif command == 'clear-bit':
+    # The bitmap of $MFT says that the record is free
+    at = next(p for kind, p in attributes(plain(mft, 1024)) if kind == 0xb0) + mft
+    run = at + struct.unpack_from('<H', img, at + 32)[0]
+    start = run + 1 + (img[run] & 15)
+    first = int.from_bytes(img[start:start + (img[run] >> 4)], 'little') * cluster
+    img[first + records[sys.argv[3]] // 8] &= ~(1 << records[sys.argv[3]] % 8)
 elif command == 'where':
     print('%d-%d' % (log, log + 2 * PAGE))
 elif command == 'damage-page':
@@ -287,6 +297,23 @@ name='freed record'
 record=$(python3 -I "$workdir/log.py" number "$workdir/base.ntfs" file4)
 cp "$base" "$image"
 python3 -I "$workdir/log.py" tear "$image" file4
+finish "$image" file4
+python3 -I "$workdir/log.py" free "$image" $record || fail "$name: not a sound free record"
+
+# The same for a record that can be read, but is damaged.
+name='freed readable record'
+cp "$base" "$image"
+finish "$image" ""
+python3 -I "$workdir/log.py" missize "$image" file4
+finish "$image" file4
+python3 -I "$workdir/log.py" free "$image" $record || fail "$name: not a sound free record"
+
+# An older check left torn records like this: free in the bitmap, but still marked as in use.
+name='torn free record'
+cp "$base" "$image"
+finish "$image" ""
+python3 -I "$workdir/log.py" tear "$image" file4
+python3 -I "$workdir/log.py" clear-bit "$image" file4
 finish "$image" file4
 python3 -I "$workdir/log.py" free "$image" $record || fail "$name: not a sound free record"
 

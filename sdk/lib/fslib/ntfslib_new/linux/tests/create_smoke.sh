@@ -202,8 +202,8 @@ truncate -s 128M "$large"
 "$mkntfs" -F -Q -q -L CREATE_LARGE "$large"
 mkdir "$mountpoint"
 if ! "$ntfs3g" "$large" "$mountpoint" -o permissions 2>/dev/null; then
-    echo "ntfs-3g mount unavailable; leaf-insertion section skipped" >&2
-    exit 0
+    echo "ntfs-3g mount unavailable; leaf-insertion section not run" >&2
+    exit 77
 fi
 mounted=1
 mkdir "$mountpoint/bigdir"
@@ -246,6 +246,7 @@ cmp "$workdir/names.ours" "$workdir/names.ntfs3g"
 test "$(wc -l <"$workdir/names.ours")" -eq 413
 recovered_record=$("$driver" --create-file "$large" /leaf-rollback.dat)
 test "$recovered_record" -eq $((last_success + 1))
-test "$(mft_bitmap_bit $((recovered_record + 1)) "$large")" = 0
+# Its new security descriptor may give $Secure a second record. Nothing else may be left in use.
+"$driver" --check "$large" | grep -q 'lost=0 freed=0 claimed=0 errors=0'
 
 "$ntfsfix" -n "$large" >/dev/null

@@ -24,6 +24,8 @@ tool="$workdir/list.py"
 #   record: "RECORD EXTENSIONS", the record in hex
 #   damage: zero the clusters of a non-resident list, or fill a resident
 #           list with garbage
+#   tear, tear-free: tear the extension record that holds the stream "lost";
+#           tear-free also clears its bit in the bitmap of $MFT
 #   verify: the list holds exactly one entry for each attribute of the base
 #           record and of every extension record, sorted, so it names every
 #           extension
@@ -177,6 +179,15 @@ elif action == 'damage':
         data[offsets[base]:offsets[base] + size] = refix(b)
     f.seek(0)
     f.write(data)
+elif action in ('tear', 'tear-free'):
+    n = next(x for x in extensions if any(k == 0x80 and attr_name(a) == 'lost' for k, p, a in attrs(record(x))))
+    data[offsets[n] + sector - 2] ^= 0x5a
+    if action == 'tear-free':
+        bitmap = next(a for k, p, a in attrs(record(0)) if k == 0xb0)
+        data[runs(bitmap)[0][0] * cluster + n // 8] &= ~(1 << n % 8)
+    f.seek(0)
+    f.write(data)
+    print('%x' % n)
 elif action == 'verify':
     # The list names every attribute of the base and of every extension,
     # once, sorted by type, name and first VCN, and every extension.
@@ -271,3 +282,41 @@ rebuild()
 
 rebuild nonresident 8 1
 rebuild resident 4 0
+
+# An unreadable list and a torn extension: its stream is lost, everything
+# else stays, and it makes no difference if the bitmap calls the record free.
+image="$workdir/torn.ntfs"
+truncate -s 64M "$image"
+"$mkntfs" -F -Q -q -L TORN "$image"
+"$driver" --create-file "$image" /h >/dev/null
+"$driver" --write "$image" /h 0 "$payload" >/dev/null
+for count in 1 2 3; do
+    "$driver" --link "$image" /h "/$long$count" >/dev/null
+done
+for stream in one two three lost five six; do
+    "$driver" --write "$image" "/h:$stream" 0 "$payload" >/dev/null
+done
+set -- $(python3 -I "$tool" "$image" record h)
+python3 -I "$tool" "$image" damage h
+for action in tear tear-free; do
+    cp "$image" "$workdir/$action.ntfs"
+    torn=$(python3 -I "$tool" "$workdir/$action.ntfs" "$action" h)
+    "$driver" --check "$workdir/$action.ntfs" --fix >"$workdir/fix.txt" || {
+        cat "$workdir/fix.txt" >&2
+        echo "$action: not repaired" >&2
+        exit 1
+    }
+    grep -q "^event 15 $torn " "$workdir/fix.txt"
+    grep -q "^event $rebuilt $1 $(printf '%x' $(($2 - 1)))\$" "$workdir/fix.txt"
+    "$driver" --check "$workdir/$action.ntfs" | grep -q 'lost=0 freed=0 claimed=0 errors=0'
+    python3 -I "$tool" "$workdir/$action.ntfs" verify h >/dev/null
+    "$driver" --streams "$workdir/$action.ntfs" /h >"$workdir/$action.txt"
+    for stream in one two three five six; do
+        "$driver" --cat "$workdir/$action.ntfs" "/h:$stream" | cmp -s - "$payload"
+    done
+    if grep -q ':lost:' "$workdir/$action.txt"; then
+        echo "$action: the stream of the torn record is still there" >&2
+        exit 1
+    fi
+done
+cmp "$workdir/tear.txt" "$workdir/tear-free.txt"

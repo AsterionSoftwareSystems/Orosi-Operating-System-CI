@@ -603,6 +603,7 @@ NtfsCheckReport(
     switch (Event)
     {
         case NtfsCheckRecordCorrupt:
+        case NtfsCheckFreeRecordTorn:
             NtfsFormatReport(Check->Callback, "File record segment %I64X is corrupt.\n", Argument1);
             break;
         case NtfsCheckRecordBitmap:
@@ -689,7 +690,7 @@ NtfsCheckReport(
             break;
         case NtfsCheckCrossLinkResolved:
             NtfsFormatReport(Check->Callback,
-                             "Moved the shared clusters of file %I64X to cluster 0x%I64x.\n",
+                             "File %I64X got a copy of the shared clusters at 0x%I64x. Its content may be that of the other file.\n",
                              Argument1, Argument2);
             break;
         case NtfsCheckLostAndFound:

@@ -121,6 +121,7 @@ private:
     ULONGLONG ClusterCount = 0;
     ULONGLONG RecordCount = 0;
     ULONGLONG StructuralErrors = 0;
+    ULONGLONG WaitingFaults = 0;    /* of torn records that the next pass frees */
     /* The first file records that raised a structural problem, to name the
      * one that keeps the index and bitmap repairs off. */
     ULONGLONG Blockers[16];
@@ -1113,6 +1114,16 @@ VolumeCheck::CheckRecord(_In_ ULONGLONG Number, _Inout_ PUCHAR Record)
             Owner = Header->BaseFileRecord & 0x0000FFFFFFFFFFFFULL;
             if (Owner != 0 && Owner < RecordCount)
                 SetBit(ExtendedMap, Owner);
+            /* Free, but it says it is in use: cleaned as by Windows' chkdsk. What still names it is treated as dangling. */
+            if (!Allocated && Number >= CHECK_FIRST_USER_RECORD && (Header->Flags & FR_IN_USE))
+            {
+                Event(NtfsCheckFreeRecordTorn, Number, 0);
+                if (RepairRecords && NT_SUCCESS(V->MFT->WriteFreeRecord((ULONG)Number)))
+                {
+                    Out->FreedRecords++;
+                    Event(NtfsCheckRecordFreed, Number, 0);
+                }
+            }
         }
         if (Allocated)
             Event(NtfsCheckRecordCorrupt, Number, 0);
@@ -1508,6 +1519,8 @@ VolumeCheck::RepairRecordsPass()
         if (!RepairIndexes)
         {
             StructuralErrors += Corrupt[Index].Faults;
+            if (!Corrupt[Index].Readable)
+                WaitingFaults += Corrupt[Index].Faults;
             continue;
         }
         if (IsStillReferenced(Number))
@@ -1531,6 +1544,9 @@ VolumeCheck::RepairRecordsPass()
             if (Freed)
             {
                 Header->Flags &= ~FR_IN_USE;
+                /* As when a file is deleted: old references must not name the next one */
+                if (++Header->SequenceNumber == 0)
+                    Header->SequenceNumber = 1;
                 Freed = NT_SUCCESS(NtfsCommitFixup(&Header->Header, RecordSize, V->BytesPerSector)) &&
                         NT_SUCCESS(V->WriteVolume(DiskOffset, RecordSize, Record));
             }
@@ -2269,8 +2285,12 @@ VolumeCheck::MakeLinkIndexes()
         NTSTATUS Status;
 
         /* A volume of an old version has no $Extend here. Read it again, the first file changes it. */
-        if (!NT_SUCCESS(V->MFT->GetFileRecord(_Extend, &Extend)))
+        Status = V->MFT->GetFileRecord(_Extend, &Extend);
+        if (!NT_SUCCESS(Status))
+        {
+            Event(NtfsCheckIndexFileNotMade, Index, (ULONG)Status);
             break;
+        }
         RtlCopyMemory(Name, FileNames[Index], (NtfsWcsLen(FileNames[Index]) + 1) * sizeof(WCHAR));
         Status = V->MFT->GetFileRecordInDirectory(Extend, Name, &Files[Index]);
         if (NT_SUCCESS(Status))
@@ -2291,8 +2311,12 @@ VolumeCheck::MakeLinkIndexes()
                     Event(NtfsCheckIndexFileNotMade, Index, (ULONG)Status);
                     continue;
                 }
-                if (!NT_SUCCESS(V->MFT->GetFileRecord(_Extend, &Extend)))
+                Status = V->MFT->GetFileRecord(_Extend, &Extend);
+                if (!NT_SUCCESS(Status))
+                {
+                    Event(NtfsCheckIndexFileNotMade, Index, (ULONG)Status);
                     break;
+                }
                 Status = STATUS_NOT_FOUND;
             }
         }
@@ -3846,7 +3870,7 @@ VolumeCheck::Run(_In_ BOOLEAN Repair)
         DropTakenNames();
         RelinkOrphans();
     }
-    if (NT_SUCCESS(Status) && RepairRecords && CrossLinkCount && StructuralErrors == CrossLinkCount)
+    if (NT_SUCCESS(Status) && RepairRecords && CrossLinkCount && StructuralErrors - WaitingFaults == CrossLinkCount)
         ResolveCrossLinks();
     if (NT_SUCCESS(Status) && RepairIndexes)
         UpdateEntrySizes();

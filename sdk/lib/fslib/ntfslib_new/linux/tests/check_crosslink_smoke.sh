@@ -22,6 +22,7 @@ python3 -I -c 'import sys; sys.stdout.buffer.write(bytes((i * 7 + i // 4096) & 0
 python3 -I -c 'import sys; sys.stdout.buffer.write(b"b" * 16384)' >"$workdir/b.bin"
 "$ntfscp" -f -q "$image" "$workdir/a.bin" /a.bin
 "$ntfscp" -f -q "$image" "$workdir/b.bin" /b.bin
+"$ntfscp" -f -q "$image" "$workdir/b.bin" /c.bin
 
 # Point the two halves of b.bin at clusters 0-1 and 4-5 of a.bin.
 python3 -I - "$image" <<'EOF'
@@ -109,6 +110,26 @@ if "$driver" --check "$image" >"$workdir/before.txt"; then
     exit 1
 fi
 test "$(grep -c '^event 4 ' "$workdir/before.txt")" -eq 2
+
+# With a torn record on the same volume one repair has to do both.
+cp "$image" "$workdir/torn.ntfs"
+python3 -I - "$workdir/torn.ntfs" <<'EOF'
+import struct, sys
+with open(sys.argv[1], 'r+b') as f:
+    data = f.read()
+    mft = struct.unpack_from('<Q', data, 0x30)[0] * data[13] * 512
+    record = next(at for at in range(mft + 24 * 1024, len(data), 1024)
+                  if data[at:at + 4] == b'FILE' and 'c.bin'.encode('utf-16-le') in data[at:at + 1024])
+    f.seek(record + 510)
+    f.write(bytes([data[record + 510] ^ 0x5a]))
+EOF
+"$driver" --check "$workdir/torn.ntfs" --fix >"$workdir/fix.txt" || { cat "$workdir/fix.txt" >&2; exit 1; }
+"$driver" --check "$workdir/torn.ntfs" | grep -q 'lost=0 freed=0 claimed=0 errors=0'
+"$ntfscat" "$workdir/torn.ntfs" /a.bin | cmp - "$workdir/a.bin"
+test "$("$ntfscat" "$workdir/torn.ntfs" /b.bin | wc -c)" -eq 16384
+if "$ntfscat" "$workdir/torn.ntfs" /c.bin >/dev/null 2>&1; then
+    exit 1
+fi
 
 # One repair leaves a consistent volume and a.bin keeps its clusters and data.
 "$driver" --check "$image" --fix >"$workdir/fix.txt" || true

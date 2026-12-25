@@ -1380,7 +1380,9 @@ typedef enum NtfsCheckEvent
     /* $ObjId (Arg1 = 0) or $Reparse (1) could not be made or filled. Arg2 = status */
     NtfsCheckIndexFileNotMade,
     /* The USN of files could not be set to 0. Arg1 = files */
-    NtfsCheckUsnNotCleared
+    NtfsCheckUsnNotCleared,
+    /* A record that is free in the bitmap is torn and says it is in use. Arg1 = file record */
+    NtfsCheckFreeRecordTorn
 } NtfsCheckEvent;
 
 typedef struct NtfsCheckResult

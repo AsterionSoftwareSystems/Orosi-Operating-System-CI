@@ -34,7 +34,7 @@ extern USBPORT_REGISTRATION_PACKET RegPacket;
 #define OHCI_MAX_BULK_TRANSFER_SIZE       0x40000
 #define OHCI_MAX_INTERRUPT_TRANSFER_SIZE  0x1000
 
-#define OHCI_MAX_ISO_TD_COUNT        64
+#define OHCI_MAX_ISO_TD_COUNT        256
 #define OHCI_MAX_CONTROL_TD_COUNT    38
 #define OHCI_MAX_BULK_TD_COUNT       68
 #define OHCI_MAX_INTERRUPT_TD_COUNT  4
@@ -69,7 +69,7 @@ typedef struct _OHCI_HCD_TD {
   struct _OHCI_HCD_TD *NextTDVa;
   ULONG TransferLen;
   LIST_ENTRY DoneLink;
-  ULONG Pad[1];
+  ULONG FirstPacket;
 } OHCI_HCD_TD, *POHCI_HCD_TD;
 
 #ifdef _WIN64
@@ -128,6 +128,7 @@ typedef struct _OHCI_ENDPOINT {
   POHCI_HCD_TD HcdHeadP;
   POHCI_HCD_TD HcdTailP;
   LIST_ENTRY TDList;
+  ULONG NextIsoFrame;
 } OHCI_ENDPOINT, *POHCI_ENDPOINT;
 
 /* OHCI Transfer follows USBPORT Transfer */
@@ -141,6 +142,7 @@ typedef struct _OHCI_TRANSFER {
   POHCI_ENDPOINT OhciEndpoint;
   POHCI_HCD_TD NextTD;
   POHCI_HCD_TD ControlStatusTD;
+  PUSBPORT_ISO_BLOCK IsoBlock;
 } OHCI_TRANSFER, *POHCI_TRANSFER;
 
 /* OHCI Extension follows USBPORT Extension */
@@ -156,6 +158,12 @@ typedef struct _OHCI_EXTENSION {
   OHCI_STATIC_ED ControlStaticED;
   OHCI_STATIC_ED BulkStaticED;
 } OHCI_EXTENSION, *POHCI_EXTENSION;
+
+/* usbohci.c */
+ULONG
+NTAPI
+OHCI_Get32BitFrameNumber(
+  IN PVOID ohciExtension);
 
 /* roothub.c */
 VOID

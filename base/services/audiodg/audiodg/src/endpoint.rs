@@ -16,8 +16,9 @@ use orosi_audio_engine::stream::Stream;
 use orosi_audio_engine::tap::Tap;
 use orosi_audio_engine::work::measure;
 use orosi_audio_proto::format::Format;
-use orosi_audio_proto::message::{Answer, StreamId, Volumes};
+use orosi_audio_proto::message::{Answer, StreamId, Volumes, VOLUMES};
 use orosi_audio_win::handle::{Event, Handle};
+use orosi_audio_win::levels::Line;
 use orosi_audio_win::pin::Pin;
 use orosi_audio_win::port::StreamPort;
 use orosi_audio_win::queue::{queue, Receiver, Sender};
@@ -69,7 +70,7 @@ pub struct Endpoint {
 
 impl Endpoint {
     /// Takes over an open pin that plays `device`. This can take as long as the driver likes.
-    pub fn open(pin: Handle, device: Format, period: u32) -> Result<Self, Answer> {
+    pub fn open(pin: Handle, device: Format, period: u32, meter: Option<Line>) -> Result<Self, Answer> {
         let refused = |r| match r {
             Refused::Unsupported => Answer::Unsupported,
             Refused::NoMemory => Answer::NoMemory,
@@ -84,7 +85,7 @@ impl Endpoint {
         let event = || Event::new().map(Arc::new).map_err(|_| Answer::NoMemory);
         let (ordered, replied) = (event()?, event()?);
         let timer = Timer::new().map_err(|_| Answer::NoMemory)?;
-        let thread = Thread { timer, signal, output, rate: u64::from(device.rate()), failed: false, inbox, outbox, ordered: ordered.clone(), replied: replied.clone() };
+        let thread = Thread { timer, signal, output, rate: u64::from(device.rate()), failed: false, meter, inbox, outbox, ordered: ordered.clone(), replied: replied.clone() };
         let thread = std::thread::Builder::new().name("mix".into()).spawn(move || thread.run()).map_err(|_| Answer::NoMemory)?;
         Ok(Self { device, period, work, streams: Vec::new(), orders, replies, ordered, replied, thread, stuck: false })
     }
@@ -188,6 +189,8 @@ struct Thread {
     output: Output<Pin, StreamPort>,
     rate: u64,
     failed: bool,
+    /// for the level meter of the device
+    meter: Option<Line>,
     inbox: Receiver<Order>,
     outbox: Sender<Reply>,
     ordered: Arc<Event>,
@@ -210,6 +213,9 @@ impl Thread {
                 self.replied.set();
             }
             let next = if self.failed { Ok(Next::Sleep) } else { self.output.turn(now) };
+            if let Some(m) = &self.meter {
+                m.write(if matches!(next, Ok(Next::Within(_) | Next::Again)) { self.output.mixer().peaks() } else { &[0.0; VOLUMES] });
+            }
             let waited = match next {
                 Ok(Next::Sleep) => {
                     while !wait(&self.ordered, u32::MAX) {}

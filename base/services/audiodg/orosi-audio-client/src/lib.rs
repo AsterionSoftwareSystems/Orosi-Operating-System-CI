@@ -12,10 +12,16 @@ extern crate std;
 
 #[cfg(all(windows, not(build_machine), feature = "link"))]
 pub mod boundary;
+#[cfg(all(windows, not(build_machine), feature = "link"))]
+pub mod mixer;
+pub mod names;
+pub mod notices;
 pub mod playback;
 #[cfg(all(windows, not(build_machine)))]
 pub mod program;
 pub mod recording;
+#[cfg(all(windows, not(build_machine), feature = "link"))]
+pub mod watch;
 
 /// Only for the library that mmdevapi.dll links. The checks of the build make sure that neither is ever reached.
 #[cfg(all(feature = "link", not(test)))]

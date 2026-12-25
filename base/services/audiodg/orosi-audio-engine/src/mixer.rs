@@ -9,7 +9,7 @@ use alloc::boxed::Box;
 use alloc::vec::Vec;
 use orosi_audio_dsp::format::encode;
 use orosi_audio_dsp::limit::Limiter;
-use orosi_audio_dsp::mix::Volumes;
+use orosi_audio_dsp::mix::{peaks, Volumes, VOLUMES};
 use orosi_audio_dsp::{zeroed, Refused};
 use orosi_audio_proto::format::Format;
 use orosi_audio_proto::message::StreamId;
@@ -94,6 +94,7 @@ pub struct Mixer<P> {
     mix: Vec<f32>,
     limiter: Option<Limiter>,
     mixed: u64,
+    peaks: Volumes,
 }
 
 impl<P: Port> Mixer<P> {
@@ -103,7 +104,7 @@ impl<P: Port> Mixer<P> {
         let limiter = if shared { Some(Limiter::new(device.channels(), device.rate(), period)?) } else { None };
         let mut list = Vec::new();
         list.try_reserve_exact(streams).map_err(|_| Refused::NoMemory)?;
-        Ok(Self { limiter, device, streams: list, most_streams: streams, most_bytes: bytes, bytes: 0, mix: zeroed(period as usize * device.channels())?, mixed: 0 })
+        Ok(Self { limiter, device, streams: list, most_streams: streams, most_bytes: bytes, bytes: 0, mix: zeroed(period as usize * device.channels())?, mixed: 0, peaks: [0.0; VOLUMES] })
     }
 
     pub fn device(&self) -> Format {
@@ -117,6 +118,11 @@ impl<P: Port> Mixer<P> {
     /// Device frames mixed since the start.
     pub fn mixed(&self) -> u64 {
         self.mixed
+    }
+
+    /// Of each channel of the last period, after all volumes and before the limiter.
+    pub fn peaks(&self) -> &Volumes {
+        &self.peaks
     }
 
     /// At least one stream plays. Recordings alone do not keep the device going, as on Windows.
@@ -171,6 +177,7 @@ impl<P: Port> Mixer<P> {
                 s.period(&mut self.mix, self.device.channels(), now);
             }
         }
+        self.peaks = peaks(&self.mix, self.device.channels());
         if let Some(l) = &mut self.limiter {
             l.process(&mut self.mix);
         }
@@ -199,6 +206,7 @@ mod tests {
         counter: u64,
         status: Status,
         signals: u32,
+        peaks: Volumes,
     }
 
     struct Side(Rc<RefCell<Program>>);
@@ -218,6 +226,9 @@ mod tests {
         }
         fn signal(&mut self) {
             self.0.borrow_mut().signals += 1;
+        }
+        fn meter(&mut self, peaks: &Volumes) {
+            self.0.borrow_mut().peaks = *peaks;
         }
     }
 
@@ -244,7 +255,7 @@ mod tests {
     }
 
     fn open(m: &mut Mixer<Side>, n: u64, f: Format, capacity: u32) -> Rc<RefCell<Program>> {
-        let p = Rc::new(RefCell::new(Program { ring: std::vec![0; (capacity * f.frame_bytes()) as usize], counter: 0, status: Status::default(), signals: 0 }));
+        let p = Rc::new(RefCell::new(Program { ring: std::vec![0; (capacity * f.frame_bytes()) as usize], counter: 0, status: Status::default(), signals: 0, peaks: [0.0; VOLUMES] }));
         let s = Stream::new(Side(p.clone()), f, NonZeroU32::new(capacity).unwrap(), m.device(), m.period_frames()).unwrap();
         assert!(m.add(id(n), Box::new(s)).is_ok());
         assert!(m.get(id(n)).unwrap().start());
@@ -289,7 +300,7 @@ mod tests {
     #[test]
     fn a_recording_hears_all_streams_together() {
         let mut m = Mixer::new(device(), PERIOD, 4, usize::MAX, false).unwrap();
-        let r = Rc::new(RefCell::new(Program { ring: std::vec![0; 960 * 4], counter: 0, status: Status::default(), signals: 0 }));
+        let r = Rc::new(RefCell::new(Program { ring: std::vec![0; 960 * 4], counter: 0, status: Status::default(), signals: 0, peaks: [0.0; VOLUMES] }));
         assert!(m.add(id(9), Box::new(Tap::new(Side(r.clone()), device(), NonZeroU32::new(960).unwrap(), device(), PERIOD).unwrap())).is_ok());
         assert!(m.get(id(9)).unwrap().start() && !m.is_running(), "it does not keep the device going");
         let (a, b) = (open(&mut m, 1, device(), 960), open(&mut m, 2, device(), 960));
@@ -491,7 +502,7 @@ mod tests {
         for n in 0..room as u64 {
             open(&mut m, n + 1, device(), 960);
         }
-        let spare = || Box::new(Stream::new(Side(Rc::new(RefCell::new(Program { ring: Vec::new(), counter: 0, status: Status::default(), signals: 0 }))), device(), NonZeroU32::MIN, device(), PERIOD).unwrap());
+        let spare = || Box::new(Stream::new(Side(Rc::new(RefCell::new(Program { ring: Vec::new(), counter: 0, status: Status::default(), signals: 0, peaks: [0.0; VOLUMES] }))), device(), NonZeroU32::MIN, device(), PERIOD).unwrap());
         assert!(m.add(id(99), spare()).is_err());
         m.remove(id(1));
         assert!(m.add(id(2), spare()).is_err());
@@ -501,7 +512,7 @@ mod tests {
     #[test]
     fn memory_has_a_limit() {
         let slow = Format::parse(&[1, 0, 1, 0, 0x40, 0x1F, 0, 0, 0x80, 0x3E, 0, 0, 2, 0, 16, 0]).unwrap(); // 8 kHz, mono, 16 bit
-        let make = || Box::new(Stream::new(Side(Rc::new(RefCell::new(Program { ring: Vec::new(), counter: 0, status: Status::default(), signals: 0 }))), slow, NonZeroU32::MIN, device(), PERIOD).unwrap());
+        let make = || Box::new(Stream::new(Side(Rc::new(RefCell::new(Program { ring: Vec::new(), counter: 0, status: Status::default(), signals: 0, peaks: [0.0; VOLUMES] }))), slow, NonZeroU32::MIN, device(), PERIOD).unwrap());
         let one = make().bytes();
         assert!(one > 257 * 64 * 4, "the table of the converter is counted: {one}");
         let mut m = Mixer::new(device(), PERIOD, 9, 2 * one + 1, false).unwrap();
@@ -510,5 +521,26 @@ mod tests {
         assert!(m.add(StreamId::new(3).unwrap(), make()).is_err());
         drop(m.remove(StreamId::MIN));
         assert!(m.add(StreamId::new(3).unwrap(), make()).is_ok());
+    }
+
+    #[test]
+    fn meters_before_and_after_the_volumes() {
+        let mut m = Mixer::new(device(), PERIOD, 4, 1 << 20, true).unwrap();
+        let mut out = std::vec![0; PERIOD as usize * 4];
+        let (a, b) = (open(&mut m, 1, format(48000, 2, false), 960), open(&mut m, 2, format(48000, 2, false), 960));
+        let mut half = [1.0; VOLUMES];
+        half[0] = 0.5;
+        assert!(m.get(id(1)).unwrap().set_volumes(half));
+        for _ in 0..2 {
+            write(&a, 2, [16384; PERIOD as usize]);
+            write(&b, 2, [-8192; PERIOD as usize]);
+            m.period(&mut out, 0, 0);
+        }
+        assert!(a.borrow().peaks[..3] == [0.5, 0.5, 0.0] && b.borrow().peaks[..2] == [0.25, 0.25]);
+        assert_eq!(m.peaks()[..3], [0.0, 0.25, 0.0], "the finished mix");
+        assert!(m.get(id(1)).unwrap().stop());
+        assert_eq!(a.borrow().peaks, [0.0; VOLUMES]);
+        m.period(&mut out, 0, 0);
+        assert_eq!((b.borrow().peaks[0], m.peaks()[0]), (0.0, 0.0), "nothing written");
     }
 }

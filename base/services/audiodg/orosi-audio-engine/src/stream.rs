@@ -8,7 +8,7 @@ use alloc::vec::Vec;
 use core::num::NonZeroU32;
 use orosi_audio_dsp::channels::Matrix;
 use orosi_audio_dsp::format::decode;
-use orosi_audio_dsp::mix::{add, Gain, Volumes};
+use orosi_audio_dsp::mix::{add, peaks, Gain, Volumes, VOLUMES};
 use orosi_audio_dsp::resample::Resampler;
 use orosi_audio_dsp::{zeroed, Refused};
 use orosi_audio_proto::counter::{Fault, Reader, Span};
@@ -25,6 +25,8 @@ pub trait Port {
     fn publish(&mut self, status: Status);
     /// Tells the program that there is room again, or sound.
     fn signal(&mut self);
+    /// The peaks of the last period before the volumes, for the level meter of the session.
+    fn meter(&mut self, _: &Volumes) {}
 }
 
 /// What the program may see. For a recording, `consumed` is what was written for it.
@@ -138,6 +140,7 @@ impl<P: Port> Stream<P> {
         let ok = self.state == State::Running;
         if ok {
             self.state = State::Stopped;
+            self.port.meter(&[0.0; VOLUMES]);
         }
         ok
     }
@@ -219,6 +222,7 @@ impl<P: Port> Stream<P> {
             None => input,
         };
         let mapped = self.mapped.get_mut(..frames * device_channels).ok_or(Fault)?;
+        self.port.meter(&peaks(source, channels));
         self.gain.apply(source, channels);
         self.map.apply(source, mapped);
         add(mix, mapped);
@@ -245,6 +249,7 @@ impl<P: Port> Stream<P> {
 
     fn fault(&mut self) {
         self.state = State::Faulted;
+        self.port.meter(&[0.0; VOLUMES]);
         self.publish();
         self.port.signal();
     }

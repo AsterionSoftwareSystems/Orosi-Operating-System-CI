@@ -244,6 +244,26 @@ extern "system" {
     pub fn RpcServerUseProtseqEpW(kind: *const u16, calls: u32, endpoint: *const u16, security: Raw) -> i32;
 }
 
+#[link(name = "ole32")]
+extern "system" {
+    pub fn CoInitializeEx(reserved: *mut c_void, kind: u32) -> i32;
+    pub fn CoTaskMemFree(p: *mut c_void);
+}
+
+#[link(name = "advapi32")]
+extern "system" {
+    pub fn RegCloseKey(key: Raw) -> i32;
+    pub fn RegCreateKeyExW(key: Raw, name: *const u16, reserved: u32, class: *const u16, options: u32, access: u32, security: *const SecurityAttributes, made: *mut Raw, how: *mut u32) -> i32;
+    pub fn RegOpenKeyExW(key: Raw, name: *const u16, options: u32, access: u32, made: *mut Raw) -> i32;
+    pub fn RegQueryValueExW(key: Raw, name: *const u16, reserved: *mut u32, kind: *mut u32, to: *mut u8, bytes: *mut u32) -> i32;
+    pub fn RegSetValueExW(key: Raw, name: *const u16, reserved: u32, kind: u32, from: *const u8, bytes: u32) -> i32;
+}
+
+extern "C" {
+    /// of the C library that mmdevapi.dll uses
+    pub fn malloc(bytes: usize) -> *mut c_void;
+}
+
 #[link(name = "kernel32")]
 extern "system" {
     pub fn AcquireSRWLockExclusive(lock: *mut Raw);
@@ -259,9 +279,11 @@ extern "system" {
     pub fn GetCurrentProcess() -> Raw;
     pub fn GetCurrentThread() -> Raw;
     pub fn GetEnvironmentVariableW(name: *const u16, to: *mut u16, chars: u32) -> u32;
+    pub fn GetModuleHandleExW(flags: u32, name: *const u16, module: *mut Raw) -> i32;
     pub fn GetOverlappedResult(h: Raw, overlapped: *const c_void, bytes: *mut u32, wait: i32) -> i32;
     pub fn GetProcessHeap() -> Raw;
     pub fn GetProcessId(h: Raw) -> u32;
+    pub fn QueryFullProcessImageNameW(process: Raw, flags: u32, to: *mut u16, chars: *mut u32) -> i32;
     pub fn GetSystemDirectoryW(to: *mut u16, chars: u32) -> u32;
     pub fn GetTickCount64() -> u64;
     pub fn HeapAlloc(heap: Raw, flags: u32, bytes: usize) -> Raw;

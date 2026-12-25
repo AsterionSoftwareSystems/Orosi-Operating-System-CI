@@ -61,6 +61,29 @@ const _: () = {
     assert!(offset_of!(EnginePage, lost_frames) == 88);
 };
 
+/// One line of the table of peaks, which the engine and the service share. No program sees it.
+#[repr(C, align(8))]
+pub struct LevelEntry {
+    /// Number of the stream or of the device in the engine. 0: free.
+    pub number: u64,
+    /// The number of the device in the engine.
+    pub device: u32,
+    pub channels: u32,
+    pub peaks: [u32; 8],
+    pub reserved: [u32; 4],
+}
+
+/// Lines for streams, and after them those for devices.
+pub const LEVEL_STREAMS: usize = 256;
+pub const LEVEL_DEVICES: usize = 64;
+pub const LEVELS_BYTES: usize = (LEVEL_STREAMS + LEVEL_DEVICES) * size_of::<LevelEntry>();
+
+const _: () = assert!(size_of::<LevelEntry>() == 64 && offset_of!(LevelEntry, number) == 0);
+
+pub const fn level_at(place: usize) -> usize {
+    place * size_of::<LevelEntry>()
+}
+
 /// The two sections, as the program sees them.
 pub trait Pages {
     /// The stream is neither broken nor over.

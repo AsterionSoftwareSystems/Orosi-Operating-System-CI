@@ -38,8 +38,9 @@ on:
         type: boolean
         default: false
 
+# A newer push replaces the run of its branch. On leeway/main every commit keeps its own run.
 concurrency:
-  group: build-${{ github.ref }}-${{ (github.event_name == 'workflow_dispatch' && inputs.force_panic) && 'lrmrsfp' || (github.event_name == 'workflow_dispatch' && inputs.msvc_force_panic) && 'msvclabfp' || (github.event_name == 'workflow_dispatch' && inputs.msvc_lab) && 'msvclab' || (github.event_name == 'workflow_dispatch' && inputs.lrm_rs == 'on') && 'lrmpoc' || (github.event_name == 'workflow_dispatch' && inputs.lrm_rs == 'off') && 'lrmoff' || 'std' }}
+  group: build-${{ github.ref == 'refs/heads/leeway/main' && github.sha || github.ref }}-${{ (github.event_name == 'workflow_dispatch' && inputs.force_panic) && 'lrmrsfp' || (github.event_name == 'workflow_dispatch' && inputs.msvc_force_panic) && 'msvclabfp' || (github.event_name == 'workflow_dispatch' && inputs.msvc_lab) && 'msvclab' || (github.event_name == 'workflow_dispatch' && inputs.lrm_rs == 'on') && 'lrmpoc' || (github.event_name == 'workflow_dispatch' && inputs.lrm_rs == 'off') && 'lrmoff' || 'std' }}
   cancel-in-progress: true
 
 permissions:
@@ -656,10 +657,8 @@ jobs:
         done
 
   build-rostests-i386:
-    # Compile-only native i386 test suite. Not blocking: the i386 tests still have -Wformat
-    # failures (SIZE_T printed with %Ix); drop continue-on-error once those are fixed.
-    if: ${{ github.ref == 'refs/heads/leeway/main' || startsWith(github.ref, 'refs/heads/integration/') || startsWith(github.ref, 'refs/heads/land/') || startsWith(github.ref, 'refs/tags/') || (github.event_name == 'workflow_dispatch' && inputs.i386_image) }}
-    continue-on-error: true
+    # Compile-only native i386 test suite. Also part of a manual run with msvc=true.
+    if: ${{ github.ref == 'refs/heads/leeway/main' || startsWith(github.ref, 'refs/heads/integration/') || startsWith(github.ref, 'refs/heads/land/') || startsWith(github.ref, 'refs/tags/') || (github.event_name == 'workflow_dispatch' && (inputs.i386_image || inputs.msvc)) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 150
     steps:

@@ -22,6 +22,7 @@ pub mod programs;
 pub mod queue;
 #[cfg(all(windows, not(build_machine), feature = "link"))]
 pub mod service;
+pub mod sessions;
 pub mod times;
 
 /// Only for the library that audiosrv.exe links. The checks of the build make sure that neither is ever reached.

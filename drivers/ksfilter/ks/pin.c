@@ -27,6 +27,7 @@ typedef struct _KSISTREAM_POINTER
     KSSTREAM_POINTER StreamPointer;
     KSPIN_LOCK Lock;
     BOOLEAN Locked;
+    BOOLEAN Cancelable;
 }KSISTREAM_POINTER, *PKSISTREAM_POINTER;
 
 typedef struct
@@ -1483,6 +1484,88 @@ IKsPin_InitializeStreamPointer(
     Pointer->Callback = NULL;
     Pointer->Pin = Pin;
     Pointer->Locked = FALSE;
+    Pointer->Cancelable = FALSE;
+}
+
+static
+VOID
+IKsPin_ClearStreamPointer(
+    IN PKSISTREAM_POINTER Pointer)
+{
+    Pointer->Irp = NULL;
+    Pointer->Locked = FALSE;
+    Pointer->Cancelable = FALSE;
+    Pointer->Length = 0;
+    Pointer->Offset = 0;
+    Pointer->StreamPointer.StreamHeader = NULL;
+    Pointer->StreamPointer.Offset->Count = 0;
+    Pointer->StreamPointer.Offset->Remaining = 0;
+    Pointer->StreamPointer.Offset->Data = NULL;
+}
+
+static
+VOID
+NTAPI
+IKsPin_CancelLeadingEdgeIrp(
+    IN PDEVICE_OBJECT DeviceObject,
+    IN PIRP Irp)
+{
+    IKsPinImpl *This;
+    KIRQL OldLevel;
+
+    UNREFERENCED_PARAMETER(DeviceObject);
+
+    This = (IKsPinImpl*)Irp->Tail.Overlay.DriverContext[1];
+    IoReleaseCancelSpinLock(Irp->CancelIrql);
+
+    KeAcquireSpinLock(&This->StreamPointerLock, &OldLevel);
+    if (This->LeadingEdgeStreamPointer.Irp == Irp)
+        IKsPin_ClearStreamPointer(&This->LeadingEdgeStreamPointer);
+    Irp->Tail.Overlay.DriverContext[1] = NULL;
+    KeReleaseSpinLock(&This->StreamPointerLock, OldLevel);
+
+    Irp->IoStatus.Status = STATUS_CANCELLED;
+    Irp->IoStatus.Information = 0;
+    CompleteRequest(Irp, IO_NO_INCREMENT);
+}
+
+/* The caller holds StreamPointerLock, and after its release completes the IRP that is returned: it was cancelled before */
+static
+PIRP
+IKsPin_AllowCancel(
+    IN IKsPinImpl *This)
+{
+    PKSISTREAM_POINTER Pointer = &This->LeadingEdgeStreamPointer;
+    PIRP Irp = Pointer->Irp;
+
+    if (!Irp || Pointer->Locked || Pointer->Cancelable || Irp->Tail.Overlay.DriverContext[0])
+        return NULL;
+
+    Pointer->Cancelable = TRUE;
+    Irp->Tail.Overlay.DriverContext[1] = This;
+    IoSetCancelRoutine(Irp, IKsPin_CancelLeadingEdgeIrp);
+    if (!Irp->Cancel || !IoSetCancelRoutine(Irp, NULL))
+        return NULL;
+
+    IKsPin_ClearStreamPointer(Pointer);
+    Irp->IoStatus.Status = STATUS_CANCELLED;
+    Irp->IoStatus.Information = 0;
+    return Irp;
+}
+
+/* The caller holds StreamPointerLock. The pointer has no IRP afterwards if the cancel routine has already begun */
+static
+VOID
+IKsPin_ForbidCancel(
+    IN PKSISTREAM_POINTER Pointer)
+{
+    if (!Pointer->Cancelable)
+        return;
+
+    if (IoSetCancelRoutine(Pointer->Irp, NULL))
+        Pointer->Cancelable = FALSE;
+    else
+        IKsPin_ClearStreamPointer(Pointer);
 }
 
 static
@@ -1564,6 +1647,7 @@ IKsPin_EjectStreamPointer(
     This = (IKsPinImpl*)CONTAINING_RECORD(Pointer->Pin, IKsPinImpl, Pin);
     KeAcquireSpinLock(&This->StreamPointerLock, &OldLevel);
 
+    IKsPin_ForbidCancel(Pointer);
     Irp = Pointer->Irp;
     if (!Irp)
     {
@@ -1584,14 +1668,7 @@ IKsPin_EjectStreamPointer(
     if (!IsClone)
         Irp->Tail.Overlay.DriverContext[2] = LongToPtr(TRUE);
 
-    Pointer->Irp = NULL;
-    Pointer->Locked = FALSE;
-    Pointer->Length = 0;
-    Pointer->Offset = 0;
-    Pointer->StreamPointer.StreamHeader = NULL;
-    Pointer->StreamPointer.Offset->Count = 0;
-    Pointer->StreamPointer.Offset->Remaining = 0;
-    Pointer->StreamPointer.Offset->Data = NULL;
+    IKsPin_ClearStreamPointer(Pointer);
 
     ReferenceCount = (ULONG_PTR)Irp->Tail.Overlay.DriverContext[0];
     if (IsClone && ReferenceCount)
@@ -1627,6 +1704,7 @@ IKsPin_RequeueUntouchedIrp(
         return;
 
     KeAcquireSpinLock(&This->StreamPointerLock, &OldLevel);
+    IKsPin_ForbidCancel(Pointer);
     if (Pointer->Irp &&
         Offset &&
         Pointer->Offset == 0 &&
@@ -1758,6 +1836,7 @@ KsPinGetLeadingEdgeStreamPointer(
 {
     IKsPinImpl * This;
     NTSTATUS Status;
+    KIRQL OldLevel;
 
     This = (IKsPinImpl*)CONTAINING_RECORD(Pin, IKsPinImpl, Pin);
 
@@ -1767,6 +1846,10 @@ KsPinGetLeadingEdgeStreamPointer(
 
     if (State == KSSTREAM_POINTER_STATE_LOCKED)
     {
+        KeAcquireSpinLock(&This->StreamPointerLock, &OldLevel);
+        IKsPin_ForbidCancel(&This->LeadingEdgeStreamPointer);
+        KeReleaseSpinLock(&This->StreamPointerLock, OldLevel);
+
         if (!This->LeadingEdgeStreamPointer.Irp || This->LeadingEdgeStreamPointer.StreamPointer.Offset->Remaining == 0)
         {
             Status = IKsPin_PrepareStreamHeader(This, &This->LeadingEdgeStreamPointer);
@@ -1858,6 +1941,11 @@ KsStreamPointerLock(
         return STATUS_DEVICE_NOT_READY;
 
     This = (IKsPinImpl*)CONTAINING_RECORD(Pointer->Pin, IKsPinImpl, Pin);
+
+    KeAcquireSpinLock(&This->StreamPointerLock, &OldLevel);
+    IKsPin_ForbidCancel(Pointer);
+    KeReleaseSpinLock(&This->StreamPointerLock, OldLevel);
+
     if (!Pointer->Irp &&
         (Pointer == &This->LeadingEdgeStreamPointer ||
          Pointer == &This->TrailingStreamPointer))
@@ -1888,6 +1976,7 @@ KsStreamPointerUnlock(
 {
     PKSISTREAM_POINTER Pointer = (PKSISTREAM_POINTER)CONTAINING_RECORD(StreamPointer, KSISTREAM_POINTER, StreamPointer);
     IKsPinImpl *This;
+    PIRP CancelledIrp;
     KIRQL OldLevel;
 
     DPRINT("KsStreamPointerUnlock StreamPointer %p Eject %u\n", StreamPointer, Eject);
@@ -1901,9 +1990,19 @@ KsStreamPointerUnlock(
     KeReleaseSpinLock(&This->StreamPointerLock, OldLevel);
 
     if (Eject)
+    {
         IKsPin_EjectStreamPointer(Pointer, STATUS_SUCCESS);
-    else
-        IKsPin_RequeueUntouchedIrp(This, Pointer);
+        return;
+    }
+
+    IKsPin_RequeueUntouchedIrp(This, Pointer);
+
+    KeAcquireSpinLock(&This->StreamPointerLock, &OldLevel);
+    CancelledIrp = IKsPin_AllowCancel(This);
+    KeReleaseSpinLock(&This->StreamPointerLock, OldLevel);
+
+    if (CancelledIrp)
+        CompleteRequest(CancelledIrp, IO_NO_INCREMENT);
 }
 
 /*
@@ -1995,6 +2094,10 @@ KsStreamPointerDelete(
                 Pointer->Irp->Tail.Overlay.DriverContext[2] = NULL;
                 IrpToComplete = Pointer->Irp;
             }
+            else if (!ReferenceCount && Pointer->Irp == This->LeadingEdgeStreamPointer.Irp)
+            {
+                IrpToComplete = IKsPin_AllowCancel(This);
+            }
         }
     }
 
@@ -2034,6 +2137,10 @@ KsStreamPointerClone(
 
     /* locate pin */
     This = (IKsPinImpl*)CONTAINING_RECORD(CurFrame->Pin, IKsPinImpl, Pin);
+
+    KeAcquireSpinLock(&This->StreamPointerLock, &OldLevel);
+    IKsPin_ForbidCancel(CurFrame);
+    KeReleaseSpinLock(&This->StreamPointerLock, OldLevel);
 
     /* prepare stream header in case required */
     if (!CurFrame->Irp || CurFrame->StreamPointer.Offset->Remaining == 0)

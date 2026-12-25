@@ -314,7 +314,13 @@ discard_pending_chunks_locked(struct local_render_endpoint *endpoint)
                RENDER_PENDING_CHUNK_CAPACITY * sizeof(*endpoint->pending_chunks));
 
     for (i = 0; i < RENDER_CLIENT_CAPACITY; ++i)
-        endpoint->region->clients[i].pending_frames = 0;
+    {
+        struct shared_render_slot *slot = &endpoint->region->clients[i];
+
+        /* These frames are not in the ring any more, so the clock has to pass them, or it never gets to the end */
+        slot->position += slot->pending_frames;
+        slot->pending_frames = 0;
+    }
 }
 
 static void

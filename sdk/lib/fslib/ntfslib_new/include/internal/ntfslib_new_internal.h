@@ -2311,6 +2311,9 @@ public:
                              _In_  PWCHAR Name,
                              _Out_ PFileRecord* File);
 
+    /* For the check: a free record in place of one that cannot be read */
+    NTSTATUS WriteFreeRecord(_In_ ULONG RecordNumber);
+
     ULONGLONG GetMirrorDiskOffset() const { return MFTMirrDiskOffset; }
 
     NTSTATUS

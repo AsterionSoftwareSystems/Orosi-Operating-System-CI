@@ -130,6 +130,42 @@ InitializeFileRecordBuffer(
     return STATUS_SUCCESS;
 }
 
+NTSTATUS
+MasterFileTable::WriteFreeRecord(_In_ ULONG RecordNumber)
+{
+    PFileRecord File = new(PagedPool, TAG_MFT) FileRecord(DiskVolume, FileRecordSize);
+    USHORT Sequence = 0;
+    ULONGLONG Offset;
+    NTSTATUS Status;
+
+    if (!File || !File->Data)
+    {
+        delete File;
+        return STATUS_INSUFFICIENT_RESOURCES;
+    }
+    Status = GetFileRecordDiskOffset(RecordNumber, &Offset);
+    if (NT_SUCCESS(Status))
+        Status = DiskVolume->ReadVolume(Offset, FileRecordSize, File->Data);
+    if (NT_SUCCESS(Status))
+    {
+        PFileRecordHeader Old = reinterpret_cast<PFileRecordHeader>(File->Data);
+
+        /* The first sector of a torn record still has its header. The next number makes old references invalid. */
+        if ((RtlCompareMemory(File->Data, "FILE", 4) == 4 || RtlCompareMemory(File->Data, "BAAD", 4) == 4) &&
+            (!FileRecordHeaderHasNumber(Old) || Old->MFTRecordNumber == RecordNumber))
+        {
+            Sequence = Old->SequenceNumber + 1;
+        }
+        Status = InitializeFileRecordBuffer(DiskVolume, FileRecordSize, RecordNumber, Sequence, 0, FALSE, File);
+    }
+    if (NT_SUCCESS(Status))
+        Status = NtfsCommitFixup(&File->Header->Header, FileRecordSize, DiskVolume->BytesPerSector);
+    if (NT_SUCCESS(Status))
+        Status = DiskVolume->WriteVolume(Offset, FileRecordSize, File->Data);
+    delete File;
+    return Status;
+}
+
 static NTSTATUS
 ReadMftBitmapByte(
     _In_ PFileRecord MftFile,

@@ -370,7 +370,8 @@ XHCI_CalcCommonBufferFootprint(
 
     Offset = XHCI_ALIGN_UP(Offset, 64);
 
-    Offset += (SIZE_T)EventRingTrbs * sizeof(XHCI_TRB);
+    /* Twice the size, see XHCI_PlaceEventRing */
+    Offset += (SIZE_T)EventRingTrbs * sizeof(XHCI_TRB) * 2;
 
     Offset = XHCI_ALIGN_UP(Offset, 64);
 
@@ -389,6 +390,23 @@ XHCI_CalcCommonBufferFootprint(
     Offset += (SIZE_T)(MaxSlots + 1) *
               sizeof(XHCI_TRB) *
               XHCI_STATIC_EP_RING_TRBS;
+
+    return Offset;
+}
+
+/* A segment of the event ring must not cross a 64 KB boundary. Returns the first good place in room of twice its size. */
+static
+SIZE_T
+XHCI_PlaceEventRing(
+    _In_ ULONGLONG BasePa,
+    _In_ SIZE_T Offset)
+{
+    const ULONG Boundary = 0x10000;
+    ULONG InBlock = (ULONG)((BasePa + Offset) & (Boundary - 1));
+
+    C_ASSERT(XHCI_EVENT_RING_SEGMENT_TRBS * sizeof(XHCI_TRB) <= 0x10000);
+    if (InBlock + XHCI_EVENT_RING_SEGMENT_TRBS * sizeof(XHCI_TRB) > Boundary)
+        Offset += Boundary - InBlock;
 
     return Offset;
 }
@@ -6361,6 +6379,25 @@ XHCI_AcknowledgeInterrupter(
     (VOID)XHCI_READ_REGISTER_ULONG(&Interrupter->Iman);
 }
 
+/* Tells the controller how far the event ring has been read. The caller holds EventRingLock. */
+static
+VOID
+XHCI_WriteEventRingDequeue(
+    _In_ PXHCI_EXTENSION Extension,
+    _In_ ULONG Flags)
+{
+    PXHCI_INTERRUPTER_REGISTER_SET Interrupter = &Extension->RuntimeRegisters->Interrupter[0];
+
+    Extension->EventRingDequeuePointer =
+        Extension->EventRingPhysical.QuadPart +
+        ((ULONGLONG)Extension->EventRingDequeueIndex * sizeof(XHCI_TRB));
+
+    XHCI_WRITE_REGISTER_ULONG(&Interrupter->ErdpLow,
+                              (ULONG)(Extension->EventRingDequeuePointer & 0xFFFFFFFF) | Flags);
+    XHCI_WRITE_REGISTER_ULONG(&Interrupter->ErdpHigh,
+                              (ULONG)(Extension->EventRingDequeuePointer >> 32));
+}
+
 static
 VOID
 XHCI_ServiceEventRing(
@@ -6369,7 +6406,6 @@ XHCI_ServiceEventRing(
     _In_ BOOLEAN AllowCallbacks)
 {
     ULONG Processed = 0;
-    PXHCI_INTERRUPTER_REGISTER_SET Interrupter;
     BOOLEAN NotifyRootHub = FALSE;
     BOOLEAN DoRootHubInvalidate = FALSE;
     KIRQL OldIrql;
@@ -6402,6 +6438,7 @@ XHCI_ServiceEventRing(
     while (TRUE)
     {
         PXHCI_TRB EventTrb = &Extension->EventRing[Extension->EventRingDequeueIndex];
+        XHCI_TRB Event;
         ULONG Cycle;
         ULONG TrbType;
 
@@ -6422,6 +6459,10 @@ XHCI_ServiceEventRing(
 
         if (Cycle != Extension->EventRingCycleState)
             break;
+
+        /* Once the lock is dropped, the controller may get this entry back and write a new event to it */
+        Event = *EventTrb;
+        EventTrb = &Event;
 
         TrbType = XHCI_GetTrbType(EventTrb);
 
@@ -6519,6 +6560,11 @@ XHCI_ServiceEventRing(
                 }
                 break;
 
+            case XHCI_TRB_TYPE_HOST_CONTROLLER:
+                DPRINT1("usbxhci: the controller reports a problem of its own (code=%lu)\n",
+                        XHCI_GET_COMPLETION_CODE(EventTrb->Status));
+                break;
+
             default:
                 DPRINT1("usbxhci: unhandled event type %lu (ctrl=%08lx)\n",
                         TrbType,
@@ -6534,11 +6580,11 @@ XHCI_ServiceEventRing(
         if (!Frozen)
             KeAcquireSpinLockAtDpcLevel(&Extension->EventRingLock);
         Processed++;
-    }
 
-    Extension->EventRingDequeuePointer =
-        Extension->EventRingPhysical.QuadPart +
-        ((ULONGLONG)Extension->EventRingDequeueIndex * sizeof(XHCI_TRB));
+        /* New events can keep this loop going for more than a whole ring. EHB stays set, so no interrupt comes meanwhile. */
+        if (Processed % (XHCI_EVENT_RING_TRBS / 8) == 0)
+            XHCI_WriteEventRingDequeue(Extension, 0);
+    }
 
     /* Batch root-hub notifications so USBPORT only sees a single
      * invalidate call per DPC, even if several PORT_STATUS_CHANGE
@@ -6558,19 +6604,7 @@ XHCI_ServiceEventRing(
     }
 
     if (Processed || AcknowledgeInterrupt)
-    {
-        ULONG ErdpLow;
-        BOOLEAN SetBusy = (Processed != 0) || AcknowledgeInterrupt;
-
-        Interrupter = &Extension->RuntimeRegisters->Interrupter[0];
-        ErdpLow = (ULONG)(Extension->EventRingDequeuePointer & 0xFFFFFFFF);
-        if (SetBusy)
-            ErdpLow |= XHCI_ERDP_BUSY;
-
-        XHCI_WRITE_REGISTER_ULONG(&Interrupter->ErdpLow, ErdpLow);
-        XHCI_WRITE_REGISTER_ULONG(&Interrupter->ErdpHigh,
-                             (ULONG)(Extension->EventRingDequeuePointer >> 32));
-    }
+        XHCI_WriteEventRingDequeue(Extension, XHCI_ERDP_BUSY);
     KeReleaseSpinLock(&Extension->EventRingLock, OldIrql);
 
     ASSERT(PassiveResets.Count == 0 || KeGetCurrentIrql() == PASSIVE_LEVEL);
@@ -10383,7 +10417,8 @@ XHCI_BuildCommonBufferLayout(
 
     Offset = XHCI_ALIGN_UP(Offset, 64);
     Layout.EventRingOffset = Offset;
-    Offset += (SIZE_T)Extension->EventRingTrbCount * sizeof(XHCI_TRB);
+    /* Twice the size, see XHCI_PlaceEventRing */
+    Offset += (SIZE_T)Extension->EventRingTrbCount * sizeof(XHCI_TRB) * 2;
 
     Offset = XHCI_ALIGN_UP(Offset, 64);
     Layout.ErstOffset = Offset;
@@ -10511,6 +10546,7 @@ XHCI_BuildCommonBufferLayout(
     Extension->CommandRing = (PXHCI_TRB)(BaseVa + Layout.CommandRingOffset);
     Extension->CommandRingPhysical.QuadPart = BasePa + Layout.CommandRingOffset;
 
+    Layout.EventRingOffset = XHCI_PlaceEventRing(BasePa, Layout.EventRingOffset);
     Extension->EventRing = (PXHCI_TRB)(BaseVa + Layout.EventRingOffset);
     Extension->EventRingPhysical.QuadPart = BasePa + Layout.EventRingOffset;
 

@@ -75,13 +75,42 @@ static void HalHaltSystem(void) { longjmp(Jump, 1); }
 static void Disable(void) { Disabled++; }
 static int Restarts;
 static void KiRestartAfterBugCheck(void) { assert(Disabled); Restarts++; }
+#define _disable() Disable()
 static int NestedEntries;
+/* the restart after a stop whose callbacks fault every time */
+static ULONG KeBugCheckOwnerRecursionCount;
+static BOOLEAN KiCrashFrameDrawn, KiCrashRenderActive, DrawFaults;
+static int Draws, Callbacks, Fallbacks, Halts;
+static ULONG Waited;
+static unsigned long long Uptime;
+static BOOLEAN KiIsRestartWanted(void) { return TRUE; }
+static unsigned long long KeQueryInterruptTime(void) { return Uptime; }
+static void KeStallExecutionProcessor(ULONG Us) { Waited += Us / 1000; }
+#define HalRebootRoutine 3
+static void HalReturnToFirmware(int r) { (void)r; longjmp(Jump, 2); }
+static void Nested(void);
+static void KiDrawRestart(ULONG s) { (void)s; Draws++; if (DrawFaults) Nested(); }
+static void RestartReal(void) { @RESTART@ }
+#define KeRaiseIrql(a,b) ((void)(b))
+#define RtlStringCbPrintfA(b,c,...) snprintf((b),(c),__VA_ARGS__)
+#define KiLogBugCheckString(l) ((void)(l))
+#define KiCrashFallbackScreen(l) (Fallbacks++)
+#define KdEnableBugCheckDebugger() ((void)0)
+#define KiBugCheckDebugBreak(s) ((void)0)
+#define KiRestartAfterBugCheck RestartReal
+#define HalHaltSystem() do { Halts++; longjmp(Jump, 1); } while (0)
+typedef char CHAR;
+static void KiDoBugCheckCallbacks(void) { Callbacks++; Nested(); }
+static void NestedReal(ULONG BugCheckCode, ULONG_PTR BugCheckParameter1, ULONG_PTR BugCheckParameter2,
+                       ULONG_PTR BugCheckParameter3, ULONG_PTR BugCheckParameter4) { @NESTED@ }
+static void Nested(void) { NestedReal(1, 2, 3, 4, 5); }
+#undef KiRestartAfterBugCheck
+#undef HalHaltSystem
 static void KiHandleNestedBugCheck(ULONG c, ULONG_PTR p1, ULONG_PTR p2, ULONG_PTR p3, ULONG_PTR p4) {
     (void)c; (void)p1; (void)p2; (void)p3; (void)p4;
     NestedEntries++;
     HalHaltSystem();
 }
-#define _disable() Disable()
 static BOOLEAN KiClaimBugCheckEntry(PKPRCB Prcb) { @CLAIM@ }
 static BOOLEAN KiIsBugCheckEntryOwner(PKPRCB Prcb) { @OWNER@ }
 static VOID KiSetFreezeFailure(void) { @SET@ }
@@ -141,6 +170,17 @@ int main(void) {
     assert(KdEnterDebugger(NULLPTR, NULLPTR) == TRUE);
     assert(FreezeCalls == 1 && KiHasFreezeFailure());
     assert(PortCalls == 0 && InterruptTimeCalls == 0 && !KdEnteredDebugger);
+
+    Uptime = 200 * 10000000ULL; KiCrashFrameDrawn = TRUE;
+    if (setjmp(Jump) == 0) RestartReal();
+    assert(Draws == 10 && Waited == 10000);
+    Uptime = 0; Draws = Waited = 0;
+    if (setjmp(Jump) == 0) RestartReal();
+    assert(Draws == 60 && Waited == 60000);
+    Draws = 0; DrawFaults = TRUE;
+    i = setjmp(Jump);
+    if (i == 0) KiDoBugCheckCallbacks();
+    assert(i == 2 && Callbacks == 2 && Draws == 0 && Halts == 0 && KeBugCheckOwnerRecursionCount == 2);
     puts("bugcheck ownership and failed debugger freeze passed");
     return 0;
 }
@@ -150,6 +190,8 @@ for marker, source, name in [
     ('OWNER', bug, 'KiIsBugCheckEntryOwner'),
     ('SET', freeze, 'KiSetFreezeFailure'),
     ('HAS', freeze, 'KiHasFreezeFailure'),
+    ('RESTART', bug, 'KiRestartAfterBugCheck'),
+    ('NESTED', bug, 'KiHandleNestedBugCheck'),
     ('ENTER', kd, 'KdEnterDebugger'),
 ]:
     fixture = fixture.replace('@' + marker + '@', body(source, name))

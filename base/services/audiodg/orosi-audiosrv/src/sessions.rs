@@ -3,11 +3,13 @@
 // PURPOSE:     Sessions: the streams of a program that share a volume
 // COPYRIGHT:   Copyright 2026 Leeway Open Software
 
-//! A session is one row in the volume mixer. It belongs to one program and one device. Programs of the same user in the same
-//! Windows session may see it and change its volume. For everybody else it does not exist: a number that is wrong and one
-//! that is forbidden get the same answer.
+//! A session is one row in the volume mixer. It belongs to one program and one device. Programs in the same Windows session may
+//! see it and change its volume, also those of other users, as on Windows 11. For everybody else it does not exist: a number
+//! that is wrong and one that is forbidden get the same answer.
+//!
+//! The table also knows the streams, because what the engine gets is the volume of a stream times that of its session.
 
-use crate::limits::{Limits, Use, Who, SESSIONS, SESSION_SHARES, STREAMS, USER_BYTES};
+use crate::limits::{Limits, Use, Who, SESSIONS, SESSION_SHARES, STREAMS};
 
 pub const CHANNELS: usize = 8;
 pub type Guid = [u8; 16];
@@ -56,6 +58,15 @@ impl Level {
     }
 }
 
+/// Other programs open what a program names as its icon. A path to another computer or to a device would make them send
+/// their name there or wait. They still have to look at the drive themselves.
+fn is_on_network(path: &[u16]) -> bool {
+    let is = |u: &u16, set: &[u8]| set.iter().any(|c| u16::from(*c) == *u);
+    let mut rest = path.iter().skip_while(|u| is(u, b"@\" \t")).take(2);
+    let slash = rest.next().is_some_and(|u| is(u, b"\\/"));
+    slash && rest.next().is_some_and(|u| is(u, b"\\/?"))
+}
+
 /// Who asks, as far as sessions need it.
 #[derive(Clone, Copy)]
 pub struct Asker<'a> {
@@ -69,7 +80,6 @@ pub struct Asker<'a> {
 pub enum State {
     Inactive,
     Active,
-    Expired,
 }
 
 /// What a program says about a session that it opens.
@@ -120,8 +130,6 @@ pub struct Session {
     /// grows with every change
     pub version: u64,
     process: u64,
-    user: [u8; USER_BYTES],
-    user_bytes: usize,
     windows_session: u32,
     /// the number of the device of its streams, known from the first one on
     plays_on: Option<u32>,
@@ -129,6 +137,26 @@ pub struct Session {
 }
 
 impl Session {
+    const FREE: Self = Self {
+        number: 0,
+        process_id: 0,
+        device: Device::EMPTY,
+        guid: [0; 16],
+        group: [0; 16],
+        channels: 0,
+        master: Level(0.0),
+        mute: false,
+        levels: [Level(0.0); CHANNELS],
+        path: Path::EMPTY,
+        name: Name::EMPTY,
+        icon: Path::EMPTY,
+        version: 0,
+        process: 0,
+        windows_session: 0,
+        plays_on: None,
+        state: State::Inactive,
+    };
+
     pub const fn state(&self) -> State {
         self.state
     }
@@ -141,7 +169,7 @@ impl Session {
 
     fn is_for(&self, a: &Asker) -> bool {
         self.process == a.who.process
-            || a.others && self.windows_session == a.windows_session && self.user.get(..self.user_bytes) == Some(a.who.user)
+            || a.others && self.windows_session == a.windows_session
     }
 }
 
@@ -158,7 +186,8 @@ struct Stream {
 }
 
 pub struct Sessions {
-    places: [Option<Session>; SESSIONS],
+    /// number 0: free. All zero at the start, so that the table takes no room in the file
+    places: [Session; SESSIONS],
     streams: [Option<Stream>; STREAMS],
     limits: Limits<SESSIONS>,
     last: u64,
@@ -166,7 +195,7 @@ pub struct Sessions {
 
 impl Sessions {
     pub const fn new() -> Self {
-        Self { places: [const { None }; SESSIONS], streams: [const { None }; STREAMS], limits: Limits::new(&SESSION_SHARES), last: 0 }
+        Self { places: [Session::FREE; SESSIONS], streams: [const { None }; STREAMS], limits: Limits::new(&SESSION_SHARES), last: 0 }
     }
 
     /// The program's session with this GUID on this device, a new one if there is none. `process_id`, `path` and `group` are
@@ -175,20 +204,18 @@ impl Sessions {
         if w.channels > CHANNELS || w.device.get().is_empty() {
             return Err(Error::Value);
         }
-        if let Some(s) = self.places.iter_mut().flatten().find(|s| s.process == a.who.process && s.guid == w.guid && s.device == w.device) {
+        if let Some(s) = self.places.iter_mut().filter(|s| s.number != 0).find(|s| s.process == a.who.process && s.guid == w.guid && s.device == w.device) {
             if s.channels < w.channels {
                 s.channels = w.channels;
                 s.version = s.version.wrapping_add(1);
             }
             return Ok(s.number);
         }
-        let place = self.places.iter_mut().find(|p| p.is_none()).ok_or(Error::Full)?;
-        let mut user = [0; USER_BYTES];
-        user.get_mut(..a.who.user.len()).ok_or(Error::Value)?.copy_from_slice(a.who.user);
+        let place = self.places.iter_mut().find(|s| s.number == 0).ok_or(Error::Full)?;
         let number = self.last.checked_add(1).ok_or(Error::Full)?;
         self.limits.take(number, a.who, Use::default()).map_err(|_| Error::Full)?;
         self.last = number;
-        *place = Some(Session {
+        *place = Session {
             number,
             process_id,
             device: w.device,
@@ -203,24 +230,22 @@ impl Sessions {
             icon: Path::EMPTY,
             version: 1,
             process: a.who.process,
-            user,
-            user_bytes: a.who.user.len(),
             windows_session: a.windows_session,
             plays_on: None,
             state: State::Inactive,
-        });
+        };
         Ok(number)
     }
 
     pub fn read(&self, a: &Asker, number: u64) -> Result<&Session, Error> {
-        self.places.iter().flatten().find(|s| s.number == number && s.is_for(a)).ok_or(Error::Unknown)
+        self.places.iter().filter(|s| s.number != 0).find(|s| s.number == number && s.is_for(a)).ok_or(Error::Unknown)
     }
 
     /// The numbers after `after`, in order. Fewer than `out` holds: that was all.
     pub fn list(&self, a: &Asker, device: &Device, after: u64, out: &mut [u64]) -> usize {
         let (mut n, mut after) = (0usize, after);
         for o in out {
-            let next = self.places.iter().flatten().filter(|s| s.number > after && s.device == *device && s.is_for(a)).map(|s| s.number).min();
+            let next = self.places.iter().filter(|s| s.number != 0).filter(|s| s.number > after && s.device == *device && s.is_for(a)).map(|s| s.number).min();
             let Some(next) = next else { break };
             *o = next;
             after = next;
@@ -231,7 +256,7 @@ impl Sessions {
 
     /// Says whether something is different now. Name, icon and group are only for the program itself.
     pub fn change(&mut self, a: &Asker, number: u64, change: &Change) -> Result<bool, Error> {
-        let s = self.places.iter_mut().flatten().find(|s| s.number == number && s.is_for(a)).ok_or(Error::Unknown)?;
+        let s = self.places.iter_mut().filter(|s| s.number != 0).find(|s| s.number == number && s.is_for(a)).ok_or(Error::Unknown)?;
         let own = s.process == a.who.process;
         let before = *s;
         match *change {
@@ -247,6 +272,7 @@ impl Sessions {
                 }
             }
             Change::Name(t) if own => s.name = t,
+            Change::Icon(t) if own && is_on_network(t.get()) => return Err(Error::Value),
             Change::Icon(t) if own => s.icon = t,
             Change::Group(g) if own => s.group = g,
             Change::Name(_) | Change::Icon(_) | Change::Group(_) => return Err(Error::Unknown),
@@ -266,7 +292,7 @@ impl Sessions {
     pub fn add_stream(&mut self, process: u64, session: u64, number: u64, device: u32) -> Result<(), Error> {
         let place = self.streams.iter_mut().find(|e| e.is_none()).ok_or(Error::Full)?;
         if session != 0 {
-            let s = self.places.iter_mut().flatten().find(|s| s.number == session && s.process == process).ok_or(Error::Unknown)?;
+            let s = self.places.iter_mut().filter(|s| s.number != 0).find(|s| s.number == session && s.process == process).ok_or(Error::Unknown)?;
             if *s.plays_on.get_or_insert(device) != device {
                 return Err(Error::Value);
             }
@@ -305,7 +331,7 @@ impl Sessions {
     pub fn to_send(&mut self, process: u64, number: u64) -> Option<[f32; CHANNELS]> {
         let e = self.streams.iter_mut().flatten().find(|e| e.number == number && e.process == process && !e.sent)?;
         e.sent = true;
-        let factors = self.places.iter().flatten().find(|s| s.number == e.session).map_or([1.0; CHANNELS], Session::factors);
+        let factors = self.places.iter().filter(|s| s.number != 0).find(|s| s.number == e.session).map_or([1.0; CHANNELS], Session::factors);
         let mut out = [0.0; CHANNELS];
         for ((o, own), f) in out.iter_mut().zip(e.own).zip(factors) {
             *o = own.get() * f;
@@ -327,8 +353,9 @@ impl Sessions {
     /// The program has ended.
     pub fn end_of(&mut self, process: u64) {
         for p in &mut self.places {
-            if let Some(s) = p.take_if(|s| s.process == process) {
-                self.limits.give_back(s.number);
+            if p.number != 0 && p.process == process {
+                self.limits.give_back(p.number);
+                *p = Session::FREE;
             }
         }
         for p in &mut self.streams {
@@ -340,17 +367,11 @@ impl Sessions {
         self.streams.iter_mut().flatten().find(|e| e.number == number && e.process == process)
     }
 
-    /// Looks at the streams of a session again.
+    /// Looks at the streams of a session again. One without streams stays inactive until its program ends, as on Windows 11.
     fn count(&mut self, session: u64) {
-        let mut streams = self.streams.iter().flatten().filter(|e| e.session == session).peekable();
-        let state = if streams.peek().is_none() {
-            State::Expired
-        } else if streams.any(|e| e.running) {
-            State::Active
-        } else {
-            State::Inactive
-        };
-        if let Some(s) = self.places.iter_mut().flatten().find(|s| s.number == session && s.state != state) {
+        let plays = self.streams.iter().flatten().any(|e| e.session == session && e.running);
+        let state = if plays { State::Active } else { State::Inactive };
+        if let Some(s) = self.places.iter_mut().filter(|s| s.number != 0).find(|s| s.number == session && s.state != state) {
             s.state = state;
             s.version = s.version.wrapping_add(1);
         }
@@ -438,7 +459,6 @@ mod tests {
         let volume = Change::Master(level(0.5));
         for (a, why) in [
             (asker(2, b"u", 1, false), "may only play"),
-            (asker(3, b"v", 1, true), "another user"),
             (asker(4, b"u", 2, true), "another Windows session"),
         ] {
             assert_eq!(t.read(&a, n).err(), Some(Error::Unknown), "{why}");
@@ -447,6 +467,7 @@ mod tests {
             assert_eq!(t.read(&a, 77).err(), Some(Error::Unknown), "same answer as for one that is not there");
             assert_eq!(t.add_stream(a.who.process, n, 1, 1), Err(Error::Unknown));
         }
+        assert!(t.read(&asker(3, b"v", 1, true), n).is_ok(), "another user in the same Windows session");
         let mixer = asker(5, b"u", 1, true);
         assert_eq!(t.change(&mixer, n, &volume), Ok(true));
         assert_eq!(t.change(&mixer, n, &volume), Ok(false), "nothing new");
@@ -468,6 +489,14 @@ mod tests {
         t.change(&a, n, &Change::Mute(true)).unwrap();
         assert_eq!(t.read(&a, n).unwrap().factors(), [0.0; CHANNELS]);
         assert_eq!(t.read(&a, n).unwrap().master, level(0.5), "mute keeps the volume");
+    }
+
+    #[test]
+    fn icons() {
+        for (path, bad) in [("C:\\a.ico", false), ("%SystemRoot%\\a.dll,-1", false), ("@a.dll,-1", false), ("\\a.ico", false), ("", false), ("/", false),
+            ("\\\\pc\\a.ico", true), ("//pc/a", true), ("\\/pc", true), ("@\"\\\\pc\\a", true), (" \\\\?\\UNC\\pc", true), ("\\??\\UNC\\pc", true)] {
+            assert_eq!(is_on_network(text::<260>(path).get()), bad, "{path}");
+        }
     }
 
     #[test]
@@ -493,12 +522,12 @@ mod tests {
         t.remove_stream(1, 10);
         assert_eq!(look(&t), (State::Inactive, 3));
         t.remove_stream(1, 11);
-        assert_eq!(look(&t), (State::Expired, 4));
+        assert_eq!(look(&t), (State::Inactive, 3));
         t.add_stream(1, n, 13, 7).unwrap();
-        assert_eq!(look(&t), (State::Inactive, 5), "used again");
+        assert_eq!(look(&t), (State::Inactive, 3), "used again");
         t.runs(1, 13, true);
         t.remove_stream(1, 13);
-        assert_eq!(look(&t), (State::Expired, 7), "one that goes while it plays");
+        assert_eq!(look(&t), (State::Inactive, 5), "one that goes while it plays");
     }
 
     #[test]

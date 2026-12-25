@@ -67,6 +67,7 @@ if(LIBERNT_ENABLE_RUST)
             NtQueryObject
             OpenProcessToken
             OpenThreadToken
+            QueryFullProcessImageNameW
             ReadFile
             RegisterEventSourceW
             ReleaseSRWLockExclusive
@@ -114,7 +115,7 @@ if(LIBERNT_ENABLE_RUST)
     endif()
     add_importlibs(audiosrv rpcrt4 cfgmgr32)
 endif()
-add_importlibs(audiosrv advapi32 user32 msvcrt kernel32 ntdll)
+add_importlibs(audiosrv advapi32 user32 msvcrt kernel32_vista kernel32 ntdll)
 add_pch(audiosrv audiosrv.h SOURCE)
 add_dependencies(audiosrv audioevent)
 add_cd_file(TARGET audiosrv DESTINATION reactos/system32 FOR all)

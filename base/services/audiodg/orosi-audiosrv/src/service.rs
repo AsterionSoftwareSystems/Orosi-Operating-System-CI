@@ -14,13 +14,15 @@ use crate::limits::{Limits, Use, Who, REQUESTS, REQUEST_SHARES};
 use crate::list::{Name, LONGEST};
 use crate::programs::{Left, Program, Programs};
 use crate::queue::Queue;
+use crate::sessions::{self, Asker, Path, Sessions};
 use crate::times::SLICE;
+use crate::wire;
 use core::mem::offset_of;
 use core::num::{NonZeroU32, NonZeroU64};
 use orosi_audio_proto::format::{Format, MAX_BYTES};
 use orosi_audio_proto::layout::{EnginePage, FAULTED, INVALIDATED, PAGE};
 use orosi_audio_proto::message::{Answer, Command, Flow, HandleNumber, VOLUMES};
-use orosi_audio_win::caller::{give, take_event, Binding, Caller, User, View};
+use orosi_audio_win::caller::{give, new_guid, program_path, take_event, Binding, Caller, User, View};
 use orosi_audio_win::child::Rights;
 use orosi_audio_win::handle::{Event, Handle};
 use orosi_audio_win::lock::{Lock, Once};
@@ -41,6 +43,9 @@ const ENDPOINT: &str = "OrosiAudio";
 /// do is decided for each request.
 const ENDPOINT_ACCESS: &str = "D:P(A;;GRGW;;;WD)(A;;GRGW;;;RC)(A;;GRGW;;;AC)(A;;GRGW;;;S-1-15-2-2)(A;;GA;;;SY)S:(ML;;NW;;;S-1-16-0)";
 const CONNECTIONS: Connections = Connections { process: 8, user: 128, weak_user: 64, all: 512 };
+
+/// Locked only for moments and never while something else is waited for. Where both are needed, the programs are locked first.
+static SESSIONS: Lock<Sessions> = Lock::new(Sessions::new());
 
 struct System(&'static Endpoints);
 
@@ -138,7 +143,9 @@ impl Host for System {
 
 struct Connected {
     process: Handle,
+    process_id: u32,
     user: User,
+    windows_session: u32,
     weak: bool,
     boxed: bool,
     may_record: bool,
@@ -277,6 +284,27 @@ impl Service {
         event
     }
 
+    /// Works on the sessions as this program. They need no engine, so nobody waits for the hub.
+    fn sessions<T>(&self, program: u64, f: impl FnOnce(&mut Sessions, &Asker) -> Result<T, sessions::Error>) -> Result<T, Error> {
+        let run = |c: &Connected, who: Who| f(&mut SESSIONS.lock(), &Asker { who, windows_session: c.windows_session, others: c.may_record });
+        self.programs.lock().with(program, run).ok_or(Error::Unknown)?.map_err(|e| match e {
+            sessions::Error::Unknown => Error::Unknown,
+            sessions::Error::Value => Error::BadRequest,
+            sessions::Error::Full => Error::Memory,
+        })
+    }
+
+    fn open_session(&self, program: u64, wanted: &wire::OpenSession) -> Result<u64, Error> {
+        let wanted = wanted.parse().map_err(|_| Error::BadRequest)?;
+        let (process, process_id) = self.programs.lock().with(program, |c, _| (c.process.duplicate(), c.process_id)).ok_or(Error::Unknown)?;
+        let process = process.map_err(|_| Error::Memory)?;
+        let mut path = [0; 260];
+        let n = program_path(&process, &mut path);
+        let path = path.get(..n).and_then(Path::new).unwrap_or(Path::EMPTY);
+        let group = new_guid().map_err(|_| Error::Memory)?;
+        self.sessions(program, |all, a| all.open(a, &wanted, process_id, path, group))
+    }
+
     /// The thread of the hub. It never closes a handle that a program has chosen, because that can wait without a limit.
     fn run(&'static self) {
         // so that it still notices an engine that uses up the processor
@@ -322,6 +350,7 @@ impl Service {
             let gone = self.programs.lock().next_gone();
             let Some(number) = gone else { break };
             hub.gone(number, milliseconds());
+            SESSIONS.lock().end_of(number);
             let program = self.programs.lock().remove(number);
             drop(program);
         }
@@ -529,7 +558,7 @@ mod exports {
             Ok(c) => c,
             Err(e) => return (0x8007_0000 | (e.0 & 0xFFFF)) as i32, // HRESULT_FROM_WIN32
         };
-        let number = s.programs.lock().connect(c.process_id, Connected { process: c.process, user: c.user, weak: c.weak, boxed: c.boxed, may_record: c.may_record });
+        let number = s.programs.lock().connect(c.process_id, Connected { process: c.process, process_id: c.process_id, user: c.user, windows_session: c.session, weak: c.weak, boxed: c.boxed, may_record: c.may_record });
         match number.and_then(|n| usize::try_from(n).ok()) {
             Some(n) => {
                 // SAFETY: as promised by the caller.
@@ -616,6 +645,105 @@ mod exports {
         let Some(s) = SERVICE.get() else { return code(Error::NotRunning) };
         let Some(stream) = NonZeroU64::new(stream) else { return code(Error::Unknown) };
         result(s.ask_to_leave(program as usize as u64, Left::Stream(stream)))
+    }
+
+    /// Returns the number of the program's own session, a new one if there is none.
+    ///
+    /// # Safety
+    /// Called by the RPC runtime, which has checked the context and made both.
+    #[no_mangle]
+    pub unsafe extern "C" fn AudioSessionOpen(program: Context, request: *const wire::OpenSession, session: *mut u64) -> i32 {
+        // SAFETY: as promised by the caller. It is not written while the call lasts.
+        let q = unsafe { &*request };
+        let Some(s) = SERVICE.get() else { return code(Error::NotRunning) };
+        match s.open_session(program as usize as u64, q) {
+            Ok(n) => {
+                // SAFETY: as promised by the caller.
+                unsafe { session.write(n) };
+                0
+            }
+            Err(e) => code(e),
+        }
+    }
+
+    /// Sessions on this device whose numbers come after `after`. Less than the most: that was all.
+    ///
+    /// # Safety
+    /// Called by the RPC runtime, which has checked the context and made the rest.
+    #[no_mangle]
+    pub unsafe extern "C" fn AudioSessionList(program: Context, device: *const [u16; 64], after: u64, numbers: *mut [u64; wire::NUMBERS], count: *mut u32) -> i32 {
+        // SAFETY: as promised by the caller. It is not written while the call lasts.
+        let device = unsafe { &*device };
+        let Some(s) = SERVICE.get() else { return code(Error::NotRunning) };
+        let p = program as usize as u64;
+        // measured for an AppContainer
+        if s.programs.lock().with(p, |c, _| c.boxed) == Some(true) {
+            return code(Error::NoRight);
+        }
+        let Some(device) = sessions::Device::new(device).filter(|_| device.contains(&0)) else { return code(Error::BadRequest) };
+        let mut found = [0; wire::NUMBERS];
+        match s.sessions(p, |all, a| Ok(all.list(a, &device, after, &mut found))) {
+            Ok(n) => {
+                // SAFETY: as promised by the caller.
+                unsafe {
+                    numbers.write(found);
+                    count.write(n as u32);
+                }
+                0
+            }
+            Err(e) => code(e),
+        }
+    }
+
+    /// # Safety
+    /// Called by the RPC runtime, which has checked the context and made the place for the result.
+    #[no_mangle]
+    pub unsafe extern "C" fn AudioSessionRead(program: Context, session: u64, reply: *mut wire::SessionReply) -> i32 {
+        let Some(s) = SERVICE.get() else { return code(Error::NotRunning) };
+        match s.sessions(program as usize as u64, |all, a| all.read(a, session).map(wire::SessionReply::from)) {
+            Ok(r) => {
+                // SAFETY: as promised by the caller.
+                unsafe { reply.write(r) };
+                0
+            }
+            Err(e) => code(e),
+        }
+    }
+
+    /// # Safety
+    /// As for `AudioSessionRead`.
+    #[no_mangle]
+    pub unsafe extern "C" fn AudioSessionText(program: Context, session: u64, kind: u32, text: *mut [u16; wire::LONGEST]) -> i32 {
+        let Some(s) = SERVICE.get() else { return code(Error::NotRunning) };
+        match s.sessions(program as usize as u64, |all, a| all.read(a, session).and_then(|s| wire::read_text(s, kind))) {
+            Ok(t) => {
+                // SAFETY: as promised by the caller.
+                unsafe { text.write(t) };
+                0
+            }
+            Err(e) => code(e),
+        }
+    }
+
+    fn change_session(program: Context, session: u64, change: Result<sessions::Change, sessions::Error>) -> i32 {
+        let Some(s) = SERVICE.get() else { return code(Error::NotRunning) };
+        s.sessions(program as usize as u64, |all, a| all.change(a, session, &change?)).map_or_else(code, |_| 0)
+    }
+
+    /// # Safety
+    /// Called by the RPC runtime with eight numbers.
+    #[no_mangle]
+    pub unsafe extern "C" fn AudioSessionChange(program: Context, session: u64, kind: u32, index: u32, values: *const [u32; sessions::CHANNELS]) -> i32 {
+        // SAFETY: as promised by the caller.
+        change_session(program, session, wire::change(kind, index, &unsafe { values.read() }))
+    }
+
+    /// # Safety
+    /// Called by the RPC runtime with a text of that length.
+    #[no_mangle]
+    pub unsafe extern "C" fn AudioSessionSetText(program: Context, session: u64, kind: u32, text: *const [u16; wire::LONGEST]) -> i32 {
+        // SAFETY: as promised by the caller.
+        change_session(program, session, wire::text_change(kind, &unsafe { text.read() }))
     }
 
     /// Before the program opens the device itself, to play alone.

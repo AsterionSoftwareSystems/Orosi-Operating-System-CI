@@ -24,6 +24,7 @@ pub mod queue;
 pub mod service;
 pub mod sessions;
 pub mod times;
+pub mod wire;
 
 /// Only for the library that audiosrv.exe links. The checks of the build make sure that neither is ever reached.
 #[cfg(all(feature = "link", not(test)))]

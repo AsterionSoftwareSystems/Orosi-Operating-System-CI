@@ -262,6 +262,7 @@ extern "system" {
     pub fn GetOverlappedResult(h: Raw, overlapped: *const c_void, bytes: *mut u32, wait: i32) -> i32;
     pub fn GetProcessHeap() -> Raw;
     pub fn GetProcessId(h: Raw) -> u32;
+    pub fn QueryFullProcessImageNameW(process: Raw, flags: u32, to: *mut u16, chars: *mut u32) -> i32;
     pub fn GetSystemDirectoryW(to: *mut u16, chars: u32) -> u32;
     pub fn GetTickCount64() -> u64;
     pub fn HeapAlloc(heap: Raw, flags: u32, bytes: usize) -> Raw;

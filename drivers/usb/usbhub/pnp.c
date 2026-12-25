@@ -3255,7 +3255,6 @@ USBH_PdoRemoveDevice(IN PUSBHUB_PORT_PDO_EXTENSION PortExtension,
             {
                 /* The device is still plugged in: its object stays and answers queries, so that it can be started again. */
                 PortExtension->PortPdoFlags |= USBHUB_PDO_FLAG_REMOVED;
-                PortExtension->CurrentPowerState.DeviceState = PowerDeviceD3;
                 PortExtension->HubExtension = HubExtension;
             }
             else if (PortData->DeviceObject == PortDevice)

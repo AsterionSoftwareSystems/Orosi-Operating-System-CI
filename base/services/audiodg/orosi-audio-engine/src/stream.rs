@@ -8,7 +8,7 @@ use alloc::vec::Vec;
 use core::num::NonZeroU32;
 use orosi_audio_dsp::channels::Matrix;
 use orosi_audio_dsp::format::decode;
-use orosi_audio_dsp::mix::{add, Gain};
+use orosi_audio_dsp::mix::{add, Gain, Volumes};
 use orosi_audio_dsp::resample::Resampler;
 use orosi_audio_dsp::{zeroed, Refused};
 use orosi_audio_proto::counter::{Fault, Reader, Span};
@@ -16,16 +16,18 @@ use orosi_audio_proto::format::Format;
 
 /// Shared memory and event of one stream. Every call works on plain copies.
 pub trait Port {
-    /// The program's counter, read once.
+    /// The program's counter, read once: frames that it has written, or read if it records.
     fn written(&mut self) -> u64;
     /// Copies samples out of the ring. Offsets are inside the ring, `out` never crosses its end.
     fn copy(&mut self, offset: usize, out: &mut [u8]);
+    /// For a recording: copies samples into the ring, in the same way.
+    fn store(&mut self, offset: usize, samples: &[u8]);
     fn publish(&mut self, status: Status);
-    /// Tells the program that there is room again.
+    /// Tells the program that there is room again, or sound.
     fn signal(&mut self);
 }
 
-/// What the program may see.
+/// What the program may see. For a recording, `consumed` is what was written for it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Status {
     pub consumed: u64,
@@ -63,6 +65,8 @@ pub struct Stream<P> {
     map: Matrix,
     gain: Gain,
     history: History,
+    /// device frames by which the rate converter is late
+    late: u64,
     /// value of the counter at the last reset
     base: u64,
     heard: u64,
@@ -98,8 +102,9 @@ impl<P: Port> Stream<P> {
             state: State::Stopped,
             reader: Reader::new(capacity),
             map: Matrix::new(format.channels(), format.mask(), device.channels(), device.mask()).ok_or(Refused::Unsupported)?,
-            gain: Gain::new(1.0),
+            gain: Gain::full(),
             history: History::default(),
+            late: resampler.as_ref().map_or(0, |r| r.delay_frames() as u64 * u64::from(device.rate()) / u64::from(format.rate())),
             base: 0,
             heard: 0,
             time: 0,
@@ -157,8 +162,12 @@ impl<P: Port> Stream<P> {
         true
     }
 
-    pub fn set_gain(&mut self, v: f32) -> bool {
-        self.gain.set(v)
+    pub fn set_volumes(&mut self, v: Volumes) -> bool {
+        let ok = self.gain.set(v);
+        if self.state != State::Running {
+            self.gain.arrive();
+        }
+        ok
     }
 
     pub fn port(&mut self) -> &mut P {
@@ -205,17 +214,18 @@ impl<P: Port> Stream<P> {
             Some(r) => {
                 let out = self.at_rate.get_mut(..frames * channels).ok_or(Fault)?;
                 r.process(input, out);
-                &*out
+                out
             }
-            None => &*input,
+            None => input,
         };
         let mapped = self.mapped.get_mut(..frames * device_channels).ok_or(Fault)?;
+        self.gain.apply(source, channels);
         self.map.apply(source, mapped);
-        add(mix, mapped, device_channels, &mut self.gain);
-        if got > 0 {
-            let part = (frames as u64 * got as u64).div_ceil(want as u64);
-            let late = self.resampler.as_ref().map_or(0, |r| r.delay_frames() as u64 * frames as u64 / want as u64);
-            self.history.note((mixed + late, mixed + late + part), (from - self.base, from - self.base + got as u64));
+        add(mix, mapped);
+        // at a very low rate a period can need no new frame, which is not a gap
+        if got > 0 || want == 0 {
+            let part = if got == want { frames as u64 } else { (frames as u64 * got as u64).div_ceil(want as u64) };
+            self.history.note((mixed, mixed + part), (from - self.base, from - self.base + got as u64), self.late);
         }
         Ok(())
     }
@@ -260,6 +270,7 @@ mod memory_tests {
             0
         }
         fn copy(&mut self, _: usize, _: &mut [u8]) {}
+        fn store(&mut self, _: usize, _: &[u8]) {}
         fn publish(&mut self, _: Status) {}
         fn signal(&mut self) {}
     }

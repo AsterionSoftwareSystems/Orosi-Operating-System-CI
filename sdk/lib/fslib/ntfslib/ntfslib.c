@@ -473,6 +473,29 @@ static const PCSTR NtfsShapeInvariantNames[] =
  * detection messages are capped when the output is not verbose.
  */
 static
+VOID
+NtfsReportName(
+    IN PFMIFSCALLBACK Callback,
+    IN PCWSTR Name)
+{
+    CHAR Text[200];
+    ULONG Length;
+
+    /* In parts, a path can be longer than one line of output */
+    for (SIZE_T Left = wcslen(Name); Left;)
+    {
+        ULONG Count = (ULONG)min(Left, 60);
+
+        Length = 0;
+        RtlUnicodeToMultiByteN(Text, sizeof(Text) - 1, &Length, (PWCH)Name, Count * sizeof(WCHAR));
+        Text[Length] = ANSI_NULL;
+        NtfsFormatReport(Callback, "%s", Text);
+        Name += Count;
+        Left -= Count;
+    }
+}
+
+static
 BOOLEAN
 NtfsIsRepairOutcome(
     IN NtfsCheckEvent Event)
@@ -505,6 +528,17 @@ NtfsIsRepairOutcome(
         case NtfsCheckAttributeDeleted:
         case NtfsCheckAttributesTruncated:
         case NtfsCheckDamagedFileName:
+        case NtfsCheckLogPartlyReplayed:
+        case NtfsCheckLogRepairResumed:
+        case NtfsCheckMirrorRepaired:
+        case NtfsCheckIndexFileMade:
+        case NtfsCheckUsnCleared:
+        case NtfsCheckObjectIdDeleted:
+        case NtfsCheckStreamPartZeroed:
+        case NtfsCheckStreamEmptied:
+        case NtfsCheckAttributesCorrected:
+        case NtfsCheckValidLengthLowered:
+        case NtfsCheckSecurityIndexFixed:
             return TRUE;
         default:
             return FALSE;
@@ -597,6 +631,7 @@ NtfsCheckReport(
     switch (Event)
     {
         case NtfsCheckRecordCorrupt:
+        case NtfsCheckFreeRecordTorn:
             NtfsFormatReport(Check->Callback, "File record segment %I64X is corrupt.\n", Argument1);
             break;
         case NtfsCheckRecordBitmap:
@@ -683,7 +718,7 @@ NtfsCheckReport(
             break;
         case NtfsCheckCrossLinkResolved:
             NtfsFormatReport(Check->Callback,
-                             "Moved the shared clusters of file %I64X to cluster 0x%I64x.\n",
+                             "File %I64X got a copy of the shared clusters at 0x%I64x. Its content may be that of the other file.\n",
                              Argument1, Argument2);
             break;
         case NtfsCheckLostAndFound:
@@ -717,7 +752,16 @@ NtfsCheckReport(
                              Argument2, Argument1);
             break;
         case NtfsCheckDataAttributeInserted:
-            NtfsFormatReport(Check->Callback, "Inserting data attribute into file %I64X.\n", Argument1);
+            NtfsFormatReport(Check->Callback, "Inserting data attribute into file %I64X. The file is empty now.\n", Argument1);
+            break;
+        case NtfsCheckLogPartlyReplayed:
+            NtfsFormatReport(Check->Callback, "The log was applied except for %I64u changes to half written records.\n", Argument1);
+            break;
+        case NtfsCheckMirrorRepaired:
+            NtfsFormatReport(Check->Callback, "Correcting errors in the master file table (MFT) mirror.\n");
+            break;
+        case NtfsCheckLogRepairResumed:
+            NtfsFormatReport(Check->Callback, "An earlier repair was interrupted. The log is not used.\n");
             break;
         case NtfsCheckDamagedFileName:
         {
@@ -727,12 +771,45 @@ NtfsCheckReport(
 
             RtlUnicodeToMultiByteN(Text, sizeof(Text) - 1, &Length, (PWCH)Name, (ULONG)(wcslen(Name) * sizeof(WCHAR)));
             Text[Length] = ANSI_NULL;
-            NtfsFormatReport(Check->Callback, "The data of file %I64X (%s) is damaged and cannot be kept.\n", Argument1, Text);
+            NtfsFormatReport(Check->Callback, "The data of file %I64X (%s) is damaged.\n", Argument1, Text);
             break;
         }
+        case NtfsCheckStreamPartLost:
+        case NtfsCheckStreamPartZeroed:
+        case NtfsCheckStreamEmptied:
+        {
+            PNtfsCheckStreamPart Part = (PNtfsCheckStreamPart)(ULONG_PTR)Argument2;
+
+            NtfsFormatReport(Check->Callback, "File %I64X, ", Argument1);
+            NtfsReportName(Check->Callback, Part->Path);
+            if (Part->Stream[0])
+            {
+                NtfsFormatReport(Check->Callback, ":");
+                NtfsReportName(Check->Callback, Part->Stream);
+            }
+            NtfsFormatReport(Check->Callback, "\n");
+            if (Event == NtfsCheckStreamPartLost)
+                NtfsFormatReport(Check->Callback, "    A part of its data was lost with a damaged file record.\n");
+            else if (Event == NtfsCheckStreamPartZeroed)
+                NtfsFormatReport(Check->Callback, "    Bytes %I64u to %I64u are lost and read as zeros now. The rest is unchanged.\n",
+                                 Part->FirstByte, Part->LastByte);
+            else
+                NtfsFormatReport(Check->Callback, "    The data is damaged and could not be kept.\n");
+            break;
+        }
+        case NtfsCheckValidLengthLowered:
+            NtfsFormatReport(Check->Callback, "Please look at file %I64X: its end may hold old content.\n", Argument1);
+            break;
+        case NtfsCheckAttributeListIncomplete:
+            NtfsFormatReport(Check->Callback, "The attribute list of file %I64X is not complete.\n", Argument1);
+            break;
+        case NtfsCheckAttributesCorrected:
+            NtfsFormatReport(Check->Callback, "Corrected sizes of %I64u attribute(s) in file record segment %I64X. The data is kept.\n",
+                             Argument2, Argument1);
+            break;
         case NtfsCheckAttributeDeleted:
             NtfsFormatReport(Check->Callback,
-                             "Deleted %I64u corrupt data attributes from file record segment %I64X.\n",
+                             "Deleted %I64u corrupt data attributes from file record segment %I64X. That data could not be kept.\n",
                              Argument2, Argument1);
             break;
         case NtfsCheckAttributesTruncated:
@@ -789,6 +866,32 @@ NtfsCheckReport(
             NtfsFormatReport(Check->Callback,
                              "Rebuilding index $I30 of file %I64X (%I64u blocks dropped).\n",
                              Argument1, Argument2);
+            break;
+        case NtfsCheckIndexFileMade:
+            NtfsFormatReport(Check->Callback,
+                             Argument2 ? "Creating reparse point file %I64X.\n" : "Creating object id file %I64X.\n",
+                             Argument1);
+            break;
+        case NtfsCheckIndexFileNotMade:
+            NtfsFormatReport(Check->Callback, "The %s file could not be created (status %08I64X).\n",
+                             Argument1 ? "reparse point" : "object id", Argument2);
+            break;
+        case NtfsCheckSecurityIndexBad:
+            NtfsFormatReport(Check->Callback, "Index %s of the security file is damaged or incomplete.\n",
+                             Argument1 ? "$SII" : "$SDH");
+            break;
+        case NtfsCheckSecurityIndexFixed:
+            NtfsFormatReport(Check->Callback, "Index %s of the security file was repaired, %I64u entries added.\n",
+                             Argument1 ? "$SII" : "$SDH", Argument2);
+            break;
+        case NtfsCheckUsnNotCleared:
+            NtfsFormatReport(Check->Callback, "The change journal number of %I64u files could not be cleared.\n", Argument1);
+            break;
+        case NtfsCheckObjectIdDeleted:
+            NtfsFormatReport(Check->Callback, "Deleted the duplicate object id of file %I64X.\n", Argument1);
+            break;
+        case NtfsCheckUsnCleared:
+            NtfsFormatReport(Check->Callback, "Cleared the change journal number of %I64u files.\n", Argument1);
             break;
         case NtfsCheckIndexDuplicateEntry:
             NtfsFormatReport(Check->Callback,
@@ -996,7 +1099,9 @@ NtfsChkdsk(
     if (NT_SUCCESS(Status))
     {
         NtfsSetReadOnlyMode(Locked ? FALSE : TRUE);
+        NtfsSetLogRepairMode(Locked);
         Status = NtfsProbePartitionAndOpenVolume(BytesPerSector, &Volume);
+        NtfsSetLogRepairMode(FALSE);
         NtfsSetReadOnlyMode(FALSE);
     }
     /* The on-disk flag of a read-write mount is the mount's own marker, not a check request: when the mounted file system

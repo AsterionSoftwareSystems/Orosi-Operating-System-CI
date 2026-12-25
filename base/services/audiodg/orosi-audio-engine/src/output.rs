@@ -25,6 +25,8 @@ pub struct Position {
     pub play: u32,
     /// The device has read everything before this one already.
     pub read: u32,
+    /// Frames played since `prepare`, if the device counts them. Then nothing has to be found out with the clock.
+    pub total: Option<u64>,
 }
 
 pub trait Device {
@@ -75,20 +77,29 @@ struct Track {
     time: Option<u64>,
     /// for how long the position has not moved, and how often that was seen
     still: (u64, u32),
+    /// of a device that counts: its last number, and by how much it was more than twice as fast as the clock, in frames
+    /// times `steps`, so that nothing is lost by rounding
+    total: u64,
+    ahead: u128,
 }
 
 impl Track {
     /// A device whose position does not move for half a second is broken. Fewer looks than this say too little.
     const LOOKS: u32 = 10;
 
-    fn update(&mut self, play: u64, now: u64) -> Result<(), Failed> {
-        let size = self.size;
+    fn update(&mut self, p: Position, now: u64) -> Result<(), Failed> {
+        let (play, size) = (u64::from(p.play), self.size);
         let before = self.time.replace(now).unwrap_or(now);
         let elapsed = u128::from(now.saturating_sub(before)) * u128::from(self.rate) / u128::from(self.steps);
         let elapsed = elapsed.min(u128::from(u64::MAX / 4)) as u64;
-        let moved = (play % size + size - self.offset) % size;
-        // some devices go back by a few frames now and then
-        let back = moved > elapsed + size / 2;
+        let (moved, back) = match p.total {
+            Some(total) => (total.saturating_sub(self.total), false),
+            None => {
+                let moved = (play % size + size - self.offset) % size;
+                // some devices go back by a few frames now and then
+                (moved, moved > elapsed + size / 2)
+            }
+        };
         if moved == 0 || back {
             // no look counts for more than half a buffer: the computer may have slept, or the device has made a whole turn
             let half = (u128::from(size) * u128::from(self.steps) / u128::from(self.rate.max(1) * 2)) as u64;
@@ -100,9 +111,19 @@ impl Track {
         } else {
             self.still = (0, 0);
         }
+        if let Some(total) = p.total {
+            self.total = self.total.max(total);
+            // The clock of the device may be a little faster than ours, for days. Only one that plays nothing and gives
+            // everything back at once is far beyond twice the speed, and the thread would never rest.
+            let time = u128::from(now.saturating_sub(before)) * u128::from(self.rate) * 2;
+            self.ahead = (self.ahead + u128::from(moved) * u128::from(self.steps)).saturating_sub(time);
+            if self.ahead > u128::from(self.rate) * u128::from(self.steps) {
+                return Err(Failed);
+            }
+        }
         if !back {
             // whole turns that nobody has seen, but only if the clock clearly shows one
-            let turns = (elapsed + size / 4).saturating_sub(moved) / size;
+            let turns = if p.total.is_some() { 0 } else { (elapsed + size / 4).saturating_sub(moved) / size };
             self.offset = play % size;
             self.played += moved + turns * size;
         }
@@ -131,6 +152,8 @@ pub struct Output<D, P> {
     out: Vec<u8>,
     waiting: u32,
     gaps: u64,
+    /// `written` at the last gap of a device that counts. Until there is more, it is still the same gap.
+    empty_at: Option<u64>,
 }
 
 impl<D: Device, P: Port> Output<D, P> {
@@ -140,7 +163,7 @@ impl<D: Device, P: Port> Output<D, P> {
             return Err(Refused::Unsupported);
         }
         let out = zeroed(mixer.period_frames() as usize * mixer.device().frame_bytes() as usize)?;
-        Ok(Self { device, mixer, track: None, steps, active: 0, out, waiting: 0, gaps: 0 })
+        Ok(Self { device, mixer, track: None, steps, active: 0, out, waiting: 0, gaps: 0, empty_at: None })
     }
 
     pub fn mixer(&mut self) -> &mut Mixer<P> {
@@ -182,19 +205,27 @@ impl<D: Device, P: Port> Output<D, P> {
             return if running { self.begin(clock()) } else { Ok(Next::Sleep) };
         }
         let (p, now) = self.look(&mut clock)?;
+        let written = self.written();
         let Some(track) = &mut self.track else { return Ok(Next::Sleep) };
-        track.update(u64::from(p.play), now)?;
+        let (queued, before) = (written.saturating_sub(track.played), track.time.unwrap_or(now));
+        track.update(p, now)?;
+        // more time has passed than there was sound to play
+        let dry = u128::from(now.saturating_sub(before)) * u128::from(track.rate) > u128::from(queued) * u128::from(track.steps);
         let (played, size) = (track.played, track.size);
         let taken = (u64::from(p.read) + size - u64::from(p.play) % size) % size;
         // a device that has read more than half of the buffer ahead would leave no room at all
         let first = played + taken.min(size / 2);
-        let written = self.written();
         if first > written {
             self.gaps += 1;
             let late = first - written;
             let dropped = late.min(self.waiting.into());
             self.waiting -= dropped as u32;
             self.mixer.skip(late - dropped);
+        } else if p.total.is_some() && (played == written || dry) && self.empty_at != Some(written) {
+            // Such a device waits when it has nothing left, so nothing is skipped. After a pause its packets may come back
+            // one by one, and then only the time shows that it had nothing to play.
+            self.gaps += 1;
+            self.empty_at = Some(written);
         }
         self.fill(played, now);
         if running {
@@ -214,7 +245,7 @@ impl<D: Device, P: Port> Output<D, P> {
         let offset = u64::from(self.device.position()?.play) % size;
         self.waiting = 0;
         let played = self.mixer.mixed();
-        self.track = Some(Track { size, rate: u64::from(self.mixer.device().rate()), steps: self.steps, offset, played, time: None, still: (0, 0) });
+        self.track = Some(Track { size, rate: u64::from(self.mixer.device().rate()), steps: self.steps, offset, played, time: None, still: (0, 0), total: 0, ahead: 0 });
         self.fill(played, now);
         self.active = self.mixer.mixed();
         self.device.play()?;
@@ -295,6 +326,7 @@ mod tests {
                 f.copy_from_slice(&[v[0], v[1], v[0], v[1]]);
             }
         }
+        fn store(&mut self, _: usize, _: &[u8]) {}
         fn publish(&mut self, status: Status) {
             self.0.borrow_mut().status = status;
         }
@@ -334,7 +366,7 @@ mod tests {
             let s = self.0.borrow();
             let size = s.buffer.len() as u64;
             let ahead = if s.playing { s.ahead } else { 0 };
-            if s.broken { Err(Failed) } else { Ok(Position { play: ((s.at + size - u64::from(s.back)) % size) as u32, read: ((s.at + ahead) % size) as u32 }) }
+            if s.broken { Err(Failed) } else { Ok(Position { play: ((s.at + size - u64::from(s.back)) % size) as u32, read: ((s.at + ahead) % size) as u32, total: None }) }
         }
         fn write(&mut self, frame: u32, samples: &[u8]) {
             let mut s = self.0.borrow_mut();
@@ -654,5 +686,43 @@ mod tests {
         ] {
             assert!(!buffer_is_usable(address, bytes, frame, period), "{address:#x} {bytes} {frame} {period}");
         }
+    }
+
+    /// Looks at a device that counts, two or three times in each period and at uneven times. Its clock is faster than ours by
+    /// `faster` millionths. Gives the period in which it was called broken.
+    fn count(rate: u64, period: u64, faster: u64, periods: u64) -> Option<u64> {
+        const STEPS: u64 = 10_000_000;
+        let mut t = Track { size: period * 4, rate, steps: STEPS, offset: 0, played: 0, time: None, still: (0, 0), total: 0, ahead: 0 };
+        let mut dice = 1u64;
+        for k in 1..=periods {
+            let time = |frames: u64| (u128::from(frames) * u128::from(STEPS) * 1_000_000 / (u128::from(rate) * u128::from(1_000_000 + faster))) as u64;
+            for look in 0..2 + k % 2 {
+                dice = dice.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+                let now = time(k * period) + look * time(period) / 4 + (dice >> 33) % (time(period) / 8);
+                let play = (k * period % (period * 4)) as u32;
+                if t.update(Position { play, read: play, total: Some(k * period) }, now).is_err() {
+                    return Some(k);
+                }
+            }
+        }
+        assert_eq!(t.played, periods * period);
+        None
+    }
+
+    #[test]
+    fn a_device_with_a_fast_clock_plays_for_a_day() {
+        const DAY: u64 = 24 * 3600 * 100;
+        for (rate, period) in [(48_000, 480), (44_100, 441)] {
+            for faster in [0, 200, 5_000] {
+                assert_eq!(count(rate, period, faster, DAY), None, "{rate} Hz, {faster}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_device_that_gives_everything_back_at_once_is_found() {
+        // a hundred times too fast: broken after a little more than a second of sound
+        let k = count(48_000, 480, 99_000_000, 1_000).unwrap();
+        assert!((100..200).contains(&k), "{k}");
     }
 }

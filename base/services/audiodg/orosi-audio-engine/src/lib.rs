@@ -15,5 +15,7 @@ extern crate std;
 pub mod history;
 pub mod mixer;
 pub mod output;
+pub mod packets;
 pub mod stream;
+pub mod tap;
 pub mod work;

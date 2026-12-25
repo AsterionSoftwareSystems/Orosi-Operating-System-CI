@@ -196,8 +196,9 @@ static void check_present(HANDLE token, PCWSTR step, REGSAM view, BOOL present, 
 {
     WCHAR path[512], value[MAX_PATH];
     HANDLE file, thread_token;
-    DWORD attributes;
+    DWORD attributes, estimated, size;
     UINT i;
+    HKEY key;
 
     ok(key_exists(HKEY_LOCAL_MACHINE, UNINSTALL_KEY, view) == present, "%ls: Uninstall key of the machine\n", step);
     ok(!key_exists(HKEY_CURRENT_USER, UNINSTALL_KEY, view), "%ls: Uninstall key of the user\n", step);
@@ -224,6 +225,14 @@ static void check_present(HANDLE token, PCWSTR step, REGSAM view, BOOL present, 
     ok(!wcscmp(value, L"msi_apitest peruser"), "%ls: DisplayName '%ls'\n", step, value);
     get_string(UNINSTALL_KEY, L"UninstallString", view, value, sizeof(value));
     ok(!wcsicmp(value, L"MsiExec.exe /I" PRODUCT), "%ls: UninstallString '%ls'\n", step, value);
+    estimated = 0;
+    size = sizeof(estimated);
+    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, UNINSTALL_KEY, 0, KEY_QUERY_VALUE | view, &key) == ERROR_SUCCESS)
+    {
+        RegQueryValueExW(key, L"EstimatedSize", NULL, NULL, (BYTE *)&estimated, &size);
+        RegCloseKey(key);
+    }
+    ok(estimated != 0, "%ls: no EstimatedSize\n", step);
 
     StringCbPrintfW(path, sizeof(path), INSTALLER_KEY L"UserData\\%ls\\Products\\" SQUASHED L"\\InstallProperties", UserSid);
     ok(get_string(path, L"LocalPackage", KEY_WOW64_64KEY, local_package, MAX_PATH * sizeof(WCHAR)), "%ls: LocalPackage\n", step);

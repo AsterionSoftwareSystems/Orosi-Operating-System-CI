@@ -614,6 +614,10 @@ HKCU,"Keyboard Layout\Preload"
 HKLM,"SYSTEM\CurrentControlSet\Services\DiagData"
 HKLM,"SOFTWARE\Orosi\DiagnosticData"
 HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\DataCollection","AllowTelemetry"
+; a default that has changed: removed only while it has the old number and the value named last is absent
+HKLM,"SYSTEM\CurrentControlSet\Control\CrashControl","AutoReboot",0,"OrosiAutoRebootDefault"
+; The page now opens inside Control Panel, not through this verb
+HKLM,"SOFTWARE\Classes\CLSID\{7b81be6a-ce2b-4676-a29e-eb907a5126c5}\Shell"
 
 ; Files and directories of such a component, named relative to the system root.
 ; A second field of "dir" removes a directory and everything under it.

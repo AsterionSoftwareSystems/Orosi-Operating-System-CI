@@ -41,6 +41,7 @@ pub const GENERIC_READ: u32 = 0x8000_0000;
 pub const GENERIC_WRITE: u32 = 0x4000_0000;
 pub const OPEN_EXISTING: u32 = 3;
 
+pub const TOKEN_DUPLICATE: u32 = 2;
 pub const TOKEN_QUERY: u32 = 8;
 pub const TOKEN_USER: u32 = 1;
 pub const TOKEN_SESSION_ID: u32 = 12;
@@ -50,10 +51,10 @@ pub const PROCESS_QUERY_INFORMATION: u32 = 0x400;
 pub const SYNCHRONIZE: u32 = 0x10_0000;
 pub const DUPLICATE_SAME_ACCESS: u32 = 2;
 pub const PAGE_READWRITE: u32 = 4;
-pub const EVENTLOG_ERROR_TYPE: u16 = 1;
 pub const DUPLICATE_CLOSE_SOURCE: u32 = 1;
 pub const FILE_SHARE_READ: u32 = 1;
 pub const FILE_SHARE_WRITE: u32 = 2;
+pub const ERROR_IO_INCOMPLETE: u32 = 996;
 pub const ERROR_IO_PENDING: u32 = 997;
 
 #[repr(C, align(4))]
@@ -156,6 +157,8 @@ const _: () = assert!(size_of::<StartupInfoEx>() == 72 && size_of::<ExtendedLimi
 
 #[link(name = "advapi32")]
 extern "system" {
+    pub fn AccessCheck(descriptor: *const c_void, token: Raw, access: u32, mapping: *const u32, privileges: *mut c_void, bytes: *mut u32, granted: *mut u32, passed: *mut i32) -> i32;
+    pub fn DuplicateToken(h: Raw, level: u32, copy: *mut Raw) -> i32;
     pub fn ConvertStringSecurityDescriptorToSecurityDescriptorW(text: *const u16, revision: u32, to: *mut Raw, bytes: *mut u32) -> i32;
     pub fn CreateProcessAsUserW(token: Raw, program: *const u16, line: *mut u16, process: *const SecurityAttributes, thread: *const SecurityAttributes,
         inherit: i32, flags: u32, environment: *const c_void, directory: *const u16, startup: *const StartupInfoEx, made: *mut ProcessInformation) -> i32;
@@ -180,6 +183,7 @@ extern "system" {
 
 #[link(name = "ntdll")]
 extern "system" {
+    pub fn RtlDllShutdownInProgress() -> u8;
     pub fn NtQueryObject(h: Raw, class: u32, to: *mut c_void, bytes: u32, got: *mut u32) -> i32;
 }
 
@@ -211,8 +215,24 @@ extern "system" {
     pub fn CM_Get_Device_Interface_ListW(class: *const Guid, instance: *const u16, to: *mut u16, chars: u32, flags: u32) -> u32;
 }
 
+/// RPC_SECURITY_QOS_V3_W
+#[repr(C)]
+pub struct ServerQuality {
+    pub version: u32,
+    pub capabilities: u32,
+    pub identity: u32,
+    pub impersonation: u32,
+    pub kind: u32,
+    pub credentials: *const c_void,
+    pub server: *const c_void,
+}
+
 #[link(name = "rpcrt4")]
 extern "system" {
+    pub fn RpcBindingFree(binding: *mut Raw) -> i32;
+    pub fn RpcBindingFromStringBindingW(text: *const u16, binding: *mut Raw) -> i32;
+    pub fn RpcBindingSetAuthInfoExW(binding: Raw, name: *const u16, level: u32, kind: u32, identity: *const c_void, authority: u32, quality: *const ServerQuality) -> i32;
+    pub fn RpcSsDestroyClientContext(context: *mut Raw) -> i32;
     pub fn I_RpcServerSetConnectionLimits(endpoint: *const u16, process: u32, user: u32, weak_user: u32, all: u32) -> i32;
     pub fn I_RpcOpenClientProcess(binding: Raw, access: u32, process: *mut Raw) -> i32;
     pub fn RpcImpersonateClient(binding: Raw) -> i32;
@@ -245,6 +265,7 @@ extern "system" {
     pub fn GetSystemDirectoryW(to: *mut u16, chars: u32) -> u32;
     pub fn GetTickCount64() -> u64;
     pub fn HeapAlloc(heap: Raw, flags: u32, bytes: usize) -> Raw;
+    pub fn GetExitCodeProcess(h: Raw, code: *mut u32) -> i32;
     pub fn HeapFree(heap: Raw, flags: u32, p: Raw) -> i32;
     pub fn InitializeProcThreadAttributeList(list: *mut c_void, count: u32, flags: u32, bytes: *mut usize) -> i32;
     pub fn LocalFree(p: Raw) -> Raw;

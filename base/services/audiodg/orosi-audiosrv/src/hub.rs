@@ -20,7 +20,7 @@ use orosi_audio_engine::stream::most_bytes;
 use orosi_audio_engine::work;
 use orosi_audio_proto::format::Format;
 use orosi_audio_proto::layout::{section_bytes, PAGE};
-use orosi_audio_proto::message::{Answer, Command, EndpointId, Flow, HandleNumber, StreamId};
+use orosi_audio_proto::message::{Answer, Command, EndpointId, Flow, HandleNumber, StreamId, Volumes, VOLUMES};
 
 /// Without a stream for this long, the engine ends.
 const IDLE: u64 = 60_000;
@@ -46,10 +46,11 @@ pub trait Host {
     /// A device that Windows takes away. It waits until `device_closed`.
     fn device_leaves(&mut self) -> Option<DeviceNumber>;
     fn device_closed(&mut self, number: DeviceNumber, now: u64);
-    fn end(&mut self, engine: &Self::Engine);
+    /// Returns the exit code if the engine had ended by itself.
+    fn end(&mut self, engine: &Self::Engine) -> Option<u32>;
     fn ended(&mut self, engine: &Self::Engine, ms: u32) -> bool;
     /// Makes both sections: one page that the engine writes, and this many bytes that the program writes.
-    fn make(&mut self, bytes: usize) -> Option<Self::Stream>;
+    fn make(&mut self, bytes: usize, flow: Flow) -> Option<Self::Stream>;
     /// Handles for the engine: the section it writes, and the section it reads.
     fn give(&mut self, engine: &Self::Engine, stream: &Self::Stream) -> Option<(HandleNumber, HandleNumber)>;
     fn give_event(&mut self, engine: &Self::Engine, stream: &Self::Stream) -> Option<HandleNumber>;
@@ -73,10 +74,12 @@ pub enum NoPin {
 /// What an administrator should know.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Note {
-    /// The engine did not start, ended by itself or was ended because it did not answer.
-    EngineFailed,
+    /// The engine did not start, ended by itself or was ended because it did not answer. With the exit code if it ended by itself.
+    EngineFailed(Option<u32>),
     /// The playback device could not be opened, or it failed while it played.
     DeviceFailed,
+    /// The playback device ran out of sound this many times while it played.
+    Gaps(NonZeroU32),
 }
 
 /// What the engine's page says about a stream.
@@ -105,6 +108,10 @@ pub enum Error {
     Invalidated,
     Unsupported,
     WrongState,
+    /// Weaker programs may not use a device alone. Windows was not measured here; this is our own careful choice.
+    NotAllowed,
+    /// This program may not record.
+    NoRight,
     /// The caller has no such stream.
     Unknown,
     BadRequest,
@@ -122,7 +129,9 @@ pub enum Order {
     Start,
     Stop,
     Reset,
-    Gain(f32),
+    Volumes(Volumes),
+    /// Changes nothing. Says whether the stream is still there.
+    Look,
     /// The host has put the event into the stream.
     Event,
 }
@@ -143,6 +152,8 @@ struct Entry<S> {
     process: u64,
     alive: bool,
     running: bool,
+    /// A recording gets nothing while nothing plays, so standing still is no hang.
+    records: bool,
     /// starts anew when the stream starts, so that a program cannot make a healthy engine look like one that hangs
     watch: Watch,
     stream: S,
@@ -159,6 +170,8 @@ struct Used {
     /// when another program had it alone
     taken: Option<u64>,
     idle_since: u64,
+    /// the program that plays on it alone, without the engine
+    alone: Option<u64>,
 }
 
 pub struct Hub<H: Host> {
@@ -192,7 +205,7 @@ impl<H: Host> Hub<H> {
     }
 
     /// The number of the stream, the period of the device in frames, and the stream. `now` is in milliseconds and never goes back.
-    pub fn open(&mut self, who: Who, number: DeviceNumber, format: Format, capacity: NonZeroU32, now: u64) -> Result<(StreamId, u32, &H::Stream), Error> {
+    pub fn open(&mut self, who: Who, number: DeviceNumber, flow: Flow, format: Format, capacity: NonZeroU32, now: u64) -> Result<(StreamId, u32, &H::Stream), Error> {
         let bytes = section_bytes(capacity.get(), format.frame_bytes()).ok_or(Error::Memory)?;
         let id = self.last.checked_add(1).and_then(NonZeroU64::new).ok_or(Error::Streams)?;
         let device = self.used(number).and_then(|u| u.open).map(|d| d.1).or_else(|| self.host.device(number)).ok_or(Error::NoDevice)?;
@@ -207,7 +220,7 @@ impl<H: Host> Hub<H> {
             Full::Memory => Error::Memory,
         })?;
         self.last = id.get();
-        let made = self.open_counted(who, id, number, device, format, capacity, bytes, now);
+        let made = self.open_counted(who, id, number, device, flow, format, capacity, bytes, now);
         if made.is_err() {
             self.limits.give_back(id.get());
             self.rest(number, now);
@@ -217,7 +230,7 @@ impl<H: Host> Hub<H> {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn open_counted(&mut self, who: Who, id: StreamId, number: DeviceNumber, device: Device, format: Format, capacity: NonZeroU32, bytes: usize, now: u64) -> Result<(), Error> {
+    fn open_counted(&mut self, who: Who, id: StreamId, number: DeviceNumber, device: Device, flow: Flow, format: Format, capacity: NonZeroU32, bytes: usize, now: u64) -> Result<(), Error> {
         self.run(now)?;
         // the old engine may have ended just now, and Windows may be taking the device away
         if self.used(number).is_none_or(|u| u.open.is_none()) && self.host.device(number).is_none() {
@@ -228,17 +241,17 @@ impl<H: Host> Hub<H> {
         if !self.limits.work_fits(id.get(), work) {
             return Err(Error::Streams);
         }
-        let stream = self.host.make(bytes).ok_or(Error::Memory)?;
+        let stream = self.host.make(bytes, flow).ok_or(Error::Memory)?;
         let engine = self.engine.as_ref().ok_or(Error::NotRunning)?;
         let Some((engine_section, client_section)) = self.host.give(engine, &stream) else {
             // one of the two may be there already, and nobody would close it
             self.lost(now, true);
             return Err(Error::Invalidated);
         };
-        let command = Command::Open { stream: id, endpoint, flow: Flow::Playback, format, capacity, engine_section, client_section };
+        let command = Command::Open { stream: id, endpoint, flow, format, capacity, engine_section, client_section };
         self.ask(number, command, now)?;
         let place = self.streams.iter_mut().find(|e| e.is_none()).ok_or(Error::Streams)?;
-        *place = Some(Entry { id, device: number, process: who.process, alive: true, running: false, watch: Watch::default(), stream });
+        *place = Some(Entry { id, device: number, process: who.process, alive: true, running: false, records: flow != Flow::Playback, watch: Watch::default(), stream });
         Ok(())
     }
 
@@ -252,14 +265,21 @@ impl<H: Host> Hub<H> {
             Order::Start => Command::Start(id),
             Order::Stop => Command::Stop(id),
             Order::Reset => Command::Reset(id),
-            Order::Gain(g) if (0.0..=1.0).contains(&g) => Command::SetGain(id, g),
-            Order::Gain(_) => return Err(Error::BadRequest),
+            Order::Volumes(v) if v.iter().all(|v| (0.0..=1.0).contains(v)) => Command::SetVolumes(id, v),
+            Order::Volumes(_) => return Err(Error::BadRequest),
+            // the watch sees when playback does not go on
+            Order::Look if !entry.records => return Ok(()),
+            // a recording has no volume, so this changes nothing, but the engine has to answer
+            Order::Look => Command::SetVolumes(id, [1.0; VOLUMES]),
             Order::Event => {
                 let engine = self.engine.as_ref().ok_or(Error::Invalidated)?;
                 Command::SetEvent(id, self.host.give_event(engine, &entry.stream).ok_or(Error::Memory)?)
             }
         };
-        self.ask(device, command, now)?;
+        match self.ask(device, command, now) {
+            Err(Error::WrongState) if order == Order::Look => {}
+            answer => answer?,
+        }
         if let (Some(e), Order::Start | Order::Stop) = (self.find_mut(process, id), order) {
             e.running = order == Order::Start;
             e.watch = Watch::default();
@@ -283,24 +303,53 @@ impl<H: Host> Hub<H> {
         while let Some(id) = self.streams.iter().flatten().find(|e| e.process == process).map(|e| e.id) {
             let _ = self.close(process, id, now);
         }
+        self.devices.iter_mut().flatten().filter(|u| u.alone == Some(process)).for_each(|u| (u.alone, u.taken) = (None, None));
     }
 
     fn used(&mut self, number: DeviceNumber) -> Option<&mut Used> {
         self.devices.iter_mut().flatten().find(|u| u.number == number)
     }
 
-    /// The number of the device in the engine, and what it can mix. Opens the device if it is not open.
-    fn open_device(&mut self, number: DeviceNumber, device: Device, now: u64) -> Result<(EndpointId, u64), Error> {
+    /// The entry of this device, new if there is none.
+    fn place(&mut self, number: DeviceNumber, now: u64) -> Result<&mut Used, Error> {
         if self.used(number).is_none() {
             // a free place, or that of a device that is closed
             let mut place = self.devices.iter_mut().find(|u| u.is_none());
             if place.is_none() {
                 // its failures are not forgotten before their time
-                place = self.devices.iter_mut().find(|u| u.as_ref().is_some_and(|u| u.open.is_none() && now >= u.failures.next_start(now)));
+                place = self.devices.iter_mut().find(|u| u.as_ref().is_some_and(|u| u.open.is_none() && u.alone.is_none() && now >= u.failures.next_start(now)));
             }
-            *place.ok_or(Error::NoDevice)? = Some(Used { number, open: None, work: 0, failures: Failures::default(), taken: None, idle_since: now });
+            *place.ok_or(Error::NoDevice)? = Some(Used { number, open: None, work: 0, failures: Failures::default(), taken: None, idle_since: now, alone: None });
         }
-        let used = self.used(number).ok_or(Error::NoDevice)?;
+        self.used(number).ok_or(Error::NoDevice)
+    }
+
+    /// A program wants to play alone and opens the device itself. Shared streams on it end, as on Windows, and there are no
+    /// new ones until the program gives it back or ends.
+    pub fn take(&mut self, who: Who, number: DeviceNumber, now: u64) -> Result<(), Error> {
+        self.host.device(number).ok_or(Error::NoDevice)?;
+        if self.place(number, now)?.alone.is_some() {
+            return Err(Error::Taken);
+        }
+        self.close_device(number, now, false);
+        if let Some(u) = self.used(number) {
+            u.alone = Some(who.process);
+        }
+        Ok(())
+    }
+
+    pub fn give_back(&mut self, process: u64, number: DeviceNumber) -> Result<(), Error> {
+        let used = self.used(number).filter(|u| u.alone == Some(process)).ok_or(Error::Unknown)?;
+        (used.alone, used.taken) = (None, None);
+        Ok(())
+    }
+
+    /// The number of the device in the engine, and what it can mix. Opens the device if it is not open.
+    fn open_device(&mut self, number: DeviceNumber, device: Device, now: u64) -> Result<(EndpointId, u64), Error> {
+        let used = self.place(number, now)?;
+        if used.alone.is_some() {
+            return Err(Error::Taken);
+        }
         if let Some((id, _)) = used.open {
             return Ok((id, used.work));
         }
@@ -358,13 +407,15 @@ impl<H: Host> Hub<H> {
             self.rest(number, now);
         }
         let Some(engine) = self.engine.as_mut() else { return };
-        if self.host.ask(engine, Command::CloseDevice(id)) != Ok(Answer::Done) {
-            // the pin may still be open
-            if failure {
-                self.lost(now, false);
-            } else {
-                self.lost_by(number, now);
+        match self.host.ask(engine, Command::CloseDevice(id)) {
+            Ok(Answer::Closed(gaps)) => {
+                if let Some(gaps) = NonZeroU32::new(gaps) {
+                    self.host.note(Note::Gaps(gaps));
+                }
             }
+            // the pin may still be open
+            _ if failure => self.lost(now, false),
+            _ => self.lost_by(number, now),
         }
     }
 
@@ -382,9 +433,9 @@ impl<H: Host> Hub<H> {
         self.lost(now, false);
     }
 
-    fn engine_failed(&mut self, now: u64) {
+    fn engine_failed(&mut self, now: u64, code: Option<u32>) {
         self.failures.add(now);
-        self.host.note(Note::EngineFailed);
+        self.host.note(Note::EngineFailed(code));
     }
 
     /// Ends the streams of one device, or all.
@@ -416,7 +467,7 @@ impl<H: Host> Hub<H> {
             if mark == Mark::NoDevice {
                 failed = Some(e.device);
             }
-            if e.running {
+            if e.running && !e.records {
                 if e.watch.slice(if let Mark::At(m) = mark { Some(m) } else { None }) {
                     several |= hangs.is_some_and(|d| d != e.device);
                     hangs = Some(e.device);
@@ -489,7 +540,7 @@ impl<H: Host> Hub<H> {
         self.engine = self.host.start();
         self.idle_since = now;
         if self.engine.is_none() {
-            self.engine_failed(now);
+            self.engine_failed(now, None);
             return Err(Error::NotRunning);
         }
         Ok(())
@@ -511,7 +562,7 @@ impl<H: Host> Hub<H> {
                 Err(Error::Invalidated)
             }
             // the service only asks about streams that the engine has confirmed
-            Ok(Answer::UnknownStream | Answer::Opened(_)) | Err(_) => {
+            Ok(Answer::UnknownStream | Answer::Opened(_) | Answer::Closed(_)) | Err(_) => {
                 self.lost(now, true);
                 Err(Error::Invalidated)
             }
@@ -521,10 +572,10 @@ impl<H: Host> Hub<H> {
     fn lost(&mut self, now: u64, failure: bool) {
         let Some(engine) = self.engine.take() else { return };
         self.devices.iter_mut().flatten().for_each(|u| u.open = None);
-        self.host.end(&engine);
+        let code = self.host.end(&engine);
         self.old = Some(engine);
         if failure {
-            self.engine_failed(now);
+            self.engine_failed(now, code);
         }
         self.invalidate(None);
     }
@@ -584,7 +635,7 @@ mod tests {
             assert!(!self.dead.contains(engine), "a dead engine was asked");
             if matches!(command, Command::OpenDevice { .. } | Command::CloseDevice(_)) {
                 self.devices.push(command);
-                let done = if matches!(command, Command::OpenDevice { .. }) { Answer::Opened(NonZeroU32::new(100_000_000).unwrap()) } else { Answer::Done };
+                let done = if matches!(command, Command::OpenDevice { .. }) { Answer::Opened(NonZeroU32::new(100_000_000).unwrap()) } else { Answer::Closed(0) };
                 return self.next_device.take().unwrap_or(Ok(done));
             }
             self.commands.push(command);
@@ -605,15 +656,17 @@ mod tests {
             assert_eq!(self.leaves.take(), Some(number));
             self.closed.push((now, self.devices.len()));
         }
-        fn end(&mut self, engine: &u32) {
+        fn end(&mut self, engine: &u32) -> Option<u32> {
+            let by_itself = self.dead.contains(engine);
             if !self.stuck {
                 self.dead.push(*engine);
             }
+            by_itself.then_some(7)
         }
         fn ended(&mut self, engine: &u32, _: u32) -> bool {
             self.dead.contains(engine)
         }
-        fn make(&mut self, _: usize) -> Option<u32> {
+        fn make(&mut self, _: usize, _: Flow) -> Option<u32> {
             self.made += 1;
             Some(self.made)
         }
@@ -648,14 +701,14 @@ mod tests {
     }
 
     fn on(h: &mut Hub<Fake>, who: Who, device: u32, now: u64) -> Result<StreamId, Error> {
-        h.open(who, NonZeroU32::new(device).unwrap(), Format::parse(&PCM).unwrap(), NonZeroU32::new(4800).unwrap(), now).map(|(id, _, _)| id)
+        h.open(who, NonZeroU32::new(device).unwrap(), Flow::Playback, Format::parse(&PCM).unwrap(), NonZeroU32::new(4800).unwrap(), now).map(|(id, _, _)| id)
     }
 
     #[test]
     fn a_stream_lives_and_ends() {
         let mut h = hub();
         let id = open(&mut h, A, 0).unwrap();
-        for o in [Order::Event, Order::Gain(0.5), Order::Start, Order::Stop, Order::Reset] {
+        for o in [Order::Event, Order::Volumes([0.5; 8]), Order::Look, Order::Start, Order::Stop, Order::Reset] {
             assert_eq!(h.order(1, id, o, 0), Ok(()));
         }
         assert_eq!(h.close(1, id, 0), Ok(()));
@@ -680,7 +733,7 @@ mod tests {
         let mut h = hub();
         let id = open(&mut h, A, 0).unwrap();
         for g in [f32::NAN, -0.1, 1.1, f32::INFINITY] {
-            assert_eq!(h.order(1, id, Order::Gain(g), 0), Err(Error::BadRequest));
+            assert_eq!(h.order(1, id, Order::Volumes([1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, g]), 0), Err(Error::BadRequest));
         }
         assert_eq!(h.host.commands.len(), 1);
     }
@@ -714,6 +767,20 @@ mod tests {
         let n = h.host.commands.len();
         assert_eq!(h.close(2, b, 1300), Ok(()), "the dead one can be closed");
         assert_eq!(h.host.commands.len(), n, "without the engine");
+    }
+
+    #[test]
+    fn a_look_at_a_recording_finds_a_hang() {
+        let mut h = hub();
+        let (n, format) = (|v| NonZeroU32::new(v).unwrap(), Format::parse(&PCM).unwrap());
+        let id = h.open(A, n(1), Flow::Loopback, format, n(4800), 0).map(|(id, _, _)| id).unwrap();
+        assert_eq!(h.order(1, id, Order::Start, 0), Ok(()));
+        h.host.next = Some(Ok(Answer::WrongState));
+        assert_eq!(h.order(1, id, Order::Look, 10), Ok(()), "it has no volume, but it is there");
+        assert!(h.host.invalidated.is_empty());
+        h.host.next = Some(Err(Fault::Hangs));
+        assert_eq!(h.order(1, id, Order::Look, 20), Err(Error::Invalidated));
+        assert_eq!(h.host.invalidated, [1]);
     }
 
     #[test]
@@ -830,7 +897,7 @@ mod tests {
         }
         h.host.mark = Some(Mark::At(7));
         (0..25).for_each(|i| h.slice(i * 100));
-        assert_eq!(h.host.notes, [Note::EngineFailed]);
+        assert_eq!(h.host.notes, [Note::EngineFailed(None)]);
     }
 
     #[test]
@@ -880,6 +947,15 @@ mod tests {
     }
 
     #[test]
+    fn the_note_has_the_exit_code_of_an_engine_that_ended_by_itself() {
+        let mut h = hub();
+        open(&mut h, A, 0).unwrap();
+        h.host.dead.push(1);
+        h.slice(100);
+        assert_eq!(h.host.notes, [Note::EngineFailed(Some(7))]);
+    }
+
+    #[test]
     fn an_engine_that_cannot_start() {
         let mut h = hub();
         h.host.refuse_start = true;
@@ -887,7 +963,7 @@ mod tests {
             assert_eq!(open(&mut h, A, now), Err(Error::NotRunning));
         }
         assert_eq!(h.host.started, 5, "0, 0.25, 1.25, 5.25 and 20.25 s");
-        assert_eq!(h.host.notes, [Note::EngineFailed; 5]);
+        assert_eq!(h.host.notes, [Note::EngineFailed(None); 5]);
         h.host.refuse_start = false;
         assert!(open(&mut h, A, 700_000).is_ok());
     }
@@ -1021,6 +1097,33 @@ mod tests {
     }
 
     #[test]
+    fn a_program_that_plays_alone() {
+        let mut h = hub();
+        let (a, b) = (on(&mut h, A, 1, 0).unwrap(), on(&mut h, A, 2, 0).unwrap());
+        assert_eq!(h.take(B, FIRST, 0), Ok(()));
+        assert_eq!(h.host.devices.iter().map(number).collect::<Vec<_>>(), [(true, 1), (true, 2), (false, 1)], "closed when the call returns");
+        assert_eq!((h.order(1, a, Order::Start, 0), h.order(1, b, Order::Start, 0)), (Err(Error::Invalidated), Ok(())));
+        for who in [A, B] {
+            assert_eq!(h.take(who, FIRST, 0), Err(Error::Taken), "one at a time");
+        }
+        assert_eq!((on(&mut h, A, 1, 0), on(&mut h, B, 1, 0)), (Err(Error::Taken), Err(Error::Taken)));
+        assert_eq!((h.give_back(1, FIRST), h.give_back(2, NonZeroU32::MAX)), (Err(Error::Unknown), Err(Error::Unknown)));
+        assert_eq!((h.give_back(2, FIRST), h.give_back(2, FIRST)), (Ok(()), Err(Error::Unknown)));
+        assert!(on(&mut h, A, 1, 0).is_ok(), "at once");
+        // a program that ends without giving it back, and others that take the last places
+        assert_eq!(h.take(B, FIRST, 1), Ok(()));
+        for d in 3..=8 {
+            on(&mut h, B, d, 1).unwrap();
+        }
+        assert_eq!(on(&mut h, A, 9, 1), Err(Error::NoDevice), "a taken place is not given away");
+        h.gone(2, 1);
+        assert!(on(&mut h, A, 1, 1).is_ok());
+        assert_eq!((h.host.started, h.host.notes.len()), (1, 0));
+        h.host.no_device = true;
+        assert_eq!(h.take(B, FIRST, 2), Err(Error::NoDevice));
+    }
+
+    #[test]
     fn more_devices_than_places() {
         let mut h = hub();
         let ids: Vec<_> = (1..=8).map(|d| on(&mut h, A, d, 0).unwrap()).collect();
@@ -1089,7 +1192,7 @@ mod tests {
         let mut h = hub();
         // room for ten: one program may take six
         h.host.next_device = Some(Ok(Answer::Opened(NonZeroU32::new(one as u32 * 10).unwrap())));
-        let more = |h: &mut Hub<Fake>, who| h.open(who, FIRST, big, NonZeroU32::new(1920).unwrap(), 0).map(|(id, _, _)| id);
+        let more = |h: &mut Hub<Fake>, who| h.open(who, FIRST, Flow::Playback, big, NonZeroU32::new(1920).unwrap(), 0).map(|(id, _, _)| id);
         let mine: Vec<_> = (0..6).map(|_| more(&mut h, A).unwrap()).collect();
         assert_eq!(more(&mut h, A), Err(Error::Streams));
         assert_eq!((h.host.commands.len(), h.host.made), (6, 6), "the engine did not hear of it");
@@ -1107,6 +1210,23 @@ mod tests {
             *if device { &mut h.host.next_device } else { &mut h.host.next } = Some(Ok(answer));
             assert!(open(&mut h, A, 0).is_err());
             assert_eq!(h.host.dead, [1], "{answer:?}");
+        }
+    }
+
+    #[test]
+    fn a_device_that_ran_empty_is_noted_when_it_closes() {
+        for (answer, notes, dead) in [
+            (Answer::Closed(0), &[][..], &[][..]),
+            (Answer::Closed(3), &[Note::Gaps(NonZeroU32::new(3).unwrap())], &[]),
+            // the wrong kind of answer ends the engine
+            (Answer::Done, &[Note::DeviceFailed], &[1]),
+        ] {
+            let mut h = hub();
+            let id = open(&mut h, A, 0).unwrap();
+            h.close(1, id, 0).unwrap();
+            h.host.next_device = Some(Ok(answer));
+            h.slice(DEVICE_IDLE);
+            assert_eq!((&h.host.notes[..], &h.host.dead[..]), (notes, dead), "{answer:?}");
         }
     }
 

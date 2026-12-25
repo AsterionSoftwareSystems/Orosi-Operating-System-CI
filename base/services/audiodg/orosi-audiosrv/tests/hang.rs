@@ -6,7 +6,7 @@
 //! Only the clock, the pages and the process are made up.
 
 use orosi_audio_engine::{mixer::Mixer, stream::{Port, Status, Stream}};
-use orosi_audio_proto::{format::Format, message::{Answer, Command, HandleNumber, StreamId}};
+use orosi_audio_proto::{format::Format, message::{Answer, Command, Flow, HandleNumber, StreamId}};
 use orosi_audiosrv::{engine::Fault, hub::{progress, Device, DeviceNumber, Error, Host, Hub, Mark, NoPin, Note, Order}, limits::Who};
 use std::{cell::Cell, num::NonZeroU32, rc::Rc};
 
@@ -19,6 +19,7 @@ struct Side(Rc<Page>);
 impl Port for Side {
     fn written(&mut self) -> u64 { self.0.written.get() }
     fn copy(&mut self, _: usize, out: &mut [u8]) { out.fill(0) }
+    fn store(&mut self, _: usize, _: &[u8]) {}
     fn publish(&mut self, s: Status) { self.0.status.set(s) }
     fn signal(&mut self) {}
 }
@@ -45,6 +46,7 @@ impl Host for World {
             Command::Reset(s) => m.get(s).unwrap().reset(),
             Command::Close(s) => m.remove(s).is_some(),
             Command::OpenDevice { .. } => return Ok(Answer::Opened(NonZeroU32::MAX)),
+            Command::CloseDevice(_) => return Ok(Answer::Closed(0)),
             _ => true,
         };
         Ok(if ok { Answer::Done } else { Answer::WrongState })
@@ -54,9 +56,9 @@ impl Host for World {
     fn note(&mut self, _: Note) {}
     fn device_leaves(&mut self) -> Option<DeviceNumber> { None }
     fn device_closed(&mut self, _: DeviceNumber, _: u64) {}
-    fn end(&mut self, _: &u32) { self.mixer = None }
+    fn end(&mut self, _: &u32) -> Option<u32> { self.mixer = None; None }
     fn ended(&mut self, _: &u32, _: u32) -> bool { self.mixer.is_none() }
-    fn make(&mut self, _: usize) -> Option<Rc<Page>> { let p = Rc::new(Page::default()); self.made = Some(p.clone()); Some(p) }
+    fn make(&mut self, _: usize, _: Flow) -> Option<Rc<Page>> { let p = Rc::new(Page::default()); self.made = Some(p.clone()); Some(p) }
     fn give(&mut self, _: &u32, _: &Rc<Page>) -> Option<(HandleNumber, HandleNumber)> { Some((NonZeroU32::MIN, NonZeroU32::MAX)) }
     fn give_event(&mut self, _: &u32, _: &Rc<Page>) -> Option<HandleNumber> { None }
     fn mark(&mut self, s: &Rc<Page>) -> Mark {
@@ -74,7 +76,7 @@ impl Run {
     fn play(&mut self, process: u64) -> Result<Rc<Page>, Error> { self.start(process).map(|(_, p)| p) }
     fn start(&mut self, process: u64) -> Result<(StreamId, Rc<Page>), Error> {
         let who = Who { process, user: b"u", weak: true };
-        let (id, _, p) = self.hub.open(who, NonZeroU32::MIN, Format::parse(&DEVICE).unwrap(), NonZeroU32::new(4800).unwrap(), self.ms)?;
+        let (id, _, p) = self.hub.open(who, NonZeroU32::MIN, Flow::Playback, Format::parse(&DEVICE).unwrap(), NonZeroU32::new(4800).unwrap(), self.ms)?;
         let p = p.clone();
         self.hub.order(process, id, Order::Start, self.ms)?;
         Ok((id, p))
@@ -182,7 +184,7 @@ fn random_programs_never_look_like_a_hang() {
             let mut b = vec![3u8, 0]; b.extend(ch.to_le_bytes()); b.extend(rate.to_le_bytes());
             b.extend((rate * ch as u32 * 4).to_le_bytes()); b.extend((ch * 4).to_le_bytes()); b.extend(32u16.to_le_bytes());
             let cap = [1u32, 7, 480, 4800, 50000][rnd(5) as usize];
-            let Ok((id, _, p)) = r.hub.open(Who { process: n, user: b"u", weak: false }, NonZeroU32::MIN, Format::parse(&b).unwrap(), NonZeroU32::new(cap).unwrap(), r.ms) else { continue };
+            let Ok((id, _, p)) = r.hub.open(Who { process: n, user: b"u", weak: false }, NonZeroU32::MIN, Flow::Playback, Format::parse(&b).unwrap(), NonZeroU32::new(cap).unwrap(), r.ms) else { continue };
             mine.push((n, id, p.clone(), cap as u64));
         }
         assert!(!mine.is_empty());

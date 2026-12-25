@@ -29,6 +29,10 @@ fixture = r'''
 #define _In_reads_bytes_(x)
 #define min(a, b) ((a) < (b) ? (a) : (b))
 #define UNREFERENCED_PARAMETER(x) ((void)(x))
+#define PAGED_CODE() ((void)0)
+#define OBJ_CASE_INSENSITIVE 0
+#define OBJ_KERNEL_HANDLE 0
+#define InitializeObjectAttributes(o, n, a, r, s) ((o)->ObjectName = (n))
 #define NT_SUCCESS(s) ((s) >= 0)
 #define STATUS_SUCCESS 0
 #define STATUS_INVALID_HANDLE ((NTSTATUS)0xC0000008)
@@ -57,10 +61,14 @@ typedef struct { ULONG ExtentCount; LARGE_INTEGER StartingVcn; } RETRIEVAL_POINT
 typedef struct { LARGE_INTEGER StartingVcn; } STARTING_VCN_INPUT_BUFFER;
 typedef struct { LARGE_INTEGER EndOfFile; } FILE_END_OF_FILE_INFORMATION;
 typedef int ROS_STORAGE_DUMP_INTERFACE;
+typedef struct { const char *Buffer; } ANSI_STRING, UNICODE_STRING;
+typedef struct { UNICODE_STRING *ObjectName; } OBJECT_ATTRIBUTES;
 
 struct step { const char *Text; ULONG64 Lost; NTSTATUS Write; };
 static const struct step *Steps;
-static unsigned Step, StepCount, Flushes;
+static unsigned Step, StepCount, Flushes, Deletes;
+static BOOLEAN SpaceFreed;
+static NTSTATUS DeleteStatus;
 static char File[8192];
 static jmp_buf Stopped;
 
@@ -78,11 +86,30 @@ static ULONG KdpCopyPrintBufferFrom(ULONG64 *Position, PCHAR Buffer, ULONG Size,
 static NTSTATUS ZwWriteFile(HANDLE Handle, PVOID Event, PVOID Apc, PVOID Context, IO_STATUS_BLOCK *IoStatus, const void *Data, ULONG Length, LARGE_INTEGER *Offset, PVOID Key)
 {
     (void)Handle; (void)Event; (void)Apc; (void)Context; (void)IoStatus; (void)Key;
-    if (!NT_SUCCESS(Steps[Step].Write))
+    if (!NT_SUCCESS(Steps[Step].Write) && !(Steps[Step].Write == STATUS_DISK_FULL && SpaceFreed))
         return Steps[Step].Write;
     CHECK(Offset->QuadPart == (long long)strlen(File) && strlen(File) + Length < sizeof(File));
     memcpy(File + Offset->QuadPart, Data, Length);
     return STATUS_SUCCESS;
+}
+
+static void RtlInitAnsiString(ANSI_STRING *String, const char *Text) { String->Buffer = Text; }
+static void RtlFreeUnicodeString(UNICODE_STRING *String) { (void)String; }
+
+static NTSTATUS RtlAnsiStringToUnicodeString(UNICODE_STRING *To, ANSI_STRING *From, BOOLEAN Allocate)
+{
+    (void)Allocate;
+    CHECK(!strcmp(From->Buffer, "previous"));
+    To->Buffer = From->Buffer;
+    return STATUS_SUCCESS;
+}
+
+static NTSTATUS ZwDeleteFile(OBJECT_ATTRIBUTES *Attributes)
+{
+    (void)Attributes;
+    Deletes++;
+    SpaceFreed = NT_SUCCESS(DeleteStatus);
+    return DeleteStatus;
 }
 
 static NTSTATUS ZwFsControlFile(HANDLE H, PVOID E, PVOID A, PVOID C, IO_STATUS_BLOCK *S, ULONG Code, PVOID In, ULONG InSize, PVOID Out, ULONG OutSize)
@@ -155,6 +182,20 @@ int main(void)
     /* The note stands where the text is missing, once. */
     RUN(Failed);
     CHECK(!strcmp(File, "one\n\n[1 writes to this log failed, last status 0xc000007f, 5 bytes of log output were lost]\ntwo\nthree\n"));
+
+    /* The previous log is given up for the text, and no failure is left to report. */
+    strcpy(KdpPreviousBootLogName, "previous");
+    RUN(Failed);
+    CHECK(!strcmp(File, "one\nlost\ntwo\nthree\n") && Deletes == 1);
+    SpaceFreed = FALSE;
+
+    /* When it cannot be deleted, the note is written as before, and it is tried only once. */
+    strcpy(KdpPreviousBootLogName, "previous");
+    DeleteStatus = STATUS_INVALID_HANDLE;
+    RUN(Failed);
+    CHECK(Notes() == 1 && Deletes == 2);
+    RUN(Failed);
+    CHECK(Notes() == 1 && Deletes == 2);
 
     /* It does not wait for new output, and retries of the note are not counted. */
     RUN(Quiet);

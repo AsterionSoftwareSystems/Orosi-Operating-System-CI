@@ -17,6 +17,7 @@ if(LIBERNT_ENABLE_RUST)
             OrosiAudio_v1_0_s_ifspec
             # stack probes of the C compilers for large frames
             ___chkstk_ms __chkstk_ms __chkstk _chkstk _alloca
+            AccessCheck
             AcquireSRWLockExclusive
             AssignProcessToJobObject
             CM_Get_Device_Interface_ListW
@@ -38,10 +39,12 @@ if(LIBERNT_ENABLE_RUST)
             DeregisterEventSource
             DeviceIoControl
             DuplicateHandle
+            DuplicateToken
             GetAce
             GetCurrentProcess
             GetCurrentThread
             GetEnvironmentVariableW
+            GetExitCodeProcess
             GetLastError
             GetLengthSid
             GetOverlappedResult

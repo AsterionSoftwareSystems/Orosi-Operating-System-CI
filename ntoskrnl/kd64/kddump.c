@@ -367,6 +367,7 @@ static NTSTATUS KdpWriteStoragePhysical(_In_ PHYSICAL_ADDRESS PhysicalAddress, _
         if (!NT_SUCCESS(Status))
             return Status;
 
+        KiCrashDumpBlockWritten();
         PhysicalAddress.QuadPart += TransferLength;
         *FileOffset += TransferLength;
         Length -= TransferLength;
@@ -1541,7 +1542,7 @@ NTSTATUS NTAPI KdpWriteCrashDump(VOID)
         KdpCaptureEarlyCrashDiagnostics();
         BootLogStatus = KdpWriteBootLogAtCrash(NULL, NULL);
         if (NT_SUCCESS(BootLogStatus))
-            InbvDisplayString("\r\nCrash log saved to lastboot.log on the boot volume.\r\n");
+            InbvDisplayString("\r\nCrash log saved to lastboot.log on the boot volume, lastboot.prev.log after the next start.\r\n");
         else if (BootLogStatus != STATUS_NOT_FOUND)
             DbgPrint("KD: Boot log tail write failed with status 0x%08lx.\n", BootLogStatus);
         if (KdpCrashDumpDisabledByPolicy)
@@ -1856,7 +1857,7 @@ NTSTATUS NTAPI KdpWriteCrashDump(VOID)
 {
     KiCrashScreenProgress(KiCrashDumpUnsupported, 0, STATUS_NOT_SUPPORTED);
     if (NT_SUCCESS(KdpWriteBootLogAtCrash(NULL, NULL)))
-        InbvDisplayString("\r\nCrash log saved to lastboot.log on the boot volume.\r\n");
+        InbvDisplayString("\r\nCrash log saved to lastboot.log on the boot volume, lastboot.prev.log after the next start.\r\n");
     return STATUS_NOT_SUPPORTED;
 }
 

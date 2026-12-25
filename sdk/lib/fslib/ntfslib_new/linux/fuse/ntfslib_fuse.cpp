@@ -742,6 +742,21 @@ PrintCheckEvent(void* Context, NtfsCheckEvent Event, UINT64 Argument1, UINT64 Ar
         putchar('\n');
         return;
     }
+    if (Event >= NtfsCheckStreamPartLost && Event <= NtfsCheckStreamEmptied)
+    {
+        const NtfsCheckStreamPart* Part = (const NtfsCheckStreamPart*)(uintptr_t)Argument2;
+
+        printf("event %d %" PRIx64 " %" PRId64 " %" PRId64 " ", (int)Event, (uint64_t)Argument1,
+               (int64_t)Part->FirstByte, (int64_t)Part->LastByte);
+        for (const WCHAR* Name = Part->Path; *Name; Name++)
+            putchar(*Name >= 0x20 && *Name < 0x7F ? (int)*Name : '?');
+        if (*Part->Stream)
+            putchar(':');
+        for (const WCHAR* Name = Part->Stream; *Name; Name++)
+            putchar(*Name >= 0x20 && *Name < 0x7F ? (int)*Name : '?');
+        putchar('\n');
+        return;
+    }
     printf("event %d %" PRIx64 " %" PRIx64 "\n", (int)Event, (uint64_t)Argument1, (uint64_t)Argument2);
 }
 
@@ -1813,6 +1828,33 @@ Done:
     if (Source >= 0)
         close(Source);
     return Result;
+}
+
+static int
+SetObjectIdFromHex(NtfsFuseState* State, const char* Path, const char* Hex)
+{
+    PNtfsFileRecord File = NULL;
+    ObjectIdEx ObjectId = {};
+    PUCHAR Bytes = reinterpret_cast<PUCHAR>(&ObjectId.ObjectId);
+    NTSTATUS Status = STATUS_INVALID_PARAMETER;
+
+    if (strlen(Hex) == 32 && strspn(Hex, "0123456789abcdefABCDEF") == 32)
+    {
+        for (ULONG Index = 0; Index < 16; Index++)
+        {
+            char Digits[3] = { Hex[2 * Index], Hex[2 * Index + 1], 0 };
+
+            Bytes[Index] = (UCHAR)strtoul(Digits, NULL, 16);
+        }
+        Status = Lookup(State->Volume, Path, &File);
+    }
+    if (NT_SUCCESS(Status))
+        Status = NtfsFileRecordSetObjectId(File, &ObjectId);
+    if (File)
+        NtfsFileRecordDestroy(File);
+    if (!NT_SUCCESS(Status))
+        fprintf(stderr, "%s: ntfslib status 0x%08" PRIx32 "\n", Path, (uint32_t)Status);
+    return NT_SUCCESS(Status) ? 0 : 1;
 }
 
 static bool
@@ -5607,7 +5649,9 @@ PrintUsage(const char* Program)
             "  %s --usn-append IMAGE FRN PARENT_FRN REASON NAME\n"
             "  %s --usn-read IMAGE START_USN\n"
             "  %s --set-usn IMAGE PATH USN\n"
-            "  %s --usn-enum IMAGE START_FRN LOW_USN HIGH_USN\n",
+            "  %s --usn-enum IMAGE START_FRN LOW_USN HIGH_USN\n"
+            "  %s --set-object-id IMAGE PATH 32_HEX_DIGITS\n",
+            Program,
             Program,
             Program,
             Program,
@@ -6025,6 +6069,20 @@ main(int Argc, char** Argv)
         return 0;
     }
 
+    if (strcmp(Argv[First], "--reports-dirty") == 0 && First + 2 == Argc)
+    {
+        USHORT Flags = 0;
+
+        Status = OpenImageWritable(Argv[First + 1], &State);
+        if (NT_SUCCESS(Status))
+            Status = NtfsVolumeQueryFlags(State.Volume, &Flags);
+        if (!NT_SUCCESS(Status))
+            return 1;
+        puts(NtfsVolumeReportsDirty(State.Volume, Flags) ? "dirty" : "clean");
+        CloseImage(&State);
+        return 0;
+    }
+
     if (strcmp(Argv[First], "--check") == 0)
     {
         NtfsCheckResult Check;
@@ -6036,8 +6094,10 @@ main(int Argc, char** Argv)
             PrintUsage(Argv[0]);
             return 2;
         }
+        NtfsSetLogRepairMode(Fix ? TRUE : FALSE);
         Status = Fix ? OpenImageWritable(Argv[First + 1], &State)
                      : OpenImage(Argv[First + 1], false, &State);
+        NtfsSetLogRepairMode(FALSE);
         if (NT_SUCCESS(Status))
             Status = NtfsVolumeQueryFlags(State.Volume, &Flags);
         if (NT_SUCCESS(Status))
@@ -6286,6 +6346,24 @@ main(int Argc, char** Argv)
             Argv[First + 2],
             Argv[First + 3],
             Delete);
+        CloseImage(&State);
+        return Result;
+    }
+
+    if (strcmp(Argv[First], "--set-object-id") == 0)
+    {
+        if (First + 4 != Argc || ShowMetadata)
+        {
+            PrintUsage(Argv[0]);
+            return 2;
+        }
+        Status = OpenImageWritable(Argv[First + 1], &State);
+        if (!NT_SUCCESS(Status))
+        {
+            fprintf(stderr, "%s: ntfslib status 0x%08" PRIx32 "\n", Argv[First + 1], (uint32_t)Status);
+            return 1;
+        }
+        Result = SetObjectIdFromHex(&State, Argv[First + 2], Argv[First + 3]);
         CloseImage(&State);
         return Result;
     }

@@ -9,6 +9,7 @@ set(IDL_FLAGS ${OLD_IDL_FLAGS})
 list(APPEND SOURCE
     EmbeddedPointers.c
     LocalAuth.c
+    MessageSize.c
     ServerRestart.c
     ServerIdentity.c
     ServerPid.c

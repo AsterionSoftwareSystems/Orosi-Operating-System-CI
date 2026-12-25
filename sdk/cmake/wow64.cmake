@@ -208,6 +208,11 @@ if(MSVC)
     list(APPEND _wow64_i386_cmake_args -DLTCG:BOOL=${LTCG})
 endif()
 
+# mmdevapi of 32-bit programs has to use the same audio engine
+if(OROSI_AUDIO_CLIENT)
+    list(APPEND _wow64_i386_cmake_args -DLIBERNT_ENABLE_RUST:BOOL=ON -DOROSI_AUDIO_CLIENT:BOOL=ON)
+endif()
+
 if(WOW64_I386_DXILCONV_FILE)
     list(APPEND _wow64_i386_cmake_args -DENABLE_DXILCONV:BOOL=ON)
 else()

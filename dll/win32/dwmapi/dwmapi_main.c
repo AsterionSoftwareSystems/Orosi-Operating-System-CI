@@ -258,6 +258,9 @@ dwm_set_dword_attribute(HWND hwnd, DWORD attribute, DWORD value)
 
     if (property == NULL)
         return E_INVALIDARG;
+    /* Programs set the same value again while they paint; only a change may ask for a new picture. */
+    if ((DWORD)(ULONG_PTR)GetPropW(hwnd, property) == value)
+        return S_OK;
     if (value == 0)
     {
         RemovePropW(hwnd, property);

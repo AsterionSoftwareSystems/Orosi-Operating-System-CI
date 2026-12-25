@@ -13,6 +13,7 @@ use core::ptr::null_mut;
 
 const ACCESS_DENIED: SystemError = SystemError(5);
 const INVALID_HANDLE: SystemError = SystemError(6);
+const LOW: u32 = 0x1000;
 const MEDIUM: u32 = 0x2000;
 
 /// A binding handle that rpcrt4 has given to a server routine.
@@ -45,6 +46,8 @@ struct Identity {
     user: User,
     session: u32,
     weak: bool,
+    boxed: bool,
+    may_record: bool,
 }
 
 pub struct Caller {
@@ -53,6 +56,10 @@ pub struct Caller {
     pub user: User,
     /// Restricted, below medium integrity, or in an AppContainer.
     pub weak: bool,
+    /// Restricted or in an AppContainer.
+    pub boxed: bool,
+    /// What the computer plays, which comes from the programs of all users.
+    pub may_record: bool,
 }
 
 impl Caller {
@@ -62,18 +69,16 @@ impl Caller {
         if status != 0 {
             return Err(SystemError(status as u32));
         }
-        let mut token = null_mut();
-        // SAFETY: a place for the handle. The thread always stops acting as the client.
-        let token = unsafe {
-            let ok = ffi::OpenThreadToken(ffi::GetCurrentThread(), ffi::TOKEN_QUERY, 1, &mut token) != 0;
-            let error = SystemError::last();
+        // SAFETY: a place for the handle.
+        let token = open_token(|access, token| unsafe { ffi::OpenThreadToken(ffi::GetCurrentThread(), access, 1, token) });
+        // SAFETY: the thread always stops acting as the client.
+        unsafe {
             if ffi::RpcRevertToSelfEx(binding.0) != 0 {
                 // carrying on as somebody else would be worse than ending
                 ffi::TerminateProcess(ffi::GetCurrentProcess(), 1);
             }
-            if ok { Handle::new(token)? } else { return Err(error) }
-        };
-        let connection = identity(&token)?;
+        }
+        let connection = identity(&token?)?;
 
         let mut process = null_mut();
         let access = ffi::PROCESS_DUP_HANDLE | ffi::PROCESS_QUERY_INFORMATION | ffi::SYNCHRONIZE;
@@ -83,21 +88,25 @@ impl Caller {
             return Err(SystemError(status as u32));
         }
         let process = Handle::new(process)?;
-        // SAFETY: open handles.
-        let (process_id, token) = unsafe {
-            let mut token = null_mut();
-            if ffi::OpenProcessToken(process.raw(), ffi::TOKEN_QUERY, &mut token) == 0 {
-                return Err(SystemError::last());
-            }
-            (ffi::GetProcessId(process.raw()), Handle::new(token)?)
-        };
-        let own = identity(&token)?;
+        // SAFETY: an open handle.
+        let process_id = unsafe { ffi::GetProcessId(process.raw()) };
+        // SAFETY: an open handle and a place for the new one.
+        let own = identity(&open_token(|access, token| unsafe { ffi::OpenProcessToken(process.raw(), access, token) })?)?;
         if own.user != connection.user || own.session != connection.session {
             return Err(ACCESS_DENIED);
         }
         // a program may lock itself down after it has connected, so the weaker one of the two counts
-        Ok(Self { process, process_id, user: connection.user, weak: connection.weak || own.weak })
+        Ok(Self { process, process_id, user: connection.user, weak: connection.weak || own.weak, boxed: connection.boxed || own.boxed, may_record: connection.may_record && own.may_record })
     }
+}
+
+/// Copying the token is needed only to find out whether the caller may record. Without that right it can still play.
+fn open_token(open: impl Fn(u32, *mut Raw) -> i32) -> Result<Handle, SystemError> {
+    let mut token = null_mut();
+    if open(ffi::TOKEN_QUERY | ffi::TOKEN_DUPLICATE, &mut token) == 0 && open(ffi::TOKEN_QUERY, &mut token) == 0 {
+        return Err(SystemError::last());
+    }
+    Handle::new(token)
 }
 
 fn identity(token: &Handle) -> Result<Identity, SystemError> {
@@ -110,7 +119,33 @@ fn identity(token: &Handle) -> Result<Identity, SystemError> {
     let mut level = 0;
     // a label has one part, which is the level
     sid(token, ffi::TOKEN_INTEGRITY_LEVEL, |sid| level = sid.sid().last_chunk::<4>().map_or(0, |v| u32::from_le_bytes(*v)))?;
-    Ok(Identity { user, session, weak: restricted || container != 0 || level < MEDIUM })
+    let boxed = restricted || container != 0;
+    // Windows 11 lets an AppContainer record its own Windows session. This mix has the sound of all sessions, so it is refused.
+    let may_record = container == 0 && level >= LOW && is_ordinary(token).unwrap_or(false);
+    Ok(Identity { user, session, weak: boxed || level < MEDIUM, boxed, may_record })
+}
+
+/// Whether the token passes a check for Authenticated Users. One that has given up its usual groups does not, and a
+/// restricted one has to pass with its second list too.
+fn is_ordinary(token: &Handle) -> Result<bool, SystemError> {
+    const RIGHT: u32 = 1;
+    /// Owner and group are S-1-5-18. One entry gives `RIGHT` to S-1-5-11.
+    static LIST: [u32; 18] = [0x8004_0001, 20, 32, 0, 44, 0x101, 0x0500_0000, 18, 0x101, 0x0500_0000, 18, 0x001C_0002, 1, 0x0014_0000, RIGHT, 0x101, 0x0500_0000, 11];
+    const IDENTIFY: u32 = 1;
+    let mapping = [RIGHT; 4];
+    let mut privileges = [0u32; 16];
+    let (mut bytes, mut granted, mut passed, mut copy) = (size_of_val(&privileges) as u32, 0, 0, null_mut());
+    // SAFETY: an open token, a valid descriptor, and places for all results.
+    unsafe {
+        if ffi::DuplicateToken(token.raw(), IDENTIFY, &mut copy) == 0 {
+            return Err(SystemError::last());
+        }
+        let copy = Handle::new(copy)?;
+        if ffi::AccessCheck(LIST.as_ptr().cast(), copy.raw(), RIGHT, mapping.as_ptr(), privileges.as_mut_ptr().cast(), &mut bytes, &mut granted, &mut passed) == 0 {
+            return Err(SystemError::last());
+        }
+    }
+    Ok(passed != 0 && granted & RIGHT != 0)
 }
 
 #[repr(C, align(8))]

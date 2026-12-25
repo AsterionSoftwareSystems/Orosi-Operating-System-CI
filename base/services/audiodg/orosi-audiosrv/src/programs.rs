@@ -7,10 +7,20 @@
 //! the process has ended, whichever comes first.
 
 use crate::limits::Who;
+use core::num::{NonZeroU32, NonZeroU64};
 
 /// More than one entry for each connection cannot happen, and rpcrt4 limits the connections.
 pub const PROGRAMS: usize = 512;
 const MOST_CONNECTIONS: u32 = 64;
+/// For each program.
+const NOTES: usize = 8;
+
+/// What a program gives up. It must not get lost when no more requests are taken, so it is noted here then.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Left {
+    Stream(NonZeroU64),
+    Device(NonZeroU32),
+}
 
 struct Entry<P> {
     number: u64,
@@ -18,6 +28,7 @@ struct Entry<P> {
     connections: u32,
     /// Taken out of use; the hub still has to close its streams.
     gone: bool,
+    left: [Option<Left>; NOTES],
     program: P,
 }
 
@@ -32,11 +43,13 @@ pub trait Program {
 pub struct Programs<P> {
     entries: [Option<Entry<P>>; PROGRAMS],
     last: u64,
+    /// where to look for the next note, so that every program gets its turn
+    turn: usize,
 }
 
 impl<P: Program> Programs<P> {
     pub const fn new() -> Self {
-        Self { entries: [const { None }; PROGRAMS], last: 0 }
+        Self { entries: [const { None }; PROGRAMS], last: 0, turn: 0 }
     }
 
     /// Returns the number that stands for the program. `None`: another user has the same process, or the table is full.
@@ -52,7 +65,7 @@ impl<P: Program> Programs<P> {
         }
         let place = self.entries.iter_mut().find(|e| e.is_none())?;
         self.last = self.last.checked_add(1)?;
-        *place = Some(Entry { number: self.last, process_id, connections: 1, gone: false, program });
+        *place = Some(Entry { number: self.last, process_id, connections: 1, gone: false, left: [None; NOTES], program });
         Some(self.last)
     }
 
@@ -66,6 +79,40 @@ impl<P: Program> Programs<P> {
     pub fn with<T>(&self, number: u64, f: impl FnOnce(&P, Who) -> T) -> Option<T> {
         let e = self.entries.iter().flatten().find(|e| e.number == number && !e.gone)?;
         Some(f(&e.program, Who { process: number, user: e.program.user(), weak: e.program.weak() }))
+    }
+
+    /// False if there is no room or the program is not known.
+    pub fn note(&mut self, number: u64, left: Left) -> bool {
+        let Some(e) = self.entries.iter_mut().flatten().find(|e| e.number == number && !e.gone) else { return false };
+        if e.left.contains(&Some(left)) {
+            return true;
+        }
+        let place = e.left.iter_mut().find(|l| l.is_none());
+        let found = place.is_some();
+        if let Some(l) = place {
+            *l = Some(left);
+        }
+        found
+    }
+
+    /// Takes a note of this program.
+    pub fn left_by(&mut self, number: u64) -> Option<Left> {
+        self.entries.iter_mut().flatten().find(|e| e.number == number)?.left.iter_mut().find_map(Option::take)
+    }
+
+    /// Takes a note of any program. Programs take turns.
+    pub fn next_left(&mut self) -> Option<(u64, Left)> {
+        for _ in 0..PROGRAMS {
+            self.turn = self.turn.wrapping_add(1) % PROGRAMS;
+            let Some(Some(e)) = self.entries.get_mut(self.turn) else { continue };
+            if e.gone {
+                continue;
+            }
+            if let Some(l) = e.left.iter_mut().find_map(Option::take) {
+                return Some((e.number, l));
+            }
+        }
+        None
     }
 
     /// Looks for ended processes and hands out one program that is gone. The caller closes its streams first and then
@@ -111,6 +158,30 @@ mod tests {
         fn has_ended(&self) -> bool {
             self.2
         }
+    }
+
+    #[test]
+    fn what_programs_give_up_is_not_lost() {
+        let mut p = Programs::new();
+        let (a, b) = (p.connect(10, Fake(b"a", false, false)).unwrap(), p.connect(11, Fake(b"b", false, false)).unwrap());
+        let stream = |n| Left::Stream(NonZeroU64::new(n).unwrap());
+        let device = Left::Device(NonZeroU32::new(1).unwrap());
+        for n in 1..=NOTES as u64 {
+            assert!(p.note(a, stream(n)) && p.note(a, stream(n)), "twice is one note");
+        }
+        assert!(!p.note(a, stream(99)) && p.note(b, device), "a full program does not disturb another one");
+        // turns
+        let first = [p.next_left().unwrap(), p.next_left().unwrap()];
+        assert!(first.contains(&(a, stream(1))) && first.contains(&(b, device)), "{first:?}");
+        assert!(p.note(a, stream(99)));
+        let mut rest: std::vec::Vec<_> = core::iter::from_fn(|| p.left_by(a)).collect();
+        rest.sort_by_key(|l| if let Left::Stream(n) = l { n.get() } else { 0 });
+        assert_eq!(rest, [2, 3, 4, 5, 6, 7, 8, 99].map(stream));
+        assert!(p.next_left().is_none() && p.left_by(b).is_none());
+        // the end of a program closes everything anyway
+        assert!(p.note(a, device));
+        p.disconnect(a);
+        assert!(p.next_left().is_none() && !p.note(a, stream(1)) && !p.note(777, device));
     }
 
     #[test]

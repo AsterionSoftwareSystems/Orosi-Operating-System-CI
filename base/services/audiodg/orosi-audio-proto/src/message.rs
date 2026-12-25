@@ -5,11 +5,13 @@
 
 //! Every message has the same size. Fields that a request does not use must be zero, so that a later version can give them a meaning.
 
-use crate::format::{Format, MAX_BYTES};
+use crate::format::{Format, MAX_BYTES, MAX_CHANNELS};
 use crate::layout::section_bytes;
 use core::num::{NonZeroU32, NonZeroU64};
+pub use orosi_audio_dsp::mix::{Volumes, VOLUMES};
 
 pub const MESSAGE_BYTES: usize = 96;
+const _: () = assert!(VOLUMES == MAX_CHANNELS as usize);
 const MAGIC: u32 = 0x4351_534F; // "OSQC"
 const VERSION: u32 = 1;
 
@@ -37,7 +39,7 @@ pub enum Command {
     Start(StreamId),
     Stop(StreamId),
     Reset(StreamId),
-    SetGain(StreamId, f32),
+    SetVolumes(StreamId, Volumes),
     SetEvent(StreamId, HandleNumber),
     Close(StreamId),
 }
@@ -57,7 +59,9 @@ pub struct Request {
     pub command: Command,
 }
 
-// offsets: 0 magic, 4 version, 8 operation, 12 sequence, 16 stream, 24..40 four numbers, 40 format, 80..96 zero
+// offsets: 0 magic, 4 version, 8 operation, 12 sequence, 16 stream, 24..40 four numbers, 40 format, 80..96 zero.
+// Volumes are eight numbers from 24.
+const NUMBERS_AT: usize = 24;
 const FORMAT_AT: usize = 40;
 
 impl Request {
@@ -72,16 +76,21 @@ impl Request {
             Command::Start(s) => (4, s.get(), [0; 4], [0; MAX_BYTES]),
             Command::Stop(s) => (5, s.get(), [0; 4], [0; MAX_BYTES]),
             Command::Reset(s) => (6, s.get(), [0; 4], [0; MAX_BYTES]),
-            Command::SetGain(s, g) => (7, s.get(), [g.to_bits(), 0, 0, 0], [0; MAX_BYTES]),
+            Command::SetVolumes(s, _) => (7, s.get(), [0; 4], [0; MAX_BYTES]),
             Command::SetEvent(s, h) => (8, s.get(), [h.get(), 0, 0, 0], [0; MAX_BYTES]),
             Command::Close(s) => (9, s.get(), [0; 4], [0; MAX_BYTES]),
         };
         let mut b = header(op, self.sequence);
         b[16..24].copy_from_slice(&stream.to_le_bytes());
-        for (d, v) in b[24..FORMAT_AT].chunks_exact_mut(4).zip(n) {
+        for (d, v) in b[NUMBERS_AT..FORMAT_AT].chunks_exact_mut(4).zip(n) {
             d.copy_from_slice(&v.to_le_bytes());
         }
         b[FORMAT_AT..FORMAT_AT + MAX_BYTES].copy_from_slice(&format);
+        if let Command::SetVolumes(_, volumes) = self.command {
+            for (d, v) in b[NUMBERS_AT..].chunks_exact_mut(4).zip(volumes) {
+                d.copy_from_slice(&v.to_le_bytes());
+            }
+        }
         b
     }
 
@@ -89,7 +98,7 @@ impl Request {
         let (op, sequence) = check_header(b)?;
         let stream = u64::from(word(b, 16)) | u64::from(word(b, 20)) << 32;
         let n = [word(b, 24), word(b, 28), word(b, 32), word(b, 36)];
-        let used = match op { 1..=3 | 10 => 80, 7 | 8 | 11 => 28, _ => 24 };
+        let used = match op { 1..=3 | 10 => 80, 7 => 56, 8 | 11 => 28, _ => 24 };
         if b.iter().skip(used).any(|v| *v != 0) {
             return Err(MessageError::Field);
         }
@@ -127,11 +136,14 @@ impl Request {
             5 => Command::Stop(stream),
             6 => Command::Reset(stream),
             7 => {
-                let g = f32::from_bits(n[0]);
-                if !(0.0..=1.0).contains(&g) {
+                let mut volumes = [0.0; VOLUMES];
+                for (i, v) in volumes.iter_mut().enumerate() {
+                    *v = f32::from_bits(word(b, NUMBERS_AT + 4 * i));
+                }
+                if !volumes.iter().all(|v| (0.0..=1.0).contains(v)) {
                     return Err(MessageError::Field);
                 }
-                Command::SetGain(stream, g)
+                Command::SetVolumes(stream, volumes)
             }
             8 => Command::SetEvent(stream, number(n[0])?),
             9 => Command::Close(stream),
@@ -147,6 +159,8 @@ pub enum Answer {
     Done,
     /// To `OpenDevice`: how much work the engine can do for this device, in its own units.
     Opened(NonZeroU32),
+    /// To `CloseDevice`: how often the device ran out of sound while it played.
+    Closed(u32),
     UnknownStream,
     WrongState,
     NoMemory,
@@ -159,10 +173,12 @@ const ANSWER: u32 = 0x100;
 
 pub fn answer_bytes(sequence: u32, answer: Answer) -> [u8; MESSAGE_BYTES] {
     let mut b = header(ANSWER, sequence);
-    if let Answer::Opened(work) = answer {
-        b[20..24].copy_from_slice(&work.get().to_le_bytes());
+    match answer {
+        Answer::Opened(work) => b[20..24].copy_from_slice(&work.get().to_le_bytes()),
+        Answer::Closed(gaps) => b[20..24].copy_from_slice(&gaps.to_le_bytes()),
+        _ => {}
     }
-    b[16] = match answer { Answer::Done => 0, Answer::Opened(_) => 6, Answer::UnknownStream => 1, Answer::WrongState => 2, Answer::NoMemory => 3, Answer::DeviceFailed => 4, Answer::Unsupported => 5 };
+    b[16] = match answer { Answer::Done => 0, Answer::Opened(_) => 6, Answer::Closed(_) => 7, Answer::UnknownStream => 1, Answer::WrongState => 2, Answer::NoMemory => 3, Answer::DeviceFailed => 4, Answer::Unsupported => 5 };
     b
 }
 
@@ -171,12 +187,15 @@ pub fn parse_answer(b: &[u8; MESSAGE_BYTES], expected: u32) -> Result<Answer, Me
     if op != ANSWER || sequence != expected {
         return Err(MessageError::Operation);
     }
-    let used = if b[16] == 6 { 20..24 } else { 17..17 };
+    let used = if matches!(b[16], 6 | 7) { 20..24 } else { 17..17 };
     if b.iter().enumerate().skip(17).any(|(at, v)| *v != 0 && !used.contains(&at)) {
         return Err(MessageError::Field);
     }
     if b[16] == 6 {
         return NonZeroU32::new(word(b, 20)).map(Answer::Opened).ok_or(MessageError::Field);
+    }
+    if b[16] == 7 {
+        return Ok(Answer::Closed(word(b, 20)));
     }
     [Answer::Done, Answer::UnknownStream, Answer::WrongState, Answer::NoMemory, Answer::DeviceFailed, Answer::Unsupported].get(usize::from(b[16])).copied().ok_or(MessageError::Field)
 }
@@ -223,7 +242,7 @@ mod tests {
     fn all() -> std::vec::Vec<Command> {
         let s = id(u64::MAX);
         let open = |flow| Command::Open { stream: s, endpoint: n(3), flow, format: format(), capacity: n(1056), engine_section: n(0x80), client_section: n(0x84) };
-        std::vec![open(Flow::Playback), open(Flow::Capture), open(Flow::Loopback), Command::Start(s), Command::Stop(s), Command::Reset(s), Command::SetGain(s, 0.5), Command::SetEvent(s, n(8)), Command::Close(s),
+        std::vec![open(Flow::Playback), open(Flow::Capture), open(Flow::Loopback), Command::Start(s), Command::Stop(s), Command::Reset(s), Command::SetVolumes(s, [0.5, 0.0, 1.0, 0.25, 0.125, 0.75, 1.0, 0.1]), Command::SetEvent(s, n(8)), Command::Close(s),
             Command::OpenDevice { endpoint: n(3), period: n(480), pin: n(0x88), format: format() }, Command::CloseDevice(n(3))]
     }
 
@@ -268,6 +287,8 @@ mod tests {
             ("gain infinite", set(gain, 24, f32::INFINITY.to_bits()), Field),
             ("gain above 1", set(gain, 24, 1.5f32.to_bits()), Field),
             ("gain below 0", set(gain, 24, (-0.5f32).to_bits()), Field),
+            ("last gain", set(gain, 52, 1.5f32.to_bits()), Field),
+            ("after the gains", set(gain, 56, 1), Field),
         ] {
             assert_eq!(Request::parse(&b), Err(want), "{name}");
         }
@@ -275,24 +296,26 @@ mod tests {
 
     #[test]
     fn answers() {
-        for a in [Answer::Done, Answer::UnknownStream, Answer::WrongState, Answer::NoMemory, Answer::DeviceFailed, Answer::Unsupported, Answer::Opened(NonZeroU32::MIN), Answer::Opened(NonZeroU32::MAX)] {
+        for a in [Answer::Done, Answer::UnknownStream, Answer::WrongState, Answer::NoMemory, Answer::DeviceFailed, Answer::Unsupported, Answer::Opened(NonZeroU32::MIN), Answer::Opened(NonZeroU32::MAX), Answer::Closed(0), Answer::Closed(u32::MAX)] {
             assert_eq!(parse_answer(&answer_bytes(7, a), 7), Ok(a));
             assert_eq!(parse_answer(&answer_bytes(7, a), 8), Err(MessageError::Operation));
         }
         let mut b = answer_bytes(7, Answer::Done);
-        for bad in [6, 7, 255] {
+        for bad in [6, 8, 255] {
             b[16] = bad;
             assert_eq!(parse_answer(&b, 7), Err(MessageError::Field), "{bad}, and no work");
         }
-        for at in [17, 19, 24, 95] {
-            let mut b = answer_bytes(7, Answer::Opened(NonZeroU32::MIN));
-            b[at] = 1;
-            assert_eq!(parse_answer(&b, 7), Err(MessageError::Field), "{at}");
+        for a in [Answer::Opened(NonZeroU32::MIN), Answer::Closed(1)] {
+            for at in [17, 19, 24, 95] {
+                let mut b = answer_bytes(7, a);
+                b[at] = 1;
+                assert_eq!(parse_answer(&b, 7), Err(MessageError::Field), "{a:?} {at}");
+            }
         }
         for (code, at) in [(0, 20), (3, 23)] {
             let mut b = answer_bytes(7, Answer::Done);
             (b[16], b[at]) = (code, 1);
-            assert_eq!(parse_answer(&b, 7), Err(MessageError::Field), "only one answer has a number");
+            assert_eq!(parse_answer(&b, 7), Err(MessageError::Field), "this answer has no number");
         }
         b[16] = 0;
         b[95] = 1;

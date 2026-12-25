@@ -162,6 +162,7 @@ NtfsQueryTicks(void);
 extern BOOLEAN NtfsDefaultShowMetadataFiles;
 extern BOOLEAN NtfsDefaultGenerate8dot3Names;
 extern BOOLEAN NtfsDefaultReadOnlyMode;
+extern BOOLEAN NtfsDefaultLogRepairMode;
 
 #ifdef __cplusplus
 }
@@ -218,6 +219,10 @@ typedef struct _BTreeKey BTreeKey, *PBTreeKey;
 #ifdef __cplusplus
 void NtfsDestroyBTreeNode(_In_opt_ PBTreeNode Node);
 #endif
+
+/* FALSE when a record of a system file is half written: nobody may repair around it. */
+BOOLEAN
+NtfsSystemRecordsReadable(_In_ class Volume* DiskVolume);
 
 NTSTATUS
 NtfsApplyFixup(_Inout_ PNTFSRecordHeader Header,
@@ -686,6 +691,16 @@ NtfsJ31cResetNowContext(_In_opt_ void* Context);
 // =========================
 
 #ifdef __cplusplus
+
+/* Index 0 is $SDH, 1 is $SII. Missing: entries that only the other index has, or all when both are empty.
+ * Unlinked: blocks in use that no node links. */
+typedef struct NtfsSecurityIndexCheck
+{
+    BOOLEAN Damaged[2];
+    ULONG Missing[2];
+    ULONG Unlinked[2];
+    ULONG Added[2];
+} *PNtfsSecurityIndexCheck;
 
 typedef class Volume
 {
@@ -1181,6 +1196,12 @@ public:
         _In_ ULONG DescriptorLength,
         _Out_ PULONG SecurityId);
 
+    /* Compares $SDH and $SII with each other; a repair fills them from $SDS. */
+    NTSTATUS
+    CheckSecurityIndexes(
+        _In_ BOOLEAN Repair,
+        _Out_ PNtfsSecurityIndexCheck Result);
+
 private:
     PAttrDefCacheEntry AttrDefCache = NULL;
     ULONG AttrDefCacheCount = 0;
@@ -1272,6 +1293,8 @@ public:
     NTSTATUS SetObjectId(_In_ const ObjectIdEx* ObjectId);
     NTSTATUS SetObjectIdExtended(_In_reads_bytes_(48) const UCHAR* ExtendedInfo);
     NTSTATUS DeleteObjectId();
+    /* Leaves the index alone */
+    NTSTATUS RemoveObjectIdAttribute();
     NTSTATUS RenameDataStream(_In_opt_ PWSTR OldName, _In_opt_ PWSTR NewName, _In_ BOOLEAN ReplaceIfExists);
     NTSTATUS ReadExtendedAttributes(
         _In_opt_ PUCHAR Buffer,
@@ -1305,6 +1328,31 @@ public:
         _Out_ PULONG Dropped,
         _Out_ PULONG DroppedNames,
         _Out_ PBOOLEAN DroppedUnnamedData);
+
+    /* Maps Runs at FirstVcn of a $DATA stream that has a gap there, in new extension records. Published = clusters
+     * that the file has now, also after a failure. */
+    NTSTATUS
+    FillMappingGap(
+        _In_opt_ PWSTR Name,
+        _In_ PDataRun Runs,
+        _In_ ULONGLONG FirstVcn,
+        _In_ USHORT Flags,
+        _In_ USHORT CompressionUnitSize,
+        _Out_ PULONGLONG Published);
+
+    /* Lowers the allocated size of a $DATA stream to the clusters it maps. */
+    NTSTATUS
+    LowerAllocatedSize(
+        _In_opt_ PWSTR Name,
+        _In_ ULONGLONG Allocated);
+
+    /* Removes the attributes of a $DATA stream from FirstVcn on. The unnamed stream stays as an empty one. The
+     * clusters are left for the bitmap check to free. */
+    NTSTATUS
+    RemoveStreamPieces(
+        _In_reads_(NameLength) PCWSTR Name,
+        _In_ ULONG NameLength,
+        _In_ ULONGLONG FirstVcn);
 
     /* Removes the $ATTRIBUTE_LIST of a base record whose attributes all live
      * in that record, and commits the record. The caller makes sure no
@@ -1345,7 +1393,8 @@ public:
      * attributes of the record itself and of every extension record that
      * names it, and commits the record. The caller passes ALL of those
      * extension records. The list keeps its clusters: a list that would need
-     * more than it has is not written. */
+     * more than it has is not written. STATUS_ALREADY_COMPLETE, a success:
+     * the list is right as it is, nothing was written. */
     NTSTATUS
     RebuildAttributeList(
         _In_reads_(ExtensionCount) FileRecord* const* Extensions,
@@ -1834,9 +1883,6 @@ private:
     NTSTATUS
     InsertObjectIdAttribute(_In_ const ObjectIdEx* ObjectId);
 
-    NTSTATUS
-    RemoveObjectIdAttribute();
-
     // ./write.cpp
     NTSTATUS
     UpdateNonResidentData(_In_ PAttribute TargetAttribute,
@@ -2305,6 +2351,15 @@ public:
     GetFileRecordInDirectory(_In_  PFileRecord ParentDirectory,
                              _In_  PWCHAR Name,
                              _Out_ PFileRecord* File);
+
+    /* For the check: a free record in place of one that cannot be read */
+    NTSTATUS WriteFreeRecord(_In_ ULONG RecordNumber);
+
+    /* An empty view index file in $Extend; FN_INDEX_VIEW is not set in its $STANDARD_INFORMATION yet */
+    NTSTATUS CreateViewIndexFile(_In_ PFileRecord Parent, _In_ PCWSTR Name, _In_ PCWSTR IndexName,
+                                 _Out_ PFileRecord* File);
+
+    ULONGLONG GetMirrorDiskOffset() const { return MFTMirrDiskOffset; }
 
     NTSTATUS
     GetFileRecordFromMFTMirr(_In_  ULONG FileRecordNumber,
@@ -2943,11 +2998,17 @@ public:
     ULONG ClientMajorVersion;
     ULONG ClientMinorVersion;
     BOOLEAN VolumeRecovered = FALSE;
+    /* Both restart pages carry LogRepairSignature: FinishLogRepair makes the log usable again. */
+    BOOLEAN RepairPending = FALSE;
+    ULONG LeftOutCount = 0;
+    /* The log cannot be used, but a check can repair the volume. Never set for a log that is not understood. */
+    BOOLEAN NeedsCheck = FALSE;
 
     LogFileService(_In_ PVolume TargetVolume);
     ~LogFileService();
     NTSTATUS InitializeLFS();
     NTSTATUS ShutdownLFS();
+    NTSTATUS FinishLogRepair();
 
     /* Roadmap: LogTransaction()/CommitTransaction() for journaling and a
      * periodic WriteCheckpointRecord() will be added with the LFS write path.

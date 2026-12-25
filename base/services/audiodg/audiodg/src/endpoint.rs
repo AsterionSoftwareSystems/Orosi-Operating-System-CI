@@ -9,12 +9,13 @@
 //! If the device fails, the thread stays and tells every program so. Other endpoints play on.
 
 use orosi_audio_dsp::Refused;
-use orosi_audio_engine::mixer::Mixer;
+use orosi_audio_engine::mixer::{Member, Mixer};
 use orosi_audio_engine::output::{Next, Output};
 use orosi_audio_engine::stream::Stream;
+use orosi_audio_engine::tap::Tap;
 use orosi_audio_engine::work::measure;
 use orosi_audio_proto::format::Format;
-use orosi_audio_proto::message::{Answer, EndpointId, StreamId};
+use orosi_audio_proto::message::{Answer, EndpointId, StreamId, Volumes};
 use orosi_audio_win::handle::{Event, Handle};
 use orosi_audio_win::pin::Pin;
 use orosi_audio_win::port::StreamPort;
@@ -28,14 +29,12 @@ use std::sync::Arc;
 const MOST_STREAMS: usize = 256;
 const MOST_BYTES: usize = 128 << 20;
 
-type Playback = Box<Stream<StreamPort>>;
-
 enum Order {
-    Add(StreamId, Playback),
+    Add(StreamId, Member<StreamPort>),
     Start(StreamId),
     Stop(StreamId),
     Reset(StreamId),
-    Gain(StreamId, f32),
+    Volumes(StreamId, Volumes),
     Event(StreamId, Event),
     Remove(StreamId),
     /// Stops the device, frees everything and ends the thread.
@@ -45,7 +44,7 @@ enum Order {
 /// The answer, and what the other thread has to free.
 struct Reply {
     answer: Answer,
-    _stream: Option<Playback>,
+    _stream: Option<Member<StreamPort>>,
     _event: Option<Event>,
 }
 
@@ -63,24 +62,23 @@ pub struct Endpoint {
 
 impl Endpoint {
     /// Takes over an open pin that plays `device`.
-    pub fn open(number: EndpointId, pin: Handle, device: Format, period: u32) -> Result<Self, (Answer, String)> {
+    pub fn open(number: EndpointId, pin: Handle, device: Format, period: u32) -> Result<Self, Answer> {
         let refused = |r| match r {
-            Refused::Unsupported => (Answer::Unsupported, format!("the format {device:?} with a period of {period} frames does not fit")),
-            Refused::NoMemory => (Answer::NoMemory, "there is no memory".into()),
+            Refused::Unsupported => Answer::Unsupported,
+            Refused::NoMemory => Answer::NoMemory,
         };
-        let none = |what: &str| (Answer::NoMemory, format!("there is no {what}"));
-        let pin = Pin::new(pin, device.frame_bytes(), period).map_err(|e| (Answer::DeviceFailed, format!("its driver gave no usable buffer, error {}", e.0)))?;
-        let signal = pin.signal().handle().duplicate().map(Event::from_handle).map_err(|_| none("handle"))?;
+        let pin = Pin::new(pin, device.frame_bytes(), period).map_err(|_| Answer::DeviceFailed)?;
+        let signal = pin.signal().handle().duplicate().map(Event::from_handle).map_err(|_| Answer::NoMemory)?;
         let mixer = Mixer::new(device, period, MOST_STREAMS, MOST_BYTES, true).map_err(refused)?;
         let work = measure(device, period, frequency(), now).map_err(refused)?;
         let output = Output::new(pin, mixer, frequency()).map_err(refused)?;
-        let (orders, inbox) = queue(4).ok_or_else(|| none("memory"))?;
-        let (outbox, replies) = queue(4).ok_or_else(|| none("memory"))?;
-        let event = || Event::new().map(Arc::new).map_err(|_| none("event"));
+        let (orders, inbox) = queue(4).ok_or(Answer::NoMemory)?;
+        let (outbox, replies) = queue(4).ok_or(Answer::NoMemory)?;
+        let event = || Event::new().map(Arc::new).map_err(|_| Answer::NoMemory);
         let (ordered, replied) = (event()?, event()?);
-        let timer = Timer::new().map_err(|_| none("timer"))?;
+        let timer = Timer::new().map_err(|_| Answer::NoMemory)?;
         let thread = Thread { timer, signal, output, rate: u64::from(device.rate()), failed: false, inbox, outbox, ordered: ordered.clone(), replied: replied.clone() };
-        std::thread::Builder::new().name("mix".into()).spawn(move || thread.run()).map_err(|_| none("thread"))?;
+        std::thread::Builder::new().name("mix".into()).spawn(move || thread.run()).map_err(|_| Answer::NoMemory)?;
         Ok(Self { number, device, period, work, streams: Vec::new(), orders, replies, ordered, replied })
     }
 
@@ -103,8 +101,19 @@ impl Endpoint {
     }
 
     pub fn add(&mut self, id: StreamId, port: StreamPort, format: Format, capacity: NonZeroU32) -> Answer {
-        let answer = match Stream::new(port, format, capacity, self.device, self.period) {
-            Ok(s) => self.ask(Order::Add(id, Box::new(s))),
+        let stream = Stream::new(port, format, capacity, self.device, self.period);
+        self.join(id, stream.map(|s| Box::new(s).into()))
+    }
+
+    /// The stream hears what this endpoint plays.
+    pub fn record(&mut self, id: StreamId, port: StreamPort, format: Format, capacity: NonZeroU32) -> Answer {
+        let tap = Tap::new(port, format, capacity, self.device, self.period);
+        self.join(id, tap.map(|t| Box::new(t).into()))
+    }
+
+    fn join(&mut self, id: StreamId, member: Result<Member<StreamPort>, Refused>) -> Answer {
+        let answer = match member {
+            Ok(m) => self.ask(Order::Add(id, m)),
             Err(Refused::Unsupported) => Answer::Unsupported,
             Err(Refused::NoMemory) => Answer::NoMemory,
         };
@@ -131,8 +140,8 @@ impl Endpoint {
         self.ask(Order::Reset(id))
     }
 
-    pub fn set_gain(&mut self, id: StreamId, gain: f32) -> Answer {
-        self.ask(Order::Gain(id, gain))
+    pub fn set_volumes(&mut self, id: StreamId, volumes: Volumes) -> Answer {
+        self.ask(Order::Volumes(id, volumes))
     }
 
     pub fn set_event(&mut self, id: StreamId, event: Event) -> Answer {
@@ -179,12 +188,9 @@ impl Thread {
             while let Some(order) = self.inbox.take() {
                 if let Order::End = order {
                     let Self { output, mut outbox, replied, .. } = self;
-                    let gaps = output.gaps();
+                    let gaps = u32::try_from(output.gaps()).unwrap_or(u32::MAX);
                     drop(output);
-                    if gaps > 0 {
-                        crate::report(crate::Kind::Information, crate::EVENT_ID_GAPS, &format!("The sound of the playback device had {gaps} gaps, because the audio engine did not get enough processor time."));
-                    }
-                    if outbox.put(Reply { answer: Answer::Done, _stream: None, _event: None }).is_ok() {
+                    if outbox.put(Reply { answer: Answer::Closed(gaps), _stream: None, _event: None }).is_ok() {
                         replied.set();
                     }
                     return;
@@ -261,7 +267,7 @@ fn carry_out(mixer: &mut Mixer<StreamPort>, order: Order) -> Reply {
         Order::Start(id) => mixer.get(id).map(|s| s.start()),
         Order::Stop(id) => mixer.get(id).map(|s| s.stop()),
         Order::Reset(id) => mixer.get(id).map(|s| s.reset()),
-        Order::Gain(id, gain) => mixer.get(id).map(|s| s.set_gain(gain)),
+        Order::Volumes(id, volumes) => mixer.get(id).map(|s| s.set_volumes(volumes)),
     };
     reply.answer = match known {
         Some(true) => Answer::Done,

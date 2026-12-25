@@ -315,7 +315,8 @@ SetDeviceStatus(
 }
 
 
-/* The devices a removal reaches, children before their parents, as the PnP manager queries them */
+/* The devices a removal reaches, parents before their children, as Windows asks the programs. The instance ID of
+ * a device that was asked for is replaced by the name of its device object, which cannot be found after the removal */
 typedef struct _REMOVAL_DEVICES
 {
     ULONG Count;
@@ -404,6 +405,9 @@ CollectRemovalDevices(
     WCHAR Child[MAX_DEVICE_ID_LEN];
     WCHAR Next[MAX_DEVICE_ID_LEN];
 
+    if (!AddRemovalDevice(Devices, DeviceId))
+        return FALSE;
+
     if (GetRelatedDevice(DeviceId, PNP_GET_CHILD_DEVICE, Child, ARRAYSIZE(Child)))
     {
         for (;;)
@@ -416,7 +420,26 @@ CollectRemovalDevices(
         }
     }
 
-    return AddRemovalDevice(Devices, DeviceId);
+    return TRUE;
+}
+
+static
+BOOL
+RememberRemovalObject(
+    _Inout_ PREMOVAL_DEVICES Devices,
+    _In_ ULONG Index,
+    _In_ PCWSTR PdoName)
+{
+    SIZE_T Size = (wcslen(PdoName) + 1) * sizeof(WCHAR);
+    PWSTR Name;
+
+    Name = HeapAlloc(GetProcessHeap(), 0, Size);
+    if (Name == NULL)
+        return FALSE;
+    CopyMemory(Name, PdoName, Size);
+    HeapFree(GetProcessHeap(), 0, Devices->Ids[Index]);
+    Devices->Ids[Index] = Name;
+    return TRUE;
 }
 
 static
@@ -427,7 +450,6 @@ SendRemovalEvent(
     _In_ DWORD Code)
 {
     DEV_BROADCAST_HANDLE EventData;
-    WCHAR PdoName[MAX_PATH];
     ULONG Index;
 
     ZeroMemory(&EventData, sizeof(EventData));
@@ -437,9 +459,8 @@ SendRemovalEvent(
 
     for (Index = 0; Index < Count; Index++)
     {
-        ZeroMemory(PdoName, sizeof(PdoName));
-        if (GetPhysicalDeviceObjectName(Devices->Ids[Index], PdoName, sizeof(PdoName)) && PdoName[0] != UNICODE_NULL)
-            BroadcastListenerEvent(Code, PdoName, (PBYTE)&EventData, EventData.dbch_size);
+        if (Devices->Ids[Index][0] != UNICODE_NULL)
+            BroadcastListenerEvent(Code, Devices->Ids[Index], (PBYTE)&EventData, EventData.dbch_size);
     }
 }
 
@@ -474,7 +495,18 @@ QueryRemovalApplications(
     {
         ZeroMemory(PdoName, sizeof(PdoName));
         if (!GetPhysicalDeviceObjectName(Devices->Ids[Index], PdoName, sizeof(PdoName)) || PdoName[0] == UNICODE_NULL)
+        {
+            /* Nobody can be asked for it, so nobody hears about it later */
+            Devices->Ids[Index][0] = UNICODE_NULL;
             continue;
+        }
+
+        if (!RememberRemovalObject(Devices, Index, PdoName))
+        {
+            SendRemovalEvent(Devices, Devices->Queried, DBT_DEVICEQUERYREMOVEFAILED);
+            FreeRemovalDevices(Devices);
+            return CR_OUT_OF_MEMORY;
+        }
 
         Devices->Queried = Index + 1;
         if (!QueryListeners(DBT_DEVICEQUERYREMOVE, PdoName, (PBYTE)&EventData, EventData.dbch_size))
@@ -483,7 +515,7 @@ QueryRemovalApplications(
             FreeRemovalDevices(Devices);
             if (pVetoType != NULL)
                 *pVetoType = PNP_VetoWindowsApp;
-            /* TODO: name the application that denied the removal (format INFO_NEEDED) */
+            /* TODO: name the application that denied the removal, as \Device\HarddiskVolume2\file.exe */
             if (pszVetoName != NULL && ulNameLength > 0)
                 *pszVetoName = UNICODE_NULL;
             return CR_REMOVE_VETOED;
@@ -493,13 +525,15 @@ QueryRemovalApplications(
     return CR_SUCCESS;
 }
 
-/* The drivers kept the devices: the applications asked put them back */
+/* The applications asked hear that the devices are gone, or put them back if the drivers kept them */
 static
 VOID
-CancelRemovalApplications(
-    _Inout_ PREMOVAL_DEVICES Devices)
+FinishRemovalApplications(
+    _Inout_ PREMOVAL_DEVICES Devices,
+    _In_ BOOL Removed)
 {
-    SendRemovalEvent(Devices, Devices->Queried, DBT_DEVICEQUERYREMOVEFAILED);
+    SendRemovalEvent(Devices, Devices->Queried, Removed ? DBT_DEVICEREMOVEPENDING : DBT_DEVICEQUERYREMOVEFAILED);
+    FreeRemovalDevices(Devices);
 }
 
 
@@ -554,9 +588,7 @@ DisableDeviceInstance(
         SetDeviceStatus(pszDeviceInstance, DN_HAS_PROBLEM, CM_PROB_DISABLED);
     }
 
-    if (!NT_SUCCESS(Status))
-        CancelRemovalApplications(&Devices);
-    FreeRemovalDevices(&Devices);
+    FinishRemovalApplications(&Devices, NT_SUCCESS(Status));
 
     return ret;
 }
@@ -4580,11 +4612,10 @@ PNP_QueryRemove(
     if (pVetoType != NULL)
         *pVetoType = PlugPlayData.VetoType;
     if (!NT_SUCCESS(Status))
-    {
         ret = NtStatusToCrError(Status);
-        CancelRemovalApplications(&Devices);
-    }
-    FreeRemovalDevices(&Devices);
+    else if (ulFlags & CM_REMOVE_NO_RESTART)
+        SetDeviceStatus(pszDeviceID, DN_HAS_PROBLEM, CM_PROB_WILL_BE_REMOVED); /* it stays off until it is plugged in again */
+    FinishRemovalApplications(&Devices, NT_SUCCESS(Status));
 
     return ret;
 }
@@ -4640,11 +4671,10 @@ PNP_RequestDeviceEject(
     if (pVetoType != NULL)
         *pVetoType = PlugPlayData.VetoType;
     if (!NT_SUCCESS(Status))
-    {
         ret = NtStatusToCrError(Status);
-        CancelRemovalApplications(&Devices);
-    }
-    FreeRemovalDevices(&Devices);
+    else
+        SetDeviceStatus(pszDeviceID, DN_HAS_PROBLEM, CM_PROB_HELD_FOR_EJECT); /* it stays off until it is pulled out */
+    FinishRemovalApplications(&Devices, NT_SUCCESS(Status));
 
     return ret;
 }

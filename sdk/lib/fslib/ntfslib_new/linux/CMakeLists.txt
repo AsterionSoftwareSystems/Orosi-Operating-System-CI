@@ -519,6 +519,54 @@ if(BUILD_TESTING AND NTFSLIB_BUILD_FUSE)
             PROPERTIES TIMEOUT 300
         )
         add_test(
+            NAME ntfslib_linux_lost_parts
+            COMMAND /bin/sh
+                "${CMAKE_CURRENT_LIST_DIR}/tests/lost_parts_smoke.sh"
+                "$<TARGET_FILE:ntfslib_fuse>"
+                "$<TARGET_FILE:ntfslib_cut_writes>"
+        )
+        set_tests_properties(
+            ntfslib_linux_lost_parts
+            PROPERTIES TIMEOUT 300
+        )
+        add_test(
+            NAME ntfslib_linux_system_indexes
+            COMMAND /bin/sh
+                "${CMAKE_CURRENT_LIST_DIR}/tests/system_indexes_smoke.sh"
+                "$<TARGET_FILE:ntfslib_fuse>"
+                "${MKNTFS_EXECUTABLE}"
+                "$<TARGET_FILE:ntfslib_cut_writes>"
+        )
+        set_tests_properties(
+            ntfslib_linux_system_indexes
+            PROPERTIES TIMEOUT 300
+        )
+        if(NTFSCP_EXECUTABLE AND NTFSCAT_EXECUTABLE)
+            add_test(
+                NAME ntfslib_linux_make_link_indexes
+                COMMAND /bin/sh
+                    "${CMAKE_CURRENT_LIST_DIR}/tests/make_link_indexes_smoke.sh"
+                    "$<TARGET_FILE:ntfslib_fuse>"
+                    "${MKNTFS_EXECUTABLE}"
+                    "${NTFSCP_EXECUTABLE}"
+                    "$<TARGET_FILE:ntfslib_cut_writes>"
+            )
+            add_test(
+                NAME ntfslib_linux_log_repair
+                COMMAND /bin/sh
+                    "${CMAKE_CURRENT_LIST_DIR}/tests/log_repair_smoke.sh"
+                    "$<TARGET_FILE:ntfslib_fuse>"
+                    "${MKNTFS_EXECUTABLE}"
+                    "${NTFSCP_EXECUTABLE}"
+                    "${NTFSCAT_EXECUTABLE}"
+                    "$<TARGET_FILE:ntfslib_cut_writes>"
+            )
+            set_tests_properties(
+                ntfslib_linux_log_repair
+                PROPERTIES TIMEOUT 300
+            )
+        endif()
+        add_test(
             NAME ntfslib_linux_empty_index_leaf
             COMMAND /bin/sh
                 "${CMAKE_CURRENT_LIST_DIR}/tests/empty_index_leaf_smoke.sh"
@@ -597,6 +645,14 @@ if(BUILD_TESTING AND NTFSLIB_BUILD_FUSE)
             endif()
         endif()
         add_test(
+            NAME ntfslib_linux_missing_link_index
+            COMMAND /bin/sh
+                "${CMAKE_CURRENT_LIST_DIR}/tests/missing_link_index_smoke.sh"
+                "$<TARGET_FILE:ntfslib_fuse>"
+                "${MKNTFS_EXECUTABLE}"
+                "${NTFSCP_EXECUTABLE}"
+        )
+        add_test(
             NAME ntfslib_linux_growth_write
             COMMAND /bin/sh
                 "${CMAKE_CURRENT_LIST_DIR}/tests/growth_write_smoke.sh"
@@ -646,6 +702,10 @@ if(BUILD_TESTING AND NTFSLIB_BUILD_FUSE)
                 "${NTFSFIX_EXECUTABLE}"
                 "${NTFS3G_EXECUTABLE}"
                 "${FUSERMOUNT3_EXECUTABLE}"
+        )
+        set_tests_properties(
+            ntfslib_linux_create
+            PROPERTIES SKIP_RETURN_CODE 77
         )
     endif()
     if(MKNTFS_EXECUTABLE AND

@@ -3075,6 +3075,13 @@ USBH_PdoStartDevice(IN PUSBHUB_PORT_PDO_EXTENSION PortExtension,
     if (PortExtension->PortPdoFlags & USBHUB_PDO_FLAG_POWER_D3)
     {
         Status = USBH_RestoreDevice(PortExtension, 0);
+
+        if (NT_SUCCESS(Status))
+        {
+            USBHUB_SetDeviceHandleData(HubExtension,
+                                       PortExtension->Common.SelfDevice,
+                                       PortExtension->DeviceHandle);
+        }
     }
     else if ((PortExtension->PortPdoFlags & USBHUB_PDO_FLAG_PORT_SUSPENDED) && HubExtension)
     {
@@ -3114,6 +3121,7 @@ USBH_PdoRemoveDevice(IN PUSBHUB_PORT_PDO_EXTENSION PortExtension,
     PIRP WakeIrp;
     PVOID DeviceHandle;
     PDEVICE_OBJECT Pdo;
+    USB_PORT_STATUS_AND_CHANGE PortStatus;
     USHORT Port;
     KIRQL Irql;
 
@@ -3239,21 +3247,17 @@ USBH_PdoRemoveDevice(IN PUSBHUB_PORT_PDO_EXTENSION PortExtension,
                     }
                 }
             }
+            else if (PortData->DeviceObject == PortDevice &&
+                     (PortExtension->EnumFlags & USBHUB_ENUM_FLAG_DEVICE_PRESENT) &&
+                     NT_SUCCESS(USBH_SyncGetPortStatus(HubExtension, Port, &PortStatus, sizeof(PortStatus))) &&
+                     USBH_PortStatusIsConnected(&PortStatus))
+            {
+                /* The device is still plugged in: its object stays, so that it can be started again. */
+                DPRINT1("USBH_PdoRemoveDevice: port %u keeps its device\n", Port);
+            }
             else if (PortData->DeviceObject == PortDevice)
             {
-                /*
-                 * A Safely-Remove eject completes IRP_MN_REMOVE_DEVICE while
-                 * the device is still physically attached, so DELETE_PENDING
-                 * was never set by a port disconnect.  The xHC slot is already
-                 * disabled, and the later pull may raise no port-disconnect, so
-                 * leaving this torn-down PDO on the port lets the next connect
-                 * change hand it back to the PnP manager, which then tries to
-                 * start a removed device stack and fails (c0000001 -> "already
-                 * started", problem 10; the stick is then lost until reboot).
-                 * Detach it and re-arm the port as empty so a re-plug
-                 * enumerates a fresh PDO; the deletion path below reclaims this
-                 * stale device and releases its serial.
-                 */
+                /* The device is gone: the port is empty and the next device gets a new object. */
                 PortData->DeviceObject = NULL;
                 PortData->ConnectionStatus = NoDeviceConnected;
 

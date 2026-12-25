@@ -103,6 +103,20 @@ USBH_IsVirtualXhciPort(
     return TRUE;
 }
 
+/* A removed device that is still plugged in keeps its object on the port. */
+static
+BOOLEAN
+USBH_IsRemovedDeviceOnPort(
+    _In_ PUSBHUB_FDO_EXTENSION HubExtension,
+    _In_ USHORT Port)
+{
+    PDEVICE_OBJECT PortDevice = HubExtension->PortData[Port - 1].DeviceObject;
+
+    return PortDevice &&
+           !PdoExt(PortDevice)->HubExtension &&
+           (PdoExt(PortDevice)->PortPdoFlags & USBHUB_PDO_FLAG_POWER_D3);
+}
+
 static
 VOID
 USBH_SynthesizeVirtualXhciConfigDescriptor(
@@ -2457,6 +2471,24 @@ USBH_ProcessPortStateChange(IN PUSBHUB_FDO_EXTENSION HubExtension,
         PortData = &HubExtension->PortData[Port - 1];
         PortDevice = PortData->DeviceObject;
 
+        if (USBH_IsRemovedDeviceOnPort(HubExtension, Port))
+        {
+            /* It was pulled out: the Plug and Play manager removes the old object, and a device plugged in since then gets a new one. */
+            PortExtension = PortDevice->DeviceExtension;
+
+            KeAcquireSpinLock(&HubExtension->RelationsWorkerSpinLock, &Irql);
+            PortExtension->PortPdoFlags |= USBHUB_PDO_FLAG_DELETE_PENDING;
+            PortExtension->EnumFlags &= ~USBHUB_ENUM_FLAG_DEVICE_PRESENT;
+            PortData->DeviceObject = NULL;
+            PortData->ConnectionStatus = Connected ? DeviceConnected : NoDeviceConnected;
+            PortData->SynthConnectPending = FALSE;
+            KeReleaseSpinLock(&HubExtension->RelationsWorkerSpinLock, Irql);
+
+            HubExtension->HubFlags |= USBHUB_FDO_FLAG_DO_ENUMERATION;
+            IoInvalidateDeviceRelations(HubExtension->LowerPDO, BusRelations);
+            return;
+        }
+
         if (Connected && PortDevice)
         {
             PortExtension = PortDevice->DeviceExtension;
@@ -2999,6 +3031,7 @@ Enum:
 
                     if (NT_SUCCESS(Status) &&
                         !USBH_PortStatusIsConnected(&PortStatus) &&
+                        !USBH_IsRemovedDeviceOnPort(HubExtension, Port) &&
                         HubExtension->PortData[Port - 1].ConnectionStatus == DeviceConnected)
                     {
                         /* Preserve a synthetic connect for ports we already marked. */
@@ -3030,6 +3063,7 @@ Enum:
 
                     if (PortStatus.PortChange.AsUshort16 == 0 &&
                         IsBitSet(Bitmap, Port) &&
+                        !USBH_IsRemovedDeviceOnPort(HubExtension, Port) &&
                         HubExtension->PortData[Port - 1].ConnectionStatus != DeviceFailedEnumeration &&
                         HubExtension->PortData[Port - 1].ConnectionStatus != DeviceGeneralFailure)
                     {
@@ -3198,7 +3232,8 @@ Enum:
             if (Port)
             {
                 if (PortStatus.PortChange.AsUshort16 == 0 &&
-                    IsBitSet((PUCHAR)(WorkItem + 1), Port))
+                    IsBitSet((PUCHAR)(WorkItem + 1), Port) &&
+                    !USBH_IsRemovedDeviceOnPort(HubExtension, Port))
                 {
                     USBH_PortChangeMarkConnect(&PortStatus);
                 }

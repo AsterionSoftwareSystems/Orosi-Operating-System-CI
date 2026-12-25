@@ -193,6 +193,7 @@ struct reactos_stream
     BOOL event_callback;
     REFERENCE_TIME latency;
     UINT64 position_floor;
+    UINT64 pin_position_base;
     UINT32 engine_capacity_frames;
     BYTE *overflow;
     UINT32 overflow_capacity_frames;
@@ -1518,14 +1519,14 @@ static void reset_stream_pin(struct reactos_stream *stream)
     wdmaud_ioctl(IOCTL_RESET_STREAM, &info);
 }
 
-static UINT64 query_stream_position(struct reactos_stream *stream)
+static BOOL query_pin_position(struct reactos_stream *stream, UINT64 *frames)
 {
     WDMAUD_DEVICE_INFO info;
 
     if (stream->rt_enabled || stream->capture_conversion ||
         stream->render_conversion || !stream->pin)
     {
-        return stream->position;
+        return FALSE;
     }
 
     ZeroMemory(&info, sizeof(info));
@@ -1534,9 +1535,24 @@ static UINT64 query_stream_position(struct reactos_stream *stream)
     info.hDevice = stream->pin;
 
     if (!wdmaud_ioctl(IOCTL_GETPOS, &info))
+        return FALSE;
+
+    *frames = info.u.Position / stream->format.Format.nBlockAlign;
+    return TRUE;
+}
+
+static UINT64 query_stream_position(struct reactos_stream *stream)
+{
+    UINT64 frames;
+
+    if (!query_pin_position(stream, &frames))
         return stream->position;
 
-    return info.u.Position;
+    EnterCriticalSection(&stream->lock);
+    frames = frames > stream->pin_position_base ? frames - stream->pin_position_base : 0;
+    frames = min(frames, stream->render_client_frames);
+    LeaveCriticalSection(&stream->lock);
+    return frames;
 }
 
 static UINT64 query_performance_time_100ns(void)
@@ -3398,6 +3414,7 @@ static NTSTATUS reactos_stop(struct stop_params *params)
 static NTSTATUS reactos_reset(struct reset_params *params)
 {
     struct reactos_stream *stream = stream_from_handle(params->stream);
+    UINT64 pin_position;
     HRESULT hr;
 
     if (!stream)
@@ -3457,7 +3474,10 @@ static NTSTATUS reactos_reset(struct reset_params *params)
     }
     if (stream->render_ring)
         cancel_render_packets(stream);
+    if (!query_pin_position(stream, &pin_position))
+        pin_position = 0;
     EnterCriticalSection(&stream->lock);
+    stream->pin_position_base = pin_position;
     stream->padding = 0;
     stream->capture_frames = 0;
     stream->capture_locked = FALSE;

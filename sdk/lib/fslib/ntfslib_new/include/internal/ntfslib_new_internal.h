@@ -2458,6 +2458,11 @@ public:
         _Out_writes_bytes_(NTFS_FILE_NAME_VALUE_MAX) PFileNameEx Lost);
 
     NTSTATUS
+    RestoreFileName(
+        _In_ PFileRecord File,
+        _In_ const FileNameEx* Name);
+
+    NTSTATUS
     ReconnectFile(
         _In_ PFileRecord File,
         _In_ ULONGLONG OldParentReference,

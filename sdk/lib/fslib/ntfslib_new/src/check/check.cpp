@@ -67,6 +67,14 @@ struct LostFile
     WCHAR Name[NTFS_MAX_FILE_NAME_LENGTH + 1];
 };
 
+/* An index entry whose file lost this name */
+struct LostName
+{
+    ULONGLONG Number;
+    ULONG Length;
+    ULONGLONG Value[(NTFS_FILE_NAME_VALUE_MAX + 7) / 8];
+};
+
 struct NameTally
 {
     ULONG ExpectedHash;
@@ -127,6 +135,7 @@ public:
         delete[] Dangling;
         delete[] Corrupt;
         delete[] Orphans;
+        delete[] LostNames;
         delete[] Lost;
         delete[] CrossLinks;
         delete[] NameKeys;
@@ -180,6 +189,10 @@ private:
     ULONG CrossLinkCapacity = 0;
     ULONG OrphanCount = 0;
     ULONG OrphanCapacity = 0;
+    LostName* LostNames = NULL;
+    ULONG LostNameCount = 0;
+    ULONG LostNameCapacity = 0;
+    NTSTATUS LostNameStatus = STATUS_SUCCESS;
     LostFile* Lost = NULL;
     ULONG LostCount = 0;
     BOOLEAN UsnSeen = FALSE;
@@ -304,7 +317,7 @@ private:
             Kind != NtfsCheckUsnCleared && Kind != NtfsCheckObjectIdDeleted &&
             Kind != NtfsCheckStreamPartZeroed && Kind != NtfsCheckStreamEmptied &&
             Kind != NtfsCheckAttributesCorrected && Kind != NtfsCheckValidLengthLowered &&
-            Kind != NtfsCheckSecurityIndexFixed)
+            Kind != NtfsCheckSecurityIndexFixed && Kind != NtfsCheckNameRestored)
         {
             Out->Errors++;
             Out->FoundErrors++;
@@ -383,6 +396,8 @@ private:
     BOOLEAN IsStaleExtension(_In_ ULONGLONG Number, _In_ ULONGLONG BaseReference, _In_ const UCHAR* Record);
     void PlanRecordFrees();
     void RepairRecordsPass();
+    BOOLEAN IsNameLost(_In_ ULONGLONG Number, _In_ const FileNameEx* Name, _In_ ULONG Length);
+    void RestoreLostNames();
     void DropTakenNames();
     void RelinkOrphans();
     void RememberLost(_In_ ULONGLONG Number, _In_ const FileNameEx* Name);
@@ -1349,6 +1364,15 @@ VolumeCheck::CheckRecord(_In_ ULONGLONG Number, _Inout_ PUCHAR Record)
         return;
     }
 
+    /* One without any attribute is left by a stop right after it was allocated. */
+    if (Number >= CHECK_FIRST_USER_RECORD &&
+        reinterpret_cast<PAttribute>(Record + Header->AttributeOffset)->AttributeType == TypeAttributeEndMarker)
+    {
+        Event(NtfsCheckRecordCorrupt, Number, 0);
+        RememberCorrupt(Number, RecordFaults - Faults, TRUE);
+        return;
+    }
+
     Owner = Header->BaseFileRecord & 0x0000FFFFFFFFFFFFULL;
     if (Owner == 0)
     {
@@ -1363,11 +1387,7 @@ VolumeCheck::CheckRecord(_In_ ULONGLONG Number, _Inout_ PUCHAR Record)
         return;
     }
 
-    /* One without any attribute is left by a stop right after it was allocated. */
-    if (Owner != Number &&
-        ((Number >= CHECK_FIRST_USER_RECORD &&
-          reinterpret_cast<PAttribute>(Record + Header->AttributeOffset)->AttributeType == TypeAttributeEndMarker) ||
-         IsStaleExtension(Number, Header->BaseFileRecord, Record)))
+    if (Owner != Number && IsStaleExtension(Number, Header->BaseFileRecord, Record))
     {
         /* Its clusters are not counted: the bitmap pass frees what no file uses. */
         Event(NtfsCheckRecordCorrupt, Number, 0);
@@ -1804,6 +1824,74 @@ VolumeCheck::CommitMftBitmap(_In_ BOOLEAN IndexesRepaired)
         Out->Errors -= BeyondRanges;
     if (MftBitmapFixes + BeyondFixes)
         Event(NtfsCheckRecordBitmapFixed, MftBitmapFixes + BeyondFixes, 0);
+}
+
+/* TRUE for an index entry with a name that its file had: the file has none at all, or fewer than its link count. For a
+ * repair the name is kept, with it the entry. */
+BOOLEAN
+VolumeCheck::IsNameLost(_In_ ULONGLONG Number, _In_ const FileNameEx* Name, _In_ ULONG Length)
+{
+    ULONG Known = Names[Number].Expected;
+    BOOLEAN Lost;
+    PFileRecord File;
+
+    if (Number < CHECK_FIRST_USER_RECORD || !Name->NameLength || Length > NTFS_FILE_NAME_VALUE_MAX ||
+        !NT_SUCCESS(LoadLiveRecord(Number, &File)))
+    {
+        return FALSE;
+    }
+    for (ULONG Index = 0; Index < LostNameCount; Index++)
+        Known += LostNames[Index].Number == Number;
+    Lost = File->Header->BaseFileRecord == 0 && (!Names[Number].Expected || File->Header->HardLinkCount > Known);
+    delete File;
+    if (!Lost)
+        return FALSE;
+
+    if (LostNameCount == LostNameCapacity)
+    {
+        ULONG Capacity = LostNameCapacity ? LostNameCapacity * 2 : 8;
+        LostName* Grown = new(PagedPool, TAG_NTFS) LostName[Capacity];
+
+        if (!Grown)
+        {
+            LostNameStatus = STATUS_INSUFFICIENT_RESOURCES;
+            return TRUE;
+        }
+        if (LostNames)
+            RtlCopyMemory(Grown, LostNames, LostNameCount * sizeof(LostName));
+        delete[] LostNames;
+        LostNames = Grown;
+        LostNameCapacity = Capacity;
+    }
+    LostNames[LostNameCount].Number = Number;
+    LostNames[LostNameCount].Length = Length;
+    RtlCopyMemory(LostNames[LostNameCount++].Value, Name, Length);
+    return TRUE;
+}
+
+void
+VolumeCheck::RestoreLostNames()
+{
+    for (ULONG Index = 0; Index < LostNameCount; Index++)
+    {
+        const FileNameEx* Name = reinterpret_cast<const FileNameEx*>(LostNames[Index].Value);
+        ULONGLONG Number = LostNames[Index].Number;
+        PFileRecord File;
+
+        if (!NT_SUCCESS(V->MFT->GetFileRecord((ULONG)Number, &File)))
+            continue;
+        if (NT_SUCCESS(V->MFT->RestoreFileName(File, Name)))
+        {
+            Out->Errors--;
+            Out->RelinkedNames++;
+            if (StaleSizeMap)
+                SetBit(StaleSizeMap, Number);
+            Event(NtfsCheckNameRestored, Number, Name->ParentFileReference & 0x0000FFFFFFFFFFFFULL);
+        }
+        delete File;
+    }
+    if (LostNameCount)
+        V->FlushVolume();
 }
 
 /* A replace cut short leaves two files with one name. The index says whose it is; the other file loses the name. */
@@ -3373,7 +3461,7 @@ VolumeCheck::RecoverLostFiles()
     WCHAR GroupName[] = L"dir0000.chk";
     WCHAR NameBuffer[NTFS_MAX_FILE_NAME_LENGTH + 1];
     PFileRecord Root, Found = NULL, Existing;
-    ULONG FoundIndex, Singles = 0, Groups = 0;
+    ULONG FoundIndex, Singles = 0, Groups = 0, Nameless[2] = {};
 
     if (!LostCount || !NT_SUCCESS(V->MFT->GetFileRecord(_Root, &Root)))
         return;
@@ -3399,14 +3487,14 @@ VolumeCheck::RecoverLostFiles()
         ULONG Members = 0, First;
         PFileRecord Target = NULL;
 
-        for (First = 0; First < LostCount && Lost[First].Parent != Lost[Index].Parent; First++)
+        for (First = 0; First < Index && (!Lost[Index].Parent || Lost[First].Parent != Lost[Index].Parent); First++)
         {
         }
         if (First < Index)
             continue;
         for (ULONG Other = Index; Other < LostCount; Other++)
         {
-            if (Lost[Other].Parent == Lost[Index].Parent)
+            if (Other == Index || (Lost[Index].Parent && Lost[Other].Parent == Lost[Index].Parent))
                 Members++;
         }
 
@@ -3431,9 +3519,20 @@ VolumeCheck::RecoverLostFiles()
             PWCHAR NewName = NULL;
             NTSTATUS Status;
 
-            if (Lost[Other].Parent != Lost[Index].Parent)
+            if (Other != Index && (!Lost[Index].Parent || Lost[Other].Parent != Lost[Index].Parent))
                 continue;
-            if (Members == 1)
+            if (!Lost[Index].Parent)
+            {
+                BOOLEAN IsDirectory = TestBit(DirectoryMap, Lost[Index].Number) != 0;
+                ULONG Ordinal = Nameless[IsDirectory]++;
+
+                /* As Windows' chkdsk names them */
+                RtlCopyMemory(NameBuffer, IsDirectory ? L"00000000_dir.chk" : L"00000000file.chk", 17 * sizeof(WCHAR));
+                for (ULONG Digit = 0; Digit < 8; Digit++)
+                    NameBuffer[Digit] = Hex[(Ordinal >> (Digit * 4)) & 15];
+                NewName = NameBuffer;
+            }
+            else if (Members == 1)
             {
                 for (ULONG Digit = 0; Digit < 8; Digit++)
                     NameBuffer[Digit] = Hex[(Singles >> (Digit * 4)) & 15];
@@ -3803,7 +3902,7 @@ VolumeCheck::CheckIndexEntries(_In_ ULONGLONG Directory,
             else
             {
                 Event(NtfsCheckIndexNameMissing, Directory, Target);
-                Dangles = TRUE;
+                Dangles = !IsNameLost(Ordinal, Key, FIELD_OFFSET(FileNameEx, Name) + Key->NameLength * sizeof(WCHAR));
             }
         }
         else if (Ordinal < RecordCount && TestBit(InUseMap, Ordinal) &&
@@ -4772,6 +4871,8 @@ VolumeCheck::Run(_In_ BOOLEAN Repair)
             CheckDirectory(Number);
         Progress(Number + 1, 50, 50);
     }
+    if (!NT_SUCCESS(LostNameStatus))
+        return LostNameStatus;
 
     for (ULONGLONG Number = 0; Number < RecordCount; Number++)
     {
@@ -4782,6 +4883,26 @@ VolumeCheck::Run(_In_ BOOLEAN Repair)
             Event(NtfsCheckNameNotIndexed, Number, Names[Number].Expected - Names[Number].Found);
             if (RepairIndexes && Names[Number].Expected > Names[Number].Found)
                 RememberOrphan(Number);
+        }
+        else if (Number >= CHECK_FIRST_USER_RECORD && TestBit(InUseMap, Number) && !Names[Number].Expected)
+        {
+            PFileRecord File;
+            BOOLEAN Named = !NT_SUCCESS(LoadLiveRecord(Number, &File));
+
+            /* A record that cannot be read is reported already. */
+            if (!Named)
+                delete File;
+            for (ULONG Index = 0; Index < LostNameCount && !Named; Index++)
+                Named = LostNames[Index].Number == Number;
+            if (!Named)
+            {
+                FileNameEx None = {};
+
+                /* No folder leads to it. */
+                Event(NtfsCheckFileWithoutName, Number, 0);
+                if (RepairIndexes)
+                    RememberLost(Number, &None);
+            }
         }
     }
 
@@ -4808,6 +4929,7 @@ VolumeCheck::Run(_In_ BOOLEAN Repair)
     if (NT_SUCCESS(Status) && RepairIndexes)
     {
         RepairLostParts();
+        RestoreLostNames();
         DropTakenNames();
         RelinkOrphans();
         RecoverLostFiles();

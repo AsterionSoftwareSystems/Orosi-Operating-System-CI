@@ -2526,7 +2526,7 @@ VolumeCheck::RestoreListEntries(_In_ PFileRecord File, _In_ ULONGLONG Number)
     }
     else if (!Overlap)
     {
-        Event(NtfsCheckAttributeListBad, Number, Added);
+        Event(NtfsCheckAttributeListIncomplete, Number, Added);
         Restored = RepairRecords && NT_SUCCESS(File->RebuildAttributeList(Parts, Loaded));
         if (Restored)
         {

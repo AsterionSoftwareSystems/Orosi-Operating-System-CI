@@ -314,6 +314,7 @@ for command in unlist twice; do
         python3 -I "$workdir/vol.py" $command "$image" $file
         repair
         grep -q '^event 6[456] ' "$workdir/fix.txt" && fail "$name: $(cat "$workdir/fix.txt")"
+        grep -q '^event 68 ' "$workdir/fix.txt" || fail "$name: $(cat "$workdir/fix.txt")"
         same data 900
         same other 900
         same holes 900

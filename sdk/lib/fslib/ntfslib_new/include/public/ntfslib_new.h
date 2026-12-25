@@ -1389,7 +1389,9 @@ typedef enum NtfsCheckEvent
     NtfsCheckStreamPartZeroed,
     NtfsCheckStreamEmptied,
     /* Wrong numbers of sound attributes were corrected; the data is kept. Arg1 = file record, Arg2 = attributes */
-    NtfsCheckAttributesCorrected
+    NtfsCheckAttributesCorrected,
+    /* A list lacks entries for records of its file, or has some twice. Arg1 = file record, Arg2 = records missing */
+    NtfsCheckAttributeListIncomplete
 } NtfsCheckEvent;
 
 typedef struct NtfsCheckStreamPart

@@ -795,6 +795,9 @@ NtfsCheckReport(
                 NtfsFormatReport(Check->Callback, "    The data is damaged and could not be kept.\n");
             break;
         }
+        case NtfsCheckAttributeListIncomplete:
+            NtfsFormatReport(Check->Callback, "The attribute list of file %I64X is not complete.\n", Argument1);
+            break;
         case NtfsCheckAttributesCorrected:
             NtfsFormatReport(Check->Callback, "Corrected sizes of %I64u attribute(s) in file record segment %I64X. The data is kept.\n",
                              Argument2, Argument1);

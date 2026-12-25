@@ -67,7 +67,7 @@ static void TestThemeWhilePainting(DWORD style)
     RedrawWindow(hwnd, NULL, NULL, RDW_UPDATENOW | RDW_ALLCHILDREN);
     ok(!GetUpdateRect(hwnd, NULL, FALSE), "0x%lx: the window is not painted yet\n", style);
     SetWindowTheme(hwnd, L"Explorer", NULL);
-    ok(ThemeWParam == (WPARAM)-1 && ThemeLParam == 0x80000001, "got %Ix %Ix\n", ThemeWParam, ThemeLParam);
+    ok(ThemeWParam == (WPARAM)-1 && ThemeLParam == 0x80000001, "got %Ix %Ix\n", ThemeWParam, (UINT_PTR)ThemeLParam);
     ok(!GetUpdateRect(hwnd, NULL, FALSE), "0x%lx: a new theme asks for a new client area\n", style);
     SetWindowTheme(hwnd, NULL, NULL);
     ok(!GetUpdateRect(hwnd, NULL, FALSE), "0x%lx: no theme asks for a new client area\n", style);

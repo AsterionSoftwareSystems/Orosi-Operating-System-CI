@@ -751,7 +751,7 @@ NtfsCheckReport(
                              Argument2, Argument1);
             break;
         case NtfsCheckDataAttributeInserted:
-            NtfsFormatReport(Check->Callback, "Inserting data attribute into file %I64X.\n", Argument1);
+            NtfsFormatReport(Check->Callback, "Inserting data attribute into file %I64X. The file is empty now.\n", Argument1);
             break;
         case NtfsCheckLogPartlyReplayed:
             NtfsFormatReport(Check->Callback, "The log was applied except for %I64u changes to half written records.\n", Argument1);

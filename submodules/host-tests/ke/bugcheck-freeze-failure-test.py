@@ -83,11 +83,22 @@ static BOOLEAN KiCrashFrameDrawn, KiCrashRenderActive, DrawFaults;
 static int Draws, Callbacks, Fallbacks, Halts;
 static ULONG Waited;
 static unsigned long long Uptime;
-static BOOLEAN KiIsRestartWanted(void) { return TRUE; }
+static BOOLEAN RestartOff;
+static BOOLEAN KiIsRestartWanted(void) { return !RestartOff; }
 static unsigned long long KeQueryInterruptTime(void) { return Uptime; }
 static void KeStallExecutionProcessor(ULONG Us) { Waited += Us / 1000; }
 #define HalRebootRoutine 3
+typedef long long LONG64;
+#define InterlockedExchange64(p,v) __atomic_exchange_n((p),(v),__ATOMIC_SEQ_CST)
+#define InterlockedCompareExchange64(p,v,c) __sync_val_compare_and_swap((p),(c),(v))
+static long long Clock;
+static LARGE_INTEGER KeQueryPerformanceCounter(LARGE_INTEGER *f) { LARGE_INTEGER r = {Clock}; if (f) f->QuadPart = 1000; return r; }
+@LIMITS@
+static volatile LONG64 KiRestartDeadline;
 static void HalReturnToFirmware(int r) { (void)r; longjmp(Jump, 2); }
+static void KiSetRestartDeadline(ULONG Seconds) { @ARM@ }
+static void KiCheckRestartDeadline(void) { @CHECK@ }
+static void KiCrashDumpBlockWritten(void) { @BLOCK@ }
 static void Nested(void);
 static void KiDrawRestart(ULONG s) { (void)s; Draws++; if (DrawFaults) Nested(); }
 static void RestartReal(void) { @RESTART@ }
@@ -181,6 +192,39 @@ int main(void) {
     i = setjmp(Jump);
     if (i == 0) KiDoBugCheckCallbacks();
     assert(i == 2 && Callbacks == 2 && Draws == 0 && Halts == 0 && KeBugCheckOwnerRecursionCount == 2);
+
+    /* a third fault, or a driver that never returns: the waiting processors restart the system */
+    i = setjmp(Jump);
+    if (i == 0) Nested();
+    assert(i == 1 && Halts == 1 && KiRestartDeadline != 0);
+    if (setjmp(Jump) == 0) { KiCheckRestartDeadline(); i = 9; }
+    assert(i == 9);
+    Clock += 30 * 1000 - 1;
+    if (setjmp(Jump) == 0) { KiCheckRestartDeadline(); i = 10; }
+    assert(i == 10);
+    Clock++;
+    RestartOff = TRUE; KiCheckRestartDeadline(); RestartOff = FALSE;
+    i = setjmp(Jump);
+    if (i == 0) KiCheckRestartDeadline();
+    assert(i == 2);
+    KiCheckRestartDeadline(); /* only one processor does it */
+    RestartOff = TRUE; KiSetRestartDeadline(1); assert(KiRestartDeadline == 0);
+
+    /* a slow dump goes on as long as blocks are written, a disk that stops answering ends it */
+    RestartOff = FALSE;
+    KiCrashDumpBlockWritten(); assert(KiRestartDeadline == 0); /* outside a stop */
+    KiSetRestartDeadline(KI_RESTART_DUMP_TIME_LIMIT);
+    for (int n = 0; n < 100; n++) {
+        Clock += KI_RESTART_DUMP_TIME_LIMIT * 1000 - 1;
+        i = setjmp(Jump);
+        if (i == 0) KiCheckRestartDeadline();
+        assert(i == 0);
+        KiCrashDumpBlockWritten();
+    }
+    Clock += KI_RESTART_DUMP_TIME_LIMIT * 1000;
+    i = setjmp(Jump);
+    if (i == 0) KiCheckRestartDeadline();
+    assert(i == 2);
     puts("bugcheck ownership and failed debugger freeze passed");
     return 0;
 }
@@ -192,10 +236,18 @@ for marker, source, name in [
     ('HAS', freeze, 'KiHasFreezeFailure'),
     ('RESTART', bug, 'KiRestartAfterBugCheck'),
     ('NESTED', bug, 'KiHandleNestedBugCheck'),
+    ('ARM', bug, 'KiSetRestartDeadline'),
+    ('CHECK', bug, 'KiCheckRestartDeadline'),
+    ('BLOCK', bug, 'KiCrashDumpBlockWritten'),
     ('ENTER', kd, 'KdEnterDebugger'),
 ]:
     fixture = fixture.replace('@' + marker + '@', body(source, name))
 fixture = fixture.replace('@PROLOGUE@', prologue)
+fixture = fixture.replace('@LIMITS@', '\n'.join(l for l in bug.splitlines() if l.startswith('#define KI_RESTART_')))
+assert 'KiSetRestartDeadline(KI_RESTART_TIME_LIMIT);\n    KiDoBugCheckCallbacks();' in bug
+dump = (root / 'ntoskrnl/kd64/kddump.c').read_text().split('static NTSTATUS KdpWriteStoragePhysical(', 1)[1].split('\n}\n', 1)[0]
+assert dump.index('KiCrashDumpBlockWritten();') > dump.index('Storage.WriteRoutine(')
+assert 'KiCheckRestartDeadline();' in body((root / 'ntoskrnl/ke/amd64/freeze.c').read_text(), 'KiFreezeWaitForThaw')
 with tempfile.TemporaryDirectory(prefix='ke-bugcheck-freeze-') as tmp:
     path = pathlib.Path(tmp)
     (path / 'test.c').write_text(fixture)

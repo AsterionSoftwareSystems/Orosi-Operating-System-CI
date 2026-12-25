@@ -1175,7 +1175,7 @@ USB2_DeallocateEndpointBudget(IN PUSB2_TT_ENDPOINT TtEndpoint,
             {
                 Tt->FrameBudget[frame].AltEndpoint = NULL;
             }
-            else if (nextEndpoint)
+            else if (nextEndpoint == TtEndpoint)
             {
                 nextEndpoint = nextEndpoint->NextTtEndpoint;
                 endpoint->NextTtEndpoint = nextEndpoint;

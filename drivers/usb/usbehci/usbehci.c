@@ -541,8 +541,49 @@ EHCI_OpenHsIsoEndpoint(IN PEHCI_EXTENSION EhciExtension,
                        IN PUSBPORT_ENDPOINT_PROPERTIES EndpointProperties,
                        IN PEHCI_ENDPOINT EhciEndpoint)
 {
-    DPRINT_EHCI("EHCI_OpenHsIsoEndpoint: UNIMPLEMENTED\n");
-    return MP_STATUS_NOT_SUPPORTED;
+    PEHCI_HCD_ITD TD;
+    ULONG TdPA;
+    ULONG Period;
+    ULONG Microframe = 0;
+    ULONG ix;
+
+    DPRINT_EHCI("EHCI_OpenHsIsoEndpoint: EhciEndpoint - %p\n", EhciEndpoint);
+
+    Period = EndpointProperties->Period;
+    ASSERT(Period != 0);
+    ASSERT((EndpointProperties->BufferPA & (sizeof(EHCI_HCD_ITD) - 1)) == 0);
+
+    while (Microframe < EHCI_MICROFRAMES - 1 &&
+           !(EndpointProperties->InterruptScheduleMask & (1 << Microframe)))
+    {
+        Microframe++;
+    }
+
+    EhciEndpoint->IsoPacketsPerFrame = (Period < EHCI_MICROFRAMES) ? EHCI_MICROFRAMES / Period : 1;
+    EhciEndpoint->IsoFramesPerPacket = (Period > EHCI_MICROFRAMES) ? Period / EHCI_MICROFRAMES : 1;
+    EhciEndpoint->IsoFirstMicroframe = Microframe % min(Period, EHCI_MICROFRAMES);
+
+    EhciEndpoint->FirstIsoTD = (PEHCI_HCD_ITD)EndpointProperties->BufferVA;
+    EhciEndpoint->MaxTDs = EndpointProperties->BufferLength / sizeof(EHCI_HCD_ITD);
+    EhciEndpoint->RemainTDs = EhciEndpoint->MaxTDs;
+    EhciEndpoint->IsoHeadTD = NULL;
+    EhciEndpoint->IsoTailTD = NULL;
+    EhciEndpoint->IsoSearchIndex = 0;
+    EhciEndpoint->NextIsoFrame = 0;
+
+    TD = EhciEndpoint->FirstIsoTD;
+    TdPA = EndpointProperties->BufferPA;
+
+    for (ix = 0; ix < EhciEndpoint->MaxTDs; ix++)
+    {
+        RtlZeroMemory(TD, sizeof(*TD));
+        TD->PhysicalAddress = TdPA;
+
+        TD++;
+        TdPA += sizeof(EHCI_HCD_ITD);
+    }
+
+    return MP_STATUS_SUCCESS;
 }
 
 MPSTATUS
@@ -647,8 +688,10 @@ EHCI_ReopenEndpoint(IN PVOID ehciExtension,
         case USBPORT_TRANSFER_TYPE_ISOCHRONOUS:
             if (EndpointProperties->DeviceSpeed == UsbHighSpeed)
             {
-                DPRINT_EHCI("EHCI_ReopenEndpoint: HS Iso. UNIMPLEMENTED\n");
-                MPStatus = MP_STATUS_NOT_SUPPORTED;
+                RtlCopyMemory(&EhciEndpoint->EndpointProperties,
+                              EndpointProperties,
+                              sizeof(EhciEndpoint->EndpointProperties));
+                MPStatus = MP_STATUS_SUCCESS;
             }
             else
             {
@@ -2920,6 +2963,193 @@ EHCI_SubmitTransfer(IN PVOID ehciExtension,
     return MPStatus;
 }
 
+static
+ULONG
+EHCI_GetIsoPhysicalAddress(IN PUSBPORT_SCATTER_GATHER_LIST SgList,
+                           IN ULONG Offset)
+{
+    PUSBPORT_SCATTER_GATHER_ELEMENT SgElement;
+    ULONG ix;
+
+    for (ix = 0; ix < SgList->SgElementCount; ix++)
+    {
+        SgElement = &SgList->SgElement[ix];
+
+        if (Offset - SgElement->SgOffset < SgElement->SgTransferLength)
+            return SgElement->SgPhysicalAddress.LowPart + Offset - SgElement->SgOffset;
+    }
+
+    return 0;
+}
+
+static
+VOID
+EHCI_LinkIsoTD(IN PEHCI_EXTENSION EhciExtension,
+               IN PEHCI_HCD_ITD TD)
+{
+    PULONG FrameEntry;
+    ULONG Index = TD->Frame & EHCI_FRINDEX_INDEX_MASK;
+
+    FrameEntry = &EhciExtension->HcResourcesVA->PeriodicFrameList[Index];
+
+    TD->HwTD.NextLink.AsULONG = *FrameEntry;
+    TD->NextInFrame = EhciExtension->IsoFrameHead[Index];
+    KeMemoryBarrier();
+
+    *FrameEntry = TD->PhysicalAddress | (EHCI_LINK_TYPE_iTD << 1);
+    EhciExtension->IsoFrameHead[Index] = TD;
+    TD->InSchedule = TRUE;
+}
+
+static
+VOID
+EHCI_UnlinkIsoTD(IN PEHCI_EXTENSION EhciExtension,
+                 IN PEHCI_HCD_ITD TD)
+{
+    PEHCI_HCD_ITD PrevTD;
+    ULONG Index = TD->Frame & EHCI_FRINDEX_INDEX_MASK;
+
+    if (!TD->InSchedule)
+        return;
+
+    if (EhciExtension->IsoFrameHead[Index] == TD)
+    {
+        EhciExtension->HcResourcesVA->PeriodicFrameList[Index] = TD->HwTD.NextLink.AsULONG;
+        EhciExtension->IsoFrameHead[Index] = TD->NextInFrame;
+    }
+    else
+    {
+        PrevTD = EhciExtension->IsoFrameHead[Index];
+        while (PrevTD->NextInFrame != TD)
+            PrevTD = PrevTD->NextInFrame;
+
+        PrevTD->HwTD.NextLink.AsULONG = TD->HwTD.NextLink.AsULONG;
+        PrevTD->NextInFrame = TD->NextInFrame;
+    }
+
+    TD->NextInFrame = NULL;
+    TD->InSchedule = FALSE;
+}
+
+/**
+ * @brief      Fills the isochronous transfer descriptor for the packets of one frame
+ *
+ * The buffer pages of a descriptor follow each other in the transfer buffer, and
+ * a packet may run over into the next one (EHCI spec, 3.3).
+ *
+ * @return     FALSE if the packets cannot be described
+ */
+static
+BOOLEAN
+EHCI_MapIsoPacketsToTD(IN PEHCI_ENDPOINT EhciEndpoint,
+                       IN PUSBPORT_ISO_BLOCK IsoBlock,
+                       IN ULONG FirstPacket,
+                       IN PEHCI_HCD_ITD TD)
+{
+    PUSBPORT_ENDPOINT_PROPERTIES Properties = &EhciEndpoint->EndpointProperties;
+    PUSBPORT_ISO_BLOCK_PACKET Packet;
+    EHCI_TRANSACTION_CONTROL Transaction;
+    ULONG PageAddress[RTL_NUMBER_OF(TD->HwTD.Buffer)] = {0};
+    ULONG BaseOffset = 0;
+    ULONG Offset;
+    ULONG Length;
+    ULONG Page;
+    ULONG LastPage = 0;
+    ULONG Microframe;
+    ULONG ix;
+    BOOLEAN HasData = FALSE;
+
+    RtlZeroMemory(&TD->HwTD, sizeof(TD->HwTD));
+    PageAddress[0] = TD->PhysicalAddress;
+
+    for (ix = 0; ix < EhciEndpoint->IsoPacketsPerFrame; ix++)
+    {
+        Packet = &IsoBlock->Packets[FirstPacket + ix];
+        Length = Packet->Length;
+
+        if (Length > Properties->TotalMaxPacketSize)
+        {
+            if (Properties->Direction)
+                return FALSE;
+
+            Length = Properties->TotalMaxPacketSize;
+        }
+
+        Transaction.AsULONG = 0;
+        Transaction.Status = EHCI_ISO_STATUS_ACTIVE;
+        Transaction.xLength = Length;
+
+        if (Length)
+        {
+            if (!HasData)
+            {
+                PageAddress[0] = EHCI_GetIsoPhysicalAddress(IsoBlock->SgList, Packet->Offset);
+                BaseOffset = Packet->Offset - (PageAddress[0] & (PAGE_SIZE - 1));
+                HasData = TRUE;
+            }
+
+            Offset = Packet->Offset - BaseOffset;
+            Page = (Offset + Length - 1) / PAGE_SIZE;
+
+            if (Page >= RTL_NUMBER_OF(PageAddress) || Page < LastPage)
+                return FALSE;
+
+            while (LastPage < Page)
+            {
+                LastPage++;
+                PageAddress[LastPage] = EHCI_GetIsoPhysicalAddress(IsoBlock->SgList,
+                                                                   BaseOffset + LastPage * PAGE_SIZE);
+            }
+
+            Transaction.PageSelect = Offset / PAGE_SIZE;
+            Transaction.xOffset = Offset & (PAGE_SIZE - 1);
+        }
+
+        Microframe = EhciEndpoint->IsoFirstMicroframe +
+                     ix * (EHCI_MICROFRAMES / EhciEndpoint->IsoPacketsPerFrame);
+        TD->HwTD.Transaction[Microframe] = Transaction;
+    }
+
+    for (ix = 0; ix <= LastPage; ix++)
+        TD->HwTD.Buffer[ix].DataBuffer = PageAddress[ix] / PAGE_SIZE;
+
+    TD->HwTD.Buffer[0].DeviceAddress = Properties->DeviceAddress;
+    TD->HwTD.Buffer[0].EndpointNumber = Properties->EndpointAddress;
+    TD->HwTD.Buffer[1].MaximumPacketSize = Properties->MaxPacketSize;
+    TD->HwTD.Buffer[1].Direction = !Properties->Direction;
+    TD->HwTD.Buffer[2].Multi = Properties->TransactionPerMicroframe;
+
+    TD->FirstPacket = FirstPacket;
+    return TRUE;
+}
+
+static
+PEHCI_HCD_ITD
+EHCI_AllocateIsoTD(IN PEHCI_ENDPOINT EhciEndpoint)
+{
+    PEHCI_HCD_ITD TD;
+
+    do
+    {
+        TD = &EhciEndpoint->FirstIsoTD[EhciEndpoint->IsoSearchIndex];
+        EhciEndpoint->IsoSearchIndex = (EhciEndpoint->IsoSearchIndex + 1) % EhciEndpoint->MaxTDs;
+    }
+    while (TD->EhciTransfer);
+
+    EhciEndpoint->RemainTDs--;
+    return TD;
+}
+
+static
+VOID
+EHCI_FreeIsoTD(IN PEHCI_ENDPOINT EhciEndpoint,
+               IN PEHCI_HCD_ITD TD)
+{
+    TD->EhciTransfer = NULL;
+    TD->NextTD = NULL;
+    EhciEndpoint->RemainTDs++;
+}
+
 MPSTATUS
 NTAPI
 EHCI_SubmitIsoTransfer(IN PVOID ehciExtension,
@@ -2928,14 +3158,188 @@ EHCI_SubmitIsoTransfer(IN PVOID ehciExtension,
                        IN PVOID ehciTransfer,
                        IN PUSBPORT_ISO_BLOCK IsoBlock)
 {
-    UNREFERENCED_PARAMETER(ehciExtension);
-    UNREFERENCED_PARAMETER(ehciEndpoint);
-    UNREFERENCED_PARAMETER(TransferParameters);
-    UNREFERENCED_PARAMETER(ehciTransfer);
-    UNREFERENCED_PARAMETER(IsoBlock);
+    PEHCI_EXTENSION EhciExtension = ehciExtension;
+    PEHCI_ENDPOINT EhciEndpoint = ehciEndpoint;
+    PEHCI_TRANSFER EhciTransfer = ehciTransfer;
+    PEHCI_HCD_ITD FirstTD = NULL;
+    PEHCI_HCD_ITD LastTD = NULL;
+    PEHCI_HCD_ITD TD;
+    ULONG FramesPerPacket = EhciEndpoint->IsoFramesPerPacket;
+    ULONG CurrentFrame;
+    ULONG StartFrame;
+    ULONG TdCount;
+    ULONG Microframe;
+    ULONG ix;
 
-    DPRINT_EHCI("EHCI_SubmitIsoTransfer: not supported (ISO transfers not implemented for EHCI)\n");
-    return MP_STATUS_NOT_SUPPORTED;
+    DPRINT_EHCI("EHCI_SubmitIsoTransfer: EhciEndpoint - %p, EhciTransfer - %p\n",
+                EhciEndpoint,
+                EhciTransfer);
+
+    if (IsoBlock->NumberOfPackets == 0 ||
+        IsoBlock->NumberOfPackets % EhciEndpoint->IsoPacketsPerFrame)
+    {
+        return MP_STATUS_FAILURE;
+    }
+
+    TdCount = IsoBlock->NumberOfPackets / EhciEndpoint->IsoPacketsPerFrame;
+
+    if (TdCount > EhciEndpoint->MaxTDs ||
+        TdCount * FramesPerPacket > EHCI_MAX_ISO_QUEUE_FRAMES / 2)
+    {
+        return MP_STATUS_FAILURE;
+    }
+
+    if (TdCount > EhciEndpoint->RemainTDs)
+        return MP_STATUS_NO_RESOURCES;
+
+    CurrentFrame = EHCI_Get32BitFrameNumber(EhciExtension);
+
+    if (IsoBlock->TransferFlags & USBD_START_ISO_TRANSFER_ASAP)
+    {
+        StartFrame = CurrentFrame + 2;
+
+        if (EhciEndpoint->IsoHeadTD &&
+            (LONG)(EhciEndpoint->NextIsoFrame - StartFrame) > 0)
+        {
+            StartFrame = EhciEndpoint->NextIsoFrame;
+        }
+    }
+    else
+    {
+        StartFrame = IsoBlock->StartFrame;
+
+        if (StartFrame - CurrentFrame >= USBD_ISO_START_FRAME_RANGE)
+            return MP_STATUS_FAILURE;
+    }
+
+    /* The period is a power of two */
+    StartFrame += (EhciEndpoint->EndpointProperties.ScheduleOffset - StartFrame) & (FramesPerPacket - 1);
+
+    if (StartFrame + TdCount * FramesPerPacket - CurrentFrame > EHCI_MAX_ISO_QUEUE_FRAMES)
+        return EhciEndpoint->IsoHeadTD ? MP_STATUS_NO_RESOURCES : MP_STATUS_FAILURE;
+
+    RtlZeroMemory(EhciTransfer, sizeof(*EhciTransfer));
+
+    EhciTransfer->TransferParameters = TransferParameters;
+    EhciTransfer->USBDStatus = USBD_STATUS_SUCCESS;
+    EhciTransfer->EhciEndpoint = EhciEndpoint;
+    EhciTransfer->IsoBlock = IsoBlock;
+
+    for (ix = 0; ix < TdCount; ix++)
+    {
+        TD = EHCI_AllocateIsoTD(EhciEndpoint);
+        TD->EhciTransfer = EhciTransfer;
+        TD->NextTD = NULL;
+        TD->Frame = StartFrame + ix * FramesPerPacket;
+
+        if (LastTD)
+            LastTD->NextTD = TD;
+        else
+            FirstTD = TD;
+
+        LastTD = TD;
+
+        if (!EHCI_MapIsoPacketsToTD(EhciEndpoint,
+                                    IsoBlock,
+                                    ix * EhciEndpoint->IsoPacketsPerFrame,
+                                    TD))
+        {
+            while (FirstTD)
+            {
+                TD = FirstTD;
+                FirstTD = TD->NextTD;
+                EHCI_FreeIsoTD(EhciEndpoint, TD);
+            }
+
+            return MP_STATUS_FAILURE;
+        }
+    }
+
+    Microframe = EhciEndpoint->IsoFirstMicroframe +
+                 (EhciEndpoint->IsoPacketsPerFrame - 1) *
+                 (EHCI_MICROFRAMES / EhciEndpoint->IsoPacketsPerFrame);
+    LastTD->HwTD.Transaction[Microframe].InterruptOnComplete = 1;
+
+    IsoBlock->StartFrame = StartFrame;
+    EhciTransfer->PendingTDs = TdCount;
+    EhciEndpoint->NextIsoFrame = StartFrame + TdCount * FramesPerPacket;
+
+    for (TD = FirstTD; TD; TD = TD->NextTD)
+        EHCI_LinkIsoTD(EhciExtension, TD);
+
+    if (EhciEndpoint->IsoTailTD)
+        EhciEndpoint->IsoTailTD->NextTD = FirstTD;
+    else
+        EhciEndpoint->IsoHeadTD = FirstTD;
+
+    EhciEndpoint->IsoTailTD = LastTD;
+
+    EHCI_EnablePeriodicList(EhciExtension);
+
+    return MP_STATUS_SUCCESS;
+}
+
+static
+BOOLEAN
+EHCI_IsIsoTDActive(IN PEHCI_HCD_ITD TD)
+{
+    ULONG ix;
+
+    for (ix = 0; ix < EHCI_MICROFRAMES; ix++)
+    {
+        if (TD->HwTD.Transaction[ix].Status & EHCI_ISO_STATUS_ACTIVE)
+            return TRUE;
+    }
+
+    return FALSE;
+}
+
+static
+VOID
+EHCI_ProcessDoneIsoTD(IN PEHCI_ENDPOINT EhciEndpoint,
+                      IN PEHCI_HCD_ITD TD)
+{
+    PEHCI_TRANSFER EhciTransfer = TD->EhciTransfer;
+    PUSBPORT_ISO_BLOCK_PACKET Packet;
+    EHCI_TRANSACTION_CONTROL Transaction;
+    ULONG ix;
+
+    Packet = &EhciTransfer->IsoBlock->Packets[TD->FirstPacket];
+
+    for (ix = 0; ix < EhciEndpoint->IsoPacketsPerFrame; ix++, Packet++)
+    {
+        Transaction = TD->HwTD.Transaction[EhciEndpoint->IsoFirstMicroframe +
+                                           ix * (EHCI_MICROFRAMES / EhciEndpoint->IsoPacketsPerFrame)];
+
+        if (Transaction.Status & EHCI_ISO_STATUS_ACTIVE)
+        {
+            Packet->Status = USBD_STATUS_ISO_NOT_ACCESSED_BY_HW;
+        }
+        else if (Transaction.Status & EHCI_ISO_STATUS_BUFFER_ERROR)
+        {
+            Packet->Status = USBD_STATUS_DATA_BUFFER_ERROR;
+        }
+        else if (Transaction.Status & EHCI_ISO_STATUS_BABBLE)
+        {
+            Packet->Status = USBD_STATUS_BABBLE_DETECTED;
+        }
+        else if (Transaction.Status & EHCI_ISO_STATUS_XACT_ERROR)
+        {
+            Packet->Status = USBD_STATUS_XACT_ERROR;
+        }
+        else
+        {
+            Packet->Status = USBD_STATUS_SUCCESS;
+            Packet->ActualLength = EhciEndpoint->EndpointProperties.Direction ?
+                                   Packet->Length :
+                                   Transaction.xLength;
+
+            EhciTransfer->TransferLen += Packet->ActualLength;
+        }
+    }
+
+    EhciTransfer->PendingTDs--;
+    EHCI_FreeIsoTD(EhciEndpoint, TD);
 }
 
 VOID
@@ -2944,6 +3348,30 @@ EHCI_AbortIsoTransfer(IN PEHCI_EXTENSION EhciExtension,
                       IN PEHCI_ENDPOINT EhciEndpoint,
                       IN PEHCI_TRANSFER EhciTransfer)
 {
+    PEHCI_HCD_ITD PrevTD = NULL;
+    PEHCI_HCD_ITD NextTD;
+    PEHCI_HCD_ITD TD;
+
+    for (TD = EhciEndpoint->IsoHeadTD; TD; TD = NextTD)
+    {
+        NextTD = TD->NextTD;
+
+        if (TD->EhciTransfer != EhciTransfer)
+        {
+            PrevTD = TD;
+            continue;
+        }
+
+        if (PrevTD)
+            PrevTD->NextTD = NextTD;
+        else
+            EhciEndpoint->IsoHeadTD = NextTD;
+
+        EHCI_UnlinkIsoTD(EhciExtension, TD);
+        EHCI_ProcessDoneIsoTD(EhciEndpoint, TD);
+    }
+
+    EhciEndpoint->IsoTailTD = PrevTD;
 }
 
 VOID
@@ -3308,8 +3736,27 @@ EHCI_SetIsoEndpointState(IN PEHCI_EXTENSION EhciExtension,
                          IN PEHCI_ENDPOINT EhciEndpoint,
                          IN ULONG EndpointState)
 {
+    PEHCI_HCD_ITD TD;
+    ULONG CurrentFrame;
+
     DPRINT("EHCI_SetIsoEndpointState: EhciEndpoint=%p state=%lu\n", EhciEndpoint, EndpointState);
-    /* Basic state book-keeping; full iTD/sITD schedule management TBD */
+
+    if (EndpointState == USBPORT_ENDPOINT_ACTIVE)
+    {
+        CurrentFrame = EHCI_Get32BitFrameNumber(EhciExtension);
+
+        for (TD = EhciEndpoint->IsoHeadTD; TD; TD = TD->NextTD)
+        {
+            if (!TD->InSchedule && (LONG)(TD->Frame - CurrentFrame) > 1)
+                EHCI_LinkIsoTD(EhciExtension, TD);
+        }
+    }
+    else
+    {
+        for (TD = EhciEndpoint->IsoHeadTD; TD; TD = TD->NextTD)
+            EHCI_UnlinkIsoTD(EhciExtension, TD);
+    }
+
     EhciEndpoint->EndpointState = EndpointState;
 }
 
@@ -3873,6 +4320,35 @@ NTAPI
 EHCI_PollIsoEndpoint(IN PEHCI_EXTENSION EhciExtension,
                      IN PEHCI_ENDPOINT EhciEndpoint)
 {
+    PEHCI_TRANSFER EhciTransfer;
+    PEHCI_HCD_ITD TD;
+    ULONG CurrentFrame;
+
+    CurrentFrame = EHCI_Get32BitFrameNumber(EhciExtension);
+
+    while ((TD = EhciEndpoint->IsoHeadTD) != NULL)
+    {
+        /* The controller did not get to a descriptor that is active after its frame */
+        if (EHCI_IsIsoTDActive(TD) && (LONG)(CurrentFrame - TD->Frame) < 2)
+            break;
+
+        EhciEndpoint->IsoHeadTD = TD->NextTD;
+        if (!EhciEndpoint->IsoHeadTD)
+            EhciEndpoint->IsoTailTD = NULL;
+
+        EhciTransfer = TD->EhciTransfer;
+
+        EHCI_UnlinkIsoTD(EhciExtension, TD);
+        EHCI_ProcessDoneIsoTD(EhciEndpoint, TD);
+
+        if (EhciTransfer->PendingTDs == 0)
+        {
+            RegPacket.UsbPortCompleteIsoTransfer(EhciExtension,
+                                                 EhciEndpoint,
+                                                 EhciTransfer->TransferParameters,
+                                                 EhciTransfer->TransferLen);
+        }
+    }
 }
 
 VOID
@@ -4466,7 +4942,7 @@ DriverEntry(IN PDRIVER_OBJECT DriverObject,
     RegPacket.InterruptService = EHCI_InterruptService;
     RegPacket.InterruptDpc = EHCI_InterruptDpc;
     RegPacket.SubmitTransfer = EHCI_SubmitTransfer;
-    RegPacket.SubmitIsoTransfer = NULL;
+    RegPacket.SubmitIsoTransfer = EHCI_SubmitIsoTransfer;
     RegPacket.AbortTransfer = EHCI_AbortTransfer;
     RegPacket.GetEndpointState = EHCI_GetEndpointState;
     RegPacket.SetEndpointState = EHCI_SetEndpointState;

@@ -178,7 +178,7 @@ python3 -I "$workdir/damage.py" "$workdir/hidden.ntfs" hidden in-hidden
 
 # So is an intact volume whose boot sector gives a size that ends at the first file.
 first=$("$driver" --retrieval-pointers "$workdir/small.ntfs" /good 0 | awk 'NR == 2 { print $2 }')
-python3 -I - "$workdir/small.ntfs" "$first" <<'PY'
+cat >"$workdir/size.py" <<'PY'
 import struct
 import sys
 
@@ -188,6 +188,7 @@ with open(sys.argv[1], 'r+b') as f:
     f.seek(0)
     f.write(boot)
 PY
+python3 -I "$workdir/size.py" "$workdir/small.ntfs" "$first"
 for kind in system hidden small; do
     if "$driver" --check "$workdir/$kind.ntfs" --fix >"$workdir/$kind.txt"; then
         exit 1
@@ -201,5 +202,22 @@ dd if="$image" of="$workdir/small.ntfs" bs=512 count=1 conv=notrunc 2>/dev/null
 for name in good $damaged; do
     source=data
     test "$name" = resident && source=small
+    "$ntfscat" "$workdir/small.ntfs" "/$name" | cmp - "$workdir/$source"
+done
+
+: >"$workdir/empty"
+# With real damage on such a volume, that file is repaired and the intact ones still keep their data.
+python3 -I "$workdir/damage.py" "$workdir/small.ntfs" badrun
+python3 -I "$workdir/size.py" "$workdir/small.ntfs" "$first"
+if "$driver" --check "$workdir/small.ntfs" --fix >"$workdir/small.txt"; then
+    exit 1
+fi
+test "$(grep -c '^event 52 ' "$workdir/small.txt")" -eq 1
+grep -Eq '^event 54 [0-9a-f]+ badrun$' "$workdir/small.txt"
+dd if="$image" of="$workdir/small.ntfs" bs=512 count=1 conv=notrunc 2>/dev/null
+for name in good $damaged; do
+    source=data
+    test "$name" = resident && source=small
+    test "$name" = badrun && source=empty
     "$ntfscat" "$workdir/small.ntfs" "/$name" | cmp - "$workdir/$source"
 done

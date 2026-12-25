@@ -162,6 +162,7 @@ NtfsQueryTicks(void);
 extern BOOLEAN NtfsDefaultShowMetadataFiles;
 extern BOOLEAN NtfsDefaultGenerate8dot3Names;
 extern BOOLEAN NtfsDefaultReadOnlyMode;
+extern BOOLEAN NtfsDefaultLogRepairMode;
 
 #ifdef __cplusplus
 }
@@ -218,6 +219,10 @@ typedef struct _BTreeKey BTreeKey, *PBTreeKey;
 #ifdef __cplusplus
 void NtfsDestroyBTreeNode(_In_opt_ PBTreeNode Node);
 #endif
+
+/* FALSE when a record of a system file is half written: nobody may repair around it. */
+BOOLEAN
+NtfsSystemRecordsReadable(_In_ class Volume* DiskVolume);
 
 NTSTATUS
 NtfsApplyFixup(_Inout_ PNTFSRecordHeader Header,
@@ -2306,6 +2311,11 @@ public:
                              _In_  PWCHAR Name,
                              _Out_ PFileRecord* File);
 
+    /* For the check: a free record in place of one that cannot be read */
+    NTSTATUS WriteFreeRecord(_In_ ULONG RecordNumber);
+
+    ULONGLONG GetMirrorDiskOffset() const { return MFTMirrDiskOffset; }
+
     NTSTATUS
     GetFileRecordFromMFTMirr(_In_  ULONG FileRecordNumber,
                              _Out_ PFileRecord* File);
@@ -2943,11 +2953,17 @@ public:
     ULONG ClientMajorVersion;
     ULONG ClientMinorVersion;
     BOOLEAN VolumeRecovered = FALSE;
+    /* Both restart pages carry LogRepairSignature: FinishLogRepair makes the log usable again. */
+    BOOLEAN RepairPending = FALSE;
+    ULONG LeftOutCount = 0;
+    /* The log cannot be used, but a check can repair the volume. Never set for a log that is not understood. */
+    BOOLEAN NeedsCheck = FALSE;
 
     LogFileService(_In_ PVolume TargetVolume);
     ~LogFileService();
     NTSTATUS InitializeLFS();
     NTSTATUS ShutdownLFS();
+    NTSTATUS FinishLogRepair();
 
     /* Roadmap: LogTransaction()/CommitTransaction() for journaling and a
      * periodic WriteCheckpointRecord() will be added with the LFS write path.

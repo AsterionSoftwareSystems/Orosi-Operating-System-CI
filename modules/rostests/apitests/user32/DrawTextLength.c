@@ -6,6 +6,7 @@
  */
 
 #include "precomp.h"
+#include <versionhelpers.h>
 
 #define HEIGHT_COUNT 4
 

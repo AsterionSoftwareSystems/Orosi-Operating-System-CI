@@ -864,7 +864,7 @@ static const WCHAR *TEXT_NextLineW( HDC hdc, const WCHAR *str, int *count,
             /* A path never counts more than it has */
             if (pellip->after > 0 && pellip->shown > i) pellip->shown = i;
             /* Neither does a line that fits in front of clipped ones */
-            if (!rest && pellip->shown > (int)i + *count) pellip->shown = i + *count;
+            if (end >= &str[i] && pellip->shown > (int)i + *count) pellip->shown = i + *count;
         }
         if (*pprefix_offset >= seg_j + pellip->before)
         {

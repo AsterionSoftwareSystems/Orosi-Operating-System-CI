@@ -260,6 +260,11 @@ private:
         Map[Bit >> 3] |= (UCHAR)(1 << (Bit & 7));
     }
 
+    static void ClearBit(_Inout_ PUCHAR Map, _In_ ULONGLONG Bit)
+    {
+        Map[Bit >> 3] &= (UCHAR)~(1 << (Bit & 7));
+    }
+
     static PUCHAR AllocateMap(_In_ ULONGLONG Bits)
     {
         ULONGLONG Bytes = (Bits + 7) / 8;
@@ -416,6 +421,7 @@ private:
     BOOLEAN IsInside(_In_ ULONGLONG Folder, _In_ ULONGLONG Number);
     static BOOLEAN KeepListEntry(_In_ void* Context, _In_ const AttributeListEx* Entry);
     BOOLEAN HasExtensions(_In_ ULONGLONG Base);
+    BOOLEAN CollapseList(_In_ PFileRecord File);
     void CheckAttributeLists();
     static BOOLEAN MarkListedRecord(_In_ void* Context, _In_ const AttributeListEx* Entry);
     static BOOLEAN AddNewRecord(_In_ void* Context, _In_ const AttributeListEx* Entry);
@@ -2401,6 +2407,29 @@ VolumeCheck::HasExtensions(_In_ ULONGLONG Base)
     return TestBit(ExtendedMap, Base);
 }
 
+/* Removes a list that names only its own record. Its clusters are free then, except those another file uses too. */
+BOOLEAN
+VolumeCheck::CollapseList(_In_ PFileRecord File)
+{
+    PAttribute List = File->GetAttribute(TypeAttributeList, NULL);
+    PDataRun Runs = List && List->IsNonResident ? File->FindNonResidentData(List) : NULL;
+    BOOLEAN Done = NT_SUCCESS(File->CollapseUnneededAttributeList());
+
+    for (PDataRun Run = Runs; Done && Run; Run = Run->NextRun)
+    {
+        for (ULONGLONG Lcn = Run->LCN; !Run->IsSparse && Lcn < Run->LCN + Run->Length && Lcn < ClusterCount; Lcn++)
+        {
+            if (TestBit(UsedMap, Lcn) && !TestBit(CrossMap, Lcn))
+            {
+                ClearBit(UsedMap, Lcn);
+                Out->UsedClusters--;
+            }
+        }
+    }
+    FreeDataRun(Runs);
+    return Done;
+}
+
 void
 VolumeCheck::CheckAttributeLists()
 {
@@ -2487,7 +2516,7 @@ VolumeCheck::CheckAttributeLists()
         /* A list that names only the base record is no error, Windows leaves such lists itself. After a repair it goes,
          * with its clusters. */
         if (Repaired && NT_SUCCESS(File->DropUnneededAttributeList(FALSE, &Unneeded)) && Unneeded &&
-            NT_SUCCESS(File->CollapseUnneededAttributeList()))
+            CollapseList(File))
         {
             Event(NtfsCheckAttributeListRemoved, Number, 0);
         }

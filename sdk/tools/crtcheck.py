@@ -12,7 +12,7 @@
 # it is reported, not failed, until it links a single CRT.
 #
 # An x86 module also fails when one of its _CIxxx helpers (sqrt, sin, cos... with the arguments
-# on the x87 stack) calls itself: that is what an optimizing compiler makes of "return sqrt(x)".
+# on the x87 stack) calls or jumps to itself: that is what an optimizing compiler makes of "return sqrt(x)".
 
 import re
 import struct
@@ -42,8 +42,8 @@ STDIO = re.compile(r"""^(
     perror|_wperror|_fgetchar|_fputchar|_fgetwchar|_fputwchar|_fcloseall|_fdopen|_wfdopen|_fsopen|_wfsopen
 )$""", re.X)
 
-# The start of a _CIxxx helper up to its first call: prologue, then only x87 loads and stores.
-CI_HELPER = re.compile(rb"(?:\x8b\xff)?\x55\x8b\xec(?:\x51\x51|\x83\xec.|\x83\xe4.|\x9b|\xdd[\x45\x5d].|\xdd\x1c\x24)+\xe8", re.S)
+# The start of a _CIxxx helper up to its first call or jump: prologue, then only x87 loads and stores.
+CI_HELPER = re.compile(rb"(?:\x8b\xff)?\x55\x8b\xec(?:\x51\x51|\x83\xec.|\x83\xe4.|\x9b|\xdd[\x45\x5d].|\xdd\x1c\x24)+[\xe8\xe9]", re.S)
 CI_EXPORT = re.compile(r"^(_o_)?_CI[a-z0-9]+$")
 CI_EXPORT_SIZE = 96
 
@@ -162,7 +162,12 @@ class Image:
                 if virtual_address <= rva < virtual_address + raw_size:
                     start = raw_pointer + rva - virtual_address
                     end = min(start + CI_EXPORT_SIZE, raw_pointer + raw_size) - 4
-                    if any(self.data[at] == 0xE8 and self.call_target(at) == start for at in range(start, end)):
+                    # Not past the ret: the next function may rightly call this helper
+                    ret = self.data.find(b"\xC3", start, end)
+                    if ret != -1:
+                        end = ret
+                    if any(self.data[at] in (0xE8, 0xE9) and self.call_target(at) == start
+                           for at in range(start, end)):
                         found.setdefault(rva, []).append(name)
         for virtual_address, raw_pointer, raw_size in self.code:
             for match in CI_HELPER.finditer(self.data, raw_pointer, raw_pointer + raw_size - 4):

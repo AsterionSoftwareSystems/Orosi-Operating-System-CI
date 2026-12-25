@@ -17,6 +17,8 @@
 #include "peruser.h"
 
 #define PRODUCT L"{6E1B2A54-0B7E-4C5B-9C61-2D3A1F7C1230}"
+#define UPGRADE L"{6E1B2A54-0B7E-4C5B-9C61-2D3A1F7C1237}"
+#define FAMILY  L"{6E1B2A54-0B7E-4C5B-9C61-2D3A1F7C1238}"
 #define CLASS   L"{6E1B2A54-0B7E-4C5B-9C61-2D3A1F7C1233}"
 #define ROWCLSID L"{6E1B2A54-0B7E-4C5B-9C61-2D3A1F7C1234}"
 #define APPID   L"{6E1B2A54-0B7E-4C5B-9C61-2D3A1F7C1235}"
@@ -32,6 +34,7 @@ static const PCWSTR Queries[] =
 {
     L"CREATE TABLE `Property` (`Property` CHAR(72) NOT NULL, `Value` CHAR(0) NOT NULL PRIMARY KEY `Property`)",
     L"INSERT INTO `Property` (`Property`, `Value`) VALUES ('ProductCode', '" PRODUCT L"')",
+    L"INSERT INTO `Property` (`Property`, `Value`) VALUES ('UpgradeCode', '" FAMILY L"')",
     L"INSERT INTO `Property` (`Property`, `Value`) VALUES ('ProductName', 'msi_apitest classesroot')",
     L"INSERT INTO `Property` (`Property`, `Value`) VALUES ('ProductVersion', '1.0.0')",
     L"INSERT INTO `Property` (`Property`, `Value`) VALUES ('ProductLanguage', '1033')",
@@ -96,6 +99,22 @@ static const PCWSTR Queries[] =
     SEQUENCE(L"InstallFinalize", L"600"),
 };
 
+static const PCWSTR UpgradeQueries[] =
+{
+    L"UPDATE `Property` SET `Value` = '" UPGRADE L"' WHERE `Property` = 'ProductCode'",
+    L"UPDATE `Property` SET `Value` = '2.0.0' WHERE `Property` = 'ProductVersion'",
+    L"UPDATE `Component` SET `ComponentId` = '{6E1B2A54-0B7E-4C5B-9C61-2D3A1F7C123A}' WHERE `Component` = 'c'",
+    L"UPDATE `Registry` SET `Value` = 'msiclass.new' WHERE `Registry` = 'r1'",
+    L"INSERT INTO `Directory` (`Directory`, `Directory_Parent`, `DefaultDir`) VALUES ('SystemFolder', 'TARGETDIR', '.')",
+    L"CREATE TABLE `Upgrade` (`UpgradeCode` CHAR(38) NOT NULL, `VersionMin` CHAR(20), `VersionMax` CHAR(20), `Language` CHAR(255), `Attributes` LONG NOT NULL, `Remove` CHAR(255), `ActionProperty` CHAR(72) NOT NULL PRIMARY KEY `UpgradeCode`, `VersionMin`, `VersionMax`, `Language`, `Attributes`)",
+    L"INSERT INTO `Upgrade` (`UpgradeCode`, `VersionMin`, `VersionMax`, `Attributes`, `ActionProperty`) VALUES ('" FAMILY L"', '1.0.0', '2.0.0', 256, 'OLDPRODUCT')",
+    L"CREATE TABLE `CustomAction` (`Action` CHAR(72) NOT NULL, `Type` SHORT NOT NULL, `Source` CHAR(72), `Target` CHAR(255) PRIMARY KEY `Action`)",
+    L"INSERT INTO `CustomAction` (`Action`, `Type`, `Source`, `Target`) VALUES ('fail', 1058, 'SystemFolder', '[SystemFolder]cmd.exe /c exit 1')",
+    SEQUENCE(L"FindRelatedProducts", L"50"),
+    SEQUENCE(L"RemoveExistingProducts", L"405"),
+    SEQUENCE(L"fail", L"590"),
+};
+
 static const PCWSTR Keys[] =
 {
     L".msiclassrow",
@@ -134,12 +153,13 @@ static BOOL create_library(PCWSTR path)
     return SUCCEEDED(hr);
 }
 
-static BOOL create_package(PCWSTR path, BOOL win64)
+static BOOL create_package(PCWSTR path, BOOL win64, BOOL upgrade)
 {
     MSIHANDLE db, view, summary;
     WCHAR component[256];
+    UINT i, count = ARRAYSIZE(Queries) + (upgrade ? ARRAYSIZE(UpgradeQueries) : 0);
     BOOL res = TRUE;
-    UINT i;
+    PCWSTR query;
 
     StringCbPrintfW(component, sizeof(component),
                     L"INSERT INTO `Component` (`Component`, `ComponentId`, `Directory_`, `Attributes`, `KeyPath`) "
@@ -148,9 +168,10 @@ static BOOL create_package(PCWSTR path, BOOL win64)
     DeleteFileW(path);
     if (MsiOpenDatabaseW(path, (LPCWSTR)MSIDBOPEN_CREATE, &db) != ERROR_SUCCESS)
         return FALSE;
-    for (i = 0; res && i < ARRAYSIZE(Queries); i++)
+    for (i = 0; res && i < count; i++)
     {
-        res = MsiDatabaseOpenViewW(db, Queries[i] ? Queries[i] : component, &view) == ERROR_SUCCESS;
+        query = i < ARRAYSIZE(Queries) ? Queries[i] : UpgradeQueries[i - ARRAYSIZE(Queries)];
+        res = MsiDatabaseOpenViewW(db, query ? query : component, &view) == ERROR_SUCCESS;
         if (res)
         {
             res = MsiViewExecute(view, 0) == ERROR_SUCCESS;
@@ -164,7 +185,8 @@ static BOOL create_package(PCWSTR path, BOOL win64)
     {
         res = MsiSummaryInfoSetPropertyW(summary, PID_TEMPLATE, VT_LPSTR, 0, NULL, win64 ? L"x64;1033" : L"Intel;1033") == ERROR_SUCCESS &&
               MsiSummaryInfoSetPropertyW(summary, PID_REVNUMBER, VT_LPSTR, 0, NULL,
-                                         L"{6E1B2A54-0B7E-4C5B-9C61-2D3A1F7C1231}") == ERROR_SUCCESS &&
+                                         upgrade ? L"{6E1B2A54-0B7E-4C5B-9C61-2D3A1F7C1239}"
+                                                 : L"{6E1B2A54-0B7E-4C5B-9C61-2D3A1F7C1231}") == ERROR_SUCCESS &&
               MsiSummaryInfoSetPropertyW(summary, PID_PAGECOUNT, VT_I4, 500, NULL, NULL) == ERROR_SUCCESS &&
               MsiSummaryInfoSetPropertyW(summary, PID_WORDCOUNT, VT_I4, 8, NULL, NULL) == ERROR_SUCCESS &&
               MsiSummaryInfoPersist(summary) == ERROR_SUCCESS;
@@ -198,14 +220,18 @@ static UINT find_key(PCWSTR name)
     return found;
 }
 
+static BOOL Native32;
+
 static void check_keys(PCSTR step, PCWSTR properties, UINT expected, UINT library, BOOL win64, BOOL user_key)
 {
     UINT i, found, wanted;
+    BOOL separate;
 
     for (i = 0; i < ARRAYSIZE(Keys); i++)
     {
         wanted = expected;
-        if (!wcsncmp(Keys[i], L"CLSID\\", 6))
+        separate = !Native32 && !wcsncmp(Keys[i], L"CLSID\\", 6);
+        if (separate)
             wanted &= win64 ? VIEW64 : VIEW32;
         else if (!wcsncmp(Keys[i], L"TypeLib\\", 8))
             wanted = library;
@@ -236,13 +262,40 @@ static void test_install(HANDLE token, PCWSTR package, PCWSTR properties, BOOL w
         MsiConfigureProductW(PRODUCT, 0, INSTALLSTATE_ABSENT);
 }
 
+static void test_failed_upgrade(PCWSTR package, PCWSTR upgrade, PCWSTR properties, BOOL win64, UINT place)
+{
+    HKEY root = place == USER ? HKEY_CURRENT_USER : HKEY_LOCAL_MACHINE;
+    WCHAR value[64] = L"";
+    DWORD size = sizeof(value);
+    UINT r;
+
+    r = MsiInstallProductW(package, properties);
+    ok(r == ERROR_SUCCESS, "'%ls': install %u\n", properties, r);
+    r = RegSetKeyValueW(root, L"Software\\Classes\\.msiclassrow", NULL, REG_SZ, L"changed", sizeof(L"changed"));
+    ok(r == ERROR_SUCCESS, "'%ls': change %u\n", properties, r);
+    r = MsiInstallProductW(upgrade, properties);
+    ok(r == ERROR_INSTALL_FAILURE, "'%ls': upgrade %u\n", properties, r);
+    ok(MsiQueryProductStateW(PRODUCT) == INSTALLSTATE_DEFAULT, "'%ls': no old product\n", properties);
+    check_keys("restored", properties, place, 0, win64, FALSE);
+    r = RegGetValueW(root, L"Software\\Classes\\.msiclassrow", NULL, RRF_RT_REG_SZ, NULL, value, &size);
+    ok(!r && !wcscmp(value, L"changed"), "'%ls': error %u, value '%ls'\n", properties, r, value);
+    if (MsiQueryProductStateW(UPGRADE) != INSTALLSTATE_UNKNOWN)
+        MsiConfigureProductW(UPGRADE, 0, INSTALLSTATE_ABSENT);
+    r = MsiInstallProductW(package, L"REMOVE=ALL");
+    ok(r == ERROR_SUCCESS, "'%ls': removal %u\n", properties, r);
+    check_keys("removed after the upgrade", properties, 0, 0, win64, FALSE);
+}
+
 START_TEST(classesroot)
 {
-    WCHAR temp[MAX_PATH], package[MAX_PATH], library[MAX_PATH];
+    WCHAR temp[MAX_PATH], package[MAX_PATH], upgrade[MAX_PATH], library[MAX_PATH];
+    SYSTEM_INFO info;
     HANDLE token;
     HKEY key;
     UINT i;
 
+    GetNativeSystemInfo(&info);
+    Native32 = info.wProcessorArchitecture == PROCESSOR_ARCHITECTURE_INTEL;
     token = create_standard_token();
     if (!token)
     {
@@ -252,12 +305,13 @@ START_TEST(classesroot)
     MsiSetInternalUI(INSTALLUILEVEL_NONE, NULL);
     GetTempPathW(ARRAYSIZE(temp), temp);
     StringCbPrintfW(package, sizeof(package), L"%lsmsiclass.msi", temp);
+    StringCbPrintfW(upgrade, sizeof(upgrade), L"%lsmsiclass2.msi", temp);
     StringCbPrintfW(library, sizeof(library), L"%lsmsiclass.tlb", temp);
     ok(create_library(library), "No type library\n");
 
-    for (i = 0; i < 2; i++)
+    for (i = 0; i < (Native32 ? 1 : 2); i++)
     {
-        if (!create_package(package, i))
+        if (!create_package(package, i, FALSE) || !create_package(upgrade, i, TRUE))
         {
             skip("Cannot create the package\n");
             continue;
@@ -274,8 +328,11 @@ START_TEST(classesroot)
         RegCloseKey(key);
         test_install(NULL, package, L"ALLUSERS=1", i, MACHINE, TRUE);
         RegDeleteKeyW(HKEY_CURRENT_USER, L"Software\\Classes\\.msiclassrow");
+        test_failed_upgrade(package, upgrade, L"ACTION=INSTALL", i, USER);
+        test_failed_upgrade(package, upgrade, L"ALLUSERS=1", i, MACHINE);
     }
     DeleteFileW(package);
+    DeleteFileW(upgrade);
     DeleteFileW(library);
     CloseHandle(token);
 }

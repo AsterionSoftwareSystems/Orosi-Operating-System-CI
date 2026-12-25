@@ -230,7 +230,8 @@ MMixerInitializeMidiForFilter(
     MMixerGetTopologyPinCount(Topology, &PinCount);
 
     /* get mixer name */
-    if (MMixerGetDeviceName(MixerContext, szPname, MixerData->hDeviceInterfaceKey) != MM_STATUS_SUCCESS)
+    if (MMixerGetDeviceName(MixerContext, szPname, MixerData->hDeviceInterfaceKey) != MM_STATUS_SUCCESS &&
+        MMixerGetDeviceNameFromInstance(MixerContext, MixerData->DeviceName, szPname) != MM_STATUS_SUCCESS)
     {
         /* clear name */
         szPname[0] = 0;

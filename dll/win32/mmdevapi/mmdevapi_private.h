@@ -167,6 +167,10 @@ typedef struct MMDevice {
     DWORD state;
     GUID devguid;
     WCHAR *drv_id;
+#ifdef __REACTOS__
+    BOOL found;
+    DWORD told_state;
+#endif
 
     struct list entry;
 } MMDevice;

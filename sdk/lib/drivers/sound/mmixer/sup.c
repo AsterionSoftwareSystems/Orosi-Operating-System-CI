@@ -871,6 +871,68 @@ MMixerGetDeviceNameWithComponentId(
     return Status;
 }
 
+/* Reads the name that Plug and Play has for the device. The interface name
+ * \??\USB#VID_0000&PID_0000#1#{class} belongs to the key Enum\USB\VID_0000&PID_0000\1. */
+MIXER_STATUS
+MMixerGetDeviceNameFromInstance(
+    IN PMIXER_CONTEXT MixerContext,
+    IN LPCWSTR InterfaceName,
+    OUT LPWSTR OutDeviceName)
+{
+    static const WCHAR EnumKey[] = L"\\Registry\\Machine\\SYSTEM\\CurrentControlSet\\Enum\\";
+    static const LPWSTR Values[] = { L"FriendlyName", L"DeviceDesc" };
+    WCHAR Path[RTL_NUMBER_OF(EnumKey) + 200];
+    MIXER_STATUS Status;
+    LPCWSTR End;
+    LPWSTR Value, Name;
+    HANDLE hKey;
+    ULONG Index, Length, Type, Count;
+
+    OutDeviceName[0] = L'\0';
+
+    if (!InterfaceName || wcslen(InterfaceName) < 4)
+        return MM_STATUS_UNSUCCESSFUL;
+    InterfaceName += 4;
+
+    End = wcsstr(InterfaceName, L"#{");
+    if (!End || End - InterfaceName >= 200)
+        return MM_STATUS_UNSUCCESSFUL;
+
+    wcscpy(Path, EnumKey);
+    Name = Path + RTL_NUMBER_OF(EnumKey) - 1;
+    for (; InterfaceName < End; ++InterfaceName)
+        *Name++ = *InterfaceName == L'#' ? L'\\' : *InterfaceName;
+    *Name = L'\0';
+
+    Status = MixerContext->OpenKey(NULL, Path, KEY_READ, &hKey);
+    if (Status != MM_STATUS_SUCCESS)
+        return Status;
+
+    for (Index = 0; Index < RTL_NUMBER_OF(Values) && !OutDeviceName[0]; ++Index)
+    {
+        if (MixerContext->QueryKeyValue(hKey, Values[Index], (PVOID*)&Value, &Length, &Type) != MM_STATUS_SUCCESS)
+            continue;
+
+        Length /= sizeof(WCHAR);
+        if (Type == REG_SZ && Length)
+        {
+            Value[Length - 1] = L'\0';
+
+            /* "@file.inf,%string%;Name" */
+            Name = Value[0] == L'@' ? wcsrchr(Value, L';') : NULL;
+            Name = Name ? Name + 1 : Value;
+
+            Count = min(wcslen(Name), MAXPNAMELEN - 1);
+            MixerContext->Copy(OutDeviceName, Name, Count * sizeof(WCHAR));
+            OutDeviceName[Count] = L'\0';
+        }
+        MixerContext->Free(Value);
+    }
+
+    MixerContext->CloseKey(hKey);
+    return OutDeviceName[0] ? MM_STATUS_SUCCESS : MM_STATUS_UNSUCCESSFUL;
+}
+
 MIXER_STATUS
 MMixerGetDeviceName(
     IN PMIXER_CONTEXT MixerContext,

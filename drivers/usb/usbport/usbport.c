@@ -2696,6 +2696,8 @@ USBPORT_StopWorkerThread(IN PDEVICE_OBJECT FdoDevice)
         return;
     }
 
+    USBPORT_FinishEndpointRemoval(FdoDevice);
+
     FdoExtension->WorkerThreadStop = TRUE;
     USBPORT_SignalWorkerThread(FdoDevice);
     Status = ZwWaitForSingleObject(ThreadHandle, FALSE, NULL);

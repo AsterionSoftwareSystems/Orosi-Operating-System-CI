@@ -3628,12 +3628,20 @@ USBD_InitializeDeviceEx(IN PUSBHUB_FDO_EXTENSION HubExtension,
         return Status;
     }
 
-    return GetUsbDescriptors(HubExtension->BusInterface.BusContext,
-                             DeviceHandle,
-                             DeviceDescriptorBuffer,
-                             &DeviceDescriptorBufferLength,
-                             ConfigDescriptorBuffer,
-                             &ConfigDescriptorBufferLength);
+    Status = GetUsbDescriptors(HubExtension->BusInterface.BusContext,
+                               DeviceHandle,
+                               DeviceDescriptorBuffer,
+                               &DeviceDescriptorBufferLength,
+                               ConfigDescriptorBuffer,
+                               &ConfigDescriptorBufferLength);
+
+    /* As after a failed InitializeUsbDevice, the caller must not use the handle again. */
+    if (!NT_SUCCESS(Status))
+    {
+        USBD_RemoveDeviceEx(HubExtension, DeviceHandle, 0);
+    }
+
+    return Status;
 }
 
 VOID

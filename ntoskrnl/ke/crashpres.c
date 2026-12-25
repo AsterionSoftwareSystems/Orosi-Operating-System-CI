@@ -505,6 +505,19 @@ CrAppendFmt(
 
 static
 VOID
+CrFmtRestart(
+    _Out_writes_(Cch) PWSTR Buf,
+    _In_ ULONG Cch,
+    _In_ const WCHAR * const *T,
+    _In_ ULONG Seconds)
+{
+    ULONG n = 0;
+
+    CrAppendFmt(Buf, Cch, &n, T[Seconds == KI_CRASH_RESTART_SOON ? CrStr_restart_soon : CrStr_restart], Seconds);
+}
+
+static
+VOID
 CrRenderNormalG1(
     _In_ PCKI_CRASH_REPORT Report,
     _In_ const KI_CRASH_PROFILE *Profile,
@@ -518,7 +531,7 @@ CrRenderNormalG1(
     CR_STYLE style;
     CR_DUMPVIEW dv;
     WCHAR buf[64], restart[64];
-    ULONG n = 0;
+    ULONG n;
 
     ULONG bg = pal[CrPalBg];
     ULONG text = pal[CrPalText];
@@ -561,7 +574,7 @@ CrRenderNormalG1(
     if (y < CR_SCALE(36, s)) y = CR_SCALE(36, s);
 
     if (Report->RestartSeconds)
-        CrAppendFmt(restart, RTL_NUMBER_OF(restart), &n, T[CrStr_restart], Report->RestartSeconds);
+        CrFmtRestart(restart, RTL_NUMBER_OF(restart), T, Report->RestartSeconds);
 
     CrDrawLogo(S, mx, y, logo, accent, bgc, style.Gradient);
     CrDrawTextN(S, Res, CrFaceBrand, mx + logo + CR_SCALE(22, s),
@@ -823,9 +836,8 @@ CrRenderDevG1(
     CrDrawText(S, Res, CrFaceBody, mx + cw - lw, y + (logo - headPx) / 2 - 2, dim, T[CrStr_dev_tag]);
     y += logo + CR_SCALE(20, s);
 
-    n = 0;
     if (Report->RestartSeconds)
-        CrAppendFmt(buf, RTL_NUMBER_OF(buf), &n, T[CrStr_restart], Report->RestartSeconds);
+        CrFmtRestart(buf, RTL_NUMBER_OF(buf), T, Report->RestartSeconds);
     CrDrawText(S, Res, CrFaceBrand, mx, y, text, Report->RestartSeconds ? buf : T[CrStr_dev_head]);
     y += headPx * 16 / 10;
     CrFillRect(S, mx, y, cw, CR_SCALE(2, s) < 1 ? 1 : CR_SCALE(2, s), track);

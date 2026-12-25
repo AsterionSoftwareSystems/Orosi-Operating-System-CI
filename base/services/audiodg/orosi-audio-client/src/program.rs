@@ -12,6 +12,7 @@ use orosi_audio_proto::message::Volumes;
 use orosi_audio_win::calls::{device_name, Common, Connection, Failed, Order, StreamFlow};
 use orosi_audio_win::handle::Event;
 use orosi_audio_win::lock::{Guard, Lock};
+use orosi_audio_win::mixer::stay_loaded;
 use orosi_audio_win::pages::{ProgramPages, RecordingPages};
 use orosi_audio_win::wait::{frequency, milliseconds, now, program_is_ending};
 
@@ -102,6 +103,9 @@ pub fn with_sessions<T>(f: impl Fn(&Connection) -> Result<T, Failed>) -> Result<
     loop {
         let (link, fresh) = links.connect()?;
         if !link.sessions {
+            if !stay_loaded() {
+                return Err(OUT_OF_MEMORY);
+            }
             link.sessions = true;
             link.users = link.users.saturating_add(1);
         }

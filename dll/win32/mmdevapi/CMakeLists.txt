@@ -68,6 +68,7 @@ if(OROSI_AUDIO_CLIENT)
             DeviceIoControl
             GetCurrentProcess
             GetLastError
+            GetModuleHandleExW
             GetProcessHeap
             GetTickCount64
             HeapAlloc

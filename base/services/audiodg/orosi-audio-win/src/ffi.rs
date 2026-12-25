@@ -278,6 +278,7 @@ extern "system" {
     pub fn GetCurrentProcess() -> Raw;
     pub fn GetCurrentThread() -> Raw;
     pub fn GetEnvironmentVariableW(name: *const u16, to: *mut u16, chars: u32) -> u32;
+    pub fn GetModuleHandleExW(flags: u32, name: *const u16, module: *mut Raw) -> i32;
     pub fn GetOverlappedResult(h: Raw, overlapped: *const c_void, bytes: *mut u32, wait: i32) -> i32;
     pub fn GetProcessHeap() -> Raw;
     pub fn GetProcessId(h: Raw) -> u32;

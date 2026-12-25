@@ -91,6 +91,17 @@ pub fn save_volume(name: &[u16; NAME], volume: f32, mute: bool) {
     }
 }
 
+/// This module stays loaded until the program ends. While a module is unloaded it must not wait for another process, so a
+/// connection could not be closed then.
+pub fn stay_loaded() -> bool {
+    const PIN: u32 = 1;
+    const FROM_ADDRESS: u32 = 4;
+    static HERE: u8 = 0;
+    let mut module = null_mut();
+    // SAFETY: an address in this module, and a place for the result.
+    unsafe { ffi::GetModuleHandleExW(PIN | FROM_ADDRESS, (&raw const HERE).cast(), &mut module) != 0 }
+}
+
 /// Memory that code in C gives back with `free`. Null if there is none.
 pub fn memory_for_c(bytes: usize) -> *mut core::ffi::c_void {
     // SAFETY: any number is allowed.

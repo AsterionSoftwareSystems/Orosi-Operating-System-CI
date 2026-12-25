@@ -334,6 +334,10 @@ pub unsafe extern "C" fn reactos_audio_session_read_peak(_: *const SessionId, pe
     0
 }
 
+/// Called when mmdevapi is unloaded. That happens only if there never was a session.
+#[no_mangle]
+pub extern "C" fn reactos_audio_sessions_shutdown() {}
+
 /// # Safety
 /// There is a place for the peak.
 #[no_mangle]

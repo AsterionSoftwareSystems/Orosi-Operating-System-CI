@@ -3743,24 +3743,59 @@ CheckAndVerify(
     return Status;
 }
 
+struct SystemListContext
+{
+    PVolume DiskVolume;
+    PUCHAR Buffer;
+    BOOLEAN Torn;
+};
+
+static BOOLEAN
+IsRecordReadable(_In_ PVolume DiskVolume, _In_ ULONGLONG Number, _Out_ PUCHAR Buffer)
+{
+    ULONG Size = DiskVolume->MFT->FileRecordSize;
+    ULONGLONG Offset;
+
+    RtlZeroMemory(Buffer, Size);
+    return NT_SUCCESS(DiskVolume->MFT->GetFileRecordDiskOffset(Number, &Offset)) &&
+           NT_SUCCESS(DiskVolume->ReadVolume(Offset, Size, Buffer)) &&
+           RtlCompareMemory(Buffer, "FILE", 4) == 4 &&
+           NT_SUCCESS(NtfsApplyFixup(reinterpret_cast<PNTFSRecordHeader>(Buffer), Size, DiskVolume->BytesPerSector));
+}
+
+static BOOLEAN
+FindTornExtension(_In_ void* Context, _In_ const AttributeListEx* Entry)
+{
+    SystemListContext* List = static_cast<SystemListContext*>(Context);
+
+    if (!IsRecordReadable(List->DiskVolume, Entry->BaseFileRef & 0x0000FFFFFFFFFFFFULL, List->Buffer))
+        List->Torn = TRUE;
+    return TRUE;
+}
+
 BOOLEAN
 NtfsSystemRecordsReadable(_In_ PVolume DiskVolume)
 {
     const ULONG LastRecord = 11;    /* $Extend; empty before NTFS 3.0 */
-    ULONG Size = DiskVolume->MFT->FileRecordSize;
-    PUCHAR Buffer = new(PagedPool, TAG_NTFS) UCHAR[Size];
+    PUCHAR Buffer = new(PagedPool, TAG_NTFS) UCHAR[DiskVolume->MFT->FileRecordSize];
     BOOLEAN Readable = Buffer != NULL;
 
     for (ULONG Number = 0; Readable && Number <= LastRecord; Number++)
     {
-        ULONGLONG Offset;
+        SystemListContext List = { DiskVolume, Buffer, FALSE };
+        PFileRecord File = NULL;
+        ULONG Dropped, DroppedNames;
+        BOOLEAN DroppedData;
 
-        Readable = NT_SUCCESS(DiskVolume->MFT->GetFileRecordDiskOffset(Number, &Offset)) &&
-                   NT_SUCCESS(DiskVolume->ReadVolume(Offset, Size, Buffer));
-        if (Readable && !(Number == LastRecord && !*reinterpret_cast<PULONG>(Buffer)))
+        Readable = IsRecordReadable(DiskVolume, Number, Buffer);
+        if (!Readable && Number == LastRecord && !*reinterpret_cast<PULONG>(Buffer))
+            Readable = TRUE;
+        else if (Readable && NT_SUCCESS(DiskVolume->MFT->GetFileRecord(Number, &File)))
         {
-            Readable = RtlCompareMemory(Buffer, "FILE", 4) == 4 &&
-                       NT_SUCCESS(NtfsApplyFixup(reinterpret_cast<PNTFSRecordHeader>(Buffer), Size, DiskVolume->BytesPerSector));
+            /* A list that cannot be read is left to the check, which rebuilds it from the records. */
+            File->FilterAttributeList(FindTornExtension, &List, FALSE, &Dropped, &DroppedNames, &DroppedData);
+            Readable = !List.Torn;
+            delete File;
         }
     }
     delete[] Buffer;
@@ -3831,7 +3866,7 @@ NtfsVolumeCheck(
     BOOLEAN Pending = Repair && Log && Log->RepairPending;
     NTSTATUS Status;
 
-    /* Without a system file the check would remove its name and its clusters: report the fault and write nothing. */
+    /* Without a system record the check would remove names, streams and clusters of that file: write nothing. */
     if (Repair && Volume && !NtfsSystemRecordsReadable(Volume))
         Repair = Pending = FALSE;
     if (Pending && Callback)

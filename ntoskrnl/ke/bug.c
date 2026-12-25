@@ -1390,6 +1390,50 @@ KiCrashFillException(
     }
 }
 
+static
+BOOLEAN
+KiIsRestartWanted(VOID)
+{
+#ifdef _WINKD_
+    if (KdDebuggerEnabled && !KdDebuggerNotPresent)
+        return FALSE;
+#endif
+    return IopAutoReboot != 0;
+}
+
+/* Seconds for one step of the stop, and for one percent of the dump */
+#define KI_RESTART_TIME_LIMIT 30
+#define KI_RESTART_DUMP_TIME_LIMIT 120
+
+/* The processors that wait for the end of the stop enforce this; 0 = none */
+static volatile LONG64 KiRestartDeadline;
+
+static
+VOID
+KiSetRestartDeadline(
+    _In_ ULONG Seconds)
+{
+    LARGE_INTEGER Counter, Frequency;
+
+    if (!KiIsRestartWanted())
+        return;
+
+    Counter = KeQueryPerformanceCounter(&Frequency);
+    InterlockedExchange64(&KiRestartDeadline, Counter.QuadPart + Seconds * Frequency.QuadPart);
+}
+
+VOID
+KiCheckRestartDeadline(VOID)
+{
+    LONG64 Deadline = InterlockedCompareExchange64(&KiRestartDeadline, 0, 0);
+
+    if (Deadline == 0 || KeQueryPerformanceCounter(NULL).QuadPart < Deadline || !KiIsRestartWanted())
+        return;
+
+    if (InterlockedCompareExchange64(&KiRestartDeadline, 0, Deadline) == Deadline)
+        HalReturnToFirmware(HalRebootRoutine);
+}
+
 VOID
 NTAPI
 KiCrashScreenProgress(
@@ -1401,8 +1445,6 @@ KiCrashScreenProgress(
     KiCrashReport.Dump.Percent = min(Percent, 100);
     KiCrashReport.Dump.Status = Status;
 
-    if (!KiCrashFrameDrawn)
-        return;
     if ((KiCrashReport.Dump.State == KiCrashLastState) &&
         (KiCrashReport.Dump.Percent == KiCrashLastPercent))
     {
@@ -1410,6 +1452,9 @@ KiCrashScreenProgress(
     }
     KiCrashLastState = KiCrashReport.Dump.State;
     KiCrashLastPercent = KiCrashReport.Dump.Percent;
+    KiSetRestartDeadline(KI_RESTART_DUMP_TIME_LIMIT);
+    if (!KiCrashFrameDrawn)
+        return;
 
     KiCrashRenderActive = TRUE;
     KiCrashRenderProgress(&KiCrashReport, &KiCrashProfile, &KiCrashSurface);
@@ -1786,17 +1831,6 @@ KiDisplayBlueScreen(IN ULONG MessageId,
 }
 
 static
-BOOLEAN
-KiIsRestartWanted(VOID)
-{
-#ifdef _WINKD_
-    if (KdDebuggerEnabled && !KdDebuggerNotPresent)
-        return FALSE;
-#endif
-    return IopAutoReboot != 0;
-}
-
-static
 VOID
 KiDrawRestart(
     _In_ ULONG Seconds)
@@ -1817,7 +1851,9 @@ KiRestartAfterBugCheck(VOID)
         return;
 
     /* A system that stops right after every start must leave time to read why */
-    for (Seconds = KeQueryInterruptTime() < 120 * 10000000ULL ? 60 : 10; Seconds > 0; Seconds--)
+    Seconds = KeQueryInterruptTime() < 120 * 10000000ULL ? 60 : 10;
+    KiSetRestartDeadline(Seconds + KI_RESTART_TIME_LIMIT);
+    for (; Seconds > 0; Seconds--)
     {
         /* After a nested stop another fault would halt the system instead of restarting it */
         if (KiCrashFrameDrawn && KeBugCheckOwnerRecursionCount == 0)
@@ -1843,6 +1879,7 @@ KiHandleNestedBugCheck(
 
     _disable();
     KeRaiseIrql(HIGH_LEVEL, &OldIrql);
+    KiSetRestartDeadline(KI_RESTART_TIME_LIMIT);
 
     RtlStringCbPrintfA(Line,
                        sizeof(Line),
@@ -2316,6 +2353,7 @@ KeBugCheckWithTf(IN ULONG BugCheckCode,
             for (;;) HalHaltSystem();
         }
 
+        KiSetRestartDeadline(KI_RESTART_DUMP_TIME_LIMIT);
         KiBuildCrashReport(Prcb, HardErrCaption, HardErrMessage, TrapFrame, &Context, IsDoubleFault);
 
         /* Display the BSOD */
@@ -2383,7 +2421,8 @@ KeBugCheckWithTf(IN ULONG BugCheckCode,
             InbvDisplayString("\r\nThe computer will restart by itself in a moment.\r\n");
     }
 
-    /* Call the Callbacks */
+    /* Call the Callbacks. One that never returns must not prevent the restart. */
+    KiSetRestartDeadline(KI_RESTART_TIME_LIMIT);
     KiDoBugCheckCallbacks();
 
     /* FIXME: Call Watchdog if enabled */

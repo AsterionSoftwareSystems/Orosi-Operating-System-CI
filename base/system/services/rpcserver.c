@@ -3709,20 +3709,27 @@ RQueryServiceLockStatusW(
 }
 
 
-static BOOL
-ScmStartArgumentsFitW(
+/* The answers are those of Windows 11 */
+static DWORD
+ScmCheckStartArgumentsW(
     _In_ DWORD argc,
     _In_reads_opt_(argc) const STRING_PTRSW *argv)
 {
+    DWORD dwError = ERROR_SUCCESS;
     DWORD i;
 
-    for (i = 0; argv != NULL && i < argc; i++)
+    if (argc > 0 && argv == NULL)
+        return RPC_X_BAD_STUB_DATA;
+
+    for (i = 0; i < argc; i++)
     {
-        if (argv[i].StringPtr != NULL && wcsnlen(argv[i].StringPtr, SC_MAX_ARGUMENT_LENGTH) == SC_MAX_ARGUMENT_LENGTH)
-            return FALSE;
+        if (argv[i].StringPtr == NULL)
+            dwError = ERROR_INVALID_PARAMETER;
+        else if (wcsnlen(argv[i].StringPtr, SC_MAX_ARGUMENT_LENGTH) == SC_MAX_ARGUMENT_LENGTH)
+            return RPC_X_BAD_STUB_DATA;
     }
 
-    return TRUE;
+    return dwError;
 }
 
 
@@ -3752,9 +3759,9 @@ RStartServiceW(
     }
 #endif
 
-    /* Windows refuses such a call while it unpacks the arguments */
-    if (!ScmStartArgumentsFitW(argc, argv))
-        return RPC_X_BAD_STUB_DATA;
+    dwError = ScmCheckStartArgumentsW(argc, argv);
+    if (dwError != ERROR_SUCCESS)
+        return dwError;
 
     if (ScmShutdown)
         return ERROR_SHUTDOWN_IN_PROGRESS;
@@ -4825,20 +4832,27 @@ RQueryServiceLockStatusA(
 }
 
 
-static BOOL
-ScmStartArgumentsFitA(
+/* The answers are those of Windows 11 */
+static DWORD
+ScmCheckStartArgumentsA(
     _In_ DWORD argc,
     _In_reads_opt_(argc) const STRING_PTRSA *argv)
 {
+    DWORD dwError = ERROR_SUCCESS;
     DWORD i;
 
-    for (i = 0; argv != NULL && i < argc; i++)
+    if (argc > 0 && argv == NULL)
+        return RPC_X_BAD_STUB_DATA;
+
+    for (i = 0; i < argc; i++)
     {
-        if (argv[i].StringPtr != NULL && strnlen(argv[i].StringPtr, SC_MAX_ARGUMENT_LENGTH) == SC_MAX_ARGUMENT_LENGTH)
-            return FALSE;
+        if (argv[i].StringPtr == NULL)
+            dwError = ERROR_INVALID_PARAMETER;
+        else if (strnlen(argv[i].StringPtr, SC_MAX_ARGUMENT_LENGTH) == SC_MAX_ARGUMENT_LENGTH)
+            return RPC_X_BAD_STUB_DATA;
     }
 
-    return TRUE;
+    return dwError;
 }
 
 
@@ -4859,9 +4873,9 @@ RStartServiceA(
 
     DPRINT("RStartServiceA() called\n");
 
-    /* Windows refuses such a call while it unpacks the arguments */
-    if (!ScmStartArgumentsFitA(argc, argv))
-        return RPC_X_BAD_STUB_DATA;
+    dwError = ScmCheckStartArgumentsA(argc, argv);
+    if (dwError != ERROR_SUCCESS)
+        return dwError;
 
     if (ScmShutdown)
         return ERROR_SHUTDOWN_IN_PROGRESS;

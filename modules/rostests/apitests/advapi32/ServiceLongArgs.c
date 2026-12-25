@@ -1,7 +1,7 @@
 /*
  * PROJECT:     Orosi API Tests
  * LICENSE:     GPL-2.0-or-later (https://spdx.org/licenses/GPL-2.0-or-later)
- * PURPOSE:     Tests for services started with long argument lists
+ * PURPOSE:     Tests for the arguments of StartService
  * COPYRIGHT:   Copyright 2026 Leeway Open Software
  */
 
@@ -167,6 +167,33 @@ Done:
         HeapFree(GetProcessHeap(), 0, VectorA);
 }
 
+static VOID
+TestLists(SC_HANDLE Service)
+{
+    static PCWSTR Many[1025];
+    static PCSTR ManyA[1025];
+    DWORD i;
+
+    SetLastError(0xdeadbeef);
+    ok(!StartServiceW(Service, 1, NULL), "started\n");
+    ok(GetLastError() == RPC_X_BAD_STUB_DATA, "error %lu\n", GetLastError());
+    SetLastError(0xdeadbeef);
+    ok(!StartServiceA(Service, 1, NULL), "started\n");
+    ok(GetLastError() == RPC_X_BAD_STUB_DATA, "error %lu\n", GetLastError());
+
+    for (i = 0; i < _countof(Many); i++)
+    {
+        Many[i] = L"0";
+        ManyA[i] = "0";
+    }
+    SetLastError(0xdeadbeef);
+    ok(!StartServiceW(Service, _countof(Many), Many), "started\n");
+    ok(GetLastError() == RPC_S_INVALID_BOUND, "error %lu\n", GetLastError());
+    SetLastError(0xdeadbeef);
+    ok(!StartServiceA(Service, _countof(ManyA), ManyA), "started\n");
+    ok(GetLastError() == RPC_S_INVALID_BOUND, "error %lu\n", GetLastError());
+}
+
 START_TEST(ServiceLongArgs)
 {
     SC_HANDLE Manager, Service;
@@ -202,6 +229,7 @@ START_TEST(ServiceLongArgs)
     ok(Service != NULL, "CreateServiceW failed with %lu\n", GetLastError());
     if (Service != NULL)
     {
+        TestLists(Service);
         for (i = 0; i < _countof(Cases); i++)
         {
             TestCase(Service, i, TRUE);

@@ -1306,7 +1306,11 @@ HRESULT WINAPI SetWindowTheme(HWND hwnd, LPCWSTR pszSubAppName,
     if(SUCCEEDED(hr))
         hr = UXTHEME_SetWindowProperty(hwnd, atSubIdList, pszSubIdList);
     if(SUCCEEDED(hr))
+#ifdef __REACTOS__
+        SendMessageW(hwnd, WM_THEMECHANGED, ONE_WINDOW_THEME_WPARAM, ONE_WINDOW_THEME_LPARAM);
+#else
         SendMessageW(hwnd, WM_THEMECHANGED, 0, 0);
+#endif
     return hr;
 }
 

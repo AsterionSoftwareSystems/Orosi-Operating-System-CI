@@ -187,20 +187,25 @@ impl Stream {
         Ok(())
     }
 
-    /// Returns false if it did not run.
+    /// Returns false if it did not run, also because its device is gone or another program has it alone.
     pub fn stop(&self) -> Result<bool, i32> {
         unless_ending()?;
         let _turn = self.turn.lock();
         {
-            let p = self.playback()?;
-            p.check().map_err(problem)?;
+            let mut p = self.playback()?;
+            if p.check().is_err() {
+                p.stopped();
+            }
             if !p.is_running() {
                 return Ok(false);
             }
         }
-        self.order(Order::Stop, 0)?;
+        let answer = self.order(Order::Stop, 0);
+        if !matches!(answer, Ok(()) | Err(INVALIDATED)) {
+            return answer.map(|()| true);
+        }
         self.playback()?.stopped();
-        Ok(true)
+        Ok(answer.is_ok())
     }
 
     pub fn reset(&self) -> Result<(), i32> {

@@ -1,6 +1,7 @@
 #!/bin/sh
 # Files in use whose record has no name: a repair takes the name from the folder entry, or puts the file into found.000
-# when there is none. A second name comes back too. Stopped at any write, the next repair ends the same way.
+# when there is none. A second name comes back too, and the link count is the number of names. Stopped at any write, the
+# next repair ends the same way.
 set -eu
 
 driver=$1
@@ -21,6 +22,10 @@ fail()
 
 # strip <image> <name>[:<links>]...: removes this name from its record, which gets the link count
 # unlist <image> <name>...: removes the entry from the root index block
+# enter <image> <folder>/<name>...: adds a copy of the root entry <name> to a small folder
+# twin <image>: the last name of the first block of the root folder also replaces the entry above it; prints both
+# double <image> <name>...: puts the entry into its block a second time
+# links <image>: fails if the link count of a file is not the number of its names, or if it has a name twice
 cat >"$workdir/tool.py" <<'PY'
 import struct
 import sys
@@ -89,8 +94,118 @@ def unlist(wanted):
     sys.exit('no entry ' + wanted)
 
 
+def names(r):
+    p = struct.unpack_from('<H', r, 20)[0]
+    while struct.unpack_from('<I', r, p)[0] != 0xffffffff:
+        kind, length = struct.unpack_from('<II', r, p)
+        if kind == 0x30:
+            yield bytes(r[p + 24:p + 32]), value(r, p + 24)
+        p += length
+
+
+def files():
+    for number in range(24, 400):
+        at = mft + number * 1024
+        if img[at:at + 4] == b'FILE' and img[at + 22] & 1 and not any(img[at + 32:at + 40]):
+            yield number, at, load(at, 1024)
+
+
+def entries(r, p):
+    while not r[p + 12] & 2:
+        length = struct.unpack_from('<H', r, p + 8)[0]
+        yield p, length
+        p += length
+
+
+def root_entry(wanted):
+    for at in range(0, len(img) - 4096, 4096):
+        if img[at:at + 4] == b'INDX':
+            r = load(at, 4096)
+            for p, length in entries(r, 24 + struct.unpack_from('<I', r, 24)[0]):
+                if r[p + 82:p + 82 + 2 * r[p + 80]].decode('utf-16-le') == wanted and r[p + 16] == 5:
+                    return r[p:p + length]
+    sys.exit('no entry ' + wanted)
+
+
+def index_root(r):
+    p = struct.unpack_from('<H', r, 20)[0]
+    while struct.unpack_from('<I', r, p)[0] != 0x90:
+        p += struct.unpack_from('<I', r, p + 4)[0]
+    return p, p + struct.unpack_from('<H', r, p + 20)[0] + 16
+
+
+def enter(folder, wanted):
+    entry = root_entry(wanted)
+    for number, at, r in files():
+        if folder not in [name for parent, name in names(r)]:
+            continue
+        struct.pack_into('<Q', entry, 16, number | struct.unpack_from('<H', r, 16)[0] << 48)
+        attribute, header = index_root(r)
+        end = header + struct.unpack_from('<I', r, header)[0]
+        for p, length in entries(r, end):
+            end = p + length
+        used = struct.unpack_from('<I', r, 24)[0]
+        r[end:used + len(entry)] = entry + r[end:used]
+        del r[1024:]
+        for field in (24, attribute + 4, attribute + 16, header + 4, header + 8):
+            struct.pack_into('<I', r, field, struct.unpack_from('<I', r, field)[0] + len(entry))
+        store(at, r)
+        return
+    sys.exit('no folder ' + folder)
+
+
+def double(wanted):
+    for at in range(0, len(img) - 4096, 4096):
+        if img[at:at + 4] != b'INDX':
+            continue
+        r = load(at, 4096)
+        for p, length in entries(r, 24 + struct.unpack_from('<I', r, 24)[0]):
+            if value(r, p + 16) == wanted:
+                end = 24 + struct.unpack_from('<I', r, 28)[0]
+                r[p + length:end + length] = r[p:end]
+                struct.pack_into('<I', r, 28, end - 24 + length)
+                store(at, r)
+                return
+    sys.exit('no entry ' + wanted)
+
+
+def twin():
+    blocks = []
+    for at in range(0, len(img) - 4096, 4096):
+        if img[at:at + 4] == b'INDX':
+            r = load(at, 4096)
+            for p, length in entries(r, 24 + struct.unpack_from('<I', r, 24)[0]):
+                if r[p + 16] == 5:
+                    name = r[p + 82:p + 82 + 2 * r[p + 80]].decode('utf-16-le')
+                    blocks.append((name, r[p + 12] & 1, at, r, p))
+    if not any(node for name, node, *rest in blocks):
+        sys.exit('no entry above a block')
+    above, node, at, r, top = min((b for b in blocks if b[1]), key=lambda b: b[0].upper())
+    last, node, block, b, p = max((b for b in blocks if not b[1] and b[0].upper() < above.upper()),
+                                        key=lambda b: b[0].upper())
+    if len(last) != len(above):
+        sys.exit('%s and %s' % (last, above))
+    r[top:top + 8] = b[p:p + 8]
+    r[top + 16:top + 82 + 2 * len(last)] = b[p + 16:p + 82 + 2 * len(last)]
+    store(at, r)
+    print(last, above)
+
+
+if sys.argv[1] == 'links':
+    for number, at, r in files():
+        links, known = struct.unpack_from('<H', r, 18)[0], list(names(r))
+        if links != len(known) or len(set(known)) != len(known):
+            sys.exit('record %x: %d links, names %s' % (number, links, known))
+    sys.exit()
+
+if sys.argv[1] == 'twin':
+    twin()
 for item in sys.argv[3:]:
-    if sys.argv[1] == 'strip':
+    if sys.argv[1] == 'enter':
+        enter(*item.split('/'))
+    elif sys.argv[1] == 'double':
+        double(item)
+    elif sys.argv[1] == 'strip':
         strip(item.split(':')[0], int(item.split(':')[1]))
     else:
         unlist(item)
@@ -109,6 +224,7 @@ repair()
 {
     "$driver" --check "$image" --fix >"$workdir/fix.txt" 2>&1 || fail "repair: $(tail -n 4 "$workdir/fix.txt")"
     clean
+    tool links "$image" || fail "link count"
 }
 
 broken()
@@ -146,6 +262,32 @@ found()
     data found.000/20000000file.chk
     [ "$(list /found.000/00000000_dir.chk | wc -l)" = 2 ] || fail "files of the folder"
     [ "$(list /found.000/10000000_dir.chk | wc -l)" = 2 ] || fail "files of the folder"
+}
+
+# used <what>: records or clusters in use
+used() { "$driver" --check "$image" | sed -n "s/.* $1=\([0-9]*\) .*/\1/p"; }
+
+# Everything found can be deleted and gives its record and its clusters back
+deleted()
+{
+    records=$(used records)
+    clusters=$(used used)
+    for file in 0 1 2 3; do
+        "$driver" --remove "$image" "/found.000/${file}0000000file.chk" >/dev/null || fail "cannot delete $file"
+        clean
+    done
+    [ "$(used records)" = $((records - 4)) ] || fail "$(used records) of $records records left"
+    [ "$(used used)" = $((clusters - 10)) ] || fail "$(used used) of $clusters clusters left"
+}
+
+# Two folders that named each other: one is found, the other is still in it
+untied()
+{
+    folder=$(list /found.000 | awk '{ print $NF }')
+    [ "$folder" = 00000000_dir.chk ] || fail "found.000: $folder"
+    inner=$(list "/found.000/$folder" | awk '$1 == "d" { print $NF }')
+    [ "$(list "/found.000/$folder" | grep -c child)" = 2 ] || fail "files of the outer folder"
+    [ "$(list "/found.000/$folder/$inner" | grep -c child)" = 2 ] || fail "files of the inner folder"
 }
 
 # stops <what>: the repair of broken.ntfs, stopped at each write, then finished
@@ -195,9 +337,11 @@ for number in 0 1; do
 done
 "$driver" --create-file "$base" /twice.txt >/dev/null
 "$driver" --link "$base" /twice.txt /second.txt >/dev/null
-# Enough entries that the root folder has a block
-for number in 0 1 2 3 4 5 6 7; do
+# Enough entries that the root folder has two blocks
+number=10
+while [ "$number" -lt 70 ]; do
     "$driver" --create-file "$base" "/more$number.txt" >/dev/null
+    number=$((number + 1))
 done
 cp "$base" "$image"
 clean
@@ -221,6 +365,58 @@ repair
 same
 stopped same
 
+name='both of two names'
+cp "$base" "$image"
+tool strip "$image" second.txt:0 twice.txt:0
+broken
+repair
+same
+stopped same
+
+name='one name, link count 2'
+cp "$base" "$image"
+tool strip "$image" big0.bin:2
+broken
+repair
+same
+
+name='a name in two blocks'
+cp "$base" "$image"
+twins=$(tool twin "$image") || fail "$twins"
+tool strip "$image" "${twins% *}:1"
+broken
+repair
+same
+grep -q '^event 73 ' "$workdir/fix.txt" || fail "name not restored"
+stopped same
+
+name='a name twice in one block'
+cp "$base" "$image"
+tool double "$image" big0.bin
+tool strip "$image" big0.bin:1
+broken
+repair
+same
+stopped same
+
+name='a folder in two folders'
+cp "$base" "$image"
+tool enter "$image" dir1/dir0
+tool strip "$image" dir0:1
+broken
+repair
+same
+stopped same
+
+name='two folders in each other'
+cp "$base" "$image"
+tool enter "$image" dir1/dir0 dir0/dir1
+tool unlist "$image" dir0 dir1
+tool strip "$image" dir0:1 dir1:1
+broken
+repair
+untied
+
 name='a name that was removed'
 cp "$base" "$image"
 tool strip "$image" second.txt:1
@@ -239,6 +435,7 @@ broken
 grep -c 'event 72 ' "$workdir/check.txt" | grep -qx 6 || fail "not all reported"
 repair
 found
+deleted
 stopped kept
 
 echo "nameless files smoke passed, $stops stops"

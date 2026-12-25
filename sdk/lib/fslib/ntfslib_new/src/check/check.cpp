@@ -81,6 +81,7 @@ struct NameTally
     ULONG FoundHash;
     USHORT Expected;
     USHORT Found;
+    USHORT Lost; /* of these, LostNames */
 };
 
 enum LostPartKind
@@ -396,7 +397,6 @@ private:
     BOOLEAN IsStaleExtension(_In_ ULONGLONG Number, _In_ ULONGLONG BaseReference, _In_ const UCHAR* Record);
     void PlanRecordFrees();
     void RepairRecordsPass();
-    BOOLEAN IsNameLost(_In_ ULONGLONG Number, _In_ const FileNameEx* Name, _In_ ULONG Length);
     void RestoreLostNames();
     void DropTakenNames();
     void RelinkOrphans();
@@ -411,6 +411,9 @@ private:
         NameRepeated
     };
     NameMatch ConsumeNameKey(_In_ ULONGLONG Owner, _In_ ULONG Hash);
+    static NameMatch CompareNames(_In_ const FileNameEx* Known, _In_ const FileNameEx* Name, _In_ BOOLEAN IsDirectory);
+    NameMatch MatchLostName(_In_ ULONGLONG Number, _In_ const FileNameEx* Name, _In_ ULONG Length);
+    BOOLEAN IsInside(_In_ ULONGLONG Folder, _In_ ULONGLONG Number);
     static BOOLEAN KeepListEntry(_In_ void* Context, _In_ const AttributeListEx* Entry);
     BOOLEAN HasExtensions(_In_ ULONGLONG Base);
     void CheckAttributeLists();
@@ -1826,26 +1829,127 @@ VolumeCheck::CommitMftBitmap(_In_ BOOLEAN IndexesRepaired)
         Event(NtfsCheckRecordBitmapFixed, MftBitmapFixes + BeyondFixes, 0);
 }
 
-/* TRUE for an index entry with a name that its file had: the file has none at all, or fewer than its link count. For a
- * repair the name is kept, with it the entry. */
-BOOLEAN
-VolumeCheck::IsNameLost(_In_ ULONGLONG Number, _In_ const FileNameEx* Name, _In_ ULONG Length)
+/* What a lost name is next to one that the file has or gets back. A folder has one parent and one name there, or a
+ * long and a short one. */
+VolumeCheck::NameMatch
+VolumeCheck::CompareNames(_In_ const FileNameEx* Known, _In_ const FileNameEx* Name, _In_ BOOLEAN IsDirectory)
 {
-    ULONG Known = Names[Number].Expected;
-    BOOLEAN Lost;
-    PFileRecord File;
+    ULONG Bytes = Name->NameLength * sizeof(WCHAR);
 
-    if (Number < CHECK_FIRST_USER_RECORD || !Name->NameLength || Length > NTFS_FILE_NAME_VALUE_MAX ||
-        !NT_SUCCESS(LoadLiveRecord(Number, &File)))
+    if (Known->ParentFileReference == Name->ParentFileReference && Known->NameLength == Name->NameLength &&
+        RtlCompareMemory(Known->Name, Name->Name, Bytes) == Bytes)
     {
-        return FALSE;
+        return NameRepeated;
     }
-    for (ULONG Index = 0; Index < LostNameCount; Index++)
-        Known += LostNames[Index].Number == Number;
-    Lost = File->Header->BaseFileRecord == 0 && (!Names[Number].Expected || File->Header->HardLinkCount > Known);
+    if (IsDirectory && (Known->ParentFileReference != Name->ParentFileReference ||
+                        (Known->NameType | Name->NameType) != NAME_TYPE_WIN32_AND_DOS ||
+                        (Known->NameType & Name->NameType) != 0))
+    {
+        return NameAbsent;
+    }
+    return NameFresh;
+}
+
+/* TRUE if the folder is the one with this number, or below it. */
+BOOLEAN
+VolumeCheck::IsInside(_In_ ULONGLONG Folder, _In_ ULONGLONG Number)
+{
+    /* No path has more folders */
+    for (ULONG Depth = 0; Depth < 0x8000; Depth++)
+    {
+        PAttribute Attr;
+        PFileNameEx Name;
+        PFileRecord File;
+        ULONG Offset = 0;
+
+        if (Folder == Number)
+            return TRUE;
+        if (Folder < CHECK_FIRST_USER_RECORD)
+            return FALSE;
+        if (Names[Folder].Expected)
+        {
+            if (!NT_SUCCESS(LoadLiveRecord(Folder, &File)))
+                return FALSE;
+            if (!NT_SUCCESS(V->MFT->EnumerateFileNames(File, &Offset, &Attr, &Name)) || !Attr)
+            {
+                delete File;
+                return FALSE;
+            }
+            Folder = Name->ParentFileReference & 0x0000FFFFFFFFFFFFULL;
+            delete File;
+        }
+        else
+        {
+            ULONG Index = 0;
+
+            while (Index < LostNameCount && LostNames[Index].Number != Folder)
+                Index++;
+            if (Index == LostNameCount)
+                return FALSE;
+            Folder = reinterpret_cast<const FileNameEx*>(LostNames[Index].Value)->ParentFileReference &
+                     0x0000FFFFFFFFFFFFULL;
+        }
+        if (Folder >= RecordCount)
+            return FALSE;
+    }
+    return TRUE;
+}
+
+/* For an index entry whose name the file does not have. NameFresh: the file had it, because it has none at all or fewer
+ * than its link count; a repair keeps the entry. NameRepeated: a second entry for a name that comes back. */
+VolumeCheck::NameMatch
+VolumeCheck::MatchLostName(_In_ ULONGLONG Number, _In_ const FileNameEx* Name, _In_ ULONG Length)
+{
+    NameMatch Match = NameFresh;
+    BOOLEAN IsDirectory;
+    PAttribute Attr;
+    PFileNameEx Known;
+    PFileRecord File;
+    ULONG Offset = 0;
+    NTSTATUS Status;
+
+    if (Number < CHECK_FIRST_USER_RECORD || !Name->NameLength || Length > NTFS_FILE_NAME_VALUE_MAX)
+        return NameAbsent;
+    Status = LoadLiveRecord(Number, &File);
+    if (!NT_SUCCESS(Status))
+    {
+        /* Nothing is known about the file: the entry stays. */
+        if (Status == STATUS_INSUFFICIENT_RESOURCES)
+            LostNameStatus = Status;
+        return NameFresh;
+    }
+    IsDirectory = (File->Header->Flags & FR_IS_DIRECTORY) != 0;
+    if (File->Header->BaseFileRecord != 0 ||
+        (Names[Number].Expected && File->Header->HardLinkCount <= Names[Number].Expected + Names[Number].Lost))
+    {
+        Match = NameAbsent;
+    }
+    while (Match == NameFresh && Names[Number].Expected)
+    {
+        Status = V->MFT->EnumerateFileNames(File, &Offset, &Attr, &Known);
+        if (!NT_SUCCESS(Status))
+            Match = NameAbsent;
+        else if (!Attr)
+            break;
+        /* With another type it is not the same key: the entry goes and the name is linked again. */
+        else if (CompareNames(Known, Name, IsDirectory) != NameFresh)
+            Match = NameAbsent;
+    }
     delete File;
-    if (!Lost)
-        return FALSE;
+    for (ULONG Index = 0; Match != NameRepeated && Names[Number].Lost && Index < LostNameCount; Index++)
+    {
+        NameMatch Other;
+
+        if (LostNames[Index].Number != Number)
+            continue;
+        Other = CompareNames(reinterpret_cast<const FileNameEx*>(LostNames[Index].Value), Name, IsDirectory);
+        if (Other != NameFresh)
+            Match = Other;
+    }
+    if (Match == NameFresh && IsDirectory && IsInside(Name->ParentFileReference & 0x0000FFFFFFFFFFFFULL, Number))
+        Match = NameAbsent;
+    if (Match != NameFresh)
+        return Match;
 
     if (LostNameCount == LostNameCapacity)
     {
@@ -1855,7 +1959,7 @@ VolumeCheck::IsNameLost(_In_ ULONGLONG Number, _In_ const FileNameEx* Name, _In_
         if (!Grown)
         {
             LostNameStatus = STATUS_INSUFFICIENT_RESOURCES;
-            return TRUE;
+            return NameFresh;
         }
         if (LostNames)
             RtlCopyMemory(Grown, LostNames, LostNameCount * sizeof(LostName));
@@ -1866,7 +1970,8 @@ VolumeCheck::IsNameLost(_In_ ULONGLONG Number, _In_ const FileNameEx* Name, _In_
     LostNames[LostNameCount].Number = Number;
     LostNames[LostNameCount].Length = Length;
     RtlCopyMemory(LostNames[LostNameCount++].Value, Name, Length);
-    return TRUE;
+    Names[Number].Lost++;
+    return NameFresh;
 }
 
 void
@@ -1880,7 +1985,7 @@ VolumeCheck::RestoreLostNames()
 
         if (!NT_SUCCESS(V->MFT->GetFileRecord((ULONG)Number, &File)))
             continue;
-        if (NT_SUCCESS(V->MFT->RestoreFileName(File, Name)))
+        if (NT_SUCCESS(V->MFT->RestoreFileName(File, Name, (USHORT)(Names[Number].Expected + Names[Number].Lost))))
         {
             Out->Errors--;
             Out->RelinkedNames++;
@@ -3885,7 +3990,10 @@ VolumeCheck::CheckIndexEntries(_In_ ULONGLONG Directory,
             (Key->ParentFileReference & 0x0000FFFFFFFFFFFFULL) == Directory)
         {
             NameMatch Match = ConsumeNameKey(Ordinal, HashName(Key));
+            BOOLEAN Counted = Match != NameAbsent;
 
+            if (!Counted)
+                Match = MatchLostName(Ordinal, Key, FIELD_OFFSET(FileNameEx, Name) + Key->NameLength * sizeof(WCHAR));
             if (Match == NameRepeated)
             {
                 /* This name is counted already: a second copy, which a cut
@@ -3894,7 +4002,7 @@ VolumeCheck::CheckIndexEntries(_In_ ULONGLONG Directory,
                 if (RepairIndexes)
                     RememberDangling(Directory, Target, Key);
             }
-            else if (Match == NameFresh)
+            else if (Counted)
             {
                 Names[Ordinal].Found++;
                 Names[Ordinal].FoundHash += HashName(Key);
@@ -3902,7 +4010,7 @@ VolumeCheck::CheckIndexEntries(_In_ ULONGLONG Directory,
             else
             {
                 Event(NtfsCheckIndexNameMissing, Directory, Target);
-                Dangles = !IsNameLost(Ordinal, Key, FIELD_OFFSET(FileNameEx, Name) + Key->NameLength * sizeof(WCHAR));
+                Dangles = Match == NameAbsent;
             }
         }
         else if (Ordinal < RecordCount && TestBit(InUseMap, Ordinal) &&
@@ -4887,17 +4995,14 @@ VolumeCheck::Run(_In_ BOOLEAN Repair)
         else if (Number >= CHECK_FIRST_USER_RECORD && TestBit(InUseMap, Number) && !Names[Number].Expected)
         {
             PFileRecord File;
-            BOOLEAN Named = !NT_SUCCESS(LoadLiveRecord(Number, &File));
+            BOOLEAN Named = Names[Number].Lost || !NT_SUCCESS(LoadLiveRecord(Number, &File));
 
             /* A record that cannot be read is reported already. */
-            if (!Named)
-                delete File;
-            for (ULONG Index = 0; Index < LostNameCount && !Named; Index++)
-                Named = LostNames[Index].Number == Number;
             if (!Named)
             {
                 FileNameEx None = {};
 
+                delete File;
                 /* No folder leads to it. */
                 Event(NtfsCheckFileWithoutName, Number, 0);
                 if (RepairIndexes)

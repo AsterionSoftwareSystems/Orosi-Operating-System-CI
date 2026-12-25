@@ -2458,9 +2458,17 @@ public:
         _Out_writes_bytes_(NTFS_FILE_NAME_VALUE_MAX) PFileNameEx Lost);
 
     NTSTATUS
+    EnumerateFileNames(
+        _In_ PFileRecord File,
+        _Inout_ PULONG Offset,
+        _Out_ PAttribute* Attribute,
+        _Out_ PFileNameEx* FileName);
+
+    NTSTATUS
     RestoreFileName(
         _In_ PFileRecord File,
-        _In_ const FileNameEx* Name);
+        _In_ const FileNameEx* Name,
+        _In_ USHORT Links);
 
     NTSTATUS
     ReconnectFile(
@@ -2536,13 +2544,6 @@ private:
         _Out_ PFileRecord* Parent,
         _Out_ PWCHAR* Name,
         _Out_ PULONG NameLength);
-
-    NTSTATUS
-    EnumerateFileNames(
-        _In_ PFileRecord File,
-        _Inout_ PULONG Offset,
-        _Out_ PAttribute* Attribute,
-        _Out_ PFileNameEx* FileName);
 
     NTSTATUS
     FindFileNamePair(

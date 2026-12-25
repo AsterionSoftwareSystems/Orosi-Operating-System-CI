@@ -1435,14 +1435,15 @@ Done:
     return Status;
 }
 
-/* Gives a file a name back that its folder still has. The index entry exists already. */
+/* Gives a file a name back that its folder still has. The index entry exists already. Links counts the names it has when
+ * all are back: if a stop leaves some out, the next check still misses them. */
 NTSTATUS
 MasterFileTable::RestoreFileName(
     _In_ PFileRecord File,
-    _In_ const FileNameEx* Name)
+    _In_ const FileNameEx* Name,
+    _In_ USHORT Links)
 {
     WCHAR NameBuffer[NTFS_MAX_FILE_NAME_LENGTH + 1];
-    ULONG WalkOffset = 0, Count = 0;
     PAttribute NameAttribute;
     PFileRecord Parent;
     PFileNameEx Value;
@@ -1462,17 +1463,7 @@ MasterFileTable::RestoreFileName(
                                 &NameAttribute, &Value);
     if (!NT_SUCCESS(Status))
         return Status;
-    for (;;)
-    {
-        Status = EnumerateFileNames(File, &WalkOffset, &NameAttribute, &Value);
-        if (!NT_SUCCESS(Status))
-            return Status;
-        if (!NameAttribute)
-            break;
-        Count++;
-    }
-    if (File->Header->HardLinkCount < Count)
-        File->Header->HardLinkCount = (USHORT)Count;
+    File->Header->HardLinkCount = Links;
     return WriteFileRecordToMFT(File);
 }
 
@@ -1582,7 +1573,7 @@ MasterFileTable::ReconnectFile(
                                     &NewValue);
         if (!NT_SUCCESS(Status))
             return Status;
-        File->Header->HardLinkCount = (USHORT)(File->Header->HardLinkCount > Moved
+        File->Header->HardLinkCount = (USHORT)(Moved && File->Header->HardLinkCount > Moved
                                                    ? File->Header->HardLinkCount - Moved + 1
                                                    : 1);
         Status = WriteFileRecordToMFT(File);

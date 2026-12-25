@@ -50,7 +50,8 @@ static void TestFrameAttribute(HWND hwnd)
     ShowWindow(hwnd, SW_SHOWNOACTIVATE);
     hr = pSetAttribute(hwnd, DARK_FRAME_ATTRIBUTE, &dark, sizeof(dark));
     ok(hr == S_OK, "got 0x%lx\n", hr);
-    ValidateRect(hwnd, NULL);
+    RedrawWindow(hwnd, NULL, NULL, RDW_UPDATENOW | RDW_ALLCHILDREN);
+    ok(!GetUpdateRect(hwnd, NULL, FALSE), "The window is not painted yet\n");
     hr = pSetAttribute(hwnd, DARK_FRAME_ATTRIBUTE, &dark, sizeof(dark));
     ok(hr == S_OK, "got 0x%lx\n", hr);
     ok(!GetUpdateRect(hwnd, NULL, FALSE), "The same value again asks for a new picture\n");

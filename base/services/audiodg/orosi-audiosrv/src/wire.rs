@@ -35,7 +35,7 @@ pub struct SessionReply {
     pub levels: [u32; CHANNELS],
     pub guid: Guid,
     pub group: Guid,
-    pub reserved: u32,
+    pub same_user: u32,
 }
 
 const _: () = assert!(size_of::<OpenSession>() == 156 && size_of::<SessionReply>() == 96);
@@ -73,7 +73,7 @@ impl From<&Session> for SessionReply {
             levels: s.levels.map(|l| l.get().to_bits()),
             guid: s.guid,
             group: s.group,
-            reserved: 0,
+            same_user: 0,
         }
     }
 }
@@ -99,6 +99,7 @@ pub fn change(kind: u32, index: u32, values: &[u32; CHANNELS]) -> Result<Change,
             }
             Change::Group(group)
         }
+        6 => Change::Elsewhere(first != 0),
         _ => return Err(Error::Value),
     })
 }
@@ -112,12 +113,13 @@ pub fn text_change(kind: u32, units: &[u16; LONGEST]) -> Result<Change, Error> {
     }
 }
 
-/// `AudioSessionText`: 1 path of the program, 2 name, 3 icon.
+/// `AudioSessionText`: 1 path of the program, 2 name, 3 icon, 4 device.
 pub fn read_text(s: &Session, kind: u32) -> Result<[u16; LONGEST], Error> {
     let from = match kind {
         1 => s.path.get(),
         2 => s.name.get(),
         3 => s.icon.get(),
+        4 => s.device.get(),
         _ => return Err(Error::Value),
     };
     let mut units = [0; LONGEST];
@@ -157,7 +159,8 @@ mod tests {
         assert_eq!(change(4, 0, &[half; 8]), Ok(Change::Channels([l(0.5); 8])));
         assert_eq!(change(4, 0, &[one, one, one, one, one, one, one, u32::MAX]), Err(Error::Value));
         assert_eq!(change(5, 0, &[0x0403_0201, 0, 0, 0x100F_0E0D, 9, 9, 9, 9]), Ok(Change::Group([1, 2, 3, 4, 0, 0, 0, 0, 0, 0, 0, 0, 13, 14, 15, 16])));
-        assert_eq!(change(6, 0, &v), Err(Error::Value));
+        assert_eq!(change(6, 0, &v), Ok(Change::Elsewhere(true)));
+        assert_eq!(change(7, 0, &v), Err(Error::Value));
     }
 
     #[test]

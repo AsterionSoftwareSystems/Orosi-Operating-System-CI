@@ -48,7 +48,64 @@ struct Reply {
 
 const _: () = assert!(size_of::<DeviceName>() == 608 && size_of::<Request>() == 52 && size_of::<Reply>() == 24);
 
+/// `AUDIO_SESSION_OPEN`
+#[repr(C)]
+pub struct SessionRequest {
+    pub device: [u16; 64],
+    pub guid: [u8; 16],
+    pub channels: u32,
+    /// a float
+    pub volume: u32,
+    pub mute: u32,
+}
+
+/// `AUDIO_SESSION`. Volumes are floats.
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct SessionReply {
+    pub version: u64,
+    pub process_id: u32,
+    pub state: u32,
+    pub channels: u32,
+    pub volume: u32,
+    pub mute: u32,
+    pub levels: [u32; VOLUMES],
+    pub guid: [u8; 16],
+    pub group: [u8; 16],
+    pub same_user: u32,
+}
+
+const _: () = assert!(size_of::<SessionRequest>() == 156 && size_of::<SessionReply>() == 96);
+
+pub type SessionText = [u16; 260];
+/// Numbers in one answer of `sessions`.
+pub const NUMBERS: usize = 32;
+
+#[derive(Clone, Copy)]
+pub enum TextKind {
+    Path = 1,
+    Name = 2,
+    Icon = 3,
+    Device = 4,
+}
+
+#[derive(Clone, Copy)]
+pub enum Setting {
+    Volume(f32),
+    Mute(bool),
+    Channel(u32, f32),
+    Channels([f32; VOLUMES]),
+    Elsewhere(bool),
+}
+
 extern "C" {
+    fn AudioSessionOpen(program: Raw, request: *const SessionRequest, session: *mut u64) -> i32;
+    fn AudioJoin(program: Raw, stream: u64, session: u64) -> i32;
+    fn AudioSessionList(program: Raw, device: *const [u16; 64], after: u64, sessions: *mut [u64; NUMBERS], count: *mut u32) -> i32;
+    fn AudioSessionRead(program: Raw, session: u64, reply: *mut SessionReply) -> i32;
+    fn AudioSessionText(program: Raw, session: u64, kind: u32, text: *mut SessionText) -> i32;
+    fn AudioSessionChange(program: Raw, session: u64, kind: u32, index: u32, values: *const [u32; VOLUMES]) -> i32;
+    fn AudioSessionSetText(program: Raw, session: u64, kind: u32, text: *const SessionText) -> i32;
     fn AudioConnect(binding: Raw, version: u32, program: *mut Raw) -> i32;
     fn AudioDisconnect(program: *mut Raw) -> i32;
     fn AudioFind(program: Raw, name: *const DeviceName, endpoint: *mut u32) -> i32;
@@ -181,6 +238,56 @@ impl Connection {
     pub fn take(&self, device: NonZeroU32) -> Result<(), Failed> {
         // SAFETY: as in `order`.
         check(unsafe { AudioTake(self.program, device.get()) })
+    }
+
+    /// The number of the session.
+    pub fn open_session(&self, q: &SessionRequest) -> Result<u64, Failed> {
+        let mut n = 0;
+        // SAFETY: a connected program, the structure, and a place for the number.
+        check(unsafe { AudioSessionOpen(self.program, q, &mut n) }).map(|()| n)
+    }
+
+    pub fn join(&self, stream: NonZeroU64, session: u64) -> Result<(), Failed> {
+        // SAFETY: as in `order`.
+        check(unsafe { AudioJoin(self.program, stream.get(), session) })
+    }
+
+    /// Sessions whose numbers come after `after`, and how many they are.
+    pub fn sessions(&self, device: &[u16; 64], after: u64) -> Result<([u64; NUMBERS], usize), Failed> {
+        let (mut all, mut count) = ([0; NUMBERS], 0);
+        // SAFETY: a connected program, an id with its length, and places for the results.
+        check(unsafe { AudioSessionList(self.program, device, after, &mut all, &mut count) }).map(|()| (all, NUMBERS.min(count as usize)))
+    }
+
+    pub fn read_session(&self, session: u64) -> Result<SessionReply, Failed> {
+        let mut r = SessionReply::default();
+        // SAFETY: a connected program and a place for the result.
+        check(unsafe { AudioSessionRead(self.program, session, &mut r) }).map(|()| r)
+    }
+
+    pub fn session_text(&self, session: u64, kind: TextKind) -> Result<SessionText, Failed> {
+        let mut t = [0; 260];
+        // SAFETY: as in `read_session`.
+        check(unsafe { AudioSessionText(self.program, session, kind as u32, &mut t) }).map(|()| t)
+    }
+
+    pub fn set_session(&self, session: u64, setting: Setting) -> Result<(), Failed> {
+        let mut v = [0; VOLUMES];
+        let [first, ..] = &mut v;
+        let (kind, index) = match setting {
+            Setting::Volume(l) => { *first = l.to_bits(); (1, 0) }
+            Setting::Mute(m) => { *first = u32::from(m); (2, 0) }
+            Setting::Channel(i, l) => { *first = l.to_bits(); (3, i) }
+            Setting::Channels(all) => { v = all.map(f32::to_bits); (4, 0) }
+            Setting::Elsewhere(e) => { *first = u32::from(e); (6, 0) }
+        };
+        // SAFETY: a connected program, and eight numbers that live during the call.
+        check(unsafe { AudioSessionChange(self.program, session, kind, index, &v) })
+    }
+
+    pub fn set_session_text(&self, session: u64, kind: TextKind, text: &SessionText) -> Result<(), Failed> {
+        // SAFETY: a connected program, and a text with its length.
+        check(unsafe { AudioSessionSetText(self.program, session, kind as u32, text) })
     }
 
     pub fn give_back(&self, device: NonZeroU32) -> Result<(), Failed> {

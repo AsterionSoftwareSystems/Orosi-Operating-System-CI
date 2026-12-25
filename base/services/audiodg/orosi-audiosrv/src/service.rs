@@ -14,7 +14,7 @@ use crate::limits::{Limits, Use, Who, REQUESTS, REQUEST_SHARES};
 use crate::list::{Name, LONGEST};
 use crate::programs::{Left, Program, Programs};
 use crate::queue::Queue;
-use crate::sessions::{self, Asker, Path, Sessions};
+use crate::sessions::{self, Asker, Level, Path, Sessions};
 use crate::times::SLICE;
 use crate::wire;
 use core::mem::offset_of;
@@ -172,6 +172,7 @@ enum Request {
     /// Without a number: the first device.
     Open { device: Option<DeviceNumber>, flow: Flow, format: Format, capacity: NonZeroU32 },
     Order { stream: NonZeroU64, order: Order },
+    Volumes { stream: NonZeroU64, own: [Level; VOLUMES] },
     Event { stream: NonZeroU64, event: Event },
     Close { stream: NonZeroU64 },
     Take { device: DeviceNumber },
@@ -245,7 +246,7 @@ impl Service {
 
     fn leave(&self, hub: &mut Hub<System>, program: u64, left: Left) {
         let _ = match left {
-            Left::Stream(stream) => hub.close(program, stream, milliseconds()),
+            Left::Stream(stream) => close(hub, program, stream, milliseconds()),
             Left::Device(device) => hub.give_back(program, device),
         };
         self.room.set();
@@ -365,6 +366,19 @@ impl Service {
         }
         *next = now.saturating_add(u64::from(SLICE));
         hub.slice(now);
+        if *part == 0 {
+            SESSIONS.lock().look(|program, stream| hub.runs(program, stream));
+        }
+        let mut after = 0;
+        loop {
+            let next = SESSIONS.lock().waiting(after);
+            let Some((program, stream)) = next else { break };
+            after = stream;
+            if let Some(stream) = NonZeroU64::new(stream) {
+                // one that fails is sent again in the next slice
+                let _ = send_volumes(hub, program, stream, now);
+            }
+        }
         self.programs.lock().look(*part, PARTS);
         *part = part.wrapping_add(1) % PARTS;
     }
@@ -386,27 +400,61 @@ impl Service {
                 let (stream, period, objects) = hub.open(Who { process: program, user: user.sid(), weak }, device, flow, format, capacity, now)?;
                 let engine_section = give(&process, &objects.engine_section, View::Read);
                 let client_section = give(&process, &objects.client_section, View::ReadWrite);
-                if let (Ok(e), Ok(c)) = (engine_section, client_section) {
+                let known = flow != Flow::Playback || SESSIONS.lock().add_stream(program, stream.get(), device.get()).is_ok();
+                if let (Ok(e), Ok(c), true) = (engine_section, client_section, known) {
                     return Ok(Opened { stream: stream.get(), engine_section: e.get(), client_section: c.get(), period });
                 }
                 // If there is one handle, the program keeps it. Its number may stand for something else by now.
-                let _ = hub.close(program, stream, now);
+                let _ = close(hub, program, stream, now);
                 Err(Error::Memory)
             }
-            Request::Order { stream, order } => hub.order(program, stream, order, now).map(|()| Opened::default()),
+            Request::Volumes { stream, own } => {
+                // a recording has none
+                if SESSIONS.lock().volumes(program, stream.get(), own).is_err() {
+                    return hub.order(program, stream, Order::Look, now).map(|()| Opened::default());
+                }
+                send_volumes(hub, program, stream, now).map(|()| Opened::default())
+            }
+            Request::Order { stream, order } => {
+                if order == Order::Start {
+                    // it must not play louder than wanted
+                    send_volumes(hub, program, stream, now)?;
+                }
+                let r = hub.order(program, stream, order, now);
+                SESSIONS.lock().runs(program, stream.get(), hub.runs(program, stream.get()));
+                r.map(|()| Opened::default())
+            }
             Request::Event { stream, event } => {
                 let objects = hub.stream_mut(program, stream)?;
                 // the old event is still in the engine until the new one has arrived there, which holds its own handle
                 objects.event = Some(event);
                 hub.order(program, stream, Order::Event, now).map(|()| Opened::default())
             }
-            Request::Close { stream } => hub.close(program, stream, now).map(|()| Opened::default()),
+            Request::Close { stream } => close(hub, program, stream, now).map(|()| Opened::default()),
             // On Windows programs with low integrity may do this too. What it does for an AppContainer is not measured yet.
             Request::Take { .. } if boxed => Err(Error::NotAllowed),
             Request::Take { device } => hub.take(Who { process: program, user: user.sid(), weak }, device, now).map(|()| Opened::default()),
             Request::GiveBack { device } => hub.give_back(program, device).map(|()| Opened::default()),
         }
     }
+}
+
+fn close(hub: &mut Hub<System>, program: u64, stream: NonZeroU64, now: u64) -> Result<(), Error> {
+    SESSIONS.lock().remove_stream(program, stream.get());
+    hub.close(program, stream, now)
+}
+
+/// Sends the volumes of the stream if the engine does not have them yet.
+fn send_volumes(hub: &mut Hub<System>, program: u64, stream: NonZeroU64, now: u64) -> Result<(), Error> {
+    // the lock is not held while the engine works
+    let volumes = SESSIONS.lock().to_send(program, stream.get());
+    let Some(volumes) = volumes else { return Ok(()) };
+    let r = hub.order(program, stream, Order::Volumes(volumes), now);
+    // for one that is gone there is nothing to send again
+    if r.is_err() && !matches!(r, Err(Error::Unknown | Error::Invalidated)) {
+        SESSIONS.lock().not_sent(program, stream.get());
+    }
+    r
 }
 
 /// The codes that programs get from the audio functions of Windows.
@@ -637,7 +685,12 @@ mod exports {
         let volumes = unsafe { volumes.read() }.map(f32::from_bits);
         let Some(s) = SERVICE.get() else { return code(Error::NotRunning) };
         let Some(stream) = NonZeroU64::new(stream) else { return code(Error::Unknown) };
-        result(s.ask(program as usize as u64, Request::Order { stream, order: Order::Volumes(volumes) }))
+        let mut own = [Level::FULL; VOLUMES];
+        for (to, v) in own.iter_mut().zip(volumes) {
+            let Some(l) = Level::new(v) else { return code(Error::BadRequest) };
+            *to = l;
+        }
+        result(s.ask(program as usize as u64, Request::Volumes { stream, own }))
     }
 
     #[no_mangle]
@@ -645,6 +698,14 @@ mod exports {
         let Some(s) = SERVICE.get() else { return code(Error::NotRunning) };
         let Some(stream) = NonZeroU64::new(stream) else { return code(Error::Unknown) };
         result(s.ask_to_leave(program as usize as u64, Left::Stream(stream)))
+    }
+
+    /// Puts a stream into a session, whose volume it then has too.
+    #[no_mangle]
+    pub extern "C" fn AudioJoin(program: Context, stream: u64, session: u64) -> i32 {
+        let Some(s) = SERVICE.get() else { return code(Error::NotRunning) };
+        let p = program as usize as u64;
+        s.sessions(p, |all, _| all.join(p, stream, session)).map_or_else(code, |()| 0)
     }
 
     /// Returns the number of the program's own session, a new one if there is none.
@@ -700,8 +761,13 @@ mod exports {
     #[no_mangle]
     pub unsafe extern "C" fn AudioSessionRead(program: Context, session: u64, reply: *mut wire::SessionReply) -> i32 {
         let Some(s) = SERVICE.get() else { return code(Error::NotRunning) };
-        match s.sessions(program as usize as u64, |all, a| all.read(a, session).map(wire::SessionReply::from)) {
-            Ok(r) => {
+        let p = program as usize as u64;
+        match s.sessions(p, |all, a| all.read(a, session).map(|s| (wire::SessionReply::from(s), s.owner()))) {
+            Ok((mut r, owner)) => {
+                let programs = s.programs.lock();
+                let user = |n| programs.with(n, |c, _| c.user);
+                r.same_user = u32::from(user(p).is_some() && user(p) == user(owner));
+                drop(programs);
                 // SAFETY: as promised by the caller.
                 unsafe { reply.write(r) };
                 0

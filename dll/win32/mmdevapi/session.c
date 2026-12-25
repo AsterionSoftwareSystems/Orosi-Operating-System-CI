@@ -173,8 +173,13 @@ void publish_audio_session_state(struct audio_session *session)
         }
     }
 
+    /* The audio service knows more streams, so its answer counts */
+#ifdef OROSI_AUDIO_CLIENT
+    reactos_audio_session_set_state(&session->shared_id, state);
+#else
     if (SUCCEEDED(reactos_audio_session_set_state(&session->shared_id, state)))
         session->shared_state = state;
+#endif
 }
 #endif
 

@@ -244,6 +244,25 @@ extern "system" {
     pub fn RpcServerUseProtseqEpW(kind: *const u16, calls: u32, endpoint: *const u16, security: Raw) -> i32;
 }
 
+#[link(name = "ole32")]
+extern "system" {
+    pub fn CoTaskMemFree(p: *mut c_void);
+}
+
+#[link(name = "advapi32")]
+extern "system" {
+    pub fn RegCloseKey(key: Raw) -> i32;
+    pub fn RegCreateKeyExW(key: Raw, name: *const u16, reserved: u32, class: *const u16, options: u32, access: u32, security: *const SecurityAttributes, made: *mut Raw, how: *mut u32) -> i32;
+    pub fn RegOpenKeyExW(key: Raw, name: *const u16, options: u32, access: u32, made: *mut Raw) -> i32;
+    pub fn RegQueryValueExW(key: Raw, name: *const u16, reserved: *mut u32, kind: *mut u32, to: *mut u8, bytes: *mut u32) -> i32;
+    pub fn RegSetValueExW(key: Raw, name: *const u16, reserved: u32, kind: u32, from: *const u8, bytes: u32) -> i32;
+}
+
+extern "C" {
+    /// of the C library that mmdevapi.dll uses
+    pub fn malloc(bytes: usize) -> *mut c_void;
+}
+
 #[link(name = "kernel32")]
 extern "system" {
     pub fn AcquireSRWLockExclusive(lock: *mut Raw);

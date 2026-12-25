@@ -657,6 +657,11 @@ impl<H: Host> Hub<H> {
     }
 
     /// The stream, if it belongs to this process.
+    /// Whether the stream is there and has been started.
+    pub fn runs(&self, process: u64, id: u64) -> bool {
+        self.streams.iter().flatten().any(|e| e.id.get() == id && e.process == process && e.running)
+    }
+
     pub fn stream(&self, process: u64, id: StreamId) -> Result<&H::Stream, Error> {
         self.streams.iter().flatten().find(|e| e.id == id && e.process == process).map(|e| &e.stream).ok_or(Error::Unknown)
     }

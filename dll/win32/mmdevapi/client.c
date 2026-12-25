@@ -55,6 +55,9 @@ void set_stream_volumes(struct audio_client *This)
     params.master_volume   = (This->session->mute ? 0.0f : This->session->master_vol);
     params.volumes         = This->vols;
     params.session_volumes = This->session->channel_vols;
+#ifdef OROSI_AUDIO_CLIENT
+    params.session         = This->session->shared_valid ? &This->session->shared_id : NULL;
+#endif
 
     wine_unix_call(set_volumes, &params);
 }
@@ -1553,7 +1556,8 @@ static HRESULT WINAPI render_ReleaseBuffer(IAudioRenderClient *iface, UINT32 wri
     params.written_frames = written_frames;
     params.flags          = flags;
     params.peak           = 0.0f;
-#ifdef __REACTOS__
+    /* The audio service applies the volume of the session itself */
+#if defined(__REACTOS__) && !defined(OROSI_AUDIO_CLIENT)
     sessions_lock();
     if (This->session && sync_audio_session(This->session))
         set_stream_volumes(This);

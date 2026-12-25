@@ -4756,13 +4756,14 @@ static NTSTATUS reactos_is_started(struct is_started_params *params)
 
 #ifdef OROSI_AUDIO_CLIENT
 HRESULT orosi_audio_set_volumes(struct reactos_shared_render_client *client, const float *volumes, UINT32 channels);
+HRESULT orosi_audio_join(struct reactos_shared_render_client *client, const struct reactos_audio_session_id *session);
 #endif
 
 static NTSTATUS reactos_set_volumes(struct set_volumes_params *params)
 {
     struct reactos_stream *stream = stream_from_handle(params->stream);
     float master_volume;
-    BOOL passthrough = TRUE;
+    BOOL passthrough = TRUE, joined = FALSE;
     WORD channel;
 
     if (!stream)
@@ -4773,6 +4774,10 @@ static NTSTATUS reactos_set_volumes(struct set_volumes_params *params)
         master_volume = 0.0f;
     else if (master_volume > 1.0f)
         master_volume = 1.0f;
+
+#ifdef OROSI_AUDIO_CLIENT
+    joined = stream->shared_render && params->session && SUCCEEDED(orosi_audio_join(stream->shared_render, params->session));
+#endif
 
     EnterCriticalSection(&stream->lock);
     for (channel = 0; channel < stream->format.Format.nChannels; ++channel)
@@ -4794,6 +4799,9 @@ static NTSTATUS reactos_set_volumes(struct set_volumes_params *params)
         /* As measured on Windows 11 with shared playback, only the volume of the stream is linear */
         if (stream->shared_render)
             volume *= master_volume * session_volume;
+        /* The service multiplies with the volume of the session */
+        if (joined)
+            volume = stream_volume;
         stream->channel_volumes[channel] = volume;
         if (volume != 1.0f)
             passthrough = FALSE;

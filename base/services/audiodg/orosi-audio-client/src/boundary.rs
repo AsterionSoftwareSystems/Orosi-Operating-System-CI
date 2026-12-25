@@ -7,6 +7,7 @@
 //! device is not used here, because the service opens the device.
 #![allow(unsafe_code, non_snake_case)]
 
+use crate::mixer::SessionId;
 use crate::program::{Alone, Recorder, Stream};
 use core::ffi::c_void;
 use core::ptr::NonNull;
@@ -97,6 +98,17 @@ pub unsafe extern "C" fn reactos_shared_render_stop(client: *const Stream) -> i3
 pub unsafe extern "C" fn reactos_shared_render_reset(client: *const Stream) -> i32 {
     // SAFETY: as promised by the caller.
     unsafe { client.as_ref() }.map_or(INVALIDATED, |s| code(s.reset()))
+}
+
+/// # Safety
+/// As for `reactos_shared_render_start`, and `session` came from `reactos_audio_session_register`.
+#[no_mangle]
+pub unsafe extern "C" fn orosi_audio_join(client: *const Stream, session: *const SessionId) -> i32 {
+    // SAFETY: as promised by the caller.
+    match unsafe { (client.as_ref(), session.as_ref()) } {
+        (Some(s), Some(id)) => code(s.join(id.get())),
+        _ => E_POINTER,
+    }
 }
 
 /// # Safety

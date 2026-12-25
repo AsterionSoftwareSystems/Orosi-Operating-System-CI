@@ -12,6 +12,9 @@ extern crate std;
 
 #[cfg(all(windows, not(build_machine), feature = "link"))]
 pub mod boundary;
+#[cfg(all(windows, not(build_machine), feature = "link"))]
+pub mod mixer;
+pub mod names;
 pub mod playback;
 #[cfg(all(windows, not(build_machine)))]
 pub mod program;

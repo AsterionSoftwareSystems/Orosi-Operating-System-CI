@@ -77,9 +77,10 @@ struct Track {
     time: Option<u64>,
     /// for how long the position has not moved, and how often that was seen
     still: (u64, u32),
-    /// of a device that counts: its last number, and by how many frames it was faster than the clock
+    /// of a device that counts: its last number, and by how much it was more than twice as fast as the clock, in frames
+    /// times `steps`, so that nothing is lost by rounding
     total: u64,
-    ahead: u64,
+    ahead: u128,
 }
 
 impl Track {
@@ -112,9 +113,11 @@ impl Track {
         }
         if let Some(total) = p.total {
             self.total = self.total.max(total);
-            self.ahead = self.ahead.saturating_add(moved).saturating_sub(elapsed);
-            // it plays nothing, and the thread would never rest
-            if self.ahead > self.rate {
+            // The clock of the device may be a little faster than ours, for days. Only one that plays nothing and gives
+            // everything back at once is far beyond twice the speed, and the thread would never rest.
+            let time = u128::from(now.saturating_sub(before)) * u128::from(self.rate) * 2;
+            self.ahead = (self.ahead + u128::from(moved) * u128::from(self.steps)).saturating_sub(time);
+            if self.ahead > u128::from(self.rate) * u128::from(self.steps) {
                 return Err(Failed);
             }
         }
@@ -676,5 +679,43 @@ mod tests {
         ] {
             assert!(!buffer_is_usable(address, bytes, frame, period), "{address:#x} {bytes} {frame} {period}");
         }
+    }
+
+    /// Looks at a device that counts, two or three times in each period and at uneven times. Its clock is faster than ours by
+    /// `faster` millionths. Gives the period in which it was called broken.
+    fn count(rate: u64, period: u64, faster: u64, periods: u64) -> Option<u64> {
+        const STEPS: u64 = 10_000_000;
+        let mut t = Track { size: period * 4, rate, steps: STEPS, offset: 0, played: 0, time: None, still: (0, 0), total: 0, ahead: 0 };
+        let mut dice = 1u64;
+        for k in 1..=periods {
+            let time = |frames: u64| (u128::from(frames) * u128::from(STEPS) * 1_000_000 / (u128::from(rate) * u128::from(1_000_000 + faster))) as u64;
+            for look in 0..2 + k % 2 {
+                dice = dice.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+                let now = time(k * period) + look * time(period) / 4 + (dice >> 33) % (time(period) / 8);
+                let play = (k * period % (period * 4)) as u32;
+                if t.update(Position { play, read: play, total: Some(k * period) }, now).is_err() {
+                    return Some(k);
+                }
+            }
+        }
+        assert_eq!(t.played, periods * period);
+        None
+    }
+
+    #[test]
+    fn a_device_with_a_fast_clock_plays_for_a_day() {
+        const DAY: u64 = 24 * 3600 * 100;
+        for (rate, period) in [(48_000, 480), (44_100, 441)] {
+            for faster in [0, 200, 5_000] {
+                assert_eq!(count(rate, period, faster, DAY), None, "{rate} Hz, {faster}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_device_that_gives_everything_back_at_once_is_found() {
+        // a hundred times too fast: broken after a little more than a second of sound
+        let k = count(48_000, 480, 99_000_000, 1_000).unwrap();
+        assert!((100..200).contains(&k), "{k}");
     }
 }

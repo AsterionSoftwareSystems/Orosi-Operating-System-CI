@@ -1114,7 +1114,7 @@ VolumeCheck::CheckRecord(_In_ ULONGLONG Number, _Inout_ PUCHAR Record)
             Owner = Header->BaseFileRecord & 0x0000FFFFFFFFFFFFULL;
             if (Owner != 0 && Owner < RecordCount)
                 SetBit(ExtendedMap, Owner);
-            /* Free, but it says it is in use: cleaned as by Windows' chkdsk. Nothing depends on it. */
+            /* Free, but it says it is in use: cleaned as by Windows' chkdsk. What still names it is treated as dangling. */
             if (!Allocated && Number >= CHECK_FIRST_USER_RECORD && (Header->Flags & FR_IN_USE))
             {
                 Event(NtfsCheckFreeRecordTorn, Number, 0);

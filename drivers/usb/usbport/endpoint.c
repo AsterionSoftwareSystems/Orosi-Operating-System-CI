@@ -2272,8 +2272,10 @@ USBPORT_DmaEndpointPaused(IN PDEVICE_OBJECT FdoDevice,
                 }
             }
 
+            /* A USB 3 miniport keeps its own list of the transfers, so it always has to give one back. */
             if ((Transfer->Flags & TRANSFER_FLAG_SUBMITED) &&
-                 !(Endpoint->Flags & ENDPOINT_FLAG_NUKE))
+                (!(Endpoint->Flags & ENDPOINT_FLAG_NUKE) ||
+                 (Packet->MiniPortFlags & USB_MINIPORT_FLAGS_USB3)))
             {
                 KeAcquireSpinLock(&FdoExtension->MiniportSpinLock, &OldIrql);
 

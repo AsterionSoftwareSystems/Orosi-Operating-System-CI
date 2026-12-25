@@ -4,14 +4,17 @@
 // COPYRIGHT:   Copyright 2026 Leeway Open Software
 
 //! Kernel streaming, WaveRT: the driver maps its buffer into this process, sets an event each time a period has been
-//! played, and tells the position. What the driver says is checked before it is used.
+//! played, and tells the position. What the driver says is checked before it is used. A driver without such a buffer takes
+//! packets instead.
 
 use crate::ffi;
 use crate::handle::{Event, Handle, SystemError};
+use crate::line::PinLine;
 use core::ffi::c_void;
 use core::ptr::{null_mut, NonNull};
 use core::sync::atomic::{AtomicU32, AtomicU8, Ordering};
 use orosi_audio_engine::output::{buffer_is_usable, words, Device, Failed, Position, MOST_BYTES};
+use orosi_audio_engine::packets::Packets;
 
 type Guid = [u8; 16];
 const REAL_TIME: Guid = [0x8C, 0xA4, 0x55, 0xA8, 0x78, 0x2F, 0x29, 0x47, 0x90, 0x51, 0x19, 0x68, 0x74, 0x6B, 0x9E, 0xEF];
@@ -25,10 +28,10 @@ const STATE: u32 = 0;
 pub(crate) const GET: u32 = 1;
 const SET: u32 = 2;
 
-const STOP: u32 = 0;
-const ACQUIRE: u32 = 1;
-const PAUSE: u32 = 2;
-const RUN: u32 = 3;
+pub(crate) const STOP: u32 = 0;
+pub(crate) const ACQUIRE: u32 = 1;
+pub(crate) const PAUSE: u32 = 2;
+pub(crate) const RUN: u32 = 3;
 
 #[repr(C)]
 pub(crate) struct Property {
@@ -70,7 +73,70 @@ const _: () = assert!(size_of::<BufferRequest>() == 40 && size_of::<Buffer>() ==
 #[cfg(target_pointer_width = "32")]
 const _: () = assert!(size_of::<BufferRequest>() == 36 && size_of::<Buffer>() == 12 && size_of::<EventRequest>() == 28);
 
-pub struct Pin {
+/// Any open pin, whichever way it takes the sound.
+pub enum Pin {
+    Buffer(BufferPin),
+    Packets(Packets<PinLine>),
+}
+
+impl Pin {
+    /// Takes over an open pin. `frame` is the size of a frame of the pin's format.
+    pub fn new(handle: Handle, frame: u32, period: u32) -> Result<Self, SystemError> {
+        let done = Event::new()?;
+        match BufferPin::ask(&handle, &done, frame, period) {
+            Ok((base, bytes)) => BufferPin::new(handle, done, base, bytes, frame).map(Self::Buffer),
+            // invalid function, not supported, not found, set not found: the driver does not know such buffers
+            Err(SystemError(1 | 50 | 1168 | 1170)) => PinLine::new(handle, done, frame, period).map(|l| Self::Packets(Packets::new(l, frame, period))),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// Set by the driver when it has played a period.
+    pub fn signal(&self) -> &Event {
+        match self {
+            Self::Buffer(p) => &p.signal,
+            Self::Packets(p) => p.line().signal(),
+        }
+    }
+
+    fn device(&mut self) -> &mut dyn Device {
+        match self {
+            Self::Buffer(p) => p,
+            Self::Packets(p) => p,
+        }
+    }
+}
+
+impl Device for Pin {
+    fn frames(&self) -> u32 {
+        match self {
+            Self::Buffer(p) => p.frames(),
+            Self::Packets(p) => p.frames(),
+        }
+    }
+
+    fn prepare(&mut self) -> Result<(), Failed> {
+        self.device().prepare()
+    }
+
+    fn play(&mut self) -> Result<(), Failed> {
+        self.device().play()
+    }
+
+    fn stop(&mut self) -> Result<(), Failed> {
+        self.device().stop()
+    }
+
+    fn position(&mut self) -> Result<Position, Failed> {
+        self.device().position()
+    }
+
+    fn write(&mut self, frame: u32, samples: &[u8]) {
+        self.device().write(frame, samples);
+    }
+}
+
+pub struct BufferPin {
     handle: Handle,
     done: Event,
     signal: Event,
@@ -80,36 +146,33 @@ pub struct Pin {
 }
 
 // SAFETY: the buffer stays mapped as long as the pin is open, and every access to it is atomic.
-unsafe impl Send for Pin {}
+unsafe impl Send for BufferPin {}
 
-impl Pin {
-    /// Takes over an open pin and asks for a buffer of two periods. `frame` is the size of a frame of the pin's format.
-    pub fn new(handle: Handle, frame: u32, period: u32) -> Result<Self, SystemError> {
+impl BufferPin {
+    /// Asks for a buffer of two periods.
+    fn ask(handle: &Handle, done: &Event, frame: u32, period: u32) -> Result<(NonNull<u8>, u32), SystemError> {
         const INVALID_PARAMETER: u32 = 87;
         const INVALID_DATA: u32 = 13;
         let wanted = period.checked_mul(frame).and_then(|b| b.checked_mul(2)).filter(|b| (1..=MOST_BYTES).contains(b)).ok_or(SystemError(INVALID_PARAMETER))?;
-        let (done, signal) = (Event::new()?, Event::new()?);
         let request = BufferRequest { property: Property { set: REAL_TIME, id: BUFFER_WITH_NOTIFICATION, flags: GET }, address: null_mut(), bytes: wanted, signals: 2 };
         let mut buffer = Buffer { address: null_mut(), bytes: 0, barrier: 0 };
-        control(&handle, Some(&done), &request, &mut buffer)?;
+        control(handle, Some(done), &request, &mut buffer)?;
         let base = NonNull::new(buffer.address.cast::<u8>()).ok_or(SystemError(INVALID_DATA))?;
         if !buffer_is_usable(base.as_ptr() as usize, buffer.bytes, frame, period) {
             return Err(SystemError(INVALID_DATA));
         }
-        let pin = Self { handle, done, signal, base, bytes: buffer.bytes, frame };
+        Ok((base, buffer.bytes))
+    }
+
+    fn new(handle: Handle, done: Event, base: NonNull<u8>, bytes: u32, frame: u32) -> Result<Self, SystemError> {
+        let pin = Self { handle, done, signal: Event::new()?, base, bytes, frame };
         let request = EventRequest { property: Property { set: REAL_TIME, id: REGISTER_EVENT, flags: GET }, event: pin.signal.handle().raw() };
         control(&pin.handle, Some(&pin.done), &request, &mut ())?;
         Ok(pin)
     }
 
-    /// Set by the driver when it has played a period.
-    pub fn signal(&self) -> &Event {
-        &self.signal
-    }
-
     fn state(&self, state: u32) -> Result<(), Failed> {
-        let mut state = state;
-        control(&self.handle, Some(&self.done), &Property { set: CONNECTION, id: STATE, flags: SET }, &mut state).map(|_| ()).map_err(|_| Failed)
+        set_state(&self.handle, &self.done, state)
     }
 
     fn put(&self, at: usize, samples: &[u8]) {
@@ -134,7 +197,7 @@ impl Pin {
     }
 }
 
-impl Device for Pin {
+impl Device for BufferPin {
     fn frames(&self) -> u32 {
         self.bytes / self.frame
     }
@@ -163,7 +226,7 @@ impl Device for Pin {
         let got = control(&self.handle, Some(&self.done), &Property { set: AUDIO, id: AUDIO_POSITION, flags: GET }, &mut o).map_err(|_| Failed)?;
         let inside = |v: u64| u32::try_from(v).ok().filter(|v| *v <= self.bytes).map(|v| v % self.bytes / self.frame);
         match (inside(o.play), inside(o.read)) {
-            (Some(play), Some(read)) if got as usize == size_of::<Offsets>() => Ok(Position { play, read }),
+            (Some(play), Some(read)) if got as usize == size_of::<Offsets>() => Ok(Position { play, read, total: None }),
             _ => Err(Failed),
         }
     }
@@ -175,11 +238,16 @@ impl Device for Pin {
     }
 }
 
-impl Drop for Pin {
+impl Drop for BufferPin {
     fn drop(&mut self) {
         // the device may be gone already
         let _ = self.stop();
     }
+}
+
+pub(crate) fn set_state(pin: &Handle, done: &Event, state: u32) -> Result<(), Failed> {
+    let mut state = state;
+    control(pin, Some(done), &Property { set: CONNECTION, id: STATE, flags: SET }, &mut state).map(|_| ()).map_err(|_| Failed)
 }
 
 /// One request to a pin or a filter. It waits for the driver, so the buffers stay valid as long as the driver can use them.

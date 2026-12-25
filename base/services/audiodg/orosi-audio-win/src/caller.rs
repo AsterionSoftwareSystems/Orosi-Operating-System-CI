@@ -69,18 +69,16 @@ impl Caller {
         if status != 0 {
             return Err(SystemError(status as u32));
         }
-        let mut token = null_mut();
-        // SAFETY: a place for the handle. The thread always stops acting as the client.
-        let token = unsafe {
-            let ok = ffi::OpenThreadToken(ffi::GetCurrentThread(), ffi::TOKEN_QUERY | ffi::TOKEN_DUPLICATE, 1, &mut token) != 0;
-            let error = SystemError::last();
+        // SAFETY: a place for the handle.
+        let token = open_token(|access, token| unsafe { ffi::OpenThreadToken(ffi::GetCurrentThread(), access, 1, token) });
+        // SAFETY: the thread always stops acting as the client.
+        unsafe {
             if ffi::RpcRevertToSelfEx(binding.0) != 0 {
                 // carrying on as somebody else would be worse than ending
                 ffi::TerminateProcess(ffi::GetCurrentProcess(), 1);
             }
-            if ok { Handle::new(token)? } else { return Err(error) }
-        };
-        let connection = identity(&token)?;
+        }
+        let connection = identity(&token?)?;
 
         let mut process = null_mut();
         let access = ffi::PROCESS_DUP_HANDLE | ffi::PROCESS_QUERY_INFORMATION | ffi::SYNCHRONIZE;
@@ -90,21 +88,25 @@ impl Caller {
             return Err(SystemError(status as u32));
         }
         let process = Handle::new(process)?;
-        // SAFETY: open handles.
-        let (process_id, token) = unsafe {
-            let mut token = null_mut();
-            if ffi::OpenProcessToken(process.raw(), ffi::TOKEN_QUERY | ffi::TOKEN_DUPLICATE, &mut token) == 0 {
-                return Err(SystemError::last());
-            }
-            (ffi::GetProcessId(process.raw()), Handle::new(token)?)
-        };
-        let own = identity(&token)?;
+        // SAFETY: an open handle.
+        let process_id = unsafe { ffi::GetProcessId(process.raw()) };
+        // SAFETY: an open handle and a place for the new one.
+        let own = identity(&open_token(|access, token| unsafe { ffi::OpenProcessToken(process.raw(), access, token) })?)?;
         if own.user != connection.user || own.session != connection.session {
             return Err(ACCESS_DENIED);
         }
         // a program may lock itself down after it has connected, so the weaker one of the two counts
         Ok(Self { process, process_id, user: connection.user, weak: connection.weak || own.weak, boxed: connection.boxed || own.boxed, may_record: connection.may_record && own.may_record })
     }
+}
+
+/// Copying the token is needed only to find out whether the caller may record. Without that right it can still play.
+fn open_token(open: impl Fn(u32, *mut Raw) -> i32) -> Result<Handle, SystemError> {
+    let mut token = null_mut();
+    if open(ffi::TOKEN_QUERY | ffi::TOKEN_DUPLICATE, &mut token) == 0 && open(ffi::TOKEN_QUERY, &mut token) == 0 {
+        return Err(SystemError::last());
+    }
+    Handle::new(token)
 }
 
 fn identity(token: &Handle) -> Result<Identity, SystemError> {
@@ -119,7 +121,7 @@ fn identity(token: &Handle) -> Result<Identity, SystemError> {
     sid(token, ffi::TOKEN_INTEGRITY_LEVEL, |sid| level = sid.sid().last_chunk::<4>().map_or(0, |v| u32::from_le_bytes(*v)))?;
     let boxed = restricted || container != 0;
     // Windows 11 lets an AppContainer record its own Windows session. This mix has the sound of all sessions, so it is refused.
-    let may_record = container == 0 && level >= LOW && is_ordinary(token)?;
+    let may_record = container == 0 && level >= LOW && is_ordinary(token).unwrap_or(false);
     Ok(Identity { user, session, weak: boxed || level < MEDIUM, boxed, may_record })
 }
 

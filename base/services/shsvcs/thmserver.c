@@ -88,9 +88,14 @@ ThemeStopCallback(PVOID lpParameter, BOOLEAN TimerOrWaitFired)
         return;
     }
 
+    /* A wait must leave before its handle: a recycled value could be waited on. */
+    if (hThemeServiceWaitObject)
+    {
+        UnregisterWait(hThemeServiceWaitObject);
+        hThemeServiceWaitObject = NULL;
+    }
     CloseHandle(hServiceProcess);
     hServiceProcess = NULL;
-    UnregisterWait(hThemeServiceWaitObject);
 
     ThemeHooksRemove();
 
@@ -110,6 +115,7 @@ ThemeServiceDiedCallback(PVOID lpParameter, BOOLEAN TimerOrWaitFired)
         return;
     }
 
+    hThemeServiceWaitObject = NULL;
     CloseHandle(hServiceProcess);
     hServiceProcess = NULL;
     UnregisterWait(hThemeStopWaitObject);
@@ -131,6 +137,11 @@ ThemeStartCallback(PVOID lpParameter, BOOLEAN TimerOrWaitFired)
     /* Manual-reset start event: consume it so the re-armed wait fires once per start. */
     ResetEvent(hStartEvent);
 
+    if (hThemeServiceWaitObject)
+    {
+        UnregisterWait(hThemeServiceWaitObject);
+        hThemeServiceWaitObject = NULL;
+    }
     if (hServiceProcess)
     {
         CloseHandle(hServiceProcess);

@@ -295,6 +295,7 @@ mod tests {
                 f.copy_from_slice(&[v[0], v[1], v[0], v[1]]);
             }
         }
+        fn store(&mut self, _: usize, _: &[u8]) {}
         fn publish(&mut self, status: Status) {
             self.0.borrow_mut().status = status;
         }

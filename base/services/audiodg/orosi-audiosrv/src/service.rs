@@ -19,7 +19,7 @@ use core::mem::offset_of;
 use core::num::{NonZeroU32, NonZeroU64};
 use orosi_audio_proto::format::{Format, MAX_BYTES};
 use orosi_audio_proto::layout::{EnginePage, FAULTED, INVALIDATED, PAGE};
-use orosi_audio_proto::message::{Answer, Command, HandleNumber};
+use orosi_audio_proto::message::{Answer, Command, Flow, HandleNumber};
 use orosi_audio_win::caller::{give, take_event, Binding, Caller, User, View};
 use orosi_audio_win::child::Rights;
 use orosi_audio_win::handle::{Event, Handle};
@@ -92,8 +92,10 @@ impl Host for System {
         engine.child().has_ended(ms)
     }
 
-    fn make(&mut self, bytes: usize) -> Option<Objects> {
-        let (engine_section, client_section) = (section(PAGE).ok()?, section(bytes).ok()?);
+    fn make(&mut self, bytes: usize, flow: Flow) -> Option<Objects> {
+        // the samples lie behind the page of the side that writes them
+        let (own, other) = if flow == Flow::Playback { (PAGE, bytes) } else { (bytes, PAGE) };
+        let (engine_section, client_section) = (section(own).ok()?, section(other).ok()?);
         let page = Shared::map(&engine_section, PAGE, Access::Write).ok()?;
         Some(Objects { engine_section, client_section, page, event: None })
     }
@@ -128,6 +130,7 @@ struct Connected {
     user: User,
     weak: bool,
     boxed: bool,
+    may_record: bool,
 }
 
 impl Program for Connected {
@@ -140,6 +143,7 @@ impl Program for Connected {
     fn also(&mut self, other: Self) {
         self.weak |= other.weak;
         self.boxed |= other.boxed;
+        self.may_record &= other.may_record;
     }
     fn has_ended(&self) -> bool {
         self.process.is_signaled()
@@ -148,7 +152,7 @@ impl Program for Connected {
 
 enum Request {
     /// Without a number: the first device.
-    Open { device: Option<DeviceNumber>, format: Format, capacity: NonZeroU32 },
+    Open { device: Option<DeviceNumber>, flow: Flow, format: Format, capacity: NonZeroU32 },
     Order { stream: NonZeroU64, order: Order },
     Event { stream: NonZeroU64, event: Event },
     Close { stream: NonZeroU64 },
@@ -312,13 +316,15 @@ impl Service {
         }
         let now = milliseconds();
         // a copy, so that the table is not locked while the engine works
-        let (user, weak, boxed, process) =
-            self.programs.lock().with(program, |p, _| (p.user, p.weak, p.boxed, p.process.duplicate())).ok_or(Error::Unknown)?;
+        let (user, weak, boxed, may_record, process) =
+            self.programs.lock().with(program, |p, _| (p.user, p.weak, p.boxed, p.may_record, p.process.duplicate())).ok_or(Error::Unknown)?;
         match request {
-            Request::Open { device, format, capacity } => {
+            // It hears every program of the computer.
+            Request::Open { flow, .. } if flow != Flow::Playback && !may_record => Err(Error::NoRight),
+            Request::Open { device, flow, format, capacity } => {
                 let process = process.map_err(|_| Error::Memory)?;
                 let device = device.or_else(|| self.endpoints.first()).ok_or(Error::NoDevice)?;
-                let (stream, period, objects) = hub.open(Who { process: program, user: user.sid(), weak }, device, format, capacity, now)?;
+                let (stream, period, objects) = hub.open(Who { process: program, user: user.sid(), weak }, device, flow, format, capacity, now)?;
                 let engine_section = give(&process, &objects.engine_section, View::Read);
                 let client_section = give(&process, &objects.client_section, View::ReadWrite);
                 if let (Ok(e), Ok(c)) = (engine_section, client_section) {
@@ -355,6 +361,7 @@ fn code(e: Error) -> i32 {
         Error::Unsupported => 0x8889_0008, // AUDCLNT_E_UNSUPPORTED_FORMAT
         Error::WrongState => 0x8889_0005,  // AUDCLNT_E_NOT_STOPPED
         Error::NotAllowed => 0x8889_000E,  // AUDCLNT_E_EXCLUSIVE_MODE_NOT_ALLOWED
+        Error::NoRight => 0x8007_0005,     // E_ACCESSDENIED
         Error::Unknown => 0x8007_0006,     // E_HANDLE
         Error::BadRequest => 0x8007_0057,  // E_INVALIDARG
     };
@@ -371,7 +378,10 @@ pub struct OpenRequest {
     capacity: u32,
     endpoint: u32,
     format: [u8; MAX_BYTES],
+    flow: u32,
 }
+
+const _: () = assert!(size_of::<OpenRequest>() == 52);
 
 /// `AUDIO_NAME` in orosiaudio.idl.
 #[repr(C)]
@@ -489,7 +499,7 @@ mod exports {
             Ok(c) => c,
             Err(e) => return (0x8007_0000 | (e.0 & 0xFFFF)) as i32, // HRESULT_FROM_WIN32
         };
-        let number = s.programs.lock().connect(c.process_id, Connected { process: c.process, user: c.user, weak: c.weak, boxed: c.boxed });
+        let number = s.programs.lock().connect(c.process_id, Connected { process: c.process, user: c.user, weak: c.weak, boxed: c.boxed, may_record: c.may_record });
         match number.and_then(|n| usize::try_from(n).ok()) {
             Some(n) => {
                 // SAFETY: as promised by the caller.
@@ -529,7 +539,8 @@ mod exports {
         let Some(s) = SERVICE.get() else { return code(Error::NotRunning) };
         let Ok(format) = Format::parse(&q.format) else { return code(Error::Unsupported) };
         let Some(capacity) = NonZeroU32::new(q.capacity) else { return code(Error::BadRequest) };
-        match s.ask(program as usize as u64, Request::Open { device: NonZeroU32::new(q.endpoint), format, capacity }) {
+        let flow = match q.flow { 0 => Flow::Playback, 1 => Flow::Loopback, _ => return code(Error::BadRequest) };
+        match s.ask(program as usize as u64, Request::Open { device: NonZeroU32::new(q.endpoint), flow, format, capacity }) {
             Ok(o) => {
                 let r = OpenReply { stream: o.stream, engine_section: o.engine_section, client_section: o.client_section, period: o.period, reserved: 0 };
                 // SAFETY: as promised by the caller.

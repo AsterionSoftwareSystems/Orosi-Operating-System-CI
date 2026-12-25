@@ -85,6 +85,7 @@ impl Port for Ready {
             *d = *v;
         }
     }
+    fn store(&mut self, _: usize, _: &[u8]) {}
     fn publish(&mut self, status: Status) {
         self.written = status.consumed + u64::from(RING.get());
     }

@@ -21,6 +21,7 @@ interface OrosiAudio
         unsigned long Capacity;      /* frames */
         unsigned long Endpoint;      /* from AudioFind, or 0 for the first playback device */
         unsigned char Format[40];    /* WAVEFORMATEX or WAVEFORMATEXTENSIBLE, the rest is zero */
+        unsigned long Flow;          /* 0 plays, 1 records what the device plays, in its rate and channels */
     } AUDIO_OPEN;
 
     typedef struct _AUDIO_OPENED

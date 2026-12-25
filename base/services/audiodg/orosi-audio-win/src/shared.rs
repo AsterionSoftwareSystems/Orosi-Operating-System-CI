@@ -102,13 +102,15 @@ impl Shared {
 
     /// Copies out. What lies outside becomes zero.
     pub fn read(&self, at: usize, to: &mut [u8]) {
-        let (words, rest) = to.split_at_mut(if at % 4 == 0 { to.len() / 4 * 4 } else { 0 });
+        let whole = if at % 4 == 0 { to.len() / 4 * 4 } else { 0 };
+        let Some((words, rest)) = to.split_at_mut_checked(whole) else { return };
         for (i, d) in words.chunks_exact_mut(4).enumerate() {
-            d.copy_from_slice(&self.place::<AtomicU32>(at + i * 4).map_or(0, |v| v.load(Ordering::Relaxed)).to_le_bytes());
+            let v = self.place::<AtomicU32>(at.saturating_add(i * 4)).map_or(0, |v| v.load(Ordering::Relaxed));
+            d.copy_from_slice(&v.to_le_bytes());
         }
-        let at = at + words.len();
+        let at = at.saturating_add(whole);
         for (i, d) in rest.iter_mut().enumerate() {
-            *d = self.place::<AtomicU8>(at + i).map_or(0, |v| v.load(Ordering::Relaxed));
+            *d = self.place::<AtomicU8>(at.saturating_add(i)).map_or(0, |v| v.load(Ordering::Relaxed));
         }
     }
 

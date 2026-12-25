@@ -16,16 +16,18 @@ use orosi_audio_proto::format::Format;
 
 /// Shared memory and event of one stream. Every call works on plain copies.
 pub trait Port {
-    /// The program's counter, read once.
+    /// The program's counter, read once: frames that it has written, or read if it records.
     fn written(&mut self) -> u64;
     /// Copies samples out of the ring. Offsets are inside the ring, `out` never crosses its end.
     fn copy(&mut self, offset: usize, out: &mut [u8]);
+    /// For a recording: copies samples into the ring, in the same way.
+    fn store(&mut self, offset: usize, samples: &[u8]);
     fn publish(&mut self, status: Status);
-    /// Tells the program that there is room again.
+    /// Tells the program that there is room again, or sound.
     fn signal(&mut self);
 }
 
-/// What the program may see.
+/// What the program may see. For a recording, `consumed` is what was written for it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Status {
     pub consumed: u64,
@@ -260,6 +262,7 @@ mod memory_tests {
             0
         }
         fn copy(&mut self, _: usize, _: &mut [u8]) {}
+        fn store(&mut self, _: usize, _: &[u8]) {}
         fn publish(&mut self, _: Status) {}
         fn signal(&mut self) {}
     }

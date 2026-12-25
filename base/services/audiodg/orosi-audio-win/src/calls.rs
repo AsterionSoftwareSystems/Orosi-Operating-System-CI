@@ -9,7 +9,6 @@
 use crate::device::{Devices, UNITS};
 use crate::ffi::{self, Raw};
 use crate::handle::{Event, Handle, SystemError};
-use crate::pages::ProgramPages;
 use crate::text::Text;
 use core::num::{NonZeroU32, NonZeroU64};
 use core::ptr::{null, null_mut, NonNull};
@@ -31,6 +30,7 @@ struct Request {
     capacity: u32,
     endpoint: u32,
     format: [u8; MAX_BYTES],
+    flow: u32,
 }
 
 /// `AUDIO_OPENED`
@@ -44,7 +44,7 @@ struct Reply {
     reserved: u32,
 }
 
-const _: () = assert!(size_of::<DeviceName>() == 608 && size_of::<Request>() == 48 && size_of::<Reply>() == 24);
+const _: () = assert!(size_of::<DeviceName>() == 608 && size_of::<Request>() == 52 && size_of::<Reply>() == 24);
 
 extern "C" {
     fn AudioConnect(binding: Raw, version: u32, program: *mut Raw) -> i32;
@@ -76,6 +76,13 @@ fn check(r: i32) -> Result<(), Failed> {
 }
 
 const NONSENSE: Failed = Failed::Refused(0x8000_4005_u32 as i32); // E_FAIL
+
+#[derive(Clone, Copy)]
+pub enum StreamFlow {
+    Plays = 0,
+    /// What the device plays.
+    Records = 1,
+}
 
 #[derive(Clone, Copy)]
 pub enum Order {
@@ -124,8 +131,9 @@ impl Connection {
         NonZeroU32::new(n).ok_or(NONSENSE)
     }
 
-    pub fn open_stream(&self, device: NonZeroU32, format: &[u8; MAX_BYTES], frame_bytes: u32, capacity: NonZeroU32) -> Result<(NonZeroU64, ProgramPages), Failed> {
-        let q = Request { capacity: capacity.get(), endpoint: device.get(), format: *format };
+    /// `map` gets the section of the engine and that of the program.
+    pub fn open_stream<P>(&self, device: NonZeroU32, flow: StreamFlow, format: &[u8; MAX_BYTES], capacity: NonZeroU32, map: impl FnOnce(Handle, Handle) -> Result<P, SystemError>) -> Result<(NonZeroU64, P), Failed> {
+        let q = Request { capacity: capacity.get(), endpoint: device.get(), format: *format, flow: flow as u32 };
         let mut r = Reply::default();
         // SAFETY: a connected program and both structures.
         check(unsafe { AudioOpen(self.program, &q, &mut r) })?;
@@ -136,7 +144,7 @@ impl Connection {
         let (engine, client) = (own(r.engine_section), own(r.client_section));
         let stream = NonZeroU64::new(r.stream).ok_or(NONSENSE)?;
         let pages = match (engine, client) {
-            (Some(e), Some(c)) => ProgramPages::open(e, c, capacity, frame_bytes).map_err(|_| Failed::Refused(0x8007_000E_u32 as i32)),
+            (Some(e), Some(c)) => map(e, c).map_err(|_| Failed::Refused(0x8007_000E_u32 as i32)),
             _ => Err(NONSENSE),
         };
         if pages.is_err() {

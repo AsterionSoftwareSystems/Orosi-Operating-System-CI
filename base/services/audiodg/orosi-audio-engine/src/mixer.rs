@@ -4,6 +4,7 @@
 // COPYRIGHT:   Copyright 2026 Leeway Open Software
 
 use crate::stream::{Moment, Port, State, Stream};
+use crate::tap::Tap;
 use alloc::boxed::Box;
 use alloc::vec::Vec;
 use orosi_audio_dsp::format::encode;
@@ -12,9 +13,79 @@ use orosi_audio_dsp::{zeroed, Refused};
 use orosi_audio_proto::format::Format;
 use orosi_audio_proto::message::StreamId;
 
+/// What a program has opened: it plays, or it records what is played.
+pub enum Member<P> {
+    Plays(Box<Stream<P>>),
+    Records(Box<Tap<P>>),
+}
+
+impl<P> From<Box<Stream<P>>> for Member<P> {
+    fn from(s: Box<Stream<P>>) -> Self {
+        Self::Plays(s)
+    }
+}
+
+impl<P> From<Box<Tap<P>>> for Member<P> {
+    fn from(t: Box<Tap<P>>) -> Self {
+        Self::Records(t)
+    }
+}
+
+impl<P: Port> Member<P> {
+    pub fn bytes(&self) -> usize {
+        match self {
+            Self::Plays(s) => s.bytes(),
+            Self::Records(t) => t.bytes(),
+        }
+    }
+
+    pub fn state(&self) -> State {
+        match self {
+            Self::Plays(s) => s.state(),
+            Self::Records(t) => t.state(),
+        }
+    }
+
+    pub fn start(&mut self) -> bool {
+        match self {
+            Self::Plays(s) => s.start(),
+            Self::Records(t) => t.start(),
+        }
+    }
+
+    pub fn stop(&mut self) -> bool {
+        match self {
+            Self::Plays(s) => s.stop(),
+            Self::Records(t) => t.stop(),
+        }
+    }
+
+    pub fn reset(&mut self) -> bool {
+        match self {
+            Self::Plays(s) => s.reset(),
+            Self::Records(t) => t.reset(),
+        }
+    }
+
+    /// A recording has no volume here. Its program changes the samples itself.
+    pub fn set_gain(&mut self, v: f32) -> bool {
+        match self {
+            Self::Plays(s) => s.set_gain(v),
+            Self::Records(_) => false,
+        }
+    }
+
+    pub fn port(&mut self) -> &mut P {
+        match self {
+            Self::Plays(s) => s.port(),
+            Self::Records(t) => t.port(),
+        }
+    }
+}
+
 pub struct Mixer<P> {
     device: Format,
-    streams: Vec<(StreamId, Box<Stream<P>>)>,
+    streams: Vec<(StreamId, Member<P>)>,
     /// kept here, because the list may have got more room than was asked for
     most_streams: usize,
     most_bytes: usize,
@@ -47,9 +118,9 @@ impl<P: Port> Mixer<P> {
         self.mixed
     }
 
-    /// At least one stream takes frames.
+    /// At least one stream plays. Recordings alone do not keep the device going, as on Windows.
     pub fn is_running(&self) -> bool {
-        self.streams.iter().any(|(_, s)| s.state() == State::Running)
+        self.streams.iter().any(|(_, s)| matches!(s, Member::Plays(_)) && s.state() == State::Running)
     }
 
     /// The device has gone on without us: the next period will be heard this many frames later.
@@ -62,7 +133,8 @@ impl<P: Port> Mixer<P> {
     }
 
     /// Gives the stream back if there is no room or the number is taken.
-    pub fn add(&mut self, id: StreamId, stream: Box<Stream<P>>) -> Result<(), Box<Stream<P>>> {
+    pub fn add(&mut self, id: StreamId, stream: impl Into<Member<P>>) -> Result<(), Member<P>> {
+        let stream = stream.into();
         let bytes = self.bytes.saturating_add(stream.bytes());
         if self.streams.len() >= self.most_streams || bytes > self.most_bytes || self.get(id).is_some() {
             return Err(stream);
@@ -73,18 +145,18 @@ impl<P: Port> Mixer<P> {
     }
 
     /// The stream goes back to the caller, because freeing memory does not belong on the mixing thread.
-    pub fn remove(&mut self, id: StreamId) -> Option<Box<Stream<P>>> {
+    pub fn remove(&mut self, id: StreamId) -> Option<Member<P>> {
         let at = self.streams.iter().position(|s| s.0 == id)?;
         let s = self.streams.swap_remove(at).1;
         self.bytes -= s.bytes();
         Some(s)
     }
 
-    pub fn get(&mut self, id: StreamId) -> Option<&mut Stream<P>> {
-        self.streams.iter_mut().find(|s| s.0 == id).map(|s| &mut *s.1)
+    pub fn get(&mut self, id: StreamId) -> Option<&mut Member<P>> {
+        self.streams.iter_mut().find(|s| s.0 == id).map(|s| &mut s.1)
     }
 
-    pub fn each(&mut self, mut f: impl FnMut(&mut Stream<P>)) {
+    pub fn each(&mut self, mut f: impl FnMut(&mut Member<P>)) {
         self.streams.iter_mut().for_each(|(_, s)| f(s));
     }
 
@@ -94,10 +166,17 @@ impl<P: Port> Mixer<P> {
         let late = self.limiter.as_ref().map_or(0, |l| l.delay_frames() as u64);
         let now = Moment { mixed: self.mixed + late, played, time };
         for (_, s) in &mut self.streams {
-            s.period(&mut self.mix, self.device.channels(), now);
+            if let Member::Plays(s) = s {
+                s.period(&mut self.mix, self.device.channels(), now);
+            }
         }
         if let Some(l) = &mut self.limiter {
             l.process(&mut self.mix);
+        }
+        for (_, s) in &mut self.streams {
+            if let Member::Records(t) = s {
+                t.period(&self.mix, time);
+            }
         }
         let frames = encode(self.device.sample(), &self.mix, out) / self.device.channels();
         self.mixed += u64::from(self.period_frames());
@@ -129,6 +208,9 @@ mod tests {
         }
         fn copy(&mut self, offset: usize, out: &mut [u8]) {
             out.copy_from_slice(&self.0.borrow().ring[offset..offset + out.len()]);
+        }
+        fn store(&mut self, offset: usize, samples: &[u8]) {
+            self.0.borrow_mut().ring[offset..offset + samples.len()].copy_from_slice(samples);
         }
         fn publish(&mut self, status: Status) {
             self.0.borrow_mut().status = status;
@@ -201,6 +283,27 @@ mod tests {
         }
         let p = p.borrow();
         assert_eq!((p.status.consumed, p.status.lost, p.signals), (24000, 0, 50));
+    }
+
+    #[test]
+    fn a_recording_hears_all_streams_together() {
+        let mut m = Mixer::new(device(), PERIOD, 4, usize::MAX, false).unwrap();
+        let r = Rc::new(RefCell::new(Program { ring: std::vec![0; 960 * 4], counter: 0, status: Status::default(), signals: 0 }));
+        assert!(m.add(id(9), Box::new(Tap::new(Side(r.clone()), device(), NonZeroU32::new(960).unwrap(), device(), PERIOD).unwrap())).is_ok());
+        assert!(m.get(id(9)).unwrap().start() && !m.is_running(), "it does not keep the device going");
+        let (a, b) = (open(&mut m, 1, device(), 960), open(&mut m, 2, device(), 960));
+        write(&a, 2, [1000; 480]);
+        write(&b, 2, [300; 480]);
+        assert_eq!(period(&mut m, 7), [1300; 480]);
+        let heard = |p: &Rc<RefCell<Program>>| p.borrow().ring.chunks(2).take(960).map(|v| i16::from_le_bytes([v[0], v[1]])).collect::<Vec<_>>();
+        assert_eq!(heard(&r), [1300; 960]);
+        assert_eq!((r.borrow().status.consumed, r.borrow().status.time, r.borrow().signals), (480, 70, 1));
+        // a broken one does not disturb the others
+        r.borrow_mut().counter = 5000;
+        write(&a, 2, [1000; 480]);
+        assert_eq!(period(&mut m, 7), [1000; 480]);
+        assert_eq!(m.get(id(9)).unwrap().state(), State::Faulted);
+        assert!(m.remove(id(9)).is_some() && m.is_running());
     }
 
     #[test]

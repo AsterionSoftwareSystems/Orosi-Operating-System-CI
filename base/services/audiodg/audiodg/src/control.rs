@@ -66,8 +66,9 @@ impl Endpoints {
                 if self.open.iter().any(|e| e.has(stream)) {
                     return Answer::WrongState;
                 }
-                let Some(endpoint) = self.open.iter_mut().find(|e| e.number() == number && flow == Flow::Playback) else { return Answer::DeviceFailed };
-                match StreamPort::open(engine, client, format, capacity, endpoint.period_frames()) {
+                let Some(endpoint) = self.open.iter_mut().find(|e| e.number() == number && flow != Flow::Capture) else { return Answer::DeviceFailed };
+                match StreamPort::open(engine, client, format, capacity, endpoint.period_frames(), flow == Flow::Loopback) {
+                    Ok(port) if flow == Flow::Loopback => endpoint.record(stream, port, format, capacity),
                     Ok(port) => endpoint.add(stream, port, format, capacity),
                     Err(_) => Answer::NoMemory,
                 }

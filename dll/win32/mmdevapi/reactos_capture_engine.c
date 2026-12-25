@@ -79,8 +79,23 @@ struct reactos_shared_capture_sink
     WAVEFORMATEXTENSIBLE format;
 };
 
+#ifdef OROSI_AUDIO_CLIENT
+/* What a device plays comes from the audio service, see orosi-audio-client */
+struct orosi_audio_recorder;
+HRESULT orosi_audio_record_create(DWORD index, const WAVEFORMATEXTENSIBLE *format, UINT32 frames, struct orosi_audio_recorder **recorder);
+void orosi_audio_record_release(struct orosi_audio_recorder *recorder);
+HRESULT orosi_audio_record_start(struct orosi_audio_recorder *recorder);
+void orosi_audio_record_stop(struct orosi_audio_recorder *recorder);
+void orosi_audio_record_look(struct orosi_audio_recorder *recorder);
+BOOL orosi_audio_record_is_over(const struct orosi_audio_recorder *recorder);
+UINT32 orosi_audio_record_read(struct orosi_audio_recorder *recorder, BYTE *data, UINT32 frames, struct reactos_shared_capture_read_result *result);
+#endif
+
 struct reactos_shared_capture_client
 {
+#ifdef OROSI_AUDIO_CLIENT
+    struct orosi_audio_recorder *recorder;
+#endif
     struct reactos_shared_capture_sink *endpoint;
     DWORD slot_index;
     LONG exclusive_generation;
@@ -484,6 +499,18 @@ reactos_shared_capture_create(
     new_client = calloc(1, sizeof(*new_client));
     if (!new_client)
         return E_OUTOFMEMORY;
+#ifdef OROSI_AUDIO_CLIENT
+    if (loopback)
+    {
+        /* Half a second */
+        hr = orosi_audio_record_create(endpoint_index, format, format->Format.nSamplesPerSec / 2, &new_client->recorder);
+        if (FAILED(hr))
+            free(new_client);
+        else
+            *client = new_client;
+        return hr;
+    }
+#endif
     hr = acquire_endpoint(endpoint_index, loopback, format, transport_ops, &endpoint);
     if (FAILED(hr))
     {
@@ -537,6 +564,14 @@ reactos_shared_capture_release(struct reactos_shared_capture_client *client)
 {
     struct reactos_shared_capture_sink *endpoint = client->endpoint;
 
+#ifdef OROSI_AUDIO_CLIENT
+    if (client->recorder)
+    {
+        orosi_audio_record_release(client->recorder);
+        free(client);
+        return;
+    }
+#endif
     reactos_shared_capture_stop(client);
     if (lock_region(endpoint))
     {
@@ -554,10 +589,14 @@ HRESULT
 reactos_shared_capture_start(struct reactos_shared_capture_client *client)
 {
     struct reactos_shared_capture_sink *endpoint = client->endpoint;
-    struct shared_capture_region *region = endpoint->region;
+    struct shared_capture_region *region = endpoint ? endpoint->region : NULL;
     BOOL become_owner;
     HRESULT hr = S_OK;
 
+#ifdef OROSI_AUDIO_CLIENT
+    if (client->recorder)
+        return orosi_audio_record_start(client->recorder);
+#endif
     EnterCriticalSection(&endpoint->transport_lock);
     if (!lock_region(endpoint))
     {
@@ -597,10 +636,17 @@ void
 reactos_shared_capture_stop(struct reactos_shared_capture_client *client)
 {
     struct reactos_shared_capture_sink *endpoint = client->endpoint;
-    struct shared_capture_region *region = endpoint->region;
+    struct shared_capture_region *region = endpoint ? endpoint->region : NULL;
     BOOL local_clients = FALSE;
     UINT32 index;
 
+#ifdef OROSI_AUDIO_CLIENT
+    if (client->recorder)
+    {
+        orosi_audio_record_stop(client->recorder);
+        return;
+    }
+#endif
     EnterCriticalSection(&endpoint->transport_lock);
     if (!lock_region(endpoint))
     {
@@ -627,10 +673,17 @@ void
 reactos_shared_capture_service_device(struct reactos_shared_capture_client *client)
 {
     struct reactos_shared_capture_sink *endpoint = client->endpoint;
-    struct shared_capture_region *region = endpoint->region;
+    struct shared_capture_region *region = endpoint ? endpoint->region : NULL;
     ULONGLONG now = GetTickCount64();
     BOOL become_owner = FALSE;
 
+#ifdef OROSI_AUDIO_CLIENT
+    if (client->recorder)
+    {
+        orosi_audio_record_look(client->recorder);
+        return;
+    }
+#endif
     EnterCriticalSection(&endpoint->transport_lock);
     if (lock_region(endpoint))
     {
@@ -652,6 +705,10 @@ reactos_shared_capture_service_device(struct reactos_shared_capture_client *clie
 BOOL
 reactos_shared_capture_invalidated(const struct reactos_shared_capture_client *client)
 {
+#ifdef OROSI_AUDIO_CLIENT
+    if (client->recorder)
+        return orosi_audio_record_is_over(client->recorder);
+#endif
     return InterlockedCompareExchange(&client->endpoint->region->exclusive_generation, 0, 0) != client->exclusive_generation;
 }
 
@@ -663,11 +720,15 @@ reactos_shared_capture_read(
     struct reactos_shared_capture_read_result *result)
 {
     struct reactos_shared_capture_sink *endpoint = client->endpoint;
-    struct shared_capture_region *region = endpoint->region;
-    UINT32 frame_size = endpoint->frame_size;
+    struct shared_capture_region *region = endpoint ? endpoint->region : NULL;
+    UINT32 frame_size = endpoint ? endpoint->frame_size : 0;
     UINT32 offset, first;
     UINT64 available, write_position;
 
+#ifdef OROSI_AUDIO_CLIENT
+    if (client->recorder)
+        return orosi_audio_record_read(client->recorder, data, frames, result);
+#endif
     ZeroMemory(result, sizeof(*result));
     if (!lock_region(endpoint))
         return 0;

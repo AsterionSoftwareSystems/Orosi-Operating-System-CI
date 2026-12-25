@@ -49,7 +49,7 @@ pub trait Host {
     fn end(&mut self, engine: &Self::Engine);
     fn ended(&mut self, engine: &Self::Engine, ms: u32) -> bool;
     /// Makes both sections: one page that the engine writes, and this many bytes that the program writes.
-    fn make(&mut self, bytes: usize) -> Option<Self::Stream>;
+    fn make(&mut self, bytes: usize, flow: Flow) -> Option<Self::Stream>;
     /// Handles for the engine: the section it writes, and the section it reads.
     fn give(&mut self, engine: &Self::Engine, stream: &Self::Stream) -> Option<(HandleNumber, HandleNumber)>;
     fn give_event(&mut self, engine: &Self::Engine, stream: &Self::Stream) -> Option<HandleNumber>;
@@ -107,6 +107,8 @@ pub enum Error {
     WrongState,
     /// Weaker programs may not use a device alone. Windows was not measured here; this is our own careful choice.
     NotAllowed,
+    /// This program may not record.
+    NoRight,
     /// The caller has no such stream.
     Unknown,
     BadRequest,
@@ -145,6 +147,8 @@ struct Entry<S> {
     process: u64,
     alive: bool,
     running: bool,
+    /// A recording gets nothing while nothing plays, so standing still is no hang.
+    records: bool,
     /// starts anew when the stream starts, so that a program cannot make a healthy engine look like one that hangs
     watch: Watch,
     stream: S,
@@ -196,7 +200,7 @@ impl<H: Host> Hub<H> {
     }
 
     /// The number of the stream, the period of the device in frames, and the stream. `now` is in milliseconds and never goes back.
-    pub fn open(&mut self, who: Who, number: DeviceNumber, format: Format, capacity: NonZeroU32, now: u64) -> Result<(StreamId, u32, &H::Stream), Error> {
+    pub fn open(&mut self, who: Who, number: DeviceNumber, flow: Flow, format: Format, capacity: NonZeroU32, now: u64) -> Result<(StreamId, u32, &H::Stream), Error> {
         let bytes = section_bytes(capacity.get(), format.frame_bytes()).ok_or(Error::Memory)?;
         let id = self.last.checked_add(1).and_then(NonZeroU64::new).ok_or(Error::Streams)?;
         let device = self.used(number).and_then(|u| u.open).map(|d| d.1).or_else(|| self.host.device(number)).ok_or(Error::NoDevice)?;
@@ -211,7 +215,7 @@ impl<H: Host> Hub<H> {
             Full::Memory => Error::Memory,
         })?;
         self.last = id.get();
-        let made = self.open_counted(who, id, number, device, format, capacity, bytes, now);
+        let made = self.open_counted(who, id, number, device, flow, format, capacity, bytes, now);
         if made.is_err() {
             self.limits.give_back(id.get());
             self.rest(number, now);
@@ -221,7 +225,7 @@ impl<H: Host> Hub<H> {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn open_counted(&mut self, who: Who, id: StreamId, number: DeviceNumber, device: Device, format: Format, capacity: NonZeroU32, bytes: usize, now: u64) -> Result<(), Error> {
+    fn open_counted(&mut self, who: Who, id: StreamId, number: DeviceNumber, device: Device, flow: Flow, format: Format, capacity: NonZeroU32, bytes: usize, now: u64) -> Result<(), Error> {
         self.run(now)?;
         // the old engine may have ended just now, and Windows may be taking the device away
         if self.used(number).is_none_or(|u| u.open.is_none()) && self.host.device(number).is_none() {
@@ -232,17 +236,17 @@ impl<H: Host> Hub<H> {
         if !self.limits.work_fits(id.get(), work) {
             return Err(Error::Streams);
         }
-        let stream = self.host.make(bytes).ok_or(Error::Memory)?;
+        let stream = self.host.make(bytes, flow).ok_or(Error::Memory)?;
         let engine = self.engine.as_ref().ok_or(Error::NotRunning)?;
         let Some((engine_section, client_section)) = self.host.give(engine, &stream) else {
             // one of the two may be there already, and nobody would close it
             self.lost(now, true);
             return Err(Error::Invalidated);
         };
-        let command = Command::Open { stream: id, endpoint, flow: Flow::Playback, format, capacity, engine_section, client_section };
+        let command = Command::Open { stream: id, endpoint, flow, format, capacity, engine_section, client_section };
         self.ask(number, command, now)?;
         let place = self.streams.iter_mut().find(|e| e.is_none()).ok_or(Error::Streams)?;
-        *place = Some(Entry { id, device: number, process: who.process, alive: true, running: false, watch: Watch::default(), stream });
+        *place = Some(Entry { id, device: number, process: who.process, alive: true, running: false, records: flow != Flow::Playback, watch: Watch::default(), stream });
         Ok(())
     }
 
@@ -449,7 +453,7 @@ impl<H: Host> Hub<H> {
             if mark == Mark::NoDevice {
                 failed = Some(e.device);
             }
-            if e.running {
+            if e.running && !e.records {
                 if e.watch.slice(if let Mark::At(m) = mark { Some(m) } else { None }) {
                     several |= hangs.is_some_and(|d| d != e.device);
                     hangs = Some(e.device);
@@ -646,7 +650,7 @@ mod tests {
         fn ended(&mut self, engine: &u32, _: u32) -> bool {
             self.dead.contains(engine)
         }
-        fn make(&mut self, _: usize) -> Option<u32> {
+        fn make(&mut self, _: usize, _: Flow) -> Option<u32> {
             self.made += 1;
             Some(self.made)
         }
@@ -681,7 +685,7 @@ mod tests {
     }
 
     fn on(h: &mut Hub<Fake>, who: Who, device: u32, now: u64) -> Result<StreamId, Error> {
-        h.open(who, NonZeroU32::new(device).unwrap(), Format::parse(&PCM).unwrap(), NonZeroU32::new(4800).unwrap(), now).map(|(id, _, _)| id)
+        h.open(who, NonZeroU32::new(device).unwrap(), Flow::Playback, Format::parse(&PCM).unwrap(), NonZeroU32::new(4800).unwrap(), now).map(|(id, _, _)| id)
     }
 
     #[test]
@@ -1149,7 +1153,7 @@ mod tests {
         let mut h = hub();
         // room for ten: one program may take six
         h.host.next_device = Some(Ok(Answer::Opened(NonZeroU32::new(one as u32 * 10).unwrap())));
-        let more = |h: &mut Hub<Fake>, who| h.open(who, FIRST, big, NonZeroU32::new(1920).unwrap(), 0).map(|(id, _, _)| id);
+        let more = |h: &mut Hub<Fake>, who| h.open(who, FIRST, Flow::Playback, big, NonZeroU32::new(1920).unwrap(), 0).map(|(id, _, _)| id);
         let mine: Vec<_> = (0..6).map(|_| more(&mut h, A).unwrap()).collect();
         assert_eq!(more(&mut h, A), Err(Error::Streams));
         assert_eq!((h.host.commands.len(), h.host.made), (6, 6), "the engine did not hear of it");

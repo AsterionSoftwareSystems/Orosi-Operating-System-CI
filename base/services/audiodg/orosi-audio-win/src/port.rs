@@ -21,11 +21,13 @@ pub struct StreamPort {
 }
 
 impl StreamPort {
-    /// Maps both sections and fills in the head of the engine's page. The handles are closed, the memory stays.
-    pub fn open(engine: Handle, client: Handle, format: Format, capacity: NonZeroU32, period: u32) -> Result<Self, SystemError> {
+    /// Maps both sections and fills in the head of the engine's page. The handles are closed, the memory stays. The samples
+    /// follow the page of the side that writes them, which is the engine for a recording.
+    pub fn open(engine: Handle, client: Handle, format: Format, capacity: NonZeroU32, period: u32, records: bool) -> Result<Self, SystemError> {
         const INVALID_PARAMETER: u32 = 87;
         let bytes = section_bytes(capacity.get(), format.frame_bytes()).ok_or(SystemError(INVALID_PARAMETER))?;
-        let p = Self { engine: Shared::map(&engine, PAGE, Access::Write)?, client: Shared::map(&client, bytes, Access::Read)?, event: None, sequence: 0, last: None };
+        let (own, other) = if records { (bytes, PAGE) } else { (PAGE, bytes) };
+        let p = Self { engine: Shared::map(&engine, own, Access::Write)?, client: Shared::map(&client, other, Access::Read)?, event: None, sequence: 0, last: None };
         for (at, v) in [
             (offset_of!(EnginePage, version), VERSION),
             (offset_of!(EnginePage, capacity_frames), capacity.get()),
@@ -59,6 +61,10 @@ impl Port for StreamPort {
 
     fn copy(&mut self, offset: usize, out: &mut [u8]) {
         self.client.read(PAGE + offset, out);
+    }
+
+    fn store(&mut self, offset: usize, samples: &[u8]) {
+        self.engine.write(PAGE + offset, samples);
     }
 
     fn publish(&mut self, s: Status) {

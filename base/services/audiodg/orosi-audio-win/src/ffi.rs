@@ -41,6 +41,7 @@ pub const GENERIC_READ: u32 = 0x8000_0000;
 pub const GENERIC_WRITE: u32 = 0x4000_0000;
 pub const OPEN_EXISTING: u32 = 3;
 
+pub const TOKEN_DUPLICATE: u32 = 2;
 pub const TOKEN_QUERY: u32 = 8;
 pub const TOKEN_USER: u32 = 1;
 pub const TOKEN_SESSION_ID: u32 = 12;
@@ -156,6 +157,8 @@ const _: () = assert!(size_of::<StartupInfoEx>() == 72 && size_of::<ExtendedLimi
 
 #[link(name = "advapi32")]
 extern "system" {
+    pub fn AccessCheck(descriptor: *const c_void, token: Raw, access: u32, mapping: *const u32, privileges: *mut c_void, bytes: *mut u32, granted: *mut u32, passed: *mut i32) -> i32;
+    pub fn DuplicateToken(h: Raw, level: u32, copy: *mut Raw) -> i32;
     pub fn ConvertStringSecurityDescriptorToSecurityDescriptorW(text: *const u16, revision: u32, to: *mut Raw, bytes: *mut u32) -> i32;
     pub fn CreateProcessAsUserW(token: Raw, program: *const u16, line: *mut u16, process: *const SecurityAttributes, thread: *const SecurityAttributes,
         inherit: i32, flags: u32, environment: *const c_void, directory: *const u16, startup: *const StartupInfoEx, made: *mut ProcessInformation) -> i32;

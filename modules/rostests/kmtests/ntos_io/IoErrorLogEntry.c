@@ -10,21 +10,19 @@
 #define NDEBUG
 #include <debug.h>
 
-START_TEST(IoErrorLogEntry)
+static
+VOID
+WriteEntry(
+    _In_ PVOID IoObject,
+    _In_ ULONG UniqueValue)
 {
     static const WCHAR First[] = L"\\Device\\KmtestErrorLog";
     static const WCHAR Second[] = L"kmtest insertion string";
     PIO_ERROR_LOG_PACKET Packet;
     UCHAR Size;
 
-    if (skip(KmtDriverObject != NULL, "no kmtest driver object\n"))
-        return;
-
-    ok(IoAllocateErrorLogEntry(KmtDriverObject, ERROR_LOG_MAXIMUM_SIZE + 1) == NULL,
-       "an entry above ERROR_LOG_MAXIMUM_SIZE was allocated\n");
-
     Size = (UCHAR)(FIELD_OFFSET(IO_ERROR_LOG_PACKET, DumpData) + sizeof(ULONG) + sizeof(First) + sizeof(Second));
-    Packet = IoAllocateErrorLogEntry(KmtDriverObject, Size);
+    Packet = IoAllocateErrorLogEntry(IoObject, Size);
     ok(Packet != NULL, "IoAllocateErrorLogEntry(%u) failed\n", Size);
     if (Packet == NULL)
         return;
@@ -33,7 +31,7 @@ START_TEST(IoErrorLogEntry)
     ok_eq_uint(Packet->NumberOfStrings, 0);
     Packet->ErrorCode = STATUS_DEVICE_NOT_READY;
     Packet->FinalStatus = STATUS_UNSUCCESSFUL;
-    Packet->UniqueErrorValue = 0x4B4D5445;
+    Packet->UniqueErrorValue = UniqueValue;
     Packet->DumpDataSize = sizeof(ULONG);
     Packet->DumpData[0] = 0x12345678;
     Packet->NumberOfStrings = 2;
@@ -41,4 +39,19 @@ START_TEST(IoErrorLogEntry)
     RtlCopyMemory((PUCHAR)Packet + Packet->StringOffset, First, sizeof(First));
     RtlCopyMemory((PUCHAR)Packet + Packet->StringOffset + sizeof(First), Second, sizeof(Second));
     IoWriteErrorLogEntry(Packet);
+}
+
+START_TEST(IoErrorLogEntry)
+{
+    if (skip(KmtDriverObject != NULL, "no kmtest driver object\n"))
+        return;
+
+    ok(IoAllocateErrorLogEntry(KmtDriverObject, ERROR_LOG_MAXIMUM_SIZE + 1) == NULL,
+       "an entry above ERROR_LOG_MAXIMUM_SIZE was allocated\n");
+
+    WriteEntry(KmtDriverObject, 0x4B4D5445);
+
+    if (skip(KmtDriverObject->DeviceObject != NULL, "no kmtest device object\n"))
+        return;
+    WriteEntry(KmtDriverObject->DeviceObject, 0x4B4D5446);
 }

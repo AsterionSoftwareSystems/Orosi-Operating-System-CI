@@ -219,6 +219,12 @@ IopLogWorker(IN PVOID Parameter)
         ErrorMessage->TimeStamp = LogEntry->TimeStamp;
         ErrorMessage->Type = IO_TYPE_ERROR_MESSAGE;
 
+        if (Packet->StringOffset > LogEntry->Size - sizeof(ERROR_LOG_ENTRY))
+        {
+            Packet->NumberOfStrings = 0;
+            ErrorMessage->EntryData.NumberOfStrings = 0;
+        }
+
         /* Check if this message has any strings */
         if (Packet->NumberOfStrings)
         {
@@ -343,7 +349,7 @@ IopLogWorker(IN PVOID Parameter)
             /* We do, query its name */
             Status = ObQueryNameString(LogEntry->DeviceObject,
                                        ObjectNameInfo,
-                                       sizeof(Buffer) - DriverNameLength,
+                                       sizeof(Buffer),
                                        &ReturnedLength);
             if (!NT_SUCCESS(Status) || (ObjectNameInfo->Name.Length == 0))
             {
@@ -365,12 +371,8 @@ IopLogWorker(IN PVOID Parameter)
                                                    ObjectNameInfo,
                                                    ReturnedLength,
                                                    &ReturnedLength);
-                        if (NT_SUCCESS(Status))
-                        {
-                            /* Success, update the information */
-                            ObjectNameInfo->Name.Length =
-                                IO_ERROR_OBJECT_NAMES_LENGTH - (USHORT)DriverNameLength;
-                        }
+                        if (!NT_SUCCESS(Status))
+                            RtlInitEmptyUnicodeString(&ObjectNameInfo->Name, L"", 0);
                     }
                 }
             }

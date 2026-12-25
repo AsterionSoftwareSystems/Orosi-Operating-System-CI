@@ -65,6 +65,8 @@ pub struct Stream<P> {
     map: Matrix,
     gain: Gain,
     history: History,
+    /// device frames by which the rate converter is late
+    late: u64,
     /// value of the counter at the last reset
     base: u64,
     heard: u64,
@@ -102,6 +104,7 @@ impl<P: Port> Stream<P> {
             map: Matrix::new(format.channels(), format.mask(), device.channels(), device.mask()).ok_or(Refused::Unsupported)?,
             gain: Gain::full(),
             history: History::default(),
+            late: resampler.as_ref().map_or(0, |r| r.delay_frames() as u64 * u64::from(device.rate()) / u64::from(format.rate())),
             base: 0,
             heard: 0,
             time: 0,
@@ -219,10 +222,10 @@ impl<P: Port> Stream<P> {
         self.gain.apply(source, channels);
         self.map.apply(source, mapped);
         add(mix, mapped);
-        if got > 0 {
-            let part = (frames as u64 * got as u64).div_ceil(want as u64);
-            let late = self.resampler.as_ref().map_or(0, |r| r.delay_frames() as u64 * frames as u64 / want as u64);
-            self.history.note((mixed + late, mixed + late + part), (from - self.base, from - self.base + got as u64));
+        // at a very low rate a period can need no new frame, which is not a gap
+        if got > 0 || want == 0 {
+            let part = if got == want { frames as u64 } else { (frames as u64 * got as u64).div_ceil(want as u64) };
+            self.history.note((mixed, mixed + part), (from - self.base, from - self.base + got as u64), self.late);
         }
         Ok(())
     }

@@ -1065,7 +1065,7 @@ static BOOL is_float_format(const WAVEFORMATEX *fmt)
     return IsEqualGUID(&ext->SubFormat, &KSDATAFORMAT_SUBTYPE_IEEE_FLOAT);
 }
 
-static HRESULT validate_pcm_format(const WAVEFORMATEX *fmt)
+static HRESULT validate_pcm_format_up_to(const WAVEFORMATEX *fmt, DWORD max_rate)
 {
     WORD valid_bits;
     UINT block_align;
@@ -1075,7 +1075,7 @@ static HRESULT validate_pcm_format(const WAVEFORMATEX *fmt)
 
     valid_bits = valid_bits_from_format(fmt);
     if (!fmt->nChannels || !fmt->nSamplesPerSec ||
-        fmt->nSamplesPerSec > 192000 || !valid_bits ||
+        fmt->nSamplesPerSec > max_rate || !valid_bits ||
         valid_bits > fmt->wBitsPerSample ||
         (fmt->wBitsPerSample != 8 && fmt->wBitsPerSample != 16 &&
          fmt->wBitsPerSample != 24 && fmt->wBitsPerSample != 32))
@@ -1090,16 +1090,22 @@ static HRESULT validate_pcm_format(const WAVEFORMATEX *fmt)
     return S_OK;
 }
 
+static HRESULT validate_pcm_format(const WAVEFORMATEX *fmt)
+{
+    return validate_pcm_format_up_to(fmt, 192000);
+}
+
 static HRESULT validate_render_client_format(const WAVEFORMATEX *fmt)
 {
+    const DWORD max_rate = ENGINE_CONVERTS ? 384000 : 192000;
     UINT block_align;
 
     if (is_pcm_format(fmt))
-        return validate_pcm_format(fmt);
+        return validate_pcm_format_up_to(fmt, max_rate);
 
     if (!is_float_format(fmt) || fmt->wBitsPerSample != 32 ||
         valid_bits_from_format(fmt) != 32 || !fmt->nChannels ||
-        !fmt->nSamplesPerSec || fmt->nSamplesPerSec > 192000)
+        !fmt->nSamplesPerSec || fmt->nSamplesPerSec > max_rate)
     {
         return AUDCLNT_E_UNSUPPORTED_FORMAT;
     }

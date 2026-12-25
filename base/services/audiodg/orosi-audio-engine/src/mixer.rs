@@ -452,7 +452,7 @@ mod tests {
 
     #[test]
     fn other_rates_and_channels_keep_time() {
-        for (rate, channels) in [(44100, 2), (44100, 1), (22050, 6), (96000, 2), (8000, 1), (384000, 8)] {
+        for (rate, channels) in [(44100, 2), (44100, 1), (22050, 6), (96000, 2), (8000, 1), (384000, 8), (1000, 2), (100, 2)] {
             let f = format(rate, channels, false);
             let mut m = Mixer::new(device(), PERIOD, 1, usize::MAX, false).unwrap();
             let p = open(&mut m, 1, f, rate / 10);
@@ -466,7 +466,8 @@ mod tests {
             assert!(last.iter().all(|v| (7990..=8010).contains(v)), "{rate} {channels}: {:?}", &last[..8]);
             assert_eq!(s.lost, 0, "{rate} {channels}");
             assert!(s.consumed.abs_diff(u64::from(rate)) <= 1 + u64::from(rate) / 48000, "{rate} {channels}: {}", s.consumed);
-            assert!(s.heard <= s.consumed && s.heard + u64::from(rate) / 40 > s.consumed, "{rate} {channels}: {s:?}");
+            // the rate converter itself is late by 39 frames of the program
+            assert!(s.heard <= s.consumed && s.heard + u64::from(rate) / 40 + 40 > s.consumed, "{rate} {channels}: {s:?}");
         }
     }
 

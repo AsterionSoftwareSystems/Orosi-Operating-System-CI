@@ -172,6 +172,9 @@ EHCI_InitializeQH(IN PEHCI_EXTENSION EhciExtension,
     {
         QH->sqh.HwQH.EndpointCaps.HubAddr = 0;
         QH->sqh.HwQH.EndpointCaps.PortNumber = 0;
+
+        if (EndpointProperties->TransferType == USBPORT_TRANSFER_TYPE_INTERRUPT)
+            QH->sqh.HwQH.EndpointCaps.PipeMultiplier = min(EndpointProperties->TransactionPerMicroframe, 3);
     }
     else
     {

@@ -237,10 +237,25 @@ cp "$image" "$workdir/before"
 "$driver" --check "$image" --fix >/dev/null 2>&1 && fail "$name: accepted"
 cmp -s "$image" "$workdir/before" || fail "$name: the check wrote to the volume"
 
-# The first records are not replaced from the mirror: the volume stays as it is.
-for number in 0 3; do
+# Without a sound record of every system file nothing may be repaired: the volume stays as it is.
+for number in 0 1 2 3 4 5 6 7 8 9 10 11; do
     name="record $number"
     cp "$base" "$image"
+    python3 -I "$workdir/log.py" tear "$image" "$number" file0
+    cp "$image" "$workdir/before"
+    result=$("$driver" --reports-dirty "$image" 2>/dev/null || true)
+    [ "$result" != dirty ] || fail "$name: a mount asks for the check"
+    "$driver" --check "$image" --fix >/dev/null 2>&1 && fail "$name: accepted"
+    cmp -s "$image" "$workdir/before" || fail "$name: the check wrote to the volume"
+done
+
+name=whole
+cp "$base" "$image"
+finish "$image" ""
+cp "$image" "$workdir/closed.ntfs"
+for number in 1 4 5 6 7 8 9 10 11; do
+    name="record $number, no log"
+    cp "$workdir/closed.ntfs" "$image"
     python3 -I "$workdir/log.py" tear "$image" "$number"
     cp "$image" "$workdir/before"
     "$driver" --check "$image" --fix >/dev/null 2>&1 && fail "$name: accepted"

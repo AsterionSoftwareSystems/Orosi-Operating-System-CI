@@ -6,7 +6,6 @@
  */
 
 #include "precomp.h"
-#include <versionhelpers.h>
 
 #define HEIGHT_COUNT 4
 
@@ -225,7 +224,6 @@ START_TEST(DrawTextLength)
                 Params.uiLengthDrawn = 777;
                 wcscpy(Buffer, s_Tests[t].Text);
                 Lines = DrawTextExW(Dc, Buffer, -1, &Rect, s_Flags[f], &Params) / Metrics.tmHeight;
-                todo_if(IsReactOS() && t == 0 && s_Flags[f] == (DT_END_ELLIPSIS | DT_WORDBREAK) && h == 0)
                 ok(Lines == s_Tests[t].Expected[f][h].Lines && Params.uiLengthDrawn == s_Tests[t].Expected[f][h].Drawn,
                    "text %d flags %x height %d: %d lines, %u characters, expected %u and %u\n", t, s_Flags[f], Height,
                    Lines, Params.uiLengthDrawn, s_Tests[t].Expected[f][h].Lines, s_Tests[t].Expected[f][h].Drawn);
@@ -244,9 +242,35 @@ START_TEST(DrawTextLength)
         Params.uiLengthDrawn = 777;
         wcscpy(Buffer, s_Narrow[t].Text);
         DrawTextExW(Dc, Buffer, -1, &Rect, s_Narrow[t].Flags, &Params);
-        todo_if(IsReactOS() && t == 9)
         ok(Params.uiLengthDrawn == s_Narrow[t].Drawn, "narrow %d: %u characters, expected %u\n",
            t, Params.uiLengthDrawn, s_Narrow[t].Drawn);
+    }
+
+    /* Return value: an empty text gives 1 unless it is one line; a final line break adds an empty line */
+    {
+        static const struct { PCWSTR Text; UINT Flags; int Ret, Bottom; } s_Ret[] =
+        {
+            { L"", 0, 1, -1 },
+            { L"", DT_CALCRECT, 1, 0 },
+            { L"", DT_SINGLELINE, 16, -1 },
+            { L"abc\n", 0, 32, -1 },
+            { L"abc\r\n", DT_WORDBREAK, 32, -1 },
+            { L"abc\n", DT_CALCRECT, 32, 32 },
+            { L"abc\n", DT_EDITCONTROL, 16, -1 },
+            { L"abc\n", DT_SINGLELINE, 16, -1 },
+            { L"abc\ndef", 0, 32, -1 },
+        };
+        int r, Ret;
+
+        for (r = 0; r < _countof(s_Ret); r++)
+        {
+            SetRect(&Rect, 0, 0, 200, 100);
+            wcscpy(Buffer, s_Ret[r].Text);
+            Ret = DrawTextW(Dc, Buffer, -1, &Rect, s_Ret[r].Flags);
+            ok(Ret == s_Ret[r].Ret, "return %d: %d, expected %d\n", r, Ret, s_Ret[r].Ret);
+            if (s_Ret[r].Bottom >= 0)
+                ok(Rect.bottom == s_Ret[r].Bottom, "return %d: bottom %ld, expected %d\n", r, Rect.bottom, s_Ret[r].Bottom);
+        }
     }
 
     DeleteDC(Dc);

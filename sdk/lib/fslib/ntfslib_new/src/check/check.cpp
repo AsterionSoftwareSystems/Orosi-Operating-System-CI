@@ -3776,7 +3776,7 @@ FindTornExtension(_In_ void* Context, _In_ const AttributeListEx* Entry)
 BOOLEAN
 NtfsSystemRecordsReadable(_In_ PVolume DiskVolume)
 {
-    const ULONG LastRecord = 11;    /* $Extend; empty before NTFS 3.0 */
+    const ULONG LastRecord = DiskVolume->NtfsMajorVersion >= 3 ? 11 : 10;    /* $Extend came with NTFS 3.0 */
     PUCHAR Buffer = new(PagedPool, TAG_NTFS) UCHAR[DiskVolume->MFT->FileRecordSize];
     BOOLEAN Readable = Buffer != NULL;
 
@@ -3787,14 +3787,14 @@ NtfsSystemRecordsReadable(_In_ PVolume DiskVolume)
         ULONG Dropped, DroppedNames;
         BOOLEAN DroppedData;
 
-        Readable = IsRecordReadable(DiskVolume, Number, Buffer);
-        if (!Readable && Number == LastRecord && !*reinterpret_cast<PULONG>(Buffer))
-            Readable = TRUE;
-        else if (Readable && NT_SUCCESS(DiskVolume->MFT->GetFileRecord(Number, &File)))
+        Readable = IsRecordReadable(DiskVolume, Number, Buffer) &&
+                   NT_SUCCESS(DiskVolume->MFT->GetFileRecord(Number, &File));
+        if (Readable)
         {
-            /* A list that cannot be read is left to the check, which rebuilds it from the records. */
-            File->FilterAttributeList(FindTornExtension, &List, FALSE, &Dropped, &DroppedNames, &DroppedData);
-            Readable = !List.Torn;
+            NTSTATUS Status = File->FilterAttributeList(FindTornExtension, &List, FALSE, &Dropped, &DroppedNames, &DroppedData);
+
+            /* No list, or a damaged one, which the check writes again from the records. */
+            Readable = !List.Torn && (NT_SUCCESS(Status) || Status == STATUS_NOT_FOUND || Status == STATUS_FILE_CORRUPT_ERROR);
             delete File;
         }
     }

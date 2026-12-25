@@ -184,6 +184,18 @@ elif command == 'extend':
     p += struct.unpack_from('<H', r, p + 32)[0]
     n, o = r[p] & 15, r[p] >> 4
     img[int.from_bytes(r[p + 1 + n:p + 1 + n + o], 'little', signed=True) * cluster + 2] |= 1
+elif command == 'zero':
+    img[mft + int(sys.argv[3]) * 1024:mft + int(sys.argv[3]) * 1024 + 1024] = bytes(1024)
+elif command == 'where':
+    print('%d-%d' % (log, log + 2 * PAGE))
+elif command == 'damage-page':
+    # Older than the other one, or not readable
+    offset = log + int(sys.argv[3]) * PAGE
+    if sys.argv[4] == 'older':
+        for at in (offset + 0x30, offset + 0x70, offset + 0x78):
+            struct.pack_into('<Q', img, at, struct.unpack_from('<Q', img, at)[0] - 8)
+    else:
+        img[offset + 1022] ^= 0x5a
 elif command == 'mark':
     for page in sys.argv[3:]:
         img[log + int(page) * PAGE:log + int(page) * PAGE + 4] = b'CHKD'
@@ -296,6 +308,17 @@ for number in 1 4 5 6 7 8 9 10 11; do
     cmp -s "$image" "$workdir/before" || fail "$name: the check wrote to the volume"
 done
 
+cp "$base" "$workdir/torn.ntfs"
+python3 -I "$workdir/log.py" tear "$workdir/torn.ntfs" file0 file5 index
+for from in closed torn; do
+    name="record 11, zero, $from"
+    cp "$workdir/$from.ntfs" "$image"
+    python3 -I "$workdir/log.py" zero "$image" 11
+    cp "$image" "$workdir/before"
+    "$driver" --check "$image" --fix >/dev/null 2>&1 && fail "$name: accepted"
+    cmp -s "$image" "$workdir/before" || fail "$name: the check wrote to the volume"
+done
+
 name=extension
 cp "$workdir/closed.ntfs" "$image"
 python3 -I "$workdir/log.py" extend "$image"
@@ -316,8 +339,6 @@ for pages in 0 1 '0 1'; do
 done
 
 # a stop after a write: the first ones, then a sample (LOG_REPAIR_STEP=1 takes all)
-cp "$base" "$workdir/torn.ntfs"
-python3 -I "$workdir/log.py" tear "$workdir/torn.ntfs" file0 file5 index
 writes=0
 stops=0
 while :; do
@@ -332,4 +353,28 @@ while :; do
 done
 [ "$status" = 0 ] || fail "$name: status $status"
 [ "$writes" -gt 10 ] || fail "only $writes writes"
+
+# Every write to the restart pages: stopped before it, after its first sector, and with only the other sectors written.
+# With both pages sound, one of them older, and one not readable.
+range=$(python3 -I "$workdir/log.py" where "$workdir/torn.ntfs")
+for damage in none '0 older' '1 older' '1 unreadable'; do
+    cp "$workdir/torn.ntfs" "$workdir/pages.ntfs"
+    [ "$damage" = none ] || python3 -I "$workdir/log.py" damage-page "$workdir/pages.ntfs" $damage
+    for part in none first last; do
+        writes=0
+        while :; do
+            name="restart pages: $damage, write $writes, part $part"
+            cp "$workdir/pages.ntfs" "$image"
+            status=0
+            LD_PRELOAD="$cut${LD_PRELOAD:+:$LD_PRELOAD}" CUT_AFTER_WRITES=$writes CUT_RANGE=$range CUT_PART=$part \
+                "$driver" --check "$image" --fix >/dev/null 2>&1 || status=$?
+            [ "$status" = 99 ] || break
+            finish "$image" "file0 file5"
+            writes=$((writes + 1))
+            stops=$((stops + 1))
+        done
+        [ "$status" = 0 ] || fail "$name: status $status"
+        [ "$writes" -ge 5 ] || fail "$name: only $writes writes"
+    done
+done
 echo "log repair smoke passed, $stops stops"

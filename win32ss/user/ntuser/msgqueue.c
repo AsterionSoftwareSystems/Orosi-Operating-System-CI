@@ -1870,6 +1870,14 @@ BOOL co_IntProcessMouseMessage(MSG* msg, BOOL* RemoveMessages, BOOL* NotForUs, L
     if ( pwndMsg->head.pti != pti &&  // window thread is not current,
          MessageQueue->cThreads > 1 ) // and is attached...
     {
+        /* A window of this thread let the mouse through. The other thread would give the message
+           back to that window, so nobody would ever take it. */
+        if (hittest == (USHORT)HTTRANSPARENT)
+        {
+            *RemoveMessages = TRUE;
+            return FALSE;
+        }
+
         // This is not for us and we should leave so the other thread can check for messages!!!
         *NotForUs = TRUE;
         *RemoveMessages = FALSE;

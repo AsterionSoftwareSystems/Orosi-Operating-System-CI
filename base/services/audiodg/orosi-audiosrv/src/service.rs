@@ -25,6 +25,7 @@ use orosi_audio_proto::message::{Answer, Command, Flow, HandleNumber, VOLUMES};
 use orosi_audio_win::caller::{give, new_guid, program_path, take_event, Binding, Caller, User, View};
 use orosi_audio_win::child::Rights;
 use orosi_audio_win::handle::{Event, Handle};
+use orosi_audio_win::levels::Levels;
 use orosi_audio_win::lock::{Lock, Once};
 use orosi_audio_win::rpc::{allocate, end, free, serve, stop_listening, Connections, Interface};
 use orosi_audio_win::shared::{section, Access, Shared};
@@ -47,7 +48,7 @@ const CONNECTIONS: Connections = Connections { process: 8, user: 128, weak_user:
 /// Locked only for moments and never while something else is waited for. Where both are needed, the programs are locked first.
 static SESSIONS: Lock<Sessions> = Lock::new(Sessions::new());
 
-struct System(&'static Endpoints);
+struct System(&'static Endpoints, &'static Option<(Handle, Levels)>);
 
 /// Handles and memory of one stream.
 struct Objects {
@@ -67,6 +68,10 @@ impl Host for System {
 
     fn ask(&mut self, engine: &mut Engine, command: Command) -> Result<Answer, Fault> {
         engine.ask(command)
+    }
+
+    fn give_levels(&mut self, engine: &Engine) -> Option<HandleNumber> {
+        engine.give(&self.1.as_ref()?.0, Rights::WriteSection).ok()
     }
 
     fn device(&mut self, number: DeviceNumber) -> Option<Device> {
@@ -217,6 +222,8 @@ struct Service {
     stopping: Lock<bool>,
     thread: Lock<Option<Thread>>,
     endpoints: Endpoints,
+    /// Without them the meters show nothing, and everything else works.
+    levels: Option<(Handle, Levels)>,
 }
 
 static SERVICE: Once<Service> = Once::new();
@@ -310,7 +317,7 @@ impl Service {
     fn run(&'static self) {
         // so that it still notices an engine that uses up the processor
         set_priority(Priority::Highest);
-        let mut hub = Hub::new(System(&self.endpoints));
+        let mut hub = Hub::new(System(&self.endpoints, &self.levels));
         let mut part = 0usize;
         let mut next = milliseconds();
         loop {
@@ -526,6 +533,7 @@ fn start() -> Result<(), u32> {
         stopping: Lock::new(false),
         thread: Lock::new(None),
         endpoints: Endpoints::new().map_err(|e| e.0)?,
+        levels: Levels::new().ok(),
     };
     let service = SERVICE.set(service).map_err(|_| 1056u32)?;
     let thread = Thread::start(|| {
@@ -770,6 +778,46 @@ mod exports {
                 drop(programs);
                 // SAFETY: as promised by the caller.
                 unsafe { reply.write(r) };
+                0
+            }
+            Err(e) => code(e),
+        }
+    }
+
+    /// The peaks of a session before its volumes, or if there is no number, of everything that a device plays.
+    ///
+    /// # Safety
+    /// Called by the RPC runtime, which has checked the context and made the rest.
+    #[no_mangle]
+    pub unsafe extern "C" fn AudioLevels(program: Context, session: u64, device: *const [u16; 64], channels: *mut u32, peaks: *mut [u32; sessions::CHANNELS]) -> i32 {
+        // SAFETY: as promised by the caller. It is not written while the call lasts.
+        let device = unsafe { &*device };
+        let Some(s) = SERVICE.get() else { return code(Error::NotRunning) };
+        let p = program as usize as u64;
+        let table = s.levels.as_ref().map(|l| &l.1);
+        let r = if session != 0 {
+            s.sessions(p, |all, a| all.levels(a, session, |n| table?.stream(n).map(|p| p.values)))
+        } else if let Some(device) = sessions::Device::new(device).filter(|_| device.contains(&0)) {
+            // it says how loud every program of the computer is, so the rule is that for a recording of it
+            match s.programs.lock().with(p, |c, _| c.may_record) {
+                Some(true) => {
+                    let stream = SESSIONS.lock().plays_on(&device);
+                    let p = stream.and_then(|n| table?.device_of(n)).unwrap_or_default();
+                    Ok((p.channels as usize, p.values))
+                }
+                Some(false) => Err(Error::NoRight),
+                None => Err(Error::Unknown),
+            }
+        } else {
+            Err(Error::BadRequest)
+        };
+        match r {
+            Ok((n, values)) => {
+                // SAFETY: as promised by the caller.
+                unsafe {
+                    channels.write(n as u32);
+                    peaks.write(values.map(f32::to_bits));
+                }
                 0
             }
             Err(e) => code(e),

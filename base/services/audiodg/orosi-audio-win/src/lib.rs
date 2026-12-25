@@ -29,6 +29,8 @@ mod ffi;
 #[cfg(all(windows, not(build_machine)))]
 pub mod handle;
 #[cfg(all(windows, not(build_machine)))]
+pub mod levels;
+#[cfg(all(windows, not(build_machine)))]
 mod line;
 #[cfg(all(windows, not(build_machine)))]
 pub mod mixer;

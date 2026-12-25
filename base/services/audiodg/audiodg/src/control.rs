@@ -9,8 +9,10 @@ use crate::endpoint::Endpoint;
 use crate::Exit;
 use orosi_audio_proto::message::{answer_bytes, Answer, Command, EndpointId, Flow, HandleNumber, Request, StreamId, MESSAGE_BYTES};
 use orosi_audio_win::handle::{Event, Handle};
+use orosi_audio_win::levels::{Levels, Owner};
 use orosi_audio_win::pipe::Pipe;
 use orosi_audio_win::port::StreamPort;
+use std::sync::Arc;
 use std::thread::JoinHandle;
 
 /// Works until the service closes the pipe. An error means that the engine cannot go on.
@@ -41,6 +43,7 @@ struct Endpoints {
     devices: Vec<(EndpointId, Device)>,
     /// the highest number so far
     last: u32,
+    levels: Option<Arc<Levels>>,
 }
 
 impl Endpoints {
@@ -52,7 +55,8 @@ impl Endpoints {
                     return Answer::WrongState;
                 }
                 self.last = endpoint.get();
-                match std::thread::Builder::new().name("open".into()).spawn(move || Endpoint::open(pin, format, period.get())) {
+                let meter = self.levels.as_ref().and_then(|l| l.line(Owner::Device(endpoint.get()), format.channels()));
+                match std::thread::Builder::new().name("open".into()).spawn(move || Endpoint::open(pin, format, period.get(), meter)) {
                     Ok(thread) => {
                         self.devices.push((endpoint, Device::Opening(thread)));
                         Answer::Done
@@ -84,10 +88,14 @@ impl Endpoints {
                 if self.open().any(|(_, e)| e.has(stream)) {
                     return Answer::WrongState;
                 }
+                let meter = self.levels.as_ref().filter(|_| flow == Flow::Playback).and_then(|l| l.line(Owner::Stream(stream, number.get()), format.channels()));
                 let Some((_, endpoint)) = self.open().find(|(n, _)| *n == number && flow != Flow::Capture) else { return Answer::DeviceFailed };
                 match StreamPort::open(engine, client, format, capacity, endpoint.period_frames(), flow == Flow::Loopback) {
                     Ok(port) if flow == Flow::Loopback => endpoint.record(stream, port, format, capacity),
-                    Ok(port) => endpoint.add(stream, port, format, capacity),
+                    Ok(mut port) => {
+                        port.set_meter(meter);
+                        endpoint.add(stream, port, format, capacity)
+                    }
                     Err(_) => Answer::NoMemory,
                 }
             }
@@ -100,6 +108,14 @@ impl Endpoints {
                 self.of(s, |e| e.set_event(s, event))
             }
             Command::Close(s) => self.of(s, |e| e.close(s)),
+            Command::Levels(table) => {
+                let table = own(table);
+                if self.levels.is_some() || !self.devices.is_empty() {
+                    return Answer::WrongState;
+                }
+                self.levels = Levels::open(&table).ok().map(Arc::new);
+                if self.levels.is_some() { Answer::Done } else { Answer::NoMemory }
+            }
         }
     }
 

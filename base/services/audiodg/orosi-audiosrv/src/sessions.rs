@@ -386,6 +386,22 @@ impl Sessions {
         self.streams.iter().flatten().filter(|e| !e.sent && e.number > after).min_by_key(|e| e.number).map(|e| (e.process, e.number))
     }
 
+    /// The peaks of a session before its volumes, each the largest of all its streams, and for how many channels.
+    pub fn levels(&self, a: &Asker, number: u64, of: impl Fn(u64) -> Option<[f32; CHANNELS]>) -> Result<(usize, [f32; CHANNELS]), Error> {
+        let s = self.read(a, number)?;
+        let mut all = [0.0f32; CHANNELS];
+        for p in self.streams.iter().flatten().filter(|e| e.session == number && e.running).filter_map(|e| of(e.number)) {
+            all.iter_mut().zip(p).for_each(|(a, p)| *a = a.max(p));
+        }
+        Ok((s.channels, all))
+    }
+
+    /// A stream that plays on this device, whoever plays it.
+    pub fn plays_on(&self, device: &Device) -> Option<u64> {
+        let s = self.places.iter().find(|s| s.number != 0 && s.device == *device && s.plays_on.is_some())?;
+        self.streams.iter().flatten().find(|e| e.running && Some(e.device) == s.plays_on).map(|e| e.number)
+    }
+
     /// The program has ended.
     pub fn end_of(&mut self, process: u64) {
         for p in &mut self.places {
@@ -614,6 +630,26 @@ mod tests {
         assert_eq!(sent(&mut t).len(), 2, "what failed is sent again");
         t.end_of(1);
         assert_eq!(t.waiting(0), None);
+    }
+
+    #[test]
+    fn meters() {
+        let mut t = Sessions::new();
+        let (a, other, boxed) = (asker(1, b"u", 1, true), asker(2, b"v", 1, true), asker(3, b"u", 1, false));
+        let n = open(&mut t, &a, "d", 1).unwrap();
+        let of = |n: u64| Some(if n == 10 { [0.5, 0.1, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0] } else { [0.2, 1.5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0] });
+        play(&mut t, 1, n, 10, 7).unwrap();
+        play(&mut t, 1, n, 11, 7).unwrap();
+        t.runs(1, 10, true);
+        t.runs(1, 11, true);
+        let d = Device::new(&"d".encode_utf16().collect::<Vec<_>>()).unwrap();
+        assert!(t.levels(&a, n, of).unwrap().1[..2] == [0.5, 1.5] && t.plays_on(&d).is_some());
+        assert_eq!(t.levels(&other, n, of).unwrap().1[1], 1.5);
+        assert!(t.levels(&boxed, n, of).is_err());
+        t.runs(1, 11, false);
+        assert_eq!(t.levels(&a, n, of).unwrap().1[..2], [0.5, 0.1]);
+        t.runs(1, 10, false);
+        assert!(t.levels(&a, n, of).unwrap().1 == [0.0; CHANNELS] && t.plays_on(&d).is_none());
     }
 
     #[test]

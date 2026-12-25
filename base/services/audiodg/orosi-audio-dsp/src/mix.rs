@@ -70,9 +70,13 @@ pub fn add(acc: &mut [f32], src: &[f32]) {
     acc.iter_mut().zip(src).for_each(|(a, s)| *a += *s);
 }
 
-/// Largest absolute value, for level meters.
-pub fn peak(samples: &[f32]) -> f32 {
-    samples.iter().fold(0.0, |m, v| m.max(usable_or_zero(*v).abs()))
+/// The largest absolute value of each channel, for level meters.
+pub fn peaks(samples: &[f32], channels: usize) -> [f32; VOLUMES] {
+    let mut p = [0.0f32; VOLUMES];
+    for frame in samples.chunks_exact(channels.max(1)) {
+        p.iter_mut().zip(frame).for_each(|(p, v)| *p = p.max(usable_or_zero(*v).abs()));
+    }
+    p
 }
 
 #[cfg(test)]
@@ -143,7 +147,10 @@ mod tests {
     }
 
     #[test]
-    fn peak_ignores_bad_values() {
-        assert_eq!(peak(&[0.1, -0.6, f32::NAN, f32::INFINITY]), 0.6);
+    fn peaks_of_each_channel_without_bad_values() {
+        let p = peaks(&[0.1, -0.6, f32::NAN, 0.2, -0.3, f32::INFINITY], 2);
+        assert_eq!(p, [0.3, 0.6, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
+        assert_eq!(peaks(&[1.0], 0)[0], 1.0);
+        assert_eq!(peaks(&[1.0; 9], 9), [1.0; VOLUMES]);
     }
 }

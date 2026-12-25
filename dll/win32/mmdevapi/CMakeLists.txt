@@ -59,7 +59,8 @@ if(OROSI_AUDIO_CLIENT)
             reactos_wdmaud_path
             # made from orosiaudio.idl
             AudioClose AudioConnect AudioDisconnect AudioFind AudioGiveBack AudioJoin AudioOpen AudioOrder AudioTake AudioVolumes
-            AudioSessionChange AudioSessionList AudioSessionOpen AudioSessionRead AudioSessionSetText AudioSessionText
+            AudioSessionChange AudioSessionList AudioSessionOpen AudioLevels
+            AudioSessionRead AudioSessionSetText AudioSessionText
             AcquireSRWLockExclusive
             CloseHandle
             CoTaskMemFree

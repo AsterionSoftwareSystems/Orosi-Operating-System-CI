@@ -97,6 +97,10 @@ interface OrosiAudio
     [comm_status, fault_status] long AudioSessionList([in] AUDIO_PROGRAM Program, [in] const wchar_t Device[64], [in] unsigned hyper After, [out] unsigned hyper Sessions[32], [out] unsigned long *Count);
     [comm_status, fault_status] long AudioSessionRead([in] AUDIO_PROGRAM Program, [in] unsigned hyper Session, [out] AUDIO_SESSION *Reply);
 
+    /* Peaks of the last period for level meters, 32-bit floats. With a session: its own, before its volumes. With 0: of
+       everything that this device plays, for programs that may record it */
+    [comm_status, fault_status] long AudioLevels([in] AUDIO_PROGRAM Program, [in] unsigned hyper Session, [in] const wchar_t Device[64], [out] unsigned long *Channels, [out] unsigned long Peaks[8]);
+
     /* Kind: 1 path of the program, 2 name, 3 icon, 4 device */
     [comm_status, fault_status] long AudioSessionText([in] AUDIO_PROGRAM Program, [in] unsigned hyper Session, [in] unsigned long Kind, [out] wchar_t Text[260]);
 

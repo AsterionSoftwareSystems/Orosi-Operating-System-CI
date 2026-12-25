@@ -103,6 +103,7 @@ extern "C" {
     fn AudioJoin(program: Raw, stream: u64, session: u64) -> i32;
     fn AudioSessionList(program: Raw, device: *const [u16; 64], after: u64, sessions: *mut [u64; NUMBERS], count: *mut u32) -> i32;
     fn AudioSessionRead(program: Raw, session: u64, reply: *mut SessionReply) -> i32;
+    fn AudioLevels(program: Raw, session: u64, device: *const [u16; 64], channels: *mut u32, peaks: *mut [u32; VOLUMES]) -> i32;
     fn AudioSessionText(program: Raw, session: u64, kind: u32, text: *mut SessionText) -> i32;
     fn AudioSessionChange(program: Raw, session: u64, kind: u32, index: u32, values: *const [u32; VOLUMES]) -> i32;
     fn AudioSessionSetText(program: Raw, session: u64, kind: u32, text: *const SessionText) -> i32;
@@ -263,6 +264,13 @@ impl Connection {
         let mut r = SessionReply::default();
         // SAFETY: a connected program and a place for the result.
         check(unsafe { AudioSessionRead(self.program, session, &mut r) }).map(|()| r)
+    }
+
+    /// Peaks and for how many channels: of a session, or with 0 of the device.
+    pub fn levels(&self, session: u64, device: &[u16; 64]) -> Result<(u32, [f32; VOLUMES]), Failed> {
+        let (mut n, mut p) = (0, [0; VOLUMES]);
+        // SAFETY: a connected program, an id with its length, and places for the results.
+        check(unsafe { AudioLevels(self.program, session, device, &mut n, &mut p) }).map(|()| (n, p.map(f32::from_bits)))
     }
 
     pub fn session_text(&self, session: u64, kind: TextKind) -> Result<SessionText, Failed> {

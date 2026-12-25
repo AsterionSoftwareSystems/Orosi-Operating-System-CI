@@ -221,8 +221,28 @@ static ULONG WINAPI sessionmeter_Release(IAudioMeterInformation *iface)
     return IAudioSessionControl2_Release(&This->IAudioSessionControl2_iface);
 }
 
+#ifdef OROSI_AUDIO_CLIENT
+static void session_peaks(struct audio_session *session, float peaks[8])
+{
+    UINT32 channels;
+
+    memset(peaks, 0, 8 * sizeof(*peaks));
+    if (session && session->shared_valid)
+        orosi_audio_levels(&session->shared_id, NULL, &channels, peaks);
+}
+#endif
+
 static float session_current_peak(struct audio_session *session)
 {
+#ifdef OROSI_AUDIO_CLIENT
+    float peaks[8], peak = 0.0f;
+    UINT i;
+
+    session_peaks(session, peaks);
+    for (i = 0; i < ARRAY_SIZE(peaks); i++)
+        peak = max(peak, peaks[i]);
+    return peak;
+#else
     float peak = 0.0f;
     DWORD tick = 0;
     if (!session || !session->shared_valid)
@@ -232,6 +252,7 @@ static float session_current_peak(struct audio_session *session)
     if (GetTickCount() - tick > 400)
         return 0.0f;
     return peak;
+#endif
 }
 
 static HRESULT WINAPI sessionmeter_GetPeakValue(IAudioMeterInformation *iface, float *peak)
@@ -256,12 +277,27 @@ static HRESULT WINAPI sessionmeter_GetChannelsPeakValues(IAudioMeterInformation 
 {
     struct audio_session_wrapper *This = impl_from_IAudioMeterInformation(iface);
     UINT32 i;
+#ifdef OROSI_AUDIO_CLIENT
+    float all[8];
+    UINT channels;
+
+    if (!peaks)
+        return E_POINTER;
+    sessionmeter_GetMeteringChannelCount(iface, &channels);
+    if (count != channels)
+        return E_INVALIDARG;
+    session_peaks(This->session, all);
+    /* As on Windows 11, a channel ends at full level, and the peak of the session does not */
+    for (i = 0; i < count; i++)
+        peaks[i] = i < ARRAY_SIZE(all) ? min(all[i], 1.0f) : 0.0f;
+#else
     float peak;
     if (!peaks)
         return E_POINTER;
     peak = session_current_peak(This->session);
     for (i = 0; i < count; i++)
         peaks[i] = peak;
+#endif
     return S_OK;
 }
 

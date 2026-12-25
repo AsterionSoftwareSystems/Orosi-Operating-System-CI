@@ -231,6 +231,10 @@ extern HRESULT reactos_audio_session_set_peak(const struct reactos_audio_session
 extern HRESULT reactos_audio_session_read_peak(const struct reactos_audio_session_id *id,
                                                float *peak, DWORD *tick);
 extern HRESULT reactos_audio_session_max_peak(IMMDevice *device, float *peak);
+#ifdef OROSI_AUDIO_CLIENT
+/* Peaks of the last period: of a session before its volumes, or without id of the device. No channels: nothing plays */
+extern HRESULT orosi_audio_levels(const struct reactos_audio_session_id *id, IMMDevice *device, UINT32 *channels, float peaks[8]);
+#endif
 extern HRESULT AudioEndpointMeter_Create(IMMDevice *parent, void **ppv);
 extern HRESULT reactos_audio_session_set_state(const struct reactos_audio_session_id *id,
                                                AudioSessionState state);

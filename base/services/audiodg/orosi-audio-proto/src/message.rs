@@ -45,6 +45,8 @@ pub enum Command {
     SetVolumes(StreamId, Volumes),
     SetEvent(StreamId, HandleNumber),
     Close(StreamId),
+    /// The table of peaks. Sent once, before anything else.
+    Levels(HandleNumber),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -83,6 +85,7 @@ impl Request {
             Command::SetVolumes(s, _) => (7, s.get(), [0; 4], [0; MAX_BYTES]),
             Command::SetEvent(s, h) => (8, s.get(), [h.get(), 0, 0, 0], [0; MAX_BYTES]),
             Command::Close(s) => (9, s.get(), [0; 4], [0; MAX_BYTES]),
+            Command::Levels(h) => (13, 0, [h.get(), 0, 0, 0], [0; MAX_BYTES]),
         };
         let mut b = header(op, self.sequence);
         b[16..24].copy_from_slice(&stream.to_le_bytes());
@@ -102,13 +105,13 @@ impl Request {
         let (op, sequence) = check_header(b)?;
         let stream = u64::from(word(b, 16)) | u64::from(word(b, 20)) << 32;
         let n = [word(b, 24), word(b, 28), word(b, 32), word(b, 36)];
-        let used = match op { 1..=3 | 10 => 80, 7 => 56, 8 | 11 | 12 => 28, _ => 24 };
+        let used = match op { 1..=3 | 10 => 80, 7 => 56, 8 | 11..=13 => 28, _ => 24 };
         if b.iter().skip(used).any(|v| *v != 0) {
             return Err(MessageError::Field);
         }
         let number = |v| NonZeroU32::new(v).ok_or(MessageError::Field);
         let format = || b.get(FORMAT_AT..FORMAT_AT + MAX_BYTES).and_then(|f| Format::parse(f).ok()).ok_or(MessageError::Field);
-        if matches!(op, 10..=12) {
+        if matches!(op, 10..=13) {
             if stream != 0 {
                 return Err(MessageError::Field);
             }
@@ -116,6 +119,7 @@ impl Request {
             let command = match op {
                 11 => Command::CloseDevice(endpoint),
                 12 => Command::LookDevice(endpoint),
+                13 => Command::Levels(number(n[0])?),
                 _ => {
                     let format = format()?;
                     // more than a tenth of a second is no period
@@ -254,7 +258,7 @@ mod tests {
         let s = id(u64::MAX);
         let open = |flow| Command::Open { stream: s, endpoint: n(3), flow, format: format(), capacity: n(1056), engine_section: n(0x80), client_section: n(0x84) };
         std::vec![open(Flow::Playback), open(Flow::Capture), open(Flow::Loopback), Command::Start(s), Command::Stop(s), Command::Reset(s), Command::SetVolumes(s, [0.5, 0.0, 1.0, 0.25, 0.125, 0.75, 1.0, 0.1]), Command::SetEvent(s, n(8)), Command::Close(s),
-            Command::OpenDevice { endpoint: n(3), period: n(480), pin: n(0x88), format: format() }, Command::CloseDevice(n(3)), Command::LookDevice(n(3))]
+            Command::OpenDevice { endpoint: n(3), period: n(480), pin: n(0x88), format: format() }, Command::CloseDevice(n(3)), Command::LookDevice(n(3)), Command::Levels(n(0x90))]
     }
 
     #[test]
@@ -277,7 +281,7 @@ mod tests {
             ("magic", set(open, 0, 0), Header),
             ("version", set(open, 4, 2), Header),
             ("operation 0", set(start, 8, 0), Operation),
-            ("operation 13", set(start, 8, 13), Operation),
+            ("operation 14", set(start, 8, 14), Operation),
             ("a device with a stream", set(device, 16, 1), Field),
             ("a device without a number", set(device, 24, 0), Field),
             ("a device without a period", set(device, 28, 0), Field),

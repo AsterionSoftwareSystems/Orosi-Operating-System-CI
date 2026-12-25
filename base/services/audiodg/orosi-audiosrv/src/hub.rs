@@ -42,6 +42,10 @@ pub trait Host {
     type Stream;
     fn start(&mut self) -> Option<Self::Engine>;
     fn ask(&mut self, engine: &mut Self::Engine, command: Command) -> Result<Answer, Fault>;
+    /// A handle to the table of peaks for a new engine. Without it there are no level meters.
+    fn give_levels(&mut self, _: &Self::Engine) -> Option<HandleNumber> {
+        None
+    }
     /// The device with this number in the list, as far as the service knows. Does not wait.
     fn device(&mut self, number: DeviceNumber) -> Option<Device>;
     /// Begins to open a pin of this device and to put it into the engine. One at a time. Does not wait.
@@ -696,6 +700,14 @@ impl<H: Host> Hub<H> {
         if self.engine.is_none() {
             self.engine_failed(now, None);
             return Err(Error::NotRunning);
+        }
+        if let Some(engine) = &mut self.engine {
+            if let Some(levels) = self.host.give_levels(engine) {
+                if !matches!(self.host.ask(engine, Command::Levels(levels)), Ok(Answer::Done | Answer::NoMemory)) {
+                    self.lost(now, true);
+                    return Err(Error::NotRunning);
+                }
+            }
         }
         Ok(())
     }

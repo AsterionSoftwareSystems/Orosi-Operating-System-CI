@@ -317,35 +317,40 @@ pub extern "C" fn reactos_audio_session_set_peak(_: *const SessionId, _: f32) ->
     0
 }
 
+/// The peaks of a session, or without one those of the device. Nothing plays there: `channels` is 0.
+///
 /// # Safety
-/// There is a place for the peak, and one for the time unless it is null.
+/// `id` came from here or is null, `device` is one of mmdevapi or null, and there are places for the results.
 #[no_mangle]
-pub unsafe extern "C" fn reactos_audio_session_read_peak(_: *const SessionId, peak: *mut f32, tick: *mut u32) -> i32 {
-    if peak.is_null() {
+pub unsafe extern "C" fn orosi_audio_levels(id: *const SessionId, device: *mut c_void, channels: *mut u32, peaks: *mut [f32; VOLUMES]) -> i32 {
+    // SAFETY: as promised by the caller.
+    let session = unsafe { id.as_ref() }.map_or(0, SessionId::get);
+    if channels.is_null() || peaks.is_null() || (session == 0 && device.is_null()) {
         return E_POINTER;
     }
     // SAFETY: as promised by the caller.
     unsafe {
-        peak.write(0.0);
-        if !tick.is_null() {
-            tick.write(0);
-        }
+        channels.write(0);
+        peaks.write([0.0; VOLUMES]);
     }
-    0
+    let name = if session != 0 {
+        [0; 64]
+    } else {
+        // SAFETY: as promised by the caller.
+        match unsafe { device_id(device) } {
+            Ok(d) => d,
+            Err(e) => return e,
+        }
+    };
+    code(with_sessions(|c| c.levels(session, &name)).map(|(n, p)| {
+        // SAFETY: as promised by the caller.
+        unsafe {
+            channels.write(n);
+            peaks.write(p);
+        }
+    }))
 }
 
 /// Called when mmdevapi is unloaded. That happens only if there never was a session.
 #[no_mangle]
 pub extern "C" fn reactos_audio_sessions_shutdown() {}
-
-/// # Safety
-/// There is a place for the peak.
-#[no_mangle]
-pub unsafe extern "C" fn reactos_audio_session_max_peak(_: *mut c_void, peak: *mut f32) -> i32 {
-    if peak.is_null() {
-        return E_POINTER;
-    }
-    // SAFETY: as promised by the caller.
-    unsafe { peak.write(0.0) };
-    0
-}

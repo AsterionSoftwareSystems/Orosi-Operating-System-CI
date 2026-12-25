@@ -1370,7 +1370,13 @@ typedef enum NtfsCheckEvent
     /* An earlier repair of this volume was interrupted; its log is not used */
     NtfsCheckLogRepairResumed,
     /* $MFTMirr differed from $MFT and was written again. Arg1 = first record that differed */
-    NtfsCheckMirrorRepaired
+    NtfsCheckMirrorRepaired,
+    /* A missing index file of $Extend was made again. Arg1 = its file record, Arg2 = 0 $ObjId, 1 $Reparse */
+    NtfsCheckIndexFileMade,
+    /* The USN of files was set to 0 because there is no change journal. Arg1 = files */
+    NtfsCheckUsnCleared,
+    /* An object ID that a file with a lower record number has too was deleted. Arg1 = file record */
+    NtfsCheckObjectIdDeleted
 } NtfsCheckEvent;
 
 typedef struct NtfsCheckResult

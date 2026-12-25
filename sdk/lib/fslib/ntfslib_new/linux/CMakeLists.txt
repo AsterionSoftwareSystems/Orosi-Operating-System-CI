@@ -520,6 +520,15 @@ if(BUILD_TESTING AND NTFSLIB_BUILD_FUSE)
         )
         if(NTFSCP_EXECUTABLE AND NTFSCAT_EXECUTABLE)
             add_test(
+                NAME ntfslib_linux_make_link_indexes
+                COMMAND /bin/sh
+                    "${CMAKE_CURRENT_LIST_DIR}/tests/make_link_indexes_smoke.sh"
+                    "$<TARGET_FILE:ntfslib_fuse>"
+                    "${MKNTFS_EXECUTABLE}"
+                    "${NTFSCP_EXECUTABLE}"
+                    "$<TARGET_FILE:ntfslib_cut_writes>"
+            )
+            add_test(
                 NAME ntfslib_linux_log_repair
                 COMMAND /bin/sh
                     "${CMAKE_CURRENT_LIST_DIR}/tests/log_repair_smoke.sh"

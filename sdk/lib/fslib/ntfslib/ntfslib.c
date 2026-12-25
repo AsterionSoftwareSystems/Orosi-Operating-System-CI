@@ -508,6 +508,9 @@ NtfsIsRepairOutcome(
         case NtfsCheckLogPartlyReplayed:
         case NtfsCheckLogRepairResumed:
         case NtfsCheckMirrorRepaired:
+        case NtfsCheckIndexFileMade:
+        case NtfsCheckUsnCleared:
+        case NtfsCheckObjectIdDeleted:
             return TRUE;
         default:
             return FALSE;
@@ -801,6 +804,17 @@ NtfsCheckReport(
             NtfsFormatReport(Check->Callback,
                              "Rebuilding index $I30 of file %I64X (%I64u blocks dropped).\n",
                              Argument1, Argument2);
+            break;
+        case NtfsCheckIndexFileMade:
+            NtfsFormatReport(Check->Callback,
+                             Argument2 ? "Creating reparse point file %I64X.\n" : "Creating object id file %I64X.\n",
+                             Argument1);
+            break;
+        case NtfsCheckObjectIdDeleted:
+            NtfsFormatReport(Check->Callback, "Deleted the duplicate object id of file %I64X.\n", Argument1);
+            break;
+        case NtfsCheckUsnCleared:
+            NtfsFormatReport(Check->Callback, "Cleared the change journal number of %I64u files.\n", Argument1);
             break;
         case NtfsCheckIndexDuplicateEntry:
             NtfsFormatReport(Check->Callback,

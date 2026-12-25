@@ -118,6 +118,10 @@ ThemeStartCallback(PVOID lpParameter, BOOLEAN TimerOrWaitFired)
     }
 
     ThemeHooksInstall();
+
+    /* Re-arm the consumed one-shot wait: serial callbacks, and a set that
+       arrived during this one stays set and fires the new wait after it. */
+    ThemeWatchForStart();
 }
 
 BOOL
@@ -127,7 +131,7 @@ ThemeWatchForStart(VOID)
     hStartEvent = CreateEventW(NULL, TRUE, FALSE, L"Global\\ThemeStartEvent");
     hStopEvent = CreateEventW(NULL, TRUE, FALSE, L"Global\\ThemeStopEvent");
 
-    RegisterWaitForSingleObject(&hThemeStartWaitObject, hStartEvent, ThemeStartCallback, NULL, INFINITE, 0);
+    RegisterWaitForSingleObject(&hThemeStartWaitObject, hStartEvent, ThemeStartCallback, NULL, INFINITE, WT_EXECUTEONLYONCE);
 
     return TRUE;
 }

@@ -173,6 +173,7 @@ public:
     ~LogRecovery();
 
     NTSTATUS Run(_Out_ PBOOLEAN Modified);
+    NTSTATUS EmptyLogRange(_In_ PDataRun Runs, _In_ PUCHAR Fill, _In_ ULONGLONG Start, _In_ ULONGLONG End);
     NTSTATUS ResetLog();
     /* Fills the log from its end, so that the restart pages stay marked until the last write. */
     NTSTATUS ResetLogBackwards();
@@ -1919,49 +1920,61 @@ LogRecovery::Undo()
 }
 
 NTSTATUS
+LogRecovery::EmptyLogRange(_In_ PDataRun Runs, _In_ PUCHAR Fill, _In_ ULONGLONG Start, _In_ ULONGLONG End)
+{
+    ULONG BytesPerCluster = DiskVolume->BytesPerSector * (ULONG)DiskVolume->SectorsPerCluster;
+    ULONGLONG RunStart = 0;
+    NTSTATUS Status = STATUS_SUCCESS;
+
+    for (PDataRun Run = Runs; Run && Start < End; Run = Run->NextRun)
+    {
+        ULONGLONG RunEnd = RunStart + Run->Length * BytesPerCluster;
+
+        while (NT_SUCCESS(Status) && Start < min(RunEnd, End))
+        {
+            ULONG Chunk = (ULONG)min(min(RunEnd, End) - Start, (ULONGLONG)ResetChunkSize);
+
+            if (Run->IsSparse)
+                return STATUS_FILE_CORRUPT_ERROR;
+            Status = DiskVolume->WriteVolume(Run->LCN * BytesPerCluster + Start - RunStart, Chunk, Fill);
+            Start += Chunk;
+        }
+        if (!NT_SUCCESS(Status))
+            return Status;
+        RunStart = RunEnd;
+    }
+    return Start < End ? STATUS_FILE_CORRUPT_ERROR : STATUS_SUCCESS;
+}
+
+/* The restart page that is not in use goes first, then the first sector of the other one. Until that
+ * sector is written the log can be replayed again, afterwards it counts as empty. */
+NTSTATUS
 LogRecovery::ResetLog()
 {
     PDataRun Runs = LogFile->FindNonResidentData(LogData);
     PUCHAR Fill = new(PagedPool, TAG_LOG_FILE_SERVICE) UCHAR[ResetChunkSize];
-    ULONG BytesPerCluster = DiskVolume->BytesPerSector * (ULONG)DiskVolume->SectorsPerCluster;
-    ULONGLONG Remaining = StreamSize;
-    NTSTATUS Status = STATUS_SUCCESS;
+    ULONGLONG Restarts = min(StreamSize, (ULONGLONG)(2 * RestartPageSize));
+    ULONGLONG InUse = SecondPageInUse ? RestartPageSize : 0;
+    ULONGLONG Other = RestartPageSize - InUse;
+    ULONG Sector = DiskVolume->BytesPerSector;
+    NTSTATUS Status = Runs && Fill ? STATUS_SUCCESS : STATUS_INSUFFICIENT_RESOURCES;
 
-    if (!Runs || !Fill)
+    if (Fill)
+        RtlFillMemory(Fill, ResetChunkSize, 0xff);
+    if (NT_SUCCESS(Status) && Restarts == 2 * RestartPageSize)
     {
-        Status = STATUS_INSUFFICIENT_RESOURCES;
-        goto Done;
+        Status = EmptyLogRange(Runs, Fill, Other, Other + RestartPageSize);
+        if (NT_SUCCESS(Status))
+            Status = DiskVolume->FlushVolume();
+        if (NT_SUCCESS(Status))
+            Status = EmptyLogRange(Runs, Fill, InUse, InUse + Sector);
+        if (NT_SUCCESS(Status))
+            Status = DiskVolume->FlushVolume();
     }
-    RtlFillMemory(Fill, ResetChunkSize, 0xff);
-
-    for (PDataRun Run = Runs; Run && Remaining; Run = Run->NextRun)
-    {
-        ULONGLONG Offset = Run->LCN * BytesPerCluster;
-        ULONGLONG Bytes = min(Run->Length * BytesPerCluster, Remaining);
-
-        if (Run->IsSparse)
-        {
-            Status = STATUS_FILE_CORRUPT_ERROR;
-            goto Done;
-        }
-        Remaining -= Bytes;
-        while (Bytes)
-        {
-            ULONG Chunk = (ULONG)min(Bytes, (ULONGLONG)ResetChunkSize);
-
-            Status = DiskVolume->WriteVolume(Offset, Chunk, Fill);
-            if (!NT_SUCCESS(Status))
-                goto Done;
-            Offset += Chunk;
-            Bytes -= Chunk;
-        }
-    }
-    if (Remaining)
-        Status = STATUS_FILE_CORRUPT_ERROR;
-    else
+    if (NT_SUCCESS(Status))
+        Status = EmptyLogRange(Runs, Fill, 0, StreamSize);
+    if (NT_SUCCESS(Status))
         Status = DiskVolume->FlushVolume();
-
-Done:
     FreeDataRun(Runs);
     delete[] Fill;
     return Status;

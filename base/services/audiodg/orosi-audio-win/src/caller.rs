@@ -118,7 +118,7 @@ fn identity(token: &Handle) -> Result<Identity, SystemError> {
     // a label has one part, which is the level
     sid(token, ffi::TOKEN_INTEGRITY_LEVEL, |sid| level = sid.sid().last_chunk::<4>().map_or(0, |v| u32::from_le_bytes(*v)))?;
     let boxed = restricted || container != 0;
-    // What an AppContainer hears on Windows is not measured yet.
+    // Windows 11 lets an AppContainer record its own Windows session. This mix has the sound of all sessions, so it is refused.
     let may_record = container == 0 && level >= LOW && is_ordinary(token)?;
     Ok(Identity { user, session, weak: boxed || level < MEDIUM, boxed, may_record })
 }

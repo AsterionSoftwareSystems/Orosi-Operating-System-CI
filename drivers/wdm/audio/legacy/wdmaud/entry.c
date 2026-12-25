@@ -168,6 +168,7 @@ WdmaudAddDevice(
     /* get device extension */
     DeviceExtension = (PWDMAUD_DEVICE_EXTENSION)DeviceObject->DeviceExtension;
     RtlZeroMemory(DeviceExtension, sizeof(WDMAUD_DEVICE_EXTENSION));
+    DeviceExtension->DeviceObject = DeviceObject;
 
     /* allocate work item */
     DeviceExtension->WorkItem = IoAllocateWorkItem(DeviceObject);

@@ -152,6 +152,13 @@ Pin_fnWrite(
         return Status;
     }
 
+    /* the caller raises its stack size when it opens a pin, see RaiseStackSize */
+    if (Irp->CurrentLocation < IoGetRelatedDeviceObject(FileObject)->StackSize)
+    {
+        ObDereferenceObject(FileObject);
+        return KsDispatchInvalidDeviceRequest(DeviceObject, Irp);
+    }
+
     return CallPin(FileObject, Irp);
 }
 

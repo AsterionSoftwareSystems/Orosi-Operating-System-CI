@@ -1244,6 +1244,9 @@ CreatePinCallback(
     SYSAUDIO_INSTANCE_INFO InstanceInfo;
     NTSTATUS Status;
     PPIN_CREATE_CONTEXT Context = (PPIN_CREATE_CONTEXT)Ctx;
+    PDEVICE_OBJECT DeviceObject = Context->DeviceExtension->DeviceObject;
+    CCHAR StackSize;
+    KIRQL OldIrql;
 
     /* setup property request */
     InstanceInfo.Property.Set = KSPROPSETID_Sysaudio;
@@ -1276,6 +1279,14 @@ CreatePinCallback(
     if (NT_SUCCESS(Status))
     {
         Handle.GrantedAccess = HandleInformation.GrantedAccess;
+
+        /* requests of programs are handed on to the pin, so they get as many stack locations as it needs */
+        StackSize = IoGetRelatedDeviceObject(Handle.FileObject)->StackSize;
+        KeAcquireSpinLock(&Context->DeviceExtension->Lock, &OldIrql);
+        if (DeviceObject->StackSize < StackSize)
+            DeviceObject->StackSize = StackSize;
+        KeReleaseSpinLock(&Context->DeviceExtension->Lock, OldIrql);
+
         Status = WdmAudInsertHandle(Context->ClientInfo, &Handle);
         if (!NT_SUCCESS(Status))
             ObDereferenceObject(Handle.FileObject);

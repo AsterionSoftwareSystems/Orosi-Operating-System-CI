@@ -150,6 +150,30 @@ static UINT CDECL cabinet_read(INT_PTR hf, void *pv, UINT cb)
     return 0;
 }
 
+#ifdef __REACTOS__
+static struct
+{
+    MSIPACKAGE *package;
+    WCHAR      *path;
+} extract_target;
+
+static UINT CDECL cabinet_write(INT_PTR hf, void *pv, UINT cb)
+{
+    HANDLE handle = (HANDLE)hf;
+    DWORD written, done = 0;
+
+    while (done < cb)
+    {
+        if (WriteFile( handle, (BYTE *)pv + done, cb - done, &written, NULL ) && written)
+        {
+            done += written;
+            continue;
+        }
+        if (!msi_retry_disk_full( extract_target.package, extract_target.path, GetLastError() )) break;
+    }
+    return done;
+}
+#else
 static UINT CDECL cabinet_write(INT_PTR hf, void *pv, UINT cb)
 {
     HANDLE handle = (HANDLE)hf;
@@ -160,6 +184,7 @@ static UINT CDECL cabinet_write(INT_PTR hf, void *pv, UINT cb)
 
     return 0;
 }
+#endif
 
 static int CDECL cabinet_close(INT_PTR hf)
 {
@@ -501,7 +526,13 @@ static INT_PTR cabinet_copy_file(FDINOTIFICATIONTYPE fdint,
     }
 
 done:
+#ifdef __REACTOS__
+    free( extract_target.path );
+    extract_target.package = data->package;
+    extract_target.path = path;
+#else
     free(path);
+#endif
 
     return (INT_PTR)handle;
 }

@@ -94,6 +94,8 @@ STRINGTABLE
     IDS_ERR_INSERTDISK "Please insert the disk: [2]"
     IDS_ERR_CABNOTFOUND "Source file not found{{(cabinet)}}: [2]. Verify that the file exists and that you can access it."
 #ifdef __REACTOS__
+    IDS_ERR_DISKFULL "There is not enough disk space to install this file: [2]. Free some disk space and click Retry, or click Cancel to exit."
+    IDS_ERR_OUTOFDISKSPACE "Out of disk space -- Volume: '[2]'; required space: [3] KB; available space: [4] KB. Free some disk space and retry."
     IDS_ERR_RESTARTSUSPENDED "Configuring [2] cannot be completed until you restart your system. To restart now and resume configuration click Yes, or click No to stop this configuration."
     IDS_ERR_RESTARTREQUIRED "For the configuration changes made to [2] to take effect you must restart your system. To restart now click Yes, or click No if you plan to manually restart at a later time."
     IDS_ERR_REMOVENOTADMIN "You must be an administrator to remove this application. Log on as an administrator and try again."

@@ -3400,7 +3400,11 @@ static UINT ACTION_InstallValidate(MSIPACKAGE *package)
               debugstr_w(feature->Feature), feature->Installed,
               feature->ActionRequest, feature->Action);
     }
+#ifdef __REACTOS__
+    return msi_check_disk_space( package );
+#else
     return ERROR_SUCCESS;
+#endif
 }
 
 static UINT ITERATE_LaunchConditions(MSIRECORD *row, LPVOID param)

@@ -1953,8 +1953,13 @@ static int fdi_decomp(const struct fdi_file *fi, int savemode, fdi_decomp_state 
     if (cando > bytes) cando = bytes;
 
     /* if cando != 0 */
+#ifdef __REACTOS__
+    if (cando && savemode && CAB(fdi)->write(CAB(filehf), CAB(outpos), cando) != cando)
+      return DECR_OUTPUT;
+#else
     if (cando && savemode)
       CAB(fdi)->write(CAB(filehf), CAB(outpos), cando);
+#endif
 
     CAB(outpos) += cando;
     CAB(outlen) -= cando;
@@ -2758,6 +2763,13 @@ BOOL __cdecl FDICopy(
       /* now do the actual decompression */
       err = fdi_decomp(file, 1, decomp_state, pszCabPath, pfnfdin, pvUser);
       if (err) CAB(current) = NULL; else CAB(offset) += file->length;
+#ifdef __REACTOS__
+      if (err == DECR_OUTPUT)
+      {
+        set_error( fdi, FDIERROR_TARGET_FILE, 0 );
+        goto bail_and_fail;
+      }
+#endif
 
       /* fdintCLOSE_FILE_INFO notification */
       ZeroMemory(&fdin, sizeof(FDINOTIFICATION));

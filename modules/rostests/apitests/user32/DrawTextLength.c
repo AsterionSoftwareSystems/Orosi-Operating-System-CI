@@ -152,6 +152,32 @@ static const struct
     },
 };
 
+/* The same font: boxes too narrow for the text, with every kind of ellipsis. Width 0 is the full text width. */
+static const struct { PCWSTR Text; UINT Flags; int Width, Height; UINT Drawn; } s_Narrow[] =
+{
+    /* One character stays in front of the dots, so the count can exceed the text */
+    { L"W", DT_SINGLELINE | DT_END_ELLIPSIS, 1, 16, 4 },
+    { L"W", DT_SINGLELINE | DT_WORD_ELLIPSIS, 1, 16, 4 },
+    { L"ab", DT_SINGLELINE | DT_END_ELLIPSIS, 1, 16, 4 },
+    { L"&a", DT_SINGLELINE | DT_END_ELLIPSIS, 1, 16, 4 },
+    /* A path counts at most its own characters */
+    { L"C:\\a", DT_SINGLELINE | DT_PATH_ELLIPSIS, 1, 16, 4 },
+    { L"C:\\Program Files\\Some folder\\a file name.txt", DT_SINGLELINE | DT_PATH_ELLIPSIS, 1, 16, 19 },
+    { L"C:\\Program Files\\Some folder\\a file name.txt", DT_SINGLELINE | DT_PATH_ELLIPSIS, 61, 16, 19 },
+    { L"C:\\Program Files\\Some folder\\a file name.txt", DT_PATH_ELLIPSIS, 61, 16, 44 },
+    { L"a/b/c\nd", DT_PATH_ELLIPSIS, 10, 16, 7 },
+    { L"a/b/c\nd", DT_PATH_ELLIPSIS, 10, 15, 7 },
+    /* A prefix character right behind the shown text counts */
+    { L"x && y && a longer end\n", DT_SINGLELINE | DT_END_ELLIPSIS, 1, 16, 4 },
+    { L"x && y && a longer end\n", DT_SINGLELINE | DT_END_ELLIPSIS, 25, 16, 6 },
+    { L"x && y && a longer end\n", DT_SINGLELINE | DT_WORD_ELLIPSIS, 49, 16, 11 },
+    /* No dots when only the line break is left */
+    { L"x && y && a longer end\n", DT_END_ELLIPSIS, 0, 15, 23 },
+    { L"x && y\n", DT_END_ELLIPSIS, 0, 15, 7 },
+    /* The line fits, a clipped one follows: not more than the whole text */
+    { L"a/b/c\nd", DT_END_ELLIPSIS, 100, 15, 7 },
+};
+
 START_TEST(DrawTextLength)
 {
     DRAWTEXTPARAMS Params;
@@ -201,6 +227,21 @@ START_TEST(DrawTextLength)
                    Lines, Params.uiLengthDrawn, s_Tests[t].Expected[f][h].Lines, s_Tests[t].Expected[f][h].Drawn);
             }
         }
+    }
+
+    for (t = 0; t < _countof(s_Narrow); t++)
+    {
+        PCWSTR LineEnd = wcschr(s_Narrow[t].Text, L'\n');
+        int Length = LineEnd ? (int)(LineEnd - s_Narrow[t].Text) : (int)wcslen(s_Narrow[t].Text);
+
+        SetRect(&Rect, 0, 0, 0, s_Narrow[t].Height);
+        GetTextExtentPoint32W(Dc, s_Narrow[t].Text, Length, &Size);
+        Rect.right = s_Narrow[t].Width ? s_Narrow[t].Width : Size.cx;
+        Params.uiLengthDrawn = 777;
+        wcscpy(Buffer, s_Narrow[t].Text);
+        DrawTextExW(Dc, Buffer, -1, &Rect, s_Narrow[t].Flags, &Params);
+        ok(Params.uiLengthDrawn == s_Narrow[t].Drawn, "narrow %d: %u characters, expected %u\n",
+           t, Params.uiLengthDrawn, s_Narrow[t].Drawn);
     }
 
     DeleteDC(Dc);

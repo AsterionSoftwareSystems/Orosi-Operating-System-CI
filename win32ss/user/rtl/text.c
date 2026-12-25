@@ -803,7 +803,7 @@ static const WCHAR *TEXT_NextLineW( HDC hdc, const WCHAR *str, int *count,
          * string */
         if ((!line_fits && (format & DT_WORD_ELLIPSIS)) ||
             ((format & DT_END_ELLIPSIS) &&
-              ((last_line && *count) ||
+              ((last_line && !remainder_is_none_or_newline (*count, &str[i])) ||
                (remainder_is_none_or_newline (*count, &str[i]) && !line_fits))))
         {
             int before, len_ellipsis;
@@ -856,7 +856,15 @@ static const WCHAR *TEXT_NextLineW( HDC hdc, const WCHAR *str, int *count,
             int rest;
             TEXT_SkipChars (&rest, &end, seg_count, str + seg_i, i - seg_i,
                             pellip->before, !(format & DT_NOPREFIX));
-            pellip->shown = j + (int)(end - (str + seg_i)) - pellip->before;
+            pellip->shown = (int)(end - str);
+            /* Windows takes a prefix character right behind the shown text as well, and at least one character */
+            if (rest && *end == PREFIX && !(format & DT_NOPREFIX)) pellip->shown++;
+            if (pellip->shown == seg_i && !(format & DT_PATH_ELLIPSIS)) pellip->shown++;
+            pellip->shown += j - seg_j - pellip->before;
+            /* A path never counts more than it has */
+            if (pellip->after > 0 && pellip->shown > i) pellip->shown = i;
+            /* Neither does a line that fits in front of clipped ones */
+            if (!rest && pellip->shown > (int)i + *count) pellip->shown = i + *count;
         }
         if (*pprefix_offset >= seg_j + pellip->before)
         {

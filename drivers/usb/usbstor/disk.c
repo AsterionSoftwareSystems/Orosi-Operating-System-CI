@@ -406,8 +406,14 @@ USBSTOR_HandleInternalDeviceControl(
             break;
         }
 
-        case SRB_FUNCTION_SHUTDOWN:
         case SRB_FUNCTION_FLUSH:
+        {
+            // Nothing is cached here, and an empty queue may never come while others use the disk
+            Request->SrbStatus = SRB_STATUS_SUCCESS;
+            Status = STATUS_SUCCESS;
+            break;
+        }
+        case SRB_FUNCTION_SHUTDOWN:
         case SRB_FUNCTION_FLUSH_QUEUE:
         {
             // wait for pending requests to finish

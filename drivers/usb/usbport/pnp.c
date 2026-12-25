@@ -1328,6 +1328,7 @@ USBPORT_StartDevice(IN PDEVICE_OBJECT FdoDevice,
 
     FdoExtension = FdoDevice->DeviceExtension;
     Packet = &FdoExtension->MiniPortInterface->Packet;
+    FdoExtension->Aux.IsControllerGone = FALSE;
 
     Status = USBPORT_QueryPciBusInterface(FdoDevice);
 
@@ -2730,7 +2731,7 @@ Exit:
             if (!(FdoCommonExtension->PnpStateFlags & USBPORT_PNP_STATE_FAILED))
             {
                 USBPORT_InvalidateControllerHandler(FdoDevice,
-                                                    USBPORT_INVALIDATE_CONTROLLER_SURPRISE_REMOVE);
+                                                    USBPORT_INVALIDATE_CONTROLLER_RESET);
             }
 
             if (FdoCommonExtension->PnpStateFlags & USBPORT_PNP_STATE_STARTED)

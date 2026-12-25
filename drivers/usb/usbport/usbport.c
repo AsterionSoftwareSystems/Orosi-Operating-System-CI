@@ -1214,6 +1214,7 @@ USBPORT_InvalidateControllerHandler(IN PDEVICE_OBJECT FdoDevice,
 
         case USBPORT_INVALIDATE_CONTROLLER_SURPRISE_REMOVE:
             DPRINT_CORE("USBPORT_InvalidateControllerHandler: INVALIDATE_CONTROLLER_SURPRISE_REMOVE\n");
+            InterlockedExchange(&FdoExtension->Aux.IsControllerGone, TRUE);
             USBPORT_SignalTransportChange(FdoExtension,
                                           USB_REGISTER_FOR_TRANSPORT_LATENCY_CHANGE |
                                           USB_REGISTER_FOR_TRANSPORT_BANDWIDTH_CHANGE);
@@ -1815,7 +1816,7 @@ USBPORT_IsrDpcHandler(IN PDEVICE_OBJECT FdoDevice,
         else
         {
             FrameNumber = Packet->Get32BitFrameNumber(FdoExtension->MiniPortExt);
-            StateReady = FrameNumber > Endpoint->FrameNumber;
+            StateReady = FrameNumber > Endpoint->FrameNumber || FdoExtension->Aux.IsControllerGone;
         }
         KeReleaseSpinLockFromDpcLevel(&FdoExtension->MiniportSpinLock);
 

@@ -589,6 +589,7 @@ typedef struct _USBPORT_DEVICE_EXTENSION {
       PVOID DumpContext;
       PUSBPORT_TT_CLEAR_RUNDOWN TtClearRundown;
       PVOID KeyboardContext;
+      LONG IsControllerGone;
     } Aux;
   };
 #else
@@ -603,6 +604,7 @@ typedef struct _USBPORT_DEVICE_EXTENSION {
       PVOID DumpContext;
       PUSBPORT_TT_CLEAR_RUNDOWN TtClearRundown;
       PVOID KeyboardContext;
+      LONG IsControllerGone;
     } Aux;
   };
 #endif

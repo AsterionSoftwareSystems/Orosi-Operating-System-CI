@@ -1800,15 +1800,24 @@ static
 VOID
 KiRestartAfterBugCheck(VOID)
 {
-    ULONG Milliseconds;
+    ULONG Seconds, Milliseconds;
 
     if (!KiIsRestartWanted())
         return;
 
     /* A system that stops right after every start must leave time to read why */
-    Milliseconds = KeQueryInterruptTime() < 120 * 10000000ULL ? 60000 : 10000;
-    while (Milliseconds--)
-        KeStallExecutionProcessor(1000);
+    for (Seconds = KeQueryInterruptTime() < 120 * 10000000ULL ? 60 : 10; Seconds > 0; Seconds--)
+    {
+        KiCrashReport.RestartSeconds = Seconds;
+        if (KiCrashFrameDrawn)
+        {
+            KiCrashRenderActive = TRUE;
+            KiCrashRenderProgress(&KiCrashReport, &KiCrashProfile, &KiCrashSurface);
+            KiCrashRenderActive = FALSE;
+        }
+        for (Milliseconds = 1000; Milliseconds > 0; Milliseconds--)
+            KeStallExecutionProcessor(1000);
+    }
     HalReturnToFirmware(HalRebootRoutine);
 }
 
@@ -2368,6 +2377,8 @@ KeBugCheckWithTf(IN ULONG BugCheckCode,
     {
         /* Unload symbols */
         DbgUnLoadImageSymbols(NULL, (PVOID)MAXULONG_PTR, 0);
+        if (!KiCrashFrameDrawn)
+            InbvDisplayString("\r\nThe computer will restart by itself in a moment.\r\n");
         KiRestartAfterBugCheck();
     }
 

@@ -440,7 +440,9 @@ typedef struct tagMSIPACKAGE
     UINT   LastActionResult;
     UINT   action_progress_increment;
     HANDLE log_file;
-    DWORD log_mode;             /* INSTALLLOGMODE_*, 0: everything */
+    DWORD log_mode;
+    DWORD log_as;
+    BOOL own_log;
 
     struct list classes;
     struct list extensions;
@@ -1082,6 +1084,12 @@ extern DWORD gUIFilterRecord;
 extern LPVOID gUIContext;
 extern LPVOID gUIContextRecord;
 extern WCHAR *gszLogFile;
+extern DWORD gLogFileMode;
+extern DWORD gLogFileAttributes;
+
+#define MSI_LOG_NEVER 0x80000000
+extern BOOL msi_open_log( MSIPACKAGE *package, const WCHAR *path, DWORD mode, DWORD disposition );
+extern INT msi_process_message_as( MSIPACKAGE *package, INSTALLMESSAGE type, MSIRECORD *record, DWORD log_as );
 extern HINSTANCE msi_hInstance;
 
 /* action related functions */

@@ -797,7 +797,7 @@ static const WCHAR *TEXT_NextLineW( HDC hdc, const WCHAR *str, int *count,
                                 max_seg_width, &size, *p_retstr, pellip);
             line_fits = (size.cx <= max_seg_width);
             ellipsified = 1;
-            count_shown = (pellip->after > 0);
+            count_shown = (pellip->after > 0) && (!(format & DT_NOCLIP) || (format & DT_SINGLELINE));
         }
         /* NB we may end up ellipsifying a word-broken or path_ellipsified
          * string */
@@ -850,7 +850,14 @@ static const WCHAR *TEXT_NextLineW( HDC hdc, const WCHAR *str, int *count,
 
         j = seg_j + j_in_seg;
         if (count_shown)
-            pellip->shown = j;
+        {
+            /* The prefix characters before the ellipsis count as well */
+            const WCHAR *end;
+            int rest;
+            TEXT_SkipChars (&rest, &end, seg_count, str + seg_i, i - seg_i,
+                            pellip->before, !(format & DT_NOPREFIX));
+            pellip->shown = j + (int)(end - (str + seg_i)) - pellip->before;
+        }
         if (*pprefix_offset >= seg_j + pellip->before)
         {
             *pprefix_offset = TEXT_Reprefix (str + seg_i, i - seg_i, pellip);

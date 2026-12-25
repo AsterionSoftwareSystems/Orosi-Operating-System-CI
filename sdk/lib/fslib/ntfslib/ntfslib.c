@@ -539,6 +539,7 @@ NtfsIsRepairOutcome(
         case NtfsCheckAttributesCorrected:
         case NtfsCheckValidLengthLowered:
         case NtfsCheckSecurityIndexFixed:
+        case NtfsCheckNameRestored:
             return TRUE;
         default:
             return FALSE;
@@ -883,6 +884,12 @@ NtfsCheckReport(
         case NtfsCheckSecurityIndexFixed:
             NtfsFormatReport(Check->Callback, "Index %s of the security file was repaired, %I64u entries added.\n",
                              Argument1 ? "$SII" : "$SDH", Argument2);
+            break;
+        case NtfsCheckFileWithoutName:
+            NtfsFormatReport(Check->Callback, "File %I64X has no name and is in no folder.\n", Argument1);
+            break;
+        case NtfsCheckNameRestored:
+            NtfsFormatReport(Check->Callback, "File %I64X got its name back from folder %I64X.\n", Argument1, Argument2);
             break;
         case NtfsCheckUsnNotCleared:
             NtfsFormatReport(Check->Callback, "The change journal number of %I64u files could not be cleared.\n", Argument1);

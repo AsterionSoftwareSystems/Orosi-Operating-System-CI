@@ -3414,6 +3414,7 @@ static NTSTATUS reactos_reset(struct reset_params *params)
         params->result = AUDCLNT_E_BUFFER_OPERATION_PENDING;
         return STATUS_SUCCESS;
     }
+    stream->reset_done = TRUE;
     LeaveCriticalSection(&stream->lock);
 
     if (stream->shared_render)
@@ -3422,7 +3423,6 @@ static NTSTATUS reactos_reset(struct reset_params *params)
         if (SUCCEEDED(params->result))
         {
             EnterCriticalSection(&stream->lock);
-            stream->reset_done = TRUE;
             stream->overflow_read_frame = 0;
             stream->overflow_frames = 0;
             stream->render_locked = FALSE;

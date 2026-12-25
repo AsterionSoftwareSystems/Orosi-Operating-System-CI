@@ -14,7 +14,7 @@ use crate::times::{Rarely, SLICE};
 use core::num::NonZeroU32;
 use orosi_audio_proto::message::HandleNumber;
 use orosi_audio_win::device::{give_pin, take_back, watch_arrivals, Devices, Holder, Watch, UNITS};
-use orosi_audio_win::events::report_error;
+use orosi_audio_win::events::{report, Kind};
 use orosi_audio_win::handle::{Event, Handle, SystemError};
 use orosi_audio_win::lock::{Lock, Once};
 use orosi_audio_win::wait::{milliseconds, wait};
@@ -48,8 +48,9 @@ struct Placed {
 /// Entries that wait for the event log.
 #[derive(Clone, Copy, Default)]
 struct Notes {
-    engine: bool,
+    engine: Option<Option<u32>>,
     device: bool,
+    gaps: u32,
 }
 
 /// Hears what Windows says about the device in one place of the list.
@@ -148,8 +149,9 @@ impl Endpoints {
     pub fn note(&self, what: Note) {
         let mut notes = self.notes.lock();
         match what {
-            Note::EngineFailed => notes.engine = true,
+            Note::EngineFailed(code) => notes.engine = Some(code.or(notes.engine.flatten())),
             Note::DeviceFailed => notes.device = true,
+            Note::Gaps(n) => notes.gaps = notes.gaps.saturating_add(n.get()),
         }
         drop(notes);
         self.asked.set();
@@ -157,11 +159,17 @@ impl Endpoints {
 
     fn write_notes(&self) {
         let notes = core::mem::take(&mut *self.notes.lock());
-        if notes.engine {
-            report_error("AudioSrv", 1, "The audio engine did not start, ended unexpectedly or did not answer. Programs that were playing have lost their sound. It starts again when a program plays.");
+        const LOST: &str = "Programs that were playing have lost their sound. It starts again when a program plays.";
+        match notes.engine {
+            Some(Some(code)) => report("AudioSrv", Kind::Error, 1, format_args!("The audio engine ended unexpectedly with exit code {code:#x}. {LOST}")),
+            Some(None) => report("AudioSrv", Kind::Error, 1, format_args!("The audio engine did not start or did not answer correctly. {LOST}")),
+            None => {}
         }
         if notes.device {
-            report_error("AudioSrv", 2, "The playback device could not be opened or failed while it was playing. It is tried again when a program plays.");
+            report("AudioSrv", Kind::Error, 2, format_args!("The playback device could not be opened or failed while it was playing. It is tried again when a program plays."));
+        }
+        if notes.gaps > 0 {
+            report("AudioSrv", Kind::Information, 3, format_args!("Breaks in the sound of a playback device, because it got no new sound in time: {}. The usual reason is that the computer was busy.", notes.gaps));
         }
     }
 

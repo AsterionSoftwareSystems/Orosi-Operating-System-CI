@@ -147,6 +147,8 @@ pub enum Answer {
     Done,
     /// To `OpenDevice`: how much work the engine can do for this device, in its own units.
     Opened(NonZeroU32),
+    /// To `CloseDevice`: how often the device ran out of sound while it played.
+    Closed(u32),
     UnknownStream,
     WrongState,
     NoMemory,
@@ -159,10 +161,12 @@ const ANSWER: u32 = 0x100;
 
 pub fn answer_bytes(sequence: u32, answer: Answer) -> [u8; MESSAGE_BYTES] {
     let mut b = header(ANSWER, sequence);
-    if let Answer::Opened(work) = answer {
-        b[20..24].copy_from_slice(&work.get().to_le_bytes());
+    match answer {
+        Answer::Opened(work) => b[20..24].copy_from_slice(&work.get().to_le_bytes()),
+        Answer::Closed(gaps) => b[20..24].copy_from_slice(&gaps.to_le_bytes()),
+        _ => {}
     }
-    b[16] = match answer { Answer::Done => 0, Answer::Opened(_) => 6, Answer::UnknownStream => 1, Answer::WrongState => 2, Answer::NoMemory => 3, Answer::DeviceFailed => 4, Answer::Unsupported => 5 };
+    b[16] = match answer { Answer::Done => 0, Answer::Opened(_) => 6, Answer::Closed(_) => 7, Answer::UnknownStream => 1, Answer::WrongState => 2, Answer::NoMemory => 3, Answer::DeviceFailed => 4, Answer::Unsupported => 5 };
     b
 }
 
@@ -171,12 +175,15 @@ pub fn parse_answer(b: &[u8; MESSAGE_BYTES], expected: u32) -> Result<Answer, Me
     if op != ANSWER || sequence != expected {
         return Err(MessageError::Operation);
     }
-    let used = if b[16] == 6 { 20..24 } else { 17..17 };
+    let used = if matches!(b[16], 6 | 7) { 20..24 } else { 17..17 };
     if b.iter().enumerate().skip(17).any(|(at, v)| *v != 0 && !used.contains(&at)) {
         return Err(MessageError::Field);
     }
     if b[16] == 6 {
         return NonZeroU32::new(word(b, 20)).map(Answer::Opened).ok_or(MessageError::Field);
+    }
+    if b[16] == 7 {
+        return Ok(Answer::Closed(word(b, 20)));
     }
     [Answer::Done, Answer::UnknownStream, Answer::WrongState, Answer::NoMemory, Answer::DeviceFailed, Answer::Unsupported].get(usize::from(b[16])).copied().ok_or(MessageError::Field)
 }
@@ -275,24 +282,26 @@ mod tests {
 
     #[test]
     fn answers() {
-        for a in [Answer::Done, Answer::UnknownStream, Answer::WrongState, Answer::NoMemory, Answer::DeviceFailed, Answer::Unsupported, Answer::Opened(NonZeroU32::MIN), Answer::Opened(NonZeroU32::MAX)] {
+        for a in [Answer::Done, Answer::UnknownStream, Answer::WrongState, Answer::NoMemory, Answer::DeviceFailed, Answer::Unsupported, Answer::Opened(NonZeroU32::MIN), Answer::Opened(NonZeroU32::MAX), Answer::Closed(0), Answer::Closed(u32::MAX)] {
             assert_eq!(parse_answer(&answer_bytes(7, a), 7), Ok(a));
             assert_eq!(parse_answer(&answer_bytes(7, a), 8), Err(MessageError::Operation));
         }
         let mut b = answer_bytes(7, Answer::Done);
-        for bad in [6, 7, 255] {
+        for bad in [6, 8, 255] {
             b[16] = bad;
             assert_eq!(parse_answer(&b, 7), Err(MessageError::Field), "{bad}, and no work");
         }
-        for at in [17, 19, 24, 95] {
-            let mut b = answer_bytes(7, Answer::Opened(NonZeroU32::MIN));
-            b[at] = 1;
-            assert_eq!(parse_answer(&b, 7), Err(MessageError::Field), "{at}");
+        for a in [Answer::Opened(NonZeroU32::MIN), Answer::Closed(1)] {
+            for at in [17, 19, 24, 95] {
+                let mut b = answer_bytes(7, a);
+                b[at] = 1;
+                assert_eq!(parse_answer(&b, 7), Err(MessageError::Field), "{a:?} {at}");
+            }
         }
         for (code, at) in [(0, 20), (3, 23)] {
             let mut b = answer_bytes(7, Answer::Done);
             (b[16], b[at]) = (code, 1);
-            assert_eq!(parse_answer(&b, 7), Err(MessageError::Field), "only one answer has a number");
+            assert_eq!(parse_answer(&b, 7), Err(MessageError::Field), "this answer has no number");
         }
         b[16] = 0;
         b[95] = 1;

@@ -1786,6 +1786,33 @@ KiDisplayBlueScreen(IN ULONG MessageId,
 }
 
 static
+BOOLEAN
+KiIsRestartWanted(VOID)
+{
+#ifdef _WINKD_
+    if (KdDebuggerEnabled && !KdDebuggerNotPresent)
+        return FALSE;
+#endif
+    return IopAutoReboot != 0;
+}
+
+static
+VOID
+KiRestartAfterBugCheck(VOID)
+{
+    ULONG Milliseconds;
+
+    if (!KiIsRestartWanted())
+        return;
+
+    /* A system that stops right after every start must leave time to read why */
+    Milliseconds = KeQueryInterruptTime() < 120 * 10000000ULL ? 60000 : 10000;
+    while (Milliseconds--)
+        KeStallExecutionProcessor(1000);
+    HalReturnToFirmware(HalRebootRoutine);
+}
+
+static
 DECLSPEC_NORETURN
 VOID
 KiHandleNestedBugCheck(
@@ -1823,6 +1850,7 @@ KiHandleNestedBugCheck(
         KiDoBugCheckCallbacks();
     else if (KeBugCheckOwnerRecursionCount > 2)
         for (;;) HalHaltSystem();
+    KiRestartAfterBugCheck();
 
 #ifndef _WINKD_
     KdEnableBugCheckDebugger();
@@ -1876,6 +1904,7 @@ KeBugCheckWithTf(IN ULONG BugCheckCode,
         KiBugCheckData[3] = BugCheckParameter3;
         KiBugCheckData[4] = BugCheckParameter4;
         _disable();
+        KiRestartAfterBugCheck();
         for (;;) HalHaltSystem();
     }
 
@@ -2244,7 +2273,11 @@ KeBugCheckWithTf(IN ULONG BugCheckCode,
     }
 
     if (KiHasFreezeFailure())
+    {
+        _disable();
+        KiRestartAfterBugCheck();
         for (;;) HalHaltSystem();
+    }
 
     /* Raise IRQL to HIGH_LEVEL */
     _disable();
@@ -2262,7 +2295,10 @@ KeBugCheckWithTf(IN ULONG BugCheckCode,
 #endif
 
         if (KiHasFreezeFailure())
+        {
+            KiRestartAfterBugCheck();
             for (;;) HalHaltSystem();
+        }
 
         KiBuildCrashReport(Prcb, HardErrCaption, HardErrMessage, TrapFrame, &Context, IsDoubleFault);
 
@@ -2328,11 +2364,11 @@ KeBugCheckWithTf(IN ULONG BugCheckCode,
     /* FIXME: Call Watchdog if enabled */
 
     /* Check if we have to reboot */
-    if (Reboot)
+    if (Reboot && KiIsRestartWanted())
     {
         /* Unload symbols */
         DbgUnLoadImageSymbols(NULL, (PVOID)MAXULONG_PTR, 0);
-        HalReturnToFirmware(HalRebootRoutine);
+        KiRestartAfterBugCheck();
     }
 
     /* A double fault is already using the emergency IST. Do not recursively

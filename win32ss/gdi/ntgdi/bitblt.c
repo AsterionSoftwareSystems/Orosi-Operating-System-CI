@@ -1347,6 +1347,25 @@ IntGdiPolyPatBlt(
         return TRUE;
     }
 
+    /* Convert the ROP3 to a ROP4 */
+    dwRop = MAKEROP4(dwRop & 0xFF0000, dwRop);
+
+    /* Check for an unknown mode and for a rop that uses a source */
+    if (Reserved != 0 || (cRects > 0 && WIN32_ROP4_USES_SOURCE(dwRop)))
+    {
+        /* This is not possible */
+        DC_UnlockDc(pdc);
+        return FALSE;
+    }
+
+    /* Check if the DC has no surface (empty mem DC) */
+    if (pdc->dclevel.pSurface == NULL)
+    {
+        /* Nothing to do, Windows returns TRUE! */
+        DC_UnlockDc(pdc);
+        return TRUE;
+    }
+
     for (i = 0; i < cRects; i++)
     {
         pbrush = BRUSH_ShareLockBrush(pRects->hBrush);
@@ -1441,6 +1460,10 @@ NtGdiPolyPatBlt(
     PPATRECT rb = NULL;
     NTSTATUS Status = STATUS_SUCCESS;
     BOOL Ret;
+
+    /* The size must not wrap; Windows sets no error */
+    if (cRects > MAXLONG / sizeof(PATRECT))
+        return FALSE;
 
     if (cRects > 0)
     {

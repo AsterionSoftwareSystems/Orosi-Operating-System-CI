@@ -46,6 +46,39 @@ with open(sys.argv[2], 'rb') as f:
     img = bytearray(f.read())
 cluster = img[13] * 512
 mft = struct.unpack_from('<Q', img, 0x30)[0] * cluster
+
+if command == 'id':
+    # The ID with which $SDS holds a descriptor, 0 without one
+    with open(sys.argv[3], 'rb') as f:
+        at = img.find(f.read())
+    print(struct.unpack_from('<I', img, at - 16)[0] if at >= 20 else 0)
+    sys.exit()
+
+if command in ('chain', 'double'):
+    # chain: the first attribute of the named file has no length. double: another file's record becomes a copy of it
+    # that comes first and holds something else.
+    def find(name):
+        name = name.encode('utf-16-le')
+        for number in range(24, 400):
+            r = img[mft + number * 1024:mft + number * 1024 + 1024]
+            if r[:4] == b'FILE' and r[22] & 1 and r[r.find(name) - 2] == len(name) // 2 and name in r:
+                return mft + number * 1024, number
+        sys.exit('no ' + str(name))
+    at, _ = find('hiberfil.sys')
+    if command == 'chain':
+        struct.pack_into('<I', img, at + struct.unpack_from('<H', img, at + 20)[0] + 4, 0)
+    else:
+        to, number = find('file0')
+        if to > at:
+            sys.exit('wrong order')
+        copy = bytearray(img[at:at + 1024])
+        struct.pack_into('<I', copy, 44, number)
+        copy = copy.replace(b'hibr  ', b'none  ')
+        img[to:to + 1024] = copy
+    with open(sys.argv[2], 'wb') as f:
+        f.write(img)
+    sys.exit()
+
 wanted = int(sys.argv[3])
 
 if command == 'extend':
@@ -211,19 +244,29 @@ cp "$base" "$image"
 "$driver" --rename "$image" /hiberfil.sys /power.tmp >/dev/null
 "$driver" --write "$image" /power.tmp 0 "$workdir/hibernated" >/dev/null
 "$driver" --rename "$image" /power.tmp /hiberfil.sys >/dev/null
-block=0
 blocks=$(tool count "$image" 5 '$I30')
 cp "$image" "$workdir/sleeping.ntfs"
-while [ "$block" -lt "$blocks" ]; do
-    cp "$workdir/sleeping.ntfs" "$image"
-    tool tear "$image" 5 '$I30' "$block"
-    cp "$image" "$workdir/before.ntfs"
-    "$driver" --check "$image" --fix >/dev/null 2>&1 || :
-    cmp -s "$image" "$workdir/before.ntfs" || fail "written with block $block torn"
-    block=$((block + 1))
+for kind in sound chain double; do
+    name="hibernated volume, $kind record"
+    cp "$workdir/sleeping.ntfs" "$workdir/record.ntfs"
+    [ "$kind" = sound ] || tool "$kind" "$workdir/record.ntfs"
+    block=0
+    while [ "$block" -lt "$blocks" ]; do
+        cp "$workdir/record.ntfs" "$image"
+        tool tear "$image" 5 '$I30' "$block"
+        cp "$image" "$workdir/before.ntfs"
+        "$driver" --check "$image" --fix >/dev/null 2>&1 || :
+        cmp -s "$image" "$workdir/before.ntfs" || fail "written with block $block torn"
+        block=$((block + 1))
+    done
 done
 
-# A new descriptor, stopped at each write: the indexes are equal again after a repair.
+# A new descriptor, stopped at each write: the indexes are equal again after a repair. Without one, the next descriptor
+# can get the same ID: it is the one that counts when both indexes are filled from $SDS.
+cp "$base" "$image"
+"$driver" --set-security "$image" /file2 "$workdir/sd.211" >/dev/null
+"$driver" --security "$image" /file2 >"$workdir/second.txt"
+twice=0
 stops=0
 writes=0
 while :; do
@@ -233,13 +276,26 @@ while :; do
     LD_PRELOAD="$cut${LD_PRELOAD:+:$LD_PRELOAD}" CUT_AFTER_WRITES=$writes \
         "$driver" --set-security "$image" /file1 "$workdir/sd.210" >/dev/null 2>&1 || status=$?
     [ "$status" = 99 ] || break
+    cp "$image" "$workdir/stopped.ntfs"
     repair
     same
+    cp "$workdir/stopped.ntfs" "$image"
+    "$driver" --set-security "$image" /file2 "$workdir/sd.211" >/dev/null || fail "no second descriptor"
+    first=$(tool id "$image" "$workdir/sd.210")
+    if [ "$first" != 0 ] && [ "$first" = "$(tool id "$image" "$workdir/sd.211")" ]; then
+        twice=$((twice + 1))
+    fi
+    tool tear "$image" 9 '$SDH' 0
+    tool tear "$image" 9 '$SII' 0
+    repair
+    "$driver" --security "$image" /file2 >"$workdir/now.txt"
+    cmp -s "$workdir/second.txt" "$workdir/now.txt" || fail "file2 has another descriptor"
     writes=$((writes + 1))
     stops=$((stops + 1))
 done
 [ "$status" = 0 ] || fail "status $status"
 [ "$stops" -ge 3 ] || fail "only $stops stops"
+[ "$twice" -ge 1 ] || fail "no ID was given twice"
 
 # All three indexes torn, stopped at writes over the whole repair
 cp "$base" "$workdir/torn.ntfs"

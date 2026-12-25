@@ -347,7 +347,7 @@ private:
     void UpdateEntrySizes();
     NTSTATUS DeleteExtendFile(_In_ PCWSTR Name);
     void MakeLinkIndexes();
-    void CheckSecurityIndexes();
+    NTSTATUS CheckSecurityIndexes();
     void ClearUsns();
     NTSTATUS FillLinkIndexes(_In_ BOOLEAN ObjectIds, _In_ BOOLEAN ReparsePoints);
     void CheckNonResidentSizes(_In_ ULONGLONG Number, _In_ BOOLEAN WholeMapping, _In_ PAttribute Attr);
@@ -3293,12 +3293,17 @@ VolumeCheck::MakeLinkIndexes()
 }
 
 /* Before the repairs that make files: those need security IDs. */
-void
+NTSTATUS
 VolumeCheck::CheckSecurityIndexes()
 {
     NtfsSecurityIndexCheck Result;
     NTSTATUS Status = V->CheckSecurityIndexes(RepairIndexes, &Result);
 
+    if (Status == STATUS_INSUFFICIENT_RESOURCES)
+        return Status;
+    /* Not readable, so not proven sound */
+    if (!NT_SUCCESS(Status) && !Result.Damaged[0] && !Result.Damaged[1] && !Result.Missing[0] && !Result.Missing[1])
+        Result.Damaged[0] = Result.Damaged[1] = TRUE;
     for (ULONG Which = 0; Which < 2; Which++)
     {
         if (!Result.Damaged[Which] && !Result.Missing[Which] && !Result.Unlinked[Which])
@@ -3310,6 +3315,7 @@ VolumeCheck::CheckSecurityIndexes()
         Out->ResetIndexes++;
         Event(NtfsCheckSecurityIndexFixed, Which, Result.Added[Which]);
     }
+    return STATUS_SUCCESS;
 }
 
 /* A new journal starts at 0, and Windows' chkdsk reports files with a higher USN than its end. */
@@ -4798,7 +4804,7 @@ VolumeCheck::Run(_In_ BOOLEAN Repair)
         NextPassNeeded |= LostParts[Index].Kind == LostPartGap && !LostParts[Index].Blocked;
     Status = CheckBitmap(Repair);
     if (NT_SUCCESS(Status))
-        CheckSecurityIndexes();
+        Status = CheckSecurityIndexes();
     if (NT_SUCCESS(Status) && RepairIndexes)
     {
         RepairLostParts();

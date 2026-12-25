@@ -2090,7 +2090,7 @@ struct SecurityLocationList
                                                        : First->Offset < Second->Offset;
     }
 
-    /* By ID; of two entries with one ID only the later one in the stream stays. */
+    /* By ID; of two entries with one ID only the first one in the stream stays. */
     void Sort()
     {
         ULONG Kept = 0;
@@ -2109,7 +2109,7 @@ struct SecurityLocationList
         }
         for (ULONG Index = 0; Index < Count; Index++)
         {
-            if (Index + 1 < Count && Items[Index + 1].SecurityId == Items[Index].SecurityId)
+            if (Kept && Items[Kept - 1].SecurityId == Items[Index].SecurityId)
                 continue;
             Items[Kept++] = Items[Index];
         }
@@ -2135,12 +2135,20 @@ struct SecurityLocationList
     }
 };
 
+/* A node to visit, and the keys that its entries must lie between */
+struct SecurityIndexChild
+{
+    ULONGLONG Vcn;
+    ULONGLONG Low;
+    ULONGLONG High;
+};
+
 /* A split that was cut short leaves blocks in use that no node links: counts and, for a repair, frees them. */
 static NTSTATUS
 CheckSecurityIndexBlocks(
     _In_ PNTFS_SECURE_INDEX Index,
     _In_ PCWSTR Name,
-    _In_reads_(LinkedCount) const ULONGLONG* Linked,
+    _In_reads_(LinkedCount) const SecurityIndexChild* Linked,
     _In_ ULONG LinkedCount,
     _In_ BOOLEAN Repair,
     _Out_ PULONG Unlinked)
@@ -2165,7 +2173,7 @@ CheckSecurityIndexBlocks(
     for (ULONG Item = 0; Item < LinkedCount; Item++)
     {
         /* ReadSecureIndexNode found the bit of each of them. */
-        ULONGLONG Block = Linked[Item] * Index->AllocationUnit / Index->RecordSize;
+        ULONGLONG Block = Linked[Item].Vcn * Index->AllocationUnit / Index->RecordSize;
 
         Wanted[Block >> 3] |= (UCHAR)(1 << (Block & 7));
     }
@@ -2203,7 +2211,8 @@ ListSecurityIndex(
     PIndexNodeHeader Header;
     ULONG HeaderBytes;
     PUCHAR Node = NULL;
-    PULONGLONG Children = NULL;
+    SecurityIndexChild* Children = NULL;
+    ULONGLONG Low = 0, High = ~0ULL;
     ULONGLONG Blocks = 0;
     ULONG Pushed = 0, Next = 0;
     NTSTATUS Status;
@@ -2216,10 +2225,10 @@ ListSecurityIndex(
     if (Index.Allocation)
     {
         Blocks = GetAttributeDataSize(Index.Allocation) / Index.RecordSize;
-        if (Blocks > MAXULONG / sizeof(ULONGLONG))
+        if (Blocks >= MAXULONG / sizeof(*Children))
             return STATUS_FILE_CORRUPT_ERROR;
         Node = new(PagedPool, TAG_NTFS) UCHAR[Index.RecordSize];
-        Children = new(PagedPool, TAG_NTFS) ULONGLONG[(ULONG)Blocks + 1];
+        Children = new(PagedPool, TAG_NTFS) SecurityIndexChild[(ULONG)Blocks + 1];
         if (!Node || !Children)
             Status = STATUS_INSUFFICIENT_RESOURCES;
     }
@@ -2234,6 +2243,7 @@ ListSecurityIndex(
         {
             PIndexEntry Entry = reinterpret_cast<PIndexEntry>(reinterpret_cast<PUCHAR>(Header) + Offset);
             NTFS_SECURITY_LOCATION Location;
+            ULONGLONG Key = High;
             ULONG Length;
 
             if (Offset > Header->TotalIndexSize ||
@@ -2241,6 +2251,19 @@ ListSecurityIndex(
             {
                 Status = STATUS_FILE_CORRUPT_ERROR;
                 break;
+            }
+            Ended = (Entry->Flags & INDEX_ENTRY_END) != 0;
+            if (!Ended)
+            {
+                Key = ReadUnalignedU32(Entry->IndexStream);
+                if (ByHash)
+                    Key = Key << 32 | ReadUnalignedU32(Entry->IndexStream + sizeof(ULONG));
+                /* The driver does not find an entry in the wrong place. */
+                if (Key <= Low || Key >= High)
+                {
+                    Status = STATUS_FILE_CORRUPT_ERROR;
+                    break;
+                }
             }
             if (Entry->Flags & INDEX_ENTRY_NODE)
             {
@@ -2250,9 +2273,11 @@ ListSecurityIndex(
                     Status = STATUS_FILE_CORRUPT_ERROR;
                     break;
                 }
-                Children[Pushed++] = ReadUnalignedU64(reinterpret_cast<PUCHAR>(Entry) + Length);
+                Children[Pushed].Vcn = ReadUnalignedU64(reinterpret_cast<PUCHAR>(Entry) + Length);
+                Children[Pushed].Low = Low;
+                Children[Pushed++].High = Key;
             }
-            Ended = (Entry->Flags & INDEX_ENTRY_END) != 0;
+            Low = Key;
             if (!Ended)
             {
                 ReadSecurityLocation(reinterpret_cast<PUCHAR>(Entry) + Entry->Data.ViewIndex.DataOffset, &Location);
@@ -2270,7 +2295,9 @@ ListSecurityIndex(
         }
         if (!NT_SUCCESS(Status) || Next == Pushed)
             break;
-        Status = ReadSecureIndexNode(DiskVolume, &Index, Children[Next++], Node);
+        Low = Children[Next].Low;
+        High = Children[Next].High;
+        Status = ReadSecureIndexNode(DiskVolume, &Index, Children[Next++].Vcn, Node);
         Header = &reinterpret_cast<PIndexBuffer>(Node)->IndexHeader;
         HeaderBytes = Index.RecordSize - FIELD_OFFSET(IndexBuffer, IndexHeader);
     }
@@ -2328,7 +2355,11 @@ ListSecurityStream(
                 Header += NTFS_SECURITY_DESCRIPTOR_HEADER_SIZE;
                 if (!ValidateSecurityDescriptor(Header, Length) || SecurityDescriptorHash(Header, Length) != Location.Hash)
                     continue;
-                Status = List->Add(&Location);
+                /* A stop before the index entries leaves an entry whose ID the next new descriptor gets. */
+                if (List->Count && List->Items[List->Count - 1].SecurityId == Location.SecurityId)
+                    List->Items[List->Count - 1] = Location;
+                else
+                    Status = List->Add(&Location);
                 Step = ALIGN_UP_BY(Location.Length, NTFS_SDS_ALIGNMENT);
                 break;
             }

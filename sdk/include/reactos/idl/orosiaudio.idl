@@ -48,8 +48,11 @@ interface OrosiAudio
     /* The number stands for this device as long as the service runs, also when the device goes and comes back */
     [comm_status, fault_status] long AudioFind([in] AUDIO_PROGRAM Program, [in] const AUDIO_NAME *Name, [out] unsigned long *Endpoint);
 
-    /* Order: 1 start, 2 stop, 3 reset, 4 volume (Value is a float from 0 to 1), 5 event (Value is a handle of the caller) */
+    /* Order: 1 start, 2 stop, 3 reset, 4 look (only says whether the stream is still there), 5 event (Value is a handle of the caller) */
     [comm_status, fault_status] long AudioOrder([in] AUDIO_PROGRAM Program, [in] unsigned hyper Stream, [in] unsigned long Order, [in] unsigned long Value);
+
+    /* One 32-bit float from 0 to 1 for each channel of the stream's format. The others are 1 */
+    [comm_status, fault_status] long AudioVolumes([in] AUDIO_PROGRAM Program, [in] unsigned hyper Stream, [in] const unsigned long Volumes[8]);
     [comm_status, fault_status] long AudioClose([in] AUDIO_PROGRAM Program, [in] unsigned hyper Stream);
 
     /* Before a program opens the device itself, to play alone. Shared streams on it end */

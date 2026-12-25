@@ -2191,11 +2191,8 @@ MsafdCompleteConnect(
             Socket->SharedData->ConnectTime = GetCurrentTimeInSeconds();
         }
 
-        /* Re-enable Async Event */
-        SockReenableAsyncSelectEvent(Socket, FD_WRITE);
-
-        /* FIXME: THIS IS NOT RIGHT!!! HACK HACK HACK! */
-        SockReenableAsyncSelectEvent(Socket, FD_CONNECT);
+        /* One call for both: the program must see FD_CONNECT before FD_WRITE */
+        SockReenableAsyncSelectEvent(Socket, FD_CONNECT | FD_WRITE);
 
         if (IoStatusBlock->Status == STATUS_SUCCESS && (Socket->HelperEvents & WSH_NOTIFY_CONNECT))
         {
@@ -2490,11 +2487,8 @@ Leave:
 
     if (!CompletionHandled)
     {
-        /* Re-enable Async Event */
-        SockReenableAsyncSelectEvent(Socket, FD_WRITE);
-
-        /* FIXME: THIS IS NOT RIGHT!!! HACK HACK HACK! */
-        SockReenableAsyncSelectEvent(Socket, FD_CONNECT);
+        /* One call for both: the program must see FD_CONNECT before FD_WRITE */
+        SockReenableAsyncSelectEvent(Socket, FD_CONNECT | FD_WRITE);
 
         if (Status == STATUS_SUCCESS && (Socket->HelperEvents & WSH_NOTIFY_CONNECT))
         {
@@ -3694,11 +3688,8 @@ MsafdUpdateConnectionContext(
         Socket->TdiAddressHandle = HandleData.TdiAddressHandle;
         Socket->SharedData->ConnectTime = SharedData.ConnectTime;
 
-        /* Re-enable Async Event */
-        SockReenableAsyncSelectEvent(Socket, FD_WRITE);
-
-        /* FIXME: THIS IS NOT RIGHT!!! HACK HACK HACK! */
-        SockReenableAsyncSelectEvent(Socket, FD_CONNECT);
+        /* One call for both: the program must see FD_CONNECT before FD_WRITE */
+        SockReenableAsyncSelectEvent(Socket, FD_CONNECT | FD_WRITE);
 
         Socket->HelperData->WSHNotify(Socket->HelperContext,
                                       Socket->Handle,
@@ -5151,6 +5142,12 @@ BOOLEAN SockGetAsyncSelectHelperAfdHandle(VOID)
 VOID SockAsyncSelectCompletionRoutine(PVOID Context, PIO_STATUS_BLOCK IoStatusBlock)
 {
 
+    /* Windows posts FD_CONNECT before every other event of a new connection */
+    static const ULONG Order[] =
+    {
+        AFD_EVENT_CONNECT, AFD_EVENT_CONNECT_FAIL, AFD_EVENT_RECEIVE, AFD_EVENT_OOB_RECEIVE,
+        AFD_EVENT_SEND, AFD_EVENT_DISCONNECT, AFD_EVENT_ABORT, AFD_EVENT_CLOSE, AFD_EVENT_ACCEPT
+    };
     PASYNC_DATA AsyncData = Context;
     PSOCKET_INFORMATION Socket;
     ULONG x;
@@ -5173,9 +5170,9 @@ VOID SockAsyncSelectCompletionRoutine(PVOID Context, PIO_STATUS_BLOCK IoStatusBl
         return;
     }
 
-    for (x = 1; x; x<<=1)
+    for (x = 0; x < _countof(Order); x++)
     {
-        switch (AsyncData->AsyncSelectInfo.Handles[0].Events & x)
+        switch (AsyncData->AsyncSelectInfo.Handles[0].Events & Order[x])
         {
             case AFD_EVENT_RECEIVE:
                 if (0 != (Socket->SharedData->AsyncEvents & FD_READ) &&

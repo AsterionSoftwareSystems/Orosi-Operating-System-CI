@@ -947,6 +947,24 @@ USBPORT_USBDStatusToNtStatus(IN PURB Urb,
     return Status;
 }
 
+/* Fails when the controller is stopped: the miniport has no registers then. */
+BOOLEAN
+NTAPI
+USBPORT_QueryFrameNumber(IN PUSBPORT_DEVICE_EXTENSION FdoExtension,
+                         OUT PULONG FrameNumber)
+{
+    PUSBPORT_REGISTRATION_PACKET Packet = &FdoExtension->MiniPortInterface->Packet;
+    BOOLEAN IsStarted;
+    KIRQL OldIrql;
+
+    KeAcquireSpinLock(&FdoExtension->MiniportSpinLock, &OldIrql);
+    IsStarted = (FdoExtension->Flags & USBPORT_FLAG_HC_STARTED) != 0;
+    *FrameNumber = IsStarted ? Packet->Get32BitFrameNumber(FdoExtension->MiniPortExt) : 0;
+    KeReleaseSpinLock(&FdoExtension->MiniportSpinLock, OldIrql);
+
+    return IsStarted;
+}
+
 NTSTATUS
 NTAPI
 USBPORT_Wait(IN PVOID MiniPortExtension,
@@ -1196,6 +1214,7 @@ USBPORT_InvalidateControllerHandler(IN PDEVICE_OBJECT FdoDevice,
 
         case USBPORT_INVALIDATE_CONTROLLER_SURPRISE_REMOVE:
             DPRINT_CORE("USBPORT_InvalidateControllerHandler: INVALIDATE_CONTROLLER_SURPRISE_REMOVE\n");
+            InterlockedExchange(&FdoExtension->Aux.IsControllerGone, TRUE);
             USBPORT_SignalTransportChange(FdoExtension,
                                           USB_REGISTER_FOR_TRANSPORT_LATENCY_CHANGE |
                                           USB_REGISTER_FOR_TRANSPORT_BANDWIDTH_CHANGE);
@@ -1797,7 +1816,7 @@ USBPORT_IsrDpcHandler(IN PDEVICE_OBJECT FdoDevice,
         else
         {
             FrameNumber = Packet->Get32BitFrameNumber(FdoExtension->MiniPortExt);
-            StateReady = FrameNumber > Endpoint->FrameNumber;
+            StateReady = FrameNumber > Endpoint->FrameNumber || FdoExtension->Aux.IsControllerGone;
         }
         KeReleaseSpinLockFromDpcLevel(&FdoExtension->MiniportSpinLock);
 

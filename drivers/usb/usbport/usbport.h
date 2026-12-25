@@ -589,6 +589,7 @@ typedef struct _USBPORT_DEVICE_EXTENSION {
       PVOID DumpContext;
       PUSBPORT_TT_CLEAR_RUNDOWN TtClearRundown;
       PVOID KeyboardContext;
+      LONG IsControllerGone;
     } Aux;
   };
 #else
@@ -603,6 +604,7 @@ typedef struct _USBPORT_DEVICE_EXTENSION {
       PVOID DumpContext;
       PUSBPORT_TT_CLEAR_RUNDOWN TtClearRundown;
       PVOID KeyboardContext;
+      LONG IsControllerGone;
     } Aux;
   };
 #endif
@@ -862,6 +864,27 @@ NTAPI
 USBPORT_USBDStatusToNtStatus(
   IN PURB Urb,
   IN USBD_STATUS USBDStatus);
+
+VOID
+NTAPI
+USBPORT_IsrDpcHandler(
+  IN PDEVICE_OBJECT FdoDevice,
+  IN BOOLEAN IsDpcHandler);
+
+NTSTATUS
+NTAPI
+USBPORT_GetSetConfigSpaceData(
+  IN PDEVICE_OBJECT FdoDevice,
+  IN BOOLEAN IsReadData,
+  IN PVOID Buffer,
+  IN ULONG Offset,
+  IN ULONG Length);
+
+BOOLEAN
+NTAPI
+USBPORT_QueryFrameNumber(
+  IN PUSBPORT_DEVICE_EXTENSION FdoExtension,
+  OUT PULONG FrameNumber);
 
 NTSTATUS
 NTAPI
@@ -1225,6 +1248,11 @@ USBPORT_HandleSelectInterface(
   IN PDEVICE_OBJECT FdoDevice,
   IN PIRP Irp,
   IN PURB Urb);
+
+VOID
+NTAPI
+USBPORT_CloseDevices(
+  IN PDEVICE_OBJECT FdoDevice);
 
 NTSTATUS
 NTAPI

@@ -268,6 +268,9 @@ static NTSTATUS NTAPI USBPORT_DumpPrepare(_In_ PVOID Context)
 
     FdoExtension = DumpContext->FdoExtension;
     Packet = &FdoExtension->MiniPortInterface->Packet;
+    if (!(FdoExtension->Flags & USBPORT_FLAG_HC_STARTED))
+        return STATUS_DEVICE_NOT_CONNECTED;
+
     DumpContext->DumpMode = TRUE;
     KeMemoryBarrier();
     Packet->DisableInterrupts(FdoExtension->MiniPortExt);
@@ -301,6 +304,9 @@ static NTSTATUS NTAPI USBPORT_KeyboardPrepare(_In_ PVOID Context)
 
     FdoExtension = KeyboardContext->FdoExtension;
     Packet = &FdoExtension->MiniPortInterface->Packet;
+    if (!(FdoExtension->Flags & USBPORT_FLAG_HC_STARTED))
+        return STATUS_DEVICE_NOT_CONNECTED;
+
     KeyboardContext->DumpMode = TRUE;
     KeMemoryBarrier();
     Packet->DisableInterrupts(FdoExtension->MiniPortExt);
@@ -1664,7 +1670,6 @@ USBPORT_FdoDeviceControl(IN PDEVICE_OBJECT FdoDevice,
                     PUSBPORT_DEVICE_HANDLE Handle;
                     ULONG DeviceCount = 0;
                     LARGE_INTEGER Now;
-                    PUSBPORT_REGISTRATION_PACKET Packet;
                     ULONG FrameNumber = 0;
 
                     if (UserHeader->RequestBufferLength < sizeof(USBUSER_BUS_STATISTICS_0_REQUEST))
@@ -1703,11 +1708,7 @@ USBPORT_FdoDeviceControl(IN PDEVICE_OBJECT FdoDevice,
                     KeQuerySystemTime(&Now);
                     Stats->CurrentSystemTime = Now;
 
-                    Packet = &FdoExtension->MiniPortInterface->Packet;
-                    KeAcquireSpinLock(&FdoExtension->MiniportSpinLock, &OldIrql);
-                    FrameNumber = Packet->Get32BitFrameNumber(FdoExtension->MiniPortExt);
-                    KeReleaseSpinLock(&FdoExtension->MiniportSpinLock, OldIrql);
-
+                    USBPORT_QueryFrameNumber(FdoExtension, &FrameNumber);
                     Stats->CurrentUsbFrame = FrameNumber;
 
                     Stats->RootHubEnabled = TRUE;
@@ -2078,12 +2079,8 @@ USBPORT_FdoDeviceControl(IN PDEVICE_OBJECT FdoDevice,
                      &FdoExtension->MiniPortInterface->Packet :
                      NULL;
 
-            if (Packet && Packet->Get32BitFrameNumber)
-            {
-                KeAcquireSpinLock(&FdoExtension->MiniportSpinLock, &OldIrql);
-                FrameNumber = Packet->Get32BitFrameNumber(FdoExtension->MiniPortExt);
-                KeReleaseSpinLock(&FdoExtension->MiniportSpinLock, OldIrql);
-            }
+            if (Packet)
+                USBPORT_QueryFrameNumber(FdoExtension, &FrameNumber);
 
             if (Packet &&
                 (Packet->MiniPortFlags & USB_MINIPORT_FLAGS_USB2))

@@ -16286,6 +16286,13 @@ XHCI_CheckController(PVOID MiniPortExtension)
     PXHCI_EXTENSION Extension = (PXHCI_EXTENSION)MiniPortExtension;
     if (!Extension)
         return;
+
+    if (XHCI_MmioUnavailable(Extension))
+    {
+        XhciRegPacket.UsbPortInvalidateController(Extension, USBPORT_INVALIDATE_CONTROLLER_SURPRISE_REMOVE);
+        return;
+    }
+
     if (Extension->FatalError)
         return;
 

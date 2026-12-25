@@ -5146,7 +5146,7 @@ VOID SockAsyncSelectCompletionRoutine(PVOID Context, PIO_STATUS_BLOCK IoStatusBl
     static const ULONG Order[] =
     {
         AFD_EVENT_CONNECT, AFD_EVENT_CONNECT_FAIL, AFD_EVENT_RECEIVE, AFD_EVENT_OOB_RECEIVE,
-        AFD_EVENT_SEND, AFD_EVENT_DISCONNECT, AFD_EVENT_ABORT, AFD_EVENT_CLOSE, AFD_EVENT_ACCEPT
+        AFD_EVENT_SEND, AFD_EVENT_ABORT, AFD_EVENT_DISCONNECT, AFD_EVENT_CLOSE, AFD_EVENT_ACCEPT
     };
     PASYNC_DATA AsyncData = Context;
     PSOCKET_INFORMATION Socket;
@@ -5259,7 +5259,7 @@ VOID SockAsyncSelectCompletionRoutine(PVOID Context, PIO_STATUS_BLOCK IoStatusBl
                     (Upcalls.lpWPUPostMessage)(Socket->SharedData->hWnd,
                                                Socket->SharedData->wMsg,
                                                Socket->Handle,
-                                               WSAMAKESELECTREPLY(FD_CLOSE, 0));
+                                               WSAMAKESELECTREPLY(FD_CLOSE, Order[x] == AFD_EVENT_ABORT ? WSAECONNABORTED : 0));
                 }
                  break;
             /* FIXME: Support QOS */

@@ -89,6 +89,41 @@ static void Test_Refused(HWND hwnd, const struct sockaddr_in *Address)
     closesocket(Client);
 }
 
+/* The other side closes the connection normally or aborts it */
+static void Test_Closed(HWND hwnd, SOCKET Listener, const struct sockaddr_in *Address, BOOL Abort)
+{
+    struct linger Linger = { 1, 0 };
+    int Count = 0, Expected = Abort ? WSAECONNABORTED : 0;
+    DWORD Start;
+    SOCKET Client, Server;
+    MSG msg;
+
+    Client = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    ok_int(connect(Client, (const struct sockaddr *)Address, sizeof(*Address)), 0);
+    Server = accept(Listener, NULL, NULL);
+    ok(Server != INVALID_SOCKET, "accept failed, error %d\n", WSAGetLastError());
+    ok_int(WSAAsyncSelect(Client, hwnd, WM_SOCKET, FD_READ | FD_CLOSE), 0);
+    if (Abort)
+        ok_int(setsockopt(Server, SOL_SOCKET, SO_LINGER, (const char *)&Linger, sizeof(Linger)), 0);
+    closesocket(Server);
+
+    Start = GetTickCount();
+    while (GetTickCount() - Start < (Count ? 100 : 3000))
+    {
+        if (!PeekMessageW(&msg, hwnd, WM_SOCKET, WM_SOCKET, PM_REMOVE))
+        {
+            Sleep(1);
+            continue;
+        }
+        ok(WSAGETSELECTEVENT(msg.lParam) == FD_CLOSE, "abort %d: event %x\n", Abort, WSAGETSELECTEVENT(msg.lParam));
+        ok(WSAGETSELECTERROR(msg.lParam) == Expected, "abort %d: error %d\n", Abort, WSAGETSELECTERROR(msg.lParam));
+        Count++;
+        Start = GetTickCount();
+    }
+    ok_int(Count, 1);
+    closesocket(Client);
+}
+
 START_TEST(AsyncSelectOrder)
 {
     WSADATA WsaData;
@@ -114,6 +149,9 @@ START_TEST(AsyncSelectOrder)
         Test_Connect(hwnd, Listener, &Address, FD_CONNECT | FD_WRITE | FD_READ | FD_CLOSE, 2, i);
         Test_Connect(hwnd, Listener, &Address, FD_WRITE | FD_READ | FD_CLOSE, 1, i);
     }
+
+    Test_Closed(hwnd, Listener, &Address, FALSE);
+    Test_Closed(hwnd, Listener, &Address, TRUE);
 
     closesocket(Listener);
     Test_Refused(hwnd, &Address);

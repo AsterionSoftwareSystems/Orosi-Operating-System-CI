@@ -2348,7 +2348,7 @@ WSPConnect(SOCKET Handle,
     * at the end of this function right after the Async Thread disables it.
     * This should only happen at the *next* WSPConnect
     */
-    if (Socket->SharedData->AsyncEvents & FD_CONNECT)
+    if (Socket->SharedData->AsyncEvents & (FD_CONNECT | FD_WRITE))
     {
         Socket->SharedData->AsyncDisabledEvents |= FD_CONNECT | FD_WRITE;
     }
@@ -2603,7 +2603,7 @@ WSPConnectEx(
      * at the end of this function right after the Async Thread disables it.
      * This should only happen at the *next* WSPConnect.
      */
-    if (Socket->SharedData->AsyncEvents & FD_CONNECT)
+    if (Socket->SharedData->AsyncEvents & (FD_CONNECT | FD_WRITE))
     {
         Socket->SharedData->AsyncDisabledEvents |= (FD_CONNECT | FD_WRITE);
     }

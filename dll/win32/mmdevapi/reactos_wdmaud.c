@@ -3081,7 +3081,8 @@ static NTSTATUS reactos_create_stream(struct create_stream_params *params)
         UINT64 device_frames = ((UINT64)stream->buffer_frames * stream->device_format.Format.nSamplesPerSec + params->fmt->nSamplesPerSec - 1) / params->fmt->nSamplesPerSec;
         UINT32 capacity;
 
-        if (device_frames > MAXDWORD)
+        /* The samples have to fit into memory, also with 32-bit sizes */
+        if (device_frames >= MAXDWORD / stream->device_frame_size)
         {
             params->result = AUDCLNT_E_BUFFER_SIZE_ERROR;
             goto failed;
@@ -4789,8 +4790,10 @@ static NTSTATUS reactos_set_volumes(struct set_volumes_params *params)
         else if (session_volume > 1.0f)
             session_volume = 1.0f;
 
-        /* As measured on Windows 11, only the volume of the stream is linear */
-        volume = stream_volume * master_volume * master_volume * session_volume * session_volume;
+        volume = stream_volume * master_volume * session_volume;
+        /* As measured on Windows 11 with shared playback, only the volume of the stream is linear */
+        if (stream->shared_render)
+            volume *= master_volume * session_volume;
         stream->channel_volumes[channel] = volume;
         if (volume != 1.0f)
             passthrough = FALSE;

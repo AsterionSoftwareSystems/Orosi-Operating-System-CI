@@ -77,6 +77,8 @@ pub enum Note {
     EngineFailed,
     /// The playback device could not be opened, or it failed while it played.
     DeviceFailed,
+    /// The playback device ran out of sound this many times while it played.
+    Gaps(NonZeroU32),
 }
 
 /// What the engine's page says about a stream.
@@ -395,13 +397,15 @@ impl<H: Host> Hub<H> {
             self.rest(number, now);
         }
         let Some(engine) = self.engine.as_mut() else { return };
-        if self.host.ask(engine, Command::CloseDevice(id)) != Ok(Answer::Done) {
-            // the pin may still be open
-            if failure {
-                self.lost(now, false);
-            } else {
-                self.lost_by(number, now);
+        match self.host.ask(engine, Command::CloseDevice(id)) {
+            Ok(Answer::Closed(gaps)) => {
+                if let Some(gaps) = NonZeroU32::new(gaps) {
+                    self.host.note(Note::Gaps(gaps));
+                }
             }
+            // the pin may still be open
+            _ if failure => self.lost(now, false),
+            _ => self.lost_by(number, now),
         }
     }
 
@@ -548,7 +552,7 @@ impl<H: Host> Hub<H> {
                 Err(Error::Invalidated)
             }
             // the service only asks about streams that the engine has confirmed
-            Ok(Answer::UnknownStream | Answer::Opened(_)) | Err(_) => {
+            Ok(Answer::UnknownStream | Answer::Opened(_) | Answer::Closed(_)) | Err(_) => {
                 self.lost(now, true);
                 Err(Error::Invalidated)
             }
@@ -621,7 +625,7 @@ mod tests {
             assert!(!self.dead.contains(engine), "a dead engine was asked");
             if matches!(command, Command::OpenDevice { .. } | Command::CloseDevice(_)) {
                 self.devices.push(command);
-                let done = if matches!(command, Command::OpenDevice { .. }) { Answer::Opened(NonZeroU32::new(100_000_000).unwrap()) } else { Answer::Done };
+                let done = if matches!(command, Command::OpenDevice { .. }) { Answer::Opened(NonZeroU32::new(100_000_000).unwrap()) } else { Answer::Closed(0) };
                 return self.next_device.take().unwrap_or(Ok(done));
             }
             self.commands.push(command);
@@ -1171,6 +1175,23 @@ mod tests {
             *if device { &mut h.host.next_device } else { &mut h.host.next } = Some(Ok(answer));
             assert!(open(&mut h, A, 0).is_err());
             assert_eq!(h.host.dead, [1], "{answer:?}");
+        }
+    }
+
+    #[test]
+    fn a_device_that_ran_empty_is_noted_when_it_closes() {
+        for (answer, notes, dead) in [
+            (Answer::Closed(0), &[][..], &[][..]),
+            (Answer::Closed(3), &[Note::Gaps(NonZeroU32::new(3).unwrap())], &[]),
+            // the wrong kind of answer ends the engine
+            (Answer::Done, &[Note::DeviceFailed], &[1]),
+        ] {
+            let mut h = hub();
+            let id = open(&mut h, A, 0).unwrap();
+            h.close(1, id, 0).unwrap();
+            h.host.next_device = Some(Ok(answer));
+            h.slice(DEVICE_IDLE);
+            assert_eq!((&h.host.notes[..], &h.host.dead[..]), (notes, dead), "{answer:?}");
         }
     }
 

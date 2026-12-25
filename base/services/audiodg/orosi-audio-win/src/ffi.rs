@@ -51,7 +51,6 @@ pub const PROCESS_QUERY_INFORMATION: u32 = 0x400;
 pub const SYNCHRONIZE: u32 = 0x10_0000;
 pub const DUPLICATE_SAME_ACCESS: u32 = 2;
 pub const PAGE_READWRITE: u32 = 4;
-pub const EVENTLOG_ERROR_TYPE: u16 = 1;
 pub const DUPLICATE_CLOSE_SOURCE: u32 = 1;
 pub const FILE_SHARE_READ: u32 = 1;
 pub const FILE_SHARE_WRITE: u32 = 2;

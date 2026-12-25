@@ -189,12 +189,9 @@ impl Thread {
             while let Some(order) = self.inbox.take() {
                 if let Order::End = order {
                     let Self { output, mut outbox, replied, .. } = self;
-                    let gaps = output.gaps();
+                    let gaps = u32::try_from(output.gaps()).unwrap_or(u32::MAX);
                     drop(output);
-                    if gaps > 0 {
-                        crate::report(crate::Kind::Information, crate::EVENT_ID_GAPS, &format!("The sound of the playback device had {gaps} gaps, because the audio engine did not get enough processor time."));
-                    }
-                    if outbox.put(Reply { answer: Answer::Done, _stream: None, _event: None }).is_ok() {
+                    if outbox.put(Reply { answer: Answer::Closed(gaps), _stream: None, _event: None }).is_ok() {
                         replied.set();
                     }
                     return;

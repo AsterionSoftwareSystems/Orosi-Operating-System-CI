@@ -46,6 +46,7 @@ impl Host for World {
             Command::Reset(s) => m.get(s).unwrap().reset(),
             Command::Close(s) => m.remove(s).is_some(),
             Command::OpenDevice { .. } => return Ok(Answer::Opened(NonZeroU32::MAX)),
+            Command::CloseDevice(_) => return Ok(Answer::Closed(0)),
             _ => true,
         };
         Ok(if ok { Answer::Done } else { Answer::WrongState })

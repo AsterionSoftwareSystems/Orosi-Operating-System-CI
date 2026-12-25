@@ -2785,7 +2785,7 @@ USBH_PdoQueryDeviceText(IN PUSBHUB_PORT_PDO_EXTENSION PortExtension,
 
     iProduct = PortExtension->DeviceDescriptor.iProduct;
 
-    if (PortExtension->DeviceHandle && iProduct &&
+    if ((PortExtension->DeviceHandle || PortExtension->ProductString) && iProduct &&
         !PortExtension->IgnoringHwSerial &&
         !(PortExtension->PortPdoFlags & USBHUB_PDO_FLAG_INIT_PORT_FAILED))
     {
@@ -3090,7 +3090,8 @@ USBH_PdoStartDevice(IN PUSBHUB_PORT_PDO_EXTENSION PortExtension,
 
     PortExtension->PortPdoFlags &= ~(USBHUB_PDO_FLAG_PORT_SUSPENDED |
                                      USBHUB_PDO_FLAG_WAKEUP_ENABLED |
-                                     USBHUB_PDO_FLAG_POWER_D1_OR_D2);
+                                     USBHUB_PDO_FLAG_POWER_D1_OR_D2 |
+                                     USBHUB_PDO_FLAG_REMOVED);
 
     PortExtension->PortPdoFlags |= USBHUB_PDO_FLAG_DEVICE_STARTED;
 
@@ -3252,8 +3253,10 @@ USBH_PdoRemoveDevice(IN PUSBHUB_PORT_PDO_EXTENSION PortExtension,
                      NT_SUCCESS(USBH_SyncGetPortStatus(HubExtension, Port, &PortStatus, sizeof(PortStatus))) &&
                      USBH_PortStatusIsConnected(&PortStatus))
             {
-                /* The device is still plugged in: its object stays, so that it can be started again. */
-                DPRINT1("USBH_PdoRemoveDevice: port %u keeps its device\n", Port);
+                /* The device is still plugged in: its object stays and answers queries, so that it can be started again. */
+                PortExtension->PortPdoFlags |= USBHUB_PDO_FLAG_REMOVED;
+                PortExtension->CurrentPowerState.DeviceState = PowerDeviceD3;
+                PortExtension->HubExtension = HubExtension;
             }
             else if (PortData->DeviceObject == PortDevice)
             {

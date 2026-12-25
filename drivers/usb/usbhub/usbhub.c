@@ -112,9 +112,7 @@ USBH_IsRemovedDeviceOnPort(
 {
     PDEVICE_OBJECT PortDevice = HubExtension->PortData[Port - 1].DeviceObject;
 
-    return PortDevice &&
-           !PdoExt(PortDevice)->HubExtension &&
-           (PdoExt(PortDevice)->PortPdoFlags & USBHUB_PDO_FLAG_POWER_D3);
+    return PortDevice && (PdoExt(PortDevice)->PortPdoFlags & USBHUB_PDO_FLAG_REMOVED);
 }
 
 static
@@ -2479,6 +2477,7 @@ USBH_ProcessPortStateChange(IN PUSBHUB_FDO_EXTENSION HubExtension,
             KeAcquireSpinLock(&HubExtension->RelationsWorkerSpinLock, &Irql);
             PortExtension->PortPdoFlags |= USBHUB_PDO_FLAG_DELETE_PENDING;
             PortExtension->EnumFlags &= ~USBHUB_ENUM_FLAG_DEVICE_PRESENT;
+            PortExtension->HubExtension = NULL;
             PortData->DeviceObject = NULL;
             PortData->ConnectionStatus = Connected ? DeviceConnected : NoDeviceConnected;
             PortData->SynthConnectPending = FALSE;

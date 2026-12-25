@@ -420,4 +420,29 @@ for damage in none '0 older' '1 older' '0 unreadable' '1 unreadable'; do
         [ "$writes" -ge 5 ] || fail "$name: only $writes writes"
     done
 done
+
+# The same for a log that is replayed as a whole and then emptied. A mount accepts the volume at every stop.
+for damage in none '0 older' '1 older' '0 unreadable' '1 unreadable'; do
+    cp "$base" "$workdir/pages.ntfs"
+    [ "$damage" = none ] || python3 -I "$workdir/log.py" damage-page "$workdir/pages.ntfs" $damage
+    for part in none first last; do
+        writes=0
+        while :; do
+            name="empty the log: $damage, write $writes, part $part"
+            cp "$workdir/pages.ntfs" "$image"
+            status=0
+            LD_PRELOAD="$cut${LD_PRELOAD:+:$LD_PRELOAD}" CUT_AFTER_WRITES=$writes CUT_RANGE=$range CUT_PART=$part \
+                "$driver" --check "$image" --fix >/dev/null 2>&1 || status=$?
+            [ "$status" = 99 ] || break
+            cp "$image" "$workdir/mount.ntfs"
+            result=$("$driver" --reports-dirty "$workdir/mount.ntfs" 2>/dev/null || true)
+            [ "$result" = clean ] || fail "$name: a mount reports '$result'"
+            finish "$image" ""
+            writes=$((writes + 1))
+            stops=$((stops + 1))
+        done
+        [ "$status" = 0 ] || fail "$name: status $status"
+        [ "$writes" -ge 1 ] || fail "$name: no write"
+    done
+done
 echo "log repair smoke passed, $stops stops"

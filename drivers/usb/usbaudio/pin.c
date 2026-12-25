@@ -2664,33 +2664,33 @@ USBAudioPinReset(
     _In_ PKSPIN Pin)
 {
     PPIN_CONTEXT PinContext = Pin->Context;
+    BOOLEAN WasStreaming;
 
-    if (PinContext)
+    if (!PinContext)
+        return;
+
+    if (Pin->DataFlow == KSPIN_DATAFLOW_OUT)
     {
-        KIRQL OldLevel;
-        BOOLEAN WasStreaming = PinContext->Streaming;
+        WasStreaming = PinContext->Streaming;
 
-        /* A reset reclaims every lower-stack transfer before AVStream
-         * releases the corresponding stream frames. */
         PinSetStreaming(PinContext, FALSE);
         PinCancelPendingIrps(PinContext);
-        if (Pin->DataFlow == KSPIN_DATAFLOW_OUT)
-            PinReturnCompletedCaptureIrps(PinContext);
+        PinReturnCompletedCaptureIrps(PinContext);
 
-        KeAcquireSpinLock(&PinContext->IrpListLock, &OldLevel);
+        /* A reset does not change the state: a running pin records into its next frames */
+        if (WasStreaming)
+        {
+            PinSetStreaming(PinContext, TRUE);
+            StartCaptureIsocTransfer(Pin);
+        }
+    }
+    else
+    {
+        /* The sound that is already sent is played; its frames live as long as their clones */
         PinContext->BufferOffset = 0;
         PinContext->BufferLength = 0;
         PinContext->RenderPacketRemainder = 0;
         PinContext->RenderPendingPacketSize = 0;
-        KeReleaseSpinLock(&PinContext->IrpListLock, OldLevel);
-
-        /* A reset does not change the state: a running pin goes on with its next frames */
-        if (WasStreaming)
-        {
-            PinSetStreaming(PinContext, TRUE);
-            if (Pin->DataFlow == KSPIN_DATAFLOW_OUT)
-                StartCaptureIsocTransfer(Pin);
-        }
     }
 }
 

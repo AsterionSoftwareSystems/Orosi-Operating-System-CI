@@ -1113,6 +1113,16 @@ VolumeCheck::CheckRecord(_In_ ULONGLONG Number, _Inout_ PUCHAR Record)
             Owner = Header->BaseFileRecord & 0x0000FFFFFFFFFFFFULL;
             if (Owner != 0 && Owner < RecordCount)
                 SetBit(ExtendedMap, Owner);
+            /* Free, but it says it is in use: cleaned as by Windows' chkdsk. Nothing depends on it. */
+            if (!Allocated && Number >= CHECK_FIRST_USER_RECORD && (Header->Flags & FR_IN_USE))
+            {
+                Event(NtfsCheckFreeRecordTorn, Number, 0);
+                if (RepairRecords && NT_SUCCESS(V->MFT->WriteFreeRecord((ULONG)Number)))
+                {
+                    Out->FreedRecords++;
+                    Event(NtfsCheckRecordFreed, Number, 0);
+                }
+            }
         }
         if (Allocated)
             Event(NtfsCheckRecordCorrupt, Number, 0);
@@ -1531,6 +1541,9 @@ VolumeCheck::RepairRecordsPass()
             if (Freed)
             {
                 Header->Flags &= ~FR_IN_USE;
+                /* As when a file is deleted: old references must not name the next one */
+                if (++Header->SequenceNumber == 0)
+                    Header->SequenceNumber = 1;
                 Freed = NT_SUCCESS(NtfsCommitFixup(&Header->Header, RecordSize, V->BytesPerSector)) &&
                         NT_SUCCESS(V->WriteVolume(DiskOffset, RecordSize, Record));
             }

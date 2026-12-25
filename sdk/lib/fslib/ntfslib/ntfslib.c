@@ -603,6 +603,7 @@ NtfsCheckReport(
     switch (Event)
     {
         case NtfsCheckRecordCorrupt:
+        case NtfsCheckFreeRecordTorn:
             NtfsFormatReport(Check->Callback, "File record segment %I64X is corrupt.\n", Argument1);
             break;
         case NtfsCheckRecordBitmap:

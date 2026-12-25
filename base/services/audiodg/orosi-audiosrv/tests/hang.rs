@@ -45,16 +45,18 @@ impl Host for World {
             Command::Stop(s) => m.get(s).unwrap().stop(),
             Command::Reset(s) => m.get(s).unwrap().reset(),
             Command::Close(s) => m.remove(s).is_some(),
-            Command::OpenDevice { .. } => return Ok(Answer::Opened(NonZeroU32::MAX)),
-            Command::CloseDevice(_) => return Ok(Answer::Closed(0)),
+            Command::OpenDevice { .. } => return Ok(Answer::Done),
+            Command::LookDevice(_) => return Ok(Answer::Opened(NonZeroU32::MAX)),
             _ => true,
         };
         Ok(if ok { Answer::Done } else { Answer::WrongState })
     }
     fn device(&mut self, _: DeviceNumber) -> Option<Device> { Some(Device { format: Format::parse(&DEVICE).unwrap(), period: NonZeroU32::new(PERIOD).unwrap() }) }
-    fn pin(&mut self, _: &u32, _: DeviceNumber, _: &Device) -> Result<HandleNumber, NoPin> { Ok(NonZeroU32::MIN) }
+    fn begin_pin(&mut self, _: &u32, _: DeviceNumber, _: &Device) -> Result<(), NoPin> { Ok(()) }
+    fn pin(&mut self) -> Option<Result<HandleNumber, NoPin>> { Some(Ok(NonZeroU32::MIN)) }
+    fn forget_pin(&mut self) {}
     fn note(&mut self, _: Note) {}
-    fn device_leaves(&mut self) -> Option<DeviceNumber> { None }
+    fn device_leaves(&mut self, _: usize) -> Option<DeviceNumber> { None }
     fn device_closed(&mut self, _: DeviceNumber, _: u64) {}
     fn end(&mut self, _: &u32) -> Option<u32> { self.mixer = None; None }
     fn ended(&mut self, _: &u32, _: u32) -> bool { self.mixer.is_none() }

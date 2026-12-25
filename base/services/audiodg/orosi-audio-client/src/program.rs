@@ -9,7 +9,7 @@ use core::num::{NonZeroU32, NonZeroU64};
 use orosi_audio_proto::format::{Format, MAX_BYTES};
 use orosi_audio_proto::layout::most_frames;
 use orosi_audio_proto::message::Volumes;
-use orosi_audio_win::calls::{device_name, Connection, Failed, Order, StreamFlow};
+use orosi_audio_win::calls::{device_name, Common, Connection, Failed, Order, StreamFlow};
 use orosi_audio_win::handle::Event;
 use orosi_audio_win::lock::{Guard, Lock};
 use orosi_audio_win::pages::{ProgramPages, RecordingPages};
@@ -24,8 +24,8 @@ const OUT_OF_MEMORY: i32 = 0x8007_000E_u32 as i32;
 const INVALID_ARGUMENT: i32 = 0x8007_0057_u32 as i32;
 
 struct Link {
-    connection: Connection,
-    /// Streams and devices that need it. The last one closes it.
+    connection: Common<Connection>,
+    /// Streams and devices that need it, and those that are being opened. The last one closes it.
     users: u32,
     number: u32,
 }
@@ -36,8 +36,12 @@ struct Links {
 }
 
 /// One connection for the whole program. The lock is held during a call, so calls of several threads go one after the
-/// other. Writing sound and asking for the position do not need it.
+/// other. Writing sound and asking for the position do not need it, and nobody holds it while a device is opened.
 static LINKS: Lock<Links> = Lock::new(Links { link: None, last: 0 });
+
+/// Held while a device is opened, which can take seconds. So a program never has more than two calls at the same time, and
+/// the service allows only a few.
+static OPENING: Lock<()> = Lock::new(());
 
 /// While the program ends, its other threads are gone and may have left a lock behind, so nothing is locked any more. The
 /// service sees the end of the program and closes everything itself.
@@ -48,30 +52,46 @@ fn unless_ending() -> Result<(), i32> {
 /// Connects if necessary. `f` runs again on a new connection if the service has been restarted.
 fn join<T>(f: impl Fn(&Connection) -> Result<T, Failed>) -> Result<(u32, T), i32> {
     unless_ending()?;
-    let mut links = LINKS.lock();
+    let _opening = OPENING.lock();
     loop {
-        let fresh = links.link.is_none();
-        if fresh {
-            let connection = Connection::open().map_err(|e| if let Failed::Refused(r) = e { r } else { NOT_RUNNING })?;
-            links.last = links.last.wrapping_add(1);
-            links.link = Some(Link { connection, users: 0, number: links.last });
+        let (connection, number, fresh) = enter()?;
+        let e = match f(&connection) {
+            Ok(v) => return Ok((number, v)),
+            Err(e) => e,
+        };
+        unless_ending()?;
+        let mut links = LINKS.lock();
+        give_up(&mut links, number, e == Failed::Lost);
+        drop(links);
+        match e {
+            Failed::Refused(r) => return Err(r),
+            Failed::Lost if fresh => return Err(NOT_RUNNING),
+            Failed::Lost => {}
         }
-        let Some(link) = &mut links.link else { return Err(NOT_RUNNING) };
-        match f(&link.connection) {
-            Ok(v) => {
-                link.users = link.users.saturating_add(1);
-                return Ok((link.number, v));
-            }
-            Err(e) => {
-                if e == Failed::Lost || link.users == 0 {
-                    links.link = None;
-                }
-                match e {
-                    Failed::Refused(r) => return Err(r),
-                    Failed::Lost if fresh => return Err(NOT_RUNNING),
-                    Failed::Lost => {}
-                }
-            }
+    }
+}
+
+/// The connection with one more user, its number, and whether it is new.
+fn enter() -> Result<(Common<Connection>, u32, bool), i32> {
+    let mut links = LINKS.lock();
+    let fresh = links.link.is_none();
+    if fresh {
+        let connection = Connection::open().map_err(|e| if let Failed::Refused(r) = e { r } else { NOT_RUNNING })?;
+        let connection = Common::new(connection).ok_or(OUT_OF_MEMORY)?;
+        links.last = links.last.wrapping_add(1);
+        links.link = Some(Link { connection, users: 0, number: links.last });
+    }
+    let Some(link) = &mut links.link else { return Err(NOT_RUNNING) };
+    link.users = link.users.saturating_add(1);
+    Ok((link.connection.share(), link.number, fresh))
+}
+
+/// One user less. The last one closes the connection, and so does one who has found it broken.
+fn give_up(links: &mut Links, number: u32, lost: bool) {
+    if let Some(link) = links.link.as_mut().filter(|l| l.number == number) {
+        link.users = link.users.saturating_sub(1);
+        if lost || link.users == 0 {
+            links.link = None;
         }
     }
 }
@@ -96,13 +116,7 @@ fn leave(number: u32, f: impl FnOnce(&Connection) -> Result<(), Failed>) {
     if program_is_ending() {
         return;
     }
-    let mut links = LINKS.lock();
-    if let Some(link) = links.link.as_mut().filter(|l| l.number == number) {
-        link.users = link.users.saturating_sub(1);
-        if link.users == 0 {
-            links.link = None;
-        }
-    }
+    give_up(&mut LINKS.lock(), number, false);
 }
 
 fn problem(p: Problem) -> i32 {
@@ -187,20 +201,25 @@ impl Stream {
         Ok(())
     }
 
-    /// Returns false if it did not run.
+    /// Returns false if it did not run, also because its device is gone or another program has it alone.
     pub fn stop(&self) -> Result<bool, i32> {
         unless_ending()?;
         let _turn = self.turn.lock();
         {
-            let p = self.playback()?;
-            p.check().map_err(problem)?;
+            let mut p = self.playback()?;
+            if p.check().is_err() {
+                p.stopped();
+            }
             if !p.is_running() {
                 return Ok(false);
             }
         }
-        self.order(Order::Stop, 0)?;
+        let answer = self.order(Order::Stop, 0);
+        if !matches!(answer, Ok(()) | Err(INVALIDATED)) {
+            return answer.map(|()| true);
+        }
         self.playback()?.stopped();
-        Ok(true)
+        Ok(answer.is_ok())
     }
 
     pub fn reset(&self) -> Result<(), i32> {

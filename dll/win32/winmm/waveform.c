@@ -147,14 +147,14 @@ static WINMM_MMDevice *g_out_map[MAPPER_INDEX];
 static UINT g_outmmdevices_known;
 static UINT g_outmmdevices_count;
 static WINMM_Device *g_out_mapper_devices[MAX_DEVICES];
-static UINT g_out_voicecom_id;
+static WINMM_MMDevice *g_out_voicecom;
 
 static WINMM_MMDevice *g_in_mmdevices[MAPPER_INDEX];
 static WINMM_MMDevice *g_in_map[MAPPER_INDEX];
 static UINT g_inmmdevices_known;
 static UINT g_inmmdevices_count;
 static WINMM_Device *g_in_mapper_devices[MAX_DEVICES];
-static UINT g_in_voicecom_id;
+static WINMM_MMDevice *g_in_voicecom;
 
 static IMMDeviceEnumerator *g_devenum;
 
@@ -215,6 +215,10 @@ void WINMM_DeleteWaveform(void)
 {
     UINT i, j;
 
+    /* Waits for a callback that is running */
+    if (g_devenum)
+        IMMDeviceEnumerator_UnregisterEndpointNotificationCallback(g_devenum, &g_notif);
+
     if(g_devices_thread)
         CloseHandle(g_devices_thread);
 
@@ -264,10 +268,8 @@ void WINMM_DeleteWaveform(void)
         free(mmdevice);
     }
 
-    if (g_devenum){
-        IMMDeviceEnumerator_UnregisterEndpointNotificationCallback(g_devenum, &g_notif);
+    if (g_devenum)
         IMMDeviceEnumerator_Release(g_devenum);
-    }
 
     free(g_device_handles);
     free(g_handle_devices);
@@ -299,13 +301,55 @@ static void WINMM_InitDevice(WINMM_Device *device)
     device->lock.DebugInfo->Spare[0] = (DWORD_PTR)(__FILE__ ": WINMM_Device.lock");
 }
 
-static inline WINMM_MMDevice *read_map(WINMM_MMDevice **map, UINT index)
+/* The device that has this ID now. The number of devices and the map are read together. */
+static WINMM_MMDevice *WINMM_GetMMDevice(BOOL is_out, UINT id)
 {
-    WINMM_MMDevice *ret;
+    WINMM_MMDevice *ret = NULL;
+
     EnterCriticalSection(&g_map_lock);
-    ret = map[index];
+    if(id < (is_out ? g_outmmdevices_count : g_inmmdevices_count))
+        ret = (is_out ? g_out_map : g_in_map)[id];
     LeaveCriticalSection(&g_map_lock);
     return ret;
+}
+
+/* The mixers are the outputs and then the inputs. index is the place among its own kind. */
+static WINMM_MMDevice *WINMM_GetMixer(UINT id, UINT *index)
+{
+    WINMM_MMDevice *ret = NULL;
+
+    EnterCriticalSection(&g_map_lock);
+    if(id < g_outmmdevices_count)
+        ret = g_out_map[id];
+    else if((id -= g_outmmdevices_count) < g_inmmdevices_count)
+        ret = g_in_map[id];
+    LeaveCriticalSection(&g_map_lock);
+    *index = id;
+    return ret;
+}
+
+/* The ID that a device has now, or -1 */
+static UINT WINMM_GetDeviceId(WINMM_MMDevice *mmdevice, BOOL as_mixer)
+{
+    WINMM_MMDevice **map;
+    UINT i, count, id = -1;
+
+    if(!mmdevice)
+        return id;
+
+    EnterCriticalSection(&g_map_lock);
+    map = mmdevice->dataflow == eRender ? g_out_map : g_in_map;
+    count = mmdevice->dataflow == eRender ? g_outmmdevices_count : g_inmmdevices_count;
+    for(i = 0; i < count; ++i){
+        if(map[i] == mmdevice){
+            id = i;
+            if(as_mixer && mmdevice->dataflow != eRender)
+                id += g_outmmdevices_count;
+            break;
+        }
+    }
+    LeaveCriticalSection(&g_map_lock);
+    return id;
 }
 
 /* finds the first unused Device, marks it as "open", and returns
@@ -535,6 +579,26 @@ static WCHAR *WINMM_GetDefaultId(EDataFlow flow, ERole role)
     return id;
 }
 
+static void WINMM_UpdateVoiceDevice(EDataFlow flow)
+{
+    BOOL is_out = flow == eRender;
+    WINMM_MMDevice *voicecom = NULL;
+    WCHAR *id = WINMM_GetDefaultId(flow, eCommunications);
+    UINT i;
+
+    EnterCriticalSection(&g_map_lock);
+    for(i = 0; id && i < (is_out ? g_outmmdevices_count : g_inmmdevices_count); ++i){
+        if(!wcscmp((is_out ? g_out_map : g_in_map)[i]->dev_id, id)){
+            voicecom = (is_out ? g_out_map : g_in_map)[i];
+            break;
+        }
+    }
+    *(is_out ? &g_out_voicecom : &g_in_voicecom) = voicecom;
+    LeaveCriticalSection(&g_map_lock);
+
+    CoTaskMemFree(id);
+}
+
 /* The place of a device in the list of the known devices; a new one is added */
 static UINT WINMM_FindOrAddDevice(IMMDevice *device, EDataFlow flow,
         WINMM_MMDevice **known, UINT *known_count)
@@ -573,7 +637,6 @@ static HRESULT WINMM_UpdateDevices(EDataFlow flow, BOOL first)
     WINMM_MMDevice **map = is_out ? g_out_map : g_in_map;
     UINT *known_count = is_out ? &g_outmmdevices_known : &g_inmmdevices_known;
     UINT *map_count = is_out ? &g_outmmdevices_count : &g_inmmdevices_count;
-    UINT *voicecom_id = is_out ? &g_out_voicecom_id : &g_in_voicecom_id;
     WINMM_MMDevice *new_map[MAPPER_INDEX];
     BOOL present[MAPPER_INDEX] = {0};
     IMMDeviceCollection *devcoll;
@@ -624,20 +687,14 @@ static HRESULT WINMM_UpdateDevices(EDataFlow flow, BOOL first)
         CoTaskMemFree(id);
     }
 
-    *voicecom_id = -1;
-    if((id = WINMM_GetDefaultId(flow, eCommunications))){
-        for(i = 0; i < new_count; ++i)
-            if(!wcscmp(new_map[i]->dev_id, id))
-                *voicecom_id = i;
-        CoTaskMemFree(id);
-    }
-
     /* What is behind the end of the map stays readable for a program that has just asked for
      * the old number of devices */
     EnterCriticalSection(&g_map_lock);
     memcpy(map, new_map, new_count * sizeof(*map));
     *map_count = new_count;
     LeaveCriticalSection(&g_map_lock);
+
+    WINMM_UpdateVoiceDevice(flow);
 
 done:
     LeaveCriticalSection(&g_update_lock);
@@ -687,6 +744,7 @@ static HRESULT WINAPI notif_OnDeviceRemoved(IMMNotificationClient *iface,
 
 static HRESULT reroute_mapper_device(WINMM_Device *device, BOOL is_out)
 {
+    WINMM_MMDevice *parent;
     WINMM_OpenInfo info;
     BOOL stopped;
     MMRESULT mr;
@@ -752,11 +810,15 @@ static HRESULT reroute_mapper_device(WINMM_Device *device, BOOL is_out)
 
     if(is_out){
         WOD_Close((HWAVEOUT)device->handle);
-        device->parent = read_map(g_out_map, 0);
+        parent = WINMM_GetMMDevice(TRUE, 0);
+        if(parent)
+            device->parent = parent;
         mr = WOD_Open(&info);
     }else{
         WID_Close((HWAVEIN)device->handle);
-        device->parent = read_map(g_in_map, 0);
+        parent = WINMM_GetMMDevice(FALSE, 0);
+        if(parent)
+            device->parent = parent;
         mr = WID_Open(&info);
     }
 
@@ -786,6 +848,9 @@ static HRESULT WINAPI notif_OnDefaultDeviceChanged(IMMNotificationClient *iface,
 
     TRACE("%u %u %s\n", flow, role, wine_dbgstr_w(device_id));
 
+    /* The voice device follows the console device if the user did not choose one */
+    if(role == eConsole || role == eCommunications)
+        WINMM_UpdateVoiceDevice(flow);
     if(role != eConsole)
         return S_OK;
 
@@ -1191,17 +1256,16 @@ static LRESULT WOD_Open(WINMM_OpenInfo *info)
         WINMM_MMDevice *mmdevice;
 
         if(WINMM_IsMapper(info->req_device)){
-            if (g_outmmdevices_count == 0)
+            mmdevice = WINMM_GetMMDevice(TRUE, 0);
+            if(!mmdevice)
                 return MMSYSERR_BADDEVICEID;
             devices = g_out_mapper_devices;
-            mmdevice = read_map(g_out_map, 0);
             lock = &g_devthread_lock;
             internal_index = MAPPER_INDEX;
         }else{
-            if(info->req_device >= g_outmmdevices_count)
+            mmdevice = WINMM_GetMMDevice(TRUE, info->req_device);
+            if(!mmdevice)
                 return MMSYSERR_BADDEVICEID;
-
-            mmdevice = read_map(g_out_map, info->req_device);
 
             if(!mmdevice->out_caps.szPname[0])
                 return MMSYSERR_NOTENABLED;
@@ -1282,17 +1346,16 @@ static LRESULT WID_Open(WINMM_OpenInfo *info)
     HRESULT hr;
 
     if(WINMM_IsMapper(info->req_device)){
-        if (g_inmmdevices_count == 0)
+        mmdevice = WINMM_GetMMDevice(FALSE, 0);
+        if(!mmdevice)
             return MMSYSERR_BADDEVICEID;
         devices = g_in_mapper_devices;
-        mmdevice = read_map(g_in_map, 0);
         lock = &g_devthread_lock;
         internal_index = MAPPER_INDEX;
     }else{
-        if(info->req_device >= g_inmmdevices_count)
+        mmdevice = WINMM_GetMMDevice(FALSE, info->req_device);
+        if(!mmdevice)
             return MMSYSERR_BADDEVICEID;
-
-        mmdevice = read_map(g_in_map, info->req_device);
 
         if(!mmdevice->in_caps.szPname[0])
             return MMSYSERR_NOTENABLED;
@@ -2014,8 +2077,8 @@ static LRESULT WINMM_GetPosition(HWAVE hwave, MMTIME *time)
 static WINMM_MMDevice *WINMM_GetMixerMMDevice(HMIXEROBJ hmix, DWORD flags,
         UINT *mmdev_index)
 {
-    UINT mmdev, dev, junk, count, *out;
-    WINMM_MMDevice *mmdevice, **map;
+    UINT mmdev, dev, junk, *out;
+    WINMM_MMDevice *mmdevice;
     BOOL is_out, open;
 
     if(!mmdev_index)
@@ -2025,13 +2088,9 @@ static WINMM_MMDevice *WINMM_GetMixerMMDevice(HMIXEROBJ hmix, DWORD flags,
 
     switch(flags & 0xF0000000){
     case MIXER_OBJECTF_MIXER: /* == 0 */
-        *out = HandleToULong(hmix);
-        if(*out < g_outmmdevices_count)
-            return read_map(g_out_map, *out);
-        if(*out - g_outmmdevices_count < g_inmmdevices_count){
-            *out -= g_outmmdevices_count;
-            return read_map(g_in_map, *out);
-        }
+        mmdevice = WINMM_GetMixer(HandleToULong(hmix), out);
+        if(mmdevice)
+            return mmdevice;
         /* fall through -- if it's not a valid mixer device, then
          * it could be a valid mixer handle. windows seems to do
          * this as well. */
@@ -2053,25 +2112,16 @@ static WINMM_MMDevice *WINMM_GetMixerMMDevice(HMIXEROBJ hmix, DWORD flags,
         }
         if (mmdev_index)
         {
-            EnterCriticalSection(&g_map_lock);
-            map = is_out ? g_out_map : g_in_map;
-            count = is_out ? g_outmmdevices_count : g_inmmdevices_count;
-            for (*out = 0; *out < count; ++*out)
-                if (map[*out] == mmdevice) break;
-            LeaveCriticalSection(&g_map_lock);
-            if (*out == count) return NULL;
+            *out = WINMM_GetDeviceId(mmdevice, FALSE);
+            if (*out == (UINT)-1) return NULL;
         }
         return mmdevice;
     case MIXER_OBJECTF_WAVEOUT:
         *out = HandleToULong(hmix);
-        if(*out < g_outmmdevices_count)
-            return read_map(g_out_map, *out);
-        return NULL;
+        return WINMM_GetMMDevice(TRUE, *out);
     case MIXER_OBJECTF_WAVEIN:
         *out = HandleToULong(hmix);
-        if(*out < g_inmmdevices_count)
-            return read_map(g_in_map, *out);
-        return NULL;
+        return WINMM_GetMMDevice(FALSE, *out);
     }
 
     return NULL;
@@ -2376,17 +2426,9 @@ static LRESULT DRV_QueryDeviceInterface(WINMM_QueryInterfaceInfo *info)
         return MMSYSERR_NOERROR;
     }
 
-    if(info->is_out){
-        if(info->index >= g_outmmdevices_count)
-            return MMSYSERR_INVALHANDLE;
-
-        mmdevice = read_map(g_out_map, info->index);
-    }else{
-        if(info->index >= g_inmmdevices_count)
-            return MMSYSERR_INVALHANDLE;
-
-        mmdevice = read_map(g_in_map, info->index);
-    }
+    mmdevice = WINMM_GetMMDevice(info->is_out, info->index);
+    if(!mmdevice)
+        return MMSYSERR_INVALHANDLE;
 
     hr = IMMDeviceEnumerator_GetDevice(g_devenum, mmdevice->dev_id,
             &device);
@@ -2691,7 +2733,9 @@ UINT WINAPI waveOutGetDevCapsW(UINT_PTR uDeviceID, LPWAVEOUTCAPSW lpCaps,
 
         caps = &mapper_caps;
     }else{
-        if(uDeviceID >= g_outmmdevices_count){
+        WINMM_MMDevice *mmdevice = WINMM_GetMMDevice(TRUE, uDeviceID);
+
+        if(!mmdevice){
             WINMM_Device *device = WINMM_GetDeviceFromHWAVE((HWAVE)uDeviceID);
 
             if(!WINMM_ValidateAndLock(device))
@@ -2701,7 +2745,7 @@ UINT WINAPI waveOutGetDevCapsW(UINT_PTR uDeviceID, LPWAVEOUTCAPSW lpCaps,
 
             LeaveCriticalSection(&device->lock);
         }else{
-            caps = &read_map(g_out_map, uDeviceID)->out_caps;
+            caps = &mmdevice->out_caps;
         }
     }
 
@@ -3225,23 +3269,15 @@ UINT WINAPI waveOutGetID(HWAVEOUT hWaveOut, UINT* lpuDeviceID)
 
 static UINT WINMM_QueryInstanceIDSize(UINT device, DWORD_PTR *len, BOOL is_out)
 {
-    UINT count;
-    WINMM_MMDevice **devices;
+    WINMM_MMDevice *mmdevice;
 
     TRACE("(%u, %p, %d)\n", device, len, is_out);
 
-    if(is_out){
-        count = g_outmmdevices_count;
-        devices = g_out_map;
-    }else{
-        count = g_inmmdevices_count;
-        devices = g_in_map;
-    }
-
-    if(device >= count)
+    mmdevice = WINMM_GetMMDevice(is_out, device);
+    if(!mmdevice)
         return MMSYSERR_INVALHANDLE;
 
-    *len = (lstrlenW(read_map(devices, device)->dev_id) + 1) * sizeof(WCHAR);
+    *len = (lstrlenW(mmdevice->dev_id) + 1) * sizeof(WCHAR);
 
     return MMSYSERR_NOERROR;
 }
@@ -3249,29 +3285,20 @@ static UINT WINMM_QueryInstanceIDSize(UINT device, DWORD_PTR *len, BOOL is_out)
 static UINT WINMM_QueryInstanceID(UINT device, WCHAR *str, DWORD_PTR len,
         BOOL is_out)
 {
-    UINT count, id_len;
-    WINMM_MMDevice **devices;
-    const WCHAR *id;
+    WINMM_MMDevice *mmdevice;
+    UINT id_len;
 
     TRACE("(%u, %p, %d)\n", device, str, is_out);
 
-    if(is_out){
-        count = g_outmmdevices_count;
-        devices = g_out_map;
-    }else{
-        count = g_inmmdevices_count;
-        devices = g_in_map;
-    }
-
-    if(device >= count)
+    mmdevice = WINMM_GetMMDevice(is_out, device);
+    if(!mmdevice)
         return MMSYSERR_INVALHANDLE;
 
-    id = read_map(devices, device)->dev_id;
-    id_len = (lstrlenW(id) + 1) * sizeof(WCHAR);
+    id_len = (lstrlenW(mmdevice->dev_id) + 1) * sizeof(WCHAR);
     if(len < id_len)
         return MMSYSERR_ERROR;
 
-    memcpy(str, id, id_len);
+    memcpy(str, mmdevice->dev_id, id_len);
 
     return MMSYSERR_NOERROR;
 }
@@ -3338,7 +3365,7 @@ UINT WINAPI waveOutMessage(HWAVEOUT hWaveOut, UINT uMessage,
             return MMSYSERR_INVALPARAM;
 
         /* Device ID */
-        *(DWORD *)dwParam1 = g_out_voicecom_id;
+        *(DWORD *)dwParam1 = WINMM_GetDeviceId(g_out_voicecom, FALSE);
         /* Status flags */
         *(DWORD *)dwParam2 = 0;
 
@@ -3389,7 +3416,9 @@ UINT WINAPI waveInGetDevCapsW(UINT_PTR uDeviceID, LPWAVEINCAPSW lpCaps, UINT uSi
 
         caps = &mapper_caps;
     }else{
-        if(uDeviceID >= g_inmmdevices_count){
+        WINMM_MMDevice *mmdevice = WINMM_GetMMDevice(FALSE, uDeviceID);
+
+        if(!mmdevice){
             WINMM_Device *device = WINMM_GetDeviceFromHWAVE((HWAVE)uDeviceID);
 
             if(!WINMM_ValidateAndLock(device))
@@ -3399,7 +3428,7 @@ UINT WINAPI waveInGetDevCapsW(UINT_PTR uDeviceID, LPWAVEINCAPSW lpCaps, UINT uSi
 
             LeaveCriticalSection(&device->lock);
         }else{
-            caps = &read_map(g_in_map, uDeviceID)->in_caps;
+            caps = &mmdevice->in_caps;
         }
     }
 
@@ -3751,7 +3780,7 @@ UINT WINAPI waveInMessage(HWAVEIN hWaveIn, UINT uMessage,
             return MMSYSERR_INVALPARAM;
 
         /* Device ID */
-        *(DWORD *)dwParam1 = g_in_voicecom_id;
+        *(DWORD *)dwParam1 = WINMM_GetDeviceId(g_in_voicecom, FALSE);
         /* Status flags */
         *(DWORD *)dwParam2 = 0;
 
@@ -3821,14 +3850,8 @@ UINT WINAPI mixerGetDevCapsW(UINT_PTR uDeviceID, LPMIXERCAPSW lpCaps, UINT uSize
     if(!uSize)
         return MMSYSERR_NOERROR;
 
-    if(uDeviceID >= g_outmmdevices_count + g_inmmdevices_count)
-        mmdevice = WINMM_GetMixerMMDevice((HMIXEROBJ)uDeviceID,
-                MIXER_OBJECTF_MIXER, NULL);
-    else if(uDeviceID < g_outmmdevices_count)
-        mmdevice = read_map(g_out_map, uDeviceID);
-    else
-        mmdevice = read_map(g_in_map, uDeviceID - g_outmmdevices_count);
-
+    mmdevice = WINMM_GetMixerMMDevice((HMIXEROBJ)uDeviceID,
+            MIXER_OBJECTF_MIXER, NULL);
     if(!mmdevice)
         return MMSYSERR_BADDEVICEID;
 
@@ -3872,12 +3895,10 @@ UINT WINAPI mixerOpen(LPHMIXER lphMix, UINT uDeviceID, DWORD_PTR dwCallback,
     if(mr != MMSYSERR_NOERROR)
         return mr;
 
-    if(uDeviceID >= g_outmmdevices_count + g_inmmdevices_count)
+    mmdevice = WINMM_GetMixer(uDeviceID, &i);
+    if(!mmdevice)
         return MMSYSERR_BADDEVICEID;
-
-    is_out = uDeviceID < g_outmmdevices_count;
-    if (!is_out) uDeviceID -= g_outmmdevices_count;
-    mmdevice = read_map(is_out ? g_out_map : g_in_map, uDeviceID);
+    is_out = mmdevice->dataflow == eRender;
 
     EnterCriticalSection(&mmdevice->lock);
     for (i = 0; i < MAX_DEVICES; ++i)
@@ -3933,6 +3954,7 @@ UINT WINAPI mixerClose(HMIXER hMix)
 UINT WINAPI mixerGetID(HMIXEROBJ hmix, LPUINT lpid, DWORD fdwID)
 {
     WINMM_MMDevice *mmdevice;
+    UINT id;
 
     TRACE("(%p, %p, %lx)\n", hmix, lpid, fdwID);
 
@@ -3942,12 +3964,11 @@ UINT WINAPI mixerGetID(HMIXEROBJ hmix, LPUINT lpid, DWORD fdwID)
     if(!lpid)
         return MMSYSERR_INVALPARAM;
 
-    mmdevice = WINMM_GetMixerMMDevice(hmix, fdwID, lpid);
-    if(!mmdevice)
+    mmdevice = WINMM_GetMixerMMDevice(hmix, fdwID, NULL);
+    id = WINMM_GetDeviceId(mmdevice, TRUE);
+    if(id == (UINT)-1)
         return MMSYSERR_INVALHANDLE;
-
-    if(mmdevice->in_caps.szPname[0] != '\0')
-        *lpid += g_outmmdevices_count;
+    *lpid = id;
 
     return MMSYSERR_NOERROR;
 }

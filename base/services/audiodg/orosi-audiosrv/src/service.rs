@@ -19,7 +19,7 @@ use core::mem::offset_of;
 use core::num::{NonZeroU32, NonZeroU64};
 use orosi_audio_proto::format::{Format, MAX_BYTES};
 use orosi_audio_proto::layout::{EnginePage, FAULTED, INVALIDATED, PAGE};
-use orosi_audio_proto::message::{Answer, Command, Flow, HandleNumber};
+use orosi_audio_proto::message::{Answer, Command, Flow, HandleNumber, VOLUMES};
 use orosi_audio_win::caller::{give, take_event, Binding, Caller, User, View};
 use orosi_audio_win::child::Rights;
 use orosi_audio_win::handle::{Event, Handle};
@@ -552,7 +552,7 @@ mod exports {
         }
     }
 
-    /// Start, stop, reset, volume (`value` is a 32-bit float) and event (`value` is the number of a handle).
+    /// Start, stop, reset, look and event (`value` is the number of a handle).
     #[no_mangle]
     pub extern "C" fn AudioOrder(program: Context, stream: u64, order: u32, value: u32) -> i32 {
         let Some(s) = SERVICE.get() else { return code(Error::NotRunning) };
@@ -561,7 +561,7 @@ mod exports {
             1 => Request::Order { stream, order: Order::Start },
             2 => Request::Order { stream, order: Order::Stop },
             3 => Request::Order { stream, order: Order::Reset },
-            4 => Request::Order { stream, order: Order::Gain(f32::from_bits(value)) },
+            4 => Request::Order { stream, order: Order::Look },
             5 => match s.copy_event(program as usize as u64, value) {
                 Ok(event) => Request::Event { stream, event },
                 Err(e) => return code(e),
@@ -569,6 +569,17 @@ mod exports {
             _ => return code(Error::BadRequest),
         };
         result(s.ask(program as usize as u64, request))
+    }
+
+    /// # Safety
+    /// Called by the RPC runtime with eight 32-bit floats.
+    #[no_mangle]
+    pub unsafe extern "C" fn AudioVolumes(program: Context, stream: u64, volumes: *const [u32; VOLUMES]) -> i32 {
+        // SAFETY: as promised by the caller.
+        let volumes = unsafe { volumes.read() }.map(f32::from_bits);
+        let Some(s) = SERVICE.get() else { return code(Error::NotRunning) };
+        let Some(stream) = NonZeroU64::new(stream) else { return code(Error::Unknown) };
+        result(s.ask(program as usize as u64, Request::Order { stream, order: Order::Volumes(volumes) }))
     }
 
     #[no_mangle]

@@ -1026,6 +1026,36 @@ USBPORT_StopDevice(IN PDEVICE_OBJECT FdoDevice)
     return STATUS_SUCCESS;
 }
 
+static
+BOOLEAN
+USBPORT_SetBusMaster(IN PDEVICE_OBJECT FdoDevice,
+                     IN BOOLEAN IsEnable)
+{
+    const ULONG Offset = FIELD_OFFSET(PCI_COMMON_CONFIG, Command);
+    USHORT Command;
+
+    if (!NT_SUCCESS(USBPORT_GetSetConfigSpaceData(FdoDevice, TRUE, &Command, Offset, sizeof(Command))))
+        return FALSE;
+
+    /* All bits are set when the controller is gone */
+    if (Command == 0xFFFF)
+        return !IsEnable;
+
+    if (!(Command & PCI_ENABLE_BUS_MASTER) == !IsEnable)
+        return TRUE;
+
+    Command ^= PCI_ENABLE_BUS_MASTER;
+    USBPORT_GetSetConfigSpaceData(FdoDevice, FALSE, &Command, Offset, sizeof(Command));
+
+    if (!NT_SUCCESS(USBPORT_GetSetConfigSpaceData(FdoDevice, TRUE, &Command, Offset, sizeof(Command))))
+        return FALSE;
+
+    if (Command == 0xFFFF)
+        return !IsEnable;
+
+    return !(Command & PCI_ENABLE_BUS_MASTER) == !IsEnable;
+}
+
 typedef struct _USBPORT_STOP_LIMIT
 {
     PDEVICE_OBJECT FdoDevice;
@@ -1048,18 +1078,14 @@ USBPORT_StopLimitDpc(IN PKDPC Dpc,
     PUSBPORT_REGISTRATION_PACKET Packet = &FdoExtension->MiniPortInterface->Packet;
     PUSBPORT_ENDPOINT Endpoint;
     PLIST_ENTRY Entry;
-    USHORT Command;
 
     Limit->IsExceeded = TRUE;
 
     /* No request may be completed while the controller can still write to its buffer. */
-    USBPORT_GetSetConfigSpaceData(FdoDevice, TRUE, &Command, FIELD_OFFSET(PCI_COMMON_CONFIG, Command), sizeof(Command));
-    if (Command & PCI_ENABLE_BUS_MASTER)
+    if (!USBPORT_SetBusMaster(FdoDevice, FALSE))
     {
-        DPRINT1("USBPORT_StopLimitDpc: the controller does not react, its bus access is switched off\n");
-        Command &= ~PCI_ENABLE_BUS_MASTER;
-        USBPORT_GetSetConfigSpaceData(FdoDevice, FALSE, &Command, FIELD_OFFSET(PCI_COMMON_CONFIG, Command), sizeof(Command));
-        USBPORT_GetSetConfigSpaceData(FdoDevice, TRUE, &Command, FIELD_OFFSET(PCI_COMMON_CONFIG, Command), sizeof(Command));
+        DPRINT1("USBPORT_StopLimitDpc: the bus access of the controller cannot be switched off\n");
+        return;
     }
 
     KeAcquireSpinLockAtDpcLevel(&FdoExtension->EndpointListSpinLock);
@@ -1823,6 +1849,10 @@ USBPORT_StartDevice(IN PDEVICE_OBJECT FdoDevice,
     UsbPortResources->PciBusNumber = FdoExtension->BusNumber;
     UsbPortResources->PciDeviceNumber = FdoExtension->PciDeviceNumber;
     UsbPortResources->PciFunctionNumber = FdoExtension->PciFunctionNumber;
+
+    /* An earlier stop can have switched off the bus access */
+    if (FdoExtension->BusInterface.SetBusData && !USBPORT_SetBusMaster(FdoDevice, TRUE))
+        DPRINT1("USBPORT_StartDevice: the bus access of the controller cannot be switched on\n");
 
     MiniPortStatus = Packet->StartController(FdoExtension->MiniPortExt,
                                              UsbPortResources);

@@ -3372,6 +3372,10 @@ EHCI_AbortIsoTransfer(IN PEHCI_EXTENSION EhciExtension,
     }
 
     EhciEndpoint->IsoTailTD = PrevTD;
+
+    /* The next transfer follows the last one that is still queued */
+    if (PrevTD)
+        EhciEndpoint->NextIsoFrame = PrevTD->Frame + EhciEndpoint->IsoFramesPerPacket;
 }
 
 VOID

@@ -518,6 +518,17 @@ if(BUILD_TESTING AND NTFSLIB_BUILD_FUSE)
             ntfslib_linux_replace_file
             PROPERTIES TIMEOUT 300
         )
+        add_test(
+            NAME ntfslib_linux_lost_parts
+            COMMAND /bin/sh
+                "${CMAKE_CURRENT_LIST_DIR}/tests/lost_parts_smoke.sh"
+                "$<TARGET_FILE:ntfslib_fuse>"
+                "$<TARGET_FILE:ntfslib_cut_writes>"
+        )
+        set_tests_properties(
+            ntfslib_linux_lost_parts
+            PROPERTIES TIMEOUT 300
+        )
         if(NTFSCP_EXECUTABLE AND NTFSCAT_EXECUTABLE)
             add_test(
                 NAME ntfslib_linux_make_link_indexes

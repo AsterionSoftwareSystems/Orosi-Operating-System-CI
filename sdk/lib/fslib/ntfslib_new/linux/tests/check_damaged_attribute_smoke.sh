@@ -15,15 +15,18 @@ ntfscat=$4
 workdir=$(mktemp -d "${TMPDIR:-/tmp}/ntfslib-damaged.XXXXXX")
 trap 'rm -rf "$workdir"' EXIT HUP INT TERM
 image="$workdir/damaged.ntfs"
-damaged="badrun length range range0 resident short sizes"
+damaged="badrun length range range0 resident short shorter sizes unmapped"
+corrected="allocbig allocodd allocsmall nameoffset textoffset valid"
 
 truncate -s 32M "$image"
 "$mkntfs" -F -Q -q -c 4096 -L DAMAGED "$image"
 python3 -I -c 'import sys; sys.stdout.buffer.write(bytes((i * 7 + i // 4096) & 0xff for i in range(65536)))' >"$workdir/data"
 printf 'small text' >"$workdir/small"
-for name in good $damaged stream name system; do
+head -c 300 "$workdir/data" >"$workdir/text"
+for name in good $damaged $corrected stream name system; do
     source=data
     test "$name" = resident && source=small
+    case "$name" in shorter|textoffset) source=text ;; esac
     "$ntfscp" -f -q "$image" "$workdir/$source" "/$name"
 done
 "$ntfscp" -f -q -N s "$image" "$workdir/data" /stream
@@ -53,6 +56,22 @@ def damage(name, r, pos, used):
     if name == 'name':
         struct.pack_into('<H', r, pos + 10, 0x7F0)
         return
+    if name in ('nameoffset', 'textoffset'):
+        struct.pack_into('<H', r, pos + 10, 0x7F00)
+        return
+    if name == 'shorter':
+        struct.pack_into('<I', r, pos + 4, 0x20)
+        return
+    if name in ('allocbig', 'unmapped'):
+        struct.pack_into('<Q', r, pos + 0x28, 0x18000)
+    if name == 'unmapped':
+        struct.pack_into('<Q', r, pos + 0x30, 0x17000)
+    if name == 'allocodd':
+        struct.pack_into('<Q', r, pos + 0x28, 0x10200)
+    if name == 'allocsmall':
+        struct.pack_into('<Q', r, pos + 0x28, 0xC000)
+    if name == 'valid':
+        struct.pack_into('<Q', r, pos + 0x38, 0x18000)
     if name == 'resident':
         struct.pack_into('<I', r, pos + 16, 0x400)
         return
@@ -130,7 +149,7 @@ PY
 cp "$image" "$workdir/system.ntfs"
 cp "$image" "$workdir/hidden.ntfs"
 cp "$image" "$workdir/small.ntfs"
-python3 -I "$workdir/damage.py" "$image" $damaged stream name in-folder
+python3 -I "$workdir/damage.py" "$image" $damaged $corrected stream name in-folder
 
 # Without --fix the damage is reported and not one byte changes.
 cp "$image" "$workdir/before.ntfs"
@@ -139,12 +158,14 @@ if "$driver" --check "$image" >"$workdir/before.txt"; then
 fi
 cmp "$image" "$workdir/before.ntfs"
 
-# One repair deletes 9 attributes, cuts 1 record, inserts 8 empty attributes and leaves nothing to report.
+# One repair deletes 11 attributes, cuts 2 records, inserts 10 empty attributes, corrects 6 and leaves nothing to report.
 "$driver" --check "$image" --fix >"$workdir/fix.txt"
-test "$(grep -c '^event 52 ' "$workdir/fix.txt")" -eq 9
-test "$(grep -c '^event 53 ' "$workdir/fix.txt")" -eq 1
-test "$(grep -c '^event 23 ' "$workdir/fix.txt")" -eq 8
-for name in $damaged stream name in-folder; do
+test "$(grep -c '^event 52 ' "$workdir/fix.txt")" -eq 11
+test "$(grep -c '^event 53 ' "$workdir/fix.txt")" -eq 2
+test "$(grep -c '^event 67 ' "$workdir/fix.txt")" -eq 6
+test "$(grep -c '^event 23 ' "$workdir/fix.txt")" -eq 10
+test "$(grep -c '^event 69 ' "$workdir/fix.txt")" -eq 1
+for name in $damaged $corrected stream name in-folder; do
     grep -Eq "^event 54 [0-9a-f]+ $name\$" "$workdir/fix.txt"
 done
 "$driver" --check "$image" >"$workdir/after.txt"
@@ -156,7 +177,11 @@ for name in $damaged; do
     grep -Eq "^- +0 +0 $name " "$workdir/list.txt"
     test "$("$ntfscat" "$image" "/$name" | wc -c)" -eq 0
 done
-for name in good stream name system; do
+for name in $corrected; do
+    test "$name" = textoffset || grep -Eq "^- +65536 +65536 $name " "$workdir/list.txt"
+done
+"$ntfscat" "$image" /textoffset | cmp - "$workdir/text"
+for name in good allocbig allocodd allocsmall nameoffset valid stream name system; do
     "$ntfscat" "$image" "/$name" | cmp - "$workdir/data"
 done
 for name in stream name; do
@@ -202,6 +227,7 @@ dd if="$image" of="$workdir/small.ntfs" bs=512 count=1 conv=notrunc 2>/dev/null
 for name in good $damaged; do
     source=data
     test "$name" = resident && source=small
+    test "$name" = shorter && source=text
     "$ntfscat" "$workdir/small.ntfs" "/$name" | cmp - "$workdir/$source"
 done
 
@@ -218,6 +244,7 @@ dd if="$image" of="$workdir/small.ntfs" bs=512 count=1 conv=notrunc 2>/dev/null
 for name in good $damaged; do
     source=data
     test "$name" = resident && source=small
+    test "$name" = shorter && source=text
     test "$name" = badrun && source=empty
     "$ntfscat" "$workdir/small.ntfs" "/$name" | cmp - "$workdir/$source"
 done

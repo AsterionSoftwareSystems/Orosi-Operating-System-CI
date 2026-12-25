@@ -742,6 +742,21 @@ PrintCheckEvent(void* Context, NtfsCheckEvent Event, UINT64 Argument1, UINT64 Ar
         putchar('\n');
         return;
     }
+    if (Event >= NtfsCheckStreamPartLost && Event <= NtfsCheckStreamEmptied)
+    {
+        const NtfsCheckStreamPart* Part = (const NtfsCheckStreamPart*)(uintptr_t)Argument2;
+
+        printf("event %d %" PRIx64 " %" PRId64 " %" PRId64 " ", (int)Event, (uint64_t)Argument1,
+               (int64_t)Part->FirstByte, (int64_t)Part->LastByte);
+        for (const WCHAR* Name = Part->Path; *Name; Name++)
+            putchar(*Name >= 0x20 && *Name < 0x7F ? (int)*Name : '?');
+        if (*Part->Stream)
+            putchar(':');
+        for (const WCHAR* Name = Part->Stream; *Name; Name++)
+            putchar(*Name >= 0x20 && *Name < 0x7F ? (int)*Name : '?');
+        putchar('\n');
+        return;
+    }
     printf("event %d %" PRIx64 " %" PRIx64 "\n", (int)Event, (uint64_t)Argument1, (uint64_t)Argument2);
 }
 

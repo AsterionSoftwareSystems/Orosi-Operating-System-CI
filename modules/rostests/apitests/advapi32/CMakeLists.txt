@@ -105,6 +105,7 @@ list(APPEND SOURCE
     TokenUac.c
     UacPolicy.c
     TraceGuids.c
+    TreeNamedSecurityInfo.c
     UserHiveAccess.c
     svchlp.c)
 

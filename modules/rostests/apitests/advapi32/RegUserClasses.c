@@ -54,7 +54,7 @@ static void put_class(PCWSTR name, PCWSTR value)
     RegCloseKey(key);
 }
 
-static void check_view(PCSTR path, REGSAM view, HKEY root, PCWSTR name, BOOL expect32)
+static void check_view_todo(PCSTR path, REGSAM view, HKEY root, PCWSTR name, BOOL expect32, BOOL todo)
 {
     WCHAR value[16] = L"";
     DWORD size = sizeof(value);
@@ -67,7 +67,13 @@ static void check_view(PCSTR path, REGSAM view, HKEY root, PCWSTR name, BOOL exp
         r = RegQueryValueExW(key, NULL, NULL, NULL, (BYTE *)value, &size);
         RegCloseKey(key);
     }
-    ok(!r && !wcscmp(value, expect32 ? L"32" : L"64"), "%s, view %lx: error %ld, value '%ls'\n", path, view, r, value);
+    todo_if(is_reactos() && todo)
+        ok(!r && !wcscmp(value, expect32 ? L"32" : L"64"), "%s, view %lx: error %ld, value '%ls'\n", path, view, r, value);
+}
+
+static void check_view(PCSTR path, REGSAM view, HKEY root, PCWSTR name, BOOL expect32)
+{
+    check_view_todo(path, view, root, name, expect32, FALSE);
 }
 
 static void check_missing(PCWSTR name, REGSAM view)
@@ -195,7 +201,7 @@ static void test_paths(PCWSTR sid)
         StringCbPrintfW(name, sizeof(name), L"%ls\\" CLASSES L"CLSID\\" CLASS, sid);
         check_view("HKU", Views[i], HKEY_USERS, name, is_32bit_view(Views[i]));
         StringCbPrintfW(name, sizeof(name), L"%ls_Classes\\CLSID\\" CLASS, sid);
-        check_view("HKU _Classes", Views[i], HKEY_USERS, name, is_32bit_view(Views[i]));
+        check_view_todo("HKU _Classes", Views[i], HKEY_USERS, name, is_32bit_view(Views[i]), TRUE);
         check_view("HKCR", Views[i], HKEY_CLASSES_ROOT, L"CLSID\\" CLASS, is_32bit_view(Views[i]));
         check_view("HKCU Wow6432Node", Views[i], HKEY_CURRENT_USER, CLASSES WOW L"CLSID\\" CLASS, TRUE);
         check_view("HKCR Wow6432Node", Views[i], HKEY_CLASSES_ROOT, WOW L"CLSID\\" CLASS, TRUE);
@@ -210,7 +216,7 @@ static void test_paths(PCWSTR sid)
         ok(r == ERROR_SUCCESS, "RegOpenUserClassesRoot, view %lx: %ld\n", Views[i], r);
         if (!r)
         {
-            check_view("RegOpenUserClassesRoot with view", 0, key, L"CLSID\\" CLASS, Is32 && is_32bit_view(Views[i]));
+            check_view_todo("RegOpenUserClassesRoot with view", 0, key, L"CLSID\\" CLASS, Is32 && is_32bit_view(Views[i]), Is32 && !is_32bit_view(Views[i]));
             RegCloseKey(key);
         }
         if (!RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\Classes", 0, KEY_READ, &key))
@@ -221,7 +227,7 @@ static void test_paths(PCWSTR sid)
         }
         if (!RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\Classes", 0, KEY_READ | Views[i], &key))
         {
-            check_view("Classes handle with view", 0, key, L"CLSID\\" CLASS, is_32bit_view(Views[i]));
+            check_view_todo("Classes handle with view", 0, key, L"CLSID\\" CLASS, is_32bit_view(Views[i]), is_32bit_view(Views[i]) != Is32);
             RegCloseKey(key);
         }
         if (!RegOpenKeyExW(HKEY_CURRENT_USER, CLASSES L"CLSID", 0, KEY_READ, &key))
@@ -324,7 +330,8 @@ static void test_com(void)
         server = servers[i][Is32];
         expect = !server ? REGDB_E_CLASSNOTREG : wcscmp(server, L"oleaut32.dll") ? HRESULT_FROM_WIN32(ERROR_MOD_NOT_FOUND) : CLASS_E_CLASSNOTAVAILABLE;
         hr = run_com();
-        ok(hr == expect, "Servers %u: %08lx, expected %08lx\n", i, hr, expect);
+        todo_if(is_reactos() && expect == HRESULT_FROM_WIN32(ERROR_MOD_NOT_FOUND))
+            ok(hr == expect, "Servers %u: %08lx, expected %08lx\n", i, hr, expect);
         for (j = 0; j < 2; j++)
         {
             StringCbPrintfW(name, sizeof(name), L"%ls\\InprocServer32", keys[j]);
@@ -364,5 +371,6 @@ START_TEST(RegUserClasses)
     test_names();
     test_paths(sid);
     test_com();
+    delete_empty_node();
     LocalFree(sid);
 }

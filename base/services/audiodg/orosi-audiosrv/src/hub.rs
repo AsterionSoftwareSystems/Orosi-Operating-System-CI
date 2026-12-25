@@ -46,7 +46,8 @@ pub trait Host {
     /// A device that Windows takes away. It waits until `device_closed`.
     fn device_leaves(&mut self) -> Option<DeviceNumber>;
     fn device_closed(&mut self, number: DeviceNumber, now: u64);
-    fn end(&mut self, engine: &Self::Engine);
+    /// Returns the exit code if the engine had ended by itself.
+    fn end(&mut self, engine: &Self::Engine) -> Option<u32>;
     fn ended(&mut self, engine: &Self::Engine, ms: u32) -> bool;
     /// Makes both sections: one page that the engine writes, and this many bytes that the program writes.
     fn make(&mut self, bytes: usize, flow: Flow) -> Option<Self::Stream>;
@@ -73,10 +74,12 @@ pub enum NoPin {
 /// What an administrator should know.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Note {
-    /// The engine did not start, ended by itself or was ended because it did not answer.
-    EngineFailed,
+    /// The engine did not start, ended by itself or was ended because it did not answer. With the exit code if it ended by itself.
+    EngineFailed(Option<u32>),
     /// The playback device could not be opened, or it failed while it played.
     DeviceFailed,
+    /// The playback device ran out of sound this many times while it played.
+    Gaps(NonZeroU32),
 }
 
 /// What the engine's page says about a stream.
@@ -395,13 +398,15 @@ impl<H: Host> Hub<H> {
             self.rest(number, now);
         }
         let Some(engine) = self.engine.as_mut() else { return };
-        if self.host.ask(engine, Command::CloseDevice(id)) != Ok(Answer::Done) {
-            // the pin may still be open
-            if failure {
-                self.lost(now, false);
-            } else {
-                self.lost_by(number, now);
+        match self.host.ask(engine, Command::CloseDevice(id)) {
+            Ok(Answer::Closed(gaps)) => {
+                if let Some(gaps) = NonZeroU32::new(gaps) {
+                    self.host.note(Note::Gaps(gaps));
+                }
             }
+            // the pin may still be open
+            _ if failure => self.lost(now, false),
+            _ => self.lost_by(number, now),
         }
     }
 
@@ -419,9 +424,9 @@ impl<H: Host> Hub<H> {
         self.lost(now, false);
     }
 
-    fn engine_failed(&mut self, now: u64) {
+    fn engine_failed(&mut self, now: u64, code: Option<u32>) {
         self.failures.add(now);
-        self.host.note(Note::EngineFailed);
+        self.host.note(Note::EngineFailed(code));
     }
 
     /// Ends the streams of one device, or all.
@@ -526,7 +531,7 @@ impl<H: Host> Hub<H> {
         self.engine = self.host.start();
         self.idle_since = now;
         if self.engine.is_none() {
-            self.engine_failed(now);
+            self.engine_failed(now, None);
             return Err(Error::NotRunning);
         }
         Ok(())
@@ -548,7 +553,7 @@ impl<H: Host> Hub<H> {
                 Err(Error::Invalidated)
             }
             // the service only asks about streams that the engine has confirmed
-            Ok(Answer::UnknownStream | Answer::Opened(_)) | Err(_) => {
+            Ok(Answer::UnknownStream | Answer::Opened(_) | Answer::Closed(_)) | Err(_) => {
                 self.lost(now, true);
                 Err(Error::Invalidated)
             }
@@ -558,10 +563,10 @@ impl<H: Host> Hub<H> {
     fn lost(&mut self, now: u64, failure: bool) {
         let Some(engine) = self.engine.take() else { return };
         self.devices.iter_mut().flatten().for_each(|u| u.open = None);
-        self.host.end(&engine);
+        let code = self.host.end(&engine);
         self.old = Some(engine);
         if failure {
-            self.engine_failed(now);
+            self.engine_failed(now, code);
         }
         self.invalidate(None);
     }
@@ -621,7 +626,7 @@ mod tests {
             assert!(!self.dead.contains(engine), "a dead engine was asked");
             if matches!(command, Command::OpenDevice { .. } | Command::CloseDevice(_)) {
                 self.devices.push(command);
-                let done = if matches!(command, Command::OpenDevice { .. }) { Answer::Opened(NonZeroU32::new(100_000_000).unwrap()) } else { Answer::Done };
+                let done = if matches!(command, Command::OpenDevice { .. }) { Answer::Opened(NonZeroU32::new(100_000_000).unwrap()) } else { Answer::Closed(0) };
                 return self.next_device.take().unwrap_or(Ok(done));
             }
             self.commands.push(command);
@@ -642,10 +647,12 @@ mod tests {
             assert_eq!(self.leaves.take(), Some(number));
             self.closed.push((now, self.devices.len()));
         }
-        fn end(&mut self, engine: &u32) {
+        fn end(&mut self, engine: &u32) -> Option<u32> {
+            let by_itself = self.dead.contains(engine);
             if !self.stuck {
                 self.dead.push(*engine);
             }
+            by_itself.then_some(7)
         }
         fn ended(&mut self, engine: &u32, _: u32) -> bool {
             self.dead.contains(engine)
@@ -867,7 +874,7 @@ mod tests {
         }
         h.host.mark = Some(Mark::At(7));
         (0..25).for_each(|i| h.slice(i * 100));
-        assert_eq!(h.host.notes, [Note::EngineFailed]);
+        assert_eq!(h.host.notes, [Note::EngineFailed(None)]);
     }
 
     #[test]
@@ -917,6 +924,15 @@ mod tests {
     }
 
     #[test]
+    fn the_note_has_the_exit_code_of_an_engine_that_ended_by_itself() {
+        let mut h = hub();
+        open(&mut h, A, 0).unwrap();
+        h.host.dead.push(1);
+        h.slice(100);
+        assert_eq!(h.host.notes, [Note::EngineFailed(Some(7))]);
+    }
+
+    #[test]
     fn an_engine_that_cannot_start() {
         let mut h = hub();
         h.host.refuse_start = true;
@@ -924,7 +940,7 @@ mod tests {
             assert_eq!(open(&mut h, A, now), Err(Error::NotRunning));
         }
         assert_eq!(h.host.started, 5, "0, 0.25, 1.25, 5.25 and 20.25 s");
-        assert_eq!(h.host.notes, [Note::EngineFailed; 5]);
+        assert_eq!(h.host.notes, [Note::EngineFailed(None); 5]);
         h.host.refuse_start = false;
         assert!(open(&mut h, A, 700_000).is_ok());
     }
@@ -1171,6 +1187,23 @@ mod tests {
             *if device { &mut h.host.next_device } else { &mut h.host.next } = Some(Ok(answer));
             assert!(open(&mut h, A, 0).is_err());
             assert_eq!(h.host.dead, [1], "{answer:?}");
+        }
+    }
+
+    #[test]
+    fn a_device_that_ran_empty_is_noted_when_it_closes() {
+        for (answer, notes, dead) in [
+            (Answer::Closed(0), &[][..], &[][..]),
+            (Answer::Closed(3), &[Note::Gaps(NonZeroU32::new(3).unwrap())], &[]),
+            // the wrong kind of answer ends the engine
+            (Answer::Done, &[Note::DeviceFailed], &[1]),
+        ] {
+            let mut h = hub();
+            let id = open(&mut h, A, 0).unwrap();
+            h.close(1, id, 0).unwrap();
+            h.host.next_device = Some(Ok(answer));
+            h.slice(DEVICE_IDLE);
+            assert_eq!((&h.host.notes[..], &h.host.dead[..]), (notes, dead), "{answer:?}");
         }
     }
 

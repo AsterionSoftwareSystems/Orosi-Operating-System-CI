@@ -69,6 +69,15 @@ USB2_GetPrevMicroFrame(OUT PUCHAR frame,
         *frame = USB2_FRAMES - 1;
 }
 
+VOID
+NTAPI
+USB2_WrapMicroFrame(IN OUT PUCHAR frame,
+                    IN OUT PUCHAR uframe)
+{
+    *frame = (*frame + *uframe / USB2_MICROFRAMES) & (USB2_FRAMES - 1);
+    *uframe %= USB2_MICROFRAMES;
+}
+
 BOOLEAN
 NTAPI
 USB2_CheckTtEndpointInsert(IN PUSB2_TT_ENDPOINT nextTtEndpoint,
@@ -379,6 +388,8 @@ USB2_AllocateHS(IN PUSB2_TT_ENDPOINT TtEndpoint,
 
     if (TtEndpoint->StartMicroframe == USB2_PREV_MICROFRAME)
         USB2_GetPrevMicroFrame(&frame, &uframe);
+    else
+        USB2_WrapMicroFrame(&frame, &uframe);
 
     for (ix = 0; ix < TtEndpoint->Nums.NumStarts; ix++)
     {
@@ -404,6 +415,7 @@ USB2_AllocateHS(IN PUSB2_TT_ENDPOINT TtEndpoint,
 
     frame = TtEndpoint->StartFrame + Frame;
     uframe = TtEndpoint->StartMicroframe + TtEndpoint->Nums.NumStarts + 1;
+    USB2_WrapMicroFrame(&frame, &uframe);
 
     for (ix = 0; ix < TtEndpoint->Nums.NumCompletes; ix++)
     {
@@ -427,6 +439,8 @@ USB2_AllocateHS(IN PUSB2_TT_ENDPOINT TtEndpoint,
 
         if (uframe == USB2_PREV_MICROFRAME)
             USB2_GetPrevMicroFrame(&frame, &uframe);
+        else
+            USB2_WrapMicroFrame(&frame, &uframe);
 
         DataTime = 0;
 
@@ -460,6 +474,7 @@ USB2_AllocateHS(IN PUSB2_TT_ENDPOINT TtEndpoint,
     {
         frame = TtEndpoint->StartFrame + Frame;
         uframe = TtEndpoint->StartMicroframe + TtEndpoint->Nums.NumStarts + 1;
+        USB2_WrapMicroFrame(&frame, &uframe);
 
         for (ix = 0; ix < TtEndpoint->Nums.NumCompletes; ix++)
         {
@@ -536,6 +551,8 @@ USB2_DeallocateHS(IN PUSB2_TT_ENDPOINT TtEndpoint,
 
     if (TtEndpoint->StartMicroframe == USB2_PREV_MICROFRAME)
         USB2_GetPrevMicroFrame(&frame, &uframe);
+    else
+        USB2_WrapMicroFrame(&frame, &uframe);
 
     for (ix = 0; ix < TtEndpoint->Nums.NumStarts; ix++)
     {
@@ -546,6 +563,7 @@ USB2_DeallocateHS(IN PUSB2_TT_ENDPOINT TtEndpoint,
 
     frame = TtEndpoint->StartFrame + Frame;
     uframe = TtEndpoint->StartMicroframe + TtEndpoint->Nums.NumStarts + 1;
+    USB2_WrapMicroFrame(&frame, &uframe);
 
     for (ix = 0; ix < TtEndpoint->Nums.NumCompletes; ix++)
     {
@@ -564,6 +582,8 @@ USB2_DeallocateHS(IN PUSB2_TT_ENDPOINT TtEndpoint,
 
         if (TtEndpoint->StartMicroframe == USB2_PREV_MICROFRAME)
             USB2_GetPrevMicroFrame(&frame, &uframe);
+        else
+            USB2_WrapMicroFrame(&frame, &uframe);
 
         DataTime = 0;
 
@@ -585,6 +605,7 @@ USB2_DeallocateHS(IN PUSB2_TT_ENDPOINT TtEndpoint,
     {
         frame = TtEndpoint->StartFrame + Frame;
         uframe = TtEndpoint->StartMicroframe + TtEndpoint->Nums.NumStarts + 1;
+        USB2_WrapMicroFrame(&frame, &uframe);
 
         for (ix = 0; ix < TtEndpoint->Nums.NumCompletes; ix++)
         {
@@ -690,7 +711,7 @@ USB2_MoveTtEndpoint(IN PUSB2_TT_ENDPOINT TtEndpoint,
         if (!USB2_AllocateHS(TtEndpoint, ix))
         {
             DPRINT("USB2_MoveTtEndpoint: OutResult - FALSE\n");
-            OutResult = FALSE;
+            *OutResult = FALSE;
         }
     }
 
@@ -737,17 +758,10 @@ USB2_ConvertFrame(IN UCHAR Frame,
         *HcFrame = Frame;
         *HcMicroframe = 0;
     }
-
-    if (Microframe <= (USB2_MICROFRAMES - 2))
+    else
     {
-        *HcFrame = Frame;
-        *HcMicroframe = Microframe + 1;
-    }
-
-    if (Microframe == (USB2_MICROFRAMES - 1))
-    {
-        *HcFrame = Frame + 1;
-        *HcMicroframe = 0;
+        *HcFrame = Frame + (Microframe + 1) / USB2_MICROFRAMES;
+        *HcMicroframe = (Microframe + 1) % USB2_MICROFRAMES;
     }
 }
 
@@ -1302,7 +1316,7 @@ USB2_AllocateTimeForEndpoint(IN PUSB2_TT_ENDPOINT TtEndpoint,
     PUSB2_TT_ENDPOINT nextEndpoint;
     PUSB2_TT_ENDPOINT IntEndpoint;
     ULONG StartTime;
-    ULONG calcBusTime;
+    LONG calcBusTime;
     BOOLEAN Result = TRUE;
 
     DPRINT("USB2_AllocateTimeForEndpoint: TtEndpoint - %p\n", TtEndpoint);

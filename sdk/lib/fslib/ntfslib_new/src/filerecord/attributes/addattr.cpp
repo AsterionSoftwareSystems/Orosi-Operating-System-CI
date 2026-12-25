@@ -1456,6 +1456,7 @@ FileRecord::FilterAttributeList(
     PUCHAR NewList;
     ULONG NewLength = 0;
     ULONG Offset = 0;
+    BOOLEAN KeptUnnamedData = FALSE;
     NTSTATUS Status;
 
     *Dropped = 0;
@@ -1485,6 +1486,8 @@ FileRecord::FilterAttributeList(
         {
             RtlCopyMemory(NewList + NewLength, Entry, Entry->RecordLength);
             NewLength += Entry->RecordLength;
+            if (Entry->Type == TypeData && Entry->NameLength == 0 && Entry->FirstVCN == 0)
+                KeptUnnamedData = TRUE;
         }
         else
         {
@@ -1496,6 +1499,10 @@ FileRecord::FilterAttributeList(
         }
         Offset += Entry->RecordLength;
     }
+
+    /* A later part of the stream is gone, but not its start. */
+    if (KeptUnnamedData)
+        *DroppedUnnamedData = FALSE;
 
     if (!Commit || *Dropped == 0)
     {
@@ -1540,6 +1547,245 @@ FileRecord::FilterAttributeList(
             DiskVolume->MFT->DeallocateExtensionFileRecord(Extension);
         delete Extension;
     }
+    return Status;
+}
+
+NTSTATUS
+FileRecord::FillMappingGap(
+    _In_opt_ PWSTR Name,
+    _In_ PDataRun Runs,
+    _In_ ULONGLONG FirstVcn,
+    _In_ USHORT Flags,
+    _In_ USHORT CompressionUnitSize,
+    _Out_ PULONGLONG Published)
+{
+    ULONGLONG BaseReference = ((ULONGLONG)Header->SequenceNumber << 48) | RecordNumber;
+    ULONG NameLength = 0;
+    ULONG HeaderLength;
+    PDataRun Cursor = Runs;
+    NTSTATUS Status = STATUS_SUCCESS;
+
+    *Published = 0;
+    while (Name && Name[NameLength])
+        NameLength++;
+    HeaderLength = ALIGN_UP_BY((Flags ? 0x48 : 0x40) + NameLength * sizeof(WCHAR), sizeof(ULONGLONG));
+
+    while (Cursor && NT_SUCCESS(Status))
+    {
+        PFileRecord Extension = NULL;
+        PAttribute NewAttribute = NULL;
+        PDataRun Segment = NULL;
+        ULONGLONG Clusters = 0;
+        BOOLEAN OwnerReferenced = FALSE;
+
+        Status = DiskVolume->MFT->AllocateExtensionFileRecord(BaseReference, &Extension);
+        if (!NT_SUCCESS(Status))
+            break;
+        Status = Extension->SetAutomaticTimestampMask(0);
+        if (NT_SUCCESS(Status))
+            Status = Extension->InsertResidentAttribute(TypeData, Name, &NewAttribute);
+        if (NT_SUCCESS(Status))
+        {
+            ULONG Maximum = (NewAttribute->Length + Extension->Header->AllocatedSize - Extension->Header->ActualSize) &
+                            ~(ULONG)(sizeof(ULONGLONG) - 1);
+
+            Status = CloneMappingSegment(&Cursor, HeaderLength, Maximum, &Segment, &Clusters);
+        }
+        if (NT_SUCCESS(Status))
+        {
+            Status = Extension->BuildNonResidentMappingSegment(NewAttribute, Segment, FirstVcn, Flags,
+                                                               CompressionUnitSize, 0, 0, 0, 0);
+            FreeDataRun(Segment);
+        }
+        if (NT_SUCCESS(Status))
+            Status = DiskVolume->MFT->WriteFileRecordToMFT(Extension);
+        if (NT_SUCCESS(Status))
+            Status = DiskVolume->FlushVolume();
+        if (NT_SUCCESS(Status))
+            Status = InsertAttributeListEntry(NewAttribute, Extension, 0, FALSE, &OwnerReferenced);
+        if (NT_SUCCESS(Status) || OwnerReferenced)
+        {
+            FirstVcn += Clusters;
+            *Published += Clusters;
+        }
+        else
+        {
+            DiskVolume->MFT->DeallocateExtensionFileRecord(Extension);
+        }
+        delete Extension;
+    }
+    ClearExtentCache();
+    ClearDataRunCache();
+
+    /* The lost part of a sparse stream had clusters that nothing maps now. */
+    if (NT_SUCCESS(Status) && (Flags & ATTR_SPARSE))
+    {
+        PAttribute First = GetAttribute(TypeData, Name);
+        FileRecord* Owner = First ? GetAttributeOwner(First) : NULL;
+        PDataRun All = First && First->IsNonResident ? FindNonResidentData(First) : NULL;
+        ULONGLONG Mapped = 0;
+
+        if (!Owner || !All)
+        {
+            FreeDataRun(All);
+            return STATUS_FILE_CORRUPT_ERROR;
+        }
+        for (PDataRun Run = All; Run; Run = Run->NextRun)
+        {
+            if (!Run->IsSparse)
+                Mapped += Run->Length;
+        }
+        FreeDataRun(All);
+        First->NonResident.CompressedDataSize = Mapped * DiskVolume->BytesPerSector * DiskVolume->SectorsPerCluster;
+        Status = DiskVolume->MFT->WriteFileRecordToMFT(Owner);
+    }
+    return Status;
+}
+
+NTSTATUS
+FileRecord::LowerAllocatedSize(
+    _In_opt_ PWSTR Name,
+    _In_ ULONGLONG Allocated)
+{
+    PAttribute First = GetAttribute(TypeData, Name);
+    FileRecord* Owner = First ? GetAttributeOwner(First) : NULL;
+
+    if (!Owner || !First->IsNonResident || First->NonResident.FirstVCN != 0 ||
+        First->NonResident.AllocatedSize < Allocated || First->NonResident.DataSize > Allocated)
+        return STATUS_FILE_CORRUPT_ERROR;
+    First->NonResident.AllocatedSize = Allocated;
+    return DiskVolume->MFT->WriteFileRecordToMFT(Owner);
+}
+
+NTSTATUS
+FileRecord::RemoveStreamPieces(
+    _In_reads_(NameLength) PCWSTR Name,
+    _In_ ULONG NameLength,
+    _In_ ULONGLONG FirstVcn)
+{
+    BOOLEAN Empty = NameLength == 0 && FirstVcn == 0;
+    PUCHAR NewList = NULL, Removed = NULL;
+    PAttribute EmptyData = NULL;
+    ULONG NewLength = 0, RemovedLength = 0;
+    BOOLEAN Placed = FALSE;
+    NTSTATUS Status;
+
+    Status = LoadAttributeList();
+    if (!NT_SUCCESS(Status))
+        return Status;
+    if (!AttributeListData || !AttributeListLength)
+        return STATUS_NOT_FOUND;
+    NewList = new(PagedPool, TAG_FILE_RECORD) UCHAR[AttributeListLength];
+    Removed = new(PagedPool, TAG_FILE_RECORD) UCHAR[AttributeListLength];
+    if (!NewList || !Removed)
+        Status = STATUS_INSUFFICIENT_RESOURCES;
+
+    for (ULONG Offset = 0; NT_SUCCESS(Status) && Offset < AttributeListLength;)
+    {
+        PAttributeListEx Entry = reinterpret_cast<PAttributeListEx>(AttributeListData + Offset);
+        BOOLEAN Match;
+
+        if (!IsWritableAttributeListEntryValid(Entry, AttributeListLength - Offset))
+        {
+            Status = STATUS_FILE_CORRUPT_ERROR;
+            break;
+        }
+        Match = Entry->Type == TypeData && Entry->NameLength == NameLength && Entry->FirstVCN >= FirstVcn &&
+                RtlCompareMemory(reinterpret_cast<PUCHAR>(Entry) + Entry->NameOffset, Name, NameLength * sizeof(WCHAR)) ==
+                    NameLength * sizeof(WCHAR);
+        if (Match)
+        {
+            RtlCopyMemory(Removed + RemovedLength, Entry, Entry->RecordLength);
+            RemovedLength += Entry->RecordLength;
+        }
+        if (!Match || (Empty && !Placed))
+        {
+            RtlCopyMemory(NewList + NewLength, Entry, Entry->RecordLength);
+            if (Match)
+            {
+                /* The entry of the first part names the empty attribute in the base record. */
+                Entry = reinterpret_cast<PAttributeListEx>(NewList + NewLength);
+                Entry->FirstVCN = 0;
+                Entry->BaseFileRef = ((ULONGLONG)Header->SequenceNumber << 48) | RecordNumber;
+                Entry->AttributeId = Header->NextAttributeID;
+                Placed = TRUE;
+            }
+            NewLength += reinterpret_cast<PAttributeListEx>(AttributeListData + Offset)->RecordLength;
+        }
+        Offset += reinterpret_cast<PAttributeListEx>(AttributeListData + Offset)->RecordLength;
+    }
+    if (NT_SUCCESS(Status) && !RemovedLength)
+        Status = STATUS_NOT_FOUND;
+
+    /* Attributes in the base record go with the write that brings the new list. */
+    for (ULONG Pass = 0; Pass < 2 && NT_SUCCESS(Status); Pass++)
+    {
+        for (ULONG Offset = 0; Offset < RemovedLength && NT_SUCCESS(Status);)
+        {
+            PAttributeListEx Entry = reinterpret_cast<PAttributeListEx>(Removed + Offset);
+            ULONGLONG Number = GetFRNFromFileRef(Entry->BaseFileRef);
+            FileRecord* Owner = this;
+
+            Offset += Entry->RecordLength;
+            if ((Number == RecordNumber) != (Pass == 0))
+                continue;
+            if (Pass == 1)
+            {
+                if (!NT_SUCCESS(DiskVolume->MFT->GetFileRecord((ULONG)Number, &Owner)))
+                    continue;
+                /* It may belong to another file by now. */
+                if (GetFRNFromFileRef(Owner->Header->BaseFileRecord) != RecordNumber ||
+                    (USHORT)(Owner->Header->BaseFileRecord >> 48) != Header->SequenceNumber ||
+                    ((USHORT)(Entry->BaseFileRef >> 48) != 0 &&
+                     (USHORT)(Entry->BaseFileRef >> 48) != Owner->Header->SequenceNumber))
+                {
+                    delete Owner;
+                    continue;
+                }
+            }
+            for (ULONG Position = Owner->Header->AttributeOffset; Position + 16 <= Owner->Header->ActualSize;)
+            {
+                PAttribute Piece = reinterpret_cast<PAttribute>(Owner->Data + Position);
+
+                if (Piece->AttributeType == TypeAttributeEndMarker || Piece->Length < 16)
+                    break;
+                if (Piece->AttributeType == TypeData && Piece->AttributeID == Entry->AttributeId)
+                {
+                    Status = Owner->RemoveAttributeRecord(Piece);
+                    break;
+                }
+                Position += Piece->Length;
+            }
+            if (Pass == 1)
+            {
+                PAttribute First = reinterpret_cast<PAttribute>(Owner->Data + Owner->Header->AttributeOffset);
+
+                if (NT_SUCCESS(Status))
+                {
+                    Status = First->AttributeType == TypeAttributeEndMarker
+                                 ? DiskVolume->MFT->DeallocateExtensionFileRecord(Owner)
+                                 : DiskVolume->MFT->WriteFileRecordToMFT(Owner);
+                }
+                delete Owner;
+            }
+        }
+        if (Pass == 1 || !NT_SUCCESS(Status))
+            break;
+        if (Empty)
+            Status = InsertResidentAttribute(TypeData, NULL, &EmptyData);
+        if (NT_SUCCESS(Status))
+            Status = ReplaceAttributeList(NewList, NewLength);
+        if (NT_SUCCESS(Status))
+            Status = DiskVolume->MFT->WriteFileRecordToMFT(this);
+        if (NT_SUCCESS(Status))
+            Status = DiskVolume->FlushVolume();
+    }
+    delete[] NewList;
+    delete[] Removed;
+    ClearExtentCache();
+    ClearDataRunCache();
+    if (NT_SUCCESS(Status))
+        (void)CollapseUnneededAttributeList();
     return Status;
 }
 
@@ -1836,11 +2082,18 @@ FileRecord::RebuildAttributeList(
     {
         Status = STATUS_DISK_FULL;
     }
-    if (NT_SUCCESS(Status))
+    if (NT_SUCCESS(Status) && NT_SUCCESS(LoadAttributeList()) && AttributeListLength == NewLength &&
+        RtlCompareMemory(AttributeListData, NewList, NewLength) == NewLength)
+    {
+        Status = STATUS_ALREADY_COMPLETE;
+    }
+    else if (NT_SUCCESS(Status))
+    {
         Status = ReplaceAttributeList(NewList, NewLength);
+    }
     delete[] NewList;
     delete[] Order;
-    if (!NT_SUCCESS(Status))
+    if (!NT_SUCCESS(Status) || Status == STATUS_ALREADY_COMPLETE)
         return Status;
     return DiskVolume->MFT->WriteFileRecordToMFT(this);
 }

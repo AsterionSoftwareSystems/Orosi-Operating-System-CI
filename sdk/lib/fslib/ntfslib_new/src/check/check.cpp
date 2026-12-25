@@ -13,6 +13,14 @@
  * records one rebuilt list may name. */
 #define CHECK_LIST_REBUILDS     32
 #define CHECK_LIST_EXTENSIONS   64
+
+/* The longest path in a message, and how much is zeroed with one write. */
+#define CHECK_PATH_LENGTH       1024
+#define CHECK_ZERO_CHUNK        0x10000
+
+/* How much one run may spend on lists that lack entries: records, streams and pairs of attributes looked at. */
+#define CHECK_LIST_PAIR         16
+#define CHECK_LIST_WORK         0x100000000ULL
 #define CHECK_BITMAP_CHUNK      0x10000
 #define CHECK_FIRST_USER_RECORD NTFS_FIRST_USER_FILE_RECORD
 #define CHECK_FOLDER_DEPTH 4096
@@ -67,6 +75,29 @@ struct NameTally
     USHORT Found;
 };
 
+enum LostPartKind
+{
+    LostPartGap,        /* In the middle or at the end */
+    LostPartStart,      /* The first one: size and valid length are gone too */
+    LostPartUnusable,   /* A gap in a compressed or encrypted stream */
+    LostPartAll         /* Nothing is left of the stream */
+};
+
+struct LostPart
+{
+    ULONGLONG Number;
+    ULONGLONG FirstVcn;
+    ULONGLONG Length;   /* In clusters */
+    ULONGLONG DataSize;
+    PWSTR Name;
+    LostPartKind Kind;
+    USHORT Flags;
+    USHORT CompressionUnitSize;
+    UCHAR NameLength;
+    BOOLEAN AtEnd;
+    BOOLEAN Blocked;    /* Reported, but not repaired */
+};
+
 class VolumeCheck
 {
 public:
@@ -104,9 +135,18 @@ public:
         delete[] AttrListMap;
         delete[] ExtendedMap;
         delete[] LiveBeyondMap;
+        for (ULONG Index = 0; Index < LostPartCount; Index++)
+            delete[] LostParts[Index].Name;
+        delete[] LostParts;
+        delete[] PathBuffer;
+        delete[] ListedMap;
+        delete[] UnlistedMap;
     }
 
     NTSTATUS Run(_In_ BOOLEAN Repair);
+
+    /* Lost clusters were kept for the next pass. */
+    BOOLEAN NextPassNeeded = FALSE;
 
 private:
     PVolume V;
@@ -186,6 +226,15 @@ private:
     ULONGLONG BitmapClusters = ~0ULL;
     /* Files whose unnamed $DATA was replaced by an empty one. */
     PUCHAR StaleSizeMap = NULL;
+    /* Streams that lost a part with a damaged extension record. */
+    LostPart* LostParts = NULL;
+    ULONG LostPartCount = 0;
+    ULONG LostPartCapacity = 0;
+    PWSTR PathBuffer = NULL;
+    /* Extension records that a list names, and files with one that theirs does not. */
+    ULONGLONG ListWork = 0;
+    PUCHAR ListedMap = NULL;
+    PUCHAR UnlistedMap = NULL;
 
     static BOOLEAN TestBit(_In_ const UCHAR* Map, _In_ ULONGLONG Bit)
     {
@@ -252,7 +301,9 @@ private:
             Kind != NtfsCheckBitmapRepairDeferred && Kind != NtfsCheckAttributeListOffsetFixed &&
             Kind != NtfsCheckAttributeDeleted && Kind != NtfsCheckAttributesTruncated &&
             Kind != NtfsCheckDamagedFileName && Kind != NtfsCheckIndexFileMade &&
-            Kind != NtfsCheckUsnCleared && Kind != NtfsCheckObjectIdDeleted)
+            Kind != NtfsCheckUsnCleared && Kind != NtfsCheckObjectIdDeleted &&
+            Kind != NtfsCheckStreamPartZeroed && Kind != NtfsCheckStreamEmptied &&
+            Kind != NtfsCheckAttributesCorrected && Kind != NtfsCheckValidLengthLowered)
         {
             Out->Errors++;
             Out->FoundErrors++;
@@ -290,6 +341,7 @@ private:
     void CheckRunList(_In_ ULONGLONG Number, _In_ ULONGLONG Owner, _In_ PAttribute Attr);
     BOOLEAN IsAttributeDamaged(_In_ PAttribute Attr, _Out_ NtfsCheckEvent* Kind, _Out_ PULONGLONG Detail);
     void MendRecord(_In_ ULONGLONG Number, _Inout_ PUCHAR Record);
+    BOOLEAN CorrectNumbers(_Inout_ PAttribute Attr, _Inout_ PBOOLEAN Delete, _Out_ NtfsCheckEvent* Kind, _Out_ PULONGLONG Detail);
     BOOLEAN IsBelowRoot(_In_ ULONGLONG Reference);
     void UpdateEntrySizes();
     NTSTATUS DeleteExtendFile(_In_ PCWSTR Name);
@@ -344,6 +396,20 @@ private:
     static BOOLEAN KeepListEntry(_In_ void* Context, _In_ const AttributeListEx* Entry);
     BOOLEAN HasExtensions(_In_ ULONGLONG Base);
     void CheckAttributeLists();
+    static BOOLEAN MarkListedRecord(_In_ void* Context, _In_ const AttributeListEx* Entry);
+    static BOOLEAN AddNewRecord(_In_ void* Context, _In_ const AttributeListEx* Entry);
+    static BOOLEAN CollectPiece(_In_ void* Context, _In_ const AttributeListEx* Entry);
+    void FindUnlistedRecords();
+    BOOLEAN FindLostParts(_In_ PFileRecord File, _In_ ULONGLONG Number);
+    BOOLEAN RestoreListEntries(_In_ PFileRecord File, _In_ ULONGLONG Number);
+    BOOLEAN IsPartElsewhere(_In_ const LostPart* Part);
+    void CheckLostParts(_In_ PFileRecord File, _In_ ULONGLONG Number, _In_ ULONG Known, _In_ BOOLEAN Consistent);
+    void RememberLostPart(_In_ const LostPart* Part);
+    void ForgetLostParts(_In_ ULONG Keep);
+    PCWSTR BuildPath(_In_ ULONGLONG Number);
+    void ReportLostPart(_In_ NtfsCheckEvent Kind, _In_ const LostPart* Part);
+    NTSTATUS FillLostPart(_In_ PFileRecord File, _In_ const LostPart* Part);
+    void RepairLostParts();
     void RebuildAttributeLists(_In_reads_(Count) const ULONGLONG* Bases, _In_ ULONG Count);
     struct WalkFrame
     {
@@ -777,9 +843,40 @@ VolumeCheck::IsBelowRoot(_In_ ULONGLONG Reference)
     return Below;
 }
 
+/* For a $DATA whose run list is sound and covers the data: only the numbers beside it are wrong. TRUE if one was
+ * corrected. Without the clusters for its data, the attribute is to be deleted. */
+BOOLEAN
+VolumeCheck::CorrectNumbers(_Inout_ PAttribute Attr, _Inout_ PBOOLEAN Delete, _Out_ NtfsCheckEvent* Kind, _Out_ PULONGLONG Detail)
+{
+    ULONGLONG Mapped = (Attr->NonResident.LastVCN + 1) * ClusterSize;
+    BOOLEAN Corrected = FALSE;
+
+    *Detail = Attr->AttributeType;
+    if (Attr->NonResident.FirstVCN != 0)
+        return FALSE;
+    if (Attr->NonResident.AllocatedSize != Mapped)
+    {
+        *Kind = Attr->NonResident.DataSize > Attr->NonResident.AllocatedSize || Attr->NonResident.AllocatedSize % ClusterSize != 0
+                    ? NtfsCheckAttributeSizeInvalid : NtfsCheckAttributeMappingMismatch;
+        *Delete = Attr->NonResident.DataSize > Mapped;
+        if (*Delete)
+            return FALSE;
+        Attr->NonResident.AllocatedSize = Mapped;
+        Corrected = TRUE;
+    }
+    if (!*Delete && Attr->NonResident.InitalizedDataSize > Attr->NonResident.DataSize)
+    {
+        *Kind = NtfsCheckAttributeSizeInvalid;
+        Attr->NonResident.InitalizedDataSize = Attr->NonResident.DataSize;
+        Corrected = TRUE;
+    }
+    return Corrected;
+}
+
 /*
  * Deletes the damaged $DATA attributes of a file, as Windows 11 chkdsk does,
- * and gives it an empty unnamed one if that was among them. Left alone:
+ * and gives it an empty unnamed one if that was among them. One with only a
+ * wrong size keeps its data, unlike in Windows. Left alone:
  * $Extend and all below it, files with an attribute list, records with any other damage.
  */
 void
@@ -788,8 +885,10 @@ VolumeCheck::MendRecord(_In_ ULONGLONG Number, _Inout_ PUCHAR Record)
     const ULONG EmptyLength = FIELD_OFFSET(Attribute, Resident) + 8;
     const ULONG EndLength = 2 * sizeof(ULONG);
     PFileRecordHeader Header = reinterpret_cast<PFileRecordHeader>(MendBuffer);
-    BOOLEAN HasName = FALSE, HasData = FALSE, Truncated = FALSE, Ended = FALSE;
-    BOOLEAN Directory;
+    BOOLEAN HasName = FALSE, HasData = FALSE, Truncated = FALSE, Ended = FALSE, RestOfDeleted = FALSE;
+    BOOLEAN Directory, AfterDeleted = FALSE;
+    ULONG Corrected = 0;
+    BOOLEAN Lowered = FALSE;
     NtfsCheckEvent Kinds[8];
     ULONGLONG Details[RTL_NUMBER_OF(Kinds)];
     ULONG Damaged = 0, Offset, DataOffset = 0;
@@ -815,12 +914,19 @@ VolumeCheck::MendRecord(_In_ ULONGLONG Number, _Inout_ PUCHAR Record)
     {
         PAttribute Attr = reinterpret_cast<PAttribute>(MendBuffer + Offset);
         BOOLEAN IsData = Attr->AttributeType == TypeData;
-        BOOLEAN Delete = FALSE;
+        BOOLEAN Delete = FALSE, Correct = FALSE;
         ULONG Length;
 
         if (Attr->AttributeType == TypeAttributeEndMarker)
         {
             Ended = TRUE;
+            break;
+        }
+        /* The length of the deleted one was too short, and this is the rest of its content. */
+        if (AfterDeleted && !Directory && Offset + EmptyLength + EndLength <= RecordSize &&
+            (Attr->AttributeType < TypeData || Attr->AttributeType > TypeLoggedUtilityStream || (Attr->AttributeType & 0xF)))
+        {
+            RestOfDeleted = TRUE;
             break;
         }
         if (Attr->AttributeType == TypeAttributeList || Damaged == RTL_NUMBER_OF(Kinds))
@@ -849,6 +955,13 @@ VolumeCheck::MendRecord(_In_ ULONGLONG Number, _Inout_ PUCHAR Record)
         else if (Attr->IsNonResident)
         {
             Delete = IsAttributeDamaged(Attr, &Kinds[Damaged], &Details[Damaged]);
+            if (IsData && (!Delete || Kinds[Damaged] == NtfsCheckAttributeSizeInvalid))
+            {
+                BOOLEAN Above = Attr->NonResident.InitalizedDataSize > Attr->NonResident.DataSize;
+
+                Correct = CorrectNumbers(Attr, &Delete, &Kinds[Damaged], &Details[Damaged]);
+                Lowered |= Above && Correct;
+            }
         }
         else if ((ULONG)Attr->Resident.DataOffset + Attr->Resident.DataLength > Length)
         {
@@ -881,16 +994,34 @@ VolumeCheck::MendRecord(_In_ ULONGLONG Number, _Inout_ PUCHAR Record)
             RtlMoveMemory(MendBuffer + Offset, MendBuffer + Offset + Length, Header->ActualSize - Offset - Length);
             Header->ActualSize -= Length;
             Damaged++;
+            AfterDeleted = TRUE;
             continue;
+        }
+        AfterDeleted = FALSE;
+        if (!Attr->NameLength && Attr->NameOffset > Length)
+        {
+            if (!Correct)
+            {
+                Kinds[Damaged] = NtfsCheckRecordCorrupt;
+                Details[Damaged] = Offset;
+            }
+            Attr->NameOffset = !Attr->IsNonResident ? FIELD_OFFSET(Attribute, Resident) + 8
+                               : (Attr->Flags & (ATTR_COMPRESSION_MASK | ATTR_SPARSE)) ? 0x48 : 0x40;
+            Correct = TRUE;
+        }
+        if (Correct)
+        {
+            Damaged++;
+            Corrected++;
         }
         if (IsData && !Attr->NameLength)
             HasData = TRUE;
         Offset += Length;
     }
-    if (!Damaged || !HasName || (!Ended && !Truncated) || !IsBelowRoot(Parent))
+    if (!Damaged || !HasName || (!Ended && !Truncated && !RestOfDeleted) || !IsBelowRoot(Parent))
         return;
 
-    if (Truncated)
+    if (Truncated || RestOfDeleted)
     {
         *reinterpret_cast<PULONG>(MendBuffer + Offset) = TypeAttributeEndMarker;
         *reinterpret_cast<PULONG>(MendBuffer + Offset + sizeof(ULONG)) = 0;
@@ -938,9 +1069,16 @@ VolumeCheck::MendRecord(_In_ ULONGLONG Number, _Inout_ PUCHAR Record)
     }
     Out->RepairedAttributes += Damaged;
     Event(NtfsCheckDamagedFileName, Number, (ULONG_PTR)MendName);
-    if (Damaged > (Truncated ? 1u : 0u))
-        Event(NtfsCheckAttributeDeleted, Number, Damaged - (Truncated ? 1 : 0));
-    if (Truncated)
+    if (Damaged > Corrected + (Truncated ? 1u : 0u))
+        Event(NtfsCheckAttributeDeleted, Number, Damaged - Corrected - (Truncated ? 1 : 0));
+    if (Corrected)
+    {
+        SetBit(StaleSizeMap, Number);
+        Event(NtfsCheckAttributesCorrected, Number, Corrected);
+        if (Lowered)
+            Event(NtfsCheckValidLengthLowered, Number, 0);
+    }
+    if (Truncated || RestOfDeleted)
         Event(NtfsCheckAttributesTruncated, Number, 0);
     if (!HasData && !Directory)
     {
@@ -1181,7 +1319,11 @@ VolumeCheck::CheckRecord(_In_ ULONGLONG Number, _Inout_ PUCHAR Record)
         return;
     }
 
-    if (Owner != Number && IsStaleExtension(Number, Header->BaseFileRecord))
+    /* One without any attribute is left by a stop right after it was allocated. */
+    if (Owner != Number &&
+        ((Number >= CHECK_FIRST_USER_RECORD &&
+          reinterpret_cast<PAttribute>(Record + Header->AttributeOffset)->AttributeType == TypeAttributeEndMarker) ||
+         IsStaleExtension(Number, Header->BaseFileRecord)))
     {
         /* Its clusters are not counted: the bitmap pass frees what no file uses. */
         Event(NtfsCheckRecordCorrupt, Number, 0);
@@ -1958,6 +2100,62 @@ VolumeCheck::KeepListEntry(_In_ void* Context, _In_ const AttributeListEx* Entry
     return SequenceNumber == 0 || Check->Sequence[Record] == SequenceNumber;
 }
 
+BOOLEAN
+VolumeCheck::MarkListedRecord(_In_ void* Context, _In_ const AttributeListEx* Entry)
+{
+    ListFilterContext* Filter = static_cast<ListFilterContext*>(Context);
+
+    if (KeepListEntry(Context, Entry))
+        SetBit(Filter->Check->ListedMap, Entry->BaseFileRef & 0x0000FFFFFFFFFFFFULL);
+    return TRUE;
+}
+
+/* A record that this check made for a file is not in our copy of the bitmap, which is written back later. */
+BOOLEAN
+VolumeCheck::AddNewRecord(_In_ void* Context, _In_ const AttributeListEx* Entry)
+{
+    ListFilterContext* Filter = static_cast<ListFilterContext*>(Context);
+    VolumeCheck* Check = Filter->Check;
+    ULONGLONG Record = Entry->BaseFileRef & 0x0000FFFFFFFFFFFFULL;
+
+    if (Record / 8 < Check->MftBitmapLength)
+        SetBit(Check->MftBitmap, Record);
+    if (Record != Filter->Base && Record < Check->RecordCount)
+    {
+        Check->ExtensionOwner[Record] = (ULONG)Filter->Base + 1;
+        Check->Sequence[Record] = (USHORT)(Entry->BaseFileRef >> 48);
+    }
+    return TRUE;
+}
+
+/* A stop while a list was written leaves its old length: the last entries are missing, or are there twice. */
+void
+VolumeCheck::FindUnlistedRecords()
+{
+    ULONG Dropped, DroppedNames;
+    BOOLEAN DroppedData;
+
+    ListedMap = AllocateMap(RecordCount);
+    UnlistedMap = AllocateMap(RecordCount);
+    if (!ListedMap || !UnlistedMap)
+        return;
+    for (ULONGLONG Number = CHECK_FIRST_USER_RECORD; Number < RecordCount; Number++)
+    {
+        ListFilterContext Filter = { this, Number };
+        PFileRecord File;
+
+        if (!TestBit(AttrListMap, Number) || !TestBit(InUseMap, Number) || !NT_SUCCESS(LoadLiveRecord(Number, &File)))
+            continue;
+        File->FilterAttributeList(MarkListedRecord, &Filter, FALSE, &Dropped, &DroppedNames, &DroppedData);
+        delete File;
+    }
+    for (ULONGLONG Number = CHECK_FIRST_USER_RECORD; Number < RecordCount; Number++)
+    {
+        if (ExtensionOwner[Number] && !TestBit(ListedMap, Number))
+            SetBit(UnlistedMap, ExtensionOwner[Number] - 1);
+    }
+}
+
 /* TRUE if some record names Base as its base: an in-use one, valid or
  * faulted, or a FILE record whose fixup fails. */
 BOOLEAN
@@ -1972,12 +2170,14 @@ VolumeCheck::CheckAttributeLists()
     ULONGLONG Rebuild[CHECK_LIST_REBUILDS];
     ULONG RebuildCount = 0;
 
+    FindUnlistedRecords();
     for (ULONGLONG Number = 0; Number < RecordCount; Number++)
     {
         ListFilterContext Filter = { this, Number };
         ULONG Dropped, DroppedNames;
         BOOLEAN DroppedData;
-        BOOLEAN Unneeded;
+        BOOLEAN Unneeded, Consistent, NotCleaned;
+        ULONG Known;
         PFileRecord File;
         NTSTATUS Status;
 
@@ -2005,7 +2205,10 @@ VolumeCheck::CheckAttributeLists()
                 Rebuild[RebuildCount++] = Number;
             }
         }
-        else if (NT_SUCCESS(Status) && Dropped)
+        Known = LostPartCount;
+        NotCleaned = NT_SUCCESS(Status) && Dropped != 0;
+        Consistent = NT_SUCCESS(Status) && FindLostParts(File, Number);
+        if (NT_SUCCESS(Status) && Dropped)
         {
             Event(NtfsCheckAttributeListBad, Number, Dropped);
             if (RepairRecords &&
@@ -2013,10 +2216,21 @@ VolumeCheck::CheckAttributeLists()
             {
                 Out->Errors--;
                 Out->RepairedAttributeLists++;
+                NotCleaned = FALSE;
                 Event(NtfsCheckAttributeListFixed, Number, Dropped);
                 if (DroppedData && !(File->Header->Flags & FR_IS_DIRECTORY))
+                {
                     Event(NtfsCheckDataAttributeInserted, Number, 0);
+                    File->FilterAttributeList(AddNewRecord, &Filter, FALSE, &Dropped, &DroppedNames, &DroppedData);
+                }
             }
+        }
+        if (NT_SUCCESS(Status))
+        {
+            CheckLostParts(File, Number, Known, Consistent);
+            /* The list still names records of other files. */
+            for (ULONG Index = Known; NotCleaned && Index < LostPartCount; Index++)
+                LostParts[Index].Blocked = TRUE;
         }
 
         /* So is one whose unnamed entries carry name offset 0 (Windows 11 26100.10251) */
@@ -2052,11 +2266,669 @@ VolumeCheck::CheckAttributeLists()
         V->FlushVolume();
 }
 
+struct StreamPiece
+{
+    ULONGLONG FirstVcn;
+    ULONGLONG Record;
+    PCWSTR Name;        /* In the list that the file record holds */
+    USHORT AttributeId;
+    UCHAR NameLength;
+    BOOLEAN Kept;
+};
+
+struct PieceList
+{
+    ListFilterContext Filter;
+    StreamPiece* Pieces;
+    ULONG Count;
+    ULONG Capacity;
+    BOOLEAN Failed;
+};
+
+BOOLEAN
+VolumeCheck::CollectPiece(_In_ void* Context, _In_ const AttributeListEx* Entry)
+{
+    PieceList* List = static_cast<PieceList*>(Context);
+    StreamPiece* Piece;
+
+    if (Entry->Type != TypeData || List->Failed)
+        return TRUE;
+    if (List->Count == List->Capacity)
+    {
+        ULONG Capacity = List->Capacity ? List->Capacity * 2 : 32;
+        StreamPiece* Grown = new(PagedPool, TAG_NTFS) StreamPiece[Capacity];
+
+        if (!Grown)
+        {
+            List->Failed = TRUE;
+            return TRUE;
+        }
+        if (List->Count)
+            RtlCopyMemory(Grown, List->Pieces, List->Count * sizeof(StreamPiece));
+        delete[] List->Pieces;
+        List->Pieces = Grown;
+        List->Capacity = Capacity;
+    }
+    Piece = &List->Pieces[List->Count++];
+    Piece->FirstVcn = Entry->FirstVCN;
+    Piece->Record = Entry->BaseFileRef & 0x0000FFFFFFFFFFFFULL;
+    Piece->Name = reinterpret_cast<PCWSTR>(reinterpret_cast<const UCHAR*>(Entry) + Entry->NameOffset);
+    Piece->AttributeId = Entry->AttributeId;
+    Piece->NameLength = Entry->NameLength;
+    Piece->Kept = KeepListEntry(&List->Filter, Entry);
+    return TRUE;
+}
+
+static BOOLEAN
+IsSameStream(_In_ const StreamPiece* Left, _In_ const StreamPiece* Right)
+{
+    return Left->NameLength == Right->NameLength &&
+           RtlCompareMemory(Left->Name, Right->Name, Left->NameLength * sizeof(WCHAR)) == Left->NameLength * sizeof(WCHAR);
+}
+
+/* TRUE if the name and, for $FILE_NAME, the value lie inside the attribute. */
+static BOOLEAN
+IsNameInside(_In_ PAttribute Attr)
+{
+    const FileNameEx* Name;
+
+    if (Attr->NameLength && (ULONG)Attr->NameOffset + Attr->NameLength * sizeof(WCHAR) > Attr->Length)
+        return FALSE;
+    if (Attr->AttributeType != TypeFileName)
+        return TRUE;
+    if (Attr->IsNonResident || Attr->Resident.DataLength < FIELD_OFFSET(FileNameEx, Name) ||
+        Attr->Resident.DataLength > Attr->Length || Attr->Resident.DataOffset > Attr->Length - Attr->Resident.DataLength)
+        return FALSE;
+    Name = reinterpret_cast<const FileNameEx*>(reinterpret_cast<PUCHAR>(Attr) + Attr->Resident.DataOffset);
+    return FIELD_OFFSET(FileNameEx, Name) + Name->NameLength * sizeof(WCHAR) <= Attr->Resident.DataLength;
+}
+
+/* Looks for streams of a file whose list no longer covers all clusters. Folders and system files are left alone.
+ * FALSE if the list contradicts itself. */
+BOOLEAN
+VolumeCheck::FindLostParts(_In_ PFileRecord File, _In_ ULONGLONG Number)
+{
+    PieceList List = { { this, Number }, NULL, 0, 0, FALSE };
+    ULONG Dropped, DroppedNames, Next;
+    ULONG Before = LostPartCount;
+    BOOLEAN DroppedData, Consistent = TRUE, Repeated = FALSE;
+    NTSTATUS Status;
+
+    if (Number < CHECK_FIRST_USER_RECORD || (File->Header->Flags & FR_IS_DIRECTORY) || File->Header->BaseFileRecord)
+        return TRUE;
+    Status = File->FilterAttributeList(CollectPiece, &List, FALSE, &Dropped, &DroppedNames, &DroppedData);
+    if (!NT_SUCCESS(Status) || List.Failed)
+        List.Count = 0;
+
+    for (ULONG First = 0; First < List.Count; First = Next)
+    {
+        const StreamPiece* Start = &List.Pieces[First];
+        LostPart Part = {};
+        ULONG Known = LostPartCount, Kept = 0;
+        ULONGLONG Covered = 0, Clusters = 0;
+        BOOLEAN Usable = TRUE, Resident = FALSE;
+
+        Part.Number = Number;
+        Part.Name = const_cast<PWSTR>(Start->Name);
+        Part.NameLength = Start->NameLength;
+        /* Its attributes are found by a name that ends at the first zero. */
+        for (ULONG Index = 0; Index < Start->NameLength; Index++)
+            Part.Blocked |= Start->Name[Index] == 0;
+        /* In a sound list the entries of one stream stand together. */
+        ListWork += First;
+        /* Out of work: the list is left as it is. */
+        if (ListWork > CHECK_LIST_WORK)
+            Repeated = TRUE;
+        for (ULONG Index = 0; Index < First && !Repeated; Index++)
+            Repeated = IsSameStream(&List.Pieces[Index], Start);
+        for (Next = First; Next < List.Count; Next++)
+        {
+            const StreamPiece* Piece = &List.Pieces[Next];
+            PFileRecord Owner = File;
+            BOOLEAN Found = FALSE;
+
+            if (!IsSameStream(Piece, Start))
+                break;
+            if (!Piece->Kept || !Usable)
+                continue;
+            Kept++;
+            if (Kept == 1 && Piece->FirstVcn != 0)
+                Part.Kind = LostPartStart;
+            if (Part.Kind == LostPartStart)
+                continue;
+            if (Resident)
+            {
+                /* An older check put an empty stream in the place of the lost start. */
+                Part.Kind = LostPartStart;
+                continue;
+            }
+            if (Piece->Record != Number && !NT_SUCCESS(LoadLiveRecord(Piece->Record, &Owner)))
+            {
+                Usable = FALSE;
+                continue;
+            }
+            for (ULONG Offset = Owner->Header->AttributeOffset;
+                 Offset + FIELD_OFFSET(Attribute, Resident) + 8 <= Owner->Header->ActualSize;)
+            {
+                PAttribute Attr = reinterpret_cast<PAttribute>(Owner->Data + Offset);
+
+                if (Attr->AttributeType == TypeAttributeEndMarker || Attr->Length < FIELD_OFFSET(Attribute, Resident) + 8)
+                    break;
+                Offset += Attr->Length;
+                if (Attr->AttributeType != TypeData || Attr->AttributeID != Piece->AttributeId)
+                    continue;
+                if (!Attr->IsNonResident)
+                {
+                    Resident = Found = Piece->FirstVcn == 0;
+                    break;
+                }
+                Found = Attr->NonResident.FirstVCN == Piece->FirstVcn && Piece->FirstVcn >= Covered &&
+                        Attr->NonResident.LastVCN + 1 >= Piece->FirstVcn;
+                if (!Found)
+                    break;
+                if (Piece->FirstVcn == 0)
+                {
+                    Clusters = Attr->NonResident.AllocatedSize / ClusterSize;
+                    Part.DataSize = Attr->NonResident.DataSize;
+                    Part.Flags = Attr->Flags;
+                    Part.CompressionUnitSize = Attr->NonResident.CompressionUnitSize;
+                    Found = Attr->NonResident.AllocatedSize % ClusterSize == 0 && Part.DataSize <= Attr->NonResident.AllocatedSize;
+                }
+                else if (Piece->FirstVcn > Covered)
+                {
+                    Part.Kind = LostPartGap;
+                    Part.FirstVcn = Covered;
+                    Part.Length = Piece->FirstVcn - Covered;
+                    RememberLostPart(&Part);
+                }
+                Covered = Attr->NonResident.LastVCN + 1;
+                break;
+            }
+            if (Owner != File)
+                delete Owner;
+            Usable = Found;
+        }
+
+        if (Usable && Kept == 0)
+        {
+            Part.Kind = LostPartAll;
+            RememberLostPart(&Part);
+        }
+        else if (Usable && Part.Kind == LostPartStart)
+        {
+            RememberLostPart(&Part);
+        }
+        else if (Usable && !Resident && Covered < Clusters)
+        {
+            Part.Kind = LostPartGap;
+            Part.AtEnd = TRUE;
+            Part.FirstVcn = Covered;
+            Part.Length = Clusters - Covered;
+            RememberLostPart(&Part);
+        }
+        /* A list that contradicts itself is not repaired; the shape check reports it. */
+        if (!Usable || (Part.Kind == LostPartGap && Covered > Clusters))
+        {
+            Consistent = FALSE;
+            ForgetLostParts(Known);
+        }
+        else if (LostPartCount == Known + 1 && Part.Kind == LostPartGap && (Part.Flags & ~ATTR_SPARSE) && Part.AtEnd &&
+                 Part.FirstVcn * ClusterSize >= Part.DataSize)
+        {
+            /* All data is there. A cut inside a compression unit is only reported. */
+            if (Part.CompressionUnitSize && (Part.CompressionUnitSize > 16 ||
+                                             (Part.FirstVcn & ((1ULL << Part.CompressionUnitSize) - 1))))
+                LostParts[Known].Blocked = TRUE;
+        }
+        else if (LostPartCount > Known && Part.Kind == LostPartGap && (Part.Flags & ~ATTR_SPARSE))
+        {
+            ForgetLostParts(Known + 1);
+            LostParts[Known].Kind = LostPartUnusable;
+        }
+    }
+    delete[] List.Pieces;
+    if (Repeated)
+        ForgetLostParts(Before);
+    return Consistent && !Repeated;
+}
+
+void
+VolumeCheck::ForgetLostParts(_In_ ULONG Keep)
+{
+    while (LostPartCount > Keep)
+        delete[] LostParts[--LostPartCount].Name;
+}
+
+/* TRUE if both records hold the same part of one attribute, or one name twice, or if that cannot be told. */
+static BOOLEAN
+RecordsOverlap(_In_ PFileRecord Left, _In_ PFileRecord Right, _Inout_ PULONGLONG Work)
+{
+    for (ULONG Offset = Left->Header->AttributeOffset;
+         Offset + FIELD_OFFSET(Attribute, Resident) + 8 <= Left->Header->ActualSize;)
+    {
+        PAttribute First = reinterpret_cast<PAttribute>(Left->Data + Offset);
+
+        if (First->AttributeType == TypeAttributeEndMarker || First->Length < FIELD_OFFSET(Attribute, Resident) + 8)
+            break;
+        if (First->Length > Left->Header->ActualSize - Offset || !IsNameInside(First))
+            return TRUE;
+        Offset += First->Length;
+        if (First->AttributeType == TypeAttributeList)
+            continue;
+        for (ULONG Other = Right->Header->AttributeOffset;
+             Other + FIELD_OFFSET(Attribute, Resident) + 8 <= Right->Header->ActualSize;)
+        {
+            PAttribute Second = reinterpret_cast<PAttribute>(Right->Data + Other);
+
+            *Work += CHECK_LIST_PAIR;
+            if (Second->AttributeType == TypeAttributeEndMarker || Second->Length < FIELD_OFFSET(Attribute, Resident) + 8)
+                break;
+            if (Second->Length > Right->Header->ActualSize - Other || !IsNameInside(Second))
+                return TRUE;
+            Other += Second->Length;
+            if (First->AttributeType != Second->AttributeType || First->NameLength != Second->NameLength ||
+                RtlCompareMemory(reinterpret_cast<PUCHAR>(First) + First->NameOffset,
+                                 reinterpret_cast<PUCHAR>(Second) + Second->NameOffset,
+                                 First->NameLength * sizeof(WCHAR)) != First->NameLength * sizeof(WCHAR))
+                continue;
+            if (First->AttributeType == TypeFileName && !First->IsNonResident && !Second->IsNonResident)
+            {
+                const FileNameEx* Name = reinterpret_cast<const FileNameEx*>(reinterpret_cast<PUCHAR>(First) + First->Resident.DataOffset);
+                const FileNameEx* Twin = reinterpret_cast<const FileNameEx*>(reinterpret_cast<PUCHAR>(Second) + Second->Resident.DataOffset);
+
+                if (Name->ParentFileReference == Twin->ParentFileReference && Name->NameLength == Twin->NameLength &&
+                    RtlCompareMemory(Name->Name, Twin->Name, Name->NameLength * sizeof(WCHAR)) == Name->NameLength * sizeof(WCHAR))
+                    return TRUE;
+                continue;
+            }
+            if (!First->IsNonResident || !Second->IsNonResident ||
+                (First->NonResident.FirstVCN <= Second->NonResident.LastVCN &&
+                 Second->NonResident.FirstVCN <= First->NonResident.LastVCN))
+                return TRUE;
+        }
+    }
+    return FALSE;
+}
+
+/* Writes the list again from the listed records and those that only the list does not know. FALSE if such a record
+ * exists, but the list could not be written: what it holds must not count as lost. */
+BOOLEAN
+VolumeCheck::RestoreListEntries(_In_ PFileRecord File, _In_ ULONGLONG Number)
+{
+    PFileRecord* Parts;
+    ULONG Count = 0, Loaded = 0, Added = 0;
+    BOOLEAN Overlap = FALSE, Restored = TRUE;
+    NTSTATUS Status = STATUS_SUCCESS;
+
+    if (ListWork > CHECK_LIST_WORK)
+        return FALSE;
+    for (ULONGLONG Record = 0; Record < RecordCount; Record++)
+        Count += ExtensionOwner[Record] == (ULONG)Number + 1;
+    ListWork += 3 * RecordCount;
+    if (ListWork > CHECK_LIST_WORK)
+        return FALSE;
+    Parts = new(PagedPool, TAG_NTFS) PFileRecord[Count + 1];
+    if (!Parts)
+        return FALSE;
+
+    /* The listed ones first */
+    for (ULONG Pass = 0; Pass < 2 && NT_SUCCESS(Status); Pass++)
+    {
+        for (ULONGLONG Record = 0; Record < RecordCount && NT_SUCCESS(Status); Record++)
+        {
+            BOOLEAN Clash;
+
+            if (ExtensionOwner[Record] != (ULONG)Number + 1 || !TestBit(ListedMap, Record) != (Pass == 1))
+                continue;
+            Status = LoadLiveRecord(Record, &Parts[Loaded]);
+            if (!NT_SUCCESS(Status))
+                break;
+            Clash = RecordsOverlap(File, Parts[Loaded], &ListWork);
+            for (ULONG Index = 0; Index < Loaded && !Clash && ListWork <= CHECK_LIST_WORK; Index++)
+                Clash = RecordsOverlap(Parts[Index], Parts[Loaded], &ListWork);
+            if (ListWork > CHECK_LIST_WORK)
+            {
+                delete Parts[Loaded];
+                Status = STATUS_INSUFFICIENT_RESOURCES;
+                break;
+            }
+            if (Clash && Pass == 1)
+            {
+                /* An old copy; it is freed once the file is complete without it. */
+                delete Parts[Loaded];
+                continue;
+            }
+            Overlap |= Clash;
+            Added += Pass;
+            Loaded++;
+        }
+    }
+    if (!NT_SUCCESS(Status))
+    {
+        Restored = FALSE;
+    }
+    else if (!Overlap)
+    {
+        Status = RepairRecords ? File->RebuildAttributeList(Parts, Loaded) : STATUS_MEDIA_WRITE_PROTECTED;
+        Restored = NT_SUCCESS(Status);
+        if (Status != STATUS_ALREADY_COMPLETE)
+            Event(NtfsCheckAttributeListIncomplete, Number, Added);
+        if (Restored && Status != STATUS_ALREADY_COMPLETE)
+        {
+            Out->Errors--;
+            Out->RepairedAttributeLists++;
+            Event(NtfsCheckAttributeListRebuilt, Number, Loaded);
+        }
+        for (ULONG Index = 0; Restored && Index < Loaded; Index++)
+            SetBit(ListedMap, Parts[Index]->RecordNumber);
+    }
+    else
+    {
+        Restored = Added == 0;
+    }
+    while (Loaded)
+        delete Parts[--Loaded];
+    delete[] Parts;
+    return Restored;
+}
+
+/* TRUE if a record of the file that is not in the list holds a part of that stream. */
+BOOLEAN
+VolumeCheck::IsPartElsewhere(_In_ const LostPart* Part)
+{
+    BOOLEAN Found = FALSE;
+
+    ListWork += RecordCount;
+    if (ListWork > CHECK_LIST_WORK)
+        return TRUE;
+    for (ULONGLONG Record = 0; Record < RecordCount && !Found; Record++)
+    {
+        PFileRecord Extension;
+
+        if (ExtensionOwner[Record] != (ULONG)Part->Number + 1 || TestBit(ListedMap, Record))
+            continue;
+        if (!NT_SUCCESS(LoadLiveRecord(Record, &Extension)))
+            return TRUE;
+        for (ULONG Offset = Extension->Header->AttributeOffset;
+             !Found && Offset + FIELD_OFFSET(Attribute, Resident) + 8 <= Extension->Header->ActualSize;)
+        {
+            PAttribute Attr = reinterpret_cast<PAttribute>(Extension->Data + Offset);
+
+            if (Attr->AttributeType == TypeAttributeEndMarker || Attr->Length < FIELD_OFFSET(Attribute, Resident) + 8)
+                break;
+            Offset += Attr->Length;
+            if (Attr->AttributeType != TypeData || !Attr->IsNonResident)
+                continue;
+            Found = !IsNameInside(Attr) ||
+                    (Attr->NameLength == Part->NameLength &&
+                     RtlCompareMemory(reinterpret_cast<PUCHAR>(Attr) + Attr->NameOffset, Part->Name,
+                                      Part->NameLength * sizeof(WCHAR)) == Part->NameLength * sizeof(WCHAR) &&
+                     (Part->Kind != LostPartGap || (Attr->NonResident.FirstVCN < Part->FirstVcn + Part->Length &&
+                                                    Attr->NonResident.LastVCN >= Part->FirstVcn)));
+        }
+        delete Extension;
+    }
+    return Found;
+}
+
+/* Known = lost parts before those of this file */
+void
+VolumeCheck::CheckLostParts(_In_ PFileRecord File, _In_ ULONGLONG Number, _In_ ULONG Known, _In_ BOOLEAN Consistent)
+{
+    BOOLEAN Unlisted = FALSE;
+
+    if (Number < CHECK_FIRST_USER_RECORD || (File->Header->Flags & FR_IS_DIRECTORY) || File->Header->BaseFileRecord)
+        return;
+    if (!ListedMap || !UnlistedMap)
+    {
+        ForgetLostParts(Known);
+        return;
+    }
+    if (!Consistent || TestBit(UnlistedMap, Number))
+    {
+        Unlisted = TRUE;
+        ULONG Keep = Known;
+        BOOLEAN Restored = RestoreListEntries(File, Number);
+
+        /* Streams with nothing left are not in the new list. */
+        for (ULONG Index = Known; Index < LostPartCount; Index++)
+        {
+            if (LostParts[Index].Kind == LostPartAll)
+            {
+                LostPart Part = LostParts[Index];
+
+                LostParts[Index] = LostParts[Keep];
+                LostParts[Keep++] = Part;
+            }
+        }
+        ForgetLostParts(Keep);
+        /* A list that still contradicts itself is left alone. */
+        if (Restored && !FindLostParts(File, Number))
+            ForgetLostParts(Keep);
+    }
+    for (ULONG Index = Known; Index < LostPartCount; Index++)
+    {
+        /* What such a record holds is not lost: nothing of the file may be changed. */
+        if (Unlisted && IsPartElsewhere(&LostParts[Index]))
+        {
+            for (ULONG Other = Known; Other < LostPartCount; Other++)
+                LostParts[Other].Blocked = TRUE;
+        }
+    }
+    for (ULONG Index = Known; Index < LostPartCount; Index++)
+        ReportLostPart(NtfsCheckStreamPartLost, &LostParts[Index]);
+}
+
+void
+VolumeCheck::RememberLostPart(_In_ const LostPart* Part)
+{
+    LostPart* Entry;
+
+    if (LostPartCount == LostPartCapacity)
+    {
+        ULONG Capacity = LostPartCapacity ? LostPartCapacity * 2 : 16;
+        LostPart* Grown = new(PagedPool, TAG_NTFS) LostPart[Capacity];
+
+        if (!Grown)
+            return;
+        if (LostPartCount)
+            RtlCopyMemory(Grown, LostParts, LostPartCount * sizeof(LostPart));
+        delete[] LostParts;
+        LostParts = Grown;
+        LostPartCapacity = Capacity;
+    }
+    Entry = &LostParts[LostPartCount];
+    *Entry = *Part;
+    Entry->Name = new(PagedPool, TAG_NTFS) WCHAR[Part->NameLength + 1];
+    if (!Entry->Name)
+        return;
+    RtlCopyMemory(Entry->Name, Part->Name, Part->NameLength * sizeof(WCHAR));
+    Entry->Name[Part->NameLength] = 0;
+    LostPartCount++;
+}
+
+/* The path of a file from the root of the volume, as far as the folders can be read. */
+PCWSTR
+VolumeCheck::BuildPath(_In_ ULONGLONG Number)
+{
+    ULONG Position = CHECK_PATH_LENGTH;
+    BOOLEAN IsRoot = FALSE;
+
+    if (!PathBuffer)
+        PathBuffer = new(PagedPool, TAG_NTFS) WCHAR[CHECK_PATH_LENGTH + 1];
+    if (!PathBuffer)
+        return L"";
+    PathBuffer[Position] = 0;
+
+    for (ULONG Depth = 0; Depth < CHECK_FOLDER_DEPTH && !IsRoot; Depth++)
+    {
+        const FileNameEx* Best = NULL;
+        PFileRecord File;
+        PAttribute Attr;
+
+        if (Number >= RecordCount || !NT_SUCCESS(LoadLiveRecord(Number, &File)))
+            break;
+        for (ULONG Offset = File->Header->AttributeOffset; Offset + sizeof(ULONG) * 2 <= File->Header->ActualSize;)
+        {
+            Attr = reinterpret_cast<PAttribute>(File->Data + Offset);
+            if (Attr->AttributeType == TypeAttributeEndMarker || Attr->Length < FIELD_OFFSET(Attribute, Resident) + 8)
+                break;
+            Offset += Attr->Length;
+            if (Attr->AttributeType != TypeFileName || Offset > File->Header->ActualSize ||
+                !IsNameInside(Attr))
+                continue;
+            if (!Best || Best->NameType == CHECK_DOS_NAME)
+                Best = reinterpret_cast<const FileNameEx*>(reinterpret_cast<PUCHAR>(Attr) + Attr->Resident.DataOffset);
+        }
+        if (!Best && (Attr = File->GetAttribute(TypeFileName, NULL)) != NULL && IsNameInside(Attr))
+            Best = reinterpret_cast<const FileNameEx*>(reinterpret_cast<PUCHAR>(Attr) + Attr->Resident.DataOffset);
+        if (!Best || Best->NameLength + 1u > Position)
+        {
+            delete File;
+            break;
+        }
+        Position -= Best->NameLength;
+        RtlCopyMemory(PathBuffer + Position, Best->Name, Best->NameLength * sizeof(WCHAR));
+        PathBuffer[--Position] = L'\\';
+        Number = Best->ParentFileReference & 0x0000FFFFFFFFFFFFULL;
+        IsRoot = Number == _Root;
+        delete File;
+    }
+    return PathBuffer + Position;
+}
+
+void
+VolumeCheck::ReportLostPart(_In_ NtfsCheckEvent Kind, _In_ const LostPart* Part)
+{
+    NtfsCheckStreamPart Info;
+
+    /* Behind the data: only the allocated size is wrong. */
+    if (Part->Kind == LostPartGap && Part->AtEnd && Part->FirstVcn * ClusterSize >= Part->DataSize)
+    {
+        Event(NtfsCheckAttributeSizeInvalid, Part->Number, TypeData);
+        return;
+    }
+    Info.Path = BuildPath(Part->Number);
+    Info.Stream = Part->Name;
+    Info.FirstByte = 0;
+    Info.LastByte = ~0ULL;
+    if (Part->Kind == LostPartGap)
+    {
+        Info.FirstByte = Part->FirstVcn * ClusterSize;
+        Info.LastByte = min(Info.FirstByte + Part->Length * ClusterSize,
+                            Part->DataSize > Info.FirstByte ? Part->DataSize : Info.FirstByte) - 1;
+    }
+    Event(Kind, Part->Number, reinterpret_cast<ULONG_PTR>(&Info));
+}
+
+/* The zeros are on the disk before the file maps them. */
+NTSTATUS
+VolumeCheck::FillLostPart(_In_ PFileRecord File, _In_ const LostPart* Part)
+{
+    PWSTR Name = Part->NameLength ? Part->Name : NULL;
+    ULONGLONG Published = 0;
+    DataRun Hole = {};
+    PDataRun Runs = NULL;
+    PUCHAR Zeros;
+    LARGE_INTEGER Free;
+    NTSTATUS Status;
+
+    if (Part->Flags & ATTR_SPARSE)
+    {
+        Hole.Length = Part->Length;
+        Hole.IsSparse = TRUE;
+        return File->FillMappingGap(Name, &Hole, Part->FirstVcn, Part->Flags, Part->CompressionUnitSize, &Published);
+    }
+
+    Status = V->GetFreeClusters(&Free);
+    if (NT_SUCCESS(Status) && (Part->Length > MAXULONG || Part->Length > (ULONGLONG)Free.QuadPart))
+        Status = STATUS_DISK_FULL;
+    if (NT_SUCCESS(Status))
+        Status = V->AllocateClusters(0, (ULONG)Part->Length, MAXULONG, &Runs);
+    if (!NT_SUCCESS(Status))
+        return Status;
+    Zeros = new(PagedPool, TAG_NTFS) UCHAR[CHECK_ZERO_CHUNK];
+    if (!Zeros)
+        Status = STATUS_INSUFFICIENT_RESOURCES;
+    else
+        RtlZeroMemory(Zeros, CHECK_ZERO_CHUNK);
+    for (PDataRun Run = Runs; Run && NT_SUCCESS(Status); Run = Run->NextRun)
+    {
+        ULONGLONG Offset = Run->LCN * ClusterSize, End = Offset + Run->Length * ClusterSize;
+
+        while (NT_SUCCESS(Status) && Offset < End)
+        {
+            ULONG Chunk = (ULONG)min(End - Offset, (ULONGLONG)CHECK_ZERO_CHUNK);
+
+            Status = V->WriteVolume(Offset, Chunk, Zeros);
+            Offset += Chunk;
+        }
+    }
+    delete[] Zeros;
+    if (NT_SUCCESS(Status))
+        Status = V->FlushVolume();
+    if (NT_SUCCESS(Status))
+        Status = File->FillMappingGap(Name, Runs, Part->FirstVcn, 0, 0, &Published);
+    /* With a part of them in the file already, the next check frees the others. */
+    if (!NT_SUCCESS(Status) && !Published)
+        V->ReleaseClusters(Runs);
+    FreeDataRun(Runs);
+    return Status;
+}
+
+void
+VolumeCheck::RepairLostParts()
+{
+    for (ULONG Index = 0; Index < LostPartCount; Index++)
+    {
+        const LostPart* Part = &LostParts[Index];
+        NTSTATUS Status = STATUS_SUCCESS;
+        BOOLEAN Unused = Part->Kind == LostPartGap && Part->AtEnd && Part->FirstVcn * ClusterSize >= Part->DataSize;
+        PFileRecord File;
+
+        if (Part->Blocked)
+            continue;
+        /* The entries of this one are out of the list already. */
+        if (Part->Kind != LostPartAll)
+        {
+            if (!NT_SUCCESS(LoadLiveRecord(Part->Number, &File)))
+                continue;
+            if (Unused)
+                Status = File->LowerAllocatedSize(Part->NameLength ? Part->Name : NULL, Part->FirstVcn * ClusterSize);
+            else if (Part->Kind == LostPartGap)
+                Status = FillLostPart(File, Part);
+            else
+            {
+                PAttribute Data = Part->NameLength ? NULL : File->GetAttribute(TypeData, NULL);
+
+                /* The empty stream may be there already, or a stop came before it was made. */
+                Status = File->RemoveStreamPieces(Part->Name, Part->NameLength, Data && !Data->IsNonResident ? 1 : 0);
+            }
+            delete File;
+        }
+        if (!NT_SUCCESS(Status))
+            continue;
+        Out->Errors--;
+        Out->RepairedAttributes++;
+        if (!Part->NameLength && (Unused || Part->Kind != LostPartGap) && StaleSizeMap)
+            SetBit(StaleSizeMap, Part->Number);
+        if (Unused)
+        {
+            Event(NtfsCheckAttributesCorrected, Part->Number, 1);
+            continue;
+        }
+        ReportLostPart(Part->Kind == LostPartGap ? NtfsCheckStreamPartZeroed : NtfsCheckStreamEmptied, Part);
+    }
+    if (LostPartCount)
+        V->FlushVolume();
+}
+
 void
 VolumeCheck::RebuildAttributeLists(_In_reads_(Count) const ULONGLONG* Bases, _In_ ULONG Count)
 {
     ULONGLONG* Extensions = new(PagedPool, TAG_NTFS) ULONGLONG[Count * CHECK_LIST_EXTENSIONS];
     ULONG ExtensionCount[CHECK_LIST_REBUILDS] = {};
+    ULONG Reported = LostPartCount;
     BOOLEAN Usable[CHECK_LIST_REBUILDS];
 
     if (!Extensions)
@@ -2131,6 +3003,9 @@ VolumeCheck::RebuildAttributeLists(_In_reads_(Count) const ULONGLONG* Bases, _In
             Out->Errors--;
             Out->RepairedAttributeLists++;
             Event(NtfsCheckAttributeListRebuilt, Bases[Base], Loaded);
+            FindLostParts(File, Bases[Base]);
+            while (Reported < LostPartCount)
+                ReportLostPart(NtfsCheckStreamPartLost, &LostParts[Reported++]);
         }
         for (ULONG Index = 0; Index < Loaded; Index++)
             delete Parts[Index];
@@ -2633,10 +3508,10 @@ VolumeCheck::CheckBitmap(_In_ BOOLEAN Repair)
          * run list was parsed, so it still does.
          */
         BOOLEAN Claim = Repair && !V->IsReadOnly;
-        BOOLEAN Free = Claim && StructuralErrors == 0;
+        BOOLEAN Free = Claim && StructuralErrors == 0 && !NextPassNeeded;
 
         /* Lost ranges wait for the structural findings; say so rather than skip them silently. */
-        if (Claim && !Free && Lost.Count)
+        if (Claim && StructuralErrors != 0 && Lost.Count)
             Event(NtfsCheckBitmapRepairDeferred, StructuralErrors, Lost.Count);
 
         for (ULONG Index = 0; Index < Missing.Count; Index++)
@@ -3854,9 +4729,13 @@ VolumeCheck::Run(_In_ BOOLEAN Repair)
         RepairRecordsPass();
         CommitMftBitmap(RepairIndexes);
     }
+    /* The clusters of a lost part are free only in the next pass, so that the new ones are others. */
+    for (ULONG Index = 0; RepairIndexes && Stage == 1 && Index < LostPartCount; Index++)
+        NextPassNeeded |= LostParts[Index].Kind == LostPartGap && !LostParts[Index].Blocked;
     Status = CheckBitmap(Repair);
     if (NT_SUCCESS(Status) && RepairIndexes)
     {
+        RepairLostParts();
         DropTakenNames();
         RelinkOrphans();
         RecoverLostFiles();
@@ -3931,6 +4810,7 @@ CheckAndVerify(
     _Out_ PNtfsCheckResult Result)
 {
     NtfsCheckResult Pass;
+    BOOLEAN Again;
     NTSTATUS Status;
 
     if (!DiskVolume || !Result)
@@ -3940,11 +4820,12 @@ CheckAndVerify(
         VolumeCheck Check(reinterpret_cast<PVolume>(DiskVolume), Callback, Context, Result);
 
         Status = Check.Run(Repair);
+        Again = Check.NextPassNeeded;
     }
     /* Verify whenever anything was repaired, so Errors is always measured on
      * what the repairs left and not just counted down as they were written. */
     if (!NT_SUCCESS(Status) || !Repair ||
-        !(Result->RemovedIndexEntries || Result->RelinkedNames || Result->FreedRecords ||
+        !(Again || Result->RemovedIndexEntries || Result->RelinkedNames || Result->FreedRecords ||
           Result->ResolvedCrossLinks || Result->RecoveredFiles || Result->RepairedAttributeLists ||
           Result->RemovedNames || Result->FixedIndexEntries || Result->ClaimedClusters ||
           Result->FreedClusters || Result->FixedRecordBitmapBits || Result->ResetIndexes ||

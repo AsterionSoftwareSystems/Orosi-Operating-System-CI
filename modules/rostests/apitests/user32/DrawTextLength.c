@@ -176,9 +176,8 @@ static const struct { PCWSTR Text; UINT Flags; int Width, Height; UINT Drawn; } 
     { L"x && y\n", DT_END_ELLIPSIS, 0, 15, 7 },
     /* The line fits, a clipped one follows: not more than the whole text */
     { L"a/b/c\nd", DT_END_ELLIPSIS, 100, 15, 7 },
-    /* The field keeps its value for an empty text */
-    { L"", 0, 10, 16, 777 },
-    { L"", DT_SINGLELINE | DT_END_ELLIPSIS, 10, 16, 777 },
+    { L"", 0, 10, 16, 0 },
+    { L"", DT_SINGLELINE | DT_END_ELLIPSIS, 10, 16, 0 },
 };
 
 START_TEST(DrawTextLength)

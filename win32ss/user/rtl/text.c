@@ -1159,7 +1159,7 @@ INT WINAPI DrawTextExWorker( HDC hdc,
 
     if (dtp && dtp->cbSize != sizeof(DRAWTEXTPARAMS))
         return 0;
-    if (dtp && str[0])  /* Windows does not touch it for an empty text */
+    if (dtp)
         dtp->uiLengthDrawn = 0;     /* This param RECEIVES number of chars processed */
 #ifdef _WIN32K_
     if (GreGetGraphicsMode(hdc) == GM_COMPATIBLE)

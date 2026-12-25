@@ -138,6 +138,8 @@ elif command == 'flag':
     for first, last, number, p in stream(sys.argv[3]):
         r = plain(offsets[number])
         struct.pack_into('<H', r, p + 12, int(sys.argv[4], 16))
+        if len(sys.argv) > 5:
+            struct.pack_into('<H', r, p + 34, int(sys.argv[5]))
         seal(offsets[number], r)
 elif command == 'shrink':
     # The data ends before the last part
@@ -315,16 +317,34 @@ for name in 'data 4000' 'holes 1'; do
     grep -q "^event 66 .*$file\$" "$workdir/fix.txt" || fail "$name: $(cat "$workdir/fix.txt")"
 done
 
-name='behind the data'
+# Nothing is lost: the data stays, also of an encrypted stream, and of a compressed one with units of two clusters.
+for name in 'data 0' 'data 4000' 'holes 1 1'; do
+    file=${name%% *}
+    cp "$base" "$image"
+    python3 -I "$workdir/vol.py" shrink "$image" "$file"
+    "$driver" --cat "$image" "/$file" >"$workdir/short"
+    [ -s "$workdir/short" ] || fail "$name: no content"
+    python3 -I "$workdir/vol.py" flag "$image" $name
+    python3 -I "$workdir/vol.py" tear "$image" "$file" "$tail"
+    repair
+    [ "$file" = data ] && set -- data 0 || set -- holes 8000 4
+    python3 -I "$workdir/vol.py" flag "$image" "$@"
+    "$driver" --cat "$image" "/$file" | cmp -s - "$workdir/short" || fail "behind the data, $name: content"
+    grep -q '^event 67 ' "$workdir/fix.txt" || fail "behind the data, $name: $(cat "$workdir/fix.txt")"
+    grep -q '^event 6[456] ' "$workdir/fix.txt" && fail "behind the data, $name: $(cat "$workdir/fix.txt")"
+done
+
+# The cut is inside a compression unit of 16 clusters: reported, nothing is changed.
+name='inside a unit'
 cp "$base" "$image"
-python3 -I "$workdir/vol.py" shrink "$image" data
-"$driver" --cat "$image" /data >"$workdir/short"
-[ -s "$workdir/short" ] || fail "$name: no content"
-python3 -I "$workdir/vol.py" tear "$image" data "$tail"
-repair
-"$driver" --cat "$image" /data | cmp -s - "$workdir/short" || fail "$name: content"
-grep -q '^event 67 ' "$workdir/fix.txt" || fail "$name: $(cat "$workdir/fix.txt")"
-grep -q '^event 6[456] ' "$workdir/fix.txt" && fail "$name: $(cat "$workdir/fix.txt")"
+python3 -I "$workdir/vol.py" shrink "$image" holes
+"$driver" --cat "$image" /holes >"$workdir/short"
+python3 -I "$workdir/vol.py" flag "$image" holes 1 4
+python3 -I "$workdir/vol.py" tear "$image" holes "$tail"
+"$driver" --check "$image" --fix >"$workdir/fix.txt" 2>&1 && fail "$name: accepted"
+grep -q '^event 6[4567] ' "$workdir/fix.txt" && fail "$name: $(cat "$workdir/fix.txt")"
+python3 -I "$workdir/vol.py" flag "$image" holes 8000 4
+"$driver" --cat "$image" /holes | cmp -s - "$workdir/short" || fail "$name: content"
 
 name='sparse'
 set -- $(python3 -I "$workdir/vol.py" pieces "$base" holes)

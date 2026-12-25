@@ -18,7 +18,8 @@
 #define CHECK_PATH_LENGTH       1024
 #define CHECK_ZERO_CHUNK        0x10000
 
-/* How much one run may spend on lists that lack entries: records looked at, a pair of records counts as 16. */
+/* How much one run may spend on lists that lack entries: records, streams and pairs of attributes looked at. */
+#define CHECK_LIST_PAIR         16
 #define CHECK_LIST_WORK         0x100000000ULL
 #define CHECK_BITMAP_CHUNK      0x10000
 #define CHECK_FIRST_USER_RECORD NTFS_FIRST_USER_FILE_RECORD
@@ -2374,6 +2375,10 @@ VolumeCheck::FindLostParts(_In_ PFileRecord File, _In_ ULONGLONG Number)
         for (ULONG Index = 0; Index < Start->NameLength; Index++)
             Part.Blocked |= Start->Name[Index] == 0;
         /* In a sound list the entries of one stream stand together. */
+        ListWork += First;
+        /* Out of work: the list is left as it is. */
+        if (ListWork > CHECK_LIST_WORK)
+            Repeated = TRUE;
         for (ULONG Index = 0; Index < First && !Repeated; Index++)
             Repeated = IsSameStream(&List.Pieces[Index], Start);
         for (Next = First; Next < List.Count; Next++)
@@ -2467,6 +2472,14 @@ VolumeCheck::FindLostParts(_In_ PFileRecord File, _In_ ULONGLONG Number)
             Consistent = FALSE;
             ForgetLostParts(Known);
         }
+        else if (LostPartCount == Known + 1 && Part.Kind == LostPartGap && (Part.Flags & ~ATTR_SPARSE) && Part.AtEnd &&
+                 Part.FirstVcn * ClusterSize >= Part.DataSize)
+        {
+            /* All data is there. A cut inside a compression unit is only reported. */
+            if (Part.CompressionUnitSize && (Part.CompressionUnitSize > 16 ||
+                                             (Part.FirstVcn & ((1ULL << Part.CompressionUnitSize) - 1))))
+                LostParts[Known].Blocked = TRUE;
+        }
         else if (LostPartCount > Known && Part.Kind == LostPartGap && (Part.Flags & ~ATTR_SPARSE))
         {
             ForgetLostParts(Known + 1);
@@ -2488,7 +2501,7 @@ VolumeCheck::ForgetLostParts(_In_ ULONG Keep)
 
 /* TRUE if both records hold the same part of one attribute, or one name twice, or if that cannot be told. */
 static BOOLEAN
-RecordsOverlap(_In_ PFileRecord Left, _In_ PFileRecord Right)
+RecordsOverlap(_In_ PFileRecord Left, _In_ PFileRecord Right, _Inout_ PULONGLONG Work)
 {
     for (ULONG Offset = Left->Header->AttributeOffset;
          Offset + FIELD_OFFSET(Attribute, Resident) + 8 <= Left->Header->ActualSize;)
@@ -2507,6 +2520,7 @@ RecordsOverlap(_In_ PFileRecord Left, _In_ PFileRecord Right)
         {
             PAttribute Second = reinterpret_cast<PAttribute>(Right->Data + Other);
 
+            *Work += CHECK_LIST_PAIR;
             if (Second->AttributeType == TypeAttributeEndMarker || Second->Length < FIELD_OFFSET(Attribute, Resident) + 8)
                 break;
             if (Second->Length > Right->Header->ActualSize - Other || !IsNameInside(Second))
@@ -2550,7 +2564,7 @@ VolumeCheck::RestoreListEntries(_In_ PFileRecord File, _In_ ULONGLONG Number)
         return FALSE;
     for (ULONGLONG Record = 0; Record < RecordCount; Record++)
         Count += ExtensionOwner[Record] == (ULONG)Number + 1;
-    ListWork += 3 * RecordCount + 16ULL * Count * Count;
+    ListWork += 3 * RecordCount;
     if (ListWork > CHECK_LIST_WORK)
         return FALSE;
     Parts = new(PagedPool, TAG_NTFS) PFileRecord[Count + 1];
@@ -2569,9 +2583,15 @@ VolumeCheck::RestoreListEntries(_In_ PFileRecord File, _In_ ULONGLONG Number)
             Status = LoadLiveRecord(Record, &Parts[Loaded]);
             if (!NT_SUCCESS(Status))
                 break;
-            Clash = RecordsOverlap(File, Parts[Loaded]);
-            for (ULONG Index = 0; Index < Loaded && !Clash; Index++)
-                Clash = RecordsOverlap(Parts[Index], Parts[Loaded]);
+            Clash = RecordsOverlap(File, Parts[Loaded], &ListWork);
+            for (ULONG Index = 0; Index < Loaded && !Clash && ListWork <= CHECK_LIST_WORK; Index++)
+                Clash = RecordsOverlap(Parts[Index], Parts[Loaded], &ListWork);
+            if (ListWork > CHECK_LIST_WORK)
+            {
+                delete Parts[Loaded];
+                Status = STATUS_INSUFFICIENT_RESOURCES;
+                break;
+            }
             if (Clash && Pass == 1)
             {
                 /* An old copy; it is freed once the file is complete without it. */
@@ -2579,8 +2599,6 @@ VolumeCheck::RestoreListEntries(_In_ PFileRecord File, _In_ ULONGLONG Number)
                 continue;
             }
             Overlap |= Clash;
-            if (Pass == 1)
-                SetBit(ListedMap, Record);
             Added += Pass;
             Loaded++;
         }
@@ -2601,6 +2619,8 @@ VolumeCheck::RestoreListEntries(_In_ PFileRecord File, _In_ ULONGLONG Number)
             Out->RepairedAttributeLists++;
             Event(NtfsCheckAttributeListRebuilt, Number, Loaded);
         }
+        for (ULONG Index = 0; Restored && Index < Loaded; Index++)
+            SetBit(ListedMap, Parts[Index]->RecordNumber);
     }
     else
     {

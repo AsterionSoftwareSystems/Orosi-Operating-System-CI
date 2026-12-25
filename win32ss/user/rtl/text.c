@@ -125,6 +125,7 @@ typedef struct tag_ellipsis_data
     int len;
     int under;
     int after;
+    int cut;    /* source characters of the line before its end ellipsis, -1 if it has none */
 } ellipsis_data;
 
 /*********************************************************************
@@ -685,6 +686,7 @@ static const WCHAR *TEXT_NextLineW( HDC hdc, const WCHAR *str, int *count,
     unsigned int j_in_seg;
     int ellipsified;
     *pprefix_offset = -1;
+    pellip->cut = -1;
 
     /* For each text segment in the line */
 
@@ -805,6 +807,14 @@ static const WCHAR *TEXT_NextLineW( HDC hdc, const WCHAR *str, int *count,
             int before, len_ellipsis;
             TEXT_Ellipsify (hdc, dest + seg_j, maxl-seg_j, &j_in_seg,
                             max_seg_width, &size, *p_retstr, &before, &len_ellipsis);
+            if (!ellipsified)
+            {
+                const WCHAR *end;
+                int rest;
+                TEXT_SkipChars (&rest, &end, seg_count, str + seg_i, i - seg_i,
+                                before, !(format & DT_NOPREFIX));
+                pellip->cut = end - str;
+            }
             if (before > pellip->before)
             {
                 /* We must have done a path ellipsis too */
@@ -1080,11 +1090,11 @@ INT WINAPI DrawTextExWorker( HDC hdc,
                              LPDRAWTEXTPARAMS dtp )
 {
     SIZE size;
-    const WCHAR *strPtr;
+    const WCHAR *strPtr, *line_start;
     WCHAR *retstr, *p_retstr;
     size_t size_retstr;
     WCHAR line[MAX_BUFFER];
-    int len, lh, count=i_count;
+    int len, lh, total, count=i_count;
     TEXTMETRICW tm;
     int lmargin = 0, rmargin = 0;
     int x, y;
@@ -1177,6 +1187,7 @@ INT WINAPI DrawTextExWorker( HDC hdc,
         }
     }
 
+    total = count;
     if (dtp)
     {
         lmargin = dtp->iLeftMargin;
@@ -1218,6 +1229,7 @@ INT WINAPI DrawTextExWorker( HDC hdc,
             last_line = !(flags & DT_NOCLIP) && y - ((flags & DT_EDITCONTROL) ? 2*lh : lh) < rect->bottom;
 	else
             last_line = !(flags & DT_NOCLIP) && y + ((flags & DT_EDITCONTROL) ? 2*lh : lh) > rect->bottom;
+	line_start = strPtr;
 	strPtr = TEXT_NextLineW(hdc, strPtr, &count, line, &len, width, flags, &size, last_line, &p_retstr, tabwidth, &prefix_offset, &ellip);
 
 #ifdef __REACTOS__
@@ -1336,7 +1348,7 @@ INT WINAPI DrawTextExWorker( HDC hdc,
 
         y += invert_y ? -lh : lh;
         if (dtp)
-            dtp->uiLengthDrawn += len;
+            dtp->uiLengthDrawn = (ellip.cut >= 0) ? (line_start - str) + ellip.cut : total - count;
     }
     while (strPtr && !last_line);
 

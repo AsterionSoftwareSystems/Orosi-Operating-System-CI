@@ -7,6 +7,7 @@ extern void func_filesource(void);
 extern void func_folders(void);
 extern void func_installdir(void);
 extern void func_installend(void);
+extern void func_logpolicy(void);
 extern void func_msgbox(void);
 extern void func_peruser(void);
 extern void func_readaccess(void);
@@ -24,6 +25,7 @@ const struct test winetest_testlist[] =
     { "folders", func_folders },
     { "installdir", func_installdir },
     { "installend", func_installend },
+    { "logpolicy", func_logpolicy },
     { "msgbox", func_msgbox },
     { "peruser", func_peruser },
     { "readaccess", func_readaccess },

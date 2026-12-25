@@ -634,3 +634,20 @@ unsigned int RpcServerAssoc_ReleaseContextHandle(RpcAssoc *assoc, NDR_SCONTEXT S
 
     return refs;
 }
+
+#ifdef __REACTOS__
+/* The data of the handle gives up its reference. The caller holds one of its own */
+void RpcServerAssoc_CloseContextHandle(RpcAssoc *assoc, NDR_SCONTEXT SContext)
+{
+    RpcContextHandle *context_handle = (RpcContextHandle *)SContext;
+    RPC_STATUS status;
+
+    EnterCriticalSection(&assoc->cs);
+    if (!UuidIsNil(&context_handle->uuid, &status))
+    {
+        memset(&context_handle->uuid, 0, sizeof(context_handle->uuid));
+        --context_handle->refs;
+    }
+    LeaveCriticalSection(&assoc->cs);
+}
+#endif

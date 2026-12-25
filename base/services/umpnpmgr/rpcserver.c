@@ -315,7 +315,7 @@ SetDeviceStatus(
 }
 
 
-/* The devices a removal reaches, children before their parents, as the PnP manager queries them. The instance ID of
+/* The devices a removal reaches, parents before their children, as Windows asks the programs. The instance ID of
  * a device that was asked for is replaced by the name of its device object, which cannot be found after the removal */
 typedef struct _REMOVAL_DEVICES
 {
@@ -405,6 +405,9 @@ CollectRemovalDevices(
     WCHAR Child[MAX_DEVICE_ID_LEN];
     WCHAR Next[MAX_DEVICE_ID_LEN];
 
+    if (!AddRemovalDevice(Devices, DeviceId))
+        return FALSE;
+
     if (GetRelatedDevice(DeviceId, PNP_GET_CHILD_DEVICE, Child, ARRAYSIZE(Child)))
     {
         for (;;)
@@ -417,7 +420,7 @@ CollectRemovalDevices(
         }
     }
 
-    return AddRemovalDevice(Devices, DeviceId);
+    return TRUE;
 }
 
 static
@@ -512,7 +515,7 @@ QueryRemovalApplications(
             FreeRemovalDevices(Devices);
             if (pVetoType != NULL)
                 *pVetoType = PNP_VetoWindowsApp;
-            /* TODO: name the application that denied the removal (format INFO_NEEDED) */
+            /* TODO: name the application that denied the removal, as \Device\HarddiskVolume2\file.exe */
             if (pszVetoName != NULL && ulNameLength > 0)
                 *pszVetoName = UNICODE_NULL;
             return CR_REMOVE_VETOED;

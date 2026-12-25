@@ -2223,9 +2223,10 @@ USBH_TakeGivenUpDevice(
     return GivenUp;
 }
 
+/* The next one in PdoList, taken off the list. */
 static
 PUSBHUB_PORT_PDO_EXTENSION
-USBH_FindGivenUpDevice(
+USBH_NextGivenUpDevice(
     _In_ PUSBHUB_FDO_EXTENSION HubExtension)
 {
     PUSBHUB_PORT_PDO_EXTENSION PortExtension, Found = NULL;
@@ -2234,13 +2235,16 @@ USBH_FindGivenUpDevice(
 
     KeAcquireSpinLock(&HubExtension->RelationsWorkerSpinLock, &Irql);
 
-    for (Entry = HubExtension->PdoList.Flink; Entry != &HubExtension->PdoList && !Found; Entry = Entry->Flink)
+    for (Entry = HubExtension->PdoList.Flink; Entry != &HubExtension->PdoList; Entry = Entry->Flink)
     {
         PortExtension = CONTAINING_RECORD(Entry, USBHUB_PORT_PDO_EXTENSION, PortLink);
 
         if (PortExtension->PortPdoFlags & USBHUB_PDO_FLAG_REMOVED)
         {
+            RemoveEntryList(Entry);
+            PortExtension->PortPdoFlags &= ~USBHUB_PDO_FLAG_REMOVED;
             Found = PortExtension;
+            break;
         }
     }
 
@@ -2288,7 +2292,7 @@ USBH_FdoRemoveDevice(IN PUSBHUB_FDO_EXTENSION HubExtension,
             }
         }
 
-        while ((PortExtension = USBH_FindGivenUpDevice(HubExtension)) != NULL)
+        while ((PortExtension = USBH_NextGivenUpDevice(HubExtension)) != NULL)
         {
             USBH_PdoRemoveDevice(PortExtension, HubExtension);
         }
@@ -2331,6 +2335,7 @@ USBH_FdoSurpriseRemoveDevice(IN PUSBHUB_FDO_EXTENSION HubExtension,
     PUSBHUB_PORT_DATA PortData;
     ULONG NumberPorts;
     ULONG Port;
+    KIRQL Irql;
 
     DPRINT("USBH_FdoSurpriseRemoveDevice: HubExtension - %p, Irp - %p\n",
            HubExtension,
@@ -2344,6 +2349,8 @@ USBH_FdoSurpriseRemoveDevice(IN PUSBHUB_FDO_EXTENSION HubExtension,
 
     PortData = HubExtension->PortData;
     NumberPorts = HubExtension->HubDescriptor->bNumberOfPorts;
+
+    KeAcquireSpinLock(&HubExtension->RelationsWorkerSpinLock, &Irql);
 
     for (Port = 0; Port < NumberPorts; Port++)
     {
@@ -2364,6 +2371,8 @@ USBH_FdoSurpriseRemoveDevice(IN PUSBHUB_FDO_EXTENSION HubExtension,
             PortData[Port].ConnectionStatus = NoDeviceConnected;
         }
     }
+
+    KeReleaseSpinLock(&HubExtension->RelationsWorkerSpinLock, Irql);
 }
 
 NTSTATUS

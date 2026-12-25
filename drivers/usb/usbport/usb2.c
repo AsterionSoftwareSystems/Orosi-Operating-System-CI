@@ -1175,7 +1175,7 @@ USB2_DeallocateEndpointBudget(IN PUSB2_TT_ENDPOINT TtEndpoint,
             {
                 Tt->FrameBudget[frame].AltEndpoint = NULL;
             }
-            else if (nextEndpoint)
+            else if (nextEndpoint == TtEndpoint)
             {
                 nextEndpoint = nextEndpoint->NextTtEndpoint;
                 endpoint->NextTtEndpoint = nextEndpoint;
@@ -1781,6 +1781,84 @@ USBPORT_UpdateAllocatedBwTt(IN PUSB2_TT_EXTENSION TtExtension)
         TtExtension->MinBandwidth = MinBusBandwidth;
 }
 
+typedef struct _USB2_TT_SNAPSHOT
+{
+    USB2_TT Tt;
+    ULONG TimeUsed[USB2_FRAMES][USB2_MICROFRAMES];
+    ULONG Count;
+    struct
+    {
+        PUSB2_TT_ENDPOINT TtEndpoint;
+        USB2_TT_ENDPOINT Copy;
+    } Endpoints[ANYSIZE_ARRAY];
+} USB2_TT_SNAPSHOT, *PUSB2_TT_SNAPSHOT;
+
+static
+ULONG
+USB2_CopyTtEndpoints(IN PUSB2_TT Tt,
+                     OUT PUSB2_TT_SNAPSHOT Snapshot OPTIONAL)
+{
+    PUSB2_TT_ENDPOINT TtEndpoint;
+    ULONG Count = 0;
+    ULONG ix;
+
+    for (ix = 0; ix < USB2_FRAMES; ix++)
+    {
+        for (TtEndpoint = Tt->FrameBudget[ix].IntEndpoint->NextTtEndpoint;
+             TtEndpoint;
+             TtEndpoint = TtEndpoint->NextTtEndpoint)
+        {
+            if (TtEndpoint->StartFrame != ix)
+                continue;
+
+            if (Snapshot)
+            {
+                Snapshot->Endpoints[Count].TtEndpoint = TtEndpoint;
+                Snapshot->Endpoints[Count].Copy = *TtEndpoint;
+            }
+
+            Count++;
+        }
+    }
+
+    return Count;
+}
+
+static
+PUSB2_TT_SNAPSHOT
+USB2_SaveTt(IN PUSB2_TT Tt)
+{
+    PUSB2_TT_SNAPSHOT Snapshot;
+    ULONG Count = USB2_CopyTtEndpoints(Tt, NULL);
+
+    Snapshot = ExAllocatePoolWithTag(NonPagedPool,
+                                     FIELD_OFFSET(USB2_TT_SNAPSHOT, Endpoints) +
+                                     Count * sizeof(Snapshot->Endpoints[0]),
+                                     USB_PORT_TAG);
+    if (!Snapshot)
+        return NULL;
+
+    Snapshot->Tt = *Tt;
+    RtlCopyMemory(Snapshot->TimeUsed, Tt->HcExtension->TimeUsed, sizeof(Snapshot->TimeUsed));
+    Snapshot->Count = USB2_CopyTtEndpoints(Tt, Snapshot);
+
+    return Snapshot;
+}
+
+static
+VOID
+USB2_RestoreTt(IN PUSB2_TT Tt,
+               IN PUSB2_TT_SNAPSHOT Snapshot)
+{
+    ULONG ix;
+
+    RtlCopyMemory(Tt->HcExtension->TimeUsed, Snapshot->TimeUsed, sizeof(Snapshot->TimeUsed));
+    *Tt = Snapshot->Tt;
+
+    for (ix = 0; ix < Snapshot->Count; ix++)
+        *Snapshot->Endpoints[ix].TtEndpoint = Snapshot->Endpoints[ix].Copy;
+}
+
 BOOLEAN
 NTAPI
 USBPORT_AllocateBandwidthUSB2(IN PDEVICE_OBJECT FdoDevice,
@@ -1792,6 +1870,7 @@ USBPORT_AllocateBandwidthUSB2(IN PDEVICE_OBJECT FdoDevice,
     ULONG TransferType;
     USB2_REBALANCE Rebalance;
     LIST_ENTRY RebalanceList;
+    PUSB2_TT_SNAPSHOT Snapshot = NULL;
     ULONG RebalanceListEntries;
     PUSB2_TT_ENDPOINT TtEndpoint;
     PUSB2_TT_ENDPOINT RebalanceTtEndpoint;
@@ -1905,6 +1984,13 @@ USBPORT_AllocateBandwidthUSB2(IN PDEVICE_OBJECT FdoDevice,
                         EndpointProperties->MaxPacketSize,
                         Tt);
 
+    if (DeviceSpeed != UsbHighSpeed)
+    {
+        Snapshot = USB2_SaveTt(Tt);
+        if (!Snapshot)
+            return FALSE;
+    }
+
     RebalanceListEntries = USB2_FRAMES - 2;
 
     Result = USB2_AllocateTimeForEndpoint(TtEndpoint,
@@ -1916,6 +2002,18 @@ USBPORT_AllocateBandwidthUSB2(IN PDEVICE_OBJECT FdoDevice,
         Result = USB2_PromotePeriods(TtEndpoint,
                                      &Rebalance,
                                      &RebalanceListEntries);
+    }
+
+    if (Snapshot)
+    {
+        if (!Result)
+        {
+            USB2_RestoreTt(Tt, Snapshot);
+            TtEndpoint->CalcBusTime = 0;
+            RtlZeroMemory(&Rebalance, sizeof(Rebalance));
+        }
+
+        ExFreePoolWithTag(Snapshot, USB_PORT_TAG);
     }
 
     RebalanceListEntries = 0;

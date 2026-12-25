@@ -134,18 +134,35 @@ elif command == 'give':
     struct.pack_into('<Q', r, 32, other | struct.unpack_from('<H', plain(offsets[other]), 16)[0] << 48)
     seal(offset, r)
 elif command == 'flag':
-    # As an encrypted stream: the run list is an ordinary one
+    # As an encrypted (4000) or compressed (1) stream: the run list is an ordinary one
     for first, last, number, p in stream(sys.argv[3]):
         r = plain(offsets[number])
-        struct.pack_into('<H', r, p + 12, 0x4000)
+        struct.pack_into('<H', r, p + 12, int(sys.argv[4], 16))
         seal(offsets[number], r)
+elif command == 'shrink':
+    # The data ends before the last part
+    parts = stream(sys.argv[3])
+    r = plain(offsets[parts[0][2]])
+    struct.pack_into('<QQ', r, parts[0][3] + 48, parts[-1][0] * CLUSTER - 100, parts[-1][0] * CLUSTER - 100)
+    seal(offsets[parts[0][2]], r)
+elif command in ('longname', 'parent'):
+    # A name that is longer than its attribute; or: another parent folder
+    offset = offsets[files[sys.argv[3]]]
+    r = plain(offset)
+    p = next(p for kind, p in attributes(r) if kind == 0x30)
+    v = p + struct.unpack_from('<H', r, p + 20)[0]
+    if command == 'longname':
+        r[v + 64] = 255
+    else:
+        struct.pack_into('<H', r, v, files[sys.argv[4]])
+    seal(offset, r)
 elif command == 'grow':
     # More clusters than the volume has
     first, last, number, p = stream(sys.argv[3])[0]
     r = plain(offsets[number])
     struct.pack_into('<QQQ', r, p + 40, 1 << 40, 1 << 40, 1 << 40)
     seal(offsets[number], r)
-elif command in ('unlist', 'twice'):
+elif command in ('unlist', 'twice', 'swap', 'steal', 'double', 'overlap'):
     # A stop after the clusters of the list were written, but not its new length
     offset = offsets[files[sys.argv[3]]]
     r = plain(offset)
@@ -158,6 +175,42 @@ elif command in ('unlist', 'twice'):
         entries.append((at, length))
         at += length
     at, length = entries[-1]
+    if command == 'double':
+        # The unlisted record also holds an attribute that the file has already
+        number = stream(sys.argv[3])[-1][2]
+        e = plain(offsets[number])
+        q = next(q for kind, q in attributes(r) if kind == 0x10)
+        extra = bytearray(r[q:q + struct.unpack_from('<I', r, q + 4)[0]])
+        begin, used = struct.unpack_from('<H', e, 20)[0], struct.unpack_from('<I', e, 24)[0]
+        struct.pack_into('<H', extra, 14, struct.unpack_from('<H', e, 40)[0])
+        e[begin:used + len(extra)] = extra + e[begin:used]
+        struct.pack_into('<I', e, 24, used + len(extra))
+        struct.pack_into('<H', e, 40, struct.unpack_from('<H', e, 40)[0] + 1)
+        seal(offsets[number], e)
+    if command in ('swap', 'steal', 'overlap'):
+        length = 0
+    if command == 'swap':
+        # The entry of the second stream stands before the last one of the first
+        first, second = entries[-2], entries[-1]
+        a = bytes(img[first[0]:first[0] + first[1]])
+        b = bytes(img[second[0]:second[0] + second[1]])
+        assert a[6] != b[6]
+        img[first[0]:first[0] + len(a) + len(b)] = b + a
+    if command == 'steal':
+        # The list names the first part of another file, and the own one is torn
+        own, other = stream(sys.argv[3])[0], stream(sys.argv[4])[0]
+        o = plain(offsets[other[2]])
+        entry = next(e[0] for e in entries if struct.unpack_from('<IHBBQ', img, e[0])[::4] == (0x80, 0))
+        struct.pack_into('<QH', img, entry + 16, other[2] | struct.unpack_from('<H', o, 16)[0] << 48,
+                         struct.unpack_from('<H', o, other[3] + 14)[0])
+        img[offsets[own[2]] + 510] ^= 0x5a
+    if command == 'overlap':
+        first, last, number, q = stream(sys.argv[3])[2]
+        entry = next(e[0] for e in entries if struct.unpack_from('<IHBBQ', img, e[0])[::4] == (0x80, first))
+        struct.pack_into('<Q', img, entry + 8, first - 10)
+        e = plain(offsets[number])
+        struct.pack_into('<QQ', e, q + 16, first - 10, last - 10)
+        seal(offsets[number], e)
     if command == 'twice':
         img[at + length:at + 2 * length] = img[at:at + length]
         length = -length
@@ -187,6 +240,7 @@ done
 for stream in '' :a :b :c :d :e :f :g :h :i :j :k :l; do
     "$driver" --write "$base" "/streams$stream" 0 "$workdir/blocks/one" >/dev/null
 done
+"$driver" --create-dir "$base" /folder >/dev/null
 "$driver" --check "$base" --fix >/dev/null
 "$driver" --check "$base" | grep -q 'errors=0' || fail 'the new volume is not clean'
 
@@ -251,13 +305,26 @@ for parts in 0 '0 2'; do
     grep -q '^event 66 [0-9a-f]* 0 -1 .data$' "$workdir/fix.txt" || fail "$name: $(cat "$workdir/fix.txt")"
 done
 
-name='encrypted'
+for name in 'data 4000' 'holes 1'; do
+    file=${name% *}
+    cp "$base" "$image"
+    python3 -I "$workdir/vol.py" flag "$image" "$file" "${name#* }"
+    python3 -I "$workdir/vol.py" tear "$image" "$file" 1
+    repair
+    same "$file" 0
+    grep -q "^event 66 .*$file\$" "$workdir/fix.txt" || fail "$name: $(cat "$workdir/fix.txt")"
+done
+
+name='behind the data'
 cp "$base" "$image"
-python3 -I "$workdir/vol.py" flag "$image" data
-python3 -I "$workdir/vol.py" tear "$image" data 1
+python3 -I "$workdir/vol.py" shrink "$image" data
+"$driver" --cat "$image" /data >"$workdir/short"
+[ -s "$workdir/short" ] || fail "$name: no content"
+python3 -I "$workdir/vol.py" tear "$image" data "$tail"
 repair
-same data 0
-grep -q '^event 66 ' "$workdir/fix.txt" || fail "$name: $(cat "$workdir/fix.txt")"
+"$driver" --cat "$image" /data | cmp -s - "$workdir/short" || fail "$name: content"
+grep -q '^event 67 ' "$workdir/fix.txt" || fail "$name: $(cat "$workdir/fix.txt")"
+grep -q '^event 6[456] ' "$workdir/fix.txt" && fail "$name: $(cat "$workdir/fix.txt")"
 
 name='sparse'
 set -- $(python3 -I "$workdir/vol.py" pieces "$base" holes)
@@ -305,6 +372,61 @@ python3 -I "$workdir/vol.py" grow "$image" data
 grep -q '^event 6[56] ' "$workdir/fix.txt" && fail "$name: $(cat "$workdir/fix.txt")"
 [ "$(python3 -I "$workdir/vol.py" pieces "$image" data)" = "$(python3 -I "$workdir/vol.py" pieces "$base" data)" ] ||
     fail "$name: the file was changed"
+
+# The only copy of the last part is in a record that is not in the list and cannot be added; or two parts overlap.
+# Nothing of the file is changed, and the fault stays reported.
+for command in double overlap; do
+    name=$command
+    cp "$base" "$image"
+    python3 -I "$workdir/vol.py" $command "$image" data
+    parts=$(python3 -I "$workdir/vol.py" pieces "$image" data)
+    "$driver" --check "$image" --fix >"$workdir/fix.txt" 2>&1 && fail "$name: accepted"
+    grep -q '^event 6[56] ' "$workdir/fix.txt" && fail "$name: $(cat "$workdir/fix.txt")"
+    [ "$(python3 -I "$workdir/vol.py" pieces "$image" data)" = "$parts" ] || fail "$name: the file was changed"
+    cp "$image" "$workdir/done"
+    "$driver" --check "$image" --fix >/dev/null 2>&1 && fail "$name: accepted by the second check"
+    cmp -s "$image" "$workdir/done" || fail "$name: the second check wrote again"
+    same other 900
+done
+
+name='order'
+cp "$base" "$image"
+"$driver" --write "$image" /other:x 0 "$workdir/blocks/one" >/dev/null
+python3 -I "$workdir/vol.py" swap "$image" other
+repair
+same other 900
+"$driver" --cat "$image" /other:x | cmp -s - "$workdir/blocks/one" || fail "$name: second stream"
+grep -q '^event 6[456] ' "$workdir/fix.txt" && fail "$name: $(cat "$workdir/fix.txt")"
+
+# The list names a record of another file, and one write of the repair fails: the other file stays as it is.
+cp "$base" "$workdir/steal.ntfs"
+python3 -I "$workdir/vol.py" steal "$workdir/steal.ntfs" data other
+writes=0
+while [ "$writes" -lt 12 ]; do
+    name="failed write $writes"
+    cp "$workdir/steal.ntfs" "$image"
+    LD_PRELOAD="$cut${LD_PRELOAD:+:$LD_PRELOAD}" CUT_AFTER_WRITES=$writes CUT_PART=fail "$driver" --check "$image" --fix >/dev/null 2>&1 || :
+    same other 900
+    repair
+    same other 900
+    same data 0
+    writes=$((writes + 1))
+done
+
+# A name that is longer than its attribute is not printed.
+name='long name'
+cp "$base" "$image"
+python3 -I "$workdir/vol.py" tear "$image" data 1
+python3 -I "$workdir/vol.py" longname "$image" data
+"$driver" --check "$image" >"$workdir/fix.txt" 2>&1 && fail "$name: accepted"
+grep -q '^event 64 [0-9a-f]* [0-9]* [0-9]* $' "$workdir/fix.txt" || fail "$name: $(cat "$workdir/fix.txt")"
+name='long name of the folder'
+cp "$base" "$image"
+python3 -I "$workdir/vol.py" tear "$image" data 1
+python3 -I "$workdir/vol.py" parent "$image" data folder
+python3 -I "$workdir/vol.py" longname "$image" folder
+"$driver" --check "$image" >"$workdir/fix.txt" 2>&1 && fail "$name: accepted"
+grep -q '^event 64 [0-9a-f]* [0-9]* [0-9]* .data$' "$workdir/fix.txt" || fail "$name: $(cat "$workdir/fix.txt")"
 
 # The list does not name the last record, or names it twice: nothing is lost.
 for command in unlist twice; do

@@ -164,6 +164,7 @@ test "$(grep -c '^event 52 ' "$workdir/fix.txt")" -eq 11
 test "$(grep -c '^event 53 ' "$workdir/fix.txt")" -eq 2
 test "$(grep -c '^event 67 ' "$workdir/fix.txt")" -eq 6
 test "$(grep -c '^event 23 ' "$workdir/fix.txt")" -eq 10
+test "$(grep -c '^event 69 ' "$workdir/fix.txt")" -eq 1
 for name in $damaged $corrected stream name in-folder; do
     grep -Eq "^event 54 [0-9a-f]+ $name\$" "$workdir/fix.txt"
 done

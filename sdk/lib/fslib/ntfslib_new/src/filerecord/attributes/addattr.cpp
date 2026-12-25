@@ -1643,6 +1643,21 @@ FileRecord::FillMappingGap(
 }
 
 NTSTATUS
+FileRecord::LowerAllocatedSize(
+    _In_opt_ PWSTR Name,
+    _In_ ULONGLONG Allocated)
+{
+    PAttribute First = GetAttribute(TypeData, Name);
+    FileRecord* Owner = First ? GetAttributeOwner(First) : NULL;
+
+    if (!Owner || !First->IsNonResident || First->NonResident.FirstVCN != 0 ||
+        First->NonResident.AllocatedSize < Allocated || First->NonResident.DataSize > Allocated)
+        return STATUS_FILE_CORRUPT_ERROR;
+    First->NonResident.AllocatedSize = Allocated;
+    return DiskVolume->MFT->WriteFileRecordToMFT(Owner);
+}
+
+NTSTATUS
 FileRecord::RemoveStreamPieces(
     _In_reads_(NameLength) PCWSTR Name,
     _In_ ULONG NameLength,
@@ -1714,8 +1729,20 @@ FileRecord::RemoveStreamPieces(
             Offset += Entry->RecordLength;
             if ((Number == RecordNumber) != (Pass == 0))
                 continue;
-            if (Pass == 1 && !NT_SUCCESS(DiskVolume->MFT->GetFileRecord((ULONG)Number, &Owner)))
-                continue;
+            if (Pass == 1)
+            {
+                if (!NT_SUCCESS(DiskVolume->MFT->GetFileRecord((ULONG)Number, &Owner)))
+                    continue;
+                /* It may belong to another file by now. */
+                if (GetFRNFromFileRef(Owner->Header->BaseFileRecord) != RecordNumber ||
+                    (USHORT)(Owner->Header->BaseFileRecord >> 48) != Header->SequenceNumber ||
+                    ((USHORT)(Entry->BaseFileRef >> 48) != 0 &&
+                     (USHORT)(Entry->BaseFileRef >> 48) != Owner->Header->SequenceNumber))
+                {
+                    delete Owner;
+                    continue;
+                }
+            }
             for (ULONG Position = Owner->Header->AttributeOffset; Position + 16 <= Owner->Header->ActualSize;)
             {
                 PAttribute Piece = reinterpret_cast<PAttribute>(Owner->Data + Position);
@@ -2055,11 +2082,18 @@ FileRecord::RebuildAttributeList(
     {
         Status = STATUS_DISK_FULL;
     }
-    if (NT_SUCCESS(Status))
+    if (NT_SUCCESS(Status) && NT_SUCCESS(LoadAttributeList()) && AttributeListLength == NewLength &&
+        RtlCompareMemory(AttributeListData, NewList, NewLength) == NewLength)
+    {
+        Status = STATUS_ALREADY_COMPLETE;
+    }
+    else if (NT_SUCCESS(Status))
+    {
         Status = ReplaceAttributeList(NewList, NewLength);
+    }
     delete[] NewList;
     delete[] Order;
-    if (!NT_SUCCESS(Status))
+    if (!NT_SUCCESS(Status) || Status == STATUS_ALREADY_COMPLETE)
         return Status;
     return DiskVolume->MFT->WriteFileRecordToMFT(this);
 }

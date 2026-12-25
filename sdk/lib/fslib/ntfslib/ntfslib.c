@@ -537,6 +537,7 @@ NtfsIsRepairOutcome(
         case NtfsCheckStreamPartZeroed:
         case NtfsCheckStreamEmptied:
         case NtfsCheckAttributesCorrected:
+        case NtfsCheckValidLengthLowered:
             return TRUE;
         default:
             return FALSE;
@@ -795,6 +796,9 @@ NtfsCheckReport(
                 NtfsFormatReport(Check->Callback, "    The data is damaged and could not be kept.\n");
             break;
         }
+        case NtfsCheckValidLengthLowered:
+            NtfsFormatReport(Check->Callback, "Please look at file %I64X: its end may hold old content.\n", Argument1);
+            break;
         case NtfsCheckAttributeListIncomplete:
             NtfsFormatReport(Check->Callback, "The attribute list of file %I64X is not complete.\n", Argument1);
             break;

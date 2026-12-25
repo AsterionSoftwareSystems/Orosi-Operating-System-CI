@@ -947,6 +947,24 @@ USBPORT_USBDStatusToNtStatus(IN PURB Urb,
     return Status;
 }
 
+/* Fails when the controller is stopped: the miniport has no registers then. */
+BOOLEAN
+NTAPI
+USBPORT_QueryFrameNumber(IN PUSBPORT_DEVICE_EXTENSION FdoExtension,
+                         OUT PULONG FrameNumber)
+{
+    PUSBPORT_REGISTRATION_PACKET Packet = &FdoExtension->MiniPortInterface->Packet;
+    BOOLEAN IsStarted;
+    KIRQL OldIrql;
+
+    KeAcquireSpinLock(&FdoExtension->MiniportSpinLock, &OldIrql);
+    IsStarted = (FdoExtension->Flags & USBPORT_FLAG_HC_STARTED) != 0;
+    *FrameNumber = IsStarted ? Packet->Get32BitFrameNumber(FdoExtension->MiniPortExt) : 0;
+    KeReleaseSpinLock(&FdoExtension->MiniportSpinLock, OldIrql);
+
+    return IsStarted;
+}
+
 NTSTATUS
 NTAPI
 USBPORT_Wait(IN PVOID MiniPortExtension,

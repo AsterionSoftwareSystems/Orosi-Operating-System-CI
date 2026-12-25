@@ -863,6 +863,12 @@ USBPORT_USBDStatusToNtStatus(
   IN PURB Urb,
   IN USBD_STATUS USBDStatus);
 
+BOOLEAN
+NTAPI
+USBPORT_QueryFrameNumber(
+  IN PUSBPORT_DEVICE_EXTENSION FdoExtension,
+  OUT PULONG FrameNumber);
+
 NTSTATUS
 NTAPI
 USBPORT_Wait(
@@ -1225,6 +1231,11 @@ USBPORT_HandleSelectInterface(
   IN PDEVICE_OBJECT FdoDevice,
   IN PIRP Irp,
   IN PURB Urb);
+
+VOID
+NTAPI
+USBPORT_CloseDevices(
+  IN PDEVICE_OBJECT FdoDevice);
 
 NTSTATUS
 NTAPI

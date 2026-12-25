@@ -872,6 +872,8 @@ USBPORT_StopDevice(IN PDEVICE_OBJECT FdoDevice)
     PUSBPORT_DEVICE_EXTENSION FdoExtension;
     PUSBPORT_REGISTRATION_PACKET Packet;
     PUSBPORT_RESOURCES UsbPortResources;
+    BOOLEAN IsStarted;
+    KIRQL OldIrql;
 
     DPRINT("USBPORT_StopDevice: FdoDevice - %p\n", FdoDevice);
 
@@ -911,14 +913,18 @@ USBPORT_StopDevice(IN PDEVICE_OBJECT FdoDevice)
         FdoExtension->Aux.TtClearRundown = NULL;
     }
 
-    if (Packet && (FdoExtension->Flags & USBPORT_FLAG_HC_STARTED) &&
-        Packet->StopController)
+    IsStarted = (FdoExtension->Flags & USBPORT_FLAG_HC_STARTED) != 0;
+
+    KeAcquireSpinLock(&FdoExtension->MiniportSpinLock, &OldIrql);
+    FdoExtension->Flags &= ~USBPORT_FLAG_HC_STARTED;
+    KeReleaseSpinLock(&FdoExtension->MiniportSpinLock, OldIrql);
+
+    if (Packet && IsStarted && Packet->StopController)
     {
         Packet->StopController(FdoExtension->MiniPortExt, FALSE);
     }
 
-    FdoExtension->Flags &= ~(USBPORT_FLAG_HC_STARTED |
-                             USBPORT_FLAG_INTERRUPT_ENABLED |
+    FdoExtension->Flags &= ~(USBPORT_FLAG_INTERRUPT_ENABLED |
                              USBPORT_FLAG_LEGACY_SUPPORT |
                              USBPORT_FLAG_HC_POLLING |
                              USBPORT_FLAG_HC_SUSPEND |
@@ -1018,6 +1024,30 @@ USBPORT_StopDevice(IN PDEVICE_OBJECT FdoDevice)
     FdoExtension->Aux.NextTimeSyncId = 1;
 
     return STATUS_SUCCESS;
+}
+
+static
+VOID
+USBPORT_StopStartedDevice(IN PDEVICE_OBJECT FdoDevice)
+{
+    PUSBPORT_DEVICE_EXTENSION FdoExtension = FdoDevice->DeviceExtension;
+
+    KeWaitForSingleObject(&FdoExtension->DeviceSemaphore,
+                          Executive,
+                          KernelMode,
+                          FALSE,
+                          NULL);
+
+    USBPORT_StopTtClearRundown(FdoExtension);
+    USBPORT_CloseDevices(FdoDevice);
+    USBPORT_StopWorkerThread(FdoDevice);
+    USBPORT_StopDevice(FdoDevice);
+    USBPORT_BadRequestFlush(FdoDevice);
+
+    KeReleaseSemaphore(&FdoExtension->DeviceSemaphore,
+                       LOW_REALTIME_PRIORITY,
+                       1,
+                       FALSE);
 }
 
 static
@@ -2357,8 +2387,7 @@ Exit:
             if (FdoCommonExtension->PnpStateFlags & USBPORT_PNP_STATE_STARTED &&
                !(FdoCommonExtension->PnpStateFlags & USBPORT_PNP_STATE_NOT_INIT))
             {
-                USBPORT_StopWorkerThread(FdoDevice);
-                USBPORT_StopDevice(FdoDevice);
+                USBPORT_StopStartedDevice(FdoDevice);
                 FdoCommonExtension->PnpStateFlags |= USBPORT_PNP_STATE_NOT_INIT;
             }
 
@@ -2407,8 +2436,7 @@ Exit:
             DPRINT("IRP_MN_STOP_DEVICE\n");
             if (FdoCommonExtension->PnpStateFlags & USBPORT_PNP_STATE_STARTED)
             {
-                USBPORT_StopWorkerThread(FdoDevice);
-                USBPORT_StopDevice(FdoDevice);
+                USBPORT_StopStartedDevice(FdoDevice);
                 if (FdoExtension->Flags & USBPORT_FLAG_REGISTERED_FDO)
                 {
                     USBPORT_RemoveUSBxFdo(FdoDevice);
@@ -2590,8 +2618,7 @@ Exit:
 
             if (FdoCommonExtension->PnpStateFlags & USBPORT_PNP_STATE_STARTED)
             {
-                USBPORT_StopWorkerThread(FdoDevice);
-                USBPORT_StopDevice(FdoDevice);
+                USBPORT_StopStartedDevice(FdoDevice);
                 if (FdoExtension->Flags & USBPORT_FLAG_REGISTERED_FDO)
                 {
                     USBPORT_RemoveUSBxFdo(FdoDevice);

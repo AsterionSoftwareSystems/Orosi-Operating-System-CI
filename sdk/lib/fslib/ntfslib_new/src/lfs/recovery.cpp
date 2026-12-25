@@ -181,6 +181,7 @@ public:
     BOOLEAN SkipTorn = FALSE;
     /* Only the check may continue then; a mount stops before the first write. */
     BOOLEAN MayRepair = FALSE;
+    BOOLEAN SecondPageInUse = FALSE;
     ULONG LeftOutCount = 0;
 
 private:
@@ -1351,6 +1352,8 @@ LogRecovery::ApplyToFileRecord(_In_ const LogAction& Action)
     {
         if (!Action.Data || Start > FileRecordSize || Length > FileRecordSize - Start)
             return STATUS_FILE_CORRUPT_ERROR;
+        if (!Valid && Start)
+            return TargetUnreadable();
         if (!Valid)
             RtlZeroMemory(Block, FileRecordSize);
         RtlCopyMemory(Block + Start, Action.Data, Length);
@@ -1982,10 +1985,12 @@ LogRecovery::ResetLogBackwards()
         ULONGLONG Bytes;
         PDataRun Run = Runs;
 
-        /* The rest, then the second restart page, then the first. */
-        ULONGLONG Floor = End > Restarts ? Restarts : End > Restarts / 2 ? Restarts / 2 : 0;
+        /* The rest, the second restart page, the first one, and its first sector alone: a page that is half
+         * written still carries the mark until the log is empty. */
+        ULONG Sector = DiskVolume->BytesPerSector;
+        ULONGLONG Floor = End > Restarts ? Restarts : End > Restarts / 2 ? Restarts / 2 : End > Sector ? Sector : 0;
 
-        if (End == Restarts || End == Restarts / 2)
+        if (End == Restarts || End == Restarts / 2 || End == Sector)
             Status = DiskVolume->FlushVolume();
         while (Run && Start + Run->Length * BytesPerCluster < End)
         {
@@ -2018,9 +2023,10 @@ LogRecovery::MarkLogForRepair()
     PUCHAR Sector = new(PagedPool, TAG_LOG_FILE_SERVICE) UCHAR[DiskVolume->BytesPerSector];
     NTSTATUS Status = Runs && Sector ? STATUS_SUCCESS : STATUS_INSUFFICIENT_RESOURCES;
 
-    for (ULONG Page = 0; Page < 2 && NT_SUCCESS(Status); Page++)
+    /* The page in use comes last: after a stop in between the log is replayed from it once more. */
+    for (ULONG Step = 0; Step < 2 && NT_SUCCESS(Status); Step++)
     {
-        ULONGLONG Offset = (ULONGLONG)Page * Restart->SystemPageSize;
+        ULONGLONG Offset = (Step == 0) != SecondPageInUse ? Restart->SystemPageSize : 0;
         PDataRun Run = Runs;
 
         while (Run && Offset >= Run->Length * BytesPerCluster)
@@ -2039,9 +2045,9 @@ LogRecovery::MarkLogForRepair()
             break;
         RtlCopyMemory(Sector, LogRepairSignature, 4);
         Status = DiskVolume->WriteVolume(Offset, DiskVolume->BytesPerSector, Sector);
+        if (NT_SUCCESS(Status))
+            Status = DiskVolume->FlushVolume();
     }
-    if (NT_SUCCESS(Status))
-        Status = DiskVolume->FlushVolume();
     FreeDataRun(Runs);
     delete[] Sector;
     return Status;
@@ -2306,6 +2312,7 @@ LogFileService::PerformFileSystemRecovery()
         return STATUS_INSUFFICIENT_RESOURCES;
 
     Recovery->MayRepair = NtfsDefaultLogRepairMode;
+    Recovery->SecondPageInUse = SelectedRestartPage && SelectedRestartPage == RestartPage2;
     Recovery->SkipTorn = SelectedRestartPage &&
                          SelectedRestartPage->SystemPageSize == RestartPageSize;
     Status = SelectedRestartPage ? Recovery->Run(&VolumeRecovered) : Recovery->ResetLog();

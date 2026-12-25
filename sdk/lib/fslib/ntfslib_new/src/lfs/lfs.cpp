@@ -206,8 +206,8 @@ LogFileService::InitializeLFS()
         }
     }
 
-    /* The mark of an interrupted repair. Only the check opens such a volume for writing, and with one page
-     * marked nothing has been repaired yet, so it replays the log from the other page. */
+    /* The mark of an interrupted repair. Only the check opens such a volume for writing. With one page
+     * marked it replays the log once more, from the other page. */
     if (LogFileDataSize == 2 * INITIAL_SYSTEM_PAGE_SIZE)
     {
         PUCHAR Second = LogFileData + INITIAL_SYSTEM_PAGE_SIZE;

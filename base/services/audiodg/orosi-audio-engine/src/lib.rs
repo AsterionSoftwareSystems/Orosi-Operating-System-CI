@@ -20,6 +20,7 @@ pub mod history;
 pub mod mixer;
 pub mod output;
 pub mod packets;
+pub mod place;
 pub mod stream;
 #[cfg(feature = "heap")]
 pub mod tap;

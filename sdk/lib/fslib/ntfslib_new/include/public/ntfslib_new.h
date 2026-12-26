@@ -1327,7 +1327,7 @@ typedef enum NtfsCheckEvent
      * after a split cut short; they were cut from the node. Argument1: the
      * directory's file record; Argument2: the node's VCN. */
     NtfsCheckIndexTailTrimmed,
-    NtfsCheckAttributeListUnneeded,
+    NtfsCheckAttributeListUnneeded, /* No longer reported */
     NtfsCheckRecordBeyondMft,
     NtfsCheckRecordBeyondMftInUse,
     NtfsCheckAttributeSizeInvalid,

@@ -295,6 +295,17 @@ static void test_seek(void)
     check_seek(set, 2, NULL, EvtSeekRelativeToCurrent, 0, 4203);    /* index 4 */
     check_seek(set, -3, NULL, EvtSeekRelativeToCurrent, 0, 4202);   /* the cursor was at 5 */
 
+    /* Forward seeks continue from the cursor; going back and past the end still land on the same events */
+    check_seek(set, 0, NULL, EvtSeekRelativeToFirst, 0, 4201);      /* the cursor is at index 1 */
+    check_seek(set, 2, NULL, EvtSeekRelativeToFirst, 0, 4202);      /* index 2, the cursor is at 3 */
+    check_seek(set, 3, NULL, EvtSeekRelativeToFirst, 0, 4205);      /* the cursor is at 4 */
+    check_seek(set, 0, NULL, EvtSeekRelativeToCurrent, 0, 4203);    /* the cursor is at the end */
+    check_seek(set, 1, NULL, EvtSeekRelativeToFirst, 0, 4204);      /* back, the cursor is at 2 */
+    check_seek(set, 1, NULL, EvtSeekRelativeToCurrent, 0, 4205);
+    check_seek(set, 100, NULL, EvtSeekRelativeToFirst, 0, 0);
+    check_seek(set, 0, NULL, EvtSeekRelativeToCurrent, 0, 0);
+    check_seek(set, 4, NULL, EvtSeekRelativeToFirst, 0, 4203);      /* back from the end */
+
     /* A bookmark on 4202 */
     ok(EvtSeek(set, 2, NULL, 0, EvtSeekRelativeToFirst), "EvtSeek failed: %lu\n", GetLastError());
     ret = EvtNext(set, 1, &event, 2000, 0, &returned);

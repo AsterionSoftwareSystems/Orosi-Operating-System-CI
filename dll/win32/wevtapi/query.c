@@ -1611,7 +1611,7 @@ static void evt_set_rewind(struct evt_result_set *set)
 /*
  * Positions count the results of the set (what its query matches, merged channels included) in the
  * direction of the set, as Windows 11 26100 does. A position past either end stops at that end.
- * The seek rewinds the readers and skips forward, so any kind of set takes the same path.
+ * A seek that lands at or after the cursor, without a whole-set pass, continues from it; any other rewinds first.
  */
 BOOL WINAPI EvtSeek(EVT_HANDLE handle, LONGLONG position, EVT_HANDLE bookmark, DWORD timeout, DWORD flags)
 {
@@ -1621,7 +1621,7 @@ BOOL WINAPI EvtSeek(EVT_HANDLE handle, LONGLONG position, EVT_HANDLE bookmark, D
     const WCHAR *channel;
     ULONGLONG now = evt_now_filetime(), total = 0, found = 0;
     LONGLONG target = 0;
-    BOOL bm_found = FALSE;
+    BOOL bm_found = FALSE, scanned = FALSE;
     DWORD err = ERROR_SUCCESS, origin;
 
     TRACE("(%p %s %p %lu %#lx)\n", handle, wine_dbgstr_longlong(position), bookmark, timeout, flags);
@@ -1661,6 +1661,7 @@ BOOL WINAPI EvtSeek(EVT_HANDLE handle, LONGLONG position, EVT_HANDLE bookmark, D
     case EvtSeekRelativeToLast:
     case EvtSeekRelativeToBookmark:
         /* One pass over the whole set: its size, and where the bookmark's event is */
+        scanned = TRUE;
         evt_set_rewind(set);
         while ((r = evt_set_next(set, now, &channel)))
         {
@@ -1698,7 +1699,8 @@ BOOL WINAPI EvtSeek(EVT_HANDLE handle, LONGLONG position, EVT_HANDLE bookmark, D
     if (target < 0)
         target = 0;
 
-    evt_set_rewind(set);
+    if (scanned || target < (LONGLONG)set->consumed)
+        evt_set_rewind(set);
     while ((LONGLONG)set->consumed < target)
     {
         if (!(r = evt_set_next(set, now, &channel)))

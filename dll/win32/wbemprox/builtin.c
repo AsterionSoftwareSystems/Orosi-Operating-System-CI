@@ -2146,6 +2146,15 @@ static enum fill_status fill_baseboard( struct table *table, const struct expr *
     if (!(buf = malloc( len ))) return FILL_STATUS_FAILED;
     GetSystemFirmwareTable( RSMB, 0, buf, len );
 
+    /* As on Windows 11: without a baseboard structure in the firmware tables there is no instance */
+    if (!find_smbios_entry( SMBIOS_TYPE_BASEBOARD, 0, buf, len ))
+    {
+        free( buf );
+        TRACE("no baseboard structure, created 0 rows\n");
+        table->num_rows = 0;
+        return status;
+    }
+
     rec = (struct record_baseboard *)table->data;
     rec->manufacturer = get_baseboard_manufacturer( buf, len );
     rec->model        = L"Base Board";

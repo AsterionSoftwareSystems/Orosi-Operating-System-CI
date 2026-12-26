@@ -34,6 +34,8 @@ extern void func_DebugRegisters(void);
 extern void func_DllLoadNotification(void);
 extern void func_DpcBehaviorRegistry(void);
 extern void func_FileProcessIds(void);
+extern void func_FatAllocStress(void);
+extern void func_FatChainWrite(void);
 extern void func_FileLayout(void);
 extern void func_FindFilesBySid(void);
 extern void func_FileStatInformation(void);
@@ -403,6 +405,8 @@ const struct test winetest_testlist[] =
     { "NtQueryEaFile",                  func_NtQueryEaFile },
     { "NtQueryInformationFile",         func_NtQueryInformationFile },
     { "FileProcessIds",                 func_FileProcessIds },
+    { "FatAllocStress",                 func_FatAllocStress },
+    { "FatChainWrite",                  func_FatChainWrite },
     { "FileLayout",                     func_FileLayout },
     { "FindFilesBySid",                 func_FindFilesBySid },
     { "NtQueryDirectoryFile",           func_NtQueryDirectoryFile },

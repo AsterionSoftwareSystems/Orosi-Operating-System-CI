@@ -943,4 +943,14 @@ interface svcctl
     __stdcall
     RFunction55(
         [in] handle_t BindingHandle); /* FIXME */
+
+    /* Function 56 */
+    DWORD
+    __stdcall
+    RI_ScSendTSMessage(
+        [in, string, unique] SVCCTL_HANDLEW lpMachineName,
+        [in] DWORD dwControl,
+        [in] DWORD dwEventType,
+        [in] DWORD dwEventSize,
+        [in, size_is(dwEventSize)] LPBYTE pEventData);
 }

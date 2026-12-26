@@ -452,7 +452,15 @@ static const struct column col_operatingsystem[] =
 };
 static const struct column col_pagefileusage[] =
 {
-    { L"Name", CIM_STRING },
+    { L"AllocatedBaseSize", CIM_UINT32 },
+    { L"Caption",           CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"CurrentUsage",      CIM_UINT32 },
+    { L"Description",       CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"InstallDate",       CIM_DATETIME|COL_FLAG_DYNAMIC },
+    { L"Name",              CIM_STRING|COL_FLAG_DYNAMIC|COL_FLAG_KEY },
+    { L"PeakUsage",         CIM_UINT32 },
+    { L"Status",            CIM_STRING },
+    { L"TempPageFile",      CIM_BOOLEAN },
 };
 static const struct column col_param[] =
 {
@@ -1264,7 +1272,15 @@ struct record_operatingsystem
 };
 struct record_pagefileusage
 {
+    UINT32       allocatedbasesize;
+    const WCHAR *caption;
+    UINT32       currentusage;
+    const WCHAR *description;
+    const WCHAR *installdate;
     const WCHAR *name;
+    UINT32       peakusage;
+    const WCHAR *status;
+    int          temppagefile;
 };
 struct record_param
 {
@@ -1717,10 +1733,6 @@ static const struct record_associator data_associator[] =
 {
     { L"Win32_DiskDriveToDiskPartition", L"Win32_DiskPartition", L"Win32_DiskDrive" },
     { L"Win32_LogicalDiskToPartition", L"Win32_LogicalDisk", L"Win32_DiskPartition" },
-};
-static const struct record_pagefileusage data_pagefileusage[] =
-{
-    { L"c:\\pagefile.sys", },
 };
 static const struct record_param data_param[] =
 {
@@ -9097,6 +9109,131 @@ static enum fill_status fill_serialport( struct table *table, const struct expr 
     return fill_pnp_class( table, cond, PNP_SERIAL );
 }
 
+/* SystemPageFileInformation: one entry per page file; sizes in pages, names as NT paths (\??\C:\pagefile.sys) */
+#define WBEMPROX_SYSTEM_PAGEFILE_INFORMATION ((SYSTEM_INFORMATION_CLASS)18)
+struct pagefile_information
+{
+    ULONG          NextEntryOffset;
+    ULONG          TotalSize;
+    ULONG          TotalInUse;
+    ULONG          PeakUsage;
+    UNICODE_STRING PageFileName;
+};
+
+static UINT32 get_pagefile_megabytes( ULONG pages, DWORD page_size )
+{
+    return (UINT32)(((ULONGLONG)pages * page_size) >> 20);
+}
+
+static WCHAR *get_pagefile_name( const UNICODE_STRING *nt_name )
+{
+    const WCHAR *src = nt_name->Buffer;
+    UINT len = nt_name->Length / sizeof(WCHAR);
+    WCHAR *ret;
+
+    if (len >= 4 && !wcsncmp( src, L"\\??\\", 4 ))
+    {
+        src += 4;
+        len -= 4;
+    }
+    if (!(ret = malloc( (len + 1) * sizeof(WCHAR) ))) return NULL;
+    memcpy( ret, src, len * sizeof(WCHAR) );
+    ret[len] = 0;
+    return ret;
+}
+
+static WCHAR *get_pagefile_installdate( const WCHAR *name )
+{
+    WIN32_FILE_ATTRIBUTE_DATA data;
+    TIME_ZONE_INFORMATION tzi;
+    FILETIME local;
+    SYSTEMTIME st;
+    DWORD zone;
+    LONG bias;
+    WCHAR *ret;
+
+    if (!GetFileAttributesExW( name, GetFileExInfoStandard, &data )) return NULL;
+    if (!FileTimeToLocalFileTime( &data.ftCreationTime, &local ) || !FileTimeToSystemTime( &local, &st )) return NULL;
+    if ((zone = GetTimeZoneInformation( &tzi )) == TIME_ZONE_ID_INVALID) return NULL;
+    bias = tzi.Bias + (zone == TIME_ZONE_ID_DAYLIGHT ? tzi.DaylightBias : tzi.StandardBias);
+    if (!(ret = malloc( 26 * sizeof(WCHAR) ))) return NULL;
+    swprintf( ret, 26, L"%04u%02u%02u%02u%02u%02u.%06u%+03d", st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute,
+              st.wSecond, st.wMilliseconds * 1000, -bias );
+    return ret;
+}
+
+static enum fill_status fill_pagefileusage( struct table *table, const struct expr *cond )
+{
+    struct record_pagefileusage *rec;
+    enum fill_status status = FILL_STATUS_UNFILTERED;
+    const struct pagefile_information *info;
+    ULONG size = 0x1000, needed = 0, offset, count = 0, row = 0, i;
+    SYSTEM_INFO si;
+    NTSTATUS ret;
+    char *buf;
+
+    for (;;)
+    {
+        if (!(buf = malloc( size ))) return FILL_STATUS_FAILED;
+        ret = NtQuerySystemInformation( WBEMPROX_SYSTEM_PAGEFILE_INFORMATION, buf, size, &needed );
+        if (ret != STATUS_INFO_LENGTH_MISMATCH || size >= 0x100000) break;
+        free( buf );
+        size *= 2;
+    }
+    if (ret || needed < sizeof(*info) || needed > size)
+    {
+        /* no page file */
+        free( buf );
+        table->num_rows = 0;
+        return FILL_STATUS_UNFILTERED;
+    }
+
+    for (offset = 0;;)
+    {
+        count++;
+        info = (const struct pagefile_information *)(buf + offset);
+        if (!info->NextEntryOffset || info->NextEntryOffset > needed - offset ||
+            needed - offset - info->NextEntryOffset < sizeof(*info)) break;
+        offset += info->NextEntryOffset;
+    }
+    if (!resize_table( table, count, sizeof(*rec) ))
+    {
+        free( buf );
+        return FILL_STATUS_FAILED;
+    }
+
+    GetSystemInfo( &si );
+    for (offset = 0, i = 0; i < count; i++, offset += info->NextEntryOffset)
+    {
+        info = (const struct pagefile_information *)(buf + offset);
+        rec = (struct record_pagefileusage *)(table->data + row * sizeof(*rec));
+        rec->allocatedbasesize = get_pagefile_megabytes( info->TotalSize, si.dwPageSize );
+        rec->name              = NULL;
+        if ((const char *)info->PageFileName.Buffer >= buf &&
+            (const char *)info->PageFileName.Buffer <= buf + needed &&
+            info->PageFileName.Length <= buf + needed - (const char *)info->PageFileName.Buffer)
+            rec->name          = get_pagefile_name( &info->PageFileName );
+        rec->caption           = rec->name ? wcsdup( rec->name ) : NULL;
+        rec->currentusage      = get_pagefile_megabytes( info->TotalInUse, si.dwPageSize );
+        rec->description       = rec->name ? wcsdup( rec->name ) : NULL;
+        rec->installdate       = rec->name ? get_pagefile_installdate( rec->name ) : NULL;
+        rec->peakusage         = get_pagefile_megabytes( info->PeakUsage, si.dwPageSize );
+        rec->status            = NULL;
+        rec->temppagefile      = 0;
+        if (!match_row( table, row, cond, &status ))
+        {
+            free_row_values( table, row );
+            continue;
+        }
+        row++;
+    }
+    free( buf );
+
+    TRACE("created %u rows\n", row);
+    table->num_rows = row;
+    return status;
+}
+
 static enum fill_status fill_parallelport( struct table *table, const struct expr *cond )
 {
     return fill_pnp_class( table, cond, PNP_PARALLEL );
@@ -9650,7 +9787,7 @@ static struct table cimv2_builtin_classes[] =
     { L"Win32_NetworkAdapter", C(col_networkadapter), 0, 0, NULL, fill_networkadapter },
     { L"Win32_NetworkAdapterConfiguration", C(col_networkadapterconfig), 0, 0, NULL, fill_networkadapterconfig },
     { L"Win32_OperatingSystem", C(col_operatingsystem), 0, 0, NULL, fill_operatingsystem },
-    { L"Win32_PageFileUsage", C(col_pagefileusage), D(data_pagefileusage) },
+    { L"Win32_PageFileUsage", C(col_pagefileusage), 0, 0, NULL, fill_pagefileusage },
     { L"Win32_ParallelPort", C(col_parallelport), 0, 0, NULL, fill_parallelport },
     { L"Win32_PerfFormattedData_PerfDisk_LogicalDisk", C(col_perf_logicaldisk), 0, 0, NULL, fill_perf_logicaldisk },
     { L"Win32_PerfFormattedData_PerfOS_Memory", C(col_perf_memory), 0, 0, NULL, fill_perf_memory },

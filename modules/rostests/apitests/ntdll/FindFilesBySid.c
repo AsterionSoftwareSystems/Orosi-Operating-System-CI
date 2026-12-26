@@ -195,6 +195,56 @@ START_TEST(FindFilesBySid)
         CloseHandle(hDir);
     }
 
+    /* Who may search: handles without data access, elevated and as a standard user (Administrators deny-only, no privileges) */
+    {
+        static const DWORD Access[] = { 0, FILE_READ_ATTRIBUTES, FILE_LIST_DIRECTORY };
+        HANDLE hProcess, hUser = NULL;
+        UCHAR AdminSid[SECURITY_MAX_SID_SIZE];
+        DWORD SidSize = sizeof(AdminSid);
+        SID_AND_ATTRIBUTES Deny;
+        ULONG i, Pass;
+
+        In.Restart = 1;
+        RtlCopyMemory(In.Sid, User->User.Sid, SidLength);
+        if (OpenProcessToken(GetCurrentProcess(), TOKEN_DUPLICATE | TOKEN_QUERY | TOKEN_ASSIGN_PRIMARY | TOKEN_IMPERSONATE, &hProcess))
+        {
+            if (CreateWellKnownSid(WinBuiltinAdministratorsSid, NULL, AdminSid, &SidSize))
+            {
+                Deny.Sid = AdminSid;
+                Deny.Attributes = 0;
+                if (!CreateRestrictedToken(hProcess, DISABLE_MAX_PRIVILEGE, 1, &Deny, 0, NULL, 0, NULL, &hUser))
+                    hUser = NULL;
+            }
+            CloseHandle(hProcess);
+        }
+        for (Pass = 0; Pass < 2; Pass++)
+        {
+            PCSTR Who = Pass ? "standard user" : "elevated";
+
+            if (Pass && !(hUser && ImpersonateLoggedOnUser(hUser)))
+            {
+                skip("no restricted token: %lu\n", GetLastError());
+                break;
+            }
+            for (i = 0; i < ARRAYSIZE(Access); i++)
+            {
+                hDir = OpenDir(Dir, Access[i] | SYNCHRONIZE);
+                if (hDir == INVALID_HANDLE_VALUE)
+                {
+                    trace("%s, directory access %lx: open failed %lu\n", Who, Access[i], GetLastError());
+                    continue;
+                }
+                Status = Find(hDir, &In, FIELD_OFFSET(T_FIND_INPUT, Sid) + SidLength, Buffer, sizeof(Buffer), &Returned);
+                trace("%s, directory access %lx: 0x%lx info %Iu\n", Who, Access[i], Status, Returned);
+                CloseHandle(hDir);
+            }
+            if (Pass)
+                RevertToSelf();
+        }
+        if (hUser)
+            CloseHandle(hUser);
+    }
+
     /* Administrators owns the directory and other.txt */
     hDir = OpenDir(Dir, FILE_READ_DATA | FILE_READ_ATTRIBUTES | SYNCHRONIZE);
     if (hDir != INVALID_HANDLE_VALUE)

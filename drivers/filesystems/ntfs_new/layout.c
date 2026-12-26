@@ -100,7 +100,8 @@ NtfsLayoutCountRuns(
     {
         ULONG Size = 1 + (Runs[Offset] & 0x0F) + (Runs[Offset] >> 4);
 
-        if (Size > Length - Offset)
+        /* A length or offset wider than 8 bytes is corrupt mapping pairs: the runs end there */
+        if ((Runs[Offset] & 0x0F) > 8 || (Runs[Offset] >> 4) > 8 || Size > Length - Offset)
             break;
         Offset += Size;
         Count++;
@@ -530,6 +531,9 @@ NtfsQueryFileLayout(
     /* As on Windows 11, the scan is asked of the volume; a directory, the root too, is refused */
     if (!FileCB->IsVolumeOpen)
         return STATUS_INVALID_PARAMETER;
+    /* The scan names every file on the volume: it needs data access to the volume or the manage volume privilege */
+    if (!(FileCB->DesiredAccess & (FILE_READ_DATA | FILE_WRITE_DATA)) && !FileCB->ManageVolumeAccess)
+        return STATUS_ACCESS_DENIED;
     if (!InputBuffer || InputLength < FIELD_OFFSET(NTFS_QUERY_FILE_LAYOUT_INPUT, Filter))
         return STATUS_INVALID_PARAMETER;
     if (!Output || !OutputLength)

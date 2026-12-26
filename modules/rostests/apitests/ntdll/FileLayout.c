@@ -178,6 +178,65 @@ START_TEST(FileLayout)
     trace("no output: 0x%lx info %Iu\n", Status, Returned);
     ok_hex(Status, STATUS_INVALID_PARAMETER);
 
+    /* Volume access: the scan needs data access to the volume or the manage volume privilege */
+    {
+        static const DWORD Access[] = { 0, FILE_READ_ATTRIBUTES };
+        WCHAR Volume[] = L"\\\\.\\C:";
+        HANDLE hToken, hUser = NULL, h;
+        UCHAR AdminSid[SECURITY_MAX_SID_SIZE];
+        DWORD SidSize = sizeof(AdminSid);
+        SID_AND_ATTRIBUTES Deny;
+        ULONG i;
+
+        Volume[4] = Root[0];
+        /* Elevated, without data access: these rows decide between an access rule and a privilege rule */
+        for (i = 0; i < ARRAYSIZE(Access); i++)
+        {
+            h = CreateFileW(Volume, Access[i], FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
+            if (h == INVALID_HANDLE_VALUE)
+            {
+                trace("volume access %lx: open failed %lu\n", Access[i], GetLastError());
+                continue;
+            }
+            Status = Layout(h, &In, 16, Buffer, sizeof(Buffer), &Returned);
+            trace("volume access %lx: 0x%lx\n", Access[i], Status);
+            CloseHandle(h);
+        }
+        /* A standard user: Administrators deny-only and no privileges */
+        if (OpenProcessToken(GetCurrentProcess(), TOKEN_DUPLICATE | TOKEN_QUERY | TOKEN_ASSIGN_PRIMARY | TOKEN_IMPERSONATE, &hToken))
+        {
+            if (CreateWellKnownSid(WinBuiltinAdministratorsSid, NULL, AdminSid, &SidSize))
+            {
+                Deny.Sid = AdminSid;
+                Deny.Attributes = 0;
+                if (!CreateRestrictedToken(hToken, DISABLE_MAX_PRIVILEGE, 1, &Deny, 0, NULL, 0, NULL, &hUser))
+                    hUser = NULL;
+            }
+            CloseHandle(hToken);
+        }
+        if (hUser && ImpersonateLoggedOnUser(hUser))
+        {
+            for (i = 0; i < ARRAYSIZE(Access); i++)
+            {
+                h = CreateFileW(Volume, Access[i], FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
+                if (h == INVALID_HANDLE_VALUE)
+                {
+                    trace("standard user, volume access %lx: open failed %lu\n", Access[i], GetLastError());
+                    continue;
+                }
+                Status = Layout(h, &In, 16, Buffer, sizeof(Buffer), &Returned);
+                trace("standard user, volume access %lx: 0x%lx info %Iu\n", Access[i], Status, Returned);
+                ok_hex(Status, STATUS_ACCESS_DENIED);
+                CloseHandle(h);
+            }
+            RevertToSelf();
+        }
+        else
+            skip("no restricted token: %lu\n", GetLastError());
+        if (hUser)
+            CloseHandle(hUser);
+    }
+
     /* Directory handles, the root directory too, are refused */
     hDir = OpenPath(Dir, FILE_READ_DATA | FILE_READ_ATTRIBUTES);
     if (hDir != INVALID_HANDLE_VALUE)

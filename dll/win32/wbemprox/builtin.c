@@ -6152,6 +6152,18 @@ static UINT get_processor_core_count(void)
     return cores ? cores : NtCurrentTeb()->Peb->NumberOfProcessors;
 }
 
+/* SMBIOS core/thread counts per package: 0 means unknown, 0xFF means see the 16-bit field (SMBIOS 3.0).
+ * Unknown counts come from what the system itself enumerated, split evenly over the packages. */
+static UINT get_smbios_processor_count( const struct smbios_header *hdr, BYTE count, UINT offset2, WORD count2,
+                                        UINT system_count, UINT num_packages )
+{
+    UINT ret = count;
+
+    if (ret == 0xff && hdr->length >= offset2 + sizeof(WORD) && count2) ret = count2;
+    if (!ret || ret == 0xff) ret = max( 1, system_count / max( 1, num_packages ) );
+    return ret;
+}
+
 static enum fill_status fill_processor_without_smbios( struct table *table, const struct expr *cond,
                                                        const SYSTEM_CPU_INFORMATION *info, const WCHAR *version )
 {
@@ -6254,8 +6266,12 @@ static enum fill_status fill_processor( struct table *table, const struct expr *
         rec->maxclockspeed          = get_processor_maxclockspeed( i );
         rec->name                   = get_processor_name( i, buf, len );
 #ifdef __REACTOS__
-        rec->num_cores              = (hdr->length >= sizeof(*proc)) ? proc->core_count2 : proc->core_count;
-        rec->num_logical_processors = (hdr->length >= sizeof(*proc)) ? proc->thread_count2 : proc->thread_count;
+        rec->num_cores              = get_smbios_processor_count( hdr, proc->core_count,
+                                          FIELD_OFFSET(struct smbios_processor, core_count2), proc->core_count2,
+                                          get_processor_core_count(), num_packages );
+        rec->num_logical_processors = get_smbios_processor_count( hdr, proc->thread_count,
+                                          FIELD_OFFSET(struct smbios_processor, thread_count2), proc->thread_count2,
+                                          NtCurrentTeb()->Peb->NumberOfProcessors, num_packages );
 #else
         rec->num_cores              = proc->core_count2;
         rec->num_logical_processors = proc->thread_count2;

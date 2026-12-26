@@ -212,7 +212,7 @@ Pruebas automatizadas x64 y x86. Se verificaron sincronización del zoom, altern
 
 Windows 11 26100, escala 150 %. Ventana de 1028 × 704 unidades lógicas con img20.jpg. El inicio del lienzo pasó de 84 a 54. Zoom ajustado del 35 % al 37 %. Nombre único en visor y editor. Se comprobaron ambos temas, maximización, restauración, cierre desde edición y retorno desde F11.
 
-Con la ventana maximizada, DwmDefWindowProc dejó sin identificar los tres botones. Se usan los límites publicados por DWM cuando falla la detección. Para repetir la comprobación interactiva, definir OROSI_TEST_CAPTION=1 antes de ejecutar viewer_test con sus fixtures. Pasaron nueve comprobaciones por arquitectura en ventana normal, maximizada y restaurada. La alternativa sin extensión DWM queda sin validar.
+Con la ventana maximizada, DwmDefWindowProc dejó sin identificar los tres botones. El visor centra los botones Win32 en la barra de 54 unidades. Calcula su tamaño con los límites de DWM. Si faltan medidas válidas, usa 46 × 30 unidades lógicas. Los iconos usan 10 unidades lógicas, independientes de las 17 del resto de herramientas. Cada botón comparte geometría con su área de clic. Para repetir la comprobación interactiva, definir OROSI_TEST_CAPTION=1 antes de ejecutar viewer_test con sus fixtures. Pasaron nueve comprobaciones por arquitectura en ventana normal, maximizada y restaurada. La alternativa sin extensión DWM queda sin validar.
 
 ## Artefactos locales verificados 0.2.0
 
@@ -222,5 +222,5 @@ Seis pruebas aprobadas por arquitectura. Ambos ejecutables iniciaron en 26100. x
 
 | Arquitectura | Bytes | SHA-256 local |
 |---|---:|---|
-| x64 | 643584 | 0783963783A0F05D0EC72258B0C36D8764E96C329DB773A937C1E10D0634AE16 |
-| x86 | 583680 | 7E3076E95EF3D0010E83BEA9A58FB7C6726FB5EF98975CE2F7382EE2AE594D85 |
+| x64 | 648192 | 4603BF3009DBB8A6854688025CECDDF7B3588B3F5F532F06EF57CFAC16B13127 |
+| x86 | 588288 | 74F15552CB9B7079EED8EBFDD1D6A84BBEE34846F0C3A2626291D58EDF5012F6 |

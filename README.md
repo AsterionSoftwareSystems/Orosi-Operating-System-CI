@@ -66,7 +66,7 @@ $p.ExitCode
 
 R gira únicamente la vista. Copiar incluye la rotación visible. Papelera limitada a discos fijos. Renombrar evita sobrescribir archivos existentes.
 
-Título y herramientas comparten fila. Arrastrar desde el nombre mueve la ventana. Doble clic maximiza o restaura. Si DWM rechaza la extensión, Windows conserva la barra estándar.
+Título y herramientas comparten fila. Clic en el nombre abre Renombrar. Arrastrar el nombre mueve la ventana. Doble clic en espacio libre maximiza o restaura. Opciones agrupa tema, miniaturas, muestreo y zoom. También aparece en Más. Si DWM rechaza la extensión, Windows conserva la barra estándar.
 
 Las miniaturas empiezan ocultas. F o T las alternan. Arriba están Editar, Girar, Eliminar, Imprimir, Renombrar y Copiar. Abajo quedan navegación y zoom. Ventanas amplias añaden zoom deslizante. Presentación, Información y Pantalla completa también bajan. En ventanas estrechas, Más conserva los comandos ocultos.
 

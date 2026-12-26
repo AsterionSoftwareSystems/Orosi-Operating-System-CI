@@ -35,15 +35,12 @@ vector<DWORD> preview(const Image &, const EditState &, int w, int h, bool cropp
 void exportImage(const Image &, const EditState &, const wstring &destination, bool replace);
 inline constexpr int captionWidth = 144;
 // GDI writes RGB with zero alpha. Preserve RGB and mark the extended frame opaque for DWM.
-inline void opaqueHeader(HDC dc, int width, int height, int caption = 0)
+inline void opaqueHeader(HDC dc, int width, int height)
 {
     BITMAPINFO info{};
     info.bmiHeader = {sizeof(BITMAPINFOHEADER), 1, 1, 1, 32, BI_RGB};
     constexpr DWORD alpha = 0xff000000;
-    // Zero RGBA exposes the native caption buttons and their hover feedback.
-    if (caption)
-        PatBlt(dc, width - caption, 0, caption, height, BLACKNESS);
-    StretchDIBits(dc, 0, 0, width - caption, height, 0, 0, 1, 1, &alpha, &info, DIB_RGB_COLORS, SRCPAINT);
+    StretchDIBits(dc, 0, 0, width, height, 0, 0, 1, 1, &alpha, &info, DIB_RGB_COLORS, SRCPAINT);
 }
 inline constexpr UINT EditorFinished = WM_APP + 22;
 struct EditSession

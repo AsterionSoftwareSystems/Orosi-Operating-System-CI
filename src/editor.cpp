@@ -766,7 +766,7 @@ struct Editor : EditSession
                     paint(mem);
                     BitBlt(dc, 0, 0, cw, ch, mem, 0, 0, SRCCOPY);
                     if (integrated)
-                        opaqueHeader(dc, cw, px(54), px(captionWidth));
+                        opaqueHeader(dc, cw, px(54));
                 }
             }
             catch (...)

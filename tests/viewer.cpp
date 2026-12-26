@@ -112,6 +112,18 @@ void checkEditor(Viewer &v)
     for (int id : {Edit, Rotate, Trash, Print, Rename, Copy, Slide, Open, Info, Full, More})
         verify((GetWindowLongPtr(v.buttons.at(id), GWL_STYLE) & WS_VISIBLE) && IsWindowEnabled(v.buttons.at(id)),
                "Enabled toolbar action");
+    LOGFONT captionFont{};
+    verify(GetObject(v.captionIcons, sizeof captionFont, &captionFont) && captionFont.lfHeight == -v.px(10),
+           "Caption glyphs scale independently from toolbar icons");
+    verify(IsWindowEnabled(v.buttons.at(Filename)) && IsWindowEnabled(v.buttons.at(Options)),
+           "Rename and options enabled");
+    for (const RECT &r : v.captionRects)
+    {
+        verify(abs(r.top + r.bottom - v.area.top) <= 1 && r.bottom - r.top <= v.px(42),
+               "Compact caption button centered in toolbar");
+        verify(v.captionHit({r.left, r.bottom - 1}) != HTNOWHERE && v.captionHit({r.left, r.bottom}) == HTNOWHERE,
+               "Hit target follows visible button");
+    }
     verify(GetWindowLongPtr(v.zoomBar, GWL_STYLE) & WS_VISIBLE, "Wide zoom slider");
     SendMessage(v.zoomBar, TBM_SETPOS, TRUE, 220);
     SendMessage(v.w, WM_HSCROLL, TB_THUMBTRACK, LPARAM(v.zoomBar));
@@ -125,7 +137,7 @@ void checkEditor(Viewer &v)
             ShowWindow(v.w, mode);
             UpdateWindow(v.w);
             DwmFlush();
-            POINT pt{v.width - v.px(23), v.px(15)};
+            POINT pt{v.width - v.px(23), v.px(27)};
             ClientToScreen(v.w, &pt);
             int i = 0;
             for (int expected : {HTCLOSE, HTMAXBUTTON, HTMINBUTTON})

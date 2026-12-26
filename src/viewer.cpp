@@ -69,6 +69,11 @@ enum Cmd
     Filename,
     Edit,
     Print,
+    Options,
+    MinimizeWindow,
+    MaximizeWindow,
+    CloseFrame,
+    RestoreWindow,
     Thumb = 100
 };
 constexpr UINT Done = WM_APP + 1;
@@ -218,7 +223,7 @@ struct Viewer
     ComPtr<IAccPropServices> accessibility;
     std::shared_ptr<EditSession> editor;
     bool restoreAfterEdit = false;
-    HFONT font{}, icons{}, heading{};
+    HFONT font{}, icons{}, captionIcons{}, heading{};
     HBRUSH surface{};
     std::map<int, HWND> buttons;
     std::map<int, wstring> labels, menuLabels;
@@ -311,6 +316,7 @@ struct Viewer
         set(font, 14, 400, L"Segoe UI");
         set(heading, 21, 600, L"Segoe UI");
         set(icons, 17, 400, L"Segoe MDL2 Assets");
+        set(captionIcons, 10, 400, L"Segoe MDL2 Assets");
         SendMessage(panel, WM_SETFONT, WPARAM(font), TRUE);
     }
     void create()
@@ -322,9 +328,41 @@ struct Viewer
                                0, 0, 0, w, nullptr, instance, nullptr);
         tips = CreateWindowEx(WS_EX_TOPMOST, TOOLTIPS_CLASS, nullptr, WS_POPUP | TTS_ALWAYSTIP | TTS_NOPREFIX, 0, 0,
                               0, 0, w, nullptr, instance, nullptr);
-        for (int id : vector<int>{Edit,   Rotate, Trash, Print, Rename,   Copy,        Slide, Open,   Info, Full,
-                                  More,   Strip,  Prev,  Next,  BackPage, ForwardPage, Minus, Custom, Plus, Fit,
-                                  Actual, 100,    101,   102,   103,      104,         105,   106,    107,  108})
+        for (int id : vector<int>{Edit,
+                                  Rotate,
+                                  Trash,
+                                  Print,
+                                  Rename,
+                                  Copy,
+                                  Slide,
+                                  Open,
+                                  Info,
+                                  Full,
+                                  More,
+                                  Options,
+                                  Filename,
+                                  MinimizeWindow,
+                                  MaximizeWindow,
+                                  CloseFrame,
+                                  Strip,
+                                  Prev,
+                                  Next,
+                                  BackPage,
+                                  ForwardPage,
+                                  Minus,
+                                  Custom,
+                                  Plus,
+                                  Fit,
+                                  Actual,
+                                  100,
+                                  101,
+                                  102,
+                                  103,
+                                  104,
+                                  105,
+                                  106,
+                                  107,
+                                  108})
         {
             labels[id] = tr(id);
             auto b = CreateWindowEx(0, L"BUTTON", labels[id].c_str(), WS_CHILD | BS_OWNERDRAW | WS_TABSTOP, 0, 0, 0,
@@ -354,7 +392,7 @@ struct Viewer
         SetWindowSubclass(canvas, canvasProc, 1, DWORD_PTR(this));
         SetWindowText(canvas, tr(Empty).c_str());
         for (auto [id, b] : buttons)
-            SetWindowSubclass(b, hoverProc, 1, 0);
+            SetWindowSubclass(b, hoverProc, 1, DWORD_PTR(this));
         fonts();
         colors();
         loader.start(w);
@@ -368,7 +406,7 @@ struct Viewer
     }
     ~Viewer()
     {
-        for (auto f : {font, heading, icons})
+        for (auto f : {font, heading, icons, captionIcons})
             DeleteObject(f);
         DeleteObject(surface);
     }
@@ -414,6 +452,56 @@ struct Viewer
                                           (std::format(L"{} {:.1f}%. {}", tr(215), scale * 100, tr(251))).c_str());
     }
     RECT title{};
+    int captionHover = 0;
+    HWND previousFocus{};
+    POINT titlePress{};
+    RECT captionRects[3]{};
+    int captionHit(POINT p) const
+    {
+        constexpr int hits[] = {HTMINBUTTON, HTMAXBUTTON, HTCLOSE};
+        for (int i = 0; i < 3; ++i)
+            if (PtInRect(&captionRects[i], p))
+                return hits[i];
+        return HTNOWHERE;
+    }
+    void layoutCaption()
+    {
+        // DWM reports the group in window coordinates, including the side frame.
+        int buttonWidth = px(46), buttonHeight = px(30);
+        RECT bounds{}, outer{};
+        if (integrated && !full && GetWindowRect(w, &outer) &&
+            SUCCEEDED(DwmGetWindowAttribute(w, DWMWA_CAPTION_BUTTON_BOUNDS, &bounds, sizeof bounds)))
+        {
+            int frameWidth = (outer.right - outer.left - width) / 2;
+            int nativeWidth = (bounds.right - bounds.left - frameWidth + 1) / 3;
+            int nativeHeight = bounds.bottom - bounds.top;
+            if (nativeWidth >= px(36) && nativeWidth <= px(captionWidth / 3) && nativeHeight >= px(20) &&
+                nativeHeight <= px(42))
+            {
+                buttonWidth = nativeWidth;
+                buttonHeight = nativeHeight;
+            }
+        }
+        int top = (px(54) - buttonHeight) / 2;
+        for (int id : {MinimizeWindow, MaximizeWindow, CloseFrame})
+        {
+            HWND button = buttons.at(id);
+            if (full || !integrated)
+            {
+                ShowWindow(button, SW_HIDE);
+                continue;
+            }
+            if (id == MaximizeWindow)
+            {
+                labels[id] = tr(IsZoomed(w) ? RestoreWindow : MaximizeWindow);
+                SetWindowText(button, labels[id].c_str());
+            }
+            int x = width - (CloseFrame - id + 1) * buttonWidth;
+            captionRects[id - MinimizeWindow] = {x, top, x + buttonWidth, top + buttonHeight};
+            SetWindowPos(button, HWND_TOP, x, top, buttonWidth, buttonHeight, SWP_SHOWWINDOW | SWP_NOACTIVATE);
+            InvalidateRect(button, nullptr, FALSE);
+        }
+    }
     bool integrated = true;
     bool wideBar() const
     {
@@ -426,8 +514,10 @@ struct Viewer
         if (editor)
         {
             SetWindowPos(editor->w, HWND_TOP, 0, 0, width, height, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+            layoutCaption();
             return;
         }
+        layoutCaption();
         int top = full ? 0 : px(54), bottom = full ? 0 : px(52);
         bool film = strip && !full && total() > 1 && height > px(315);
         int side = info && !full ? std::min(width / 2, px(306)) : 0;
@@ -452,8 +542,9 @@ struct Viewer
                 right -= px(44);
             position(id, right, px(8), 40, 38, visible && !full, enabled);
         };
+        endAction(Options, true, width >= px(512));
         endAction(More, true, true);
-        endAction(Open, true, width >= px(512));
+        endAction(Open, true, width >= px(556));
         if (wide)
         {
             position(Full, width - px(55), y, 40, 38, !full);
@@ -481,6 +572,26 @@ struct Viewer
         title = {left + px(6), 0, right - px(10), px(54)};
         if (width >= 2 * title.left + px(160))
             title.right = width - title.left;
+        if (integrated && !full && !path.empty())
+        {
+            auto name = PathFindFileName(path.c_str());
+            auto dc = GetDC(w);
+            SIZE extent{};
+            auto old = SelectObject(dc, font);
+            GetTextExtentPoint32(dc, name, lstrlen(name), &extent);
+            SelectObject(dc, old);
+            ReleaseDC(w, dc);
+            int span = std::clamp(int(extent.cx) + px(26), 1, std::max(1, int(title.right - title.left)));
+            HWND b = buttons.at(Filename);
+            labels[Filename] = tr(Rename) + L"  " + name;
+            SetWindowText(b, labels[Filename].c_str());
+            EnableWindow(b, file);
+            SetWindowPos(b, nullptr, (title.left + title.right - span) / 2, px(8), span, px(38),
+                         SWP_NOZORDER | SWP_SHOWWINDOW | SWP_NOACTIVATE);
+            InvalidateRect(b, nullptr, FALSE);
+        }
+        else
+            ShowWindow(buttons.at(Filename), SW_HIDE);
         position(Strip, px(10), y, 40, 38, !full, total() > 1);
         position(Prev, px(55), y, 40, 38, !full, index > 0);
         position(Next, px(99), y, 40, 38, !full, index + 1 < total());
@@ -557,7 +668,26 @@ struct Viewer
         RoundRect(dc, 0, 0, r.right + 1, r.bottom + 1, px(14), px(14));
         SelectObject(dc, brush);
         SelectObject(dc, pen);
-        if (id == Open)
+        if (id >= MinimizeWindow && id <= CloseFrame)
+        {
+            if (id == CloseFrame && over && !hc)
+            {
+                color = RGB(196, 43, 28);
+                ink = RGB(255, 255, 255);
+            }
+            fill(dc, r, color);
+            auto glyph = id == MinimizeWindow ? L"\uE921"
+                         : id == CloseFrame   ? L"\uE8BB"
+                         : IsZoomed(w)        ? L"\uE923"
+                                              : L"\uE922";
+            text(dc, r, glyph, ink, captionIcons);
+        }
+        else if (id == Filename)
+        {
+            InflateRect(&r, -px(6), 0);
+            text(dc, r, PathFindFileName(path.c_str()), ink, font);
+        }
+        else if (id == Open)
         {
             POINT folderIcon[] = {{px(11), px(25)}, {px(11), px(13)}, {px(18), px(13)}, {px(20), px(15)},
                                   {px(28), px(15)}, {px(28), px(18)}, {px(14), px(18)}, {px(11), px(25)},
@@ -607,7 +737,8 @@ struct Viewer
         else
         {
             constexpr wchar_t glyphs[] = L"  \uE76B\uE76C\uE7AD\uE946\uE8A9\uE768\uE740\uE738\uE710\uE9A6 \uE712";
-            wchar_t glyph = id == Print            ? L'\uE749'
+            wchar_t glyph = id == Options          ? L'\uE713'
+                            : id == Print          ? L'\uE749'
                             : id == Trash          ? L'\uE74D'
                             : id == Rename         ? L'\uE8AC'
                             : id == Copy           ? L'\uE8C8'
@@ -703,8 +834,8 @@ struct Viewer
         fill(dc, r, base);
         if (full || editor)
             return;
-        if (integrated)
-            text(dc, title, path.empty() ? L"Orosi Photos" : PathFindFileName(path.c_str()), fg, font);
+        if (integrated && path.empty())
+            text(dc, title, L"Orosi Photos", fg, font);
         if (info)
             text(dc, {area.right + px(16), area.top, width, area.top + px(52)}, tr(Details), fg, heading, DT_LEFT);
         if (picture)
@@ -1220,7 +1351,7 @@ struct Viewer
         if (pos != wstring::npos)
             text(dc, r, label.substr(pos + 1), muted, font, DT_RIGHT);
     }
-    void menu(POINT p, bool alignRight = false)
+    void menu(POINT p, bool alignRight = false, bool options = false)
     {
         HMENU m = CreatePopupMenu();
         if (!m)
@@ -1243,33 +1374,50 @@ struct Viewer
             }
         };
         auto sep = [&] { AppendMenu(m, MF_SEPARATOR, 0, nullptr); };
-        bool file = !path.empty();
-        add(Open, L"\tCtrl+O");
-        add(NewWindow, L"\tCtrl+N");
-        add(Edit, L"\tCtrl+E", canEdit());
-        add(Print, L"\tCtrl+P", bool(picture));
-        sep();
-        add(Copy, L"\tCtrl+C", bool(picture));
-        add(Path, L"\tCtrl+Shift+C", file);
-        add(Locate, L"\tCtrl+L", file);
-        add(With, L"", file);
-        add(Rename, L"\tF2", file && !busy);
-        add(Trash, L"\tDel", file && !busy);
-        sep();
-        add(Info, L"\tI", file, info);
-        add(Strip, L"\tF", total() > 1, strip);
-        add(Slide, L"\tF5", total() > 1, slide);
-        add(Full, L"\tF11", true, full);
-        add(Pixel, L"", true, nearest);
-        add(Retry, L"\tCtrl+R", file);
-        if (picture && picture->pages > 1)
+        if (options)
         {
-            add(BackPage, L"\tPgUp", page > 0);
-            add(ForwardPage, L"\tPgDn", page + 1 < picture->pages);
+            for (int id : {SystemTheme, Light, Dark})
+                add(id, L"", !hc, id == theme);
+            sep();
+            add(Strip, L"\tF", true, strip);
+            add(Pixel, L"", true, nearest);
+            sep();
+            add(Fit, L"", bool(picture), fit && picture);
+            add(Actual, L"\t100%", bool(picture), !fit && picture && scale == 1);
+            add(Custom, L"", bool(picture));
         }
-        sep();
-        for (int id : {SystemTheme, Light, Dark})
-            add(id, L"", !hc, id == theme);
+        else
+        {
+            bool file = !path.empty();
+            add(Open, L"\tCtrl+O");
+            add(NewWindow, L"\tCtrl+N");
+            add(Edit, L"\tCtrl+E", canEdit());
+            add(Print, L"\tCtrl+P", bool(picture));
+            sep();
+            add(Copy, L"\tCtrl+C", bool(picture));
+            add(Path, L"\tCtrl+Shift+C", file);
+            add(Locate, L"\tCtrl+L", file);
+            add(With, L"", file);
+            add(Rename, L"\tF2", file && !busy);
+            add(Trash, L"\tDel", file && !busy);
+            sep();
+            add(Info, L"\tI", file, info);
+            add(Strip, L"\tF", total() > 1, strip);
+            add(Slide, L"\tF5", total() > 1, slide);
+            add(Full, L"\tF11", true, full);
+            add(Pixel, L"", true, nearest);
+            add(Retry, L"\tCtrl+R", file);
+            if (picture && picture->pages > 1)
+            {
+                add(BackPage, L"\tPgUp", page > 0);
+                add(ForwardPage, L"\tPgDn", page + 1 < picture->pages);
+            }
+            sep();
+            for (int id : {SystemTheme, Light, Dark})
+                add(id, L"", !hc, id == theme);
+            sep();
+            add(Options);
+        }
         int result =
             TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON | (alignRight ? TPM_RIGHTALIGN : TPM_LEFTALIGN), p.x,
                            p.y, 0, w, nullptr);
@@ -1283,8 +1431,19 @@ struct Viewer
     }
     void command(int id)
     {
+        if (id >= MinimizeWindow && id <= CloseFrame)
+        {
+            auto cmd = id == CloseFrame       ? SC_CLOSE
+                       : id == MinimizeWindow ? SC_MINIMIZE
+                       : IsZoomed(w)          ? SC_RESTORE
+                                              : SC_MAXIMIZE;
+            PostMessage(w, WM_SYSCOMMAND, cmd, 0);
+            return;
+        }
         if (editor)
             return;
+        if (id == Filename)
+            id = Rename;
         if (slide && id != Slide && id != Full && id != Next && id != Prev)
         {
             slide = false;
@@ -1308,10 +1467,14 @@ struct Viewer
                 throw E_FAIL;
             break;
         }
+        case Options:
         case More: {
             RECT r;
-            GetWindowRect(buttons.at(More), &r);
-            menu({r.right, r.bottom}, true);
+            if (full)
+                GetWindowRect(w, &r);
+            else
+                GetWindowRect(buttons.at(IsWindowVisible(buttons.at(id)) ? id : More), &r);
+            menu({r.right, full ? r.top : r.bottom}, true, id == Options);
             break;
         }
         case Full:
@@ -1596,8 +1759,37 @@ struct Viewer
         return false;
     }
 
-    static LRESULT CALLBACK hoverProc(HWND b, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR, DWORD_PTR)
+    static LRESULT CALLBACK hoverProc(HWND b, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR, DWORD_PTR ref)
     {
+        auto self = reinterpret_cast<Viewer *>(ref);
+        int id = GetDlgCtrlID(b);
+        if (msg == WM_NCHITTEST && id >= MinimizeWindow && id <= CloseFrame)
+            return HTTRANSPARENT;
+        if (msg == WM_CAPTURECHANGED && id >= MinimizeWindow && id <= CloseFrame)
+        {
+            auto old = self->previousFocus;
+            self->previousFocus = nullptr;
+            auto result = DefSubclassProc(b, msg, wp, lp);
+            if (GetFocus() == b && old && (old == self->w || IsChild(self->w, old)) && IsWindowEnabled(old))
+                SetFocus(old);
+            return result;
+        }
+        if (id == Filename)
+        {
+            if (msg == WM_LBUTTONDOWN)
+                GetCursorPos(&self->titlePress);
+            if (msg == WM_MOUSEMOVE && GetCapture() == b && (wp & MK_LBUTTON))
+            {
+                POINT p;
+                GetCursorPos(&p);
+                if (abs(p.x - self->titlePress.x) >= GetSystemMetricsForDpi(SM_CXDRAG, self->dpi) ||
+                    abs(p.y - self->titlePress.y) >= GetSystemMetricsForDpi(SM_CYDRAG, self->dpi))
+                {
+                    ReleaseCapture();
+                    return SendMessage(self->w, WM_NCLBUTTONDOWN, HTCAPTION, MAKELPARAM(p.x, p.y));
+                }
+            }
+        }
         if (msg == WM_MOUSEMOVE)
         {
             TRACKMOUSEEVENT ev{sizeof ev, TME_LEAVE, b, 0};
@@ -1628,7 +1820,16 @@ struct Viewer
     {
         POINT p{GET_X_LPARAM(l), GET_Y_LPARAM(l)};
         LRESULT result = 0;
-        if (integrated && !full && DwmDefWindowProc(w, m, a, l, &result))
+        // Let the button track the entire centered rectangle, including drag-out cancellation.
+        if (integrated && !full && m == WM_NCLBUTTONDOWN && (a == HTMINBUTTON || a == HTMAXBUTTON || a == HTCLOSE))
+        {
+            int id = a == HTCLOSE ? CloseFrame : a == HTMAXBUTTON ? MaximizeWindow : MinimizeWindow;
+            HWND button = buttons.at(id);
+            previousFocus = GetFocus();
+            ScreenToClient(button, &p);
+            return SendMessage(button, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(p.x, p.y));
+        }
+        if (integrated && !full && m != WM_NCHITTEST && DwmDefWindowProc(w, m, a, l, &result))
             return result;
         switch (m)
         {
@@ -1652,31 +1853,33 @@ struct Viewer
                 if (hit != HTCLIENT)
                     return hit;
                 ScreenToClient(w, &p);
-                // Some maximized frames report HTCLIENT even over the DWM buttons.
-                if (IsZoomed(w) && p.x >= width - px(captionWidth) && p.y < px(54))
-                {
-                    RECT buttonsRect{}, outer{};
-                    if (SUCCEEDED(DwmGetWindowAttribute(w, DWMWA_CAPTION_BUTTON_BOUNDS, &buttonsRect,
-                                                        sizeof buttonsRect)) &&
-                        GetWindowRect(w, &outer) && p.y < buttonsRect.bottom - buttonsRect.top)
-                    {
-                        POINT origin{outer.left + buttonsRect.left, outer.top};
-                        ScreenToClient(w, &origin);
-                        int left = origin.x;
-                        int third = (width - left) / 3;
-                        if (p.x >= left && third > 0)
-                            return p.x >= width - third       ? HTCLOSE
-                                   : p.x >= width - 2 * third ? HTMAXBUTTON
-                                                              : HTMINBUTTON;
-                    }
-                }
                 if (!IsZoomed(w) && p.y < px(6))
                     return p.x < px(8) ? HTTOPLEFT : p.x >= width - px(8) ? HTTOPRIGHT : HTTOP;
+                if (auto hitButton = captionHit(p))
+                    return hitButton;
                 if (p.y < px(54))
                     return HTCAPTION;
                 return HTCLIENT;
             }
             break;
+        case WM_NCMOUSEMOVE:
+        case WM_NCMOUSELEAVE: {
+            int hit = m == WM_NCMOUSEMOVE ? int(a) : HTNOWHERE;
+            if (hit != HTMINBUTTON && hit != HTMAXBUTTON && hit != HTCLOSE)
+                hit = HTNOWHERE;
+            if (captionHover != hit && panel)
+            {
+                captionHover = hit;
+                for (int id : {MinimizeWindow, MaximizeWindow, CloseFrame})
+                    InvalidateRect(buttons.at(id), nullptr, FALSE);
+                if (hit)
+                {
+                    TRACKMOUSEEVENT track{sizeof track, TME_LEAVE | TME_NONCLIENT, w, 0};
+                    TrackMouseEvent(&track);
+                }
+            }
+            break;
+        }
         case WM_CREATE:
             create();
             updateFrame();
@@ -1773,7 +1976,7 @@ struct Viewer
             auto dc = BeginPaint(w, &ps);
             paint(dc);
             if (integrated && !full && !editor)
-                opaqueHeader(dc, width, px(54), px(captionWidth));
+                opaqueHeader(dc, width, px(54));
             EndPaint(w, &ps);
             return 0;
         }

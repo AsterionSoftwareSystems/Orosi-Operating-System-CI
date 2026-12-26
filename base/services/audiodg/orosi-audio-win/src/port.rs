@@ -4,12 +4,14 @@
 // COPYRIGHT:   Copyright 2026 Leeway Open Software
 
 use crate::handle::{Event, Handle, SystemError};
+use crate::levels::Line;
 use crate::shared::{Access, Shared};
 use core::mem::offset_of;
 use core::num::NonZeroU32;
 use core::sync::atomic::{fence, Ordering};
 use orosi_audio_engine::stream::{Port, Status};
 use orosi_audio_proto::format::Format;
+use orosi_audio_proto::message::Volumes;
 use orosi_audio_proto::layout::{section_bytes, ClientPage, EnginePage, FAULTED, INVALIDATED, MAGIC, PAGE, PLAYABLE, VERSION};
 
 pub struct StreamPort {
@@ -18,6 +20,7 @@ pub struct StreamPort {
     event: Option<Event>,
     sequence: u32,
     last: Option<Status>,
+    meter: Option<Line>,
 }
 
 impl StreamPort {
@@ -27,7 +30,7 @@ impl StreamPort {
         const INVALID_PARAMETER: u32 = 87;
         let bytes = section_bytes(capacity.get(), format.frame_bytes()).ok_or(SystemError(INVALID_PARAMETER))?;
         let (own, other) = if records { (bytes, PAGE) } else { (PAGE, bytes) };
-        let p = Self { engine: Shared::map(&engine, own, Access::Write)?, client: Shared::map(&client, other, Access::Read)?, event: None, sequence: 0, last: None };
+        let p = Self { engine: Shared::map(&engine, own, Access::Write)?, client: Shared::map(&client, other, Access::Read)?, event: None, sequence: 0, last: None, meter: None };
         for (at, v) in [
             (offset_of!(EnginePage, version), VERSION),
             (offset_of!(EnginePage, capacity_frames), capacity.get()),
@@ -40,6 +43,10 @@ impl StreamPort {
             p.engine.store32(at, v);
         }
         Ok(p)
+    }
+
+    pub fn set_meter(&mut self, line: Option<Line>) {
+        self.meter = line;
     }
 
     /// The old event comes back, so that it is not closed on the mixing thread.
@@ -84,6 +91,12 @@ impl Port for StreamPort {
         self.engine.store64(offset_of!(EnginePage, counter), s.consumed);
         if s.faulted {
             self.engine.store32(offset_of!(EnginePage, state), FAULTED);
+        }
+    }
+
+    fn meter(&mut self, peaks: &Volumes) {
+        if let Some(m) = &self.meter {
+            m.write(peaks);
         }
     }
 

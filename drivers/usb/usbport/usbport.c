@@ -947,6 +947,24 @@ USBPORT_USBDStatusToNtStatus(IN PURB Urb,
     return Status;
 }
 
+/* Fails when the controller is stopped: the miniport has no registers then. */
+BOOLEAN
+NTAPI
+USBPORT_QueryFrameNumber(IN PUSBPORT_DEVICE_EXTENSION FdoExtension,
+                         OUT PULONG FrameNumber)
+{
+    PUSBPORT_REGISTRATION_PACKET Packet = &FdoExtension->MiniPortInterface->Packet;
+    BOOLEAN IsStarted;
+    KIRQL OldIrql;
+
+    KeAcquireSpinLock(&FdoExtension->MiniportSpinLock, &OldIrql);
+    IsStarted = (FdoExtension->Flags & USBPORT_FLAG_HC_STARTED) != 0;
+    *FrameNumber = IsStarted ? Packet->Get32BitFrameNumber(FdoExtension->MiniPortExt) : 0;
+    KeReleaseSpinLock(&FdoExtension->MiniportSpinLock, OldIrql);
+
+    return IsStarted;
+}
+
 NTSTATUS
 NTAPI
 USBPORT_Wait(IN PVOID MiniPortExtension,
@@ -1196,6 +1214,7 @@ USBPORT_InvalidateControllerHandler(IN PDEVICE_OBJECT FdoDevice,
 
         case USBPORT_INVALIDATE_CONTROLLER_SURPRISE_REMOVE:
             DPRINT_CORE("USBPORT_InvalidateControllerHandler: INVALIDATE_CONTROLLER_SURPRISE_REMOVE\n");
+            InterlockedOr(&FdoExtension->Aux.IsControllerGone, USBPORT_CONTROLLER_GONE);
             USBPORT_SignalTransportChange(FdoExtension,
                                           USB_REGISTER_FOR_TRANSPORT_LATENCY_CHANGE |
                                           USB_REGISTER_FOR_TRANSPORT_BANDWIDTH_CHANGE);
@@ -1797,7 +1816,7 @@ USBPORT_IsrDpcHandler(IN PDEVICE_OBJECT FdoDevice,
         else
         {
             FrameNumber = Packet->Get32BitFrameNumber(FdoExtension->MiniPortExt);
-            StateReady = FrameNumber > Endpoint->FrameNumber;
+            StateReady = FrameNumber > Endpoint->FrameNumber || FdoExtension->Aux.IsControllerGone;
         }
         KeReleaseSpinLockFromDpcLevel(&FdoExtension->MiniportSpinLock);
 
@@ -2587,6 +2606,7 @@ USBPORT_WorkerThread(IN PVOID StartContext)
     LARGE_INTEGER NewTime;
     LARGE_INTEGER RetryTime;
     BOOLEAN Retry = FALSE;
+    BOOLEAN IsStopping;
     KIRQL OldIrql;
 
     DPRINT_CORE("USBPORT_WorkerThread ...\n");
@@ -2615,8 +2635,10 @@ USBPORT_WorkerThread(IN PVOID StartContext)
         KeClearEvent(&FdoExtension->WorkerThreadEvent);
         KeReleaseSpinLock(&FdoExtension->WorkerThreadEventSpinLock, OldIrql);
 
-        /* Only after the clear: a stop that comes in between must not lose its signal. */
-        if (FdoExtension->WorkerThreadStop && !Retry)
+        /* Only after the clear, and a started controller gets a last pass for work queued before the stop. */
+        IsStopping = FdoExtension->WorkerThreadStop;
+        if (IsStopping && !Retry &&
+            !(FdoExtension->Flags & USBPORT_FLAG_HC_STARTED))
         {
             break;
         }
@@ -2638,7 +2660,7 @@ USBPORT_WorkerThread(IN PVOID StartContext)
 
         Retry = USBPORT_WorkerThreadHandler(FdoDevice);
     }
-    while (Retry || !FdoExtension->WorkerThreadStop);
+    while (Retry || !IsStopping);
 
     PsTerminateSystemThread(0);
 }
@@ -2692,6 +2714,8 @@ USBPORT_StopWorkerThread(IN PDEVICE_OBJECT FdoDevice)
     {
         return;
     }
+
+    USBPORT_FinishEndpointRemoval(FdoDevice);
 
     FdoExtension->WorkerThreadStop = TRUE;
     USBPORT_SignalWorkerThread(FdoDevice);
@@ -3027,6 +3051,9 @@ USBPORT_TimerDpc(IN PRKDPC Dpc,
     }
 
     KeReleaseSpinLock(&FdoExtension->MiniportSpinLock, OldIrql);
+
+    if (!(FdoExtension->Flags & USBPORT_FLAG_HC_SUSPEND))
+        USBPORT_CheckAbortLimit(FdoDevice);
 
     if (FdoExtension->Flags & USBPORT_FLAG_HC_POLLING)
     {

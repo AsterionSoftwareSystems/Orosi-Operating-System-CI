@@ -2046,6 +2046,8 @@ UINT WINAPI MsiEnableLogW( DWORD dwLogMode, const WCHAR *szLogFile, DWORD attrib
         if (file != INVALID_HANDLE_VALUE)
         {
             gszLogFile = wcsdup(szLogFile);
+            gLogFileMode = dwLogMode;
+            gLogFileAttributes = attributes;
             CloseHandle(file);
         }
         else ERR( "unable to enable log %s (%lu)\n", debugstr_w(szLogFile), GetLastError() );

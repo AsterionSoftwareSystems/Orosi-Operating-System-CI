@@ -297,6 +297,8 @@ SetClusterRunBits(_In_ PVolume DiskVolume,
         }
     }
 
+    if (Allocate)
+        DiskVolume->AllocatedClusters += Changed;
     if (DiskVolume->FreeClusterCountKnown)
     {
         ASSERT(!Allocate || DiskVolume->FreeClusterCount >= Changed);

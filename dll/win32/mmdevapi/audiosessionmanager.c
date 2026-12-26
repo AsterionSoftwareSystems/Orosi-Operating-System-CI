@@ -192,6 +192,10 @@ struct session_mgr
     IAudioSessionManager2 IAudioSessionManager2_iface;
     IMMDevice *device;
     LONG ref;
+#ifdef OROSI_AUDIO_CLIENT
+    /* The program has asked for the list of sessions */
+    BOOL listed;
+#endif
 };
 
 static inline struct session_mgr *impl_from_IAudioSessionManager2(IAudioSessionManager2 *iface)
@@ -236,7 +240,12 @@ static ULONG WINAPI ASM_Release(IAudioSessionManager2 *iface)
     TRACE("(%p) new ref %lu\n", This, ref);
 
     if (!ref)
+    {
+#ifdef OROSI_AUDIO_CLIENT
+        orosi_audio_unwatch_new_all(This);
+#endif
         free(This);
+    }
 
     return ref;
 }
@@ -286,6 +295,10 @@ static HRESULT WINAPI ASM_GetSessionEnumerator(IAudioSessionManager2 *iface,
 
     TRACE("(%p)->(%p).\n", This, out);
 
+#ifdef OROSI_AUDIO_CLIENT
+    This->listed = TRUE;
+    orosi_audio_listed(This);
+#endif
     return create_session_enumerator(This->device, out);
 }
 
@@ -293,16 +306,26 @@ static HRESULT WINAPI ASM_RegisterSessionNotification(IAudioSessionManager2 *ifa
                                                       IAudioSessionNotification *notification)
 {
     struct session_mgr *This = impl_from_IAudioSessionManager2(iface);
+#ifdef OROSI_AUDIO_CLIENT
+    TRACE("(%p)->(%p)\n", This, notification);
+    return orosi_audio_watch_new(This, This->device, notification, This->listed);
+#else
     FIXME("(%p)->(%p) - stub\n", This, notification);
     return E_NOTIMPL;
+#endif
 }
 
 static HRESULT WINAPI ASM_UnregisterSessionNotification(IAudioSessionManager2 *iface,
                                                         IAudioSessionNotification *notification)
 {
     struct session_mgr *This = impl_from_IAudioSessionManager2(iface);
+#ifdef OROSI_AUDIO_CLIENT
+    TRACE("(%p)->(%p)\n", This, notification);
+    return orosi_audio_unwatch_new(This, notification);
+#else
     FIXME("(%p)->(%p) - stub\n", This, notification);
     return E_NOTIMPL;
+#endif
 }
 
 static HRESULT WINAPI ASM_RegisterDuckNotification(IAudioSessionManager2 *iface,

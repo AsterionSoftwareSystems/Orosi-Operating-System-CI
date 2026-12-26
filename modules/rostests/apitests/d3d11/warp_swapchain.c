@@ -60,6 +60,9 @@ static void test_hardware_fp16_flip(void)
     IDXGIFactory2 *factory = NULL;
     DXGI_SWAP_CHAIN_DESC1 desc = {0};
     IDXGISwapChain1 *swapchain = NULL;
+    SIZE_T base;
+    long grown;
+    unsigned i;
     HRESULT hr;
 
     hr = D3D11CreateDevice(NULL, D3D_DRIVER_TYPE_HARDWARE, NULL, 0, NULL, 0, D3D11_SDK_VERSION, &device, &level, &context);
@@ -90,6 +93,23 @@ static void test_hardware_fp16_flip(void)
         ok(hr == S_OK, "Present returned %#lx.\n", hr);
         IDXGISwapChain1_Release(swapchain);
     }
+
+    desc.Width = desc.Height = 512;
+    base = working_set();
+    for (i = 0; i < 200; ++i)
+    {
+        swapchain = NULL;
+        hr = IDXGIFactory2_CreateSwapChainForHwnd(factory, (IUnknown *)device, window, &desc, NULL, NULL, &swapchain);
+        if (FAILED(hr))
+            break;
+        IDXGISwapChain1_Present(swapchain, 0, 0);
+        IDXGISwapChain1_Release(swapchain);
+        ID3D11DeviceContext_Flush(context);
+    }
+    grown = (long)(working_set() - base) / 1024;
+    printf("HW FP16 create/present/release x%u: working set grew %ld KiB\n", i, grown);
+    ok(i == 200, "FP16 swapchain %u returned %#lx.\n", i, hr);
+    ok(grown < 65536, "Working set grew by %ld KiB over 200 FP16 swapchains.\n", grown);
     IDXGIFactory2_Release(factory);
     IDXGIAdapter_Release(adapter);
     IDXGIDevice_Release(dxgi_device);
@@ -202,9 +222,6 @@ START_TEST(warp_swapchain)
                     ReleaseDC(window, dc);
                     printf("WARP format %u effect %u: presented pixel %02x%02x%02x (R,G,B), clear was ff8000 (expect G %02x)\n", Formats[i], effects[e],
                             GetRValue(pixel), GetGValue(pixel), GetBValue(pixel), want_g);
-                    /* FP16 is not encoded yet on the GL present path (the window framebuffer is not
-                     * sRGB-capable); sRGB 8-bit formats are correct. Tracked as card gl-present-fp16-encode. */
-                    todo_if(Formats[i] == DXGI_FORMAT_R16G16B16A16_FLOAT)
                     ok(GetRValue(pixel) >= 0xfc && GetGValue(pixel) + 6 >= want_g && GetGValue(pixel) <= want_g + 6 && GetBValue(pixel) <= 0x04,
                             "format %u effect %u: presented pixel R=%#x G=%#x B=%#x, expected ff%02x00 (channels swapped or wrong encoding?).\n",
                             Formats[i], effects[e], GetRValue(pixel), GetGValue(pixel), GetBValue(pixel), want_g);

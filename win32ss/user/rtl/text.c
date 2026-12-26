@@ -125,6 +125,7 @@ typedef struct tag_ellipsis_data
     int len;
     int under;
     int after;
+    int shown;  /* uiLengthDrawn counts this many characters of the line, dots included; -1: all used */
 } ellipsis_data;
 
 /*********************************************************************
@@ -684,7 +685,9 @@ static const WCHAR *TEXT_NextLineW( HDC hdc, const WCHAR *str, int *count,
     int line_fits;
     unsigned int j_in_seg;
     int ellipsified;
+    BOOL count_shown = FALSE;
     *pprefix_offset = -1;
+    pellip->shown = -1;
 
     /* For each text segment in the line */
 
@@ -770,7 +773,8 @@ static const WCHAR *TEXT_NextLineW( HDC hdc, const WCHAR *str, int *count,
          */
         word_broken = 0;
         line_fits = (num_fit >= j_in_seg);
-        if (!line_fits && (format & DT_WORDBREAK))
+        if (!line_fits && (format & DT_WORDBREAK) &&
+            !(last_line && (format & DT_END_ELLIPSIS)))
         {
             const WCHAR *s;
             unsigned int chars_used;
@@ -794,12 +798,13 @@ static const WCHAR *TEXT_NextLineW( HDC hdc, const WCHAR *str, int *count,
                                 max_seg_width, &size, *p_retstr, pellip);
             line_fits = (size.cx <= max_seg_width);
             ellipsified = 1;
+            count_shown = (pellip->after > 0) && (last_line || (format & DT_SINGLELINE));
         }
         /* NB we may end up ellipsifying a word-broken or path_ellipsified
          * string */
         if ((!line_fits && (format & DT_WORD_ELLIPSIS)) ||
             ((format & DT_END_ELLIPSIS) &&
-              ((last_line && *count) ||
+              ((last_line && !remainder_is_none_or_newline (*count, &str[i])) ||
                (remainder_is_none_or_newline (*count, &str[i]) && !line_fits))))
         {
             int before, len_ellipsis;
@@ -825,6 +830,7 @@ static const WCHAR *TEXT_NextLineW( HDC hdc, const WCHAR *str, int *count,
             }
             line_fits = (size.cx <= max_seg_width);
             ellipsified = 1;
+            count_shown = (format & DT_SINGLELINE) || ((format & DT_END_ELLIPSIS) && last_line);
         }
         /* As an optimisation if we have ellipsified and we are expanding
          * tabs and we haven't reached the end of the line we can skip to it
@@ -844,6 +850,23 @@ static const WCHAR *TEXT_NextLineW( HDC hdc, const WCHAR *str, int *count,
         }
 
         j = seg_j + j_in_seg;
+        if (count_shown)
+        {
+            /* The prefix characters before the ellipsis count as well */
+            const WCHAR *end;
+            int rest;
+            TEXT_SkipChars (&rest, &end, seg_count, str + seg_i, i - seg_i,
+                            pellip->before, !(format & DT_NOPREFIX));
+            pellip->shown = (int)(end - str);
+            /* Windows takes a prefix character right behind the shown text as well, and at least one character */
+            if (rest && *end == PREFIX && !(format & DT_NOPREFIX)) pellip->shown++;
+            if (pellip->shown == seg_i && !(format & DT_PATH_ELLIPSIS)) pellip->shown++;
+            pellip->shown += j - seg_j - pellip->before;
+            /* A path never counts more than it has */
+            if (pellip->after > 0 && pellip->shown > i) pellip->shown = i;
+            /* Neither does a line that fits in front of clipped ones */
+            if (end >= &str[i] && pellip->shown > (int)i + *count) pellip->shown = i + *count;
+        }
         if (*pprefix_offset >= seg_j + pellip->before)
         {
             *pprefix_offset = TEXT_Reprefix (str + seg_i, i - seg_i, pellip);
@@ -1080,11 +1103,11 @@ INT WINAPI DrawTextExWorker( HDC hdc,
                              LPDRAWTEXTPARAMS dtp )
 {
     SIZE size;
-    const WCHAR *strPtr;
+    const WCHAR *strPtr, *line_start;
     WCHAR *retstr, *p_retstr;
     size_t size_retstr;
     WCHAR line[MAX_BUFFER];
-    int len, lh, count=i_count;
+    int len, lh, total, count=i_count;
     TEXTMETRICW tm;
     int lmargin = 0, rmargin = 0;
     int x, y;
@@ -1137,6 +1160,8 @@ INT WINAPI DrawTextExWorker( HDC hdc,
 
     if (dtp && dtp->cbSize != sizeof(DRAWTEXTPARAMS))
         return 0;
+    if (dtp)
+        dtp->uiLengthDrawn = 0;     /* This param RECEIVES number of chars processed */
 #ifdef _WIN32K_
     if (GreGetGraphicsMode(hdc) == GM_COMPATIBLE)
     {
@@ -1173,17 +1198,17 @@ INT WINAPI DrawTextExWorker( HDC hdc,
                 else
                     rect->bottom = rect->top;
             }
-            return lh;
+            return (flags & DT_SINGLELINE) ? lh : 1;
         }
     }
 
+    total = count;
     if (dtp)
     {
         lmargin = dtp->iLeftMargin;
         rmargin = dtp->iRightMargin;
         if (!(flags & (DT_CENTER | DT_RIGHT)))
             x += lmargin;
-        dtp->uiLengthDrawn = 0;     /* This param RECEIVES number of chars processed */
     }
 
     if (flags & DT_EXPANDTABS)
@@ -1218,6 +1243,7 @@ INT WINAPI DrawTextExWorker( HDC hdc,
             last_line = !(flags & DT_NOCLIP) && y - ((flags & DT_EDITCONTROL) ? 2*lh : lh) < rect->bottom;
 	else
             last_line = !(flags & DT_NOCLIP) && y + ((flags & DT_EDITCONTROL) ? 2*lh : lh) > rect->bottom;
+	line_start = strPtr;
 	strPtr = TEXT_NextLineW(hdc, strPtr, &count, line, &len, width, flags, &size, last_line, &p_retstr, tabwidth, &prefix_offset, &ellip);
 
 #ifdef __REACTOS__
@@ -1336,9 +1362,20 @@ INT WINAPI DrawTextExWorker( HDC hdc,
 
         y += invert_y ? -lh : lh;
         if (dtp)
-            dtp->uiLengthDrawn += len;
+        {
+            if (last_line && count > 0 && (flags & (DT_PATH_ELLIPSIS | DT_SINGLELINE | DT_END_ELLIPSIS | DT_WORD_ELLIPSIS)) == DT_PATH_ELLIPSIS)
+                dtp->uiLengthDrawn = total;     /* Windows counts the clipped lines as well */
+            else if (ellip.shown >= 0)
+                dtp->uiLengthDrawn = (line_start - str) + ellip.shown;
+            else
+                dtp->uiLengthDrawn = total - count;
+        }
     }
     while (strPtr && !last_line);
+
+    /* Windows counts the empty line behind a final line break */
+    if (!(flags & (DT_SINGLELINE | DT_EDITCONTROL)) && total && (str[total - 1] == LF || str[total - 1] == CR))
+        y += invert_y ? -lh : lh;
 
     if (flags & DT_CALCRECT)
     {

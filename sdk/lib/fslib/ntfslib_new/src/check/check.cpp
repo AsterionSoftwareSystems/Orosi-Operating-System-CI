@@ -160,6 +160,7 @@ public:
 
 private:
     PVolume V;
+    ULONGLONG AllocatedAtStart = 0;
     PNtfsCheckCallback Report;
     void* ReportContext;
     PNtfsCheckResult Out;
@@ -4920,6 +4921,7 @@ VolumeCheck::Run(_In_ BOOLEAN Repair)
     if (RecordCount <= CHECK_FIRST_USER_RECORD || RecordCount > MAXULONG)
         return STATUS_FILE_CORRUPT_ERROR;
 
+    AllocatedAtStart = V->AllocatedClusters;
     UsedMap = AllocateMap(ClusterCount);
     DirectoryMap = AllocateMap(RecordCount);
     InUseMap = AllocateMap(RecordCount);
@@ -5053,6 +5055,8 @@ VolumeCheck::Run(_In_ BOOLEAN Repair)
     /* The clusters of a lost part are free only in the next pass, so that the new ones are others. */
     for (ULONG Index = 0; RepairIndexes && Stage == 1 && Index < LostPartCount; Index++)
         NextPassNeeded |= LostParts[Index].Kind == LostPartGap && !LostParts[Index].Blocked;
+    /* Clusters a repair took in this pass, such as a grown MFT, are not in UsedMap. */
+    NextPassNeeded |= V->AllocatedClusters != AllocatedAtStart;
     Status = CheckBitmap(Repair);
     if (NT_SUCCESS(Status))
         Status = CheckSecurityIndexes();

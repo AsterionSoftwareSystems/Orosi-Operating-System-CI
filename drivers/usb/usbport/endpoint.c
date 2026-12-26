@@ -881,6 +881,15 @@ MiniportCloseEndpoint(IN PDEVICE_OBJECT FdoDevice,
     Packet->CloseEndpoint(FdoExtension->MiniPortExt,
                           Endpoint + 1,
                           IsDoDisablePeriodic);
+
+    if ((Packet->MiniPortFlags & USB_MINIPORT_FLAGS_CLOSE_STATE) &&
+        Packet->GetEndpointState(FdoExtension->MiniPortExt, Endpoint + 1) == USBPORT_ENDPOINT_UNKNOWN)
+    {
+        /* The miniport has not released the memory of this endpoint */
+        DPRINT1("MiniportCloseEndpoint: the miniport keeps the memory of endpoint %p\n", Endpoint);
+        Endpoint->HeaderBuffer = NULL;
+    }
+
     KeReleaseSpinLock(&FdoExtension->MiniportSpinLock, OldIrql);
 }
 
@@ -956,6 +965,12 @@ USBPORT_ClosePipe(IN PUSBPORT_DEVICE_HANDLE DeviceHandle,
     }
 
     KeReleaseSpinLock(&FdoExtension->EndpointListSpinLock, OldIrql);
+
+    if (USBPORT_EndpointHasQueuedTransfers(FdoDevice, Endpoint, NULL))
+    {
+        USBPORT_AbortEndpoint(FdoDevice, Endpoint, NULL);
+        USBPORT_FlushMapTransfers(FdoDevice);
+    }
 
     while (TRUE)
     {
@@ -1919,6 +1934,114 @@ USBPORT_ReopenPipe(IN PDEVICE_OBJECT FdoDevice,
     return Status;
 }
 
+static
+BOOLEAN
+USBPORT_IsRemovalPending(IN PUSBPORT_ENDPOINT Endpoint)
+{
+    BOOLEAN IsPending;
+    KIRQL OldIrql;
+
+    KeAcquireSpinLock(&Endpoint->StateChangeSpinLock, &OldIrql);
+    IsPending = Endpoint->StateNext == USBPORT_ENDPOINT_REMOVE &&
+                Endpoint->StateLast < USBPORT_ENDPOINT_REMOVE;
+    KeReleaseSpinLock(&Endpoint->StateChangeSpinLock, OldIrql);
+
+    return IsPending;
+}
+
+/* The caller has to release PinCount of the returned endpoint. */
+static
+PUSBPORT_ENDPOINT
+USBPORT_FindPendingRemoval(IN PUSBPORT_DEVICE_EXTENSION FdoExtension)
+{
+    PUSBPORT_ENDPOINT Found = NULL;
+    PUSBPORT_ENDPOINT Endpoint;
+    PLIST_ENTRY Entry;
+    KIRQL OldIrql;
+
+    KeAcquireSpinLock(&FdoExtension->EndpointListSpinLock, &OldIrql);
+
+    for (Entry = FdoExtension->EndpointList.Flink;
+         Entry != &FdoExtension->EndpointList;
+         Entry = Entry->Flink)
+    {
+        Endpoint = CONTAINING_RECORD(Entry, USBPORT_ENDPOINT, EndpointLink);
+
+        if (USBPORT_IsRemovalPending(Endpoint))
+        {
+            InterlockedIncrement(&Endpoint->PinCount);
+            Found = Endpoint;
+            break;
+        }
+    }
+
+    KeReleaseSpinLock(&FdoExtension->EndpointListSpinLock, OldIrql);
+
+    return Found;
+}
+
+VOID
+NTAPI
+USBPORT_FinishEndpointRemoval(IN PDEVICE_OBJECT FdoDevice)
+{
+    PUSBPORT_DEVICE_EXTENSION FdoExtension = FdoDevice->DeviceExtension;
+    PUSBPORT_ENDPOINT Endpoint;
+    ULONGLONG Deadline;
+    KIRQL OldIrql;
+
+    Deadline = KeQueryInterruptTime() + USBPORT_ENDPOINT_REMOVE_TIMEOUT_MS * 10000ULL;
+
+    while ((Endpoint = USBPORT_FindPendingRemoval(FdoExtension)) != NULL)
+    {
+        InterlockedDecrement(&Endpoint->PinCount);
+
+        if (KeQueryInterruptTime() >= Deadline)
+            break;
+
+        USBPORT_Wait(FdoDevice, 1);
+    }
+
+    if (!Endpoint)
+        return;
+
+    /* A state change handler can hold an endpoint that is on no list, so keep the handlers out. */
+    for (;;)
+    {
+        KeRaiseIrql(DISPATCH_LEVEL, &OldIrql);
+        if (InterlockedCompareExchange(&FdoExtension->IsrDpcHandlerCounter, 0, -1) == -1)
+            break;
+        KeLowerIrql(OldIrql);
+        USBPORT_Wait(FdoDevice, 1);
+    }
+
+    while ((Endpoint = USBPORT_FindPendingRemoval(FdoExtension)) != NULL)
+    {
+        KeAcquireSpinLockAtDpcLevel(&Endpoint->EndpointSpinLock);
+        USBPORT_PurgeEndpointStateChange(Endpoint);
+
+        if (USBPORT_IsRemovalPending(Endpoint))
+        {
+            DPRINT1("USBPORT_FinishEndpointRemoval: the memory of endpoint %p is kept\n", Endpoint);
+
+            /* No frame has passed, so the controller may still read this memory: it is never given back. */
+            Endpoint->HeaderBuffer = NULL;
+            InterlockedOr((volatile LONG *)&Endpoint->Flags, ENDPOINT_FLAG_NUKE);
+
+            KeAcquireSpinLockAtDpcLevel(&Endpoint->StateChangeSpinLock);
+            Endpoint->StateLast = USBPORT_ENDPOINT_REMOVE;
+            KeReleaseSpinLockFromDpcLevel(&Endpoint->StateChangeSpinLock);
+        }
+
+        KeReleaseSpinLockFromDpcLevel(&Endpoint->EndpointSpinLock);
+
+        USBPORT_InvalidateEndpointHandler(FdoDevice, Endpoint, INVALIDATE_ENDPOINT_WORKER_THREAD);
+        InterlockedDecrement(&Endpoint->PinCount);
+    }
+
+    InterlockedDecrement(&FdoExtension->IsrDpcHandlerCounter);
+    KeLowerIrql(OldIrql);
+}
+
 BOOLEAN
 NTAPI
 USBPORT_FlushClosedEndpointList(IN PDEVICE_OBJECT FdoDevice)
@@ -2064,6 +2187,20 @@ USBPORT_InvalidateEndpointHandler(IN PDEVICE_OBJECT FdoDevice,
     }
 }
 
+static
+ULONG
+USBPORT_GetIsoFrameCount(IN PUSBPORT_ENDPOINT Endpoint,
+                         IN ULONG NumberOfPackets)
+{
+    PUSBPORT_ENDPOINT_PROPERTIES EndpointProperties = &Endpoint->EndpointProperties;
+
+    if (EndpointProperties->DeviceSpeed != UsbHighSpeed)
+        return NumberOfPackets;
+
+    /* The period of a high-speed endpoint is in microframes */
+    return (NumberOfPackets * EndpointProperties->Period + USB2_MICROFRAMES - 1) / USB2_MICROFRAMES;
+}
+
 ULONG
 NTAPI
 USBPORT_DmaEndpointPaused(IN PDEVICE_OBJECT FdoDevice,
@@ -2122,7 +2259,8 @@ USBPORT_DmaEndpointPaused(IN PDEVICE_OBJECT FdoDevice,
                 Urb = Transfer->Urb;
 
                 Frame = Urb->UrbIsochronousTransfer.StartFrame +
-                        Urb->UrbIsochronousTransfer.NumberOfPackets;
+                        USBPORT_GetIsoFrameCount(Endpoint,
+                                                 Urb->UrbIsochronousTransfer.NumberOfPackets);
 
                 KeAcquireSpinLock(&FdoExtension->MiniportSpinLock, &OldIrql);
                 CurrentFrame = Packet->Get32BitFrameNumber(FdoExtension->MiniPortExt);
@@ -2134,8 +2272,10 @@ USBPORT_DmaEndpointPaused(IN PDEVICE_OBJECT FdoDevice,
                 }
             }
 
+            /* A USB 3 miniport keeps its own list of the transfers, so it always has to give one back. */
             if ((Transfer->Flags & TRANSFER_FLAG_SUBMITED) &&
-                 !(Endpoint->Flags & ENDPOINT_FLAG_NUKE))
+                (!(Endpoint->Flags & ENDPOINT_FLAG_NUKE) ||
+                 (Packet->MiniPortFlags & USB_MINIPORT_FLAGS_USB3)))
             {
                 KeAcquireSpinLock(&FdoExtension->MiniportSpinLock, &OldIrql);
 

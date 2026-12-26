@@ -9,20 +9,24 @@
 
 use crate::engine::{Engine, Fault};
 use crate::endpoints::Endpoints;
+use orosi_audio_engine::mixer::Place;
 use crate::hub::{progress, Device, DeviceNumber, Error, Host, Hub, Mark, NoPin, Note, Order};
 use crate::limits::{Limits, Use, Who, REQUESTS, REQUEST_SHARES};
 use crate::list::{Name, LONGEST};
 use crate::programs::{Left, Program, Programs};
 use crate::queue::Queue;
+use crate::sessions::{self, Asker, Level, News, Path, Sessions};
 use crate::times::SLICE;
+use crate::wire;
 use core::mem::offset_of;
 use core::num::{NonZeroU32, NonZeroU64};
 use orosi_audio_proto::format::{Format, MAX_BYTES};
 use orosi_audio_proto::layout::{EnginePage, FAULTED, INVALIDATED, PAGE};
-use orosi_audio_proto::message::{Answer, Command, Flow, HandleNumber};
-use orosi_audio_win::caller::{give, take_event, Binding, Caller, User, View};
+use orosi_audio_proto::message::{Answer, Command, Flow, HandleNumber, VOLUMES};
+use orosi_audio_win::caller::{give, new_guid, program_path, take_event, Binding, Caller, User, View};
 use orosi_audio_win::child::Rights;
 use orosi_audio_win::handle::{Event, Handle};
+use orosi_audio_win::levels::Levels;
 use orosi_audio_win::lock::{Lock, Once};
 use orosi_audio_win::rpc::{allocate, end, free, serve, stop_listening, Connections, Interface};
 use orosi_audio_win::shared::{section, Access, Shared};
@@ -33,14 +37,19 @@ use orosi_audio_win::wait::{milliseconds, wait};
 const PARTS: usize = 10;
 /// Ended programs that are cleaned up in one go, so that programs that come and go do not keep the hub busy.
 const GONE: usize = 32;
+/// While a device is being opened or closed, the engine is asked this often, in milliseconds.
+const SOON: u32 = 10;
 
 const ENDPOINT: &str = "OrosiAudio";
 /// Every program may play: also restricted ones, those in an AppContainer, and those with the lowest integrity. What it may
 /// do is decided for each request.
 const ENDPOINT_ACCESS: &str = "D:P(A;;GRGW;;;WD)(A;;GRGW;;;RC)(A;;GRGW;;;AC)(A;;GRGW;;;S-1-15-2-2)(A;;GA;;;SY)S:(ML;;NW;;;S-1-16-0)";
-const CONNECTIONS: Connections = Connections { process: 8, user: 256, weak_user: 64, all: 512 };
+const CONNECTIONS: Connections = Connections { process: 8, user: 128, weak_user: 64, all: 512 };
 
-struct System(&'static Endpoints);
+/// Locked only for moments and never while something else is waited for. Where both are needed, the programs are locked first.
+static SESSIONS: Lock<Sessions> = Lock::new(Sessions::new());
+
+struct System(&'static Endpoints, &'static Option<(Handle, Levels)>);
 
 /// Handles and memory of one stream.
 struct Objects {
@@ -62,30 +71,43 @@ impl Host for System {
         engine.ask(command)
     }
 
+    fn give_levels(&mut self, engine: &Engine) -> Option<HandleNumber> {
+        engine.give(&self.1.as_ref()?.0, Rights::WriteSection).ok()
+    }
+
     fn device(&mut self, number: DeviceNumber) -> Option<Device> {
         self.0.device(number)
     }
 
-    fn pin(&mut self, engine: &Engine, number: DeviceNumber, device: &Device) -> Result<HandleNumber, NoPin> {
-        self.0.pin(engine.child().process(), number, device)
+    fn begin_pin(&mut self, engine: &Engine, number: DeviceNumber, device: &Device) -> Result<(), NoPin> {
+        self.0.begin_pin(engine.child().process(), number, device)
+    }
+
+    fn pin(&mut self) -> Option<Result<HandleNumber, NoPin>> {
+        self.0.pin()
+    }
+
+    fn forget_pin(&mut self) {
+        self.0.forget_pin();
     }
 
     fn note(&mut self, what: Note) {
         self.0.note(what);
     }
 
-    fn device_leaves(&mut self) -> Option<DeviceNumber> {
-        self.0.due()
+    fn device_leaves(&mut self, at: usize) -> Option<DeviceNumber> {
+        self.0.due(at)
     }
 
     fn device_closed(&mut self, number: DeviceNumber, now: u64) {
         self.0.closed(number, now);
     }
 
-    fn end(&mut self, engine: &Engine) {
+    fn end(&mut self, engine: &Engine) -> Option<u32> {
         engine.child().end();
         // so that it does not write into the page after `invalidate`; a stuck one is waited for elsewhere
         engine.child().has_ended(SLICE);
+        engine.child().own_exit()
     }
 
     fn ended(&mut self, engine: &Engine, ms: u32) -> bool {
@@ -127,10 +149,18 @@ impl Host for System {
 
 struct Connected {
     process: Handle,
+    process_id: u32,
     user: User,
+    windows_session: u32,
     weak: bool,
     boxed: bool,
     may_record: bool,
+    /// only what its own Windows session plays
+    may_record_own: bool,
+    /// an AppContainer with the microphone capability; without it, its own session reaches it as silence
+    microphone: bool,
+    /// set when a session that the program may see is new, different or gone
+    news: Option<Event>,
 }
 
 impl Program for Connected {
@@ -143,7 +173,11 @@ impl Program for Connected {
     fn also(&mut self, other: Self) {
         self.weak |= other.weak;
         self.boxed |= other.boxed;
-        self.may_record &= other.may_record;
+        let some = |may: bool, own: bool| may || own;
+        let both = self.may_record && other.may_record;
+        self.may_record_own = !both && some(self.may_record, self.may_record_own) && some(other.may_record, other.may_record_own);
+        self.may_record = both;
+        self.microphone &= other.microphone;
     }
     fn has_ended(&self) -> bool {
         self.process.is_signaled()
@@ -154,10 +188,22 @@ enum Request {
     /// Without a number: the first device.
     Open { device: Option<DeviceNumber>, flow: Flow, format: Format, capacity: NonZeroU32 },
     Order { stream: NonZeroU64, order: Order },
+    Volumes { stream: NonZeroU64, own: [Level; VOLUMES] },
     Event { stream: NonZeroU64, event: Event },
     Close { stream: NonZeroU64 },
     Take { device: DeviceNumber },
     GiveBack { device: DeviceNumber },
+}
+
+impl Request {
+    /// The same once more, if it may have to wait for a device.
+    fn again(&self) -> Option<Self> {
+        match *self {
+            Self::Open { device, flow, format, capacity } => Some(Self::Open { device, flow, format, capacity }),
+            Self::Take { device } => Some(Self::Take { device }),
+            _ => None,
+        }
+    }
 }
 
 /// Number of the stream and of the two handles in the program.
@@ -187,6 +233,8 @@ struct Service {
     stopping: Lock<bool>,
     thread: Lock<Option<Thread>>,
     endpoints: Endpoints,
+    /// Without them the meters show nothing, and everything else works.
+    levels: Option<(Handle, Levels)>,
 }
 
 static SERVICE: Once<Service> = Once::new();
@@ -216,7 +264,7 @@ impl Service {
 
     fn leave(&self, hub: &mut Hub<System>, program: u64, left: Left) {
         let _ = match left {
-            Left::Stream(stream) => hub.close(program, stream, milliseconds()),
+            Left::Stream(stream) => close(hub, program, stream, milliseconds()),
             Left::Device(device) => hub.give_back(program, device),
         };
         self.room.set();
@@ -255,20 +303,63 @@ impl Service {
         event
     }
 
+    /// Works on the sessions as this program. They need no engine, so nobody waits for the hub.
+    fn sessions<T>(&self, program: u64, f: impl FnOnce(&mut Sessions, &Asker) -> Result<T, sessions::Error>) -> Result<T, Error> {
+        let run = |c: &Connected, who: Who| f(&mut SESSIONS.lock(), &Asker { who, windows_session: c.windows_session, others: c.may_record });
+        self.programs.lock().with(program, run).ok_or(Error::Unknown)?.map_err(|e| match e {
+            sessions::Error::Unknown => Error::Unknown,
+            sessions::Error::Value => Error::BadRequest,
+            sessions::Error::Full => Error::Memory,
+        })
+    }
+
+    /// Tells programs about sessions that are new, different or gone. What it is they ask for themselves.
+    fn tell(&self, ended: Option<News>) {
+        let mut news = ended;
+        loop {
+            let Some(n) = news.or_else(|| SESSIONS.lock().news()) else { return };
+            self.programs.lock().each(|c, who| {
+                if n.is_for(&Asker { who, windows_session: c.windows_session, others: c.may_record }) {
+                    c.news.iter().for_each(Event::set);
+                }
+            });
+            news = None;
+        }
+    }
+
+    fn open_session(&self, program: u64, wanted: &wire::OpenSession) -> Result<u64, Error> {
+        let wanted = wanted.parse().map_err(|_| Error::BadRequest)?;
+        let (process, process_id) = self.programs.lock().with(program, |c, _| (c.process.duplicate(), c.process_id)).ok_or(Error::Unknown)?;
+        let process = process.map_err(|_| Error::Memory)?;
+        let mut path = [0; 260];
+        let n = program_path(&process, &mut path);
+        let path = path.get(..n).and_then(Path::new).unwrap_or(Path::EMPTY);
+        let group = new_guid().map_err(|_| Error::Memory)?;
+        self.sessions(program, |all, a| all.open(a, &wanted, process_id, path, group))
+    }
+
     /// The thread of the hub. It never closes a handle that a program has chosen, because that can wait without a limit.
     fn run(&'static self) {
         // so that it still notices an engine that uses up the processor
         set_priority(Priority::Highest);
-        let mut hub = Hub::new(System(&self.endpoints));
+        let mut hub = Hub::new(System(&self.endpoints, &self.levels));
         let mut part = 0usize;
         let mut next = milliseconds();
         loop {
-            wait(&self.work, SLICE);
+            wait(&self.work, if hub.is_waiting() { SOON } else { SLICE });
             let stopping = *self.stopping.lock();
             loop {
+                hub.advance(milliseconds());
+                if hub.has_changed() || stopping {
+                    self.queue.lock().again();
+                }
                 let Some((place, (program, request))) = self.take() else { break };
+                let again = request.again();
                 let r = if stopping { Err(Error::NotRunning) } else { self.carry_out(&mut hub, program, request) };
-                self.queue.lock().answer(place, r);
+                match again.filter(|_| matches!(r, Err(Error::Later))) {
+                    Some(request) => self.queue.lock().later(place, (program, request)),
+                    None => self.queue.lock().answer(place, r),
+                }
                 if let Some(Some(e)) = self.answered.get(place) {
                     e.set();
                 }
@@ -292,20 +383,38 @@ impl Service {
             let gone = self.programs.lock().next_gone();
             let Some(number) = gone else { break };
             hub.gone(number, milliseconds());
+            let ended = SESSIONS.lock().end_of(number);
             let program = self.programs.lock().remove(number);
             drop(program);
+            if ended.is_some() {
+                self.tell(ended);
+            }
         }
         for _ in 0..GONE {
             let left = self.programs.lock().next_left();
             let Some((number, left)) = left else { break };
             self.leave(hub, number, left);
         }
+        self.tell(None);
         let now = milliseconds();
         if now < *next {
             return;
         }
         *next = now.saturating_add(u64::from(SLICE));
         hub.slice(now);
+        if *part == 0 {
+            SESSIONS.lock().look(|program, stream| hub.runs(program, stream));
+        }
+        let mut after = 0;
+        loop {
+            let next = SESSIONS.lock().waiting(after);
+            let Some((program, stream)) = next else { break };
+            after = stream;
+            if let Some(stream) = NonZeroU64::new(stream) {
+                // one that fails is sent again in the next slice
+                let _ = send_volumes(hub, program, stream, now);
+            }
+        }
         self.programs.lock().look(*part, PARTS);
         *part = part.wrapping_add(1) % PARTS;
     }
@@ -316,32 +425,56 @@ impl Service {
         }
         let now = milliseconds();
         // a copy, so that the table is not locked while the engine works
-        let (user, weak, boxed, may_record, process) =
-            self.programs.lock().with(program, |p, _| (p.user, p.weak, p.boxed, p.may_record, p.process.duplicate())).ok_or(Error::Unknown)?;
+        let (user, weak, boxed, may_record, may_record_own, microphone, windows_session, process) = self
+            .programs
+            .lock()
+            .with(program, |p, _| (p.user, p.weak, p.boxed, p.may_record, p.may_record_own, p.microphone, p.windows_session, p.process.duplicate()))
+            .ok_or(Error::Unknown)?;
         match request {
             // It hears every program of the computer.
-            Request::Open { flow, .. } if flow != Flow::Playback && !may_record => Err(Error::NoRight),
+            Request::Open { flow: Flow::Capture, .. } if !may_record => Err(Error::NoRight),
+            // An AppContainer hears only its own Windows session, as on Windows 11.
+            Request::Open { flow: Flow::Loopback, .. } if !may_record && !may_record_own => Err(Error::NoRight),
             Request::Open { device, flow, format, capacity } => {
                 let process = process.map_err(|_| Error::Memory)?;
                 let device = device.or_else(|| self.endpoints.first()).ok_or(Error::NoDevice)?;
-                let (stream, period, objects) = hub.open(Who { process: program, user: user.sid(), weak }, device, flow, format, capacity, now)?;
+                let own_session = flow == Flow::Loopback && !may_record;
+                // Windows 11 opens it with and without the capability; real sound without it is not measured, so it is silence
+                let hears = Place { session: Some(windows_session), own_session, silent: own_session && !microphone };
+                let (stream, period, objects) = hub.open_in(Who { process: program, user: user.sid(), weak }, hears, device, flow, format, capacity, now)?;
                 let engine_section = give(&process, &objects.engine_section, View::Read);
                 let client_section = give(&process, &objects.client_section, View::ReadWrite);
-                if let (Ok(e), Ok(c)) = (engine_section, client_section) {
+                let known = flow != Flow::Playback || SESSIONS.lock().add_stream(program, stream.get(), device.get()).is_ok();
+                if let (Ok(e), Ok(c), true) = (engine_section, client_section, known) {
                     return Ok(Opened { stream: stream.get(), engine_section: e.get(), client_section: c.get(), period });
                 }
                 // If there is one handle, the program keeps it. Its number may stand for something else by now.
-                let _ = hub.close(program, stream, now);
+                let _ = close(hub, program, stream, now);
                 Err(Error::Memory)
             }
-            Request::Order { stream, order } => hub.order(program, stream, order, now).map(|()| Opened::default()),
+            Request::Volumes { stream, own } => {
+                // a recording has none
+                if SESSIONS.lock().volumes(program, stream.get(), own).is_err() {
+                    return hub.order(program, stream, Order::Look, now).map(|()| Opened::default());
+                }
+                send_volumes(hub, program, stream, now).map(|()| Opened::default())
+            }
+            Request::Order { stream, order } => {
+                if order == Order::Start {
+                    // it must not play louder than wanted
+                    send_volumes(hub, program, stream, now)?;
+                }
+                let r = hub.order(program, stream, order, now);
+                SESSIONS.lock().runs(program, stream.get(), hub.runs(program, stream.get()));
+                r.map(|()| Opened::default())
+            }
             Request::Event { stream, event } => {
                 let objects = hub.stream_mut(program, stream)?;
                 // the old event is still in the engine until the new one has arrived there, which holds its own handle
                 objects.event = Some(event);
                 hub.order(program, stream, Order::Event, now).map(|()| Opened::default())
             }
-            Request::Close { stream } => hub.close(program, stream, now).map(|()| Opened::default()),
+            Request::Close { stream } => close(hub, program, stream, now).map(|()| Opened::default()),
             // On Windows programs with low integrity may do this too. What it does for an AppContainer is not measured yet.
             Request::Take { .. } if boxed => Err(Error::NotAllowed),
             Request::Take { device } => hub.take(Who { process: program, user: user.sid(), weak }, device, now).map(|()| Opened::default()),
@@ -350,10 +483,28 @@ impl Service {
     }
 }
 
+fn close(hub: &mut Hub<System>, program: u64, stream: NonZeroU64, now: u64) -> Result<(), Error> {
+    SESSIONS.lock().remove_stream(program, stream.get());
+    hub.close(program, stream, now)
+}
+
+/// Sends the volumes of the stream if the engine does not have them yet.
+fn send_volumes(hub: &mut Hub<System>, program: u64, stream: NonZeroU64, now: u64) -> Result<(), Error> {
+    // the lock is not held while the engine works
+    let volumes = SESSIONS.lock().to_send(program, stream.get());
+    let Some(volumes) = volumes else { return Ok(()) };
+    let r = hub.order(program, stream, Order::Volumes(volumes), now);
+    // for one that is gone there is nothing to send again
+    if r.is_err() && !matches!(r, Err(Error::Unknown | Error::Invalidated)) {
+        SESSIONS.lock().not_sent(program, stream.get());
+    }
+    r
+}
+
 /// The codes that programs get from the audio functions of Windows.
 fn code(e: Error) -> i32 {
     let c: u32 = match e {
-        Error::Streams | Error::NoDevice => 0x8889_000F, // AUDCLNT_E_ENDPOINT_CREATE_FAILED
+        Error::Streams | Error::NoDevice | Error::Later => 0x8889_000F, // AUDCLNT_E_ENDPOINT_CREATE_FAILED
         Error::Taken => 0x8889_000A,       // AUDCLNT_E_DEVICE_IN_USE
         Error::Memory => 0x8007_000E,      // E_OUTOFMEMORY
         Error::NotRunning => 0x8889_0010,  // AUDCLNT_E_SERVICE_NOT_RUNNING
@@ -419,7 +570,9 @@ fn start() -> Result<(), u32> {
         stopping: Lock::new(false),
         thread: Lock::new(None),
         endpoints: Endpoints::new().map_err(|e| e.0)?,
+        levels: Levels::new().ok(),
     };
+    SESSIONS.lock().begin_after(milliseconds().wrapping_shl(20));
     let service = SERVICE.set(service).map_err(|_| 1056u32)?;
     let thread = Thread::start(|| {
         if let Some(s) = SERVICE.get() {
@@ -431,7 +584,7 @@ fn start() -> Result<(), u32> {
     // it is never waited for, because a driver may hold it
     Thread::start(|| {
         if let Some(s) = SERVICE.get() {
-            s.endpoints.run();
+            s.endpoints.run(&s.work);
         }
     })
     .map_err(|e| e.0)?;
@@ -499,7 +652,7 @@ mod exports {
             Ok(c) => c,
             Err(e) => return (0x8007_0000 | (e.0 & 0xFFFF)) as i32, // HRESULT_FROM_WIN32
         };
-        let number = s.programs.lock().connect(c.process_id, Connected { process: c.process, user: c.user, weak: c.weak, boxed: c.boxed, may_record: c.may_record });
+        let number = s.programs.lock().connect(c.process_id, Connected { process: c.process, process_id: c.process_id, user: c.user, windows_session: c.session, weak: c.weak, boxed: c.boxed, may_record: c.may_record, may_record_own: c.may_record_own, microphone: c.microphone, news: None });
         match number.and_then(|n| usize::try_from(n).ok()) {
             Some(n) => {
                 // SAFETY: as promised by the caller.
@@ -551,7 +704,7 @@ mod exports {
         }
     }
 
-    /// Start, stop, reset, volume (`value` is a 32-bit float) and event (`value` is the number of a handle).
+    /// Start, stop, reset, look and event (`value` is the number of a handle).
     #[no_mangle]
     pub extern "C" fn AudioOrder(program: Context, stream: u64, order: u32, value: u32) -> i32 {
         let Some(s) = SERVICE.get() else { return code(Error::NotRunning) };
@@ -560,7 +713,7 @@ mod exports {
             1 => Request::Order { stream, order: Order::Start },
             2 => Request::Order { stream, order: Order::Stop },
             3 => Request::Order { stream, order: Order::Reset },
-            4 => Request::Order { stream, order: Order::Gain(f32::from_bits(value)) },
+            4 => Request::Order { stream, order: Order::Look },
             5 => match s.copy_event(program as usize as u64, value) {
                 Ok(event) => Request::Event { stream, event },
                 Err(e) => return code(e),
@@ -570,11 +723,200 @@ mod exports {
         result(s.ask(program as usize as u64, request))
     }
 
+    /// # Safety
+    /// Called by the RPC runtime with eight 32-bit floats.
+    #[no_mangle]
+    pub unsafe extern "C" fn AudioVolumes(program: Context, stream: u64, volumes: *const [u32; VOLUMES]) -> i32 {
+        // SAFETY: as promised by the caller.
+        let volumes = unsafe { volumes.read() }.map(f32::from_bits);
+        let Some(s) = SERVICE.get() else { return code(Error::NotRunning) };
+        let Some(stream) = NonZeroU64::new(stream) else { return code(Error::Unknown) };
+        let mut own = [Level::FULL; VOLUMES];
+        for (to, v) in own.iter_mut().zip(volumes) {
+            let Some(l) = Level::new(v) else { return code(Error::BadRequest) };
+            *to = l;
+        }
+        result(s.ask(program as usize as u64, Request::Volumes { stream, own }))
+    }
+
     #[no_mangle]
     pub extern "C" fn AudioClose(program: Context, stream: u64) -> i32 {
         let Some(s) = SERVICE.get() else { return code(Error::NotRunning) };
         let Some(stream) = NonZeroU64::new(stream) else { return code(Error::Unknown) };
         result(s.ask_to_leave(program as usize as u64, Left::Stream(stream)))
+    }
+
+    /// Puts a stream into a session, whose volume it then has too.
+    #[no_mangle]
+    pub extern "C" fn AudioJoin(program: Context, stream: u64, session: u64) -> i32 {
+        let Some(s) = SERVICE.get() else { return code(Error::NotRunning) };
+        let p = program as usize as u64;
+        let r = s.sessions(p, |all, _| all.join(p, stream, session));
+        s.tell(None);
+        r.map_or_else(code, |()| 0)
+    }
+
+    /// Returns the number of the program's own session, a new one if there is none.
+    ///
+    /// # Safety
+    /// Called by the RPC runtime, which has checked the context and made both.
+    #[no_mangle]
+    pub unsafe extern "C" fn AudioSessionOpen(program: Context, request: *const wire::OpenSession, session: *mut u64) -> i32 {
+        // SAFETY: as promised by the caller. It is not written while the call lasts.
+        let q = unsafe { &*request };
+        let Some(s) = SERVICE.get() else { return code(Error::NotRunning) };
+        match s.open_session(program as usize as u64, q) {
+            Ok(n) => {
+                s.tell(None);
+                // SAFETY: as promised by the caller.
+                unsafe { session.write(n) };
+                0
+            }
+            Err(e) => code(e),
+        }
+    }
+
+    /// Sessions on this device whose numbers come after `after`. Less than the most: that was all.
+    ///
+    /// # Safety
+    /// Called by the RPC runtime, which has checked the context and made the rest.
+    #[no_mangle]
+    pub unsafe extern "C" fn AudioSessionList(program: Context, device: *const [u16; 64], after: u64, numbers: *mut [u64; wire::NUMBERS], count: *mut u32) -> i32 {
+        // SAFETY: as promised by the caller. It is not written while the call lasts.
+        let device = unsafe { &*device };
+        let Some(s) = SERVICE.get() else { return code(Error::NotRunning) };
+        let p = program as usize as u64;
+        // measured for an AppContainer
+        if s.programs.lock().with(p, |c, _| c.boxed) == Some(true) {
+            return code(Error::NoRight);
+        }
+        let Some(device) = sessions::Device::new(device).filter(|_| device.contains(&0)) else { return code(Error::BadRequest) };
+        let mut found = [0; wire::NUMBERS];
+        match s.sessions(p, |all, a| Ok(all.list(a, &device, after, &mut found))) {
+            Ok(n) => {
+                // SAFETY: as promised by the caller.
+                unsafe {
+                    numbers.write(found);
+                    count.write(n as u32);
+                }
+                0
+            }
+            Err(e) => code(e),
+        }
+    }
+
+    /// # Safety
+    /// Called by the RPC runtime, which has checked the context and made the place for the result.
+    #[no_mangle]
+    pub unsafe extern "C" fn AudioSessionRead(program: Context, session: u64, reply: *mut wire::SessionReply) -> i32 {
+        let Some(s) = SERVICE.get() else { return code(Error::NotRunning) };
+        let p = program as usize as u64;
+        match s.sessions(p, |all, a| all.read(a, session).map(|s| (wire::SessionReply::from(s), s.owner()))) {
+            Ok((mut r, owner)) => {
+                let programs = s.programs.lock();
+                let user = |n| programs.with(n, |c, _| c.user);
+                r.same_user = u32::from(user(p).is_some() && user(p) == user(owner));
+                drop(programs);
+                // SAFETY: as promised by the caller.
+                unsafe { reply.write(r) };
+                0
+            }
+            Err(e) => code(e),
+        }
+    }
+
+    /// The peaks of a session before its volumes, or if there is no number, of everything that a device plays.
+    ///
+    /// # Safety
+    /// Called by the RPC runtime, which has checked the context and made the rest.
+    #[no_mangle]
+    pub unsafe extern "C" fn AudioLevels(program: Context, session: u64, device: *const [u16; 64], channels: *mut u32, peaks: *mut [u32; sessions::CHANNELS]) -> i32 {
+        // SAFETY: as promised by the caller. It is not written while the call lasts.
+        let device = unsafe { &*device };
+        let Some(s) = SERVICE.get() else { return code(Error::NotRunning) };
+        let p = program as usize as u64;
+        let table = s.levels.as_ref().map(|l| &l.1);
+        let r = if session != 0 {
+            s.sessions(p, |all, a| all.levels(a, session, |n| table?.stream(n).map(|p| p.values)))
+        } else if let Some(device) = sessions::Device::new(device).filter(|_| device.contains(&0)) {
+            // it says how loud every program of the computer is, so the rule is that for a recording of it
+            match s.programs.lock().with(p, |c, _| c.may_record) {
+                Some(true) => {
+                    let stream = SESSIONS.lock().plays_on(&device);
+                    let p = stream.and_then(|n| table?.device_of(n)).unwrap_or_default();
+                    Ok((p.channels as usize, p.values))
+                }
+                Some(false) => Err(Error::NoRight),
+                None => Err(Error::Unknown),
+            }
+        } else {
+            Err(Error::BadRequest)
+        };
+        match r {
+            Ok((n, values)) => {
+                // SAFETY: as promised by the caller.
+                unsafe {
+                    channels.write(n as u32);
+                    peaks.write(values.map(f32::to_bits));
+                }
+                0
+            }
+            Err(e) => code(e),
+        }
+    }
+
+    /// # Safety
+    /// As for `AudioSessionRead`.
+    #[no_mangle]
+    pub unsafe extern "C" fn AudioSessionText(program: Context, session: u64, kind: u32, text: *mut [u16; wire::LONGEST]) -> i32 {
+        let Some(s) = SERVICE.get() else { return code(Error::NotRunning) };
+        match s.sessions(program as usize as u64, |all, a| all.read(a, session).and_then(|s| wire::read_text(s, kind))) {
+            Ok(t) => {
+                // SAFETY: as promised by the caller.
+                unsafe { text.write(t) };
+                0
+            }
+            Err(e) => code(e),
+        }
+    }
+
+    fn change_session(program: Context, session: u64, change: Result<sessions::Change, sessions::Error>, context: sessions::Guid) -> i32 {
+        let Some(s) = SERVICE.get() else { return code(Error::NotRunning) };
+        let r = s.sessions(program as usize as u64, |all, a| all.change(a, session, &change?, context));
+        s.tell(None);
+        r.map_or_else(code, |_| 0)
+    }
+
+    /// From now on the event is set when there is something new about sessions that the program may see. It replaces the one before.
+    #[no_mangle]
+    pub extern "C" fn AudioSessionNotices(program: Context, event: u32) -> i32 {
+        let Some(s) = SERVICE.get() else { return code(Error::NotRunning) };
+        let p = program as usize as u64;
+        let event = match s.copy_event(p, event) {
+            Ok(e) => e,
+            Err(e) => return code(e),
+        };
+        // the old one is closed when the lock is free again
+        let old = s.programs.lock().with_mut(p, |c| c.news.replace(event));
+        old.map_or(code(Error::Unknown), |_| 0)
+    }
+
+    /// # Safety
+    /// Called by the RPC runtime with eight numbers and a GUID.
+    #[no_mangle]
+    pub unsafe extern "C" fn AudioSessionChange(program: Context, session: u64, kind: u32, index: u32, values: *const [u32; sessions::CHANNELS], context: *const sessions::Guid) -> i32 {
+        // SAFETY: as promised by the caller.
+        let (values, context) = unsafe { (values.read(), context.read()) };
+        change_session(program, session, wire::change(kind, index, &values), context)
+    }
+
+    /// # Safety
+    /// Called by the RPC runtime with a text of that length and a GUID.
+    #[no_mangle]
+    pub unsafe extern "C" fn AudioSessionSetText(program: Context, session: u64, kind: u32, text: *const [u16; wire::LONGEST], context: *const sessions::Guid) -> i32 {
+        // SAFETY: as promised by the caller.
+        let (text, context) = unsafe { (text.read(), context.read()) };
+        change_session(program, session, wire::text_change(kind, &text), context)
     }
 
     /// Before the program opens the device itself, to play alone.
@@ -610,4 +952,8 @@ mod exports {
             s.work.set();
         }
     }
+
+    /// The generated file wants one for each type of handle. No handle is ever made with this type.
+    #[no_mangle]
+    pub extern "system" fn AUDIO_PROGRAM_WAITING_rundown(_: Context) {}
 }

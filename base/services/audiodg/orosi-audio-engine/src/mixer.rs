@@ -9,6 +9,7 @@ use alloc::boxed::Box;
 use alloc::vec::Vec;
 use orosi_audio_dsp::format::encode;
 use orosi_audio_dsp::limit::Limiter;
+use orosi_audio_dsp::mix::{peaks, Volumes, VOLUMES};
 use orosi_audio_dsp::{zeroed, Refused};
 use orosi_audio_proto::format::Format;
 use orosi_audio_proto::message::StreamId;
@@ -68,9 +69,9 @@ impl<P: Port> Member<P> {
     }
 
     /// A recording has no volume here. Its program changes the samples itself.
-    pub fn set_gain(&mut self, v: f32) -> bool {
+    pub fn set_volumes(&mut self, v: Volumes) -> bool {
         match self {
-            Self::Plays(s) => s.set_gain(v),
+            Self::Plays(s) => s.set_volumes(v),
             Self::Records(_) => false,
         }
     }
@@ -83,16 +84,32 @@ impl<P: Port> Member<P> {
     }
 }
 
+/// Where a member belongs: the Windows session of its program, and for a recording whether it hears only that session.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Place {
+    pub session: Option<u32>,
+    pub own_session: bool,
+    /// A recording that gets silence instead of what plays; its program sees a recording that works.
+    pub silent: bool,
+}
+
+/// Recordings that hear only their own Windows session can listen to this many sessions at once.
+pub const SESSION_MIXES: usize = 4;
+
 pub struct Mixer<P> {
     device: Format,
-    streams: Vec<(StreamId, Member<P>)>,
+    streams: Vec<(StreamId, Member<P>, Place)>,
     /// kept here, because the list may have got more room than was asked for
     most_streams: usize,
     most_bytes: usize,
     bytes: usize,
     mix: Vec<f32>,
+    /// one stream alone, and the mix of each session that a recording hears alone; taken with the mixer
+    one: Vec<f32>,
+    sessions: [(Option<u32>, Vec<f32>); SESSION_MIXES],
     limiter: Option<Limiter>,
     mixed: u64,
+    peaks: Volumes,
 }
 
 impl<P: Port> Mixer<P> {
@@ -102,7 +119,9 @@ impl<P: Port> Mixer<P> {
         let limiter = if shared { Some(Limiter::new(device.channels(), device.rate(), period)?) } else { None };
         let mut list = Vec::new();
         list.try_reserve_exact(streams).map_err(|_| Refused::NoMemory)?;
-        Ok(Self { limiter, device, streams: list, most_streams: streams, most_bytes: bytes, bytes: 0, mix: zeroed(period as usize * device.channels())?, mixed: 0 })
+        let samples = period as usize * device.channels();
+        let sessions = [(None, zeroed(samples)?), (None, zeroed(samples)?), (None, zeroed(samples)?), (None, zeroed(samples)?)];
+        Ok(Self { limiter, device, streams: list, most_streams: streams, most_bytes: bytes, bytes: 0, mix: zeroed(samples)?, one: zeroed(samples)?, sessions, mixed: 0, peaks: [0.0; VOLUMES] })
     }
 
     pub fn device(&self) -> Format {
@@ -118,9 +137,14 @@ impl<P: Port> Mixer<P> {
         self.mixed
     }
 
+    /// Of each channel of the last period, after all volumes and before the limiter.
+    pub fn peaks(&self) -> &Volumes {
+        &self.peaks
+    }
+
     /// At least one stream plays. Recordings alone do not keep the device going, as on Windows.
     pub fn is_running(&self) -> bool {
-        self.streams.iter().any(|(_, s)| matches!(s, Member::Plays(_)) && s.state() == State::Running)
+        self.streams.iter().any(|(_, s, _)| matches!(s, Member::Plays(_)) && s.state() == State::Running)
     }
 
     /// The device has gone on without us: the next period will be heard this many frames later.
@@ -134,13 +158,34 @@ impl<P: Port> Mixer<P> {
 
     /// Gives the stream back if there is no room or the number is taken.
     pub fn add(&mut self, id: StreamId, stream: impl Into<Member<P>>) -> Result<(), Member<P>> {
+        self.add_in(id, stream, Place::default())
+    }
+
+    /// As `add`, for a member of a known Windows session. A recording that hears only its own session needs that
+    /// session, and there is room for `SESSION_MIXES` such sessions.
+    pub fn add_in(&mut self, id: StreamId, stream: impl Into<Member<P>>, place: Place) -> Result<(), Member<P>> {
         let stream = stream.into();
         let bytes = self.bytes.saturating_add(stream.bytes());
         if self.streams.len() >= self.most_streams || bytes > self.most_bytes || self.get(id).is_some() {
             return Err(stream);
         }
+        if let (Member::Records(_), true) = (&stream, place.own_session) {
+            let Some(session) = place.session else { return Err(stream) };
+            let heard = self.streams.iter().filter(|(_, s, p)| matches!(s, Member::Records(_)) && p.own_session).map(|(_, _, p)| p.session);
+            let mut sessions: [Option<u32>; SESSION_MIXES + 1] = [None; SESSION_MIXES + 1];
+            let mut n = 0;
+            for s in heard.chain(core::iter::once(Some(session))) {
+                if !sessions[..n].contains(&s) {
+                    if n == SESSION_MIXES {
+                        return Err(stream);
+                    }
+                    sessions[n] = s;
+                    n += 1;
+                }
+            }
+        }
         self.bytes = bytes;
-        self.streams.push((id, stream));
+        self.streams.push((id, stream, place));
         Ok(())
     }
 
@@ -157,7 +202,7 @@ impl<P: Port> Mixer<P> {
     }
 
     pub fn each(&mut self, mut f: impl FnMut(&mut Member<P>)) {
-        self.streams.iter_mut().for_each(|(_, s)| f(s));
+        self.streams.iter_mut().for_each(|(_, s, _)| f(s));
     }
 
     /// Mixes the next period into `out` and returns the frames. `played` device frames had been heard at `time`.
@@ -165,17 +210,55 @@ impl<P: Port> Mixer<P> {
         self.mix.fill(0.0);
         let late = self.limiter.as_ref().map_or(0, |l| l.delay_frames() as u64);
         let now = Moment { mixed: self.mixed + late, played, time };
-        for (_, s) in &mut self.streams {
-            if let Member::Plays(s) = s {
-                s.period(&mut self.mix, self.device.channels(), now);
+        let channels = self.device.channels();
+        // the sessions that a recording hears alone; without such a recording each stream goes straight into the mix
+        let mut by_session = false;
+        for (m, _) in &mut self.sessions {
+            *m = None;
+        }
+        for (_, s, p) in &self.streams {
+            if let (Member::Records(_), true) = (s, p.own_session) {
+                by_session = true;
+                if !self.sessions.iter().any(|(m, _)| *m == p.session) {
+                    if let Some(free) = self.sessions.iter_mut().find(|(m, _)| m.is_none()) {
+                        free.0 = p.session;
+                        free.1.fill(0.0);
+                    }
+                }
             }
         }
+        for (_, s, p) in &mut self.streams {
+            if let Member::Plays(s) = s {
+                if !by_session {
+                    s.period(&mut self.mix, channels, now);
+                    continue;
+                }
+                self.one.fill(0.0);
+                s.period(&mut self.one, channels, now);
+                for (m, v) in self.mix.iter_mut().zip(&self.one) {
+                    *m += v;
+                }
+                if let Some((_, mix)) = self.sessions.iter_mut().find(|(m, _)| m.is_some() && *m == p.session) {
+                    for (m, v) in mix.iter_mut().zip(&self.one) {
+                        *m += v;
+                    }
+                }
+            }
+        }
+        self.peaks = peaks(&self.mix, channels);
         if let Some(l) = &mut self.limiter {
             l.process(&mut self.mix);
         }
-        for (_, s) in &mut self.streams {
+        self.one.fill(0.0);
+        for (_, s, p) in &mut self.streams {
             if let Member::Records(t) = s {
-                t.period(&self.mix, time);
+                if p.silent {
+                    t.period(&self.one, time);
+                } else if !p.own_session {
+                    t.period(&self.mix, time);
+                } else if let Some((_, mix)) = self.sessions.iter().find(|(m, _)| m.is_some() && *m == p.session) {
+                    t.period(mix, time);
+                }
             }
         }
         let frames = encode(self.device.sample(), &self.mix, out) / self.device.channels();
@@ -198,6 +281,7 @@ mod tests {
         counter: u64,
         status: Status,
         signals: u32,
+        peaks: Volumes,
     }
 
     struct Side(Rc<RefCell<Program>>);
@@ -217,6 +301,9 @@ mod tests {
         }
         fn signal(&mut self) {
             self.0.borrow_mut().signals += 1;
+        }
+        fn meter(&mut self, peaks: &Volumes) {
+            self.0.borrow_mut().peaks = *peaks;
         }
     }
 
@@ -243,7 +330,7 @@ mod tests {
     }
 
     fn open(m: &mut Mixer<Side>, n: u64, f: Format, capacity: u32) -> Rc<RefCell<Program>> {
-        let p = Rc::new(RefCell::new(Program { ring: std::vec![0; (capacity * f.frame_bytes()) as usize], counter: 0, status: Status::default(), signals: 0 }));
+        let p = Rc::new(RefCell::new(Program { ring: std::vec![0; (capacity * f.frame_bytes()) as usize], counter: 0, status: Status::default(), signals: 0, peaks: [0.0; VOLUMES] }));
         let s = Stream::new(Side(p.clone()), f, NonZeroU32::new(capacity).unwrap(), m.device(), m.period_frames()).unwrap();
         assert!(m.add(id(n), Box::new(s)).is_ok());
         assert!(m.get(id(n)).unwrap().start());
@@ -288,7 +375,7 @@ mod tests {
     #[test]
     fn a_recording_hears_all_streams_together() {
         let mut m = Mixer::new(device(), PERIOD, 4, usize::MAX, false).unwrap();
-        let r = Rc::new(RefCell::new(Program { ring: std::vec![0; 960 * 4], counter: 0, status: Status::default(), signals: 0 }));
+        let r = Rc::new(RefCell::new(Program { ring: std::vec![0; 960 * 4], counter: 0, status: Status::default(), signals: 0, peaks: [0.0; VOLUMES] }));
         assert!(m.add(id(9), Box::new(Tap::new(Side(r.clone()), device(), NonZeroU32::new(960).unwrap(), device(), PERIOD).unwrap())).is_ok());
         assert!(m.get(id(9)).unwrap().start() && !m.is_running(), "it does not keep the device going");
         let (a, b) = (open(&mut m, 1, device(), 960), open(&mut m, 2, device(), 960));
@@ -304,6 +391,65 @@ mod tests {
         assert_eq!(period(&mut m, 7), [1000; 480]);
         assert_eq!(m.get(id(9)).unwrap().state(), State::Faulted);
         assert!(m.remove(id(9)).is_some() && m.is_running());
+    }
+
+    fn recorder() -> (Rc<RefCell<Program>>, Box<Tap<Side>>) {
+        let r = Rc::new(RefCell::new(Program { ring: std::vec![0; 960 * 4], counter: 0, status: Status::default(), signals: 0, peaks: [0.0; VOLUMES] }));
+        let t = Box::new(Tap::new(Side(r.clone()), device(), NonZeroU32::new(960).unwrap(), device(), PERIOD).unwrap());
+        (r, t)
+    }
+
+    fn plays_in(m: &mut Mixer<Side>, n: u64, session: u32) -> Rc<RefCell<Program>> {
+        let p = Rc::new(RefCell::new(Program { ring: std::vec![0; 960 * 4], counter: 0, status: Status::default(), signals: 0, peaks: [0.0; VOLUMES] }));
+        let s = Stream::new(Side(p.clone()), device(), NonZeroU32::new(960).unwrap(), m.device(), m.period_frames()).unwrap();
+        assert!(m.add_in(id(n), Box::new(s), Place { session: Some(session), own_session: false, silent: false }).is_ok());
+        assert!(m.get(id(n)).unwrap().start());
+        p
+    }
+
+    #[test]
+    fn a_recording_of_its_own_session_hears_only_that_session() {
+        let mut m = Mixer::new(device(), PERIOD, 8, usize::MAX, false).unwrap();
+        let (own, t) = recorder();
+        assert!(m.add_in(id(9), t, Place { session: Some(1), own_session: true, silent: false }).is_ok());
+        let (all, t) = recorder();
+        assert!(m.add(id(8), t).is_ok());
+        assert!(m.get(id(9)).unwrap().start() && m.get(id(8)).unwrap().start());
+        let (a, b) = (plays_in(&mut m, 1, 1), plays_in(&mut m, 2, 0));
+        write(&a, 2, [1000; 480]);
+        write(&b, 2, [300; 480]);
+        assert_eq!(period(&mut m, 7), [1300; 480], "the device plays everything");
+        let heard = |p: &Rc<RefCell<Program>>| p.borrow().ring.chunks(2).take(960).map(|v| i16::from_le_bytes([v[0], v[1]])).collect::<Vec<_>>();
+        assert_eq!(heard(&own), [1000; 960], "only session 1");
+        assert_eq!(heard(&all), [1300; 960], "everything");
+        // one that gets silence hears nothing, and the others are not changed by it
+        let (quiet, t) = recorder();
+        assert!(m.add_in(id(7), t, Place { session: Some(1), own_session: true, silent: true }).is_ok());
+        assert!(m.get(id(7)).unwrap().start());
+        quiet.borrow_mut().ring.fill(0x55);
+        write(&a, 2, [1000; 480]);
+        write(&b, 2, [300; 480]);
+        assert_eq!(period(&mut m, 7), [1300; 480]);
+        assert_eq!(heard(&quiet)[..960], [0; 960], "silence");
+        assert_eq!(quiet.borrow().status.consumed, 480, "but it goes on like a recording");
+        assert!(m.remove(id(7)).is_some());
+        // without such a recording the mix is as before
+        assert!(m.remove(id(9)).is_some());
+        write(&a, 2, [1000; 480]);
+        write(&b, 2, [300; 480]);
+        assert_eq!(period(&mut m, 7), [1300; 480]);
+    }
+
+    #[test]
+    fn recordings_of_their_own_session_have_room_for_four_sessions() {
+        let mut m = Mixer::new(device(), PERIOD, 16, usize::MAX, false).unwrap();
+        for s in 0..SESSION_MIXES as u32 {
+            assert!(m.add_in(id(u64::from(s) + 1), recorder().1, Place { session: Some(s), own_session: true, silent: false }).is_ok());
+        }
+        assert!(m.add_in(id(10), recorder().1, Place { session: Some(2), own_session: true, silent: false }).is_ok(), "a known session takes no room");
+        assert!(m.add_in(id(11), recorder().1, Place { session: Some(7), own_session: true, silent: false }).is_err(), "a fifth session does not fit");
+        assert!(m.add_in(id(12), recorder().1, Place { session: None, own_session: true, silent: false }).is_err(), "it needs a session");
+        assert!(m.add(id(13), recorder().1).is_ok(), "a recording of everything always fits");
     }
 
     #[test]
@@ -427,8 +573,31 @@ mod tests {
     }
 
     #[test]
+    fn volumes_belong_to_the_channels_of_the_program() {
+        let mut m = Mixer::new(device(), PERIOD, 4, usize::MAX, false).unwrap();
+        let p = open(&mut m, 1, device(), 4800);
+        let volumes = |left, right| [left, right, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0];
+        let hear = |m: &mut Mixer<Side>| {
+            let mut out = std::vec![0; PERIOD as usize * 4];
+            assert_eq!(m.period(&mut out, 0, 0), PERIOD as usize);
+            out.chunks(4).map(|f| (i16::from_le_bytes([f[0], f[1]]), i16::from_le_bytes([f[2], f[3]]))).collect::<Vec<_>>()
+        };
+        write(&p, 2, [8000; 1920]);
+        let s = m.get(id(1)).unwrap();
+        assert!(s.stop() && s.set_volumes(volumes(0.0, 0.5)) && s.start());
+        assert_eq!(hear(&mut m), [(0, 4000); 480], "from the first frame");
+        // while it plays, the volume moves over one period
+        assert!(m.get(id(1)).unwrap().set_volumes(volumes(1.0, 0.5)));
+        let moving = hear(&mut m);
+        assert!(moving.windows(2).all(|w| (16..=17).contains(&(w[1].0 - w[0].0)) && w[1].1 == 4000));
+        assert_eq!(hear(&mut m), [(8000, 4000); 480]);
+        assert!(!m.get(id(1)).unwrap().set_volumes(volumes(f32::NAN, 1.0)));
+        assert_eq!(hear(&mut m), [(8000, 4000); 480]);
+    }
+
+    #[test]
     fn other_rates_and_channels_keep_time() {
-        for (rate, channels) in [(44100, 2), (44100, 1), (22050, 6), (96000, 2), (8000, 1), (384000, 8)] {
+        for (rate, channels) in [(44100, 2), (44100, 1), (22050, 6), (96000, 2), (8000, 1), (384000, 8), (1000, 2), (100, 2)] {
             let f = format(rate, channels, false);
             let mut m = Mixer::new(device(), PERIOD, 1, usize::MAX, false).unwrap();
             let p = open(&mut m, 1, f, rate / 10);
@@ -442,7 +611,8 @@ mod tests {
             assert!(last.iter().all(|v| (7990..=8010).contains(v)), "{rate} {channels}: {:?}", &last[..8]);
             assert_eq!(s.lost, 0, "{rate} {channels}");
             assert!(s.consumed.abs_diff(u64::from(rate)) <= 1 + u64::from(rate) / 48000, "{rate} {channels}: {}", s.consumed);
-            assert!(s.heard <= s.consumed && s.heard + u64::from(rate) / 40 > s.consumed, "{rate} {channels}: {s:?}");
+            // the rate converter itself is late by 39 frames of the program
+            assert!(s.heard <= s.consumed && s.heard + u64::from(rate) / 40 + 40 > s.consumed, "{rate} {channels}: {s:?}");
         }
     }
 
@@ -466,7 +636,7 @@ mod tests {
         for n in 0..room as u64 {
             open(&mut m, n + 1, device(), 960);
         }
-        let spare = || Box::new(Stream::new(Side(Rc::new(RefCell::new(Program { ring: Vec::new(), counter: 0, status: Status::default(), signals: 0 }))), device(), NonZeroU32::MIN, device(), PERIOD).unwrap());
+        let spare = || Box::new(Stream::new(Side(Rc::new(RefCell::new(Program { ring: Vec::new(), counter: 0, status: Status::default(), signals: 0, peaks: [0.0; VOLUMES] }))), device(), NonZeroU32::MIN, device(), PERIOD).unwrap());
         assert!(m.add(id(99), spare()).is_err());
         m.remove(id(1));
         assert!(m.add(id(2), spare()).is_err());
@@ -476,7 +646,7 @@ mod tests {
     #[test]
     fn memory_has_a_limit() {
         let slow = Format::parse(&[1, 0, 1, 0, 0x40, 0x1F, 0, 0, 0x80, 0x3E, 0, 0, 2, 0, 16, 0]).unwrap(); // 8 kHz, mono, 16 bit
-        let make = || Box::new(Stream::new(Side(Rc::new(RefCell::new(Program { ring: Vec::new(), counter: 0, status: Status::default(), signals: 0 }))), slow, NonZeroU32::MIN, device(), PERIOD).unwrap());
+        let make = || Box::new(Stream::new(Side(Rc::new(RefCell::new(Program { ring: Vec::new(), counter: 0, status: Status::default(), signals: 0, peaks: [0.0; VOLUMES] }))), slow, NonZeroU32::MIN, device(), PERIOD).unwrap());
         let one = make().bytes();
         assert!(one > 257 * 64 * 4, "the table of the converter is counted: {one}");
         let mut m = Mixer::new(device(), PERIOD, 9, 2 * one + 1, false).unwrap();
@@ -485,5 +655,26 @@ mod tests {
         assert!(m.add(StreamId::new(3).unwrap(), make()).is_err());
         drop(m.remove(StreamId::MIN));
         assert!(m.add(StreamId::new(3).unwrap(), make()).is_ok());
+    }
+
+    #[test]
+    fn meters_before_and_after_the_volumes() {
+        let mut m = Mixer::new(device(), PERIOD, 4, 1 << 20, true).unwrap();
+        let mut out = std::vec![0; PERIOD as usize * 4];
+        let (a, b) = (open(&mut m, 1, format(48000, 2, false), 960), open(&mut m, 2, format(48000, 2, false), 960));
+        let mut half = [1.0; VOLUMES];
+        half[0] = 0.5;
+        assert!(m.get(id(1)).unwrap().set_volumes(half));
+        for _ in 0..2 {
+            write(&a, 2, [16384; PERIOD as usize]);
+            write(&b, 2, [-8192; PERIOD as usize]);
+            m.period(&mut out, 0, 0);
+        }
+        assert!(a.borrow().peaks[..3] == [0.5, 0.5, 0.0] && b.borrow().peaks[..2] == [0.25, 0.25]);
+        assert_eq!(m.peaks()[..3], [0.0, 0.25, 0.0], "the finished mix");
+        assert!(m.get(id(1)).unwrap().stop());
+        assert_eq!(a.borrow().peaks, [0.0; VOLUMES]);
+        m.period(&mut out, 0, 0);
+        assert_eq!((b.borrow().peaks[0], m.peaks()[0]), (0.0, 0.0), "nothing written");
     }
 }

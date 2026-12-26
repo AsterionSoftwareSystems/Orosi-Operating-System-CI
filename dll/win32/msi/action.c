@@ -2657,6 +2657,17 @@ static BYTE *parse_value( MSIPACKAGE *package, const WCHAR *value, DWORD len, DW
 #ifdef __REACTOS__
 #define get_root_key msi_get_root_key
 #define get_registry_view msi_get_registry_view
+HKEY msi_get_classes_root( MSIPACKAGE *package )
+{
+    BOOL machine = package->Context == MSIINSTALLCONTEXT_MACHINE;
+    HKEY *key = &package->classes_root[machine];
+
+    if (!*key && RegCreateKeyExW( machine ? HKEY_LOCAL_MACHINE : HKEY_CURRENT_USER, L"Software\\Classes", 0, NULL, 0,
+                                  MAXIMUM_ALLOWED | KEY_WOW64_64KEY, NULL, key, NULL ))
+        *key = NULL;
+    return *key;
+}
+
 const WCHAR *get_root_key( MSIPACKAGE *package, INT root, HKEY *root_key )
 #else
 static const WCHAR *get_root_key( MSIPACKAGE *package, INT root, HKEY *root_key )
@@ -2679,7 +2690,11 @@ static const WCHAR *get_root_key( MSIPACKAGE *package, INT root, HKEY *root_key 
         }
         break;
     case 0:
+#ifdef __REACTOS__
+        *root_key = msi_get_classes_root( package );
+#else
         *root_key = HKEY_CLASSES_ROOT;
+#endif
         ret = L"HKEY_CLASSES_ROOT\\";
         break;
     case 1:
@@ -3385,7 +3400,11 @@ static UINT ACTION_InstallValidate(MSIPACKAGE *package)
               debugstr_w(feature->Feature), feature->Installed,
               feature->ActionRequest, feature->Action);
     }
+#ifdef __REACTOS__
+    return msi_check_disk_space( package );
+#else
     return ERROR_SUCCESS;
+#endif
 }
 
 static UINT ITERATE_LaunchConditions(MSIRECORD *row, LPVOID param)
@@ -5249,6 +5268,57 @@ static UINT ACTION_UnpublishFeatures(MSIPACKAGE *package)
     return ERROR_SUCCESS;
 }
 
+static UINT ITERATE_EmbeddedCabinetSize(MSIRECORD *row, LPVOID param)
+{
+    const WCHAR *cabinet = MSI_RecordGetString(row, 1);
+    MSIPACKAGE *package = ((void **)param)[0];
+    ULONGLONG *total = ((void **)param)[1];
+    IStream *stream;
+    STATSTG stat;
+
+    if (cabinet && cabinet[0] == '#' && msi_get_stream(package->db, cabinet + 1, &stream) == ERROR_SUCCESS)
+    {
+        if (SUCCEEDED(IStream_Stat(stream, &stat, STATFLAG_NONAME))) *total += stat.cbSize.QuadPart;
+        IStream_Release(stream);
+    }
+    return ERROR_SUCCESS;
+}
+
+/* EstimatedSize in KiB: installed files and the cached package, each in 4 KiB clusters */
+DWORD msi_get_estimated_size(MSIPACKAGE *package)
+{
+    WIN32_FILE_ATTRIBUTE_DATA data;
+    ULONGLONG size = 0, cabinets = 0;
+    void *param[] = { package, &cabinets };
+    MSIQUERY *view;
+    MSIFILE *file;
+
+    LIST_FOR_EACH_ENTRY(file, &package->files, MSIFILE, entry)
+    {
+        MSICOMPONENT *comp = file->Component;
+        INSTALLSTATE state = comp->Action != INSTALLSTATE_UNKNOWN ? comp->Action : comp->Installed;
+
+        if (comp->Enabled && state == INSTALLSTATE_LOCAL)
+            size += ((ULONGLONG)(DWORD)file->FileSize + 4095) & ~(ULONGLONG)4095;
+    }
+
+    if (GetFileAttributesExW(package->localfile, GetFileExInfoStandard, &data))
+    {
+        ULONGLONG msi = (ULONGLONG)data.nFileSizeHigh << 32 | data.nFileSizeLow;
+
+        /* Windows caches the package without its embedded cabinets */
+        if (MSI_DatabaseOpenViewW(package->db, L"SELECT `Cabinet` FROM `Media`", &view) == ERROR_SUCCESS)
+        {
+            MSI_IterateRecords(view, NULL, ITERATE_EmbeddedCabinetSize, param);
+            msiobj_release(&view->hdr);
+        }
+        if (msi > cabinets) msi -= cabinets;
+        size += (msi + 4095) & ~(ULONGLONG)4095;
+    }
+
+    return min(size / 1024, MAXDWORD);
+}
+
 static UINT publish_install_properties(MSIPACKAGE *package, HKEY hkey)
 {
     static const WCHAR *propval[] =
@@ -5312,8 +5382,7 @@ static UINT publish_install_properties(MSIPACKAGE *package, HKEY hkey)
         free(buffer);
     }
 
-    /* FIXME: Write real Estimated Size when we have it */
-    msi_reg_set_val_dword(hkey, L"EstimatedSize", 0);
+    msi_reg_set_val_dword(hkey, L"EstimatedSize", msi_get_estimated_size(package));
 
     GetLocalTime(&systime);
     swprintf(date, ARRAY_SIZE(date), L"%d%02d%02d", systime.wYear, systime.wMonth, systime.wDay);
@@ -5796,7 +5865,11 @@ static UINT iterate_properties(MSIRECORD *record, void *param)
         MSI_RecordSetStringW(uirow, 2, L"**********");
 #endif
     MSI_RecordSetStringW(uirow, 0, L"Property(S): [1] = [2]");
+#ifdef __REACTOS__
+    msi_process_message_as(param, INSTALLMESSAGE_INFO|MB_ICONHAND, uirow, INSTALLLOGMODE_PROPERTYDUMP);
+#else
     MSI_ProcessMessage(param, INSTALLMESSAGE_INFO|MB_ICONHAND, uirow);
+#endif
     msiobj_release(&uirow->hdr);
 
     return ERROR_SUCCESS;
@@ -5851,7 +5924,11 @@ static UINT ACTION_ExecuteAction(MSIPACKAGE *package)
         info_template = msi_get_error_message(package->db, MSIERR_INFO_LOGGINGSTART);
         MSI_RecordSetStringW(uirow_info, 0, info_template);
         free(info_template);
+#ifdef __REACTOS__
+        msi_process_message_as(package, INSTALLMESSAGE_INFO|MB_ICONHAND, uirow_info, MSI_LOG_NEVER);
+#else
         MSI_ProcessMessage(package, INSTALLMESSAGE_INFO|MB_ICONHAND, uirow_info);
+#endif
         msiobj_release(&uirow_info->hdr);
     }
 
@@ -8304,6 +8381,17 @@ StandardActions[] =
     { 0 }
 };
 
+#ifdef __REACTOS__
+/* Without a user interface the log has INSTALL once, from the execution */
+static void standard_actioninfo( MSIPACKAGE *package, const WCHAR *action, BOOL start, INT rc )
+{
+    if ((package->ui_level & INSTALLUILEVEL_MASK) == INSTALLUILEVEL_NONE && !wcscmp( action, L"INSTALL" ))
+        package->log_as = MSI_LOG_NEVER;
+    ui_actioninfo( package, action, start, rc );
+    package->log_as = 0;
+}
+#endif
+
 static UINT ACTION_HandleStandardAction(MSIPACKAGE *package, LPCWSTR action)
 {
     UINT rc = ERROR_FUNCTION_NOT_CALLED;
@@ -8327,10 +8415,14 @@ static UINT ACTION_HandleStandardAction(MSIPACKAGE *package, LPCWSTR action)
             ui_actionstart(package, action, description, template);
             if (StandardActions[i].handler)
             {
+#ifdef __REACTOS__
+                standard_actioninfo( package, action, TRUE, 0 );
+#else
                 ui_actioninfo( package, action, TRUE, 0 );
+#endif
                 rc = StandardActions[i].handler( package );
 #ifdef __REACTOS__
-                ui_actioninfo( package, action, FALSE, action_result( rc ) );
+                standard_actioninfo( package, action, FALSE, action_result( rc ) );
 #else
                 ui_actioninfo( package, action, FALSE, !rc );
 #endif
@@ -8507,6 +8599,41 @@ static UINT restart_after_install( MSIPACKAGE *package, UINT rc )
  * TOP level entry points
  *****************************************************/
 
+/* The policy "Logging" of the machine: every installation without a log of its own writes one */
+static void open_policy_log( MSIPACKAGE *package )
+{
+    static const WCHAR letters[] = L"iwearucmopvx";
+    static const DWORD modes[] =
+    {
+        INSTALLLOGMODE_INFO, INSTALLLOGMODE_WARNING, INSTALLLOGMODE_ERROR, INSTALLLOGMODE_ACTIONSTART,
+        INSTALLLOGMODE_ACTIONDATA, INSTALLLOGMODE_USER, INSTALLLOGMODE_COMMONDATA, INSTALLLOGMODE_FATALEXIT,
+        INSTALLLOGMODE_OUTOFDISKSPACE, INSTALLLOGMODE_PROPERTYDUMP, INSTALLLOGMODE_VERBOSE,
+        INSTALLLOGMODE_EXTRADEBUG | INSTALLLOGMODE_INFO
+    };
+    WCHAR value[32], dir[MAX_PATH], path[MAX_PATH + 16];
+    DWORD size = sizeof(value), mode = 0, seed, i;
+    const WCHAR *p, *letter;
+
+    if (package->log_file != INVALID_HANDLE_VALUE) return;
+    if (RegGetValueW( HKEY_LOCAL_MACHINE, L"SOFTWARE\\Policies\\Microsoft\\Windows\\Installer", L"Logging",
+                      RRF_RT_REG_SZ, NULL, value, &size )) return;
+    for (p = value; *p; p++)
+    {
+        if (*p == '!') continue;
+        if (!(letter = wcschr( letters, towlower( *p ) ))) return;
+        mode |= modes[letter - letters];
+    }
+    i = GetTempPathW( ARRAY_SIZE(dir), dir );
+    if (!mode || !i || i >= ARRAY_SIZE(dir)) return;
+
+    seed = GetTickCount();
+    for (i = 0; i < 16; i++)
+    {
+        swprintf( path, ARRAY_SIZE(path), L"%sMSI%05x.LOG", dir, (seed + i) & 0xfffff );
+        if (msi_open_log( package, path, mode, CREATE_NEW ) || GetLastError() != ERROR_FILE_EXISTS) return;
+    }
+}
+
 UINT MSI_InstallPackage( MSIPACKAGE *package, LPCWSTR szPackagePath,
                          LPCWSTR szCommandLine )
 {
@@ -8520,6 +8647,8 @@ UINT MSI_InstallPackage( MSIPACKAGE *package, LPCWSTR szPackagePath,
     if (szPackagePath && msi_lua_origin( szPackagePath, lua_origin ))
         szPackagePath = lua_origin;
 #endif
+
+    open_policy_log( package );
 
     if (szPackagePath)
     {
@@ -8704,7 +8833,7 @@ UINT MSI_InstallPackage( MSIPACKAGE *package, LPCWSTR szPackagePath,
             template = msi_get_error_message( package->db, MSIERR_INFO_LOGGINGSTOPPED );
             MSI_RecordSetStringW( info, 0, template );
             free( template );
-            MSI_ProcessMessage( package, INSTALLMESSAGE_INFO|MB_ICONHAND, info );
+            msi_process_message_as( package, INSTALLMESSAGE_INFO|MB_ICONHAND, info, MSI_LOG_NEVER );
             msiobj_release( &info->hdr );
         }
     }

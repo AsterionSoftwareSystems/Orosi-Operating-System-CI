@@ -9,8 +9,13 @@ publish = false
 [lib]
 name = "orosi_audio_win"
 
+[features]
+default = ["heap"]
+# the parts that allocate; the programs without a heap (audiosrv, the client library) build without them
+heap = ["orosi-audio-engine/heap"]
+
 [dependencies]
-orosi-audio-engine = { path = "../orosi-audio-engine" }
+orosi-audio-engine = { path = "../orosi-audio-engine", default-features = false }
 orosi-audio-proto = { path = "../orosi-audio-proto" }
 
 [dev-dependencies]

@@ -6,8 +6,11 @@
 //! A windowed-sinc filter bank (Blackman-Harris window). The position is kept as an exact fraction, so there is no drift.
 //! The work for each output frame is fixed when the converter is made.
 
+#[cfg(feature = "heap")]
 use crate::{zeroed, Refused, MAX_CHANNELS};
+#[cfg(feature = "heap")]
 use alloc::vec::Vec;
+#[cfg(feature = "heap")]
 use core::f64::consts::PI;
 
 const ZERO_CROSSINGS: usize = 32;
@@ -17,6 +20,21 @@ const LANES: usize = 8;
 /// Largest ratio when the rate goes down, because the filter grows with it. Upwards the work is always the same.
 pub const MAX_RATIO: u32 = 48;
 
+/// At least the input frames that go into each output frame of a converter for these rates.
+pub fn most_taps(in_rate: u32, out_rate: u32) -> u64 {
+    let half = in_rate.max(out_rate).saturating_mul(ZERO_CROSSINGS as u32).div_ceil(out_rate.max(1)).saturating_add(1);
+    // rounded up to whole lanes
+    u64::from(half.saturating_mul(2).saturating_add(LANES as u32 - 1) & !(LANES as u32 - 1))
+}
+
+/// At least the memory that a converter for these rates will hold.
+pub fn most_bytes(in_rate: u32, out_rate: u32, channels: usize) -> u64 {
+    let taps = most_taps(in_rate, out_rate);
+    let rows = (channels as u64).saturating_mul(2).saturating_add(PHASES as u64 + 2);
+    taps.saturating_mul(rows).saturating_mul(size_of::<f32>() as u64)
+}
+
+#[cfg(feature = "heap")]
 pub struct Resampler {
     channels: usize,
     taps: usize,
@@ -37,6 +55,7 @@ pub struct Resampler {
     need: u32,
 }
 
+#[cfg(feature = "heap")]
 impl Resampler {
     /// `Unsupported` for a rate of 0, a ratio above the limit or a bad channel count.
     pub fn new(in_rate: u32, out_rate: u32, channels: usize) -> Result<Self, Refused> {
@@ -62,20 +81,6 @@ impl Resampler {
     /// Memory this converter holds. The table grows with the ratio when the rate goes down, up to 3 MB.
     pub fn bytes(&self) -> usize {
         size_of::<f32>() * (self.bank.capacity() + self.history.capacity() + self.weights.capacity())
-    }
-
-    /// At least the input frames that go into each output frame.
-    pub fn most_taps(in_rate: u32, out_rate: u32) -> u64 {
-        let half = in_rate.max(out_rate).saturating_mul(ZERO_CROSSINGS as u32).div_ceil(out_rate.max(1)).saturating_add(1);
-        // rounded up to whole lanes
-        u64::from(half.saturating_mul(2).saturating_add(LANES as u32 - 1) & !(LANES as u32 - 1))
-    }
-
-    /// At least the memory that a converter for these rates will hold.
-    pub fn most_bytes(in_rate: u32, out_rate: u32, channels: usize) -> u64 {
-        let taps = Self::most_taps(in_rate, out_rate);
-        let rows = (channels as u64).saturating_mul(2).saturating_add(PHASES as u64 + 2);
-        taps.saturating_mul(rows).saturating_mul(size_of::<f32>() as u64)
     }
 
     /// Input frames by which the output is late.
@@ -143,6 +148,7 @@ impl Resampler {
 }
 
 /// Both slices hold a multiple of LANES values.
+#[cfg(feature = "heap")]
 fn dot(a: &[f32], b: &[f32]) -> f32 {
     let mut sum = [0.0f32; LANES];
     for (a, b) in a.chunks_exact(LANES).zip(b.chunks_exact(LANES)) {
@@ -153,6 +159,7 @@ fn dot(a: &[f32], b: &[f32]) -> f32 {
     sum.iter().sum()
 }
 
+#[cfg(feature = "heap")]
 fn gcd(mut a: u32, mut b: u32) -> u32 {
     while b != 0 {
         (a, b) = (b, a % b);
@@ -161,6 +168,7 @@ fn gcd(mut a: u32, mut b: u32) -> u32 {
 }
 
 /// Sinc with its cut-off a little below half the rate, under the window.
+#[cfg(feature = "heap")]
 fn kernel(x: f64) -> f64 {
     const CUTOFF: f64 = 0.92;
     let edge = ZERO_CROSSINGS as f64;
@@ -173,11 +181,13 @@ fn kernel(x: f64) -> f64 {
     s * window
 }
 
+#[cfg(feature = "heap")]
 fn cos(x: f64) -> f64 {
     sin(x + PI / 2.0)
 }
 
 /// core has no sine. Reduces to a quarter wave and sums the series, exact to about 1e-15 there.
+#[cfg(feature = "heap")]
 fn sin(x: f64) -> f64 {
     let turns = x / PI;
     let k = (if turns < 0.0 { turns - 0.5 } else { turns + 0.5 }) as i64;

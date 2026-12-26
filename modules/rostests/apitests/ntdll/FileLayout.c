@@ -434,6 +434,63 @@ START_TEST(FileLayout)
             CloseHandle(hFile);
     }
 
+    /* A sparse file with a long name: its names under full paths, and the stream's attribute flags */
+    {
+        WCHAR Temp[MAX_PATH], Path[MAX_PATH];
+        BY_HANDLE_FILE_INFORMATION Info;
+        HANDLE hFile;
+        DWORD Done;
+        T_STREAM_ENTRY *Stream;
+        T_NAME_ENTRY *Name;
+
+        GetTempPathW(MAX_PATH, Temp);
+        StringCchPrintfW(Path, MAX_PATH, L"%lsA long layout name %lu.bin", Temp, GetCurrentProcessId());
+        hFile = CreateFileW(Path, GENERIC_READ | GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_FLAG_DELETE_ON_CLOSE, NULL);
+        if (hFile != INVALID_HANDLE_VALUE && GetFileInformationByHandle(hFile, &Info) &&
+            towupper(Path[0]) == towupper(Root[0]) &&
+            DeviceIoControl(hFile, FSCTL_SET_SPARSE, NULL, 0, NULL, 0, &Done, NULL) &&
+            SetFilePointer(hFile, 1024 * 1024, NULL, FILE_BEGIN) != INVALID_SET_FILE_POINTER && SetEndOfFile(hFile))
+        {
+            In.Flags = L_RESTART | L_NAMES | L_STREAMS | L_NOCLUST | 0x08 | 0x40;
+            In.FilterType = 2;
+            In.FilterEntryCount = 1;
+            In.Range[0] = In.Range[1] = ((ULONGLONG)Info.nFileIndexHigh << 32) | Info.nFileIndexLow;
+            Status = Layout(hRoot, &In, sizeof(In), Buffer, sizeof(Buffer), &Returned);
+            ok_hex(Status, STATUS_SUCCESS);
+            if (NT_SUCCESS(Status))
+            {
+                File = (T_FILE_ENTRY *)(Buffer + Out->FirstFileOffset);
+                for (Name = File->FirstNameOffset ? (T_NAME_ENTRY *)((PUCHAR)File + File->FirstNameOffset) : NULL; Name;
+                     Name = Name->NextNameOffset ? (T_NAME_ENTRY *)((PUCHAR)Name + Name->NextNameOffset) : NULL)
+                {
+                    PWCHAR Last = Name->FileName;
+                    ULONG i;
+
+                    /* The directories above differ from system to system: the last component and whether a path came with it */
+                    for (i = 0; i < Name->FileNameLength / 2; i++)
+                        if (Name->FileName[i] == L'\\')
+                            Last = &Name->FileName[i + 1];
+                    trace("long name: name flags %lx path %s '%.*ls'\n", Name->Flags, Last != Name->FileName ? "yes" : "no",
+                          (int)(Name->FileNameLength / 2 - (Last - Name->FileName)), Last);
+                }
+                for (Stream = File->FirstStreamOffset ? (T_STREAM_ENTRY *)((PUCHAR)File + File->FirstStreamOffset) : NULL; Stream;
+                     Stream = Stream->NextStreamOffset ? (T_STREAM_ENTRY *)((PUCHAR)Stream + Stream->NextStreamOffset) : NULL)
+                {
+                    if (Stream->AttributeTypeCode != 0x80)
+                        continue;
+                    trace("sparse: data flags %lx attribute flags %lx extents@%lu\n", Stream->Flags, Stream->AttributeFlags,
+                          Stream->ExtentInformationOffset);
+                    /* fsutil file layout on Windows 11 shows the sparse data stream as 0x200 Sparse */
+                    ok(Stream->AttributeFlags == FILE_ATTRIBUTE_SPARSE_FILE, "sparse: attribute flags %lx\n", Stream->AttributeFlags);
+                }
+            }
+        }
+        else
+            skip("no sparse temp file on the system volume (%lu)\n", GetLastError());
+        if (hFile != INVALID_HANDLE_VALUE)
+            CloseHandle(hFile);
+    }
+
     /* Whole volume, names and streams, then count */
     In.FilterType = 0;
     In.FilterEntryCount = 0;

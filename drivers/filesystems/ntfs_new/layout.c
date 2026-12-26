@@ -428,7 +428,13 @@ NtfsLayoutWriteFile(
                 StreamStart = (ULONG)((PUCHAR)Stream - Writer->Buffer);
                 Stream->Version = STREAM_LAYOUT_ENTRY_VERSION;
                 Stream->AttributeTypeCode = Attr->AttributeType;
-                Stream->AttributeFlags = Attr->Flags;
+                /* As on Windows 11, the attribute's flags come as file attributes: compressed 0x800, sparse 0x200 */
+                if (Attr->Flags & 0x00FF)
+                    Stream->AttributeFlags |= FILE_ATTRIBUTE_COMPRESSED;
+                if (Attr->Flags & 0x4000)
+                    Stream->AttributeFlags |= FILE_ATTRIBUTE_ENCRYPTED;
+                if (Attr->Flags & 0x8000)
+                    Stream->AttributeFlags |= FILE_ATTRIBUTE_SPARSE_FILE;
                 if (Attr->IsNonResident)
                 {
                     Stream->AllocationSize = (LONGLONG)Attr->NonResident.AllocatedSize;

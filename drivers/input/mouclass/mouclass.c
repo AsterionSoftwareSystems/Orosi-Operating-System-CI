@@ -1036,6 +1036,30 @@ ClassStartWaitWake(
 	ClassArmWaitWake(DeviceExtension);
 }
 
+static VOID
+ClassOpenInterface(
+	IN PPORT_DEVICE_EXTENSION DeviceExtension)
+{
+	OBJECT_ATTRIBUTES ObjectAttributes;
+	IO_STATUS_BLOCK Iosb;
+	NTSTATUS Status;
+
+	InitializeObjectAttributes(&ObjectAttributes,
+							   &DeviceExtension->InterfaceName,
+							   OBJ_CASE_INSENSITIVE | OBJ_KERNEL_HANDLE,
+							   NULL,
+							   NULL);
+
+	Status = ZwOpenFile(&DeviceExtension->FileHandle,
+						FILE_READ_DATA,
+						&ObjectAttributes,
+						&Iosb,
+						0,
+						0);
+	if (!NT_SUCCESS(Status))
+		DeviceExtension->FileHandle = NULL;
+}
+
 static NTSTATUS NTAPI
 ClassPnp(
 	IN PDEVICE_OBJECT DeviceObject,
@@ -1043,8 +1067,6 @@ ClassPnp(
 {
 	PPORT_DEVICE_EXTENSION DeviceExtension = DeviceObject->DeviceExtension;
 	PIO_STACK_LOCATION IrpSp = IoGetCurrentIrpStackLocation(Irp);
-	OBJECT_ATTRIBUTES ObjectAttributes;
-	IO_STATUS_BLOCK Iosb;
 	NTSTATUS Status;
 
 	switch (IrpSp->MinorFunction)
@@ -1064,29 +1086,33 @@ ClassPnp(
 				    DPRINT1("IoSetDeviceInterfaceState(%wZ) failed\n", &DeviceExtension->InterfaceName);
 			if (NT_SUCCESS(Status))
 			{
-				InitializeObjectAttributes(&ObjectAttributes,
-										   &DeviceExtension->InterfaceName,
-										   OBJ_CASE_INSENSITIVE | OBJ_KERNEL_HANDLE,
-										   NULL,
-										   NULL);
-
-				Status = ZwOpenFile(&DeviceExtension->FileHandle,
-									FILE_READ_DATA,
-									&ObjectAttributes,
-									&Iosb,
-									0,
-									0);
 				/* FIXME: creates fail until the start completes, so this open of the class's own interface cannot succeed here */
-				if (!NT_SUCCESS(Status))
-				{
-					DeviceExtension->FileHandle = NULL;
-					Status = STATUS_SUCCESS;
-				}
+				ClassOpenInterface(DeviceExtension);
 			}
 			else
 				DeviceExtension->FileHandle = NULL;
 			if (NT_SUCCESS(Status))
 				ClassStartWaitWake(DeviceExtension);
+			Irp->IoStatus.Status = Status;
+			IoCompleteRequest(Irp, IO_NO_INCREMENT);
+			return Status;
+
+		case IRP_MN_QUERY_REMOVE_DEVICE:
+			if (DeviceExtension->FileHandle)
+			{
+				ZwClose(DeviceExtension->FileHandle);
+				DeviceExtension->FileHandle = NULL;
+			}
+			Status = STATUS_SUCCESS;
+			break;
+
+		case IRP_MN_CANCEL_REMOVE_DEVICE:
+			if (IoForwardIrpSynchronously(DeviceExtension->LowerDevice, Irp))
+				Status = Irp->IoStatus.Status;
+			else
+				Status = STATUS_UNSUCCESSFUL;
+			if (NT_SUCCESS(Status) && !DeviceExtension->FileHandle)
+				ClassOpenInterface(DeviceExtension);
 			Irp->IoStatus.Status = Status;
 			IoCompleteRequest(Irp, IO_NO_INCREMENT);
 			return Status;

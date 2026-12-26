@@ -22,6 +22,7 @@ BOOLEAN PnPBootDriversLoaded = FALSE;
 BOOLEAN PnPBootDriversInitialized = FALSE;
 
 extern KEVENT PiEnumerationFinished;
+extern KEVENT PiQueryRemoveClosed;
 
 /* FUNCTIONS ******************************************************************/
 
@@ -332,6 +333,7 @@ IopInitializePlugPlayServices(VOID)
     KeInitializeSpinLock(&IopDeviceActionLock);
     InitializeListHead(&IopDeviceActionRequestList);
     KeInitializeEvent(&PiEnumerationFinished, NotificationEvent, TRUE);
+    KeInitializeEvent(&PiQueryRemoveClosed, NotificationEvent, FALSE);
 
     /* Get the default interface */
     PnpDefaultInterfaceType = IopDetermineDefaultInterfaceType();

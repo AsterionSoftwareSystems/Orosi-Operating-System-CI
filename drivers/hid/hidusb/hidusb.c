@@ -2441,6 +2441,8 @@ HidPnp(
     {
         case IRP_MN_REMOVE_DEVICE:
         {
+            HidUsb_UnregisterDebuggerKeyboard(DeviceExtension->MiniDeviceExtension);
+
             //
             // unconfigure device
             // FIXME: Call this on IRP_MN_SURPRISE_REMOVAL, but don't send URBs
@@ -2464,11 +2466,6 @@ HidPnp(
         }
         case IRP_MN_QUERY_PNP_DEVICE_STATE:
         {
-            //
-            // device can not be disabled
-            //
-            Irp->IoStatus.Information |= PNP_DEVICE_NOT_DISABLEABLE;
-
             //
             // pass request to next request
             //
@@ -2501,6 +2498,8 @@ HidPnp(
         }
         case IRP_MN_STOP_DEVICE:
         {
+            HidUsb_UnregisterDebuggerKeyboard(DeviceExtension->MiniDeviceExtension);
+
             //
             // unconfigure device
             //

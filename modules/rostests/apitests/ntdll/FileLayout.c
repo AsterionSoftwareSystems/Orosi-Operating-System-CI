@@ -65,6 +65,17 @@ static void DumpFile(T_FILE_ENTRY *File, PUCHAR End)
               Stream->Version, Stream->Flags, Stream->ExtentInformationOffset, Stream->AllocationSize, Stream->EndOfFile,
               Stream->StreamInformationOffset, Stream->AttributeTypeCode, Stream->AttributeFlags, Stream->StreamIdentifierLength,
               Stream->NextStreamOffset, (int)(Stream->StreamIdentifierLength / 2), Stream->StreamIdentifier);
+        if (Stream->StreamInformationOffset)
+        {
+            PUCHAR Info = (PUCHAR)Stream + Stream->StreamInformationOffset;
+            ULONG i;
+            char Hex[3 * 32 + 1];
+
+            for (i = 0; i < 32 && Info + i < End; i++)
+                sprintf(Hex + 3 * i, "%02x ", Info[i]);
+            Hex[3 * i] = 0;
+            trace("    info %s\n", Hex);
+        }
         if (Stream->ExtentInformationOffset)
         {
             T_EXTENT_ENTRY *Extent = (T_EXTENT_ENTRY *)((PUCHAR)Stream + Stream->ExtentInformationOffset);
@@ -159,6 +170,16 @@ START_TEST(FileLayout)
     In.Flags &= ~L_RESTART;
     Status = Layout(hRoot, &In, sizeof(In), Buffer, sizeof(Buffer), &Returned);
     trace("fileid 0-5 again: 0x%lx info %Iu\n", Status, Returned);
+
+    /* Parsed stream information and full paths, as fsutil file layout asks: records 5 and up to 40 */
+    In.Flags = L_RESTART | L_NAMES | L_STREAMS | L_EXTENTS | L_EXTRA | L_NOCLUST | 0x40 | 0x80;
+    In.Range[0] = 5;
+    In.Range[1] = 40;
+    Status = Layout(hRoot, &In, sizeof(In), Buffer, sizeof(Buffer), &Returned);
+    trace("with stream information: 0x%lx info %Iu count %lu\n", Status, Returned, NT_SUCCESS(Status) ? Out->FileEntryCount : 0);
+    if (NT_SUCCESS(Status))
+        for (File = (T_FILE_ENTRY *)(Buffer + Out->FirstFileOffset); File; File = File->NextFileOffset ? (T_FILE_ENTRY *)((PUCHAR)File + File->NextFileOffset) : NULL)
+            DumpFile(File, Buffer + Returned);
 
     /* Full path of one known file, asked by its file id */
     {

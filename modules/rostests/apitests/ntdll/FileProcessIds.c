@@ -51,9 +51,9 @@ START_TEST(FileProcessIds)
     const ULONG One = Header + sizeof(ULONG_PTR);
 
     GetTempPathW(MAX_PATH, Dir);
-    swprintf(Path, L"%lsfpids_%lu.txt", Dir, GetCurrentProcessId());
-    swprintf(Other, L"%lsfpids_%lu_other.txt", Dir, GetCurrentProcessId());
-    swprintf(SubDir, L"%lsfpids_%lu_dir", Dir, GetCurrentProcessId());
+    StringCchPrintfW(Path, MAX_PATH, L"%lsfpids_%lu.txt", Dir, GetCurrentProcessId());
+    StringCchPrintfW(Other, MAX_PATH, L"%lsfpids_%lu_other.txt", Dir, GetCurrentProcessId());
+    StringCchPrintfW(SubDir, MAX_PATH, L"%lsfpids_%lu_dir", Dir, GetCurrentProcessId());
 
     hFile = OpenTemp(Path, GENERIC_READ | GENERIC_WRITE, FILE_ATTRIBUTE_NORMAL, TRUE);
     ok(hFile != INVALID_HANDLE_VALUE, "CreateFile failed: %lu\n", GetLastError());

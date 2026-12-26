@@ -34,6 +34,7 @@ BOOL WINAPI RealUserDrawCaption(HWND hWnd, HDC hDC, LPCRECT lpRc, UINT uFlags);
 DWORD gcLoadUserApiHook = 0;
 LONG gcCallUserApiHook = 0;
 DWORD gfUserApiHook = 0;
+static BOOL gfUnloadRunning = FALSE;
 HINSTANCE ghmodUserApiHook = NULL;
 USERAPIHOOKPROC gpfnInitUserApi;
 RTL_CRITICAL_SECTION gcsUserApiHook;
@@ -159,20 +160,34 @@ ResetUserApiHook(PUSERAPIHOOK puah)
   puah->GetRealWindowOwner = GetRealWindowOwner;
 }
 
+static VOID
+RearmUserApiHookIfActive(VOID)
+{
+    USERAPIHOOK uah;
+
+    RtlEnterCriticalSection(&gcsUserApiHook);
+    if ( gfUserApiHook && gpfnInitUserApi )
+    {
+        /* A load came in while the theme was switched off: load it again. */
+        ResetUserApiHook(&uah);
+        gpfnInitUserApi(uahLoadInit, &uah);
+    }
+    RtlLeaveCriticalSection(&gcsUserApiHook);
+}
+
 BOOL
 FASTCALL
 EndUserApiHook(VOID)
 {
   HMODULE hModule;
-  USERAPIHOOKPROC pfn;  
+  USERAPIHOOKPROC pfn;
   BOOL Ret = FALSE;
 
   if ( !InterlockedDecrement(&gcCallUserApiHook) )
   {
-     if ( !gcLoadUserApiHook )
+     RtlEnterCriticalSection(&gcsUserApiHook);
+     if ( !gcLoadUserApiHook && !gcCallUserApiHook && !gfUserApiHook && !gfUnloadRunning )
      {
-        RtlEnterCriticalSection(&gcsUserApiHook);
-
         pfn = gpfnInitUserApi;
         hModule = ghmodUserApiHook;
         ghmodUserApiHook = NULL;
@@ -181,9 +196,12 @@ EndUserApiHook(VOID)
         RtlLeaveCriticalSection(&gcsUserApiHook);
 
         if ( pfn ) Ret = pfn(uahStop, 0);
+        RearmUserApiHookIfActive();
 
         if ( hModule ) Ret = FreeLibrary(hModule);
+        return Ret;
      }
+     RtlLeaveCriticalSection(&gcsUserApiHook);
   }
   return Ret;
 }
@@ -194,29 +212,33 @@ ClearUserApiHook(HINSTANCE hInstance)
 {
   HMODULE hModule;
   USERAPIHOOKPROC pfn = NULL, pfn1 = NULL;
+  USERAPIHOOK uah;
 
   RtlEnterCriticalSection(&gcsUserApiHook);
   hModule = ghmodUserApiHook;
-  if ( ghmodUserApiHook == hInstance )
+  if ( ghmodUserApiHook != hInstance || gfUnloadRunning || gcLoadUserApiHook == 0 )
   {
-     pfn1 = gpfnInitUserApi;
-     if ( --gcLoadUserApiHook == 0 )
+     /* No matching load, a stale handle, or an unload already running. */
+     RtlLeaveCriticalSection(&gcsUserApiHook);
+     return FALSE;
+  }
+  pfn1 = gpfnInitUserApi;
+  if ( --gcLoadUserApiHook == 0 )
+  {
+     gfUserApiHook = 0;
+     ResetUserApiHook(&guah);
+     if ( gcCallUserApiHook )
      {
-        gfUserApiHook = 0;
-        ResetUserApiHook(&guah);
-        if ( gcCallUserApiHook )
-        {
-           hInstance = NULL;
-           pfn1 = NULL;
-           pfn = gpfnInitUserApi;
-           gcLoadUserApiHook = 1;
-        }
-        else
-        {
-           hInstance = hModule;
-           ghmodUserApiHook = NULL;
-           gpfnInitUserApi = NULL;
-        }
+        hInstance = NULL;
+        pfn1 = NULL;
+        pfn = gpfnInitUserApi;
+        gfUnloadRunning = TRUE;
+     }
+     else
+     {
+        hInstance = hModule;
+        ghmodUserApiHook = NULL;
+        gpfnInitUserApi = NULL;
      }
   }
   RtlLeaveCriticalSection(&gcsUserApiHook);
@@ -226,26 +248,32 @@ ClearUserApiHook(HINSTANCE hInstance)
      pfn(uahShutdown, 0); // Shutdown.
 
      RtlEnterCriticalSection(&gcsUserApiHook);
-     pfn1 = gpfnInitUserApi;
+     gfUnloadRunning = FALSE;
 
-     if ( --gcLoadUserApiHook == 0 )
+     if ( gfUserApiHook && gpfnInitUserApi )
      {
-        if ( gcCallUserApiHook )
-        {
-           hInstance = NULL;
-           pfn1 = NULL;
-        }
-        else
-        {
-           hInstance = ghmodUserApiHook;
-           ghmodUserApiHook = NULL;
-           gpfnInitUserApi = NULL;
-        }
+        /* A load re-armed the hook while the shutdown callback ran. */
+        ResetUserApiHook(&uah);
+        gpfnInitUserApi(uahLoadInit, &uah);
+        RtlLeaveCriticalSection(&gcsUserApiHook);
+        return FALSE;
+     }
+     if ( gcCallUserApiHook )
+     {
+        hInstance = NULL;
+        pfn1 = NULL;
+     }
+     else
+     {
+        hInstance = ghmodUserApiHook;
+        ghmodUserApiHook = NULL;
+        gpfnInitUserApi = NULL;
      }
      RtlLeaveCriticalSection(&gcsUserApiHook);
   }
 
   if ( pfn1 ) pfn1(uahStop, 0);
+  RearmUserApiHookIfActive();
 
   return hInstance != 0;
 }
@@ -275,6 +303,15 @@ InitUserApiHook(HINSTANCE hInstance, USERAPIHOOKPROC pfn)
         RtlLeaveCriticalSection(&gcsUserApiHook);
         pfn(uahStop, 0);
         return FALSE;
+     }
+     if ( !gfUserApiHook )
+     {
+        /* Free pending with the module resident (calls were in flight): re-arm the hook. */
+        RtlCopyMemory(&guah, &uah, sizeof(USERAPIHOOK) - sizeof(LONG));
+        CopyMsgMask(&guah.DefWndProcArray, &uah.DefWndProcArray, &grgbDwpLiteHookMsg, sizeof(grgbDwpLiteHookMsg));
+        CopyMsgMask(&guah.WndProcArray, &uah.WndProcArray, &grgbWndLiteHookMsg, sizeof(grgbWndLiteHookMsg));
+        CopyMsgMask(&guah.DlgProcArray, &uah.DlgProcArray, &grgbDlgLiteHookMsg, sizeof(grgbDlgLiteHookMsg));
+        gfUserApiHook = 1;
      }
      gcLoadUserApiHook++;
   }

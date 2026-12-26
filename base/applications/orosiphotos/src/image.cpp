@@ -61,7 +61,7 @@ struct Value : PROPVARIANT
 {
     Value()
     {
-        PropVariantInit(this);
+        PropVariantInit(static_cast<PROPVARIANT *>(this));
     }
     ~Value()
     {

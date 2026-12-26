@@ -160,7 +160,7 @@ typedef struct tag_ellipsis_data
 static void TEXT_Ellipsify (HDC hdc, WCHAR *str, unsigned int max_len,
                             unsigned int *len_str, int width, SIZE *size,
                             WCHAR *modstr,
-                            int *len_before, int *len_ellip)
+                            int *len_before, int *len_ellip, unsigned int min_len)
 {
     unsigned int len_ellipsis;
     unsigned int lo, mid, hi;
@@ -205,7 +205,8 @@ static void TEXT_Ellipsify (HDC hdc, WCHAR *str, unsigned int max_len,
         if (!GetTextExtentExPointW (hdc, str, *len_str + len_ellipsis, width,
                                     NULL, NULL, size)) break;
 #endif
-        if (!*len_str || size->cx <= width) break;
+        /* Windows keeps at least one character in front of the ellipsis */
+        if (*len_str <= min_len || size->cx <= width) break;
 
         (*len_str)--;
     }
@@ -263,7 +264,7 @@ static void TEXT_Ellipsify (HDC hdc, WCHAR *str, unsigned int max_len,
  *    broken within words).
  * 4. All the stuff before the / or \, which is placed before the ellipsis.
  */
-static void TEXT_PathEllipsify (HDC hdc, WCHAR *str, unsigned int max_len,
+static BOOL TEXT_PathEllipsify (HDC hdc, WCHAR *str, unsigned int max_len,
                                 unsigned int *len_str, int width, SIZE *size,
                                 WCHAR *modstr, ellipsis_data *pellip)
 {
@@ -271,8 +272,9 @@ static void TEXT_PathEllipsify (HDC hdc, WCHAR *str, unsigned int max_len,
     int len_trailing;
     int len_under;
     WCHAR *lastBkSlash, *lastFwdSlash, *lastSlash;
+    WCHAR removed[4];
     len_ellipsis = strlenW (ELLIPSISW);
-    if (!max_len) return;
+    if (!max_len) return FALSE;
     if (len_ellipsis >= max_len) len_ellipsis = max_len - 1;
     if (*len_str + len_ellipsis >= max_len)
         *len_str = max_len - len_ellipsis-1;
@@ -288,11 +290,8 @@ static void TEXT_PathEllipsify (HDC hdc, WCHAR *str, unsigned int max_len,
     lastFwdSlash = strrchrW (str, FORWARD_SLASH);
 #endif
     lastSlash = lastBkSlash > lastFwdSlash ? lastBkSlash : lastFwdSlash;
-#ifdef __REACTOS__
-    if (!lastSlash) lastSlash = str + *len_str;
-#else
-    if (!lastSlash) lastSlash = str;
-#endif
+    /* Windows leaves a text without a file name behind a slash as it is */
+    if (!lastSlash || lastSlash == str || !lastSlash[1]) return FALSE;
     len_trailing = *len_str - (lastSlash - str);
 
     /* overlap-safe movement to the right */
@@ -316,12 +315,29 @@ static void TEXT_PathEllipsify (HDC hdc, WCHAR *str, unsigned int max_len,
         if (lastSlash == str || size->cx <= width) break;
 
         /* overlap-safe movement to the left */
+        if (len_under < len_ellipsis && len_under < 4)
+            removed[len_under] = lastSlash[-1];
         memmove (lastSlash-1, lastSlash, len_trailing * sizeof(WCHAR));
         lastSlash--;
         len_under++;
 
         assert (*len_str);
         (*len_str)--;
+    }
+    /* Windows keeps the text when the ellipsis would not make it any shorter */
+    if (len_under <= len_ellipsis)
+    {
+        int i;
+        memmove (lastSlash + len_under, lastSlash + len_ellipsis, (len_trailing - len_ellipsis) * sizeof(WCHAR));
+        for (i = 0; i < len_under; i++)
+            lastSlash[len_under - 1 - i] = removed[i];
+        *len_str += len_under;
+#ifdef _WIN32K_
+        GreGetTextExtentExW (hdc, str, *len_str, width, NULL, NULL, size, 0);
+#else
+        GetTextExtentExPointW (hdc, str, *len_str, width, NULL, NULL, size);
+#endif
+        return FALSE;
     }
     pellip->before = lastSlash-str;
     pellip->len = len_ellipsis;
@@ -334,6 +350,7 @@ static void TEXT_PathEllipsify (HDC hdc, WCHAR *str, unsigned int max_len,
         memcpy(modstr, str, *len_str * sizeof(WCHAR));
         modstr[*len_str] = '\0';
     }
+    return TRUE;
 }
 
 /* Check the character is Chinese, Japanese, Korean and/or Thai */
@@ -685,6 +702,7 @@ static const WCHAR *TEXT_NextLineW( HDC hdc, const WCHAR *str, int *count,
     int line_fits;
     unsigned int j_in_seg;
     int ellipsified;
+    int fitted;
     BOOL count_shown = FALSE;
     *pprefix_offset = -1;
     pellip->shown = -1;
@@ -792,13 +810,16 @@ static const WCHAR *TEXT_NextLineW( HDC hdc, const WCHAR *str, int *count,
         pellip->after = 0;
         pellip->len = 0;
         ellipsified = 0;
+        fitted = 1;
         if (!line_fits && (format & DT_PATH_ELLIPSIS))
         {
-            TEXT_PathEllipsify (hdc, dest + seg_j, maxl-seg_j, &j_in_seg,
-                                max_seg_width, &size, *p_retstr, pellip);
-            line_fits = (size.cx <= max_seg_width);
-            ellipsified = 1;
-            count_shown = (pellip->after > 0) && (last_line || (format & DT_SINGLELINE));
+            if (TEXT_PathEllipsify (hdc, dest + seg_j, maxl-seg_j, &j_in_seg,
+                                    max_seg_width, &size, *p_retstr, pellip))
+            {
+                line_fits = (size.cx <= max_seg_width);
+                ellipsified = 1;
+                count_shown = (pellip->after > 0) && (last_line || (format & DT_SINGLELINE));
+            }
         }
         /* NB we may end up ellipsifying a word-broken or path_ellipsified
          * string */
@@ -808,8 +829,11 @@ static const WCHAR *TEXT_NextLineW( HDC hdc, const WCHAR *str, int *count,
                (remainder_is_none_or_newline (*count, &str[i]) && !line_fits))))
         {
             int before, len_ellipsis;
+            /* the character Windows keeps may be a prefix, which shows nothing */
+            unsigned int min_len = !(!(format & DT_NOPREFIX) && i - seg_i > 1 && str[seg_i] == PREFIX);
+            fitted = line_fits;
             TEXT_Ellipsify (hdc, dest + seg_j, maxl-seg_j, &j_in_seg,
-                            max_seg_width, &size, *p_retstr, &before, &len_ellipsis);
+                            max_seg_width, &size, *p_retstr, &before, &len_ellipsis, min_len);
             if (before > pellip->before)
             {
                 /* We must have done a path ellipsis too */
@@ -858,14 +882,14 @@ static const WCHAR *TEXT_NextLineW( HDC hdc, const WCHAR *str, int *count,
             TEXT_SkipChars (&rest, &end, seg_count, str + seg_i, i - seg_i,
                             pellip->before, !(format & DT_NOPREFIX));
             pellip->shown = (int)(end - str);
-            /* Windows takes a prefix character right behind the shown text as well, and at least one character */
-            if (rest && *end == PREFIX && !(format & DT_NOPREFIX)) pellip->shown++;
+            /* Windows takes a prefix character right behind the shown text as well when it fits, and at least one character */
+            if (rest && *end == PREFIX && !(format & DT_NOPREFIX) && line_fits) pellip->shown++;
             if (pellip->shown == seg_i && !(format & DT_PATH_ELLIPSIS)) pellip->shown++;
             pellip->shown += j - seg_j - pellip->before;
             /* A path never counts more than it has */
             if (pellip->after > 0 && pellip->shown > i) pellip->shown = i;
             /* Neither does a line that fits in front of clipped ones */
-            if (end >= &str[i] && pellip->shown > (int)i + *count) pellip->shown = i + *count;
+            if (fitted && end >= &str[i] && pellip->shown > (int)i + *count) pellip->shown = i + *count;
         }
         if (*pprefix_offset >= seg_j + pellip->before)
         {

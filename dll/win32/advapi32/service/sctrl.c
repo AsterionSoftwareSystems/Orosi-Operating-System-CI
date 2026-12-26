@@ -615,11 +615,53 @@ ScControlService(PACTIVE_SERVICE lpService,
 }
 
 
+/* The start arguments can make a packet longer than the buffer: read the rest into a larger one */
+static BOOL
+ScReadControlPacket(HANDLE hPipe,
+                    PSCM_CONTROL_PACKET *pControlPacket,
+                    PDWORD pdwBufferSize)
+{
+    PSCM_CONTROL_PACKET NewPacket;
+    DWORD Total = 0;
+    DWORD Count;
+
+    while (!ReadFile(hPipe,
+                     (PBYTE)*pControlPacket + Total,
+                     *pdwBufferSize - Total,
+                     &Count,
+                     NULL))
+    {
+        if (GetLastError() != ERROR_MORE_DATA)
+            return FALSE;
+
+        Total = *pdwBufferSize;
+        if (Total > MAXDWORD / 2)
+        {
+            SetLastError(ERROR_NOT_ENOUGH_MEMORY);
+            return FALSE;
+        }
+
+        NewPacket = RtlReAllocateHeap(RtlGetProcessHeap(), 0, *pControlPacket, Total * 2);
+        if (NewPacket == NULL)
+        {
+            SetLastError(ERROR_NOT_ENOUGH_MEMORY);
+            return FALSE;
+        }
+
+        *pControlPacket = NewPacket;
+        *pdwBufferSize = Total * 2;
+    }
+
+    return TRUE;
+}
+
+
 static BOOL
 ScServiceDispatcher(HANDLE hPipe,
-                    PSCM_CONTROL_PACKET ControlPacket,
+                    PSCM_CONTROL_PACKET *pControlPacket,
                     DWORD dwBufferSize)
 {
+    PSCM_CONTROL_PACKET ControlPacket = *pControlPacket;
     DWORD Count;
     BOOL bResult;
     BOOL bRunning = TRUE;
@@ -637,11 +679,8 @@ ScServiceDispatcher(HANDLE hPipe,
     while (bRunning)
     {
         /* Read command from the control pipe */
-        bResult = ReadFile(hPipe,
-                           ControlPacket,
-                           dwBufferSize,
-                           &Count,
-                           NULL);
+        bResult = ScReadControlPacket(hPipe, pControlPacket, &dwBufferSize);
+        ControlPacket = *pControlPacket;
         if (bResult == FALSE)
         {
             ERR("Pipe read failed (Error: %lu)\n", GetLastError());
@@ -1176,7 +1215,7 @@ StartServiceCtrlDispatcherA(const SERVICE_TABLE_ENTRYA *lpServiceStartTable)
     ScCreateStatusBinding();
 
     /* Call the dispatcher loop */
-    ScServiceDispatcher(hPipe, ControlPacket, dwBufSize);
+    ScServiceDispatcher(hPipe, &ControlPacket, dwBufSize);
 
 
     ScDestroyStatusBinding();
@@ -1282,7 +1321,7 @@ StartServiceCtrlDispatcherW(const SERVICE_TABLE_ENTRYW *lpServiceStartTable)
     ScCreateStatusBinding();
 
     /* Call the dispatcher loop */
-    ScServiceDispatcher(hPipe, ControlPacket, dwBufSize);
+    ScServiceDispatcher(hPipe, &ControlPacket, dwBufSize);
 
     ScDestroyStatusBinding();
 

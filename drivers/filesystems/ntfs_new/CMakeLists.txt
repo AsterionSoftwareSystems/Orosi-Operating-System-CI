@@ -6,6 +6,7 @@ list(APPEND SOURCE
      fileinfo.c
     findsid.c
      fsctrl.c
+     layout.c
      ntblockio.c
      ntfsinit.c
      pagingfile.c

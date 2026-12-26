@@ -38,6 +38,23 @@
 #define FSCTL_QUERY_FILE_REGIONS CTL_CODE(FILE_DEVICE_FILE_SYSTEM, 161, METHOD_BUFFERED, FILE_ANY_ACCESS)
 #endif
 
+#ifndef FSCTL_GET_RETRIEVAL_POINTERS_AND_REFCOUNT
+#define FSCTL_GET_RETRIEVAL_POINTERS_AND_REFCOUNT CTL_CODE(FILE_DEVICE_FILE_SYSTEM, 244, METHOD_NEITHER, FILE_ANY_ACCESS)
+#endif
+
+/* RETRIEVAL_POINTERS_AND_REFCOUNT_BUFFER as documented for winioctl.h */
+typedef struct
+{
+    DWORD ExtentCount;
+    LARGE_INTEGER StartingVcn;
+    struct
+    {
+        LARGE_INTEGER NextVcn;
+        LARGE_INTEGER Lcn;
+        DWORDLONG ReferenceCount;
+    } Extents[1];
+} FSUTIL_RETRIEVAL_POINTERS_AND_REFCOUNT;
+
 #define FileNameInfoClass          ((FILE_INFORMATION_CLASS)9)
 #define FileIdInfoClass            ((FILE_INFORMATION_CLASS)59)
 #define FileCaseSensitiveInfoClass ((FILE_INFORMATION_CLASS)71)
@@ -105,10 +122,12 @@ static HandlerProc QueryAllocRangesMain;
 static HandlerProc QueryCaseSensitiveInfoMain;
 static HandlerProc QueryEaMain;
 static HandlerProc QueryExtentsMain;
+static HandlerProc QueryExtentsAndRefCountsMain;
 static HandlerProc QueryFileIdMain;
 static HandlerProc QueryFileNameByIdMain;
 static HandlerProc QueryValidDataMain;
 static HandlerProc SetCaseSensitiveInfoMain;
+static HandlerProc SetStrictlySequentialMain;
 static HandlerProc SetShortNameMain;
 static HandlerProc SetValidDataMain;
 static HandlerProc SetZeroDataMain;
@@ -121,6 +140,7 @@ static HandlerItem HandlersList[] =
     { QueryCaseSensitiveInfoMain, _T("queryCaseSensitiveInfo"), _T("Queries the case sensitive information for a directory") },
     { QueryEaMain, _T("queryEA"), _T("Queries Extended Attribute (EA) information for a file") },
     { QueryExtentsMain, _T("queryExtents"), _T("Queries the extents for a file") },
+    { QueryExtentsAndRefCountsMain, _T("queryExtentsAndRefCounts"), _T("Query the extents and their corresponding refcounts for a file") },
     { QueryFileIdMain, _T("queryFileID"), _T("Queries the file ID of the specified file") },
     { QueryFileNameByIdMain, _T("queryFileNameById"), _T("Displays a random link name for the file ID") },
     { QueryValidDataMain, _T("queryValidData"), _T("Queries the valid data length for a file") },
@@ -129,6 +149,7 @@ static HandlerItem HandlersList[] =
     { SetValidDataMain, _T("setValidData"), _T("Sets the valid data length for a file") },
     { SetZeroDataMain, _T("setZeroData"), _T("Sets the zero data for a file") },
     { SetEofMain, _T("setEOF"), _T("Sets the end of file for an existing file") },
+    { SetStrictlySequentialMain, _T("setStrictlySequential"), _T("Sets ReFS SMR file as strictly sequential") },
 };
 
 static int
@@ -482,6 +503,79 @@ QueryExtentsMain(int argc, const TCHAR *argv[])
     if (!Printed)
         _ftprintf(stdout, _T("No extents match the specified range.\n"));
     return 0;
+}
+
+static int
+QueryExtentsAndRefCountsMain(int argc, const TCHAR *argv[])
+{
+    BYTE Buffer[sizeof(FSUTIL_RETRIEVAL_POINTERS_AND_REFCOUNT) + 127 * 3 * sizeof(LARGE_INTEGER)];
+    FSUTIL_RETRIEVAL_POINTERS_AND_REFCOUNT *Extents = (FSUTIL_RETRIEVAL_POINTERS_AND_REFCOUNT *)Buffer;
+    STARTING_VCN_INPUT_BUFFER Start;
+    ULONGLONG StartVcn = 0, VcnCount = 0, EndVcn;
+    DWORD Returned, Error, Flags;
+    HANDLE Handle;
+    BOOL Ok, Printed = FALSE;
+
+    if (TakeReparseSwitch(&argc, &argv, &Flags) < 2 ||
+        (argc > 2 && !ParseSigned64(argv[2], &StartVcn)) || (argc > 3 && !ParseNumber(argv[3], &VcnCount)))
+    {
+        _ftprintf(stdout, _T("Usage: fsutil file queryExtentsAndRefCounts [/R] <filename> [<startingvcn> [<numvcns>]]\n")
+                          _T("   /R : If <filename> is a reparse point, open it rather than its target\n")
+                          _T("   <startingvcn> : First VCN to query (if omitted, start at VCN 0)\n")
+                          _T("   <numvcns> : Number of VCNs to query (if omitted or 0, query until EOF)\n")
+                          _T(" Eg: fsutil file queryExtentsAndRefCounts C:\\Temp\\sample.txt\n"));
+        return argc < 2 ? 0 : 1;
+    }
+    EndVcn = (VcnCount && VcnCount <= MAXULONGLONG - StartVcn) ? StartVcn + VcnCount : MAXULONGLONG;
+
+    /* A path such as /? is not a switch here: the open reports it like Windows does */
+    Handle = OpenTarget(argv[1], FILE_READ_ATTRIBUTES, Flags);
+    if (Handle == INVALID_HANDLE_VALUE)
+        return 1;
+
+    /* Only block-cloning volumes answer; NTFS and FAT fail with Incorrect function */
+    Start.StartingVcn.QuadPart = (LONGLONG)StartVcn;
+    do
+    {
+        LONGLONG Vcn;
+
+        Ok = DeviceIoControl(Handle, FSCTL_GET_RETRIEVAL_POINTERS_AND_REFCOUNT, &Start, sizeof(Start),
+                             Extents, sizeof(Buffer), &Returned, NULL);
+        Error = Ok ? ERROR_SUCCESS : GetLastError();
+        if ((!Ok && Error != ERROR_MORE_DATA) || Extents->ExtentCount == 0)
+            break;
+        Vcn = Extents->StartingVcn.QuadPart;
+        for (DWORD i = 0; i < Extents->ExtentCount && (ULONGLONG)Vcn < EndVcn; i++)
+        {
+            LONGLONG Next = Extents->Extents[i].NextVcn.QuadPart;
+
+            _ftprintf(stdout, _T("VCN: 0x%I64x Clusters: 0x%I64x LCN: 0x%I64x RefCount: 0x%I64x\n"),
+                      Vcn, Next - Vcn, Extents->Extents[i].Lcn.QuadPart, Extents->Extents[i].ReferenceCount);
+            Printed = TRUE;
+            Vcn = Next;
+        }
+        Start.StartingVcn.QuadPart = Vcn;
+    } while (Error == ERROR_MORE_DATA && (ULONGLONG)Start.StartingVcn.QuadPart < EndVcn);
+    CloseHandle(Handle);
+
+    if (Error != ERROR_SUCCESS && Error != ERROR_MORE_DATA && Error != ERROR_HANDLE_EOF)
+    {
+        PrintErrorMessage(Error);
+        return 1;
+    }
+    if (!Printed)
+        _ftprintf(stdout, _T("No extents match the specified range.\n"));
+    return 0;
+}
+
+/* Strictly sequential files exist only on ReFS, which Orosi does not mount */
+static int
+SetStrictlySequentialMain(int argc, const TCHAR *argv[])
+{
+    if (argc < 2)
+        return Usage(_T("setStrictlySequential <filename>"), _T("setStrictlySequential C:\\testfile.txt"), 0);
+    _ftprintf(stdout, _T("A local REFS volume is required for this operation.\n"));
+    return 1;
 }
 
 static int

@@ -2847,6 +2847,92 @@ NtQueryEaFile(IN HANDLE FileHandle,
     return Status;
 }
 
+typedef struct _IOP_FILE_USER_SEARCH
+{
+    PFILE_OBJECT FileObject;
+    PVOID FsContext;
+    /* The handle the query came through, in the table being enumerated, does not count */
+    HANDLE QueryHandle;
+} IOP_FILE_USER_SEARCH, *PIOP_FILE_USER_SEARCH;
+
+/* True when the handle refers to the searched file, through any of its file objects */
+static
+BOOLEAN
+NTAPI
+IopHandleRefersToFile(
+    _In_ PHANDLE_TABLE_ENTRY HandleTableEntry,
+    _In_ HANDLE Handle,
+    _In_ PVOID Context)
+{
+    PIOP_FILE_USER_SEARCH Search = Context;
+    POBJECT_HEADER ObjectHeader = ObpGetHandleObject(HandleTableEntry);
+    PFILE_OBJECT Candidate;
+
+    /* Handle lookup ignores the two low tag bits, so the comparison does too */
+    if (Search->QueryHandle && ((ULONG_PTR)Handle & ~(ULONG_PTR)3) == ((ULONG_PTR)Search->QueryHandle & ~(ULONG_PTR)3))
+        return FALSE;
+    if (ObpGetObjectTypeFromHeader(ObjectHeader) != IoFileObjectType)
+        return FALSE;
+
+    Candidate = (PFILE_OBJECT)&ObjectHeader->Body;
+    if (Candidate == Search->FileObject)
+        return TRUE;
+    return (Search->FsContext != NULL) && (Candidate->FsContext == Search->FsContext);
+}
+
+/*
+ * Lists the processes that hold a handle to the file; the I/O manager answers for every file system.
+ * As on Windows, the handle the query came through is left out, so the caller's process is listed
+ * only for its other handles, and a list that does not fit returns STATUS_INFO_LENGTH_MISMATCH with
+ * the length it needs.
+ */
+static
+NTSTATUS
+IopQueryProcessIdsUsingFile(
+    _In_ PFILE_OBJECT FileObject,
+    _In_ HANDLE QueryHandle,
+    _In_ PEPROCESS QueryProcess,
+    _Out_writes_bytes_(Length) PFILE_PROCESS_IDS_USING_FILE_INFORMATION Information,
+    _In_ ULONG Length,
+    _Out_ PULONG_PTR ReturnedLength)
+{
+    IOP_FILE_USER_SEARCH Search = { FileObject, FileObject->FsContext, NULL };
+    ULONG Capacity, Count = 0;
+    PEPROCESS Process;
+    PHANDLE_TABLE HandleTable;
+    BOOLEAN Found;
+
+    *ReturnedLength = 0;
+    if (Length < sizeof(FILE_PROCESS_IDS_USING_FILE_INFORMATION))
+        return STATUS_INFO_LENGTH_MISMATCH;
+    Capacity = (Length - FIELD_OFFSET(FILE_PROCESS_IDS_USING_FILE_INFORMATION, ProcessIdList)) / sizeof(ULONG_PTR);
+
+    for (Process = PsGetNextProcess(NULL); Process != NULL; Process = PsGetNextProcess(Process))
+    {
+        HandleTable = ObReferenceProcessHandleTable(Process);
+        if (HandleTable == NULL)
+            continue;
+        Search.QueryHandle = (Process == QueryProcess) ? QueryHandle : NULL;
+        Found = ExEnumHandleTable(HandleTable, IopHandleRefersToFile, &Search, NULL);
+        ObDereferenceProcessHandleTable(Process);
+        if (!Found)
+            continue;
+        if (Count < Capacity)
+            Information->ProcessIdList[Count] = (ULONG_PTR)Process->UniqueProcessId;
+        Count++;
+    }
+
+    if (Count > Capacity)
+    {
+        *ReturnedLength = FIELD_OFFSET(FILE_PROCESS_IDS_USING_FILE_INFORMATION, ProcessIdList) + Count * sizeof(ULONG_PTR);
+        return STATUS_INFO_LENGTH_MISMATCH;
+    }
+
+    Information->NumberOfProcessIdsInList = Count;
+    *ReturnedLength = FIELD_OFFSET(FILE_PROCESS_IDS_USING_FILE_INFORMATION, ProcessIdList) + Count * sizeof(ULONG_PTR);
+    return STATUS_SUCCESS;
+}
+
 /*
  * @implemented
  */
@@ -2973,6 +3059,58 @@ NtQueryInformationFile(IN HANDLE FileHandle,
         return STATUS_INFO_LENGTH_MISMATCH;
     }
 #endif
+
+    /* Answered without an IRP, so a list that does not fit still reports the length it needs */
+    if (FileInformationClass == FileProcessIdsUsingFileInformation)
+    {
+        PFILE_PROCESS_IDS_USING_FILE_INFORMATION Pids = NULL;
+        ULONG_PTR Information = 0;
+        /* Stage at most 64 KB at first; a longer list that fits the caller's buffer is staged again at its size */
+        ULONG Staged = min(Length, 16 * PAGE_SIZE), Attempt;
+        BOOLEAN Kernel = ObpIsKernelHandle(FileHandle, PreviousMode);
+
+        for (Attempt = 0; Attempt < 3; Attempt++)
+        {
+            Pids = ExAllocatePoolWithQuotaTag(PagedPool | POOL_QUOTA_FAIL_INSTEAD_OF_RAISE, Staged, TAG_IO);
+            if (!Pids)
+            {
+                ObDereferenceObject(FileObject);
+                return STATUS_INSUFFICIENT_RESOURCES;
+            }
+            /* A kernel handle lives in the system process's table without its flag */
+            Status = IopQueryProcessIdsUsingFile(FileObject,
+                                                 Kernel ? ObKernelHandleToHandle(FileHandle) : FileHandle,
+                                                 Kernel ? PsInitialSystemProcess : PsGetCurrentProcess(),
+                                                 Pids, Staged, &Information);
+            /* Done unless the staging, not the caller's buffer, was too short */
+            if (Status != STATUS_INFO_LENGTH_MISMATCH || Information <= Staged || Information > Length)
+                break;
+            ExFreePoolWithTag(Pids, TAG_IO);
+            Pids = NULL;
+            /* Leave room for processes that start meanwhile */
+            Staged = (ULONG)min((ULONG_PTR)Length, Information + 16 * sizeof(ULONG_PTR));
+        }
+        if (!Pids)
+        {
+            ObDereferenceObject(FileObject);
+            return STATUS_INSUFFICIENT_RESOURCES;
+        }
+        _SEH2_TRY
+        {
+            if (NT_SUCCESS(Status))
+                RtlCopyMemory(FileInformation, Pids, Information);
+            IoStatusBlock->Status = Status;
+            IoStatusBlock->Information = Information;
+        }
+        _SEH2_EXCEPT(EXCEPTION_EXECUTE_HANDLER)
+        {
+            Status = _SEH2_GetExceptionCode();
+        }
+        _SEH2_END;
+        ExFreePoolWithTag(Pids, TAG_IO);
+        ObDereferenceObject(FileObject);
+        return Status;
+    }
 
     /* Check if this is a file that was opened for Synch I/O */
     if (FileObject->Flags & FO_SYNCHRONOUS_IO)

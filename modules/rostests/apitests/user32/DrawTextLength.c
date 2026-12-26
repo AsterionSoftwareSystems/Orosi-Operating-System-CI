@@ -273,6 +273,104 @@ START_TEST(DrawTextLength)
         }
     }
 
+    /* Ellipses in a box narrower than the ellipsis: a path ellipsis that would not shorten the text
+     * leaves it as it is, an end or word ellipsis keeps one character (a prefix shows nothing) */
+    {
+        static const struct { PCWSTR Text; UINT Flags; PCWSTR Measured; PCWSTR Result; UINT Drawn; } s_Ellip[] =
+        {
+            { L"one two", DT_PATH_ELLIPSIS | DT_CALCRECT | DT_SINGLELINE, L"one two", NULL, 7 },
+            { L"C:\\a", DT_PATH_ELLIPSIS | DT_CALCRECT, L"C:\\a", NULL, 4 },
+            { L"abc\\def", DT_PATH_ELLIPSIS | DT_MODIFYSTRING, NULL, L"abc\\def", 7 },
+            { L"abcdef\\", DT_PATH_ELLIPSIS | DT_MODIFYSTRING, NULL, L"abcdef\\", 7 },
+            { L"\\abcdef", DT_PATH_ELLIPSIS | DT_MODIFYSTRING, NULL, L"\\abcdef", 7 },
+            { L"C:\\Program Files\\Some folder\\a file name.txt", DT_PATH_ELLIPSIS | DT_MODIFYSTRING, NULL, L"...\\a file name.txt", 44 },
+            { L"one two", DT_END_ELLIPSIS | DT_CALCRECT, L"o...", NULL, 7 },
+            { L"one two", DT_WORD_ELLIPSIS | DT_CALCRECT, L"o...", NULL, 7 },
+            { L"one two", DT_END_ELLIPSIS | DT_MODIFYSTRING, NULL, L"o...", 7 },
+            { L"&File", DT_END_ELLIPSIS | DT_MODIFYSTRING | DT_SINGLELINE, NULL, L"&...", 4 },
+            { L"&&File", DT_END_ELLIPSIS | DT_MODIFYSTRING | DT_SINGLELINE, NULL, L"&...", 4 },
+            { L"first line\r\nsecond line", DT_END_ELLIPSIS | DT_MODIFYSTRING, NULL, L"first line\r\ns...", 16 },
+            { L"first line\r\nsecond line", DT_WORD_ELLIPSIS | DT_MODIFYSTRING, NULL, L"f...", 23 },
+            { L"&File", DT_END_ELLIPSIS | DT_CALCRECT, L"...", NULL, 5 },
+            { L"W", DT_END_ELLIPSIS | DT_SINGLELINE, NULL, NULL, 4 },
+            { L"a&b", DT_END_ELLIPSIS | DT_SINGLELINE, NULL, NULL, 4 },
+        };
+        int e;
+
+        for (e = 0; e < _countof(s_Ellip); e++)
+        {
+            SetRect(&Rect, 0, 0, 1, Metrics.tmHeight);
+            ZeroMemory(&Params, sizeof(Params));
+            Params.cbSize = sizeof(Params);
+            ZeroMemory(Buffer, sizeof(Buffer));
+            wcscpy(Buffer, s_Ellip[e].Text);
+            DrawTextExW(Dc, Buffer, -1, &Rect, s_Ellip[e].Flags, &Params);
+            ok(Params.uiLengthDrawn == s_Ellip[e].Drawn, "ellipsis %d: %u characters, expected %u\n",
+               e, Params.uiLengthDrawn, s_Ellip[e].Drawn);
+            if (s_Ellip[e].Measured)
+            {
+                GetTextExtentPoint32W(Dc, s_Ellip[e].Measured, (int)wcslen(s_Ellip[e].Measured), &Size);
+                ok(Rect.right == Size.cx, "ellipsis %d: width %ld, expected %ld (%S)\n", e, Rect.right, Size.cx, s_Ellip[e].Measured);
+            }
+            if (s_Ellip[e].Result)
+                ok(!wcscmp(Buffer, s_Ellip[e].Result), "ellipsis %d: text %S, expected %S\n", e, Buffer, s_Ellip[e].Result);
+        }
+    }
+
+    /* An empty text with a word break in a box of no width: uiLengthDrawn and the bottom stay as they are */
+    {
+        static const struct { UINT Flags; int Width; UINT Drawn; LONG Bottom; } s_Empty[] =
+        {
+            { DT_WORDBREAK, 0, 777, 35 },
+            { DT_WORDBREAK | DT_CALCRECT, 0, 777, 35 },
+            { DT_WORDBREAK | DT_CALCRECT | DT_END_ELLIPSIS, 0, 777, 35 },
+            { DT_WORDBREAK, 1, 0, 35 },
+            { DT_WORDBREAK | DT_CALCRECT, 1, 0, 0 },
+            { 0, 0, 0, 35 },
+            { DT_CALCRECT, 0, 0, 0 },
+        };
+        int e;
+
+        for (e = 0; e < _countof(s_Empty); e++)
+        {
+            SetRect(&Rect, 0, 0, s_Empty[e].Width, 35);
+            ZeroMemory(&Params, sizeof(Params));
+            Params.cbSize = sizeof(Params);
+            Params.uiLengthDrawn = 777;
+            Buffer[0] = 0;
+            ok(DrawTextExW(Dc, Buffer, -1, &Rect, s_Empty[e].Flags, &Params) == 1, "empty %d: wrong return\n", e);
+            ok(Params.uiLengthDrawn == s_Empty[e].Drawn, "empty %d: %u characters, expected %u\n", e, Params.uiLengthDrawn, s_Empty[e].Drawn);
+            ok(Rect.bottom == s_Empty[e].Bottom, "empty %d: bottom %ld, expected %ld\n", e, Rect.bottom, s_Empty[e].Bottom);
+        }
+    }
+
+    /* DT_CALCRECT widens the box to a word wider than it, so the line break behind such a word joins its line */
+    {
+        static const struct { PCWSTR Text; UINT Flags; PCWSTR Widest; int Lines; } s_Wide[] =
+        {
+            { L"a/b/c\nd", DT_WORDBREAK | DT_CALCRECT, L"a/b/c", 2 },
+            { L"first line\r\nsecond line", DT_WORDBREAK | DT_CALCRECT, L"second", 4 },
+            { L"first line\r\nsecond line", DT_WORDBREAK | DT_CALCRECT | DT_END_ELLIPSIS, L"second", 4 },
+            { L"C:\\Program Files\\Some folder\\a file name.txt", DT_WORDBREAK | DT_CALCRECT, L"C:\\Program", 4 },
+            { L"a/b/c\nd", DT_WORDBREAK | DT_NOCLIP, NULL, 3 },
+        };
+        int e, Ret;
+
+        for (e = 0; e < _countof(s_Wide); e++)
+        {
+            SetRect(&Rect, 0, 0, 1, Metrics.tmHeight);
+            wcscpy(Buffer, s_Wide[e].Text);
+            Ret = DrawTextW(Dc, Buffer, -1, &Rect, s_Wide[e].Flags);
+            ok(Ret == s_Wide[e].Lines * Metrics.tmHeight, "wide %d: returned %d, expected %d lines\n", e, Ret, s_Wide[e].Lines);
+            if (s_Wide[e].Widest)
+            {
+                GetTextExtentPoint32W(Dc, s_Wide[e].Widest, (int)wcslen(s_Wide[e].Widest), &Size);
+                ok(Rect.right == Size.cx, "wide %d: width %ld, expected %ld\n", e, Rect.right, Size.cx);
+                ok(Rect.bottom == Ret, "wide %d: bottom %ld, expected %d\n", e, Rect.bottom, Ret);
+            }
+        }
+    }
+
     DeleteDC(Dc);
     DeleteObject(Bitmap);
     DeleteObject(Font);

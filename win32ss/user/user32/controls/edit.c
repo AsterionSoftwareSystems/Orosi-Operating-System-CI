@@ -4808,6 +4808,9 @@ static LRESULT EDIT_WM_NCCreate(HWND hwnd, LPCREATESTRUCTW lpcs, BOOL unicode)
         es->bEnableState = !(es->style & WS_DISABLED);
 
 	es->hwndSelf = hwnd;
+	/* Messages sent before WM_CREATE sets the font must not divide by zero */
+	es->line_height = 1;
+	es->char_width = 1;
 	/* Save parent, which will be notified by EN_* messages */
 	es->hwndParent = lpcs->hwndParent;
 

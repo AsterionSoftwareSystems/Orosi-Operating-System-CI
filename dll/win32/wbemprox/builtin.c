@@ -9166,7 +9166,7 @@ static WCHAR *get_pagefile_installdate( const WCHAR *name )
     if ((zone = GetTimeZoneInformation( &tzi )) == TIME_ZONE_ID_INVALID) return NULL;
     bias = tzi.Bias + (zone == TIME_ZONE_ID_DAYLIGHT ? tzi.DaylightBias : tzi.StandardBias);
     if (!(ret = malloc( 26 * sizeof(WCHAR) ))) return NULL;
-    swprintf( ret, 26, L"%04u%02u%02u%02u%02u%02u.%06u%+03d", st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute,
+    swprintf( ret, 26, L"%04u%02u%02u%02u%02u%02u.%06u%+04d", st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute,
               st.wSecond, st.wMilliseconds * 1000, -bias );
     return ret;
 }

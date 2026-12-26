@@ -190,7 +190,10 @@ START_TEST(FileLayout)
                 ok(File->FirstNameOffset != 0, "no name\n");
                 if (File->FirstNameOffset)
                 {
+                    /* Skip a separate short name; the long name carries the path to compare */
                     Name = (T_NAME_ENTRY *)((PUCHAR)File + File->FirstNameOffset);
+                    while (Name->Flags == 2 && Name->NextNameOffset)
+                        Name = (T_NAME_ENTRY *)((PUCHAR)Name + Name->NextNameOffset);
                     trace("full path flags %lx '%.*ls'\n", Name->Flags, (int)(Name->FileNameLength / 2), Name->FileName);
                     ok(Name->FileNameLength == (wcslen(Path) - 2) * sizeof(WCHAR) &&
                        !_wcsnicmp(Name->FileName, Path + 2, Name->FileNameLength / 2),

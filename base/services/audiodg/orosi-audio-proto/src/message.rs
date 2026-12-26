@@ -38,7 +38,9 @@ pub enum Command {
     CloseDevice(EndpointId),
     /// Asks how far opening or closing is.
     LookDevice(EndpointId),
-    Open { stream: StreamId, endpoint: EndpointId, flow: Flow, format: Format, capacity: NonZeroU32, engine_section: HandleNumber, client_section: HandleNumber },
+    /// `session` is the Windows session of the program; a recording with `own_session` hears only the streams of that session,
+    /// and with `silent` it gets silence.
+    Open { stream: StreamId, endpoint: EndpointId, flow: Flow, format: Format, capacity: NonZeroU32, engine_section: HandleNumber, client_section: HandleNumber, session: Option<u32>, own_session: bool, silent: bool },
     Start(StreamId),
     Stop(StreamId),
     Reset(StreamId),
@@ -64,10 +66,18 @@ pub struct Request {
     pub command: Command,
 }
 
-// offsets: 0 magic, 4 version, 8 operation, 12 sequence, 16 stream, 24..40 four numbers, 40 format, 80..96 zero.
+// offsets: 0 magic, 4 version, 8 operation, 12 sequence, 16 stream, 24..40 four numbers, 40 format, 80 session and 84 its
+// flags for opening a stream, otherwise zero to 96.
 // Volumes are eight numbers from 24.
 const NUMBERS_AT: usize = 24;
 const FORMAT_AT: usize = 40;
+const SESSION_AT: usize = 80;
+/// The session number is set.
+const KNOWN_SESSION: u32 = 1;
+/// The recording hears only that session.
+const OWN_SESSION: u32 = 2;
+/// It gets silence instead.
+const SILENT: u32 = 4;
 
 impl Request {
     pub fn to_bytes(self) -> [u8; MESSAGE_BYTES] {
@@ -75,7 +85,7 @@ impl Request {
             Command::OpenDevice { endpoint, period, pin, format } => (10, 0, [endpoint.get(), period.get(), pin.get(), 0], format.to_bytes()),
             Command::CloseDevice(e) => (11, 0, [e.get(), 0, 0, 0], [0; MAX_BYTES]),
             Command::LookDevice(e) => (12, 0, [e.get(), 0, 0, 0], [0; MAX_BYTES]),
-            Command::Open { stream, endpoint, flow, format, capacity, engine_section, client_section } => {
+            Command::Open { stream, endpoint, flow, format, capacity, engine_section, client_section, .. } => {
                 let op = match flow { Flow::Playback => 1, Flow::Capture => 2, Flow::Loopback => 3 };
                 (op, stream.get(), [endpoint.get(), capacity.get(), engine_section.get(), client_section.get()], format.to_bytes())
             }
@@ -93,6 +103,11 @@ impl Request {
             d.copy_from_slice(&v.to_le_bytes());
         }
         b[FORMAT_AT..FORMAT_AT + MAX_BYTES].copy_from_slice(&format);
+        if let Command::Open { session, own_session, silent, .. } = self.command {
+            let flags = if session.is_some() { KNOWN_SESSION } else { 0 } | if own_session { OWN_SESSION } else { 0 } | if silent { SILENT } else { 0 };
+            b[SESSION_AT..SESSION_AT + 4].copy_from_slice(&session.unwrap_or(0).to_le_bytes());
+            b[SESSION_AT + 4..SESSION_AT + 8].copy_from_slice(&flags.to_le_bytes());
+        }
         if let Command::SetVolumes(_, volumes) = self.command {
             for (d, v) in b[NUMBERS_AT..].chunks_exact_mut(4).zip(volumes) {
                 d.copy_from_slice(&v.to_le_bytes());
@@ -105,7 +120,7 @@ impl Request {
         let (op, sequence) = check_header(b)?;
         let stream = u64::from(word(b, 16)) | u64::from(word(b, 20)) << 32;
         let n = [word(b, 24), word(b, 28), word(b, 32), word(b, 36)];
-        let used = match op { 1..=3 | 10 => 80, 7 => 56, 8 | 11..=13 => 28, _ => 24 };
+        let used = match op { 1..=3 => 88, 10 => 80, 7 => 56, 8 | 11..=13 => 28, _ => 24 };
         if b.iter().skip(used).any(|v| *v != 0) {
             return Err(MessageError::Field);
         }
@@ -140,7 +155,14 @@ impl Request {
                     return Err(MessageError::Field);
                 }
                 let flow = match op { 1 => Flow::Playback, 2 => Flow::Capture, _ => Flow::Loopback };
-                Command::Open { stream, endpoint: number(n[0])?, flow, format, capacity, engine_section: number(n[2])?, client_section: number(n[3])? }
+                let (value, flags) = (word(b, SESSION_AT), word(b, SESSION_AT + 4));
+                let session = if flags & KNOWN_SESSION != 0 { Some(value) } else { None };
+                let (own_session, silent) = (flags & OWN_SESSION != 0, flags & SILENT != 0);
+                // only a recording of what plays can hear one session, and it needs that session; only such a one is silent
+                if flags & !(KNOWN_SESSION | OWN_SESSION | SILENT) != 0 || (session.is_none() && value != 0) || (own_session && (session.is_none() || flow != Flow::Loopback)) || (silent && !own_session) {
+                    return Err(MessageError::Field);
+                }
+                Command::Open { stream, endpoint: number(n[0])?, flow, format, capacity, engine_section: number(n[2])?, client_section: number(n[3])?, session, own_session, silent }
             }
             4 => Command::Start(stream),
             5 => Command::Stop(stream),
@@ -256,9 +278,11 @@ mod tests {
 
     fn all() -> std::vec::Vec<Command> {
         let s = id(u64::MAX);
-        let open = |flow| Command::Open { stream: s, endpoint: n(3), flow, format: format(), capacity: n(1056), engine_section: n(0x80), client_section: n(0x84) };
+        let open = |flow| Command::Open { stream: s, endpoint: n(3), flow, format: format(), capacity: n(1056), engine_section: n(0x80), client_section: n(0x84), session: None, own_session: false, silent: false };
+        let own = Command::Open { stream: s, endpoint: n(3), flow: Flow::Loopback, format: format(), capacity: n(1056), engine_section: n(0x80), client_section: n(0x84), session: Some(0), own_session: true, silent: true };
+        let known = Command::Open { stream: s, endpoint: n(3), flow: Flow::Playback, format: format(), capacity: n(1056), engine_section: n(0x80), client_section: n(0x84), session: Some(7), own_session: false, silent: false };
         std::vec![open(Flow::Playback), open(Flow::Capture), open(Flow::Loopback), Command::Start(s), Command::Stop(s), Command::Reset(s), Command::SetVolumes(s, [0.5, 0.0, 1.0, 0.25, 0.125, 0.75, 1.0, 0.1]), Command::SetEvent(s, n(8)), Command::Close(s),
-            Command::OpenDevice { endpoint: n(3), period: n(480), pin: n(0x88), format: format() }, Command::CloseDevice(n(3)), Command::LookDevice(n(3)), Command::Levels(n(0x90))]
+            Command::OpenDevice { endpoint: n(3), period: n(480), pin: n(0x88), format: format() }, Command::CloseDevice(n(3)), Command::LookDevice(n(3)), Command::Levels(n(0x90)), own, known]
     }
 
     #[test]
@@ -297,6 +321,11 @@ mod tests {
             ("one section twice", set(open, 36, 0x80), Field),
             ("bad format", set(open, 40, 0), Field),
             ("last field of open", set(open, 92, 1), Field),
+            ("a session number without its flag", set(open, 80, 3), Field),
+            ("an unknown session flag", set(open, 84, 4), Field),
+            ("own session without a session", set(open, 84, 2), Field),
+            ("own session for playback", set(set(open, 84, 3), 80, 1), Field),
+            ("silent without own session", set(open, 84, 5), Field),
             ("unused number of start", set(start, 24, 1), Field),
             ("gain NaN", set(gain, 24, f32::NAN.to_bits()), Field),
             ("gain infinite", set(gain, 24, f32::INFINITY.to_bits()), Field),

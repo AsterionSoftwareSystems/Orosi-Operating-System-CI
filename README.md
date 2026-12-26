@@ -1,0 +1,84 @@
+# Orosi Photos
+
+Visor Win32 independiente en C++23. Proyecto aislado de RC8/RC9. Validación de plataforma pendiente.
+
+## Compilación y pruebas
+
+Usar Visual Studio 2022, v143. Instalar Windows SDK 10.0.26100.0. Usar CMake 3.22 o superior. Python con Pillow amplía pruebas. El ejecutable utiliza CRT estático.
+
+```powershell
+cmake -S . -B build -G "Visual Studio 17 2022" -A x64
+cmake --build build --config Release --parallel 3
+ctest --test-dir build -C Release --output-on-failure
+cmake --install build --config Release --prefix release/x64
+.\release\x64\OrosiPhotos.exe "C:\Windows\Web\Wallpaper\ThemeA\img20.jpg"
+.\release\x64\OrosiPhotos.exe --software "C:\Windows\Web\Wallpaper\ThemeA\img20.jpg"
+```
+
+Para x86, sustituir tres valores. Usar Win32, build32 y release/x86. Sin Pillow, verificar pruebas omitidas. La suite completa contiene cinco.
+
+## Distribución e integración
+
+Distribuir únicamente el ejecutable correspondiente. El icono original viene integrado. Recursos españoles e ingleses integrados. Cada ventana usa proceso independiente. Sin servicios ni telemetría propios.
+
+Elegir una ubicación estable. Registrar solamente una arquitectura. Registro voluntario por usuario. Ejecutar desde la carpeta instalada.
+
+```powershell
+$p = Start-Process .\OrosiPhotos.exe -ArgumentList '--register' -Wait -PassThru
+$p.ExitCode
+```
+
+Cero indica operación satisfactoria. Cinco indica error de registro. Comprobar permisos y registros previos. Las operaciones pueden quedar parciales.
+
+El registro publica Orosi Photos. Incluye Inicio, menú contextual, Abrir con y aplicaciones predeterminadas. Utiliza HKCU y Orosi.Photos.Image. Conserva UserChoice y asociaciones anteriores. Elegir predeterminados desde Configuración.
+
+Actualizar sustituyendo el ejecutable cerrado. Conservar ruta y nombre. Repetir registro tras actualizar. Para trasladar o retirar, desregistrar primero. Cambiar previamente cualquier predeterminado dependiente.
+
+```powershell
+$p = Start-Process .\OrosiPhotos.exe -ArgumentList '--unregister' -Wait -PassThru
+$p.ExitCode
+```
+
+## Uso y atajos
+
+| Acción | Acceso |
+|---|---|
+| Abrir archivo | Ctrl+O, Explorer, arrastrar |
+| Nueva ventana | Ctrl+N |
+| Navegar carpeta | ←, →, Inicio, Fin |
+| Mostrar miniaturas | F o T |
+| Información | I |
+| Ajustar / tamaño real | 0 / 1, doble clic |
+| Zoom | Rueda, +, −, porcentaje |
+| Desplazar | Arrastrar, Ctrl+flechas |
+| Girar vista | R |
+| Páginas TIFF | RePág / AvPág |
+| Pantalla completa | F11, Esc para salir |
+| Presentación cada cuatro segundos | F5 |
+| Copiar fotograma / ruta | Ctrl+C / Ctrl+Mayús+C |
+| Abrir ubicación | Ctrl+L |
+| Renombrar / papelera | F2 / Supr |
+| Volver a cargar | Ctrl+R |
+| Tema, aplicación externa, píxeles nítidos | Más, clic derecho |
+| Recorrer controles | Tab, Mayús+Tab, Entrar |
+
+La rotación afecta únicamente la vista. Copiar incluye la rotación visible. Papelera limitada a discos fijos. Renombrar evita sobrescribir archivos existentes.
+
+## Formatos y límites
+
+- WIC comprobado con JPEG, PNG, BMP, GIF animado, TIFF multipágina e ICO.
+- WebP, HEIF/HEIC, AVIF y RAW requieren decodificador WIC compatible. Enumeración por extensión solamente. Registro limitado a formatos básicos.
+- Sin soporte específico para SVG, PSD, vídeo, APNG animado o WebP animado.
+- EXIF orienta la imagen. WIC convierte perfiles compatibles a sRGB. Sin calibración individual por monitor.
+- Metadatos mediante Windows Property System. Disponibilidad según controlador instalado. IPTC, XMP y GPS dependen del controlador. Sin escritura de metadatos.
+- Máximo 1 GiB por archivo. Hasta 160 megapíxeles de entrada. Lado máximo de 65 535. Vista limitada a 32 MP y 8192 por lado. El rombo indica reducción. En vistas reducidas, 1:1 y copia utilizan esa resolución.
+- GIF limitado a 2048 fotogramas. Presupuesto de composición aproximado de 192 MiB. Retardos menores de 20 ms pasan a 100 ms. Fondo transparente durante descarte.
+- Hasta 50 000 entradas o aproximadamente ocho millones de caracteres. Se omiten enlaces y archivos desconectados. Hasta 24 miniaturas de 144 píxeles. Una precarga estática hasta 12 MP.
+- Cancelación cooperativa entre operaciones WIC. Los códecs ejecutan dentro del proceso. Memoria interna y bloqueos externos quedan fuera del presupuesto propio.
+- Direct2D intenta aceleración primero. Ante fallo cambia a software. El parámetro --software fuerza esa ruta.
+
+## Integración futura
+
+El destino CMake es OrosiPhotos. Preparar artefactos con cmake --install. Mantener rutas externas al árbol protegido. Verificar huellas antes del despliegue. La frontera de lectura está en src/image.hpp. RasterStudio y PhotonicRAW pueden usar Abrir con cuando estén registrados. No existen dependencias de Leeway.
+
+Consultar [validación y pendientes](VALIDATION.md).

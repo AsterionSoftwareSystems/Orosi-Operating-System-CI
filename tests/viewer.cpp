@@ -1,0 +1,178 @@
+// Exercise the same window class in a private test process without injecting input.
+#include "../src/viewer.cpp"
+#include <cstdio>
+#include <chrono>
+#include <filesystem>
+namespace
+{
+void verify(bool value, const char *description)
+{
+    printf("%s %s\n", value ? "PASS" : "FAIL", description);
+    if (!value)
+        throw E_FAIL;
+}
+void settle(Viewer &v, bool scan = false)
+{
+    ULONGLONG deadline = GetTickCount64() + 10000;
+    while (v.busy || (scan && v.total() < 2))
+    {
+        v.done();
+        if (GetTickCount64() > deadline)
+            throw E_ABORT;
+        Sleep(5);
+    }
+}
+void exercise(const std::filesystem::path &dir)
+{
+    INITCOMMONCONTROLSEX controls{sizeof controls, ICC_WIN95_CLASSES};
+    InitCommonControlsEx(&controls);
+    WNDCLASS wc{};
+    wc.hInstance = instance;
+    wc.lpfnWndProc = Viewer::proc;
+    wc.lpszClassName = L"OrosiPhotosTest";
+    verify(RegisterClass(&wc) != 0, "Window class");
+    Viewer v;
+    auto hwnd = CreateWindow(wc.lpszClassName, L"", WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, 0, 0, 900, 650, nullptr,
+                             nullptr, instance, &v);
+    verify(hwnd != nullptr, "Native controls");
+    struct Owner
+    {
+        HWND h;
+        ~Owner()
+        {
+            DestroyWindow(h);
+        }
+    } owner{hwnd};
+    RECT client{};
+    GetClientRect(hwnd, &client);
+    v.width = client.right;
+    v.height = client.bottom;
+    v.layout();
+    v.open((dir / L"ordinary.bmp").wstring());
+    settle(v, true);
+    verify(v.picture && v.slots > 1, "Async load and thumbnails");
+    v.software = true;
+    checkHR(v.render());
+    verify(v.bitmap && v.target, "D2D software renderer");
+    v.command(Info);
+    verify(v.info && v.aw() < v.width, "Information layout");
+    v.command(Strip);
+    verify(!v.slots, "Collapse thumbnails");
+    v.command(Rotate);
+    verify(v.angle == 90, "Rotation");
+    v.command(Actual);
+    v.command(Plus);
+    verify(!v.fit && v.scale == 1.25, "Zoom in");
+    v.command(Minus);
+    verify(v.scale == 1, "Zoom out");
+    v.zoom(64);
+    v.dx = 100000;
+    v.dy = -100000;
+    v.bounds();
+    verify(v.dx > 0 && v.dx < 5000 && v.dy < 0 && v.dy > -5000, "Pan limits");
+    v.command(Fit);
+    verify(v.fit && v.dx == 0 && v.dy == 0, "Fit resets pan");
+    v.command(Pixel);
+    checkHR(v.render());
+    v.command(Light);
+    verify(!v.dark || v.hc, "Light palette");
+    v.command(Dark);
+    verify(v.dark || v.hc, "Dark palette");
+    v.command(SystemTheme);
+    for (int dpi : {96, 120, 144, 168, 192})
+    {
+        v.dpi = dpi;
+        v.fonts();
+        v.width = v.px(800);
+        v.height = v.px(540);
+        v.layout();
+        verify(v.aw() > 0 && v.ah() > 0 && v.px(96) == dpi, "DPI layout");
+    }
+    v.command(Prev);
+    v.command(Next);
+    settle(v);
+    verify(v.picture && v.path.ends_with(L"ordinary.bmp"), "Newest navigation wins");
+    v.open((dir / L"two.tiff").wstring());
+    settle(v);
+    v.command(ForwardPage);
+    settle(v);
+    verify(v.picture && v.page == 1, "Next TIFF page");
+    v.command(BackPage);
+    settle(v);
+    verify(v.picture && v.page == 0, "Previous TIFF page");
+    v.open((dir / L"broken.png").wstring());
+    settle(v);
+    verify(!v.picture && !v.message.empty(), "Decode error state");
+    v.open((dir / L"loop.gif").wstring());
+    settle(v);
+    verify(v.picture && v.picture->frames.size() == 2, "Recovery");
+    v.due = GetTickCount64();
+    v.event(WM_TIMER, Animation, 0);
+    verify(v.frame == 1, "GIF frame change");
+    v.open((dir / L"alpha.png").wstring());
+    settle(v, true);
+    v.command(Strip);
+    v.command(Thumb);
+    settle(v);
+    verify(v.index == 0 && v.picture, "Thumbnail selection");
+    auto t = std::chrono::steady_clock::now();
+    for (int i = 0; i < 30; i++)
+    {
+        v.zoom(1 + i * .2);
+        checkHR(v.render());
+    }
+    printf("30 software draw submissions %.3f ms\n",
+           std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count());
+    auto suffix = std::to_wstring(GetCurrentProcessId()) + L".bmp";
+    auto original = dir / (L"fixture-" + suffix);
+    auto renamed = dir / (L"renamed-" + suffix);
+    verify(CopyFile((dir / L"ordinary.bmp").c_str(), original.c_str(), TRUE) != 0,
+           "Create independent rename fixture");
+    v.open(original.wstring());
+    settle(v);
+    bool refused = false;
+    try
+    {
+        v.renameTo(L"..\\outside.bmp");
+    }
+    catch (HRESULT)
+    {
+        refused = true;
+    }
+    verify(refused && std::filesystem::exists(original), "Refuse traversal");
+    refused = false;
+    try
+    {
+        v.renameTo(L"ordinary.bmp");
+    }
+    catch (HRESULT)
+    {
+        refused = true;
+    }
+    verify(refused && std::filesystem::exists(original), "Refuse overwrite");
+    v.renameTo(renamed.filename().wstring());
+    settle(v);
+    verify(v.picture && v.path == renamed && !std::filesystem::exists(original), "Rename and reload");
+    v.background.clear();
+    v.scanner.clear();
+    verify(DeleteFile(renamed.c_str()) != 0, "Remove test fixture");
+}
+} // namespace
+int wmain(int argc, wchar_t **argv)
+{
+    if (argc != 2 || FAILED(OleInitialize(nullptr)))
+        return 2;
+    instance = GetModuleHandle(nullptr);
+    int code = 0;
+    try
+    {
+        exercise(std::filesystem::absolute(argv[1]).make_preferred());
+    }
+    catch (HRESULT e)
+    {
+        printf("Error 0x%08lx\n", e);
+        code = 1;
+    }
+    OleUninitialize();
+    return code;
+}

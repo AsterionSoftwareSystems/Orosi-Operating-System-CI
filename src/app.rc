@@ -1,0 +1,134 @@
+#pragma code_page(65001)
+#include <windows.h>
+1 ICON "photos.ico"
+1 VERSIONINFO
+FILEVERSION 0,1,0,0
+PRODUCTVERSION 0,1,0,0
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_APP
+BEGIN
+ BLOCK "StringFileInfo"
+ BEGIN
+ BLOCK "040904B0"
+ BEGIN
+ VALUE "FileDescription", "Orosi Photo Viewer"
+ VALUE "ProductName", "Orosi Photos"
+ VALUE "FileVersion", "0.1.0"
+ VALUE "OriginalFilename", "OrosiPhotos.exe"
+ END
+ END
+ BLOCK "VarFileInfo"
+ BEGIN
+ VALUE "Translation", 0x409,1200
+ END
+END
+LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US
+STRINGTABLE
+BEGIN
+1 "Open"
+2 "Previous"
+3 "Next"
+4 "Rotate"
+5 "File information"
+6 "Filmstrip"
+7 "Slideshow"
+8 "Full screen"
+9 "Zoom out"
+10 "Zoom in"
+11 "Fit"
+12 "Actual pixels"
+13 "More"
+14 "New window"
+15 "Copy image"
+16 "Copy path"
+17 "Show in folder"
+18 "Open with…"
+19 "Rename…"
+20 "Move to Recycle Bin…"
+21 "Previous page"
+22 "Next page"
+23 "System theme"
+24 "Light"
+25 "Dark"
+26 "Pixel grid sampling"
+27 "Drop a photo here"
+28 "Opening…"
+29 "Cannot display this file. Check the file, codec and size."
+30 "Operation failed"
+31 "Move this file to the Recycle Bin?"
+32 "Images"
+33 "All files"
+34 "Stop"
+35 "Enter a new file name"
+36 "Cancel"
+37 "Image exceeds the viewing limit"
+38 "Retry"
+39 "Custom zoom (%)"
+40 "Details"
+41 "File name"
+END
+101 DIALOGEX 0,0,220,80
+STYLE DS_SETFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Orosi Photos"
+FONT 10,"Segoe UI"
+BEGIN
+ LTEXT "",103,10,8,200,13
+ EDITTEXT 102,10,24,200,16,ES_AUTOHSCROLL
+ DEFPUSHBUTTON "OK",IDOK,83,51,60,20
+ PUSHBUTTON "Cancel",IDCANCEL,150,51,60,20
+END
+LANGUAGE LANG_SPANISH, SUBLANG_NEUTRAL
+STRINGTABLE
+BEGIN
+1 "Abrir"
+2 "Anterior"
+3 "Siguiente"
+4 "Girar"
+5 "Información"
+6 "Miniaturas"
+7 "Presentación"
+8 "Pantalla completa"
+9 "Alejar"
+10 "Acercar"
+11 "Ajustar"
+12 "Tamaño real"
+13 "Más"
+14 "Nueva ventana"
+15 "Copiar imagen"
+16 "Copiar ruta"
+17 "Abrir ubicación"
+18 "Abrir con…"
+19 "Cambiar nombre…"
+20 "Mover a la Papelera…"
+21 "Página anterior"
+22 "Página siguiente"
+23 "Tema del sistema"
+24 "Claro"
+25 "Oscuro"
+26 "Píxeles nítidos"
+27 "Arrastra una foto aquí"
+28 "Abriendo…"
+29 "No se pudo mostrar. Comprueba archivo, códec y tamaño."
+30 "Error de operación"
+31 "¿Mover este archivo a la Papelera?"
+32 "Imágenes"
+33 "Todos los archivos"
+34 "Detener"
+35 "Escribe un nombre nuevo"
+36 "Cancelar"
+37 "Imagen demasiado grande"
+38 "Reintentar"
+39 "Zoom personalizado (%)"
+40 "Detalles"
+41 "Nombre del archivo"
+END
+101 DIALOGEX 0,0,220,80
+STYLE DS_SETFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Orosi Photos"
+FONT 10,"Segoe UI"
+BEGIN
+ LTEXT "",103,10,8,200,13
+ EDITTEXT 102,10,24,200,16,ES_AUTOHSCROLL
+ DEFPUSHBUTTON "OK",IDOK,83,51,60,20
+ PUSHBUTTON "Cancelar",IDCANCEL,150,51,60,20
+END

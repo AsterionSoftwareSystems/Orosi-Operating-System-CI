@@ -703,6 +703,8 @@ static const WCHAR *TEXT_NextLineW( HDC hdc, const WCHAR *str, int *count,
     unsigned int j_in_seg;
     int ellipsified;
     int fitted;
+    int end_ellipsified = 0;
+    int overlong = 0;
     BOOL count_shown = FALSE;
     *pprefix_offset = -1;
     pellip->shown = -1;
@@ -799,6 +801,7 @@ static const WCHAR *TEXT_NextLineW( HDC hdc, const WCHAR *str, int *count,
             TEXT_WordBreak (hdc, dest+seg_j, maxl-seg_j, &j_in_seg,
                             max_seg_width, format, num_fit, &chars_used, &size);
             line_fits = (size.cx <= max_seg_width);
+            overlong = !line_fits;
             /* and correct the counts */
             TEXT_SkipChars (count, &s, seg_count, str+seg_i, i-seg_i,
                             chars_used, !(format & DT_NOPREFIX));
@@ -811,6 +814,7 @@ static const WCHAR *TEXT_NextLineW( HDC hdc, const WCHAR *str, int *count,
         pellip->len = 0;
         ellipsified = 0;
         fitted = 1;
+        end_ellipsified = 0;
         if (!line_fits && (format & DT_PATH_ELLIPSIS))
         {
             if (TEXT_PathEllipsify (hdc, dest + seg_j, maxl-seg_j, &j_in_seg,
@@ -833,7 +837,8 @@ static const WCHAR *TEXT_NextLineW( HDC hdc, const WCHAR *str, int *count,
             unsigned int min_len = !(!(format & DT_NOPREFIX) && i - seg_i > 1 && str[seg_i] == PREFIX);
             fitted = line_fits;
             TEXT_Ellipsify (hdc, dest + seg_j, maxl-seg_j, &j_in_seg,
-                            max_seg_width, &size, *p_retstr, &before, &len_ellipsis, min_len);
+                            max_seg_width, &size, NULL, &before, &len_ellipsis, min_len);
+            end_ellipsified = (before <= pellip->before);
             if (before > pellip->before)
             {
                 /* We must have done a path ellipsis too */
@@ -874,22 +879,33 @@ static const WCHAR *TEXT_NextLineW( HDC hdc, const WCHAR *str, int *count,
         }
 
         j = seg_j + j_in_seg;
-        if (count_shown)
+        if (count_shown || (*p_retstr && end_ellipsified))
         {
             /* The prefix characters before the ellipsis count as well */
             const WCHAR *end;
-            int rest;
+            int rest, shown, at;
             TEXT_SkipChars (&rest, &end, seg_count, str + seg_i, i - seg_i,
                             pellip->before, !(format & DT_NOPREFIX));
-            pellip->shown = (int)(end - str);
+            shown = (int)(end - str);
             /* Windows takes a prefix character right behind the shown text as well when it fits, and at least one character */
-            if (rest && *end == PREFIX && !(format & DT_NOPREFIX) && line_fits) pellip->shown++;
-            if (pellip->shown == seg_i && !(format & DT_PATH_ELLIPSIS)) pellip->shown++;
-            pellip->shown += j - seg_j - pellip->before;
+            if (rest && *end == PREFIX && !(format & DT_NOPREFIX) && line_fits) shown++;
+            if (shown == seg_i && !(format & DT_PATH_ELLIPSIS)) shown++;
+            shown += j - seg_j - pellip->before;
+            at = shown;
             /* A path never counts more than it has */
-            if (pellip->after > 0 && pellip->shown > i) pellip->shown = i;
+            if (pellip->after > 0 && shown > i) shown = i;
             /* Neither does a line that fits in front of clipped ones */
-            if (fitted && end >= &str[i] && pellip->shown > (int)i + *count) pellip->shown = i + *count;
+            if (fitted && end >= &str[i] && shown > (int)i + *count) shown = i + *count;
+            if (count_shown)
+                pellip->shown = shown;
+            /* DT_MODIFYSTRING: Windows keeps the text as it was up to the dots of the first line with an end or word ellipsis */
+            if (*p_retstr && end_ellipsified)
+            {
+                WCHAR *m = *p_retstr + at - pellip->len;
+                memcpy (m, ELLIPSISW, pellip->len * sizeof(WCHAR));
+                m[pellip->len] = 0;
+                *p_retstr = NULL;
+            }
         }
         if (*pprefix_offset >= seg_j + pellip->before)
         {
@@ -903,7 +919,16 @@ static const WCHAR *TEXT_NextLineW( HDC hdc, const WCHAR *str, int *count,
             retsize->cy = size.cy;
 
         if (word_broken)
+        {
+            /* DT_CALCRECT widens the box to a word that is wider than it, so the line break behind joins the line */
+            if ((format & DT_CALCRECT) && overlong && *count && (str[i] == CR || str[i] == LF))
+            {
+                (*count)--, i++;
+                if (*count && (str[i] == CR || str[i] == LF) && str[i] != str[i-1])
+                    (*count)--, i++;
+            }
             break;
+        }
         else if (!*count)
             break;
         else if (str[i] == CR || str[i] == LF)
@@ -1184,8 +1209,10 @@ INT WINAPI DrawTextExWorker( HDC hdc,
 
     if (dtp && dtp->cbSize != sizeof(DRAWTEXTPARAMS))
         return 0;
-    if (dtp)
-        dtp->uiLengthDrawn = 0;     /* This param RECEIVES number of chars processed */
+    /* This param RECEIVES number of chars processed; Windows leaves it as it is for an empty text
+     * that word-breaks in a box of no width */
+    if (dtp && !(count == -1 && !str[0] && (flags & DT_WORDBREAK) && !width))
+        dtp->uiLengthDrawn = 0;
 #ifdef _WIN32K_
     if (GreGetGraphicsMode(hdc) == GM_COMPATIBLE)
     {
@@ -1219,7 +1246,7 @@ INT WINAPI DrawTextExWorker( HDC hdc,
                 rect->right = rect->left;
                 if( flags & DT_SINGLELINE)
                     rect->bottom = rect->top + (invert_y ? -lh : lh);
-                else
+                else if (!(flags & DT_WORDBREAK) || width)   /* and keeps its bottom */
                     rect->bottom = rect->top;
             }
             return (flags & DT_SINGLELINE) ? lh : 1;
@@ -1268,7 +1295,12 @@ INT WINAPI DrawTextExWorker( HDC hdc,
 	else
             last_line = !(flags & DT_NOCLIP) && y + ((flags & DT_EDITCONTROL) ? 2*lh : lh) > rect->bottom;
 	line_start = strPtr;
+        if (p_retstr)
+            p_retstr = retstr + (strPtr - str);    /* the line in the copy */
 	strPtr = TEXT_NextLineW(hdc, strPtr, &count, line, &len, width, flags, &size, last_line, &p_retstr, tabwidth, &prefix_offset, &ellip);
+        /* Windows lays out the following lines in the box widened to a word that did not fit */
+        if ((flags & (DT_CALCRECT | DT_WORDBREAK | DT_SINGLELINE | DT_EDITCONTROL)) == (DT_CALCRECT | DT_WORDBREAK) && size.cx > width)
+            width = size.cx;
 
 #ifdef __REACTOS__
     if (flags & DT_CENTER)

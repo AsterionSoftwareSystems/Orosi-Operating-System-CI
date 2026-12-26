@@ -31,7 +31,9 @@ Estudio de referencia todavía parcial. Quedan gestos, panorámica, multimonitor
 - Supr y Entrar cancelaron inicialmente. Tras confirmar, la copia sintética apareció en Papelera. El visor pasó al siguiente archivo. Recuperación mediante Shell a la carpeta original. SHA-256 idéntico antes, dentro y después de Papelera, `93B8980B3D13A3B72A5EF239EE09324EA53BAAA4EE21C5DE9D3DF756D6EEEEA5`.
 - Prueba de edición x64 con JPEG de 3840 × 2400. El recorte manual generó PNG de 2421 × 1709. SHA-256 original sin cambios. Se verificaron Ctrl+Z, Ctrl+Y y Ctrl+S. Sobre la copia se aplicaron giro, saturación y proporción 4:5. Entrar canceló la sobrescritura. Confirmar produjo 1709 × 2136.
 - Las pruebas nativas cubren orden de píxeles, ambos volteos, ángulo fino, contraste, brillo, saturación, alfa y relaciones de aspecto. Verifican exportación y reemplazo de PNG/JPEG. Rechazan colisión, archivo modificado y recorte inválido.
-- Pendientes de validación real, instalación, desinstalación, lector de pantalla, alto contraste, múltiples monitores, entrada táctil, GPS y metadatos adicionales.
+- Registro real x64 por usuario. Se comprobó ausencia de entradas anteriores. Dos registros y una retirada devolvieron cero. Se verificaron 16 entradas, incluido Inicio. Se conservaron nueve elecciones UserChoice con sus hashes. No quedaron entradas propias de las comprobadas.
+- JPEG sintético con GPS. El panel accesible mostró coordenadas, referencias S/W, altitud, fabricante, modelo, objetivo, ISO 400, f/2.8, 1/250 s y 50 mm. SHA-256 idéntico antes y después. Las etiquetas LatitudeRef y LongitudeRef aparecieron sin traducir.
+- Pendientes de validación real, lector de pantalla, alto contraste, múltiples monitores, entrada táctil y otras variantes de metadatos.
 
 ## Aislamiento del consumo de CPU
 
@@ -47,7 +49,7 @@ El pico se reprodujo al inspeccionar accesibilidad. Desapareció al cerrar esa s
 
 Contraprueba en versión 0.2.0 x64. Mismo proceso, PID 24648, sin instrumentación. PNG estático de 1709 × 2136. Con inspección, 1,984 s de CPU durante 8,251 s. Sin Computer Use, 0,016 s durante 8,020 s. Equivale aproximadamente al 24,0 % y 0,2 % de un núcleo. Se midieron tiempos del proceso, no porcentajes totales del equipo.
 
-## Códecs opcionales
+## Códecs opcionales antes de instalar extensiones
 
 Windows 11 IoT Enterprise LTSC 26100.10251. Perfil sin paquetes WebP, HEIF, AV1, HEVC ni Raw Image Extension. WIC enumeró WebP, HEIF y RAW. La activación explícita de esas tres clases devolvió REGDB_E_CLASSNOTREG (0x80040154). Media Foundation enumeró un candidato H.264 y ninguno para HEVC o AV1. La enumeración no demuestra capacidad de decodificación.
 
@@ -66,7 +68,34 @@ El fallo de WebP y HEIF aparece al activar los códecs opcionales. HEIC y AVIF f
 
 Prueba interactiva en Windows. x86 con --software mostró el error de inicialización WebP. x64 abrió la vista DNG con edición desactivada. La tecla I mostró detalles. Flecha derecha pasó al DNG sin vista y mostró la explicación correspondiente. Se eliminó una línea redundante de dimensiones detectada durante esta prueba.
 
-Las cuatro muestras fallidas reproducen el error sin el visor. No se instalaron extensiones. Queda pendiente repetir con ellas. Los resultados no cubren otras cámaras. codec_probe devolvió 1 en este perfil. Reproducción en README.md.
+Las cuatro muestras fallidas reproducen el error sin el visor. Los resultados no cubren otras cámaras. codec_probe devolvió 1 en este perfil. Reproducción en README.md.
+
+## Repetición con extensiones gratuitas
+
+Microsoft Store instaló cuatro paquetes oficiales. Get-AppxPackage confirmó estado Ok. Sin compras ni cambios en las asociaciones predeterminadas por el visor.
+
+| Paquete Microsoft | Versión | ID de Store |
+|---|---|---|
+| WebpImageExtension | 1.2.55.0 | 9PG2DK419DRG |
+| HEIFImageExtension | 1.2.70.0 | 9PMMSR1CGPWG |
+| AV1VideoExtension | 2.0.35.0 | 9MVZQVXJBQ9V |
+| RawImageExtension | 2.5.54.0 | 9NCTDW2W1BH8 |
+
+Tras instalar HEIF, WIC pudo abrir los contenedores AVIF y HEIC. Ambos fallaron al solicitar píxeles. Tras instalar AV1, Media Foundation enumeró un decodificador AV1. AVIF pasó a funcionar. HEVC siguió con cero candidatos. La variante para fabricantes 9N4WGH0Z6VHQ no apareció disponible. Store no identificó 9NMZLZ57R3T7 como gratuita. No se instaló HEVC. [Requisitos de Microsoft](https://support.microsoft.com/en-us/windows/apps/photos/photos-app-video-editor-error-can-t-view-this-file-type).
+
+| Muestra | Resultado tras instalación |
+|---|---|
+| WebP | 128 × 96, sRGB FF1F71CC |
+| AVIF | 128 × 96, sRGB FF156DCF |
+| HEIC | CopyPixels devuelve 0xC00D5212, MF_E_TOPO_CODEC_NOT_FOUND |
+| DNG sin vista | RAW 128 × 96 |
+| DNG con vista | WIC selecciona ADNG 96 × 72. RAW explícito entrega 128 × 96 |
+
+Los píxeles centrales WebP y AVIF inicialmente diferían en una unidad del canal rojo. El visor aplicaba gestión de color. La prueba ahora calcula una referencia sRGB independiente con WIC. Ambos resultados coinciden exactamente tras conversión. Se conserva la comprobación del color previo. Esto verifica equivalencia con WIC, sin certificar fidelidad absoluta.
+
+El RAW uniforme produjo blanco. Una segunda muestra con gradación de sensor produjo FF827D7D en el centro. En x64 se comprobó visualmente la gradación, la miniatura y la navegación AVIF → HEIC → WebP. El fallo HEIC muestra una indicación sobre HEVC. La navegación continúa sin reiniciar.
+
+En x86 se verificó AVIF con --software. MSBuild encontró bloqueos de archivos en build32. Se compiló en build/win32codecs desde cero. Sustituir build32 por ese directorio para repetir localmente. Ambas arquitecturas aprobaron seis pruebas CTest y viewer_test con muestras opcionales. Los informes de codec_probe coincidieron byte por byte entre arquitecturas para cada conjunto. Seis muestras coinciden por conjunto, incluida la vista ADNG. HEIC mantiene la salida 1 del diagnóstico. No se acreditó decodificación de HEIC.
 
 Referencias de Microsoft sobre [componentes WIC](https://learn.microsoft.com/en-us/windows/win32/wic/native-wic-codecs), [contenedor HEIF](https://learn.microsoft.com/en-us/windows/win32/wic/heif-codec) y [vista incrustada DNG](https://learn.microsoft.com/en-us/windows/win32/wic/dng-format-overview).
 
@@ -108,5 +137,5 @@ Seis pruebas aprobadas por arquitectura. Ambos ejecutables iniciaron en 26100. x
 
 | Arquitectura | Bytes | SHA-256 local |
 |---|---:|---|
-| x64 | 615936 | 5A8A0B302DD5D9C8BA90F95236135C9253581A9D369B85B384E466F77DCAFD3A |
-| x86 | 561664 | 10B6BE24BDA321FF42155BDE8475D1FAE23825D5407E82ABF42A9B9BDACE7634 |
+| x64 | 615936 | 229A8965C5596E27ADD926669E5A493F15A3BCF4E0D57BC281FAF6C34D6F7513 |
+| x86 | 561664 | ED0DC748C49824D6EADA76C2FB3F92C8CC1ED16EEEC56A22FB23A419A02559B9 |

@@ -31,9 +31,10 @@ struct Result
     UINT w = 0, h = 0;
     GUID format{};
     DWORD color = 0;
+    DWORD srgb = 0;
     bool embedded = false;
 };
-Result readPixels(IWICBitmapDecoder *decoder, PCWSTR &stage)
+Result readPixels(IWICImagingFactory *factory, IWICBitmapDecoder *decoder, PCWSTR &stage)
 {
     Result r;
     stage = L"container";
@@ -52,6 +53,23 @@ Result readPixels(IWICBitmapDecoder *decoder, PCWSTR &stage)
     stage = L"pixels";
     checkHR(src->CopyPixels(nullptr, r.w * 4, r.w * r.h * 4, reinterpret_cast<BYTE *>(pixels.data())));
     r.color = pixels[(r.h / 2) * r.w + r.w / 2];
+    r.srgb = r.color;
+    // Compare the viewer with a separately color-managed WIC reference.
+    stage = L"sRGB";
+    UINT count = 0;
+    ComPtr<IWICColorContext> profile;
+    checkHR(factory->CreateColorContext(&profile));
+    if (SUCCEEDED(frame->GetColorContexts(1, profile.GetAddressOf(), &count)) && count == 1)
+    {
+        ComPtr<IWICColorContext> target;
+        ComPtr<IWICColorTransform> transform;
+        checkHR(factory->CreateColorContext(&target));
+        checkHR(target->InitializeFromExifColorSpace(1));
+        checkHR(factory->CreateColorTransformer(&transform));
+        checkHR(transform->Initialize(frame.Get(), profile.Get(), target.Get(), GUID_WICPixelFormat32bppBGRA));
+        checkHR(transform->CopyPixels(nullptr, r.w * 4, r.w * r.h * 4, reinterpret_cast<BYTE *>(pixels.data())));
+        r.srgb = pixels[(r.h / 2) * r.w + r.w / 2];
+    }
     r.embedded = r.format == GUID_ContainerFormatAdng;
     return r;
 }
@@ -87,8 +105,8 @@ HRESULT wic(IWICImagingFactory *factory, const wstring &path, const GUID *clsid,
                 checkHR(decoder->Initialize(stream.Get(), WICDecodeMetadataCacheOnDemand));
             }
         }
-        result = readPixels(decoder.Get(), stage);
-        wprintf(L" %ls %ux%u %08lx %ls\n", name, result.w, result.h, result.color,
+        result = readPixels(factory, decoder.Get(), stage);
+        wprintf(L" %ls %ux%u %08lx sRGB=%08lx %ls\n", name, result.w, result.h, result.color, result.srgb,
                 result.embedded                             ? L"ADNG preview"
                 : result.format == GUID_ContainerFormatTiff ? L"TIFF"
                 : result.format == GUID_ContainerFormatRaw  ? L"RAW"
@@ -118,15 +136,18 @@ bool compare(IWICImagingFactory *f, const wstring &path, const Sample &sample)
         auto thumb = decode(path, 0, 64);
         DWORD p = image->frames[0].pixels[(image->height / 2) * image->width + image->width / 2];
         bool same = SUCCEEDED(hr) && image->width == automatic.w && image->height == automatic.h &&
-                    p == automatic.color && image->container == automatic.format && thumb->width == 64 &&
+                    p == automatic.srgb && image->container == automatic.format && thumb->width == 64 &&
                     thumb->height == 48 && image->preview == automatic.embedded;
         bool expected =
             sample.dng && !automatic.embedded
                 ? (automatic.format == GUID_ContainerFormatRaw && automatic.w == 128 && automatic.h == 96)
                 : (automatic.w == (sample.dng ? 96u : 128u) && automatic.h == (sample.dng ? 72u : 96u) &&
-                   abs(int((p >> 16) & 255) - 32) <= 10 && abs(int((p >> 8) & 255) - 112) <= 10 &&
-                   abs(int(p & 255) - 204) <= 10);
-        wprintf(L" viewer %ux%u thumbnail=%ux%u %ls\n", image->width, image->height, thumb->width, thumb->height,
+                   abs(int((automatic.color >> 16) & 255) - 32) <= 10 &&
+                   abs(int((automatic.color >> 8) & 255) - 112) <= 10 &&
+                   abs(int(automatic.color & 255) - 204) <= 10);
+        wprintf(L" viewer %ux%u %08lx thumbnail=%ux%u preview=%d containerMatch=%d icc=%d %ls\n", image->width,
+                image->height, p, thumb->width, thumb->height, int(image->preview),
+                int(image->container == automatic.format), int(image->info.find(L"ICC") != wstring::npos),
                 same && expected ? L"MATCH" : L"CHECK OUTPUT");
         return same && expected;
     }

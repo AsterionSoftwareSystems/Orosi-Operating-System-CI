@@ -6,6 +6,7 @@
 #include <shlobj.h>
 #include <shlwapi.h>
 #include <dwmapi.h>
+#include <mferror.h>
 #include <d2d1_1.h>
 #include <uxtheme.h>
 #include <algorithm>
@@ -645,6 +646,8 @@ struct Viewer
                 reason = Large;
             else if (hr == WINCODEC_ERR_COMPONENTINITIALIZEFAILURE)
                 reason = 247;
+            else if (hr == MF_E_TOPO_CODEC_NOT_FOUND)
+                reason = !_wcsicmp(PathFindExtension(path.c_str()), L".heic") ? 249 : 250;
             else if (hr == WINCODEC_ERR_COMPONENTNOTFOUND && !_wcsicmp(PathFindExtension(path.c_str()), L".dng"))
                 reason = 248;
             message = tr(reason);

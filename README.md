@@ -102,9 +102,14 @@ python tests/optional.py build/optional
 .\build32\Release\codec_probe.exe build/optional
 .\build\Release\viewer_test.exe build/fixtures build/optional
 .\build32\Release\viewer_test.exe build32/fixtures build/optional
+python tests/optional.py build/gradient --gradient
+.\build\Release\codec_probe.exe build/gradient
+.\build32\Release\codec_probe.exe build/gradient
 ```
 
 Ejecutar CTest antes de viewer_test. El diagnóstico compara siete muestras mediante WIC y el visor. Examina activación COM y candidatos multimedia. Cero confirma las siete muestras. Uno indica cobertura incompleta o discrepancia. Dos indica error de preparación. MATCH verifica dimensiones, píxel central y tamaño de miniatura. Una vista ADNG no acredita revelado RAW. viewer_test comprueba también estados de interfaz y recuperación. Ninguna prueba instala extensiones.
+
+Para las muestras opacas, el diagnóstico compara el píxel central con una referencia WIC convertida a sRGB. La variante --gradient conserva ambos tipos de DNG y cambia el mosaico para verificar gradaciones. Con HEIF pero sin HEVC, la muestra HEIC requiere otro decodificador. Consultar el informe antes de interpretar el código de salida.
 
 ## Integración futura
 

@@ -25,6 +25,9 @@ for ext in ("webp", "avif", "heic"):
 
 # Uncompressed RGGB sensor, DNG 1.1 with one D65 matrix.
 raw = np.tile(np.array([[800, 1800], [1800, 2600]], dtype=np.uint16), (48, 64))
+if "--gradient" in sys.argv[2:]:
+    # Avoid a uniform field that auto-exposure can render entirely white.
+    raw = np.tile(np.repeat(np.arange(64, dtype=np.uint16) ** 2, 2), (96, 1))
 tags = [
     (50706, "B", 4, (1, 1, 0, 0), False),
     (50707, "B", 4, (1, 1, 0, 0), False),

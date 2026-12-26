@@ -172,7 +172,9 @@ void exercise(const std::filesystem::path &dir, const std::filesystem::path &opt
                            path.filename() != L"preview.dng",
                        "Required control did not fail");
                 verify(!v.canEdit() && !v.message.empty() &&
-                           (v.message == tr(247) || (path.extension() == L".dng" && v.message == tr(248))),
+                           (v.message == tr(247) || (path.extension() == L".dng" && v.message == tr(248)) ||
+                            (path.extension() == L".heic" && v.message == tr(249)) ||
+                            (path.extension() == L".avif" && v.message == tr(250))),
                        "Localized codec error");
                 continue;
             }

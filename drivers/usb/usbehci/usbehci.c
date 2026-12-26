@@ -1973,7 +1973,8 @@ EHCI_EnableAsyncList(IN PEHCI_EXTENSION EhciExtension)
     /* Re-enable async advance interrupt when bringing async back */
     IntrEn.AsULONG = READ_REGISTER_ULONG(&OperationalRegs->HcInterruptEnable.AsULONG);
     IntrEn.InterruptOnAsyncAdvance = 1;
-    WRITE_REGISTER_ULONG(&OperationalRegs->HcInterruptEnable.AsULONG, IntrEn.AsULONG);
+    if (IntrEn.Interrupt)
+        WRITE_REGISTER_ULONG(&OperationalRegs->HcInterruptEnable.AsULONG, IntrEn.AsULONG);
 
     UsbCmd.AsULONG = READ_REGISTER_ULONG(&OperationalRegs->HcCommand.AsULONG);
     if (EhciExtension->AsyncReclaimState == EHCI_RECLAIM_STOPPING)
@@ -2006,7 +2007,8 @@ EHCI_DisableAsyncList(IN PEHCI_EXTENSION EhciExtension)
     /* While idling async, drop IOAA to reduce interrupts; PortChange stays on */
     IntrEn.AsULONG = READ_REGISTER_ULONG(&OperationalRegs->HcInterruptEnable.AsULONG);
     IntrEn.InterruptOnAsyncAdvance = 0;
-    WRITE_REGISTER_ULONG(&OperationalRegs->HcInterruptEnable.AsULONG, IntrEn.AsULONG);
+    if (IntrEn.Interrupt)
+        WRITE_REGISTER_ULONG(&OperationalRegs->HcInterruptEnable.AsULONG, IntrEn.AsULONG);
 }
 
 VOID

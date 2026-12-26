@@ -48,6 +48,7 @@ struct Identity {
     weak: bool,
     boxed: bool,
     may_record: bool,
+    may_record_own: bool,
 }
 
 pub struct Caller {
@@ -62,6 +63,8 @@ pub struct Caller {
     pub boxed: bool,
     /// What the computer plays, which comes from the programs of all users.
     pub may_record: bool,
+    /// Only what the programs of its own Windows session play; set when `may_record` is not.
+    pub may_record_own: bool,
 }
 
 impl Caller {
@@ -98,7 +101,10 @@ impl Caller {
             return Err(ACCESS_DENIED);
         }
         // a program may lock itself down after it has connected, so the weaker one of the two counts
-        Ok(Self { process, process_id, user: connection.user, session: connection.session, weak: connection.weak || own.weak, boxed: connection.boxed || own.boxed, may_record: connection.may_record && own.may_record })
+        let may_record = connection.may_record && own.may_record;
+        let some = |i: &Identity| i.may_record || i.may_record_own;
+        let may_record_own = !may_record && some(&connection) && some(&own);
+        Ok(Self { process, process_id, user: connection.user, session: connection.session, weak: connection.weak || own.weak, boxed: connection.boxed || own.boxed, may_record, may_record_own })
     }
 }
 
@@ -122,9 +128,10 @@ fn identity(token: &Handle) -> Result<Identity, SystemError> {
     // a label has one part, which is the level
     sid(token, ffi::TOKEN_INTEGRITY_LEVEL, |sid| level = sid.sid().last_chunk::<4>().map_or(0, |v| u32::from_le_bytes(*v)))?;
     let boxed = restricted || container != 0;
-    // Windows 11 lets an AppContainer record its own Windows session. This mix has the sound of all sessions, so it is refused.
     let may_record = container == 0 && level >= LOW && is_ordinary(token).unwrap_or(false);
-    Ok(Identity { user, session, weak: boxed || level < MEDIUM, boxed, may_record })
+    // Windows 11 lets an AppContainer record what plays in its own Windows session
+    let may_record_own = container != 0 && level >= LOW;
+    Ok(Identity { user, session, weak: boxed || level < MEDIUM, boxed, may_record, may_record_own })
 }
 
 /// Whether the token passes a check for Authenticated Users. One that has given up its usual groups does not, and a

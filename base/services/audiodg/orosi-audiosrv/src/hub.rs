@@ -20,6 +20,7 @@ use crate::limits::{Full, Limits, Use, Who, STREAMS, STREAM_SHARES};
 use crate::times::{Failures, Watch, DEVICE, SLICE};
 use core::num::{NonZeroU32, NonZeroU64};
 use orosi_audio_engine::stream::most_bytes;
+use orosi_audio_engine::mixer::Place;
 use orosi_audio_engine::work;
 use orosi_audio_proto::format::Format;
 use orosi_audio_proto::layout::{section_bytes, PAGE};
@@ -256,6 +257,12 @@ impl<H: Host> Hub<H> {
 
     /// The number of the stream, the period of the device in frames, and the stream. `now` is in milliseconds and never goes back.
     pub fn open(&mut self, who: Who, number: DeviceNumber, flow: Flow, format: Format, capacity: NonZeroU32, now: u64) -> Result<(StreamId, u32, &H::Stream), Error> {
+        self.open_in(who, Place::default(), number, flow, format, capacity, now)
+    }
+
+    /// As `open`, for a program of a known Windows session; a recording with `own_session` hears only that session.
+    #[allow(clippy::too_many_arguments)]
+    pub fn open_in(&mut self, who: Who, hears: Place, number: DeviceNumber, flow: Flow, format: Format, capacity: NonZeroU32, now: u64) -> Result<(StreamId, u32, &H::Stream), Error> {
         let bytes = section_bytes(capacity.get(), format.frame_bytes()).ok_or(Error::Memory)?;
         let id = self.last.checked_add(1).and_then(NonZeroU64::new).ok_or(Error::Streams)?;
         let device = self.used(number).and_then(|u| if let State::Open(_, d) = u.state { Some(d) } else { None }).or_else(|| self.host.device(number)).ok_or(Error::NoDevice)?;
@@ -270,7 +277,7 @@ impl<H: Host> Hub<H> {
             Full::Memory => Error::Memory,
         })?;
         self.last = id.get();
-        let made = self.open_counted(who, id, number, device, flow, format, capacity, bytes, now);
+        let made = self.open_counted(who, hears, id, number, device, flow, format, capacity, bytes, now);
         if made.is_err() {
             self.limits.give_back(id.get());
             self.rest(number, now);
@@ -280,7 +287,7 @@ impl<H: Host> Hub<H> {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn open_counted(&mut self, who: Who, id: StreamId, number: DeviceNumber, device: Device, flow: Flow, format: Format, capacity: NonZeroU32, bytes: usize, now: u64) -> Result<(), Error> {
+    fn open_counted(&mut self, who: Who, hears: Place, id: StreamId, number: DeviceNumber, device: Device, flow: Flow, format: Format, capacity: NonZeroU32, bytes: usize, now: u64) -> Result<(), Error> {
         self.run(now)?;
         // the old engine may have ended just now, and Windows may be taking the device away
         if self.used(number).is_none_or(|u| !matches!(u.state, State::Open(..))) && self.host.device(number).is_none() {
@@ -298,7 +305,7 @@ impl<H: Host> Hub<H> {
             self.lost(now, true);
             return Err(Error::Invalidated);
         };
-        let command = Command::Open { stream: id, endpoint, flow, format, capacity, engine_section, client_section };
+        let command = Command::Open { stream: id, endpoint, flow, format, capacity, engine_section, client_section, session: hears.session, own_session: hears.own_session };
         self.ask(number, command, now)?;
         let place = self.streams.iter_mut().find(|e| e.is_none()).ok_or(Error::Streams)?;
         *place = Some(Entry { id, device: number, process: who.process, alive: true, running: false, records: flow != Flow::Playback, watch: Watch::default(), stream });

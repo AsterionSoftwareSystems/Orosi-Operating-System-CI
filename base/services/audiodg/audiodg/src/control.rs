@@ -7,6 +7,7 @@
 
 use crate::endpoint::Endpoint;
 use crate::Exit;
+use orosi_audio_engine::mixer::Place;
 use orosi_audio_proto::message::{answer_bytes, Answer, Command, EndpointId, Flow, HandleNumber, Request, StreamId, MESSAGE_BYTES};
 use orosi_audio_win::handle::{Event, Handle};
 use orosi_audio_win::levels::{Levels, Owner};
@@ -82,7 +83,8 @@ impl Endpoints {
                 }
                 None => Answer::WrongState,
             },
-            Command::Open { stream, endpoint: number, flow, format, capacity, engine_section, client_section } => {
+            Command::Open { stream, endpoint: number, flow, format, capacity, engine_section, client_section, session, own_session } => {
+                let place = Place { session, own_session };
                 // both are taken over first, so that they are closed whatever comes next
                 let (engine, client) = (own(engine_section), own(client_section));
                 if self.open().any(|(_, e)| e.has(stream)) {
@@ -91,10 +93,10 @@ impl Endpoints {
                 let meter = self.levels.as_ref().filter(|_| flow == Flow::Playback).and_then(|l| l.line(Owner::Stream(stream, number.get()), format.channels()));
                 let Some((_, endpoint)) = self.open().find(|(n, _)| *n == number && flow != Flow::Capture) else { return Answer::DeviceFailed };
                 match StreamPort::open(engine, client, format, capacity, endpoint.period_frames(), flow == Flow::Loopback) {
-                    Ok(port) if flow == Flow::Loopback => endpoint.record(stream, port, format, capacity),
+                    Ok(port) if flow == Flow::Loopback => endpoint.record(stream, port, format, capacity, place),
                     Ok(mut port) => {
                         port.set_meter(meter);
-                        endpoint.add(stream, port, format, capacity)
+                        endpoint.add(stream, port, format, capacity, place)
                     }
                     Err(_) => Answer::NoMemory,
                 }

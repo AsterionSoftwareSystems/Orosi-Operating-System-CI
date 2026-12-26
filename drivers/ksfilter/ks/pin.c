@@ -2906,6 +2906,29 @@ NTSTATUS
 NTAPI
 IKsPin_Close(
     IN PDEVICE_OBJECT DeviceObject,
+    IN PIRP Irp);
+
+VOID
+KspPinCleanup(
+    IN PKSIOBJECT_HEADER ObjectHeader)
+{
+    IKsPinImpl * This;
+
+    if (ObjectHeader->DispatchTable.Close != IKsPin_Close)
+        return;
+
+    This = (IKsPinImpl*)CONTAINING_RECORD(ObjectHeader->ObjectType, IKsPinImpl, Pin);
+
+    KsPinAcquireProcessingMutex(&This->Pin);
+    KsCancelIo(&This->IrpList, &This->IrpListLock);
+    IKsPin_EjectStreamPointer(&This->LeadingEdgeStreamPointer, STATUS_CANCELLED);
+    KsPinReleaseProcessingMutex(&This->Pin);
+}
+
+NTSTATUS
+NTAPI
+IKsPin_Close(
+    IN PDEVICE_OBJECT DeviceObject,
     IN PIRP Irp)
 {
     PIO_STACK_LOCATION IoStack;

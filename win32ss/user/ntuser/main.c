@@ -213,6 +213,10 @@ UserProcessDestroy(PEPROCESS Process)
         gpwlCache = NULL;
     }
 
+    /* The classes belong to the process, not to its last GUI thread: a process like csrss starts GUI threads again later */
+    DestroyProcessClasses(ppiCurrent);
+    ppiCurrent->W32PF_flags &= ~W32PF_CLASSESREGISTERED;
+
     /* Destroy user objects */
     UserDestroyObjectsForOwner(gHandleTable, ppiCurrent);
     IntUipiFreeProcessFilters(ppiCurrent);
@@ -1002,15 +1006,6 @@ ExitThreadCallback(PETHREAD Thread)
             return STATUS_UNSUCCESSFUL;
         }
         UserAssignmentUnlock((PVOID*)&ptiCurrent->spDefaultImc);
-
-        if (ppiCurrent && ppiCurrent->ptiList == ptiCurrent && !ptiCurrent->ptiSibling &&
-            ppiCurrent->W32PF_flags & W32PF_CLASSESREGISTERED)
-        {
-            TRACE_CH(UserThread, "DestroyProcessClasses\n");
-            /* no process windows should exist at this point, or the function will assert! */
-            DestroyProcessClasses(ppiCurrent);
-            ppiCurrent->W32PF_flags &= ~W32PF_CLASSESREGISTERED;
-        }
 
         IntBlockInput(ptiCurrent, FALSE);
         IntCleanupThreadCallbacks(ptiCurrent);

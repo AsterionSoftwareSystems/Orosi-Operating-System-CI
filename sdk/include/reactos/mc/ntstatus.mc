@@ -2634,8 +2634,8 @@ Severity=Error
 Facility=System
 SymbolicName=STATUS_DLL_NOT_FOUND
 Language=English
-{Unable To Locate Component}
-This application has failed to start because %hs was not found. Re-installing the application may fix this problem.
+{System Error}
+The code execution cannot proceed because %hs was not found. Reinstalling the program may fix this problem. 
 .
 
 MessageId=0x136

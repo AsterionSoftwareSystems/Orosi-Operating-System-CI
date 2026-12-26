@@ -756,6 +756,8 @@ public:
     ULONGLONG ReservedClusters = 0;
     BOOLEAN ReservedClustersKnown = FALSE;
 
+    ULONGLONG AllocatedClusters = 0;
+
     /* Clear bits of $Bitmap, counted once and kept by every allocation and release */
     ULONGLONG FreeClusterCount = 0;
     BOOLEAN FreeClusterCountKnown = FALSE;

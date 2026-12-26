@@ -1038,6 +1038,13 @@ if(BUILD_TESTING AND NTFSLIB_BUILD_FUSE)
                 "${NTFSCAT_EXECUTABLE}"
         )
         add_test(
+            NAME ntfslib_linux_check_mft_growth
+            COMMAND /bin/sh
+                "${CMAKE_CURRENT_LIST_DIR}/tests/check_mft_growth_smoke.sh"
+                "$<TARGET_FILE:ntfslib_fuse>"
+                "${MKNTFS_EXECUTABLE}"
+        )
+        add_test(
             NAME ntfslib_linux_check_stale_extension
             COMMAND /bin/sh
                 "${CMAKE_CURRENT_LIST_DIR}/tests/check_stale_extension_smoke.sh"

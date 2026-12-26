@@ -157,7 +157,7 @@ struct Connected {
     may_record: bool,
     /// only what its own Windows session plays
     may_record_own: bool,
-    /// an AppContainer with the microphone capability; without it, its own session reaches it as silence
+    /// an AppContainer with the microphone capability; without it, it opens and runs, but nothing reaches it
     microphone: bool,
     /// set when a session that the program may see is new, different or gone
     news: Option<Event>,
@@ -439,7 +439,7 @@ impl Service {
                 let process = process.map_err(|_| Error::Memory)?;
                 let device = device.or_else(|| self.endpoints.first()).ok_or(Error::NoDevice)?;
                 let own_session = flow == Flow::Loopback && !may_record;
-                // Windows 11 opens it with and without the capability; real sound without it is not measured, so it is silence
+                // Windows 11 26100 opens it with and without the capability; without it no packet arrives
                 let hears = Place { session: Some(windows_session), own_session, silent: own_session && !microphone };
                 let (stream, period, objects) = hub.open_in(Who { process: program, user: user.sid(), weak }, hears, device, flow, format, capacity, now)?;
                 let engine_section = give(&process, &objects.engine_section, View::Read);

@@ -100,6 +100,15 @@ void checkEditor(Viewer &v)
     RECT original{};
     GetWindowRect(v.w, &original);
     SetWindowPos(v.w, nullptr, 0, 0, v.px(960), v.px(680), SWP_NOACTIVATE | SWP_NOZORDER);
+    POINT origin{};
+    ClientToScreen(v.w, &origin);
+    RECT outer{};
+    GetWindowRect(v.w, &outer);
+    verify(origin.y == outer.top && v.area.top == v.px(54), "Single title and action row");
+    auto caption = MAKELPARAM(origin.x + (v.title.left + v.title.right) / 2, origin.y + v.px(26));
+    verify(SendMessage(v.w, WM_NCHITTEST, 0, caption) == HTCAPTION, "Draggable filename");
+    verify(SendMessage(v.w, WM_NCHITTEST, 0, MAKELPARAM(origin.x + v.width / 2, origin.y + 2)) == HTTOP,
+           "Top resize edge");
     for (int id : {Edit, Rotate, Trash, Print, Rename, Copy, Slide, Open, Info, Full, More})
         verify((GetWindowLongPtr(v.buttons.at(id), GWL_STYLE) & WS_VISIBLE) && IsWindowEnabled(v.buttons.at(id)),
                "Enabled toolbar action");
@@ -109,11 +118,31 @@ void checkEditor(Viewer &v)
     verify(v.scale == 2, "Slider doubles zoom");
     v.command(Fit);
     verify(SendMessage(v.zoomBar, TBM_GETPOS, 0, 0) == 200, "Fit synchronizes slider");
+    if (GetEnvironmentVariable(L"OROSI_TEST_CAPTION", nullptr, 0))
+    {
+        for (int mode : {SW_SHOW, SW_MAXIMIZE, SW_RESTORE})
+        {
+            ShowWindow(v.w, mode);
+            UpdateWindow(v.w);
+            DwmFlush();
+            POINT pt{v.width - v.px(23), v.px(15)};
+            ClientToScreen(v.w, &pt);
+            int i = 0;
+            for (int expected : {HTCLOSE, HTMAXBUTTON, HTMINBUTTON})
+            {
+                auto coord = MAKELPARAM(pt.x - v.px(i * 46), pt.y);
+                verify(SendMessage(v.w, WM_NCHITTEST, 0, coord) == expected, "Native caption hit target");
+                ++i;
+            }
+        }
+        ShowWindow(v.w, SW_HIDE);
+    }
     auto originalFile = v.path;
     v.command(Edit);
     verify(v.editor && GetParent(v.editor->w) == v.w && GetAncestor(v.editor->w, GA_ROOT) == v.w,
            "Editor inside main window");
     auto child = v.editor->w;
+    verify(SendMessage(child, WM_NCHITTEST, 0, caption) == HTTRANSPARENT, "Draggable editor header");
     auto visible = [child](int id) { return GetWindowLongPtr(GetDlgItem(child, id), GWL_STYLE) & WS_VISIBLE; };
     verify(visible(220) && !visible(221) && visible(213), "Crop tools and save menu");
     SendMessage(child, WM_COMMAND, 212, 0);

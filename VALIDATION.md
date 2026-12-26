@@ -208,6 +208,12 @@ Comprobación manual x64 con img20.jpg. Zoom de 35 % a 71 %. Recorte 1:1 de 2400
 
 Pruebas automatizadas x64 y x86. Se verificaron sincronización del zoom, alternancia de herramientas y píxeles del recorte. Sin despliegue en Orosi.
 
+## Cabecera integrada
+
+Windows 11 26100, escala 150 %. Ventana de 1028 × 704 unidades lógicas con img20.jpg. El inicio del lienzo pasó de 84 a 54. Zoom ajustado del 35 % al 37 %. Nombre único en visor y editor. Se comprobaron ambos temas, maximización, restauración, cierre desde edición y retorno desde F11.
+
+Con la ventana maximizada, DwmDefWindowProc dejó sin identificar los tres botones. Se usan los límites publicados por DWM cuando falla la detección. Para repetir la comprobación interactiva, definir OROSI_TEST_CAPTION=1 antes de ejecutar viewer_test con sus fixtures. Pasaron nueve comprobaciones por arquitectura en ventana normal, maximizada y restaurada. La alternativa sin extensión DWM queda sin validar.
+
 ## Artefactos locales verificados 0.2.0
 
 Revisión de códecs. La sobrescritura JPEG falló intermitentemente con ERROR_UNABLE_TO_REMOVE_REPLACED (1175). Se añadieron hasta tres reintentos con espera acumulada de 140 ms y nueva comprobación de tamaño, fecha y atributos. Se verificó rechazo de un archivo bloqueado sin alterar sus píxeles. Pasaron veinte repeticiones consecutivas de edición por arquitectura.
@@ -216,5 +222,5 @@ Seis pruebas aprobadas por arquitectura. Ambos ejecutables iniciaron en 26100. x
 
 | Arquitectura | Bytes | SHA-256 local |
 |---|---:|---|
-| x64 | 641024 | 499A5CC87AEAEA5E48C7183AE56E2015EED1757CBA333E2B8ADDD048B6B1383D |
-| x86 | 582144 | 2550681A95643B2412D9B8D0D3F175DA55E945543B856D955AED79244EDE672A |
+| x64 | 643584 | 0783963783A0F05D0EC72258B0C36D8764E96C329DB773A937C1E10D0634AE16 |
+| x86 | 583680 | 7E3076E95EF3D0010E83BEA9A58FB7C6726FB5EF98975CE2F7382EE2AE594D85 |

@@ -42,7 +42,7 @@ struct Editor : EditSession
     Picture sourceImage;
     const Image &image;
     wstring path;
-    bool dark, high = false;
+    bool dark, high = false, integrated = true;
     EditState current, initial, before;
     vector<EditState> past, future;
     wstring pending;
@@ -283,10 +283,11 @@ struct Editor : EditSession
             MoveWindow(controls.at(id), left, top, wide, high, TRUE);
         };
         place(CancelEdit, px(12), px(9), px(90), px(36));
-        place(Undo, px(112), px(9), px(104), px(36));
-        place(Redo, px(222), px(9), px(98), px(36));
-        place(Reset, px(326), px(9), px(110), px(36));
-        place(SaveMenu, cw - px(138), px(9), px(122), px(36));
+        bool compact = cw < px(860);
+        place(Undo, px(112), px(9), px(compact ? 40 : 104), px(36));
+        place(Redo, px(compact ? 158 : 222), px(9), px(compact ? 40 : 98), px(36));
+        place(Reset, px(compact ? 204 : 326), px(9), px(110), px(36));
+        place(SaveMenu, cw - px(captionWidth + 134), px(9), px(122), px(36));
         place(CropMode, x, px(68), half, px(44));
         place(AdjustMode, x + half + gap, px(68), half, px(44));
         for (int id : {CropMode, AdjustMode})
@@ -360,6 +361,8 @@ struct Editor : EditSession
                          : b.CtlID == CropMode   ? L"\uE7A8"
                          : b.CtlID == AdjustMode ? L"\uE706"
                                                  : L"\uE70D";
+            if (r.right == px(40))
+                icon = r;
             if (b.CtlID == SaveMenu)
                 OffsetRect(&icon, r.right - px(34), 0);
             DrawText(dc, glyph, 1, &icon, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
@@ -369,7 +372,8 @@ struct Editor : EditSession
             else
                 caption.left += px(24);
         }
-        text(dc, caption, label(b.CtlID), ink, DT_VCENTER | DT_SINGLELINE | DT_CENTER);
+        if (r.right != px(40))
+            text(dc, caption, label(b.CtlID), ink, DT_VCENTER | DT_SINGLELINE | DT_CENTER);
         if (b.itemState & ODS_FOCUS)
         {
             InflateRect(&r, -3, -3);
@@ -387,9 +391,13 @@ struct Editor : EditSession
     {
         RECT all{0, 0, cw, ch};
         fill(dc, all, base);
-        if (cw > px(760))
-            text(dc, {px(448), 0, cw - px(152), px(54)}, PathFindFileName(path.c_str()), fg,
+        if (integrated)
+        {
+            int left = px(cw < px(860) ? 326 : 448);
+            int right = cw - (cw >= 2 * left + px(126) ? left : px(captionWidth + 146));
+            text(dc, {left, 0, right, px(54)}, PathFindFileName(path.c_str()), fg,
                  DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        }
         int x = side + px(16);
         fill(dc, {x, px(122), cw - px(16), px(123)}, hot);
         if (!adjusting)
@@ -705,6 +713,14 @@ struct Editor : EditSession
         POINT p{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
         switch (msg)
         {
+        case WM_NCHITTEST:
+            ScreenToClient(w, &p);
+            if (integrated && p.y < px(54))
+            {
+                SetWindowLongPtr(w, DWLP_MSGRESULT, HTTRANSPARENT);
+                return TRUE;
+            }
+            return FALSE;
         case WM_INITDIALOG:
             init();
             return TRUE;
@@ -734,6 +750,7 @@ struct Editor : EditSession
             if (b.CtlType != ODT_BUTTON)
                 return FALSE;
             button(b);
+            opaqueHeader(b.hDC, b.rcItem.right, b.rcItem.bottom);
             return TRUE;
         }
         case WM_PAINT: {
@@ -748,6 +765,8 @@ struct Editor : EditSession
                 {
                     paint(mem);
                     BitBlt(dc, 0, 0, cw, ch, mem, 0, 0, SRCCOPY);
+                    if (integrated)
+                        opaqueHeader(dc, cw, px(54), px(captionWidth));
                 }
             }
             catch (...)
@@ -857,9 +876,10 @@ struct Editor : EditSession
 };
 } // namespace
 std::shared_ptr<EditSession> editImage(HWND owner, const Picture &picture, const wstring &path, int angle,
-                                       bool dark)
+                                       bool dark, bool integrated)
 {
     auto e = std::make_shared<Editor>(picture, path, dark, angle);
+    e->integrated = integrated;
     auto hwnd = CreateDialogParam(GetModuleHandle(nullptr), MAKEINTRESOURCE(templateId), owner, Editor::proc,
                                   LPARAM(e.get()));
     if (!hwnd || !e->initialized)

@@ -413,6 +413,8 @@ struct Viewer
             accessibility->SetHwndPropStr(zoomBar, static_cast<DWORD>(OBJID_CLIENT), CHILDID_SELF, PROPID_ACC_NAME,
                                           (std::format(L"{} {:.1f}%. {}", tr(215), scale * 100, tr(251))).c_str());
     }
+    RECT title{};
+    bool integrated = true;
     bool wideBar() const
     {
         return width >= px(900);
@@ -442,17 +444,43 @@ struct Viewer
         bool file = !path.empty() && !busy;
         position(Edit, px(12), px(8), 100, 38, !full, canEdit());
         position(Rotate, px(120), px(8), 40, 38, !full, ok);
-        position(Trash, px(164), px(8), 40, 38, !full, file);
-        position(Print, px(208), px(8), 40, 38, !full, ok);
-        position(Rename, px(252), px(8), 40, 38, !full && width >= px(500), file);
-        position(Copy, px(296), px(8), 40, 38, !full && width >= px(544), ok);
         int y = height - px(45);
         bool wide = wideBar();
-        position(Slide, wide ? px(143) : px(340), wide ? y : px(8), 40, 38, !full && width >= px(588), total() > 1);
-        position(Open, width - px(wide ? 99 : 187), px(8), 40, 38, !full);
-        position(Info, width - px(wide ? 457 : 143), wide ? y : px(8), 40, 38, !full, !path.empty());
-        position(Full, width - px(wide ? 55 : 99), wide ? y : px(8), 40, 38, !full);
-        position(More, width - px(55), px(8), 40, 38, !full);
+        int right = width - px(integrated ? captionWidth : 8);
+        auto endAction = [&](int id, bool enabled, bool visible) {
+            if (visible)
+                right -= px(44);
+            position(id, right, px(8), 40, 38, visible && !full, enabled);
+        };
+        endAction(More, true, true);
+        endAction(Open, true, width >= px(512));
+        if (wide)
+        {
+            position(Full, width - px(55), y, 40, 38, !full);
+            position(Info, width - px(457), y, 40, 38, !full, !path.empty());
+            position(Slide, px(143), y, 40, 38, !full, total() > 1);
+        }
+        else
+        {
+            endAction(Full, true, width >= px(640));
+            endAction(Info, !path.empty(), width >= px(684));
+        }
+        int left = px(164);
+        auto action = [&](int id, bool enabled) {
+            bool visible = right - left >= px(132);
+            position(id, left, px(8), 40, 38, !full && visible, enabled);
+            if (visible)
+                left += px(44);
+        };
+        action(Trash, file);
+        action(Print, ok);
+        action(Rename, file);
+        action(Copy, ok);
+        if (!wide)
+            action(Slide, total() > 1);
+        title = {left + px(6), 0, right - px(10), px(54)};
+        if (width >= 2 * title.left + px(160))
+            title.right = width - title.left;
         position(Strip, px(10), y, 40, 38, !full, total() > 1);
         position(Prev, px(55), y, 40, 38, !full, index > 0);
         position(Next, px(99), y, 40, 38, !full, index + 1 < total());
@@ -675,11 +703,8 @@ struct Viewer
         fill(dc, r, base);
         if (full || editor)
             return;
-        if (width > px(704) && !path.empty())
-        {
-            int right = std::clamp(width - px(394), px(504), width - px(200));
-            text(dc, {px(394), 0, right, px(54)}, PathFindFileName(path.c_str()), fg, font);
-        }
+        if (integrated)
+            text(dc, title, path.empty() ? L"Orosi Photos" : PathFindFileName(path.c_str()), fg, font);
         if (info)
             text(dc, {area.right + px(16), area.top, width, area.top + px(52)}, tr(Details), fg, heading, DT_LEFT);
         if (picture)
@@ -903,12 +928,24 @@ struct Viewer
         r = mi.rcMonitor;
         return true;
     }
+    void updateFrame()
+    {
+        MARGINS margins{0, 0, full ? 0 : px(54), 0};
+        bool available = SUCCEEDED(DwmExtendFrameIntoClientArea(w, &margins));
+        if (!full && integrated != available)
+        {
+            integrated = available;
+            SetWindowPos(w, nullptr, 0, 0, 0, 0,
+                         SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+        }
+    }
     void fullscreen()
     {
         RECT r{};
         if (!full && !monitorBounds(r))
             return;
         full = !full;
+        updateFrame();
         if (full)
         {
             SetFocus(w);
@@ -1333,7 +1370,7 @@ struct Viewer
             if (full)
                 fullscreen();
             background.clear();
-            editor = editImage(w, picture, path, angle, dark);
+            editor = editImage(w, picture, path, angle, dark, integrated);
             restoreAfterEdit = !IsZoomed(w) && (width < px(660) || height < px(530));
             ShowWindow(canvas, SW_HIDE);
             ShowWindow(zoomBar, SW_HIDE);
@@ -1590,10 +1627,59 @@ struct Viewer
     LRESULT event(UINT m, WPARAM a, LPARAM l)
     {
         POINT p{GET_X_LPARAM(l), GET_Y_LPARAM(l)};
+        LRESULT result = 0;
+        if (integrated && !full && DwmDefWindowProc(w, m, a, l, &result))
+            return result;
         switch (m)
         {
+        case WM_DWMCOMPOSITIONCHANGED:
+            updateFrame();
+            break;
+        case WM_NCCALCSIZE:
+            if (integrated && !full)
+            {
+                auto &r = *reinterpret_cast<RECT *>(l);
+                RECT outer = r;
+                DefWindowProc(w, m, a, l);
+                r.top = outer.top + (IsZoomed(w) ? r.left - outer.left : 0);
+                return 0;
+            }
+            break;
+        case WM_NCHITTEST:
+            if (integrated && !full)
+            {
+                LRESULT hit = DefWindowProc(w, m, a, l);
+                if (hit != HTCLIENT)
+                    return hit;
+                ScreenToClient(w, &p);
+                // Some maximized frames report HTCLIENT even over the DWM buttons.
+                if (IsZoomed(w) && p.x >= width - px(captionWidth) && p.y < px(54))
+                {
+                    RECT buttonsRect{}, outer{};
+                    if (SUCCEEDED(DwmGetWindowAttribute(w, DWMWA_CAPTION_BUTTON_BOUNDS, &buttonsRect,
+                                                        sizeof buttonsRect)) &&
+                        GetWindowRect(w, &outer) && p.y < buttonsRect.bottom - buttonsRect.top)
+                    {
+                        POINT origin{outer.left + buttonsRect.left, outer.top};
+                        ScreenToClient(w, &origin);
+                        int left = origin.x;
+                        int third = (width - left) / 3;
+                        if (p.x >= left && third > 0)
+                            return p.x >= width - third       ? HTCLOSE
+                                   : p.x >= width - 2 * third ? HTMAXBUTTON
+                                                              : HTMINBUTTON;
+                    }
+                }
+                if (!IsZoomed(w) && p.y < px(6))
+                    return p.x < px(8) ? HTTOPLEFT : p.x >= width - px(8) ? HTTOPRIGHT : HTTOP;
+                if (p.y < px(54))
+                    return HTCAPTION;
+                return HTCLIENT;
+            }
+            break;
         case WM_CREATE:
             create();
+            updateFrame();
             return 0;
         case WM_SETFOCUS:
             // A dismissed prompt can return focus to the frame instead of its embedded editor.
@@ -1629,6 +1715,7 @@ struct Viewer
         }
         case WM_DPICHANGED: {
             dpi = LOWORD(a);
+            updateFrame();
             fonts();
             auto r = reinterpret_cast<RECT *>(l);
             SetWindowPos(w, nullptr, r->left, r->top, r->right - r->left, r->bottom - r->top, SWP_NOZORDER);
@@ -1673,7 +1760,10 @@ struct Viewer
             if (b.CtlType == ODT_MENU)
                 drawMenu(b);
             else
+            {
                 button(b);
+                opaqueHeader(b.hDC, b.rcItem.right, b.rcItem.bottom);
+            }
             return TRUE;
         }
         case WM_ERASEBKGND:
@@ -1682,6 +1772,8 @@ struct Viewer
             PAINTSTRUCT ps;
             auto dc = BeginPaint(w, &ps);
             paint(dc);
+            if (integrated && !full && !editor)
+                opaqueHeader(dc, width, px(54), px(captionWidth));
             EndPaint(w, &ps);
             return 0;
         }

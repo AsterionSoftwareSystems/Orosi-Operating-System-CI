@@ -66,6 +66,8 @@ $p.ExitCode
 
 R gira únicamente la vista. Copiar incluye la rotación visible. Papelera limitada a discos fijos. Renombrar evita sobrescribir archivos existentes.
 
+Título y herramientas comparten fila. Arrastrar desde el nombre mueve la ventana. Doble clic maximiza o restaura. Si DWM rechaza la extensión, Windows conserva la barra estándar.
+
 Las miniaturas empiezan ocultas. F o T las alternan. Arriba están Editar, Girar, Eliminar, Imprimir, Renombrar y Copiar. Abajo quedan navegación y zoom. Ventanas amplias añaden zoom deslizante. Presentación, Información y Pantalla completa también bajan. En ventanas estrechas, Más conserva los comandos ocultos.
 
 Imprimir abre el selector de impresora de Windows. Imprime una página con el fotograma completo, centrado y ajustado al área imprimible. Respeta el giro y conserva las proporciones. La transparencia se compone sobre blanco. La ampliación de pantalla no recorta la impresión. Para imágenes reducidas por los límites del visor se imprime la resolución disponible.

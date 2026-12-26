@@ -4151,6 +4151,7 @@ struct wined3d_swapchain
 
     struct wined3d_texture **back_buffers;
     struct wined3d_texture *front_buffer;
+    struct wined3d_texture *encode_texture;
     struct wined3d_gamma_ramp orig_gamma;
     bool reapply_mode;
     const struct wined3d_format *ds_format;

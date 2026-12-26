@@ -7,7 +7,7 @@
 
 #include "precomp.h"
 
-#define ok_info(Iosb, Expected) ok((Iosb).Information == (Expected), "Information = %Iu, expected %Iu\n", (Iosb).Information, (ULONG_PTR)(Expected))
+#define ok_info(Iosb, Expected) ok((Iosb).Information == (Expected), "Information = %Iu, expected %Iu\n", (size_t)(Iosb).Information, (size_t)(Expected))
 
 typedef struct _PIDS_BUFFER
 {

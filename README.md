@@ -53,6 +53,7 @@ $p.ExitCode
 | Desplazar | Arrastrar, Ctrl+flechas |
 | Girar vista | R |
 | Editar imagen | E o Ctrl+E |
+| Imprimir imagen | Ctrl+P o icono de impresora |
 | Páginas TIFF | RePág / AvPág |
 | Pantalla completa | F11, Esc para salir |
 | Presentación cada cuatro segundos | F5 |
@@ -65,9 +66,13 @@ $p.ExitCode
 
 R gira únicamente la vista. Copiar incluye la rotación visible. Papelera limitada a discos fijos. Renombrar evita sobrescribir archivos existentes.
 
+La barra superior agrupa edición, giro, papelera, impresión, cambio de nombre, copia y presentación. Abrir, Información, Pantalla completa y Más aparecen a la derecha. En ventanas estrechas, Más conserva los comandos ocultos.
+
+Imprimir abre el selector de impresora de Windows. Imprime una página con el fotograma completo, centrado y ajustado al área imprimible. Respeta el giro y conserva las proporciones. La transparencia se compone sobre blanco. La ampliación de pantalla no recorta la impresión. Para imágenes reducidas por los límites del visor se imprime la resolución disponible.
+
 ## Edición nativa
 
-Abrir **Editar** con Ctrl+E. Requiere imagen estática a resolución completa. Excluye animaciones, TIFF multipágina y previsualizaciones reducidas.
+Abrir **Editar** con Ctrl+E. El editor ocupa la misma ventana. Si falta espacio se maximiza temporalmente. Cancelar o Esc devuelve al visor y pide confirmación si hay cambios. Requiere imagen estática a resolución completa. Excluye animaciones, TIFF multipágina y previsualizaciones reducidas.
 
 1. Elegir proporción libre, original o predefinida. Arrastrar para marcar el recorte. Ajustar las esquinas o moverlo. «Sin recorte» recupera el encuadre.
 2. Girar por pasos de 90°. Voltear horizontal o verticalmente. Enderezar hasta ±45°. Se amplía para evitar esquinas vacías.

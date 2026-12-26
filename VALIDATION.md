@@ -21,6 +21,25 @@ Estudio de referencia todavía parcial. Quedan gestos, panorámica, multimonitor
 
 ## Comprobaciones Windows
 
+### Edición integrada e impresión
+
+El editor ahora sustituye el lienzo dentro de la ventana principal. Las observaciones anteriores sobre el diálogo independiente corresponden a la revisión anterior. En Windows 11 se abrió Editar desde la barra. Se giró un JPEG sintético de 64 × 96. Ctrl+Z y Ctrl+Y cambiaron el historial. Ctrl+S guardó una copia PNG de 96 × 64. El visor volvió a mostrarla en la misma ventana. Se comprobó también el acceso a renombrar y la confirmación antes de descartar.
+
+viewer_test comprueba el parentesco de ventanas, ajuste al redimensionar, ocultación de comandos externos, bloqueo de navegación, cancelación y continuidad de la imagen original. Las pruebas comprueban también que un error de decodificación deshabilita edición e impresión y conserva renombrar.
+
+Ctrl+P abrió el selector de impresora. Durante las pruebas iniciales la ventana permaneció deshabilitada tras intentar cancelar. El selector nativo con título de archivo permitió cancelar y continuar editando. No se envió ningún trabajo a impresoras físicas.
+
+La prueba opcional usa exclusivamente Microsoft Print to PDF. Requiere el controlador instalado. Ejecutar después de CTest. El PDF queda en la carpeta de muestras con un nombre asociado al proceso.
+
+```powershell
+.\build\narr64\Release\viewer_test.exe build/narr64/fixtures --pdf
+.\build\narr32\Release\viewer_test.exe build/narr32/fixtures --pdf
+```
+
+Se rasterizaron los PDF locales con PyMuPDF. En ambas arquitecturas apareció una página de 612 × 792 puntos. La fotografía de 96 × 64 girada 90° ocupó 528 × 792 puntos, con márgenes laterales de 42 puntos y centro RGB (28, 104, 202).
+
+### Pruebas generales
+
 - Interacción real con Orosi x64. Ventana vacía, selector y cancelación. Apertura mediante argumento, dos ventanas, cambio de foto, panel, rotación, 100 %, pantalla completa, presentación, salida y temas. Verificación visual del modo software.
 - CTest genera imágenes sintéticas. Comprueba ICO, BMP, PNG, JPEG, GIF y TIFF. Incluye alfa, truncamiento, EXIF, ICC, cambio de página y temporización GIF. JPEG grande de 9000 × 4000.
 - Pruebas nativas con ventana oculta. Verifican cambios rápidos, miniaturas, zoom, desplazamiento, selección de página, recuperación y renderizado software. Diseño simulado entre 96–192 DPI. Renombrado aislado con protección de rutas y colisiones.
@@ -187,5 +206,5 @@ Seis pruebas aprobadas por arquitectura. Ambos ejecutables iniciaron en 26100. x
 
 | Arquitectura | Bytes | SHA-256 local |
 |---|---:|---|
-| x64 | 621056 | 2AB4AE47D5F31792C2D3014BF7EA52CBBE72BBC6C36C1EF4C19B68594E30A03C |
-| x86 | 565760 | 165DAB01B84A87C9175849EE9B55570311F6EB57BEEAAB574DE14D1820DECEE5 |
+| x64 | 630784 | C8177F78CCBACCBE53EAA7101D05BAEC694D1FB49FD7DA7893FBAD18CAF36089 |
+| x86 | 571904 | 67397DE8A3373511CB4FC76D863EA13D10B76976E7213ED05D66120A151BC3A0 |

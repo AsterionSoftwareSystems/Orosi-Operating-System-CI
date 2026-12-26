@@ -67,6 +67,7 @@ enum Cmd
     Details,
     Filename,
     Edit,
+    Print,
     Thumb = 100
 };
 constexpr UINT Done = WM_APP + 1;
@@ -213,6 +214,8 @@ INT_PTR CALLBACK promptProc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
 struct Viewer
 {
     HWND w{}, panel{}, tips{};
+    std::shared_ptr<EditSession> editor;
+    bool restoreAfterEdit = false;
     HFONT font{}, icons{}, heading{};
     HBRUSH surface{};
     std::map<int, HWND> buttons;
@@ -317,8 +320,8 @@ struct Viewer
                                0, 0, 0, w, nullptr, instance, nullptr);
         tips = CreateWindowEx(WS_EX_TOPMOST, TOOLTIPS_CLASS, nullptr, WS_POPUP | TTS_ALWAYSTIP | TTS_NOPREFIX, 0, 0,
                               0, 0, w, nullptr, instance, nullptr);
-        for (int id : vector<int>{Open,  Edit, Prev, Next,   Rotate, Info,     Strip,       Slide,  Full,
-                                  Minus, Plus, Fit,  Actual, More,   BackPage, ForwardPage, Custom, 100,
+        for (int id : vector<int>{Edit, Rotate, Trash, Print, Rename, Copy, Slide, Open, Info, Full, More,
+                                  Strip, Prev, Next, BackPage, ForwardPage, Minus, Custom, Plus, Fit, Actual, 100,
                                   101,   102,  103,  104,    105,    106,      107,         108})
         {
             labels[id] = tr(id);
@@ -394,6 +397,11 @@ struct Viewer
     {
         if (!panel || width <= 0 || height <= 0)
             return;
+        if (editor)
+        {
+            SetWindowPos(editor->w, HWND_TOP, 0, 0, width, height, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+            return;
+        }
         int top = full ? 0 : px(54), bottom = full ? 0 : px(52);
         bool film = strip && !full && total() > 1 && height > px(315);
         int side = info && !full ? std::min(width / 2, px(306)) : 0;
@@ -407,10 +415,15 @@ struct Viewer
         else
             ShowWindow(panel, SW_HIDE);
         bool ok = bool(picture), pages = ok && picture->pages > 1;
-        position(Open, px(12), px(8), 84, 38, !full);
-        position(Edit, px(102), px(8), 80, 38, !full, canEdit());
-        position(Rotate, px(187), px(8), 40, 38, !full, ok);
-        position(Slide, px(231), px(8), 40, 38, !full && width >= px(490), total() > 1);
+        bool file = !path.empty() && !busy;
+        position(Edit, px(12), px(8), 100, 38, !full, canEdit());
+        position(Rotate, px(120), px(8), 40, 38, !full, ok);
+        position(Trash, px(164), px(8), 40, 38, !full, file);
+        position(Print, px(208), px(8), 40, 38, !full, ok);
+        position(Rename, px(252), px(8), 40, 38, !full && width >= px(500), file);
+        position(Copy, px(296), px(8), 40, 38, !full && width >= px(544), ok);
+        position(Slide, px(340), px(8), 40, 38, !full && width >= px(588), total() > 1);
+        position(Open, width - px(187), px(8), 40, 38, !full);
         position(Info, width - px(143), px(8), 40, 38, !full, !path.empty());
         position(Full, width - px(99), px(8), 40, 38, !full);
         position(More, width - px(55), px(8), 40, 38, !full);
@@ -464,7 +477,7 @@ struct Viewer
         ScreenToClient(b.hwndItem, &p);
         bool over = PtInRect(&r, p) && IsWindowEnabled(b.hwndItem);
         bool thumb = id >= Thumb;
-        bool selected = (id == Open && !canEdit()) || (id == Edit && canEdit()) || (id == Info && info) ||
+        bool selected = (id == Open && !picture) || (id == Edit && canEdit()) || (id == Info && info) ||
                         (id == Strip && strip && slots) || (id == Slide && slide) ||
                         (id == Fit && fit && picture) || (thumb && first + id - Thumb == index);
         bool down = b.itemState & ODS_SELECTED;
@@ -482,7 +495,18 @@ struct Viewer
         RoundRect(dc, 0, 0, r.right + 1, r.bottom + 1, px(14), px(14));
         SelectObject(dc, brush);
         SelectObject(dc, pen);
-        if (thumb)
+        if (id == Open)
+        {
+            POINT folderIcon[] = {{px(11), px(25)}, {px(11), px(13)}, {px(18), px(13)}, {px(20), px(15)},
+                                  {px(28), px(15)}, {px(28), px(18)}, {px(14), px(18)}, {px(11), px(25)},
+                                  {px(27), px(25)}, {px(30), px(18)}, {px(28), px(18)}};
+            auto stroke = CreatePen(PS_SOLID, px(1), ink);
+            auto previous = SelectObject(dc, stroke);
+            Polyline(dc, folderIcon, ARRAYSIZE(folderIcon));
+            SelectObject(dc, previous);
+            DeleteObject(stroke);
+        }
+        else if (thumb)
         {
             int k = first + id - Thumb;
             if (k >= total())
@@ -504,7 +528,12 @@ struct Viewer
             else
                 text(dc, r, std::to_wstring(k + 1), ink, font);
         }
-        else if (id == Open || id == Edit || id == Custom || id == Actual)
+        else if (id == Edit)
+        {
+            text(dc, {px(8), 0, px(36), r.bottom}, L"\uE70F", ink, icons);
+            text(dc, {px(36), 0, r.right - px(7), r.bottom}, labels.at(Edit), ink, font);
+        }
+        else if (id == Custom || id == Actual)
         {
             wchar_t name[80]{};
             GetWindowText(b.hwndItem, name, 80);
@@ -516,7 +545,11 @@ struct Viewer
         else
         {
             constexpr wchar_t glyphs[] = L"  \uE76B\uE76C\uE7AD\uE946\uE8A9\uE768\uE740\uE738\uE710\uE9A6 \uE712";
-            wchar_t glyph = id == BackPage         ? L'\uE70E'
+            wchar_t glyph = id == Print            ? L'\uE749'
+                            : id == Trash           ? L'\uE74D'
+                            : id == Rename          ? L'\uE8AC'
+                            : id == Copy            ? L'\uE8C8'
+                            : id == BackPage         ? L'\uE70E'
                             : id == ForwardPage    ? L'\uE70D'
                             : id == Slide && slide ? L'\uE71A'
                                                    : glyphs[id];
@@ -606,11 +639,13 @@ struct Viewer
     {
         RECT r{0, 0, width, height};
         fill(dc, r, base);
-        if (full)
+        if (full || editor)
             return;
-        if (width > px(560) && !path.empty())
-            text(dc, {px(282), 0, width - px(156), px(54)},
-                 path.empty() ? L"Orosi Photos" : PathFindFileName(path.c_str()), fg, font);
+        if (width > px(704) && !path.empty())
+        {
+            int right = std::clamp(width - px(394), px(504), width - px(200));
+            text(dc, {px(394), 0, right, px(54)}, PathFindFileName(path.c_str()), fg, font);
+        }
         if (info)
             text(dc, {area.right + px(16), area.top, width, area.top + px(52)}, tr(Details), fg, heading, DT_LEFT);
         if (picture)
@@ -631,6 +666,8 @@ struct Viewer
     void queue()
     {
         background.clear();
+        if (editor)
+            return;
         if (thumbnails.size() + slots > 24)
             thumbnails.clear();
         for (int i = first; i < first + slots; i++)
@@ -841,6 +878,88 @@ struct Viewer
         queue();
     }
 
+    void orientedPixels(DWORD *data, bool whitePaper) const
+    {
+        auto &src = picture->frames[frame].pixels;
+        UINT x = picture->width, y = picture->height;
+        for (UINT j = 0; j < y; j++)
+            for (UINT i = 0; i < x; i++)
+            {
+                UINT k = angle == 90    ? i * y + y - 1 - j
+                         : angle == 180 ? x * y - 1 - j * x - i
+                         : angle == 270 ? (x - 1 - i) * y + j
+                                        : j * x + i;
+                DWORD pixel = src[j * x + i];
+                data[k] = whitePaper ? (pixel & 0xffffff) + (255 - (pixel >> 24)) * 0x010101 : pixel;
+            }
+    }
+    void printPage(HDC dc, PCWSTR output = nullptr) const
+    {
+        int x = GetDeviceCaps(dc, HORZRES), y = GetDeviceCaps(dc, VERTRES);
+        int sx = GetDeviceCaps(dc, LOGPIXELSX), sy = GetDeviceCaps(dc, LOGPIXELSY);
+        if (x <= 0 || y <= 0 || sx <= 0 || sy <= 0)
+            throw E_FAIL;
+        int iw = picture->width, ih = picture->height;
+        if (angle % 180)
+            std::swap(iw, ih);
+        double factor = std::min(x / double(sx) / iw, y / double(sy) / ih);
+        int pw = std::clamp(int(std::lround(iw * factor * sx)), 1, x);
+        int ph = std::clamp(int(std::lround(ih * factor * sy)), 1, y);
+        BITMAPINFO bi{};
+        bi.bmiHeader = {sizeof(BITMAPINFOHEADER), iw, -ih, 1, 32, BI_RGB};
+        vector<DWORD> pixels(size_t(iw) * ih);
+        orientedPixels(pixels.data(), true);
+        DOCINFO doc{sizeof doc, PathFindFileName(path.c_str()), output};
+        if (StartDoc(dc, &doc) <= 0)
+            throw E_FAIL;
+        if (StartPage(dc) <= 0)
+        {
+            AbortDoc(dc);
+            throw E_FAIL;
+        }
+        SetStretchBltMode(dc, HALFTONE);
+        SetBrushOrgEx(dc, 0, 0, nullptr);
+        int lines = StretchDIBits(dc, (x - pw) / 2, (y - ph) / 2, pw, ph, 0, 0, iw, ih, pixels.data(), &bi,
+                                  DIB_RGB_COLORS, SRCCOPY);
+        if (!lines || lines == int(GDI_ERROR) || EndPage(dc) <= 0)
+        {
+            AbortDoc(dc);
+            throw E_FAIL;
+        }
+        if (EndDoc(dc) <= 0)
+            throw E_FAIL;
+    }
+    static UINT_PTR CALLBACK printCaption(HWND dlg, UINT msg, WPARAM, LPARAM lp)
+    {
+        if (msg == WM_INITDIALOG)
+        {
+            auto pd = reinterpret_cast<PRINTDLG *>(lp);
+            SetWindowText(dlg, reinterpret_cast<PCWSTR>(pd->lCustData));
+        }
+        return 0;
+    }
+    void print()
+    {
+        auto caption = tr(Print) + L"   " + PathFindFileName(path.c_str());
+        PRINTDLG dialog{sizeof dialog};
+        dialog.hwndOwner = w;
+        dialog.Flags = PD_RETURNDC | PD_NOPAGENUMS | PD_NOSELECTION | PD_USEDEVMODECOPIESANDCOLLATE |
+                       PD_HIDEPRINTTOFILE | PD_ENABLEPRINTHOOK;
+        dialog.lpfnPrintHook = printCaption;
+        dialog.lCustData = LPARAM(caption.c_str());
+        dialog.nCopies = 1;
+        BOOL accepted = PrintDlg(&dialog);
+        DWORD failure = accepted ? 0 : CommDlgExtendedError();
+        if (dialog.hDevMode)
+            GlobalFree(dialog.hDevMode);
+        if (dialog.hDevNames)
+            GlobalFree(dialog.hDevNames);
+        std::unique_ptr<std::remove_pointer_t<HDC>, decltype(&DeleteDC)> dc(dialog.hDC, DeleteDC);
+        if (failure || (accepted && !dc))
+            throw E_FAIL;
+        if (accepted)
+            printPage(dc.get());
+    }
     void clipboard(bool asPath)
     {
         if (path.empty() || (!asPath && !picture))
@@ -877,17 +996,7 @@ struct Viewer
             header->bV5BlueMask = 255;
             header->bV5AlphaMask = 0xff000000;
             header->bV5CSType = LCS_sRGB;
-            auto data = reinterpret_cast<DWORD *>(header + 1);
-            auto &src = picture->frames[frame].pixels;
-            for (UINT j = 0; j < y; j++)
-                for (UINT i = 0; i < x; i++)
-                {
-                    UINT k = angle == 90    ? i * y + y - 1 - j
-                             : angle == 180 ? x * y - 1 - j * x - i
-                             : angle == 270 ? (x - 1 - i) * y + j
-                                            : j * x + i;
-                    data[k] = src[j * x + i];
-                }
+            orientedPixels(reinterpret_cast<DWORD *>(header + 1), false);
         }
         GlobalUnlock(h);
         bool success = false;
@@ -1050,6 +1159,7 @@ struct Viewer
         add(Open, L"\tCtrl+O");
         add(NewWindow, L"\tCtrl+N");
         add(Edit, L"\tCtrl+E", canEdit());
+        add(Print, L"\tCtrl+P", bool(picture));
         sep();
         add(Copy, L"\tCtrl+C", bool(picture));
         add(Path, L"\tCtrl+Shift+C", file);
@@ -1085,6 +1195,8 @@ struct Viewer
     }
     void command(int id)
     {
+        if (editor)
+            return;
         if (slide && id != Slide && id != Full && id != Next && id != Prev)
         {
             slide = false;
@@ -1170,11 +1282,17 @@ struct Viewer
             if (full)
                 fullscreen();
             background.clear();
-            auto result = editImage(w, picture, path, angle, dark);
-            if (!result.empty())
-                open(result);
-            else
-                queue();
+            editor = editImage(w, picture, path, angle, dark);
+            restoreAfterEdit = !IsZoomed(w) && (width < px(660) || height < px(530));
+            ShowWindow(canvas, SW_HIDE);
+            ShowWindow(panel, SW_HIDE);
+            for (auto [cmd, button] : buttons)
+                ShowWindow(button, SW_HIDE);
+            DragAcceptFiles(w, FALSE);
+            if (restoreAfterEdit)
+                ShowWindow(w, SW_MAXIMIZE);
+            layout();
+            SetFocus(GetNextDlgTabItem(editor->w, nullptr, FALSE));
             break;
         }
         case Rotate:
@@ -1223,6 +1341,10 @@ struct Viewer
             break;
         case Copy:
             clipboard(false);
+            break;
+        case Print:
+            if (picture)
+                print();
             break;
         case Path:
             clipboard(true);
@@ -1285,6 +1407,10 @@ struct Viewer
         case 'O':
             if (ctrl)
                 cmd = Open;
+            break;
+        case 'P':
+            if (ctrl)
+                cmd = Print;
             break;
         case 'N':
             if (ctrl)
@@ -1415,9 +1541,18 @@ struct Viewer
         case WM_CREATE:
             create();
             return 0;
+        case WM_SETFOCUS:
+            // A dismissed prompt can return focus to the frame instead of its embedded editor.
+            if (editor && IsWindowEnabled(editor->w))
+            {
+                auto firstControl = GetNextDlgTabItem(editor->w, nullptr, FALSE);
+                if (firstControl)
+                    SetFocus(firstControl);
+            }
+            return 0;
         case WM_GETMINMAXINFO: {
             auto mm = reinterpret_cast<MINMAXINFO *>(l);
-            mm->ptMinTrackSize = {px(452), px(302)};
+            mm->ptMinTrackSize = editor ? POINT{px(680), px(590)} : POINT{px(452), px(302)};
             return 0;
         }
         case WM_SIZE:
@@ -1451,6 +1586,8 @@ struct Viewer
         case WM_SYSCOLORCHANGE:
             if (panel)
                 colors();
+            if (editor)
+                SendMessage(editor->w, m, a, l);
             break;
         case WM_CTLCOLORSTATIC:
         case WM_CTLCOLOREDIT:
@@ -1494,6 +1631,35 @@ struct Viewer
             EndPaint(w, &ps);
             return 0;
         }
+        case WM_CLOSE:
+            if (editor)
+            {
+                SendMessage(editor->w, WM_CLOSE, 0, 0);
+                return 0;
+            }
+            break;
+        case EditorFinished: {
+            if (!editor || editor->w != HWND(l))
+                return 0;
+            auto session = std::move(editor);
+            DestroyWindow(session->w);
+            if (session->closeViewer)
+            {
+                DestroyWindow(w);
+                return 0;
+            }
+            if (restoreAfterEdit && IsZoomed(w))
+                ShowWindow(w, SW_RESTORE);
+            DragAcceptFiles(w, TRUE);
+            ShowWindow(canvas, SW_SHOWNA);
+            layout();
+            if (!session->result.empty())
+                open(session->result);
+            else
+                queue();
+            SetFocus(canEdit() ? buttons.at(Edit) : w);
+            return 0;
+        }
         case WM_COMMAND:
             if (HIWORD(a) == BN_CLICKED && LOWORD(a))
                 command(LOWORD(a));
@@ -1508,10 +1674,13 @@ struct Viewer
             if (n && n < 32768)
                 DragQueryFile(drop, 0, file, 32768);
             DragFinish(drop);
-            open(file);
+            if (!editor)
+                open(file);
             return 0;
         }
         case WM_CONTEXTMENU:
+            if (editor)
+                return 0;
             if (p.x == -1 && p.y == -1)
             {
                 p = {width / 2, height / 2};
@@ -1554,11 +1723,15 @@ struct Viewer
             }
             return 0;
         case WM_MOUSEWHEEL:
+            if (editor)
+                return 0;
             ScreenToClient(w, &p);
             zoom(scale * std::pow(1.2, GET_WHEEL_DELTA_WPARAM(a) / 120.), p.x - aw() / 2.,
                  p.y - area.top - ah() / 2.);
             return 0;
         case WM_GESTURE: {
+            if (editor)
+                break;
             GESTUREINFO g{sizeof g};
             if (!GetGestureInfo(HGESTUREINFO(l), &g))
                 break;
@@ -1687,7 +1860,9 @@ int run(int show)
     {
         try
         {
-            if (msg.message == WM_KEYDOWN && viewer.key(int(msg.wParam)))
+            if (viewer.editor && IsDialogMessage(viewer.editor->w, &msg))
+                continue;
+            if (!viewer.editor && msg.message == WM_KEYDOWN && viewer.key(int(msg.wParam)))
                 continue;
         }
         catch (...)

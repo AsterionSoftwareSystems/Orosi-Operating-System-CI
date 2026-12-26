@@ -95,7 +95,42 @@ void checkInteraction(Viewer &v)
     GetWindowRect(v.w, &current);
     verify(!v.full && EqualRect(&current, &original), "Restore window after full screen");
 }
-void exercise(const std::filesystem::path &dir, const std::filesystem::path &optional)
+void checkEditor(Viewer &v)
+{
+    RECT original{};
+    GetWindowRect(v.w, &original);
+    SetWindowPos(v.w, nullptr, 0, 0, v.px(960), v.px(680), SWP_NOACTIVATE | SWP_NOZORDER);
+    for (int id : {Edit, Rotate, Trash, Print, Rename, Copy, Slide, Open, Info, Full, More})
+        verify((GetWindowLongPtr(v.buttons.at(id), GWL_STYLE) & WS_VISIBLE) && IsWindowEnabled(v.buttons.at(id)),
+               "Enabled toolbar action");
+    auto originalFile = v.path;
+    v.command(Edit);
+    verify(v.editor && GetParent(v.editor->w) == v.w && GetAncestor(v.editor->w, GA_ROOT) == v.w,
+           "Editor inside main window");
+    auto child = v.editor->w;
+    SetFocus(v.w);
+    verify(IsChild(child, GetFocus()), "Frame focus returns to editor controls");
+    verify(!(GetWindowLongPtr(v.canvas, GWL_STYLE) & WS_VISIBLE) &&
+               !(GetWindowLongPtr(v.buttons.at(Trash), GWL_STYLE) & WS_VISIBLE),
+           "Viewer controls hidden while editing");
+    v.command(Next);
+    verify(v.path == originalFile, "No navigation during editing");
+    SetWindowPos(v.w, nullptr, 0, 0, v.px(820), v.px(630), SWP_NOACTIVATE | SWP_NOZORDER);
+    RECT area{}, editorArea{};
+    GetClientRect(v.w, &area);
+    GetClientRect(child, &editorArea);
+    verify(EqualRect(&area, &editorArea), "Editor follows viewer size");
+    SendMessage(child, WM_COMMAND, IDCANCEL, 0);
+    MSG msg{};
+    verify(PeekMessage(&msg, v.w, EditorFinished, EditorFinished, PM_REMOVE) != FALSE, "Cancel editor");
+    DispatchMessage(&msg);
+    verify(!v.editor && !IsWindow(child) && v.path == originalFile &&
+               (GetWindowLongPtr(v.canvas, GWL_STYLE) & WS_VISIBLE),
+           "Return to viewer without losing image");
+    SetWindowPos(v.w, nullptr, original.left, original.top, original.right - original.left,
+                 original.bottom - original.top, SWP_NOACTIVATE | SWP_NOZORDER);
+}
+void exercise(const std::filesystem::path &dir, const std::filesystem::path &optional, bool pdf)
 {
     INITCOMMONCONTROLSEX controls{sizeof controls, ICC_WIN95_CLASSES};
     InitCommonControlsEx(&controls);
@@ -125,6 +160,7 @@ void exercise(const std::filesystem::path &dir, const std::filesystem::path &opt
     settle(v, true);
     verify(v.picture && v.slots > 1, "Async load and thumbnails");
     checkInteraction(v);
+    checkEditor(v);
     v.software = true;
     checkHR(v.render());
     verify(v.bitmap && v.target, "D2D software renderer");
@@ -134,6 +170,25 @@ void exercise(const std::filesystem::path &dir, const std::filesystem::path &opt
     verify(!v.slots, "Collapse thumbnails");
     v.command(Rotate);
     verify(v.angle == 90, "Rotation");
+    if (pdf)
+    {
+        auto output = dir / (L"print-" + std::to_wstring(GetCurrentProcessId()) + L".pdf");
+        verify(!std::filesystem::exists(output), "New PDF destination");
+        std::unique_ptr<std::remove_pointer_t<HDC>, decltype(&DeleteDC)> dc(
+            CreateDC(L"WINSPOOL", L"Microsoft Print to PDF", nullptr, nullptr), DeleteDC);
+        verify(bool(dc), "Microsoft Print to PDF available");
+        v.printPage(dc.get(), output.c_str());
+        dc.reset();
+        // The spooler may still be writing the PDF after EndDoc succeeds.
+        WIN32_FILE_ATTRIBUTE_DATA attrs{};
+        for (int attempt = 0; attempt < 200; ++attempt)
+        {
+            if (GetFileAttributesEx(output.c_str(), GetFileExInfoStandard, &attrs) && attrs.nFileSizeLow)
+                break;
+            Sleep(50);
+        }
+        verify(attrs.nFileSizeLow > 0, "Printed rotated photo to PDF");
+    }
     v.command(Actual);
     v.command(Plus);
     verify(!v.fit && v.scale == 1.25, "Zoom in");
@@ -177,6 +232,8 @@ void exercise(const std::filesystem::path &dir, const std::filesystem::path &opt
     v.open((dir / L"broken.png").wstring());
     settle(v);
     verify(!v.picture && !v.message.empty(), "Decode error state");
+    verify(!IsWindowEnabled(v.buttons.at(Print)) && !IsWindowEnabled(v.buttons.at(Edit)) &&
+               IsWindowEnabled(v.buttons.at(Rename)), "Decode failure keeps file actions only");
     v.open((dir / L"loop.gif").wstring());
     settle(v);
     verify(v.picture && v.picture->frames.size() == 2, "Recovery");
@@ -268,6 +325,7 @@ void exercise(const std::filesystem::path &dir, const std::filesystem::path &opt
 } // namespace
 int wmain(int argc, wchar_t **argv)
 {
+    setvbuf(stdout, nullptr, _IONBF, 0);
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     if ((argc != 2 && argc != 3) || FAILED(OleInitialize(nullptr)))
         return 2;
@@ -275,8 +333,9 @@ int wmain(int argc, wchar_t **argv)
     int code = 0;
     try
     {
+        bool pdf = argc == 3 && wstring(argv[2]) == L"--pdf";
         exercise(std::filesystem::absolute(argv[1]).make_preferred(),
-                 argc == 3 ? std::filesystem::absolute(argv[2]).make_preferred() : std::filesystem::path{});
+                 argc == 3 && !pdf ? std::filesystem::absolute(argv[2]).make_preferred() : std::filesystem::path{}, pdf);
     }
     catch (HRESULT e)
     {

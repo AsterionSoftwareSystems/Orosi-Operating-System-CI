@@ -33,5 +33,12 @@ struct EditState
 };
 vector<DWORD> preview(const Image &, const EditState &, int w, int h);
 void exportImage(const Image &, const EditState &, const wstring &destination, bool replace);
-wstring editImage(HWND owner, const Picture &, const wstring &path, int angle, bool dark);
+inline constexpr UINT EditorFinished = WM_APP + 22;
+struct EditSession
+{
+    HWND w{};
+    wstring result;
+    bool closeViewer = false;
+};
+std::shared_ptr<EditSession> editImage(HWND owner, const Picture &, const wstring &path, int angle, bool dark);
 } // namespace photos

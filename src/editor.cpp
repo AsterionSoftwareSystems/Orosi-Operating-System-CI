@@ -34,15 +34,16 @@ enum
 };
 constexpr UINT Saved = WM_APP + 21;
 constexpr int templateId = 202;
-struct Editor
+struct Editor : EditSession
 {
-    HWND w{};
+    Picture sourceImage;
     const Image &image;
-    const wstring &path;
+    wstring path;
     bool dark, high = false;
     EditState current, initial, before;
     vector<EditState> past, future;
-    wstring result, pending;
+    wstring pending;
+    bool initialized = false, finished = false;
     std::thread writer;
     bool saving = false, sliding = false, dragging = false, moving = false;
     int dpi = 96, side = 0, cw = 0, ch = 0;
@@ -50,13 +51,14 @@ struct Editor
     RECT photo{};
     COLORREF base{}, fg{}, stage{}, hot{}, accent{};
     HBRUSH surface{};
-    HFONT font{};
+    HFONT font{}, icons{};
     std::map<int, HWND> controls;
     vector<DWORD> cache, shaded;
     ComPtr<IAccPropServices> accessibility;
     EditState cached;
     int cacheW = 0, cacheH = 0;
-    Editor(const Image &i, const wstring &file, bool night, int degrees) : image(i), path(file), dark(night)
+    Editor(const Picture &i, const wstring &file, bool night, int degrees)
+        : sourceImage(i), image(*i), path(file), dark(night)
     {
         current.turns = degrees / 90;
         current.selectAspect(image, 0);
@@ -67,6 +69,7 @@ struct Editor
         if (writer.joinable())
             writer.join();
         DeleteObject(font);
+        DeleteObject(icons);
         DeleteObject(surface);
     }
     int px(int n) const
@@ -203,6 +206,10 @@ struct Editor
     }
     void fonts()
     {
+        if (icons)
+            DeleteObject(icons);
+        icons = CreateFont(-px(16), 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0,
+                           L"Segoe MDL2 Assets");
         auto old = font;
         font = CreateFont(-px(14), 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0,
                           L"Segoe UI");
@@ -223,9 +230,6 @@ struct Editor
         if (surface)
             DeleteObject(surface);
         surface = CreateSolidBrush(base);
-        BOOL night = dark && !high;
-        DwmSetWindowAttribute(w, 20, &night, sizeof night);
-        DwmSetWindowAttribute(w, 35, &base, sizeof base);
     }
     void init()
     {
@@ -252,14 +256,9 @@ struct Editor
             SendMessage(controls.at(Track + i), TBM_SETPAGESIZE, 0, 10);
         }
         fonts();
-        MONITORINFO mi{sizeof mi};
-        GetMonitorInfo(MonitorFromWindow(GetParent(w), MONITOR_DEFAULTTONEAREST), &mi);
-        RECT r = mi.rcWork;
-        int ww = std::min(px(1110), int(r.right - r.left)), hh = std::min(px(742), int(r.bottom - r.top));
-        SetWindowPos(w, nullptr, r.left + (r.right - r.left - ww) / 2, r.top + (r.bottom - r.top - hh) / 2, ww, hh,
-                     SWP_NOZORDER);
         layout();
         refresh();
+        initialized = true;
     }
     void layout()
     {
@@ -277,9 +276,9 @@ struct Editor
         place(Undo, px(14), px(10), px(102), px(34));
         place(Redo, px(122), px(10), px(96), px(34));
         place(Reset, side - px(122), px(10), px(108), px(34));
-        place(Turn, x, px(14), px(62), px(36));
-        place(FlipX, x + px(68), px(14), px(90), px(36));
-        place(FlipY, x + px(164), px(14), px(88), px(36));
+        place(Turn, x, px(10), px(68), px(34));
+        place(FlipX, x + px(74), px(10), px(86), px(34));
+        place(FlipY, x + px(166), px(10), px(86), px(34));
         place(Aspect, x, px(86), half, px(290));
         place(ClearCrop, x + half + gap, px(82), half, px(32));
         for (int i = 0; i < 4; i++)
@@ -319,11 +318,21 @@ struct Editor
         RoundRect(dc, 0, 0, r.right, r.bottom, px(12), px(12));
         SelectObject(dc, brush);
         SelectObject(dc, pen);
-        text(dc, r, label(b.CtlID),
-             disabled    ? (high ? GetSysColor(COLOR_GRAYTEXT) : RGB(133, 139, 151))
-             : highlight ? (high ? GetSysColor(COLOR_HIGHLIGHTTEXT) : RGB(255, 255, 255))
-                         : fg,
-             DT_VCENTER | DT_SINGLELINE | DT_CENTER);
+        COLORREF ink = disabled    ? (high ? GetSysColor(COLOR_GRAYTEXT) : RGB(133, 139, 151))
+                       : highlight ? (high ? GetSysColor(COLOR_HIGHLIGHTTEXT) : RGB(255, 255, 255))
+                                   : fg;
+        RECT caption = r;
+        if (b.CtlID == Undo || b.CtlID == Redo)
+        {
+            auto old = SelectObject(dc, icons);
+            SetTextColor(dc, ink);
+            SetBkMode(dc, TRANSPARENT);
+            RECT icon{px(5), 0, px(27), r.bottom};
+            DrawText(dc, b.CtlID == Undo ? L"\uE7A7" : L"\uE7A6", 1, &icon, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+            SelectObject(dc, old);
+            caption.left += px(24);
+        }
+        text(dc, caption, label(b.CtlID), ink, DT_VCENTER | DT_SINGLELINE | DT_CENTER);
         if (b.itemState & ODS_FOCUS)
         {
             InflateRect(&r, -3, -3);
@@ -341,6 +350,9 @@ struct Editor
     {
         RECT all{0, 0, cw, ch};
         fill(dc, all, base);
+        if (side > px(500))
+            text(dc, {px(228), 0, side - px(132), px(54)}, label(42) + L"   ·   " + PathFindFileName(path.c_str()),
+                 fg, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
         int x = side + px(16);
         text(dc, {x, px(54), cw, px(81)}, label(Aspect), fg);
         for (int i = 0; i < 4; i++)
@@ -561,9 +573,24 @@ struct Editor
             EnableWindow(b, FALSE);
         invalidate();
     }
+    void finish(bool close)
+    {
+        if (!finished && PostMessage(GetParent(w), EditorFinished, 0, LPARAM(w)))
+        {
+            closeViewer = close;
+            finished = true;
+        }
+    }
+    void cancel(bool close)
+    {
+        if (!saving && !dragging && !finished &&
+            (current == initial || MessageBox(w, label(235).c_str(), L"Orosi Photos",
+                                              MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION) == IDYES))
+            finish(close);
+    }
     void command(int id, int code)
     {
-        if (saving || dragging)
+        if (saving || dragging || finished)
             return;
         if (id == Aspect && code != CBN_SELCHANGE)
             return;
@@ -575,9 +602,7 @@ struct Editor
         {
         case IDCANCEL:
         case CancelEdit:
-            if (current == initial || MessageBox(w, label(235).c_str(), L"Orosi Photos",
-                                                 MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION) == IDYES)
-                EndDialog(w, IDCANCEL);
+            cancel(false);
             return;
         case Turn:
             current.rotate(image);
@@ -621,20 +646,13 @@ struct Editor
             colors();
             RedrawWindow(w, nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN);
             return FALSE;
-        case WM_GETMINMAXINFO: {
-            auto mm = reinterpret_cast<MINMAXINFO *>(lp);
-            mm->ptMinTrackSize = {px(680), px(590)};
-            return TRUE;
-        }
         case WM_SIZE:
             if (wp != SIZE_MINIMIZED)
                 layout();
             return TRUE;
-        case WM_DPICHANGED: {
-            dpi = LOWORD(wp);
+        case WM_DPICHANGED_AFTERPARENT: {
+            dpi = GetDpiForWindow(w);
             fonts();
-            auto r = reinterpret_cast<RECT *>(lp);
-            SetWindowPos(w, nullptr, r->left, r->top, r->right - r->left, r->bottom - r->top, SWP_NOZORDER);
             layout();
             return TRUE;
         }
@@ -686,7 +704,7 @@ struct Editor
                                                       &PROPID_ACC_NAME, 1);
             return TRUE;
         case WM_CLOSE:
-            command(IDCANCEL, 0);
+            cancel(true);
             return TRUE;
         case WM_LBUTTONDOWN:
             if (!saving)
@@ -734,7 +752,7 @@ struct Editor
             if (wp)
             {
                 result = pending;
-                EndDialog(w, IDOK);
+                finish(false);
             }
             else
             {
@@ -764,24 +782,24 @@ struct Editor
         }
         catch (...)
         {
-            if (msg == WM_INITDIALOG)
-                EndDialog(hwnd, -1);
-            else if (msg == WM_COMMAND)
+            if (msg == WM_COMMAND)
                 e->error();
             return TRUE;
         }
     }
 };
 } // namespace
-wstring editImage(HWND owner, const Picture &picture, const wstring &path, int angle, bool dark)
+std::shared_ptr<EditSession> editImage(HWND owner, const Picture &picture, const wstring &path, int angle, bool dark)
 {
-    Picture hold = picture;
-    wstring original = path;
-    Editor e(*hold, original, dark, angle);
-    auto rc =
-        DialogBoxParam(GetModuleHandle(nullptr), MAKEINTRESOURCE(templateId), owner, Editor::proc, LPARAM(&e));
-    if (rc == -1)
+    auto e = std::make_shared<Editor>(picture, path, dark, angle);
+    auto hwnd = CreateDialogParam(GetModuleHandle(nullptr), MAKEINTRESOURCE(templateId), owner, Editor::proc,
+                                  LPARAM(e.get()));
+    if (!hwnd || !e->initialized)
+    {
+        if (hwnd)
+            DestroyWindow(hwnd);
         throw E_FAIL;
-    return e.result;
+    }
+    return e;
 }
 } // namespace photos

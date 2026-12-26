@@ -19,7 +19,8 @@ fail()
     exit 1
 }
 
-# tool.py <image> <name offset> <name>[:out]...: gives each file such a list, with :out in a cluster of its own
+# tool.py <image> <name offset> <name>[:out|:<file>]...: gives each file such a list, with :out in a cluster of its own,
+# with :<file> in the first cluster of that file
 cat >"$workdir/tool.py" <<'PY'
 import struct
 import sys
@@ -69,6 +70,14 @@ def find(wanted):
     sys.exit('no ' + wanted)
 
 
+def first_cluster(wanted):
+    r = find(wanted)[1]
+    p = next(p for p, kind, length in attributes(r) if kind == 0x80)
+    q = p + struct.unpack_from('<H', r, p + 32)[0]
+    first = q + 1 + (r[q] & 15)
+    return int.from_bytes(r[first:first + (r[q] >> 4)], 'little', signed=True)
+
+
 def add_list(wanted, outside):
     number, r = find(wanted)
     reference = struct.unpack_from('<H', r, 16)[0] << 48 | number
@@ -82,7 +91,7 @@ def add_list(wanted, outside):
     instance = struct.unpack_from('<H', r, 40)[0]
     struct.pack_into('<H', r, 40, instance + 1)
     if outside:
-        lcn = free_cluster()
+        lcn = free_cluster() if outside == 'out' else first_cluster(outside)
         img[lcn * cluster:(lcn + 1) * cluster] = data.ljust(cluster, b'\0')
         a = struct.pack('<IIBBHHHQQHHIQQQ', 0x20, 72, 1, 0, 64, 0, instance, 0, 0, 64, 0, 0, cluster, len(data), len(data))
         a += (b'\x21\x01' + struct.pack('<H', lcn)).ljust(8, b'\0')
@@ -102,7 +111,7 @@ def add_list(wanted, outside):
 
 
 for item in sys.argv[3:]:
-    add_list(item.split(':')[0], item.endswith(':out'))
+    add_list(*(item + ':').split(':')[:2])
 with open(sys.argv[1], 'wb') as f:
     f.write(img)
 PY
@@ -171,6 +180,19 @@ if "$driver" --check "$image" >"$workdir/check.txt"; then fail "name offset 0 ac
 grep -q ' errors=6$' "$workdir/check.txt" || fail "not one error for each list"
 "$driver" --check "$image" --fix >"$workdir/check.txt" || fail "not repaired"
 [ "$(grep -c '^event 51 ' "$workdir/check.txt")" = 6 ] || fail "offsets not repaired"
+# Events 11 to 14: clusters marked wrongly in the volume bitmap
+if grep -q '^event 1[1-4] ' "$workdir/check.txt"; then fail "the clusters of the lists needed another repair"; fi
 silent
 same "after the repair"
+
+# A list in a cluster of another file: the list goes, the cluster stays in use
+cp "$base" "$image"
+python3 -I "$workdir/tool.py" "$image" 0 small1.bin:big0.bin
+"$driver" --check "$image" --fix >"$workdir/check.txt" || fail "shared cluster not repaired"
+# Event 14: in use again before a later repair can give the cluster to another file
+grep -q '^event 14 ' "$workdir/check.txt" || fail "the shared cluster was free during the repair"
+silent
+"$driver" --cat "$image" /big0.bin | tail -c +4097 >"$workdir/now.txt"
+tail -c +4097 "$workdir/big" | cmp -s - "$workdir/now.txt" || fail "big0.bin has other data"
+"$driver" --cat "$image" /small1.bin | cmp -s "$workdir/small" - || fail "small1.bin has other data"
 echo "own record list smoke passed"

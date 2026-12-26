@@ -80,6 +80,14 @@ void wined3d_swapchain_cleanup(struct wined3d_swapchain *swapchain)
         swapchain->back_buffers = NULL;
     }
 
+#ifdef __REACTOS__
+    if (swapchain->encode_texture)
+    {
+        wined3d_texture_decref(swapchain->encode_texture);
+        swapchain->encode_texture = NULL;
+    }
+#endif
+
     /* Restore the screen resolution if we rendered in fullscreen.
      * This will restore the screen resolution to what it was before creating
      * the swapchain. In case of d3d8 and d3d9 this will be the original

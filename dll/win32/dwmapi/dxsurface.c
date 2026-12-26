@@ -75,6 +75,9 @@ typedef struct _DWM_DX_GPU_SURFACE
     ID3D11Texture2D *Texture[DWM_DX_GPU_BUFFERS];
     HANDLE SharedSurface[DWM_DX_GPU_BUFFERS];
     HANDLE ReleaseEvent[DWM_DX_GPU_BUFFERS];
+    /* Buffers of the previous size that the compositor still holds. */
+    ID3D11Texture2D *RetiredTexture[DWM_DX_GPU_BUFFERS];
+    HANDLE RetiredReleaseEvent[DWM_DX_GPU_BUFFERS];
 } DWM_DX_GPU_SURFACE;
 
 typedef HRESULT (WINAPI *PFN_ROS_D3D11_CREATE_DEVICE_FOR_LUID)(const LUID *, UINT, ID3D11Device **);
@@ -227,17 +230,36 @@ DwmDxGetGpuDevice(ULONG DeviceIndex, ID3D11Device **Device)
 }
 
 static VOID
-DwmDxDestroyGpuSurface(DWM_DX_GPU_SURFACE *Surface)
+DwmDxFreeGpuBuffer(ID3D11Texture2D **Texture, HANDLE *ReleaseEvent)
+{
+    if (*Texture != NULL)
+        ID3D11Texture2D_Release(*Texture);
+    if (*ReleaseEvent != NULL)
+        CloseHandle(*ReleaseEvent);
+    *Texture = NULL;
+    *ReleaseEvent = NULL;
+}
+
+static VOID
+DwmDxFreeGpuBuffers(DWM_DX_GPU_SURFACE *Surface)
 {
     ULONG Index;
 
     for (Index = 0; Index < DWM_DX_GPU_BUFFERS; ++Index)
     {
-        if (Surface->Texture[Index] != NULL)
-            ID3D11Texture2D_Release(Surface->Texture[Index]);
-        if (Surface->ReleaseEvent[Index] != NULL)
-            CloseHandle(Surface->ReleaseEvent[Index]);
+        DwmDxFreeGpuBuffer(&Surface->Texture[Index], &Surface->ReleaseEvent[Index]);
+        Surface->SharedSurface[Index] = NULL;
     }
+}
+
+static VOID
+DwmDxDestroyGpuSurface(DWM_DX_GPU_SURFACE *Surface)
+{
+    ULONG Index;
+
+    DwmDxFreeGpuBuffers(Surface);
+    for (Index = 0; Index < DWM_DX_GPU_BUFFERS; ++Index)
+        DwmDxFreeGpuBuffer(&Surface->RetiredTexture[Index], &Surface->RetiredReleaseEvent[Index]);
     RtlZeroMemory(Surface, sizeof(*Surface));
 }
 
@@ -245,6 +267,51 @@ static BOOL
 DwmDxGpuBufferReleased(const DWM_DX_GPU_SURFACE *Surface, ULONG Index)
 {
     return WaitForSingleObject(Surface->ReleaseEvent[Index], 0) != WAIT_TIMEOUT;
+}
+
+/* Frees the retired buffers the compositor has let go. Returns TRUE when none is left. */
+static BOOL
+DwmDxReapRetiredGpuBuffers(DWM_DX_GPU_SURFACE *Surface)
+{
+    BOOL Empty = TRUE;
+    ULONG Index;
+
+    for (Index = 0; Index < DWM_DX_GPU_BUFFERS; ++Index)
+    {
+        if (Surface->RetiredReleaseEvent[Index] == NULL)
+            continue;
+        if (WaitForSingleObject(Surface->RetiredReleaseEvent[Index], 0) != WAIT_TIMEOUT)
+            DwmDxFreeGpuBuffer(&Surface->RetiredTexture[Index], &Surface->RetiredReleaseEvent[Index]);
+        else
+            Empty = FALSE;
+    }
+    return Empty;
+}
+
+/*
+ * The compositor keeps the frame on screen until a newer frame of the window
+ * replaces it, so a buffer it holds is never released while the window only
+ * changes size. Keep such buffers aside until then and let the new size be
+ * allocated now. Only one size change can be outstanding.
+ */
+static BOOL
+DwmDxRetireGpuBuffers(DWM_DX_GPU_SURFACE *Surface)
+{
+    ULONG Index;
+
+    if (!DwmDxReapRetiredGpuBuffers(Surface))
+        return FALSE;
+    for (Index = 0; Index < DWM_DX_GPU_BUFFERS; ++Index)
+    {
+        if (Surface->ReleaseEvent[Index] == NULL || DwmDxGpuBufferReleased(Surface, Index))
+            continue;
+        Surface->RetiredTexture[Index] = Surface->Texture[Index];
+        Surface->RetiredReleaseEvent[Index] = Surface->ReleaseEvent[Index];
+        Surface->Texture[Index] = NULL;
+        Surface->ReleaseEvent[Index] = NULL;
+        Surface->SharedSurface[Index] = NULL;
+    }
+    return TRUE;
 }
 
 static HRESULT
@@ -378,11 +445,15 @@ DwmDxQueueGpuSurface(DWM_DX_GPU_SURFACE *Surface,
         }
         CloseHandle(Thread);
     }
-    DwmDxDestroyGpuSurface(Surface);
+    /* Retired buffers stay with the surface until the compositor releases them. */
+    DwmDxFreeGpuBuffers(Surface);
     Surface->Window = Window;
     Surface->DeviceIndex = DeviceIndex;
     Surface->Width = Width;
     Surface->Height = Height;
+    Surface->Current = 0;
+    Surface->Ready = FALSE;
+    Surface->CreateResult = S_OK;
     Surface->Pending = TRUE;
     SetEvent(g_DxGpuWorkEvent);
     return E_PENDING;
@@ -940,6 +1011,7 @@ DwmpDxGetWindowGpuSurface(HWND Window,
         return Result;
     }
 
+    (void)DwmDxReapRetiredGpuBuffers(Surface);
     if (Surface->DeviceIndex == DeviceIndex &&
         Surface->Width == Width && Surface->Height == Height)
     {
@@ -965,16 +1037,10 @@ DwmpDxGetWindowGpuSurface(HWND Window,
         return Result;
     }
 
-    if (Surface->Ready)
+    if (Surface->Ready && !DwmDxRetireGpuBuffers(Surface))
     {
-        for (Index = 0; Index < DWM_DX_GPU_BUFFERS; ++Index)
-        {
-            if (!DwmDxGpuBufferReleased(Surface, Index))
-            {
-                LeaveCriticalSection(&g_DxLock);
-                return S_FALSE;
-            }
-        }
+        LeaveCriticalSection(&g_DxLock);
+        return S_FALSE;
     }
     Result = DwmDxQueueGpuSurface(Surface, Window, DeviceIndex, Width, Height);
     LeaveCriticalSection(&g_DxLock);

@@ -105,9 +105,17 @@ START_TEST(FileLayout)
           (unsigned)sizeof(T_LAYOUT_OUTPUT), (unsigned)sizeof(T_FILE_ENTRY), (unsigned)FIELD_OFFSET(T_NAME_ENTRY, FileName),
           (unsigned)FIELD_OFFSET(T_STREAM_ENTRY, StreamIdentifier));
 
-    hRoot = OpenPath(Root, FILE_READ_DATA | FILE_READ_ATTRIBUTES);
-    ok(hRoot != INVALID_HANDLE_VALUE, "open root failed: %lu\n", GetLastError());
-    if (hRoot == INVALID_HANDLE_VALUE) return;
+    /* Windows 11 answers the layout on a volume handle only; hRoot is that handle */
+    {
+        WCHAR Volume[] = L"\\\\.\\C:";
+        Volume[4] = Root[0];
+        hRoot = CreateFileW(Volume, FILE_READ_DATA | FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
+    }
+    if (hRoot == INVALID_HANDLE_VALUE)
+    {
+        skip("volume open failed: %lu (needs an administrator)\n", GetLastError());
+        return;
+    }
 
     /* Short input and output buffers */
     RtlZeroMemory(&In, sizeof(In));
@@ -121,26 +129,26 @@ START_TEST(FileLayout)
     Status = Layout(hRoot, &In, 16, NULL, 0, &Returned);
     trace("no output: 0x%lx info %Iu\n", Status, Returned);
 
-    /* Not the root directory, and the volume handle */
+    /* Directory handles, the root directory too, are refused */
     hDir = OpenPath(Dir, FILE_READ_DATA | FILE_READ_ATTRIBUTES);
     if (hDir != INVALID_HANDLE_VALUE)
     {
         Status = Layout(hDir, &In, 16, Buffer, sizeof(Buffer), &Returned);
         trace("Windows directory: 0x%lx info %Iu\n", Status, Returned);
+        ok_hex(Status, STATUS_INVALID_PARAMETER);
         CloseHandle(hDir);
     }
+    hVolume = OpenPath(Root, FILE_READ_DATA | FILE_READ_ATTRIBUTES);
+    if (hVolume != INVALID_HANDLE_VALUE)
     {
-        WCHAR Volume[] = L"\\\\.\\C:";
-        Volume[4] = Root[0];
-        hVolume = CreateFileW(Volume, FILE_READ_DATA | FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
-        trace("volume open: %s (%lu)\n", hVolume != INVALID_HANDLE_VALUE ? "ok" : "failed", GetLastError());
-        if (hVolume != INVALID_HANDLE_VALUE)
-        {
-            Status = Layout(hVolume, &In, 16, Buffer, sizeof(Buffer), &Returned);
-            trace("volume handle: 0x%lx info %Iu count %lu\n", Status, Returned, NT_SUCCESS(Status) ? Out->FileEntryCount : 0);
-            CloseHandle(hVolume);
-        }
+        Status = Layout(hVolume, &In, 16, Buffer, sizeof(Buffer), &Returned);
+        trace("root directory: 0x%lx info %Iu\n", Status, Returned);
+        ok_hex(Status, STATUS_INVALID_PARAMETER);
+        CloseHandle(hVolume);
     }
+    Status = Layout(hRoot, &In, 16, Buffer, sizeof(Buffer), &Returned);
+    trace("volume handle: 0x%lx info %Iu count %lu\n", Status, Returned, NT_SUCCESS(Status) ? Out->FileEntryCount : 0);
+    ok_hex(Status, STATUS_SUCCESS);
 
     /* Bad flags and filter type */
     In.Flags = L_RESTART | 0x80000000;

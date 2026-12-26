@@ -502,12 +502,9 @@ NtfsQueryFileLayout(
     Irp->IoStatus.Information = 0;
     if (!VolCB || !VolCB->DiskVolume || !FileCB)
         return STATUS_INVALID_PARAMETER;
-    /* The scan is asked of the volume or of its root directory */
-    if (!FileCB->IsVolumeOpen &&
-        (!FileCB->FileRec || NtfsFileRecordGetNumber(FileCB->FileRec) != _Root || FileCB->RequestedStream))
-    {
+    /* As on Windows 11, the scan is asked of the volume; a directory, the root too, is refused */
+    if (!FileCB->IsVolumeOpen)
         return STATUS_INVALID_PARAMETER;
-    }
     if (!InputBuffer || InputLength < FIELD_OFFSET(NTFS_QUERY_FILE_LAYOUT_INPUT, Filter))
         return STATUS_INVALID_PARAMETER;
     if (!Output || OutputLength < sizeof(NTFS_QUERY_FILE_LAYOUT_OUTPUT))

@@ -197,12 +197,9 @@ IntDesktopObjectDelete(
     if (pdesk->spwndMessage)
         co_UserDestroyWindow(pdesk->spwndMessage);
 
-    /* A session without the display no longer has this desktop as its input desktop */
-    {
-        PUSER_SESSION Session = UserFindSession(pdesk->dwSessionId);
-        if (Session && Session->InputDesktop == pdesk)
-            Session->InputDesktop = NULL;
-    }
+    /* A session keeps a reference on its input desktop, so this is never that desktop */
+    ASSERT(!UserFindSession(pdesk->dwSessionId) ||
+           UserFindSession(pdesk->dwSessionId)->InputDesktop != pdesk);
 
     /* Remove the desktop from the window station's list of associated desktops */
     RemoveEntryList(&pdesk->ListEntry);
@@ -3499,12 +3496,17 @@ NtUserSwitchDesktop(HDESK hdesk)
     if (Session && Session != ReadPointerAcquire((PVOID volatile *)&gpDisplaySession) &&
         pdesk->rpwinstaParent == Session->InputWindowStation)
     {
+        /* The session keeps the validation reference, as gpdeskInputDesktop does; the previous one is dropped after the swap */
+        pdeskPrevious = Session->InputDesktop;
         pdesk->rpwinstaParent->ActiveDesktop = pdesk;
         Session->InputDesktop = pdesk;
         if (Session->DesktopSwitchEvent)
             KePulseEvent(Session->DesktopSwitchEvent, EVENT_INCREMENT, FALSE);
         TRACE("SwitchDesktop session %lu input desktop 0x%p without the display\n", Session->SessionId, pdesk);
-        ObDereferenceObject(pdesk);
+        if (pdeskPrevious == pdesk)
+            ObDereferenceObject(pdesk);
+        else if (pdeskPrevious)
+            ObDereferenceObject(pdeskPrevious);
         Ret = TRUE;
         goto Exit;
     }

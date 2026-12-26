@@ -101,6 +101,9 @@ START_TEST(FindFilesBySid)
     {
         Status = Find(hDir, &In, FIELD_OFFSET(T_FIND_INPUT, Sid) + SidLength, Buffer, sizeof(Buffer), &Returned);
         trace("call %lu restart %lu: 0x%lx info %Iu\n", Calls, In.Restart, Status, Returned);
+        /* The caller's own SID has no quota entry on a volume without quota tracking */
+        ok_hex(Status, STATUS_NO_QUOTAS_FOR_ACCOUNT);
+        ok(Returned == 0, "info %Iu\n", Returned);
         if (!NT_SUCCESS(Status)) break;
         Dump(Buffer, Returned);
         if (Returned == 0) break;
@@ -111,18 +114,23 @@ START_TEST(FindFilesBySid)
     In.Restart = 1;
     Status = Find(hDir, &In, FIELD_OFFSET(T_FIND_INPUT, Sid) + SidLength, Buffer, 8, &Returned);
     trace("output 8 bytes: 0x%lx info %Iu\n", Status, Returned);
+    ok_hex(Status, STATUS_NO_QUOTAS_FOR_ACCOUNT);
     Status = Find(hDir, &In, FIELD_OFFSET(T_FIND_INPUT, Sid) + SidLength, Buffer, 24, &Returned);
     trace("output 24 bytes: 0x%lx info %Iu\n", Status, Returned);
+    ok_hex(Status, STATUS_NO_QUOTAS_FOR_ACCOUNT);
     if (NT_SUCCESS(Status)) Dump(Buffer, Returned);
     In.Restart = 0;
     Status = Find(hDir, &In, FIELD_OFFSET(T_FIND_INPUT, Sid) + SidLength, Buffer, 24, &Returned);
     trace("output 24 bytes again: 0x%lx info %Iu\n", Status, Returned);
+    ok_hex(Status, STATUS_NO_QUOTAS_FOR_ACCOUNT);
     if (NT_SUCCESS(Status)) Dump(Buffer, Returned);
     In.Restart = 1;
     Status = Find(hDir, &In, 4, Buffer, sizeof(Buffer), &Returned);
     trace("input 4 bytes: 0x%lx info %Iu\n", Status, Returned);
+    ok_hex(Status, STATUS_NO_QUOTAS_FOR_ACCOUNT);
     Status = Find(hDir, &In, FIELD_OFFSET(T_FIND_INPUT, Sid) + 8, Buffer, sizeof(Buffer), &Returned);
     trace("input cuts the SID: 0x%lx info %Iu\n", Status, Returned);
+    ok_hex(Status, STATUS_NO_QUOTAS_FOR_ACCOUNT);
     CloseHandle(hDir);
 
     /* Other handles: without FILE_READ_DATA, a file, the sub directory */
@@ -131,6 +139,7 @@ START_TEST(FindFilesBySid)
     {
         Status = Find(hDir, &In, FIELD_OFFSET(T_FIND_INPUT, Sid) + SidLength, Buffer, sizeof(Buffer), &Returned);
         trace("dir without read data: 0x%lx info %Iu\n", Status, Returned);
+    ok_hex(Status, STATUS_NO_QUOTAS_FOR_ACCOUNT);
         CloseHandle(hDir);
     }
     hFile = CreateFileW(A, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
@@ -138,6 +147,7 @@ START_TEST(FindFilesBySid)
     {
         Status = Find(hFile, &In, FIELD_OFFSET(T_FIND_INPUT, Sid) + SidLength, Buffer, sizeof(Buffer), &Returned);
         trace("file handle: 0x%lx info %Iu\n", Status, Returned);
+        ok_hex(Status, STATUS_INVALID_PARAMETER);
         CloseHandle(hFile);
     }
     hDir = OpenDir(Sub, FILE_READ_DATA | FILE_READ_ATTRIBUTES | SYNCHRONIZE);
@@ -145,7 +155,30 @@ START_TEST(FindFilesBySid)
     {
         Status = Find(hDir, &In, FIELD_OFFSET(T_FIND_INPUT, Sid) + SidLength, Buffer, sizeof(Buffer), &Returned);
         trace("sub directory: 0x%lx info %Iu\n", Status, Returned);
+    ok_hex(Status, STATUS_NO_QUOTAS_FOR_ACCOUNT);
         if (NT_SUCCESS(Status)) Dump(Buffer, Returned);
+        CloseHandle(hDir);
+    }
+
+    /* Administrators has a quota entry; files keep owner id 0 without quota tracking */
+    hDir = OpenDir(Dir, FILE_READ_DATA | FILE_READ_ATTRIBUTES | SYNCHRONIZE);
+    if (hDir != INVALID_HANDLE_VALUE)
+    {
+        static SID_IDENTIFIER_AUTHORITY Nt = { SECURITY_NT_AUTHORITY };
+        PSID Admins;
+
+        if (AllocateAndInitializeSid(&Nt, 2, SECURITY_BUILTIN_DOMAIN_RID, DOMAIN_ALIAS_RID_ADMINS, 0, 0, 0, 0, 0, 0, &Admins))
+        {
+            In.Restart = 1;
+            RtlCopyMemory(In.Sid, Admins, GetLengthSid(Admins));
+            Status = Find(hDir, &In, FIELD_OFFSET(T_FIND_INPUT, Sid) + GetLengthSid(Admins), Buffer, sizeof(Buffer), &Returned);
+            trace("Administrators: 0x%lx info %Iu\n", Status, Returned);
+            if (NT_SUCCESS(Status) && Status != STATUS_NO_QUOTAS_FOR_ACCOUNT)
+                Dump(Buffer, Returned);
+            Status = Find(hDir, &In, FIELD_OFFSET(T_FIND_INPUT, Sid) + GetLengthSid(Admins), Buffer, 8, &Returned);
+            trace("Administrators, output 8 bytes: 0x%lx info %Iu\n", Status, Returned);
+            FreeSid(Admins);
+        }
         CloseHandle(hDir);
     }
 

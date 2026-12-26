@@ -80,7 +80,8 @@ Las exportaciones omiten metadatos originales. Usan píxeles normalizados de och
 ## Formatos y límites
 
 - WIC comprobado con JPEG, PNG, BMP, GIF animado, TIFF multipágina e ICO.
-- WebP, HEIF/HEIC, AVIF y RAW requieren decodificador WIC compatible. Enumeración por extensión solamente. Registro limitado a formatos básicos.
+- WebP, HEIF/HEIC, AVIF y RAW requieren decodificadores compatibles. WIC puede enumerarlos sin poder activarlos. Registro limitado a formatos básicos.
+- DNG con decodificador nativo ADNG muestra la vista incrustada. La vista es de solo lectura. Sus dimensiones corresponden a esa vista. El revelado requiere soporte RAW adicional.
 - Sin soporte específico para SVG, PSD, vídeo, APNG animado o WebP animado.
 - EXIF orienta la imagen. WIC convierte perfiles compatibles a sRGB. Sin calibración individual por monitor.
 - Metadatos mediante Windows Property System. Disponibilidad según controlador instalado. IPTC, XMP y GPS dependen del controlador. Sin escritura de metadatos.
@@ -99,9 +100,11 @@ python -m pip install Pillow numpy pillow-heif tifffile rawpy
 python tests/optional.py build/optional
 .\build\Release\codec_probe.exe build/optional
 .\build32\Release\codec_probe.exe build/optional
+.\build\Release\viewer_test.exe build/fixtures build/optional
+.\build32\Release\viewer_test.exe build32/fixtures build/optional
 ```
 
-El diagnóstico enumera componentes WIC. Después intenta decodificar cada muestra. Cero confirma las cuatro muestras. Uno indica soporte incompleto. Dos indica error de preparación. No instala extensiones de Windows.
+Ejecutar CTest antes de viewer_test. El diagnóstico compara siete muestras mediante WIC y el visor. Examina activación COM y candidatos multimedia. Cero confirma las siete muestras. Uno indica cobertura incompleta o discrepancia. Dos indica error de preparación. MATCH verifica dimensiones, píxel central y tamaño de miniatura. Una vista ADNG no acredita revelado RAW. viewer_test comprueba también estados de interfaz y recuperación. Ninguna prueba instala extensiones.
 
 ## Integración futura
 

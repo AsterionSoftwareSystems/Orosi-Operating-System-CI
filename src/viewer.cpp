@@ -610,6 +610,8 @@ struct Viewer
             if (width > px(690))
                 status += std::format(L"     ·     {} × {}{}", picture->originalWidth, picture->originalHeight,
                                       picture->preview ? L"   ◇" : L"");
+            if (picture->container == GUID_ContainerFormatAdng)
+                status = tr(246) + L"   " + status;
             RECT box{px(pages ? 240 : 150), height - px(52), width - px(275), height};
             if (box.right > box.left)
                 text(dc, box, status, muted, font, DT_LEFT);
@@ -637,10 +639,20 @@ struct Viewer
         busy = false;
         bitmap.Reset();
         if (!picture)
-            message =
-                tr(hr == WINCODEC_ERR_IMAGESIZEOUTOFRANGE || hr == HRESULT_FROM_WIN32(ERROR_FILE_TOO_LARGE) ? Large
-                                                                                                            : Bad);
-        SetWindowText(panel, picture ? picture->info.c_str() : message.c_str());
+        {
+            int reason = Bad;
+            if (hr == WINCODEC_ERR_IMAGESIZEOUTOFRANGE || hr == HRESULT_FROM_WIN32(ERROR_FILE_TOO_LARGE))
+                reason = Large;
+            else if (hr == WINCODEC_ERR_COMPONENTINITIALIZEFAILURE)
+                reason = 247;
+            else if (hr == WINCODEC_ERR_COMPONENTNOTFOUND && !_wcsicmp(PathFindExtension(path.c_str()), L".dng"))
+                reason = 248;
+            message = tr(reason);
+        }
+        if (picture && picture->container == GUID_ContainerFormatAdng)
+            SetWindowText(panel, (tr(246) + L"\r\n" + picture->info).c_str());
+        else
+            SetWindowText(panel, picture ? picture->info.c_str() : message.c_str());
         if (picture && picture->frames.size() > 1)
         {
             UINT delay = picture->frames[0].ms;

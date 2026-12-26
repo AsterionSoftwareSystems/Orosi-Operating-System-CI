@@ -12,6 +12,8 @@ root = Path(sys.argv[1])
 root.mkdir(parents=True, exist_ok=True)
 pillow_heif.register_heif_opener()
 image = Image.new("RGB", (128, 96), (32, 112, 204))
+image.save(root / "control.png")
+image.save(root / "control.jpg", quality=95)
 for ext in ("webp", "avif", "heic"):
     path = root / f"color.{ext}"
     image.save(path, quality=95)
@@ -38,3 +40,18 @@ tifffile.imwrite(path, raw, photometric=32803, metadata=None, extratags=tags)
 with rawpy.imread(str(path)) as check:
     assert np.array_equal(check.raw_image_visible, raw)
     print("DNG", check.postprocess().shape)
+
+# Same sensor, with a distinct rendered image in the reduced-resolution IFD.
+path = root / "preview.dng"
+rgb = np.full((72, 96, 3), (32, 112, 204), dtype=np.uint8)
+with tifffile.TiffWriter(path) as writer:
+    writer.write(rgb, photometric="rgb", subfiletype=1, subifds=1, metadata=None,
+                 extratags=[t for t in tags if t[0] not in (33421, 33422, 50717)])
+    writer.write(raw, photometric=32803, subfiletype=0, metadata=None,
+                 extratags=[t for t in tags if t[0] in (33421, 33422, 50717)])
+with tifffile.TiffFile(path) as tif:
+    assert tif.pages[0].subfiletype == 1
+    assert np.array_equal(tif.pages[0].asarray(), rgb)
+with rawpy.imread(str(path)) as check:
+    assert np.array_equal(check.raw_image_visible, raw)
+    print("DNG with preview", check.postprocess().shape)

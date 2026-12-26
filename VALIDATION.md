@@ -49,16 +49,26 @@ Contraprueba en versión 0.2.0 x64. Mismo proceso, PID 24648, sin instrumentaci�
 
 ## Códecs opcionales
 
-Se generaron imágenes de 128 × 96. Pillow y pillow-heif verificaron dimensiones y color. LibRaw mediante rawpy verificó el mosaico DNG y su revelado. WIC enumeró los componentes, pero falló al crear decodificadores antes de procesar píxeles en Orosi.
+Windows 11 IoT Enterprise LTSC 26100.10251. Perfil sin paquetes WebP, HEIF, AV1, HEVC ni Raw Image Extension. WIC enumeró WebP, HEIF y RAW. La activación explícita de esas tres clases devolvió REGDB_E_CLASSNOTREG (0x80040154). Media Foundation enumeró un candidato H.264 y ninguno para HEVC o AV1. La enumeración no demuestra capacidad de decodificación.
 
-| Muestra | WIC x64 y x86 |
+Pillow y pillow-heif verificaron dimensiones y color. LibRaw mediante rawpy verificó el mismo mosaico de 128 × 96 en ambos DNG. tifffile confirmó la vista RGB adicional. Se compararon archivo, flujo, activación COM explícita y ruta del visor. Resultados idénticos en ambas arquitecturas.
+
+| Muestra | WIC automático y visor x64 y x86 |
 |---|---|
+| PNG y JPEG | 128 × 96, píxel central coincidente |
 | WebP | 0x88982F8B, COMPONENTINITIALIZEFAILURE |
 | HEIC | 0x88982F8B, COMPONENTINITIALIZEFAILURE |
 | AVIF | 0x88982F8B, COMPONENTINITIALIZEFAILURE |
-| DNG sintético | 0x88982F50, COMPONENTNOTFOUND |
+| DNG sin vista | 0x88982F50, COMPONENTNOTFOUND |
+| DNG con vista | ADNG 96 × 72, píxel central FF2070CC |
 
-Sin compatibilidad acreditada para estas muestras. DNG no representa todas las cámaras. No se instalaron códecs del sistema. Los cuatro fallos se contabilizan aparte de CTest. El diagnóstico se reproduce según README.md.
+El fallo de WebP y HEIF aparece al activar los códecs opcionales. HEIC y AVIF fallan antes de evaluar la carga HEVC o AV1. El ADNG explícito rechaza el DNG sin vista durante Initialize (0x88982F61, BADHEADER). El mismo decodificador acepta la variante con vista. El visor marca esa vista como solo lectura. Miniaturas correctas de 64 × 48 para los tres controles positivos. La ventana de prueba verificó los mensajes, la etiqueta DNG, el bloqueo de edición y la recuperación posterior con PNG y JPEG.
+
+Prueba interactiva en Windows. x86 con --software mostró el error de inicialización WebP. x64 abrió la vista DNG con edición desactivada. La tecla I mostró detalles. Flecha derecha pasó al DNG sin vista y mostró la explicación correspondiente. Se eliminó una línea redundante de dimensiones detectada durante esta prueba.
+
+Las cuatro muestras fallidas reproducen el error sin el visor. No se instalaron extensiones. Queda pendiente repetir con ellas. Los resultados no cubren otras cámaras. codec_probe devolvió 1 en este perfil. Reproducción en README.md.
+
+Referencias de Microsoft sobre [componentes WIC](https://learn.microsoft.com/en-us/windows/win32/wic/native-wic-codecs), [contenedor HEIF](https://learn.microsoft.com/en-us/windows/win32/wic/heif-codec) y [vista incrustada DNG](https://learn.microsoft.com/en-us/windows/win32/wic/dng-format-overview).
 
 ## Mediciones exploratorias
 
@@ -92,9 +102,11 @@ Completar primero validación Windows. Después comparar el mismo binario. Compr
 
 ## Artefactos locales verificados 0.2.0
 
+Revisión de códecs. La sobrescritura JPEG falló intermitentemente con ERROR_UNABLE_TO_REMOVE_REPLACED (1175). Se añadieron hasta tres reintentos con espera acumulada de 140 ms y nueva comprobación de tamaño, fecha y atributos. Se verificó rechazo de un archivo bloqueado sin alterar sus píxeles. Pasaron veinte repeticiones consecutivas de edición por arquitectura.
+
 Seis pruebas aprobadas por arquitectura. Ambos ejecutables iniciaron en 26100. x86 abrió el editor mediante --software. Se comprobó volteo y deshacer. En x64 se verificaron nombres accesibles, enderezado, brillo, contraste y descarte. Solo DLL del sistema según dumpbin.
 
 | Arquitectura | Bytes | SHA-256 local |
 |---|---:|---|
-| x64 | 613376 | D94B64F9CE60416842C14A7FAC1A175C1F06FC604D9D28D6F4A5FEDC9D8791E5 |
-| x86 | 559616 | 790D30AEC860CB4F937722D3A355A03F732D74F3F714457A768835FB53E81628 |
+| x64 | 615936 | 5A8A0B302DD5D9C8BA90F95236135C9253581A9D369B85B384E466F77DCAFD3A |
+| x86 | 561664 | 10B6BE24BDA321FF42155BDE8475D1FAE23825D5407E82ABF42A9B9BDACE7634 |

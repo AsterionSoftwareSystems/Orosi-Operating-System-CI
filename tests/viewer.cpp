@@ -22,7 +22,7 @@ void settle(Viewer &v, bool scan = false)
         Sleep(5);
     }
 }
-void exercise(const std::filesystem::path &dir)
+void exercise(const std::filesystem::path &dir, const std::filesystem::path &optional)
 {
     INITCOMMONCONTROLSEX controls{sizeof controls, ICC_WIN95_CLASSES};
     InitCommonControlsEx(&controls);
@@ -156,17 +156,50 @@ void exercise(const std::filesystem::path &dir)
     v.background.clear();
     v.scanner.clear();
     verify(DeleteFile(renamed.c_str()) != 0, "Remove test fixture");
+    if (!optional.empty())
+    {
+        for (auto name : {L"color.webp", L"color.heic", L"color.avif", L"sensor.dng", L"preview.dng",
+                          L"control.png", L"control.jpg"})
+        {
+            auto path = optional / name;
+            verify(std::filesystem::is_regular_file(path), "Optional fixture present");
+            v.open(path.wstring());
+            settle(v);
+            verify(v.path == path, "Selected fixture");
+            if (!v.picture)
+            {
+                verify(path.extension() != L".png" && path.extension() != L".jpg" &&
+                           path.filename() != L"preview.dng",
+                       "Required control did not fail");
+                verify(!v.canEdit() && !v.message.empty() &&
+                           (v.message == tr(247) || (path.extension() == L".dng" && v.message == tr(248))),
+                       "Localized codec error");
+                continue;
+            }
+            checkHR(v.render());
+            if (v.picture->container == GUID_ContainerFormatAdng)
+            {
+                wchar_t details[256]{};
+                GetWindowText(v.panel, details, 256);
+                verify(!v.canEdit() && !tr(246).empty() && wstring(details).starts_with(tr(246)),
+                       "DNG preview labeled and read-only");
+            }
+            else
+                verify(v.canEdit(), "Full still editable after codec errors");
+        }
+    }
 }
 } // namespace
 int wmain(int argc, wchar_t **argv)
 {
-    if (argc != 2 || FAILED(OleInitialize(nullptr)))
+    if ((argc != 2 && argc != 3) || FAILED(OleInitialize(nullptr)))
         return 2;
     instance = GetModuleHandle(nullptr);
     int code = 0;
     try
     {
-        exercise(std::filesystem::absolute(argv[1]).make_preferred());
+        exercise(std::filesystem::absolute(argv[1]).make_preferred(),
+                 argc == 3 ? std::filesystem::absolute(argv[2]).make_preferred() : std::filesystem::path{});
     }
     catch (HRESULT e)
     {

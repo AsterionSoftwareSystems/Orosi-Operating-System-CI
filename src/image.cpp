@@ -82,7 +82,7 @@ static wstring describe(const wstring &path, Image &im, bool icc)
                      im.originalWidth * double(im.originalHeight) / 1e6);
     if (icc)
         s += L"ICC → sRGB\r\n";
-    if (im.preview)
+    if (im.preview && (im.width != im.originalWidth || im.height != im.originalHeight))
         s += std::format(L"Preview {} × {}\r\n", im.width, im.height);
     ComPtr<IPropertyStore> store;
     if (SUCCEEDED(SHGetPropertyStoreFromParsingName(path.c_str(), nullptr, GPS_BESTEFFORT, IID_PPV_ARGS(&store))))
@@ -165,6 +165,8 @@ Picture decode(const wstring &path, UINT page, UINT thumb, Cancel cancel, bool p
     bool gif = format == GUID_ContainerFormatGif;
     auto im = std::make_shared<Image>();
     im->container = format;
+    // The native ADNG decoder exposes a rendered IFD, not the sensor data.
+    im->preview = format == GUID_ContainerFormatAdng;
     im->modified = attr.ftLastWriteTime;
     im->fileBytes = attr.nFileSizeLow;
     if (format == GUID_ContainerFormatTiff)
@@ -248,7 +250,7 @@ Picture decode(const wstring &path, UINT page, UINT thumb, Cancel cancel, bool p
                       std::sqrt(32000000. / (double(w) * h))});
         if (factor < 1 && !gif)
         {
-            im->preview = !thumb;
+            im->preview |= !thumb;
             w = std::max(1u, UINT(w * factor));
             h = std::max(1u, UINT(h * factor));
             ComPtr<IWICBitmapScaler> scale;

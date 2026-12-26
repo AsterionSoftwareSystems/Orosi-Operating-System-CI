@@ -94,6 +94,9 @@ BEGIN
 239 "Choose a new path ending in .png, .jpg or .jpeg."
 244 "Could not save. Check the destination and whether the original changed."
 245 "Editing requires a full-resolution still image."
+246 "Embedded DNG preview"
+247 "Windows could not initialize the image codec."
+248 "No readable DNG preview or compatible RAW decoder."
 END
 101 DIALOGEX 0,0,220,80
 STYLE DS_SETFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
@@ -177,6 +180,9 @@ BEGIN
 239 "Usa una ruta nueva con extensión .png, .jpg o .jpeg."
 244 "No se pudo guardar. Comprueba el destino y que el original siga intacto."
 245 "Edición disponible para imágenes estáticas a resolución completa."
+246 "Vista previa incrustada en DNG"
+247 "Windows no pudo iniciar el códec de imagen."
+248 "Sin vista DNG legible ni decodificador RAW compatible."
 END
 101 DIALOGEX 0,0,220,80
 STYLE DS_SETFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU

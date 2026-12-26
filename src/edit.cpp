@@ -218,7 +218,14 @@ void exportImage(const Image &image, const EditState &state, const wstring &dest
         encode(stream.Get(), image, state, png);
         checkHR(stream->Commit(STGC_DEFAULT));
         stream.Reset();
-        if (replace)
+        if (!replace)
+        {
+            if (!MoveFileEx(temp.c_str(), destination.c_str(), MOVEFILE_WRITE_THROUGH))
+                throw HRESULT_FROM_WIN32(GetLastError());
+            return;
+        }
+        // Short-lived readers can prevent replacement. Recheck the original on every attempt.
+        for (unsigned attempt = 0; attempt < 4; ++attempt)
         {
             WIN32_FILE_ATTRIBUTE_DATA data{};
             if (image.container != (png ? GUID_ContainerFormatPng : GUID_ContainerFormatJpeg) ||
@@ -228,11 +235,13 @@ void exportImage(const Image &image, const EditState &state, const wstring &dest
                 data.nFileSizeHigh || data.nFileSizeLow != image.fileBytes ||
                 CompareFileTime(&data.ftLastWriteTime, &image.modified))
                 throw HRESULT_FROM_WIN32(ERROR_FILE_INVALID);
-            if (!ReplaceFile(destination.c_str(), temp.c_str(), nullptr, 0, nullptr, nullptr))
-                throw HRESULT_FROM_WIN32(GetLastError());
+            if (ReplaceFile(destination.c_str(), temp.c_str(), nullptr, 0, nullptr, nullptr))
+                return;
+            DWORD error = GetLastError();
+            if (attempt == 3 || (error != ERROR_UNABLE_TO_REMOVE_REPLACED && error != ERROR_SHARING_VIOLATION))
+                throw HRESULT_FROM_WIN32(error);
+            Sleep(20u << attempt);
         }
-        else if (!MoveFileEx(temp.c_str(), destination.c_str(), MOVEFILE_WRITE_THROUGH))
-            throw HRESULT_FROM_WIN32(GetLastError());
     }
     catch (...)
     {

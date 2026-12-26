@@ -78,6 +78,11 @@ static void suite(const fs::path &root)
     exportImage(image, s, jpg, false);
     auto jpeg = decode(jpg);
     verify(jpeg->width == 2 && jpeg->container == GUID_ContainerFormatJpeg, "JPEG export");
+    HANDLE reader = CreateFile(jpg.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+    verify(reader != INVALID_HANDLE_VALUE, "Lock JPEG fixture");
+    bool locked = rejected([&] { exportImage(*jpeg, changed, jpg, true); });
+    CloseHandle(reader);
+    verify(locked && decode(jpg)->frames[0].pixels == jpeg->frames[0].pixels, "Locked JPEG remains intact");
     exportImage(*jpeg, changed, jpg, true);
     verify(decode(jpg)->height == 2, "JPEG overwrite");
     s.crop.x = 3;

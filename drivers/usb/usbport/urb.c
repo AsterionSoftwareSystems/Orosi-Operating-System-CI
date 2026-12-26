@@ -1130,6 +1130,14 @@ USBPORT_HandleSubmitURB(IN PDEVICE_OBJECT PdoDevice,
         return STATUS_PENDING;
     }
 
+    if (FdoExtension->Aux.IsControllerGone & USBPORT_CONTROLLER_FAILED)
+    {
+        Status = USBPORT_USBDStatusToNtStatus(Urb, USBD_STATUS_DEVICE_GONE);
+        Irp->IoStatus.Status = Status;
+        IoCompleteRequest(Irp, IO_NO_INCREMENT);
+        return Status;
+    }
+
     DeviceHandle = Urb->UrbHeader.UsbdDeviceHandle;
 
     if (!DeviceHandle)

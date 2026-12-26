@@ -1214,7 +1214,7 @@ USBPORT_InvalidateControllerHandler(IN PDEVICE_OBJECT FdoDevice,
 
         case USBPORT_INVALIDATE_CONTROLLER_SURPRISE_REMOVE:
             DPRINT_CORE("USBPORT_InvalidateControllerHandler: INVALIDATE_CONTROLLER_SURPRISE_REMOVE\n");
-            InterlockedExchange(&FdoExtension->Aux.IsControllerGone, TRUE);
+            InterlockedOr(&FdoExtension->Aux.IsControllerGone, USBPORT_CONTROLLER_GONE);
             USBPORT_SignalTransportChange(FdoExtension,
                                           USB_REGISTER_FOR_TRANSPORT_LATENCY_CHANGE |
                                           USB_REGISTER_FOR_TRANSPORT_BANDWIDTH_CHANGE);
@@ -3051,6 +3051,9 @@ USBPORT_TimerDpc(IN PRKDPC Dpc,
     }
 
     KeReleaseSpinLock(&FdoExtension->MiniportSpinLock, OldIrql);
+
+    if (!(FdoExtension->Flags & USBPORT_FLAG_HC_SUSPEND))
+        USBPORT_CheckAbortLimit(FdoDevice);
 
     if (FdoExtension->Flags & USBPORT_FLAG_HC_POLLING)
     {

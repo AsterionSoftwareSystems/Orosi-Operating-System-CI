@@ -28,7 +28,7 @@ typedef struct { ULONG Flags, Pad; ULONG ExtentCount, Pad2; LONGLONG StartingVcn
 #define L_EXTRA     0x10
 #define L_NOCLUST   0x20
 
-static NTSTATUS Layout(HANDLE h, T_LAYOUT_INPUT *In, ULONG InLength, PVOID Out, ULONG OutLength, PULONG_PTR Returned)
+static NTSTATUS Layout(HANDLE h, T_LAYOUT_INPUT *In, ULONG InLength, PVOID Out, ULONG OutLength, size_t *Returned)
 {
     IO_STATUS_BLOCK Iosb;
     NTSTATUS Status;
@@ -91,7 +91,7 @@ START_TEST(FileLayout)
     T_LAYOUT_INPUT In;
     T_LAYOUT_OUTPUT *Out = (T_LAYOUT_OUTPUT *)Buffer;
     WCHAR Root[MAX_PATH], Dir[MAX_PATH];
-    ULONG_PTR Returned;
+    size_t Returned;
     NTSTATUS Status;
     HANDLE hRoot, hDir, hVolume;
     ULONG Calls, Files, Dumped = 0;

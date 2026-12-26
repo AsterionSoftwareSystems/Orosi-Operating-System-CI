@@ -183,7 +183,91 @@ typedef struct _NTFS_LAYOUT_QUERY
 {
     ULONG Flags;
     ULONG BytesPerCluster;
+    PNtfsMasterFileTable Mft;
+    /* Scratch for full paths: a parent record and the path, built from its end */
+    PUCHAR ParentRecord;
+    PWCHAR Path;
 } NTFS_LAYOUT_QUERY, *PNTFS_LAYOUT_QUERY;
+
+/* Finds the long (non-DOS) name of a record: its parent and its characters */
+static
+BOOLEAN
+NtfsLayoutFindLongName(
+    _In_ PUCHAR Record,
+    _In_ ULONG RecordLength,
+    _Out_ PULONGLONG Parent,
+    _Out_ PWCHAR *Name,
+    _Out_ PULONG NameChars)
+{
+    PFileRecordHeader Header = (PFileRecordHeader)Record;
+    ULONG Offset;
+
+    for (Offset = Header->AttributeOffset;
+         NtfsLayoutAttributeValid(Record, RecordLength, Offset);
+         Offset += ((PAttribute)(Record + Offset))->Length)
+    {
+        PAttribute Attr = (PAttribute)(Record + Offset);
+        PUCHAR Value;
+
+        if (Attr->AttributeType == ATTR_END)
+            break;
+        if (Attr->AttributeType != TypeFileName || Attr->IsNonResident || Attr->Resident.DataLength < 0x42)
+            continue;
+        Value = (PUCHAR)Attr + Attr->Resident.DataOffset;
+        if (Value[0x41] == NAME_TYPE_DOS || 0x42 + Value[0x40] * sizeof(WCHAR) > Attr->Resident.DataLength)
+            continue;
+        *Parent = *(PULONGLONG)Value;
+        *Name = (PWCHAR)(Value + 0x42);
+        *NameChars = Value[0x40];
+        return TRUE;
+    }
+    return FALSE;
+}
+
+/*
+ * Builds "\dir\...\name" for a name whose parent is given, by walking the parents' long
+ * names up to the root. Returns the start of the path inside Query->Path, or NULL.
+ */
+static
+PWCHAR
+NtfsLayoutBuildPath(
+    _In_ PNTFS_LAYOUT_QUERY Query,
+    _In_ ULONGLONG Parent,
+    _In_reads_(NameChars) PWCHAR Name,
+    _In_ ULONG NameChars,
+    _Out_ PULONG PathChars)
+{
+    PWCHAR End = Query->Path + NTFS_LAYOUT_PATH_CHARS, Start = End;
+    ULONG Depth;
+
+    if (NameChars + 1 > NTFS_LAYOUT_PATH_CHARS)
+        return NULL;
+    Start -= NameChars;
+    RtlCopyMemory(Start, Name, NameChars * sizeof(WCHAR));
+    *--Start = L'\\';
+    for (Depth = 0; (Parent & NTFS_LAYOUT_RECORD_MASK) != _Root; Depth++)
+    {
+        ULONGLONG Returned, Next;
+        ULONG RecordLength = NTFS_LAYOUT_RECORD_MAX, Chars;
+        PWCHAR Component;
+
+        if (Depth >= NTFS_LAYOUT_MAX_DEPTH ||
+            !NT_SUCCESS(NtfsMasterFileTableReadFileRecord(Query->Mft, Parent & NTFS_LAYOUT_RECORD_MASK, &Returned,
+                                                           Query->ParentRecord, &RecordLength)) ||
+            (Returned & NTFS_LAYOUT_RECORD_MASK) != (Parent & NTFS_LAYOUT_RECORD_MASK) ||
+            !NtfsLayoutFindLongName(Query->ParentRecord, RecordLength, &Next, &Component, &Chars) ||
+            (ULONG)(Start - Query->Path) < Chars + 1)
+        {
+            return NULL;
+        }
+        Start -= Chars;
+        RtlCopyMemory(Start, Component, Chars * sizeof(WCHAR));
+        *--Start = L'\\';
+        Parent = Next;
+    }
+    *PathChars = (ULONG)(End - Start);
+    return Start;
+}
 
 /* Writes one file entry with its names, extra information and streams; FALSE when it does not fit */
 static
@@ -246,9 +330,32 @@ NtfsLayoutWriteFile(
             ULONG NameChars = Value[0x40];
             UCHAR Space = Value[0x41];
             PNTFS_FILE_LAYOUT_NAME_ENTRY Name;
+            PWCHAR Text = (PWCHAR)(Value + 0x42);
 
             if (0x42 + NameChars * sizeof(WCHAR) > ValueLength)
                 continue;
+            if (Query->Flags & QUERY_FILE_LAYOUT_INCLUDE_FULL_PATH_IN_NAMES)
+            {
+                ULONG PathChars;
+                PWCHAR Path;
+
+                /* The root directory is its own parent and is named by a lone separator */
+                if ((FileReference & NTFS_LAYOUT_RECORD_MASK) == _Root)
+                {
+                    Path = Query->Path;
+                    Path[0] = L'\\';
+                    PathChars = 1;
+                }
+                else
+                {
+                    Path = NtfsLayoutBuildPath(Query, *(PULONGLONG)Value, Text, NameChars, &PathChars);
+                }
+                if (Path)
+                {
+                    Text = Path;
+                    NameChars = PathChars;
+                }
+            }
             Name = NtfsLayoutReserve(Writer, FIELD_OFFSET(NTFS_FILE_LAYOUT_NAME_ENTRY, FileName) + NameChars * sizeof(WCHAR));
             File = (PNTFS_FILE_LAYOUT_ENTRY)(Writer->Buffer + FileStart);
             if (!Name)
@@ -259,7 +366,7 @@ NtfsLayoutWriteFile(
                 Name->Flags |= FILE_LAYOUT_NAME_ENTRY_DOS;
             Name->ParentFileReferenceNumber = *(PULONGLONG)Value;
             Name->FileNameLength = NameChars * sizeof(WCHAR);
-            RtlCopyMemory(Name->FileName, Value + 0x42, NameChars * sizeof(WCHAR));
+            RtlCopyMemory(Name->FileName, Text, NameChars * sizeof(WCHAR));
             if (PreviousName)
                 ((PNTFS_FILE_LAYOUT_NAME_ENTRY)(Writer->Buffer + PreviousName))->NextNameOffset =
                     (ULONG)((PUCHAR)Name - (Writer->Buffer + PreviousName));
@@ -369,7 +476,7 @@ NtfsQueryFileLayout(
     NTFS_QUERY_FILE_LAYOUT_INPUT Input;
     PNTFS_FILE_REFERENCE_RANGE Ranges = NULL;
     NTFS_LAYOUT_WRITER Writer = { NULL, 0, 0, FALSE };
-    NTFS_LAYOUT_QUERY Query;
+    NTFS_LAYOUT_QUERY Query = { 0 };
     NtfsVolumeInformation Volume;
     PNTFS_QUERY_FILE_LAYOUT_OUTPUT Header;
     PNtfsMasterFileTable Mft;
@@ -440,6 +547,16 @@ NtfsQueryFileLayout(
     }
 
     Query.Flags = Input.Flags;
+    if (Query.Flags & QUERY_FILE_LAYOUT_INCLUDE_FULL_PATH_IN_NAMES)
+    {
+        Query.ParentRecord = ExAllocatePoolWithTag(PagedPool, NTFS_LAYOUT_RECORD_MAX, TAG_NTFS);
+        Query.Path = ExAllocatePoolWithTag(PagedPool, NTFS_LAYOUT_PATH_CHARS * sizeof(WCHAR), TAG_NTFS);
+        if (!Query.ParentRecord || !Query.Path)
+        {
+            Status = STATUS_INSUFFICIENT_RESOURCES;
+            goto Done;
+        }
+    }
     Writer.Capacity = min(OutputLength, (ULONG)NTFS_LAYOUT_STAGING_MAX);
     Writer.Buffer = ExAllocatePoolWithTag(PagedPool, Writer.Capacity, TAG_NTFS);
     Record = ExAllocatePoolWithTag(PagedPool, NTFS_LAYOUT_RECORD_MAX, TAG_NTFS);
@@ -459,6 +576,7 @@ NtfsQueryFileLayout(
     if (NT_SUCCESS(Status))
     {
         Query.BytesPerCluster = Volume.BytesPerCluster;
+        Query.Mft = Mft;
         RecordCount = Volume.MftValidDataLength / Volume.BytesPerFileRecordSegment;
         /* The cursor belongs to the handle; a restart or a first call starts over */
         if ((Input.Flags & QUERY_FILE_LAYOUT_RESTART) || !FileCB->LayoutStarted)
@@ -531,6 +649,10 @@ NtfsQueryFileLayout(
     _SEH2_END;
 
 Done:
+    if (Query.Path)
+        ExFreePoolWithTag(Query.Path, TAG_NTFS);
+    if (Query.ParentRecord)
+        ExFreePoolWithTag(Query.ParentRecord, TAG_NTFS);
     if (Record)
         ExFreePoolWithTag(Record, TAG_NTFS);
     if (Writer.Buffer)

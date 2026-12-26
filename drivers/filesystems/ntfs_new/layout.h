@@ -18,7 +18,8 @@
 #define QUERY_FILE_LAYOUT_INCLUDE_EXTENTS                            0x00000008
 #define QUERY_FILE_LAYOUT_INCLUDE_EXTRA_INFO                         0x00000010
 #define QUERY_FILE_LAYOUT_INCLUDE_STREAMS_WITH_NO_CLUSTERS_ALLOCATED 0x00000020
-/* Full paths in names and parsed stream information are accepted and not filled yet */
+#define QUERY_FILE_LAYOUT_INCLUDE_FULL_PATH_IN_NAMES                 0x00000040
+/* Parsed stream information and the attribute-specific selections are accepted and not filled yet */
 #define NTFS_QUERY_FILE_LAYOUT_KNOWN_FLAGS                           0x00001FFF
 
 #define QUERY_FILE_LAYOUT_FILTER_TYPE_NONE     0
@@ -134,6 +135,8 @@ typedef struct _NTFS_STREAM_EXTENT_ENTRY
 #define NTFS_LAYOUT_RECORD_MAX   4096
 #define NTFS_LAYOUT_STAGING_MAX  (1024 * 1024)
 #define NTFS_LAYOUT_MAX_RANGES   1024
+#define NTFS_LAYOUT_PATH_CHARS   32768
+#define NTFS_LAYOUT_MAX_DEPTH    1024
 
 NTSTATUS
 NtfsQueryFileLayout(

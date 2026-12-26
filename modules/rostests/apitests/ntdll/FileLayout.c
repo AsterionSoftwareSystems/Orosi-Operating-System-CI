@@ -160,6 +160,50 @@ START_TEST(FileLayout)
     Status = Layout(hRoot, &In, sizeof(In), Buffer, sizeof(Buffer), &Returned);
     trace("fileid 0-5 again: 0x%lx info %Iu\n", Status, Returned);
 
+    /* Full path of one known file, asked by its file id */
+    {
+        WCHAR Temp[MAX_PATH], Path[MAX_PATH];
+        BY_HANDLE_FILE_INFORMATION Info;
+        HANDLE hFile;
+
+        GetTempPathW(MAX_PATH, Temp);
+        StringCchPrintfW(Path, MAX_PATH, L"%lsflayout_%lu.txt", Temp, GetCurrentProcessId());
+        hFile = CreateFileW(Path, GENERIC_READ | GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_FLAG_DELETE_ON_CLOSE, NULL);
+        /* The temp path may hold 8.3 components; the layout reports long names */
+        if (hFile != INVALID_HANDLE_VALUE)
+            GetLongPathNameW(Path, Path, MAX_PATH);
+        if (hFile != INVALID_HANDLE_VALUE && GetFileInformationByHandle(hFile, &Info) &&
+            towupper(Path[0]) == towupper(Root[0]))
+        {
+            T_NAME_ENTRY *Name;
+
+            In.Flags = L_RESTART | L_NAMES | 0x40;
+            In.FilterType = 2;
+            In.FilterEntryCount = 1;
+            In.Range[0] = In.Range[1] = ((ULONGLONG)Info.nFileIndexHigh << 32) | Info.nFileIndexLow;
+            Status = Layout(hRoot, &In, sizeof(In), Buffer, sizeof(Buffer), &Returned);
+            ok_hex(Status, STATUS_SUCCESS);
+            if (NT_SUCCESS(Status))
+            {
+                ok_long(Out->FileEntryCount, 1);
+                File = (T_FILE_ENTRY *)(Buffer + Out->FirstFileOffset);
+                ok(File->FirstNameOffset != 0, "no name\n");
+                if (File->FirstNameOffset)
+                {
+                    Name = (T_NAME_ENTRY *)((PUCHAR)File + File->FirstNameOffset);
+                    trace("full path flags %lx '%.*ls'\n", Name->Flags, (int)(Name->FileNameLength / 2), Name->FileName);
+                    ok(Name->FileNameLength == (wcslen(Path) - 2) * sizeof(WCHAR) &&
+                       !_wcsnicmp(Name->FileName, Path + 2, Name->FileNameLength / 2),
+                       "full path '%.*ls', expected '%ls'\n", (int)(Name->FileNameLength / 2), Name->FileName, Path + 2);
+                }
+            }
+        }
+        else
+            skip("no temp file on the system volume\n");
+        if (hFile != INVALID_HANDLE_VALUE)
+            CloseHandle(hFile);
+    }
+
     /* Whole volume, names and streams, then count */
     In.FilterType = 0;
     In.FilterEntryCount = 0;

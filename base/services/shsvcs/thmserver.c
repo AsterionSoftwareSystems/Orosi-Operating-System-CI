@@ -28,6 +28,10 @@ static WCHAR ServiceName[] = L"Themes";
 HANDLE hThemeStartWaitObject, hThemeStopWaitObject, hThemeServiceWaitObject;
 HANDLE hStartEvent, hStopEvent, hServiceProcess;
 
+/* Bumped by every start; a stop or died callback of an older generation stands down. */
+static ULONG s_StartGeneration;
+static CRITICAL_SECTION s_ThemeWatchLock;
+
 BOOL WINAPI ThemeWatchForStart(VOID);
 
 /* FUNCTIONS *****************************************************************/
@@ -75,11 +79,27 @@ VOID
 CALLBACK
 ThemeStopCallback(PVOID lpParameter, BOOLEAN TimerOrWaitFired)
 {
-    CloseHandle(hServiceProcess);
-    UnregisterWait(hThemeServiceWaitObject);
+    EnterCriticalSection(&s_ThemeWatchLock);
 
-    ThemeWatchForStart();
+    /* A newer start already ran: its state is the live one, leave it alone. */
+    if ((ULONG)(ULONG_PTR)lpParameter != s_StartGeneration)
+    {
+        LeaveCriticalSection(&s_ThemeWatchLock);
+        return;
+    }
+
+    /* A wait must leave before its handle: a recycled value could be waited on. */
+    if (hThemeServiceWaitObject)
+    {
+        UnregisterWait(hThemeServiceWaitObject);
+        hThemeServiceWaitObject = NULL;
+    }
+    CloseHandle(hServiceProcess);
+    hServiceProcess = NULL;
+
     ThemeHooksRemove();
+
+    LeaveCriticalSection(&s_ThemeWatchLock);
 }
 
 static
@@ -87,14 +107,21 @@ VOID
 CALLBACK
 ThemeServiceDiedCallback(PVOID lpParameter, BOOLEAN TimerOrWaitFired)
 {
-    /* The theme service died and we don't know if it could set its events properly */
-    ResetEvent(hStartEvent);
-    ResetEvent(hStopEvent);
+    EnterCriticalSection(&s_ThemeWatchLock);
 
+    if ((ULONG)(ULONG_PTR)lpParameter != s_StartGeneration)
+    {
+        LeaveCriticalSection(&s_ThemeWatchLock);
+        return;
+    }
+
+    hThemeServiceWaitObject = NULL;
     CloseHandle(hServiceProcess);
+    hServiceProcess = NULL;
     UnregisterWait(hThemeStopWaitObject);
-    ThemeWatchForStart();
     ThemeHooksRemove();
+
+    LeaveCriticalSection(&s_ThemeWatchLock);
 }
 
 static
@@ -102,20 +129,57 @@ VOID
 CALLBACK
 ThemeStartCallback(PVOID lpParameter, BOOLEAN TimerOrWaitFired)
 {
-    hServiceProcess = GetThemeServiceProcessHandle();
+    ULONG Generation = InterlockedIncrement((volatile LONG *)&s_StartGeneration);
+    UINT i;
 
-    RegisterWaitForSingleObject(&hThemeStopWaitObject, hStopEvent, ThemeStopCallback, NULL, INFINITE, WT_EXECUTEONLYONCE);
-    RegisterWaitForSingleObject(&hThemeServiceWaitObject, hServiceProcess, ThemeServiceDiedCallback, NULL, INFINITE, WT_EXECUTEONLYONCE);
+    EnterCriticalSection(&s_ThemeWatchLock);
+
+    /* Manual-reset start event: consume it so the re-armed wait fires once per start. */
+    ResetEvent(hStartEvent);
+
+    if (hThemeServiceWaitObject)
+    {
+        UnregisterWait(hThemeServiceWaitObject);
+        hThemeServiceWaitObject = NULL;
+    }
+    if (hServiceProcess)
+    {
+        CloseHandle(hServiceProcess);
+        hServiceProcess = NULL;
+    }
 
     ThemeHooksInstall();
+
+    /* The stop wait must exist even without a process handle, or net stop cannot drop the hooks. */
+    RegisterWaitForSingleObject(&hThemeStopWaitObject, hStopEvent, ThemeStopCallback, (PVOID)(ULONG_PTR)Generation, INFINITE, WT_EXECUTEONLYONCE);
+
+    for (i = 0; i < 50 && !hServiceProcess; ++i)
+    {
+        hServiceProcess = GetThemeServiceProcessHandle();
+        if (!hServiceProcess)
+            Sleep(100);
+    }
+
+    if (hServiceProcess)
+        RegisterWaitForSingleObject(&hThemeServiceWaitObject, hServiceProcess, ThemeServiceDiedCallback, (PVOID)(ULONG_PTR)Generation, INFINITE, WT_EXECUTEONLYONCE);
+
+    /* Re-arm the consumed one-shot wait; a set during this callback stays set and fires it. */
+    UnregisterWait(hThemeStartWaitObject);
+    RegisterWaitForSingleObject(&hThemeStartWaitObject, hStartEvent, ThemeStartCallback, NULL, INFINITE, WT_EXECUTEONLYONCE);
+
+    LeaveCriticalSection(&s_ThemeWatchLock);
 }
 
 BOOL
 WINAPI
 ThemeWatchForStart(VOID)
 {
-    hStartEvent = CreateEventW(NULL, TRUE, FALSE, L"Global\\ThemeStartEvent");
-    hStopEvent = CreateEventW(NULL, TRUE, FALSE, L"Global\\ThemeStopEvent");
+    if (!hStartEvent)
+    {
+        hStartEvent = CreateEventW(NULL, TRUE, FALSE, L"Global\\ThemeStartEvent");
+        hStopEvent = CreateEventW(NULL, TRUE, FALSE, L"Global\\ThemeStopEvent");
+        InitializeCriticalSection(&s_ThemeWatchLock);
+    }
 
     RegisterWaitForSingleObject(&hThemeStartWaitObject, hStartEvent, ThemeStartCallback, NULL, INFINITE, WT_EXECUTEONLYONCE);
 

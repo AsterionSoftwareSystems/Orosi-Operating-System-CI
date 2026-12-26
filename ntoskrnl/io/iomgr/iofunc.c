@@ -2877,7 +2877,11 @@ IopHandleRefersToFile(
     return (Search->FsContext != NULL) && (Candidate->FsContext == Search->FsContext);
 }
 
-/* Lists the processes that hold a handle to the file; the I/O manager answers for every file system */
+/*
+ * Lists the processes that hold a handle to the file; the I/O manager answers for every file system.
+ * As on Windows, a file that only the caller's process holds is reported with an empty list, and a
+ * list that does not fit returns STATUS_INFO_LENGTH_MISMATCH with the length it needs.
+ */
 static
 NTSTATUS
 IopQueryProcessIdsUsingFile(
@@ -2890,7 +2894,7 @@ IopQueryProcessIdsUsingFile(
     ULONG Capacity, Count = 0;
     PEPROCESS Process;
     PHANDLE_TABLE HandleTable;
-    BOOLEAN Found;
+    BOOLEAN Found, OthersFound = FALSE;
 
     *ReturnedLength = 0;
     if (Length < sizeof(FILE_PROCESS_IDS_USING_FILE_INFORMATION))
@@ -2906,13 +2910,20 @@ IopQueryProcessIdsUsingFile(
         ObDereferenceProcessHandleTable(Process);
         if (!Found)
             continue;
+        if (Process != PsGetCurrentProcess())
+            OthersFound = TRUE;
         if (Count < Capacity)
             Information->ProcessIdList[Count] = (ULONG_PTR)Process->UniqueProcessId;
         Count++;
     }
 
+    if (!OthersFound)
+        Count = 0;
     if (Count > Capacity)
+    {
+        *ReturnedLength = FIELD_OFFSET(FILE_PROCESS_IDS_USING_FILE_INFORMATION, ProcessIdList) + Count * sizeof(ULONG_PTR);
         return STATUS_INFO_LENGTH_MISMATCH;
+    }
 
     Information->NumberOfProcessIdsInList = Count;
     *ReturnedLength = FIELD_OFFSET(FILE_PROCESS_IDS_USING_FILE_INFORMATION, ProcessIdList) + Count * sizeof(ULONG_PTR);
@@ -3045,6 +3056,38 @@ NtQueryInformationFile(IN HANDLE FileHandle,
         return STATUS_INFO_LENGTH_MISMATCH;
     }
 #endif
+
+    /* Answered without an IRP, so a list that does not fit still reports the length it needs */
+    if (FileInformationClass == FileProcessIdsUsingFileInformation)
+    {
+        PFILE_PROCESS_IDS_USING_FILE_INFORMATION Pids;
+        ULONG_PTR Information = 0;
+        /* 64 KB lists more processes than a system runs; larger buffers are not staged whole */
+        ULONG Staged = min(Length, 16 * PAGE_SIZE);
+
+        Pids = ExAllocatePoolWithQuotaTag(PagedPool | POOL_QUOTA_FAIL_INSTEAD_OF_RAISE, Staged, TAG_IO);
+        if (!Pids)
+        {
+            ObDereferenceObject(FileObject);
+            return STATUS_INSUFFICIENT_RESOURCES;
+        }
+        Status = IopQueryProcessIdsUsingFile(FileObject, Pids, Staged, &Information);
+        _SEH2_TRY
+        {
+            if (NT_SUCCESS(Status))
+                RtlCopyMemory(FileInformation, Pids, Information);
+            IoStatusBlock->Status = Status;
+            IoStatusBlock->Information = Information;
+        }
+        _SEH2_EXCEPT(EXCEPTION_EXECUTE_HANDLER)
+        {
+            Status = _SEH2_GetExceptionCode();
+        }
+        _SEH2_END;
+        ExFreePoolWithTag(Pids, TAG_IO);
+        ObDereferenceObject(FileObject);
+        return Status;
+    }
 
     /* Check if this is a file that was opened for Synch I/O */
     if (FileObject->Flags & FO_SYNCHRONOUS_IO)
@@ -3242,14 +3285,6 @@ NtQueryInformationFile(IN HANDLE FileHandle,
         if (FileObject->Flags & FO_SKIP_SET_FAST_IO)
             NotificationInfo->Flags |= FILE_SKIP_SET_USER_EVENT_ON_FAST_IO;
         Irp->IoStatus.Information = sizeof(FILE_IO_COMPLETION_NOTIFICATION_INFORMATION);
-        CallDriver = FALSE;
-    }
-    else if (FileInformationClass == FileProcessIdsUsingFileInformation)
-    {
-        LocalStatus = IopQueryProcessIdsUsingFile(FileObject,
-                                                  Irp->AssociatedIrp.SystemBuffer,
-                                                  Length,
-                                                  &Irp->IoStatus.Information);
         CallDriver = FALSE;
     }
     else if (FileInformationClass == FileNumaNodeInformation)

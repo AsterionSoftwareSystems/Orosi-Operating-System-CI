@@ -77,18 +77,17 @@ START_TEST(FileProcessIds)
     ok(hFile != INVALID_HANDLE_VALUE, "CreateFile failed: %lu\n", GetLastError());
     if (hFile == INVALID_HANDLE_VALUE) return;
 
-    /* One handle in this process */
+    /* Windows reports a file that only the caller's process holds with an empty list */
     Status = QueryPids(hFile, &Pids, sizeof(Pids), &Iosb);
     ok_hex(Status, STATUS_SUCCESS);
     ok_hex(Iosb.Status, STATUS_SUCCESS);
-    ok_info(Iosb, One);
-    ok_long(Pids.NumberOfProcessIdsInList, 1);
-    ok(Pids.ProcessIdList[0] == Self, "ProcessIdList[0] = %Iu, expected %Iu\n", Pids.ProcessIdList[0], Self);
+    ok_info(Iosb, Header);
+    ok_long(Pids.NumberOfProcessIdsInList, 0);
 
     /* Exactly room for one entry */
     Status = QueryPids(hFile, &Pids, One, &Iosb);
     ok_hex(Status, STATUS_SUCCESS);
-    ok_long(Pids.NumberOfProcessIdsInList, 1);
+    ok_long(Pids.NumberOfProcessIdsInList, 0);
 
     /* Too short for the structure */
     Status = QueryPids(hFile, &Pids, sizeof(ULONG), &Iosb);
@@ -96,19 +95,19 @@ START_TEST(FileProcessIds)
     Status = QueryPids(hFile, &Pids, One - 1, &Iosb);
     ok_hex(Status, STATUS_INFO_LENGTH_MISMATCH);
 
-    /* A second handle to the same file in this process is listed once */
+    /* A second handle in this process still leaves the caller alone */
     hFile2 = OpenTemp(Path, GENERIC_READ, FILE_ATTRIBUTE_NORMAL, FALSE);
     ok(hFile2 != INVALID_HANDLE_VALUE, "CreateFile failed: %lu\n", GetLastError());
     Status = QueryPids(hFile, &Pids, sizeof(Pids), &Iosb);
     ok_hex(Status, STATUS_SUCCESS);
-    ok_long(Pids.NumberOfProcessIdsInList, 1);
-    ok_info(Iosb, One);
+    ok_long(Pids.NumberOfProcessIdsInList, 0);
+    ok_info(Iosb, Header);
 
     /* Another file opened by this process does not appear */
     hOther = OpenTemp(Other, GENERIC_READ | GENERIC_WRITE, FILE_ATTRIBUTE_NORMAL, FALSE);
     Status = QueryPids(hOther, &Pids, sizeof(Pids), &Iosb);
     ok_hex(Status, STATUS_SUCCESS);
-    ok_long(Pids.NumberOfProcessIdsInList, 1);
+    ok_long(Pids.NumberOfProcessIdsInList, 0);
 
     /* A handle without FILE_READ_ATTRIBUTES */
     hWeak = OpenSynchronizeOnly(Path);
@@ -131,15 +130,19 @@ START_TEST(FileProcessIds)
         ok(ListHas(&Pids, Self), "own process not listed\n");
         ok(ListHas(&Pids, Pi.dwProcessId), "child %lu not listed\n", Pi.dwProcessId);
 
-        /* Room for one of the two */
+        /* Room for one of the two: the needed length comes back, the buffer stays untouched */
         Status = QueryPids(hFile, &Pids, One, &Iosb);
-        trace("one slot, two users: Status 0x%lx, Information %Iu, Count %lu\n",
-              Status, Iosb.Information, Pids.NumberOfProcessIdsInList);
         ok_hex(Status, STATUS_INFO_LENGTH_MISMATCH);
+        ok_info(Iosb, Header + 2 * sizeof(ULONG_PTR));
+        ok_long(Pids.NumberOfProcessIdsInList, 0xCCCCCCCC);
+
+        /* Another file object for the same file sees the child too */
+        Status = QueryPids(hFile2, &Pids, sizeof(Pids), &Iosb);
+        trace("second file object, two users: Status 0x%lx, Count %lu\n", Status, Pids.NumberOfProcessIdsInList);
 
         /* The other file is not shared with the child */
         Status = QueryPids(hOther, &Pids, sizeof(Pids), &Iosb);
-        ok_long(Pids.NumberOfProcessIdsInList, 1);
+        ok_long(Pids.NumberOfProcessIdsInList, 0);
 
         TerminateProcess(Pi.hProcess, 0);
         WaitForSingleObject(Pi.hProcess, 5000);
@@ -148,7 +151,7 @@ START_TEST(FileProcessIds)
 
         Status = QueryPids(hFile, &Pids, sizeof(Pids), &Iosb);
         ok_hex(Status, STATUS_SUCCESS);
-        ok_long(Pids.NumberOfProcessIdsInList, 1);
+        ok_long(Pids.NumberOfProcessIdsInList, 0);
     }
     else
         skip("CreateProcess failed: %lu\n", GetLastError());
@@ -161,8 +164,7 @@ START_TEST(FileProcessIds)
     {
         Status = QueryPids(hDir, &Pids, sizeof(Pids), &Iosb);
         ok_hex(Status, STATUS_SUCCESS);
-        ok_long(Pids.NumberOfProcessIdsInList, 1);
-        ok(Pids.ProcessIdList[0] == Self, "dir: ProcessIdList[0] = %Iu\n", Pids.ProcessIdList[0]);
+        ok_long(Pids.NumberOfProcessIdsInList, 0);
         CloseHandle(hDir);
     }
     RemoveDirectoryW(SubDir);

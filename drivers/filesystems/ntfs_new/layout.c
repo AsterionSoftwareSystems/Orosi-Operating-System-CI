@@ -453,7 +453,22 @@ NtfsLayoutWriteFile(
                     Stream->StreamIdentifier[1 + Attr->NameLength] = L':';
                     RtlCopyMemory(&Stream->StreamIdentifier[2 + Attr->NameLength], TypeName, TypeChars * sizeof(WCHAR));
                 }
-                /* No parsed stream information: Windows 11 gives none for these streams, asked or not */
+                /* As on Windows 11, a data stream carries its valid data length only when the data selection is asked too */
+                if (Attr->AttributeType == TypeData &&
+                    (Query->Flags & QUERY_FILE_LAYOUT_INCLUDE_STREAM_INFORMATION) &&
+                    (Query->Flags & QUERY_FILE_LAYOUT_INCLUDE_STREAM_INFORMATION_FOR_DATA_ATTRIBUTE))
+                {
+                    PNTFS_STREAM_INFORMATION_ENTRY Info = NtfsLayoutReserve(Writer, sizeof(*Info));
+                    File = (PNTFS_FILE_LAYOUT_ENTRY)(Writer->Buffer + FileStart);
+                    if (!Info)
+                        return FALSE;
+                    Stream = (PNTFS_STREAM_LAYOUT_ENTRY)(Writer->Buffer + StreamStart);
+                    Info->Version = NTFS_STREAM_INFORMATION_VERSION;
+                    Info->DataStream.Length = sizeof(*Info);
+                    Info->DataStream.Vdl = Attr->IsNonResident ? Attr->NonResident.InitalizedDataSize : ValueLength;
+                    Stream->Flags |= STREAM_LAYOUT_ENTRY_HAS_INFORMATION;
+                    Stream->StreamInformationOffset = (ULONG)((PUCHAR)Info - (PUCHAR)Stream);
+                }
 
                 if (Attr->IsNonResident && !NoClusters && (Query->Flags & QUERY_FILE_LAYOUT_INCLUDE_EXTENTS))
                 {

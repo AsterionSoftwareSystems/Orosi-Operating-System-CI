@@ -20,6 +20,7 @@
 #define QUERY_FILE_LAYOUT_INCLUDE_STREAMS_WITH_NO_CLUSTERS_ALLOCATED 0x00000020
 #define QUERY_FILE_LAYOUT_INCLUDE_FULL_PATH_IN_NAMES                 0x00000040
 #define QUERY_FILE_LAYOUT_INCLUDE_STREAM_INFORMATION                 0x00000080
+#define QUERY_FILE_LAYOUT_INCLUDE_STREAM_INFORMATION_FOR_DATA_ATTRIBUTE 0x00002000
 
 /* Output flag: every file is reported once */
 #define QUERY_FILE_LAYOUT_SINGLE_INSTANCED 0x00000001
@@ -122,6 +123,21 @@ typedef struct _NTFS_STREAM_LAYOUT_ENTRY
     ULONG StreamIdentifierLength;
     WCHAR StreamIdentifier[1];
 } NTFS_STREAM_LAYOUT_ENTRY, *PNTFS_STREAM_LAYOUT_ENTRY;
+
+/* STREAM_INFORMATION_ENTRY with its data stream member; Length counts the whole entry */
+#define NTFS_STREAM_INFORMATION_VERSION 1
+typedef struct _NTFS_STREAM_INFORMATION_ENTRY
+{
+    ULONG Version;
+    ULONG Flags;
+    struct
+    {
+        USHORT Length;
+        USHORT Flags;
+        ULONG Reserved;
+        ULONGLONG Vdl;
+    } DataStream;
+} NTFS_STREAM_INFORMATION_ENTRY, *PNTFS_STREAM_INFORMATION_ENTRY;
 
 /* STREAM_EXTENT_ENTRY carrying a RETRIEVAL_POINTERS_BUFFER, which is 8-aligned */
 typedef struct _NTFS_STREAM_EXTENT_ENTRY

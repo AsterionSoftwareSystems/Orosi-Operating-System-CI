@@ -387,7 +387,7 @@ START_TEST(FileLayout)
                 }
                 ok(Seen, "no data stream\n");
 
-                /* Which selection asks for parsed information: each attribute-specific bit next to 0x80 */
+                /* Which selection gives parsed information: each attribute-specific bit next to 0x80 */
                 {
                     static const ULONG Extra[] = { 0, 0x100, 0x200, 0x400, 0x2000, 0x4000, 0x8000 };
                     ULONG k;
@@ -409,6 +409,18 @@ START_TEST(FileLayout)
                             trace("selection %lx: 0x%lx data flags %lx info@%lu %08lx %08lx %08lx %08lx %08lx %08lx\n", 0x80 | Extra[k], Status,
                                   Stream->Flags, Stream->StreamInformationOffset, Info ? Info[0] : 0, Info ? Info[1] : 0, Info ? Info[2] : 0,
                                   Info ? Info[3] : 0, Info ? Info[4] : 0, Info ? Info[5] : 0);
+                            /* Only the data selection gives it: version 1, the entry length 24, then the valid data length */
+                            if (Extra[k] == 0x2000)
+                            {
+                                ok(Stream->Flags & 0x10, "selection %lx: data flags %lx\n", 0x80 | Extra[k], Stream->Flags);
+                                ok(Info && Info[0] == 1 && Info[1] == 0 && (Info[2] & 0xFFFF) == 24 && *(PULONGLONG)&Info[4] == 7,
+                                   "selection %lx: no data stream information\n", 0x80 | Extra[k]);
+                            }
+                            else
+                            {
+                                ok(!(Stream->Flags & 0x10) && !Info, "selection %lx: data flags %lx info@%lu\n", 0x80 | Extra[k],
+                                   Stream->Flags, Stream->StreamInformationOffset);
+                            }
                         }
                         if (!NT_SUCCESS(Status))
                             trace("selection %lx: 0x%lx\n", 0x80 | Extra[k], Status);

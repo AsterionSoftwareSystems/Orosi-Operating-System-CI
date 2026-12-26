@@ -9152,7 +9152,16 @@ static WCHAR *get_pagefile_installdate( const WCHAR *name )
     LONG bias;
     WCHAR *ret;
 
-    if (!GetFileAttributesExW( name, GetFileExInfoStandard, &data )) return NULL;
+    if (!GetFileAttributesExW( name, GetFileExInfoStandard, &data ))
+    {
+        /* a page file in use cannot be opened; its directory entry still has the times */
+        WIN32_FIND_DATAW find;
+        HANDLE handle = FindFirstFileW( name, &find );
+
+        if (handle == INVALID_HANDLE_VALUE) return NULL;
+        FindClose( handle );
+        data.ftCreationTime = find.ftCreationTime;
+    }
     if (!FileTimeToLocalFileTime( &data.ftCreationTime, &local ) || !FileTimeToSystemTime( &local, &st )) return NULL;
     if ((zone = GetTimeZoneInformation( &tzi )) == TIME_ZONE_ID_INVALID) return NULL;
     bias = tzi.Bias + (zone == TIME_ZONE_ID_DAYLIGHT ? tzi.DaylightBias : tzi.StandardBias);

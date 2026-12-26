@@ -704,6 +704,7 @@ static const WCHAR *TEXT_NextLineW( HDC hdc, const WCHAR *str, int *count,
     int ellipsified;
     int fitted;
     int end_ellipsified = 0;
+    int overlong = 0;
     BOOL count_shown = FALSE;
     *pprefix_offset = -1;
     pellip->shown = -1;
@@ -800,6 +801,7 @@ static const WCHAR *TEXT_NextLineW( HDC hdc, const WCHAR *str, int *count,
             TEXT_WordBreak (hdc, dest+seg_j, maxl-seg_j, &j_in_seg,
                             max_seg_width, format, num_fit, &chars_used, &size);
             line_fits = (size.cx <= max_seg_width);
+            overlong = !line_fits;
             /* and correct the counts */
             TEXT_SkipChars (count, &s, seg_count, str+seg_i, i-seg_i,
                             chars_used, !(format & DT_NOPREFIX));
@@ -917,7 +919,16 @@ static const WCHAR *TEXT_NextLineW( HDC hdc, const WCHAR *str, int *count,
             retsize->cy = size.cy;
 
         if (word_broken)
+        {
+            /* DT_CALCRECT widens the box to a word that is wider than it, so the line break behind joins the line */
+            if ((format & DT_CALCRECT) && overlong && *count && (str[i] == CR || str[i] == LF))
+            {
+                (*count)--, i++;
+                if (*count && (str[i] == CR || str[i] == LF) && str[i] != str[i-1])
+                    (*count)--, i++;
+            }
             break;
+        }
         else if (!*count)
             break;
         else if (str[i] == CR || str[i] == LF)
@@ -1287,6 +1298,9 @@ INT WINAPI DrawTextExWorker( HDC hdc,
         if (p_retstr)
             p_retstr = retstr + (strPtr - str);    /* the line in the copy */
 	strPtr = TEXT_NextLineW(hdc, strPtr, &count, line, &len, width, flags, &size, last_line, &p_retstr, tabwidth, &prefix_offset, &ellip);
+        /* Windows lays out the following lines in the box widened to a word that did not fit */
+        if ((flags & (DT_CALCRECT | DT_WORDBREAK | DT_SINGLELINE | DT_EDITCONTROL)) == (DT_CALCRECT | DT_WORDBREAK) && size.cx > width)
+            width = size.cx;
 
 #ifdef __REACTOS__
     if (flags & DT_CENTER)

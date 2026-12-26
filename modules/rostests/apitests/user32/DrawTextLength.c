@@ -344,6 +344,33 @@ START_TEST(DrawTextLength)
         }
     }
 
+    /* DT_CALCRECT widens the box to a word wider than it, so the line break behind such a word joins its line */
+    {
+        static const struct { PCWSTR Text; UINT Flags; PCWSTR Widest; int Lines; } s_Wide[] =
+        {
+            { L"a/b/c\nd", DT_WORDBREAK | DT_CALCRECT, L"a/b/c", 2 },
+            { L"first line\r\nsecond line", DT_WORDBREAK | DT_CALCRECT, L"second", 4 },
+            { L"first line\r\nsecond line", DT_WORDBREAK | DT_CALCRECT | DT_END_ELLIPSIS, L"second", 4 },
+            { L"C:\\Program Files\\Some folder\\a file name.txt", DT_WORDBREAK | DT_CALCRECT, L"C:\\Program", 4 },
+            { L"a/b/c\nd", DT_WORDBREAK | DT_NOCLIP, NULL, 3 },
+        };
+        int e, Ret;
+
+        for (e = 0; e < _countof(s_Wide); e++)
+        {
+            SetRect(&Rect, 0, 0, 1, Metrics.tmHeight);
+            wcscpy(Buffer, s_Wide[e].Text);
+            Ret = DrawTextW(Dc, Buffer, -1, &Rect, s_Wide[e].Flags);
+            ok(Ret == s_Wide[e].Lines * Metrics.tmHeight, "wide %d: returned %d, expected %d lines\n", e, Ret, s_Wide[e].Lines);
+            if (s_Wide[e].Widest)
+            {
+                GetTextExtentPoint32W(Dc, s_Wide[e].Widest, (int)wcslen(s_Wide[e].Widest), &Size);
+                ok(Rect.right == Size.cx, "wide %d: width %ld, expected %ld\n", e, Rect.right, Size.cx);
+                ok(Rect.bottom == Ret, "wide %d: bottom %ld, expected %d\n", e, Rect.bottom, Ret);
+            }
+        }
+    }
+
     DeleteDC(Dc);
     DeleteObject(Bitmap);
     DeleteObject(Font);

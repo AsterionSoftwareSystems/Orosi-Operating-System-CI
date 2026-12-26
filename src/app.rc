@@ -99,6 +99,7 @@ BEGIN
 248 "No readable DNG preview or compatible RAW decoder."
 249 "Missing decoder. Check HEVC support in Windows."
 250 "Windows could not find the required media decoder."
+251 "Slider position"
 END
 101 DIALOGEX 0,0,220,80
 STYLE DS_SETFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
@@ -187,6 +188,7 @@ BEGIN
 248 "Sin vista DNG legible ni decodificador RAW compatible."
 249 "Falta un decodificador. Comprueba HEVC en Windows."
 250 "Windows no encontró el decodificador multimedia necesario."
+251 "Posición del deslizador"
 END
 101 DIALOGEX 0,0,220,80
 STYLE DS_SETFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU

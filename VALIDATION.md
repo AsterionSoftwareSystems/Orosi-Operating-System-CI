@@ -58,17 +58,32 @@ ctest --test-dir build/win32codecs -C Release -R viewer -V
 
 Ambas arquitecturas aprobaron seis pruebas principales y viewer_test con muestras opcionales. HEVC queda opcional. El diagnóstico estricto codec_probe conserva salida 1 para identificar HEIC sin decodificador.
 
-### Comprobaciones manuales pendientes en Windows 11
+### Alto contraste real y Narrador en Windows 11
+
+Se activaron dos temas desde Configuración en Windows 11 26100.10251. Ambos mostraron Flags 127. Se comprobó el visor x64 con una imagen JPEG sintética y el editor abierto durante el cambio de tema.
+
+| Tema | Fondo, texto y selección RGB | Observación |
+|---|---|---|
+| Desierto | FFFAEF, 3D3D3D, 903909 | Panel de detalles, miniatura seleccionada, foco de Saturación, controles deshabilitados y Guardar copia distinguibles. |
+| Cielo nocturno | 000000, FFFFFF, D6B4FD | El editor aplicó la nueva paleta sin reiniciarse. La barra, la selección y el lienzo del visor usaron el tema oscuro de contraste. |
+
+Se volvió a Ninguno y Flags 126. Windows había sustituido dos colores de selección. Se restauraron Hilight y MenuHilight a RGB 0, 120, 212.
+
+Se escuchó Narrador en español mediante audio del sistema. Anunció Información como botón, identificó el diálogo del editor y leyó Girar 90°. El control nativo anunció 50 % al enfocar Saturación en cero. Ese porcentaje expresa la posición relativa. El editor ahora incluye el ajuste visual en el nombre accesible y distingue la posición del deslizador.
+
+En la repetición con el ejecutable x64 corregido se escuchó «Saturación cero» y después «Posición del deslizador». La flecha derecha actualizó el nombre accesible a 1. Ctrl+Z lo devolvió a 0. La posición nativa permanece en la escala de 0 a 100. Con el PNG truncado, I y las flechas permitieron escuchar el mensaje de error. Narrador anunció el diálogo de Papelera con No seleccionado. Se pulsó No. Los dos archivos sintéticos conservaron sus huellas SHA-256.
+
+Narrador terminó desactivado. Se compararon las preferencias de Narrador, contraste, colores, personalización, DWM, ruta y SHA-256 del tema con el estado inicial. Coincidencia completa en los valores medidos. Sin cambios de volumen. Las pruebas de voz y temas reales se hicieron en x64. Ambas compilaciones finales pasaron CTest (6/6 cada una) y viewer_test con muestras opcionales en build/narr64 y build/narr32.
+
+### Validación física pendiente del propietario en Windows 11
 
 | Recurso | Procedimiento y criterio de aceptación |
 |---|---|
 | Segundo monitor real | Extender escritorio. Colocar el secundario a la izquierda y después encima. Usar 100 % y 150–200 %. Arrastrar visor y editor entre pantallas. Comprobar foco, iconos, texto, menús y escala 1:1. F11 debe ocupar solo el monitor elegido. Esc debe restaurar la ventana. Desconectar el secundario y verificar acceso a todos los controles. |
 | Contacto físico | En pantalla táctil, abrir una imagen grande. Pellizcar alrededor de un detalle y desplazar con un dedo. Levantar y volver a apoyar los dedos. Verificar que no haya saltos, gestos residuales ni activaciones accidentales. Tocar miniaturas, desplazar detalles, mover recorte y ajustar controles. |
 | Equipo convertible | Girar con visor y editor abiertos. Repetir en pantalla completa. Comprobar redistribución, posición del recorte y respuesta táctil después de girar. |
-| Sesión interactiva accesible | Sin hardware adicional. Activar Narrador y recorrer visor, detalles, errores, controles de edición y confirmaciones. Verificar la locución y el foco. El árbol informa 50 en el punto medio de los deslizadores, cuyo ajuste visual es cero. Verificar la interpretación del lector. |
-| Temas de contraste reales | Sin hardware adicional. Probar temas claro y oscuro de contraste con visor y editor abiertos. Verificar foco, selección, botones pulsados, controles deshabilitados y restauración del tema inicial. |
 
-Las simulaciones no acreditan interacción física, cambio de monitor real ni lectura por voz. No se ejecutaron pruebas en Orosi.
+Las simulaciones no acreditan interacción física ni cambio de monitor real. No se ejecutaron pruebas en Orosi.
 
 ## Aislamiento del consumo de CPU
 
@@ -172,5 +187,5 @@ Seis pruebas aprobadas por arquitectura. Ambos ejecutables iniciaron en 26100. x
 
 | Arquitectura | Bytes | SHA-256 local |
 |---|---:|---|
-| x64 | 619008 | A648D202F8899BDC53ECB06DAC9FDB82273A253D02E4FB83B085A510B7812E60 |
-| x86 | 564224 | 96C6C4A7F653756DDE9B6EBD5BA918EA66ACF90B6EA4CF5E282D871EBB137B87 |
+| x64 | 621056 | 2AB4AE47D5F31792C2D3014BF7EA52CBBE72BBC6C36C1EF4C19B68594E30A03C |
+| x86 | 565760 | 165DAB01B84A87C9175849EE9B55570311F6EB57BEEAAB574DE14D1820DECEE5 |

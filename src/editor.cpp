@@ -102,10 +102,29 @@ struct Editor
     {
         InvalidateRect(w, nullptr, FALSE);
     }
+    wstring adjustmentText(int i) const
+    {
+        int value = current.adjustments[i];
+        return i ? std::to_wstring(value) : std::format(L"{:.1f}°", value * .1);
+    }
+    void describeAdjustment(int i)
+    {
+        if (!accessibility)
+            return;
+        // Narrator reports the native trackbar position as a percentage, even for signed ranges.
+        auto track = controls.at(Track + i);
+        auto name = label(Track + i) + L" " + adjustmentText(i) + L". " + label(251);
+        if (SUCCEEDED(accessibility->SetHwndPropStr(track, static_cast<DWORD>(OBJID_CLIENT), CHILDID_SELF,
+                                                   PROPID_ACC_NAME, name.c_str())) && GetFocus() == track)
+            NotifyWinEvent(EVENT_OBJECT_NAMECHANGE, track, OBJID_CLIENT, CHILDID_SELF);
+    }
     void refresh()
     {
         for (int i = 0; i < 4; i++)
+        {
             SendMessage(controls.at(Track + i), TBM_SETPOS, TRUE, current.adjustments[i]);
+            describeAdjustment(i);
+        }
         SendMessage(controls.at(Aspect), CB_SETCURSEL, current.aspect, 0);
         EnableWindow(controls.at(Undo), !saving && !past.empty());
         EnableWindow(controls.at(Redo), !saving && !future.empty());
@@ -177,7 +196,7 @@ struct Editor
         if (!b)
             throw E_FAIL;
         controls[id] = b;
-        if (accessibility && (id == Aspect || id >= Track))
+        if (accessibility && id == Aspect)
             accessibility->SetHwndPropStr(b, static_cast<DWORD>(OBJID_CLIENT), CHILDID_SELF, PROPID_ACC_NAME,
                                           caption.c_str());
         SetWindowSubclass(b, controlProc, 1, DWORD_PTR(this));
@@ -326,11 +345,10 @@ struct Editor
         text(dc, {x, px(54), cw, px(81)}, label(Aspect), fg);
         for (int i = 0; i < 4; i++)
         {
-            int top = px(126 + i * 62), val = current.adjustments[i];
+            int top = px(126 + i * 62);
             RECT r{x, top, cw - px(16), top + px(26)};
             text(dc, r, label(Track + i), fg);
-            text(dc, r, i ? std::to_wstring(val) : std::format(L"{:.1f}°", val * .1), fg,
-                 DT_SINGLELINE | DT_RIGHT | DT_VCENTER);
+            text(dc, r, adjustmentText(i), fg, DT_SINGLELINE | DT_RIGHT | DT_VCENTER);
         }
         auto c = current.crop;
         text(dc, {x, px(372), cw - px(12), ch - px(102)}, label(232), fg, DT_WORDBREAK);
@@ -706,6 +724,8 @@ struct Editor
             invalidate();
             if (LOWORD(wp) != TB_THUMBTRACK)
                 finishSlider();
+            else
+                describeAdjustment(i);
             return TRUE;
         }
         case Saved:

@@ -23,6 +23,9 @@ struct Image
     UINT width = 0, height = 0, originalWidth = 0, originalHeight = 0, pages = 1, plays = 0;
     vector<Frame> frames;
     wstring info;
+    GUID container{};
+    FILETIME modified{};
+    DWORD fileBytes = 0;
     bool preview = false;
 };
 using Picture = std::shared_ptr<Image>;

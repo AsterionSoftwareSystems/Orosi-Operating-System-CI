@@ -1,4 +1,4 @@
-#include "image.hpp"
+#include "edit.hpp"
 #include <windowsx.h>
 #include <commctrl.h>
 #include <commdlg.h>
@@ -65,6 +65,7 @@ enum Cmd
     Custom,
     Details,
     Filename,
+    Edit,
     Thumb = 100
 };
 constexpr UINT Done = WM_APP + 1;
@@ -311,9 +312,9 @@ struct Viewer
                                0, 0, 0, w, nullptr, instance, nullptr);
         tips = CreateWindowEx(WS_EX_TOPMOST, TOOLTIPS_CLASS, nullptr, WS_POPUP | TTS_ALWAYSTIP | TTS_NOPREFIX, 0, 0,
                               0, 0, w, nullptr, instance, nullptr);
-        for (int id : vector<int>{Open, Prev, Next,   Rotate, Info,     Strip,       Slide,  Full, Minus,
-                                  Plus, Fit,  Actual, More,   BackPage, ForwardPage, Custom, 100,  101,
-                                  102,  103,  104,    105,    106,      107,         108})
+        for (int id : vector<int>{Open,  Edit, Prev, Next,   Rotate, Info,     Strip,       Slide,  Full,
+                                  Minus, Plus, Fit,  Actual, More,   BackPage, ForwardPage, Custom, 100,
+                                  101,   102,  103,  104,    105,    106,      107,         108})
         {
             labels[id] = tr(id);
             auto b = CreateWindowEx(0, L"BUTTON", labels[id].c_str(), WS_CHILD | BS_OWNERDRAW | WS_TABSTOP, 0, 0, 0,
@@ -398,9 +399,10 @@ struct Viewer
         else
             ShowWindow(panel, SW_HIDE);
         bool ok = bool(picture), pages = ok && picture->pages > 1;
-        position(Open, px(12), px(8), 100, 38, !full);
-        position(Rotate, px(119), px(8), 40, 38, !full, ok);
-        position(Slide, px(163), px(8), 40, 38, !full && width >= px(490), total() > 1);
+        position(Open, px(12), px(8), 84, 38, !full);
+        position(Edit, px(102), px(8), 80, 38, !full, canEdit());
+        position(Rotate, px(187), px(8), 40, 38, !full, ok);
+        position(Slide, px(231), px(8), 40, 38, !full && width >= px(490), total() > 1);
         position(Info, width - px(143), px(8), 40, 38, !full, !path.empty());
         position(Full, width - px(99), px(8), 40, 38, !full);
         position(More, width - px(55), px(8), 40, 38, !full);
@@ -454,9 +456,9 @@ struct Viewer
         ScreenToClient(b.hwndItem, &p);
         bool over = PtInRect(&r, p) && IsWindowEnabled(b.hwndItem);
         bool thumb = id >= Thumb;
-        bool selected = id == Open || (id == Info && info) || (id == Strip && strip && slots) ||
-                        (id == Slide && slide) || (id == Fit && fit && picture) ||
-                        (thumb && first + id - Thumb == index);
+        bool selected = (id == Open && !canEdit()) || (id == Edit && canEdit()) || (id == Info && info) ||
+                        (id == Strip && strip && slots) || (id == Slide && slide) ||
+                        (id == Fit && fit && picture) || (thumb && first + id - Thumb == index);
         bool down = b.itemState & ODS_SELECTED;
         COLORREF color = down ? muted : over ? hot : selected ? accent : base;
         COLORREF ink = (b.itemState & ODS_DISABLED) ? (hc ? GetSysColor(COLOR_GRAYTEXT) : RGB(135, 143, 156))
@@ -494,7 +496,7 @@ struct Viewer
             else
                 text(dc, r, std::to_wstring(k + 1), ink, font);
         }
-        else if (id == Open || id == Custom || id == Actual)
+        else if (id == Open || id == Edit || id == Custom || id == Actual)
         {
             wchar_t name[80]{};
             GetWindowText(b.hwndItem, name, 80);
@@ -596,7 +598,7 @@ struct Viewer
         if (full)
             return;
         if (width > px(560) && !path.empty())
-            text(dc, {px(215), 0, width - px(156), px(54)},
+            text(dc, {px(282), 0, width - px(156), px(54)},
                  path.empty() ? L"Orosi Photos" : PathFindFileName(path.c_str()), fg, font);
         if (info)
             text(dc, {area.right + px(16), area.top, width, area.top + px(52)}, tr(Details), fg, heading, DT_LEFT);
@@ -985,6 +987,7 @@ struct Viewer
         bool file = !path.empty();
         add(Open, L"\tCtrl+O");
         add(NewWindow, L"\tCtrl+N");
+        add(Edit, L"\tCtrl+E", canEdit());
         sep();
         add(Copy, L"\tCtrl+C", bool(picture));
         add(Path, L"\tCtrl+Shift+C", file);
@@ -1013,6 +1016,10 @@ struct Viewer
         DestroyMenu(m);
         if (result)
             command(result);
+    }
+    bool canEdit() const
+    {
+        return picture && !picture->preview && picture->frames.size() == 1 && picture->pages == 1;
     }
     void command(int id)
     {
@@ -1090,6 +1097,23 @@ struct Viewer
             if (picture && page + 1 < picture->pages)
                 load(index, page + 1);
             break;
+        case Edit: {
+            if (!canEdit())
+            {
+                if (picture)
+                    MessageBox(w, tr(245).c_str(), L"Orosi Photos", MB_ICONINFORMATION);
+                break;
+            }
+            if (full)
+                fullscreen();
+            background.clear();
+            auto result = editImage(w, picture, path, angle, dark);
+            if (!result.empty())
+                open(result);
+            else
+                queue();
+            break;
+        }
         case Rotate:
             if (picture)
             {
@@ -1202,6 +1226,9 @@ struct Viewer
         case 'N':
             if (ctrl)
                 cmd = NewWindow;
+            break;
+        case 'E':
+            cmd = Edit;
             break;
         case 'R':
             cmd = ctrl ? Retry : Rotate;

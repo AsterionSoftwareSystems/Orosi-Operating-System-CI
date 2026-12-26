@@ -1,0 +1,756 @@
+#include "edit.hpp"
+#include <windowsx.h>
+#include <commctrl.h>
+#include <initguid.h>
+#include <oleacc.h>
+#include <shlobj.h>
+#include <shlwapi.h>
+#include <dwmapi.h>
+#include <algorithm>
+#include <cmath>
+#include <format>
+#include <thread>
+#include <map>
+#include <string_view>
+
+namespace photos
+{
+namespace
+{
+enum
+{
+    Turn = 200,
+    FlipX,
+    FlipY,
+    Aspect,
+    Reset,
+    Undo,
+    Redo,
+    SaveCopy,
+    Overwrite,
+    CancelEdit,
+    ClearCrop,
+    Track = 220
+};
+constexpr UINT Saved = WM_APP + 21;
+constexpr int templateId = 202;
+struct Editor
+{
+    HWND w{};
+    const Image &image;
+    const wstring &path;
+    bool dark;
+    EditState current, initial, before;
+    vector<EditState> past, future;
+    wstring result, pending;
+    std::thread writer;
+    bool saving = false, sliding = false, dragging = false, moving = false;
+    int dpi = 96, side = 0, cw = 0, ch = 0;
+    POINT anchor{};
+    RECT photo{};
+    COLORREF base{}, fg{}, stage{}, hot{}, accent{};
+    HBRUSH surface{};
+    HFONT font{};
+    std::map<int, HWND> controls;
+    vector<DWORD> cache, shaded;
+    ComPtr<IAccPropServices> accessibility;
+    EditState cached;
+    int cacheW = 0, cacheH = 0;
+    Editor(const Image &i, const wstring &file, bool night, int degrees) : image(i), path(file), dark(night)
+    {
+        current.turns = degrees / 90;
+        current.selectAspect(image, 0);
+        initial = current;
+    }
+    ~Editor()
+    {
+        if (writer.joinable())
+            writer.join();
+        DeleteObject(font);
+        DeleteObject(surface);
+    }
+    int px(int n) const
+    {
+        return MulDiv(n, dpi, 96);
+    }
+    wstring label(int id) const
+    {
+        wchar_t buf[300]{};
+        LoadString(GetModuleHandle(nullptr), id, buf, 300);
+        return buf;
+    }
+    int width() const
+    {
+        return current.width(image);
+    }
+    int height() const
+    {
+        return current.height(image);
+    }
+    bool replaceable() const
+    {
+        auto ext = PathFindExtension(path.c_str());
+        return (image.container == GUID_ContainerFormatPng && !_wcsicmp(ext, L".png")) ||
+               (image.container == GUID_ContainerFormatJpeg &&
+                (!_wcsicmp(ext, L".jpeg") || !_wcsicmp(ext, L".jpg")));
+    }
+    void error()
+    {
+        MessageBox(w, label(244).c_str(), L"Orosi Photos", MB_ICONWARNING);
+    }
+    void invalidate()
+    {
+        InvalidateRect(w, nullptr, FALSE);
+    }
+    void refresh()
+    {
+        for (int i = 0; i < 4; i++)
+            SendMessage(controls.at(Track + i), TBM_SETPOS, TRUE, current.adjustments[i]);
+        SendMessage(controls.at(Aspect), CB_SETCURSEL, current.aspect, 0);
+        EnableWindow(controls.at(Undo), !saving && !past.empty());
+        EnableWindow(controls.at(Redo), !saving && !future.empty());
+        EnableWindow(controls.at(Overwrite),
+                     !saving && replaceable() && (current != initial || initial.turns != 0));
+        invalidate();
+    }
+    void push(vector<EditState> &stack, EditState state)
+    {
+        if (stack.size() == 80)
+            stack.erase(stack.begin());
+        stack.push_back(state);
+    }
+    void changed(EditState old)
+    {
+        if (current != old)
+        {
+            push(past, old);
+            future.clear();
+        }
+        refresh();
+    }
+    void finishSlider()
+    {
+        if (sliding)
+        {
+            sliding = false;
+            changed(before);
+        }
+    }
+    void history(bool undo)
+    {
+        auto &source = undo ? past : future;
+        auto &dest = undo ? future : past;
+        if (source.empty())
+            return;
+        push(dest, current);
+        current = source.back();
+        source.pop_back();
+        refresh();
+    }
+    static LRESULT CALLBACK controlProc(HWND b, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR, DWORD_PTR ref)
+    {
+        auto self = reinterpret_cast<Editor *>(ref);
+        if (msg == WM_KEYDOWN && GetKeyState(VK_CONTROL) < 0 && (wp == 'Z' || wp == 'Y' || wp == 'S'))
+        {
+            PostMessage(self->w, WM_COMMAND,
+                        wp == 'S'                                ? SaveCopy
+                        : wp == 'Y' || GetKeyState(VK_SHIFT) < 0 ? Redo
+                                                                 : Undo,
+                        0);
+            return 0;
+        }
+        if (msg == WM_MOUSEMOVE)
+        {
+            TRACKMOUSEEVENT t{sizeof t, TME_LEAVE, b, 0};
+            TrackMouseEvent(&t);
+            InvalidateRect(b, nullptr, FALSE);
+        }
+        else if (msg == WM_MOUSELEAVE)
+            InvalidateRect(b, nullptr, FALSE);
+        return DefSubclassProc(b, msg, wp, lp);
+    }
+    void make(int id, PCWSTR kind, DWORD flags)
+    {
+        auto caption = label(id);
+        HWND b = CreateWindowEx(0, kind, caption.c_str(), WS_VISIBLE | WS_CHILD | WS_TABSTOP | flags, 0, 0, 0, 0, w,
+                                HMENU(INT_PTR(id)), GetModuleHandle(nullptr), nullptr);
+        if (!b)
+            throw E_FAIL;
+        controls[id] = b;
+        if (accessibility && (id == Aspect || id >= Track))
+            accessibility->SetHwndPropStr(b, static_cast<DWORD>(OBJID_CLIENT), CHILDID_SELF, PROPID_ACC_NAME,
+                                          caption.c_str());
+        SetWindowSubclass(b, controlProc, 1, DWORD_PTR(this));
+    }
+    void fonts()
+    {
+        auto old = font;
+        font = CreateFont(-px(14), 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0,
+                          L"Segoe UI");
+        for (auto [id, b] : controls)
+            SendMessage(b, WM_SETFONT, WPARAM(font), TRUE);
+        DeleteObject(old);
+    }
+    void init()
+    {
+        CoCreateInstance(CLSID_AccPropServices, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&accessibility));
+        dpi = GetDpiForWindow(w);
+        HIGHCONTRAST hc{sizeof hc};
+        SystemParametersInfo(SPI_GETHIGHCONTRAST, sizeof hc, &hc, 0);
+        bool high = hc.dwFlags & HCF_HIGHCONTRASTON;
+        base = high ? GetSysColor(COLOR_WINDOW) : dark ? RGB(34, 37, 44) : RGB(248, 249, 252);
+        stage = high ? base : dark ? RGB(20, 22, 27) : RGB(228, 233, 240);
+        fg = high ? GetSysColor(COLOR_WINDOWTEXT) : dark ? RGB(246, 248, 252) : RGB(24, 35, 44);
+        hot = high ? GetSysColor(COLOR_BTNFACE) : dark ? RGB(59, 69, 83) : RGB(212, 225, 242);
+        accent = high ? GetSysColor(COLOR_HIGHLIGHT) : RGB(0, 101, 173);
+        surface = CreateSolidBrush(base);
+        BOOL night = dark;
+        DwmSetWindowAttribute(w, 20, &night, sizeof night);
+        DwmSetWindowAttribute(w, 35, &base, sizeof base);
+        SetWindowText(w, (label(42) + L"   ·   " + PathFindFileName(path.c_str())).c_str());
+        for (int id = Turn; id <= ClearCrop; id++)
+            if (id != Aspect)
+                make(id, L"BUTTON", BS_OWNERDRAW);
+        make(Aspect, L"COMBOBOX", CBS_DROPDOWNLIST | WS_VSCROLL);
+        for (int i = 0; i < 11; i++)
+        {
+            PCWSTR ratios[] = {L"",      L"",       L"1 : 1",  L"4 : 3", L"3 : 4", L"3 : 2",
+                               L"2 : 3", L"16 : 9", L"9 : 16", L"5 : 4", L"4 : 5"};
+            auto text = i < 2 ? label(230 + i) : wstring(ratios[i]);
+            SendMessage(controls.at(Aspect), CB_ADDSTRING, 0, LPARAM(text.c_str()));
+        }
+        for (int i = 0; i < 4; i++)
+        {
+            make(Track + i, TRACKBAR_CLASS, TBS_HORZ | TBS_NOTICKS | TBS_TOOLTIPS);
+            int max = i ? 100 : 450;
+            SendMessage(controls.at(Track + i), TBM_SETRANGE, TRUE, MAKELPARAM(-max, max));
+            SendMessage(controls.at(Track + i), TBM_SETPAGESIZE, 0, 10);
+        }
+        fonts();
+        MONITORINFO mi{sizeof mi};
+        GetMonitorInfo(MonitorFromWindow(GetParent(w), MONITOR_DEFAULTTONEAREST), &mi);
+        RECT r = mi.rcWork;
+        int ww = std::min(px(1110), int(r.right - r.left)), hh = std::min(px(742), int(r.bottom - r.top));
+        SetWindowPos(w, nullptr, r.left + (r.right - r.left - ww) / 2, r.top + (r.bottom - r.top - hh) / 2, ww, hh,
+                     SWP_NOZORDER);
+        layout();
+        refresh();
+    }
+    void layout()
+    {
+        if (controls.size() != 15)
+            return;
+        RECT r;
+        GetClientRect(w, &r);
+        cw = r.right;
+        ch = r.bottom;
+        side = cw - px(284);
+        int x = side + px(16), gap = px(6), span = px(252), half = (span - gap) / 2;
+        auto place = [&](int id, int left, int top, int wide, int high) {
+            MoveWindow(controls.at(id), left, top, wide, high, TRUE);
+        };
+        place(Undo, px(14), px(10), px(102), px(34));
+        place(Redo, px(122), px(10), px(96), px(34));
+        place(Reset, side - px(122), px(10), px(108), px(34));
+        place(Turn, x, px(14), px(62), px(36));
+        place(FlipX, x + px(68), px(14), px(90), px(36));
+        place(FlipY, x + px(164), px(14), px(88), px(36));
+        place(Aspect, x, px(86), half, px(290));
+        place(ClearCrop, x + half + gap, px(82), half, px(32));
+        for (int i = 0; i < 4; i++)
+            place(Track + i, x, px(154 + i * 62), span, px(29));
+        place(SaveCopy, x, ch - px(98), span, px(38));
+        place(Overwrite, x, ch - px(52), half, px(36));
+        place(CancelEdit, x + half + gap, ch - px(52), half, px(36));
+        invalidate();
+    }
+    static void fill(HDC dc, RECT r, COLORREF c)
+    {
+        SetDCBrushColor(dc, c);
+        FillRect(dc, &r, HBRUSH(GetStockObject(DC_BRUSH)));
+    }
+    void text(HDC dc, RECT r, const wstring &value, COLORREF ink, UINT flags = DT_LEFT | DT_VCENTER | DT_SINGLELINE)
+    {
+        auto old = SelectObject(dc, font);
+        SetTextColor(dc, ink);
+        SetBkMode(dc, TRANSPARENT);
+        DrawText(dc, value.c_str(), -1, &r, flags | DT_NOPREFIX | DT_END_ELLIPSIS);
+        SelectObject(dc, old);
+    }
+    void button(const DRAWITEMSTRUCT &b)
+    {
+        auto dc = b.hDC;
+        auto r = b.rcItem;
+        POINT p;
+        GetCursorPos(&p);
+        ScreenToClient(b.hwndItem, &p);
+        bool primary = b.CtlID == SaveCopy, disabled = b.itemState & ODS_DISABLED,
+             over = !disabled && PtInRect(&r, p);
+        fill(dc, r, base);
+        auto brush = SelectObject(dc, GetStockObject(DC_BRUSH));
+        auto pen = SelectObject(dc, GetStockObject(NULL_PEN));
+        bool highlight = (b.itemState & ODS_SELECTED) || (primary && !disabled);
+        SetDCBrushColor(dc, highlight ? accent : over ? hot : stage);
+        RoundRect(dc, 0, 0, r.right, r.bottom, px(12), px(12));
+        SelectObject(dc, brush);
+        SelectObject(dc, pen);
+        text(dc, r, label(b.CtlID),
+             disabled    ? RGB(133, 139, 151)
+             : highlight ? RGB(255, 255, 255)
+                         : fg,
+             DT_VCENTER | DT_SINGLELINE | DT_CENTER);
+        if (b.itemState & ODS_FOCUS)
+        {
+            InflateRect(&r, -3, -3);
+            DrawFocusRect(dc, &r);
+        }
+    }
+    RECT selection() const
+    {
+        auto c = current.crop;
+        auto X = [&](int v) { return photo.left + MulDiv(v, photo.right - photo.left, width()); };
+        auto Y = [&](int v) { return photo.top + MulDiv(v, photo.bottom - photo.top, height()); };
+        return {X(c.x), Y(c.y), X(c.x + c.w), Y(c.y + c.h)};
+    }
+    void paint(HDC dc)
+    {
+        RECT all{0, 0, cw, ch};
+        fill(dc, all, base);
+        int x = side + px(16);
+        text(dc, {x, px(54), cw, px(81)}, label(Aspect), fg);
+        for (int i = 0; i < 4; i++)
+        {
+            int top = px(126 + i * 62), val = current.adjustments[i];
+            RECT r{x, top, cw - px(16), top + px(26)};
+            text(dc, r, label(Track + i), fg);
+            text(dc, r, i ? std::to_wstring(val) : std::format(L"{:.1f}°", val * .1), fg,
+                 DT_SINGLELINE | DT_RIGHT | DT_VCENTER);
+        }
+        auto c = current.crop;
+        text(dc, {x, px(372), cw - px(12), ch - px(102)}, label(232), fg, DT_WORDBREAK);
+        text(dc, {px(14), ch - px(42), side - px(10), ch},
+             saving ? label(233) : std::format(L"{} × {} px   ·   {}", c.w, c.h, label(234)), fg);
+        RECT area{0, px(54), side, ch - px(42)};
+        fill(dc, area, stage);
+        int aw = side - px(34), ah = area.bottom - area.top - px(34);
+        if (aw <= 0 || ah <= 0)
+            return;
+        double factor = std::min(double(aw) / width(), double(ah) / height());
+        int pw = std::max(1, int(std::round(width() * factor))),
+            ph = std::max(1, int(std::round(height() * factor)));
+        int left = (side - pw) / 2, top = area.top + (area.bottom - area.top - ph) / 2;
+        photo = {left, top, left + pw, top + ph};
+        double down = std::max(1., std::sqrt(double(pw) * ph / 1000000.));
+        int rw = std::max(1, int(pw / down)), rh = std::max(1, int(ph / down));
+        auto signature = current;
+        signature.crop = {};
+        signature.aspect = 0;
+        if (cacheW != rw || cacheH != rh || signature != cached)
+        {
+            cache = preview(image, current, rw, rh);
+            cached = signature;
+            cacheW = rw;
+            cacheH = rh;
+        }
+        BITMAPINFO bi{};
+        bi.bmiHeader = {sizeof(BITMAPINFOHEADER), rw, -rh, 1, 32, BI_RGB};
+        auto pixels = cache.data();
+        if (c.w != width() || c.h != height())
+        {
+            // Dim only the excluded pixels. Keep the resampled preview cached during drags.
+            shaded = cache;
+            int x0 = MulDiv(c.x, rw, width()), x1 = MulDiv(c.x + c.w, rw, width());
+            int y0 = MulDiv(c.y, rh, height()), y1 = MulDiv(c.y + c.h, rh, height());
+            for (int row = 0; row < rh; ++row)
+            {
+                auto line = shaded.data() + row * rw;
+                bool inside = row >= y0 && row < y1;
+                for (int j = 0; j < (inside ? x0 : rw); ++j)
+                    line[j] = (line[j] >> 1) & 0x7f7f7f;
+                if (inside)
+                    for (int j = x1; j < rw; ++j)
+                        line[j] = (line[j] >> 1) & 0x7f7f7f;
+            }
+            pixels = shaded.data();
+        }
+        StretchDIBits(dc, left, top, pw, ph, 0, 0, rw, rh, pixels, &bi, DIB_RGB_COLORS, SRCCOPY);
+        RECT box = selection();
+        auto border = CreatePen(PS_SOLID, px(1), RGB(255, 255, 255));
+        auto p = SelectObject(dc, border);
+        auto b = SelectObject(dc, GetStockObject(NULL_BRUSH));
+        Rectangle(dc, box.left, box.top, box.right, box.bottom);
+        if (dragging || current.crop != Crop{0, 0, width(), height()})
+        {
+            for (int i = 1; i <= 2; i++)
+            {
+                int dx = box.left + (box.right - box.left) * i / 3, dy = box.top + (box.bottom - box.top) * i / 3;
+                MoveToEx(dc, dx, box.top, nullptr);
+                LineTo(dc, dx, box.bottom);
+                MoveToEx(dc, box.left, dy, nullptr);
+                LineTo(dc, box.right, dy);
+            }
+        }
+        SelectObject(dc, p);
+        DeleteObject(border);
+        SelectObject(dc, b);
+        for (auto a : {box.left, box.right})
+            for (auto d : {box.top, box.bottom})
+            {
+                int l = px(5);
+                fill(dc, {a - l, d - l, a + l, d + l}, RGB(255, 255, 255));
+                --l;
+                fill(dc, {a - l, d - l, a + l, d + l}, accent);
+            }
+    }
+
+    POINT source(POINT p) const
+    {
+        return {std::clamp(MulDiv(p.x - photo.left, width(), photo.right - photo.left), 0, width()),
+                std::clamp(MulDiv(p.y - photo.top, height(), photo.bottom - photo.top), 0, height())};
+    }
+    void start(POINT p)
+    {
+        RECT hit = photo;
+        InflateRect(&hit, px(10), px(10));
+        if (!PtInRect(&hit, p) || IsRectEmpty(&photo))
+            return;
+        finishSlider();
+        before = current;
+        anchor = source(p);
+        dragging = true;
+        moving = false;
+        SetCapture(w);
+        auto box = selection();
+        auto c = current.crop;
+        for (int right : {0, 1})
+            for (int bottom : {0, 1})
+            {
+                if (std::abs(p.x - (right ? box.right : box.left)) <= px(12) &&
+                    std::abs(p.y - (bottom ? box.bottom : box.top)) <= px(12))
+                {
+                    anchor = {c.x + (right ? 0 : c.w), c.y + (bottom ? 0 : c.h)};
+                    return;
+                }
+            }
+        moving = PtInRect(&box, p) && (c.w < width() || c.h < height());
+    }
+    void move(POINT p)
+    {
+        if (!dragging)
+            return;
+        POINT end = source(p);
+        auto c = before.crop;
+        if (moving)
+        {
+            c.x = std::clamp(c.x + int(end.x - anchor.x), 0, width() - c.w);
+            c.y = std::clamp(c.y + int(end.y - anchor.y), 0, height() - c.h);
+        }
+        else
+        {
+            int dx = end.x - anchor.x, dy = end.y - anchor.y;
+            if (!dx || !dy)
+                return;
+            c.w = std::abs(dx);
+            c.h = std::abs(dy);
+            double r = current.ratio(image);
+            if (r > 0)
+            {
+                if (c.w > c.h * r)
+                    c.w = std::max(1, int(std::round(c.h * r)));
+                else
+                    c.h = std::max(1, int(std::round(c.w / r)));
+            }
+            c.x = anchor.x - (dx < 0 ? c.w : 0);
+            c.y = anchor.y - (dy < 0 ? c.h : 0);
+        }
+        current.crop = c;
+        invalidate();
+    }
+    wstring choose()
+    {
+        ComPtr<IFileSaveDialog> dialog;
+        checkHR(CoCreateInstance(CLSID_FileSaveDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dialog)));
+        COMDLG_FILTERSPEC types[] = {{L"PNG", L"*.png"}, {L"JPEG", L"*.jpg;*.jpeg"}};
+        checkHR(dialog->SetFileTypes(2, types));
+        checkHR(dialog->SetDefaultExtension(L"png"));
+        checkHR(dialog->SetOptions(FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST | FOS_DONTADDTORECENT |
+                                   FOS_STRICTFILETYPES | FOS_NOTESTFILECREATE));
+        dialog->SetTitle(label(237).c_str());
+        ComPtr<IShellItem> parent;
+        if (SUCCEEDED(SHCreateItemFromParsingName(folder(path).c_str(), nullptr, IID_PPV_ARGS(&parent))))
+            dialog->SetFolder(parent.Get());
+        wstring name = PathFindFileName(path.c_str());
+        name.resize(name.find_last_of('.') == wstring::npos ? name.size() : name.find_last_of('.'));
+        checkHR(dialog->SetFileName((name + L" - " + label(238)).c_str()));
+        auto hr = dialog->Show(w);
+        if (hr == HRESULT_FROM_WIN32(ERROR_CANCELLED))
+            return {};
+        checkHR(hr);
+        ComPtr<IShellItem> item;
+        checkHR(dialog->GetResult(&item));
+        PWSTR file = nullptr;
+        checkHR(item->GetDisplayName(SIGDN_FILESYSPATH, &file));
+        wstring dest = file;
+        CoTaskMemFree(file);
+        auto ext = PathFindExtension(dest.c_str());
+        if (PathFileExists(dest.c_str()) ||
+            (_wcsicmp(ext, L".png") && _wcsicmp(ext, L".jpg") && _wcsicmp(ext, L".jpeg")))
+        {
+            MessageBox(w, label(239).c_str(), L"Orosi Photos", MB_ICONWARNING);
+            return {};
+        }
+        return dest;
+    }
+    void save(bool replace)
+    {
+        if (replace)
+        {
+            if (!replaceable() || MessageBox(w, (label(236) + L"\n\n" + path).c_str(), L"Orosi Photos",
+                                             MB_YESNO | MB_DEFBUTTON2 | MB_ICONWARNING) != IDYES)
+                return;
+            pending = path;
+        }
+        else
+        {
+            pending = choose();
+            if (pending.empty())
+                return;
+        }
+        writer = std::thread([this, replace, state = current] {
+            HRESULT hr = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+            if (SUCCEEDED(hr))
+            {
+                try
+                {
+                    exportImage(image, state, pending, replace);
+                }
+                catch (...)
+                {
+                    hr = E_FAIL;
+                }
+                CoUninitialize();
+            }
+            PostMessage(w, Saved, SUCCEEDED(hr), 0);
+        });
+        saving = true;
+        for (auto [id, b] : controls)
+            EnableWindow(b, FALSE);
+        invalidate();
+    }
+    void command(int id, int code)
+    {
+        if (saving || dragging)
+            return;
+        if (id == Aspect && code != CBN_SELCHANGE)
+            return;
+        if (id != Aspect && code != BN_CLICKED)
+            return;
+        finishSlider();
+        auto old = current;
+        switch (id)
+        {
+        case IDCANCEL:
+        case CancelEdit:
+            if (current == initial || MessageBox(w, label(235).c_str(), L"Orosi Photos",
+                                                 MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION) == IDYES)
+                EndDialog(w, IDCANCEL);
+            return;
+        case Turn:
+            current.rotate(image);
+            break;
+        case FlipX:
+        case FlipY:
+            current.mirror(image, id == FlipX);
+            break;
+        case Aspect:
+            current.selectAspect(image, int(SendMessage(controls.at(Aspect), CB_GETCURSEL, 0, 0)));
+            break;
+        case ClearCrop:
+            current.selectAspect(image, 0);
+            break;
+        case Reset:
+            current = initial;
+            break;
+        case Undo:
+        case Redo:
+            history(id == Undo);
+            return;
+        case SaveCopy:
+        case Overwrite:
+            save(id == Overwrite);
+            return;
+        default:
+            return;
+        }
+        changed(old);
+    }
+    INT_PTR event(UINT msg, WPARAM wp, LPARAM lp)
+    {
+        POINT p{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
+        switch (msg)
+        {
+        case WM_INITDIALOG:
+            init();
+            return TRUE;
+        case WM_GETMINMAXINFO: {
+            auto mm = reinterpret_cast<MINMAXINFO *>(lp);
+            mm->ptMinTrackSize = {px(680), px(590)};
+            return TRUE;
+        }
+        case WM_SIZE:
+            if (wp != SIZE_MINIMIZED)
+                layout();
+            return TRUE;
+        case WM_DPICHANGED: {
+            dpi = LOWORD(wp);
+            fonts();
+            auto r = reinterpret_cast<RECT *>(lp);
+            SetWindowPos(w, nullptr, r->left, r->top, r->right - r->left, r->bottom - r->top, SWP_NOZORDER);
+            layout();
+            return TRUE;
+        }
+        case WM_ERASEBKGND:
+            return TRUE;
+        case WM_CTLCOLORSTATIC:
+            SetTextColor(HDC(wp), fg);
+            SetBkColor(HDC(wp), base);
+            return INT_PTR(surface);
+        case WM_DRAWITEM: {
+            auto &b = *reinterpret_cast<DRAWITEMSTRUCT *>(lp);
+            if (b.CtlType != ODT_BUTTON)
+                return FALSE;
+            button(b);
+            return TRUE;
+        }
+        case WM_PAINT: {
+            PAINTSTRUCT ps;
+            HDC dc = BeginPaint(w, &ps);
+            HDC mem = CreateCompatibleDC(dc);
+            auto bmp = CreateCompatibleBitmap(dc, cw, ch);
+            auto old = SelectObject(mem, bmp);
+            try
+            {
+                if (cw > 0 && ch > 0 && mem && bmp)
+                {
+                    paint(mem);
+                    BitBlt(dc, 0, 0, cw, ch, mem, 0, 0, SRCCOPY);
+                }
+            }
+            catch (...)
+            {
+                fill(dc, ps.rcPaint, base);
+            }
+            SelectObject(mem, old);
+            DeleteObject(bmp);
+            DeleteDC(mem);
+            EndPaint(w, &ps);
+            return TRUE;
+        }
+        case WM_COMMAND:
+            command(LOWORD(wp), HIWORD(wp));
+            return TRUE;
+        case WM_DESTROY:
+            if (accessibility)
+                for (auto [id, b] : controls)
+                    if (id == Aspect || id >= Track)
+                        accessibility->ClearHwndProps(b, static_cast<DWORD>(OBJID_CLIENT), CHILDID_SELF,
+                                                      &PROPID_ACC_NAME, 1);
+            return TRUE;
+        case WM_CLOSE:
+            command(IDCANCEL, 0);
+            return TRUE;
+        case WM_LBUTTONDOWN:
+            if (!saving)
+                start(p);
+            return TRUE;
+        case WM_MOUSEMOVE:
+            move(p);
+            return TRUE;
+        case WM_LBUTTONUP:
+            if (dragging)
+            {
+                move(p);
+                ReleaseCapture();
+            }
+            return TRUE;
+        case WM_CAPTURECHANGED:
+            if (dragging)
+            {
+                dragging = false;
+                changed(before);
+            }
+            return TRUE;
+        case WM_HSCROLL: {
+            if (saving || !lp)
+                return FALSE;
+            int i = GetDlgCtrlID(HWND(lp)) - Track;
+            if (i < 0 || i > 3)
+                return FALSE;
+            if (!sliding)
+            {
+                before = current;
+                sliding = true;
+            }
+            current.adjustments[i] = int(SendMessage(HWND(lp), TBM_GETPOS, 0, 0));
+            invalidate();
+            if (LOWORD(wp) != TB_THUMBTRACK)
+                finishSlider();
+            return TRUE;
+        }
+        case Saved:
+            writer.join();
+            saving = false;
+            if (wp)
+            {
+                result = pending;
+                EndDialog(w, IDOK);
+            }
+            else
+            {
+                for (auto [id, b] : controls)
+                    EnableWindow(b, TRUE);
+                refresh();
+                error();
+            }
+            return TRUE;
+        }
+        return FALSE;
+    }
+    static INT_PTR CALLBACK proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
+    {
+        auto e = reinterpret_cast<Editor *>(GetWindowLongPtr(hwnd, DWLP_USER));
+        if (msg == WM_INITDIALOG)
+        {
+            e = reinterpret_cast<Editor *>(lp);
+            SetWindowLongPtr(hwnd, DWLP_USER, lp);
+            e->w = hwnd;
+        }
+        if (!e)
+            return FALSE;
+        try
+        {
+            return e->event(msg, wp, lp);
+        }
+        catch (...)
+        {
+            if (msg == WM_INITDIALOG)
+                EndDialog(hwnd, -1);
+            else if (msg == WM_COMMAND)
+                e->error();
+            return TRUE;
+        }
+    }
+};
+} // namespace
+wstring editImage(HWND owner, const Picture &picture, const wstring &path, int angle, bool dark)
+{
+    Picture hold = picture;
+    wstring original = path;
+    Editor e(*hold, original, dark, angle);
+    auto rc =
+        DialogBoxParam(GetModuleHandle(nullptr), MAKEINTRESOURCE(templateId), owner, Editor::proc, LPARAM(&e));
+    if (rc == -1)
+        throw E_FAIL;
+    return e.result;
+}
+} // namespace photos

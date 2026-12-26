@@ -164,6 +164,9 @@ Picture decode(const wstring &path, UINT page, UINT thumb, Cancel cancel, bool p
         throw WINCODEC_ERR_BADIMAGE;
     bool gif = format == GUID_ContainerFormatGif;
     auto im = std::make_shared<Image>();
+    im->container = format;
+    im->modified = attr.ftLastWriteTime;
+    im->fileBytes = attr.nFileSizeLow;
     if (format == GUID_ContainerFormatTiff)
         im->pages = n;
     if (format == GUID_ContainerFormatIco)

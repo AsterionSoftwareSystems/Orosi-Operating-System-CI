@@ -15,7 +15,7 @@ cmake --install build --config Release --prefix release/x64
 .\release\x64\OrosiPhotos.exe --software "C:\Windows\Web\Wallpaper\ThemeA\img20.jpg"
 ```
 
-Para x86, sustituir tres valores. Usar Win32, build32 y release/x86. Sin Pillow, verificar pruebas omitidas. La suite completa contiene cinco.
+Para x86, sustituir tres valores. Usar Win32, build32 y release/x86. Sin Pillow, verificar pruebas omitidas. La suite completa contiene seis.
 
 ## Distribución e integración
 
@@ -52,6 +52,7 @@ $p.ExitCode
 | Zoom | Rueda, +, −, porcentaje |
 | Desplazar | Arrastrar, Ctrl+flechas |
 | Girar vista | R |
+| Editar imagen | E o Ctrl+E |
 | Páginas TIFF | RePág / AvPág |
 | Pantalla completa | F11, Esc para salir |
 | Presentación cada cuatro segundos | F5 |
@@ -62,7 +63,19 @@ $p.ExitCode
 | Tema, aplicación externa, píxeles nítidos | Más, clic derecho |
 | Recorrer controles | Tab, Mayús+Tab, Entrar |
 
-La rotación afecta únicamente la vista. Copiar incluye la rotación visible. Papelera limitada a discos fijos. Renombrar evita sobrescribir archivos existentes.
+R gira únicamente la vista. Copiar incluye la rotación visible. Papelera limitada a discos fijos. Renombrar evita sobrescribir archivos existentes.
+
+## Edición nativa
+
+Abrir **Editar** con Ctrl+E. Requiere imagen estática a resolución completa. Excluye animaciones, TIFF multipágina y previsualizaciones reducidas.
+
+1. Elegir proporción libre, original o predefinida. Arrastrar para marcar el recorte. Ajustar las esquinas o moverlo. «Sin recorte» recupera el encuadre.
+2. Girar por pasos de 90°. Voltear horizontal o verticalmente. Enderezar hasta ±45°. Se amplía para evitar esquinas vacías.
+3. Ajustar brillo, contraste y saturación. Ctrl+Z deshace, Ctrl+Y rehace. Historial máximo de 80 estados. Restablecer recupera la vista inicial.
+4. **Guardar copia** utiliza Ctrl+S. Elegir PNG o JPEG. Requiere nombre nuevo. PNG conserva transparencia. JPEG aplica fondo blanco y calidad 95 %.
+5. **Sobrescribir** admite PNG y JPEG compatibles. Requiere confirmación con «No» predeterminado. Comprueba tamaño y fecha originales. Codifica primero un archivo temporal. Después solicita reemplazo mediante ReplaceFileW.
+
+Las exportaciones omiten metadatos originales. Usan píxeles normalizados de ocho bits. JPEG implica recompresión con pérdidas. Conservar copias para archivo fotográfico.
 
 ## Formatos y límites
 
@@ -76,6 +89,19 @@ La rotación afecta únicamente la vista. Copiar incluye la rotación visible. P
 - Hasta 50 000 entradas o aproximadamente ocho millones de caracteres. Se omiten enlaces y archivos desconectados. Hasta 24 miniaturas de 144 píxeles. Una precarga estática hasta 12 MP.
 - Cancelación cooperativa entre operaciones WIC. Los códecs ejecutan dentro del proceso. Memoria interna y bloqueos externos quedan fuera del presupuesto propio.
 - Direct2D intenta aceleración primero. Ante fallo cambia a software. El parámetro --software fuerza esa ruta.
+
+## Diagnóstico opcional de códecs
+
+Ejecutar desde la carpeta del proyecto. Las dependencias Python son exclusivas de pruebas. Usar un entorno de pruebas separado.
+
+```powershell
+python -m pip install Pillow numpy pillow-heif tifffile rawpy
+python tests/optional.py build/optional
+.\build\Release\codec_probe.exe build/optional
+.\build32\Release\codec_probe.exe build/optional
+```
+
+El diagnóstico enumera componentes WIC. Después intenta decodificar cada muestra. Cero confirma las cuatro muestras. Uno indica soporte incompleto. Dos indica error de preparación. No instala extensiones de Windows.
 
 ## Integración futura
 

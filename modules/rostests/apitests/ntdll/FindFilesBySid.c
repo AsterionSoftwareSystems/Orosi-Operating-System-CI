@@ -14,7 +14,12 @@
 #endif
 
 typedef struct { ULONG Restart; UCHAR Sid[SECURITY_MAX_SID_SIZE]; } T_FIND_INPUT;
-typedef struct { ULONG NextEntryOffset, FileIndex, FileNameLength; WCHAR FileName[1]; } T_FIND_OUTPUT;
+/* FILE_FS_CONTROL_INFORMATION and its quota tracking flag, which the user-mode headers lack */
+typedef struct { LARGE_INTEGER FreeSpaceStartFiltering, FreeSpaceThreshold, FreeSpaceStopFiltering, DefaultQuotaThreshold, DefaultQuotaLimit; ULONG FileSystemControlFlags; } T_FS_CONTROL;
+#define T_VC_QUOTA_TRACK 0x00000001
+
+/* FILE_NAME_INFORMATION entries, each 8-aligned */
+typedef struct { ULONG FileNameLength; WCHAR FileName[1]; } T_FIND_OUTPUT;
 
 static NTSTATUS Find(HANDLE h, T_FIND_INPUT *In, ULONG InLength, PVOID Out, ULONG OutLength, size_t *Returned)
 {
@@ -26,18 +31,31 @@ static NTSTATUS Find(HANDLE h, T_FIND_INPUT *In, ULONG InLength, PVOID Out, ULON
     return Status;
 }
 
-static void Dump(PUCHAR Buffer, size_t Returned)
+/* Prints the entries and checks them against the expected names, in order */
+static void CheckNames(PCSTR What, PUCHAR Buffer, size_t Returned, PCWSTR *Names, ULONG Count)
 {
-    ULONG Offset = 0;
+    size_t Offset = 0;
+    ULONG Seen = 0;
+
     while (Offset + FIELD_OFFSET(T_FIND_OUTPUT, FileName) <= Returned)
     {
         T_FIND_OUTPUT *Entry = (T_FIND_OUTPUT *)(Buffer + Offset);
-        trace("  entry @%lu next %lu index %lx len %lu '%.*ls'\n", Offset, Entry->NextEntryOffset, Entry->FileIndex,
-              Entry->FileNameLength, (int)(Entry->FileNameLength / 2), Entry->FileName);
-        if (!Entry->NextEntryOffset) break;
-        Offset += Entry->NextEntryOffset;
+        size_t Size = (FIELD_OFFSET(T_FIND_OUTPUT, FileName) + Entry->FileNameLength + 7) & ~(size_t)7;
+
+        trace("%s: entry @%Iu len %lu '%.*ls'\n", What, Offset, Entry->FileNameLength, (int)(Entry->FileNameLength / 2), Entry->FileName);
+        if (Seen < Count)
+            ok(Entry->FileNameLength == wcslen(Names[Seen]) * sizeof(WCHAR) &&
+               !memcmp(Entry->FileName, Names[Seen], Entry->FileNameLength),
+               "%s: entry %lu '%.*ls', expected '%ls'\n", What, Seen, (int)(Entry->FileNameLength / 2), Entry->FileName, Names[Seen]);
+        Seen++;
+        Offset += Size;
     }
+    ok(Seen == Count, "%s: %lu entries, expected %lu\n", What, Seen, Count);
+    ok(Offset == Returned, "%s: entries end at %Iu, info %Iu\n", What, Offset, Returned);
 }
+
+/* The expected status: Windows 11 answers every SID with no quota entry when the volume tracks no quotas */
+#define ok_find(Status, Tracked, Expected) ok_hex(Status, (Tracked) ? (Expected) : STATUS_NO_QUOTAS_FOR_ACCOUNT)
 
 static BOOL SetOwner(PCWSTR Path, PSID Sid)
 {
@@ -59,10 +77,15 @@ START_TEST(FindFilesBySid)
     UCHAR UserBuffer[sizeof(TOKEN_USER) + SECURITY_MAX_SID_SIZE];
     TOKEN_USER *User = (TOKEN_USER *)UserBuffer;
     T_FIND_INPUT In;
-    ULONG SidLength, Calls;
+    ULONG SidLength;
     size_t Returned;
     NTSTATUS Status;
     HANDLE Token, hDir, hFile;
+    T_FS_CONTROL Control;
+    IO_STATUS_BLOCK Iosb;
+    BOOL Tracked;
+    static PCWSTR All[] = { L"sub", L"mine.txt", L"sub\\deep.txt" }, First[] = { L"sub" }, Second[] = { L"mine.txt" };
+    static PCWSTR InSub[] = { L"", L"deep.txt" };
     DWORD Length;
     LPWSTR SidText = NULL;
 
@@ -92,45 +115,53 @@ START_TEST(FindFilesBySid)
     ok(hDir != INVALID_HANDLE_VALUE, "open dir failed: %lu\n", GetLastError());
     if (hDir == INVALID_HANDLE_VALUE) goto Cleanup;
 
+    /* Quota tracking decides the answers; a volume that reports no quota control tracks none */
+    Status = NtQueryVolumeInformationFile(hDir, &Iosb, &Control, sizeof(Control), FileFsControlInformation);
+    Tracked = NT_SUCCESS(Status) && (Control.FileSystemControlFlags & T_VC_QUOTA_TRACK);
+    trace("quota control: 0x%lx flags %lx, tracked %d\n", Status, NT_SUCCESS(Status) ? Control.FileSystemControlFlags : 0, Tracked);
+
     RtlZeroMemory(&In, sizeof(In));
     In.Restart = 1;
     RtlCopyMemory(In.Sid, User->User.Sid, SidLength);
 
-    /* Whole answer, then the next call */
-    for (Calls = 0; Calls < 8; Calls++)
-    {
-        Status = Find(hDir, &In, FIELD_OFFSET(T_FIND_INPUT, Sid) + SidLength, Buffer, sizeof(Buffer), &Returned);
-        trace("call %lu restart %lu: 0x%lx info %Iu\n", Calls, In.Restart, Status, Returned);
-        /* The caller's own SID has no quota entry on a volume without quota tracking */
-        ok_hex(Status, STATUS_NO_QUOTAS_FOR_ACCOUNT);
-        ok(Returned == 0, "info %Iu\n", Returned);
-        if (!NT_SUCCESS(Status)) break;
-        Dump(Buffer, Returned);
-        if (Returned == 0) break;
-        In.Restart = 0;
-    }
+    /* Whole answer in record order, the sub directory's file by its relative path; then the end */
+    Status = Find(hDir, &In, FIELD_OFFSET(T_FIND_INPUT, Sid) + SidLength, Buffer, sizeof(Buffer), &Returned);
+    trace("whole answer: 0x%lx info %Iu\n", Status, Returned);
+    ok_find(Status, Tracked, STATUS_SUCCESS);
+    if (Status == STATUS_SUCCESS)
+        CheckNames("whole answer", Buffer, Returned, All, ARRAYSIZE(All));
+    In.Restart = 0;
+    Status = Find(hDir, &In, FIELD_OFFSET(T_FIND_INPUT, Sid) + SidLength, Buffer, sizeof(Buffer), &Returned);
+    trace("next call: 0x%lx info %Iu\n", Status, Returned);
+    ok_find(Status, Tracked, STATUS_SUCCESS);
+    if (Status == STATUS_SUCCESS)
+        ok(Returned == 0, "next call: info %Iu\n", Returned);
 
-    /* Short buffers */
+    /* Short buffers: nothing fits, then one entry per call */
     In.Restart = 1;
     Status = Find(hDir, &In, FIELD_OFFSET(T_FIND_INPUT, Sid) + SidLength, Buffer, 8, &Returned);
     trace("output 8 bytes: 0x%lx info %Iu\n", Status, Returned);
-    ok_hex(Status, STATUS_NO_QUOTAS_FOR_ACCOUNT);
+    ok_find(Status, Tracked, STATUS_BUFFER_TOO_SMALL);
     Status = Find(hDir, &In, FIELD_OFFSET(T_FIND_INPUT, Sid) + SidLength, Buffer, 24, &Returned);
     trace("output 24 bytes: 0x%lx info %Iu\n", Status, Returned);
-    ok_hex(Status, STATUS_NO_QUOTAS_FOR_ACCOUNT);
-    if (NT_SUCCESS(Status)) Dump(Buffer, Returned);
+    ok_find(Status, Tracked, STATUS_SUCCESS);
+    if (Status == STATUS_SUCCESS)
+        CheckNames("output 24 bytes", Buffer, Returned, First, ARRAYSIZE(First));
     In.Restart = 0;
     Status = Find(hDir, &In, FIELD_OFFSET(T_FIND_INPUT, Sid) + SidLength, Buffer, 24, &Returned);
     trace("output 24 bytes again: 0x%lx info %Iu\n", Status, Returned);
-    ok_hex(Status, STATUS_NO_QUOTAS_FOR_ACCOUNT);
-    if (NT_SUCCESS(Status)) Dump(Buffer, Returned);
+    ok_find(Status, Tracked, STATUS_SUCCESS);
+    if (Status == STATUS_SUCCESS)
+        CheckNames("output 24 bytes again", Buffer, Returned, Second, ARRAYSIZE(Second));
+
+    /* Short input */
     In.Restart = 1;
     Status = Find(hDir, &In, 4, Buffer, sizeof(Buffer), &Returned);
     trace("input 4 bytes: 0x%lx info %Iu\n", Status, Returned);
-    ok_hex(Status, STATUS_NO_QUOTAS_FOR_ACCOUNT);
+    ok_find(Status, Tracked, STATUS_INVALID_USER_BUFFER);
     Status = Find(hDir, &In, FIELD_OFFSET(T_FIND_INPUT, Sid) + 8, Buffer, sizeof(Buffer), &Returned);
     trace("input cuts the SID: 0x%lx info %Iu\n", Status, Returned);
-    ok_hex(Status, STATUS_NO_QUOTAS_FOR_ACCOUNT);
+    ok_find(Status, Tracked, STATUS_INVALID_USER_BUFFER);
     CloseHandle(hDir);
 
     /* Other handles: without FILE_READ_DATA, a file, the sub directory */
@@ -139,7 +170,9 @@ START_TEST(FindFilesBySid)
     {
         Status = Find(hDir, &In, FIELD_OFFSET(T_FIND_INPUT, Sid) + SidLength, Buffer, sizeof(Buffer), &Returned);
         trace("dir without read data: 0x%lx info %Iu\n", Status, Returned);
-    ok_hex(Status, STATUS_NO_QUOTAS_FOR_ACCOUNT);
+        ok_find(Status, Tracked, STATUS_SUCCESS);
+        if (Status == STATUS_SUCCESS)
+            CheckNames("dir without read data", Buffer, Returned, All, ARRAYSIZE(All));
         CloseHandle(hDir);
     }
     hFile = CreateFileW(A, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
@@ -153,14 +186,16 @@ START_TEST(FindFilesBySid)
     hDir = OpenDir(Sub, FILE_READ_DATA | FILE_READ_ATTRIBUTES | SYNCHRONIZE);
     if (hDir != INVALID_HANDLE_VALUE)
     {
+        /* The directory searched is listed too, by the empty path */
         Status = Find(hDir, &In, FIELD_OFFSET(T_FIND_INPUT, Sid) + SidLength, Buffer, sizeof(Buffer), &Returned);
         trace("sub directory: 0x%lx info %Iu\n", Status, Returned);
-    ok_hex(Status, STATUS_NO_QUOTAS_FOR_ACCOUNT);
-        if (NT_SUCCESS(Status)) Dump(Buffer, Returned);
+        ok_find(Status, Tracked, STATUS_SUCCESS);
+        if (Status == STATUS_SUCCESS)
+            CheckNames("sub directory", Buffer, Returned, InSub, ARRAYSIZE(InSub));
         CloseHandle(hDir);
     }
 
-    /* Administrators has a quota entry; files keep owner id 0 without quota tracking */
+    /* Administrators owns the directory and other.txt */
     hDir = OpenDir(Dir, FILE_READ_DATA | FILE_READ_ATTRIBUTES | SYNCHRONIZE);
     if (hDir != INVALID_HANDLE_VALUE)
     {
@@ -173,10 +208,12 @@ START_TEST(FindFilesBySid)
             RtlCopyMemory(In.Sid, Admins, GetLengthSid(Admins));
             Status = Find(hDir, &In, FIELD_OFFSET(T_FIND_INPUT, Sid) + GetLengthSid(Admins), Buffer, sizeof(Buffer), &Returned);
             trace("Administrators: 0x%lx info %Iu\n", Status, Returned);
-            if (NT_SUCCESS(Status) && Status != STATUS_NO_QUOTAS_FOR_ACCOUNT)
-                Dump(Buffer, Returned);
-            Status = Find(hDir, &In, FIELD_OFFSET(T_FIND_INPUT, Sid) + GetLengthSid(Admins), Buffer, 8, &Returned);
-            trace("Administrators, output 8 bytes: 0x%lx info %Iu\n", Status, Returned);
+            ok_find(Status, Tracked, STATUS_SUCCESS);
+            if (Status == STATUS_SUCCESS)
+            {
+                static PCWSTR AdminNames[] = { L"", L"other.txt" };
+                CheckNames("Administrators", Buffer, Returned, AdminNames, ARRAYSIZE(AdminNames));
+            }
             FreeSid(Admins);
         }
         CloseHandle(hDir);

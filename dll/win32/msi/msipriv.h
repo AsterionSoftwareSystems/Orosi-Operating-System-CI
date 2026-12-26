@@ -440,6 +440,9 @@ typedef struct tagMSIPACKAGE
     UINT   LastActionResult;
     UINT   action_progress_increment;
     HANDLE log_file;
+    DWORD log_mode;
+    DWORD log_as;
+    BOOL own_log;
 
     struct list classes;
     struct list extensions;
@@ -475,6 +478,7 @@ typedef struct tagMSIPACKAGE
     msi_dialog *dialog;
 #ifdef __REACTOS__
     struct basic_ui *basic_ui;
+    HKEY classes_root[2]; /* of the user, of the machine */
 #endif
     LPWSTR next_dialog;
     float center_x;
@@ -1081,6 +1085,12 @@ extern DWORD gUIFilterRecord;
 extern LPVOID gUIContext;
 extern LPVOID gUIContextRecord;
 extern WCHAR *gszLogFile;
+extern DWORD gLogFileMode;
+extern DWORD gLogFileAttributes;
+
+#define MSI_LOG_NEVER 0x80000000
+extern BOOL msi_open_log( MSIPACKAGE *package, const WCHAR *path, DWORD mode, DWORD disposition );
+extern INT msi_process_message_as( MSIPACKAGE *package, INSTALLMESSAGE type, MSIRECORD *record, DWORD log_as );
 extern HINSTANCE msi_hInstance;
 
 /* action related functions */
@@ -1156,6 +1166,7 @@ extern void msi_set_shell_folders(MSIPACKAGE *package);
 extern BOOL msi_process_is_administrator(void);
 extern BOOL msi_registers_through_service(MSIPACKAGE *package);
 extern UINT msi_service_register_product(MSIPACKAGE *package);
+extern DWORD msi_get_estimated_size(MSIPACKAGE *package);
 struct service_batch;
 extern struct service_batch *msi_service_open_batch(MSIPACKAGE *package, BOOL features);
 extern UINT msi_service_add_component(struct service_batch *batch, const WCHAR *component, const WCHAR *keypath,
@@ -1173,6 +1184,7 @@ extern void msi_elevated_disconnect(MSIPACKAGE *package);
 extern INT msi_elevated_message(MSIPACKAGE *package, INSTALLMESSAGE type, MSIRECORD *record);
 extern BOOL msi_discard_empty_change(MSIPACKAGE *package);
 extern UINT msi_check_machine_rights(MSIPACKAGE *package, int error);
+extern HKEY msi_get_classes_root(MSIPACKAGE *package);
 extern const WCHAR *msi_get_root_key(MSIPACKAGE *package, INT root, HKEY *root_key);
 extern REGSAM msi_get_registry_view(const MSICOMPONENT *comp);
 extern void msi_save_state(MSIPACKAGE *package);
@@ -1223,6 +1235,10 @@ extern BOOL msi_move_file( MSIPACKAGE *, const WCHAR *, const WCHAR *, DWORD );
 extern BYTE *msi_get_file_version_info( MSIPACKAGE *, const WCHAR * );
 extern BOOL msi_create_full_path( MSIPACKAGE *, const WCHAR * );
 extern DWORD msi_get_disk_file_size( MSIPACKAGE *, const WCHAR * );
+#ifdef __REACTOS__
+extern BOOL msi_retry_disk_full(MSIPACKAGE *, const WCHAR *, DWORD);
+extern UINT msi_check_disk_space(MSIPACKAGE *);
+#endif
 extern VS_FIXEDFILEINFO *msi_get_disk_file_version( MSIPACKAGE *, const WCHAR * );
 extern UINT msi_get_filehash( MSIPACKAGE *, const WCHAR *, MSIFILEHASHINFO * );
 extern WCHAR *msi_get_font_file_version( MSIPACKAGE *,

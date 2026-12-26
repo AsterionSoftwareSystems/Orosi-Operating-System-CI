@@ -183,6 +183,8 @@ typedef struct _USBPORT_TIMESYNC_CONTEXT {
 #define ENDPOINT_FLAG_OPENED        0x00000200
 #define ENDPOINT_FLAG_CLOSED        0x00000400
 
+#define USBPORT_ENDPOINT_REMOVE_TIMEOUT_MS 100
+
 /* UsbdFlags Flags (URB) */
 #define USBD_FLAG_ALLOCATED_MDL      0x00000002
 #define USBD_FLAG_NOT_ISO_TRANSFER   0x00000010
@@ -311,6 +313,8 @@ typedef struct _USBPORT_ENDPOINT {
   USBPORT_ENDPOINT_PROPERTIES EndpointProperties;
   ULONG EndpointWorker;
   ULONG FrameNumber;
+  ULONG AbortTicks;
+  ULONG AbortFrame;
   /* Locks */
   KSPIN_LOCK EndpointSpinLock;
   KIRQL EndpointOldIrql;
@@ -450,6 +454,11 @@ typedef struct _USBPORT_TT_CLEAR_RUNDOWN {
   BOOLEAN WorkerActive;
 } USBPORT_TT_CLEAR_RUNDOWN, *PUSBPORT_TT_CLEAR_RUNDOWN;
 
+#define USBPORT_CONTROLLER_GONE    0x00000001
+#define USBPORT_CONTROLLER_FAILED  0x00000002
+
+#define USBPORT_ABORT_LIMIT_MS     5000
+
 typedef struct _USBPORT_DEVICE_EXTENSION {
   USBPORT_COMMON_DEVICE_EXTENSION CommonExtension;
   ULONG Flags;
@@ -587,6 +596,7 @@ typedef struct _USBPORT_DEVICE_EXTENSION {
       PVOID DumpContext;
       PUSBPORT_TT_CLEAR_RUNDOWN TtClearRundown;
       PVOID KeyboardContext;
+      LONG IsControllerGone;
     } Aux;
   };
 #else
@@ -601,6 +611,7 @@ typedef struct _USBPORT_DEVICE_EXTENSION {
       PVOID DumpContext;
       PUSBPORT_TT_CLEAR_RUNDOWN TtClearRundown;
       PVOID KeyboardContext;
+      LONG IsControllerGone;
     } Aux;
   };
 #endif
@@ -851,7 +862,7 @@ typedef struct _USB2_HC_EXTENSION {
 } USB2_HC_EXTENSION, *PUSB2_HC_EXTENSION;
 
 typedef struct _USB2_REBALANCE {
-  PUSB2_TT_ENDPOINT RebalanceEndpoint[USB2_FRAMES - 2];
+  PUSB2_TT_ENDPOINT RebalanceEndpoint[USB2_FRAMES - 1];
 } USB2_REBALANCE, *PUSB2_REBALANCE;
 
 /* usbport.c */
@@ -860,6 +871,32 @@ NTAPI
 USBPORT_USBDStatusToNtStatus(
   IN PURB Urb,
   IN USBD_STATUS USBDStatus);
+
+VOID
+NTAPI
+USBPORT_CheckAbortLimit(
+  IN PDEVICE_OBJECT FdoDevice);
+
+VOID
+NTAPI
+USBPORT_IsrDpcHandler(
+  IN PDEVICE_OBJECT FdoDevice,
+  IN BOOLEAN IsDpcHandler);
+
+NTSTATUS
+NTAPI
+USBPORT_GetSetConfigSpaceData(
+  IN PDEVICE_OBJECT FdoDevice,
+  IN BOOLEAN IsReadData,
+  IN PVOID Buffer,
+  IN ULONG Offset,
+  IN ULONG Length);
+
+BOOLEAN
+NTAPI
+USBPORT_QueryFrameNumber(
+  IN PUSBPORT_DEVICE_EXTENSION FdoExtension,
+  OUT PULONG FrameNumber);
 
 NTSTATUS
 NTAPI
@@ -1224,6 +1261,11 @@ USBPORT_HandleSelectInterface(
   IN PIRP Irp,
   IN PURB Urb);
 
+VOID
+NTAPI
+USBPORT_CloseDevices(
+  IN PDEVICE_OBJECT FdoDevice);
+
 NTSTATUS
 NTAPI
 USBPORT_RemoveDevice(
@@ -1321,6 +1363,11 @@ NTAPI
 USBPORT_IsEndpointOnList(
   IN PUSBPORT_DEVICE_EXTENSION FdoExtension,
   IN PUSBPORT_ENDPOINT Endpoint);
+
+VOID
+NTAPI
+USBPORT_FinishEndpointRemoval(
+  IN PDEVICE_OBJECT FdoDevice);
 
 BOOLEAN
 NTAPI

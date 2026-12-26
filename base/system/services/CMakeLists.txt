@@ -17,6 +17,7 @@ list(APPEND SOURCE
     rpcserver.c
     security.c
     services.c
+    sessionchange.c
     trigger.c
     services.h
     ${CMAKE_CURRENT_BINARY_DIR}/svcctl_s.c)

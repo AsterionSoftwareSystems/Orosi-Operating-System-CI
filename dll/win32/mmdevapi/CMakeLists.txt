@@ -11,13 +11,16 @@ list(APPEND SOURCE
     client.c
     devenum.c
     main.c
-    reactos_session.c
     session.c
     spatialaudio.c
     mmdevapi_private.h
     unixlib.h
     precomp.h
     ${CMAKE_CURRENT_BINARY_DIR}/mmdevapi_stubs.c)
+
+if(NOT OROSI_AUDIO_CLIENT)
+    list(APPEND SOURCE reactos_session.c)
+endif()
 
 if(NOT ARCH STREQUAL "arm")
     list(APPEND SOURCE
@@ -55,27 +58,44 @@ if(OROSI_AUDIO_CLIENT)
             ___chkstk_ms __chkstk_ms __chkstk _chkstk _alloca
             reactos_wdmaud_path
             # made from orosiaudio.idl
-            AudioClose AudioConnect AudioDisconnect AudioFind AudioGiveBack AudioOpen AudioOrder AudioTake
+            AudioClose AudioConnect AudioDisconnect AudioFind AudioGiveBack AudioJoin AudioOpen AudioOrder AudioTake AudioVolumes
+            AudioSessionChange AudioSessionList AudioSessionOpen AudioLevels
+            AudioSessionRead AudioSessionSetText AudioSessionText AudioSessionNotices
+            orosi_audio_session_object
             AcquireSRWLockExclusive
             CloseHandle
+            CoInitializeEx
+            CoTaskMemFree
             CreateEventW
             CreateFileW
+            CreateThread
             DeviceIoControl
+            GetCurrentProcess
             GetLastError
+            GetModuleHandleExW
             GetProcessHeap
             GetTickCount64
             HeapAlloc
             HeapFree
             MapViewOfFile
+            QueryFullProcessImageNameW
             QueryPerformanceCounter
             QueryPerformanceFrequency
+            RegCloseKey
+            RegCreateKeyExW
+            RegOpenKeyExW
+            RegQueryValueExW
+            RegSetValueExW
             ReleaseSRWLockExclusive
             RpcBindingFree
             RpcBindingFromStringBindingW
             RpcBindingSetAuthInfoExW
             RpcSsDestroyClientContext
             RtlDllShutdownInProgress
-            UnmapViewOfFile)
+            SetEvent
+            UnmapViewOfFile
+            WaitForMultipleObjects
+            malloc)
 endif()
 
 list(APPEND PCH_SKIP_SOURCE

@@ -14,7 +14,11 @@ interface OrosiAudio
 {
     const unsigned long OROSI_AUDIO_VERSION = 1;
 
+    /* One call after the other */
     typedef [context_handle] void *AUDIO_PROGRAM;
+
+    /* The same handle for calls that may wait for a slow device: they hold up none of the others. Only for [in] */
+    typedef [context_handle_noserialize] void *AUDIO_PROGRAM_WAITING;
 
     typedef struct _AUDIO_OPEN
     {
@@ -41,19 +45,82 @@ interface OrosiAudio
         wchar_t Name[300];
     } AUDIO_NAME;
 
+    typedef struct _AUDIO_SESSION_OPEN
+    {
+        wchar_t Device[64];          /* IMMDevice::GetId */
+        unsigned char Guid[16];
+        unsigned long Channels;
+        unsigned long Volume;        /* 32-bit float from 0 to 1. This and Mute count only for a new session */
+        unsigned long Mute;
+    } AUDIO_SESSION_OPEN;
+
+    typedef struct _AUDIO_SESSION
+    {
+        unsigned hyper Version;      /* grows with every change */
+        unsigned long ProcessId;
+        unsigned long State;         /* AudioSessionState */
+        unsigned long Channels;
+        unsigned long Volume;        /* 32-bit floats from 0 to 1 */
+        unsigned long Mute;
+        unsigned long Levels[8];     /* 32-bit floats from 0 to 1, one for each channel */
+        unsigned char Guid[16];
+        unsigned char Group[16];
+        unsigned long SameUser;      /* 1 if the caller runs as the same user */
+        unsigned long Names;         /* how often each was set: name, icon, volume and mute, channels */
+        unsigned long Icons;
+        unsigned long Volumes;
+        unsigned long LevelSets;
+        unsigned char Context[16];   /* of the last change. All changes from version ContextFrom on had the same */
+        unsigned long LevelSet;      /* the channel that was set last, 0xFFFFFFFF for all */
+        unsigned long Reserved;
+        unsigned hyper ContextFrom;
+    } AUDIO_SESSION;
+
     /* All return an HRESULT, or in a program a positive number if the call itself failed */
     [comm_status, fault_status] long AudioConnect([in] handle_t Binding, [in] unsigned long Version, [out] AUDIO_PROGRAM *Program);
-    [comm_status, fault_status] long AudioOpen([in] AUDIO_PROGRAM Program, [in] const AUDIO_OPEN *Request, [out] AUDIO_OPENED *Reply);
+    [comm_status, fault_status] long AudioOpen([in] AUDIO_PROGRAM_WAITING Program, [in] const AUDIO_OPEN *Request, [out] AUDIO_OPENED *Reply);
 
     /* The number stands for this device as long as the service runs, also when the device goes and comes back */
     [comm_status, fault_status] long AudioFind([in] AUDIO_PROGRAM Program, [in] const AUDIO_NAME *Name, [out] unsigned long *Endpoint);
 
-    /* Order: 1 start, 2 stop, 3 reset, 4 volume (Value is a float from 0 to 1), 5 event (Value is a handle of the caller) */
+    /* Order: 1 start, 2 stop, 3 reset, 4 look (only says whether the stream is still there), 5 event (Value is a handle of the caller) */
     [comm_status, fault_status] long AudioOrder([in] AUDIO_PROGRAM Program, [in] unsigned hyper Stream, [in] unsigned long Order, [in] unsigned long Value);
+
+    /* The volumes of the stream alone. One 32-bit float from 0 to 1 for each channel of its format. The others are 1 */
+    [comm_status, fault_status] long AudioVolumes([in] AUDIO_PROGRAM Program, [in] unsigned hyper Stream, [in] const unsigned long Volumes[8]);
     [comm_status, fault_status] long AudioClose([in] AUDIO_PROGRAM Program, [in] unsigned hyper Stream);
 
     /* Before a program opens the device itself, to play alone. Shared streams on it end */
-    [comm_status, fault_status] long AudioTake([in] AUDIO_PROGRAM Program, [in] unsigned long Endpoint);
+    [comm_status, fault_status] long AudioTake([in] AUDIO_PROGRAM_WAITING Program, [in] unsigned long Endpoint);
     [comm_status, fault_status] long AudioGiveBack([in] AUDIO_PROGRAM Program, [in] unsigned long Endpoint);
+
+    /* A session is the streams of a program with the same GUID on one device. Its number is never used again. A number that
+       is wrong and one that the caller may not use give the same answer */
+    [comm_status, fault_status] long AudioSessionOpen([in] AUDIO_PROGRAM Program, [in] const AUDIO_SESSION_OPEN *Request, [out] unsigned hyper *Session);
+
+    /* The stream has the volume of this session too from now on. Both belong to the caller */
+    [comm_status, fault_status] long AudioJoin([in] AUDIO_PROGRAM Program, [in] unsigned hyper Stream, [in] unsigned hyper Session);
+
+    /* Numbers after After, in order. Fewer than 32: that was all */
+    [comm_status, fault_status] long AudioSessionList([in] AUDIO_PROGRAM Program, [in] const wchar_t Device[64], [in] unsigned hyper After, [out] unsigned hyper Sessions[32], [out] unsigned long *Count);
+    [comm_status, fault_status] long AudioSessionRead([in] AUDIO_PROGRAM Program, [in] unsigned hyper Session, [out] AUDIO_SESSION *Reply);
+
+    /* Peaks of the last period for level meters, 32-bit floats. With a session: its own, before its volumes. With 0: of
+       everything that this device plays, for programs that may record it */
+    [comm_status, fault_status] long AudioLevels([in] AUDIO_PROGRAM Program, [in] unsigned hyper Session, [in] const wchar_t Device[64], [out] unsigned long *Channels, [out] unsigned long Peaks[8]);
+
+    /* Kind: 1 path of the program, 2 name, 3 icon, 4 device */
+    [comm_status, fault_status] long AudioSessionText([in] AUDIO_PROGRAM Program, [in] unsigned hyper Session, [in] unsigned long Kind, [out] wchar_t Text[260]);
+
+    /* Kind: 1 volume, 2 mute, 3 volume of the channel Index, 4 volumes of all channels, 5 group (a GUID),
+       6 whether the program plays or records without the service. 5 and 6 only for the program itself */
+    [comm_status, fault_status] long AudioSessionChange([in] AUDIO_PROGRAM Program, [in] unsigned hyper Session, [in] unsigned long Kind, [in] unsigned long Index, [in] const unsigned long Values[8], [in] const unsigned char Context[16]);
+
+    /* Kind: 2 name, 3 icon. Only for the program itself */
+    [comm_status, fault_status] long AudioSessionSetText([in] AUDIO_PROGRAM Program, [in] unsigned hyper Session, [in] unsigned long Kind, [in] const wchar_t Text[260], [in] const unsigned char Context[16]);
+
+    /* Event is a handle of the caller. It is set when a session that the caller may see is new, different or gone. The list and
+       the version say what it is. A second event replaces the first */
+    [comm_status, fault_status] long AudioSessionNotices([in] AUDIO_PROGRAM Program, [in] unsigned long Event);
     [comm_status, fault_status] long AudioDisconnect([in, out] AUDIO_PROGRAM *Program);
 }

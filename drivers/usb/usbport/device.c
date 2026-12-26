@@ -44,6 +44,13 @@ USBPORT_SendSetupPacket(IN PUSBPORT_DEVICE_HANDLE DeviceHandle,
            TransferedLen,
            pUSBDStatus);
 
+    if (DeviceHandle->PipeHandle.Flags & PIPE_HANDLE_FLAG_CLOSED)
+    {
+        if (pUSBDStatus)
+            *pUSBDStatus = USBD_STATUS_DEVICE_GONE;
+        return USBPORT_USBDStatusToNtStatus(NULL, USBD_STATUS_DEVICE_GONE);
+    }
+
     KeInitializeEvent(&Event, NotificationEvent, FALSE);
 
     Urb = ExAllocatePoolWithTag(NonPagedPool,
@@ -1225,8 +1232,12 @@ USBPORT_NotifyMiniportRemoveDevice(IN PDEVICE_OBJECT FdoDevice,
     FdoExtension = FdoDevice->DeviceExtension;
     Packet = &FdoExtension->MiniPortInterface->Packet;
 
-    if (!Packet->RemoveUsbDevice || DeviceHandle->IsRootHub)
+    if (!Packet->RemoveUsbDevice ||
+        DeviceHandle->IsRootHub ||
+        !(FdoExtension->Flags & USBPORT_FLAG_HC_STARTED))
+    {
         return;
+    }
 
     RtlZeroMemory(&Topology, sizeof(Topology));
     Topology.PortNumber = DeviceHandle->PortNumber;
@@ -1305,6 +1316,66 @@ USBPORT_DeviceHasTransfers(IN PDEVICE_OBJECT FdoDevice,
     return FALSE;
 }
 
+/* A USB 3 miniport is not asked to pause, its command would wait under the lock */
+static
+VOID
+USBPORT_NukeDeviceEndpoints(IN PDEVICE_OBJECT FdoDevice,
+                            IN PUSBPORT_DEVICE_HANDLE DeviceHandle)
+{
+    PUSBPORT_DEVICE_EXTENSION FdoExtension = FdoDevice->DeviceExtension;
+    PUSBPORT_REGISTRATION_PACKET Packet = &FdoExtension->MiniPortInterface->Packet;
+    PUSBPORT_PIPE_HANDLE PipeHandle;
+    PUSBPORT_ENDPOINT Endpoint;
+    PLIST_ENTRY HandleList;
+    BOOLEAN IsPaused = FALSE;
+    KIRQL OldIrql;
+
+    for (HandleList = DeviceHandle->PipeHandleList.Flink;
+         HandleList != &DeviceHandle->PipeHandleList;
+         HandleList = HandleList->Flink)
+    {
+        PipeHandle = CONTAINING_RECORD(HandleList, USBPORT_PIPE_HANDLE, PipeLink);
+        Endpoint = PipeHandle->Endpoint;
+
+        if ((PipeHandle->Flags & PIPE_HANDLE_FLAG_NULL_PACKET_SIZE) ||
+            !Endpoint ||
+            (Endpoint->Flags & (ENDPOINT_FLAG_NUKE | ENDPOINT_FLAG_ROOTHUB_EP0)) ||
+            (Packet->MiniPortFlags & USB_MINIPORT_FLAGS_USB3) ||
+            USBPORT_EndpointHasAsyncState(Endpoint, Packet))
+        {
+            continue;
+        }
+
+        KeAcquireSpinLock(&FdoExtension->MiniportSpinLock, &OldIrql);
+        Packet->SetEndpointState(FdoExtension->MiniPortExt, Endpoint + 1, USBPORT_ENDPOINT_PAUSED);
+        KeReleaseSpinLock(&FdoExtension->MiniportSpinLock, OldIrql);
+        IsPaused = TRUE;
+    }
+
+    /* The controller may use the endpoint until the frame after the next one begins */
+    if (IsPaused)
+        USBPORT_Wait(FdoDevice, 2);
+
+    for (HandleList = DeviceHandle->PipeHandleList.Flink;
+         HandleList != &DeviceHandle->PipeHandleList;
+         HandleList = HandleList->Flink)
+    {
+        PipeHandle = CONTAINING_RECORD(HandleList, USBPORT_PIPE_HANDLE, PipeLink);
+        Endpoint = PipeHandle->Endpoint;
+
+        if ((PipeHandle->Flags & PIPE_HANDLE_FLAG_NULL_PACKET_SIZE) ||
+            !Endpoint ||
+            USBPORT_EndpointHasAsyncState(Endpoint, Packet))
+        {
+            continue;
+        }
+
+        KeAcquireSpinLock(&Endpoint->EndpointSpinLock, &OldIrql);
+        Endpoint->Flags |= ENDPOINT_FLAG_NUKE;
+        KeReleaseSpinLock(&Endpoint->EndpointSpinLock, OldIrql);
+    }
+}
+
 VOID
 NTAPI
 USBPORT_AbortTransfers(IN PDEVICE_OBJECT FdoDevice,
@@ -1316,7 +1387,6 @@ USBPORT_AbortTransfers(IN PDEVICE_OBJECT FdoDevice,
     BOOLEAN Result;
     ULONG WaitCount;
     ULONG MaxWaitCount;
-    KIRQL OldIrql;
 
     DPRINT("USBPORT_AbortAllTransfers: ... \n");
 
@@ -1372,6 +1442,8 @@ USBPORT_AbortTransfers(IN PDEVICE_OBJECT FdoDevice,
             DPRINT1("USBPORT_AbortTransfers: still draining after %lu ms; retrying aborts\n",
                     WaitCount * 100);
 
+            USBPORT_NukeDeviceEndpoints(FdoDevice, DeviceHandle);
+
             HandleList = DeviceHandle->PipeHandleList.Flink;
 
             while (HandleList != &DeviceHandle->PipeHandleList)
@@ -1385,11 +1457,6 @@ USBPORT_AbortTransfers(IN PDEVICE_OBJECT FdoDevice,
                 if (!(PipeHandle->Flags & PIPE_HANDLE_FLAG_NULL_PACKET_SIZE) &&
                     PipeHandle->Endpoint)
                 {
-                    KeAcquireSpinLock(&PipeHandle->Endpoint->EndpointSpinLock, &OldIrql);
-                    if (!USBPORT_EndpointHasAsyncState(PipeHandle->Endpoint, &FdoExtension->MiniPortInterface->Packet))
-                        PipeHandle->Endpoint->Flags |= ENDPOINT_FLAG_NUKE;
-                    KeReleaseSpinLock(&PipeHandle->Endpoint->EndpointSpinLock, OldIrql);
-
                     /* Retry without bypassing hardware retirement. */
                     USBPORT_AbortEndpoint(FdoDevice, PipeHandle->Endpoint, NULL);
                 }
@@ -1520,6 +1587,15 @@ USBPORT_CreateDevice(IN OUT PUSB_DEVICE_HANDLE *pUsbdDeviceHandle,
                            FALSE);
 
         DPRINT1("USBPORT_CreateDevice: Not valid hub DeviceHandle\n");
+        return STATUS_DEVICE_NOT_CONNECTED;
+    }
+
+    if (!(FdoExtension->Flags & USBPORT_FLAG_HC_STARTED))
+    {
+        KeReleaseSemaphore(&FdoExtension->DeviceSemaphore,
+                           LOW_REALTIME_PRIORITY,
+                           1,
+                           FALSE);
         return STATUS_DEVICE_NOT_CONNECTED;
     }
 
@@ -2087,6 +2163,12 @@ USBPORT_InitializeDevice(IN PUSBPORT_DEVICE_HANDLE DeviceHandle,
                           FALSE,
                           NULL);
 
+    if (!(FdoExtension->Flags & USBPORT_FLAG_HC_STARTED))
+    {
+        Status = STATUS_DEVICE_NOT_CONNECTED;
+        goto ExitError;
+    }
+
     /* The miniport ResetDevice callback takes a ROOT port number. For a
      * device behind an external hub, PortNumber is hub-relative and would
      * alias an unrelated root-attached slot; those devices get a fresh slot
@@ -2637,6 +2719,79 @@ Exit:
     return USBPORT_USBDStatusToNtStatus(Urb, USBDStatus);
 }
 
+/* The caller holds the DeviceSemaphore. The device handles stay valid without pipes until USBPORT_RemoveDevice. */
+VOID
+NTAPI
+USBPORT_CloseDevices(IN PDEVICE_OBJECT FdoDevice)
+{
+    PUSBPORT_DEVICE_EXTENSION FdoExtension;
+    PUSBPORT_DEVICE_HANDLE DeviceHandle;
+    PUSBPORT_PIPE_HANDLE PipeHandle;
+    LIST_ENTRY DeviceList;
+    PLIST_ENTRY Entry;
+    PLIST_ENTRY Next;
+    KIRQL OldIrql;
+
+    FdoExtension = FdoDevice->DeviceExtension;
+    InitializeListHead(&DeviceList);
+
+    KeAcquireSpinLock(&FdoExtension->DeviceHandleSpinLock, &OldIrql);
+    for (Entry = FdoExtension->DeviceHandleList.Flink;
+         Entry != &FdoExtension->DeviceHandleList;
+         Entry = Next)
+    {
+        Next = Entry->Flink;
+        DeviceHandle = CONTAINING_RECORD(Entry, USBPORT_DEVICE_HANDLE, DeviceHandleLink);
+
+        if (!(DeviceHandle->Flags & DEVICE_HANDLE_FLAG_ROOTHUB))
+        {
+            RemoveEntryList(Entry);
+            InsertTailList(&DeviceList, Entry);
+        }
+    }
+    KeReleaseSpinLock(&FdoExtension->DeviceHandleSpinLock, OldIrql);
+
+    for (Entry = DeviceList.Flink; Entry != &DeviceList; Entry = Entry->Flink)
+    {
+        DeviceHandle = CONTAINING_RECORD(Entry, USBPORT_DEVICE_HANDLE, DeviceHandleLink);
+
+        USBPORT_AbortTransfers(FdoDevice, DeviceHandle);
+
+        while (InterlockedDecrement(&DeviceHandle->DeviceHandleLock) >= 0)
+        {
+            InterlockedIncrement(&DeviceHandle->DeviceHandleLock);
+            USBPORT_Wait(FdoDevice, 100);
+        }
+        InterlockedIncrement(&DeviceHandle->DeviceHandleLock);
+
+        for (Next = DeviceHandle->PipeHandleList.Flink;
+             Next != &DeviceHandle->PipeHandleList;
+             Next = DeviceHandle->PipeHandleList.Flink)
+        {
+            PipeHandle = CONTAINING_RECORD(Next, USBPORT_PIPE_HANDLE, PipeLink);
+
+            if (PipeHandle == &DeviceHandle->PipeHandle)
+            {
+                if (Next->Flink == &DeviceHandle->PipeHandleList)
+                    break;
+
+                PipeHandle = CONTAINING_RECORD(Next->Flink, USBPORT_PIPE_HANDLE, PipeLink);
+            }
+
+            USBPORT_CloseStaticStreamsInternal(FdoDevice, DeviceHandle, PipeHandle, FALSE);
+            USBPORT_ClosePipe(DeviceHandle, FdoDevice, PipeHandle);
+        }
+
+        USBPORT_NotifyMiniportRemoveDevice(FdoDevice, DeviceHandle);
+        USBPORT_ClosePipe(DeviceHandle, FdoDevice, &DeviceHandle->PipeHandle);
+    }
+
+    KeAcquireSpinLock(&FdoExtension->DeviceHandleSpinLock, &OldIrql);
+    while (!IsListEmpty(&DeviceList))
+        InsertTailList(&FdoExtension->DeviceHandleList, RemoveHeadList(&DeviceList));
+    KeReleaseSpinLock(&FdoExtension->DeviceHandleSpinLock, OldIrql);
+}
+
 NTSTATUS
 NTAPI
 USBPORT_RemoveDevice(IN PDEVICE_OBJECT FdoDevice,
@@ -2960,6 +3115,21 @@ USBPORT_RestoreDevice(IN PDEVICE_OBJECT FdoDevice,
                         MiniportCloseEndpoint(FdoDevice, Endpoint);
 
                         RtlZeroMemory(Endpoint + 1, Packet->MiniPortEndpointSize);
+
+                        if (!Endpoint->HeaderBuffer && Endpoint->EndpointProperties.BufferLength)
+                        {
+                            Endpoint->HeaderBuffer = USBPORT_AllocateCommonBuffer(FdoDevice,
+                                                                                  Endpoint->EndpointProperties.BufferLength);
+                            if (!Endpoint->HeaderBuffer)
+                            {
+                                Status = STATUS_INSUFFICIENT_RESOURCES;
+                                continue;
+                            }
+
+                            Endpoint->EndpointProperties.BufferVA = Endpoint->HeaderBuffer->VirtualAddress;
+                            Endpoint->EndpointProperties.BufferPA = Endpoint->HeaderBuffer->PhysicalAddress;
+                            Endpoint->EndpointProperties.BufferLength = Endpoint->HeaderBuffer->BufferLength;
+                        }
 
                         RtlZeroMemory((PVOID)Endpoint->EndpointProperties.BufferVA,
                                       Endpoint->EndpointProperties.BufferLength);

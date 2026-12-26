@@ -40,6 +40,7 @@
 #include "msi.h"
 #include "msidefs.h"
 #include "msipriv.h"
+#include "resource.h"
 #include "winuser.h"
 #include "winreg.h"
 #include "shlwapi.h"
@@ -499,11 +500,134 @@ static void rollback_file( MSIPACKAGE *package, MSIFILE *file )
 }
 #endif
 
+#ifdef __REACTOS__
+BOOL msi_retry_disk_full( MSIPACKAGE *package, const WCHAR *path, DWORD error )
+{
+    MSIRECORD *record;
+    INT r;
+
+    if (error != ERROR_DISK_FULL && error != ERROR_HANDLE_DISK_FULL) return FALSE;
+    if (!(record = MSI_CreateRecord( 2 ))) return FALSE;
+    MSI_RecordSetInteger( record, 1, MSIERR_DISKFULL );
+    MSI_RecordSetStringW( record, 2, path );
+    r = MSI_ProcessMessage( package, INSTALLMESSAGE_ERROR | MB_RETRYCANCEL, record );
+    msiobj_release( &record->hdr );
+    SetLastError( error );
+    return r == IDRETRY;
+}
+
+struct volume_need
+{
+    struct list entry;
+    WCHAR       root[MAX_PATH];
+    WCHAR       name[MAX_PATH];
+    ULONGLONG   size;
+};
+
+static BOOL add_volume_need( struct list *volumes, const WCHAR *path, ULONGLONG size )
+{
+    struct volume_need *need;
+    WCHAR root[MAX_PATH];
+    DWORD sectors, bytes, unused;
+    size_t len;
+
+    if (!GetVolumePathNameW( path, root, ARRAY_SIZE(root) )) return TRUE;
+    if (GetDiskFreeSpaceW( root, &sectors, &bytes, &unused, &unused ) && sectors && bytes)
+        size = (size + sectors * bytes - 1) / (sectors * bytes) * (sectors * bytes);
+
+    LIST_FOR_EACH_ENTRY( need, volumes, struct volume_need, entry )
+    {
+        if (wcsicmp( need->root, root )) continue;
+        need->size += size;
+        return TRUE;
+    }
+    if (!(need = malloc( sizeof(*need) ))) return FALSE;
+    wcscpy( need->root, root );
+    if ((len = wcslen( root )) && root[len - 1] == '\\') root[len - 1] = 0;
+    wcscpy( need->name, root );
+    need->size = size;
+    list_add_tail( volumes, &need->entry );
+    return TRUE;
+}
+
+static void set_size_field( MSIRECORD *record, UINT field, ULONGLONG size )
+{
+    WCHAR number[24], separator[8], buf[64];
+    NUMBERFMTW format = { 0, 0, 3, (WCHAR *)L".", separator, 1 };
+
+    swprintf( number, ARRAY_SIZE(number), L"%I64u", size / 1024 );
+    if (!GetLocaleInfoW( LOCALE_USER_DEFAULT, LOCALE_STHOUSAND, separator, ARRAY_SIZE(separator) ) ||
+        !GetNumberFormatW( LOCALE_USER_DEFAULT, 0, number, &format, buf, ARRAY_SIZE(buf) ))
+        wcscpy( buf, number );
+    MSI_RecordSetStringW( record, field, buf );
+}
+
+static UINT check_volume( MSIPACKAGE *package, struct volume_need *need )
+{
+    ULARGE_INTEGER available;
+    MSIRECORD *record;
+    INT r;
+
+    for (;;)
+    {
+        if (!GetDiskFreeSpaceExW( need->root, &available, NULL, NULL ) || available.QuadPart >= need->size)
+            return ERROR_SUCCESS;
+        if (!(record = MSI_CreateRecord( 4 ))) return ERROR_OUTOFMEMORY;
+        MSI_RecordSetInteger( record, 1, MSIERR_OUTOFDISKSPACE );
+        MSI_RecordSetStringW( record, 2, need->name );
+        set_size_field( record, 3, need->size );
+        set_size_field( record, 4, available.QuadPart );
+        r = MSI_ProcessMessage( package, INSTALLMESSAGE_OUTOFDISKSPACE | MB_RETRYCANCEL, record );
+        msiobj_release( &record->hdr );
+        if (r == IDIGNORE) return ERROR_SUCCESS;
+        if (r == IDCANCEL) return ERROR_INSTALL_USEREXIT;
+        if (r != IDRETRY) return ERROR_INSTALL_FAILURE;
+    }
+}
+
+UINT msi_check_disk_space( MSIPACKAGE *package )
+{
+    struct list volumes = LIST_INIT( volumes );
+    struct volume_need *need, *next;
+    UINT r = ERROR_SUCCESS;
+    MSIFILE *file;
+
+    LIST_FOR_EACH_ENTRY( file, &package->files, MSIFILE, entry )
+    {
+        msi_file_state state;
+        DWORD old = 0;
+
+        if (!file->TargetPath || msi_is_global_assembly( file->Component )) continue;
+        state = calculate_install_state( package, file );
+        if (state != msifs_missing && state != msifs_overwrite) continue;
+        if (state == msifs_overwrite)
+        {
+            if (file->Component->Attributes & msidbComponentAttributesNeverOverwrite) continue;
+            old = msi_get_disk_file_size( package, file->TargetPath );
+            if (old == INVALID_FILE_SIZE) old = 0;
+        }
+        if ((DWORD)file->FileSize <= old) continue;
+        if (!add_volume_need( &volumes, file->TargetPath, (DWORD)file->FileSize - old )) r = ERROR_OUTOFMEMORY;
+    }
+    LIST_FOR_EACH_ENTRY_SAFE( need, next, &volumes, struct volume_need, entry )
+    {
+        if (r == ERROR_SUCCESS) r = check_volume( package, need );
+        free( need );
+    }
+    return r;
+}
+#endif
+
 static UINT copy_file_attributes( MSIPACKAGE *package, MSIFILE *file, WCHAR *source )
 {
     BOOL ret;
 
+#ifdef __REACTOS__
+    do ret = msi_copy_file( package, source, file->TargetPath, FALSE );
+    while (!ret && msi_retry_disk_full( package, file->TargetPath, GetLastError() ));
+#else
     ret = msi_copy_file( package, source, file->TargetPath, FALSE );
+#endif
     if (!ret)
         return GetLastError();
 

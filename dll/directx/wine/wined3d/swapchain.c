@@ -80,6 +80,14 @@ void wined3d_swapchain_cleanup(struct wined3d_swapchain *swapchain)
         swapchain->back_buffers = NULL;
     }
 
+#ifdef __REACTOS__
+    if (swapchain->encode_texture)
+    {
+        wined3d_texture_decref(swapchain->encode_texture);
+        swapchain->encode_texture = NULL;
+    }
+#endif
+
     /* Restore the screen resolution if we rendered in fullscreen.
      * This will restore the screen resolution to what it was before creating
      * the swapchain. In case of d3d8 and d3d9 this will be the original
@@ -696,10 +704,9 @@ static void swapchain_blit_gdi(struct wined3d_swapchain *swapchain,
 }
 
 /* A GL context is provided by the caller */
-static void swapchain_blit(const struct wined3d_swapchain *swapchain,
-        struct wined3d_context *context, const RECT *src_rect, const RECT *dst_rect)
+static void swapchain_blit_texture(const struct wined3d_swapchain *swapchain, struct wined3d_texture *src_texture,
+        struct wined3d_texture *texture, struct wined3d_context *context, const RECT *src_rect, const RECT *dst_rect)
 {
-    struct wined3d_texture *texture = swapchain->back_buffers[0];
     struct wined3d_device *device = swapchain->device;
     enum wined3d_texture_filter_type filter;
     DWORD location;
@@ -709,20 +716,57 @@ static void swapchain_blit(const struct wined3d_swapchain *swapchain,
 
     if ((src_rect->right - src_rect->left == dst_rect->right - dst_rect->left
             && src_rect->bottom - src_rect->top == dst_rect->bottom - dst_rect->top)
-            || is_complex_fixup(texture->resource.format->color_fixup))
+            || is_complex_fixup(src_texture->resource.format->color_fixup))
         filter = WINED3D_TEXF_NONE;
     else
         filter = WINED3D_TEXF_LINEAR;
 
     location = WINED3D_LOCATION_TEXTURE_RGB;
-    if (texture->resource.multisample_type)
+    if (src_texture->resource.multisample_type)
         location = WINED3D_LOCATION_RB_RESOLVED;
 
     wined3d_texture_validate_location(texture, 0, WINED3D_LOCATION_DRAWABLE);
-    device->blitter->ops->blitter_blit(device->blitter, WINED3D_BLIT_OP_COLOR_BLIT, context, texture, 0,
+    device->blitter->ops->blitter_blit(device->blitter, WINED3D_BLIT_OP_COLOR_BLIT, context, src_texture, 0,
             location, src_rect, texture, 0, WINED3D_LOCATION_DRAWABLE, dst_rect, NULL, filter, NULL);
     wined3d_texture_invalidate_location(texture, 0, WINED3D_LOCATION_DRAWABLE);
 }
+
+static void swapchain_blit(const struct wined3d_swapchain *swapchain,
+        struct wined3d_context *context, const RECT *src_rect, const RECT *dst_rect)
+{
+    swapchain_blit_texture(swapchain, swapchain->back_buffers[0], swapchain->back_buffers[0], context, src_rect,
+            dst_rect);
+}
+
+#ifdef __REACTOS__
+/* The window framebuffer is not sRGB-capable, so FP16 (scRGB) content is encoded by a blit into an sRGB
+ * render target, which the window then shows as stored. */
+static struct wined3d_texture *swapchain_gl_encode_fp16(struct wined3d_swapchain *swapchain,
+        struct wined3d_context *context)
+{
+    struct wined3d_texture *back_buffer = swapchain->back_buffers[0], *texture = swapchain->encode_texture;
+    const struct wined3d_gl_info *gl_info = wined3d_context_gl(context)->gl_info;
+    struct wined3d_device *device = swapchain->device;
+    DWORD location;
+    RECT rect;
+
+    if (!texture || !gl_info->supported[ARB_FRAMEBUFFER_SRGB])
+        return NULL;
+
+    if (!wined3d_texture_prepare_location(texture, 0, context, WINED3D_LOCATION_TEXTURE_RGB))
+        return NULL;
+    location = back_buffer->resource.multisample_type ? WINED3D_LOCATION_RB_RESOLVED : WINED3D_LOCATION_TEXTURE_RGB;
+    SetRect(&rect, 0, 0, back_buffer->resource.width, back_buffer->resource.height);
+    gl_info->gl_ops.gl.p_glEnable(GL_FRAMEBUFFER_SRGB);
+    device->blitter->ops->blitter_blit(device->blitter, WINED3D_BLIT_OP_COLOR_BLIT, context, back_buffer, 0,
+            location, &rect, texture, 0, WINED3D_LOCATION_TEXTURE_RGB, &rect, NULL, WINED3D_TEXF_POINT, NULL);
+    gl_info->gl_ops.gl.p_glDisable(GL_FRAMEBUFFER_SRGB);
+    context_invalidate_state(context, STATE_FRAMEBUFFER);
+    wined3d_texture_validate_location(texture, 0, WINED3D_LOCATION_TEXTURE_RGB);
+    wined3d_texture_invalidate_location(texture, 0, ~WINED3D_LOCATION_TEXTURE_RGB);
+    return texture;
+}
+#endif
 
 /* Context activation is done by the caller. */
 static void swapchain_gl_scroll(struct wined3d_swapchain *swapchain, struct wined3d_context *context,
@@ -870,6 +914,7 @@ static void swapchain_gl_present(struct wined3d_swapchain *swapchain, const RECT
     const struct wined3d_gl_info *gl_info;
     struct wined3d_context_gl *context_gl;
     struct wined3d_context *context;
+    struct wined3d_texture *source = back_buffer;
     RECT src_bounds, dst_bounds;
     unsigned int i;
 
@@ -913,12 +958,16 @@ static void swapchain_gl_present(struct wined3d_swapchain *swapchain, const RECT
         /* Windows shows the stored bytes of an sRGB back buffer as they are, and scRGB (FP16) content encoded
          * to sRGB. The window's framebuffer is plain 8-bit, so copying an sRGB texture with FRAMEBUFFER_SRGB
          * state left over from the last draw decodes it (0.5 linear shown as 0x80 instead of 0xBC). */
+        if (back_buffer->resource.format->attrs & WINED3D_FORMAT_ATTR_FLOAT)
+        {
+            struct wined3d_texture *encoded = swapchain_gl_encode_fp16(swapchain, context);
+
+            if (encoded)
+                source = encoded;
+        }
         if (gl_info->supported[ARB_FRAMEBUFFER_SRGB])
         {
-            if (back_buffer->resource.format->attrs & WINED3D_FORMAT_ATTR_FLOAT)
-                gl_info->gl_ops.gl.p_glEnable(GL_FRAMEBUFFER_SRGB);
-            else
-                gl_info->gl_ops.gl.p_glDisable(GL_FRAMEBUFFER_SRGB);
+            gl_info->gl_ops.gl.p_glDisable(GL_FRAMEBUFFER_SRGB);
             context_invalidate_state(context, STATE_FRAMEBUFFER);
         }
 #endif
@@ -934,11 +983,12 @@ static void swapchain_gl_present(struct wined3d_swapchain *swapchain, const RECT
                 RECT composition_draw_rect = dst_rects[i];
 
                 if (swapchain_composition_rects(swapchain, &composition_source_rect, &composition_draw_rect))
-                    swapchain_blit(swapchain, context, &composition_source_rect, &composition_draw_rect);
+                    swapchain_blit_texture(swapchain, source, back_buffer, context, &composition_source_rect,
+                            &composition_draw_rect);
                 continue;
             }
 #endif
-            swapchain_blit(swapchain, context, &src_rects[i], &dst_rects[i]);
+            swapchain_blit_texture(swapchain, source, back_buffer, context, &src_rects[i], &dst_rects[i]);
         }
 
         if (swapchain->device->context_count > 1)
@@ -2132,6 +2182,39 @@ static HRESULT swapchain_create_texture(struct wined3d_swapchain *swapchain,
     return S_OK;
 }
 
+#ifdef __REACTOS__
+static void swapchain_update_encode_texture(struct wined3d_swapchain *swapchain)
+{
+    const struct wined3d_swapchain_desc *swapchain_desc = &swapchain->state.desc;
+    struct wined3d_device *device = swapchain->device;
+    struct wined3d_resource_desc desc;
+
+    if (swapchain->encode_texture)
+    {
+        wined3d_texture_decref(swapchain->encode_texture);
+        swapchain->encode_texture = NULL;
+    }
+    if ((device->wined3d->flags & WINED3D_NO3D) || !swapchain->back_buffers || !swapchain->back_buffers[0]
+            || !(swapchain->back_buffers[0]->resource.format->attrs & WINED3D_FORMAT_ATTR_FLOAT))
+        return;
+
+    desc.resource_type = WINED3D_RTYPE_TEXTURE_2D;
+    desc.format = WINED3DFMT_B8G8R8A8_UNORM_SRGB;
+    desc.multisample_type = WINED3D_MULTISAMPLE_NONE;
+    desc.multisample_quality = 0;
+    desc.usage = 0;
+    desc.bind_flags = WINED3D_BIND_RENDER_TARGET;
+    desc.access = WINED3D_RESOURCE_ACCESS_GPU;
+    desc.width = swapchain_desc->backbuffer_width;
+    desc.height = swapchain_desc->backbuffer_height;
+    desc.depth = 1;
+    desc.size = 0;
+    if (FAILED(wined3d_texture_create(device, &desc, 1, 1, 0, NULL, NULL, &wined3d_null_parent_ops,
+            &swapchain->encode_texture)))
+        swapchain->encode_texture = NULL;
+}
+#endif
+
 HRESULT wined3d_swapchain_desc_validate_flags(const struct wined3d_swapchain_desc *desc)
 {
     /* d3d8 allows the lockable flag even though the backbuffer is not lockable. */
@@ -2264,6 +2347,10 @@ static HRESULT wined3d_swapchain_init(struct wined3d_swapchain *swapchain, struc
         }
     }
 
+#ifdef __REACTOS__
+    swapchain_update_encode_texture(swapchain);
+#endif
+
     /* Swapchains share the depth/stencil buffer, so only create a single depthstencil surface. */
     if (desc->enable_auto_depth_stencil)
     {
@@ -2321,6 +2408,9 @@ err:
         }
         free(swapchain->back_buffers);
     }
+
+    if (swapchain->encode_texture)
+        wined3d_texture_decref(swapchain->encode_texture);
 
     if (swapchain->front_buffer)
     {
@@ -2691,6 +2781,9 @@ HRESULT CDECL wined3d_swapchain_resize_buffers(struct wined3d_swapchain *swapcha
                 ERR("Something's still holding back buffer %u (%p).\n", i, swapchain->back_buffers[i]);
             swapchain->back_buffers[i] = new_texture;
         }
+#ifdef __REACTOS__
+        swapchain_update_encode_texture(swapchain);
+#endif
     }
 
     swapchain_update_draw_bindings(swapchain);

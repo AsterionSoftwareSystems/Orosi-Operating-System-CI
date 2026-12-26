@@ -7,10 +7,12 @@
 //! device is not used here, because the service opens the device.
 #![allow(unsafe_code, non_snake_case)]
 
+use crate::mixer::SessionId;
 use crate::program::{Alone, Recorder, Stream};
 use core::ffi::c_void;
 use core::ptr::NonNull;
-use orosi_audio_proto::format::MAX_BYTES;
+use orosi_audio_proto::format::{known_fields_only, MAX_BYTES};
+use orosi_audio_proto::message::VOLUMES;
 use orosi_audio_win::calls::{hand_out, take_back};
 use orosi_audio_win::rpc::{allocate, free};
 
@@ -44,7 +46,7 @@ pub unsafe extern "C" fn reactos_shared_render_create(index: u32, format: *const
         return E_POINTER;
     }
     // SAFETY: as promised by the caller; bytes need no alignment.
-    let format = unsafe { format.read() };
+    let format = known_fields_only(unsafe { format.read() });
     match Stream::open(index, &format, frames) {
         Ok((stream, frames)) => match hand_out(stream) {
             Some(p) => {
@@ -96,6 +98,32 @@ pub unsafe extern "C" fn reactos_shared_render_stop(client: *const Stream) -> i3
 pub unsafe extern "C" fn reactos_shared_render_reset(client: *const Stream) -> i32 {
     // SAFETY: as promised by the caller.
     unsafe { client.as_ref() }.map_or(INVALIDATED, |s| code(s.reset()))
+}
+
+/// # Safety
+/// As for `reactos_shared_render_start`, and `session` came from `reactos_audio_session_register`.
+#[no_mangle]
+pub unsafe extern "C" fn orosi_audio_join(client: *const Stream, session: *const SessionId) -> i32 {
+    // SAFETY: as promised by the caller.
+    match unsafe { (client.as_ref(), session.as_ref()) } {
+        (Some(s), Some(id)) => code(s.join(id.get())),
+        _ => E_POINTER,
+    }
+}
+
+/// # Safety
+/// As for `reactos_shared_render_start`, and `volumes` has `channels` factors from 0 to 1.
+#[no_mangle]
+pub unsafe extern "C" fn orosi_audio_set_volumes(client: *const Stream, volumes: *const f32, channels: u32) -> i32 {
+    // SAFETY: as promised by the caller.
+    let Some(s) = (unsafe { client.as_ref() }) else { return E_POINTER };
+    if volumes.is_null() || channels as usize > VOLUMES {
+        return E_POINTER;
+    }
+    let mut all = [1.0; VOLUMES];
+    // SAFETY: as promised by the caller, and nobody writes there during the call.
+    all.iter_mut().zip(unsafe { core::slice::from_raw_parts(volumes, channels as usize) }).for_each(|(to, from)| *to = *from);
+    code(s.set_volumes(&all))
 }
 
 /// # Safety
@@ -203,7 +231,7 @@ pub unsafe extern "C" fn orosi_audio_record_create(index: u32, format: *const [u
         return E_POINTER;
     }
     // SAFETY: as promised by the caller; bytes need no alignment.
-    let format = unsafe { format.read() };
+    let format = known_fields_only(unsafe { format.read() });
     match Recorder::open(index, &format, frames) {
         Ok(r) => match hand_out(r) {
             Some(p) => {

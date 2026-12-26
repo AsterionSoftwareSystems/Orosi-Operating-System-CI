@@ -358,6 +358,12 @@ ScmCreateDefaultServiceSD(
     PSECURITY_DESCRIPTOR *ppSecurityDescriptor);
 
 
+/* sessionchange.c */
+
+VOID ScmInitSessionChange(VOID);
+DWORD ScmQueueSessionChange(DWORD dwEventType, const WTSSESSION_NOTIFICATION *pNotification);
+
+
 /* services.c */
 
 VOID PrintString(LPCSTR fmt, ...);

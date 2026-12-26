@@ -277,16 +277,12 @@ USBPORT_HandleGetCurrentFrame(IN PDEVICE_OBJECT FdoDevice,
                               IN PURB Urb)
 {
     PUSBPORT_DEVICE_EXTENSION FdoExtension;
-    PUSBPORT_REGISTRATION_PACKET Packet;
     ULONG FrameNumber;
-    KIRQL OldIrql;
 
     FdoExtension = FdoDevice->DeviceExtension;
-    Packet = &FdoExtension->MiniPortInterface->Packet;
 
-    KeAcquireSpinLock(&FdoExtension->MiniportSpinLock, &OldIrql);
-    FrameNumber = Packet->Get32BitFrameNumber(FdoExtension->MiniPortExt);
-    KeReleaseSpinLock(&FdoExtension->MiniportSpinLock, OldIrql);
+    if (!USBPORT_QueryFrameNumber(FdoExtension, &FrameNumber))
+        return USBPORT_USBDStatusToNtStatus(Urb, USBD_STATUS_DEVICE_GONE);
 
     Urb->UrbGetCurrentFrameNumber.FrameNumber = FrameNumber;
 
@@ -306,7 +302,9 @@ USBPORT_HandleGetIsochPipeDelays(IN PURB Urb)
     ULONG Delay;
 
     PipeHandle = Urb->UrbGetIsochPipeTransferPathDelays.PipeHandle;
-    if (!PipeHandle || !PipeHandle->Endpoint || (PipeHandle->Flags & PIPE_HANDLE_FLAG_NULL_PACKET_SIZE))
+    if (!USBPORT_ValidatePipeHandle(Urb->UrbHeader.UsbdDeviceHandle, PipeHandle) ||
+        !PipeHandle->Endpoint ||
+        (PipeHandle->Flags & PIPE_HANDLE_FLAG_NULL_PACKET_SIZE))
     {
         return USBPORT_USBDStatusToNtStatus(Urb,
                                             USBD_STATUS_INVALID_PIPE_HANDLE);
@@ -1130,6 +1128,14 @@ USBPORT_HandleSubmitURB(IN PDEVICE_OBJECT PdoDevice,
         IoCsqInsertIrp(&FdoExtension->BadRequestIoCsq, Irp, NULL);
 
         return STATUS_PENDING;
+    }
+
+    if (FdoExtension->Aux.IsControllerGone & USBPORT_CONTROLLER_FAILED)
+    {
+        Status = USBPORT_USBDStatusToNtStatus(Urb, USBD_STATUS_DEVICE_GONE);
+        Irp->IoStatus.Status = Status;
+        IoCompleteRequest(Irp, IO_NO_INCREMENT);
+        return Status;
     }
 
     DeviceHandle = Urb->UrbHeader.UsbdDeviceHandle;

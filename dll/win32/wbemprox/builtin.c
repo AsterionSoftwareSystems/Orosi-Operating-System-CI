@@ -2146,6 +2146,15 @@ static enum fill_status fill_baseboard( struct table *table, const struct expr *
     if (!(buf = malloc( len ))) return FILL_STATUS_FAILED;
     GetSystemFirmwareTable( RSMB, 0, buf, len );
 
+    /* As on Windows 11: without a baseboard structure in the firmware tables there is no instance */
+    if (!find_smbios_entry( SMBIOS_TYPE_BASEBOARD, 0, buf, len ))
+    {
+        free( buf );
+        TRACE("no baseboard structure, created 0 rows\n");
+        table->num_rows = 0;
+        return status;
+    }
+
     rec = (struct record_baseboard *)table->data;
     rec->manufacturer = get_baseboard_manufacturer( buf, len );
     rec->model        = L"Base Board";
@@ -5532,6 +5541,8 @@ static enum fill_status fill_physicalmemory( struct table *table, const struct e
         if (speed == 0xffff) speed = 0;
         if (configured == 0xffff) configured = 0;
         rec->banklabel            = get_memdevice_string( dev, offsetof(struct smbios_memdevice, bank_locator), buf, len );
+        /* Windows 11 reads an absent bank locator as an empty string, not as NULL */
+        if (!rec->banklabel) rec->banklabel = wcsdup( L"" );
         rec->capacity             = get_memdevice_capacity( dev );
         rec->caption              = L"Physical Memory";
         rec->configuredclockspeed = configured;
@@ -6843,7 +6854,9 @@ done:
 
 static WCHAR *get_systemenclosure_serialnumber( const char *buf, UINT len )
 {
-    return get_smbios_string( SMBIOS_TYPE_CHASSIS, 0, offsetof(struct smbios_chassis, serial), buf, len );
+    WCHAR *ret = get_smbios_string( SMBIOS_TYPE_CHASSIS, 0, offsetof(struct smbios_chassis, serial), buf, len );
+    /* Windows 11 reads an absent chassis serial number as an empty string, not as NULL */
+    return ret ? ret : wcsdup( L"" );
 }
 
 static enum fill_status fill_systemenclosure( struct table *table, const struct expr *cond )

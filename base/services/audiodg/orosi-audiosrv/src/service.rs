@@ -157,6 +157,8 @@ struct Connected {
     may_record: bool,
     /// only what its own Windows session plays
     may_record_own: bool,
+    /// an AppContainer with the microphone capability; without it, its own session reaches it as silence
+    microphone: bool,
     /// set when a session that the program may see is new, different or gone
     news: Option<Event>,
 }
@@ -175,6 +177,7 @@ impl Program for Connected {
         let both = self.may_record && other.may_record;
         self.may_record_own = !both && some(self.may_record, self.may_record_own) && some(other.may_record, other.may_record_own);
         self.may_record = both;
+        self.microphone &= other.microphone;
     }
     fn has_ended(&self) -> bool {
         self.process.is_signaled()
@@ -422,10 +425,10 @@ impl Service {
         }
         let now = milliseconds();
         // a copy, so that the table is not locked while the engine works
-        let (user, weak, boxed, may_record, may_record_own, windows_session, process) = self
+        let (user, weak, boxed, may_record, may_record_own, microphone, windows_session, process) = self
             .programs
             .lock()
-            .with(program, |p, _| (p.user, p.weak, p.boxed, p.may_record, p.may_record_own, p.windows_session, p.process.duplicate()))
+            .with(program, |p, _| (p.user, p.weak, p.boxed, p.may_record, p.may_record_own, p.microphone, p.windows_session, p.process.duplicate()))
             .ok_or(Error::Unknown)?;
         match request {
             // It hears every program of the computer.
@@ -435,7 +438,9 @@ impl Service {
             Request::Open { device, flow, format, capacity } => {
                 let process = process.map_err(|_| Error::Memory)?;
                 let device = device.or_else(|| self.endpoints.first()).ok_or(Error::NoDevice)?;
-                let hears = Place { session: Some(windows_session), own_session: flow == Flow::Loopback && !may_record };
+                let own_session = flow == Flow::Loopback && !may_record;
+                // Windows 11 opens it with and without the capability; real sound without it is not measured, so it is silence
+                let hears = Place { session: Some(windows_session), own_session, silent: own_session && !microphone };
                 let (stream, period, objects) = hub.open_in(Who { process: program, user: user.sid(), weak }, hears, device, flow, format, capacity, now)?;
                 let engine_section = give(&process, &objects.engine_section, View::Read);
                 let client_section = give(&process, &objects.client_section, View::ReadWrite);
@@ -647,7 +652,7 @@ mod exports {
             Ok(c) => c,
             Err(e) => return (0x8007_0000 | (e.0 & 0xFFFF)) as i32, // HRESULT_FROM_WIN32
         };
-        let number = s.programs.lock().connect(c.process_id, Connected { process: c.process, process_id: c.process_id, user: c.user, windows_session: c.session, weak: c.weak, boxed: c.boxed, may_record: c.may_record, may_record_own: c.may_record_own, news: None });
+        let number = s.programs.lock().connect(c.process_id, Connected { process: c.process, process_id: c.process_id, user: c.user, windows_session: c.session, weak: c.weak, boxed: c.boxed, may_record: c.may_record, may_record_own: c.may_record_own, microphone: c.microphone, news: None });
         match number.and_then(|n| usize::try_from(n).ok()) {
             Some(n) => {
                 // SAFETY: as promised by the caller.

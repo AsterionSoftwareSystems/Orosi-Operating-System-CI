@@ -305,7 +305,7 @@ impl<H: Host> Hub<H> {
             self.lost(now, true);
             return Err(Error::Invalidated);
         };
-        let command = Command::Open { stream: id, endpoint, flow, format, capacity, engine_section, client_section, session: hears.session, own_session: hears.own_session };
+        let command = Command::Open { stream: id, endpoint, flow, format, capacity, engine_section, client_section, session: hears.session, own_session: hears.own_session, silent: hears.silent };
         self.ask(number, command, now)?;
         let place = self.streams.iter_mut().find(|e| e.is_none()).ok_or(Error::Streams)?;
         *place = Some(Entry { id, device: number, process: who.process, alive: true, running: false, records: flow != Flow::Playback, watch: Watch::default(), stream });

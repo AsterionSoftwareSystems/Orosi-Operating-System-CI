@@ -83,8 +83,8 @@ impl Endpoints {
                 }
                 None => Answer::WrongState,
             },
-            Command::Open { stream, endpoint: number, flow, format, capacity, engine_section, client_section, session, own_session } => {
-                let place = Place { session, own_session };
+            Command::Open { stream, endpoint: number, flow, format, capacity, engine_section, client_section, session, own_session, silent } => {
+                let place = Place { session, own_session, silent };
                 // both are taken over first, so that they are closed whatever comes next
                 let (engine, client) = (own(engine_section), own(client_section));
                 if self.open().any(|(_, e)| e.has(stream)) {

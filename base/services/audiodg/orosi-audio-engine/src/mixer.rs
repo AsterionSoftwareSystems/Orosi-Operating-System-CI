@@ -89,6 +89,8 @@ impl<P: Port> Member<P> {
 pub struct Place {
     pub session: Option<u32>,
     pub own_session: bool,
+    /// A recording that gets silence instead of what plays; its program sees a recording that works.
+    pub silent: bool,
 }
 
 /// Recordings that hear only their own Windows session can listen to this many sessions at once.
@@ -247,9 +249,12 @@ impl<P: Port> Mixer<P> {
         if let Some(l) = &mut self.limiter {
             l.process(&mut self.mix);
         }
+        self.one.fill(0.0);
         for (_, s, p) in &mut self.streams {
             if let Member::Records(t) = s {
-                if !p.own_session {
+                if p.silent {
+                    t.period(&self.one, time);
+                } else if !p.own_session {
                     t.period(&self.mix, time);
                 } else if let Some((_, mix)) = self.sessions.iter().find(|(m, _)| m.is_some() && *m == p.session) {
                     t.period(mix, time);
@@ -397,7 +402,7 @@ mod tests {
     fn plays_in(m: &mut Mixer<Side>, n: u64, session: u32) -> Rc<RefCell<Program>> {
         let p = Rc::new(RefCell::new(Program { ring: std::vec![0; 960 * 4], counter: 0, status: Status::default(), signals: 0, peaks: [0.0; VOLUMES] }));
         let s = Stream::new(Side(p.clone()), device(), NonZeroU32::new(960).unwrap(), m.device(), m.period_frames()).unwrap();
-        assert!(m.add_in(id(n), Box::new(s), Place { session: Some(session), own_session: false }).is_ok());
+        assert!(m.add_in(id(n), Box::new(s), Place { session: Some(session), own_session: false, silent: false }).is_ok());
         assert!(m.get(id(n)).unwrap().start());
         p
     }
@@ -406,7 +411,7 @@ mod tests {
     fn a_recording_of_its_own_session_hears_only_that_session() {
         let mut m = Mixer::new(device(), PERIOD, 8, usize::MAX, false).unwrap();
         let (own, t) = recorder();
-        assert!(m.add_in(id(9), t, Place { session: Some(1), own_session: true }).is_ok());
+        assert!(m.add_in(id(9), t, Place { session: Some(1), own_session: true, silent: false }).is_ok());
         let (all, t) = recorder();
         assert!(m.add(id(8), t).is_ok());
         assert!(m.get(id(9)).unwrap().start() && m.get(id(8)).unwrap().start());
@@ -417,6 +422,17 @@ mod tests {
         let heard = |p: &Rc<RefCell<Program>>| p.borrow().ring.chunks(2).take(960).map(|v| i16::from_le_bytes([v[0], v[1]])).collect::<Vec<_>>();
         assert_eq!(heard(&own), [1000; 960], "only session 1");
         assert_eq!(heard(&all), [1300; 960], "everything");
+        // one that gets silence hears nothing, and the others are not changed by it
+        let (quiet, t) = recorder();
+        assert!(m.add_in(id(7), t, Place { session: Some(1), own_session: true, silent: true }).is_ok());
+        assert!(m.get(id(7)).unwrap().start());
+        quiet.borrow_mut().ring.fill(0x55);
+        write(&a, 2, [1000; 480]);
+        write(&b, 2, [300; 480]);
+        assert_eq!(period(&mut m, 7), [1300; 480]);
+        assert_eq!(heard(&quiet)[..960], [0; 960], "silence");
+        assert_eq!(quiet.borrow().status.consumed, 480, "but it goes on like a recording");
+        assert!(m.remove(id(7)).is_some());
         // without such a recording the mix is as before
         assert!(m.remove(id(9)).is_some());
         write(&a, 2, [1000; 480]);
@@ -428,11 +444,11 @@ mod tests {
     fn recordings_of_their_own_session_have_room_for_four_sessions() {
         let mut m = Mixer::new(device(), PERIOD, 16, usize::MAX, false).unwrap();
         for s in 0..SESSION_MIXES as u32 {
-            assert!(m.add_in(id(u64::from(s) + 1), recorder().1, Place { session: Some(s), own_session: true }).is_ok());
+            assert!(m.add_in(id(u64::from(s) + 1), recorder().1, Place { session: Some(s), own_session: true, silent: false }).is_ok());
         }
-        assert!(m.add_in(id(10), recorder().1, Place { session: Some(2), own_session: true }).is_ok(), "a known session takes no room");
-        assert!(m.add_in(id(11), recorder().1, Place { session: Some(7), own_session: true }).is_err(), "a fifth session does not fit");
-        assert!(m.add_in(id(12), recorder().1, Place { session: None, own_session: true }).is_err(), "it needs a session");
+        assert!(m.add_in(id(10), recorder().1, Place { session: Some(2), own_session: true, silent: false }).is_ok(), "a known session takes no room");
+        assert!(m.add_in(id(11), recorder().1, Place { session: Some(7), own_session: true, silent: false }).is_err(), "a fifth session does not fit");
+        assert!(m.add_in(id(12), recorder().1, Place { session: None, own_session: true, silent: false }).is_err(), "it needs a session");
         assert!(m.add(id(13), recorder().1).is_ok(), "a recording of everything always fits");
     }
 

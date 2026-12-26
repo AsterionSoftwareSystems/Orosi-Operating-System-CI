@@ -38,8 +38,9 @@ pub enum Command {
     CloseDevice(EndpointId),
     /// Asks how far opening or closing is.
     LookDevice(EndpointId),
-    /// `session` is the Windows session of the program; a recording with `own_session` hears only the streams of that session.
-    Open { stream: StreamId, endpoint: EndpointId, flow: Flow, format: Format, capacity: NonZeroU32, engine_section: HandleNumber, client_section: HandleNumber, session: Option<u32>, own_session: bool },
+    /// `session` is the Windows session of the program; a recording with `own_session` hears only the streams of that session,
+    /// and with `silent` it gets silence.
+    Open { stream: StreamId, endpoint: EndpointId, flow: Flow, format: Format, capacity: NonZeroU32, engine_section: HandleNumber, client_section: HandleNumber, session: Option<u32>, own_session: bool, silent: bool },
     Start(StreamId),
     Stop(StreamId),
     Reset(StreamId),
@@ -75,6 +76,8 @@ const SESSION_AT: usize = 80;
 const KNOWN_SESSION: u32 = 1;
 /// The recording hears only that session.
 const OWN_SESSION: u32 = 2;
+/// It gets silence instead.
+const SILENT: u32 = 4;
 
 impl Request {
     pub fn to_bytes(self) -> [u8; MESSAGE_BYTES] {
@@ -100,8 +103,8 @@ impl Request {
             d.copy_from_slice(&v.to_le_bytes());
         }
         b[FORMAT_AT..FORMAT_AT + MAX_BYTES].copy_from_slice(&format);
-        if let Command::Open { session, own_session, .. } = self.command {
-            let flags = if session.is_some() { KNOWN_SESSION } else { 0 } | if own_session { OWN_SESSION } else { 0 };
+        if let Command::Open { session, own_session, silent, .. } = self.command {
+            let flags = if session.is_some() { KNOWN_SESSION } else { 0 } | if own_session { OWN_SESSION } else { 0 } | if silent { SILENT } else { 0 };
             b[SESSION_AT..SESSION_AT + 4].copy_from_slice(&session.unwrap_or(0).to_le_bytes());
             b[SESSION_AT + 4..SESSION_AT + 8].copy_from_slice(&flags.to_le_bytes());
         }
@@ -154,12 +157,12 @@ impl Request {
                 let flow = match op { 1 => Flow::Playback, 2 => Flow::Capture, _ => Flow::Loopback };
                 let (value, flags) = (word(b, SESSION_AT), word(b, SESSION_AT + 4));
                 let session = if flags & KNOWN_SESSION != 0 { Some(value) } else { None };
-                let own_session = flags & OWN_SESSION != 0;
-                // only a recording of what plays can hear one session, and it needs that session
-                if flags & !(KNOWN_SESSION | OWN_SESSION) != 0 || (session.is_none() && value != 0) || (own_session && (session.is_none() || flow != Flow::Loopback)) {
+                let (own_session, silent) = (flags & OWN_SESSION != 0, flags & SILENT != 0);
+                // only a recording of what plays can hear one session, and it needs that session; only such a one is silent
+                if flags & !(KNOWN_SESSION | OWN_SESSION | SILENT) != 0 || (session.is_none() && value != 0) || (own_session && (session.is_none() || flow != Flow::Loopback)) || (silent && !own_session) {
                     return Err(MessageError::Field);
                 }
-                Command::Open { stream, endpoint: number(n[0])?, flow, format, capacity, engine_section: number(n[2])?, client_section: number(n[3])?, session, own_session }
+                Command::Open { stream, endpoint: number(n[0])?, flow, format, capacity, engine_section: number(n[2])?, client_section: number(n[3])?, session, own_session, silent }
             }
             4 => Command::Start(stream),
             5 => Command::Stop(stream),
@@ -275,9 +278,9 @@ mod tests {
 
     fn all() -> std::vec::Vec<Command> {
         let s = id(u64::MAX);
-        let open = |flow| Command::Open { stream: s, endpoint: n(3), flow, format: format(), capacity: n(1056), engine_section: n(0x80), client_section: n(0x84), session: None, own_session: false };
-        let own = Command::Open { stream: s, endpoint: n(3), flow: Flow::Loopback, format: format(), capacity: n(1056), engine_section: n(0x80), client_section: n(0x84), session: Some(0), own_session: true };
-        let known = Command::Open { stream: s, endpoint: n(3), flow: Flow::Playback, format: format(), capacity: n(1056), engine_section: n(0x80), client_section: n(0x84), session: Some(7), own_session: false };
+        let open = |flow| Command::Open { stream: s, endpoint: n(3), flow, format: format(), capacity: n(1056), engine_section: n(0x80), client_section: n(0x84), session: None, own_session: false, silent: false };
+        let own = Command::Open { stream: s, endpoint: n(3), flow: Flow::Loopback, format: format(), capacity: n(1056), engine_section: n(0x80), client_section: n(0x84), session: Some(0), own_session: true, silent: true };
+        let known = Command::Open { stream: s, endpoint: n(3), flow: Flow::Playback, format: format(), capacity: n(1056), engine_section: n(0x80), client_section: n(0x84), session: Some(7), own_session: false, silent: false };
         std::vec![open(Flow::Playback), open(Flow::Capture), open(Flow::Loopback), Command::Start(s), Command::Stop(s), Command::Reset(s), Command::SetVolumes(s, [0.5, 0.0, 1.0, 0.25, 0.125, 0.75, 1.0, 0.1]), Command::SetEvent(s, n(8)), Command::Close(s),
             Command::OpenDevice { endpoint: n(3), period: n(480), pin: n(0x88), format: format() }, Command::CloseDevice(n(3)), Command::LookDevice(n(3)), Command::Levels(n(0x90)), own, known]
     }
@@ -322,6 +325,7 @@ mod tests {
             ("an unknown session flag", set(open, 84, 4), Field),
             ("own session without a session", set(open, 84, 2), Field),
             ("own session for playback", set(set(open, 84, 3), 80, 1), Field),
+            ("silent without own session", set(open, 84, 5), Field),
             ("unused number of start", set(start, 24, 1), Field),
             ("gain NaN", set(gain, 24, f32::NAN.to_bits()), Field),
             ("gain infinite", set(gain, 24, f32::INFINITY.to_bits()), Field),

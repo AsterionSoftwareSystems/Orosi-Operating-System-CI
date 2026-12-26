@@ -197,6 +197,13 @@ IntDesktopObjectDelete(
     if (pdesk->spwndMessage)
         co_UserDestroyWindow(pdesk->spwndMessage);
 
+    /* A session without the display no longer has this desktop as its input desktop */
+    {
+        PUSER_SESSION Session = UserFindSession(pdesk->dwSessionId);
+        if (Session && Session->InputDesktop == pdesk)
+            Session->InputDesktop = NULL;
+    }
+
     /* Remove the desktop from the window station's list of associated desktops */
     RemoveEntryList(&pdesk->ListEntry);
 
@@ -3110,16 +3117,24 @@ HDESK UserOpenInputDesktop(DWORD dwFlags,
     NTSTATUS Status;
     ULONG HandleAttributes = 0;
     HDESK hdesk = NULL;
+    PDESKTOP pdeskInput = gpdeskInputDesktop;
+    PUSER_SESSION Session = UserGetCurrentSession();
 
-    if (!gpdeskInputDesktop)
+    /* A session without the display opens its own input desktop */
+    if (Session && Session != ReadPointerAcquire((PVOID volatile *)&gpDisplaySession) &&
+        pti->ppi->prpwinsta == Session->InputWindowStation)
     {
-        return NULL;
+        pdeskInput = Session->InputDesktop;
     }
-
-    if (pti->ppi->prpwinsta != UserGetDisplayInputWindowStation())
+    else if (pti->ppi->prpwinsta != UserGetDisplayInputWindowStation())
     {
         ERR("Tried to open input desktop from non interactive winsta!\n");
         EngSetLastError(ERROR_INVALID_FUNCTION);
+        return NULL;
+    }
+
+    if (!pdeskInput)
+    {
         return NULL;
     }
 
@@ -3128,7 +3143,7 @@ HDESK UserOpenInputDesktop(DWORD dwFlags,
 
     /* Create a new handle to the object */
     Status = ObOpenObjectByPointer(
-                 gpdeskInputDesktop,
+                 pdeskInput,
                  HandleAttributes,
                  NULL,
                  dwDesiredAccess,
@@ -3429,6 +3444,7 @@ NtUserSwitchDesktop(HDESK hdesk)
 {
     PDESKTOP pdesk;
     PDESKTOP pdeskPrevious;
+    PUSER_SESSION Session;
     NTSTATUS Status;
     BOOL bRedrawDesktop;
     BOOL Ret = FALSE;
@@ -3476,6 +3492,21 @@ NtUserSwitchDesktop(HDESK hdesk)
         ObDereferenceObject(pdesk);
         ERR("Switching desktop 0x%p denied because the window station is locked!\n", hdesk);
         goto Exit; // Return FALSE
+    }
+
+    /* A session that does not own the display keeps its own input desktop, as on Windows; nothing is shown */
+    Session = UserGetCurrentSession();
+    if (Session && Session != ReadPointerAcquire((PVOID volatile *)&gpDisplaySession) &&
+        pdesk->rpwinstaParent == Session->InputWindowStation)
+    {
+        pdesk->rpwinstaParent->ActiveDesktop = pdesk;
+        Session->InputDesktop = pdesk;
+        if (Session->DesktopSwitchEvent)
+            KePulseEvent(Session->DesktopSwitchEvent, EVENT_INCREMENT, FALSE);
+        TRACE("SwitchDesktop session %lu input desktop 0x%p without the display\n", Session->SessionId, pdesk);
+        ObDereferenceObject(pdesk);
+        Ret = TRUE;
+        goto Exit;
     }
 
     if (pdesk->rpwinstaParent != UserGetDisplayInputWindowStation())

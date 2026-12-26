@@ -59,6 +59,7 @@ extern void func_GetPixel(void);
 extern void func_GetRandomRgn(void);
 extern void func_GetStockObject(void);
 extern void func_GetTextExtentExPoint(void);
+extern void func_TextExtentLarge(void);
 extern void func_GetTextFace(void);
 extern void func_GetTextMetrics(void);
 extern void func_LPtoDP(void);
@@ -152,6 +153,7 @@ const struct test winetest_testlist[] =
     { "GetRandomRgn", func_GetRandomRgn },
     { "GetStockObject", func_GetStockObject },
     { "GetTextExtentExPoint", func_GetTextExtentExPoint },
+    { "TextExtentLarge", func_TextExtentLarge },
     { "GetTextMetrics", func_GetTextMetrics },
     { "GetTextFace", func_GetTextFace },
     { "LPtoDP", func_LPtoDP },

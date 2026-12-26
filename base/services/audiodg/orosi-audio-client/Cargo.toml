@@ -15,7 +15,8 @@ link = []
 
 [dependencies]
 orosi-audio-proto = { path = "../orosi-audio-proto" }
-orosi-audio-win = { path = "../orosi-audio-win" }
+# without a heap: shared code that allocates does not build into it
+orosi-audio-win = { path = "../orosi-audio-win", default-features = false }
 
 [lints.rust]
 # build_machine: the tests on the machine that builds, see cargo-test.cmake

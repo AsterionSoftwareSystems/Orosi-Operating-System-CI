@@ -60,6 +60,7 @@ list(APPEND SOURCE
     GetPixel.c
     GetStockObject.c
     GetTextExtentExPoint.c
+    TextExtentLarge.c
     GetTextFace.c
     GetTextMetrics.c
     LPtoDP.c

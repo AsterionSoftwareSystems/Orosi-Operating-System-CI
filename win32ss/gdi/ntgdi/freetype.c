@@ -6649,6 +6649,52 @@ IntGetRealGlyph(
     return realglyph;
 }
 
+/*
+ * The advance of a glyph for measuring, without rendering it: the same value
+ * IntGetRealGlyph gives in root.advance.x >> 10 (26.6), identity transform only.
+ * Rendering is what costs at very large sizes, where the bitmaps do not even
+ * fit the glyph cache, so a cached glyph is used when there is one and the
+ * outline is only loaded otherwise.
+ */
+static BOOL
+IntGetGlyphAdvanceForExtent(
+    IN OUT PFONT_CACHE_ENTRY Cache,
+    OUT FT_Pos *pAdvance)
+{
+    INT error;
+    FT_BitmapGlyph realglyph;
+    FT_Pos AdvanceX;
+
+    ASSERT_FREETYPE_LOCK_HELD();
+    ASSERT(RtlEqualMemory(&Cache->Hashed.matTransform, &identityMat, sizeof(identityMat)));
+
+    Cache->dwHash = IntGetHash(&Cache->Hashed, sizeof(Cache->Hashed) / sizeof(DWORD));
+
+    realglyph = IntFindGlyphCache(Cache);
+    if (realglyph)
+    {
+        *pAdvance = realglyph->root.advance.x >> 10;
+        return TRUE;
+    }
+
+    error = FT_Load_Glyph(Cache->Hashed.Face, Cache->Hashed.GlyphIndex, IntGetGlyphLoadFlags(Cache->Hashed.Face));
+    if (error)
+        error = FT_Load_Glyph(Cache->Hashed.Face, Cache->Hashed.GlyphIndex,
+                              IntGetGlyphLoadFlags(Cache->Hashed.Face) | FT_LOAD_NO_HINTING);
+    if (error)
+    {
+        DPRINT1("WARNING: Failed to load glyph! [index: %d]\n", Cache->Hashed.GlyphIndex);
+        return FALSE;
+    }
+
+    AdvanceX = IntGetGlyphAdvance64(Cache->Hashed.Face->glyph);
+    if (Cache->Hashed.Aspect.Emu.Bold)
+        AdvanceX += 1 << 6;   /* as the emulated bold of IntGetRealGlyph */
+
+    *pAdvance = AdvanceX;
+    return TRUE;
+}
+
 BOOL
 FASTCALL
 TextIntGetTextExtentPoint(
@@ -6663,7 +6709,7 @@ TextIntGetTextExtentPoint(
     _In_ FLONG fl)
 {
     PFONTGDI FontGDI;
-    FT_BitmapGlyph realglyph;
+    FT_Pos Advance;
     INT glyph_index, i, nTenthsOfDegrees;
     ULONGLONG TotalWidth64 = 0;
     LOGFONTW *plf;
@@ -6757,12 +6803,10 @@ TextIntGetTextExtentPoint(
                                                (fl & GTEF_INDICES));
         Cache.Hashed.GlyphIndex = glyph_index;
 
-        realglyph = IntGetRealGlyph(&Cache);
-        if (!realglyph)
+        if (!IntGetGlyphAdvanceForExtent(&Cache, &Advance))
             break;
 
-        /* Retrieve kerning distance */
-        TotalWidth64 += realglyph->root.advance.x >> 10;
+        TotalWidth64 += Advance;
         if (!Scale.bScaled)
             TotalWidth64 += (ULONGLONG)((LONGLONG)dc->pdcattr->lTextExtra * 64);
 

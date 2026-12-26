@@ -273,6 +273,46 @@ START_TEST(DrawTextLength)
         }
     }
 
+    /* Ellipses in a box narrower than the ellipsis: a path ellipsis that would not shorten the text
+     * leaves it as it is, an end or word ellipsis keeps one character (a prefix shows nothing) */
+    {
+        static const struct { PCWSTR Text; UINT Flags; PCWSTR Measured; PCWSTR Result; UINT Drawn; } s_Ellip[] =
+        {
+            { L"one two", DT_PATH_ELLIPSIS | DT_CALCRECT | DT_SINGLELINE, L"one two", NULL, 7 },
+            { L"C:\\a", DT_PATH_ELLIPSIS | DT_CALCRECT, L"C:\\a", NULL, 4 },
+            { L"abc\\def", DT_PATH_ELLIPSIS | DT_MODIFYSTRING, NULL, L"abc\\def", 7 },
+            { L"abcdef\\", DT_PATH_ELLIPSIS | DT_MODIFYSTRING, NULL, L"abcdef\\", 7 },
+            { L"\\abcdef", DT_PATH_ELLIPSIS | DT_MODIFYSTRING, NULL, L"\\abcdef", 7 },
+            { L"C:\\Program Files\\Some folder\\a file name.txt", DT_PATH_ELLIPSIS | DT_MODIFYSTRING, NULL, L"...\\a file name.txt", 44 },
+            { L"one two", DT_END_ELLIPSIS | DT_CALCRECT, L"o...", NULL, 7 },
+            { L"one two", DT_WORD_ELLIPSIS | DT_CALCRECT, L"o...", NULL, 7 },
+            { L"one two", DT_END_ELLIPSIS | DT_MODIFYSTRING, NULL, L"o...", 7 },
+            { L"&File", DT_END_ELLIPSIS | DT_CALCRECT, L"...", NULL, 5 },
+            { L"W", DT_END_ELLIPSIS | DT_SINGLELINE, NULL, NULL, 4 },
+            { L"a&b", DT_END_ELLIPSIS | DT_SINGLELINE, NULL, NULL, 4 },
+        };
+        int e;
+
+        for (e = 0; e < _countof(s_Ellip); e++)
+        {
+            SetRect(&Rect, 0, 0, 1, Metrics.tmHeight);
+            ZeroMemory(&Params, sizeof(Params));
+            Params.cbSize = sizeof(Params);
+            ZeroMemory(Buffer, sizeof(Buffer));
+            wcscpy(Buffer, s_Ellip[e].Text);
+            DrawTextExW(Dc, Buffer, -1, &Rect, s_Ellip[e].Flags, &Params);
+            ok(Params.uiLengthDrawn == s_Ellip[e].Drawn, "ellipsis %d: %u characters, expected %u\n",
+               e, Params.uiLengthDrawn, s_Ellip[e].Drawn);
+            if (s_Ellip[e].Measured)
+            {
+                GetTextExtentPoint32W(Dc, s_Ellip[e].Measured, (int)wcslen(s_Ellip[e].Measured), &Size);
+                ok(Rect.right == Size.cx, "ellipsis %d: width %ld, expected %ld (%S)\n", e, Rect.right, Size.cx, s_Ellip[e].Measured);
+            }
+            if (s_Ellip[e].Result)
+                ok(!wcscmp(Buffer, s_Ellip[e].Result), "ellipsis %d: text %S, expected %S\n", e, Buffer, s_Ellip[e].Result);
+        }
+    }
+
     DeleteDC(Dc);
     DeleteObject(Bitmap);
     DeleteObject(Font);

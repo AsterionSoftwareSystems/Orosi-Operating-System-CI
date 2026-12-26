@@ -77,11 +77,16 @@ START_TEST(FileProcessIds)
     ok(hFile != INVALID_HANDLE_VALUE, "CreateFile failed: %lu\n", GetLastError());
     if (hFile == INVALID_HANDLE_VALUE) return;
 
-    /* Windows reports a file that only the caller's process holds with an empty list */
+    /* Windows leaves the querying handle out: a file held only through it gives an empty list */
     Status = QueryPids(hFile, &Pids, sizeof(Pids), &Iosb);
     ok_hex(Status, STATUS_SUCCESS);
     ok_hex(Iosb.Status, STATUS_SUCCESS);
     ok_info(Iosb, Header);
+    ok_long(Pids.NumberOfProcessIdsInList, 0);
+
+    /* The same handle with tag bits set, which handle lookup ignores, is still the querying handle */
+    Status = QueryPids((HANDLE)((ULONG_PTR)hFile | 3), &Pids, sizeof(Pids), &Iosb);
+    ok_hex(Status, STATUS_SUCCESS);
     ok_long(Pids.NumberOfProcessIdsInList, 0);
 
     /* Exactly room for one entry */

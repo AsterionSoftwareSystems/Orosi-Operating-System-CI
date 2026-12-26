@@ -2868,7 +2868,8 @@ IopHandleRefersToFile(
     POBJECT_HEADER ObjectHeader = ObpGetHandleObject(HandleTableEntry);
     PFILE_OBJECT Candidate;
 
-    if (Handle == Search->QueryHandle)
+    /* Handle lookup ignores the two low tag bits, so the comparison does too */
+    if (Search->QueryHandle && ((ULONG_PTR)Handle & ~(ULONG_PTR)3) == ((ULONG_PTR)Search->QueryHandle & ~(ULONG_PTR)3))
         return FALSE;
     if (ObpGetObjectTypeFromHeader(ObjectHeader) != IoFileObjectType)
         return FALSE;
@@ -3062,24 +3063,38 @@ NtQueryInformationFile(IN HANDLE FileHandle,
     /* Answered without an IRP, so a list that does not fit still reports the length it needs */
     if (FileInformationClass == FileProcessIdsUsingFileInformation)
     {
-        PFILE_PROCESS_IDS_USING_FILE_INFORMATION Pids;
+        PFILE_PROCESS_IDS_USING_FILE_INFORMATION Pids = NULL;
         ULONG_PTR Information = 0;
-        /* 64 KB lists more processes than a system runs; larger buffers are not staged whole */
-        ULONG Staged = min(Length, 16 * PAGE_SIZE);
+        /* Stage at most 64 KB at first; a longer list that fits the caller's buffer is staged again at its size */
+        ULONG Staged = min(Length, 16 * PAGE_SIZE), Attempt;
+        BOOLEAN Kernel = ObpIsKernelHandle(FileHandle, PreviousMode);
 
-        Pids = ExAllocatePoolWithQuotaTag(PagedPool | POOL_QUOTA_FAIL_INSTEAD_OF_RAISE, Staged, TAG_IO);
+        for (Attempt = 0; Attempt < 3; Attempt++)
+        {
+            Pids = ExAllocatePoolWithQuotaTag(PagedPool | POOL_QUOTA_FAIL_INSTEAD_OF_RAISE, Staged, TAG_IO);
+            if (!Pids)
+            {
+                ObDereferenceObject(FileObject);
+                return STATUS_INSUFFICIENT_RESOURCES;
+            }
+            /* A kernel handle lives in the system process's table without its flag */
+            Status = IopQueryProcessIdsUsingFile(FileObject,
+                                                 Kernel ? ObKernelHandleToHandle(FileHandle) : FileHandle,
+                                                 Kernel ? PsInitialSystemProcess : PsGetCurrentProcess(),
+                                                 Pids, Staged, &Information);
+            /* Done unless the staging, not the caller's buffer, was too short */
+            if (Status != STATUS_INFO_LENGTH_MISMATCH || Information <= Staged || Information > Length)
+                break;
+            ExFreePoolWithTag(Pids, TAG_IO);
+            Pids = NULL;
+            /* Leave room for processes that start meanwhile */
+            Staged = (ULONG)min((ULONG_PTR)Length, Information + 16 * sizeof(ULONG_PTR));
+        }
         if (!Pids)
         {
             ObDereferenceObject(FileObject);
             return STATUS_INSUFFICIENT_RESOURCES;
         }
-        /* A kernel handle lives in the system process's table without its flag */
-        if (ObpIsKernelHandle(FileHandle, PreviousMode))
-            Status = IopQueryProcessIdsUsingFile(FileObject, ObKernelHandleToHandle(FileHandle), PsInitialSystemProcess,
-                                                 Pids, Staged, &Information);
-        else
-            Status = IopQueryProcessIdsUsingFile(FileObject, FileHandle, PsGetCurrentProcess(),
-                                                 Pids, Staged, &Information);
         _SEH2_TRY
         {
             if (NT_SUCCESS(Status))

@@ -386,6 +386,34 @@ START_TEST(FileLayout)
                     ok(Stream->StreamIdentifierLength == 0, "data stream identifier length %lu\n", Stream->StreamIdentifierLength);
                 }
                 ok(Seen, "no data stream\n");
+
+                /* Which selection asks for parsed information: each attribute-specific bit next to 0x80 */
+                {
+                    static const ULONG Extra[] = { 0, 0x100, 0x200, 0x400, 0x2000, 0x4000, 0x8000 };
+                    ULONG k;
+
+                    for (k = 0; k < ARRAYSIZE(Extra); k++)
+                    {
+                        In.Flags = L_RESTART | L_STREAMS | L_NOCLUST | 0x80 | Extra[k];
+                        Status = Layout(hRoot, &In, sizeof(In), Buffer, sizeof(Buffer), &Returned);
+                        File = (T_FILE_ENTRY *)(Buffer + Out->FirstFileOffset);
+                        for (Stream = NT_SUCCESS(Status) && File->FirstStreamOffset ? (T_STREAM_ENTRY *)((PUCHAR)File + File->FirstStreamOffset) : NULL;
+                             Stream;
+                             Stream = Stream->NextStreamOffset ? (T_STREAM_ENTRY *)((PUCHAR)Stream + Stream->NextStreamOffset) : NULL)
+                        {
+                            PULONG Info;
+
+                            if (Stream->AttributeTypeCode != 0x80)
+                                continue;
+                            Info = Stream->StreamInformationOffset ? (PULONG)((PUCHAR)Stream + Stream->StreamInformationOffset) : NULL;
+                            trace("selection %lx: 0x%lx data flags %lx info@%lu %08lx %08lx %08lx %08lx %08lx %08lx\n", 0x80 | Extra[k], Status,
+                                  Stream->Flags, Stream->StreamInformationOffset, Info ? Info[0] : 0, Info ? Info[1] : 0, Info ? Info[2] : 0,
+                                  Info ? Info[3] : 0, Info ? Info[4] : 0, Info ? Info[5] : 0);
+                        }
+                        if (!NT_SUCCESS(Status))
+                            trace("selection %lx: 0x%lx\n", 0x80 | Extra[k], Status);
+                    }
+                }
             }
         }
         else

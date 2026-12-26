@@ -6351,7 +6351,7 @@ static WCHAR *get_localdatetime(void)
     if (!(ret = malloc( 26 * sizeof(WCHAR) ))) return NULL;
 
     GetLocalTime(&st);
-    swprintf( ret, 26, L"%04u%02u%02u%02u%02u%02u.%06u%+03d", st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute,
+    swprintf( ret, 26, L"%04u%02u%02u%02u%02u%02u.%06u%+04d", st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute,
               st.wSecond, st.wMilliseconds * 1000, -Bias );
     return ret;
 }

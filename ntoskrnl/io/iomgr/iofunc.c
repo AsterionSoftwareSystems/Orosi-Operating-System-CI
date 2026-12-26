@@ -2847,6 +2847,78 @@ NtQueryEaFile(IN HANDLE FileHandle,
     return Status;
 }
 
+typedef struct _IOP_FILE_USER_SEARCH
+{
+    PFILE_OBJECT FileObject;
+    PVOID FsContext;
+} IOP_FILE_USER_SEARCH, *PIOP_FILE_USER_SEARCH;
+
+/* True when the handle refers to the searched file, through any of its file objects */
+static
+BOOLEAN
+NTAPI
+IopHandleRefersToFile(
+    _In_ PHANDLE_TABLE_ENTRY HandleTableEntry,
+    _In_ HANDLE Handle,
+    _In_ PVOID Context)
+{
+    PIOP_FILE_USER_SEARCH Search = Context;
+    POBJECT_HEADER ObjectHeader = ObpGetHandleObject(HandleTableEntry);
+    PFILE_OBJECT Candidate;
+
+    UNREFERENCED_PARAMETER(Handle);
+
+    if (ObpGetObjectTypeFromHeader(ObjectHeader) != IoFileObjectType)
+        return FALSE;
+
+    Candidate = (PFILE_OBJECT)&ObjectHeader->Body;
+    if (Candidate == Search->FileObject)
+        return TRUE;
+    return (Search->FsContext != NULL) && (Candidate->FsContext == Search->FsContext);
+}
+
+/* Lists the processes that hold a handle to the file; the I/O manager answers for every file system */
+static
+NTSTATUS
+IopQueryProcessIdsUsingFile(
+    _In_ PFILE_OBJECT FileObject,
+    _Out_writes_bytes_(Length) PFILE_PROCESS_IDS_USING_FILE_INFORMATION Information,
+    _In_ ULONG Length,
+    _Out_ PULONG_PTR ReturnedLength)
+{
+    IOP_FILE_USER_SEARCH Search = { FileObject, FileObject->FsContext };
+    ULONG Capacity, Count = 0;
+    PEPROCESS Process;
+    PHANDLE_TABLE HandleTable;
+    BOOLEAN Found;
+
+    *ReturnedLength = 0;
+    if (Length < sizeof(FILE_PROCESS_IDS_USING_FILE_INFORMATION))
+        return STATUS_INFO_LENGTH_MISMATCH;
+    Capacity = (Length - FIELD_OFFSET(FILE_PROCESS_IDS_USING_FILE_INFORMATION, ProcessIdList)) / sizeof(ULONG_PTR);
+
+    for (Process = PsGetNextProcess(NULL); Process != NULL; Process = PsGetNextProcess(Process))
+    {
+        HandleTable = ObReferenceProcessHandleTable(Process);
+        if (HandleTable == NULL)
+            continue;
+        Found = ExEnumHandleTable(HandleTable, IopHandleRefersToFile, &Search, NULL);
+        ObDereferenceProcessHandleTable(Process);
+        if (!Found)
+            continue;
+        if (Count < Capacity)
+            Information->ProcessIdList[Count] = (ULONG_PTR)Process->UniqueProcessId;
+        Count++;
+    }
+
+    if (Count > Capacity)
+        return STATUS_INFO_LENGTH_MISMATCH;
+
+    Information->NumberOfProcessIdsInList = Count;
+    *ReturnedLength = FIELD_OFFSET(FILE_PROCESS_IDS_USING_FILE_INFORMATION, ProcessIdList) + Count * sizeof(ULONG_PTR);
+    return STATUS_SUCCESS;
+}
+
 /*
  * @implemented
  */
@@ -3170,6 +3242,14 @@ NtQueryInformationFile(IN HANDLE FileHandle,
         if (FileObject->Flags & FO_SKIP_SET_FAST_IO)
             NotificationInfo->Flags |= FILE_SKIP_SET_USER_EVENT_ON_FAST_IO;
         Irp->IoStatus.Information = sizeof(FILE_IO_COMPLETION_NOTIFICATION_INFORMATION);
+        CallDriver = FALSE;
+    }
+    else if (FileInformationClass == FileProcessIdsUsingFileInformation)
+    {
+        LocalStatus = IopQueryProcessIdsUsingFile(FileObject,
+                                                  Irp->AssociatedIrp.SystemBuffer,
+                                                  Length,
+                                                  &Irp->IoStatus.Information);
         CallDriver = FALSE;
     }
     else if (FileInformationClass == FileNumaNodeInformation)

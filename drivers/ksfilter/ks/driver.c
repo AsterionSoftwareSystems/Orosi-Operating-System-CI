@@ -194,6 +194,7 @@ KsInitializeDriver(
     DPRINT1("KsInitializeDriver Setting KS function handlers\n");
     KsSetMajorFunctionHandler(DriverObject, IRP_MJ_CLOSE);
     KsSetMajorFunctionHandler(DriverObject, IRP_MJ_DEVICE_CONTROL);
+    DriverObject->MajorFunction[IRP_MJ_CLEANUP] = KspDispatchIrp;
 
 
     return STATUS_SUCCESS;

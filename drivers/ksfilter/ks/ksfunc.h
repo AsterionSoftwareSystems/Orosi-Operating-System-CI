@@ -159,6 +159,16 @@ KspCreatePin(
     IN PKSPIN_CONNECT Connect,
     IN KSPIN_DESCRIPTOR_EX* Descriptor);
 
+VOID
+KspPinCleanup(
+    IN PKSIOBJECT_HEADER ObjectHeader);
+
+NTSTATUS
+NTAPI
+KspDispatchIrp(
+    IN PDEVICE_OBJECT DeviceObject,
+    IN PIRP Irp);
+
 NTSTATUS
 KspAddCreateItemToList(
     OUT PLIST_ENTRY ListHead,

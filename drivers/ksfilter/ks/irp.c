@@ -2104,6 +2104,12 @@ KspDispatchIrp(
         case IRP_MJ_PNP:
             Dispatch = KsDefaultDispatchPnp;
             break;
+        case IRP_MJ_CLEANUP:
+            KspPinCleanup(ObjectHeader);
+            Irp->IoStatus.Status = STATUS_SUCCESS;
+            Irp->IoStatus.Information = 0;
+            CompleteRequest(Irp, IO_NO_INCREMENT);
+            return STATUS_SUCCESS;
         default:
             Dispatch = NULL;
     }

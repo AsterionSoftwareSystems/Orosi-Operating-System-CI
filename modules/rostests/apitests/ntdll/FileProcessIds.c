@@ -95,13 +95,14 @@ START_TEST(FileProcessIds)
     Status = QueryPids(hFile, &Pids, One - 1, &Iosb);
     ok_hex(Status, STATUS_INFO_LENGTH_MISMATCH);
 
-    /* A second handle in this process still leaves the caller alone */
+    /* Only the handle the query comes through is left out: a second handle lists this process */
     hFile2 = OpenTemp(Path, GENERIC_READ, FILE_ATTRIBUTE_NORMAL, FALSE);
     ok(hFile2 != INVALID_HANDLE_VALUE, "CreateFile failed: %lu\n", GetLastError());
     Status = QueryPids(hFile, &Pids, sizeof(Pids), &Iosb);
     ok_hex(Status, STATUS_SUCCESS);
-    ok_long(Pids.NumberOfProcessIdsInList, 0);
-    ok_info(Iosb, Header);
+    ok_long(Pids.NumberOfProcessIdsInList, 1);
+    ok_info(Iosb, Header + sizeof(ULONG_PTR));
+    ok(ListHas(&Pids, Self), "own process not listed for its second handle\n");
 
     /* Another file opened by this process does not appear */
     hOther = OpenTemp(Other, GENERIC_READ | GENERIC_WRITE, FILE_ATTRIBUTE_NORMAL, FALSE);
@@ -138,7 +139,8 @@ START_TEST(FileProcessIds)
 
         /* Another file object for the same file sees the child too */
         Status = QueryPids(hFile2, &Pids, sizeof(Pids), &Iosb);
-        trace("second file object, two users: Status 0x%lx, Count %lu\n", Status, Pids.NumberOfProcessIdsInList);
+        ok_hex(Status, STATUS_SUCCESS);
+        ok_long(Pids.NumberOfProcessIdsInList, 2);
 
         /* The other file is not shared with the child */
         Status = QueryPids(hOther, &Pids, sizeof(Pids), &Iosb);
@@ -149,9 +151,10 @@ START_TEST(FileProcessIds)
         CloseHandle(Pi.hThread);
         CloseHandle(Pi.hProcess);
 
+        /* The second handle is still open */
         Status = QueryPids(hFile, &Pids, sizeof(Pids), &Iosb);
         ok_hex(Status, STATUS_SUCCESS);
-        ok_long(Pids.NumberOfProcessIdsInList, 0);
+        ok_long(Pids.NumberOfProcessIdsInList, 1);
     }
     else
         skip("CreateProcess failed: %lu\n", GetLastError());

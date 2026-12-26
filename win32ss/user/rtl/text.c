@@ -703,6 +703,7 @@ static const WCHAR *TEXT_NextLineW( HDC hdc, const WCHAR *str, int *count,
     unsigned int j_in_seg;
     int ellipsified;
     int fitted;
+    int end_ellipsified = 0;
     BOOL count_shown = FALSE;
     *pprefix_offset = -1;
     pellip->shown = -1;
@@ -811,6 +812,7 @@ static const WCHAR *TEXT_NextLineW( HDC hdc, const WCHAR *str, int *count,
         pellip->len = 0;
         ellipsified = 0;
         fitted = 1;
+        end_ellipsified = 0;
         if (!line_fits && (format & DT_PATH_ELLIPSIS))
         {
             if (TEXT_PathEllipsify (hdc, dest + seg_j, maxl-seg_j, &j_in_seg,
@@ -833,7 +835,8 @@ static const WCHAR *TEXT_NextLineW( HDC hdc, const WCHAR *str, int *count,
             unsigned int min_len = !(!(format & DT_NOPREFIX) && i - seg_i > 1 && str[seg_i] == PREFIX);
             fitted = line_fits;
             TEXT_Ellipsify (hdc, dest + seg_j, maxl-seg_j, &j_in_seg,
-                            max_seg_width, &size, *p_retstr, &before, &len_ellipsis, min_len);
+                            max_seg_width, &size, NULL, &before, &len_ellipsis, min_len);
+            end_ellipsified = (before <= pellip->before);
             if (before > pellip->before)
             {
                 /* We must have done a path ellipsis too */
@@ -874,22 +877,33 @@ static const WCHAR *TEXT_NextLineW( HDC hdc, const WCHAR *str, int *count,
         }
 
         j = seg_j + j_in_seg;
-        if (count_shown)
+        if (count_shown || (*p_retstr && end_ellipsified))
         {
             /* The prefix characters before the ellipsis count as well */
             const WCHAR *end;
-            int rest;
+            int rest, shown, at;
             TEXT_SkipChars (&rest, &end, seg_count, str + seg_i, i - seg_i,
                             pellip->before, !(format & DT_NOPREFIX));
-            pellip->shown = (int)(end - str);
+            shown = (int)(end - str);
             /* Windows takes a prefix character right behind the shown text as well when it fits, and at least one character */
-            if (rest && *end == PREFIX && !(format & DT_NOPREFIX) && line_fits) pellip->shown++;
-            if (pellip->shown == seg_i && !(format & DT_PATH_ELLIPSIS)) pellip->shown++;
-            pellip->shown += j - seg_j - pellip->before;
+            if (rest && *end == PREFIX && !(format & DT_NOPREFIX) && line_fits) shown++;
+            if (shown == seg_i && !(format & DT_PATH_ELLIPSIS)) shown++;
+            shown += j - seg_j - pellip->before;
+            at = shown;
             /* A path never counts more than it has */
-            if (pellip->after > 0 && pellip->shown > i) pellip->shown = i;
+            if (pellip->after > 0 && shown > i) shown = i;
             /* Neither does a line that fits in front of clipped ones */
-            if (fitted && end >= &str[i] && pellip->shown > (int)i + *count) pellip->shown = i + *count;
+            if (fitted && end >= &str[i] && shown > (int)i + *count) shown = i + *count;
+            if (count_shown)
+                pellip->shown = shown;
+            /* DT_MODIFYSTRING: Windows keeps the text as it was up to the dots of the first line with an end or word ellipsis */
+            if (*p_retstr && end_ellipsified)
+            {
+                WCHAR *m = *p_retstr + at - pellip->len;
+                memcpy (m, ELLIPSISW, pellip->len * sizeof(WCHAR));
+                m[pellip->len] = 0;
+                *p_retstr = NULL;
+            }
         }
         if (*pprefix_offset >= seg_j + pellip->before)
         {
@@ -1270,6 +1284,8 @@ INT WINAPI DrawTextExWorker( HDC hdc,
 	else
             last_line = !(flags & DT_NOCLIP) && y + ((flags & DT_EDITCONTROL) ? 2*lh : lh) > rect->bottom;
 	line_start = strPtr;
+        if (p_retstr)
+            p_retstr = retstr + (strPtr - str);    /* the line in the copy */
 	strPtr = TEXT_NextLineW(hdc, strPtr, &count, line, &len, width, flags, &size, last_line, &p_retstr, tabwidth, &prefix_offset, &ellip);
 
 #ifdef __REACTOS__

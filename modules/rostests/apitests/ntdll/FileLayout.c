@@ -181,7 +181,7 @@ START_TEST(FileLayout)
     /* Volume access: the scan needs data access to the volume or the manage volume privilege */
     {
         /* Without data access the open reaches the volume device, not the file system */
-        static const DWORD Access[] = { 0, FILE_READ_ATTRIBUTES, FILE_READ_DATA };
+        static const DWORD Access[] = { 0, FILE_READ_ATTRIBUTES, FILE_READ_DATA, GENERIC_READ };
         WCHAR Volume[] = L"\\\\.\\C:";
         HANDLE hToken, hUser = NULL, h;
         UCHAR AdminSid[SECURITY_MAX_SID_SIZE];
@@ -223,8 +223,12 @@ START_TEST(FileLayout)
                 if (h == INVALID_HANDLE_VALUE)
                 {
                     trace("standard user, volume access %lx: open failed %lu\n", Access[i], GetLastError());
+                    /* Volume security refuses data access to a standard user */
+                    if (Access[i] & (FILE_READ_DATA | GENERIC_READ))
+                        ok(GetLastError() == ERROR_ACCESS_DENIED, "standard user, volume access %lx: open error %lu\n", Access[i], GetLastError());
                     continue;
                 }
+                ok(!(Access[i] & (FILE_READ_DATA | GENERIC_READ)), "standard user opened the volume with access %lx\n", Access[i]);
                 Status = Layout(h, &In, 16, Buffer, sizeof(Buffer), &Returned);
                 trace("standard user, volume access %lx: 0x%lx info %Iu\n", Access[i], Status, Returned);
                 /* No layout for a standard user, whichever layer refuses it */

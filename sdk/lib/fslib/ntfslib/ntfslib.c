@@ -916,9 +916,6 @@ NtfsCheckReport(
                              Argument1, Argument2);
             break;
         case NtfsCheckAttributeListUnneeded:
-            NtfsFormatReport(Check->Callback,
-                             "The attribute list of file %I64X is not needed: every entry is in the base record.\n",
-                             Argument1);
             break;
         case NtfsCheckRecordBeyondMft:
             NtfsFormatReport(Check->Callback,

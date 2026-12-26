@@ -2414,7 +2414,7 @@ VolumeCheck::CheckAttributeLists()
         ListFilterContext Filter = { this, Number };
         ULONG Dropped, DroppedNames;
         BOOLEAN DroppedData;
-        BOOLEAN Unneeded, Consistent, NotCleaned;
+        BOOLEAN Unneeded, Consistent, NotCleaned, Repaired = FALSE;
         ULONG Known;
         PFileRecord File;
         NTSTATUS Status;
@@ -2455,6 +2455,7 @@ VolumeCheck::CheckAttributeLists()
                 Out->Errors--;
                 Out->RepairedAttributeLists++;
                 NotCleaned = FALSE;
+                Repaired = TRUE;
                 Event(NtfsCheckAttributeListFixed, Number, Dropped);
                 if (DroppedData && !(File->Header->Flags & FR_IS_DIRECTORY))
                 {
@@ -2471,7 +2472,7 @@ VolumeCheck::CheckAttributeLists()
                 LostParts[Index].Blocked = TRUE;
         }
 
-        /* So is one whose unnamed entries carry name offset 0 (Windows 11 26100.10251) */
+        /* Windows 11 26100.10251 cannot open a file whose unnamed entries carry name offset 0. */
         if (NT_SUCCESS(File->NormalizeAttributeList(FALSE, &Dropped)) && Dropped)
         {
             Event(NtfsCheckAttributeListOffsetBad, Number, Dropped);
@@ -2479,22 +2480,17 @@ VolumeCheck::CheckAttributeLists()
             {
                 Out->Errors--;
                 Out->RepairedAttributeLists++;
+                Repaired = TRUE;
                 Event(NtfsCheckAttributeListOffsetFixed, Number, Dropped);
             }
         }
 
-        /* A list that only names the base record is one Windows rejects */
-        if (NT_SUCCESS(File->DropUnneededAttributeList(FALSE, &Unneeded)) && Unneeded)
+        /* A list that names only the base record is no error, Windows leaves such lists itself. After a repair it goes,
+         * with its clusters. */
+        if (Repaired && NT_SUCCESS(File->DropUnneededAttributeList(FALSE, &Unneeded)) && Unneeded &&
+            NT_SUCCESS(File->CollapseUnneededAttributeList()))
         {
-            Event(NtfsCheckAttributeListUnneeded, Number, 0);
-            /* Collapse, not a bare drop: it also releases the clusters of
-             * a nonresident list (after the base record is written). */
-            if (RepairRecords && NT_SUCCESS(File->CollapseUnneededAttributeList()))
-            {
-                Out->Errors--;
-                Out->RepairedAttributeLists++;
-                Event(NtfsCheckAttributeListRemoved, Number, 0);
-            }
+            Event(NtfsCheckAttributeListRemoved, Number, 0);
         }
         delete File;
     }

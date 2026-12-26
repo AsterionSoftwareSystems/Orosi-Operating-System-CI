@@ -221,6 +221,38 @@ START_TEST(FileLayout)
                        "full path '%.*ls', expected '%ls'\n", (int)(Name->FileNameLength / 2), Name->FileName, Path + 2);
                 }
             }
+
+            /* The 7-byte data stream with its parsed information: valid data length 7 */
+            {
+                DWORD Done;
+                T_STREAM_ENTRY *Stream;
+                BOOL Seen = FALSE;
+
+                WriteFile(hFile, "1234567", 7, &Done, NULL);
+                FlushFileBuffers(hFile);
+                In.Flags = L_RESTART | L_STREAMS | L_NOCLUST | 0x80;
+                Status = Layout(hRoot, &In, sizeof(In), Buffer, sizeof(Buffer), &Returned);
+                ok_hex(Status, STATUS_SUCCESS);
+                File = (T_FILE_ENTRY *)(Buffer + Out->FirstFileOffset);
+                for (Stream = NT_SUCCESS(Status) && File->FirstStreamOffset ? (T_STREAM_ENTRY *)((PUCHAR)File + File->FirstStreamOffset) : NULL;
+                     Stream;
+                     Stream = Stream->NextStreamOffset ? (T_STREAM_ENTRY *)((PUCHAR)Stream + Stream->NextStreamOffset) : NULL)
+                {
+                    PULONG Info;
+
+                    if (Stream->AttributeTypeCode != 0x80)
+                        continue;
+                    Seen = TRUE;
+                    ok(Stream->Flags & 0x10, "data stream flags %lx, no parsed information\n", Stream->Flags);
+                    ok(Stream->StreamInformationOffset != 0, "no stream information offset\n");
+                    if (!Stream->StreamInformationOffset)
+                        break;
+                    Info = (PULONG)((PUCHAR)Stream + Stream->StreamInformationOffset);
+                    trace("data stream information %08lx %08lx %08lx %08lx %08lx %08lx\n", Info[0], Info[1], Info[2], Info[3], Info[4], Info[5]);
+                    ok(*(PULONGLONG)&Info[4] == 7, "Vdl %I64u, expected 7\n", *(PULONGLONG)&Info[4]);
+                }
+                ok(Seen, "no data stream\n");
+            }
         }
         else
             skip("no temp file on the system volume\n");

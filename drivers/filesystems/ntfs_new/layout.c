@@ -418,6 +418,20 @@ NtfsLayoutWriteFile(
             Stream->StreamIdentifier[1 + Attr->NameLength] = L':';
             RtlCopyMemory(&Stream->StreamIdentifier[2 + Attr->NameLength], TypeName, TypeChars * sizeof(WCHAR));
 
+            /* Data streams carry their valid data length as parsed information */
+            if (Attr->AttributeType == TypeData && (Query->Flags & QUERY_FILE_LAYOUT_INCLUDE_STREAM_INFORMATION))
+            {
+                PNTFS_STREAM_INFORMATION_ENTRY Info = NtfsLayoutReserve(Writer, sizeof(*Info));
+                File = (PNTFS_FILE_LAYOUT_ENTRY)(Writer->Buffer + FileStart);
+                if (!Info)
+                    return FALSE;
+                Stream = (PNTFS_STREAM_LAYOUT_ENTRY)(Writer->Buffer + StreamStart);
+                Info->Version = NTFS_STREAM_INFORMATION_VERSION;
+                Info->DataStream.Length = sizeof(Info->DataStream);
+                Info->DataStream.Vdl = Attr->IsNonResident ? Attr->NonResident.InitalizedDataSize : ValueLength;
+                Stream->Flags |= STREAM_LAYOUT_ENTRY_HAS_INFORMATION;
+                Stream->StreamInformationOffset = (ULONG)((PUCHAR)Info - (PUCHAR)Stream);
+            }
             if (Attr->IsNonResident && !NoClusters && (Query->Flags & QUERY_FILE_LAYOUT_INCLUDE_EXTENTS))
             {
                 ULONG ExtentStart = NtfsLayoutWriteExtents(Writer, Attr, Query->BytesPerCluster);

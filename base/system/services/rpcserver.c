@@ -3709,6 +3709,30 @@ RQueryServiceLockStatusW(
 }
 
 
+/* The answers are those of Windows 11 */
+static DWORD
+ScmCheckStartArgumentsW(
+    _In_ DWORD argc,
+    _In_reads_opt_(argc) const STRING_PTRSW *argv)
+{
+    DWORD dwError = ERROR_SUCCESS;
+    DWORD i;
+
+    if (argc > 0 && argv == NULL)
+        return RPC_X_BAD_STUB_DATA;
+
+    for (i = 0; i < argc; i++)
+    {
+        if (argv[i].StringPtr == NULL)
+            dwError = ERROR_INVALID_PARAMETER;
+        else if (wcsnlen(argv[i].StringPtr, SC_MAX_ARGUMENT_LENGTH) == SC_MAX_ARGUMENT_LENGTH)
+            return RPC_X_BAD_STUB_DATA;
+    }
+
+    return dwError;
+}
+
+
 /* Function 19 */
 DWORD
 WINAPI
@@ -3734,6 +3758,10 @@ RStartServiceW(
         }
     }
 #endif
+
+    dwError = ScmCheckStartArgumentsW(argc, argv);
+    if (dwError != ERROR_SUCCESS)
+        return dwError;
 
     if (ScmShutdown)
         return ERROR_SHUTDOWN_IN_PROGRESS;
@@ -4804,6 +4832,30 @@ RQueryServiceLockStatusA(
 }
 
 
+/* The answers are those of Windows 11 */
+static DWORD
+ScmCheckStartArgumentsA(
+    _In_ DWORD argc,
+    _In_reads_opt_(argc) const STRING_PTRSA *argv)
+{
+    DWORD dwError = ERROR_SUCCESS;
+    DWORD i;
+
+    if (argc > 0 && argv == NULL)
+        return RPC_X_BAD_STUB_DATA;
+
+    for (i = 0; i < argc; i++)
+    {
+        if (argv[i].StringPtr == NULL)
+            dwError = ERROR_INVALID_PARAMETER;
+        else if (strnlen(argv[i].StringPtr, SC_MAX_ARGUMENT_LENGTH) == SC_MAX_ARGUMENT_LENGTH)
+            return RPC_X_BAD_STUB_DATA;
+    }
+
+    return dwError;
+}
+
+
 /* Function 31 */
 DWORD
 WINAPI
@@ -4820,6 +4872,10 @@ RStartServiceA(
     DWORD dwLength;
 
     DPRINT("RStartServiceA() called\n");
+
+    dwError = ScmCheckStartArgumentsA(argc, argv);
+    if (dwError != ERROR_SUCCESS)
+        return dwError;
 
     if (ScmShutdown)
         return ERROR_SHUTDOWN_IN_PROGRESS;

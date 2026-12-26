@@ -38,7 +38,7 @@
     FFMPEG_IMPORT(swr_get_out_samples) \
     FFMPEG_IMPORT(swr_init)
 
-#define FFMPEG_IMPORT(name) extern __typeof__(name) *p_##name;
+#define FFMPEG_IMPORT(name) extern __typeof__(&name) p_##name;
 MSMPEG2VDEC_FFMPEG_IMPORTS(FFMPEG_IMPORT)
 #undef FFMPEG_IMPORT
 

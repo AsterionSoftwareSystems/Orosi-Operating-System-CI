@@ -47,7 +47,7 @@ $p.ExitCode
 | Nueva ventana | Ctrl+N |
 | Navegar carpeta | ←, →, Inicio, Fin |
 | Mostrar miniaturas | F o T |
-| Información | I |
+| Información | I enfoca los detalles. Esc devuelve el foco al botón. |
 | Ajustar / tamaño real | 0 / 1, doble clic |
 | Zoom | Rueda, +, −, porcentaje |
 | Desplazar | Arrastrar, Ctrl+flechas |
@@ -61,7 +61,7 @@ $p.ExitCode
 | Renombrar / papelera | F2 / Supr |
 | Volver a cargar | Ctrl+R |
 | Tema, aplicación externa, píxeles nítidos | Más, clic derecho |
-| Recorrer controles | Tab, Mayús+Tab, Entrar |
+| Recorrer controles | Tab y Mayús+Tab. Entrar o Espacio activan botones. |
 
 R gira únicamente la vista. Copiar incluye la rotación visible. Papelera limitada a discos fijos. Renombrar evita sobrescribir archivos existentes.
 
@@ -81,6 +81,7 @@ Las exportaciones omiten metadatos originales. Usan píxeles normalizados de och
 
 - WIC comprobado con JPEG, PNG, BMP, GIF animado, TIFF multipágina e ICO.
 - WebP, HEIF/HEIC, AVIF y RAW requieren decodificadores compatibles. WIC puede enumerarlos sin poder activarlos. Registro limitado a formatos básicos.
+- HEVC queda como códec opcional. Solo se necesita para imágenes codificadas con HEVC. Su ausencia afecta a la muestra HEIC. El visor continúa con los demás archivos.
 - DNG con decodificador nativo ADNG muestra la vista incrustada. La vista es de solo lectura. Sus dimensiones corresponden a esa vista. El revelado requiere soporte RAW adicional.
 - Sin soporte específico para SVG, PSD, vídeo, APNG animado o WebP animado.
 - EXIF orienta la imagen. WIC convierte perfiles compatibles a sRGB. Sin calibración individual por monitor.

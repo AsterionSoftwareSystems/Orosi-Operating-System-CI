@@ -267,7 +267,11 @@ struct Viewer
     {
         HIGHCONTRAST c{sizeof c};
         SystemParametersInfo(SPI_GETHIGHCONTRAST, sizeof c, &c, 0);
-        hc = c.dwFlags & HCF_HIGHCONTRASTON;
+        applyColors((c.dwFlags & HCF_HIGHCONTRASTON) != 0);
+    }
+    void applyColors(bool highContrast)
+    {
+        hc = highContrast;
         DWORD light = 1, size = 4;
         RegGetValue(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
                     L"AppsUseLightTheme", RRF_RT_REG_DWORD, nullptr, &light, &size);
@@ -335,6 +339,7 @@ struct Viewer
         if (!canvas || !panel || !tips)
             throw E_FAIL;
         SetWindowSubclass(canvas, canvasProc, 1, DWORD_PTR(this));
+        SetWindowText(canvas, tr(Empty).c_str());
         for (auto [id, b] : buttons)
             SetWindowSubclass(b, hoverProc, 1, 0);
         fonts();
@@ -357,6 +362,8 @@ struct Viewer
     void position(int id, int x, int y, int size = 40, int high = 38, bool show = true, bool enabled = true)
     {
         auto b = buttons.at(id);
+        if ((!show || !enabled) && GetFocus() == b)
+            SetFocus(w);
         if (!show)
         {
             ShowWindow(b, SW_HIDE);
@@ -370,7 +377,7 @@ struct Viewer
     {
         if (!picture)
         {
-            SetWindowText(buttons.at(Custom), L"—");
+            SetWindowText(buttons.at(Custom), labels.at(Custom).c_str());
             return;
         }
         double iw = angle % 180 ? picture->height : picture->width,
@@ -380,8 +387,8 @@ struct Viewer
         double mx = std::max(0., (iw * scale - aw()) / 2), my = std::max(0., (ih * scale - ah()) / 2);
         dx = std::clamp(dx, -mx, mx);
         dy = std::clamp(dy, -my, my);
-        auto percent = std::format(L"{:.0f}%", scale * 100);
-        SetWindowText(buttons.at(Custom), percent.c_str());
+        auto zoomName = std::format(L"{} {:.0f}%", labels.at(Custom), scale * 100);
+        SetWindowText(buttons.at(Custom), zoomName.c_str());
     }
     void layout()
     {
@@ -461,7 +468,7 @@ struct Viewer
                         (id == Strip && strip && slots) || (id == Slide && slide) ||
                         (id == Fit && fit && picture) || (thumb && first + id - Thumb == index);
         bool down = b.itemState & ODS_SELECTED;
-        COLORREF color = down ? muted : over ? hot : selected ? accent : base;
+        COLORREF color = down ? (hc ? accent : muted) : over ? hot : selected ? accent : base;
         COLORREF ink = (b.itemState & ODS_DISABLED) ? (hc ? GetSysColor(COLOR_GRAYTEXT) : RGB(135, 143, 156))
                        : hc && color == accent      ? GetSysColor(COLOR_HIGHLIGHTTEXT)
                        : selected || down ? (GetRValue(color) * 3 + GetGValue(color) * 6 + GetBValue(color) > 1400
@@ -501,7 +508,10 @@ struct Viewer
         {
             wchar_t name[80]{};
             GetWindowText(b.hwndItem, name, 80);
-            text(dc, r, id == Actual ? L"1:1" : name, ink, font);
+            if (id == Custom)
+                text(dc, r, picture ? std::format(L"{:.0f}%", scale * 100) : L"—", ink, font);
+            else
+                text(dc, r, id == Actual ? L"1:1" : name, ink, font);
         }
         else
         {
@@ -652,6 +662,12 @@ struct Viewer
                 reason = 248;
             message = tr(reason);
         }
+        auto description = picture ? std::format(L"{}  {} × {}", PathFindFileName(path.c_str()),
+                                                  picture->originalWidth, picture->originalHeight)
+                                   : message;
+        if (picture && picture->container == GUID_ContainerFormatAdng)
+            description = tr(246) + L"  " + description;
+        SetWindowText(canvas, description.c_str());
         if (picture && picture->container == GUID_ContainerFormatAdng)
             SetWindowText(panel, (tr(246) + L"\r\n" + picture->info).c_str());
         else
@@ -682,6 +698,7 @@ struct Viewer
         picture.reset();
         bitmap.Reset();
         message = tr(Loading);
+        SetWindowText(canvas, message.c_str());
         SetWindowText(panel, message.c_str());
         SetWindowText(w, (wstring(PathFindFileName(path.c_str())) + L"  —  Orosi Photos").c_str());
         if (!page && path == ahead && prefetched)
@@ -770,16 +787,45 @@ struct Viewer
         redraw();
         InvalidateRect(buttons.at(Fit), nullptr, TRUE);
     }
+    void handleGesture(const GESTUREINFO &g)
+    {
+        POINT pt{g.ptsLocation.x, g.ptsLocation.y};
+        ScreenToClient(w, &pt);
+        if (!(g.dwFlags & GF_BEGIN))
+        {
+            if (g.dwID == GID_ZOOM && gesture)
+                zoom(scale * double(g.ullArguments) / double(gesture), pt.x - aw() / 2.,
+                     pt.y - area.top - ah() / 2.);
+            if (g.dwID == GID_PAN)
+            {
+                dx += pt.x - mouse.x;
+                dy += pt.y - mouse.y;
+                bounds();
+                redraw();
+            }
+        }
+        gesture = g.dwID == GID_ZOOM && !(g.dwFlags & GF_END) ? g.ullArguments : 0;
+        mouse = pt;
+    }
+    bool monitorBounds(RECT &r) const
+    {
+        MONITORINFO mi{sizeof mi};
+        if (!GetMonitorInfo(MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST), &mi))
+            return false;
+        r = mi.rcMonitor;
+        return true;
+    }
     void fullscreen()
     {
+        RECT r{};
+        if (!full && !monitorBounds(r))
+            return;
         full = !full;
         if (full)
         {
+            SetFocus(w);
             GetWindowPlacement(w, &placement);
             style = GetWindowLongPtr(w, GWL_STYLE);
-            MONITORINFO mi{sizeof mi};
-            GetMonitorInfo(MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST), &mi);
-            auto r = mi.rcMonitor;
             SetWindowLongPtr(w, GWL_STYLE, style & ~WS_OVERLAPPEDWINDOW);
             SetWindowPos(w, HWND_TOP, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_FRAMECHANGED);
         }
@@ -903,6 +949,7 @@ struct Viewer
             busy = false;
             info = false;
             SetWindowText(panel, L"");
+            SetWindowText(canvas, tr(Empty).c_str());
             SetWindowText(w, L"Orosi Photos");
             layout();
         }
@@ -1096,6 +1143,7 @@ struct Viewer
                     fullscreen();
                 info = !info;
                 layout();
+                SetFocus(info ? panel : buttons.at(Info));
             }
             break;
         case Next:
@@ -1383,6 +1431,13 @@ struct Viewer
                     queue();
             }
             return 0;
+        case WM_DISPLAYCHANGE: {
+            RECT r{};
+            if (full && monitorBounds(r))
+                SetWindowPos(w, nullptr, r.left, r.top, r.right - r.left, r.bottom - r.top,
+                             SWP_NOZORDER | SWP_NOACTIVATE);
+            break;
+        }
         case WM_DPICHANGED: {
             dpi = LOWORD(a);
             fonts();
@@ -1509,24 +1564,8 @@ struct Viewer
                 break;
             if (g.dwID != GID_ZOOM && g.dwID != GID_PAN)
                 break;
-            POINT pt{g.ptsLocation.x, g.ptsLocation.y};
-            ScreenToClient(w, &pt);
-            if (!(g.dwFlags & GF_BEGIN))
-            {
-                if (g.dwID == GID_ZOOM && gesture)
-                    zoom(scale * double(g.ullArguments) / double(gesture), pt.x - aw() / 2.,
-                         pt.y - area.top - ah() / 2.);
-                if (g.dwID == GID_PAN)
-                {
-                    dx += pt.x - mouse.x;
-                    dy += pt.y - mouse.y;
-                    bounds();
-                    redraw();
-                }
-            }
-            gesture = g.ullArguments;
-            mouse = pt;
             CloseGestureInfoHandle(HGESTUREINFO(l));
+            handleGesture(g);
             return 0;
         }
         case WM_TIMER:

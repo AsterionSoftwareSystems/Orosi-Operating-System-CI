@@ -33,7 +33,42 @@ Estudio de referencia todavía parcial. Quedan gestos, panorámica, multimonitor
 - Las pruebas nativas cubren orden de píxeles, ambos volteos, ángulo fino, contraste, brillo, saturación, alfa y relaciones de aspecto. Verifican exportación y reemplazo de PNG/JPEG. Rechazan colisión, archivo modificado y recorte inválido.
 - Registro real x64 por usuario. Se comprobó ausencia de entradas anteriores. Dos registros y una retirada devolvieron cero. Se verificaron 16 entradas, incluido Inicio. Se conservaron nueve elecciones UserChoice con sus hashes. No quedaron entradas propias de las comprobadas.
 - JPEG sintético con GPS. El panel accesible mostró coordenadas, referencias S/W, altitud, fabricante, modelo, objetivo, ISO 400, f/2.8, 1/250 s y 50 mm. SHA-256 idéntico antes y después. Las etiquetas LatitudeRef y LongitudeRef aparecieron sin traducir.
-- Pendientes de validación real, lector de pantalla, alto contraste, múltiples monitores, entrada táctil y otras variantes de metadatos.
+- Otras variantes de metadatos quedan pendientes. Las pruebas de accesibilidad y dispositivos se detallan a continuación.
+
+## Accesibilidad, monitores y entrada táctil
+
+Windows 11 26100.10251. Un monitor activo, panel interno 1920 × 1200, 144 DPI (150 %). Windows informó SM_DIGITIZER 0xC1 y SM_MAXIMUMTOUCHES 10 en x64 y x86. La pantalla táctil HID figura activa. Computer Use no ofrece contactos multitáctiles físicos.
+
+| Prueba | Evidencia y resultado |
+|---|---|
+| Teclado x64 | Tab y Mayús+Tab recorrieron controles en ambos sentidos. I enfocó los detalles. Esc volvió a Información. Espacio reabrió el panel. F11 ocultó la barra y Esc restauró la ventana. |
+| Árbol accesible x64 | El lienzo mostró ordinary.bmp y 96 × 64. El botón indicó zoom personalizado y 100 %. Ctrl+E mostró el editor, la proporción, cuatro controles deslizantes con nombre y estados deshabilitados. Tab mostró foco en Voltear H. Esc cerró el editor. |
+| Error y recuperación x86 software | Con broken.png el árbol expuso el error. Tab omitió Editar deshabilitado. Entrar sobre Anterior abrió alpha.png, con descripción 80 × 40 y edición habilitada. |
+| Contraste simulado | Se ejercitó la rama de alto contraste del visor con los colores del sistema. Se solicitó restauración mediante WM_SYSCOLORCHANGE. El editor actualiza sus colores ante cambios del sistema. El escritorio conservó el tema original. |
+| Monitor activo | Se compararon los límites de pantalla completa y la posición restaurada con las medidas Win32. Ambas coincidieron. |
+| Cambio de pantalla simulado | La ventana de prueba procesó WM_DPICHANGED a 96, 144, 192 y 120 DPI con posiciones negativas. Se comprobó el rectángulo sugerido. WM_DISPLAYCHANGE reajustó la pantalla completa al monitor activo. |
+| Entrada táctil simulada | GetGestureConfig confirmó zoom y desplazamiento con un dedo en ambos ejes. El controlador recibió estructuras GESTUREINFO sintéticas. Zoom de 16× a 24× y regreso, liberación, desplazamiento de (+30, −20) y límites correctos. No se inyectó entrada al escritorio. |
+
+Repetición automatizada mediante viewer_test con las imágenes de CTest. Ejecutar desde la raíz después de generar las muestras.
+
+```powershell
+ctest --test-dir build -C Release -R viewer -V
+ctest --test-dir build/win32codecs -C Release -R viewer -V
+```
+
+Ambas arquitecturas aprobaron seis pruebas principales y viewer_test con muestras opcionales. HEVC queda opcional. El diagnóstico estricto codec_probe conserva salida 1 para identificar HEIC sin decodificador.
+
+### Comprobaciones manuales pendientes en Windows 11
+
+| Recurso | Procedimiento y criterio de aceptación |
+|---|---|
+| Segundo monitor real | Extender escritorio. Colocar el secundario a la izquierda y después encima. Usar 100 % y 150–200 %. Arrastrar visor y editor entre pantallas. Comprobar foco, iconos, texto, menús y escala 1:1. F11 debe ocupar solo el monitor elegido. Esc debe restaurar la ventana. Desconectar el secundario y verificar acceso a todos los controles. |
+| Contacto físico | En pantalla táctil, abrir una imagen grande. Pellizcar alrededor de un detalle y desplazar con un dedo. Levantar y volver a apoyar los dedos. Verificar que no haya saltos, gestos residuales ni activaciones accidentales. Tocar miniaturas, desplazar detalles, mover recorte y ajustar controles. |
+| Equipo convertible | Girar con visor y editor abiertos. Repetir en pantalla completa. Comprobar redistribución, posición del recorte y respuesta táctil después de girar. |
+| Sesión interactiva accesible | Sin hardware adicional. Activar Narrador y recorrer visor, detalles, errores, controles de edición y confirmaciones. Verificar la locución y el foco. El árbol informa 50 en el punto medio de los deslizadores, cuyo ajuste visual es cero. Verificar la interpretación del lector. |
+| Temas de contraste reales | Sin hardware adicional. Probar temas claro y oscuro de contraste con visor y editor abiertos. Verificar foco, selección, botones pulsados, controles deshabilitados y restauración del tema inicial. |
+
+Las simulaciones no acreditan interacción física, cambio de monitor real ni lectura por voz. No se ejecutaron pruebas en Orosi.
 
 ## Aislamiento del consumo de CPU
 
@@ -137,5 +172,5 @@ Seis pruebas aprobadas por arquitectura. Ambos ejecutables iniciaron en 26100. x
 
 | Arquitectura | Bytes | SHA-256 local |
 |---|---:|---|
-| x64 | 615936 | 229A8965C5596E27ADD926669E5A493F15A3BCF4E0D57BC281FAF6C34D6F7513 |
-| x86 | 561664 | ED0DC748C49824D6EADA76C2FB3F92C8CC1ED16EEEC56A22FB23A419A02559B9 |
+| x64 | 619008 | A648D202F8899BDC53ECB06DAC9FDB82273A253D02E4FB83B085A510B7812E60 |
+| x86 | 564224 | 96C6C4A7F653756DDE9B6EBD5BA918EA66ACF90B6EA4CF5E282D871EBB137B87 |

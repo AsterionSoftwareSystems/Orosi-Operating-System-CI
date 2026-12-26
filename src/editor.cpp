@@ -39,7 +39,7 @@ struct Editor
     HWND w{};
     const Image &image;
     const wstring &path;
-    bool dark;
+    bool dark, high = false;
     EditState current, initial, before;
     vector<EditState> past, future;
     wstring result, pending;
@@ -191,22 +191,28 @@ struct Editor
             SendMessage(b, WM_SETFONT, WPARAM(font), TRUE);
         DeleteObject(old);
     }
-    void init()
+    void colors()
     {
-        CoCreateInstance(CLSID_AccPropServices, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&accessibility));
-        dpi = GetDpiForWindow(w);
         HIGHCONTRAST hc{sizeof hc};
         SystemParametersInfo(SPI_GETHIGHCONTRAST, sizeof hc, &hc, 0);
-        bool high = hc.dwFlags & HCF_HIGHCONTRASTON;
+        high = hc.dwFlags & HCF_HIGHCONTRASTON;
         base = high ? GetSysColor(COLOR_WINDOW) : dark ? RGB(34, 37, 44) : RGB(248, 249, 252);
         stage = high ? base : dark ? RGB(20, 22, 27) : RGB(228, 233, 240);
         fg = high ? GetSysColor(COLOR_WINDOWTEXT) : dark ? RGB(246, 248, 252) : RGB(24, 35, 44);
         hot = high ? GetSysColor(COLOR_BTNFACE) : dark ? RGB(59, 69, 83) : RGB(212, 225, 242);
         accent = high ? GetSysColor(COLOR_HIGHLIGHT) : RGB(0, 101, 173);
+        if (surface)
+            DeleteObject(surface);
         surface = CreateSolidBrush(base);
-        BOOL night = dark;
+        BOOL night = dark && !high;
         DwmSetWindowAttribute(w, 20, &night, sizeof night);
         DwmSetWindowAttribute(w, 35, &base, sizeof base);
+    }
+    void init()
+    {
+        CoCreateInstance(CLSID_AccPropServices, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&accessibility));
+        dpi = GetDpiForWindow(w);
+        colors();
         SetWindowText(w, (label(42) + L"   ·   " + PathFindFileName(path.c_str())).c_str());
         for (int id = Turn; id <= ClearCrop; id++)
             if (id != Aspect)
@@ -289,14 +295,14 @@ struct Editor
         fill(dc, r, base);
         auto brush = SelectObject(dc, GetStockObject(DC_BRUSH));
         auto pen = SelectObject(dc, GetStockObject(NULL_PEN));
-        bool highlight = (b.itemState & ODS_SELECTED) || (primary && !disabled);
+        bool highlight = (b.itemState & ODS_SELECTED) || (primary && !disabled) || (high && over);
         SetDCBrushColor(dc, highlight ? accent : over ? hot : stage);
         RoundRect(dc, 0, 0, r.right, r.bottom, px(12), px(12));
         SelectObject(dc, brush);
         SelectObject(dc, pen);
         text(dc, r, label(b.CtlID),
-             disabled    ? RGB(133, 139, 151)
-             : highlight ? RGB(255, 255, 255)
+             disabled    ? (high ? GetSysColor(COLOR_GRAYTEXT) : RGB(133, 139, 151))
+             : highlight ? (high ? GetSysColor(COLOR_HIGHLIGHTTEXT) : RGB(255, 255, 255))
                          : fg,
              DT_VCENTER | DT_SINGLELINE | DT_CENTER);
         if (b.itemState & ODS_FOCUS)
@@ -592,6 +598,11 @@ struct Editor
         case WM_INITDIALOG:
             init();
             return TRUE;
+        case WM_SETTINGCHANGE:
+        case WM_SYSCOLORCHANGE:
+            colors();
+            RedrawWindow(w, nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN);
+            return FALSE;
         case WM_GETMINMAXINFO: {
             auto mm = reinterpret_cast<MINMAXINFO *>(lp);
             mm->ptMinTrackSize = {px(680), px(590)};

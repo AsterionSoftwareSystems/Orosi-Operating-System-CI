@@ -22,6 +22,79 @@ void settle(Viewer &v, bool scan = false)
         Sleep(5);
     }
 }
+void checkInteraction(Viewer &v)
+{
+    printf("Displays=%d DPI=%u digitizer=0x%x maxTouches=%d highContrast=%d\n", GetSystemMetrics(SM_CMONITORS),
+           GetDpiForWindow(v.w), GetSystemMetrics(SM_DIGITIZER), GetSystemMetrics(SM_MAXIMUMTOUCHES), int(v.hc));
+    wchar_t name[512]{};
+    GetWindowText(v.canvas, name, 512);
+    verify(wstring(name).find(L"ordinary.bmp") != wstring::npos, "Accessible image description");
+    GetWindowText(v.buttons.at(Custom), name, 512);
+    verify(wstring(name).starts_with(tr(Custom)) && wstring(name).ends_with(L"100%"), "Named zoom value");
+    for (auto [id, b] : v.buttons)
+        if ((GetWindowLongPtr(b, GWL_STYLE) & WS_VISIBLE) && IsWindowEnabled(b))
+            verify(GetWindowTextLength(b) > 0 && (GetWindowLongPtr(b, GWL_STYLE) & WS_TABSTOP),
+                   "Named button in tab order");
+    v.applyColors(true);
+    verify(v.hc && !v.dark && v.base == GetSysColor(COLOR_WINDOW) && v.fg == GetSysColor(COLOR_WINDOWTEXT) &&
+               v.accent == GetSysColor(COLOR_HIGHLIGHT) && v.bg == v.base && v.muted == v.fg,
+           "Simulated high contrast uses system palette");
+    v.event(WM_SYSCOLORCHANGE, 0, 0);
+    GESTURECONFIG config[] = {{GID_ZOOM}, {GID_PAN}};
+    UINT count = 2;
+    constexpr DWORD pan = GC_PAN | GC_PAN_WITH_SINGLE_FINGER_HORIZONTALLY | GC_PAN_WITH_SINGLE_FINGER_VERTICALLY;
+    verify(GetGestureConfig(v.w, 0, 0, &count, config, sizeof(GESTURECONFIG)) && count == 2 &&
+               (config[0].dwWant & GC_ZOOM) && (config[1].dwWant & pan) == pan,
+           "Windows reports zoom and single-finger pan enabled");
+    // Feed decoded gestures to the same handler. No input is injected into the desktop.
+    auto gesture = [&](DWORD type, DWORD flags, int x, int y, UINT distance) {
+        POINT p{v.aw() / 2 + x, v.area.top + v.ah() / 2 + y};
+        ClientToScreen(v.w, &p);
+        GESTUREINFO g{sizeof g};
+        g.dwID = type;
+        g.dwFlags = flags;
+        g.ptsLocation = {SHORT(p.x), SHORT(p.y)};
+        g.ullArguments = distance;
+        v.handleGesture(g);
+    };
+    v.zoom(16);
+    gesture(GID_ZOOM, GF_BEGIN, 0, 0, 100);
+    gesture(GID_ZOOM, 0, 0, 0, 150);
+    verify(v.scale == 24, "Pinch expansion");
+    gesture(GID_ZOOM, GF_END, 0, 0, 100);
+    verify(v.scale == 16 && !v.gesture, "Pinch contraction and release");
+    gesture(GID_PAN, GF_BEGIN, 0, 0, 0);
+    gesture(GID_PAN, GF_END, 30, -20, 0);
+    verify(v.dx == 30 && v.dy == -20, "Touch pan in both axes");
+    gesture(GID_PAN, GF_BEGIN, 0, 0, 0);
+    gesture(GID_PAN, GF_END, 4000, 4000, 0);
+    verify(v.dx < 1000 && v.dy < 1000, "Touch pan bounded");
+    v.command(Fit);
+    RECT original{}, current{};
+    GetWindowRect(v.w, &original);
+    const int originalDpi = v.dpi;
+    for (int dpi : {96, 144, 192, 120})
+    {
+        RECT suggested{-1500, -200, -1500 + MulDiv(720, dpi, 96), -200 + MulDiv(450, dpi, 96)};
+        v.event(WM_DPICHANGED, MAKELONG(dpi, dpi), LPARAM(&suggested));
+        GetWindowRect(v.w, &current);
+        verify(EqualRect(&current, &suggested) && v.dpi == dpi && v.aw() > 0 && v.ah() > 0,
+               "Simulated DPI transition with negative virtual coordinates");
+    }
+    v.event(WM_DPICHANGED, MAKELONG(originalDpi, originalDpi), LPARAM(&original));
+    RECT monitor{};
+    verify(v.monitorBounds(monitor), "Nearest monitor available");
+    v.fullscreen();
+    GetWindowRect(v.w, &current);
+    verify(v.full && EqualRect(&current, &monitor), "Full screen uses physical monitor bounds");
+    SetWindowPos(v.w, nullptr, monitor.left, monitor.top, 650, 420, SWP_NOACTIVATE | SWP_NOZORDER);
+    v.event(WM_DISPLAYCHANGE, 0, 0);
+    GetWindowRect(v.w, &current);
+    verify(EqualRect(&current, &monitor), "Reflow on display change");
+    v.fullscreen();
+    GetWindowRect(v.w, &current);
+    verify(!v.full && EqualRect(&current, &original), "Restore window after full screen");
+}
 void exercise(const std::filesystem::path &dir, const std::filesystem::path &optional)
 {
     INITCOMMONCONTROLSEX controls{sizeof controls, ICC_WIN95_CLASSES};
@@ -51,6 +124,7 @@ void exercise(const std::filesystem::path &dir, const std::filesystem::path &opt
     v.open((dir / L"ordinary.bmp").wstring());
     settle(v, true);
     verify(v.picture && v.slots > 1, "Async load and thumbnails");
+    checkInteraction(v);
     v.software = true;
     checkHR(v.render());
     verify(v.bitmap && v.target, "D2D software renderer");
@@ -194,6 +268,7 @@ void exercise(const std::filesystem::path &dir, const std::filesystem::path &opt
 } // namespace
 int wmain(int argc, wchar_t **argv)
 {
+    SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     if ((argc != 2 && argc != 3) || FAILED(OleInitialize(nullptr)))
         return 2;
     instance = GetModuleHandle(nullptr);

@@ -773,7 +773,8 @@ static const WCHAR *TEXT_NextLineW( HDC hdc, const WCHAR *str, int *count,
          */
         word_broken = 0;
         line_fits = (num_fit >= j_in_seg);
-        if (!line_fits && (format & DT_WORDBREAK))
+        if (!line_fits && (format & DT_WORDBREAK) &&
+            !(last_line && (format & DT_END_ELLIPSIS)))
         {
             const WCHAR *s;
             unsigned int chars_used;
@@ -1197,7 +1198,7 @@ INT WINAPI DrawTextExWorker( HDC hdc,
                 else
                     rect->bottom = rect->top;
             }
-            return lh;
+            return (flags & DT_SINGLELINE) ? lh : 1;
         }
     }
 
@@ -1362,15 +1363,19 @@ INT WINAPI DrawTextExWorker( HDC hdc,
         y += invert_y ? -lh : lh;
         if (dtp)
         {
-            if (ellip.shown >= 0)
-                dtp->uiLengthDrawn = (line_start - str) + ellip.shown;
-            else if (last_line && (flags & (DT_PATH_ELLIPSIS | DT_SINGLELINE)) == DT_PATH_ELLIPSIS)
+            if (last_line && count > 0 && (flags & (DT_PATH_ELLIPSIS | DT_SINGLELINE | DT_END_ELLIPSIS | DT_WORD_ELLIPSIS)) == DT_PATH_ELLIPSIS)
                 dtp->uiLengthDrawn = total;     /* Windows counts the clipped lines as well */
+            else if (ellip.shown >= 0)
+                dtp->uiLengthDrawn = (line_start - str) + ellip.shown;
             else
                 dtp->uiLengthDrawn = total - count;
         }
     }
     while (strPtr && !last_line);
+
+    /* Windows counts the empty line behind a final line break */
+    if (!(flags & (DT_SINGLELINE | DT_EDITCONTROL)) && total && (str[total - 1] == LF || str[total - 1] == CR))
+        y += invert_y ? -lh : lh;
 
     if (flags & DT_CALCRECT)
     {

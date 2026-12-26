@@ -16,7 +16,7 @@
 typedef struct { ULONG Restart; UCHAR Sid[SECURITY_MAX_SID_SIZE]; } T_FIND_INPUT;
 typedef struct { ULONG NextEntryOffset, FileIndex, FileNameLength; WCHAR FileName[1]; } T_FIND_OUTPUT;
 
-static NTSTATUS Find(HANDLE h, T_FIND_INPUT *In, ULONG InLength, PVOID Out, ULONG OutLength, PULONG_PTR Returned)
+static NTSTATUS Find(HANDLE h, T_FIND_INPUT *In, ULONG InLength, PVOID Out, ULONG OutLength, size_t *Returned)
 {
     IO_STATUS_BLOCK Iosb;
     NTSTATUS Status;
@@ -26,7 +26,7 @@ static NTSTATUS Find(HANDLE h, T_FIND_INPUT *In, ULONG InLength, PVOID Out, ULON
     return Status;
 }
 
-static void Dump(PUCHAR Buffer, ULONG_PTR Returned)
+static void Dump(PUCHAR Buffer, size_t Returned)
 {
     ULONG Offset = 0;
     while (Offset + FIELD_OFFSET(T_FIND_OUTPUT, FileName) <= Returned)
@@ -60,7 +60,7 @@ START_TEST(FindFilesBySid)
     TOKEN_USER *User = (TOKEN_USER *)UserBuffer;
     T_FIND_INPUT In;
     ULONG SidLength, Calls;
-    ULONG_PTR Returned;
+    size_t Returned;
     NTSTATUS Status;
     HANDLE Token, hDir, hFile;
     DWORD Length;

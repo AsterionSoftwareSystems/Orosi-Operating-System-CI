@@ -9,8 +9,7 @@
 use crate::ffi::{self, Raw};
 use crate::handle::{Event, Handle, SystemError};
 use core::num::NonZeroU32;
-use alloc::vec::Vec;
-use core::mem::size_of;
+use core::mem::size_of_val;
 use core::ptr::null_mut;
 
 const ACCESS_DENIED: SystemError = SystemError(5);
@@ -160,20 +159,13 @@ const MICROPHONE: [u8; 28] = {
     s
 };
 
-/// Whether the capabilities of the token hold `wanted`.
+/// Whether the capabilities of the token hold `wanted`. A token with more than fits here counts as without.
 fn has_capability(token: &Handle, wanted: &[u8]) -> Result<bool, SystemError> {
-    let mut n = 0;
-    // SAFETY: asks only for the length.
-    unsafe { ffi::GetTokenInformation(token.raw(), ffi::TOKEN_CAPABILITIES, null_mut(), 0, &mut n) };
-    if n == 0 {
-        return Err(SystemError::last());
-    }
     // TOKEN_GROUPS: a count, then pairs of a SID pointer and attributes; usize keeps the pointers aligned
-    let mut b: Vec<usize> = Vec::new();
-    b.try_reserve_exact(n as usize / size_of::<usize>() + 1).map_err(|_| SystemError(8))?;
-    b.resize(n as usize / size_of::<usize>() + 1, 0);
+    let mut b = [0usize; 512];
+    let mut n = 0;
     // SAFETY: a buffer with its length.
-    if unsafe { ffi::GetTokenInformation(token.raw(), ffi::TOKEN_CAPABILITIES, b.as_mut_ptr().cast(), (b.len() * size_of::<usize>()) as u32, &mut n) } == 0 {
+    if unsafe { ffi::GetTokenInformation(token.raw(), ffi::TOKEN_CAPABILITIES, b.as_mut_ptr().cast(), size_of_val(&b) as u32, &mut n) } == 0 {
         return Err(SystemError::last());
     }
     let count = b[0] as u32 as usize;

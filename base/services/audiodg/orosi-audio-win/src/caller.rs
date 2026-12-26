@@ -9,6 +9,7 @@
 use crate::ffi::{self, Raw};
 use crate::handle::{Event, Handle, SystemError};
 use core::num::NonZeroU32;
+use core::mem::size_of_val;
 use core::ptr::null_mut;
 
 const ACCESS_DENIED: SystemError = SystemError(5);
@@ -48,6 +49,8 @@ struct Identity {
     weak: bool,
     boxed: bool,
     may_record: bool,
+    may_record_own: bool,
+    microphone: bool,
 }
 
 pub struct Caller {
@@ -62,6 +65,10 @@ pub struct Caller {
     pub boxed: bool,
     /// What the computer plays, which comes from the programs of all users.
     pub may_record: bool,
+    /// Only what the programs of its own Windows session play; set when `may_record` is not.
+    pub may_record_own: bool,
+    /// An AppContainer that holds the microphone capability. Without it, what its own session plays reaches it as silence.
+    pub microphone: bool,
 }
 
 impl Caller {
@@ -98,7 +105,11 @@ impl Caller {
             return Err(ACCESS_DENIED);
         }
         // a program may lock itself down after it has connected, so the weaker one of the two counts
-        Ok(Self { process, process_id, user: connection.user, session: connection.session, weak: connection.weak || own.weak, boxed: connection.boxed || own.boxed, may_record: connection.may_record && own.may_record })
+        let may_record = connection.may_record && own.may_record;
+        let some = |i: &Identity| i.may_record || i.may_record_own;
+        let may_record_own = !may_record && some(&connection) && some(&own);
+        let microphone = connection.microphone && own.microphone;
+        Ok(Self { process, process_id, user: connection.user, session: connection.session, weak: connection.weak || own.weak, boxed: connection.boxed || own.boxed, may_record, may_record_own, microphone })
     }
 }
 
@@ -122,9 +133,53 @@ fn identity(token: &Handle) -> Result<Identity, SystemError> {
     // a label has one part, which is the level
     sid(token, ffi::TOKEN_INTEGRITY_LEVEL, |sid| level = sid.sid().last_chunk::<4>().map_or(0, |v| u32::from_le_bytes(*v)))?;
     let boxed = restricted || container != 0;
-    // Windows 11 lets an AppContainer record its own Windows session. This mix has the sound of all sessions, so it is refused.
     let may_record = container == 0 && level >= LOW && is_ordinary(token).unwrap_or(false);
-    Ok(Identity { user, session, weak: boxed || level < MEDIUM, boxed, may_record })
+    // Windows 11 lets an AppContainer record what plays in its own Windows session
+    let may_record_own = container != 0 && level >= LOW;
+    let microphone = container != 0 && has_capability(token, &MICROPHONE).unwrap_or(false);
+    Ok(Identity { user, session, weak: boxed || level < MEDIUM, boxed, may_record, may_record_own, microphone })
+}
+
+/// The capability "microphone": S-1-15-3-787448254-1207972858-3558633622-1059886964.
+const MICROPHONE: [u8; 28] = {
+    let mut s = [0u8; 28];
+    s[0] = 1;
+    s[1] = 5;
+    s[7] = 15;
+    let parts: [u32; 5] = [3, 787_448_254, 1_207_972_858, 3_558_633_622, 1_059_886_964];
+    let mut i = 0;
+    while i < 5 {
+        let b = parts[i].to_le_bytes();
+        s[8 + 4 * i] = b[0];
+        s[9 + 4 * i] = b[1];
+        s[10 + 4 * i] = b[2];
+        s[11 + 4 * i] = b[3];
+        i += 1;
+    }
+    s
+};
+
+/// Whether the capabilities of the token hold `wanted`. A token with more than fits here counts as without.
+fn has_capability(token: &Handle, wanted: &[u8]) -> Result<bool, SystemError> {
+    // TOKEN_GROUPS: a count, then pairs of a SID pointer and attributes; usize keeps the pointers aligned
+    let mut b = [0usize; 512];
+    let mut n = 0;
+    // SAFETY: a buffer with its length.
+    if unsafe { ffi::GetTokenInformation(token.raw(), ffi::TOKEN_CAPABILITIES, b.as_mut_ptr().cast(), size_of_val(&b) as u32, &mut n) } == 0 {
+        return Err(SystemError::last());
+    }
+    let count = b[0] as u32 as usize;
+    for i in 0..count {
+        let Some(&sid) = b.get(1 + 2 * i) else { break };
+        let sid = sid as Raw;
+        // SAFETY: the system has put a valid SID there, inside the buffer.
+        let bytes = unsafe { ffi::GetLengthSid(sid) } as usize;
+        // SAFETY: as above, `bytes` long.
+        if bytes == wanted.len() && unsafe { core::slice::from_raw_parts(sid.cast::<u8>(), bytes) } == wanted {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// Whether the token passes a check for Authenticated Users. One that has given up its usual groups does not, and a

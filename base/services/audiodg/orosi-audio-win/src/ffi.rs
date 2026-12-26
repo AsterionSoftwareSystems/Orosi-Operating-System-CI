@@ -46,6 +46,7 @@ pub const TOKEN_QUERY: u32 = 8;
 pub const TOKEN_USER: u32 = 1;
 pub const TOKEN_SESSION_ID: u32 = 12;
 pub const TOKEN_IS_APP_CONTAINER: u32 = 29;
+pub const TOKEN_CAPABILITIES: u32 = 30;
 pub const PROCESS_DUP_HANDLE: u32 = 0x40;
 pub const PROCESS_QUERY_INFORMATION: u32 = 0x400;
 pub const SYNCHRONIZE: u32 = 0x10_0000;

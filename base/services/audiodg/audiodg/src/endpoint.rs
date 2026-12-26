@@ -10,7 +10,7 @@
 //! the thread: nobody waits long for it, and the endpoint counts as failed.
 
 use orosi_audio_dsp::Refused;
-use orosi_audio_engine::mixer::{Member, Mixer};
+use orosi_audio_engine::mixer::{Member, Mixer, Place};
 use orosi_audio_engine::output::{Next, Output};
 use orosi_audio_engine::stream::Stream;
 use orosi_audio_engine::tap::Tap;
@@ -35,7 +35,7 @@ const MOST_BYTES: usize = 128 << 20;
 const PATIENCE: u32 = 3;
 
 enum Order {
-    Add(StreamId, Member<StreamPort>),
+    Add(StreamId, Member<StreamPort>, Place),
     Start(StreamId),
     Stop(StreamId),
     Reset(StreamId),
@@ -103,20 +103,21 @@ impl Endpoint {
         self.streams.contains(&id)
     }
 
-    pub fn add(&mut self, id: StreamId, port: StreamPort, format: Format, capacity: NonZeroU32) -> Answer {
+    pub fn add(&mut self, id: StreamId, port: StreamPort, format: Format, capacity: NonZeroU32, place: Place) -> Answer {
         let stream = Stream::new(port, format, capacity, self.device, self.period);
-        self.join(id, stream.map(|s| Box::new(s).into()))
+        self.join(id, stream.map(|s| Box::new(s).into()), place)
     }
 
     /// The stream hears what this endpoint plays.
-    pub fn record(&mut self, id: StreamId, port: StreamPort, format: Format, capacity: NonZeroU32) -> Answer {
+    /// With `place.own_session` it hears only the streams of that Windows session.
+    pub fn record(&mut self, id: StreamId, port: StreamPort, format: Format, capacity: NonZeroU32, place: Place) -> Answer {
         let tap = Tap::new(port, format, capacity, self.device, self.period);
-        self.join(id, tap.map(|t| Box::new(t).into()))
+        self.join(id, tap.map(|t| Box::new(t).into()), place)
     }
 
-    fn join(&mut self, id: StreamId, member: Result<Member<StreamPort>, Refused>) -> Answer {
+    fn join(&mut self, id: StreamId, member: Result<Member<StreamPort>, Refused>, place: Place) -> Answer {
         let answer = match member {
-            Ok(m) => self.ask(Order::Add(id, m)),
+            Ok(m) => self.ask(Order::Add(id, m, place)),
             Err(Refused::Unsupported) => Answer::Unsupported,
             Err(Refused::NoMemory) => Answer::NoMemory,
         };
@@ -245,7 +246,7 @@ impl Thread {
 /// After the device has failed, streams can only be closed.
 fn refuse(mixer: &mut Mixer<StreamPort>, order: Order) -> Reply {
     match order {
-        Order::Add(_, stream) => Reply { answer: Answer::DeviceFailed, _stream: Some(stream), _event: None },
+        Order::Add(_, stream, _) => Reply { answer: Answer::DeviceFailed, _stream: Some(stream), _event: None },
         Order::Event(_, event) => Reply { answer: Answer::DeviceFailed, _stream: None, _event: Some(event) },
         Order::Remove(_) => carry_out(mixer, order),
         _ => Reply { answer: Answer::DeviceFailed, _stream: None, _event: None },
@@ -255,8 +256,8 @@ fn refuse(mixer: &mut Mixer<StreamPort>, order: Order) -> Reply {
 fn carry_out(mixer: &mut Mixer<StreamPort>, order: Order) -> Reply {
     let mut reply = Reply { answer: Answer::Done, _stream: None, _event: None };
     let known = match order {
-        Order::Add(id, stream) => {
-            if let Err(back) = mixer.add(id, stream) {
+        Order::Add(id, stream, place) => {
+            if let Err(back) = mixer.add_in(id, stream, place) {
                 reply.answer = if mixer.get(id).is_some() { Answer::WrongState } else { Answer::NoMemory };
                 reply._stream = Some(back);
             }

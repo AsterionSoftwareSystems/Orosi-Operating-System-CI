@@ -2019,6 +2019,50 @@ I_ScSendPnPMessage(
 
 
 /**********************************************************************
+ *  I_ScSendTSMessage
+ *
+ * Undocumented. The logon process tells services about a change of a Windows session.
+ *
+ * @implemented
+ */
+BOOL
+WINAPI
+I_ScSendTSMessage(
+    _In_ DWORD dwControlCode,
+    _In_ DWORD dwEventType,
+    _In_ DWORD dwEventSize,
+    _In_reads_bytes_(dwEventSize) PVOID pEventData)
+{
+    BYTE NoEventData = 0;
+    DWORD dwError;
+
+    TRACE("I_ScSendTSMessage(%lu %lu %lu %p)\n", dwControlCode, dwEventType, dwEventSize, pEventData);
+
+    RpcTryExcept
+    {
+        dwError = RI_ScSendTSMessage(NULL,
+                                     dwControlCode,
+                                     dwEventType,
+                                     dwEventSize,
+                                     pEventData ? pEventData : &NoEventData);
+    }
+    RpcExcept(EXCEPTION_EXECUTE_HANDLER)
+    {
+        dwError = ScmRpcStatusToWinError(RpcExceptionCode());
+    }
+    RpcEndExcept;
+
+    if (dwError != ERROR_SUCCESS)
+    {
+        SetLastError(dwError);
+        return FALSE;
+    }
+
+    return TRUE;
+}
+
+
+/**********************************************************************
  *  GetServiceDisplayNameA
  *
  * @implemented

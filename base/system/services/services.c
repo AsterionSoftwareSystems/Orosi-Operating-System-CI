@@ -341,6 +341,8 @@ wWinMain(HINSTANCE hInstance,
 
     ScmInitServiceNotify();
 
+    ScmInitSessionChange();
+
 //    ScmInitThreadManager();
 
     ScmInitializeSecurity();

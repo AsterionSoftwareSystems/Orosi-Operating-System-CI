@@ -68,7 +68,13 @@ I_ScSendPnPMessage(
     _In_ DWORD dwEventType,
     _In_ PVOID pEventData);
 
-/* I_ScSendTSMessage */
+BOOL
+WINAPI
+I_ScSendTSMessage(
+    _In_ DWORD dwControlCode,
+    _In_ DWORD dwEventType,
+    _In_ DWORD dwEventSize,
+    _In_reads_bytes_(dwEventSize) PVOID pEventData);
 
 BOOL
 WINAPI

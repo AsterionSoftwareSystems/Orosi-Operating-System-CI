@@ -33,7 +33,8 @@ static void Test_BeforeAndAfterDrawing(HDC Dc, PCWSTR Face, INT Height, LONG Wei
     ok(Size1.cx == Size2.cx && Size1.cy == Size2.cy, "%S %d %ld: size %ld x %ld before drawing, %ld x %ld after\n",
        Face, Height, Weight, Size1.cx, Size1.cy, Size2.cx, Size2.cy);
     ok(Fit1 == Fit2, "%S %d %ld: fit %d before drawing, %d after\n", Face, Height, Weight, Fit1, Fit2);
-    for (i = 0; i < _countof(s_Text) - 1; i++)
+    /* Windows fills Dx only for the characters that fit */
+    for (i = 0; i < Fit1 && i < Fit2; i++)
     {
         if (Dx1[i] != Dx2[i])
         {
@@ -41,8 +42,8 @@ static void Test_BeforeAndAfterDrawing(HDC Dc, PCWSTR Face, INT Height, LONG Wei
             break;
         }
     }
-    ok(Dx1[_countof(s_Text) - 2] == Size1.cx, "%S %d %ld: last Dx %d, width %ld\n",
-       Face, Height, Weight, Dx1[_countof(s_Text) - 2], Size1.cx);
+    ok(Fit1 > 0 && Dx1[Fit1 - 1] <= -Height * 4, "%S %d %ld: Dx[%d] %d, extent %d\n",
+       Face, Height, Weight, Fit1 - 1, Fit1 > 0 ? Dx1[Fit1 - 1] : 0, -Height * 4);
     ok(Fit1 > 0 && Fit1 < _countof(s_Text) - 1, "%S %d %ld: fit %d\n", Face, Height, Weight, Fit1);
 
     SelectObject(Dc, Old);
@@ -72,7 +73,7 @@ static void Test_LargeFontCost(HDC Dc)
     SelectObject(Dc, Old);
     DeleteObject(Font);
 
-    /* Windows 11 needs a few milliseconds for all 20 calls */
+    /* Windows 11 needs about 100 ms for all 20 calls */
     ok(Time < 1000, "20 measurements at 2048 pixels took %lu ms\n", Time);
     ok(Size.cx > Small.cx * 100 && Size.cx < Small.cx * 156, "width %ld at 2048 pixels, %ld at 16\n", Size.cx, Small.cx);
     trace("20 measurements at 2048 pixels: %lu ms, width %ld\n", Time, Size.cx);

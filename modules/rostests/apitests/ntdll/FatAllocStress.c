@@ -16,6 +16,7 @@ typedef struct _STRESS
     DWORD Until;
     ULONG Files;
     ULONG Failures;
+    DWORD FirstError;
 } STRESS, *PSTRESS;
 
 /* Grows files one cluster-sized write at a time; every append allocates and links a new cluster */
@@ -39,7 +40,8 @@ static DWORD WINAPI StressThread(PVOID Parameter)
                            NoBuffering ? FILE_FLAG_NO_BUFFERING : 0, NULL);
         if (File == INVALID_HANDLE_VALUE)
         {
-            Stress->Failures++;
+            if (Stress->Failures++ == 0)
+                Stress->FirstError = GetLastError();
             continue;
         }
         for (k = 0; k < Chunks; k++)
@@ -48,7 +50,8 @@ static DWORD WINAPI StressThread(PVOID Parameter)
 
             if (!WriteFile(File, Data, NoBuffering ? 4096 : 1024, &Written, NULL))
             {
-                Stress->Failures++;
+                if (Stress->Failures++ == 0)
+                    Stress->FirstError = GetLastError() | (NoBuffering ? 0x80000000 : 0);
                 break;
             }
         }
@@ -76,6 +79,7 @@ static void StressVolume(PCWSTR Volume, ULONG Seconds)
         Stress[i].Until = Until;
         Stress[i].Files = 0;
         Stress[i].Failures = 0;
+        Stress[i].FirstError = 0;
         Thread[i] = CreateThread(NULL, 0, StressThread, &Stress[i], 0, NULL);
     }
     WaitForMultipleObjects(STRESS_THREADS, Thread, TRUE, INFINITE);
@@ -84,6 +88,8 @@ static void StressVolume(PCWSTR Volume, ULONG Seconds)
         CloseHandle(Thread[i]);
         Files += Stress[i].Files;
         Failures += Stress[i].Failures;
+        if (Stress[i].Failures != 0)
+            trace("thread %lu: %lu failures, first error 0x%lx\n", i, Stress[i].Failures, Stress[i].FirstError);
     }
     trace("%ls: %lu files, %lu failures\n", Volume, Files, Failures);
     ok(Files != 0, "%ls: no file written\n", Volume);

@@ -146,6 +146,7 @@ list(APPEND SOURCE
     NtQueryInformationFile.c
     FileProcessIds.c
     FileLayout.c
+    FatChainWrite.c
     FindFilesBySid.c
     NtQueryDirectoryFile.c
     NtQueryInformationProcess.c

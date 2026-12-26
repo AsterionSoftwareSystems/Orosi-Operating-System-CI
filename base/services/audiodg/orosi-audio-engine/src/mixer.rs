@@ -84,14 +84,27 @@ impl<P: Port> Member<P> {
     }
 }
 
+/// Where a member belongs: the Windows session of its program, and for a recording whether it hears only that session.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Place {
+    pub session: Option<u32>,
+    pub own_session: bool,
+}
+
+/// Recordings that hear only their own Windows session can listen to this many sessions at once.
+pub const SESSION_MIXES: usize = 4;
+
 pub struct Mixer<P> {
     device: Format,
-    streams: Vec<(StreamId, Member<P>)>,
+    streams: Vec<(StreamId, Member<P>, Place)>,
     /// kept here, because the list may have got more room than was asked for
     most_streams: usize,
     most_bytes: usize,
     bytes: usize,
     mix: Vec<f32>,
+    /// one stream alone, and the mix of each session that a recording hears alone; taken with the mixer
+    one: Vec<f32>,
+    sessions: [(Option<u32>, Vec<f32>); SESSION_MIXES],
     limiter: Option<Limiter>,
     mixed: u64,
     peaks: Volumes,
@@ -104,7 +117,9 @@ impl<P: Port> Mixer<P> {
         let limiter = if shared { Some(Limiter::new(device.channels(), device.rate(), period)?) } else { None };
         let mut list = Vec::new();
         list.try_reserve_exact(streams).map_err(|_| Refused::NoMemory)?;
-        Ok(Self { limiter, device, streams: list, most_streams: streams, most_bytes: bytes, bytes: 0, mix: zeroed(period as usize * device.channels())?, mixed: 0, peaks: [0.0; VOLUMES] })
+        let samples = period as usize * device.channels();
+        let sessions = [(None, zeroed(samples)?), (None, zeroed(samples)?), (None, zeroed(samples)?), (None, zeroed(samples)?)];
+        Ok(Self { limiter, device, streams: list, most_streams: streams, most_bytes: bytes, bytes: 0, mix: zeroed(samples)?, one: zeroed(samples)?, sessions, mixed: 0, peaks: [0.0; VOLUMES] })
     }
 
     pub fn device(&self) -> Format {
@@ -127,7 +142,7 @@ impl<P: Port> Mixer<P> {
 
     /// At least one stream plays. Recordings alone do not keep the device going, as on Windows.
     pub fn is_running(&self) -> bool {
-        self.streams.iter().any(|(_, s)| matches!(s, Member::Plays(_)) && s.state() == State::Running)
+        self.streams.iter().any(|(_, s, _)| matches!(s, Member::Plays(_)) && s.state() == State::Running)
     }
 
     /// The device has gone on without us: the next period will be heard this many frames later.
@@ -141,13 +156,34 @@ impl<P: Port> Mixer<P> {
 
     /// Gives the stream back if there is no room or the number is taken.
     pub fn add(&mut self, id: StreamId, stream: impl Into<Member<P>>) -> Result<(), Member<P>> {
+        self.add_in(id, stream, Place::default())
+    }
+
+    /// As `add`, for a member of a known Windows session. A recording that hears only its own session needs that
+    /// session, and there is room for `SESSION_MIXES` such sessions.
+    pub fn add_in(&mut self, id: StreamId, stream: impl Into<Member<P>>, place: Place) -> Result<(), Member<P>> {
         let stream = stream.into();
         let bytes = self.bytes.saturating_add(stream.bytes());
         if self.streams.len() >= self.most_streams || bytes > self.most_bytes || self.get(id).is_some() {
             return Err(stream);
         }
+        if let (Member::Records(_), true) = (&stream, place.own_session) {
+            let Some(session) = place.session else { return Err(stream) };
+            let heard = self.streams.iter().filter(|(_, s, p)| matches!(s, Member::Records(_)) && p.own_session).map(|(_, _, p)| p.session);
+            let mut sessions: [Option<u32>; SESSION_MIXES + 1] = [None; SESSION_MIXES + 1];
+            let mut n = 0;
+            for s in heard.chain(core::iter::once(Some(session))) {
+                if !sessions[..n].contains(&s) {
+                    if n == SESSION_MIXES {
+                        return Err(stream);
+                    }
+                    sessions[n] = s;
+                    n += 1;
+                }
+            }
+        }
         self.bytes = bytes;
-        self.streams.push((id, stream));
+        self.streams.push((id, stream, place));
         Ok(())
     }
 
@@ -164,7 +200,7 @@ impl<P: Port> Mixer<P> {
     }
 
     pub fn each(&mut self, mut f: impl FnMut(&mut Member<P>)) {
-        self.streams.iter_mut().for_each(|(_, s)| f(s));
+        self.streams.iter_mut().for_each(|(_, s, _)| f(s));
     }
 
     /// Mixes the next period into `out` and returns the frames. `played` device frames had been heard at `time`.
@@ -172,18 +208,52 @@ impl<P: Port> Mixer<P> {
         self.mix.fill(0.0);
         let late = self.limiter.as_ref().map_or(0, |l| l.delay_frames() as u64);
         let now = Moment { mixed: self.mixed + late, played, time };
-        for (_, s) in &mut self.streams {
-            if let Member::Plays(s) = s {
-                s.period(&mut self.mix, self.device.channels(), now);
+        let channels = self.device.channels();
+        // the sessions that a recording hears alone; without such a recording each stream goes straight into the mix
+        let mut by_session = false;
+        for (m, _) in &mut self.sessions {
+            *m = None;
+        }
+        for (_, s, p) in &self.streams {
+            if let (Member::Records(_), true) = (s, p.own_session) {
+                by_session = true;
+                if !self.sessions.iter().any(|(m, _)| *m == p.session) {
+                    if let Some(free) = self.sessions.iter_mut().find(|(m, _)| m.is_none()) {
+                        free.0 = p.session;
+                        free.1.fill(0.0);
+                    }
+                }
             }
         }
-        self.peaks = peaks(&self.mix, self.device.channels());
+        for (_, s, p) in &mut self.streams {
+            if let Member::Plays(s) = s {
+                if !by_session {
+                    s.period(&mut self.mix, channels, now);
+                    continue;
+                }
+                self.one.fill(0.0);
+                s.period(&mut self.one, channels, now);
+                for (m, v) in self.mix.iter_mut().zip(&self.one) {
+                    *m += v;
+                }
+                if let Some((_, mix)) = self.sessions.iter_mut().find(|(m, _)| m.is_some() && *m == p.session) {
+                    for (m, v) in mix.iter_mut().zip(&self.one) {
+                        *m += v;
+                    }
+                }
+            }
+        }
+        self.peaks = peaks(&self.mix, channels);
         if let Some(l) = &mut self.limiter {
             l.process(&mut self.mix);
         }
-        for (_, s) in &mut self.streams {
+        for (_, s, p) in &mut self.streams {
             if let Member::Records(t) = s {
-                t.period(&self.mix, time);
+                if !p.own_session {
+                    t.period(&self.mix, time);
+                } else if let Some((_, mix)) = self.sessions.iter().find(|(m, _)| m.is_some() && *m == p.session) {
+                    t.period(mix, time);
+                }
             }
         }
         let frames = encode(self.device.sample(), &self.mix, out) / self.device.channels();
@@ -316,6 +386,54 @@ mod tests {
         assert_eq!(period(&mut m, 7), [1000; 480]);
         assert_eq!(m.get(id(9)).unwrap().state(), State::Faulted);
         assert!(m.remove(id(9)).is_some() && m.is_running());
+    }
+
+    fn recorder() -> (Rc<RefCell<Program>>, Box<Tap<Side>>) {
+        let r = Rc::new(RefCell::new(Program { ring: std::vec![0; 960 * 4], counter: 0, status: Status::default(), signals: 0, peaks: [0.0; VOLUMES] }));
+        let t = Box::new(Tap::new(Side(r.clone()), device(), NonZeroU32::new(960).unwrap(), device(), PERIOD).unwrap());
+        (r, t)
+    }
+
+    fn plays_in(m: &mut Mixer<Side>, n: u64, session: u32) -> Rc<RefCell<Program>> {
+        let p = Rc::new(RefCell::new(Program { ring: std::vec![0; 960 * 4], counter: 0, status: Status::default(), signals: 0, peaks: [0.0; VOLUMES] }));
+        let s = Stream::new(Side(p.clone()), device(), NonZeroU32::new(960).unwrap(), m.device(), m.period_frames()).unwrap();
+        assert!(m.add_in(id(n), Box::new(s), Place { session: Some(session), own_session: false }).is_ok());
+        assert!(m.get(id(n)).unwrap().start());
+        p
+    }
+
+    #[test]
+    fn a_recording_of_its_own_session_hears_only_that_session() {
+        let mut m = Mixer::new(device(), PERIOD, 8, usize::MAX, false).unwrap();
+        let (own, t) = recorder();
+        assert!(m.add_in(id(9), t, Place { session: Some(1), own_session: true }).is_ok());
+        let (all, t) = recorder();
+        assert!(m.add(id(8), t).is_ok());
+        assert!(m.get(id(9)).unwrap().start() && m.get(id(8)).unwrap().start());
+        let (a, b) = (plays_in(&mut m, 1, 1), plays_in(&mut m, 2, 0));
+        write(&a, 2, [1000; 480]);
+        write(&b, 2, [300; 480]);
+        assert_eq!(period(&mut m, 7), [1300; 480], "the device plays everything");
+        let heard = |p: &Rc<RefCell<Program>>| p.borrow().ring.chunks(2).take(960).map(|v| i16::from_le_bytes([v[0], v[1]])).collect::<Vec<_>>();
+        assert_eq!(heard(&own), [1000; 960], "only session 1");
+        assert_eq!(heard(&all), [1300; 960], "everything");
+        // without such a recording the mix is as before
+        assert!(m.remove(id(9)).is_some());
+        write(&a, 2, [1000; 480]);
+        write(&b, 2, [300; 480]);
+        assert_eq!(period(&mut m, 7), [1300; 480]);
+    }
+
+    #[test]
+    fn recordings_of_their_own_session_have_room_for_four_sessions() {
+        let mut m = Mixer::new(device(), PERIOD, 16, usize::MAX, false).unwrap();
+        for s in 0..SESSION_MIXES as u32 {
+            assert!(m.add_in(id(u64::from(s) + 1), recorder().1, Place { session: Some(s), own_session: true }).is_ok());
+        }
+        assert!(m.add_in(id(10), recorder().1, Place { session: Some(2), own_session: true }).is_ok(), "a known session takes no room");
+        assert!(m.add_in(id(11), recorder().1, Place { session: Some(7), own_session: true }).is_err(), "a fifth session does not fit");
+        assert!(m.add_in(id(12), recorder().1, Place { session: None, own_session: true }).is_err(), "it needs a session");
+        assert!(m.add(id(13), recorder().1).is_ok(), "a recording of everything always fits");
     }
 
     #[test]

@@ -37,6 +37,24 @@ static HANDLE OpenTemp(PCWSTR Path, DWORD Access, DWORD Flags, BOOL Inherit)
     return CreateFileW(Path, Access, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, &Sa, OPEN_ALWAYS, Flags, NULL);
 }
 
+/* kernel32 CreateFileW always adds FILE_READ_ATTRIBUTES, so open through NtOpenFile */
+static HANDLE OpenSynchronizeOnly(PCWSTR Path)
+{
+    UNICODE_STRING Name;
+    OBJECT_ATTRIBUTES Attributes;
+    IO_STATUS_BLOCK Iosb;
+    HANDLE Handle = NULL;
+    NTSTATUS Status;
+
+    if (!RtlDosPathNameToNtPathName_U(Path, &Name, NULL, NULL))
+        return NULL;
+    InitializeObjectAttributes(&Attributes, &Name, OBJ_CASE_INSENSITIVE, NULL, NULL);
+    Status = NtOpenFile(&Handle, SYNCHRONIZE, &Attributes, &Iosb,
+                        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, FILE_SYNCHRONOUS_IO_NONALERT);
+    RtlFreeUnicodeString(&Name);
+    return NT_SUCCESS(Status) ? Handle : NULL;
+}
+
 START_TEST(FileProcessIds)
 {
     WCHAR Dir[MAX_PATH], Path[MAX_PATH], SubDir[MAX_PATH], Exe[MAX_PATH], Other[MAX_PATH];
@@ -93,11 +111,14 @@ START_TEST(FileProcessIds)
     ok_long(Pids.NumberOfProcessIdsInList, 1);
 
     /* A handle without FILE_READ_ATTRIBUTES */
-    hWeak = OpenTemp(Path, SYNCHRONIZE, FILE_ATTRIBUTE_NORMAL, FALSE);
-    ok(hWeak != INVALID_HANDLE_VALUE, "CreateFile failed: %lu\n", GetLastError());
-    Status = QueryPids(hWeak, &Pids, sizeof(Pids), &Iosb);
-    ok_hex(Status, STATUS_ACCESS_DENIED);
-    CloseHandle(hWeak);
+    hWeak = OpenSynchronizeOnly(Path);
+    ok(hWeak != NULL, "NtOpenFile failed\n");
+    if (hWeak != NULL)
+    {
+        Status = QueryPids(hWeak, &Pids, sizeof(Pids), &Iosb);
+        ok_hex(Status, STATUS_ACCESS_DENIED);
+        CloseHandle(hWeak);
+    }
 
     /* A suspended child inherits the handle */
     GetModuleFileNameW(NULL, Exe, MAX_PATH);

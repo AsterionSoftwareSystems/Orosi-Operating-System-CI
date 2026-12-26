@@ -2841,20 +2841,20 @@ BOOLEAN
 PiWaitForStackClose(
     _In_ PDEVICE_OBJECT PhysicalDeviceObject)
 {
-    LARGE_INTEGER Deadline, Now, Timeout;
+    ULONGLONG Deadline, Now;
+    LARGE_INTEGER Timeout;
     BOOLEAN Open;
 
     InterlockedIncrement(&PiQueryRemoveWaiters);
-    KeQuerySystemTime(&Deadline);
-    Deadline.QuadPart += 2 * 10000000LL;
+    Deadline = KeQueryInterruptTime() + 2 * 10000000ULL;
     for (;;)
     {
         KeClearEvent(&PiQueryRemoveClosed);
         Open = PiDeviceStackIsOpen(PhysicalDeviceObject);
-        KeQuerySystemTime(&Now);
-        if (!Open || Now.QuadPart >= Deadline.QuadPart)
+        Now = KeQueryInterruptTime();
+        if (!Open || Now >= Deadline)
             break;
-        Timeout.QuadPart = Now.QuadPart - Deadline.QuadPart;
+        Timeout.QuadPart = -(LONGLONG)(Deadline - Now);
         KeWaitForSingleObject(&PiQueryRemoveClosed, Executive, KernelMode, FALSE, &Timeout);
     }
     InterlockedDecrement(&PiQueryRemoveWaiters);

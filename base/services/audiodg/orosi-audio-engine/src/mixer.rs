@@ -241,12 +241,13 @@ impl<P: Port> Mixer<P> {
         if let Some(l) = &mut self.limiter {
             l.process(&mut self.mix);
         }
-        self.one.fill(0.0);
         for (_, s, p) in &mut self.streams {
             if let Member::Records(t) = s {
                 if p.silent {
-                    t.period(&self.one, time);
-                } else if !p.own_session {
+                    // as on Windows 11, such a recording runs but no packet ever reaches it
+                    continue;
+                }
+                if !p.own_session {
                     t.period(&self.mix, time);
                 } else if let Some((_, mix)) = self.sessions.iter().find(|(m, _)| m.is_some() && *m == p.session) {
                     t.period(mix, time);
@@ -422,8 +423,8 @@ mod tests {
         write(&a, 2, [1000; 480]);
         write(&b, 2, [300; 480]);
         assert_eq!(period(&mut m, 7), [1300; 480]);
-        assert_eq!(heard(&quiet)[..960], [0; 960], "silence");
-        assert_eq!(quiet.borrow().status.consumed, 480, "but it goes on like a recording");
+        assert_eq!(heard(&quiet)[..960], [0x5555; 960], "nothing written");
+        assert_eq!((quiet.borrow().status.consumed, quiet.borrow().signals), (0, 0), "and no packet, no signal");
         assert!(m.remove(id(7)).is_some());
         // without such a recording the mix is as before
         assert!(m.remove(id(9)).is_some());

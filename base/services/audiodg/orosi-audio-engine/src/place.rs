@@ -8,6 +8,6 @@
 pub struct Place {
     pub session: Option<u32>,
     pub own_session: bool,
-    /// A recording that gets silence instead of what plays; its program sees a recording that works.
+    /// A recording that hears nothing: it opens and starts, but no packet reaches it.
     pub silent: bool,
 }

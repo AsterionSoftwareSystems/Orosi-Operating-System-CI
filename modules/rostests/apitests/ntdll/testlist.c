@@ -399,6 +399,7 @@ const struct test winetest_testlist[] =
     { "NtQueryAttributesFile",          func_NtQueryAttributesFile },
     { "NtQueryEaFile",                  func_NtQueryEaFile },
     { "NtQueryInformationFile",         func_NtQueryInformationFile },
+    { "FileLayout",                     func_FileLayout },
     { "NtQueryDirectoryFile",           func_NtQueryDirectoryFile },
     { "NtQueryInformationProcess",      func_NtQueryInformationProcess },
     { "NtQueryInformationThread",       func_NtQueryInformationThread },

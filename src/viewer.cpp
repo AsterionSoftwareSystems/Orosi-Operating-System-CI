@@ -74,6 +74,7 @@ enum Cmd
     MaximizeWindow,
     CloseFrame,
     RestoreWindow,
+    RenameFailed,
     Thumb = 100
 };
 constexpr UINT Done = WM_APP + 1;
@@ -219,7 +220,8 @@ INT_PTR CALLBACK promptProc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
 }
 struct Viewer
 {
-    HWND w{}, panel{}, tips{}, zoomBar{};
+    HWND w{}, panel{}, tips{}, zoomBar{}, nameBox{};
+    bool renaming = false;
     ComPtr<IAccPropServices> accessibility;
     std::shared_ptr<EditSession> editor;
     bool restoreAfterEdit = false;
@@ -318,6 +320,7 @@ struct Viewer
         set(icons, 17, 400, L"Segoe MDL2 Assets");
         set(captionIcons, 10, 400, L"Segoe MDL2 Assets");
         SendMessage(panel, WM_SETFONT, WPARAM(font), TRUE);
+        SendMessage(nameBox, WM_SETFONT, WPARAM(font), TRUE);
     }
     void create()
     {
@@ -377,6 +380,11 @@ struct Viewer
             ti.lpszText = LPSTR_TEXTCALLBACK;
             SendMessage(tips, TTM_ADDTOOL, 0, LPARAM(&ti));
         }
+        nameBox = CreateWindowEx(0, L"EDIT", L"", WS_CHILD | ES_CENTER | ES_AUTOHSCROLL, 0, 0, 0, 0, w,
+                                 HMENU(INT_PTR(Name)), instance, nullptr);
+        if (!nameBox)
+            throw E_FAIL;
+        SendMessage(nameBox, EM_SETLIMITTEXT, 255, 0);
         zoomBar = CreateWindowEx(0, TRACKBAR_CLASS, tr(215).c_str(), WS_CHILD | WS_TABSTOP | TBS_NOTICKS, 0, 0, 0,
                                  0, w, nullptr, instance, nullptr);
         if (!zoomBar)
@@ -385,6 +393,9 @@ struct Viewer
         SendMessage(zoomBar, TBM_SETRANGE, TRUE, MAKELPARAM(0, 320));
         SendMessage(zoomBar, TBM_SETPAGESIZE, 0, 20);
         CoCreateInstance(CLSID_AccPropServices, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&accessibility));
+        if (accessibility)
+            accessibility->SetHwndPropStr(nameBox, static_cast<DWORD>(OBJID_CLIENT), CHILDID_SELF, PROPID_ACC_NAME,
+                                          tr(Name).c_str());
         canvas =
             CreateWindowEx(0, L"STATIC", nullptr, WS_CHILD | WS_VISIBLE, 0, 0, 0, 0, w, nullptr, instance, nullptr);
         if (!canvas || !panel || !tips)
@@ -572,7 +583,14 @@ struct Viewer
         title = {left + px(6), 0, right - px(10), px(54)};
         if (width >= 2 * title.left + px(160))
             title.right = width - title.left;
-        if (integrated && !full && !path.empty())
+        if (renaming)
+        {
+            ShowWindow(buttons.at(Filename), SW_HIDE);
+            int span = std::clamp(int(title.right - title.left) - px(12), 1, px(360));
+            SetWindowPos(nameBox, HWND_TOP, (title.left + title.right - span) / 2, px(17), span, px(21),
+                         SWP_SHOWWINDOW | SWP_NOACTIVATE);
+        }
+        else if (integrated && !full && !path.empty())
         {
             auto name = PathFindFileName(path.c_str());
             auto dc = GetDC(w);
@@ -834,6 +852,16 @@ struct Viewer
         fill(dc, r, base);
         if (full || editor)
             return;
+        if (renaming)
+        {
+            RECT box{};
+            GetWindowRect(nameBox, &box);
+            MapWindowPoints(nullptr, w, reinterpret_cast<POINT *>(&box), 2);
+            InflateRect(&box, px(5), px(6));
+            fill(dc, box, accent);
+            InflateRect(&box, -px(1), -px(2));
+            fill(dc, box, base);
+        }
         if (integrated && path.empty())
             text(dc, title, L"Orosi Photos", fg, font);
         if (info)
@@ -929,6 +957,7 @@ struct Viewer
     {
         if (k < 0 || k >= total())
             return;
+        cancelRename();
         index = k;
         page = which;
         path = files[index];
@@ -1061,7 +1090,8 @@ struct Viewer
     }
     void updateFrame()
     {
-        MARGINS margins{0, 0, full ? 0 : px(54), 0};
+        // Keep native EDIT text and selection outside the DWM glass region.
+        MARGINS margins{0, 0, full ? 0 : 1, 0};
         bool available = SUCCEEDED(DwmExtendFrameIntoClientArea(w, &margins));
         if (!full && integrated != available)
         {
@@ -1296,12 +1326,44 @@ struct Viewer
             throw E_FAIL;
         open(dest);
     }
+    void cancelRename()
+    {
+        if (!renaming)
+            return;
+        renaming = false;
+        SendMessage(nameBox, EM_HIDEBALLOONTIP, 0, 0);
+        if (GetFocus() == nameBox)
+            SetFocus(w);
+        ShowWindow(nameBox, SW_HIDE);
+        layout();
+    }
     void renameFile()
     {
-        Prompt p{tr(Name), PathFindFileName(path.c_str())};
-        if (DialogBoxParam(instance, MAKEINTRESOURCE(101), w, promptProc, LPARAM(&p)) != IDOK)
-            return;
-        renameTo(p.value);
+        if (full)
+            fullscreen();
+        auto name = PathFindFileName(path.c_str());
+        SetWindowText(nameBox, name);
+        renaming = true;
+        layout();
+        SetFocus(nameBox);
+        auto extension = PathFindExtension(name);
+        SendMessage(nameBox, EM_SETSEL, 0, extension > name ? extension - name : -1);
+    }
+    void commitRename()
+    {
+        wchar_t name[256]{};
+        GetWindowText(nameBox, name, ARRAYSIZE(name));
+        try
+        {
+            renameTo(name);
+            cancelRename();
+        }
+        catch (HRESULT)
+        {
+            auto headingText = tr(Name), reason = tr(RenameFailed);
+            EDITBALLOONTIP tip{sizeof tip, headingText.c_str(), reason.c_str(), TTI_ERROR};
+            SendMessage(nameBox, EM_SHOWBALLOONTIP, 0, LPARAM(&tip));
+        }
     }
     void browse()
     {
@@ -1442,6 +1504,7 @@ struct Viewer
         }
         if (editor)
             return;
+        cancelRename();
         if (id == Filename)
             id = Rename;
         if (slide && id != Slide && id != Full && id != Next && id != Prev)
@@ -1633,6 +1696,18 @@ struct Viewer
     bool key(int k)
     {
         bool ctrl = GetKeyState(VK_CONTROL) < 0, shift = GetKeyState(VK_SHIFT) < 0;
+        if (renaming && GetFocus() == nameBox)
+        {
+            if (k == VK_RETURN)
+                commitRename();
+            else if (k == VK_ESCAPE || k == VK_TAB)
+                cancelRename();
+            else if (ctrl && k == 'A')
+                SendMessage(nameBox, EM_SETSEL, 0, -1);
+            else
+                return false;
+            return true;
+        }
         if (k == VK_ESCAPE)
         {
             if (full)
@@ -1820,6 +1895,8 @@ struct Viewer
     {
         POINT p{GET_X_LPARAM(l), GET_Y_LPARAM(l)};
         LRESULT result = 0;
+        if (renaming && m == WM_NCLBUTTONDOWN)
+            cancelRename();
         // Let the button track the entire centered rectangle, including drag-out cancellation.
         if (integrated && !full && m == WM_NCLBUTTONDOWN && (a == HTMINBUTTON || a == HTMAXBUTTON || a == HTCLOSE))
         {
@@ -2010,7 +2087,9 @@ struct Viewer
             return 0;
         }
         case WM_COMMAND:
-            if (HIWORD(a) == BN_CLICKED && LOWORD(a))
+            if (HWND(l) == nameBox && HIWORD(a) == EN_KILLFOCUS)
+                cancelRename();
+            else if (HIWORD(a) == BN_CLICKED && LOWORD(a))
                 command(LOWORD(a));
             return 0;
         case Done:
@@ -2123,6 +2202,9 @@ struct Viewer
             }
             return 0;
         case WM_DESTROY:
+            if (accessibility)
+                accessibility->ClearHwndProps(nameBox, static_cast<DWORD>(OBJID_CLIENT), CHILDID_SELF,
+                                              &PROPID_ACC_NAME, 1);
             if (accessibility)
                 accessibility->ClearHwndProps(zoomBar, static_cast<DWORD>(OBJID_CLIENT), CHILDID_SELF,
                                               &PROPID_ACC_NAME, 1);

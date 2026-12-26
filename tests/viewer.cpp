@@ -321,6 +321,15 @@ void exercise(const std::filesystem::path &dir, const std::filesystem::path &opt
            "Create independent rename fixture");
     v.open(original.wstring());
     settle(v);
+    SendMessage(v.buttons.at(Filename), BM_CLICK, 0, 0);
+    DWORD start = 0, end = 0;
+    SendMessage(v.nameBox, EM_GETSEL, WPARAM(&start), LPARAM(&end));
+    verify(v.renaming && GetParent(v.nameBox) == v.w && (GetWindowLongPtr(v.nameBox, GWL_STYLE) & WS_VISIBLE) &&
+               start == 0 && end == original.stem().wstring().size(),
+           "Title edits only the stem initially");
+    SetWindowText(v.nameBox, L"cancelled.bmp");
+    v.cancelRename();
+    verify(!v.renaming && v.path == original && std::filesystem::exists(original), "Cancel inline rename");
     bool refused = false;
     try
     {
@@ -341,7 +350,15 @@ void exercise(const std::filesystem::path &dir, const std::filesystem::path &opt
         refused = true;
     }
     verify(refused && std::filesystem::exists(original), "Refuse overwrite");
-    v.renameTo(renamed.filename().wstring());
+    v.command(Rename);
+    verify(v.renaming, "Rename action shares title editor");
+    SetWindowText(v.nameBox, L"ordinary.bmp");
+    v.commitRename();
+    verify(v.renaming && v.path == original && std::filesystem::exists(original), "Collision keeps field open");
+    SendMessage(v.nameBox, EM_SETSEL, 0, 8);
+    SendMessage(v.nameBox, EM_REPLACESEL, TRUE, LPARAM(renamed.stem().c_str()));
+    v.commitRename();
+    verify(!v.renaming, "Commit hides inline field");
     settle(v);
     verify(v.picture && v.path == renamed && !std::filesystem::exists(original), "Rename and reload");
     v.background.clear();

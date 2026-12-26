@@ -214,6 +214,10 @@ Windows 11 26100, escala 150 %. Ventana de 1028 × 704 unidades lógicas con img
 
 Con la ventana maximizada, DwmDefWindowProc dejó sin identificar los tres botones. El visor centra los botones Win32 en la barra de 54 unidades. Calcula su tamaño con los límites de DWM. Si faltan medidas válidas, usa 46 × 30 unidades lógicas. Los iconos usan 10 unidades lógicas, independientes de las 17 del resto de herramientas. Cada botón comparte geometría con su área de clic. Para repetir la comprobación interactiva, definir OROSI_TEST_CAPTION=1 antes de ejecutar viewer_test con sus fixtures. Pasaron nueve comprobaciones por arquitectura en ventana normal, maximizada y restaurada. La alternativa sin extensión DWM queda sin validar.
 
+## Renombrado en la barra
+
+Prueba manual x64 con una copia de img21.jpg. El clic seleccionó img21 sin la extensión. Escape canceló la edición. Enter confirmó r.jpg y F2 permitió recuperar img21.jpg. SHA-256 idéntico al original. La prueba viewer usa una copia BMP independiente. Comprueba selección, cancelación, rechazo de destinos existentes, corrección del nombre y recarga.
+
 ## Artefactos locales verificados 0.2.0
 
 Revisión de códecs. La sobrescritura JPEG falló intermitentemente con ERROR_UNABLE_TO_REMOVE_REPLACED (1175). Se añadieron hasta tres reintentos con espera acumulada de 140 ms y nueva comprobación de tamaño, fecha y atributos. Se verificó rechazo de un archivo bloqueado sin alterar sus píxeles. Pasaron veinte repeticiones consecutivas de edición por arquitectura.
@@ -222,5 +226,5 @@ Seis pruebas aprobadas por arquitectura. Ambos ejecutables iniciaron en 26100. x
 
 | Arquitectura | Bytes | SHA-256 local |
 |---|---:|---|
-| x64 | 648192 | 4603BF3009DBB8A6854688025CECDDF7B3588B3F5F532F06EF57CFAC16B13127 |
-| x86 | 588288 | 74F15552CB9B7079EED8EBFDD1D6A84BBEE34846F0C3A2626291D58EDF5012F6 |
+| x64 | 650752 | 3B9DDC0E91319ABCDD9451BD9ECF2B7710C3E68D0BE0612C51948B13DD4F9BFA |
+| x86 | 590336 | 88A5BFFA155172125DAC5F6BCF97AF8732394AFEBB02B79A588DDE6B626340C2 |

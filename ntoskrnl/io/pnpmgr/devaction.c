@@ -2771,6 +2771,8 @@ IopPrepareDeviceForRemoval(IN PDEVICE_OBJECT DeviceObject, BOOLEAN Force)
 }
 
 static LONG PiRemovePendingCloses;
+static LONG PiQueryRemoveWaiters;
+KEVENT PiQueryRemoveClosed;
 
 static
 VOID
@@ -2833,6 +2835,32 @@ PiDeviceStackIsOpen(
     return Open;
 }
 
+/* Handles closed in answer to a query-remove may be deleted later by a worker thread */
+static
+BOOLEAN
+PiWaitForStackClose(
+    _In_ PDEVICE_OBJECT PhysicalDeviceObject)
+{
+    ULONGLONG Deadline, Now;
+    LARGE_INTEGER Timeout;
+    BOOLEAN Open;
+
+    InterlockedIncrement(&PiQueryRemoveWaiters);
+    Deadline = KeQueryInterruptTime() + 2 * 10000000ULL;
+    for (;;)
+    {
+        KeClearEvent(&PiQueryRemoveClosed);
+        Open = PiDeviceStackIsOpen(PhysicalDeviceObject);
+        Now = KeQueryInterruptTime();
+        if (!Open || Now >= Deadline)
+            break;
+        Timeout.QuadPart = -(LONGLONG)(Deadline - Now);
+        KeWaitForSingleObject(&PiQueryRemoveClosed, Executive, KernelMode, FALSE, &Timeout);
+    }
+    InterlockedDecrement(&PiQueryRemoveWaiters);
+    return Open;
+}
+
 VOID
 NTAPI
 PiDeviceObjectClosed(
@@ -2843,6 +2871,8 @@ PiDeviceObjectClosed(
     KIRQL OldIrql;
 
     KeMemoryBarrier();
+    if (PiQueryRemoveWaiters != 0)
+        KeSetEvent(&PiQueryRemoveClosed, IO_NO_INCREMENT, FALSE);
     if (PiRemovePendingCloses == 0)
         return;
 
@@ -3199,7 +3229,7 @@ PipQueryAndRemoveDevice(
             Status = PipSetRemovalVeto(RemoveData, Node, PNP_VetoDevice);
             goto Cancel;
         }
-        if (PiDeviceStackIsOpen(Entry->DeviceObject))
+        if (PiWaitForStackClose(Entry->DeviceObject))
         {
             Status = PipSetRemovalVeto(RemoveData, Node, PNP_VetoOutstandingOpen);
             goto Cancel;

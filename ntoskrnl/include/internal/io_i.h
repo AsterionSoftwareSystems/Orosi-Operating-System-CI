@@ -69,7 +69,7 @@ UCHAR IopQueryOperationLength[FileMaximumInformation] =
     0,
     0,
     0,
-    0,
+    sizeof(FILE_PROCESS_IDS_USING_FILE_INFORMATION),
     sizeof(FILE_NAME_INFORMATION),
     0,
     0,
@@ -184,7 +184,8 @@ ACCESS_MASK IopQueryOperationAccess[FileMaximumInformation] =
     0,
     [FileStatInformation] = FILE_READ_ATTRIBUTES,
     [FileStatLxInformation] = FILE_READ_ATTRIBUTES | FILE_READ_EA,
-    [FileCaseSensitiveInformation] = FILE_READ_ATTRIBUTES
+    [FileCaseSensitiveInformation] = FILE_READ_ATTRIBUTES,
+    [FileProcessIdsUsingFileInformation] = FILE_READ_ATTRIBUTES
 };
 
 ACCESS_MASK IopSetOperationAccess[FileMaximumInformation] =

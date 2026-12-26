@@ -313,6 +313,8 @@ typedef struct _USBPORT_ENDPOINT {
   USBPORT_ENDPOINT_PROPERTIES EndpointProperties;
   ULONG EndpointWorker;
   ULONG FrameNumber;
+  ULONG AbortTicks;
+  ULONG AbortFrame;
   /* Locks */
   KSPIN_LOCK EndpointSpinLock;
   KIRQL EndpointOldIrql;
@@ -451,6 +453,11 @@ typedef struct _USBPORT_TT_CLEAR_RUNDOWN {
   LIST_ENTRY Queue;
   BOOLEAN WorkerActive;
 } USBPORT_TT_CLEAR_RUNDOWN, *PUSBPORT_TT_CLEAR_RUNDOWN;
+
+#define USBPORT_CONTROLLER_GONE    0x00000001
+#define USBPORT_CONTROLLER_FAILED  0x00000002
+
+#define USBPORT_ABORT_LIMIT_MS     5000
 
 typedef struct _USBPORT_DEVICE_EXTENSION {
   USBPORT_COMMON_DEVICE_EXTENSION CommonExtension;
@@ -864,6 +871,11 @@ NTAPI
 USBPORT_USBDStatusToNtStatus(
   IN PURB Urb,
   IN USBD_STATUS USBDStatus);
+
+VOID
+NTAPI
+USBPORT_CheckAbortLimit(
+  IN PDEVICE_OBJECT FdoDevice);
 
 VOID
 NTAPI

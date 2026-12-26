@@ -1056,37 +1056,14 @@ USBPORT_SetBusMaster(IN PDEVICE_OBJECT FdoDevice,
     return !(Command & PCI_ENABLE_BUS_MASTER) == !IsEnable;
 }
 
-typedef struct _USBPORT_STOP_LIMIT
-{
-    PDEVICE_OBJECT FdoDevice;
-    KTIMER Timer;
-    KDPC Dpc;
-    BOOLEAN IsExceeded;
-} USBPORT_STOP_LIMIT, *PUSBPORT_STOP_LIMIT;
-
 static
 VOID
-NTAPI
-USBPORT_StopLimitDpc(IN PKDPC Dpc,
-                     IN PVOID DeferredContext,
-                     IN PVOID SystemArgument1,
-                     IN PVOID SystemArgument2)
+USBPORT_EndAllTransfers(IN PDEVICE_OBJECT FdoDevice)
 {
-    PUSBPORT_STOP_LIMIT Limit = DeferredContext;
-    PDEVICE_OBJECT FdoDevice = Limit->FdoDevice;
     PUSBPORT_DEVICE_EXTENSION FdoExtension = FdoDevice->DeviceExtension;
     PUSBPORT_REGISTRATION_PACKET Packet = &FdoExtension->MiniPortInterface->Packet;
     PUSBPORT_ENDPOINT Endpoint;
     PLIST_ENTRY Entry;
-
-    Limit->IsExceeded = TRUE;
-
-    /* No request may be completed while the controller can still write to its buffer. */
-    if (!USBPORT_SetBusMaster(FdoDevice, FALSE))
-    {
-        DPRINT1("USBPORT_StopLimitDpc: the bus access of the controller cannot be switched off\n");
-        return;
-    }
 
     KeAcquireSpinLockAtDpcLevel(&FdoExtension->EndpointListSpinLock);
 
@@ -1111,6 +1088,165 @@ USBPORT_StopLimitDpc(IN PKDPC Dpc,
 
     USBPORT_IsrDpcHandler(FdoDevice, FALSE);
     USBPORT_InvalidateEndpointHandler(FdoDevice, NULL, INVALIDATE_ENDPOINT_WORKER_THREAD);
+}
+
+typedef struct _USBPORT_STOP_LIMIT
+{
+    PDEVICE_OBJECT FdoDevice;
+    KTIMER Timer;
+    KDPC Dpc;
+    BOOLEAN IsExceeded;
+} USBPORT_STOP_LIMIT, *PUSBPORT_STOP_LIMIT;
+
+static
+VOID
+NTAPI
+USBPORT_StopLimitDpc(IN PKDPC Dpc,
+                     IN PVOID DeferredContext,
+                     IN PVOID SystemArgument1,
+                     IN PVOID SystemArgument2)
+{
+    PUSBPORT_STOP_LIMIT Limit = DeferredContext;
+    PDEVICE_OBJECT FdoDevice = Limit->FdoDevice;
+
+    Limit->IsExceeded = TRUE;
+
+    /* No request may be completed while the controller can still write to its buffer. */
+    if (!USBPORT_SetBusMaster(FdoDevice, FALSE))
+    {
+        DPRINT1("USBPORT_StopLimitDpc: the bus access of the controller cannot be switched off\n");
+        return;
+    }
+
+    USBPORT_EndAllTransfers(FdoDevice);
+}
+
+static
+BOOLEAN
+USBPORT_IsFrameStill(IN PDEVICE_OBJECT FdoDevice)
+{
+    PUSBPORT_DEVICE_EXTENSION FdoExtension = FdoDevice->DeviceExtension;
+    PUSBPORT_REGISTRATION_PACKET Packet = &FdoExtension->MiniPortInterface->Packet;
+    ULONG Frame;
+    ULONG ix;
+
+    KeAcquireSpinLockAtDpcLevel(&FdoExtension->MiniportSpinLock);
+    Frame = Packet->Get32BitFrameNumber(FdoExtension->MiniPortExt);
+    KeReleaseSpinLockFromDpcLevel(&FdoExtension->MiniportSpinLock);
+
+    for (ix = 0; ix < 4; ix++)
+    {
+        KeStallExecutionProcessor(1000);
+
+        KeAcquireSpinLockAtDpcLevel(&FdoExtension->MiniportSpinLock);
+        if (Packet->Get32BitFrameNumber(FdoExtension->MiniPortExt) != Frame)
+        {
+            KeReleaseSpinLockFromDpcLevel(&FdoExtension->MiniportSpinLock);
+            return FALSE;
+        }
+        KeReleaseSpinLockFromDpcLevel(&FdoExtension->MiniportSpinLock);
+    }
+
+    return TRUE;
+}
+
+static
+VOID
+USBPORT_FailController(IN PDEVICE_OBJECT FdoDevice,
+                       IN BOOLEAN IsFrameStill)
+{
+    PUSBPORT_DEVICE_EXTENSION FdoExtension = FdoDevice->DeviceExtension;
+    PUSBPORT_REGISTRATION_PACKET Packet = &FdoExtension->MiniPortInterface->Packet;
+    BOOLEAN IsStopped = IsFrameStill;
+
+    if (InterlockedOr(&FdoExtension->Aux.IsControllerGone, USBPORT_CONTROLLER_FAILED) & USBPORT_CONTROLLER_FAILED)
+        return;
+
+    DPRINT1("USBPORT_FailController: an abort did not end, frame %s\n", IsFrameStill ? "still" : "moving");
+
+    if (!IsStopped)
+    {
+        KeAcquireSpinLockAtDpcLevel(&FdoExtension->MiniportSpinLock);
+        Packet->StopController(FdoExtension->MiniPortExt, TRUE);
+        KeReleaseSpinLockFromDpcLevel(&FdoExtension->MiniportSpinLock);
+
+        IsStopped = USBPORT_IsFrameStill(FdoDevice);
+    }
+
+    if (USBPORT_SetBusMaster(FdoDevice, FALSE) || IsStopped)
+        USBPORT_EndAllTransfers(FdoDevice);
+    else
+        DPRINT1("USBPORT_FailController: the controller runs and its bus access cannot be switched off\n");
+
+    IoInvalidateDeviceState(FdoExtension->CommonExtension.LowerPdoDevice);
+}
+
+VOID
+NTAPI
+USBPORT_CheckAbortLimit(IN PDEVICE_OBJECT FdoDevice)
+{
+    PUSBPORT_DEVICE_EXTENSION FdoExtension = FdoDevice->DeviceExtension;
+    PUSBPORT_REGISTRATION_PACKET Packet = &FdoExtension->MiniPortInterface->Packet;
+    PUSBPORT_ENDPOINT Endpoint;
+    PLIST_ENTRY Entry;
+    ULONG Frame;
+    ULONG Limit;
+    BOOLEAN IsWaiting;
+    BOOLEAN IsExceeded = FALSE;
+    BOOLEAN IsFrameStill = TRUE;
+
+    if ((FdoExtension->Aux.IsControllerGone & USBPORT_CONTROLLER_FAILED) ||
+        !(FdoExtension->Flags & USBPORT_FLAG_HC_STARTED) ||
+        (Packet->MiniPortFlags & USB_MINIPORT_FLAGS_USB3))
+    {
+        return;
+    }
+
+    Limit = USBPORT_ABORT_LIMIT_MS / max(FdoExtension->TimerValue, 1);
+
+    KeAcquireSpinLockAtDpcLevel(&FdoExtension->MiniportSpinLock);
+    Frame = Packet->Get32BitFrameNumber(FdoExtension->MiniPortExt);
+    KeReleaseSpinLockFromDpcLevel(&FdoExtension->MiniportSpinLock);
+
+    KeAcquireSpinLockAtDpcLevel(&FdoExtension->EndpointListSpinLock);
+
+    for (Entry = FdoExtension->EndpointList.Flink;
+         Entry != &FdoExtension->EndpointList;
+         Entry = Entry->Flink)
+    {
+        Endpoint = CONTAINING_RECORD(Entry, USBPORT_ENDPOINT, EndpointLink);
+
+        /* Read without the endpoint lock, which comes before this list lock: a stale value only moves the count by one run. */
+        IsWaiting = !(Endpoint->Flags & (ENDPOINT_FLAG_ROOTHUB_EP0 | ENDPOINT_FLAG_NUKE)) &&
+                    (Endpoint->StateLast != Endpoint->StateNext ||
+                     !IsListEmpty(&Endpoint->AbortList) ||
+                     ((Endpoint->Flags & ENDPOINT_FLAG_ABORTING) && !IsListEmpty(&Endpoint->TransferList)));
+
+        if (!IsWaiting)
+        {
+            Endpoint->AbortTicks = 0;
+            continue;
+        }
+
+        if (Endpoint->AbortTicks++ == 0)
+        {
+            Endpoint->AbortFrame = Frame;
+            continue;
+        }
+
+        if (Endpoint->AbortTicks <= Limit)
+            continue;
+
+        IsExceeded = TRUE;
+
+        if (Endpoint->AbortFrame != Frame)
+            IsFrameStill = FALSE;
+    }
+
+    KeReleaseSpinLockFromDpcLevel(&FdoExtension->EndpointListSpinLock);
+
+    if (IsExceeded)
+        USBPORT_FailController(FdoDevice, IsFrameStill || FdoExtension->Aux.IsControllerGone);
 }
 
 static
@@ -2703,7 +2839,26 @@ Exit:
 
         case IRP_MN_QUERY_PNP_DEVICE_STATE:
             DPRINT("IRP_MN_QUERY_PNP_DEVICE_STATE\n");
-            goto ForwardIrp;
+            if (!(FdoExtension->Aux.IsControllerGone & USBPORT_CONTROLLER_FAILED))
+                goto ForwardIrp;
+
+            Status = STATUS_SUCCESS;
+            if (IoForwardIrpSynchronously(FdoCommonExtension->LowerDevice, Irp) &&
+                !NT_SUCCESS(Irp->IoStatus.Status) &&
+                Irp->IoStatus.Status != STATUS_NOT_SUPPORTED)
+            {
+                Status = Irp->IoStatus.Status;
+            }
+            else
+            {
+                if (!NT_SUCCESS(Irp->IoStatus.Status))
+                    Irp->IoStatus.Information = 0;
+                Irp->IoStatus.Information |= PNP_DEVICE_FAILED;
+            }
+
+            Irp->IoStatus.Status = Status;
+            IoCompleteRequest(Irp, IO_NO_INCREMENT);
+            return Status;
 
         case IRP_MN_QUERY_BUS_INFORMATION:
             DPRINT("IRP_MN_QUERY_BUS_INFORMATION\n");

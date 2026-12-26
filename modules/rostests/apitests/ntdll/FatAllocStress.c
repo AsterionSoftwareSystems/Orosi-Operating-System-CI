@@ -61,6 +61,30 @@ static DWORD WINAPI StressThread(PVOID Parameter)
     return 0;
 }
 
+/* Deletes what an earlier run left, so every run allocates the same way and frees clusters first */
+static void DeleteEarlierRun(PCWSTR Dir)
+{
+    WCHAR Pattern[MAX_PATH], Path[MAX_PATH];
+    WIN32_FIND_DATAW Data;
+    HANDLE Find;
+    ULONG i;
+
+    for (i = 0; i < STRESS_THREADS; i++)
+    {
+        StringCchPrintfW(Pattern, ARRAYSIZE(Pattern), L"%ls\\d%lu\\*.bin", Dir, i);
+        Find = FindFirstFileW(Pattern, &Data);
+        if (Find != INVALID_HANDLE_VALUE)
+        {
+            do
+            {
+                StringCchPrintfW(Path, ARRAYSIZE(Path), L"%ls\\d%lu\\%ls", Dir, i, Data.cFileName);
+                DeleteFileW(Path);
+            } while (FindNextFileW(Find, &Data));
+            FindClose(Find);
+        }
+    }
+}
+
 static void StressVolume(PCWSTR Volume, ULONG Seconds)
 {
     STRESS Stress[STRESS_THREADS];
@@ -70,6 +94,7 @@ static void StressVolume(PCWSTR Volume, ULONG Seconds)
     DWORD Until = GetTickCount() + Seconds * 1000;
 
     StringCchPrintfW(Dir, ARRAYSIZE(Dir), L"%lsfatstress", Volume);
+    DeleteEarlierRun(Dir);
     CreateDirectoryW(Dir, NULL);
     for (i = 0; i < STRESS_THREADS; i++)
     {

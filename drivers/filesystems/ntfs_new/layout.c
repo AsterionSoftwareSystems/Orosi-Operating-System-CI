@@ -1,0 +1,541 @@
+/*
+ * PROJECT:     Orosi NTFS file system driver
+ * LICENSE:     GPL-2.0-or-later (https://spdx.org/licenses/GPL-2.0-or-later)
+ * PURPOSE:     FSCTL_QUERY_FILE_LAYOUT
+ * COPYRIGHT:   Copyright 2026 Leeway Open Software
+ */
+
+#include "ntfspch.h"
+#include "layout.h"
+
+#define NDEBUG
+#include <debug.h>
+
+/* Names of the attribute types, as $AttrDef and Windows spell them */
+static
+PCWSTR
+NtfsLayoutTypeName(
+    _In_ ULONG Type)
+{
+    switch (Type)
+    {
+        case TypeStandardInformation: return L"$STANDARD_INFORMATION";
+        case TypeAttributeList: return L"$ATTRIBUTE_LIST";
+        case TypeFileName: return L"$FILE_NAME";
+        case TypeObjectId: return L"$OBJECT_ID";
+        case TypeSecurityDescriptor: return L"$SECURITY_DESCRIPTOR";
+        case TypeVolumeName: return L"$VOLUME_NAME";
+        case TypeVolumeInformation: return L"$VOLUME_INFORMATION";
+        case TypeData: return L"$DATA";
+        case TypeIndexRoot: return L"$INDEX_ROOT";
+        case TypeIndexAllocation: return L"$INDEX_ALLOCATION";
+        case TypeBitmap: return L"$BITMAP";
+        case TypeReparsePoint: return L"$REPARSE_POINT";
+        case TypeEAInformation: return L"$EA_INFORMATION";
+        case TypeEA: return L"$EA";
+        case TypeLoggedUtilityStream: return L"$LOGGED_UTILITY_STREAM";
+        default: return NULL;
+    }
+}
+
+typedef struct _NTFS_LAYOUT_WRITER
+{
+    PUCHAR Buffer;
+    ULONG Capacity;
+    ULONG Used;
+    BOOLEAN Overflow;
+} NTFS_LAYOUT_WRITER, *PNTFS_LAYOUT_WRITER;
+
+/* Reserves an 8-aligned, zeroed piece of the output, or marks the writer full */
+static
+PVOID
+NtfsLayoutReserve(
+    _Inout_ PNTFS_LAYOUT_WRITER Writer,
+    _In_ ULONG Length)
+{
+    ULONG Start = ALIGN_UP_BY(Writer->Used, 8);
+    PVOID Piece;
+
+    if (Writer->Overflow || Start > Writer->Capacity || Length > Writer->Capacity - Start)
+    {
+        Writer->Overflow = TRUE;
+        return NULL;
+    }
+    Piece = Writer->Buffer + Start;
+    RtlZeroMemory(Piece, Length);
+    Writer->Used = Start + Length;
+    return Piece;
+}
+
+/* Counts the runs of a mapping pairs array, stopping at the end of the attribute */
+static
+ULONG
+NtfsLayoutCountRuns(
+    _In_reads_bytes_(Length) PUCHAR Runs,
+    _In_ ULONG Length)
+{
+    ULONG Offset = 0, Count = 0;
+
+    while (Offset < Length && Runs[Offset] != 0)
+    {
+        ULONG Size = 1 + (Runs[Offset] & 0x0F) + (Runs[Offset] >> 4);
+
+        if (Size > Length - Offset)
+            break;
+        Offset += Size;
+        Count++;
+    }
+    return Count;
+}
+
+static
+LONGLONG
+NtfsLayoutReadSigned(
+    _In_reads_bytes_(Bytes) PUCHAR Data,
+    _In_ ULONG Bytes)
+{
+    LONGLONG Value = 0;
+    ULONG i;
+
+    for (i = 0; i < Bytes; i++)
+        Value |= (LONGLONG)Data[i] << (8 * i);
+    if (Bytes && Bytes < 8 && (Data[Bytes - 1] & 0x80))
+        Value |= -1LL << (8 * Bytes);
+    return Value;
+}
+
+/* Emits the extents of one nonresident attribute segment as a retrieval pointers buffer */
+static
+ULONG
+NtfsLayoutWriteExtents(
+    _Inout_ PNTFS_LAYOUT_WRITER Writer,
+    _In_ PAttribute Attr,
+    _In_ ULONG BytesPerCluster)
+{
+    PUCHAR Runs = (PUCHAR)Attr + Attr->NonResident.DataRunsOffset;
+    ULONG RunsLength = Attr->Length - Attr->NonResident.DataRunsOffset;
+    ULONG Count = NtfsLayoutCountRuns(Runs, RunsLength);
+    PNTFS_STREAM_EXTENT_ENTRY Entry;
+    ULONG Offset = 0, i, Start;
+    LONGLONG Vcn = (LONGLONG)Attr->NonResident.FirstVCN, Lcn = 0;
+
+    Entry = NtfsLayoutReserve(Writer, FIELD_OFFSET(NTFS_STREAM_EXTENT_ENTRY, Extents) +
+                                      max(Count, 1) * sizeof(Entry->Extents[0]));
+    if (!Entry)
+        return 0;
+    Start = (ULONG)((PUCHAR)Entry - Writer->Buffer);
+    Entry->Flags = STREAM_EXTENT_ENTRY_AS_RETRIEVAL_POINTERS;
+    /* The base segment holds every run only when it maps the whole allocation */
+    if (Attr->NonResident.FirstVCN == 0 && BytesPerCluster &&
+        (Attr->NonResident.LastVCN + 1) * BytesPerCluster >= Attr->NonResident.AllocatedSize)
+    {
+        Entry->Flags |= STREAM_EXTENT_ENTRY_ALL_EXTENTS;
+    }
+    Entry->ExtentCount = Count;
+    Entry->StartingVcn = Vcn;
+    for (i = 0; i < Count; i++)
+    {
+        ULONG LengthBytes = Runs[Offset] & 0x0F, LcnBytes = Runs[Offset] >> 4;
+        LONGLONG Clusters = NtfsLayoutReadSigned(&Runs[Offset + 1], LengthBytes);
+
+        Vcn += Clusters;
+        Entry->Extents[i].NextVcn = Vcn;
+        if (LcnBytes)
+        {
+            Lcn += NtfsLayoutReadSigned(&Runs[Offset + 1 + LengthBytes], LcnBytes);
+            Entry->Extents[i].Lcn = Lcn;
+        }
+        else
+        {
+            /* A run without a cluster is sparse */
+            Entry->Extents[i].Lcn = -1;
+        }
+        Offset += 1 + LengthBytes + LcnBytes;
+    }
+    return Start;
+}
+
+/* True when the attribute record lies inside the file record */
+static
+BOOLEAN
+NtfsLayoutAttributeValid(
+    _In_ PUCHAR Record,
+    _In_ ULONG RecordLength,
+    _In_ ULONG Offset)
+{
+    PAttribute Attr;
+
+    if (Offset > RecordLength || RecordLength - Offset < FIELD_OFFSET(Attribute, Resident))
+        return FALSE;
+    Attr = (PAttribute)(Record + Offset);
+    if (Attr->AttributeType == ATTR_END)
+        return TRUE;
+    if (Attr->Length < 0x18 || Attr->Length > RecordLength - Offset)
+        return FALSE;
+    if (Attr->NameLength && (ULONG)Attr->NameOffset + Attr->NameLength * sizeof(WCHAR) > Attr->Length)
+        return FALSE;
+    if (Attr->IsNonResident)
+        return Attr->Length >= 0x40 && Attr->NonResident.DataRunsOffset <= Attr->Length;
+    return (ULONG)Attr->Resident.DataOffset + Attr->Resident.DataLength <= Attr->Length;
+}
+
+typedef struct _NTFS_LAYOUT_QUERY
+{
+    ULONG Flags;
+    ULONG BytesPerCluster;
+} NTFS_LAYOUT_QUERY, *PNTFS_LAYOUT_QUERY;
+
+/* Writes one file entry with its names, extra information and streams; FALSE when it does not fit */
+static
+BOOLEAN
+NtfsLayoutWriteFile(
+    _Inout_ PNTFS_LAYOUT_WRITER Writer,
+    _In_ PNTFS_LAYOUT_QUERY Query,
+    _In_ PUCHAR Record,
+    _In_ ULONG RecordLength,
+    _In_ ULONGLONG FileReference)
+{
+    PFileRecordHeader Header = (PFileRecordHeader)Record;
+    PNTFS_FILE_LAYOUT_ENTRY File;
+    ULONG FileStart, Offset, PreviousName = 0, PreviousStream = 0;
+
+    File = NtfsLayoutReserve(Writer, sizeof(*File));
+    if (!File)
+        return FALSE;
+    FileStart = (ULONG)((PUCHAR)File - Writer->Buffer);
+    File->Version = FILE_LAYOUT_ENTRY_VERSION;
+    File->FileReferenceNumber = FileReference;
+    if (Header->Flags & FR_IS_DIRECTORY)
+        File->FileAttributes |= FILE_ATTRIBUTE_DIRECTORY;
+
+    for (Offset = Header->AttributeOffset;
+         NtfsLayoutAttributeValid(Record, RecordLength, Offset);
+         Offset += ((PAttribute)(Record + Offset))->Length)
+    {
+        PAttribute Attr = (PAttribute)(Record + Offset);
+        PUCHAR Value = Attr->IsNonResident ? NULL : (PUCHAR)Attr + Attr->Resident.DataOffset;
+        ULONG ValueLength = Attr->IsNonResident ? 0 : Attr->Resident.DataLength;
+
+        if (Attr->AttributeType == ATTR_END)
+            break;
+
+        if (Attr->AttributeType == TypeStandardInformation && ValueLength >= 0x30)
+        {
+            File->FileAttributes |= *(PULONG)(Value + 0x20) & ~FILE_ATTRIBUTE_DIRECTORY;
+            if ((Query->Flags & QUERY_FILE_LAYOUT_INCLUDE_EXTRA_INFO) && !File->ExtraInfoOffset)
+            {
+                PNTFS_FILE_LAYOUT_INFO_ENTRY Info = NtfsLayoutReserve(Writer, sizeof(*Info));
+                File = (PNTFS_FILE_LAYOUT_ENTRY)(Writer->Buffer + FileStart);
+                if (!Info)
+                    return FALSE;
+                RtlCopyMemory(&Info->BasicInformation.CreationTime, Value, 4 * sizeof(LONGLONG));
+                Info->BasicInformation.FileAttributes = *(PULONG)(Value + 0x20);
+                if (ValueLength >= 0x48)
+                {
+                    Info->OwnerId = *(PULONG)(Value + 0x30);
+                    Info->SecurityId = *(PULONG)(Value + 0x34);
+                    Info->Usn = *(PLONGLONG)(Value + 0x40);
+                }
+                File->ExtraInfoOffset = (ULONG)((PUCHAR)Info - (PUCHAR)File);
+                File->ExtraInfoLength = sizeof(*Info);
+            }
+        }
+
+        if (Attr->AttributeType == TypeFileName && (Query->Flags & QUERY_FILE_LAYOUT_INCLUDE_NAMES) && ValueLength >= 0x42)
+        {
+            ULONG NameChars = Value[0x40];
+            UCHAR Space = Value[0x41];
+            PNTFS_FILE_LAYOUT_NAME_ENTRY Name;
+
+            if (0x42 + NameChars * sizeof(WCHAR) > ValueLength)
+                continue;
+            Name = NtfsLayoutReserve(Writer, FIELD_OFFSET(NTFS_FILE_LAYOUT_NAME_ENTRY, FileName) + NameChars * sizeof(WCHAR));
+            File = (PNTFS_FILE_LAYOUT_ENTRY)(Writer->Buffer + FileStart);
+            if (!Name)
+                return FALSE;
+            if (Space == NAME_TYPE_WIN32 || Space == NAME_TYPE_WIN32_AND_DOS)
+                Name->Flags |= FILE_LAYOUT_NAME_ENTRY_PRIMARY;
+            if (Space == NAME_TYPE_DOS || Space == NAME_TYPE_WIN32_AND_DOS)
+                Name->Flags |= FILE_LAYOUT_NAME_ENTRY_DOS;
+            Name->ParentFileReferenceNumber = *(PULONGLONG)Value;
+            Name->FileNameLength = NameChars * sizeof(WCHAR);
+            RtlCopyMemory(Name->FileName, Value + 0x42, NameChars * sizeof(WCHAR));
+            if (PreviousName)
+                ((PNTFS_FILE_LAYOUT_NAME_ENTRY)(Writer->Buffer + PreviousName))->NextNameOffset =
+                    (ULONG)((PUCHAR)Name - (Writer->Buffer + PreviousName));
+            else
+                File->FirstNameOffset = (ULONG)((PUCHAR)Name - (PUCHAR)File);
+            PreviousName = (ULONG)((PUCHAR)Name - Writer->Buffer);
+        }
+
+        if (Query->Flags & QUERY_FILE_LAYOUT_INCLUDE_STREAMS)
+        {
+            PCWSTR TypeName = NtfsLayoutTypeName(Attr->AttributeType);
+            BOOLEAN NoClusters = !Attr->IsNonResident || Attr->NonResident.AllocatedSize == 0;
+            ULONG TypeChars, IdChars;
+            PNTFS_STREAM_LAYOUT_ENTRY Stream;
+            ULONG StreamStart;
+
+            /* Only the segment that starts the attribute describes the stream */
+            if (!TypeName || (Attr->IsNonResident && Attr->NonResident.FirstVCN != 0))
+                continue;
+            if (NoClusters && !(Query->Flags & QUERY_FILE_LAYOUT_INCLUDE_STREAMS_WITH_NO_CLUSTERS_ALLOCATED))
+                continue;
+            TypeChars = (ULONG)wcslen(TypeName);
+            IdChars = 1 + Attr->NameLength + 1 + TypeChars;
+            Stream = NtfsLayoutReserve(Writer, FIELD_OFFSET(NTFS_STREAM_LAYOUT_ENTRY, StreamIdentifier) + IdChars * sizeof(WCHAR));
+            File = (PNTFS_FILE_LAYOUT_ENTRY)(Writer->Buffer + FileStart);
+            if (!Stream)
+                return FALSE;
+            StreamStart = (ULONG)((PUCHAR)Stream - Writer->Buffer);
+            Stream->Version = STREAM_LAYOUT_ENTRY_VERSION;
+            Stream->AttributeTypeCode = Attr->AttributeType;
+            Stream->AttributeFlags = Attr->Flags;
+            if (Attr->IsNonResident)
+            {
+                Stream->AllocationSize = (LONGLONG)Attr->NonResident.AllocatedSize;
+                Stream->EndOfFile = (LONGLONG)Attr->NonResident.DataSize;
+            }
+            else
+            {
+                Stream->Flags |= STREAM_LAYOUT_ENTRY_RESIDENT;
+                Stream->AllocationSize = ALIGN_UP_BY(ValueLength, 8);
+                Stream->EndOfFile = ValueLength;
+            }
+            if (NoClusters)
+                Stream->Flags |= STREAM_LAYOUT_ENTRY_NO_CLUSTERS_ALLOCATED;
+            /* ":name:$TYPE", the name empty for the unnamed stream */
+            Stream->StreamIdentifierLength = IdChars * sizeof(WCHAR);
+            Stream->StreamIdentifier[0] = L':';
+            RtlCopyMemory(&Stream->StreamIdentifier[1], (PUCHAR)Attr + Attr->NameOffset, Attr->NameLength * sizeof(WCHAR));
+            Stream->StreamIdentifier[1 + Attr->NameLength] = L':';
+            RtlCopyMemory(&Stream->StreamIdentifier[2 + Attr->NameLength], TypeName, TypeChars * sizeof(WCHAR));
+
+            if (Attr->IsNonResident && !NoClusters && (Query->Flags & QUERY_FILE_LAYOUT_INCLUDE_EXTENTS))
+            {
+                ULONG ExtentStart = NtfsLayoutWriteExtents(Writer, Attr, Query->BytesPerCluster);
+                if (!ExtentStart)
+                    return FALSE;
+                ((PNTFS_STREAM_LAYOUT_ENTRY)(Writer->Buffer + StreamStart))->ExtentInformationOffset = ExtentStart - StreamStart;
+            }
+            File = (PNTFS_FILE_LAYOUT_ENTRY)(Writer->Buffer + FileStart);
+            if (PreviousStream)
+                ((PNTFS_STREAM_LAYOUT_ENTRY)(Writer->Buffer + PreviousStream))->NextStreamOffset = StreamStart - PreviousStream;
+            else
+                File->FirstStreamOffset = StreamStart - FileStart;
+            PreviousStream = StreamStart;
+        }
+    }
+    return !Writer->Overflow;
+}
+
+/* The next record number a FILEID filter admits at or after Next, or MAXULONGLONG */
+static
+ULONGLONG
+NtfsLayoutNextInFilter(
+    _In_ PNTFS_FILE_REFERENCE_RANGE Ranges,
+    _In_ ULONG RangeCount,
+    _In_ ULONGLONG Next)
+{
+    ULONGLONG Best = MAXULONGLONG;
+    ULONG i;
+
+    if (!RangeCount)
+        return Next;
+    for (i = 0; i < RangeCount; i++)
+    {
+        ULONGLONG First = Ranges[i].StartingFileReferenceNumber & NTFS_LAYOUT_RECORD_MASK;
+        ULONGLONG Last = Ranges[i].EndingFileReferenceNumber & NTFS_LAYOUT_RECORD_MASK;
+
+        if (Last < Next || First > Last)
+            continue;
+        Best = min(Best, max(First, Next));
+    }
+    return Best;
+}
+
+NTSTATUS
+NtfsQueryFileLayout(
+    _In_ PDEVICE_OBJECT VolumeDeviceObject,
+    _Inout_ PIRP Irp,
+    _In_ PIO_STACK_LOCATION IrpSp)
+{
+    PVolumeContextBlock VolCB = VolumeDeviceObject ? (PVolumeContextBlock)VolumeDeviceObject->DeviceExtension : NULL;
+    PFileContextBlock FileCB = NtfsGetFileContext(IrpSp->FileObject);
+    PVOID InputBuffer = IrpSp->Parameters.FileSystemControl.Type3InputBuffer;
+    ULONG InputLength = IrpSp->Parameters.FileSystemControl.InputBufferLength;
+    ULONG OutputLength = IrpSp->Parameters.FileSystemControl.OutputBufferLength;
+    PUCHAR Output = Irp->UserBuffer;
+    NTFS_QUERY_FILE_LAYOUT_INPUT Input;
+    PNTFS_FILE_REFERENCE_RANGE Ranges = NULL;
+    NTFS_LAYOUT_WRITER Writer = { NULL, 0, 0, FALSE };
+    NTFS_LAYOUT_QUERY Query;
+    NtfsVolumeInformation Volume;
+    PNTFS_QUERY_FILE_LAYOUT_OUTPUT Header;
+    PNtfsMasterFileTable Mft;
+    PUCHAR Record = NULL;
+    ULONGLONG Next = 0, RecordCount = 0;
+    ULONG Count = 0, PreviousFile = 0, RangeCount = 0;
+    NTSTATUS Status = STATUS_SUCCESS;
+
+    Irp->IoStatus.Information = 0;
+    if (!VolCB || !VolCB->DiskVolume || !FileCB)
+        return STATUS_INVALID_PARAMETER;
+    /* The scan is asked of the volume or of its root directory */
+    if (!FileCB->IsVolumeOpen &&
+        (!FileCB->FileRec || NtfsFileRecordGetNumber(FileCB->FileRec) != _Root || FileCB->RequestedStream))
+    {
+        return STATUS_INVALID_PARAMETER;
+    }
+    if (!InputBuffer || InputLength < FIELD_OFFSET(NTFS_QUERY_FILE_LAYOUT_INPUT, Filter))
+        return STATUS_INVALID_PARAMETER;
+    if (!Output || OutputLength < sizeof(NTFS_QUERY_FILE_LAYOUT_OUTPUT))
+        return STATUS_BUFFER_TOO_SMALL;
+
+    _SEH2_TRY
+    {
+        if (Irp->RequestorMode != KernelMode)
+            ProbeForRead(InputBuffer, InputLength, sizeof(UCHAR));
+        RtlCopyMemory(&Input, InputBuffer, FIELD_OFFSET(NTFS_QUERY_FILE_LAYOUT_INPUT, Filter));
+    }
+    _SEH2_EXCEPT(EXCEPTION_EXECUTE_HANDLER)
+    {
+        Status = _SEH2_GetExceptionCode();
+    }
+    _SEH2_END;
+    if (!NT_SUCCESS(Status))
+        return Status;
+
+    if (Input.Flags & ~NTFS_QUERY_FILE_LAYOUT_KNOWN_FLAGS)
+        return STATUS_INVALID_PARAMETER;
+    if (Input.FilterType == QUERY_FILE_LAYOUT_FILTER_TYPE_FILEID && Input.FilterEntryCount)
+    {
+        ULONG Bytes;
+
+        if (Input.FilterEntryCount > NTFS_LAYOUT_MAX_RANGES)
+            return STATUS_INVALID_PARAMETER;
+        Bytes = Input.FilterEntryCount * sizeof(NTFS_FILE_REFERENCE_RANGE);
+        if (InputLength - FIELD_OFFSET(NTFS_QUERY_FILE_LAYOUT_INPUT, Filter) < Bytes)
+            return STATUS_INVALID_PARAMETER;
+        Ranges = ExAllocatePoolWithTag(PagedPool, Bytes, TAG_NTFS);
+        if (!Ranges)
+            return STATUS_INSUFFICIENT_RESOURCES;
+        _SEH2_TRY
+        {
+            RtlCopyMemory(Ranges, (PUCHAR)InputBuffer + FIELD_OFFSET(NTFS_QUERY_FILE_LAYOUT_INPUT, Filter), Bytes);
+        }
+        _SEH2_EXCEPT(EXCEPTION_EXECUTE_HANDLER)
+        {
+            Status = _SEH2_GetExceptionCode();
+        }
+        _SEH2_END;
+        if (!NT_SUCCESS(Status))
+            goto Done;
+        RangeCount = Input.FilterEntryCount;
+    }
+    else if (Input.FilterType != QUERY_FILE_LAYOUT_FILTER_TYPE_NONE)
+    {
+        /* Cluster and storage reserve filters are not answered yet */
+        return Input.FilterType < QUERY_FILE_LAYOUT_NUM_FILTER_TYPES ? STATUS_NOT_SUPPORTED : STATUS_INVALID_PARAMETER;
+    }
+
+    Query.Flags = Input.Flags;
+    Writer.Capacity = min(OutputLength, (ULONG)NTFS_LAYOUT_STAGING_MAX);
+    Writer.Buffer = ExAllocatePoolWithTag(PagedPool, Writer.Capacity, TAG_NTFS);
+    Record = ExAllocatePoolWithTag(PagedPool, NTFS_LAYOUT_RECORD_MAX, TAG_NTFS);
+    if (!Writer.Buffer || !Record)
+    {
+        Status = STATUS_INSUFFICIENT_RESOURCES;
+        goto Done;
+    }
+    Header = NtfsLayoutReserve(&Writer, sizeof(*Header));
+
+    KeEnterCriticalRegion();
+    NtfsAcquireMetadata(VolCB);
+    Status = NtfsVolumeQueryInformation(VolCB->DiskVolume, &Volume);
+    Mft = NtfsVolumeGetMft(VolCB->DiskVolume);
+    if (NT_SUCCESS(Status) && (!Mft || !Volume.BytesPerFileRecordSegment))
+        Status = STATUS_INVALID_DEVICE_STATE;
+    if (NT_SUCCESS(Status))
+    {
+        Query.BytesPerCluster = Volume.BytesPerCluster;
+        RecordCount = Volume.MftValidDataLength / Volume.BytesPerFileRecordSegment;
+        /* The cursor belongs to the handle; a restart or a first call starts over */
+        if ((Input.Flags & QUERY_FILE_LAYOUT_RESTART) || !FileCB->LayoutStarted)
+        {
+            FileCB->LayoutNextRecord = 0;
+            FileCB->LayoutStarted = TRUE;
+        }
+        for (Next = NtfsLayoutNextInFilter(Ranges, RangeCount, FileCB->LayoutNextRecord);
+             Next < RecordCount;
+             Next = NtfsLayoutNextInFilter(Ranges, RangeCount, Next + 1))
+        {
+            ULONGLONG Returned;
+            ULONG RecordLength = NTFS_LAYOUT_RECORD_MAX;
+            PFileRecordHeader RecordHeader;
+            ULONG Mark;
+            NTSTATUS ReadStatus;
+
+            ReadStatus = NtfsMasterFileTableReadFileRecord(Mft, Next, &Returned, Record, &RecordLength);
+            /* The read answers with the nearest in-use record at or below the one asked */
+            if (!NT_SUCCESS(ReadStatus) || (Returned & NTFS_LAYOUT_RECORD_MASK) != Next)
+                continue;
+            RecordHeader = (PFileRecordHeader)Record;
+            if (RecordLength < sizeof(FileRecordHeader) || !(RecordHeader->Flags & FR_IN_USE) ||
+                RecordHeader->BaseFileRecord != 0)
+            {
+                continue;
+            }
+            Mark = Writer.Used;
+            if (!NtfsLayoutWriteFile(&Writer, &Query, Record, RecordLength,
+                                     Next | ((ULONGLONG)RecordHeader->SequenceNumber << 48)))
+            {
+                Writer.Used = Mark;
+                Writer.Overflow = FALSE;
+                break;
+            }
+            Mark = ALIGN_UP_BY(Mark, 8);
+            if (PreviousFile)
+                ((PNTFS_FILE_LAYOUT_ENTRY)(Writer.Buffer + PreviousFile))->NextFileOffset = Mark - PreviousFile;
+            else
+                Header->FirstFileOffset = Mark;
+            PreviousFile = Mark;
+            Count++;
+        }
+        FileCB->LayoutNextRecord = Next;
+    }
+    NtfsReleaseMetadata(VolCB);
+    KeLeaveCriticalRegion();
+    if (!NT_SUCCESS(Status))
+        goto Done;
+
+    if (Count == 0)
+    {
+        /* Nothing left, or not even one file fits */
+        Status = (Next >= RecordCount) ? STATUS_END_OF_FILE : STATUS_BUFFER_TOO_SMALL;
+        goto Done;
+    }
+    Header->FileEntryCount = Count;
+
+    _SEH2_TRY
+    {
+        if (Irp->RequestorMode != KernelMode)
+            ProbeForWrite(Output, Writer.Used, sizeof(UCHAR));
+        RtlCopyMemory(Output, Writer.Buffer, Writer.Used);
+        Irp->IoStatus.Information = Writer.Used;
+    }
+    _SEH2_EXCEPT(EXCEPTION_EXECUTE_HANDLER)
+    {
+        Status = _SEH2_GetExceptionCode();
+    }
+    _SEH2_END;
+
+Done:
+    if (Record)
+        ExFreePoolWithTag(Record, TAG_NTFS);
+    if (Writer.Buffer)
+        ExFreePoolWithTag(Writer.Buffer, TAG_NTFS);
+    if (Ranges)
+        ExFreePoolWithTag(Ranges, TAG_NTFS);
+    return Status;
+}

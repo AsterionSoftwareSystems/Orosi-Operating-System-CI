@@ -6,12 +6,16 @@
 //! The other crates stay free of unsafe code. Each block here says why it is sound.
 #![no_std]
 #![deny(unsafe_op_in_unsafe_fn)]
+// built without the heap, what only the allocating parts use is left over
+#![cfg_attr(not(feature = "heap"), allow(dead_code, unused_imports))]
 
+#[cfg(feature = "heap")]
 extern crate alloc;
 #[cfg(test)]
 extern crate std;
 
 pub mod lock;
+#[cfg(feature = "heap")]
 pub mod queue;
 
 #[cfg(all(windows, not(build_machine)))]
@@ -31,6 +35,7 @@ pub mod handle;
 #[cfg(all(windows, not(build_machine)))]
 pub mod levels;
 #[cfg(all(windows, not(build_machine)))]
+#[cfg(feature = "heap")]
 mod line;
 #[cfg(all(windows, not(build_machine)))]
 pub mod listeners;
@@ -43,6 +48,7 @@ pub mod pin;
 #[cfg(all(windows, not(build_machine)))]
 pub mod pipe;
 #[cfg(all(windows, not(build_machine)))]
+#[cfg(feature = "heap")]
 pub mod port;
 #[cfg(all(windows, not(build_machine)))]
 pub mod rpc;

@@ -9,6 +9,11 @@ publish = false
 [lib]
 name = "orosi_audio_engine"
 
+[features]
+default = ["heap"]
+# streams, taps and the mixer allocate; the programs without a heap (audiosrv, the client library) build without them
+heap = ["orosi-audio-dsp/heap"]
+
 [dependencies]
-orosi-audio-dsp = { path = "../orosi-audio-dsp" }
+orosi-audio-dsp = { path = "../orosi-audio-dsp", default-features = false }
 orosi-audio-proto = { path = "../orosi-audio-proto" }

@@ -10,4 +10,4 @@ publish = false
 name = "orosi_audio_proto"
 
 [dependencies]
-orosi-audio-dsp = { path = "../orosi-audio-dsp" }
+orosi-audio-dsp = { path = "../orosi-audio-dsp", default-features = false }

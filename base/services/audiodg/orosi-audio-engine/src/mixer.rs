@@ -4,6 +4,7 @@
 // COPYRIGHT:   Copyright 2026 Leeway Open Software
 
 use crate::stream::{Moment, Port, State, Stream};
+pub use crate::place::Place;
 use crate::tap::Tap;
 use alloc::boxed::Box;
 use alloc::vec::Vec;
@@ -82,15 +83,6 @@ impl<P: Port> Member<P> {
             Self::Records(t) => t.port(),
         }
     }
-}
-
-/// Where a member belongs: the Windows session of its program, and for a recording whether it hears only that session.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Place {
-    pub session: Option<u32>,
-    pub own_session: bool,
-    /// A recording that gets silence instead of what plays; its program sees a recording that works.
-    pub silent: bool,
 }
 
 /// Recordings that hear only their own Windows session can listen to this many sessions at once.

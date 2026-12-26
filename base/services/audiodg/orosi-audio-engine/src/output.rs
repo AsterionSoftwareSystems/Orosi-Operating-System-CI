@@ -9,9 +9,12 @@
 //! At a signal the position is often some frames short of a whole period. If the thread waited for these frames, the next
 //! period would be ready only just in time. So the period is mixed, what fits is written, and the rest follows next time.
 
+#[cfg(feature = "heap")]
 use crate::mixer::Mixer;
 use crate::stream::Port;
+#[cfg(feature = "heap")]
 use alloc::vec::Vec;
+#[cfg(feature = "heap")]
 use orosi_audio_dsp::{zeroed, Refused};
 
 /// The device is gone or its driver refuses to go on.
@@ -141,6 +144,7 @@ pub enum Next {
     Within(u32),
 }
 
+#[cfg(feature = "heap")]
 pub struct Output<D, P> {
     device: D,
     mixer: Mixer<P>,
@@ -156,6 +160,7 @@ pub struct Output<D, P> {
     empty_at: Option<u64>,
 }
 
+#[cfg(feature = "heap")]
 impl<D: Device, P: Port> Output<D, P> {
     /// `steps` of the clock are one second. The buffer must hold at least two periods of the mixer.
     pub fn new(device: D, mixer: Mixer<P>, steps: u64) -> Result<Self, Refused> {

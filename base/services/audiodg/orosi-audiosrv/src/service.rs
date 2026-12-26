@@ -9,7 +9,7 @@
 
 use crate::engine::{Engine, Fault};
 use crate::endpoints::Endpoints;
-use orosi_audio_engine::mixer::Place;
+use orosi_audio_engine::place::Place;
 use crate::hub::{progress, Device, DeviceNumber, Error, Host, Hub, Mark, NoPin, Note, Order};
 use crate::limits::{Limits, Use, Who, REQUESTS, REQUEST_SHARES};
 use crate::list::{Name, LONGEST};

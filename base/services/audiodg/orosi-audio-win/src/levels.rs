@@ -23,6 +23,7 @@ pub struct Levels {
     table: Shared,
 }
 
+#[cfg(feature = "heap")]
 /// One line of the table, which belongs to one stream or device of the engine.
 pub struct Line {
     table: alloc::sync::Arc<Levels>,
@@ -46,6 +47,7 @@ impl Levels {
         Ok(Self { table })
     }
 
+#[cfg(feature = "heap")]
     /// A free line. Only one thread asks for lines.
     pub fn line(self: &alloc::sync::Arc<Self>, of: Owner, channels: usize) -> Option<Line> {
         let (mut places, number, device) = match of {
@@ -60,6 +62,7 @@ impl Levels {
         Some(Line { table: self.clone(), at })
     }
 
+#[cfg(feature = "heap")]
     fn put(&self, at: usize, values: &[f32; VOLUMES]) {
         for (i, v) in values.iter().enumerate() {
             self.table.store32(at + offset_of!(LevelEntry, peaks) + 4 * i, v.to_bits());
@@ -93,18 +96,21 @@ impl Levels {
     }
 }
 
+#[cfg(feature = "heap")]
 pub enum Owner {
     /// with the number of its device in the engine
     Stream(StreamId, u32),
     Device(u32),
 }
 
+#[cfg(feature = "heap")]
 impl Line {
     pub fn write(&self, values: &[f32; VOLUMES]) {
         self.table.put(self.at, values);
     }
 }
 
+#[cfg(feature = "heap")]
 impl Drop for Line {
     fn drop(&mut self) {
         self.table.table.store64(self.at, 0);

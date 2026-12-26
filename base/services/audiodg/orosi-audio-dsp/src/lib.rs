@@ -7,13 +7,17 @@
 //! Constructors may allocate. Functions that run while mixing never do, and their work depends only on the slice lengths.
 #![no_std]
 #![forbid(unsafe_code)]
+// built without the heap, what only the allocating parts use is left over
+#![cfg_attr(not(feature = "heap"), allow(dead_code, unused_imports))]
 
+#[cfg(feature = "heap")]
 extern crate alloc;
 #[cfg(test)]
 extern crate std;
 
 pub mod channels;
 pub mod format;
+#[cfg(feature = "heap")]
 pub mod limit;
 pub mod mix;
 pub mod resample;
@@ -28,6 +32,7 @@ pub enum Refused {
     NoMemory,
 }
 
+#[cfg(feature = "heap")]
 /// Memory for `n` values. A program chooses the size through its format, so running out is an answer here and not the end of the engine.
 pub fn zeroed<T: Copy + Default>(n: usize) -> Result<alloc::vec::Vec<T>, Refused> {
     let mut v = alloc::vec::Vec::new();

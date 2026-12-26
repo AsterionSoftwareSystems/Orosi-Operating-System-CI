@@ -3,14 +3,24 @@
 // PURPOSE:     One playback stream inside the engine
 // COPYRIGHT:   Copyright 2026 Leeway Open Software
 
+#[cfg(feature = "heap")]
 use crate::history::History;
+#[cfg(feature = "heap")]
 use alloc::vec::Vec;
+#[cfg(feature = "heap")]
 use core::num::NonZeroU32;
+#[cfg(feature = "heap")]
 use orosi_audio_dsp::channels::Matrix;
+#[cfg(feature = "heap")]
 use orosi_audio_dsp::format::decode;
-use orosi_audio_dsp::mix::{add, peaks, Gain, Volumes, VOLUMES};
+use orosi_audio_dsp::mix::Volumes;
+#[cfg(feature = "heap")]
+use orosi_audio_dsp::mix::{add, peaks, Gain, VOLUMES};
+#[cfg(feature = "heap")]
 use orosi_audio_dsp::resample::Resampler;
+#[cfg(feature = "heap")]
 use orosi_audio_dsp::{zeroed, Refused};
+#[cfg(feature = "heap")]
 use orosi_audio_proto::counter::{Fault, Reader, Span};
 use orosi_audio_proto::format::Format;
 
@@ -58,6 +68,7 @@ pub struct Moment {
     pub time: u64,
 }
 
+#[cfg(feature = "heap")]
 pub struct Stream<P> {
     port: P,
     format: Format,
@@ -87,10 +98,11 @@ pub fn most_bytes(format: Format, device: Format, period: u32) -> u64 {
     let period = u64::from(period);
     let (channels, float) = (format.channels() as u64, size_of::<f32>() as u64);
     let samples = |frames: u64, channels: u64| frames.saturating_mul(channels).saturating_mul(float);
-    let converter = if from == to { 0 } else { Resampler::most_bytes(format.rate(), device.rate(), format.channels()).saturating_add(samples(period, channels)) };
+    let converter = if from == to { 0 } else { orosi_audio_dsp::resample::most_bytes(format.rate(), device.rate(), format.channels()).saturating_add(samples(period, channels)) };
     [input.saturating_mul(u64::from(format.frame_bytes())), samples(input, channels), samples(period, device.channels() as u64), converter].into_iter().fold(2048, u64::saturating_add)
 }
 
+#[cfg(feature = "heap")]
 impl<P: Port> Stream<P> {
     /// `Unsupported` if the format cannot be converted for this device.
     pub fn new(port: P, format: Format, capacity: NonZeroU32, device: Format, period: u32) -> Result<Self, Refused> {

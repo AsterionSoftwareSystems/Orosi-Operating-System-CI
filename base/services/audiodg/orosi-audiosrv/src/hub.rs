@@ -20,7 +20,7 @@ use crate::limits::{Full, Limits, Use, Who, STREAMS, STREAM_SHARES};
 use crate::times::{Failures, Watch, DEVICE, SLICE};
 use core::num::{NonZeroU32, NonZeroU64};
 use orosi_audio_engine::stream::most_bytes;
-use orosi_audio_engine::mixer::Place;
+use orosi_audio_engine::place::Place;
 use orosi_audio_engine::work;
 use orosi_audio_proto::format::Format;
 use orosi_audio_proto::layout::{section_bytes, PAGE};

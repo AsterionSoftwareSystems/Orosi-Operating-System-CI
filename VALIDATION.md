@@ -198,6 +198,16 @@ Repetir bajo carga controlada. Usar idéntico tamaño, DPI y archivo. Separar ca
 
 Completar primero validación Windows. Después comparar el mismo binario. Comprobar arquitectura y SHA-256. Repetir con imágenes idénticas. Registrar versión, dispositivo, controlador y DPI. Adjuntar pasos, resultado esperado, resultado observado, HRESULT y capturas. Aislar subsistema antes de corregir. Sin divergencias verificadas hasta ejecutar Orosi.
 
+## Comparación interactiva con Fotos
+
+Windows 11 26100, Fotos 2608.1401.21.0. Ambos abrieron el mismo img20.jpg. Imagen de 3840 × 2400. Fotos prioriza imagen y zoom inferior. Su editor separa Recortar y Mejorar. Guardar despliega opciones arriba.
+
+Orosi conserva cabecera nativa y acento azul. Las miniaturas empiezan ocultas. Desde 900 píxeles lógicos, el zoom inferior incluye deslizador. Recortar separa geometría de ajustes tonales. Ajustar previsualiza el área seleccionada. Guardar agrupa copia y sobrescritura confirmada.
+
+Comprobación manual x64 con img20.jpg. Zoom de 35 % a 71 %. Recorte 1:1 de 2400 × 2400. Brillo +10 y deshacer. Menú Guardar con ambas opciones. Tras girar y restablecer, el foco vuelve a Recortar. Esc devuelve al visor. SHA-256 de la foto intacto.
+
+Pruebas automatizadas x64 y x86. Se verificaron sincronización del zoom, alternancia de herramientas y píxeles del recorte. Sin despliegue en Orosi.
+
 ## Artefactos locales verificados 0.2.0
 
 Revisión de códecs. La sobrescritura JPEG falló intermitentemente con ERROR_UNABLE_TO_REMOVE_REPLACED (1175). Se añadieron hasta tres reintentos con espera acumulada de 140 ms y nueva comprobación de tamaño, fecha y atributos. Se verificó rechazo de un archivo bloqueado sin alterar sus píxeles. Pasaron veinte repeticiones consecutivas de edición por arquitectura.
@@ -206,5 +216,5 @@ Seis pruebas aprobadas por arquitectura. Ambos ejecutables iniciaron en 26100. x
 
 | Arquitectura | Bytes | SHA-256 local |
 |---|---:|---|
-| x64 | 630784 | C8177F78CCBACCBE53EAA7101D05BAEC694D1FB49FD7DA7893FBAD18CAF36089 |
-| x86 | 571904 | 67397DE8A3373511CB4FC76D863EA13D10B76976E7213ED05D66120A151BC3A0 |
+| x64 | 641024 | 499A5CC87AEAEA5E48C7183AE56E2015EED1757CBA333E2B8ADDD048B6B1383D |
+| x86 | 582144 | 2550681A95643B2412D9B8D0D3F175DA55E945543B856D955AED79244EDE672A |

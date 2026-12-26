@@ -1,6 +1,7 @@
 #include "edit.hpp"
 #include <windowsx.h>
 #include <commctrl.h>
+#include <oleacc.h>
 #include <commdlg.h>
 #include <shellapi.h>
 #include <shlobj.h>
@@ -213,7 +214,8 @@ INT_PTR CALLBACK promptProc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
 }
 struct Viewer
 {
-    HWND w{}, panel{}, tips{};
+    HWND w{}, panel{}, tips{}, zoomBar{};
+    ComPtr<IAccPropServices> accessibility;
     std::shared_ptr<EditSession> editor;
     bool restoreAfterEdit = false;
     HFONT font{}, icons{}, heading{};
@@ -221,14 +223,14 @@ struct Viewer
     std::map<int, HWND> buttons;
     std::map<int, wstring> labels, menuLabels;
     int dpi = 96, width = 0, height = 0, index = 0, first = 0, slots = 0, angle = 0, theme = SystemTheme;
-    bool info = false, strip = true, full = false, slide = false, nearest = false, dark = false, hc = false,
+    bool info = false, strip = false, full = false, slide = false, nearest = false, dark = false, hc = false,
          drag = false, software = false, busy = false;
     RECT area{};
     WINDOWPLACEMENT placement{sizeof(WINDOWPLACEMENT)};
     LONG_PTR style{};
     COLORREF bg{}, fg{}, base{}, accent{}, muted{}, hot{};
     POINT mouse{};
-    double scale = 1, dx = 0, dy = 0;
+    double scale = 1, dx = 0, dy = 0, announcedScale = 0;
     bool fit = true;
     UINT page = 0, frame = 0, loops = 0;
     ULONGLONG due = 0, gesture = 0;
@@ -320,9 +322,9 @@ struct Viewer
                                0, 0, 0, w, nullptr, instance, nullptr);
         tips = CreateWindowEx(WS_EX_TOPMOST, TOOLTIPS_CLASS, nullptr, WS_POPUP | TTS_ALWAYSTIP | TTS_NOPREFIX, 0, 0,
                               0, 0, w, nullptr, instance, nullptr);
-        for (int id : vector<int>{Edit, Rotate, Trash, Print, Rename, Copy, Slide, Open, Info, Full, More,
-                                  Strip, Prev, Next, BackPage, ForwardPage, Minus, Custom, Plus, Fit, Actual, 100,
-                                  101,   102,  103,  104,    105,    106,      107,         108})
+        for (int id : vector<int>{Edit,   Rotate, Trash, Print, Rename,   Copy,        Slide, Open,   Info, Full,
+                                  More,   Strip,  Prev,  Next,  BackPage, ForwardPage, Minus, Custom, Plus, Fit,
+                                  Actual, 100,    101,   102,   103,      104,         105,   106,    107,  108})
         {
             labels[id] = tr(id);
             auto b = CreateWindowEx(0, L"BUTTON", labels[id].c_str(), WS_CHILD | BS_OWNERDRAW | WS_TABSTOP, 0, 0, 0,
@@ -337,6 +339,14 @@ struct Viewer
             ti.lpszText = LPSTR_TEXTCALLBACK;
             SendMessage(tips, TTM_ADDTOOL, 0, LPARAM(&ti));
         }
+        zoomBar = CreateWindowEx(0, TRACKBAR_CLASS, tr(215).c_str(), WS_CHILD | WS_TABSTOP | TBS_NOTICKS, 0, 0, 0,
+                                 0, w, nullptr, instance, nullptr);
+        if (!zoomBar)
+            throw E_FAIL;
+        // Twenty steps per doubling, with 100% at step 200.
+        SendMessage(zoomBar, TBM_SETRANGE, TRUE, MAKELPARAM(0, 320));
+        SendMessage(zoomBar, TBM_SETPAGESIZE, 0, 20);
+        CoCreateInstance(CLSID_AccPropServices, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&accessibility));
         canvas =
             CreateWindowEx(0, L"STATIC", nullptr, WS_CHILD | WS_VISIBLE, 0, 0, 0, 0, w, nullptr, instance, nullptr);
         if (!canvas || !panel || !tips)
@@ -380,6 +390,7 @@ struct Viewer
     {
         if (!picture)
         {
+            announcedScale = 0;
             SetWindowText(buttons.at(Custom), labels.at(Custom).c_str());
             return;
         }
@@ -390,8 +401,21 @@ struct Viewer
         double mx = std::max(0., (iw * scale - aw()) / 2), my = std::max(0., (ih * scale - ah()) / 2);
         dx = std::clamp(dx, -mx, mx);
         dy = std::clamp(dy, -my, my);
+        if (scale == announcedScale)
+            return;
+        announcedScale = scale;
         auto zoomName = std::format(L"{} {:.0f}%", labels.at(Custom), scale * 100);
         SetWindowText(buttons.at(Custom), zoomName.c_str());
+        int step = std::clamp(int(std::round(200 + 20 * std::log2(scale))), 0, 320);
+        if (SendMessage(zoomBar, TBM_GETPOS, 0, 0) != step)
+            SendMessage(zoomBar, TBM_SETPOS, TRUE, step);
+        if (accessibility)
+            accessibility->SetHwndPropStr(zoomBar, static_cast<DWORD>(OBJID_CLIENT), CHILDID_SELF, PROPID_ACC_NAME,
+                                          (std::format(L"{} {:.1f}%. {}", tr(215), scale * 100, tr(251))).c_str());
+    }
+    bool wideBar() const
+    {
+        return width >= px(900);
     }
     void layout()
     {
@@ -422,23 +446,33 @@ struct Viewer
         position(Print, px(208), px(8), 40, 38, !full, ok);
         position(Rename, px(252), px(8), 40, 38, !full && width >= px(500), file);
         position(Copy, px(296), px(8), 40, 38, !full && width >= px(544), ok);
-        position(Slide, px(340), px(8), 40, 38, !full && width >= px(588), total() > 1);
-        position(Open, width - px(187), px(8), 40, 38, !full);
-        position(Info, width - px(143), px(8), 40, 38, !full, !path.empty());
-        position(Full, width - px(99), px(8), 40, 38, !full);
-        position(More, width - px(55), px(8), 40, 38, !full);
         int y = height - px(45);
+        bool wide = wideBar();
+        position(Slide, wide ? px(143) : px(340), wide ? y : px(8), 40, 38, !full && width >= px(588), total() > 1);
+        position(Open, width - px(wide ? 99 : 187), px(8), 40, 38, !full);
+        position(Info, width - px(wide ? 457 : 143), wide ? y : px(8), 40, 38, !full, !path.empty());
+        position(Full, width - px(wide ? 55 : 99), wide ? y : px(8), 40, 38, !full);
+        position(More, width - px(55), px(8), 40, 38, !full);
         position(Strip, px(10), y, 40, 38, !full, total() > 1);
         position(Prev, px(55), y, 40, 38, !full, index > 0);
         position(Next, px(99), y, 40, 38, !full, index + 1 < total());
-        position(BackPage, px(145), y, 40, 38, pages && !full && width >= px(565), page > 0);
-        position(ForwardPage, px(189), y, 40, 38, pages && !full && width >= px(565),
+        position(BackPage, px(wide ? 189 : 145), y, 40, 38, pages && !full && width >= px(565), page > 0);
+        position(ForwardPage, px(wide ? 233 : 189), y, 40, 38, pages && !full && width >= px(565),
                  pages && page + 1 < picture->pages);
-        position(Minus, width - px(265), y, 40, 38, !full, ok);
-        position(Custom, width - px(221), y, 72, 38, !full, ok);
-        position(Plus, width - px(145), y, 40, 38, !full, ok);
-        position(Fit, width - px(99), y, 40, 38, !full, ok);
-        position(Actual, width - px(55), y, 40, 38, !full, ok);
+        position(Minus, width - px(wide ? 249 : 265), y, 40, 38, !full, ok);
+        position(Custom, width - px(wide ? 325 : 221), y, 72, 38, !full, ok);
+        position(Plus, width - px(wide ? 99 : 145), y, 40, 38, !full, ok);
+        position(Fit, width - px(wide ? 369 : 99), y, 40, 38, !full, ok);
+        position(Actual, width - px(wide ? 413 : 55), y, 40, 38, !full, ok);
+        if (wide && !full && ok)
+            SetWindowPos(zoomBar, nullptr, width - px(205), y + px(6), px(102), px(28),
+                         SWP_NOZORDER | SWP_SHOWWINDOW | SWP_NOACTIVATE);
+        else
+        {
+            if (GetFocus() == zoomBar)
+                SetFocus(w);
+            ShowWindow(zoomBar, SW_HIDE);
+        }
         slots = film ? std::min({9, total(), width / px(82)}) : 0;
         first = std::clamp(index - slots / 2, 0, total() - slots);
         for (int i = 0; i < 9; i++)
@@ -546,10 +580,10 @@ struct Viewer
         {
             constexpr wchar_t glyphs[] = L"  \uE76B\uE76C\uE7AD\uE946\uE8A9\uE768\uE740\uE738\uE710\uE9A6 \uE712";
             wchar_t glyph = id == Print            ? L'\uE749'
-                            : id == Trash           ? L'\uE74D'
-                            : id == Rename          ? L'\uE8AC'
-                            : id == Copy            ? L'\uE8C8'
-                            : id == BackPage         ? L'\uE70E'
+                            : id == Trash          ? L'\uE74D'
+                            : id == Rename         ? L'\uE8AC'
+                            : id == Copy           ? L'\uE8C8'
+                            : id == BackPage       ? L'\uE70E'
                             : id == ForwardPage    ? L'\uE70D'
                             : id == Slide && slide ? L'\uE71A'
                                                    : glyphs[id];
@@ -658,7 +692,24 @@ struct Viewer
                                       picture->preview ? L"   ◇" : L"");
             if (picture->container == GUID_ContainerFormatAdng)
                 status = tr(246) + L"   " + status;
-            RECT box{px(pages ? 240 : 150), height - px(52), width - px(275), height};
+            if (wideBar() && !pages)
+            {
+                auto ext = PathFindExtension(path.c_str());
+                if (*ext && wcslen(ext) <= 6)
+                {
+                    wstring type(ext + 1);
+                    CharUpperBuff(type.data(), DWORD(type.size()));
+                    status = type + L"   ·   " + status;
+                }
+                if (width >= px(1024))
+                {
+                    wchar_t bytes[64]{};
+                    if (StrFormatByteSizeW(picture->fileBytes, bytes, ARRAYSIZE(bytes)))
+                        status += wstring(L"   ·   ") + bytes;
+                }
+            }
+            RECT box{px((pages ? 240 : 150) + (wideBar() ? 44 : 0)), height - px(52),
+                     width - px(wideBar() ? 464 : 275), height};
             if (box.right > box.left)
                 text(dc, box, status, muted, font, DT_LEFT);
         }
@@ -700,7 +751,7 @@ struct Viewer
             message = tr(reason);
         }
         auto description = picture ? std::format(L"{}  {} × {}", PathFindFileName(path.c_str()),
-                                                  picture->originalWidth, picture->originalHeight)
+                                                 picture->originalWidth, picture->originalHeight)
                                    : message;
         if (picture && picture->container == GUID_ContainerFormatAdng)
             description = tr(246) + L"  " + description;
@@ -1285,6 +1336,7 @@ struct Viewer
             editor = editImage(w, picture, path, angle, dark);
             restoreAfterEdit = !IsZoomed(w) && (width < px(660) || height < px(530));
             ShowWindow(canvas, SW_HIDE);
+            ShowWindow(zoomBar, SW_HIDE);
             ShowWindow(panel, SW_HIDE);
             for (auto [cmd, button] : buttons)
                 ShowWindow(button, SW_HIDE);
@@ -1398,6 +1450,8 @@ struct Viewer
                 SetFocus(b);
             return true;
         }
+        if (GetFocus() == zoomBar && k >= VK_PRIOR && k <= VK_DOWN)
+            return false;
         if (GetFocus() == panel &&
             (k == VK_UP || k == VK_DOWN || k == VK_NEXT || k == VK_PRIOR || (ctrl && k == 'C')))
             return false;
@@ -1722,6 +1776,10 @@ struct Viewer
                 redraw();
             }
             return 0;
+        case WM_HSCROLL:
+            if (HWND(l) == zoomBar && !editor && LOWORD(a) != TB_ENDTRACK)
+                zoom(std::exp2((SendMessage(zoomBar, TBM_GETPOS, 0, 0) - 200) / 20.));
+            return 0;
         case WM_MOUSEWHEEL:
             if (editor)
                 return 0;
@@ -1770,6 +1828,9 @@ struct Viewer
             }
             return 0;
         case WM_DESTROY:
+            if (accessibility)
+                accessibility->ClearHwndProps(zoomBar, static_cast<DWORD>(OBJID_CLIENT), CHILDID_SELF,
+                                              &PROPID_ACC_NAME, 1);
             loader.clear();
             scanner.clear();
             background.clear();

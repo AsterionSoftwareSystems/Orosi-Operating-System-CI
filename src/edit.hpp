@@ -31,7 +31,7 @@ struct EditState
     void selectAspect(const Image &, int index);
     double ratio(const Image &) const;
 };
-vector<DWORD> preview(const Image &, const EditState &, int w, int h);
+vector<DWORD> preview(const Image &, const EditState &, int w, int h, bool cropped = false);
 void exportImage(const Image &, const EditState &, const wstring &destination, bool replace);
 inline constexpr UINT EditorFinished = WM_APP + 22;
 struct EditSession

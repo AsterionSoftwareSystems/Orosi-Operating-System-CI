@@ -66,7 +66,7 @@ $p.ExitCode
 
 R gira únicamente la vista. Copiar incluye la rotación visible. Papelera limitada a discos fijos. Renombrar evita sobrescribir archivos existentes.
 
-La barra superior agrupa edición, giro, papelera, impresión, cambio de nombre, copia y presentación. Abrir, Información, Pantalla completa y Más aparecen a la derecha. En ventanas estrechas, Más conserva los comandos ocultos.
+Las miniaturas empiezan ocultas. F o T las alternan. Arriba están Editar, Girar, Eliminar, Imprimir, Renombrar y Copiar. Abajo quedan navegación y zoom. Ventanas amplias añaden zoom deslizante. Presentación, Información y Pantalla completa también bajan. En ventanas estrechas, Más conserva los comandos ocultos.
 
 Imprimir abre el selector de impresora de Windows. Imprime una página con el fotograma completo, centrado y ajustado al área imprimible. Respeta el giro y conserva las proporciones. La transparencia se compone sobre blanco. La ampliación de pantalla no recorta la impresión. Para imágenes reducidas por los límites del visor se imprime la resolución disponible.
 
@@ -74,11 +74,11 @@ Imprimir abre el selector de impresora de Windows. Imprime una página con el fo
 
 Abrir **Editar** con Ctrl+E. El editor ocupa la misma ventana. Si falta espacio se maximiza temporalmente. Cancelar o Esc devuelve al visor y pide confirmación si hay cambios. Requiere imagen estática a resolución completa. Excluye animaciones, TIFF multipágina y previsualizaciones reducidas.
 
-1. Elegir proporción libre, original o predefinida. Arrastrar para marcar el recorte. Ajustar las esquinas o moverlo. «Sin recorte» recupera el encuadre.
+1. En **Recortar**, elegir proporción libre, original o predefinida. Arrastrar para marcar el recorte. Ajustar las esquinas o moverlo. «Sin recorte» recupera el encuadre.
 2. Girar por pasos de 90°. Voltear horizontal o verticalmente. Enderezar hasta ±45°. Se amplía para evitar esquinas vacías.
-3. Ajustar brillo, contraste y saturación. Ctrl+Z deshace, Ctrl+Y rehace. Historial máximo de 80 estados. Restablecer recupera la vista inicial.
-4. **Guardar copia** utiliza Ctrl+S. Elegir PNG o JPEG. Requiere nombre nuevo. PNG conserva transparencia. JPEG aplica fondo blanco y calidad 95 %.
-5. **Sobrescribir** admite PNG y JPEG compatibles. Requiere confirmación con «No» predeterminado. Comprueba tamaño y fecha originales. Codifica primero un archivo temporal. Después solicita reemplazo mediante ReplaceFileW.
+3. **Ajustar** muestra el recorte aplicado. Modificar brillo, contraste y saturación. Ctrl+Z deshace, Ctrl+Y rehace. Historial máximo de 80 estados. Restablecer recupera la vista inicial.
+4. **Guardar → Guardar copia** utiliza Ctrl+S. Elegir PNG o JPEG. Requiere nombre nuevo. PNG conserva transparencia. JPEG aplica fondo blanco y calidad 95 %.
+5. **Guardar → Sobrescribir** admite PNG y JPEG compatibles. Requiere confirmación con «No» predeterminado. Comprueba tamaño y fecha originales. Codifica primero un archivo temporal. Después solicita reemplazo mediante ReplaceFileW.
 
 Las exportaciones omiten metadatos originales. Usan píxeles normalizados de ocho bits. JPEG implica recompresión con pérdidas. Conservar copias para archivo fotográfico.
 

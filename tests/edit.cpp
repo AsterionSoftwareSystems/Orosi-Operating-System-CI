@@ -43,6 +43,9 @@ static void suite(const fs::path &root)
     s = original;
     s.selectAspect(image, 2);
     verify(s.crop == Crop{0, 0, 2, 2}, "Centered square");
+    s.crop = {1, 0, 2, 2};
+    verify(preview(image, s, 2, 2, true) == vector<DWORD>{0x220000, 0x330000, 0x550000, 0x660000},
+           "Adjustment preview samples crop only");
     s.selectAspect(image, 5);
     s.rotate(image);
     verify(s.aspect == 6 && s.crop == Crop{0, 0, 2, 3}, "Portrait ratio");

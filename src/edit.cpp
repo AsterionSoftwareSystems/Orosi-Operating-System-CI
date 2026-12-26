@@ -179,17 +179,18 @@ void encode(IStream *out, const Image &image, const EditState &state, bool png)
     checkHR(encoder->Commit());
 }
 } // namespace
-vector<DWORD> preview(const Image &im, const EditState &state, int w, int h)
+vector<DWORD> preview(const Image &im, const EditState &state, int w, int h, bool cropped)
 {
     if (w <= 0 || h <= 0 || uint64_t(w) * h > 2000000)
         throw E_INVALIDARG;
     Sampler sample(im, state);
     vector<DWORD> out(size_t(w) * h);
-    double sx = state.width(im) / double(w), sy = state.height(im) / double(h);
+    auto region = cropped ? state.crop : Crop{0, 0, state.width(im), state.height(im)};
+    double sx = region.w / double(w), sy = region.h / double(h);
     for (int y = 0; y < h; y++)
         for (int x = 0; x < w; x++)
         {
-            DWORD p = sample((x + .5) * sx - .5, (y + .5) * sy - .5);
+            DWORD p = sample(region.x + (x + .5) * sx - .5, region.y + (y + .5) * sy - .5);
             DWORD bg = ((x / 10 + y / 10) % 2 ? 170 : 215) * (255 - (p >> 24)) / 255;
             out[y * w + x] = (p & 0xffffff) + bg * 0x10101;
         }

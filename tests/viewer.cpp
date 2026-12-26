@@ -103,11 +103,27 @@ void checkEditor(Viewer &v)
     for (int id : {Edit, Rotate, Trash, Print, Rename, Copy, Slide, Open, Info, Full, More})
         verify((GetWindowLongPtr(v.buttons.at(id), GWL_STYLE) & WS_VISIBLE) && IsWindowEnabled(v.buttons.at(id)),
                "Enabled toolbar action");
+    verify(GetWindowLongPtr(v.zoomBar, GWL_STYLE) & WS_VISIBLE, "Wide zoom slider");
+    SendMessage(v.zoomBar, TBM_SETPOS, TRUE, 220);
+    SendMessage(v.w, WM_HSCROLL, TB_THUMBTRACK, LPARAM(v.zoomBar));
+    verify(v.scale == 2, "Slider doubles zoom");
+    v.command(Fit);
+    verify(SendMessage(v.zoomBar, TBM_GETPOS, 0, 0) == 200, "Fit synchronizes slider");
     auto originalFile = v.path;
     v.command(Edit);
     verify(v.editor && GetParent(v.editor->w) == v.w && GetAncestor(v.editor->w, GA_ROOT) == v.w,
            "Editor inside main window");
     auto child = v.editor->w;
+    auto visible = [child](int id) { return GetWindowLongPtr(GetDlgItem(child, id), GWL_STYLE) & WS_VISIBLE; };
+    verify(visible(220) && !visible(221) && visible(213), "Crop tools and save menu");
+    SendMessage(child, WM_COMMAND, 212, 0);
+    verify(!visible(220) && !visible(203) && visible(221) && visible(223), "Adjustment tools");
+    SendMessage(child, WM_COMMAND, 211, 0);
+    verify(visible(203) && !visible(223), "Restore crop mode");
+    SendMessage(child, WM_COMMAND, 200, 0);
+    SetFocus(GetDlgItem(child, 204));
+    SendMessage(child, WM_COMMAND, 204, 0);
+    verify(GetFocus() == GetDlgItem(child, 211), "Reset preserves editor keyboard focus");
     SetFocus(v.w);
     verify(IsChild(child, GetFocus()), "Frame focus returns to editor controls");
     verify(!(GetWindowLongPtr(v.canvas, GWL_STYLE) & WS_VISIBLE) &&
@@ -158,6 +174,8 @@ void exercise(const std::filesystem::path &dir, const std::filesystem::path &opt
     v.layout();
     v.open((dir / L"ordinary.bmp").wstring());
     settle(v, true);
+    verify(!v.slots, "Image-first layout");
+    v.command(Strip);
     verify(v.picture && v.slots > 1, "Async load and thumbnails");
     checkInteraction(v);
     checkEditor(v);
@@ -233,7 +251,8 @@ void exercise(const std::filesystem::path &dir, const std::filesystem::path &opt
     settle(v);
     verify(!v.picture && !v.message.empty(), "Decode error state");
     verify(!IsWindowEnabled(v.buttons.at(Print)) && !IsWindowEnabled(v.buttons.at(Edit)) &&
-               IsWindowEnabled(v.buttons.at(Rename)), "Decode failure keeps file actions only");
+               IsWindowEnabled(v.buttons.at(Rename)),
+           "Decode failure keeps file actions only");
     v.open((dir / L"loop.gif").wstring());
     settle(v);
     verify(v.picture && v.picture->frames.size() == 2, "Recovery");
@@ -335,7 +354,8 @@ int wmain(int argc, wchar_t **argv)
     {
         bool pdf = argc == 3 && wstring(argv[2]) == L"--pdf";
         exercise(std::filesystem::absolute(argv[1]).make_preferred(),
-                 argc == 3 && !pdf ? std::filesystem::absolute(argv[2]).make_preferred() : std::filesystem::path{}, pdf);
+                 argc == 3 && !pdf ? std::filesystem::absolute(argv[2]).make_preferred() : std::filesystem::path{},
+                 pdf);
     }
     catch (HRESULT e)
     {

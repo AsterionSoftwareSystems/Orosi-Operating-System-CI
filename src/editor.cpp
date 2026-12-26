@@ -30,6 +30,9 @@ enum
     Overwrite,
     CancelEdit,
     ClearCrop,
+    CropMode,
+    AdjustMode,
+    SaveMenu,
     Track = 220
 };
 constexpr UINT Saved = WM_APP + 21;
@@ -45,7 +48,7 @@ struct Editor : EditSession
     wstring pending;
     bool initialized = false, finished = false;
     std::thread writer;
-    bool saving = false, sliding = false, dragging = false, moving = false;
+    bool adjusting = false, saving = false, sliding = false, dragging = false, moving = false;
     int dpi = 96, side = 0, cw = 0, ch = 0;
     POINT anchor{};
     RECT photo{};
@@ -118,7 +121,8 @@ struct Editor : EditSession
         auto track = controls.at(Track + i);
         auto name = label(Track + i) + L" " + adjustmentText(i) + L". " + label(251);
         if (SUCCEEDED(accessibility->SetHwndPropStr(track, static_cast<DWORD>(OBJID_CLIENT), CHILDID_SELF,
-                                                   PROPID_ACC_NAME, name.c_str())) && GetFocus() == track)
+                                                    PROPID_ACC_NAME, name.c_str())) &&
+            GetFocus() == track)
             NotifyWinEvent(EVENT_OBJECT_NAMECHANGE, track, OBJID_CLIENT, CHILDID_SELF);
     }
     void refresh()
@@ -129,10 +133,15 @@ struct Editor : EditSession
             describeAdjustment(i);
         }
         SendMessage(controls.at(Aspect), CB_SETCURSEL, current.aspect, 0);
-        EnableWindow(controls.at(Undo), !saving && !past.empty());
-        EnableWindow(controls.at(Redo), !saving && !future.empty());
-        EnableWindow(controls.at(Overwrite),
-                     !saving && replaceable() && (current != initial || initial.turns != 0));
+        auto enable = [&](int id, bool enabled) {
+            HWND button = controls.at(id);
+            if (!enabled && GetFocus() == button && !saving)
+                SetFocus(controls.at(adjusting ? AdjustMode : CropMode));
+            EnableWindow(button, enabled);
+        };
+        enable(Undo, !saving && !past.empty());
+        enable(Redo, !saving && !future.empty());
+        enable(Reset, !saving && current != initial);
         invalidate();
     }
     void push(vector<EditState> &stack, EditState state)
@@ -237,9 +246,9 @@ struct Editor : EditSession
         dpi = GetDpiForWindow(w);
         colors();
         SetWindowText(w, (label(42) + L"   ·   " + PathFindFileName(path.c_str())).c_str());
-        for (int id = Turn; id <= ClearCrop; id++)
-            if (id != Aspect)
-                make(id, L"BUTTON", BS_OWNERDRAW);
+        for (int id :
+             {CancelEdit, Undo, Redo, Reset, SaveMenu, CropMode, AdjustMode, Turn, FlipX, FlipY, ClearCrop})
+            make(id, L"BUTTON", BS_OWNERDRAW);
         make(Aspect, L"COMBOBOX", CBS_DROPDOWNLIST | WS_VSCROLL);
         for (int i = 0; i < 11; i++)
         {
@@ -262,7 +271,7 @@ struct Editor : EditSession
     }
     void layout()
     {
-        if (controls.size() != 15)
+        if (controls.size() != 16)
             return;
         RECT r;
         GetClientRect(w, &r);
@@ -273,19 +282,32 @@ struct Editor : EditSession
         auto place = [&](int id, int left, int top, int wide, int high) {
             MoveWindow(controls.at(id), left, top, wide, high, TRUE);
         };
-        place(Undo, px(14), px(10), px(102), px(34));
-        place(Redo, px(122), px(10), px(96), px(34));
-        place(Reset, side - px(122), px(10), px(108), px(34));
-        place(Turn, x, px(10), px(68), px(34));
-        place(FlipX, x + px(74), px(10), px(86), px(34));
-        place(FlipY, x + px(166), px(10), px(86), px(34));
-        place(Aspect, x, px(86), half, px(290));
-        place(ClearCrop, x + half + gap, px(82), half, px(32));
-        for (int i = 0; i < 4; i++)
-            place(Track + i, x, px(154 + i * 62), span, px(29));
-        place(SaveCopy, x, ch - px(98), span, px(38));
-        place(Overwrite, x, ch - px(52), half, px(36));
-        place(CancelEdit, x + half + gap, ch - px(52), half, px(36));
+        place(CancelEdit, px(12), px(9), px(90), px(36));
+        place(Undo, px(112), px(9), px(104), px(36));
+        place(Redo, px(222), px(9), px(98), px(36));
+        place(Reset, px(326), px(9), px(110), px(36));
+        place(SaveMenu, cw - px(138), px(9), px(122), px(36));
+        place(CropMode, x, px(68), half, px(44));
+        place(AdjustMode, x + half + gap, px(68), half, px(44));
+        for (int id : {CropMode, AdjustMode})
+        {
+            bool selected = adjusting == (id == AdjustMode);
+            auto name = label(id) + (selected ? L", " + label(214) : L"");
+            SetWindowText(controls.at(id), name.c_str());
+        }
+        place(Track, x, px(164), span, px(30));
+        place(Turn, x, px(214), px(78), px(38));
+        place(FlipX, x + px(84), px(214), px(81), px(38));
+        place(FlipY, x + px(171), px(214), px(81), px(38));
+        place(Aspect, x, px(302), half, px(320));
+        place(ClearCrop, x + half + gap, px(297), half, px(36));
+        for (int id : {Turn, FlipX, FlipY, Aspect, ClearCrop, Track})
+            ShowWindow(controls.at(id), adjusting ? SW_HIDE : SW_SHOWNA);
+        for (int i = 1; i < 4; ++i)
+        {
+            place(Track + i, x, px(164 + (i - 1) * 82), span, px(30));
+            ShowWindow(controls.at(Track + i), adjusting ? SW_SHOWNA : SW_HIDE);
+        }
         invalidate();
     }
     static void fill(HDC dc, RECT r, COLORREF c)
@@ -308,13 +330,15 @@ struct Editor : EditSession
         POINT p;
         GetCursorPos(&p);
         ScreenToClient(b.hwndItem, &p);
-        bool primary = b.CtlID == SaveCopy, disabled = b.itemState & ODS_DISABLED,
+        bool tab = b.CtlID == CropMode || b.CtlID == AdjustMode;
+        bool selected = tab && adjusting == (b.CtlID == AdjustMode);
+        bool primary = b.CtlID == SaveMenu || (high && selected), disabled = b.itemState & ODS_DISABLED,
              over = !disabled && PtInRect(&r, p);
         fill(dc, r, base);
         auto brush = SelectObject(dc, GetStockObject(DC_BRUSH));
         auto pen = SelectObject(dc, GetStockObject(NULL_PEN));
         bool highlight = (b.itemState & ODS_SELECTED) || (primary && !disabled) || (high && over);
-        SetDCBrushColor(dc, highlight ? accent : over ? hot : stage);
+        SetDCBrushColor(dc, highlight ? accent : over || selected ? hot : tab ? base : stage);
         RoundRect(dc, 0, 0, r.right, r.bottom, px(12), px(12));
         SelectObject(dc, brush);
         SelectObject(dc, pen);
@@ -322,15 +346,28 @@ struct Editor : EditSession
                        : highlight ? (high ? GetSysColor(COLOR_HIGHLIGHTTEXT) : RGB(255, 255, 255))
                                    : fg;
         RECT caption = r;
-        if (b.CtlID == Undo || b.CtlID == Redo)
+        if (selected)
+            fill(dc, {r.right / 2 - px(16), r.bottom - px(4), r.right / 2 + px(16), r.bottom - px(1)},
+                 high ? ink : accent);
+        if (b.CtlID == Undo || b.CtlID == Redo || tab || b.CtlID == SaveMenu)
         {
             auto old = SelectObject(dc, icons);
             SetTextColor(dc, ink);
             SetBkMode(dc, TRANSPARENT);
             RECT icon{px(5), 0, px(27), r.bottom};
-            DrawText(dc, b.CtlID == Undo ? L"\uE7A7" : L"\uE7A6", 1, &icon, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+            auto glyph = b.CtlID == Undo         ? L"\uE7A7"
+                         : b.CtlID == Redo       ? L"\uE7A6"
+                         : b.CtlID == CropMode   ? L"\uE7A8"
+                         : b.CtlID == AdjustMode ? L"\uE706"
+                                                 : L"\uE70D";
+            if (b.CtlID == SaveMenu)
+                OffsetRect(&icon, r.right - px(34), 0);
+            DrawText(dc, glyph, 1, &icon, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
             SelectObject(dc, old);
-            caption.left += px(24);
+            if (b.CtlID == SaveMenu)
+                caption.right -= px(24);
+            else
+                caption.left += px(24);
         }
         text(dc, caption, label(b.CtlID), ink, DT_VCENTER | DT_SINGLELINE | DT_CENTER);
         if (b.itemState & ODS_FOCUS)
@@ -350,40 +387,46 @@ struct Editor : EditSession
     {
         RECT all{0, 0, cw, ch};
         fill(dc, all, base);
-        if (side > px(500))
-            text(dc, {px(228), 0, side - px(132), px(54)}, label(42) + L"   ·   " + PathFindFileName(path.c_str()),
-                 fg, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        if (cw > px(760))
+            text(dc, {px(448), 0, cw - px(152), px(54)}, PathFindFileName(path.c_str()), fg,
+                 DT_CENTER | DT_VCENTER | DT_SINGLELINE);
         int x = side + px(16);
-        text(dc, {x, px(54), cw, px(81)}, label(Aspect), fg);
-        for (int i = 0; i < 4; i++)
+        fill(dc, {x, px(122), cw - px(16), px(123)}, hot);
+        if (!adjusting)
+            text(dc, {x, px(264), cw, px(294)}, label(Aspect), fg);
+        for (int i = adjusting ? 1 : 0; i < (adjusting ? 4 : 1); i++)
         {
-            int top = px(126 + i * 62);
+            int top = px(134 + std::max(0, i - 1) * 82);
             RECT r{x, top, cw - px(16), top + px(26)};
             text(dc, r, label(Track + i), fg);
             text(dc, r, adjustmentText(i), fg, DT_SINGLELINE | DT_RIGHT | DT_VCENTER);
         }
         auto c = current.crop;
-        text(dc, {x, px(372), cw - px(12), ch - px(102)}, label(232), fg, DT_WORDBREAK);
+        text(dc, {x, px(378), cw - px(12), ch - px(8)}, label(232), fg, DT_WORDBREAK);
         text(dc, {px(14), ch - px(42), side - px(10), ch},
-             saving ? label(233) : std::format(L"{} × {} px   ·   {}", c.w, c.h, label(234)), fg);
+             saving      ? label(233)
+             : adjusting ? std::format(L"{} × {} px", c.w, c.h)
+                         : std::format(L"{} × {} px   ·   {}", c.w, c.h, label(234)),
+             fg);
         RECT area{0, px(54), side, ch - px(42)};
         fill(dc, area, stage);
         int aw = side - px(34), ah = area.bottom - area.top - px(34);
         if (aw <= 0 || ah <= 0)
             return;
-        double factor = std::min(double(aw) / width(), double(ah) / height());
-        int pw = std::max(1, int(std::round(width() * factor))),
-            ph = std::max(1, int(std::round(height() * factor)));
+        int iw = adjusting ? c.w : width(), ih = adjusting ? c.h : height();
+        double factor = std::min(double(aw) / iw, double(ah) / ih);
+        int pw = std::max(1, int(std::round(iw * factor))), ph = std::max(1, int(std::round(ih * factor)));
         int left = (side - pw) / 2, top = area.top + (area.bottom - area.top - ph) / 2;
         photo = {left, top, left + pw, top + ph};
         double down = std::max(1., std::sqrt(double(pw) * ph / 1000000.));
         int rw = std::max(1, int(pw / down)), rh = std::max(1, int(ph / down));
         auto signature = current;
-        signature.crop = {};
+        if (!adjusting)
+            signature.crop = {};
         signature.aspect = 0;
         if (cacheW != rw || cacheH != rh || signature != cached)
         {
-            cache = preview(image, current, rw, rh);
+            cache = preview(image, current, rw, rh, adjusting);
             cached = signature;
             cacheW = rw;
             cacheH = rh;
@@ -391,7 +434,7 @@ struct Editor : EditSession
         BITMAPINFO bi{};
         bi.bmiHeader = {sizeof(BITMAPINFOHEADER), rw, -rh, 1, 32, BI_RGB};
         auto pixels = cache.data();
-        if (c.w != width() || c.h != height())
+        if (!adjusting && (c.w != width() || c.h != height()))
         {
             // Dim only the excluded pixels. Keep the resampled preview cached during drags.
             shaded = cache;
@@ -410,6 +453,8 @@ struct Editor : EditSession
             pixels = shaded.data();
         }
         StretchDIBits(dc, left, top, pw, ph, 0, 0, rw, rh, pixels, &bi, DIB_RGB_COLORS, SRCCOPY);
+        if (adjusting)
+            return;
         RECT box = selection();
         auto border = CreatePen(PS_SOLID, px(1), RGB(255, 255, 255));
         auto p = SelectObject(dc, border);
@@ -604,6 +649,28 @@ struct Editor : EditSession
         case CancelEdit:
             cancel(false);
             return;
+        case CropMode:
+        case AdjustMode:
+            adjusting = id == AdjustMode;
+            layout();
+            return;
+        case SaveMenu: {
+            RECT r{};
+            GetWindowRect(controls.at(SaveMenu), &r);
+            auto copy = label(SaveCopy), overwrite = label(Overwrite);
+            auto menu = CreatePopupMenu();
+            if (!menu)
+                throw E_FAIL;
+            bool allowed = replaceable() && (current != initial || initial.turns != 0);
+            AppendMenu(menu, MF_STRING, SaveCopy, copy.c_str());
+            AppendMenu(menu, allowed ? MF_STRING : MF_GRAYED, Overwrite, overwrite.c_str());
+            auto choice = TrackPopupMenu(menu, TPM_RIGHTALIGN | TPM_RETURNCMD | TPM_NONOTIFY, r.right, r.bottom, 0,
+                                         w, nullptr);
+            DestroyMenu(menu);
+            if (choice == SaveCopy || (choice == Overwrite && allowed))
+                save(choice == Overwrite);
+            return;
+        }
         case Turn:
             current.rotate(image);
             break;
@@ -707,7 +774,7 @@ struct Editor : EditSession
             cancel(true);
             return TRUE;
         case WM_LBUTTONDOWN:
-            if (!saving)
+            if (!saving && !adjusting)
                 start(p);
             return TRUE;
         case WM_MOUSEMOVE:
@@ -789,7 +856,8 @@ struct Editor : EditSession
     }
 };
 } // namespace
-std::shared_ptr<EditSession> editImage(HWND owner, const Picture &picture, const wstring &path, int angle, bool dark)
+std::shared_ptr<EditSession> editImage(HWND owner, const Picture &picture, const wstring &path, int angle,
+                                       bool dark)
 {
     auto e = std::make_shared<Editor>(picture, path, dark, angle);
     auto hwnd = CreateDialogParam(GetModuleHandle(nullptr), MAKEINTRESOURCE(templateId), owner, Editor::proc,

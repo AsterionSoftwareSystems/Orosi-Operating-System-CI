@@ -6,14 +6,20 @@
 //! Work is counted in units, about one multiplication and addition of the rate converter. The number of units of a stream
 //! follows from its format alone. The engine measures once how many units this computer does in half a period.
 
+#[cfg(feature = "heap")]
 use crate::mixer::Mixer;
+#[cfg(feature = "heap")]
 use crate::stream::{Port, Status, Stream};
+#[cfg(feature = "heap")]
 use alloc::boxed::Box;
+#[cfg(feature = "heap")]
 use alloc::vec::Vec;
+#[cfg(feature = "heap")]
 use core::num::NonZeroU32;
-use orosi_audio_dsp::resample::Resampler;
+#[cfg(feature = "heap")]
 use orosi_audio_dsp::Refused;
 use orosi_audio_proto::format::Format;
+#[cfg(feature = "heap")]
 use orosi_audio_proto::message::StreamId;
 
 // Measured: 0.105 ns for a unit on a Ryzen 7 5700G, within a fifth for formats from 8 kHz mono to 384 kHz with 8 channels.
@@ -34,7 +40,7 @@ pub fn units(format: Format, device: Format, period: u32) -> u64 {
     let input = u64::from(input_frames(from, to, period)).saturating_mul(channels);
     let period = u64::from(period);
     // each output frame needs its own weights, which costs as much as two channels
-    let converter = if from == to { 0 } else { Resampler::most_taps(format.rate(), device.rate()).saturating_mul(period).saturating_mul(channels + 2) };
+    let converter = if from == to { 0 } else { orosi_audio_dsp::resample::most_taps(format.rate(), device.rate()).saturating_mul(period).saturating_mul(channels + 2) };
     let output = period.saturating_mul(device.channels() as u64);
     [input.saturating_mul(INPUT_SAMPLE), output.saturating_mul(OUTPUT_SAMPLE), converter].into_iter().fold(STREAM, u64::saturating_add)
 }
@@ -67,6 +73,7 @@ fn reference(rate: u32, channels: u16) -> Option<Format> {
     Format::parse(&b).ok()
 }
 
+#[cfg(feature = "heap")]
 /// A program that always has sound ready.
 struct Ready {
     frame: usize,
@@ -74,8 +81,10 @@ struct Ready {
     sound: Vec<u8>,
 }
 
+#[cfg(feature = "heap")]
 const RING: NonZeroU32 = NonZeroU32::new(48_000).unwrap();
 
+#[cfg(feature = "heap")]
 impl Port for Ready {
     fn written(&mut self) -> u64 {
         self.written
@@ -92,6 +101,7 @@ impl Port for Ready {
     fn signal(&mut self) {}
 }
 
+#[cfg(feature = "heap")]
 /// Units that this computer does in half a period. `clock` counts `steps` in a second. Takes a few milliseconds, and it
 /// stops early when it has taken a tenth of a second.
 pub fn measure(device: Format, period: u32, steps: u64, mut clock: impl FnMut() -> u64) -> Result<NonZeroU32, Refused> {

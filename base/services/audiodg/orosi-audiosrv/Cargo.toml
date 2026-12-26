@@ -14,9 +14,14 @@ name = "orosi_audiosrv"
 link = []
 
 [dependencies]
-orosi-audio-engine = { path = "../orosi-audio-engine" }
+orosi-audio-engine = { path = "../orosi-audio-engine", default-features = false }
 orosi-audio-proto = { path = "../orosi-audio-proto" }
-orosi-audio-win = { path = "../orosi-audio-win" }
+# without a heap: shared code that allocates does not build into it
+orosi-audio-win = { path = "../orosi-audio-win", default-features = false }
+
+[dev-dependencies]
+# the tests drive a real mixer, which allocates; this does not reach the library
+orosi-audio-engine = { path = "../orosi-audio-engine", features = ["heap"] }
 
 [lints.rust]
 # build_machine: the tests on the machine that builds, see cargo-test.cmake

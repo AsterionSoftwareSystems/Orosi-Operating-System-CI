@@ -160,6 +160,7 @@ public:
 
 private:
     PVolume V;
+    ULONGLONG AllocatedAtStart = 0;
     PNtfsCheckCallback Report;
     void* ReportContext;
     PNtfsCheckResult Out;
@@ -258,6 +259,11 @@ private:
     static void SetBit(_Inout_ PUCHAR Map, _In_ ULONGLONG Bit)
     {
         Map[Bit >> 3] |= (UCHAR)(1 << (Bit & 7));
+    }
+
+    static void ClearBit(_Inout_ PUCHAR Map, _In_ ULONGLONG Bit)
+    {
+        Map[Bit >> 3] &= (UCHAR)~(1 << (Bit & 7));
     }
 
     static PUCHAR AllocateMap(_In_ ULONGLONG Bits)
@@ -416,6 +422,7 @@ private:
     BOOLEAN IsInside(_In_ ULONGLONG Folder, _In_ ULONGLONG Number);
     static BOOLEAN KeepListEntry(_In_ void* Context, _In_ const AttributeListEx* Entry);
     BOOLEAN HasExtensions(_In_ ULONGLONG Base);
+    BOOLEAN CollapseList(_In_ PFileRecord File);
     void CheckAttributeLists();
     static BOOLEAN MarkListedRecord(_In_ void* Context, _In_ const AttributeListEx* Entry);
     static BOOLEAN AddNewRecord(_In_ void* Context, _In_ const AttributeListEx* Entry);
@@ -2401,6 +2408,29 @@ VolumeCheck::HasExtensions(_In_ ULONGLONG Base)
     return TestBit(ExtendedMap, Base);
 }
 
+/* Removes a list that names only its own record. Its clusters are free then, except those another file uses too. */
+BOOLEAN
+VolumeCheck::CollapseList(_In_ PFileRecord File)
+{
+    PAttribute List = File->GetAttribute(TypeAttributeList, NULL);
+    PDataRun Runs = List && List->IsNonResident ? File->FindNonResidentData(List) : NULL;
+    BOOLEAN Done = NT_SUCCESS(File->CollapseUnneededAttributeList());
+
+    for (PDataRun Run = Runs; Done && Run; Run = Run->NextRun)
+    {
+        for (ULONGLONG Lcn = Run->LCN; !Run->IsSparse && Lcn < Run->LCN + Run->Length && Lcn < ClusterCount; Lcn++)
+        {
+            if (TestBit(UsedMap, Lcn) && !TestBit(CrossMap, Lcn))
+            {
+                ClearBit(UsedMap, Lcn);
+                Out->UsedClusters--;
+            }
+        }
+    }
+    FreeDataRun(Runs);
+    return Done;
+}
+
 void
 VolumeCheck::CheckAttributeLists()
 {
@@ -2413,7 +2443,7 @@ VolumeCheck::CheckAttributeLists()
         ListFilterContext Filter = { this, Number };
         ULONG Dropped, DroppedNames;
         BOOLEAN DroppedData;
-        BOOLEAN Unneeded, Consistent, NotCleaned;
+        BOOLEAN Unneeded, Consistent, NotCleaned, Repaired = FALSE;
         ULONG Known;
         PFileRecord File;
         NTSTATUS Status;
@@ -2454,6 +2484,7 @@ VolumeCheck::CheckAttributeLists()
                 Out->Errors--;
                 Out->RepairedAttributeLists++;
                 NotCleaned = FALSE;
+                Repaired = TRUE;
                 Event(NtfsCheckAttributeListFixed, Number, Dropped);
                 if (DroppedData && !(File->Header->Flags & FR_IS_DIRECTORY))
                 {
@@ -2470,7 +2501,7 @@ VolumeCheck::CheckAttributeLists()
                 LostParts[Index].Blocked = TRUE;
         }
 
-        /* So is one whose unnamed entries carry name offset 0 (Windows 11 26100.10251) */
+        /* Windows 11 26100.10251 cannot open a file whose unnamed entries carry name offset 0. */
         if (NT_SUCCESS(File->NormalizeAttributeList(FALSE, &Dropped)) && Dropped)
         {
             Event(NtfsCheckAttributeListOffsetBad, Number, Dropped);
@@ -2478,22 +2509,17 @@ VolumeCheck::CheckAttributeLists()
             {
                 Out->Errors--;
                 Out->RepairedAttributeLists++;
+                Repaired = TRUE;
                 Event(NtfsCheckAttributeListOffsetFixed, Number, Dropped);
             }
         }
 
-        /* A list that only names the base record is one Windows rejects */
-        if (NT_SUCCESS(File->DropUnneededAttributeList(FALSE, &Unneeded)) && Unneeded)
+        /* A list that names only the base record is no error, Windows leaves such lists itself. After a repair it goes,
+         * with its clusters. */
+        if (Repaired && NT_SUCCESS(File->DropUnneededAttributeList(FALSE, &Unneeded)) && Unneeded &&
+            CollapseList(File))
         {
-            Event(NtfsCheckAttributeListUnneeded, Number, 0);
-            /* Collapse, not a bare drop: it also releases the clusters of
-             * a nonresident list (after the base record is written). */
-            if (RepairRecords && NT_SUCCESS(File->CollapseUnneededAttributeList()))
-            {
-                Out->Errors--;
-                Out->RepairedAttributeLists++;
-                Event(NtfsCheckAttributeListRemoved, Number, 0);
-            }
+            Event(NtfsCheckAttributeListRemoved, Number, 0);
         }
         delete File;
     }
@@ -4895,6 +4921,7 @@ VolumeCheck::Run(_In_ BOOLEAN Repair)
     if (RecordCount <= CHECK_FIRST_USER_RECORD || RecordCount > MAXULONG)
         return STATUS_FILE_CORRUPT_ERROR;
 
+    AllocatedAtStart = V->AllocatedClusters;
     UsedMap = AllocateMap(ClusterCount);
     DirectoryMap = AllocateMap(RecordCount);
     InUseMap = AllocateMap(RecordCount);
@@ -5028,6 +5055,8 @@ VolumeCheck::Run(_In_ BOOLEAN Repair)
     /* The clusters of a lost part are free only in the next pass, so that the new ones are others. */
     for (ULONG Index = 0; RepairIndexes && Stage == 1 && Index < LostPartCount; Index++)
         NextPassNeeded |= LostParts[Index].Kind == LostPartGap && !LostParts[Index].Blocked;
+    /* Clusters a repair took in this pass, such as a grown MFT, are not in UsedMap. */
+    NextPassNeeded |= V->AllocatedClusters != AllocatedAtStart;
     Status = CheckBitmap(Repair);
     if (NT_SUCCESS(Status))
         Status = CheckSecurityIndexes();

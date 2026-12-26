@@ -9,6 +9,7 @@
 
 use crate::engine::{Engine, Fault};
 use crate::endpoints::Endpoints;
+use orosi_audio_engine::place::Place;
 use crate::hub::{progress, Device, DeviceNumber, Error, Host, Hub, Mark, NoPin, Note, Order};
 use crate::limits::{Limits, Use, Who, REQUESTS, REQUEST_SHARES};
 use crate::list::{Name, LONGEST};
@@ -154,6 +155,10 @@ struct Connected {
     weak: bool,
     boxed: bool,
     may_record: bool,
+    /// only what its own Windows session plays
+    may_record_own: bool,
+    /// an AppContainer with the microphone capability; without it, it opens and runs, but nothing reaches it
+    microphone: bool,
     /// set when a session that the program may see is new, different or gone
     news: Option<Event>,
 }
@@ -168,7 +173,11 @@ impl Program for Connected {
     fn also(&mut self, other: Self) {
         self.weak |= other.weak;
         self.boxed |= other.boxed;
-        self.may_record &= other.may_record;
+        let some = |may: bool, own: bool| may || own;
+        let both = self.may_record && other.may_record;
+        self.may_record_own = !both && some(self.may_record, self.may_record_own) && some(other.may_record, other.may_record_own);
+        self.may_record = both;
+        self.microphone &= other.microphone;
     }
     fn has_ended(&self) -> bool {
         self.process.is_signaled()
@@ -416,15 +425,23 @@ impl Service {
         }
         let now = milliseconds();
         // a copy, so that the table is not locked while the engine works
-        let (user, weak, boxed, may_record, process) =
-            self.programs.lock().with(program, |p, _| (p.user, p.weak, p.boxed, p.may_record, p.process.duplicate())).ok_or(Error::Unknown)?;
+        let (user, weak, boxed, may_record, may_record_own, microphone, windows_session, process) = self
+            .programs
+            .lock()
+            .with(program, |p, _| (p.user, p.weak, p.boxed, p.may_record, p.may_record_own, p.microphone, p.windows_session, p.process.duplicate()))
+            .ok_or(Error::Unknown)?;
         match request {
             // It hears every program of the computer.
-            Request::Open { flow, .. } if flow != Flow::Playback && !may_record => Err(Error::NoRight),
+            Request::Open { flow: Flow::Capture, .. } if !may_record => Err(Error::NoRight),
+            // An AppContainer hears only its own Windows session, as on Windows 11.
+            Request::Open { flow: Flow::Loopback, .. } if !may_record && !may_record_own => Err(Error::NoRight),
             Request::Open { device, flow, format, capacity } => {
                 let process = process.map_err(|_| Error::Memory)?;
                 let device = device.or_else(|| self.endpoints.first()).ok_or(Error::NoDevice)?;
-                let (stream, period, objects) = hub.open(Who { process: program, user: user.sid(), weak }, device, flow, format, capacity, now)?;
+                let own_session = flow == Flow::Loopback && !may_record;
+                // Windows 11 26100 opens it with and without the capability; without it no packet arrives
+                let hears = Place { session: Some(windows_session), own_session, silent: own_session && !microphone };
+                let (stream, period, objects) = hub.open_in(Who { process: program, user: user.sid(), weak }, hears, device, flow, format, capacity, now)?;
                 let engine_section = give(&process, &objects.engine_section, View::Read);
                 let client_section = give(&process, &objects.client_section, View::ReadWrite);
                 let known = flow != Flow::Playback || SESSIONS.lock().add_stream(program, stream.get(), device.get()).is_ok();
@@ -635,7 +652,7 @@ mod exports {
             Ok(c) => c,
             Err(e) => return (0x8007_0000 | (e.0 & 0xFFFF)) as i32, // HRESULT_FROM_WIN32
         };
-        let number = s.programs.lock().connect(c.process_id, Connected { process: c.process, process_id: c.process_id, user: c.user, windows_session: c.session, weak: c.weak, boxed: c.boxed, may_record: c.may_record, news: None });
+        let number = s.programs.lock().connect(c.process_id, Connected { process: c.process, process_id: c.process_id, user: c.user, windows_session: c.session, weak: c.weak, boxed: c.boxed, may_record: c.may_record, may_record_own: c.may_record_own, microphone: c.microphone, news: None });
         match number.and_then(|n| usize::try_from(n).ok()) {
             Some(n) => {
                 // SAFETY: as promised by the caller.

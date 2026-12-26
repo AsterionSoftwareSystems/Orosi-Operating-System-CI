@@ -9,11 +9,13 @@
 
 use crate::ffi;
 use crate::handle::{Event, Handle, SystemError};
+#[cfg(feature = "heap")]
 use crate::line::PinLine;
 use core::ffi::c_void;
 use core::ptr::{null_mut, NonNull};
 use core::sync::atomic::{AtomicU32, AtomicU8, Ordering};
 use orosi_audio_engine::output::{buffer_is_usable, words, Device, Failed, Position, MOST_BYTES};
+#[cfg(feature = "heap")]
 use orosi_audio_engine::packets::Packets;
 
 type Guid = [u8; 16];
@@ -74,11 +76,13 @@ const _: () = assert!(size_of::<BufferRequest>() == 40 && size_of::<Buffer>() ==
 const _: () = assert!(size_of::<BufferRequest>() == 36 && size_of::<Buffer>() == 12 && size_of::<EventRequest>() == 28);
 
 /// Any open pin, whichever way it takes the sound.
+#[cfg(feature = "heap")]
 pub enum Pin {
     Buffer(BufferPin),
     Packets(Packets<PinLine>),
 }
 
+#[cfg(feature = "heap")]
 impl Pin {
     /// Takes over an open pin. `frame` is the size of a frame of the pin's format.
     pub fn new(handle: Handle, frame: u32, period: u32) -> Result<Self, SystemError> {
@@ -107,6 +111,7 @@ impl Pin {
     }
 }
 
+#[cfg(feature = "heap")]
 impl Device for Pin {
     fn frames(&self) -> u32 {
         match self {

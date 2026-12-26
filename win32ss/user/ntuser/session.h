@@ -20,6 +20,8 @@ typedef struct _USER_SESSION
     UNICODE_STRING WinStaDirName;
     HANDLE WinStaDir;
     struct _WINSTATION_OBJECT *InputWindowStation;
+    /* Input desktop of a session that does not own the display, referenced; sessions are not torn down yet, so it is kept until then */
+    struct _DESKTOP *InputDesktop;
     PKEVENT DesktopSwitchEvent;
     HANDLE DesktopSwitchEventHandle;
     struct _THREADINFO *DesktopThread;

@@ -1184,8 +1184,10 @@ INT WINAPI DrawTextExWorker( HDC hdc,
 
     if (dtp && dtp->cbSize != sizeof(DRAWTEXTPARAMS))
         return 0;
-    if (dtp)
-        dtp->uiLengthDrawn = 0;     /* This param RECEIVES number of chars processed */
+    /* This param RECEIVES number of chars processed; Windows leaves it as it is for an empty text
+     * that word-breaks in a box of no width */
+    if (dtp && !(count == -1 && !str[0] && (flags & DT_WORDBREAK) && !width))
+        dtp->uiLengthDrawn = 0;
 #ifdef _WIN32K_
     if (GreGetGraphicsMode(hdc) == GM_COMPATIBLE)
     {
@@ -1219,7 +1221,7 @@ INT WINAPI DrawTextExWorker( HDC hdc,
                 rect->right = rect->left;
                 if( flags & DT_SINGLELINE)
                     rect->bottom = rect->top + (invert_y ? -lh : lh);
-                else
+                else if (!(flags & DT_WORDBREAK) || width)   /* and keeps its bottom */
                     rect->bottom = rect->top;
             }
             return (flags & DT_SINGLELINE) ? lh : 1;

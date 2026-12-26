@@ -313,6 +313,33 @@ START_TEST(DrawTextLength)
         }
     }
 
+    /* An empty text with a word break in a box of no width: uiLengthDrawn and the bottom stay as they are */
+    {
+        static const struct { UINT Flags; int Width; UINT Drawn; LONG Bottom; } s_Empty[] =
+        {
+            { DT_WORDBREAK, 0, 777, 35 },
+            { DT_WORDBREAK | DT_CALCRECT, 0, 777, 35 },
+            { DT_WORDBREAK | DT_CALCRECT | DT_END_ELLIPSIS, 0, 777, 35 },
+            { DT_WORDBREAK, 1, 0, 35 },
+            { DT_WORDBREAK | DT_CALCRECT, 1, 0, 0 },
+            { 0, 0, 0, 35 },
+            { DT_CALCRECT, 0, 0, 0 },
+        };
+        int e;
+
+        for (e = 0; e < _countof(s_Empty); e++)
+        {
+            SetRect(&Rect, 0, 0, s_Empty[e].Width, 35);
+            ZeroMemory(&Params, sizeof(Params));
+            Params.cbSize = sizeof(Params);
+            Params.uiLengthDrawn = 777;
+            Buffer[0] = 0;
+            ok(DrawTextExW(Dc, Buffer, -1, &Rect, s_Empty[e].Flags, &Params) == 1, "empty %d: wrong return\n", e);
+            ok(Params.uiLengthDrawn == s_Empty[e].Drawn, "empty %d: %u characters, expected %u\n", e, Params.uiLengthDrawn, s_Empty[e].Drawn);
+            ok(Rect.bottom == s_Empty[e].Bottom, "empty %d: bottom %ld, expected %ld\n", e, Rect.bottom, s_Empty[e].Bottom);
+        }
+    }
+
     DeleteDC(Dc);
     DeleteObject(Bitmap);
     DeleteObject(Font);

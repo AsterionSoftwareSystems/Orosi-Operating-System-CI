@@ -38,6 +38,26 @@ NtfsLayoutTypeName(
     }
 }
 
+/* The metadata files whose streams Windows 11 reports as immovable */
+static
+BOOLEAN
+NtfsLayoutImmovable(
+    _In_ ULONGLONG FileReference)
+{
+    switch (FileReference & NTFS_LAYOUT_RECORD_MASK)
+    {
+        case _MFTMirr:
+        case _LogFile:
+        case _Volume:
+        case _Bitmap:
+        case _Boot:
+        case _BadClus:
+            return TRUE;
+        default:
+            return FALSE;
+    }
+}
+
 typedef struct _NTFS_LAYOUT_WRITER
 {
     PUCHAR Buffer;
@@ -281,7 +301,7 @@ NtfsLayoutWriteFile(
 {
     PFileRecordHeader Header = (PFileRecordHeader)Record;
     PNTFS_FILE_LAYOUT_ENTRY File;
-    ULONG FileStart, Offset, PreviousName = 0, PreviousStream = 0;
+    ULONG FileStart, Offset, Phase, PreviousName = 0, PreviousStream = 0;
 
     File = NtfsLayoutReserve(Writer, sizeof(*File));
     if (!File)
@@ -292,161 +312,166 @@ NtfsLayoutWriteFile(
     if (Header->Flags & FR_IS_DIRECTORY)
         File->FileAttributes |= FILE_ATTRIBUTE_DIRECTORY;
 
-    for (Offset = Header->AttributeOffset;
-         NtfsLayoutAttributeValid(Record, RecordLength, Offset);
-         Offset += ((PAttribute)(Record + Offset))->Length)
+    /* As on Windows 11: the names, then the extra information, then the streams */
+    for (Phase = 0; Phase < 3; Phase++)
     {
-        PAttribute Attr = (PAttribute)(Record + Offset);
-        PUCHAR Value = Attr->IsNonResident ? NULL : (PUCHAR)Attr + Attr->Resident.DataOffset;
-        ULONG ValueLength = Attr->IsNonResident ? 0 : Attr->Resident.DataLength;
-
-        if (Attr->AttributeType == ATTR_END)
-            break;
-
-        if (Attr->AttributeType == TypeStandardInformation && ValueLength >= 0x30)
+        for (Offset = Header->AttributeOffset;
+             NtfsLayoutAttributeValid(Record, RecordLength, Offset);
+             Offset += ((PAttribute)(Record + Offset))->Length)
         {
-            File->FileAttributes |= *(PULONG)(Value + 0x20) & ~FILE_ATTRIBUTE_DIRECTORY;
-            if ((Query->Flags & QUERY_FILE_LAYOUT_INCLUDE_EXTRA_INFO) && !File->ExtraInfoOffset)
+            PAttribute Attr = (PAttribute)(Record + Offset);
+            PUCHAR Value = Attr->IsNonResident ? NULL : (PUCHAR)Attr + Attr->Resident.DataOffset;
+            ULONG ValueLength = Attr->IsNonResident ? 0 : Attr->Resident.DataLength;
+
+            if (Attr->AttributeType == ATTR_END)
+                break;
+
+            if (Phase == 0 && Attr->AttributeType == TypeStandardInformation && ValueLength >= 0x30)
+                File->FileAttributes |= *(PULONG)(Value + 0x20) & ~FILE_ATTRIBUTE_DIRECTORY;
+
+            if (Phase == 1 && Attr->AttributeType == TypeStandardInformation && ValueLength >= 0x30)
             {
-                PNTFS_FILE_LAYOUT_INFO_ENTRY Info = NtfsLayoutReserve(Writer, sizeof(*Info));
-                File = (PNTFS_FILE_LAYOUT_ENTRY)(Writer->Buffer + FileStart);
-                if (!Info)
-                    return FALSE;
-                RtlCopyMemory(&Info->BasicInformation.CreationTime, Value, 4 * sizeof(LONGLONG));
-                Info->BasicInformation.FileAttributes = *(PULONG)(Value + 0x20);
-                if (ValueLength >= 0x48)
+                if ((Query->Flags & QUERY_FILE_LAYOUT_INCLUDE_EXTRA_INFO) && !File->ExtraInfoOffset)
                 {
-                    Info->OwnerId = *(PULONG)(Value + 0x30);
-                    Info->SecurityId = *(PULONG)(Value + 0x34);
-                    Info->Usn = *(PLONGLONG)(Value + 0x40);
+                    PNTFS_FILE_LAYOUT_INFO_ENTRY Info = NtfsLayoutReserve(Writer, sizeof(*Info));
+                    File = (PNTFS_FILE_LAYOUT_ENTRY)(Writer->Buffer + FileStart);
+                    if (!Info)
+                        return FALSE;
+                    RtlCopyMemory(&Info->BasicInformation.CreationTime, Value, 4 * sizeof(LONGLONG));
+                    Info->BasicInformation.FileAttributes = *(PULONG)(Value + 0x20);
+                    if (ValueLength >= 0x48)
+                    {
+                        Info->OwnerId = *(PULONG)(Value + 0x30);
+                        Info->SecurityId = *(PULONG)(Value + 0x34);
+                        Info->Usn = *(PLONGLONG)(Value + 0x40);
+                    }
+                    File->ExtraInfoOffset = (ULONG)((PUCHAR)Info - (PUCHAR)File);
+                    File->ExtraInfoLength = NTFS_FILE_LAYOUT_INFO_LENGTH;
                 }
-                File->ExtraInfoOffset = (ULONG)((PUCHAR)Info - (PUCHAR)File);
-                File->ExtraInfoLength = sizeof(*Info);
             }
-        }
 
-        if (Attr->AttributeType == TypeFileName && (Query->Flags & QUERY_FILE_LAYOUT_INCLUDE_NAMES) && ValueLength >= 0x42)
-        {
-            ULONG NameChars = Value[0x40];
-            UCHAR Space = Value[0x41];
-            PNTFS_FILE_LAYOUT_NAME_ENTRY Name;
-            PWCHAR Text = (PWCHAR)(Value + 0x42);
-
-            if (0x42 + NameChars * sizeof(WCHAR) > ValueLength)
-                continue;
-            if (Query->Flags & QUERY_FILE_LAYOUT_INCLUDE_FULL_PATH_IN_NAMES)
+            if (Phase == 0 && Attr->AttributeType == TypeFileName && (Query->Flags & QUERY_FILE_LAYOUT_INCLUDE_NAMES) && ValueLength >= 0x42)
             {
-                ULONG PathChars;
-                PWCHAR Path;
+                ULONG NameChars = Value[0x40];
+                UCHAR Space = Value[0x41];
+                PNTFS_FILE_LAYOUT_NAME_ENTRY Name;
+                PWCHAR Text = (PWCHAR)(Value + 0x42);
 
-                /* The root directory is its own parent and is named by a lone separator */
-                if ((FileReference & NTFS_LAYOUT_RECORD_MASK) == _Root)
+                if (0x42 + NameChars * sizeof(WCHAR) > ValueLength)
+                    continue;
+                if (Query->Flags & QUERY_FILE_LAYOUT_INCLUDE_FULL_PATH_IN_NAMES)
                 {
-                    Path = Query->Path;
-                    Path[0] = L'\\';
-                    PathChars = 1;
+                    ULONG PathChars;
+                    PWCHAR Path;
+
+                    /* The root directory is its own parent and is named by a lone separator */
+                    if ((FileReference & NTFS_LAYOUT_RECORD_MASK) == _Root)
+                    {
+                        Path = Query->Path;
+                        Path[0] = L'\\';
+                        PathChars = 1;
+                    }
+                    else
+                    {
+                        Path = NtfsLayoutBuildPath(Query, *(PULONGLONG)Value, Text, NameChars, &PathChars);
+                    }
+                    if (Path)
+                    {
+                        Text = Path;
+                        NameChars = PathChars;
+                    }
+                }
+                Name = NtfsLayoutReserve(Writer, FIELD_OFFSET(NTFS_FILE_LAYOUT_NAME_ENTRY, FileName) + NameChars * sizeof(WCHAR));
+                File = (PNTFS_FILE_LAYOUT_ENTRY)(Writer->Buffer + FileStart);
+                if (!Name)
+                    return FALSE;
+                if (Space == NAME_TYPE_WIN32 || Space == NAME_TYPE_WIN32_AND_DOS)
+                    Name->Flags |= FILE_LAYOUT_NAME_ENTRY_PRIMARY;
+                if (Space == NAME_TYPE_DOS || Space == NAME_TYPE_WIN32_AND_DOS)
+                    Name->Flags |= FILE_LAYOUT_NAME_ENTRY_DOS;
+                Name->ParentFileReferenceNumber = *(PULONGLONG)Value;
+                Name->FileNameLength = NameChars * sizeof(WCHAR);
+                RtlCopyMemory(Name->FileName, Text, NameChars * sizeof(WCHAR));
+                if (PreviousName)
+                    ((PNTFS_FILE_LAYOUT_NAME_ENTRY)(Writer->Buffer + PreviousName))->NextNameOffset =
+                        (ULONG)((PUCHAR)Name - (Writer->Buffer + PreviousName));
+                else
+                    File->FirstNameOffset = (ULONG)((PUCHAR)Name - (PUCHAR)File);
+                PreviousName = (ULONG)((PUCHAR)Name - Writer->Buffer);
+            }
+
+            if (Phase == 2 && (Query->Flags & QUERY_FILE_LAYOUT_INCLUDE_STREAMS))
+            {
+                PCWSTR TypeName = NtfsLayoutTypeName(Attr->AttributeType);
+                BOOLEAN NoClusters = !Attr->IsNonResident || Attr->NonResident.AllocatedSize == 0;
+                BOOLEAN DefaultStream;
+                ULONG TypeChars, IdChars;
+                PNTFS_STREAM_LAYOUT_ENTRY Stream;
+                ULONG StreamStart;
+
+                /* Only the segment that starts the attribute describes the stream */
+                if (!TypeName || (Attr->IsNonResident && Attr->NonResident.FirstVCN != 0))
+                    continue;
+                if (NoClusters && !(Query->Flags & QUERY_FILE_LAYOUT_INCLUDE_STREAMS_WITH_NO_CLUSTERS_ALLOCATED))
+                    continue;
+                TypeChars = (ULONG)wcslen(TypeName);
+                /* As on Windows 11, the file's main stream (the unnamed data, the $I30 index allocation) has no identifier */
+                DefaultStream = (Attr->AttributeType == TypeData && Attr->NameLength == 0) ||
+                                (Attr->AttributeType == TypeIndexAllocation && Attr->NameLength == 4 &&
+                                 RtlCompareMemory((PUCHAR)Attr + Attr->NameOffset, L"$I30", 4 * sizeof(WCHAR)) == 4 * sizeof(WCHAR));
+                IdChars = DefaultStream ? 0 : 1 + Attr->NameLength + 1 + TypeChars;
+                Stream = NtfsLayoutReserve(Writer, FIELD_OFFSET(NTFS_STREAM_LAYOUT_ENTRY, StreamIdentifier) + IdChars * sizeof(WCHAR));
+                File = (PNTFS_FILE_LAYOUT_ENTRY)(Writer->Buffer + FileStart);
+                if (!Stream)
+                    return FALSE;
+                StreamStart = (ULONG)((PUCHAR)Stream - Writer->Buffer);
+                Stream->Version = STREAM_LAYOUT_ENTRY_VERSION;
+                Stream->AttributeTypeCode = Attr->AttributeType;
+                Stream->AttributeFlags = Attr->Flags;
+                if (Attr->IsNonResident)
+                {
+                    Stream->AllocationSize = (LONGLONG)Attr->NonResident.AllocatedSize;
+                    Stream->EndOfFile = (LONGLONG)Attr->NonResident.DataSize;
                 }
                 else
                 {
-                    Path = NtfsLayoutBuildPath(Query, *(PULONGLONG)Value, Text, NameChars, &PathChars);
+                    Stream->Flags |= STREAM_LAYOUT_ENTRY_RESIDENT;
+                    Stream->AllocationSize = ALIGN_UP_BY(ValueLength, 8);
+                    Stream->EndOfFile = ValueLength;
                 }
-                if (Path)
+                if (NoClusters)
+                    Stream->Flags |= STREAM_LAYOUT_ENTRY_NO_CLUSTERS_ALLOCATED;
+                if (NtfsLayoutImmovable(FileReference))
+                    Stream->Flags |= STREAM_LAYOUT_ENTRY_IMMOVABLE;
+                /* ":name:$TYPE", the name empty for an unnamed attribute */
+                Stream->StreamIdentifierLength = IdChars * sizeof(WCHAR);
+                if (!DefaultStream)
                 {
-                    Text = Path;
-                    NameChars = PathChars;
+                    Stream->StreamIdentifier[0] = L':';
+                    RtlCopyMemory(&Stream->StreamIdentifier[1], (PUCHAR)Attr + Attr->NameOffset, Attr->NameLength * sizeof(WCHAR));
+                    Stream->StreamIdentifier[1 + Attr->NameLength] = L':';
+                    RtlCopyMemory(&Stream->StreamIdentifier[2 + Attr->NameLength], TypeName, TypeChars * sizeof(WCHAR));
                 }
-            }
-            Name = NtfsLayoutReserve(Writer, FIELD_OFFSET(NTFS_FILE_LAYOUT_NAME_ENTRY, FileName) + NameChars * sizeof(WCHAR));
-            File = (PNTFS_FILE_LAYOUT_ENTRY)(Writer->Buffer + FileStart);
-            if (!Name)
-                return FALSE;
-            if (Space == NAME_TYPE_WIN32 || Space == NAME_TYPE_WIN32_AND_DOS)
-                Name->Flags |= FILE_LAYOUT_NAME_ENTRY_PRIMARY;
-            if (Space == NAME_TYPE_DOS || Space == NAME_TYPE_WIN32_AND_DOS)
-                Name->Flags |= FILE_LAYOUT_NAME_ENTRY_DOS;
-            Name->ParentFileReferenceNumber = *(PULONGLONG)Value;
-            Name->FileNameLength = NameChars * sizeof(WCHAR);
-            RtlCopyMemory(Name->FileName, Text, NameChars * sizeof(WCHAR));
-            if (PreviousName)
-                ((PNTFS_FILE_LAYOUT_NAME_ENTRY)(Writer->Buffer + PreviousName))->NextNameOffset =
-                    (ULONG)((PUCHAR)Name - (Writer->Buffer + PreviousName));
-            else
-                File->FirstNameOffset = (ULONG)((PUCHAR)Name - (PUCHAR)File);
-            PreviousName = (ULONG)((PUCHAR)Name - Writer->Buffer);
-        }
+                /* No parsed stream information: Windows 11 gives none for these streams, asked or not */
 
-        if (Query->Flags & QUERY_FILE_LAYOUT_INCLUDE_STREAMS)
-        {
-            PCWSTR TypeName = NtfsLayoutTypeName(Attr->AttributeType);
-            BOOLEAN NoClusters = !Attr->IsNonResident || Attr->NonResident.AllocatedSize == 0;
-            ULONG TypeChars, IdChars;
-            PNTFS_STREAM_LAYOUT_ENTRY Stream;
-            ULONG StreamStart;
-
-            /* Only the segment that starts the attribute describes the stream */
-            if (!TypeName || (Attr->IsNonResident && Attr->NonResident.FirstVCN != 0))
-                continue;
-            if (NoClusters && !(Query->Flags & QUERY_FILE_LAYOUT_INCLUDE_STREAMS_WITH_NO_CLUSTERS_ALLOCATED))
-                continue;
-            TypeChars = (ULONG)wcslen(TypeName);
-            IdChars = 1 + Attr->NameLength + 1 + TypeChars;
-            Stream = NtfsLayoutReserve(Writer, FIELD_OFFSET(NTFS_STREAM_LAYOUT_ENTRY, StreamIdentifier) + IdChars * sizeof(WCHAR));
-            File = (PNTFS_FILE_LAYOUT_ENTRY)(Writer->Buffer + FileStart);
-            if (!Stream)
-                return FALSE;
-            StreamStart = (ULONG)((PUCHAR)Stream - Writer->Buffer);
-            Stream->Version = STREAM_LAYOUT_ENTRY_VERSION;
-            Stream->AttributeTypeCode = Attr->AttributeType;
-            Stream->AttributeFlags = Attr->Flags;
-            if (Attr->IsNonResident)
-            {
-                Stream->AllocationSize = (LONGLONG)Attr->NonResident.AllocatedSize;
-                Stream->EndOfFile = (LONGLONG)Attr->NonResident.DataSize;
-            }
-            else
-            {
-                Stream->Flags |= STREAM_LAYOUT_ENTRY_RESIDENT;
-                Stream->AllocationSize = ALIGN_UP_BY(ValueLength, 8);
-                Stream->EndOfFile = ValueLength;
-            }
-            if (NoClusters)
-                Stream->Flags |= STREAM_LAYOUT_ENTRY_NO_CLUSTERS_ALLOCATED;
-            /* ":name:$TYPE", the name empty for the unnamed stream */
-            Stream->StreamIdentifierLength = IdChars * sizeof(WCHAR);
-            Stream->StreamIdentifier[0] = L':';
-            RtlCopyMemory(&Stream->StreamIdentifier[1], (PUCHAR)Attr + Attr->NameOffset, Attr->NameLength * sizeof(WCHAR));
-            Stream->StreamIdentifier[1 + Attr->NameLength] = L':';
-            RtlCopyMemory(&Stream->StreamIdentifier[2 + Attr->NameLength], TypeName, TypeChars * sizeof(WCHAR));
-
-            /* Data streams carry their valid data length as parsed information */
-            if (Attr->AttributeType == TypeData && (Query->Flags & QUERY_FILE_LAYOUT_INCLUDE_STREAM_INFORMATION))
-            {
-                PNTFS_STREAM_INFORMATION_ENTRY Info = NtfsLayoutReserve(Writer, sizeof(*Info));
+                if (Attr->IsNonResident && !NoClusters && (Query->Flags & QUERY_FILE_LAYOUT_INCLUDE_EXTENTS))
+                {
+                    ULONG ExtentStart = NtfsLayoutWriteExtents(Writer, Attr, Query->BytesPerCluster);
+                    if (!ExtentStart)
+                        return FALSE;
+                    ((PNTFS_STREAM_LAYOUT_ENTRY)(Writer->Buffer + StreamStart))->ExtentInformationOffset = ExtentStart - StreamStart;
+                }
                 File = (PNTFS_FILE_LAYOUT_ENTRY)(Writer->Buffer + FileStart);
-                if (!Info)
-                    return FALSE;
-                Stream = (PNTFS_STREAM_LAYOUT_ENTRY)(Writer->Buffer + StreamStart);
-                Info->Version = NTFS_STREAM_INFORMATION_VERSION;
-                Info->DataStream.Length = sizeof(Info->DataStream);
-                Info->DataStream.Vdl = Attr->IsNonResident ? Attr->NonResident.InitalizedDataSize : ValueLength;
-                Stream->Flags |= STREAM_LAYOUT_ENTRY_HAS_INFORMATION;
-                Stream->StreamInformationOffset = (ULONG)((PUCHAR)Info - (PUCHAR)Stream);
+                if (PreviousStream)
+                    ((PNTFS_STREAM_LAYOUT_ENTRY)(Writer->Buffer + PreviousStream))->NextStreamOffset = StreamStart - PreviousStream;
+                else
+                    File->FirstStreamOffset = StreamStart - FileStart;
+                PreviousStream = StreamStart;
             }
-            if (Attr->IsNonResident && !NoClusters && (Query->Flags & QUERY_FILE_LAYOUT_INCLUDE_EXTENTS))
-            {
-                ULONG ExtentStart = NtfsLayoutWriteExtents(Writer, Attr, Query->BytesPerCluster);
-                if (!ExtentStart)
-                    return FALSE;
-                ((PNTFS_STREAM_LAYOUT_ENTRY)(Writer->Buffer + StreamStart))->ExtentInformationOffset = ExtentStart - StreamStart;
-            }
-            File = (PNTFS_FILE_LAYOUT_ENTRY)(Writer->Buffer + FileStart);
-            if (PreviousStream)
-                ((PNTFS_STREAM_LAYOUT_ENTRY)(Writer->Buffer + PreviousStream))->NextStreamOffset = StreamStart - PreviousStream;
-            else
-                File->FirstStreamOffset = StreamStart - FileStart;
-            PreviousStream = StreamStart;
         }
     }
+    /* Each entry ends 8-aligned, the last one too */
+    NtfsLayoutReserve(Writer, 0);
     return !Writer->Overflow;
 }
 
@@ -507,7 +532,9 @@ NtfsQueryFileLayout(
         return STATUS_INVALID_PARAMETER;
     if (!InputBuffer || InputLength < FIELD_OFFSET(NTFS_QUERY_FILE_LAYOUT_INPUT, Filter))
         return STATUS_INVALID_PARAMETER;
-    if (!Output || OutputLength < sizeof(NTFS_QUERY_FILE_LAYOUT_OUTPUT))
+    if (!Output || !OutputLength)
+        return STATUS_INVALID_PARAMETER;
+    if (OutputLength < sizeof(NTFS_QUERY_FILE_LAYOUT_OUTPUT))
         return STATUS_BUFFER_TOO_SMALL;
 
     _SEH2_TRY
@@ -524,8 +551,7 @@ NtfsQueryFileLayout(
     if (!NT_SUCCESS(Status))
         return Status;
 
-    if (Input.Flags & ~NTFS_QUERY_FILE_LAYOUT_KNOWN_FLAGS)
-        return STATUS_INVALID_PARAMETER;
+    /* Windows 11 ignores flag bits it does not know */
     if (Input.FilterType == QUERY_FILE_LAYOUT_FILTER_TYPE_FILEID && Input.FilterEntryCount)
     {
         ULONG Bytes;
@@ -645,6 +671,7 @@ NtfsQueryFileLayout(
         goto Done;
     }
     Header->FileEntryCount = Count;
+    Header->Flags = QUERY_FILE_LAYOUT_SINGLE_INSTANCED;
 
     _SEH2_TRY
     {

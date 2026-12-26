@@ -57,6 +57,19 @@ static void DumpFile(T_FILE_ENTRY *File, PUCHAR End)
         trace("  name flags %lx parent %I64x len %lu res %lx next %lu '%.*ls'\n", Name->Flags, Name->ParentFileReferenceNumber,
               Name->FileNameLength, Name->Reserved, Name->NextNameOffset, (int)(Name->FileNameLength / 2), Name->FileName);
     }
+    {
+        char Flags[64] = "";
+        size_t Used = 0;
+
+        /* One line per file, so the stream flags of every file show */
+        for (Stream = File->FirstStreamOffset ? (T_STREAM_ENTRY *)((PUCHAR)File + File->FirstStreamOffset) : NULL;
+             Stream && (PUCHAR)Stream < End && Used + 12 < sizeof(Flags);
+             Stream = Stream->NextStreamOffset ? (T_STREAM_ENTRY *)((PUCHAR)Stream + Stream->NextStreamOffset) : NULL)
+        {
+            Used += sprintf(Flags + Used, " %lx", Stream->Flags);
+        }
+        trace("record %I64u stream flags%s\n", File->FileReferenceNumber & 0xFFFFFFFFFFFFULL, Flags);
+    }
     for (Stream = File->FirstStreamOffset ? (T_STREAM_ENTRY *)((PUCHAR)File + File->FirstStreamOffset) : NULL;
          Stream && (PUCHAR)Stream < End;
          Stream = Stream->NextStreamOffset ? (T_STREAM_ENTRY *)((PUCHAR)Stream + Stream->NextStreamOffset) : NULL)
@@ -81,6 +94,37 @@ static void DumpFile(T_FILE_ENTRY *File, PUCHAR End)
             T_EXTENT_ENTRY *Extent = (T_EXTENT_ENTRY *)((PUCHAR)Stream + Stream->ExtentInformationOffset);
             trace("    extents flags %lx count %lu startvcn %I64d first next %I64d lcn %I64d\n", Extent->Flags, Extent->ExtentCount,
                   Extent->StartingVcn, Extent->ExtentCount ? Extent->Extents[0].NextVcn : -1, Extent->ExtentCount ? Extent->Extents[0].Lcn : -1);
+        }
+    }
+}
+
+/* Checks records 0 to 5 against the layout Windows 11 gives */
+static void CheckMetadataFiles(T_FILE_ENTRY *File, PUCHAR End)
+{
+    for (; File && (PUCHAR)File < End; File = File->NextFileOffset ? (T_FILE_ENTRY *)((PUCHAR)File + File->NextFileOffset) : NULL)
+    {
+        ULONGLONG Record = File->FileReferenceNumber & 0xFFFFFFFFFFFFULL;
+        T_STREAM_ENTRY *Stream;
+
+        ok(File->NextFileOffset % 8 == 0, "record %I64u: next %lu not 8-aligned\n", Record, File->NextFileOffset);
+        /* The names, then the extra information, then the streams */
+        ok(File->FirstNameOffset == 40, "record %I64u: names at %lu\n", Record, File->FirstNameOffset);
+        ok(File->ExtraInfoLength == 60, "record %I64u: extra length %lu\n", Record, File->ExtraInfoLength);
+        ok(File->FirstNameOffset < File->ExtraInfoOffset && File->ExtraInfoOffset < File->FirstStreamOffset,
+           "record %I64u: name@%lu extra@%lu stream@%lu\n", Record, File->FirstNameOffset, File->ExtraInfoOffset, File->FirstStreamOffset);
+        for (Stream = File->FirstStreamOffset ? (T_STREAM_ENTRY *)((PUCHAR)File + File->FirstStreamOffset) : NULL;
+             Stream && (PUCHAR)Stream < End;
+             Stream = Stream->NextStreamOffset ? (T_STREAM_ENTRY *)((PUCHAR)Stream + Stream->NextStreamOffset) : NULL)
+        {
+            /* $MFTMirr, $LogFile and $Volume are immovable; $MFT, $AttrDef and the root are not */
+            BOOL Immovable = (Record >= 1 && Record <= 3);
+
+            ok(!!(Stream->Flags & 1) == Immovable, "record %I64u type %lx: flags %lx\n", Record, Stream->AttributeTypeCode, Stream->Flags);
+            ok(Stream->StreamInformationOffset == 0, "record %I64u type %lx: stream information at %lu\n",
+               Record, Stream->AttributeTypeCode, Stream->StreamInformationOffset);
+            /* The unnamed data stream has no identifier */
+            if (Stream->AttributeTypeCode == 0x80)
+                ok(Stream->StreamIdentifierLength == 0, "record %I64u: data identifier length %lu\n", Record, Stream->StreamIdentifierLength);
         }
     }
 }
@@ -122,12 +166,17 @@ START_TEST(FileLayout)
     In.Flags = L_RESTART | L_NAMES;
     Status = Layout(hRoot, &In, 8, Buffer, sizeof(Buffer), &Returned);
     trace("input 8 bytes: 0x%lx info %Iu\n", Status, Returned);
+    ok_hex(Status, STATUS_INVALID_PARAMETER);
     Status = Layout(hRoot, &In, 16, Buffer, sizeof(T_LAYOUT_OUTPUT), &Returned);
     trace("output 16 bytes: 0x%lx info %Iu\n", Status, Returned);
+    ok_hex(Status, STATUS_BUFFER_TOO_SMALL);
     Status = Layout(hRoot, &In, 16, Buffer, 100, &Returned);
     trace("output 100 bytes: 0x%lx info %Iu count %lu\n", Status, Returned, NT_SUCCESS(Status) ? Out->FileEntryCount : 0);
+    ok_hex(Status, STATUS_SUCCESS);
+    ok(Returned == 88, "output 100 bytes: info %Iu\n", Returned);
     Status = Layout(hRoot, &In, 16, NULL, 0, &Returned);
     trace("no output: 0x%lx info %Iu\n", Status, Returned);
+    ok_hex(Status, STATUS_INVALID_PARAMETER);
 
     /* Directory handles, the root directory too, are refused */
     hDir = OpenPath(Dir, FILE_READ_DATA | FILE_READ_ATTRIBUTES);
@@ -147,21 +196,26 @@ START_TEST(FileLayout)
         CloseHandle(hVolume);
     }
     Status = Layout(hRoot, &In, 16, Buffer, sizeof(Buffer), &Returned);
-    trace("volume handle: 0x%lx info %Iu count %lu\n", Status, Returned, NT_SUCCESS(Status) ? Out->FileEntryCount : 0);
+    trace("volume handle: 0x%lx info %Iu count %lu flags %lx\n", Status, Returned, NT_SUCCESS(Status) ? Out->FileEntryCount : 0,
+          NT_SUCCESS(Status) ? Out->Flags : 0);
     ok_hex(Status, STATUS_SUCCESS);
+    ok(Returned % 8 == 0, "volume handle: info %Iu not 8-aligned\n", Returned);
 
     /* Bad flags and filter type */
     In.Flags = L_RESTART | 0x80000000;
     Status = Layout(hRoot, &In, 16, Buffer, sizeof(Buffer), &Returned);
     trace("unknown flag: 0x%lx\n", Status);
+    ok_hex(Status, STATUS_SUCCESS);
     In.Flags = L_RESTART | L_NAMES;
     In.FilterType = 7;
     Status = Layout(hRoot, &In, 16, Buffer, sizeof(Buffer), &Returned);
     trace("filter type 7: 0x%lx\n", Status);
+    ok_hex(Status, STATUS_INVALID_PARAMETER);
     In.FilterType = 0;
     In.Flags = 0;
     Status = Layout(hRoot, &In, 16, Buffer, sizeof(Buffer), &Returned);
     trace("no flags at all: 0x%lx info %Iu count %lu\n", Status, Returned, NT_SUCCESS(Status) ? Out->FileEntryCount : 0);
+    ok_hex(Status, STATUS_SUCCESS);
 
     /* File id filter: records 0 to 5 */
     In.Flags = L_RESTART | L_NAMES | L_STREAMS | L_EXTENTS | L_EXTRA | L_NOCLUST;
@@ -172,12 +226,21 @@ START_TEST(FileLayout)
     Status = Layout(hRoot, &In, sizeof(In), Buffer, sizeof(Buffer), &Returned);
     trace("fileid 0-5: 0x%lx info %Iu count %lu first %lu flags %lx\n", Status, Returned,
           NT_SUCCESS(Status) ? Out->FileEntryCount : 0, NT_SUCCESS(Status) ? Out->FirstFileOffset : 0, NT_SUCCESS(Status) ? Out->Flags : 0);
+    ok_hex(Status, STATUS_SUCCESS);
     if (NT_SUCCESS(Status))
+    {
+        ok_long(Out->FileEntryCount, 6);
+        ok_long(Out->FirstFileOffset, 16);
+        ok_long(Out->Flags, 1);
+        ok(Returned % 8 == 0, "fileid 0-5: info %Iu not 8-aligned\n", Returned);
         for (File = (T_FILE_ENTRY *)(Buffer + Out->FirstFileOffset); File; File = File->NextFileOffset ? (T_FILE_ENTRY *)((PUCHAR)File + File->NextFileOffset) : NULL)
             DumpFile(File, Buffer + Returned);
+        CheckMetadataFiles((T_FILE_ENTRY *)(Buffer + Out->FirstFileOffset), Buffer + Returned);
+    }
     In.Flags &= ~L_RESTART;
     Status = Layout(hRoot, &In, sizeof(In), Buffer, sizeof(Buffer), &Returned);
     trace("fileid 0-5 again: 0x%lx info %Iu\n", Status, Returned);
+    ok_hex(Status, STATUS_END_OF_FILE);
 
     /* Parsed stream information and full paths, as fsutil file layout asks: records 5 and up to 40 */
     In.Flags = L_RESTART | L_NAMES | L_STREAMS | L_EXTENTS | L_EXTRA | L_NOCLUST | 0x40 | 0x80;
@@ -185,6 +248,7 @@ START_TEST(FileLayout)
     In.Range[1] = 40;
     Status = Layout(hRoot, &In, sizeof(In), Buffer, sizeof(Buffer), &Returned);
     trace("with stream information: 0x%lx info %Iu count %lu\n", Status, Returned, NT_SUCCESS(Status) ? Out->FileEntryCount : 0);
+    ok_hex(Status, STATUS_SUCCESS);
     if (NT_SUCCESS(Status))
         for (File = (T_FILE_ENTRY *)(Buffer + Out->FirstFileOffset); File; File = File->NextFileOffset ? (T_FILE_ENTRY *)((PUCHAR)File + File->NextFileOffset) : NULL)
             DumpFile(File, Buffer + Returned);
@@ -230,7 +294,7 @@ START_TEST(FileLayout)
                 }
             }
 
-            /* The 7-byte data stream with its parsed information: valid data length 7 */
+            /* The 7-byte data stream: Windows 11 gives no parsed information for it, asked or not */
             {
                 DWORD Done;
                 T_STREAM_ENTRY *Stream;
@@ -246,18 +310,15 @@ START_TEST(FileLayout)
                      Stream;
                      Stream = Stream->NextStreamOffset ? (T_STREAM_ENTRY *)((PUCHAR)Stream + Stream->NextStreamOffset) : NULL)
                 {
-                    PULONG Info;
-
                     if (Stream->AttributeTypeCode != 0x80)
                         continue;
                     Seen = TRUE;
-                    ok(Stream->Flags & 0x10, "data stream flags %lx, no parsed information\n", Stream->Flags);
-                    ok(Stream->StreamInformationOffset != 0, "no stream information offset\n");
-                    if (!Stream->StreamInformationOffset)
-                        break;
-                    Info = (PULONG)((PUCHAR)Stream + Stream->StreamInformationOffset);
-                    trace("data stream information %08lx %08lx %08lx %08lx %08lx %08lx\n", Info[0], Info[1], Info[2], Info[3], Info[4], Info[5]);
-                    ok(*(PULONGLONG)&Info[4] == 7, "Vdl %I64u, expected 7\n", *(PULONGLONG)&Info[4]);
+                    trace("data stream flags %lx info@%lu eof %I64d idlen %lu\n", Stream->Flags, Stream->StreamInformationOffset,
+                          Stream->EndOfFile, Stream->StreamIdentifierLength);
+                    ok(!(Stream->Flags & 0x10), "data stream flags %lx\n", Stream->Flags);
+                    ok(Stream->StreamInformationOffset == 0, "stream information at %lu\n", Stream->StreamInformationOffset);
+                    ok(Stream->EndOfFile == 7, "data stream end of file %I64d\n", Stream->EndOfFile);
+                    ok(Stream->StreamIdentifierLength == 0, "data stream identifier length %lu\n", Stream->StreamIdentifierLength);
                 }
                 ok(Seen, "no data stream\n");
             }

@@ -94,6 +94,148 @@ TryConnect(
     return Job.Result ? Job.Error : 0;
 }
 
+static
+VOID
+SetBlock(
+    _In_ ULONG Where)
+{
+    ok_eq_int(KmtSendUlongToDriver(IOCTL_WFPPEND_BLOCK, Where), ERROR_SUCCESS);
+}
+
+static
+DWORD
+WINAPI
+CloseThread(
+    _In_ LPVOID Parameter)
+{
+    closesocket(*(SOCKET *)Parameter);
+    return 0;
+}
+
+static
+BOOLEAN
+InReauthorization(VOID)
+{
+    ULONG Value = 0;
+    DWORD Length = sizeof(Value);
+
+    return KmtSendBufferToDriver(IOCTL_WFPPEND_IN_REAUTH, &Value, 0, &Length) == ERROR_SUCCESS && Value != 0;
+}
+
+/* A pended PERMIT is one callout's verdict, not the classification's: a BLOCK in a lower sublayer
+   still applies, and so does a BLOCK of a higher sublayer decided before the callout ran */
+static
+VOID
+TestPermitDoesNotOverrideBlocks(
+    _In_ SOCKET Listener)
+{
+    DWORD Elapsed;
+    int Result;
+
+    SetBlock(WFPPEND_BLOCK_LOWER);
+    Result = TryConnect(Listener, WFPPEND_MODE_CLASSIFY_PERMIT, &Elapsed);
+    ok(Result != 0, "pended PERMIT overrode a BLOCK of a lower sublayer\n");
+    CheckMode(WFPPEND_MODE_CLASSIFY_PERMIT);
+
+    SetBlock(WFPPEND_BLOCK_HIGHER);
+    Result = TryConnect(Listener, WFPPEND_MODE_CLASSIFY_PERMIT, &Elapsed);
+    ok(Result != 0, "pended PERMIT overrode a BLOCK of a higher sublayer\n");
+    CheckMode(WFPPEND_MODE_CLASSIFY_PERMIT);
+
+    SetBlock(WFPPEND_BLOCK_NONE);
+    Result = TryConnect(Listener, WFPPEND_MODE_CLASSIFY_PERMIT, &Elapsed);
+    ok_eq_int(Result, 0);
+}
+
+/* Releasing the classify handle right after pending (the documented order) frees the context
+   once it completes: more connections than the table has slots all get through */
+static
+VOID
+TestReleaseAfterPend(
+    _In_ SOCKET Listener)
+{
+    DWORD Elapsed;
+    ULONG Index;
+    int Result = 0;
+
+    for (Index = 0; Index < 1100; Index++)
+    {
+        Result = TryConnect(Listener, WFPPEND_MODE_RELEASE_FIRST, &Elapsed);
+        if (Result != 0)
+        {
+            break;
+        }
+    }
+    ok(Result == 0, "connect %lu failed (%d) after releasing the handle of each pended classify\n", Index, Result);
+    CheckMode(WFPPEND_MODE_RELEASE_FIRST);
+}
+
+/* Outbound UDP cannot wait for a verdict: pending is refused, and the datagram is delivered */
+static
+VOID
+TestDatagramCannotPend(VOID)
+{
+    struct sockaddr_in Address;
+    SOCKET Receiver, Sender;
+    fd_set Set;
+    struct timeval Timeout = { 2, 0 };
+    char Byte = 'u';
+
+    ZeroMemory(&Address, sizeof(Address));
+    Address.sin_family = AF_INET;
+    Address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    Address.sin_port = htons(WFPPEND_UDP_PORT);
+    Receiver = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+    ok(bind(Receiver, (struct sockaddr *)&Address, sizeof(Address)) == 0, "bind failed: %d\n", WSAGetLastError());
+    Sender = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+
+    SetMode(WFPPEND_MODE_UDP);
+    ok_eq_int(sendto(Sender, &Byte, 1, 0, (struct sockaddr *)&Address, sizeof(Address)), 1);
+    FD_ZERO(&Set);
+    FD_SET(Receiver, &Set);
+    ok_eq_int(select(0, &Set, NULL, NULL, &Timeout), 1);
+    CheckMode(WFPPEND_MODE_UDP);
+    closesocket(Sender);
+    closesocket(Receiver);
+}
+
+/* The connect is cancelled (its socket closed) while the reauthorization runs and no context is
+   pended; the callout then pends again and never completes. The cancel must still end the
+   connect, and the close must not hang. */
+static
+VOID
+TestCancelDuringReauthorization(VOID)
+{
+    CONNECT_JOB Job;
+    HANDLE Connect, Close;
+    ULONG Tries;
+
+    SetMode(WFPPEND_MODE_REAUTH_CANCEL);
+    Job.Socket = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    Connect = CreateThread(NULL, 0, ConnectThread, &Job, 0, NULL);
+    ok(Connect != NULL, "CreateThread failed: %lu\n", GetLastError());
+    if (Connect == NULL)
+    {
+        closesocket(Job.Socket);
+        return;
+    }
+    for (Tries = 0; Tries < 300 && !InReauthorization(); Tries++)
+    {
+        Sleep(10);
+    }
+    ok(Tries < 300, "the reauthorization did not start\n");
+    Close = CreateThread(NULL, 0, CloseThread, &Job.Socket, 0, NULL);
+    ok(Close != NULL, "CreateThread failed: %lu\n", GetLastError());
+    if (Close != NULL)
+    {
+        ok_eq_int(WaitForSingleObject(Close, 5000), WAIT_OBJECT_0);
+        CloseHandle(Close);
+    }
+    ok_eq_int(WaitForSingleObject(Connect, 5000), WAIT_OBJECT_0);
+    ok(Job.Result != 0, "connect succeeded although it was cancelled\n");
+    CloseHandle(Connect);
+}
+
 START_TEST(WfpPend)
 {
     SOCKET Listener;
@@ -148,6 +290,34 @@ START_TEST(WfpPend)
     Result = TryConnect(Listener, WFPPEND_MODE_INBOUND_OPERATION, &Elapsed);
     ok_eq_int(Result, 0);
     CheckMode(WFPPEND_MODE_INBOUND_OPERATION);
+
+    /* M1: a completed PERMIT is arbitrated with the other filters */
+    TestPermitDoesNotOverrideBlocks(Listener);
+
+    /* Completed before the engine saw the pend: the verdict is kept for it */
+    Result = TryConnect(Listener, WFPPEND_MODE_COMPLETE_AT_ONCE, &Elapsed);
+    ok_eq_int(Result, 0);
+    CheckMode(WFPPEND_MODE_COMPLETE_AT_ONCE);
+
+    /* A second callout of the same classification can acquire a handle */
+    Result = TryConnect(Listener, WFPPEND_MODE_ACQUIRE_TWICE, &Elapsed);
+    ok_eq_int(Result, 0);
+    CheckMode(WFPPEND_MODE_ACQUIRE_TWICE);
+
+    /* A callout that pends at every reauthorization: the connect fails after the bounded repends */
+    Result = TryConnect(Listener, WFPPEND_MODE_REPEND_ALWAYS, &Elapsed);
+    ok(Result != 0, "connect succeeded although every classification pended\n");
+    CheckMode(WFPPEND_MODE_REPEND_ALWAYS);
+
+    /* Inbound FwpsPendClassify0 completed with PERMIT: applied to the retransmitted SYN */
+    Result = TryConnect(Listener, WFPPEND_MODE_INBOUND_CLASSIFY, &Elapsed);
+    ok_eq_int(Result, 0);
+    CheckMode(WFPPEND_MODE_INBOUND_CLASSIFY);
+
+    TestCancelDuringReauthorization();
+    TestDatagramCannotPend();
+    /* Last of the cases with the callout registered: on an engine that leaks contexts it fills the table */
+    TestReleaseAfterPend(Listener);
 
     /* Bad handles are refused, not dereferenced */
     Result = TryConnect(Listener, WFPPEND_MODE_CANNOT_PEND, &Elapsed);

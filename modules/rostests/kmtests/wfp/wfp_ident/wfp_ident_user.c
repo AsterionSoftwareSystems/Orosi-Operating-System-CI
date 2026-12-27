@@ -301,6 +301,26 @@ TestUserConditions(
     ok(UdpDelivered(), "datagram after removing the user filter not delivered\n");
 }
 
+/* The mode switch is decided by who opened the engine handle, not by the thread that
+   sends it. This test runs as a non-system user. */
+static
+VOID
+TestHandleIdentity(VOID)
+{
+    WFPIDENT_HANDLE_RESULT Result;
+    DWORD Length = sizeof(Result);
+    DWORD Error;
+
+    Error = KmtSendBufferToDriver(IOCTL_WFPIDENT_HANDLE, &Result, 0, &Length);
+    ok_eq_int(Error, ERROR_SUCCESS);
+    if (Error != ERROR_SUCCESS)
+    {
+        return;
+    }
+    ok_eq_hex(Result.UserOpenedSystemSends, (LONG)STATUS_ACCESS_DENIED);
+    ok_eq_hex(Result.SystemOpenedUserSends, (LONG)STATUS_SUCCESS);
+}
+
 START_TEST(WfpIdent)
 {
     WFPIDENT_RECORD Records[WFPIDENT_CASES];
@@ -397,6 +417,7 @@ START_TEST(WfpIdent)
     }
 
     TestUserConditions(Directory);
+    TestHandleIdentity();
 
     ok_eq_int(KmtSendToDriver(IOCTL_WFPIDENT_TEARDOWN), ERROR_SUCCESS);
     KmtCloseDriver();

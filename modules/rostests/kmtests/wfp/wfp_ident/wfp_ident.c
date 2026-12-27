@@ -14,6 +14,7 @@
 #define NDEBUG
 #include <debug.h>
 
+#include <drivers/wfp/wfpioctl.h>
 #include "wfp_ident.h"
 
 DEFINE_GUID(IDENT_SUBLAYER, 0x6b1e3f42, 0x2d7a, 0x4c90, 0x8e, 0x15, 0x3a, 0x9c, 0x61, 0xd2, 0x47, 0x01);
@@ -574,6 +575,116 @@ TestUnload(
     TestTeardown();
 }
 
+/* Engine handles for the mode switch, opened and used from different identities */
+typedef struct _HANDLE_WORK
+{
+    BOOLEAN Open;      /* TRUE: open Handle; FALSE: send a mode switch on Handle */
+    HANDLE Handle;
+    NTSTATUS Status;
+} HANDLE_WORK, *PHANDLE_WORK;
+
+static
+NTSTATUS
+OpenEngineHandle(
+    _Out_ PHANDLE Handle)
+{
+    UNICODE_STRING Name = RTL_CONSTANT_STRING(WFP_ENGINE_DEVICE_NAME);
+    OBJECT_ATTRIBUTES Attributes;
+    IO_STATUS_BLOCK Iosb;
+
+    InitializeObjectAttributes(&Attributes, &Name, OBJ_KERNEL_HANDLE | OBJ_CASE_INSENSITIVE, NULL, NULL);
+    return ZwCreateFile(Handle, GENERIC_READ | GENERIC_WRITE, &Attributes, &Iosb, NULL,
+                        FILE_ATTRIBUTE_NORMAL, 0, FILE_OPEN, FILE_NON_DIRECTORY_FILE, NULL, 0);
+}
+
+/* Switch to the mode already in force, so a success changes nothing */
+static
+NTSTATUS
+ResendMode(
+    _In_ HANDLE Handle)
+{
+    IO_STATUS_BLOCK Iosb;
+    WFP_IOCTL_SET_MODE Set;
+    ULONG Mode = 0;
+    NTSTATUS Status;
+
+    Status = ZwDeviceIoControlFile(Handle, NULL, NULL, NULL, &Iosb, IOCTL_WFP_GET_MODE,
+                                   NULL, 0, &Mode, sizeof(Mode));
+    if (!NT_SUCCESS(Status))
+    {
+        return Status;
+    }
+    RtlZeroMemory(&Set, sizeof(Set));
+    Set.Mode = Mode;
+    return ZwDeviceIoControlFile(Handle, NULL, NULL, NULL, &Iosb, IOCTL_WFP_SET_MODE,
+                                 &Set, sizeof(Set), NULL, 0);
+}
+
+static
+VOID
+NTAPI
+HandleWorkThread(
+    _In_ PVOID Context)
+{
+    PHANDLE_WORK Work = Context;
+
+    Work->Status = Work->Open ? OpenEngineHandle(&Work->Handle) : ResendMode(Work->Handle);
+    PsTerminateSystemThread(STATUS_SUCCESS);
+}
+
+static
+NTSTATUS
+RunOnSystemThread(
+    _Inout_ PHANDLE_WORK Work)
+{
+    PVOID ThreadObject;
+    HANDLE Thread;
+    NTSTATUS Status;
+
+    Work->Status = STATUS_UNSUCCESSFUL;
+    Status = PsCreateSystemThread(&Thread, THREAD_ALL_ACCESS, NULL, NULL, NULL, HandleWorkThread, Work);
+    if (!NT_SUCCESS(Status))
+    {
+        return Status;
+    }
+    Status = ObReferenceObjectByHandle(Thread, SYNCHRONIZE, *PsThreadType, KernelMode, &ThreadObject, NULL);
+    ZwClose(Thread);
+    if (!NT_SUCCESS(Status))
+    {
+        return Status;
+    }
+    KeWaitForSingleObject(ThreadObject, Executive, KernelMode, FALSE, NULL);
+    ObDereferenceObject(ThreadObject);
+    return Work->Status;
+}
+
+/* Runs in the test user's thread */
+static
+VOID
+TestHandleIdentity(
+    _Out_ PWFPIDENT_HANDLE_RESULT Result)
+{
+    HANDLE_WORK Work;
+
+    Result->UserOpenedSystemSends = Result->SystemOpenedUserSends = STATUS_UNSUCCESSFUL;
+
+    Work.Open = FALSE;
+    Result->UserOpenedSystemSends = OpenEngineHandle(&Work.Handle);
+    if (NT_SUCCESS(Result->UserOpenedSystemSends))
+    {
+        Result->UserOpenedSystemSends = RunOnSystemThread(&Work);
+        ZwClose(Work.Handle);
+    }
+
+    Work.Open = TRUE;
+    Result->SystemOpenedUserSends = RunOnSystemThread(&Work);
+    if (NT_SUCCESS(Result->SystemOpenedUserSends))
+    {
+        Result->SystemOpenedUserSends = ResendMode(Work.Handle);
+        ZwClose(Work.Handle);
+    }
+}
+
 static
 NTSTATUS
 TestMessageHandler(
@@ -614,6 +725,14 @@ TestMessageHandler(
             }
             *(PNTSTATUS)Buffer = SetUserFilter(*(PULONG)Buffer);
             *OutLength = sizeof(NTSTATUS);
+            break;
+        case IOCTL_WFPIDENT_HANDLE:
+            if (Buffer == NULL || *OutLength < sizeof(WFPIDENT_HANDLE_RESULT))
+            {
+                return STATUS_BUFFER_TOO_SMALL;
+            }
+            TestHandleIdentity(Buffer);
+            *OutLength = sizeof(WFPIDENT_HANDLE_RESULT);
             break;
         case IOCTL_WFPIDENT_TEARDOWN:
             TestTeardown();

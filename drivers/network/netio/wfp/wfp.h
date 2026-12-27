@@ -392,6 +392,7 @@ WfpCurrentMode(VOID);
 
 NTSTATUS
 WfpSetEnforcementMode(
+    _In_ PACCESS_TOKEN Token,
     _In_reads_bytes_(InputLength) PVOID Buffer,
     _In_ ULONG InputLength);
 

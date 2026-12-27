@@ -1493,6 +1493,7 @@ NdisCloseAdapterEx(
             if (Block != NULL)
                 KeReleaseSpinLock(&Block->BindingListLock, DriverIrql);
             KeReleaseSpinLock(&Ext->ProtocolBindingListLock, AdapterIrql);
+            Ndis6ReprogramPacketFilterAfterClose(Binding->Adapter, Binding->PacketFilter);
         }
     }
     if (Block != NULL &&

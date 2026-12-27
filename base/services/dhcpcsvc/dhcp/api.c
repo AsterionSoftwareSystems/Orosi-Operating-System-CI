@@ -366,6 +366,16 @@ Server_ReleaseParameters(
 
     DPRINT("Adapter: %p\n", Adapter);
 
+    /* make_release dereferences the active lease; only a client that owns an address has one */
+    if (Adapter->DhclientInfo.client == NULL ||
+        Adapter->DhclientInfo.client->active == NULL ||
+        (Adapter->DhclientInfo.client->state != S_BOUND &&
+         Adapter->DhclientInfo.client->state != S_RENEWING &&
+         Adapter->DhclientInfo.client->state != S_REBINDING))
+    {
+        goto done;
+    }
+
     state_release(&Adapter->DhclientInfo);
 
     proto = find_protocol_by_adapter(&Adapter->DhclientInfo);

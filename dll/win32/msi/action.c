@@ -8641,6 +8641,7 @@ UINT MSI_InstallPackage( MSIPACKAGE *package, LPCWSTR szPackagePath,
     UINT rc;
     DWORD len = 0;
 #ifdef __REACTOS__
+    UINT optlen;
     WCHAR lua_origin[MAX_PATH];
 
     enable_shutdown_privilege();
@@ -8744,7 +8745,11 @@ UINT MSI_InstallPackage( MSIPACKAGE *package, LPCWSTR szPackagePath,
             return ERROR_UNKNOWN_PRODUCT;
         }
     }
-    if ((reinstall = msi_dup_property( package->db, L"MSIPATCHREMOVE" )))
+    /* Patches are removed only when the command line asks for it (msiexec /package <product>
+     * /uninstall <patch>). A package can carry MSIPATCHREMOVE in its own Property table; on a
+     * first install there is nothing to remove and the install goes on, as on Windows. */
+    if (msi_get_command_line_option( szCommandLine, L"MSIPATCHREMOVE", &optlen ) &&
+        (reinstall = msi_dup_property( package->db, L"MSIPATCHREMOVE" )))
     {
         rc = msi_remove_patches( reinstall, package->ProductCode );
         free( reinstall );

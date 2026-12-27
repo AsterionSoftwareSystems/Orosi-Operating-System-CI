@@ -2273,12 +2273,25 @@ WfpCompare(
     return TRUE;
 }
 
+/* How a filter is matched. Phase 1 runs under WfpLock at DISPATCH_LEVEL and cannot make an
+   access check: a user condition is only noted there (Deferred) and the filter decided again
+   in phase 2, at the caller's IRQL with the lock dropped (CheckAccess). Failed records a user
+   condition that could not be evaluated, which is a classify failure (D-FAIL). */
+typedef struct _WFP_MATCH_STATE
+{
+    BOOLEAN CheckAccess;
+    BOOLEAN Deferred;
+    BOOLEAN Failed;
+} WFP_MATCH_STATE, *PWFP_MATCH_STATE;
+
 static
 BOOLEAN
 WfpMatchCondition(
     _In_ const FWPS_FILTER_CONDITION0 *Condition,
-    _In_ const FWP_VALUE0 *Value)
+    _In_ const FWP_VALUE0 *Value,
+    _Inout_ PWFP_MATCH_STATE State)
 {
+    BOOLEAN Granted;
     const FWP_CONDITION_VALUE0 *Incoming = (const FWP_CONDITION_VALUE0 *)Value;
     const FWP_V6_ADDR_AND_MASK *Mask6;
     LONG Result, High;
@@ -2293,14 +2306,20 @@ WfpMatchCondition(
         case FWP_MATCH_NOT_EQUAL:
             if (Condition->conditionValue.type == FWP_SECURITY_DESCRIPTOR_TYPE)
             {
-                /* ALE_USER_ID: an access check of the classified user against the descriptor.
-                   Without a user the condition cannot be evaluated and does not match. */
-                if (Value->type != FWP_TOKEN_ACCESS_INFORMATION_TYPE || Value->tokenAccessInformation == NULL)
+                /* ALE_USER_ID: an access check of the classified user against the descriptor */
+                if (!State->CheckAccess)
                 {
+                    State->Deferred = TRUE;
+                    return TRUE;
+                }
+                if (Value->type != FWP_TOKEN_ACCESS_INFORMATION_TYPE || Value->tokenAccessInformation == NULL ||
+                    !NT_SUCCESS(WfpCheckUserAccess(Value->tokenAccessInformation, Condition->conditionValue.sd,
+                                                   &Granted)))
+                {
+                    State->Failed = TRUE;
                     return FALSE;
                 }
-                Equal = WfpUserMatchesSecurityDescriptor(Value->tokenAccessInformation,
-                                                         Condition->conditionValue.sd);
+                Equal = Granted;
             }
             else if (Condition->conditionValue.type == FWP_V4_ADDR_MASK && Value->type == FWP_UINT32)
             {
@@ -2374,7 +2393,8 @@ BOOLEAN
 WfpMatchFilter(
     _In_ PWFP_FILTER Filter,
     _In_reads_(ValueCount) const FWPS_INCOMING_VALUE0 *Values,
-    _In_ ULONG ValueCount)
+    _In_ ULONG ValueCount,
+    _Inout_ PWFP_MATCH_STATE State)
 {
     const FWPS_FILTER_CONDITION0 *Conditions = Filter->Runtime.filterCondition;
     ULONG Count = Filter->Runtime.numFilterConditions;
@@ -2404,7 +2424,7 @@ WfpMatchFilter(
         {
             if (Conditions[Other].fieldId == Conditions[Index].fieldId)
             {
-                Matched = WfpMatchCondition(&Conditions[Other], &Values[Conditions[Index].fieldId].value);
+                Matched = WfpMatchCondition(&Conditions[Other], &Values[Conditions[Index].fieldId].value, State);
             }
         }
         if (!Matched)
@@ -2507,6 +2527,11 @@ WfpClassifyEx(
     _Out_ FWPS_CLASSIFY_OUT0 *ClassifyOut)
 {
     PWFP_FILTER Matches[WFP_MATCH_STACK];   /* filter pointers only: 64 * sizeof(ptr) = 512B x64 / 256B i386 */
+    ULONG64 DeferredMask = 0;               /* Matches[] entries whose user condition is still open */
+    C_ASSERT(WFP_MATCH_STACK <= 64);
+    WFP_MATCH_STATE MatchState;
+    BOOLEAN AccessFailure = FALSE;
+    ULONG Kept;
     BOOLEAN Suppressed;
     FWPS_INCOMING_VALUES0 Incoming;
     PWFP_SUBLAYER SubLayer = NULL;
@@ -2537,13 +2562,17 @@ WfpClassifyEx(
     for (Entry = WfpFilters.Flink; Entry != &WfpFilters; Entry = Entry->Flink)
     {
         Filter = CONTAINING_RECORD(Entry, WFP_FILTER, Link);
+        RtlZeroMemory(&MatchState, sizeof(MatchState));
         if (Filter->LayerId != LayerId || (Filter->State & WFP_STATE_UNCOMMITTED) ||
-            (Filter->Flags & FWPM_FILTER_FLAG_DISABLED) || !WfpMatchFilter(Filter, Values, ValueCount))
+            (Filter->Flags & FWPM_FILTER_FLAG_DISABLED) || !WfpMatchFilter(Filter, Values, ValueCount, &MatchState))
         {
             continue;
         }
 
-        InterlockedIncrement64(&Filter->Hits);   /* per-filter hit counter */
+        if (!MatchState.Deferred)
+        {
+            InterlockedIncrement64(&Filter->Hits);   /* per-filter hit counter */
+        }
         if (Count >= WFP_MATCH_STACK)
         {
             Overflow = TRUE;
@@ -2551,9 +2580,42 @@ WfpClassifyEx(
             continue;
         }
         InterlockedIncrement(&Filter->References);
+        if (MatchState.Deferred)
+        {
+            DeferredMask |= 1ULL << Count;
+        }
         Matches[Count++] = Filter;
     }
     KeReleaseSpinLock(&WfpLock, OldIrql);
+
+    /* Filters with a user condition, decided now that an access check can run. Above
+       PASSIVE_LEVEL it cannot: the filter is dropped and the classification failed. */
+    if (DeferredMask != 0)
+    {
+        for (Index = 0, Kept = 0; Index < Count; Index++)
+        {
+            if (DeferredMask & (1ULL << Index))
+            {
+                RtlZeroMemory(&MatchState, sizeof(MatchState));
+                MatchState.CheckAccess = TRUE;
+                if (KeGetCurrentIrql() != PASSIVE_LEVEL)
+                {
+                    MatchState.Failed = TRUE;
+                }
+                else if (WfpMatchFilter(Matches[Index], Values, ValueCount, &MatchState) && !MatchState.Failed)
+                {
+                    InterlockedIncrement64(&Matches[Index]->Hits);
+                    Matches[Kept++] = Matches[Index];
+                    continue;
+                }
+                AccessFailure |= MatchState.Failed;
+                WfpDereferenceFilter(Matches[Index]);
+                continue;
+            }
+            Matches[Kept++] = Matches[Index];
+        }
+        Count = Kept;
+    }
 
     Incoming.layerId = LayerId;
     Incoming.valueCount = ValueCount;
@@ -2708,7 +2770,7 @@ CalloutUnavailable:
      * At an ALE authorization layer this becomes block, enforced only in mode On (the
      * shim permits in Off); at inspection layers the verdict stands (permit) plus the
      * error event emitted below. */
-    if (Overflow && WfpLayerIsAuthorizing(LayerId))
+    if ((Overflow || AccessFailure) && WfpLayerIsAuthorizing(LayerId))
     {
         Action = FWP_ACTION_BLOCK;
         Rights &= ~FWPS_RIGHT_ACTION_WRITE;
@@ -2717,7 +2779,7 @@ CalloutUnavailable:
     Suppressed = FALSE;
     if (Action == FWP_ACTION_BLOCK && !WfpModeEnforcing())
     {
-        Suppressed = Overflow;
+        Suppressed = Overflow || AccessFailure;
         for (Index = 0; Index < Count && !Suppressed; Index++)
         {
             if (Matches[Index]->Runtime.filterId == ClassifyOut->filterId)
@@ -2767,7 +2829,7 @@ CalloutUnavailable:
     /* Events fire only when a filter matched (no match = permit, no event). Overflow is
      * a distinct classification ERROR, never a no-match; a would-block records that mode
      * Off let a real block verdict through (the Off/On A/B on one image). */
-    if (Overflow)
+    if (Overflow || AccessFailure)
     {
         WfpEmitClassifyEvent(WfpEventClassifyError, LayerId, ClassifyOut->filterId,
                              0, 0, 0, 0, 0, 0);

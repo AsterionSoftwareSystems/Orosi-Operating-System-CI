@@ -543,6 +543,7 @@ WfpShimCaptureIdentity(VOID)
     if (Identity != NULL)
     {
         RtlZeroMemory(Identity, sizeof(*Identity));
+        Identity->Signature = WFP_IDENTITY_SIGNATURE;
         Identity->References = 1;
         Identity->ProcessId = PsGetCurrentProcessId();
         if (!NT_SUCCESS(SeQuerySessionIdToken(Token, &Identity->SessionId)))
@@ -601,162 +602,89 @@ WfpShimDereferenceIdentity(
     }
 }
 
-#ifndef SE_GROUP_ENABLED
-#define SE_GROUP_ENABLED 0x00000004L
-#endif
-#ifndef SE_GROUP_USE_FOR_DENY_ONLY
-#define SE_GROUP_USE_FOR_DENY_ONLY 0x00000010L
-#endif
-
-/* The Rtl SID helpers are pageable; classification can run at DISPATCH_LEVEL */
-static
-BOOLEAN
-WfpSidEqual(
-    _In_ const SID *Left,
-    _In_ const SID *Right,
-    _In_ SIZE_T RightSpace)
+/* FWP_ACTRL_MATCH_FILTER is the right an ALE_USER_ID descriptor grants; GENERIC_ALL includes it */
+static GENERIC_MAPPING WfpUserConditionMapping =
 {
-    SIZE_T Length = FIELD_OFFSET(SID, SubAuthority[Right->SubAuthorityCount]);
+    STANDARD_RIGHTS_READ,
+    STANDARD_RIGHTS_WRITE,
+    STANDARD_RIGHTS_EXECUTE,
+    STANDARD_RIGHTS_REQUIRED | FWP_ACTRL_MATCH_FILTER
+};
 
-    return RightSpace >= FIELD_OFFSET(SID, SubAuthority) && Length <= RightSpace &&
-           Left->SubAuthorityCount == Right->SubAuthorityCount &&
-           RtlCompareMemory(Left, Right, Length) == Length;
-}
-
-static
-BOOLEAN
-WfpSidListed(
-    _In_ const SID_AND_ATTRIBUTES_HASH *Sids,
-    _In_ BOOLEAN AllEnabled,
-    _In_ BOOLEAN ForDeny,
-    _In_ const SID *Sid,
-    _In_ SIZE_T SidSpace)
+/* S-1-5-18, the stand-in owner and group of a descriptor that has none */
+static const struct
 {
-    ULONG Index, Attributes;
-    BOOLEAN Usable;
+    UCHAR Revision;
+    UCHAR SubAuthorityCount;
+    SID_IDENTIFIER_AUTHORITY IdentifierAuthority;
+    ULONG SubAuthority[1];
+} WfpLocalSystemSid = { SID_REVISION, 1, SECURITY_NT_AUTHORITY, { SECURITY_LOCAL_SYSTEM_RID } };
 
-    for (Index = 0; Index < Sids->SidCount; Index++)
-    {
-        Attributes = Sids->SidAttr[Index].Attributes;
-        /* The user comes first and carries no SE_GROUP_ENABLED: it counts unless marked deny-only.
-           Deny-only SIDs count for deny entries only. */
-        Usable = AllEnabled ||
-                 (Attributes & SE_GROUP_ENABLED) != 0 ||
-                 (Index == 0 && !(Attributes & SE_GROUP_USE_FOR_DENY_ONLY)) ||
-                 (ForDeny && (Attributes & SE_GROUP_USE_FOR_DENY_ONLY));
-        if (!Usable)
-        {
-            continue;
-        }
-        if (WfpSidEqual(Sids->SidAttr[Index].Sid, Sid, SidSpace))
-        {
-            return TRUE;
-        }
-    }
-    return FALSE;
-}
-
-/* Walks a DACL validated when the filter was added, in order: the first ACE that decides the
-   desired access wins */
-static
-BOOLEAN
-WfpDaclGrants(
-    _In_opt_ const ACL *Dacl,
-    _In_ const SID_AND_ATTRIBUTES_HASH *Sids,
-    _In_ BOOLEAN AllEnabled,
-    _In_ ACCESS_MASK Desired)
-{
-    const ACE_HEADER *Ace;
-    const UCHAR *End;
-    ACCESS_MASK Mask, Granted = 0;
-    const SID *Sid;
-    ULONG Index;
-
-    if (Dacl == NULL)
-    {
-        return TRUE;
-    }
-
-    End = (const UCHAR *)Dacl + Dacl->AclSize;
-    Ace = (const ACE_HEADER *)(Dacl + 1);
-    for (Index = 0; Index < Dacl->AceCount; Index++)
-    {
-        if ((const UCHAR *)Ace + sizeof(ACE_HEADER) > End || Ace->AceSize < sizeof(ACE_HEADER) ||
-            (const UCHAR *)Ace + Ace->AceSize > End)
-        {
-            break;
-        }
-        if (!(Ace->AceFlags & INHERIT_ONLY_ACE) &&
-            (Ace->AceType == ACCESS_ALLOWED_ACE_TYPE || Ace->AceType == ACCESS_DENIED_ACE_TYPE) &&
-            Ace->AceSize >= FIELD_OFFSET(ACCESS_ALLOWED_ACE, SidStart) + FIELD_OFFSET(SID, SubAuthority))
-        {
-            Mask = ((const ACCESS_ALLOWED_ACE *)Ace)->Mask;
-            if (Mask & GENERIC_ALL)
-            {
-                Mask |= Desired;
-            }
-            Sid = (const SID *)&((const ACCESS_ALLOWED_ACE *)Ace)->SidStart;
-            if ((Mask & Desired & ~Granted) != 0 &&
-                WfpSidListed(Sids, AllEnabled, Ace->AceType == ACCESS_DENIED_ACE_TYPE, Sid,
-                             Ace->AceSize - FIELD_OFFSET(ACCESS_ALLOWED_ACE, SidStart)))
-            {
-                if (Ace->AceType == ACCESS_DENIED_ACE_TYPE)
-                {
-                    return FALSE;
-                }
-                Granted |= Mask & Desired;
-                if (Granted == Desired)
-                {
-                    return TRUE;
-                }
-            }
-        }
-        Ace = (const ACE_HEADER *)((const UCHAR *)Ace + Ace->AceSize);
-    }
-    return FALSE;
-}
-
-/* An ALE_USER_ID condition matches when the security descriptor grants FWP_ACTRL_MATCH_FILTER
-   to the classified user. A restricted token must also pass with its restricting SIDs. */
-BOOLEAN
-WfpUserMatchesSecurityDescriptor(
+/* An ALE_USER_ID condition matches when the descriptor grants FWP_ACTRL_MATCH_FILTER to the
+   classified user: the kernel access check of the endpoint's primary token. PASSIVE_LEVEL only;
+   fails when the value is not an identity the engine supplied. */
+NTSTATUS
+WfpCheckUserAccess(
     _In_ const FWP_BYTE_BLOB *TokenAccess,
-    _In_ const FWP_BYTE_BLOB *SecurityDescriptor)
+    _In_ const FWP_BYTE_BLOB *SecurityDescriptor,
+    _Out_ PBOOLEAN Granted)
 {
-    const TOKEN_ACCESS_INFORMATION *Access;
-    const SECURITY_DESCRIPTOR_RELATIVE *Sd;
-    const ACL *Dacl = NULL;
+    PWFP_SHIM_IDENTITY Identity = CONTAINING_RECORD(TokenAccess, WFP_SHIM_IDENTITY, AccessBlob);
+    SECURITY_SUBJECT_CONTEXT Subject;
+    SECURITY_DESCRIPTOR Absolute;
+    PSECURITY_DESCRIPTOR Relative;
+    ACCESS_MASK GrantedAccess = 0;
+    NTSTATUS AccessStatus;
+    PSID Owner, Group;
+    PACL Dacl, Sacl;
+    BOOLEAN DaclPresent, SaclPresent, Defaulted;
 
-    if (TokenAccess->size != sizeof(TOKEN_ACCESS_INFORMATION) || TokenAccess->data == NULL ||
-        SecurityDescriptor->size < sizeof(SECURITY_DESCRIPTOR_RELATIVE))
+    *Granted = FALSE;
+    if (KeGetCurrentIrql() != PASSIVE_LEVEL)
     {
-        return FALSE;
+        return STATUS_INVALID_DEVICE_STATE;
     }
-    Access = (const TOKEN_ACCESS_INFORMATION *)TokenAccess->data;
-    Sd = (const SECURITY_DESCRIPTOR_RELATIVE *)SecurityDescriptor->data;
-    if (Access->SidHash == NULL || !(Sd->Control & SE_SELF_RELATIVE))
+    if (Identity->Signature != WFP_IDENTITY_SIGNATURE || Identity->AccessBlob.data != (UINT8 *)&Identity->Access ||
+        Identity->Token == NULL || SecurityDescriptor->data == NULL)
     {
-        return FALSE;
-    }
-    if ((Sd->Control & SE_DACL_PRESENT) && Sd->Dacl != 0)
-    {
-        if (Sd->Dacl > SecurityDescriptor->size - sizeof(ACL))
-        {
-            return FALSE;
-        }
-        Dacl = (const ACL *)((const UCHAR *)Sd + Sd->Dacl);
-        if (Dacl->AclSize > SecurityDescriptor->size - Sd->Dacl)
-        {
-            return FALSE;
-        }
+        return STATUS_INVALID_PARAMETER;
     }
 
-    if (!WfpDaclGrants(Dacl, Access->SidHash, FALSE, FWP_ACTRL_MATCH_FILTER))
+    /* The access check needs an owner and a group; conditions usually carry only a DACL. Check
+       an absolute copy that points into the condition: its DACL and SACL (mandatory label), and
+       its owner and group or else SYSTEM. An owner only gains READ_CONTROL and WRITE_DAC, which
+       are not the right checked here. The descriptor was validated when the filter was added. */
+    Relative = (PSECURITY_DESCRIPTOR)SecurityDescriptor->data;
+    if (!NT_SUCCESS(RtlCreateSecurityDescriptor(&Absolute, SECURITY_DESCRIPTOR_REVISION)) ||
+        !NT_SUCCESS(RtlGetOwnerSecurityDescriptor(Relative, &Owner, &Defaulted)) ||
+        !NT_SUCCESS(RtlGetGroupSecurityDescriptor(Relative, &Group, &Defaulted)) ||
+        !NT_SUCCESS(RtlGetDaclSecurityDescriptor(Relative, &DaclPresent, &Dacl, &Defaulted)) ||
+        !NT_SUCCESS(RtlGetSaclSecurityDescriptor(Relative, &SaclPresent, &Sacl, &Defaulted)))
     {
-        return FALSE;
+        return STATUS_INVALID_PARAMETER;
     }
-    return Access->RestrictedSidHash == NULL ||
-           WfpDaclGrants(Dacl, Access->RestrictedSidHash, TRUE, FWP_ACTRL_MATCH_FILTER);
+    RtlSetOwnerSecurityDescriptor(&Absolute, Owner != NULL ? Owner : (PSID)&WfpLocalSystemSid, FALSE);
+    RtlSetGroupSecurityDescriptor(&Absolute, Group != NULL ? Group : (PSID)&WfpLocalSystemSid, FALSE);
+    RtlSetDaclSecurityDescriptor(&Absolute, DaclPresent, Dacl, FALSE);
+    if (SaclPresent)
+    {
+        RtlSetSaclSecurityDescriptor(&Absolute, TRUE, Sacl, FALSE);
+    }
+
+    RtlZeroMemory(&Subject, sizeof(Subject));
+    Subject.PrimaryToken = Identity->Token;
+    Subject.ImpersonationLevel = SecurityAnonymous;
+    *Granted = SeAccessCheck(&Absolute,
+                             &Subject,
+                             FALSE,
+                             FWP_ACTRL_MATCH_FILTER,
+                             0,
+                             NULL,
+                             &WfpUserConditionMapping,
+                             UserMode,
+                             &GrantedAccess,
+                             &AccessStatus);
+    return STATUS_SUCCESS;
 }
 
 /* App id and process id of a classification: from the identity captured when the endpoint was

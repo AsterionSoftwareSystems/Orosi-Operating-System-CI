@@ -765,19 +765,6 @@ WfpAuthorizeActive(
 }
 
 static
-UINT64
-WfpFlowKey(
-    _In_ const WFP_SHIM_FLOW *Flow)
-{
-    UINT64 Key;
-
-    Key = ((UINT64)Flow->RemoteAddress << 32) | Flow->LocalAddress;
-    Key ^= ((UINT64)Flow->RemotePort << 48) | ((UINT64)Flow->LocalPort << 32) | Flow->Protocol;
-    Key *= 0x9E3779B97F4A7C15ULL;
-    return Key ^ (Key >> 29);
-}
-
-static
 VOID
 WfpInitClassifyContext(
     _Out_ PWFP_CLASSIFY_CONTEXT Context,
@@ -787,31 +774,59 @@ WfpInitClassifyContext(
     RtlZeroMemory(Context, sizeof(*Context));
     Context->Magic = WFP_CLASSIFY_CONTEXT_MAGIC;
     Context->CanPend = CanPend;
-    Context->LayerId = Flow->Outbound ? FWPS_LAYER_ALE_AUTH_CONNECT_V4 : FWPS_LAYER_ALE_AUTH_RECV_ACCEPT_V4;
-    Context->EndpointId = Flow->EndpointId;
-    Context->FlowKey = WfpFlowKey(Flow);
+    Context->Key.LayerId = Flow->Outbound ? FWPS_LAYER_ALE_AUTH_CONNECT_V4 : FWPS_LAYER_ALE_AUTH_RECV_ACCEPT_V4;
+    Context->Key.EndpointId = Flow->EndpointId;
+    RtlCopyMemory(Context->Key.LocalAddress, &Flow->LocalAddress, sizeof(Flow->LocalAddress));
+    RtlCopyMemory(Context->Key.RemoteAddress, &Flow->RemoteAddress, sizeof(Flow->RemoteAddress));
+    Context->Key.LocalPort = Flow->LocalPort;
+    Context->Key.RemotePort = Flow->RemotePort;
+    Context->Key.Protocol = Flow->Protocol;
 }
 
-/* One classification of an ALE connection authorization; *Handle is set when a callout pended */
+/* One classification of an ALE connection authorization; *Handle is set when a callout pended,
+   and the classification is then not permitted. Resume: the completed verdict of an earlier
+   pended classification, standing in for the callout of its filter. */
 static
 BOOLEAN
 WfpAuthorizeConnectionOnce(
     _In_ const WFP_SHIM_FLOW *Flow,
     _In_ BOOLEAN CanPend,
     _In_ BOOLEAN Reauthorize,
+    _In_opt_ const WFP_PEND_VERDICT *Resume,
     _Out_ PUINT64 Handle)
 {
     WFP_CLASSIFY_CONTEXT Context;
     BOOLEAN Permitted;
 
     WfpInitClassifyContext(&Context, Flow, CanPend);
+    if (Resume != NULL)
+    {
+        Context.Resume = TRUE;
+        Context.Verdict = *Resume;
+    }
     Permitted = Flow->Outbound ? WfpAuthorizeConnect(Flow, &Context, Reauthorize)
                                : WfpAuthorizeRecvAccept(Flow, &Context, Reauthorize);
-    *Handle = (!Permitted && Context.Handle != 0 && WfpPendIsPended(&Context)) ? Context.Handle : 0;
-    return Permitted;
+    *Handle = (Context.Handle != 0 && WfpPendIsPended(&Context)) ? Context.Handle : 0;
+    return Permitted && *Handle == 0;
 }
 
-/* Apply the outcome of a pended context; may reclassify (reauthorization) and pend again */
+/* A pended verdict is never applied on its own. The operation is classified again, as a
+   reauthorization: a completed verdict stands in for the filter whose callout pended, and only for
+   it, so a block decided before it, the filters of lower sublayers and the overflow rule still
+   apply; after FwpsCompleteOperation0, or a completion without a verdict, the callouts are asked
+   again. That classification may pend again. */
+static
+BOOLEAN
+WfpClassifyAgain(
+    _In_ const WFP_SHIM_FLOW *Flow,
+    _In_ WFP_PEND_OUTCOME Outcome,
+    _In_ const WFP_PEND_VERDICT *Verdict,
+    _Out_ PUINT64 Handle)
+{
+    return WfpAuthorizeConnectionOnce(Flow, TRUE, TRUE, Outcome == WfpPendCompleted ? Verdict : NULL, Handle);
+}
+
+/* Apply the outcome of a pended context; may classify again and pend again */
 static
 BOOLEAN
 WfpResolvePended(
@@ -820,36 +835,31 @@ WfpResolvePended(
     _In_ BOOLEAN CanWait)
 {
     WFP_PEND_OUTCOME Outcome;
-    UINT32 Action;
+    WFP_PEND_VERDICT Verdict;
     ULONG Repends = 0;
 
     for (;;)
     {
-        Outcome = WfpPendWait(Handle, CanWait, &Action);
-        switch (Outcome)
+        Outcome = WfpPendWait(Handle, CanWait, &Verdict);
+        if (Outcome != WfpPendCompleted && Outcome != WfpPendReauthorize)
         {
-            case WfpPendPermit:
-                return TRUE;
-            case WfpPendReauthorize:
-                if (WfpAuthorizeConnectionOnce(Flow, TRUE, TRUE, &Handle))
-                {
-                    return TRUE;
-                }
-                if (Handle == 0)
-                {
-                    return FALSE;
-                }
-                /* Pended again on reauthorization: bounded, so that a callout that always pends
-                   cannot hold the operation forever */
-                if (++Repends > WFP_PEND_MAX_REPENDS)
-                {
-                    WfpPendCancelEndpoint(Flow->EndpointId);
-                    return FALSE;
-                }
-                continue;
-            default:
-                /* Blocked, cancelled (fail closed), or still pending (inbound: absorbed) */
-                return FALSE;
+            /* Cancelled (fail closed), or still pending (inbound: absorbed) */
+            return FALSE;
+        }
+        if (WfpClassifyAgain(Flow, Outcome, &Verdict, &Handle))
+        {
+            return TRUE;
+        }
+        if (Handle == 0)
+        {
+            return FALSE;
+        }
+        /* Pended again: bounded, so that a callout that always pends cannot hold the operation
+           forever */
+        if (++Repends > WFP_PEND_MAX_REPENDS)
+        {
+            WfpPendCancelEndpoint(Flow->EndpointId);
+            return FALSE;
         }
     }
 }
@@ -859,6 +869,7 @@ NTAPI
 WfpShimAuthorizeConnection(
     _In_ const WFP_SHIM_FLOW *Flow)
 {
+    WFP_CLASSIFY_CONTEXT Lookup;
     UINT64 Handle;
 
     if (!WfpAuthorizeActive(Flow->Outbound))
@@ -868,17 +879,18 @@ WfpShimAuthorizeConnection(
     if (Flow->Outbound)
     {
         /* This caller cannot wait: a callout's attempt to pend fails with STATUS_FWP_CANNOT_PEND */
-        return WfpAuthorizeConnectionOnce(Flow, FALSE, FALSE, &Handle);
+        return WfpAuthorizeConnectionOnce(Flow, FALSE, FALSE, NULL, &Handle);
     }
 
     /* Inbound SYN on the tcpip thread: a pended verdict absorbs the SYN; the peer's
-       retransmission finds the context and applies its outcome (or reauthorizes) */
-    Handle = WfpPendFindInbound(Flow->EndpointId, WfpFlowKey(Flow), FWPS_LAYER_ALE_AUTH_RECV_ACCEPT_V4);
+       retransmission, the same flow tuple, finds the context and applies its outcome */
+    WfpInitClassifyContext(&Lookup, Flow, TRUE);
+    Handle = WfpPendFindInbound(&Lookup.Key);
     if (Handle != 0)
     {
         return WfpResolvePended(Flow, Handle, FALSE);
     }
-    if (WfpAuthorizeConnectionOnce(Flow, TRUE, FALSE, &Handle))
+    if (WfpAuthorizeConnectionOnce(Flow, TRUE, FALSE, NULL, &Handle))
     {
         return TRUE;
     }
@@ -903,7 +915,7 @@ WfpShimAuthorizeConnect2(
     {
         return WfpShimAuthorizeConnection(Flow);
     }
-    Permitted = WfpAuthorizeConnectionOnce(Flow, TRUE, FALSE, &Handle);
+    Permitted = WfpAuthorizeConnectionOnce(Flow, TRUE, FALSE, NULL, &Handle);
     *PendHandle = Handle;
     return Permitted;
 }
@@ -929,15 +941,16 @@ WfpShimFinishConnectWait(
     _In_ const WFP_SHIM_FLOW *Flow,
     _Inout_ PWFP_SHIM_CONNECT_WAIT Wait)
 {
+    WFP_PEND_OUTCOME Outcome;
+    WFP_PEND_VERDICT Verdict;
     UINT64 Handle;
-    UINT32 Action;
 
-    switch (WfpPendWait(Wait->Handle, FALSE, &Action))
+    Outcome = WfpPendWait(Wait->Handle, FALSE, &Verdict);
+    switch (Outcome)
     {
-        case WfpPendPermit:
-            return WfpShimConnectPermit;
+        case WfpPendCompleted:
         case WfpPendReauthorize:
-            if (WfpAuthorizeConnectionOnce(Flow, TRUE, TRUE, &Handle))
+            if (WfpClassifyAgain(Flow, Outcome, &Verdict, &Handle))
             {
                 return WfpShimConnectPermit;
             }
@@ -945,20 +958,25 @@ WfpShimFinishConnectWait(
             {
                 return WfpShimConnectBlock;
             }
-            /* Pended again on reauthorization: bounded, so that a callout that always pends
-               cannot hold the connect forever */
+            /* Pended again: bounded, so that a callout that always pends cannot hold the connect
+               forever */
             if (++Wait->Repends > WFP_PEND_MAX_REPENDS)
             {
                 WfpPendCancelEndpoint(Flow->EndpointId);
                 return WfpShimConnectBlock;
             }
             Wait->Handle = Handle;
-            return WfpPendAttach(Handle, &Wait->Waiter) ? WfpShimConnectPending : WfpShimConnectBlock;
+            if (WfpPendAttach(Handle, &Wait->Waiter))
+            {
+                return WfpShimConnectPending;
+            }
+            WfpPendCancelEndpoint(Flow->EndpointId);
+            return WfpShimConnectBlock;
         case WfpPendStillPending:
             /* Not reached after a notification; the waiter stays attached and is notified */
             return WfpShimConnectPending;
         default:
-            /* Blocked, or cancelled (endpoint closed, request cancelled, callout gone) */
+            /* Cancelled (endpoint closed, request cancelled, callout gone) */
             return WfpShimConnectBlock;
     }
 }

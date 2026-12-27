@@ -26,16 +26,17 @@
 /* The wfp-pend crate (pend-rs/src/lib.rs) */
 SIZE_T __cdecl wfp_pend_table_bytes(UINT32 Capacity);
 VOID __cdecl wfp_pend_init(PUCHAR Table, UINT32 Capacity);
-UINT64 __cdecl wfp_pend_acquire(PUCHAR Table, const WFP_PEND_KEY *Key);
+UINT64 __cdecl wfp_pend_acquire(PUCHAR Table, const WFP_PEND_KEY *Key, UINT64 Now, UINT64 Lifetime);
 INT32 __cdecl wfp_pend_classify(PUCHAR Table, UINT64 Handle, UINT64 Now, UINT64 Timeout);
-UINT64 __cdecl wfp_pend_operation(PUCHAR Table, const WFP_PEND_KEY *Key, UINT64 Now, UINT64 Timeout);
+UINT64 __cdecl wfp_pend_operation(PUCHAR Table, const WFP_PEND_KEY *Key, UINT64 Now, UINT64 Timeout, UINT64 Lifetime);
 INT32 __cdecl wfp_pend_attach_waiter(PUCHAR Table, UINT64 Handle, ULONG_PTR Waiter);
-INT32 __cdecl wfp_pend_complete(PUCHAR Table, UINT64 Handle, UCHAR Kind, UINT32 Action, UINT32 Rights, ULONG_PTR *Waiter);
+INT32 __cdecl wfp_pend_complete(PUCHAR Table, UINT64 Handle, UCHAR Kind, UINT32 Action, UINT32 Rights, UINT64 Now, ULONG_PTR *Waiter);
 INT32 __cdecl wfp_pend_release(PUCHAR Table, UINT64 Handle);
 INT32 __cdecl wfp_pend_result(PUCHAR Table, UINT64 Handle, UINT64 Now, UINT32 *Action, UINT32 *Rights, UCHAR *Reason);
+INT32 __cdecl wfp_pend_origin(PUCHAR Table, UINT64 Handle, UINT64 *FilterId, UINT32 *CalloutId);
 INT32 __cdecl wfp_pend_detach_waiter(PUCHAR Table, UINT64 Handle);
 UINT32 __cdecl wfp_pend_cancel(PUCHAR Table, UINT32 Selector, UINT64 Id, ULONG_PTR *Waiters, UINT32 Max);
-UINT64 __cdecl wfp_pend_find(PUCHAR Table, UINT64 EndpointId, UINT64 FlowKey, UINT16 LayerId);
+UINT64 __cdecl wfp_pend_find(PUCHAR Table, const WFP_PEND_KEY *Key, UINT64 Now, UINT64 Lifetime);
 UINT32 __cdecl wfp_pend_layer(PUCHAR Table, UINT64 Handle);
 UINT32 __cdecl wfp_pend_used(PUCHAR Table);
 UINT32 __cdecl wfp_pend_compact(UINT64 Handle);
@@ -47,16 +48,17 @@ UINT64 __cdecl wfp_pend_expand(PUCHAR Table, UINT32 Compact);
    satisfy the linker and are never reached. */
 SIZE_T __cdecl wfp_pend_table_bytes(UINT32 Capacity) { UNREFERENCED_PARAMETER(Capacity); return 0; }
 VOID __cdecl wfp_pend_init(PUCHAR Table, UINT32 Capacity) { UNREFERENCED_PARAMETER(Table); UNREFERENCED_PARAMETER(Capacity); }
-UINT64 __cdecl wfp_pend_acquire(PUCHAR Table, const WFP_PEND_KEY *Key) { UNREFERENCED_PARAMETER(Table); UNREFERENCED_PARAMETER(Key); return 0; }
+UINT64 __cdecl wfp_pend_acquire(PUCHAR Table, const WFP_PEND_KEY *Key, UINT64 Now, UINT64 Lifetime) { UNREFERENCED_PARAMETER(Table); UNREFERENCED_PARAMETER(Key); UNREFERENCED_PARAMETER(Now); UNREFERENCED_PARAMETER(Lifetime); return 0; }
 INT32 __cdecl wfp_pend_classify(PUCHAR Table, UINT64 Handle, UINT64 Now, UINT64 Timeout) { UNREFERENCED_PARAMETER(Table); UNREFERENCED_PARAMETER(Handle); UNREFERENCED_PARAMETER(Now); UNREFERENCED_PARAMETER(Timeout); return STATUS_NOT_SUPPORTED; }
-UINT64 __cdecl wfp_pend_operation(PUCHAR Table, const WFP_PEND_KEY *Key, UINT64 Now, UINT64 Timeout) { UNREFERENCED_PARAMETER(Table); UNREFERENCED_PARAMETER(Key); UNREFERENCED_PARAMETER(Now); UNREFERENCED_PARAMETER(Timeout); return 0; }
+UINT64 __cdecl wfp_pend_operation(PUCHAR Table, const WFP_PEND_KEY *Key, UINT64 Now, UINT64 Timeout, UINT64 Lifetime) { UNREFERENCED_PARAMETER(Table); UNREFERENCED_PARAMETER(Key); UNREFERENCED_PARAMETER(Now); UNREFERENCED_PARAMETER(Timeout); UNREFERENCED_PARAMETER(Lifetime); return 0; }
 INT32 __cdecl wfp_pend_attach_waiter(PUCHAR Table, UINT64 Handle, ULONG_PTR Waiter) { UNREFERENCED_PARAMETER(Table); UNREFERENCED_PARAMETER(Handle); UNREFERENCED_PARAMETER(Waiter); return STATUS_NOT_SUPPORTED; }
-INT32 __cdecl wfp_pend_complete(PUCHAR Table, UINT64 Handle, UCHAR Kind, UINT32 Action, UINT32 Rights, ULONG_PTR *Waiter) { UNREFERENCED_PARAMETER(Table); UNREFERENCED_PARAMETER(Handle); UNREFERENCED_PARAMETER(Kind); UNREFERENCED_PARAMETER(Action); UNREFERENCED_PARAMETER(Rights); if (Waiter) *Waiter = 0; return STATUS_NOT_SUPPORTED; }
+INT32 __cdecl wfp_pend_complete(PUCHAR Table, UINT64 Handle, UCHAR Kind, UINT32 Action, UINT32 Rights, UINT64 Now, ULONG_PTR *Waiter) { UNREFERENCED_PARAMETER(Table); UNREFERENCED_PARAMETER(Handle); UNREFERENCED_PARAMETER(Kind); UNREFERENCED_PARAMETER(Action); UNREFERENCED_PARAMETER(Rights); UNREFERENCED_PARAMETER(Now); if (Waiter) *Waiter = 0; return STATUS_NOT_SUPPORTED; }
 INT32 __cdecl wfp_pend_release(PUCHAR Table, UINT64 Handle) { UNREFERENCED_PARAMETER(Table); UNREFERENCED_PARAMETER(Handle); return STATUS_NOT_SUPPORTED; }
 INT32 __cdecl wfp_pend_result(PUCHAR Table, UINT64 Handle, UINT64 Now, UINT32 *Action, UINT32 *Rights, UCHAR *Reason) { UNREFERENCED_PARAMETER(Table); UNREFERENCED_PARAMETER(Handle); UNREFERENCED_PARAMETER(Now); UNREFERENCED_PARAMETER(Action); UNREFERENCED_PARAMETER(Rights); UNREFERENCED_PARAMETER(Reason); return STATUS_NOT_SUPPORTED; }
+INT32 __cdecl wfp_pend_origin(PUCHAR Table, UINT64 Handle, UINT64 *FilterId, UINT32 *CalloutId) { UNREFERENCED_PARAMETER(Table); UNREFERENCED_PARAMETER(Handle); UNREFERENCED_PARAMETER(FilterId); UNREFERENCED_PARAMETER(CalloutId); return STATUS_NOT_SUPPORTED; }
 INT32 __cdecl wfp_pend_detach_waiter(PUCHAR Table, UINT64 Handle) { UNREFERENCED_PARAMETER(Table); UNREFERENCED_PARAMETER(Handle); return STATUS_NOT_SUPPORTED; }
 UINT32 __cdecl wfp_pend_cancel(PUCHAR Table, UINT32 Selector, UINT64 Id, ULONG_PTR *Waiters, UINT32 Max) { UNREFERENCED_PARAMETER(Table); UNREFERENCED_PARAMETER(Selector); UNREFERENCED_PARAMETER(Id); UNREFERENCED_PARAMETER(Waiters); UNREFERENCED_PARAMETER(Max); return 0; }
-UINT64 __cdecl wfp_pend_find(PUCHAR Table, UINT64 EndpointId, UINT64 FlowKey, UINT16 LayerId) { UNREFERENCED_PARAMETER(Table); UNREFERENCED_PARAMETER(EndpointId); UNREFERENCED_PARAMETER(FlowKey); UNREFERENCED_PARAMETER(LayerId); return 0; }
+UINT64 __cdecl wfp_pend_find(PUCHAR Table, const WFP_PEND_KEY *Key, UINT64 Now, UINT64 Lifetime) { UNREFERENCED_PARAMETER(Table); UNREFERENCED_PARAMETER(Key); UNREFERENCED_PARAMETER(Now); UNREFERENCED_PARAMETER(Lifetime); return 0; }
 UINT32 __cdecl wfp_pend_layer(PUCHAR Table, UINT64 Handle) { UNREFERENCED_PARAMETER(Table); UNREFERENCED_PARAMETER(Handle); return 0xFFFF; }
 UINT32 __cdecl wfp_pend_used(PUCHAR Table) { UNREFERENCED_PARAMETER(Table); return 0; }
 UINT32 __cdecl wfp_pend_compact(UINT64 Handle) { UNREFERENCED_PARAMETER(Handle); return 0; }
@@ -67,7 +69,9 @@ UINT64 __cdecl wfp_pend_expand(PUCHAR Table, UINT32 Compact) { UNREFERENCED_PARA
 #define WFP_PEND_KIND_OPERATION 2
 #define WFP_PEND_CANCEL_BY_ENDPOINT 1
 #define WFP_PEND_CANCEL_BY_CALLOUT  2
-#define WFP_PEND_ACTION_REAUTHORIZE 0xFFFFFFFF
+
+/* i386 completion contexts carry 11 bits of slot (wfp_pend_compact) */
+C_ASSERT(WFP_PEND_CAPACITY <= 2046);
 
 static PUCHAR WfpPendTable;
 static KSPIN_LOCK WfpPendLock;
@@ -75,6 +79,11 @@ static KSPIN_LOCK WfpPendLock;
 /* Deadline for a pended context, in 100 ns units; 0 = none. Windows behaviour is still to be
    measured; until then no context completes on time alone, only on teardown or unload. */
 static UINT64 WfpPendTimeout;
+
+/* How long a completed inbound verdict waits for the peer's SYN retransmission, in 100 ns units.
+   A retransmission later than this is classified again (and may pend again). 30 s covers the
+   default SYN retransmissions of common stacks. */
+#define WFP_PEND_RESULT_LIFETIME (30ULL * 10000000ULL)
 
 /* Called by the crate's panic handler; unreachable in a build that passed the FORBID_PANIC gate */
 DECLSPEC_NORETURN
@@ -149,12 +158,9 @@ WfpPendKeyFromContext(
     _In_ const WFP_CLASSIFY_CONTEXT *Context,
     _Out_ PWFP_PEND_KEY Key)
 {
-    RtlZeroMemory(Key, sizeof(*Key));
-    Key->EndpointId = Context->EndpointId;
-    Key->FlowKey = Context->FlowKey;
-    Key->FilterId = Context->FilterId;
-    Key->CalloutId = Context->CalloutId;
-    Key->LayerId = Context->LayerId;
+    *Key = Context->Key;
+    Key->Flags = Context->CanPend ? WFP_PEND_KEY_CAN_PEND : 0;
+    Key->Reserved = 0;
 }
 
 static
@@ -208,7 +214,7 @@ FwpsAcquireClassifyHandle0(
 
     WfpPendKeyFromContext(Context, &Key);
     KeAcquireSpinLock(&WfpPendLock, &OldIrql);
-    Handle = wfp_pend_acquire(WfpPendTable, &Key);
+    Handle = wfp_pend_acquire(WfpPendTable, &Key, WfpPendNow(), WFP_PEND_RESULT_LIFETIME);
     KeReleaseSpinLock(&WfpPendLock, OldIrql);
     if (Handle == 0)
     {
@@ -262,6 +268,8 @@ FwpsPendClassify0(
     }
     else
     {
+        /* STATUS_FWP_CANNOT_PEND as well when the caller of this classification cannot wait for
+           or absorb the verdict (recorded with the handle) */
         Status = wfp_pend_classify(WfpPendTable, classifyHandle, WfpPendNow(), WfpPendTimeout);
     }
     KeReleaseSpinLock(&WfpPendLock, OldIrql);
@@ -292,9 +300,9 @@ FwpsCompleteClassify0(
         return;
     }
 
-    /* Without a verdict the engine reauthorizes, and the callout decides then */
-    if (classifyOut != NULL &&
-        (classifyOut->actionType == FWP_ACTION_PERMIT || classifyOut->actionType == FWP_ACTION_BLOCK))
+    /* Without a verdict the engine reauthorizes, and the callout decides then. A verdict stands in
+       for this callout's filter when the engine classifies again (CONTINUE: no decision). */
+    if (classifyOut != NULL)
     {
         Action = classifyOut->actionType;
         Rights = classifyOut->rights;
@@ -306,7 +314,8 @@ FwpsCompleteClassify0(
     }
 
     KeAcquireSpinLock(&WfpPendLock, &OldIrql);
-    if (wfp_pend_complete(WfpPendTable, classifyHandle, WFP_PEND_KIND_CLASSIFY, Action, Rights, &Waiter) == STATUS_SUCCESS)
+    if (wfp_pend_complete(WfpPendTable, classifyHandle, WFP_PEND_KIND_CLASSIFY, Action, Rights,
+                          WfpPendNow(), &Waiter) == STATUS_SUCCESS)
     {
         WfpPendSignal(Waiter);
     }
@@ -333,14 +342,14 @@ FwpsPendOperation0(
     {
         return STATUS_INVALID_PARAMETER;
     }
-    if (!Context->CanPend || !WfpPendLayerCanPend(Context->LayerId) || Context->Handle != 0)
+    if (!Context->CanPend || !WfpPendLayerCanPend(Context->Key.LayerId) || Context->Handle != 0)
     {
         return STATUS_FWP_CANNOT_PEND;
     }
 
     WfpPendKeyFromContext(Context, &Key);
     KeAcquireSpinLock(&WfpPendLock, &OldIrql);
-    Handle = wfp_pend_operation(WfpPendTable, &Key, WfpPendNow(), WfpPendTimeout);
+    Handle = wfp_pend_operation(WfpPendTable, &Key, WfpPendNow(), WfpPendTimeout, WFP_PEND_RESULT_LIFETIME);
     KeReleaseSpinLock(&WfpPendLock, OldIrql);
     if (Handle == 0)
     {
@@ -352,7 +361,7 @@ FwpsPendOperation0(
 #ifdef _WIN64
     *completionContext = (HANDLE)(ULONG_PTR)Handle;
 #else
-    /* A 32-bit HANDLE holds the compact form (16 bits of generation), expanded on completion */
+    /* A 32-bit HANDLE holds the compact form (21 bits of generation), expanded on completion */
     *completionContext = (HANDLE)(ULONG_PTR)wfp_pend_compact(Handle);
 #endif
     return STATUS_SUCCESS;
@@ -384,7 +393,7 @@ FwpsCompleteOperation0(
     Handle = wfp_pend_expand(WfpPendTable, (UINT32)(ULONG_PTR)completionContext);
 #endif
     if (wfp_pend_complete(WfpPendTable, Handle, WFP_PEND_KIND_OPERATION,
-                          WFP_PEND_ACTION_REAUTHORIZE, 0, &Waiter) == STATUS_SUCCESS)
+                          WFP_PEND_ACTION_REAUTHORIZE, 0, WfpPendNow(), &Waiter) == STATUS_SUCCESS)
     {
         WfpPendSignal(Waiter);
     }
@@ -413,16 +422,16 @@ WFP_PEND_OUTCOME
 WfpPendWait(
     _In_ UINT64 Handle,
     _In_ BOOLEAN CanWait,
-    _Out_ PUINT32 Action)
+    _Out_ PWFP_PEND_VERDICT Verdict)
 {
     WFP_SHIM_PEND_WAITER Waiter;
     WFP_PEND_OUTCOME Outcome;
-    UINT32 Rights;
     UCHAR Reason = 0;
     INT32 Result;
     KIRQL OldIrql;
 
-    *Action = FWP_ACTION_BLOCK;
+    RtlZeroMemory(Verdict, sizeof(*Verdict));
+    Verdict->Action = FWP_ACTION_BLOCK;
     if (WfpPendTable == NULL)
     {
         return WfpPendCancelled;
@@ -448,7 +457,7 @@ WfpPendWait(
     }
     for (;;)
     {
-        Result = wfp_pend_result(WfpPendTable, Handle, WfpPendNow(), Action, &Rights, &Reason);
+        Result = wfp_pend_result(WfpPendTable, Handle, WfpPendNow(), &Verdict->Action, &Verdict->Rights, &Reason);
         if (Result != STATUS_PENDING || !CanWait)
         {
             break;
@@ -473,8 +482,8 @@ WfpPendWait(
     switch (Result)
     {
         case STATUS_SUCCESS:
-            Outcome = (*Action == WFP_PEND_ACTION_REAUTHORIZE) ? WfpPendReauthorize :
-                      (*Action == FWP_ACTION_PERMIT) ? WfpPendPermit : WfpPendBlock;
+            Outcome = (Verdict->Action == WFP_PEND_ACTION_REAUTHORIZE) ? WfpPendReauthorize : WfpPendCompleted;
+            wfp_pend_origin(WfpPendTable, Handle, &Verdict->FilterId, &Verdict->CalloutId);
             break;
         case STATUS_PENDING:
             Outcome = WfpPendStillPending;
@@ -530,9 +539,7 @@ WfpPendAttach(
 
 UINT64
 WfpPendFindInbound(
-    _In_ UINT64 EndpointId,
-    _In_ UINT64 FlowKey,
-    _In_ UINT16 LayerId)
+    _In_ const WFP_PEND_KEY *Key)
 {
     UINT64 Handle;
     KIRQL OldIrql;
@@ -542,7 +549,7 @@ WfpPendFindInbound(
         return 0;
     }
     KeAcquireSpinLock(&WfpPendLock, &OldIrql);
-    Handle = wfp_pend_find(WfpPendTable, EndpointId, FlowKey, LayerId);
+    Handle = wfp_pend_find(WfpPendTable, Key, WfpPendNow(), WFP_PEND_RESULT_LIFETIME);
     KeReleaseSpinLock(&WfpPendLock, OldIrql);
     return Handle;
 }

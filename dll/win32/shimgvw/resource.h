@@ -10,7 +10,6 @@
 /* FriendlyAppName */
 #define IDS_FRIENDLY_APP_NAME 11
 
-
 /* Cursors */
 #define IDC_HANDDRAG 100
 

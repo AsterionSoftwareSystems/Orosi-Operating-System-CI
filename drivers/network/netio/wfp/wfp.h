@@ -225,17 +225,31 @@ typedef struct _WFP_PEND_VERDICT
 /* Reauthorizations of one operation that may pend again before it fails closed */
 #define WFP_PEND_MAX_REPENDS 3
 
+/* What the engine carries from a pended classification to the one that resumes it: every
+   verdict completed so far for this operation, each standing in once for its own filter's
+   callout, and whether the classification that pended was a reauthorization (the next one is
+   classified with the same flags). Kept in the pend table entry while the engine holds it. */
+#define WFP_PEND_MAX_VERDICTS (WFP_PEND_MAX_REPENDS + 1)
+#define WFP_PEND_RESUME_WORDS 16
+typedef struct _WFP_PEND_RESUME
+{
+    UINT32 Count;
+    UINT32 Repends;
+    BOOLEAN Reauthorize;
+    WFP_PEND_VERDICT Verdicts[WFP_PEND_MAX_VERDICTS];
+} WFP_PEND_RESUME, *PWFP_PEND_RESUME;
+C_ASSERT(sizeof(WFP_PEND_RESUME) <= WFP_PEND_RESUME_WORDS * sizeof(UINT64));
+
 /* The classifyContext / completionHandle a callout receives during an ALE authorization */
 typedef struct _WFP_CLASSIFY_CONTEXT
 {
     ULONG Magic;
     BOOLEAN CanPend;
     UCHAR PendKind;
-    /* Classifying again after a completion: Verdict stands in for its filter's callout */
-    BOOLEAN Resume;
     WFP_PEND_KEY Key;           /* FilterId and CalloutId: the callout being called */
     UINT64 Handle;              /* the pended context of this classification, 0 = none */
-    WFP_PEND_VERDICT Verdict;
+    /* Classifying again after completions: their verdicts stand in for their filters' callouts */
+    const WFP_PEND_RESUME *Resume;
 } WFP_CLASSIFY_CONTEXT, *PWFP_CLASSIFY_CONTEXT;
 
 typedef enum _WFP_PEND_OUTCOME
@@ -257,7 +271,21 @@ WFP_PEND_OUTCOME
 WfpPendWait(
     _In_ UINT64 Handle,
     _In_ BOOLEAN CanWait,
-    _Out_ PWFP_PEND_VERDICT Verdict);
+    _Out_ PWFP_PEND_VERDICT Verdict,
+    _Out_ PWFP_PEND_RESUME Resume);
+
+VOID
+WfpPendStoreResume(
+    _In_ UINT64 Handle,
+    _In_ const WFP_PEND_RESUME *Resume);
+
+VOID
+WfpPendSeal(
+    _In_ UINT64 Handle);
+
+VOID
+WfpPendDrop(
+    _In_ UINT64 Handle);
 
 BOOLEAN
 WfpPendAttach(

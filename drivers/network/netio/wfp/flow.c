@@ -792,38 +792,84 @@ WfpAuthorizeConnectionOnce(
     _In_ const WFP_SHIM_FLOW *Flow,
     _In_ BOOLEAN CanPend,
     _In_ BOOLEAN Reauthorize,
-    _In_opt_ const WFP_PEND_VERDICT *Resume,
+    _In_opt_ const WFP_PEND_RESUME *Resume,
     _Out_ PUINT64 Handle)
 {
     WFP_CLASSIFY_CONTEXT Context;
     BOOLEAN Permitted;
 
     WfpInitClassifyContext(&Context, Flow, CanPend);
-    if (Resume != NULL)
-    {
-        Context.Resume = TRUE;
-        Context.Verdict = *Resume;
-    }
+    Context.Resume = Resume;
     Permitted = Flow->Outbound ? WfpAuthorizeConnect(Flow, &Context, Reauthorize)
                                : WfpAuthorizeRecvAccept(Flow, &Context, Reauthorize);
     *Handle = (Context.Handle != 0 && WfpPendIsPended(&Context)) ? Context.Handle : 0;
     return Permitted && *Handle == 0;
 }
 
-/* A pended verdict is never applied on its own. The operation is classified again, as a
-   reauthorization: a completed verdict stands in for the filter whose callout pended, and only for
-   it, so a block decided before it, the filters of lower sublayers and the overflow rule still
-   apply; after FwpsCompleteOperation0, or a completion without a verdict, the callouts are asked
-   again. That classification may pend again. */
+/* A pended verdict is never applied on its own. The operation is classified again:
+   - after a completed classify, with the same flags as the classification that pended, and
+     every verdict completed so far for the operation standing in for its own filter's callout,
+     so blocks decided before it, the filters of lower sublayers and the overflow rule still
+     apply, and filters that match only a first classification still match;
+   - after FwpsCompleteOperation0, or a completion without a verdict, as a reauthorization:
+     every callout is asked again, and the verdicts so far are dropped.
+   That classification may pend again; the verdicts so far go with the new context, and after
+   WFP_PEND_MAX_REPENDS the operation fails closed and only that context is dropped. */
 static
 BOOLEAN
 WfpClassifyAgain(
     _In_ const WFP_SHIM_FLOW *Flow,
     _In_ WFP_PEND_OUTCOME Outcome,
     _In_ const WFP_PEND_VERDICT *Verdict,
+    _Inout_ PWFP_PEND_RESUME Resume,
     _Out_ PUINT64 Handle)
 {
-    return WfpAuthorizeConnectionOnce(Flow, TRUE, TRUE, Outcome == WfpPendCompleted ? Verdict : NULL, Handle);
+    ULONG Index;
+
+    *Handle = 0;
+    if (Outcome == WfpPendReauthorize)
+    {
+        Resume->Count = 0;
+        Resume->Reauthorize = TRUE;
+    }
+    else
+    {
+        for (Index = 0; Index < Resume->Count; Index++)
+        {
+            if (Resume->Verdicts[Index].FilterId == Verdict->FilterId &&
+                Resume->Verdicts[Index].CalloutId == Verdict->CalloutId)
+            {
+                break;
+            }
+        }
+        if (Index == Resume->Count)
+        {
+            if (Resume->Count == WFP_PEND_MAX_VERDICTS)
+            {
+                return FALSE;
+            }
+            Resume->Count++;
+        }
+        Resume->Verdicts[Index] = *Verdict;
+    }
+
+    if (WfpAuthorizeConnectionOnce(Flow, TRUE, Resume->Reauthorize, Resume->Count != 0 ? Resume : NULL, Handle))
+    {
+        return TRUE;
+    }
+    if (*Handle != 0)
+    {
+        /* Pended again: bounded, so that a callout that always pends cannot hold the operation
+           forever */
+        if (++Resume->Repends > WFP_PEND_MAX_REPENDS)
+        {
+            WfpPendDrop(*Handle);
+            *Handle = 0;
+            return FALSE;
+        }
+        WfpPendStoreResume(*Handle, Resume);
+    }
+    return FALSE;
 }
 
 /* Apply the outcome of a pended context; may classify again and pend again */
@@ -836,29 +882,22 @@ WfpResolvePended(
 {
     WFP_PEND_OUTCOME Outcome;
     WFP_PEND_VERDICT Verdict;
-    ULONG Repends = 0;
+    WFP_PEND_RESUME Resume;
 
     for (;;)
     {
-        Outcome = WfpPendWait(Handle, CanWait, &Verdict);
+        Outcome = WfpPendWait(Handle, CanWait, &Verdict, &Resume);
         if (Outcome != WfpPendCompleted && Outcome != WfpPendReauthorize)
         {
             /* Cancelled (fail closed), or still pending (inbound: absorbed) */
             return FALSE;
         }
-        if (WfpClassifyAgain(Flow, Outcome, &Verdict, &Handle))
+        if (WfpClassifyAgain(Flow, Outcome, &Verdict, &Resume, &Handle))
         {
             return TRUE;
         }
         if (Handle == 0)
         {
-            return FALSE;
-        }
-        /* Pended again: bounded, so that a callout that always pends cannot hold the operation
-           forever */
-        if (++Repends > WFP_PEND_MAX_REPENDS)
-        {
-            WfpPendCancelEndpoint(Flow->EndpointId);
             return FALSE;
         }
     }
@@ -943,14 +982,15 @@ WfpShimFinishConnectWait(
 {
     WFP_PEND_OUTCOME Outcome;
     WFP_PEND_VERDICT Verdict;
+    WFP_PEND_RESUME Resume;
     UINT64 Handle;
 
-    Outcome = WfpPendWait(Wait->Handle, FALSE, &Verdict);
+    Outcome = WfpPendWait(Wait->Handle, FALSE, &Verdict, &Resume);
     switch (Outcome)
     {
         case WfpPendCompleted:
         case WfpPendReauthorize:
-            if (WfpClassifyAgain(Flow, Outcome, &Verdict, &Handle))
+            if (WfpClassifyAgain(Flow, Outcome, &Verdict, &Resume, &Handle))
             {
                 return WfpShimConnectPermit;
             }
@@ -958,13 +998,8 @@ WfpShimFinishConnectWait(
             {
                 return WfpShimConnectBlock;
             }
-            /* Pended again: bounded, so that a callout that always pends cannot hold the connect
-               forever */
-            if (++Wait->Repends > WFP_PEND_MAX_REPENDS)
-            {
-                WfpPendCancelEndpoint(Flow->EndpointId);
-                return WfpShimConnectBlock;
-            }
+            /* Pended again (within the bound WfpClassifyAgain keeps) */
+            Wait->Repends = Resume.Repends;
             Wait->Handle = Handle;
             if (WfpPendAttach(Handle, &Wait->Waiter))
             {

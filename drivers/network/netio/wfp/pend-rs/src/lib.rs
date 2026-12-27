@@ -136,7 +136,16 @@ struct Entry {
     reason: u8,
     /// The engine attached its waiter (signalled or polling).
     attached: u8,
+    /// The classify that acquired this handle has returned: it can no longer be pended.
+    sealed: u8,
+    /// Opaque engine state carried from the classification that pended to the one that resumes
+    /// it (the verdicts completed so far). Only the engine reads or writes it, while it holds
+    /// the entry.
+    resume: [u64; RESUME_WORDS],
 }
+
+/// Words of `Entry::resume`.
+pub const RESUME_WORDS: usize = 16;
 
 const EMPTY: Entry = Entry {
     key: EMPTY_KEY,
@@ -151,6 +160,8 @@ const EMPTY: Entry = Entry {
     holders: 0,
     reason: REASON_NONE,
     attached: 0,
+    sealed: 0,
+    resume: [0; RESUME_WORDS],
 };
 
 impl Entry {
@@ -429,7 +440,7 @@ pub unsafe extern "C" fn wfp_pend_classify(table: *mut u8, handle: u64, now: u64
     };
     match t.lookup(handle) {
         Some(e) if e.kind == KIND_CLASSIFY && e.state == STATE_ACQUIRED && e.holders & HOLD_HANDLE != 0 => {
-            if e.key.flags & KEY_CAN_PEND == 0 {
+            if e.key.flags & KEY_CAN_PEND == 0 || e.sealed != 0 {
                 return STATUS_FWP_CANNOT_PEND;
             }
             e.state = STATE_PENDED;
@@ -656,6 +667,58 @@ pub unsafe extern "C" fn wfp_pend_detach_waiter(table: *mut u8, handle: u64) -> 
         Some(e) if e.holders & HOLD_ENGINE != 0 => {
             // SAFETY: `used` points into the header, disjoint from the entry slice.
             Table::drop_hold(&mut *used, e, HOLD_ENGINE);
+            STATUS_SUCCESS
+        }
+        Some(_) => STATUS_INVALID_DEVICE_STATE,
+        None => STATUS_INVALID_HANDLE,
+    }
+}
+
+/// The classify that acquired `handle` returned without pending it: from now on
+/// `wfp_pend_classify` refuses it, since nobody would read its verdict. The callout still
+/// releases the handle.
+///
+/// # Safety
+/// See `view`.
+#[no_mangle]
+pub unsafe extern "C" fn wfp_pend_seal(table: *mut u8, handle: u64) -> i32 {
+    let mut t = match view(table) {
+        Some(t) => t,
+        None => return STATUS_INVALID_PARAMETER,
+    };
+    match t.lookup(handle) {
+        Some(e) if e.kind == KIND_CLASSIFY && e.state == STATE_ACQUIRED => {
+            e.sealed = 1;
+            STATUS_SUCCESS
+        }
+        Some(_) => STATUS_INVALID_DEVICE_STATE,
+        None => STATUS_INVALID_HANDLE,
+    }
+}
+
+/// Store (`store` true) or load the engine's resume state of an entry the engine holds.
+/// `words` must be `RESUME_WORDS`.
+///
+/// # Safety
+/// See `view`; `data` must be valid for `words` u64 reads (store) or writes (load).
+#[no_mangle]
+pub unsafe extern "C" fn wfp_pend_resume(table: *mut u8, handle: u64, data: *mut u64, words: u32, store: u8) -> i32 {
+    let mut t = match view(table) {
+        Some(t) => t,
+        None => return STATUS_INVALID_PARAMETER,
+    };
+    if data.is_null() || words as usize != RESUME_WORDS {
+        return STATUS_INVALID_PARAMETER;
+    }
+    // SAFETY: the caller guarantees `data` covers RESUME_WORDS words; it is not inside the table.
+    let buffer = core::slice::from_raw_parts_mut(data, RESUME_WORDS);
+    match t.lookup(handle) {
+        Some(e) if e.holders & HOLD_ENGINE != 0 => {
+            if store != 0 {
+                e.resume.copy_from_slice(buffer);
+            } else {
+                buffer.copy_from_slice(&e.resume);
+            }
             STATUS_SUCCESS
         }
         Some(_) => STATUS_INVALID_DEVICE_STATE,
@@ -912,6 +975,63 @@ mod tests {
             // the handle is dead now: every call is a no-op error
             assert_eq!(complete(t, h, KIND_CLASSIFY, 1, 0, 6, &mut w), STATUS_INVALID_HANDLE);
             assert_eq!(wfp_pend_release(t, h), STATUS_INVALID_HANDLE);
+        }
+    }
+
+    /// Pending after the classify returned is refused, and the handle is still freed by release.
+    #[test]
+    fn sealed_handle_cannot_pend() {
+        let mut b = Buf::new(2);
+        let t = b.ptr();
+        unsafe {
+            let h = acquire(t, &key(1, 9));
+            assert_eq!(wfp_pend_seal(t, h), STATUS_SUCCESS);
+            assert_eq!(wfp_pend_classify(t, h, 0, 0), STATUS_FWP_CANNOT_PEND);
+            assert_eq!(wfp_pend_release(t, h), STATUS_SUCCESS);
+            assert_eq!(wfp_pend_used(t), 0);
+            // a pended handle cannot be sealed
+            let h = acquire(t, &key(1, 9));
+            assert_eq!(wfp_pend_classify(t, h, 0, 0), STATUS_SUCCESS);
+            assert_eq!(wfp_pend_seal(t, h), STATUS_INVALID_DEVICE_STATE);
+        }
+    }
+
+    /// Resume state round-trips while the engine holds the entry, starts zeroed, and is gone with it.
+    #[test]
+    fn resume_state_follows_the_engine_hold() {
+        let mut b = Buf::new(2);
+        let t = b.ptr();
+        unsafe {
+            let mut data = [0u64; RESUME_WORDS];
+            let h = acquire(t, &key(1, 9));
+            // acquired only: no engine hold yet
+            assert_eq!(wfp_pend_resume(t, h, data.as_mut_ptr(), RESUME_WORDS as u32, 0), STATUS_INVALID_DEVICE_STATE);
+            assert_eq!(wfp_pend_classify(t, h, 0, 0), STATUS_SUCCESS);
+            data[0] = 7;
+            data[RESUME_WORDS - 1] = 9;
+            assert_eq!(wfp_pend_resume(t, h, data.as_mut_ptr(), RESUME_WORDS as u32, 0), STATUS_SUCCESS);
+            assert_eq!(data, [0u64; RESUME_WORDS]);
+            data[0] = 7;
+            data[RESUME_WORDS - 1] = 9;
+            assert_eq!(wfp_pend_resume(t, h, data.as_mut_ptr(), RESUME_WORDS as u32, 1), STATUS_SUCCESS);
+            let mut out = [0u64; RESUME_WORDS];
+            assert_eq!(wfp_pend_resume(t, h, out.as_mut_ptr(), RESUME_WORDS as u32, 0), STATUS_SUCCESS);
+            assert_eq!(out, data);
+            assert_eq!(wfp_pend_resume(t, h, out.as_mut_ptr(), 3, 0), STATUS_INVALID_PARAMETER);
+            assert_eq!(wfp_pend_detach_waiter(t, h), STATUS_SUCCESS);
+            assert_eq!(wfp_pend_resume(t, h, out.as_mut_ptr(), RESUME_WORDS as u32, 0), STATUS_INVALID_DEVICE_STATE);
+            assert_eq!(wfp_pend_release(t, h), STATUS_SUCCESS);
+            let mut w = 0usize;
+            assert_eq!(complete(t, h, KIND_CLASSIFY, 1, 0, 1, &mut w), STATUS_SUCCESS);
+            assert_eq!(wfp_pend_used(t), 0);
+            // the next user of the slot starts from zero
+            let h2 = acquire(t, &key(1, 9));
+            let h2b = acquire(t, &key(1, 9));
+            for h in [h2, h2b] {
+                assert_eq!(wfp_pend_classify(t, h, 0, 0), STATUS_SUCCESS);
+                assert_eq!(wfp_pend_resume(t, h, out.as_mut_ptr(), RESUME_WORDS as u32, 0), STATUS_SUCCESS);
+                assert_eq!(out, [0u64; RESUME_WORDS]);
+            }
         }
     }
 

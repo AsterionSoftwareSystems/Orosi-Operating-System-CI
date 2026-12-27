@@ -431,6 +431,84 @@ WfpDatagramLayerData(
     return Data->Packet != NULL ? Data->Packet->NetBufferList : NULL;
 }
 
+/* A copy of the token's user, groups, restricted SIDs and privileges in nonpaged memory, as a
+   TOKEN_ACCESS_INFORMATION: the ALE_USER_ID value, checked against filter conditions at any IRQL */
+static
+BOOLEAN
+WfpCaptureTokenAccess(
+    _In_ PACCESS_TOKEN Token,
+    _Inout_ PWFP_SHIM_IDENTITY Identity)
+{
+    PTOKEN_GROUPS_AND_PRIVILEGES Source, Copy;
+    PTOKEN_PRIVILEGES Privileges;
+    SIZE_T Length, PrivilegesOffset;
+    LONG_PTR Delta;
+    ULONG Index;
+
+    if (!NT_SUCCESS(SeQueryInformationToken(Token, TokenGroupsAndPrivileges, (PVOID *)&Source)))
+    {
+        return FALSE;
+    }
+    if (Source->SidCount == 0)
+    {
+        ExFreePool(Source);
+        return FALSE;
+    }
+
+    Length = sizeof(*Source) + Source->SidLength + Source->RestrictedSidLength + Source->PrivilegeLength;
+    PrivilegesOffset = ALIGN_UP_BY(Length, sizeof(ULONG_PTR));
+    Copy = ExAllocatePoolWithTag(NonPagedPoolNx,
+                                 PrivilegesOffset + FIELD_OFFSET(TOKEN_PRIVILEGES, Privileges[Source->PrivilegeCount]),
+                                 WFP_TAG);
+    if (Copy == NULL)
+    {
+        ExFreePool(Source);
+        return FALSE;
+    }
+
+    /* The block is self-contained: move it, then rebase its pointers */
+    RtlCopyMemory(Copy, Source, Length);
+    Delta = (PUCHAR)Copy - (PUCHAR)Source;
+    Copy->Sids = (PSID_AND_ATTRIBUTES)((PUCHAR)Source->Sids + Delta);
+    for (Index = 0; Index < Copy->SidCount; Index++)
+    {
+        Copy->Sids[Index].Sid = (PSID)((PUCHAR)Source->Sids[Index].Sid + Delta);
+    }
+    if (Copy->RestrictedSidCount != 0)
+    {
+        Copy->RestrictedSids = (PSID_AND_ATTRIBUTES)((PUCHAR)Source->RestrictedSids + Delta);
+        for (Index = 0; Index < Copy->RestrictedSidCount; Index++)
+        {
+            Copy->RestrictedSids[Index].Sid = (PSID)((PUCHAR)Source->RestrictedSids[Index].Sid + Delta);
+        }
+    }
+    Privileges = (PTOKEN_PRIVILEGES)((PUCHAR)Copy + PrivilegesOffset);
+    Privileges->PrivilegeCount = Source->PrivilegeCount;
+    RtlCopyMemory(Privileges->Privileges, Source->Privileges,
+                  Source->PrivilegeCount * sizeof(LUID_AND_ATTRIBUTES));
+    ExFreePool(Source);
+
+    Identity->AccessStorage = Copy;
+    Identity->SidHash.SidCount = Copy->SidCount;
+    Identity->SidHash.SidAttr = Copy->Sids;
+    Identity->Access.SidHash = &Identity->SidHash;
+    if (Copy->RestrictedSidCount != 0)
+    {
+        Identity->RestrictedSidHash.SidCount = Copy->RestrictedSidCount;
+        Identity->RestrictedSidHash.SidAttr = Copy->RestrictedSids;
+        Identity->Access.RestrictedSidHash = &Identity->RestrictedSidHash;
+        Identity->Access.Flags |= TOKEN_IS_RESTRICTED;
+    }
+    Identity->Access.Privileges = Privileges;
+    Identity->Access.AuthenticationId = Copy->AuthenticationId;
+    Identity->Access.TokenType = SeTokenType(Token);
+    Identity->AccessBlob.size = sizeof(Identity->Access);
+    Identity->AccessBlob.data = (UINT8 *)&Identity->Access;
+    /* The token's user comes first */
+    Identity->UserSid = Copy->Sids[0].Sid;
+    return TRUE;
+}
+
 PWFP_SHIM_IDENTITY
 NTAPI
 WfpShimCaptureIdentity(VOID)
@@ -438,9 +516,8 @@ WfpShimCaptureIdentity(VOID)
     PEPROCESS Process = PsGetCurrentProcess();
     PUNICODE_STRING ImageName = NULL;
     PACCESS_TOKEN Token;
-    PTOKEN_USER User = NULL;
     PWFP_SHIM_IDENTITY Identity;
-    SIZE_T PathBytes = 0, PathSpace, SidBytes = 0;
+    SIZE_T PathBytes = 0;
     PWCHAR Path;
     ULONG Index;
 
@@ -453,10 +530,6 @@ WfpShimCaptureIdentity(VOID)
     {
         return NULL;
     }
-    if (!NT_SUCCESS(SeQueryInformationToken(Token, TokenUser, (PVOID *)&User)))
-    {
-        User = NULL;
-    }
     if (!NT_SUCCESS(SeLocateProcessImageName(Process, &ImageName)))
     {
         ImageName = NULL;
@@ -465,13 +538,8 @@ WfpShimCaptureIdentity(VOID)
     {
         PathBytes = ImageName->Length + sizeof(WCHAR);
     }
-    PathSpace = ALIGN_UP_BY(PathBytes, sizeof(ULONG_PTR));
-    if (User != NULL)
-    {
-        SidBytes = RtlLengthSid(User->User.Sid);
-    }
 
-    Identity = ExAllocatePoolWithTag(NonPagedPoolNx, sizeof(*Identity) + PathSpace + SidBytes, WFP_TAG);
+    Identity = ExAllocatePoolWithTag(NonPagedPoolNx, sizeof(*Identity) + PathBytes, WFP_TAG);
     if (Identity != NULL)
     {
         RtlZeroMemory(Identity, sizeof(*Identity));
@@ -481,8 +549,6 @@ WfpShimCaptureIdentity(VOID)
         {
             Identity->SessionId = 0;
         }
-        Identity->Token = Token;
-        Token = NULL;
         if (PathBytes != 0)
         {
             Path = (PWCHAR)(Identity + 1);
@@ -494,20 +560,15 @@ WfpShimCaptureIdentity(VOID)
             Identity->AppId.size = (UINT32)PathBytes;
             Identity->AppId.data = (UINT8 *)Path;
         }
-        if (SidBytes != 0)
-        {
-            Identity->UserSid = (PSID)((PUCHAR)(Identity + 1) + PathSpace);
-            RtlCopySid((ULONG)SidBytes, Identity->UserSid, User->User.Sid);
-        }
+        /* Without it ALE_USER_ID is absent, and conditions on it do not match */
+        WfpCaptureTokenAccess(Token, Identity);
+        Identity->Token = Token;
+        Token = NULL;
     }
 
     if (Token != NULL)
     {
         PsDereferencePrimaryToken(Token);
-    }
-    if (User != NULL)
-    {
-        ExFreePool(User);
     }
     if (ImageName != NULL)
     {
@@ -531,9 +592,171 @@ WfpShimDereferenceIdentity(
 {
     if (Identity != NULL && InterlockedDecrement(&Identity->References) == 0)
     {
+        if (Identity->AccessStorage != NULL)
+        {
+            ExFreePoolWithTag(Identity->AccessStorage, WFP_TAG);
+        }
         PsDereferencePrimaryToken(Identity->Token);
         ExFreePoolWithTag(Identity, WFP_TAG);
     }
+}
+
+#ifndef SE_GROUP_ENABLED
+#define SE_GROUP_ENABLED 0x00000004L
+#endif
+#ifndef SE_GROUP_USE_FOR_DENY_ONLY
+#define SE_GROUP_USE_FOR_DENY_ONLY 0x00000010L
+#endif
+
+/* The Rtl SID helpers are pageable; classification can run at DISPATCH_LEVEL */
+static
+BOOLEAN
+WfpSidEqual(
+    _In_ const SID *Left,
+    _In_ const SID *Right,
+    _In_ SIZE_T RightSpace)
+{
+    SIZE_T Length = FIELD_OFFSET(SID, SubAuthority[Right->SubAuthorityCount]);
+
+    return RightSpace >= FIELD_OFFSET(SID, SubAuthority) && Length <= RightSpace &&
+           Left->SubAuthorityCount == Right->SubAuthorityCount &&
+           RtlCompareMemory(Left, Right, Length) == Length;
+}
+
+static
+BOOLEAN
+WfpSidListed(
+    _In_ const SID_AND_ATTRIBUTES_HASH *Sids,
+    _In_ BOOLEAN AllEnabled,
+    _In_ BOOLEAN ForDeny,
+    _In_ const SID *Sid,
+    _In_ SIZE_T SidSpace)
+{
+    ULONG Index, Attributes;
+    BOOLEAN Usable;
+
+    for (Index = 0; Index < Sids->SidCount; Index++)
+    {
+        Attributes = Sids->SidAttr[Index].Attributes;
+        /* The user comes first and carries no SE_GROUP_ENABLED: it counts unless marked deny-only.
+           Deny-only SIDs count for deny entries only. */
+        Usable = AllEnabled ||
+                 (Attributes & SE_GROUP_ENABLED) != 0 ||
+                 (Index == 0 && !(Attributes & SE_GROUP_USE_FOR_DENY_ONLY)) ||
+                 (ForDeny && (Attributes & SE_GROUP_USE_FOR_DENY_ONLY));
+        if (!Usable)
+        {
+            continue;
+        }
+        if (WfpSidEqual(Sids->SidAttr[Index].Sid, Sid, SidSpace))
+        {
+            return TRUE;
+        }
+    }
+    return FALSE;
+}
+
+/* Walks a DACL validated when the filter was added, in order: the first ACE that decides the
+   desired access wins */
+static
+BOOLEAN
+WfpDaclGrants(
+    _In_opt_ const ACL *Dacl,
+    _In_ const SID_AND_ATTRIBUTES_HASH *Sids,
+    _In_ BOOLEAN AllEnabled,
+    _In_ ACCESS_MASK Desired)
+{
+    const ACE_HEADER *Ace;
+    const UCHAR *End;
+    ACCESS_MASK Mask, Granted = 0;
+    const SID *Sid;
+    ULONG Index;
+
+    if (Dacl == NULL)
+    {
+        return TRUE;
+    }
+
+    End = (const UCHAR *)Dacl + Dacl->AclSize;
+    Ace = (const ACE_HEADER *)(Dacl + 1);
+    for (Index = 0; Index < Dacl->AceCount; Index++)
+    {
+        if ((const UCHAR *)Ace + sizeof(ACE_HEADER) > End || Ace->AceSize < sizeof(ACE_HEADER) ||
+            (const UCHAR *)Ace + Ace->AceSize > End)
+        {
+            break;
+        }
+        if (!(Ace->AceFlags & INHERIT_ONLY_ACE) &&
+            (Ace->AceType == ACCESS_ALLOWED_ACE_TYPE || Ace->AceType == ACCESS_DENIED_ACE_TYPE) &&
+            Ace->AceSize >= FIELD_OFFSET(ACCESS_ALLOWED_ACE, SidStart) + FIELD_OFFSET(SID, SubAuthority))
+        {
+            Mask = ((const ACCESS_ALLOWED_ACE *)Ace)->Mask;
+            if (Mask & GENERIC_ALL)
+            {
+                Mask |= Desired;
+            }
+            Sid = (const SID *)&((const ACCESS_ALLOWED_ACE *)Ace)->SidStart;
+            if ((Mask & Desired & ~Granted) != 0 &&
+                WfpSidListed(Sids, AllEnabled, Ace->AceType == ACCESS_DENIED_ACE_TYPE, Sid,
+                             Ace->AceSize - FIELD_OFFSET(ACCESS_ALLOWED_ACE, SidStart)))
+            {
+                if (Ace->AceType == ACCESS_DENIED_ACE_TYPE)
+                {
+                    return FALSE;
+                }
+                Granted |= Mask & Desired;
+                if (Granted == Desired)
+                {
+                    return TRUE;
+                }
+            }
+        }
+        Ace = (const ACE_HEADER *)((const UCHAR *)Ace + Ace->AceSize);
+    }
+    return FALSE;
+}
+
+/* An ALE_USER_ID condition matches when the security descriptor grants FWP_ACTRL_MATCH_FILTER
+   to the classified user. A restricted token must also pass with its restricting SIDs. */
+BOOLEAN
+WfpUserMatchesSecurityDescriptor(
+    _In_ const FWP_BYTE_BLOB *TokenAccess,
+    _In_ const FWP_BYTE_BLOB *SecurityDescriptor)
+{
+    const TOKEN_ACCESS_INFORMATION *Access;
+    const SECURITY_DESCRIPTOR_RELATIVE *Sd;
+    const ACL *Dacl = NULL;
+
+    if (TokenAccess->size != sizeof(TOKEN_ACCESS_INFORMATION) || TokenAccess->data == NULL ||
+        SecurityDescriptor->size < sizeof(SECURITY_DESCRIPTOR_RELATIVE))
+    {
+        return FALSE;
+    }
+    Access = (const TOKEN_ACCESS_INFORMATION *)TokenAccess->data;
+    Sd = (const SECURITY_DESCRIPTOR_RELATIVE *)SecurityDescriptor->data;
+    if (Access->SidHash == NULL || !(Sd->Control & SE_SELF_RELATIVE))
+    {
+        return FALSE;
+    }
+    if ((Sd->Control & SE_DACL_PRESENT) && Sd->Dacl != 0)
+    {
+        if (Sd->Dacl > SecurityDescriptor->size - sizeof(ACL))
+        {
+            return FALSE;
+        }
+        Dacl = (const ACL *)((const UCHAR *)Sd + Sd->Dacl);
+        if (Dacl->AclSize > SecurityDescriptor->size - Sd->Dacl)
+        {
+            return FALSE;
+        }
+    }
+
+    if (!WfpDaclGrants(Dacl, Access->SidHash, FALSE, FWP_ACTRL_MATCH_FILTER))
+    {
+        return FALSE;
+    }
+    return Access->RestrictedSidHash == NULL ||
+           WfpDaclGrants(Dacl, Access->RestrictedSidHash, TRUE, FWP_ACTRL_MATCH_FILTER);
 }
 
 /* App id and process id of a classification: from the identity captured when the endpoint was
@@ -592,6 +815,19 @@ WfpGetProcessPath(
     }
     ExFreePool(ImageName);
     return Path->data != NULL;
+}
+
+static
+VOID
+WfpSetUserId(
+    _Out_ FWPS_INCOMING_VALUE0 *Value,
+    _In_opt_ PWFP_SHIM_IDENTITY Identity)
+{
+    if (Identity != NULL && Identity->AccessBlob.data != NULL)
+    {
+        Value->value.type = FWP_TOKEN_ACCESS_INFORMATION_TYPE;
+        Value->value.tokenAccessInformation = &Identity->AccessBlob;
+    }
 }
 
 static
@@ -662,6 +898,7 @@ WfpClassifyFlowEstablished(
         Values[FWPS_FIELD_ALE_FLOW_ESTABLISHED_V4_ALE_APP_ID].value.type = FWP_BYTE_BLOB_TYPE;
         Values[FWPS_FIELD_ALE_FLOW_ESTABLISHED_V4_ALE_APP_ID].value.byteBlob = &ProcessPath;
     }
+    WfpSetUserId(&Values[FWPS_FIELD_ALE_FLOW_ESTABLISHED_V4_ALE_USER_ID], Flow->Identity);
 
     WfpClassify(FWPS_LAYER_ALE_FLOW_ESTABLISHED_V4,
                 Values,
@@ -682,6 +919,7 @@ WfpAuthorize(
     _Inout_updates_(ValueCount) FWPS_INCOMING_VALUE0 *Values,
     _In_ ULONG ValueCount,
     _In_ ULONG AppIdField,
+    _In_ ULONG UserIdField,
     _In_ ULONG64 EndpointId,
     _In_opt_ HANDLE ProcessId,
     _In_opt_ PWFP_SHIM_IDENTITY Identity,
@@ -710,6 +948,7 @@ WfpAuthorize(
         Values[AppIdField].value.type = FWP_BYTE_BLOB_TYPE;
         Values[AppIdField].value.byteBlob = &ProcessPath;
     }
+    WfpSetUserId(&Values[UserIdField], Identity);
 
     if (Context != NULL && Context->CanPend)
     {
@@ -768,6 +1007,7 @@ WfpShimAuthorizeBind(
                         Values,
                         FWPS_FIELD_ALE_RESOURCE_ASSIGNMENT_V4_MAX,
                         FWPS_FIELD_ALE_RESOURCE_ASSIGNMENT_V4_ALE_APP_ID,
+                        FWPS_FIELD_ALE_RESOURCE_ASSIGNMENT_V4_ALE_USER_ID,
                         Endpoint->EndpointId,
                         Endpoint->ProcessId,
                         Endpoint->Identity,
@@ -805,6 +1045,7 @@ WfpShimAuthorizeListen(
                         Values,
                         FWPS_FIELD_ALE_AUTH_LISTEN_V4_MAX,
                         FWPS_FIELD_ALE_AUTH_LISTEN_V4_ALE_APP_ID,
+                        FWPS_FIELD_ALE_AUTH_LISTEN_V4_ALE_USER_ID,
                         Endpoint->EndpointId,
                         Endpoint->ProcessId,
                         Endpoint->Identity,
@@ -844,6 +1085,7 @@ WfpAuthorizeConnect(
                         Values,
                         FWPS_FIELD_ALE_AUTH_CONNECT_V4_MAX,
                         FWPS_FIELD_ALE_AUTH_CONNECT_V4_ALE_APP_ID,
+                        FWPS_FIELD_ALE_AUTH_CONNECT_V4_ALE_USER_ID,
                         Flow->EndpointId,
                         Flow->ProcessId,
                         Flow->Identity,
@@ -882,6 +1124,7 @@ WfpAuthorizeRecvAccept(
                         Values,
                         FWPS_FIELD_ALE_AUTH_RECV_ACCEPT_V4_MAX,
                         FWPS_FIELD_ALE_AUTH_RECV_ACCEPT_V4_ALE_APP_ID,
+                        FWPS_FIELD_ALE_AUTH_RECV_ACCEPT_V4_ALE_USER_ID,
                         Flow->EndpointId,
                         Flow->ProcessId,
                         Flow->Identity,

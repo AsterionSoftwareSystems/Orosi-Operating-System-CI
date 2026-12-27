@@ -26,6 +26,7 @@ static HANDLE EngineHandle;
 static UINT32 ConnectCalloutId, AcceptCalloutId;
 static KSPIN_LOCK RecordLock;
 static WFPIDENT_RECORD Records[WFPIDENT_CASES];
+static UINT64 UserFilterId;
 
 static
 VOID
@@ -255,6 +256,7 @@ static
 VOID
 TestTeardown(VOID)
 {
+    UserFilterId = 0;
     if (EngineHandle != NULL)
     {
         FwpmEngineClose0(EngineHandle);
@@ -270,6 +272,153 @@ TestTeardown(VOID)
         FwpsCalloutUnregisterById0(AcceptCalloutId);
         AcceptCalloutId = 0;
     }
+}
+
+typedef struct _ACE_SPEC
+{
+    BOOLEAN Deny;
+    PSID Sid;
+} ACE_SPEC;
+
+/* A self-relative descriptor with only a DACL granting or denying FWP_ACTRL_MATCH_FILTER */
+static
+ULONG
+BuildSd(
+    _Out_writes_bytes_(Space) PUCHAR Buffer,
+    _In_ ULONG Space,
+    _In_reads_(Count) const ACE_SPEC *Aces,
+    _In_ ULONG Count)
+{
+    PISECURITY_DESCRIPTOR_RELATIVE Sd = (PISECURITY_DESCRIPTOR_RELATIVE)Buffer;
+    PACL Acl = (PACL)(Sd + 1);
+    ULONG AclSize = sizeof(ACL), Index;
+
+    for (Index = 0; Index < Count; Index++)
+    {
+        AclSize += sizeof(ACCESS_ALLOWED_ACE) - sizeof(ULONG) + RtlLengthSid(Aces[Index].Sid);
+    }
+    if (sizeof(*Sd) + AclSize > Space)
+    {
+        return 0;
+    }
+    RtlZeroMemory(Buffer, sizeof(*Sd) + AclSize);
+    Sd->Revision = SECURITY_DESCRIPTOR_REVISION;
+    Sd->Control = SE_SELF_RELATIVE | SE_DACL_PRESENT;
+    Sd->Dacl = sizeof(*Sd);
+    ok_eq_hex(RtlCreateAcl(Acl, AclSize, ACL_REVISION), STATUS_SUCCESS);
+    for (Index = 0; Index < Count; Index++)
+    {
+        if (Aces[Index].Deny)
+        {
+            ok_eq_hex(RtlAddAccessDeniedAce(Acl, ACL_REVISION, FWP_ACTRL_MATCH_FILTER, Aces[Index].Sid), STATUS_SUCCESS);
+        }
+        else
+        {
+            ok_eq_hex(RtlAddAccessAllowedAce(Acl, ACL_REVISION, FWP_ACTRL_MATCH_FILTER, Aces[Index].Sid), STATUS_SUCCESS);
+        }
+    }
+    return sizeof(*Sd) + AclSize;
+}
+
+static
+NTSTATUS
+SetUserFilter(
+    _In_ ULONG Case)
+{
+    static SID_IDENTIFIER_AUTHORITY WorldAuthority = SECURITY_WORLD_SID_AUTHORITY;
+    static SID_IDENTIFIER_AUTHORITY NtAuthority = SECURITY_NT_AUTHORITY;
+    ULONG EveryoneBuffer[4], StrangerBuffer[8];
+    PSID Everyone = (PSID)EveryoneBuffer, Stranger = (PSID)StrangerBuffer;
+    ACE_SPEC Aces[2];
+    UCHAR SdBuffer[128];
+    FWP_BYTE_BLOB SdBlob;
+    FWPM_FILTER_CONDITION0 Conditions[3];
+    FWPM_FILTER0 Filter;
+    ULONG AceCount = 1;
+    NTSTATUS Status;
+
+    if (UserFilterId != 0)
+    {
+        ok_eq_hex(FwpmFilterDeleteById0(EngineHandle, UserFilterId), STATUS_SUCCESS);
+        UserFilterId = 0;
+    }
+    if (Case == WFPIDENT_USER_NONE)
+    {
+        return STATUS_SUCCESS;
+    }
+
+    RtlInitializeSid(Everyone, &WorldAuthority, 1);
+    *RtlSubAuthoritySid(Everyone, 0) = SECURITY_WORLD_RID;
+    /* A domain account no test machine has */
+    RtlInitializeSid(Stranger, &NtAuthority, 5);
+    *RtlSubAuthoritySid(Stranger, 0) = SECURITY_NT_NON_UNIQUE;
+    *RtlSubAuthoritySid(Stranger, 1) = 1111;
+    *RtlSubAuthoritySid(Stranger, 2) = 2222;
+    *RtlSubAuthoritySid(Stranger, 3) = 3333;
+    *RtlSubAuthoritySid(Stranger, 4) = 4444;
+
+    Aces[0].Deny = FALSE;
+    Aces[0].Sid = Everyone;
+    switch (Case)
+    {
+        case WFPIDENT_USER_TCP_STRANGER:
+        case WFPIDENT_USER_TCP_NOT_STRANGER:
+            Aces[0].Sid = Stranger;
+            break;
+        case WFPIDENT_USER_TCP_DENY_FIRST:
+            Aces[0].Deny = TRUE;
+            Aces[1].Deny = FALSE;
+            Aces[1].Sid = Everyone;
+            AceCount = 2;
+            break;
+    }
+    SdBlob.size = BuildSd(SdBuffer, sizeof(SdBuffer), Aces, AceCount);
+    SdBlob.data = SdBuffer;
+    if (Case == WFPIDENT_USER_INVALID_SD)
+    {
+        /* Not a descriptor: the DACL offset points past the end */
+        ((PISECURITY_DESCRIPTOR_RELATIVE)SdBuffer)->Dacl = sizeof(SdBuffer) * 2;
+    }
+
+    RtlZeroMemory(&Filter, sizeof(Filter));
+    RtlZeroMemory(Conditions, sizeof(Conditions));
+    Filter.displayData.name = L"LiberNT WFP identity test user filter";
+    Filter.action.type = FWP_ACTION_BLOCK;
+    Filter.subLayerKey = IDENT_SUBLAYER;
+    Filter.weight.type = FWP_EMPTY;
+    Conditions[0].fieldKey = FWPM_CONDITION_IP_PROTOCOL;
+    Conditions[0].matchType = FWP_MATCH_EQUAL;
+    Conditions[0].conditionValue.type = FWP_UINT8;
+    Conditions[1].matchType = FWP_MATCH_EQUAL;
+    Conditions[1].conditionValue.type = FWP_UINT16;
+    if (Case == WFPIDENT_USER_UDP_EVERYONE)
+    {
+        Filter.layerKey = FWPM_LAYER_ALE_AUTH_RECV_ACCEPT_V4;
+        Conditions[0].conditionValue.uint8 = IPPROTO_UDP;
+        Conditions[1].fieldKey = FWPM_CONDITION_IP_LOCAL_PORT;
+        Conditions[1].conditionValue.uint16 = WFPIDENT_USER_UDP_PORT;
+    }
+    else
+    {
+        Filter.layerKey = FWPM_LAYER_ALE_AUTH_CONNECT_V4;
+        Conditions[0].conditionValue.uint8 = IPPROTO_TCP;
+        Conditions[1].fieldKey = FWPM_CONDITION_IP_REMOTE_PORT;
+        Conditions[1].conditionValue.uint16 = WFPIDENT_USER_TCP_PORT;
+    }
+    Conditions[2].fieldKey = FWPM_CONDITION_ALE_USER_ID;
+    Conditions[2].matchType = Case == WFPIDENT_USER_TCP_NOT_STRANGER ? FWP_MATCH_NOT_EQUAL :
+                              Case == WFPIDENT_USER_RANGE_MATCH ? FWP_MATCH_GREATER : FWP_MATCH_EQUAL;
+    Conditions[2].conditionValue.type = FWP_SECURITY_DESCRIPTOR_TYPE;
+    Conditions[2].conditionValue.sd = &SdBlob;
+    Filter.numFilterConditions = 3;
+    Filter.filterCondition = Conditions;
+
+    Status = FwpmFilterAdd0(EngineHandle, &Filter, NULL, &UserFilterId);
+    if (!NT_SUCCESS(Status))
+    {
+        UserFilterId = 0;
+    }
+    return Status;
 }
 
 NTSTATUS
@@ -333,6 +482,14 @@ TestMessageHandler(
             RtlCopyMemory(Buffer, Records, sizeof(Records));
             KeReleaseSpinLock(&RecordLock, OldIrql);
             *OutLength = sizeof(Records);
+            break;
+        case IOCTL_WFPIDENT_USER:
+            if (Buffer == NULL || InLength < sizeof(ULONG) || *OutLength < sizeof(NTSTATUS))
+            {
+                return STATUS_INVALID_PARAMETER;
+            }
+            *(PNTSTATUS)Buffer = SetUserFilter(*(PULONG)Buffer);
+            *OutLength = sizeof(NTSTATUS);
             break;
         case IOCTL_WFPIDENT_TEARDOWN:
             TestTeardown();

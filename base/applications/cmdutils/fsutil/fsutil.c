@@ -13,6 +13,7 @@ HandlerProc DirtyMain;
 HandlerProc FileMain;
 HandlerProc FsInfoMain;
 HandlerProc HardLinkMain;
+HandlerProc QuotaMain;
 HandlerProc ReparsePointMain;
 HandlerProc VolumeMain;
 static HandlerItem HandlersList[] =
@@ -22,6 +23,7 @@ static HandlerItem HandlersList[] =
     { FileMain, _T("file"), _T("File specific commands") },
     { FsInfoMain, _T("fsinfo"), _T("Gathers informations about file systems") },
     { HardLinkMain, _T("hardlink"), _T("Handles hard links") },
+    { QuotaMain, _T("quota"), _T("Manages disk quotas") },
     { ReparsePointMain, _T("reparsepoint"), _T("Handles reparse points") },
     { VolumeMain, _T("volume"), _T("Manages volumes") },
 };

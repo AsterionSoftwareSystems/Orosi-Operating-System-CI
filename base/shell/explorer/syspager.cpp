@@ -2305,40 +2305,24 @@ LRESULT CSysPagerWnd::OnEraseBackground(UINT uMsg, WPARAM wParam, LPARAM lParam,
 #define TRAY_NOTIFY_KEY \
     L"Software\\Classes\\Local Settings\\Software\\Microsoft\\Windows\\CurrentVersion\\TrayNotify"
 
-/* Programs read the notification area cache of the user without checking that it exists (the
- * Squirrel installers of Discord, Slack and other apps fail their install when it is missing), so
- * give the user an empty cache in the layout of Windows: a 20 byte header that lists no icon. */
+/* Programs read the notification area settings key of the user without checking that it exists (the
+ * Squirrel installers of Discord, Slack and other apps fail their install when it is missing). Windows 11
+ * has the key for a logged-on user, without the IconStreams and PastIconsStream values. */
 static VOID
-TrayEnsureIconStreams(VOID)
+TrayEnsureNotifyKey(VOID)
 {
-    static const BYTE EmptyStream[20] =
-    {
-        0x14, 0x00, 0x00, 0x00, /* header size */
-        0x07, 0x00, 0x00, 0x00, /* version */
-        0x01, 0x00, 0x01, 0x00,
-        0x00, 0x00, 0x00, 0x00, /* number of icons */
-        0x14, 0x00, 0x00, 0x00, /* offset of the first icon */
-    };
-    static PCWSTR const Values[] = { L"IconStreams", L"PastIconsStream" };
     HKEY hKey;
-    UINT i;
 
-    if (RegCreateKeyExW(HKEY_CURRENT_USER, TRAY_NOTIFY_KEY, 0, NULL, 0,
-                        KEY_QUERY_VALUE | KEY_SET_VALUE, NULL, &hKey, NULL) != ERROR_SUCCESS)
+    if (RegCreateKeyExW(HKEY_CURRENT_USER, TRAY_NOTIFY_KEY, 0, NULL, 0, KEY_QUERY_VALUE, NULL,
+                        &hKey, NULL) == ERROR_SUCCESS)
     {
-        return;
+        RegCloseKey(hKey);
     }
-    for (i = 0; i < _countof(Values); i++)
-    {
-        if (RegQueryValueExW(hKey, Values[i], NULL, NULL, NULL, NULL) == ERROR_FILE_NOT_FOUND)
-            RegSetValueExW(hKey, Values[i], 0, REG_BINARY, EmptyStream, sizeof(EmptyStream));
-    }
-    RegCloseKey(hKey);
 }
 
 LRESULT CSysPagerWnd::OnCreate(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled)
 {
-    TrayEnsureIconStreams();
+    TrayEnsureNotifyKey();
     CIconWatcher::Initialize(m_hWnd);
     Toolbar.Initialize(m_hWnd, &m_BalloonQueue, this);
 

@@ -11,6 +11,7 @@ list(APPEND SOURCE
      ntfsinit.c
      pagingfile.c
      pnp.c
+     quota.c
      read.c
      registry.c
      security.c

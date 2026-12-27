@@ -132,6 +132,26 @@ CompareIndexKey(
         }
         return STATUS_SUCCESS;
 
+    case ATTRDEF_COLLATION_SID:
+        /* A SID collates as its ULONGs, in order; when one is the start of the other, the shorter comes first */
+        if (Key->ValueLength < 8 || (Key->ValueLength % sizeof(ULONG)) != 0 ||
+            Entry->StreamLength < 8 || (Entry->StreamLength % sizeof(ULONG)) != 0)
+        {
+            return STATUS_FILE_CORRUPT_ERROR;
+        }
+        *Comparison = 0;
+        for (ULONG Offset = 0;
+             Offset < min(Key->ValueLength, (ULONG)Entry->StreamLength) && *Comparison == 0;
+             Offset += sizeof(ULONG))
+        {
+            *Comparison = CompareIndexUlongs(
+                ReadIndexKeyUlong(Key->Value + Offset),
+                ReadIndexKeyUlong(Entry->IndexStream + Offset));
+        }
+        if (*Comparison == 0 && Key->ValueLength != Entry->StreamLength)
+            *Comparison = Key->ValueLength < Entry->StreamLength ? -1 : 1;
+        return STATUS_SUCCESS;
+
     case ATTRDEF_COLLATION_ULONG_MULTI:
         if (Key->ValueLength == 0 ||
             Key->ValueLength % sizeof(ULONG) != 0 ||

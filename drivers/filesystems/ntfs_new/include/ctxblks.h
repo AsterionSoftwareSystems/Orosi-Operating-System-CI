@@ -455,6 +455,9 @@ typedef struct _FCB
     /* Directory entries already searched by FSCTL_FIND_FILES_BY_SID on this handle */
     ULONG FindSidNextEntry;
     BOOLEAN FindSidStarted;
+    /* The next owner id IRP_MJ_QUERY_QUOTA answers on this handle */
+    ULONG QuotaNextOwnerId;
+    BOOLEAN QuotaScanStarted;
 
     // Used for file name information;
     UNICODE_STRING FileName;

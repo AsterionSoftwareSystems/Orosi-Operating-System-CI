@@ -93,6 +93,8 @@ DriverEntry(_In_ PDRIVER_OBJECT DriverObject,
     DriverObject->MajorFunction[IRP_MJ_SET_INFORMATION]          = NtfsFsdSetInformation;
     DriverObject->MajorFunction[IRP_MJ_QUERY_EA]                 = NtfsFsdQueryEa;
     DriverObject->MajorFunction[IRP_MJ_SET_EA]                   = NtfsFsdSetEa;
+    DriverObject->MajorFunction[IRP_MJ_QUERY_QUOTA]              = NtfsFsdQueryQuota;
+    DriverObject->MajorFunction[IRP_MJ_SET_QUOTA]                = NtfsFsdSetQuota;
     DriverObject->MajorFunction[IRP_MJ_QUERY_SECURITY]           = NtfsFsdQuerySecurity;
     DriverObject->MajorFunction[IRP_MJ_SET_SECURITY]             = NtfsFsdSetSecurity;
     DriverObject->MajorFunction[IRP_MJ_FLUSH_BUFFERS]            = NtfsFsdFlushBuffers;

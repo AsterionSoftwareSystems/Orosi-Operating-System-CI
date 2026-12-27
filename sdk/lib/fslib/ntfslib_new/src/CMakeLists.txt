@@ -16,6 +16,7 @@ target_sources(ntfslib_new PRIVATE
     filerecord/read/compression.cpp
     filerecord/read/copy.cpp
     filerecord/read/ea.cpp
+    filerecord/read/quota.cpp
     filerecord/read/reparse.cpp
     filerecord/read/security.cpp
     filerecord/read/streams.cpp

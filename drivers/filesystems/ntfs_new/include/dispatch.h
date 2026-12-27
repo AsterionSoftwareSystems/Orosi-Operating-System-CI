@@ -332,6 +332,21 @@ NTAPI
 NtfsFsdSetEa(_In_   PDEVICE_OBJECT VolumeDeviceObject,
             _Inout_ PIRP Irp);
 
+// quota.c
+_Function_class_(IRP_MJ_QUERY_QUOTA)
+_Function_class_(DRIVER_DISPATCH)
+NTSTATUS
+NTAPI
+NtfsFsdQueryQuota(_In_   PDEVICE_OBJECT VolumeDeviceObject,
+                  _Inout_ PIRP Irp);
+
+_Function_class_(IRP_MJ_SET_QUOTA)
+_Function_class_(DRIVER_DISPATCH)
+NTSTATUS
+NTAPI
+NtfsFsdSetQuota(_In_   PDEVICE_OBJECT VolumeDeviceObject,
+                _Inout_ PIRP Irp);
+
 // io/security.c
 _Function_class_(IRP_MJ_QUERY_SECURITY)
 _Function_class_(DRIVER_DISPATCH)

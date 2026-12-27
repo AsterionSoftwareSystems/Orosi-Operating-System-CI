@@ -231,6 +231,27 @@ void * CDECL wined3d_swapchain_get_parent(const struct wined3d_swapchain *swapch
     return swapchain->parent;
 }
 
+#ifdef __REACTOS__
+/* A swapchain presents only inside its own window. DCX_USESTYLE would give a
+ * CS_PARENTDC child (a STATIC, for example) a DC clipped to its parent, and a
+ * present of a back buffer padded to the renderer's tile size would then draw
+ * below the window. Keep the clipping the window styles ask for. */
+static DWORD wined3d_swapchain_dc_flags(HWND window)
+{
+    LONG style = GetWindowLongW(window, GWL_STYLE);
+    DWORD flags = DCX_CACHE;
+
+    if (style & WS_CLIPSIBLINGS)
+        flags |= DCX_CLIPSIBLINGS;
+    if ((style & WS_CLIPCHILDREN) && !(style & WS_MINIMIZE))
+        flags |= DCX_CLIPCHILDREN;
+    return flags;
+}
+#define WINED3D_SWAPCHAIN_DC_FLAGS(window) wined3d_swapchain_dc_flags(window)
+#else
+#define WINED3D_SWAPCHAIN_DC_FLAGS(window) (DCX_USESTYLE | DCX_CACHE)
+#endif
+
 void CDECL wined3d_swapchain_set_window(struct wined3d_swapchain *swapchain, HWND window)
 {
     if (!window)
@@ -248,7 +269,7 @@ void CDECL wined3d_swapchain_set_window(struct wined3d_swapchain *swapchain, HWN
 
     swapchain->win_handle = window;
 
-    if (!(swapchain->dc = GetDCEx(swapchain->win_handle, 0, DCX_USESTYLE | DCX_CACHE)))
+    if (!(swapchain->dc = GetDCEx(swapchain->win_handle, 0, WINED3D_SWAPCHAIN_DC_FLAGS(swapchain->win_handle))))
         WARN("Failed to retrieve device context, trying swapchain backup.\n");
 }
 
@@ -2278,7 +2299,7 @@ static HRESULT wined3d_swapchain_init(struct wined3d_swapchain *swapchain, struc
         return HRESULT_FROM_WIN32(GetLastError());
     }
 
-    if (!(swapchain->dc = GetDCEx(swapchain->win_handle, 0, DCX_USESTYLE | DCX_CACHE)))
+    if (!(swapchain->dc = GetDCEx(swapchain->win_handle, 0, WINED3D_SWAPCHAIN_DC_FLAGS(swapchain->win_handle))))
         WARN("Failed to retrieve device context, trying swapchain backup.\n");
 
     if (!swapchain->state.desc.windowed)

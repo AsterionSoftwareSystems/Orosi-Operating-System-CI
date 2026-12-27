@@ -545,6 +545,53 @@ static void test_hstring_struct(void)
     ok(WindowsDeleteString(str) == S_OK, "Failed to delete string ref.\n");
 }
 
+static void test_process_heap_string(void)
+{
+    struct hstring_header
+    {
+        UINT32 flags;
+        UINT32 length;
+        UINT32 padding1;
+        UINT32 padding2;
+        const WCHAR *str;
+    };
+
+    struct hstring_private
+    {
+        struct hstring_header header;
+        LONG refcount;
+        WCHAR buffer[7];
+    };
+
+    struct hstring_private *prv;
+    HSTRING str, str2;
+
+    ok(WindowsCreateString(input_string, 6, &str) == S_OK, "Failed to create string.\n");
+    ok(HeapValidate(GetProcessHeap(), 0, str), "Expected the string to be a process heap block.\n");
+    ok(WindowsDeleteString(str) == S_OK, "Failed to delete string.\n");
+
+    prv = HeapAlloc(GetProcessHeap(), 0, sizeof(*prv));
+    ok(prv != NULL, "HeapAlloc failed.\n");
+    if (!prv)
+        return;
+    prv->header.flags = 0;
+    prv->header.length = 6;
+    prv->header.padding1 = 0;
+    prv->header.padding2 = 0;
+    prv->header.str = prv->buffer;
+    prv->refcount = 1;
+    memcpy(prv->buffer, input_string, sizeof(prv->buffer));
+    str = (HSTRING)prv;
+
+    ok(WindowsDuplicateString(str, &str2) == S_OK, "Failed to duplicate string.\n");
+    ok(str2 == str, "Expected the duplicate to share the string.\n");
+    ok(prv->refcount == 2, "Expected 2 in refcount, got %lu.\n", prv->refcount);
+    check_string(str2, input_string, 6, FALSE);
+    ok(WindowsDeleteString(str2) == S_OK, "Failed to delete string.\n");
+    ok(prv->refcount == 1, "Expected 1 in refcount, got %lu.\n", prv->refcount);
+    ok(WindowsDeleteString(str) == S_OK, "Failed to delete string.\n");
+}
+
 static void * WINAPI user_allocate(SIZE_T size)
 {
     ok(0, "unexpected user_allocate call\n");
@@ -747,5 +794,6 @@ START_TEST(string)
     test_compare();
     test_trim();
     test_hstring_struct();
+    test_process_heap_string();
     test_marshal();
 }

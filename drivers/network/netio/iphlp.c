@@ -104,16 +104,6 @@ FreeMibTable(
 
 NTSTATUS
 NTAPI
-SetIpInterfaceEntry(
-    _Inout_ PMIB_IPINTERFACE_ROW Row)
-{
-    if (Row == NULL)
-        return STATUS_INVALID_PARAMETER;
-    return STATUS_NOT_SUPPORTED;
-}
-
-NTSTATUS
-NTAPI
 CreateUnicastIpAddressEntry(
     _In_ CONST MIB_UNICASTIPADDRESS_ROW *Row)
 {

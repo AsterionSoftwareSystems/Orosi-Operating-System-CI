@@ -540,6 +540,126 @@ static VOID TestNotifyUnicastIpAddressChange(VOID)
     ExFreePoolWithTag(Test, TEST_TAG);
 }
 
+static VOID TestSetIpInterfaceEntry(VOID)
+{
+    PMIB_IPINTERFACE_TABLE Table = NULL;
+    MIB_IPINTERFACE_ROW Row, Saved, Back;
+    KIRQL OldIrql;
+    ULONG Want;
+
+    ok_eq_hex(SetIpInterfaceEntry(NULL), STATUS_INVALID_PARAMETER);
+
+    InitializeIpInterfaceEntry(&Row);
+    ok_eq_hex(SetIpInterfaceEntry(&Row), STATUS_INVALID_PARAMETER); /* AF_UNSPEC */
+
+    Row.Family = AF_INET;
+    ok_eq_hex(SetIpInterfaceEntry(&Row), STATUS_INVALID_PARAMETER); /* no LUID, no index */
+
+    /* An interface nothing can be holding: the store has to say so rather
+     * than write somebody else's row. */
+    InitializeIpInterfaceEntry(&Row);
+    Row.Family = AF_INET;
+    Row.InterfaceLuid.Value = 0xFEEDFACEULL;
+    ok_eq_hex(SetIpInterfaceEntry(&Row), STATUS_NOT_FOUND);
+
+    ok_eq_hex(GetIpInterfaceTable(AF_INET, &Table), STATUS_SUCCESS);
+    if (Table == NULL || Table->NumEntries == 0)
+    {
+        skip(Table != NULL, "no IPv4 interface to write to\n");
+        goto Done;
+    }
+
+    /* Everything below writes to this one interface and puts it back. */
+    InitializeIpInterfaceEntry(&Saved);
+    Saved.Family = AF_INET;
+    Saved.InterfaceLuid = Table->Table[0].InterfaceLuid;
+    ok_eq_hex(GetIpInterfaceEntry(&Saved), STATUS_SUCCESS);
+    trace("writing to interface %lu, metric %lu, MTU %lu\n",
+          Saved.InterfaceIndex, Saved.Metric, Saved.NlMtu);
+
+    /* Automatic metric has no room in the row the store keeps: a metric
+     * written here is always an override, so asking for automatic has to be
+     * refused rather than written as an override of whatever was in the row. */
+    Row = Saved;
+    Row.UseAutomaticMetric = TRUE;
+    ok_eq_hex(SetIpInterfaceEntry(&Row), STATUS_NOT_SUPPORTED);
+
+    /* ...but the 0xFF that InitializeIpInterfaceEntry leaves there is not a
+     * request for it, or no row built that way could ever be written. */
+    InitializeIpInterfaceEntry(&Row);
+    Row.Family = AF_INET;
+    Row.InterfaceLuid = Saved.InterfaceLuid;
+    ok(Row.UseAutomaticMetric != FALSE, "InitializeIpInterfaceEntry left UseAutomaticMetric clear\n");
+    ok_eq_hex(SetIpInterfaceEntry(&Row), STATUS_SUCCESS);
+
+    /* The interfaces carry 64 whatever the family, so a row read back has to
+     * be writable again; only past what the store takes is it refused. */
+    ok(Saved.SitePrefixLength <= 128, "site prefix length %lu\n", Saved.SitePrefixLength);
+    Row = Saved;
+    ok_eq_hex(SetIpInterfaceEntry(&Row), STATUS_SUCCESS);
+    Row = Saved;
+    Row.SitePrefixLength = 129;
+    ok_eq_hex(SetIpInterfaceEntry(&Row), STATUS_INVALID_PARAMETER);
+
+    /* The store is only reachable at PASSIVE_LEVEL. */
+    Row = Saved;
+    KeRaiseIrql(DISPATCH_LEVEL, &OldIrql);
+    ok_eq_hex(SetIpInterfaceEntry(&Row), STATUS_INVALID_DEVICE_STATE);
+    KeLowerIrql(OldIrql);
+
+    /* A write of exactly what is there now changes nothing and succeeds. */
+    Row = Saved;
+    ok_eq_hex(SetIpInterfaceEntry(&Row), STATUS_SUCCESS);
+    ok_eq_ulong(Row.Metric, Saved.Metric);
+    ok_eq_ulong(Row.NlMtu, Saved.NlMtu);
+    ok_eq_ulong(Row.InterfaceIndex, Saved.InterfaceIndex);
+
+    /* The real round trip: change the metric, read it back from the store
+     * through the other call, then put it back. */
+    Want = Saved.Metric + 7;
+    Row = Saved;
+    Row.Metric = Want;
+    ok_eq_hex(SetIpInterfaceEntry(&Row), STATUS_SUCCESS);
+    ok_eq_ulong(Row.Metric, Want); /* the row comes back as the store now reads */
+
+    InitializeIpInterfaceEntry(&Back);
+    Back.Family = AF_INET;
+    Back.InterfaceLuid = Saved.InterfaceLuid;
+    ok_eq_hex(GetIpInterfaceEntry(&Back), STATUS_SUCCESS);
+    ok_eq_ulong(Back.Metric, Want);
+    /* What this call cannot write has to be left alone. */
+    ok_eq_ulong(Back.NlMtu, Saved.NlMtu);
+    ok_eq_uint(Back.Connected, Saved.Connected);
+    ok_eq_ulong(Back.InterfaceIndex, Saved.InterfaceIndex);
+
+    /* A row straight from InitializeIpInterfaceEntry with one field filled in
+     * changes that field and leaves the rest of the interface alone. It also
+     * names the interface by index, which has to find the same row. */
+    InitializeIpInterfaceEntry(&Row);
+    Row.Family = AF_INET;
+    Row.InterfaceIndex = Saved.InterfaceIndex;
+    Row.Metric = Saved.Metric;
+    ok_eq_hex(SetIpInterfaceEntry(&Row), STATUS_SUCCESS);
+    ok_eq_ulonglong(Row.InterfaceLuid.Value, Saved.InterfaceLuid.Value);
+    ok_eq_ulong(Row.Metric, Saved.Metric);
+    ok_eq_ulong(Row.NlMtu, Saved.NlMtu);
+    ok_eq_ulong(Row.DadTransmits, Saved.DadTransmits);
+    ok_eq_ulong(Row.BaseReachableTime, Saved.BaseReachableTime);
+    ok_eq_ulong(Row.RetransmitTime, Saved.RetransmitTime);
+    ok_eq_ulong(Row.SitePrefixLength, Saved.SitePrefixLength);
+    ok_eq_uint(Row.LinkLocalAddressBehavior, Saved.LinkLocalAddressBehavior);
+
+    InitializeIpInterfaceEntry(&Back);
+    Back.Family = AF_INET;
+    Back.InterfaceLuid = Saved.InterfaceLuid;
+    ok_eq_hex(GetIpInterfaceEntry(&Back), STATUS_SUCCESS);
+    ok_eq_ulong(Back.Metric, Saved.Metric); /* restored */
+    ok_eq_ulong(Back.NlMtu, Saved.NlMtu);
+
+Done:
+    if (Table) FreeMibTable(Table);
+}
+
 START_TEST(NetioGetIfEntry2) { TestGetIfEntry2(); }
 START_TEST(NetioGetIpInterfaceEntry) { TestGetIpInterfaceEntry(); }
 START_TEST(NetioUnicastIpAddress) { TestUnicastIpAddress(); }
@@ -547,3 +667,4 @@ START_TEST(NetioGetIpForwardTable2) { TestGetIpForwardTable2(); }
 START_TEST(NetioNotifyRouteChange2) { TestNotifyRouteChange2(); }
 START_TEST(NetioNotifyIpInterfaceChange) { TestNotifyIpInterfaceChange(); }
 START_TEST(NetioNotifyUnicastIpAddressChange) { TestNotifyUnicastIpAddressChange(); }
+START_TEST(NetioSetIpInterfaceEntry) { TestSetIpInterfaceEntry(); }

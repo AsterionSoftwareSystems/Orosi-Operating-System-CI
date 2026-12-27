@@ -588,8 +588,13 @@ DWORD WINAPI NsiGetAllParameters( DWORD unk, const NPI_MODULEID *module, DWORD t
                                   void *rw_data, DWORD rw_size, void *dynamic_data, DWORD dynamic_size,
                                   void *static_data, DWORD static_size );
 DWORD WINAPI NsiGetAllParametersEx( struct nsi_get_all_parameters_ex *params );
+/* Kernel callers take the NTSTATUS NTAPI declaration from nsikm.h instead.
+ * Both declare the same name, so a kernel file that includes this header
+ * would otherwise see two incompatible prototypes for it. */
+#if !defined(_NTDDK_) && !defined(_WDMDDK_)
 DWORD WINAPI NsiSetAllParameters( DWORD store, DWORD action, const NPI_MODULEID *module, DWORD table,
                                   const void *key, DWORD key_size, const void *rw_data, DWORD rw_size );
+#endif
 DWORD WINAPI NsiGetParameter( DWORD unk, const NPI_MODULEID *module, DWORD table, const void *key, DWORD key_size,
                               DWORD param_type, void *data, DWORD data_size, DWORD data_offset );
 DWORD WINAPI NsiGetParameterEx( struct nsi_get_parameter_ex *params );

@@ -33,6 +33,26 @@ typedef struct _OVERLAPPED OVERLAPPED;
 #define _WINIOCTL_
 #include <wine/nsi.h>
 
+/* The store's active instance, the one the IOCTL path writes too. */
+#define NETIO_NSI_STORE_ACTIVE 1
+
+/* NsiSetAllParameters is declared in nsikm.h behind NSIKM_STORE_CALLS, which
+ * this file cannot define: that block also declares NsiGetAllParameters,
+ * NsiGetParameter, NsiAllocateAndGetTable and NsiFreeTable, whose user-mode
+ * namesakes come in with wine/nsi.h above. The prototype is repeated here
+ * exactly as nsikm.h has it. */
+NTSTATUS
+NTAPI
+NsiSetAllParameters(
+    _In_ ULONG Store,
+    _In_ ULONG Action,
+    _In_ const NPI_MODULEID *Module,
+    _In_ ULONG Table,
+    _In_reads_bytes_(KeySize) const VOID *Key,
+    _In_ ULONG KeySize,
+    _In_reads_bytes_(RwSize) const VOID *Rw,
+    _In_ ULONG RwSize);
+
 #define NETIO_IPHLP_TAG 'hIeN'
 #define NETIO_MIB_TAG   'nMeN'
 
@@ -653,6 +673,173 @@ GetIpInterfaceEntry(
                                    Rw, &Dynamic, &Static);
     if (NT_SUCCESS(Status))
         NetioFillIpInterfaceRow(Row->Family, &Key, Rw, &Dynamic, Row);
+    ExFreePoolWithTag(Rw, NETIO_IPHLP_TAG);
+    return Status;
+}
+
+/* InitializeIpInterfaceEntry fills a row with 0xFF, so this is what a field
+ * the caller did not fill in holds. */
+#define NETIO_IP_UNSET 0xFFFFFFFFUL
+
+/* The value to write for a field whose unset value is 0xFFFFFFFF... */
+static
+ULONG
+NetioIpSet(
+    _In_ ULONG Wanted,
+    _In_ ULONG Current)
+{
+    return Wanted == NETIO_IP_UNSET ? Current : Wanted;
+}
+
+/* ...and for the four that InitializeIpInterfaceEntry zeroes instead. */
+static
+ULONG
+NetioIpSetZ(
+    _In_ ULONG Wanted,
+    _In_ ULONG Current)
+{
+    return Wanted == 0 ? Current : Wanted;
+}
+
+/* Resolves the interface a caller named by LUID or by index into Key. */
+static
+NTSTATUS
+NetioIpInterfaceKey(
+    _In_ const MIB_IPINTERFACE_ROW *Row,
+    _Out_ struct nsi_ip_interface_key *Key)
+{
+    NETIO_IFINFO *Info;
+    NTSTATUS Status;
+
+    Key->luid = Row->InterfaceLuid;
+    if (Key->luid.Value != 0)
+        return STATUS_SUCCESS;
+
+    if (Row->InterfaceIndex == 0)
+        return STATUS_INVALID_PARAMETER;
+
+    Info = ExAllocatePoolZero(PagedPool, sizeof(*Info), NETIO_IPHLP_TAG);
+    if (Info == NULL)
+        return STATUS_INSUFFICIENT_RESOURCES;
+
+    Status = NetioFindIfInfo(&Key->luid, Row->InterfaceIndex, Info);
+    ExFreePoolWithTag(Info, NETIO_IPHLP_TAG);
+    return Status;
+}
+
+/*
+ * SetIpInterfaceEntry
+ *
+ * Writes the per-interface settings a caller changed. The store applies only
+ * the fields that differ from what it holds, so this is a read-modify-write:
+ * read the row's read-write section, overlay the caller's values and write it
+ * back. The caller is expected to have filled the row from
+ * GetIpInterfaceEntry first, as on Windows.
+ *
+ * A caller may equally start from InitializeIpInterfaceEntry and fill in only
+ * what it wants changed. That fills the row with 0xFF and zeroes the four
+ * fields whose unset value is zero, so a field still holding its unset value
+ * means leave this alone, and the value already in the store is written back
+ * for it. Without that, an interface whose metric is automatic could not be
+ * given an MTU: the unset metric would go in as an override.
+ *
+ * Only what the read-write section carries can be written. Forwarding, the
+ * weak host flags and the advertising settings do not live there, and
+ * automatic metric cannot be asked for: a metric written here always becomes
+ * an override. A row that asks for automatic metric is therefore refused
+ * rather than written with that part of the request silently dropped.
+ */
+NTSTATUS
+NTAPI
+SetIpInterfaceEntry(
+    _Inout_ PMIB_IPINTERFACE_ROW Row)
+{
+    const NPI_MODULEID *Module;
+    struct nsi_ip_interface_key Key;
+    struct nsi_ip_interface_rw *Rw;
+    struct nsi_ip_interface_dynamic Dynamic;
+    struct nsi_ip_interface_static Static;
+    ULONG i;
+    NTSTATUS Status;
+
+    if (Row == NULL)
+        return STATUS_INVALID_PARAMETER;
+
+    if (Row->Family != AF_INET && Row->Family != AF_INET6)
+        return STATUS_INVALID_PARAMETER;
+
+    /* The store is only reachable at PASSIVE_LEVEL, and so is the paged
+     * memory this needs. */
+    if (KeGetCurrentIrql() != PASSIVE_LEVEL)
+        return STATUS_INVALID_DEVICE_STATE;
+
+    /* 128 for both families, which is what the store holds and what it
+     * enforces on the way in. Windows refuses more than 32 on an IPv4 row,
+     * but here the interfaces carry a site prefix length of 64 whatever the
+     * family, so that bound would reject every IPv4 row read back from
+     * GetIpInterfaceEntry and make read-modify-write impossible. */
+    if (Row->SitePrefixLength != NETIO_IP_UNSET && Row->SitePrefixLength > 128)
+        return STATUS_INVALID_PARAMETER;
+
+    /* Unset is 0xFF here, so only a value the caller put there asks for it. */
+    if (Row->UseAutomaticMetric != FALSE &&
+        Row->UseAutomaticMetric != (BOOLEAN)NETIO_IP_UNSET)
+        return STATUS_NOT_SUPPORTED;
+
+    Status = NetioIpInterfaceKey(Row, &Key);
+    if (!NT_SUCCESS(Status))
+        return Status;
+
+    Module = Row->Family == AF_INET ? &NPI_MS_IPV4_MODULEID : &NPI_MS_IPV6_MODULEID;
+
+    Rw = ExAllocatePoolZero(PagedPool, sizeof(*Rw), NETIO_IPHLP_TAG);
+    if (Rw == NULL)
+        return STATUS_INSUFFICIENT_RESOURCES;
+
+    /* Read first: everything this does not write has to go back unchanged,
+     * including the fields of the section that have no public name. */
+    Status = NsiGetAllParametersKm(Module, NSI_IP_INTERFACE_TABLE,
+                                   &NetioIpInterfaceSizes, 0,
+                                   &Key, sizeof(Key), Rw, &Dynamic, &Static);
+    if (!NT_SUCCESS(Status))
+    {
+        ExFreePoolWithTag(Rw, NETIO_IPHLP_TAG);
+        return Status;
+    }
+
+    Rw->router_discovery_behaviour =
+        (UINT)NetioIpSet((ULONG)Row->RouterDiscoveryBehavior, Rw->router_discovery_behaviour);
+    Rw->dad_transmits = NetioIpSet(Row->DadTransmits, Rw->dad_transmits);
+    Rw->base_reachable_time = NetioIpSetZ(Row->BaseReachableTime, Rw->base_reachable_time);
+    Rw->retransmit_time = NetioIpSetZ(Row->RetransmitTime, Rw->retransmit_time);
+    Rw->path_mtu_discovery_timeout =
+        NetioIpSetZ(Row->PathMtuDiscoveryTimeout, Rw->path_mtu_discovery_timeout);
+    Rw->link_local_address_behavior =
+        (UINT)NetioIpSet((ULONG)Row->LinkLocalAddressBehavior, Rw->link_local_address_behavior);
+    Rw->link_local_address_timeout =
+        NetioIpSet(Row->LinkLocalAddressTimeout, Rw->link_local_address_timeout);
+    for (i = 0; i < RTL_NUMBER_OF(Rw->zone_indices); i++)
+        Rw->zone_indices[i] = NetioIpSet(Row->ZoneIndices[i], Rw->zone_indices[i]);
+    Rw->site_prefix_len = NetioIpSet(Row->SitePrefixLength, Rw->site_prefix_len);
+    Rw->mtu = NetioIpSetZ(Row->NlMtu, Rw->mtu);
+    /* An unset metric leaves whatever the interface has, automatic or not. */
+    Rw->metric = NetioIpSet(Row->Metric, Rw->metric);
+
+    Status = NsiSetAllParameters(NETIO_NSI_STORE_ACTIVE, NsiSetDefault, Module,
+                                 NSI_IP_INTERFACE_TABLE, &Key, sizeof(Key),
+                                 Rw, sizeof(*Rw));
+
+    /* Hand the caller back what the interface now reads as, so a row that was
+     * only partly filled in is complete and the LUID resolved from an index
+     * is in it. */
+    if (NT_SUCCESS(Status) &&
+        NT_SUCCESS(NsiGetAllParametersKm(Module, NSI_IP_INTERFACE_TABLE,
+                                         &NetioIpInterfaceSizes, 0,
+                                         &Key, sizeof(Key), Rw, &Dynamic, &Static)))
+    {
+        NetioFillIpInterfaceRow(Row->Family, &Key, Rw, &Dynamic, Row);
+    }
+
     ExFreePoolWithTag(Rw, NETIO_IPHLP_TAG);
     return Status;
 }

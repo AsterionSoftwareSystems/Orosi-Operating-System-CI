@@ -63,6 +63,14 @@ DnsResolverCorePriorityAfter(_In_ BOOLEAN Answered)
     return Answered ? DNS_RESOLVER_CORE_PRIORITY_DEFAULT : DNS_RESOLVER_CORE_PRIORITY_REDUCED;
 }
 
+/* A server the resolver service found silent ranks down in a process that has not asked it itself yet */
+FORCEINLINE
+LONG
+DnsResolverCoreCombinePriority(_In_ LONG Own, _In_ LONG Service)
+{
+    return Own < Service ? Own : Service;
+}
+
 FORCEINLINE
 BOOLEAN
 DnsResolverCorePrioritiesExpired(_In_ ULONGLONG Now, _In_ ULONGLONG LastReset, _In_ ULONG TimeLimitSeconds)

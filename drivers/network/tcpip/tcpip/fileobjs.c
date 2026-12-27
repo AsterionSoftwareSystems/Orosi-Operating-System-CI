@@ -974,6 +974,9 @@ NTSTATUS FileOpenAddress(
   /* Return address file object */
   Request->Handle.AddressHandle = AddrFile;
 
+  /* Who opened it, before a datagram can find it on the list below. Released by AddrFileFree */
+  AddrFile->WfpIdentity = WfpShimCaptureIdentity();
+
   /* Add address file to global list */
   ExInterlockedInsertTailList(
     &AddressFileListHead,
@@ -983,8 +986,6 @@ NTSTATUS FileOpenAddress(
   if (SharedFile != NULL)
       DereferenceObject(SharedFile);
 
-  /* Released by AddrFileFree */
-  AddrFile->WfpIdentity = WfpShimCaptureIdentity();
   if (!AddrAuthorizeBind(&AddrFile->Address, AddrFile->Port, BindPort == 0, DualStack, Protocol, Raw,
                          AddrFile->WfpEndpointId, AddrFile->WfpIdentity))
   {

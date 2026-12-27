@@ -57,6 +57,7 @@ static BOOLEAN TCPAuthorizeListen(PCONNECTION_ENDPOINT Connection)
     Endpoint.LocalPort = WN2H(AddrFile->Port);
     Endpoint.InterfaceType = (Endpoint.LocalAddress >> 24) == 127 ? IF_TYPE_SOFTWARE_LOOPBACK : IF_TYPE_ETHERNET_CSMACD;
     Endpoint.ProcessId = AddrFile->ProcessId;
+    Endpoint.Identity = Connection->WfpIdentity;
 
     return WfpShimAuthorizeListen(&Endpoint);
 }

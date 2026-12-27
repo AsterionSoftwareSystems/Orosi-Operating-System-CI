@@ -588,6 +588,7 @@ VOID AddrFileFree(
   TcpipReleaseSpinLock(&AddressFileListLock, OldIrql);
 
   WfpShimEndpointClosed(AddrFile->WfpEndpointId);
+  WfpShimDereferenceIdentity(AddrFile->WfpIdentity);
 
   IGMPLeaveAllGroups(AddrFile);
   LibIP6LeaveAllGroups(AddrFile);
@@ -664,7 +665,8 @@ static BOOLEAN AddrAuthorizeBind(
   BOOLEAN DualStack,
   USHORT Protocol,
   BOOLEAN Raw,
-  ULONG64 EndpointId)
+  ULONG64 EndpointId,
+  PWFP_SHIM_IDENTITY Identity)
 {
   WFP_SHIM_ENDPOINT Endpoint;
 
@@ -682,6 +684,7 @@ static BOOLEAN AddrAuthorizeBind(
   Endpoint.LocalPort = WN2H(Port);
   Endpoint.InterfaceType = (Endpoint.LocalAddress >> 24) == 127 ? IF_TYPE_SOFTWARE_LOOPBACK : IF_TYPE_ETHERNET_CSMACD;
   Endpoint.ProcessId = PsGetCurrentProcessId();
+  Endpoint.Identity = Identity;
 
   return WfpShimAuthorizeBind(&Endpoint);
 }
@@ -732,7 +735,14 @@ NTSTATUS FileOpenAddress(
         return Status;
     if (SharedFile != NULL && Protocol != IPPROTO_UDP)
     {
-        if (!AddrAuthorizeBind(&BindAddress, BindPort, FALSE, DualStack, Protocol, SharedFile->Raw, SharedFile->WfpEndpointId))
+        /* The sharer is authorized as itself; its connections carry their own identity */
+        PWFP_SHIM_IDENTITY Identity = WfpShimCaptureIdentity();
+        BOOLEAN Permitted;
+
+        Permitted = AddrAuthorizeBind(&BindAddress, BindPort, FALSE, DualStack, Protocol, SharedFile->Raw,
+                                      SharedFile->WfpEndpointId, Identity);
+        WfpShimDereferenceIdentity(Identity);
+        if (!Permitted)
         {
             DereferenceObject(SharedFile);
             return STATUS_ACCESS_DENIED;
@@ -973,7 +983,10 @@ NTSTATUS FileOpenAddress(
   if (SharedFile != NULL)
       DereferenceObject(SharedFile);
 
-  if (!AddrAuthorizeBind(&AddrFile->Address, AddrFile->Port, BindPort == 0, DualStack, Protocol, Raw, AddrFile->WfpEndpointId))
+  /* Released by AddrFileFree */
+  AddrFile->WfpIdentity = WfpShimCaptureIdentity();
+  if (!AddrAuthorizeBind(&AddrFile->Address, AddrFile->Port, BindPort == 0, DualStack, Protocol, Raw,
+                         AddrFile->WfpEndpointId, AddrFile->WfpIdentity))
   {
       Request->Handle.AddressHandle = NULL;
       DereferenceObject(AddrFile);
@@ -1054,6 +1067,9 @@ NTSTATUS FileOpenConnection(
   Connection = TCPAllocateConnectionEndpoint( ClientContext );
 
   if( !Connection ) return STATUS_NO_MEMORY;
+
+  /* In the opener's context; released by ConnectionFree */
+  Connection->WfpIdentity = WfpShimCaptureIdentity();
 
   Status = TCPSocket( Connection, AF_INET, SOCK_STREAM, IPPROTO_TCP );
 

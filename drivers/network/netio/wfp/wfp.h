@@ -226,6 +226,16 @@ typedef enum _WFP_PEND_OUTCOME
     WfpPendStillPending
 } WFP_PEND_OUTCOME;
 
+typedef struct _WFP_SHIM_IDENTITY
+{
+    volatile LONG References;
+    HANDLE ProcessId;
+    ULONG SessionId;
+    PACCESS_TOKEN Token;        /* referenced primary token */
+    FWP_BYTE_BLOB AppId;        /* lowercased NT image path with its NUL; empty when unknown */
+    PSID UserSid;               /* NULL when unknown */
+} WFP_SHIM_IDENTITY;
+
 NTSTATUS
 WfpPendInitialize(VOID);
 

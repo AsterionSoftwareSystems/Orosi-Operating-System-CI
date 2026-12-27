@@ -104,6 +104,7 @@ VOID ConnectionFree(PVOID Object)
     TcpipReleaseSpinLock(&ConnectionEndpointListLock, OldIrql);
 
     WfpShimEndpointClosed(Connection->WfpEndpointId);
+    WfpShimDereferenceIdentity(Connection->WfpIdentity);
 
     ExDeleteResourceLite(&Connection->Resource);
     IoFreeWorkItem(Connection->DisconnectWorkItem);
@@ -344,6 +345,7 @@ static VOID TCPBuildConnectFlow
     Flow->Loopback = (Flow->RemoteAddress >> 24) == 127 || Flow->RemoteAddress == Flow->LocalAddress;
     Flow->InterfaceType = Flow->Loopback ? IF_TYPE_SOFTWARE_LOOPBACK : IF_TYPE_ETHERNET_CSMACD;
     Flow->ProcessId = Connection->AddressFile->ProcessId;
+    Flow->Identity = Connection->WfpIdentity;
 }
 
 /* An outbound connect whose verdict a callout pended. The request stays pending (the caller's

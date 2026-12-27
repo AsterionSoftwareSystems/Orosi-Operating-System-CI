@@ -70,32 +70,23 @@ WfpInitializeMode(VOID)
     WriteRelease(&g_WfpEnforcementMode, (LONG)Mode);
 }
 
-/* The effective (impersonation-aware) token must be LocalSystem. The device ACL is
- * SYS_ALL_ADM_ALL so an administrator can open the handle; this SID check keeps the
- * mode switch itself SYSTEM-only (M3 D-AUTH). ProcessId is returned for the audit. */
+/* The handle must have been opened with a LocalSystem effective (impersonation-aware)
+ * token. The device ACL is SYS_ALL_ADM_ALL so an administrator can open the handle; this
+ * SID check keeps the mode switch itself SYSTEM-only (M3 D-AUTH). It is the opener that
+ * counts, not the sending thread, as for any handle. */
 static
 BOOLEAN
-WfpCallerIsSystem(
-    _Out_ PHANDLE ProcessId)
+WfpTokenIsSystem(
+    _In_ PACCESS_TOKEN Token)
 {
-    SECURITY_SUBJECT_CONTEXT Subject;
-    PACCESS_TOKEN Token;
     PTOKEN_USER UserInfo = NULL;
     BOOLEAN IsSystem = FALSE;
 
-    *ProcessId = PsGetCurrentProcessId();
-
-    SeCaptureSubjectContext(&Subject);
-    SeLockSubjectContext(&Subject);
-    Token = SeQuerySubjectContextToken(&Subject);
-    if (Token != NULL &&
-        NT_SUCCESS(SeQueryInformationToken(Token, TokenUser, (PVOID *)&UserInfo)))
+    if (NT_SUCCESS(SeQueryInformationToken(Token, TokenUser, (PVOID *)&UserInfo)))
     {
         IsSystem = (BOOLEAN)RtlEqualSid(UserInfo->User.Sid, SeExports->SeLocalSystemSid);
         ExFreePool(UserInfo);
     }
-    SeUnlockSubjectContext(&Subject);
-    SeReleaseSubjectContext(&Subject);
     return IsSystem;
 }
 
@@ -103,11 +94,12 @@ WfpCallerIsSystem(
  * the policy owner (bfe.exe/the mode helper). LocalSystem only; audited either way. */
 NTSTATUS
 WfpSetEnforcementMode(
+    _In_ PACCESS_TOKEN Token,
     _In_reads_bytes_(InputLength) PVOID Buffer,
     _In_ ULONG InputLength)
 {
     PWFP_IOCTL_SET_MODE Request = Buffer;
-    HANDLE ProcessId = NULL;
+    HANDLE ProcessId = PsGetCurrentProcessId();
     ULONG NewMode, OldMode;
 
     if (InputLength < sizeof(WFP_IOCTL_SET_MODE))
@@ -121,7 +113,7 @@ WfpSetEnforcementMode(
         return STATUS_INVALID_PARAMETER;
     }
 
-    if (!WfpCallerIsSystem(&ProcessId))
+    if (!WfpTokenIsSystem(Token))
     {
         OldMode = (ULONG)ReadAcquire(&g_WfpEnforcementMode);
         WfpEmitModeEvent(OldMode, OldMode, ProcessId, STATUS_ACCESS_DENIED);

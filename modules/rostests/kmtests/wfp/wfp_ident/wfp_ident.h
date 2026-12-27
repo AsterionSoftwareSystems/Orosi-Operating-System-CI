@@ -13,6 +13,14 @@
 #define IOCTL_WFPIDENT_QUERY    3
 #define IOCTL_WFPIDENT_TEARDOWN 4
 #define IOCTL_WFPIDENT_USER     5   /* in: WFPIDENT_USER_* case, out: NTSTATUS of the filter add */
+#define IOCTL_WFPIDENT_HANDLE   6   /* out: WFPIDENT_HANDLE_RESULT */
+
+/* A mode switch, to the current mode, sent on an engine handle by another identity than its opener */
+typedef struct _WFPIDENT_HANDLE_RESULT
+{
+    LONG UserOpenedSystemSends;    /* opened by the test user, sent from a system thread */
+    LONG SystemOpenedUserSends;    /* opened on a system thread, sent by the test user */
+} WFPIDENT_HANDLE_RESULT, *PWFPIDENT_HANDLE_RESULT;
 
 #define WFPIDENT_TCP_PORT 47361
 #define WFPIDENT_UDP_PORT 47362

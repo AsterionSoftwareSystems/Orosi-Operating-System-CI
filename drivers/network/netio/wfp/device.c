@@ -14,6 +14,7 @@ typedef struct _WFP_FILE
 {
     FAST_MUTEX Lock;
     HANDLE Session;
+    PACCESS_TOKEN Token;   /* effective token of the opener, referenced */
 } WFP_FILE, *PWFP_FILE;
 
 typedef struct _WFP_SCRATCH
@@ -275,7 +276,7 @@ WfpDeviceControl(
      * the event enum is read-gated by the device ACL (SYSTEM + Administrators). */
     if (ControlCode == IOCTL_WFP_SET_MODE)
     {
-        return WfpSetEnforcementMode(Buffer, InputLength);
+        return WfpSetEnforcementMode(File->Token, Buffer, InputLength);
     }
 
     if (ControlCode == IOCTL_WFP_EVENT_ENUM)
@@ -422,6 +423,7 @@ WfpDispatch(
 {
     PIO_STACK_LOCATION Stack = IoGetCurrentIrpStackLocation(Irp);
     PWFP_FILE File = Stack->FileObject->FsContext;
+    PIO_SECURITY_CONTEXT SecurityContext;
     NTSTATUS Status = STATUS_SUCCESS;
     ULONG_PTR Information = 0;
 
@@ -430,6 +432,14 @@ WfpDispatch(
     switch (Stack->MajorFunction)
     {
         case IRP_MJ_CREATE:
+            /* The handle keeps the identity of whoever opened it: requests on it are decided
+               by that identity, not by the thread that sends them. */
+            SecurityContext = Stack->Parameters.Create.SecurityContext;
+            if (SecurityContext == NULL || SecurityContext->AccessState == NULL)
+            {
+                Status = STATUS_ACCESS_DENIED;
+                break;
+            }
             File = ExAllocatePoolWithTag(NonPagedPoolNx, sizeof(*File), WFP_TAG);
             if (File == NULL)
             {
@@ -438,6 +448,8 @@ WfpDispatch(
             }
             ExInitializeFastMutex(&File->Lock);
             File->Session = NULL;
+            File->Token = SeQuerySubjectContextToken(&SecurityContext->AccessState->SubjectSecurityContext);
+            ObReferenceObject(File->Token);
             Stack->FileObject->FsContext = File;
             break;
 
@@ -454,6 +466,7 @@ WfpDispatch(
             break;
 
         case IRP_MJ_CLOSE:
+            ObDereferenceObject(File->Token);
             ExFreePoolWithTag(File, WFP_TAG);
             Stack->FileObject->FsContext = NULL;
             break;

@@ -2496,6 +2496,49 @@ static void test_rect_line(void)
     GdipDeletePath(path);
 }
 
+static void test_clone_empty(void)
+{
+    GpStatus status;
+    GpPath *path, *clone;
+    GpFillMode fill;
+    BYTE types[6];
+    INT count;
+
+    status = GdipCreatePath(FillModeWinding, &path);
+    expect(Ok, status);
+    status = GdipClonePath(path, &clone);
+    expect(Ok, status);
+
+    status = GdipGetPathFillMode(clone, &fill);
+    expect(Ok, status);
+    expect(FillModeWinding, fill);
+
+    /* the first corner of a rounded rectangle, added to the clone */
+    status = GdipAddPathArcI(clone, 0, 0, 8, 8, 180.0, 90.0);
+    expect(Ok, status);
+    status = GdipGetPointCount(clone, &count);
+    expect(Ok, status);
+    expect(4, count);
+    status = GdipGetPathTypes(clone, types, count);
+    expect(Ok, status);
+    expect(PathPointTypeStart, types[0]);
+    expect(PathPointTypeBezier, types[1]);
+
+    /* a line after it continues the same figure */
+    status = GdipAddPathLineI(clone, 20, 0, 20, 8);
+    expect(Ok, status);
+    status = GdipGetPointCount(clone, &count);
+    expect(Ok, status);
+    expect(6, count);
+    status = GdipGetPathTypes(clone, types, count);
+    expect(Ok, status);
+    expect(PathPointTypeStart, types[0]);
+    expect(PathPointTypeLine, types[4]);
+
+    GdipDeletePath(clone);
+    GdipDeletePath(path);
+}
+
 START_TEST(graphicspath)
 {
     struct GdiplusStartupInput gdiplusStartupInput;
@@ -2544,6 +2587,7 @@ START_TEST(graphicspath)
     test_is_outline_visible_path_point();
     test_empty_rect();
     test_rect_line();
+    test_clone_empty();
 
     GdiplusShutdown(gdiplusToken);
 }

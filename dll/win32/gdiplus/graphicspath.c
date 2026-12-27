@@ -1279,6 +1279,12 @@ GpStatus WINGDIPAPI GdipClonePath(GpPath* path, GpPath **clone)
     {
         *clone = calloc(1, sizeof(GpPath));
         if(!*clone) return OutOfMemory;
+#ifdef __REACTOS__
+        /* A clone of an empty path is a new path: same fill mode, and the next
+         * point added starts a figure instead of continuing a missing one */
+        (*clone)->fill = path->fill;
+        (*clone)->newfigure = TRUE;
+#endif
     }
 
     return Ok;

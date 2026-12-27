@@ -762,6 +762,7 @@ list(APPEND KMTEST_SOURCE
     wfp/wfp_tcp/wfp_tcp_user.c
     wfp/wfp_udp/wfp_udp_user.c
     wfp/wfp_user/wfp_user_user.c
+    wfp/wfp_mode/wfp_mode_user.c
     wsk/wsk_echo_user.c
     ${COMMON_SOURCE}
 

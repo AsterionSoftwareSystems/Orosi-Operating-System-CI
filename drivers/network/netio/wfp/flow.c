@@ -561,7 +561,7 @@ WfpShimCaptureIdentity(VOID)
             Identity->AppId.size = (UINT32)PathBytes;
             Identity->AppId.data = (UINT8 *)Path;
         }
-        /* Without it ALE_USER_ID is absent, and conditions on it do not match */
+        /* Without it ALE_USER_ID is absent, and a classification with a condition on it fails */
         WfpCaptureTokenAccess(Token, Identity);
         Identity->Token = Token;
         Token = NULL;
@@ -602,12 +602,14 @@ WfpShimDereferenceIdentity(
     }
 }
 
-/* FWP_ACTRL_MATCH_FILTER is the right an ALE_USER_ID descriptor grants; GENERIC_ALL includes it */
+/* FWP_ACTRL_MATCH_FILTER is the right an ALE_USER_ID descriptor grants. Being matched by a
+   filter is a read of it, not a write: GENERIC_READ and GENERIC_EXECUTE include it, so the
+   no-write-up rule of a token below the descriptor's integrity does not take it away. */
 static GENERIC_MAPPING WfpUserConditionMapping =
 {
-    STANDARD_RIGHTS_READ,
+    STANDARD_RIGHTS_READ | FWP_ACTRL_MATCH_FILTER,
     STANDARD_RIGHTS_WRITE,
-    STANDARD_RIGHTS_EXECUTE,
+    STANDARD_RIGHTS_EXECUTE | FWP_ACTRL_MATCH_FILTER,
     STANDARD_RIGHTS_REQUIRED | FWP_ACTRL_MATCH_FILTER
 };
 

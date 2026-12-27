@@ -1238,8 +1238,18 @@ FwpmCalloutDeleteById0(
     return WfpDeleteCallout(engineHandle, NULL, id);
 }
 
-/* A security descriptor condition is checked with an access check, so it has to be a valid
-   self-relative descriptor and can only be compared for (in)equality */
+/* The condition fields that hold a user or a machine (fwpmk.h values; the GUIDs are not
+   instantiated in this driver) */
+static const GUID WfpConditionAleUserId =
+    { 0xaf043a0a, 0xb34d, 0x4f86, { 0x97, 0x9c, 0xc9, 0x03, 0x71, 0xaf, 0x6e, 0x66 } };
+static const GUID WfpConditionAleRemoteUserId =
+    { 0xf63073b7, 0x0189, 0x4ab0, { 0x95, 0xa4, 0x61, 0x23, 0xcb, 0xfa, 0xb8, 0x62 } };
+static const GUID WfpConditionAleRemoteMachineId =
+    { 0x1aa47f51, 0x7f93, 0x4508, { 0xa2, 0x71, 0x81, 0xab, 0xb0, 0x0c, 0x9c, 0xab } };
+
+/* A security descriptor condition is checked with an access check, so it has to be on a field
+   that holds a user or machine, be a valid self-relative descriptor and only be compared for
+   (in)equality */
 static
 NTSTATUS
 WfpValidateSecurityCondition(
@@ -1250,6 +1260,12 @@ WfpValidateSecurityCondition(
     if (Condition->conditionValue.type != FWP_SECURITY_DESCRIPTOR_TYPE)
     {
         return STATUS_SUCCESS;
+    }
+    if (!IsEqualGUID(&Condition->fieldKey, &WfpConditionAleUserId) &&
+        !IsEqualGUID(&Condition->fieldKey, &WfpConditionAleRemoteUserId) &&
+        !IsEqualGUID(&Condition->fieldKey, &WfpConditionAleRemoteMachineId))
+    {
+        return STATUS_FWP_TYPE_MISMATCH;
     }
     if (Condition->matchType != FWP_MATCH_EQUAL && Condition->matchType != FWP_MATCH_NOT_EQUAL)
     {
@@ -2282,6 +2298,7 @@ typedef struct _WFP_MATCH_STATE
     BOOLEAN CheckAccess;
     BOOLEAN Deferred;
     BOOLEAN Failed;
+    BOOLEAN UserField;      /* the condition being matched is on ALE_USER_ID */
 } WFP_MATCH_STATE, *PWFP_MATCH_STATE;
 
 static
@@ -2306,6 +2323,13 @@ WfpMatchCondition(
         case FWP_MATCH_NOT_EQUAL:
             if (Condition->conditionValue.type == FWP_SECURITY_DESCRIPTOR_TYPE)
             {
+                /* ALE_REMOTE_USER_ID and ALE_REMOTE_MACHINE_ID are not supplied: no value, no
+                   match. ALE_USER_ID is supplied for every ALE classification, so its absence
+                   means the identity could not be captured, which fails the classification. */
+                if (Value->type == FWP_EMPTY && !State->UserField)
+                {
+                    return FALSE;
+                }
                 /* ALE_USER_ID: an access check of the classified user against the descriptor */
                 if (!State->CheckAccess)
                 {
@@ -2424,6 +2448,8 @@ WfpMatchFilter(
         {
             if (Conditions[Other].fieldId == Conditions[Index].fieldId)
             {
+                State->UserField = IsEqualGUID(&WfpLayers[Filter->LayerId].Fields[Conditions[Index].fieldId],
+                                               &WfpConditionAleUserId);
                 Matched = WfpMatchCondition(&Conditions[Other], &Values[Conditions[Index].fieldId].value, State);
             }
         }
@@ -2531,6 +2557,7 @@ WfpClassifyEx(
     C_ASSERT(WFP_MATCH_STACK <= 64);
     WFP_MATCH_STATE MatchState;
     BOOLEAN AccessFailure = FALSE;
+    FWP_ACTION_TYPE FilterAction;
     ULONG Kept;
     BOOLEAN Suppressed;
     FWPS_INCOMING_VALUES0 Incoming;
@@ -2848,6 +2875,7 @@ Arbitrate:
      * At an ALE authorization layer this becomes block, enforced only in mode On (the
      * shim permits in Off); at inspection layers the verdict stands (permit) plus the
      * error event emitted below. */
+    FilterAction = Action;
     if ((Overflow || AccessFailure) && WfpLayerIsAuthorizing(LayerId))
     {
         Action = FWP_ACTION_BLOCK;
@@ -2856,7 +2884,7 @@ Arbitrate:
 
     /* A completed BLOCK whose filter did not come up again (its conditions no longer match, or
        a decision above it ended the walk) still blocks while the filter exists */
-    if (Context != NULL && Context->Resume != NULL && !Pended && Action != FWP_ACTION_BLOCK)
+    if (Context != NULL && Context->Resume != NULL && !Pended && FilterAction != FWP_ACTION_BLOCK)
     {
         for (Stored = 0; Stored < Context->Resume->Count; Stored++)
         {
@@ -2876,6 +2904,7 @@ Arbitrate:
                 Action = FWP_ACTION_BLOCK;
                 Rights &= ~FWPS_RIGHT_ACTION_WRITE;
                 ClassifyOut->filterId = Context->Resume->Verdicts[Stored].FilterId;
+                FilterAction = FWP_ACTION_BLOCK;
                 break;
             }
         }
@@ -2887,7 +2916,7 @@ Arbitrate:
        PERMIT from before that BLOCK's filter had already lost to it, and one after it in the same
        sublayer would not have been evaluated: only a later sublayer could override it. */
     if (Context != NULL && Context->Resume != NULL && Context->Resume->StandingBlock != 0 && !Pended &&
-        Action != FWP_ACTION_BLOCK)
+        FilterAction != FWP_ACTION_BLOCK)
     {
         KeAcquireSpinLock(&WfpLock, &OldIrql);
         Filter = WfpFindFilterLocked(NULL, Context->Resume->StandingBlock);
@@ -2901,16 +2930,19 @@ Arbitrate:
             Action = FWP_ACTION_BLOCK;
             Rights &= ~FWPS_RIGHT_ACTION_WRITE;
             ClassifyOut->filterId = Context->Resume->StandingBlock;
+            FilterAction = FWP_ACTION_BLOCK;
         }
     }
 
     Suppressed = FALSE;
     /* A pended classification is not a verdict: it is absorbed in either mode, and the
-     * classification after its completion decides (and is suppressed or not) */
+     * classification after its completion decides (and is suppressed or not).
+     * Mode Off suppresses a block of a policy filter, and the block that stands in for a
+     * failed classification; a block that a filter of no policy decided stays. */
     if (Action == FWP_ACTION_BLOCK && !WfpModeEnforcing() && !Pended)
     {
-        /* The standing BLOCK's filter may not be among this classification's matches */
-        Suppressed = Overflow || AccessFailure || LateBlockPolicy;
+        /* A late BLOCK's filter may not be among this classification's matches */
+        Suppressed = (FilterAction != FWP_ACTION_BLOCK) || LateBlockPolicy;
         for (Index = 0; Index < Count && !Suppressed; Index++)
         {
             if (Matches[Index]->Runtime.filterId == ClassifyOut->filterId)

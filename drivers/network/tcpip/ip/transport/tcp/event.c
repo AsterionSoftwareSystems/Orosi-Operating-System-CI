@@ -244,6 +244,7 @@ TCPAcceptEventHandler(void *arg, PTCP_PCB newpcb)
     while (!IsListEmpty(&Connection->ListenRequest))
     {
         PIO_STACK_LOCATION IrpSp;
+        PWFP_SHIM_IDENTITY OldIdentity;
 
         Entry = RemoveHeadList(&Connection->ListenRequest);
 
@@ -275,7 +276,19 @@ TCPAcceptEventHandler(void *arg, PTCP_PCB newpcb)
             /* free previously created socket context (we don't use it, we use newpcb) */
             Bucket->AssociatedEndpoint->SocketContext = newpcb;
 
+            /* The accepted connection belongs to whoever listened. Its endpoint was opened
+               ahead of time for this accept, possibly from a system worker, so the identity
+               captured at that open says nothing about the application. */
+            OldIdentity = Bucket->AssociatedEndpoint->WfpIdentity;
+            Bucket->AssociatedEndpoint->WfpIdentity = Connection->WfpIdentity;
+            if (Connection->WfpIdentity != NULL)
+            {
+                WfpShimReferenceIdentity(Connection->WfpIdentity);
+            }
+
             UnlockObject(Bucket->AssociatedEndpoint);
+
+            WfpShimDereferenceIdentity(OldIdentity);
 
             LibTCPAccept(newpcb, (PTCP_PCB)Connection->SocketContext, Bucket->AssociatedEndpoint);
             LibTCPWfpEstablish(Bucket->AssociatedEndpoint, newpcb, FALSE);

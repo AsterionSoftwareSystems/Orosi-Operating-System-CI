@@ -109,6 +109,9 @@ ServiceMain(
 
     DnsIntCacheInitialize();
 
+    /* Let the queries other processes resolve themselves rank a silent DNS server last too */
+    DnsIntShareServerPriorities();
+
     /* Read the hosts file, and keep watching its directory for changes */
     HostsWatchStart();
     ReloadHostsFile();

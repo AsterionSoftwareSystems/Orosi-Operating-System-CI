@@ -109,6 +109,14 @@ TestPriorities(VOID)
     ok_int(DnsResolverCorePriorityAfter(TRUE), DNS_RESOLVER_CORE_PRIORITY_DEFAULT);
     ok_int(DnsResolverCorePriorityAfter(FALSE), DNS_RESOLVER_CORE_PRIORITY_REDUCED);
 
+    /* What the resolver service learned lowers a server; it never raises one this process found silent */
+    ok_int(DnsResolverCoreCombinePriority(DNS_RESOLVER_CORE_PRIORITY_DEFAULT, DNS_RESOLVER_CORE_PRIORITY_REDUCED),
+           DNS_RESOLVER_CORE_PRIORITY_REDUCED);
+    ok_int(DnsResolverCoreCombinePriority(DNS_RESOLVER_CORE_PRIORITY_REDUCED, DNS_RESOLVER_CORE_PRIORITY_DEFAULT),
+           DNS_RESOLVER_CORE_PRIORITY_REDUCED);
+    ok_int(DnsResolverCoreCombinePriority(DNS_RESOLVER_CORE_PRIORITY_DEFAULT, DNS_RESOLVER_CORE_PRIORITY_DEFAULT),
+           DNS_RESOLVER_CORE_PRIORITY_DEFAULT);
+
     ok_int(DnsResolverCoreServerRank(Equal, 3, 0), 0);
     ok_int(DnsResolverCoreServerRank(Equal, 3, 1), 1);
     ok_int(DnsResolverCoreServerRank(Equal, 3, 2), 2);

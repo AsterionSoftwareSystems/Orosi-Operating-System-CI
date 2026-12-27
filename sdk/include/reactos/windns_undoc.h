@@ -48,6 +48,10 @@ Query_Main(
     DWORD Options,
     PDNS_RECORD *QueryResultSet);
 
+VOID
+WINAPI
+DnsIntShareServerPriorities(VOID);
+
 #endif /* __WIDL__ */
 
 #ifdef __cplusplus

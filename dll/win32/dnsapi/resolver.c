@@ -12,6 +12,7 @@
 #include <ws2tcpip.h>
 #include <iphlpapi.h>
 #include <strsafe.h>
+#include <sddl.h>
 
 #define NDEBUG
 #include <debug.h>
@@ -47,6 +48,20 @@ typedef struct _RESOLVER_PRIORITY
     LONG Priority;
 } RESOLVER_PRIORITY, *PRESOLVER_PRIORITY;
 
+/* The priorities the resolver service learns, published for the queries a process resolves by itself (the
+ * record types the service does not return). On Windows every query goes through the service, so a server
+ * found silent ranks last for every process; here the service writes this table and the other processes map
+ * it read-only. Sequence is odd while the service writes. */
+#define RESOLVER_SHARED_PRIORITIES_NAME L"Global\\DnsResolverServerPriorities"
+
+typedef struct _RESOLVER_SHARED_PRIORITIES
+{
+    volatile LONG Sequence;
+    ULONG Count;
+    ULONGLONG Reset;
+    RESOLVER_PRIORITY Entries[DNS_MAX_SERVERS];
+} RESOLVER_SHARED_PRIORITIES, *PRESOLVER_SHARED_PRIORITIES;
+
 typedef struct _RESOLVER_ADAPTER
 {
     ULONG Metric;
@@ -79,6 +94,9 @@ static RTL_SRWLOCK ResolverPriorityLock = RTL_SRWLOCK_INIT;
 static RESOLVER_PRIORITY ResolverPriorities[DNS_MAX_SERVERS];
 static ULONG ResolverPriorityCount;
 static ULONGLONG ResolverPriorityReset;
+static PRESOLVER_SHARED_PRIORITIES ResolverShared;
+static BOOL ResolverSharedWriter;
+static LONG ResolverSharedOpening;
 
 static
 VOID
@@ -812,6 +830,119 @@ ResolverFindPriority(const SOCKADDR_INET *Address)
     return -1;
 }
 
+/* Called with ResolverPriorityLock held exclusively */
+static
+VOID
+ResolverPublishPriorities(VOID)
+{
+    PRESOLVER_SHARED_PRIORITIES Shared = ResolverShared;
+
+    if (!ResolverSharedWriter || !Shared)
+        return;
+    InterlockedIncrement(&Shared->Sequence);
+    Shared->Count = ResolverPriorityCount;
+    Shared->Reset = ResolverPriorityReset;
+    RtlCopyMemory(Shared->Entries, ResolverPriorities, ResolverPriorityCount * sizeof(RESOLVER_PRIORITY));
+    InterlockedIncrement(&Shared->Sequence);
+}
+
+/* Copy the service's table, if the service has published one that has not expired */
+static
+ULONG
+ResolverReadSharedPriorities(ULONGLONG Now, ULONG TimeLimit, PRESOLVER_PRIORITY Entries)
+{
+    PRESOLVER_SHARED_PRIORITIES Shared = ResolverShared;
+    ULONG Try;
+
+    if (ResolverSharedWriter)
+        return 0;
+    if (!Shared && InterlockedCompareExchange(&ResolverSharedOpening, 1, 0) == 0)
+    {
+        HANDLE Section = OpenFileMappingW(FILE_MAP_READ, FALSE, RESOLVER_SHARED_PRIORITIES_NAME);
+
+        if (Section)
+        {
+            Shared = MapViewOfFile(Section, FILE_MAP_READ, 0, 0, sizeof(*Shared));
+            CloseHandle(Section);
+            if (InterlockedCompareExchangePointer((PVOID *)&ResolverShared, Shared, NULL) != NULL)
+            {
+                UnmapViewOfFile(Shared);
+                Shared = ResolverShared;
+            }
+        }
+        /* Not published yet (the service starts later): try again on a later query */
+        InterlockedExchange(&ResolverSharedOpening, 0);
+    }
+    if (!Shared)
+        return 0;
+
+    for (Try = 0; Try < 4; Try++)
+    {
+        LONG Before = Shared->Sequence;
+        ULONGLONG Reset;
+        ULONG Count;
+
+        if (Before & 1)
+        {
+            YieldProcessor();
+            continue;
+        }
+        MemoryBarrier();
+        Count = min(Shared->Count, DNS_MAX_SERVERS);
+        Reset = Shared->Reset;
+        RtlCopyMemory(Entries, (const VOID *)Shared->Entries, Count * sizeof(RESOLVER_PRIORITY));
+        MemoryBarrier();
+        if (Shared->Sequence == Before)
+            return DnsResolverCorePrioritiesExpired(Now, Reset, TimeLimit) ? 0 : Count;
+    }
+    return 0;
+}
+
+/* The resolver service calls this once at start, before it answers queries */
+VOID
+WINAPI
+DnsIntShareServerPriorities(VOID)
+{
+    PSECURITY_DESCRIPTOR Descriptor;
+    SECURITY_ATTRIBUTES Attributes;
+    PRESOLVER_SHARED_PRIORITIES Shared;
+    HANDLE Section;
+
+    if (ResolverShared)
+        return;
+    /* The service accounts write, everyone else reads */
+    if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(L"D:(A;;GA;;;SY)(A;;GA;;;LS)(A;;GA;;;NS)(A;;GR;;;WD)",
+                                                              SDDL_REVISION_1, &Descriptor, NULL))
+    {
+        return;
+    }
+    Attributes.nLength = sizeof(Attributes);
+    Attributes.lpSecurityDescriptor = Descriptor;
+    Attributes.bInheritHandle = FALSE;
+    Section = CreateFileMappingW(INVALID_HANDLE_VALUE, &Attributes, PAGE_READWRITE, 0,
+                                 sizeof(RESOLVER_SHARED_PRIORITIES), RESOLVER_SHARED_PRIORITIES_NAME);
+    LocalFree(Descriptor);
+    if (!Section)
+        return;
+    /* Someone else made it first: leave it alone rather than write into a table this process did not create */
+    if (GetLastError() == ERROR_ALREADY_EXISTS)
+    {
+        CloseHandle(Section);
+        return;
+    }
+    Shared = MapViewOfFile(Section, FILE_MAP_WRITE, 0, 0, sizeof(*Shared));
+    /* The view keeps the section alive for as long as the service runs */
+    CloseHandle(Section);
+    if (!Shared)
+        return;
+
+    RtlAcquireSRWLockExclusive(&ResolverPriorityLock);
+    ResolverShared = Shared;
+    ResolverSharedWriter = TRUE;
+    ResolverPublishPriorities();
+    RtlReleaseSRWLockExclusive(&ResolverPriorityLock);
+}
+
 static
 VOID
 ResolverSetPriority(const SOCKADDR_INET *Address, BOOL Answered)
@@ -836,6 +967,7 @@ ResolverSetPriority(const SOCKADDR_INET *Address, BOOL Answered)
             ResolverPriorities[Slot].Priority = Priority;
     }
     ASSERT(ResolverPriorityCount <= ARRAYSIZE(ResolverPriorities));
+    ResolverPublishPriorities();
     RtlReleaseSRWLockExclusive(&ResolverPriorityLock);
 }
 
@@ -846,6 +978,8 @@ ResolverRankServers(PRESOLVER_CONFIG Config)
     ULONG TimeLimit = ResolverPriorityTimeLimit();
     ULONGLONG Now = GetTickCount64();
     LONG Priorities[DNS_MAX_SERVERS];
+    RESOLVER_PRIORITY Shared[DNS_MAX_SERVERS];
+    ULONG SharedCount = ResolverReadSharedPriorities(Now, TimeLimit, Shared);
     ULONG i, j;
 
     RtlAcquireSRWLockExclusive(&ResolverPriorityLock);
@@ -853,12 +987,18 @@ ResolverRankServers(PRESOLVER_CONFIG Config)
     {
         ResolverPriorityCount = 0;
         ResolverPriorityReset = Now;
+        ResolverPublishPriorities();
     }
     for (i = 0; i < Config->ServerCount; i++)
     {
         LONG Slot = ResolverFindPriority(&Config->Servers[i].Address);
 
         Priorities[i] = Slot >= 0 ? ResolverPriorities[Slot].Priority : DNS_RESOLVER_CORE_PRIORITY_DEFAULT;
+        for (j = 0; j < SharedCount; j++)
+        {
+            if (ResolverSameAddress(&Shared[j].Address, &Config->Servers[i].Address))
+                Priorities[i] = DnsResolverCoreCombinePriority(Priorities[i], Shared[j].Priority);
+        }
     }
     RtlReleaseSRWLockExclusive(&ResolverPriorityLock);
 

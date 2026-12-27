@@ -3226,6 +3226,17 @@ NtfsCommonCreate(_In_ PDEVICE_OBJECT VolumeDeviceObject,
     {
         Status = STATUS_DELETE_PENDING;
     }
+    /* An open that denies write sharing must not succeed while user mode can still write the
+     * stream through a mapped view or a writable section made before this open (no write handle
+     * needs to exist for that): the holder would rely on bytes that can change under it. As
+     * fastfat and Windows NTFS do. */
+    else if ((NamedDataStream || !(NtfsFileRecordGetHeader(CurrentFile)->Flags & FR_IS_DIRECTORY)) &&
+             !(IrpSp->Parameters.Create.ShareAccess & FILE_SHARE_WRITE) &&
+             (FileCB->DesiredAccess & (FILE_EXECUTE | FILE_READ_DATA | FILE_WRITE_DATA | FILE_APPEND_DATA | DELETE)) &&
+             MmDoesFileHaveUserWritableReferences(&FileCB->StreamCB->SectionObjectPointers))
+    {
+        Status = STATUS_SHARING_VIOLATION;
+    }
     else
     {
         ExAcquireFastMutex(&VolCB->StreamListMutex);

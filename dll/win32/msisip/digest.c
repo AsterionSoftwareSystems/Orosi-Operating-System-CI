@@ -15,6 +15,7 @@
 #define COBJMACROS
 #include "objbase.h"
 #include "wine/debug.h"
+#include "msisip_private.h"
 
 WINE_DEFAULT_DEBUG_CHANNEL(msisip);
 
@@ -365,7 +366,7 @@ static BOOL verify_indirect(SIP_SUBJECTINFO *info, SIP_INDIRECT_DATA *data, DWOR
         return FALSE;
     }
 
-    hr = StgOpenStorage(info->pwsFileName, NULL, STGM_DIRECT | STGM_READ | STGM_SHARE_DENY_WRITE, NULL, 0, &stg);
+    hr = msisip_open_subject(info, &stg);
     if (FAILED(hr))
     {
         SetLastError(hr);

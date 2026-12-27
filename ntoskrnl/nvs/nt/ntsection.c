@@ -1422,6 +1422,8 @@ MiDeleteSection(
     {
         if (!Section->Control->Image && Section->Control->FileObject != NULL && !Section->DataScan)
             MiAdjustSegmentCount(&Section->Control->Segment->SectionObjects, -1);
+        if (Section->UserWritable)
+            MiAdjustSegmentCount(&Section->Control->Segment->WritableUserSections, -1);
         MiDereferenceControlArea(Section->Control);
     }
 }
@@ -1782,6 +1784,16 @@ MiCreateSectionWithMode(
     Section->DataScan = DataScan;
     if (!Control->Image && Control->FileObject != NULL && !DataScan)
         MiAdjustSegmentCount(&Control->Segment->SectionObjects, 1);
+    /* A writable file section made from user mode can get a writable view at any later time,
+     * also after its file handle is closed, so it counts as a user-writable reference of the
+     * file until the section object goes: a file system refuses an open that denies write
+     * sharing while one exists (MmDoesFileHaveUserWritableReferences). */
+    if (PreviousMode != KernelMode && !Control->Image && Control->FileObject != NULL && !DataScan &&
+        MI_PROT_IS_WRITABLE(Protection))
+    {
+        Section->UserWritable = TRUE;
+        MiAdjustSegmentCount(&Control->Segment->WritableUserSections, 1);
+    }
     Section->SizeOfSection.QuadPart = (LONGLONG)Size;
     Section->InitialProtection = SectionPageProtection;
     Section->Protection = Protection;

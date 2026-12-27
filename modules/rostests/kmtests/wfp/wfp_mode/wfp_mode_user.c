@@ -11,6 +11,8 @@
  *   - IOCTL_WFP_EVENT_ENUM returns a well-formed header.
  *   - IOCTL_WFP_FILTER_GET_STATS reports STATUS_FWP_FILTER_NOT_FOUND for an id
  *     that does not exist (the ioctl is wired and range-checked).
+ *   - A handle opened for reading only can open a session and read events, but every
+ *     state-changing ioctl is refused with ERROR_ACCESS_DENIED.
  * The On/Off enforcement A/B itself is driven by wfpmode.exe + the socket matrix.
  */
 
@@ -102,6 +104,51 @@ SetMode(
     return GetLastError();
 }
 
+static
+DWORD
+Ioctl(
+    _In_ HANDLE Device,
+    _In_ DWORD Code,
+    _In_reads_bytes_opt_(InLength) PVOID In,
+    _In_ DWORD InLength)
+{
+    static BYTE Out[64 * 1024];
+    DWORD Bytes = 0;
+
+    return DeviceIoControl(Device, Code, In, InLength, Out, sizeof(Out), &Bytes, NULL) ? ERROR_SUCCESS : GetLastError();
+}
+
+/* State-changing codes carry FILE_WRITE_ACCESS: a read-only handle cannot use them */
+static
+VOID
+TestReadOnlyHandle(VOID)
+{
+    WFP_IOCTL_OPEN Open;
+    WFP_IOCTL_SET_MODE Mode;
+    BYTE Filter[64];
+    HANDLE Device;
+
+    Device = CreateFileW(WFP_ENGINE_WIN32_NAME, FILE_READ_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                         NULL, OPEN_EXISTING, 0, NULL);
+    ok(Device != INVALID_HANDLE_VALUE, "read-only open failed: %lu\n", GetLastError());
+    if (Device == INVALID_HANDLE_VALUE)
+        return;
+
+    ZeroMemory(&Open, sizeof(Open));
+    Open.Flags = FWPM_SESSION_FLAG_DYNAMIC;
+    ok_eq_int(Ioctl(Device, IOCTL_WFP_OPEN, &Open, sizeof(Open)), ERROR_SUCCESS);
+    ok_eq_int(Ioctl(Device, IOCTL_WFP_EVENT_ENUM, NULL, 0), ERROR_SUCCESS);
+    ok_eq_int(Ioctl(Device, IOCTL_WFP_GET_MODE, NULL, 0), ERROR_SUCCESS);
+
+    ok_eq_int(Ioctl(Device, IOCTL_WFP_TRANSACTION_BEGIN, NULL, 0), ERROR_ACCESS_DENIED);
+    ZeroMemory(Filter, sizeof(Filter));
+    ok_eq_int(Ioctl(Device, IOCTL_WFP_FILTER_ADD, Filter, sizeof(Filter)), ERROR_ACCESS_DENIED);
+    ZeroMemory(&Mode, sizeof(Mode));
+    Mode.Mode = WfpModeOff;
+    ok_eq_int(Ioctl(Device, IOCTL_WFP_SET_MODE, &Mode, sizeof(Mode)), ERROR_ACCESS_DENIED);
+    CloseHandle(Device);
+}
+
 START_TEST(WfpMode)
 {
     HANDLE Engine = NULL;
@@ -159,6 +206,8 @@ START_TEST(WfpMode)
                             &Stats, sizeof(Stats), &Bytes, NULL)
             ? ERROR_SUCCESS : GetLastError();
     ok_bool_false(Error == ERROR_SUCCESS, "stats for unknown filter fails");
+
+    TestReadOnlyHandle();
 
     FwpmEngineClose0(Engine);
 }

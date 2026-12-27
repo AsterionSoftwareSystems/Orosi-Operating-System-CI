@@ -10,7 +10,8 @@
 
 #include "wfp_ident.h"
 
-static const PCSTR CaseNames[WFPIDENT_CASES] = { "tcp connect", "tcp accept", "udp connect", "udp accept", "shared connect" };
+static const PCSTR CaseNames[WFPIDENT_CASES] = { "tcp connect", "tcp accept", "udp connect", "udp accept", "shared connect",
+                                                 "tcp established" };
 
 #define WFPIDENT_CHILD_IMAGE L"wfpident_child.exe"
 
@@ -169,8 +170,77 @@ TestSharedPort(
 
 /* Filters scoped to a user with an ALE_USER_ID security descriptor */
 static
+BOOLEAN
+LowIntegrityConnects(
+    _In_ PCWSTR Directory)
+{
+    static SID_IDENTIFIER_AUTHORITY LabelAuthority = SECURITY_MANDATORY_LABEL_AUTHORITY;
+    struct sockaddr_in Address;
+    TOKEN_MANDATORY_LABEL Label;
+    STARTUPINFOW Startup;
+    PROCESS_INFORMATION Process;
+    WCHAR Command[MAX_PATH + 48];
+    HANDLE Token = NULL, Low = NULL;
+    PSID LowSid = NULL;
+    SOCKET Listener;
+    DWORD ExitCode = (DWORD)-1;
+
+    ZeroMemory(&Address, sizeof(Address));
+    Address.sin_family = AF_INET;
+    Address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    Address.sin_port = htons(WFPIDENT_USER_TCP_PORT);
+    Listener = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    ok(bind(Listener, (struct sockaddr *)&Address, sizeof(Address)) == 0, "bind failed: %d\n", WSAGetLastError());
+    ok(listen(Listener, 4) == 0, "listen failed: %d\n", WSAGetLastError());
+
+    ok(OpenProcessToken(GetCurrentProcess(), TOKEN_DUPLICATE | TOKEN_QUERY | TOKEN_ASSIGN_PRIMARY, &Token),
+       "OpenProcessToken failed: %lu\n", GetLastError());
+    ok(DuplicateTokenEx(Token, MAXIMUM_ALLOWED, NULL, SecurityImpersonation, TokenPrimary, &Low),
+       "DuplicateTokenEx failed: %lu\n", GetLastError());
+    ok(AllocateAndInitializeSid(&LabelAuthority, 1, SECURITY_MANDATORY_LOW_RID, 0, 0, 0, 0, 0, 0, 0, &LowSid),
+       "AllocateAndInitializeSid failed: %lu\n", GetLastError());
+    Label.Label.Attributes = SE_GROUP_INTEGRITY;
+    Label.Label.Sid = LowSid;
+    ok(Low != NULL && SetTokenInformation(Low, TokenIntegrityLevel, &Label, sizeof(Label) + GetLengthSid(LowSid)),
+       "SetTokenInformation failed: %lu\n", GetLastError());
+
+    _snwprintf(Command, sizeof(Command) / sizeof(WCHAR) - 1, L"\"%ls%ls\" connect", Directory, WFPIDENT_CHILD_IMAGE);
+    Command[sizeof(Command) / sizeof(WCHAR) - 1] = UNICODE_NULL;
+    ZeroMemory(&Startup, sizeof(Startup));
+    Startup.cb = sizeof(Startup);
+    if (Low != NULL && CreateProcessAsUserW(Low, NULL, Command, NULL, NULL, FALSE, 0, NULL, NULL, &Startup, &Process))
+    {
+        ok_eq_ulong(WaitForSingleObject(Process.hProcess, 15000), WAIT_OBJECT_0);
+        GetExitCodeProcess(Process.hProcess, &ExitCode);
+        CloseHandle(Process.hThread);
+        CloseHandle(Process.hProcess);
+    }
+    else
+    {
+        ok(FALSE, "CreateProcessAsUserW(%ls) failed: %lu\n", Command, GetLastError());
+    }
+    /* 0 connected, 3 refused; anything else is the child failing for another reason */
+    ok(ExitCode == 0 || ExitCode == 3, "low integrity child exit code %lu\n", ExitCode);
+    if (LowSid != NULL)
+    {
+        FreeSid(LowSid);
+    }
+    if (Low != NULL)
+    {
+        CloseHandle(Low);
+    }
+    if (Token != NULL)
+    {
+        CloseHandle(Token);
+    }
+    closesocket(Listener);
+    return ExitCode == 0;
+}
+
+static
 VOID
-TestUserConditions(VOID)
+TestUserConditions(
+    _In_ PCWSTR Directory)
 {
     LONG Status;
 
@@ -198,6 +268,21 @@ TestUserConditions(VOID)
     ok_eq_hex(Status, 0L);
     ok(!UdpDelivered(), "datagram not blocked for a user Everyone matches\n");
 
+    /* Not supplied by the stack: such a condition does not match, and is no classify failure */
+    Status = SetUserFilter(WFPIDENT_USER_REMOTE_USER);
+    ok_eq_hex(Status, 0L);
+    ok(TcpConnects(), "a descriptor condition on a field with no value blocked\n");
+    Status = SetUserFilter(WFPIDENT_USER_REMOTE_AND_BLOCK);
+    ok_eq_hex(Status, 0L);
+    ok(!TcpConnects(), "a BLOCK was cancelled by a descriptor condition on a field with no value\n");
+    Status = SetUserFilter(WFPIDENT_USER_SD_ON_PORT);
+    ok(Status < 0, "a descriptor condition on a port was added: 0x%lx\n", Status);
+
+    /* A process at low integrity is the same user: a filter for that user covers it */
+    Status = SetUserFilter(WFPIDENT_USER_TCP_EVERYONE);
+    ok_eq_hex(Status, 0L);
+    ok(!LowIntegrityConnects(Directory), "connect not blocked for a low integrity process of a user Everyone matches\n");
+
     Status = SetUserFilter(WFPIDENT_USER_INVALID_SD);
     ok(Status < 0, "a filter with an invalid descriptor was added: 0x%lx\n", Status);
     Status = SetUserFilter(WFPIDENT_USER_RANGE_MATCH);
@@ -221,6 +306,7 @@ START_TEST(WfpIdent)
     ULONG Case;
     WCHAR Directory[MAX_PATH], ChildTail[] = L"\\" WFPIDENT_CHILD_IMAGE;
     DWORD ChildPid;
+    ULONG Index;
 
     /* The expected tail of the app id: "\<image name>", lowercased */
     Length = GetModuleFileNameW(NULL, Image, MAX_PATH);
@@ -254,12 +340,17 @@ START_TEST(WfpIdent)
     Listener = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
     ok(bind(Listener, (struct sockaddr *)&Address, sizeof(Address)) == 0, "bind failed: %d\n", WSAGetLastError());
     ok(listen(Listener, 4) == 0, "listen failed: %d\n", WSAGetLastError());
-    Client = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
-    ok(connect(Client, (struct sockaddr *)&Address, sizeof(Address)) == 0, "connect failed: %d\n", WSAGetLastError());
-    Accepted = accept(Listener, NULL, NULL);
-    ok(Accepted != INVALID_SOCKET, "accept failed: %d\n", WSAGetLastError());
-    closesocket(Accepted);
-    closesocket(Client);
+    /* Several accepts: the endpoint of each accept after the first is opened ahead of time,
+       not by this process' accept call */
+    for (Index = 0; Index < WFPIDENT_ACCEPTS; Index++)
+    {
+        Client = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+        ok(connect(Client, (struct sockaddr *)&Address, sizeof(Address)) == 0, "connect failed: %d\n", WSAGetLastError());
+        Accepted = accept(Listener, NULL, NULL);
+        ok(Accepted != INVALID_SOCKET, "accept failed: %d\n", WSAGetLastError());
+        closesocket(Accepted);
+        closesocket(Client);
+    }
     closesocket(Listener);
 
     /* UDP: the first datagram of a flow, in each direction */
@@ -290,9 +381,14 @@ START_TEST(WfpIdent)
         }
         ok(ChildPid != 0 && ChildPid != GetCurrentProcessId(), "child process id %lu\n", ChildPid);
         CheckRecord(WFPIDENT_SHARED_CONNECT, &Records[WFPIDENT_SHARED_CONNECT], ChildPid, ChildTail);
+        /* Every accepted connection is the listener's, the last one included */
+        CheckRecord(WFPIDENT_TCP_ESTABLISHED, &Records[WFPIDENT_TCP_ESTABLISHED], GetCurrentProcessId(), Tail);
+        ok(Records[WFPIDENT_TCP_ESTABLISHED].Hits >= WFPIDENT_ACCEPTS, "%ld established, expected %d\n",
+           Records[WFPIDENT_TCP_ESTABLISHED].Hits, WFPIDENT_ACCEPTS);
+        ok_eq_long(Records[WFPIDENT_TCP_ESTABLISHED].OtherPid, 0L);
     }
 
-    TestUserConditions();
+    TestUserConditions(Directory);
 
     ok_eq_int(KmtSendToDriver(IOCTL_WFPIDENT_TEARDOWN), ERROR_SUCCESS);
     KmtCloseDriver();

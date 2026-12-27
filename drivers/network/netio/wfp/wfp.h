@@ -36,13 +36,14 @@ typedef struct _WFP_SESSION
     UINT32 Flags;
     UINT32 TransactionTimeout;
     BOOLEAN InTransaction;
+    UINT64 Id;   /* never reused, so a closed session cannot be mistaken for a later one */
 } WFP_SESSION, *PWFP_SESSION;
 
 typedef struct _WFP_PROVIDER
 {
     LIST_ENTRY Link;
     GUID Key;
-    PWFP_SESSION Owner;
+    UINT64 OwnerSession;   /* id of the dynamic session that owns it, 0 for none */
     UCHAR State;
 } WFP_PROVIDER, *PWFP_PROVIDER;
 
@@ -51,7 +52,7 @@ typedef struct _WFP_SUBLAYER
     LIST_ENTRY Link;
     GUID Key;
     UINT16 Weight;
-    PWFP_SESSION Owner;
+    UINT64 OwnerSession;   /* id of the dynamic session that owns it, 0 for none */
     UCHAR State;
 } WFP_SUBLAYER, *PWFP_SUBLAYER;
 
@@ -64,7 +65,7 @@ typedef struct _WFP_CALLOUT
     BOOLEAN Added;
     BOOLEAN Registered;
     UCHAR State;
-    PWFP_SESSION Owner;
+    UINT64 OwnerSession;   /* id of the dynamic session that owns it, 0 for none */
     UINT16 LayerId;
     UINT32 Flags;
     UCHAR Version;
@@ -83,7 +84,7 @@ typedef struct _WFP_FILTER
     UINT16 LayerId;
     UCHAR State;
     BOOLEAN Notified;
-    PWFP_SESSION Owner;
+    UINT64 OwnerSession;   /* id of the dynamic session that owns it, 0 for none */
     PWFP_SUBLAYER SubLayer;
     PWFP_CALLOUT Callout;
     UINT64 Weight;

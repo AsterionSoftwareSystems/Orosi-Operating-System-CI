@@ -35,6 +35,7 @@ LONG WfpLayerFilters[WFP_MAX_LAYERS];
 NDIS_HANDLE WfpNblPool;
 
 static LIST_ENTRY WfpSessions = { &WfpSessions, &WfpSessions };
+static UINT64 WfpLastSessionId;
 static LIST_ENTRY WfpProviders = { &WfpProviders, &WfpProviders };
 static LIST_ENTRY WfpSubLayers = { &WfpSubLayers, &WfpSubLayers };
 static LIST_ENTRY WfpFilters = { &WfpFilters, &WfpFilters };
@@ -441,7 +442,7 @@ WfpCommit(VOID)
         {
             Callout->State = 0;
             Callout->Added = FALSE;
-            Callout->Owner = NULL;
+            Callout->OwnerSession = 0;
             if (WfpReleaseCalloutLocked(Callout))
             {
                 InsertTailList(&FreeList, &Callout->Link);
@@ -541,7 +542,7 @@ WfpAbort(VOID)
         {
             Callout->State = 0;
             Callout->Added = FALSE;
-            Callout->Owner = NULL;
+            Callout->OwnerSession = 0;
             if (WfpReleaseCalloutLocked(Callout))
             {
                 InsertTailList(&FreeList, &Callout->Link);
@@ -718,6 +719,7 @@ FwpmEngineOpen0(
     }
 
     KeAcquireSpinLock(&WfpLock, &OldIrql);
+    Session->Id = ++WfpLastSessionId;
     InsertTailList(&WfpSessions, &Session->Link);
     KeReleaseSpinLock(&WfpLock, OldIrql);
 
@@ -766,7 +768,7 @@ FwpmEngineClose0(
         for (Entry = WfpFilters.Flink; Entry != &WfpFilters; Entry = Entry->Flink)
         {
             Filter = CONTAINING_RECORD(Entry, WFP_FILTER, Link);
-            if (Filter->Owner == Session)
+            if (Filter->OwnerSession == Session->Id)
             {
                 Filter->State |= WFP_STATE_DELETE_PENDING;
             }
@@ -774,7 +776,7 @@ FwpmEngineClose0(
         for (Entry = WfpCallouts.Flink; Entry != &WfpCallouts; Entry = Entry->Flink)
         {
             Callout = CONTAINING_RECORD(Entry, WFP_CALLOUT, Link);
-            if (Callout->Owner == Session && Callout->Added)
+            if (Callout->OwnerSession == Session->Id && Callout->Added)
             {
                 Callout->State |= WFP_STATE_DELETE_PENDING;
             }
@@ -782,7 +784,7 @@ FwpmEngineClose0(
         for (Entry = WfpSubLayers.Flink; Entry != &WfpSubLayers; Entry = Entry->Flink)
         {
             SubLayer = CONTAINING_RECORD(Entry, WFP_SUBLAYER, Link);
-            if (SubLayer->Owner == Session && !WfpSubLayerInUseLocked(SubLayer))
+            if (SubLayer->OwnerSession == Session->Id && !WfpSubLayerInUseLocked(SubLayer))
             {
                 SubLayer->State |= WFP_STATE_DELETE_PENDING;
             }
@@ -790,7 +792,7 @@ FwpmEngineClose0(
         for (Entry = WfpProviders.Flink; Entry != &WfpProviders; Entry = Entry->Flink)
         {
             Provider = CONTAINING_RECORD(Entry, WFP_PROVIDER, Link);
-            if (Provider->Owner == Session)
+            if (Provider->OwnerSession == Session->Id)
             {
                 Provider->State |= WFP_STATE_DELETE_PENDING;
             }
@@ -925,7 +927,7 @@ FwpmProviderAdd0(
     RtlZeroMemory(Provider, sizeof(*Provider));
     Provider->Key = provider->providerKey;
     Provider->State = WFP_STATE_UNCOMMITTED;
-    Provider->Owner = (Session->Flags & FWPM_SESSION_FLAG_DYNAMIC) ? Session : NULL;
+    Provider->OwnerSession = (Session->Flags & FWPM_SESSION_FLAG_DYNAMIC) ? Session->Id : 0;
 
     KeAcquireSpinLock(&WfpLock, &OldIrql);
     if (WfpFindProviderLocked(&Provider->Key) != NULL)
@@ -1019,7 +1021,7 @@ FwpmSubLayerAdd0(
     SubLayer->Key = subLayer->subLayerKey;
     SubLayer->Weight = subLayer->weight;
     SubLayer->State = WFP_STATE_UNCOMMITTED;
-    SubLayer->Owner = (Session->Flags & FWPM_SESSION_FLAG_DYNAMIC) ? Session : NULL;
+    SubLayer->OwnerSession = (Session->Flags & FWPM_SESSION_FLAG_DYNAMIC) ? Session->Id : 0;
 
     KeAcquireSpinLock(&WfpLock, &OldIrql);
     if (subLayer->providerKey != NULL && WfpFindProviderLocked(subLayer->providerKey) == NULL)
@@ -1153,7 +1155,7 @@ FwpmCalloutAdd0(
         Callout->Added = TRUE;
         Callout->State = WFP_STATE_UNCOMMITTED;
         Callout->LayerId = LayerId;
-        Callout->Owner = (Session->Flags & FWPM_SESSION_FLAG_DYNAMIC) ? Session : NULL;
+        Callout->OwnerSession = (Session->Flags & FWPM_SESSION_FLAG_DYNAMIC) ? Session->Id : 0;
         if (id != NULL)
         {
             *id = Callout->Id;
@@ -1660,7 +1662,7 @@ FwpmFilterAdd0(
     }
     Filter->LayerId = LayerId;
     Filter->State = WFP_STATE_UNCOMMITTED;
-    Filter->Owner = (Session->Flags & FWPM_SESSION_FLAG_DYNAMIC) ? Session : NULL;
+    Filter->OwnerSession = (Session->Flags & FWPM_SESSION_FLAG_DYNAMIC) ? Session->Id : 0;
     Filter->SubLayer = SubLayer;
     Filter->Callout = Callout;
     Filter->Weight = Weight;

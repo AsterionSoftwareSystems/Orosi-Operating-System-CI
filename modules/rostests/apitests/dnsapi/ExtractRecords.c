@@ -47,7 +47,7 @@ static const UCHAR EmptyMessage[] =
     0x00, 0x01, 0x00, 0x01
 };
 
-void func_ExtractRecords(void)
+START_TEST(ExtractRecords)
 {
     PDNS_RECORDW RecordsW, RecordW;
     PDNS_RECORDA RecordsA, RecordA;
@@ -58,9 +58,9 @@ void func_ExtractRecords(void)
     Status = DnsExtractRecordsFromMessage_W((PDNS_MESSAGE_BUFFER)TestMessage, sizeof(TestMessage), NULL);
     ok(Status == ERROR_INVALID_PARAMETER, "NULL out param: %lu\n", Status);
     Status = DnsExtractRecordsFromMessage_W((PDNS_MESSAGE_BUFFER)TestMessage, 10, (PDNS_RECORD *)&RecordsW);
-    ok(Status == ERROR_INVALID_DATA, "Short message: %lu\n", Status);
+    ok(Status == DNS_ERROR_BAD_PACKET, "Short message: %lu\n", Status);
     Status = DnsExtractRecordsFromMessage_W((PDNS_MESSAGE_BUFFER)TestMessage, sizeof(TestMessage) - 1, (PDNS_RECORD *)&RecordsW);
-    ok(Status == ERROR_INVALID_DATA, "Truncated message: %lu\n", Status);
+    ok(Status == DNS_ERROR_BAD_PACKET, "Truncated message: %lu\n", Status);
 
     Status = DnsExtractRecordsFromMessage_W((PDNS_MESSAGE_BUFFER)EmptyMessage, sizeof(EmptyMessage), (PDNS_RECORD *)&RecordsW);
     ok(Status == DNS_INFO_NO_RECORDS, "Empty message: %lu\n", Status);

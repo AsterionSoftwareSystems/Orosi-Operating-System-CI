@@ -76,7 +76,7 @@ QueryTestName(void)
     return Status;
 }
 
-void func_NegativeCache(void)
+START_TEST(NegativeCache)
 {
     HKEY Key;
     WSADATA Wsa;

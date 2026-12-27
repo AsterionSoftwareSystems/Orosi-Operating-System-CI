@@ -216,7 +216,7 @@ ServerListTest(PDNS_QUERY_REQUEST Request)
     WSACleanup();
 }
 
-void func_DnsQueryEx(void)
+START_TEST(DnsQueryEx)
 {
     DNS_QUERY_REQUEST Request;
     DNS_QUERY_RESULT Results;

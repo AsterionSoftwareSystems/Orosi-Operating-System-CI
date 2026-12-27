@@ -14,6 +14,6 @@ add_rostests_file(TARGET wfpident_drv)
 
 # Second process for the shared-port case
 add_executable(wfpident_child wfp_ident_child.c)
-set_module_type(wfpident_child win32cui)
+set_module_type(wfpident_child win32cui UNICODE)
 add_importlibs(wfpident_child ws2_32 msvcrt kernel32)
 add_rostests_file(TARGET wfpident_child)

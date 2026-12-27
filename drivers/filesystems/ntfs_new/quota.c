@@ -118,7 +118,7 @@ NtfsQueryQuota(
     _Inout_updates_bytes_(NTFS_QUOTA_RECORD_MAX) PUCHAR Record)
 {
     ULONG Capacity = IrpSp->Parameters.QueryQuota.Length, Length, OwnerId, Next;
-    PUCHAR List = IrpSp->Parameters.QueryQuota.SidList;
+    PUCHAR List = (PUCHAR)IrpSp->Parameters.QueryQuota.SidList;
     ULONG ListLength = IrpSp->Parameters.QueryQuota.SidListLength;
     BOOLEAN Single = BooleanFlagOn(IrpSp->Flags, SL_RETURN_SINGLE_ENTRY);
     PFILE_QUOTA_INFORMATION Last = NULL;

@@ -52,7 +52,6 @@ NTSYSAPI NTSTATUS NTAPI NtSetVolumeInformationFile(HANDLE, PIO_STATUS_BLOCK, PVO
 NTSYSAPI NTSTATUS NTAPI NtQueryQuotaInformationFile(HANDLE, PIO_STATUS_BLOCK, PVOID, ULONG, BOOLEAN, PVOID, ULONG,
                                                     PSID, BOOLEAN);
 NTSYSAPI NTSTATUS NTAPI NtSetQuotaInformationFile(HANDLE, PIO_STATUS_BLOCK, PVOID, ULONG);
-NTSYSAPI ULONG NTAPI RtlNtStatusToDosError(NTSTATUS);
 
 static HandlerProc DisableMain;
 static HandlerProc EnforceMain;

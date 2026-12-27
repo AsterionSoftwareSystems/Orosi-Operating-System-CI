@@ -108,6 +108,7 @@ KMT_TESTFUNC Test_WfpPend;
 KMT_TESTFUNC Test_WfpTcp;
 KMT_TESTFUNC Test_WfpUdp;
 KMT_TESTFUNC Test_WfpUser;
+KMT_TESTFUNC Test_WfpValues;
 KMT_TESTFUNC Test_WfpMode;
 KMT_TESTFUNC Test_WskEcho;
 
@@ -211,6 +212,7 @@ const KMT_TEST TestList[] =
     { "WfpTcp",                       Test_WfpTcp },
     { "WfpUdp",                       Test_WfpUdp },
     { "WfpUser",                      Test_WfpUser },
+    { "WfpValues",                    Test_WfpValues },
     { "WfpMode",                      Test_WfpMode },
     { "WskEcho",                      Test_WskEcho },
 #ifdef _M_AMD64

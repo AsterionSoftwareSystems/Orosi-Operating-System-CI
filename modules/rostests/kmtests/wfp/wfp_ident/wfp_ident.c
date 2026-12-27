@@ -19,14 +19,15 @@
 DEFINE_GUID(IDENT_SUBLAYER, 0x6b1e3f42, 0x2d7a, 0x4c90, 0x8e, 0x15, 0x3a, 0x9c, 0x61, 0xd2, 0x47, 0x01);
 DEFINE_GUID(IDENT_CONNECT_CALLOUT, 0x6b1e3f42, 0x2d7a, 0x4c90, 0x8e, 0x15, 0x3a, 0x9c, 0x61, 0xd2, 0x47, 0x02);
 DEFINE_GUID(IDENT_ACCEPT_CALLOUT, 0x6b1e3f42, 0x2d7a, 0x4c90, 0x8e, 0x15, 0x3a, 0x9c, 0x61, 0xd2, 0x47, 0x03);
+DEFINE_GUID(IDENT_ESTABLISHED_CALLOUT, 0x6b1e3f42, 0x2d7a, 0x4c90, 0x8e, 0x15, 0x3a, 0x9c, 0x61, 0xd2, 0x47, 0x07);
 
 static KMT_MESSAGE_HANDLER TestMessageHandler;
 
 static HANDLE EngineHandle;
-static UINT32 ConnectCalloutId, AcceptCalloutId;
+static UINT32 ConnectCalloutId, AcceptCalloutId, EstablishedCalloutId;
 static KSPIN_LOCK RecordLock;
 static WFPIDENT_RECORD Records[WFPIDENT_CASES];
-static UINT64 UserFilterId;
+static UINT64 UserFilterId, PlainFilterId;
 
 static
 VOID
@@ -48,6 +49,10 @@ Record(
     }
     if (FWPS_IS_METADATA_FIELD_PRESENT(Meta, FWPS_METADATA_FIELD_PROCESS_ID))
     {
+        if (Entry->HavePid && Entry->Pid != Meta->processId)
+        {
+            Entry->OtherPid++;
+        }
         Entry->HavePid = TRUE;
         Entry->Pid = Meta->processId;
     }
@@ -131,6 +136,28 @@ AcceptClassify(
 
     Record(Protocol == IPPROTO_TCP ? WFPIDENT_TCP_ACCEPT : WFPIDENT_UDP_ACCEPT,
            Meta, &Values->incomingValue[FWPS_FIELD_ALE_AUTH_RECV_ACCEPT_V4_ALE_APP_ID].value);
+}
+
+static
+VOID
+NTAPI
+EstablishedClassify(
+    _In_ const FWPS_INCOMING_VALUES0 *Values,
+    _In_ const FWPS_INCOMING_METADATA_VALUES0 *Meta,
+    _Inout_opt_ void *LayerData,
+    _In_opt_ const void *ClassifyContext,
+    _In_ const FWPS_FILTER3 *Filter,
+    _In_ UINT64 FlowContext,
+    _Inout_ FWPS_CLASSIFY_OUT0 *Out)
+{
+    UNREFERENCED_PARAMETER(LayerData);
+    UNREFERENCED_PARAMETER(ClassifyContext);
+    UNREFERENCED_PARAMETER(Filter);
+    UNREFERENCED_PARAMETER(FlowContext);
+    UNREFERENCED_PARAMETER(Out);
+
+    Record(WFPIDENT_TCP_ESTABLISHED, Meta,
+           &Values->incomingValue[FWPS_FIELD_ALE_FLOW_ESTABLISHED_V4_ALE_APP_ID].value);
 }
 
 static
@@ -248,6 +275,13 @@ TestSetup(
     Status = AddFilter(&FWPM_LAYER_ALE_AUTH_CONNECT_V4, &IDENT_CONNECT_CALLOUT, IPPROTO_TCP,
                        &FWPM_CONDITION_IP_REMOTE_PORT, WFPIDENT_TCP_PORT);
     ok_eq_hex(Status, STATUS_SUCCESS);
+    Status = AddCallout(DeviceObject, &IDENT_ESTABLISHED_CALLOUT, &FWPM_LAYER_ALE_FLOW_ESTABLISHED_V4,
+                        EstablishedClassify, &EstablishedCalloutId);
+    ok_eq_hex(Status, STATUS_SUCCESS);
+    /* The local port is the listener's only on the accepted side */
+    Status = AddFilter(&FWPM_LAYER_ALE_FLOW_ESTABLISHED_V4, &IDENT_ESTABLISHED_CALLOUT, IPPROTO_TCP,
+                       &FWPM_CONDITION_IP_LOCAL_PORT, WFPIDENT_TCP_PORT);
+    ok_eq_hex(Status, STATUS_SUCCESS);
     Status = AddFilter(&FWPM_LAYER_ALE_AUTH_RECV_ACCEPT_V4, &IDENT_ACCEPT_CALLOUT, IPPROTO_TCP,
                        &FWPM_CONDITION_IP_LOCAL_PORT, WFPIDENT_TCP_PORT);
     ok_eq_hex(Status, STATUS_SUCCESS);
@@ -283,6 +317,11 @@ TestTeardown(VOID)
     {
         FwpsCalloutUnregisterById0(AcceptCalloutId);
         AcceptCalloutId = 0;
+    }
+    if (EstablishedCalloutId != 0)
+    {
+        FwpsCalloutUnregisterById0(EstablishedCalloutId);
+        EstablishedCalloutId = 0;
     }
 }
 
@@ -354,6 +393,11 @@ SetUserFilter(
         ok_eq_hex(FwpmFilterDeleteById0(EngineHandle, UserFilterId), STATUS_SUCCESS);
         UserFilterId = 0;
     }
+    if (PlainFilterId != 0)
+    {
+        ok_eq_hex(FwpmFilterDeleteById0(EngineHandle, PlainFilterId), STATUS_SUCCESS);
+        PlainFilterId = 0;
+    }
     if (Case == WFPIDENT_USER_NONE)
     {
         return STATUS_SUCCESS;
@@ -417,7 +461,22 @@ SetUserFilter(
         Conditions[1].fieldKey = FWPM_CONDITION_IP_REMOTE_PORT;
         Conditions[1].conditionValue.uint16 = WFPIDENT_USER_TCP_PORT;
     }
-    Conditions[2].fieldKey = FWPM_CONDITION_ALE_USER_ID;
+    if (Case == WFPIDENT_USER_REMOTE_AND_BLOCK)
+    {
+        /* A BLOCK decided by a filter of no policy: never suppressed */
+        Filter.numFilterConditions = 2;
+        Filter.filterCondition = Conditions;
+        Status = FwpmFilterAdd0(EngineHandle, &Filter, NULL, &PlainFilterId);
+        ok_eq_hex(Status, STATUS_SUCCESS);
+        if (!NT_SUCCESS(Status))
+        {
+            PlainFilterId = 0;
+        }
+    }
+    Conditions[2].fieldKey = (Case == WFPIDENT_USER_REMOTE_USER || Case == WFPIDENT_USER_REMOTE_AND_BLOCK) ?
+                             FWPM_CONDITION_ALE_REMOTE_USER_ID :
+                             Case == WFPIDENT_USER_SD_ON_PORT ? FWPM_CONDITION_IP_LOCAL_PORT :
+                             FWPM_CONDITION_ALE_USER_ID;
     Conditions[2].matchType = Case == WFPIDENT_USER_TCP_NOT_STRANGER ? FWP_MATCH_NOT_EQUAL :
                               Case == WFPIDENT_USER_RANGE_MATCH ? FWP_MATCH_GREATER : FWP_MATCH_EQUAL;
     Conditions[2].conditionValue.type = FWP_SECURITY_DESCRIPTOR_TYPE;

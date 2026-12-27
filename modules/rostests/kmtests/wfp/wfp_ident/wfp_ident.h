@@ -30,6 +30,9 @@
 #define WFPIDENT_USER_INVALID_SD        5   /* refused */
 #define WFPIDENT_USER_RANGE_MATCH       6   /* refused */
 #define WFPIDENT_USER_NONE              7   /* only removes the previous filter */
+#define WFPIDENT_USER_REMOTE_USER       8   /* Everyone granted on ALE_REMOTE_USER_ID, which has no value: no match */
+#define WFPIDENT_USER_REMOTE_AND_BLOCK  9   /* the same and a plain BLOCK beside it: blocked, in every mode */
+#define WFPIDENT_USER_SD_ON_PORT        10  /* a descriptor compared with a port: refused */
 
 /* What a classification saw, one record per case */
 #define WFPIDENT_TCP_CONNECT 0
@@ -37,7 +40,10 @@
 #define WFPIDENT_UDP_CONNECT 2
 #define WFPIDENT_UDP_ACCEPT  3
 #define WFPIDENT_SHARED_CONNECT 4   /* connect by a second process sharing the local TCP port */
-#define WFPIDENT_CASES       5
+#define WFPIDENT_TCP_ESTABLISHED 5  /* inbound FLOW_ESTABLISHED of each accepted connection */
+#define WFPIDENT_CASES       6
+
+#define WFPIDENT_ACCEPTS     3
 
 #define WFPIDENT_TAIL 40
 
@@ -51,6 +57,7 @@ typedef struct _WFPIDENT_RECORD
     ULONG AppIdMatchesPath;
     ULONG64 Pid;
     WCHAR PathTail[WFPIDENT_TAIL];  /* last characters of the process path, NUL terminated */
+    LONG OtherPid;              /* classifications whose process id differed from the first one */
 } WFPIDENT_RECORD, *PWFPIDENT_RECORD;
 
 #endif /* _KMTEST_WFP_IDENT_H_ */

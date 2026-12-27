@@ -475,7 +475,11 @@ static void MSI_FreePackage( MSIOBJECTHDR *arg)
         custom_stop_server(package->custom_server_emulated_process, package->custom_server_emulated_pipe);
 #endif
 
+#ifdef __REACTOS__
+    if (package->delete_on_close && !package->in_place) DeleteFileW( package->localfile );
+#else
     if (package->delete_on_close) DeleteFileW( package->localfile );
+#endif
     free( package->localfile );
     MSI_ProcessMessage(NULL, INSTALLMESSAGE_TERMINATE, 0);
 }
@@ -1570,6 +1574,44 @@ UINT msi_set_original_database_property( MSIDATABASE *db, const WCHAR *package )
     return r;
 }
 
+#ifdef __REACTOS__
+/* The product is registered with a package copy that belongs to the installer, never with
+ * the caller's own file: removing the product deletes the registered package. */
+UINT msi_copy_package_in_place( MSIPACKAGE *package )
+{
+    WCHAR path[MAX_PATH], tmpdir[MAX_PATH], *copy;
+    DWORD attr;
+    UINT r;
+
+    if (!package->in_place) return ERROR_SUCCESS;
+
+    if (msi_create_empty_local_file( path, L".msi" ) != ERROR_SUCCESS &&
+        !(GetTempPathW( ARRAY_SIZE(tmpdir), tmpdir ) && GetTempFileNameW( tmpdir, L"msi", 0, path )))
+        return ERROR_FUNCTION_FAILED;
+
+    if (!CopyFileW( package->localfile, path, FALSE ))
+    {
+        r = GetLastError();
+        WARN("unable to copy package %s to %s (%u)\n", debugstr_w(package->localfile), debugstr_w(path), r);
+        DeleteFileW( path );
+        return r;
+    }
+    attr = GetFileAttributesW( path );
+    if (attr != INVALID_FILE_ATTRIBUTES && (attr & FILE_ATTRIBUTE_READONLY))
+        SetFileAttributesW( path, attr & ~FILE_ATTRIBUTE_READONLY );
+
+    if (!(copy = wcsdup( path )))
+    {
+        DeleteFileW( path );
+        return ERROR_OUTOFMEMORY;
+    }
+    free( package->localfile );
+    package->localfile = copy;
+    package->in_place = FALSE;
+    return ERROR_SUCCESS;
+}
+#endif
+
 UINT MSI_OpenPackageW(LPCWSTR szPackage, DWORD dwOptions, MSIPACKAGE **pPackage)
 {
     MSIDATABASE *db;
@@ -1582,6 +1624,9 @@ UINT MSI_OpenPackageW(LPCWSTR szPackage, DWORD dwOptions, MSIPACKAGE **pPackage)
     DWORD index = 0;
     MSISUMMARYINFO *si;
     BOOL delete_on_close = FALSE;
+#ifdef __REACTOS__
+    BOOL in_place = FALSE;
+#endif
     WCHAR *info_template, *productname, *product_code;
     MSIINSTALLCONTEXT context;
 
@@ -1629,6 +1674,20 @@ UINT MSI_OpenPackageW(LPCWSTR szPackage, DWORD dwOptions, MSIPACKAGE **pPackage)
 
             r = msi_create_empty_local_file( localfile, L".msi" );
 #ifdef __REACTOS__
+            /* A user who cannot write the installer cache only reads the package before the
+             * execute sequence, which runs elevated from a copy of its own. Read the package
+             * where it is instead of copying it to the temporary folder first: for a large
+             * package that copy made the user wait seconds before anything appeared. A copy
+             * is made only if this process registers the product itself. */
+            if (r != ERROR_SUCCESS && file == szPackage)
+            {
+                DWORD len = GetFullPathNameW( file, ARRAY_SIZE(localfile), localfile, NULL );
+                if (len && len < ARRAY_SIZE(localfile))
+                {
+                    in_place = TRUE;
+                    r = ERROR_SUCCESS;
+                }
+            }
             if (r != ERROR_SUCCESS)
             {
                 WCHAR tmpdir[MAX_PATH];
@@ -1643,7 +1702,10 @@ UINT MSI_OpenPackageW(LPCWSTR szPackage, DWORD dwOptions, MSIPACKAGE **pPackage)
                 msiobj_release( &db->hdr );
                 return r;
             }
-
+#ifdef __REACTOS__
+            if (!in_place)
+            {
+#endif
             if (!CopyFileW( file, localfile, FALSE ))
             {
                 r = GetLastError();
@@ -1658,6 +1720,9 @@ UINT MSI_OpenPackageW(LPCWSTR szPackage, DWORD dwOptions, MSIPACKAGE **pPackage)
             localfile_attr = GetFileAttributesW( localfile );
             if (localfile_attr & FILE_ATTRIBUTE_READONLY)
                 SetFileAttributesW( localfile, localfile_attr & ~FILE_ATTRIBUTE_READONLY);
+#ifdef __REACTOS__
+            }
+#endif
         }
         else if (dwOptions & WINE_OPENPACKAGEFLAGS_RECACHE)
         {
@@ -1676,10 +1741,15 @@ UINT MSI_OpenPackageW(LPCWSTR szPackage, DWORD dwOptions, MSIPACKAGE **pPackage)
         msi_start_trace( "local copy ready" );
 #endif
         TRACE("opening package %s\n", debugstr_w( localfile ));
+#ifdef __REACTOS__
+        if (in_place)
+            r = MSI_OpenDatabaseW( localfile, MSIDBOPEN_READONLY, &db );
+        else
+#endif
         r = MSI_OpenDatabaseW( localfile, MSIDBOPEN_TRANSACT, &db );
 #ifdef __REACTOS__
         /* a standard user cannot write the cached package */
-        if (r != ERROR_SUCCESS && !delete_on_close)
+        if (r != ERROR_SUCCESS && !delete_on_close && !in_place)
             r = MSI_OpenDatabaseW( localfile, MSIDBOPEN_READONLY, &db );
 #endif
         if (r != ERROR_SUCCESS)
@@ -1711,6 +1781,9 @@ UINT MSI_OpenPackageW(LPCWSTR szPackage, DWORD dwOptions, MSIPACKAGE **pPackage)
 #endif
     package->localfile = wcsdup( localfile );
     package->delete_on_close = delete_on_close;
+#ifdef __REACTOS__
+    package->in_place = in_place;
+#endif
 
     r = msi_get_suminfo( db->storage, 0, &si );
     if (r != ERROR_SUCCESS)

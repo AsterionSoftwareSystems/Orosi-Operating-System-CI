@@ -5469,6 +5469,10 @@ static UINT ACTION_RegisterProduct(MSIPACKAGE *package)
         msi_reg_set_val_str( props, L"UpgradeCode",
                              upgrade_code && squash_guid( upgrade_code, squashed_pc ) ? squashed_pc : L"" );
     free( upgrade_code );
+#ifdef __REACTOS__
+    if ((rc = msi_copy_package_in_place( package )) != ERROR_SUCCESS)
+        goto done;
+#endif
     msi_reg_set_val_str( props, INSTALLPROPERTY_LOCALPACKAGEW, package->localfile );
     package->delete_on_close = FALSE;
 

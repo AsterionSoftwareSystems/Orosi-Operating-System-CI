@@ -473,6 +473,9 @@ typedef struct tagMSIPACKAGE
     LPWSTR ProductCode;
     LPWSTR localfile;
     BOOL delete_on_close;
+#ifdef __REACTOS__
+    BOOL in_place; /* localfile is the caller's package, not a copy of ours */
+#endif
 
     INSTALLUILEVEL ui_level;
     msi_dialog *dialog;
@@ -1158,6 +1161,9 @@ extern BOOL msi_action_is_unique(const MSIPACKAGE *, const WCHAR *);
 extern UINT msi_set_last_used_source(LPCWSTR product, LPCWSTR usersid,
                         MSIINSTALLCONTEXT context, DWORD options, LPCWSTR value);
 extern UINT msi_create_empty_local_file(LPWSTR path, LPCWSTR suffix);
+#ifdef __REACTOS__
+extern UINT msi_copy_package_in_place(MSIPACKAGE *package);
+#endif
 #ifdef __REACTOS__
 extern BOOL msi_plan_swap(MSIPACKAGE *package, const WCHAR *target, const WCHAR *tmpfile);
 extern void msi_cancel_swaps(MSIPACKAGE *package);

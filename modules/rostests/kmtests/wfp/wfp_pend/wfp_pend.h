@@ -31,10 +31,14 @@
 #define WFPPEND_MODE_REPEND_ALWAYS     11 /* every classification pends an operation, completed at once */
 #define WFPPEND_MODE_ACQUIRE_TWICE     12 /* a second callout of the same classify acquires a handle */
 #define WFPPEND_MODE_INBOUND_CLASSIFY  13 /* RECV_ACCEPT: FwpsPendClassify0, completed later with PERMIT */
+#define WFPPEND_MODE_PEND_LATE         14 /* acquire, return; FwpsPendClassify0 later from the worker */
 
 #define WFPPEND_BLOCK_NONE   0
 #define WFPPEND_BLOCK_LOWER  1  /* in a sublayer below the pending callout's */
 #define WFPPEND_BLOCK_HIGHER 2  /* in a sublayer above it */
+#define WFPPEND_BLOCK_LOWER_INITIAL 3  /* below, and only for a classification that is not a reauthorization */
+#define WFPPEND_PEND_HIGHER_INITIAL 4  /* no BLOCK: the pending callout also above, not for reauthorizations */
+#define WFPPEND_PEND_HIGHER         5  /* no BLOCK: the pending callout also above */
 
 #define WFPPEND_SERVER_PORT 47351
 #define WFPPEND_UDP_PORT    47352

@@ -15,6 +15,7 @@
 #include <debug.h>
 
 #include "wfp_tcp.h"
+#include "../wfp_testmode.h"
 
 #define MAX_EVENTS 48
 
@@ -611,6 +612,7 @@ TestEntry(
     UNREFERENCED_PARAMETER(Flags);
 
     *DeviceName = L"WfpTcp";
+    ok_eq_hex(WfpTestSetMode(1), STATUS_SUCCESS);
     KmtRegisterMessageHandler(0, NULL, TestMessageHandler);
     return STATUS_SUCCESS;
 }
@@ -622,6 +624,8 @@ TestUnload(
     PAGED_CODE();
 
     UNREFERENCED_PARAMETER(DriverObject);
+
+    (VOID)WfpTestSetMode(0);
 
     TestTeardown();
 }

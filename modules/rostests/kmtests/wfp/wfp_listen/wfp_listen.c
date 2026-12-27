@@ -16,6 +16,7 @@
 #include <debug.h>
 
 #include "wfp_listen.h"
+#include "../wfp_testmode.h"
 
 DEFINE_GUID(TEST_SUBLAYER, 0x3e8d2a61, 0x5c7b, 0x4f19, 0xa2, 0x46, 0x0b, 0x9c, 0x7d, 0x13, 0xe5, 0x21);
 DEFINE_GUID(TEST_LISTEN_CALLOUT, 0x3e8d2a61, 0x5c7b, 0x4f19, 0xa2, 0x46, 0x0b, 0x9c, 0x7d, 0x13, 0xe5, 0x22);
@@ -333,6 +334,8 @@ TestEntry(
     UNREFERENCED_PARAMETER(Flags);
 
     *DeviceName = L"WfpListen";
+    /* A callout driver is not firewall policy: its block verdict holds while the mode is Off. */
+    ok_eq_hex(WfpTestSetMode(0), STATUS_SUCCESS);
     KmtRegisterMessageHandler(0, NULL, TestMessageHandler);
     return STATUS_SUCCESS;
 }
@@ -344,6 +347,8 @@ TestUnload(
     PAGED_CODE();
 
     UNREFERENCED_PARAMETER(DriverObject);
+
+    (VOID)WfpTestSetMode(0);
 }
 
 static

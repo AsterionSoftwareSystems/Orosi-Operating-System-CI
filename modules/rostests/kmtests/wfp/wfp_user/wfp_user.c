@@ -15,6 +15,7 @@
 #include <debug.h>
 
 #include "wfp_user.h"
+#include "../wfp_testmode.h"
 
 static KMT_MESSAGE_HANDLER TestMessageHandler;
 
@@ -225,6 +226,7 @@ TestEntry(
     UNREFERENCED_PARAMETER(Flags);
 
     *DeviceName = L"WfpUser";
+    ok_eq_hex(WfpTestSetMode(1), STATUS_SUCCESS);
     KmtRegisterMessageHandler(0, NULL, TestMessageHandler);
     return STATUS_SUCCESS;
 }
@@ -236,6 +238,8 @@ TestUnload(
     PAGED_CODE();
 
     UNREFERENCED_PARAMETER(DriverObject);
+
+    (VOID)WfpTestSetMode(0);
 
     Unregister();
 }

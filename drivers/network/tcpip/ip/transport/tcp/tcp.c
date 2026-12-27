@@ -193,6 +193,9 @@ NTSTATUS TCPSocket( PCONNECTION_ENDPOINT Connection,
 
 NTSTATUS TCPClose( PCONNECTION_ENDPOINT Connection )
 {
+    /* A connect waiting for a pended verdict fails closed now */
+    WfpShimCancelPended(Connection->WfpEndpointId);
+
     LockObject(Connection);
 
     FlushAllQueues(Connection, STATUS_CANCELLED);
@@ -323,27 +326,54 @@ NTSTATUS TCPTranslateError(const err_t err)
     return Status;
 }
 
-static BOOLEAN TCPAuthorizeConnect
+static VOID TCPBuildConnectFlow
+( PCONNECTION_ENDPOINT Connection,
+  PIP_ADDRESS LocalAddress,
+  PIP_ADDRESS RemoteAddress,
+  USHORT RemotePort,
+  PWFP_SHIM_FLOW Flow )
+{
+    RtlZeroMemory(Flow, sizeof(*Flow));
+    Flow->EndpointId = Connection->WfpEndpointId;
+    Flow->Outbound = TRUE;
+    Flow->Protocol = IPPROTO_TCP;
+    Flow->LocalAddress = DN2H(LocalAddress->Address.IPv4Address);
+    Flow->RemoteAddress = DN2H(RemoteAddress->Address.IPv4Address);
+    Flow->LocalPort = WN2H(Connection->AddressFile->Port);
+    Flow->RemotePort = WN2H(RemotePort);
+    Flow->Loopback = (Flow->RemoteAddress >> 24) == 127 || Flow->RemoteAddress == Flow->LocalAddress;
+    Flow->InterfaceType = Flow->Loopback ? IF_TYPE_SOFTWARE_LOOPBACK : IF_TYPE_ETHERNET_CSMACD;
+    Flow->ProcessId = Connection->AddressFile->ProcessId;
+}
+
+/* Called with the connection locked; returns with it locked. A callout may pend the verdict:
+   the lock is then dropped while waiting, and the connection is checked again afterwards. */
+static NTSTATUS TCPAuthorizeConnect
 ( PCONNECTION_ENDPOINT Connection,
   PIP_ADDRESS LocalAddress,
   PIP_ADDRESS RemoteAddress,
   USHORT RemotePort )
 {
     WFP_SHIM_FLOW Flow;
+    ULONG64 PendHandle;
+    BOOLEAN Permitted;
 
-    RtlZeroMemory(&Flow, sizeof(Flow));
-    Flow.EndpointId = Connection->WfpEndpointId;
-    Flow.Outbound = TRUE;
-    Flow.Protocol = IPPROTO_TCP;
-    Flow.LocalAddress = DN2H(LocalAddress->Address.IPv4Address);
-    Flow.RemoteAddress = DN2H(RemoteAddress->Address.IPv4Address);
-    Flow.LocalPort = WN2H(Connection->AddressFile->Port);
-    Flow.RemotePort = WN2H(RemotePort);
-    Flow.Loopback = (Flow.RemoteAddress >> 24) == 127 || Flow.RemoteAddress == Flow.LocalAddress;
-    Flow.InterfaceType = Flow.Loopback ? IF_TYPE_SOFTWARE_LOOPBACK : IF_TYPE_ETHERNET_CSMACD;
-    Flow.ProcessId = Connection->AddressFile->ProcessId;
-
-    return WfpShimAuthorizeConnection(&Flow);
+    TCPBuildConnectFlow(Connection, LocalAddress, RemoteAddress, RemotePort, &Flow);
+    Permitted = WfpShimAuthorizeConnect2(&Flow, &PendHandle);
+    if (!Permitted && PendHandle != 0)
+    {
+        ReferenceObject(Connection);
+        UnlockObject(Connection);
+        Permitted = WfpShimWaitConnect(&Flow, PendHandle);
+        LockObject(Connection);
+        DereferenceObject(Connection);
+        if (Permitted && (!Connection->AddressFile || !Connection->SocketContext))
+        {
+            /* Closed or disassociated while the verdict was pending */
+            return STATUS_CANCELLED;
+        }
+    }
+    return Permitted ? STATUS_SUCCESS : STATUS_ACCESS_DENIED;
 }
 
 NTSTATUS TCPConnect
@@ -466,11 +496,14 @@ NTSTATUS TCPConnect
         Connection->AddressFile->Port = AllocatedPort;
     }
 
-    if (RemoteAddress.Type == IP_ADDRESS_V4 &&
-        !TCPAuthorizeConnect(Connection, &BindAddress, &RemoteAddress, RemotePort))
+    if (RemoteAddress.Type == IP_ADDRESS_V4)
     {
-        UnlockObject(Connection);
-        return STATUS_ACCESS_DENIED;
+        Status = TCPAuthorizeConnect(Connection, &BindAddress, &RemoteAddress, RemotePort);
+        if (!NT_SUCCESS(Status))
+        {
+            UnlockObject(Connection);
+            return Status;
+        }
     }
 
     LibIPAddressToLwip(&RemoteAddress, &connaddr);

@@ -156,4 +156,26 @@ NTAPI
 WfpShimEndpointClosed(
     _In_ ULONG64 EndpointId);
 
+/* Outbound connect that may be pended by a callout: returns FALSE with *PendHandle set when a
+   callout pended the verdict; the caller then drops its locks and calls WfpShimWaitConnect. */
+BOOLEAN
+NTAPI
+WfpShimAuthorizeConnect2(
+    _In_ const WFP_SHIM_FLOW *Flow,
+    _Out_ PULONG64 PendHandle);
+
+/* Waits (PASSIVE_LEVEL, no locks) for a pended connect and applies the verdict, reauthorizing
+   when the callout asks for it; FALSE when blocked or cancelled */
+BOOLEAN
+NTAPI
+WfpShimWaitConnect(
+    _In_ const WFP_SHIM_FLOW *Flow,
+    _In_ ULONG64 PendHandle);
+
+/* The endpoint is being closed: its pended contexts fail closed and wake their waiters */
+VOID
+NTAPI
+WfpShimCancelPended(
+    _In_ ULONG64 EndpointId);
+
 #endif

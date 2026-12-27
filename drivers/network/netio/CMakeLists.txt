@@ -18,6 +18,7 @@ list(APPEND SOURCE
     wfp/engine.c
     wfp/flow.c
     wfp/packet.c
+    wfp/pend.c
     wfp/layers.c
     fwp_ipsec.c
     iphlp.c
@@ -30,6 +31,15 @@ list(APPEND SOURCE
 
 add_library(netio MODULE ${SOURCE})
 target_link_libraries(netio wdmsec ${PSEH_LIB})
+
+# Pended classification state (wfp/pend-rs): no_std Rust, no heap, no imports but the fatal stop,
+# panic-free (FORBID_PANIC). Always built: callouts rely on FwpsPendClassify0/FwpsPendOperation0.
+add_rust_staticlib(wfp_pend_rs
+    MANIFEST_DIR ${CMAKE_CURRENT_SOURCE_DIR}/wfp/pend-rs
+    CRATE wfp_pend
+    ALLOWED_EXTERNS WfpPendFatalStop
+    FORBID_PANIC)
+target_link_libraries(netio wfp_pend_rs)
 target_compile_definitions(netio PRIVATE NDIS620)
 set_module_type(netio kernelmodedriver)
 add_importlibs(netio ndis ntoskrnl hal)

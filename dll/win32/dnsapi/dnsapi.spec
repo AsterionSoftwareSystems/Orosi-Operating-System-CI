@@ -190,3 +190,4 @@
 @ stub QueryDirectEx
 @ stdcall Query_Main(wstr long long ptr)
 @ stub Reg_ReadGlobalsEx
+@ stdcall DnsIntShareServerPriorities()

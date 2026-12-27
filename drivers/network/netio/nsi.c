@@ -641,6 +641,13 @@ NsiGetParameterKm(
  * The copy is read again at PASSIVE_LEVEL when the provider was registered,
  * whenever it reports a change, and after a raised-IRQL read finds it older
  * than NSI_CACHE_MAX_AGE, so counters in the dynamic section stay recent.
+ * A table that changes only its counters, without NsiNotifyChange, is
+ * therefore at most one raised read behind: that read gets the old copy and
+ * queues the refresh the next one sees.
+ * The first copy is taken by a work item queued at registration, so a
+ * provider must answer reads once NsiRegisterProvider returns, as it must
+ * for any PASSIVE_LEVEL reader. Until that copy exists, raised reads fail
+ * with STATUS_DEVICE_NOT_READY rather than reporting the row as missing.
  * Other tables still fail with STATUS_NOT_SUPPORTED above APC_LEVEL. */
 
 #define NSI_CACHE_STORE      1                 /* the active store */
@@ -792,9 +799,9 @@ NsiCacheRead(
         }
     }
 
-    Status = STATUS_NOT_FOUND;
     KeAcquireSpinLock(&Provider->CacheLock, &OldIrql);
-    for (i = 0; i < Provider->CacheCount; i++)
+    Status = Provider->CacheTime == 0 ? STATUS_DEVICE_NOT_READY : STATUS_NOT_FOUND;
+    for (i = 0; Provider->CacheTime != 0 && i < Provider->CacheCount; i++)
     {
         if (RtlCompareMemory((PUCHAR)Provider->CacheKeys + (SIZE_T)i * Own->Key, Key, KeySize) != KeySize)
             continue;

@@ -35,6 +35,8 @@ INT32 __cdecl wfp_pend_release(PUCHAR Table, UINT64 Handle);
 INT32 __cdecl wfp_pend_result(PUCHAR Table, UINT64 Handle, UINT64 Now, UINT32 *Action, UINT32 *Rights, UCHAR *Reason);
 INT32 __cdecl wfp_pend_origin(PUCHAR Table, UINT64 Handle, UINT64 *FilterId, UINT32 *CalloutId);
 INT32 __cdecl wfp_pend_detach_waiter(PUCHAR Table, UINT64 Handle);
+INT32 __cdecl wfp_pend_seal(PUCHAR Table, UINT64 Handle);
+INT32 __cdecl wfp_pend_resume(PUCHAR Table, UINT64 Handle, UINT64 *Data, UINT32 Words, UCHAR Store);
 UINT32 __cdecl wfp_pend_cancel(PUCHAR Table, UINT32 Selector, UINT64 Id, ULONG_PTR *Waiters, UINT32 Max);
 UINT64 __cdecl wfp_pend_find(PUCHAR Table, const WFP_PEND_KEY *Key, UINT64 Now, UINT64 Lifetime);
 UINT32 __cdecl wfp_pend_layer(PUCHAR Table, UINT64 Handle);
@@ -57,6 +59,8 @@ INT32 __cdecl wfp_pend_release(PUCHAR Table, UINT64 Handle) { UNREFERENCED_PARAM
 INT32 __cdecl wfp_pend_result(PUCHAR Table, UINT64 Handle, UINT64 Now, UINT32 *Action, UINT32 *Rights, UCHAR *Reason) { UNREFERENCED_PARAMETER(Table); UNREFERENCED_PARAMETER(Handle); UNREFERENCED_PARAMETER(Now); UNREFERENCED_PARAMETER(Action); UNREFERENCED_PARAMETER(Rights); UNREFERENCED_PARAMETER(Reason); return STATUS_NOT_SUPPORTED; }
 INT32 __cdecl wfp_pend_origin(PUCHAR Table, UINT64 Handle, UINT64 *FilterId, UINT32 *CalloutId) { UNREFERENCED_PARAMETER(Table); UNREFERENCED_PARAMETER(Handle); UNREFERENCED_PARAMETER(FilterId); UNREFERENCED_PARAMETER(CalloutId); return STATUS_NOT_SUPPORTED; }
 INT32 __cdecl wfp_pend_detach_waiter(PUCHAR Table, UINT64 Handle) { UNREFERENCED_PARAMETER(Table); UNREFERENCED_PARAMETER(Handle); return STATUS_NOT_SUPPORTED; }
+INT32 __cdecl wfp_pend_seal(PUCHAR Table, UINT64 Handle) { UNREFERENCED_PARAMETER(Table); UNREFERENCED_PARAMETER(Handle); return STATUS_NOT_SUPPORTED; }
+INT32 __cdecl wfp_pend_resume(PUCHAR Table, UINT64 Handle, UINT64 *Data, UINT32 Words, UCHAR Store) { UNREFERENCED_PARAMETER(Table); UNREFERENCED_PARAMETER(Handle); UNREFERENCED_PARAMETER(Data); UNREFERENCED_PARAMETER(Words); UNREFERENCED_PARAMETER(Store); return STATUS_NOT_SUPPORTED; }
 UINT32 __cdecl wfp_pend_cancel(PUCHAR Table, UINT32 Selector, UINT64 Id, ULONG_PTR *Waiters, UINT32 Max) { UNREFERENCED_PARAMETER(Table); UNREFERENCED_PARAMETER(Selector); UNREFERENCED_PARAMETER(Id); UNREFERENCED_PARAMETER(Waiters); UNREFERENCED_PARAMETER(Max); return 0; }
 UINT64 __cdecl wfp_pend_find(PUCHAR Table, const WFP_PEND_KEY *Key, UINT64 Now, UINT64 Lifetime) { UNREFERENCED_PARAMETER(Table); UNREFERENCED_PARAMETER(Key); UNREFERENCED_PARAMETER(Now); UNREFERENCED_PARAMETER(Lifetime); return 0; }
 UINT32 __cdecl wfp_pend_layer(PUCHAR Table, UINT64 Handle) { UNREFERENCED_PARAMETER(Table); UNREFERENCED_PARAMETER(Handle); return 0xFFFF; }
@@ -81,9 +85,10 @@ static KSPIN_LOCK WfpPendLock;
 static UINT64 WfpPendTimeout;
 
 /* How long a completed inbound verdict waits for the peer's SYN retransmission, in 100 ns units.
-   A retransmission later than this is classified again (and may pend again). 30 s covers the
-   default SYN retransmissions of common stacks. */
-#define WFP_PEND_RESULT_LIFETIME (30ULL * 10000000ULL)
+   A retransmission later than this is classified again (and may pend again). A verdict completed
+   just after one retransmission must last until the next. With Linux defaults the gaps double
+   from 1 s, and the one between the fifth and sixth retransmission is 32 s; 40 s covers it. */
+#define WFP_PEND_RESULT_LIFETIME (40ULL * 10000000ULL)
 
 /* Called by the crate's panic handler; unreachable in a build that passed the FORBID_PANIC gate */
 DECLSPEC_NORETURN
@@ -422,8 +427,10 @@ WFP_PEND_OUTCOME
 WfpPendWait(
     _In_ UINT64 Handle,
     _In_ BOOLEAN CanWait,
-    _Out_ PWFP_PEND_VERDICT Verdict)
+    _Out_ PWFP_PEND_VERDICT Verdict,
+    _Out_ PWFP_PEND_RESUME Resume)
 {
+    UINT64 Words[WFP_PEND_RESUME_WORDS];
     WFP_SHIM_PEND_WAITER Waiter;
     WFP_PEND_OUTCOME Outcome;
     UCHAR Reason = 0;
@@ -431,6 +438,7 @@ WfpPendWait(
     KIRQL OldIrql;
 
     RtlZeroMemory(Verdict, sizeof(*Verdict));
+    RtlZeroMemory(Resume, sizeof(*Resume));
     Verdict->Action = FWP_ACTION_BLOCK;
     if (WfpPendTable == NULL)
     {
@@ -484,6 +492,11 @@ WfpPendWait(
         case STATUS_SUCCESS:
             Outcome = (Verdict->Action == WFP_PEND_ACTION_REAUTHORIZE) ? WfpPendReauthorize : WfpPendCompleted;
             wfp_pend_origin(WfpPendTable, Handle, &Verdict->FilterId, &Verdict->CalloutId);
+            /* Read while the engine still holds the entry: the detach below may free it */
+            if (wfp_pend_resume(WfpPendTable, Handle, Words, WFP_PEND_RESUME_WORDS, 0) == STATUS_SUCCESS)
+            {
+                RtlCopyMemory(Resume, Words, sizeof(*Resume));
+            }
             break;
         case STATUS_PENDING:
             Outcome = WfpPendStillPending;
@@ -535,6 +548,60 @@ WfpPendAttach(
     }
     KeReleaseSpinLock(&WfpPendLock, OldIrql);
     return TRUE;
+}
+
+/* Handle pended again: the verdicts so far travel with it to the classification that resumes it */
+VOID
+WfpPendStoreResume(
+    _In_ UINT64 Handle,
+    _In_ const WFP_PEND_RESUME *Resume)
+{
+    UINT64 Words[WFP_PEND_RESUME_WORDS];
+    KIRQL OldIrql;
+
+    if (WfpPendTable == NULL)
+    {
+        return;
+    }
+    RtlZeroMemory(Words, sizeof(Words));
+    RtlCopyMemory(Words, Resume, sizeof(*Resume));
+    KeAcquireSpinLock(&WfpPendLock, &OldIrql);
+    wfp_pend_resume(WfpPendTable, Handle, Words, WFP_PEND_RESUME_WORDS, 1);
+    KeReleaseSpinLock(&WfpPendLock, OldIrql);
+}
+
+/* The classifyFn that acquired Handle returned without pending it: nobody would read a verdict
+   pended later, so FwpsPendClassify0 refuses it from now on */
+VOID
+WfpPendSeal(
+    _In_ UINT64 Handle)
+{
+    KIRQL OldIrql;
+
+    if (WfpPendTable == NULL)
+    {
+        return;
+    }
+    KeAcquireSpinLock(&WfpPendLock, &OldIrql);
+    wfp_pend_seal(WfpPendTable, Handle);
+    KeReleaseSpinLock(&WfpPendLock, OldIrql);
+}
+
+/* The engine gives up on this one context (and only on it): its hold goes, and the context is
+   freed once the callout is done with it */
+VOID
+WfpPendDrop(
+    _In_ UINT64 Handle)
+{
+    KIRQL OldIrql;
+
+    if (WfpPendTable == NULL)
+    {
+        return;
+    }
+    KeAcquireSpinLock(&WfpPendLock, &OldIrql);
+    wfp_pend_detach_waiter(WfpPendTable, Handle);
+    KeReleaseSpinLock(&WfpPendLock, OldIrql);
 }
 
 UINT64

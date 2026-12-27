@@ -54,7 +54,7 @@ FindModeChangeForPid(
     _Out_ PULONG FoundStatus,
     _Out_ PULONG FoundMode)
 {
-    static BYTE Buffer[64 * 1024];
+    static BYTE Buffer[sizeof(WFP_IOCTL_EVENT_HEADER) + 2048 * sizeof(WFP_IOCTL_EVENT)];
     PWFP_IOCTL_EVENT_HEADER Header;
     PWFP_IOCTL_EVENT Event;
     DWORD Bytes = 0;

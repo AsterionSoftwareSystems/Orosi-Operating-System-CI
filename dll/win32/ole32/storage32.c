@@ -7820,7 +7820,27 @@ HRESULT BlockChainStream_ReadAt(BlockChainStream* This,
 
     if (!cachedBlock)
     {
-      /* Not in cache, and we're going to read past the end of the block. */
+      ULONG run = 1, i;
+
+      /* Not in cache, and we're going to read past the end of the block. Whole blocks that
+       * follow on disk are read in the same call: one file read per sector makes hashing or
+       * extracting a large stream (an installer's cabinet) cost hundreds of thousands of reads. */
+      if (offsetInBlock == 0)
+      {
+        while ((ULONGLONG)(run + 1) * This->parentStorage->bigBlockSize <= size &&
+               BlockChainStream_GetSectorOfOffset(This, blockNoInSequence + run) == blockIndex + run)
+        {
+          for (i = 0; i < 2; i++)
+            if (This->cachedBlocks[i].index == blockNoInSequence + run)
+              break;
+          if (i < 2)
+            break;
+          run++;
+        }
+        if (run > 1)
+          bytesToReadInBuffer = run * This->parentStorage->bigBlockSize;
+      }
+
       ulOffset.QuadPart = StorageImpl_GetBigBlockOffset(This->parentStorage, blockIndex) +
                                offsetInBlock;
 
@@ -7829,6 +7849,7 @@ HRESULT BlockChainStream_ReadAt(BlockChainStream* This,
            bufferWalker,
            bytesToReadInBuffer,
            &bytesReadAt);
+      blockNoInSequence += run - 1;
     }
     else
     {

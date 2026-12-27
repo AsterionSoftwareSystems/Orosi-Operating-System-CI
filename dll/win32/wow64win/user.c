@@ -2460,6 +2460,15 @@ NTSTATUS WINAPI wow64_NtUserEnableMouseInPointerForThread( UINT *args )
     return NtUserEnableMouseInPointerForThread();
 }
 
+#ifdef __REACTOS__
+NTSTATUS WINAPI wow64_NtUserEnableNonClientDpiScaling( UINT *args )
+{
+    HWND hwnd = get_handle( &args );
+
+    return NtUserEnableNonClientDpiScaling( hwnd );
+}
+#endif
+
 NTSTATUS WINAPI wow64_NtUserEnableScrollBar( UINT *args )
 {
     HWND hwnd = get_handle( &args );
@@ -2609,6 +2618,16 @@ NTSTATUS WINAPI wow64_NtUserFlashWindowEx( UINT *args )
     info.dwTimeout = info32->dwTimeout;
     return NtUserFlashWindowEx( &info );
 }
+
+#ifdef __REACTOS__
+NTSTATUS WINAPI wow64_NtUserForceWindowToDpiForTest( UINT *args )
+{
+    HWND hwnd = get_handle( &args );
+    UINT dpi = get_ulong( &args );
+
+    return NtUserForceWindowToDpiForTest( hwnd, dpi );
+}
+#endif
 
 NTSTATUS WINAPI wow64_NtUserGetAncestor( UINT *args )
 {
@@ -2908,6 +2927,15 @@ NTSTATUS WINAPI wow64_NtUserGetDoubleClickTime( UINT *args )
 {
     return NtUserGetDoubleClickTime();
 }
+
+#ifdef __REACTOS__
+NTSTATUS WINAPI wow64_NtUserGetDpiForWindow( UINT *args )
+{
+    HWND hwnd = get_handle( &args );
+
+    return NtUserGetDpiForWindow( hwnd );
+}
+#endif
 
 NTSTATUS WINAPI wow64_NtUserGetDpiForMonitor( UINT *args )
 {

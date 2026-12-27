@@ -1260,6 +1260,123 @@ InitInheritLock(PINIT_ONCE InitOnce, PVOID Parameter, PVOID *Context)
     return TRUE;
 }
 
+/* What consent showed as verified for a held subject: the digest its trusted signature covers
+ * and the signer's certificate, read from the proof pipe (/v). Invalid: the pipe held something
+ * that is not exactly one such record, which refuses the elevation. */
+typedef struct _SUBJECT_PROOF
+{
+    DWORD DigestSize;
+    BYTE Digest[64];
+    DWORD CertSize;
+    PBYTE Cert;
+    BOOL Invalid;
+} SUBJECT_PROOF, *PSUBJECT_PROOF;
+
+#define SUBJECT_PROOF_MAX   (2 * sizeof(DWORD) + 64 + 32768)
+
+/* consent has exited; only what it wrote is in the pipe, so this reads what is there and never
+ * waits (a write end inherited by another launch of this service could keep the pipe open) */
+static
+VOID
+ReadProof(
+    _In_ HANDLE Pipe,
+    _Inout_ PSUBJECT_PROOF Proof)
+{
+    DWORD Avail = 0, Done = 0, Read, Size, CertSize;
+    PBYTE Buffer;
+
+    if (!PeekNamedPipe(Pipe, NULL, 0, NULL, &Avail, NULL) || Avail == 0)
+        return;
+    Proof->Invalid = TRUE;
+    if (Avail < 2 * sizeof(DWORD) || Avail > SUBJECT_PROOF_MAX)
+        return;
+    Buffer = HeapAlloc(GetProcessHeap(), 0, Avail);
+    if (Buffer == NULL)
+        return;
+    while (Done < Avail && ReadFile(Pipe, Buffer + Done, Avail - Done, &Read, NULL) && Read != 0)
+        Done += Read;
+    if (Done == Avail)
+    {
+        CopyMemory(&Size, Buffer, sizeof(DWORD));
+        if (Size != 0 && Size <= sizeof(Proof->Digest) && Avail >= 2 * sizeof(DWORD) + Size)
+        {
+            CopyMemory(&CertSize, Buffer + sizeof(DWORD) + Size, sizeof(DWORD));
+            if (CertSize != 0 && Avail == 2 * sizeof(DWORD) + Size + CertSize &&
+                (Proof->Cert = HeapAlloc(GetProcessHeap(), 0, CertSize)) != NULL)
+            {
+                Proof->DigestSize = Size;
+                CopyMemory(Proof->Digest, Buffer + sizeof(DWORD), Size);
+                Proof->CertSize = CertSize;
+                CopyMemory(Proof->Cert, Buffer + 2 * sizeof(DWORD) + Size, CertSize);
+                Proof->Invalid = FALSE;
+            }
+        }
+    }
+    HeapFree(GetProcessHeap(), 0, Buffer);
+}
+
+static
+VOID
+FreeProof(
+    _Inout_ PSUBJECT_PROOF Proof)
+{
+    if (Proof->Cert != NULL)
+        HeapFree(GetProcessHeap(), 0, Proof->Cert);
+    Proof->Cert = NULL;
+    Proof->CertSize = 0;
+}
+
+/* The administrator-only copy that will run must be what the prompt showed as verified: the
+ * same trusted signature over the same digest, from the same signer. The subject was held
+ * without write sharing, but a file system can still let a user change it through a view
+ * mapped before the hold; the copy cannot change any more, so it is what is checked. */
+static
+DWORD
+CheckStagedPackage(
+    _In_ PCWSTR Path,
+    _In_ PSUBJECT_PROOF Proof)
+{
+    GUID Action = WINTRUST_ACTION_GENERIC_VERIFY_V2;
+    WINTRUST_FILE_INFO FileInfo;
+    WINTRUST_DATA Data;
+    CRYPT_PROVIDER_DATA *ProviderData;
+    CRYPT_PROVIDER_SGNR *Signer;
+    CRYPT_PROVIDER_CERT *Cert;
+    HANDLE hFile;
+    BOOL Same = FALSE;
+
+    hFile = CreateFileW(Path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, NULL);
+    if (hFile == INVALID_HANDLE_VALUE)
+        return GetLastError();
+    ZeroMemory(&FileInfo, sizeof(FileInfo));
+    FileInfo.cbStruct = sizeof(FileInfo);
+    FileInfo.pcwszFilePath = Path;
+    FileInfo.hFile = hFile;
+    ZeroMemory(&Data, sizeof(Data));
+    Data.cbStruct = sizeof(Data);
+    Data.dwUIChoice = WTD_UI_NONE;
+    Data.fdwRevocationChecks = WTD_REVOKE_NONE;
+    Data.dwUnionChoice = WTD_CHOICE_FILE;
+    Data.pFile = &FileInfo;
+    Data.dwStateAction = WTD_STATEACTION_VERIFY;
+    Data.dwProvFlags = WTD_SAFER_FLAG;
+    if (WinVerifyTrust((HWND)INVALID_HANDLE_VALUE, &Action, &Data) == ERROR_SUCCESS)
+    {
+        ProviderData = WTHelperProvDataFromStateData(Data.hWVTStateData);
+        Signer = ProviderData ? WTHelperGetProvSignerFromChain(ProviderData, 0, FALSE, 0) : NULL;
+        Cert = Signer ? WTHelperGetProvCertFromChain(Signer, 0) : NULL;
+        Same = Cert != NULL && Cert->pCert != NULL && ProviderData->pPDSip != NULL &&
+               ProviderData->pPDSip->psIndirectData != NULL &&
+               ProviderData->pPDSip->psIndirectData->Digest.cbData == Proof->DigestSize &&
+               !memcmp(ProviderData->pPDSip->psIndirectData->Digest.pbData, Proof->Digest, Proof->DigestSize) &&
+               Cert->pCert->cbCertEncoded == Proof->CertSize &&
+               !memcmp(Cert->pCert->pbCertEncoded, Proof->Cert, Proof->CertSize);
+    }
+    Data.dwStateAction = WTD_STATEACTION_CLOSE;
+    WinVerifyTrust((HWND)INVALID_HANDLE_VALUE, &Action, &Data);
+    CloseHandle(hFile);
+    return Same ? ERROR_SUCCESS : ERROR_INVALID_IMAGE_HASH;
+}
 /* consent.exe runs as SYSTEM in the caller's session on the caller's desktop and
  * answers with its exit code. A prompt nobody answers ends as a refusal. */
 #define CONSENT_TIMEOUT_MS  (2 * 60 * 1000)
@@ -1274,9 +1391,13 @@ AskConsent(
     _In_opt_ PCWSTR DisplayName,
     _In_opt_ PCWSTR IconReference,
     _In_ DWORD_PTR hwndOwner,
+    _Inout_opt_ PSUBJECT_PROOF Proof,
     _Out_ PBOOL Allowed)
 {
     HANDLE hSelf = NULL, hSystem = NULL, hInherit = NULL;
+    HANDLE hProofRead = NULL, hProofWrite = NULL, hProofInherit = NULL;
+    HANDLE InheritList[2];
+    DWORD InheritCount = 0;
     STARTUPINFOEXW Si;
     PROCESS_INFORMATION ProcessInfo = { 0 };
     SIZE_T AttrSize = 0;
@@ -1297,7 +1418,7 @@ AskConsent(
     }
 
     CmdChars = wcslen(Exe) + wcslen(FinalPath) + (CommandLine ? wcslen(CommandLine) : 0) +
-               (DisplayName ? wcslen(DisplayName) : 0) + (IconReference ? wcslen(IconReference) : 0) + 96;
+               (DisplayName ? wcslen(DisplayName) : 0) + (IconReference ? wcslen(IconReference) : 0) + 128;
     Cmd = HeapAlloc(GetProcessHeap(), 0, CmdChars * sizeof(WCHAR));
     if (Cmd == NULL)
         return ERROR_NOT_ENOUGH_MEMORY;
@@ -1324,6 +1445,21 @@ AskConsent(
             dwError = GetLastError();
             goto done;
         }
+        InheritList[InheritCount++] = hInherit;
+        /* /v <pipe>: consent reports there what it shows as verified (see CheckStagedPackage) */
+        if (Proof != NULL)
+        {
+            if (!CreatePipe(&hProofRead, &hProofWrite, NULL, SUBJECT_PROOF_MAX) ||
+                !DuplicateHandle(GetCurrentProcess(), hProofWrite, GetCurrentProcess(), &hProofInherit,
+                                 0, TRUE, DUPLICATE_SAME_ACCESS))
+            {
+                dwError = GetLastError();
+                goto done;
+            }
+            CloseHandle(hProofWrite);
+            hProofWrite = NULL;
+            InheritList[InheritCount++] = hProofInherit;
+        }
         InitializeProcThreadAttributeList(NULL, 1, 0, &AttrSize);
         Si.lpAttributeList = (LPPROC_THREAD_ATTRIBUTE_LIST)HeapAlloc(GetProcessHeap(), 0, AttrSize);
         if (Si.lpAttributeList == NULL)
@@ -1339,7 +1475,7 @@ AskConsent(
             goto done;
         }
         if (!UpdateProcThreadAttribute(Si.lpAttributeList, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
-                                       &hInherit, sizeof(hInherit), NULL, NULL))
+                                       InheritList, InheritCount * sizeof(HANDLE), NULL, NULL))
         {
             dwError = GetLastError();
             goto done;
@@ -1351,6 +1487,8 @@ AskConsent(
     StringCchPrintfW(Cmd, CmdChars, L"\"%ls\"", Exe);
     if (hInherit != NULL)
         StringCchPrintfW(Cmd + wcslen(Cmd), CmdChars - wcslen(Cmd), L" /f %Ix", (ULONG_PTR)hInherit);
+    if (hProofInherit != NULL)
+        StringCchPrintfW(Cmd + wcslen(Cmd), CmdChars - wcslen(Cmd), L" /v %Ix", (ULONG_PTR)hProofInherit);
     if (DisplayName != NULL)
         StringCchPrintfW(Cmd + wcslen(Cmd), CmdChars - wcslen(Cmd), L" /n \"%ls\"", DisplayName);
     if (IconReference != NULL)
@@ -1372,6 +1510,11 @@ AskConsent(
         CloseHandle(hInherit);
         hInherit = NULL;
     }
+    if (hProofInherit != NULL)
+    {
+        CloseHandle(hProofInherit);
+        hProofInherit = NULL;
+    }
     if (LockHeld)
     {
         LeaveCriticalSection(&InheritLock);
@@ -1386,6 +1529,8 @@ AskConsent(
     else if (GetExitCodeProcess(ProcessInfo.hProcess, &ExitCode))
     {
         *Allowed = (ExitCode == IDYES);
+        if (*Allowed && hProofRead != NULL)
+            ReadProof(hProofRead, Proof);
     }
 
 done:
@@ -1401,6 +1546,12 @@ done:
     }
     if (hInherit != NULL)
         CloseHandle(hInherit);
+    if (hProofInherit != NULL)
+        CloseHandle(hProofInherit);
+    if (hProofWrite != NULL)
+        CloseHandle(hProofWrite);
+    if (hProofRead != NULL)
+        CloseHandle(hProofRead);
     if (LockHeld)
         LeaveCriticalSection(&InheritLock);
     if (hSystem != NULL)
@@ -1658,17 +1809,20 @@ AskCredentials(
     _In_opt_ PCWSTR FixedAccount,
     _In_ BOOL VerifyOnly,
     _In_opt_ PSID VerifySid,
+    _Inout_opt_ PSUBJECT_PROOF Proof,
     _Out_ PBOOL Allowed,
     _Out_ PHANDLE phToken)
 {
     HANDLE hSelf = NULL, hSystem = NULL, hThread = NULL;
     HANDLE RecordRead = NULL, RecordWrite = NULL, VerdictRead = NULL, VerdictWrite = NULL, hInherit = NULL;
+    HANDLE hProofRead = NULL, hProofInherit = NULL;
     SECURITY_ATTRIBUTES Sa = { sizeof(Sa), NULL, FALSE };
     STARTUPINFOEXW Si;
     PROCESS_INFORMATION Pi = { 0 };
     PCRED_WORKER Worker = NULL;
     SIZE_T AttrSize = 0;
-    HANDLE InheritList[3];
+    HANDLE InheritList[4];
+    DWORD InheritCount;
     WCHAR Exe[MAX_PATH];
     PWSTR Cmd = NULL;
     SIZE_T CmdChars;
@@ -1708,7 +1862,7 @@ AskCredentials(
 
     CmdChars = wcslen(Exe) + wcslen(FinalPath) + (FixedAccount ? wcslen(FixedAccount) : 0) +
                (CommandLine ? wcslen(CommandLine) : 0) + (DisplayName ? wcslen(DisplayName) : 0) +
-               (IconReference ? wcslen(IconReference) : 0) + 160;
+               (IconReference ? wcslen(IconReference) : 0) + 192;
     Cmd = HeapAlloc(GetProcessHeap(), 0, CmdChars * sizeof(WCHAR));
     if (Cmd == NULL)
     {
@@ -1723,9 +1877,27 @@ AskCredentials(
         dwError = GetLastError();
         goto done;
     }
+    /* /v <pipe>: consent reports there what it shows as verified (see CheckStagedPackage) */
+    if (hInherit != NULL && Proof != NULL)
+    {
+        HANDLE hProofWrite = NULL;
+
+        if (!CreatePipe(&hProofRead, &hProofWrite, NULL, SUBJECT_PROOF_MAX) ||
+            !DuplicateHandle(GetCurrentProcess(), hProofWrite, GetCurrentProcess(), &hProofInherit,
+                             0, TRUE, DUPLICATE_SAME_ACCESS))
+        {
+            dwError = GetLastError();
+            if (hProofWrite != NULL)
+                CloseHandle(hProofWrite);
+            goto done;
+        }
+        CloseHandle(hProofWrite);
+    }
     StringCchPrintfW(Cmd, CmdChars, L"\"%ls\"", Exe);
     if (hInherit != NULL)
         StringCchPrintfW(Cmd + wcslen(Cmd), CmdChars - wcslen(Cmd), L" /f %Ix", (ULONG_PTR)hInherit);
+    if (hProofInherit != NULL)
+        StringCchPrintfW(Cmd + wcslen(Cmd), CmdChars - wcslen(Cmd), L" /v %Ix", (ULONG_PTR)hProofInherit);
     if (DisplayName != NULL)
         StringCchPrintfW(Cmd + wcslen(Cmd), CmdChars - wcslen(Cmd), L" /n \"%ls\"", DisplayName);
     if (IconReference != NULL)
@@ -1749,11 +1921,15 @@ AskCredentials(
         Si.lpAttributeList = NULL;
         goto done;
     }
-    InheritList[0] = RecordWrite;
-    InheritList[1] = VerdictRead;
-    InheritList[2] = hInherit;
+    InheritCount = 0;
+    InheritList[InheritCount++] = RecordWrite;
+    InheritList[InheritCount++] = VerdictRead;
+    if (hInherit != NULL)
+        InheritList[InheritCount++] = hInherit;
+    if (hProofInherit != NULL)
+        InheritList[InheritCount++] = hProofInherit;
     if (!UpdateProcThreadAttribute(Si.lpAttributeList, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
-                                   InheritList, (hInherit != NULL ? 3 : 2) * sizeof(HANDLE), NULL, NULL))
+                                   InheritList, InheritCount * sizeof(HANDLE), NULL, NULL))
     {
         dwError = GetLastError();
         goto done;
@@ -1783,6 +1959,7 @@ AskCredentials(
     CloseHandle(RecordWrite); RecordWrite = NULL;
     CloseHandle(VerdictRead); VerdictRead = NULL;
     if (hInherit != NULL) { CloseHandle(hInherit); hInherit = NULL; }
+    if (hProofInherit != NULL) { CloseHandle(hProofInherit); hProofInherit = NULL; }
     LeaveCriticalSection(&InheritLock);
     LockHeld = FALSE;
 
@@ -1832,6 +2009,8 @@ AskCredentials(
             {
                 *Allowed = Worker->Allowed;
                 *phToken = Worker->Token;
+                if (*Allowed && hProofRead != NULL)
+                    ReadProof(hProofRead, Proof);
             }
             else if (Worker->Token != NULL)
             {
@@ -1868,6 +2047,8 @@ done:
     if (RecordWrite != NULL) CloseHandle(RecordWrite);
     if (VerdictRead != NULL) CloseHandle(VerdictRead);
     if (hInherit != NULL) CloseHandle(hInherit);
+    if (hProofInherit != NULL) CloseHandle(hProofInherit);
+    if (hProofRead != NULL) CloseHandle(hProofRead);
     if (LockHeld) LeaveCriticalSection(&InheritLock);
     if (Cmd != NULL) HeapFree(GetProcessHeap(), 0, Cmd);
     if (hSystem != NULL) CloseHandle(hSystem);
@@ -2280,6 +2461,7 @@ RAiLaunchAdminProcess(
     BOOL Allowed = FALSE, AutoApproved = FALSE, Credentials = FALSE, VerifyOnly = FALSE;
     BOOL StandardUser = FALSE, ProfileLoaded = FALSE, UiAccess = FALSE;
     LUA_STAGE Stage = { { 0 } };
+    SUBJECT_PROOF Proof = { 0 };
     PWSTR StagedCommandLine = NULL;
     PCWSTR PromptCommandLine = pRequest->CommandLine;
 
@@ -2479,12 +2661,13 @@ RAiLaunchAdminProcess(
         if (Credentials)
         {
             dwError = AskCredentials(SessionId, ConsentDesktop, Subject, hPackage, PromptCommandLine, NULL, NULL,
-                                     hwndOwner, FixedAccount, VerifyOnly, CallerSid, &Allowed, &VerifiedToken);
+                                     hwndOwner, FixedAccount, VerifyOnly, CallerSid,
+                                     hPackage != NULL ? &Proof : NULL, &Allowed, &VerifiedToken);
         }
         else
         {
             dwError = AskConsent(SessionId, ConsentDesktop, Subject, hPackage, PromptCommandLine, NULL, NULL,
-                                 hwndOwner, &Allowed);
+                                 hwndOwner, hPackage != NULL ? &Proof : NULL, &Allowed);
         }
         /* consent.exe is gone here on every path (the prompt call waits for it or ends it).
          * The End is synchronous: nothing launches on a desktop that is not really back */
@@ -2519,6 +2702,12 @@ RAiLaunchAdminProcess(
         dwError = StageLuaPackage(hPackage, hLuaState, PackagePath, pRequest->CommandLine, &Stage,
                                   &StagedCommandLine);
         hLuaState = NULL;
+        /* what runs is the administrator-only copy: when the prompt showed the package as
+         * verified, the copy must verify to the same signature (see CheckStagedPackage) */
+        if (dwError == ERROR_SUCCESS && Proof.Invalid)
+            dwError = ERROR_INVALID_IMAGE_HASH;
+        else if (dwError == ERROR_SUCCESS && Proof.CertSize != 0)
+            dwError = CheckStagedPackage(Stage.Package, &Proof);
         if (dwError != ERROR_SUCCESS)
             goto done;
         PromptCommandLine = StagedCommandLine;
@@ -2678,6 +2867,7 @@ done:
     if (hLuaState != NULL)
         CloseHandle(hLuaState);
     DeleteLuaStage(&Stage);
+    FreeProof(&Proof);
     if (StagedCommandLine != NULL)
         HeapFree(GetProcessHeap(), 0, StagedCommandLine);
     if (CommandLine != NULL)
@@ -3084,12 +3274,12 @@ RAiActivateElevatedClass(
         {
             dwError = AskCredentials(SessionId, ConsentDesktop, Class.Surrogate ? DllFinal : ServerFinal, NULL, L"",
                                      Class.DisplayName, Icon, hwndOwner, FixedAccount, VerifyOnly, CallerSid,
-                                     &Allowed, &VerifiedToken);
+                                     NULL, &Allowed, &VerifiedToken);
         }
         else
         {
             dwError = AskConsent(SessionId, ConsentDesktop, Class.Surrogate ? DllFinal : ServerFinal, NULL, L"",
-                                 Class.DisplayName, Icon, hwndOwner, &Allowed);
+                                 Class.DisplayName, Icon, hwndOwner, NULL, &Allowed);
         }
         /* The End is synchronous: nothing launches on a desktop that is not really back */
         if (hSecureDesktop != NULL)

@@ -8,6 +8,8 @@
  * desktop. Command lines:
  *   consent.exe <caller hwnd in hex> "<final path>" <command line>
  *       the consent prompt (Yes / No); the exit code is IDYES or IDNO
+ *   both forms can start with /f <held subject handle> [/v <proof pipe>]: the signature is checked
+ *       through the held handle, and what is shown as verified is reported on the proof pipe
  *   consent.exe /c "<account or empty>" <record pipe in hex> <verdict pipe in hex> <caller hwnd> "<final path>" <command line>
  *       the credential prompt: an administrator's name and password, typed here and sent to the
  *       broker over the inherited record pipe; the broker alone runs the logon and answers on the
@@ -26,6 +28,7 @@
 #include <wincrypt.h>
 #include <wintrust.h>
 #include <softpub.h>
+#include <mssip.h>
 #include <prsht.h>
 #include <cryptuiapi.h>
 #include <lm.h>
@@ -79,6 +82,7 @@ typedef struct _CONSENT_ARGS
     HANDLE RecordPipe;              /* consent writes */
     HANDLE VerdictPipe;             /* consent reads */
     HANDLE SubjectFile;             /* the subject as the broker holds it (/f), or NULL */
+    HANDLE ProofPipe;               /* consent writes what it verified on the subject (/v), or NULL */
 } CONSENT_ARGS, *PCONSENT_ARGS;
 
 typedef struct _CONSENT_STATE
@@ -87,6 +91,8 @@ typedef struct _CONSENT_STATE
     BOOL Verified;                  /* a signature the system trusts */
     WCHAR Publisher[256];           /* the signer's name when Verified */
     PCCERT_CONTEXT SignerCert;      /* for the certificate dialog, when Verified */
+    BYTE Digest[64];                /* the signed digest of the subject, when Verified */
+    DWORD DigestSize;
     WCHAR Origin[300];
     BOOL DetailsShown;
     HBRUSH BannerBrush;
@@ -176,7 +182,8 @@ IsSameFile(PCWSTR Path, HANDLE File)
    final path the broker opened without write sharing, so it cannot change under the check. */
 static
 BOOL
-GetTrustedPublisher(PCWSTR Path, HANDLE File, PWSTR Name, size_t NameChars, PCCERT_CONTEXT *SignerCert)
+GetTrustedPublisher(PCWSTR Path, HANDLE File, PWSTR Name, size_t NameChars, PCCERT_CONTEXT *SignerCert,
+                    BYTE *Digest, DWORD *DigestSize)
 {
     GUID Action = WINTRUST_ACTION_GENERIC_VERIFY_V2;
     WINTRUST_FILE_INFO FileInfo;
@@ -187,6 +194,7 @@ GetTrustedPublisher(PCWSTR Path, HANDLE File, PWSTR Name, size_t NameChars, PCCE
     BOOL Result = FALSE;
 
     *SignerCert = NULL;
+    *DigestSize = 0;
     Name[0] = UNICODE_NULL;
 
     ZeroMemory(&FileInfo, sizeof(FileInfo));
@@ -209,9 +217,15 @@ GetTrustedPublisher(PCWSTR Path, HANDLE File, PWSTR Name, size_t NameChars, PCCE
         ProviderData = WTHelperProvDataFromStateData(Data.hWVTStateData);
         Signer = ProviderData ? WTHelperGetProvSignerFromChain(ProviderData, 0, FALSE, 0) : NULL;
         Cert = Signer ? WTHelperGetProvCertFromChain(Signer, 0) : NULL;
-        if (Cert && Cert->pCert &&
+        /* The digest the signature covers, for the broker: it checks the copy it launches
+         * against it (see WriteProof) */
+        if (Cert && Cert->pCert && ProviderData->pPDSip && ProviderData->pPDSip->psIndirectData &&
+            ProviderData->pPDSip->psIndirectData->Digest.cbData != 0 &&
+            ProviderData->pPDSip->psIndirectData->Digest.cbData <= 64 &&
             CertGetNameStringW(Cert->pCert, CERT_NAME_SIMPLE_DISPLAY_TYPE, 0, NULL, Name, (DWORD)NameChars) > 1)
         {
+            *DigestSize = ProviderData->pPDSip->psIndirectData->Digest.cbData;
+            CopyMemory(Digest, ProviderData->pPDSip->psIndirectData->Digest.pbData, *DigestSize);
             *SignerCert = CertDuplicateCertificateContext(Cert->pCert);
             Result = TRUE;
         }
@@ -769,11 +783,53 @@ TakeQuoted(PWSTR *Cursor)
     return p + 1;
 }
 
+/* Nothing read for the subject may be shown: it is a program of unknown origin */
+static
+void
+ForgetSubject(PCONSENT_STATE State)
+{
+    State->Verified = FALSE;
+    State->Package = FALSE;
+    State->Publisher[0] = UNICODE_NULL;
+    State->DigestSize = 0;
+    if (State->SignerCert)
+    {
+        CertFreeCertificateContext(State->SignerCert);
+        State->SignerCert = NULL;
+    }
+    State->ProductName[0] = UNICODE_NULL;
+    State->PackageText[0] = UNICODE_NULL;
+    State->Origin[0] = UNICODE_NULL;
+}
+
+/* Tells the broker what the prompt shows as verified: the digest the trusted signature covers
+ * and the signer's certificate, as DWORD size + bytes each. The broker copies the subject only
+ * after the answer and launches the copy only when the copy verifies to the same digest and
+ * signer, so a subject changed after this check is refused instead of run as verified. */
+static
+void
+WriteProof(HANDLE Pipe, PCONSENT_STATE State)
+{
+    DWORD CertSize, Written;
+
+    if (State->SignerCert == NULL || State->DigestSize == 0)
+        return;
+    CertSize = State->SignerCert->cbCertEncoded;
+    if (CertSize == 0 || CertSize > 32768)
+        return;
+    if (WriteFile(Pipe, &State->DigestSize, sizeof(DWORD), &Written, NULL) &&
+        WriteFile(Pipe, State->Digest, State->DigestSize, &Written, NULL) &&
+        WriteFile(Pipe, &CertSize, sizeof(DWORD), &Written, NULL))
+    {
+        WriteFile(Pipe, State->SignerCert->pbCertEncoded, CertSize, &Written, NULL);
+    }
+}
+
 int
 WINAPI
 wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPWSTR lpCmdLine, int nShowCmd)
 {
-    CONSENT_ARGS Args = { NULL, L"", L"", NULL, NULL, FALSE, L"", NULL, NULL, NULL };
+    CONSENT_ARGS Args = { NULL, L"", L"", NULL, NULL, FALSE, L"", NULL, NULL, NULL, NULL };
     CONSENT_STATE State;
     PWSTR p = GetCommandLineW(), q, Quoted;
     INT_PTR Answer;
@@ -789,6 +845,17 @@ wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPWSTR lpCmdLine, int nSh
         Args.SubjectFile = (HANDLE)(ULONG_PTR)wcstoull(p, &q, 16);
         p = SkipArgument(p);
         if (Args.SubjectFile == NULL || *p == UNICODE_NULL)
+            return IDNO;
+    }
+
+    /* /v <pipe> ...: where to report a verified subject's signed digest and signer (see WriteProof) */
+    if (Args.SubjectFile != NULL && (p[0] == L'/' || p[0] == L'-') && (p[1] == L'v' || p[1] == L'V') &&
+        (p[2] == L' ' || p[2] == L'\t'))
+    {
+        p = SkipArgument(p);
+        Args.ProofPipe = (HANDLE)(ULONG_PTR)wcstoull(p, &q, 16);
+        p = SkipArgument(p);
+        if (Args.ProofPipe == NULL || *p == UNICODE_NULL)
             return IDNO;
     }
 
@@ -852,7 +919,8 @@ wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPWSTR lpCmdLine, int nSh
     else
     {
         State.Verified = GetTrustedPublisher(Args.ImagePath, Args.SubjectFile, State.Publisher,
-                                             _countof(State.Publisher), &State.SignerCert);
+                                             _countof(State.Publisher), &State.SignerCert,
+                                             State.Digest, &State.DigestSize);
         State.Package = IsPackageRequest(Args.ImagePath, Args.CommandLine);
     }
     if (State.Package)
@@ -870,6 +938,21 @@ wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPWSTR lpCmdLine, int nSh
         }
     }
     GetFileOrigin(Args.ImagePath, State.Origin, _countof(State.Origin));
+    /* The description and the origin were read by path: if the path no longer names the held
+     * file now, they may have come from another file, so none of it is shown and the subject
+     * counts as unknown */
+    if (Args.SubjectFile != NULL && (State.Package || State.Verified || State.Origin[0]) &&
+        !IsSameFile(Args.ImagePath, Args.SubjectFile))
+    {
+        ForgetSubject(&State);
+    }
+    if (Args.ProofPipe != NULL)
+    {
+        if (State.Verified)
+            WriteProof(Args.ProofPipe, &State);
+        CloseHandle(Args.ProofPipe);
+        Args.ProofPipe = NULL;
+    }
 
     /* No owner: an owned dialog can be reached through its owner's thread, this one cannot */
     Answer = DialogBoxParamW(hInstance,

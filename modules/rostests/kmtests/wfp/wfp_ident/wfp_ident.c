@@ -89,6 +89,8 @@ ConnectClassify(
     _Inout_ FWPS_CLASSIFY_OUT0 *Out)
 {
     UINT8 Protocol = Values->incomingValue[FWPS_FIELD_ALE_AUTH_CONNECT_V4_IP_PROTOCOL].value.uint8;
+    UINT16 RemotePort = Values->incomingValue[FWPS_FIELD_ALE_AUTH_CONNECT_V4_IP_REMOTE_PORT].value.uint16;
+    ULONG Case;
 
     UNREFERENCED_PARAMETER(LayerData);
     UNREFERENCED_PARAMETER(ClassifyContext);
@@ -96,8 +98,15 @@ ConnectClassify(
     UNREFERENCED_PARAMETER(FlowContext);
     UNREFERENCED_PARAMETER(Out);
 
-    Record(Protocol == IPPROTO_TCP ? WFPIDENT_TCP_CONNECT : WFPIDENT_UDP_CONNECT,
-           Meta, &Values->incomingValue[FWPS_FIELD_ALE_AUTH_CONNECT_V4_ALE_APP_ID].value);
+    if (Protocol != IPPROTO_TCP)
+    {
+        Case = WFPIDENT_UDP_CONNECT;
+    }
+    else
+    {
+        Case = RemotePort == WFPIDENT_SHARED_SERVER_PORT ? WFPIDENT_SHARED_CONNECT : WFPIDENT_TCP_CONNECT;
+    }
+    Record(Case, Meta, &Values->incomingValue[FWPS_FIELD_ALE_AUTH_CONNECT_V4_ALE_APP_ID].value);
 }
 
 static
@@ -241,6 +250,9 @@ TestSetup(
     ok_eq_hex(Status, STATUS_SUCCESS);
     Status = AddFilter(&FWPM_LAYER_ALE_AUTH_RECV_ACCEPT_V4, &IDENT_ACCEPT_CALLOUT, IPPROTO_TCP,
                        &FWPM_CONDITION_IP_LOCAL_PORT, WFPIDENT_TCP_PORT);
+    ok_eq_hex(Status, STATUS_SUCCESS);
+    Status = AddFilter(&FWPM_LAYER_ALE_AUTH_CONNECT_V4, &IDENT_CONNECT_CALLOUT, IPPROTO_TCP,
+                       &FWPM_CONDITION_IP_REMOTE_PORT, WFPIDENT_SHARED_SERVER_PORT);
     ok_eq_hex(Status, STATUS_SUCCESS);
     Status = AddFilter(&FWPM_LAYER_ALE_AUTH_CONNECT_V4, &IDENT_CONNECT_CALLOUT, IPPROTO_UDP,
                        &FWPM_CONDITION_IP_REMOTE_PORT, WFPIDENT_UDP_PORT);

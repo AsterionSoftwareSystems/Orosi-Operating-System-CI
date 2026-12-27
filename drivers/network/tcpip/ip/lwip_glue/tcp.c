@@ -327,6 +327,7 @@ LibTCPWfpEstablish(PCONNECTION_ENDPOINT Connection, PTCP_PCB pcb, BOOLEAN Outbou
     Flow.InterfaceType = Flow.Loopback ? IF_TYPE_SOFTWARE_LOOPBACK : IF_TYPE_ETHERNET_CSMACD;
     if (Connection->AddressFile)
         Flow.ProcessId = Connection->AddressFile->ProcessId;
+    Flow.Identity = Connection->WfpIdentity;
 
     WfpShimEstablishFlow(&Flow);
 }
@@ -356,6 +357,7 @@ LibTCPWfpInPacket(PTCP_PCB pcb, struct tcp_hdr *hdr)
         Flow.InterfaceIndex = Interface->Index;
     if (Connection->AddressFile)
         Flow.ProcessId = Connection->AddressFile->ProcessId;
+    Flow.Identity = Connection->WfpIdentity;
 
     return WfpShimAuthorizeConnection(&Flow) ? ERR_OK : ERR_ABRT;
 }

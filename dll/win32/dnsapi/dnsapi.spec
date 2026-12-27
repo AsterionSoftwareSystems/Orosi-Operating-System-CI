@@ -189,5 +189,5 @@
 @ stub NetInfo_ResetServerPriorities
 @ stub QueryDirectEx
 @ stdcall Query_Main(wstr long long ptr)
-@ stdcall DnsIntShareServerPriorities()
 @ stub Reg_ReadGlobalsEx
+@ stdcall DnsIntShareServerPriorities()

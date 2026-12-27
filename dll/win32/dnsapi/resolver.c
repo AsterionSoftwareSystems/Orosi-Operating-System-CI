@@ -501,41 +501,22 @@ ResolverDword(const UCHAR *P)
     return ((DWORD)P[0] << 24) | ((DWORD)P[1] << 16) | ((DWORD)P[2] << 8) | P[3];
 }
 
-/* Types parsed above or whose DNS_RECORD data holds pointers that the free and copy routines follow
- * cannot be returned as raw record data */
+/* Only types that have no DNS_RECORD structure in windns.h are returned as raw record data: SVCB, HTTPS,
+ * CAA and numbers windns.h does not know. Every type it gives a structure (or reserves) is either parsed
+ * above or left out, since a caller would read the wire bytes as that structure and its pointers */
 static
 BOOL
 ResolverIsRawType(WORD Type)
 {
-    switch (Type)
-    {
-    case DNS_TYPE_A:
-    case DNS_TYPE_AAAA:
-    case DNS_TYPE_CNAME:
-    case DNS_TYPE_PTR:
-    case DNS_TYPE_NS:
-    case DNS_TYPE_MX:
-    case DNS_TYPE_SRV:
-    case DNS_TYPE_SOA:
-    case DNS_TYPE_TEXT:
-    case DNS_TYPE_HINFO:
-    case DNS_TYPE_ISDN:
-    case DNS_TYPE_X25:
-    case DNS_TYPE_MINFO:
-    case DNS_TYPE_RP:
-    case DNS_TYPE_AFSDB:
-    case DNS_TYPE_RT:
-    case DNS_TYPE_NXT:
-    case DNS_TYPE_SIG:
-    case DNS_TYPE_MB:
-    case DNS_TYPE_MD:
-    case DNS_TYPE_MF:
-    case DNS_TYPE_MG:
-    case DNS_TYPE_MR:
+    if (Type <= 0x0034)                    /* up to TLSA */
         return FALSE;
-    default:
-        return TRUE;
-    }
+    if (Type >= DNS_TYPE_UINFO && Type <= DNS_TYPE_UNSPEC)
+        return FALSE;
+    if (Type >= DNS_TYPE_ADDRS && Type <= DNS_TYPE_ALL)
+        return FALSE;
+    if (Type == DNS_TYPE_WINS || Type == DNS_TYPE_WINSR)
+        return FALSE;
+    return TRUE;
 }
 
 static
@@ -666,8 +647,8 @@ ResolverParseRecord(const UCHAR *Packet, INT Length, PCWSTR Owner, WORD Type, DW
     }
 
     default:
-        /* Windows hands a type it has no structure for (HTTPS, SVCB, CAA...) back with the record data as
-         * it came off the wire, which is how browsers read HTTPS records through DnsQuery */
+        /* A type with no structure (HTTPS, SVCB, CAA...) keeps the record data as it came off the wire,
+         * which is how browsers read HTTPS records through DnsQuery */
         Ok = Ok && ResolverIsRawType(Type);
         if (Ok)
         {

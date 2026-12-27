@@ -551,6 +551,7 @@ typedef struct _MI_SEGMENT
     volatile LONG TruncationViews;
     volatile LONG SectionObjects;
     volatile LONG WritableUserViews;
+    volatile LONG WritableUserSections;
     ULONG ActiveWriters;
     UCHAR Kind;
     BOOLEAN Reserved;

@@ -11,3 +11,9 @@ target_link_libraries(wfpident_drv kmtest_printf ${PSEH_LIB})
 add_importlibs(wfpident_drv fwpkclnt ndis ntoskrnl hal)
 target_compile_definitions(wfpident_drv PRIVATE KMT_STANDALONE_DRIVER NDIS630)
 add_rostests_file(TARGET wfpident_drv)
+
+# Second process for the shared-port case
+add_executable(wfpident_child wfp_ident_child.c)
+set_module_type(wfpident_child win32cui)
+add_importlibs(wfpident_child ws2_32 msvcrt kernel32)
+add_rostests_file(TARGET wfpident_child)

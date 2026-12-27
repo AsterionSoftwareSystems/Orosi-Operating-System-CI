@@ -12,9 +12,22 @@
 #define IOCTL_WFPIDENT_RESET    2
 #define IOCTL_WFPIDENT_QUERY    3
 #define IOCTL_WFPIDENT_TEARDOWN 4
+#define IOCTL_WFPIDENT_USER     5   /* in: WFPIDENT_USER_* case, out: NTSTATUS of the filter add */
 
 #define WFPIDENT_TCP_PORT 47361
 #define WFPIDENT_UDP_PORT 47362
+#define WFPIDENT_USER_TCP_PORT 47363
+#define WFPIDENT_USER_UDP_PORT 47364
+
+/* A blocking filter with an ALE_USER_ID condition (replaces the previous one) */
+#define WFPIDENT_USER_TCP_EVERYONE      0   /* Everyone granted: matches, connect blocked */
+#define WFPIDENT_USER_TCP_STRANGER      1   /* an absent SID granted: no match */
+#define WFPIDENT_USER_TCP_DENY_FIRST    2   /* Everyone denied, then granted: no match */
+#define WFPIDENT_USER_TCP_NOT_STRANGER  3   /* NOT_EQUAL an absent SID: matches */
+#define WFPIDENT_USER_UDP_EVERYONE      4   /* inbound datagrams of this user blocked */
+#define WFPIDENT_USER_INVALID_SD        5   /* refused */
+#define WFPIDENT_USER_RANGE_MATCH       6   /* refused */
+#define WFPIDENT_USER_NONE              7   /* only removes the previous filter */
 
 /* What a classification saw, one record per case */
 #define WFPIDENT_TCP_CONNECT 0

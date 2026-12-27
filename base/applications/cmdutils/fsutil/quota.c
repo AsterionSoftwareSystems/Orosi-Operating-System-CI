@@ -233,10 +233,7 @@ PrintSidName(PSID Sid)
 
     if (LookupAccountSid(NULL, Sid, Name, &NameChars, Domain, &DomainChars, &Use))
     {
-        if (Domain[0])
-            _tprintf(_T("SID Name        = %s\\%s (%s)\n"), Domain, Name, SidUseName(Use));
-        else
-            _tprintf(_T("SID Name        = %s (%s)\n"), Name, SidUseName(Use));
+        _tprintf(_T("SID Name        = %s\\%s (%s)\n"), Domain, Name, SidUseName(Use));
     }
     else if (ConvertSidToStringSid(Sid, &Text))
     {
@@ -281,18 +278,23 @@ QueryMain(int argc, const TCHAR *argv[])
     _tprintf(_T("FileSystemControlFlags = 0x%08lx\n"), Info.FileSystemControlFlags);
     _tprintf(State == FILE_VC_QUOTA_TRACK ? _T("    Quotas are tracked on this volume\n")
                                           : _T("    Quotas are tracked and enforced on this volume\n"));
-    if (!(Info.FileSystemControlFlags & (FILE_VC_LOG_QUOTA_THRESHOLD | FILE_VC_LOG_QUOTA_LIMIT)))
-        _tprintf(_T("    Logging for quota events is not enabled\n"));
-    else
+    switch (Info.FileSystemControlFlags & (FILE_VC_LOG_QUOTA_THRESHOLD | FILE_VC_LOG_QUOTA_LIMIT))
     {
-        if (Info.FileSystemControlFlags & FILE_VC_LOG_QUOTA_THRESHOLD)
-            _tprintf(_T("    Logging for quota threshold events is enabled\n"));
-        if (Info.FileSystemControlFlags & FILE_VC_LOG_QUOTA_LIMIT)
-            _tprintf(_T("    Logging for quota limit events is enabled\n"));
+        case FILE_VC_LOG_QUOTA_LIMIT:
+            _tprintf(_T("    Logging enable for quota limits\n"));
+            break;
+        case FILE_VC_LOG_QUOTA_THRESHOLD:
+            _tprintf(_T("    Logging enable for quota thresholds\n"));
+            break;
+        case FILE_VC_LOG_QUOTA_THRESHOLD | FILE_VC_LOG_QUOTA_LIMIT:
+            _tprintf(_T("    Logging enable for quota limits and threshold\n"));
+            break;
+        default:
+            _tprintf(_T("    Logging for quota events is not enabled\n"));
+            break;
     }
-    if (Info.FileSystemControlFlags & FILE_VC_QUOTAS_REBUILDING)
-        _tprintf(_T("    The quota values are being rebuilt\n"));
-    else if (Info.FileSystemControlFlags & FILE_VC_QUOTAS_INCOMPLETE)
+    /* Windows 11 shows values being rebuilt as incomplete too: it has no text of its own for that */
+    if (Info.FileSystemControlFlags & (FILE_VC_QUOTAS_INCOMPLETE | FILE_VC_QUOTAS_REBUILDING))
         _tprintf(_T("    The quota values are incomplete\n"));
     else
         _tprintf(_T("    The quota values are up to date\n"));
@@ -370,9 +372,14 @@ ModifyMain(int argc, const TCHAR *argv[])
     Entry->QuotaThreshold.QuadPart = (LONGLONG)_tcstoui64(argv[2], NULL, 10);
     Entry->QuotaLimit.QuadPart = (LONGLONG)_tcstoui64(argv[3], NULL, 10);
 
+    /* When the volume does not open, Windows 11 follows its error with "Error 0" (measured for a
+     * standard user) */
     Volume = OpenQuotaVolume(argv[1], TRUE);
     if (Volume == INVALID_HANDLE_VALUE)
+    {
+        PrintErrorMessage(ERROR_SUCCESS);
         return 1;
+    }
     Status = NtSetQuotaInformationFile(Volume, &Iosb, Entry, FIELD_OFFSET(QUOTA_ENTRY, Sid) + Entry->SidLength);
     CloseHandle(Volume);
     if (!NT_SUCCESS(Status))

@@ -2159,6 +2159,15 @@ MiProtectMappedView(
     if (!MiViewProtectionCompatible(Vad, Protection))
         return STATUS_INVALID_PAGE_PROTECTION;
 
+    /* A user view made writable after it was mapped counts as writable from now on, as one
+     * mapped writable does (counted until the view goes). */
+    if (!Vad->WritableUser && !Space->IsSystem && !Vad->CacheView && !Vad->CopyOnWrite &&
+        MI_PROT_IS_WRITABLE(Protection))
+    {
+        Vad->WritableUser = TRUE;
+        MiAdjustSegmentCount(&Vad->Segment->WritableUserViews, 1);
+    }
+
     return MiSetMappedViewProtection(Space, Vad, Start, End, Protection);
 }
 

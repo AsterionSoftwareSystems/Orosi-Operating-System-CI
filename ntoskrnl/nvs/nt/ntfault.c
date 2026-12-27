@@ -677,7 +677,8 @@ MmDoesFileHaveUserWritableReferences(
     if (Control == NULL)
         return 0;
 
-    Count = (ULONG)MI_ATOMIC_READ32(&Control->Segment->WritableUserViews);
+    Count = (ULONG)MI_ATOMIC_READ32(&Control->Segment->WritableUserViews) +
+            (ULONG)MI_ATOMIC_READ32(&Control->Segment->WritableUserSections);
     MiDereferenceControlArea(Control);
     return Count;
 }

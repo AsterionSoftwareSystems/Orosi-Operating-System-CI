@@ -2302,8 +2302,27 @@ LRESULT CSysPagerWnd::OnEraseBackground(UINT uMsg, WPARAM wParam, LPARAM lParam,
     return TRUE;
 }
 
+#define TRAY_NOTIFY_KEY \
+    L"Software\\Classes\\Local Settings\\Software\\Microsoft\\Windows\\CurrentVersion\\TrayNotify"
+
+/* Programs read the notification area settings key of the user without checking that it exists (the
+ * Squirrel installers of Discord, Slack and other apps fail their install when it is missing). Windows 11
+ * has the key for a logged-on user, without the IconStreams and PastIconsStream values. */
+static VOID
+TrayEnsureNotifyKey(VOID)
+{
+    HKEY hKey;
+
+    if (RegCreateKeyExW(HKEY_CURRENT_USER, TRAY_NOTIFY_KEY, 0, NULL, 0, KEY_QUERY_VALUE, NULL,
+                        &hKey, NULL) == ERROR_SUCCESS)
+    {
+        RegCloseKey(hKey);
+    }
+}
+
 LRESULT CSysPagerWnd::OnCreate(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled)
 {
+    TrayEnsureNotifyKey();
     CIconWatcher::Initialize(m_hWnd);
     Toolbar.Initialize(m_hWnd, &m_BalloonQueue, this);
 

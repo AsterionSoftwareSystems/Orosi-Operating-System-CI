@@ -271,8 +271,18 @@ typedef struct _WFP_SHIM_IDENTITY
     ULONG SessionId;
     PACCESS_TOKEN Token;        /* referenced primary token */
     FWP_BYTE_BLOB AppId;        /* lowercased NT image path with its NUL; empty when unknown */
-    PSID UserSid;               /* NULL when unknown */
+    PSID UserSid;               /* NULL when unknown; points into AccessStorage */
+    PVOID AccessStorage;        /* nonpaged copy of the token groups and privileges */
+    SID_AND_ATTRIBUTES_HASH SidHash;
+    SID_AND_ATTRIBUTES_HASH RestrictedSidHash;
+    TOKEN_ACCESS_INFORMATION Access;
+    FWP_BYTE_BLOB AccessBlob;   /* ALE_USER_ID value; empty when the token could not be read */
 } WFP_SHIM_IDENTITY;
+
+BOOLEAN
+WfpUserMatchesSecurityDescriptor(
+    _In_ const FWP_BYTE_BLOB *TokenAccess,
+    _In_ const FWP_BYTE_BLOB *SecurityDescriptor);
 
 NTSTATUS
 WfpPendInitialize(VOID);

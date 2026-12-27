@@ -203,7 +203,7 @@ int DIALOG_StringMsgBox(HWND hParent, int formatId, LPCTSTR szString, DWORD dwFl
     StringCchPrintf(szMessage, _countof(szMessage), szResource, szString);
 
     /* Load szCaption */
-    if ((dwFlags & MB_ICONMASK) == MB_ICONEXCLAMATION)
+    if ((dwFlags & MB_ICONMASK) == MB_ICONEXCLAMATION && formatId != STRING_DOESNOTEXIST)
         LoadString(Globals.hInstance, STRING_ERROR, szResource, _countof(szResource));
     else
         LoadString(Globals.hInstance, STRING_NOTEPAD, szResource, _countof(szResource));

@@ -2480,6 +2480,8 @@ WfpClassifyEx(
     UINT32 Rights = FWPS_RIGHT_ACTION_WRITE, RightsBefore;
     UINT64 FlowValue;
     ULONG Count = 0, Index, Dropped = 0;
+    ULONG Stored, StoredUsed = 0;
+    BOOLEAN StoredFilterExists;
     KIRQL OldIrql, EntryIrql = KeGetCurrentIrql();
 
     RtlZeroMemory(ClassifyOut, sizeof(*ClassifyOut));
@@ -2569,18 +2571,28 @@ CalloutUnavailable:
             continue;
         }
 
-        if (Context != NULL && Context->Resume &&
-            Context->Verdict.FilterId == Filter->Runtime.filterId &&
-            Context->Verdict.CalloutId == Callout->Id)
+        if (Context != NULL && Context->Resume != NULL)
         {
-            /* Classifying again after this callout completed a pended classification: its verdict
-               stands in for calling it, once, and is arbitrated like any other callout verdict */
-            Context->Resume = FALSE;
-            Before = Action;
-            RightsBefore = Rights;
-            ClassifyOut->actionType = Context->Verdict.Action;
-            ClassifyOut->rights = Context->Verdict.Rights & Rights;
-            goto Arbitrate;
+            for (Stored = 0; Stored < Context->Resume->Count; Stored++)
+            {
+                if (!(StoredUsed & (1UL << Stored)) &&
+                    Context->Resume->Verdicts[Stored].FilterId == Filter->Runtime.filterId &&
+                    Context->Resume->Verdicts[Stored].CalloutId == Callout->Id)
+                {
+                    break;
+                }
+            }
+            if (Stored < Context->Resume->Count)
+            {
+                /* Classifying again after this callout completed a pended classification: its
+                   verdict stands in for calling it, once, and is arbitrated like any other */
+                StoredUsed |= 1UL << Stored;
+                Before = Action;
+                RightsBefore = Rights;
+                ClassifyOut->actionType = Context->Resume->Verdicts[Stored].Action;
+                ClassifyOut->rights = Context->Resume->Verdicts[Stored].Rights & Rights;
+                goto Arbitrate;
+            }
         }
 
         KeAcquireSpinLock(&WfpLock, &OldIrql);
@@ -2646,7 +2658,10 @@ CalloutUnavailable:
             if (WfpPendIsPended(Context))
             {
                 /* The callout pended its verdict: the operation is absorbed until it completes, and
-                   is then classified again with that verdict in place of this call */
+                   is then classified again with that verdict in place of this call. The walk
+                   stops here, so the filters after this one are first evaluated then. After a
+                   completed classify that classification has the flags of this one; after
+                   FwpsCompleteOperation0 it is a reauthorization, and they see it as one. */
                 Pended = TRUE;
                 Action = FWP_ACTION_BLOCK;
                 Rights &= ~FWPS_RIGHT_ACTION_WRITE;
@@ -2654,7 +2669,8 @@ CalloutUnavailable:
                 break;
             }
             /* Acquired and not pended: the handle is the callout's own business, and the next
-               callout of this classification may acquire one */
+               callout of this classification may acquire one. It can no longer be pended. */
+            WfpPendSeal(Context->Handle);
             Context->Handle = 0;
         }
 
@@ -2695,6 +2711,28 @@ Arbitrate:
     {
         Action = FWP_ACTION_BLOCK;
         Rights &= ~FWPS_RIGHT_ACTION_WRITE;
+    }
+
+    /* A completed BLOCK whose filter did not come up again (its conditions no longer match, or
+       a decision above it ended the walk) still blocks while the filter exists */
+    if (Context != NULL && Context->Resume != NULL && !Pended)
+    {
+        for (Stored = 0; Stored < Context->Resume->Count; Stored++)
+        {
+            if ((StoredUsed & (1UL << Stored)) || Context->Resume->Verdicts[Stored].Action != FWP_ACTION_BLOCK)
+            {
+                continue;
+            }
+            KeAcquireSpinLock(&WfpLock, &OldIrql);
+            StoredFilterExists = WfpFindFilterLocked(NULL, Context->Resume->Verdicts[Stored].FilterId) != NULL;
+            KeReleaseSpinLock(&WfpLock, OldIrql);
+            if (StoredFilterExists)
+            {
+                Action = FWP_ACTION_BLOCK;
+                Rights &= ~FWPS_RIGHT_ACTION_WRITE;
+                ClassifyOut->filterId = Context->Resume->Verdicts[Stored].FilterId;
+            }
+        }
     }
 
     Suppressed = FALSE;

@@ -71,22 +71,42 @@ static HandlerItem HandlersList[] =
 };
 
 /*
- * Opens \\.\<volume> as given. A name that is no volume at all is followed by the line saying a
- * local NTFS volume is needed; a path that is not a volume fails on its own error.
+ * Opens the volume of a volume pathname. A drive letter is opened as \\.\X:, and one that names no
+ * volume is followed by the line saying a local NTFS volume is needed. Any other path must be a
+ * volume mount point (a folder a volume is mounted in, or a volume GUID path); Windows 11 answers
+ * one that is not with error 3, as measured with C:\Windows and with /?.
  */
 static HANDLE
 OpenQuotaVolume(const TCHAR *Volume, BOOL Write)
 {
-    TCHAR Path[MAX_PATH + 8];
+    TCHAR Path[MAX_PATH + 8], Mount[MAX_PATH + 2], Name[64];
+    size_t Length = _tcslen(Volume);
     HANDLE Handle;
     DWORD Error;
 
-    if (_tcslen(Volume) > MAX_PATH)
+    if (Length == 2 && Volume[1] == _T(':'))
     {
-        PrintErrorMessage(ERROR_FILENAME_EXCED_RANGE);
-        return INVALID_HANDLE_VALUE;
+        _stprintf(Path, _T("\\\\.\\%s"), Volume);
     }
-    _stprintf(Path, _T("\\\\.\\%s"), Volume);
+    else
+    {
+        if (Length > MAX_PATH - 1)
+        {
+            PrintErrorMessage(ERROR_PATH_NOT_FOUND);
+            return INVALID_HANDLE_VALUE;
+        }
+        _tcscpy(Mount, Volume);
+        if (Mount[Length - 1] != _T('\\'))
+            _tcscat(Mount, _T("\\"));
+        if (!GetVolumeNameForVolumeMountPoint(Mount, Name, ARRAYSIZE(Name)))
+        {
+            PrintErrorMessage(ERROR_PATH_NOT_FOUND);
+            return INVALID_HANDLE_VALUE;
+        }
+        /* The volume itself, without the trailing backslash of its GUID path */
+        Name[_tcslen(Name) - 1] = 0;
+        _tcscpy(Path, Name);
+    }
     Handle = CreateFile(Path, GENERIC_READ | (Write ? GENERIC_WRITE : 0), FILE_SHARE_READ | FILE_SHARE_WRITE,
                         NULL, OPEN_EXISTING, 0, NULL);
     if (Handle == INVALID_HANDLE_VALUE)

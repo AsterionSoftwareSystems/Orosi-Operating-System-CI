@@ -38,6 +38,8 @@ static volatile LONG InReauth;
 static UINT64 PendedClassify;
 static HANDLE PendedOperation;
 static UINT64 LastHandle;
+static UINT64 LateHandle, LateFilterId;
+static NTSTATUS LateStatus;
 
 /* The worker completes a pended context after a delay, as a real callout would after asking
    its user-mode service */
@@ -100,6 +102,19 @@ WorkerRoutine(
             case WFPPEND_MODE_REAUTH_CANCEL:
             case WFPPEND_MODE_REPEND_ALWAYS:
                 FwpsCompleteOperation0(PendedOperation, NULL);
+                break;
+
+            case WFPPEND_MODE_PEND_LATE:
+                /* classifyFn returned long ago: nobody would read this verdict */
+                RtlZeroMemory(&Out, sizeof(Out));
+                LateStatus = FwpsPendClassify0(LateHandle, LateFilterId, 0, &Out);
+                if (NT_SUCCESS(LateStatus))
+                {
+                    Out.actionType = FWP_ACTION_PERMIT;
+                    Out.rights = FWPS_RIGHT_ACTION_WRITE;
+                    FwpsCompleteClassify0(LateHandle, 0, &Out);
+                }
+                FwpsReleaseClassifyHandle0(LateHandle);
                 break;
         }
     }
@@ -295,6 +310,15 @@ ConnectClassify(
         case WFPPEND_MODE_UDP:
             TryPendDatagram(ClassifyContext, Filter, Out);
             break;
+        case WFPPEND_MODE_PEND_LATE:
+            AcquireStatus = FwpsAcquireClassifyHandle0((void *)ClassifyContext, 0, &LateHandle);
+            if (NT_SUCCESS(AcquireStatus))
+            {
+                LateFilterId = Filter->filterId;
+                InterlockedExchange(&WorkPending, 1);
+                KeSetEvent(&WorkerWake, IO_NO_INCREMENT, FALSE);
+            }
+            break;
         case WFPPEND_MODE_ACQUIRE_TWICE:
         {
             UINT64 Handle = 0;
@@ -431,7 +455,7 @@ AddCallout(
 
 static
 NTSTATUS
-AddFilterEx(
+AddFilterFlags(
     _In_ const GUID *LayerKey,
     _In_ const GUID *SubLayerKey,
     _In_ FWP_ACTION_TYPE Action,
@@ -439,9 +463,10 @@ AddFilterEx(
     _In_ UINT8 Protocol,
     _In_ const GUID *PortField,
     _In_ UINT16 Port,
+    _In_ UINT32 NoneSetFlags,
     _Out_opt_ PUINT64 Id)
 {
-    FWPM_FILTER_CONDITION0 Conditions[2];
+    FWPM_FILTER_CONDITION0 Conditions[3];
     FWPM_FILTER0 Filter;
 
     RtlZeroMemory(&Filter, sizeof(Filter));
@@ -466,8 +491,31 @@ AddFilterEx(
     Conditions[1].conditionValue.type = FWP_UINT16;
     Conditions[1].conditionValue.uint16 = Port;
     Filter.numFilterConditions = 2;
+    if (NoneSetFlags != 0)
+    {
+        Conditions[2].fieldKey = FWPM_CONDITION_FLAGS;
+        Conditions[2].matchType = FWP_MATCH_FLAGS_NONE_SET;
+        Conditions[2].conditionValue.type = FWP_UINT32;
+        Conditions[2].conditionValue.uint32 = NoneSetFlags;
+        Filter.numFilterConditions = 3;
+    }
     Filter.filterCondition = Conditions;
     return FwpmFilterAdd0(EngineHandle, &Filter, NULL, Id);
+}
+
+static
+NTSTATUS
+AddFilterEx(
+    _In_ const GUID *LayerKey,
+    _In_ const GUID *SubLayerKey,
+    _In_ FWP_ACTION_TYPE Action,
+    _In_opt_ const GUID *CalloutKey,
+    _In_ UINT8 Protocol,
+    _In_ const GUID *PortField,
+    _In_ UINT16 Port,
+    _Out_opt_ PUINT64 Id)
+{
+    return AddFilterFlags(LayerKey, SubLayerKey, Action, CalloutKey, Protocol, PortField, Port, 0, Id);
 }
 
 static
@@ -511,10 +559,15 @@ SetBlock(
     {
         return;
     }
-    ok_eq_hex(AddFilterEx(&FWPM_LAYER_ALE_AUTH_CONNECT_V4,
-                          Where == WFPPEND_BLOCK_LOWER ? &PEND_LOW_SUBLAYER : &PEND_HIGH_SUBLAYER,
-                          FWP_ACTION_BLOCK, NULL, IPPROTO_TCP, &FWPM_CONDITION_IP_REMOTE_PORT,
-                          WFPPEND_SERVER_PORT, &BlockFilterId), STATUS_SUCCESS);
+    ok_eq_hex(AddFilterFlags(&FWPM_LAYER_ALE_AUTH_CONNECT_V4,
+                             (Where == WFPPEND_BLOCK_LOWER || Where == WFPPEND_BLOCK_LOWER_INITIAL) ?
+                             &PEND_LOW_SUBLAYER : &PEND_HIGH_SUBLAYER,
+                             Where >= WFPPEND_PEND_HIGHER_INITIAL ? FWP_ACTION_CALLOUT_TERMINATING : FWP_ACTION_BLOCK,
+                             Where >= WFPPEND_PEND_HIGHER_INITIAL ? &PEND_CONNECT_CALLOUT : NULL,
+                             IPPROTO_TCP, &FWPM_CONDITION_IP_REMOTE_PORT, WFPPEND_SERVER_PORT,
+                             (Where == WFPPEND_BLOCK_LOWER_INITIAL || Where == WFPPEND_PEND_HIGHER_INITIAL) ?
+                             FWP_CONDITION_FLAG_IS_REAUTHORIZE : 0,
+                             &BlockFilterId), STATUS_SUCCESS);
 }
 
 static
@@ -584,7 +637,7 @@ SetMode(
     Reauthorizations = 0;
     MissingCompletionHandle = 0;
     AcquireStatus = PendStatus = BogusOperationStatus = BogusClassifyStatus = STATUS_PENDING;
-    NullOutStatus = ProbeAcquireStatus = STATUS_PENDING;
+    NullOutStatus = ProbeAcquireStatus = LateStatus = STATUS_PENDING;
     InReauth = 0;
     PendedClassify = 0;
     PendedOperation = NULL;
@@ -624,6 +677,10 @@ Check(
         case WFPPEND_MODE_ACQUIRE_TWICE:
             ok_eq_hex(AcquireStatus, STATUS_SUCCESS);
             ok_eq_hex(ProbeAcquireStatus, STATUS_SUCCESS);
+            break;
+        case WFPPEND_MODE_PEND_LATE:
+            ok_eq_hex(AcquireStatus, STATUS_SUCCESS);
+            ok_eq_hex(LateStatus, STATUS_FWP_CANNOT_PEND);
             break;
         case WFPPEND_MODE_OPERATION_REAUTH:
         case WFPPEND_MODE_INBOUND_OPERATION:

@@ -64,9 +64,10 @@ CheckMode(
 /* Connects with the given mode and returns the result; the accepted socket is closed */
 static
 int
-TryConnect(
+TryConnectHold(
     _In_ SOCKET Listener,
     _In_ ULONG Mode,
+    _In_ DWORD HoldMs,
     _Out_ PDWORD Elapsed)
 {
     CONNECT_JOB Job;
@@ -87,11 +88,23 @@ TryConnect(
         Accepted = accept(Listener, NULL, NULL);
         if (Accepted != INVALID_SOCKET)
         {
+            /* Closing an endpoint cancels its contexts: keep it open as long as asked */
+            Sleep(HoldMs);
             closesocket(Accepted);
         }
     }
     closesocket(Job.Socket);
     return Job.Result ? Job.Error : 0;
+}
+
+static
+int
+TryConnect(
+    _In_ SOCKET Listener,
+    _In_ ULONG Mode,
+    _Out_ PDWORD Elapsed)
+{
+    return TryConnectHold(Listener, Mode, 0, Elapsed);
 }
 
 static
@@ -140,6 +153,26 @@ TestPermitDoesNotOverrideBlocks(
     SetBlock(WFPPEND_BLOCK_HIGHER);
     Result = TryConnect(Listener, WFPPEND_MODE_CLASSIFY_PERMIT, &Elapsed);
     ok(Result != 0, "pended PERMIT overrode a BLOCK of a higher sublayer\n");
+    CheckMode(WFPPEND_MODE_CLASSIFY_PERMIT);
+
+    /* Classified again after a completion, a classification keeps the flags of the one that
+       pended: filters that match only a first classification still match. A completed BLOCK of
+       such a filter, above the callout ... */
+    SetBlock(WFPPEND_PEND_HIGHER_INITIAL);
+    Result = TryConnect(Listener, WFPPEND_MODE_CLASSIFY_BLOCK, &Elapsed);
+    ok(Result != 0, "completed BLOCK lost when classified again\n");
+    CheckMode(WFPPEND_MODE_CLASSIFY_BLOCK);
+
+    /* ... and a static BLOCK below it, which the pend kept from being evaluated */
+    SetBlock(WFPPEND_BLOCK_LOWER_INITIAL);
+    Result = TryConnect(Listener, WFPPEND_MODE_CLASSIFY_PERMIT, &Elapsed);
+    ok(Result != 0, "pended PERMIT got past a BLOCK of a lower sublayer for first classifications\n");
+    CheckMode(WFPPEND_MODE_CLASSIFY_PERMIT);
+
+    /* Two filters of the pending callout, both pend and permit: each verdict is kept */
+    SetBlock(WFPPEND_PEND_HIGHER);
+    Result = TryConnect(Listener, WFPPEND_MODE_CLASSIFY_PERMIT, &Elapsed);
+    ok_eq_int(Result, 0);
     CheckMode(WFPPEND_MODE_CLASSIFY_PERMIT);
 
     SetBlock(WFPPEND_BLOCK_NONE);
@@ -298,6 +331,12 @@ START_TEST(WfpPend)
     Result = TryConnect(Listener, WFPPEND_MODE_COMPLETE_AT_ONCE, &Elapsed);
     ok_eq_int(Result, 0);
     CheckMode(WFPPEND_MODE_COMPLETE_AT_ONCE);
+
+    /* Pending after classifyFn returned is refused; the connection stays open meanwhile, so the
+       handle is not cancelled with its endpoint first */
+    Result = TryConnectHold(Listener, WFPPEND_MODE_PEND_LATE, 1000, &Elapsed);
+    ok_eq_int(Result, 0);
+    CheckMode(WFPPEND_MODE_PEND_LATE);
 
     /* A second callout of the same classification can acquire a handle */
     Result = TryConnect(Listener, WFPPEND_MODE_ACQUIRE_TWICE, &Elapsed);

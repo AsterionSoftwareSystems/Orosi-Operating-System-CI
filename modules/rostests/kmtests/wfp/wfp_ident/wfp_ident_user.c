@@ -37,6 +37,116 @@ CheckRecord(
     ok(Entry->AppIdMatchesPath, "%s: ALE_APP_ID differs from the process path\n", CaseNames[Case]);
 }
 
+static
+LONG
+SetUserFilter(
+    _In_ ULONG Case)
+{
+    ULONG Buffer = Case;
+    DWORD Length = sizeof(Buffer);
+    DWORD Error;
+
+    Error = KmtSendBufferToDriver(IOCTL_WFPIDENT_USER, &Buffer, sizeof(Buffer), &Length);
+    ok_eq_int(Error, ERROR_SUCCESS);
+    return Error == ERROR_SUCCESS ? (LONG)Buffer : (LONG)0xC0000001;
+}
+
+static
+BOOLEAN
+TcpConnects(VOID)
+{
+    struct sockaddr_in Address;
+    SOCKET Listener, Client, Accepted;
+    BOOLEAN Connected;
+
+    ZeroMemory(&Address, sizeof(Address));
+    Address.sin_family = AF_INET;
+    Address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    Address.sin_port = htons(WFPIDENT_USER_TCP_PORT);
+    Listener = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    ok(bind(Listener, (struct sockaddr *)&Address, sizeof(Address)) == 0, "bind failed: %d\n", WSAGetLastError());
+    ok(listen(Listener, 4) == 0, "listen failed: %d\n", WSAGetLastError());
+    Client = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    Connected = connect(Client, (struct sockaddr *)&Address, sizeof(Address)) == 0;
+    if (Connected)
+    {
+        Accepted = accept(Listener, NULL, NULL);
+        ok(Accepted != INVALID_SOCKET, "accept failed: %d\n", WSAGetLastError());
+        closesocket(Accepted);
+    }
+    closesocket(Client);
+    closesocket(Listener);
+    return Connected;
+}
+
+static
+BOOLEAN
+UdpDelivered(VOID)
+{
+    struct sockaddr_in Address;
+    SOCKET Receiver, Sender;
+    DWORD Timeout = 1000;
+    char Byte = 'u';
+    BOOLEAN Delivered;
+
+    ZeroMemory(&Address, sizeof(Address));
+    Address.sin_family = AF_INET;
+    Address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    Address.sin_port = htons(WFPIDENT_USER_UDP_PORT);
+    Receiver = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+    ok(bind(Receiver, (struct sockaddr *)&Address, sizeof(Address)) == 0, "bind failed: %d\n", WSAGetLastError());
+    setsockopt(Receiver, SOL_SOCKET, SO_RCVTIMEO, (char *)&Timeout, sizeof(Timeout));
+    Sender = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+    ok(sendto(Sender, &Byte, 1, 0, (struct sockaddr *)&Address, sizeof(Address)) == 1,
+       "sendto failed: %d\n", WSAGetLastError());
+    Byte = 0;
+    Delivered = recv(Receiver, &Byte, 1, 0) == 1 && Byte == 0x75;
+    closesocket(Sender);
+    closesocket(Receiver);
+    return Delivered;
+}
+
+/* Filters scoped to a user with an ALE_USER_ID security descriptor */
+static
+VOID
+TestUserConditions(VOID)
+{
+    LONG Status;
+
+    ok(TcpConnects(), "connect without a user filter failed\n");
+    ok(UdpDelivered(), "datagram without a user filter not delivered\n");
+
+    Status = SetUserFilter(WFPIDENT_USER_TCP_EVERYONE);
+    ok_eq_hex(Status, 0L);
+    ok(!TcpConnects(), "connect not blocked for a user Everyone matches\n");
+
+    Status = SetUserFilter(WFPIDENT_USER_TCP_STRANGER);
+    ok_eq_hex(Status, 0L);
+    ok(TcpConnects(), "connect blocked by a descriptor that does not name this user\n");
+
+    Status = SetUserFilter(WFPIDENT_USER_TCP_DENY_FIRST);
+    ok_eq_hex(Status, 0L);
+    ok(TcpConnects(), "a deny entry before the grant did not win\n");
+
+    Status = SetUserFilter(WFPIDENT_USER_TCP_NOT_STRANGER);
+    ok_eq_hex(Status, 0L);
+    ok(!TcpConnects(), "NOT_EQUAL a descriptor that does not name this user did not match\n");
+
+    /* Inbound datagrams are classified as the user of the receiving socket */
+    Status = SetUserFilter(WFPIDENT_USER_UDP_EVERYONE);
+    ok_eq_hex(Status, 0L);
+    ok(!UdpDelivered(), "datagram not blocked for a user Everyone matches\n");
+
+    Status = SetUserFilter(WFPIDENT_USER_INVALID_SD);
+    ok(Status < 0, "a filter with an invalid descriptor was added: 0x%lx\n", Status);
+    Status = SetUserFilter(WFPIDENT_USER_RANGE_MATCH);
+    ok(Status < 0, "a descriptor condition with an ordering match was added: 0x%lx\n", Status);
+
+    ok_eq_hex(SetUserFilter(WFPIDENT_USER_NONE), 0L);
+    ok(TcpConnects(), "connect after removing the user filter failed\n");
+    ok(UdpDelivered(), "datagram after removing the user filter not delivered\n");
+}
+
 START_TEST(WfpIdent)
 {
     WFPIDENT_RECORD Records[WFPIDENT_CASES];
@@ -113,6 +223,8 @@ START_TEST(WfpIdent)
             CheckRecord(Case, &Records[Case], Tail);
         }
     }
+
+    TestUserConditions();
 
     ok_eq_int(KmtSendToDriver(IOCTL_WFPIDENT_TEARDOWN), ERROR_SUCCESS);
     KmtCloseDriver();

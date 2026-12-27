@@ -1238,6 +1238,31 @@ FwpmCalloutDeleteById0(
     return WfpDeleteCallout(engineHandle, NULL, id);
 }
 
+/* A security descriptor condition is checked with an access check, so it has to be a valid
+   self-relative descriptor and can only be compared for (in)equality */
+static
+NTSTATUS
+WfpValidateSecurityCondition(
+    _In_ const FWPM_FILTER_CONDITION0 *Condition)
+{
+    const FWP_BYTE_BLOB *Sd = Condition->conditionValue.sd;
+
+    if (Condition->conditionValue.type != FWP_SECURITY_DESCRIPTOR_TYPE)
+    {
+        return STATUS_SUCCESS;
+    }
+    if (Condition->matchType != FWP_MATCH_EQUAL && Condition->matchType != FWP_MATCH_NOT_EQUAL)
+    {
+        return STATUS_FWP_MATCH_TYPE_MISMATCH;
+    }
+    if (Sd->data == NULL || Sd->size < sizeof(SECURITY_DESCRIPTOR_RELATIVE) ||
+        !RtlValidRelativeSecurityDescriptor((PSECURITY_DESCRIPTOR)Sd->data, Sd->size, 0))
+    {
+        return STATUS_INVALID_PARAMETER;
+    }
+    return STATUS_SUCCESS;
+}
+
 static
 NTSTATUS
 WfpValueSize(
@@ -1600,6 +1625,10 @@ FwpmFilterAdd0(
                                   &filter->filterCondition[Index].conditionValue,
                                   &ValueSize);
             Size += ValueSize;
+            if (NT_SUCCESS(Status))
+            {
+                Status = WfpValidateSecurityCondition(&filter->filterCondition[Index]);
+            }
         }
     }
 
@@ -2262,7 +2291,18 @@ WfpMatchCondition(
         case FWP_MATCH_EQUAL:
         case FWP_MATCH_EQUAL_CASE_INSENSITIVE:
         case FWP_MATCH_NOT_EQUAL:
-            if (Condition->conditionValue.type == FWP_V4_ADDR_MASK && Value->type == FWP_UINT32)
+            if (Condition->conditionValue.type == FWP_SECURITY_DESCRIPTOR_TYPE)
+            {
+                /* ALE_USER_ID: an access check of the classified user against the descriptor.
+                   Without a user the condition cannot be evaluated and does not match. */
+                if (Value->type != FWP_TOKEN_ACCESS_INFORMATION_TYPE || Value->tokenAccessInformation == NULL)
+                {
+                    return FALSE;
+                }
+                Equal = WfpUserMatchesSecurityDescriptor(Value->tokenAccessInformation,
+                                                         Condition->conditionValue.sd);
+            }
+            else if (Condition->conditionValue.type == FWP_V4_ADDR_MASK && Value->type == FWP_UINT32)
             {
                 Equal = ((Value->uint32 ^ Condition->conditionValue.v4AddrMask->addr) &
                          Condition->conditionValue.v4AddrMask->mask) == 0;

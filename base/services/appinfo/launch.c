@@ -1074,11 +1074,44 @@ OpenLuaStateFile(
     return ERROR_SUCCESS;
 }
 
+/* The stage root exists, is administrator-only and has room for the package and the
+ * settled state; checked before the prompt, so a full disk is refused without asking */
+static
+DWORD
+CheckLuaStageRoom(
+    _In_ HANDLE hPackage,
+    _In_ HANDLE hState,
+    _In_ PCWSTR PackagePath,
+    _Out_writes_(MAX_PATH) PWSTR Root,
+    _Out_ PLARGE_INTEGER PackageSize,
+    _Out_ PLARGE_INTEGER StateSize)
+{
+    ULARGE_INTEGER Free;
+
+    if (!GetFileSizeEx(hPackage, PackageSize) || !GetFileSizeEx(hState, StateSize) ||
+        StateSize->QuadPart > LUA_STATE_MAX)
+    {
+        return ERROR_INVALID_PARAMETER;
+    }
+    if (!LuaStageRoot(Root) || !CreateInstallerDirectory(Root) || !CreateAdminOnlyDirectory(Root, TRUE, FALSE))
+        return ERROR_ACCESS_DENIED;
+    if (!GetDiskFreeSpaceExW(Root, &Free, NULL, NULL) ||
+        Free.QuadPart < (ULONGLONG)PackageSize->QuadPart + (ULONGLONG)StateSize->QuadPart + LUA_STAGE_MARGIN)
+    {
+        ERR("No room to stage %S (%I64u bytes) under %S\n", PackagePath, PackageSize->QuadPart, Root);
+        return ERROR_DISK_FULL;
+    }
+    return ERROR_SUCCESS;
+}
+
+/* Copies the held package and settled state into a new administrator-only stage. Both files
+ * were opened before the prompt without write or delete sharing and stayed open, so the stage
+ * holds the bytes the prompt checked. Takes ownership of hState. */
 static
 DWORD
 StageLuaPackage(
-    _In_ handle_t hBinding,
     _In_ HANDLE hPackage,
+    _In_ HANDLE hState,
     _In_ PCWSTR PackagePath,
     _In_ PCWSTR CommandLine,
     _Out_ PLUA_STAGE Stage,
@@ -1087,8 +1120,6 @@ StageLuaPackage(
     WCHAR Root[MAX_PATH], Guid[40];
     PCWSTR Name, Arguments;
     LARGE_INTEGER PackageSize, StateSize;
-    ULARGE_INTEGER Free;
-    HANDLE hState = NULL;
     GUID Id;
     SIZE_T Prefix, Length;
     PWSTR Staged;
@@ -1100,28 +1131,9 @@ StageLuaPackage(
     Name = wcsrchr(PackagePath, L'\\');
     Name = Name ? Name + 1 : PackagePath;
 
-    dwError = OpenLuaStateFile(hBinding, CommandLine, &hState);
+    dwError = CheckLuaStageRoom(hPackage, hState, PackagePath, Root, &PackageSize, &StateSize);
     if (dwError != ERROR_SUCCESS)
         goto fail;
-    if (!GetFileSizeEx(hPackage, &PackageSize) || !GetFileSizeEx(hState, &StateSize) ||
-        StateSize.QuadPart > LUA_STATE_MAX)
-    {
-        dwError = ERROR_INVALID_PARAMETER;
-        goto fail;
-    }
-
-    if (!LuaStageRoot(Root) || !CreateInstallerDirectory(Root) || !CreateAdminOnlyDirectory(Root, TRUE, FALSE))
-    {
-        dwError = ERROR_ACCESS_DENIED;
-        goto fail;
-    }
-    if (!GetDiskFreeSpaceExW(Root, &Free, NULL, NULL) ||
-        Free.QuadPart < (ULONGLONG)PackageSize.QuadPart + (ULONGLONG)StateSize.QuadPart + LUA_STAGE_MARGIN)
-    {
-        ERR("No room to stage %S (%I64u bytes) under %S\n", PackagePath, PackageSize.QuadPart, Root);
-        dwError = ERROR_DISK_FULL;
-        goto fail;
-    }
     if (UuidCreate(&Id) != RPC_S_OK ||
         FAILED(StringCchPrintfW(Guid, _countof(Guid), L"{%08lX-%04X-%04X-%02X%02X-%02X%02X%02X%02X%02X%02X}",
                                 Id.Data1, Id.Data2, Id.Data3, Id.Data4[0], Id.Data4[1], Id.Data4[2],
@@ -1234,6 +1246,20 @@ WatchLuaStage(
     return TRUE;
 }
 
+/* Handles consent.exe inherits are made inheritable only under this lock, right before the
+ * create, and listed explicitly, so no other launch of this service picks them up */
+static INIT_ONCE InheritInit = INIT_ONCE_STATIC_INIT;
+static CRITICAL_SECTION InheritLock;
+
+static
+BOOL
+CALLBACK
+InitInheritLock(PINIT_ONCE InitOnce, PVOID Parameter, PVOID *Context)
+{
+    InitializeCriticalSection(&InheritLock);
+    return TRUE;
+}
+
 /* consent.exe runs as SYSTEM in the caller's session on the caller's desktop and
  * answers with its exit code. A prompt nobody answers ends as a refusal. */
 #define CONSENT_TIMEOUT_MS  (2 * 60 * 1000)
@@ -1243,21 +1269,26 @@ AskConsent(
     _In_ DWORD SessionId,
     _In_ PCWSTR DesktopPath,
     _In_ PCWSTR FinalPath,
+    _In_opt_ HANDLE hSubject,
     _In_ PCWSTR CommandLine,
     _In_opt_ PCWSTR DisplayName,
     _In_opt_ PCWSTR IconReference,
     _In_ DWORD_PTR hwndOwner,
     _Out_ PBOOL Allowed)
 {
-    HANDLE hSelf = NULL, hSystem = NULL;
-    STARTUPINFOW StartupInfo = { sizeof(StartupInfo) };
+    HANDLE hSelf = NULL, hSystem = NULL, hInherit = NULL;
+    STARTUPINFOEXW Si;
     PROCESS_INFORMATION ProcessInfo = { 0 };
+    SIZE_T AttrSize = 0;
     WCHAR Exe[MAX_PATH];
     PWSTR Cmd = NULL;
     SIZE_T CmdChars;
+    BOOL LockHeld = FALSE, Created = FALSE;
     DWORD ExitCode = IDNO, dwError = ERROR_SUCCESS;
 
     *Allowed = FALSE;
+    ZeroMemory(&Si, sizeof(Si));
+    Si.StartupInfo.cb = hSubject != NULL ? sizeof(Si) : sizeof(Si.StartupInfo);
 
     if (!GetSystemDirectoryW(Exe, _countof(Exe)) ||
         FAILED(StringCchCatW(Exe, _countof(Exe), L"\\consent.exe")))
@@ -1266,19 +1297,10 @@ AskConsent(
     }
 
     CmdChars = wcslen(Exe) + wcslen(FinalPath) + (CommandLine ? wcslen(CommandLine) : 0) +
-               (DisplayName ? wcslen(DisplayName) : 0) + (IconReference ? wcslen(IconReference) : 0) + 64;
+               (DisplayName ? wcslen(DisplayName) : 0) + (IconReference ? wcslen(IconReference) : 0) + 96;
     Cmd = HeapAlloc(GetProcessHeap(), 0, CmdChars * sizeof(WCHAR));
     if (Cmd == NULL)
         return ERROR_NOT_ENOUGH_MEMORY;
-    /* /n "<name>" and /i "<icon>" are the COM class's LocalizedString and icon, both read
-     * from HKLM by this service; neither is caller text */
-    StringCchPrintfW(Cmd, CmdChars, L"\"%ls\"", Exe);
-    if (DisplayName != NULL)
-        StringCchPrintfW(Cmd + wcslen(Cmd), CmdChars - wcslen(Cmd), L" /n \"%ls\"", DisplayName);
-    if (IconReference != NULL)
-        StringCchPrintfW(Cmd + wcslen(Cmd), CmdChars - wcslen(Cmd), L" /i \"%ls\"", IconReference);
-    StringCchPrintfW(Cmd + wcslen(Cmd), CmdChars - wcslen(Cmd), L" %Ix \"%ls\" %ls", hwndOwner,
-                     FinalPath, CommandLine ? CommandLine : L"");
 
     if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY | TOKEN_DUPLICATE, &hSelf) ||
         !DuplicateTokenEx(hSelf, TOKEN_ALL_ACCESS, NULL, SecurityImpersonation, TokenPrimary, &hSystem) ||
@@ -1288,13 +1310,74 @@ AskConsent(
         goto done;
     }
 
-    StartupInfo.lpDesktop = (LPWSTR)DesktopPath;
-    if (!CreateProcessAsUserW(hSystem, Exe, Cmd, NULL, NULL, FALSE, CREATE_UNICODE_ENVIRONMENT,
-                              NULL, NULL, &StartupInfo, &ProcessInfo))
+    /* /f <handle>: a read-only copy of the handle this service holds on the subject without
+     * write or delete sharing. consent checks the signature through it, so the check is about
+     * the file that is held, whatever the path names by the time consent opens it. */
+    if (hSubject != NULL)
+    {
+        InitOnceExecuteOnce(&InheritInit, InitInheritLock, NULL, NULL);
+        EnterCriticalSection(&InheritLock);
+        LockHeld = TRUE;
+        if (!DuplicateHandle(GetCurrentProcess(), hSubject, GetCurrentProcess(), &hInherit,
+                             GENERIC_READ, TRUE, 0))
+        {
+            dwError = GetLastError();
+            goto done;
+        }
+        InitializeProcThreadAttributeList(NULL, 1, 0, &AttrSize);
+        Si.lpAttributeList = (LPPROC_THREAD_ATTRIBUTE_LIST)HeapAlloc(GetProcessHeap(), 0, AttrSize);
+        if (Si.lpAttributeList == NULL)
+        {
+            dwError = ERROR_NOT_ENOUGH_MEMORY;
+            goto done;
+        }
+        if (!InitializeProcThreadAttributeList(Si.lpAttributeList, 1, 0, &AttrSize))
+        {
+            dwError = GetLastError();
+            HeapFree(GetProcessHeap(), 0, Si.lpAttributeList);
+            Si.lpAttributeList = NULL;
+            goto done;
+        }
+        if (!UpdateProcThreadAttribute(Si.lpAttributeList, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
+                                       &hInherit, sizeof(hInherit), NULL, NULL))
+        {
+            dwError = GetLastError();
+            goto done;
+        }
+    }
+
+    /* /n "<name>" and /i "<icon>" are the COM class's LocalizedString and icon, both read
+     * from HKLM by this service; neither is caller text */
+    StringCchPrintfW(Cmd, CmdChars, L"\"%ls\"", Exe);
+    if (hInherit != NULL)
+        StringCchPrintfW(Cmd + wcslen(Cmd), CmdChars - wcslen(Cmd), L" /f %Ix", (ULONG_PTR)hInherit);
+    if (DisplayName != NULL)
+        StringCchPrintfW(Cmd + wcslen(Cmd), CmdChars - wcslen(Cmd), L" /n \"%ls\"", DisplayName);
+    if (IconReference != NULL)
+        StringCchPrintfW(Cmd + wcslen(Cmd), CmdChars - wcslen(Cmd), L" /i \"%ls\"", IconReference);
+    StringCchPrintfW(Cmd + wcslen(Cmd), CmdChars - wcslen(Cmd), L" %Ix \"%ls\" %ls", hwndOwner,
+                     FinalPath, CommandLine ? CommandLine : L"");
+
+    Si.StartupInfo.lpDesktop = (LPWSTR)DesktopPath;
+    if (!CreateProcessAsUserW(hSystem, Exe, Cmd, NULL, NULL, hInherit != NULL,
+                              CREATE_UNICODE_ENVIRONMENT | (hInherit != NULL ? EXTENDED_STARTUPINFO_PRESENT : 0),
+                              NULL, NULL, &Si.StartupInfo, &ProcessInfo))
     {
         dwError = GetLastError();
         goto done;
     }
+    Created = TRUE;
+    if (hInherit != NULL)
+    {
+        CloseHandle(hInherit);
+        hInherit = NULL;
+    }
+    if (LockHeld)
+    {
+        LeaveCriticalSection(&InheritLock);
+        LockHeld = FALSE;
+    }
+
     if (WaitForSingleObject(ProcessInfo.hProcess, CONSENT_TIMEOUT_MS) != WAIT_OBJECT_0)
     {
         TerminateProcess(ProcessInfo.hProcess, IDNO);
@@ -1304,10 +1387,22 @@ AskConsent(
     {
         *Allowed = (ExitCode == IDYES);
     }
-    CloseHandle(ProcessInfo.hThread);
-    CloseHandle(ProcessInfo.hProcess);
 
 done:
+    if (Created)
+    {
+        CloseHandle(ProcessInfo.hThread);
+        CloseHandle(ProcessInfo.hProcess);
+    }
+    if (Si.lpAttributeList != NULL)
+    {
+        DeleteProcThreadAttributeList(Si.lpAttributeList);
+        HeapFree(GetProcessHeap(), 0, Si.lpAttributeList);
+    }
+    if (hInherit != NULL)
+        CloseHandle(hInherit);
+    if (LockHeld)
+        LeaveCriticalSection(&InheritLock);
     if (hSystem != NULL)
         CloseHandle(hSystem);
     if (hSelf != NULL)
@@ -1336,18 +1431,6 @@ typedef struct _CONSENT_CREDENTIAL_RECORD
     WCHAR Domain[256];
     WCHAR Password[256];
 } CONSENT_CREDENTIAL_RECORD;
-
-static INIT_ONCE InheritInit = INIT_ONCE_STATIC_INIT;
-static CRITICAL_SECTION InheritLock;
-
-static
-BOOL
-CALLBACK
-InitInheritLock(PINIT_ONCE InitOnce, PVOID Parameter, PVOID *Context)
-{
-    InitializeCriticalSection(&InheritLock);
-    return TRUE;
-}
 
 /* The local Administrators alias is enabled in the token (a limited token carries it
  * deny-only, so this is FALSE for the limited half of a split administrator). */
@@ -1567,6 +1650,7 @@ AskCredentials(
     _In_ DWORD SessionId,
     _In_ PCWSTR DesktopPath,
     _In_ PCWSTR FinalPath,
+    _In_opt_ HANDLE hSubject,
     _In_opt_ PCWSTR CommandLine,
     _In_opt_ PCWSTR DisplayName,
     _In_opt_ PCWSTR IconReference,
@@ -1578,13 +1662,13 @@ AskCredentials(
     _Out_ PHANDLE phToken)
 {
     HANDLE hSelf = NULL, hSystem = NULL, hThread = NULL;
-    HANDLE RecordRead = NULL, RecordWrite = NULL, VerdictRead = NULL, VerdictWrite = NULL;
+    HANDLE RecordRead = NULL, RecordWrite = NULL, VerdictRead = NULL, VerdictWrite = NULL, hInherit = NULL;
     SECURITY_ATTRIBUTES Sa = { sizeof(Sa), NULL, FALSE };
     STARTUPINFOEXW Si;
     PROCESS_INFORMATION Pi = { 0 };
     PCRED_WORKER Worker = NULL;
     SIZE_T AttrSize = 0;
-    HANDLE InheritList[2];
+    HANDLE InheritList[3];
     WCHAR Exe[MAX_PATH];
     PWSTR Cmd = NULL;
     SIZE_T CmdChars;
@@ -1624,15 +1708,24 @@ AskCredentials(
 
     CmdChars = wcslen(Exe) + wcslen(FinalPath) + (FixedAccount ? wcslen(FixedAccount) : 0) +
                (CommandLine ? wcslen(CommandLine) : 0) + (DisplayName ? wcslen(DisplayName) : 0) +
-               (IconReference ? wcslen(IconReference) : 0) + 128;
+               (IconReference ? wcslen(IconReference) : 0) + 160;
     Cmd = HeapAlloc(GetProcessHeap(), 0, CmdChars * sizeof(WCHAR));
     if (Cmd == NULL)
     {
         dwError = ERROR_NOT_ENOUGH_MEMORY;
         goto done;
     }
-    /* /n and /i come before /c, as for AskConsent: a COM class's HKLM name and icon */
+    /* /f, /n and /i come before /c, as for AskConsent: the held subject, a COM class's HKLM
+     * name and icon */
+    if (hSubject != NULL &&
+        !DuplicateHandle(GetCurrentProcess(), hSubject, GetCurrentProcess(), &hInherit, GENERIC_READ, TRUE, 0))
+    {
+        dwError = GetLastError();
+        goto done;
+    }
     StringCchPrintfW(Cmd, CmdChars, L"\"%ls\"", Exe);
+    if (hInherit != NULL)
+        StringCchPrintfW(Cmd + wcslen(Cmd), CmdChars - wcslen(Cmd), L" /f %Ix", (ULONG_PTR)hInherit);
     if (DisplayName != NULL)
         StringCchPrintfW(Cmd + wcslen(Cmd), CmdChars - wcslen(Cmd), L" /n \"%ls\"", DisplayName);
     if (IconReference != NULL)
@@ -1658,8 +1751,9 @@ AskCredentials(
     }
     InheritList[0] = RecordWrite;
     InheritList[1] = VerdictRead;
+    InheritList[2] = hInherit;
     if (!UpdateProcThreadAttribute(Si.lpAttributeList, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
-                                   InheritList, sizeof(InheritList), NULL, NULL))
+                                   InheritList, (hInherit != NULL ? 3 : 2) * sizeof(HANDLE), NULL, NULL))
     {
         dwError = GetLastError();
         goto done;
@@ -1688,6 +1782,7 @@ AskCredentials(
     /* the broker keeps only its own ends from here */
     CloseHandle(RecordWrite); RecordWrite = NULL;
     CloseHandle(VerdictRead); VerdictRead = NULL;
+    if (hInherit != NULL) { CloseHandle(hInherit); hInherit = NULL; }
     LeaveCriticalSection(&InheritLock);
     LockHeld = FALSE;
 
@@ -1772,6 +1867,7 @@ done:
     }
     if (RecordWrite != NULL) CloseHandle(RecordWrite);
     if (VerdictRead != NULL) CloseHandle(VerdictRead);
+    if (hInherit != NULL) CloseHandle(hInherit);
     if (LockHeld) LeaveCriticalSection(&InheritLock);
     if (Cmd != NULL) HeapFree(GetProcessHeap(), 0, Cmd);
     if (hSystem != NULL) CloseHandle(hSystem);
@@ -2159,7 +2255,7 @@ RAiLaunchAdminProcess(
     APPINFO_LAUNCH_REQUEST *pRequest,
     APPINFO_LAUNCH_RESPONSE *pResponse)
 {
-    HANDLE hCallerProcess = NULL, hCallerToken = NULL, hImage = NULL, hPackage = NULL;
+    HANDLE hCallerProcess = NULL, hCallerToken = NULL, hImage = NULL, hPackage = NULL, hLuaState = NULL;
     TOKEN_LINKED_TOKEN Linked = { NULL };
     PPENDING_PROMPT Prompt = NULL;
     PDESKTOP_GRANT Grant = NULL;
@@ -2309,14 +2405,20 @@ RAiLaunchAdminProcess(
         ForceSecureDesktop = (UserPolicy == 1);
     }
 
+    /* A package request holds the package and the installer's settled state without write or
+     * delete sharing from here until they are copied; the prompt checks the held package
+     * itself, and the copy into the administrator-only stage is made only once the request
+     * is allowed, so the prompt does not wait for a copy of the whole package */
     if (hPackage != NULL)
     {
-        dwError = StageLuaPackage(hBinding, hPackage, PackagePath, pRequest->CommandLine, &Stage,
-                                  &StagedCommandLine);
+        WCHAR Root[MAX_PATH];
+        LARGE_INTEGER PackageSize, StateSize;
+
+        dwError = OpenLuaStateFile(hBinding, pRequest->CommandLine, &hLuaState);
+        if (dwError == ERROR_SUCCESS)
+            dwError = CheckLuaStageRoom(hPackage, hLuaState, PackagePath, Root, &PackageSize, &StateSize);
         if (dwError != ERROR_SUCCESS)
             goto done;
-        Subject = Stage.Package;
-        PromptCommandLine = StagedCommandLine;
     }
 
     if (StandardUser || (Policy != AppInfoPromptNone && !AutoApproved))
@@ -2376,13 +2478,13 @@ RAiLaunchAdminProcess(
 
         if (Credentials)
         {
-            dwError = AskCredentials(SessionId, ConsentDesktop, Subject, PromptCommandLine, NULL, NULL,
+            dwError = AskCredentials(SessionId, ConsentDesktop, Subject, hPackage, PromptCommandLine, NULL, NULL,
                                      hwndOwner, FixedAccount, VerifyOnly, CallerSid, &Allowed, &VerifiedToken);
         }
         else
         {
-            dwError = AskConsent(SessionId, ConsentDesktop, Subject, PromptCommandLine, NULL, NULL, hwndOwner,
-                                 &Allowed);
+            dwError = AskConsent(SessionId, ConsentDesktop, Subject, hPackage, PromptCommandLine, NULL, NULL,
+                                 hwndOwner, &Allowed);
         }
         /* consent.exe is gone here on every path (the prompt call waits for it or ends it).
          * The End is synchronous: nothing launches on a desktop that is not really back */
@@ -2410,6 +2512,16 @@ RAiLaunchAdminProcess(
     {
         dwError = ERROR_CANCELLED;
         goto done;
+    }
+
+    if (hPackage != NULL)
+    {
+        dwError = StageLuaPackage(hPackage, hLuaState, PackagePath, pRequest->CommandLine, &Stage,
+                                  &StagedCommandLine);
+        hLuaState = NULL;
+        if (dwError != ERROR_SUCCESS)
+            goto done;
+        PromptCommandLine = StagedCommandLine;
     }
 
     if (!SetTokenInformation(ProcessToken, TokenSessionId, &SessionId, sizeof(SessionId)))
@@ -2563,6 +2675,8 @@ done:
         CloseHandle(hImage);
     if (hPackage != NULL)
         CloseHandle(hPackage);
+    if (hLuaState != NULL)
+        CloseHandle(hLuaState);
     DeleteLuaStage(&Stage);
     if (StagedCommandLine != NULL)
         HeapFree(GetProcessHeap(), 0, StagedCommandLine);
@@ -2968,13 +3082,13 @@ RAiActivateElevatedClass(
         }
         if (Credentials)
         {
-            dwError = AskCredentials(SessionId, ConsentDesktop, Class.Surrogate ? DllFinal : ServerFinal, L"",
+            dwError = AskCredentials(SessionId, ConsentDesktop, Class.Surrogate ? DllFinal : ServerFinal, NULL, L"",
                                      Class.DisplayName, Icon, hwndOwner, FixedAccount, VerifyOnly, CallerSid,
                                      &Allowed, &VerifiedToken);
         }
         else
         {
-            dwError = AskConsent(SessionId, ConsentDesktop, Class.Surrogate ? DllFinal : ServerFinal, L"",
+            dwError = AskConsent(SessionId, ConsentDesktop, Class.Surrogate ? DllFinal : ServerFinal, NULL, L"",
                                  Class.DisplayName, Icon, hwndOwner, &Allowed);
         }
         /* The End is synchronous: nothing launches on a desktop that is not really back */

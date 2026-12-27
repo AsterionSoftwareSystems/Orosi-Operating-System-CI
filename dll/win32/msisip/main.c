@@ -25,6 +25,7 @@
 #include "objbase.h"
 #include "initguid.h"
 #include "wine/debug.h"
+#include "msisip_private.h"
 
 WINE_DEFAULT_DEBUG_CHANNEL(msisip);
 
@@ -86,8 +87,7 @@ BOOL WINAPI MsiSIPGetSignedDataMsg(SIP_SUBJECTINFO *pSubjectInfo,
     TRACE("(%p %p %ld %p %p)\n", pSubjectInfo, pdwEncodingType, dwIndex,
           pcbSignedDataMsg, pbSignedDataMsg);
 
-    r = StgOpenStorage(pSubjectInfo->pwsFileName, NULL,
-     STGM_DIRECT|STGM_READ|STGM_SHARE_DENY_WRITE, NULL, 0, &stg);
+    r = msisip_open_subject(pSubjectInfo, &stg);
     if (FAILED(r))
     {
         TRACE("couldn't open %s\n", debugstr_w(pSubjectInfo->pwsFileName));

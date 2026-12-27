@@ -78,6 +78,7 @@ typedef struct _CONSENT_ARGS
     PCWSTR Account;                 /* the account the broker fixed, or empty */
     HANDLE RecordPipe;              /* consent writes */
     HANDLE VerdictPipe;             /* consent reads */
+    HANDLE SubjectFile;             /* the subject as the broker holds it (/f), or NULL */
 } CONSENT_ARGS, *PCONSENT_ARGS;
 
 typedef struct _CONSENT_STATE
@@ -150,12 +151,32 @@ PlaceNearCaller(HWND hwnd, HWND hwndCaller)
     SetWindowPos(hwnd, NULL, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
 }
 
+/* The path still names the file behind the handle (same volume, same file index) */
+static
+BOOL
+IsSameFile(PCWSTR Path, HANDLE File)
+{
+    BY_HANDLE_FILE_INFORMATION Named, Held;
+    HANDLE hNamed;
+    BOOL Same;
+
+    hNamed = CreateFileW(Path, FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                         NULL, OPEN_EXISTING, 0, NULL);
+    if (hNamed == INVALID_HANDLE_VALUE)
+        return FALSE;
+    Same = GetFileInformationByHandle(hNamed, &Named) && GetFileInformationByHandle(File, &Held) &&
+           Named.dwVolumeSerialNumber == Held.dwVolumeSerialNumber &&
+           Named.nFileIndexHigh == Held.nFileIndexHigh && Named.nFileIndexLow == Held.nFileIndexLow;
+    CloseHandle(hNamed);
+    return Same;
+}
+
 /* The signer of an Authenticode signature the system trusts; FALSE for no signature, an
    untrusted chain or any failure, which the prompt all shows as Unknown. The file is the
    final path the broker opened without write sharing, so it cannot change under the check. */
 static
 BOOL
-GetTrustedPublisher(PCWSTR Path, PWSTR Name, size_t NameChars, PCCERT_CONTEXT *SignerCert)
+GetTrustedPublisher(PCWSTR Path, HANDLE File, PWSTR Name, size_t NameChars, PCCERT_CONTEXT *SignerCert)
 {
     GUID Action = WINTRUST_ACTION_GENERIC_VERIFY_V2;
     WINTRUST_FILE_INFO FileInfo;
@@ -171,6 +192,8 @@ GetTrustedPublisher(PCWSTR Path, PWSTR Name, size_t NameChars, PCCERT_CONTEXT *S
     ZeroMemory(&FileInfo, sizeof(FileInfo));
     FileInfo.cbStruct = sizeof(FileInfo);
     FileInfo.pcwszFilePath = Path;
+    /* the trust provider reads through the held handle when the broker passed one */
+    FileInfo.hFile = File;
 
     ZeroMemory(&Data, sizeof(Data));
     Data.cbStruct = sizeof(Data);
@@ -750,7 +773,7 @@ int
 WINAPI
 wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPWSTR lpCmdLine, int nShowCmd)
 {
-    CONSENT_ARGS Args = { NULL, L"", L"", NULL, NULL, FALSE, L"", NULL, NULL };
+    CONSENT_ARGS Args = { NULL, L"", L"", NULL, NULL, FALSE, L"", NULL, NULL, NULL };
     CONSENT_STATE State;
     PWSTR p = GetCommandLineW(), q, Quoted;
     INT_PTR Answer;
@@ -758,6 +781,16 @@ wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPWSTR lpCmdLine, int nSh
     p = SkipArgument(p);
     if (*p == UNICODE_NULL)
         return IDNO;
+
+    /* /f <handle> ...: the subject file as the broker holds it, without write or delete sharing */
+    if ((p[0] == L'/' || p[0] == L'-') && (p[1] == L'f' || p[1] == L'F') && (p[2] == L' ' || p[2] == L'\t'))
+    {
+        p = SkipArgument(p);
+        Args.SubjectFile = (HANDLE)(ULONG_PTR)wcstoull(p, &q, 16);
+        p = SkipArgument(p);
+        if (Args.SubjectFile == NULL || *p == UNICODE_NULL)
+            return IDNO;
+    }
 
     /* /n "<name>" ...: the name of an elevated COM class, which AppInfo read from HKLM */
     if ((p[0] == L'/' || p[0] == L'-') && (p[1] == L'n' || p[1] == L'N') && (p[2] == L' ' || p[2] == L'\t'))
@@ -809,8 +842,19 @@ wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPWSTR lpCmdLine, int nSh
 
     ZeroMemory(&State, sizeof(State));
     State.Args = &Args;
-    State.Verified = GetTrustedPublisher(Args.ImagePath, State.Publisher, _countof(State.Publisher), &State.SignerCert);
-    State.Package = IsPackageRequest(Args.ImagePath, Args.CommandLine);
+    /* A held subject must still be the file the path names: when it is not, nothing read by
+     * path (the package's own description) may speak for it, and it is shown as unknown */
+    if (Args.SubjectFile != NULL && !IsSameFile(Args.ImagePath, Args.SubjectFile))
+    {
+        State.Verified = FALSE;
+        State.Package = FALSE;
+    }
+    else
+    {
+        State.Verified = GetTrustedPublisher(Args.ImagePath, Args.SubjectFile, State.Publisher,
+                                             _countof(State.Publisher), &State.SignerCert);
+        State.Package = IsPackageRequest(Args.ImagePath, Args.CommandLine);
+    }
     if (State.Package)
     {
         WCHAR Icon[MAX_PATH];

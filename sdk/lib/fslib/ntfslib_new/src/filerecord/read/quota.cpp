@@ -86,7 +86,7 @@ NtfsVisitQuotaIndex(
     if (!NT_SUCCESS(Status))
         return Status;
 
-    RootAttribute = QuotaFile->GetAttribute(TypeIndexRoot, IndexName);
+    RootAttribute = QuotaFile->GetAttribute(TypeIndexRoot, const_cast<PWSTR>(IndexName));
     if (!RootAttribute || RootAttribute->IsNonResident ||
         RootAttribute->Resident.DataLength < FIELD_OFFSET(IndexRootEx, Header) + sizeof(IndexNodeHeader))
     {
@@ -106,8 +106,8 @@ NtfsVisitQuotaIndex(
     if (!NT_SUCCESS(Status) || Stop)
         goto Done;
 
-    AllocationAttribute = QuotaFile->GetAttribute(TypeIndexAllocation, IndexName);
-    BitmapAttribute = QuotaFile->GetAttribute(TypeBitmap, IndexName);
+    AllocationAttribute = QuotaFile->GetAttribute(TypeIndexAllocation, const_cast<PWSTR>(IndexName));
+    BitmapAttribute = QuotaFile->GetAttribute(TypeBitmap, const_cast<PWSTR>(IndexName));
     if (AllocationAttribute && BitmapAttribute)
     {
         ULONGLONG BitmapLength = GetAttributeDataSize(BitmapAttribute);

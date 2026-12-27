@@ -931,10 +931,13 @@ DnsIntShareServerPriorities(VOID)
         return;
     }
     Shared = MapViewOfFile(Section, FILE_MAP_WRITE, 0, 0, sizeof(*Shared));
-    /* The view keeps the section alive for as long as the service runs */
-    CloseHandle(Section);
     if (!Shared)
+    {
+        CloseHandle(Section);
         return;
+    }
+    /* Keep the handle open for as long as the service runs: a view alone keeps the section
+       but not its name, so other processes could no longer open it */
 
     RtlAcquireSRWLockExclusive(&ResolverPriorityLock);
     ResolverShared = Shared;

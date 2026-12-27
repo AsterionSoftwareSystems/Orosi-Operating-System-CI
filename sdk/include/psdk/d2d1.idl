@@ -51,6 +51,7 @@ typedef D2D_RECT_U D2D1_RECT_U;
 typedef D2D_COLOR_F D2D1_COLOR_F;
 
 cpp_quote("#define D2D1_DEFAULT_FLATTENING_TOLERANCE (0.25f)")
+cpp_quote("#include <d2d1_overloads.h>")
 
 enum
 {
@@ -971,14 +972,14 @@ interface ID2D1RenderTarget : ID2D1Resource
         [in] D2D1_POINT_2F p0,
         [in] D2D1_POINT_2F p1,
         [in] ID2D1Brush *brush,
-        [in] float stroke_width,
-        [in] ID2D1StrokeStyle *stroke_style
+        [in, defaultvalue(1)] float stroke_width,
+        [in, defaultvalue(NULL)] ID2D1StrokeStyle *stroke_style
     );
     void DrawRectangle(
         [in] const D2D1_RECT_F *rect,
         [in] ID2D1Brush *brush,
-        [in] float stroke_width,
-        [in] ID2D1StrokeStyle *stroke_style
+        [in, defaultvalue(1)] float stroke_width,
+        [in, defaultvalue(NULL)] ID2D1StrokeStyle *stroke_style
     );
     void FillRectangle(
         [in] const D2D1_RECT_F *rect,
@@ -987,8 +988,8 @@ interface ID2D1RenderTarget : ID2D1Resource
     void DrawRoundedRectangle(
         [in] const D2D1_ROUNDED_RECT *rect,
         [in] ID2D1Brush *brush,
-        [in] float stroke_width,
-        [in] ID2D1StrokeStyle *stroke_style
+        [in, defaultvalue(1)] float stroke_width,
+        [in, defaultvalue(NULL)] ID2D1StrokeStyle *stroke_style
     );
     void FillRoundedRectangle(
         [in] const D2D1_ROUNDED_RECT *rect,
@@ -997,8 +998,8 @@ interface ID2D1RenderTarget : ID2D1Resource
     void DrawEllipse(
         [in] const D2D1_ELLIPSE *ellipse,
         [in] ID2D1Brush *brush,
-        [in] float stroke_width,
-        [in] ID2D1StrokeStyle *stroke_style
+        [in, defaultvalue(1)] float stroke_width,
+        [in, defaultvalue(NULL)] ID2D1StrokeStyle *stroke_style
     );
     void FillEllipse(
         [in] const D2D1_ELLIPSE *ellipse,
@@ -1007,13 +1008,13 @@ interface ID2D1RenderTarget : ID2D1Resource
     void DrawGeometry(
         [in] ID2D1Geometry *geometry,
         [in] ID2D1Brush *brush,
-        [in] float stroke_width,
-        [in] ID2D1StrokeStyle *stroke_style
+        [in, defaultvalue(1)] float stroke_width,
+        [in, defaultvalue(NULL)] ID2D1StrokeStyle *stroke_style
     );
     void FillGeometry(
         [in] ID2D1Geometry *geometry,
         [in] ID2D1Brush *brush,
-        [in] ID2D1Brush *opacity_brush
+        [in, defaultvalue(NULL)] ID2D1Brush *opacity_brush
     );
     void FillMesh(
         [in] ID2D1Mesh *mesh,
@@ -1023,15 +1024,15 @@ interface ID2D1RenderTarget : ID2D1Resource
         [in] ID2D1Bitmap *mask,
         [in] ID2D1Brush *brush,
         [in] D2D1_OPACITY_MASK_CONTENT content,
-        [in] const D2D1_RECT_F *dst_rect,
-        [in] const D2D1_RECT_F *src_rect
+        [in, defaultvalue(NULL)] const D2D1_RECT_F *dst_rect,
+        [in, defaultvalue(NULL)] const D2D1_RECT_F *src_rect
     );
     void DrawBitmap(
         [in] ID2D1Bitmap *bitmap,
-        [in] const D2D1_RECT_F *dst_rect,
-        [in] float opacity,
-        [in] D2D1_BITMAP_INTERPOLATION_MODE interpolation_mode,
-        [in] const D2D1_RECT_F *src_rect
+        [in, defaultvalue(NULL)] const D2D1_RECT_F *dst_rect,
+        [in, defaultvalue(1)] float opacity,
+        [in, defaultvalue(D2D1_BITMAP_INTERPOLATION_MODE_LINEAR)] D2D1_BITMAP_INTERPOLATION_MODE interpolation_mode,
+        [in, defaultvalue(NULL)] const D2D1_RECT_F *src_rect
     );
     void DrawText(
         [in, size_is(string_len)] const WCHAR *string,
@@ -1039,20 +1040,20 @@ interface ID2D1RenderTarget : ID2D1Resource
         [in] IDWriteTextFormat *text_format,
         [in] const D2D1_RECT_F *layout_rect,
         [in] ID2D1Brush *brush,
-        [in] D2D1_DRAW_TEXT_OPTIONS options,
-        [in] DWRITE_MEASURING_MODE measuring_mode
+        [in, defaultvalue(D2D1_DRAW_TEXT_OPTIONS_NONE)] D2D1_DRAW_TEXT_OPTIONS options,
+        [in, defaultvalue(DWRITE_MEASURING_MODE_NATURAL)] DWRITE_MEASURING_MODE measuring_mode
     );
     void DrawTextLayout(
         [in] D2D1_POINT_2F origin,
         [in] IDWriteTextLayout *layout,
         [in] ID2D1Brush *brush,
-        [in] D2D1_DRAW_TEXT_OPTIONS options
+        [in, defaultvalue(D2D1_DRAW_TEXT_OPTIONS_NONE)] D2D1_DRAW_TEXT_OPTIONS options
     );
     void DrawGlyphRun(
         [in] D2D1_POINT_2F baseline_origin,
         [in] const DWRITE_GLYPH_RUN *glyph_run,
         [in] ID2D1Brush *brush,
-        [in] DWRITE_MEASURING_MODE measuring_mode
+        [in, defaultvalue(DWRITE_MEASURING_MODE_NATURAL)] DWRITE_MEASURING_MODE measuring_mode
     );
     void SetTransform(
         [in] const D2D1_MATRIX_3X2_F *transform
@@ -1079,8 +1080,8 @@ interface ID2D1RenderTarget : ID2D1Resource
         [in] D2D1_TAG tag2
     );
     void GetTags(
-        [out] D2D1_TAG *tag1,
-        [out] D2D1_TAG *tag2
+        [out, defaultvalue(NULL)] D2D1_TAG *tag1,
+        [out, defaultvalue(NULL)] D2D1_TAG *tag2
     );
     void PushLayer(
         [in] const D2D1_LAYER_PARAMETERS *layer_parameters,
@@ -1088,8 +1089,8 @@ interface ID2D1RenderTarget : ID2D1Resource
     );
     void PopLayer();
     HRESULT Flush(
-        [out] D2D1_TAG *tag1,
-        [out] D2D1_TAG *tag2
+        [out, defaultvalue(NULL)] D2D1_TAG *tag1,
+        [out, defaultvalue(NULL)] D2D1_TAG *tag2
     );
     void SaveDrawingState(
         [in, out] ID2D1DrawingStateBlock *state_block
@@ -1107,8 +1108,8 @@ interface ID2D1RenderTarget : ID2D1Resource
     );
     void BeginDraw();
     HRESULT EndDraw(
-        [out] D2D1_TAG *tag1,
-        [out] D2D1_TAG *tag2
+        [out, defaultvalue(NULL)] D2D1_TAG *tag1,
+        [out, defaultvalue(NULL)] D2D1_TAG *tag2
     );
     D2D1_PIXEL_FORMAT GetPixelFormat();
     void SetDpi(
@@ -1258,3 +1259,26 @@ interface ID2D1Factory : IUnknown
 [local] BOOL __stdcall D2D1IsMatrixInvertible(const D2D1_MATRIX_3X2_F *matrix);
 [local] void __stdcall D2D1MakeRotateMatrix(float angle, D2D1_POINT_2F center, D2D1_MATRIX_3X2_F *matrix);
 [local] void __stdcall D2D1MakeSkewMatrix(float angle_x, float angle_y, D2D1_POINT_2F center, D2D1_MATRIX_3X2_F *matrix);
+
+cpp_quote("#ifndef D2D1FORCEINLINE")
+cpp_quote("#define D2D1FORCEINLINE FORCEINLINE")
+cpp_quote("#endif")
+cpp_quote("#if defined(__cplusplus) && !defined(D2D_USE_C_DEFINITIONS)")
+cpp_quote("extern \"C++\" {")
+cpp_quote("#include <d2d1helper.h>")
+cpp_quote("inline HRESULT D2D1CreateFactory(D2D1_FACTORY_TYPE factory_type, REFIID iid, void **factory)")
+cpp_quote("{")
+cpp_quote("    return D2D1CreateFactory(factory_type, iid, NULL, factory);")
+cpp_quote("}")
+cpp_quote("template<class Factory>")
+cpp_quote("HRESULT D2D1CreateFactory(D2D1_FACTORY_TYPE factory_type, Factory **factory)")
+cpp_quote("{")
+cpp_quote("    return D2D1CreateFactory(factory_type, __uuidof(Factory), reinterpret_cast<void **>(factory));")
+cpp_quote("}")
+cpp_quote("template<class Factory>")
+cpp_quote("HRESULT D2D1CreateFactory(D2D1_FACTORY_TYPE factory_type, const D2D1_FACTORY_OPTIONS &options, Factory **factory)")
+cpp_quote("{")
+cpp_quote("    return D2D1CreateFactory(factory_type, __uuidof(Factory), &options, reinterpret_cast<void **>(factory));")
+cpp_quote("}")
+cpp_quote("}")
+cpp_quote("#endif")

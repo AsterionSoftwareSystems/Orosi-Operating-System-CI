@@ -1556,7 +1556,15 @@ static void write_com_interface_end(FILE *header, type_t *iface)
   /* dispinterfaces don't have real functions, so don't write C++ functions for
    * them */
   if (!dispinterface && !iface->impl_name)
+  {
     write_cpp_method_def(header, iface);
+#ifdef __REACTOS__
+    /* C++ convenience overloads an SDK header defines for this interface */
+    fprintf(header, "#ifdef %s_CPP_HELPERS\n", iface->c_name);
+    write_line(header, 0, "%s_CPP_HELPERS", iface->c_name);
+    fprintf(header, "#endif\n");
+#endif
+  }
   if (unknown)
   {
     fprintf(header, "#if defined(_MSC_VER) || defined(__CRT_UUID_DECL)\n");

@@ -14,6 +14,8 @@
 #define IOCTL_WFPPEND_UNREGISTER 4   /* unregister the connect callout with a context pended */
 #define IOCTL_WFPPEND_LATE       5   /* complete and release the stale context (must be a no-op) */
 #define IOCTL_WFPPEND_TEARDOWN   6
+#define IOCTL_WFPPEND_BLOCK      7   /* ULONG: WFPPEND_BLOCK_* static BLOCK filter for the server port */
+#define IOCTL_WFPPEND_IN_REAUTH  8   /* out ULONG: the connect callout is inside a reauthorization */
 
 #define WFPPEND_MODE_NONE              0
 #define WFPPEND_MODE_CLASSIFY_PERMIT   1  /* FwpsPendClassify0, completed later with PERMIT */
@@ -21,8 +23,20 @@
 #define WFPPEND_MODE_OPERATION_REAUTH  3  /* FwpsPendOperation0, completed later; reauthorized */
 #define WFPPEND_MODE_NEVER             4  /* pended and never completed by the callout */
 #define WFPPEND_MODE_INBOUND_OPERATION 5  /* RECV_ACCEPT: FwpsPendOperation0, completed later */
-#define WFPPEND_MODE_CANNOT_PEND       6  /* pend attempted at a layer that cannot pend */
+#define WFPPEND_MODE_CANNOT_PEND       6  /* bad handles are refused */
+#define WFPPEND_MODE_RELEASE_FIRST     7  /* handle released right after pending, completed later */
+#define WFPPEND_MODE_COMPLETE_AT_ONCE  8  /* pended and completed (PERMIT) before classifyFn returns */
+#define WFPPEND_MODE_UDP               9  /* outbound UDP: pending must fail with CANNOT_PEND */
+#define WFPPEND_MODE_REAUTH_CANCEL     10 /* reauthorization takes 1 s, then pends for ever */
+#define WFPPEND_MODE_REPEND_ALWAYS     11 /* every classification pends an operation, completed at once */
+#define WFPPEND_MODE_ACQUIRE_TWICE     12 /* a second callout of the same classify acquires a handle */
+#define WFPPEND_MODE_INBOUND_CLASSIFY  13 /* RECV_ACCEPT: FwpsPendClassify0, completed later with PERMIT */
+
+#define WFPPEND_BLOCK_NONE   0
+#define WFPPEND_BLOCK_LOWER  1  /* in a sublayer below the pending callout's */
+#define WFPPEND_BLOCK_HIGHER 2  /* in a sublayer above it */
 
 #define WFPPEND_SERVER_PORT 47351
+#define WFPPEND_UDP_PORT    47352
 
 #endif

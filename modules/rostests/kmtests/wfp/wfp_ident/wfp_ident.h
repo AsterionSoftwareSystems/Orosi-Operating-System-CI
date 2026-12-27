@@ -18,6 +18,8 @@
 #define WFPIDENT_UDP_PORT 47362
 #define WFPIDENT_USER_TCP_PORT 47363
 #define WFPIDENT_USER_UDP_PORT 47364
+#define WFPIDENT_SHARED_PORT 47365
+#define WFPIDENT_SHARED_SERVER_PORT 47366
 
 /* A blocking filter with an ALE_USER_ID condition (replaces the previous one) */
 #define WFPIDENT_USER_TCP_EVERYONE      0   /* Everyone granted: matches, connect blocked */
@@ -34,7 +36,8 @@
 #define WFPIDENT_TCP_ACCEPT  1
 #define WFPIDENT_UDP_CONNECT 2
 #define WFPIDENT_UDP_ACCEPT  3
-#define WFPIDENT_CASES       4
+#define WFPIDENT_SHARED_CONNECT 4   /* connect by a second process sharing the local TCP port */
+#define WFPIDENT_CASES       5
 
 #define WFPIDENT_TAIL 40
 

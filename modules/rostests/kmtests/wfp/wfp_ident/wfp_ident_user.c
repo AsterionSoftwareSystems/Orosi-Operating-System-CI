@@ -10,7 +10,9 @@
 
 #include "wfp_ident.h"
 
-static const PCSTR CaseNames[WFPIDENT_CASES] = { "tcp connect", "tcp accept", "udp connect", "udp accept" };
+static const PCSTR CaseNames[WFPIDENT_CASES] = { "tcp connect", "tcp accept", "udp connect", "udp accept", "shared connect" };
+
+#define WFPIDENT_CHILD_IMAGE L"wfpident_child.exe"
 
 /* Every ALE classification names this process, by id and by its lowercased image path */
 static
@@ -18,6 +20,7 @@ VOID
 CheckRecord(
     _In_ ULONG Case,
     _In_ const WFPIDENT_RECORD *Entry,
+    _In_ DWORD ExpectedPid,
     _In_ PCWSTR ExpectedTail)
 {
     SIZE_T Have, Want = wcslen(ExpectedTail);
@@ -27,8 +30,8 @@ CheckRecord(
           Entry->HaveAppId, Entry->AppIdMatchesPath);
     ok(Entry->Hits >= 1, "%s: not classified\n", CaseNames[Case]);
     ok(Entry->HavePid, "%s: no process id\n", CaseNames[Case]);
-    ok(Entry->Pid == GetCurrentProcessId(), "%s: process id %I64u, expected %lu\n",
-       CaseNames[Case], Entry->Pid, GetCurrentProcessId());
+    ok(Entry->Pid == ExpectedPid, "%s: process id %I64u, expected %lu\n",
+       CaseNames[Case], Entry->Pid, ExpectedPid);
     ok(Entry->HavePath, "%s: no process path\n", CaseNames[Case]);
     Have = wcslen(Entry->PathTail);
     ok(Have >= Want && wcscmp(Entry->PathTail + Have - Want, ExpectedTail) == 0,
@@ -106,6 +109,64 @@ UdpDelivered(VOID)
     return Delivered;
 }
 
+/* A second process sharing a TCP port is classified as itself, not as the port's first owner */
+static
+DWORD
+TestSharedPort(
+    _In_ PCWSTR Directory)
+{
+    struct sockaddr_in Address;
+    SOCKET Listener, Owner, Accepted;
+    STARTUPINFOW Startup;
+    PROCESS_INFORMATION Process;
+    WCHAR Child[MAX_PATH + 32];
+    BOOL Reuse = TRUE;
+    DWORD ExitCode = (DWORD)-1, ChildPid = 0;
+
+    ZeroMemory(&Address, sizeof(Address));
+    Address.sin_family = AF_INET;
+    Address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    Address.sin_port = htons(WFPIDENT_SHARED_SERVER_PORT);
+    Listener = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    ok(bind(Listener, (struct sockaddr *)&Address, sizeof(Address)) == 0, "bind failed: %d\n", WSAGetLastError());
+    ok(listen(Listener, 4) == 0, "listen failed: %d\n", WSAGetLastError());
+
+    /* Process A owns the shared local port */
+    Address.sin_port = htons(WFPIDENT_SHARED_PORT);
+    Owner = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    setsockopt(Owner, SOL_SOCKET, SO_REUSEADDR, (char *)&Reuse, sizeof(Reuse));
+    ok(bind(Owner, (struct sockaddr *)&Address, sizeof(Address)) == 0, "bind failed: %d\n", WSAGetLastError());
+
+    /* Process B, next to kmtest.exe */
+    _snwprintf(Child, sizeof(Child) / sizeof(WCHAR) - 1, L"%ls%ls", Directory, WFPIDENT_CHILD_IMAGE);
+    Child[sizeof(Child) / sizeof(WCHAR) - 1] = UNICODE_NULL;
+    ZeroMemory(&Startup, sizeof(Startup));
+    Startup.cb = sizeof(Startup);
+    if (CreateProcessW(Child, NULL, NULL, NULL, FALSE, 0, NULL, NULL, &Startup, &Process))
+    {
+        ChildPid = Process.dwProcessId;
+        ok_eq_ulong(WaitForSingleObject(Process.hProcess, 15000), WAIT_OBJECT_0);
+        GetExitCodeProcess(Process.hProcess, &ExitCode);
+        CloseHandle(Process.hThread);
+        CloseHandle(Process.hProcess);
+    }
+    else
+    {
+        ok(FALSE, "CreateProcessW(%ls) failed: %lu\n", Child, GetLastError());
+    }
+    ok_eq_ulong(ExitCode, 0UL);
+
+    if (ExitCode == 0)
+    {
+        Accepted = accept(Listener, NULL, NULL);
+        ok(Accepted != INVALID_SOCKET, "accept failed: %d\n", WSAGetLastError());
+        closesocket(Accepted);
+    }
+    closesocket(Owner);
+    closesocket(Listener);
+    return ChildPid;
+}
+
 /* Filters scoped to a user with an ALE_USER_ID security descriptor */
 static
 VOID
@@ -158,6 +219,8 @@ START_TEST(WfpIdent)
     PWCHAR Name;
     char Byte = 'x';
     ULONG Case;
+    WCHAR Directory[MAX_PATH], ChildTail[] = L"\\" WFPIDENT_CHILD_IMAGE;
+    DWORD ChildPid;
 
     /* The expected tail of the app id: "\<image name>", lowercased */
     Length = GetModuleFileNameW(NULL, Image, MAX_PATH);
@@ -165,6 +228,7 @@ START_TEST(WfpIdent)
     Name = wcsrchr(Image, L'\\');
     lstrcpynW(Tail, Name != NULL ? Name : Image, MAX_PATH);
     _wcslwr(Tail);
+    lstrcpynW(Directory, Image, Name != NULL ? (int)(Name - Image) + 2 : 1);
 
     Error = WSAStartup(MAKEWORD(2, 2), &WsaData);
     ok_eq_int(Error, 0);
@@ -211,6 +275,8 @@ START_TEST(WfpIdent)
     closesocket(Sender);
     closesocket(Receiver);
 
+    ChildPid = TestSharedPort(Directory);
+
     Length = sizeof(Records);
     ZeroMemory(Records, sizeof(Records));
     Error = KmtSendBufferToDriver(IOCTL_WFPIDENT_QUERY, Records, 0, &Length);
@@ -218,10 +284,12 @@ START_TEST(WfpIdent)
     ok_eq_ulong(Length, (ULONG)sizeof(Records));
     if (Error == ERROR_SUCCESS)
     {
-        for (Case = 0; Case < WFPIDENT_CASES; Case++)
+        for (Case = 0; Case < WFPIDENT_SHARED_CONNECT; Case++)
         {
-            CheckRecord(Case, &Records[Case], Tail);
+            CheckRecord(Case, &Records[Case], GetCurrentProcessId(), Tail);
         }
+        ok(ChildPid != 0 && ChildPid != GetCurrentProcessId(), "child process id %lu\n", ChildPid);
+        CheckRecord(WFPIDENT_SHARED_CONNECT, &Records[WFPIDENT_SHARED_CONNECT], ChildPid, ChildTail);
     }
 
     TestUserConditions();

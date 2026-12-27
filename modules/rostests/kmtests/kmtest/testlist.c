@@ -110,6 +110,7 @@ KMT_TESTFUNC Test_WfpUdp;
 KMT_TESTFUNC Test_WfpUser;
 KMT_TESTFUNC Test_WfpValues;
 KMT_TESTFUNC Test_WfpMode;
+KMT_TESTFUNC Test_WfpOwner;
 KMT_TESTFUNC Test_WskEcho;
 
 /* tests with a leading '-' will not be listed */
@@ -214,6 +215,7 @@ const KMT_TEST TestList[] =
     { "WfpUser",                      Test_WfpUser },
     { "WfpValues",                    Test_WfpValues },
     { "WfpMode",                      Test_WfpMode },
+    { "WfpOwner",                     Test_WfpOwner },
     { "WskEcho",                      Test_WskEcho },
 #ifdef _M_AMD64
     { "KeContextSegments",            Test_KeContextSegments },

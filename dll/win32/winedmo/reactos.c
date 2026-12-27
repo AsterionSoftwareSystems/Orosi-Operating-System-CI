@@ -94,7 +94,7 @@ static void vlog(void *context, int level, const char *format, va_list args)
     wine_dbg_vlog(debug_class, __wine_dbch___default, __func__, format, args);
 }
 
-#define FFMPEG_IMPORT(name) __typeof__(name) *p_##name;
+#define FFMPEG_IMPORT(name) __typeof__(&name) p_##name;
 WINEDMO_FFMPEG_IMPORTS(FFMPEG_IMPORT)
 #undef FFMPEG_IMPORT
 

@@ -19,7 +19,7 @@
 #define FFMPEG_IMPORTS_DEFINE
 #include "ffmpeg_imports.h"
 
-#define FFMPEG_IMPORT(name) __typeof__(name) *p_##name;
+#define FFMPEG_IMPORT(name) __typeof__(&name) p_##name;
 MSMPEG2VDEC_FFMPEG_IMPORTS(FFMPEG_IMPORT)
 #undef FFMPEG_IMPORT
 

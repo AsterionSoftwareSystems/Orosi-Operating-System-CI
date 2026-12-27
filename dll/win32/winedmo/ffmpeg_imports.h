@@ -43,7 +43,7 @@
     FFMPEG_IMPORT(avio_alloc_context) \
     FFMPEG_IMPORT(avio_context_free)
 
-#define FFMPEG_IMPORT(name) extern __typeof__(name) *p_##name;
+#define FFMPEG_IMPORT(name) extern __typeof__(&name) p_##name;
 WINEDMO_FFMPEG_IMPORTS(FFMPEG_IMPORT)
 #undef FFMPEG_IMPORT
 

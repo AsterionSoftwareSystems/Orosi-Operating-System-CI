@@ -39,6 +39,7 @@ add_library(ntfslib_linux STATIC
     "${NTFSLIB_ROOT}/src/filerecord/read/compression.cpp"
     "${NTFSLIB_ROOT}/src/filerecord/read/copy.cpp"
     "${NTFSLIB_ROOT}/src/filerecord/read/ea.cpp"
+    "${NTFSLIB_ROOT}/src/filerecord/read/quota.cpp"
     "${NTFSLIB_ROOT}/src/filerecord/read/reparse.cpp"
     "${NTFSLIB_ROOT}/src/filerecord/read/security.cpp"
     "${NTFSLIB_ROOT}/src/filerecord/read/streams.cpp"

@@ -1115,6 +1115,40 @@ NtfsVolumeWriteQuotaDefaults(
     _In_reads_bytes_(DataLength) const void* Data,
     _In_ ULONG DataLength);
 
+/* Replaces the $Q entry of an owner id: a 48-byte quota record, then the SID for a user */
+NTSTATUS
+NtfsVolumeWriteQuotaEntry(
+    _In_ PNtfsVolume DiskVolume,
+    _In_ ULONG OwnerId,
+    _In_reads_bytes_(DataLength) const void* Data,
+    _In_ ULONG DataLength);
+
+/* Maps a SID to its owner id in $O */
+NTSTATUS
+NtfsVolumeWriteQuotaOwner(
+    _In_ PNtfsVolume DiskVolume,
+    _In_reads_bytes_(SidLength) const void* Sid,
+    _In_ ULONG SidLength,
+    _In_ ULONG OwnerId);
+
+/* The $Q entry with the lowest owner id after StartOwnerId (or at it, when Inclusive); its record goes to Data */
+NTSTATUS
+NtfsVolumeNextQuotaEntry(
+    _In_ PNtfsVolume DiskVolume,
+    _In_ ULONG StartOwnerId,
+    _In_ BOOLEAN Inclusive,
+    _Out_ PULONG OwnerId,
+    _Out_writes_bytes_(*DataLength) PUCHAR Data,
+    _Inout_ PULONG DataLength);
+
+/* The owner id of a SID in $O; STATUS_NOT_FOUND when it has none */
+NTSTATUS
+NtfsVolumeLookupQuotaOwner(
+    _In_ PNtfsVolume DiskVolume,
+    _In_reads_bytes_(SidLength) const void* Sid,
+    _In_ ULONG SidLength,
+    _Out_ PULONG OwnerId);
+
 NTSTATUS
 NtfsVolumeReadObjectId(
     _In_ PNtfsVolume DiskVolume,

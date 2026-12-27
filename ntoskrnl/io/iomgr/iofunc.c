@@ -3586,7 +3586,10 @@ NtQueryInformationByName(IN POBJECT_ATTRIBUTES ObjectAttributes,
 }
 
 /*
- * @unimplemented
+ * @implemented
+ *
+ * Reads quota entries of the volume the handle is on. The SID list and the start SID are captured
+ * into one buffer that goes with the IRP; the file system checks what it needs of the handle.
  */
 NTSTATUS
 NTAPI
@@ -3600,8 +3603,215 @@ NtQueryQuotaInformationFile(IN HANDLE FileHandle,
                             IN PSID StartSid OPTIONAL,
                             IN BOOLEAN RestartScan)
 {
-    UNIMPLEMENTED;
-    return STATUS_NOT_IMPLEMENTED;
+    PFILE_OBJECT FileObject;
+    PDEVICE_OBJECT DeviceObject;
+    PIO_STACK_LOCATION StackPtr;
+    PIRP Irp;
+    PMDL Mdl;
+    PKEVENT Event = NULL;
+    BOOLEAN LocalEvent = FALSE;
+    BOOLEAN LockedForSync = FALSE;
+    KPROCESSOR_MODE PreviousMode = ExGetPreviousMode();
+    IO_STATUS_BLOCK KernelIosb;
+    volatile PUCHAR Captured = NULL;
+    PVOID CapturedSidList = NULL;
+    PSID CapturedStartSid = NULL;
+    ULONG StartSidLength = 0;
+    NTSTATUS Status;
+
+    PAGED_CODE();
+    IOTRACE(IO_API_DEBUG, "FileHandle: %p\n", FileHandle);
+
+    if ((!SidList && SidListLength) || (SidList && !SidListLength))
+        return STATUS_INVALID_PARAMETER;
+
+    _SEH2_TRY
+    {
+        if (PreviousMode != KernelMode)
+        {
+            ProbeForWriteIoStatusBlock(IoStatusBlock);
+            if (Length)
+                ProbeForWrite(Buffer, Length, sizeof(ULONG));
+            if (SidListLength)
+                ProbeForRead(SidList, SidListLength, sizeof(ULONG));
+            if (StartSid)
+                ProbeForRead(StartSid, FIELD_OFFSET(SID, SubAuthority), sizeof(UCHAR));
+        }
+
+        if (StartSid)
+        {
+            /* The length comes from the SID itself; read it once and probe what it covers */
+            StartSidLength = FIELD_OFFSET(SID, SubAuthority) + ((PISID)StartSid)->SubAuthorityCount * sizeof(ULONG);
+            if (PreviousMode != KernelMode)
+                ProbeForRead(StartSid, StartSidLength, sizeof(UCHAR));
+        }
+        if (SidListLength || StartSidLength)
+        {
+            Captured = ExAllocatePoolWithQuotaTag(NonPagedPool,
+                                                  ALIGN_UP_BY(SidListLength, sizeof(ULONG)) + StartSidLength,
+                                                  TAG_IOBUF);
+            if (SidListLength)
+            {
+                CapturedSidList = (PVOID)Captured;
+                RtlCopyMemory(CapturedSidList, SidList, SidListLength);
+            }
+            if (StartSidLength)
+            {
+                CapturedStartSid = (PSID)(Captured + ALIGN_UP_BY(SidListLength, sizeof(ULONG)));
+                RtlCopyMemory(CapturedStartSid, StartSid, StartSidLength);
+            }
+        }
+    }
+    _SEH2_EXCEPT(EXCEPTION_EXECUTE_HANDLER)
+    {
+        if (Captured)
+            ExFreePoolWithTag((PVOID)Captured, TAG_IOBUF);
+        _SEH2_YIELD(return _SEH2_GetExceptionCode());
+    }
+    _SEH2_END;
+
+    if (CapturedStartSid && (!RtlValidSid(CapturedStartSid) || RtlLengthSid(CapturedStartSid) != StartSidLength))
+    {
+        ExFreePoolWithTag((PVOID)Captured, TAG_IOBUF);
+        return STATUS_INVALID_SID;
+    }
+
+    Status = ObReferenceObjectByHandle(FileHandle,
+                                       0,
+                                       IoFileObjectType,
+                                       PreviousMode,
+                                       (PVOID *)&FileObject,
+                                       NULL);
+    if (!NT_SUCCESS(Status))
+    {
+        if (Captured)
+            ExFreePoolWithTag((PVOID)Captured, TAG_IOBUF);
+        return Status;
+    }
+
+    if (FileObject->Flags & FO_SYNCHRONOUS_IO)
+    {
+        Status = IopLockFileObject(FileObject, PreviousMode);
+        if (!NT_SUCCESS(Status))
+        {
+            ObDereferenceObject(FileObject);
+            if (Captured)
+                ExFreePoolWithTag((PVOID)Captured, TAG_IOBUF);
+            return Status;
+        }
+        LockedForSync = TRUE;
+    }
+    else
+    {
+        Event = ExAllocatePoolWithTag(NonPagedPool,
+                                      sizeof(*Event),
+                                      TAG_IO);
+        if (!Event)
+        {
+            ObDereferenceObject(FileObject);
+            if (Captured)
+                ExFreePoolWithTag((PVOID)Captured, TAG_IOBUF);
+            return STATUS_INSUFFICIENT_RESOURCES;
+        }
+        KeInitializeEvent(Event, SynchronizationEvent, FALSE);
+        LocalEvent = TRUE;
+    }
+
+    DeviceObject = IoGetRelatedDeviceObject(FileObject);
+    KeClearEvent(&FileObject->Event);
+    Irp = IoAllocateIrp(DeviceObject->StackSize, FALSE);
+    if (!Irp)
+    {
+        if (LockedForSync)
+            IopUnlockFileObject(FileObject);
+        ObDereferenceObject(FileObject);
+        if (Event)
+            ExFreePoolWithTag(Event, TAG_IO);
+        if (Captured)
+            ExFreePoolWithTag((PVOID)Captured, TAG_IOBUF);
+        return STATUS_INSUFFICIENT_RESOURCES;
+    }
+
+    Irp->RequestorMode = PreviousMode;
+    Irp->Flags = LocalEvent ? IRP_SYNCHRONOUS_API : 0;
+    Irp->UserIosb = LocalEvent ? &KernelIosb : IoStatusBlock;
+    Irp->UserEvent = LocalEvent ? Event : NULL;
+    Irp->Tail.Overlay.Thread = PsGetCurrentThread();
+    Irp->Tail.Overlay.OriginalFileObject = FileObject;
+    Irp->Overlay.AsynchronousParameters.UserApcRoutine = NULL;
+    Irp->UserBuffer = Buffer;
+    Irp->AssociatedIrp.SystemBuffer = NULL;
+    Irp->MdlAddress = NULL;
+
+    StackPtr = IoGetNextIrpStackLocation(Irp);
+    StackPtr->MajorFunction = IRP_MJ_QUERY_QUOTA;
+    StackPtr->FileObject = FileObject;
+    StackPtr->Parameters.QueryQuota.Length = Length;
+    StackPtr->Parameters.QueryQuota.StartSid = CapturedStartSid;
+    StackPtr->Parameters.QueryQuota.SidList = CapturedSidList;
+    StackPtr->Parameters.QueryQuota.SidListLength = SidListLength;
+    if (ReturnSingleEntry)
+        StackPtr->Flags |= SL_RETURN_SINGLE_ENTRY;
+    if (RestartScan)
+        StackPtr->Flags |= SL_RESTART_SCAN;
+
+    _SEH2_TRY
+    {
+        if (Length && (DeviceObject->Flags & DO_BUFFERED_IO))
+        {
+            Irp->AssociatedIrp.SystemBuffer =
+                ExAllocatePoolWithQuotaTag(NonPagedPool,
+                                           Length,
+                                           TAG_IOBUF);
+            RtlZeroMemory(Irp->AssociatedIrp.SystemBuffer,
+                          Length);
+        }
+        else if (Length && (DeviceObject->Flags & DO_DIRECT_IO))
+        {
+            Mdl = IoAllocateMdl(Buffer, Length, FALSE, TRUE, Irp);
+            if (!Mdl) ExRaiseStatus(STATUS_INSUFFICIENT_RESOURCES);
+            MmProbeAndLockPages(Mdl, PreviousMode, IoWriteAccess);
+        }
+    }
+    _SEH2_EXCEPT(EXCEPTION_EXECUTE_HANDLER)
+    {
+        IopCleanupAfterException(FileObject,
+                                 Irp,
+                                 NULL,
+                                 Event);
+        if (Captured)
+            ExFreePoolWithTag((PVOID)Captured, TAG_IOBUF);
+        _SEH2_YIELD(return _SEH2_GetExceptionCode());
+    }
+    _SEH2_END;
+
+    /* The captured lists are freed when the request completes */
+    Irp->Tail.Overlay.AuxiliaryBuffer = (PVOID)Captured;
+    Irp->Flags |= IRP_DEFER_IO_COMPLETION;
+    if (Irp->AssociatedIrp.SystemBuffer)
+    {
+        Irp->Flags |= IRP_BUFFERED_IO |
+                      IRP_DEALLOCATE_BUFFER |
+                      IRP_INPUT_OPERATION;
+    }
+
+    Status = IopPerformSynchronousRequest(DeviceObject,
+                                          Irp,
+                                          FileObject,
+                                          TRUE,
+                                          PreviousMode,
+                                          LockedForSync,
+                                          IopOtherTransfer);
+    if (LocalEvent)
+    {
+        Status = IopFinalizeAsynchronousIo(Status,
+                                           Event,
+                                           Irp,
+                                           PreviousMode,
+                                           &KernelIosb,
+                                           IoStatusBlock);
+    }
+    return Status;
 }
 
 /*
@@ -4804,7 +5014,10 @@ NtSetInformationFile(IN HANDLE FileHandle,
 }
 
 /*
- * @unimplemented
+ * @implemented
+ *
+ * Sets quota entries of the volume the handle is on; the entries are passed to the file system in
+ * a captured copy, and the file system checks what it needs of the handle.
  */
 NTSTATUS
 NTAPI
@@ -4813,8 +5026,128 @@ NtSetQuotaInformationFile(IN HANDLE FileHandle,
                           IN PVOID Buffer,
                           IN ULONG BufferLength)
 {
-    UNIMPLEMENTED;
-    return STATUS_NOT_IMPLEMENTED;
+    PFILE_OBJECT FileObject;
+    PDEVICE_OBJECT DeviceObject;
+    PIO_STACK_LOCATION StackPtr;
+    PIRP Irp;
+    PKEVENT Event = NULL;
+    BOOLEAN LocalEvent = FALSE;
+    KPROCESSOR_MODE PreviousMode = ExGetPreviousMode();
+    IO_STATUS_BLOCK KernelIosb;
+    NTSTATUS Status;
+
+    PAGED_CODE();
+    IOTRACE(IO_API_DEBUG, "FileHandle: %p\n", FileHandle);
+
+    if (!Buffer || !BufferLength)
+        return STATUS_INVALID_PARAMETER;
+    if (PreviousMode != KernelMode)
+    {
+        _SEH2_TRY
+        {
+            ProbeForWriteIoStatusBlock(IoStatusBlock);
+            ProbeForRead(Buffer, BufferLength, sizeof(ULONG));
+        }
+        _SEH2_EXCEPT(EXCEPTION_EXECUTE_HANDLER)
+        {
+            _SEH2_YIELD(return _SEH2_GetExceptionCode());
+        }
+        _SEH2_END;
+    }
+
+    Status = ObReferenceObjectByHandle(FileHandle,
+                                       0,
+                                       IoFileObjectType,
+                                       PreviousMode,
+                                       (PVOID *)&FileObject,
+                                       NULL);
+    if (!NT_SUCCESS(Status))
+        return Status;
+
+    if (FileObject->Flags & FO_SYNCHRONOUS_IO)
+    {
+        Status = IopLockFileObject(FileObject, PreviousMode);
+        if (!NT_SUCCESS(Status))
+        {
+            ObDereferenceObject(FileObject);
+            return Status;
+        }
+    }
+    else
+    {
+        Event = ExAllocatePoolWithTag(NonPagedPool,
+                                      sizeof(*Event),
+                                      TAG_IO);
+        if (!Event)
+        {
+            ObDereferenceObject(FileObject);
+            return STATUS_INSUFFICIENT_RESOURCES;
+        }
+        KeInitializeEvent(Event, SynchronizationEvent, FALSE);
+        LocalEvent = TRUE;
+    }
+
+    DeviceObject = IoGetRelatedDeviceObject(FileObject);
+    KeClearEvent(&FileObject->Event);
+    Irp = IoAllocateIrp(DeviceObject->StackSize, FALSE);
+    if (!Irp)
+        return IopCleanupFailedIrp(FileObject, NULL, Event);
+
+    Irp->RequestorMode = PreviousMode;
+    Irp->Flags = LocalEvent ? IRP_SYNCHRONOUS_API : 0;
+    Irp->UserIosb = LocalEvent ? &KernelIosb : IoStatusBlock;
+    Irp->UserEvent = LocalEvent ? Event : NULL;
+    Irp->Tail.Overlay.Thread = PsGetCurrentThread();
+    Irp->Tail.Overlay.OriginalFileObject = FileObject;
+    Irp->Overlay.AsynchronousParameters.UserApcRoutine = NULL;
+    Irp->UserBuffer = Buffer;
+    Irp->AssociatedIrp.SystemBuffer = NULL;
+    Irp->MdlAddress = NULL;
+
+    StackPtr = IoGetNextIrpStackLocation(Irp);
+    StackPtr->MajorFunction = IRP_MJ_SET_QUOTA;
+    StackPtr->FileObject = FileObject;
+    StackPtr->Parameters.SetQuota.Length = BufferLength;
+
+    _SEH2_TRY
+    {
+        Irp->AssociatedIrp.SystemBuffer =
+            ExAllocatePoolWithQuotaTag(NonPagedPool,
+                                       BufferLength,
+                                       TAG_IOBUF);
+        RtlCopyMemory(Irp->AssociatedIrp.SystemBuffer,
+                      Buffer,
+                      BufferLength);
+    }
+    _SEH2_EXCEPT(EXCEPTION_EXECUTE_HANDLER)
+    {
+        IopCleanupAfterException(FileObject,
+                                 Irp,
+                                 NULL,
+                                 Event);
+        _SEH2_YIELD(return _SEH2_GetExceptionCode());
+    }
+    _SEH2_END;
+
+    Irp->Flags |= IRP_BUFFERED_IO |
+                  IRP_DEALLOCATE_BUFFER;
+    Status = IopPerformSynchronousRequest(DeviceObject,
+                                          Irp,
+                                          FileObject,
+                                          FALSE,
+                                          PreviousMode,
+                                          !LocalEvent,
+                                          IopOtherTransfer);
+    if (LocalEvent)
+    {
+        Status = IopFinalizeAsynchronousIo(Status,
+                                           Event,
+                                           Irp,
+                                           PreviousMode,
+                                           &KernelIosb,
+                                           IoStatusBlock);
+    }
+    return Status;
 }
 
 /*

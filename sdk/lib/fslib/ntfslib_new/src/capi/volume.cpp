@@ -114,6 +114,57 @@ NtfsVolumeWriteQuotaDefaults(
 }
 
 NTSTATUS
+NtfsVolumeWriteQuotaEntry(
+    _In_ PNtfsVolume DiskVolume,
+    _In_ ULONG OwnerId,
+    _In_reads_bytes_(DataLength) const void* Data,
+    _In_ ULONG DataLength)
+{
+    if (!DiskVolume)
+        return STATUS_INVALID_PARAMETER;
+    return NtfsWriteQuotaEntry(reinterpret_cast<PVolume>(DiskVolume), OwnerId, Data, DataLength);
+}
+
+NTSTATUS
+NtfsVolumeWriteQuotaOwner(
+    _In_ PNtfsVolume DiskVolume,
+    _In_reads_bytes_(SidLength) const void* Sid,
+    _In_ ULONG SidLength,
+    _In_ ULONG OwnerId)
+{
+    if (!DiskVolume)
+        return STATUS_INVALID_PARAMETER;
+    return NtfsWriteQuotaOwner(reinterpret_cast<PVolume>(DiskVolume), Sid, SidLength, OwnerId);
+}
+
+NTSTATUS
+NtfsVolumeNextQuotaEntry(
+    _In_ PNtfsVolume DiskVolume,
+    _In_ ULONG StartOwnerId,
+    _In_ BOOLEAN Inclusive,
+    _Out_ PULONG OwnerId,
+    _Out_writes_bytes_(*DataLength) PUCHAR Data,
+    _Inout_ PULONG DataLength)
+{
+    if (!DiskVolume || !OwnerId || !DataLength)
+        return STATUS_INVALID_PARAMETER;
+    return NtfsNextQuotaEntry(reinterpret_cast<PVolume>(DiskVolume), StartOwnerId, Inclusive, OwnerId, Data,
+                              DataLength);
+}
+
+NTSTATUS
+NtfsVolumeLookupQuotaOwner(
+    _In_ PNtfsVolume DiskVolume,
+    _In_reads_bytes_(SidLength) const void* Sid,
+    _In_ ULONG SidLength,
+    _Out_ PULONG OwnerId)
+{
+    if (!DiskVolume)
+        return STATUS_INVALID_PARAMETER;
+    return NtfsLookupQuotaOwner(reinterpret_cast<PVolume>(DiskVolume), Sid, SidLength, OwnerId);
+}
+
+NTSTATUS
 NtfsVolumeReadObjectId(
     _In_ PNtfsVolume DiskVolume,
     _Out_ PObjectIdEx ObjectId)

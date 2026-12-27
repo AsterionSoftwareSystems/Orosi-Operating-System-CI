@@ -1959,6 +1959,36 @@ NtfsWriteQuotaDefaults(
     _In_ ULONG DataLength);
 
 NTSTATUS
+NtfsWriteQuotaEntry(
+    _In_ PVolume DiskVolume,
+    _In_ ULONG OwnerId,
+    _In_reads_bytes_(DataLength) const void* Data,
+    _In_ ULONG DataLength);
+
+NTSTATUS
+NtfsWriteQuotaOwner(
+    _In_ PVolume DiskVolume,
+    _In_reads_bytes_(SidLength) const void* Sid,
+    _In_ ULONG SidLength,
+    _In_ ULONG OwnerId);
+
+NTSTATUS
+NtfsNextQuotaEntry(
+    _In_ PVolume DiskVolume,
+    _In_ ULONG StartOwnerId,
+    _In_ BOOLEAN Inclusive,
+    _Out_ PULONG OwnerId,
+    _Out_writes_bytes_(*DataLength) PUCHAR Data,
+    _Inout_ PULONG DataLength);
+
+NTSTATUS
+NtfsLookupQuotaOwner(
+    _In_ PVolume DiskVolume,
+    _In_reads_bytes_(SidLength) const void* Sid,
+    _In_ ULONG SidLength,
+    _Out_ PULONG OwnerId);
+
+NTSTATUS
 NtfsUpdateObjectIdIndex(
     _In_ PVolume DiskVolume,
     _In_ const ObjectIdEx* ObjectId,

@@ -239,6 +239,14 @@ NtfsFsdQueryQuota(_In_ PDEVICE_OBJECT VolumeDeviceObject,
         Status = STATUS_INVALID_PARAMETER;
         goto Done;
     }
+    /* The entries of every user are read through a handle on the volume opened for reading, as they are
+     * set through one opened for writing */
+    if (!FileCB->IsVolumeOpen ||
+        (Irp->RequestorMode == UserMode && !(FileCB->DesiredAccess & FILE_READ_DATA)))
+    {
+        Status = STATUS_ACCESS_DENIED;
+        goto Done;
+    }
     Buffer = GetBuffer(Irp);
     if (IrpSp->Parameters.QueryQuota.Length && !Buffer)
     {

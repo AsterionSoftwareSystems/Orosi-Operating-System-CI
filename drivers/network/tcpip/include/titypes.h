@@ -157,6 +157,7 @@ typedef struct _ADDRESS_FILE {
     IP_ADDRESS AddrCache;                 /* One entry address cache (destination
                                              address of last packet transmitted) */
     HANDLE ProcessId;                     /* Creator process ID */
+    PWFP_SHIM_IDENTITY WfpIdentity;       /* Creator identity for WFP, captured at open */
     PVOID SubProcessTag;                  /* Creator process tag */
     LARGE_INTEGER CreationTime;           /* Time of creation */
     ULONG64 WfpEndpointId;
@@ -299,6 +300,7 @@ typedef struct _CONNECTION_ENDPOINT {
     volatile LONG PendingRecvCredit;
     volatile LONG CreditFlushQueued;
     ULONG64 WfpEndpointId;
+    PWFP_SHIM_IDENTITY WfpIdentity;   /* who opened this connection (a listener: who listened) */
     volatile LONG WfpConnectCancelled; /* connect IRP cancelled while its verdict may be pended */
 
     struct _CONNECTION_ENDPOINT *Next; /* Next connection in address file list */

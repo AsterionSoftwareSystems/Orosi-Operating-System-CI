@@ -189,6 +189,7 @@ static BOOLEAN UDPClassify(
     Datagram.InterfaceIndex = Interface->Index;
     Datagram.InterfaceType = (Interface == Loopback) ? IF_TYPE_SOFTWARE_LOOPBACK : IF_TYPE_ETHERNET_CSMACD;
     Datagram.ProcessId = AddrFile->ProcessId;
+    Datagram.Identity = AddrFile->WfpIdentity;
     Datagram.IpHeader = IpHeader;
     Datagram.IpHeaderSize = IpHeaderSize;
     Datagram.TransportHeader = &UDPHeader;

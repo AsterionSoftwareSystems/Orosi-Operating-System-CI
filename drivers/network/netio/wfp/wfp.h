@@ -183,22 +183,44 @@ WfpDeleteFlowContext(
 /* Pended classifications (pend.c, state in the wfp-pend crate) */
 #define WFP_CLASSIFY_CONTEXT_MAGIC 0x43706657
 
-/* Mirrors wfp_pend::PendKey */
+/* Mirrors wfp_pend::PendKey: who pended (filter, callout) and the flow it pended for, compared
+   in full when an inbound retransmission looks for its verdict */
 typedef struct _WFP_PEND_KEY
 {
     UINT64 EndpointId;
-    UINT64 FlowKey;
     UINT64 FilterId;
+    UCHAR LocalAddress[16];     /* IPv4: first four bytes, as carried in the flow */
+    UCHAR RemoteAddress[16];
     UINT32 CalloutId;
     UINT16 LayerId;
-    UINT16 Reserved;
+    UINT16 LocalPort;
+    UINT16 RemotePort;
+    UCHAR Protocol;
+    UCHAR Flags;                /* WFP_PEND_KEY_CAN_PEND */
+    UINT32 Reserved;
 } WFP_PEND_KEY, *PWFP_PEND_KEY;
 /* Same layout asserted on the Rust side (pend-rs) */
-C_ASSERT(sizeof(WFP_PEND_KEY) == 32);
-C_ASSERT(FIELD_OFFSET(WFP_PEND_KEY, FlowKey) == 8);
-C_ASSERT(FIELD_OFFSET(WFP_PEND_KEY, FilterId) == 16);
-C_ASSERT(FIELD_OFFSET(WFP_PEND_KEY, CalloutId) == 24);
-C_ASSERT(FIELD_OFFSET(WFP_PEND_KEY, LayerId) == 28);
+C_ASSERT(sizeof(WFP_PEND_KEY) == 64);
+C_ASSERT(FIELD_OFFSET(WFP_PEND_KEY, FilterId) == 8);
+C_ASSERT(FIELD_OFFSET(WFP_PEND_KEY, LocalAddress) == 16);
+C_ASSERT(FIELD_OFFSET(WFP_PEND_KEY, RemoteAddress) == 32);
+C_ASSERT(FIELD_OFFSET(WFP_PEND_KEY, CalloutId) == 48);
+C_ASSERT(FIELD_OFFSET(WFP_PEND_KEY, LayerId) == 52);
+C_ASSERT(FIELD_OFFSET(WFP_PEND_KEY, LocalPort) == 54);
+C_ASSERT(FIELD_OFFSET(WFP_PEND_KEY, RemotePort) == 56);
+C_ASSERT(FIELD_OFFSET(WFP_PEND_KEY, Protocol) == 58);
+C_ASSERT(FIELD_OFFSET(WFP_PEND_KEY, Flags) == 59);
+#define WFP_PEND_KEY_CAN_PEND 0x1
+
+/* A completed pended classification: the callout's verdict for its own filter */
+typedef struct _WFP_PEND_VERDICT
+{
+    UINT64 FilterId;
+    UINT32 CalloutId;
+    UINT32 Action;      /* FWP_ACTION_* as completed, or WFP_PEND_ACTION_REAUTHORIZE */
+    UINT32 Rights;
+} WFP_PEND_VERDICT, *PWFP_PEND_VERDICT;
+#define WFP_PEND_ACTION_REAUTHORIZE 0xFFFFFFFF
 
 /* Reauthorizations of one operation that may pend again before it fails closed */
 #define WFP_PEND_MAX_REPENDS 3
@@ -209,18 +231,16 @@ typedef struct _WFP_CLASSIFY_CONTEXT
     ULONG Magic;
     BOOLEAN CanPend;
     UCHAR PendKind;
-    UINT16 LayerId;
-    UINT64 EndpointId;
-    UINT64 FlowKey;
-    UINT64 FilterId;
-    UINT32 CalloutId;
-    UINT64 Handle;
+    /* Classifying again after a completion: Verdict stands in for its filter's callout */
+    BOOLEAN Resume;
+    WFP_PEND_KEY Key;           /* FilterId and CalloutId: the callout being called */
+    UINT64 Handle;              /* the pended context of this classification, 0 = none */
+    WFP_PEND_VERDICT Verdict;
 } WFP_CLASSIFY_CONTEXT, *PWFP_CLASSIFY_CONTEXT;
 
 typedef enum _WFP_PEND_OUTCOME
 {
-    WfpPendPermit,
-    WfpPendBlock,
+    WfpPendCompleted,
     WfpPendReauthorize,
     WfpPendCancelled,
     WfpPendStillPending
@@ -237,7 +257,7 @@ WFP_PEND_OUTCOME
 WfpPendWait(
     _In_ UINT64 Handle,
     _In_ BOOLEAN CanWait,
-    _Out_ PUINT32 Action);
+    _Out_ PWFP_PEND_VERDICT Verdict);
 
 BOOLEAN
 WfpPendAttach(
@@ -246,9 +266,7 @@ WfpPendAttach(
 
 UINT64
 WfpPendFindInbound(
-    _In_ UINT64 EndpointId,
-    _In_ UINT64 FlowKey,
-    _In_ UINT16 LayerId);
+    _In_ const WFP_PEND_KEY *Key);
 
 VOID
 WfpPendCancelEndpoint(

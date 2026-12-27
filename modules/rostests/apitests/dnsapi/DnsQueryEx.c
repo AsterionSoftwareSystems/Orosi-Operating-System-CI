@@ -47,6 +47,13 @@ ResetCompletion(VOID)
 static volatile LONG g_Stop;
 static SOCKET g_Sock = INVALID_SOCKET;
 
+#ifndef DNS_TYPE_HTTPS
+#define DNS_TYPE_HTTPS 0x0041
+#endif
+
+/* HTTPS record data: priority 1, target ".", alpn "h2" */
+static const UCHAR g_HttpsData[] = { 0x00, 0x01, 0x00, 0x00, 0x01, 0x00, 0x03, 0x02, 'h', '2' };
+
 static DWORD WINAPI
 ServerListResponder(PVOID Param)
 {
@@ -77,7 +84,7 @@ ServerListResponder(PVOID Param)
         if (Pos + 4 > Len)
             continue;
         QType = (Packet[Pos] << 8) | Packet[Pos + 1];
-        if (QType != DNS_TYPE_A)
+        if (QType != DNS_TYPE_A && QType != DNS_TYPE_HTTPS)
             continue;
 
         memcpy(Reply, Packet, Pos + 4);
@@ -89,11 +96,20 @@ ServerListResponder(PVOID Param)
         {
             int Out = Pos + 4;
             Reply[Out++] = 0xC0; Reply[Out++] = 0x0C;
-            Reply[Out++] = 0; Reply[Out++] = 1;
+            Reply[Out++] = 0; Reply[Out++] = (UCHAR)QType;
             Reply[Out++] = 0; Reply[Out++] = 1;
             Reply[Out++] = 0; Reply[Out++] = 0; Reply[Out++] = 1; Reply[Out++] = 0x2C;
-            Reply[Out++] = 0; Reply[Out++] = 4;
-            Reply[Out++] = 192; Reply[Out++] = 0; Reply[Out++] = 2; Reply[Out++] = 55;
+            if (QType == DNS_TYPE_HTTPS)
+            {
+                Reply[Out++] = 0; Reply[Out++] = sizeof(g_HttpsData);
+                memcpy(Reply + Out, g_HttpsData, sizeof(g_HttpsData));
+                Out += sizeof(g_HttpsData);
+            }
+            else
+            {
+                Reply[Out++] = 0; Reply[Out++] = 4;
+                Reply[Out++] = 192; Reply[Out++] = 0; Reply[Out++] = 2; Reply[Out++] = 55;
+            }
             sendto(g_Sock, (char *)Reply, Out, 0, (struct sockaddr *)&From, FromLen);
         }
     }
@@ -168,6 +184,27 @@ ServerListTest(PDNS_QUERY_REQUEST Request)
     {
         ok(!memcmp(&Records->Data.A.IpAddress, "\xC0\x00\x02\x37", 4),
            "server-list answer mismatch\n");
+        DnsRecordListFree(Records, DnsFreeRecordList);
+    }
+
+    /* A type without a record structure comes back with its wire data */
+    Request->QueryName = L"spltest.example";
+    Request->QueryType = DNS_TYPE_HTTPS;
+    Request->pDnsServerList = &Servers;
+    ZeroMemory(&Results, sizeof(Results));
+    Status = DnsQueryEx(Request, &Results, NULL);
+    Request->pDnsServerList = NULL;
+    Request->QueryName = L"localhost";
+    Request->QueryType = DNS_TYPE_A;
+
+    ok(Status == ERROR_SUCCESS, "HTTPS query failed: %lu\n", Status);
+    Records = Results.pQueryRecords;
+    ok(Records != NULL && Records->wType == DNS_TYPE_HTTPS, "HTTPS query returned no HTTPS record\n");
+    if (Records)
+    {
+        ok(Records->wDataLength == sizeof(g_HttpsData), "HTTPS data length %u\n", Records->wDataLength);
+        ok(Records->wDataLength == sizeof(g_HttpsData) && !memcmp(&Records->Data, g_HttpsData, sizeof(g_HttpsData)),
+           "HTTPS data mismatch\n");
         DnsRecordListFree(Records, DnsFreeRecordList);
     }
 

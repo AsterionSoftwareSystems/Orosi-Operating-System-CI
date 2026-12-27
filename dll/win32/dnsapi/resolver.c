@@ -483,6 +483,43 @@ ResolverDword(const UCHAR *P)
     return ((DWORD)P[0] << 24) | ((DWORD)P[1] << 16) | ((DWORD)P[2] << 8) | P[3];
 }
 
+/* Types parsed above or whose DNS_RECORD data holds pointers that the free and copy routines follow
+ * cannot be returned as raw record data */
+static
+BOOL
+ResolverIsRawType(WORD Type)
+{
+    switch (Type)
+    {
+    case DNS_TYPE_A:
+    case DNS_TYPE_AAAA:
+    case DNS_TYPE_CNAME:
+    case DNS_TYPE_PTR:
+    case DNS_TYPE_NS:
+    case DNS_TYPE_MX:
+    case DNS_TYPE_SRV:
+    case DNS_TYPE_SOA:
+    case DNS_TYPE_TEXT:
+    case DNS_TYPE_HINFO:
+    case DNS_TYPE_ISDN:
+    case DNS_TYPE_X25:
+    case DNS_TYPE_MINFO:
+    case DNS_TYPE_RP:
+    case DNS_TYPE_AFSDB:
+    case DNS_TYPE_RT:
+    case DNS_TYPE_NXT:
+    case DNS_TYPE_SIG:
+    case DNS_TYPE_MB:
+    case DNS_TYPE_MD:
+    case DNS_TYPE_MF:
+    case DNS_TYPE_MG:
+    case DNS_TYPE_MR:
+        return FALSE;
+    default:
+        return TRUE;
+    }
+}
+
 static
 PDNS_RECORDW
 ResolverParseRecord(const UCHAR *Packet, INT Length, PCWSTR Owner, WORD Type, DWORD Ttl, INT Data, WORD DataLength,
@@ -505,6 +542,10 @@ ResolverParseRecord(const UCHAR *Packet, INT Length, PCWSTR Owner, WORD Type, DW
         if (Offset != Data + DataLength || !Strings)
             return NULL;
         Size = FIELD_OFFSET(DNS_RECORDW, Data.TXT.pStringArray[Strings]);
+    }
+    else if (ResolverIsRawType(Type))
+    {
+        Size = FIELD_OFFSET(DNS_RECORDW, Data) + DataLength;
     }
 
     Record = RtlAllocateHeap(RtlGetProcessHeap(), HEAP_ZERO_MEMORY, max(Size, sizeof(DNS_RECORDW)));
@@ -607,7 +648,14 @@ ResolverParseRecord(const UCHAR *Packet, INT Length, PCWSTR Owner, WORD Type, DW
     }
 
     default:
-        Ok = FALSE;
+        /* Windows hands a type it has no structure for (HTTPS, SVCB, CAA...) back with the record data as
+         * it came off the wire, which is how browsers read HTTPS records through DnsQuery */
+        Ok = Ok && ResolverIsRawType(Type);
+        if (Ok)
+        {
+            RtlCopyMemory(&Record->Data, Packet + Data, DataLength);
+            Record->wDataLength = DataLength;
+        }
         break;
     }
 

@@ -264,8 +264,11 @@ typedef enum _WFP_PEND_OUTCOME
     WfpPendStillPending
 } WFP_PEND_OUTCOME;
 
+#define WFP_IDENTITY_SIGNATURE 'dIfW'
+
 typedef struct _WFP_SHIM_IDENTITY
 {
+    ULONG Signature;            /* WFP_IDENTITY_SIGNATURE */
     volatile LONG References;
     HANDLE ProcessId;
     ULONG SessionId;
@@ -279,10 +282,11 @@ typedef struct _WFP_SHIM_IDENTITY
     FWP_BYTE_BLOB AccessBlob;   /* ALE_USER_ID value; empty when the token could not be read */
 } WFP_SHIM_IDENTITY;
 
-BOOLEAN
-WfpUserMatchesSecurityDescriptor(
+NTSTATUS
+WfpCheckUserAccess(
     _In_ const FWP_BYTE_BLOB *TokenAccess,
-    _In_ const FWP_BYTE_BLOB *SecurityDescriptor);
+    _In_ const FWP_BYTE_BLOB *SecurityDescriptor,
+    _Out_ PBOOLEAN Granted);
 
 NTSTATUS
 WfpPendInitialize(VOID);

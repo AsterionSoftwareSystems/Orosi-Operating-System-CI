@@ -391,12 +391,23 @@ static VOID NTAPI TCPPendedConnectWorker(PDEVICE_OBJECT DeviceObject, PVOID Cont
 
     UNREFERENCED_PARAMETER(DeviceObject);
 
+    /* Once the verdict pends again, a notification may run this routine again at once, and that
+       run frees Pended and drops the reference Pended holds; this one keeps Connection alive */
+    ReferenceObject(Connection);
     Result = WfpShimFinishConnectWait(&Pended->Flow, &Pended->Wait);
     if (Result == WfpShimConnectPending)
     {
-        /* Pended again on reauthorization: notified, and queued, once more */
+        /* Pended again on reauthorization: notified, and queued, once more. Pended is not ours
+           any more. A cancel that came while no context was pended found nothing to cancel, so it
+           is applied to the new context now; the next run then fails the connect. */
+        if (InterlockedCompareExchange(&Connection->WfpConnectCancelled, 0, 0) != 0)
+        {
+            WfpShimCancelPended(Connection->WfpEndpointId);
+        }
+        DereferenceObject(Connection);
         return;
     }
+    DereferenceObject(Connection);
 
     LockObject(Connection);
     if (InterlockedCompareExchange(&Connection->WfpConnectCancelled, 0, 0) != 0)

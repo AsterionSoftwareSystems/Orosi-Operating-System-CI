@@ -11,12 +11,18 @@
 //!   reused) no longer matches and every call with it fails without touching anything, so a
 //!   completion after teardown, after the callout unregistered, or after its driver unloaded is a
 //!   harmless no-op.
-//! * A slot is freed only when nobody holds it any more: the callout (until it completes an
-//!   operation, or releases a classify handle) and the waiter (the engine side that applies the
-//!   verdict).
+//! * A slot is freed only when nobody holds it any more. There are three holds:
+//!   - the callout's classify handle (`FwpsAcquireClassifyHandle0` until
+//!     `FwpsReleaseClassifyHandle0`, which it may call at any time, also while pended);
+//!   - the callout's duty to complete (from pending until it completes, or until it goes away);
+//!   - the engine's interest in the verdict, taken in the same step as the pend, so a completion
+//!     that comes before the engine attaches its waiter is kept for it, and dropped when the engine
+//!     has read the outcome (or gives up).
 //! * Cancellation (endpoint closed, callout unregistered, optional deadline) moves a pended entry
 //!   to `CANCELLED`, which the waiter turns into the fail-closed verdict at the ALE authorization
-//!   layers.
+//!   layers. A callout that goes away also discards the verdicts it completed and nobody read yet.
+//! * An inbound entry is found again by the full flow tuple, never by a hash, and a completed
+//!   inbound verdict is only kept for a bounded time (the peer's SYN retransmissions).
 //!
 //! `no_std`, no heap, panic-free by construction: no indexing that can fail (only `get`/`get_mut`),
 //! wrapping arithmetic only, no `unwrap`/`expect`/`assert!`. Built with the FORBID_PANIC gate.
@@ -29,10 +35,10 @@ use core::mem::size_of;
 pub const STATUS_SUCCESS: i32 = 0;
 pub const STATUS_INVALID_HANDLE: i32 = 0xC000_0008_u32 as i32;
 pub const STATUS_INVALID_PARAMETER: i32 = 0xC000_000D_u32 as i32;
-pub const STATUS_INSUFFICIENT_RESOURCES: i32 = 0xC000_009A_u32 as i32;
 pub const STATUS_INVALID_DEVICE_STATE: i32 = 0xC000_0184_u32 as i32;
 pub const STATUS_PENDING: i32 = 0x0000_0103;
 pub const STATUS_CANCELLED: i32 = 0xC000_0120_u32 as i32;
+pub const STATUS_FWP_CANNOT_PEND: i32 = 0xC022_0103_u32 as i32;
 
 /// Entry states.
 pub const STATE_FREE: u8 = 0;
@@ -46,8 +52,9 @@ pub const KIND_CLASSIFY: u8 = 1;
 pub const KIND_OPERATION: u8 = 2;
 
 /// Holders of an entry.
-const HOLD_CALLOUT: u8 = 0x1;
-const HOLD_WAITER: u8 = 0x2;
+const HOLD_HANDLE: u8 = 0x1;
+const HOLD_PEND: u8 = 0x2;
+const HOLD_ENGINE: u8 = 0x4;
 
 /// Why an entry was cancelled (reported to the waiter for the event log).
 pub const REASON_NONE: u8 = 0;
@@ -62,19 +69,53 @@ pub const CANCEL_BY_CALLOUT: u32 = 2;
 /// Verdict recorded by `wfp_pend_complete` for a pended operation: reauthorize.
 pub const ACTION_REAUTHORIZE: u32 = 0xFFFF_FFFF;
 
+/// `PendKey::flags`: the caller of the classification can wait for or absorb a pended verdict.
+pub const KEY_CAN_PEND: u8 = 0x1;
+
 /// Identity of a pended context, filled by the engine from the classify in progress.
 #[repr(C)]
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub struct PendKey {
     pub endpoint_id: u64,
-    /// Tuple hash of the flow (local/remote address and port, protocol), so that a retransmitted
-    /// inbound SYN finds the verdict of the pended one.
-    pub flow_key: u64,
     pub filter_id: u64,
+    /// The flow tuple, so that a retransmitted inbound SYN finds the verdict of the pended one
+    /// and nothing else does. IPv4 addresses use the first four bytes, the rest is zero.
+    pub local_address: [u8; 16],
+    pub remote_address: [u8; 16],
     pub callout_id: u32,
     pub layer_id: u16,
-    pub reserved: u16,
+    pub local_port: u16,
+    pub remote_port: u16,
+    pub protocol: u8,
+    pub flags: u8,
+    pub reserved: u32,
 }
+
+impl PendKey {
+    fn same_flow(&self, other: &PendKey) -> bool {
+        self.endpoint_id == other.endpoint_id
+            && self.layer_id == other.layer_id
+            && self.local_address == other.local_address
+            && self.remote_address == other.remote_address
+            && self.local_port == other.local_port
+            && self.remote_port == other.remote_port
+            && self.protocol == other.protocol
+    }
+}
+
+const EMPTY_KEY: PendKey = PendKey {
+    endpoint_id: 0,
+    filter_id: 0,
+    local_address: [0; 16],
+    remote_address: [0; 16],
+    callout_id: 0,
+    layer_id: 0,
+    local_port: 0,
+    remote_port: 0,
+    protocol: 0,
+    flags: 0,
+    reserved: 0,
+};
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -82,7 +123,9 @@ struct Entry {
     key: PendKey,
     /// Interrupt-time deadline (100 ns units), 0 = none.
     deadline: u64,
-    /// Opaque waiter cookie (a KEVENT pointer in pend.c), 0 = none.
+    /// Interrupt time of the completion, 0 = not completed.
+    completed_at: u64,
+    /// Opaque waiter cookie (a WFP_SHIM_PEND_WAITER in pend.c), 0 = a polling waiter.
     waiter: usize,
     generation: u32,
     action: u32,
@@ -91,11 +134,14 @@ struct Entry {
     kind: u8,
     holders: u8,
     reason: u8,
+    /// The engine attached its waiter (signalled or polling).
+    attached: u8,
 }
 
 const EMPTY: Entry = Entry {
-    key: PendKey { endpoint_id: 0, flow_key: 0, filter_id: 0, callout_id: 0, layer_id: 0, reserved: 0 },
+    key: EMPTY_KEY,
     deadline: 0,
+    completed_at: 0,
     waiter: 0,
     generation: 1,
     action: 0,
@@ -104,12 +150,31 @@ const EMPTY: Entry = Entry {
     kind: 0,
     holders: 0,
     reason: REASON_NONE,
+    attached: 0,
 };
+
+impl Entry {
+    /// Only an inbound SYN path that polls on retransmission waits on this entry.
+    fn polled(&self) -> bool {
+        self.attached != 0 && self.waiter == 0
+    }
+
+    /// A completed verdict kept for a retransmission that did not come in time.
+    fn expired(&self, now: u64, lifetime: u64) -> bool {
+        self.state == STATE_COMPLETED
+            && self.polled()
+            && lifetime != 0
+            && now.wrapping_sub(self.completed_at) >= lifetime
+    }
+}
 
 #[repr(C)]
 struct Header {
     capacity: u32,
     used: u32,
+    /// Where the next allocation starts looking, so freed slots are not reused first.
+    next: u32,
+    reserved: u32,
 }
 
 /// The table: a header followed by `capacity` entries, in memory owned by the C side.
@@ -140,11 +205,24 @@ unsafe fn view<'a>(table: *mut u8) -> Option<Table<'a>> {
     Some(Table { header, entries })
 }
 
+/// Slot bits of the 32-bit form of a handle: enough for `MAX_COMPACT_CAPACITY` slots.
+const COMPACT_SLOT_BITS: u32 = 11;
+const COMPACT_SLOT_MASK: u32 = (1 << COMPACT_SLOT_BITS) - 1;
+/// The 32-bit form keeps this many low bits of the generation.
+const COMPACT_GENERATION_MASK: u32 = (1 << (32 - COMPACT_SLOT_BITS)) - 1;
+/// Highest capacity whose handles all have a 32-bit form.
+pub const MAX_COMPACT_CAPACITY: u32 = COMPACT_SLOT_MASK - 1;
+
 /// The 32-bit form of a handle, for a context that must fit a 32-bit HANDLE (the completion
-/// context of `FwpsPendOperation0` on i386): low 16 bits of the generation and the slot.
+/// context of `FwpsPendOperation0` on i386): 21 low bits of the generation and 11 bits of slot.
+/// 0 when the slot does not fit (a table above `MAX_COMPACT_CAPACITY`).
 #[no_mangle]
 pub extern "C" fn wfp_pend_compact(handle: u64) -> u32 {
-    ((((handle >> 32) as u32) & 0xFFFF) << 16) | ((handle as u32) & 0xFFFF)
+    let slot = (handle & 0xFFFF) as u32;
+    if slot == 0 || slot > COMPACT_SLOT_MASK {
+        return 0;
+    }
+    ((((handle >> 32) as u32) & COMPACT_GENERATION_MASK) << COMPACT_SLOT_BITS) | slot
 }
 
 /// The handle a 32-bit form names, if its slot is live with a matching generation; 0 otherwise.
@@ -157,12 +235,15 @@ pub unsafe extern "C" fn wfp_pend_expand(table: *mut u8, compact: u32) -> u64 {
         Some(t) => t,
         None => return 0,
     };
-    let slot = (compact & 0xFFFF) as usize;
+    let slot = (compact & COMPACT_SLOT_MASK) as usize;
     if slot == 0 {
         return 0;
     }
     match t.entries.get(slot.wrapping_sub(1)) {
-        Some(e) if e.state != STATE_FREE && (e.generation & 0xFFFF) == (compact >> 16) => {
+        Some(e)
+            if e.state != STATE_FREE
+                && (e.generation & COMPACT_GENERATION_MASK) == (compact >> COMPACT_SLOT_BITS) =>
+        {
             make_handle(slot.wrapping_sub(1), e.generation)
         }
         _ => 0,
@@ -170,11 +251,16 @@ pub unsafe extern "C" fn wfp_pend_expand(table: *mut u8, compact: u32) -> u64 {
 }
 
 // One layout source: PendKey is mirrored by WFP_PEND_KEY in wfp.h, which asserts the same.
-const _: () = assert!(size_of::<PendKey>() == 32);
-const _: () = assert!(core::mem::offset_of!(PendKey, flow_key) == 8);
-const _: () = assert!(core::mem::offset_of!(PendKey, filter_id) == 16);
-const _: () = assert!(core::mem::offset_of!(PendKey, callout_id) == 24);
-const _: () = assert!(core::mem::offset_of!(PendKey, layer_id) == 28);
+const _: () = assert!(size_of::<PendKey>() == 64);
+const _: () = assert!(core::mem::offset_of!(PendKey, filter_id) == 8);
+const _: () = assert!(core::mem::offset_of!(PendKey, local_address) == 16);
+const _: () = assert!(core::mem::offset_of!(PendKey, remote_address) == 32);
+const _: () = assert!(core::mem::offset_of!(PendKey, callout_id) == 48);
+const _: () = assert!(core::mem::offset_of!(PendKey, layer_id) == 52);
+const _: () = assert!(core::mem::offset_of!(PendKey, local_port) == 54);
+const _: () = assert!(core::mem::offset_of!(PendKey, remote_port) == 56);
+const _: () = assert!(core::mem::offset_of!(PendKey, protocol) == 58);
+const _: () = assert!(core::mem::offset_of!(PendKey, flags) == 59);
 
 /// Initialise a table of `capacity` entries.
 ///
@@ -188,6 +274,8 @@ pub unsafe extern "C" fn wfp_pend_init(table: *mut u8, capacity: u32) {
     let header = &mut *(table as *mut Header);
     header.capacity = if capacity > MAX_CAPACITY { MAX_CAPACITY } else { capacity };
     header.used = 0;
+    header.next = 0;
+    header.reserved = 0;
     if let Some(t) = view(table) {
         for e in t.entries.iter_mut() {
             *e = EMPTY;
@@ -202,6 +290,11 @@ pub const MAX_CAPACITY: u32 = 0xFFFE;
 /// stale handle matches again only after 2^32 reuses of one slot.
 fn make_handle(index: usize, generation: u32) -> u64 {
     ((generation as u64) << 32) | ((index as u64).wrapping_add(1) & 0xFFFF)
+}
+
+/// `a % b` without a panic path; 0 for `b == 0`.
+fn rem(a: usize, b: usize) -> usize {
+    a.checked_rem(b).unwrap_or(0)
 }
 
 fn next_generation(generation: u32) -> u32 {
@@ -225,29 +318,39 @@ impl<'a> Table<'a> {
         }
     }
 
-    fn allocate(&mut self, key: &PendKey, kind: u8, state: u8) -> u64 {
+    fn allocate(&mut self, key: &PendKey, kind: u8, state: u8, holders: u8, now: u64, lifetime: u64) -> u64 {
+        let count = self.entries.len();
+        if count == 0 {
+            return 0;
+        }
+        let start = rem(self.header.next as usize, count);
         let mut found = None;
-        for (i, e) in self.entries.iter().enumerate() {
-            if e.state == STATE_FREE {
-                found = Some(i);
-                break;
+        for step in 0..count {
+            let i = rem(start.wrapping_add(step), count);
+            if let Some(e) = self.entries.get_mut(i) {
+                if e.state != STATE_FREE && e.expired(now, lifetime) {
+                    Table::drop_hold(&mut self.header.used, e, HOLD_ENGINE);
+                }
+                if e.state == STATE_FREE {
+                    found = Some(i);
+                    break;
+                }
             }
         }
         if found.is_none() {
             // Full: reclaim a finished entry that only a polling waiter (an inbound SYN that was
-            // never retransmitted) still holds, so a SYN flood cannot exhaust the table.
-            let mut reclaimed = None;
+            // never retransmitted) still holds, so a SYN flood cannot exhaust the table. A
+            // reclaimed PERMIT only costs the peer a new classification of its retransmission.
             for (i, e) in self.entries.iter_mut().enumerate() {
                 if (e.state == STATE_COMPLETED || e.state == STATE_CANCELLED)
-                    && e.holders == HOLD_WAITER
-                    && e.waiter == 0
+                    && e.holders == HOLD_ENGINE
+                    && e.polled()
                 {
-                    Table::drop_hold(&mut self.header.used, e, HOLD_WAITER);
-                    reclaimed = Some(i);
+                    Table::drop_hold(&mut self.header.used, e, HOLD_ENGINE);
+                    found = Some(i);
                     break;
                 }
             }
-            found = reclaimed;
         }
         let index = match found {
             Some(i) => i,
@@ -256,29 +359,31 @@ impl<'a> Table<'a> {
         let generation = match self.entries.get_mut(index) {
             Some(e) => {
                 let generation = e.generation;
-                *e = Entry {
-                    key: *key,
-                    deadline: 0,
-                    waiter: 0,
-                    generation,
-                    action: 0,
-                    rights: 0,
-                    state,
-                    kind,
-                    holders: HOLD_CALLOUT,
-                    reason: REASON_NONE,
-                };
+                *e = EMPTY;
+                e.key = *key;
+                e.generation = generation;
+                e.state = state;
+                e.kind = kind;
+                e.holders = holders;
                 generation
             }
             None => return 0,
         };
         self.header.used = self.header.used.wrapping_add(1);
+        self.header.next = rem(index.wrapping_add(1), count) as u32;
         make_handle(index, generation)
     }
 
     /// Drop `hold` from `e`; free the slot (new generation) when nobody holds it any more.
     fn drop_hold(used: &mut u32, e: &mut Entry, hold: u8) {
+        if e.holders & hold == 0 {
+            return;
+        }
         e.holders &= !hold;
+        if hold == HOLD_ENGINE {
+            e.attached = 0;
+            e.waiter = 0;
+        }
         if e.holders == 0 {
             let generation = next_generation(e.generation);
             *e = EMPTY;
@@ -303,14 +408,16 @@ fn deadline_of(now: u64, timeout: u64) -> u64 {
 /// # Safety
 /// See `view`; `key` must be readable.
 #[no_mangle]
-pub unsafe extern "C" fn wfp_pend_acquire(table: *mut u8, key: *const PendKey) -> u64 {
+pub unsafe extern "C" fn wfp_pend_acquire(table: *mut u8, key: *const PendKey, now: u64, lifetime: u64) -> u64 {
     match (view(table), key.as_ref()) {
-        (Some(mut t), Some(k)) => t.allocate(k, KIND_CLASSIFY, STATE_ACQUIRED),
+        (Some(mut t), Some(k)) => t.allocate(k, KIND_CLASSIFY, STATE_ACQUIRED, HOLD_HANDLE, now, lifetime),
         _ => 0,
     }
 }
 
-/// `FwpsPendClassify0`: an acquired classify becomes pended. The engine side will wait (waiter).
+/// `FwpsPendClassify0`: an acquired classify becomes pended. The callout must now complete it,
+/// and the engine side holds it until it has read the outcome. `STATUS_FWP_CANNOT_PEND` when the
+/// caller of the classification can neither wait nor absorb.
 ///
 /// # Safety
 /// See `view`.
@@ -321,8 +428,12 @@ pub unsafe extern "C" fn wfp_pend_classify(table: *mut u8, handle: u64, now: u64
         None => return STATUS_INVALID_PARAMETER,
     };
     match t.lookup(handle) {
-        Some(e) if e.kind == KIND_CLASSIFY && e.state == STATE_ACQUIRED => {
+        Some(e) if e.kind == KIND_CLASSIFY && e.state == STATE_ACQUIRED && e.holders & HOLD_HANDLE != 0 => {
+            if e.key.flags & KEY_CAN_PEND == 0 {
+                return STATUS_FWP_CANNOT_PEND;
+            }
             e.state = STATE_PENDED;
+            e.holders |= HOLD_PEND | HOLD_ENGINE;
             e.deadline = deadline_of(now, timeout);
             STATUS_SUCCESS
         }
@@ -337,21 +448,30 @@ pub unsafe extern "C" fn wfp_pend_classify(table: *mut u8, handle: u64, now: u64
 /// # Safety
 /// See `view`; `key` must be readable.
 #[no_mangle]
-pub unsafe extern "C" fn wfp_pend_operation(table: *mut u8, key: *const PendKey, now: u64, timeout: u64) -> u64 {
+pub unsafe extern "C" fn wfp_pend_operation(
+    table: *mut u8,
+    key: *const PendKey,
+    now: u64,
+    timeout: u64,
+    lifetime: u64,
+) -> u64 {
     let (mut t, k) = match (view(table), key.as_ref()) {
         (Some(t), Some(k)) => (t, *k),
         _ => return 0,
     };
-    let handle = t.allocate(&k, KIND_OPERATION, STATE_PENDED);
+    if k.flags & KEY_CAN_PEND == 0 {
+        return 0;
+    }
+    let handle = t.allocate(&k, KIND_OPERATION, STATE_PENDED, HOLD_PEND | HOLD_ENGINE, now, lifetime);
     if let Some(e) = t.lookup(handle) {
         e.deadline = deadline_of(now, timeout);
     }
     handle
 }
 
-/// The engine side takes an interest in a pended entry (it will apply the verdict). `waiter` is
-/// an opaque cookie returned by the completing/cancelling call so the C side can signal it; 0 for
-/// a waiter that polls (the inbound SYN path).
+/// The engine side attaches its waiter to an entry it holds. `waiter` is an opaque cookie
+/// returned by the completing/cancelling call so the C side can signal it; 0 for a waiter that
+/// polls (the inbound SYN path).
 ///
 /// # Safety
 /// See `view`.
@@ -362,8 +482,8 @@ pub unsafe extern "C" fn wfp_pend_attach_waiter(table: *mut u8, handle: u64, wai
         None => return STATUS_INVALID_PARAMETER,
     };
     match t.lookup(handle) {
-        Some(e) if e.state != STATE_ACQUIRED && e.holders & HOLD_WAITER == 0 => {
-            e.holders |= HOLD_WAITER;
+        Some(e) if e.state != STATE_ACQUIRED && e.holders & HOLD_ENGINE != 0 && e.attached == 0 => {
+            e.attached = 1;
             e.waiter = waiter;
             STATUS_SUCCESS
         }
@@ -373,10 +493,10 @@ pub unsafe extern "C" fn wfp_pend_attach_waiter(table: *mut u8, handle: u64, wai
 }
 
 /// `FwpsCompleteClassify0` (`action`, `rights` from the callout's classifyOut) or
-/// `FwpsCompleteOperation0` (`action` = `ACTION_REAUTHORIZE`). Completing an operation also ends
-/// the callout's hold (its completion context is invalid afterwards); a classify handle stays
-/// held until `wfp_pend_release`. `*waiter` receives the cookie to signal (0 = none).
-/// Completing an entry that is not pended (already completed, cancelled, unknown) does nothing.
+/// `FwpsCompleteOperation0` (`action` = `ACTION_REAUTHORIZE`). Ends the callout's duty to
+/// complete; a classify handle stays valid until `wfp_pend_release`. `*waiter` receives the
+/// cookie to signal (0 = none). Completing an entry that is not pended (already completed,
+/// cancelled, unknown) changes nothing but that duty.
 ///
 /// # Safety
 /// See `view`; `waiter` may be null.
@@ -387,6 +507,7 @@ pub unsafe extern "C" fn wfp_pend_complete(
     kind: u8,
     action: u32,
     rights: u32,
+    now: u64,
     waiter: *mut usize,
 ) -> i32 {
     if let Some(w) = waiter.as_mut() {
@@ -402,22 +523,19 @@ pub unsafe extern "C" fn wfp_pend_complete(
             e.state = STATE_COMPLETED;
             e.action = action;
             e.rights = rights;
+            e.completed_at = if now == 0 { 1 } else { now };
             if let Some(w) = waiter.as_mut() {
-                if e.holders & HOLD_WAITER != 0 {
+                if e.attached != 0 {
                     *w = e.waiter;
                 }
             }
-            if kind == KIND_OPERATION {
-                // SAFETY: `used` points into the header, disjoint from the entry slice.
-                Table::drop_hold(&mut *used, e, HOLD_CALLOUT);
-            }
+            // SAFETY: `used` points into the header, disjoint from the entry slice.
+            Table::drop_hold(&mut *used, e, HOLD_PEND);
             STATUS_SUCCESS
         }
         Some(e) if e.kind == kind && e.state == STATE_CANCELLED => {
-            if kind == KIND_OPERATION && e.holders & HOLD_CALLOUT != 0 {
-                // SAFETY: as above.
-                Table::drop_hold(&mut *used, e, HOLD_CALLOUT);
-            }
+            // SAFETY: as above.
+            Table::drop_hold(&mut *used, e, HOLD_PEND);
             STATUS_CANCELLED
         }
         Some(_) => STATUS_INVALID_DEVICE_STATE,
@@ -425,9 +543,8 @@ pub unsafe extern "C" fn wfp_pend_complete(
     }
 }
 
-/// `FwpsReleaseClassifyHandle0`: the callout drops its classify handle. A handle that was
-/// acquired but never pended is freed at once. Releasing a classify that is still pended is
-/// refused (the callout must complete it first).
+/// `FwpsReleaseClassifyHandle0`: the callout drops its classify handle, in any state. A pended
+/// classify stays pended until it is completed (or cancelled), and stays valid for that.
 ///
 /// # Safety
 /// See `view`.
@@ -439,9 +556,9 @@ pub unsafe extern "C" fn wfp_pend_release(table: *mut u8, handle: u64) -> i32 {
     };
     let used = &mut t.header.used as *mut u32;
     match t.lookup(handle) {
-        Some(e) if e.kind == KIND_CLASSIFY && e.state != STATE_PENDED && e.holders & HOLD_CALLOUT != 0 => {
+        Some(e) if e.kind == KIND_CLASSIFY && e.holders & HOLD_HANDLE != 0 => {
             // SAFETY: `used` points into the header, disjoint from the entry slice.
-            Table::drop_hold(&mut *used, e, HOLD_CALLOUT);
+            Table::drop_hold(&mut *used, e, HOLD_HANDLE);
             STATUS_SUCCESS
         }
         Some(_) => STATUS_INVALID_DEVICE_STATE,
@@ -498,8 +615,33 @@ pub unsafe extern "C" fn wfp_pend_result(
     }
 }
 
-/// The waiter is done with the entry (after `wfp_pend_result` gave a final outcome, or when it
-/// gives up). Frees the slot if the callout no longer holds it.
+/// The filter and callout whose classification pended (the engine substitutes the completed
+/// verdict for that filter only when it classifies again).
+///
+/// # Safety
+/// See `view`; the out pointers may be null.
+#[no_mangle]
+pub unsafe extern "C" fn wfp_pend_origin(table: *mut u8, handle: u64, filter_id: *mut u64, callout_id: *mut u32) -> i32 {
+    let mut t = match view(table) {
+        Some(t) => t,
+        None => return STATUS_INVALID_PARAMETER,
+    };
+    match t.lookup(handle) {
+        Some(e) => {
+            if let Some(f) = filter_id.as_mut() {
+                *f = e.key.filter_id;
+            }
+            if let Some(c) = callout_id.as_mut() {
+                *c = e.key.callout_id;
+            }
+            STATUS_SUCCESS
+        }
+        None => STATUS_INVALID_HANDLE,
+    }
+}
+
+/// The engine is done with the entry (after `wfp_pend_result` gave a final outcome, or when it
+/// gives up, attached or not). Frees the slot if the callout no longer holds it.
 ///
 /// # Safety
 /// See `view`.
@@ -511,10 +653,9 @@ pub unsafe extern "C" fn wfp_pend_detach_waiter(table: *mut u8, handle: u64) -> 
     };
     let used = &mut t.header.used as *mut u32;
     match t.lookup(handle) {
-        Some(e) if e.holders & HOLD_WAITER != 0 => {
-            e.waiter = 0;
+        Some(e) if e.holders & HOLD_ENGINE != 0 => {
             // SAFETY: `used` points into the header, disjoint from the entry slice.
-            Table::drop_hold(&mut *used, e, HOLD_WAITER);
+            Table::drop_hold(&mut *used, e, HOLD_ENGINE);
             STATUS_SUCCESS
         }
         Some(_) => STATUS_INVALID_DEVICE_STATE,
@@ -523,10 +664,13 @@ pub unsafe extern "C" fn wfp_pend_detach_waiter(table: *mut u8, handle: u64) -> 
 }
 
 /// Cancel every acquired or pended entry of an endpoint (`CANCEL_BY_ENDPOINT`) or a callout
-/// (`CANCEL_BY_CALLOUT`). Pended entries become `CANCELLED`; their waiter cookies are written to
-/// `waiters` (at most `max`; the C side calls again while the return value equals `max`).
-/// For a callout that is going away its hold is dropped as well, so its stale handles can never
-/// match again once the waiter is done. Returns the number of cookies written.
+/// (`CANCEL_BY_CALLOUT`). Pended entries become `CANCELLED`; the cookies of their attached
+/// waiters are written to `waiters` (at most `max`; the C side calls again while the return value
+/// equals `max`). An engine hold that no signalled waiter carries (not attached yet, or polling)
+/// is dropped: that side fails closed when it finds the handle dead. For a callout that is going
+/// away its holds are dropped as well, and the verdicts it completed that nobody read yet are
+/// discarded, so its stale handles can never match again once the waiter is done. Returns the
+/// number of cookies written.
 ///
 /// # Safety
 /// See `view`; `waiters` must have room for `max` entries (or `max` is 0).
@@ -559,12 +703,9 @@ pub unsafe extern "C" fn wfp_pend_cancel(
         let reason = if selector == CANCEL_BY_ENDPOINT { REASON_ENDPOINT_CLOSED } else { REASON_CALLOUT_GONE };
         match e.state {
             STATE_PENDED => {
-                if e.holders & HOLD_WAITER != 0 && e.waiter != 0 {
-                    if written >= max {
+                if e.attached != 0 && e.waiter != 0 {
+                    if written >= max || waiters.is_null() {
                         // Leave this one pended; the caller loops.
-                        return written;
-                    }
-                    if waiters.is_null() {
                         return written;
                     }
                     // SAFETY: written < max and the caller gave room for max cookies.
@@ -578,44 +719,57 @@ pub unsafe extern "C" fn wfp_pend_cancel(
                 e.state = STATE_CANCELLED;
                 e.reason = reason;
             }
+            STATE_COMPLETED if selector == CANCEL_BY_CALLOUT => {
+                // A signalled waiter was notified at completion and reads this outcome instead.
+                e.state = STATE_CANCELLED;
+                e.reason = reason;
+            }
             _ => {}
         }
-        if selector == CANCEL_BY_ENDPOINT && e.holders & HOLD_WAITER != 0 && e.waiter == 0 {
-            // A polling waiter (inbound SYN) of a closed endpoint will never poll again.
+        if e.holders & HOLD_ENGINE != 0 && (e.attached == 0 || e.waiter == 0) {
             // SAFETY: `used` points into the header, disjoint from the entry slice.
-            Table::drop_hold(&mut *used, e, HOLD_WAITER);
+            Table::drop_hold(&mut *used, e, HOLD_ENGINE);
             if e.state == STATE_FREE {
                 continue;
             }
         }
-        if selector == CANCEL_BY_CALLOUT && e.holders & HOLD_CALLOUT != 0 {
-            // SAFETY: `used` points into the header, disjoint from the entry slice.
-            Table::drop_hold(&mut *used, e, HOLD_CALLOUT);
+        if selector == CANCEL_BY_CALLOUT {
+            // SAFETY: as above.
+            Table::drop_hold(&mut *used, e, HOLD_HANDLE);
+            if e.state == STATE_FREE {
+                continue;
+            }
+            // SAFETY: as above.
+            Table::drop_hold(&mut *used, e, HOLD_PEND);
         }
     }
     written
 }
 
-/// Inbound path: find the entry of a retransmitted SYN by endpoint, flow tuple and layer.
-/// Returns the handle (0 = none). The caller then uses `wfp_pend_result`/`wfp_pend_detach_waiter`.
+/// Inbound path: find the entry of a retransmitted SYN by endpoint, layer and the full flow tuple
+/// of `key`. A completed verdict older than `lifetime` (100 ns units, 0 = no limit) is discarded
+/// instead, and the SYN is classified again. Returns the handle (0 = none). The caller then uses
+/// `wfp_pend_result`/`wfp_pend_detach_waiter`.
 ///
 /// # Safety
-/// See `view`.
+/// See `view`; `key` must be readable.
 #[no_mangle]
-pub unsafe extern "C" fn wfp_pend_find(table: *mut u8, endpoint_id: u64, flow_key: u64, layer_id: u16) -> u64 {
-    let t = match view(table) {
-        Some(t) => t,
-        None => return 0,
+pub unsafe extern "C" fn wfp_pend_find(table: *mut u8, key: *const PendKey, now: u64, lifetime: u64) -> u64 {
+    let (t, k) = match (view(table), key.as_ref()) {
+        (Some(t), Some(k)) => (t, *k),
+        _ => return 0,
     };
-    for (i, e) in t.entries.iter().enumerate() {
-        if e.state != STATE_FREE
-            && e.holders & HOLD_WAITER != 0
-            && e.key.endpoint_id == endpoint_id
-            && e.key.flow_key == flow_key
-            && e.key.layer_id == layer_id
-        {
-            return make_handle(i, e.generation);
+    let used = &mut t.header.used as *mut u32;
+    for (i, e) in t.entries.iter_mut().enumerate() {
+        if e.state == STATE_FREE || e.holders & HOLD_ENGINE == 0 || !e.polled() || !e.key.same_flow(&k) {
+            continue;
         }
+        if e.expired(now, lifetime) {
+            // SAFETY: `used` points into the header, disjoint from the entry slice.
+            Table::drop_hold(&mut *used, e, HOLD_ENGINE);
+            continue;
+        }
+        return make_handle(i, e.generation);
     }
     0
 }
@@ -670,6 +824,10 @@ fn on_fatal(info: &core::panic::PanicInfo) -> ! {
 mod tests {
     use super::*;
 
+    const NULL_U32: *mut u32 = core::ptr::null_mut();
+    const NULL_U8: *mut u8 = core::ptr::null_mut();
+    const LIFE: u64 = 1000;
+
     struct Buf {
         mem: Vec<u64>,
     }
@@ -686,8 +844,46 @@ mod tests {
         }
     }
 
+    fn v4(a: [u8; 4]) -> [u8; 16] {
+        let mut out = [0u8; 16];
+        out[..4].copy_from_slice(&a);
+        out
+    }
+
+    fn tuple(endpoint: u64, remote: [u8; 4], remote_port: u16) -> PendKey {
+        PendKey {
+            endpoint_id: endpoint,
+            filter_id: 5,
+            local_address: v4([10, 0, 0, 1]),
+            remote_address: v4(remote),
+            callout_id: 9,
+            layer_id: 48,
+            local_port: 80,
+            remote_port,
+            protocol: 6,
+            flags: KEY_CAN_PEND,
+            reserved: 0,
+        }
+    }
+
     fn key(endpoint: u64, callout: u32) -> PendKey {
-        PendKey { endpoint_id: endpoint, flow_key: 77, filter_id: 5, callout_id: callout, layer_id: 48, reserved: 0 }
+        PendKey { callout_id: callout, ..tuple(endpoint, [10, 0, 0, 5], 50000) }
+    }
+
+    unsafe fn acquire(t: *mut u8, k: &PendKey) -> u64 {
+        wfp_pend_acquire(t, k, 0, LIFE)
+    }
+
+    unsafe fn operation(t: *mut u8, k: &PendKey, now: u64, timeout: u64) -> u64 {
+        wfp_pend_operation(t, k, now, timeout, LIFE)
+    }
+
+    unsafe fn complete(t: *mut u8, h: u64, kind: u8, action: u32, rights: u32, now: u64, w: &mut usize) -> i32 {
+        wfp_pend_complete(t, h, kind, action, rights, now, w)
+    }
+
+    unsafe fn state(t: *mut u8, h: u64) -> i32 {
+        wfp_pend_result(t, h, 0, NULL_U32, NULL_U32, NULL_U8)
     }
 
     #[test]
@@ -695,23 +891,26 @@ mod tests {
         let mut b = Buf::new(4);
         let t = b.ptr();
         unsafe {
-            let h = wfp_pend_acquire(t, &key(1, 9));
+            let h = acquire(t, &key(1, 9));
             assert_ne!(h, 0);
             assert_eq!(wfp_pend_classify(t, h, 100, 0), STATUS_SUCCESS);
             assert_eq!(wfp_pend_attach_waiter(t, h, 0xAB), STATUS_SUCCESS);
-            assert_eq!(wfp_pend_result(t, h, 200, core::ptr::null_mut(), core::ptr::null_mut(), core::ptr::null_mut()), STATUS_PENDING);
+            assert_eq!(state(t, h), STATUS_PENDING);
             let mut w = 0usize;
-            assert_eq!(wfp_pend_complete(t, h, KIND_CLASSIFY, 2, 1, &mut w), STATUS_SUCCESS);
+            assert_eq!(complete(t, h, KIND_CLASSIFY, 2, 1, 5, &mut w), STATUS_SUCCESS);
             assert_eq!(w, 0xAB);
             let (mut a, mut r) = (0u32, 0u32);
-            assert_eq!(wfp_pend_result(t, h, 300, &mut a, &mut r, core::ptr::null_mut()), STATUS_SUCCESS);
+            assert_eq!(wfp_pend_result(t, h, 300, &mut a, &mut r, NULL_U8), STATUS_SUCCESS);
             assert_eq!((a, r), (2, 1));
+            let (mut f, mut c) = (0u64, 0u32);
+            assert_eq!(wfp_pend_origin(t, h, &mut f, &mut c), STATUS_SUCCESS);
+            assert_eq!((f, c), (5, 9));
             assert_eq!(wfp_pend_detach_waiter(t, h), STATUS_SUCCESS);
             assert_eq!(wfp_pend_used(t), 1);
             assert_eq!(wfp_pend_release(t, h), STATUS_SUCCESS);
             assert_eq!(wfp_pend_used(t), 0);
             // the handle is dead now: every call is a no-op error
-            assert_eq!(wfp_pend_complete(t, h, KIND_CLASSIFY, 1, 0, &mut w), STATUS_INVALID_HANDLE);
+            assert_eq!(complete(t, h, KIND_CLASSIFY, 1, 0, 6, &mut w), STATUS_INVALID_HANDLE);
             assert_eq!(wfp_pend_release(t, h), STATUS_INVALID_HANDLE);
         }
     }
@@ -721,21 +920,100 @@ mod tests {
         let mut b = Buf::new(2);
         let t = b.ptr();
         unsafe {
-            let h = wfp_pend_acquire(t, &key(1, 9));
+            let h = acquire(t, &key(1, 9));
             assert_eq!(wfp_pend_release(t, h), STATUS_SUCCESS);
             assert_eq!(wfp_pend_used(t), 0);
         }
     }
 
+    /// The documented order: pend, release the handle, complete later. Nothing leaks.
     #[test]
-    fn release_while_pended_is_refused() {
+    fn release_while_pended_keeps_the_pend_and_frees_after_completion() {
         let mut b = Buf::new(2);
         let t = b.ptr();
         unsafe {
-            let h = wfp_pend_acquire(t, &key(1, 9));
-            wfp_pend_classify(t, h, 0, 0);
-            assert_eq!(wfp_pend_release(t, h), STATUS_INVALID_DEVICE_STATE);
-            assert_eq!(wfp_pend_used(t), 1);
+            let h = acquire(t, &key(1, 9));
+            assert_eq!(wfp_pend_classify(t, h, 0, 0), STATUS_SUCCESS);
+            assert_eq!(wfp_pend_attach_waiter(t, h, 0x10), STATUS_SUCCESS);
+            assert_eq!(wfp_pend_release(t, h), STATUS_SUCCESS);
+            assert_eq!(state(t, h), STATUS_PENDING); // still pended and valid
+            let mut w = 0usize;
+            assert_eq!(complete(t, h, KIND_CLASSIFY, 2, 0, 1, &mut w), STATUS_SUCCESS);
+            assert_eq!(w, 0x10);
+            assert_eq!(state(t, h), STATUS_SUCCESS);
+            assert_eq!(wfp_pend_detach_waiter(t, h), STATUS_SUCCESS);
+            assert_eq!(wfp_pend_used(t), 0); // the slot is free again
+        }
+    }
+
+    /// The table must not fill up with connections of a callout that releases after pending.
+    #[test]
+    fn release_after_pend_does_not_exhaust_the_table() {
+        let mut b = Buf::new(2);
+        let t = b.ptr();
+        unsafe {
+            for _ in 0..10 {
+                let h = acquire(t, &key(1, 9));
+                assert_ne!(h, 0);
+                assert_eq!(wfp_pend_classify(t, h, 0, 0), STATUS_SUCCESS);
+                assert_eq!(wfp_pend_release(t, h), STATUS_SUCCESS);
+                assert_eq!(wfp_pend_attach_waiter(t, h, 0x20), STATUS_SUCCESS);
+                let mut w = 0usize;
+                assert_eq!(complete(t, h, KIND_CLASSIFY, 2, 0, 1, &mut w), STATUS_SUCCESS);
+                assert_eq!(wfp_pend_detach_waiter(t, h), STATUS_SUCCESS);
+            }
+            assert_eq!(wfp_pend_used(t), 0);
+        }
+    }
+
+    /// A completion before the engine attaches its waiter is kept for the engine.
+    #[test]
+    fn completion_before_attach_keeps_the_verdict() {
+        let mut b = Buf::new(2);
+        let t = b.ptr();
+        unsafe {
+            let h = acquire(t, &key(1, 9));
+            assert_eq!(wfp_pend_classify(t, h, 0, 0), STATUS_SUCCESS);
+            let mut w = 7usize;
+            assert_eq!(complete(t, h, KIND_CLASSIFY, 2, 1, 1, &mut w), STATUS_SUCCESS);
+            assert_eq!(w, 0); // nobody to signal yet
+            assert_eq!(wfp_pend_release(t, h), STATUS_SUCCESS);
+            // the engine comes now: the handle is still valid and carries the verdict
+            assert_eq!(wfp_pend_attach_waiter(t, h, 0x30), STATUS_SUCCESS);
+            let (mut a, mut r) = (0u32, 0u32);
+            assert_eq!(wfp_pend_result(t, h, 2, &mut a, &mut r, NULL_U8), STATUS_SUCCESS);
+            assert_eq!((a, r), (2, 1));
+            assert_eq!(wfp_pend_detach_waiter(t, h), STATUS_SUCCESS);
+            assert_eq!(wfp_pend_used(t), 0);
+        }
+        // the same for a pended operation completed at once
+        let mut b = Buf::new(2);
+        let t = b.ptr();
+        unsafe {
+            let h = operation(t, &key(1, 9), 0, 0);
+            let mut w = 0usize;
+            assert_eq!(complete(t, h, KIND_OPERATION, ACTION_REAUTHORIZE, 0, 1, &mut w), STATUS_SUCCESS);
+            assert_eq!(wfp_pend_attach_waiter(t, h, 0x31), STATUS_SUCCESS);
+            let mut a = 0u32;
+            assert_eq!(wfp_pend_result(t, h, 2, &mut a, NULL_U32, NULL_U8), STATUS_SUCCESS);
+            assert_eq!(a, ACTION_REAUTHORIZE);
+            assert_eq!(wfp_pend_detach_waiter(t, h), STATUS_SUCCESS);
+            assert_eq!(wfp_pend_used(t), 0);
+        }
+    }
+
+    #[test]
+    fn cannot_pend_where_the_caller_cannot_wait() {
+        let mut b = Buf::new(2);
+        let t = b.ptr();
+        unsafe {
+            let k = PendKey { flags: 0, ..key(1, 9) };
+            let h = acquire(t, &k);
+            assert_eq!(wfp_pend_classify(t, h, 0, 0), STATUS_FWP_CANNOT_PEND);
+            assert_eq!(state(t, h), STATUS_INVALID_DEVICE_STATE); // still only acquired
+            assert_eq!(wfp_pend_release(t, h), STATUS_SUCCESS);
+            assert_eq!(operation(t, &k, 0, 0), 0);
+            assert_eq!(wfp_pend_used(t), 0);
         }
     }
 
@@ -744,9 +1022,9 @@ mod tests {
         let mut b = Buf::new(1);
         let t = b.ptr();
         unsafe {
-            let h1 = wfp_pend_acquire(t, &key(1, 9));
+            let h1 = acquire(t, &key(1, 9));
             wfp_pend_release(t, h1);
-            let h2 = wfp_pend_acquire(t, &key(2, 9));
+            let h2 = acquire(t, &key(2, 9));
             assert_ne!(h1, h2);
             assert_eq!(h1 & 0xFFFF, h2 & 0xFFFF); // same slot
             assert_eq!((h2 >> 32) as u32, ((h1 >> 32) as u32).wrapping_add(1)); // 32-bit generation
@@ -755,8 +1033,47 @@ mod tests {
             assert_eq!(wfp_pend_classify(t, h2 | 0x1_0000, 0, 0), STATUS_INVALID_HANDLE);
             let mut w = 0usize;
             assert_eq!(wfp_pend_classify(t, h1, 0, 0), STATUS_INVALID_HANDLE);
-            assert_eq!(wfp_pend_complete(t, h1, KIND_CLASSIFY, 1, 0, &mut w), STATUS_INVALID_HANDLE);
+            assert_eq!(complete(t, h1, KIND_CLASSIFY, 1, 0, 1, &mut w), STATUS_INVALID_HANDLE);
             assert_eq!(wfp_pend_classify(t, h2, 0, 0), STATUS_SUCCESS);
+        }
+    }
+
+    /// The 32-bit form keeps 21 bits of generation: a stale one matches only after 2^21 reuses.
+    #[test]
+    fn compact_form_keeps_21_generation_bits() {
+        let mut b = Buf::new(1);
+        let t = b.ptr();
+        unsafe {
+            let first = operation(t, &key(1, 9), 0, 0);
+            let stale = wfp_pend_compact(first);
+            let mut w = 0usize;
+            complete(t, first, KIND_OPERATION, ACTION_REAUTHORIZE, 0, 1, &mut w);
+            wfp_pend_detach_waiter(t, first);
+            // 2^16 generations later: a 16-bit generation would match again
+            for _ in 0..65_535u32 {
+                let h = acquire(t, &key(1, 9));
+                wfp_pend_release(t, h);
+            }
+            let live = operation(t, &key(1, 9), 0, 0);
+            assert_eq!(live & 0xFFFF, first & 0xFFFF); // same slot
+            assert_eq!((live >> 32) as u32 & 0xFFFF, (first >> 32) as u32 & 0xFFFF);
+            assert_eq!(wfp_pend_expand(t, stale), 0);
+            assert_eq!(wfp_pend_expand(t, wfp_pend_compact(live)), live);
+        }
+        assert_eq!(wfp_pend_compact((5u64 << 32) | 0x800), 0); // slot beyond 11 bits
+        assert!(MAX_COMPACT_CAPACITY >= 1024);
+    }
+
+    /// Freed slots are not handed out again first.
+    #[test]
+    fn allocation_rotates_over_free_slots() {
+        let mut b = Buf::new(4);
+        let t = b.ptr();
+        unsafe {
+            let a = acquire(t, &key(1, 9));
+            wfp_pend_release(t, a);
+            let c = acquire(t, &key(1, 9));
+            assert_ne!(a & 0xFFFF, c & 0xFFFF);
         }
     }
 
@@ -765,10 +1082,10 @@ mod tests {
         let mut b = Buf::new(2);
         let t = b.ptr();
         unsafe {
-            assert_ne!(wfp_pend_acquire(t, &key(1, 9)), 0);
-            assert_ne!(wfp_pend_operation(t, &key(1, 9), 0, 0), 0);
-            assert_eq!(wfp_pend_acquire(t, &key(1, 9)), 0);
-            assert_eq!(wfp_pend_operation(t, &key(1, 9), 0, 0), 0);
+            assert_ne!(acquire(t, &key(1, 9)), 0);
+            assert_ne!(operation(t, &key(1, 9), 0, 0), 0);
+            assert_eq!(acquire(t, &key(1, 9)), 0);
+            assert_eq!(operation(t, &key(1, 9), 0, 0), 0);
         }
     }
 
@@ -777,18 +1094,18 @@ mod tests {
         let mut b = Buf::new(2);
         let t = b.ptr();
         unsafe {
-            let h = wfp_pend_operation(t, &key(1, 9), 0, 0);
+            let h = operation(t, &key(1, 9), 0, 0);
             assert_eq!(wfp_pend_attach_waiter(t, h, 0x10), STATUS_SUCCESS);
             let mut w = 0usize;
-            assert_eq!(wfp_pend_complete(t, h, KIND_OPERATION, ACTION_REAUTHORIZE, 0, &mut w), STATUS_SUCCESS);
+            assert_eq!(complete(t, h, KIND_OPERATION, ACTION_REAUTHORIZE, 0, 1, &mut w), STATUS_SUCCESS);
             assert_eq!(w, 0x10);
             let mut a = 0u32;
-            assert_eq!(wfp_pend_result(t, h, 0, &mut a, core::ptr::null_mut(), core::ptr::null_mut()), STATUS_SUCCESS);
+            assert_eq!(wfp_pend_result(t, h, 0, &mut a, NULL_U32, NULL_U8), STATUS_SUCCESS);
             assert_eq!(a, ACTION_REAUTHORIZE);
             assert_eq!(wfp_pend_detach_waiter(t, h), STATUS_SUCCESS);
             assert_eq!(wfp_pend_used(t), 0);
             // second completion of the same context: no-op
-            assert_eq!(wfp_pend_complete(t, h, KIND_OPERATION, ACTION_REAUTHORIZE, 0, &mut w), STATUS_INVALID_HANDLE);
+            assert_eq!(complete(t, h, KIND_OPERATION, ACTION_REAUTHORIZE, 0, 2, &mut w), STATUS_INVALID_HANDLE);
         }
     }
 
@@ -797,9 +1114,9 @@ mod tests {
         let mut b = Buf::new(2);
         let t = b.ptr();
         unsafe {
-            let h = wfp_pend_operation(t, &key(1, 9), 0, 0);
+            let h = operation(t, &key(1, 9), 0, 0);
             let mut w = 0usize;
-            assert_eq!(wfp_pend_complete(t, h, KIND_CLASSIFY, 2, 0, &mut w), STATUS_INVALID_DEVICE_STATE);
+            assert_eq!(complete(t, h, KIND_CLASSIFY, 2, 0, 1, &mut w), STATUS_INVALID_DEVICE_STATE);
             assert_eq!(wfp_pend_release(t, h), STATUS_INVALID_DEVICE_STATE);
         }
     }
@@ -809,26 +1126,44 @@ mod tests {
         let mut b = Buf::new(4);
         let t = b.ptr();
         unsafe {
-            let h = wfp_pend_acquire(t, &key(7, 9));
+            let h = acquire(t, &key(7, 9));
             wfp_pend_classify(t, h, 0, 0);
             wfp_pend_attach_waiter(t, h, 0x55);
-            let other = wfp_pend_acquire(t, &key(8, 9));
+            let other = acquire(t, &key(8, 9));
             wfp_pend_classify(t, other, 0, 0);
             let mut ws = [0usize; 4];
             assert_eq!(wfp_pend_cancel(t, CANCEL_BY_ENDPOINT, 7, ws.as_mut_ptr(), 4), 1);
             assert_eq!(ws[0], 0x55);
             let mut reason = 0u8;
-            assert_eq!(wfp_pend_result(t, h, 0, core::ptr::null_mut(), core::ptr::null_mut(), &mut reason), STATUS_CANCELLED);
+            assert_eq!(wfp_pend_result(t, h, 0, NULL_U32, NULL_U32, &mut reason), STATUS_CANCELLED);
             assert_eq!(reason, REASON_ENDPOINT_CLOSED);
             wfp_pend_detach_waiter(t, h);
             // the callout completes late: refused, nothing changes, then it releases
             let mut w = 1usize;
-            assert_eq!(wfp_pend_complete(t, h, KIND_CLASSIFY, 2, 0, &mut w), STATUS_CANCELLED);
+            assert_eq!(complete(t, h, KIND_CLASSIFY, 2, 0, 1, &mut w), STATUS_CANCELLED);
             assert_eq!(w, 0);
             assert_eq!(wfp_pend_release(t, h), STATUS_SUCCESS);
             // the other endpoint is untouched
-            assert_eq!(wfp_pend_result(t, other, 0, core::ptr::null_mut(), core::ptr::null_mut(), core::ptr::null_mut()), STATUS_PENDING);
+            assert_eq!(state(t, other), STATUS_PENDING);
             assert_eq!(wfp_pend_used(t), 1);
+        }
+    }
+
+    /// The engine gave up before attaching (the endpoint closed): its hold does not leak.
+    #[test]
+    fn endpoint_close_drops_an_unattached_engine_hold() {
+        let mut b = Buf::new(2);
+        let t = b.ptr();
+        unsafe {
+            let h = acquire(t, &key(7, 9));
+            wfp_pend_classify(t, h, 0, 0);
+            wfp_pend_release(t, h);
+            assert_eq!(wfp_pend_cancel(t, CANCEL_BY_ENDPOINT, 7, core::ptr::null_mut(), 0), 0);
+            assert_eq!(wfp_pend_used(t), 1); // the callout must still complete
+            let mut w = 0usize;
+            assert_eq!(complete(t, h, KIND_CLASSIFY, 2, 0, 1, &mut w), STATUS_CANCELLED);
+            assert_eq!(wfp_pend_used(t), 0);
+            assert_eq!(wfp_pend_attach_waiter(t, h, 0x40), STATUS_INVALID_HANDLE); // fails closed
         }
     }
 
@@ -837,24 +1172,42 @@ mod tests {
         let mut b = Buf::new(4);
         let t = b.ptr();
         unsafe {
-            let h = wfp_pend_acquire(t, &key(7, 3));
+            let h = acquire(t, &key(7, 3));
             wfp_pend_classify(t, h, 0, 0);
             wfp_pend_attach_waiter(t, h, 0x66);
-            let op = wfp_pend_operation(t, &key(7, 3), 0, 0);
+            let op = operation(t, &key(7, 3), 0, 0);
             wfp_pend_attach_waiter(t, op, 0x67);
             let mut ws = [0usize; 4];
             assert_eq!(wfp_pend_cancel(t, CANCEL_BY_CALLOUT, 3, ws.as_mut_ptr(), 4), 2);
             let mut reason = 0u8;
-            assert_eq!(wfp_pend_result(t, h, 0, core::ptr::null_mut(), core::ptr::null_mut(), &mut reason), STATUS_CANCELLED);
+            assert_eq!(wfp_pend_result(t, h, 0, NULL_U32, NULL_U32, &mut reason), STATUS_CANCELLED);
             assert_eq!(reason, REASON_CALLOUT_GONE);
             wfp_pend_detach_waiter(t, h);
             wfp_pend_detach_waiter(t, op);
             assert_eq!(wfp_pend_used(t), 0);
             // completion after unload: stale handle, no-op
             let mut w = 0usize;
-            assert_eq!(wfp_pend_complete(t, h, KIND_CLASSIFY, 2, 0, &mut w), STATUS_INVALID_HANDLE);
-            assert_eq!(wfp_pend_complete(t, op, KIND_OPERATION, ACTION_REAUTHORIZE, 0, &mut w), STATUS_INVALID_HANDLE);
+            assert_eq!(complete(t, h, KIND_CLASSIFY, 2, 0, 1, &mut w), STATUS_INVALID_HANDLE);
+            assert_eq!(complete(t, op, KIND_OPERATION, ACTION_REAUTHORIZE, 0, 1, &mut w), STATUS_INVALID_HANDLE);
             assert_eq!(wfp_pend_release(t, h), STATUS_INVALID_HANDLE);
+        }
+    }
+
+    /// A completed inbound verdict nobody read yet is discarded when its callout goes away.
+    #[test]
+    fn callout_unload_discards_completed_inbound_verdicts() {
+        let mut b = Buf::new(2);
+        let t = b.ptr();
+        unsafe {
+            let k = key(4, 3);
+            let h = operation(t, &k, 0, 0);
+            wfp_pend_attach_waiter(t, h, 0);
+            let mut w = 0usize;
+            complete(t, h, KIND_OPERATION, ACTION_REAUTHORIZE, 0, 1, &mut w);
+            assert_eq!(wfp_pend_find(t, &k, 2, LIFE), h);
+            wfp_pend_cancel(t, CANCEL_BY_CALLOUT, 3, core::ptr::null_mut(), 0);
+            assert_eq!(wfp_pend_find(t, &k, 3, LIFE), 0);
+            assert_eq!(wfp_pend_used(t), 0);
         }
     }
 
@@ -864,7 +1217,7 @@ mod tests {
         let t = b.ptr();
         unsafe {
             for i in 0..3u64 {
-                let h = wfp_pend_acquire(t, &key(9, 1));
+                let h = acquire(t, &key(9, 1));
                 wfp_pend_classify(t, h, 0, 0);
                 wfp_pend_attach_waiter(t, h, 0x100 + i as usize);
             }
@@ -880,15 +1233,15 @@ mod tests {
         let mut b = Buf::new(2);
         let t = b.ptr();
         unsafe {
-            let none = wfp_pend_acquire(t, &key(1, 1));
+            let none = acquire(t, &key(1, 1));
             wfp_pend_classify(t, none, 10, 0);
             wfp_pend_attach_waiter(t, none, 1);
-            assert_eq!(wfp_pend_result(t, none, u64::MAX, core::ptr::null_mut(), core::ptr::null_mut(), core::ptr::null_mut()), STATUS_PENDING);
-            let timed = wfp_pend_operation(t, &key(1, 1), 10, 50);
+            assert_eq!(wfp_pend_result(t, none, u64::MAX, NULL_U32, NULL_U32, NULL_U8), STATUS_PENDING);
+            let timed = operation(t, &key(1, 1), 10, 50);
             wfp_pend_attach_waiter(t, timed, 2);
-            assert_eq!(wfp_pend_result(t, timed, 59, core::ptr::null_mut(), core::ptr::null_mut(), core::ptr::null_mut()), STATUS_PENDING);
+            assert_eq!(wfp_pend_result(t, timed, 59, NULL_U32, NULL_U32, NULL_U8), STATUS_PENDING);
             let mut reason = 0u8;
-            assert_eq!(wfp_pend_result(t, timed, 60, core::ptr::null_mut(), core::ptr::null_mut(), &mut reason), STATUS_CANCELLED);
+            assert_eq!(wfp_pend_result(t, timed, 60, NULL_U32, NULL_U32, &mut reason), STATUS_CANCELLED);
             assert_eq!(reason, REASON_DEADLINE);
         }
     }
@@ -898,12 +1251,55 @@ mod tests {
         let mut b = Buf::new(2);
         let t = b.ptr();
         unsafe {
-            let h = wfp_pend_operation(t, &key(4, 1), 0, 0);
-            assert_eq!(wfp_pend_find(t, 4, 77, 48), 0); // no waiter yet
+            let k = key(4, 1);
+            let h = operation(t, &k, 0, 0);
+            assert_eq!(wfp_pend_find(t, &k, 0, LIFE), 0); // no waiter yet
             wfp_pend_attach_waiter(t, h, 0);
-            assert_eq!(wfp_pend_find(t, 4, 77, 48), h);
-            assert_eq!(wfp_pend_find(t, 4, 78, 48), 0);
-            assert_eq!(wfp_pend_find(t, 5, 77, 48), 0);
+            assert_eq!(wfp_pend_find(t, &k, 0, LIFE), h);
+            assert_eq!(wfp_pend_find(t, &PendKey { remote_port: 50001, ..k }, 0, LIFE), 0);
+            assert_eq!(wfp_pend_find(t, &PendKey { endpoint_id: 5, ..k }, 0, LIFE), 0);
+            assert_eq!(wfp_pend_find(t, &PendKey { layer_id: 44, ..k }, 0, LIFE), 0);
+            // the filter and callout that pended are not part of the flow
+            assert_eq!(wfp_pend_find(t, &PendKey { filter_id: 77, callout_id: 2, ..k }, 0, LIFE), h);
+        }
+    }
+
+    /// 10.0.0.5:50000 and 11.0.0.5:(50000 ^ 0x100) produced one 64-bit flow hash before; the full
+    /// tuple tells them apart.
+    #[test]
+    fn inbound_verdict_is_not_found_by_another_peer() {
+        let mut b = Buf::new(2);
+        let t = b.ptr();
+        unsafe {
+            let victim = tuple(4, [10, 0, 0, 5], 50000);
+            let other = tuple(4, [11, 0, 0, 5], 50000 ^ 0x100);
+            let h = operation(t, &victim, 0, 0);
+            wfp_pend_attach_waiter(t, h, 0);
+            let mut w = 0usize;
+            complete(t, h, KIND_OPERATION, ACTION_REAUTHORIZE, 0, 1, &mut w);
+            assert_eq!(wfp_pend_find(t, &other, 2, LIFE), 0);
+            assert_eq!(wfp_pend_find(t, &victim, 2, LIFE), h);
+        }
+    }
+
+    /// A completed inbound verdict is kept only for the retransmission window.
+    #[test]
+    fn completed_inbound_verdict_expires() {
+        let mut b = Buf::new(2);
+        let t = b.ptr();
+        unsafe {
+            let k = key(4, 1);
+            let h = operation(t, &k, 0, 0);
+            wfp_pend_attach_waiter(t, h, 0);
+            let mut w = 0usize;
+            complete(t, h, KIND_OPERATION, ACTION_REAUTHORIZE, 0, 100, &mut w);
+            assert_eq!(wfp_pend_find(t, &k, 100 + LIFE - 1, LIFE), h);
+            assert_eq!(wfp_pend_find(t, &k, 100 + LIFE, LIFE), 0);
+            assert_eq!(wfp_pend_used(t), 0);
+            // a pended (not completed) inbound entry does not expire this way
+            let p = operation(t, &k, 0, 0);
+            wfp_pend_attach_waiter(t, p, 0);
+            assert_eq!(wfp_pend_find(t, &k, u64::MAX, LIFE), p);
         }
     }
 
@@ -913,19 +1309,20 @@ mod tests {
         let t = b.ptr();
         unsafe {
             // an inbound pend that completed but whose SYN never came back
-            let inbound = wfp_pend_operation(t, &key(4, 1), 0, 0);
+            let k = key(4, 1);
+            let inbound = operation(t, &k, 0, 0);
             wfp_pend_attach_waiter(t, inbound, 0);
             let mut w = 0usize;
-            wfp_pend_complete(t, inbound, KIND_OPERATION, ACTION_REAUTHORIZE, 0, &mut w);
+            complete(t, inbound, KIND_OPERATION, ACTION_REAUTHORIZE, 0, 1, &mut w);
             // a live outbound pend with a real waiter
-            let live = wfp_pend_acquire(t, &key(5, 1));
+            let live = acquire(t, &key(5, 1));
             wfp_pend_classify(t, live, 0, 0);
             wfp_pend_attach_waiter(t, live, 0x99);
-            let fresh = wfp_pend_acquire(t, &key(6, 1));
+            let fresh = acquire(t, &key(6, 1));
             assert_ne!(fresh, 0);
-            assert_eq!(wfp_pend_find(t, 4, 77, 48), 0); // the abandoned one is gone
-            assert_eq!(wfp_pend_result(t, live, 0, core::ptr::null_mut(), core::ptr::null_mut(), core::ptr::null_mut()), STATUS_PENDING);
-            assert_eq!(wfp_pend_acquire(t, &key(7, 1)), 0); // nothing else to reclaim
+            assert_eq!(wfp_pend_find(t, &k, 2, LIFE), 0); // the abandoned one is gone
+            assert_eq!(state(t, live), STATUS_PENDING);
+            assert_eq!(acquire(t, &key(7, 1)), 0); // nothing else to reclaim
         }
     }
 
@@ -934,12 +1331,12 @@ mod tests {
         let mut b = Buf::new(2);
         let t = b.ptr();
         unsafe {
-            let h = wfp_pend_operation(t, &key(4, 1), 0, 0);
+            let h = operation(t, &key(4, 1), 0, 0);
             wfp_pend_attach_waiter(t, h, 0);
             assert_eq!(wfp_pend_cancel(t, CANCEL_BY_ENDPOINT, 4, core::ptr::null_mut(), 0), 0);
             assert_eq!(wfp_pend_used(t), 1); // the callout still holds its completion context
             let mut w = 0usize;
-            assert_eq!(wfp_pend_complete(t, h, KIND_OPERATION, ACTION_REAUTHORIZE, 0, &mut w), STATUS_CANCELLED);
+            assert_eq!(complete(t, h, KIND_OPERATION, ACTION_REAUTHORIZE, 0, 1, &mut w), STATUS_CANCELLED);
             assert_eq!(wfp_pend_used(t), 0);
             assert_eq!(wfp_pend_layer(t, h), 0xFFFF);
         }
@@ -949,9 +1346,10 @@ mod tests {
     fn null_table_is_harmless() {
         unsafe {
             let n = core::ptr::null_mut();
-            assert_eq!(wfp_pend_acquire(n, &key(1, 1)), 0);
+            assert_eq!(wfp_pend_acquire(n, &key(1, 1), 0, LIFE), 0);
             assert_eq!(wfp_pend_classify(n, 1, 0, 0), STATUS_INVALID_PARAMETER);
             assert_eq!(wfp_pend_cancel(n, CANCEL_BY_ENDPOINT, 1, core::ptr::null_mut(), 0), 0);
+            assert_eq!(wfp_pend_find(n, &key(1, 1), 0, LIFE), 0);
         }
     }
 
@@ -963,6 +1361,7 @@ mod tests {
             assert_eq!(wfp_pend_classify(t, 0, 0, 0), STATUS_INVALID_HANDLE);
             assert_eq!(wfp_pend_classify(t, (1u64 << 32) | 99, 0, 0), STATUS_INVALID_HANDLE);
             assert_eq!(wfp_pend_release(t, u64::MAX), STATUS_INVALID_HANDLE);
+            assert_eq!(wfp_pend_origin(t, 0, core::ptr::null_mut(), NULL_U32), STATUS_INVALID_HANDLE);
         }
     }
 }

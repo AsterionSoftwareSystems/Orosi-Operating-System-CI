@@ -2569,6 +2569,20 @@ CalloutUnavailable:
             continue;
         }
 
+        if (Context != NULL && Context->Resume &&
+            Context->Verdict.FilterId == Filter->Runtime.filterId &&
+            Context->Verdict.CalloutId == Callout->Id)
+        {
+            /* Classifying again after this callout completed a pended classification: its verdict
+               stands in for calling it, once, and is arbitrated like any other callout verdict */
+            Context->Resume = FALSE;
+            Before = Action;
+            RightsBefore = Rights;
+            ClassifyOut->actionType = Context->Verdict.Action;
+            ClassifyOut->rights = Context->Verdict.Rights & Rights;
+            goto Arbitrate;
+        }
+
         KeAcquireSpinLock(&WfpLock, &OldIrql);
         if (!Callout->Registered || Callout->ClassifyFn == NULL)
         {
@@ -2602,8 +2616,8 @@ CalloutUnavailable:
         ClassifyOut->rights = Rights;
         if (Context != NULL)
         {
-            Context->CalloutId = Callout->Id;
-            Context->FilterId = Filter->Runtime.filterId;
+            Context->Key.CalloutId = Callout->Id;
+            Context->Key.FilterId = Filter->Runtime.filterId;
         }
         if (Callout->Version == 0)
         {
@@ -2627,15 +2641,24 @@ CalloutUnavailable:
 
         WfpReleaseCalloutContext(Callout, FlowContext);
 
-        if (Context != NULL && Context->Handle != 0 && WfpPendIsPended(Context))
+        if (Context != NULL && Context->Handle != 0)
         {
-            /* The callout pended its verdict: the operation is absorbed until it completes */
-            Pended = TRUE;
-            Action = FWP_ACTION_BLOCK;
-            ClassifyOut->filterId = Filter->Runtime.filterId;
-            break;
+            if (WfpPendIsPended(Context))
+            {
+                /* The callout pended its verdict: the operation is absorbed until it completes, and
+                   is then classified again with that verdict in place of this call */
+                Pended = TRUE;
+                Action = FWP_ACTION_BLOCK;
+                Rights &= ~FWPS_RIGHT_ACTION_WRITE;
+                ClassifyOut->filterId = Filter->Runtime.filterId;
+                break;
+            }
+            /* Acquired and not pended: the handle is the callout's own business, and the next
+               callout of this classification may acquire one */
+            Context->Handle = 0;
         }
 
+Arbitrate:
         if (Filter->Runtime.action.type == FWP_ACTION_CALLOUT_INSPECTION)
         {
             continue;
@@ -2675,7 +2698,9 @@ CalloutUnavailable:
     }
 
     Suppressed = FALSE;
-    if (Action == FWP_ACTION_BLOCK && !WfpModeEnforcing())
+    /* A pended classification is not a verdict: it is absorbed in either mode, and the
+     * classification after its completion decides (and is suppressed or not) */
+    if (Action == FWP_ACTION_BLOCK && !WfpModeEnforcing() && !Pended)
     {
         Suppressed = Overflow;
         for (Index = 0; Index < Count && !Suppressed; Index++)
@@ -2727,7 +2752,11 @@ CalloutUnavailable:
     /* Events fire only when a filter matched (no match = permit, no event). Overflow is
      * a distinct classification ERROR, never a no-match; a would-block records that mode
      * Off let a real block verdict through (the Off/On A/B on one image). */
-    if (Overflow)
+    if (Pended)
+    {
+        /* No event yet: the classification after the completion reports the verdict */
+    }
+    else if (Overflow)
     {
         WfpEmitClassifyEvent(WfpEventClassifyError, LayerId, ClassifyOut->filterId,
                              0, 0, 0, 0, 0, 0);

@@ -1346,10 +1346,16 @@ static inline void *NtUserGetDialogInfo( HWND hwnd )
     return (void *)NtUserCallHwnd( hwnd, NtUserCallHwnd_GetDialogInfo );
 }
 
+#ifdef __REACTOS__
+W32KAPI UINT WINAPI NtUserGetDpiForWindow( HWND hwnd );
+W32KAPI BOOL WINAPI NtUserEnableNonClientDpiScaling( HWND hwnd );
+W32KAPI BOOL WINAPI NtUserForceWindowToDpiForTest( HWND hwnd, UINT dpi );
+#else
 static inline UINT NtUserGetDpiForWindow( HWND hwnd )
 {
     return NtUserCallHwnd( hwnd, NtUserCallHwnd_GetDpiForWindow );
 }
+#endif
 
 static inline HWND NtUserGetLastActivePopup( HWND hwnd )
 {

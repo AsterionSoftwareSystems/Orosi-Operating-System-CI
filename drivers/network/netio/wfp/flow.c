@@ -431,12 +431,122 @@ WfpDatagramLayerData(
     return Data->Packet != NULL ? Data->Packet->NetBufferList : NULL;
 }
 
+PWFP_SHIM_IDENTITY
+NTAPI
+WfpShimCaptureIdentity(VOID)
+{
+    PEPROCESS Process = PsGetCurrentProcess();
+    PUNICODE_STRING ImageName = NULL;
+    PACCESS_TOKEN Token;
+    PTOKEN_USER User = NULL;
+    PWFP_SHIM_IDENTITY Identity;
+    SIZE_T PathBytes = 0, PathSpace, SidBytes = 0;
+    PWCHAR Path;
+    ULONG Index;
+
+    if (KeGetCurrentIrql() != PASSIVE_LEVEL)
+    {
+        return NULL;
+    }
+    Token = PsReferencePrimaryToken(Process);
+    if (Token == NULL)
+    {
+        return NULL;
+    }
+    if (!NT_SUCCESS(SeQueryInformationToken(Token, TokenUser, (PVOID *)&User)))
+    {
+        User = NULL;
+    }
+    if (!NT_SUCCESS(SeLocateProcessImageName(Process, &ImageName)))
+    {
+        ImageName = NULL;
+    }
+    if (ImageName != NULL && ImageName->Length != 0)
+    {
+        PathBytes = ImageName->Length + sizeof(WCHAR);
+    }
+    PathSpace = ALIGN_UP_BY(PathBytes, sizeof(ULONG_PTR));
+    if (User != NULL)
+    {
+        SidBytes = RtlLengthSid(User->User.Sid);
+    }
+
+    Identity = ExAllocatePoolWithTag(NonPagedPoolNx, sizeof(*Identity) + PathSpace + SidBytes, WFP_TAG);
+    if (Identity != NULL)
+    {
+        RtlZeroMemory(Identity, sizeof(*Identity));
+        Identity->References = 1;
+        Identity->ProcessId = PsGetCurrentProcessId();
+        if (!NT_SUCCESS(SeQuerySessionIdToken(Token, &Identity->SessionId)))
+        {
+            Identity->SessionId = 0;
+        }
+        Identity->Token = Token;
+        Token = NULL;
+        if (PathBytes != 0)
+        {
+            Path = (PWCHAR)(Identity + 1);
+            for (Index = 0; Index < ImageName->Length / sizeof(WCHAR); Index++)
+            {
+                Path[Index] = RtlDowncaseUnicodeChar(ImageName->Buffer[Index]);
+            }
+            Path[Index] = UNICODE_NULL;
+            Identity->AppId.size = (UINT32)PathBytes;
+            Identity->AppId.data = (UINT8 *)Path;
+        }
+        if (SidBytes != 0)
+        {
+            Identity->UserSid = (PSID)((PUCHAR)(Identity + 1) + PathSpace);
+            RtlCopySid((ULONG)SidBytes, Identity->UserSid, User->User.Sid);
+        }
+    }
+
+    if (Token != NULL)
+    {
+        PsDereferencePrimaryToken(Token);
+    }
+    if (User != NULL)
+    {
+        ExFreePool(User);
+    }
+    if (ImageName != NULL)
+    {
+        ExFreePool(ImageName);
+    }
+    return Identity;
+}
+
+VOID
+NTAPI
+WfpShimReferenceIdentity(
+    _In_ PWFP_SHIM_IDENTITY Identity)
+{
+    InterlockedIncrement(&Identity->References);
+}
+
+VOID
+NTAPI
+WfpShimDereferenceIdentity(
+    _In_opt_ PWFP_SHIM_IDENTITY Identity)
+{
+    if (Identity != NULL && InterlockedDecrement(&Identity->References) == 0)
+    {
+        PsDereferencePrimaryToken(Identity->Token);
+        ExFreePoolWithTag(Identity, WFP_TAG);
+    }
+}
+
+/* App id and process id of a classification: from the identity captured when the endpoint was
+   created (any IRQL, no allocation, immune to process id reuse), else by looking the process up
+   at PASSIVE_LEVEL. Release with WfpFreeProcessPath. */
 static
 BOOLEAN
 WfpGetProcessPath(
-    _In_opt_ HANDLE ProcessId,
+    _In_opt_ PWFP_SHIM_IDENTITY Identity,
+    _Inout_ PHANDLE ProcessIdInOut,
     _Out_ FWP_BYTE_BLOB *Path)
 {
+    HANDLE ProcessId = *ProcessIdInOut;
     PUNICODE_STRING ImageName = NULL;
     PEPROCESS Process;
     PWCHAR Buffer;
@@ -444,6 +554,12 @@ WfpGetProcessPath(
 
     Path->size = 0;
     Path->data = NULL;
+    if (Identity != NULL)
+    {
+        *ProcessIdInOut = Identity->ProcessId;
+        *Path = Identity->AppId;
+        return Path->data != NULL;
+    }
     if (ProcessId == NULL || KeGetCurrentIrql() != PASSIVE_LEVEL ||
         !NT_SUCCESS(PsLookupProcessByProcessId(ProcessId, &Process)))
     {
@@ -479,6 +595,18 @@ WfpGetProcessPath(
 }
 
 static
+VOID
+WfpFreeProcessPath(
+    _In_opt_ PWFP_SHIM_IDENTITY Identity,
+    _In_ FWP_BYTE_BLOB *Path)
+{
+    if (Identity == NULL && Path->data != NULL)
+    {
+        ExFreePoolWithTag(Path->data, WFP_TAG);
+    }
+}
+
+static
 BOOLEAN
 WfpClassifyFlowEstablished(
     _In_ const WFP_SHIM_FLOW *Flow,
@@ -488,6 +616,8 @@ WfpClassifyFlowEstablished(
     FWPS_INCOMING_METADATA_VALUES0 Metadata;
     FWPS_CLASSIFY_OUT0 ClassifyOut;
     FWP_BYTE_BLOB ProcessPath;
+    HANDLE ProcessId = Flow->ProcessId;
+    BOOLEAN HavePath;
     UINT64 Interface = (UINT64)Flow->InterfaceType << 48;
 
     if (WfpLayerFilters[FWPS_LAYER_ALE_FLOW_ESTABLISHED_V4] == 0)
@@ -519,12 +649,13 @@ WfpClassifyFlowEstablished(
     Metadata.flowHandle = FlowId;
     Metadata.compartmentId = WFP_COMPARTMENT_ID;
     Metadata.transportEndpointHandle = Flow->EndpointId;
-    if (Flow->ProcessId != NULL)
+    HavePath = WfpGetProcessPath(Flow->Identity, &ProcessId, &ProcessPath);
+    if (ProcessId != NULL)
     {
         Metadata.currentMetadataValues |= FWPS_METADATA_FIELD_PROCESS_ID;
-        Metadata.processId = (UINT64)(ULONG_PTR)Flow->ProcessId;
+        Metadata.processId = (UINT64)(ULONG_PTR)ProcessId;
     }
-    if (WfpGetProcessPath(Flow->ProcessId, &ProcessPath))
+    if (HavePath)
     {
         Metadata.currentMetadataValues |= FWPS_METADATA_FIELD_PROCESS_PATH;
         Metadata.processPath = &ProcessPath;
@@ -540,10 +671,7 @@ WfpClassifyFlowEstablished(
                 NULL,
                 NULL,
                 &ClassifyOut);
-    if (ProcessPath.data != NULL)
-    {
-        ExFreePoolWithTag(ProcessPath.data, WFP_TAG);
-    }
+    WfpFreeProcessPath(Flow->Identity, &ProcessPath);
     return ClassifyOut.actionType != FWP_ACTION_BLOCK;
 }
 
@@ -556,23 +684,26 @@ WfpAuthorize(
     _In_ ULONG AppIdField,
     _In_ ULONG64 EndpointId,
     _In_opt_ HANDLE ProcessId,
+    _In_opt_ PWFP_SHIM_IDENTITY Identity,
     _Inout_opt_ PWFP_CLASSIFY_CONTEXT Context)
 {
     FWPS_INCOMING_METADATA_VALUES0 Metadata;
     FWPS_CLASSIFY_OUT0 ClassifyOut;
     FWP_BYTE_BLOB ProcessPath;
+    BOOLEAN HavePath;
 
     RtlZeroMemory(&Metadata, sizeof(Metadata));
     Metadata.currentMetadataValues = FWPS_METADATA_FIELD_COMPARTMENT_ID |
                                      FWPS_METADATA_FIELD_TRANSPORT_ENDPOINT_HANDLE;
     Metadata.compartmentId = WFP_COMPARTMENT_ID;
     Metadata.transportEndpointHandle = EndpointId;
+    HavePath = WfpGetProcessPath(Identity, &ProcessId, &ProcessPath);
     if (ProcessId != NULL)
     {
         Metadata.currentMetadataValues |= FWPS_METADATA_FIELD_PROCESS_ID;
         Metadata.processId = (UINT64)(ULONG_PTR)ProcessId;
     }
-    if (WfpGetProcessPath(ProcessId, &ProcessPath))
+    if (HavePath)
     {
         Metadata.currentMetadataValues |= FWPS_METADATA_FIELD_PROCESS_PATH;
         Metadata.processPath = &ProcessPath;
@@ -587,10 +718,7 @@ WfpAuthorize(
     }
 
     WfpClassifyEx(LayerId, Values, ValueCount, &Metadata, 0, NULL, NULL, Context, &ClassifyOut);
-    if (ProcessPath.data != NULL)
-    {
-        ExFreePoolWithTag(ProcessPath.data, WFP_TAG);
-    }
+    WfpFreeProcessPath(Identity, &ProcessPath);
     return ClassifyOut.actionType != FWP_ACTION_BLOCK;
 }
 
@@ -642,6 +770,7 @@ WfpShimAuthorizeBind(
                         FWPS_FIELD_ALE_RESOURCE_ASSIGNMENT_V4_ALE_APP_ID,
                         Endpoint->EndpointId,
                         Endpoint->ProcessId,
+                        Endpoint->Identity,
                         NULL);
 }
 
@@ -678,6 +807,7 @@ WfpShimAuthorizeListen(
                         FWPS_FIELD_ALE_AUTH_LISTEN_V4_ALE_APP_ID,
                         Endpoint->EndpointId,
                         Endpoint->ProcessId,
+                        Endpoint->Identity,
                         NULL);
 }
 
@@ -716,6 +846,7 @@ WfpAuthorizeConnect(
                         FWPS_FIELD_ALE_AUTH_CONNECT_V4_ALE_APP_ID,
                         Flow->EndpointId,
                         Flow->ProcessId,
+                        Flow->Identity,
                         Context);
 }
 
@@ -753,6 +884,7 @@ WfpAuthorizeRecvAccept(
                         FWPS_FIELD_ALE_AUTH_RECV_ACCEPT_V4_ALE_APP_ID,
                         Flow->EndpointId,
                         Flow->ProcessId,
+                        Flow->Identity,
                         Context);
 }
 
@@ -1223,6 +1355,7 @@ WfpShimClassifyDatagram(
     Flow.RemotePort = Datagram->RemotePort;
     Flow.InterfaceType = Datagram->InterfaceType;
     Flow.ProcessId = Datagram->ProcessId;
+    Flow.Identity = Datagram->Identity;
     Flow.InterfaceIndex = Datagram->InterfaceIndex;
 
     if (WfpAuthorizeActive(Datagram->Outbound) && !WfpFlowExists(&Flow) &&

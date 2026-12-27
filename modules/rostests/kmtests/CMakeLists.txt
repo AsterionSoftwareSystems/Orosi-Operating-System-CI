@@ -762,6 +762,7 @@ list(APPEND KMTEST_SOURCE
     netio/wskname/wskname_user.c
     wfp/wfp_listen/wfp_listen_user.c
     wfp/wfp_pend/wfp_pend_user.c
+    wfp/wfp_ident/wfp_ident_user.c
     wfp/wfp_tcp/wfp_tcp_user.c
     wfp/wfp_udp/wfp_udp_user.c
     wfp/wfp_user/wfp_user_user.c

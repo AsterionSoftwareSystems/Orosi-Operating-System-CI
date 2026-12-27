@@ -15,6 +15,9 @@ typedef struct _WFP_SHIM_TAG
     PVOID Previous;
 } WFP_SHIM_TAG, *PWFP_SHIM_TAG;
 
+/* Who created an endpoint, captured once when it was created (opaque, reference counted) */
+typedef struct _WFP_SHIM_IDENTITY *PWFP_SHIM_IDENTITY;
+
 typedef struct _WFP_SHIM_DATAGRAM
 {
     ULONG64 EndpointId;
@@ -35,6 +38,7 @@ typedef struct _WFP_SHIM_DATAGRAM
     const VOID *Data;
     ULONG DataLength;
     WFP_SHIM_TAG Tag;
+    PWFP_SHIM_IDENTITY Identity;
 } WFP_SHIM_DATAGRAM, *PWFP_SHIM_DATAGRAM;
 
 #define WFP_SHIM_STREAM_SEND       0x1
@@ -54,6 +58,7 @@ typedef struct _WFP_SHIM_FLOW
     ULONG InterfaceType;
     HANDLE ProcessId;
     ULONG InterfaceIndex;
+    PWFP_SHIM_IDENTITY Identity;
 } WFP_SHIM_FLOW, *PWFP_SHIM_FLOW;
 
 typedef struct _WFP_SHIM_ENDPOINT
@@ -67,6 +72,7 @@ typedef struct _WFP_SHIM_ENDPOINT
     USHORT LocalPort;
     ULONG InterfaceType;
     HANDLE ProcessId;
+    PWFP_SHIM_IDENTITY Identity;
 } WFP_SHIM_ENDPOINT, *PWFP_SHIM_ENDPOINT;
 
 typedef
@@ -209,6 +215,24 @@ NTAPI
 WfpShimFinishConnectWait(
     _In_ const WFP_SHIM_FLOW *Flow,
     _Inout_ PWFP_SHIM_CONNECT_WAIT Wait);
+
+/* Captures the identity of the current process (image path, primary token, user SID, session)
+   at PASSIVE_LEVEL in the creator's context. NULL when it cannot be captured; a classification
+   then falls back to looking the process up by id. */
+PWFP_SHIM_IDENTITY
+NTAPI
+WfpShimCaptureIdentity(VOID);
+
+VOID
+NTAPI
+WfpShimReferenceIdentity(
+    _In_ PWFP_SHIM_IDENTITY Identity);
+
+/* Any IRQL up to DISPATCH_LEVEL; NULL is ignored */
+VOID
+NTAPI
+WfpShimDereferenceIdentity(
+    _In_opt_ PWFP_SHIM_IDENTITY Identity);
 
 /* The endpoint is being closed: its pended contexts fail closed and wake their waiters */
 VOID

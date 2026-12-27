@@ -707,6 +707,10 @@ NTSTATUS DispTdiListen(
           ReferenceObject(Connection->AddressFile);
 	  Connection->AddressFile->Listener->AddressFile =
 	      Connection->AddressFile;
+	  /* Inbound connections are classified as whoever listened (as on Windows) */
+	  Connection->AddressFile->Listener->WfpIdentity = Connection->WfpIdentity;
+	  if (Connection->WfpIdentity)
+	      WfpShimReferenceIdentity(Connection->WfpIdentity);
 	  NewListener = TRUE;
       }
   }

@@ -146,6 +146,21 @@ HKLM,"SOFTWARE\Clients\StartMenuInternet\IEXPLORE.EXE\DefaultIcon","",0x00020000
 HKLM,"SOFTWARE\Clients\StartMenuInternet\IEXPLORE.EXE\shell\open\command","",0x00020000,"%programfiles%\Internet Explorer\iexplore.exe"
 HKLM,"SOFTWARE\Policies",,0x00000012
 HKLM,"SOFTWARE\RegisteredApplications",,0x00000012
+; Orosi Photos (Default Apps entry; the existing defaults stay)
+HKLM,"SOFTWARE\Orosi\Photos\Capabilities","ApplicationName",0x00000000,"Orosi Photos"
+HKLM,"SOFTWARE\Orosi\Photos\Capabilities","ApplicationDescription",0x00000000,"Orosi Photo Viewer"
+HKLM,"SOFTWARE\Orosi\Photos\Capabilities","ApplicationIcon",0x00020000,"""%SystemRoot%\system32\OrosiPhotos.exe"",0"
+HKLM,"SOFTWARE\Orosi\Photos\Capabilities\FileAssociations",".jpg",0x00000000,"Orosi.Photos.Image"
+HKLM,"SOFTWARE\Orosi\Photos\Capabilities\FileAssociations",".jpeg",0x00000000,"Orosi.Photos.Image"
+HKLM,"SOFTWARE\Orosi\Photos\Capabilities\FileAssociations",".jpe",0x00000000,"Orosi.Photos.Image"
+HKLM,"SOFTWARE\Orosi\Photos\Capabilities\FileAssociations",".jfif",0x00000000,"Orosi.Photos.Image"
+HKLM,"SOFTWARE\Orosi\Photos\Capabilities\FileAssociations",".bmp",0x00000000,"Orosi.Photos.Image"
+HKLM,"SOFTWARE\Orosi\Photos\Capabilities\FileAssociations",".png",0x00000000,"Orosi.Photos.Image"
+HKLM,"SOFTWARE\Orosi\Photos\Capabilities\FileAssociations",".gif",0x00000000,"Orosi.Photos.Image"
+HKLM,"SOFTWARE\Orosi\Photos\Capabilities\FileAssociations",".tif",0x00000000,"Orosi.Photos.Image"
+HKLM,"SOFTWARE\Orosi\Photos\Capabilities\FileAssociations",".tiff",0x00000000,"Orosi.Photos.Image"
+HKLM,"SOFTWARE\Orosi\Photos\Capabilities\FileAssociations",".ico",0x00000000,"Orosi.Photos.Image"
+HKLM,"SOFTWARE\RegisteredApplications","Orosi Photos",0x00000000,"SOFTWARE\Orosi\Photos\Capabilities"
 
 ; CTF
 HKLM,"SOFTWARE\Microsoft\CTF\SystemShared",,0x00000012

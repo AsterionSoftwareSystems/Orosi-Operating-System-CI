@@ -16,6 +16,7 @@ QuickLaunchShortcuts=26, Microsoft\Internet Explorer\Quick Launch
 [ProgramShortcuts]
 %SystemRoot%\explorer.exe, %EXPLORER_TITLE%, %EXPLORER_DESC%, 1, %HOMEDRIVE%%HOMEPATH%
 %SystemRoot%\system32\rapps.exe, %RAPPS_TITLE%, %RAPPS_DESC%, 0
+%SystemRoot%\system32\OrosiPhotos.exe, %OROSIPHOTOS_TITLE%, %OROSIPHOTOS_DESC%, 0, %HOMEDRIVE%%HOMEPATH%
 %SystemRoot%\system32\terminal.exe, %LXTERM_TITLE%, %LXTERM_DESC%, 0, %HOMEDRIVE%%HOMEPATH%, -p Ubuntu, %SystemRoot%\system32\lxterm.exe
 %16422%\Internet Explorer\iexplore.exe, %IEXPLORE_TITLE%, %IEXPLORE_DESC%, 0
 
@@ -99,6 +100,8 @@ EXPLORER_TITLE=Orosi Explorer
 EXPLORER_DESC=Launch Explorer
 RAPPS_TITLE=Orosi Applications Manager
 RAPPS_TITLE_SHORT=Applications Manager
+OROSIPHOTOS_TITLE=Orosi Photos
+OROSIPHOTOS_DESC=View and edit photos
 RAPPS_DESC=Download and install various applications
 SERVMAN_TITLE=Service Manager
 SERVMAN_DESC=Launch Service Manager
@@ -562,6 +565,8 @@ EXPLORER_TITLE=Explorador de Orosi
 EXPLORER_DESC=Ejecuta una nueva ventana del explorador de archivos
 RAPPS_TITLE=Administrador de aplicaciones de Orosi
 RAPPS_TITLE_SHORT=Administrador de aplicaciones
+OROSIPHOTOS_TITLE=Orosi Photos
+OROSIPHOTOS_DESC=Ver y editar fotos
 RAPPS_DESC=Descarga e instala varias aplicaciones
 SERVMAN_TITLE=Administrador de servicios
 SERVMAN_DESC=Ejecuta el administrador de servicios

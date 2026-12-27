@@ -2105,6 +2105,7 @@ typedef struct tagGESTURECONFIG
 WINUSERAPI BOOL WINAPI GetGestureInfo(HGESTUREINFO hGestureInfo, PGESTUREINFO pGestureInfo);
 WINUSERAPI BOOL WINAPI CloseGestureInfoHandle(HGESTUREINFO hGestureInfo);
 WINUSERAPI BOOL WINAPI SetGestureConfig(HWND hwnd, DWORD dwReserved, UINT cIDs, PGESTURECONFIG pGestureConfig, UINT cbSize);
+WINUSERAPI BOOL WINAPI GetGestureConfig(HWND hwnd, DWORD dwReserved, DWORD dwFlags, PUINT pcIDs, PGESTURECONFIG pGestureConfig, UINT cbSize);
 #endif
 
 #if (_WIN32_WINNT >= 0x0400)

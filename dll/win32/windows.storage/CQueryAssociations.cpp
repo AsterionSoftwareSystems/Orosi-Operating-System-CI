@@ -345,7 +345,7 @@ HRESULT STDMETHODCALLTYPE CQueryAssociations::GetString(
             WCHAR fileDescW[41];
 
             {
-                /* The verb names its application first, as on Windows: shell\<verb>\FriendlyAppName. A host
+                /* The verb names its application first: shell\<verb>\FriendlyAppName. A host
                  * such as rundll32 would otherwise give its own name. */
                 HKEY hkeyVerb;
                 WCHAR friendly[MAX_PATH], loaded[MAX_PATH];

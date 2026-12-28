@@ -223,7 +223,7 @@ TestPermitDoesNotOverrideBlocks(
        when the callout pends again under it */
     SetBlock(WFPPEND_PEND_HIGHER_POLICY_REAUTH);
     Result = TryConnect(Listener, WFPPEND_MODE_PEND_SOFT_REPEND, &Elapsed);
-    ok(Result != 0, "a policy BLOCK in mode Off took the place of a BLOCK above it on a second pend\n");
+    ok(Result != 0, "a policy BLOCK in mode Off took the place of another filter's BLOCK on a second pend\n");
     CheckMode(WFPPEND_MODE_PEND_SOFT_REPEND);
     Sleep(1000);
 

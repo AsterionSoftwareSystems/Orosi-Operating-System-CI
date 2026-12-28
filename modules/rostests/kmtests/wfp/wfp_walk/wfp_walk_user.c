@@ -109,6 +109,29 @@ RunCase(
               ResultName(Trace.Events[Index].Result), (ULONG)Trace.Events[Index].Status);
     }
     ok(Trace.Count != 0, "%s: no callout was called\n", Name);
+
+    /* A pended operation does not end the classification: the sublayers below the pending
+       callout are still called, once, before the completion (as on Windows 11 26100) */
+    if (Case == WFPWALK_CASE_OPERATION && Result == 0)
+    {
+        ULONG Mid = 0, Low = 0;
+        BOOLEAN Completed = FALSE;
+
+        for (Index = 0; Index < Trace.Count && Index < WFPWALK_MAX_EVENTS; Index++)
+        {
+            if (Trace.Events[Index].Which == WFPWALK_COMPLETION)
+            {
+                Completed = TRUE;
+            }
+            else if (!Completed && !Trace.Events[Index].Reauthorize)
+            {
+                Mid += Trace.Events[Index].Which == WFPWALK_MID;
+                Low += Trace.Events[Index].Which == WFPWALK_LOW;
+            }
+        }
+        ok(Mid == 1 && Low == 1, "%s: below the pended operation mid was called %lu and low %lu times before "
+           "the completion, expected 1 each\n", Name, Mid, Low);
+    }
 }
 
 /* What the bind and the listen of the server socket were classified with */

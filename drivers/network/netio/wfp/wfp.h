@@ -279,8 +279,8 @@ WfpPendStoreResume(
     _In_ UINT64 Handle,
     _In_ const WFP_PEND_RESUME *Resume);
 
-VOID
-WfpPendSeal(
+BOOLEAN
+WfpPendSealUnlessPended(
     _In_ UINT64 Handle);
 
 VOID

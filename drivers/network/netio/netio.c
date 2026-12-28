@@ -1374,8 +1374,8 @@ WskBind(_In_ PWSK_SOCKET SocketParam, _In_ PSOCKADDR LocalAddress, _Reserved_ UL
 
     if (Socket->ListenRefused)
     {
-        /* Refused at an earlier bind: unusable, as for the accept event */
-        status = STATUS_INVALID_DEVICE_STATE;
+        /* Refused at an earlier bind, which still holds the address */
+        status = STATUS_ADDRESS_ALREADY_ASSOCIATED;
         goto err_out;
     }
     ta = TdiTransportAddressFromSocketAddress(LocalAddress);

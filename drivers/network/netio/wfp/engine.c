@@ -442,6 +442,7 @@ WfpCommit(VOID)
         }
     }
 
+    KeEnterCriticalRegion();   /* new classifications wait while this one does */
     WfpAcquireLockUnpinned(&OldIrql);
     for (Entry = WfpFilters.Flink; Entry != &WfpFilters; Entry = NextEntry)
     {
@@ -515,6 +516,7 @@ WfpCommit(VOID)
         Provider->State = 0;
     }
     KeReleaseSpinLock(&WfpLock, OldIrql);
+    KeLeaveCriticalRegion();
 
     for (Filter = Added; Filter != NULL; Filter = Next)
     {

@@ -8,6 +8,14 @@
 #include "wfp.h"
 #include <drivers/wfp/wfpioctl.h>
 
+#ifndef WFP_PEND_NO_RUST
+#define NDEBUG
+#include <reactos/debug.h>
+
+/* wfp/pend-rs (sd.rs): RtlValidRelativeSecurityDescriptor(Buffer, Length, 0) in Rust */
+UCHAR __cdecl wfp_sd_valid_relative(const UCHAR *Buffer, ULONG Length);
+#endif
+
 /* M3 stage 0 classify telemetry, produced in both modes for the Off/On A/B. */
 LONG64 g_WfpClassifyAtDispatch = 0;
 LONG64 g_WfpClassifyAtPassive = 0;
@@ -1313,6 +1321,7 @@ WfpValidateSecurityCondition(
     _In_ const FWPM_FILTER_CONDITION0 *Condition)
 {
     const FWP_BYTE_BLOB *Sd = Condition->conditionValue.sd;
+    BOOLEAN Valid;
 
     if (Condition->conditionValue.type != FWP_SECURITY_DESCRIPTOR_TYPE)
     {
@@ -1328,12 +1337,20 @@ WfpValidateSecurityCondition(
     {
         return STATUS_FWP_MATCH_TYPE_MISMATCH;
     }
-    if (Sd->data == NULL || Sd->size < sizeof(SECURITY_DESCRIPTOR_RELATIVE) ||
-        !RtlValidRelativeSecurityDescriptor((PSECURITY_DESCRIPTOR)Sd->data, Sd->size, 0))
+    if (Sd->data == NULL || Sd->size < sizeof(SECURITY_DESCRIPTOR_RELATIVE))
     {
         return STATUS_INVALID_PARAMETER;
     }
-    return STATUS_SUCCESS;
+    Valid = RtlValidRelativeSecurityDescriptor((PSECURITY_DESCRIPTOR)Sd->data, Sd->size, 0);
+#ifndef WFP_PEND_NO_RUST
+    /* The Rust check decides with the C one: both must accept, and a disagreement is logged */
+    if (wfp_sd_valid_relative(Sd->data, Sd->size) != (Valid ? 1 : 0))
+    {
+        DPRINT1("WFP: security descriptor condition: the Rust and C checks disagree (C %u)\n", Valid);
+        Valid = FALSE;
+    }
+#endif
+    return Valid ? STATUS_SUCCESS : STATUS_INVALID_PARAMETER;
 }
 
 static

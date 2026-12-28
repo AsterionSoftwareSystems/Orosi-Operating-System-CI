@@ -31,6 +31,7 @@
 
 /// The management device's ioctl input (device.c): checked here before it is used.
 pub mod ioctl;
+pub mod sd;
 
 use core::mem::size_of;
 

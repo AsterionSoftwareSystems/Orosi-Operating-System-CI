@@ -176,6 +176,15 @@ PrintContextTrace(
               Trace.Events[Index].Flags ? "set" : "NULL",
               Trace.Events[Index].Result == WFPWALK_RESULT_ACQUIRE ? ", acquire" : "",
               (ULONG)Trace.Events[Index].Status);
+        /* None at the ALE auth and assignment layers, for TCP or UDP (as on Windows 11 26100) */
+        if (Trace.Events[Index].LayerId == WFPWALK_LAYER_RESOURCE_ASSIGNMENT ||
+            Trace.Events[Index].LayerId == WFPWALK_LAYER_LISTEN ||
+            Trace.Events[Index].LayerId == WFPWALK_LAYER_TCP_RECV_ACCEPT ||
+            Trace.Events[Index].LayerId == WFPWALK_LAYER_CONNECT)
+        {
+            ok(Trace.Events[Index].Flags == 0, "%s: a classify context at layer %lu\n", Name,
+               Trace.Events[Index].LayerId);
+        }
     }
 }
 

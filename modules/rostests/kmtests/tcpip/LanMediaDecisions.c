@@ -187,10 +187,35 @@ TestOidFailureFatality(VOID)
     ok_eq_bool(LanIsOidFailureFatal(NdisMediumIP, OID_GEN_CURRENT_PACKET_FILTER), TRUE);
 }
 
+
+static
+VOID
+TestIfTypeFromMedium(VOID)
+{
+    /* The interface type a medium implies, as Windows reports it in
+       MIB_IF_ROW2.Type. A tunnel adapter on Windows 11 26100 running
+       WireGuard reports InterfaceType 53 with NdisMedium 19 and
+       NdisPhysicalMedium 0, so the medium alone has to decide this: there is
+       no physical medium to fall back on.
+
+       Written as literals rather than the IF_TYPE_* names on purpose, so a
+       wrong constant fails here instead of agreeing with itself. */
+    ok_eq_ulong(LanGetIfType(NdisMediumIP), 53UL);
+    ok_eq_ulong(LanGetIfType(NdisMedium802_3), 6UL);
+    ok_eq_ulong(LanGetIfType(NdisMedium802_5), 9UL);
+    ok_eq_ulong(LanGetIfType(NdisMediumFddi), 15UL);
+
+    /* Anything this layer has no answer for stays "other" rather than
+       guessing a plausible type. */
+    ok_eq_ulong(LanGetIfType(NdisMediumWan), 1UL);
+    ok_eq_ulong(LanGetIfType(NdisMediumAtm), 1UL);
+}
+
 START_TEST(LanMediaDecisions)
 {
     TestFrameTypeOnEthernet();
     TestFrameTypeOnIpMedium();
     TestIpMtu();
     TestOidFailureFatality();
+    TestIfTypeFromMedium();
 }

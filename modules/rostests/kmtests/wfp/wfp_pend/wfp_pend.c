@@ -39,14 +39,10 @@ static volatile LONG Mode;
 /* What the callouts saw for the connection of the current mode */
 static volatile LONG Classifies, Reauthorizations, MissingCompletionHandle;
 static NTSTATUS AcquireStatus, PendStatus, BogusOperationStatus, BogusClassifyStatus;
-static NTSTATUS NullOutStatus, ProbeAcquireStatus;
+static NTSTATUS ProbeAcquireStatus;
 static volatile LONG InReauth;
-static UINT64 PendedClassify;
-static UINT64 PendedFilterId;
 static HANDLE PendedOperation;
 static UINT64 LastHandle;
-static UINT64 LateHandle, LateFilterId;
-static NTSTATUS LateStatus;
 
 /* The worker completes a pended context after a delay, as a real callout would after asking
    its user-mode service */
@@ -62,7 +58,6 @@ WorkerRoutine(
     _In_ PVOID Context)
 {
     LARGE_INTEGER Delay;
-    FWPS_CLASSIFY_OUT0 Out;
 
     UNREFERENCED_PARAMETER(Context);
 
@@ -79,75 +74,24 @@ WorkerRoutine(
         }
 
         /* Long enough that the waiting side attached, except where the test wants it early */
-        Delay.QuadPart = (Mode == WFPPEND_MODE_RELEASE_FIRST || Mode == WFPPEND_MODE_REPEND_ALWAYS) ?
+        Delay.QuadPart = (Mode == WFPPEND_MODE_OPERATION_MANY || Mode == WFPPEND_MODE_REPEND_ALWAYS) ?
                          -10 * 10000LL : -300 * 10000LL;
         KeDelayExecutionThread(KernelMode, FALSE, &Delay);
 
         switch (Mode)
         {
-            case WFPPEND_MODE_CLASSIFY_PERMIT:
-            case WFPPEND_MODE_CLASSIFY_BLOCK:
-            case WFPPEND_MODE_INBOUND_CLASSIFY:
-            case WFPPEND_MODE_UDP:
-            case WFPPEND_MODE_PEND_POLICY:
-                RtlZeroMemory(&Out, sizeof(Out));
-                Out.actionType = (Mode == WFPPEND_MODE_CLASSIFY_BLOCK) ? FWP_ACTION_BLOCK : FWP_ACTION_PERMIT;
-                Out.rights = (Mode == WFPPEND_MODE_CLASSIFY_BLOCK) ? 0 : FWPS_RIGHT_ACTION_WRITE;
-                FwpsCompleteClassify0(PendedClassify, 0, &Out);
-                FwpsReleaseClassifyHandle0(PendedClassify);
-                break;
-
-            case WFPPEND_MODE_RELEASE_FIRST:
-                /* The handle was released when pending: only the completion is left */
-                RtlZeroMemory(&Out, sizeof(Out));
-                Out.actionType = FWP_ACTION_PERMIT;
-                Out.rights = FWPS_RIGHT_ACTION_WRITE;
-                FwpsCompleteClassify0(PendedClassify, 0, &Out);
-                break;
-
             case WFPPEND_MODE_OPERATION_REAUTH:
+            case WFPPEND_MODE_OPERATION_MANY:
             case WFPPEND_MODE_INBOUND_OPERATION:
             case WFPPEND_MODE_REAUTH_CANCEL:
             case WFPPEND_MODE_REPEND_ALWAYS:
-                FwpsCompleteOperation0(PendedOperation, NULL);
-                break;
-
             case WFPPEND_MODE_PEND_SOFT:
             case WFPPEND_MODE_PEND_SOFT_PERMIT:
             case WFPPEND_MODE_PEND_SOFT_REPEND:
             case WFPPEND_MODE_PEND_INSPECT:
-                /* No verdict: the engine is to reauthorize */
-                FwpsCompleteClassify0(PendedClassify, 0, NULL);
-                FwpsReleaseClassifyHandle0(PendedClassify);
-                break;
-
-            case WFPPEND_MODE_PEND_MIXED:
-                if (PendedFilterId == BlockFilterId)
-                {
-                    RtlZeroMemory(&Out, sizeof(Out));
-                    Out.actionType = FWP_ACTION_BLOCK;
-                    Out.rights = 0;
-                    FwpsCompleteClassify0(PendedClassify, 0, &Out);
-                }
-                else
-                {
-                    /* No verdict: the engine is to reauthorize */
-                    FwpsCompleteClassify0(PendedClassify, 0, NULL);
-                }
-                FwpsReleaseClassifyHandle0(PendedClassify);
-                break;
-
-            case WFPPEND_MODE_PEND_LATE:
-                /* classifyFn returned long ago: nobody would read this verdict */
-                RtlZeroMemory(&Out, sizeof(Out));
-                LateStatus = FwpsPendClassify0(LateHandle, LateFilterId, 0, &Out);
-                if (NT_SUCCESS(LateStatus))
-                {
-                    Out.actionType = FWP_ACTION_PERMIT;
-                    Out.rights = FWPS_RIGHT_ACTION_WRITE;
-                    FwpsCompleteClassify0(LateHandle, 0, &Out);
-                }
-                FwpsReleaseClassifyHandle0(LateHandle);
+            case WFPPEND_MODE_PEND_POLICY:
+                /* The engine reauthorizes */
+                FwpsCompleteOperation0(PendedOperation, NULL);
                 break;
         }
     }
@@ -167,54 +111,20 @@ Flags(
     return In->incomingValue[Field].value.uint32;
 }
 
+/* With no classify context there is no handle to take: the callout decides now */
 static
 VOID
-PendClassify(
-    _In_ const void *ClassifyContext,
-    _In_ const FWPS_FILTER3 *Filter,
-    _Inout_ FWPS_CLASSIFY_OUT0 *Out,
-    _In_ BOOLEAN Complete)
+TryAcquire(
+    _In_opt_ const void *ClassifyContext,
+    _Inout_ FWPS_CLASSIFY_OUT0 *Out)
 {
-    FWPS_CLASSIFY_OUT0 Final;
     UINT64 Handle = 0;
 
+    Out->actionType = FWP_ACTION_PERMIT;
     AcquireStatus = FwpsAcquireClassifyHandle0((void *)ClassifyContext, 0, &Handle);
-    if (!NT_SUCCESS(AcquireStatus))
-    {
-        Out->actionType = FWP_ACTION_BLOCK;
-        return;
-    }
-    PendStatus = FwpsPendClassify0(Handle, Filter->filterId, 0, Out);
-    if (!NT_SUCCESS(PendStatus))
+    if (NT_SUCCESS(AcquireStatus))
     {
         FwpsReleaseClassifyHandle0(Handle);
-        Out->actionType = FWP_ACTION_BLOCK;
-        return;
-    }
-    Out->actionType = FWP_ACTION_BLOCK;
-    Out->flags |= FWPS_CLASSIFY_OUT_FLAG_ABSORB;
-    PendedClassify = Handle;
-    PendedFilterId = Filter->filterId;
-    LastHandle = Handle;
-    if (Mode == WFPPEND_MODE_RELEASE_FIRST)
-    {
-        /* Documented order: pending keeps the context, the handle may go now */
-        FwpsReleaseClassifyHandle0(Handle);
-    }
-    else if (Mode == WFPPEND_MODE_COMPLETE_AT_ONCE)
-    {
-        /* Completed before the engine has even seen that it pended */
-        RtlZeroMemory(&Final, sizeof(Final));
-        Final.actionType = FWP_ACTION_PERMIT;
-        Final.rights = FWPS_RIGHT_ACTION_WRITE;
-        FwpsCompleteClassify0(Handle, 0, &Final);
-        FwpsReleaseClassifyHandle0(Handle);
-        return;
-    }
-    if (Complete)
-    {
-        InterlockedExchange(&WorkPending, 1);
-        KeSetEvent(&WorkerWake, IO_NO_INCREMENT, FALSE);
     }
 }
 
@@ -250,36 +160,6 @@ PendOperation(
     }
 }
 
-/* Outbound UDP: the caller cannot wait, so pending must be refused (and the datagram go on) */
-static
-VOID
-TryPendDatagram(
-    _In_ const void *ClassifyContext,
-    _In_ const FWPS_FILTER3 *Filter,
-    _Inout_ FWPS_CLASSIFY_OUT0 *Out)
-{
-    UINT64 Handle = 0;
-
-    Out->actionType = FWP_ACTION_PERMIT;
-    AcquireStatus = FwpsAcquireClassifyHandle0((void *)ClassifyContext, 0, &Handle);
-    if (!NT_SUCCESS(AcquireStatus))
-    {
-        return;
-    }
-    NullOutStatus = FwpsPendClassify0(Handle, Filter->filterId, 0, NULL);
-    PendStatus = FwpsPendClassify0(Handle, Filter->filterId, 0, Out);
-    if (NT_SUCCESS(PendStatus))
-    {
-        /* Accepted although nobody can wait: complete it so nothing stays behind */
-        PendedClassify = Handle;
-        InterlockedExchange(&WorkPending, 1);
-        KeSetEvent(&WorkerWake, IO_NO_INCREMENT, FALSE);
-        return;
-    }
-    FwpsReleaseClassifyHandle0(Handle);
-    Out->actionType = FWP_ACTION_PERMIT;
-}
-
 static
 VOID
 NTAPI
@@ -308,7 +188,7 @@ ConnectClassify(
         {
             /* Pends once more: the higher filter matches no reauthorization, so the BLOCK in
                place now is another one */
-            PendClassify(ClassifyContext, Filter, Out, TRUE);
+            PendOperation(Meta, Out, TRUE);
             return;
         }
         if (Mode == WFPPEND_MODE_PEND_SOFT || Mode == WFPPEND_MODE_PEND_INSPECT ||
@@ -338,12 +218,8 @@ ConnectClassify(
 
     switch (Mode)
     {
-        case WFPPEND_MODE_CLASSIFY_PERMIT:
-        case WFPPEND_MODE_CLASSIFY_BLOCK:
-        case WFPPEND_MODE_RELEASE_FIRST:
-        case WFPPEND_MODE_PEND_MIXED:
-        case WFPPEND_MODE_PEND_POLICY:
-            PendClassify(ClassifyContext, Filter, Out, TRUE);
+        case WFPPEND_MODE_ACQUIRE_CONNECT:
+            TryAcquire(ClassifyContext, Out);
             break;
         case WFPPEND_MODE_PEND_SOFT:
         case WFPPEND_MODE_PEND_SOFT_PERMIT:
@@ -354,38 +230,28 @@ ConnectClassify(
                 Out->actionType = FWP_ACTION_BLOCK;
                 break;
             }
-            PendClassify(ClassifyContext, Filter, Out, TRUE);
+            PendOperation(Meta, Out, TRUE);
             break;
         case WFPPEND_MODE_PEND_INSPECT:
             if (Filter->filterId == BlockFilterId)
             {
-                PendClassify(ClassifyContext, Filter, Out, TRUE);
+                PendOperation(Meta, Out, TRUE);
                 break;
             }
             Out->actionType = FWP_ACTION_BLOCK;
             break;
-        case WFPPEND_MODE_COMPLETE_AT_ONCE:
-            PendClassify(ClassifyContext, Filter, Out, FALSE);
-            break;
         case WFPPEND_MODE_NEVER:
-            PendClassify(ClassifyContext, Filter, Out, FALSE);
+            PendOperation(Meta, Out, FALSE);
             break;
         case WFPPEND_MODE_OPERATION_REAUTH:
+        case WFPPEND_MODE_OPERATION_MANY:
         case WFPPEND_MODE_REAUTH_CANCEL:
         case WFPPEND_MODE_REPEND_ALWAYS:
+        case WFPPEND_MODE_PEND_POLICY:
             PendOperation(Meta, Out, TRUE);
             break;
         case WFPPEND_MODE_UDP:
-            TryPendDatagram(ClassifyContext, Filter, Out);
-            break;
-        case WFPPEND_MODE_PEND_LATE:
-            AcquireStatus = FwpsAcquireClassifyHandle0((void *)ClassifyContext, 0, &LateHandle);
-            if (NT_SUCCESS(AcquireStatus))
-            {
-                LateFilterId = Filter->filterId;
-                InterlockedExchange(&WorkPending, 1);
-                KeSetEvent(&WorkerWake, IO_NO_INCREMENT, FALSE);
-            }
+            TryAcquire(ClassifyContext, Out);
             break;
         case WFPPEND_MODE_ACQUIRE_TWICE:
         {
@@ -420,12 +286,11 @@ AcceptClassify(
     _Inout_ FWPS_CLASSIFY_OUT0 *Out)
 {
     UNREFERENCED_PARAMETER(LayerData);
-    UNREFERENCED_PARAMETER(ClassifyContext);
     UNREFERENCED_PARAMETER(Filter);
     UNREFERENCED_PARAMETER(FlowContext);
 
     Out->actionType = FWP_ACTION_PERMIT;
-    if (Mode != WFPPEND_MODE_INBOUND_OPERATION && Mode != WFPPEND_MODE_INBOUND_CLASSIFY)
+    if (Mode != WFPPEND_MODE_INBOUND_OPERATION && Mode != WFPPEND_MODE_ACQUIRE_ACCEPT)
     {
         return;
     }
@@ -435,9 +300,9 @@ AcceptClassify(
         InterlockedIncrement(&Reauthorizations);
         return;
     }
-    if (Mode == WFPPEND_MODE_INBOUND_CLASSIFY)
+    if (Mode == WFPPEND_MODE_ACQUIRE_ACCEPT)
     {
-        PendClassify(ClassifyContext, Filter, Out, TRUE);
+        TryAcquire(ClassifyContext, Out);
         return;
     }
     PendOperation(Meta, Out, TRUE);
@@ -794,9 +659,8 @@ SetMode(
     Reauthorizations = 0;
     MissingCompletionHandle = 0;
     AcquireStatus = PendStatus = BogusOperationStatus = BogusClassifyStatus = STATUS_PENDING;
-    NullOutStatus = ProbeAcquireStatus = LateStatus = STATUS_PENDING;
+    ProbeAcquireStatus = STATUS_PENDING;
     InReauth = 0;
-    PendedClassify = 0;
     PendedOperation = NULL;
     InterlockedExchange(&Mode, NewMode);
 }
@@ -809,17 +673,17 @@ Check(
 {
     switch (Ran)
     {
-        case WFPPEND_MODE_CLASSIFY_PERMIT:
-        case WFPPEND_MODE_CLASSIFY_BLOCK:
-        case WFPPEND_MODE_NEVER:
-        case WFPPEND_MODE_RELEASE_FIRST:
-        case WFPPEND_MODE_COMPLETE_AT_ONCE:
-        case WFPPEND_MODE_INBOUND_CLASSIFY:
-            ok_eq_hex(AcquireStatus, STATUS_SUCCESS);
-            ok_eq_hex(PendStatus, STATUS_SUCCESS);
-            /* The completed verdict stands in for this callout: it is not asked again */
+        case WFPPEND_MODE_ACQUIRE_CONNECT:
+        case WFPPEND_MODE_ACQUIRE_ACCEPT:
+            /* No context, so no handle: the callout decided at once */
+            ok_eq_hex(AcquireStatus, STATUS_FWP_NULL_POINTER);
             ok_eq_long(Reauthorizations, 0L);
             ok(Classifies >= 1, "Classifies %ld\n", Classifies);
+            break;
+        case WFPPEND_MODE_NEVER:
+            ok_eq_long(MissingCompletionHandle, 0L);
+            ok_eq_hex(PendStatus, STATUS_SUCCESS);
+            ok_eq_long(Reauthorizations, 0L);
             break;
         case WFPPEND_MODE_PEND_SOFT:
         case WFPPEND_MODE_PEND_SOFT_PERMIT:
@@ -838,22 +702,13 @@ Check(
             ok_eq_long(Reauthorizations, 0L);
             break;
         case WFPPEND_MODE_PEND_POLICY:
-            /* Pended and completed although a policy BLOCK was above it */
-            ok_eq_hex(AcquireStatus, STATUS_SUCCESS);
+            /* Pended and reauthorized although a policy BLOCK was above it */
             ok_eq_hex(PendStatus, STATUS_SUCCESS);
-            ok_eq_long(Reauthorizations, 0L);
-            break;
-        case WFPPEND_MODE_PEND_MIXED:
-            /* The main filter's pend under a BLOCK it may not override was given up: nothing
-               reauthorized the operation */
-            ok_eq_hex(PendStatus, STATUS_SUCCESS);
-            ok_eq_long(Reauthorizations, 0L);
-            ok(Classifies >= 2, "Classifies %ld\n", Classifies);
+            ok_eq_long(Reauthorizations, 1L);
             break;
         case WFPPEND_MODE_UDP:
-            ok_eq_hex(AcquireStatus, STATUS_SUCCESS);
-            ok_eq_hex(NullOutStatus, STATUS_INVALID_PARAMETER);
-            ok_eq_hex(PendStatus, STATUS_FWP_CANNOT_PEND);
+            /* Nor for a datagram */
+            ok_eq_hex(AcquireStatus, STATUS_FWP_NULL_POINTER);
             break;
         case WFPPEND_MODE_REPEND_ALWAYS:
             /* The first classification and WFP_PEND_MAX_REPENDS (3) reauthorizations pended; the
@@ -861,14 +716,12 @@ Check(
             ok_eq_long(Reauthorizations, 4L);
             break;
         case WFPPEND_MODE_ACQUIRE_TWICE:
-            ok_eq_hex(AcquireStatus, STATUS_SUCCESS);
-            ok_eq_hex(ProbeAcquireStatus, STATUS_SUCCESS);
-            break;
-        case WFPPEND_MODE_PEND_LATE:
-            ok_eq_hex(AcquireStatus, STATUS_SUCCESS);
-            ok_eq_hex(LateStatus, STATUS_FWP_CANNOT_PEND);
+            /* Neither callout of the classification gets a context */
+            ok_eq_hex(AcquireStatus, STATUS_FWP_NULL_POINTER);
+            ok_eq_hex(ProbeAcquireStatus, STATUS_FWP_NULL_POINTER);
             break;
         case WFPPEND_MODE_OPERATION_REAUTH:
+        case WFPPEND_MODE_OPERATION_MANY:
         case WFPPEND_MODE_INBOUND_OPERATION:
             ok_eq_long(MissingCompletionHandle, 0L);
             ok_eq_hex(PendStatus, STATUS_SUCCESS);

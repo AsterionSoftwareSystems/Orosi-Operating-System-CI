@@ -135,8 +135,9 @@ InReauthorization(VOID)
     return KmtSendBufferToDriver(IOCTL_WFPPEND_IN_REAUTH, &Value, 0, &Length) == ERROR_SUCCESS && Value != 0;
 }
 
-/* A pended PERMIT is one callout's verdict, not the classification's: a BLOCK in a lower sublayer
-   still applies, and so does a BLOCK of a higher sublayer decided before the callout ran */
+/* A reauthorization's PERMIT is one callout's verdict, not the classification's: a BLOCK in a
+   lower sublayer still applies, and so does a BLOCK of a higher sublayer decided before the
+   callout ran */
 static
 VOID
 TestPermitDoesNotOverrideBlocks(
@@ -146,36 +147,17 @@ TestPermitDoesNotOverrideBlocks(
     int Result;
 
     SetBlock(WFPPEND_BLOCK_LOWER);
-    Result = TryConnect(Listener, WFPPEND_MODE_CLASSIFY_PERMIT, &Elapsed);
-    ok(Result != 0, "pended PERMIT overrode a BLOCK of a lower sublayer\n");
-    CheckMode(WFPPEND_MODE_CLASSIFY_PERMIT);
+    Result = TryConnect(Listener, WFPPEND_MODE_OPERATION_REAUTH, &Elapsed);
+    ok(Result != 0, "a reauthorization's PERMIT overrode a BLOCK of a lower sublayer\n");
 
     SetBlock(WFPPEND_BLOCK_HIGHER);
-    Result = TryConnect(Listener, WFPPEND_MODE_CLASSIFY_PERMIT, &Elapsed);
-    ok(Result != 0, "pended PERMIT overrode a BLOCK of a higher sublayer\n");
-    CheckMode(WFPPEND_MODE_CLASSIFY_PERMIT);
-
-    /* Classified again after a completion, a classification keeps the flags of the one that
-       pended: filters that match only a first classification still match. A completed BLOCK of
-       such a filter, above the callout ... */
-    SetBlock(WFPPEND_PEND_HIGHER_INITIAL);
-    Result = TryConnect(Listener, WFPPEND_MODE_CLASSIFY_BLOCK, &Elapsed);
-    ok(Result != 0, "completed BLOCK lost when classified again\n");
-    CheckMode(WFPPEND_MODE_CLASSIFY_BLOCK);
-
-    /* A completed BLOCK of such a filter, with the action right cleared, is final: a callout below
-       that pends and completes as a reauthorization must not bring the connection back (the
-       reauthorization would no longer match the higher filter, and its callout would permit) */
-    SetBlock(WFPPEND_PEND_HIGHER_INITIAL);
-    Result = TryConnect(Listener, WFPPEND_MODE_PEND_MIXED, &Elapsed);
-    ok(Result != 0, "a reauthorizing pend below undid a completed BLOCK\n");
-    CheckMode(WFPPEND_MODE_PEND_MIXED);
-    /* The given-up pend is still completed and released by the worker */
-    Sleep(1000);
+    Result = TryConnect(Listener, WFPPEND_MODE_OPERATION_REAUTH, &Elapsed);
+    ok(Result != 0, "a reauthorization's PERMIT overrode a BLOCK of a higher sublayer\n");
 
     /* A BLOCK the pending callout may override is not lost when the operation is then
        reauthorized and the filter that gave it does not match a reauthorization: it still blocks,
        unless the callout permits explicitly, as it could have without pending */
+    SetBlock(WFPPEND_PEND_HIGHER_INITIAL);
     Result = TryConnect(Listener, WFPPEND_MODE_PEND_SOFT, &Elapsed);
     ok(Result != 0, "a BLOCK was lost on the reauthorization after a pend below it\n");
     CheckMode(WFPPEND_MODE_PEND_SOFT);
@@ -203,11 +185,12 @@ TestPermitDoesNotOverrideBlocks(
     ok_eq_int(Result, 0);
     CheckMode(WFPPEND_MODE_PEND_POLICY);
 
-    /* ... and a static BLOCK below it, which the pend kept from being evaluated */
+    /* A BLOCK below a pended operation that matches first classifications only does not decide:
+       the reauthorization does not match it, and its callout permits (as on Windows 11 26100) */
     SetBlock(WFPPEND_BLOCK_LOWER_INITIAL);
-    Result = TryConnect(Listener, WFPPEND_MODE_CLASSIFY_PERMIT, &Elapsed);
-    ok(Result != 0, "pended PERMIT got past a BLOCK of a lower sublayer for first classifications\n");
-    CheckMode(WFPPEND_MODE_CLASSIFY_PERMIT);
+    Result = TryConnect(Listener, WFPPEND_MODE_OPERATION_REAUTH, &Elapsed);
+    ok_eq_int(Result, 0);
+    CheckMode(WFPPEND_MODE_OPERATION_REAUTH);
 
     /* Mode Off only reports a firewall policy BLOCK: a BLOCK of another filter above it still
        blocks, with or without a pend below them */
@@ -227,19 +210,13 @@ TestPermitDoesNotOverrideBlocks(
     CheckMode(WFPPEND_MODE_PEND_SOFT_REPEND);
     Sleep(1000);
 
-    /* Two filters of the pending callout, both pend and permit: each verdict is kept */
-    SetBlock(WFPPEND_PEND_HIGHER);
-    Result = TryConnect(Listener, WFPPEND_MODE_CLASSIFY_PERMIT, &Elapsed);
-    ok_eq_int(Result, 0);
-    CheckMode(WFPPEND_MODE_CLASSIFY_PERMIT);
-
     SetBlock(WFPPEND_BLOCK_NONE);
-    Result = TryConnect(Listener, WFPPEND_MODE_CLASSIFY_PERMIT, &Elapsed);
+    Result = TryConnect(Listener, WFPPEND_MODE_OPERATION_REAUTH, &Elapsed);
     ok_eq_int(Result, 0);
 }
 
-/* Releasing the classify handle right after pending (the documented order) frees the context
-   once it completes: more connections than the table has slots all get through */
+/* A pended operation's context is freed once it completes: more connections than the table has
+   slots all get through */
 static
 VOID
 TestReleaseAfterPend(
@@ -251,20 +228,20 @@ TestReleaseAfterPend(
 
     for (Index = 0; Index < 1100; Index++)
     {
-        Result = TryConnect(Listener, WFPPEND_MODE_RELEASE_FIRST, &Elapsed);
+        Result = TryConnect(Listener, WFPPEND_MODE_OPERATION_MANY, &Elapsed);
         if (Result != 0)
         {
             break;
         }
     }
-    ok(Result == 0, "connect %lu failed (%d) after releasing the handle of each pended classify\n", Index, Result);
-    CheckMode(WFPPEND_MODE_RELEASE_FIRST);
+    ok(Result == 0, "connect %lu failed (%d) after the completion of each pended operation\n", Index, Result);
+    CheckMode(WFPPEND_MODE_OPERATION_MANY);
 }
 
-/* Outbound UDP cannot wait for a verdict: pending is refused, and the datagram is delivered */
+/* No classify context for a datagram either: the callout permits, and the datagram is delivered */
 static
 VOID
-TestDatagramCannotPend(VOID)
+TestDatagramNoContext(VOID)
 {
     struct sockaddr_in Address;
     SOCKET Receiver, Sender;
@@ -365,16 +342,11 @@ START_TEST(WfpPend)
     ok(bind(Listener, (struct sockaddr *)&Server, sizeof(Server)) == 0, "bind failed: %d\n", WSAGetLastError());
     ok(listen(Listener, 4) == 0, "listen failed: %d\n", WSAGetLastError());
 
-    /* FwpsPendClassify0 completed later with PERMIT: the connect waits for it, then succeeds */
-    Result = TryConnect(Listener, WFPPEND_MODE_CLASSIFY_PERMIT, &Elapsed);
+    /* No classify context at the connect layer, so no classify handle to pend with: the
+       callout permits at once */
+    Result = TryConnect(Listener, WFPPEND_MODE_ACQUIRE_CONNECT, &Elapsed);
     ok_eq_int(Result, 0);
-    ok(Elapsed >= 250, "connect returned after %lu ms, before the completion\n", Elapsed);
-    CheckMode(WFPPEND_MODE_CLASSIFY_PERMIT);
-
-    /* Completed later with BLOCK: the connect fails */
-    Result = TryConnect(Listener, WFPPEND_MODE_CLASSIFY_BLOCK, &Elapsed);
-    ok(Result != 0, "connect succeeded although the pended verdict was BLOCK\n");
-    CheckMode(WFPPEND_MODE_CLASSIFY_BLOCK);
+    CheckMode(WFPPEND_MODE_ACQUIRE_CONNECT);
 
     /* FwpsPendOperation0 + FwpsCompleteOperation0: the engine reauthorizes, the callout permits */
     Result = TryConnect(Listener, WFPPEND_MODE_OPERATION_REAUTH, &Elapsed);
@@ -389,18 +361,7 @@ START_TEST(WfpPend)
     /* M1: a completed PERMIT is arbitrated with the other filters */
     TestPermitDoesNotOverrideBlocks(Listener);
 
-    /* Completed before the engine saw the pend: the verdict is kept for it */
-    Result = TryConnect(Listener, WFPPEND_MODE_COMPLETE_AT_ONCE, &Elapsed);
-    ok_eq_int(Result, 0);
-    CheckMode(WFPPEND_MODE_COMPLETE_AT_ONCE);
-
-    /* Pending after classifyFn returned is refused; the connection stays open meanwhile, so the
-       handle is not cancelled with its endpoint first */
-    Result = TryConnectHold(Listener, WFPPEND_MODE_PEND_LATE, 1000, &Elapsed);
-    ok_eq_int(Result, 0);
-    CheckMode(WFPPEND_MODE_PEND_LATE);
-
-    /* A second callout of the same classification can acquire a handle */
+    /* Nor does a second callout of the same classification get a context */
     Result = TryConnect(Listener, WFPPEND_MODE_ACQUIRE_TWICE, &Elapsed);
     ok_eq_int(Result, 0);
     CheckMode(WFPPEND_MODE_ACQUIRE_TWICE);
@@ -410,13 +371,13 @@ START_TEST(WfpPend)
     ok(Result != 0, "connect succeeded although every classification pended\n");
     CheckMode(WFPPEND_MODE_REPEND_ALWAYS);
 
-    /* Inbound FwpsPendClassify0 completed with PERMIT: applied to the retransmitted SYN */
-    Result = TryConnect(Listener, WFPPEND_MODE_INBOUND_CLASSIFY, &Elapsed);
+    /* Nor does the receive accept layer give a context */
+    Result = TryConnect(Listener, WFPPEND_MODE_ACQUIRE_ACCEPT, &Elapsed);
     ok_eq_int(Result, 0);
-    CheckMode(WFPPEND_MODE_INBOUND_CLASSIFY);
+    CheckMode(WFPPEND_MODE_ACQUIRE_ACCEPT);
 
     TestCancelDuringReauthorization();
-    TestDatagramCannotPend();
+    TestDatagramNoContext();
     /* Last of the cases with the callout registered: on an engine that leaks contexts it fills the table */
     TestReleaseAfterPend(Listener);
 

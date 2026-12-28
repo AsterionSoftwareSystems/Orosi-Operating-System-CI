@@ -18,30 +18,26 @@
 #define IOCTL_WFPPEND_IN_REAUTH  8   /* out ULONG: the connect callout is inside a reauthorization */
 
 #define WFPPEND_MODE_NONE              0
-#define WFPPEND_MODE_CLASSIFY_PERMIT   1  /* FwpsPendClassify0, completed later with PERMIT */
-#define WFPPEND_MODE_CLASSIFY_BLOCK    2  /* FwpsPendClassify0, completed later with BLOCK */
+/* The ALE auth layers give no classify context (as Windows 11 26100): no FwpsPendClassify0 there */
+#define WFPPEND_MODE_ACQUIRE_CONNECT   1  /* AUTH_CONNECT: FwpsAcquireClassifyHandle0 fails, the callout permits */
 #define WFPPEND_MODE_OPERATION_REAUTH  3  /* FwpsPendOperation0, completed later; reauthorized */
-#define WFPPEND_MODE_NEVER             4  /* pended and never completed by the callout */
+#define WFPPEND_MODE_NEVER             4  /* FwpsPendOperation0, never completed by the callout */
 #define WFPPEND_MODE_INBOUND_OPERATION 5  /* RECV_ACCEPT: FwpsPendOperation0, completed later */
 #define WFPPEND_MODE_CANNOT_PEND       6  /* bad handles are refused */
-#define WFPPEND_MODE_RELEASE_FIRST     7  /* handle released right after pending, completed later */
-#define WFPPEND_MODE_COMPLETE_AT_ONCE  8  /* pended and completed (PERMIT) before classifyFn returns */
-#define WFPPEND_MODE_UDP               9  /* outbound UDP: pending must fail with CANNOT_PEND */
+#define WFPPEND_MODE_OPERATION_MANY    7  /* FwpsPendOperation0, completed 10 ms later; reauthorized */
+#define WFPPEND_MODE_UDP               9  /* outbound UDP: FwpsAcquireClassifyHandle0 fails, the callout permits */
 #define WFPPEND_MODE_REAUTH_CANCEL     10 /* reauthorization takes 1 s, then pends for ever */
 #define WFPPEND_MODE_REPEND_ALWAYS     11 /* every classification pends an operation, completed at once */
-#define WFPPEND_MODE_ACQUIRE_TWICE     12 /* a second callout of the same classify acquires a handle */
-#define WFPPEND_MODE_INBOUND_CLASSIFY  13 /* RECV_ACCEPT: FwpsPendClassify0, completed later with PERMIT */
-#define WFPPEND_MODE_PEND_LATE         14 /* acquire, return; FwpsPendClassify0 later from the worker */
-#define WFPPEND_MODE_PEND_MIXED        15 /* with WFPPEND_PEND_HIGHER_INITIAL: the higher filter completes
-                                             BLOCK (rights cleared), the main one a reauthorization */
+#define WFPPEND_MODE_ACQUIRE_TWICE     12 /* a second callout of the same classify tries to acquire a handle */
+#define WFPPEND_MODE_ACQUIRE_ACCEPT    13 /* RECV_ACCEPT: FwpsAcquireClassifyHandle0 fails, the callout permits */
 #define WFPPEND_MODE_PEND_SOFT         16 /* with WFPPEND_PEND_HIGHER_INITIAL: the higher filter returns BLOCK
-                                             keeping the right; the main one pends, completes as a
-                                             reauthorization and then returns CONTINUE */
+                                             keeping the right; the main one pends the operation and then
+                                             returns CONTINUE on the reauthorization */
 #define WFPPEND_MODE_PEND_SOFT_PERMIT  17 /* the same, and the main one then permits */
 #define WFPPEND_MODE_PEND_INSPECT      18 /* with WFPPEND_INSPECT_LOWER: the main filter returns BLOCK keeping
-                                             the right, the inspection filter pends (reauthorization);
+                                             the right, the inspection filter pends the operation;
                                              CONTINUE from both when reauthorized */
-#define WFPPEND_MODE_PEND_POLICY       19 /* with WFPPEND_POLICY_HIGHER: pended, completed with PERMIT */
+#define WFPPEND_MODE_PEND_POLICY       19 /* with WFPPEND_POLICY_HIGHER: pends the operation, then permits */
 #define WFPPEND_MODE_PEND_SOFT_REPEND  20 /* as WFPPEND_MODE_PEND_SOFT, but the main one pends again on the
                                              first reauthorization and returns CONTINUE on the second */
 

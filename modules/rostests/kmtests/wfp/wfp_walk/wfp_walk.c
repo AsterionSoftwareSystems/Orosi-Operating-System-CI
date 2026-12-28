@@ -124,6 +124,13 @@ WorkerRoutine(
             FwpsCompleteOperation0(PendedOperation, NULL);
             if (LowerOperation != NULL)
             {
+                if (Case == WFPWALK_CASE_TWO_PENDS)
+                {
+                    /* Does the connection wait for this one too */
+                    Delay.QuadPart = -1500 * 10000LL;
+                    KeDelayExecutionThread(KernelMode, FALSE, &Delay);
+                    Record(WFPWALK_COMPLETION, 0, 1, 0, STATUS_SUCCESS);
+                }
                 FwpsCompleteOperation0(LowerOperation, NULL);
                 LowerOperation = NULL;
             }
@@ -232,7 +239,8 @@ MidClassify(
     UNREFERENCED_PARAMETER(ClassifyContext);
     UNREFERENCED_PARAMETER(Filter);
     UNREFERENCED_PARAMETER(FlowContext);
-    if (Case == WFPWALK_CASE_LOWER && !(Flags(In) & FWP_CONDITION_FLAG_IS_REAUTHORIZE))
+    if ((Case == WFPWALK_CASE_LOWER || Case == WFPWALK_CASE_TWO_PENDS) &&
+        !(Flags(In) & FWP_CONDITION_FLAG_IS_REAUTHORIZE))
     {
         /* Below a pended operation: may it be pended again */
         Status = (Meta->currentMetadataValues & FWPS_METADATA_FIELD_COMPLETION_HANDLE) ?

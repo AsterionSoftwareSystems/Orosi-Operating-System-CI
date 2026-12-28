@@ -16,6 +16,8 @@
 #define WFPWALK_CASE_CLASSIFY   2   /* high callout: FwpsPendClassify0, FwpsCompleteClassify0 PERMIT 300 ms later */
 #define WFPWALK_CASE_LOWER      3   /* as WFPWALK_CASE_OPERATION; below it mid tries FwpsPendOperation0 and low
                                        returns BLOCK, both on the first classification only */
+#define WFPWALK_CASE_TWO_PENDS  4   /* high pends the operation and mid pends it again; the worker
+                                       completes high's, then mid's 1.5 s later */
 
 #define WFPWALK_SERVER_PORT     47361
 #define WFPWALK_UDP_PORT        47362   /* a datagram to it: the contexts at the UDP ALE layers */

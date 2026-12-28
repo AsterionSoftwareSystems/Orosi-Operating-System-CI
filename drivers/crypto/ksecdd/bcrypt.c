@@ -1368,7 +1368,13 @@ BCryptEncrypt(
         if (OutputSize < InputSize)
             return STATUS_BUFFER_TOO_SMALL;
 
-        ExAcquireFastMutex(&Key->Lock);
+        /*
+         * No lock here. SymCryptGcmEncrypt reads a const expanded key and
+         * keeps its running state on the stack, so concurrent calls on one key
+         * are safe, and this is reachable at DISPATCH_LEVEL through
+         * BCRYPT_PROV_DISPATCH, where a FAST_MUTEX would bugcheck. The CBC
+         * path keeps its lock because it mutates Data.Aes.Vector.
+         */
         SymCryptGcmEncrypt(&Key->Data.Aes.GcmKey,
                            ModeInfo->pbNonce,
                            ModeInfo->cbNonce,
@@ -1379,7 +1385,6 @@ BCryptEncrypt(
                            InputSize,
                            ModeInfo->pbTag,
                            ModeInfo->cbTag);
-        ExReleaseFastMutex(&Key->Lock);
         return STATUS_SUCCESS;
     }
 
@@ -1638,7 +1643,7 @@ BCryptDecrypt(
         if (OutputSize < InputSize)
             return STATUS_BUFFER_TOO_SMALL;
 
-        ExAcquireFastMutex(&Key->Lock);
+        /* No lock, for the same reason as the encrypt path above. */
         Error = SymCryptGcmDecrypt(&Key->Data.Aes.GcmKey,
                                    ModeInfo->pbNonce,
                                    ModeInfo->cbNonce,
@@ -1649,7 +1654,6 @@ BCryptDecrypt(
                                    InputSize,
                                    ModeInfo->pbTag,
                                    ModeInfo->cbTag);
-        ExReleaseFastMutex(&Key->Lock);
 
         if (Error == SYMCRYPT_AUTHENTICATION_FAILURE)
         {

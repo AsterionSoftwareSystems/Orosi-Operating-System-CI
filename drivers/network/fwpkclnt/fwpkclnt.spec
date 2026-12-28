@@ -229,7 +229,7 @@
 @ stub FwpsProxiedEndpointRegisterForExitingEndpoint
 @ stub FwpsProxiedEndpointUnRegisterForExitingEndpoint
 @ stub FwpsProxiedEndpointWasRedirectedToProxy
-@ stdcall FwpsQueryConnectionRedirectState0(ptr ptr ptr)
+@ stdcall FwpsQueryConnectionRedirectState0(ptr ptr ptr) netio.FwpsQueryConnectionRedirectState0
 @ stub FwpsQueryConnectionSioFormatRedirectRecords0
 @ stub FwpsQueryOutstandingNbls0
 @ stub FwpsReassembleForwardFragmentGroup0

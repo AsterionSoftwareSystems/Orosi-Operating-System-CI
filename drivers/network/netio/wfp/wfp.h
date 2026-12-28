@@ -265,7 +265,23 @@ typedef struct _WFP_CLASSIFY_CONTEXT
     const WFP_PEND_RESUME *Resume;
     UINT64 StandingBlock;       /* out: the BLOCK in place when the callout pended, 0 = none */
     struct _WFP_CONNECT_REDIRECT *Redirect;  /* ALE_CONNECT_REDIRECT_V4 only, while it is classified */
+    struct _WFP_REDIRECT_RECORDS *RedirectRecords;  /* ALE_AUTH_CONNECT_V4: the connection's, NULL = none */
 } WFP_CLASSIFY_CONTEXT, *PWFP_CLASSIFY_CONTEXT;
+
+/* The redirect records of a connection that a callout redirected with a target process, as
+   FwpsQueryConnectionRedirectState0 reads them at ALE_AUTH_CONNECT_V4. Kept until the endpoint
+   closes; a classify holds a reference while it runs. */
+typedef struct _WFP_REDIRECT_RECORDS
+{
+    LIST_ENTRY Link;
+    ULONG Magic;
+    LONG RefCount;
+    UINT64 EndpointId;
+    HANDLE RedirectHandle;              /* localRedirectHandle of the applied request */
+    PVOID RedirectContext;              /* localRedirectContext of the applied request, owned here */
+} WFP_REDIRECT_RECORDS, *PWFP_REDIRECT_RECORDS;
+
+#define WFP_REDIRECT_RECORDS_MAGIC 0x72526657 /* 'WfRr' */
 
 /* The connect request of one ALE_CONNECT_REDIRECT_V4 classification, which a callout may acquire
    and apply while its classifyFn runs */
@@ -279,6 +295,23 @@ typedef struct _WFP_CONNECT_REDIRECT
     ULONG TargetPid;                    /* localRedirectTargetPID of the applied request */
     SOCKADDR_STORAGE Remote;            /* remoteAddressAndPort of the applied request */
 } WFP_CONNECT_REDIRECT, *PWFP_CONNECT_REDIRECT;
+
+VOID
+WfpRedirectRecordsCreate(
+    _Inout_ struct _WFP_CONNECT_REDIRECT *Redirect,
+    _In_ UINT64 EndpointId);
+
+PWFP_REDIRECT_RECORDS
+WfpRedirectRecordsFind(
+    _In_ UINT64 EndpointId);
+
+VOID
+WfpRedirectRecordsRelease(
+    _In_opt_ PWFP_REDIRECT_RECORDS Records);
+
+VOID
+WfpRedirectRecordsClose(
+    _In_ UINT64 EndpointId);
 
 VOID
 WfpRedirectBegin(

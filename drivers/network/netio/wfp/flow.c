@@ -265,6 +265,7 @@ WfpShimEndpointClosed(
     _In_ ULONG64 EndpointId)
 {
     WfpPendCancelEndpoint(EndpointId);
+    WfpRedirectRecordsClose(EndpointId);
     if (!IsListEmpty(&WfpFlows))
     {
         WfpDeleteFlows(EndpointId);
@@ -952,6 +953,11 @@ WfpAuthorize(
         Metadata.currentMetadataValues |= FWPS_METADATA_FIELD_COMPLETION_HANDLE;
         Metadata.completionHandle = Context;
     }
+    if (Context != NULL && Context->RedirectRecords != NULL)
+    {
+        Metadata.currentMetadataValues |= FWPS_METADATA_FIELD_REDIRECT_RECORD_HANDLE;
+        Metadata.redirectRecords = Context->RedirectRecords;
+    }
 
     WfpClassifyEx(LayerId, Values, ValueCount, &Metadata, 0, NULL, NULL, Context, &ClassifyOut);
     WfpFreeProcessPath(Identity, &ProcessPath);
@@ -1116,6 +1122,7 @@ WfpAuthorizeConnect(
 {
     FWPS_INCOMING_VALUE0 Values[FWPS_FIELD_ALE_AUTH_CONNECT_V4_MAX];
     UINT64 Interface = (UINT64)Flow->InterfaceType << 48;
+    BOOLEAN Permitted;
 
     RtlZeroMemory(Values, sizeof(Values));
     WfpSetValue32(&Values[FWPS_FIELD_ALE_AUTH_CONNECT_V4_IP_LOCAL_ADDRESS], Flow->LocalAddress);
@@ -1136,15 +1143,27 @@ WfpAuthorizeConnect(
     WfpSetValue32(&Values[FWPS_FIELD_ALE_AUTH_CONNECT_V4_SUB_INTERFACE_INDEX], 0);
     WfpSetValue32(&Values[FWPS_FIELD_ALE_AUTH_CONNECT_V4_COMPARTMENT_ID], WFP_COMPARTMENT_ID);
 
-    return WfpAuthorize(FWPS_LAYER_ALE_AUTH_CONNECT_V4,
-                        Values,
-                        FWPS_FIELD_ALE_AUTH_CONNECT_V4_MAX,
-                        FWPS_FIELD_ALE_AUTH_CONNECT_V4_ALE_APP_ID,
-                        FWPS_FIELD_ALE_AUTH_CONNECT_V4_ALE_USER_ID,
-                        Flow->EndpointId,
-                        Flow->ProcessId,
-                        Flow->Identity,
-                        Context);
+    /* A connection redirected with a target process carries its redirect records here (as on
+       Windows 11 26100) */
+    if (Context != NULL)
+    {
+        Context->RedirectRecords = WfpRedirectRecordsFind(Flow->EndpointId);
+    }
+    Permitted = WfpAuthorize(FWPS_LAYER_ALE_AUTH_CONNECT_V4,
+                             Values,
+                             FWPS_FIELD_ALE_AUTH_CONNECT_V4_MAX,
+                             FWPS_FIELD_ALE_AUTH_CONNECT_V4_ALE_APP_ID,
+                             FWPS_FIELD_ALE_AUTH_CONNECT_V4_ALE_USER_ID,
+                             Flow->EndpointId,
+                             Flow->ProcessId,
+                             Flow->Identity,
+                             Context);
+    if (Context != NULL)
+    {
+        WfpRedirectRecordsRelease(Context->RedirectRecords);
+        Context->RedirectRecords = NULL;
+    }
+    return Permitted;
 }
 
 static
@@ -1260,8 +1279,17 @@ WfpClassifyConnectRedirect(
                        Flow->ProcessId,
                        Flow->Identity,
                        &Context);
-    WfpRedirectEnd(&Redirect);
     Pended = Context.Handle != 0 && WfpPendIsPended(&Context);
+    if (Target != NULL && !Pended && Redirect.Applied && Redirect.TargetPid != 0 &&
+        Redirect.Remote.ss_family == AF_INET)
+    {
+        WfpRedirectRecordsCreate(&Redirect, Flow->EndpointId);
+    }
+    else
+    {
+        WfpRedirectRecordsClose(Flow->EndpointId);
+    }
+    WfpRedirectEnd(&Redirect);
     /* A classify that also pended waits for its completion as before */
     *Denied = !Pended && Redirect.Applied && Redirect.TargetPid == 0;
     if (Target != NULL && !Pended && Redirect.Applied && Redirect.TargetPid != 0 &&

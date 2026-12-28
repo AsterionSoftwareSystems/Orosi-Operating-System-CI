@@ -53,6 +53,89 @@ ResultName(
 
 /* WFPWALK_CASE_REDIRECT_WRITE: where the redirected connection goes */
 static SOCKET RedirectListener = INVALID_SOCKET;
+/* WFPWALK_CASE_WRITE_OTHER*: the second process, listening on WFPWALK_OTHER_PORT */
+static ULONG ChildPid;
+
+static
+VOID
+RunCase(
+    _In_ SOCKET Listener,
+    _In_ const struct sockaddr_in *Server,
+    _In_ ULONG Case,
+    _In_ PCSTR Name);
+
+/* Starts wfpwalk_child.exe, next to kmtest.exe, and waits until it listens */
+static
+BOOLEAN
+StartChild(
+    _Out_ PPROCESS_INFORMATION Process)
+{
+    WCHAR Image[MAX_PATH], Command[MAX_PATH + 16];
+    STARTUPINFOW Startup;
+    HANDLE Ready;
+    PWCHAR Name;
+    DWORD Length;
+    BOOLEAN Started = FALSE;
+
+    ZeroMemory(Process, sizeof(*Process));
+    Length = GetModuleFileNameW(NULL, Image, MAX_PATH);
+    Name = (Length != 0 && Length < MAX_PATH) ? wcsrchr(Image, L'\\') : NULL;
+    if (Name == NULL)
+    {
+        ok(0, "GetModuleFileNameW failed: %lu\n", GetLastError());
+        return FALSE;
+    }
+    Name[1] = UNICODE_NULL;
+    _snwprintf(Command, RTL_NUMBER_OF(Command) - 1, L"\"%lswfpwalk_child.exe\"", Image);
+    Command[RTL_NUMBER_OF(Command) - 1] = UNICODE_NULL;
+    Ready = CreateEventW(NULL, TRUE, FALSE, WFPWALK_CHILD_READY);
+    ok(Ready != NULL, "CreateEventW failed: %lu\n", GetLastError());
+    ZeroMemory(&Startup, sizeof(Startup));
+    Startup.cb = sizeof(Startup);
+    if (Ready != NULL && CreateProcessW(NULL, Command, NULL, NULL, FALSE, 0, NULL, NULL, &Startup, Process))
+    {
+        Started = TRUE;
+        ok_eq_ulong(WaitForSingleObject(Ready, 5000), WAIT_OBJECT_0);
+    }
+    else
+    {
+        ok(0, "CreateProcessW(%ls) failed: %lu\n", Command, GetLastError());
+    }
+    if (Ready != NULL)
+    {
+        CloseHandle(Ready);
+    }
+    return Started;
+}
+
+/* WFPWALK_CASE_WRITE_OTHER*: a redirect to another process, as that process's id */
+static
+VOID
+RunOtherCase(
+    _In_ SOCKET Listener,
+    _In_ const struct sockaddr_in *Server,
+    _In_ ULONG Case,
+    _In_ PCSTR Name)
+{
+    PROCESS_INFORMATION Process;
+    DWORD ExitCode = MAXDWORD;
+
+    if (!StartChild(&Process))
+    {
+        return;
+    }
+    ChildPid = Process.dwProcessId;
+    trace("WfpWalk %s: the second process is %lu, listening on port %u\n", Name, ChildPid, WFPWALK_OTHER_PORT);
+    RunCase(Listener, Server, Case, Name);
+    ChildPid = 0;
+    /* It accepts for 5 s: exit code 0 if it accepted a connection, 2 if none came */
+    WaitForSingleObject(Process.hProcess, 8000);
+    GetExitCodeProcess(Process.hProcess, &ExitCode);
+    trace("WfpWalk %s: the second process %s (exit code %lu)\n", Name,
+          ExitCode == 0 ? "accepted the connection" : "accepted nothing", ExitCode);
+    CloseHandle(Process.hThread);
+    CloseHandle(Process.hProcess);
+}
 
 static
 VOID
@@ -71,10 +154,13 @@ RunCase(
     int Result, Error;
     ULONG Index;
     BOOLEAN SawAcquire = FALSE, SawAccept = FALSE;
+    ULONG CaseData[2];
     int BindResult = 0;
     DWORD BindElapsed = 0;
 
-    ok_eq_int(KmtSendBufferToDriver(IOCTL_WFPWALK_CASE, &Case, sizeof(Case), &Length), ERROR_SUCCESS);
+    CaseData[0] = Case;
+    CaseData[1] = ChildPid;
+    ok_eq_int(KmtSendBufferToDriver(IOCTL_WFPWALK_CASE, CaseData, sizeof(CaseData), &Length), ERROR_SUCCESS);
     Client = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
     ok(Client != INVALID_SOCKET, "socket failed: %d\n", WSAGetLastError());
     if (Case == WFPWALK_CASE_BIND_BLOCK || Case == WFPWALK_CASE_BIND_PEND)
@@ -104,6 +190,24 @@ RunCase(
         RtlZeroMemory(&Peer, sizeof(Peer));
         getpeername(Client, (struct sockaddr *)&Peer, &PeerLength);
         trace("WfpWalk %s: the client's peer is port %u\n", Name, ntohs(Peer.sin_port));
+        if (Result == 0 && (Case == WFPWALK_CASE_WRITE_OTHER || Case == WFPWALK_CASE_WRITE_OTHER_PARENT))
+        {
+            fd_set Readable;
+            struct timeval Wait = { 1, 0 };
+            char Byte = 0;
+
+            /* The second process sends 'c' on the connection it accepts */
+            FD_ZERO(&Readable);
+            FD_SET(Client, &Readable);
+            if (select(0, &Readable, NULL, NULL, &Wait) == 1 && recv(Client, &Byte, 1, 0) == 1)
+            {
+                trace("WfpWalk %s: the client received '%c'\n", Name, Byte);
+            }
+            else
+            {
+                trace("WfpWalk %s: the client received nothing from the second process\n", Name);
+            }
+        }
     }
     FD_ZERO(&Set);
     FD_SET(Listener, &Set);
@@ -572,6 +676,10 @@ START_TEST(WfpWalk)
         RunCase(Listener, &Server, WFPWALK_CASE_WRITE_NO_HANDLE, "write no handle");
         RunCase(Listener, &Server, WFPWALK_CASE_WRITE_PID, "write pid");
         RunCase(Listener, &Server, WFPWALK_CASE_WRITE_CONTEXT, "write context");
+        /* Question 12: with another process as the target: is the connect redirected to it, and
+           does Windows check that the target owns the new port? */
+        RunOtherCase(Listener, &Server, WFPWALK_CASE_WRITE_OTHER, "write other");
+        RunOtherCase(Listener, &Server, WFPWALK_CASE_WRITE_OTHER_PARENT, "write other parent port");
         closesocket(RedirectListener);
         RedirectListener = INVALID_SOCKET;
     }

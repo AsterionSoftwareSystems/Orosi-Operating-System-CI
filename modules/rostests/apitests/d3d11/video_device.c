@@ -1,7 +1,7 @@
 /*
  * PROJECT:     LiberNT API tests
  * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
- * PURPOSE:     Direct3D 11 and DXVA2 video decode capabilities of each adapter
+ * PURPOSE:     Direct3D 11 and DXVA2 video decode capabilities and decoders of each adapter
  * COPYRIGHT:   Copyright 2026 LiberNT contributors
  */
 
@@ -13,6 +13,81 @@
 #include <d3d9.h>
 #include <dxva2api.h>
 #include <wine/test.h>
+
+/* A player that found an NV12 profile creates a decoder for it and an NV12 decode target */
+static void TestDecoder(ID3D11Device *Device, ID3D11VideoDevice *Video, const GUID *Profile)
+{
+    D3D11_VIDEO_DECODER_DESC Desc = { 0 }, OutDesc;
+    D3D11_VIDEO_DECODER_CONFIG Config, OutConfig;
+    D3D11_VIDEO_DECODER_OUTPUT_VIEW_DESC ViewDesc = { 0 }, OutViewDesc;
+    D3D11_TEXTURE2D_DESC TexDesc = { 0 };
+    ID3D11VideoDecoderOutputView *View = NULL;
+    ID3D11VideoDecoder *Decoder = NULL;
+    ID3D11Texture2D *Texture = NULL;
+    ID3D11Resource *Resource = NULL;
+    UINT Configs = 0;
+    HANDLE Driver = NULL;
+    HRESULT hr;
+
+    Desc.Guid = *Profile;
+    Desc.SampleWidth = 1280;
+    Desc.SampleHeight = 720;
+    Desc.OutputFormat = DXGI_FORMAT_NV12;
+    hr = ID3D11VideoDevice_GetVideoDecoderConfigCount(Video, &Desc, &Configs);
+    trace("  decoder %s configs %u hr 0x%08lx\n", wine_dbgstr_guid(Profile), Configs, hr);
+    if (FAILED(hr) || !Configs)
+        return;
+    hr = ID3D11VideoDevice_GetVideoDecoderConfig(Video, &Desc, 0, &Config);
+    ok(hr == S_OK, "GetVideoDecoderConfig 0x%08lx\n", hr);
+    if (FAILED(hr))
+        return;
+
+    hr = ID3D11VideoDevice_CreateVideoDecoder(Video, NULL, &Config, &Decoder);
+    ok(hr == E_INVALIDARG, "CreateVideoDecoder without a description 0x%08lx\n", hr);
+    hr = ID3D11VideoDevice_CreateVideoDecoder(Video, &Desc, &Config, &Decoder);
+    ok(hr == S_OK, "CreateVideoDecoder %s 1280x720 NV12 0x%08lx\n", wine_dbgstr_guid(Profile), hr);
+    if (FAILED(hr))
+        return;
+    hr = ID3D11VideoDecoder_GetCreationParameters(Decoder, &OutDesc, &OutConfig);
+    ok(hr == S_OK && !memcmp(&OutDesc, &Desc, sizeof(Desc)) && !memcmp(&OutConfig, &Config, sizeof(Config)),
+       "GetCreationParameters 0x%08lx\n", hr);
+    hr = ID3D11VideoDecoder_GetDriverHandle(Decoder, &Driver);
+    ok(hr == S_OK && Driver, "GetDriverHandle 0x%08lx %p\n", hr, Driver);
+
+    TexDesc.Width = 1280;
+    TexDesc.Height = 720;
+    TexDesc.MipLevels = 1;
+    TexDesc.ArraySize = 4;
+    TexDesc.Format = DXGI_FORMAT_NV12;
+    TexDesc.SampleDesc.Count = 1;
+    TexDesc.Usage = D3D11_USAGE_DEFAULT;
+    TexDesc.BindFlags = D3D11_BIND_DECODER;
+    hr = ID3D11Device_CreateTexture2D(Device, &TexDesc, NULL, &Texture);
+    ok(hr == S_OK, "NV12 decode texture array 0x%08lx\n", hr);
+    if (SUCCEEDED(hr))
+    {
+        ViewDesc.DecodeProfile = *Profile;
+        ViewDesc.ViewDimension = D3D11_VDOV_DIMENSION_TEXTURE2D;
+        ViewDesc.Texture2D.ArraySlice = 4;
+        hr = ID3D11VideoDevice_CreateVideoDecoderOutputView(Video, (ID3D11Resource *)Texture, &ViewDesc, &View);
+        ok(hr == E_INVALIDARG, "output view past the last slice 0x%08lx\n", hr);
+        ViewDesc.Texture2D.ArraySlice = 3;
+        hr = ID3D11VideoDevice_CreateVideoDecoderOutputView(Video, (ID3D11Resource *)Texture, &ViewDesc, &View);
+        ok(hr == S_OK, "output view slice 3 0x%08lx\n", hr);
+        if (SUCCEEDED(hr))
+        {
+            ID3D11VideoDecoderOutputView_GetDesc(View, &OutViewDesc);
+            ok(!memcmp(&OutViewDesc, &ViewDesc, sizeof(ViewDesc)), "output view description differs\n");
+            ID3D11VideoDecoderOutputView_GetResource(View, &Resource);
+            ok(Resource == (ID3D11Resource *)Texture, "output view resource %p\n", Resource);
+            if (Resource)
+                ID3D11Resource_Release(Resource);
+            ID3D11VideoDecoderOutputView_Release(View);
+        }
+        ID3D11Texture2D_Release(Texture);
+    }
+    ID3D11VideoDecoder_Release(Decoder);
+}
 
 /* A browser asks for its decode device this way: the adapter it renders with, BGRA and video
    support. The video device it then queries must list the adapter's decode profiles. */
@@ -26,6 +101,7 @@ static void TestD3D11Adapter(IDXGIAdapter *Adapter, const DXGI_ADAPTER_DESC *Des
     ID3D11VideoContext *VideoContext = NULL;
     D3D_FEATURE_LEVEL Level = 0;
     UINT Count, i, Formats;
+    BOOL Tested = FALSE;
     HRESULT hr, hrPlain, hrVideo;
     GUID Profile;
 
@@ -71,6 +147,11 @@ static void TestD3D11Adapter(IDXGIAdapter *Adapter, const DXGI_ADAPTER_DESC *Des
                     Formats = Supported;
             }
             trace("  profile %u %s nv12 %u\n", i, wine_dbgstr_guid(&Profile), Formats);
+            if (Formats && !Tested && IsEqualGUID(&Profile, &D3D11_DECODER_PROFILE_H264_VLD_NOFGT))
+            {
+                TestDecoder(Device, Video, &Profile);
+                Tested = TRUE;
+            }
         }
         hr = ID3D11VideoDevice_GetVideoDecoderProfile(Video, Count, &Profile);
         ok(hr == E_INVALIDARG, "profile past the end: 0x%08lx\n", hr);

@@ -365,7 +365,7 @@ ContextClassify(
     UNREFERENCED_PARAMETER(FlowContext);
     Out->actionType = FWP_ACTION_CONTINUE;
     Record(WFPWALK_CONTEXT, In->layerId, ClassifyContext != NULL, WFPWALK_RESULT_CONTEXT, STATUS_SUCCESS);
-    if (Case == WFPWALK_CASE_REDIRECT_WRITE)
+    if (WFPWALK_IS_WRITE_CASE(Case))
     {
         RecordRedirectState(In, Meta);
     }
@@ -377,11 +377,11 @@ ContextClassify(
           (Case == WFPWALK_CASE_BIND_BLOCK || Case == WFPWALK_CASE_BIND_PEND))) &&
         InterlockedCompareExchange(&Pended, 1, 0) == 0)
     {
-        if (Case == WFPWALK_CASE_REDIRECT_WRITE || Case == WFPWALK_CASE_REDIRECT_HARD_BLOCK)
+        if (WFPWALK_IS_WRITE_CASE(Case) || Case == WFPWALK_CASE_REDIRECT_HARD_BLOCK)
         {
             Record(WFPWALK_CONTEXT, In->layerId, Out->rights, WFPWALK_RESULT_RIGHTS, STATUS_SUCCESS);
         }
-        if (Case == WFPWALK_CASE_REDIRECT_WRITE)
+        if (WFPWALK_IS_WRITE_CASE(Case))
         {
             PVOID Writable = NULL;
             ULONG Applied = 0;
@@ -397,9 +397,32 @@ ContextClassify(
                 {
                     FWPS_CONNECT_REQUEST0 *Request = Writable;
 
-                    ((SOCKADDR_IN *)&Request->remoteAddressAndPort)->sin_port =
-                        RtlUshortByteSwap(WFPWALK_REDIRECT_PORT);
-                    Request->localRedirectHandle = RedirectHandle;
+                    if (Case != WFPWALK_CASE_WRITE_SAME)
+                    {
+                        ((SOCKADDR_IN *)&Request->remoteAddressAndPort)->sin_port =
+                            RtlUshortByteSwap(WFPWALK_REDIRECT_PORT);
+                    }
+                    if (Case != WFPWALK_CASE_WRITE_SAME && Case != WFPWALK_CASE_WRITE_NO_HANDLE)
+                    {
+                        Request->localRedirectHandle = RedirectHandle;
+                    }
+                    if (Case == WFPWALK_CASE_WRITE_PID &&
+                        (Meta->currentMetadataValues & FWPS_METADATA_FIELD_PROCESS_ID) != 0)
+                    {
+                        Request->localRedirectTargetPID = (DWORD)Meta->processId;
+                    }
+                    if (Case == WFPWALK_CASE_WRITE_CONTEXT)
+                    {
+                        /* Owned by WFP once applied */
+                        PVOID RedirectContext = ExAllocatePoolWithTag(NonPagedPoolNx, 16, 'kWfW');
+
+                        if (RedirectContext != NULL)
+                        {
+                            RtlZeroMemory(RedirectContext, 16);
+                            Request->localRedirectContext = RedirectContext;
+                            Request->localRedirectContextSize = 16;
+                        }
+                    }
                     FwpsApplyModifiedLayerData0(Handle, Writable, 0);
                     Applied = 1;
                 }

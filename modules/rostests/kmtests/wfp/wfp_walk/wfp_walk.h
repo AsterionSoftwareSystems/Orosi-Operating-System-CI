@@ -33,6 +33,12 @@
 #define WFPWALK_RESULT_CONTEXT  0x3000  /* WFPWALK_CONTEXT was called: Flags is 1 when the classify
                                            context was not NULL */
 #define WFPWALK_RESULT_LOWER_PEND 0x4000  /* mid called FwpsPendOperation0 below the pended one: Status */
+#define WFPWALK_LAYER_TCP_RECV_ACCEPT 44   /* FWPS_LAYER_ALE_AUTH_RECV_ACCEPT_V4 */
+
+#ifndef STATUS_FWP_NULL_POINTER
+#define STATUS_FWP_NULL_POINTER ((LONG)0xC022001CL)
+#endif
+
 #define WFPWALK_MAX_EVENTS      32
 
 typedef struct _WFPWALK_EVENT

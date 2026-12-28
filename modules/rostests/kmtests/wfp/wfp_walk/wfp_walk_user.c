@@ -90,6 +90,21 @@ RunCase(
           Name, Result == 0 ? "succeeded" : "failed", Error, Elapsed, Trace.Count);
     for (Index = 0; Index < Trace.Count && Index < WFPWALK_MAX_EVENTS; Index++)
     {
+        /* No classify context at the TCP ALE auth layers, and none to take a handle from (as on
+           Windows 11 26100) */
+        if (Trace.Events[Index].Result == WFPWALK_RESULT_ACQUIRE && Trace.Events[Index].Which == WFPWALK_HIGH)
+        {
+            ok(Trace.Events[Index].Flags == 0, "%s: a classify context at layer %lu\n", Name,
+               Trace.Events[Index].LayerId);
+            ok(Trace.Events[Index].Status == STATUS_FWP_NULL_POINTER, "%s: acquire status 0x%08lx, expected 0x%08lx\n",
+               Name, (ULONG)Trace.Events[Index].Status, (ULONG)STATUS_FWP_NULL_POINTER);
+        }
+        if (Trace.Events[Index].Result == WFPWALK_RESULT_CONTEXT &&
+            Trace.Events[Index].LayerId == WFPWALK_LAYER_TCP_RECV_ACCEPT)
+        {
+            ok(Trace.Events[Index].Flags == 0, "%s: a classify context at layer %lu\n", Name,
+               Trace.Events[Index].LayerId);
+        }
         if (Trace.Events[Index].Result == WFPWALK_RESULT_ACQUIRE)
         {
             trace("WfpWalk %s: #%lu acquire classify handle, layer %lu context %s -> status 0x%08lx\n",

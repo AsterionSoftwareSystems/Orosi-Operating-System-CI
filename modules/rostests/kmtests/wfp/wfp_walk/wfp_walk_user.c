@@ -172,6 +172,41 @@ RunCase(
         }
     }
 
+    /* Unregistering a callout does not end the pend it added: the connection waits for its late
+       completion, then is reauthorized once without that callout (as on Windows 11 26100) */
+    if (Case == WFPWALK_CASE_UNREGISTER_MID)
+    {
+        ULONG Reauthorizations = 0;
+        BOOLEAN Unregistered = FALSE, Late = FALSE, Early = FALSE, MidAgain = FALSE;
+
+        ok(Result == 0, "%s: connect failed (error %d)\n", Name, Error);
+        ok(Elapsed >= 5000, "%s: connected after %lu ms, before the late completion\n", Name, Elapsed);
+        for (Index = 0; Index < Trace.Count && Index < WFPWALK_MAX_EVENTS; Index++)
+        {
+            if (Trace.Events[Index].Which == WFPWALK_COMPLETION && Trace.Events[Index].Flags == 2)
+            {
+                Unregistered = TRUE;
+                ok(Trace.Events[Index].Status == STATUS_SUCCESS, "%s: unregister status 0x%08lx\n", Name,
+                   (ULONG)Trace.Events[Index].Status);
+            }
+            else if (Trace.Events[Index].Which == WFPWALK_COMPLETION && Trace.Events[Index].Flags == 3)
+            {
+                Late = TRUE;
+            }
+            else if (Trace.Events[Index].Reauthorize)
+            {
+                Reauthorizations += (Trace.Events[Index].Which == WFPWALK_HIGH);
+                Early |= !Late;
+                MidAgain |= (Trace.Events[Index].Which == WFPWALK_MID);
+            }
+        }
+        ok(Unregistered && Late, "%s: the callout was %s and its pend %s\n", Name,
+           Unregistered ? "unregistered" : "not unregistered", Late ? "completed late" : "not completed late");
+        ok(Reauthorizations == 1, "%s: reauthorized %lu times, expected once\n", Name, Reauthorizations);
+        ok(!Early, "%s: reauthorized before the late completion\n", Name);
+        ok(!MidAgain, "%s: the unregistered callout was called again\n", Name);
+    }
+
     /* A pended operation does not end the classification: the sublayers below the pending
        callout are still called, once, before the completion (as on Windows 11 26100) */
     if (Case == WFPWALK_CASE_OPERATION)
@@ -326,10 +361,9 @@ START_TEST(WfpWalk)
         RunCase(Listener, &Remote, WFPWALK_CASE_CLASSIFY, "remote classify");
     }
 
-    /* Question 7 (last: mid's callout is gone afterwards): when the callout that pended the
-       operation again is unregistered without completing, how long does the connect wait, and
-       is it permitted (completion lines: flags 0x2 = unregistered, with its status; 0x3 = the
-       worker completes mid's pend 5 s later) */
+    /* Last, mid's callout is gone afterwards: the callout that pended the operation again is
+       unregistered without completing (completion lines: flags 0x2 = unregistered, with its
+       status; 0x3 = the worker completes mid's pend 5 s later) */
     RunCase(Listener, &Server, WFPWALK_CASE_UNREGISTER_MID, "unregister mid");
 
     closesocket(Listener);

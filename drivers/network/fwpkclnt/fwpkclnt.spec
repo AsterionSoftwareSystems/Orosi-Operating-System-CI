@@ -176,7 +176,7 @@
 @ stub FwppvSwitchRuntimeStateRestoreNotify
 @ stub FwppvSwitchRuntimeStateSaveNotify
 @ stdcall FwpsAcquireClassifyHandle0(ptr long ptr) netio.FwpsAcquireClassifyHandle0
-@ stdcall FwpsAcquireWritableLayerDataPointer0(int64 int64 long ptr ptr) netio.FwpsAcquireWritableLayerDataPointer0
+@ stdcall FwpsAcquireWritableLayerDataPointer0(int64 int64 long ptr ptr)
 @ stub FwpsAleEndpointCreateEnumHandle0
 @ stub FwpsAleEndpointDestroyEnumHandle0
 @ stub FwpsAleEndpointEnum0
@@ -185,7 +185,7 @@
 @ stub FwpsAleEndpointSetSecurityInfo0
 @ stub FwpsAleExplicitCredentialsQuery0
 @ stub FwpsAllocateDeepCloneNetBufferList0
-@ stdcall FwpsApplyModifiedLayerData0(int64 ptr long) netio.FwpsApplyModifiedLayerData0
+@ stdcall FwpsApplyModifiedLayerData0(int64 ptr long)
 @ stdcall FwpsCalloutRegister1(ptr ptr ptr) netio.FwpsCalloutRegister1
 @ stdcall FwpsCalloutRegister2(ptr ptr ptr) netio.FwpsCalloutRegister2
 @ stub FwpsCalloutRegisterWithoutDevice0
@@ -229,7 +229,7 @@
 @ stub FwpsProxiedEndpointRegisterForExitingEndpoint
 @ stub FwpsProxiedEndpointUnRegisterForExitingEndpoint
 @ stub FwpsProxiedEndpointWasRedirectedToProxy
-@ stdcall FwpsQueryConnectionRedirectState0(ptr ptr ptr) netio.FwpsQueryConnectionRedirectState0
+@ stdcall FwpsQueryConnectionRedirectState0(ptr ptr ptr)
 @ stub FwpsQueryConnectionSioFormatRedirectRecords0
 @ stub FwpsQueryOutstandingNbls0
 @ stub FwpsReassembleForwardFragmentGroup0

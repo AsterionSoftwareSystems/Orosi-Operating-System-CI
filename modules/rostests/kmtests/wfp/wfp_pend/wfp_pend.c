@@ -35,6 +35,7 @@ static KMT_MESSAGE_HANDLER TestMessageHandler;
 static HANDLE EngineHandle;
 static UINT32 ConnectCalloutId, AcceptCalloutId, ProbeCalloutId;
 static UINT64 BlockFilterId, PermitFilterId, PolicyFilterId;
+static BOOLEAN PolicySubLayerExisted;  /* the firewall service added it (at 0x8000), not this test */
 static UINT64 FilterWeight;     /* the weight of the next filter added, 0 = FWP_EMPTY */
 static BOOLEAN FlagsAllSet;     /* the next filter's flags must all be set, not none of them */
 static volatile LONG Mode;
@@ -95,6 +96,7 @@ WorkerRoutine(
             case WFPPEND_MODE_PEND_INSPECT:
             case WFPPEND_MODE_PEND_POLICY:
             case WFPPEND_MODE_STANDING_TWICE:
+            case WFPPEND_MODE_STANDING_ONCE:
                 /* The engine reauthorizes */
                 FwpsCompleteOperation0(PendedOperation, NULL);
                 break;
@@ -165,7 +167,7 @@ PendOperation(
     }
 }
 
-/* WFPPEND_MODE_STANDING_TWICE: one connect callout for K, X, P and the main filter */
+/* WFPPEND_MODE_STANDING_TWICE and _ONCE: one connect callout for K, X, P and the main filter */
 static
 VOID
 StandingClassify(
@@ -177,6 +179,7 @@ StandingClassify(
     BOOLEAN Reauthorize = (Flags(In, FWPS_FIELD_ALE_AUTH_CONNECT_V4_FLAGS) & FWP_CONDITION_FLAG_IS_REAUTHORIZE) != 0;
     /* 0 for the first classification, then the reauthorization's number: the main filter comes last */
     LONG Pass = Reauthorize ? Reauthorizations + 1 : 0;
+    LONG Pends = (Mode == WFPPEND_MODE_STANDING_TWICE) ? 2 : 1;
 
     if (Filter->filterId == BlockFilterId)
     {
@@ -184,11 +187,11 @@ StandingClassify(
     }
     else if (Filter->filterId == PolicyFilterId)
     {
-        Out->actionType = (Pass < 2) ? FWP_ACTION_BLOCK : FWP_ACTION_CONTINUE;
+        Out->actionType = (Pass < Pends) ? FWP_ACTION_BLOCK : FWP_ACTION_CONTINUE;
     }
     else if (Filter->filterId == PermitFilterId)
     {
-        Out->actionType = (Pass == 2) ? FWP_ACTION_PERMIT : FWP_ACTION_CONTINUE;
+        Out->actionType = (Pass == Pends) ? FWP_ACTION_PERMIT : FWP_ACTION_CONTINUE;
     }
     else
     {
@@ -196,7 +199,7 @@ StandingClassify(
         {
             InterlockedIncrement(&Reauthorizations);
         }
-        if (Pass < 2)
+        if (Pass < Pends)
         {
             PendOperation(Meta, Out, TRUE);
         }
@@ -227,7 +230,7 @@ ConnectClassify(
 
     InterlockedIncrement(&Classifies);
     Out->actionType = FWP_ACTION_PERMIT;
-    if (Mode == WFPPEND_MODE_STANDING_TWICE)
+    if (Mode == WFPPEND_MODE_STANDING_TWICE || Mode == WFPPEND_MODE_STANDING_ONCE)
     {
         StandingClassify(In, Meta, Filter, Out);
         return;
@@ -717,6 +720,7 @@ TestSetup(
     ok_eq_hex(AddSubLayer(&PEND_MIDDLE_SUBLAYER, 0xC000), STATUS_SUCCESS);
     ok_eq_hex(AddSubLayer(&PEND_BETWEEN_SUBLAYER, 0x1000), STATUS_SUCCESS);
     Status = AddSubLayer(&PEND_POLICY_SUBLAYER, 0x280);
+    PolicySubLayerExisted = (Status == STATUS_FWP_ALREADY_EXISTS);
     ok(Status == STATUS_SUCCESS || Status == STATUS_FWP_ALREADY_EXISTS, "policy sublayer: 0x%lx\n", Status);
     Status = AddCallout(DeviceObject, &PEND_CONNECT_CALLOUT, &FWPM_LAYER_ALE_AUTH_CONNECT_V4, ConnectClassify, &ConnectCalloutId);
     ok_eq_hex(Status, STATUS_SUCCESS);
@@ -795,6 +799,10 @@ Check(
             /* Pended twice, the second reauthorization decided */
             ok_eq_hex(PendStatus, STATUS_SUCCESS);
             ok_eq_long(Reauthorizations, 2L);
+            break;
+        case WFPPEND_MODE_STANDING_ONCE:
+            ok_eq_hex(PendStatus, STATUS_SUCCESS);
+            ok_eq_long(Reauthorizations, 1L);
             break;
         case WFPPEND_MODE_PEND_POLICY:
             /* Pended and reauthorized although a policy BLOCK was above it */
@@ -973,6 +981,15 @@ TestMessageHandler(
             break;
         case IOCTL_WFPPEND_ENFORCE:
             ok_eq_hex(WfpTestSetMode(Value), STATUS_SUCCESS);
+            if (Buffer != NULL && *OutLength >= sizeof(ULONG))
+            {
+                *(PULONG)Buffer = PolicySubLayerExisted;
+                *OutLength = sizeof(ULONG);
+            }
+            else
+            {
+                *OutLength = 0;
+            }
             break;
         case IOCTL_WFPPEND_IN_REAUTH:
             if (Buffer == NULL || *OutLength < sizeof(ULONG))

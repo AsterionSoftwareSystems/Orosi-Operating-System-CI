@@ -1363,9 +1363,9 @@ BCryptEncrypt(
 
         /* Ciphertext is the same length as the plaintext; the tag is separate. */
         *ResultSize = InputSize;
-        if (Output == NULL)
+        if (Output == NULL && InputSize != 0)
             return STATUS_SUCCESS;
-        if (OutputSize < InputSize)
+        if (Output != NULL && OutputSize < InputSize)
             return STATUS_BUFFER_TOO_SMALL;
 
         /*
@@ -1638,9 +1638,14 @@ BCryptDecrypt(
             return STATUS_INVALID_PARAMETER;
 
         *ResultSize = InputSize;
-        if (Output == NULL)
+        /*
+         * A NULL output with a payload is a size query. With no payload there
+         * is no size to report and the tag is the whole point of the call, so
+         * run it rather than report success over an unchecked tag.
+         */
+        if (Output == NULL && InputSize != 0)
             return STATUS_SUCCESS;
-        if (OutputSize < InputSize)
+        if (Output != NULL && OutputSize < InputSize)
             return STATUS_BUFFER_TOO_SMALL;
 
         /* No lock, for the same reason as the encrypt path above. */

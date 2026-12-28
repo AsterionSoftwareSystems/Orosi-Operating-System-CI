@@ -72,21 +72,34 @@ impl BootState {
         if self.store != STORE_PRESENT {
             return STATUS_INVALID_PARAMETER;
         }
-        let total = match self.total.checked_add(length) {
-            Some(total) if self.values < BOOT_MAX_VALUES && total <= BOOT_MAX_TOTAL => total,
-            _ => return STATUS_QUOTA_EXCEEDED,
-        };
+        if self.values >= BOOT_MAX_VALUES {
+            return STATUS_QUOTA_EXCEEDED;
+        }
+        // Counted before any other rule, so that a refused value is never taken for no value.
         self.values = self.values.saturating_add(1);
         let status = if value_type != REG_BINARY {
             STATUS_OBJECT_TYPE_MISMATCH
         } else if length > BOOT_MAX_VALUE {
             STATUS_INVALID_BUFFER_SIZE
         } else {
-            self.total = total;
-            return STATUS_SUCCESS;
+            match self.total.checked_add(length) {
+                Some(total) if total <= BOOT_MAX_TOTAL => {
+                    self.total = total;
+                    return STATUS_SUCCESS;
+                }
+                _ => STATUS_QUOTA_EXCEEDED,
+            }
         };
         self.refused = self.refused.saturating_add(1);
         status
+    }
+
+    /// The store could not be read further. Before any value was examined, nothing tells it from
+    /// a damaged store: it is unreadable. After that, the counts stand.
+    pub fn read_failed(&mut self) {
+        if self.store == STORE_PRESENT && self.values == 0 {
+            self.store = STORE_UNREADABLE;
+        }
     }
 
     /// The data of a value `check_value` let through: `STATUS_SUCCESS` to add it as a filter.
@@ -150,6 +163,18 @@ pub unsafe extern "C" fn wfp_boot_check_value(state: *mut BootState, value_type:
     match unsafe { state.as_mut() } {
         Some(state) => state.check_value(value_type, length),
         None => STATUS_INVALID_PARAMETER,
+    }
+}
+
+/// C entry point: `BootState::read_failed`.
+///
+/// # Safety
+/// As for `wfp_boot_check_value`.
+#[no_mangle]
+pub unsafe extern "C" fn wfp_boot_read_failed(state: *mut BootState) {
+    // SAFETY: see above.
+    if let Some(state) = unsafe { state.as_mut() } {
+        state.read_failed();
     }
 }
 
@@ -299,6 +324,28 @@ mod tests {
         assert_eq!(state.check_value(REG_BINARY, u32::MAX), STATUS_INVALID_BUFFER_SIZE);
         assert_eq!(state.total, BOOT_MAX_TOTAL);
         assert_eq!((state.values, state.refused), (BOOT_MAX_TOTAL / BOOT_MAX_VALUE + 2, 2));
+    }
+
+    /// A store that fails to read before any value was examined is unreadable; later, the counts
+    /// stand.
+    #[test]
+    fn a_read_failure_before_any_value_is_unreadable() {
+        let mut state = present();
+        state.read_failed();
+        assert_eq!(state.store, STORE_UNREADABLE);
+        assert_eq!(state.outcome(true), BOOT_SYNTHETIC);
+        assert_eq!(state.outcome(false), BOOT_NOTHING);
+
+        let mut state = present();
+        assert_eq!(add(&mut state, &filter()), STATUS_SUCCESS);
+        state.read_failed();
+        assert_eq!(state.store, STORE_PRESENT);
+        assert_eq!(state.outcome(true), BOOT_KEEP);
+
+        let mut state = BootState::begin(STORE_ABSENT, None);
+        state.read_failed();
+        assert_eq!(state.outcome(true), BOOT_NOTHING);
+        unsafe { wfp_boot_read_failed(core::ptr::null_mut()) };
     }
 
     /// A value too large for the whole store is refused as oversized, not taken for the end of

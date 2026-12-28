@@ -44,6 +44,7 @@ INT32 __cdecl wfp_boot_begin(PWFP_BOOT_STATE State, ULONG Store, ULONG HasVersio
 INT32 __cdecl wfp_boot_check_value(PWFP_BOOT_STATE State, ULONG Type, ULONG Length);
 INT32 __cdecl wfp_boot_check_filter(PWFP_BOOT_STATE State, const UCHAR *Data, ULONG Length);
 VOID __cdecl wfp_boot_add_failed(PWFP_BOOT_STATE State);
+VOID __cdecl wfp_boot_read_failed(PWFP_BOOT_STATE State);
 ULONG __cdecl wfp_boot_outcome(const WFP_BOOT_STATE *State, ULONG Armed);
 #else
 /* Builds without the crate: the same rules (boot.rs is the reference). The filter itself is
@@ -60,16 +61,22 @@ static INT32 wfp_boot_check_value(PWFP_BOOT_STATE State, ULONG Type, ULONG Lengt
 {
     if (State->Store != WFP_STORE_PRESENT)
         return STATUS_INVALID_PARAMETER;
-    if (State->Values >= WFP_BOOT_MAX_VALUES || Length > WFP_BOOT_MAX_TOTAL - State->Total)
+    if (State->Values >= WFP_BOOT_MAX_VALUES)
         return STATUS_QUOTA_EXCEEDED;
     State->Values++;
-    if (Type != WFP_BOOT_REG_BINARY || Length > WFP_BOOT_MAX_VALUE)
+    if (Type != WFP_BOOT_REG_BINARY || Length > WFP_BOOT_MAX_VALUE || Length > WFP_BOOT_MAX_TOTAL - State->Total)
     {
         State->Refused++;
-        return Type != WFP_BOOT_REG_BINARY ? STATUS_OBJECT_TYPE_MISMATCH : STATUS_INVALID_BUFFER_SIZE;
+        return Type != WFP_BOOT_REG_BINARY ? STATUS_OBJECT_TYPE_MISMATCH :
+               Length > WFP_BOOT_MAX_VALUE ? STATUS_INVALID_BUFFER_SIZE : STATUS_QUOTA_EXCEEDED;
     }
     State->Total += Length;
     return STATUS_SUCCESS;
+}
+static VOID wfp_boot_read_failed(PWFP_BOOT_STATE State)
+{
+    if (State->Store == WFP_STORE_PRESENT && State->Values == 0)
+        State->Store = WFP_STORE_UNREADABLE;
 }
 static INT32 wfp_boot_check_filter(PWFP_BOOT_STATE State, const UCHAR *Data, ULONG Length)
 {
@@ -248,6 +255,7 @@ WfpBootLoadFilters(
         if (!NT_SUCCESS(Status) && Status != STATUS_BUFFER_OVERFLOW)
         {
             WfpBootSkip(Index, Status);
+            wfp_boot_read_failed(State);
             break;
         }
         Status = wfp_boot_check_value(State, Header.Type, Header.DataLength);
@@ -295,6 +303,7 @@ WfpBootLoadFilters(
     if (Info == NULL || Filter == NULL)
     {
         WfpBootSkip(Index, STATUS_INSUFFICIENT_RESOURCES);
+        wfp_boot_read_failed(State);
     }
     if (Info != NULL)
     {

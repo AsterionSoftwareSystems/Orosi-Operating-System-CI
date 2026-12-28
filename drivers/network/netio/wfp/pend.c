@@ -864,6 +864,7 @@ FwpsApplyModifiedLayerData0(
     {
         Redirect->Applied = TRUE;
         Redirect->TargetPid = Redirect->Writable->localRedirectTargetPID;
+        Redirect->Remote = Redirect->Writable->remoteAddressAndPort;
     }
     KeReleaseSpinLock(&WfpPendLock, OldIrql);
 }

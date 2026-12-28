@@ -276,7 +276,8 @@ TestRun(
     {
         Status = Dispatch->WskBind(Socket, (PSOCKADDR)&Address, 0, Irp);
         Status = WaitIrp(Irp, &Event, Status);
-        ok_eq_hex(Status, STATUS_SUCCESS);
+        /* Binding a listen socket starts the listen, refused by the block (as on Windows 11 26100) */
+        ok_eq_hex(Status, STATUS_ACCESS_DENIED);
         IoFreeIrp(Irp);
     }
 
@@ -288,7 +289,9 @@ TestRun(
         Status = Dispatch->WskControlSocket(Socket, WskSetOption, SO_WSK_EVENT_CALLBACK, SOL_SOCKET,
                                             sizeof(Control), &Control, 0, NULL, NULL, Irp);
         Status = WaitIrp(Irp, &Event, Status);
-        ok_eq_hex(Status, STATUS_SUCCESS);
+        /* A socket whose listen was refused takes no accept event and does not listen again (as
+           on Windows 11 26100) */
+        ok_eq_hex(Status, STATUS_INVALID_DEVICE_STATE);
         IoFreeIrp(Irp);
     }
 

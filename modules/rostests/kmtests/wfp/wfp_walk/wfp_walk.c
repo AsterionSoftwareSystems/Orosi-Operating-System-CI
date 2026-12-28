@@ -24,11 +24,14 @@ DEFINE_GUID(WALK_LOW_SUBLAYER, 0x7d1e3b52, 0x40a9, 0x4c61, 0x9e, 0x2b, 0x11, 0x5
 DEFINE_GUID(WALK_HIGH_CALLOUT, 0x7d1e3b52, 0x40a9, 0x4c61, 0x9e, 0x2b, 0x11, 0x5f, 0x83, 0xc4, 0x6a, 0x04);
 DEFINE_GUID(WALK_MID_CALLOUT, 0x7d1e3b52, 0x40a9, 0x4c61, 0x9e, 0x2b, 0x11, 0x5f, 0x83, 0xc4, 0x6a, 0x05);
 DEFINE_GUID(WALK_LOW_CALLOUT, 0x7d1e3b52, 0x40a9, 0x4c61, 0x9e, 0x2b, 0x11, 0x5f, 0x83, 0xc4, 0x6a, 0x06);
+DEFINE_GUID(WALK_CTX_LISTEN, 0x7d1e3b52, 0x40a9, 0x4c61, 0x9e, 0x2b, 0x11, 0x5f, 0x83, 0xc4, 0x6a, 0x07);
+DEFINE_GUID(WALK_CTX_ACCEPT, 0x7d1e3b52, 0x40a9, 0x4c61, 0x9e, 0x2b, 0x11, 0x5f, 0x83, 0xc4, 0x6a, 0x08);
+DEFINE_GUID(WALK_CTX_ASSIGN, 0x7d1e3b52, 0x40a9, 0x4c61, 0x9e, 0x2b, 0x11, 0x5f, 0x83, 0xc4, 0x6a, 0x09);
 
 static KMT_MESSAGE_HANDLER TestMessageHandler;
 
 static HANDLE EngineHandle;
-static UINT32 CalloutIds[3];
+static UINT32 CalloutIds[6];
 static volatile LONG Case;
 static volatile LONG Pended;    /* the high callout pended once for this connection */
 
@@ -235,6 +238,27 @@ LowClassify(
     Recorder(WFPWALK_LOW, In, Out);
 }
 
+/* Inspection at another ALE layer of the same connection: whether a classify context is given */
+static
+VOID
+NTAPI
+ContextClassify(
+    _In_ const FWPS_INCOMING_VALUES0 *In,
+    _In_ const FWPS_INCOMING_METADATA_VALUES0 *Meta,
+    _Inout_opt_ void *LayerData,
+    _In_opt_ const void *ClassifyContext,
+    _In_ const FWPS_FILTER3 *Filter,
+    _In_ UINT64 FlowContext,
+    _Inout_ FWPS_CLASSIFY_OUT0 *Out)
+{
+    UNREFERENCED_PARAMETER(Meta);
+    UNREFERENCED_PARAMETER(LayerData);
+    UNREFERENCED_PARAMETER(Filter);
+    UNREFERENCED_PARAMETER(FlowContext);
+    Out->actionType = FWP_ACTION_CONTINUE;
+    Record(WFPWALK_CONTEXT, In->layerId, ClassifyContext != NULL, WFPWALK_RESULT_CONTEXT, STATUS_SUCCESS);
+}
+
 static
 NTSTATUS
 NTAPI
@@ -318,6 +342,60 @@ AddLevel(
 }
 
 static
+NTSTATUS
+AddContextProbe(
+    _In_ PDEVICE_OBJECT DeviceObject,
+    _In_ const GUID *LayerKey,
+    _In_ const GUID *CalloutKey,
+    _Out_ PUINT32 CalloutId)
+{
+    FWPS_CALLOUT3 Callout;
+    FWPM_CALLOUT0 Management;
+    FWPM_FILTER_CONDITION0 Conditions[2];
+    FWPM_FILTER0 Filter;
+    NTSTATUS Status;
+
+    RtlZeroMemory(&Callout, sizeof(Callout));
+    Callout.calloutKey = *CalloutKey;
+    Callout.classifyFn = ContextClassify;
+    Callout.notifyFn = CalloutNotify;
+    Status = FwpsCalloutRegister3(DeviceObject, &Callout, CalloutId);
+    if (!NT_SUCCESS(Status))
+    {
+        return Status;
+    }
+    RtlZeroMemory(&Management, sizeof(Management));
+    Management.calloutKey = *CalloutKey;
+    Management.displayData.name = L"LiberNT WFP walk probe context callout";
+    Management.applicableLayer = *LayerKey;
+    Status = FwpmCalloutAdd0(EngineHandle, &Management, NULL, NULL);
+    if (!NT_SUCCESS(Status))
+    {
+        return Status;
+    }
+
+    RtlZeroMemory(&Filter, sizeof(Filter));
+    RtlZeroMemory(Conditions, sizeof(Conditions));
+    Filter.layerKey = *LayerKey;
+    Filter.subLayerKey = WALK_LOW_SUBLAYER;
+    Filter.displayData.name = L"LiberNT WFP walk probe context filter";
+    Filter.action.type = FWP_ACTION_CALLOUT_INSPECTION;
+    Filter.action.calloutKey = *CalloutKey;
+    Filter.weight.type = FWP_EMPTY;
+    Conditions[0].fieldKey = FWPM_CONDITION_IP_PROTOCOL;
+    Conditions[0].matchType = FWP_MATCH_EQUAL;
+    Conditions[0].conditionValue.type = FWP_UINT8;
+    Conditions[0].conditionValue.uint8 = IPPROTO_TCP;
+    Conditions[1].fieldKey = FWPM_CONDITION_IP_LOCAL_PORT;
+    Conditions[1].matchType = FWP_MATCH_EQUAL;
+    Conditions[1].conditionValue.type = FWP_UINT16;
+    Conditions[1].conditionValue.uint16 = WFPWALK_SERVER_PORT;
+    Filter.numFilterConditions = 2;
+    Filter.filterCondition = Conditions;
+    return FwpmFilterAdd0(EngineHandle, &Filter, NULL, NULL);
+}
+
+static
 VOID
 TestSetup(
     _In_ PDEVICE_OBJECT DeviceObject)
@@ -352,6 +430,10 @@ TestSetup(
     ok_eq_hex(AddLevel(DeviceObject, &WALK_HIGH_SUBLAYER, 0x7300, &WALK_HIGH_CALLOUT, HighClassify, &CalloutIds[0]), STATUS_SUCCESS);
     ok_eq_hex(AddLevel(DeviceObject, &WALK_MID_SUBLAYER, 0x7200, &WALK_MID_CALLOUT, MidClassify, &CalloutIds[1]), STATUS_SUCCESS);
     ok_eq_hex(AddLevel(DeviceObject, &WALK_LOW_SUBLAYER, 0x7100, &WALK_LOW_CALLOUT, LowClassify, &CalloutIds[2]), STATUS_SUCCESS);
+    /* The server side of the same connection, at the layers that take a local port */
+    ok_eq_hex(AddContextProbe(DeviceObject, &FWPM_LAYER_ALE_AUTH_LISTEN_V4, &WALK_CTX_LISTEN, &CalloutIds[3]), STATUS_SUCCESS);
+    ok_eq_hex(AddContextProbe(DeviceObject, &FWPM_LAYER_ALE_AUTH_RECV_ACCEPT_V4, &WALK_CTX_ACCEPT, &CalloutIds[4]), STATUS_SUCCESS);
+    ok_eq_hex(AddContextProbe(DeviceObject, &FWPM_LAYER_ALE_RESOURCE_ASSIGNMENT_V4, &WALK_CTX_ASSIGN, &CalloutIds[5]), STATUS_SUCCESS);
     ok_eq_hex(FwpmTransactionCommit0(EngineHandle), STATUS_SUCCESS);
 }
 
@@ -365,7 +447,7 @@ TestTeardown(VOID)
     {
         ok_eq_hex(FwpmEngineClose0(EngineHandle), STATUS_SUCCESS);
         EngineHandle = NULL;
-        for (Index = 0; Index < 3; Index++)
+        for (Index = 0; Index < RTL_NUMBER_OF(CalloutIds); Index++)
         {
             if (CalloutIds[Index] != 0)
             {

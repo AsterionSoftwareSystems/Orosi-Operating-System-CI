@@ -294,6 +294,8 @@ typedef struct _WFP_CONNECT_REDIRECT
     BOOLEAN Applied;
     ULONG TargetPid;                    /* localRedirectTargetPID of the applied request */
     SOCKADDR_STORAGE Remote;            /* remoteAddressAndPort of the applied request */
+    UINT64 Handle;                      /* kept after a pend (Context NULL): its classify handle */
+    UINT64 EndpointId;                  /* kept after a pend: the endpoint of the connect */
 } WFP_CONNECT_REDIRECT, *PWFP_CONNECT_REDIRECT;
 
 VOID
@@ -311,6 +313,24 @@ WfpRedirectRecordsRelease(
 
 VOID
 WfpRedirectRecordsClose(
+    _In_ UINT64 EndpointId);
+
+VOID
+WfpRedirectKeep(
+    _Inout_ PWFP_CONNECT_REDIRECT Redirect,
+    _In_ UINT64 Handle,
+    _In_ UINT64 EndpointId);
+
+PWFP_CONNECT_REDIRECT
+WfpRedirectTake(
+    _In_ UINT64 Handle);
+
+VOID
+WfpRedirectFree(
+    _In_ PWFP_CONNECT_REDIRECT Redirect);
+
+VOID
+WfpRedirectDropEndpoint(
     _In_ UINT64 EndpointId);
 
 VOID

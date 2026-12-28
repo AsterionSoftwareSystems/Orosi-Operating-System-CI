@@ -234,6 +234,34 @@ struct NativeRemovedEvent
 
 class NativeD3D10Device;
 
+/* ID3D11VideoDevice of a NativeDevice; shares the device's references (native_video.inl) */
+class NativeVideoDevice final : public ID3D11VideoDevice
+{
+public:
+    NativeDevice *device;
+    explicit NativeVideoDevice(NativeDevice *owner) : device(owner) {}
+    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID iid, void **out) override;
+    ULONG STDMETHODCALLTYPE AddRef() override;
+    ULONG STDMETHODCALLTYPE Release() override;
+    HRESULT STDMETHODCALLTYPE CreateVideoDecoder(const D3D11_VIDEO_DECODER_DESC *, const D3D11_VIDEO_DECODER_CONFIG *, ID3D11VideoDecoder **) override;
+    HRESULT STDMETHODCALLTYPE CreateVideoProcessor(ID3D11VideoProcessorEnumerator *, UINT, ID3D11VideoProcessor **) override;
+    HRESULT STDMETHODCALLTYPE CreateAuthenticatedChannel(D3D11_AUTHENTICATED_CHANNEL_TYPE, ID3D11AuthenticatedChannel **) override;
+    HRESULT STDMETHODCALLTYPE CreateCryptoSession(const GUID *, const GUID *, const GUID *, ID3D11CryptoSession **) override;
+    HRESULT STDMETHODCALLTYPE CreateVideoDecoderOutputView(ID3D11Resource *, const D3D11_VIDEO_DECODER_OUTPUT_VIEW_DESC *, ID3D11VideoDecoderOutputView **) override;
+    HRESULT STDMETHODCALLTYPE CreateVideoProcessorInputView(ID3D11Resource *, ID3D11VideoProcessorEnumerator *, const D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC *, ID3D11VideoProcessorInputView **) override;
+    HRESULT STDMETHODCALLTYPE CreateVideoProcessorOutputView(ID3D11Resource *, ID3D11VideoProcessorEnumerator *, const D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC *, ID3D11VideoProcessorOutputView **) override;
+    HRESULT STDMETHODCALLTYPE CreateVideoProcessorEnumerator(const D3D11_VIDEO_PROCESSOR_CONTENT_DESC *, ID3D11VideoProcessorEnumerator **) override;
+    UINT STDMETHODCALLTYPE GetVideoDecoderProfileCount() override;
+    HRESULT STDMETHODCALLTYPE GetVideoDecoderProfile(UINT, GUID *) override;
+    HRESULT STDMETHODCALLTYPE CheckVideoDecoderFormat(const GUID *, DXGI_FORMAT, BOOL *) override;
+    HRESULT STDMETHODCALLTYPE GetVideoDecoderConfigCount(const D3D11_VIDEO_DECODER_DESC *, UINT *) override;
+    HRESULT STDMETHODCALLTYPE GetVideoDecoderConfig(const D3D11_VIDEO_DECODER_DESC *, UINT, D3D11_VIDEO_DECODER_CONFIG *) override;
+    HRESULT STDMETHODCALLTYPE GetContentProtectionCaps(const GUID *, const GUID *, D3D11_VIDEO_CONTENT_PROTECTION_CAPS *) override;
+    HRESULT STDMETHODCALLTYPE CheckCryptoKeyExchange(const GUID *, const GUID *, UINT, GUID *) override;
+    HRESULT STDMETHODCALLTYPE SetPrivateData(REFGUID, UINT, const void *) override;
+    HRESULT STDMETHODCALLTYPE SetPrivateDataInterface(REFGUID, const IUnknown *) override;
+};
+
 class NativeDevice final : public ID3D11Device5, public IDXGIDevice4, public ID3D11Multithread,
         public IWineDXGISwapChainFactory, public NativeAllocation
 {
@@ -310,6 +338,10 @@ public:
     UINT flags = 0;
     UINT exception_mode = 0;
     HRESULT operation_error = S_OK;
+    NativeVideoDevice video_device{this};
+    D3D11_1DDI_VIDEODEVICEFUNCS video_functions = {};
+    int video_state = 0;        /* 0 = not asked yet, 1 = the driver has a video table, -1 = none */
+    bool VideoFunctions();
     HRESULT removed_reason = S_OK;
     CRITICAL_SECTION lock;
     bool initialized = false;
@@ -2606,6 +2638,8 @@ HRESULT STDMETHODCALLTYPE NativeDevice::QueryInterface(REFIID iid, void **out)
         *out = on12;
     else if (IsEqualGUID(iid, NativeDevicePrivateGuid))
         *out = static_cast<ID3D11Device *>(this);
+    else if (IsEqualGUID(iid, IID_ID3D11VideoDevice) && VideoFunctions())
+        *out = static_cast<ID3D11VideoDevice *>(&video_device);
     else if (d3d10_exposed && (IsEqualGUID(iid, IID_ID3D10Device) || IsEqualGUID(iid, IID_ID3D10Device1)
             || IsEqualGUID(iid, IID_ID3D10Multithread)))
         *out = NativeD3D10DeviceInterface(this, iid);
@@ -9119,4 +9153,5 @@ void STDMETHODCALLTYPE NativeContext::RSGetScissorRects(UINT *count, D3D11_RECT 
 #include "native_uav.inl"
 #include "native_commands.inl"
 #include "native_device5.inl"
+#include "native_video.inl"
 #include "native_d3d10.inl"

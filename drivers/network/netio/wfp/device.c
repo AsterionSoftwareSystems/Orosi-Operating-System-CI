@@ -10,9 +10,6 @@
 #include <wdmsec.h>
 #include <drivers/wfp/wfpioctl.h>
 
-#define NDEBUG
-#include <reactos/debug.h>
-
 typedef struct _WFP_FILE
 {
     FAST_MUTEX Lock;
@@ -21,6 +18,9 @@ typedef struct _WFP_FILE
 } WFP_FILE, *PWFP_FILE;
 
 #ifndef WFP_PEND_NO_RUST
+#define NDEBUG
+#include <reactos/debug.h>
+
 /* wfp/pend-rs (ioctl.rs) checks a whole filter add request; it reads the layout at these offsets */
 INT32 __cdecl wfp_ioctl_validate_filter(const UCHAR *Buffer, ULONG Length);
 C_ASSERT(sizeof(WFP_IOCTL_VALUE) == 24);

@@ -13,6 +13,8 @@
  *     that does not exist (the ioctl is wired and range-checked).
  *   - A handle opened for reading only can open a session and read events, but every
  *     state-changing ioctl is refused with ERROR_ACCESS_DENIED.
+ *   - A malformed filter add request (counts, offsets, sizes, value shapes) is refused
+ *     before any of it is used.
  * The On/Off enforcement A/B itself is driven by wfpmode.exe + the socket matrix.
  */
 
@@ -149,6 +151,92 @@ TestReadOnlyHandle(VOID)
     CloseHandle(Device);
 }
 
+/* One condition whose value has the given type, size and offset; 64 bytes of data follow */
+typedef struct _MALFORMED
+{
+    WFP_IOCTL_FILTER Filter;   /* with one condition */
+    UINT64 Data[8];
+} MALFORMED;
+
+static
+DWORD
+AddMalformed(
+    _In_ HANDLE Device,
+    _In_ ULONG Type,
+    _In_ ULONG Size,
+    _In_ ULONG Offset,
+    _In_reads_bytes_opt_(DataLength) const VOID *Data,
+    _In_ ULONG DataLength)
+{
+    static MALFORMED Request;
+
+    ZeroMemory(&Request, sizeof(Request));
+    Request.Filter.LayerKey = FWPM_LAYER_ALE_AUTH_CONNECT_V4;
+    Request.Filter.ActionType = FWP_ACTION_BLOCK;
+    Request.Filter.ConditionCount = 1;
+    Request.Filter.Conditions[0].FieldKey = FWPM_CONDITION_ALE_USER_ID;
+    Request.Filter.Conditions[0].MatchType = FWP_MATCH_EQUAL;
+    Request.Filter.Conditions[0].Value.Type = Type;
+    Request.Filter.Conditions[0].Value.Size = Size;
+    Request.Filter.Conditions[0].Value.Offset = Offset;
+    if (Data != NULL)
+        CopyMemory(Request.Data, Data, min(DataLength, sizeof(Request.Data)));
+    return Ioctl(Device, IOCTL_WFP_FILTER_ADD, &Request, sizeof(Request));
+}
+
+static
+VOID
+TestMalformedFilters(VOID)
+{
+    static const BYTE BadRevision[] = { 2, 1, 0, 0, 0, 0, 0, 5, 18, 0, 0, 0 };
+    static const BYTE ShortSid[] = { 1, 2, 0, 0, 0, 0, 0, 5, 18, 0, 0, 0 };
+    static const WCHAR Unterminated[] = { L'a', L'b' };
+    ULONG Data = FIELD_OFFSET(MALFORMED, Data);
+    WFP_IOCTL_OPEN Open;
+    MALFORMED Request;
+    HANDLE Device;
+
+    Device = CreateFileW(WFP_ENGINE_WIN32_NAME, FILE_READ_DATA | FILE_WRITE_DATA,
+                         FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
+    ok(Device != INVALID_HANDLE_VALUE, "open failed: %lu\n", GetLastError());
+    if (Device == INVALID_HANDLE_VALUE)
+        return;
+    ZeroMemory(&Open, sizeof(Open));
+    Open.Flags = FWPM_SESSION_FLAG_DYNAMIC;
+    ok_eq_int(Ioctl(Device, IOCTL_WFP_OPEN, &Open, sizeof(Open)), ERROR_SUCCESS);
+
+    /* Shorter than the header, and more conditions than the request holds */
+    ZeroMemory(&Request, sizeof(Request));
+    ok_eq_int(Ioctl(Device, IOCTL_WFP_FILTER_ADD, &Request, FIELD_OFFSET(WFP_IOCTL_FILTER, Conditions) - 1),
+              ERROR_INVALID_PARAMETER);
+    Request.Filter.ConditionCount = 2;
+    ok_eq_int(Ioctl(Device, IOCTL_WFP_FILTER_ADD, &Request, sizeof(Request)), ERROR_INVALID_PARAMETER);
+    Request.Filter.ConditionCount = MAXULONG;
+    ok_eq_int(Ioctl(Device, IOCTL_WFP_FILTER_ADD, &Request, sizeof(Request)), ERROR_INVALID_PARAMETER);
+
+    /* Data outside the request, misaligned, or of the wrong size for its type */
+    ok_eq_int(AddMalformed(Device, FWP_BYTE_BLOB_TYPE, 8, sizeof(MALFORMED), NULL, 0), ERROR_INVALID_PARAMETER);
+    ok_eq_int(AddMalformed(Device, FWP_BYTE_BLOB_TYPE, sizeof(MALFORMED), Data, NULL, 0), ERROR_INVALID_PARAMETER);
+    ok_eq_int(AddMalformed(Device, FWP_BYTE_BLOB_TYPE, 4, Data + 4, NULL, 0), ERROR_INVALID_PARAMETER);
+    ok_eq_int(AddMalformed(Device, FWP_BYTE_ARRAY16_TYPE, 15, Data, NULL, 0), ERROR_INVALID_PARAMETER);
+    ok_eq_int(AddMalformed(Device, FWP_V6_ADDR_MASK, 16, Data, NULL, 0), ERROR_INVALID_PARAMETER);
+
+    /* A SID of a revision other than 1, or shorter than its sub-authorities */
+    ok_eq_int(AddMalformed(Device, FWP_SID, sizeof(BadRevision), Data, BadRevision, sizeof(BadRevision)),
+              ERROR_INVALID_PARAMETER);
+    ok_eq_int(AddMalformed(Device, FWP_SID, sizeof(ShortSid), Data, ShortSid, sizeof(ShortSid)),
+              ERROR_INVALID_PARAMETER);
+
+    /* A string without its terminator */
+    ok_eq_int(AddMalformed(Device, FWP_UNICODE_STRING_TYPE, sizeof(Unterminated), Data,
+                           Unterminated, sizeof(Unterminated)), ERROR_INVALID_PARAMETER);
+
+    /* A signed type, which no condition value holds this way */
+    ok(AddMalformed(Device, FWP_INT8, 8, Data, NULL, 0) != ERROR_SUCCESS, "a signed value type was accepted\n");
+
+    CloseHandle(Device);
+}
+
 START_TEST(WfpMode)
 {
     HANDLE Engine = NULL;
@@ -208,6 +296,7 @@ START_TEST(WfpMode)
     ok_bool_false(Error == ERROR_SUCCESS, "stats for unknown filter fails");
 
     TestReadOnlyHandle();
+    TestMalformedFilters();
 
     FwpmEngineClose0(Engine);
 }

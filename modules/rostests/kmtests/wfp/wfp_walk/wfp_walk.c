@@ -139,7 +139,8 @@ WorkerRoutine(
             FwpsCompleteOperation0(PendedOperation, NULL);
         }
         else if (Case != WFPWALK_CASE_CLASSIFY && Case != WFPWALK_CASE_REDIRECT_PEND &&
-                 Case != WFPWALK_CASE_REDIRECT_PEND_BLOCK && Case != WFPWALK_CASE_REDIRECT_HARD_BLOCK)
+                 Case != WFPWALK_CASE_REDIRECT_PEND_BLOCK && Case != WFPWALK_CASE_REDIRECT_HARD_BLOCK &&
+                 Case != WFPWALK_CASE_BIND_PEND)
         {
             Record(WFPWALK_COMPLETION, 0, 0, 0, STATUS_SUCCESS);
             FwpsCompleteOperation0(PendedOperation, NULL);
@@ -369,8 +370,10 @@ ContextClassify(
     }
     /* The redirect cases, once per connection: block, or pend the classify */
     if (Case >= WFPWALK_FIRST_REDIRECT_CASE &&
-        ((In->layerId == FWPS_LAYER_ALE_CONNECT_REDIRECT_V4 && Case != WFPWALK_CASE_BIND_BLOCK) ||
-         (In->layerId == FWPS_LAYER_ALE_BIND_REDIRECT_V4 && Case == WFPWALK_CASE_BIND_BLOCK)) &&
+        ((In->layerId == FWPS_LAYER_ALE_CONNECT_REDIRECT_V4 && Case != WFPWALK_CASE_BIND_BLOCK &&
+          Case != WFPWALK_CASE_BIND_PEND) ||
+         (In->layerId == FWPS_LAYER_ALE_BIND_REDIRECT_V4 &&
+          (Case == WFPWALK_CASE_BIND_BLOCK || Case == WFPWALK_CASE_BIND_PEND))) &&
         InterlockedCompareExchange(&Pended, 1, 0) == 0)
     {
         if (Case == WFPWALK_CASE_REDIRECT_WRITE || Case == WFPWALK_CASE_REDIRECT_HARD_BLOCK)

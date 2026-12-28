@@ -59,7 +59,8 @@ typedef enum _KSEC_BCRYPT_ALGORITHM_ID
     KsecAlgEcdsaP256,
     KsecAlgPbkdf2,
     KsecAlgSp800108,
-    KsecAlgEcdhP256
+    KsecAlgEcdhP256,
+    KsecAlgHkdf
 } KSEC_BCRYPT_ALGORITHM_ID;
 
 typedef enum _KSEC_BCRYPT_CHAIN_MODE
@@ -124,6 +125,14 @@ typedef struct _KSEC_BCRYPT_KEY
             PUCHAR Secret;
             ULONG SecretLength;
         } Kdf;
+        struct
+        {
+            PUCHAR Secret;
+            ULONG SecretLength;
+            PCSYMCRYPT_MAC Mac;
+            SYMCRYPT_HKDF_EXPANDED_KEY ExpandedKey;
+            BOOLEAN Finalized;
+        } Hkdf;
         struct
         {
             PSYMCRYPT_RSAKEY Key;
@@ -444,6 +453,7 @@ KsecAlgorithmName(
         case KsecAlgPbkdf2: return BCRYPT_PBKDF2_ALGORITHM;
         case KsecAlgSp800108: return KsecSp800108Algorithm;
         case KsecAlgEcdhP256: return BCRYPT_ECDH_P256_ALGORITHM;
+        case KsecAlgHkdf: return BCRYPT_HKDF_ALGORITHM;
         default: return NULL;
     }
 }
@@ -511,7 +521,7 @@ KsecAlgorithmIdFromName(
 {
     KSEC_BCRYPT_ALGORITHM_ID Id;
 
-    for (Id = KsecAlgSha256; Id <= KsecAlgEcdhP256; ++Id)
+    for (Id = KsecAlgSha256; Id <= KsecAlgHkdf; ++Id)
     {
         if (KsecEqualWideString(Name, KsecAlgorithmName(Id)))
             return Id;
@@ -1080,7 +1090,8 @@ BCryptGenerateSymmetricKey(
         return STATUS_NOT_SUPPORTED;
     if (Algorithm->Id != KsecAlgAes &&
         Algorithm->Id != KsecAlgPbkdf2 &&
-        Algorithm->Id != KsecAlgSp800108)
+        Algorithm->Id != KsecAlgSp800108 &&
+        Algorithm->Id != KsecAlgHkdf)
         return STATUS_NOT_SUPPORTED;
 
     Key = KsecCreateObject(sizeof(*Key), Object, ObjectSize, &ObjectFlags);
@@ -1135,6 +1146,17 @@ BCryptGenerateSymmetricKey(
         }
         RtlCopyMemory(Key->Data.Kdf.Secret, Secret, SecretSize);
         Key->Data.Kdf.SecretLength = SecretSize;
+        if (Algorithm->Id == KsecAlgHkdf)
+        {
+            /*
+             * HKDF is a two-step KDF: the caller picks the hash, then either
+             * extracts a pseudo-random key from this input keying material and
+             * a salt, or declares that it already is one. Until one of those
+             * happens the key cannot derive anything.
+             */
+            Key->Data.Hkdf.Mac = NULL;
+            Key->Data.Hkdf.Finalized = FALSE;
+        }
         Key->BitLength = SecretSize * 8;
     }
 
@@ -2491,8 +2513,43 @@ BCryptKeyDerivation(
         return STATUS_INVALID_PARAMETER;
     if (Flags != 0)
         return STATUS_NOT_SUPPORTED;
-    if (Key->Id != KsecAlgPbkdf2 && Key->Id != KsecAlgSp800108)
+    if (Key->Id != KsecAlgPbkdf2 && Key->Id != KsecAlgSp800108 &&
+        Key->Id != KsecAlgHkdf)
         return STATUS_NOT_SUPPORTED;
+
+    if (Key->Id == KsecAlgHkdf)
+    {
+        PUCHAR Info = NULL;
+        ULONG InfoSize = 0;
+
+        /* The hash and the salt were settled by the properties, not here. */
+        if (!Key->Data.Hkdf.Finalized)
+            return STATUS_INVALID_HANDLE;
+        if (OutputSize == 0)
+            return STATUS_INVALID_PARAMETER;
+
+        for (Index = 0; Index < Description->cBuffers; ++Index)
+        {
+            BCryptBuffer *Buffer = &Description->pBuffers[Index];
+
+            if (Buffer->cbBuffer != 0 && Buffer->pvBuffer == NULL)
+                return STATUS_INVALID_PARAMETER;
+            if (Buffer->BufferType != KDF_HKDF_INFO)
+                return STATUS_NOT_SUPPORTED;
+            Info = Buffer->pvBuffer;
+            InfoSize = Buffer->cbBuffer;
+        }
+
+        Error = SymCryptHkdfDerive(&Key->Data.Hkdf.ExpandedKey,
+                                   Info,
+                                   InfoSize,
+                                   Output,
+                                   OutputSize);
+        if (Error != SYMCRYPT_NO_ERROR)
+            return STATUS_INTERNAL_ERROR;
+        *ResultSize = OutputSize;
+        return STATUS_SUCCESS;
+    }
 
     for (Index = 0; Index < Description->cBuffers; ++Index)
     {
@@ -2695,6 +2752,94 @@ BCryptGetProperty(
     return STATUS_INVALID_HANDLE;
 }
 
+/*
+ * HKDF (RFC 5869) is driven entirely through key properties. The caller first
+ * names the hash, then finalizes the key in one of two ways:
+ *
+ *   HkdfSaltAndFinalize - extract a pseudo-random key from the input keying
+ *       material and the supplied salt (RFC 5869 section 2.2), then expand.
+ *   HkdfPrkAndFinalize  - the material handed to BCryptGenerateSymmetricKey
+ *       already is a pseudo-random key, so skip extraction (section 2.3).
+ *
+ * Once finalized the key is immutable and only BCryptKeyDerivation may use it.
+ */
+static NTSTATUS
+KsecSetHkdfProperty(
+    _Inout_ KSEC_BCRYPT_KEY *Key,
+    _In_ LPCWSTR Property,
+    _In_reads_bytes_opt_(InputSize) PUCHAR Input,
+    _In_ ULONG InputSize)
+{
+    SYMCRYPT_ERROR Error;
+
+    if (KsecEqualWideString(Property, BCRYPT_HKDF_HASH_ALGORITHM))
+    {
+        PCSYMCRYPT_MAC Mac;
+
+        if (Input == NULL || InputSize == 0)
+            return STATUS_INVALID_PARAMETER;
+        if (Key->Data.Hkdf.Finalized)
+            return STATUS_INVALID_HANDLE;
+
+        /*
+         * HKDF is built on HMAC, so the named hash selects the HMAC the
+         * extract and expand steps run on.
+         */
+        Mac = KsecSymCryptMacFromName((PCWSTR)Input, InputSize);
+        if (Mac == NULL)
+            return STATUS_NOT_SUPPORTED;
+        Key->Data.Hkdf.Mac = Mac;
+        return STATUS_SUCCESS;
+    }
+
+    if (KsecEqualWideString(Property, BCRYPT_HKDF_SALT_AND_FINALIZE))
+    {
+        if (Key->Data.Hkdf.Mac == NULL)
+            return STATUS_INVALID_HANDLE;
+        if (Key->Data.Hkdf.Finalized)
+            return STATUS_INVALID_HANDLE;
+        if (Input == NULL && InputSize != 0)
+            return STATUS_INVALID_PARAMETER;
+
+        /*
+         * RFC 5869 section 2.2: an absent salt is defined as a string of
+         * HashLen zeroes, which SymCrypt applies for a NULL salt.
+         */
+        Error = SymCryptHkdfExpandKey(&Key->Data.Hkdf.ExpandedKey,
+                                      Key->Data.Hkdf.Mac,
+                                      Key->Data.Hkdf.Secret,
+                                      Key->Data.Hkdf.SecretLength,
+                                      Input,
+                                      InputSize);
+        if (Error != SYMCRYPT_NO_ERROR)
+            return STATUS_INTERNAL_ERROR;
+        Key->Data.Hkdf.Finalized = TRUE;
+        return STATUS_SUCCESS;
+    }
+
+    if (KsecEqualWideString(Property, BCRYPT_HKDF_PRK_AND_FINALIZE))
+    {
+        if (Key->Data.Hkdf.Mac == NULL)
+            return STATUS_INVALID_HANDLE;
+        if (Key->Data.Hkdf.Finalized)
+            return STATUS_INVALID_HANDLE;
+        /* This property carries no value. */
+        if (InputSize != 0)
+            return STATUS_INVALID_PARAMETER;
+
+        Error = SymCryptHkdfPrkExpandKey(&Key->Data.Hkdf.ExpandedKey,
+                                         Key->Data.Hkdf.Mac,
+                                         Key->Data.Hkdf.Secret,
+                                         Key->Data.Hkdf.SecretLength);
+        if (Error != SYMCRYPT_NO_ERROR)
+            return STATUS_INTERNAL_ERROR;
+        Key->Data.Hkdf.Finalized = TRUE;
+        return STATUS_SUCCESS;
+    }
+
+    return STATUS_NOT_SUPPORTED;
+}
+
 NTSTATUS
 WINAPI
 BCryptSetProperty(
@@ -2710,10 +2855,17 @@ BCryptSetProperty(
 
     if (Handle == NULL)
         return STATUS_INVALID_HANDLE;
-    if (Property == NULL || Input == NULL)
+    if (Property == NULL)
         return STATUS_INVALID_PARAMETER;
     if (Flags != 0)
         return STATUS_NOT_SUPPORTED;
+
+    Key = KsecGetKey(Handle);
+    if (Key != NULL && Key->Id == KsecAlgHkdf)
+        return KsecSetHkdfProperty(Key, Property, Input, InputSize);
+
+    if (Input == NULL)
+        return STATUS_INVALID_PARAMETER;
     if (!KsecEqualWideString(Property, BCRYPT_CHAINING_MODE))
         return STATUS_NOT_SUPPORTED;
 
@@ -2737,7 +2889,6 @@ BCryptSetProperty(
         return STATUS_SUCCESS;
     }
 
-    Key = KsecGetKey(Handle);
     if (Key == NULL)
         return STATUS_INVALID_HANDLE;
     if (Key->Id != KsecAlgAes)

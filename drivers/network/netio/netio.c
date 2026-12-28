@@ -1372,6 +1372,12 @@ WskBind(_In_ PWSK_SOCKET SocketParam, _In_ PSOCKADDR LocalAddress, _Reserved_ UL
     WSK_REQUIRE_IRP(Irp);
     IoSetNextIrpStackLocation(Irp);
 
+    if (Socket->ListenRefused)
+    {
+        /* Refused at an earlier bind: unusable, as for the accept event */
+        status = STATUS_INVALID_DEVICE_STATE;
+        goto err_out;
+    }
     ta = TdiTransportAddressFromSocketAddress(LocalAddress);
     if (ta == NULL)
     {

@@ -3032,12 +3032,13 @@ CalloutUnavailable:
                 }
                 else
                 {
+                    BOOLEAN Enforcing = WfpModeEnforcing();
+
                     /* The last enforced BLOCK so far: the last in mode On, else the last of no policy */
                     Context->StandingBlock =
                         WfpStandingBlockToCarry(Context,
-                                                (WfpModeEnforcing() || LastHardBlockId == 0) ? FilterIdBefore :
-                                                                                              LastHardBlockId,
-                                                HardBlockId != 0 || WfpModeEnforcing());
+                                                (Enforcing || LastHardBlockId == 0) ? FilterIdBefore : LastHardBlockId,
+                                                HardBlockId != 0 || Enforcing);
                 }
                 /* The callout pended its verdict: the operation is absorbed until it completes, and
                    is then classified again with that verdict in place of this call. After a

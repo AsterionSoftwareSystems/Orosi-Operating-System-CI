@@ -236,6 +236,9 @@ typedef struct _WFP_PEND_RESUME
     UINT32 Count;
     UINT32 Repends;
     BOOLEAN Reauthorize;
+    /* The filter of a BLOCK that was in place when a callout pended, 0 = none. Kept through
+       reauthorizations: it still blocks unless a filter permits explicitly. */
+    UINT64 StandingBlock;
     WFP_PEND_VERDICT Verdicts[WFP_PEND_MAX_VERDICTS];
 } WFP_PEND_RESUME, *PWFP_PEND_RESUME;
 C_ASSERT(sizeof(WFP_PEND_RESUME) <= WFP_PEND_RESUME_WORDS * sizeof(UINT64));
@@ -250,6 +253,7 @@ typedef struct _WFP_CLASSIFY_CONTEXT
     UINT64 Handle;              /* the pended context of this classification, 0 = none */
     /* Classifying again after completions: their verdicts stand in for their filters' callouts */
     const WFP_PEND_RESUME *Resume;
+    UINT64 StandingBlock;       /* out: the BLOCK in place when the callout pended, 0 = none */
 } WFP_CLASSIFY_CONTEXT, *PWFP_CLASSIFY_CONTEXT;
 
 typedef enum _WFP_PEND_OUTCOME

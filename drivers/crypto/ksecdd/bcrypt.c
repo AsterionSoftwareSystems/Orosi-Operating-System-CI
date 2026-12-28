@@ -38,6 +38,10 @@
 
 #define KSEC_AES_BLOCK_SIZE      16
 
+#define KSEC_GCM_NONCE_SIZE   12
+#define KSEC_GCM_MIN_TAG_SIZE  12
+#define KSEC_GCM_MAX_TAG_SIZE  16
+
 static const WCHAR KsecAesCmacAlgorithm[] = L"AES-CMAC";
 static const WCHAR KsecSp800108Algorithm[] = L"SP800_108_CTR_HMAC";
 
@@ -61,7 +65,8 @@ typedef enum _KSEC_BCRYPT_ALGORITHM_ID
 typedef enum _KSEC_BCRYPT_CHAIN_MODE
 {
     KsecChainCbc,
-    KsecChainEcb
+    KsecChainEcb,
+    KsecChainGcm
 } KSEC_BCRYPT_CHAIN_MODE;
 
 typedef struct _KSEC_BCRYPT_OBJECT
@@ -111,6 +116,7 @@ typedef struct _KSEC_BCRYPT_KEY
         struct
         {
             SYMCRYPT_AES_EXPANDED_KEY ExpandedKey;
+            SYMCRYPT_GCM_EXPANDED_KEY GcmKey;
             UCHAR Vector[KSEC_AES_BLOCK_SIZE];
         } Aes;
         struct
@@ -440,6 +446,63 @@ KsecAlgorithmName(
         case KsecAlgEcdhP256: return BCRYPT_ECDH_P256_ALGORITHM;
         default: return NULL;
     }
+}
+
+static PCWSTR
+KsecChainModeName(
+    _In_ KSEC_BCRYPT_CHAIN_MODE Mode)
+{
+    switch (Mode)
+    {
+        case KsecChainEcb: return BCRYPT_CHAIN_MODE_ECB;
+        case KsecChainGcm: return BCRYPT_CHAIN_MODE_GCM;
+        default: return BCRYPT_CHAIN_MODE_CBC;
+    }
+}
+
+/*
+ * Validate the BCRYPT_AUTHENTICATED_CIPHER_MODE_INFO a caller hands to
+ * BCryptEncrypt or BCryptDecrypt for an AES-GCM key, per the CNG contract.
+ * SP800-38D restricts GCM to a 12-byte nonce and a tag of 12 to 16 bytes,
+ * which is also all SymCryptGcm* accepts, so reject anything else here
+ * rather than letting SymCrypt fatal out on it.
+ */
+static NTSTATUS
+KsecValidateGcmModeInfo(
+    _In_opt_ PVOID Padding,
+    _Out_ BCRYPT_AUTHENTICATED_CIPHER_MODE_INFO **ModeInfo)
+{
+    BCRYPT_AUTHENTICATED_CIPHER_MODE_INFO *Info = Padding;
+
+    *ModeInfo = NULL;
+    if (Info == NULL)
+        return STATUS_INVALID_PARAMETER;
+    if (Info->cbSize != sizeof(*Info) ||
+        Info->dwInfoVersion != BCRYPT_AUTHENTICATED_CIPHER_MODE_INFO_VERSION)
+        return STATUS_INVALID_PARAMETER;
+
+    /*
+     * Chained GCM (BCryptEncrypt called repeatedly over one message) needs the
+     * running state in pbMacContext carried across calls. That is not
+     * implemented, so refuse it explicitly instead of silently producing a tag
+     * over only part of the message.
+     */
+    if (Info->dwFlags & (BCRYPT_AUTH_MODE_CHAIN_CALLS_FLAG |
+                         BCRYPT_AUTH_MODE_IN_PROGRESS_FLAG))
+        return STATUS_NOT_SUPPORTED;
+    if (Info->dwFlags != 0)
+        return STATUS_INVALID_PARAMETER;
+
+    if (Info->pbNonce == NULL || Info->cbNonce != KSEC_GCM_NONCE_SIZE)
+        return STATUS_INVALID_PARAMETER;
+    if (Info->pbAuthData == NULL && Info->cbAuthData != 0)
+        return STATUS_INVALID_PARAMETER;
+    if (Info->pbTag == NULL ||
+        Info->cbTag < KSEC_GCM_MIN_TAG_SIZE || Info->cbTag > KSEC_GCM_MAX_TAG_SIZE)
+        return STATUS_INVALID_PARAMETER;
+
+    *ModeInfo = Info;
+    return STATUS_SUCCESS;
 }
 
 static KSEC_BCRYPT_ALGORITHM_ID
@@ -1044,6 +1107,22 @@ BCryptGenerateSymmetricKey(
             KsecDestroyKeyObject(Key);
             return STATUS_INVALID_PARAMETER;
         }
+        if (Key->ChainMode == KsecChainGcm)
+        {
+            /*
+             * GCM keeps its own expanded key: the GHASH subkey H is
+             * E(K, 0^128), which SymCryptGcmExpandKey derives.
+             */
+            Error = SymCryptGcmExpandKey(&Key->Data.Aes.GcmKey,
+                                         SymCryptAesBlockCipher,
+                                         Secret,
+                                         SecretSize);
+            if (Error != SYMCRYPT_NO_ERROR)
+            {
+                KsecDestroyKeyObject(Key);
+                return STATUS_INVALID_PARAMETER;
+            }
+        }
         Key->BitLength = SecretSize * 8;
     }
     else
@@ -1227,15 +1306,52 @@ BCryptEncrypt(
     ULONG Flags)
 {
     KSEC_BCRYPT_KEY *Key = KsecGetKey(Handle);
-
-    UNREFERENCED_PARAMETER(Padding);
+    BCRYPT_AUTHENTICATED_CIPHER_MODE_INFO *ModeInfo;
+    NTSTATUS Status;
 
     if (Key == NULL)
         return STATUS_INVALID_HANDLE;
-    if (Key->Id == KsecAlgAes)
-        return KsecEncryptAes(Key, Input, InputSize, Iv, IvSize,
-                              Output, OutputSize, ResultSize, Flags);
-    return STATUS_NOT_SUPPORTED;
+    if (Key->Id != KsecAlgAes)
+        return STATUS_NOT_SUPPORTED;
+
+    if (Key->ChainMode == KsecChainGcm)
+    {
+        if (ResultSize == NULL)
+            return STATUS_INVALID_PARAMETER;
+        /* GCM is a stream mode: no block padding, and the IV travels in the mode info. */
+        if (Flags != 0 || Iv != NULL || IvSize != 0)
+            return STATUS_INVALID_PARAMETER;
+        Status = KsecValidateGcmModeInfo(Padding, &ModeInfo);
+        if (!NT_SUCCESS(Status))
+            return Status;
+        if (InputSize != 0 && Input == NULL)
+            return STATUS_INVALID_PARAMETER;
+
+        /* Ciphertext is the same length as the plaintext; the tag is separate. */
+        *ResultSize = InputSize;
+        if (Output == NULL)
+            return STATUS_SUCCESS;
+        if (OutputSize < InputSize)
+            return STATUS_BUFFER_TOO_SMALL;
+
+        ExAcquireFastMutex(&Key->Lock);
+        SymCryptGcmEncrypt(&Key->Data.Aes.GcmKey,
+                           ModeInfo->pbNonce,
+                           ModeInfo->cbNonce,
+                           ModeInfo->pbAuthData,
+                           ModeInfo->cbAuthData,
+                           Input,
+                           Output,
+                           InputSize,
+                           ModeInfo->pbTag,
+                           ModeInfo->cbTag);
+        ExReleaseFastMutex(&Key->Lock);
+        return STATUS_SUCCESS;
+    }
+
+    UNREFERENCED_PARAMETER(Padding);
+    return KsecEncryptAes(Key, Input, InputSize, Iv, IvSize,
+                          Output, OutputSize, ResultSize, Flags);
 }
 
 static NTSTATUS
@@ -1463,9 +1579,59 @@ BCryptDecrypt(
     ULONG Flags)
 {
     KSEC_BCRYPT_KEY *Key = KsecGetKey(Handle);
+    BCRYPT_AUTHENTICATED_CIPHER_MODE_INFO *ModeInfo;
+    SYMCRYPT_ERROR Error;
+    NTSTATUS Status;
 
     if (Key == NULL)
         return STATUS_INVALID_HANDLE;
+
+    if (Key->Id == KsecAlgAes && Key->ChainMode == KsecChainGcm)
+    {
+        if (ResultSize == NULL)
+            return STATUS_INVALID_PARAMETER;
+        if (Flags != 0 || Iv != NULL || IvSize != 0)
+            return STATUS_INVALID_PARAMETER;
+        Status = KsecValidateGcmModeInfo(Padding, &ModeInfo);
+        if (!NT_SUCCESS(Status))
+            return Status;
+        if (InputSize != 0 && Input == NULL)
+            return STATUS_INVALID_PARAMETER;
+
+        *ResultSize = InputSize;
+        if (Output == NULL)
+            return STATUS_SUCCESS;
+        if (OutputSize < InputSize)
+            return STATUS_BUFFER_TOO_SMALL;
+
+        ExAcquireFastMutex(&Key->Lock);
+        Error = SymCryptGcmDecrypt(&Key->Data.Aes.GcmKey,
+                                   ModeInfo->pbNonce,
+                                   ModeInfo->cbNonce,
+                                   ModeInfo->pbAuthData,
+                                   ModeInfo->cbAuthData,
+                                   Input,
+                                   Output,
+                                   InputSize,
+                                   ModeInfo->pbTag,
+                                   ModeInfo->cbTag);
+        ExReleaseFastMutex(&Key->Lock);
+
+        if (Error == SYMCRYPT_AUTHENTICATION_FAILURE)
+        {
+            /*
+             * SymCryptGcmDecrypt has already wiped the purported plaintext.
+             * Report the forgery as CNG does, so callers can tell a bad tag
+             * apart from a malformed request.
+             */
+            *ResultSize = 0;
+            return STATUS_AUTH_TAG_MISMATCH;
+        }
+        if (Error != SYMCRYPT_NO_ERROR)
+            return STATUS_INTERNAL_ERROR;
+        return STATUS_SUCCESS;
+    }
+
     if (Key->Id == KsecAlgAes)
         return KsecDecryptAes(Key, Input, InputSize, Iv, IvSize,
                               Output, OutputSize, ResultSize, Flags);
@@ -2460,8 +2626,20 @@ BCryptGetProperty(
         if (Id == KsecAlgAes &&
             KsecEqualWideString(Property, BCRYPT_CHAINING_MODE))
             return KsecWriteStringProperty(Output, OutputSize, ResultSize,
-                                           Algorithm->ChainMode == KsecChainEcb ?
-                                           BCRYPT_CHAIN_MODE_ECB : BCRYPT_CHAIN_MODE_CBC);
+                                           KsecChainModeName(Algorithm->ChainMode));
+        if (Id == KsecAlgAes && Algorithm->ChainMode == KsecChainGcm &&
+            KsecEqualWideString(Property, BCRYPT_AUTH_TAG_LENGTH))
+        {
+            BCRYPT_AUTH_TAG_LENGTHS_STRUCT Tags =
+                {KSEC_GCM_MIN_TAG_SIZE, KSEC_GCM_MAX_TAG_SIZE, 1};
+
+            *ResultSize = sizeof(Tags);
+            if (OutputSize < sizeof(Tags))
+                return STATUS_BUFFER_TOO_SMALL;
+            if (Output != NULL)
+                RtlCopyMemory(Output, &Tags, sizeof(Tags));
+            return STATUS_SUCCESS;
+        }
         return STATUS_NOT_SUPPORTED;
     }
 
@@ -2497,8 +2675,20 @@ BCryptGetProperty(
         if (Key->Id == KsecAlgAes &&
             KsecEqualWideString(Property, BCRYPT_CHAINING_MODE))
             return KsecWriteStringProperty(Output, OutputSize, ResultSize,
-                                           Key->ChainMode == KsecChainEcb ?
-                                           BCRYPT_CHAIN_MODE_ECB : BCRYPT_CHAIN_MODE_CBC);
+                                           KsecChainModeName(Key->ChainMode));
+        if (Key->Id == KsecAlgAes && Key->ChainMode == KsecChainGcm &&
+            KsecEqualWideString(Property, BCRYPT_AUTH_TAG_LENGTH))
+        {
+            BCRYPT_AUTH_TAG_LENGTHS_STRUCT Tags =
+                {KSEC_GCM_MIN_TAG_SIZE, KSEC_GCM_MAX_TAG_SIZE, 1};
+
+            *ResultSize = sizeof(Tags);
+            if (OutputSize < sizeof(Tags))
+                return STATUS_BUFFER_TOO_SMALL;
+            if (Output != NULL)
+                RtlCopyMemory(Output, &Tags, sizeof(Tags));
+            return STATUS_SUCCESS;
+        }
         return STATUS_NOT_SUPPORTED;
     }
 
@@ -2531,6 +2721,8 @@ BCryptSetProperty(
         Mode = KsecChainCbc;
     else if (KsecEqualWideBuffer((PCWSTR)Input, InputSize, BCRYPT_CHAIN_MODE_ECB))
         Mode = KsecChainEcb;
+    else if (KsecEqualWideBuffer((PCWSTR)Input, InputSize, BCRYPT_CHAIN_MODE_GCM))
+        Mode = KsecChainGcm;
     else
         return STATUS_NOT_SUPPORTED;
 

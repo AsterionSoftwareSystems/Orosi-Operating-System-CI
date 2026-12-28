@@ -33,6 +33,7 @@ static HANDLE EngineHandle;
 static UINT32 ConnectCalloutId, AcceptCalloutId, ProbeCalloutId;
 static UINT64 BlockFilterId, PermitFilterId, PolicyFilterId;
 static UINT64 FilterWeight;     /* the weight of the next filter added, 0 = FWP_EMPTY */
+static BOOLEAN FlagsAllSet;     /* the next filter's flags must all be set, not none of them */
 static volatile LONG Mode;
 
 /* What the callouts saw for the connection of the current mode */
@@ -113,6 +114,7 @@ WorkerRoutine(
 
             case WFPPEND_MODE_PEND_SOFT:
             case WFPPEND_MODE_PEND_SOFT_PERMIT:
+            case WFPPEND_MODE_PEND_SOFT_REPEND:
             case WFPPEND_MODE_PEND_INSPECT:
                 /* No verdict: the engine is to reauthorize */
                 FwpsCompleteClassify0(PendedClassify, 0, NULL);
@@ -302,7 +304,15 @@ ConnectClassify(
     {
         /* The reauthorization after FwpsCompleteOperation0: decide now */
         InterlockedIncrement(&Reauthorizations);
-        if (Mode == WFPPEND_MODE_PEND_SOFT || Mode == WFPPEND_MODE_PEND_INSPECT)
+        if (Mode == WFPPEND_MODE_PEND_SOFT_REPEND && Reauthorizations == 1)
+        {
+            /* Pends once more: the higher filter matches no reauthorization, so the BLOCK in
+               place now is another one */
+            PendClassify(ClassifyContext, Filter, Out, TRUE);
+            return;
+        }
+        if (Mode == WFPPEND_MODE_PEND_SOFT || Mode == WFPPEND_MODE_PEND_INSPECT ||
+            Mode == WFPPEND_MODE_PEND_SOFT_REPEND)
         {
             /* No verdict now: only a BLOCK of the first classification could still decide */
             Out->actionType = FWP_ACTION_CONTINUE;
@@ -337,6 +347,7 @@ ConnectClassify(
             break;
         case WFPPEND_MODE_PEND_SOFT:
         case WFPPEND_MODE_PEND_SOFT_PERMIT:
+        case WFPPEND_MODE_PEND_SOFT_REPEND:
             if (Filter->filterId == BlockFilterId)
             {
                 /* A BLOCK that leaves the action right: a callout below may still permit */
@@ -559,7 +570,7 @@ AddFilterFlags(
     if (NoneSetFlags != 0)
     {
         Conditions[2].fieldKey = FWPM_CONDITION_FLAGS;
-        Conditions[2].matchType = FWP_MATCH_FLAGS_NONE_SET;
+        Conditions[2].matchType = FlagsAllSet ? FWP_MATCH_FLAGS_ALL_SET : FWP_MATCH_FLAGS_NONE_SET;
         Conditions[2].conditionValue.type = FWP_UINT32;
         Conditions[2].conditionValue.uint32 = NoneSetFlags;
         Filter.numFilterConditions = 3;
@@ -659,14 +670,16 @@ SetBlock(
     FilterWeight = (Where == WFPPEND_POLICY_HIGHER) ? MAXUINT64 :
                    (Where == WFPPEND_PEND_HIGHER_INITIAL_PERMIT) ? 100 : 0;
     Action = (Where == WFPPEND_PEND_HIGHER_INITIAL || Where == WFPPEND_PEND_HIGHER ||
-              Where == WFPPEND_PEND_HIGHER_INITIAL_PERMIT || Where == WFPPEND_PEND_TOP_POLICY) ?
+              Where == WFPPEND_PEND_HIGHER_INITIAL_PERMIT || Where == WFPPEND_PEND_TOP_POLICY ||
+              Where == WFPPEND_PEND_HIGHER_POLICY_REAUTH) ?
              FWP_ACTION_CALLOUT_TERMINATING :
              (Where == WFPPEND_INSPECT_LOWER) ? FWP_ACTION_CALLOUT_INSPECTION : FWP_ACTION_BLOCK;
     ok_eq_hex(AddFilterFlags(&FWPM_LAYER_ALE_AUTH_CONNECT_V4, SubLayer, Action,
                              Action == FWP_ACTION_BLOCK ? NULL : &PEND_CONNECT_CALLOUT,
                              IPPROTO_TCP, &FWPM_CONDITION_IP_REMOTE_PORT, WFPPEND_SERVER_PORT,
                              (Where == WFPPEND_BLOCK_LOWER_INITIAL || Where == WFPPEND_PEND_HIGHER_INITIAL ||
-                              Where == WFPPEND_PEND_HIGHER_INITIAL_PERMIT || Where == WFPPEND_PEND_TOP_POLICY) ?
+                              Where == WFPPEND_PEND_HIGHER_INITIAL_PERMIT || Where == WFPPEND_PEND_TOP_POLICY ||
+                              Where == WFPPEND_PEND_HIGHER_POLICY_REAUTH) ?
                              FWP_CONDITION_FLAG_IS_REAUTHORIZE : 0,
                              &BlockFilterId), STATUS_SUCCESS);
     if (Where == WFPPEND_PEND_HIGHER_INITIAL_PERMIT)
@@ -677,13 +690,17 @@ SetBlock(
                               IPPROTO_TCP, &FWPM_CONDITION_IP_REMOTE_PORT, WFPPEND_SERVER_PORT,
                               &PermitFilterId), STATUS_SUCCESS);
     }
-    if (Where == WFPPEND_BLOCK_TOP_POLICY || Where == WFPPEND_PEND_TOP_POLICY)
+    if (Where == WFPPEND_BLOCK_TOP_POLICY || Where == WFPPEND_PEND_TOP_POLICY ||
+        Where == WFPPEND_PEND_HIGHER_POLICY_REAUTH)
     {
         /* Above the firewall service's loopback PERMIT in its sublayer */
         FilterWeight = MAXUINT64;
-        ok_eq_hex(AddFilterEx(&FWPM_LAYER_ALE_AUTH_CONNECT_V4, &PEND_POLICY_SUBLAYER, FWP_ACTION_BLOCK, NULL,
-                              IPPROTO_TCP, &FWPM_CONDITION_IP_REMOTE_PORT, WFPPEND_SERVER_PORT,
-                              &PolicyFilterId), STATUS_SUCCESS);
+        FlagsAllSet = TRUE;
+        ok_eq_hex(AddFilterFlags(&FWPM_LAYER_ALE_AUTH_CONNECT_V4, &PEND_POLICY_SUBLAYER, FWP_ACTION_BLOCK, NULL,
+                                 IPPROTO_TCP, &FWPM_CONDITION_IP_REMOTE_PORT, WFPPEND_SERVER_PORT,
+                                 Where == WFPPEND_PEND_HIGHER_POLICY_REAUTH ? FWP_CONDITION_FLAG_IS_REAUTHORIZE : 0,
+                                 &PolicyFilterId), STATUS_SUCCESS);
+        FlagsAllSet = FALSE;
     }
     FilterWeight = 0;
 }
@@ -809,6 +826,11 @@ Check(
             /* Pended, then asked again as a reauthorization */
             ok_eq_hex(PendStatus, STATUS_SUCCESS);
             ok_eq_long(Reauthorizations, 1L);
+            break;
+        case WFPPEND_MODE_PEND_SOFT_REPEND:
+            /* Pended, asked again as a reauthorization, pended again, asked again */
+            ok_eq_hex(PendStatus, STATUS_SUCCESS);
+            ok_eq_long(Reauthorizations, 2L);
             break;
         case WFPPEND_MODE_PEND_INSPECT:
             /* The inspection filter's pend under the BLOCK was given up: nothing reauthorized */

@@ -140,6 +140,7 @@ typedef struct _WSK_SOCKET_INTERNAL
     KEVENT StartListenEvent;
     volatile BOOLEAN ListenThreadShouldRun;
     LONG ListenActive;
+    BOOLEAN ListenRefused;         /* the listen started by WskBind was refused */
     BOOLEAN AcceptQueueReady;
     KSPIN_LOCK AcceptLock;
     KSPIN_LOCK AcceptCsqLock;
@@ -742,15 +743,19 @@ static void QueueListening(_In_ PWSK_SOCKET_INTERNAL ListenSocket)
 static NTSTATUS
 StartListening(_In_ PWSK_SOCKET_INTERNAL ListenSocket);
 
-static void StartListeningOnce(_In_ PWSK_SOCKET_INTERNAL ListenSocket)
+/* STATUS_PENDING: listening, or queued to start; else why the listen could not start */
+static NTSTATUS StartListeningOnce(_In_ PWSK_SOCKET_INTERNAL ListenSocket)
 {
+    NTSTATUS Status = STATUS_PENDING;
+
     if (InterlockedExchange(&ListenSocket->ListenActive, 1) != 0)
     {
-        return;
+        return STATUS_PENDING;
     }
     if (KeGetCurrentIrql() == PASSIVE_LEVEL)
     {
-        if (StartListening(ListenSocket) != STATUS_PENDING)
+        Status = StartListening(ListenSocket);
+        if (Status != STATUS_PENDING)
         {
             InterlockedExchange(&ListenSocket->ListenActive, 0);
         }
@@ -759,6 +764,7 @@ static void StartListeningOnce(_In_ PWSK_SOCKET_INTERNAL ListenSocket)
     {
         QueueListening(ListenSocket);
     }
+    return Status;
 }
 
 static PWSK_SOCKET_INTERNAL
@@ -1032,7 +1038,15 @@ StartListening(_In_ PWSK_SOCKET_INTERNAL ListenSocket)
         goto err_out_free_lc_and_req_conn_info;
     }
     if (status == STATUS_PENDING)
+    {
         ListenSocket->ListenIrp = tdiIrp;
+    }
+    else if (!NT_SUCCESS(status))
+    {
+        /* Refused at once, as by an ALE_AUTH_LISTEN block: ListenComplete has already run and
+           cleaned up */
+        return status;
+    }
 
     return STATUS_PENDING;
 
@@ -1171,6 +1185,15 @@ WskControlSocket(
                                 DPRINT1("WskControlSocket: event mask 0x%lx has events that are not implemented\n",
                                         Control->EventMask);
                                 status = STATUS_NOT_SUPPORTED;
+                                break;
+                            }
+
+                            /* A listen socket whose listen was refused at bind accepts nothing
+                             * (as on Windows 11 26100) */
+                            if (Socket->ListenRefused &&
+                                (Control->EventMask & (WSK_EVENT_ACCEPT | WSK_EVENT_DISABLE)) == WSK_EVENT_ACCEPT)
+                            {
+                                status = STATUS_INVALID_DEVICE_STATE;
                                 break;
                             }
 
@@ -1377,7 +1400,19 @@ WskBind(_In_ PWSK_SOCKET SocketParam, _In_ PSOCKADDR LocalAddress, _Reserved_ UL
         }
         if (Socket->WskFlags == WSK_FLAG_LISTEN_SOCKET)
         {
-            StartListeningOnce(Socket);
+            status2 = StartListeningOnce(Socket);
+            if (!NT_SUCCESS(status2))
+            {
+                /* The listen was refused: the bind fails and the socket is left unbound and
+                   refused, so that nothing listens on it again (as on Windows 11 26100) */
+                ObDereferenceObject(Socket->LocalAddressFile);
+                Socket->LocalAddressFile = NULL;
+                ZwClose(Socket->LocalAddressHandle);
+                Socket->LocalAddressHandle = NULL;
+                Socket->LocalAddressKnown = FALSE;
+                Socket->ListenRefused = TRUE;
+                status = status2;
+            }
         }
     }
 

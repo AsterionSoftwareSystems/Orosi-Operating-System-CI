@@ -39,6 +39,8 @@ static UINT64 WfpLastSessionId;
 static LIST_ENTRY WfpProviders = { &WfpProviders, &WfpProviders };
 static LIST_ENTRY WfpSubLayers = { &WfpSubLayers, &WfpSubLayers };
 static LIST_ENTRY WfpFilters = { &WfpFilters, &WfpFilters };
+/* Classifications collecting in more than one round, under WfpLock: a commit waits for none */
+static LONG WfpCollectPins;
 static WFP_SUBLAYER WfpUniversalSubLayer;
 static KSEMAPHORE WfpTransactionLock;
 static LONG WfpInitState;
@@ -364,6 +366,30 @@ WfpWaitForCallout(
     }
 }
 
+
+/* WfpLock, taken when no classification is between two collection rounds: a commit waits, so
+   that a classification collecting in rounds sees one committed set of filters. A pin lasts
+   only the access checks of one round, so this waits microseconds. PASSIVE_LEVEL. */
+static
+VOID
+WfpAcquireLockUnpinned(
+    _Out_ PKIRQL OldIrql)
+{
+    LARGE_INTEGER Delay;
+
+    Delay.QuadPart = -10 * 10;
+    for (;;)
+    {
+        KeAcquireSpinLock(&WfpLock, OldIrql);
+        if (WfpCollectPins == 0)
+        {
+            return;
+        }
+        KeReleaseSpinLock(&WfpLock, *OldIrql);
+        KeDelayExecutionThread(KernelMode, FALSE, &Delay);
+    }
+}
+
 static
 NTSTATUS
 WfpCommit(VOID)
@@ -410,7 +436,7 @@ WfpCommit(VOID)
         }
     }
 
-    KeAcquireSpinLock(&WfpLock, &OldIrql);
+    WfpAcquireLockUnpinned(&OldIrql);
     for (Entry = WfpFilters.Flink; Entry != &WfpFilters; Entry = NextEntry)
     {
         NextEntry = Entry->Flink;
@@ -2623,7 +2649,7 @@ WfpClassifyEx(
     UINT64 FilterIdBefore = 0;
     PWFP_FILTER PermitFilter = NULL;   /* the last filter that permitted explicitly */
     PWFP_FILTER Resume = NULL;         /* referenced: the next collection round starts after it */
-    BOOLEAN Rescan = FALSE;
+    BOOLEAN Rescan = FALSE, Pinned = FALSE;
     KIRQL OldIrql, EntryIrql = KeGetCurrentIrql();
 
     RtlZeroMemory(ClassifyOut, sizeof(*ClassifyOut));
@@ -2640,7 +2666,8 @@ WfpClassifyEx(
      * A filter with a user condition takes a slot until the access check below decides
      * it. When the window overflowed and the check freed slots, collection runs again
      * from the filter after the last one collected, until nothing overflows or no slot
-     * is freed. If that filter has been unlinked meanwhile, the overflow stands. */
+     * is freed. From its first round to its last the classification holds a pin, and a
+     * commit waits until no pin is held: every round sees the same committed filters. */
     for (;;)
     {
         KeAcquireSpinLock(&WfpLock, &OldIrql);
@@ -2690,6 +2717,11 @@ WfpClassifyEx(
             /* Where the next round starts, if the access check frees a slot */
             Resume = Matches[Count - 1];
             InterlockedIncrement(&Resume->References);
+            if (!Pinned)
+            {
+                Pinned = TRUE;
+                WfpCollectPins++;
+            }
         }
         KeReleaseSpinLock(&WfpLock, OldIrql);
 
@@ -2735,6 +2767,12 @@ WfpClassifyEx(
             break;
         }
         Rescan = TRUE;
+    }
+    if (Pinned)
+    {
+        KeAcquireSpinLock(&WfpLock, &OldIrql);
+        WfpCollectPins--;
+        KeReleaseSpinLock(&WfpLock, OldIrql);
     }
 
     Incoming.layerId = LayerId;

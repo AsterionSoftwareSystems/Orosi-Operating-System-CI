@@ -793,7 +793,8 @@ WfpAuthorizeConnectionOnce(
     _In_ BOOLEAN CanPend,
     _In_ BOOLEAN Reauthorize,
     _In_opt_ const WFP_PEND_RESUME *Resume,
-    _Out_ PUINT64 Handle)
+    _Out_ PUINT64 Handle,
+    _Out_opt_ PUINT64 StandingBlock)
 {
     WFP_CLASSIFY_CONTEXT Context;
     BOOLEAN Permitted;
@@ -803,7 +804,30 @@ WfpAuthorizeConnectionOnce(
     Permitted = Flow->Outbound ? WfpAuthorizeConnect(Flow, &Context, Reauthorize)
                                : WfpAuthorizeRecvAccept(Flow, &Context, Reauthorize);
     *Handle = (Context.Handle != 0 && WfpPendIsPended(&Context)) ? Context.Handle : 0;
+    if (StandingBlock != NULL)
+    {
+        *StandingBlock = (*Handle != 0) ? Context.StandingBlock : 0;
+    }
     return Permitted && *Handle == 0;
+}
+
+/* The first classification of an operation pended under a BLOCK: the record that goes with the
+   context carries it. Stored while the engine still holds the context, before anyone waits. */
+static
+VOID
+WfpPendStoreStanding(
+    _In_ UINT64 Handle,
+    _In_ UINT64 StandingBlock)
+{
+    WFP_PEND_RESUME First;
+
+    if (Handle == 0 || StandingBlock == 0)
+    {
+        return;
+    }
+    RtlZeroMemory(&First, sizeof(First));
+    First.StandingBlock = StandingBlock;
+    WfpPendStoreResume(Handle, &First);
 }
 
 /* A pended verdict is never applied on its own. The operation is classified again:
@@ -825,6 +849,7 @@ WfpClassifyAgain(
     _Out_ PUINT64 Handle)
 {
     ULONG Index;
+    UINT64 StandingBlock;
 
     *Handle = 0;
     if (Outcome == WfpPendReauthorize)
@@ -853,7 +878,9 @@ WfpClassifyAgain(
         Resume->Verdicts[Index] = *Verdict;
     }
 
-    if (WfpAuthorizeConnectionOnce(Flow, TRUE, Resume->Reauthorize, Resume->Count != 0 ? Resume : NULL, Handle))
+    if (WfpAuthorizeConnectionOnce(Flow, TRUE, Resume->Reauthorize,
+                                   (Resume->Count != 0 || Resume->StandingBlock != 0) ? Resume : NULL,
+                                   Handle, &StandingBlock))
     {
         return TRUE;
     }
@@ -866,6 +893,10 @@ WfpClassifyAgain(
             WfpPendDrop(*Handle);
             *Handle = 0;
             return FALSE;
+        }
+        if (StandingBlock != 0)
+        {
+            Resume->StandingBlock = StandingBlock;
         }
         WfpPendStoreResume(*Handle, Resume);
     }
@@ -909,7 +940,7 @@ WfpShimAuthorizeConnection(
     _In_ const WFP_SHIM_FLOW *Flow)
 {
     WFP_CLASSIFY_CONTEXT Lookup;
-    UINT64 Handle;
+    UINT64 Handle, StandingBlock;
 
     if (!WfpAuthorizeActive(Flow->Outbound))
     {
@@ -918,7 +949,7 @@ WfpShimAuthorizeConnection(
     if (Flow->Outbound)
     {
         /* This caller cannot wait: a callout's attempt to pend fails with STATUS_FWP_CANNOT_PEND */
-        return WfpAuthorizeConnectionOnce(Flow, FALSE, FALSE, NULL, &Handle);
+        return WfpAuthorizeConnectionOnce(Flow, FALSE, FALSE, NULL, &Handle, NULL);
     }
 
     /* Inbound SYN on the tcpip thread: a pended verdict absorbs the SYN; the peer's
@@ -929,10 +960,11 @@ WfpShimAuthorizeConnection(
     {
         return WfpResolvePended(Flow, Handle, FALSE);
     }
-    if (WfpAuthorizeConnectionOnce(Flow, TRUE, FALSE, NULL, &Handle))
+    if (WfpAuthorizeConnectionOnce(Flow, TRUE, FALSE, NULL, &Handle, &StandingBlock))
     {
         return TRUE;
     }
+    WfpPendStoreStanding(Handle, StandingBlock);
     return Handle != 0 ? WfpResolvePended(Flow, Handle, FALSE) : FALSE;
 }
 
@@ -942,7 +974,7 @@ WfpShimAuthorizeConnect2(
     _In_ const WFP_SHIM_FLOW *Flow,
     _Out_ PULONG64 PendHandle)
 {
-    UINT64 Handle;
+    UINT64 Handle, StandingBlock;
     BOOLEAN Permitted;
 
     *PendHandle = 0;
@@ -954,7 +986,8 @@ WfpShimAuthorizeConnect2(
     {
         return WfpShimAuthorizeConnection(Flow);
     }
-    Permitted = WfpAuthorizeConnectionOnce(Flow, TRUE, FALSE, NULL, &Handle);
+    Permitted = WfpAuthorizeConnectionOnce(Flow, TRUE, FALSE, NULL, &Handle, &StandingBlock);
+    WfpPendStoreStanding(Handle, StandingBlock);
     *PendHandle = Handle;
     return Permitted;
 }

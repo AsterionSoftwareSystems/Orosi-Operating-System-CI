@@ -37,7 +37,7 @@ list(APPEND SOURCE
 add_library(netio MODULE ${SOURCE})
 target_link_libraries(netio wdmsec uuid ${PSEH_LIB})
 
-# Pended classification state (wfp/pend-rs): no_std Rust, no heap, no imports but the fatal stop,
+# Pended classification state and the ioctl input check (wfp/pend-rs): no_std Rust, no heap, no imports but the fatal stop,
 # panic-free (FORBID_PANIC). Built wherever the kernel Rust of LRM-RS is (the same toolchain and
 # target): by default on amd64, on i386 with -DLIBERNT_ENABLE_LRM_RS=ON, and never in a build
 # configured without it, which then needs no Rust toolchain. -DLIBERNT_NETIO_RUST=ON/OFF decides
@@ -72,7 +72,7 @@ if(_wfp_pend_rust)
         FORBID_PANIC)
     target_link_libraries(netio wfp_pend_rs)
 else()
-    set_source_files_properties(wfp/pend.c PROPERTIES COMPILE_DEFINITIONS WFP_PEND_NO_RUST)
+    set_source_files_properties(wfp/pend.c wfp/device.c PROPERTIES COMPILE_DEFINITIONS WFP_PEND_NO_RUST)
 endif()
 target_compile_definitions(netio PRIVATE NDIS620)
 set_module_type(netio kernelmodedriver)

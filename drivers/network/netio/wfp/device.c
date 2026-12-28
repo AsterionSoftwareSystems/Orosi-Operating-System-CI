@@ -10,12 +10,29 @@
 #include <wdmsec.h>
 #include <drivers/wfp/wfpioctl.h>
 
+#define NDEBUG
+#include <reactos/debug.h>
+
 typedef struct _WFP_FILE
 {
     FAST_MUTEX Lock;
     HANDLE Session;
     PACCESS_TOKEN Token;   /* effective token of the opener, referenced */
 } WFP_FILE, *PWFP_FILE;
+
+#ifndef WFP_PEND_NO_RUST
+/* wfp/pend-rs (ioctl.rs) checks a whole filter add request; it reads the layout at these offsets */
+INT32 __cdecl wfp_ioctl_validate_filter(const UCHAR *Buffer, ULONG Length);
+C_ASSERT(sizeof(WFP_IOCTL_VALUE) == 24);
+C_ASSERT(FIELD_OFFSET(WFP_IOCTL_VALUE, Type) == 0);
+C_ASSERT(FIELD_OFFSET(WFP_IOCTL_VALUE, Size) == 4);
+C_ASSERT(FIELD_OFFSET(WFP_IOCTL_VALUE, Offset) == 8);
+C_ASSERT(sizeof(WFP_IOCTL_CONDITION) == 72);
+C_ASSERT(FIELD_OFFSET(WFP_IOCTL_CONDITION, Value) == 24);
+C_ASSERT(FIELD_OFFSET(WFP_IOCTL_CONDITION, High) == 48);
+C_ASSERT(FIELD_OFFSET(WFP_IOCTL_FILTER, ConditionCount) == 92);
+C_ASSERT(FIELD_OFFSET(WFP_IOCTL_FILTER, Conditions) == 120);
+#endif
 
 typedef struct _WFP_SCRATCH
 {
@@ -153,6 +170,14 @@ WfpAddFilter(
     NTSTATUS Status = STATUS_SUCCESS;
     ULONG Index;
 
+#ifndef WFP_PEND_NO_RUST
+    /* The Rust check decides; the C checks below stay as its oracle (and for builds without it) */
+    Status = wfp_ioctl_validate_filter((const UCHAR *)Encoded, Length);
+    if (!NT_SUCCESS(Status))
+    {
+        return Status;
+    }
+#endif
     if (Length < FIELD_OFFSET(WFP_IOCTL_FILTER, Conditions) ||
         Encoded->ConditionCount > (Length - FIELD_OFFSET(WFP_IOCTL_FILTER, Conditions)) / sizeof(WFP_IOCTL_CONDITION))
     {
@@ -229,6 +254,13 @@ WfpAddFilter(
         Filter.rawContext = Encoded->RawContext;
         Status = FwpmFilterAdd0(Session, &Filter, NULL, Id);
     }
+#ifndef WFP_PEND_NO_RUST
+    else
+    {
+        /* Accepted by the Rust check, refused by the C decoder: the two disagree */
+        DPRINT1("WFP: filter add request accepted by the Rust check, refused by the C decoder: 0x%lx\n", Status);
+    }
+#endif
 
     if (Conditions != NULL)
     {

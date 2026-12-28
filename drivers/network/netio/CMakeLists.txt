@@ -79,6 +79,8 @@ else()
     if(ARCH STREQUAL "amd64")
         target_sources(netio PRIVATE timerwheel_stub.c)
     endif()
+    # NsiSetAllParameters has no write path without the crate either
+    set_property(SOURCE nsi.c APPEND PROPERTY COMPILE_DEFINITIONS NETIO_NSI_NO_RUST)
 endif()
 target_compile_definitions(netio PRIVATE NDIS620)
 if(WFP_TEST_HOOKS)

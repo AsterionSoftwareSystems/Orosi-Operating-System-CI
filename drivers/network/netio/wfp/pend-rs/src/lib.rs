@@ -35,6 +35,8 @@
 pub mod boot;
 pub mod filter_enum;
 pub mod ioctl;
+/// NsiSetAllParameters (nsi.c): whether a write may go to the table provider.
+pub mod nsi;
 pub mod sd;
 
 use core::mem::size_of;

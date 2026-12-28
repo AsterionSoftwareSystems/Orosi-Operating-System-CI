@@ -782,6 +782,11 @@ FwpmEngineClose0(
             {
                 Callout->State |= WFP_STATE_DELETE_PENDING;
             }
+            else if (Callout->OwnerSession == Session->Id)
+            {
+                /* Kept: it no longer belongs to the closed session */
+                Callout->OwnerSession = 0;
+            }
         }
         for (Entry = WfpSubLayers.Flink; Entry != &WfpSubLayers; Entry = Entry->Flink)
         {
@@ -789,6 +794,11 @@ FwpmEngineClose0(
             if (SubLayer->OwnerSession == Session->Id && !WfpSubLayerInUseLocked(SubLayer))
             {
                 SubLayer->State |= WFP_STATE_DELETE_PENDING;
+            }
+            else if (SubLayer->OwnerSession == Session->Id)
+            {
+                /* Kept while filters use it: it no longer belongs to the closed session */
+                SubLayer->OwnerSession = 0;
             }
         }
         for (Entry = WfpProviders.Flink; Entry != &WfpProviders; Entry = Entry->Flink)

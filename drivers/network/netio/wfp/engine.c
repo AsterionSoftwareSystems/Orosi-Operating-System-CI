@@ -2905,11 +2905,8 @@ CalloutUnavailable:
             }
             if (CalloutPended)
             {
-                /* A BLOCK in place now, which the callout's verdict could override, must not be
-                   lost if the operation is then reauthorized and that BLOCK's filter does not
-                   match a reauthorization: it goes with the context. A BLOCK of no policy that
-                   stood when the operation last pended keeps its place: a firewall policy BLOCK,
-                   which mode Off only reports, must not take it. */
+                /* The BLOCK in place goes with the context, for a reauthorization that its filter
+                   may not match. In mode Off a policy BLOCK does not replace one of no policy. */
                 if (Before != FWP_ACTION_BLOCK)
                 {
                     Context->StandingBlock = 0;
@@ -2918,7 +2915,7 @@ CalloutUnavailable:
                 {
                     Context->StandingBlock = HardBlockId;
                 }
-                else if (WfpStandingBlockIsHard(Context))
+                else if (!WfpModeEnforcing() && WfpStandingBlockIsHard(Context))
                 {
                     Context->StandingBlock = Context->Resume->StandingBlock;
                 }

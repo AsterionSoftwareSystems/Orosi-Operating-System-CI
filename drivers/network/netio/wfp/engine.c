@@ -2549,6 +2549,28 @@ WfpFilterIsPolicy(
     return Filter->SubLayer != NULL && IsEqualGUID(&Filter->SubLayer->Key, &WfpPolicySubLayer);
 }
 
+/* The BLOCK that stood when the operation last pended is of a filter outside the firewall policy,
+   and that filter still exists */
+static
+BOOLEAN
+WfpStandingBlockIsHard(
+    _In_ const WFP_CLASSIFY_CONTEXT *Context)
+{
+    PWFP_FILTER Filter;
+    BOOLEAN Hard;
+    KIRQL OldIrql;
+
+    if (Context->Resume == NULL || Context->Resume->StandingBlock == 0)
+    {
+        return FALSE;
+    }
+    KeAcquireSpinLock(&WfpLock, &OldIrql);
+    Filter = WfpFindFilterLocked(NULL, Context->Resume->StandingBlock);
+    Hard = Filter != NULL && !WfpFilterIsPolicy(Filter);
+    KeReleaseSpinLock(&WfpLock, OldIrql);
+    return Hard;
+}
+
 VOID
 WfpClassify(
     _In_ UINT16 LayerId,
@@ -2885,9 +2907,25 @@ CalloutUnavailable:
             {
                 /* A BLOCK in place now, which the callout's verdict could override, must not be
                    lost if the operation is then reauthorized and that BLOCK's filter does not
-                   match a reauthorization: it goes with the context */
-                Context->StandingBlock = (Before != FWP_ACTION_BLOCK) ? 0 :
-                                         (HardBlockId != 0) ? HardBlockId : FilterIdBefore;
+                   match a reauthorization: it goes with the context. A BLOCK of no policy that
+                   stood when the operation last pended keeps its place: a firewall policy BLOCK,
+                   which mode Off only reports, must not take it. */
+                if (Before != FWP_ACTION_BLOCK)
+                {
+                    Context->StandingBlock = 0;
+                }
+                else if (HardBlockId != 0)
+                {
+                    Context->StandingBlock = HardBlockId;
+                }
+                else if (WfpStandingBlockIsHard(Context))
+                {
+                    Context->StandingBlock = Context->Resume->StandingBlock;
+                }
+                else
+                {
+                    Context->StandingBlock = FilterIdBefore;
+                }
                 /* The callout pended its verdict: the operation is absorbed until it completes, and
                    is then classified again with that verdict in place of this call. The walk
                    stops here, so the filters after this one are first evaluated then. After a

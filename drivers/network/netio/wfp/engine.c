@@ -2958,7 +2958,9 @@ CalloutUnavailable:
 
         WfpReleaseCalloutContext(Callout, FlowContext);
 
-        if (Context != NULL && Context->Handle != 0)
+        /* Once an operation pended, its handle stays in the context (a callout below cannot
+           pend it again) but belongs to the callout that pended it */
+        if (Context != NULL && Context->Handle != 0 && !Pended)
         {
             CalloutPended = WfpPendSealUnlessPended(Context->Handle);
             if (CalloutPended && Before == FWP_ACTION_BLOCK &&
@@ -3002,14 +3004,19 @@ CalloutUnavailable:
                     Context->StandingBlock = FilterIdBefore;
                 }
                 /* The callout pended its verdict: the operation is absorbed until it completes, and
-                   is then classified again with that verdict in place of this call. The walk
-                   stops here, so the filters after this one are first evaluated then. After a
-                   completed classify that classification has the flags of this one; after
-                   FwpsCompleteOperation0 it is a reauthorization, and they see it as one. */
+                   is then classified again with that verdict in place of this call. After a
+                   completed classify that classification has the flags of this one, and the walk
+                   stops here; after FwpsCompleteOperation0 it is a reauthorization, and the
+                   sublayers below are still called now, unable to change the outcome. */
                 Pended = TRUE;
                 Action = FWP_ACTION_BLOCK;
                 Rights &= ~FWPS_RIGHT_ACTION_WRITE;
                 ClassifyOut->filterId = Filter->Runtime.filterId;
+                if (Context->PendKind == WFP_PEND_KIND_OPERATION)
+                {
+                    Decided = TRUE;
+                    continue;
+                }
                 break;
             }
             /* Acquired and not pended (and now sealed, in the same step, so a worker cannot pend

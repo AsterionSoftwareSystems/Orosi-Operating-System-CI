@@ -69,8 +69,6 @@ UINT32 __cdecl wfp_pend_compact(UINT64 Handle) { UNREFERENCED_PARAMETER(Handle);
 UINT64 __cdecl wfp_pend_expand(PUCHAR Table, UINT32 Compact) { UNREFERENCED_PARAMETER(Table); UNREFERENCED_PARAMETER(Compact); return 0; }
 #endif
 
-#define WFP_PEND_KIND_CLASSIFY  1
-#define WFP_PEND_KIND_OPERATION 2
 #define WFP_PEND_CANCEL_BY_ENDPOINT 1
 #define WFP_PEND_CANCEL_BY_CALLOUT  2
 

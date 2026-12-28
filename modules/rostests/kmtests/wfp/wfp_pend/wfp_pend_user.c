@@ -173,6 +173,30 @@ TestPermitDoesNotOverrideBlocks(
     /* The given-up pend is still completed and released by the worker */
     Sleep(1000);
 
+    /* A BLOCK the pending callout may override is not lost when the operation is then
+       reauthorized and the filter that gave it does not match a reauthorization: it still blocks,
+       unless the callout permits explicitly, as it could have without pending */
+    Result = TryConnect(Listener, WFPPEND_MODE_PEND_SOFT, &Elapsed);
+    ok(Result != 0, "a BLOCK was lost on the reauthorization after a pend below it\n");
+    CheckMode(WFPPEND_MODE_PEND_SOFT);
+    Result = TryConnect(Listener, WFPPEND_MODE_PEND_SOFT_PERMIT, &Elapsed);
+    ok_eq_int(Result, 0);
+    CheckMode(WFPPEND_MODE_PEND_SOFT_PERMIT);
+
+    /* An inspection callout cannot override a BLOCK, and neither can its pend */
+    SetBlock(WFPPEND_INSPECT_LOWER);
+    Result = TryConnect(Listener, WFPPEND_MODE_PEND_INSPECT, &Elapsed);
+    ok(Result != 0, "the pend of an inspection callout undid a BLOCK\n");
+    CheckMode(WFPPEND_MODE_PEND_INSPECT);
+    Sleep(1000);
+
+    /* A firewall policy BLOCK is only reported in mode Off, the default: a callout below it still
+       pends, and the connection goes through */
+    SetBlock(WFPPEND_POLICY_HIGHER);
+    Result = TryConnect(Listener, WFPPEND_MODE_PEND_POLICY, &Elapsed);
+    ok_eq_int(Result, 0);
+    CheckMode(WFPPEND_MODE_PEND_POLICY);
+
     /* ... and a static BLOCK below it, which the pend kept from being evaluated */
     SetBlock(WFPPEND_BLOCK_LOWER_INITIAL);
     Result = TryConnect(Listener, WFPPEND_MODE_CLASSIFY_PERMIT, &Elapsed);
@@ -289,6 +313,10 @@ START_TEST(WfpPend)
     DWORD Error, Elapsed, Length;
     int Result;
 
+#ifdef WFPPEND_NO_RUST
+    skip(FALSE, "this build has no WFP pend support (the pend crate is not built)\n");
+    return;
+#endif
     Error = WSAStartup(MAKEWORD(2, 2), &WsaData);
     ok_eq_int(Error, 0);
     if (Error)

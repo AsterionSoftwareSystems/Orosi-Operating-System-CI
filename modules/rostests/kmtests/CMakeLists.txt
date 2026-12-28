@@ -778,6 +778,10 @@ if(ARCH STREQUAL "amd64")
         ntos_ke/amd64/KeSystemCallInt2E_user.c)
 endif()
 
+if(NOT LIBERNT_WFP_PEND_BUILT)
+    # netio without the pend crate: callouts cannot pend
+    set_source_files_properties(wfp/wfp_pend/wfp_pend_user.c PROPERTIES COMPILE_DEFINITIONS WFPPEND_NO_RUST)
+endif()
 add_executable(kmtest ${KMTEST_SOURCE})
 set_module_type(kmtest win32cui)
 target_link_libraries(kmtest uuid ${PSEH_LIB})

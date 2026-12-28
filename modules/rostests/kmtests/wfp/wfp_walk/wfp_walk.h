@@ -53,8 +53,10 @@
                                                listens on that port (given with the case) */
 #define WFPWALK_CASE_WRITE_OTHER_PARENT  19 /* the same target process, but the port of this
                                                process's second listener (WFPWALK_REDIRECT_PORT) */
+#define WFPWALK_CASE_WRITE_NO_RIGHT     20 /* as WFPWALK_CASE_WRITE_PID, below a hard BLOCK that
+                                               clears the write right */
 #define WFPWALK_IS_WRITE_CASE(c) ((c) == WFPWALK_CASE_REDIRECT_WRITE || \
-                                  ((c) >= WFPWALK_CASE_WRITE_SAME && (c) <= WFPWALK_CASE_WRITE_OTHER_PARENT))
+                                  ((c) >= WFPWALK_CASE_WRITE_SAME && (c) <= WFPWALK_CASE_WRITE_NO_RIGHT))
 #define WFPWALK_FIRST_REDIRECT_CASE      WFPWALK_CASE_REDIRECT_BLOCK
 
 #define WFPWALK_SERVER_PORT     47361
@@ -89,6 +91,8 @@
                                              when the modified data was applied */
 #define WFPWALK_RESULT_STATE      0x9000  /* FwpsQueryConnectionRedirectState0: Flags is the state,
                                              Status 1 when the metadata gave redirect records */
+#define WFPWALK_RESULT_PORT       0xB000  /* the write cases, at ALE_AUTH_CONNECT and ALE_AUTH_RECV_ACCEPT:
+                                             Flags is the remote (connect) or local (accept) port */
 #define WFPWALK_RESULT_HARD_BLOCK 0xA000  /* the hard BLOCK filter of WFPWALK_CASE_REDIRECT_HARD_BLOCK
                                              was added: Status */
 #define WFPWALK_LAYER_RESOURCE_ASSIGNMENT 36   /* FWPS_LAYER_ALE_RESOURCE_ASSIGNMENT_V4 */

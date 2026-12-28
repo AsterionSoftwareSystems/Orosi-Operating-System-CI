@@ -91,12 +91,18 @@ pub struct PendKey {
     pub reserved: u32,
 }
 
+/// Compares as one 128-bit value: comparing the arrays would call memcmp on i686, and the crate
+/// links against nothing but its panic stop.
+fn same_address(a: &[u8; 16], b: &[u8; 16]) -> bool {
+    u128::from_ne_bytes(*a) == u128::from_ne_bytes(*b)
+}
+
 impl PendKey {
     fn same_flow(&self, other: &PendKey) -> bool {
         self.endpoint_id == other.endpoint_id
             && self.layer_id == other.layer_id
-            && self.local_address == other.local_address
-            && self.remote_address == other.remote_address
+            && same_address(&self.local_address, &other.local_address)
+            && same_address(&self.remote_address, &other.remote_address)
             && self.local_port == other.local_port
             && self.remote_port == other.remote_port
             && self.protocol == other.protocol

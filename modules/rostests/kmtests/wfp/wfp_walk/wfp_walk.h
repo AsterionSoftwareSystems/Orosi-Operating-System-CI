@@ -41,6 +41,14 @@
 #define WFPWALK_CASE_BIND_PEND           13 /* as WFPWALK_CASE_BIND_BLOCK, but bind redirect pends
                                                the classify; the worker completes it with PERMIT
                                                300 ms later */
+/* Variants of WFPWALK_CASE_REDIRECT_WRITE */
+#define WFPWALK_CASE_WRITE_SAME          14 /* the writable connect request is applied unchanged */
+#define WFPWALK_CASE_WRITE_NO_HANDLE     15 /* the remote port is changed, no redirect handle */
+#define WFPWALK_CASE_WRITE_PID           16 /* port, redirect handle and localRedirectTargetPID =
+                                               the connecting process (it owns the listener) */
+#define WFPWALK_CASE_WRITE_CONTEXT       17 /* port, redirect handle and a redirect context */
+#define WFPWALK_IS_WRITE_CASE(c) ((c) == WFPWALK_CASE_REDIRECT_WRITE || \
+                                  ((c) >= WFPWALK_CASE_WRITE_SAME && (c) <= WFPWALK_CASE_WRITE_CONTEXT))
 #define WFPWALK_FIRST_REDIRECT_CASE      WFPWALK_CASE_REDIRECT_BLOCK
 
 #define WFPWALK_SERVER_PORT     47361

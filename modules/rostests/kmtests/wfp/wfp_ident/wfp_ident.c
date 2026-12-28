@@ -15,6 +15,7 @@
 #include <debug.h>
 
 #include <drivers/wfp/wfpioctl.h>
+#include <drivers/wfp/wfpshim.h>
 #include "wfp_ident.h"
 
 DEFINE_GUID(IDENT_SUBLAYER, 0x6b1e3f42, 0x2d7a, 0x4c90, 0x8e, 0x15, 0x3a, 0x9c, 0x61, 0xd2, 0x47, 0x01);
@@ -335,6 +336,28 @@ typedef struct _ACE_SPEC
     PSID Sid;
 } ACE_SPEC;
 
+/* An outbound connection whose identity could not be captured, authorized as tcpip does: every
+   ALE_USER_ID condition fails its access check. The plain BLOCK below the full window of user
+   filters must still be found, and it is enforced in either mode. */
+static
+VOID
+AuthorizeWithoutIdentity(VOID)
+{
+    WFP_SHIM_FLOW Flow;
+
+    RtlZeroMemory(&Flow, sizeof(Flow));
+    Flow.EndpointId = 0x5746494400000001ULL;
+    Flow.Outbound = TRUE;
+    Flow.Loopback = TRUE;
+    Flow.Protocol = IPPROTO_TCP;
+    Flow.LocalAddress = Flow.RemoteAddress = 0x0100007F;
+    Flow.LocalPort = 50000;
+    Flow.RemotePort = WFPIDENT_USER_TCP_PORT;
+    Flow.ProcessId = PsGetCurrentProcessId();
+    Flow.Identity = NULL;
+    ok(!WfpShimAuthorizeConnection(&Flow), "a BLOCK below a full window of failed identity checks was lost\n");
+}
+
 /* More user filters for an absent SID than one classification collects at once, then a
    plain BLOCK below them when asked: the BLOCK must still be found */
 static
@@ -536,6 +559,15 @@ SetUserFilter(
     if (Case == WFPIDENT_USER_WINDOW || Case == WFPIDENT_USER_WINDOW_AND_BLOCK)
     {
         return AddWindow(&Filter, Case == WFPIDENT_USER_WINDOW_AND_BLOCK);
+    }
+    if (Case == WFPIDENT_USER_FAILED_WINDOW)
+    {
+        Status = AddWindow(&Filter, TRUE);
+        if (NT_SUCCESS(Status))
+        {
+            AuthorizeWithoutIdentity();
+        }
+        return Status;
     }
 
     Status = FwpmFilterAdd0(EngineHandle, &Filter, NULL, &UserFilterId);

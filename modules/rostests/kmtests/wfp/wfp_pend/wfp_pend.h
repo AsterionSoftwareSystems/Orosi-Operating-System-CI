@@ -16,6 +16,7 @@
 #define IOCTL_WFPPEND_TEARDOWN   6
 #define IOCTL_WFPPEND_BLOCK      7   /* ULONG: WFPPEND_BLOCK_* static BLOCK filter for the server port */
 #define IOCTL_WFPPEND_IN_REAUTH  8   /* out ULONG: the connect callout is inside a reauthorization */
+#define IOCTL_WFPPEND_ENFORCE    9   /* ULONG: the engine's enforcement mode, 0 Off or 1 On */
 
 #define WFPPEND_MODE_NONE              0
 /* The ALE auth layers give no classify context (as Windows 11 26100): no FwpsPendClassify0 there */
@@ -44,6 +45,10 @@
 #define WFPPEND_MODE_PEND_POLICY       19 /* with WFPPEND_POLICY_HIGHER: pends the operation, then permits */
 #define WFPPEND_MODE_PEND_SOFT_REPEND  20 /* as WFPPEND_MODE_PEND_SOFT, but the main one pends again on the
                                              first reauthorization and returns CONTINUE on the second */
+#define WFPPEND_MODE_STANDING_TWICE    21 /* with WFPPEND_STANDING_*_POLICY: the main callout pends the
+                                             operation on the first classification and the first
+                                             reauthorization, then returns CONTINUE; the callout filters
+                                             of the placement act per classification (see SetBlock) */
 
 #define WFPPEND_BLOCK_NONE   0
 #define WFPPEND_BLOCK_LOWER  1  /* in a sublayer below the pending callout's */
@@ -59,6 +64,15 @@
                                          reauthorizations, and a policy BLOCK */
 #define WFPPEND_PEND_HIGHER_POLICY_REAUTH 11 /* as WFPPEND_PEND_HIGHER_INITIAL, and a policy BLOCK for
                                               reauthorizations only */
+#define WFPPEND_STANDING_ABOVE_POLICY 12 /* K above the firewall policy sublayer: a BLOCK keeping the
+                                            right, first classifications only. X between K and the
+                                            policy sublayer: a static PERMIT for reauthorizations only.
+                                            P in the policy sublayer: a BLOCK keeping the right on the
+                                            first classification and the first reauthorization, then
+                                            CONTINUE */
+#define WFPPEND_STANDING_BELOW_POLICY 13 /* as WFPPEND_STANDING_ABOVE_POLICY with K below the policy
+                                            sublayer, and X a callout between them that permits on the
+                                            second reauthorization only */
 
 #define WFPPEND_SERVER_PORT 47351
 #define WFPPEND_UDP_PORT    47352

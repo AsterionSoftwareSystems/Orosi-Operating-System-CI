@@ -15,6 +15,7 @@
 #include <debug.h>
 
 #include "wfp_pend.h"
+#include "../wfp_testmode.h"
 
 DEFINE_GUID(PEND_SUBLAYER, 0x4f2a8d61, 0x93c1, 0x4b7e, 0xa5, 0x20, 0x6e, 0x3d, 0x18, 0xb4, 0x7c, 0x01);
 DEFINE_GUID(PEND_CONNECT_CALLOUT, 0x4f2a8d61, 0x93c1, 0x4b7e, 0xa5, 0x20, 0x6e, 0x3d, 0x18, 0xb4, 0x7c, 0x02);
@@ -25,6 +26,8 @@ DEFINE_GUID(PEND_HIGH_SUBLAYER, 0x4f2a8d61, 0x93c1, 0x4b7e, 0xa5, 0x20, 0x6e, 0x
 /* The Windows Firewall sublayer: the engine treats its filters as the firewall policy */
 /* Above the firewall policy sublayer, which the firewall service adds at 0x8000 */
 DEFINE_GUID(PEND_TOP_SUBLAYER, 0x4f2a8d61, 0x93c1, 0x4b7e, 0xa5, 0x20, 0x6e, 0x3d, 0x18, 0xb4, 0x7c, 0x07);
+DEFINE_GUID(PEND_MIDDLE_SUBLAYER, 0x4f2a8d61, 0x93c1, 0x4b7e, 0xa5, 0x20, 0x6e, 0x3d, 0x18, 0xb4, 0x7c, 0x08);
+DEFINE_GUID(PEND_BETWEEN_SUBLAYER, 0x4f2a8d61, 0x93c1, 0x4b7e, 0xa5, 0x20, 0x6e, 0x3d, 0x18, 0xb4, 0x7c, 0x09);
 DEFINE_GUID(PEND_POLICY_SUBLAYER, 0xb3cdd441, 0xaf90, 0x41ba, 0xa7, 0x45, 0x7c, 0x60, 0x08, 0xff, 0x23, 0x01);
 
 static KMT_MESSAGE_HANDLER TestMessageHandler;
@@ -91,6 +94,7 @@ WorkerRoutine(
             case WFPPEND_MODE_PEND_SOFT_REPEND:
             case WFPPEND_MODE_PEND_INSPECT:
             case WFPPEND_MODE_PEND_POLICY:
+            case WFPPEND_MODE_STANDING_TWICE:
                 /* The engine reauthorizes */
                 FwpsCompleteOperation0(PendedOperation, NULL);
                 break;
@@ -161,6 +165,48 @@ PendOperation(
     }
 }
 
+/* WFPPEND_MODE_STANDING_TWICE: one connect callout for K, X, P and the main filter */
+static
+VOID
+StandingClassify(
+    _In_ const FWPS_INCOMING_VALUES0 *In,
+    _In_ const FWPS_INCOMING_METADATA_VALUES0 *Meta,
+    _In_ const FWPS_FILTER3 *Filter,
+    _Inout_ FWPS_CLASSIFY_OUT0 *Out)
+{
+    BOOLEAN Reauthorize = (Flags(In, FWPS_FIELD_ALE_AUTH_CONNECT_V4_FLAGS) & FWP_CONDITION_FLAG_IS_REAUTHORIZE) != 0;
+    /* 0 for the first classification, then the reauthorization's number: the main filter comes last */
+    LONG Pass = Reauthorize ? Reauthorizations + 1 : 0;
+
+    if (Filter->filterId == BlockFilterId)
+    {
+        Out->actionType = FWP_ACTION_BLOCK;
+    }
+    else if (Filter->filterId == PolicyFilterId)
+    {
+        Out->actionType = (Pass < 2) ? FWP_ACTION_BLOCK : FWP_ACTION_CONTINUE;
+    }
+    else if (Filter->filterId == PermitFilterId)
+    {
+        Out->actionType = (Pass == 2) ? FWP_ACTION_PERMIT : FWP_ACTION_CONTINUE;
+    }
+    else
+    {
+        if (Reauthorize)
+        {
+            InterlockedIncrement(&Reauthorizations);
+        }
+        if (Pass < 2)
+        {
+            PendOperation(Meta, Out, TRUE);
+        }
+        else
+        {
+            Out->actionType = FWP_ACTION_CONTINUE;
+        }
+    }
+}
+
 static
 VOID
 NTAPI
@@ -181,6 +227,11 @@ ConnectClassify(
 
     InterlockedIncrement(&Classifies);
     Out->actionType = FWP_ACTION_PERMIT;
+    if (Mode == WFPPEND_MODE_STANDING_TWICE)
+    {
+        StandingClassify(In, Meta, Filter, Out);
+        return;
+    }
     if (Flags(In, FWPS_FIELD_ALE_AUTH_CONNECT_V4_FLAGS) & FWP_CONDITION_FLAG_IS_REAUTHORIZE)
     {
         /* The reauthorization after FwpsCompleteOperation0: decide now */
@@ -523,6 +574,32 @@ SetBlock(
     {
         return;
     }
+    if (Where == WFPPEND_STANDING_ABOVE_POLICY || Where == WFPPEND_STANDING_BELOW_POLICY)
+    {
+        BOOLEAN Above = (Where == WFPPEND_STANDING_ABOVE_POLICY);
+
+        /* K */
+        ok_eq_hex(AddFilterFlags(&FWPM_LAYER_ALE_AUTH_CONNECT_V4, Above ? &PEND_TOP_SUBLAYER : &PEND_HIGH_SUBLAYER,
+                                 FWP_ACTION_CALLOUT_TERMINATING, &PEND_CONNECT_CALLOUT, IPPROTO_TCP,
+                                 &FWPM_CONDITION_IP_REMOTE_PORT, WFPPEND_SERVER_PORT,
+                                 FWP_CONDITION_FLAG_IS_REAUTHORIZE, &BlockFilterId), STATUS_SUCCESS);
+        /* X */
+        FlagsAllSet = Above;
+        ok_eq_hex(AddFilterFlags(&FWPM_LAYER_ALE_AUTH_CONNECT_V4, Above ? &PEND_MIDDLE_SUBLAYER : &PEND_BETWEEN_SUBLAYER,
+                                 Above ? FWP_ACTION_PERMIT : FWP_ACTION_CALLOUT_TERMINATING,
+                                 Above ? NULL : &PEND_CONNECT_CALLOUT, IPPROTO_TCP,
+                                 &FWPM_CONDITION_IP_REMOTE_PORT, WFPPEND_SERVER_PORT,
+                                 Above ? FWP_CONDITION_FLAG_IS_REAUTHORIZE : 0, &PermitFilterId), STATUS_SUCCESS);
+        FlagsAllSet = FALSE;
+        /* P, above the firewall service's loopback PERMIT in its sublayer */
+        FilterWeight = MAXUINT64;
+        ok_eq_hex(AddFilterFlags(&FWPM_LAYER_ALE_AUTH_CONNECT_V4, &PEND_POLICY_SUBLAYER,
+                                 FWP_ACTION_CALLOUT_TERMINATING, &PEND_CONNECT_CALLOUT, IPPROTO_TCP,
+                                 &FWPM_CONDITION_IP_REMOTE_PORT, WFPPEND_SERVER_PORT, 0, &PolicyFilterId),
+                  STATUS_SUCCESS);
+        FilterWeight = 0;
+        return;
+    }
     switch (Where)
     {
         case WFPPEND_BLOCK_LOWER:
@@ -636,6 +713,9 @@ TestSetup(
     ok_eq_hex(AddSubLayer(&PEND_HIGH_SUBLAYER, 0x300), STATUS_SUCCESS);
     /* Above the pending callout's. The firewall service adds it where it runs. */
     ok_eq_hex(AddSubLayer(&PEND_TOP_SUBLAYER, 0xF000), STATUS_SUCCESS);
+    /* Between the top one and the firewall policy sublayer (0x8000), and between that and the high one */
+    ok_eq_hex(AddSubLayer(&PEND_MIDDLE_SUBLAYER, 0xC000), STATUS_SUCCESS);
+    ok_eq_hex(AddSubLayer(&PEND_BETWEEN_SUBLAYER, 0x1000), STATUS_SUCCESS);
     Status = AddSubLayer(&PEND_POLICY_SUBLAYER, 0x280);
     ok(Status == STATUS_SUCCESS || Status == STATUS_FWP_ALREADY_EXISTS, "policy sublayer: 0x%lx\n", Status);
     Status = AddCallout(DeviceObject, &PEND_CONNECT_CALLOUT, &FWPM_LAYER_ALE_AUTH_CONNECT_V4, ConnectClassify, &ConnectCalloutId);
@@ -710,6 +790,11 @@ Check(
             /* The inspection filter's pend under the BLOCK was given up: nothing reauthorized */
             ok_eq_hex(PendStatus, STATUS_SUCCESS);
             ok_eq_long(Reauthorizations, 0L);
+            break;
+        case WFPPEND_MODE_STANDING_TWICE:
+            /* Pended twice, the second reauthorization decided */
+            ok_eq_hex(PendStatus, STATUS_SUCCESS);
+            ok_eq_long(Reauthorizations, 2L);
             break;
         case WFPPEND_MODE_PEND_POLICY:
             /* Pended and reauthorized although a policy BLOCK was above it */
@@ -885,6 +970,9 @@ TestMessageHandler(
             break;
         case IOCTL_WFPPEND_BLOCK:
             SetBlock(Value);
+            break;
+        case IOCTL_WFPPEND_ENFORCE:
+            ok_eq_hex(WfpTestSetMode(Value), STATUS_SUCCESS);
             break;
         case IOCTL_WFPPEND_IN_REAUTH:
             if (Buffer == NULL || *OutLength < sizeof(ULONG))

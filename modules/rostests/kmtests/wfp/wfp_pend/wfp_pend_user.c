@@ -189,7 +189,6 @@ TestStandingBlockModeOn(
 /* A reauthorization's PERMIT is one callout's verdict, not the classification's: a BLOCK in a
    lower sublayer still applies, and so does a BLOCK of a higher sublayer decided before the
    callout ran */
-
 static
 VOID
 TestPermitDoesNotOverrideBlocks(

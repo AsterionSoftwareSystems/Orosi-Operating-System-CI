@@ -255,12 +255,14 @@ extern void func_Wow64SuspendThread(void);
 extern void func_WriteFileBadBuffer(void);
 extern void func_WriteFileSeekBack(void);
 extern void func_XState(void);
+extern void func_RtlPcToFileHeader(void);
 
 extern void func_FileSecurityCache(void);
 
 const struct test winetest_testlist[] =
 {
     { "FileSecurityCache",                  func_FileSecurityCache },
+    { "RtlPcToFileHeader", func_RtlPcToFileHeader },
     { "SetFileAllocationInfo", func_SetFileAllocationInfo },
     { "SetStdHandleEx",              func_SetStdHandleEx },
     { "SecureMemoryCache",           func_SecureMemoryCache },

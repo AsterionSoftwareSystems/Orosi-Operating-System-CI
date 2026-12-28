@@ -65,6 +65,11 @@ static sys_mbox_t tcpip_mbox;
 sys_mutex_t lock_tcpip_core;
 #endif /* LWIP_TCPIP_CORE_LOCKING */
 
+#ifndef TCPIP_THREAD_BATCH_BEGIN
+#define TCPIP_THREAD_BATCH_BEGIN()
+#define TCPIP_THREAD_BATCH_END()
+#endif
+
 static void tcpip_thread_handle_msg(struct tcpip_msg *msg);
 
 #if !LWIP_TIMERS
@@ -154,7 +159,15 @@ tcpip_thread(void *arg)
       LWIP_ASSERT("tcpip_thread: invalid message", 0);
       continue;
     }
+    TCPIP_THREAD_BATCH_BEGIN();
     tcpip_thread_handle_msg(msg);
+    /* Handle what is already queued before the batch ends, so the frames they produce leave together. */
+    while (sys_arch_mbox_tryfetch(&tcpip_mbox, (void **)&msg) != SYS_MBOX_EMPTY) {
+      if (msg != NULL) {
+        tcpip_thread_handle_msg(msg);
+      }
+    }
+    TCPIP_THREAD_BATCH_END();
   }
 }
 

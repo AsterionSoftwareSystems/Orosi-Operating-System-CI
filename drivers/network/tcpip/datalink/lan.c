@@ -1096,6 +1096,41 @@ static VOID LanTransmitToSelf(
     (*PC(NdisPacket)->DLComplete)(PC(NdisPacket)->Context, NdisPacket, NdisStatus);
 }
 
+/* Frames queued by the tcpip thread while it drains its mailbox; sent as one NBL chain. */
+#define LAN_BATCH_MAX 16
+
+static struct
+{
+    PKTHREAD Owner;
+    PLAN_ADAPTER Adapter;
+    PNET_BUFFER_LIST Head, Tail;
+    ULONG Count;
+} LanBatch;
+
+static VOID LANBatchFlush(VOID)
+{
+    PNET_BUFFER_LIST Head = LanBatch.Head;
+    PLAN_ADAPTER Adapter = LanBatch.Adapter;
+
+    LanBatch.Head = LanBatch.Tail = NULL;
+    LanBatch.Count = 0;
+    LanBatch.Adapter = NULL;
+    if (Head)
+        NdisSendNetBufferLists(Adapter->NdisHandle, Head, NDIS_DEFAULT_PORT_NUMBER,
+                               KeGetCurrentIrql() == DISPATCH_LEVEL ? NDIS_SEND_FLAGS_DISPATCH_LEVEL : 0);
+}
+
+VOID LANBatchBegin(VOID)
+{
+    LanBatch.Owner = KeGetCurrentThread();
+}
+
+VOID LANBatchEnd(VOID)
+{
+    LanBatch.Owner = NULL;
+    LANBatchFlush();
+}
+
 VOID LANTransmit(
     PVOID Context,
     PNDIS_PACKET NdisPacket,
@@ -1238,6 +1273,19 @@ VOID LANTransmit(
     }
 
 	TI_DbgPrint(MID_TRACE, ("NdisSend\n"));
+    if (LanBatch.Owner == KeGetCurrentThread() && (!LanBatch.Adapter || LanBatch.Adapter == Adapter))
+    {
+        LanBatch.Adapter = Adapter;
+        NET_BUFFER_LIST_NEXT_NBL(Nbl) = NULL;
+        if (LanBatch.Tail)
+            NET_BUFFER_LIST_NEXT_NBL(LanBatch.Tail) = Nbl;
+        else
+            LanBatch.Head = Nbl;
+        LanBatch.Tail = Nbl;
+        if (++LanBatch.Count >= LAN_BATCH_MAX)
+            LANBatchFlush();
+        return;
+    }
 	NdisSendNetBufferLists(Adapter->NdisHandle,
 	                       Nbl,
 	                       NDIS_DEFAULT_PORT_NUMBER,

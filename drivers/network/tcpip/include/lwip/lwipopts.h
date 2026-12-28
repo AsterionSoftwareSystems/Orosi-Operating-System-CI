@@ -170,3 +170,9 @@ void LibTCPUnlockCore(void);
  * TCP_DEBUG: Enable debugging for TCP.
  */
 #define TCP_DEBUG                       LWIP_DBG_ON
+
+/* Frames sent while the tcpip thread works through its queue go to the NIC in one send call. */
+void LANBatchBegin(void);
+void LANBatchEnd(void);
+#define TCPIP_THREAD_BATCH_BEGIN()      LANBatchBegin()
+#define TCPIP_THREAD_BATCH_END()        LANBatchEnd()

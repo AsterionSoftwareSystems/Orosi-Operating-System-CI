@@ -218,6 +218,14 @@ TestPermitDoesNotOverrideBlocks(
     Result = TryConnect(Listener, WFPPEND_MODE_PEND_SOFT, &Elapsed);
     ok(Result != 0, "a policy BLOCK in mode Off cancelled a BLOCK above it, under a pend\n");
     Sleep(1000);
+    /* A BLOCK of another filter that stands when the callout pends, and that the reauthorization
+       does not match, is not replaced by a policy BLOCK that only the reauthorization matches,
+       when the callout pends again under it */
+    SetBlock(WFPPEND_PEND_HIGHER_POLICY_REAUTH);
+    Result = TryConnect(Listener, WFPPEND_MODE_PEND_SOFT_REPEND, &Elapsed);
+    ok(Result != 0, "a policy BLOCK in mode Off took the place of a BLOCK above it on a second pend\n");
+    CheckMode(WFPPEND_MODE_PEND_SOFT_REPEND);
+    Sleep(1000);
 
     /* Two filters of the pending callout, both pend and permit: each verdict is kept */
     SetBlock(WFPPEND_PEND_HIGHER);

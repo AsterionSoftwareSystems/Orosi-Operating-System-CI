@@ -2668,6 +2668,10 @@ WfpClassifyEx(
      * from the filter after the last one collected, until nothing overflows or no slot
      * is freed. From its first round to its last the classification holds a pin, and a
      * commit waits until no pin is held: every round sees the same committed filters. */
+    if (EntryIrql < DISPATCH_LEVEL)
+    {
+        KeEnterCriticalRegion();   /* no suspend while the pin is held */
+    }
     for (;;)
     {
         KeAcquireSpinLock(&WfpLock, &OldIrql);
@@ -2773,6 +2777,10 @@ WfpClassifyEx(
         KeAcquireSpinLock(&WfpLock, &OldIrql);
         WfpCollectPins--;
         KeReleaseSpinLock(&WfpLock, OldIrql);
+    }
+    if (EntryIrql < DISPATCH_LEVEL)
+    {
+        KeLeaveCriticalRegion();
     }
 
     Incoming.layerId = LayerId;

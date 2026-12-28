@@ -9,18 +9,20 @@
 //! Rules enforced here:
 //! * A handle names a slot and its generation. A handle whose slot has been freed (and maybe
 //!   reused) no longer matches and every call with it fails without touching anything, so a
-//!   completion after teardown, after the callout unregistered, or after its driver unloaded is a
-//!   harmless no-op.
+//!   completion after its entry was freed is a harmless no-op.
 //! * A slot is freed only when nobody holds it any more. There are three holds:
 //!   - the callout's classify handle (`FwpsAcquireClassifyHandle0` until
 //!     `FwpsReleaseClassifyHandle0`, which it may call at any time, also while pended);
-//!   - the callout's duty to complete (from pending until it completes, or until it goes away);
+//!   - the callout's duty to complete (from pending until it completes; for a classify also until
+//!     its callout goes away, for an operation until its endpoint closes);
 //!   - the engine's interest in the verdict, taken in the same step as the pend, so a completion
 //!     that comes before the engine attaches its waiter is kept for it, and dropped when the engine
 //!     has read the outcome (or gives up).
-//! * Cancellation (endpoint closed, callout unregistered, optional deadline) moves a pended entry
-//!   to `CANCELLED`, which the waiter turns into the fail-closed verdict at the ALE authorization
-//!   layers. A callout that goes away also discards the verdicts it completed and nobody read yet.
+//! * Cancellation (endpoint closed, optional deadline, and for a classify its callout unregistered)
+//!   moves a pended entry to `CANCELLED`, which the waiter turns into the fail-closed verdict at the
+//!   ALE authorization layers. An operation outlives the callouts that pended it (as on Windows 11
+//!   26100): it waits for their late completions. A callout that goes away discards the classify
+//!   verdicts it completed and nobody read yet.
 //! * An inbound entry is found again by the full flow tuple, never by a hash, and a completed
 //!   inbound verdict is only kept for a bounded time (the peer's SYN retransmissions).
 //!
@@ -492,8 +494,8 @@ pub unsafe extern "C" fn wfp_pend_operation(
 }
 
 /// `FwpsPendOperation0` by another callout of the classification that pended the operation: the
-/// operation waits for one more completion, with the same handle. Unregistering that callout does
-/// not end the pend (as on Windows 11 26100): only the first one's key is matched by a cancel.
+/// operation waits for one more completion, with the same handle. Unregistering that callout, or
+/// the first one, does not end the pend (as on Windows 11 26100); closing the endpoint does.
 /// Refused unless it is still pended.
 ///
 /// # Safety
@@ -797,11 +799,10 @@ pub unsafe extern "C" fn wfp_pend_cancel(
         }
         let hit = match selector {
             CANCEL_BY_ENDPOINT => e.key.endpoint_id == id,
-            // An operation still pended outlives its callout (as on Windows 11 26100): it waits
-            // for the late completion, with its holds, and is then reauthorized without it.
-            CANCEL_BY_CALLOUT => {
-                e.key.callout_id as u64 == id && !(e.kind == KIND_OPERATION && e.state == STATE_PENDED)
-            }
+            // An operation outlives its callout (as on Windows 11 26100): pended, it waits for the
+            // late completion with its holds and is then reauthorized without it; completed, its
+            // waiter still reads it (it carries no verdict, only the reauthorization).
+            CANCEL_BY_CALLOUT => e.key.callout_id as u64 == id && e.kind != KIND_OPERATION,
             _ => false,
         };
         if !hit {
@@ -836,6 +837,16 @@ pub unsafe extern "C" fn wfp_pend_cancel(
         if e.holders & HOLD_ENGINE != 0 && (e.attached == 0 || e.waiter == 0) {
             // SAFETY: `used` points into the header, disjoint from the entry slice.
             Table::drop_hold(&mut *used, e, HOLD_ENGINE);
+            if e.state == STATE_FREE {
+                continue;
+            }
+        }
+        if selector == CANCEL_BY_ENDPOINT && e.kind == KIND_OPERATION {
+            // The callout's duty to complete ends with the endpoint: its callout may be gone
+            // already (unregistering does not end an operation), so nothing else would free the
+            // slot. A late completion then finds the handle dead.
+            // SAFETY: as above.
+            Table::drop_hold(&mut *used, e, HOLD_PEND);
             if e.state == STATE_FREE {
                 continue;
             }
@@ -1475,9 +1486,9 @@ mod tests {
         }
     }
 
-    /// A completed inbound verdict nobody read yet is discarded when its callout goes away.
+    /// A completed inbound operation nobody read yet is kept when its callout goes away.
     #[test]
-    fn callout_unload_discards_completed_inbound_verdicts() {
+    fn callout_unload_keeps_completed_inbound_operations() {
         let mut b = Buf::new(2);
         let t = b.ptr();
         unsafe {
@@ -1487,9 +1498,31 @@ mod tests {
             let mut w = 0usize;
             complete(t, h, KIND_OPERATION, ACTION_REAUTHORIZE, 0, 1, &mut w);
             assert_eq!(wfp_pend_find(t, &k, 2, LIFE), h);
-            wfp_pend_cancel(t, CANCEL_BY_CALLOUT, 3, core::ptr::null_mut(), 0);
-            assert_eq!(wfp_pend_find(t, &k, 3, LIFE), 0);
+            assert_eq!(wfp_pend_cancel(t, CANCEL_BY_CALLOUT, 3, core::ptr::null_mut(), 0), 0);
+            assert_eq!(wfp_pend_find(t, &k, 3, LIFE), h);
+            assert_eq!(wfp_pend_used(t), 1);
+        }
+    }
+
+    /// An operation whose callout was unregistered without completing is freed when its endpoint
+    /// closes: no slot is lost, and the late completion is a no-op.
+    #[test]
+    fn endpoint_close_frees_an_operation_whose_callout_left() {
+        let mut b = Buf::new(2);
+        let t = b.ptr();
+        unsafe {
+            let op = operation(t, &key(5, 3), 0, 0);
+            assert_eq!(wfp_pend_attach_waiter(t, op, 0x20), STATUS_SUCCESS);
+            let mut ws = [0usize; 4];
+            assert_eq!(wfp_pend_cancel(t, CANCEL_BY_CALLOUT, 3, ws.as_mut_ptr(), 4), 0);
+            assert_eq!(state(t, op), STATUS_PENDING);
+            assert_eq!(wfp_pend_cancel(t, CANCEL_BY_ENDPOINT, 5, ws.as_mut_ptr(), 4), 1);
+            assert_eq!(ws[0], 0x20);
+            assert_eq!(wfp_pend_detach_waiter(t, op), STATUS_SUCCESS);
             assert_eq!(wfp_pend_used(t), 0);
+            let mut w = 0usize;
+            assert_eq!(complete(t, op, KIND_OPERATION, ACTION_REAUTHORIZE, 0, 1, &mut w), STATUS_INVALID_HANDLE);
+            assert_eq!(w, 0);
         }
     }
 
@@ -1616,9 +1649,10 @@ mod tests {
             let h = operation(t, &key(4, 1), 0, 0);
             wfp_pend_attach_waiter(t, h, 0);
             assert_eq!(wfp_pend_cancel(t, CANCEL_BY_ENDPOINT, 4, core::ptr::null_mut(), 0), 0);
-            assert_eq!(wfp_pend_used(t), 1); // the callout still holds its completion context
+            // The endpoint ends the callout's duty to complete too: the slot is free at once.
+            assert_eq!(wfp_pend_used(t), 0);
             let mut w = 0usize;
-            assert_eq!(complete(t, h, KIND_OPERATION, ACTION_REAUTHORIZE, 0, 1, &mut w), STATUS_CANCELLED);
+            assert_eq!(complete(t, h, KIND_OPERATION, ACTION_REAUTHORIZE, 0, 1, &mut w), STATUS_INVALID_HANDLE);
             assert_eq!(wfp_pend_used(t), 0);
             assert_eq!(wfp_pend_layer(t, h), 0xFFFF);
         }

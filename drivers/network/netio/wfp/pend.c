@@ -81,7 +81,8 @@ static PUCHAR WfpPendTable;
 static KSPIN_LOCK WfpPendLock;
 
 /* Deadline for a pended context, in 100 ns units; 0 = none. Windows behaviour is still to be
-   measured; until then no context completes on time alone, only on teardown or unload. */
+   measured; until then no context ends on time alone: an operation ends when its endpoint closes,
+   a classify also when its callout is unregistered. */
 static UINT64 WfpPendTimeout;
 
 /* How long a completed inbound verdict waits for the peer's SYN retransmission, in 100 ns units.

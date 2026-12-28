@@ -2969,12 +2969,13 @@ CalloutUnavailable:
         }
         else
         {
-            /* No layer classified here gives callouts a classify context (Windows 11 26100 passes
-               NULL at the ALE layers): the context is reached through completionHandle only */
+            /* Windows 11 26100 passes a classify context at ALE_CONNECT_REDIRECT and NULL at the
+               ALE authorization layers, where the context is reached through completionHandle */
             ((FWPS_CALLOUT_CLASSIFY_FN3)Callout->ClassifyFn)(&Incoming,
                                                              Metadata,
                                                              LayerData,
-                                                             NULL,
+                                                             LayerId == FWPS_LAYER_ALE_CONNECT_REDIRECT_V4 ?
+                                                             (PVOID)Context : NULL,
                                                              (const FWPS_FILTER3 *)&Filter->Runtime,
                                                              FlowValue,
                                                              ClassifyOut);

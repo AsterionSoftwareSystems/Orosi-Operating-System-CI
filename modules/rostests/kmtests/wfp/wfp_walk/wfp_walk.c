@@ -32,6 +32,7 @@ DEFINE_GUID(WALK_CTX_BIND_REDIRECT, 0x7d1e3b52, 0x40a9, 0x4c61, 0x9e, 0x2b, 0x11
 DEFINE_GUID(WALK_CTX_UDP_CONNECT, 0x7d1e3b52, 0x40a9, 0x4c61, 0x9e, 0x2b, 0x11, 0x5f, 0x83, 0xc4, 0x6a, 0x0c);
 DEFINE_GUID(WALK_CTX_UDP_ACCEPT, 0x7d1e3b52, 0x40a9, 0x4c61, 0x9e, 0x2b, 0x11, 0x5f, 0x83, 0xc4, 0x6a, 0x0d);
 DEFINE_GUID(WALK_CTX_REDIRECTED, 0x7d1e3b52, 0x40a9, 0x4c61, 0x9e, 0x2b, 0x11, 0x5f, 0x83, 0xc4, 0x6a, 0x0e);
+DEFINE_GUID(WALK_CTX_BIND_ASSIGN, 0x7d1e3b52, 0x40a9, 0x4c61, 0x9e, 0x2b, 0x11, 0x5f, 0x83, 0xc4, 0x6a, 0x10);
 DEFINE_GUID(WALK_PROVIDER, 0x7d1e3b52, 0x40a9, 0x4c61, 0x9e, 0x2b, 0x11, 0x5f, 0x83, 0xc4, 0x6a, 0x0f);
 
 C_ASSERT(WFPWALK_LAYER_TCP_RECV_ACCEPT == FWPS_LAYER_ALE_AUTH_RECV_ACCEPT_V4);
@@ -42,7 +43,7 @@ C_ASSERT(WFPWALK_LAYER_CONNECT == FWPS_LAYER_ALE_AUTH_CONNECT_V4);
 static KMT_MESSAGE_HANDLER TestMessageHandler;
 
 static HANDLE EngineHandle;
-static UINT32 CalloutIds[11];
+static UINT32 CalloutIds[12];
 static HANDLE RedirectHandle;
 static UINT64 HardBlockId;
 static volatile LONG Case;
@@ -585,7 +586,8 @@ AddContextProbe(
     Conditions[0].conditionValue.type = FWP_UINT16;
     Conditions[0].conditionValue.uint16 = Protocol == IPPROTO_UDP ? WFPWALK_UDP_PORT :
                                           IsEqualGUID(CalloutKey, &WALK_CTX_REDIRECTED) ? WFPWALK_REDIRECT_PORT :
-                                          IsEqualGUID(LayerKey, &FWPM_LAYER_ALE_BIND_REDIRECT_V4) ?
+                                          (IsEqualGUID(LayerKey, &FWPM_LAYER_ALE_BIND_REDIRECT_V4) ||
+                                           IsEqualGUID(CalloutKey, &WALK_CTX_BIND_ASSIGN)) ?
                                           WFPWALK_BIND_PORT : WFPWALK_SERVER_PORT;
     Conditions[1].fieldKey = FWPM_CONDITION_IP_PROTOCOL;
     Conditions[1].matchType = FWP_MATCH_EQUAL;
@@ -675,6 +677,9 @@ TestSetup(
     ok_eq_hex(AddContextProbe(DeviceObject, &FWPM_LAYER_ALE_AUTH_RECV_ACCEPT_V4, &WALK_CTX_UDP_ACCEPT, IPPROTO_UDP, FALSE, &CalloutIds[9]), STATUS_SUCCESS);
     /* A connection redirected to the second listener, at ALE_AUTH_CONNECT */
     ok_eq_hex(AddContextProbe(DeviceObject, &FWPM_LAYER_ALE_AUTH_CONNECT_V4, &WALK_CTX_REDIRECTED, IPPROTO_TCP, TRUE, &CalloutIds[10]), STATUS_SUCCESS);
+    /* The client's bind to its fixed port, at resource assignment: in which order with bind
+       redirect */
+    ok_eq_hex(AddContextProbe(DeviceObject, &FWPM_LAYER_ALE_RESOURCE_ASSIGNMENT_V4, &WALK_CTX_BIND_ASSIGN, IPPROTO_TCP, FALSE, &CalloutIds[11]), STATUS_SUCCESS);
     ok_eq_hex(FwpmTransactionCommit0(EngineHandle), STATUS_SUCCESS);
 }
 

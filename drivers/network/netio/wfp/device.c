@@ -156,7 +156,6 @@ WfpDecodeValue(
     }
 }
 
-static
 NTSTATUS
 WfpAddFilter(
     _In_ HANDLE Session,
@@ -315,6 +314,33 @@ WfpDeviceControl(
     {
         return WfpEnumEvents(Buffer, OutputLength, Information);
     }
+
+#ifdef WFP_TEST_HOOKS
+    /* Test images: reload the boot-time set from the test store. The caller gives the firewall
+       state, so the live EnableFirewall is never read or changed. */
+    if (ControlCode == IOCTL_WFP_TEST_BOOT_RELOAD)
+    {
+        ULONG Armed;
+        NTSTATUS ReloadStatus;
+
+        if (InputLength < sizeof(WFP_IOCTL_BOOT_RELOAD) || OutputLength < sizeof(WFP_IOCTL_BOOT_RESULT))
+        {
+            return STATUS_INVALID_PARAMETER;
+        }
+        Armed = ((PWFP_IOCTL_BOOT_RELOAD)Buffer)->Armed;
+        ReloadStatus = WfpLoadBootSet(WFP_BOOT_TEST_STORE_KEY, Armed != 0, (PWFP_IOCTL_BOOT_RESULT)Buffer);
+        if (NT_SUCCESS(ReloadStatus))
+        {
+            *Information = sizeof(WFP_IOCTL_BOOT_RESULT);
+        }
+        return ReloadStatus;
+    }
+#else
+    if (ControlCode == IOCTL_WFP_TEST_BOOT_RELOAD)
+    {
+        return STATUS_INVALID_DEVICE_REQUEST;
+    }
+#endif
 
     if (ControlCode == IOCTL_WFP_GET_MODE)
     {

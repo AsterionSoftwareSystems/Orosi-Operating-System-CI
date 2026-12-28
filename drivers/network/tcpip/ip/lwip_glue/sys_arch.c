@@ -247,6 +247,9 @@ sys_arch_mbox_fetch(sys_mbox_t *mbox, void **msg, u32_t timeout)
 u32_t
 sys_arch_mbox_tryfetch(sys_mbox_t *mbox, void **msg)
 {
+    /* An empty mailbox must not wait out the timeout of the fetch below */
+    if (KeReadStateSemaphore(&mbox->Semaphore) == 0)
+        return SYS_MBOX_EMPTY;
     if (sys_arch_mbox_fetch(mbox, msg, 1) != SYS_ARCH_TIMEOUT)
         return 0;
     else

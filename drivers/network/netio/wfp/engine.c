@@ -2583,6 +2583,29 @@ WfpFilterIsPolicy(
     return Filter->SubLayer != NULL && IsEqualGUID(&Filter->SubLayer->Key, &WfpPolicySubLayer);
 }
 
+/* The filter a classification sees by this id: committed, even if a transaction that is still
+   open deletes it (as the filter walk sees it), and not one that is only added by one */
+static
+PWFP_FILTER
+WfpFindClassifyFilterLocked(
+    _In_ UINT64 Id)
+{
+    PWFP_FILTER Filter;
+    PLIST_ENTRY Entry;
+
+    ASSERT(KeGetCurrentIrql() == DISPATCH_LEVEL);
+
+    for (Entry = WfpFilters.Flink; Entry != &WfpFilters; Entry = Entry->Flink)
+    {
+        Filter = CONTAINING_RECORD(Entry, WFP_FILTER, Link);
+        if (!(Filter->State & WFP_STATE_UNCOMMITTED) && Filter->Runtime.filterId == Id)
+        {
+            return Filter;
+        }
+    }
+    return NULL;
+}
+
 /* The BLOCK that stood when the operation last pended is of a filter outside the firewall policy,
    and that filter still exists */
 static
@@ -2599,7 +2622,7 @@ WfpStandingBlockIsHard(
         return FALSE;
     }
     KeAcquireSpinLock(&WfpLock, &OldIrql);
-    Filter = WfpFindFilterLocked(NULL, Context->Resume->StandingBlock);
+    Filter = WfpFindClassifyFilterLocked(Context->Resume->StandingBlock);
     Hard = Filter != NULL && !WfpFilterIsPolicy(Filter);
     KeReleaseSpinLock(&WfpLock, OldIrql);
     return Hard;
@@ -3068,7 +3091,7 @@ Arbitrate:
             }
             KeAcquireSpinLock(&WfpLock, &OldIrql);
             /* An inspection callout's verdict is never arbitrated, consumed or not */
-            Filter = WfpFindFilterLocked(NULL, Context->Resume->Verdicts[Stored].FilterId);
+            Filter = WfpFindClassifyFilterLocked(Context->Resume->Verdicts[Stored].FilterId);
             StoredFilterExists = Filter != NULL &&
                                  Filter->Runtime.action.type != FWP_ACTION_CALLOUT_INSPECTION;
             BlockEnforced = StoredFilterExists && !WfpFilterIsPolicy(Filter);
@@ -3101,7 +3124,7 @@ Arbitrate:
         HardBlockId == 0 && (FilterAction != FWP_ACTION_BLOCK || !WfpModeEnforcing()))
     {
         KeAcquireSpinLock(&WfpLock, &OldIrql);
-        Filter = WfpFindFilterLocked(NULL, Context->Resume->StandingBlock);
+        Filter = WfpFindClassifyFilterLocked(Context->Resume->StandingBlock);
         StoredFilterExists = Filter != NULL &&
                              (PermitFilter == NULL || Filter->SubLayer == PermitFilter->SubLayer ||
                               !WfpFilterPrecedes(Filter, PermitFilter));

@@ -23,13 +23,15 @@ DEFINE_GUID(PEND_PROBE_CALLOUT, 0x4f2a8d61, 0x93c1, 0x4b7e, 0xa5, 0x20, 0x6e, 0x
 DEFINE_GUID(PEND_LOW_SUBLAYER, 0x4f2a8d61, 0x93c1, 0x4b7e, 0xa5, 0x20, 0x6e, 0x3d, 0x18, 0xb4, 0x7c, 0x05);
 DEFINE_GUID(PEND_HIGH_SUBLAYER, 0x4f2a8d61, 0x93c1, 0x4b7e, 0xa5, 0x20, 0x6e, 0x3d, 0x18, 0xb4, 0x7c, 0x06);
 /* The Windows Firewall sublayer: the engine treats its filters as the firewall policy */
+/* Above the firewall policy sublayer, which the firewall service adds at 0x8000 */
+DEFINE_GUID(PEND_TOP_SUBLAYER, 0x4f2a8d61, 0x93c1, 0x4b7e, 0xa5, 0x20, 0x6e, 0x3d, 0x18, 0xb4, 0x7c, 0x07);
 DEFINE_GUID(PEND_POLICY_SUBLAYER, 0xb3cdd441, 0xaf90, 0x41ba, 0xa7, 0x45, 0x7c, 0x60, 0x08, 0xff, 0x23, 0x01);
 
 static KMT_MESSAGE_HANDLER TestMessageHandler;
 
 static HANDLE EngineHandle;
 static UINT32 ConnectCalloutId, AcceptCalloutId, ProbeCalloutId;
-static UINT64 BlockFilterId, PermitFilterId;
+static UINT64 BlockFilterId, PermitFilterId, PolicyFilterId;
 static UINT64 FilterWeight;     /* the weight of the next filter added, 0 = FWP_EMPTY */
 static volatile LONG Mode;
 
@@ -626,6 +628,11 @@ SetBlock(
         ok_eq_hex(FwpmFilterDeleteById0(EngineHandle, PermitFilterId), STATUS_SUCCESS);
         PermitFilterId = 0;
     }
+    if (PolicyFilterId != 0)
+    {
+        ok_eq_hex(FwpmFilterDeleteById0(EngineHandle, PolicyFilterId), STATUS_SUCCESS);
+        PolicyFilterId = 0;
+    }
     if (Where == WFPPEND_BLOCK_NONE)
     {
         return;
@@ -640,6 +647,10 @@ SetBlock(
         case WFPPEND_POLICY_HIGHER:
             SubLayer = &PEND_POLICY_SUBLAYER;
             break;
+        case WFPPEND_BLOCK_TOP_POLICY:
+        case WFPPEND_PEND_TOP_POLICY:
+            SubLayer = &PEND_TOP_SUBLAYER;
+            break;
         default:
             SubLayer = &PEND_HIGH_SUBLAYER;
             break;
@@ -648,13 +659,14 @@ SetBlock(
     FilterWeight = (Where == WFPPEND_POLICY_HIGHER) ? MAXUINT64 :
                    (Where == WFPPEND_PEND_HIGHER_INITIAL_PERMIT) ? 100 : 0;
     Action = (Where == WFPPEND_PEND_HIGHER_INITIAL || Where == WFPPEND_PEND_HIGHER ||
-              Where == WFPPEND_PEND_HIGHER_INITIAL_PERMIT) ? FWP_ACTION_CALLOUT_TERMINATING :
+              Where == WFPPEND_PEND_HIGHER_INITIAL_PERMIT || Where == WFPPEND_PEND_TOP_POLICY) ?
+             FWP_ACTION_CALLOUT_TERMINATING :
              (Where == WFPPEND_INSPECT_LOWER) ? FWP_ACTION_CALLOUT_INSPECTION : FWP_ACTION_BLOCK;
     ok_eq_hex(AddFilterFlags(&FWPM_LAYER_ALE_AUTH_CONNECT_V4, SubLayer, Action,
                              Action == FWP_ACTION_BLOCK ? NULL : &PEND_CONNECT_CALLOUT,
                              IPPROTO_TCP, &FWPM_CONDITION_IP_REMOTE_PORT, WFPPEND_SERVER_PORT,
                              (Where == WFPPEND_BLOCK_LOWER_INITIAL || Where == WFPPEND_PEND_HIGHER_INITIAL ||
-                              Where == WFPPEND_PEND_HIGHER_INITIAL_PERMIT) ?
+                              Where == WFPPEND_PEND_HIGHER_INITIAL_PERMIT || Where == WFPPEND_PEND_TOP_POLICY) ?
                              FWP_CONDITION_FLAG_IS_REAUTHORIZE : 0,
                              &BlockFilterId), STATUS_SUCCESS);
     if (Where == WFPPEND_PEND_HIGHER_INITIAL_PERMIT)
@@ -664,6 +676,14 @@ SetBlock(
         ok_eq_hex(AddFilterEx(&FWPM_LAYER_ALE_AUTH_CONNECT_V4, SubLayer, FWP_ACTION_PERMIT, NULL,
                               IPPROTO_TCP, &FWPM_CONDITION_IP_REMOTE_PORT, WFPPEND_SERVER_PORT,
                               &PermitFilterId), STATUS_SUCCESS);
+    }
+    if (Where == WFPPEND_BLOCK_TOP_POLICY || Where == WFPPEND_PEND_TOP_POLICY)
+    {
+        /* Above the firewall service's loopback PERMIT in its sublayer */
+        FilterWeight = MAXUINT64;
+        ok_eq_hex(AddFilterEx(&FWPM_LAYER_ALE_AUTH_CONNECT_V4, &PEND_POLICY_SUBLAYER, FWP_ACTION_BLOCK, NULL,
+                              IPPROTO_TCP, &FWPM_CONDITION_IP_REMOTE_PORT, WFPPEND_SERVER_PORT,
+                              &PolicyFilterId), STATUS_SUCCESS);
     }
     FilterWeight = 0;
 }
@@ -705,6 +725,7 @@ TestSetup(
     ok_eq_hex(AddSubLayer(&PEND_LOW_SUBLAYER, 0x100), STATUS_SUCCESS);
     ok_eq_hex(AddSubLayer(&PEND_HIGH_SUBLAYER, 0x300), STATUS_SUCCESS);
     /* Above the pending callout's. The firewall service adds it where it runs. */
+    ok_eq_hex(AddSubLayer(&PEND_TOP_SUBLAYER, 0xF000), STATUS_SUCCESS);
     Status = AddSubLayer(&PEND_POLICY_SUBLAYER, 0x280);
     ok(Status == STATUS_SUCCESS || Status == STATUS_FWP_ALREADY_EXISTS, "policy sublayer: 0x%lx\n", Status);
     Status = AddCallout(DeviceObject, &PEND_CONNECT_CALLOUT, &FWPM_LAYER_ALE_AUTH_CONNECT_V4, ConnectClassify, &ConnectCalloutId);

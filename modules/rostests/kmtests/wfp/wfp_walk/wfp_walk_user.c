@@ -420,10 +420,12 @@ RunCase(
        connection to the remote the callout wrote, and ALE_AUTH_CONNECT is classified once, for
        that remote only (as on Windows 11 26100). There the connection carries redirect records:
        the redirecting handle reads REDIRECTED_BY_SELF (1) with the applied redirect context, any
-       other handle REDIRECTED_BY_OTHER (2). ALE_AUTH_RECV_ACCEPT gets no records. */
+       other handle REDIRECTED_BY_OTHER (2). ALE_AUTH_RECV_ACCEPT gets no records. All of this
+       also holds when the callout pended the connect redirect classify and redirects from a
+       worker before it completes the classify. */
     if (Case == WFPWALK_CASE_WRITE_PID || Case == WFPWALK_CASE_WRITE_OTHER ||
         Case == WFPWALK_CASE_WRITE_OTHER_PARENT || Case == WFPWALK_CASE_WRITE_NO_RIGHT ||
-        Case == WFPWALK_CASE_WRITE_PID_CONTEXT)
+        Case == WFPWALK_CASE_WRITE_PID_CONTEXT || Case == WFPWALK_CASE_WRITE_PENDED)
     {
         ULONG Target = Case == WFPWALK_CASE_WRITE_OTHER ? WFPWALK_OTHER_PORT : WFPWALK_REDIRECT_PORT;
         ULONG ForTarget = 0, ForOriginal = 0;

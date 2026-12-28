@@ -347,6 +347,7 @@ AddContextProbe(
     _In_ PDEVICE_OBJECT DeviceObject,
     _In_ const GUID *LayerKey,
     _In_ const GUID *CalloutKey,
+    _In_ BOOLEAN HasProtocol,
     _Out_ PUINT32 CalloutId)
 {
     FWPS_CALLOUT3 Callout;
@@ -382,15 +383,16 @@ AddContextProbe(
     Filter.action.type = FWP_ACTION_CALLOUT_INSPECTION;
     Filter.action.calloutKey = *CalloutKey;
     Filter.weight.type = FWP_EMPTY;
-    Conditions[0].fieldKey = FWPM_CONDITION_IP_PROTOCOL;
+    /* ALE_AUTH_LISTEN has no protocol field: a listen is TCP */
+    Conditions[0].fieldKey = FWPM_CONDITION_IP_LOCAL_PORT;
     Conditions[0].matchType = FWP_MATCH_EQUAL;
-    Conditions[0].conditionValue.type = FWP_UINT8;
-    Conditions[0].conditionValue.uint8 = IPPROTO_TCP;
-    Conditions[1].fieldKey = FWPM_CONDITION_IP_LOCAL_PORT;
+    Conditions[0].conditionValue.type = FWP_UINT16;
+    Conditions[0].conditionValue.uint16 = WFPWALK_SERVER_PORT;
+    Conditions[1].fieldKey = FWPM_CONDITION_IP_PROTOCOL;
     Conditions[1].matchType = FWP_MATCH_EQUAL;
-    Conditions[1].conditionValue.type = FWP_UINT16;
-    Conditions[1].conditionValue.uint16 = WFPWALK_SERVER_PORT;
-    Filter.numFilterConditions = 2;
+    Conditions[1].conditionValue.type = FWP_UINT8;
+    Conditions[1].conditionValue.uint8 = IPPROTO_TCP;
+    Filter.numFilterConditions = HasProtocol ? 2 : 1;
     Filter.filterCondition = Conditions;
     return FwpmFilterAdd0(EngineHandle, &Filter, NULL, NULL);
 }
@@ -431,9 +433,9 @@ TestSetup(
     ok_eq_hex(AddLevel(DeviceObject, &WALK_MID_SUBLAYER, 0x7200, &WALK_MID_CALLOUT, MidClassify, &CalloutIds[1]), STATUS_SUCCESS);
     ok_eq_hex(AddLevel(DeviceObject, &WALK_LOW_SUBLAYER, 0x7100, &WALK_LOW_CALLOUT, LowClassify, &CalloutIds[2]), STATUS_SUCCESS);
     /* The server side of the same connection, at the layers that take a local port */
-    ok_eq_hex(AddContextProbe(DeviceObject, &FWPM_LAYER_ALE_AUTH_LISTEN_V4, &WALK_CTX_LISTEN, &CalloutIds[3]), STATUS_SUCCESS);
-    ok_eq_hex(AddContextProbe(DeviceObject, &FWPM_LAYER_ALE_AUTH_RECV_ACCEPT_V4, &WALK_CTX_ACCEPT, &CalloutIds[4]), STATUS_SUCCESS);
-    ok_eq_hex(AddContextProbe(DeviceObject, &FWPM_LAYER_ALE_RESOURCE_ASSIGNMENT_V4, &WALK_CTX_ASSIGN, &CalloutIds[5]), STATUS_SUCCESS);
+    ok_eq_hex(AddContextProbe(DeviceObject, &FWPM_LAYER_ALE_AUTH_LISTEN_V4, &WALK_CTX_LISTEN, FALSE, &CalloutIds[3]), STATUS_SUCCESS);
+    ok_eq_hex(AddContextProbe(DeviceObject, &FWPM_LAYER_ALE_AUTH_RECV_ACCEPT_V4, &WALK_CTX_ACCEPT, TRUE, &CalloutIds[4]), STATUS_SUCCESS);
+    ok_eq_hex(AddContextProbe(DeviceObject, &FWPM_LAYER_ALE_RESOURCE_ASSIGNMENT_V4, &WALK_CTX_ASSIGN, TRUE, &CalloutIds[5]), STATUS_SUCCESS);
     ok_eq_hex(FwpmTransactionCommit0(EngineHandle), STATUS_SUCCESS);
 }
 

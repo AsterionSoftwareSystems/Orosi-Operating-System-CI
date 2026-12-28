@@ -2575,12 +2575,12 @@ WfpClassifyEx(
     UINT64 FlowValue;
     ULONG Count = 0, Index, Dropped = 0;
     ULONG Stored, StoredUsed = 0;
-    BOOLEAN StoredFilterExists, CalloutPended, BlockEnforced, LateBlockPolicy = FALSE;
+    BOOLEAN StoredFilterExists, CalloutPended, BlockEnforced;
+    UINT64 HardBlockId = 0;   /* a BLOCK of a filter outside the firewall policy stands: its filter */
     UINT64 FilterIdBefore = 0;
     PWFP_FILTER PermitFilter = NULL;   /* the last filter that permitted explicitly */
     PWFP_FILTER Resume = NULL;         /* referenced: the next collection round starts after it */
     BOOLEAN Rescan = FALSE;
-    ULONG Scan;
     KIRQL OldIrql, EntryIrql = KeGetCurrentIrql();
 
     RtlZeroMemory(ClassifyOut, sizeof(*ClassifyOut));
@@ -2733,11 +2733,16 @@ CalloutUnavailable:
                 Action = FWP_ACTION_BLOCK;
                 Rights &= ~FWPS_RIGHT_ACTION_WRITE;
                 ClassifyOut->filterId = Filter->Runtime.filterId;
+                if (HardBlockId == 0 && !WfpFilterIsPolicy(Filter))
+                {
+                    HardBlockId = Filter->Runtime.filterId;
+                }
             }
             else if (Rights & FWPS_RIGHT_ACTION_WRITE)
             {
                 Action = FWP_ACTION_PERMIT;
                 PermitFilter = Filter;
+                HardBlockId = 0;
                 ClassifyOut->filterId = Filter->Runtime.filterId;
                 if (Filter->Runtime.flags & FWPS_FILTER_FLAG_CLEAR_ACTION_RIGHT)
                 {
@@ -2844,15 +2849,7 @@ CalloutUnavailable:
                    up the context and the BLOCK stands, still attributed to its own filter. A
                    firewall policy BLOCK in mode Off is only reported, so the callout's verdict
                    matters: it pends as usual, and the BLOCK goes along as a standing one. */
-                BlockEnforced = WfpModeEnforcing();
-                for (Scan = 0; Scan < Count && !BlockEnforced; Scan++)
-                {
-                    if (Matches[Scan]->Runtime.filterId == FilterIdBefore)
-                    {
-                        BlockEnforced = !WfpFilterIsPolicy(Matches[Scan]);
-                        break;
-                    }
-                }
+                BlockEnforced = WfpModeEnforcing() || HardBlockId != 0;
                 if (BlockEnforced)
                 {
                     WfpPendDrop(Context->Handle);
@@ -2867,7 +2864,8 @@ CalloutUnavailable:
                 /* A BLOCK in place now, which the callout's verdict could override, must not be
                    lost if the operation is then reauthorized and that BLOCK's filter does not
                    match a reauthorization: it goes with the context */
-                Context->StandingBlock = (Before == FWP_ACTION_BLOCK) ? FilterIdBefore : 0;
+                Context->StandingBlock = (Before != FWP_ACTION_BLOCK) ? 0 :
+                                         (HardBlockId != 0) ? HardBlockId : FilterIdBefore;
                 /* The callout pended its verdict: the operation is absorbed until it completes, and
                    is then classified again with that verdict in place of this call. The walk
                    stops here, so the filters after this one are first evaluated then. After a
@@ -2896,6 +2894,10 @@ Arbitrate:
             Action = FWP_ACTION_BLOCK;
             Rights = (RightsBefore & FWPS_RIGHT_ACTION_WRITE) ? ClassifyOut->rights : 0;
             ClassifyOut->filterId = Filter->Runtime.filterId;
+            if (HardBlockId == 0 && !WfpFilterIsPolicy(Filter))
+            {
+                HardBlockId = Filter->Runtime.filterId;
+            }
             Decided = TRUE;
         }
         else if (ClassifyOut->actionType == FWP_ACTION_PERMIT)
@@ -2904,6 +2906,7 @@ Arbitrate:
             {
                 Action = FWP_ACTION_PERMIT;
                 PermitFilter = Filter;
+                HardBlockId = 0;
                 Rights = ClassifyOut->rights;
                 ClassifyOut->filterId = Filter->Runtime.filterId;
             }
@@ -2927,8 +2930,10 @@ Arbitrate:
     }
 
     /* A completed BLOCK whose filter did not come up again (its conditions no longer match, or
-       a decision above it ended the walk) still blocks while the filter exists */
-    if (Context != NULL && Context->Resume != NULL && !Pended && FilterAction != FWP_ACTION_BLOCK)
+       a decision above it ended the walk) still blocks while the filter exists. In mode Off a
+       BLOCK of the firewall policy does not decide, so the late ones are still looked at. */
+    if (Context != NULL && Context->Resume != NULL && !Pended && HardBlockId == 0 &&
+        (FilterAction != FWP_ACTION_BLOCK || !WfpModeEnforcing()))
     {
         for (Stored = 0; Stored < Context->Resume->Count; Stored++)
         {
@@ -2941,7 +2946,7 @@ Arbitrate:
             Filter = WfpFindFilterLocked(NULL, Context->Resume->Verdicts[Stored].FilterId);
             StoredFilterExists = Filter != NULL &&
                                  Filter->Runtime.action.type != FWP_ACTION_CALLOUT_INSPECTION;
-            LateBlockPolicy = StoredFilterExists && WfpFilterIsPolicy(Filter);
+            BlockEnforced = StoredFilterExists && !WfpFilterIsPolicy(Filter);
             KeReleaseSpinLock(&WfpLock, OldIrql);
             if (StoredFilterExists)
             {
@@ -2949,7 +2954,15 @@ Arbitrate:
                 Rights &= ~FWPS_RIGHT_ACTION_WRITE;
                 ClassifyOut->filterId = Context->Resume->Verdicts[Stored].FilterId;
                 FilterAction = FWP_ACTION_BLOCK;
-                break;
+                if (BlockEnforced)
+                {
+                    HardBlockId = Context->Resume->Verdicts[Stored].FilterId;
+                }
+                /* A policy BLOCK in mode Off: one of another filter may follow */
+                if (BlockEnforced || WfpModeEnforcing())
+                {
+                    break;
+                }
             }
         }
     }
@@ -2960,14 +2973,14 @@ Arbitrate:
        PERMIT from before that BLOCK's filter had already lost to it, and one after it in the same
        sublayer would not have been evaluated: only a later sublayer could override it. */
     if (Context != NULL && Context->Resume != NULL && Context->Resume->StandingBlock != 0 && !Pended &&
-        FilterAction != FWP_ACTION_BLOCK)
+        HardBlockId == 0 && (FilterAction != FWP_ACTION_BLOCK || !WfpModeEnforcing()))
     {
         KeAcquireSpinLock(&WfpLock, &OldIrql);
         Filter = WfpFindFilterLocked(NULL, Context->Resume->StandingBlock);
         StoredFilterExists = Filter != NULL &&
                              (PermitFilter == NULL || Filter->SubLayer == PermitFilter->SubLayer ||
                               !WfpFilterPrecedes(Filter, PermitFilter));
-        LateBlockPolicy = Filter != NULL && WfpFilterIsPolicy(Filter);
+        BlockEnforced = StoredFilterExists && !WfpFilterIsPolicy(Filter);
         KeReleaseSpinLock(&WfpLock, OldIrql);
         if (StoredFilterExists)
         {
@@ -2975,6 +2988,10 @@ Arbitrate:
             Rights &= ~FWPS_RIGHT_ACTION_WRITE;
             ClassifyOut->filterId = Context->Resume->StandingBlock;
             FilterAction = FWP_ACTION_BLOCK;
+            if (BlockEnforced)
+            {
+                HardBlockId = Context->Resume->StandingBlock;
+            }
         }
     }
 
@@ -2982,21 +2999,18 @@ Arbitrate:
     /* A pended classification is not a verdict: it is absorbed in either mode, and the
      * classification after its completion decides (and is suppressed or not).
      * Mode Off suppresses a block of a policy filter, and the block that stands in for a
-     * failed classification; a block that a filter of no policy decided stays. */
+     * failed classification; a block that a filter of no policy decided stays, whatever
+     * blocked after it, and is reported as that filter's. */
     if (Action == FWP_ACTION_BLOCK && !WfpModeEnforcing() && !Pended)
     {
-        /* A late BLOCK's filter may not be among this classification's matches */
-        Suppressed = (FilterAction != FWP_ACTION_BLOCK) || LateBlockPolicy;
-        for (Index = 0; Index < Count && !Suppressed; Index++)
-        {
-            if (Matches[Index]->Runtime.filterId == ClassifyOut->filterId)
-            {
-                Suppressed = WfpFilterIsPolicy(Matches[Index]);
-            }
-        }
+        Suppressed = HardBlockId == 0;
         if (Suppressed)
         {
             Action = FWP_ACTION_PERMIT;
+        }
+        else
+        {
+            ClassifyOut->filterId = HardBlockId;
         }
     }
 

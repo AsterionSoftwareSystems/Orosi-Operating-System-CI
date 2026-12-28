@@ -47,6 +47,7 @@ static UINT32 CalloutIds[12];
 static HANDLE RedirectHandle;
 static UINT64 HardBlockId;
 static volatile LONG Case;
+static volatile LONG TargetPid; /* WFPWALK_CASE_WRITE_OTHER*: the second process */
 static volatile LONG Pended;    /* the high callout pended once for this connection */
 
 static KSPIN_LOCK TraceLock;
@@ -400,7 +401,8 @@ ContextClassify(
                     if (Case != WFPWALK_CASE_WRITE_SAME)
                     {
                         ((SOCKADDR_IN *)&Request->remoteAddressAndPort)->sin_port =
-                            RtlUshortByteSwap(WFPWALK_REDIRECT_PORT);
+                            RtlUshortByteSwap(Case == WFPWALK_CASE_WRITE_OTHER ? WFPWALK_OTHER_PORT :
+                                              WFPWALK_REDIRECT_PORT);
                     }
                     if (Case != WFPWALK_CASE_WRITE_SAME && Case != WFPWALK_CASE_WRITE_NO_HANDLE)
                     {
@@ -410,6 +412,10 @@ ContextClassify(
                         (Meta->currentMetadataValues & FWPS_METADATA_FIELD_PROCESS_ID) != 0)
                     {
                         Request->localRedirectTargetPID = (DWORD)Meta->processId;
+                    }
+                    if (Case == WFPWALK_CASE_WRITE_OTHER || Case == WFPWALK_CASE_WRITE_OTHER_PARENT)
+                    {
+                        Request->localRedirectTargetPID = (DWORD)TargetPid;
                     }
                     if (Case == WFPWALK_CASE_WRITE_CONTEXT)
                     {
@@ -802,6 +808,7 @@ TestMessageHandler(
             Trace.Count = 0;
             KeReleaseSpinLock(&TraceLock, OldIrql);
             Pended = 0;
+            InterlockedExchange(&TargetPid, InLength >= 2 * sizeof(ULONG) ? (LONG)((PULONG)Buffer)[1] : 0);
             InterlockedExchange(&Case, (LONG)*(PULONG)Buffer);
             if (HardBlockId != 0)
             {

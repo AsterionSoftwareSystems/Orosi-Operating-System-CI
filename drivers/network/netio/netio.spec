@@ -96,6 +96,7 @@
 @ stdcall WfpShimAuthorizeConnect3(ptr ptr ptr)
 @ stdcall WfpShimBeginConnectWait(int64 ptr)
 @ stdcall WfpShimFinishConnectWait(ptr ptr)
+@ stdcall WfpShimFinishConnectWait2(ptr ptr)
 @ stdcall WfpShimCancelPended(int64)
 @ stdcall WfpShimCaptureIdentity()
 @ stdcall WfpShimReferenceIdentity(ptr)

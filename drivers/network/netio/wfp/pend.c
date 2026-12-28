@@ -737,6 +737,8 @@ WfpRedirectBegin(
     Redirect->Writable = NULL;
     Redirect->Applied = FALSE;
     Redirect->TargetPid = 0;
+    Redirect->Handle = 0;
+    Redirect->EndpointId = 0;
     Context->Redirect = Redirect;
     KeAcquireSpinLock(&WfpPendLock, &OldIrql);
     InsertTailList(&WfpRedirectList, &Redirect->Link);
@@ -778,7 +780,9 @@ WfpRedirectFind(
     {
         PWFP_CONNECT_REDIRECT Redirect = CONTAINING_RECORD(Entry, WFP_CONNECT_REDIRECT, Link);
 
-        if (ClassifyHandle != 0 && Redirect->Context->Handle == ClassifyHandle)
+        UINT64 Handle = Redirect->Context != NULL ? Redirect->Context->Handle : Redirect->Handle;
+
+        if (ClassifyHandle != 0 && Handle == ClassifyHandle)
         {
             return Redirect;
         }
@@ -787,8 +791,9 @@ WfpRedirectFind(
 }
 
 /* A writable copy of the connect request, during the connect redirect classify that the handle
-   was acquired in. After a pend (from a worker) it is not supported yet. The write right in
-   classifyOut is not checked: what Windows does without it is not measured. */
+   was acquired in, or from a worker after the classify was pended, until the connect goes on (as
+   on Windows 11 26100). The write right in classifyOut is not checked: as on Windows 11 26100, a
+   callout without it may still redirect. */
 NTSTATUS
 NTAPI
 FwpsAcquireWritableLayerDataPointer0(
@@ -1011,4 +1016,107 @@ FwpsQueryConnectionRedirectState0(
         return FWPS_CONNECTION_REDIRECTED_BY_SELF;
     }
     return FWPS_CONNECTION_REDIRECTED_BY_OTHER;
+}
+
+/* The connect redirect classify pended: its request stays acquirable and applicable from a worker
+   until the connect goes on (as on Windows 11 26100). Without memory the classify ends here, and
+   a later acquire fails. */
+VOID
+WfpRedirectKeep(
+    _Inout_ PWFP_CONNECT_REDIRECT Redirect,
+    _In_ UINT64 Handle,
+    _In_ UINT64 EndpointId)
+{
+    PWFP_CONNECT_REDIRECT Kept;
+    KIRQL OldIrql;
+
+    Kept = ExAllocatePoolWithTag(NonPagedPoolNx, sizeof(*Kept), WFP_REDIRECT_TAG);
+    if (Kept == NULL)
+    {
+        WfpRedirectEnd(Redirect);
+        return;
+    }
+    KeAcquireSpinLock(&WfpPendLock, &OldIrql);
+    RemoveEntryList(&Redirect->Link);
+    *Kept = *Redirect;
+    Kept->Context = NULL;
+    Kept->Handle = Handle;
+    Kept->EndpointId = EndpointId;
+    InsertTailList(&WfpRedirectList, &Kept->Link);
+    KeReleaseSpinLock(&WfpPendLock, OldIrql);
+    Redirect->Context->Redirect = NULL;
+    /* The acquired request is the kept one's now */
+    Redirect->Writable = NULL;
+}
+
+/* The kept request of a pended connect redirect classify, off the list; the caller frees it */
+PWFP_CONNECT_REDIRECT
+WfpRedirectTake(
+    _In_ UINT64 Handle)
+{
+    PWFP_CONNECT_REDIRECT Found = NULL;
+    PLIST_ENTRY Entry;
+    KIRQL OldIrql;
+
+    KeAcquireSpinLock(&WfpPendLock, &OldIrql);
+    for (Entry = WfpRedirectList.Flink; Entry != &WfpRedirectList; Entry = Entry->Flink)
+    {
+        PWFP_CONNECT_REDIRECT Redirect = CONTAINING_RECORD(Entry, WFP_CONNECT_REDIRECT, Link);
+
+        if (Redirect->Context == NULL && Handle != 0 && Redirect->Handle == Handle)
+        {
+            RemoveEntryList(&Redirect->Link);
+            Found = Redirect;
+            break;
+        }
+    }
+    KeReleaseSpinLock(&WfpPendLock, OldIrql);
+    return Found;
+}
+
+VOID
+WfpRedirectFree(
+    _In_ PWFP_CONNECT_REDIRECT Redirect)
+{
+    if (Redirect->Writable != NULL)
+    {
+        if (Redirect->Applied && Redirect->Writable->localRedirectContext != NULL)
+        {
+            ExFreePool(Redirect->Writable->localRedirectContext);
+        }
+        ExFreePoolWithTag(Redirect->Writable, WFP_REDIRECT_TAG);
+    }
+    ExFreePoolWithTag(Redirect, WFP_REDIRECT_TAG);
+}
+
+/* The endpoint closed while a kept request waited for its connect to go on */
+VOID
+WfpRedirectDropEndpoint(
+    _In_ UINT64 EndpointId)
+{
+    PWFP_CONNECT_REDIRECT Found;
+    PLIST_ENTRY Entry;
+    KIRQL OldIrql;
+
+    do
+    {
+        Found = NULL;
+        KeAcquireSpinLock(&WfpPendLock, &OldIrql);
+        for (Entry = WfpRedirectList.Flink; Entry != &WfpRedirectList; Entry = Entry->Flink)
+        {
+            PWFP_CONNECT_REDIRECT Redirect = CONTAINING_RECORD(Entry, WFP_CONNECT_REDIRECT, Link);
+
+            if (Redirect->Context == NULL && Redirect->EndpointId == EndpointId)
+            {
+                RemoveEntryList(&Redirect->Link);
+                Found = Redirect;
+                break;
+            }
+        }
+        KeReleaseSpinLock(&WfpPendLock, OldIrql);
+        if (Found != NULL)
+        {
+            WfpRedirectFree(Found);
+        }
+    } while (Found != NULL);
 }

@@ -1,0 +1,43 @@
+/*
+ * PROJECT:     LiberNT kernel-mode tests
+ * LICENSE:     GPL-2.0-or-later (https://spdx.org/licenses/GPL-2.0-or-later)
+ * PURPOSE:     Windows Filtering Platform: which callouts a pended classification reaches (probe)
+ * COPYRIGHT:   Copyright 2026 LeewayOpenSoftware
+ */
+
+#pragma once
+
+#define IOCTL_WFPWALK_SETUP     1   /* register the callouts, sublayers and filters */
+#define IOCTL_WFPWALK_CASE      2   /* ULONG: WFPWALK_CASE_* for the next connection; clears the trace */
+#define IOCTL_WFPWALK_TRACE     3   /* out: WFPWALK_TRACE */
+#define IOCTL_WFPWALK_TEARDOWN  4
+
+#define WFPWALK_CASE_OPERATION  1   /* high callout: FwpsPendOperation0, FwpsCompleteOperation0 300 ms later */
+#define WFPWALK_CASE_CLASSIFY   2   /* high callout: FwpsPendClassify0, FwpsCompleteClassify0 PERMIT 300 ms later */
+
+#define WFPWALK_SERVER_PORT     47361
+
+#define WFPWALK_HIGH            1   /* the pending callout, highest sublayer */
+#define WFPWALK_MID             2   /* recorder, middle sublayer */
+#define WFPWALK_LOW             3   /* recorder, lowest sublayer */
+#define WFPWALK_COMPLETION      4   /* not a callout: the worker completed the pended context */
+
+#define WFPWALK_RESULT_PENDED   0x1000  /* the high callout pended (absorbed) */
+
+#define WFPWALK_MAX_EVENTS      32
+
+typedef struct _WFPWALK_EVENT
+{
+    ULONG Which;        /* WFPWALK_HIGH .. WFPWALK_COMPLETION */
+    ULONG LayerId;      /* FWPS layer of the classification */
+    ULONG Flags;        /* FWPS_FIELD_ALE_AUTH_CONNECT_V4_FLAGS */
+    ULONG Reauthorize;  /* FWP_CONDITION_FLAG_IS_REAUTHORIZE is set in Flags */
+    ULONG Result;       /* FWP_ACTION_* returned, or WFPWALK_RESULT_PENDED */
+    LONG Status;        /* pend or completion status */
+} WFPWALK_EVENT;
+
+typedef struct _WFPWALK_TRACE
+{
+    ULONG Count;
+    WFPWALK_EVENT Events[WFPWALK_MAX_EVENTS];
+} WFPWALK_TRACE;

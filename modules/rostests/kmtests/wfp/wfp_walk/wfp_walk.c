@@ -1,0 +1,459 @@
+/*
+ * PROJECT:     LiberNT kernel-mode tests
+ * LICENSE:     GPL-2.0-or-later (https://spdx.org/licenses/GPL-2.0-or-later)
+ * PURPOSE:     Windows Filtering Platform: which callouts a pended classification reaches (probe
+ *              callout driver). Three sublayers at ALE_AUTH_CONNECT_V4: the highest one's callout
+ *              pends the first classification; the two below only record what they see.
+ * COPYRIGHT:   Copyright 2026 LeewayOpenSoftware
+ */
+
+#include <kmt_test.h>
+#include <ndis.h>
+#include <initguid.h>
+#include <fwpsk.h>
+#include <fwpmk.h>
+
+#define NDEBUG
+#include <debug.h>
+
+#include "wfp_walk.h"
+
+DEFINE_GUID(WALK_HIGH_SUBLAYER, 0x7d1e3b52, 0x40a9, 0x4c61, 0x9e, 0x2b, 0x11, 0x5f, 0x83, 0xc4, 0x6a, 0x01);
+DEFINE_GUID(WALK_MID_SUBLAYER, 0x7d1e3b52, 0x40a9, 0x4c61, 0x9e, 0x2b, 0x11, 0x5f, 0x83, 0xc4, 0x6a, 0x02);
+DEFINE_GUID(WALK_LOW_SUBLAYER, 0x7d1e3b52, 0x40a9, 0x4c61, 0x9e, 0x2b, 0x11, 0x5f, 0x83, 0xc4, 0x6a, 0x03);
+DEFINE_GUID(WALK_HIGH_CALLOUT, 0x7d1e3b52, 0x40a9, 0x4c61, 0x9e, 0x2b, 0x11, 0x5f, 0x83, 0xc4, 0x6a, 0x04);
+DEFINE_GUID(WALK_MID_CALLOUT, 0x7d1e3b52, 0x40a9, 0x4c61, 0x9e, 0x2b, 0x11, 0x5f, 0x83, 0xc4, 0x6a, 0x05);
+DEFINE_GUID(WALK_LOW_CALLOUT, 0x7d1e3b52, 0x40a9, 0x4c61, 0x9e, 0x2b, 0x11, 0x5f, 0x83, 0xc4, 0x6a, 0x06);
+
+static KMT_MESSAGE_HANDLER TestMessageHandler;
+
+static HANDLE EngineHandle;
+static UINT32 CalloutIds[3];
+static volatile LONG Case;
+static volatile LONG Pended;    /* the high callout pended once for this connection */
+
+static KSPIN_LOCK TraceLock;
+static WFPWALK_TRACE Trace;
+
+/* What the worker completes */
+static HANDLE PendedOperation;
+static UINT64 PendedClassify;
+static PETHREAD Worker;
+static KEVENT WorkerWake;
+static volatile LONG WorkerStop;
+static volatile LONG WorkPending;
+
+static
+VOID
+Record(
+    _In_ ULONG Which,
+    _In_ ULONG LayerId,
+    _In_ ULONG Flags,
+    _In_ ULONG Result,
+    _In_ NTSTATUS Status)
+{
+    KIRQL OldIrql;
+
+    KeAcquireSpinLock(&TraceLock, &OldIrql);
+    if (Trace.Count < WFPWALK_MAX_EVENTS)
+    {
+        Trace.Events[Trace.Count].Which = Which;
+        Trace.Events[Trace.Count].LayerId = LayerId;
+        Trace.Events[Trace.Count].Flags = Flags;
+        Trace.Events[Trace.Count].Reauthorize = (Flags & FWP_CONDITION_FLAG_IS_REAUTHORIZE) != 0;
+        Trace.Events[Trace.Count].Result = Result;
+        Trace.Events[Trace.Count].Status = Status;
+        Trace.Count++;
+    }
+    KeReleaseSpinLock(&TraceLock, OldIrql);
+}
+
+static
+ULONG
+Flags(
+    _In_ const FWPS_INCOMING_VALUES0 *In)
+{
+    if (FWPS_FIELD_ALE_AUTH_CONNECT_V4_FLAGS >= In->valueCount ||
+        In->incomingValue[FWPS_FIELD_ALE_AUTH_CONNECT_V4_FLAGS].value.type != FWP_UINT32)
+    {
+        return 0;
+    }
+    return In->incomingValue[FWPS_FIELD_ALE_AUTH_CONNECT_V4_FLAGS].value.uint32;
+}
+
+static
+VOID
+NTAPI
+WorkerRoutine(
+    _In_ PVOID Context)
+{
+    LARGE_INTEGER Delay;
+    FWPS_CLASSIFY_OUT0 Out;
+
+    UNREFERENCED_PARAMETER(Context);
+
+    for (;;)
+    {
+        KeWaitForSingleObject(&WorkerWake, Executive, KernelMode, FALSE, NULL);
+        if (WorkerStop)
+        {
+            break;
+        }
+        if (!InterlockedExchange(&WorkPending, 0))
+        {
+            continue;
+        }
+        Delay.QuadPart = -300 * 10000LL;
+        KeDelayExecutionThread(KernelMode, FALSE, &Delay);
+        if (Case == WFPWALK_CASE_OPERATION)
+        {
+            Record(WFPWALK_COMPLETION, 0, 0, 0, STATUS_SUCCESS);
+            FwpsCompleteOperation0(PendedOperation, NULL);
+        }
+        else
+        {
+            RtlZeroMemory(&Out, sizeof(Out));
+            Out.actionType = FWP_ACTION_PERMIT;
+            Out.rights = FWPS_RIGHT_ACTION_WRITE;
+            Record(WFPWALK_COMPLETION, 0, 0, FWP_ACTION_PERMIT, STATUS_SUCCESS);
+            FwpsCompleteClassify0(PendedClassify, 0, &Out);
+            FwpsReleaseClassifyHandle0(PendedClassify);
+        }
+    }
+    PsTerminateSystemThread(STATUS_SUCCESS);
+}
+
+static
+VOID
+NTAPI
+HighClassify(
+    _In_ const FWPS_INCOMING_VALUES0 *In,
+    _In_ const FWPS_INCOMING_METADATA_VALUES0 *Meta,
+    _Inout_opt_ void *LayerData,
+    _In_opt_ const void *ClassifyContext,
+    _In_ const FWPS_FILTER3 *Filter,
+    _In_ UINT64 FlowContext,
+    _Inout_ FWPS_CLASSIFY_OUT0 *Out)
+{
+    ULONG Field = Flags(In);
+    NTSTATUS Status;
+    HANDLE Operation = NULL;
+    UINT64 Handle = 0;
+
+    UNREFERENCED_PARAMETER(LayerData);
+    UNREFERENCED_PARAMETER(FlowContext);
+
+    /* Called again (reauthorized, or classified again after the completion): permit */
+    if (InterlockedCompareExchange(&Pended, 1, 0) != 0)
+    {
+        Out->actionType = FWP_ACTION_PERMIT;
+        Record(WFPWALK_HIGH, In->layerId, Field, FWP_ACTION_PERMIT, STATUS_SUCCESS);
+        return;
+    }
+
+    if (Case == WFPWALK_CASE_OPERATION)
+    {
+        Status = (Meta->currentMetadataValues & FWPS_METADATA_FIELD_COMPLETION_HANDLE) ?
+                 FwpsPendOperation0(Meta->completionHandle, &Operation) : STATUS_NOT_FOUND;
+        PendedOperation = Operation;
+    }
+    else
+    {
+        Status = FwpsAcquireClassifyHandle0((void *)ClassifyContext, 0, &Handle);
+        if (NT_SUCCESS(Status))
+        {
+            Status = FwpsPendClassify0(Handle, Filter->filterId, 0, Out);
+            if (!NT_SUCCESS(Status))
+            {
+                FwpsReleaseClassifyHandle0(Handle);
+            }
+        }
+        PendedClassify = Handle;
+    }
+    if (!NT_SUCCESS(Status))
+    {
+        Out->actionType = FWP_ACTION_PERMIT;
+        Record(WFPWALK_HIGH, In->layerId, Field, FWP_ACTION_PERMIT, Status);
+        return;
+    }
+    Out->actionType = FWP_ACTION_BLOCK;
+    Out->flags |= FWPS_CLASSIFY_OUT_FLAG_ABSORB;
+    Record(WFPWALK_HIGH, In->layerId, Field, WFPWALK_RESULT_PENDED, Status);
+    InterlockedExchange(&WorkPending, 1);
+    KeSetEvent(&WorkerWake, IO_NO_INCREMENT, FALSE);
+}
+
+static
+VOID
+Recorder(
+    _In_ ULONG Which,
+    _In_ const FWPS_INCOMING_VALUES0 *In,
+    _Inout_ FWPS_CLASSIFY_OUT0 *Out)
+{
+    Out->actionType = FWP_ACTION_PERMIT;
+    Record(Which, In->layerId, Flags(In), FWP_ACTION_PERMIT, STATUS_SUCCESS);
+}
+
+static
+VOID
+NTAPI
+MidClassify(
+    _In_ const FWPS_INCOMING_VALUES0 *In,
+    _In_ const FWPS_INCOMING_METADATA_VALUES0 *Meta,
+    _Inout_opt_ void *LayerData,
+    _In_opt_ const void *ClassifyContext,
+    _In_ const FWPS_FILTER3 *Filter,
+    _In_ UINT64 FlowContext,
+    _Inout_ FWPS_CLASSIFY_OUT0 *Out)
+{
+    UNREFERENCED_PARAMETER(Meta);
+    UNREFERENCED_PARAMETER(LayerData);
+    UNREFERENCED_PARAMETER(ClassifyContext);
+    UNREFERENCED_PARAMETER(Filter);
+    UNREFERENCED_PARAMETER(FlowContext);
+    Recorder(WFPWALK_MID, In, Out);
+}
+
+static
+VOID
+NTAPI
+LowClassify(
+    _In_ const FWPS_INCOMING_VALUES0 *In,
+    _In_ const FWPS_INCOMING_METADATA_VALUES0 *Meta,
+    _Inout_opt_ void *LayerData,
+    _In_opt_ const void *ClassifyContext,
+    _In_ const FWPS_FILTER3 *Filter,
+    _In_ UINT64 FlowContext,
+    _Inout_ FWPS_CLASSIFY_OUT0 *Out)
+{
+    UNREFERENCED_PARAMETER(Meta);
+    UNREFERENCED_PARAMETER(LayerData);
+    UNREFERENCED_PARAMETER(ClassifyContext);
+    UNREFERENCED_PARAMETER(Filter);
+    UNREFERENCED_PARAMETER(FlowContext);
+    Recorder(WFPWALK_LOW, In, Out);
+}
+
+static
+NTSTATUS
+NTAPI
+CalloutNotify(
+    _In_ FWPS_CALLOUT_NOTIFY_TYPE NotifyType,
+    _In_ const GUID *FilterKey,
+    _Inout_ FWPS_FILTER3 *Filter)
+{
+    UNREFERENCED_PARAMETER(NotifyType);
+    UNREFERENCED_PARAMETER(FilterKey);
+    UNREFERENCED_PARAMETER(Filter);
+    return STATUS_SUCCESS;
+}
+
+static
+NTSTATUS
+AddLevel(
+    _In_ PDEVICE_OBJECT DeviceObject,
+    _In_ const GUID *SubLayerKey,
+    _In_ UINT16 Weight,
+    _In_ const GUID *CalloutKey,
+    _In_ FWPS_CALLOUT_CLASSIFY_FN3 Classify,
+    _Out_ PUINT32 CalloutId)
+{
+    FWPM_SUBLAYER0 SubLayer;
+    FWPS_CALLOUT3 Callout;
+    FWPM_CALLOUT0 Management;
+    FWPM_FILTER_CONDITION0 Conditions[2];
+    FWPM_FILTER0 Filter;
+    NTSTATUS Status;
+
+    RtlZeroMemory(&SubLayer, sizeof(SubLayer));
+    SubLayer.subLayerKey = *SubLayerKey;
+    SubLayer.displayData.name = L"LiberNT WFP walk probe sublayer";
+    SubLayer.weight = Weight;
+    Status = FwpmSubLayerAdd0(EngineHandle, &SubLayer, NULL);
+    if (!NT_SUCCESS(Status))
+    {
+        return Status;
+    }
+
+    RtlZeroMemory(&Callout, sizeof(Callout));
+    Callout.calloutKey = *CalloutKey;
+    Callout.classifyFn = Classify;
+    Callout.notifyFn = CalloutNotify;
+    Status = FwpsCalloutRegister3(DeviceObject, &Callout, CalloutId);
+    if (!NT_SUCCESS(Status))
+    {
+        return Status;
+    }
+    RtlZeroMemory(&Management, sizeof(Management));
+    Management.calloutKey = *CalloutKey;
+    Management.displayData.name = L"LiberNT WFP walk probe callout";
+    Management.applicableLayer = FWPM_LAYER_ALE_AUTH_CONNECT_V4;
+    Status = FwpmCalloutAdd0(EngineHandle, &Management, NULL, NULL);
+    if (!NT_SUCCESS(Status))
+    {
+        return Status;
+    }
+
+    RtlZeroMemory(&Filter, sizeof(Filter));
+    RtlZeroMemory(Conditions, sizeof(Conditions));
+    Filter.layerKey = FWPM_LAYER_ALE_AUTH_CONNECT_V4;
+    Filter.subLayerKey = *SubLayerKey;
+    Filter.displayData.name = L"LiberNT WFP walk probe filter";
+    Filter.action.type = FWP_ACTION_CALLOUT_TERMINATING;
+    Filter.action.calloutKey = *CalloutKey;
+    Filter.flags = FWPM_FILTER_FLAG_PERMIT_IF_CALLOUT_UNREGISTERED;
+    Filter.weight.type = FWP_EMPTY;
+    Conditions[0].fieldKey = FWPM_CONDITION_IP_PROTOCOL;
+    Conditions[0].matchType = FWP_MATCH_EQUAL;
+    Conditions[0].conditionValue.type = FWP_UINT8;
+    Conditions[0].conditionValue.uint8 = IPPROTO_TCP;
+    Conditions[1].fieldKey = FWPM_CONDITION_IP_REMOTE_PORT;
+    Conditions[1].matchType = FWP_MATCH_EQUAL;
+    Conditions[1].conditionValue.type = FWP_UINT16;
+    Conditions[1].conditionValue.uint16 = WFPWALK_SERVER_PORT;
+    Filter.numFilterConditions = 2;
+    Filter.filterCondition = Conditions;
+    return FwpmFilterAdd0(EngineHandle, &Filter, NULL, NULL);
+}
+
+static
+VOID
+TestSetup(
+    _In_ PDEVICE_OBJECT DeviceObject)
+{
+    FWPM_SESSION0 Session;
+    OBJECT_ATTRIBUTES Attributes;
+    HANDLE Thread;
+    NTSTATUS Status;
+
+    KeInitializeSpinLock(&TraceLock);
+    KeInitializeEvent(&WorkerWake, SynchronizationEvent, FALSE);
+    WorkerStop = 0;
+    InitializeObjectAttributes(&Attributes, NULL, OBJ_KERNEL_HANDLE, NULL, NULL);
+    Status = PsCreateSystemThread(&Thread, THREAD_ALL_ACCESS, &Attributes, NULL, NULL, WorkerRoutine, NULL);
+    ok_eq_hex(Status, STATUS_SUCCESS);
+    if (NT_SUCCESS(Status))
+    {
+        ObReferenceObjectByHandle(Thread, SYNCHRONIZE, *PsThreadType, KernelMode, (PVOID *)&Worker, NULL);
+        ZwClose(Thread);
+    }
+
+    RtlZeroMemory(&Session, sizeof(Session));
+    Session.flags = FWPM_SESSION_FLAG_DYNAMIC;
+    Status = FwpmEngineOpen0(NULL, RPC_C_AUTHN_WINNT, NULL, &Session, &EngineHandle);
+    ok_eq_hex(Status, STATUS_SUCCESS);
+    if (!NT_SUCCESS(Status))
+    {
+        EngineHandle = NULL;
+        return;
+    }
+    ok_eq_hex(FwpmTransactionBegin0(EngineHandle, 0), STATUS_SUCCESS);
+    ok_eq_hex(AddLevel(DeviceObject, &WALK_HIGH_SUBLAYER, 0x7300, &WALK_HIGH_CALLOUT, HighClassify, &CalloutIds[0]), STATUS_SUCCESS);
+    ok_eq_hex(AddLevel(DeviceObject, &WALK_MID_SUBLAYER, 0x7200, &WALK_MID_CALLOUT, MidClassify, &CalloutIds[1]), STATUS_SUCCESS);
+    ok_eq_hex(AddLevel(DeviceObject, &WALK_LOW_SUBLAYER, 0x7100, &WALK_LOW_CALLOUT, LowClassify, &CalloutIds[2]), STATUS_SUCCESS);
+    ok_eq_hex(FwpmTransactionCommit0(EngineHandle), STATUS_SUCCESS);
+}
+
+static
+VOID
+TestTeardown(VOID)
+{
+    ULONG Index;
+
+    if (EngineHandle != NULL)
+    {
+        ok_eq_hex(FwpmEngineClose0(EngineHandle), STATUS_SUCCESS);
+        EngineHandle = NULL;
+        for (Index = 0; Index < 3; Index++)
+        {
+            if (CalloutIds[Index] != 0)
+            {
+                ok_eq_hex(FwpsCalloutUnregisterById0(CalloutIds[Index]), STATUS_SUCCESS);
+                CalloutIds[Index] = 0;
+            }
+        }
+    }
+    if (Worker != NULL)
+    {
+        WorkerStop = 1;
+        KeSetEvent(&WorkerWake, IO_NO_INCREMENT, FALSE);
+        KeWaitForSingleObject(Worker, Executive, KernelMode, FALSE, NULL);
+        ObDereferenceObject(Worker);
+        Worker = NULL;
+    }
+}
+
+NTSTATUS
+TestEntry(
+    IN PDRIVER_OBJECT DriverObject,
+    IN PCUNICODE_STRING RegistryPath,
+    OUT PCWSTR *DeviceName,
+    IN OUT INT *Flags)
+{
+    PAGED_CODE();
+
+    UNREFERENCED_PARAMETER(DriverObject);
+    UNREFERENCED_PARAMETER(RegistryPath);
+    UNREFERENCED_PARAMETER(Flags);
+
+    *DeviceName = L"WfpWalk";
+    KmtRegisterMessageHandler(0, NULL, TestMessageHandler);
+    return STATUS_SUCCESS;
+}
+
+VOID
+TestUnload(
+    IN PDRIVER_OBJECT DriverObject)
+{
+    PAGED_CODE();
+
+    UNREFERENCED_PARAMETER(DriverObject);
+
+    TestTeardown();
+}
+
+static
+NTSTATUS
+TestMessageHandler(
+    IN PDEVICE_OBJECT DeviceObject,
+    IN ULONG ControlCode,
+    IN PVOID Buffer OPTIONAL,
+    IN SIZE_T InLength,
+    IN OUT PSIZE_T OutLength)
+{
+    KIRQL OldIrql;
+
+    switch (ControlCode)
+    {
+        case IOCTL_WFPWALK_SETUP:
+            TestSetup(DeviceObject);
+            break;
+        case IOCTL_WFPWALK_CASE:
+            if (Buffer == NULL || InLength < sizeof(ULONG))
+            {
+                return STATUS_INVALID_PARAMETER;
+            }
+            KeAcquireSpinLock(&TraceLock, &OldIrql);
+            Trace.Count = 0;
+            KeReleaseSpinLock(&TraceLock, OldIrql);
+            Pended = 0;
+            InterlockedExchange(&Case, (LONG)*(PULONG)Buffer);
+            break;
+        case IOCTL_WFPWALK_TRACE:
+            if (Buffer == NULL || *OutLength < sizeof(WFPWALK_TRACE))
+            {
+                return STATUS_BUFFER_TOO_SMALL;
+            }
+            KeAcquireSpinLock(&TraceLock, &OldIrql);
+            RtlCopyMemory(Buffer, &Trace, sizeof(Trace));
+            KeReleaseSpinLock(&TraceLock, OldIrql);
+            *OutLength = sizeof(WFPWALK_TRACE);
+            break;
+        case IOCTL_WFPWALK_TEARDOWN:
+            TestTeardown();
+            break;
+        default:
+            return STATUS_NOT_SUPPORTED;
+    }
+    return STATUS_SUCCESS;
+}

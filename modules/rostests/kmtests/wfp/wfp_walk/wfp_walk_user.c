@@ -138,6 +138,40 @@ RunCase(
         ok(SawAccept, "%s: no call at layer %lu\n", Name, (ULONG)WFPWALK_LAYER_TCP_RECV_ACCEPT);
     }
 
+    /* A callout below a pended operation may pend it as well; the connection then waits for
+       every completion and is reauthorized once, after the last (as on Windows 11 26100) */
+    if (Case == WFPWALK_CASE_LOWER || Case == WFPWALK_CASE_TWO_PENDS)
+    {
+        ULONG Completions = 0, Reauthorizations = 0;
+        BOOLEAN PendedAgain = FALSE, Early = FALSE;
+
+        ok(Result == 0, "%s: connect failed (error %d)\n", Name, Error);
+        for (Index = 0; Index < Trace.Count && Index < WFPWALK_MAX_EVENTS; Index++)
+        {
+            if (Trace.Events[Index].Result == WFPWALK_RESULT_LOWER_PEND)
+            {
+                PendedAgain = (Trace.Events[Index].Status == STATUS_SUCCESS);
+            }
+            else if (Trace.Events[Index].Which == WFPWALK_COMPLETION)
+            {
+                Completions++;
+            }
+            else if (Trace.Events[Index].Reauthorize && Trace.Events[Index].Which == WFPWALK_HIGH)
+            {
+                Reauthorizations++;
+                Early |= (Completions < 2);
+            }
+        }
+        ok(PendedAgain, "%s: mid could not pend the operation again\n", Name);
+        ok(Reauthorizations == 1, "%s: reauthorized %lu times, expected once\n", Name, Reauthorizations);
+        if (Case == WFPWALK_CASE_TWO_PENDS)
+        {
+            ok(Completions == 2, "%s: %lu completions, expected 2\n", Name, Completions);
+            ok(!Early, "%s: reauthorized before the second completion\n", Name);
+            ok(Elapsed >= 1400, "%s: connected after %lu ms, before the second completion\n", Name, Elapsed);
+        }
+    }
+
     /* A pended operation does not end the classification: the sublayers below the pending
        callout are still called, once, before the completion (as on Windows 11 26100) */
     if (Case == WFPWALK_CASE_OPERATION)

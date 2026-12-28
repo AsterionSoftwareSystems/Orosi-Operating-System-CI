@@ -3019,7 +3019,10 @@ CalloutUnavailable:
                    firewall policy BLOCK in mode Off is only reported, so the callout's verdict
                    matters: it pends as usual, and the BLOCK goes along as a standing one. */
                 BlockEnforced = WfpModeEnforcing() || HardBlockId != 0;
-                if (BlockEnforced)
+                /* At the redirect layers no verdict is decided: the pend holds the connect or the
+                   bind whatever the BLOCK above it (as on Windows 11 26100) */
+                if (BlockEnforced && LayerId != FWPS_LAYER_ALE_CONNECT_REDIRECT_V4 &&
+                    LayerId != FWPS_LAYER_ALE_BIND_REDIRECT_V4)
                 {
                     WfpPendDrop(Context->Handle);
                     Context->Handle = 0;

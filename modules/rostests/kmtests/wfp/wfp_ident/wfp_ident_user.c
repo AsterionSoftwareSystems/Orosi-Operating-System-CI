@@ -242,6 +242,7 @@ VOID
 TestUserConditions(
     _In_ PCWSTR Directory)
 {
+    ULONG Index, Connected;
     LONG Status;
 
     ok(TcpConnects(), "connect without a user filter failed\n");
@@ -287,6 +288,15 @@ TestUserConditions(
        (authorized by the driver): every one fails its access check, and the BLOCK after them
        still decides, in either mode */
     ok_eq_hex(SetUserFilter(WFPIDENT_USER_FAILED_WINDOW), 0L);
+    /* The BLOCK after the window keeps moving before it and back, while connections are tried:
+       a classification that collects in rounds must not miss both places */
+    ok_eq_hex(SetUserFilter(WFPIDENT_USER_WINDOW_SWAP), 0L);
+    for (Index = 0, Connected = 0; Index < WFPIDENT_SWAP_CONNECTS; Index++)
+    {
+        Connected += TcpConnects() ? 1 : 0;
+    }
+    ok(Connected == 0, "%lu of %u connections got past a BLOCK that was always in place\n", Connected,
+       WFPIDENT_SWAP_CONNECTS);
     Status = SetUserFilter(WFPIDENT_USER_SD_ON_PORT);
     ok(Status < 0, "a descriptor condition on a port was added: 0x%lx\n", Status);
 

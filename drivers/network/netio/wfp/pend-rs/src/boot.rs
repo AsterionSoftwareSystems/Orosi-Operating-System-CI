@@ -296,8 +296,22 @@ mod tests {
             assert_eq!(state.check_value(REG_BINARY, BOOT_MAX_VALUE), STATUS_SUCCESS);
         }
         assert_eq!(state.check_value(REG_BINARY, 1), STATUS_QUOTA_EXCEEDED);
-        assert_eq!(state.check_value(REG_BINARY, u32::MAX), STATUS_QUOTA_EXCEEDED);
+        assert_eq!(state.check_value(REG_BINARY, u32::MAX), STATUS_INVALID_BUFFER_SIZE);
         assert_eq!(state.total, BOOT_MAX_TOTAL);
+        assert_eq!((state.values, state.refused), (BOOT_MAX_TOTAL / BOOT_MAX_VALUE + 2, 2));
+    }
+
+    /// A value too large for the whole store is refused as oversized, not taken for the end of
+    /// the store: alone, it leaves the store unusable, never an empty policy.
+    #[test]
+    fn an_oversized_first_value_makes_the_store_unusable() {
+        for value_type in [REG_BINARY, 4] {
+            let mut state = present();
+            assert_ne!(state.check_value(value_type, BOOT_MAX_TOTAL + 1), STATUS_QUOTA_EXCEEDED);
+            assert_eq!((state.values, state.refused, state.total), (1, 1, 0));
+            assert_eq!(state.outcome(true), BOOT_SYNTHETIC);
+            assert_eq!(state.outcome(false), BOOT_NOTHING);
+        }
     }
 
     #[test]

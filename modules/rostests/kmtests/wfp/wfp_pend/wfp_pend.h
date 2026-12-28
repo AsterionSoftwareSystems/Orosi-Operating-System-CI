@@ -20,6 +20,8 @@
 #define WFPPEND_MODE_NONE              0
 /* The ALE auth layers give no classify context (as Windows 11 26100): no FwpsPendClassify0 there */
 #define WFPPEND_MODE_ACQUIRE_CONNECT   1  /* AUTH_CONNECT: FwpsAcquireClassifyHandle0 fails, the callout permits */
+#define WFPPEND_MODE_OPERATION_GIVEN_UP 2 /* as WFPPEND_MODE_OPERATION_REAUTH, under a BLOCK of a higher
+                                             sublayer: the engine gives the pend up, no reauthorization */
 #define WFPPEND_MODE_OPERATION_REAUTH  3  /* FwpsPendOperation0, completed later; reauthorized */
 #define WFPPEND_MODE_NEVER             4  /* FwpsPendOperation0, never completed by the callout */
 #define WFPPEND_MODE_INBOUND_OPERATION 5  /* RECV_ACCEPT: FwpsPendOperation0, completed later */
@@ -46,7 +48,6 @@
 #define WFPPEND_BLOCK_HIGHER 2  /* in a sublayer above it */
 #define WFPPEND_BLOCK_LOWER_INITIAL 3  /* below, and only for a classification that is not a reauthorization */
 #define WFPPEND_PEND_HIGHER_INITIAL 4  /* no BLOCK: the pending callout also above, not for reauthorizations */
-#define WFPPEND_PEND_HIGHER         5  /* no BLOCK: the pending callout also above */
 #define WFPPEND_INSPECT_LOWER       6  /* no BLOCK: the pending callout also below, as an inspection filter */
 #define WFPPEND_POLICY_HIGHER       7  /* a BLOCK above, in the firewall policy sublayer */
 #define WFPPEND_PEND_HIGHER_INITIAL_PERMIT 8  /* as WFPPEND_PEND_HIGHER_INITIAL, and a lighter PERMIT

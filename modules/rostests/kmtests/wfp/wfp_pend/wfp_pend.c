@@ -81,6 +81,7 @@ WorkerRoutine(
         switch (Mode)
         {
             case WFPPEND_MODE_OPERATION_REAUTH:
+            case WFPPEND_MODE_OPERATION_GIVEN_UP:
             case WFPPEND_MODE_OPERATION_MANY:
             case WFPPEND_MODE_INBOUND_OPERATION:
             case WFPPEND_MODE_REAUTH_CANCEL:
@@ -244,6 +245,7 @@ ConnectClassify(
             PendOperation(Meta, Out, FALSE);
             break;
         case WFPPEND_MODE_OPERATION_REAUTH:
+        case WFPPEND_MODE_OPERATION_GIVEN_UP:
         case WFPPEND_MODE_OPERATION_MANY:
         case WFPPEND_MODE_REAUTH_CANCEL:
         case WFPPEND_MODE_REPEND_ALWAYS:
@@ -534,7 +536,7 @@ SetBlock(
     /* In the firewall sublayer the firewall service's loopback PERMIT would decide first */
     FilterWeight = (Where == WFPPEND_POLICY_HIGHER) ? MAXUINT64 :
                    (Where == WFPPEND_PEND_HIGHER_INITIAL_PERMIT) ? 100 : 0;
-    Action = (Where == WFPPEND_PEND_HIGHER_INITIAL || Where == WFPPEND_PEND_HIGHER ||
+    Action = (Where == WFPPEND_PEND_HIGHER_INITIAL ||
               Where == WFPPEND_PEND_HIGHER_INITIAL_PERMIT || Where == WFPPEND_PEND_TOP_POLICY ||
               Where == WFPPEND_PEND_HIGHER_POLICY_REAUTH) ?
              FWP_ACTION_CALLOUT_TERMINATING :
@@ -727,6 +729,12 @@ Check(
             ok_eq_hex(PendStatus, STATUS_SUCCESS);
             /* FwpsCompleteOperation0 makes the engine reauthorize, with the flag set */
             ok_eq_long(Reauthorizations, 1L);
+            break;
+        case WFPPEND_MODE_OPERATION_GIVEN_UP:
+            /* Pended, but the BLOCK above decided: the completion reauthorizes nothing */
+            ok_eq_long(MissingCompletionHandle, 0L);
+            ok_eq_hex(PendStatus, STATUS_SUCCESS);
+            ok_eq_long(Reauthorizations, 0L);
             break;
         case WFPPEND_MODE_CANNOT_PEND:
             ok_eq_hex(BogusOperationStatus, STATUS_INVALID_PARAMETER);

@@ -50,7 +50,12 @@ elseif(ARCH STREQUAL "amd64")
 else()
     set(_wfp_pend_rust OFF)
 endif()
-if((ARCH STREQUAL "amd64" OR ARCH STREQUAL "i386") AND _wfp_pend_rust)
+if(NOT (ARCH STREQUAL "amd64" OR ARCH STREQUAL "i386"))
+    set(_wfp_pend_rust OFF)
+endif()
+# for the kmtests, configured later: without it they skip the pend tests
+set(LIBERNT_WFP_PEND_BUILT ${_wfp_pend_rust} CACHE INTERNAL "netio is built with the WFP pend crate")
+if(_wfp_pend_rust)
     # i386 names carry the cdecl decoration
     if(ARCH STREQUAL "i386")
         set(_wfp_pend_externs _WfpPendFatalStop)

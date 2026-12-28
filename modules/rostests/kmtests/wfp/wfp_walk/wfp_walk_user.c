@@ -132,7 +132,8 @@ PrintSetupTrace(VOID)
 
 START_TEST(WfpWalk)
 {
-    struct sockaddr_in Server;
+    struct sockaddr_in Server, Remote;
+    CHAR RemoteName[32];
     WSADATA WsaData;
     SOCKET Listener;
     DWORD Error;
@@ -167,6 +168,17 @@ START_TEST(WfpWalk)
     /* Question 3: after a pended classify completed with PERMIT, which callouts are called
        again, and with which flags */
     RunCase(Listener, &Server, WFPWALK_CASE_CLASSIFY, "classify");
+
+    /* The same, to another host given by WFPWALK_REMOTE (an IPv4 address listening on
+       WFPWALK_SERVER_PORT): a connection that is not loopback */
+    if (GetEnvironmentVariableA("WFPWALK_REMOTE", RemoteName, sizeof(RemoteName)) != 0)
+    {
+        Remote = Server;
+        Remote.sin_addr.s_addr = inet_addr(RemoteName);
+        trace("WfpWalk remote: %s\n", RemoteName);
+        RunCase(Listener, &Remote, WFPWALK_CASE_OPERATION, "remote operation");
+        RunCase(Listener, &Remote, WFPWALK_CASE_CLASSIFY, "remote classify");
+    }
 
     closesocket(Listener);
     ok_eq_int(KmtSendToDriver(IOCTL_WFPWALK_TEARDOWN), ERROR_SUCCESS);

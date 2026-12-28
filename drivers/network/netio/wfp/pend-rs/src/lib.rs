@@ -770,7 +770,8 @@ pub unsafe extern "C" fn wfp_pend_resume(table: *mut u8, handle: u64, data: *mut
 }
 
 /// Cancel every acquired or pended entry of an endpoint (`CANCEL_BY_ENDPOINT`) or a callout
-/// (`CANCEL_BY_CALLOUT`). Pended entries become `CANCELLED`; the cookies of their attached
+/// (`CANCEL_BY_CALLOUT`; an operation still pended is not cancelled by its callout going away,
+/// see below). Pended entries become `CANCELLED`; the cookies of their attached
 /// waiters are written to `waiters` (at most `max`; the C side calls again while the return value
 /// equals `max`). An engine hold that no signalled waiter carries (not attached yet, or polling)
 /// is dropped: that side fails closed when it finds the handle dead. For a callout that is going
@@ -800,7 +801,11 @@ pub unsafe extern "C" fn wfp_pend_cancel(
         }
         let hit = match selector {
             CANCEL_BY_ENDPOINT => e.key.endpoint_id == id,
-            CANCEL_BY_CALLOUT => e.key.callout_id as u64 == id,
+            // An operation still pended outlives its callout (as on Windows 11 26100): it waits
+            // for the late completion, with its holds, and is then reauthorized without it.
+            CANCEL_BY_CALLOUT => {
+                e.key.callout_id as u64 == id && !(e.kind == KIND_OPERATION && e.state == STATE_PENDED)
+            }
             _ => false,
         };
         if !hit {
@@ -1328,8 +1333,8 @@ mod tests {
         }
     }
 
-    /// Unregistering the callout that pended an operation cancels it; unregistering one that
-    /// pended it again does not (as on Windows 11 26100), the operation still waits for it.
+    /// Unregistering a callout that pended an operation, first or again, does not end it (as on
+    /// Windows 11 26100): the operation still waits for the late completions.
     #[test]
     fn cancel_by_callout_with_two_pends() {
         let mut b = Buf::new(2);
@@ -1351,14 +1356,13 @@ mod tests {
             let h = operation(t, &key(1, 9), 0, 0);
             assert_eq!(wfp_pend_attach_waiter(t, h, 0x10), STATUS_SUCCESS);
             assert_eq!(wfp_pend_operation_again(t, h), STATUS_SUCCESS);
-            assert_eq!(wfp_pend_cancel(t, CANCEL_BY_CALLOUT, 9, cookies.as_mut_ptr(), 4), 1);
-            assert_eq!(cookies[0], 0x10);
-            assert_eq!(state(t, h), STATUS_CANCELLED);
-            // the late completions change nothing, and the entry goes with the waiter
+            assert_eq!(wfp_pend_cancel(t, CANCEL_BY_CALLOUT, 9, cookies.as_mut_ptr(), 4), 0);
+            assert_eq!(wfp_pend_cancel(t, CANCEL_BY_CALLOUT, 11, cookies.as_mut_ptr(), 4), 0);
+            assert_eq!(state(t, h), STATUS_PENDING);
             w = 0;
-            assert_eq!(complete(t, h, KIND_OPERATION, ACTION_REAUTHORIZE, 0, 3, &mut w), STATUS_CANCELLED);
-            assert_eq!(complete(t, h, KIND_OPERATION, ACTION_REAUTHORIZE, 0, 4, &mut w), STATUS_CANCELLED);
-            assert_eq!(w, 0);
+            assert_eq!(complete(t, h, KIND_OPERATION, ACTION_REAUTHORIZE, 0, 3, &mut w), STATUS_PENDING);
+            assert_eq!(complete(t, h, KIND_OPERATION, ACTION_REAUTHORIZE, 0, 4, &mut w), STATUS_SUCCESS);
+            assert_eq!(w, 0x10);
             assert_eq!(wfp_pend_detach_waiter(t, h), STATUS_SUCCESS);
             assert_eq!(wfp_pend_used(t), 0);
         }
@@ -1454,7 +1458,13 @@ mod tests {
             let op = operation(t, &key(7, 3), 0, 0);
             wfp_pend_attach_waiter(t, op, 0x67);
             let mut ws = [0usize; 4];
-            assert_eq!(wfp_pend_cancel(t, CANCEL_BY_CALLOUT, 3, ws.as_mut_ptr(), 4), 2);
+            assert_eq!(wfp_pend_cancel(t, CANCEL_BY_CALLOUT, 3, ws.as_mut_ptr(), 4), 1);
+            assert_eq!(ws[0], 0x66);
+            assert_eq!(state(t, op), STATUS_PENDING);
+            // the pended operation still takes its late completion
+            let mut w = 0usize;
+            assert_eq!(complete(t, op, KIND_OPERATION, ACTION_REAUTHORIZE, 0, 1, &mut w), STATUS_SUCCESS);
+            assert_eq!(w, 0x67);
             let mut reason = 0u8;
             assert_eq!(wfp_pend_result(t, h, 0, NULL_U32, NULL_U32, &mut reason), STATUS_CANCELLED);
             assert_eq!(reason, REASON_CALLOUT_GONE);
@@ -1464,7 +1474,7 @@ mod tests {
             // completion after unload: stale handle, no-op
             let mut w = 0usize;
             assert_eq!(complete(t, h, KIND_CLASSIFY, 2, 0, 1, &mut w), STATUS_INVALID_HANDLE);
-            assert_eq!(complete(t, op, KIND_OPERATION, ACTION_REAUTHORIZE, 0, 1, &mut w), STATUS_INVALID_HANDLE);
+            assert_eq!(complete(t, op, KIND_OPERATION, ACTION_REAUTHORIZE, 0, 2, &mut w), STATUS_INVALID_HANDLE);
             assert_eq!(wfp_pend_release(t, h), STATUS_INVALID_HANDLE);
         }
     }

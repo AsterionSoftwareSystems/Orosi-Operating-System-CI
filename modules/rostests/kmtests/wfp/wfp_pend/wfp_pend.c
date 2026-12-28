@@ -695,7 +695,7 @@ TestSetup(
 {
     FWPM_SESSION0 Session;
     OBJECT_ATTRIBUTES Attributes;
-    HANDLE Thread;
+    HANDLE Thread, Stale = NULL;
     NTSTATUS Status;
 
     KeInitializeEvent(&WorkerWake, SynchronizationEvent, FALSE);
@@ -711,12 +711,30 @@ TestSetup(
 
     RtlZeroMemory(&Session, sizeof(Session));
     Session.flags = FWPM_SESSION_FLAG_DYNAMIC;
+    /* A handle of a closed session, opened just before the session the test uses */
+    Status = FwpmEngineOpen0(NULL, RPC_C_AUTHN_WINNT, NULL, &Session, &Stale);
+    ok_eq_hex(Status, STATUS_SUCCESS);
+    if (NT_SUCCESS(Status))
+    {
+        ok_eq_hex(FwpmEngineClose0(Stale), STATUS_SUCCESS);
+    }
     Status = FwpmEngineOpen0(NULL, RPC_C_AUTHN_WINNT, NULL, &Session, &EngineHandle);
     ok_eq_hex(Status, STATUS_SUCCESS);
     if (!NT_SUCCESS(Status))
     {
         EngineHandle = NULL;
         return;
+    }
+    /* It stays invalid, also when the later session takes its place in memory */
+    if (Stale != NULL)
+    {
+        ok(Stale != EngineHandle, "a closed engine handle was handed out again\n");
+        Status = FwpmTransactionBegin0(Stale, 0);
+        ok(!NT_SUCCESS(Status), "a closed engine handle began a transaction: 0x%lx\n", Status);
+        if (NT_SUCCESS(Status))
+        {
+            FwpmTransactionAbort0(EngineHandle);
+        }
     }
 
     Status = FwpmTransactionBegin0(EngineHandle, 0);

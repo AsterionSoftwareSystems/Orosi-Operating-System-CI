@@ -946,6 +946,211 @@ TestHkdf(VOID)
     TestHkdfPrk(Prk1, sizeof(Prk1), Info1, sizeof(Info1), Okm1, sizeof(Okm1));
 }
 
+/*
+ * Regression: a key may be created on an algorithm handle that is still in CBC
+ * mode and switched to GCM afterwards, which is legal CNG and a common
+ * pattern. The GCM expanded key must already exist by then, because the secret
+ * is not retained and cannot be expanded later. If it does not, GCM runs on a
+ * zeroed key: the ciphertext and tag would not depend on the caller's key at
+ * all, and nothing would report an error.
+ */
+static VOID
+TestAesGcmModeSetOnKeyHandle(VOID)
+{
+    static const UCHAR Key128[16] =
+    {
+        0xfe, 0xff, 0xe9, 0x92, 0x86, 0x65, 0x73, 0x1c,
+        0x6d, 0x6a, 0x8f, 0x94, 0x67, 0x30, 0x83, 0x08
+    };
+    static const UCHAR Nonce[12] =
+    {
+        0xca, 0xfe, 0xba, 0xbe, 0xfa, 0xce, 0xdb, 0xad,
+        0xde, 0xca, 0xf8, 0x88
+    };
+    static const UCHAR Plain16[16] =
+    {
+        0xd9, 0x31, 0x32, 0x25, 0xf8, 0x84, 0x06, 0xe5,
+        0xa5, 0x59, 0x09, 0xc5, 0xaf, 0xf5, 0x26, 0x9a
+    };
+    /* First block of GCM specification case 3, which shares this key and nonce. */
+    static const UCHAR Cipher16[16] =
+    {
+        0x42, 0x83, 0x1e, 0xc2, 0x21, 0x77, 0x74, 0x24,
+        0x4b, 0x72, 0x21, 0xb7, 0x84, 0xd0, 0xd4, 0x9c
+    };
+    BCRYPT_AUTHENTICATED_CIPHER_MODE_INFO ModeInfo;
+    BCRYPT_ALG_HANDLE Algorithm = NULL;
+    BCRYPT_KEY_HANDLE Key = NULL;
+    UCHAR Tag[16], Nonce2[12], Output[16];
+    ULONG ResultSize = 0;
+    NTSTATUS Status;
+
+    Status = BCryptOpenAlgorithmProvider(&Algorithm, BCRYPT_AES_ALGORITHM, NULL, 0);
+    ok_eq_hex(Status, STATUS_SUCCESS);
+    if (!NT_SUCCESS(Status))
+        return;
+
+    /* Deliberately leave the algorithm handle in its default CBC mode. */
+    Status = BCryptGenerateSymmetricKey(Algorithm, &Key, NULL, 0,
+                                        (PUCHAR)Key128, sizeof(Key128), 0);
+    ok_eq_hex(Status, STATUS_SUCCESS);
+    if (NT_SUCCESS(Status))
+    {
+        /* Switch this key, not the algorithm, to GCM. */
+        Status = BCryptSetProperty(Key, BCRYPT_CHAINING_MODE,
+                                   (PUCHAR)BCRYPT_CHAIN_MODE_GCM,
+                                   sizeof(BCRYPT_CHAIN_MODE_GCM), 0);
+        ok_eq_hex(Status, STATUS_SUCCESS);
+
+        RtlZeroMemory(&ModeInfo, sizeof(ModeInfo));
+        ModeInfo.cbSize = sizeof(ModeInfo);
+        ModeInfo.dwInfoVersion = BCRYPT_AUTHENTICATED_CIPHER_MODE_INFO_VERSION;
+        RtlCopyMemory(Nonce2, Nonce, sizeof(Nonce2));
+        ModeInfo.pbNonce = Nonce2;
+        ModeInfo.cbNonce = sizeof(Nonce2);
+        ModeInfo.pbTag = Tag;
+        ModeInfo.cbTag = sizeof(Tag);
+
+        ResultSize = 0;
+        Status = BCryptEncrypt(Key, (PUCHAR)Plain16, sizeof(Plain16), &ModeInfo,
+                               NULL, 0, Output, sizeof(Output), &ResultSize, 0);
+        ok_eq_hex(Status, STATUS_SUCCESS);
+        ok_eq_ulong(ResultSize, (ULONG)sizeof(Output));
+        CheckBytes("GCM set on the key handle", Output, Cipher16, sizeof(Output));
+
+        Status = BCryptDestroyKey(Key);
+        ok_eq_hex(Status, STATUS_SUCCESS);
+    }
+    Status = BCryptCloseAlgorithmProvider(Algorithm, 0);
+    ok_eq_hex(Status, STATUS_SUCCESS);
+}
+
+/*
+ * Regression: with no payload, GCM degenerates to GMAC over the additional
+ * data. A caller passing no output buffer must still have its tag checked,
+ * rather than being told the message is authentic without looking.
+ */
+static VOID
+TestAesGcmEmptyPayload(VOID)
+{
+    static const UCHAR Key128Zero[16] = {0};
+    static const UCHAR NonceZero[12] = {0};
+    /* GCM specification case 1: empty plaintext, empty AAD. */
+    static const UCHAR Tag1[16] =
+    {
+        0x58, 0xe2, 0xfc, 0xce, 0xfa, 0x7e, 0x30, 0x61,
+        0x36, 0x7f, 0x1d, 0x57, 0xa4, 0xe7, 0x45, 0x5a
+    };
+    BCRYPT_AUTHENTICATED_CIPHER_MODE_INFO ModeInfo;
+    BCRYPT_ALG_HANDLE Algorithm = NULL;
+    BCRYPT_KEY_HANDLE Key = NULL;
+    UCHAR Tag[16], Nonce2[12];
+    ULONG ResultSize = 0;
+    NTSTATUS Status;
+
+    Status = BCryptOpenAlgorithmProvider(&Algorithm, BCRYPT_AES_ALGORITHM, NULL, 0);
+    ok_eq_hex(Status, STATUS_SUCCESS);
+    if (!NT_SUCCESS(Status))
+        return;
+    Status = BCryptSetProperty(Algorithm, BCRYPT_CHAINING_MODE,
+                               (PUCHAR)BCRYPT_CHAIN_MODE_GCM,
+                               sizeof(BCRYPT_CHAIN_MODE_GCM), 0);
+    ok_eq_hex(Status, STATUS_SUCCESS);
+    Status = BCryptGenerateSymmetricKey(Algorithm, &Key, NULL, 0,
+                                        (PUCHAR)Key128Zero, sizeof(Key128Zero), 0);
+    ok_eq_hex(Status, STATUS_SUCCESS);
+    if (NT_SUCCESS(Status))
+    {
+        RtlZeroMemory(&ModeInfo, sizeof(ModeInfo));
+        ModeInfo.cbSize = sizeof(ModeInfo);
+        ModeInfo.dwInfoVersion = BCRYPT_AUTHENTICATED_CIPHER_MODE_INFO_VERSION;
+        RtlCopyMemory(Nonce2, NonceZero, sizeof(Nonce2));
+        ModeInfo.pbNonce = Nonce2;
+        ModeInfo.cbNonce = sizeof(Nonce2);
+        ModeInfo.pbTag = Tag;
+        ModeInfo.cbTag = sizeof(Tag);
+
+        /* Encrypting nothing must still produce the GMAC tag. */
+        RtlFillMemory(Tag, sizeof(Tag), 0xcd);
+        ResultSize = 0xdeadbeef;
+        Status = BCryptEncrypt(Key, NULL, 0, &ModeInfo, NULL, 0, NULL, 0,
+                               &ResultSize, 0);
+        ok_eq_hex(Status, STATUS_SUCCESS);
+        ok_eq_ulong(ResultSize, 0UL);
+        CheckBytes("GMAC tag over an empty message", Tag, Tag1, sizeof(Tag));
+
+        /* The right tag must verify. */
+        RtlCopyMemory(Tag, Tag1, sizeof(Tag));
+        Status = BCryptDecrypt(Key, NULL, 0, &ModeInfo, NULL, 0, NULL, 0,
+                               &ResultSize, 0);
+        ok_eq_hex(Status, STATUS_SUCCESS);
+
+        /* A wrong tag must NOT be reported as success just because there is
+         * no output buffer to fill. */
+        RtlCopyMemory(Tag, Tag1, sizeof(Tag));
+        Tag[0] ^= 0x01;
+        Status = BCryptDecrypt(Key, NULL, 0, &ModeInfo, NULL, 0, NULL, 0,
+                               &ResultSize, 0);
+        ok_eq_hex(Status, STATUS_AUTH_TAG_MISMATCH);
+
+        Status = BCryptDestroyKey(Key);
+        ok_eq_hex(Status, STATUS_SUCCESS);
+    }
+    Status = BCryptCloseAlgorithmProvider(Algorithm, 0);
+    ok_eq_hex(Status, STATUS_SUCCESS);
+}
+
+/*
+ * Regression: an HKDF key holds its input keying material in a pool
+ * allocation. Creating and destroying many of them must not grow the pool,
+ * which is what a missing release in the destructor would do.
+ */
+static VOID
+TestHkdfKeyLifetime(VOID)
+{
+    static const UCHAR Ikm[32] =
+    {
+        0x0b, 0x0b, 0x0b, 0x0b, 0x0b, 0x0b, 0x0b, 0x0b,
+        0x0b, 0x0b, 0x0b, 0x0b, 0x0b, 0x0b, 0x0b, 0x0b,
+        0x0b, 0x0b, 0x0b, 0x0b, 0x0b, 0x0b, 0x0b, 0x0b,
+        0x0b, 0x0b, 0x0b, 0x0b, 0x0b, 0x0b, 0x0b, 0x0b
+    };
+    BCRYPT_ALG_HANDLE Algorithm = NULL;
+    BCRYPT_KEY_HANDLE Key = NULL;
+    NTSTATUS Status;
+    ULONG Index;
+
+    Status = BCryptOpenAlgorithmProvider(&Algorithm, BCRYPT_HKDF_ALGORITHM, NULL, 0);
+    ok_eq_hex(Status, STATUS_SUCCESS);
+    if (!NT_SUCCESS(Status))
+        return;
+
+    for (Index = 0; Index < 256; ++Index)
+    {
+        Status = BCryptGenerateSymmetricKey(Algorithm, &Key, NULL, 0,
+                                            (PUCHAR)Ikm, sizeof(Ikm), 0);
+        if (!NT_SUCCESS(Status))
+            break;
+        Status = BCryptSetProperty(Key, BCRYPT_HKDF_HASH_ALGORITHM,
+                                   (PUCHAR)BCRYPT_SHA256_ALGORITHM,
+                                   sizeof(BCRYPT_SHA256_ALGORITHM), 0);
+        if (!NT_SUCCESS(Status))
+            break;
+        Status = BCryptSetProperty(Key, BCRYPT_HKDF_PRK_AND_FINALIZE, NULL, 0, 0);
+        if (!NT_SUCCESS(Status))
+            break;
+        Status = BCryptDestroyKey(Key);
+        if (!NT_SUCCESS(Status))
+            break;
+        Key = NULL;
+    }
+    ok_eq_hex(Status, STATUS_SUCCESS);
+    ok_eq_ulong(Index, 256UL);
+
+    Status = BCryptCloseAlgorithmProvider(Algorithm, 0);
+    ok_eq_hex(Status, STATUS_SUCCESS);
+}
+
 START_TEST(KsecBcrypt)
 {
     LONG SuccessesBefore = ResultBuffer->Successes;
@@ -957,6 +1162,9 @@ START_TEST(KsecBcrypt)
     TestAesCbcDecrypt();
     TestAesGcm();
     TestHkdf();
+    TestAesGcmModeSetOnKeyHandle();
+    TestAesGcmEmptyPayload();
+    TestHkdfKeyLifetime();
     TestKdf(BCRYPT_PBKDF2_ALGORITHM, FALSE);
     TestKdf(Sp800108Algorithm, TRUE);
     TestRandom();

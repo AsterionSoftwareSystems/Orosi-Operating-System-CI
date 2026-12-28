@@ -401,6 +401,29 @@ VOID
 WfpInitializeEvents(VOID);
 
 VOID
+WfpEmitBootEvent(
+    _In_ ULONG Index,
+    _In_ NTSTATUS Status);
+
+/* device.c: decodes a filter add request and adds the filter (the ioctl and the boot-time store) */
+NTSTATUS
+WfpAddFilter(
+    _In_ HANDLE Session,
+    _In_ PWFP_IOCTL_FILTER Encoded,
+    _In_ ULONG Length,
+    _Out_ PUINT64 Id);
+
+/* boot.c */
+NTSTATUS
+WfpLoadBootSet(
+    _In_ PCWSTR Path,
+    _In_ BOOLEAN Armed,
+    _Out_opt_ PWFP_IOCTL_BOOT_RESULT Result);
+
+VOID
+WfpInitializeBoot(VOID);
+
+VOID
 WfpEmitModeEvent(
     _In_ ULONG OldMode,
     _In_ ULONG NewMode,

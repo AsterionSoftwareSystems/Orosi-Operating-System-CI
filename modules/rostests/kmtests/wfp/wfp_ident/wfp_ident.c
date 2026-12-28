@@ -417,6 +417,7 @@ StopSwapper(VOID)
     KeWaitForSingleObject(Swapper, Executive, KernelMode, FALSE, NULL);
     ObDereferenceObject(Swapper);
     Swapper = NULL;
+    trace("the BLOCK was moved %ld times\n", Swaps);
     ok(Swaps > 0, "the BLOCK was never moved\n");
 }
 

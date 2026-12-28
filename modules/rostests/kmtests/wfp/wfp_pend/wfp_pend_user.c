@@ -149,10 +149,14 @@ TestPermitDoesNotOverrideBlocks(
     SetBlock(WFPPEND_BLOCK_LOWER);
     Result = TryConnect(Listener, WFPPEND_MODE_OPERATION_REAUTH, &Elapsed);
     ok(Result != 0, "a reauthorization's PERMIT overrode a BLOCK of a lower sublayer\n");
+    CheckMode(WFPPEND_MODE_OPERATION_REAUTH);
 
     SetBlock(WFPPEND_BLOCK_HIGHER);
-    Result = TryConnect(Listener, WFPPEND_MODE_OPERATION_REAUTH, &Elapsed);
+    Result = TryConnect(Listener, WFPPEND_MODE_OPERATION_GIVEN_UP, &Elapsed);
     ok(Result != 0, "a reauthorization's PERMIT overrode a BLOCK of a higher sublayer\n");
+    /* Long enough for the given-up completion to have been tried */
+    Sleep(1000);
+    CheckMode(WFPPEND_MODE_OPERATION_GIVEN_UP);
 
     /* A BLOCK the pending callout may override is not lost when the operation is then
        reauthorized and the filter that gave it does not match a reauthorization: it still blocks,
@@ -358,7 +362,7 @@ START_TEST(WfpPend)
     ok_eq_int(Result, 0);
     CheckMode(WFPPEND_MODE_INBOUND_OPERATION);
 
-    /* M1: a completed PERMIT is arbitrated with the other filters */
+    /* A PERMIT after a pended operation is arbitrated with the other filters */
     TestPermitDoesNotOverrideBlocks(Listener);
 
     /* Nor does a second callout of the same classification get a context */

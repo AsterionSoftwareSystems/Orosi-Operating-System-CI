@@ -16,7 +16,8 @@
 #define IOCTL_WFPPEND_TEARDOWN   6
 #define IOCTL_WFPPEND_BLOCK      7   /* ULONG: WFPPEND_BLOCK_* static BLOCK filter for the server port */
 #define IOCTL_WFPPEND_IN_REAUTH  8   /* out ULONG: the connect callout is inside a reauthorization */
-#define IOCTL_WFPPEND_ENFORCE    9   /* ULONG: the engine's enforcement mode, 0 Off or 1 On */
+#define IOCTL_WFPPEND_ENFORCE    9   /* ULONG: the engine's enforcement mode, 0 Off or 1 On; out ULONG:
+                                        1 if the firewall policy sublayer is the firewall service's */
 
 #define WFPPEND_MODE_NONE              0
 /* The ALE auth layers give no classify context (as Windows 11 26100): no FwpsPendClassify0 there */
@@ -49,6 +50,8 @@
                                              operation on the first classification and the first
                                              reauthorization, then returns CONTINUE; the callout filters
                                              of the placement act per classification (see SetBlock) */
+#define WFPPEND_MODE_STANDING_ONCE     22 /* as WFPPEND_MODE_STANDING_TWICE with one pend: P blocks on the
+                                             first classification only, X permits on the reauthorization */
 
 #define WFPPEND_BLOCK_NONE   0
 #define WFPPEND_BLOCK_LOWER  1  /* in a sublayer below the pending callout's */
@@ -67,9 +70,9 @@
 #define WFPPEND_STANDING_ABOVE_POLICY 12 /* K above the firewall policy sublayer: a BLOCK keeping the
                                             right, first classifications only. X between K and the
                                             policy sublayer: a static PERMIT for reauthorizations only.
-                                            P in the policy sublayer: a BLOCK keeping the right on the
-                                            first classification and the first reauthorization, then
-                                            CONTINUE */
+                                            P in the policy sublayer: a BLOCK keeping the right in each
+                                            classification the main callout pends, then CONTINUE (see
+                                            the mode) */
 #define WFPPEND_STANDING_BELOW_POLICY 13 /* as WFPPEND_STANDING_ABOVE_POLICY with K below the policy
                                             sublayer, and X a callout between them that permits on the
                                             second reauthorization only */

@@ -135,21 +135,20 @@ InReauthorization(VOID)
     return KmtSendBufferToDriver(IOCTL_WFPPEND_IN_REAUTH, &Value, 0, &Length) == ERROR_SUCCESS && Value != 0;
 }
 
-/* A reauthorization's PERMIT is one callout's verdict, not the classification's: a BLOCK in a
-   lower sublayer still applies, and so does a BLOCK of a higher sublayer decided before the
-   callout ran */
 /* Mode On, an operation pended twice: the first classification has a BLOCK K, the first
    reauthorization a firewall policy BLOCK P, both keeping the right, and a PERMIT X between them
-   matches only the second reauthorization. Whichever BLOCK is carried, X must not lift both. */
+   permits in the second reauthorization. Whichever BLOCK is carried, X must not lift both. */
 static
 VOID
 TestStandingBlockModeOn(
     _In_ SOCKET Listener)
 {
-    DWORD Elapsed;
+    DWORD Elapsed, Length = sizeof(ULONG);
+    ULONG FirewallSubLayer = 1;
     int Result;
 
-    ok_eq_int(KmtSendUlongToDriver(IOCTL_WFPPEND_ENFORCE, 1), ERROR_SUCCESS);
+    ok_eq_int(KmtSendBufferToDriver(IOCTL_WFPPEND_ENFORCE, &FirewallSubLayer, sizeof(ULONG), &Length),
+              ERROR_SUCCESS);
 
     /* Mode On by itself lets this connection through */
     SetBlock(WFPPEND_BLOCK_NONE);
@@ -163,15 +162,33 @@ TestStandingBlockModeOn(
     ok(Result != 0, "mode On: a PERMIT lifted a BLOCK carried in place of a policy BLOCK above it\n");
     CheckMode(WFPPEND_MODE_STANDING_TWICE);
 
-    /* K below the policy sublayer, X above K: K, which X cannot lift, is carried */
-    SetBlock(WFPPEND_STANDING_BELOW_POLICY);
-    Result = TryConnect(Listener, WFPPEND_MODE_STANDING_TWICE, &Elapsed);
-    ok(Result != 0, "mode On: a PERMIT lifted a policy BLOCK carried in place of a BLOCK below it\n");
-    CheckMode(WFPPEND_MODE_STANDING_TWICE);
+    /* Both BLOCKs in the classification that pended, P after K: P is carried */
+    SetBlock(WFPPEND_STANDING_ABOVE_POLICY);
+    Result = TryConnect(Listener, WFPPEND_MODE_STANDING_ONCE, &Elapsed);
+    ok(Result != 0, "mode On: a PERMIT lifted the first of two BLOCKs carried from one classification\n");
+    CheckMode(WFPPEND_MODE_STANDING_ONCE);
+
+    /* K below the policy sublayer, X above K: K, which X cannot lift, is carried. Only where the
+       firewall service added the policy sublayer above K's: this test adds it below. */
+    if (FirewallSubLayer != 0)
+    {
+        SetBlock(WFPPEND_STANDING_BELOW_POLICY);
+        Result = TryConnect(Listener, WFPPEND_MODE_STANDING_TWICE, &Elapsed);
+        ok(Result != 0, "mode On: a PERMIT lifted a policy BLOCK carried in place of a BLOCK below it\n");
+        CheckMode(WFPPEND_MODE_STANDING_TWICE);
+    }
+    else
+    {
+        skip(FALSE, "no firewall policy sublayer above the high one\n");
+    }
 
     SetBlock(WFPPEND_BLOCK_NONE);
     ok_eq_int(KmtSendUlongToDriver(IOCTL_WFPPEND_ENFORCE, 0), ERROR_SUCCESS);
 }
+
+/* A reauthorization's PERMIT is one callout's verdict, not the classification's: a BLOCK in a
+   lower sublayer still applies, and so does a BLOCK of a higher sublayer decided before the
+   callout ran */
 
 static
 VOID

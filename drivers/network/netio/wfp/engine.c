@@ -2704,9 +2704,10 @@ WfpClassifyEx(
         {
             break;
         }
-        if (Count == WFP_MATCH_STACK || AccessFailure)
+        if (Count == WFP_MATCH_STACK)
         {
-            /* No slot freed, or the classification has failed anyway: the overflow stands */
+            /* No slot freed: the overflow stands. A failed access check frees its slot as well:
+               the filters after the window may still hold a BLOCK enforced in either mode */
             WfpDereferenceFilter(Resume);
             Resume = NULL;
             break;

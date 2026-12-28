@@ -769,6 +769,7 @@ list(APPEND KMTEST_SOURCE
     wfp/wfp_user/wfp_user_user.c
     wfp/wfp_mode/wfp_mode_user.c
     wfp/wfp_owner/wfp_owner_user.c
+    wfp/wfp_boot/wfp_boot_user.c
     wsk/wsk_echo_user.c
     ${COMMON_SOURCE}
 
@@ -784,6 +785,10 @@ endif()
 if(NOT LIBERNT_WFP_PEND_BUILT)
     # netio without the pend crate: callouts cannot pend
     set_source_files_properties(wfp/wfp_pend/wfp_pend_user.c PROPERTIES COMPILE_DEFINITIONS WFPPEND_NO_RUST)
+endif()
+if(WFP_TEST_HOOKS)
+    # netio has the boot-time reload control: WfpBoot drives it instead of checking it is rejected
+    set_source_files_properties(wfp/wfp_boot/wfp_boot_user.c PROPERTIES COMPILE_DEFINITIONS WFP_TEST_HOOKS)
 endif()
 add_executable(kmtest ${KMTEST_SOURCE})
 set_module_type(kmtest win32cui)

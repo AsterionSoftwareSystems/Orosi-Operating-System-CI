@@ -31,6 +31,8 @@ DEFINE_GUID(WALK_CTX_CONNECT_REDIRECT, 0x7d1e3b52, 0x40a9, 0x4c61, 0x9e, 0x2b, 0
 DEFINE_GUID(WALK_CTX_BIND_REDIRECT, 0x7d1e3b52, 0x40a9, 0x4c61, 0x9e, 0x2b, 0x11, 0x5f, 0x83, 0xc4, 0x6a, 0x0b);
 DEFINE_GUID(WALK_CTX_UDP_CONNECT, 0x7d1e3b52, 0x40a9, 0x4c61, 0x9e, 0x2b, 0x11, 0x5f, 0x83, 0xc4, 0x6a, 0x0c);
 DEFINE_GUID(WALK_CTX_UDP_ACCEPT, 0x7d1e3b52, 0x40a9, 0x4c61, 0x9e, 0x2b, 0x11, 0x5f, 0x83, 0xc4, 0x6a, 0x0d);
+DEFINE_GUID(WALK_CTX_REDIRECTED, 0x7d1e3b52, 0x40a9, 0x4c61, 0x9e, 0x2b, 0x11, 0x5f, 0x83, 0xc4, 0x6a, 0x0e);
+DEFINE_GUID(WALK_PROVIDER, 0x7d1e3b52, 0x40a9, 0x4c61, 0x9e, 0x2b, 0x11, 0x5f, 0x83, 0xc4, 0x6a, 0x0f);
 
 C_ASSERT(WFPWALK_LAYER_TCP_RECV_ACCEPT == FWPS_LAYER_ALE_AUTH_RECV_ACCEPT_V4);
 C_ASSERT(WFPWALK_LAYER_RESOURCE_ASSIGNMENT == FWPS_LAYER_ALE_RESOURCE_ASSIGNMENT_V4);
@@ -40,7 +42,9 @@ C_ASSERT(WFPWALK_LAYER_CONNECT == FWPS_LAYER_ALE_AUTH_CONNECT_V4);
 static KMT_MESSAGE_HANDLER TestMessageHandler;
 
 static HANDLE EngineHandle;
-static UINT32 CalloutIds[10];
+static UINT32 CalloutIds[11];
+static HANDLE RedirectHandle;
+static UINT64 HardBlockId;
 static volatile LONG Case;
 static volatile LONG Pended;    /* the high callout pended once for this connection */
 
@@ -135,7 +139,7 @@ WorkerRoutine(
             FwpsCompleteOperation0(PendedOperation, NULL);
         }
         else if (Case != WFPWALK_CASE_CLASSIFY && Case != WFPWALK_CASE_REDIRECT_PEND &&
-                 Case != WFPWALK_CASE_REDIRECT_PEND_BLOCK)
+                 Case != WFPWALK_CASE_REDIRECT_PEND_BLOCK && Case != WFPWALK_CASE_REDIRECT_HARD_BLOCK)
         {
             Record(WFPWALK_COMPLETION, 0, 0, 0, STATUS_SUCCESS);
             FwpsCompleteOperation0(PendedOperation, NULL);
@@ -317,6 +321,28 @@ LowClassify(
     Recorder(WFPWALK_LOW, In, Out);
 }
 
+/* Whether the connection is redirected, as the metadata of this classification tells */
+static
+VOID
+RecordRedirectState(
+    _In_ const FWPS_INCOMING_VALUES0 *In,
+    _In_ const FWPS_INCOMING_METADATA_VALUES0 *Meta)
+{
+    HANDLE Records = NULL;
+    PVOID Context = NULL;
+    FWPS_CONNECTION_REDIRECT_STATE State = FWPS_CONNECTION_NOT_REDIRECTED;
+
+    if ((Meta->currentMetadataValues & FWPS_METADATA_FIELD_REDIRECT_RECORD_HANDLE) != 0)
+    {
+        Records = Meta->redirectRecords;
+    }
+    if (Records != NULL && RedirectHandle != NULL)
+    {
+        State = FwpsQueryConnectionRedirectState0(Records, RedirectHandle, &Context);
+    }
+    Record(WFPWALK_CONTEXT, In->layerId, (ULONG)State, WFPWALK_RESULT_STATE, Records != NULL);
+}
+
 /* Inspection at another ALE layer of the same connection: whether a classify context is given */
 static
 VOID
@@ -333,17 +359,53 @@ ContextClassify(
     UINT64 Handle;
     NTSTATUS Status;
 
-    UNREFERENCED_PARAMETER(Meta);
     UNREFERENCED_PARAMETER(LayerData);
     UNREFERENCED_PARAMETER(FlowContext);
     Out->actionType = FWP_ACTION_CONTINUE;
     Record(WFPWALK_CONTEXT, In->layerId, ClassifyContext != NULL, WFPWALK_RESULT_CONTEXT, STATUS_SUCCESS);
+    if (Case == WFPWALK_CASE_REDIRECT_WRITE)
+    {
+        RecordRedirectState(In, Meta);
+    }
     /* The redirect cases, once per connection: block, or pend the classify */
     if (Case >= WFPWALK_FIRST_REDIRECT_CASE &&
         ((In->layerId == FWPS_LAYER_ALE_CONNECT_REDIRECT_V4 && Case != WFPWALK_CASE_BIND_BLOCK) ||
          (In->layerId == FWPS_LAYER_ALE_BIND_REDIRECT_V4 && Case == WFPWALK_CASE_BIND_BLOCK)) &&
         InterlockedCompareExchange(&Pended, 1, 0) == 0)
     {
+        if (Case == WFPWALK_CASE_REDIRECT_WRITE || Case == WFPWALK_CASE_REDIRECT_HARD_BLOCK)
+        {
+            Record(WFPWALK_CONTEXT, In->layerId, Out->rights, WFPWALK_RESULT_RIGHTS, STATUS_SUCCESS);
+        }
+        if (Case == WFPWALK_CASE_REDIRECT_WRITE)
+        {
+            PVOID Writable = NULL;
+            ULONG Applied = 0;
+
+            /* Send the connection to the second listener, marked with this driver's redirect
+               handle */
+            Status = ClassifyContext != NULL ? FwpsAcquireClassifyHandle0((void *)ClassifyContext, 0, &Handle) :
+                     STATUS_FWP_NULL_POINTER;
+            if (NT_SUCCESS(Status))
+            {
+                Status = FwpsAcquireWritableLayerDataPointer0(Handle, Filter->filterId, 0, &Writable, Out);
+                if (NT_SUCCESS(Status) && Writable != NULL)
+                {
+                    FWPS_CONNECT_REQUEST0 *Request = Writable;
+
+                    ((SOCKADDR_IN *)&Request->remoteAddressAndPort)->sin_port =
+                        RtlUshortByteSwap(WFPWALK_REDIRECT_PORT);
+                    Request->localRedirectHandle = RedirectHandle;
+                    FwpsApplyModifiedLayerData0(Handle, Writable, 0);
+                    Applied = 1;
+                }
+                FwpsReleaseClassifyHandle0(Handle);
+            }
+            Record(WFPWALK_CONTEXT, In->layerId, Applied, WFPWALK_RESULT_WRITABLE, Status);
+            Out->actionType = FWP_ACTION_PERMIT;
+            Out->rights &= ~FWPS_RIGHT_ACTION_WRITE;
+            return;
+        }
         if (Case == WFPWALK_CASE_REDIRECT_BLOCK || Case == WFPWALK_CASE_BIND_BLOCK)
         {
             Out->actionType = FWP_ACTION_BLOCK;
@@ -519,6 +581,7 @@ AddContextProbe(
     Conditions[0].matchType = FWP_MATCH_EQUAL;
     Conditions[0].conditionValue.type = FWP_UINT16;
     Conditions[0].conditionValue.uint16 = Protocol == IPPROTO_UDP ? WFPWALK_UDP_PORT :
+                                          IsEqualGUID(CalloutKey, &WALK_CTX_REDIRECTED) ? WFPWALK_REDIRECT_PORT :
                                           IsEqualGUID(LayerKey, &FWPM_LAYER_ALE_BIND_REDIRECT_V4) ?
                                           WFPWALK_BIND_PORT : WFPWALK_SERVER_PORT;
     Conditions[1].fieldKey = FWPM_CONDITION_IP_PROTOCOL;
@@ -528,6 +591,36 @@ AddContextProbe(
     Filter.numFilterConditions = Protocol != 0 ? 2 : 1;
     Filter.filterCondition = Conditions;
     return FwpmFilterAdd0(EngineHandle, &Filter, NULL, NULL);
+}
+
+/* WFPWALK_CASE_REDIRECT_HARD_BLOCK: a BLOCK that clears the action right, at connect redirect in
+   the highest sublayer (the probe callout is in the lowest) */
+static
+NTSTATUS
+AddHardBlock(VOID)
+{
+    FWPM_FILTER_CONDITION0 Conditions[2];
+    FWPM_FILTER0 Filter;
+
+    RtlZeroMemory(&Filter, sizeof(Filter));
+    RtlZeroMemory(Conditions, sizeof(Conditions));
+    Filter.layerKey = FWPM_LAYER_ALE_CONNECT_REDIRECT_V4;
+    Filter.subLayerKey = WALK_HIGH_SUBLAYER;
+    Filter.displayData.name = L"LiberNT WFP walk hard block";
+    Filter.action.type = FWP_ACTION_BLOCK;
+    Filter.flags = FWPM_FILTER_FLAG_CLEAR_ACTION_RIGHT;
+    Filter.weight.type = FWP_EMPTY;
+    Conditions[0].fieldKey = FWPM_CONDITION_IP_PROTOCOL;
+    Conditions[0].matchType = FWP_MATCH_EQUAL;
+    Conditions[0].conditionValue.type = FWP_UINT8;
+    Conditions[0].conditionValue.uint8 = IPPROTO_TCP;
+    Conditions[1].fieldKey = FWPM_CONDITION_IP_REMOTE_PORT;
+    Conditions[1].matchType = FWP_MATCH_EQUAL;
+    Conditions[1].conditionValue.type = FWP_UINT16;
+    Conditions[1].conditionValue.uint16 = WFPWALK_SERVER_PORT;
+    Filter.numFilterConditions = 2;
+    Filter.filterCondition = Conditions;
+    return FwpmFilterAdd0(EngineHandle, &Filter, NULL, &HardBlockId);
 }
 
 static
@@ -552,6 +645,8 @@ TestSetup(
         ZwClose(Thread);
     }
 
+    ok_eq_hex(FwpsRedirectHandleCreate0(&WALK_PROVIDER, 0, &RedirectHandle), STATUS_SUCCESS);
+
     RtlZeroMemory(&Session, sizeof(Session));
     Session.flags = FWPM_SESSION_FLAG_DYNAMIC;
     Status = FwpmEngineOpen0(NULL, RPC_C_AUTHN_WINNT, NULL, &Session, &EngineHandle);
@@ -575,6 +670,8 @@ TestSetup(
     /* A datagram sent from one socket to another */
     ok_eq_hex(AddContextProbe(DeviceObject, &FWPM_LAYER_ALE_AUTH_CONNECT_V4, &WALK_CTX_UDP_CONNECT, IPPROTO_UDP, TRUE, &CalloutIds[8]), STATUS_SUCCESS);
     ok_eq_hex(AddContextProbe(DeviceObject, &FWPM_LAYER_ALE_AUTH_RECV_ACCEPT_V4, &WALK_CTX_UDP_ACCEPT, IPPROTO_UDP, FALSE, &CalloutIds[9]), STATUS_SUCCESS);
+    /* A connection redirected to the second listener, at ALE_AUTH_CONNECT */
+    ok_eq_hex(AddContextProbe(DeviceObject, &FWPM_LAYER_ALE_AUTH_CONNECT_V4, &WALK_CTX_REDIRECTED, IPPROTO_TCP, TRUE, &CalloutIds[10]), STATUS_SUCCESS);
     ok_eq_hex(FwpmTransactionCommit0(EngineHandle), STATUS_SUCCESS);
 }
 
@@ -588,6 +685,7 @@ TestTeardown(VOID)
     {
         ok_eq_hex(FwpmEngineClose0(EngineHandle), STATUS_SUCCESS);
         EngineHandle = NULL;
+        HardBlockId = 0;
         for (Index = 0; Index < RTL_NUMBER_OF(CalloutIds); Index++)
         {
             if (CalloutIds[Index] != 0)
@@ -596,6 +694,11 @@ TestTeardown(VOID)
                 CalloutIds[Index] = 0;
             }
         }
+    }
+    if (RedirectHandle != NULL)
+    {
+        FwpsRedirectHandleDestroy0(RedirectHandle);
+        RedirectHandle = NULL;
     }
     if (Worker != NULL)
     {
@@ -662,6 +765,16 @@ TestMessageHandler(
             KeReleaseSpinLock(&TraceLock, OldIrql);
             Pended = 0;
             InterlockedExchange(&Case, (LONG)*(PULONG)Buffer);
+            if (HardBlockId != 0)
+            {
+                ok_eq_hex(FwpmFilterDeleteById0(EngineHandle, HardBlockId), STATUS_SUCCESS);
+                HardBlockId = 0;
+            }
+            if (Case == WFPWALK_CASE_REDIRECT_HARD_BLOCK && EngineHandle != NULL)
+            {
+                Record(WFPWALK_CONTEXT, FWPS_LAYER_ALE_CONNECT_REDIRECT_V4, 0, WFPWALK_RESULT_HARD_BLOCK,
+                       AddHardBlock());
+            }
             break;
         case IOCTL_WFPWALK_TRACE:
             if (Buffer == NULL || *OutLength < sizeof(WFPWALK_TRACE))

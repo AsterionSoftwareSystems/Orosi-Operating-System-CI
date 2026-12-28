@@ -33,11 +33,17 @@
 #define WFPWALK_CASE_REDIRECT_PEND_BLOCK 9  /* the same, completed with BLOCK */
 #define WFPWALK_CASE_BIND_BLOCK          10 /* the client binds before connecting; bind redirect
                                                returns BLOCK */
+#define WFPWALK_CASE_REDIRECT_WRITE      11 /* connect redirect changes the remote port to
+                                               WFPWALK_REDIRECT_PORT, with a redirect handle */
+#define WFPWALK_CASE_REDIRECT_HARD_BLOCK 12 /* a BLOCK filter that clears the action right, in a
+                                               higher sublayer at connect redirect; below it the
+                                               probe pends as in WFPWALK_CASE_REDIRECT_PEND */
 #define WFPWALK_FIRST_REDIRECT_CASE      WFPWALK_CASE_REDIRECT_BLOCK
 
 #define WFPWALK_SERVER_PORT     47361
 #define WFPWALK_UDP_PORT        47362   /* a datagram to it: the contexts at the UDP ALE layers */
 #define WFPWALK_BIND_PORT       47363   /* WFPWALK_CASE_BIND_BLOCK: the client binds to it */
+#define WFPWALK_REDIRECT_PORT   47364   /* WFPWALK_CASE_REDIRECT_WRITE: a second listener */
 
 #define WFPWALK_HIGH            1   /* the pending callout, highest sublayer */
 #define WFPWALK_MID             2   /* recorder, middle sublayer */
@@ -57,6 +63,14 @@
                                              the result of FwpsPendClassify0 */
 #define WFPWALK_RESULT_BIND       0x6000  /* the client's bind (WFPWALK_CASE_BIND_BLOCK): Status is its
                                              Winsock error */
+#define WFPWALK_RESULT_RIGHTS     0x7000  /* the probe at connect redirect, on entry: Flags is
+                                             classifyOut->rights */
+#define WFPWALK_RESULT_WRITABLE   0x8000  /* FwpsAcquireWritableLayerDataPointer0: Status; Flags is 1
+                                             when the modified data was applied */
+#define WFPWALK_RESULT_STATE      0x9000  /* FwpsQueryConnectionRedirectState0: Flags is the state,
+                                             Status 1 when the metadata gave redirect records */
+#define WFPWALK_RESULT_HARD_BLOCK 0xA000  /* the hard BLOCK filter of WFPWALK_CASE_REDIRECT_HARD_BLOCK
+                                             was added: Status */
 #define WFPWALK_LAYER_RESOURCE_ASSIGNMENT 36   /* FWPS_LAYER_ALE_RESOURCE_ASSIGNMENT_V4 */
 #define WFPWALK_LAYER_LISTEN        40   /* FWPS_LAYER_ALE_AUTH_LISTEN_V4 */
 #define WFPWALK_LAYER_TCP_RECV_ACCEPT 44   /* FWPS_LAYER_ALE_AUTH_RECV_ACCEPT_V4 */

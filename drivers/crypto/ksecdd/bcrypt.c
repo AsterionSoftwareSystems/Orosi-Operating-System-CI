@@ -1118,21 +1118,21 @@ BCryptGenerateSymmetricKey(
             KsecDestroyKeyObject(Key);
             return STATUS_INVALID_PARAMETER;
         }
-        if (Key->ChainMode == KsecChainGcm)
+        /*
+         * GCM keeps its own expanded key, holding the GHASH subkey H =
+         * E(K, 0^128). Expand it for every AES key, not only when this
+         * algorithm handle is already in GCM mode: a caller may legally switch
+         * a key handle to GCM afterwards with BCryptSetProperty, and by then
+         * the secret has not been kept and could not be expanded.
+         */
+        Error = SymCryptGcmExpandKey(&Key->Data.Aes.GcmKey,
+                                     SymCryptAesBlockCipher,
+                                     Secret,
+                                     SecretSize);
+        if (Error != SYMCRYPT_NO_ERROR)
         {
-            /*
-             * GCM keeps its own expanded key: the GHASH subkey H is
-             * E(K, 0^128), which SymCryptGcmExpandKey derives.
-             */
-            Error = SymCryptGcmExpandKey(&Key->Data.Aes.GcmKey,
-                                         SymCryptAesBlockCipher,
-                                         Secret,
-                                         SecretSize);
-            if (Error != SYMCRYPT_NO_ERROR)
-            {
-                KsecDestroyKeyObject(Key);
-                return STATUS_INVALID_PARAMETER;
-            }
+            KsecDestroyKeyObject(Key);
+            return STATUS_INVALID_PARAMETER;
         }
         Key->BitLength = SecretSize * 8;
     }

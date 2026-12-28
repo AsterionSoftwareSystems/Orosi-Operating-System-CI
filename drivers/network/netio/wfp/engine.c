@@ -2481,7 +2481,7 @@ WfpClassifyEx(
     UINT64 FlowValue;
     ULONG Count = 0, Index, Dropped = 0;
     ULONG Stored, StoredUsed = 0;
-    BOOLEAN StoredFilterExists;
+    BOOLEAN StoredFilterExists, CalloutPended;
     KIRQL OldIrql, EntryIrql = KeGetCurrentIrql();
 
     RtlZeroMemory(ClassifyOut, sizeof(*ClassifyOut));
@@ -2655,7 +2655,21 @@ CalloutUnavailable:
 
         if (Context != NULL && Context->Handle != 0)
         {
-            if (WfpPendIsPended(Context))
+            CalloutPended = WfpPendSealUnlessPended(Context->Handle);
+            if (CalloutPended && Before == FWP_ACTION_BLOCK && !(RightsBefore & FWPS_RIGHT_ACTION_WRITE))
+            {
+                /* A BLOCK this callout may not override is already decided: whatever it would
+                   complete with cannot change the outcome, and its completion would make the
+                   engine classify again without that BLOCK (a reauthorization forgets the
+                   completed verdicts, and filters for first classifications no longer match).
+                   The engine gives up the context, and the BLOCK stands. */
+                WfpPendDrop(Context->Handle);
+                Context->Handle = 0;
+                ClassifyOut->actionType = FWP_ACTION_BLOCK;
+                ClassifyOut->flags &= ~FWPS_CLASSIFY_OUT_FLAG_ABSORB;
+                goto Arbitrate;
+            }
+            if (CalloutPended)
             {
                 /* The callout pended its verdict: the operation is absorbed until it completes, and
                    is then classified again with that verdict in place of this call. The walk
@@ -2668,9 +2682,9 @@ CalloutUnavailable:
                 ClassifyOut->filterId = Filter->Runtime.filterId;
                 break;
             }
-            /* Acquired and not pended: the handle is the callout's own business, and the next
-               callout of this classification may acquire one. It can no longer be pended. */
-            WfpPendSeal(Context->Handle);
+            /* Acquired and not pended (and now sealed, in the same step, so a worker cannot pend
+               it in between): the handle is the callout's own business, and the next callout of
+               this classification may acquire one */
             Context->Handle = 0;
         }
 
@@ -2715,7 +2729,7 @@ Arbitrate:
 
     /* A completed BLOCK whose filter did not come up again (its conditions no longer match, or
        a decision above it ended the walk) still blocks while the filter exists */
-    if (Context != NULL && Context->Resume != NULL && !Pended)
+    if (Context != NULL && Context->Resume != NULL && !Pended && Action != FWP_ACTION_BLOCK)
     {
         for (Stored = 0; Stored < Context->Resume->Count; Stored++)
         {
@@ -2724,7 +2738,10 @@ Arbitrate:
                 continue;
             }
             KeAcquireSpinLock(&WfpLock, &OldIrql);
-            StoredFilterExists = WfpFindFilterLocked(NULL, Context->Resume->Verdicts[Stored].FilterId) != NULL;
+            /* An inspection callout's verdict is never arbitrated, consumed or not */
+            Filter = WfpFindFilterLocked(NULL, Context->Resume->Verdicts[Stored].FilterId);
+            StoredFilterExists = Filter != NULL &&
+                                 Filter->Runtime.action.type != FWP_ACTION_CALLOUT_INSPECTION;
             KeReleaseSpinLock(&WfpLock, OldIrql);
             if (StoredFilterExists)
             {

@@ -497,6 +497,11 @@ WfpPendWait(
             {
                 RtlCopyMemory(Resume, Words, sizeof(*Resume));
             }
+            else
+            {
+                /* Without the record the completed verdicts are unknown: fail closed */
+                Outcome = WfpPendCancelled;
+            }
             break;
         case STATUS_PENDING:
             Outcome = WfpPendStillPending;
@@ -570,21 +575,32 @@ WfpPendStoreResume(
     KeReleaseSpinLock(&WfpPendLock, OldIrql);
 }
 
-/* The classifyFn that acquired Handle returned without pending it: nobody would read a verdict
-   pended later, so FwpsPendClassify0 refuses it from now on */
-VOID
-WfpPendSeal(
+/* The classifyFn that acquired Handle has returned. TRUE: it pended the classification. FALSE:
+   it did not, and nobody would read a verdict pended later, so FwpsPendClassify0 refuses it from
+   now on. Both are decided under one hold of the lock, so a worker that pends in between is seen
+   as pended, never sealed out after the fact. */
+BOOLEAN
+WfpPendSealUnlessPended(
     _In_ UINT64 Handle)
 {
+    INT32 Result;
+    BOOLEAN Pended;
     KIRQL OldIrql;
 
-    if (WfpPendTable == NULL)
+    if (Handle == 0 || WfpPendTable == NULL)
     {
-        return;
+        return FALSE;
     }
     KeAcquireSpinLock(&WfpPendLock, &OldIrql);
-    wfp_pend_seal(WfpPendTable, Handle);
+    Result = wfp_pend_result(WfpPendTable, Handle, WfpPendNow(), NULL, NULL, NULL);
+    /* Acquired but never pended reads as STATUS_INVALID_DEVICE_STATE; a dead handle as invalid */
+    Pended = Result == STATUS_PENDING || Result == STATUS_SUCCESS || Result == STATUS_CANCELLED;
+    if (!Pended)
+    {
+        wfp_pend_seal(WfpPendTable, Handle);
+    }
     KeReleaseSpinLock(&WfpPendLock, OldIrql);
+    return Pended;
 }
 
 /* The engine gives up on this one context (and only on it): its hold goes, and the context is

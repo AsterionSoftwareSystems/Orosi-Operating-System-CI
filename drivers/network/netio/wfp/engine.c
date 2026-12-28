@@ -2969,12 +2969,14 @@ CalloutUnavailable:
         }
         else
         {
-            /* Windows 11 26100 passes a classify context at ALE_CONNECT_REDIRECT and NULL at the
-               ALE authorization layers, where the context is reached through completionHandle */
+            /* Windows 11 26100 passes a classify context at the connect and bind redirect layers
+               and NULL at the ALE authorization layers, where the context is reached through
+               completionHandle */
             ((FWPS_CALLOUT_CLASSIFY_FN3)Callout->ClassifyFn)(&Incoming,
                                                              Metadata,
                                                              LayerData,
-                                                             LayerId == FWPS_LAYER_ALE_CONNECT_REDIRECT_V4 ?
+                                                             (LayerId == FWPS_LAYER_ALE_CONNECT_REDIRECT_V4 ||
+                                                              LayerId == FWPS_LAYER_ALE_BIND_REDIRECT_V4) ?
                                                              (PVOID)Context : NULL,
                                                              (const FWPS_FILTER3 *)&Filter->Runtime,
                                                              FlowValue,

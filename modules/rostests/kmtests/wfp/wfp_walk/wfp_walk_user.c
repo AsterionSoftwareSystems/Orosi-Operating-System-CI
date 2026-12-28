@@ -1,0 +1,143 @@
+/*
+ * PROJECT:     LiberNT kernel-mode tests
+ * LICENSE:     GPL-2.0-or-later (https://spdx.org/licenses/GPL-2.0-or-later)
+ * PURPOSE:     Windows Filtering Platform: which callouts a pended classification reaches (probe).
+ *              Prints, for a pended operation and for a pended classify, every classifyFn call in
+ *              order with its sublayer, layer and flags. Verdicts are not asserted: this records
+ *              what the system does, to compare with Windows.
+ * COPYRIGHT:   Copyright 2026 LeewayOpenSoftware
+ */
+
+#include <kmt_test.h>
+#include <winsock2.h>
+
+#include "wfp_walk.h"
+
+static
+PCSTR
+WhichName(
+    _In_ ULONG Which)
+{
+    switch (Which)
+    {
+        case WFPWALK_HIGH: return "high";
+        case WFPWALK_MID: return "mid";
+        case WFPWALK_LOW: return "low";
+        case WFPWALK_COMPLETION: return "(completed)";
+        default: return "?";
+    }
+}
+
+static
+PCSTR
+ResultName(
+    _In_ ULONG Result)
+{
+    switch (Result)
+    {
+        case WFPWALK_RESULT_PENDED: return "pended";
+        case 0: return "-";
+        case 0x1001: return "BLOCK";
+        case 0x1002: return "PERMIT";
+        default: return "?";
+    }
+}
+
+static
+VOID
+RunCase(
+    _In_ SOCKET Listener,
+    _In_ const struct sockaddr_in *Server,
+    _In_ ULONG Case,
+    _In_ PCSTR Name)
+{
+    WFPWALK_TRACE Trace;
+    DWORD Length = sizeof(Trace);
+    SOCKET Client, Accepted;
+    fd_set Set;
+    struct timeval Timeout = { 0, 500000 };
+    DWORD Start, Elapsed;
+    int Result, Error;
+    ULONG Index;
+
+    ok_eq_int(KmtSendBufferToDriver(IOCTL_WFPWALK_CASE, &Case, sizeof(Case), &Length), ERROR_SUCCESS);
+    Client = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    ok(Client != INVALID_SOCKET, "socket failed: %d\n", WSAGetLastError());
+    Start = GetTickCount();
+    Result = connect(Client, (const struct sockaddr *)Server, sizeof(*Server));
+    Error = Result ? WSAGetLastError() : 0;
+    Elapsed = GetTickCount() - Start;
+
+    FD_ZERO(&Set);
+    FD_SET(Listener, &Set);
+    if (Result == 0 && select(0, &Set, NULL, NULL, &Timeout) == 1)
+    {
+        Accepted = accept(Listener, NULL, NULL);
+        if (Accepted != INVALID_SOCKET)
+        {
+            closesocket(Accepted);
+        }
+    }
+    closesocket(Client);
+    /* Anything the worker still does is recorded too */
+    Sleep(500);
+
+    Length = sizeof(Trace);
+    RtlZeroMemory(&Trace, sizeof(Trace));
+    ok_eq_int(KmtSendBufferToDriver(IOCTL_WFPWALK_TRACE, &Trace, 0, &Length), ERROR_SUCCESS);
+    trace("WfpWalk %s: connect %s (error %d) after %lu ms, %lu calls\n",
+          Name, Result == 0 ? "succeeded" : "failed", Error, Elapsed, Trace.Count);
+    for (Index = 0; Index < Trace.Count && Index < WFPWALK_MAX_EVENTS; Index++)
+    {
+        trace("WfpWalk %s: #%lu %-11s layer %lu flags 0x%08lx reauthorize %s -> %s status 0x%08lx\n",
+              Name, Index, WhichName(Trace.Events[Index].Which), Trace.Events[Index].LayerId,
+              Trace.Events[Index].Flags,
+              Trace.Events[Index].Reauthorize ? "yes" : "no",
+              ResultName(Trace.Events[Index].Result), (ULONG)Trace.Events[Index].Status);
+    }
+    ok(Trace.Count != 0, "%s: no callout was called\n", Name);
+}
+
+START_TEST(WfpWalk)
+{
+    struct sockaddr_in Server;
+    WSADATA WsaData;
+    SOCKET Listener;
+    DWORD Error;
+
+    Error = WSAStartup(MAKEWORD(2, 2), &WsaData);
+    ok_eq_int(Error, 0);
+    if (Error)
+    {
+        return;
+    }
+    Error = KmtLoadAndOpenDriver(L"WfpWalk", TRUE);
+    ok_eq_int(Error, ERROR_SUCCESS);
+    if (Error)
+    {
+        WSACleanup();
+        return;
+    }
+    ok_eq_int(KmtSendToDriver(IOCTL_WFPWALK_SETUP), ERROR_SUCCESS);
+
+    RtlZeroMemory(&Server, sizeof(Server));
+    Server.sin_family = AF_INET;
+    Server.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    Server.sin_port = htons(WFPWALK_SERVER_PORT);
+    Listener = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    ok(bind(Listener, (struct sockaddr *)&Server, sizeof(Server)) == 0, "bind failed: %d\n", WSAGetLastError());
+    ok(listen(Listener, 4) == 0, "listen failed: %d\n", WSAGetLastError());
+
+    /* Questions 1 and 2: does the walk go on past a pended operation, and what do the callouts
+       below see on the reauthorization after FwpsCompleteOperation0 */
+    RunCase(Listener, &Server, WFPWALK_CASE_OPERATION, "operation");
+    /* Question 3: after a pended classify completed with PERMIT, which callouts are called
+       again, and with which flags */
+    RunCase(Listener, &Server, WFPWALK_CASE_CLASSIFY, "classify");
+
+    closesocket(Listener);
+    ok_eq_int(KmtSendToDriver(IOCTL_WFPWALK_TEARDOWN), ERROR_SUCCESS);
+    KmtCloseDriver();
+    KmtUnloadDriver();
+    WSACleanup();
+}

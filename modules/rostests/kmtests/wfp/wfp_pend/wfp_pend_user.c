@@ -138,6 +138,41 @@ InReauthorization(VOID)
 /* A reauthorization's PERMIT is one callout's verdict, not the classification's: a BLOCK in a
    lower sublayer still applies, and so does a BLOCK of a higher sublayer decided before the
    callout ran */
+/* Mode On, an operation pended twice: the first classification has a BLOCK K, the first
+   reauthorization a firewall policy BLOCK P, both keeping the right, and a PERMIT X between them
+   matches only the second reauthorization. Whichever BLOCK is carried, X must not lift both. */
+static
+VOID
+TestStandingBlockModeOn(
+    _In_ SOCKET Listener)
+{
+    DWORD Elapsed;
+    int Result;
+
+    ok_eq_int(KmtSendUlongToDriver(IOCTL_WFPPEND_ENFORCE, 1), ERROR_SUCCESS);
+
+    /* Mode On by itself lets this connection through */
+    SetBlock(WFPPEND_BLOCK_NONE);
+    Result = TryConnect(Listener, WFPPEND_MODE_OPERATION_REAUTH, &Elapsed);
+    ok_eq_int(Result, 0);
+    CheckMode(WFPPEND_MODE_OPERATION_REAUTH);
+
+    /* K above the policy sublayer, X below K: P, which X cannot lift, is carried */
+    SetBlock(WFPPEND_STANDING_ABOVE_POLICY);
+    Result = TryConnect(Listener, WFPPEND_MODE_STANDING_TWICE, &Elapsed);
+    ok(Result != 0, "mode On: a PERMIT lifted a BLOCK carried in place of a policy BLOCK above it\n");
+    CheckMode(WFPPEND_MODE_STANDING_TWICE);
+
+    /* K below the policy sublayer, X above K: K, which X cannot lift, is carried */
+    SetBlock(WFPPEND_STANDING_BELOW_POLICY);
+    Result = TryConnect(Listener, WFPPEND_MODE_STANDING_TWICE, &Elapsed);
+    ok(Result != 0, "mode On: a PERMIT lifted a policy BLOCK carried in place of a BLOCK below it\n");
+    CheckMode(WFPPEND_MODE_STANDING_TWICE);
+
+    SetBlock(WFPPEND_BLOCK_NONE);
+    ok_eq_int(KmtSendUlongToDriver(IOCTL_WFPPEND_ENFORCE, 0), ERROR_SUCCESS);
+}
+
 static
 VOID
 TestPermitDoesNotOverrideBlocks(
@@ -369,6 +404,7 @@ START_TEST(WfpPend)
 
     /* A PERMIT after a pended operation is arbitrated with the other filters */
     TestPermitDoesNotOverrideBlocks(Listener);
+    TestStandingBlockModeOn(Listener);
 
     /* Nor does a second callout of the same classification get a context */
     Result = TryConnect(Listener, WFPPEND_MODE_ACQUIRE_TWICE, &Elapsed);

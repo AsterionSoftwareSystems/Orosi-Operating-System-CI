@@ -36,6 +36,7 @@ ResultName(
     switch (Result)
     {
         case WFPWALK_RESULT_PENDED: return "pended";
+        case WFPWALK_RESULT_LOWER_PEND: return "pend again";
         case 0: return "-";
         case 0x1001: return "BLOCK";
         case 0x1002: return "PERMIT";
@@ -141,10 +142,11 @@ RunCase(
     }
 }
 
-/* What the bind and the listen of the server socket were classified with */
+/* The context probes since the last trace: the bind and the listen of the server socket, or a datagram */
 static
 VOID
-PrintSetupTrace(VOID)
+PrintContextTrace(
+    _In_ PCSTR Name)
 {
     WFPWALK_TRACE Trace;
     DWORD Length = sizeof(Trace);
@@ -152,12 +154,40 @@ PrintSetupTrace(VOID)
 
     RtlZeroMemory(&Trace, sizeof(Trace));
     ok_eq_int(KmtSendBufferToDriver(IOCTL_WFPWALK_TRACE, &Trace, 0, &Length), ERROR_SUCCESS);
-    trace("WfpWalk server: %lu calls for the bind and the listen\n", Trace.Count);
+    trace("WfpWalk %s: %lu calls\n", Name, Trace.Count);
     for (Index = 0; Index < Trace.Count && Index < WFPWALK_MAX_EVENTS; Index++)
     {
-        trace("WfpWalk server: #%lu layer %lu context %s\n", Index, Trace.Events[Index].LayerId,
-              Trace.Events[Index].Flags ? "set" : "NULL");
+        trace("WfpWalk %s: #%lu layer %lu context %s%s status 0x%08lx\n", Name, Index, Trace.Events[Index].LayerId,
+              Trace.Events[Index].Flags ? "set" : "NULL",
+              Trace.Events[Index].Result == WFPWALK_RESULT_ACQUIRE ? ", acquire" : "",
+              (ULONG)Trace.Events[Index].Status);
     }
+}
+
+static
+VOID
+SendDatagram(VOID)
+{
+    struct sockaddr_in Target;
+    SOCKET Receiver, Sender;
+    DWORD Length = 0;
+    ULONG Case = 0;
+    char Byte = 1;
+
+    ok_eq_int(KmtSendBufferToDriver(IOCTL_WFPWALK_CASE, &Case, sizeof(Case), &Length), ERROR_SUCCESS);
+    RtlZeroMemory(&Target, sizeof(Target));
+    Target.sin_family = AF_INET;
+    Target.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    Target.sin_port = htons(WFPWALK_UDP_PORT);
+    Receiver = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+    Sender = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+    ok(bind(Receiver, (struct sockaddr *)&Target, sizeof(Target)) == 0, "bind failed: %d\n", WSAGetLastError());
+    ok(sendto(Sender, &Byte, 1, 0, (struct sockaddr *)&Target, sizeof(Target)) == 1,
+       "sendto failed: %d\n", WSAGetLastError());
+    Sleep(500);
+    PrintContextTrace("udp");
+    closesocket(Sender);
+    closesocket(Receiver);
 }
 
 START_TEST(WfpWalk)
@@ -190,7 +220,7 @@ START_TEST(WfpWalk)
     Listener = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
     ok(bind(Listener, (struct sockaddr *)&Server, sizeof(Server)) == 0, "bind failed: %d\n", WSAGetLastError());
     ok(listen(Listener, 4) == 0, "listen failed: %d\n", WSAGetLastError());
-    PrintSetupTrace();
+    PrintContextTrace("server");
 
     /* Questions 1 and 2: does the walk go on past a pended operation, and what do the callouts
        below see on the reauthorization after FwpsCompleteOperation0 */
@@ -198,6 +228,11 @@ START_TEST(WfpWalk)
     /* Question 3: after a pended classify completed with PERMIT, which callouts are called
        again, and with which flags */
     RunCase(Listener, &Server, WFPWALK_CASE_CLASSIFY, "classify");
+    /* Question 4: below a pended operation, can a callout pend it again, and does a BLOCK it
+       returns on the first classification only still decide the connection */
+    RunCase(Listener, &Server, WFPWALK_CASE_LOWER, "lower");
+    /* Question 5: the contexts a datagram is classified with, sent and received */
+    SendDatagram();
 
     /* The same, to another host given by WFPWALK_REMOTE (an IPv4 address listening on
        WFPWALK_SERVER_PORT): a connection that is not loopback */

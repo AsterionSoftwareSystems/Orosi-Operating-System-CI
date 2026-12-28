@@ -27,11 +27,15 @@ DEFINE_GUID(WALK_LOW_CALLOUT, 0x7d1e3b52, 0x40a9, 0x4c61, 0x9e, 0x2b, 0x11, 0x5f
 DEFINE_GUID(WALK_CTX_LISTEN, 0x7d1e3b52, 0x40a9, 0x4c61, 0x9e, 0x2b, 0x11, 0x5f, 0x83, 0xc4, 0x6a, 0x07);
 DEFINE_GUID(WALK_CTX_ACCEPT, 0x7d1e3b52, 0x40a9, 0x4c61, 0x9e, 0x2b, 0x11, 0x5f, 0x83, 0xc4, 0x6a, 0x08);
 DEFINE_GUID(WALK_CTX_ASSIGN, 0x7d1e3b52, 0x40a9, 0x4c61, 0x9e, 0x2b, 0x11, 0x5f, 0x83, 0xc4, 0x6a, 0x09);
+DEFINE_GUID(WALK_CTX_CONNECT_REDIRECT, 0x7d1e3b52, 0x40a9, 0x4c61, 0x9e, 0x2b, 0x11, 0x5f, 0x83, 0xc4, 0x6a, 0x0a);
+DEFINE_GUID(WALK_CTX_BIND_REDIRECT, 0x7d1e3b52, 0x40a9, 0x4c61, 0x9e, 0x2b, 0x11, 0x5f, 0x83, 0xc4, 0x6a, 0x0b);
+DEFINE_GUID(WALK_CTX_UDP_CONNECT, 0x7d1e3b52, 0x40a9, 0x4c61, 0x9e, 0x2b, 0x11, 0x5f, 0x83, 0xc4, 0x6a, 0x0c);
+DEFINE_GUID(WALK_CTX_UDP_ACCEPT, 0x7d1e3b52, 0x40a9, 0x4c61, 0x9e, 0x2b, 0x11, 0x5f, 0x83, 0xc4, 0x6a, 0x0d);
 
 static KMT_MESSAGE_HANDLER TestMessageHandler;
 
 static HANDLE EngineHandle;
-static UINT32 CalloutIds[6];
+static UINT32 CalloutIds[10];
 static volatile LONG Case;
 static volatile LONG Pended;    /* the high callout pended once for this connection */
 
@@ -40,6 +44,7 @@ static WFPWALK_TRACE Trace;
 
 /* What the worker completes */
 static HANDLE PendedOperation;
+static HANDLE LowerOperation;   /* if mid could pend the operation too */
 static UINT64 PendedClassify;
 static PETHREAD Worker;
 static KEVENT WorkerWake;
@@ -108,10 +113,15 @@ WorkerRoutine(
         }
         Delay.QuadPart = -300 * 10000LL;
         KeDelayExecutionThread(KernelMode, FALSE, &Delay);
-        if (Case == WFPWALK_CASE_OPERATION)
+        if (Case != WFPWALK_CASE_CLASSIFY)
         {
             Record(WFPWALK_COMPLETION, 0, 0, 0, STATUS_SUCCESS);
             FwpsCompleteOperation0(PendedOperation, NULL);
+            if (LowerOperation != NULL)
+            {
+                FwpsCompleteOperation0(LowerOperation, NULL);
+                LowerOperation = NULL;
+            }
         }
         else
         {
@@ -154,7 +164,7 @@ HighClassify(
         return;
     }
 
-    if (Case == WFPWALK_CASE_OPERATION)
+    if (Case != WFPWALK_CASE_CLASSIFY)
     {
         Status = (Meta->currentMetadataValues & FWPS_METADATA_FIELD_COMPLETION_HANDLE) ?
                  FwpsPendOperation0(Meta->completionHandle, &Operation) : STATUS_NOT_FOUND;
@@ -210,11 +220,24 @@ MidClassify(
     _In_ UINT64 FlowContext,
     _Inout_ FWPS_CLASSIFY_OUT0 *Out)
 {
-    UNREFERENCED_PARAMETER(Meta);
+    HANDLE Operation = NULL;
+    NTSTATUS Status;
+
     UNREFERENCED_PARAMETER(LayerData);
     UNREFERENCED_PARAMETER(ClassifyContext);
     UNREFERENCED_PARAMETER(Filter);
     UNREFERENCED_PARAMETER(FlowContext);
+    if (Case == WFPWALK_CASE_LOWER && !(Flags(In) & FWP_CONDITION_FLAG_IS_REAUTHORIZE))
+    {
+        /* Below a pended operation: may it be pended again */
+        Status = (Meta->currentMetadataValues & FWPS_METADATA_FIELD_COMPLETION_HANDLE) ?
+                 FwpsPendOperation0(Meta->completionHandle, &Operation) : STATUS_NOT_FOUND;
+        if (NT_SUCCESS(Status))
+        {
+            LowerOperation = Operation;
+        }
+        Record(WFPWALK_MID, In->layerId, Flags(In), WFPWALK_RESULT_LOWER_PEND, Status);
+    }
     Recorder(WFPWALK_MID, In, Out);
 }
 
@@ -235,6 +258,13 @@ LowClassify(
     UNREFERENCED_PARAMETER(ClassifyContext);
     UNREFERENCED_PARAMETER(Filter);
     UNREFERENCED_PARAMETER(FlowContext);
+    if (Case == WFPWALK_CASE_LOWER && !(Flags(In) & FWP_CONDITION_FLAG_IS_REAUTHORIZE))
+    {
+        /* Below a pended operation: is a BLOCK of the first classification kept */
+        Out->actionType = FWP_ACTION_BLOCK;
+        Record(WFPWALK_LOW, In->layerId, Flags(In), FWP_ACTION_BLOCK, STATUS_SUCCESS);
+        return;
+    }
     Recorder(WFPWALK_LOW, In, Out);
 }
 
@@ -251,12 +281,25 @@ ContextClassify(
     _In_ UINT64 FlowContext,
     _Inout_ FWPS_CLASSIFY_OUT0 *Out)
 {
+    UINT64 Handle;
+    NTSTATUS Status;
+
     UNREFERENCED_PARAMETER(Meta);
     UNREFERENCED_PARAMETER(LayerData);
     UNREFERENCED_PARAMETER(Filter);
     UNREFERENCED_PARAMETER(FlowContext);
     Out->actionType = FWP_ACTION_CONTINUE;
     Record(WFPWALK_CONTEXT, In->layerId, ClassifyContext != NULL, WFPWALK_RESULT_CONTEXT, STATUS_SUCCESS);
+    if (ClassifyContext != NULL)
+    {
+        /* Given a context, can a classify handle be taken from it */
+        Status = FwpsAcquireClassifyHandle0((void *)ClassifyContext, 0, &Handle);
+        Record(WFPWALK_CONTEXT, In->layerId, 1, WFPWALK_RESULT_ACQUIRE, Status);
+        if (NT_SUCCESS(Status))
+        {
+            FwpsReleaseClassifyHandle0(Handle);
+        }
+    }
 }
 
 static
@@ -347,7 +390,8 @@ AddContextProbe(
     _In_ PDEVICE_OBJECT DeviceObject,
     _In_ const GUID *LayerKey,
     _In_ const GUID *CalloutKey,
-    _In_ BOOLEAN HasProtocol,
+    _In_ UINT8 Protocol,
+    _In_ BOOLEAN RemotePort,
     _Out_ PUINT32 CalloutId)
 {
     FWPS_CALLOUT3 Callout;
@@ -384,15 +428,15 @@ AddContextProbe(
     Filter.action.calloutKey = *CalloutKey;
     Filter.weight.type = FWP_EMPTY;
     /* ALE_AUTH_LISTEN has no protocol field: a listen is TCP */
-    Conditions[0].fieldKey = FWPM_CONDITION_IP_LOCAL_PORT;
+    Conditions[0].fieldKey = RemotePort ? FWPM_CONDITION_IP_REMOTE_PORT : FWPM_CONDITION_IP_LOCAL_PORT;
     Conditions[0].matchType = FWP_MATCH_EQUAL;
     Conditions[0].conditionValue.type = FWP_UINT16;
-    Conditions[0].conditionValue.uint16 = WFPWALK_SERVER_PORT;
+    Conditions[0].conditionValue.uint16 = Protocol == IPPROTO_UDP ? WFPWALK_UDP_PORT : WFPWALK_SERVER_PORT;
     Conditions[1].fieldKey = FWPM_CONDITION_IP_PROTOCOL;
     Conditions[1].matchType = FWP_MATCH_EQUAL;
     Conditions[1].conditionValue.type = FWP_UINT8;
-    Conditions[1].conditionValue.uint8 = IPPROTO_TCP;
-    Filter.numFilterConditions = HasProtocol ? 2 : 1;
+    Conditions[1].conditionValue.uint8 = Protocol;
+    Filter.numFilterConditions = Protocol != 0 ? 2 : 1;
     Filter.filterCondition = Conditions;
     return FwpmFilterAdd0(EngineHandle, &Filter, NULL, NULL);
 }
@@ -433,9 +477,15 @@ TestSetup(
     ok_eq_hex(AddLevel(DeviceObject, &WALK_MID_SUBLAYER, 0x7200, &WALK_MID_CALLOUT, MidClassify, &CalloutIds[1]), STATUS_SUCCESS);
     ok_eq_hex(AddLevel(DeviceObject, &WALK_LOW_SUBLAYER, 0x7100, &WALK_LOW_CALLOUT, LowClassify, &CalloutIds[2]), STATUS_SUCCESS);
     /* The server side of the same connection, at the layers that take a local port */
-    ok_eq_hex(AddContextProbe(DeviceObject, &FWPM_LAYER_ALE_AUTH_LISTEN_V4, &WALK_CTX_LISTEN, FALSE, &CalloutIds[3]), STATUS_SUCCESS);
-    ok_eq_hex(AddContextProbe(DeviceObject, &FWPM_LAYER_ALE_AUTH_RECV_ACCEPT_V4, &WALK_CTX_ACCEPT, TRUE, &CalloutIds[4]), STATUS_SUCCESS);
-    ok_eq_hex(AddContextProbe(DeviceObject, &FWPM_LAYER_ALE_RESOURCE_ASSIGNMENT_V4, &WALK_CTX_ASSIGN, TRUE, &CalloutIds[5]), STATUS_SUCCESS);
+    ok_eq_hex(AddContextProbe(DeviceObject, &FWPM_LAYER_ALE_AUTH_LISTEN_V4, &WALK_CTX_LISTEN, 0, FALSE, &CalloutIds[3]), STATUS_SUCCESS);
+    ok_eq_hex(AddContextProbe(DeviceObject, &FWPM_LAYER_ALE_AUTH_RECV_ACCEPT_V4, &WALK_CTX_ACCEPT, IPPROTO_TCP, FALSE, &CalloutIds[4]), STATUS_SUCCESS);
+    ok_eq_hex(AddContextProbe(DeviceObject, &FWPM_LAYER_ALE_RESOURCE_ASSIGNMENT_V4, &WALK_CTX_ASSIGN, IPPROTO_TCP, FALSE, &CalloutIds[5]), STATUS_SUCCESS);
+    /* The redirect layers: the client's connect, and the server's bind */
+    ok_eq_hex(AddContextProbe(DeviceObject, &FWPM_LAYER_ALE_CONNECT_REDIRECT_V4, &WALK_CTX_CONNECT_REDIRECT, IPPROTO_TCP, TRUE, &CalloutIds[6]), STATUS_SUCCESS);
+    ok_eq_hex(AddContextProbe(DeviceObject, &FWPM_LAYER_ALE_BIND_REDIRECT_V4, &WALK_CTX_BIND_REDIRECT, IPPROTO_TCP, FALSE, &CalloutIds[7]), STATUS_SUCCESS);
+    /* A datagram sent from one socket to another */
+    ok_eq_hex(AddContextProbe(DeviceObject, &FWPM_LAYER_ALE_AUTH_CONNECT_V4, &WALK_CTX_UDP_CONNECT, IPPROTO_UDP, TRUE, &CalloutIds[8]), STATUS_SUCCESS);
+    ok_eq_hex(AddContextProbe(DeviceObject, &FWPM_LAYER_ALE_AUTH_RECV_ACCEPT_V4, &WALK_CTX_UDP_ACCEPT, IPPROTO_UDP, FALSE, &CalloutIds[9]), STATUS_SUCCESS);
     ok_eq_hex(FwpmTransactionCommit0(EngineHandle), STATUS_SUCCESS);
 }
 

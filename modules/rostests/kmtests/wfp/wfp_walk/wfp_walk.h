@@ -14,8 +14,11 @@
 
 #define WFPWALK_CASE_OPERATION  1   /* high callout: FwpsPendOperation0, FwpsCompleteOperation0 300 ms later */
 #define WFPWALK_CASE_CLASSIFY   2   /* high callout: FwpsPendClassify0, FwpsCompleteClassify0 PERMIT 300 ms later */
+#define WFPWALK_CASE_LOWER      3   /* as WFPWALK_CASE_OPERATION; below it mid tries FwpsPendOperation0 and low
+                                       returns BLOCK, both on the first classification only */
 
 #define WFPWALK_SERVER_PORT     47361
+#define WFPWALK_UDP_PORT        47362   /* a datagram to it: the contexts at the UDP ALE layers */
 
 #define WFPWALK_HIGH            1   /* the pending callout, highest sublayer */
 #define WFPWALK_MID             2   /* recorder, middle sublayer */
@@ -29,6 +32,7 @@
 
 #define WFPWALK_RESULT_CONTEXT  0x3000  /* WFPWALK_CONTEXT was called: Flags is 1 when the classify
                                            context was not NULL */
+#define WFPWALK_RESULT_LOWER_PEND 0x4000  /* mid called FwpsPendOperation0 below the pended one: Status */
 #define WFPWALK_MAX_EVENTS      32
 
 typedef struct _WFPWALK_EVENT

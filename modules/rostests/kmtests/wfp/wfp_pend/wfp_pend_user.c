@@ -182,6 +182,12 @@ TestPermitDoesNotOverrideBlocks(
     Result = TryConnect(Listener, WFPPEND_MODE_PEND_SOFT_PERMIT, &Elapsed);
     ok_eq_int(Result, 0);
     CheckMode(WFPPEND_MODE_PEND_SOFT_PERMIT);
+    /* A lighter PERMIT in that BLOCK's own sublayer is not an override: without the pend it would
+       not have been evaluated */
+    SetBlock(WFPPEND_PEND_HIGHER_INITIAL_PERMIT);
+    Result = TryConnect(Listener, WFPPEND_MODE_PEND_SOFT, &Elapsed);
+    ok(Result != 0, "a PERMIT after a BLOCK in its own sublayer undid it after a pend\n");
+    CheckMode(WFPPEND_MODE_PEND_SOFT);
 
     /* An inspection callout cannot override a BLOCK, and neither can its pend */
     SetBlock(WFPPEND_INSPECT_LOWER);

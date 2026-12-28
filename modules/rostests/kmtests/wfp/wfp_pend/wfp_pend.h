@@ -51,6 +51,8 @@
 #define WFPPEND_PEND_HIGHER         5  /* no BLOCK: the pending callout also above */
 #define WFPPEND_INSPECT_LOWER       6  /* no BLOCK: the pending callout also below, as an inspection filter */
 #define WFPPEND_POLICY_HIGHER       7  /* a BLOCK above, in the firewall policy sublayer */
+#define WFPPEND_PEND_HIGHER_INITIAL_PERMIT 8  /* as WFPPEND_PEND_HIGHER_INITIAL, and a lighter PERMIT
+                                               in the same sublayer */
 
 #define WFPPEND_SERVER_PORT 47351
 #define WFPPEND_UDP_PORT    47352

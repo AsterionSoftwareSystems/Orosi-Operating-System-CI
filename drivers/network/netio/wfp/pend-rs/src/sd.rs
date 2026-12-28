@@ -5,7 +5,13 @@
 //! The rules are those of `RtlValidRelativeSecurityDescriptor`, `RtlValidAcl` and `RtlValidSid`
 //! (sdk/lib/rtl), in the same order, so both accept the same descriptors; the engine keeps the C
 //! call as the oracle. Where the C code reads past the buffer under SEH and then fails the length
-//! check that follows, this module fails first without reading: the result is the same.
+//! check that follows, this module fails first without reading: the result is the same, and an ACL
+//! that claims more bytes than the descriptor holds is never walked, so nothing beyond the
+//! descriptor is read.
+//!
+//! The descriptor is a condition value inside the I/O manager's system buffer of the filter add
+//! request (METHOD_BUFFERED, see ioctl.rs): kernel memory the caller can no longer change, so this
+//! check and the C one see the same bytes.
 //!
 //! The access decision itself stays `SeAccessCheck`; nothing here decides access.
 //!

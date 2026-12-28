@@ -113,7 +113,8 @@ START_TEST(dxva2_service)
         if (SUCCEEDED(hr))
         {
             hr = IDirectXVideoDecoderService_GetDecoderDeviceGuids(Service, &Count, &Guids);
-            ok(hr == S_OK, "GetDecoderDeviceGuids 0x%08lx\n", hr);
+            /* Windows 11 on the Basic Render Driver answers E_FAIL with no GUIDs */
+            ok(hr == S_OK || (hr == E_FAIL && !Count && !Guids), "GetDecoderDeviceGuids 0x%08lx count %u\n", hr, Count);
             trace("dxva2 decoder guids %u\n", Count);
             for (i = 0; i < Count && Guids; i++)
                 trace("  dxva2 %u %s\n", i, wine_dbgstr_guid(&Guids[i]));

@@ -40,6 +40,7 @@ typedef struct _IF_INFO_ROW {
     ULONG InErrors;
     ULONG OutErrors;
     ULONG PhysicalMedium;
+    ULONG MediaType;
     GUID Guid;
     UINT DescriptionLength;
     CHAR Description[IFINFO_MAX_DESCRIPTION + 1];

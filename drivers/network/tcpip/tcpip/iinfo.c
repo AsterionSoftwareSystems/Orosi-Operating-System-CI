@@ -144,6 +144,7 @@ VOID IfInfoFillRow(PIP_INTERFACE Interface, PIF_INFO_ROW Row)
     Row->AdminStatus = MIB_IF_ADMIN_STATUS_UP;
     GetInterfaceConnectionStatus(Interface, &Row->OperStatus);
     Row->PhysicalMedium = Interface->PhysicalMedium;
+    Row->MediaType = IF ? (ULONG)IF->Media : (ULONG)NdisMedium802_3;
     IfInfoParseGuid(Interface, &Row->Guid);
 
     if (IF)

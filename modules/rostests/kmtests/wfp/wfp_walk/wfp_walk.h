@@ -38,6 +38,9 @@
 #define WFPWALK_CASE_REDIRECT_HARD_BLOCK 12 /* a BLOCK filter that clears the action right, in a
                                                higher sublayer at connect redirect; below it the
                                                probe pends as in WFPWALK_CASE_REDIRECT_PEND */
+#define WFPWALK_CASE_BIND_PEND           13 /* as WFPWALK_CASE_BIND_BLOCK, but bind redirect pends
+                                               the classify; the worker completes it with PERMIT
+                                               300 ms later */
 #define WFPWALK_FIRST_REDIRECT_CASE      WFPWALK_CASE_REDIRECT_BLOCK
 
 #define WFPWALK_SERVER_PORT     47361

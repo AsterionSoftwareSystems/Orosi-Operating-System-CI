@@ -105,6 +105,12 @@ typedef struct _KSEC_BCRYPT_HASH
     } State;
 } KSEC_BCRYPT_HASH;
 
+/*
+ * The Hkdf and Kdf members below deliberately share a leading
+ * Secret/SecretLength pair, so that the key-material path in
+ * BCryptGenerateSymmetricKey and the release in KsecDestroyKeyObject serve
+ * both. C_ASSERTs after the declaration keep that true if anyone reorders it.
+ */
 typedef struct _KSEC_BCRYPT_KEY
 {
     KSEC_BCRYPT_OBJECT Header;
@@ -144,6 +150,11 @@ typedef struct _KSEC_BCRYPT_KEY
         } Ecc;
     } Data;
 } KSEC_BCRYPT_KEY;
+
+C_ASSERT(FIELD_OFFSET(KSEC_BCRYPT_KEY, Data.Hkdf.Secret) ==
+         FIELD_OFFSET(KSEC_BCRYPT_KEY, Data.Kdf.Secret));
+C_ASSERT(FIELD_OFFSET(KSEC_BCRYPT_KEY, Data.Hkdf.SecretLength) ==
+         FIELD_OFFSET(KSEC_BCRYPT_KEY, Data.Kdf.SecretLength));
 
 typedef struct _KSEC_BCRYPT_SECRET
 {
@@ -1049,7 +1060,8 @@ static VOID
 KsecDestroyKeyObject(
     _In_ KSEC_BCRYPT_KEY *Key)
 {
-    if (Key->Id == KsecAlgPbkdf2 || Key->Id == KsecAlgSp800108)
+    if (Key->Id == KsecAlgPbkdf2 || Key->Id == KsecAlgSp800108 ||
+        Key->Id == KsecAlgHkdf)
         KsecBcryptFree(Key->Data.Kdf.Secret);
     else if (Key->Id == KsecAlgRsa || Key->Id == KsecAlgRsaSign)
     {

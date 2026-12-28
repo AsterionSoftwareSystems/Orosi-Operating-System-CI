@@ -42,6 +42,8 @@
                                              the right, the inspection filter pends (reauthorization);
                                              CONTINUE from both when reauthorized */
 #define WFPPEND_MODE_PEND_POLICY       19 /* with WFPPEND_POLICY_HIGHER: pended, completed with PERMIT */
+#define WFPPEND_MODE_PEND_SOFT_REPEND  20 /* as WFPPEND_MODE_PEND_SOFT, but the main one pends again on the
+                                             first reauthorization and returns CONTINUE on the second */
 
 #define WFPPEND_BLOCK_NONE   0
 #define WFPPEND_BLOCK_LOWER  1  /* in a sublayer below the pending callout's */
@@ -56,6 +58,8 @@
 #define WFPPEND_BLOCK_TOP_POLICY    9  /* a BLOCK above the firewall policy sublayer, and a policy BLOCK */
 #define WFPPEND_PEND_TOP_POLICY     10 /* the pending callout above the firewall policy sublayer, not for
                                          reauthorizations, and a policy BLOCK */
+#define WFPPEND_PEND_HIGHER_POLICY_REAUTH 11 /* as WFPPEND_PEND_HIGHER_INITIAL, and a policy BLOCK for
+                                              reauthorizations only */
 
 #define WFPPEND_SERVER_PORT 47351
 #define WFPPEND_UDP_PORT    47352

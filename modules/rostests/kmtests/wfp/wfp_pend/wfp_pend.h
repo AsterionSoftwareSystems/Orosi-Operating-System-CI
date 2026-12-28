@@ -27,6 +27,8 @@
 #define WFPPEND_MODE_INBOUND_OPERATION 5  /* RECV_ACCEPT: FwpsPendOperation0, completed later */
 #define WFPPEND_MODE_CANNOT_PEND       6  /* bad handles are refused */
 #define WFPPEND_MODE_OPERATION_MANY    7  /* FwpsPendOperation0, completed 10 ms later; reauthorized */
+#define WFPPEND_MODE_COMPLETE_AT_ONCE  8  /* FwpsPendOperation0, completed before the callout returns;
+                                             reauthorized */
 #define WFPPEND_MODE_UDP               9  /* outbound UDP: FwpsAcquireClassifyHandle0 fails, the callout permits */
 #define WFPPEND_MODE_REAUTH_CANCEL     10 /* reauthorization takes 1 s, then pends for ever */
 #define WFPPEND_MODE_REPEND_ALWAYS     11 /* every classification pends an operation, completed at once */

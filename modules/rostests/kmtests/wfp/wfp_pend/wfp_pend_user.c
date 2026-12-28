@@ -209,6 +209,16 @@ TestPermitDoesNotOverrideBlocks(
     ok(Result != 0, "pended PERMIT got past a BLOCK of a lower sublayer for first classifications\n");
     CheckMode(WFPPEND_MODE_CLASSIFY_PERMIT);
 
+    /* Mode Off only reports a firewall policy BLOCK: a BLOCK of another filter above it still
+       blocks, with or without a pend below them */
+    SetBlock(WFPPEND_BLOCK_TOP_POLICY);
+    Result = TryConnect(Listener, WFPPEND_MODE_NONE, &Elapsed);
+    ok(Result != 0, "a policy BLOCK in mode Off cancelled a BLOCK above it\n");
+    SetBlock(WFPPEND_PEND_TOP_POLICY);
+    Result = TryConnect(Listener, WFPPEND_MODE_PEND_SOFT, &Elapsed);
+    ok(Result != 0, "a policy BLOCK in mode Off cancelled a BLOCK above it, under a pend\n");
+    Sleep(1000);
+
     /* Two filters of the pending callout, both pend and permit: each verdict is kept */
     SetBlock(WFPPEND_PEND_HIGHER);
     Result = TryConnect(Listener, WFPPEND_MODE_CLASSIFY_PERMIT, &Elapsed);

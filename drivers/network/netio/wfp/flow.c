@@ -1141,6 +1141,54 @@ VOID
 WfpInitClassifyContext(
     _Out_ PWFP_CLASSIFY_CONTEXT Context,
     _In_ const WFP_SHIM_FLOW *Flow,
+    _In_ BOOLEAN CanPend);
+
+/* ALE_CONNECT_REDIRECT_V4, before ALE_AUTH_CONNECT. As on Windows 11 26100 its verdict does not
+   decide the connect (a BLOCK there does not fail it); a callout may pend the classify there,
+   which holds the connect until the completion. Returns the pended handle, 0 = none. */
+static
+UINT64
+WfpClassifyConnectRedirect(
+    _In_ const WFP_SHIM_FLOW *Flow)
+{
+    FWPS_INCOMING_VALUE0 Values[FWPS_FIELD_ALE_CONNECT_REDIRECT_V4_MAX];
+    WFP_CLASSIFY_CONTEXT Context;
+
+    if (WfpLayerFilters[FWPS_LAYER_ALE_CONNECT_REDIRECT_V4] == 0 || Flow->Protocol != IPPROTO_TCP)
+    {
+        return 0;
+    }
+    RtlZeroMemory(Values, sizeof(Values));
+    WfpSetValue32(&Values[FWPS_FIELD_ALE_CONNECT_REDIRECT_V4_IP_LOCAL_ADDRESS], Flow->LocalAddress);
+    WfpSetValue8(&Values[FWPS_FIELD_ALE_CONNECT_REDIRECT_V4_IP_LOCAL_ADDRESS_TYPE], WFP_ADDRESS_TYPE_UNICAST);
+    WfpSetValue16(&Values[FWPS_FIELD_ALE_CONNECT_REDIRECT_V4_IP_LOCAL_PORT], Flow->LocalPort);
+    WfpSetValue8(&Values[FWPS_FIELD_ALE_CONNECT_REDIRECT_V4_IP_PROTOCOL], Flow->Protocol);
+    WfpSetValue32(&Values[FWPS_FIELD_ALE_CONNECT_REDIRECT_V4_IP_REMOTE_ADDRESS], Flow->RemoteAddress);
+    WfpSetValue8(&Values[FWPS_FIELD_ALE_CONNECT_REDIRECT_V4_IP_DESTINATION_ADDRESS_TYPE], WFP_ADDRESS_TYPE_UNICAST);
+    WfpSetValue16(&Values[FWPS_FIELD_ALE_CONNECT_REDIRECT_V4_IP_REMOTE_PORT], Flow->RemotePort);
+    WfpSetValue32(&Values[FWPS_FIELD_ALE_CONNECT_REDIRECT_V4_FLAGS],
+                  Flow->Loopback ? FWP_CONDITION_FLAG_IS_LOOPBACK : 0);
+    WfpSetValue32(&Values[FWPS_FIELD_ALE_CONNECT_REDIRECT_V4_COMPARTMENT_ID], WFP_COMPARTMENT_ID);
+
+    WfpInitClassifyContext(&Context, Flow, TRUE);
+    Context.Key.LayerId = FWPS_LAYER_ALE_CONNECT_REDIRECT_V4;
+    (VOID)WfpAuthorize(FWPS_LAYER_ALE_CONNECT_REDIRECT_V4,
+                       Values,
+                       FWPS_FIELD_ALE_CONNECT_REDIRECT_V4_MAX,
+                       FWPS_FIELD_ALE_CONNECT_REDIRECT_V4_ALE_APP_ID,
+                       FWPS_FIELD_ALE_CONNECT_REDIRECT_V4_ALE_USER_ID,
+                       Flow->EndpointId,
+                       Flow->ProcessId,
+                       Flow->Identity,
+                       &Context);
+    return (Context.Handle != 0 && WfpPendIsPended(&Context)) ? Context.Handle : 0;
+}
+
+static
+VOID
+WfpInitClassifyContext(
+    _Out_ PWFP_CLASSIFY_CONTEXT Context,
+    _In_ const WFP_SHIM_FLOW *Flow,
     _In_ BOOLEAN CanPend)
 {
     RtlZeroMemory(Context, sizeof(*Context));
@@ -1340,28 +1388,55 @@ WfpShimAuthorizeConnection(
     return Handle != 0 ? WfpResolvePended(Flow, Handle, FALSE) : FALSE;
 }
 
+/* The first ALE_AUTH_CONNECT classification of an outbound connect */
+static
+BOOLEAN
+WfpAuthorizeConnectFirst(
+    _In_ const WFP_SHIM_FLOW *Flow,
+    _Out_ PUINT64 PendHandle)
+{
+    UINT64 Handle, StandingBlock;
+    BOOLEAN Permitted;
+
+    *PendHandle = 0;
+    if (!WfpAuthorizeActive(TRUE))
+    {
+        return TRUE;
+    }
+    Permitted = WfpAuthorizeConnectionOnce(Flow, TRUE, FALSE, NULL, &Handle, &StandingBlock);
+    WfpPendStoreStanding(Handle, StandingBlock);
+    *PendHandle = Handle;
+    return Permitted;
+}
+
 BOOLEAN
 NTAPI
 WfpShimAuthorizeConnect2(
     _In_ const WFP_SHIM_FLOW *Flow,
     _Out_ PULONG64 PendHandle)
 {
-    UINT64 Handle, StandingBlock;
-    BOOLEAN Permitted;
+    UINT64 Handle;
 
     *PendHandle = 0;
-    if (!WfpAuthorizeActive(Flow->Outbound))
+    if (Flow->Outbound)
     {
-        return TRUE;
+        Handle = WfpClassifyConnectRedirect(Flow);
+        if (Handle != 0)
+        {
+            WFP_PEND_RESUME Redirect;
+
+            RtlZeroMemory(&Redirect, sizeof(Redirect));
+            Redirect.Redirect = TRUE;
+            WfpPendStoreResume(Handle, &Redirect);
+            *PendHandle = Handle;
+            return FALSE;
+        }
     }
     if (!Flow->Outbound)
     {
-        return WfpShimAuthorizeConnection(Flow);
+        return !WfpAuthorizeActive(FALSE) || WfpShimAuthorizeConnection(Flow);
     }
-    Permitted = WfpAuthorizeConnectionOnce(Flow, TRUE, FALSE, NULL, &Handle, &StandingBlock);
-    WfpPendStoreStanding(Handle, StandingBlock);
-    *PendHandle = Handle;
-    return Permitted;
+    return WfpAuthorizeConnectFirst(Flow, PendHandle);
 }
 
 BOOLEAN
@@ -1395,7 +1470,16 @@ WfpShimFinishConnectWait(
     {
         case WfpPendCompleted:
         case WfpPendReauthorize:
-            if (WfpClassifyAgain(Flow, Outcome, &Verdict, &Resume, &Handle))
+            if (Resume.Redirect)
+            {
+                /* The connect redirect classify ended, whatever its verdict: now the first
+                   ALE_AUTH_CONNECT classification */
+                if (WfpAuthorizeConnectFirst(Flow, &Handle))
+                {
+                    return WfpShimConnectPermit;
+                }
+            }
+            else if (WfpClassifyAgain(Flow, Outcome, &Verdict, &Resume, &Handle))
             {
                 return WfpShimConnectPermit;
             }

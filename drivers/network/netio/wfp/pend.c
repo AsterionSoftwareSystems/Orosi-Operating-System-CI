@@ -141,7 +141,8 @@ WfpPendLayerCanPend(
     /* The layers whose caller in tcpip can wait for (outbound connect) or absorb and
        reauthorize on retransmission (inbound SYN) a pended verdict */
     return LayerId == FWPS_LAYER_ALE_AUTH_CONNECT_V4 ||
-           LayerId == FWPS_LAYER_ALE_AUTH_RECV_ACCEPT_V4;
+           LayerId == FWPS_LAYER_ALE_AUTH_RECV_ACCEPT_V4 ||
+           LayerId == FWPS_LAYER_ALE_CONNECT_REDIRECT_V4;
 }
 
 static

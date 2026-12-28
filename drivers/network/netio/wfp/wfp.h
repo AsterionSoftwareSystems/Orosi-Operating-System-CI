@@ -237,6 +237,9 @@ typedef struct _WFP_PEND_RESUME
     UINT32 Count;
     UINT32 Repends;
     BOOLEAN Reauthorize;
+    /* The pended classify was at ALE_CONNECT_REDIRECT: its outcome only releases the connect to
+       ALE_AUTH_CONNECT */
+    BOOLEAN Redirect;
     /* The filter of a BLOCK that was in place when a callout pended, 0 = none. Kept through
        reauthorizations: it still blocks unless a filter permits explicitly. */
     UINT64 StandingBlock;

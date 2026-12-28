@@ -1145,8 +1145,10 @@ static VOID LANBatchFlush(VOID)
     LanBatchNbls += Count;
     if (Count > LanBatchMax)
         LanBatchMax = Count;
+#if DBG
     if (!(LanBatchSends & 0xFFF))
         DbgPrint("TCPIP: LAN batch: %lu sends, %lu NBLs, max %lu per send\n", LanBatchSends, LanBatchNbls, LanBatchMax);
+#endif
 
     NdisSendNetBufferLists(Adapter->NdisHandle, Head, NDIS_DEFAULT_PORT_NUMBER,
                            KeGetCurrentIrql() == DISPATCH_LEVEL ? NDIS_SEND_FLAGS_DISPATCH_LEVEL : 0);

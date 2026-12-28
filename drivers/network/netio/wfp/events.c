@@ -73,6 +73,24 @@ WfpStoreEvent(
     KeReleaseSpinLock(&WfpEventLock, OldIrql);
 }
 
+/* A value of the boot-time store skipped (FilterId = its index, or all ones for the store
+ * itself), with the reason in Status */
+VOID
+WfpEmitBootEvent(
+    _In_ ULONG Index,
+    _In_ NTSTATUS Status)
+{
+    WFP_IOCTL_EVENT Event;
+
+    RtlZeroMemory(&Event, sizeof(Event));
+    Event.Type = WfpEventBootStore;
+    Event.Mode = WfpCurrentMode();
+    Event.LayerId = (ULONG)-1;
+    Event.FilterId = Index == (ULONG)-1 ? (ULONG64)-1 : Index;
+    Event.Status = Status;
+    WfpStoreEvent(&Event);
+}
+
 /* PASSIVE only (resolves the caller image). Records a set-mode attempt: Status tells
  * success from access-denied, and OldMode == NewMode marks a refused or no-op change. */
 VOID

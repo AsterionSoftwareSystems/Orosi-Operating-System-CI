@@ -16,6 +16,7 @@ list(APPEND SOURCE
     nsi.c
     nsiconv.c
     mdlcopy.c
+    wfp/boot.c
     wfp/device.c
     wfp/mode.c
     wfp/events.c
@@ -72,9 +73,13 @@ if(_wfp_pend_rust)
         FORBID_PANIC)
     target_link_libraries(netio wfp_pend_rs)
 else()
-    set_source_files_properties(wfp/pend.c wfp/device.c wfp/engine.c PROPERTIES COMPILE_DEFINITIONS WFP_PEND_NO_RUST)
+    set_source_files_properties(wfp/pend.c wfp/device.c wfp/engine.c wfp/boot.c PROPERTIES COMPILE_DEFINITIONS WFP_PEND_NO_RUST)
 endif()
 target_compile_definitions(netio PRIVATE NDIS620)
+if(WFP_TEST_HOOKS)
+    # test images: the boot-time reload control that WfpBoot drives
+    target_compile_definitions(netio PRIVATE WFP_TEST_HOOKS)
+endif()
 set_module_type(netio kernelmodedriver)
 add_importlibs(netio ndis ntoskrnl hal)
 add_cd_file(TARGET netio DESTINATION reactos/system32/drivers FOR all)

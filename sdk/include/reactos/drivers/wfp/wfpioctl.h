@@ -106,7 +106,8 @@ typedef enum _WFP_EVENT_TYPE
     WfpEventClassifyBlock  = 1,  /* a filter blocked; enforced iff mode On */
     WfpEventClassifyError  = 2,  /* classification FAILED (pool/flow) - not a no-match */
     WfpEventWouldBlock     = 3,  /* mode Off let a block verdict through (A/B visibility) */
-    WfpEventModeChange     = 4   /* audit: set-mode attempt (Status = success/denied) */
+    WfpEventModeChange     = 4,  /* audit: set-mode attempt (Status = success/denied) */
+    WfpEventBootStore      = 5   /* a boot-time store value skipped (FilterId = index, Status = why) */
 } WFP_EVENT_TYPE;
 
 #define WFP_EVENT_IMAGE_MAX 64

@@ -252,6 +252,14 @@ ConnectClassify(
         case WFPPEND_MODE_PEND_POLICY:
             PendOperation(Meta, Out, TRUE);
             break;
+        case WFPPEND_MODE_COMPLETE_AT_ONCE:
+            /* Completed before the engine waits for it */
+            PendOperation(Meta, Out, FALSE);
+            if (NT_SUCCESS(PendStatus))
+            {
+                FwpsCompleteOperation0(PendedOperation, NULL);
+            }
+            break;
         case WFPPEND_MODE_UDP:
             TryAcquire(ClassifyContext, Out);
             break;
@@ -725,6 +733,7 @@ Check(
         case WFPPEND_MODE_OPERATION_REAUTH:
         case WFPPEND_MODE_OPERATION_MANY:
         case WFPPEND_MODE_INBOUND_OPERATION:
+        case WFPPEND_MODE_COMPLETE_AT_ONCE:
             ok_eq_long(MissingCompletionHandle, 0L);
             ok_eq_hex(PendStatus, STATUS_SUCCESS);
             /* FwpsCompleteOperation0 makes the engine reauthorize, with the flag set */

@@ -357,6 +357,11 @@ START_TEST(WfpPend)
     ok_eq_int(Result, 0);
     CheckMode(WFPPEND_MODE_OPERATION_REAUTH);
 
+    /* Completed before the callout returned: the connection still waits for nothing more */
+    Result = TryConnect(Listener, WFPPEND_MODE_COMPLETE_AT_ONCE, &Elapsed);
+    ok_eq_int(Result, 0);
+    CheckMode(WFPPEND_MODE_COMPLETE_AT_ONCE);
+
     /* Inbound: the SYN is absorbed, the completion is applied when it is retransmitted */
     Result = TryConnect(Listener, WFPPEND_MODE_INBOUND_OPERATION, &Elapsed);
     ok_eq_int(Result, 0);

@@ -1151,6 +1151,168 @@ TestHkdfKeyLifetime(VOID)
     ok_eq_hex(Status, STATUS_SUCCESS);
 }
 
+/*
+ * Regression for the removal of the key mutex from the GCM paths. A provider
+ * opened with BCRYPT_PROV_DISPATCH may be used at DISPATCH_LEVEL, which is
+ * what a driver datapath does. While the GCM paths took a FAST_MUTEX this
+ * bugchecked on the first call; it has to run clean now.
+ *
+ * The results are collected at DISPATCH_LEVEL and only checked after the IRQL
+ * is lowered, because the test macros are not safe to run up there.
+ */
+static VOID
+TestAesGcmAtDispatchLevel(VOID)
+{
+    static const UCHAR Key128[16] =
+    {
+        0xfe, 0xff, 0xe9, 0x92, 0x86, 0x65, 0x73, 0x1c,
+        0x6d, 0x6a, 0x8f, 0x94, 0x67, 0x30, 0x83, 0x08
+    };
+    static const UCHAR Nonce[12] =
+    {
+        0xca, 0xfe, 0xba, 0xbe, 0xfa, 0xce, 0xdb, 0xad,
+        0xde, 0xca, 0xf8, 0x88
+    };
+    static const UCHAR Plain16[16] =
+    {
+        0xd9, 0x31, 0x32, 0x25, 0xf8, 0x84, 0x06, 0xe5,
+        0xa5, 0x59, 0x09, 0xc5, 0xaf, 0xf5, 0x26, 0x9a
+    };
+    static const UCHAR Cipher16[16] =
+    {
+        0x42, 0x83, 0x1e, 0xc2, 0x21, 0x77, 0x74, 0x24,
+        0x4b, 0x72, 0x21, 0xb7, 0x84, 0xd0, 0xd4, 0x9c
+    };
+    BCRYPT_AUTHENTICATED_CIPHER_MODE_INFO ModeInfo;
+    BCRYPT_ALG_HANDLE Algorithm = NULL;
+    BCRYPT_KEY_HANDLE Key = NULL;
+    UCHAR Tag[16], Nonce2[12], Output[16], Plain[16];
+    ULONG EncSize = 0, DecSize = 0;
+    NTSTATUS EncStatus, DecStatus;
+    KIRQL OldIrql, SeenIrql;
+    NTSTATUS Status;
+
+    Status = BCryptOpenAlgorithmProvider(&Algorithm, BCRYPT_AES_ALGORITHM, NULL,
+                                         BCRYPT_PROV_DISPATCH);
+    ok_eq_hex(Status, STATUS_SUCCESS);
+    if (!NT_SUCCESS(Status))
+        return;
+    Status = BCryptSetProperty(Algorithm, BCRYPT_CHAINING_MODE,
+                               (PUCHAR)BCRYPT_CHAIN_MODE_GCM,
+                               sizeof(BCRYPT_CHAIN_MODE_GCM), 0);
+    ok_eq_hex(Status, STATUS_SUCCESS);
+    Status = BCryptGenerateSymmetricKey(Algorithm, &Key, NULL, 0,
+                                        (PUCHAR)Key128, sizeof(Key128), 0);
+    ok_eq_hex(Status, STATUS_SUCCESS);
+    if (NT_SUCCESS(Status))
+    {
+        RtlZeroMemory(&ModeInfo, sizeof(ModeInfo));
+        ModeInfo.cbSize = sizeof(ModeInfo);
+        ModeInfo.dwInfoVersion = BCRYPT_AUTHENTICATED_CIPHER_MODE_INFO_VERSION;
+        RtlCopyMemory(Nonce2, Nonce, sizeof(Nonce2));
+        ModeInfo.pbNonce = Nonce2;
+        ModeInfo.cbNonce = sizeof(Nonce2);
+        ModeInfo.pbTag = Tag;
+        ModeInfo.cbTag = sizeof(Tag);
+
+        KeRaiseIrql(DISPATCH_LEVEL, &OldIrql);
+        SeenIrql = KeGetCurrentIrql();
+        EncStatus = BCryptEncrypt(Key, (PUCHAR)Plain16, sizeof(Plain16),
+                                  &ModeInfo, NULL, 0, Output, sizeof(Output),
+                                  &EncSize, 0);
+        DecStatus = BCryptDecrypt(Key, Output, sizeof(Output), &ModeInfo,
+                                  NULL, 0, Plain, sizeof(Plain), &DecSize, 0);
+        KeLowerIrql(OldIrql);
+
+        ok_eq_hex(SeenIrql, DISPATCH_LEVEL);
+        ok_eq_hex(EncStatus, STATUS_SUCCESS);
+        ok_eq_ulong(EncSize, (ULONG)sizeof(Output));
+        CheckBytes("GCM encrypt at DISPATCH_LEVEL", Output, Cipher16, sizeof(Output));
+        ok_eq_hex(DecStatus, STATUS_SUCCESS);
+        ok_eq_ulong(DecSize, (ULONG)sizeof(Plain));
+        CheckBytes("GCM decrypt at DISPATCH_LEVEL", Plain, Plain16, sizeof(Plain));
+
+        Status = BCryptDestroyKey(Key);
+        ok_eq_hex(Status, STATUS_SUCCESS);
+    }
+    Status = BCryptCloseAlgorithmProvider(Algorithm, 0);
+    ok_eq_hex(Status, STATUS_SUCCESS);
+}
+
+/*
+ * The two caller errors on the HKDF derive path: RFC 5869 caps the expand step
+ * at 255 * HashLen octets, and a repeated info buffer is a caller mistake
+ * rather than something to resolve by position.
+ */
+static VOID
+TestHkdfCallerErrors(VOID)
+{
+    static const UCHAR Ikm[22] =
+    {
+        0x0b, 0x0b, 0x0b, 0x0b, 0x0b, 0x0b, 0x0b, 0x0b,
+        0x0b, 0x0b, 0x0b, 0x0b, 0x0b, 0x0b, 0x0b, 0x0b,
+        0x0b, 0x0b, 0x0b, 0x0b, 0x0b, 0x0b
+    };
+    static const UCHAR Info[4] = { 0xf0, 0xf1, 0xf2, 0xf3 };
+    /* SHA-256: 255 * 32 = 8160 is the most HKDF can produce. */
+    static UCHAR TooMuch[8160 + 1];
+    BCryptBufferDesc Description;
+    BCryptBuffer Buffers[2];
+    BCRYPT_ALG_HANDLE Algorithm = NULL;
+    BCRYPT_KEY_HANDLE Key = NULL;
+    ULONG ResultSize;
+    NTSTATUS Status;
+
+    Status = BCryptOpenAlgorithmProvider(&Algorithm, BCRYPT_HKDF_ALGORITHM, NULL, 0);
+    ok_eq_hex(Status, STATUS_SUCCESS);
+    if (!NT_SUCCESS(Status))
+        return;
+    Status = BCryptGenerateSymmetricKey(Algorithm, &Key, NULL, 0,
+                                        (PUCHAR)Ikm, sizeof(Ikm), 0);
+    ok_eq_hex(Status, STATUS_SUCCESS);
+    if (NT_SUCCESS(Status))
+    {
+        Status = BCryptSetProperty(Key, BCRYPT_HKDF_HASH_ALGORITHM,
+                                   (PUCHAR)BCRYPT_SHA256_ALGORITHM,
+                                   sizeof(BCRYPT_SHA256_ALGORITHM), 0);
+        ok_eq_hex(Status, STATUS_SUCCESS);
+        Status = BCryptSetProperty(Key, BCRYPT_HKDF_PRK_AND_FINALIZE, NULL, 0, 0);
+        ok_eq_hex(Status, STATUS_SUCCESS);
+
+        /* Exactly the cap must still work. */
+        Buffers[0].BufferType = KDF_HKDF_INFO;
+        Buffers[0].cbBuffer = sizeof(Info);
+        Buffers[0].pvBuffer = (PVOID)Info;
+        Description.ulVersion = BCRYPTBUFFER_VERSION;
+        Description.cBuffers = 1;
+        Description.pBuffers = Buffers;
+        ResultSize = 0;
+        Status = BCryptKeyDerivation(Key, &Description, TooMuch, 8160,
+                                     &ResultSize, 0);
+        ok_eq_hex(Status, STATUS_SUCCESS);
+        ok_eq_ulong(ResultSize, 8160UL);
+
+        /* One octet more than RFC 5869 allows is the caller's error. */
+        Status = BCryptKeyDerivation(Key, &Description, TooMuch, sizeof(TooMuch),
+                                     &ResultSize, 0);
+        ok_eq_hex(Status, STATUS_INVALID_PARAMETER);
+
+        /* A repeated info buffer must be reported, not resolved by position. */
+        Buffers[1].BufferType = KDF_HKDF_INFO;
+        Buffers[1].cbBuffer = sizeof(Info);
+        Buffers[1].pvBuffer = (PVOID)Info;
+        Description.cBuffers = 2;
+        Status = BCryptKeyDerivation(Key, &Description, TooMuch, 32,
+                                     &ResultSize, 0);
+        ok_eq_hex(Status, STATUS_INVALID_PARAMETER);
+
+        Status = BCryptDestroyKey(Key);
+        ok_eq_hex(Status, STATUS_SUCCESS);
+    }
+    Status = BCryptCloseAlgorithmProvider(Algorithm, 0);
+    ok_eq_hex(Status, STATUS_SUCCESS);
+}
+
 START_TEST(KsecBcrypt)
 {
     LONG SuccessesBefore = ResultBuffer->Successes;
@@ -1165,6 +1327,8 @@ START_TEST(KsecBcrypt)
     TestAesGcmModeSetOnKeyHandle();
     TestAesGcmEmptyPayload();
     TestHkdfKeyLifetime();
+    TestAesGcmAtDispatchLevel();
+    TestHkdfCallerErrors();
     TestKdf(BCRYPT_PBKDF2_ALGORITHM, FALSE);
     TestKdf(Sp800108Algorithm, TRUE);
     TestRandom();

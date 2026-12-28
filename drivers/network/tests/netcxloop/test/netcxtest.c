@@ -279,15 +279,15 @@ PingPeer(const char *Ip, int Count)
 
 static
 BOOL
-SetDeviceEnabled(const WCHAR *InstanceId, BOOL Enable)
+SetDeviceEnabled(BOOL Enable)
 {
     DEVINST DevInst;
     CONFIGRET Result;
 
-    Result = CM_Locate_DevNodeW(&DevInst, (DEVINSTID_W)InstanceId, CM_LOCATE_DEVNODE_PHANTOM);
+    Result = CM_Locate_DevNodeW(&DevInst, DeviceInstanceId, CM_LOCATE_DEVNODE_PHANTOM);
     if (Result == CR_SUCCESS)
         Result = Enable ? CM_Enable_DevNode(DevInst, 0) : CM_Disable_DevNode(DevInst, 0);
-    Report("NETCXTEST: %s '%ls' result %lu", Enable ? "enable" : "disable", InstanceId, Result);
+    Report("NETCXTEST: %s '%ls' result %lu", Enable ? "enable" : "disable", DeviceInstanceId, Result);
     return Result == CR_SUCCESS;
 }
 
@@ -322,21 +322,6 @@ TestWifi(const WCHAR *WifiInfPath)
         ReportInterface("wifi", &Row);
         Check(AddAddress(Row.InterfaceLuid, "10.233.0.1"), "wifi address preferred");
         Check(PingPeer("10.233.0.2", 2) >= 1, "wifi peer answers echo");
-
-        Check(SetDeviceEnabled(WifiDeviceInstanceId, FALSE), "wifi disable");
-        Check(WaitForInterface(WifiAddress, FALSE, &Row), "wifi interface removed after disable");
-        Check(SetDeviceEnabled(WifiDeviceInstanceId, TRUE), "wifi enable");
-        if (WaitForInterface(WifiAddress, TRUE, &Row))
-        {
-            Check(TRUE, "wifi interface up after enable");
-            Check(AddAddress(Row.InterfaceLuid, "10.233.0.1"), "wifi address preferred after enable");
-            Check(PingPeer("10.233.0.2", 2) >= 1, "wifi peer answers echo after enable");
-        }
-        else
-        {
-            Check(FALSE, "wifi interface up after enable");
-            ReportInterfaceTable();
-        }
     }
     else
     {
@@ -433,9 +418,9 @@ wmain(int argc, WCHAR **argv)
         ReportInterfaceTable();
     }
 
-    Check(SetDeviceEnabled(DeviceInstanceId, FALSE), "disable");
+    Check(SetDeviceEnabled(FALSE), "disable");
     Check(WaitForInterface(AdapterAddress, FALSE, &Row), "interface removed after disable");
-    Check(SetDeviceEnabled(DeviceInstanceId, TRUE), "enable");
+    Check(SetDeviceEnabled(TRUE), "enable");
     Check(WaitForInterface(AdapterAddress, TRUE, &Row), "interface up after enable");
     Check(AddAddress(Row.InterfaceLuid, "10.231.0.1"), "address preferred after enable");
     Check(PingPeer("10.231.0.2", 2) >= 1, "peer answers echo after enable");

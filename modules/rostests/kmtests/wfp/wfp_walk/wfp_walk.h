@@ -19,6 +19,10 @@
 #define WFPWALK_CASE_TWO_PENDS  4   /* high pends the operation and mid pends it again; the worker
                                        completes high's, then mid's 1.5 s later */
 
+#define WFPWALK_CASE_UNREGISTER_MID 5 /* as WFPWALK_CASE_TWO_PENDS, but mid's callout is unregistered
+                                         instead of completing its pend; the worker completes it 5 s
+                                         later if it still can */
+
 #define WFPWALK_SERVER_PORT     47361
 #define WFPWALK_UDP_PORT        47362   /* a datagram to it: the contexts at the UDP ALE layers */
 

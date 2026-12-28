@@ -39,8 +39,8 @@ static UINT64 WfpLastSessionId;
 static LIST_ENTRY WfpProviders = { &WfpProviders, &WfpProviders };
 static LIST_ENTRY WfpSubLayers = { &WfpSubLayers, &WfpSubLayers };
 static LIST_ENTRY WfpFilters = { &WfpFilters, &WfpFilters };
-/* Classifications collecting in more than one round, under WfpLock: a commit waits for none */
-static LONG WfpCollectPins;
+/* Under WfpLock: classifications collecting in more than one round, and commits waiting for none */
+static LONG WfpCollectPins, WfpCommitsWaiting;
 static WFP_SUBLAYER WfpUniversalSubLayer;
 static KSEMAPHORE WfpTransactionLock;
 static LONG WfpInitState;
@@ -366,27 +366,33 @@ WfpWaitForCallout(
     }
 }
 
-
-/* WfpLock, taken when no classification is between two collection rounds: a commit waits, so
-   that a classification collecting in rounds sees one committed set of filters. A pin lasts
-   only the access checks of one round, so this waits microseconds. PASSIVE_LEVEL. */
+/* WfpLock, once no classification holds a collection pin; new ones wait meanwhile. The pins
+   held last only their access checks: this waits a few clock ticks. PASSIVE_LEVEL. */
 static
 VOID
 WfpAcquireLockUnpinned(
     _Out_ PKIRQL OldIrql)
 {
-    LARGE_INTEGER Delay;
+    BOOLEAN Waiting = FALSE;
 
-    Delay.QuadPart = -10 * 10;
     for (;;)
     {
         KeAcquireSpinLock(&WfpLock, OldIrql);
         if (WfpCollectPins == 0)
         {
+            if (Waiting)
+            {
+                WfpCommitsWaiting--;
+            }
             return;
         }
+        if (!Waiting)
+        {
+            Waiting = TRUE;
+            WfpCommitsWaiting++;
+        }
         KeReleaseSpinLock(&WfpLock, *OldIrql);
-        KeDelayExecutionThread(KernelMode, FALSE, &Delay);
+        WfpDelay();
     }
 }
 
@@ -2675,6 +2681,13 @@ WfpClassifyEx(
     for (;;)
     {
         KeAcquireSpinLock(&WfpLock, &OldIrql);
+        while (!Rescan && WfpCommitsWaiting != 0 && EntryIrql == PASSIVE_LEVEL)
+        {
+            /* A commit waits for the pins to go: take none before it is done */
+            KeReleaseSpinLock(&WfpLock, OldIrql);
+            WfpDelay();
+            KeAcquireSpinLock(&WfpLock, &OldIrql);
+        }
         if (Resume != NULL && IsListEmpty(&Resume->Link))
         {
             KeReleaseSpinLock(&WfpLock, OldIrql);

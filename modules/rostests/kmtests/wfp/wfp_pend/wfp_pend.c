@@ -877,7 +877,7 @@ TestTeardown(VOID)
         Status = FwpmEngineClose0(EngineHandle);
         ok_eq_hex(Status, STATUS_SUCCESS);
         EngineHandle = NULL;
-        /* Cancels whatever is still pended: the waiting connect fails closed */
+        /* A classify still pended fails closed; an operation still waits for its endpoint to close */
         if (ConnectCalloutId != 0)
         {
             Status = FwpsCalloutUnregisterById0(ConnectCalloutId);
@@ -965,7 +965,8 @@ TestMessageHandler(
             }
             break;
         case IOCTL_WFPPEND_UNREGISTER:
-            /* The connect callout goes away with a context still pended: it fails closed */
+            /* The connect callout goes away with an operation still pended: it waits for the late
+               completion (as on Windows 11 26100) */
             ok_eq_hex(FwpsCalloutUnregisterById0(ConnectCalloutId), STATUS_SUCCESS);
             ConnectCalloutId = 0;
             break;

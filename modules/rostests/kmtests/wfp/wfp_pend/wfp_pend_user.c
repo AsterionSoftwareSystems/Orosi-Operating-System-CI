@@ -472,8 +472,9 @@ START_TEST(WfpPend)
         closesocket(Job.Socket);
     }
 
-    /* Never completed, and the callout is unregistered: the connect fails closed, and a late
-       completion of the stale context changes nothing */
+    /* Not completed, and the callout is unregistered: the connect still waits (as on Windows 11
+       26100); the late completion reauthorizes it, and with the callout gone the filter permits
+       (FWPM_FILTER_FLAG_PERMIT_IF_CALLOUT_UNREGISTERED) */
     SetMode(WFPPEND_MODE_NEVER);
     Job.Socket = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
     Thread = CreateThread(NULL, 0, ConnectThread, &Job, 0, NULL);
@@ -484,17 +485,18 @@ START_TEST(WfpPend)
         Stale = CheckMode(WFPPEND_MODE_NEVER);
         ok(Stale != 0, "no pended handle\n");
         ok_eq_int(KmtSendToDriver(IOCTL_WFPPEND_UNREGISTER), ERROR_SUCCESS);
-        ok_eq_int(WaitForSingleObject(Thread, 5000), WAIT_OBJECT_0);
-        ok(Job.Result != 0, "connect succeeded although the pended context was never completed\n");
-        CloseHandle(Thread);
+        ok_eq_int(WaitForSingleObject(Thread, 1000), WAIT_TIMEOUT);
         Length = 0;
         Error = KmtSendBufferToDriver(IOCTL_WFPPEND_LATE, &Stale, sizeof(Stale), &Length);
         ok_eq_int(Error, ERROR_SUCCESS);
+        ok_eq_int(WaitForSingleObject(Thread, 5000), WAIT_OBJECT_0);
+        ok(Job.Result == 0, "connect failed after the late completion (error %d)\n", Job.Error);
+        CloseHandle(Thread);
     }
     closesocket(Job.Socket);
 
     /* With the callout gone the filter permits (FWPM_FILTER_FLAG_PERMIT_IF_CALLOUT_UNREGISTERED):
-       nothing of the cancelled context was left behind */
+       nothing of the completed context was left behind */
     Result = TryConnect(Listener, WFPPEND_MODE_NONE, &Elapsed);
     ok_eq_int(Result, 0);
 

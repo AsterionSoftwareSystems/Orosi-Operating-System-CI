@@ -2,7 +2,8 @@
  * PROJECT:     LiberNT kernel-mode tests
  * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
  * PURPOSE:     WFP boot-time filters: the rules for the boot-time store, through the
- *              reload hook of test images (a release image must reject it)
+ *              reload hook of test images (a release image must reject it). A reload replaces
+ *              the boot set of the running system until the next boot: test images only.
  * COPYRIGHT:   Copyright 2026 LeewayOpenSoftware
  */
 
@@ -244,6 +245,19 @@ TestReload(
     CheckResult(Device, TRUE, WFP_BOOT_SYNTHETIC, 3, 0, 6, __LINE__);
     ok(!FilterExists(Engine, &Good), "the good filter is still loaded\n");
     CheckSynthetic(Engine, TRUE, __LINE__);
+
+    /* A single value too large for the whole store is refused like any oversized value: the
+       store is unusable, not an empty policy */
+    CreateStore(1, TRUE);
+    Large = HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, 4 * 1024 * 1024 + 1);
+    ok(Large != NULL, "out of memory\n");
+    if (Large != NULL)
+    {
+        SetFilterValue(L"huge", REG_BINARY, Large, 4 * 1024 * 1024 + 1);
+        HeapFree(GetProcessHeap(), 0, Large);
+        CheckResult(Device, TRUE, WFP_BOOT_SYNTHETIC, 1, 0, 6, __LINE__);
+        CheckSynthetic(Engine, TRUE, __LINE__);
+    }
 
     /* No store again: the boot filters are all removed */
     DeleteStore();

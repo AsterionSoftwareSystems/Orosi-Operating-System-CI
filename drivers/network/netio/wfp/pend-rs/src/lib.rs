@@ -147,11 +147,17 @@ struct Entry {
     /// An operation: the pends still to be completed (callouts of the classification that pended
     /// it may pend it again).
     pends: u8,
+    /// The callouts that pended the operation again (0 = none), so that unregistering any callout
+    /// that pended it cancels it.
+    others: [u32; MAX_OTHER_PENDS],
     /// Opaque engine state carried from the classification that pended to the one that resumes
     /// it (the verdicts completed so far). Only the engine reads or writes it, while it holds
     /// the entry.
     resume: [u64; RESUME_WORDS],
 }
+
+/// Callouts besides the first that may pend one operation.
+pub const MAX_OTHER_PENDS: usize = 3;
 
 /// Words of `Entry::resume`.
 pub const RESUME_WORDS: usize = 16;
@@ -171,6 +177,7 @@ const EMPTY: Entry = Entry {
     attached: 0,
     sealed: 0,
     pends: 0,
+    others: [0; MAX_OTHER_PENDS],
     resume: [0; RESUME_WORDS],
 };
 
@@ -491,23 +498,28 @@ pub unsafe extern "C" fn wfp_pend_operation(
     handle
 }
 
-/// `FwpsPendOperation0` by another callout of the classification that pended the operation: the
-/// operation waits for one more completion, with the same handle. Refused unless it is still
-/// pended.
+/// `FwpsPendOperation0` by another callout (`callout_id`) of the classification that pended the
+/// operation: the operation waits for one more completion, with the same handle, and is cancelled
+/// if that callout goes away. Refused unless it is still pended, and when `MAX_OTHER_PENDS`
+/// callouts already pended it again.
 ///
 /// # Safety
 /// See `view`.
 #[no_mangle]
-pub unsafe extern "C" fn wfp_pend_operation_again(table: *mut u8, handle: u64) -> i32 {
+pub unsafe extern "C" fn wfp_pend_operation_again(table: *mut u8, handle: u64, callout_id: u32) -> i32 {
     let mut t = match view(table) {
         Some(t) => t,
         None => return STATUS_INVALID_PARAMETER,
     };
     match t.lookup(handle) {
-        Some(e) if e.kind == KIND_OPERATION && e.state == STATE_PENDED && e.pends < u8::MAX => {
-            e.pends = e.pends.wrapping_add(1);
-            STATUS_SUCCESS
-        }
+        Some(e) if e.kind == KIND_OPERATION && e.state == STATE_PENDED => match e.others.iter_mut().find(|c| **c == 0) {
+            Some(slot) => {
+                *slot = callout_id;
+                e.pends = e.pends.wrapping_add(1);
+                STATUS_SUCCESS
+            }
+            None => STATUS_FWP_CANNOT_PEND,
+        },
         Some(_) => STATUS_FWP_CANNOT_PEND,
         None => STATUS_INVALID_HANDLE,
     }
@@ -795,7 +807,7 @@ pub unsafe extern "C" fn wfp_pend_cancel(
         }
         let hit = match selector {
             CANCEL_BY_ENDPOINT => e.key.endpoint_id == id,
-            CANCEL_BY_CALLOUT => e.key.callout_id as u64 == id,
+            CANCEL_BY_CALLOUT => e.key.callout_id as u64 == id || e.others.iter().any(|c| *c != 0 && *c as u64 == id),
             _ => false,
         };
         if !hit {
@@ -1276,7 +1288,7 @@ mod tests {
         unsafe {
             let h = operation(t, &key(1, 9), 0, 0);
             assert_eq!(wfp_pend_attach_waiter(t, h, 0x10), STATUS_SUCCESS);
-            assert_eq!(wfp_pend_operation_again(t, h), STATUS_SUCCESS);
+            assert_eq!(wfp_pend_operation_again(t, h, 11), STATUS_SUCCESS);
             let mut w = 0usize;
             assert_eq!(complete(t, h, KIND_OPERATION, ACTION_REAUTHORIZE, 0, 1, &mut w), STATUS_PENDING);
             assert_eq!(w, 0);
@@ -1298,14 +1310,47 @@ mod tests {
         let mut b = Buf::new(4);
         let t = b.ptr();
         unsafe {
-            assert_eq!(wfp_pend_operation_again(t, 0x1234_0001), STATUS_INVALID_HANDLE);
+            assert_eq!(wfp_pend_operation_again(t, 0x1234_0001, 11), STATUS_INVALID_HANDLE);
             let c = acquire(t, &key(1, 9));
-            assert_eq!(wfp_pend_operation_again(t, c), STATUS_FWP_CANNOT_PEND);
+            assert_eq!(wfp_pend_operation_again(t, c, 11), STATUS_FWP_CANNOT_PEND);
             let h = operation(t, &key(2, 9), 0, 0);
             assert_eq!(wfp_pend_attach_waiter(t, h, 0x10), STATUS_SUCCESS);
             let mut w = 0usize;
             assert_eq!(complete(t, h, KIND_OPERATION, ACTION_REAUTHORIZE, 0, 1, &mut w), STATUS_SUCCESS);
-            assert_eq!(wfp_pend_operation_again(t, h), STATUS_FWP_CANNOT_PEND);
+            assert_eq!(wfp_pend_operation_again(t, h, 11), STATUS_FWP_CANNOT_PEND);
+        }
+    }
+
+    /// At most MAX_OTHER_PENDS callouts pend an operation again.
+    #[test]
+    fn operation_again_is_bounded() {
+        let mut b = Buf::new(2);
+        let t = b.ptr();
+        unsafe {
+            let h = operation(t, &key(1, 9), 0, 0);
+            for c in 0..MAX_OTHER_PENDS as u32 {
+                assert_eq!(wfp_pend_operation_again(t, h, 11 + c), STATUS_SUCCESS);
+            }
+            assert_eq!(wfp_pend_operation_again(t, h, 20), STATUS_FWP_CANNOT_PEND);
+        }
+    }
+
+    /// Unregistering the first or a later callout that pended an operation cancels it.
+    #[test]
+    fn cancel_by_any_callout_that_pended() {
+        for (gone, other) in [(9u64, 0usize), (11u64, 1usize)] {
+            let mut b = Buf::new(2);
+            let t = b.ptr();
+            unsafe {
+                let h = operation(t, &key(1, 9), 0, 0);
+                assert_eq!(wfp_pend_attach_waiter(t, h, 0x10), STATUS_SUCCESS);
+                assert_eq!(wfp_pend_operation_again(t, h, 11), STATUS_SUCCESS);
+                let mut cookies = [0usize; 4];
+                assert_eq!(wfp_pend_cancel(t, CANCEL_BY_CALLOUT, 12, cookies.as_mut_ptr(), 4), 0);
+                assert_eq!(wfp_pend_cancel(t, CANCEL_BY_CALLOUT, gone, cookies.as_mut_ptr(), 4), 1, "{}", other);
+                assert_eq!(cookies[0], 0x10);
+                assert_eq!(state(t, h), STATUS_CANCELLED);
+            }
         }
     }
 
@@ -1317,7 +1362,7 @@ mod tests {
         unsafe {
             let h = operation(t, &key(1, 9), 0, 0);
             assert_eq!(wfp_pend_attach_waiter(t, h, 0x10), STATUS_SUCCESS);
-            assert_eq!(wfp_pend_operation_again(t, h), STATUS_SUCCESS);
+            assert_eq!(wfp_pend_operation_again(t, h, 11), STATUS_SUCCESS);
             let mut cookies = [0usize; 4];
             assert_eq!(wfp_pend_cancel(t, CANCEL_BY_ENDPOINT, 1, cookies.as_mut_ptr(), 4), 1);
             assert_eq!(cookies[0], 0x10);

@@ -96,6 +96,12 @@ RunCase(
                   (ULONG)Trace.Events[Index].Status);
             continue;
         }
+        if (Trace.Events[Index].Result == WFPWALK_RESULT_CONTEXT)
+        {
+            trace("WfpWalk %s: #%lu context probe, layer %lu context %s\n",
+                  Name, Index, Trace.Events[Index].LayerId, Trace.Events[Index].Flags ? "set" : "NULL");
+            continue;
+        }
         trace("WfpWalk %s: #%lu %-11s layer %lu flags 0x%08lx reauthorize %s -> %s status 0x%08lx\n",
               Name, Index, WhichName(Trace.Events[Index].Which), Trace.Events[Index].LayerId,
               Trace.Events[Index].Flags,

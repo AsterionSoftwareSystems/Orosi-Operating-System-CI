@@ -21,11 +21,14 @@
 #define WFPWALK_MID             2   /* recorder, middle sublayer */
 #define WFPWALK_LOW             3   /* recorder, lowest sublayer */
 #define WFPWALK_COMPLETION      4   /* not a callout: the worker completed the pended context */
+#define WFPWALK_CONTEXT         5   /* inspection callout at another ALE layer: records the context */
 
 #define WFPWALK_RESULT_PENDED   0x1000  /* the high callout pended (absorbed) */
 #define WFPWALK_RESULT_ACQUIRE  0x2000  /* FwpsAcquireClassifyHandle0 was called: Flags is 1 when the
                                            classify context was not NULL, Status its result */
 
+#define WFPWALK_RESULT_CONTEXT  0x3000  /* WFPWALK_CONTEXT was called: Flags is 1 when the classify
+                                           context was not NULL */
 #define WFPWALK_MAX_EVENTS      32
 
 typedef struct _WFPWALK_EVENT

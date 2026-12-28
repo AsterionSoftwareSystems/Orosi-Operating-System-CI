@@ -36,6 +36,7 @@ static NTSTATUS AcquireStatus, PendStatus, BogusOperationStatus, BogusClassifySt
 static NTSTATUS NullOutStatus, ProbeAcquireStatus;
 static volatile LONG InReauth;
 static UINT64 PendedClassify;
+static UINT64 PendedFilterId;
 static HANDLE PendedOperation;
 static UINT64 LastHandle;
 static UINT64 LateHandle, LateFilterId;
@@ -104,6 +105,22 @@ WorkerRoutine(
                 FwpsCompleteOperation0(PendedOperation, NULL);
                 break;
 
+            case WFPPEND_MODE_PEND_MIXED:
+                if (PendedFilterId == BlockFilterId)
+                {
+                    RtlZeroMemory(&Out, sizeof(Out));
+                    Out.actionType = FWP_ACTION_BLOCK;
+                    Out.rights = 0;
+                    FwpsCompleteClassify0(PendedClassify, 0, &Out);
+                }
+                else
+                {
+                    /* No verdict: the engine is to reauthorize */
+                    FwpsCompleteClassify0(PendedClassify, 0, NULL);
+                }
+                FwpsReleaseClassifyHandle0(PendedClassify);
+                break;
+
             case WFPPEND_MODE_PEND_LATE:
                 /* classifyFn returned long ago: nobody would read this verdict */
                 RtlZeroMemory(&Out, sizeof(Out));
@@ -161,6 +178,7 @@ PendClassify(
     Out->actionType = FWP_ACTION_BLOCK;
     Out->flags |= FWPS_CLASSIFY_OUT_FLAG_ABSORB;
     PendedClassify = Handle;
+    PendedFilterId = Filter->filterId;
     LastHandle = Handle;
     if (Mode == WFPPEND_MODE_RELEASE_FIRST)
     {
@@ -294,6 +312,7 @@ ConnectClassify(
         case WFPPEND_MODE_CLASSIFY_PERMIT:
         case WFPPEND_MODE_CLASSIFY_BLOCK:
         case WFPPEND_MODE_RELEASE_FIRST:
+        case WFPPEND_MODE_PEND_MIXED:
             PendClassify(ClassifyContext, Filter, Out, TRUE);
             break;
         case WFPPEND_MODE_COMPLETE_AT_ONCE:
@@ -663,6 +682,13 @@ Check(
             /* The completed verdict stands in for this callout: it is not asked again */
             ok_eq_long(Reauthorizations, 0L);
             ok(Classifies >= 1, "Classifies %ld\n", Classifies);
+            break;
+        case WFPPEND_MODE_PEND_MIXED:
+            /* The main filter's pend under a BLOCK it may not override was given up: nothing
+               reauthorized the operation */
+            ok_eq_hex(PendStatus, STATUS_SUCCESS);
+            ok_eq_long(Reauthorizations, 0L);
+            ok(Classifies >= 2, "Classifies %ld\n", Classifies);
             break;
         case WFPPEND_MODE_UDP:
             ok_eq_hex(AcquireStatus, STATUS_SUCCESS);

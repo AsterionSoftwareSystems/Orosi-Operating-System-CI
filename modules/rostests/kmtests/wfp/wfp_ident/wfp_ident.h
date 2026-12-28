@@ -33,6 +33,9 @@
 #define WFPIDENT_USER_REMOTE_USER       8   /* Everyone granted on ALE_REMOTE_USER_ID, which has no value: no match */
 #define WFPIDENT_USER_REMOTE_AND_BLOCK  9   /* the same and a plain BLOCK beside it: blocked, in every mode */
 #define WFPIDENT_USER_SD_ON_PORT        10  /* a descriptor compared with a port: refused */
+#define WFPIDENT_USER_WINDOW            11  /* more absent-SID filters than one collection holds: no match */
+#define WFPIDENT_USER_WINDOW_AND_BLOCK  12  /* the same and a plain BLOCK below them: blocked */
+#define WFPIDENT_WINDOW_FILTERS         70
 
 /* What a classification saw, one record per case */
 #define WFPIDENT_TCP_CONNECT 0

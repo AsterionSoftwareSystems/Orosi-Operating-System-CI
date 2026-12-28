@@ -40,12 +40,19 @@ ResultName(
         case WFPWALK_RESULT_LOWER_PEND: return "pend again";
         case WFPWALK_RESULT_REDIRECT: return "redirect probe acted (flags: its action)";
         case WFPWALK_RESULT_BIND: return "bind";
+        case WFPWALK_RESULT_RIGHTS: return "rights on entry (flags)";
+        case WFPWALK_RESULT_WRITABLE: return "writable layer data (flags 1: applied)";
+        case WFPWALK_RESULT_STATE: return "redirect state (flags; status 1: records given)";
+        case WFPWALK_RESULT_HARD_BLOCK: return "hard block filter added";
         case 0: return "-";
         case 0x1001: return "BLOCK";
         case 0x1002: return "PERMIT";
         default: return "?";
     }
 }
+
+/* WFPWALK_CASE_REDIRECT_WRITE: where the redirected connection goes */
+static SOCKET RedirectListener = INVALID_SOCKET;
 
 static
 VOID
@@ -84,11 +91,31 @@ RunCase(
     Error = Result ? WSAGetLastError() : 0;
     Elapsed = GetTickCount() - Start;
 
+    if (Case == WFPWALK_CASE_REDIRECT_WRITE)
+    {
+        struct sockaddr_in Peer;
+        int PeerLength = sizeof(Peer);
+
+        RtlZeroMemory(&Peer, sizeof(Peer));
+        getpeername(Client, (struct sockaddr *)&Peer, &PeerLength);
+        trace("WfpWalk %s: the client's peer is port %u\n", Name, ntohs(Peer.sin_port));
+    }
     FD_ZERO(&Set);
     FD_SET(Listener, &Set);
-    if (Result == 0 && select(0, &Set, NULL, NULL, &Timeout) == 1)
+    if (Case == WFPWALK_CASE_REDIRECT_WRITE && RedirectListener != INVALID_SOCKET)
     {
-        Accepted = accept(Listener, NULL, NULL);
+        FD_SET(RedirectListener, &Set);
+    }
+    if (Result == 0 && select(0, &Set, NULL, NULL, &Timeout) >= 1)
+    {
+        SOCKET Ready = FD_ISSET(Listener, &Set) ? Listener : RedirectListener;
+
+        if (Case == WFPWALK_CASE_REDIRECT_WRITE)
+        {
+            trace("WfpWalk %s: accepted on port %u\n", Name,
+                  Ready == Listener ? WFPWALK_SERVER_PORT : WFPWALK_REDIRECT_PORT);
+        }
+        Accepted = accept(Ready, NULL, NULL);
         if (Accepted != INVALID_SOCKET)
         {
             closesocket(Accepted);
@@ -148,7 +175,8 @@ RunCase(
     {
         ok(SawAcquire, "%s: the high callout did not try to acquire a classify handle\n", Name);
     }
-    if (Server->sin_addr.s_addr == htonl(INADDR_LOOPBACK))
+    /* A redirected connection is accepted on the other port, which has no probe */
+    if (Server->sin_addr.s_addr == htonl(INADDR_LOOPBACK) && Case != WFPWALK_CASE_REDIRECT_WRITE)
     {
         ok(SawAccept, "%s: no call at layer %lu\n", Name, (ULONG)WFPWALK_LAYER_TCP_RECV_ACCEPT);
     }
@@ -431,6 +459,25 @@ START_TEST(WfpWalk)
     RunCase(Listener, &Server, WFPWALK_CASE_REDIRECT_PEND, "redirect pend");
     RunCase(Listener, &Server, WFPWALK_CASE_REDIRECT_PEND_BLOCK, "redirect pend block");
     RunCase(Listener, &Server, WFPWALK_CASE_BIND_BLOCK, "bind block");
+
+    /* Question 10: a redirect. Can the callout at connect redirect change the remote port, where
+       does the connection go, does ALE_AUTH_CONNECT see the new port, and what redirect state do
+       the later classifications report for this driver's redirect handle? Under a hard BLOCK in
+       a higher sublayer at connect redirect, which rights does the callout get, can it pend,
+       and is the connect held? */
+    {
+        struct sockaddr_in Second = Server;
+
+        Second.sin_port = htons(WFPWALK_REDIRECT_PORT);
+        RedirectListener = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+        ok(bind(RedirectListener, (struct sockaddr *)&Second, sizeof(Second)) == 0, "bind failed: %d\n",
+           WSAGetLastError());
+        ok(listen(RedirectListener, 4) == 0, "listen failed: %d\n", WSAGetLastError());
+        RunCase(Listener, &Server, WFPWALK_CASE_REDIRECT_WRITE, "redirect write");
+        closesocket(RedirectListener);
+        RedirectListener = INVALID_SOCKET;
+    }
+    RunCase(Listener, &Server, WFPWALK_CASE_REDIRECT_HARD_BLOCK, "redirect hard block");
 
     /* Last, mid's callout is gone afterwards: the callout that pended the operation again is
        unregistered without completing (completion lines: flags 0x2 = unregistered, with its

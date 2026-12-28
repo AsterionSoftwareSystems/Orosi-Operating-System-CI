@@ -2614,7 +2614,8 @@ UINT64
 WfpStandingBlockToCarry(
     _In_ const WFP_CLASSIFY_CONTEXT *Context,
     _In_ UINT64 NewId,
-    _In_ BOOLEAN NewEnforced)
+    _In_ BOOLEAN NewEnforced,
+    _In_ BOOLEAN Enforcing)
 {
     PWFP_FILTER Previous, New;
     UINT64 Carry = NewId;
@@ -2627,7 +2628,7 @@ WfpStandingBlockToCarry(
     KeAcquireSpinLock(&WfpLock, &OldIrql);
     Previous = WfpFindClassifyFilterLocked(Context->Resume->StandingBlock);
     New = WfpFindClassifyFilterLocked(NewId);
-    if (Previous != NULL && (WfpModeEnforcing() || !WfpFilterIsPolicy(Previous)) &&
+    if (Previous != NULL && (Enforcing || !WfpFilterIsPolicy(Previous)) &&
         (!NewEnforced || New == NULL || WfpFilterPrecedes(New, Previous)))
     {
         Carry = Context->Resume->StandingBlock;
@@ -2980,8 +2981,8 @@ CalloutUnavailable:
 
         WfpReleaseCalloutContext(Callout, FlowContext);
 
-        /* Once an operation pended, its handle stays in the context (a callout below cannot
-           pend it again) but belongs to the callout that pended it */
+        /* Once an operation pended, its handle stays in the context (a callout below may only
+           add its own pend to it) but belongs to the callout that pended it */
         if (Context != NULL && Context->Handle != 0 && !Pended)
         {
             CalloutPended = WfpPendSealUnlessPended(Context->Handle);
@@ -3021,7 +3022,7 @@ CalloutUnavailable:
                     Context->StandingBlock =
                         WfpStandingBlockToCarry(Context,
                                                 (Enforcing || LastHardBlockId == 0) ? FilterIdBefore : LastHardBlockId,
-                                                HardBlockId != 0 || Enforcing);
+                                                HardBlockId != 0 || Enforcing, Enforcing);
                 }
                 /* The callout pended its verdict: the operation is absorbed until it completes, and
                    is then classified again with that verdict in place of this call. After a

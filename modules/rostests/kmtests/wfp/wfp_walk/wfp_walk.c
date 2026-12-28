@@ -122,6 +122,24 @@ WorkerRoutine(
         {
             Record(WFPWALK_COMPLETION, 0, 0, 0, STATUS_SUCCESS);
             FwpsCompleteOperation0(PendedOperation, NULL);
+            if (LowerOperation != NULL && Case == WFPWALK_CASE_UNREGISTER_MID)
+            {
+                NTSTATUS Status;
+
+                /* Does unregistering the callout end its pend (a completion line with flags 0x2
+                   and the unregister status), or does the connection wait for it */
+                Delay.QuadPart = -300 * 10000LL;
+                KeDelayExecutionThread(KernelMode, FALSE, &Delay);
+                Status = FwpsCalloutUnregisterById0(CalloutIds[1]);
+                Record(WFPWALK_COMPLETION, 0, 2, 0, Status);
+                if (NT_SUCCESS(Status))
+                {
+                    CalloutIds[1] = 0;
+                }
+                Delay.QuadPart = -5000 * 10000LL;
+                KeDelayExecutionThread(KernelMode, FALSE, &Delay);
+                Record(WFPWALK_COMPLETION, 0, 3, 0, STATUS_SUCCESS);
+            }
             if (LowerOperation != NULL)
             {
                 if (Case == WFPWALK_CASE_TWO_PENDS)
@@ -239,7 +257,7 @@ MidClassify(
     UNREFERENCED_PARAMETER(ClassifyContext);
     UNREFERENCED_PARAMETER(Filter);
     UNREFERENCED_PARAMETER(FlowContext);
-    if ((Case == WFPWALK_CASE_LOWER || Case == WFPWALK_CASE_TWO_PENDS) &&
+    if ((Case == WFPWALK_CASE_LOWER || Case == WFPWALK_CASE_TWO_PENDS || Case == WFPWALK_CASE_UNREGISTER_MID) &&
         !(Flags(In) & FWP_CONDITION_FLAG_IS_REAUTHORIZE))
     {
         /* Below a pended operation: may it be pended again */

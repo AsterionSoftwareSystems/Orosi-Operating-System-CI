@@ -102,6 +102,8 @@
 @ stdcall FwpsAcquireClassifyHandle0(ptr long ptr)
 @ stdcall FwpsReleaseClassifyHandle0(int64)
 @ stdcall FwpsPendClassify0(int64 int64 long ptr)
+@ stdcall FwpsAcquireWritableLayerDataPointer0(int64 int64 long ptr ptr)
+@ stdcall FwpsApplyModifiedLayerData0(int64 ptr long)
 @ stdcall FwpsCompleteClassify0(int64 long ptr)
 @ stdcall FwpsPendOperation0(ptr ptr)
 @ stdcall FwpsCompleteOperation0(ptr ptr)

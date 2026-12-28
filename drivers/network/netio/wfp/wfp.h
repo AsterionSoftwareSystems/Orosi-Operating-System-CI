@@ -343,6 +343,12 @@ WfpPendCancelCallout(
 ULONG
 WfpPendUsed(VOID);
 
+#ifdef WFP_TEST_HOOKS
+VOID
+WfpTestArmCancelAfterCallout(
+    _In_ BOOLEAN Armed);
+#endif
+
 VOID
 WfpClassifyEx(
     _In_ UINT16 LayerId,

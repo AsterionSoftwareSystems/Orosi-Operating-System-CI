@@ -149,6 +149,14 @@ typedef struct _WFP_IOCTL_EVENT_HEADER
  * firewall state given by the caller; other images reject it (STATUS_INVALID_DEVICE_REQUEST). */
 #define IOCTL_WFP_TEST_BOOT_RELOAD  WFP_IOCTL_WRITE(18)  /* in: WFP_IOCTL_BOOT_RELOAD; out: WFP_IOCTL_BOOT_RESULT */
 
+/* Pend controls of test images (WFP_TEST_HOOKS); other images reject them
+ * (STATUS_INVALID_DEVICE_REQUEST). PEND_USED reads how many pend contexts are in use. A nonzero
+ * CANCEL_AFTER_CALLOUT arms a one-shot cancel: the next time a callout returns with a classify
+ * context that has a pend handle, the contexts of that endpoint are cancelled before the engine
+ * reads whether the callout pended, as when the endpoint closes at that moment. */
+#define IOCTL_WFP_TEST_PEND_USED            WFP_IOCTL_READ(19)   /* out: ULONG */
+#define IOCTL_WFP_TEST_CANCEL_AFTER_CALLOUT WFP_IOCTL_WRITE(20)  /* in: ULONG armed */
+
 #define WFP_BOOT_STORE_KEY \
     L"SYSTEM\\CurrentControlSet\\Services\\BFE\\Parameters\\Policy\\BootTime"
 #define WFP_BOOT_TEST_STORE_KEY \

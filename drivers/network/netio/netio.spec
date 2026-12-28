@@ -93,6 +93,7 @@
 @ stdcall WfpShimAuthorizeListen(ptr)
 @ stdcall WfpShimAuthorizeConnection(ptr)
 @ stdcall WfpShimAuthorizeConnect2(ptr ptr)
+@ stdcall WfpShimAuthorizeConnect3(ptr ptr ptr)
 @ stdcall WfpShimBeginConnectWait(int64 ptr)
 @ stdcall WfpShimFinishConnectWait(ptr ptr)
 @ stdcall WfpShimCancelPended(int64)

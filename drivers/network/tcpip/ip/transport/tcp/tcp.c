@@ -459,16 +459,28 @@ static NTSTATUS TCPAuthorizeConnect
 ( PCONNECTION_ENDPOINT Connection,
   PIP_ADDRESS LocalAddress,
   PIP_ADDRESS RemoteAddress,
-  USHORT RemotePort,
+  PUSHORT RemotePort,
   PTCP_COMPLETION_ROUTINE Complete,
   PVOID Context )
 {
     WFP_SHIM_FLOW Flow;
+    WFP_SHIM_REDIRECT Redirect;
     ULONG64 PendHandle;
     PTCP_PENDED_CONNECT Pended;
+    BOOLEAN Permitted;
 
-    TCPBuildConnectFlow(Connection, LocalAddress, RemoteAddress, RemotePort, &Flow);
-    if (WfpShimAuthorizeConnect2(&Flow, &PendHandle))
+    TCPBuildConnectFlow(Connection, LocalAddress, RemoteAddress, *RemotePort, &Flow);
+    Permitted = WfpShimAuthorizeConnect3(&Flow, &PendHandle, &Redirect);
+    if (Redirect.Redirected)
+    {
+        /* A callout at ALE_CONNECT_REDIRECT_V4 wrote another remote: the connection goes there,
+           and was authorized for it (as on Windows 11 26100). The source address chosen for the
+           original remote is kept. */
+        RemoteAddress->Address.IPv4Address = DH2N(Redirect.RemoteAddress);
+        *RemotePort = WH2N(Redirect.RemotePort);
+        TCPBuildConnectFlow(Connection, LocalAddress, RemoteAddress, *RemotePort, &Flow);
+    }
+    if (Permitted)
     {
         return STATUS_SUCCESS;
     }
@@ -499,7 +511,7 @@ static NTSTATUS TCPAuthorizeConnect
     Pended->AddressFile = Connection->AddressFile;
     Pended->LocalPort = Connection->AddressFile->Port;
     Pended->RemoteAddress = *RemoteAddress;
-    Pended->RemotePort = RemotePort;
+    Pended->RemotePort = *RemotePort;
     Pended->Complete = Complete;
     Pended->Context = Context;
     Pended->Wait.Waiter.Notify = TCPPendedConnectNotify;
@@ -648,7 +660,7 @@ NTSTATUS TCPConnect
 
     if (RemoteAddress.Type == IP_ADDRESS_V4)
     {
-        Status = TCPAuthorizeConnect(Connection, &BindAddress, &RemoteAddress, RemotePort,
+        Status = TCPAuthorizeConnect(Connection, &BindAddress, &RemoteAddress, &RemotePort,
                                      Complete, Context);
         if (Status != STATUS_SUCCESS)
         {

@@ -295,6 +295,17 @@ TestRun(
         IoFreeIrp(Irp);
     }
 
+    /* Nor is it bound again: a second bind does not listen, so the listen stays classified once
+       (unmeasured on Windows: refused like the accept event) */
+    Irp = NewIrp(&Event);
+    if (Irp != NULL)
+    {
+        Status = Dispatch->WskBind(Socket, (PSOCKADDR)&Address, 0, Irp);
+        Status = WaitIrp(Irp, &Event, Status);
+        ok_eq_hex(Status, STATUS_INVALID_DEVICE_STATE);
+        IoFreeIrp(Irp);
+    }
+
     Delay.QuadPart = -10 * 1000 * 1000;
     KeDelayExecutionThread(KernelMode, FALSE, &Delay);
     ok_eq_long(ListenClassifyCount, 1L);

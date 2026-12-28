@@ -307,6 +307,7 @@ TestUserConditions(
 
     Status = SetUserFilter(WFPIDENT_USER_INVALID_SD);
     ok(Status < 0, "a filter with an invalid descriptor was added: 0x%lx\n", Status);
+    ok_eq_hex(SetUserFilter(WFPIDENT_USER_SD_SHAPES), 0L);
     Status = SetUserFilter(WFPIDENT_USER_RANGE_MATCH);
     ok(Status < 0, "a descriptor condition with an ordering match was added: 0x%lx\n", Status);
 

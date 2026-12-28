@@ -45,10 +45,12 @@ typedef struct _WFPIDENT_HANDLE_RESULT
 #define WFPIDENT_USER_WINDOW_AND_BLOCK  12  /* the same and a plain BLOCK below them: blocked */
 #define WFPIDENT_USER_FAILED_WINDOW     13  /* the same with Everyone granted, then a connection that has no
                                                identity is authorized: blocked */
+#define WFPIDENT_USER_SD_SHAPES        14  /* descriptors near a valid one: each added exactly when valid */
 #define WFPIDENT_USER_WINDOW_SWAP       15  /* the window and a plain BLOCK that a thread keeps moving from
                                                below it to above it and back, one commit at a time */
 #define WFPIDENT_WINDOW_FILTERS         70
 #define WFPIDENT_SWAP_CONNECTS          300
+#define WFPIDENT_SD_SHAPES              2000
 
 /* What a classification saw, one record per case */
 #define WFPIDENT_TCP_CONNECT 0

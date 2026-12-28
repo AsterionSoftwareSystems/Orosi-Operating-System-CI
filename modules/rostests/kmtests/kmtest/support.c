@@ -272,6 +272,16 @@ KmtOpenDriver(VOID)
     TestDeviceHandle = CreateFile(DevicePath, GENERIC_READ | GENERIC_WRITE, 0, NULL, OPEN_EXISTING, 0, NULL);
     if (TestDeviceHandle == INVALID_HANDLE_VALUE)
         error(Error);
+    else if (!KmtestHandle && ResultBuffer)
+    {
+        DWORD BytesRead;
+
+        /* --no-driver: the test driver takes the result buffer itself */
+        if (!DeviceIoControl(TestDeviceHandle, IOCTL_KMTEST_SET_RESULTBUFFER, ResultBuffer,
+                             FIELD_OFFSET(KMT_RESULTBUFFER, LogBuffer) + ResultBuffer->LogBufferMaxLength,
+                             NULL, 0, &BytesRead, NULL))
+            error(Error);
+    }
 
     return Error;
 }

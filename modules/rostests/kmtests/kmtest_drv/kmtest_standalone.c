@@ -42,6 +42,7 @@ static KMT_IRP_HANDLER DeviceControlHandler;
 static PDEVICE_OBJECT TestDeviceObject;
 static PDEVICE_OBJECT KmtestDeviceObject;
 static PMDL ResultBufferMdl;
+static PFILE_OBJECT ResultBufferOwner;   /* without kmtest_drv: the handle that gave the buffer */
 
 #define KMT_MAX_IRP_HANDLERS 256
 static KMT_IRP_HANDLER_ENTRY IrpHandlers[KMT_MAX_IRP_HANDLERS] = { { 0 } };
@@ -88,6 +89,13 @@ DriverEntry(
     RtlInitUnicodeString(&KmtestDeviceName, KMTEST_DEVICE_DRIVER_PATH);
     Status = IoGetDeviceObjectPointer(&KmtestDeviceName, FILE_ALL_ACCESS, &KmtestFileObject, &KmtestDeviceObject);
 
+    if (Status == STATUS_OBJECT_NAME_NOT_FOUND)
+    {
+        /* No kmtest_drv: the test's own handle gives the buffer, see SetOwnResultBuffer */
+        KmtestDeviceObject = NULL;
+        Status = STATUS_SUCCESS;
+        goto test_entry;
+    }
     if (!NT_SUCCESS(Status))
     {
         DPRINT1("Failed to get Kmtest device object pointer\n");
@@ -112,6 +120,7 @@ DriverEntry(
     DPRINT("KmtestDeviceObject: %p\n", (PVOID)KmtestDeviceObject);
     DPRINT("Setting ResultBuffer: %p\n", (PVOID)ResultBuffer);
 
+test_entry:
     /* call TestEntry */
     RtlInitUnicodeString(&DeviceName, DeviceNameBuffer);
     DeviceName.MaximumLength = sizeof DeviceNameBuffer;
@@ -315,6 +324,49 @@ cleanup:
  *
  * @return Status
  */
+/* Without kmtest_drv, kmtest.exe gives its result buffer to the test device itself. The device
+   is exclusive: one handle gives it, and its cleanup takes it back. */
+static
+NTSTATUS
+SetOwnResultBuffer(
+    IN PIO_STACK_LOCATION IoStackLocation)
+{
+    NTSTATUS Status = STATUS_SUCCESS;
+    ULONG Length = IoStackLocation->Parameters.DeviceIoControl.InputBufferLength;
+    PVOID Address;
+    PMDL Mdl;
+
+    if (ResultBufferMdl != NULL || Length < sizeof(KMT_RESULTBUFFER))
+        return STATUS_INVALID_DEVICE_REQUEST;
+    Mdl = IoAllocateMdl(IoStackLocation->Parameters.DeviceIoControl.Type3InputBuffer, Length, FALSE, FALSE, NULL);
+    if (!Mdl)
+        return STATUS_INSUFFICIENT_RESOURCES;
+    _SEH2_TRY
+    {
+        MmProbeAndLockPages(Mdl, UserMode, IoModifyAccess);
+    }
+    _SEH2_EXCEPT(EXCEPTION_EXECUTE_HANDLER)
+    {
+        Status = _SEH2_GetExceptionCode();
+    }
+    _SEH2_END;
+    if (!NT_SUCCESS(Status))
+    {
+        IoFreeMdl(Mdl);
+        return Status;
+    }
+    Address = MmGetSystemAddressForMdlSafe(Mdl, NormalPagePriority);
+    if (!Address)
+    {
+        KmtUnmapResultBuffer(Mdl);
+        return STATUS_INSUFFICIENT_RESOURCES;
+    }
+    ResultBufferMdl = Mdl;
+    ResultBufferOwner = IoStackLocation->FileObject;
+    ResultBuffer = Address;
+    return STATUS_SUCCESS;
+}
+
 static
 NTSTATUS
 NTAPI
@@ -327,6 +379,27 @@ DriverDispatch(
     int i;
 
     IoStackLocation = IoGetCurrentIrpStackLocation(Irp);
+
+    if (KmtestDeviceObject == NULL && DeviceObject == TestDeviceObject)
+    {
+        if (IoStackLocation->MajorFunction == IRP_MJ_DEVICE_CONTROL &&
+            IoStackLocation->Parameters.DeviceIoControl.IoControlCode == IOCTL_KMTEST_SET_RESULTBUFFER)
+        {
+            Status = SetOwnResultBuffer(IoStackLocation);
+            Irp->IoStatus.Status = Status;
+            Irp->IoStatus.Information = 0;
+            IoCompleteRequest(Irp, IO_NO_INCREMENT);
+            return Status;
+        }
+        if (IoStackLocation->MajorFunction == IRP_MJ_CLEANUP && ResultBufferMdl != NULL &&
+            IoStackLocation->FileObject == ResultBufferOwner)
+        {
+            ResultBuffer = NULL;
+            KmtUnmapResultBuffer(ResultBufferMdl);
+            ResultBufferMdl = NULL;
+            ResultBufferOwner = NULL;
+        }
+    }
 
     DPRINT("DriverDispatch: Function=%s, Device=%p\n",
             KmtMajorFunctionNames[IoStackLocation->MajorFunction],

@@ -418,6 +418,7 @@ WfpCommit(VOID)
         if (Filter->State & WFP_STATE_DELETE_PENDING)
         {
             RemoveEntryList(&Filter->Link);
+            InitializeListHead(&Filter->Link);   /* unlinked: a resuming classify checks this */
             if (!(Filter->State & WFP_STATE_UNCOMMITTED))
             {
                 InterlockedDecrement(&WfpLayerFilters[Filter->LayerId]);
@@ -524,6 +525,7 @@ WfpAbort(VOID)
         if (Filter->State & WFP_STATE_UNCOMMITTED)
         {
             RemoveEntryList(&Filter->Link);
+            InitializeListHead(&Filter->Link);
             Filter->Next = Removed;
             Removed = Filter;
         }
@@ -2576,6 +2578,8 @@ WfpClassifyEx(
     BOOLEAN StoredFilterExists, CalloutPended, BlockEnforced, LateBlockPolicy = FALSE;
     UINT64 FilterIdBefore = 0;
     PWFP_FILTER PermitFilter = NULL;   /* the last filter that permitted explicitly */
+    PWFP_FILTER Resume = NULL;         /* referenced: the next collection round starts after it */
+    BOOLEAN Rescan = FALSE;
     ULONG Scan;
     KIRQL OldIrql, EntryIrql = KeGetCurrentIrql();
 
@@ -2589,64 +2593,104 @@ WfpClassifyEx(
 
     /* Phase 1 (lock held): collect matching filter pointers, reference each so it
      * survives into phase 2, and count hits. The scan is NOT capped; a filter beyond the
-     * stack window is counted and flagged (Overflow), never silently skipped. */
-    KeAcquireSpinLock(&WfpLock, &OldIrql);
-    for (Entry = WfpFilters.Flink; Entry != &WfpFilters; Entry = Entry->Flink)
+     * stack window is counted and flagged (Overflow), never silently skipped.
+     * A filter with a user condition takes a slot until the access check below decides
+     * it. When the window overflowed and the check freed slots, collection runs again
+     * from the filter after the last one collected, until nothing overflows or no slot
+     * is freed. If that filter has been unlinked meanwhile, the overflow stands. */
+    for (;;)
     {
-        Filter = CONTAINING_RECORD(Entry, WFP_FILTER, Link);
-        RtlZeroMemory(&MatchState, sizeof(MatchState));
-        if (Filter->LayerId != LayerId || (Filter->State & WFP_STATE_UNCOMMITTED) ||
-            (Filter->Flags & FWPM_FILTER_FLAG_DISABLED) || !WfpMatchFilter(Filter, Values, ValueCount, &MatchState))
+        KeAcquireSpinLock(&WfpLock, &OldIrql);
+        if (Resume != NULL && IsListEmpty(&Resume->Link))
         {
-            continue;
+            KeReleaseSpinLock(&WfpLock, OldIrql);
+            WfpDereferenceFilter(Resume);
+            Resume = NULL;
+            break;
         }
-
-        if (!MatchState.Deferred)
+        Overflow = FALSE;
+        Dropped = 0;
+        for (Entry = Resume != NULL ? Resume->Link.Flink : WfpFilters.Flink; Entry != &WfpFilters; Entry = Entry->Flink)
         {
-            InterlockedIncrement64(&Filter->Hits);   /* per-filter hit counter */
-        }
-        if (Count >= WFP_MATCH_STACK)
-        {
-            Overflow = TRUE;
-            Dropped++;
-            continue;
-        }
-        InterlockedIncrement(&Filter->References);
-        if (MatchState.Deferred)
-        {
-            DeferredMask |= 1ULL << Count;
-        }
-        Matches[Count++] = Filter;
-    }
-    KeReleaseSpinLock(&WfpLock, OldIrql);
-
-    /* Filters with a user condition, decided now that an access check can run. Above
-       PASSIVE_LEVEL it cannot: the filter is dropped and the classification failed. */
-    if (DeferredMask != 0)
-    {
-        for (Index = 0, Kept = 0; Index < Count; Index++)
-        {
-            if (DeferredMask & (1ULL << Index))
+            Filter = CONTAINING_RECORD(Entry, WFP_FILTER, Link);
+            RtlZeroMemory(&MatchState, sizeof(MatchState));
+            if (Filter->LayerId != LayerId || (Filter->State & WFP_STATE_UNCOMMITTED) ||
+                (Filter->Flags & FWPM_FILTER_FLAG_DISABLED) || !WfpMatchFilter(Filter, Values, ValueCount, &MatchState))
             {
-                RtlZeroMemory(&MatchState, sizeof(MatchState));
-                MatchState.CheckAccess = TRUE;
-                if (KeGetCurrentIrql() != PASSIVE_LEVEL)
-                {
-                    MatchState.Failed = TRUE;
-                }
-                else if (WfpMatchFilter(Matches[Index], Values, ValueCount, &MatchState) && !MatchState.Failed)
-                {
-                    InterlockedIncrement64(&Matches[Index]->Hits);
-                    Matches[Kept++] = Matches[Index];
-                    continue;
-                }
-                AccessFailure |= MatchState.Failed;
-                WfpDereferenceFilter(Matches[Index]);
                 continue;
             }
-            Matches[Kept++] = Matches[Index];
+
+            if (!MatchState.Deferred && !Rescan)
+            {
+                InterlockedIncrement64(&Filter->Hits);   /* per-filter hit counter, once */
+            }
+            if (Count >= WFP_MATCH_STACK)
+            {
+                Overflow = TRUE;
+                Dropped++;
+                continue;
+            }
+            InterlockedIncrement(&Filter->References);
+            if (MatchState.Deferred)
+            {
+                DeferredMask |= 1ULL << Count;
+            }
+            Matches[Count++] = Filter;
         }
-        Count = Kept;
+        if (Resume != NULL)
+        {
+            WfpDereferenceFilter(Resume);   /* still linked, so not the last reference */
+            Resume = NULL;
+        }
+        if (Overflow && DeferredMask != 0)
+        {
+            /* Where the next round starts, if the access check frees a slot */
+            Resume = Matches[Count - 1];
+            InterlockedIncrement(&Resume->References);
+        }
+        KeReleaseSpinLock(&WfpLock, OldIrql);
+
+        /* Filters with a user condition, decided now that an access check can run. Above
+           PASSIVE_LEVEL it cannot: the filter is dropped and the classification failed. */
+        if (DeferredMask != 0)
+        {
+            for (Index = 0, Kept = 0; Index < Count; Index++)
+            {
+                if (DeferredMask & (1ULL << Index))
+                {
+                    RtlZeroMemory(&MatchState, sizeof(MatchState));
+                    MatchState.CheckAccess = TRUE;
+                    if (KeGetCurrentIrql() != PASSIVE_LEVEL)
+                    {
+                        MatchState.Failed = TRUE;
+                    }
+                    else if (WfpMatchFilter(Matches[Index], Values, ValueCount, &MatchState) && !MatchState.Failed)
+                    {
+                        InterlockedIncrement64(&Matches[Index]->Hits);
+                        Matches[Kept++] = Matches[Index];
+                        continue;
+                    }
+                    AccessFailure |= MatchState.Failed;
+                    WfpDereferenceFilter(Matches[Index]);
+                    continue;
+                }
+                Matches[Kept++] = Matches[Index];
+            }
+            Count = Kept;
+            DeferredMask = 0;
+        }
+        if (Resume == NULL)
+        {
+            break;
+        }
+        if (Count == WFP_MATCH_STACK || AccessFailure)
+        {
+            /* No slot freed, or the classification has failed anyway: the overflow stands */
+            WfpDereferenceFilter(Resume);
+            Resume = NULL;
+            break;
+        }
+        Rescan = TRUE;
     }
 
     Incoming.layerId = LayerId;

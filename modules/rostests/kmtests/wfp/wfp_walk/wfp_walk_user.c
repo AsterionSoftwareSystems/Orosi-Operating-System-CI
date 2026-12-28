@@ -60,14 +60,16 @@ static ULONG ChildPid;
 /* The write cases: accept every connection that reached a listener of this process and say what
    arrived on it. Stale: before the case, connections left from an earlier one. */
 static
-VOID
+USHORT
 AcceptAll(
     _In_ SOCKET Listener,
     _In_ PCSTR Name,
-    _In_ BOOLEAN Stale)
+    _In_ BOOLEAN Stale,
+    _In_ char Mark)
 {
     SOCKET Listeners[2];
     ULONG Index, Round;
+    USHORT Landed = 0;
 
     Listeners[0] = Listener;
     Listeners[1] = RedirectListener;
@@ -114,6 +116,10 @@ AcceptAll(
             }
             trace("WfpWalk %s: %s connection accepted on port %u, first byte %d\n", Name,
                   Stale ? "a stale" : "a", Index == 0 ? WFPWALK_SERVER_PORT : WFPWALK_REDIRECT_PORT, Byte);
+            if (!Stale && Mark != 0 && Byte == Mark)
+            {
+                Landed = Index == 0 ? WFPWALK_SERVER_PORT : WFPWALK_REDIRECT_PORT;
+            }
             closesocket(Accepted);
         }
         if (!Any)
@@ -121,6 +127,7 @@ AcceptAll(
             break;
         }
     }
+    return Landed;
 }
 
 static
@@ -200,6 +207,9 @@ RunOtherCase(
     GetExitCodeProcess(Process.hProcess, &ExitCode);
     trace("WfpWalk %s: the second process %s (exit code %lu)\n", Name,
           ExitCode == 0 ? "accepted the connection" : "accepted nothing", ExitCode);
+    /* The process the connection was redirected to accepts it; the other one sees nothing */
+    ok(ExitCode == (Case == WFPWALK_CASE_WRITE_OTHER ? 0 : 2), "%s: the second process exit code %lu\n", Name,
+       ExitCode);
     CloseHandle(Process.hThread);
     CloseHandle(Process.hProcess);
 }
@@ -220,7 +230,8 @@ RunCase(
     DWORD Start, Elapsed;
     int Result, Error;
     ULONG Index;
-    BOOLEAN SawAcquire = FALSE, SawAccept = FALSE;
+    BOOLEAN SawAcquire = FALSE, SawAccept = FALSE, FromChild = FALSE;
+    USHORT Landed = 0;
     ULONG CaseData[2];
     int BindResult = 0;
     DWORD BindElapsed = 0;
@@ -246,7 +257,7 @@ RunCase(
     }
     if (WFPWALK_IS_WRITE_CASE(Case))
     {
-        AcceptAll(Listener, Name, TRUE);
+        AcceptAll(Listener, Name, TRUE, 0);
     }
     Start = GetTickCount();
     Result = connect(Client, (const struct sockaddr *)Server, sizeof(*Server));
@@ -273,6 +284,7 @@ RunCase(
             if (select(0, &Readable, NULL, NULL, &Wait) == 1 && recv(Client, &Byte, 1, 0) == 1)
             {
                 trace("WfpWalk %s: the client received '%c'\n", Name, Byte);
+                FromChild = Byte == 'c';
             }
             else
             {
@@ -295,7 +307,7 @@ RunCase(
         /* Every connection that reached this process, with the byte the client sent */
         if (Result == 0)
         {
-            AcceptAll(Listener, Name, FALSE);
+            Landed = AcceptAll(Listener, Name, FALSE, (char)('A' + Case));
         }
     }
     else if (Result == 0 && select(0, &Set, NULL, NULL, &Timeout) >= 1)
@@ -362,6 +374,46 @@ RunCase(
               ResultName(Trace.Events[Index].Result), (ULONG)Trace.Events[Index].Status);
     }
     ok(Trace.Count != 0, "%s: no callout was called\n", Name);
+    /* An apply with a target process, whichever it names and whatever the write right, sends the
+       connection to the remote the callout wrote, and ALE_AUTH_CONNECT is classified once, for
+       that remote only (as on Windows 11 26100) */
+    if (Case == WFPWALK_CASE_WRITE_PID || Case == WFPWALK_CASE_WRITE_OTHER ||
+        Case == WFPWALK_CASE_WRITE_OTHER_PARENT || Case == WFPWALK_CASE_WRITE_NO_RIGHT)
+    {
+        ULONG Target = Case == WFPWALK_CASE_WRITE_OTHER ? WFPWALK_OTHER_PORT : WFPWALK_REDIRECT_PORT;
+        ULONG ForTarget = 0, ForOriginal = 0;
+
+        for (Index = 0; Index < Trace.Count && Index < WFPWALK_MAX_EVENTS; Index++)
+        {
+            if (Trace.Events[Index].LayerId != WFPWALK_LAYER_CONNECT)
+            {
+                continue;
+            }
+            if (Trace.Events[Index].Result == WFPWALK_RESULT_PORT && Trace.Events[Index].Flags == Target)
+            {
+                ForTarget++;
+            }
+            if (Trace.Events[Index].Which == WFPWALK_HIGH || Trace.Events[Index].Which == WFPWALK_MID ||
+                Trace.Events[Index].Which == WFPWALK_LOW)
+            {
+                ForOriginal++;
+            }
+        }
+        ok(Result == 0, "%s: connect failed (error %d)\n", Name, Error);
+        ok(ForTarget == 1, "%s: classified %lu times at layer %lu for port %lu, expected once\n", Name,
+           ForTarget, (ULONG)WFPWALK_LAYER_CONNECT, Target);
+        ok(ForOriginal == 0, "%s: %lu calls at layer %lu for the original port\n", Name, ForOriginal,
+           (ULONG)WFPWALK_LAYER_CONNECT);
+        if (Case == WFPWALK_CASE_WRITE_OTHER)
+        {
+            ok(FromChild, "%s: the client received nothing from the second process\n", Name);
+        }
+        else
+        {
+            ok(Landed == WFPWALK_REDIRECT_PORT, "%s: the connection was accepted on port %u, expected %u\n",
+               Name, Landed, WFPWALK_REDIRECT_PORT);
+        }
+    }
     /* Applying the writable connect request without a target process fails the connect at
        once, before ALE_AUTH_CONNECT, whatever was changed (as on Windows 11 26100) */
     if (Case == WFPWALK_CASE_REDIRECT_WRITE || Case == WFPWALK_CASE_WRITE_SAME ||

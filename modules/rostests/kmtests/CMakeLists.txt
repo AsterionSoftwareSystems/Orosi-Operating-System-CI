@@ -792,6 +792,8 @@ endif()
 if(WFP_TEST_HOOKS)
     # netio has the boot-time reload control: WfpBoot drives it instead of checking it is rejected
     set_source_files_properties(wfp/wfp_boot/wfp_boot_user.c PROPERTIES COMPILE_DEFINITIONS WFP_TEST_HOOKS)
+    # and the pend controls: WfpPend checks that pend contexts are given back
+    set_property(SOURCE wfp/wfp_pend/wfp_pend_user.c APPEND PROPERTY COMPILE_DEFINITIONS WFP_TEST_HOOKS)
 endif()
 add_executable(kmtest ${KMTEST_SOURCE})
 set_module_type(kmtest win32cui)

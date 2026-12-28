@@ -77,6 +77,9 @@
                                             sublayer, and X a callout between them that permits on the
                                             second reauthorization only */
 
+#define WFPPEND_PERMIT_LOWER        14 /* no BLOCK: a PERMIT in a sublayer below the pending callout's, which
+                                         overrides a BLOCK the callout returns keeping the right */
+
 #define WFPPEND_SERVER_PORT 47351
 #define WFPPEND_UDP_PORT    47352
 

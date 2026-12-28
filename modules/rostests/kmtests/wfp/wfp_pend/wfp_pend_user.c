@@ -7,6 +7,9 @@
 
 #include <kmt_test.h>
 #include <winsock2.h>
+#include <rpc.h>
+#include <fwpmu.h>
+#include <drivers/wfp/wfpioctl.h>
 
 #include "wfp_pend.h"
 
@@ -359,6 +362,93 @@ TestCancelDuringReauthorization(VOID)
     CloseHandle(Connect);
 }
 
+/* The engine device, for the pend controls of test images */
+static HANDLE Engine = INVALID_HANDLE_VALUE;
+
+#ifdef WFP_TEST_HOOKS
+static ULONG UsedAtStart;
+
+static
+ULONG
+PendUsed(VOID)
+{
+    ULONG Used = MAXULONG;
+    DWORD Bytes = 0;
+
+    if (!DeviceIoControl(Engine, IOCTL_WFP_TEST_PEND_USED, NULL, 0, &Used, sizeof(Used), &Bytes, NULL))
+    {
+        ok(0, "pend used: error %lu\n", GetLastError());
+        return MAXULONG;
+    }
+    return Used;
+}
+#endif
+
+/* Every pend context of a finished case is given back. A completed one may still be on its way
+   out (a callout completing from a work item): wait a little for it. */
+static
+VOID
+CheckPendUsed(
+    _In_ PCSTR After)
+{
+#ifdef WFP_TEST_HOOKS
+    ULONG Used = PendUsed(), Tries;
+
+    for (Tries = 0; Tries < 50 && Used != UsedAtStart; Tries++)
+    {
+        Sleep(20);
+        Used = PendUsed();
+    }
+    ok(Used == UsedAtStart, "%lu pend contexts in use after %s, %lu before the cases\n", Used, After,
+       UsedAtStart);
+#else
+    UNREFERENCED_PARAMETER(After);
+#endif
+}
+
+/* The endpoint closes between the return of a callout that pended the operation and the engine
+   reading that it did: the pend is gone, but the operation still pended, so the connect fails
+   closed. Read as not pended, the BLOCK the callout returned with the pend would keep the right,
+   and the PERMIT below it would let the connect through. */
+static
+VOID
+TestCancelAfterCallout(
+    _In_ SOCKET Listener)
+{
+#ifdef WFP_TEST_HOOKS
+    ULONG Armed = 1;
+    DWORD Bytes = 0, Elapsed;
+    int Result;
+
+    SetBlock(WFPPEND_PERMIT_LOWER);
+    /* Without the cancel, the pend completes and the reauthorization permits */
+    Result = TryConnect(Listener, WFPPEND_MODE_OPERATION_REAUTH, &Elapsed);
+    ok_eq_int(Result, 0);
+    CheckPendUsed("a pend above a PERMIT");
+    ok(DeviceIoControl(Engine, IOCTL_WFP_TEST_CANCEL_AFTER_CALLOUT, &Armed, sizeof(Armed), NULL, 0, &Bytes, NULL),
+       "arming the cancel failed: %lu\n", GetLastError());
+    Result = TryConnect(Listener, WFPPEND_MODE_OPERATION_REAUTH, &Elapsed);
+    ok(Result != 0, "connect succeeded although its endpoint was cancelled after the callout pended\n");
+    SetBlock(WFPPEND_BLOCK_NONE);
+    Armed = 0;
+    ok(DeviceIoControl(Engine, IOCTL_WFP_TEST_CANCEL_AFTER_CALLOUT, &Armed, sizeof(Armed), NULL, 0, &Bytes, NULL),
+       "disarming the cancel failed: %lu\n", GetLastError());
+    CheckPendUsed("a cancel after the callout");
+#else
+    ULONG Armed = 0, Used;
+    DWORD Bytes = 0;
+
+    UNREFERENCED_PARAMETER(Listener);
+    /* Not a test image: the controls are rejected */
+    ok(!DeviceIoControl(Engine, IOCTL_WFP_TEST_PEND_USED, NULL, 0, &Used, sizeof(Used), &Bytes, NULL),
+       "pend used succeeded on an image without test controls\n");
+    ok_eq_ulong(GetLastError(), (DWORD)ERROR_INVALID_FUNCTION);
+    ok(!DeviceIoControl(Engine, IOCTL_WFP_TEST_CANCEL_AFTER_CALLOUT, &Armed, sizeof(Armed), NULL, 0, &Bytes, NULL),
+       "cancel after callout succeeded on an image without test controls\n");
+    ok_eq_ulong(GetLastError(), (DWORD)ERROR_INVALID_FUNCTION);
+#endif
+}
+
 START_TEST(WfpPend)
 {
     SOCKET Listener;
@@ -388,6 +478,12 @@ START_TEST(WfpPend)
         return;
     }
     ok_eq_int(KmtSendToDriver(IOCTL_WFPPEND_SETUP), ERROR_SUCCESS);
+    Engine = CreateFileW(WFP_ENGINE_WIN32_NAME, FILE_READ_DATA | FILE_WRITE_DATA,
+                         FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
+    ok(Engine != INVALID_HANDLE_VALUE, "opening the engine failed: %lu\n", GetLastError());
+#ifdef WFP_TEST_HOOKS
+    UsedAtStart = PendUsed();
+#endif
 
     ZeroMemory(&Server, sizeof(Server));
     Server.sin_family = AF_INET;
@@ -407,20 +503,24 @@ START_TEST(WfpPend)
     Result = TryConnect(Listener, WFPPEND_MODE_OPERATION_REAUTH, &Elapsed);
     ok_eq_int(Result, 0);
     CheckMode(WFPPEND_MODE_OPERATION_REAUTH);
+    CheckPendUsed("a completed operation");
 
     /* Completed before the callout returned: the connection still waits for nothing more */
     Result = TryConnect(Listener, WFPPEND_MODE_COMPLETE_AT_ONCE, &Elapsed);
     ok_eq_int(Result, 0);
     CheckMode(WFPPEND_MODE_COMPLETE_AT_ONCE);
+    CheckPendUsed("an operation completed at once");
 
     /* Inbound: the SYN is absorbed, the completion is applied when it is retransmitted */
     Result = TryConnect(Listener, WFPPEND_MODE_INBOUND_OPERATION, &Elapsed);
     ok_eq_int(Result, 0);
     CheckMode(WFPPEND_MODE_INBOUND_OPERATION);
+    CheckPendUsed("an inbound operation");
 
     /* A PERMIT after a pended operation is arbitrated with the other filters */
     TestPermitDoesNotOverrideBlocks(Listener);
     TestStandingBlockModeOn(Listener);
+    CheckPendUsed("the standing BLOCK cases");
 
     /* Nor does a second callout of the same classification get a context */
     Result = TryConnect(Listener, WFPPEND_MODE_ACQUIRE_TWICE, &Elapsed);
@@ -431,6 +531,7 @@ START_TEST(WfpPend)
     Result = TryConnect(Listener, WFPPEND_MODE_REPEND_ALWAYS, &Elapsed);
     ok(Result != 0, "connect succeeded although every classification pended\n");
     CheckMode(WFPPEND_MODE_REPEND_ALWAYS);
+    CheckPendUsed("the bounded repends");
 
     /* Nor does the receive accept layer give a context */
     Result = TryConnect(Listener, WFPPEND_MODE_ACQUIRE_ACCEPT, &Elapsed);
@@ -438,9 +539,12 @@ START_TEST(WfpPend)
     CheckMode(WFPPEND_MODE_ACQUIRE_ACCEPT);
 
     TestCancelDuringReauthorization();
+    CheckPendUsed("a cancel during the reauthorization");
+    TestCancelAfterCallout(Listener);
     TestDatagramNoContext();
     /* Last of the cases with the callout registered: on an engine that leaks contexts it fills the table */
     TestReleaseAfterPend(Listener);
+    CheckPendUsed("many pended operations");
 
     /* Bad handles are refused, not dereferenced */
     Result = TryConnect(Listener, WFPPEND_MODE_CANNOT_PEND, &Elapsed);
@@ -466,6 +570,7 @@ START_TEST(WfpPend)
         Length = 0;
         Error = KmtSendBufferToDriver(IOCTL_WFPPEND_LATE, &Stale, sizeof(Stale), &Length);
         ok_eq_int(Error, ERROR_SUCCESS);
+        CheckPendUsed("a wait cancelled by the close");
     }
     else
     {
@@ -498,7 +603,12 @@ START_TEST(WfpPend)
        nothing of the completed context was left behind */
     Result = TryConnect(Listener, WFPPEND_MODE_NONE, &Elapsed);
     ok_eq_int(Result, 0);
+    CheckPendUsed("a late completion after the unregistration");
 
+    if (Engine != INVALID_HANDLE_VALUE)
+    {
+        CloseHandle(Engine);
+    }
     closesocket(Listener);
     ok_eq_int(KmtSendToDriver(IOCTL_WFPPEND_TEARDOWN), ERROR_SUCCESS);
     KmtCloseDriver();

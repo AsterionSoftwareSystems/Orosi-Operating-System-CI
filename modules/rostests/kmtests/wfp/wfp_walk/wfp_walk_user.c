@@ -82,7 +82,7 @@ RunCase(
 
         RtlZeroMemory(&Local, sizeof(Local));
         Local.sin_family = AF_INET;
-        Local.sin_port = htons(WFPWALK_BIND_PORT);
+        Local.sin_port = htons(Case == WFPWALK_CASE_BIND_PEND ? WFPWALK_BIND_PEND_PORT : WFPWALK_BIND_PORT);
         Result = bind(Client, (const struct sockaddr *)&Local, sizeof(Local));
         trace("WfpWalk %s: bind %s (error %d) after %lu ms\n", Name, Result == 0 ? "succeeded" : "failed",
               Result ? WSAGetLastError() : 0, GetTickCount() - BindStart);

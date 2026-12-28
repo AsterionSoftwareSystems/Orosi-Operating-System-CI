@@ -595,7 +595,14 @@ AddContextProbe(
     Conditions[1].conditionValue.uint8 = Protocol;
     Filter.numFilterConditions = Protocol != 0 ? 2 : 1;
     Filter.filterCondition = Conditions;
-    return FwpmFilterAdd0(EngineHandle, &Filter, NULL, NULL);
+    Status = FwpmFilterAdd0(EngineHandle, &Filter, NULL, NULL);
+    if (NT_SUCCESS(Status) && Conditions[0].conditionValue.uint16 == WFPWALK_BIND_PORT)
+    {
+        /* The bind pend case binds to its own port */
+        Conditions[0].conditionValue.uint16 = WFPWALK_BIND_PEND_PORT;
+        Status = FwpmFilterAdd0(EngineHandle, &Filter, NULL, NULL);
+    }
+    return Status;
 }
 
 /* WFPWALK_CASE_REDIRECT_HARD_BLOCK: a BLOCK that clears the action right, at connect redirect in

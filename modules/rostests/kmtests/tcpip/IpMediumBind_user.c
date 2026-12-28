@@ -74,16 +74,21 @@ IpMediumFindInterface(
               Table->Table[i].InterfaceIndex, Table->Table[i].Type,
               (LONG)Table->Table[i].MediaType, Table->Table[i].PhysicalAddressLength);
 
+    /* Match on the medium alone first. Whether an interface exists over this
+     * adapter and whether it is typed correctly are two separate findings,
+     * and a single "not found" would report the second as the first. */
     for (i = 0; i < Table->NumEntries; ++i)
     {
-        if (Table->Table[i].Type == IF_TYPE_PROP_VIRTUAL &&
-            Table->Table[i].MediaType == NdisMediumIP)
+        if (Table->Table[i].MediaType == NdisMediumIP)
         {
             RtlCopyMemory(Row, &Table->Table[i], sizeof(*Row));
             Found = TRUE;
             break;
         }
     }
+
+    if (Found)
+        ok_eq_ulong((ULONG)Row->Type, (ULONG)IF_TYPE_PROP_VIRTUAL);
 
     FreeMibTable(Table);
     return Found;
@@ -137,7 +142,7 @@ TestInterfaceIsUp(void)
     RtlZeroMemory(&Row, sizeof(Row));
     if (!IpMediumFindInterface(&Row))
     {
-        ok(FALSE, "no IF_TYPE_PROP_VIRTUAL interface on NdisMediumIP: the protocol did not bind\n");
+        ok(FALSE, "no interface on NdisMediumIP at all: the protocol did not bind\n");
         return FALSE;
     }
 

@@ -9,6 +9,7 @@
  */
 
 #include <ndis.h>
+#include <ipifcons.h>
 
 #include "lanmedia.h"
 
@@ -120,4 +121,26 @@ LanIsOidFailureFatal(
 
     /* Every other request the bind makes is one the adapter must answer. */
     return TRUE;
+}
+
+ULONG
+LanGetIfType(
+    _In_ NDIS_MEDIUM Media)
+{
+    switch (Media)
+    {
+        case NdisMedium802_3:
+            return MIB_IF_TYPE_ETHERNET;
+        case NdisMedium802_5:
+            return MIB_IF_TYPE_TOKENRING;
+        case NdisMediumFddi:
+            return MIB_IF_TYPE_FDDI;
+        case NdisMediumIP:
+            /* No link layer and no physical medium to describe, so it is
+               reported the way Windows reports a tunnel: a virtual
+               interface. */
+            return IF_TYPE_PROP_VIRTUAL;
+        default:
+            return MIB_IF_TYPE_OTHER;
+    }
 }

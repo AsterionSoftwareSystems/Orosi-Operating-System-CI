@@ -69,3 +69,10 @@ BOOLEAN
 LanIsOidFailureFatal(
     _In_ NDIS_MEDIUM Media,
     _In_ NDIS_OID Oid);
+
+/* The interface type the medium implies, as reported in MIB_IF_ROW2.Type.
+   A medium this layer has no answer for is reported as "other" rather than
+   guessed at. */
+ULONG
+LanGetIfType(
+    _In_ NDIS_MEDIUM Media);

@@ -98,20 +98,12 @@ static VOID IfInfoDetectType(PLAN_ADAPTER IF, PIF_INFO_ROW Row)
                           &Medium,
                           sizeof(ULONG));
     if (NdisStatus == NDIS_STATUS_SUCCESS)
-    {
-        switch (Medium)
-        {
-            case NdisMedium802_3:
-                Row->Type = MIB_IF_TYPE_ETHERNET;
-                break;
-            case NdisMedium802_5:
-                Row->Type = MIB_IF_TYPE_TOKENRING;
-                break;
-            case NdisMediumFddi:
-                Row->Type = MIB_IF_TYPE_FDDI;
-                break;
-        }
-    }
+        Row->Type = LanGetIfType((NDIS_MEDIUM)Medium);
+
+    /* A miniport that will not say what media it supports keeps the medium
+       it was bound on, which NDIS has already told us. */
+    if (Row->Type == MIB_IF_TYPE_OTHER)
+        Row->Type = LanGetIfType(IF->Media);
 }
 
 static VOID IfInfoParseGuid(PIP_INTERFACE Interface, GUID *Guid)

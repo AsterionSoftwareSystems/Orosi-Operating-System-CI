@@ -31,6 +31,11 @@ static KSPIN_LOCK RecordLock;
 static WFPIDENT_RECORD Records[WFPIDENT_CASES];
 static UINT64 UserFilterId, PlainFilterId;
 static UINT64 WindowIds[WFPIDENT_WINDOW_FILTERS];
+static PETHREAD Swapper;
+static volatile LONG SwapStop, Swaps;
+static FWPM_FILTER0 SwapFilter;
+static FWPM_FILTER_CONDITION0 SwapConditions[2];
+static VOID StopSwapper(VOID);
 
 static
 VOID
@@ -305,6 +310,7 @@ static
 VOID
 TestTeardown(VOID)
 {
+    StopSwapper();
     UserFilterId = 0;
     PlainFilterId = 0;
     RtlZeroMemory(WindowIds, sizeof(WindowIds));
@@ -356,6 +362,93 @@ AuthorizeWithoutIdentity(VOID)
     Flow.ProcessId = PsGetCurrentProcessId();
     Flow.Identity = NULL;
     ok(!WfpShimAuthorizeConnection(&Flow), "a BLOCK below a full window of failed identity checks was lost\n");
+}
+
+/* Moves the plain BLOCK from below the window to above it and back, each move one transaction
+   that adds the BLOCK at its new place and deletes it at the old one: every committed state has
+   exactly one BLOCK */
+static
+VOID
+NTAPI
+SwapRoutine(
+    _In_ PVOID Context)
+{
+    UINT64 High = 2000, Low = 1, NewId;
+    BOOLEAN ToHigh = TRUE;
+    LARGE_INTEGER Delay;
+
+    UNREFERENCED_PARAMETER(Context);
+
+    Delay.QuadPart = 0;   /* only yields: as many commits as the system allows */
+    SwapFilter.weight.type = FWP_UINT64;
+    while (!SwapStop)
+    {
+        SwapFilter.weight.uint64 = ToHigh ? &High : &Low;
+        NewId = 0;
+        if (NT_SUCCESS(FwpmTransactionBegin0(EngineHandle, 0)))
+        {
+            if (NT_SUCCESS(FwpmFilterAdd0(EngineHandle, &SwapFilter, NULL, &NewId)) &&
+                NT_SUCCESS(FwpmFilterDeleteById0(EngineHandle, PlainFilterId)) &&
+                NT_SUCCESS(FwpmTransactionCommit0(EngineHandle)))
+            {
+                PlainFilterId = NewId;
+                InterlockedIncrement(&Swaps);
+                ToHigh = !ToHigh;
+            }
+            else
+            {
+                FwpmTransactionAbort0(EngineHandle);
+            }
+        }
+        KeDelayExecutionThread(KernelMode, FALSE, &Delay);
+    }
+    PsTerminateSystemThread(STATUS_SUCCESS);
+}
+
+static
+VOID
+StopSwapper(VOID)
+{
+    if (Swapper == NULL)
+    {
+        return;
+    }
+    InterlockedExchange(&SwapStop, 1);
+    KeWaitForSingleObject(Swapper, Executive, KernelMode, FALSE, NULL);
+    ObDereferenceObject(Swapper);
+    Swapper = NULL;
+    ok(Swaps > 0, "the BLOCK was never moved\n");
+}
+
+static
+NTSTATUS
+StartSwapper(
+    _In_ const FWPM_FILTER0 *Filter)
+{
+    OBJECT_ATTRIBUTES Attributes;
+    HANDLE Thread;
+    NTSTATUS Status;
+
+    SwapFilter = *Filter;
+    RtlCopyMemory(SwapConditions, Filter->filterCondition, sizeof(SwapConditions));
+    SwapFilter.filterCondition = SwapConditions;
+    SwapFilter.numFilterConditions = 2;
+    SwapStop = 0;
+    Swaps = 0;
+    InitializeObjectAttributes(&Attributes, NULL, OBJ_KERNEL_HANDLE, NULL, NULL);
+    Status = PsCreateSystemThread(&Thread, THREAD_ALL_ACCESS, &Attributes, NULL, NULL, SwapRoutine, NULL);
+    if (NT_SUCCESS(Status))
+    {
+        Status = ObReferenceObjectByHandle(Thread, SYNCHRONIZE, *PsThreadType, KernelMode, (PVOID *)&Swapper, NULL);
+        if (!NT_SUCCESS(Status))
+        {
+            /* Not waited for: it stops at the next round */
+            InterlockedExchange(&SwapStop, 1);
+            Swapper = NULL;
+        }
+        ZwClose(Thread);
+    }
+    return Status;
 }
 
 /* More user filters for an absent SID than one classification collects at once, then a
@@ -451,6 +544,7 @@ SetUserFilter(
     NTSTATUS Status;
     ULONG Index;
 
+    StopSwapper();
     for (Index = 0; Index < WFPIDENT_WINDOW_FILTERS; Index++)
     {
         if (WindowIds[Index] != 0)
@@ -492,6 +586,7 @@ SetUserFilter(
         case WFPIDENT_USER_TCP_NOT_STRANGER:
         case WFPIDENT_USER_WINDOW:
         case WFPIDENT_USER_WINDOW_AND_BLOCK:
+        case WFPIDENT_USER_WINDOW_SWAP:
             Aces[0].Sid = Stranger;
             break;
         case WFPIDENT_USER_TCP_DENY_FIRST:
@@ -559,6 +654,11 @@ SetUserFilter(
     if (Case == WFPIDENT_USER_WINDOW || Case == WFPIDENT_USER_WINDOW_AND_BLOCK)
     {
         return AddWindow(&Filter, Case == WFPIDENT_USER_WINDOW_AND_BLOCK);
+    }
+    if (Case == WFPIDENT_USER_WINDOW_SWAP)
+    {
+        Status = AddWindow(&Filter, TRUE);
+        return NT_SUCCESS(Status) ? StartSwapper(&Filter) : Status;
     }
     if (Case == WFPIDENT_USER_FAILED_WINDOW)
     {

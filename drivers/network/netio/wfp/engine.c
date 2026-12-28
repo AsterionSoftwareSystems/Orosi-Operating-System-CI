@@ -2782,14 +2782,16 @@ Arbitrate:
     /* A BLOCK that was in place when a callout pended still blocks after the classifications
        that followed, unless a filter after it permitted explicitly (as one could have without the
        pend): a reauthorization does not see a filter that matches first classifications only. A
-       PERMIT from before that BLOCK's filter had already lost to it. */
+       PERMIT from before that BLOCK's filter had already lost to it, and one after it in the same
+       sublayer would not have been evaluated: only a later sublayer could override it. */
     if (Context != NULL && Context->Resume != NULL && Context->Resume->StandingBlock != 0 && !Pended &&
         Action != FWP_ACTION_BLOCK)
     {
         KeAcquireSpinLock(&WfpLock, &OldIrql);
         Filter = WfpFindFilterLocked(NULL, Context->Resume->StandingBlock);
         StoredFilterExists = Filter != NULL &&
-                             (PermitFilter == NULL || !WfpFilterPrecedes(Filter, PermitFilter));
+                             (PermitFilter == NULL || Filter->SubLayer == PermitFilter->SubLayer ||
+                              !WfpFilterPrecedes(Filter, PermitFilter));
         LateBlockPolicy = Filter != NULL && WfpFilterIsPolicy(Filter);
         KeReleaseSpinLock(&WfpLock, OldIrql);
         if (StoredFilterExists)

@@ -2702,6 +2702,7 @@ WfpClassifyEx(
     ULONG Stored, StoredUsed = 0;
     BOOLEAN StoredFilterExists, CalloutPended, BlockEnforced;
     UINT64 HardBlockId = 0;   /* a BLOCK of a filter outside the firewall policy stands: its filter */
+    UINT64 LastHardBlockId = 0;   /* the last such BLOCK of the walk, while one stands */
     UINT64 FilterIdBefore = 0;
     PWFP_FILTER PermitFilter = NULL;   /* the last filter that permitted explicitly */
     PWFP_FILTER Resume = NULL;         /* referenced: the next collection round starts after it */
@@ -2886,9 +2887,13 @@ CalloutUnavailable:
                 Action = FWP_ACTION_BLOCK;
                 Rights &= ~FWPS_RIGHT_ACTION_WRITE;
                 ClassifyOut->filterId = Filter->Runtime.filterId;
-                if (HardBlockId == 0 && !WfpFilterIsPolicy(Filter))
+                if (!WfpFilterIsPolicy(Filter))
                 {
-                    HardBlockId = Filter->Runtime.filterId;
+                    LastHardBlockId = Filter->Runtime.filterId;
+                    if (HardBlockId == 0)
+                    {
+                        HardBlockId = Filter->Runtime.filterId;
+                    }
                 }
             }
             else if (Rights & FWPS_RIGHT_ACTION_WRITE)
@@ -2896,6 +2901,7 @@ CalloutUnavailable:
                 Action = FWP_ACTION_PERMIT;
                 PermitFilter = Filter;
                 HardBlockId = 0;
+                LastHardBlockId = 0;
                 ClassifyOut->filterId = Filter->Runtime.filterId;
                 if (Filter->Runtime.flags & FWPS_FILTER_FLAG_CLEAR_ACTION_RIGHT)
                 {
@@ -3026,8 +3032,11 @@ CalloutUnavailable:
                 }
                 else
                 {
+                    /* The last enforced BLOCK so far: the last in mode On, else the last of no policy */
                     Context->StandingBlock =
-                        WfpStandingBlockToCarry(Context, HardBlockId != 0 ? HardBlockId : FilterIdBefore,
+                        WfpStandingBlockToCarry(Context,
+                                                (WfpModeEnforcing() || LastHardBlockId == 0) ? FilterIdBefore :
+                                                                                              LastHardBlockId,
                                                 HardBlockId != 0 || WfpModeEnforcing());
                 }
                 /* The callout pended its verdict: the operation is absorbed until it completes, and
@@ -3063,9 +3072,13 @@ Arbitrate:
             Action = FWP_ACTION_BLOCK;
             Rights = (RightsBefore & FWPS_RIGHT_ACTION_WRITE) ? ClassifyOut->rights : 0;
             ClassifyOut->filterId = Filter->Runtime.filterId;
-            if (HardBlockId == 0 && !WfpFilterIsPolicy(Filter))
+            if (!WfpFilterIsPolicy(Filter))
             {
-                HardBlockId = Filter->Runtime.filterId;
+                LastHardBlockId = Filter->Runtime.filterId;
+                if (HardBlockId == 0)
+                {
+                    HardBlockId = Filter->Runtime.filterId;
+                }
             }
             Decided = TRUE;
         }
@@ -3076,6 +3089,7 @@ Arbitrate:
                 Action = FWP_ACTION_PERMIT;
                 PermitFilter = Filter;
                 HardBlockId = 0;
+                LastHardBlockId = 0;
                 Rights = ClassifyOut->rights;
                 ClassifyOut->filterId = Filter->Runtime.filterId;
             }

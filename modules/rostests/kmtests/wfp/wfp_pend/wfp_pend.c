@@ -29,7 +29,7 @@ static KMT_MESSAGE_HANDLER TestMessageHandler;
 
 static HANDLE EngineHandle;
 static UINT32 ConnectCalloutId, AcceptCalloutId, ProbeCalloutId;
-static UINT64 BlockFilterId;
+static UINT64 BlockFilterId, PermitFilterId;
 static UINT64 FilterWeight;     /* the weight of the next filter added, 0 = FWP_EMPTY */
 static volatile LONG Mode;
 
@@ -621,6 +621,11 @@ SetBlock(
         ok_eq_hex(FwpmFilterDeleteById0(EngineHandle, BlockFilterId), STATUS_SUCCESS);
         BlockFilterId = 0;
     }
+    if (PermitFilterId != 0)
+    {
+        ok_eq_hex(FwpmFilterDeleteById0(EngineHandle, PermitFilterId), STATUS_SUCCESS);
+        PermitFilterId = 0;
+    }
     if (Where == WFPPEND_BLOCK_NONE)
     {
         return;
@@ -640,15 +645,26 @@ SetBlock(
             break;
     }
     /* In the firewall sublayer the firewall service's loopback PERMIT would decide first */
-    FilterWeight = (Where == WFPPEND_POLICY_HIGHER) ? MAXUINT64 : 0;
-    Action = (Where == WFPPEND_PEND_HIGHER_INITIAL || Where == WFPPEND_PEND_HIGHER) ? FWP_ACTION_CALLOUT_TERMINATING :
+    FilterWeight = (Where == WFPPEND_POLICY_HIGHER) ? MAXUINT64 :
+                   (Where == WFPPEND_PEND_HIGHER_INITIAL_PERMIT) ? 100 : 0;
+    Action = (Where == WFPPEND_PEND_HIGHER_INITIAL || Where == WFPPEND_PEND_HIGHER ||
+              Where == WFPPEND_PEND_HIGHER_INITIAL_PERMIT) ? FWP_ACTION_CALLOUT_TERMINATING :
              (Where == WFPPEND_INSPECT_LOWER) ? FWP_ACTION_CALLOUT_INSPECTION : FWP_ACTION_BLOCK;
     ok_eq_hex(AddFilterFlags(&FWPM_LAYER_ALE_AUTH_CONNECT_V4, SubLayer, Action,
                              Action == FWP_ACTION_BLOCK ? NULL : &PEND_CONNECT_CALLOUT,
                              IPPROTO_TCP, &FWPM_CONDITION_IP_REMOTE_PORT, WFPPEND_SERVER_PORT,
-                             (Where == WFPPEND_BLOCK_LOWER_INITIAL || Where == WFPPEND_PEND_HIGHER_INITIAL) ?
+                             (Where == WFPPEND_BLOCK_LOWER_INITIAL || Where == WFPPEND_PEND_HIGHER_INITIAL ||
+                              Where == WFPPEND_PEND_HIGHER_INITIAL_PERMIT) ?
                              FWP_CONDITION_FLAG_IS_REAUTHORIZE : 0,
                              &BlockFilterId), STATUS_SUCCESS);
+    if (Where == WFPPEND_PEND_HIGHER_INITIAL_PERMIT)
+    {
+        /* Evaluated only after the callout filter above it, for every classification */
+        FilterWeight = 1;
+        ok_eq_hex(AddFilterEx(&FWPM_LAYER_ALE_AUTH_CONNECT_V4, SubLayer, FWP_ACTION_PERMIT, NULL,
+                              IPPROTO_TCP, &FWPM_CONDITION_IP_REMOTE_PORT, WFPPEND_SERVER_PORT,
+                              &PermitFilterId), STATUS_SUCCESS);
+    }
     FilterWeight = 0;
 }
 

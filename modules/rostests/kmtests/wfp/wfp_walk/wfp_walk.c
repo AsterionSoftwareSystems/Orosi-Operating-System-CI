@@ -513,11 +513,14 @@ AddContextProbe(
     Filter.action.type = FWP_ACTION_CALLOUT_INSPECTION;
     Filter.action.calloutKey = *CalloutKey;
     Filter.weight.type = FWP_EMPTY;
-    /* ALE_AUTH_LISTEN has no protocol field: a listen is TCP */
+    /* ALE_AUTH_LISTEN has no protocol field: a listen is TCP. At BIND_REDIRECT the local port is
+       the one the client binds to */
     Conditions[0].fieldKey = RemotePort ? FWPM_CONDITION_IP_REMOTE_PORT : FWPM_CONDITION_IP_LOCAL_PORT;
     Conditions[0].matchType = FWP_MATCH_EQUAL;
     Conditions[0].conditionValue.type = FWP_UINT16;
-    Conditions[0].conditionValue.uint16 = Protocol == IPPROTO_UDP ? WFPWALK_UDP_PORT : WFPWALK_SERVER_PORT;
+    Conditions[0].conditionValue.uint16 = Protocol == IPPROTO_UDP ? WFPWALK_UDP_PORT :
+                                          IsEqualGUID(LayerKey, &FWPM_LAYER_ALE_BIND_REDIRECT_V4) ?
+                                          WFPWALK_BIND_PORT : WFPWALK_SERVER_PORT;
     Conditions[1].fieldKey = FWPM_CONDITION_IP_PROTOCOL;
     Conditions[1].matchType = FWP_MATCH_EQUAL;
     Conditions[1].conditionValue.type = FWP_UINT8;
@@ -568,7 +571,7 @@ TestSetup(
     ok_eq_hex(AddContextProbe(DeviceObject, &FWPM_LAYER_ALE_RESOURCE_ASSIGNMENT_V4, &WALK_CTX_ASSIGN, IPPROTO_TCP, FALSE, &CalloutIds[5]), STATUS_SUCCESS);
     /* The redirect layers: the client's connect, and the server's bind */
     ok_eq_hex(AddContextProbe(DeviceObject, &FWPM_LAYER_ALE_CONNECT_REDIRECT_V4, &WALK_CTX_CONNECT_REDIRECT, IPPROTO_TCP, TRUE, &CalloutIds[6]), STATUS_SUCCESS);
-    ok_eq_hex(AddContextProbe(DeviceObject, &FWPM_LAYER_ALE_BIND_REDIRECT_V4, &WALK_CTX_BIND_REDIRECT, IPPROTO_TCP, FALSE, &CalloutIds[7]), STATUS_SUCCESS);
+    ok_eq_hex(AddContextProbe(DeviceObject, &FWPM_LAYER_ALE_BIND_REDIRECT_V4, &WALK_CTX_BIND_REDIRECT, 0, FALSE, &CalloutIds[7]), STATUS_SUCCESS);
     /* A datagram sent from one socket to another */
     ok_eq_hex(AddContextProbe(DeviceObject, &FWPM_LAYER_ALE_AUTH_CONNECT_V4, &WALK_CTX_UDP_CONNECT, IPPROTO_UDP, TRUE, &CalloutIds[8]), STATUS_SUCCESS);
     ok_eq_hex(AddContextProbe(DeviceObject, &FWPM_LAYER_ALE_AUTH_RECV_ACCEPT_V4, &WALK_CTX_UDP_ACCEPT, IPPROTO_UDP, FALSE, &CalloutIds[9]), STATUS_SUCCESS);

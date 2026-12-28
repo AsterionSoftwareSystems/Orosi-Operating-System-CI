@@ -24,6 +24,7 @@ WhichName(
         case WFPWALK_MID: return "mid";
         case WFPWALK_LOW: return "low";
         case WFPWALK_COMPLETION: return "(completed)";
+        case WFPWALK_CONTEXT: return "redirect";
         default: return "?";
     }
 }
@@ -37,6 +38,8 @@ ResultName(
     {
         case WFPWALK_RESULT_PENDED: return "pended";
         case WFPWALK_RESULT_LOWER_PEND: return "pend again";
+        case WFPWALK_RESULT_REDIRECT: return "redirect probe acted (flags: its action)";
+        case WFPWALK_RESULT_BIND: return "bind";
         case 0: return "-";
         case 0x1001: return "BLOCK";
         case 0x1002: return "PERMIT";
@@ -71,6 +74,7 @@ RunCase(
 
         RtlZeroMemory(&Local, sizeof(Local));
         Local.sin_family = AF_INET;
+        Local.sin_port = htons(WFPWALK_BIND_PORT);
         Result = bind(Client, (const struct sockaddr *)&Local, sizeof(Local));
         trace("WfpWalk %s: bind %s (error %d)\n", Name, Result == 0 ? "succeeded" : "failed",
               Result ? WSAGetLastError() : 0);

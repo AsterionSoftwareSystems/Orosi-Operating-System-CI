@@ -612,7 +612,7 @@ DWORD WINAPI CFindFolder::SearchThreadProc(LPVOID lpParameter)
     CStringW status;
     status.Format(IDS_SEARCH_FILES_FOUND, uTotalFound);
     PostUpdate(WM_SEARCH_UPDATE_STATUS, status.GetBuffer(), *data);
-    ::SendMessageW(data->hwnd, WM_SEARCH_STOP, 0, 0);
+    ::SendMessageW(data->hwnd, WM_SEARCH_STOP, data->SearchId, 0);
 
     CloseHandle(data->hStopEvent);
     delete data;
@@ -741,6 +741,16 @@ LRESULT CFindFolder::StartSearch(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &
 
 LRESULT CFindFolder::StopSearch(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandled)
 {
+    // A search thread that ran to its end sends its id. Its results and final status are still
+    // queued behind this sent message and must be kept. It owns its stop event, which belongs
+    // to us only while it is the current search.
+    if (wParam)
+    {
+        if (wParam == m_SearchId)
+            m_hStopEvent = NULL;
+        return 0;
+    }
+
     if (m_hStopEvent)
     {
         SetEvent(m_hStopEvent);

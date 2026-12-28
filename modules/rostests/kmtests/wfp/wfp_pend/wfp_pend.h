@@ -32,6 +32,8 @@
 #define WFPPEND_MODE_ACQUIRE_TWICE     12 /* a second callout of the same classify acquires a handle */
 #define WFPPEND_MODE_INBOUND_CLASSIFY  13 /* RECV_ACCEPT: FwpsPendClassify0, completed later with PERMIT */
 #define WFPPEND_MODE_PEND_LATE         14 /* acquire, return; FwpsPendClassify0 later from the worker */
+#define WFPPEND_MODE_PEND_MIXED        15 /* with WFPPEND_PEND_HIGHER_INITIAL: the higher filter completes
+                                             BLOCK (rights cleared), the main one a reauthorization */
 
 #define WFPPEND_BLOCK_NONE   0
 #define WFPPEND_BLOCK_LOWER  1  /* in a sublayer below the pending callout's */

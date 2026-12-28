@@ -163,6 +163,16 @@ TestPermitDoesNotOverrideBlocks(
     ok(Result != 0, "completed BLOCK lost when classified again\n");
     CheckMode(WFPPEND_MODE_CLASSIFY_BLOCK);
 
+    /* A completed BLOCK of such a filter, with the action right cleared, is final: a callout below
+       that pends and completes as a reauthorization must not bring the connection back (the
+       reauthorization would no longer match the higher filter, and its callout would permit) */
+    SetBlock(WFPPEND_PEND_HIGHER_INITIAL);
+    Result = TryConnect(Listener, WFPPEND_MODE_PEND_MIXED, &Elapsed);
+    ok(Result != 0, "a reauthorizing pend below undid a completed BLOCK\n");
+    CheckMode(WFPPEND_MODE_PEND_MIXED);
+    /* The given-up pend is still completed and released by the worker */
+    Sleep(1000);
+
     /* ... and a static BLOCK below it, which the pend kept from being evaluated */
     SetBlock(WFPPEND_BLOCK_LOWER_INITIAL);
     Result = TryConnect(Listener, WFPPEND_MODE_CLASSIFY_PERMIT, &Elapsed);

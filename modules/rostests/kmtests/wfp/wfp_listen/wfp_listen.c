@@ -295,14 +295,14 @@ TestRun(
         IoFreeIrp(Irp);
     }
 
-    /* Nor is it bound again: a second bind does not listen, so the listen stays classified once
-       (unmeasured on Windows: refused like the accept event) */
+    /* Nor is it bound again: a second bind fails as for an address already associated and
+       does not listen, so the listen stays classified once (as on Windows 11 26100) */
     Irp = NewIrp(&Event);
     if (Irp != NULL)
     {
         Status = Dispatch->WskBind(Socket, (PSOCKADDR)&Address, 0, Irp);
         Status = WaitIrp(Irp, &Event, Status);
-        ok_eq_hex(Status, STATUS_INVALID_DEVICE_STATE);
+        ok_eq_hex(Status, STATUS_ADDRESS_ALREADY_ASSOCIATED);
         IoFreeIrp(Irp);
     }
 

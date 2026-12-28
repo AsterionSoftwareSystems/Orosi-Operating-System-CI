@@ -533,7 +533,8 @@ WfpPendWait(
             Outcome = WfpPendStillPending;
             break;
         default:
-            /* Cancelled (endpoint closed, callout unregistered, deadline) or gone: fail closed */
+            /* Cancelled (endpoint closed, deadline, a classify's callout unregistered) or gone:
+               fail closed */
             Outcome = WfpPendCancelled;
             break;
     }

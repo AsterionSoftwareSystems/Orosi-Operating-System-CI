@@ -768,8 +768,7 @@ pub unsafe extern "C" fn wfp_pend_resume(table: *mut u8, handle: u64, data: *mut
 }
 
 /// Cancel every acquired or pended entry of an endpoint (`CANCEL_BY_ENDPOINT`) or a callout
-/// (`CANCEL_BY_CALLOUT`; an operation still pended is not cancelled by its callout going away,
-/// see below). Pended entries become `CANCELLED`; the cookies of their attached
+/// (`CANCEL_BY_CALLOUT`; classifies only: an operation outlives its callout). Pended entries become `CANCELLED`; the cookies of their attached
 /// waiters are written to `waiters` (at most `max`; the C side calls again while the return value
 /// equals `max`). An engine hold that no signalled waiter carries (not attached yet, or polling)
 /// is dropped: that side fails closed when it finds the handle dead. For a callout that is going
@@ -799,9 +798,7 @@ pub unsafe extern "C" fn wfp_pend_cancel(
         }
         let hit = match selector {
             CANCEL_BY_ENDPOINT => e.key.endpoint_id == id,
-            // An operation outlives its callout (as on Windows 11 26100): pended, it waits for the
-            // late completion with its holds and is then reauthorized without it; completed, its
-            // waiter still reads it (it carries no verdict, only the reauthorization).
+            // An operation outlives its callout (Windows 11 26100); its outcome carries no verdict.
             CANCEL_BY_CALLOUT => e.key.callout_id as u64 == id && e.kind != KIND_OPERATION,
             _ => false,
         };
@@ -842,9 +839,7 @@ pub unsafe extern "C" fn wfp_pend_cancel(
             }
         }
         if selector == CANCEL_BY_ENDPOINT && e.kind == KIND_OPERATION {
-            // The callout's duty to complete ends with the endpoint: its callout may be gone
-            // already (unregistering does not end an operation), so nothing else would free the
-            // slot. A late completion then finds the handle dead.
+            // The endpoint also ends the callout's duty to complete: nothing else would free it.
             // SAFETY: as above.
             Table::drop_hold(&mut *used, e, HOLD_PEND);
             if e.state == STATE_FREE {
@@ -1501,6 +1496,25 @@ mod tests {
             assert_eq!(wfp_pend_cancel(t, CANCEL_BY_CALLOUT, 3, core::ptr::null_mut(), 0), 0);
             assert_eq!(wfp_pend_find(t, &k, 3, LIFE), h);
             assert_eq!(wfp_pend_used(t), 1);
+        }
+    }
+
+    /// A completed classify verdict nobody read yet is discarded when its callout goes away.
+    #[test]
+    fn callout_unload_discards_completed_classify_verdicts() {
+        let mut b = Buf::new(2);
+        let t = b.ptr();
+        unsafe {
+            let k = key(4, 3);
+            let h = acquire(t, &k);
+            assert_eq!(wfp_pend_classify(t, h, 0, 0), STATUS_SUCCESS);
+            wfp_pend_attach_waiter(t, h, 0);
+            let mut w = 0usize;
+            assert_eq!(complete(t, h, KIND_CLASSIFY, 2, 1, 1, &mut w), STATUS_SUCCESS);
+            assert_eq!(wfp_pend_find(t, &k, 2, LIFE), h);
+            assert_eq!(wfp_pend_cancel(t, CANCEL_BY_CALLOUT, 3, core::ptr::null_mut(), 0), 0);
+            assert_eq!(wfp_pend_find(t, &k, 3, LIFE), 0);
+            assert_eq!(wfp_pend_used(t), 0);
         }
     }
 

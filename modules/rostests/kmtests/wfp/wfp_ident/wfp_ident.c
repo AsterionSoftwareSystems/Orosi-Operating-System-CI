@@ -487,6 +487,73 @@ AddWindow(
     return Status;
 }
 
+static
+ULONG
+NextShape(
+    _Inout_ PULONG64 Seed)
+{
+    *Seed ^= *Seed << 13;
+    *Seed ^= *Seed >> 7;
+    *Seed ^= *Seed << 17;
+    return (ULONG)*Seed;
+}
+
+/* Descriptors one to three bytes away from the valid one in Sd, an eighth of them also cut
+   short: the engine adds a filter with one exactly when RtlValidRelativeSecurityDescriptor
+   accepts it */
+static
+NTSTATUS
+AddSdShapes(
+    _In_ const FWPM_FILTER0 *Filter,
+    _Inout_ FWP_BYTE_BLOB *Sd)
+{
+    UCHAR Base[128];
+    ULONG Size = Sd->size, Round, Count, Changes, Accepted = 0, Wrong = 0;
+    ULONG64 Seed = 0x9E3779B97F4A7C15ULL;
+    NTSTATUS Status, Expected;
+    UINT64 Id;
+
+    if (Size == 0 || Size > sizeof(Base))
+    {
+        return STATUS_INVALID_PARAMETER;
+    }
+    RtlCopyMemory(Base, Sd->data, Size);
+    for (Round = 0; Round < WFPIDENT_SD_SHAPES; Round++)
+    {
+        RtlCopyMemory(Sd->data, Base, Size);
+        Sd->size = Size;
+        Changes = 1 + NextShape(&Seed) % 3;
+        for (Count = 0; Count < Changes; Count++)
+        {
+            Sd->data[NextShape(&Seed) % Size] = (UINT8)NextShape(&Seed);
+        }
+        if (NextShape(&Seed) % 8 == 0)
+        {
+            Sd->size = NextShape(&Seed) % (Size + 1);
+        }
+        Expected = Sd->size >= sizeof(SECURITY_DESCRIPTOR_RELATIVE) &&
+                   RtlValidRelativeSecurityDescriptor(Sd->data, Sd->size, 0) ? STATUS_SUCCESS :
+                                                                                STATUS_INVALID_PARAMETER;
+        Id = 0;
+        Status = FwpmFilterAdd0(EngineHandle, Filter, NULL, &Id);
+        if (Status != Expected && ++Wrong <= 5)
+        {
+            ok(FALSE, "descriptor shape %lu (%lu bytes): 0x%lx, expected 0x%lx\n", Round, Sd->size, Status, Expected);
+        }
+        if (NT_SUCCESS(Status))
+        {
+            Accepted++;
+            ok_eq_hex(FwpmFilterDeleteById0(EngineHandle, Id), STATUS_SUCCESS);
+        }
+    }
+    ok_eq_ulong(Wrong, 0UL);
+    ok(Accepted > 0 && Accepted < WFPIDENT_SD_SHAPES, "%lu of %lu descriptor shapes added\n", Accepted,
+       (ULONG)WFPIDENT_SD_SHAPES);
+    RtlCopyMemory(Sd->data, Base, Size);
+    Sd->size = Size;
+    return STATUS_SUCCESS;
+}
+
 /* A self-relative descriptor with only a DACL granting or denying FWP_ACTRL_MATCH_FILTER */
 static
 ULONG
@@ -660,6 +727,10 @@ SetUserFilter(
     {
         Status = AddWindow(&Filter, TRUE);
         return NT_SUCCESS(Status) ? StartSwapper(&Filter) : Status;
+    }
+    if (Case == WFPIDENT_USER_SD_SHAPES)
+    {
+        return AddSdShapes(&Filter, &SdBlob);
     }
     if (Case == WFPIDENT_USER_FAILED_WINDOW)
     {

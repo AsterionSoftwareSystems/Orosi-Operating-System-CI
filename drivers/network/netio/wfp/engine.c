@@ -151,15 +151,19 @@ PWFP_SESSION
 WfpFindSessionLocked(
     _In_ HANDLE Handle)
 {
+    PWFP_SESSION Session;
     PLIST_ENTRY Entry;
 
     ASSERT(KeGetCurrentIrql() == DISPATCH_LEVEL);
 
+    /* An engine handle is the session id, not its address: a handle kept after its session
+       closed cannot name a later session that happens to reuse the memory */
     for (Entry = WfpSessions.Flink; Entry != &WfpSessions; Entry = Entry->Flink)
     {
-        if (Entry == (PLIST_ENTRY)Handle)
+        Session = CONTAINING_RECORD(Entry, WFP_SESSION, Link);
+        if ((ULONG_PTR)Session->Id == (ULONG_PTR)Handle)
         {
-            return CONTAINING_RECORD(Entry, WFP_SESSION, Link);
+            return Session;
         }
     }
     return NULL;
@@ -721,11 +725,16 @@ FwpmEngineOpen0(
     }
 
     KeAcquireSpinLock(&WfpLock, &OldIrql);
-    Session->Id = ++WfpLastSessionId;
+    /* The handle is the id, as wide as a pointer: skip a value that is 0 or still in use
+       (only possible where a pointer is narrower than the id) */
+    do
+    {
+        Session->Id = ++WfpLastSessionId;
+    } while ((ULONG_PTR)Session->Id == 0 || WfpFindSessionLocked((HANDLE)(ULONG_PTR)Session->Id) != NULL);
     InsertTailList(&WfpSessions, &Session->Link);
     KeReleaseSpinLock(&WfpLock, OldIrql);
 
-    *engineHandle = Session;
+    *engineHandle = (HANDLE)(ULONG_PTR)Session->Id;
     return STATUS_SUCCESS;
 }
 

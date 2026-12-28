@@ -277,6 +277,7 @@ typedef struct _WFP_CONNECT_REDIRECT
     FWPS_CONNECT_REQUEST0 *Writable;    /* acquired by a callout; freed when the classify ends */
     BOOLEAN Applied;
     ULONG TargetPid;                    /* localRedirectTargetPID of the applied request */
+    SOCKADDR_STORAGE Remote;            /* remoteAddressAndPort of the applied request */
 } WFP_CONNECT_REDIRECT, *PWFP_CONNECT_REDIRECT;
 
 VOID

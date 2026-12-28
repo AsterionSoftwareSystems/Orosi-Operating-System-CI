@@ -171,6 +171,24 @@ WfpShimAuthorizeConnect2(
     _In_ const WFP_SHIM_FLOW *Flow,
     _Out_ PULONG64 PendHandle);
 
+/* A remote endpoint a callout wrote at ALE_CONNECT_REDIRECT_V4 (host order) */
+typedef struct _WFP_SHIM_REDIRECT
+{
+    BOOLEAN Redirected;
+    ULONG RemoteAddress;
+    USHORT RemotePort;
+} WFP_SHIM_REDIRECT, *PWFP_SHIM_REDIRECT;
+
+/* WfpShimAuthorizeConnect2, for a caller that can send the connection elsewhere: when
+   Redirect->Redirected is set, the connection must go to Redirect's remote, and the rest of the
+   authorization (and a pended context) is for that remote. */
+BOOLEAN
+NTAPI
+WfpShimAuthorizeConnect3(
+    _In_ const WFP_SHIM_FLOW *Flow,
+    _Out_ PULONG64 PendHandle,
+    _Out_ PWFP_SHIM_REDIRECT Redirect);
+
 typedef VOID (NTAPI *PWFP_SHIM_PEND_NOTIFY)(_In_ PVOID Context);
 
 /* A waiter on a pended context. Notify NULL: Event is signalled. Otherwise Notify(Context) runs

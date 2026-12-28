@@ -1205,12 +1205,15 @@ WfpInitClassifyContext(
    decide the connect (a BLOCK there does not fail it); a callout may pend the classify there,
    which holds the connect until the completion. Returns the pended handle, 0 = none. *Denied is
    set when a callout applied the connect request without a target process: as on Windows 11
-   26100 the connect then fails at once, whatever the request says. */
+   26100 the connect then fails at once, whatever the request says. Target, when given, receives
+   the remote of a request applied with a target process: as on Windows 11 26100 the connection
+   then goes there, whichever process the target names. */
 static
 UINT64
 WfpClassifyConnectRedirect(
     _In_ const WFP_SHIM_FLOW *Flow,
-    _Out_ PBOOLEAN Denied)
+    _Out_ PBOOLEAN Denied,
+    _Out_opt_ PWFP_SHIM_REDIRECT Target)
 {
     FWPS_INCOMING_VALUE0 Values[FWPS_FIELD_ALE_CONNECT_REDIRECT_V4_MAX];
     WFP_CLASSIFY_CONTEXT Context;
@@ -1261,6 +1264,14 @@ WfpClassifyConnectRedirect(
     Pended = Context.Handle != 0 && WfpPendIsPended(&Context);
     /* A classify that also pended waits for its completion as before */
     *Denied = !Pended && Redirect.Applied && Redirect.TargetPid == 0;
+    if (Target != NULL && !Pended && Redirect.Applied && Redirect.TargetPid != 0 &&
+        Redirect.Remote.ss_family == AF_INET)
+    {
+        Address = (SOCKADDR_IN *)&Redirect.Remote;
+        Target->Redirected = TRUE;
+        Target->RemoteAddress = RtlUlongByteSwap(Address->sin_addr.s_addr);
+        Target->RemotePort = RtlUshortByteSwap(Address->sin_port);
+    }
     return Pended ? Context.Handle : 0;
 }
 
@@ -1489,22 +1500,37 @@ WfpAuthorizeConnectFirst(
     return Permitted;
 }
 
+/* Redirect NULL: a caller that cannot send the connection elsewhere; it goes on unchanged */
+static
 BOOLEAN
-NTAPI
-WfpShimAuthorizeConnect2(
+WfpAuthorizeConnectRedirected(
     _In_ const WFP_SHIM_FLOW *Flow,
-    _Out_ PULONG64 PendHandle)
+    _Out_ PULONG64 PendHandle,
+    _Out_opt_ PWFP_SHIM_REDIRECT Redirect)
 {
+    WFP_SHIM_FLOW Redirected;
     UINT64 Handle;
     BOOLEAN Denied;
 
     *PendHandle = 0;
+    if (Redirect != NULL)
+    {
+        RtlZeroMemory(Redirect, sizeof(*Redirect));
+    }
     if (Flow->Outbound)
     {
-        Handle = WfpClassifyConnectRedirect(Flow, &Denied);
+        Handle = WfpClassifyConnectRedirect(Flow, &Denied, Redirect);
         if (Denied)
         {
             return FALSE;
+        }
+        if (Redirect != NULL && Redirect->Redirected)
+        {
+            /* ALE_AUTH_CONNECT is classified for the new remote only (as on Windows 11 26100) */
+            Redirected = *Flow;
+            Redirected.RemoteAddress = Redirect->RemoteAddress;
+            Redirected.RemotePort = Redirect->RemotePort;
+            Flow = &Redirected;
         }
         if (Handle != 0)
         {
@@ -1522,6 +1548,25 @@ WfpShimAuthorizeConnect2(
         return !WfpAuthorizeActive(FALSE) || WfpShimAuthorizeConnection(Flow);
     }
     return WfpAuthorizeConnectFirst(Flow, PendHandle);
+}
+
+BOOLEAN
+NTAPI
+WfpShimAuthorizeConnect2(
+    _In_ const WFP_SHIM_FLOW *Flow,
+    _Out_ PULONG64 PendHandle)
+{
+    return WfpAuthorizeConnectRedirected(Flow, PendHandle, NULL);
+}
+
+BOOLEAN
+NTAPI
+WfpShimAuthorizeConnect3(
+    _In_ const WFP_SHIM_FLOW *Flow,
+    _Out_ PULONG64 PendHandle,
+    _Out_ PWFP_SHIM_REDIRECT Redirect)
+{
+    return WfpAuthorizeConnectRedirected(Flow, PendHandle, Redirect);
 }
 
 BOOLEAN

@@ -223,6 +223,52 @@ RunCase(
         ok(!GoneAgain, "%s: the unregistered callout was called again\n", Name);
     }
 
+    /* ALE_CONNECT_REDIRECT_V4 is classified before ALE_AUTH_CONNECT, with a classify context. A
+       BLOCK there does not fail the connect; a classify pended there holds the connect until it
+       is completed, and a BLOCK completion does not fail it either. ALE_AUTH_CONNECT decides, after
+       the redirect classify ended (as on Windows 11 26100) */
+    if (Case == WFPWALK_CASE_REDIRECT_BLOCK || Case == WFPWALK_CASE_REDIRECT_PEND ||
+        Case == WFPWALK_CASE_REDIRECT_PEND_BLOCK)
+    {
+        ULONG Auth = 0;
+        BOOLEAN Context = FALSE, Redirect = FALSE, Completed = FALSE, Early = FALSE;
+
+        ok(Result == 0, "%s: connect failed (error %d)\n", Name, Error);
+        for (Index = 0; Index < Trace.Count && Index < WFPWALK_MAX_EVENTS; Index++)
+        {
+            if (Trace.Events[Index].LayerId == WFPWALK_LAYER_CONNECT_REDIRECT &&
+                Trace.Events[Index].Result == WFPWALK_RESULT_CONTEXT)
+            {
+                Context |= (Trace.Events[Index].Flags != 0);
+            }
+            else if (Trace.Events[Index].LayerId == WFPWALK_LAYER_CONNECT_REDIRECT &&
+                     Trace.Events[Index].Result == WFPWALK_RESULT_REDIRECT)
+            {
+                Redirect = TRUE;
+            }
+            else if (Trace.Events[Index].Which == WFPWALK_COMPLETION)
+            {
+                Completed = TRUE;
+            }
+            else if (Trace.Events[Index].LayerId == WFPWALK_LAYER_CONNECT &&
+                     (Trace.Events[Index].Which == WFPWALK_HIGH || Trace.Events[Index].Which == WFPWALK_MID ||
+                      Trace.Events[Index].Which == WFPWALK_LOW))
+            {
+                Auth++;
+                Early |= !Redirect || (Case != WFPWALK_CASE_REDIRECT_BLOCK && !Completed);
+            }
+        }
+        ok(Context, "%s: no classify context at layer %lu\n", Name, (ULONG)WFPWALK_LAYER_CONNECT_REDIRECT);
+        ok(Redirect, "%s: the connect redirect callout was not called\n", Name);
+        ok(Auth == 3, "%s: %lu calls at layer %lu, expected 3\n", Name, Auth, (ULONG)WFPWALK_LAYER_CONNECT);
+        ok(!Early, "%s: authorized before the connect redirect classify ended\n", Name);
+        if (Case != WFPWALK_CASE_REDIRECT_BLOCK)
+        {
+            ok(Completed, "%s: the pended redirect classify was not completed\n", Name);
+            ok(Elapsed >= 250, "%s: connected after %lu ms, before the completion\n", Name, Elapsed);
+        }
+    }
+
     /* A pended operation does not end the classification: the sublayers below the pending
        callout are still called, once, before the completion (as on Windows 11 26100) */
     if (Case == WFPWALK_CASE_OPERATION)

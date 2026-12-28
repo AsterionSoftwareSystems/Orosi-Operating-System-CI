@@ -96,7 +96,7 @@ RunCase(
     Error = Result ? WSAGetLastError() : 0;
     Elapsed = GetTickCount() - Start;
 
-    if (Case == WFPWALK_CASE_REDIRECT_WRITE)
+    if (WFPWALK_IS_WRITE_CASE(Case))
     {
         struct sockaddr_in Peer;
         int PeerLength = sizeof(Peer);
@@ -107,7 +107,7 @@ RunCase(
     }
     FD_ZERO(&Set);
     FD_SET(Listener, &Set);
-    if (Case == WFPWALK_CASE_REDIRECT_WRITE && RedirectListener != INVALID_SOCKET)
+    if (WFPWALK_IS_WRITE_CASE(Case) && RedirectListener != INVALID_SOCKET)
     {
         FD_SET(RedirectListener, &Set);
     }
@@ -115,7 +115,7 @@ RunCase(
     {
         SOCKET Ready = FD_ISSET(Listener, &Set) ? Listener : RedirectListener;
 
-        if (Case == WFPWALK_CASE_REDIRECT_WRITE)
+        if (WFPWALK_IS_WRITE_CASE(Case))
         {
             trace("WfpWalk %s: accepted on port %u\n", Name,
                   Ready == Listener ? WFPWALK_SERVER_PORT : WFPWALK_REDIRECT_PORT);
@@ -181,7 +181,7 @@ RunCase(
         ok(SawAcquire, "%s: the high callout did not try to acquire a classify handle\n", Name);
     }
     /* A redirected connection is accepted on the other port, which has no probe */
-    if (Server->sin_addr.s_addr == htonl(INADDR_LOOPBACK) && Case != WFPWALK_CASE_REDIRECT_WRITE)
+    if (Server->sin_addr.s_addr == htonl(INADDR_LOOPBACK) && !WFPWALK_IS_WRITE_CASE(Case))
     {
         ok(SawAccept, "%s: no call at layer %lu\n", Name, (ULONG)WFPWALK_LAYER_TCP_RECV_ACCEPT);
     }
@@ -566,6 +566,12 @@ START_TEST(WfpWalk)
            WSAGetLastError());
         ok(listen(RedirectListener, 4) == 0, "listen failed: %d\n", WSAGetLastError());
         RunCase(Listener, &Server, WFPWALK_CASE_REDIRECT_WRITE, "redirect write");
+        /* Question 11: which part of the written request makes the connect fail: the same
+           request unchanged, the port alone, then with the target process, then with a context */
+        RunCase(Listener, &Server, WFPWALK_CASE_WRITE_SAME, "write same");
+        RunCase(Listener, &Server, WFPWALK_CASE_WRITE_NO_HANDLE, "write no handle");
+        RunCase(Listener, &Server, WFPWALK_CASE_WRITE_PID, "write pid");
+        RunCase(Listener, &Server, WFPWALK_CASE_WRITE_CONTEXT, "write context");
         closesocket(RedirectListener);
         RedirectListener = INVALID_SOCKET;
     }

@@ -89,6 +89,13 @@ RunCase(
           Name, Result == 0 ? "succeeded" : "failed", Error, Elapsed, Trace.Count);
     for (Index = 0; Index < Trace.Count && Index < WFPWALK_MAX_EVENTS; Index++)
     {
+        if (Trace.Events[Index].Result == WFPWALK_RESULT_ACQUIRE)
+        {
+            trace("WfpWalk %s: #%lu acquire classify handle, layer %lu context %s -> status 0x%08lx\n",
+                  Name, Index, Trace.Events[Index].LayerId, Trace.Events[Index].Flags ? "set" : "NULL",
+                  (ULONG)Trace.Events[Index].Status);
+            continue;
+        }
         trace("WfpWalk %s: #%lu %-11s layer %lu flags 0x%08lx reauthorize %s -> %s status 0x%08lx\n",
               Name, Index, WhichName(Trace.Events[Index].Which), Trace.Events[Index].LayerId,
               Trace.Events[Index].Flags,

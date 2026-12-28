@@ -160,6 +160,7 @@ HighClassify(
     else
     {
         Status = FwpsAcquireClassifyHandle0((void *)ClassifyContext, 0, &Handle);
+        Record(WFPWALK_HIGH, In->layerId, ClassifyContext != NULL, WFPWALK_RESULT_ACQUIRE, Status);
         if (NT_SUCCESS(Status))
         {
             Status = FwpsPendClassify0(Handle, Filter->filterId, 0, Out);

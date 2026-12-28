@@ -283,6 +283,10 @@ TestUserConditions(
     Status = SetUserFilter(WFPIDENT_USER_WINDOW_AND_BLOCK);
     ok_eq_hex(Status, 0L);
     ok(!TcpConnects(), "a BLOCK after more user filters than one classification collects was not applied\n");
+    /* The same filters granting Everyone, for a connection whose identity could not be captured
+       (authorized by the driver): every one fails its access check, and the BLOCK after them
+       still decides, in either mode */
+    ok_eq_hex(SetUserFilter(WFPIDENT_USER_FAILED_WINDOW), 0L);
     Status = SetUserFilter(WFPIDENT_USER_SD_ON_PORT);
     ok(Status < 0, "a descriptor condition on a port was added: 0x%lx\n", Status);
 

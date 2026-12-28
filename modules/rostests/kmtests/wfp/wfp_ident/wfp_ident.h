@@ -43,6 +43,8 @@ typedef struct _WFPIDENT_HANDLE_RESULT
 #define WFPIDENT_USER_SD_ON_PORT        10  /* a descriptor compared with a port: refused */
 #define WFPIDENT_USER_WINDOW            11  /* more absent-SID filters than one collection holds: no match */
 #define WFPIDENT_USER_WINDOW_AND_BLOCK  12  /* the same and a plain BLOCK below them: blocked */
+#define WFPIDENT_USER_FAILED_WINDOW     13  /* the same with Everyone granted, then a connection that has no
+                                               identity is authorized: blocked */
 #define WFPIDENT_WINDOW_FILTERS         70
 
 /* What a classification saw, one record per case */

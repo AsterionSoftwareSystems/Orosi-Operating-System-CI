@@ -55,8 +55,11 @@
                                                process's second listener (WFPWALK_REDIRECT_PORT) */
 #define WFPWALK_CASE_WRITE_NO_RIGHT     20 /* as WFPWALK_CASE_WRITE_PID, below a hard BLOCK that
                                                clears the write right */
+#define WFPWALK_CASE_WRITE_PID_CONTEXT  21 /* as WFPWALK_CASE_WRITE_PID, with a redirect context */
+#define WFPWALK_CASE_WRITE_PENDED       22 /* the classify is pended; the worker acquires and applies
+                                               (as WFPWALK_CASE_WRITE_PID), then completes it */
 #define WFPWALK_IS_WRITE_CASE(c) ((c) == WFPWALK_CASE_REDIRECT_WRITE || \
-                                  ((c) >= WFPWALK_CASE_WRITE_SAME && (c) <= WFPWALK_CASE_WRITE_NO_RIGHT))
+                                  ((c) >= WFPWALK_CASE_WRITE_SAME && (c) <= WFPWALK_CASE_WRITE_PENDED))
 #define WFPWALK_FIRST_REDIRECT_CASE      WFPWALK_CASE_REDIRECT_BLOCK
 
 #define WFPWALK_SERVER_PORT     47361
@@ -93,6 +96,9 @@
                                              Status 1 when the metadata gave redirect records */
 #define WFPWALK_RESULT_PORT       0xB000  /* the write cases, at ALE_AUTH_CONNECT and ALE_AUTH_RECV_ACCEPT:
                                              Flags is the remote (connect) or local (accept) port */
+#define WFPWALK_RESULT_STATE_OTHER 0xC000 /* the redirect state for a second redirect handle of this
+                                             driver: Flags is the state; Status bit 0: the query with
+                                             the first handle gave a context, bit 1: the applied one */
 #define WFPWALK_RESULT_HARD_BLOCK 0xA000  /* the hard BLOCK filter of WFPWALK_CASE_REDIRECT_HARD_BLOCK
                                              was added: Status */
 #define WFPWALK_LAYER_RESOURCE_ASSIGNMENT 36   /* FWPS_LAYER_ALE_RESOURCE_ASSIGNMENT_V4 */

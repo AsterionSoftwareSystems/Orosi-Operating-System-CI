@@ -24,7 +24,9 @@
 #define FRAME_TYPE_IPV6 0xDD86
 #define FRAME_TYPE_ARP  0x0608
 
-#define TEST_LOCAL_ADDRESS  0x0100004D  /* 77.0.0.1 in network order: 10.77.0.1 */
+#define TEST_LOCAL_ADDRESS  htonl(0x0a4d0001)  /* 10.77.0.1 */
+/* A second address, used only by the Ethernet control above. */
+#define TEST_CONTROL_ADDRESS  htonl(0x0a580001)  /* 10.88.0.1 */
 #define TEST_PEER_OCTET     2
 
 static HANDLE IpMediumDevice = INVALID_HANDLE_VALUE;
@@ -74,12 +76,15 @@ IpMediumFindInterface(
               Table->Table[i].InterfaceIndex, Table->Table[i].Type,
               (LONG)Table->Table[i].MediaType, Table->Table[i].PhysicalAddressLength);
 
-    /* Match on the medium alone first. Whether an interface exists over this
-     * adapter and whether it is typed correctly are two separate findings,
-     * and a single "not found" would report the second as the first. */
+    /* Find it by the two things an adapter on this medium is: a virtual
+     * interface with no physical address. Whether the interface exists and
+     * whether each of its fields is right are separate findings, and
+     * matching on a field that is itself under test would report a wrong
+     * value as a missing interface. */
     for (i = 0; i < Table->NumEntries; ++i)
     {
-        if (Table->Table[i].MediaType == NdisMediumIP)
+        if (Table->Table[i].Type == IF_TYPE_PROP_VIRTUAL &&
+            Table->Table[i].PhysicalAddressLength == 0)
         {
             RtlCopyMemory(Row, &Table->Table[i], sizeof(*Row));
             Found = TRUE;
@@ -88,7 +93,12 @@ IpMediumFindInterface(
     }
 
     if (Found)
-        ok_eq_ulong((ULONG)Row->Type, (ULONG)IF_TYPE_PROP_VIRTUAL);
+    {
+        /* Windows reports the medium the adapter was bound on. Nothing in
+         * the kernel fills this in yet for any adapter, so Ethernet reads
+         * as 0 too and only looks right by accident. */
+        ok_eq_ulong((ULONG)Row->MediaType, (ULONG)NdisMediumIP);
+    }
 
     FreeMibTable(Table);
     return Found;
@@ -194,6 +204,61 @@ TestAddressAssignment(void)
         return FALSE;
 
     IpMediumLocal.S_un.S_addr = TEST_LOCAL_ADDRESS;
+
+    /* Control: the same call against an Ethernet interface. If a socket
+       cannot bind an address there either, the gap is in address plumbing
+       generally and has nothing to do with this medium. Traced rather than
+       asserted, because this test is not the place to fail for that. */
+    {
+        MIB_UNICASTIPADDRESS_ROW Eth;
+        PMIB_IF_TABLE2 Table = NULL;
+        struct sockaddr_in Bind;
+        SOCKET Probe;
+        ULONG i;
+
+        if (GetIfTable2(&Table) == NO_ERROR && Table)
+        {
+            for (i = 0; i < Table->NumEntries; ++i)
+            {
+                if (Table->Table[i].Type != IF_TYPE_ETHERNET_CSMACD)
+                    continue;
+
+                InitializeUnicastIpAddressEntry(&Eth);
+                Eth.InterfaceLuid = Table->Table[i].InterfaceLuid;
+                Eth.Address.si_family = AF_INET;
+                Eth.Address.Ipv4.sin_family = AF_INET;
+                Eth.Address.Ipv4.sin_addr.S_un.S_addr = TEST_CONTROL_ADDRESS;
+                Eth.OnLinkPrefixLength = 24;
+                Eth.DadState = IpDadStatePreferred;
+                Error = CreateUnicastIpAddressEntry(&Eth);
+                trace("control: assigning to the Ethernet interface returned %lu\n", Error);
+                if (Error == ERROR_OBJECT_ALREADY_EXISTS)
+                    Error = NO_ERROR;
+
+                if (Error == NO_ERROR)
+                {
+                    Probe = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+                    if (Probe != INVALID_SOCKET)
+                    {
+                        RtlZeroMemory(&Bind, sizeof(Bind));
+                        Bind.sin_family = AF_INET;
+                        Bind.sin_addr.S_un.S_addr = TEST_CONTROL_ADDRESS;
+                        if (bind(Probe, (struct sockaddr *)&Bind, sizeof(Bind)) == 0)
+                            trace("control: a socket DID bind the Ethernet address, so "
+                                  "plumbing works and the gap is this medium\n");
+                        else
+                            trace("control: a socket could NOT bind the Ethernet address "
+                                  "either, error %d, so address plumbing is broken for "
+                                  "every medium and this is not mine\n", WSAGetLastError());
+                        closesocket(Probe);
+                    }
+                }
+                break;
+            }
+            FreeMibTable(Table);
+        }
+        Error = NO_ERROR;
+    }
 
     /* Read it back: an address the stack accepted but did not plumb is not
        an address. */

@@ -135,6 +135,7 @@ TiNsiFillStatic(
     TiNsiPhysicalAddress(&Static->perm_phys_addr, Row);
     Static->flags.hw = !Loopback;
     Static->phys_medium_type = Row->PhysicalMedium;
+    Static->media_type = Row->MediaType;
 }
 
 static NTSTATUS NTAPI

@@ -335,8 +335,31 @@ WfpDeviceControl(
         }
         return ReloadStatus;
     }
+
+    if (ControlCode == IOCTL_WFP_TEST_PEND_USED)
+    {
+        if (OutputLength < sizeof(ULONG))
+        {
+            return STATUS_BUFFER_TOO_SMALL;
+        }
+        *(PULONG)Buffer = WfpPendUsed();
+        *Information = sizeof(ULONG);
+        return STATUS_SUCCESS;
+    }
+
+    if (ControlCode == IOCTL_WFP_TEST_CANCEL_AFTER_CALLOUT)
+    {
+        if (InputLength < sizeof(ULONG))
+        {
+            return STATUS_INVALID_PARAMETER;
+        }
+        WfpTestArmCancelAfterCallout(*(PULONG)Buffer != 0);
+        return STATUS_SUCCESS;
+    }
 #else
-    if (ControlCode == IOCTL_WFP_TEST_BOOT_RELOAD)
+    if (ControlCode == IOCTL_WFP_TEST_BOOT_RELOAD ||
+        ControlCode == IOCTL_WFP_TEST_PEND_USED ||
+        ControlCode == IOCTL_WFP_TEST_CANCEL_AFTER_CALLOUT)
     {
         return STATUS_INVALID_DEVICE_REQUEST;
     }

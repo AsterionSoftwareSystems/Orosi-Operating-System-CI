@@ -44,6 +44,17 @@ NDIS_HANDLE WfpNblPool;
 
 static LIST_ENTRY WfpSessions = { &WfpSessions, &WfpSessions };
 static UINT64 WfpLastSessionId;
+#ifdef WFP_TEST_HOOKS
+static LONG WfpTestCancelAfterCallout;
+
+/* Test images: see IOCTL_WFP_TEST_CANCEL_AFTER_CALLOUT */
+VOID
+WfpTestArmCancelAfterCallout(
+    _In_ BOOLEAN Armed)
+{
+    InterlockedExchange(&WfpTestCancelAfterCallout, Armed ? 1 : 0);
+}
+#endif
 static LIST_ENTRY WfpProviders = { &WfpProviders, &WfpProviders };
 static LIST_ENTRY WfpSubLayers = { &WfpSubLayers, &WfpSubLayers };
 static LIST_ENTRY WfpFilters = { &WfpFilters, &WfpFilters };
@@ -2998,6 +3009,15 @@ CalloutUnavailable:
         }
 
         WfpReleaseCalloutContext(Callout, FlowContext);
+
+#ifdef WFP_TEST_HOOKS
+        if (Context != NULL && Context->Handle != 0 && !Pended &&
+            InterlockedCompareExchange(&WfpTestCancelAfterCallout, 0, 1) == 1)
+        {
+            /* The endpoint closes between the callout's return and the engine's read */
+            WfpPendCancelEndpoint(Context->Key.EndpointId);
+        }
+#endif
 
         /* Once an operation pended, its handle stays in the context (a callout below may only
            add its own pend to it) but belongs to the callout that pended it */

@@ -37,6 +37,7 @@
 
 #define WFPWALK_SERVER_PORT     47361
 #define WFPWALK_UDP_PORT        47362   /* a datagram to it: the contexts at the UDP ALE layers */
+#define WFPWALK_BIND_PORT       47363   /* WFPWALK_CASE_BIND_BLOCK: the client binds to it */
 
 #define WFPWALK_HIGH            1   /* the pending callout, highest sublayer */
 #define WFPWALK_MID             2   /* recorder, middle sublayer */

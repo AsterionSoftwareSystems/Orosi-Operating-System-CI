@@ -264,7 +264,29 @@ typedef struct _WFP_CLASSIFY_CONTEXT
     /* Classifying again after completions: their verdicts stand in for their filters' callouts */
     const WFP_PEND_RESUME *Resume;
     UINT64 StandingBlock;       /* out: the BLOCK in place when the callout pended, 0 = none */
+    struct _WFP_CONNECT_REDIRECT *Redirect;  /* ALE_CONNECT_REDIRECT_V4 only, while it is classified */
 } WFP_CLASSIFY_CONTEXT, *PWFP_CLASSIFY_CONTEXT;
+
+/* The connect request of one ALE_CONNECT_REDIRECT_V4 classification, which a callout may acquire
+   and apply while its classifyFn runs */
+typedef struct _WFP_CONNECT_REDIRECT
+{
+    LIST_ENTRY Link;                    /* on the list of running connect redirect classifies */
+    PWFP_CLASSIFY_CONTEXT Context;
+    FWPS_CONNECT_REQUEST0 Original;
+    FWPS_CONNECT_REQUEST0 *Writable;    /* acquired by a callout; freed when the classify ends */
+    BOOLEAN Applied;
+    ULONG TargetPid;                    /* localRedirectTargetPID of the applied request */
+} WFP_CONNECT_REDIRECT, *PWFP_CONNECT_REDIRECT;
+
+VOID
+WfpRedirectBegin(
+    _Inout_ PWFP_CONNECT_REDIRECT Redirect,
+    _Inout_ PWFP_CLASSIFY_CONTEXT Context);
+
+VOID
+WfpRedirectEnd(
+    _Inout_ PWFP_CONNECT_REDIRECT Redirect);
 
 typedef enum _WFP_PEND_OUTCOME
 {

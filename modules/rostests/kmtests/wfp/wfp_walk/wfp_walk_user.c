@@ -82,7 +82,7 @@ RunCase(
     }
     closesocket(Client);
     /* Anything the worker still does is recorded too */
-    Sleep(500);
+    Sleep(Case == WFPWALK_CASE_TWO_PENDS ? 2500 : 500);
 
     Length = sizeof(Trace);
     RtlZeroMemory(&Trace, sizeof(Trace));
@@ -275,6 +275,9 @@ START_TEST(WfpWalk)
     /* Question 4: below a pended operation, can a callout pend it again, and does a BLOCK it
        returns on the first classification only still decide the connection */
     RunCase(Listener, &Server, WFPWALK_CASE_LOWER, "lower");
+    /* Question 6: with two pends of one operation, does the connect wait for both completions,
+       and how many reauthorizations follow (a completion line with flags 0x1 is the second one) */
+    RunCase(Listener, &Server, WFPWALK_CASE_TWO_PENDS, "two pends");
     /* Question 5: the contexts a datagram is classified with, sent and received */
     SendDatagram();
 

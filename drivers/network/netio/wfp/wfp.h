@@ -245,6 +245,10 @@ typedef struct _WFP_PEND_RESUME
 C_ASSERT(sizeof(WFP_PEND_RESUME) <= WFP_PEND_RESUME_WORDS * sizeof(UINT64));
 
 /* The classifyContext / completionHandle a callout receives during an ALE authorization */
+/* WFP_CLASSIFY_CONTEXT.PendKind */
+#define WFP_PEND_KIND_CLASSIFY  1
+#define WFP_PEND_KIND_OPERATION 2
+
 typedef struct _WFP_CLASSIFY_CONTEXT
 {
     ULONG Magic;

@@ -608,6 +608,7 @@ SetBlock(
         case WFPPEND_BLOCK_LOWER:
         case WFPPEND_BLOCK_LOWER_INITIAL:
         case WFPPEND_INSPECT_LOWER:
+        case WFPPEND_PERMIT_LOWER:
             SubLayer = &PEND_LOW_SUBLAYER;
             break;
         case WFPPEND_POLICY_HIGHER:
@@ -628,9 +629,10 @@ SetBlock(
               Where == WFPPEND_PEND_HIGHER_INITIAL_PERMIT || Where == WFPPEND_PEND_TOP_POLICY ||
               Where == WFPPEND_PEND_HIGHER_POLICY_REAUTH) ?
              FWP_ACTION_CALLOUT_TERMINATING :
-             (Where == WFPPEND_INSPECT_LOWER) ? FWP_ACTION_CALLOUT_INSPECTION : FWP_ACTION_BLOCK;
+             (Where == WFPPEND_INSPECT_LOWER) ? FWP_ACTION_CALLOUT_INSPECTION :
+             (Where == WFPPEND_PERMIT_LOWER) ? FWP_ACTION_PERMIT : FWP_ACTION_BLOCK;
     ok_eq_hex(AddFilterFlags(&FWPM_LAYER_ALE_AUTH_CONNECT_V4, SubLayer, Action,
-                             Action == FWP_ACTION_BLOCK ? NULL : &PEND_CONNECT_CALLOUT,
+                             (Action == FWP_ACTION_BLOCK || Action == FWP_ACTION_PERMIT) ? NULL : &PEND_CONNECT_CALLOUT,
                              IPPROTO_TCP, &FWPM_CONDITION_IP_REMOTE_PORT, WFPPEND_SERVER_PORT,
                              (Where == WFPPEND_BLOCK_LOWER_INITIAL || Where == WFPPEND_PEND_HIGHER_INITIAL ||
                               Where == WFPPEND_PEND_HIGHER_INITIAL_PERMIT || Where == WFPPEND_PEND_TOP_POLICY ||

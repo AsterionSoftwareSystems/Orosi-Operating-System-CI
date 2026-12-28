@@ -2211,7 +2211,8 @@ WfpUnregisterCallout(
     }
 
     WfpWaitForCallout(Callout);
-    /* Its pended contexts fail closed now; a completion from the unloading driver is a no-op */
+    /* Its pended classifies fail closed now, a completion from the unloading driver being a no-op.
+       An operation it pended still waits for its completion (as on Windows 11 26100). */
     WfpPendCancelCallout(Callout->Id);
     WfpDereferenceCallout(Callout);
     return STATUS_SUCCESS;

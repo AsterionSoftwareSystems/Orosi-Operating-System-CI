@@ -10,6 +10,8 @@
 
 #include <kmt_test.h>
 #include <winsock2.h>
+#include <ws2ipdef.h>
+#include <iphlpapi.h>
 
 #include "wfp_walk.h"
 
@@ -45,6 +47,7 @@ ResultName(
         case WFPWALK_RESULT_STATE: return "redirect state (flags; status 1: records given)";
         case WFPWALK_RESULT_HARD_BLOCK: return "hard block filter added";
         case WFPWALK_RESULT_PORT: return "port (flags)";
+        case WFPWALK_RESULT_STATE_OTHER: return "redirect state for another handle (flags; status bit 0: context, bit 1: the applied one)";
         case 0: return "-";
         case 0x1001: return "BLOCK";
         case 0x1002: return "PERMIT";
@@ -56,6 +59,44 @@ ResultName(
 static SOCKET RedirectListener = INVALID_SOCKET;
 /* WFPWALK_CASE_WRITE_OTHER*: the second process, listening on WFPWALK_OTHER_PORT */
 static ULONG ChildPid;
+
+/* The write cases: the row of the client's connection in the TCP table */
+static
+VOID
+TraceTcpRow(
+    _In_ SOCKET Client,
+    _In_ PCSTR Name)
+{
+    struct sockaddr_in Local;
+    int LocalLength = sizeof(Local);
+    PMIB_TCPTABLE_OWNER_PID Table;
+    DWORD Size = 0, Index;
+
+    if (getsockname(Client, (struct sockaddr *)&Local, &LocalLength) != 0)
+    {
+        return;
+    }
+    GetExtendedTcpTable(NULL, &Size, FALSE, AF_INET, TCP_TABLE_OWNER_PID_CONNECTIONS, 0);
+    Table = HeapAlloc(GetProcessHeap(), 0, Size + 1024);
+    if (Table == NULL)
+    {
+        return;
+    }
+    Size += 1024;
+    if (GetExtendedTcpTable(Table, &Size, FALSE, AF_INET, TCP_TABLE_OWNER_PID_CONNECTIONS, 0) == NO_ERROR)
+    {
+        for (Index = 0; Index < Table->dwNumEntries; Index++)
+        {
+            if ((USHORT)Table->table[Index].dwLocalPort == Local.sin_port &&
+                Table->table[Index].dwOwningPid == GetCurrentProcessId())
+            {
+                trace("WfpWalk %s: the TCP table shows the client's connection to port %u (state %lu)\n", Name,
+                      ntohs((USHORT)Table->table[Index].dwRemotePort), Table->table[Index].dwState);
+            }
+        }
+    }
+    HeapFree(GetProcessHeap(), 0, Table);
+}
 
 /* The write cases: accept every connection that reached a listener of this process and say what
    arrived on it. Stale: before the case, connections left from an earlier one. */
@@ -298,6 +339,7 @@ RunCase(
 
             trace("WfpWalk %s: the client sends byte %d\n", Name, Mark);
             send(Client, &Mark, 1, 0);
+            TraceTcpRow(Client, Name);
         }
     }
     FD_ZERO(&Set);
@@ -835,6 +877,8 @@ START_TEST(WfpWalk)
         RunCase(Listener, &Server, WFPWALK_CASE_WRITE_PID, "write pid");
         RunCase(Listener, &Server, WFPWALK_CASE_WRITE_CONTEXT, "write context");
         RunCase(Listener, &Server, WFPWALK_CASE_WRITE_NO_RIGHT, "write no right");
+        RunCase(Listener, &Server, WFPWALK_CASE_WRITE_PID_CONTEXT, "write pid context");
+        RunCase(Listener, &Server, WFPWALK_CASE_WRITE_PENDED, "write pended");
         /* Question 12: with another process as the target: is the connect redirected to it, and
            does Windows check that the target owns the new port? */
         RunOtherCase(Listener, &Server, WFPWALK_CASE_WRITE_OTHER, "write other");

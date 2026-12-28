@@ -768,8 +768,8 @@ pub unsafe extern "C" fn wfp_pend_resume(table: *mut u8, handle: u64, data: *mut
 }
 
 /// Cancel every acquired or pended entry of an endpoint (`CANCEL_BY_ENDPOINT`) or a callout
-/// (`CANCEL_BY_CALLOUT`; classifies only: an operation outlives its callout). Pended entries become `CANCELLED`; the cookies of their attached
-/// waiters are written to `waiters` (at most `max`; the C side calls again while the return value
+/// (`CANCEL_BY_CALLOUT`; classifies only: an operation outlives its callout). Pended entries
+/// become `CANCELLED`; the cookies of their attached waiters are written to `waiters` (at most `max`; the C side calls again while the return value
 /// equals `max`). An engine hold that no signalled waiter carries (not attached yet, or polling)
 /// is dropped: that side fails closed when it finds the handle dead. For a callout that is going
 /// away its holds are dropped as well, and the verdicts it completed that nobody read yet are
@@ -1514,6 +1514,28 @@ mod tests {
             assert_eq!(wfp_pend_find(t, &k, 2, LIFE), h);
             assert_eq!(wfp_pend_cancel(t, CANCEL_BY_CALLOUT, 3, core::ptr::null_mut(), 0), 0);
             assert_eq!(wfp_pend_find(t, &k, 3, LIFE), 0);
+            assert_eq!(wfp_pend_used(t), 0);
+        }
+    }
+
+    /// A completed classify verdict that a signalled waiter has not read yet is cancelled when its
+    /// callout goes away: the waiter reads the cancellation, not the verdict.
+    #[test]
+    fn callout_unload_cancels_completed_classify_verdict_of_a_waiter() {
+        let mut b = Buf::new(2);
+        let t = b.ptr();
+        unsafe {
+            let h = acquire(t, &key(4, 3));
+            assert_eq!(wfp_pend_classify(t, h, 0, 0), STATUS_SUCCESS);
+            assert_eq!(wfp_pend_attach_waiter(t, h, 0x40), STATUS_SUCCESS);
+            let mut w = 0usize;
+            assert_eq!(complete(t, h, KIND_CLASSIFY, 2, 1, 1, &mut w), STATUS_SUCCESS);
+            assert_eq!(w, 0x40);
+            assert_eq!(wfp_pend_cancel(t, CANCEL_BY_CALLOUT, 3, core::ptr::null_mut(), 0), 0);
+            let mut reason = 0u8;
+            assert_eq!(wfp_pend_result(t, h, 2, NULL_U32, NULL_U32, &mut reason), STATUS_CANCELLED);
+            assert_eq!(reason, REASON_CALLOUT_GONE);
+            assert_eq!(wfp_pend_detach_waiter(t, h), STATUS_SUCCESS);
             assert_eq!(wfp_pend_used(t), 0);
         }
     }

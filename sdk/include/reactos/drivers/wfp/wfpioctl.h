@@ -142,6 +142,38 @@ typedef struct _WFP_IOCTL_EVENT_HEADER
 #define IOCTL_WFP_FILTER_GET_STATS  WFP_IOCTL_READ(16)  /* in: UINT64 filterId; out: WFP_IOCTL_FILTER_STATS */
 #define IOCTL_WFP_GET_MODE          WFP_IOCTL_READ(17)  /* out: ULONG current WFP_ENFORCEMENT_MODE */
 
+/* ---------------- Boot-time filters (M3 s3.3, s14 A3-A5) ----------------
+ * netio loads the boot-time store (written only by the BFE service) at boot. Test images
+ * (WFP_TEST_HOOKS) also have a control that reloads it from the test store, with the
+ * firewall state given by the caller; other images reject it (STATUS_INVALID_DEVICE_REQUEST). */
+#define IOCTL_WFP_TEST_BOOT_RELOAD  WFP_IOCTL_WRITE(18)  /* in: WFP_IOCTL_BOOT_RELOAD; out: WFP_IOCTL_BOOT_RESULT */
+
+#define WFP_BOOT_STORE_KEY \
+    L"SYSTEM\\CurrentControlSet\\Services\\BFE\\Parameters\\Policy\\BootTime"
+#define WFP_BOOT_TEST_STORE_KEY \
+    L"SYSTEM\\CurrentControlSet\\Services\\BFE\\Parameters\\Policy\\BootTimeTest"
+
+/* Boot-time object keys: 0 is the boot sublayer, 1-6 the filters of the synthetic boot set */
+#define WFP_BOOT_GUID(n) { 0x6f1c0b2e, 0x4d3a, 0x4b8e, { 0x9a, 0x51, 0x3e, 0x2c, 0x7d, 0x40, 0xb1, (n) } }
+
+#define WFP_BOOT_NOTHING    0  /* no store, or an unusable one without the firewall enabled */
+#define WFP_BOOT_KEEP       1  /* the filters the store yielded */
+#define WFP_BOOT_SYNTHETIC  2  /* an unusable store with the firewall enabled: the synthetic set */
+
+typedef struct _WFP_IOCTL_BOOT_RELOAD
+{
+    ULONG Armed;     /* the firewall is enabled in some profile */
+} WFP_IOCTL_BOOT_RELOAD, *PWFP_IOCTL_BOOT_RELOAD;
+
+typedef struct _WFP_IOCTL_BOOT_RESULT
+{
+    ULONG Outcome;   /* WFP_BOOT_* */
+    ULONG Values;    /* store values examined */
+    ULONG Admitted;  /* of those, filters added */
+    ULONG Refused;   /* of those, values skipped */
+    ULONG Loaded;    /* filters the boot set holds now */
+} WFP_IOCTL_BOOT_RESULT, *PWFP_IOCTL_BOOT_RESULT;
+
 typedef struct _WFP_IOCTL_FILTER_STATS
 {
     ULONG64 FilterId;

@@ -438,6 +438,285 @@ TestSystemPrng(VOID)
     ok(RtlCompareMemory(Second, Filler, sizeof(Second)) != sizeof(Second), "SystemPrng at DISPATCH_LEVEL left the buffer untouched\n");
 }
 
+/*
+ * AES-GCM known answers. These are the canonical test cases from the GCM
+ * specification (McGrew & Viega), the same vectors NIST SP800-38D is validated
+ * against: case 2 (empty AAD, one block), case 4 (AES-128 with AAD and a
+ * trailing partial block) and case 16 (AES-256 with AAD).
+ */
+static VOID
+TestAesGcmVector(
+    _In_ PCSTR Name,
+    _In_reads_bytes_(KeySize) const UCHAR *KeyBytes,
+    _In_ ULONG KeySize,
+    _In_reads_bytes_(12) const UCHAR *Nonce,
+    _In_reads_bytes_opt_(AuthDataSize) const UCHAR *AuthData,
+    _In_ ULONG AuthDataSize,
+    _In_reads_bytes_(DataSize) const UCHAR *PlainText,
+    _In_reads_bytes_(DataSize) const UCHAR *CipherText,
+    _In_ ULONG DataSize,
+    _In_reads_bytes_(16) const UCHAR *ExpectedTag)
+{
+    BCRYPT_AUTHENTICATED_CIPHER_MODE_INFO ModeInfo;
+    BCRYPT_ALG_HANDLE Algorithm = NULL;
+    BCRYPT_KEY_HANDLE Key = NULL;
+    BCRYPT_AUTH_TAG_LENGTHS_STRUCT TagLengths;
+    UCHAR Tag[16], Nonce2[12];
+    PUCHAR Output;
+    ULONG ResultSize = 0;
+    ULONG Index;
+    NTSTATUS Status;
+
+    Output = ExAllocatePoolZero(NonPagedPool, DataSize != 0 ? DataSize : 1, TEST_TAG);
+    if (!ok(Output != NULL, "%s: out of memory\n", Name))
+        return;
+
+    Status = BCryptOpenAlgorithmProvider(&Algorithm, BCRYPT_AES_ALGORITHM, NULL, 0);
+    ok_eq_hex(Status, STATUS_SUCCESS);
+    if (!NT_SUCCESS(Status))
+    {
+        ExFreePoolWithTag(Output, TEST_TAG);
+        return;
+    }
+
+    Status = BCryptSetProperty(Algorithm, BCRYPT_CHAINING_MODE,
+                               (PUCHAR)BCRYPT_CHAIN_MODE_GCM,
+                               sizeof(BCRYPT_CHAIN_MODE_GCM), 0);
+    ok_eq_hex(Status, STATUS_SUCCESS);
+
+    /* The provider must now advertise GCM and the tag sizes SP800-38D allows. */
+    ResultSize = 0;
+    Status = BCryptGetProperty(Algorithm, BCRYPT_AUTH_TAG_LENGTH,
+                               (PUCHAR)&TagLengths, sizeof(TagLengths),
+                               &ResultSize, 0);
+    ok_eq_hex(Status, STATUS_SUCCESS);
+    ok_eq_ulong(ResultSize, (ULONG)sizeof(TagLengths));
+    ok_eq_ulong(TagLengths.dwMinLength, 12UL);
+    ok_eq_ulong(TagLengths.dwMaxLength, 16UL);
+
+    Status = BCryptGenerateSymmetricKey(Algorithm, &Key, NULL, 0,
+                                        (PUCHAR)KeyBytes, KeySize, 0);
+    ok_eq_hex(Status, STATUS_SUCCESS);
+    if (NT_SUCCESS(Status))
+    {
+        /* Encrypt: ciphertext and tag must both match the published answer. */
+        RtlZeroMemory(&ModeInfo, sizeof(ModeInfo));
+        ModeInfo.cbSize = sizeof(ModeInfo);
+        ModeInfo.dwInfoVersion = BCRYPT_AUTHENTICATED_CIPHER_MODE_INFO_VERSION;
+        RtlCopyMemory(Nonce2, Nonce, sizeof(Nonce2));
+        ModeInfo.pbNonce = Nonce2;
+        ModeInfo.cbNonce = sizeof(Nonce2);
+        ModeInfo.pbAuthData = (PUCHAR)AuthData;
+        ModeInfo.cbAuthData = AuthDataSize;
+        ModeInfo.pbTag = Tag;
+        ModeInfo.cbTag = sizeof(Tag);
+
+        RtlFillMemory(Tag, sizeof(Tag), 0xcd);
+        ResultSize = 0;
+        Status = BCryptEncrypt(Key, (PUCHAR)PlainText, DataSize, &ModeInfo,
+                               NULL, 0, Output, DataSize, &ResultSize, 0);
+        ok_eq_hex(Status, STATUS_SUCCESS);
+        ok_eq_ulong(ResultSize, DataSize);
+        CheckBytes(Name, Output, CipherText, DataSize);
+        CheckBytes(Name, Tag, ExpectedTag, sizeof(Tag));
+
+        /* Decrypt the published ciphertext and tag back to the plaintext. */
+        RtlCopyMemory(Tag, ExpectedTag, sizeof(Tag));
+        RtlZeroMemory(Output, DataSize);
+        ResultSize = 0;
+        Status = BCryptDecrypt(Key, (PUCHAR)CipherText, DataSize, &ModeInfo,
+                               NULL, 0, Output, DataSize, &ResultSize, 0);
+        ok_eq_hex(Status, STATUS_SUCCESS);
+        ok_eq_ulong(ResultSize, DataSize);
+        CheckBytes(Name, Output, PlainText, DataSize);
+
+        /*
+         * Forgery: flip one bit of the tag. GCM must reject it with
+         * STATUS_AUTH_TAG_MISMATCH and must not hand back any plaintext.
+         */
+        RtlCopyMemory(Tag, ExpectedTag, sizeof(Tag));
+        Tag[0] ^= 0x01;
+        RtlFillMemory(Output, DataSize, 0xa5);
+        ResultSize = 0;
+        Status = BCryptDecrypt(Key, (PUCHAR)CipherText, DataSize, &ModeInfo,
+                               NULL, 0, Output, DataSize, &ResultSize, 0);
+        ok_eq_hex(Status, STATUS_AUTH_TAG_MISMATCH);
+        ok_eq_ulong(ResultSize, 0UL);
+        /*
+         * GCM must wipe the purported plaintext rather than reveal it, so the
+         * buffer has to be all zeroes. Comparing it against the plaintext
+         * instead would pass vacuously whenever the plaintext is itself zero,
+         * as in case 2.
+         */
+        for (Index = 0; Index < DataSize; ++Index)
+        {
+            if (Output[Index] != 0)
+                break;
+        }
+        ok(Index == DataSize,
+           "%s: plaintext was released despite a bad tag\n", Name);
+
+        /* A corrupted AAD must fail the same way. */
+        if (AuthDataSize != 0)
+        {
+            PUCHAR BadAuth = ExAllocatePoolZero(NonPagedPool, AuthDataSize, TEST_TAG);
+
+            if (BadAuth != NULL)
+            {
+                RtlCopyMemory(BadAuth, AuthData, AuthDataSize);
+                BadAuth[0] ^= 0x80;
+                RtlCopyMemory(Tag, ExpectedTag, sizeof(Tag));
+                ModeInfo.pbAuthData = BadAuth;
+                ResultSize = 0;
+                Status = BCryptDecrypt(Key, (PUCHAR)CipherText, DataSize, &ModeInfo,
+                                       NULL, 0, Output, DataSize, &ResultSize, 0);
+                ok_eq_hex(Status, STATUS_AUTH_TAG_MISMATCH);
+                ModeInfo.pbAuthData = (PUCHAR)AuthData;
+                ExFreePoolWithTag(BadAuth, TEST_TAG);
+            }
+        }
+
+        /* GCM is a stream mode: an IV argument is not how the nonce is passed. */
+        RtlCopyMemory(Tag, ExpectedTag, sizeof(Tag));
+        Status = BCryptEncrypt(Key, (PUCHAR)PlainText, DataSize, &ModeInfo,
+                               Nonce2, sizeof(Nonce2), Output, DataSize,
+                               &ResultSize, 0);
+        ok_eq_hex(Status, STATUS_INVALID_PARAMETER);
+
+        /* A tag shorter than SP800-38D allows must be refused. */
+        ModeInfo.cbTag = 8;
+        Status = BCryptEncrypt(Key, (PUCHAR)PlainText, DataSize, &ModeInfo,
+                               NULL, 0, Output, DataSize, &ResultSize, 0);
+        ok_eq_hex(Status, STATUS_INVALID_PARAMETER);
+        ModeInfo.cbTag = sizeof(Tag);
+
+        /* Chained calls are not implemented and must say so rather than lie. */
+        ModeInfo.dwFlags = BCRYPT_AUTH_MODE_CHAIN_CALLS_FLAG;
+        Status = BCryptEncrypt(Key, (PUCHAR)PlainText, DataSize, &ModeInfo,
+                               NULL, 0, Output, DataSize, &ResultSize, 0);
+        ok_eq_hex(Status, STATUS_NOT_SUPPORTED);
+        ModeInfo.dwFlags = 0;
+
+        /* Without the mode info there is no nonce or tag, so this cannot work. */
+        Status = BCryptEncrypt(Key, (PUCHAR)PlainText, DataSize, NULL,
+                               NULL, 0, Output, DataSize, &ResultSize, 0);
+        ok_eq_hex(Status, STATUS_INVALID_PARAMETER);
+
+        /* Size query: no output buffer, just the required length. */
+        ResultSize = 0;
+        Status = BCryptEncrypt(Key, (PUCHAR)PlainText, DataSize, &ModeInfo,
+                               NULL, 0, NULL, 0, &ResultSize, 0);
+        ok_eq_hex(Status, STATUS_SUCCESS);
+        ok_eq_ulong(ResultSize, DataSize);
+
+        Status = BCryptDestroyKey(Key);
+        ok_eq_hex(Status, STATUS_SUCCESS);
+    }
+
+    Status = BCryptCloseAlgorithmProvider(Algorithm, 0);
+    ok_eq_hex(Status, STATUS_SUCCESS);
+    ExFreePoolWithTag(Output, TEST_TAG);
+}
+
+static VOID
+TestAesGcm(VOID)
+{
+    /* GCM specification test case 2: AES-128, zero key, zero plaintext, no AAD. */
+    static const UCHAR Key128Zero[16] = {0};
+    static const UCHAR NonceZero[12] = {0};
+    static const UCHAR PlainZero[16] = {0};
+    static const UCHAR Cipher2[16] =
+    {
+        0x03, 0x88, 0xda, 0xce, 0x60, 0xb6, 0xa3, 0x92,
+        0xf3, 0x28, 0xc2, 0xb9, 0x71, 0xb2, 0xfe, 0x78
+    };
+    static const UCHAR Tag2[16] =
+    {
+        0xab, 0x6e, 0x47, 0xd4, 0x2c, 0xec, 0x13, 0xbd,
+        0xf5, 0x3a, 0x67, 0xb2, 0x12, 0x57, 0xbd, 0xdf
+    };
+
+    /* GCM specification test case 4: AES-128 with AAD and a 60-byte plaintext. */
+    static const UCHAR Key128[16] =
+    {
+        0xfe, 0xff, 0xe9, 0x92, 0x86, 0x65, 0x73, 0x1c,
+        0x6d, 0x6a, 0x8f, 0x94, 0x67, 0x30, 0x83, 0x08
+    };
+    static const UCHAR Nonce[12] =
+    {
+        0xca, 0xfe, 0xba, 0xbe, 0xfa, 0xce, 0xdb, 0xad,
+        0xde, 0xca, 0xf8, 0x88
+    };
+    static const UCHAR AuthData[20] =
+    {
+        0xfe, 0xed, 0xfa, 0xce, 0xde, 0xad, 0xbe, 0xef,
+        0xfe, 0xed, 0xfa, 0xce, 0xde, 0xad, 0xbe, 0xef,
+        0xab, 0xad, 0xda, 0xd2
+    };
+    static const UCHAR Plain60[60] =
+    {
+        0xd9, 0x31, 0x32, 0x25, 0xf8, 0x84, 0x06, 0xe5,
+        0xa5, 0x59, 0x09, 0xc5, 0xaf, 0xf5, 0x26, 0x9a,
+        0x86, 0xa7, 0xa9, 0x53, 0x15, 0x34, 0xf7, 0xda,
+        0x2e, 0x4c, 0x30, 0x3d, 0x8a, 0x31, 0x8a, 0x72,
+        0x1c, 0x3c, 0x0c, 0x95, 0x95, 0x68, 0x09, 0x53,
+        0x2f, 0xcf, 0x0e, 0x24, 0x49, 0xa6, 0xb5, 0x25,
+        0xb1, 0x6a, 0xed, 0xf5, 0xaa, 0x0d, 0xe6, 0x57,
+        0xba, 0x63, 0x7b, 0x39
+    };
+    static const UCHAR Cipher4[60] =
+    {
+        0x42, 0x83, 0x1e, 0xc2, 0x21, 0x77, 0x74, 0x24,
+        0x4b, 0x72, 0x21, 0xb7, 0x84, 0xd0, 0xd4, 0x9c,
+        0xe3, 0xaa, 0x21, 0x2f, 0x2c, 0x02, 0xa4, 0xe0,
+        0x35, 0xc1, 0x7e, 0x23, 0x29, 0xac, 0xa1, 0x2e,
+        0x21, 0xd5, 0x14, 0xb2, 0x54, 0x66, 0x93, 0x1c,
+        0x7d, 0x8f, 0x6a, 0x5a, 0xac, 0x84, 0xaa, 0x05,
+        0x1b, 0xa3, 0x0b, 0x39, 0x6a, 0x0a, 0xac, 0x97,
+        0x3d, 0x58, 0xe0, 0x91
+    };
+    static const UCHAR Tag4[16] =
+    {
+        0x5b, 0xc9, 0x4f, 0xbc, 0x32, 0x21, 0xa5, 0xdb,
+        0x94, 0xfa, 0xe9, 0x5a, 0xe7, 0x12, 0x1a, 0x47
+    };
+
+    /* GCM specification test case 16: AES-256 with the same AAD and plaintext. */
+    static const UCHAR Key256[32] =
+    {
+        0xfe, 0xff, 0xe9, 0x92, 0x86, 0x65, 0x73, 0x1c,
+        0x6d, 0x6a, 0x8f, 0x94, 0x67, 0x30, 0x83, 0x08,
+        0xfe, 0xff, 0xe9, 0x92, 0x86, 0x65, 0x73, 0x1c,
+        0x6d, 0x6a, 0x8f, 0x94, 0x67, 0x30, 0x83, 0x08
+    };
+    static const UCHAR Cipher16[60] =
+    {
+        0x52, 0x2d, 0xc1, 0xf0, 0x99, 0x56, 0x7d, 0x07,
+        0xf4, 0x7f, 0x37, 0xa3, 0x2a, 0x84, 0x42, 0x7d,
+        0x64, 0x3a, 0x8c, 0xdc, 0xbf, 0xe5, 0xc0, 0xc9,
+        0x75, 0x98, 0xa2, 0xbd, 0x25, 0x55, 0xd1, 0xaa,
+        0x8c, 0xb0, 0x8e, 0x48, 0x59, 0x0d, 0xbb, 0x3d,
+        0xa7, 0xb0, 0x8b, 0x10, 0x56, 0x82, 0x88, 0x38,
+        0xc5, 0xf6, 0x1e, 0x63, 0x93, 0xba, 0x7a, 0x0a,
+        0xbc, 0xc9, 0xf6, 0x62
+    };
+    static const UCHAR Tag16[16] =
+    {
+        0x76, 0xfc, 0x6e, 0xce, 0x0f, 0x4e, 0x17, 0x68,
+        0xcd, 0xdf, 0x88, 0x53, 0xbb, 0x2d, 0x55, 0x1b
+    };
+
+    TestAesGcmVector("AES-128-GCM case 2", Key128Zero, sizeof(Key128Zero),
+                     NonceZero, NULL, 0,
+                     PlainZero, Cipher2, sizeof(PlainZero), Tag2);
+    TestAesGcmVector("AES-128-GCM case 4", Key128, sizeof(Key128),
+                     Nonce, AuthData, sizeof(AuthData),
+                     Plain60, Cipher4, sizeof(Plain60), Tag4);
+    TestAesGcmVector("AES-256-GCM case 16", Key256, sizeof(Key256),
+                     Nonce, AuthData, sizeof(AuthData),
+                     Plain60, Cipher16, sizeof(Plain60), Tag16);
+}
+
 START_TEST(KsecBcrypt)
 {
     LONG SuccessesBefore = ResultBuffer->Successes;
@@ -447,6 +726,7 @@ START_TEST(KsecBcrypt)
     TestHmacSha256();
     TestAesCmac();
     TestAesCbcDecrypt();
+    TestAesGcm();
     TestKdf(BCRYPT_PBKDF2_ALGORITHM, FALSE);
     TestKdf(Sp800108Algorithm, TRUE);
     TestRandom();

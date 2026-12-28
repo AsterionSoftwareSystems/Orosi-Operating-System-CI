@@ -71,6 +71,8 @@ RunCase(
     int Result, Error;
     ULONG Index;
     BOOLEAN SawAcquire = FALSE, SawAccept = FALSE;
+    int BindResult = 0;
+    DWORD BindElapsed = 0;
 
     ok_eq_int(KmtSendBufferToDriver(IOCTL_WFPWALK_CASE, &Case, sizeof(Case), &Length), ERROR_SUCCESS);
     Client = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
@@ -84,8 +86,10 @@ RunCase(
         Local.sin_family = AF_INET;
         Local.sin_port = htons(Case == WFPWALK_CASE_BIND_PEND ? WFPWALK_BIND_PEND_PORT : WFPWALK_BIND_PORT);
         Result = bind(Client, (const struct sockaddr *)&Local, sizeof(Local));
+        BindElapsed = GetTickCount() - BindStart;
+        BindResult = Result ? WSAGetLastError() : 0;
         trace("WfpWalk %s: bind %s (error %d) after %lu ms\n", Name, Result == 0 ? "succeeded" : "failed",
-              Result ? WSAGetLastError() : 0, GetTickCount() - BindStart);
+              BindResult, BindElapsed);
     }
     Start = GetTickCount();
     Result = connect(Client, (const struct sockaddr *)Server, sizeof(*Server));
@@ -296,6 +300,92 @@ RunCase(
             ok(Completed, "%s: the pended redirect classify was not completed\n", Name);
             ok(Elapsed >= 250, "%s: connected after %lu ms, before the completion\n", Name, Elapsed);
         }
+    }
+
+    /* ALE_BIND_REDIRECT_V4 is classified for an explicit bind, with a classify context, before
+       ALE_RESOURCE_ASSIGNMENT_V4. A BLOCK there fails neither the bind nor the connect; a classify
+       pended there holds the bind until it is completed, and resource assignment follows the
+       completion (as on Windows 11 26100) */
+    if (Case == WFPWALK_CASE_BIND_BLOCK || Case == WFPWALK_CASE_BIND_PEND)
+    {
+        ULONG Bind = MAXULONG, Assign = MAXULONG, Completion = MAXULONG, Auth = 0;
+        BOOLEAN Context = FALSE;
+
+        ok(BindResult == 0, "%s: bind failed (error %d)\n", Name, BindResult);
+        ok(Result == 0, "%s: connect failed (error %d)\n", Name, Error);
+        for (Index = 0; Index < Trace.Count && Index < WFPWALK_MAX_EVENTS; Index++)
+        {
+            if (Trace.Events[Index].LayerId == WFPWALK_LAYER_BIND_REDIRECT &&
+                Trace.Events[Index].Result == WFPWALK_RESULT_CONTEXT && Bind == MAXULONG)
+            {
+                Bind = Index;
+                Context = (Trace.Events[Index].Flags != 0);
+            }
+            else if (Trace.Events[Index].LayerId == WFPWALK_LAYER_RESOURCE_ASSIGNMENT &&
+                     Trace.Events[Index].Result == WFPWALK_RESULT_CONTEXT && Assign == MAXULONG)
+            {
+                Assign = Index;
+            }
+            else if (Trace.Events[Index].Which == WFPWALK_COMPLETION && Completion == MAXULONG)
+            {
+                Completion = Index;
+            }
+            else if (Trace.Events[Index].LayerId == WFPWALK_LAYER_CONNECT &&
+                     (Trace.Events[Index].Which == WFPWALK_HIGH || Trace.Events[Index].Which == WFPWALK_MID ||
+                      Trace.Events[Index].Which == WFPWALK_LOW))
+            {
+                Auth++;
+            }
+        }
+        ok(Bind != MAXULONG, "%s: no call at layer %lu\n", Name, (ULONG)WFPWALK_LAYER_BIND_REDIRECT);
+        ok(Context, "%s: no classify context at layer %lu\n", Name, (ULONG)WFPWALK_LAYER_BIND_REDIRECT);
+        ok(Assign != MAXULONG && Bind < Assign, "%s: layer %lu (call %lu) not before layer %lu (call %lu)\n",
+           Name, (ULONG)WFPWALK_LAYER_BIND_REDIRECT, Bind, (ULONG)WFPWALK_LAYER_RESOURCE_ASSIGNMENT, Assign);
+        ok(Auth == 3, "%s: %lu calls at layer %lu, expected 3\n", Name, Auth, (ULONG)WFPWALK_LAYER_CONNECT);
+        if (Case == WFPWALK_CASE_BIND_PEND)
+        {
+            ok(BindElapsed >= 250, "%s: bound after %lu ms, before the completion\n", Name, BindElapsed);
+            ok(Completion != MAXULONG && Completion < Assign, "%s: resource assignment (call %lu) before the "
+               "completion (call %lu)\n", Name, Assign, Completion);
+        }
+    }
+
+    /* Below a BLOCK that cleared the action right in a higher sublayer at ALE_CONNECT_REDIRECT_V4,
+       a callout gets no write right but may still pend the classify, and the connect waits for
+       the completion, then succeeds (as on Windows 11 26100) */
+    if (Case == WFPWALK_CASE_REDIRECT_HARD_BLOCK)
+    {
+        ULONG Completion = MAXULONG, FirstAuth = MAXULONG;
+        BOOLEAN Added = FALSE, Rights = FALSE;
+
+        ok(Result == 0, "%s: connect failed (error %d)\n", Name, Error);
+        ok(Elapsed >= 250, "%s: connected after %lu ms, before the completion\n", Name, Elapsed);
+        for (Index = 0; Index < Trace.Count && Index < WFPWALK_MAX_EVENTS; Index++)
+        {
+            if (Trace.Events[Index].Result == WFPWALK_RESULT_HARD_BLOCK)
+            {
+                Added = (Trace.Events[Index].Status == STATUS_SUCCESS);
+            }
+            else if (Trace.Events[Index].Result == WFPWALK_RESULT_RIGHTS)
+            {
+                Rights = TRUE;
+                ok(Trace.Events[Index].Flags == 0, "%s: rights 0x%lx on entry, expected 0\n", Name,
+                   Trace.Events[Index].Flags);
+            }
+            else if (Trace.Events[Index].Which == WFPWALK_COMPLETION && Completion == MAXULONG)
+            {
+                Completion = Index;
+            }
+            else if (Trace.Events[Index].LayerId == WFPWALK_LAYER_CONNECT && FirstAuth == MAXULONG &&
+                     Trace.Events[Index].Which == WFPWALK_HIGH)
+            {
+                FirstAuth = Index;
+            }
+        }
+        ok(Added, "%s: the hard block filter was not added\n", Name);
+        ok(Rights, "%s: the connect redirect callout was not called\n", Name);
+        ok(Completion != MAXULONG && FirstAuth != MAXULONG && Completion < FirstAuth,
+           "%s: authorized (call %lu) before the completion (call %lu)\n", Name, FirstAuth, Completion);
     }
 
     /* A pended operation does not end the classification: the sublayers below the pending

@@ -65,6 +65,16 @@ RunCase(
     ok_eq_int(KmtSendBufferToDriver(IOCTL_WFPWALK_CASE, &Case, sizeof(Case), &Length), ERROR_SUCCESS);
     Client = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
     ok(Client != INVALID_SOCKET, "socket failed: %d\n", WSAGetLastError());
+    if (Case == WFPWALK_CASE_BIND_BLOCK)
+    {
+        struct sockaddr_in Local;
+
+        RtlZeroMemory(&Local, sizeof(Local));
+        Local.sin_family = AF_INET;
+        Result = bind(Client, (const struct sockaddr *)&Local, sizeof(Local));
+        trace("WfpWalk %s: bind %s (error %d)\n", Name, Result == 0 ? "succeeded" : "failed",
+              Result ? WSAGetLastError() : 0);
+    }
     Start = GetTickCount();
     Result = connect(Client, (const struct sockaddr *)Server, sizeof(*Server));
     Error = Result ? WSAGetLastError() : 0;
@@ -362,6 +372,15 @@ START_TEST(WfpWalk)
         RunCase(Listener, &Remote, WFPWALK_CASE_OPERATION, "remote operation");
         RunCase(Listener, &Remote, WFPWALK_CASE_CLASSIFY, "remote classify");
     }
+
+    /* Question 9: the redirect layers. Does a BLOCK at connect redirect fail the connect, and is
+       ALE_AUTH_CONNECT still called? Does the connect wait for a classify pended there, and what
+       follows its PERMIT or BLOCK completion? Does a BLOCK at bind redirect fail the bind or the
+       connect? */
+    RunCase(Listener, &Server, WFPWALK_CASE_REDIRECT_BLOCK, "redirect block");
+    RunCase(Listener, &Server, WFPWALK_CASE_REDIRECT_PEND, "redirect pend");
+    RunCase(Listener, &Server, WFPWALK_CASE_REDIRECT_PEND_BLOCK, "redirect pend block");
+    RunCase(Listener, &Server, WFPWALK_CASE_BIND_BLOCK, "bind block");
 
     /* Last, mid's callout is gone afterwards: the callout that pended the operation again is
        unregistered without completing (completion lines: flags 0x2 = unregistered, with its

@@ -64,20 +64,3 @@ FwpsRedirectHandleDestroy0(
     }
 }
 
-/* FWPS_CONNECTION_NOT_REDIRECTED */
-ULONG
-NTAPI
-FwpsQueryConnectionRedirectState0(
-    _In_ HANDLE RedirectRecords,
-    _In_ HANDLE RedirectHandle,
-    _Outptr_opt_result_maybenull_ PVOID *RedirectContext)
-{
-    UNREFERENCED_PARAMETER(RedirectRecords);
-    UNREFERENCED_PARAMETER(RedirectHandle);
-
-    if (RedirectContext != NULL)
-    {
-        *RedirectContext = NULL;
-    }
-    return 0;
-}

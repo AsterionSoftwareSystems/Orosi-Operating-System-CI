@@ -418,18 +418,38 @@ RunCase(
     ok(Trace.Count != 0, "%s: no callout was called\n", Name);
     /* An apply with a target process, whichever it names and whatever the write right, sends the
        connection to the remote the callout wrote, and ALE_AUTH_CONNECT is classified once, for
-       that remote only (as on Windows 11 26100) */
+       that remote only (as on Windows 11 26100). There the connection carries redirect records:
+       the redirecting handle reads REDIRECTED_BY_SELF (1) with the applied redirect context, any
+       other handle REDIRECTED_BY_OTHER (2). ALE_AUTH_RECV_ACCEPT gets no records. */
     if (Case == WFPWALK_CASE_WRITE_PID || Case == WFPWALK_CASE_WRITE_OTHER ||
-        Case == WFPWALK_CASE_WRITE_OTHER_PARENT || Case == WFPWALK_CASE_WRITE_NO_RIGHT)
+        Case == WFPWALK_CASE_WRITE_OTHER_PARENT || Case == WFPWALK_CASE_WRITE_NO_RIGHT ||
+        Case == WFPWALK_CASE_WRITE_PID_CONTEXT)
     {
         ULONG Target = Case == WFPWALK_CASE_WRITE_OTHER ? WFPWALK_OTHER_PORT : WFPWALK_REDIRECT_PORT;
         ULONG ForTarget = 0, ForOriginal = 0;
+        ULONG SelfState = MAXULONG, SelfRecords = 0, OtherState = MAXULONG, Contexts = MAXULONG;
+        ULONG AcceptRecords = 0;
 
         for (Index = 0; Index < Trace.Count && Index < WFPWALK_MAX_EVENTS; Index++)
         {
+            if (Trace.Events[Index].LayerId == WFPWALK_LAYER_TCP_RECV_ACCEPT &&
+                Trace.Events[Index].Result == WFPWALK_RESULT_STATE && Trace.Events[Index].Status != 0)
+            {
+                AcceptRecords++;
+            }
             if (Trace.Events[Index].LayerId != WFPWALK_LAYER_CONNECT)
             {
                 continue;
+            }
+            if (Trace.Events[Index].Result == WFPWALK_RESULT_STATE)
+            {
+                SelfState = Trace.Events[Index].Flags;
+                SelfRecords = Trace.Events[Index].Status;
+            }
+            if (Trace.Events[Index].Result == WFPWALK_RESULT_STATE_OTHER)
+            {
+                OtherState = Trace.Events[Index].Flags;
+                Contexts = Trace.Events[Index].Status;
             }
             if (Trace.Events[Index].Result == WFPWALK_RESULT_PORT && Trace.Events[Index].Flags == Target)
             {
@@ -446,6 +466,12 @@ RunCase(
            ForTarget, (ULONG)WFPWALK_LAYER_CONNECT, Target);
         ok(ForOriginal == 0, "%s: %lu calls at layer %lu for the original port\n", Name, ForOriginal,
            (ULONG)WFPWALK_LAYER_CONNECT);
+        ok(SelfRecords == 1, "%s: no redirect records at layer %lu\n", Name, (ULONG)WFPWALK_LAYER_CONNECT);
+        ok(SelfState == 1, "%s: redirect state %lu for the redirecting handle, expected 1\n", Name, SelfState);
+        ok(OtherState == 2, "%s: redirect state %lu for another handle, expected 2\n", Name, OtherState);
+        ok(Contexts == (Case == WFPWALK_CASE_WRITE_PID_CONTEXT ? 3UL : 0UL),
+           "%s: redirect context flags 0x%lx at layer %lu\n", Name, Contexts, (ULONG)WFPWALK_LAYER_CONNECT);
+        ok(AcceptRecords == 0, "%s: redirect records at layer %lu\n", Name, (ULONG)WFPWALK_LAYER_TCP_RECV_ACCEPT);
         if (Case == WFPWALK_CASE_WRITE_OTHER)
         {
             ok(FromChild, "%s: the client received nothing from the second process\n", Name);

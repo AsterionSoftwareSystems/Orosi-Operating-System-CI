@@ -2557,6 +2557,8 @@ BCryptKeyDerivation(
                 return STATUS_INVALID_PARAMETER;
             if (Buffer->BufferType != KDF_HKDF_INFO)
                 return STATUS_NOT_SUPPORTED;
+            if (Info != NULL)
+                return STATUS_INVALID_PARAMETER;
             Info = Buffer->pvBuffer;
             InfoSize = Buffer->cbBuffer;
         }
@@ -2567,7 +2569,13 @@ BCryptKeyDerivation(
                                    Output,
                                    OutputSize);
         if (Error != SYMCRYPT_NO_ERROR)
-            return STATUS_INTERNAL_ERROR;
+        {
+            /*
+             * RFC 5869 caps the expand step at 255 * HashLen bytes, so the
+             * realistic failure here is a caller asking for more than that.
+             */
+            return STATUS_INVALID_PARAMETER;
+        }
         *ResultSize = OutputSize;
         return STATUS_SUCCESS;
     }

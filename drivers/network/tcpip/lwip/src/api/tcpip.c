@@ -65,6 +65,10 @@ static sys_mbox_t tcpip_mbox;
 sys_mutex_t lock_tcpip_core;
 #endif /* LWIP_TCPIP_CORE_LOCKING */
 
+#ifndef TCPIP_BATCH_DRAIN_MAX
+#define TCPIP_BATCH_DRAIN_MAX 64
+#endif
+
 #ifndef TCPIP_THREAD_BATCH_BEGIN
 #define TCPIP_THREAD_BATCH_BEGIN()
 #define TCPIP_THREAD_BATCH_END()
@@ -141,6 +145,7 @@ static void
 tcpip_thread(void *arg)
 {
   struct tcpip_msg *msg;
+  int drained;
   LWIP_UNUSED_ARG(arg);
 
   LWIP_MARK_TCPIP_THREAD();
@@ -162,7 +167,9 @@ tcpip_thread(void *arg)
     TCPIP_THREAD_BATCH_BEGIN();
     tcpip_thread_handle_msg(msg);
     /* Handle what is already queued before the batch ends, so the frames they produce leave together. */
-    while (sys_arch_mbox_tryfetch(&tcpip_mbox, (void **)&msg) != SYS_MBOX_EMPTY) {
+    /* Bounded, so the lwIP timers (in the normal fetch) run even under a steady stream. */
+    for (drained = 0; drained < TCPIP_BATCH_DRAIN_MAX &&
+         sys_arch_mbox_tryfetch(&tcpip_mbox, (void **)&msg) != SYS_MBOX_EMPTY; drained++) {
       if (msg != NULL) {
         tcpip_thread_handle_msg(msg);
       }

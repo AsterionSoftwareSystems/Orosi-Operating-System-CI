@@ -371,6 +371,20 @@ static VOID LanSendDone(
     }
 }
 
+static VOID LanCompleteNbl(
+    PLAN_ADAPTER Adapter,
+    PNET_BUFFER_LIST Nbl)
+{
+    PVOID Buffer = Nbl->ProtocolReserved[0];
+    PMDL Mdl = NET_BUFFER_FIRST_MDL(NET_BUFFER_LIST_FIRST_NB(Nbl));
+
+    NdisFreeNetBufferList(Nbl);
+    NdisFreeMdl(Mdl);
+    ExFreePoolWithTag(Buffer, PACKET_BUFFER_TAG);
+
+    LanSendDone(Adapter);
+}
+
 VOID NTAPI ProtocolSendComplete(
     NDIS_HANDLE BindingContext,
     PNET_BUFFER_LIST NetBufferLists,
@@ -383,20 +397,11 @@ VOID NTAPI ProtocolSendComplete(
 {
     PLAN_ADAPTER Adapter = (PLAN_ADAPTER)BindingContext;
     PNET_BUFFER_LIST Nbl, NextNbl;
-    PVOID Buffer;
-    PMDL Mdl;
 
     for (Nbl = NetBufferLists; Nbl; Nbl = NextNbl)
     {
         NextNbl = NET_BUFFER_LIST_NEXT_NBL(Nbl);
-
-        Buffer = Nbl->ProtocolReserved[0];
-        Mdl = NET_BUFFER_FIRST_MDL(NET_BUFFER_LIST_FIRST_NB(Nbl));
-        NdisFreeNetBufferList(Nbl);
-        NdisFreeMdl(Mdl);
-        ExFreePoolWithTag(Buffer, PACKET_BUFFER_TAG);
-
-        LanSendDone(Adapter);
+        LanCompleteNbl(Adapter, Nbl);
     }
 }
 
@@ -1107,17 +1112,44 @@ static struct
     ULONG Count;
 } LanBatch;
 
+/* Statistics for the throughput runner: NBLs per NdisSendNetBufferLists call. */
+static ULONG LanBatchSends, LanBatchNbls, LanBatchMax;
+
 static VOID LANBatchFlush(VOID)
 {
     PNET_BUFFER_LIST Head = LanBatch.Head;
     PLAN_ADAPTER Adapter = LanBatch.Adapter;
 
+    ULONG Count = LanBatch.Count;
+
     LanBatch.Head = LanBatch.Tail = NULL;
     LanBatch.Count = 0;
     LanBatch.Adapter = NULL;
-    if (Head)
-        NdisSendNetBufferLists(Adapter->NdisHandle, Head, NDIS_DEFAULT_PORT_NUMBER,
-                               KeGetCurrentIrql() == DISPATCH_LEVEL ? NDIS_SEND_FLAGS_DISPATCH_LEVEL : 0);
+    if (!Head)
+        return;
+
+    /* A pause that arrived while the frames were queued: no new sends to the miniport. */
+    if (Adapter->State != LAN_STATE_STARTED || InterlockedCompareExchange(&Adapter->Paused, 0, 0))
+    {
+        PNET_BUFFER_LIST Nbl, NextNbl;
+
+        for (Nbl = Head; Nbl; Nbl = NextNbl)
+        {
+            NextNbl = NET_BUFFER_LIST_NEXT_NBL(Nbl);
+            LanCompleteNbl(Adapter, Nbl);
+        }
+        return;
+    }
+
+    LanBatchSends++;
+    LanBatchNbls += Count;
+    if (Count > LanBatchMax)
+        LanBatchMax = Count;
+    if (!(LanBatchSends & 0xFFF))
+        DbgPrint("TCPIP: LAN batch: %lu sends, %lu NBLs, max %lu per send\n", LanBatchSends, LanBatchNbls, LanBatchMax);
+
+    NdisSendNetBufferLists(Adapter->NdisHandle, Head, NDIS_DEFAULT_PORT_NUMBER,
+                           KeGetCurrentIrql() == DISPATCH_LEVEL ? NDIS_SEND_FLAGS_DISPATCH_LEVEL : 0);
 }
 
 VOID LANBatchBegin(VOID)

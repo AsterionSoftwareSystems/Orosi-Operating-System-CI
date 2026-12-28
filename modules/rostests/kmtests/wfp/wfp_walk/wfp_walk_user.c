@@ -60,6 +60,7 @@ RunCase(
     DWORD Start, Elapsed;
     int Result, Error;
     ULONG Index;
+    BOOLEAN SawAcquire = FALSE, SawAccept = FALSE;
 
     ok_eq_int(KmtSendBufferToDriver(IOCTL_WFPWALK_CASE, &Case, sizeof(Case), &Length), ERROR_SUCCESS);
     Client = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
@@ -94,6 +95,7 @@ RunCase(
            Windows 11 26100) */
         if (Trace.Events[Index].Result == WFPWALK_RESULT_ACQUIRE && Trace.Events[Index].Which == WFPWALK_HIGH)
         {
+            SawAcquire = TRUE;
             ok(Trace.Events[Index].Flags == 0, "%s: a classify context at layer %lu\n", Name,
                Trace.Events[Index].LayerId);
             ok(Trace.Events[Index].Status == STATUS_FWP_NULL_POINTER, "%s: acquire status 0x%08lx, expected 0x%08lx\n",
@@ -102,6 +104,7 @@ RunCase(
         if (Trace.Events[Index].Result == WFPWALK_RESULT_CONTEXT &&
             Trace.Events[Index].LayerId == WFPWALK_LAYER_TCP_RECV_ACCEPT)
         {
+            SawAccept = TRUE;
             ok(Trace.Events[Index].Flags == 0, "%s: a classify context at layer %lu\n", Name,
                Trace.Events[Index].LayerId);
         }
@@ -125,6 +128,15 @@ RunCase(
               ResultName(Trace.Events[Index].Result), (ULONG)Trace.Events[Index].Status);
     }
     ok(Trace.Count != 0, "%s: no callout was called\n", Name);
+    /* The checks above had something to check */
+    if (Case == WFPWALK_CASE_CLASSIFY)
+    {
+        ok(SawAcquire, "%s: the high callout did not try to acquire a classify handle\n", Name);
+    }
+    if (Server->sin_addr.s_addr == htonl(INADDR_LOOPBACK))
+    {
+        ok(SawAccept, "%s: no call at layer %lu\n", Name, (ULONG)WFPWALK_LAYER_TCP_RECV_ACCEPT);
+    }
 
     /* A pended operation does not end the classification: the sublayers below the pending
        callout are still called, once, before the completion (as on Windows 11 26100) */
@@ -157,15 +169,19 @@ RunCase(
     }
 }
 
-/* The context probes since the last trace: the bind and the listen of the server socket, or a datagram */
+/* The context probes since the last trace: the bind and the listen of the server socket, or a datagram.
+   Both layers given must be among them */
 static
 VOID
 PrintContextTrace(
-    _In_ PCSTR Name)
+    _In_ PCSTR Name,
+    _In_ ULONG First,
+    _In_ ULONG Second)
 {
     WFPWALK_TRACE Trace;
     DWORD Length = sizeof(Trace);
     ULONG Index;
+    BOOLEAN SawFirst = FALSE, SawSecond = FALSE;
 
     RtlZeroMemory(&Trace, sizeof(Trace));
     ok_eq_int(KmtSendBufferToDriver(IOCTL_WFPWALK_TRACE, &Trace, 0, &Length), ERROR_SUCCESS);
@@ -185,7 +201,11 @@ PrintContextTrace(
             ok(Trace.Events[Index].Flags == 0, "%s: a classify context at layer %lu\n", Name,
                Trace.Events[Index].LayerId);
         }
+        SawFirst |= (Trace.Events[Index].LayerId == First);
+        SawSecond |= (Trace.Events[Index].LayerId == Second);
     }
+    ok(SawFirst, "%s: no call at layer %lu\n", Name, First);
+    ok(SawSecond, "%s: no call at layer %lu\n", Name, Second);
 }
 
 static
@@ -209,7 +229,7 @@ SendDatagram(VOID)
     ok(sendto(Sender, &Byte, 1, 0, (struct sockaddr *)&Target, sizeof(Target)) == 1,
        "sendto failed: %d\n", WSAGetLastError());
     Sleep(500);
-    PrintContextTrace("udp");
+    PrintContextTrace("udp", WFPWALK_LAYER_CONNECT, WFPWALK_LAYER_TCP_RECV_ACCEPT);
     closesocket(Sender);
     closesocket(Receiver);
 }
@@ -244,7 +264,7 @@ START_TEST(WfpWalk)
     Listener = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
     ok(bind(Listener, (struct sockaddr *)&Server, sizeof(Server)) == 0, "bind failed: %d\n", WSAGetLastError());
     ok(listen(Listener, 4) == 0, "listen failed: %d\n", WSAGetLastError());
-    PrintContextTrace("server");
+    PrintContextTrace("server", WFPWALK_LAYER_RESOURCE_ASSIGNMENT, WFPWALK_LAYER_LISTEN);
 
     /* Questions 1 and 2: does the walk go on past a pended operation, and what do the callouts
        below see on the reauthorization after FwpsCompleteOperation0 */

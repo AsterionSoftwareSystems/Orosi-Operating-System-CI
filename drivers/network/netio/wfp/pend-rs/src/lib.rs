@@ -29,6 +29,9 @@
 
 #![cfg_attr(not(feature = "std"), no_std)]
 
+/// The management device's ioctl input (device.c): checked here before it is used.
+pub mod ioctl;
+
 use core::mem::size_of;
 
 /// NTSTATUS values returned through the C ABI.

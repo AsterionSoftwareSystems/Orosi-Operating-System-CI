@@ -111,6 +111,25 @@ RunCase(
     ok(Trace.Count != 0, "%s: no callout was called\n", Name);
 }
 
+/* What the bind and the listen of the server socket were classified with */
+static
+VOID
+PrintSetupTrace(VOID)
+{
+    WFPWALK_TRACE Trace;
+    DWORD Length = sizeof(Trace);
+    ULONG Index;
+
+    RtlZeroMemory(&Trace, sizeof(Trace));
+    ok_eq_int(KmtSendBufferToDriver(IOCTL_WFPWALK_TRACE, &Trace, 0, &Length), ERROR_SUCCESS);
+    trace("WfpWalk server: %lu calls for the bind and the listen\n", Trace.Count);
+    for (Index = 0; Index < Trace.Count && Index < WFPWALK_MAX_EVENTS; Index++)
+    {
+        trace("WfpWalk server: #%lu layer %lu context %s\n", Index, Trace.Events[Index].LayerId,
+              Trace.Events[Index].Flags ? "set" : "NULL");
+    }
+}
+
 START_TEST(WfpWalk)
 {
     struct sockaddr_in Server;
@@ -140,6 +159,7 @@ START_TEST(WfpWalk)
     Listener = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
     ok(bind(Listener, (struct sockaddr *)&Server, sizeof(Server)) == 0, "bind failed: %d\n", WSAGetLastError());
     ok(listen(Listener, 4) == 0, "listen failed: %d\n", WSAGetLastError());
+    PrintSetupTrace();
 
     /* Questions 1 and 2: does the walk go on past a pended operation, and what do the callouts
        below see on the reauthorization after FwpsCompleteOperation0 */

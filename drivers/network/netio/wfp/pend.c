@@ -29,6 +29,7 @@ VOID __cdecl wfp_pend_init(PUCHAR Table, UINT32 Capacity);
 UINT64 __cdecl wfp_pend_acquire(PUCHAR Table, const WFP_PEND_KEY *Key, UINT64 Now, UINT64 Lifetime);
 INT32 __cdecl wfp_pend_classify(PUCHAR Table, UINT64 Handle, UINT64 Now, UINT64 Timeout);
 UINT64 __cdecl wfp_pend_operation(PUCHAR Table, const WFP_PEND_KEY *Key, UINT64 Now, UINT64 Timeout, UINT64 Lifetime);
+INT32 __cdecl wfp_pend_operation_again(PUCHAR Table, UINT64 Handle);
 INT32 __cdecl wfp_pend_attach_waiter(PUCHAR Table, UINT64 Handle, ULONG_PTR Waiter);
 INT32 __cdecl wfp_pend_complete(PUCHAR Table, UINT64 Handle, UCHAR Kind, UINT32 Action, UINT32 Rights, UINT64 Now, ULONG_PTR *Waiter);
 INT32 __cdecl wfp_pend_release(PUCHAR Table, UINT64 Handle);
@@ -53,6 +54,7 @@ VOID __cdecl wfp_pend_init(PUCHAR Table, UINT32 Capacity) { UNREFERENCED_PARAMET
 UINT64 __cdecl wfp_pend_acquire(PUCHAR Table, const WFP_PEND_KEY *Key, UINT64 Now, UINT64 Lifetime) { UNREFERENCED_PARAMETER(Table); UNREFERENCED_PARAMETER(Key); UNREFERENCED_PARAMETER(Now); UNREFERENCED_PARAMETER(Lifetime); return 0; }
 INT32 __cdecl wfp_pend_classify(PUCHAR Table, UINT64 Handle, UINT64 Now, UINT64 Timeout) { UNREFERENCED_PARAMETER(Table); UNREFERENCED_PARAMETER(Handle); UNREFERENCED_PARAMETER(Now); UNREFERENCED_PARAMETER(Timeout); return STATUS_NOT_SUPPORTED; }
 UINT64 __cdecl wfp_pend_operation(PUCHAR Table, const WFP_PEND_KEY *Key, UINT64 Now, UINT64 Timeout, UINT64 Lifetime) { UNREFERENCED_PARAMETER(Table); UNREFERENCED_PARAMETER(Key); UNREFERENCED_PARAMETER(Now); UNREFERENCED_PARAMETER(Timeout); UNREFERENCED_PARAMETER(Lifetime); return 0; }
+INT32 __cdecl wfp_pend_operation_again(PUCHAR Table, UINT64 Handle) { UNREFERENCED_PARAMETER(Table); UNREFERENCED_PARAMETER(Handle); return STATUS_NOT_SUPPORTED; }
 INT32 __cdecl wfp_pend_attach_waiter(PUCHAR Table, UINT64 Handle, ULONG_PTR Waiter) { UNREFERENCED_PARAMETER(Table); UNREFERENCED_PARAMETER(Handle); UNREFERENCED_PARAMETER(Waiter); return STATUS_NOT_SUPPORTED; }
 INT32 __cdecl wfp_pend_complete(PUCHAR Table, UINT64 Handle, UCHAR Kind, UINT32 Action, UINT32 Rights, UINT64 Now, ULONG_PTR *Waiter) { UNREFERENCED_PARAMETER(Table); UNREFERENCED_PARAMETER(Handle); UNREFERENCED_PARAMETER(Kind); UNREFERENCED_PARAMETER(Action); UNREFERENCED_PARAMETER(Rights); UNREFERENCED_PARAMETER(Now); if (Waiter) *Waiter = 0; return STATUS_NOT_SUPPORTED; }
 INT32 __cdecl wfp_pend_release(PUCHAR Table, UINT64 Handle) { UNREFERENCED_PARAMETER(Table); UNREFERENCED_PARAMETER(Handle); return STATUS_NOT_SUPPORTED; }
@@ -339,6 +341,7 @@ FwpsPendOperation0(
     WFP_PEND_KEY Key;
     KIRQL OldIrql;
     UINT64 Handle;
+    INT32 Status;
 
     if (completionContext == NULL)
     {
@@ -349,22 +352,41 @@ FwpsPendOperation0(
     {
         return STATUS_INVALID_PARAMETER;
     }
-    if (!Context->CanPend || !WfpPendLayerCanPend(Context->Key.LayerId) || Context->Handle != 0)
+    if (!Context->CanPend || !WfpPendLayerCanPend(Context->Key.LayerId))
     {
         return STATUS_FWP_CANNOT_PEND;
     }
 
-    WfpPendKeyFromContext(Context, &Key);
-    KeAcquireSpinLock(&WfpPendLock, &OldIrql);
-    Handle = wfp_pend_operation(WfpPendTable, &Key, WfpPendNow(), WfpPendTimeout, WFP_PEND_RESULT_LIFETIME);
-    KeReleaseSpinLock(&WfpPendLock, OldIrql);
-    if (Handle == 0)
+    if (Context->Handle != 0)
     {
-        return STATUS_INSUFFICIENT_RESOURCES;
+        /* A callout above pended the operation in this classification: it now waits for this
+           completion as well, with the same completion context (as on Windows 11 26100) */
+        if (Context->PendKind != WFP_PEND_KIND_OPERATION)
+        {
+            return STATUS_FWP_CANNOT_PEND;
+        }
+        KeAcquireSpinLock(&WfpPendLock, &OldIrql);
+        Status = wfp_pend_operation_again(WfpPendTable, Context->Handle);
+        KeReleaseSpinLock(&WfpPendLock, OldIrql);
+        if (Status != STATUS_SUCCESS)
+        {
+            return STATUS_FWP_CANNOT_PEND;
+        }
+        Handle = Context->Handle;
     }
-
-    Context->Handle = Handle;
-    Context->PendKind = WFP_PEND_KIND_OPERATION;
+    else
+    {
+        WfpPendKeyFromContext(Context, &Key);
+        KeAcquireSpinLock(&WfpPendLock, &OldIrql);
+        Handle = wfp_pend_operation(WfpPendTable, &Key, WfpPendNow(), WfpPendTimeout, WFP_PEND_RESULT_LIFETIME);
+        KeReleaseSpinLock(&WfpPendLock, OldIrql);
+        if (Handle == 0)
+        {
+            return STATUS_INSUFFICIENT_RESOURCES;
+        }
+        Context->Handle = Handle;
+        Context->PendKind = WFP_PEND_KIND_OPERATION;
+    }
 #ifdef _WIN64
     *completionContext = (HANDLE)(ULONG_PTR)Handle;
 #else

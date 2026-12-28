@@ -148,6 +148,9 @@ struct Entry {
     attached: u8,
     /// The classify that acquired this handle has returned: it can no longer be pended.
     sealed: u8,
+    /// An operation: the pends still to be completed (callouts of the classification that pended
+    /// it may pend it again).
+    pends: u8,
     /// Opaque engine state carried from the classification that pended to the one that resumes
     /// it (the verdicts completed so far). Only the engine reads or writes it, while it holds
     /// the entry.
@@ -171,6 +174,7 @@ const EMPTY: Entry = Entry {
     reason: REASON_NONE,
     attached: 0,
     sealed: 0,
+    pends: 0,
     resume: [0; RESUME_WORDS],
 };
 
@@ -486,8 +490,31 @@ pub unsafe extern "C" fn wfp_pend_operation(
     let handle = t.allocate(&k, KIND_OPERATION, STATE_PENDED, HOLD_PEND | HOLD_ENGINE, now, lifetime);
     if let Some(e) = t.lookup(handle) {
         e.deadline = deadline_of(now, timeout);
+        e.pends = 1;
     }
     handle
+}
+
+/// `FwpsPendOperation0` by another callout of the classification that pended the operation: the
+/// operation waits for one more completion, with the same handle. Refused unless it is still
+/// pended.
+///
+/// # Safety
+/// See `view`.
+#[no_mangle]
+pub unsafe extern "C" fn wfp_pend_operation_again(table: *mut u8, handle: u64) -> i32 {
+    let mut t = match view(table) {
+        Some(t) => t,
+        None => return STATUS_INVALID_PARAMETER,
+    };
+    match t.lookup(handle) {
+        Some(e) if e.kind == KIND_OPERATION && e.state == STATE_PENDED && e.pends < u8::MAX => {
+            e.pends = e.pends.wrapping_add(1);
+            STATUS_SUCCESS
+        }
+        Some(_) => STATUS_FWP_CANNOT_PEND,
+        None => STATUS_INVALID_HANDLE,
+    }
 }
 
 /// The engine side attaches its waiter to an entry it holds. `waiter` is an opaque cookie
@@ -540,6 +567,11 @@ pub unsafe extern "C" fn wfp_pend_complete(
     };
     let used = &mut t.header.used as *mut u32;
     match t.lookup(handle) {
+        Some(e) if e.kind == kind && kind == KIND_OPERATION && e.state == STATE_PENDED && e.pends > 1 => {
+            // Another pend of the operation is still to be completed
+            e.pends = e.pends.wrapping_sub(1);
+            STATUS_PENDING
+        }
         Some(e) if e.kind == kind && e.state == STATE_PENDED => {
             e.state = STATE_COMPLETED;
             e.action = action;
@@ -1236,6 +1268,69 @@ mod tests {
             assert_eq!(wfp_pend_used(t), 0);
             // second completion of the same context: no-op
             assert_eq!(complete(t, h, KIND_OPERATION, ACTION_REAUTHORIZE, 0, 2, &mut w), STATUS_INVALID_HANDLE);
+        }
+    }
+
+    /// A second pend of an operation: the waiter is signalled and the operation reauthorized only
+    /// with the last completion.
+    #[test]
+    fn operation_pended_twice_waits_for_both() {
+        let mut b = Buf::new(2);
+        let t = b.ptr();
+        unsafe {
+            let h = operation(t, &key(1, 9), 0, 0);
+            assert_eq!(wfp_pend_attach_waiter(t, h, 0x10), STATUS_SUCCESS);
+            assert_eq!(wfp_pend_operation_again(t, h), STATUS_SUCCESS);
+            let mut w = 0usize;
+            assert_eq!(complete(t, h, KIND_OPERATION, ACTION_REAUTHORIZE, 0, 1, &mut w), STATUS_PENDING);
+            assert_eq!(w, 0);
+            assert_eq!(state(t, h), STATUS_PENDING);
+            assert_eq!(complete(t, h, KIND_OPERATION, ACTION_REAUTHORIZE, 0, 2, &mut w), STATUS_SUCCESS);
+            assert_eq!(w, 0x10);
+            let mut a = 0u32;
+            assert_eq!(wfp_pend_result(t, h, 0, &mut a, NULL_U32, NULL_U8), STATUS_SUCCESS);
+            assert_eq!(a, ACTION_REAUTHORIZE);
+            assert_eq!(wfp_pend_detach_waiter(t, h), STATUS_SUCCESS);
+            assert_eq!(wfp_pend_used(t), 0);
+            assert_eq!(complete(t, h, KIND_OPERATION, ACTION_REAUTHORIZE, 0, 3, &mut w), STATUS_INVALID_HANDLE);
+        }
+    }
+
+    /// Only a pended operation can be pended again.
+    #[test]
+    fn operation_again_only_while_pended() {
+        let mut b = Buf::new(4);
+        let t = b.ptr();
+        unsafe {
+            assert_eq!(wfp_pend_operation_again(t, 0x1234_0001), STATUS_INVALID_HANDLE);
+            let c = acquire(t, &key(1, 9));
+            assert_eq!(wfp_pend_operation_again(t, c), STATUS_FWP_CANNOT_PEND);
+            let h = operation(t, &key(2, 9), 0, 0);
+            assert_eq!(wfp_pend_attach_waiter(t, h, 0x10), STATUS_SUCCESS);
+            let mut w = 0usize;
+            assert_eq!(complete(t, h, KIND_OPERATION, ACTION_REAUTHORIZE, 0, 1, &mut w), STATUS_SUCCESS);
+            assert_eq!(wfp_pend_operation_again(t, h), STATUS_FWP_CANNOT_PEND);
+        }
+    }
+
+    /// Cancelling an operation pended twice signals its waiter once; both completions are no-ops.
+    #[test]
+    fn cancelled_operation_pended_twice() {
+        let mut b = Buf::new(2);
+        let t = b.ptr();
+        unsafe {
+            let h = operation(t, &key(1, 9), 0, 0);
+            assert_eq!(wfp_pend_attach_waiter(t, h, 0x10), STATUS_SUCCESS);
+            assert_eq!(wfp_pend_operation_again(t, h), STATUS_SUCCESS);
+            let mut cookies = [0usize; 4];
+            assert_eq!(wfp_pend_cancel(t, CANCEL_BY_ENDPOINT, 1, cookies.as_mut_ptr(), 4), 1);
+            assert_eq!(cookies[0], 0x10);
+            let mut w = 0usize;
+            assert_eq!(complete(t, h, KIND_OPERATION, ACTION_REAUTHORIZE, 0, 1, &mut w), STATUS_CANCELLED);
+            assert_eq!(complete(t, h, KIND_OPERATION, ACTION_REAUTHORIZE, 0, 2, &mut w), STATUS_CANCELLED);
+            assert_eq!(w, 0);
+            assert_eq!(wfp_pend_detach_waiter(t, h), STATUS_SUCCESS);
+            assert_eq!(wfp_pend_used(t), 0);
         }
     }
 

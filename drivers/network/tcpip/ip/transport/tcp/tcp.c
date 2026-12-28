@@ -396,7 +396,7 @@ static VOID NTAPI TCPPendedConnectWorker(PDEVICE_OBJECT DeviceObject, PVOID Cont
     /* Once the verdict pends again, a notification may run this routine again at once, and that
        run frees Pended and drops the reference Pended holds; this one keeps Connection alive */
     ReferenceObject(Connection);
-    Result = WfpShimFinishConnectWait(&Pended->Flow, &Pended->Wait);
+    Result = WfpShimFinishConnectWait2(&Pended->Flow, &Pended->Wait);
     if (Result == WfpShimConnectPending)
     {
         /* Pended again on reauthorization: notified, and queued, once more. Pended is not ours
@@ -432,6 +432,13 @@ static VOID NTAPI TCPPendedConnectWorker(PDEVICE_OBJECT DeviceObject, PVOID Cont
         Status = STATUS_SUCCESS;
     }
 
+    if (NT_SUCCESS(Status) && Pended->RemoteAddress.Type == IP_ADDRESS_V4)
+    {
+        /* A callout that pended at ALE_CONNECT_REDIRECT_V4 may have redirected the connection
+           meanwhile: the flow holds the remote it goes to (as on Windows 11 26100) */
+        Pended->RemoteAddress.Address.IPv4Address = DH2N(Pended->Flow.RemoteAddress);
+        Pended->RemotePort = WH2N(Pended->Flow.RemotePort);
+    }
     if (NT_SUCCESS(Status))
     {
         /* Unlocks the connection */

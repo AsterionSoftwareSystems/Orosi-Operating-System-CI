@@ -266,6 +266,7 @@ WfpShimEndpointClosed(
 {
     WfpPendCancelEndpoint(EndpointId);
     WfpRedirectRecordsClose(EndpointId);
+    WfpRedirectDropEndpoint(EndpointId);
     if (!IsListEmpty(&WfpFlows))
     {
         WfpDeleteFlows(EndpointId);
@@ -1289,7 +1290,15 @@ WfpClassifyConnectRedirect(
     {
         WfpRedirectRecordsClose(Flow->EndpointId);
     }
-    WfpRedirectEnd(&Redirect);
+    if (Pended && Target != NULL)
+    {
+        /* A worker may still redirect the connection before it completes the classify */
+        WfpRedirectKeep(&Redirect, Context.Handle, Flow->EndpointId);
+    }
+    else
+    {
+        WfpRedirectEnd(&Redirect);
+    }
     /* A classify that also pended waits for its completion as before */
     *Denied = !Pended && Redirect.Applied && Redirect.TargetPid == 0;
     if (Target != NULL && !Pended && Redirect.Applied && Redirect.TargetPid != 0 &&
@@ -1609,19 +1618,55 @@ WfpShimBeginConnectWait(
     return WfpPendAttach(PendHandle, &Wait->Waiter);
 }
 
+/* A connect redirect classify that pended has been completed: what a worker applied meanwhile
+   takes effect now, as when the classify applies it before it returns. With a target process
+   the connection goes to the written remote and carries the redirect records (as on Windows 11
+   26100); without one the connect fails, as without the pend (not measured after a pend).
+   FALSE: the connect fails. */
+static
+BOOLEAN
+WfpRedirectResume(
+    _Inout_ PWFP_SHIM_FLOW Flow,
+    _In_ UINT64 Handle,
+    _In_ BOOLEAN CanRedirect)
+{
+    PWFP_CONNECT_REDIRECT Kept = WfpRedirectTake(Handle);
+    BOOLEAN Go = TRUE;
+
+    if (Kept == NULL)
+    {
+        return TRUE;
+    }
+    if (Kept->Applied && Kept->TargetPid == 0)
+    {
+        Go = FALSE;
+    }
+    else if (CanRedirect && Kept->Applied && Kept->Remote.ss_family == AF_INET)
+    {
+        SOCKADDR_IN *Address = (SOCKADDR_IN *)&Kept->Remote;
+
+        Flow->RemoteAddress = RtlUlongByteSwap(Address->sin_addr.s_addr);
+        Flow->RemotePort = RtlUshortByteSwap(Address->sin_port);
+        WfpRedirectRecordsCreate(Kept, Flow->EndpointId);
+    }
+    WfpRedirectFree(Kept);
+    return Go;
+}
+
 /* The connect request is not blocked while a callout holds its verdict: the transport returns
    it pending (so the caller's locks are free and the request can be cancelled) and finishes it
    here once the waiter has been notified */
+static
 WFP_SHIM_CONNECT_RESULT
-NTAPI
-WfpShimFinishConnectWait(
-    _In_ const WFP_SHIM_FLOW *Flow,
-    _Inout_ PWFP_SHIM_CONNECT_WAIT Wait)
+WfpFinishConnectWait(
+    _Inout_ PWFP_SHIM_FLOW Flow,
+    _Inout_ PWFP_SHIM_CONNECT_WAIT Wait,
+    _In_ BOOLEAN CanRedirect)
 {
     WFP_PEND_OUTCOME Outcome;
     WFP_PEND_VERDICT Verdict;
     WFP_PEND_RESUME Resume;
-    UINT64 Handle;
+    UINT64 Handle, Pended = Wait->Handle;
 
     Outcome = WfpPendWait(Wait->Handle, FALSE, &Verdict, &Resume);
     switch (Outcome)
@@ -1631,7 +1676,11 @@ WfpShimFinishConnectWait(
             if (Resume.Redirect)
             {
                 /* The connect redirect classify ended, whatever its verdict: now the first
-                   ALE_AUTH_CONNECT classification */
+                   ALE_AUTH_CONNECT classification, for the remote a worker may have written */
+                if (!WfpRedirectResume(Flow, Pended, CanRedirect))
+                {
+                    return WfpShimConnectBlock;
+                }
                 if (WfpAuthorizeConnectFirst(Flow, &Handle))
                 {
                     return WfpShimConnectPermit;
@@ -1661,6 +1710,26 @@ WfpShimFinishConnectWait(
             /* Cancelled (endpoint closed, request cancelled, callout gone) */
             return WfpShimConnectBlock;
     }
+}
+
+WFP_SHIM_CONNECT_RESULT
+NTAPI
+WfpShimFinishConnectWait(
+    _In_ const WFP_SHIM_FLOW *Flow,
+    _Inout_ PWFP_SHIM_CONNECT_WAIT Wait)
+{
+    WFP_SHIM_FLOW Copy = *Flow;
+
+    return WfpFinishConnectWait(&Copy, Wait, FALSE);
+}
+
+WFP_SHIM_CONNECT_RESULT
+NTAPI
+WfpShimFinishConnectWait2(
+    _Inout_ PWFP_SHIM_FLOW Flow,
+    _Inout_ PWFP_SHIM_CONNECT_WAIT Wait)
+{
+    return WfpFinishConnectWait(Flow, Wait, TRUE);
 }
 
 VOID

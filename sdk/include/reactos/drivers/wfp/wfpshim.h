@@ -234,6 +234,15 @@ WfpShimFinishConnectWait(
     _In_ const WFP_SHIM_FLOW *Flow,
     _Inout_ PWFP_SHIM_CONNECT_WAIT Wait);
 
+/* As WfpShimFinishConnectWait, for a caller that can send the connection elsewhere: when a callout
+   redirected it from a worker after pending the connect redirect classify, Flow is updated to the
+   new remote, which the connect then goes to (as on Windows 11 26100) */
+WFP_SHIM_CONNECT_RESULT
+NTAPI
+WfpShimFinishConnectWait2(
+    _Inout_ PWFP_SHIM_FLOW Flow,
+    _Inout_ PWFP_SHIM_CONNECT_WAIT Wait);
+
 /* Captures the identity of the current process (image path, primary token, user SID, session)
    at PASSIVE_LEVEL in the creator's context. NULL when it cannot be captured; a classification
    then falls back to looking the process up by id. */

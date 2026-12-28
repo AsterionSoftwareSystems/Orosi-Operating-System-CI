@@ -717,6 +717,235 @@ TestAesGcm(VOID)
                      Plain60, Cipher16, sizeof(Plain60), Tag16);
 }
 
+/*
+ * HKDF known answers from RFC 5869 appendix A. Case 1 is the basic SHA-256
+ * case, case 3 has a zero-length salt and info, which RFC 5869 section 2.2
+ * defines as a salt of HashLen zero bytes rather than as an error.
+ */
+static VOID
+TestHkdfVector(
+    _In_ PCSTR Name,
+    _In_reads_bytes_(IkmSize) const UCHAR *Ikm,
+    _In_ ULONG IkmSize,
+    _In_reads_bytes_opt_(SaltSize) const UCHAR *Salt,
+    _In_ ULONG SaltSize,
+    _In_reads_bytes_opt_(InfoSize) const UCHAR *Info,
+    _In_ ULONG InfoSize,
+    _In_reads_bytes_(OkmSize) const UCHAR *Okm,
+    _In_ ULONG OkmSize)
+{
+    BCRYPT_ALG_HANDLE Algorithm = NULL;
+    BCRYPT_KEY_HANDLE Key = NULL;
+    BCryptBufferDesc Description;
+    BCryptBuffer Buffers[1];
+    PUCHAR Output;
+    ULONG ResultSize = 0;
+    NTSTATUS Status;
+
+    Output = ExAllocatePoolZero(NonPagedPool, OkmSize, TEST_TAG);
+    if (!ok(Output != NULL, "%s: out of memory\n", Name))
+        return;
+
+    Status = BCryptOpenAlgorithmProvider(&Algorithm, BCRYPT_HKDF_ALGORITHM, NULL, 0);
+    ok_eq_hex(Status, STATUS_SUCCESS);
+    if (!NT_SUCCESS(Status))
+    {
+        ExFreePoolWithTag(Output, TEST_TAG);
+        return;
+    }
+
+    Status = BCryptGenerateSymmetricKey(Algorithm, &Key, NULL, 0,
+                                        (PUCHAR)Ikm, IkmSize, 0);
+    ok_eq_hex(Status, STATUS_SUCCESS);
+    if (NT_SUCCESS(Status))
+    {
+        Buffers[0].BufferType = KDF_HKDF_INFO;
+        Buffers[0].cbBuffer = InfoSize;
+        Buffers[0].pvBuffer = (PVOID)Info;
+        Description.ulVersion = BCRYPTBUFFER_VERSION;
+        Description.cBuffers = 1;
+        Description.pBuffers = Buffers;
+
+        /* Deriving before the key is finalized must fail, not return garbage. */
+        Status = BCryptKeyDerivation(Key, &Description, Output, OkmSize,
+                                     &ResultSize, 0);
+        ok_eq_hex(Status, STATUS_INVALID_HANDLE);
+
+        /* Finalizing before the hash is chosen must fail too. */
+        Status = BCryptSetProperty(Key, BCRYPT_HKDF_SALT_AND_FINALIZE,
+                                   (PUCHAR)Salt, SaltSize, 0);
+        ok_eq_hex(Status, STATUS_INVALID_HANDLE);
+
+        /* An unsupported hash must be refused rather than silently substituted. */
+        Status = BCryptSetProperty(Key, BCRYPT_HKDF_HASH_ALGORITHM,
+                                   (PUCHAR)BCRYPT_MD5_ALGORITHM,
+                                   sizeof(BCRYPT_MD5_ALGORITHM), 0);
+        ok_eq_hex(Status, STATUS_NOT_SUPPORTED);
+
+        Status = BCryptSetProperty(Key, BCRYPT_HKDF_HASH_ALGORITHM,
+                                   (PUCHAR)BCRYPT_SHA256_ALGORITHM,
+                                   sizeof(BCRYPT_SHA256_ALGORITHM), 0);
+        ok_eq_hex(Status, STATUS_SUCCESS);
+
+        /* Extract from the salt, then expand: the published answer. */
+        Status = BCryptSetProperty(Key, BCRYPT_HKDF_SALT_AND_FINALIZE,
+                                   (PUCHAR)Salt, SaltSize, 0);
+        ok_eq_hex(Status, STATUS_SUCCESS);
+
+        /* A finalized key is immutable. */
+        Status = BCryptSetProperty(Key, BCRYPT_HKDF_HASH_ALGORITHM,
+                                   (PUCHAR)BCRYPT_SHA256_ALGORITHM,
+                                   sizeof(BCRYPT_SHA256_ALGORITHM), 0);
+        ok_eq_hex(Status, STATUS_INVALID_HANDLE);
+
+        ResultSize = 0;
+        Status = BCryptKeyDerivation(Key, &Description, Output, OkmSize,
+                                     &ResultSize, 0);
+        ok_eq_hex(Status, STATUS_SUCCESS);
+        ok_eq_ulong(ResultSize, OkmSize);
+        CheckBytes(Name, Output, Okm, OkmSize);
+
+        Status = BCryptDestroyKey(Key);
+        ok_eq_hex(Status, STATUS_SUCCESS);
+    }
+
+    Status = BCryptCloseAlgorithmProvider(Algorithm, 0);
+    ok_eq_hex(Status, STATUS_SUCCESS);
+    ExFreePoolWithTag(Output, TEST_TAG);
+}
+
+/*
+ * The second way to finalize an HKDF key: the caller supplies a pseudo-random
+ * key it already holds and skips extraction (RFC 5869 section 2.3). Feeding in
+ * case 1's published PRK must reproduce case 1's output keying material.
+ */
+static VOID
+TestHkdfPrk(
+    _In_reads_bytes_(PrkSize) const UCHAR *Prk,
+    _In_ ULONG PrkSize,
+    _In_reads_bytes_(InfoSize) const UCHAR *Info,
+    _In_ ULONG InfoSize,
+    _In_reads_bytes_(OkmSize) const UCHAR *Okm,
+    _In_ ULONG OkmSize)
+{
+    BCRYPT_ALG_HANDLE Algorithm = NULL;
+    BCRYPT_KEY_HANDLE Key = NULL;
+    BCryptBufferDesc Description;
+    BCryptBuffer Buffers[1];
+    PUCHAR Output;
+    ULONG ResultSize = 0;
+    NTSTATUS Status;
+
+    Output = ExAllocatePoolZero(NonPagedPool, OkmSize, TEST_TAG);
+    if (!ok(Output != NULL, "HKDF PRK: out of memory\n"))
+        return;
+
+    Status = BCryptOpenAlgorithmProvider(&Algorithm, BCRYPT_HKDF_ALGORITHM, NULL, 0);
+    ok_eq_hex(Status, STATUS_SUCCESS);
+    if (!NT_SUCCESS(Status))
+    {
+        ExFreePoolWithTag(Output, TEST_TAG);
+        return;
+    }
+
+    Status = BCryptGenerateSymmetricKey(Algorithm, &Key, NULL, 0,
+                                        (PUCHAR)Prk, PrkSize, 0);
+    ok_eq_hex(Status, STATUS_SUCCESS);
+    if (NT_SUCCESS(Status))
+    {
+        Status = BCryptSetProperty(Key, BCRYPT_HKDF_HASH_ALGORITHM,
+                                   (PUCHAR)BCRYPT_SHA256_ALGORITHM,
+                                   sizeof(BCRYPT_SHA256_ALGORITHM), 0);
+        ok_eq_hex(Status, STATUS_SUCCESS);
+
+        /* This property carries no value, so a value must be rejected. */
+        Status = BCryptSetProperty(Key, BCRYPT_HKDF_PRK_AND_FINALIZE,
+                                   (PUCHAR)Prk, PrkSize, 0);
+        ok_eq_hex(Status, STATUS_INVALID_PARAMETER);
+
+        Status = BCryptSetProperty(Key, BCRYPT_HKDF_PRK_AND_FINALIZE, NULL, 0, 0);
+        ok_eq_hex(Status, STATUS_SUCCESS);
+
+        Buffers[0].BufferType = KDF_HKDF_INFO;
+        Buffers[0].cbBuffer = InfoSize;
+        Buffers[0].pvBuffer = (PVOID)Info;
+        Description.ulVersion = BCRYPTBUFFER_VERSION;
+        Description.cBuffers = 1;
+        Description.pBuffers = Buffers;
+
+        ResultSize = 0;
+        Status = BCryptKeyDerivation(Key, &Description, Output, OkmSize,
+                                     &ResultSize, 0);
+        ok_eq_hex(Status, STATUS_SUCCESS);
+        ok_eq_ulong(ResultSize, OkmSize);
+        CheckBytes("HKDF from a supplied PRK", Output, Okm, OkmSize);
+
+        Status = BCryptDestroyKey(Key);
+        ok_eq_hex(Status, STATUS_SUCCESS);
+    }
+
+    Status = BCryptCloseAlgorithmProvider(Algorithm, 0);
+    ok_eq_hex(Status, STATUS_SUCCESS);
+    ExFreePoolWithTag(Output, TEST_TAG);
+}
+
+static VOID
+TestHkdf(VOID)
+{
+    /* RFC 5869 appendix A.1: SHA-256 with a salt and an info string. */
+    static const UCHAR Ikm1[22] =
+    {
+        0x0b, 0x0b, 0x0b, 0x0b, 0x0b, 0x0b, 0x0b, 0x0b,
+        0x0b, 0x0b, 0x0b, 0x0b, 0x0b, 0x0b, 0x0b, 0x0b,
+        0x0b, 0x0b, 0x0b, 0x0b, 0x0b, 0x0b
+    };
+    static const UCHAR Salt1[13] =
+    {
+        0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07,
+        0x08, 0x09, 0x0a, 0x0b, 0x0c
+    };
+    static const UCHAR Info1[10] =
+    {
+        0xf0, 0xf1, 0xf2, 0xf3, 0xf4, 0xf5, 0xf6, 0xf7,
+        0xf8, 0xf9
+    };
+    static const UCHAR Prk1[32] =
+    {
+        0x07, 0x77, 0x09, 0x36, 0x2c, 0x2e, 0x32, 0xdf,
+        0x0d, 0xdc, 0x3f, 0x0d, 0xc4, 0x7b, 0xba, 0x63,
+        0x90, 0xb6, 0xc7, 0x3b, 0xb5, 0x0f, 0x9c, 0x31,
+        0x22, 0xec, 0x84, 0x4a, 0xd7, 0xc2, 0xb3, 0xe5
+    };
+    static const UCHAR Okm1[42] =
+    {
+        0x3c, 0xb2, 0x5f, 0x25, 0xfa, 0xac, 0xd5, 0x7a,
+        0x90, 0x43, 0x4f, 0x64, 0xd0, 0x36, 0x2f, 0x2a,
+        0x2d, 0x2d, 0x0a, 0x90, 0xcf, 0x1a, 0x5a, 0x4c,
+        0x5d, 0xb0, 0x2d, 0x56, 0xec, 0xc4, 0xc5, 0xbf,
+        0x34, 0x00, 0x72, 0x08, 0xd5, 0xb8, 0x87, 0x18,
+        0x58, 0x65
+    };
+
+    /* RFC 5869 appendix A.3: SHA-256 with a zero-length salt and info. */
+    static const UCHAR Okm3[42] =
+    {
+        0x8d, 0xa4, 0xe7, 0x75, 0xa5, 0x63, 0xc1, 0x8f,
+        0x71, 0x5f, 0x80, 0x2a, 0x06, 0x3c, 0x5a, 0x31,
+        0xb8, 0xa1, 0x1f, 0x5c, 0x5e, 0xe1, 0x87, 0x9e,
+        0xc3, 0x45, 0x4e, 0x5f, 0x3c, 0x73, 0x8d, 0x2d,
+        0x9d, 0x20, 0x13, 0x95, 0xfa, 0xa4, 0xb6, 0x1a,
+        0x96, 0xc8
+    };
+
+    TestHkdfVector("HKDF-SHA256 RFC 5869 case 1",
+                   Ikm1, sizeof(Ikm1), Salt1, sizeof(Salt1),
+                   Info1, sizeof(Info1), Okm1, sizeof(Okm1));
+    TestHkdfVector("HKDF-SHA256 RFC 5869 case 3",
+                   Ikm1, sizeof(Ikm1), NULL, 0,
+                   NULL, 0, Okm3, sizeof(Okm3));
+    TestHkdfPrk(Prk1, sizeof(Prk1), Info1, sizeof(Info1), Okm1, sizeof(Okm1));
+}
+
 START_TEST(KsecBcrypt)
 {
     LONG SuccessesBefore = ResultBuffer->Successes;
@@ -727,6 +956,7 @@ START_TEST(KsecBcrypt)
     TestAesCmac();
     TestAesCbcDecrypt();
     TestAesGcm();
+    TestHkdf();
     TestKdf(BCRYPT_PBKDF2_ALGORITHM, FALSE);
     TestKdf(Sp800108Algorithm, TRUE);
     TestRandom();

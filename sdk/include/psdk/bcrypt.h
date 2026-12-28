@@ -121,6 +121,7 @@ extern "C" {
 #define BCRYPT_MD4_ALGORITHM        L"MD4"
 #define BCRYPT_MD5_ALGORITHM        L"MD5"
 #define BCRYPT_PBKDF2_ALGORITHM     L"PBKDF2"
+#define BCRYPT_HKDF_ALGORITHM       L"HKDF"
 #define BCRYPT_RC2_ALGORITHM        L"RC2"
 #define BCRYPT_RC4_ALGORITHM        L"RC4"
 #define BCRYPT_RNG_ALGORITHM        L"RNG"
@@ -137,6 +138,10 @@ extern "C" {
 #define BCRYPT_CHAIN_MODE_CFB       L"ChainingModeCFB"
 #define BCRYPT_CHAIN_MODE_CCM       L"ChainingModeCCM"
 #define BCRYPT_CHAIN_MODE_GCM       L"ChainingModeGCM"
+
+#define BCRYPT_HKDF_HASH_ALGORITHM    L"HkdfHashAlgorithm"
+#define BCRYPT_HKDF_SALT_AND_FINALIZE L"HkdfSaltAndFinalize"
+#define BCRYPT_HKDF_PRK_AND_FINALIZE  L"HkdfPrkAndFinalize"
 
 #define BCRYPT_ECC_CURVE_NAME             L"ECCCurveName"
 #define BCRYPT_ECC_CURVE_25519            L"curve25519"
@@ -220,6 +225,7 @@ static const WCHAR BCRYPT_MD2_ALGORITHM[] = {'M','D','2',0};
 static const WCHAR BCRYPT_MD4_ALGORITHM[] = {'M','D','4',0};
 static const WCHAR BCRYPT_MD5_ALGORITHM[] = {'M','D','5',0};
 static const WCHAR BCRYPT_PBKDF2_ALGORITHM[] = {'P','B','K','D','F','2',0};
+static const WCHAR BCRYPT_HKDF_ALGORITHM[] = {'H','K','D','F',0};
 static const WCHAR BCRYPT_RC2_ALGORITHM[] = {'R','C','2',0};
 static const WCHAR BCRYPT_RC4_ALGORITHM[] = {'R','C','4',0};
 static const WCHAR BCRYPT_RNG_ALGORITHM[] = {'R','N','G',0};
@@ -236,6 +242,10 @@ static const WCHAR BCRYPT_CHAIN_MODE_ECB[] = {'C','h','a','i','n','i','n','g','M
 static const WCHAR BCRYPT_CHAIN_MODE_CFB[] = {'C','h','a','i','n','i','n','g','M','o','d','e','C','F','B',0};
 static const WCHAR BCRYPT_CHAIN_MODE_CCM[] = {'C','h','a','i','n','i','n','g','M','o','d','e','C','C','M',0};
 static const WCHAR BCRYPT_CHAIN_MODE_GCM[] = {'C','h','a','i','n','i','n','g','M','o','d','e','G','C','M',0};
+
+static const WCHAR BCRYPT_HKDF_HASH_ALGORITHM[] = {'H','k','d','f','H','a','s','h','A','l','g','o','r','i','t','h','m',0};
+static const WCHAR BCRYPT_HKDF_SALT_AND_FINALIZE[] = {'H','k','d','f','S','a','l','t','A','n','d','F','i','n','a','l','i','z','e',0};
+static const WCHAR BCRYPT_HKDF_PRK_AND_FINALIZE[] = {'H','k','d','f','P','r','k','A','n','d','F','i','n','a','l','i','z','e',0};
 
 static const WCHAR BCRYPT_ECC_CURVE_NAME[] = {'E','C','C','C','u','r','v','e','N','a','m','e',0};
 static const WCHAR BCRYPT_ECC_CURVE_25519[] = {'c','u','r','v','e','2','5','5','1','9',0};
@@ -486,6 +496,10 @@ typedef struct _BCRYPT_KEY_DATA_BLOB_HEADER
 #define KDF_CONTEXT             0x0e
 #define KDF_SALT                0x0f
 #define KDF_ITERATION_COUNT     0x10
+#define KDF_GENERIC_PARAMETER   0x11
+#define KDF_KEYBITLENGTH        0x12
+#define KDF_HKDF_SALT           0x13
+#define KDF_HKDF_INFO           0x14
 
 #define KDF_USE_SECRET_AS_HMAC_KEY_FLAG 0x1
 

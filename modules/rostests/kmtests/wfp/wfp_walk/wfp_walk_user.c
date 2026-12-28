@@ -75,16 +75,17 @@ RunCase(
     ok_eq_int(KmtSendBufferToDriver(IOCTL_WFPWALK_CASE, &Case, sizeof(Case), &Length), ERROR_SUCCESS);
     Client = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
     ok(Client != INVALID_SOCKET, "socket failed: %d\n", WSAGetLastError());
-    if (Case == WFPWALK_CASE_BIND_BLOCK)
+    if (Case == WFPWALK_CASE_BIND_BLOCK || Case == WFPWALK_CASE_BIND_PEND)
     {
         struct sockaddr_in Local;
+        DWORD BindStart = GetTickCount();
 
         RtlZeroMemory(&Local, sizeof(Local));
         Local.sin_family = AF_INET;
         Local.sin_port = htons(WFPWALK_BIND_PORT);
         Result = bind(Client, (const struct sockaddr *)&Local, sizeof(Local));
-        trace("WfpWalk %s: bind %s (error %d)\n", Name, Result == 0 ? "succeeded" : "failed",
-              Result ? WSAGetLastError() : 0);
+        trace("WfpWalk %s: bind %s (error %d) after %lu ms\n", Name, Result == 0 ? "succeeded" : "failed",
+              Result ? WSAGetLastError() : 0, GetTickCount() - BindStart);
     }
     Start = GetTickCount();
     Result = connect(Client, (const struct sockaddr *)Server, sizeof(*Server));
@@ -459,6 +460,7 @@ START_TEST(WfpWalk)
     RunCase(Listener, &Server, WFPWALK_CASE_REDIRECT_PEND, "redirect pend");
     RunCase(Listener, &Server, WFPWALK_CASE_REDIRECT_PEND_BLOCK, "redirect pend block");
     RunCase(Listener, &Server, WFPWALK_CASE_BIND_BLOCK, "bind block");
+    RunCase(Listener, &Server, WFPWALK_CASE_BIND_PEND, "bind pend");
 
     /* Question 10: a redirect. Can the callout at connect redirect change the remote port, where
        does the connection go, does ALE_AUTH_CONNECT see the new port, and what redirect state do

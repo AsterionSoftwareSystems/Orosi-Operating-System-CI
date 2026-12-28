@@ -2606,26 +2606,34 @@ WfpFindClassifyFilterLocked(
     return NULL;
 }
 
-/* The BLOCK that stood when the operation last pended is of a filter outside the firewall policy,
-   and that filter still exists */
+/* The BLOCK to carry when the operation pends again under the BLOCK of filter NewId: the one
+   that stood when it last pended if only that one is enforced, or if both are and it comes
+   later in the walk, where fewer PERMITs can lift it */
 static
-BOOLEAN
-WfpStandingBlockIsHard(
-    _In_ const WFP_CLASSIFY_CONTEXT *Context)
+UINT64
+WfpStandingBlockToCarry(
+    _In_ const WFP_CLASSIFY_CONTEXT *Context,
+    _In_ UINT64 NewId,
+    _In_ BOOLEAN NewEnforced)
 {
-    PWFP_FILTER Filter;
-    BOOLEAN Hard;
+    PWFP_FILTER Previous, New;
+    UINT64 Carry = NewId;
     KIRQL OldIrql;
 
     if (Context->Resume == NULL || Context->Resume->StandingBlock == 0)
     {
-        return FALSE;
+        return NewId;
     }
     KeAcquireSpinLock(&WfpLock, &OldIrql);
-    Filter = WfpFindClassifyFilterLocked(Context->Resume->StandingBlock);
-    Hard = Filter != NULL && !WfpFilterIsPolicy(Filter);
+    Previous = WfpFindClassifyFilterLocked(Context->Resume->StandingBlock);
+    New = WfpFindClassifyFilterLocked(NewId);
+    if (Previous != NULL && (WfpModeEnforcing() || !WfpFilterIsPolicy(Previous)) &&
+        (!NewEnforced || New == NULL || WfpFilterPrecedes(New, Previous)))
+    {
+        Carry = Context->Resume->StandingBlock;
+    }
     KeReleaseSpinLock(&WfpLock, OldIrql);
-    return Hard;
+    return Carry;
 }
 
 VOID
@@ -2993,23 +3001,17 @@ CalloutUnavailable:
             }
             if (CalloutPended)
             {
-                /* The BLOCK in place goes with the context, for a reauthorization that its filter
-                   may not match. In mode Off a policy BLOCK does not replace one of no policy. */
+                /* A BLOCK in place goes with the context, for a reauthorization that its filter may
+                   not match, unless the one carried from the last pend is the stronger one */
                 if (Before != FWP_ACTION_BLOCK)
                 {
                     Context->StandingBlock = 0;
                 }
-                else if (HardBlockId != 0)
-                {
-                    Context->StandingBlock = HardBlockId;
-                }
-                else if (!WfpModeEnforcing() && WfpStandingBlockIsHard(Context))
-                {
-                    Context->StandingBlock = Context->Resume->StandingBlock;
-                }
                 else
                 {
-                    Context->StandingBlock = FilterIdBefore;
+                    Context->StandingBlock =
+                        WfpStandingBlockToCarry(Context, HardBlockId != 0 ? HardBlockId : FilterIdBefore,
+                                                HardBlockId != 0 || WfpModeEnforcing());
                 }
                 /* The callout pended its verdict: the operation is absorbed until it completes, and
                    is then classified again with that verdict in place of this call. After a

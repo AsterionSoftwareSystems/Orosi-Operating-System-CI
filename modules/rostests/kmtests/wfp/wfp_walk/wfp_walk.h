@@ -26,6 +26,15 @@
                                           callout instead of completing, then completes the pend 5 s
                                           later if it still can */
 
+/* At the redirect layers (the probe callouts there act instead of only recording; high permits) */
+#define WFPWALK_CASE_REDIRECT_BLOCK      7  /* connect redirect returns BLOCK */
+#define WFPWALK_CASE_REDIRECT_PEND       8  /* connect redirect pends the classify (FwpsPendClassify0);
+                                               the worker completes it with PERMIT 300 ms later */
+#define WFPWALK_CASE_REDIRECT_PEND_BLOCK 9  /* the same, completed with BLOCK */
+#define WFPWALK_CASE_BIND_BLOCK          10 /* the client binds before connecting; bind redirect
+                                               returns BLOCK */
+#define WFPWALK_FIRST_REDIRECT_CASE      WFPWALK_CASE_REDIRECT_BLOCK
+
 #define WFPWALK_SERVER_PORT     47361
 #define WFPWALK_UDP_PORT        47362   /* a datagram to it: the contexts at the UDP ALE layers */
 
@@ -42,6 +51,11 @@
 #define WFPWALK_RESULT_CONTEXT  0x3000  /* WFPWALK_CONTEXT was called: Flags is 1 when the classify
                                            context was not NULL */
 #define WFPWALK_RESULT_LOWER_PEND 0x4000  /* mid called FwpsPendOperation0 below the pended one: Status */
+#define WFPWALK_RESULT_REDIRECT   0x5000  /* a probe callout at a redirect layer acted: Flags is the
+                                             action returned (FWP_ACTION_*, or 0 when it pended), Status
+                                             the result of FwpsPendClassify0 */
+#define WFPWALK_RESULT_BIND       0x6000  /* the client's bind (WFPWALK_CASE_BIND_BLOCK): Status is its
+                                             Winsock error */
 #define WFPWALK_LAYER_RESOURCE_ASSIGNMENT 36   /* FWPS_LAYER_ALE_RESOURCE_ASSIGNMENT_V4 */
 #define WFPWALK_LAYER_LISTEN        40   /* FWPS_LAYER_ALE_AUTH_LISTEN_V4 */
 #define WFPWALK_LAYER_TCP_RECV_ACCEPT 44   /* FWPS_LAYER_ALE_AUTH_RECV_ACCEPT_V4 */

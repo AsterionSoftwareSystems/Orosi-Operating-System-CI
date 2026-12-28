@@ -134,7 +134,8 @@ WorkerRoutine(
             Record(WFPWALK_COMPLETION, 0, 3, 0, STATUS_SUCCESS);
             FwpsCompleteOperation0(PendedOperation, NULL);
         }
-        else if (Case != WFPWALK_CASE_CLASSIFY)
+        else if (Case != WFPWALK_CASE_CLASSIFY && Case != WFPWALK_CASE_REDIRECT_PEND &&
+                 Case != WFPWALK_CASE_REDIRECT_PEND_BLOCK)
         {
             Record(WFPWALK_COMPLETION, 0, 0, 0, STATUS_SUCCESS);
             FwpsCompleteOperation0(PendedOperation, NULL);
@@ -172,9 +173,9 @@ WorkerRoutine(
         else
         {
             RtlZeroMemory(&Out, sizeof(Out));
-            Out.actionType = FWP_ACTION_PERMIT;
+            Out.actionType = Case == WFPWALK_CASE_REDIRECT_PEND_BLOCK ? FWP_ACTION_BLOCK : FWP_ACTION_PERMIT;
             Out.rights = FWPS_RIGHT_ACTION_WRITE;
-            Record(WFPWALK_COMPLETION, 0, 0, FWP_ACTION_PERMIT, STATUS_SUCCESS);
+            Record(WFPWALK_COMPLETION, 0, 0, Out.actionType, STATUS_SUCCESS);
             FwpsCompleteClassify0(PendedClassify, 0, &Out);
             FwpsReleaseClassifyHandle0(PendedClassify);
         }
@@ -202,8 +203,9 @@ HighClassify(
     UNREFERENCED_PARAMETER(LayerData);
     UNREFERENCED_PARAMETER(FlowContext);
 
-    /* Called again (reauthorized, or classified again after the completion): permit */
-    if (InterlockedCompareExchange(&Pended, 1, 0) != 0)
+    /* Called again (reauthorized, or classified again after the completion), or a redirect
+       case: permit */
+    if (Case >= WFPWALK_FIRST_REDIRECT_CASE || InterlockedCompareExchange(&Pended, 1, 0) != 0)
     {
         Out->actionType = FWP_ACTION_PERMIT;
         Record(WFPWALK_HIGH, In->layerId, Field, FWP_ACTION_PERMIT, STATUS_SUCCESS);
@@ -333,10 +335,47 @@ ContextClassify(
 
     UNREFERENCED_PARAMETER(Meta);
     UNREFERENCED_PARAMETER(LayerData);
-    UNREFERENCED_PARAMETER(Filter);
     UNREFERENCED_PARAMETER(FlowContext);
     Out->actionType = FWP_ACTION_CONTINUE;
     Record(WFPWALK_CONTEXT, In->layerId, ClassifyContext != NULL, WFPWALK_RESULT_CONTEXT, STATUS_SUCCESS);
+    /* The redirect cases, once per connection: block, or pend the classify */
+    if (Case >= WFPWALK_FIRST_REDIRECT_CASE &&
+        ((In->layerId == FWPS_LAYER_ALE_CONNECT_REDIRECT_V4 && Case != WFPWALK_CASE_BIND_BLOCK) ||
+         (In->layerId == FWPS_LAYER_ALE_BIND_REDIRECT_V4 && Case == WFPWALK_CASE_BIND_BLOCK)) &&
+        InterlockedCompareExchange(&Pended, 1, 0) == 0)
+    {
+        if (Case == WFPWALK_CASE_REDIRECT_BLOCK || Case == WFPWALK_CASE_BIND_BLOCK)
+        {
+            Out->actionType = FWP_ACTION_BLOCK;
+            Out->rights &= ~FWPS_RIGHT_ACTION_WRITE;
+            Record(WFPWALK_CONTEXT, In->layerId, FWP_ACTION_BLOCK, WFPWALK_RESULT_REDIRECT, STATUS_SUCCESS);
+            return;
+        }
+        Status = ClassifyContext != NULL ? FwpsAcquireClassifyHandle0((void *)ClassifyContext, 0, &Handle) :
+                 STATUS_FWP_NULL_POINTER;
+        if (NT_SUCCESS(Status))
+        {
+            Status = FwpsPendClassify0(Handle, Filter->filterId, 0, Out);
+            if (!NT_SUCCESS(Status))
+            {
+                FwpsReleaseClassifyHandle0(Handle);
+            }
+        }
+        if (NT_SUCCESS(Status))
+        {
+            PendedClassify = Handle;
+            Out->actionType = FWP_ACTION_BLOCK;
+            Out->flags |= FWPS_CLASSIFY_OUT_FLAG_ABSORB;
+            Record(WFPWALK_CONTEXT, In->layerId, 0, WFPWALK_RESULT_REDIRECT, Status);
+            InterlockedExchange(&WorkPending, 1);
+            KeSetEvent(&WorkerWake, IO_NO_INCREMENT, FALSE);
+        }
+        else
+        {
+            Record(WFPWALK_CONTEXT, In->layerId, FWP_ACTION_CONTINUE, WFPWALK_RESULT_REDIRECT, Status);
+        }
+        return;
+    }
     if (ClassifyContext != NULL)
     {
         /* Given a context, can a classify handle be taken from it */

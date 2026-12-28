@@ -109,6 +109,16 @@ GetDriverTests(
 
     *TestNames = NULL;
 
+    if (!KmtestHandle)
+    {
+        /* Run without kmtest_drv: it has no tests to offer */
+        Buffer = HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, 1);
+        if (!Buffer)
+            error_goto(Error, cleanup);
+        *TestNames = Buffer;
+        return ERROR_SUCCESS;
+    }
+
     while (TRUE)
     {
         Buffer = HeapAlloc(GetProcessHeap(), 0, BufferSize);
@@ -309,7 +319,8 @@ RunTest(
         ResultBuffer = KmtAllocateResultBuffer(RESULTBUFFER_SIZE);
         if (!ResultBuffer)
             error_goto(Error, cleanup);
-        if (!DeviceIoControl(KmtestHandle, IOCTL_KMTEST_SET_RESULTBUFFER, ResultBuffer, RESULTBUFFER_SIZE, NULL, 0, &BytesRead, NULL))
+        if (KmtestHandle &&
+            !DeviceIoControl(KmtestHandle, IOCTL_KMTEST_SET_RESULTBUFFER, ResultBuffer, RESULTBUFFER_SIZE, NULL, 0, &BytesRead, NULL))
             error_goto(Error, cleanup);
     }
 
@@ -323,6 +334,11 @@ RunTest(
     }
 
     // not found in user-mode test list, call driver
+    if (!KmtestHandle)
+    {
+        printf("%s: a test of kmtest_drv, which --no-driver does not load\n", TestName);
+        return ERROR_NOT_SUPPORTED;
+    }
     Error = KmtRunKernelTest(TestName);
 
 cleanup:
@@ -432,13 +448,24 @@ main(
     KMT_OPERATION Operation = KMT_DO_NOTHING;
     BOOLEAN ShowHidden = FALSE;
     BOOLEAN TestFailed = FALSE;
-
-    Error = KmtServiceInit();
-    if (Error)
-        goto cleanup;
+    BOOLEAN NoDriver = FALSE;
 
     if (ArgCount >= 1)
         AppName = Arguments[0];
+
+    /* Without kmtest_drv: user-mode tests only, including those that load a test driver of their
+       own. For a system that cannot load kmtest_drv, or a user who may not manage services. */
+    if (ArgCount >= 2 && !lstrcmpA(Arguments[1], "--no-driver"))
+    {
+        NoDriver = TRUE;
+        Arguments++;
+        ArgCount--;
+    }
+
+    Error = KmtServiceInit();
+    if (Error && !NoDriver)
+        goto cleanup;
+    Error = ERROR_SUCCESS;
 
     if (ArgCount <= 1)
     {
@@ -450,6 +477,7 @@ main(
         printf("       %s <test_name>                 - run the specified test (creates/starts the driver(s) as appropriate)\n", AppName);
         printf("       %s --list                      - list available tests\n", AppName);
         printf("       %s --list-all                  - list available tests, including hidden\n", AppName);
+        printf("       %s --no-driver <test_name>     - run a user-mode test without loading kmtest_drv\n", AppName);
         printf("       %s <create|delete|start|stop>  - manage the kmtest driver\n\n", AppName);
         Operation = KMT_LIST_TESTS;
     }
@@ -473,7 +501,7 @@ main(
             Operation = KMT_RUN_TEST;
     }
 
-    if (Operation)
+    if (Operation && !NoDriver)
     {
         Error = KmtCreateAndStartService(SERVICE_NAME, SERVICE_PATH, SERVICE_DESCRIPTION, &KmtestServiceHandle, FALSE);
         if (Error)
@@ -482,6 +510,10 @@ main(
         KmtestHandle = CreateFile(KMTEST_DEVICE_PATH, GENERIC_READ | GENERIC_WRITE, 0, NULL, OPEN_EXISTING, 0, NULL);
         if (KmtestHandle == INVALID_HANDLE_VALUE)
             error_goto(Error, cleanup);
+    }
+
+    if (Operation)
+    {
 
         switch (Operation)
         {

@@ -755,16 +755,17 @@ LRESULT CFindFolder::StopSearch(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &b
     {
         SetEvent(m_hStopEvent);
         m_hStopEvent = NULL;
+    }
 
-        // Wait for all in-flight messages with data we need to free
-        PostMessageW(WM_SEARCH_STOPPED, 0, 0);
-        for (MSG msg; PeekMessageW(&msg, m_hWnd, WM_SEARCH_START, WM_SEARCH_STOPPED, PM_REMOVE);)
-        {
-            if (msg.message == WM_SEARCH_STOPPED)
-                break;
-            if (msg.message == WM_SEARCH_ADD_RESULT || msg.message == WM_SEARCH_UPDATE_STATUS)
-                SHFree((void*)msg.lParam);
-        }
+    // Drop the results and status still queued, also those of a search that already ended: the view
+    // may be closing, and their data must be freed. A new search queued behind this stop is kept.
+    PostMessageW(WM_SEARCH_STOPPED, 0, 0);
+    for (MSG msg; PeekMessageW(&msg, m_hWnd, WM_SEARCH_ADD_RESULT, WM_SEARCH_STOPPED, PM_REMOVE);)
+    {
+        if (msg.message == WM_SEARCH_STOPPED)
+            break;
+        if (msg.message == WM_SEARCH_ADD_RESULT || msg.message == WM_SEARCH_UPDATE_STATUS)
+            SHFree((void*)msg.lParam);
     }
     return 0;
 }

@@ -280,6 +280,7 @@ typedef struct _WFP_SHIM_IDENTITY
     SID_AND_ATTRIBUTES_HASH RestrictedSidHash;
     TOKEN_ACCESS_INFORMATION Access;
     FWP_BYTE_BLOB AccessBlob;   /* ALE_USER_ID value; empty when the token could not be read */
+    ULONG PackageSid[SECURITY_MAX_SID_SIZE / sizeof(ULONG)];  /* Access.PackageSid of an AppContainer */
 } WFP_SHIM_IDENTITY;
 
 NTSTATUS

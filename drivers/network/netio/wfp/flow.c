@@ -433,6 +433,69 @@ WfpDatagramLayerData(
 
 /* A copy of the token's user, groups, restricted SIDs and privileges in nonpaged memory, as a
    TOKEN_ACCESS_INFORMATION: the ALE_USER_ID value, checked against filter conditions at any IRQL */
+/* The lookup table of a SID_AND_ATTRIBUTES_HASH, as its definition lays it out: for SID i, bit i of
+   entry (b & 0xF) and of entry 16 + (b >> 4), b being the low byte of its last subauthority. An
+   entry has one bit per SID, so only the first SIDs are hashed. */
+static
+VOID
+WfpSidHashInitialize(
+    _In_ PSID_AND_ATTRIBUTES Sids,
+    _In_ ULONG Count,
+    _Out_ PSID_AND_ATTRIBUTES_HASH Hash)
+{
+    ULONG Index;
+    UCHAR SubAuthorities, Low;
+
+    RtlZeroMemory(Hash, sizeof(*Hash));
+    Hash->SidCount = Count;
+    Hash->SidAttr = Sids;
+    for (Index = 0; Index < Count && Index < sizeof(SID_HASH_ENTRY) * 8; Index++)
+    {
+        SubAuthorities = *RtlSubAuthorityCountSid(Sids[Index].Sid);
+        if (SubAuthorities == 0)
+        {
+            continue;
+        }
+        Low = (UCHAR)*RtlSubAuthoritySid(Sids[Index].Sid, SubAuthorities - 1);
+        Hash->Hash[Low & 0xF] |= (SID_HASH_ENTRY)1 << Index;
+        Hash->Hash[16 + (Low >> 4)] |= (SID_HASH_ENTRY)1 << Index;
+    }
+}
+
+/* The mandatory policy and the AppContainer of the token, which the kernel exposes only through
+   the query by handle. Left zero when they cannot be read. */
+static
+VOID
+WfpQueryTokenPolicy(
+    _In_ PACCESS_TOKEN Token,
+    _Inout_ PWFP_SHIM_IDENTITY Identity)
+{
+    union
+    {
+        TOKEN_MANDATORY_POLICY Policy;
+        TOKEN_APPCONTAINER_INFORMATION AppContainer;
+        UCHAR Buffer[sizeof(TOKEN_APPCONTAINER_INFORMATION) + SECURITY_MAX_SID_SIZE];
+    } Info;
+    HANDLE Handle;
+    ULONG Length;
+
+    if (!NT_SUCCESS(ObOpenObjectByPointer(Token, OBJ_KERNEL_HANDLE, NULL, TOKEN_QUERY, NULL, KernelMode, &Handle)))
+    {
+        return;
+    }
+    if (NT_SUCCESS(ZwQueryInformationToken(Handle, TokenMandatoryPolicy, &Info, sizeof(Info.Policy), &Length)))
+    {
+        Identity->Access.MandatoryPolicy = Info.Policy;
+    }
+    if (NT_SUCCESS(ZwQueryInformationToken(Handle, TokenAppContainerSid, &Info, sizeof(Info), &Length)) &&
+        Info.AppContainer.TokenAppContainer != NULL &&
+        NT_SUCCESS(RtlCopySid(sizeof(Identity->PackageSid), Identity->PackageSid, Info.AppContainer.TokenAppContainer)))
+    {
+        Identity->Access.PackageSid = (PSID)Identity->PackageSid;
+    }
+    ZwClose(Handle);
+}
+
 static
 BOOLEAN
 WfpCaptureTokenAccess(
@@ -482,6 +545,10 @@ WfpCaptureTokenAccess(
             Copy->RestrictedSids[Index].Sid = (PSID)((PUCHAR)Source->RestrictedSids[Index].Sid + Delta);
         }
     }
+    if (Copy->PrivilegeCount != 0)
+    {
+        Copy->Privileges = (PLUID_AND_ATTRIBUTES)((PUCHAR)Source->Privileges + Delta);
+    }
     Privileges = (PTOKEN_PRIVILEGES)((PUCHAR)Copy + PrivilegesOffset);
     Privileges->PrivilegeCount = Source->PrivilegeCount;
     RtlCopyMemory(Privileges->Privileges, Source->Privileges,
@@ -489,19 +556,18 @@ WfpCaptureTokenAccess(
     ExFreePool(Source);
 
     Identity->AccessStorage = Copy;
-    Identity->SidHash.SidCount = Copy->SidCount;
-    Identity->SidHash.SidAttr = Copy->Sids;
+    WfpSidHashInitialize(Copy->Sids, Copy->SidCount, &Identity->SidHash);
     Identity->Access.SidHash = &Identity->SidHash;
     if (Copy->RestrictedSidCount != 0)
     {
-        Identity->RestrictedSidHash.SidCount = Copy->RestrictedSidCount;
-        Identity->RestrictedSidHash.SidAttr = Copy->RestrictedSids;
+        WfpSidHashInitialize(Copy->RestrictedSids, Copy->RestrictedSidCount, &Identity->RestrictedSidHash);
         Identity->Access.RestrictedSidHash = &Identity->RestrictedSidHash;
         Identity->Access.Flags |= TOKEN_IS_RESTRICTED;
     }
     Identity->Access.Privileges = Privileges;
     Identity->Access.AuthenticationId = Copy->AuthenticationId;
     Identity->Access.TokenType = SeTokenType(Token);
+    WfpQueryTokenPolicy(Token, Identity);
     Identity->AccessBlob.size = sizeof(Identity->Access);
     Identity->AccessBlob.data = (UINT8 *)&Identity->Access;
     /* The token's user comes first */
@@ -613,14 +679,15 @@ static GENERIC_MAPPING WfpUserConditionMapping =
     STANDARD_RIGHTS_REQUIRED | FWP_ACTRL_MATCH_FILTER
 };
 
-/* S-1-5-18, the stand-in owner and group of a descriptor that has none */
+/* S-1-0-0, the stand-in owner and group of a descriptor that has none. No token holds it, so
+   nobody is the owner: an OWNER RIGHTS ACE in such a descriptor applies to no one. */
 static const struct
 {
     UCHAR Revision;
     UCHAR SubAuthorityCount;
     SID_IDENTIFIER_AUTHORITY IdentifierAuthority;
     ULONG SubAuthority[1];
-} WfpLocalSystemSid = { SID_REVISION, 1, SECURITY_NT_AUTHORITY, { SECURITY_LOCAL_SYSTEM_RID } };
+} WfpNobodySid = { SID_REVISION, 1, SECURITY_NULL_SID_AUTHORITY, { SECURITY_NULL_RID } };
 
 /* An ALE_USER_ID condition matches when the descriptor grants FWP_ACTRL_MATCH_FILTER to the
    classified user: the kernel access check of the endpoint's primary token. PASSIVE_LEVEL only;
@@ -654,8 +721,8 @@ WfpCheckUserAccess(
 
     /* The access check needs an owner and a group; conditions usually carry only a DACL. Check
        an absolute copy that points into the condition: its DACL and SACL (mandatory label), and
-       its owner and group or else SYSTEM. An owner only gains READ_CONTROL and WRITE_DAC, which
-       are not the right checked here. The descriptor was validated when the filter was added. */
+       its owner and group or else the NULL SID. An owner only gains READ_CONTROL and WRITE_DAC,
+       which are not the right checked here. The descriptor was validated when the filter was added. */
     Relative = (PSECURITY_DESCRIPTOR)SecurityDescriptor->data;
     if (!NT_SUCCESS(RtlCreateSecurityDescriptor(&Absolute, SECURITY_DESCRIPTOR_REVISION)) ||
         !NT_SUCCESS(RtlGetOwnerSecurityDescriptor(Relative, &Owner, &Defaulted)) ||
@@ -665,8 +732,8 @@ WfpCheckUserAccess(
     {
         return STATUS_INVALID_PARAMETER;
     }
-    RtlSetOwnerSecurityDescriptor(&Absolute, Owner != NULL ? Owner : (PSID)&WfpLocalSystemSid, FALSE);
-    RtlSetGroupSecurityDescriptor(&Absolute, Group != NULL ? Group : (PSID)&WfpLocalSystemSid, FALSE);
+    RtlSetOwnerSecurityDescriptor(&Absolute, Owner != NULL ? Owner : (PSID)&WfpNobodySid, FALSE);
+    RtlSetGroupSecurityDescriptor(&Absolute, Group != NULL ? Group : (PSID)&WfpNobodySid, FALSE);
     RtlSetDaclSecurityDescriptor(&Absolute, DaclPresent, Dacl, FALSE);
     if (SaclPresent)
     {

@@ -35,9 +35,22 @@ add_library(netio MODULE ${SOURCE})
 target_link_libraries(netio wdmsec ${PSEH_LIB})
 
 # Pended classification state (wfp/pend-rs): no_std Rust, no heap, no imports but the fatal stop,
-# panic-free (FORBID_PANIC). Part of every amd64 and i386 build. Without the Rust part (another
-# architecture, or a -DLIBERNT_NETIO_RUST=OFF diagnostic build) callouts cannot pend.
-if((ARCH STREQUAL "amd64" OR ARCH STREQUAL "i386") AND (NOT DEFINED LIBERNT_NETIO_RUST OR LIBERNT_NETIO_RUST))
+# panic-free (FORBID_PANIC). Built wherever the kernel Rust of LRM-RS is (the same toolchain and
+# target): by default on amd64, on i386 with -DLIBERNT_ENABLE_LRM_RS=ON, and never in a build
+# configured without it, which then needs no Rust toolchain. -DLIBERNT_NETIO_RUST=ON/OFF decides
+# alone. Without the Rust part callouts cannot pend (FwpsPendOperation0/FwpsPendClassify0 fail).
+# drivers/ is configured before ntoskrnl/, so the LRM-RS option is read only when it was given on
+# the command line or cached; otherwise its defaults apply.
+if(DEFINED LIBERNT_NETIO_RUST)
+    set(_wfp_pend_rust ${LIBERNT_NETIO_RUST})
+elseif(DEFINED LIBERNT_ENABLE_LRM_RS)
+    set(_wfp_pend_rust ${LIBERNT_ENABLE_LRM_RS})
+elseif(ARCH STREQUAL "amd64")
+    set(_wfp_pend_rust ON)
+else()
+    set(_wfp_pend_rust OFF)
+endif()
+if((ARCH STREQUAL "amd64" OR ARCH STREQUAL "i386") AND _wfp_pend_rust)
     # i386 names carry the cdecl decoration
     if(ARCH STREQUAL "i386")
         set(_wfp_pend_externs _WfpPendFatalStop)

@@ -868,3 +868,147 @@ FwpsApplyModifiedLayerData0(
     }
     KeReleaseSpinLock(&WfpPendLock, OldIrql);
 }
+
+#define WFP_RECORDS_TAG 'rrWN'
+
+static LIST_ENTRY WfpRecordsList = { &WfpRecordsList, &WfpRecordsList };
+
+VOID
+WfpRedirectRecordsRelease(
+    _In_opt_ PWFP_REDIRECT_RECORDS Records)
+{
+    if (Records == NULL || InterlockedDecrement(&Records->RefCount) != 0)
+    {
+        return;
+    }
+    if (Records->RedirectContext != NULL)
+    {
+        ExFreePool(Records->RedirectContext);
+    }
+    ExFreePoolWithTag(Records, WFP_RECORDS_TAG);
+}
+
+/* WfpPendLock is held */
+static
+PWFP_REDIRECT_RECORDS
+WfpRedirectRecordsLookup(
+    _In_ UINT64 EndpointId)
+{
+    PLIST_ENTRY Entry;
+
+    for (Entry = WfpRecordsList.Flink; Entry != &WfpRecordsList; Entry = Entry->Flink)
+    {
+        PWFP_REDIRECT_RECORDS Records = CONTAINING_RECORD(Entry, WFP_REDIRECT_RECORDS, Link);
+
+        if (Records->EndpointId == EndpointId)
+        {
+            return Records;
+        }
+    }
+    return NULL;
+}
+
+/* A request applied with a target process, before WfpRedirectEnd: the connection now carries
+   redirect records, which take over the redirect context of the request. Without memory for
+   them the connection reads as not redirected, and the context is freed with the request. */
+VOID
+WfpRedirectRecordsCreate(
+    _Inout_ PWFP_CONNECT_REDIRECT Redirect,
+    _In_ UINT64 EndpointId)
+{
+    PWFP_REDIRECT_RECORDS Records, Old;
+    KIRQL OldIrql;
+
+    WfpRedirectRecordsClose(EndpointId);
+    if (Redirect->Writable == NULL)
+    {
+        return;
+    }
+    Records = ExAllocatePoolWithTag(NonPagedPoolNx, sizeof(*Records), WFP_RECORDS_TAG);
+    if (Records == NULL)
+    {
+        return;
+    }
+    RtlZeroMemory(Records, sizeof(*Records));
+    Records->Magic = WFP_REDIRECT_RECORDS_MAGIC;
+    Records->RefCount = 1;
+    Records->EndpointId = EndpointId;
+    Records->RedirectHandle = Redirect->Writable->localRedirectHandle;
+    Records->RedirectContext = Redirect->Writable->localRedirectContext;
+    Redirect->Writable->localRedirectContext = NULL;
+
+    KeAcquireSpinLock(&WfpPendLock, &OldIrql);
+    Old = WfpRedirectRecordsLookup(EndpointId);
+    if (Old != NULL)
+    {
+        RemoveEntryList(&Old->Link);
+    }
+    InsertTailList(&WfpRecordsList, &Records->Link);
+    KeReleaseSpinLock(&WfpPendLock, OldIrql);
+    WfpRedirectRecordsRelease(Old);
+}
+
+/* The endpoint's redirect records with a reference, NULL = none */
+PWFP_REDIRECT_RECORDS
+WfpRedirectRecordsFind(
+    _In_ UINT64 EndpointId)
+{
+    PWFP_REDIRECT_RECORDS Records;
+    KIRQL OldIrql;
+
+    KeAcquireSpinLock(&WfpPendLock, &OldIrql);
+    Records = WfpRedirectRecordsLookup(EndpointId);
+    if (Records != NULL)
+    {
+        InterlockedIncrement(&Records->RefCount);
+    }
+    KeReleaseSpinLock(&WfpPendLock, OldIrql);
+    return Records;
+}
+
+VOID
+WfpRedirectRecordsClose(
+    _In_ UINT64 EndpointId)
+{
+    PWFP_REDIRECT_RECORDS Records;
+    KIRQL OldIrql;
+
+    KeAcquireSpinLock(&WfpPendLock, &OldIrql);
+    Records = WfpRedirectRecordsLookup(EndpointId);
+    if (Records != NULL)
+    {
+        RemoveEntryList(&Records->Link);
+    }
+    KeReleaseSpinLock(&WfpPendLock, OldIrql);
+    WfpRedirectRecordsRelease(Records);
+}
+
+/* As on Windows 11 26100: the handle that redirected the connection reads REDIRECTED_BY_SELF and
+   gets its redirect context back; any other handle reads REDIRECTED_BY_OTHER */
+FWPS_CONNECTION_REDIRECT_STATE
+NTAPI
+FwpsQueryConnectionRedirectState0(
+    _In_ HANDLE redirectRecords,
+    _In_ HANDLE redirectHandle,
+    _Outptr_opt_result_maybenull_ void **redirectContext)
+{
+    PWFP_REDIRECT_RECORDS Records = (PWFP_REDIRECT_RECORDS)redirectRecords;
+
+    if (redirectContext != NULL)
+    {
+        *redirectContext = NULL;
+    }
+    if (Records == NULL || Records->Magic != WFP_REDIRECT_RECORDS_MAGIC)
+    {
+        return FWPS_CONNECTION_NOT_REDIRECTED;
+    }
+    if (redirectHandle != NULL && redirectHandle == Records->RedirectHandle)
+    {
+        if (redirectContext != NULL)
+        {
+            *redirectContext = Records->RedirectContext;
+        }
+        return FWPS_CONNECTION_REDIRECTED_BY_SELF;
+    }
+    return FWPS_CONNECTION_REDIRECTED_BY_OTHER;
+}

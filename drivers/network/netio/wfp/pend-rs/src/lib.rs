@@ -1354,7 +1354,27 @@ mod tests {
                 assert_eq!(wfp_pend_cancel(t, CANCEL_BY_CALLOUT, gone, cookies.as_mut_ptr(), 4), 1, "{}", other);
                 assert_eq!(cookies[0], 0x10);
                 assert_eq!(state(t, h), STATUS_CANCELLED);
+                // the late completions change nothing, and the entry goes with the waiter
+                let mut w = 0usize;
+                assert_eq!(complete(t, h, KIND_OPERATION, ACTION_REAUTHORIZE, 0, 1, &mut w), STATUS_CANCELLED);
+                assert_eq!(complete(t, h, KIND_OPERATION, ACTION_REAUTHORIZE, 0, 2, &mut w), STATUS_CANCELLED);
+                assert_eq!(w, 0);
+                assert_eq!(wfp_pend_detach_waiter(t, h), STATUS_SUCCESS);
+                assert_eq!(wfp_pend_used(t), 0);
             }
+        }
+        // the last of the MAX_OTHER_PENDS slots is matched too
+        let mut b = Buf::new(2);
+        let t = b.ptr();
+        unsafe {
+            let h = operation(t, &key(1, 9), 0, 0);
+            assert_eq!(wfp_pend_attach_waiter(t, h, 0x10), STATUS_SUCCESS);
+            for c in 0..MAX_OTHER_PENDS as u32 {
+                assert_eq!(wfp_pend_operation_again(t, h, 11 + c), STATUS_SUCCESS);
+            }
+            let mut cookies = [0usize; 4];
+            assert_eq!(wfp_pend_cancel(t, CANCEL_BY_CALLOUT, 10 + MAX_OTHER_PENDS as u64, cookies.as_mut_ptr(), 4), 1);
+            assert_eq!(state(t, h), STATUS_CANCELLED);
         }
     }
 

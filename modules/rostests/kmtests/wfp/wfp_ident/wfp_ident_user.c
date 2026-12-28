@@ -275,6 +275,14 @@ TestUserConditions(
     Status = SetUserFilter(WFPIDENT_USER_REMOTE_AND_BLOCK);
     ok_eq_hex(Status, 0L);
     ok(!TcpConnects(), "a BLOCK was cancelled by a descriptor condition on a field with no value\n");
+    /* More user filters than one classification collects at once, none of them naming this
+       user: they are decided by the access check, and the filters after them still count */
+    Status = SetUserFilter(WFPIDENT_USER_WINDOW);
+    ok_eq_hex(Status, 0L);
+    ok(TcpConnects(), "connect blocked by user filters that do not name this user\n");
+    Status = SetUserFilter(WFPIDENT_USER_WINDOW_AND_BLOCK);
+    ok_eq_hex(Status, 0L);
+    ok(!TcpConnects(), "a BLOCK after more user filters than one classification collects was not applied\n");
     Status = SetUserFilter(WFPIDENT_USER_SD_ON_PORT);
     ok(Status < 0, "a descriptor condition on a port was added: 0x%lx\n", Status);
 

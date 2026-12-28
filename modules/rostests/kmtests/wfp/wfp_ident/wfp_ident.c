@@ -28,6 +28,7 @@ static UINT32 ConnectCalloutId, AcceptCalloutId, EstablishedCalloutId;
 static KSPIN_LOCK RecordLock;
 static WFPIDENT_RECORD Records[WFPIDENT_CASES];
 static UINT64 UserFilterId, PlainFilterId;
+static UINT64 WindowIds[WFPIDENT_WINDOW_FILTERS];
 
 static
 VOID
@@ -303,6 +304,8 @@ VOID
 TestTeardown(VOID)
 {
     UserFilterId = 0;
+    PlainFilterId = 0;
+    RtlZeroMemory(WindowIds, sizeof(WindowIds));
     if (EngineHandle != NULL)
     {
         FwpmEngineClose0(EngineHandle);
@@ -330,6 +333,41 @@ typedef struct _ACE_SPEC
     BOOLEAN Deny;
     PSID Sid;
 } ACE_SPEC;
+
+/* More user filters for an absent SID than one classification collects at once, then a
+   plain BLOCK below them when asked: the BLOCK must still be found */
+static
+NTSTATUS
+AddWindow(
+    _Inout_ FWPM_FILTER0 *Filter,
+    _In_ BOOLEAN AndBlock)
+{
+    UINT64 High = 1000, Low = 1;
+    NTSTATUS Status = STATUS_SUCCESS;
+    ULONG Index;
+
+    Filter->weight.type = FWP_UINT64;
+    Filter->weight.uint64 = &High;
+    for (Index = 0; Index < WFPIDENT_WINDOW_FILTERS && NT_SUCCESS(Status); Index++)
+    {
+        Status = FwpmFilterAdd0(EngineHandle, Filter, NULL, &WindowIds[Index]);
+        if (!NT_SUCCESS(Status))
+        {
+            WindowIds[Index] = 0;
+        }
+    }
+    if (NT_SUCCESS(Status) && AndBlock)
+    {
+        Filter->numFilterConditions = 2;
+        Filter->weight.uint64 = &Low;
+        Status = FwpmFilterAdd0(EngineHandle, Filter, NULL, &PlainFilterId);
+        if (!NT_SUCCESS(Status))
+        {
+            PlainFilterId = 0;
+        }
+    }
+    return Status;
+}
 
 /* A self-relative descriptor with only a DACL granting or denying FWP_ACTRL_MATCH_FILTER */
 static
@@ -387,7 +425,16 @@ SetUserFilter(
     FWPM_FILTER0 Filter;
     ULONG AceCount = 1;
     NTSTATUS Status;
+    ULONG Index;
 
+    for (Index = 0; Index < WFPIDENT_WINDOW_FILTERS; Index++)
+    {
+        if (WindowIds[Index] != 0)
+        {
+            ok_eq_hex(FwpmFilterDeleteById0(EngineHandle, WindowIds[Index]), STATUS_SUCCESS);
+            WindowIds[Index] = 0;
+        }
+    }
     if (UserFilterId != 0)
     {
         ok_eq_hex(FwpmFilterDeleteById0(EngineHandle, UserFilterId), STATUS_SUCCESS);
@@ -419,6 +466,8 @@ SetUserFilter(
     {
         case WFPIDENT_USER_TCP_STRANGER:
         case WFPIDENT_USER_TCP_NOT_STRANGER:
+        case WFPIDENT_USER_WINDOW:
+        case WFPIDENT_USER_WINDOW_AND_BLOCK:
             Aces[0].Sid = Stranger;
             break;
         case WFPIDENT_USER_TCP_DENY_FIRST:
@@ -483,6 +532,10 @@ SetUserFilter(
     Conditions[2].conditionValue.sd = &SdBlob;
     Filter.numFilterConditions = 3;
     Filter.filterCondition = Conditions;
+    if (Case == WFPIDENT_USER_WINDOW || Case == WFPIDENT_USER_WINDOW_AND_BLOCK)
+    {
+        return AddWindow(&Filter, Case == WFPIDENT_USER_WINDOW_AND_BLOCK);
+    }
 
     Status = FwpmFilterAdd0(EngineHandle, &Filter, NULL, &UserFilterId);
     if (!NT_SUCCESS(Status))

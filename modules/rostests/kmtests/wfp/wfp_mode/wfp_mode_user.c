@@ -195,6 +195,7 @@ TestMalformedFilters(VOID)
     WFP_IOCTL_OPEN Open;
     MALFORMED Request;
     HANDLE Device;
+    DWORD Error;
 
     Device = CreateFileW(WFP_ENGINE_WIN32_NAME, FILE_READ_DATA | FILE_WRITE_DATA,
                          FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
@@ -231,8 +232,23 @@ TestMalformedFilters(VOID)
     ok_eq_int(AddMalformed(Device, FWP_UNICODE_STRING_TYPE, sizeof(Unterminated), Data,
                            Unterminated, sizeof(Unterminated)), ERROR_INVALID_PARAMETER);
 
-    /* A signed type, which no condition value holds this way */
-    ok(AddMalformed(Device, FWP_INT8, 8, Data, NULL, 0) != ERROR_SUCCESS, "a signed value type was accepted\n");
+    /* A signed type, which no condition value holds this way: in bounds, so refused for its type */
+    Error = AddMalformed(Device, FWP_INT8, 8, Data, NULL, 0);
+    ok(Error != ERROR_SUCCESS && Error != ERROR_INVALID_PARAMETER, "a signed value type: %lu\n", Error);
+
+    /* A range whose upper end is outside the request, with a valid lower end */
+    ZeroMemory(&Request, sizeof(Request));
+    Request.Filter.LayerKey = FWPM_LAYER_ALE_AUTH_CONNECT_V4;
+    Request.Filter.ActionType = FWP_ACTION_BLOCK;
+    Request.Filter.ConditionCount = 1;
+    Request.Filter.Conditions[0].FieldKey = FWPM_CONDITION_IP_REMOTE_PORT;
+    Request.Filter.Conditions[0].MatchType = FWP_MATCH_RANGE;
+    Request.Filter.Conditions[0].Value.Type = FWP_UINT16;
+    Request.Filter.Conditions[0].Value.Number = 1;
+    Request.Filter.Conditions[0].High.Type = FWP_BYTE_BLOB_TYPE;
+    Request.Filter.Conditions[0].High.Size = 8;
+    Request.Filter.Conditions[0].High.Offset = sizeof(Request);
+    ok_eq_int(Ioctl(Device, IOCTL_WFP_FILTER_ADD, &Request, sizeof(Request)), ERROR_INVALID_PARAMETER);
 
     CloseHandle(Device);
 }

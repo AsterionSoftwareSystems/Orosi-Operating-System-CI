@@ -958,6 +958,63 @@ WfpAuthorize(
     return ClassifyOut.actionType != FWP_ACTION_BLOCK;
 }
 
+/* ALE_BIND_REDIRECT_V4, before ALE_RESOURCE_ASSIGNMENT_V4. As on Windows 11 26100 its verdict does
+   not decide the bind (a BLOCK there does not fail it); a callout may pend the classify there,
+   which holds the bind until the completion. Called at PASSIVE_LEVEL from the address open. */
+static
+VOID
+WfpClassifyBindRedirect(
+    _In_ const WFP_SHIM_ENDPOINT *Endpoint)
+{
+    FWPS_INCOMING_VALUE0 Values[FWPS_FIELD_ALE_BIND_REDIRECT_V4_MAX];
+    WFP_CLASSIFY_CONTEXT Context;
+    WFP_PEND_VERDICT Verdict;
+    WFP_PEND_RESUME Resume;
+
+    if (WfpLayerFilters[FWPS_LAYER_ALE_BIND_REDIRECT_V4] == 0 || Endpoint->Raw ||
+        (Endpoint->Protocol != IPPROTO_TCP && Endpoint->Protocol != IPPROTO_UDP))
+    {
+        return;
+    }
+    RtlZeroMemory(Values, sizeof(Values));
+    if (!Endpoint->WildcardAddress)
+    {
+        WfpSetValue32(&Values[FWPS_FIELD_ALE_BIND_REDIRECT_V4_IP_LOCAL_ADDRESS], Endpoint->LocalAddress);
+        WfpSetValue8(&Values[FWPS_FIELD_ALE_BIND_REDIRECT_V4_IP_LOCAL_ADDRESS_TYPE], WFP_ADDRESS_TYPE_UNICAST);
+    }
+    else
+    {
+        WfpSetValue32(&Values[FWPS_FIELD_ALE_BIND_REDIRECT_V4_IP_LOCAL_ADDRESS], 0);
+    }
+    WfpSetValue16(&Values[FWPS_FIELD_ALE_BIND_REDIRECT_V4_IP_LOCAL_PORT], Endpoint->LocalPort);
+    WfpSetValue8(&Values[FWPS_FIELD_ALE_BIND_REDIRECT_V4_IP_PROTOCOL], Endpoint->Protocol);
+    WfpSetValue32(&Values[FWPS_FIELD_ALE_BIND_REDIRECT_V4_FLAGS], 0);
+    WfpSetValue32(&Values[FWPS_FIELD_ALE_BIND_REDIRECT_V4_COMPARTMENT_ID], WFP_COMPARTMENT_ID);
+
+    RtlZeroMemory(&Context, sizeof(Context));
+    Context.Magic = WFP_CLASSIFY_CONTEXT_MAGIC;
+    Context.CanPend = TRUE;
+    Context.Key.LayerId = FWPS_LAYER_ALE_BIND_REDIRECT_V4;
+    Context.Key.EndpointId = Endpoint->EndpointId;
+    RtlCopyMemory(Context.Key.LocalAddress, &Endpoint->LocalAddress, sizeof(Endpoint->LocalAddress));
+    Context.Key.LocalPort = Endpoint->LocalPort;
+    Context.Key.Protocol = Endpoint->Protocol;
+    (VOID)WfpAuthorize(FWPS_LAYER_ALE_BIND_REDIRECT_V4,
+                       Values,
+                       FWPS_FIELD_ALE_BIND_REDIRECT_V4_MAX,
+                       FWPS_FIELD_ALE_BIND_REDIRECT_V4_ALE_APP_ID,
+                       FWPS_FIELD_ALE_BIND_REDIRECT_V4_ALE_USER_ID,
+                       Endpoint->EndpointId,
+                       Endpoint->ProcessId,
+                       Endpoint->Identity,
+                       &Context);
+    if (Context.Handle != 0 && WfpPendIsPended(&Context))
+    {
+        /* Whatever the outcome, completed or cancelled, the bind goes on: its verdict is not used */
+        (VOID)WfpPendWait(Context.Handle, TRUE, &Verdict, &Resume);
+    }
+}
+
 BOOLEAN
 NTAPI
 WfpShimAuthorizeBind(
@@ -967,6 +1024,7 @@ WfpShimAuthorizeBind(
     UINT64 Interface = (UINT64)Endpoint->InterfaceType << 48;
     UINT32 Flags = 0;
 
+    WfpClassifyBindRedirect(Endpoint);
     if (WfpLayerFilters[FWPS_LAYER_ALE_RESOURCE_ASSIGNMENT_V4] == 0)
     {
         return TRUE;

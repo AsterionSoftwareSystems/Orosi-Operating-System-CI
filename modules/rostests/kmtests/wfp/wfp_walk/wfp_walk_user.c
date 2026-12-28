@@ -44,6 +44,7 @@ ResultName(
         case WFPWALK_RESULT_WRITABLE: return "writable layer data (flags 1: applied)";
         case WFPWALK_RESULT_STATE: return "redirect state (flags; status 1: records given)";
         case WFPWALK_RESULT_HARD_BLOCK: return "hard block filter added";
+        case WFPWALK_RESULT_PORT: return "port (flags)";
         case 0: return "-";
         case 0x1001: return "BLOCK";
         case 0x1002: return "PERMIT";
@@ -55,6 +56,72 @@ ResultName(
 static SOCKET RedirectListener = INVALID_SOCKET;
 /* WFPWALK_CASE_WRITE_OTHER*: the second process, listening on WFPWALK_OTHER_PORT */
 static ULONG ChildPid;
+
+/* The write cases: accept every connection that reached a listener of this process and say what
+   arrived on it. Stale: before the case, connections left from an earlier one. */
+static
+VOID
+AcceptAll(
+    _In_ SOCKET Listener,
+    _In_ PCSTR Name,
+    _In_ BOOLEAN Stale)
+{
+    SOCKET Listeners[2];
+    ULONG Index, Round;
+
+    Listeners[0] = Listener;
+    Listeners[1] = RedirectListener;
+    for (Round = 0; Round < 4; Round++)
+    {
+        fd_set Set;
+        struct timeval Wait = { 0, Stale ? 0 : 300000 };
+        BOOLEAN Any = FALSE;
+
+        FD_ZERO(&Set);
+        for (Index = 0; Index < 2; Index++)
+        {
+            if (Listeners[Index] != INVALID_SOCKET)
+            {
+                FD_SET(Listeners[Index], &Set);
+            }
+        }
+        if (select(0, &Set, NULL, NULL, &Wait) < 1)
+        {
+            break;
+        }
+        for (Index = 0; Index < 2; Index++)
+        {
+            SOCKET Accepted;
+            fd_set Readable;
+            struct timeval ByteWait = { 0, 300000 };
+            char Byte = 0;
+
+            if (Listeners[Index] == INVALID_SOCKET || !FD_ISSET(Listeners[Index], &Set))
+            {
+                continue;
+            }
+            Accepted = accept(Listeners[Index], NULL, NULL);
+            if (Accepted == INVALID_SOCKET)
+            {
+                continue;
+            }
+            Any = TRUE;
+            FD_ZERO(&Readable);
+            FD_SET(Accepted, &Readable);
+            if (select(0, &Readable, NULL, NULL, &ByteWait) != 1 || recv(Accepted, &Byte, 1, 0) != 1)
+            {
+                Byte = 0;
+            }
+            trace("WfpWalk %s: %s connection accepted on port %u, first byte %d\n", Name,
+                  Stale ? "a stale" : "a", Index == 0 ? WFPWALK_SERVER_PORT : WFPWALK_REDIRECT_PORT, Byte);
+            closesocket(Accepted);
+        }
+        if (!Any)
+        {
+            break;
+        }
+    }
+}
 
 static
 VOID
@@ -177,6 +244,10 @@ RunCase(
         trace("WfpWalk %s: bind %s (error %d) after %lu ms\n", Name, Result == 0 ? "succeeded" : "failed",
               BindResult, BindElapsed);
     }
+    if (WFPWALK_IS_WRITE_CASE(Case))
+    {
+        AcceptAll(Listener, Name, TRUE);
+    }
     Start = GetTickCount();
     Result = connect(Client, (const struct sockaddr *)Server, sizeof(*Server));
     Error = Result ? WSAGetLastError() : 0;
@@ -208,14 +279,26 @@ RunCase(
                 trace("WfpWalk %s: the client received nothing from the second process\n", Name);
             }
         }
+        if (Result == 0)
+        {
+            /* Marks the connection wherever it is accepted */
+            char Mark = (char)('A' + Case);
+
+            trace("WfpWalk %s: the client sends byte %d\n", Name, Mark);
+            send(Client, &Mark, 1, 0);
+        }
     }
     FD_ZERO(&Set);
     FD_SET(Listener, &Set);
-    if (WFPWALK_IS_WRITE_CASE(Case) && RedirectListener != INVALID_SOCKET)
+    if (WFPWALK_IS_WRITE_CASE(Case))
     {
-        FD_SET(RedirectListener, &Set);
+        /* Every connection that reached this process, with the byte the client sent */
+        if (Result == 0)
+        {
+            AcceptAll(Listener, Name, FALSE);
+        }
     }
-    if (Result == 0 && select(0, &Set, NULL, NULL, &Timeout) >= 1)
+    else if (Result == 0 && select(0, &Set, NULL, NULL, &Timeout) >= 1)
     {
         SOCKET Ready = FD_ISSET(Listener, &Set) ? Listener : RedirectListener;
 
@@ -699,6 +782,7 @@ START_TEST(WfpWalk)
         RunCase(Listener, &Server, WFPWALK_CASE_WRITE_NO_HANDLE, "write no handle");
         RunCase(Listener, &Server, WFPWALK_CASE_WRITE_PID, "write pid");
         RunCase(Listener, &Server, WFPWALK_CASE_WRITE_CONTEXT, "write context");
+        RunCase(Listener, &Server, WFPWALK_CASE_WRITE_NO_RIGHT, "write no right");
         /* Question 12: with another process as the target: is the connect redirected to it, and
            does Windows check that the target owns the new port? */
         RunOtherCase(Listener, &Server, WFPWALK_CASE_WRITE_OTHER, "write other");

@@ -472,9 +472,8 @@ START_TEST(WfpPend)
         closesocket(Job.Socket);
     }
 
-    /* Not completed, and the callout is unregistered: the connect still waits (as on Windows 11
-       26100); the late completion reauthorizes it, and with the callout gone the filter permits
-       (FWPM_FILTER_FLAG_PERMIT_IF_CALLOUT_UNREGISTERED) */
+    /* Unregistered before completing: the connect waits for the late completion (Windows 11
+       26100), then the filter permits (FWPM_FILTER_FLAG_PERMIT_IF_CALLOUT_UNREGISTERED) */
     SetMode(WFPPEND_MODE_NEVER);
     Job.Socket = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
     Thread = CreateThread(NULL, 0, ConnectThread, &Job, 0, NULL);

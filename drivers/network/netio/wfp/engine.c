@@ -3003,7 +3003,10 @@ CalloutUnavailable:
            add its own pend to it) but belongs to the callout that pended it */
         if (Context != NULL && Context->Handle != 0 && !Pended)
         {
-            CalloutPended = WfpPendSealUnlessPended(Context->Handle);
+            /* An operation handle exists only once pended; its entry may already be gone (endpoint
+               closed), which must still read as pended so that the connect fails closed */
+            CalloutPended = Context->PendKind == WFP_PEND_KIND_OPERATION ||
+                            WfpPendSealUnlessPended(Context->Handle);
             if (CalloutPended && Before == FWP_ACTION_BLOCK &&
                 (!(RightsBefore & FWPS_RIGHT_ACTION_WRITE) ||
                  Filter->Runtime.action.type == FWP_ACTION_CALLOUT_INSPECTION))

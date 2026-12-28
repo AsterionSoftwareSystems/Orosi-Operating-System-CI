@@ -856,7 +856,7 @@ LateCompletion(
 {
     FWPS_CLASSIFY_OUT0 Out;
 
-    /* A context of a callout that was unloaded: completing and releasing it must change nothing */
+    /* A stale context: a dead handle changes nothing; a pended operation is reauthorized */
     RtlZeroMemory(&Out, sizeof(Out));
     Out.actionType = FWP_ACTION_PERMIT;
     Out.rights = FWPS_RIGHT_ACTION_WRITE;

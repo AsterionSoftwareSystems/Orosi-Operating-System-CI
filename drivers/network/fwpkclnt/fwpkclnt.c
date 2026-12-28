@@ -64,41 +64,6 @@ FwpsRedirectHandleDestroy0(
     }
 }
 
-/* Changing a connection's endpoints at the redirect layers is not supported yet: no layer data
-   can be written, so no connection is redirected */
-NTSTATUS
-NTAPI
-FwpsAcquireWritableLayerDataPointer0(
-    _In_ UINT64 ClassifyHandle,
-    _In_ UINT64 FilterId,
-    _In_ UINT32 Flags,
-    _Out_ PVOID *WritableLayerData,
-    _Inout_opt_ PVOID ClassifyOut)
-{
-    UNREFERENCED_PARAMETER(ClassifyHandle);
-    UNREFERENCED_PARAMETER(FilterId);
-    UNREFERENCED_PARAMETER(Flags);
-    UNREFERENCED_PARAMETER(ClassifyOut);
-
-    if (WritableLayerData != NULL)
-    {
-        *WritableLayerData = NULL;
-    }
-    return STATUS_NOT_IMPLEMENTED;
-}
-
-VOID
-NTAPI
-FwpsApplyModifiedLayerData0(
-    _In_ UINT64 ClassifyHandle,
-    _In_ PVOID ModifiedLayerData,
-    _In_ UINT32 Flags)
-{
-    UNREFERENCED_PARAMETER(ClassifyHandle);
-    UNREFERENCED_PARAMETER(ModifiedLayerData);
-    UNREFERENCED_PARAMETER(Flags);
-}
-
 /* FWPS_CONNECTION_NOT_REDIRECTED */
 ULONG
 NTAPI

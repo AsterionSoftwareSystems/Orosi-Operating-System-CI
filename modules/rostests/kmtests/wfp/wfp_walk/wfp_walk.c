@@ -118,7 +118,23 @@ WorkerRoutine(
         }
         Delay.QuadPart = -300 * 10000LL;
         KeDelayExecutionThread(KernelMode, FALSE, &Delay);
-        if (Case != WFPWALK_CASE_CLASSIFY)
+        if (Case == WFPWALK_CASE_UNREGISTER_HIGH)
+        {
+            NTSTATUS Status = FwpsCalloutUnregisterById0(CalloutIds[0]);
+
+            /* Does unregistering the callout end its pend (flags 0x2 with the unregister status),
+               or does the connection wait for the late completion (flags 0x3) */
+            Record(WFPWALK_COMPLETION, 0, 2, 0, Status);
+            if (NT_SUCCESS(Status))
+            {
+                CalloutIds[0] = 0;
+            }
+            Delay.QuadPart = -5000 * 10000LL;
+            KeDelayExecutionThread(KernelMode, FALSE, &Delay);
+            Record(WFPWALK_COMPLETION, 0, 3, 0, STATUS_SUCCESS);
+            FwpsCompleteOperation0(PendedOperation, NULL);
+        }
+        else if (Case != WFPWALK_CASE_CLASSIFY)
         {
             Record(WFPWALK_COMPLETION, 0, 0, 0, STATUS_SUCCESS);
             FwpsCompleteOperation0(PendedOperation, NULL);

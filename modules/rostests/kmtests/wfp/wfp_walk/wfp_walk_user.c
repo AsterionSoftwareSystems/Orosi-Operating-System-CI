@@ -82,7 +82,8 @@ RunCase(
     }
     closesocket(Client);
     /* Anything the worker still does is recorded too */
-    Sleep(Case == WFPWALK_CASE_TWO_PENDS ? 2500 : Case == WFPWALK_CASE_UNREGISTER_MID ? 6500 : 500);
+    Sleep(Case == WFPWALK_CASE_TWO_PENDS ? 2500 :
+          (Case == WFPWALK_CASE_UNREGISTER_MID || Case == WFPWALK_CASE_UNREGISTER_HIGH) ? 6500 : 500);
 
     Length = sizeof(Trace);
     RtlZeroMemory(&Trace, sizeof(Trace));
@@ -365,6 +366,10 @@ START_TEST(WfpWalk)
        unregistered without completing (completion lines: flags 0x2 = unregistered, with its
        status; 0x3 = the worker completes mid's pend 5 s later) */
     RunCase(Listener, &Server, WFPWALK_CASE_UNREGISTER_MID, "unregister mid");
+    /* Question 8 (last: high's callout is gone afterwards): when the callout that pended the
+       operation is unregistered without completing, does the connect wait for the late
+       completion, fail, or succeed at once */
+    RunCase(Listener, &Server, WFPWALK_CASE_UNREGISTER_HIGH, "unregister high");
 
     closesocket(Listener);
     ok_eq_int(KmtSendToDriver(IOCTL_WFPWALK_TEARDOWN), ERROR_SUCCESS);

@@ -279,6 +279,29 @@ RunCase(
               ResultName(Trace.Events[Index].Result), (ULONG)Trace.Events[Index].Status);
     }
     ok(Trace.Count != 0, "%s: no callout was called\n", Name);
+    /* Applying the writable connect request without a target process fails the connect at
+       once, before ALE_AUTH_CONNECT, whatever was changed (as on Windows 11 26100) */
+    if (Case == WFPWALK_CASE_REDIRECT_WRITE || Case == WFPWALK_CASE_WRITE_SAME ||
+        Case == WFPWALK_CASE_WRITE_NO_HANDLE || Case == WFPWALK_CASE_WRITE_CONTEXT)
+    {
+        BOOLEAN Applied = FALSE, Authorized = FALSE;
+
+        for (Index = 0; Index < Trace.Count && Index < WFPWALK_MAX_EVENTS; Index++)
+        {
+            if (Trace.Events[Index].Result == WFPWALK_RESULT_WRITABLE)
+            {
+                Applied = Trace.Events[Index].Flags == 1 && Trace.Events[Index].Status == STATUS_SUCCESS;
+            }
+            if (Trace.Events[Index].LayerId == WFPWALK_LAYER_CONNECT)
+            {
+                Authorized = TRUE;
+            }
+        }
+        ok(Applied, "%s: the writable connect request was not acquired and applied\n", Name);
+        ok(Result != 0 && Error == WSAEACCES, "%s: connect %s (error %d), expected WSAEACCES\n", Name,
+           Result == 0 ? "succeeded" : "failed", Error);
+        ok(!Authorized, "%s: classified at layer %lu after the apply\n", Name, (ULONG)WFPWALK_LAYER_CONNECT);
+    }
     /* The checks above had something to check */
     if (Case == WFPWALK_CASE_CLASSIFY)
     {

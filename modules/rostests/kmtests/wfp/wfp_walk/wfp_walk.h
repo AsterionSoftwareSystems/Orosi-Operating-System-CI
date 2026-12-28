@@ -23,6 +23,8 @@
 #define WFPWALK_COMPLETION      4   /* not a callout: the worker completed the pended context */
 
 #define WFPWALK_RESULT_PENDED   0x1000  /* the high callout pended (absorbed) */
+#define WFPWALK_RESULT_ACQUIRE  0x2000  /* FwpsAcquireClassifyHandle0 was called: Flags is 1 when the
+                                           classify context was not NULL, Status its result */
 
 #define WFPWALK_MAX_EVENTS      32
 

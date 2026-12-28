@@ -205,6 +205,10 @@ FwpsAcquireClassifyHandle0(
         return STATUS_INVALID_PARAMETER;
     }
     *classifyHandle = 0;
+    if (classifyContext == NULL)
+    {
+        return STATUS_FWP_NULL_POINTER;
+    }
     if (Context == NULL || flags != 0 || WfpPendTable == NULL)
     {
         return STATUS_INVALID_PARAMETER;

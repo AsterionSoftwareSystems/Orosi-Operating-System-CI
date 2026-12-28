@@ -2580,6 +2580,21 @@ HKLM,"SYSTEM\CurrentControlSet\Services\W32Time","ObjectName",0x00000000,"NT AUT
 HKLM,"SYSTEM\CurrentControlSet\Services\W32Time","Start",0x00010001,0x00000002
 HKLM,"SYSTEM\CurrentControlSet\Services\W32Time","Type",0x00010001,0x00000020
 
+; Network Store Interface Service
+HKLM,"SYSTEM\CurrentControlSet\Services\nsi","Description",0x00000000,"Collects and stores network configuration and location information, and notifies applications when this information changes."
+HKLM,"SYSTEM\CurrentControlSet\Services\nsi","DisplayName",0x00000000,"Network Store Interface Service"
+HKLM,"SYSTEM\CurrentControlSet\Services\nsi","ErrorControl",0x00010001,0x00000001
+HKLM,"SYSTEM\CurrentControlSet\Services\nsi","ImagePath",0x00020000,"%SystemRoot%\system32\svchost.exe -k LocalService -p"
+HKLM,"SYSTEM\CurrentControlSet\Services\nsi","ObjectName",0x00000000,"NT AUTHORITY\LocalService"
+HKLM,"SYSTEM\CurrentControlSet\Services\nsi","Start",0x00010001,0x00000002
+HKLM,"SYSTEM\CurrentControlSet\Services\nsi","Type",0x00010001,0x00000020
+HKLM,"SYSTEM\CurrentControlSet\Services\nsi","DependOnService",0x00010000,"rpcss","Nsiproxy"
+HKLM,"SYSTEM\CurrentControlSet\Services\nsi","RequiredPrivileges",0x00010000,"SeCreateGlobalPrivilege","SeImpersonatePrivilege"
+HKLM,"SYSTEM\CurrentControlSet\Services\nsi","ServiceSidType",0x00010001,0x00000001
+HKLM,"SYSTEM\CurrentControlSet\Services\nsi","FailureActions",0x00000001,80,51,01,00,00,00,00,00,00,00,00,00,03,00,00,00,14,00,00,00,01,00,00,00,c0,d4,01,00,01,00,00,00,e0,93,04,00,00,00,00,00,00,00,00,00
+HKLM,"SYSTEM\CurrentControlSet\Services\nsi\Parameters","ServiceDll",0x00020000,"%SystemRoot%\system32\nsisvc.dll"
+HKLM,"SYSTEM\CurrentControlSet\Services\nsi\Parameters","ServiceDllUnloadOnStop",0x00010001,0x00000001
+
 ; COM+ Event System and System Event Notification services
 HKLM,"SYSTEM\CurrentControlSet\Services\EventSystem","Description",0x00000000,%EVENTSYSTEM_SERVICE_DESCRIPTION%
 HKLM,"SYSTEM\CurrentControlSet\Services\EventSystem","DisplayName",0x00000000,%EVENTSYSTEM_SERVICE%

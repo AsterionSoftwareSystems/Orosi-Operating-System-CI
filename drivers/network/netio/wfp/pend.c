@@ -78,6 +78,8 @@ UINT64 __cdecl wfp_pend_expand(PUCHAR Table, UINT32 Compact) { UNREFERENCED_PARA
 C_ASSERT(WFP_PEND_CAPACITY <= 2046);
 
 static PUCHAR WfpPendTable;
+/* WFP_CONNECT_REDIRECT of the connect redirect classifies running now, under WfpPendLock */
+static LIST_ENTRY WfpRedirectList = { &WfpRedirectList, &WfpRedirectList };
 static KSPIN_LOCK WfpPendLock;
 
 /* Deadline for a pended context, in 100 ns units; 0 = none. Windows behaviour is still to be
@@ -720,4 +722,148 @@ WfpPendUsed(VOID)
     Used = wfp_pend_used(WfpPendTable);
     KeReleaseSpinLock(&WfpPendLock, OldIrql);
     return Used;
+}
+
+#define WFP_REDIRECT_TAG 'rdWN'
+
+VOID
+WfpRedirectBegin(
+    _Inout_ PWFP_CONNECT_REDIRECT Redirect,
+    _Inout_ PWFP_CLASSIFY_CONTEXT Context)
+{
+    KIRQL OldIrql;
+
+    Redirect->Context = Context;
+    Redirect->Writable = NULL;
+    Redirect->Applied = FALSE;
+    Redirect->TargetPid = 0;
+    Context->Redirect = Redirect;
+    KeAcquireSpinLock(&WfpPendLock, &OldIrql);
+    InsertTailList(&WfpRedirectList, &Redirect->Link);
+    KeReleaseSpinLock(&WfpPendLock, OldIrql);
+}
+
+/* The classify has returned: the writable request is no longer valid, and the redirect context
+   of an applied request belongs to WFP, which has no use for it yet */
+VOID
+WfpRedirectEnd(
+    _Inout_ PWFP_CONNECT_REDIRECT Redirect)
+{
+    KIRQL OldIrql;
+
+    KeAcquireSpinLock(&WfpPendLock, &OldIrql);
+    RemoveEntryList(&Redirect->Link);
+    KeReleaseSpinLock(&WfpPendLock, OldIrql);
+    Redirect->Context->Redirect = NULL;
+    if (Redirect->Writable != NULL)
+    {
+        if (Redirect->Applied && Redirect->Writable->localRedirectContext != NULL)
+        {
+            ExFreePool(Redirect->Writable->localRedirectContext);
+        }
+        ExFreePoolWithTag(Redirect->Writable, WFP_REDIRECT_TAG);
+        Redirect->Writable = NULL;
+    }
+}
+
+/* WfpPendLock is held */
+static
+PWFP_CONNECT_REDIRECT
+WfpRedirectFind(
+    _In_ UINT64 ClassifyHandle)
+{
+    PLIST_ENTRY Entry;
+
+    for (Entry = WfpRedirectList.Flink; Entry != &WfpRedirectList; Entry = Entry->Flink)
+    {
+        PWFP_CONNECT_REDIRECT Redirect = CONTAINING_RECORD(Entry, WFP_CONNECT_REDIRECT, Link);
+
+        if (ClassifyHandle != 0 && Redirect->Context->Handle == ClassifyHandle)
+        {
+            return Redirect;
+        }
+    }
+    return NULL;
+}
+
+/* A writable copy of the connect request, during the connect redirect classify that the handle
+   was acquired in. After a pend (from a worker) it is not supported yet. The write right in
+   classifyOut is not checked: what Windows does without it is not measured. */
+NTSTATUS
+NTAPI
+FwpsAcquireWritableLayerDataPointer0(
+    _In_ UINT64 classifyHandle,
+    _In_ UINT64 filterId,
+    _In_ UINT32 flags,
+    _Out_ PVOID *writableLayerData,
+    _Inout_opt_ FWPS_CLASSIFY_OUT0 *classifyOut)
+{
+    FWPS_CONNECT_REQUEST0 *Request;
+    PWFP_CONNECT_REDIRECT Redirect;
+    NTSTATUS Status = STATUS_SUCCESS;
+    KIRQL OldIrql;
+
+    UNREFERENCED_PARAMETER(classifyOut);
+
+    if (writableLayerData == NULL)
+    {
+        return STATUS_INVALID_PARAMETER;
+    }
+    *writableLayerData = NULL;
+    if (flags != 0)
+    {
+        return STATUS_INVALID_PARAMETER;
+    }
+    Request = ExAllocatePoolWithTag(NonPagedPoolNx, sizeof(*Request), WFP_REDIRECT_TAG);
+    if (Request == NULL)
+    {
+        return STATUS_INSUFFICIENT_RESOURCES;
+    }
+    KeAcquireSpinLock(&WfpPendLock, &OldIrql);
+    Redirect = WfpRedirectFind(classifyHandle);
+    if (Redirect == NULL)
+    {
+        Status = STATUS_NOT_IMPLEMENTED;
+    }
+    else if (Redirect->Writable != NULL)
+    {
+        Status = STATUS_INVALID_PARAMETER;
+    }
+    else
+    {
+        *Request = Redirect->Original;
+        Request->modifierFilterId = filterId;
+        Redirect->Writable = Request;
+    }
+    KeReleaseSpinLock(&WfpPendLock, OldIrql);
+    if (!NT_SUCCESS(Status))
+    {
+        ExFreePoolWithTag(Request, WFP_REDIRECT_TAG);
+        return Status;
+    }
+    *writableLayerData = Request;
+    return STATUS_SUCCESS;
+}
+
+VOID
+NTAPI
+FwpsApplyModifiedLayerData0(
+    _In_ UINT64 classifyHandle,
+    _In_ PVOID modifiedLayerData,
+    _In_ UINT32 flags)
+{
+    PWFP_CONNECT_REDIRECT Redirect;
+    KIRQL OldIrql;
+
+    UNREFERENCED_PARAMETER(flags);
+
+    KeAcquireSpinLock(&WfpPendLock, &OldIrql);
+    Redirect = WfpRedirectFind(classifyHandle);
+    if (Redirect != NULL && modifiedLayerData != NULL && Redirect->Writable == modifiedLayerData &&
+        !Redirect->Applied)
+    {
+        Redirect->Applied = TRUE;
+        Redirect->TargetPid = Redirect->Writable->localRedirectTargetPID;
+    }
+    KeReleaseSpinLock(&WfpPendLock, OldIrql);
 }

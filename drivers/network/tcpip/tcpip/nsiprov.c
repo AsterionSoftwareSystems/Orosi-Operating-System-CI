@@ -745,8 +745,13 @@ INT32 __cdecl tcpip_nsi_interface_merge(const UCHAR *New, const UCHAR *Old, UINT
 INT32 __cdecl tcpip_nsi_ipv4_forward_decide(UINT32 Action, const UCHAR *Key, UINT32 KeySize, const UCHAR *Rw,
                                             UINT32 RwSize, TI_IP4_ROUTE_WRITE *Write);
 C_ASSERT(sizeof(TI_IP4_ROUTE_WRITE) == 32);
+/* The address list a neighbour row rule is given */
+#define ONLINK_PREFIX_TAG 'fPiT'
+
 INT32 __cdecl tcpip_nsi_ipv4_neighbour_decide(UINT32 Action, const UCHAR *Key, UINT32 KeySize, const UCHAR *Rw,
-                                              UINT32 RwSize, TI_IP4_NEIGHBOUR_WRITE *Write);
+                                              UINT32 RwSize, const TI_IP4_ONLINK_PREFIX *Prefixes,
+                                              UINT32 PrefixCount, TI_IP4_NEIGHBOUR_WRITE *Write);
+C_ASSERT(sizeof(TI_IP4_ONLINK_PREFIX) == 12);
 C_ASSERT(sizeof(TI_IP4_NEIGHBOUR_WRITE) == 44);
 INT32 __cdecl tcpip_nsi_tcp_reset_decide(UINT32 Action, const UCHAR *Key, UINT32 KeySize, UINT32 RwSize,
                                          TI_TCP_RESET *Reset);
@@ -1841,13 +1846,28 @@ TiNsiIp4NeighbourSetAll(
 {
 #ifndef TCPIP_NSI_NO_RUST
     TI_IP4_NEIGHBOUR_WRITE Write;
+    TI_IP4_ONLINK_PREFIX *Prefixes = NULL;
     NTSTATUS Status;
+    ULONG Count;
 
     PAGED_CODE();
 
     if ((ULONG)(ULONG_PTR)Context != TI_NSI_IP4_NEIGHBOUR)
         return STATUS_NOT_SUPPORTED;
-    Status = tcpip_nsi_ipv4_neighbour_decide(Action, Key, KeySize, Rw, RwSize, &Write);
+    /* The rule for a directed broadcast needs the prefixes that are on the interface. The list is
+       read before the rule runs, and a change in between is no different from one a moment earlier. */
+    Count = IfInfoIp4OnLinkPrefixes(NULL, 0);
+    if (Count != 0)
+    {
+        Prefixes = ExAllocatePoolWithTag(NonPagedPool, Count * sizeof(*Prefixes), ONLINK_PREFIX_TAG);
+        if (Prefixes == NULL)
+            return STATUS_INSUFFICIENT_RESOURCES;
+        /* A new address between the two calls is simply not seen by this write */
+        Count = min(Count, IfInfoIp4OnLinkPrefixes(Prefixes, Count));
+    }
+    Status = tcpip_nsi_ipv4_neighbour_decide(Action, Key, KeySize, Rw, RwSize, Prefixes, Count, &Write);
+    if (Prefixes != NULL)
+        ExFreePoolWithTag(Prefixes, ONLINK_PREFIX_TAG);
     if (!NT_SUCCESS(Status))
         return Status;
     return IfInfoIp4WriteNeighbour(&Write);

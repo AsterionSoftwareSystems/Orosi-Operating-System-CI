@@ -152,6 +152,18 @@ typedef struct _TI_IP4_NEIGHBOUR_WRITE
 
 NTSTATUS IfInfoIp4WriteNeighbour(const TI_IP4_NEIGHBOUR_WRITE *Write);
 
+/* One address of the stack's address table, for a row rule that has to know which prefixes are on
+   an interface. Address and Mask stay in network order. */
+typedef struct _TI_IP4_ONLINK_PREFIX
+{
+    UINT32 Index;
+    UINT32 Address;
+    UINT32 Mask;
+} TI_IP4_ONLINK_PREFIX, *PTI_IP4_ONLINK_PREFIX;
+
+/* Copies up to Max of them and returns how many there are, which may be more than it copied. */
+ULONG IfInfoIp4OnLinkPrefixes(TI_IP4_ONLINK_PREFIX *Out, ULONG Max);
+
 /* The TCP connection an NSI DELETE_TCB names, as nsi-rs decided it (its TcpReset). Family is
  * AF_INET or AF_INET6; ports in network byte order; an IPv4 address is in the first 4 bytes. */
 #define TI_TCP_RESET_AF_INET6 23 /* AF_INET6 */

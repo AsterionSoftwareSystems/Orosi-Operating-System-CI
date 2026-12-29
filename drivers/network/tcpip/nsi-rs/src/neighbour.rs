@@ -173,14 +173,35 @@ mod tests {
     }
 
     #[test]
-    fn addresses_that_are_not_unicast() {
+    fn addresses_that_are_not_a_neighbour() {
         let r = Some(&rw(1));
-        for a in [[0, 0, 0, 0], [255, 255, 255, 255], [224, 0, 0, 251], [239, 1, 1, 1]] {
+        // the unspecified address, the loopback net and the reserved class E range
+        for a in [[0, 0, 0, 0], [127, 0, 0, 5], [127, 255, 255, 254], [240, 0, 0, 1], [250, 1, 1, 1]] {
             assert_eq!(decide(NSI_SET_CREATE_ONLY, &key(a), r), Err(STATUS_INVALID_PARAMETER));
         }
         let mut k = key([10, 0, 2, 99]);
         k.luid = 0x0006_0000_0000_ffff;
         assert_eq!(decide(NSI_SET_CREATE_ONLY, &k, r), Err(STATUS_INVALID_PARAMETER));
+    }
+
+    #[test]
+    fn broadcast_and_multicast_keep_their_own_hardware_address() {
+        let r = Some(&rw(1));
+        // the limited broadcast is taken, although it sits inside the class E range
+        let w = decide(NSI_SET_CREATE_ONLY, &key([255, 255, 255, 255]), r).unwrap();
+        assert_eq!(&w.phys_addr[..6], &[0xff; 6]);
+        assert_eq!(w.phys_addr[6], 0);
+        // a multicast address maps onto its own hardware address, the given one is ignored
+        let w = decide(NSI_SET_CREATE_ONLY, &key([224, 0, 0, 5]), r).unwrap();
+        assert_eq!(&w.phys_addr[..6], &[0x01, 0x00, 0x5e, 0x00, 0x00, 0x05]);
+        let w = decide(NSI_SET_CREATE_ONLY, &key([239, 1, 1, 1]), r).unwrap();
+        assert_eq!(&w.phys_addr[..6], &[0x01, 0x00, 0x5e, 0x01, 0x01, 0x01]);
+        // only the low 23 bits reach the hardware address
+        let w = decide(NSI_SET_CREATE_ONLY, &key([239, 128, 1, 1]), r).unwrap();
+        assert_eq!(&w.phys_addr[..6], &[0x01, 0x00, 0x5e, 0x00, 0x01, 0x01]);
+        // an ordinary address keeps the hardware address the caller gave
+        let w = decide(NSI_SET_CREATE_ONLY, &key([10, 0, 2, 15]), r).unwrap();
+        assert_eq!(&w.phys_addr[..6], &[2, 0, 0, 0, 0, 1]);
     }
 
     #[test]

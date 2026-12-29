@@ -8,7 +8,8 @@
  * offered to each other, the client decides through NmrClientAttachProvider, either side's
  * deregistration detaches every binding, a pended detach holds the deregistration until it is
  * completed, the cleanup callbacks run once both sides have detached, and a provider that
- * comes back is offered again. Whether the attach callback runs inside the register call is
+ * comes back is offered again. A second attach of an offer that is still being attached fails, and
+ * a deregistration ended by a detach completed on another processor leaves nothing behind. Whether the attach callback runs inside the register call is
  * not part of the contract, so the test waits for it instead of assuming it.
  */
 
@@ -43,6 +44,8 @@ struct _NMRT_MODULE
     BOOLEAN Decline;          /* client: return STATUS_NOINTERFACE without attaching */
     NTSTATUS RefuseStatus;    /* provider: status ProviderAttachClient returns, success when 0 */
     BOOLEAN PendDetach;       /* the detach callback returns STATUS_PENDING */
+    BOOLEAN Reenter;          /* provider: call NmrClientAttachProvider again from inside its attach */
+    NTSTATUS ReenterStatus;
     NTSTATUS LastAttachStatus;
     LONG Offered, Attached, Detached, Cleaned;
     KEVENT AttachEvent, DetachEvent;
@@ -109,7 +112,13 @@ static NTSTATUS NTAPI NmrtProviderAttach(HANDLE BindingHandle, PVOID ProviderCon
     PNMRT_MODULE Module = ProviderContext;
     PNMRT_BINDING Binding;
 
-    InterlockedIncrement(&Module->Offered);
+    if (InterlockedIncrement(&Module->Offered) == 1 && Module->Reenter)
+    {
+        PVOID Pbc = NULL;
+        CONST VOID *Pd = NULL;
+        /* the binding is still being attached: a second attach of the same offer must fail */
+        Module->ReenterStatus = NmrClientAttachProvider(BindingHandle, NULL, NULL, &Pbc, &Pd);
+    }
     if (Module->RefuseStatus != STATUS_SUCCESS)
         return Module->RefuseStatus;
     Binding = NmrtNewBinding(Module, BindingHandle);
@@ -379,6 +388,110 @@ static VOID NmrtTwoProviders(VOID)
     ok_eq_hex(NmrtDeregister(&P2), STATUS_SUCCESS);
 }
 
+static VOID NmrtReentrantAttach(VOID)
+{
+    static NMRT_MODULE Client, Provider;
+
+    NmrtInit(&Client, FALSE, &NmrtNpiA, 13);
+    NmrtInit(&Provider, TRUE, &NmrtNpiA, 14);
+    Provider.Reenter = TRUE;
+    Provider.ReenterStatus = STATUS_UNSUCCESSFUL;
+    ok_eq_hex(NmrtRegister(&Provider), STATUS_SUCCESS);
+    ok_eq_hex(NmrtRegister(&Client), STATUS_SUCCESS);
+    ok(NmrtWait(&Client.AttachEvent, NMRT_TIMEOUT_MS), "client was not offered the provider\n");
+    ok_eq_hex(Provider.ReenterStatus, STATUS_INVALID_DEVICE_STATE);
+    ok_eq_long(Provider.Offered, 1L);
+    ok_eq_long(Provider.Attached, 1L);
+    ok_eq_long(Client.Attached, 1L);
+    ok_eq_hex(Client.LastAttachStatus, STATUS_SUCCESS);
+    ok_eq_hex(NmrtDeregister(&Client), STATUS_SUCCESS);
+    ok_eq_long(Provider.Detached, 1L);
+    ok_eq_long(Provider.Cleaned, 1L);
+    ok_eq_hex(NmrtDeregister(&Provider), STATUS_SUCCESS);
+}
+
+#define NMRT_RACE_ROUNDS 64
+
+typedef struct _NMRT_RACE
+{
+    KDPC Dpc;
+    HANDLE BindingHandle;
+} NMRT_RACE;
+
+static VOID NTAPI NmrtCompleteDpc(PKDPC Dpc, PVOID Context, PVOID Arg1, PVOID Arg2)
+{
+    NMRT_RACE *Race = Context;
+    UNREFERENCED_PARAMETER(Dpc);
+    UNREFERENCED_PARAMETER(Arg1);
+    UNREFERENCED_PARAMETER(Arg2);
+    NmrClientDetachProviderComplete(Race->BindingHandle);
+}
+
+static BOOLEAN NmrtWaitCount(volatile LONG *Count, LONG Expected)
+{
+    LARGE_INTEGER Delay;
+    ULONG i;
+
+    Delay.QuadPart = -10000LL;
+    for (i = 0; i < NMRT_TIMEOUT_MS && *Count != Expected; i++)
+        KeDelayExecutionThread(KernelMode, FALSE, &Delay);
+    return *Count == Expected;
+}
+
+/* A pended detach completed at DISPATCH_LEVEL on another processor ends the provider's
+ * deregistration while its waiter is blocked; the waiter returns and the registrar lets the
+ * module go while the completing processor may still be signalling it. */
+static VOID NmrtDetachCompleteRace(VOID)
+{
+    static NMRT_MODULE Clients[NMRT_RACE_ROUNDS], Providers[NMRT_RACE_ROUNDS];
+    static NMRT_WAITER Waiter;
+    static NMRT_RACE Race;
+    ULONG Round, Failures = 0;
+    HANDLE Thread;
+    NTSTATUS Status;
+
+    for (Round = 0; Round < NMRT_RACE_ROUNDS; Round++)
+    {
+        PNMRT_MODULE Client = &Clients[Round], Provider = &Providers[Round];
+        BOOLEAN Good = TRUE;
+
+        NmrtInit(Client, FALSE, &NmrtNpiA, 15);
+        NmrtInit(Provider, TRUE, &NmrtNpiA, 16);
+        Client->PendDetach = TRUE;
+        if (NmrtRegister(Provider) != STATUS_SUCCESS || NmrtRegister(Client) != STATUS_SUCCESS ||
+            !NmrtWait(&Client->AttachEvent, NMRT_TIMEOUT_MS) || Client->Attached != 1)
+        {
+            ok(0, "round %lu: the pair did not attach\n", Round);
+            return;
+        }
+        Waiter.Module = Provider;
+        Waiter.Status = STATUS_UNSUCCESSFUL;
+        KeInitializeEvent(&Waiter.Done, NotificationEvent, FALSE);
+        Status = PsCreateSystemThread(&Thread, THREAD_ALL_ACCESS, NULL, NULL, NULL, NmrtWaiterThread, &Waiter);
+        if (!NT_SUCCESS(Status))
+        {
+            ok_eq_hex(Status, STATUS_SUCCESS);
+            return;
+        }
+        ZwClose(Thread);
+        Good = NmrtWait(&Client->DetachEvent, NMRT_TIMEOUT_MS);
+        Race.BindingHandle = Client->Bindings[0].BindingHandle;
+        KeInitializeDpc(&Race.Dpc, NmrtCompleteDpc, &Race);
+        if (KeNumberProcessors > 1)
+            KeSetTargetProcessorDpc(&Race.Dpc, (CCHAR)((KeGetCurrentProcessorNumber() + 1 + Round) % KeNumberProcessors));
+        KeInsertQueueDpc(&Race.Dpc, NULL, NULL);
+        Good = Good && NmrtWait(&Waiter.Done, NMRT_TIMEOUT_MS) && Waiter.Status == STATUS_SUCCESS;
+        Good = Good && NmrtWaitCount(&Client->Cleaned, 1) && NmrtWaitCount(&Provider->Cleaned, 1);
+        KeFlushQueuedDpcs();
+        Good = Good && NmrtDeregister(Client) == STATUS_SUCCESS;
+        if (!Good)
+            Failures++;
+        if (!Good && Failures == 1)
+            ok(0, "round %lu: the deregistration did not end cleanly (status 0x%lx)\n", Round, Waiter.Status);
+    }
+    ok_eq_ulong(Failures, 0UL);
+}
+
 START_TEST(NetioNmr)
 {
     NmrtAttachPair(TRUE, FALSE);
@@ -388,4 +501,6 @@ START_TEST(NetioNmr)
     NmrtDeclined(FALSE);
     NmrtPendedDetach();
     NmrtTwoProviders();
+    NmrtReentrantAttach();
+    NmrtDetachCompleteRace();
 }

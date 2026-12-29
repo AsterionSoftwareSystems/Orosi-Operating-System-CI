@@ -18,14 +18,31 @@ bool NativeDevice::VideoFunctions()
     NativeLock guard(this);
     if (!video_state)
     {
-        D3D11_1DDI_VIDEO_INPUT input = {};
         D3D11_1DDI_VIDEO_OUTPUT output = {};
+        HRESULT hr = E_NOTIMPL;
 
         video_state = -1;
-        input.Relocate = FALSE;
-        input.p11VideoDeviceFuncs = &video_functions;
-        if (retrieve_subobject && SUCCEEDED(retrieve_subobject(driver_device, D3D11_1DDI_VIDEO_FUNCTIONS,
-                sizeof(input), &input, sizeof(output), &output))
+        /* The sub-device ID carries the DDI version: the video table has to match the
+           interface the device was created with, or the driver's decoder state is missing. */
+        if (retrieve_subobject && ddi11_1)
+        {
+            D3D11_1DDI_VIDEO_INPUT input = {};
+            input.Relocate = FALSE;
+            input.p11VideoDeviceFuncs = &video_functions;
+            hr = retrieve_subobject(driver_device, D3D11_1DDI_VIDEO_FUNCTIONS, sizeof(input), &input,
+                    sizeof(output), &output);
+        }
+        else if (retrieve_subobject)
+        {
+            NATIVE_WDDM20_VIDEODEVICEFUNCS table = {};
+            NATIVE_WDDM20_VIDEO_INPUT input = {};
+            input.Relocate = FALSE;
+            input.pWDDM2_0VideoDeviceFuncs = &table;
+            hr = retrieve_subobject(driver_device, NATIVE_WDDM20_VIDEO_FUNCTIONS, sizeof(input), &input,
+                    sizeof(output), &output);
+            if (SUCCEEDED(hr)) video_functions = table.Base;
+        }
+        if (SUCCEEDED(hr)
                 && video_functions.pfnGetVideoDecoderProfileCount && video_functions.pfnGetVideoDecoderProfile
                 && video_functions.pfnCheckVideoDecoderFormat && video_functions.pfnGetVideoDecoderConfigCount
                 && video_functions.pfnGetVideoDecoderConfig)

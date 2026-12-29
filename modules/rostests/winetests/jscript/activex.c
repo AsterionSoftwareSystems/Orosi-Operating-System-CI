@@ -1036,6 +1036,10 @@ static void test_ActiveXObject(void)
     parse_script(parser, L"testException(function() { new ActiveXObject('Wine.Test'); }, 'Error', -2146827859);");
 
     IActiveScriptParse_Release(parser);
+
+    parser = create_script(FALSE, TRUE);
+    parse_script(parser, L"testException(function() { GetObject('winmgmts:'); }, 'Error', -2146827859);");
+    IActiveScriptParse_Release(parser);
 }
 
 static BOOL init_key(const char *key_name, const char *def_value, BOOL init)

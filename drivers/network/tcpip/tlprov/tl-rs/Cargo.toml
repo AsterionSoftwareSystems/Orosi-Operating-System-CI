@@ -1,0 +1,24 @@
+# The transport-layer NPI contract of tcpip.sys: no_std staticlib, no heap, panic-free
+# (FORBID_PANIC). The pool memory, the dispatch tables and the transport calls live in tlprov.c.
+[package]
+name = "tl-prov"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-2.0-or-later"
+publish = false
+
+[lib]
+name = "tl_prov"
+crate-type = ["staticlib", "rlib"]
+
+[features]
+# Host build for `cargo test`: drops #![no_std] and the crate's panic handler.
+std = []
+
+[profile.dev]
+panic = "abort"
+[profile.release]
+panic = "abort"
+opt-level = "z"
+lto = true
+codegen-units = 1

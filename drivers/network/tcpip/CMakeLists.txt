@@ -57,6 +57,24 @@ else()
 endif()
 
 target_sources(tcpip PRIVATE tcpip/nsiprov.c)
+target_sources(tcpip PRIVATE tlprov/tlprov.c tlprov/tlxport.c)
+
+# The transport-layer NPI contract itself is undocumented and lives in a no_std crate.
+if(ARCH STREQUAL "i386")
+    set(_tl_prov_externs _TlpAllocateEndpoint _TlpFreeEndpoint _TlpBaseDispatch _TlpMessageDispatch
+        _TlpBindAddress _TlpQueryAddress _TlpSendDatagram _TlpCloseAddress _TlpAttachAddress _TlpBuildIndication _TlpFreeIndication
+        _TlpFatalStop)
+else()
+    set(_tl_prov_externs TlpAllocateEndpoint TlpFreeEndpoint TlpBaseDispatch TlpMessageDispatch
+        TlpBindAddress TlpQueryAddress TlpSendDatagram TlpCloseAddress TlpAttachAddress TlpBuildIndication TlpFreeIndication
+        TlpFatalStop)
+endif()
+add_rust_staticlib(tl_prov_rs
+    MANIFEST_DIR ${CMAKE_CURRENT_SOURCE_DIR}/tlprov/tl-rs
+    CRATE tl_prov
+    ALLOWED_EXTERNS ${_tl_prov_externs}
+    FORBID_PANIC)
+target_link_libraries(tcpip tl_prov_rs)
 
 target_link_libraries(tcpip ip uuid ${PSEH_LIB})
 set_module_type(tcpip kernelmodedriver)

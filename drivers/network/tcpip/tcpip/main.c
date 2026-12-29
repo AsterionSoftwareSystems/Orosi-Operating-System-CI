@@ -1329,6 +1329,8 @@ VOID NTAPI TiUnload(
         IoDeleteDevice(IPDeviceObject);
     }
 
+    TlpShutdown();
+
     if (EntityList)
         ExFreePoolWithTag(EntityList, TDI_ENTITY_TAG);
 
@@ -1451,6 +1453,14 @@ DriverEntry(
     Status = IoCreateSymbolicLink(&strRaw6DeviceName, &strRawDeviceName);
     if (!NT_SUCCESS(Status))
         TI_DbgPrint(MIN_TRACE, ("Failed to create the RawIp6 device link. Status (0x%X).\n", Status));
+
+    /* The socket layer reaches the transports through the transport-layer NPI */
+    Status = TlpStartup();
+    if (!NT_SUCCESS(Status)) {
+        TI_DbgPrint(MIN_TRACE, ("The transport-layer providers did not register. Status (0x%X).\n", Status));
+        TiUnload(DriverObject);
+        return Status;
+    }
 
     /* Setup network layer and transport layer entities */
     KeInitializeSpinLock(&EntityListLock);

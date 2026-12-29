@@ -141,6 +141,7 @@ typedef struct _ADDRESS_FILE {
     DATAGRAM_COMPLETION_ROUTINE Complete; /* Completion routine for delete request */
     PVOID Context;                        /* Delete request context */
     DATAGRAM_SEND_ROUTINE Send;           /* Routine to send a datagram */
+    PVOID TlEndpoint;                     /* Endpoint of the transport-layer client, or NULL for a TDI one */
     PVOID UdpPcb;
     LIST_ENTRY ReceiveQueue;              /* List of outstanding receive requests */
     LIST_ENTRY DatagramQueue;

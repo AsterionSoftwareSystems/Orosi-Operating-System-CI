@@ -15,6 +15,52 @@
 #include <wine/test.h>
 
 /* A player that found an NV12 profile creates a decoder for it and an NV12 decode target */
+/* A player writes the picture parameters and the bitstream of a frame into the decoder's
+   buffers; each buffer is lent out once until it is given back. */
+static void TestDecoderBuffers(ID3D11Device *Device, ID3D11VideoDecoder *Decoder, ID3D11VideoDecoderOutputView *View)
+{
+    static const D3D11_VIDEO_DECODER_BUFFER_TYPE Types[] = { D3D11_VIDEO_DECODER_BUFFER_PICTURE_PARAMETERS,
+                                                             D3D11_VIDEO_DECODER_BUFFER_BITSTREAM };
+    ID3D11DeviceContext *Context = NULL;
+    ID3D11VideoContext *Video = NULL;
+    UINT Size, i;
+    void *Data;
+    HRESULT hr;
+
+    ID3D11Device_GetImmediateContext(Device, &Context);
+    hr = ID3D11DeviceContext_QueryInterface(Context, &IID_ID3D11VideoContext, (void **)&Video);
+    ok(hr == S_OK, "video context 0x%08lx\n", hr);
+    ID3D11DeviceContext_Release(Context);
+    if (FAILED(hr))
+        return;
+    for (i = 0; i < ARRAYSIZE(Types); i++)
+    {
+        Size = 0;
+        Data = NULL;
+        hr = ID3D11VideoContext_GetDecoderBuffer(Video, Decoder, Types[i], &Size, &Data);
+        ok(hr == S_OK && Size && Data, "buffer type %u: 0x%08lx size %u %p\n", Types[i], hr, Size, Data);
+        if (FAILED(hr))
+            continue;
+        trace("  decoder buffer type %u size %u\n", Types[i], Size);
+        memset(Data, 0, Size);
+        hr = ID3D11VideoContext_GetDecoderBuffer(Video, Decoder, Types[i], &Size, &Data);
+        ok(hr == E_INVALIDARG, "buffer type %u lent twice: 0x%08lx\n", Types[i], hr);
+        hr = ID3D11VideoContext_ReleaseDecoderBuffer(Video, Decoder, Types[i]);
+        ok(hr == S_OK, "release buffer type %u: 0x%08lx\n", Types[i], hr);
+        hr = ID3D11VideoContext_ReleaseDecoderBuffer(Video, Decoder, Types[i]);
+        ok(hr == E_INVALIDARG, "release buffer type %u again: 0x%08lx\n", Types[i], hr);
+    }
+    /* Begin and end a frame with nothing submitted: the driver's answer is only reported */
+    hr = ID3D11VideoContext_DecoderBeginFrame(Video, Decoder, View, 0, NULL);
+    trace("  DecoderBeginFrame 0x%08lx\n", hr);
+    if (SUCCEEDED(hr))
+    {
+        hr = ID3D11VideoContext_DecoderEndFrame(Video, Decoder);
+        trace("  DecoderEndFrame 0x%08lx\n", hr);
+    }
+    ID3D11VideoContext_Release(Video);
+}
+
 static void TestDecoder(ID3D11Device *Device, ID3D11VideoDevice *Video, const GUID *Profile)
 {
     D3D11_VIDEO_DECODER_DESC Desc = { 0 }, OutDesc;
@@ -82,6 +128,7 @@ static void TestDecoder(ID3D11Device *Device, ID3D11VideoDevice *Video, const GU
             ok(Resource == (ID3D11Resource *)Texture, "output view resource %p\n", Resource);
             if (Resource)
                 ID3D11Resource_Release(Resource);
+            TestDecoderBuffers(Device, Decoder, View);
             ID3D11VideoDecoderOutputView_Release(View);
         }
         ID3D11Texture2D_Release(Texture);

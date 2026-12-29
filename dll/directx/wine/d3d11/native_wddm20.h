@@ -909,13 +909,15 @@ typedef struct D3DWDDM2_0DDI_CORELAYER_DEVICECALLBACKS
 
 /* RetrieveSubObject: a device created with the WDDM 2.0 interface gives its video functions as
    sub-device 3. The table is D3D11_1DDI_VIDEODEVICEFUNCS followed by thirteen WDDM 2.0 entries
-   (GetDataForNewHardwareKey through GetCryptoSessionPrivateDataSize), which are not used here. */
+   (GetDataForNewHardwareKey through GetCryptoSessionPrivateDataSize), which are not used here.
+   The tail is a reserve larger than those thirteen, so a driver that fills a longer table
+   writes into it rather than past the object. */
 #define NATIVE_WDDM20_VIDEO_FUNCTIONS 3
 
 typedef struct NATIVE_WDDM20_VIDEODEVICEFUNCS
 {
     D3D11_1DDI_VIDEODEVICEFUNCS Base;
-    void *Wddm20[13];
+    void *Wddm20[32];
 } NATIVE_WDDM20_VIDEODEVICEFUNCS;
 
 typedef struct NATIVE_WDDM20_VIDEO_INPUT

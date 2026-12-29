@@ -415,7 +415,11 @@ HRESULT NativeVideoDecoder::CreateBuffers()
     device->BeginCall();
     video.pfnGetVideoDecoderBufferTypeCount(device->driver_device, ddi_desc, &count);
     if (FAILED(device->operation_error)) return device->operation_error;
-    if (count > ARRAY_SIZE(buffers)) count = ARRAY_SIZE(buffers);
+    if (count > ARRAY_SIZE(buffers))
+    {
+        WARN("Driver reports %u decoder buffer types, using the first %u.\n", count, (UINT)ARRAY_SIZE(buffers));
+        count = ARRAY_SIZE(buffers);
+    }
     for (UINT i = 0; i < count; i++)
     {
         D3D11_1DDI_VIDEO_DECODER_BUFFER_INFO info = {};
@@ -484,7 +488,12 @@ HRESULT STDMETHODCALLTYPE NativeContext::GetDecoderBuffer(ID3D11VideoDecoder *de
     device->BeginCall();
     map(device->driver_device, buffer->buffer->handle, 0, map_type, 0, &mapped);
     if (FAILED(device->operation_error)) return device->operation_error;
-    if (!mapped.pData) return E_FAIL;
+    if (!mapped.pData)
+    {
+        PFND3D10DDI_RESOURCEUNMAP unmap = NativeDecoderBufferUnmap(device, buffer->info.Usage);
+        if (unmap) unmap(device->driver_device, buffer->buffer->handle, 0);
+        return E_FAIL;
+    }
     buffer->mapped = true;
     *data = mapped.pData;
     *size = buffer->info.Size;

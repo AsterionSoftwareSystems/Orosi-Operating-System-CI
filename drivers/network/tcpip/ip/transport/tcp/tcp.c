@@ -348,6 +348,8 @@ NTSTATUS TCPShutdown(VOID)
     if (!TCPInitialized)
         return STATUS_SUCCESS;
 
+    /* no new injection is taken after this; one already copied out of its callout runs to its
+       own completion on the lwIP thread, which tcpip outlives because it never unloads */
     WfpShimRegisterStream(NULL);
     ExDeleteNPagedLookasideList(&TdiBucketLookasideList);
 

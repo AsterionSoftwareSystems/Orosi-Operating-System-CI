@@ -331,6 +331,7 @@ PopGracefulShutdown(IN PVOID Context)
 
     /* And finally the power request is sent */
     DPRINT1("Taking the system down\n");
+    KdFlushBootLogAtShutdown();
     PopShutdownSystem(PopAction.Action);
 }
 

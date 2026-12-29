@@ -826,6 +826,119 @@ NTSTATUS RouterSetRouteV4(PIP4_ROUTE_INFO Info)
 }
 
 
+/* The interface with this index, or NULL. Interfaces live until tcpip unloads them with their
+ * adapter, as for the TDI route path, which also holds no reference. */
+static PIP_INTERFACE RouterInterfaceByIndex(ULONG Index)
+{
+    PIP_INTERFACE Found = NULL;
+    PLIST_ENTRY Entry;
+    KIRQL OldIrql;
+
+    TcpipAcquireSpinLock(&InterfaceListLock, &OldIrql);
+    for (Entry = InterfaceListHead.Flink; Entry != &InterfaceListHead; Entry = Entry->Flink)
+    {
+        PIP_INTERFACE Interface = CONTAINING_RECORD(Entry, IP_INTERFACE, ListEntry);
+
+        if (Interface->Index == Index)
+        {
+            Found = Interface;
+            break;
+        }
+    }
+    TcpipReleaseSpinLock(&InterfaceListLock, OldIrql);
+    return Found;
+}
+
+/* The route on this interface to Destination/Mask through NextHop. Called with FIBLock held. */
+static PFIB_ENTRY RouterFindExactRouteV4(PIP_INTERFACE Interface, ULONG Destination, ULONG Mask, ULONG NextHop)
+{
+    PLIST_ENTRY Entry;
+
+    for (Entry = FIBListHead.Flink; Entry != &FIBListHead; Entry = Entry->Flink)
+    {
+        PFIB_ENTRY FIBE = CONTAINING_RECORD(Entry, FIB_ENTRY, ListEntry);
+
+        if (FIBE->Router->Interface == Interface &&
+            FIBE->NetworkAddress.Address.IPv4Address == Destination &&
+            FIBE->Netmask.Address.IPv4Address == Mask &&
+            FIBE->Router->Address.Address.IPv4Address == NextHop)
+            return FIBE;
+    }
+    return NULL;
+}
+
+/* Applies an NSI forward table write: creates, changes or deletes exactly the route it names.
+ * A create of a route that exists fails with STATUS_DUPLICATE_OBJECTID (ERROR_OBJECT_ALREADY_EXISTS),
+ * a change or delete of one that does not with STATUS_NOT_FOUND. */
+NTSTATUS RouterWriteRouteV4(const TI_IP4_ROUTE_WRITE *Write)
+{
+    IP_ADDRESS Address, Netmask, Router;
+    PIP_INTERFACE Interface;
+    PFIB_ENTRY FIBE;
+    KIRQL OldIrql;
+
+    Interface = RouterInterfaceByIndex(Write->Index);
+    if (Interface == NULL)
+        return STATUS_NOT_FOUND;
+    /* As on the TDI path: the loopback interface has no configurable routes */
+    if (Interface == Loopback)
+        return STATUS_INVALID_PARAMETER;
+
+    TcpipAcquireSpinLock(&FIBLock, &OldIrql);
+    FIBE = RouterFindExactRouteV4(Interface, Write->Destination, Write->Mask, Write->NextHop);
+    switch (Write->Action)
+    {
+        case 0:
+            if (FIBE == NULL)
+                break;
+            if (Write->MetricPresent)
+                FIBE->Metric = Write->Metric;
+            if (FIBE->Origin != NlroRouterAdvertisement)
+                FIBE->Lifetime = Write->ValidLifetime == MAXULONG ? 0 : Write->ValidLifetime;
+            FIBE->Updated = KeQueryInterruptTime();
+            TcpipReleaseSpinLock(&FIBLock, OldIrql);
+            TiSignalChange();
+            TiNsiNotifyIpTable(TI_NSI_FAMILY_IPV4, TI_NSI_TABLE_FORWARD, TI_NSI_CHANGE_PARAMETER);
+            return STATUS_SUCCESS;
+        case 3:
+            if (FIBE == NULL)
+                break;
+            DestroyFIBE(FIBE);
+            TcpipReleaseSpinLock(&FIBLock, OldIrql);
+            TiSignalChange();
+            TiNsiNotifyIpTable(TI_NSI_FAMILY_IPV4, TI_NSI_TABLE_FORWARD, TI_NSI_CHANGE_DELETE);
+            return STATUS_SUCCESS;
+        case 1:
+            TcpipReleaseSpinLock(&FIBLock, OldIrql);
+            if (FIBE != NULL)
+                return STATUS_DUPLICATE_OBJECTID;
+            AddrInitIPv4(&Address, Write->Destination);
+            AddrInitIPv4(&Netmask, Write->Mask);
+            AddrInitIPv4(&Router, Write->NextHop);
+            /* The FIB keeps one route per prefix and interface: a second next hop is refused */
+            FIBE = RouterCreateRoute(&Address, &Netmask, &Router, Interface, Write->Metric);
+            if (FIBE == NULL)
+                return STATUS_INSUFFICIENT_RESOURCES;
+            if (Write->ValidLifetime != MAXULONG)
+            {
+                TcpipAcquireSpinLock(&FIBLock, &OldIrql);
+                FIBE = RouterFindExactRouteV4(Interface, Write->Destination, Write->Mask, Write->NextHop);
+                if (FIBE != NULL)
+                {
+                    FIBE->Lifetime = Write->ValidLifetime;
+                    FIBE->Updated = KeQueryInterruptTime();
+                }
+                TcpipReleaseSpinLock(&FIBLock, OldIrql);
+            }
+            return STATUS_SUCCESS;
+        default:
+            TcpipReleaseSpinLock(&FIBLock, OldIrql);
+            return STATUS_NOT_SUPPORTED;
+    }
+    TcpipReleaseSpinLock(&FIBLock, OldIrql);
+    return STATUS_NOT_FOUND;
+}
+
 NTSTATUS RouterStartup(
     VOID)
 /*

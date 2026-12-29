@@ -3970,9 +3970,8 @@ WfpPrepareFilterSelect(
     const FWPM_FILTER_CONDITION0 *Condition;
     WFP_ENUM_COND Two[2];
     SIZE_T Bytes, Length;
-    ULONG Index, Index2, Count, Made;
+    ULONG Index, Count, Made;
     UINT16 FieldId;
-    PUCHAR Cursor;
     NTSTATUS Status;
 
     RtlZeroMemory(Select, sizeof(*Select));
@@ -4053,37 +4052,43 @@ WfpPrepareFilterSelect(
     }
 #ifdef WFP_PEND_NO_RUST
     /* the template conditions are compared in Rust (filter_enum.rs) */
+    (VOID)Bytes;
     return STATUS_NOT_SUPPORTED;
 #else
-    Select->Conds = ExAllocatePoolWithTag(NonPagedPoolNx, Count * sizeof(WFP_ENUM_COND) + Bytes, WFP_TAG);
-    if (Select->Conds == NULL)
     {
-        return STATUS_INSUFFICIENT_RESOURCES;
-    }
-    Cursor = (PUCHAR)(Select->Conds + Count);
-    Count = 0;
-    for (Index = 0; Index < Template->numFilterConditions; Index++)
-    {
-        Condition = &Template->filterCondition[Index];
-        WfpFindField(Select->LayerId, &Condition->fieldKey, &FieldId);
-        Made = WfpEnumConds(FieldId, Condition->matchType, &Condition->conditionValue, Two);
-        for (Index2 = 0; Index2 < Made; Index2++)
+        ULONG Index2;
+        PUCHAR Cursor;
+
+        Select->Conds = ExAllocatePoolWithTag(NonPagedPoolNx, Count * sizeof(WFP_ENUM_COND) + Bytes, WFP_TAG);
+        if (Select->Conds == NULL)
         {
-            Select->Conds[Count++] = Two[Index2];
+            return STATUS_INSUFFICIENT_RESOURCES;
         }
-    }
-    /* WfpEnumConds made at most one with bytes per condition, always the first: copy them */
-    for (Index = 0; Index < Count; Index++)
-    {
-        if (Select->Conds[Index].Length != 0 && Select->Conds[Index].Data != NULL)
+        Cursor = (PUCHAR)(Select->Conds + Count);
+        Count = 0;
+        for (Index = 0; Index < Template->numFilterConditions; Index++)
         {
-            RtlCopyMemory(Cursor, Select->Conds[Index].Data, Select->Conds[Index].Length);
-            Select->Conds[Index].Data = Cursor;
-            Cursor += Select->Conds[Index].Length;
+            Condition = &Template->filterCondition[Index];
+            WfpFindField(Select->LayerId, &Condition->fieldKey, &FieldId);
+            Made = WfpEnumConds(FieldId, Condition->matchType, &Condition->conditionValue, Two);
+            for (Index2 = 0; Index2 < Made; Index2++)
+            {
+                Select->Conds[Count++] = Two[Index2];
+            }
         }
+        /* WfpEnumConds made at most one with bytes per condition, always the first: copy them */
+        for (Index = 0; Index < Count; Index++)
+        {
+            if (Select->Conds[Index].Length != 0 && Select->Conds[Index].Data != NULL)
+            {
+                RtlCopyMemory(Cursor, Select->Conds[Index].Data, Select->Conds[Index].Length);
+                Select->Conds[Index].Data = Cursor;
+                Cursor += Select->Conds[Index].Length;
+            }
+        }
+        Select->CondCount = Count;
+        return STATUS_SUCCESS;
     }
-    Select->CondCount = Count;
-    return STATUS_SUCCESS;
 #endif
 }
 

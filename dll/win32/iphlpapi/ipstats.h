@@ -95,9 +95,6 @@ DWORD getNumArpEntries(void);
  */
 PMIB_IPNETTABLE getArpTable(void);
 
-/* Adds, replaces or (type MIB_IPNET_TYPE_INVALID) deletes an ARP entry. */
-DWORD setArpEntry(PMIB_IPNETROW Row, DWORD Type);
-
 /* Returns the number of entries in the UDP state table. */
 DWORD getNumUdpEntries(void);
 

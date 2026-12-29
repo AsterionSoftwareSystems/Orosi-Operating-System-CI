@@ -741,6 +741,9 @@ typedef struct _TI_NSI_INTERFACE_SETTINGS
 INT32 __cdecl tcpip_nsi_interface_check_set(UINT32 Action, UINT32 KeySize, UINT32 ExpectedKeySize, UINT32 RwSize);
 INT32 __cdecl tcpip_nsi_interface_merge(const UCHAR *New, const UCHAR *Old, UINT32 RwSize, UINT32 Family,
                                         TI_NSI_INTERFACE_SETTINGS *Settings, UCHAR *Changed);
+INT32 __cdecl tcpip_nsi_ipv4_forward_decide(UINT32 Action, const UCHAR *Key, UINT32 KeySize, const UCHAR *Rw,
+                                            UINT32 RwSize, TI_IP4_ROUTE_WRITE *Write);
+C_ASSERT(sizeof(TI_IP4_ROUTE_WRITE) == 32);
 
 /* Called by nsi-rs only if it panicked, which its build forbids: one controlled stop */
 VOID
@@ -1784,6 +1787,40 @@ TiNsiIp4InterfaceSetAll(
     return IfInfoIp4SetInterface(&Info);
 }
 
+/* Creates, changes or deletes an IPv4 route (CreateIpForwardEntry2 and friends). nsi-rs decides what
+ * the write means; without it the forward table stays read-only. */
+static NTSTATUS NTAPI
+TiNsiIp4ForwardSetAll(
+    _In_opt_ PVOID Context,
+    _In_ ULONG Action,
+    _In_reads_bytes_(KeySize) const VOID *Key,
+    _In_ ULONG KeySize,
+    _In_reads_bytes_opt_(RwSize) const VOID *Rw,
+    _In_ ULONG RwSize)
+{
+#ifndef TCPIP_NSI_NO_RUST
+    TI_IP4_ROUTE_WRITE Write;
+    NTSTATUS Status;
+
+    PAGED_CODE();
+
+    if ((ULONG)(ULONG_PTR)Context != TI_NSI_IP4_FORWARD)
+        return STATUS_NOT_SUPPORTED;
+    Status = tcpip_nsi_ipv4_forward_decide(Action, Key, KeySize, Rw, RwSize, &Write);
+    if (!NT_SUCCESS(Status))
+        return Status;
+    return RouterWriteRouteV4(&Write);
+#else
+    UNREFERENCED_PARAMETER(Context);
+    UNREFERENCED_PARAMETER(Action);
+    UNREFERENCED_PARAMETER(Key);
+    UNREFERENCED_PARAMETER(KeySize);
+    UNREFERENCED_PARAMETER(Rw);
+    UNREFERENCED_PARAMETER(RwSize);
+    return STATUS_NOT_SUPPORTED;
+#endif
+}
+
 static const NSI_PROVIDER_DISPATCH TiNsiIp4Dispatch[4] =
 {
     {
@@ -1813,7 +1850,8 @@ static const NSI_PROVIDER_DISPATCH TiNsiIp4Dispatch[4] =
         { sizeof(struct nsi_ipv4_forward_key), sizeof(struct nsi_ip_forward_rw), sizeof(struct nsi_ipv4_forward_dynamic), sizeof(struct nsi_ip_forward_static) },
         TiNsiIp4ForwardEnumerate,
         TiNsiIp4GetAll,
-        NULL
+        NULL,
+        TiNsiIp4ForwardSetAll
     },
 };
 

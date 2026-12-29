@@ -30,4 +30,5 @@ STRINGTABLE
     STRING_TERM_CHILD_FAILED, "Error: Unable to terminate process with PID %1!u!, child of PID %2!u!.\n"
     STRING_PARAM_TOO_MUCH, "Eroare: Sintaxă nevalidă. Opțiunea '%1' nu este permisă mai mult de '%2!d!' dată(dăți).\n"
     STRING_INVALID_SYNTAX, "Eroare: Sintaxă nevalidă.\n"
+    STRING_TERMINATE_DENIED, "ERROR: The process with PID %1!u! could not be terminated.\nReason: %2"
 }

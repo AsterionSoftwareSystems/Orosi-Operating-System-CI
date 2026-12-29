@@ -27,4 +27,5 @@ STRINGTABLE
     STRING_TERM_CHILD_FAILED, "Error: Unable to terminate process with PID %1!u!, child of PID %2!u!.\n"
     STRING_PARAM_TOO_MUCH, "错误：无效语法。选项“%1”不允许超过“%2!d!”次。\n"
     STRING_INVALID_SYNTAX, "错误：无效语法。\n"
+    STRING_TERMINATE_DENIED, "ERROR: The process with PID %1!u! could not be terminated.\nReason: %2"
 }

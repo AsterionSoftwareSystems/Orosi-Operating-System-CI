@@ -540,6 +540,20 @@ static int terminate_processes(void)
         pid = process_list[i].p.th32ProcessID;
         process_name = process_list[i].p.szExeFile;
         process = OpenProcess(PROCESS_TERMINATE, FALSE, pid);
+#ifdef __REACTOS__
+        /* A process that exists but may not be opened is reported with the reason, not as not found */
+        if (!process && GetLastError() == ERROR_ACCESS_DENIED)
+        {
+            WCHAR reason[256];
+
+            if (!FormatMessageW(FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS, NULL,
+                                ERROR_ACCESS_DENIED, 0, reason, ARRAY_SIZE(reason), NULL))
+                reason[0] = 0;
+            taskkill_message_printfW(STRING_TERMINATE_DENIED, pid, reason);
+            status_code = 1;
+            continue;
+        }
+#endif
         if (!process)
         {
             taskkill_message_print_process(STRING_SEARCH_FAILED, i);

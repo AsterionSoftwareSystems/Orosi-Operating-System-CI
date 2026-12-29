@@ -123,6 +123,23 @@ VOID TiNsiNotifyInterface(UINT Index, ULONG Change);
 
 VOID TiNsiNotifyIpTable(ULONG Family, ULONG Table, ULONG Change);
 
+/* A create (1), change (0) or delete (3) of an IPv4 route, as nsi-rs decided it from an NSI
+ * forward table write (its RouteWrite). Addresses in network byte order. */
+typedef struct _TI_IP4_ROUTE_WRITE
+{
+    ULONG Action;
+    ULONG Index;
+    ULONG Destination;
+    ULONG Mask;
+    ULONG NextHop;
+    ULONG Metric;
+    ULONG ValidLifetime;
+    UCHAR MetricPresent;
+    UCHAR Reserved[3];
+} TI_IP4_ROUTE_WRITE, *PTI_IP4_ROUTE_WRITE;
+
+NTSTATUS RouterWriteRouteV4(const TI_IP4_ROUTE_WRITE *Write);
+
 #define IFINFO_FAMILY_ANY 2
 #define IFINFO_PROTOCOL_ANY 0
 #define IFINFO_PROTOCOL_TCP 6

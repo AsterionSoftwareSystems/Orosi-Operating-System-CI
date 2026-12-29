@@ -2033,6 +2033,61 @@ done:
 
 
 static
+VOID
+PrintLeasedAddresses(
+    _In_ DWORD dwIndex)
+{
+    PIP_ADAPTER_INFO pAdapterInfo = NULL, pAdapter;
+    WCHAR szBuffer[64];
+    ULONG ulSize = 0;
+    PSTR pszGateway;
+
+    if (GetAdaptersInfo(NULL, &ulSize) != ERROR_BUFFER_OVERFLOW)
+        return;
+
+    pAdapterInfo = HeapAlloc(GetProcessHeap(), 0, ulSize);
+    if (pAdapterInfo == NULL)
+        return;
+
+    if (GetAdaptersInfo(pAdapterInfo, &ulSize) == NO_ERROR)
+    {
+        for (pAdapter = pAdapterInfo; pAdapter != NULL; pAdapter = pAdapter->Next)
+        {
+            if (pAdapter->Index != dwIndex)
+                continue;
+
+            if (pAdapter->IpAddressList.IpAddress.String[0] == ANSI_NULL ||
+                strcmp(pAdapter->IpAddressList.IpAddress.String, "0.0.0.0") == 0)
+            {
+                /* The interface is on DHCP but has nothing yet. */
+                PrintMessageFromModule(hDllInstance, IDS_NOIPADDRESS);
+                PrintMessageFromModule(hDllInstance, IDS_NOSUBNETMASK);
+                break;
+            }
+
+            if (MultiByteToWideChar(CP_ACP, 0, pAdapter->IpAddressList.IpAddress.String,
+                                    -1, szBuffer, ARRAYSIZE(szBuffer)) != 0)
+                PrintMessageFromModule(hDllInstance, IDS_IPADDRESS, szBuffer);
+
+            if (MultiByteToWideChar(CP_ACP, 0, pAdapter->IpAddressList.IpMask.String,
+                                    -1, szBuffer, ARRAYSIZE(szBuffer)) != 0)
+                PrintMessageFromModule(hDllInstance, IDS_SUBNETMASK, szBuffer);
+
+            pszGateway = pAdapter->GatewayList.IpAddress.String;
+            if (pszGateway[0] != ANSI_NULL && strcmp(pszGateway, "0.0.0.0") != 0 &&
+                MultiByteToWideChar(CP_ACP, 0, pszGateway, -1, szBuffer,
+                                    ARRAYSIZE(szBuffer)) != 0)
+                PrintMessageFromModule(hDllInstance, IDS_DEFAULTGATEWAY, szBuffer);
+
+            break;
+        }
+    }
+
+    HeapFree(GetProcessHeap(), 0, pAdapterInfo);
+}
+
+
+static
 DWORD
 IpShowAdapters(
     _In_ DWORD DisplayFlags,
@@ -2093,7 +2148,14 @@ IpShowAdapters(
                 {
                     PrintMessageFromModule(hDllInstance, (pProperties->dwDhcp) ? IDS_DHCP_ON : IDS_DHCP_OFF);
 
-                    if (pProperties->dwDhcp == 0)
+                    if (pProperties->dwDhcp != 0)
+                    {
+                        /* The properties above are the configured ones, and a
+                         * DHCP interface has none, so the address it is
+                         * actually using has to come from the interface. */
+                        PrintLeasedAddresses(pTable[i].Index);
+                    }
+                    else
                     {
                         if (*pProperties->pszIpAddress == UNICODE_NULL)
                         {
@@ -2424,8 +2486,8 @@ Ipv4Start(
 
     DPRINT1("Ipv4Start()\n");
 
-    /* The same commands as the "ip" context above, under the name that
-     * current scripts and instructions use. */
+    /* Same commands as the "ip" context above, under the name every current
+     * script and instruction uses. */
     ZeroMemory(&ContextAttributes, sizeof(ContextAttributes));
     ContextAttributes.dwVersion = 1;
     ContextAttributes.pwszContext = L"ipv4";

@@ -29,4 +29,5 @@ STRINGTABLE
     STRING_TERM_CHILD_FAILED, "エラー: PID %2!u! の子である PID %1!u! のプロセスを終了できません。\n"
     STRING_PARAM_TOO_MUCH, "エラー: 無効な構文です。'%1' オプションは '%2!d!' 回を超えて指定できません。\n"
     STRING_INVALID_SYNTAX, "エラー: 無効な構文です。\n"
+    STRING_TERMINATE_DENIED, "ERROR: The process with PID %1!u! could not be terminated.\nReason: %2"
 }

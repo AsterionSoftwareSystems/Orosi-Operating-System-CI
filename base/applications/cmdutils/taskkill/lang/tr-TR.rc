@@ -24,4 +24,5 @@ STRINGTABLE
     STRING_TERM_CHILD_FAILED, "Error: Unable to terminate process with PID %1!u!, child of PID %2!u!.\n"
     STRING_PARAM_TOO_MUCH, "Hata: Geçersiz sözdizimi. '%1' seçeneğine '%2!d!'den fazla kez izin verilmiyor..\n"
     STRING_INVALID_SYNTAX, "Hata: Geçersiz sözdizimi.\n"
+    STRING_TERMINATE_DENIED, "ERROR: The process with PID %1!u! could not be terminated.\nReason: %2"
 }

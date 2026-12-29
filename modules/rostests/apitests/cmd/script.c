@@ -7,6 +7,7 @@
 
 #include "precomp.h"
 #include <strsafe.h>
+#include <tlhelp32.h>
 
 static char s_dir[MAX_PATH];
 
@@ -484,6 +485,78 @@ static void test_start_passes_arguments_verbatim(void)
 }
 
 
+/* Windows 11 26100: a program cmd starts is named after its file as stored on disk, whatever case
+   was typed and whether or not the extension was */
+static DWORD ping_processes(DWORD *pids, DWORD max, char names[][MAX_PATH])
+{
+    PROCESSENTRY32 entry;
+    HANDLE snap;
+    DWORD count = 0;
+
+    snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (snap == INVALID_HANDLE_VALUE)
+        return 0;
+    entry.dwSize = sizeof(entry);
+    if (Process32First(snap, &entry))
+    {
+        do
+        {
+            if (!_stricmp(entry.szExeFile, "ping.exe") && count < max)
+            {
+                pids[count] = entry.th32ProcessID;
+                if (names)
+                    StringCbCopyA(names[count], MAX_PATH, entry.szExeFile);
+                count++;
+            }
+        } while (Process32Next(snap, &entry));
+    }
+    CloseHandle(snap);
+    return count;
+}
+
+static void test_started_program_keeps_file_name(const char *typed)
+{
+    char sys[MAX_PATH], path[MAX_PATH], script[256], names[16][MAX_PATH];
+    DWORD before[16], after[16], before_count, after_count, i, j, started = 0;
+    WIN32_FIND_DATAA find;
+    HANDLE find_handle, process;
+
+    GetSystemDirectoryA(sys, sizeof(sys));
+    StringCbPrintfA(path, sizeof(path), "%s\\ping.exe", sys);
+    find_handle = FindFirstFileA(path, &find);
+    ok(find_handle != INVALID_HANDLE_VALUE, "ping.exe not found, error %lu\n", GetLastError());
+    if (find_handle == INVALID_HANDLE_VALUE)
+        return;
+    FindClose(find_handle);
+
+    before_count = ping_processes(before, ARRAY_SIZE(before), NULL);
+    StringCbPrintfA(script, sizeof(script), "@start /b %s -n 8 127.0.0.1 > nul\r\n", typed);
+    write_file("startname.cmd", script);
+    check_cmd(__LINE__, "cmd /c startname.cmd", NULL, 0, "", TRUE);
+    delete_file("startname.cmd");
+
+    after_count = ping_processes(after, ARRAY_SIZE(after), names);
+    for (i = 0; i < after_count; i++)
+    {
+        for (j = 0; j < before_count; j++)
+            if (after[i] == before[j])
+                break;
+        if (j < before_count)
+            continue;
+        started++;
+        ok(!strcmp(names[i], find.cFileName), "typed '%s': process named '%s', file is '%s'\n",
+           typed, names[i], find.cFileName);
+        process = OpenProcess(PROCESS_TERMINATE | SYNCHRONIZE, FALSE, after[i]);
+        if (process)
+        {
+            TerminateProcess(process, 0);
+            WaitForSingleObject(process, 5000);
+            CloseHandle(process);
+        }
+    }
+    ok(started == 1, "typed '%s': %lu programs started, expected 1\n", typed, started);
+}
+
 
 START_TEST(script)
 {
@@ -512,6 +585,8 @@ START_TEST(script)
     test_redirect_no_default_char_code_page();
     test_dir_double_backslash();
     test_start_passes_arguments_verbatim();
+    test_started_program_keeps_file_name("ping");
+    test_started_program_keeps_file_name("PiNg.ExE");
 
 
 

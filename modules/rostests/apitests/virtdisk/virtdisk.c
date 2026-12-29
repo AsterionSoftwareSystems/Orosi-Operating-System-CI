@@ -143,6 +143,28 @@ static void test_open(const WCHAR *iso, const WCHAR *img, const WCHAR *bad)
     ok(ret == ERROR_SHARING_VIOLATION, "iso in use: %lu\n", ret);
     if (ex != INVALID_HANDLE_VALUE) CloseHandle(ex);
 
+    {
+        VIRTUAL_STORAGE_TYPE type;
+        OPEN_VIRTUAL_DISK_PARAMETERS params;
+
+        type.DeviceId = VIRTUAL_STORAGE_TYPE_DEVICE_ISO;
+        type.VendorId = VIRTUAL_STORAGE_TYPE_VENDOR_UNKNOWN;
+        memset(&params, 0, sizeof(params));
+        params.Version = OPEN_VIRTUAL_DISK_VERSION_1;
+        ret = pOpen(&type, iso, VIRTUAL_DISK_ACCESS_READ, OPEN_VIRTUAL_DISK_FLAG_NONE, &params, &h);
+        ok(ret == ERROR_SUCCESS, "unknown vendor is not checked for an ISO: %lu\n", ret);
+        if (!ret) CloseHandle(h);
+
+        type.VendorId = VIRTUAL_STORAGE_TYPE_VENDOR_MICROSOFT;
+        params.Version = 99;
+        ret = pOpen(&type, iso, VIRTUAL_DISK_ACCESS_READ, OPEN_VIRTUAL_DISK_FLAG_NONE, &params, &h);
+        ok(ret == ERROR_INVALID_PARAMETER, "bad parameters version: %lu\n", ret);
+
+        ret = pOpen(&type, iso, VIRTUAL_DISK_ACCESS_READ, OPEN_VIRTUAL_DISK_FLAG_NONE, NULL, &h);
+        ok(ret == ERROR_SUCCESS, "NULL parameters: %lu\n", ret);
+        if (!ret) CloseHandle(h);
+    }
+
     ret = open_disk(L"C:\\no\\such\\file.iso", VIRTUAL_STORAGE_TYPE_DEVICE_ISO, VIRTUAL_DISK_ACCESS_READ, &h);
     ok(ret == ERROR_PATH_NOT_FOUND || ret == ERROR_FILE_NOT_FOUND, "missing file: %lu\n", ret);
 }
@@ -160,15 +182,18 @@ static void test_attach(const WCHAR *iso)
         skip("open failed: %lu\n", ret);
         return;
     }
+    ret = pPath(h, &size, phys);
+    ok(ret == ERROR_DEV_NOT_EXIST, "physical path of an unattached image: %lu\n", ret);
     ret = attach_disk(h, ATTACH_VIRTUAL_DISK_FLAG_NONE);
     ok(ret == ERROR_ACCESS_DENIED, "attach without READ_ONLY: %lu\n", ret);
-    ret = attach_disk(h, ATTACH_VIRTUAL_DISK_FLAG_READ_ONLY);
+    ret = attach_disk(h, ATTACH_VIRTUAL_DISK_FLAG_READ_ONLY | ATTACH_VIRTUAL_DISK_FLAG_PERMANENT_LIFETIME);
     if (ret)
     {
         skip("the kernel side (virtual DVD-ROM device) is missing: %lu\n", ret);
         CloseHandle(h);
         return;
     }
+    size = sizeof(phys);
     ret = pPath(h, &size, phys);
     ok(ret == ERROR_SUCCESS, "physical path: %lu\n", ret);
     ok(!wcsncmp(phys, L"\\\\.\\CDROM", 9), "path %ls\n", phys);
@@ -178,11 +203,11 @@ static void test_attach(const WCHAR *iso)
     ok(ret == ERROR_SUCCESS, "reopen to detach: %lu\n", ret);
     if (!ret)
     {
-        /* detaching an image whose lifetime ended with its handle, or one that is not attached, succeeds */
+        /* a permanent attach outlives its handle; detaching it succeeds, a second detach finds nothing */
         ret = pDetach(h, DETACH_VIRTUAL_DISK_FLAG_NONE, 0);
         ok(ret == ERROR_SUCCESS, "detach: %lu\n", ret);
         ret = pDetach(h, DETACH_VIRTUAL_DISK_FLAG_NONE, 0);
-        ok(ret == ERROR_SUCCESS, "detach of an unattached image: %lu\n", ret);
+        ok(ret == ERROR_NOT_READY, "detach of an unattached image: %lu\n", ret);
         CloseHandle(h);
     }
 }

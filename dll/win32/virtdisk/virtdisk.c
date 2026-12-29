@@ -38,7 +38,7 @@ static DWORD BackendAttach(VDISK *Disk, ULONG Flags)
 static DWORD BackendDetach(VDISK *Disk)
 {
     Disk->Unit = -1;
-    return ERROR_SUCCESS;
+    return ERROR_NOT_READY;     /* nothing is attached until the kernel side exists */
 }
 
 /* Handles are plain file handles and CloseHandle is not seen here: an entry outlives its handle,
@@ -109,8 +109,9 @@ DWORD WINAPI OpenVirtualDisk(PVIRTUAL_STORAGE_TYPE Type, PCWSTR Path, VIRTUAL_DI
     if (!Type || !Path || !Handle)
         return ERROR_INVALID_PARAMETER;
     UNREFERENCED_PARAMETER(Flags);
-    UNREFERENCED_PARAMETER(Params);
     *Handle = NULL;
+    if (Params && Params->Version > OPEN_VIRTUAL_DISK_VERSION_2)
+        return ERROR_INVALID_PARAMETER;
 
     dev = Type->DeviceId;
     if (dev == VIRTUAL_STORAGE_TYPE_DEVICE_UNKNOWN)
@@ -231,7 +232,7 @@ DWORD WINAPI GetVirtualDiskPhysicalPath(HANDLE Handle, PULONG Size, PWSTR Path)
     if (!disk)
         err = ERROR_INVALID_HANDLE;
     else if (disk->Unit < 0)
-        err = ERROR_NOT_READY;
+        err = ERROR_DEV_NOT_EXIST;
     else
     {
         PWSTR end;

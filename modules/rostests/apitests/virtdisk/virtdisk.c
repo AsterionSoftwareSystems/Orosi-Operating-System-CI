@@ -165,7 +165,7 @@ static void test_attach(const WCHAR *iso)
     ret = attach_disk(h, ATTACH_VIRTUAL_DISK_FLAG_READ_ONLY);
     if (ret)
     {
-        skip("no virtual DVD device here: %lu\n", ret);
+        skip("the kernel side (virtual DVD-ROM device) is missing: %lu\n", ret);
         CloseHandle(h);
         return;
     }
@@ -194,11 +194,9 @@ START_TEST(virtdisk)
     BYTE *data;
     DWORD i;
 
+    ok(mod != NULL, "virtdisk.dll is missing: %lu\n", GetLastError());
     if (!mod)
-    {
-        skip("virtdisk.dll is not available\n");
         return;
-    }
     pOpen = (OPEN_FN)GetProcAddress(mod, "OpenVirtualDisk");
     pAttach = (ATTACH_FN)GetProcAddress(mod, "AttachVirtualDisk");
     pDetach = (DETACH_FN)GetProcAddress(mod, "DetachVirtualDisk");

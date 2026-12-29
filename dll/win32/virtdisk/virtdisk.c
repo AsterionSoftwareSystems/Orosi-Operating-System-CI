@@ -41,7 +41,8 @@ static DWORD BackendDetach(VDISK *Disk)
     return ERROR_SUCCESS;
 }
 
-/* Handles are plain file handles, so a closed one may be reused: drop its stale entry first. */
+/* Handles are plain file handles and CloseHandle is not seen here: an entry outlives its handle,
+   and a reused value is taken for the old disk until the next open. A device handle removes both. */
 static VDISK *Lookup(HANDLE Handle, BOOL Remove)
 {
     VDISK **link, *disk;

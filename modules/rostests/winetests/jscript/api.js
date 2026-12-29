@@ -3308,6 +3308,8 @@ ok(getobj_err, "GetObject(\"\") did not throw");
 if(wbem_ok) {
     var wmi = GetObject("winmgmts:");
     ok(typeof(wmi) === "object", "typeof(GetObject(winmgmts:)) = " + typeof(wmi));
+    wmi = GetObject("winmgmts://./root/cimv2");
+    ok(typeof(wmi) === "object", "typeof(GetObject(winmgmts://./root/cimv2)) = " + typeof(wmi));
     var svcs = wmi.ExecQuery("select * from Win32_Service");
     ok(svcs.Count >= 0, "svcs.Count = " + svcs.Count);
 }

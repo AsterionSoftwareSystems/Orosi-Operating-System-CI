@@ -96,6 +96,9 @@ PspTerminateProcess(IN PEPROCESS Process,
             "Process: %p ExitStatus: %d\n", Process, ExitStatus);
     PSREFTRACE(Process);
 
+    /* The System process is never ended: its threads refuse it, and it must keep starting them */
+    if (Process == PsInitialSystemProcess) return STATUS_ACCESS_DENIED;
+
     /* Check if this is a Critical Process */
     if (Process->BreakOnTermination)
     {
@@ -1312,6 +1315,13 @@ NtTerminateProcess(IN HANDLE ProcessHandle OPTIONAL,
                                        (PVOID*)&Process,
                                        NULL);
     if (!NT_SUCCESS(Status)) return(Status);
+
+    /* The System process is never ended, and is not marked as being deleted */
+    if (Process == PsInitialSystemProcess)
+    {
+        ObDereferenceObject(Process);
+        return STATUS_ACCESS_DENIED;
+    }
 
     /* Check if this is a Critical Process, and Bugcheck */
     if (Process->BreakOnTermination)

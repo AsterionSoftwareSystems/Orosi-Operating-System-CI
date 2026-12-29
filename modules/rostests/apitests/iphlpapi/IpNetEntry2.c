@@ -29,6 +29,71 @@ static ULONG ReadEntry(const MIB_IPNET_ROW2 *Row, BYTE *Last)
     return Read.State;
 }
 
+/* Windows 11 26100: the neighbour for the directed broadcast of a prefix that is on the interface is
+   stored with the broadcast hardware address, whatever the caller passed. The all-ones host part of a
+   shorter prefix is an ordinary neighbour and keeps the address it was given. */
+static void TestDirectedBroadcast(DWORD IfIndex, DWORD IfAddr, DWORD IfMask)
+{
+    static const BYTE Mac[6] = { 0x02, 0x00, 0x5e, 0x10, 0x20, 0x42 };
+    static const BYTE AllOnes[6] = { 0xff, 0xff, 0xff, 0xff, 0xff, 0xff };
+    MIB_IPNET_ROW2 Row, Read;
+    ULONG Host, Mask;
+    DWORD Error;
+
+    memset(&Row, 0, sizeof(Row));
+    Row.InterfaceIndex = IfIndex;
+    Row.Address.si_family = AF_INET;
+    Row.Address.Ipv4.sin_family = AF_INET;
+    Row.Address.Ipv4.sin_addr.s_addr = IfAddr | ~IfMask;
+    Row.PhysicalAddressLength = sizeof(Mac);
+    memcpy(Row.PhysicalAddress, Mac, sizeof(Mac));
+    Error = CreateIpNetEntry2(&Row);
+    ok(Error == NO_ERROR, "CreateIpNetEntry2 of the directed broadcast: %lu\n", Error);
+    if (Error == NO_ERROR)
+    {
+        memset(&Read, 0, sizeof(Read));
+        Read.InterfaceIndex = IfIndex;
+        Read.Address = Row.Address;
+        Error = GetIpNetEntry2(&Read);
+        ok(Error == NO_ERROR, "GetIpNetEntry2 of the directed broadcast: %lu\n", Error);
+        if (Error == NO_ERROR)
+        {
+            ok(Read.PhysicalAddressLength == sizeof(AllOnes),
+               "directed broadcast address length %lu\n", Read.PhysicalAddressLength);
+            ok(memcmp(Read.PhysicalAddress, AllOnes, sizeof(AllOnes)) == 0,
+               "directed broadcast stored %02x-%02x-%02x-%02x-%02x-%02x, expected all ones\n",
+               Read.PhysicalAddress[0], Read.PhysicalAddress[1], Read.PhysicalAddress[2],
+               Read.PhysicalAddress[3], Read.PhysicalAddress[4], Read.PhysicalAddress[5]);
+        }
+        DeleteIpNetEntry2(&Row);
+    }
+
+    /* Only run the counter-case when a strictly shorter prefix gives a different address that is
+       still not the interface's own broadcast */
+    Mask = ntohl(IfMask);
+    Host = ntohl(IfAddr);
+    if (Mask == 0 || (Mask << 8) == 0)
+        return;
+    Mask <<= 8;
+    if ((Host | ~Mask) == (ntohl(IfAddr) | ~ntohl(IfMask)))
+        return;
+    Row.Address.Ipv4.sin_addr.s_addr = htonl(Host | ~Mask);
+    Row.PhysicalAddressLength = sizeof(Mac);
+    memcpy(Row.PhysicalAddress, Mac, sizeof(Mac));
+    Error = CreateIpNetEntry2(&Row);
+    ok(Error == NO_ERROR, "CreateIpNetEntry2 of a shorter prefix broadcast: %lu\n", Error);
+    if (Error == NO_ERROR)
+    {
+        memset(&Read, 0, sizeof(Read));
+        Read.InterfaceIndex = IfIndex;
+        Read.Address = Row.Address;
+        if (GetIpNetEntry2(&Read) == NO_ERROR)
+            ok(memcmp(Read.PhysicalAddress, Mac, sizeof(Mac)) == 0,
+               "a shorter prefix broadcast did not keep the address it was given\n");
+        DeleteIpNetEntry2(&Row);
+    }
+}
+
 /* Windows 11 26100: CreateIpNetEntry2 on an address whose entry was learned (a reachable or stale
    entry from ARP) succeeds and replaces it with a permanent one */
 static void TestCreateOverLearned(DWORD IfIndex)
@@ -178,5 +243,6 @@ START_TEST(IpNetEntry2)
     ok(Error == NO_ERROR, "FlushIpNetTable2: %lu\n", Error);
     ok(ReadEntry(&Row, &Last) == 0, "entry still there after FlushIpNetTable2\n");
 
+    TestDirectedBroadcast(IfIndex, IfAddr, IfMask);
     TestCreateOverLearned(IfIndex);
 }

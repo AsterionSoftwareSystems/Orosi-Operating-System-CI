@@ -744,6 +744,9 @@ INT32 __cdecl tcpip_nsi_interface_merge(const UCHAR *New, const UCHAR *Old, UINT
 INT32 __cdecl tcpip_nsi_ipv4_forward_decide(UINT32 Action, const UCHAR *Key, UINT32 KeySize, const UCHAR *Rw,
                                             UINT32 RwSize, TI_IP4_ROUTE_WRITE *Write);
 C_ASSERT(sizeof(TI_IP4_ROUTE_WRITE) == 32);
+INT32 __cdecl tcpip_nsi_ipv4_neighbour_decide(UINT32 Action, const UCHAR *Key, UINT32 KeySize, const UCHAR *Rw,
+                                              UINT32 RwSize, TI_IP4_NEIGHBOUR_WRITE *Write);
+C_ASSERT(sizeof(TI_IP4_NEIGHBOUR_WRITE) == 44);
 
 /* Called by nsi-rs only if it panicked, which its build forbids: one controlled stop */
 VOID
@@ -1821,6 +1824,40 @@ TiNsiIp4ForwardSetAll(
 #endif
 }
 
+/* Creates, changes, deletes or flushes IPv4 neighbour entries (CreateIpNetEntry2 and friends).
+ * nsi-rs decides what the write means; without it the neighbour table stays read-only. */
+static NTSTATUS NTAPI
+TiNsiIp4NeighbourSetAll(
+    _In_opt_ PVOID Context,
+    _In_ ULONG Action,
+    _In_reads_bytes_(KeySize) const VOID *Key,
+    _In_ ULONG KeySize,
+    _In_reads_bytes_opt_(RwSize) const VOID *Rw,
+    _In_ ULONG RwSize)
+{
+#ifndef TCPIP_NSI_NO_RUST
+    TI_IP4_NEIGHBOUR_WRITE Write;
+    NTSTATUS Status;
+
+    PAGED_CODE();
+
+    if ((ULONG)(ULONG_PTR)Context != TI_NSI_IP4_NEIGHBOUR)
+        return STATUS_NOT_SUPPORTED;
+    Status = tcpip_nsi_ipv4_neighbour_decide(Action, Key, KeySize, Rw, RwSize, &Write);
+    if (!NT_SUCCESS(Status))
+        return Status;
+    return IfInfoIp4WriteNeighbour(&Write);
+#else
+    UNREFERENCED_PARAMETER(Context);
+    UNREFERENCED_PARAMETER(Action);
+    UNREFERENCED_PARAMETER(Key);
+    UNREFERENCED_PARAMETER(KeySize);
+    UNREFERENCED_PARAMETER(Rw);
+    UNREFERENCED_PARAMETER(RwSize);
+    return STATUS_NOT_SUPPORTED;
+#endif
+}
+
 static const NSI_PROVIDER_DISPATCH TiNsiIp4Dispatch[4] =
 {
     {
@@ -1843,7 +1880,8 @@ static const NSI_PROVIDER_DISPATCH TiNsiIp4Dispatch[4] =
         { sizeof(struct nsi_ipv4_neighbour_key), sizeof(struct nsi_ip_neighbour_rw), sizeof(struct nsi_ip_neighbour_dynamic), 0 },
         TiNsiIp4NeighbourEnumerate,
         TiNsiIp4GetAll,
-        NULL
+        NULL,
+        TiNsiIp4NeighbourSetAll
     },
     {
         sizeof(NSI_PROVIDER_DISPATCH),

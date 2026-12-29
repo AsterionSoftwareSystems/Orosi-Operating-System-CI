@@ -139,6 +139,18 @@ typedef struct _TI_IP4_ROUTE_WRITE
 
 NTSTATUS RouterWriteRouteV4(const TI_IP4_ROUTE_WRITE *Write);
 
+/* A create (1), change (0), delete (3) or flush (4) of IPv4 neighbour entries, as nsi-rs decided
+ * it from an NSI neighbour table write (its NeighbourWrite). Address in network byte order. */
+typedef struct _TI_IP4_NEIGHBOUR_WRITE
+{
+    ULONG Action;
+    ULONG Index;
+    ULONG Address;
+    UCHAR PhysicalAddress[32];
+} TI_IP4_NEIGHBOUR_WRITE, *PTI_IP4_NEIGHBOUR_WRITE;
+
+NTSTATUS IfInfoIp4WriteNeighbour(const TI_IP4_NEIGHBOUR_WRITE *Write);
+
 #define IFINFO_FAMILY_ANY 2
 #define IFINFO_PROTOCOL_ANY 0
 #define IFINFO_PROTOCOL_TCP 6

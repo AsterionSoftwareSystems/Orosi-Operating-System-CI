@@ -244,6 +244,14 @@ wmain(
     else if (ppCommandArgv != NULL)
     {
         dwError = InterpretCommand(ppCommandArgv, dwCommandArgc, &bDone);
+        if ((dwError != ERROR_SUCCESS) && (dwError != ERROR_SUPPRESS_OUTPUT))
+        {
+            /* as the interactive interpreter does: say what could not be run */
+            PWSTR pszCommandString = MergeStrings(ppCommandArgv, dwCommandArgc);
+            PrintError(NULL, dwError, pszCommandString);
+            if (pszCommandString != NULL)
+                HeapFree(GetProcessHeap(), 0, pszCommandString);
+        }
     }
     else
     {

@@ -35,8 +35,11 @@ START_TEST(isoreg)
 {
     check_extension(L".iso");
     check_extension(L".img");
+    check_value(HKEY_CLASSES_ROOT, L"Windows.IsoFile", NULL, L"Disc Image File");
     check_value(HKEY_CLASSES_ROOT, L"Windows.IsoFile\\shell", NULL, L"mount");
     check_value(HKEY_CLASSES_ROOT, L"Windows.IsoFile\\shell\\mount", L"ExplorerCommandHandler", MOUNT_CLSID);
+    check_value(HKEY_CLASSES_ROOT, L"Windows.IsoFile\\shell\\mount", L"CommandStateSync", L"");
+    check_value(HKEY_CLASSES_ROOT, L"Windows.IsoFile\\shell\\mount", L"MultiSelectModel", L"Document");
     check_value(HKEY_CLASSES_ROOT, L"Windows.IsoFile\\shell\\mount\\command", L"DelegateExecute", MOUNT_CLSID);
     check_value(HKEY_CLASSES_ROOT, L"Windows.IsoFile\\shell\\mount\\command", NULL, L"%SystemRoot%\\Explorer.exe");
 }

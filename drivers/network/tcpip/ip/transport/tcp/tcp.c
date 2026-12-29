@@ -33,14 +33,15 @@ TCPWfpFlowAbortWorker(PVOID Context)
 {
     PCONNECTION_ENDPOINT Connection = Context;
 
-    TCPDisconnect(Connection, TDI_DISCONNECT_ABORT, NULL, NULL, NULL, NULL, NULL);
+    /* no reset goes to the peer; the requests of the owner complete with STATUS_CONNECTION_RESET */
+    LibTCPAbort(Connection, FALSE);
     DereferenceObject(Connection);
 }
 
 PCONNECTION_ENDPOINT TCPReferenceWfpEndpoint(ULONG64 EndpointId);
 
 /* A WFP callout aborts the connection (FwpsFlowAbort0), at any IRQL up to DISPATCH_LEVEL: the
-   abort runs from a worker, the way an abortive disconnect from the owner does */
+   abort runs from a worker, since it waits on the lwIP thread */
 static
 NTSTATUS
 NTAPI
@@ -907,7 +908,7 @@ NTSTATUS TCPDisconnect
             ReferenceObject(Connection);
             UnlockObject(Connection);
             if (Flags & TDI_DISCONNECT_ABORT)
-                Status = TCPTranslateError(LibTCPAbort(Connection));
+                Status = TCPTranslateError(LibTCPAbort(Connection, TRUE));
             else
                 Status = TCPTranslateError(LibTCPShutdown(Connection, 1, 1));
             DereferenceObject(Connection);

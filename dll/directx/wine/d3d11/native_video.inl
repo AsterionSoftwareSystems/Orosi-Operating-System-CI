@@ -313,8 +313,9 @@ HRESULT STDMETHODCALLTYPE NativeVideoDevice::GetCryptoSessionPrivateDataSize(con
     return E_NOTIMPL;
 }
 
-/* A profile the driver lists decodes in real time at any size it accepts; profiles it does not list,
-   and any crypto type (none is exposed), are reported as unsupported. */
+/* A profile the driver lists is reported as decoding in real time at the sizes it has a configuration
+   for; other sizes, profiles it does not list, and any crypto type (none is exposed), are reported as
+   unsupported. */
 HRESULT STDMETHODCALLTYPE NativeVideoDevice::GetVideoDecoderCaps(const GUID *profile, UINT width, UINT height,
         const DXGI_RATIONAL *, UINT, const GUID *crypto_type, UINT *caps)
 {

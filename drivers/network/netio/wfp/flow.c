@@ -1822,6 +1822,61 @@ WfpFindStreamEndpoint(
     return Found;
 }
 
+/* Mark the TCP flow a handle names as aborted, and return its endpoint: from then on the stream
+   data of the flow is dropped, the data being classified included, while the stack tears the
+   connection down. FALSE when the handle names no TCP flow. */
+BOOLEAN
+WfpAbortStreamFlow(
+    _In_ UINT64 FlowId,
+    _Out_ PULONG64 EndpointId)
+{
+    PWFP_FLOW Flow;
+    PLIST_ENTRY Entry;
+    BOOLEAN Found = FALSE;
+    KIRQL OldIrql;
+
+    *EndpointId = 0;
+    KeAcquireSpinLock(&WfpLock, &OldIrql);
+    for (Entry = WfpFlows.Flink; Entry != &WfpFlows; Entry = Entry->Flink)
+    {
+        Flow = CONTAINING_RECORD(Entry, WFP_FLOW, Link);
+        if (Flow->Id == FlowId && Flow->Protocol == IPPROTO_TCP)
+        {
+            Flow->Aborted = TRUE;
+            *EndpointId = Flow->EndpointId;
+            Found = TRUE;
+            break;
+        }
+    }
+    KeReleaseSpinLock(&WfpLock, OldIrql);
+    return Found;
+}
+
+/* TRUE when a callout aborted the flow, possibly from the classify that just ran */
+static
+BOOLEAN
+WfpStreamFlowAborted(
+    _In_ UINT64 FlowId)
+{
+    PWFP_FLOW Flow;
+    PLIST_ENTRY Entry;
+    BOOLEAN Aborted = FALSE;
+    KIRQL OldIrql;
+
+    KeAcquireSpinLock(&WfpLock, &OldIrql);
+    for (Entry = WfpFlows.Flink; Entry != &WfpFlows; Entry = Entry->Flink)
+    {
+        Flow = CONTAINING_RECORD(Entry, WFP_FLOW, Link);
+        if (Flow->Id == FlowId)
+        {
+            Aborted = Flow->Aborted;
+            break;
+        }
+    }
+    KeReleaseSpinLock(&WfpLock, OldIrql);
+    return Aborted;
+}
+
 BOOLEAN
 NTAPI
 WfpShimClassifyStream(
@@ -1858,6 +1913,10 @@ WfpShimClassifyStream(
     if (!Found)
     {
         return TRUE;
+    }
+    if (Flow.Aborted)
+    {
+        return FALSE;
     }
 
     RtlZeroMemory(Values, sizeof(Values));
@@ -1907,7 +1966,8 @@ WfpShimClassifyStream(
         WfpDereferencePacket(Stream.Packet);
     }
     return ClassifyOut.actionType != FWP_ACTION_BLOCK &&
-           Stream.IoPacket.streamAction != FWPS_STREAM_ACTION_DROP_CONNECTION;
+           Stream.IoPacket.streamAction != FWPS_STREAM_ACTION_DROP_CONNECTION &&
+           !WfpStreamFlowAborted(Flow.Id);
 }
 
 BOOLEAN

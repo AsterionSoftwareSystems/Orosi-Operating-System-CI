@@ -32,6 +32,10 @@ function(orosi_c23_flag OUT_VAR)
         set(${OUT_VAR} "/std:clatest" PARENT_SCOPE)
     elseif(CMAKE_C_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
         set(${OUT_VAR} "/clang:-std=gnu23" PARENT_SCOPE)
+    elseif((CMAKE_C_COMPILER_ID MATCHES "Clang" AND CMAKE_C_COMPILER_VERSION VERSION_LESS 18)
+           OR (CMAKE_C_COMPILER_ID STREQUAL "GNU" AND CMAKE_C_COMPILER_VERSION VERSION_LESS 14))
+        # Before clang 18 and GCC 14 the C23 mode is spelled gnu2x.
+        set(${OUT_VAR} "-std=gnu2x" PARENT_SCOPE)
     else()
         set(${OUT_VAR} "-std=gnu23" PARENT_SCOPE)
     endif()
@@ -77,6 +81,20 @@ function(set_module_c_standard _module _standard)
     set_property(TARGET ${_module} PROPERTY C_STANDARD)
     set_property(TARGET ${_module} APPEND PROPERTY COMPILE_OPTIONS $<$<COMPILE_LANGUAGE:C>:${_flag}>)
     message(STATUS "C23: ${_module}")
+endfunction()
+
+# Per-source opt-in, for new C files inside a target that is not C23 as a whole:
+# set_source_c_standard(23 <file>...) compiles just those files with the C23 flag. Use it
+# instead of a raw -std= option, so every C23 file goes through the same flag and probe.
+function(set_source_c_standard _standard)
+    if(NOT _standard STREQUAL "23")
+        message(FATAL_ERROR "set_source_c_standard(${_standard}): only 23 is supported")
+    endif()
+    if(OROSI_C23_REQUIRED_MISSING)
+        message(FATAL_ERROR "set_source_c_standard: ${ARGN} ask for C23, but ${CMAKE_C_COMPILER_ID} ${CMAKE_C_COMPILER_VERSION} lacks the required C23 features: ${OROSI_C23_REQUIRED_MISSING}")
+    endif()
+    orosi_c23_flag(_flag)
+    set_property(SOURCE ${ARGN} APPEND PROPERTY COMPILE_OPTIONS ${_flag})
 endfunction()
 
 function(orosi_apply_c23_modules)

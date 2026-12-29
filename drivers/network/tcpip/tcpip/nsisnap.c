@@ -807,9 +807,10 @@ static NTSTATUS IfInfoFlushNeighboursV4(PIP_INTERFACE Interface)
     return STATUS_SUCCESS;
 }
 
-/* Applies an NSI neighbour table write. A create of an address that has an entry fails with
- * STATUS_DUPLICATE_OBJECTID (ERROR_OBJECT_ALREADY_EXISTS), a change or delete of one that has
- * none with STATUS_NOT_FOUND. Created and changed entries are permanent. */
+/* Applies an NSI neighbour table write. A create of an address that has a permanent entry fails
+ * with STATUS_DUPLICATE_OBJECTID (ERROR_OBJECT_ALREADY_EXISTS) and replaces a learned one; a
+ * change or delete of an address that has no entry fails with STATUS_NOT_FOUND. Created and
+ * changed entries are permanent. */
 NTSTATUS IfInfoIp4WriteNeighbour(const TI_IP4_NEIGHBOUR_WRITE *Write)
 {
     PIP_INTERFACE Interface;
@@ -843,8 +844,15 @@ NTSTATUS IfInfoIp4WriteNeighbour(const TI_IP4_NEIGHBOUR_WRITE *Write)
     switch (Write->Action)
     {
         case 1:
-            Status = NCE != NULL ? STATUS_DUPLICATE_OBJECTID
-                                 : IfInfoAddPermanentNeighbourV4(Interface, &Address, Write->PhysicalAddress);
+            /* As on Windows 11: a create replaces an entry that was learned, not one that was set */
+            if (NCE != NULL && (NCE->State & NUD_PERMANENT))
+            {
+                Status = STATUS_DUPLICATE_OBJECTID;
+                break;
+            }
+            if (NCE != NULL)
+                NBRemoveNeighbor(NCE);
+            Status = IfInfoAddPermanentNeighbourV4(Interface, &Address, Write->PhysicalAddress);
             break;
         case 0:
             if (NCE == NULL)

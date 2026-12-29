@@ -58,6 +58,12 @@ endif()
 
 target_sources(tcpip PRIVATE tcpip/nsiprov.c)
 target_sources(tcpip PRIVATE tlprov/tlprov.c tlprov/tlxport.c)
+# New kernel C in this tree is C23, while CMAKE_C_STANDARD at the top of the tree gives every
+# target C99. The rest of this driver stays as it is until it is modernized on its own terms, so
+# the standard is asked for, through the tree's own facility, on these two files alone.
+orosi_c23_flag(TLPROV_C23_FLAG)
+set_source_files_properties(tlprov/tlprov.c tlprov/tlxport.c
+                            PROPERTIES COMPILE_OPTIONS "${TLPROV_C23_FLAG}")
 
 # The transport-layer NPI contract itself is undocumented and lives in a no_std crate.
 if(ARCH STREQUAL "i386")

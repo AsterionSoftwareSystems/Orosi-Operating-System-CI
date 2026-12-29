@@ -8,6 +8,7 @@
 #include "precomp.h"
 #include <winsock2.h>
 #include <iphlpapi.h>
+#include <netioapi.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -342,6 +343,60 @@ static void TestRoute(DWORD Gateway)
     ok(Has("The route deletion failed:"), "second delete: %.400s\n", s_Run.Text);
 }
 
+/* Windows' route.exe stores the metric given on the command line as the route metric,
+ * and route print shows it plus the interface metric (metric 7 on an interface of 25 shows 32) */
+static void TestRouteMetric(DWORD Gateway)
+{
+    char Gw[16], Args[160], Line[256];
+    PMIB_IPFORWARD_TABLE2 Table = NULL;
+    MIB_IPINTERFACE_ROW If;
+    ULONG RouteMetric = 0, IfIndex = 0, i, Shown;
+    BOOL Found = FALSE;
+    const char *Last;
+
+    FormatIp(Gateway, Gw, sizeof(Gw));
+    RunTool("route", "delete 10.252.0.0");
+    _snprintf(Args, sizeof(Args) - 1, "add 10.252.0.0 mask 255.255.0.0 %s metric 7", Gw);
+    Args[sizeof(Args) - 1] = 0;
+    Expect("route", Args, 0);
+    ok(Has(" OK!"), "route add metric 7 printed no OK: %.400s\n", s_Run.Text);
+
+    ok(GetIpForwardTable2(AF_INET, &Table) == NO_ERROR, "GetIpForwardTable2 failed\n");
+    for (i = 0; Table && i < Table->NumEntries; i++)
+    {
+        if (Table->Table[i].DestinationPrefix.PrefixLength == 16 &&
+            Table->Table[i].DestinationPrefix.Prefix.Ipv4.sin_addr.s_addr == htonl(0x0afc0000))
+        {
+            Found = TRUE;
+            RouteMetric = Table->Table[i].Metric;
+            IfIndex = Table->Table[i].InterfaceIndex;
+            break;
+        }
+    }
+    if (Table)
+        FreeMibTable(Table);
+    ok(Found, "route add metric 7 made no 10.252.0.0/16 route\n");
+    if (!Found)
+        return;
+    ok(RouteMetric == 7, "route metric is %lu, expected 7\n", RouteMetric);
+
+    InitializeIpInterfaceEntry(&If);
+    If.Family = AF_INET;
+    If.InterfaceIndex = IfIndex;
+    ok(GetIpInterfaceEntry(&If) == NO_ERROR, "GetIpInterfaceEntry(%lu) failed\n", IfIndex);
+
+    Expect("route", "print -4 10.252.*", 0);
+    ok(FindLine("10.252.0.0", Line, sizeof(Line)), "route print does not list 10.252.0.0: %.600s\n", s_Run.Text);
+    while (strlen(Line) && (Line[strlen(Line) - 1] == '\r' || Line[strlen(Line) - 1] == ' '))
+        Line[strlen(Line) - 1] = 0;
+    Last = strrchr(Line, ' ');
+    Shown = Last ? strtoul(Last + 1, NULL, 10) : 0;
+    ok(Shown == 7 + If.Metric, "route print shows metric %lu, expected 7 + interface metric %lu: %s\n",
+       Shown, If.Metric, Line);
+
+    Expect("route", "delete 10.252.0.0", 0);
+}
+
 /* Best-effort removal of what an earlier, interrupted run may have left on a reused disk */
 static void Cleanup(DWORD IfAddr, DWORD IfMask)
 {
@@ -352,6 +407,7 @@ static void Cleanup(DWORD IfAddr, DWORD IfMask)
     Args[sizeof(Args) - 1] = 0;
     RunTool("arp", Args);
     RunTool("route", "delete 10.251.0.0");
+    RunTool("route", "delete 10.252.0.0");
 }
 
 START_TEST(netutil)
@@ -368,5 +424,6 @@ START_TEST(netutil)
     Cleanup(IfAddr, IfMask);
     TestArp(IfAddr, IfMask);
     TestRoute(Gateway);
+    TestRouteMetric(Gateway);
     Cleanup(IfAddr, IfMask);
 }

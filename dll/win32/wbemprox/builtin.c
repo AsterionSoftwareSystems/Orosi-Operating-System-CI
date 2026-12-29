@@ -551,8 +551,13 @@ static const struct column col_process[] =
     { L"ExecutablePath",  CIM_STRING|COL_FLAG_DYNAMIC },
     { L"Handle",          CIM_STRING|COL_FLAG_DYNAMIC|COL_FLAG_KEY },
     { L"Name",            CIM_STRING|COL_FLAG_DYNAMIC },
+#ifdef __REACTOS__
+    { L"ParentProcessId", CIM_UINT32 },
+    { L"ProcessId",       CIM_UINT32 },
+#else
     { L"ParentProcessID", CIM_UINT32 },
     { L"ProcessID",       CIM_UINT32 },
+#endif
     { L"ThreadCount",     CIM_UINT32 },
     { L"WorkingSetSize",  CIM_UINT64 },
     /* methods */
@@ -624,7 +629,11 @@ static const struct column col_service[] =
     { L"AcceptStop",    CIM_BOOLEAN },
     { L"DisplayName",   CIM_STRING|COL_FLAG_DYNAMIC },
     { L"Name",          CIM_STRING|COL_FLAG_DYNAMIC|COL_FLAG_KEY },
+#ifdef __REACTOS__
+    { L"ProcessId",     CIM_UINT32 },
+#else
     { L"ProcessID",     CIM_UINT32 },
+#endif
     { L"ServiceType",   CIM_STRING },
     { L"StartMode",     CIM_STRING },
     { L"State",         CIM_STRING },

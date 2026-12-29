@@ -73,6 +73,7 @@ static void test_shapes(void)
     DWORD i, err, count;
     void *key, *rw, *dyn, *stat;
     BYTE block[sizeof(struct nsi_ip_icmpstats_dynamic)];
+    BYTE over[sizeof(struct nsi_ip_icmpstats_dynamic) + 4];
 
     for (i = 0; i < ARRAYSIZE(Shapes); i++)
     {
@@ -117,11 +118,30 @@ static void test_shapes(void)
                                       s->DynamicSize ? block : NULL, s->DynamicSize,
                                       s->StaticSize ? block : NULL, s->StaticSize);
             ok(err == ERROR_SUCCESS, "get with the right sizes: %lu\n", err);
+            /* Windows accepts any dynamic buffer at least as large as the row: it writes the
+               length the row really has and leaves the rest untouched. A smaller one is refused. */
+            memset(over, 0xCC, sizeof(over));
             err = NsiGetAllParameters(1, s->Module, s->Table, keyptr, s->KeySize,
                                       s->RwSize ? block : NULL, s->RwSize,
-                                      block, s->DynamicSize + 4,
+                                      over, s->DynamicSize + 4,
                                       s->StaticSize ? block : NULL, s->StaticSize);
-            ok(err == ERROR_INVALID_PARAMETER, "get with a wrong dynamic size: %lu\n", err);
+            ok(err == ERROR_SUCCESS, "get with a larger dynamic size: %lu\n", err);
+            /* The row's contents are not compared against the get above: several of these tables are
+               live counters, so two reads differ for reasons that have nothing to do with the buffer
+               size. What is asserted is the size rule Windows follows - at least the row's length is
+               accepted, less is refused with the length error.
+               Windows also leaves the bytes past the row untouched. We zero them, because the proxy
+               reports no per-section length and the user-mode side copies back the whole size the
+               caller asked for. Not asserted, because we knowingly differ: card
+               nr-nsi-get-tail-untouched. No caller of ours reads past the row. */
+            if (s->DynamicSize >= 4)
+            {
+                err = NsiGetAllParameters(1, s->Module, s->Table, keyptr, s->KeySize,
+                                          s->RwSize ? block : NULL, s->RwSize,
+                                          block, s->DynamicSize - 4,
+                                          s->StaticSize ? block : NULL, s->StaticSize);
+                ok(err == ERROR_INSUFFICIENT_BUFFER, "get with a smaller dynamic size: %lu\n", err);
+            }
         }
         winetest_pop_context();
     }

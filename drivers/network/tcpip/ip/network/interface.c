@@ -44,6 +44,32 @@ static PIP_NTE NteFindAddress(
     return NULL;
 }
 
+ULONG IfInfoIp4OnLinkPrefixes(TI_IP4_ONLINK_PREFIX *Out, ULONG Max)
+{
+    PLIST_ENTRY Entry;
+    KIRQL OldIrql;
+    ULONG Count = 0;
+
+    TcpipAcquireSpinLock(&NetTableListLock, &OldIrql);
+    for (Entry = NetTableListHead.Flink; Entry != &NetTableListHead; Entry = Entry->Flink)
+    {
+        PIP_NTE Nte = CONTAINING_RECORD(Entry, IP_NTE, ListEntry);
+
+        if (Nte->Unicast.Type != IP_ADDRESS_V4 || Nte->Interface == NULL)
+            continue;
+        if (Count < Max)
+        {
+            Out[Count].Index = Nte->Interface->Index;
+            Out[Count].Address = Nte->Unicast.Address.IPv4Address;
+            Out[Count].Mask = Nte->Netmask.Address.IPv4Address;
+        }
+        Count++;
+    }
+    TcpipReleaseSpinLock(&NetTableListLock, OldIrql);
+
+    return Count;
+}
+
 static PIP_NTE NteFindPrefix(
     PIP_NTE Nte)
 {

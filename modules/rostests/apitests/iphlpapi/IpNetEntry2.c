@@ -36,6 +36,7 @@ static void TestDirectedBroadcast(DWORD IfIndex, DWORD IfAddr, DWORD IfMask)
 {
     static const BYTE Mac[6] = { 0x02, 0x00, 0x5e, 0x10, 0x20, 0x42 };
     static const BYTE AllOnes[6] = { 0xff, 0xff, 0xff, 0xff, 0xff, 0xff };
+    static const BYTE Written[6] = { 0x02, 0x00, 0x5e, 0x10, 0x5a, 0x77 };
     MIB_IPNET_ROW2 Row, Read;
     ULONG Host, Mask;
     DWORD Error;
@@ -65,6 +66,29 @@ static void TestDirectedBroadcast(DWORD IfIndex, DWORD IfAddr, DWORD IfMask)
                Read.PhysicalAddress[0], Read.PhysicalAddress[1], Read.PhysicalAddress[2],
                Read.PhysicalAddress[3], Read.PhysicalAddress[4], Read.PhysicalAddress[5]);
         }
+
+        /* A write to the entry once it exists is not derived: measured on Windows 11 26100, an
+           explicit hardware address written over a directed broadcast is stored as it was given. */
+        memcpy(Row.PhysicalAddress, Written, sizeof(Written));
+        Error = SetIpNetEntry2(&Row);
+        ok(Error == NO_ERROR, "SetIpNetEntry2 over the directed broadcast: %lu\n", Error);
+        if (Error == NO_ERROR)
+        {
+            memset(&Read, 0, sizeof(Read));
+            Read.InterfaceIndex = IfIndex;
+            Read.Address = Row.Address;
+            Error = GetIpNetEntry2(&Read);
+            ok(Error == NO_ERROR, "GetIpNetEntry2 after the write: %lu\n", Error);
+            if (Error == NO_ERROR)
+            {
+                ok(memcmp(Read.PhysicalAddress, Written, sizeof(Written)) == 0,
+                   "a write over the directed broadcast stored %02x-%02x-%02x-%02x-%02x-%02x, "
+                   "expected the address it was given\n",
+                   Read.PhysicalAddress[0], Read.PhysicalAddress[1], Read.PhysicalAddress[2],
+                   Read.PhysicalAddress[3], Read.PhysicalAddress[4], Read.PhysicalAddress[5]);
+            }
+        }
+        memcpy(Row.PhysicalAddress, Mac, sizeof(Mac));
         DeleteIpNetEntry2(&Row);
     }
 

@@ -127,5 +127,25 @@ if(NOT OROSI_STAGE STREQUAL "")
 endif()
 message(STATUS "Orosi build stage: '${OROSI_STAGE}'")
 
+# Kernel/product identity, one definition for every banner, dump and tool:
+# "Orosi NT Kernel - 5.0.1062.30 Beta 1 - AMD64". The build timestamp is the HEAD commit time
+# in UTC unless SOURCE_DATE_EPOCH is set, so the same commit always yields the same string.
+string(TOUPPER "${WINARCH}" OROSI_ARCH)
+set(OROSI_KERNEL_IDENTITY "Orosi NT Kernel - ${OROSI_VERSION_STR}${OROSI_STAGE_SUFFIX} - ${OROSI_ARCH}")
+include("${CMAKE_CURRENT_LIST_DIR}/orosi_identity.cmake")
+orosi_build_timestamp(OROSI_BUILD_TIMESTAMP "${REACTOS_SOURCE_DIR}")
+set(OROSI_COMMIT_SUFFIX "")
+if((EXISTS "${REACTOS_SOURCE_DIR}/.git") AND (NOT NO_REACTOS_BUILDNO) AND GIT_FOUND)
+    execute_process(
+        COMMAND "${GIT_EXECUTABLE}" diff-index --quiet HEAD --
+        WORKING_DIRECTORY ${REACTOS_SOURCE_DIR}
+        RESULT_VARIABLE _orosi_dirty
+    )
+    if(NOT _orosi_dirty EQUAL 0)
+        set(OROSI_COMMIT_SUFFIX "-dirty")
+    endif()
+endif()
+message(STATUS "Orosi identity: ${OROSI_KERNEL_IDENTITY} (${OROSI_BUILD_TIMESTAMP})")
+
 configure_file(sdk/include/reactos/version.h.cmake ${REACTOS_BINARY_DIR}/sdk/include/reactos/version.h)
 configure_file(sdk/include/reactos/buildno.h.cmake ${REACTOS_BINARY_DIR}/sdk/include/reactos/buildno.h)

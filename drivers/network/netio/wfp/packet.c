@@ -978,7 +978,9 @@ FwpsCopyStreamDataToBuffer0(
    bytes, from the data offset on. A copy, not a reference: a callout that takes data out of the
    stream keeps the clone after the classify that indicated the data has returned, and the stack
    frees what it indicated then. The NBL's ProtocolReserved[0] points at the clone that owns the
-   NBL, its MDL and the bytes, so FwpsDiscardClonedStreamData0 refuses an NBL it did not make. */
+   NBL, its MDL and the bytes, so FwpsDiscardClonedStreamData0 refuses an NBL it did not make.
+   Given both a list pool and a net buffer pool, the list and its net buffer come from each, as the
+   call documents; otherwise the list, with its net buffer, comes from the given or the engine's pool. */
 
 #define WFP_STREAM_CLONE_MAGIC 0x6e6c4353
 
@@ -987,6 +989,7 @@ typedef struct _WFP_STREAM_CLONE
     ULONG Magic;
     PMDL Mdl;
     PNET_BUFFER_LIST NetBufferList;
+    PNET_BUFFER NetBuffer;      /* from the caller's net buffer pool, or NULL */
 } WFP_STREAM_CLONE, *PWFP_STREAM_CLONE;
 
 NTSTATUS
@@ -1002,8 +1005,6 @@ FwpsCloneStreamData0(
     NDIS_HANDLE Pool;
     SIZE_T Length, Copied = 0;
     PVOID Bytes;
-
-    UNREFERENCED_PARAMETER(netBufferPoolHandle);
 
     if (netBufferListChain == NULL)
     {
@@ -1046,7 +1047,31 @@ FwpsCloneStreamData0(
     }
     MmBuildMdlForNonPagedPool(Clone->Mdl);
 
-    Clone->NetBufferList = NdisAllocateNetBufferAndNetBufferList(Pool, 0, 0, Clone->Mdl, 0, Length);
+    if (netBufferListPoolHandle != NULL && netBufferPoolHandle != NULL)
+    {
+        Clone->NetBufferList = NdisAllocateNetBufferList(netBufferListPoolHandle, 0, 0);
+        Clone->NetBuffer = NdisAllocateNetBuffer(netBufferPoolHandle, Clone->Mdl, 0, Length);
+        if (Clone->NetBufferList != NULL && Clone->NetBuffer != NULL)
+        {
+            NET_BUFFER_LIST_FIRST_NB(Clone->NetBufferList) = Clone->NetBuffer;
+        }
+        else
+        {
+            if (Clone->NetBuffer != NULL)
+            {
+                NdisFreeNetBuffer(Clone->NetBuffer);
+            }
+            if (Clone->NetBufferList != NULL)
+            {
+                NdisFreeNetBufferList(Clone->NetBufferList);
+            }
+            Clone->NetBufferList = NULL;
+        }
+    }
+    else
+    {
+        Clone->NetBufferList = NdisAllocateNetBufferAndNetBufferList(Pool, 0, 0, Clone->Mdl, 0, Length);
+    }
     if (Clone->NetBufferList == NULL)
     {
         IoFreeMdl(Clone->Mdl);
@@ -1087,6 +1112,11 @@ FwpsDiscardClonedStreamData0(
         Clone->Magic = 0;
         NetBufferList->ProtocolReserved[0] = NULL;
         NET_BUFFER_LIST_NEXT_NBL(NetBufferList) = NULL;
+        if (Clone->NetBuffer != NULL)
+        {
+            NET_BUFFER_LIST_FIRST_NB(NetBufferList) = NULL;
+            NdisFreeNetBuffer(Clone->NetBuffer);
+        }
         NdisFreeNetBufferList(NetBufferList);
         IoFreeMdl(Clone->Mdl);
         ExFreePoolWithTag(Clone, WFP_TAG);

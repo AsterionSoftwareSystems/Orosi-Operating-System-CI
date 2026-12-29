@@ -87,7 +87,9 @@ LibTCPEmptyQueue(PCONNECTION_ENDPOINT Connection)
 
         ExFreeToNPagedLookasideList(&QueueEntryLookasideList, qp);
     }
+    LockObject(Connection);
     Connection->WfpInjectedBytes = 0;
+    UnlockObject(Connection);
 
     DereferenceObject(Connection);
 }
@@ -1367,6 +1369,16 @@ LibTCPAbortCallback(void *arg)
         return;
     }
 
+    if (pcb->state == LISTEN)
+    {
+        /* tcp_abort and tcp_abandon both forbid a listening pcb: it is on the listen list, and
+           taking it off the active list would corrupt that one. No flow of the filter engine
+           names a listening endpoint, so no callout reaches this; a wrong flow id must not
+           either, and neither must an abortive disconnect of a listening endpoint. */
+        msg->Output.Shutdown.Error = ERR_CLSD;
+        return;
+    }
+
     if (!Connection->SendShutdown && pcb->state == ESTABLISHED)
     {
         WfpShimClassifyStream(Connection->WfpEndpointId,
@@ -1382,6 +1394,8 @@ LibTCPAbortCallback(void *arg)
     Connection->StatConnecting = FALSE;
     Connection->StatEstablished = FALSE;
 
+    /* the waiting injections fail here, they are not sent: nothing a callout injected before the
+       abort reaches the peer afterwards */
     LibTCPStreamInjectFlush(Connection);
 
     Connection->SocketContext = NULL;

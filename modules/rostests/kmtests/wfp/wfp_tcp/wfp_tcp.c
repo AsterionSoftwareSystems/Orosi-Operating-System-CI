@@ -85,10 +85,12 @@ static volatile LONG FlowDeleteCount;
 static volatile LONG FlowCount;
 static UINT16 ClientPort;
 static UINT64 FlowHandles[2];
-static NDIS_HANDLE OwnListPool, OwnBufferPool;
+static NDIS_HANDLE OwnListPool, OwnBufferPool, OwnDataPool;
 static HANDLE InjectionHandle;
 static volatile LONG InjectArmed, Absorbed, SelfSeen, Completed;
 static NTSTATUS InjectStatus[2], CompleteStatus[2];
+static volatile LONG BigArmed, BigCompleted;
+static NTSTATUS BigStatus = STATUS_UNSUCCESSFUL, BigCompleteStatus = STATUS_UNSUCCESSFUL;
 static volatile LONG AbortArmed, AbortCalls;
 static NTSTATUS AbortStatus, StaleAbortStatus;
 
@@ -393,6 +395,113 @@ TakeForInjection(
     return TRUE;
 }
 
+#define WFPTCP_BIG_BYTES (1024 * 1024)
+#define WFPTCP_BIG_TAG 'gBfW'
+
+static
+VOID
+NTAPI
+BigInjectComplete(
+    _In_ VOID *Context,
+    _Inout_ NET_BUFFER_LIST *NetBufferList,
+    _In_ BOOLEAN DispatchLevel)
+{
+    PMDL Mdl = Context;
+    PVOID Buffer = MmGetMdlVirtualAddress(Mdl);
+
+    UNREFERENCED_PARAMETER(DispatchLevel);
+
+    BigCompleteStatus = NET_BUFFER_LIST_STATUS(NetBufferList);
+    FwpsFreeNetBufferList0(NetBufferList);
+    IoFreeMdl(Mdl);
+    ExFreePoolWithTag(Buffer, WFPTCP_BIG_TAG);
+    InterlockedIncrement(&BigCompleted);
+}
+
+/* While armed: when "BOUND001" is sent, inject a megabyte into the same connection's receive
+   stream, which is more than a reader can be made to hold, and let the eight bytes themselves
+   through. A proxying callout that injects faster than its application reads does this. */
+static
+BOOLEAN
+InjectTooMuch(
+    _In_ const FWPS_INCOMING_METADATA_VALUES0 *Metadata,
+    _Inout_opt_ FWPS_STREAM_CALLOUT_IO_PACKET0 *Packet,
+    _Inout_ FWPS_CLASSIFY_OUT0 *ClassifyOut)
+{
+    FWPS_STREAM_DATA0 *Data = Packet != NULL ? Packet->streamData : NULL;
+    NET_BUFFER_LIST *NetBufferList = NULL;
+    UCHAR Bytes[8];
+    SIZE_T Copied = 0;
+    PVOID Buffer;
+    PMDL Mdl;
+    NTSTATUS Status;
+
+    if (Data == NULL || !(Data->flags & FWPS_STREAM_FLAG_SEND) || Data->dataLength != sizeof(Bytes))
+    {
+        return FALSE;
+    }
+    FwpsCopyStreamDataToBuffer0(Data, Bytes, sizeof(Bytes), &Copied);
+    if (Copied != sizeof(Bytes) || !RtlEqualMemory(Bytes, "BOUND001", sizeof(Bytes)))
+    {
+        return FALSE;
+    }
+    if (InterlockedCompareExchange(&BigArmed, 2, 1) != 1)
+    {
+        return FALSE;
+    }
+
+    ClassifyOut->actionType = FWP_ACTION_CONTINUE;
+    Buffer = ExAllocatePoolWithTag(NonPagedPoolNx, WFPTCP_BIG_BYTES, WFPTCP_BIG_TAG);
+    if (Buffer == NULL)
+    {
+        BigStatus = STATUS_INSUFFICIENT_RESOURCES;
+        InterlockedIncrement(&BigCompleted);
+        return TRUE;
+    }
+    RtlFillMemory(Buffer, WFPTCP_BIG_BYTES, 'B');
+    Mdl = IoAllocateMdl(Buffer, WFPTCP_BIG_BYTES, FALSE, FALSE, NULL);
+    if (Mdl == NULL)
+    {
+        ExFreePoolWithTag(Buffer, WFPTCP_BIG_TAG);
+        BigStatus = STATUS_INSUFFICIENT_RESOURCES;
+        InterlockedIncrement(&BigCompleted);
+        return TRUE;
+    }
+    MmBuildMdlForNonPagedPool(Mdl);
+
+    Status = FwpsAllocateNetBufferAndNetBufferList0(OwnDataPool, 0, 0, Mdl, 0, WFPTCP_BIG_BYTES, &NetBufferList);
+    if (NT_SUCCESS(Status))
+    {
+        Status = FwpsStreamInjectAsync0(InjectionHandle,
+                                        NULL,
+                                        0,
+                                        Metadata->flowHandle,
+                                        StreamCalloutId,
+                                        FWPS_LAYER_STREAM_V4,
+                                        FWPS_STREAM_FLAG_RECEIVE,
+                                        NetBufferList,
+                                        WFPTCP_BIG_BYTES,
+                                        BigInjectComplete,
+                                        Mdl);
+        if (!NT_SUCCESS(Status))
+        {
+            /* the call took nothing: the list, and what it points at, are still the callout's */
+            FwpsFreeNetBufferList0(NetBufferList);
+            IoFreeMdl(Mdl);
+            ExFreePoolWithTag(Buffer, WFPTCP_BIG_TAG);
+            InterlockedIncrement(&BigCompleted);
+        }
+    }
+    else
+    {
+        IoFreeMdl(Mdl);
+        ExFreePoolWithTag(Buffer, WFPTCP_BIG_TAG);
+        InterlockedIncrement(&BigCompleted);
+    }
+    BigStatus = Status;
+    return TRUE;
+}
+
 /* While armed: abort the flow that sends "ABORT001", and abort a flow handle that names no flow */
 static
 BOOLEAN
@@ -442,6 +551,10 @@ StreamClassify(
     UNREFERENCED_PARAMETER(ClassifyContext);
 
     if (InjectArmed && TakeForInjection(Metadata, Packet, ClassifyOut))
+    {
+        return;
+    }
+    if (BigArmed && InjectTooMuch(Metadata, Packet, ClassifyOut))
     {
         return;
     }
@@ -637,6 +750,9 @@ TestSetup(
     ListPool.fAllocateNetBuffer = FALSE;
     ListPool.PoolTag = 'lTfW';
     OwnListPool = NdisAllocateNetBufferListPool(NULL, &ListPool);
+    ListPool.fAllocateNetBuffer = TRUE;
+    ListPool.PoolTag = 'dTfW';
+    OwnDataPool = NdisAllocateNetBufferListPool(NULL, &ListPool);
     RtlZeroMemory(&BufferPool, sizeof(BufferPool));
     BufferPool.Header.Type = NDIS_OBJECT_TYPE_DEFAULT;
     BufferPool.Header.Revision = NET_BUFFER_POOL_PARAMETERS_REVISION_1;
@@ -868,8 +984,37 @@ TestInjected(VOID)
     ok_eq_long(Completed, 2L);
     ok_eq_hex(CompleteStatus[0], STATUS_SUCCESS);
     ok_eq_hex(CompleteStatus[1], STATUS_SUCCESS);
-    /* whether Windows indicates the injected bytes to the injecting callout again is not measured */
-    trace("injected data indicated again to the injecting callout: %ld times\n", SelfSeen);
+    /* measured on Win11 26100: injected stream data is not indicated to the injecting callout */
+    ok_eq_long(SelfSeen, 0L);
+    EventCount = 0;
+}
+
+static
+VOID
+TestArmBig(VOID)
+{
+    EventCount = 0;
+    InterlockedExchange(&BigArmed, 1);
+}
+
+static
+VOID
+TestBigInjected(VOID)
+{
+    LARGE_INTEGER Delay;
+    ULONG Tries;
+
+    Delay.QuadPart = -10 * 1000 * 10;
+    for (Tries = 0; Tries < 600 && BigCompleted == 0; Tries++)
+    {
+        KeDelayExecutionThread(KernelMode, FALSE, &Delay);
+    }
+    ok_eq_long(InterlockedExchange(&BigArmed, 0), 2L);
+    ok_eq_long(BigCompleted, 1L);
+    ok_eq_hex(BigStatus, STATUS_SUCCESS);
+    /* ASSUMPTION: a receive injection larger than what the stack will hold for the reader is
+       refused instead of queued without a bound; the bound of Windows itself is not measured */
+    ok_eq_hex(BigCompleteStatus, STATUS_INSUFFICIENT_RESOURCES);
     EventCount = 0;
 }
 
@@ -963,6 +1108,11 @@ TestTeardown(VOID)
         NdisFreeNetBufferListPool(OwnListPool);
         OwnListPool = NULL;
     }
+    if (OwnDataPool != NULL)
+    {
+        NdisFreeNetBufferListPool(OwnDataPool);
+        OwnDataPool = NULL;
+    }
     if (OwnBufferPool != NULL)
     {
         NdisFreeNetBufferPool(OwnBufferPool);
@@ -1039,6 +1189,14 @@ TestMessageHandler(
 
         case IOCTL_WFPTCP_INJECTED:
             TestInjected();
+            break;
+
+        case IOCTL_WFPTCP_ARM_BIG:
+            TestArmBig();
+            break;
+
+        case IOCTL_WFPTCP_BIG_DONE:
+            TestBigInjected();
             break;
 
         case IOCTL_WFPTCP_ARM_ABORT:

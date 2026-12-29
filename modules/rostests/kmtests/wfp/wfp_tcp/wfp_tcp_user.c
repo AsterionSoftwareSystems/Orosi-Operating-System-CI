@@ -173,6 +173,18 @@ START_TEST(WfpTcp)
     Error = KmtSendToDriver(IOCTL_WFPTCP_INJECTED);
     ok_eq_int(Error, ERROR_SUCCESS);
 
+    /* the driver answers this one with a megabyte injected towards the server: it must be refused,
+       and the eight bytes themselves must still arrive */
+    Error = KmtSendToDriver(IOCTL_WFPTCP_ARM_BIG);
+    ok_eq_int(Error, ERROR_SUCCESS);
+    if (Server != INVALID_SOCKET)
+    {
+        Send(Client, "BOUND001");
+        Receive(Server, "BOUND001");
+    }
+    Error = KmtSendToDriver(IOCTL_WFPTCP_BIG_DONE);
+    ok_eq_int(Error, ERROR_SUCCESS);
+
     if (Server != INVALID_SOCKET)
     {
         ok(shutdown(Client, SD_SEND) == 0, "shutdown failed: %d\n", WSAGetLastError());

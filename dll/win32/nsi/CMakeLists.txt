@@ -1,15 +1,13 @@
 spec2def(nsi.dll nsi.spec ADD_IMPORTLIB)
 
-include_directories(${REACTOS_SOURCE_DIR}/sdk/lib/tdilib)
-
 add_library(nsi MODULE
     nsi.c
-    nsi_reactos.c
+    nsi_overlay.c
     ${CMAKE_CURRENT_BINARY_DIR}/nsi_stubs.c
     ${CMAKE_CURRENT_BINARY_DIR}/nsi.def)
 
 set_module_type(nsi win32dll)
-target_link_libraries(nsi iphlpapi_native uuid wine tdilib)
+target_link_libraries(nsi uuid wine)
 # NsiSetAllParameters: the argument checks and the request layout (nsi-rs), no_std Rust, no heap,
 # panic-free (FORBID_PANIC). Same options and defaults as the NSI write path in netio and tcpip
 # (amd64 by default, i386 with -DLIBERNT_ENABLE_LRM_RS=ON, -DLIBERNT_NETIO_RUST decides alone);

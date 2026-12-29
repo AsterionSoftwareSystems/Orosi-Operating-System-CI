@@ -27,7 +27,7 @@
 #include "wine/nsi.h"
 #include "wine/debug.h"
 #ifdef __REACTOS__
-#include "nsi_reactos.h"
+#include "nsi_overlay.h"
 #endif
 
 WINE_DEFAULT_DEBUG_CHANNEL(nsi);
@@ -41,14 +41,8 @@ BOOL WINAPI DllMain(HINSTANCE hinst, DWORD reason, void *reserved)
     {
         case DLL_PROCESS_ATTACH:
             DisableThreadLibraryCalls( hinst );
-#ifdef __REACTOS__
-            if (!nsi_reactos_init()) return FALSE;
-#endif
             break;
         case DLL_PROCESS_DETACH:
-#ifdef __REACTOS__
-            if (!reserved) nsi_reactos_cleanup();
-#endif
             if (nsi_device != INVALID_HANDLE_VALUE) CloseHandle( nsi_device );
             if (nsi_device_async != INVALID_HANDLE_VALUE) CloseHandle( nsi_device_async );
             break;
@@ -129,10 +123,6 @@ DWORD WINAPI NsiCancelChangeNotification( OVERLAPPED *ovr )
 {
     DWORD err = ERROR_SUCCESS;
 
-#ifdef __REACTOS__
-    if (nsi_reactos_cancel_change_notification( ovr ) == ERROR_SUCCESS) return ERROR_SUCCESS;
-#endif
-
     TRACE( "%p.\n", ovr );
 
     if (!ovr) return ERROR_NOT_FOUND;
@@ -181,9 +171,6 @@ DWORD WINAPI NsiEnumerateObjectsAllParametersEx( struct nsi_enumerate_all_ex *pa
     struct nsiproxy_enumerate_all in;
     BYTE *out, *ptr;
 
-#ifdef __REACTOS__
-    if (!nsi_reactos_use_device( params->module, params->table )) return nsi_reactos_enumerate_all( params );
-#endif
     device = get_nsi_device( FALSE );
     if (device == INVALID_HANDLE_VALUE) return GetLastError();
 
@@ -218,7 +205,7 @@ DWORD WINAPI NsiEnumerateObjectsAllParametersEx( struct nsi_enumerate_all_ex *pa
         ptr += params->dynamic_size * in.count;
         if (params->static_size) memcpy( params->static_data, ptr, params->static_size * copied );
 #ifdef __REACTOS__
-        nsi_reactos_overlay_rows( params->module, params->table, params->key_size ? params->key_data : NULL,
+        nsi_overlay_rows( params->module, params->table, params->key_size ? params->key_data : NULL,
                                   params->rw_size ? params->rw_data : NULL,
                                   params->static_size ? params->static_data : NULL, copied );
 #endif
@@ -265,7 +252,7 @@ DWORD WINAPI NsiGetAllParameters( DWORD unk, const NPI_MODULEID *module, DWORD t
     return NsiGetAllParametersEx( &params );
 }
 
-DWORD WINAPI NsiGetAllParametersEx( struct nsi_get_all_parameters_ex *params )
+DWORD nsi_device_get_all_parameters( struct nsi_get_all_parameters_ex *params )
 {
     HANDLE device;
     struct nsiproxy_get_all_parameters *in;
@@ -274,9 +261,6 @@ DWORD WINAPI NsiGetAllParametersEx( struct nsi_get_all_parameters_ex *params )
     DWORD err = ERROR_SUCCESS;
     BYTE *out, *ptr;
 
-#ifdef __REACTOS__
-    if (!nsi_reactos_use_device( params->module, params->table )) return nsi_reactos_get_all( params );
-#endif
     device = get_nsi_device( FALSE );
     if (device == INVALID_HANDLE_VALUE) return GetLastError();
 
@@ -307,10 +291,6 @@ DWORD WINAPI NsiGetAllParametersEx( struct nsi_get_all_parameters_ex *params )
         if (params->dynamic_size) memcpy( params->dynamic_data, ptr, params->dynamic_size );
         ptr += params->dynamic_size;
         if (params->static_size) memcpy( params->static_data, ptr, params->static_size );
-#ifdef __REACTOS__
-        nsi_reactos_overlay_rows( params->module, params->table, params->key, params->rw_size ? params->rw_data : NULL,
-                                  params->static_size ? params->static_data : NULL, 1 );
-#endif
     }
 
 err:
@@ -372,6 +352,18 @@ DWORD WINAPI NsiSetAllParameters( DWORD store, DWORD action, const NPI_MODULEID 
 #endif
 }
 
+DWORD WINAPI NsiGetAllParametersEx( struct nsi_get_all_parameters_ex *params )
+{
+    DWORD err = nsi_device_get_all_parameters( params );
+
+#ifdef __REACTOS__
+    if (!err)
+        nsi_overlay_rows( params->module, params->table, params->key, params->rw_size ? params->rw_data : NULL,
+                          params->static_size ? params->static_data : NULL, 1 );
+#endif
+    return err;
+}
+
 DWORD WINAPI NsiGetParameter( DWORD unk, const NPI_MODULEID *module, DWORD table, const void *key, DWORD key_size,
                               DWORD param_type, void *data, DWORD data_size, DWORD data_offset )
 {
@@ -403,8 +395,7 @@ DWORD WINAPI NsiGetParameterEx( struct nsi_get_parameter_ex *params )
     DWORD err = ERROR_SUCCESS;
 
 #ifdef __REACTOS__
-    if (!nsi_reactos_use_device( params->module, params->table )) return nsi_reactos_get_parameter( params );
-    if (nsi_reactos_parameter_needs_overlay( params )) return nsi_reactos_device_get_parameter( params );
+    if (nsi_overlay_parameter_needs_overlay( params )) return nsi_overlay_get_parameter( params );
 #endif
     device = get_nsi_device( FALSE );
     if (device == INVALID_HANDLE_VALUE) return GetLastError();
@@ -454,9 +445,6 @@ DWORD WINAPI NsiRequestChangeNotificationEx( struct nsi_request_change_notificat
 
     if (params->unk) FIXME( "unknown parameter %#lx.\n", params->unk );
 
-#ifdef __REACTOS__
-    if (!nsi_reactos_use_device( params->module, params->table )) return nsi_reactos_request_change_notification( params );
-#endif
     device = get_nsi_device( TRUE );
     if (device == INVALID_HANDLE_VALUE) return GetLastError();
 

@@ -14,6 +14,7 @@ list(APPEND SOURCE
     InitializeIpInterfaceEntry.c
     IpNetEntry.c
     IpReleaseRenew.c
+    IpStatistics.c
     loopback_alias.c
     NetioTables.c
     NotifyIpInterfaceChange.c

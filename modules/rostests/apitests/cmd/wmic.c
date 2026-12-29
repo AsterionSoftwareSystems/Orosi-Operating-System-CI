@@ -302,13 +302,33 @@ static BOOL RunWmicFile(const char *Args, char **Bytes, DWORD *Size)
     return *Bytes != NULL;
 }
 
-static void CheckBytes(const char *Name, const char *Bytes, DWORD Size, const char *Expected)
+static void CheckBytesLength(const char *Name, const char *Bytes, DWORD Size, const char *Expected, DWORD Length)
 {
-    DWORD i, Length = (DWORD)strlen(Expected);
+    DWORD i;
 
     for (i = 0; i < Size && i < Length && Bytes[i] == Expected[i]; i++);
     ok(Size == Length && i == Length, "%s: %lu bytes, expected %lu; they differ at byte %lu (0x%02x, expected 0x%02x)\n",
        Name, Size, Length, i, i < Size ? (BYTE)Bytes[i] : 0, i < Length ? (BYTE)Expected[i] : 0);
+}
+
+static void CheckBytes(const char *Name, const char *Bytes, DWORD Size, const char *Expected)
+{
+    CheckBytesLength(Name, Bytes, Size, Expected, (DWORD)strlen(Expected));
+}
+
+/* get /format:csv with no instance, written to a file, as on Windows 11 26100: the notice as
+   single-byte text ending with CR CR LF, then CR LF and "Node," as UTF-16 with no byte order mark */
+static void TestCsvNoInstanceFile(void)
+{
+    static const char Expected[] = "No Instance(s) Available.\r\r\n"
+                                   "\r\0\n\0N\0o\0d\0e\0,\0";
+    char *Bytes;
+    DWORD Size;
+
+    if (!RunWmicFile("process where \"name='no-such.exe'\" get name /format:csv", &Bytes, &Size))
+        return;
+    CheckBytesLength("csv file, no instance", Bytes, Size, Expected, sizeof(Expected) - 1);
+    free(Bytes);
 }
 
 /* call writes to a file as on Windows 11 26100: single-byte text with no byte order mark, and the
@@ -354,5 +374,6 @@ START_TEST(wmic)
     TestTable();
     TestInvalidQuery();
     TestCallFile();
+    TestCsvNoInstanceFile();
     TestCreate();
 }

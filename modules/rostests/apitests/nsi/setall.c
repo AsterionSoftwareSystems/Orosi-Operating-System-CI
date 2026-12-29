@@ -202,7 +202,7 @@ ReadRouteMetric(const struct nsi_ipv4_forward_key *Key)
 
 /* The IPv4 route table through NSI, with the actions Windows uses: 1 creates, 0 changes, 3 deletes */
 static void
-TestIpv4Forward(void)
+TestIpv4Forward(IN_ADDR *Gateway, NET_LUID *Luid)
 {
     struct nsi_ipv4_forward_key *Keys = NULL, Key;
     struct nsi_ip_forward_rw *Rws = NULL, Rw;
@@ -231,6 +231,8 @@ TestIpv4Forward(void)
         skip("ipv4.forward: no default route\n");
         return;
     }
+    *Gateway = Key.next_hop;
+    *Luid = Key.luid;
     /* 10.213.0.0/16 through the default gateway */
     Key.prefix.S_un.S_addr = Be32(0x0ad50000);
     Key.prefix_len = 16;
@@ -268,25 +270,97 @@ TestIpv4Forward(void)
     ok(ReadRouteMetric(&Key) == ~0u, "ipv4.forward: route still there after delete\n");
     Error = GetIpForwardEntry2(&Row);
     ok(Error == ERROR_NOT_FOUND, "ipv4.forward: GetIpForwardEntry2 after delete: %lu\n", Error);
+    /* Windows: a delete or a change of a missing route fails with ERROR_NOT_FOUND */
     Error = SetAction(3, &NPI_MS_IPV4_MODULEID, NSI_IP_FORWARD_TABLE, &Key, sizeof(Key), NULL, 0);
-    ok(Error != ERROR_SUCCESS, "ipv4.forward: delete of a missing route succeeded\n");
+    ok(Error == ERROR_NOT_FOUND, "ipv4.forward: delete of a missing route: %lu\n", Error);
     Error = SetAction(0, &NPI_MS_IPV4_MODULEID, NSI_IP_FORWARD_TABLE, &Key, sizeof(Key), &Rw, sizeof(Rw));
-    ok(Error != ERROR_SUCCESS, "ipv4.forward: set of a missing route succeeded\n");
+    ok(Error == ERROR_NOT_FOUND, "ipv4.forward: set of a missing route: %lu\n", Error);
+}
+
+/* The state and the first physical address byte that differs from 02-00-5e-10-20 of the
+   IPv4 neighbour entry named by Key; State 0 when there is none */
+static BYTE
+ReadNeighbour(const struct nsi_ipv4_neighbour_key *Key, ULONG *State)
+{
+    struct nsi_ip_neighbour_rw Rw;
+    struct nsi_ip_neighbour_dynamic Dynamic;
+
+    *State = 0;
+    if (NsiGetAllParameters(1, &NPI_MS_IPV4_MODULEID, NSI_IP_NEIGHBOUR_TABLE, Key, sizeof(*Key), &Rw, sizeof(Rw),
+                            &Dynamic, sizeof(Dynamic), NULL, 0) != ERROR_SUCCESS)
+        return 0;
+    *State = Dynamic.state;
+    return Rw.phys_addr[5];
+}
+
+/* The IPv4 neighbour table through NSI: 1 creates a permanent entry, 0 changes it, 3 deletes it,
+   4 flushes the interface (its key is the interface LUID alone) */
+static void
+TestIpv4Neighbour(IN_ADDR Gateway, NET_LUID Luid)
+{
+    static const BYTE Mac[6] = { 0x02, 0x00, 0x5e, 0x10, 0x20, 0x31 };
+    struct nsi_ipv4_neighbour_key Key;
+    struct nsi_ip_neighbour_rw Rw;
+    ULONG State;
+    DWORD Error;
+
+    memset(&Key, 0, sizeof(Key));
+    Key.luid = Key.luid2 = Luid;
+    /* .203 on the gateway's /24 */
+    Key.addr.S_un.S_addr = (Gateway.S_un.S_addr & 0x00ffffff) | 0xcb000000;
+    memset(&Rw, 0, sizeof(Rw));
+    memcpy(Rw.phys_addr, Mac, sizeof(Mac));
+    ReadNeighbour(&Key, &State);
+    ok(State == 0, "ipv4.neighbour: an entry exists before the test, state %lu\n", State);
+
+    Error = SetAction(1, &NPI_MS_IPV4_MODULEID, NSI_IP_NEIGHBOUR_TABLE, &Key, sizeof(Key), &Rw, sizeof(Rw));
+    ok(Error == ERROR_SUCCESS, "ipv4.neighbour: create: %lu\n", Error);
+    ok(ReadNeighbour(&Key, &State) == 0x31, "ipv4.neighbour: wrong physical address after create\n");
+    ok(State == NlnsPermanent, "ipv4.neighbour: state %lu after create\n", State);
+    Error = SetAction(1, &NPI_MS_IPV4_MODULEID, NSI_IP_NEIGHBOUR_TABLE, &Key, sizeof(Key), &Rw, sizeof(Rw));
+    ok(Error == ERROR_OBJECT_ALREADY_EXISTS, "ipv4.neighbour: create again: %lu\n", Error);
+
+    Rw.phys_addr[5] = 0x32;
+    Error = SetAction(0, &NPI_MS_IPV4_MODULEID, NSI_IP_NEIGHBOUR_TABLE, &Key, sizeof(Key), &Rw, sizeof(Rw));
+    ok(Error == ERROR_SUCCESS, "ipv4.neighbour: set: %lu\n", Error);
+    ok(ReadNeighbour(&Key, &State) == 0x32, "ipv4.neighbour: physical address not changed by set\n");
+
+    Error = SetAction(3, &NPI_MS_IPV4_MODULEID, NSI_IP_NEIGHBOUR_TABLE, &Key, sizeof(Key), NULL, 0);
+    ok(Error == ERROR_SUCCESS, "ipv4.neighbour: delete: %lu\n", Error);
+    ReadNeighbour(&Key, &State);
+    ok(State == 0, "ipv4.neighbour: entry still there after delete, state %lu\n", State);
+    Error = SetAction(3, &NPI_MS_IPV4_MODULEID, NSI_IP_NEIGHBOUR_TABLE, &Key, sizeof(Key), NULL, 0);
+    ok(Error == ERROR_NOT_FOUND, "ipv4.neighbour: delete of a missing entry: %lu\n", Error);
+
+    Error = SetAction(1, &NPI_MS_IPV4_MODULEID, NSI_IP_NEIGHBOUR_TABLE, &Key, sizeof(Key), &Rw, sizeof(Rw));
+    ok(Error == ERROR_SUCCESS, "ipv4.neighbour: create before the flush: %lu\n", Error);
+    Error = SetAction(4, &NPI_MS_IPV4_MODULEID, NSI_IP_NEIGHBOUR_TABLE, &Luid, sizeof(Luid), NULL, 0);
+    ok(Error == ERROR_SUCCESS, "ipv4.neighbour: flush: %lu\n", Error);
+    ReadNeighbour(&Key, &State);
+    ok(State == 0, "ipv4.neighbour: entry still there after the flush, state %lu\n", State);
 }
 
 START_TEST(setall)
 {
-    struct nsi_ipv4_neighbour_key Key;
-    struct nsi_ip_neighbour_rw Rw;
+    struct nsi_ipv6_forward_key Key;
+    struct nsi_ip_forward_rw Rw;
+    IN_ADDR Gateway;
+    NET_LUID Luid;
     DWORD Error;
 
     TestFamily(AF_INET, &NPI_MS_IPV4_MODULEID, "ipv4", 576);
     TestFamily(AF_INET6, &NPI_MS_IPV6_MODULEID, "ipv6", 1280);
-    TestIpv4Forward();
+    Gateway.S_un.S_addr = 0;
+    Luid.Value = 0;
+    TestIpv4Forward(&Gateway, &Luid);
+    if (Luid.Value)
+        TestIpv4Neighbour(Gateway, Luid);
+    else
+        skip("ipv4.neighbour: no interface with a default route\n");
 
     /* A table without a write path */
     memset(&Key, 0, sizeof(Key));
     memset(&Rw, 0, sizeof(Rw));
-    Error = SetRw(&NPI_MS_IPV4_MODULEID, NSI_IP_NEIGHBOUR_TABLE, &Key, sizeof(Key), &Rw, sizeof(Rw));
-    ok(Error == ERROR_NOT_SUPPORTED, "ipv4.neighbour: %lu\n", Error);
+    Error = SetRw(&NPI_MS_IPV6_MODULEID, NSI_IP_FORWARD_TABLE, &Key, sizeof(Key), &Rw, sizeof(Rw));
+    ok(Error == ERROR_NOT_SUPPORTED, "ipv6.forward: %lu\n", Error);
 }

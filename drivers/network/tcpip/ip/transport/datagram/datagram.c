@@ -404,6 +404,11 @@ DGDeliverData(
 
         UnlockObject(AddrFile);
     }
+    else if (AddrFile->TlEndpoint != NULL)
+    {
+        TlpDeliverDatagram(AddrFile, SrcAddress, SrcPort, DataBuffer, DataSize);
+        UnlockObject(AddrFile);
+    }
     else if (AddrFile->RegisteredReceiveDatagramHandler &&
              ExAcquireRundownProtection(&AddrFile->ReceiveDatagramRundown))
     {

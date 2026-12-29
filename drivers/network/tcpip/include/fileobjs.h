@@ -22,6 +22,15 @@ NTSTATUS FileOpenAddress(
   BOOLEAN Exclusive,
   PVOID Options);
 
+NTSTATUS TlpStartup(VOID);
+VOID TlpShutdown(VOID);
+VOID TlpDeliverDatagram(
+    PADDRESS_FILE AddrFile,
+    PIP_ADDRESS SrcAddress,
+    USHORT SrcPort,
+    PVOID Data,
+    ULONG DataSize);
+
 NTSTATUS FileCloseAddress(
   PTDI_REQUEST Request);
 

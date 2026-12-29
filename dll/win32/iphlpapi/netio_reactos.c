@@ -680,6 +680,45 @@ static DWORD ip4_neighbour_write(DWORD Action, NET_IFINDEX Index, ULONG Address,
     return NsiSetAllParameters(1, Action, &NPI_MS_IPV4_MODULEID, NSI_IP_NEIGHBOUR_TABLE, &Key, sizeof(Key), &Rw, sizeof(Rw));
 }
 
+/* The legacy MIB_IPNETROW calls (iphlpapi_main.c), with the semantics Windows 11 26100 shows:
+   - CreateIpNetEntry (Action 1) adds a permanent entry or replaces a dynamic one; on an entry
+     that is already permanent it succeeds and leaves it as it is.
+   - SetIpNetEntry with a static type (Action 0) changes an existing entry and fails with
+     ERROR_NOT_FOUND on a missing one. With a dynamic type it leaves an existing entry alone and
+     tries a delete of a missing one, succeeding either way. Other types are invalid.
+   - DeleteIpNetEntry (Action 3) deletes the entry. */
+DWORD iphlpapi_ip4_neighbour_write(DWORD Action, const MIB_IPNETROW *Row)
+{
+    MIB_IPNET_ROW2 Existing;
+    DWORD Error;
+
+    if (!Row)
+        return ERROR_INVALID_PARAMETER;
+    if (Action == 3)
+        return ip4_neighbour_write(3, Row->dwIndex, Row->dwAddr, NULL, 0);
+    if (Row->dwType != MIB_IPNET_TYPE_STATIC && Row->dwType != MIB_IPNET_TYPE_DYNAMIC)
+        return ERROR_INVALID_PARAMETER;
+    if (Row->dwPhysAddrLen == 0 || Row->dwPhysAddrLen > MAXLEN_PHYSADDR)
+        return ERROR_INVALID_PARAMETER;
+    if (Action == 1)
+    {
+        Error = ip4_neighbour_write(1, Row->dwIndex, Row->dwAddr, Row->bPhysAddr, Row->dwPhysAddrLen);
+        return Error == ERROR_OBJECT_ALREADY_EXISTS ? NO_ERROR : Error;
+    }
+    if (Row->dwType == MIB_IPNET_TYPE_STATIC)
+        return ip4_neighbour_write(0, Row->dwIndex, Row->dwAddr, Row->bPhysAddr, Row->dwPhysAddrLen);
+
+    memset(&Existing, 0, sizeof(Existing));
+    Existing.InterfaceIndex = Row->dwIndex;
+    Existing.Address.Ipv4.sin_family = AF_INET;
+    Existing.Address.Ipv4.sin_addr.s_addr = Row->dwAddr;
+    if (GetIpNetEntry2(&Existing) == NO_ERROR)
+        return NO_ERROR;
+    Error = ip4_neighbour_write(3, Row->dwIndex, Row->dwAddr, NULL, 0);
+    /* Only an interface that does not exist fails */
+    return Error == ERROR_FILE_NOT_FOUND ? Error : NO_ERROR;
+}
+
 /* Empties the IPv4 neighbour table of one interface through NSI (action 4, keyed by the LUID) */
 static DWORD ip4_neighbour_flush(NET_IFINDEX Index)
 {
@@ -688,6 +727,12 @@ static DWORD ip4_neighbour_flush(NET_IFINDEX Index)
     if (ConvertInterfaceIndexToLuid(Index, &Luid) != NO_ERROR)
         return ERROR_FILE_NOT_FOUND;
     return NsiSetAllParameters(1, 4, &NPI_MS_IPV4_MODULEID, NSI_IP_NEIGHBOUR_TABLE, &Luid, sizeof(Luid), NULL, 0);
+}
+
+/* FlushIpNetTable (iphlpapi_main.c): permanent entries go too, as on Windows 11 */
+DWORD iphlpapi_ip4_neighbour_flush(DWORD Index)
+{
+    return ip4_neighbour_flush(Index);
 }
 
 static BOOL neighbor_exists(const MIB_IPNET_ROW2 *Row, NET_IFINDEX Index)

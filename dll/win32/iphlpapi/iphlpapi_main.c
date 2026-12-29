@@ -69,6 +69,8 @@ VOID ip_interface_extras( ADDRESS_FAMILY family, MIB_IPINTERFACE_ROW *row );
 
 /* netio_reactos.c: an IPv4 route write through NSI (1 create, 0 change, 3 delete) */
 DWORD iphlpapi_ip4_route_write(DWORD Action, const MIB_IPFORWARDROW *Route);
+DWORD iphlpapi_ip4_neighbour_write(DWORD Action, const MIB_IPNETROW *Row);
+DWORD iphlpapi_ip4_neighbour_flush(DWORD Index);
 
 WINE_DEFAULT_DEBUG_CHANNEL(iphlpapi);
 
@@ -242,10 +244,7 @@ DWORD WINAPI CreateIpForwardEntry(PMIB_IPFORWARDROW pRoute)
 DWORD WINAPI CreateIpNetEntry(PMIB_IPNETROW pArpEntry)
 {
   TRACE("(pArpEntry %p)\n", pArpEntry);
-  if (!pArpEntry || (pArpEntry->dwType != MIB_IPNET_TYPE_STATIC &&
-                     pArpEntry->dwType != MIB_IPNET_TYPE_DYNAMIC))
-    return ERROR_INVALID_PARAMETER;
-  return setArpEntry(pArpEntry, pArpEntry->dwType);
+  return iphlpapi_ip4_neighbour_write(1, pArpEntry);
 }
 
 
@@ -480,7 +479,7 @@ DWORD WINAPI DeleteIpForwardEntry(PMIB_IPFORWARDROW pRoute)
 DWORD WINAPI DeleteIpNetEntry(PMIB_IPNETROW pArpEntry)
 {
   TRACE("(pArpEntry %p)\n", pArpEntry);
-  return setArpEntry(pArpEntry, MIB_IPNET_TYPE_INVALID);
+  return iphlpapi_ip4_neighbour_write(3, pArpEntry);
 }
 
 
@@ -550,41 +549,8 @@ DWORD WINAPI EnableRouter(HANDLE * pHandle, OVERLAPPED * pOverlapped)
  */
 DWORD WINAPI FlushIpNetTable(DWORD dwIfIndex)
 {
-  PMIB_IPNETTABLE table;
-  DWORD i, ret = NO_ERROR;
-  BOOL found = FALSE;
-
   TRACE("(dwIfIndex 0x%08lx)\n", dwIfIndex);
-
-  table = getArpTable();
-  if (!table)
-    return ERROR_NOT_ENOUGH_MEMORY;
-
-  for (i = 0; i < table->dwNumEntries; i++)
-  {
-    DWORD err;
-
-    if (table->table[i].dwIndex != dwIfIndex)
-      continue;
-    found = TRUE;
-    err = setArpEntry(&table->table[i], MIB_IPNET_TYPE_INVALID);
-    /* An entry that aged out meanwhile is already gone */
-    if (err != NO_ERROR && err != ERROR_NOT_FOUND && ret == NO_ERROR)
-      ret = err;
-  }
-  HeapFree(GetProcessHeap(), 0, table);
-
-  /* An empty cache still names a valid interface or not */
-  if (!found)
-  {
-    MIB_IPNETROW probe = { 0 };
-
-    probe.dwIndex = dwIfIndex;
-    ret = setArpEntry(&probe, MIB_IPNET_TYPE_INVALID);
-    if (ret == ERROR_NOT_FOUND)
-      ret = NO_ERROR;
-  }
-  return ret;
+  return iphlpapi_ip4_neighbour_flush(dwIfIndex);
 }
 
 /******************************************************************
@@ -4806,11 +4772,7 @@ DWORD WINAPI SetIpForwardEntry(PMIB_IPFORWARDROW pRoute)
 DWORD WINAPI SetIpNetEntry(PMIB_IPNETROW pArpEntry)
 {
   TRACE("(pArpEntry %p)\n", pArpEntry);
-  if (!pArpEntry || (pArpEntry->dwType != MIB_IPNET_TYPE_STATIC &&
-                     pArpEntry->dwType != MIB_IPNET_TYPE_DYNAMIC &&
-                     pArpEntry->dwType != MIB_IPNET_TYPE_INVALID))
-    return ERROR_INVALID_PARAMETER;
-  return setArpEntry(pArpEntry, pArpEntry->dwType);
+  return iphlpapi_ip4_neighbour_write(0, pArpEntry);
 }
 
 

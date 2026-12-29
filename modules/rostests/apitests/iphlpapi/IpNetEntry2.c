@@ -12,6 +12,7 @@
 #include <ws2ipdef.h>
 #include <iphlpapi.h>
 #include <netioapi.h>
+#include <icmpapi.h>
 
 /* The state of the entry for Row's address, or 0 when there is none; Last gets the last MAC byte */
 static ULONG ReadEntry(const MIB_IPNET_ROW2 *Row, BYTE *Last)
@@ -26,6 +27,71 @@ static ULONG ReadEntry(const MIB_IPNET_ROW2 *Row, BYTE *Last)
         return 0;
     *Last = Read.PhysicalAddressLength == 6 ? Read.PhysicalAddress[5] : 0;
     return Read.State;
+}
+
+/* Windows 11 26100: CreateIpNetEntry2 on an address whose entry was learned (a reachable or stale
+   entry from ARP) succeeds and replaces it with a permanent one */
+static void TestCreateOverLearned(DWORD IfIndex)
+{
+    static const BYTE Mac[6] = { 0x02, 0x00, 0x5e, 0x10, 0x20, 0x43 };
+    PMIB_IPFORWARDTABLE Routes;
+    MIB_IPNET_ROW2 Row;
+    ULONG Size = 0, State, Gateway = 0, i;
+    char Reply[sizeof(ICMP_ECHO_REPLY) + 32];
+    HANDLE Icmp;
+    BYTE Last;
+    DWORD Error;
+
+    if (GetIpForwardTable(NULL, &Size, FALSE) != ERROR_INSUFFICIENT_BUFFER || !(Routes = HeapAlloc(GetProcessHeap(), 0, Size)))
+        return;
+    if (GetIpForwardTable(Routes, &Size, FALSE) == NO_ERROR)
+    {
+        for (i = 0; i < Routes->dwNumEntries; i++)
+        {
+            if (Routes->table[i].dwForwardDest == 0 && Routes->table[i].dwForwardMask == 0 &&
+                Routes->table[i].dwForwardIfIndex == IfIndex)
+            {
+                Gateway = Routes->table[i].dwForwardNextHop;
+                break;
+            }
+        }
+    }
+    HeapFree(GetProcessHeap(), 0, Routes);
+    if (!Gateway)
+    {
+        skip("No default gateway\n");
+        return;
+    }
+
+    /* Learn the gateway's entry */
+    Icmp = IcmpCreateFile();
+    if (Icmp != INVALID_HANDLE_VALUE)
+    {
+        IcmpSendEcho(Icmp, Gateway, "x", 1, NULL, Reply, sizeof(Reply), 2000);
+        IcmpCloseHandle(Icmp);
+    }
+    memset(&Row, 0, sizeof(Row));
+    Row.InterfaceIndex = IfIndex;
+    Row.Address.Ipv4.sin_family = AF_INET;
+    Row.Address.Ipv4.sin_addr.s_addr = Gateway;
+    State = ReadEntry(&Row, &Last);
+    if (State == 0 || State == NlnsPermanent || State == NlnsIncomplete || State == NlnsUnreachable)
+    {
+        skip("The gateway has no learned entry (state %lu)\n", State);
+        return;
+    }
+
+    Row.PhysicalAddressLength = sizeof(Mac);
+    memcpy(Row.PhysicalAddress, Mac, sizeof(Mac));
+    Error = CreateIpNetEntry2(&Row);
+    ok(Error == NO_ERROR, "CreateIpNetEntry2 over a learned entry: %lu\n", Error);
+    State = ReadEntry(&Row, &Last);
+    ok(State == NlnsPermanent, "entry over a learned one: state %lu\n", State);
+    ok(Last == 0x43, "entry over a learned one: last MAC byte %02x\n", Last);
+
+    /* Let the gateway be learned again */
+    Error = DeleteIpNetEntry2(&Row);
+    ok(Error == NO_ERROR, "DeleteIpNetEntry2 of the gateway entry: %lu\n", Error);
 }
 
 START_TEST(IpNetEntry2)
@@ -111,4 +177,6 @@ START_TEST(IpNetEntry2)
     Error = FlushIpNetTable2(AF_INET, IfIndex);
     ok(Error == NO_ERROR, "FlushIpNetTable2: %lu\n", Error);
     ok(ReadEntry(&Row, &Last) == 0, "entry still there after FlushIpNetTable2\n");
+
+    TestCreateOverLearned(IfIndex);
 }

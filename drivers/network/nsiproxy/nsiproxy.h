@@ -35,6 +35,25 @@ typedef struct _OVERLAPPED OVERLAPPED;
 #define _WINIOCTL_
 #include <wine/nsi.h>
 
+/* NsiSetAllParameters is declared in nsikm.h behind NSIKM_STORE_CALLS, which
+ * this driver cannot define: that block also declares NsiGetAllParameters,
+ * NsiGetParameter, NsiAllocateAndGetTable and NsiFreeTable, whose user-mode
+ * namesakes come in with wine/nsi.h above. The prototype is repeated here
+ * exactly as nsikm.h has it, as iphlpnsi.c does for the same reason. Without
+ * it this driver would call a kernel export through the user-mode prototype,
+ * which happens to pass on x64 and is wrong everywhere. */
+NTSTATUS
+NTAPI
+NsiSetAllParameters(
+    _In_ ULONG Store,
+    _In_ ULONG Action,
+    _In_ const NPI_MODULEID *Module,
+    _In_ ULONG Table,
+    _In_reads_bytes_(KeySize) const VOID *Key,
+    _In_ ULONG KeySize,
+    _In_reads_bytes_(RwSize) const VOID *Rw,
+    _In_ ULONG RwSize);
+
 #define TAG_NSIPROXY 'xPsN'
 #define NSIPROXY_MAX_KEY_SIZE 1024
 

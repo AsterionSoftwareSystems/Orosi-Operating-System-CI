@@ -336,6 +336,11 @@ static void test_exit_codes(void)
     check_cmd(__LINE__, "cmd /c \"call bat1.cmd\"", NULL, 1, "x\r\n", TRUE);
     check_cmd(__LINE__, "cmd /c \"bat1.cmd & echo y\"", NULL, 0, "x\r\ny\r\n", TRUE);
     check_cmd(__LINE__, "cmd /c bat6.cmd", NULL, 0, "x\r\nback 1\r\n", TRUE);
+    /* A program that ends with 259 (STILL_ACTIVE) leaves 259 as the error level */
+    write_file("bat8.cmd", "@echo off\r\ncmd /c exit 259\r\necho code %errorlevel%\r\n");
+    check_cmd(__LINE__, "cmd /c \"cmd /c exit 259\"", NULL, 259, "", TRUE);
+    check_cmd(__LINE__, "cmd /c bat8.cmd", NULL, 0, "code 259\r\n", TRUE);
+    delete_file("bat8.cmd");
     delete_file("bat7.cmd");
     delete_file("bat6.cmd");
     delete_file("bat5.cmd");

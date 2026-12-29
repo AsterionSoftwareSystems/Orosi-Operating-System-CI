@@ -131,10 +131,12 @@ typedef struct _TL_SEND_MESSAGES_REQUEST
     ULONG BytesSent;
 } TL_SEND_MESSAGES_REQUEST, *PTL_SEND_MESSAGES_REQUEST;
 
+/* Both kinds of indication go back through the same provider slot, so the list is untyped here:
+ * a datagram client passes a TL_MESSAGE_INDICATION list, a stream client a TL_DATA_INDICATION one. */
 typedef struct _TL_RELEASE_INDICATION_REQUEST
 {
     TL_REQUEST Header;
-    PTL_MESSAGE_INDICATION IndicationList;
+    PVOID IndicationList;
 } TL_RELEASE_INDICATION_REQUEST, *PTL_RELEASE_INDICATION_REQUEST;
 
 /* The provider dispatch handed to a client at attach: nine slots, no version header. Slot 8 is
@@ -201,8 +203,105 @@ typedef struct _TL_CLIENT_MESSAGE_DISPATCH
     PTL_CLIENT_RECEIVE_MESSAGES ReceiveMessages;
 } TL_CLIENT_MESSAGE_DISPATCH, *PTL_CLIENT_MESSAGE_DISPATCH;
 
+/* ------------------------------------------------------------------------- stream path ---- */
+
+/* A listen request is the endpoint-derived request with this flag; a connect uses the default. */
+#define TL_REQUEST_FLAG_LISTEN 0x80000001
+
+/* The third argument of the Connect slot: the remote address and how long to wait for it. */
+typedef struct _TL_CONNECT_ADDRESS
+{
+    CONST VOID *RemoteAddress;    /* a plain sockaddr, as the measured connect passes */
+    ULONG RemoteAddressLength;
+    ULONG Reserved;
+    LONGLONG Timeout;             /* -1 for no timeout */
+} TL_CONNECT_ADDRESS, *PTL_CONNECT_ADDRESS;
+
+/* The Connect slot takes three arguments, unlike every other provider slot. The table itself is
+ * nine pointers, so a provider that does not connect puts the shared default in that slot. */
+typedef NTSTATUS (NTAPI *PTL_PROVIDER_CONNECT_SLOT)(_In_ PVOID BindingHandle,
+                                                    _Inout_ PVOID Request,
+                                                    _In_ PTL_CONNECT_ADDRESS Address);
+
+/* A send on a connection. The measured request carries two completion routines, and the one that
+ * ran was the batched one. The buffer is a chain in the measured request; this tree passes one
+ * buffer until the chain is measured (P3.9 has it for datagrams only). */
+typedef struct _TL_SEND_REQUEST
+{
+    TL_REQUEST Header;                   /* RequestComplete is the per-send completion */
+    PTL_REQUEST_COMPLETE BatchComplete;  /* the batched completion, which the provider calls */
+    PVOID BatchContext;
+    PVOID Buffer;                        /* not measured: one buffer, not a chain */
+    ULONG BufferLength;
+    ULONG BytesSent;
+} TL_SEND_REQUEST, *PTL_SEND_REQUEST;
+
+/* Graceful shutdown of the sending half. Both fields are negative relative times in the
+ * measurement; the second is the linger the client asked for. */
+typedef struct _TL_DISCONNECT_REQUEST
+{
+    TL_REQUEST Header;
+    LONGLONG Timeout;
+    LONGLONG Linger;
+} TL_DISCONNECT_REQUEST, *PTL_DISCONNECT_REQUEST;
+
+/* What the provider indicates on a connection. Layout not measured: this tree's own choice, with
+ * the same ownership rule as a datagram indication, which was measured. */
+typedef struct _TL_DATA_INDICATION
+{
+    struct _TL_DATA_INDICATION *Next;
+    PVOID Data;
+    ULONG DataLength;
+    ULONG Flags;
+    PVOID ProviderContext;
+} TL_DATA_INDICATION, *PTL_DATA_INDICATION;
+
+/* What the provider indicates to a listener: the new connection, already made, with its own
+ * dispatch, so the client does not call the provider to accept it. The remote address follows the
+ * measurement (a plain sockaddr of 16 bytes for IPv4); the rest is this tree's own choice. */
+typedef struct _TL_CONNECT_INDICATION
+{
+    PVOID Connection;
+    CONST struct _TL_CONNECTION_DISPATCH *Dispatch;
+    CONST VOID *RemoteAddress;
+    ULONG RemoteAddressLength;
+    ULONG Flags;
+    PVOID ClientObjectContext;    /* the client fills this in for the new connection */
+    CONST VOID *ClientDispatch;   /* and its event table, before it accepts */
+} TL_CONNECT_INDICATION, *PTL_CONNECT_INDICATION;
+
+typedef VOID (NTAPI *PTL_CLIENT_DISCONNECT)(_In_opt_ PVOID ClientObjectContext,
+                                            _In_ ULONG Flags);
+typedef NTSTATUS (NTAPI *PTL_CLIENT_RECEIVE)(_In_opt_ PVOID ClientObjectContext,
+                                             _In_ PTL_DATA_INDICATION IndicationList,
+                                             _In_ ULONG Flags);
+typedef VOID (NTAPI *PTL_CLIENT_SEND_BACKLOG)(_In_opt_ PVOID ClientObjectContext,
+                                              _In_ ULONG IdealSendBacklog);
+typedef NTSTATUS (NTAPI *PTL_CLIENT_CONNECT)(_In_opt_ PVOID ClientObjectContext,
+                                             _Inout_ PTL_CONNECT_INDICATION Indication);
+typedef NTSTATUS (NTAPI *PTL_CLIENT_INSPECT)(_In_opt_ PVOID ClientObjectContext,
+                                             _Inout_ PTL_CONNECT_INDICATION Indication);
+typedef VOID (NTAPI *PTL_CLIENT_ABORT)(_In_opt_ PVOID ClientObjectContext,
+                                       _In_ PVOID Connection);
+
+typedef struct _TL_CLIENT_CONNECTION_DISPATCH
+{
+    PTL_CLIENT_ERROR Error;
+    PTL_CLIENT_DISCONNECT Disconnect;
+    PTL_CLIENT_RECEIVE Receive;
+    PTL_CLIENT_SEND_BACKLOG SendBacklog;
+} TL_CLIENT_CONNECTION_DISPATCH, *PTL_CLIENT_CONNECTION_DISPATCH;
+
+typedef struct _TL_CLIENT_LISTEN_DISPATCH
+{
+    PTL_CLIENT_ERROR Error;
+    PTL_CLIENT_CONNECT Connect;
+    PTL_CLIENT_INSPECT Inspect;
+    PTL_CLIENT_ABORT Abort;
+} TL_CLIENT_LISTEN_DISPATCH, *PTL_CLIENT_LISTEN_DISPATCH;
+
 /* Every provider entry point runs its body on an expanded kernel stack of this size, because the
- * client's completion routines run nested inside the call. */
+ * client's completion routines run nested inside that call. */
 #define TL_PROVIDER_STACK_SIZE 0x4800
 
 #endif /* _TLNPI_H_ */

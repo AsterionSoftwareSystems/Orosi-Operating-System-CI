@@ -30,6 +30,21 @@ typedef struct _WFP_LAYER
     ULONG FieldCount;
 } WFP_LAYER;
 
+/* What an object was added with that only management reads (FwpmXxxGet*, FwpmXxxEnum0): its
+   display data, flags and provider. Kept in nonpaged memory with the strings and data after it. */
+typedef struct _WFP_MGMT
+{
+    LIST_ENTRY Link;            /* callouts: queued for freeing when their Fwpm object goes */
+    PWSTR Name;                 /* NULL: added without one */
+    PWSTR Description;
+    ULONG NameBytes;            /* with the NUL, 0 without a name */
+    ULONG DescriptionBytes;
+    UINT32 Flags;
+    BOOLEAN HasProvider;
+    GUID ProviderKey;
+    FWP_BYTE_BLOB ProviderData;
+} WFP_MGMT, *PWFP_MGMT;
+
 typedef struct _WFP_SESSION
 {
     LIST_ENTRY Link;
@@ -54,6 +69,7 @@ typedef struct _WFP_SUBLAYER
     UINT16 Weight;
     UINT64 OwnerSession;   /* id of the dynamic session that owns it, 0 for none */
     UCHAR State;
+    PWFP_MGMT Mgmt;        /* in the same allocation; NULL for the built-in universal sublayer */
 } WFP_SUBLAYER, *PWFP_SUBLAYER;
 
 typedef struct _WFP_CALLOUT
@@ -74,6 +90,7 @@ typedef struct _WFP_CALLOUT
     FWPS_CALLOUT_FLOW_DELETE_NOTIFY_FN0 FlowDeleteFn;
     LONG FlowContexts;
     LONG Active;
+    PWFP_MGMT Mgmt;        /* own allocation while Added, else NULL */
 } WFP_CALLOUT, *PWFP_CALLOUT;
 
 typedef struct _WFP_FILTER
@@ -91,6 +108,7 @@ typedef struct _WFP_FILTER
     UINT32 Flags;
     NTSTATUS NotifyStatus;
     DECLSPEC_ALIGN(8) LONG64 Hits;                 /* classify hits; M3 stage 0 telemetry */
+    PWFP_MGMT Mgmt;        /* in the same allocation */
     struct _WFP_FILTER *Next;
     FWPS_FILTER0 Runtime;
 } WFP_FILTER, *PWFP_FILTER;
@@ -180,6 +198,29 @@ WfpFindFlowContextLocked(
 VOID
 WfpDeleteFlowContext(
     _In_ PWFP_FLOW_CONTEXT FlowContext);
+
+/* A filter or enumeration template condition as wfp-pend's filter_enum.rs compares them: an interval
+   of a 128-bit ordered key, an exact value or an opaque one (see filter_enum.rs) */
+#define WFP_ENUM_COND_INTERVAL 0
+#define WFP_ENUM_COND_EXACT    1
+#define WFP_ENUM_COND_OPAQUE   2
+#define WFP_ENUM_COND_CASE_INSENSITIVE 0x1
+typedef struct _WFP_ENUM_COND
+{
+    UINT16 Field;
+    UCHAR Kind;
+    UCHAR Flags;
+    UINT32 MatchType;
+    UINT64 Low[2];          /* low 64 bits first */
+    UINT64 High[2];
+    const UCHAR *Data;
+    UINT32 Length;
+    UINT32 Reserved;
+} WFP_ENUM_COND, *PWFP_ENUM_COND;
+/* Same layout asserted on the Rust side (filter_enum.rs) */
+C_ASSERT(FIELD_OFFSET(WFP_ENUM_COND, Low) == 8);
+C_ASSERT(FIELD_OFFSET(WFP_ENUM_COND, High) == 24);
+C_ASSERT(FIELD_OFFSET(WFP_ENUM_COND, Data) == 40);
 
 /* Pended classifications (pend.c, state in the wfp-pend crate) */
 #define WFP_CLASSIFY_CONTEXT_MAGIC 0x43706657

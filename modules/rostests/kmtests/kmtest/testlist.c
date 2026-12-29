@@ -82,6 +82,7 @@ KMT_TESTFUNC Test_XpdmVersion;
 KMT_TESTFUNC Test_PoIrp;
 KMT_TESTFUNC Test_PoBatteryState;
 KMT_TESTFUNC Test_PoFxState;
+KMT_TESTFUNC Test_NdisInterruptDpc;
 KMT_TESTFUNC Test_NdisSgDma;
 KMT_TESTFUNC Test_IoDeviceNumaNode;
 KMT_TESTFUNC Test_ExWddmPoFx;
@@ -178,6 +179,7 @@ const KMT_TEST TestList[] =
     { "NsiStore",                     Test_NsiStore },
     { "AtaDump",                      Test_AtaDump },
     { "NtCreateSection",              Test_NtCreateSection },
+    { "NdisInterruptDpc",             Test_NdisInterruptDpc },
     { "NdisSgDma",                    Test_NdisSgDma },
     { "NtSystemDebugControl",         Test_NtSystemDebugControl },
     { "NtUserPhysicalPages",          Test_NtUserPhysicalPages },

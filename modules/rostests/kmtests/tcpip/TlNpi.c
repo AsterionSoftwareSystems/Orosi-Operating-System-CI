@@ -210,6 +210,52 @@ static VOID TltTestDatagramPath(PTLT_CLIENT Client)
     if (Provider->Endpoint == NULL || Provider->Message == NULL)
         return;
 
+    /* an endpoint that is not bound yet cannot become a datagram endpoint: the measured order is
+     * bind first, then the upgrade */
+    TltInitCompletion(&Completion, &Create.Header);
+    Create.AddressFamily = AF_INET;
+    Create.SocketType = TL_TRANSPORT_DATAGRAM;
+    Create.Protocol = IPPROTO_UDP;
+    Create.ClientEndpointContext = Client;
+    Create.OwningProcess = PsGetCurrentProcess();
+    Create.OwningThread = PsGetCurrentThread();
+    Create.SecurityDescriptor = NULL;
+    Status = TltCall(Provider->Endpoint, Client->ProviderBinding, &Create);
+    ok_eq_hex(Completion.Status, STATUS_SUCCESS);
+    if (Completion.Status == STATUS_SUCCESS)
+    {
+        PVOID Unbound = Completion.Handle;
+        CONST TL_ENDPOINT_DISPATCH *UnboundDispatch = Completion.Dispatch;
+
+        TltInitCompletion(&Completion, &Upgrade.Header);
+        Upgrade.Header.Flags = TL_REQUEST_FLAG_DEFAULT;
+        Upgrade.Endpoint = Unbound;
+        Upgrade.ClientObjectContext = Client;
+        Upgrade.ClientDispatch = &Client->MessageEvents;
+        TltCall(Provider->Message, Client->ProviderBinding, &Upgrade);
+        ok_eq_hex(Completion.Status, STATUS_INVALID_DEVICE_STATE);
+
+        /* and a send on it is refused as well */
+        TltInitCompletion(&Completion, &Send.Header);
+        Send.RemoteAddress = &Address;
+        Send.RemoteAddressLength = sizeof(Address);
+        Send.BufferCount = 1;
+        Send.Buffer = (PVOID)Payload;
+        Send.BufferLength = sizeof(Payload);
+        Send.BytesSent = 0;
+        RtlZeroMemory(&Address, sizeof(Address));
+        Address.sin_family = AF_INET;
+        Address.sin_addr.s_addr = RtlUlongByteSwap(INADDR_LOOPBACK);
+        Address.sin_port = RtlUshortByteSwap(TLT_PORT_BASE);
+
+        if (UnboundDispatch != NULL)
+        {
+            TltInitCompletion(&Completion, (PTL_REQUEST)&Upgrade);
+            TltCall((PTL_PROVIDER_SLOT)UnboundDispatch->Close, Unbound, &Upgrade);
+            ok_eq_hex(Completion.Status, STATUS_SUCCESS);
+        }
+    }
+
     /* create the base endpoint: synchronous, and the completion runs inside the call */
     TltInitCompletion(&Completion, &Create.Header);
     Create.AddressFamily = AF_INET;

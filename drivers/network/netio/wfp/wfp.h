@@ -492,6 +492,11 @@ WfpClassify(
     _In_opt_ PVOID LayerDataContext,
     _Out_ FWPS_CLASSIFY_OUT0 *ClassifyOut);
 
+BOOLEAN
+WfpFindStreamEndpoint(
+    _In_ UINT64 FlowId,
+    _Out_ PULONG64 EndpointId);
+
 PWFP_PACKET
 WfpCreatePacket(
     _In_reads_bytes_opt_(HeaderLength) const VOID *Header,

@@ -890,6 +890,8 @@ WfpRedirectRecordsRelease(
     {
         ExFreePool(Records->RedirectContext);
     }
+    /* A callout that queries the records after its classify then reads them as not redirected */
+    Records->Magic = 0;
     ExFreePoolWithTag(Records, WFP_RECORDS_TAG);
 }
 

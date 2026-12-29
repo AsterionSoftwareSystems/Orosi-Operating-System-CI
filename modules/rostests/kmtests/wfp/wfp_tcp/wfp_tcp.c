@@ -65,6 +65,10 @@ typedef struct _WFP_EVENT
     ULONG CloneLists;
     SIZE_T CloneBytes;
     UCHAR CloneData[8];
+    NTSTATUS OwnCloneStatus;
+    ULONG OwnCloneLists;
+    SIZE_T OwnCloneBytes;
+    UCHAR OwnCloneData[8];
 } WFP_EVENT, *PWFP_EVENT;
 
 static KMT_MESSAGE_HANDLER TestMessageHandler;
@@ -77,6 +81,7 @@ static volatile LONG FlowDeleteCount;
 static volatile LONG FlowCount;
 static UINT16 ClientPort;
 static UINT64 FlowHandles[2];
+static NDIS_HANDLE OwnListPool, OwnBufferPool;
 
 static
 BOOLEAN
@@ -227,38 +232,60 @@ CopyNetBuffer(
     return Done;
 }
 
-/* Clone the indicated data as a callout that takes it out of the stream would, read the clone
-   back and discard it */
+/* Count the lists and bytes of a clone and read its first bytes, then discard it */
+static
+VOID
+ReadClone(
+    _In_ NET_BUFFER_LIST *Chain,
+    _Out_ PULONG Lists,
+    _Out_ PSIZE_T Bytes,
+    _Out_writes_bytes_(Size) PUCHAR Out,
+    _In_ SIZE_T Size)
+{
+    NET_BUFFER_LIST *NetBufferList;
+    NET_BUFFER *NetBuffer;
+
+    *Lists = 0;
+    *Bytes = 0;
+    for (NetBufferList = Chain; NetBufferList != NULL; NetBufferList = NET_BUFFER_LIST_NEXT_NBL(NetBufferList))
+    {
+        (*Lists)++;
+        for (NetBuffer = NET_BUFFER_LIST_FIRST_NB(NetBufferList); NetBuffer != NULL; NetBuffer = NET_BUFFER_NEXT_NB(NetBuffer))
+        {
+            if (*Bytes < Size)
+            {
+                CopyNetBuffer(NetBuffer, Out + *Bytes, Size - *Bytes);
+            }
+            *Bytes += NET_BUFFER_DATA_LENGTH(NetBuffer);
+        }
+    }
+    FwpsDiscardClonedStreamData0(Chain, 0, KeGetCurrentIrql() == DISPATCH_LEVEL);
+}
+
+/* Clone the indicated data as a callout that takes it out of the stream would, once from the
+   engine's pools and once from the callout's own list and buffer pools, read the clones back and
+   discard them */
 static
 VOID
 CloneStreamData(
     _Inout_ FWPS_STREAM_DATA0 *Data,
     _Inout_ PWFP_EVENT Event)
 {
-    NET_BUFFER_LIST *Chain = NULL, *NetBufferList;
-    NET_BUFFER *NetBuffer;
+    NET_BUFFER_LIST *Chain = NULL;
 
     Event->Cloned = TRUE;
     Event->CloneStatus = FwpsCloneStreamData0(Data, NULL, NULL, 0, &Chain);
-    if (!NT_SUCCESS(Event->CloneStatus) || Chain == NULL)
+    if (NT_SUCCESS(Event->CloneStatus) && Chain != NULL)
     {
-        return;
+        ReadClone(Chain, &Event->CloneLists, &Event->CloneBytes, Event->CloneData, sizeof(Event->CloneData));
     }
-    for (NetBufferList = Chain; NetBufferList != NULL; NetBufferList = NET_BUFFER_LIST_NEXT_NBL(NetBufferList))
+
+    Chain = NULL;
+    Event->OwnCloneStatus = FwpsCloneStreamData0(Data, OwnListPool, OwnBufferPool, 0, &Chain);
+    if (NT_SUCCESS(Event->OwnCloneStatus) && Chain != NULL)
     {
-        Event->CloneLists++;
-        for (NetBuffer = NET_BUFFER_LIST_FIRST_NB(NetBufferList); NetBuffer != NULL; NetBuffer = NET_BUFFER_NEXT_NB(NetBuffer))
-        {
-            if (Event->CloneBytes < sizeof(Event->CloneData))
-            {
-                CopyNetBuffer(NetBuffer,
-                              Event->CloneData + Event->CloneBytes,
-                              sizeof(Event->CloneData) - Event->CloneBytes);
-            }
-            Event->CloneBytes += NET_BUFFER_DATA_LENGTH(NetBuffer);
-        }
+        ReadClone(Chain, &Event->OwnCloneLists, &Event->OwnCloneBytes, Event->OwnCloneData, sizeof(Event->OwnCloneData));
     }
-    FwpsDiscardClonedStreamData0(Chain, 0, KeGetCurrentIrql() == DISPATCH_LEVEL);
 }
 
 static
@@ -436,6 +463,8 @@ VOID
 TestSetup(
     _In_ PDEVICE_OBJECT DeviceObject)
 {
+    NET_BUFFER_LIST_POOL_PARAMETERS ListPool;
+    NET_BUFFER_POOL_PARAMETERS BufferPool;
     FWPM_SUBLAYER0 SubLayer;
     FWPM_SESSION0 Session;
     NTSTATUS Status;
@@ -449,6 +478,22 @@ TestSetup(
         EngineHandle = NULL;
         return;
     }
+
+    RtlZeroMemory(&ListPool, sizeof(ListPool));
+    ListPool.Header.Type = NDIS_OBJECT_TYPE_DEFAULT;
+    ListPool.Header.Revision = NET_BUFFER_LIST_POOL_PARAMETERS_REVISION_1;
+    ListPool.Header.Size = NDIS_SIZEOF_NET_BUFFER_LIST_POOL_PARAMETERS_REVISION_1;
+    ListPool.ProtocolId = NDIS_PROTOCOL_ID_DEFAULT;
+    ListPool.fAllocateNetBuffer = FALSE;
+    ListPool.PoolTag = 'lTfW';
+    OwnListPool = NdisAllocateNetBufferListPool(NULL, &ListPool);
+    RtlZeroMemory(&BufferPool, sizeof(BufferPool));
+    BufferPool.Header.Type = NDIS_OBJECT_TYPE_DEFAULT;
+    BufferPool.Header.Revision = NET_BUFFER_POOL_PARAMETERS_REVISION_1;
+    BufferPool.Header.Size = NDIS_SIZEOF_NET_BUFFER_POOL_PARAMETERS_REVISION_1;
+    BufferPool.PoolTag = 'bTfW';
+    OwnBufferPool = NdisAllocateNetBufferPool(NULL, &BufferPool);
+    ok(OwnListPool != NULL && OwnBufferPool != NULL, "pools %p %p\n", OwnListPool, OwnBufferPool);
 
     Status = FwpmTransactionBegin0(EngineHandle, 0);
     ok_eq_hex(Status, STATUS_SUCCESS);
@@ -597,6 +642,12 @@ CheckStream(
            "%s[%ld]: clone %d status %lx lists %lu bytes %lu data %.8s\n",
            Phase, Index, Event->Cloned, Event->CloneStatus, Event->CloneLists, (ULONG)Event->CloneBytes,
            (PCSTR)Event->CloneData);
+        /* a list pool without net buffers and a separate net buffer pool, as the call allows */
+        ok(Event->OwnCloneStatus == STATUS_SUCCESS && Event->OwnCloneLists >= 1 &&
+           Event->OwnCloneBytes == Length && RtlEqualMemory(Event->OwnCloneData, Data, 8),
+           "%s[%ld]: clone from own pools: status %lx lists %lu bytes %lu data %.8s\n",
+           Phase, Index, Event->OwnCloneStatus, Event->OwnCloneLists, (ULONG)Event->OwnCloneBytes,
+           (PCSTR)Event->OwnCloneData);
         /* how the clone is cut into net buffer lists is not documented */
         trace("%s[%ld]: clone of %lu bytes in %lu net buffer lists\n",
               Phase, Index, (ULONG)Event->CloneBytes, Event->CloneLists);
@@ -683,6 +734,17 @@ TestTeardown(VOID)
     ok_eq_hex(Status, STATUS_SUCCESS);
     Status = FwpsCalloutUnregisterById0(FlowCalloutId);
     ok_eq_hex(Status, STATUS_SUCCESS);
+
+    if (OwnListPool != NULL)
+    {
+        NdisFreeNetBufferListPool(OwnListPool);
+        OwnListPool = NULL;
+    }
+    if (OwnBufferPool != NULL)
+    {
+        NdisFreeNetBufferPool(OwnBufferPool);
+        OwnBufferPool = NULL;
+    }
 }
 
 NTSTATUS

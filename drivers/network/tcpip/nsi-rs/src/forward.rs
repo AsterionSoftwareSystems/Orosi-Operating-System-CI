@@ -192,6 +192,25 @@ mod tests {
     }
 
     #[test]
+    fn lifetimes_are_checked_against_each_other() {
+        // a route that is valid for less time than it is preferred is refused
+        let mut r = rw(7);
+        r.valid_lifetime = 0;
+        r.preferred_lifetime = UNSPECIFIED;
+        assert_eq!(decide(NSI_SET_CREATE_ONLY, &key([10, 216, 0, 0], 16, [10, 0, 2, 2]), Some(&r)), Err(STATUS_INVALID_PARAMETER));
+        r.valid_lifetime = 5;
+        r.preferred_lifetime = 10;
+        assert_eq!(decide(NSI_SET_CREATE_ONLY, &key([10, 216, 0, 0], 16, [10, 0, 2, 2]), Some(&r)), Err(STATUS_INVALID_PARAMETER));
+        // equal lifetimes are taken, and a lifetime of 0 does not expire the route
+        r.valid_lifetime = 0;
+        r.preferred_lifetime = 0;
+        assert_eq!(decide(NSI_SET_CREATE_ONLY, &key([10, 216, 0, 0], 16, [10, 0, 2, 2]), Some(&r)).map(|w| w.valid_lifetime), Ok(0));
+        r.valid_lifetime = 600;
+        r.preferred_lifetime = 300;
+        assert_eq!(decide(NSI_SET_CREATE_ONLY, &key([10, 216, 0, 0], 16, [10, 0, 2, 2]), Some(&r)).map(|w| w.valid_lifetime), Ok(600));
+    }
+
+    #[test]
     fn layouts_match_the_c_rows() {
         assert_eq!(size_of::<Ipv4ForwardKey>(), 48);
         assert_eq!(size_of::<ForwardRw>(), 32);
@@ -250,6 +269,7 @@ mod tests {
         assert_eq!(w.metric_present, 0);
         let mut r = rw(7);
         r.valid_lifetime = 600;
+        r.preferred_lifetime = 300;
         let w = decide(NSI_SET_DEFAULT, &k, Some(&r)).unwrap();
         assert_eq!((w.metric, w.metric_present, w.valid_lifetime), (7, 1, 600));
     }

@@ -3290,4 +3290,26 @@ ok(obj.atEnd(), "atEnd() = " + obj.atEnd());
 obj.moveFirst();
 ok(obj.atEnd(), "atEnd() = " + obj.atEnd());
 
+var wbem_ok = true;
+try {
+    new ActiveXObject("WbemScripting.SWbemLocator");
+}catch(e) {
+    wbem_ok = false;
+}
+
+var getobj_err = false;
+try {
+    GetObject("");
+}catch(e) {
+    getobj_err = true;
+}
+ok(getobj_err, "GetObject(\"\") did not throw");
+
+if(wbem_ok) {
+    var wmi = GetObject("winmgmts:");
+    ok(typeof(wmi) === "object", "typeof(GetObject(winmgmts:)) = " + typeof(wmi));
+    var svcs = wmi.ExecQuery("select * from Win32_Service");
+    ok(svcs.Count >= 0, "svcs.Count = " + svcs.Count);
+}
+
 reportSuccess();

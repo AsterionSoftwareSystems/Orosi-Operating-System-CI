@@ -896,9 +896,7 @@ TestAborted(VOID)
     InterlockedExchange(&AbortArmed, 0);
     ok_eq_long(AbortCalls, 1L);
     ok_eq_hex(AbortStatus, STATUS_SUCCESS);
-    /* ASSUMPTION: a handle that names no flow fails; the status is not measured */
-    ok(!NT_SUCCESS(StaleAbortStatus), "abort of no flow: %lx\n", StaleAbortStatus);
-    trace("abort of no flow: %lx\n", StaleAbortStatus);
+    ok_eq_hex(StaleAbortStatus, STATUS_FWP_NOT_FOUND);
     ok_eq_long(FlowCount, 4L);
     ok_eq_long(FlowDeleteCount, FlowCount);
     EventCount = 0;

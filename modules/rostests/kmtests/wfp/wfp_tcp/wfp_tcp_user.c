@@ -59,22 +59,32 @@ Receive(
     ok(Total == Length && !memcmp(Buffer, Expected, Length), "Received %d bytes, expected \"%s\"\n", Total, Expected);
 }
 
-/* An aborted connection: what is still queued may arrive, then a receive fails */
+/* The endpoint whose flow was aborted: its receive fails with a reset */
 static
 VOID
 ReceiveReset(
     _In_ SOCKET Socket)
 {
     char Buffer[16];
-    int Received = 1, Tries;
+    int Received = 0, Error = 0;
 
-    for (Tries = 0; Tries < 4 && Received > 0; Tries++)
+    if (Readable(Socket, 3000))
     {
-        Received = Readable(Socket, 3000) ? recv(Socket, Buffer, sizeof(Buffer), 0) : 1;
+        Received = recv(Socket, Buffer, sizeof(Buffer), 0);
+        Error = WSAGetLastError();
     }
-    /* ASSUMPTION: a reset, not an orderly end; which error is not measured */
-    ok(Received == SOCKET_ERROR, "recv returned %d, error %d\n", Received, WSAGetLastError());
-    trace("aborted connection: recv %d, error %d\n", Received, WSAGetLastError());
+    ok(Received == SOCKET_ERROR && Error == WSAECONNRESET, "recv returned %d, error %d\n", Received, Error);
+}
+
+/* The peer of an aborted flow: the abort sends no reset, and the data the abort caught never arrives */
+static
+VOID
+ReceiveNothing(
+    _In_ SOCKET Socket)
+{
+    BOOL Ready = Readable(Socket, 3000);
+
+    ok(!Ready, "the peer of an aborted flow became readable\n");
 }
 
 static
@@ -196,7 +206,7 @@ START_TEST(WfpTcp)
     if (Server2 != INVALID_SOCKET)
     {
         Send(Client, "ABORT001");
-        ReceiveReset(Server2);
+        ReceiveNothing(Server2);
         ReceiveReset(Client);
         closesocket(Server2);
     }

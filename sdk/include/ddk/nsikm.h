@@ -102,21 +102,25 @@ NTSTATUS
     _Out_writes_bytes_(DataSize) PVOID Data,
     _In_ ULONG DataSize);
 
-/* Actions of NsiSetAllParameters, with the values Windows passes: SetUnicast/
- * SetIpForwardEntry2 write an existing row (0), the Create* calls add a row and
- * fail on an existing one (1), the Delete* calls remove one and pass no
- * read-write section (3). Value 2 is not produced by those calls and is not
- * accepted. */
+/* Actions of NsiSetAllParameters, with the values Windows passes: the Set*
+ * calls write an existing row (0), the Create* calls add a row and fail on an
+ * existing one (1), SetTcpEntry with MIB_TCP_STATE_DELETE_TCB resets a
+ * connection (2), the Delete* calls remove a row (3) and FlushIpNetTable2
+ * empties an interface's neighbour table (4). Actions 2 and 3 pass no
+ * read-write section; action 4 passes the interface LUID as its key and no
+ * section. */
 typedef enum _NSI_SET_ACTION
 {
     NsiSetDefault = 0,
     NsiSetCreateOnly = 1,
-    NsiSetDelete = 3
+    NsiSetDeleteTcb = 2,
+    NsiSetDelete = 3,
+    NsiSetFlush = 4
 } NSI_SET_ACTION;
 
 /* Applies Action to the row named by Key. Called at PASSIVE_LEVEL with KeySize
- * equal to the provider's key size and RwSize equal to its read-write size, or
- * 0 for NsiSetDelete. For NsiSetDefault, fields equal to what a read returns
+ * equal to the provider's key size (a NET_LUID for NsiSetFlush) and RwSize equal
+ * to its read-write size, or 0 for NsiSetDeleteTcb, NsiSetDelete and NsiSetFlush. For NsiSetDefault, fields equal to what a read returns
  * now are left unchanged, so a caller can read a row, change some fields and
  * write it back. */
 typedef

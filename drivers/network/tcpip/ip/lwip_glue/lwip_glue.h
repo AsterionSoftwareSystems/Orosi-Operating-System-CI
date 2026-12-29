@@ -20,6 +20,7 @@ typedef struct _QUEUE_ENTRY
     ULONG Offset;
     ULONG UrgentOffset;
     BOOLEAN Urgent;
+    BOOLEAN Injected;   /* WFP stream injection: the receive window already counted it */
     LIST_ENTRY ListEntry;
 } QUEUE_ENTRY, *PQUEUE_ENTRY;
 
@@ -108,6 +109,7 @@ extern NTSTATUS TCPAcceptEventHandler(void *arg, PTCP_PCB newpcb);
 extern void TCPSendEventHandler(void *arg, const u16_t space);
 extern void TCPFinEventHandler(void *arg, const err_t err);
 extern void TCPRecvEventHandler(void *arg);
+extern PCONNECTION_ENDPOINT TCPReferenceWfpEndpoint(ULONG64 EndpointId);
 
 /* TCP functions */
 PTCP_PCB    LibTCPSocket(void *arg);
@@ -124,6 +126,8 @@ BOOLEAN     LibTCPCoreHeld(void);
 err_t       LibTCPGetPeerName(PTCP_PCB pcb, ip_addr_t *const ipaddr, u16_t *const port);
 err_t       LibTCPGetHostName(PTCP_PCB pcb, ip_addr_t *const ipaddr, u16_t *const port);
 void        LibTCPAccept(PTCP_PCB pcb, struct tcp_pcb *listen_pcb, void *arg);
+NTSTATUS NTAPI LibTCPWfpStreamInject(ULONG64 EndpointId, BOOLEAN Send, const VOID *Data, ULONG Length,
+                                    PWFP_SHIM_COMPLETE Complete, PVOID Context);
 void        LibTCPWfpEstablish(PCONNECTION_ENDPOINT Connection, PTCP_PCB pcb, BOOLEAN Outbound);
 NTSTATUS    LibTCPDeferAcceptLocked(PCONNECTION_ENDPOINT Connection, PTCP_PCB pcb);
 void        LibTCPDrainPendingAccept(PCONNECTION_ENDPOINT Connection);

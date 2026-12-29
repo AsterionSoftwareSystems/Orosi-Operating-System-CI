@@ -166,6 +166,7 @@ extern void func_NamedPipeFsctl(void);
 extern void func_NlsStringApis(void);
 extern void func_NoBufferingCoherency(void);
 extern void func_NumaApis(void);
+extern void func_OpenSystemProcess(void);
 extern void func_PerfConsumer(void);
 extern void func_PerfProvider(void);
 extern void func_Pipes(void);
@@ -426,6 +427,7 @@ const struct test winetest_testlist[] =
     { "NlsStringApis",               func_NlsStringApis },
     { "NoBufferingCoherency",        func_NoBufferingCoherency },
     { "NumaApis",                    func_NumaApis },
+    { "OpenSystemProcess",           func_OpenSystemProcess },
     { "PerfConsumer",              func_PerfConsumer },
     { "PerfProvider",              func_PerfProvider },
     { "Pipes",                       func_Pipes },

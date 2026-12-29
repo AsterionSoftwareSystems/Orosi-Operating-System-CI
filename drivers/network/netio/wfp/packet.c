@@ -7,6 +7,9 @@
 
 #include "wfp.h"
 
+#define NDEBUG
+#include <reactos/debug.h>
+
 #pragma pack(push, 1)
 typedef struct _WFP_IPV4_HEADER
 {
@@ -1013,7 +1016,7 @@ FwpsCloneStreamData0(
     *netBufferListChain = NULL;
     /* allocateCloneFlags is reserved and must be zero */
     if (calloutStreamData == NULL || allocateCloneFlags != 0 || calloutStreamData->dataLength == 0 ||
-        calloutStreamData->dataLength > MAXULONG)
+        calloutStreamData->dataLength > MAXULONG - sizeof(WFP_STREAM_CLONE))
     {
         return STATUS_INVALID_PARAMETER;
     }
@@ -1106,7 +1109,7 @@ FwpsDiscardClonedStreamData0(
         if (Clone == NULL || Clone->Magic != WFP_STREAM_CLONE_MAGIC || Clone->NetBufferList != NetBufferList)
         {
             /* not one of ours: a callout bug; leave it rather than free foreign memory */
-            ASSERT(FALSE);
+            DPRINT1("NBL %p is not a stream data clone\n", NetBufferList);
             continue;
         }
         Clone->Magic = 0;

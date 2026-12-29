@@ -125,6 +125,10 @@ pub fn decide(action: u32, key: &Ipv4ForwardKey, rw: Option<&ForwardRw>) -> Resu
             } else if action == NSI_SET_CREATE_ONLY {
                 return Err(STATUS_INVALID_PARAMETER);
             }
+            // A route cannot be preferred for longer than it is valid
+            if rw.preferred_lifetime > rw.valid_lifetime {
+                return Err(STATUS_INVALID_PARAMETER);
+            }
             w.valid_lifetime = rw.valid_lifetime;
         }
     }

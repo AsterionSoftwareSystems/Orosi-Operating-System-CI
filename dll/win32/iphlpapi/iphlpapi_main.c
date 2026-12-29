@@ -67,6 +67,9 @@ VOID ip_interface_extras( ADDRESS_FAMILY family, MIB_IPINTERFACE_ROW *row );
 #include "route.h"
 #endif
 
+/* netio_reactos.c: an IPv4 route write through NSI (1 create, 0 change, 3 delete) */
+DWORD iphlpapi_ip4_route_write(DWORD Action, const MIB_IPFORWARDROW *Route);
+
 WINE_DEFAULT_DEBUG_CHANNEL(iphlpapi);
 
 #ifdef __REACTOS__
@@ -213,7 +216,8 @@ DWORD WINAPI CancelMibChangeNotify2(HANDLE handle)
 DWORD WINAPI CreateIpForwardEntry(PMIB_IPFORWARDROW pRoute)
 {
 #ifdef __REACTOS__
-  return createIpForwardEntry(pRoute);
+  TRACE("(pRoute %p)\n", pRoute);
+  return iphlpapi_ip4_route_write(1, pRoute);
 #else
   FIXME("(pRoute %p): stub\n", pRoute);
   /* could use SIOCADDRT, not sure I want to */
@@ -450,7 +454,8 @@ DWORD WINAPI DeleteIPAddress(ULONG NTEContext)
 DWORD WINAPI DeleteIpForwardEntry(PMIB_IPFORWARDROW pRoute)
 {
 #ifdef __REACTOS__
-  return deleteIpForwardEntry(pRoute);
+  TRACE("(pRoute %p)\n", pRoute);
+  return iphlpapi_ip4_route_write(3, pRoute);
 #else
   FIXME("(pRoute %p): stub\n", pRoute);
   /* could use SIOCDELRT, not sure I want to */
@@ -4770,7 +4775,8 @@ DWORD WINAPI SetIfEntry(PMIB_IFROW pIfRow)
 DWORD WINAPI SetIpForwardEntry(PMIB_IPFORWARDROW pRoute)
 {
 #ifdef __REACTOS__
-  return setIpForwardEntry(pRoute);
+  TRACE("(pRoute %p)\n", pRoute);
+  return iphlpapi_ip4_route_write(0, pRoute);
 #else
   FIXME("(pRoute %p): stub\n", pRoute);
   /* this is to add a route entry, how's it distinguishable from

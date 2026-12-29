@@ -10,6 +10,7 @@
 #include <netiodef.h>
 #include <tcpioctl.h>
 #include <tcpip_undoc.h>
+#include <wine/nsi.h>
 
 /* iphlpapi_main.c */
 DWORD iphlpapi_set_ip_interface_mtu(USHORT Family, NET_LUID Luid, ULONG Mtu);
@@ -79,28 +80,6 @@ static NTSTATUS ip6_ioctl(ULONG Code, PVOID Input, ULONG InputLength)
     Status = NtDeviceIoControlFile(File, NULL, NULL, NULL, &Iosb, Code, Input, InputLength, NULL, 0);
     NtClose(File);
     return Status;
-}
-
-static VOID ip4_route_set_lifetime(const MIB_IPFORWARDROW *Route, ULONG Lifetime)
-{
-    UNICODE_STRING Name = RTL_CONSTANT_STRING(L"\\Device\\Ip");
-    OBJECT_ATTRIBUTES Attributes;
-    IO_STATUS_BLOCK Iosb;
-    IP4_ROUTE_INFO Info;
-    HANDLE File;
-
-    InitializeObjectAttributes(&Attributes, &Name, OBJ_CASE_INSENSITIVE, NULL, NULL);
-    if (!NT_SUCCESS(NtOpenFile(&File, FILE_WRITE_DATA | SYNCHRONIZE, &Attributes, &Iosb, FILE_SHARE_READ | FILE_SHARE_WRITE,
-                               FILE_SYNCHRONOUS_IO_NONALERT)))
-        return;
-    memset(&Info, 0, sizeof(Info));
-    Info.Index = Route->dwForwardIfIndex;
-    Info.Destination = Route->dwForwardDest;
-    Info.Mask = Route->dwForwardMask;
-    Info.NextHop = Route->dwForwardNextHop;
-    Info.ValidLifetime = Lifetime;
-    NtDeviceIoControlFile(File, NULL, NULL, NULL, &Iosb, IOCTL_IP_SET_ROUTE, &Info, sizeof(Info), NULL, 0);
-    NtClose(File);
 }
 
 static DWORD ip4_interface_set(IP4_INTERFACE_INFO *Info)
@@ -328,18 +307,6 @@ static void fill_route_set(IP6_ROUTE_SET *Set, ULONG Operation, NET_IFINDEX Inde
     Set->Publish = Row->Publish == IPHLP_UNCHANGED_BOOLEAN ? FALSE : Row->Publish;
 }
 
-static void fill_ipv4_route(MIB_IPFORWARDROW *Route, NET_IFINDEX Index, const MIB_IPFORWARD_ROW2 *Row)
-{
-    memset(Route, 0, sizeof(*Route));
-    Route->dwForwardDest = Row->DestinationPrefix.Prefix.Ipv4.sin_addr.s_addr;
-    Route->dwForwardMask = ipv4_mask(Row->DestinationPrefix.PrefixLength);
-    Route->dwForwardNextHop = Row->NextHop.si_family == AF_INET ? Row->NextHop.Ipv4.sin_addr.s_addr : 0;
-    Route->dwForwardIfIndex = Index;
-    Route->dwForwardType = Route->dwForwardNextHop ? MIB_IPROUTE_TYPE_INDIRECT : MIB_IPROUTE_TYPE_DIRECT;
-    Route->dwForwardProto = MIB_IPPROTO_NETMGMT;
-    Route->dwForwardMetric1 = Row->Metric == 0xFFFFFFFF ? 256 : Row->Metric;
-}
-
 static BOOL forward_matches(const MIB_IPFORWARD_ROW2 *Entry, NET_IFINDEX Index, const MIB_IPFORWARD_ROW2 *Row)
 {
     ADDRESS_FAMILY Family = Row->DestinationPrefix.Prefix.si_family;
@@ -387,9 +354,60 @@ DWORD WINAPI GetIpForwardEntry2(PMIB_IPFORWARD_ROW2 Row)
     return Error;
 }
 
+/* An IPv4 route write through NSI, with the actions Windows uses: 1 creates (and fails with
+   ERROR_OBJECT_ALREADY_EXISTS on an existing route), 0 changes, 3 deletes with no read-write
+   section. Destination and NextHop in network byte order; a Metric of 0xFFFFFFFF on a change
+   leaves the metric alone. */
+static DWORD ip4_forward_write(DWORD Action, NET_IFINDEX Index, ULONG Destination, UINT8 PrefixLength,
+                               ULONG NextHop, ULONG Metric, ULONG ValidLifetime)
+{
+    struct nsi_ipv4_forward_key Key;
+    struct nsi_ip_forward_rw Rw;
+    NET_LUID Luid;
+
+    if (ConvertInterfaceIndexToLuid(Index, &Luid) != NO_ERROR)
+        return ERROR_FILE_NOT_FOUND;
+    memset(&Key, 0, sizeof(Key));
+    Key.prefix.S_un.S_addr = Destination;
+    Key.prefix_len = PrefixLength;
+    Key.luid = Key.luid2 = Luid;
+    Key.next_hop.S_un.S_addr = NextHop;
+    if (Action == 3)
+        return NsiSetAllParameters(1, 3, &NPI_MS_IPV4_MODULEID, NSI_IP_FORWARD_TABLE, &Key, sizeof(Key), NULL, 0);
+    memset(&Rw, 0, sizeof(Rw));
+    Rw.valid_lifetime = Rw.preferred_lifetime = ValidLifetime;
+    Rw.metric = Metric;
+    Rw.protocol = MIB_IPPROTO_NETMGMT;
+    return NsiSetAllParameters(1, Action, &NPI_MS_IPV4_MODULEID, NSI_IP_FORWARD_TABLE, &Key, sizeof(Key), &Rw, sizeof(Rw));
+}
+
+static ULONG ip4_forward_next_hop(const MIB_IPFORWARD_ROW2 *Row)
+{
+    return Row->NextHop.si_family == AF_INET ? Row->NextHop.Ipv4.sin_addr.s_addr : 0;
+}
+
+/* The legacy MIB_IPFORWARDROW calls (iphlpapi_main.c): the same NSI writes, with the prefix length
+   taken from a contiguous mask. */
+DWORD iphlpapi_ip4_route_write(DWORD Action, const MIB_IPFORWARDROW *Route)
+{
+    ULONG Mask, Inverse;
+    UINT8 Length;
+
+    if (!Route)
+        return ERROR_INVALID_PARAMETER;
+    Mask = ntohl(Route->dwForwardMask);
+    Inverse = ~Mask;
+    if (Inverse & (Inverse + 1))
+        return ERROR_INVALID_PARAMETER;
+    for (Length = 0; Length < 32 && (Mask & (0x80000000u >> Length)); Length++);
+    if (ntohl(Route->dwForwardDest) & ~Mask)
+        return ERROR_INVALID_PARAMETER;
+    return ip4_forward_write(Action, Route->dwForwardIfIndex, Route->dwForwardDest, Length, Route->dwForwardNextHop,
+                             Route->dwForwardMetric1, 0xFFFFFFFF);
+}
+
 DWORD WINAPI CreateIpForwardEntry2(const MIB_IPFORWARD_ROW2 *Row)
 {
-    MIB_IPFORWARDROW Route;
     IP6_ROUTE_SET Set;
     NET_IFINDEX Index;
     DWORD Error;
@@ -401,17 +419,9 @@ DWORD WINAPI CreateIpForwardEntry2(const MIB_IPFORWARD_ROW2 *Row)
         return Error;
 
     if (Row->DestinationPrefix.Prefix.si_family == AF_INET)
-    {
-        MIB_IPFORWARD_ROW2 Existing = *Row;
-
-        if (GetIpForwardEntry2(&Existing) == NO_ERROR)
-            return ERROR_OBJECT_ALREADY_EXISTS;
-        fill_ipv4_route(&Route, Index, Row);
-        Error = CreateIpForwardEntry(&Route);
-        if (Error == NO_ERROR && Row->ValidLifetime != 0xFFFFFFFF)
-            ip4_route_set_lifetime(&Route, Row->ValidLifetime);
-        return Error;
-    }
+        return ip4_forward_write(1, Index, Row->DestinationPrefix.Prefix.Ipv4.sin_addr.s_addr,
+                                 Row->DestinationPrefix.PrefixLength, ip4_forward_next_hop(Row),
+                                 Row->Metric == 0xFFFFFFFF ? 256 : Row->Metric, Row->ValidLifetime);
 
     fill_route_set(&Set, Ip6SetAdd, Index, Row);
     return ip6_status_to_error(ip6_ioctl(IOCTL_IP6_SET_ROUTE, &Set, sizeof(Set)), ERROR_FILE_NOT_FOUND);
@@ -420,7 +430,6 @@ DWORD WINAPI CreateIpForwardEntry2(const MIB_IPFORWARD_ROW2 *Row)
 DWORD WINAPI SetIpForwardEntry2(const MIB_IPFORWARD_ROW2 *Row)
 {
     MIB_IPFORWARD_ROW2 Current;
-    MIB_IPFORWARDROW Route;
     IP6_ROUTE_SET Set;
     NET_IFINDEX Index;
     DWORD Error;
@@ -430,17 +439,16 @@ DWORD WINAPI SetIpForwardEntry2(const MIB_IPFORWARD_ROW2 *Row)
     Error = validate_forward(Row, &Index);
     if (Error)
         return Error;
+
+    if (Row->DestinationPrefix.Prefix.si_family == AF_INET)
+        return ip4_forward_write(0, Index, Row->DestinationPrefix.Prefix.Ipv4.sin_addr.s_addr,
+                                 Row->DestinationPrefix.PrefixLength, ip4_forward_next_hop(Row), Row->Metric,
+                                 Row->ValidLifetime);
+
     Current = *Row;
     Error = GetIpForwardEntry2(&Current);
     if (Error)
         return Error;
-
-    if (Row->DestinationPrefix.Prefix.si_family == AF_INET)
-    {
-        fill_ipv4_route(&Route, Index, Row);
-        return SetIpForwardEntry(&Route);
-    }
-
     fill_route_set(&Set, Ip6SetUpdate, Index, Row);
     if (Row->Metric == 0xFFFFFFFF)
         Set.Metric = Current.Metric;
@@ -451,7 +459,6 @@ DWORD WINAPI SetIpForwardEntry2(const MIB_IPFORWARD_ROW2 *Row)
 
 DWORD WINAPI DeleteIpForwardEntry2(const MIB_IPFORWARD_ROW2 *Row)
 {
-    MIB_IPFORWARDROW Route;
     IP6_ROUTE_SET Set;
     NET_IFINDEX Index;
     DWORD Error;
@@ -463,14 +470,8 @@ DWORD WINAPI DeleteIpForwardEntry2(const MIB_IPFORWARD_ROW2 *Row)
         return Error;
 
     if (Row->DestinationPrefix.Prefix.si_family == AF_INET)
-    {
-        MIB_IPFORWARD_ROW2 Existing = *Row;
-
-        if (GetIpForwardEntry2(&Existing) != NO_ERROR)
-            return ERROR_NOT_FOUND;
-        fill_ipv4_route(&Route, Index, Row);
-        return DeleteIpForwardEntry(&Route);
-    }
+        return ip4_forward_write(3, Index, Row->DestinationPrefix.Prefix.Ipv4.sin_addr.s_addr,
+                                 Row->DestinationPrefix.PrefixLength, ip4_forward_next_hop(Row), 0, 0);
 
     fill_route_set(&Set, Ip6SetDelete, Index, Row);
     return ip6_status_to_error(ip6_ioctl(IOCTL_IP6_SET_ROUTE, &Set, sizeof(Set)), ERROR_NOT_FOUND);

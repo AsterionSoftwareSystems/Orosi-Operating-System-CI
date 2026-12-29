@@ -116,6 +116,32 @@ NTAPI
 WfpShimRegister(
     _In_opt_ const WFP_SHIM_DISPATCH *Dispatch);
 
+/* Stream data a callout injects into a TCP connection (FwpsStreamInjectAsync0). Data is valid
+   only during the call. The stack copies it, writes it to the connection (Send) or queues it for
+   the application after the data already queued, without classifying it again. STATUS_PENDING:
+   Complete runs once, from the stack's own thread, with the outcome. Any other status: Complete
+   does not run. */
+typedef
+NTSTATUS
+(NTAPI WFP_SHIM_STREAM_INJECT)(
+    _In_ ULONG64 EndpointId,
+    _In_ BOOLEAN Send,
+    _In_reads_bytes_(Length) const VOID *Data,
+    _In_ ULONG Length,
+    _In_ PWFP_SHIM_COMPLETE Complete,
+    _In_ PVOID Context);
+typedef WFP_SHIM_STREAM_INJECT *PWFP_SHIM_STREAM_INJECT;
+
+typedef struct _WFP_SHIM_STREAM_DISPATCH
+{
+    PWFP_SHIM_STREAM_INJECT StreamInject;
+} WFP_SHIM_STREAM_DISPATCH, *PWFP_SHIM_STREAM_DISPATCH;
+
+VOID
+NTAPI
+WfpShimRegisterStream(
+    _In_opt_ const WFP_SHIM_STREAM_DISPATCH *Dispatch);
+
 BOOLEAN
 NTAPI
 WfpShimDatagramActive(VOID);

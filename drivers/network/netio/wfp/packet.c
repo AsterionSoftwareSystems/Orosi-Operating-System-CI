@@ -31,6 +31,26 @@ typedef struct _WFP_IPV4_HEADER
 static LIST_ENTRY WfpPackets = { &WfpPackets, &WfpPackets };
 static LIST_ENTRY WfpInjections = { &WfpInjections, &WfpInjections };
 static WFP_SHIM_DISPATCH WfpShim;
+static WFP_SHIM_STREAM_DISPATCH WfpShimStream;
+
+VOID
+NTAPI
+WfpShimRegisterStream(
+    _In_opt_ const WFP_SHIM_STREAM_DISPATCH *Dispatch)
+{
+    KIRQL OldIrql;
+
+    KeAcquireSpinLock(&WfpLock, &OldIrql);
+    if (Dispatch != NULL)
+    {
+        WfpShimStream = *Dispatch;
+    }
+    else
+    {
+        RtlZeroMemory(&WfpShimStream, sizeof(WfpShimStream));
+    }
+    KeReleaseSpinLock(&WfpLock, OldIrql);
+}
 
 VOID
 NTAPI
@@ -1124,4 +1144,170 @@ FwpsDiscardClonedStreamData0(
         IoFreeMdl(Clone->Mdl);
         ExFreePoolWithTag(Clone, WFP_TAG);
     }
+}
+
+/* Stream injection (FwpsStreamInjectAsync0): the first dataLength bytes of the chain are copied
+   and handed to the stack, which writes them to the connection or queues them for the application.
+   The chain completes to the callout when the stack is done with them. The injected data is not
+   indicated to stream callouts again. Injection of a disconnect, of expedited data and into an
+   IPv6 stream is not implemented and is refused. */
+NTSTATUS
+NTAPI
+FwpsStreamInjectAsync0(
+    _In_ HANDLE injectionHandle,
+    _In_opt_ HANDLE injectionContext,
+    _In_ UINT32 flags,
+    _In_ UINT64 flowId,
+    _In_ UINT32 calloutId,
+    _In_ UINT16 layerId,
+    _In_ UINT32 streamFlags,
+    _Inout_opt_ NET_BUFFER_LIST *netBufferList,
+    _In_ SIZE_T dataLength,
+    _In_ FWPS_INJECT_COMPLETE0 completionFn,
+    _In_opt_ HANDLE completionContext)
+{
+    const UINT32 Unsupported = FWPS_STREAM_FLAG_RECEIVE_EXPEDITED | FWPS_STREAM_FLAG_RECEIVE_DISCONNECT |
+                               FWPS_STREAM_FLAG_RECEIVE_ABORT | FWPS_STREAM_FLAG_SEND_EXPEDITED |
+                               FWPS_STREAM_FLAG_SEND_DISCONNECT | FWPS_STREAM_FLAG_SEND_ABORT;
+    WFP_SHIM_STREAM_DISPATCH Shim;
+    PWFP_INJECTION Injection = NULL;
+    PWFP_PACKET Packet;
+    NET_BUFFER_LIST *List;
+    NET_BUFFER *NetBuffer;
+    ULONG64 EndpointId;
+    PUCHAR Buffer, Part;
+    ULONG Length, Copied = 0, Chunk;
+    NTSTATUS Status = STATUS_SUCCESS;
+    BOOLEAN Send;
+    KIRQL OldIrql;
+
+    UNREFERENCED_PARAMETER(calloutId);
+
+    if (flags != 0 || completionFn == NULL || netBufferList == NULL || dataLength == 0 || dataLength > MAXULONG)
+    {
+        return STATUS_INVALID_PARAMETER;
+    }
+    switch (streamFlags & (FWPS_STREAM_FLAG_SEND | FWPS_STREAM_FLAG_RECEIVE))
+    {
+        case FWPS_STREAM_FLAG_SEND:
+            Send = TRUE;
+            break;
+        case FWPS_STREAM_FLAG_RECEIVE:
+            Send = FALSE;
+            break;
+        default:
+            return STATUS_INVALID_PARAMETER;
+    }
+    if (layerId == FWPS_LAYER_STREAM_V6 || (streamFlags & Unsupported) != 0)
+    {
+        return STATUS_NOT_SUPPORTED;
+    }
+    if (layerId != FWPS_LAYER_STREAM_V4)
+    {
+        return STATUS_INVALID_PARAMETER;
+    }
+    if (!WfpFindStreamEndpoint(flowId, &EndpointId))
+    {
+        return STATUS_FWP_NOT_FOUND;
+    }
+
+    Length = (ULONG)dataLength;
+    Buffer = ExAllocatePoolWithTag(NonPagedPoolNx, Length, WFP_TAG);
+    if (Buffer == NULL)
+    {
+        return STATUS_INSUFFICIENT_RESOURCES;
+    }
+    for (List = netBufferList; List != NULL && Copied < Length; List = NET_BUFFER_LIST_NEXT_NBL(List))
+    {
+        for (NetBuffer = NET_BUFFER_LIST_FIRST_NB(List);
+             NetBuffer != NULL && Copied < Length;
+             NetBuffer = NET_BUFFER_NEXT_NB(NetBuffer))
+        {
+            Chunk = min(NET_BUFFER_DATA_LENGTH(NetBuffer), Length - Copied);
+            if (Chunk == 0)
+            {
+                continue;
+            }
+            Part = NdisGetDataBuffer(NetBuffer, Chunk, Buffer + Copied, 1, 0);
+            if (Part == NULL)
+            {
+                break;
+            }
+            if (Part != Buffer + Copied)
+            {
+                RtlCopyMemory(Buffer + Copied, Part, Chunk);
+            }
+            Copied += Chunk;
+        }
+    }
+    if (Copied != Length)
+    {
+        ExFreePoolWithTag(Buffer, WFP_TAG);
+        return STATUS_INVALID_PARAMETER;
+    }
+
+    Packet = ExAllocatePoolWithTag(NonPagedPoolNx, sizeof(*Packet), WFP_TAG);
+    if (Packet == NULL)
+    {
+        ExFreePoolWithTag(Buffer, WFP_TAG);
+        return STATUS_INSUFFICIENT_RESOURCES;
+    }
+    RtlZeroMemory(Packet, sizeof(*Packet));
+    Packet->NetBufferList = netBufferList;
+    Packet->References = 1;
+    Packet->Pending = 2;    /* this call, and the stack's completion */
+    Packet->CompletionFn = completionFn;
+    Packet->CompletionContext = completionContext;
+    Packet->Tag.Handle = injectionHandle;
+    Packet->Tag.Context = injectionContext;
+
+    KeAcquireSpinLock(&WfpLock, &OldIrql);
+    Shim = WfpShimStream;
+    Injection = WfpFindInjectionLocked(injectionHandle);
+    if (Injection == NULL)
+    {
+        Status = STATUS_INVALID_HANDLE;
+    }
+    else if (Injection->Closing)
+    {
+        Status = STATUS_FWP_INJECT_HANDLE_CLOSING;
+    }
+    else if (!(Injection->Flags & FWPS_INJECTION_TYPE_STREAM))
+    {
+        Status = STATUS_INVALID_PARAMETER;
+    }
+    else if (Shim.StreamInject == NULL)
+    {
+        Status = STATUS_FWP_TCPIP_NOT_READY;
+    }
+    else if (WfpFindPacketLocked(netBufferList) != NULL)
+    {
+        /* the stack's own indication, not data the callout owns */
+        Status = STATUS_INVALID_PARAMETER;
+    }
+    else
+    {
+        Packet->Injection = Injection;
+        InterlockedIncrement(&Injection->Pending);
+        InsertHeadList(&WfpPackets, &Packet->Link);
+    }
+    KeReleaseSpinLock(&WfpLock, OldIrql);
+    if (!NT_SUCCESS(Status))
+    {
+        ExFreePoolWithTag(Packet, WFP_TAG);
+        ExFreePoolWithTag(Buffer, WFP_TAG);
+        return Status;
+    }
+
+    Status = Shim.StreamInject(EndpointId, Send, Buffer, Length, WfpInjectComplete, Packet);
+    ExFreePoolWithTag(Buffer, WFP_TAG);
+    if (Status != STATUS_PENDING)
+    {
+        WfpDereferencePacket(Packet);
+        InterlockedDecrement(&Injection->Pending);
+        return NT_SUCCESS(Status) ? STATUS_UNSUCCESSFUL : Status;
+    }
+
+    WfpInjectComplete(Packet, STATUS_SUCCESS);
+    return STATUS_SUCCESS;
 }

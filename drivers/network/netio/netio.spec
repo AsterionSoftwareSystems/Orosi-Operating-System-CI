@@ -95,6 +95,7 @@
 @ stdcall FwpsCopyStreamDataToBuffer0(ptr ptr ptr ptr)
 @ stdcall FwpsDiscardClonedStreamData0(ptr long long)
 @ stdcall FwpsStreamInjectAsync0(ptr ptr long int64 long long long ptr ptr ptr ptr)
+@ stdcall FwpsFlowAbort0(int64)
 @ stdcall WfpShimRegister(ptr)
 @ stdcall WfpShimRegisterStream(ptr)
 @ stdcall WfpShimDatagramActive()

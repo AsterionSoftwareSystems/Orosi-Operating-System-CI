@@ -1,0 +1,114 @@
+/*
+ * PROJECT:     Orosi API tests
+ * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
+ * PURPOSE:     Tests for CreateIpNetEntry2, SetIpNetEntry2, DeleteIpNetEntry2 and FlushIpNetTable2 (IPv4)
+ * COPYRIGHT:   Copyright 2026 Leeway Open Software
+ */
+
+#include <apitest.h>
+
+#define WIN32_NO_STATUS
+#include <winsock2.h>
+#include <ws2ipdef.h>
+#include <iphlpapi.h>
+#include <netioapi.h>
+
+/* The state of the entry for Row's address, or 0 when there is none; Last gets the last MAC byte */
+static ULONG ReadEntry(const MIB_IPNET_ROW2 *Row, BYTE *Last)
+{
+    MIB_IPNET_ROW2 Read;
+
+    memset(&Read, 0, sizeof(Read));
+    Read.InterfaceIndex = Row->InterfaceIndex;
+    Read.Address = Row->Address;
+    *Last = 0;
+    if (GetIpNetEntry2(&Read) != NO_ERROR)
+        return 0;
+    *Last = Read.PhysicalAddressLength == 6 ? Read.PhysicalAddress[5] : 0;
+    return Read.State;
+}
+
+START_TEST(IpNetEntry2)
+{
+    static const BYTE Mac[6] = { 0x02, 0x00, 0x5e, 0x10, 0x20, 0x41 };
+    PMIB_IPADDRTABLE Addrs;
+    MIB_IPNET_ROW2 Row;
+    DWORD IfIndex, IfAddr = 0, IfMask = 0, Error, i;
+    ULONG Size = 0, State;
+    BYTE Last;
+
+    Error = CreateIpNetEntry2(NULL);
+    ok(Error == ERROR_INVALID_PARAMETER, "CreateIpNetEntry2(NULL): %lu\n", Error);
+
+    if (GetBestInterface(inet_addr("8.8.8.8"), &IfIndex) != NO_ERROR ||
+        GetIpAddrTable(NULL, &Size, FALSE) != ERROR_INSUFFICIENT_BUFFER ||
+        !(Addrs = HeapAlloc(GetProcessHeap(), 0, Size)))
+    {
+        skip("No IPv4 interface with a default route\n");
+        return;
+    }
+    if (GetIpAddrTable(Addrs, &Size, FALSE) == NO_ERROR)
+    {
+        for (i = 0; i < Addrs->dwNumEntries; i++)
+        {
+            if (Addrs->table[i].dwIndex == IfIndex && Addrs->table[i].dwAddr != 0)
+            {
+                IfAddr = Addrs->table[i].dwAddr;
+                IfMask = Addrs->table[i].dwMask;
+                break;
+            }
+        }
+    }
+    HeapFree(GetProcessHeap(), 0, Addrs);
+    if (!IfAddr)
+    {
+        skip("No IPv4 address on the default route's interface\n");
+        return;
+    }
+
+    memset(&Row, 0, sizeof(Row));
+    Row.InterfaceIndex = IfIndex;
+    Row.Address.Ipv4.sin_family = AF_INET;
+    Row.Address.Ipv4.sin_addr.s_addr = (IfAddr & IfMask) | (htonl(205) & ~IfMask);
+    Row.PhysicalAddressLength = sizeof(Mac);
+    memcpy(Row.PhysicalAddress, Mac, sizeof(Mac));
+
+    /* It does not exist normally */
+    DeleteIpNetEntry2(&Row);
+    ok(ReadEntry(&Row, &Last) == 0, "an entry exists before the test\n");
+
+    Error = CreateIpNetEntry2(&Row);
+    if (Error == ERROR_ACCESS_DENIED)
+    {
+        skip("Changing the neighbour table needs an elevated caller\n");
+        return;
+    }
+    ok(Error == NO_ERROR, "CreateIpNetEntry2: %lu\n", Error);
+    State = ReadEntry(&Row, &Last);
+    ok(State == NlnsPermanent, "created entry: state %lu\n", State);
+    ok(Last == 0x41, "created entry: last MAC byte %02x\n", Last);
+    Error = CreateIpNetEntry2(&Row);
+    ok(Error == ERROR_OBJECT_ALREADY_EXISTS, "CreateIpNetEntry2 again: %lu\n", Error);
+
+    Row.PhysicalAddress[5] = 0x42;
+    Error = SetIpNetEntry2(&Row);
+    ok(Error == NO_ERROR, "SetIpNetEntry2: %lu\n", Error);
+    State = ReadEntry(&Row, &Last);
+    ok(State == NlnsPermanent, "changed entry: state %lu\n", State);
+    ok(Last == 0x42, "changed entry: last MAC byte %02x\n", Last);
+
+    Error = DeleteIpNetEntry2(&Row);
+    ok(Error == NO_ERROR, "DeleteIpNetEntry2: %lu\n", Error);
+    ok(ReadEntry(&Row, &Last) == 0, "entry still there after DeleteIpNetEntry2\n");
+    Error = DeleteIpNetEntry2(&Row);
+    ok(Error == ERROR_NOT_FOUND, "DeleteIpNetEntry2 of a missing entry: %lu\n", Error);
+    Error = SetIpNetEntry2(&Row);
+    ok(Error == ERROR_NOT_FOUND, "SetIpNetEntry2 of a missing entry: %lu\n", Error);
+
+    /* FlushIpNetTable2 removes permanent entries too */
+    Error = CreateIpNetEntry2(&Row);
+    ok(Error == NO_ERROR, "CreateIpNetEntry2 before the flush: %lu\n", Error);
+    Error = FlushIpNetTable2(AF_INET, IfIndex);
+    ok(Error == NO_ERROR, "FlushIpNetTable2: %lu\n", Error);
+    ok(ReadEntry(&Row, &Last) == 0, "entry still there after FlushIpNetTable2\n");
+}

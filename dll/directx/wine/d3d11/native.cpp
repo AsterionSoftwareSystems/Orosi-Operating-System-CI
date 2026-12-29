@@ -5338,6 +5338,10 @@ extern "C" HRESULT d3d11_native_create_device(IDXGIAdapter *adapter, UINT flags,
     if (!device) return E_OUTOFMEMORY;
     HRESULT hr = device->Initialize(adapter, flags, levels, count);
     if (FAILED(hr)) { delete device; return hr; }
+    /* Retrieve the video table now, while the creator still runs with its full token: the driver
+       loads its video module on that call, and a sandboxed process lowers its token after it has
+       created its device but before it asks for the video device. */
+    device->VideoFunctions();
     *out = static_cast<ID3D11Device *>(device);
     return S_OK;
 }

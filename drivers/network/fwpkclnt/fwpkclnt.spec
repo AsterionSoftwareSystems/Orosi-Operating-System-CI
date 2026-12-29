@@ -191,14 +191,14 @@
 @ stub FwpsCalloutRegisterWithoutDevice0
 @ stub FwpsCancelEndpointDeleteNotification0
 @ stub FwpsClassifyOptionSet0
-@ stub FwpsCloneStreamData0
+@ stdcall FwpsCloneStreamData0(ptr ptr ptr long ptr) netio.FwpsCloneStreamData0
 @ stdcall FwpsCompleteClassify0(int64 long ptr) netio.FwpsCompleteClassify0
 @ stdcall FwpsCompleteOperation0(ptr ptr) netio.FwpsCompleteOperation0
 @ stdcall FwpsConstructIpHeaderForTransportPacket0(ptr long long ptr ptr long int64 ptr long long ptr long long) netio.FwpsConstructIpHeaderForTransportPacket0
 @ stdcall FwpsCopyStreamDataToBuffer0(ptr ptr ptr ptr) netio.FwpsCopyStreamDataToBuffer0
 @ stdcall FwpsDereferenceNetBufferList0(ptr long) netio.FwpsDereferenceNetBufferList0
 @ stub FwpsDereferencevSwitchPacketContext0
-@ stub FwpsDiscardClonedStreamData0
+@ stdcall FwpsDiscardClonedStreamData0(ptr long long) netio.FwpsDiscardClonedStreamData0
 @ stub FwpsFlowAbort0
 @ stdcall FwpsFlowAssociateContext0(int64 long long int64) netio.FwpsFlowAssociateContext0
 @ stdcall FwpsFlowRemoveContext0(int64 long long) netio.FwpsFlowRemoveContext0

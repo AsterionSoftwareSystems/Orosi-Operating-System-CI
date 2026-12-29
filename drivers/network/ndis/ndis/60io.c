@@ -926,6 +926,46 @@ Ndis6StopInterruptRundown(
         KeSetEvent(&Ext->InterruptDrainEvent, IO_NO_INCREMENT, FALSE);
 }
 
+/* Queue the DPCs an ISR asked for. With QueueDefaultInterruptDpc set the
+ * DPC runs on the current processor and TargetProcessors is ignored;
+ * otherwise one DPC is queued on each processor in TargetProcessors, a
+ * mask of the first 32 processors of group 0. Each queued DPC holds its
+ * own interrupt reference, dropped by Ndis6DpcWrapper. */
+static VOID
+Ndis6QueueIsrDpcs(
+    _In_ PNDIS6_ADAPTER_EXT Ext,
+    _In_ BOOLEAN QueueDefaultDpc,
+    _In_ ULONG TargetProcessors,
+    _In_ ULONG MessageId)
+{
+    PVOID Message = (PVOID)(ULONG_PTR)MessageId;
+    ULONG ProcessorIndex;
+
+    if (QueueDefaultDpc)
+    {
+        if (Ndis6ReferenceInterrupt(Ext) &&
+            !KeInsertQueueDpc(&Ext->InterruptDpc, NULL, Message))
+        {
+            Ndis6DereferenceInterrupt(Ext, FALSE);
+        }
+        return;
+    }
+
+    for (ProcessorIndex = 0;
+         ProcessorIndex < 32 && ProcessorIndex < (ULONG)(UCHAR)KeNumberProcessors;
+         ProcessorIndex++)
+    {
+        if (!(TargetProcessors & (1UL << ProcessorIndex)) ||
+            !Ndis6ReferenceInterrupt(Ext))
+        {
+            continue;
+        }
+
+        if (!KeInsertQueueDpc(&Ext->QueuedInterruptDpcs[ProcessorIndex], NULL, Message))
+            Ndis6DereferenceInterrupt(Ext, FALSE);
+    }
+}
+
 static BOOLEAN NTAPI
 Ndis6IsrWrapper(
     _In_ PKINTERRUPT Interrupt,
@@ -957,8 +997,8 @@ Ndis6IsrWrapper(
     if (Recognized)
         InterlockedIncrement(&Ext->DiagIsrRecognized);
 
-    if (Recognized && QueueDpc && KeInsertQueueDpc(&Ext->InterruptDpc, NULL, NULL))
-        return Recognized;
+    if (Recognized)
+        Ndis6QueueIsrDpcs(Ext, QueueDpc, TargetCpus, 0);
 
     Ndis6DereferenceInterrupt(Ext, FALSE);
     return Recognized;
@@ -974,8 +1014,6 @@ Ndis6DpcWrapper(
     PNDIS6_ADAPTER_EXT Ext = (PNDIS6_ADAPTER_EXT)DeferredContext;
     NDIS_RECEIVE_THROTTLE_PARAMETERS ThrottleParameters = {0};
     ULONG MessageId = (ULONG)(ULONG_PTR)SystemArgument2;
-
-    UNREFERENCED_PARAMETER(Dpc);
 
     ASSERT(KeGetCurrentIrql() == DISPATCH_LEVEL);
 
@@ -1001,6 +1039,17 @@ Ndis6DpcWrapper(
                                           SystemArgument1,
                                           &ThrottleParameters,
                                           NULL);
+    }
+
+    /* A miniport that stopped indicating receives before its queue was
+     * empty sets MoreNblsPending and keeps its interrupts disabled; NDIS
+     * must call the DPC again. The DPC is already out of the queue, so it
+     * can be queued again with the same arguments. */
+    if (ThrottleParameters.MoreNblsPending &&
+        Ndis6ReferenceInterrupt(Ext) &&
+        !KeInsertQueueDpc(Dpc, SystemArgument1, SystemArgument2))
+    {
+        Ndis6DereferenceInterrupt(Ext, FALSE);
     }
 
     Ndis6DereferenceInterrupt(Ext, TRUE);
@@ -1064,8 +1113,8 @@ Ndis6MsiIsrWrapper(
     if (Recognized)
         InterlockedIncrement(&Ext->DiagIsrRecognized);
 
-    if (Recognized && QueueDpc && KeInsertQueueDpc(&Ext->InterruptDpc, NULL, (PVOID)(ULONG_PTR)MessageId))
-        return Recognized;
+    if (Recognized)
+        Ndis6QueueIsrDpcs(Ext, QueueDpc, TargetCpus, MessageId);
 
     Ndis6DereferenceInterrupt(Ext, FALSE);
     return Recognized;

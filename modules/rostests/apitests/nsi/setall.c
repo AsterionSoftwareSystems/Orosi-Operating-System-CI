@@ -23,7 +23,8 @@ typedef DWORD (WINAPI *NSI_SET_ALL_PARAMETERS)(DWORD, DWORD, const NPI_MODULEID 
 /* NsiSetAllParameters, reporting an exception (an unimplemented export) as a failure code. It is
    looked up at run time, so the test also builds and runs where nsi.dll only has a stub for it. */
 static DWORD
-SetRw(const NPI_MODULEID *Module, DWORD Table, const void *Key, DWORD KeySize, const void *Rw, DWORD RwSize)
+SetAction(DWORD Action, const NPI_MODULEID *Module, DWORD Table, const void *Key, DWORD KeySize, const void *Rw,
+          DWORD RwSize)
 {
     NSI_SET_ALL_PARAMETERS SetAll;
     DWORD Error = 0xdeadbeef;
@@ -34,7 +35,7 @@ SetRw(const NPI_MODULEID *Module, DWORD Table, const void *Key, DWORD KeySize, c
         return Error;
     _SEH2_TRY
     {
-        Error = SetAll(1, 0, Module, Table, Key, KeySize, Rw, RwSize);
+        Error = SetAll(1, Action, Module, Table, Key, KeySize, Rw, RwSize);
     }
     _SEH2_EXCEPT(EXCEPTION_EXECUTE_HANDLER)
     {
@@ -43,6 +44,12 @@ SetRw(const NPI_MODULEID *Module, DWORD Table, const void *Key, DWORD KeySize, c
     }
     _SEH2_END;
     return Error;
+}
+
+static DWORD
+SetRw(const NPI_MODULEID *Module, DWORD Table, const void *Key, DWORD KeySize, const void *Rw, DWORD RwSize)
+{
+    return SetAction(0, Module, Table, Key, KeySize, Rw, RwSize);
 }
 
 static ULONG
@@ -175,18 +182,111 @@ TestFamily(USHORT Family, const NPI_MODULEID *Module, const char *Name, ULONG Mi
     ok(ReadNlMtu(Family, Key.luid) == Original, "%s: NlMtu changed by a refused write\n", Name);
 }
 
+static ULONG
+Be32(ULONG Value)
+{
+    return (Value >> 24) | ((Value >> 8) & 0xff00) | ((Value << 8) & 0xff0000) | (Value << 24);
+}
+
+/* The metric of the IPv4 route named by Key, or ~0u when there is none */
+static ULONG
+ReadRouteMetric(const struct nsi_ipv4_forward_key *Key)
+{
+    struct nsi_ip_forward_rw Rw;
+
+    if (NsiGetAllParameters(1, &NPI_MS_IPV4_MODULEID, NSI_IP_FORWARD_TABLE, Key, sizeof(*Key), &Rw, sizeof(Rw),
+                            NULL, 0, NULL, 0) != ERROR_SUCCESS)
+        return ~0u;
+    return Rw.metric;
+}
+
+/* The IPv4 route table through NSI, with the actions Windows uses: 1 creates, 0 changes, 3 deletes */
+static void
+TestIpv4Forward(void)
+{
+    struct nsi_ipv4_forward_key *Keys = NULL, Key;
+    struct nsi_ip_forward_rw *Rws = NULL, Rw;
+    MIB_IPFORWARD_ROW2 Row;
+    DWORD Count = 0, Error, i;
+    BOOL Found = FALSE;
+
+    Error = NsiAllocateAndGetTable(1, &NPI_MS_IPV4_MODULEID, NSI_IP_FORWARD_TABLE, (void **)&Keys, sizeof(*Keys),
+                                   (void **)&Rws, sizeof(*Rws), NULL, 0, NULL, 0, &Count, 0);
+    ok(Error == ERROR_SUCCESS, "ipv4.forward: NsiAllocateAndGetTable: %lu\n", Error);
+    if (Error)
+        return;
+    /* The default route gives an interface and a next hop to use */
+    for (i = 0; i < Count; i++)
+    {
+        if (Keys[i].prefix_len == 0 && Keys[i].next_hop.S_un.S_addr != 0)
+        {
+            Key = Keys[i];
+            Found = TRUE;
+            break;
+        }
+    }
+    NsiFreeTable(Keys, Rws, NULL, NULL);
+    if (!Found)
+    {
+        skip("ipv4.forward: no default route\n");
+        return;
+    }
+    /* 10.213.0.0/16 through the default gateway */
+    Key.prefix.S_un.S_addr = Be32(0x0ad50000);
+    Key.prefix_len = 16;
+    memset(&Rw, 0, sizeof(Rw));
+    Rw.valid_lifetime = Rw.preferred_lifetime = ~0u;
+    Rw.metric = 41;
+    Rw.protocol = MIB_IPPROTO_NETMGMT;
+    ok(ReadRouteMetric(&Key) == ~0u, "ipv4.forward: 10.213.0.0/16 exists before the test\n");
+
+    Error = SetAction(1, &NPI_MS_IPV4_MODULEID, NSI_IP_FORWARD_TABLE, &Key, sizeof(Key), &Rw, sizeof(Rw));
+    ok(Error == ERROR_SUCCESS, "ipv4.forward: create: %lu\n", Error);
+    ok(ReadRouteMetric(&Key) == 41, "ipv4.forward: metric after create: %lu\n", ReadRouteMetric(&Key));
+    memset(&Row, 0, sizeof(Row));
+    Row.InterfaceLuid = Key.luid;
+    Row.DestinationPrefix.Prefix.si_family = AF_INET;
+    Row.DestinationPrefix.Prefix.Ipv4.sin_addr = Key.prefix;
+    Row.DestinationPrefix.PrefixLength = 16;
+    Row.NextHop.si_family = AF_INET;
+    Row.NextHop.Ipv4.sin_addr = Key.next_hop;
+    Error = GetIpForwardEntry2(&Row);
+    ok(Error == ERROR_SUCCESS, "ipv4.forward: GetIpForwardEntry2 after create: %lu\n", Error);
+
+    /* Windows: a second create of the same route fails with ERROR_OBJECT_ALREADY_EXISTS */
+    Error = SetAction(1, &NPI_MS_IPV4_MODULEID, NSI_IP_FORWARD_TABLE, &Key, sizeof(Key), &Rw, sizeof(Rw));
+    ok(Error == ERROR_OBJECT_ALREADY_EXISTS, "ipv4.forward: create again: %lu\n", Error);
+
+    Rw.metric = 43;
+    Error = SetAction(0, &NPI_MS_IPV4_MODULEID, NSI_IP_FORWARD_TABLE, &Key, sizeof(Key), &Rw, sizeof(Rw));
+    ok(Error == ERROR_SUCCESS, "ipv4.forward: set: %lu\n", Error);
+    ok(ReadRouteMetric(&Key) == 43, "ipv4.forward: metric after set: %lu\n", ReadRouteMetric(&Key));
+
+    /* Windows deletes with no read-write section */
+    Error = SetAction(3, &NPI_MS_IPV4_MODULEID, NSI_IP_FORWARD_TABLE, &Key, sizeof(Key), NULL, 0);
+    ok(Error == ERROR_SUCCESS, "ipv4.forward: delete: %lu\n", Error);
+    ok(ReadRouteMetric(&Key) == ~0u, "ipv4.forward: route still there after delete\n");
+    Error = GetIpForwardEntry2(&Row);
+    ok(Error == ERROR_NOT_FOUND, "ipv4.forward: GetIpForwardEntry2 after delete: %lu\n", Error);
+    Error = SetAction(3, &NPI_MS_IPV4_MODULEID, NSI_IP_FORWARD_TABLE, &Key, sizeof(Key), NULL, 0);
+    ok(Error != ERROR_SUCCESS, "ipv4.forward: delete of a missing route succeeded\n");
+    Error = SetAction(0, &NPI_MS_IPV4_MODULEID, NSI_IP_FORWARD_TABLE, &Key, sizeof(Key), &Rw, sizeof(Rw));
+    ok(Error != ERROR_SUCCESS, "ipv4.forward: set of a missing route succeeded\n");
+}
+
 START_TEST(setall)
 {
-    struct nsi_ip_interface_key Key;
-    struct nsi_ip_interface_rw Rw;
+    struct nsi_ipv4_neighbour_key Key;
+    struct nsi_ip_neighbour_rw Rw;
     DWORD Error;
 
     TestFamily(AF_INET, &NPI_MS_IPV4_MODULEID, "ipv4", 576);
     TestFamily(AF_INET6, &NPI_MS_IPV6_MODULEID, "ipv6", 1280);
+    TestIpv4Forward();
 
     /* A table without a write path */
     memset(&Key, 0, sizeof(Key));
     memset(&Rw, 0, sizeof(Rw));
-    Error = SetRw(&NPI_MS_IPV4_MODULEID, NSI_IP_FORWARD_TABLE, &Key, sizeof(Key), &Rw, sizeof(Rw));
-    ok(Error == ERROR_NOT_SUPPORTED, "ipv4.forward: %lu\n", Error);
+    Error = SetRw(&NPI_MS_IPV4_MODULEID, NSI_IP_NEIGHBOUR_TABLE, &Key, sizeof(Key), &Rw, sizeof(Rw));
+    ok(Error == ERROR_NOT_SUPPORTED, "ipv4.neighbour: %lu\n", Error);
 }

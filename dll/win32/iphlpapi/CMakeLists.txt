@@ -14,7 +14,6 @@ list(APPEND NATIVE_SOURCE
     ifenum_reactos.c
     ipstats_reactos.c
     resinfo_reactos.c
-    route_reactos.c
     iphlpapi_private.h)
 
 add_library(iphlpapi_native STATIC ${NATIVE_SOURCE})

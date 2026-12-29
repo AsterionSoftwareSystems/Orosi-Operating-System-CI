@@ -442,6 +442,7 @@ static int query_prop( const WCHAR *class, int argc, WCHAR *argv[] )
 #ifdef __REACTOS__
     BOOL list = FALSE, csv = FALSE;
     CIMTYPE type;
+    ULONG *widths = NULL, widths_count = 0;
 #endif
 
     WINE_TRACE( "%s", debugstr_w(class) );
@@ -559,8 +560,44 @@ static int query_prop( const WCHAR *class, int argc, WCHAR *argv[] )
     }
 #endif
 
+#ifdef __REACTOS__
+    /* As on Windows 11 26100, each column is as wide as its widest entry, its name included,
+       plus two spaces */
+    for (;;)
+    {
+        IEnumWbemClassObject_Next( result, WBEM_INFINITE, 1, &obj, &count );
+        if (!count) break;
+
+        IWbemClassObject_BeginEnumeration( obj, WBEM_FLAG_NONSYSTEM_ONLY );
+        for (i = 0; IWbemClassObject_Next( obj, 0, &name, &v, &type, NULL ) == S_OK; i++)
+        {
+            convert_to_bstr( &v, type );
+            if ((ULONG)i >= widths_count)
+            {
+                ULONG *grown = realloc( widths, (i + 1) * sizeof(*widths) );
+                if (!grown)
+                {
+                    VariantClear( &v );
+                    SysFreeString( name );
+                    break;
+                }
+                widths = grown;
+                widths[i] = lstrlenW( name );
+                widths_count = i + 1;
+            }
+            widths[i] = max( (ULONG)lstrlenW( V_BSTR( &v ) ), widths[i] );
+            VariantClear( &v );
+            SysFreeString( name );
+        }
+        IWbemClassObject_Release( obj );
+    }
+    for (i = 0; (ULONG)i < widths_count; i++) widths[i] += 2;
+#endif
     for (;;) /* get column width */
     {
+#ifdef __REACTOS__
+        break;
+#endif
         IEnumWbemClassObject_Next( result, WBEM_INFINITE, 1, &obj, &count );
         if (!count) break;
 
@@ -589,11 +626,19 @@ static int query_prop( const WCHAR *class, int argc, WCHAR *argv[] )
     if (count)
     {
         IWbemClassObject_BeginEnumeration( obj, WBEM_FLAG_NONSYSTEM_ONLY );
+#ifdef __REACTOS__
+        for (i = 0; IWbemClassObject_Next( obj, 0, &name, NULL, NULL, NULL ) == S_OK; i++)
+        {
+            output_text( name, (ULONG)i < widths_count ? widths[i] : width );
+            SysFreeString( name );
+        }
+#else
         while (IWbemClassObject_Next( obj, 0, &name, NULL, NULL, NULL ) == S_OK)
         {
             output_text( name, width );
             SysFreeString( name );
         }
+#endif
         output_newline();
         IWbemClassObject_Release( obj );
     }
@@ -606,9 +651,12 @@ static int query_prop( const WCHAR *class, int argc, WCHAR *argv[] )
         if (!count) break;
         IWbemClassObject_BeginEnumeration( obj, WBEM_FLAG_NONSYSTEM_ONLY );
 #ifdef __REACTOS__
-        while (IWbemClassObject_Next( obj, 0, NULL, &v, &type, NULL ) == S_OK)
+        for (i = 0; IWbemClassObject_Next( obj, 0, NULL, &v, &type, NULL ) == S_OK; i++)
         {
             convert_to_bstr( &v, type );
+            output_text( V_BSTR( &v ), (ULONG)i < widths_count ? widths[i] : width );
+            VariantClear( &v );
+            continue;
 #else
         while (IWbemClassObject_Next( obj, 0, NULL, &v, NULL, NULL ) == S_OK)
         {
@@ -623,6 +671,9 @@ static int query_prop( const WCHAR *class, int argc, WCHAR *argv[] )
     ret = 0;
 
 done:
+#ifdef __REACTOS__
+    free( widths );
+#endif
     if (result) IEnumWbemClassObject_Release( result );
     if (services) IWbemServices_Release( services );
     if (locator) IWbemLocator_Release( locator );
@@ -912,7 +963,12 @@ static int call_method( const WCHAR *class, const WCHAR *method, int argc, WCHAR
     hr = IWbemServices_ExecQuery( services, wql, query, WBEM_FLAG_FORWARD_ONLY, NULL, &result );
     if (hr != S_OK)
     {
-        output_error( STRING_INVALID_QUERY );
+        /* as on Windows 11 26100: the WMI error, with the HRESULT as the exit code */
+        if (hr == WBEM_E_INVALID_QUERY)
+            output_string( L"ERROR:\nDescription = Invalid query\n" );
+        else
+            output_string( L"ERROR:\nDescription = 0x%08lx\n", hr );
+        ret = hr;
         goto done;
     }
 

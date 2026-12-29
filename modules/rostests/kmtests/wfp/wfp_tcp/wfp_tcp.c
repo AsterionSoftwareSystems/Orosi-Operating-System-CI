@@ -89,6 +89,8 @@ static NDIS_HANDLE OwnListPool, OwnBufferPool;
 static HANDLE InjectionHandle;
 static volatile LONG InjectArmed, Absorbed, SelfSeen, Completed;
 static NTSTATUS InjectStatus[2], CompleteStatus[2];
+static volatile LONG AbortArmed, AbortCalls;
+static NTSTATUS AbortStatus, StaleAbortStatus;
 
 static
 BOOLEAN
@@ -391,6 +393,36 @@ TakeForInjection(
     return TRUE;
 }
 
+/* While armed: abort the flow that sends "ABORT001", and abort a flow handle that names no flow */
+static
+BOOLEAN
+AbortOnData(
+    _In_ const FWPS_INCOMING_METADATA_VALUES0 *Metadata,
+    _Inout_opt_ FWPS_STREAM_CALLOUT_IO_PACKET0 *Packet,
+    _Inout_ FWPS_CLASSIFY_OUT0 *ClassifyOut)
+{
+    FWPS_STREAM_DATA0 *Data = Packet != NULL ? Packet->streamData : NULL;
+    UCHAR Bytes[8];
+    SIZE_T Copied = 0;
+
+    if (Data == NULL || !(Data->flags & FWPS_STREAM_FLAG_SEND) || Data->dataLength != sizeof(Bytes))
+    {
+        return FALSE;
+    }
+    FwpsCopyStreamDataToBuffer0(Data, Bytes, sizeof(Bytes), &Copied);
+    if (Copied != sizeof(Bytes) || !RtlEqualMemory(Bytes, "ABORT001", sizeof(Bytes)))
+    {
+        return FALSE;
+    }
+    if (InterlockedIncrement(&AbortCalls) == 1)
+    {
+        AbortStatus = FwpsFlowAbort0(Metadata->flowHandle);
+        StaleAbortStatus = FwpsFlowAbort0(MAXUINT64);
+    }
+    ClassifyOut->actionType = FWP_ACTION_CONTINUE;
+    return TRUE;
+}
+
 static
 VOID
 NTAPI
@@ -411,6 +443,15 @@ StreamClassify(
 
     if (InjectArmed && TakeForInjection(Metadata, Packet, ClassifyOut))
     {
+        return;
+    }
+    if (AbortArmed)
+    {
+        /* the second connection is only there to be aborted: nothing of it is recorded */
+        if (!AbortOnData(Metadata, Packet, ClassifyOut))
+        {
+            ClassifyOut->actionType = FWP_ACTION_CONTINUE;
+        }
         return;
     }
 
@@ -834,6 +875,37 @@ TestInjected(VOID)
 
 static
 VOID
+TestArmAbort(VOID)
+{
+    EventCount = 0;
+    InterlockedExchange(&AbortArmed, 1);
+}
+
+static
+VOID
+TestAborted(VOID)
+{
+    LARGE_INTEGER Delay;
+    ULONG Tries;
+
+    Delay.QuadPart = -10 * 1000 * 10;
+    for (Tries = 0; Tries < 300 && FlowDeleteCount != FlowCount; Tries++)
+    {
+        KeDelayExecutionThread(KernelMode, FALSE, &Delay);
+    }
+    InterlockedExchange(&AbortArmed, 0);
+    ok_eq_long(AbortCalls, 1L);
+    ok_eq_hex(AbortStatus, STATUS_SUCCESS);
+    /* ASSUMPTION: a handle that names no flow fails; the status is not measured */
+    ok(!NT_SUCCESS(StaleAbortStatus), "abort of no flow: %lx\n", StaleAbortStatus);
+    trace("abort of no flow: %lx\n", StaleAbortStatus);
+    ok_eq_long(FlowCount, 4L);
+    ok_eq_long(FlowDeleteCount, FlowCount);
+    EventCount = 0;
+}
+
+static
+VOID
 TestShutdown(VOID)
 {
     ok_eq_long(EventCount, 4L);
@@ -969,6 +1041,14 @@ TestMessageHandler(
 
         case IOCTL_WFPTCP_INJECTED:
             TestInjected();
+            break;
+
+        case IOCTL_WFPTCP_ARM_ABORT:
+            TestArmAbort();
+            break;
+
+        case IOCTL_WFPTCP_ABORTED:
+            TestAborted();
             break;
 
         case IOCTL_WFPTCP_CLOSED:

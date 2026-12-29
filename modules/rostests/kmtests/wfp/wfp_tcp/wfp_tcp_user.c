@@ -59,6 +59,24 @@ Receive(
     ok(Total == Length && !memcmp(Buffer, Expected, Length), "Received %d bytes, expected \"%s\"\n", Total, Expected);
 }
 
+/* An aborted connection: what is still queued may arrive, then a receive fails */
+static
+VOID
+ReceiveReset(
+    _In_ SOCKET Socket)
+{
+    char Buffer[16];
+    int Received = 1, Tries;
+
+    for (Tries = 0; Tries < 4 && Received > 0; Tries++)
+    {
+        Received = Readable(Socket, 3000) ? recv(Socket, Buffer, sizeof(Buffer), 0) : 1;
+    }
+    /* ASSUMPTION: a reset, not an orderly end; which error is not measured */
+    ok(Received == SOCKET_ERROR, "recv returned %d, error %d\n", Received, WSAGetLastError());
+    trace("aborted connection: recv %d, error %d\n", Received, WSAGetLastError());
+}
+
 static
 VOID
 ReceiveEnd(
@@ -76,7 +94,7 @@ ReceiveEnd(
 
 START_TEST(WfpTcp)
 {
-    SOCKET Listener, Client, Server = INVALID_SOCKET;
+    SOCKET Listener, Client, Server = INVALID_SOCKET, Server2 = INVALID_SOCKET;
     struct sockaddr_in Address;
     WSADATA WsaData;
     DWORD Error;
@@ -161,9 +179,30 @@ START_TEST(WfpTcp)
     {
         closesocket(Server);
     }
-    closesocket(Listener);
 
     Error = KmtSendToDriver(IOCTL_WFPTCP_CLOSED);
+    ok_eq_int(Error, ERROR_SUCCESS);
+
+    /* a second connection, aborted by the driver from its stream callout when the client sends */
+    Error = KmtSendToDriver(IOCTL_WFPTCP_ARM_ABORT);
+    ok_eq_int(Error, ERROR_SUCCESS);
+    Client = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    ok(connect(Client, (struct sockaddr *)&Address, sizeof(Address)) == 0, "connect failed: %d\n", WSAGetLastError());
+    if (Readable(Listener, 3000))
+    {
+        Server2 = accept(Listener, NULL, NULL);
+    }
+    ok(Server2 != INVALID_SOCKET, "accept failed: %d\n", WSAGetLastError());
+    if (Server2 != INVALID_SOCKET)
+    {
+        Send(Client, "ABORT001");
+        ReceiveReset(Server2);
+        ReceiveReset(Client);
+        closesocket(Server2);
+    }
+    closesocket(Client);
+    closesocket(Listener);
+    Error = KmtSendToDriver(IOCTL_WFPTCP_ABORTED);
     ok_eq_int(Error, ERROR_SUCCESS);
     Error = KmtSendToDriver(IOCTL_WFPTCP_TEARDOWN);
     ok_eq_int(Error, ERROR_SUCCESS);

@@ -10,6 +10,7 @@
 #include <initguid.h>
 #include <d3d11.h>
 #include <d3d11_1.h>
+#include <d3d11_4.h>
 #include <dxgi.h>
 #include <d3d9.h>
 #include <dxva2api.h>
@@ -178,6 +179,23 @@ static void TestD3D11Adapter(IDXGIAdapter *Adapter, const DXGI_ADAPTER_DESC *Des
     {
         hr = ID3D11DeviceContext_QueryInterface(Context, &IID_ID3D11VideoContext, (void **)&VideoContext);
         ok(hr == S_OK, "a device with a video device has a video context: 0x%08lx\n", hr);
+        {
+            ID3D11VideoContext1 *VideoContext1 = NULL;
+            IUnknown *VideoContext2 = NULL;
+            D3D11_VIDEO_DECODER_BUFFER_DESC1 Desc1 = { D3D11_VIDEO_DECODER_BUFFER_PICTURE_PARAMETERS, 0, 16 };
+            hr = ID3D11DeviceContext_QueryInterface(Context, &IID_ID3D11VideoContext1, (void **)&VideoContext1);
+            ok(hr == S_OK, "QI ID3D11VideoContext1 0x%08lx\n", hr);
+            hr = ID3D11DeviceContext_QueryInterface(Context, &IID_ID3D11VideoContext2, (void **)&VideoContext2);
+            ok(hr == S_OK, "QI ID3D11VideoContext2 0x%08lx\n", hr);
+            if (VideoContext2)
+                IUnknown_Release(VideoContext2);
+            if (VideoContext1)
+            {
+                hr = ID3D11VideoContext1_SubmitDecoderBuffers1(VideoContext1, NULL, 1, &Desc1);
+                ok(hr == E_INVALIDARG, "SubmitDecoderBuffers1 without a decoder 0x%08lx\n", hr);
+                ID3D11VideoContext1_Release(VideoContext1);
+            }
+        }
         if (VideoContext)
             ID3D11VideoContext_Release(VideoContext);
 

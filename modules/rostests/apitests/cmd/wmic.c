@@ -257,6 +257,92 @@ static void TestInvalidQuery(void)
     free(Text);
 }
 
+/* Run wmic with its output written to a file, and read the file's bytes */
+static BOOL RunWmicFile(const char *Args, char **Bytes, DWORD *Size)
+{
+    SECURITY_ATTRIBUTES sa = { sizeof(sa), NULL, TRUE };
+    STARTUPINFOA si = { sizeof(si) };
+    PROCESS_INFORMATION pi;
+    char CommandLine[512], Path[MAX_PATH];
+    HANDLE File;
+
+    *Bytes = NULL;
+    *Size = 0;
+    GetTempPathA(sizeof(Path), Path);
+    strcat(Path, "wmicout.txt");
+    File = CreateFileA(Path, GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, &sa,
+                       CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (File == INVALID_HANDLE_VALUE)
+    {
+        ok(0, "CreateFileA(%s) failed with %lu\n", Path, GetLastError());
+        return FALSE;
+    }
+    si.dwFlags = STARTF_USESTDHANDLES;
+    si.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
+    si.hStdOutput = File;
+    si.hStdError = File;
+    sprintf(CommandLine, "wmic.exe %s", Args);
+    if (!CreateProcessA(NULL, CommandLine, NULL, NULL, TRUE, 0, NULL, NULL, &si, &pi))
+    {
+        ok(0, "CreateProcessA(%s) failed with %lu\n", CommandLine, GetLastError());
+        CloseHandle(File);
+        return FALSE;
+    }
+    ok(WaitForSingleObject(pi.hProcess, 60000) == WAIT_OBJECT_0, "wmic %s did not finish\n", Args);
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+    *Size = GetFileSize(File, NULL);
+    *Bytes = malloc(*Size + 1);
+    SetFilePointer(File, 0, NULL, FILE_BEGIN);
+    if (!*Bytes || !ReadFile(File, *Bytes, *Size, Size, NULL))
+        *Size = 0;
+    if (*Bytes) (*Bytes)[*Size] = 0;
+    CloseHandle(File);
+    DeleteFileA(Path);
+    return *Bytes != NULL;
+}
+
+static void CheckBytes(const char *Name, const char *Bytes, DWORD Size, const char *Expected)
+{
+    DWORD i, Length = (DWORD)strlen(Expected);
+
+    for (i = 0; i < Size && i < Length && Bytes[i] == Expected[i]; i++);
+    ok(Size == Length && i == Length, "%s: %lu bytes, expected %lu; they differ at byte %lu (0x%02x, expected 0x%02x)\n",
+       Name, Size, Length, i, i < Size ? (BYTE)Bytes[i] : 0, i < Length ? (BYTE)Expected[i] : 0);
+}
+
+/* call writes to a file as on Windows 11 26100: single-byte text with no byte order mark, and the
+   lines of the call itself end with CR CR LF */
+static void TestCallFile(void)
+{
+    PROCESS_INFORMATION pi;
+    char Args[128], Computer[MAX_COMPUTERNAME_LENGTH + 1], Expected[512], *Bytes;
+    DWORD Size = sizeof(Computer);
+
+    GetComputerNameA(Computer, &Size);
+    if (StartChild(&pi))
+    {
+        sprintf(Args, "process where processid=%lu call terminate", pi.dwProcessId);
+        sprintf(Expected, "Executing (\\\\%s\\ROOT\\CIMV2:Win32_Process.Handle=\"%lu\")->terminate()\r\r\n"
+                          "Method execution successful.\r\r\n"
+                          "Out Parameters:\r\ninstance of __PARAMETERS\r\n{\r\n\tReturnValue = 0;\r\n};\r\n\r\n",
+                Computer, pi.dwProcessId);
+        if (RunWmicFile(Args, &Bytes, &Size))
+        {
+            CheckBytes("call file", Bytes, Size, Expected);
+            free(Bytes);
+        }
+        if (WaitForSingleObject(pi.hProcess, 10000) == WAIT_TIMEOUT)
+            TerminateProcess(pi.hProcess, 1);
+        CloseHandle(pi.hProcess);
+    }
+    if (RunWmicFile("process where \"name='no-such-process.exe'\" call terminate", &Bytes, &Size))
+    {
+        CheckBytes("call file, no instance", Bytes, Size, "No Instance(s) Available.\r\r\n");
+        free(Bytes);
+    }
+}
+
 START_TEST(wmic)
 {
     /* Reason (documented: Win32_Process.Terminate(uint32 Reason)) becomes the exit code */
@@ -267,5 +353,6 @@ START_TEST(wmic)
     TestCsv();
     TestTable();
     TestInvalidQuery();
+    TestCallFile();
     TestCreate();
 }

@@ -134,8 +134,15 @@ string(TOUPPER "${WINARCH}" OROSI_ARCH)
 set(OROSI_KERNEL_IDENTITY "Orosi NT Kernel - ${OROSI_VERSION_STR}${OROSI_STAGE_SUFFIX} - ${OROSI_ARCH}")
 include("${CMAKE_CURRENT_LIST_DIR}/orosi_identity.cmake")
 orosi_build_timestamp(OROSI_BUILD_TIMESTAMP "${REACTOS_SOURCE_DIR}")
+# Commit, dirty state and timestamp are read when CMake configures; an edit made afterwards is
+# seen at the next configure.
 set(OROSI_COMMIT_SUFFIX "")
 if((EXISTS "${REACTOS_SOURCE_DIR}/.git") AND (NOT NO_REACTOS_BUILDNO) AND GIT_FOUND)
+    execute_process(
+        COMMAND "${GIT_EXECUTABLE}" update-index -q --refresh
+        WORKING_DIRECTORY ${REACTOS_SOURCE_DIR}
+        OUTPUT_QUIET ERROR_QUIET
+    )
     execute_process(
         COMMAND "${GIT_EXECUTABLE}" diff-index --quiet HEAD --
         WORKING_DIRECTORY ${REACTOS_SOURCE_DIR}

@@ -303,6 +303,59 @@ START_TEST(dxva2_service)
     IDirect3D9Ex_Release(D3D);
 }
 
+/* A sandboxed process creates its device, then lowers its token, then asks for the video device.
+   The video device must still be there under a token that can open almost nothing. */
+static void TestRestrictedToken(IDXGIAdapter *Adapter)
+{
+    ID3D11Device *Device = NULL, *Plain = NULL;
+    ID3D11VideoDevice *Video = NULL;
+    HANDLE Token = NULL, Restricted = NULL;
+    SID_AND_ATTRIBUTES RestrictTo;
+    BYTE NullSid[SECURITY_MAX_SID_SIZE];
+    DWORD Size = sizeof(NullSid);
+    HRESULT hr, hrPlain;
+
+    if (FAILED(D3D11CreateDevice(Adapter, D3D_DRIVER_TYPE_UNKNOWN, NULL, 0, NULL, 0, D3D11_SDK_VERSION, &Plain, NULL, NULL)))
+        return;
+    hrPlain = ID3D11Device_QueryInterface(Plain, &IID_ID3D11VideoDevice, (void **)&Video);
+    if (Video)
+        ID3D11VideoDevice_Release(Video);
+    Video = NULL;
+    ID3D11Device_Release(Plain);
+    if (FAILED(hrPlain))
+    {
+        skip("no video device on this adapter\n");
+        return;
+    }
+
+    hr = D3D11CreateDevice(Adapter, D3D_DRIVER_TYPE_UNKNOWN, NULL, 0, NULL, 0, D3D11_SDK_VERSION, &Device, NULL, NULL);
+    ok(hr == S_OK, "second device 0x%08lx\n", hr);
+    if (FAILED(hr))
+        return;
+    CreateWellKnownSid(WinNullSid, NULL, NullSid, &Size);
+    RestrictTo.Sid = NullSid;
+    RestrictTo.Attributes = 0;
+    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_DUPLICATE | TOKEN_QUERY | TOKEN_IMPERSONATE, &Token) ||
+        !CreateRestrictedToken(Token, DISABLE_MAX_PRIVILEGE, 0, NULL, 0, NULL, 1, &RestrictTo, &Restricted) ||
+        !ImpersonateLoggedOnUser(Restricted))
+    {
+        skip("restricted token %lu\n", GetLastError());
+    }
+    else
+    {
+        hr = ID3D11Device_QueryInterface(Device, &IID_ID3D11VideoDevice, (void **)&Video);
+        RevertToSelf();
+        ok(hr == S_OK, "QI ID3D11VideoDevice after the token was restricted 0x%08lx\n", hr);
+        if (Video)
+            ID3D11VideoDevice_Release(Video);
+    }
+    if (Restricted)
+        CloseHandle(Restricted);
+    if (Token)
+        CloseHandle(Token);
+    ID3D11Device_Release(Device);
+}
+
 START_TEST(video_device)
 {
     IDXGIFactory1 *Factory;
@@ -319,6 +372,7 @@ START_TEST(video_device)
     {
         IDXGIAdapter_GetDesc(Adapter, &Desc);
         TestD3D11Adapter(Adapter, &Desc);
+        TestRestrictedToken(Adapter);
         IDXGIAdapter_Release(Adapter);
     }
     IDXGIFactory1_Release(Factory);

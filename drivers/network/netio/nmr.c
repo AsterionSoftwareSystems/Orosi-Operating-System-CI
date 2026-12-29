@@ -64,6 +64,7 @@ typedef struct _NMR_BINDING
     BOOLEAN ClientDetached;
     BOOLEAN ProviderDetached;
     BOOLEAN DetachQueued;       /* someone has to start the detach once the offer ends */
+    BOOLEAN OfferEnded;         /* ClientAttachProvider returned while an attach was still running */
     WORK_QUEUE_ITEM CleanupItem;
 } NMR_BINDING, *PNMR_BINDING;
 
@@ -225,31 +226,57 @@ NmrStartDetach(PNMR_BINDING Binding)
 }
 
 /* Offers one provider to one client. The binding was created and linked by the caller. */
+typedef enum _NMR_OFFER_END
+{
+    NmrOfferKeep,
+    NmrOfferDrop,
+    NmrOfferDetach,
+} NMR_OFFER_END;
+
+/* Called with NmrLock held once the offer is over and no attach is running: an offer that did not
+ * attach is dropped, and a deregistration that came meanwhile starts its detach. */
+static NMR_OFFER_END
+NmrOfferEndLocked(PNMR_BINDING Binding)
+{
+    if (Binding->State != NmrBindingAttached)
+        return NmrOfferDrop;
+    if (Binding->DetachQueued)
+    {
+        Binding->State = NmrBindingDetaching;
+        return NmrOfferDetach;
+    }
+    return NmrOfferKeep;
+}
+
+static VOID
+NmrOfferEnd(PNMR_BINDING Binding, NMR_OFFER_END End)
+{
+    if (End == NmrOfferDrop)
+        NmrFinishBinding(Binding, FALSE);
+    else if (End == NmrOfferDetach)
+        NmrStartDetach(Binding);
+}
+
 static VOID
 NmrOffer(PNMR_BINDING Binding)
 {
     PNMR_MODULE C = Binding->ClientModule, P = Binding->ProviderModule;
-    BOOLEAN Detach = FALSE, Drop = FALSE;
+    NMR_OFFER_END End;
     KIRQL OldIrql;
 
     C->Client->ClientAttachProvider((HANDLE)Binding, C->Context, &P->Provider->ProviderRegistrationInstance);
 
     KeAcquireSpinLock(&NmrLock, &OldIrql);
-    if (Binding->State != NmrBindingAttached)
+    if (Binding->State == NmrBindingAttaching)
     {
-        Drop = TRUE;
+        /* another thread is still inside NmrClientAttachProvider: the offer ends when it returns */
+        Binding->OfferEnded = TRUE;
+        KeReleaseSpinLock(&NmrLock, OldIrql);
+        return;
     }
-    else if (Binding->DetachQueued)
-    {
-        /* a deregistration came while the offer ran */
-        Binding->State = NmrBindingDetaching;
-        Detach = TRUE;
-    }
+    End = NmrOfferEndLocked(Binding);
     KeReleaseSpinLock(&NmrLock, OldIrql);
-    if (Drop)
-        NmrFinishBinding(Binding, FALSE);
-    else if (Detach)
-        NmrStartDetach(Binding);
+    NmrOfferEnd(Binding, End);
 }
 
 static NTSTATUS
@@ -506,6 +533,8 @@ NmrClientAttachProvider(
     PVOID Pbc = NULL;
     CONST VOID *Pd = NULL;
     NTSTATUS Status;
+    NMR_OFFER_END End = NmrOfferKeep;
+    BOOLEAN LateEnd;
     KIRQL OldIrql;
 
     if (!ProviderBindingContext || !ProviderDispatch)
@@ -529,19 +558,30 @@ NmrClientAttachProvider(
                                                &Binding->ClientModule->Client->ClientRegistrationInstance,
                                                ClientBindingContext, ClientDispatch, &Pbc, &Pd);
     KeAcquireSpinLock(&NmrLock, &OldIrql);
-    if (!NT_SUCCESS(Status))
+    if (NT_SUCCESS(Status))
+    {
+        Binding->ClientBindingContext = ClientBindingContext;
+        Binding->ProviderBindingContext = Pbc;
+        Binding->State = NmrBindingAttached;
+    }
+    else
     {
         Binding->State = NmrBindingOffered;
-        KeReleaseSpinLock(&NmrLock, OldIrql);
-        return Status;
     }
-    Binding->ClientBindingContext = ClientBindingContext;
-    Binding->ProviderBindingContext = Pbc;
-    Binding->State = NmrBindingAttached;
+    /* ClientAttachProvider has already returned, so the offer ends here, after this attach */
+    LateEnd = Binding->OfferEnded;
+    if (LateEnd)
+        End = NmrOfferEndLocked(Binding);
     KeReleaseSpinLock(&NmrLock, OldIrql);
-    *ProviderBindingContext = Pbc;
-    *ProviderDispatch = Pd;
-    return STATUS_SUCCESS;
+    if (NT_SUCCESS(Status))
+    {
+        *ProviderBindingContext = Pbc;
+        *ProviderDispatch = Pd;
+        Status = STATUS_SUCCESS;
+    }
+    if (LateEnd)
+        NmrOfferEnd(Binding, End);
+    return Status;
 }
 
 VOID

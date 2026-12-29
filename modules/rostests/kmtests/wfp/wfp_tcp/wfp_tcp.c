@@ -60,6 +60,11 @@ typedef struct _WFP_EVENT
     UINT32 StreamAction;
     ULONG Values;
     BOOLEAN ValuesValid;
+    BOOLEAN Cloned;
+    NTSTATUS CloneStatus;
+    ULONG CloneLists;
+    SIZE_T CloneBytes;
+    UCHAR CloneData[8];
 } WFP_EVENT, *PWFP_EVENT;
 
 static KMT_MESSAGE_HANDLER TestMessageHandler;
@@ -184,6 +189,78 @@ FlowClassify(
     }
 }
 
+/* The first bytes of a net buffer, walking its MDL chain from its current offset */
+static
+SIZE_T
+CopyNetBuffer(
+    _In_ NET_BUFFER *NetBuffer,
+    _Out_writes_bytes_(Size) PUCHAR Out,
+    _In_ SIZE_T Size)
+{
+    PMDL Mdl = NET_BUFFER_CURRENT_MDL(NetBuffer);
+    ULONG Offset = NET_BUFFER_CURRENT_MDL_OFFSET(NetBuffer);
+    SIZE_T Left = min(Size, NET_BUFFER_DATA_LENGTH(NetBuffer)), Done = 0, Count;
+    PUCHAR Address;
+    ULONG Length;
+
+    while (Mdl != NULL && Done < Left)
+    {
+        Length = MmGetMdlByteCount(Mdl);
+        if (Offset < Length)
+        {
+            Address = MmGetSystemAddressForMdlSafe(Mdl, NormalPagePriority);
+            if (Address == NULL)
+            {
+                break;
+            }
+            Count = min(Length - Offset, Left - Done);
+            RtlCopyMemory(Out + Done, Address + Offset, Count);
+            Done += Count;
+            Offset = 0;
+        }
+        else
+        {
+            Offset -= Length;
+        }
+        Mdl = Mdl->Next;
+    }
+    return Done;
+}
+
+/* Clone the indicated data as a callout that takes it out of the stream would, read the clone
+   back and discard it */
+static
+VOID
+CloneStreamData(
+    _Inout_ FWPS_STREAM_DATA0 *Data,
+    _Inout_ PWFP_EVENT Event)
+{
+    NET_BUFFER_LIST *Chain = NULL, *NetBufferList;
+    NET_BUFFER *NetBuffer;
+
+    Event->Cloned = TRUE;
+    Event->CloneStatus = FwpsCloneStreamData0(Data, NULL, NULL, 0, &Chain);
+    if (!NT_SUCCESS(Event->CloneStatus) || Chain == NULL)
+    {
+        return;
+    }
+    for (NetBufferList = Chain; NetBufferList != NULL; NetBufferList = NET_BUFFER_LIST_NEXT_NBL(NetBufferList))
+    {
+        Event->CloneLists++;
+        for (NetBuffer = NET_BUFFER_LIST_FIRST_NB(NetBufferList); NetBuffer != NULL; NetBuffer = NET_BUFFER_NEXT_NB(NetBuffer))
+        {
+            if (Event->CloneBytes < sizeof(Event->CloneData))
+            {
+                CopyNetBuffer(NetBuffer,
+                              Event->CloneData + Event->CloneBytes,
+                              sizeof(Event->CloneData) - Event->CloneBytes);
+            }
+            Event->CloneBytes += NET_BUFFER_DATA_LENGTH(NetBuffer);
+        }
+    }
+    FwpsDiscardClonedStreamData0(Chain, 0, KeGetCurrentIrql() == DISPATCH_LEVEL);
+}
+
 static
 VOID
 NTAPI
@@ -235,6 +312,7 @@ StreamClassify(
                 if (Data->dataLength != 0)
                 {
                     FwpsCopyStreamDataToBuffer0(Data, Event->Data, min(Data->dataLength, sizeof(Event->Data)), &Event->Copied);
+                    CloneStreamData(Data, Event);
                 }
             }
         }
@@ -513,6 +591,15 @@ CheckStream(
         ok(Event->HasChain && Event->HasOffset && Event->Copied == 8 && RtlEqualMemory(Event->Data, Data, 8),
            "%s[%ld]: chain %d offset %d copied %lu data %.8s\n",
            Phase, Index, Event->HasChain, Event->HasOffset, (ULONG)Event->Copied, (PCSTR)Event->Data);
+        /* the clone holds the indicated bytes, from the data offset on */
+        ok(Event->Cloned && Event->CloneStatus == STATUS_SUCCESS && Event->CloneLists >= 1 &&
+           Event->CloneBytes == Length && RtlEqualMemory(Event->CloneData, Data, 8),
+           "%s[%ld]: clone %d status %lx lists %lu bytes %lu data %.8s\n",
+           Phase, Index, Event->Cloned, Event->CloneStatus, Event->CloneLists, (ULONG)Event->CloneBytes,
+           (PCSTR)Event->CloneData);
+        /* how the clone is cut into net buffer lists is not documented */
+        trace("%s[%ld]: clone of %lu bytes in %lu net buffer lists\n",
+              Phase, Index, (ULONG)Event->CloneBytes, Event->CloneLists);
     }
 }
 

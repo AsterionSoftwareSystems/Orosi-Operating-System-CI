@@ -18,6 +18,8 @@
 
 #![cfg_attr(not(feature = "std"), no_std)]
 
+pub mod forward;
+
 use core::mem::size_of;
 
 /// NTSTATUS values returned through the C ABI.

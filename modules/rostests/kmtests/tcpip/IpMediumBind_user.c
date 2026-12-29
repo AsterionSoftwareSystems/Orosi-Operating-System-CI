@@ -251,6 +251,46 @@ TestAddressAssignment(void)
                                   "either, error %d, so address plumbing is broken for "
                                   "every medium and this is not mine\n", WSAGetLastError());
                         closesocket(Probe);
+
+                        /* Narrow it further: bind the address the Ethernet
+                           interface already had, which DHCP plumbed rather
+                           than CreateUnicastIpAddressEntry. If that one
+                           binds, the stack can carry addresses and only this
+                           way of adding them does nothing. */
+                        {
+                            MIB_UNICASTIPADDRESS_TABLE *Addrs = NULL;
+                            ULONG a;
+
+                            if (GetUnicastIpAddressTable(AF_INET, &Addrs) == NO_ERROR && Addrs)
+                            {
+                                for (a = 0; a < Addrs->NumEntries; ++a)
+                                {
+                                    if (Addrs->Table[a].InterfaceLuid.Value !=
+                                        Table->Table[i].InterfaceLuid.Value)
+                                        continue;
+                                    if (Addrs->Table[a].Address.Ipv4.sin_addr.S_un.S_addr ==
+                                        TEST_CONTROL_ADDRESS)
+                                        continue;
+
+                                    Probe = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+                                    if (Probe == INVALID_SOCKET)
+                                        break;
+                                    RtlZeroMemory(&Bind, sizeof(Bind));
+                                    Bind.sin_family = AF_INET;
+                                    Bind.sin_addr = Addrs->Table[a].Address.Ipv4.sin_addr;
+                                    if (bind(Probe, (struct sockaddr *)&Bind, sizeof(Bind)) == 0)
+                                        trace("control: the pre-existing Ethernet address DID "
+                                              "bind, so only CreateUnicastIpAddressEntry fails "
+                                              "to plumb\n");
+                                    else
+                                        trace("control: even the pre-existing Ethernet address "
+                                              "would not bind, error %d\n", WSAGetLastError());
+                                    closesocket(Probe);
+                                    break;
+                                }
+                                FreeMibTable(Addrs);
+                            }
+                        }
                     }
                 }
                 break;
@@ -271,6 +311,20 @@ TestAddressAssignment(void)
     ok_eq_ulong(Error, (ULONG)NO_ERROR);
 
     return Error == NO_ERROR;
+}
+
+/* A test that waits forever for a packet that never comes reports nothing at
+   all. Every receive here is bounded so a missing packet fails a check
+   instead of hanging the run. */
+static
+void
+IpMediumSetReceiveTimeout(SOCKET Sock)
+{
+    DWORD Timeout = 4000;
+
+    if (setsockopt(Sock, SOL_SOCKET, SO_RCVTIMEO,
+                   (const char *)&Timeout, sizeof(Timeout)) != 0)
+        trace("could not bound the receive, error %d\n", WSAGetLastError());
 }
 
 /* MUST 2: a frame leaving on this medium carries no link layer header, says
@@ -296,6 +350,7 @@ TestTransmitFraming(void)
         ok(FALSE, "socket failed, error %d\n", WSAGetLastError());
         return;
     }
+    IpMediumSetReceiveTimeout(Sock);
 
     RtlZeroMemory(&Local, sizeof(Local));
     Local.sin_family = AF_INET;
@@ -394,6 +449,7 @@ TestReceiveDelivery(void)
         ok(FALSE, "socket failed, error %d\n", WSAGetLastError());
         return;
     }
+    IpMediumSetReceiveTimeout(Sock);
 
     RtlZeroMemory(&Local, sizeof(Local));
     Local.sin_family = AF_INET;

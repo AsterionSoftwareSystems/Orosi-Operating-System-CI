@@ -681,7 +681,12 @@ PNEIGHBOR_CACHE_ENTRY NBFindOrCreateNeighbor(
         TI_DbgPrint(MID_TRACE,("BCAST: %s\n", A2S(&Interface->Broadcast)));
         if( IsInterfaceBroadcast(Interface, Address) ||
             AddrIsUnspecified(Address) ||
+            Interface->AddressLength == 0 ||
             Interface == Loopback ) {
+            /* An interface with no link layer address has nothing to
+             * resolve: there is no header for a resolved address to go in.
+             * Soliciting one would never be answered, and the datagram
+             * would wait on an entry that cannot leave NUD_INCOMPLETE. */
             TI_DbgPrint(MID_TRACE,("Packet targeted at broadcast addr\n"));
             NCE = NBAddNeighbor(Interface, Address, NULL,
                                 Interface->AddressLength, NUD_PERMANENT, 0);

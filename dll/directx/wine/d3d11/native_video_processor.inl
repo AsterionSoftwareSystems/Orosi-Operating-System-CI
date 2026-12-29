@@ -1049,7 +1049,7 @@ HRESULT STDMETHODCALLTYPE NativeContext::VideoProcessorBlt(ID3D11VideoProcessor 
 {
     NativeVideoProcessor *object = NativeProcessorOf(processor, device);
     NativeVideoProcessorOutputView *target = static_cast<NativeVideoProcessorOutputView *>(view);
-    UINT surfaces = 0;
+    SIZE_T surfaces = 0;
 
     if (!object || !target || target->device != device || !count || !streams || count > object->stream_count)
         return E_INVALIDARG;
@@ -1057,7 +1057,11 @@ HRESULT STDMETHODCALLTYPE NativeContext::VideoProcessorBlt(ID3D11VideoProcessor 
     {
         if (!streams[i].Enable) continue;
         if (!streams[i].pInputSurface) return E_INVALIDARG;
-        surfaces += 2 * (streams[i].PastFrames + streams[i].FutureFrames);
+        /* the reference frames a stream passes are bounded by the rate conversion the processor was made for */
+        if (streams[i].PastFrames > object->rate_caps.PastFrames
+                || streams[i].FutureFrames > object->rate_caps.FutureFrames)
+            return E_INVALIDARG;
+        surfaces += 2 * ((SIZE_T)streams[i].PastFrames + streams[i].FutureFrames);
     }
 
     NativeLock guard(device);

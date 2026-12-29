@@ -490,6 +490,15 @@ static void test_start_passes_arguments_verbatim(void)
 
 
 
+/* Ending the System process is refused for lack of access, as on Windows 11 26100 for an elevated
+   administrator */
+static void test_taskkill_system_process(void)
+{
+    check_cmd(__LINE__, "taskkill /pid 4 /f", NULL, 1,
+              "ERROR: The process with PID 4 could not be terminated.", FALSE);
+    check_cmd(__LINE__, "taskkill /pid 4 /f", NULL, 1, "Reason: Access is denied.", FALSE);
+}
+
 START_TEST(script)
 {
     char temp[MAX_PATH];
@@ -519,6 +528,8 @@ START_TEST(script)
     test_start_passes_arguments_verbatim();
 
 
+
+    test_taskkill_system_process();
 
     RemoveDirectoryA(s_dir);
 }

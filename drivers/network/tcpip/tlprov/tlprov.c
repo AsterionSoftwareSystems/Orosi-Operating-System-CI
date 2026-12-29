@@ -26,7 +26,9 @@
 
 #define TLP_ENDPOINT_TAG 'EplT'
 
-/* Implemented by the crate. */
+/* Implemented by the crate. Every one of them is reached through TlpEnter below. */
+typedef NTSTATUS (NTAPI *PTLP_SLOT)(PVOID Handle, PVOID Request);
+
 NTSTATUS NTAPI TlpSlotNotSupported(PVOID Handle, PVOID Request);
 NTSTATUS NTAPI TlpSlotQueryDispatch(PVOID Handle, PVOID Request);
 NTSTATUS NTAPI TlpSlotEndpoint(PVOID Binding, PVOID Request);
@@ -39,19 +41,72 @@ ULONG NTAPI TlpEndpointSize(VOID);
 VOID NTAPI TlpEndpointInit(PVOID Endpoint, USHORT TransportKind, USHORT Protocol);
 NTSTATUS NTAPI TlpIndicate(PVOID Endpoint, PVOID Data, ULONG DataLength, ULONG RemoteAddress, USHORT RemotePort);
 
+/* Every provider entry point runs its body on an expanded kernel stack, as the measured provider
+ * does, because the client's completion routines run nested inside the call and the stack a socket
+ * call arrives on is not theirs to spend. The documented expand-and-callout service only runs at
+ * passive level, so a caller that is higher gets the body on the stack it came with. */
+typedef struct _TLP_CALLOUT
+{
+    PTLP_SLOT Slot;
+    PVOID Handle;
+    PVOID Request;
+    NTSTATUS Status;
+} TLP_CALLOUT, *PTLP_CALLOUT;
+
+static VOID NTAPI TlpCallout(PVOID Context)
+{
+    PTLP_CALLOUT Callout = Context;
+
+    Callout->Status = Callout->Slot(Callout->Handle, Callout->Request);
+}
+
+static NTSTATUS TlpEnter(PTLP_SLOT Slot, PVOID Handle, PVOID Request)
+{
+    TLP_CALLOUT Callout;
+
+    if (KeGetCurrentIrql() > APC_LEVEL)
+        return Slot(Handle, Request);
+
+    Callout.Slot = Slot;
+    Callout.Handle = Handle;
+    Callout.Request = Request;
+    Callout.Status = STATUS_UNSUCCESSFUL;
+    if (!NT_SUCCESS(KeExpandKernelStackAndCallout(TlpCallout, &Callout, TL_PROVIDER_STACK_SIZE)))
+    {
+        /* no larger stack to be had: the body runs on the one the call arrived on */
+        return Slot(Handle, Request);
+    }
+    return Callout.Status;
+}
+
+#define TLP_ENTRY(Name, Body)                                        \
+    static NTSTATUS NTAPI Name(PVOID Handle, PVOID Request)          \
+    {                                                                \
+        return TlpEnter(Body, Handle, Request);                      \
+    }
+
+TLP_ENTRY(TlpEnterNotSupported, TlpSlotNotSupported)
+TLP_ENTRY(TlpEnterQueryDispatch, TlpSlotQueryDispatch)
+TLP_ENTRY(TlpEnterEndpoint, TlpSlotEndpoint)
+TLP_ENTRY(TlpEnterMessage, TlpSlotMessage)
+TLP_ENTRY(TlpEnterReleaseIndications, TlpSlotReleaseIndications)
+TLP_ENTRY(TlpEnterCloseEndpoint, TlpSlotCloseEndpoint)
+TLP_ENTRY(TlpEnterControlEndpoint, TlpSlotControlEndpoint)
+TLP_ENTRY(TlpEnterSendMessages, TlpSlotSendMessages)
+
 /* The per-object dispatch tables. Every table starts with the same three slots, and the slots a
  * transport does not have share one handler, as they do on Windows. */
 static CONST TL_ENDPOINT_DISPATCH TlpBaseDispatchTable =
 {
-    TlpSlotCloseEndpoint,
-    TlpSlotControlEndpoint,
-    TlpSlotQueryDispatch,
+    TlpEnterCloseEndpoint,
+    TlpEnterControlEndpoint,
+    TlpEnterQueryDispatch,
 };
 
 static CONST TL_MESSAGE_DISPATCH TlpMessageDispatchTable =
 {
-    { TlpSlotCloseEndpoint, TlpSlotControlEndpoint, TlpSlotQueryDispatch },
-    TlpSlotSendMessages,
+    { TlpEnterCloseEndpoint, TlpEnterControlEndpoint, TlpEnterQueryDispatch },
+    TlpEnterSendMessages,
 };
 
 CONST VOID *NTAPI TlpBaseDispatch(VOID)
@@ -192,18 +247,18 @@ static VOID TlpInitModule(
     Module->Transport.TransportKind = TransportKind;
     Module->Transport.Protocol = Protocol;
 
-    Module->Dispatch.IoControl = TlpSlotNotSupported;
-    Module->Dispatch.QueryDispatch = TlpSlotQueryDispatch;
-    Module->Dispatch.Endpoint = TlpSlotEndpoint;
-    Module->Dispatch.Message = TlpSlotNotSupported;
-    Module->Dispatch.Listen = TlpSlotNotSupported;
-    Module->Dispatch.Connect = TlpSlotNotSupported;
-    Module->Dispatch.ReleaseIndicationList = TlpSlotReleaseIndications;
-    Module->Dispatch.Cancel = TlpSlotNotSupported;
+    Module->Dispatch.IoControl = TlpEnterNotSupported;
+    Module->Dispatch.QueryDispatch = TlpEnterQueryDispatch;
+    Module->Dispatch.Endpoint = TlpEnterEndpoint;
+    Module->Dispatch.Message = TlpEnterNotSupported;
+    Module->Dispatch.Listen = TlpEnterNotSupported;
+    Module->Dispatch.Connect = TlpEnterNotSupported;
+    Module->Dispatch.ReleaseIndicationList = TlpEnterReleaseIndications;
+    Module->Dispatch.Cancel = TlpEnterNotSupported;
     Module->Dispatch.ConnectAndSend = NULL;
 
     if (TransportKind == TL_TRANSPORT_DATAGRAM || TransportKind == TL_TRANSPORT_RAW)
-        Module->Dispatch.Message = TlpSlotMessage;
+        Module->Dispatch.Message = TlpEnterMessage;
 
     Module->Characteristics.Version = 0;
     Module->Characteristics.Length = sizeof(NPI_PROVIDER_CHARACTERISTICS);

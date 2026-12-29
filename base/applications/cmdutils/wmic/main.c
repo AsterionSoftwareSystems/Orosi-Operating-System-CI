@@ -203,10 +203,18 @@ static const WCHAR *find_class( const WCHAR *alias )
     return NULL;
 }
 
+#ifdef __REACTOS__
+/* TRUE once the output mode is chosen: a UTF-16 file starts with its byte order mark only if
+   output_string chose it */
+static BOOL bom;
+#endif
+
 static int WINAPIV output_string( const WCHAR *msg, ... )
 {
     int count, bom_count = 0;
+#ifndef __REACTOS__
     static BOOL bom;
+#endif
     va_list va_args;
 
     if (!bom)
@@ -381,6 +389,7 @@ done:
 #ifdef __REACTOS__
 static HRESULT get_sorted_names( IWbemClassObject *obj, BSTR **ret, LONG *ret_count );
 static void free_names( BSTR *names, LONG count );
+static int WINAPIV output_call( const WCHAR *msg, ... );
 
 /* /format:csv as on Windows 11 26100: an empty line, then "Node," and the property names in
    alphabetical order, then for each instance the computer name and its values, a line each,
@@ -420,7 +429,17 @@ static void output_csv( IEnumWbemClassObject *result )
         }
         IWbemClassObject_Release( obj );
     }
-    if (first) output_string( L"No Instance(s) Available.\n\nNode," );
+    if (first)
+    {
+        /* As on Windows 11 26100: the notice as single-byte text ending with CR CR LF, then the
+           header; in a file the header is UTF-16 with no byte order mark */
+        output_call( L"No Instance(s) Available.\r\n" );
+        fflush( stdout );
+        if (!bom && GetFileType( (HANDLE)_get_osfhandle( STDOUT_FILENO ) ) == FILE_TYPE_DISK)
+            _setmode( STDOUT_FILENO, _O_U16TEXT );
+        bom = TRUE;
+        output_string( L"\nNode," );
+    }
     free_names( names, count );
 }
 #endif

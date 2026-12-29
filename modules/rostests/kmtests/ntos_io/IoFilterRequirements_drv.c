@@ -8,6 +8,7 @@
 #include <ntifs.h>
 #include <initguid.h>
 #include <wdmguid.h>
+#include <wmistr.h>
 
 #define TEST_TAG 'qRFK'
 #define TEST_REPORTED_MAGIC 0x4B465251
@@ -42,6 +43,7 @@ typedef struct _TEST_EXTENSION
     BOOLEAN Removed;
     BOOLEAN Missing;
     BOOLEAN Null;
+    BOOLEAN WmiRegistered;
     UNICODE_STRING Interface;
     UNICODE_STRING EarlyInterface;
 } TEST_EXTENSION, *PTEST_EXTENSION;
@@ -65,6 +67,8 @@ static PVOID EarlyNotifyEntry;
 static volatile LONG EarlyInAddDevice;
 static volatile LONG EarlyStartDone;
 static ULONG EarlyArrivals;
+static volatile LONG WmiFdoStarted;
+static ULONG WmiRegInfos;
 static const WCHAR ChildDeviceId[] = L"KMTEST\\FILTERREQCHILD";
 static const WCHAR ChildHardwareIds[] = L"KMTEST\\FILTERREQCHILD\0";
 static const WCHAR ChildInstanceId[] = L"0";
@@ -406,6 +410,7 @@ static NTSTATUS ChildFdoFilter(PTEST_EXTENSION Extension, PIRP Irp)
 static NTSTATUS ChildFdoPnp(PDEVICE_OBJECT DeviceObject, PTEST_EXTENSION Extension, PIRP Irp)
 {
     PIO_STACK_LOCATION Stack = IoGetCurrentIrpStackLocation(Irp);
+    LARGE_INTEGER Delay;
     NTSTATUS Status;
     LONG Starts;
 
@@ -418,6 +423,15 @@ static NTSTATUS ChildFdoPnp(PDEVICE_OBJECT DeviceObject, PTEST_EXTENSION Extensi
             Status = IoForwardIrpSynchronously(Extension->Lower, Irp) ? Irp->IoStatus.Status : STATUS_UNSUCCESSFUL;
             if (NT_SUCCESS(Status) && Requested(L"FailChildStart"))
                 return Complete(Irp, STATUS_UNSUCCESSFUL);
+            /* Like a NetAdapterCx client, prepare the hardware once the PDO has started. The
+             * 500 ms are a margin for the WMI worker to run: a pass proves the order only
+             * because the query is seen after WmiFdoStarted is set */
+            if (Requested(L"WmiOrder"))
+            {
+                Delay.QuadPart = -500LL * 10000;
+                KeDelayExecutionThread(KernelMode, FALSE, &Delay);
+                InterlockedExchange(&WmiFdoStarted, 1);
+            }
             Starts = InterlockedIncrement(&Extension->Starts);
             Record(Starts == 1 ? L"StartPrivateMask" : L"RestartPrivateMask",
                    StartedPrivateMask(Stack->Parameters.StartDevice.AllocatedResources));
@@ -709,6 +723,9 @@ static NTSTATUS ChildPdoPnp(PDEVICE_OBJECT DeviceObject, PIRP Irp)
             if (!Extension->Null)
                 Record(L"ChildPdoRemoves", ++ChildPdoRemoves);
             Extension->Removed = TRUE;
+            if (Extension->WmiRegistered)
+                IoWMIRegistrationControl(DeviceObject, WMIREG_ACTION_DEREGISTER);
+            Extension->WmiRegistered = FALSE;
             Complete(Irp, STATUS_SUCCESS);
             if (Extension->Missing)
             {
@@ -752,6 +769,13 @@ static NTSTATUS ChildPdoPnp(PDEVICE_OBJECT DeviceObject, PIRP Irp)
 
         case IRP_MN_START_DEVICE:
             Extension->Removed = FALSE;
+            /* Like a USB hub, the child PDO registers with WMI as it starts */
+            if (!Extension->Null && !Extension->WmiRegistered && Requested(L"WmiOrder"))
+            {
+                Status = IoWMIRegistrationControl(DeviceObject, WMIREG_ACTION_REGISTER);
+                Record(L"WmiRegisterStatus", (ULONG)Status);
+                Extension->WmiRegistered = NT_SUCCESS(Status);
+            }
             Status = STATUS_SUCCESS;
             break;
 
@@ -790,6 +814,39 @@ static NTSTATUS NTAPI TestPnp(PDEVICE_OBJECT DeviceObject, PIRP Irp)
     if (Extension->Kind == TestChildFdo)
         return ChildFdoPnp(DeviceObject, Extension, Irp);
     return BusFdoPnp(DeviceObject, Extension, Irp);
+}
+
+/* The child PDO answers the registration queries of its own WMI registration with no GUIDs */
+static NTSTATUS NTAPI TestSystemControl(PDEVICE_OBJECT DeviceObject, PIRP Irp)
+{
+    PTEST_EXTENSION Extension = DeviceObject->DeviceExtension;
+    PIO_STACK_LOCATION Stack = IoGetCurrentIrpStackLocation(Irp);
+    PWMIREGINFOW RegInfo;
+
+    if (Extension->Kind != TestChildPdo)
+    {
+        IoSkipCurrentIrpStackLocation(Irp);
+        return IoCallDriver(Extension->Lower, Irp);
+    }
+    if ((Stack->MinorFunction != IRP_MN_REGINFO_EX && Stack->MinorFunction != IRP_MN_REGINFO) ||
+        Stack->Parameters.WMI.ProviderId != (ULONG_PTR)DeviceObject)
+    {
+        return Complete(Irp, Irp->IoStatus.Status);
+    }
+
+    if (!WmiFdoStarted)
+        Record(L"WmiRegInfoBeforeStart", 1);
+    Record(L"WmiRegInfos", ++WmiRegInfos);
+    if (Stack->Parameters.WMI.BufferSize < sizeof(WMIREGINFOW))
+    {
+        Irp->IoStatus.Information = 0;
+        return Complete(Irp, STATUS_BUFFER_TOO_SMALL);
+    }
+    RegInfo = Stack->Parameters.WMI.Buffer;
+    RtlZeroMemory(RegInfo, sizeof(*RegInfo));
+    RegInfo->BufferSize = sizeof(*RegInfo);
+    Irp->IoStatus.Information = sizeof(*RegInfo);
+    return Complete(Irp, STATUS_SUCCESS);
 }
 
 static NTSTATUS NTAPI TestCreateClose(PDEVICE_OBJECT DeviceObject, PIRP Irp)
@@ -1002,7 +1059,10 @@ static NTSTATUS NTAPI TestAddDevice(PDRIVER_OBJECT DriverObject, PDEVICE_OBJECT 
     Fdo->Flags |= DO_POWER_PAGABLE;
     Fdo->Flags &= ~DO_DEVICE_INITIALIZING;
     if (Extension->Kind == TestChildFdo)
+    {
+        InterlockedExchange(&WmiFdoStarted, 0);
         Record(L"ChildAddDevices", ++ChildAddDevices);
+    }
     if (Extension->Kind == TestChildFdo && Requested(L"EarlyInterface"))
     {
         InterlockedExchange(&EarlyStartDone, 0);
@@ -1052,5 +1112,6 @@ NTSTATUS NTAPI DriverEntry(PDRIVER_OBJECT DriverObject, PUNICODE_STRING Registry
     DriverObject->MajorFunction[IRP_MJ_DEVICE_CONTROL] = TestDeviceControl;
     DriverObject->MajorFunction[IRP_MJ_PNP] = TestPnp;
     DriverObject->MajorFunction[IRP_MJ_POWER] = TestPower;
+    DriverObject->MajorFunction[IRP_MJ_SYSTEM_CONTROL] = TestSystemControl;
     return STATUS_SUCCESS;
 }

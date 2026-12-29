@@ -22,6 +22,7 @@ list(APPEND SOURCE
     NetioTables.c
     NotifyIpInterfaceChange.c
     NotifyRouteChange.c
+    SetUnicastIpAddressEntry.c
     SendARP.c
     SetTcpEntry.c
     UnicastIpAddressChange.c

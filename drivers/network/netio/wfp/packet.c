@@ -1311,3 +1311,29 @@ FwpsStreamInjectAsync0(
     WfpInjectComplete(Packet, STATUS_SUCCESS);
     return STATUS_SUCCESS;
 }
+
+/* FwpsFlowAbort0: the stack aborts the TCP connection behind the flow, as its owner aborting it
+   would. Only TCP flows are known to the stream interface; any other handle is not found. */
+NTSTATUS
+NTAPI
+FwpsFlowAbort0(
+    _In_ UINT64 flowId)
+{
+    WFP_SHIM_STREAM_DISPATCH Shim;
+    ULONG64 EndpointId;
+    KIRQL OldIrql;
+
+    if (!WfpFindStreamEndpoint(flowId, &EndpointId))
+    {
+        return STATUS_FWP_NOT_FOUND;
+    }
+
+    KeAcquireSpinLock(&WfpLock, &OldIrql);
+    Shim = WfpShimStream;
+    KeReleaseSpinLock(&WfpLock, OldIrql);
+    if (Shim.FlowAbort == NULL)
+    {
+        return STATUS_FWP_TCPIP_NOT_READY;
+    }
+    return Shim.FlowAbort(EndpointId);
+}

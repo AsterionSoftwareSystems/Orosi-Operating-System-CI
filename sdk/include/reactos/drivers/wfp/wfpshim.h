@@ -132,9 +132,18 @@ NTSTATUS
     _In_ PVOID Context);
 typedef WFP_SHIM_STREAM_INJECT *PWFP_SHIM_STREAM_INJECT;
 
+/* FwpsFlowAbort0: abort the TCP connection with this endpoint id, as a TCP abort from its owner
+   would, from a worker thread; returns once the abort is queued */
+typedef
+NTSTATUS
+(NTAPI WFP_SHIM_FLOW_ABORT)(
+    _In_ ULONG64 EndpointId);
+typedef WFP_SHIM_FLOW_ABORT *PWFP_SHIM_FLOW_ABORT;
+
 typedef struct _WFP_SHIM_STREAM_DISPATCH
 {
     PWFP_SHIM_STREAM_INJECT StreamInject;
+    PWFP_SHIM_FLOW_ABORT FlowAbort;
 } WFP_SHIM_STREAM_DISPATCH, *PWFP_SHIM_STREAM_DISPATCH;
 
 VOID

@@ -213,6 +213,50 @@ static void TestCsv(void)
     }
 }
 
+/* get in the table format, as on Windows 11 26100: the class's own property names, and each
+   column as wide as its widest entry plus two spaces */
+static void TestTable(void)
+{
+    PROCESS_INFORMATION pi;
+    char Args[128], *Text, *Line;
+    DWORD ExitCode;
+
+    if (!StartChild(&pi))
+        return;
+    sprintf(Args, "process where processid=%lu get name,processid", pi.dwProcessId);
+    if (RunWmic(Args, &Text, &ExitCode))
+    {
+        StripCr(Text);
+        ok(ExitCode == 0, "table: wmic exit code %lu\n", ExitCode);
+        ok(strncmp(Text, "Name      ProcessId  \n", 22) == 0, "table: header is '%.40s'\n", Text);
+        Line = strchr(Text, '\n');
+        if (Line)
+        {
+            Line++;
+            ok(_strnicmp(Line, "ping.exe  ", 10) == 0, "table: name column '%.20s'\n", Line);
+            ok(strchr(Line, '\n') - Line == 21, "table: the line is %d wide, expected 21\n", (int)(strchr(Line, '\n') - Line));
+        }
+        free(Text);
+    }
+    TerminateProcess(pi.hProcess, 1);
+    CloseHandle(pi.hProcess);
+}
+
+/* A condition with no value in front of call, as on Windows 11 26100: the WMI error text, and
+   WBEM_E_INVALID_QUERY as the exit code */
+static void TestInvalidQuery(void)
+{
+    char *Text;
+    DWORD ExitCode;
+
+    if (!RunWmic("process where processid= call terminate", &Text, &ExitCode))
+        return;
+    StripCr(Text);
+    ok(ExitCode == 0x80041017, "invalid query: wmic exit code 0x%lx\n", ExitCode);
+    ok(strstr(Text, "ERROR:\nDescription = Invalid query") != NULL, "invalid query: '%.60s'\n", Text);
+    free(Text);
+}
+
 START_TEST(wmic)
 {
     /* Reason (documented: Win32_Process.Terminate(uint32 Reason)) becomes the exit code */
@@ -221,5 +265,7 @@ START_TEST(wmic)
     TestNoInstance();
     TestTerminateLike();
     TestCsv();
+    TestTable();
+    TestInvalidQuery();
     TestCreate();
 }

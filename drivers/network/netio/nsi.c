@@ -430,6 +430,11 @@ NsiRequestChangeNotificationKm(
 
     if (Provider == NULL)
         return STATUS_NOT_FOUND;
+    if (Provider->Dispatch.Flags & NSI_PROVIDER_FLAG_NO_CHANGE_NOTIFICATION)
+    {
+        NsiDereferenceProvider(Provider);
+        return STATUS_INVALID_PARAMETER;
+    }
     IoMarkIrpPending(Irp);
     IoCsqInsertIrp(&Provider->Csq, Irp, NULL);
     NsiDereferenceProvider(Provider);

@@ -5897,6 +5897,46 @@ static WCHAR *get_cmdline( DWORD process_id )
 #endif
 }
 
+#ifdef __REACTOS__
+/* The image path a process was started with, in the spelling its creator used, through the PEB
+   fields that winternl.h documents. NULL when it cannot be read. */
+static WCHAR *get_image_path_name( HANDLE process )
+{
+    PROCESS_BASIC_INFORMATION info;
+    RTL_USER_PROCESS_PARAMETERS params;
+    PEB peb;
+    SIZE_T size;
+    WCHAR *ret;
+
+    if (NtQueryInformationProcess( process, ProcessBasicInformation, &info, sizeof(info), NULL ) ||
+        !info.PebBaseAddress ||
+        !ReadProcessMemory( process, info.PebBaseAddress, &peb, sizeof(peb), &size ) || size != sizeof(peb) ||
+        !peb.ProcessParameters ||
+        !ReadProcessMemory( process, peb.ProcessParameters, &params, sizeof(params), &size ) ||
+        size != sizeof(params) ||
+        !params.ImagePathName.Buffer || !params.ImagePathName.Length ||
+        !(ret = malloc( params.ImagePathName.Length + sizeof(WCHAR) )))
+        return NULL;
+
+    if (!ReadProcessMemory( process, params.ImagePathName.Buffer, ret, params.ImagePathName.Length, &size ) ||
+        size != params.ImagePathName.Length)
+    {
+        free( ret );
+        return NULL;
+    }
+    ret[params.ImagePathName.Length / sizeof(WCHAR)] = 0;
+
+    /* Processes the session manager starts carry an NT path such as \SystemRoot\...; leave
+       those to the image file name, which is already a drive path */
+    if (params.ImagePathName.Length < 3 * sizeof(WCHAR) || ret[1] != ':' || ret[2] != '\\')
+    {
+        free( ret );
+        return NULL;
+    }
+    return ret;
+}
+#endif
+
 static WCHAR *get_executablepath( DWORD process_id )
 {
     DWORD size = MAX_PATH;
@@ -5904,6 +5944,16 @@ static WCHAR *get_executablepath( DWORD process_id )
     WCHAR *executable_path;
 
     if (!process) return NULL;
+
+#ifdef __REACTOS__
+    /* ExecutablePath keeps the path as the process was started with it; the image file name
+       the kernel reports carries the file's own spelling, which is Name's */
+    if ((executable_path = get_image_path_name( process )))
+    {
+        CloseHandle( process );
+        return executable_path;
+    }
+#endif
 
     for (;;)
     {

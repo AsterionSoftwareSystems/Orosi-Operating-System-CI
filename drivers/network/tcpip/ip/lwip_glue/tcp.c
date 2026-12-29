@@ -1346,22 +1346,34 @@ LibTCPAbortCallback(void *arg)
 
     Connection->SocketContext = NULL;
     Connection->ReceiveShutdown = TRUE;
-    Connection->ReceiveShutdownStatus = STATUS_FILE_CLOSED;
     Connection->SendShutdown = TRUE;
     tcp_arg(pcb, NULL);
-    tcp_abort(pcb);
-
-    TCPFinEventHandler(Connection, ERR_ABRT);
+    if (msg->Input.Shutdown.Reset)
+    {
+        Connection->ReceiveShutdownStatus = STATUS_FILE_CLOSED;
+        tcp_abort(pcb);
+        TCPFinEventHandler(Connection, ERR_ABRT);
+    }
+    else
+    {
+        /* dropped without a reset to the peer: the owner sees the connection reset */
+        Connection->ReceiveShutdownStatus = STATUS_CONNECTION_RESET;
+        tcp_abandon(pcb, 0);
+        TCPFinEventHandler(Connection, ERR_RST);
+    }
     msg->Output.Shutdown.Error = ERR_OK;
 }
 
+/* Reset: send a reset to the peer (an abortive disconnect by the owner); otherwise the connection
+   is dropped silently, as a WFP callout aborting the flow drops it */
 err_t
-LibTCPAbort(PCONNECTION_ENDPOINT Connection)
+LibTCPAbort(PCONNECTION_ENDPOINT Connection, const int Reset)
 {
     struct lwip_callback_msg msg;
     err_t Error;
 
     msg.Input.Shutdown.Connection = Connection;
+    msg.Input.Shutdown.Reset = Reset;
 
     Error = tcpip_callback_wait(LibTCPAbortCallback, &msg);
     if (Error != ERR_OK)

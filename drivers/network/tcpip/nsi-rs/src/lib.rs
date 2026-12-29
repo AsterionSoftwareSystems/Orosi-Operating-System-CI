@@ -19,6 +19,7 @@
 #![cfg_attr(not(feature = "std"), no_std)]
 
 pub mod forward;
+pub mod neighbour;
 
 use core::mem::size_of;
 

@@ -867,6 +867,35 @@ static HRESULT make_in_params( IWbemClassObject *sig, int count, WCHAR **values,
 }
 
 /* As on Windows 11 26100, the out parameters print in the alphabetical order of their names */
+/* call writes single-byte text in the console's code page, to a file too. A line written with
+   CR LF comes out as CR CR LF in the text mode */
+static int WINAPIV output_call( const WCHAR *msg, ... )
+{
+    va_list va_args;
+    WCHAR *wide;
+    char *narrow;
+    int len, size;
+    UINT cp = GetConsoleOutputCP();
+
+    va_start( va_args, msg );
+    len = _vscwprintf( msg, va_args );
+    va_end( va_args );
+    if (len < 0 || !(wide = malloc( (len + 1) * sizeof(WCHAR) ))) return 0;
+    va_start( va_args, msg );
+    _vsnwprintf( wide, len + 1, msg, va_args );
+    va_end( va_args );
+    wide[len] = 0;
+    size = WideCharToMultiByte( cp, 0, wide, len, NULL, 0, NULL, NULL );
+    if (size > 0 && (narrow = malloc( size )))
+    {
+        WideCharToMultiByte( cp, 0, wide, len, narrow, size, NULL, NULL );
+        fwrite( narrow, 1, size, stdout );
+        free( narrow );
+    }
+    free( wide );
+    return len;
+}
+
 static void output_out_params( IWbemClassObject *out )
 {
     BSTR *names;
@@ -874,9 +903,9 @@ static void output_out_params( IWbemClassObject *out )
     VARIANT v;
     CIMTYPE type;
 
-    output_string( L"\nMethod execution successful.\n" );
+    output_call( L"Method execution successful.\r\n" );
     if (!out) return;
-    output_string( L"\nOut Parameters:\ninstance of __PARAMETERS\n{\n" );
+    output_call( L"Out Parameters:\ninstance of __PARAMETERS\n{\n" );
     if (get_sorted_names( out, &names, &count ) == S_OK)
     {
         for (i = 0; i < count; i++)
@@ -886,13 +915,13 @@ static void output_out_params( IWbemClassObject *out )
             {
                 BOOL quote = (type == CIM_STRING);
                 convert_to_bstr( &v, type );
-                output_string( quote ? L"\t%s = \"%s\";\n" : L"\t%s = %s;\n", names[i], V_BSTR( &v ) );
+                output_call( quote ? L"\t%s = \"%s\";\n" : L"\t%s = %s;\n", names[i], V_BSTR( &v ) );
             }
             VariantClear( &v );
         }
         free_names( names, count );
     }
-    output_string( L"};\n\n" );
+    output_call( L"};\n\n" );
 }
 
 /* wmic <alias> [where <condition>] call <method> [parameters]: with a condition, the method runs
@@ -946,7 +975,7 @@ static int call_method( const WCHAR *class, const WCHAR *method, int argc, WCHAR
 
     if (!where_clause)
     {
-        output_string( L"Executing (%s)->%s()\n", class, method );
+        output_call( L"Executing (%s)->%s()\r\n", class, method );
         out = NULL;
         hr = IWbemServices_ExecMethod( services, str, name, 0, NULL, in, &out, NULL );
         if (hr != S_OK) goto failed;
@@ -965,9 +994,9 @@ static int call_method( const WCHAR *class, const WCHAR *method, int argc, WCHAR
     {
         /* as on Windows 11 26100: the WMI error, with the HRESULT as the exit code */
         if (hr == WBEM_E_INVALID_QUERY)
-            output_string( L"ERROR:\nDescription = Invalid query\n" );
+            output_call( L"ERROR:\nDescription = Invalid query\n" );
         else
-            output_string( L"ERROR:\nDescription = 0x%08lx\n", hr );
+            output_call( L"ERROR:\nDescription = 0x%08lx\n", hr );
         ret = hr;
         goto done;
     }
@@ -988,13 +1017,13 @@ static int call_method( const WCHAR *class, const WCHAR *method, int argc, WCHAR
             continue;
         }
         target = V_BSTR( &v );
-        output_string( L"Executing (%s)->%s()\n", target, method );
+        output_call( L"Executing (%s)->%s()\r\n", target, method );
         out = NULL;
         hr = IWbemServices_ExecMethod( services, target, name, 0, NULL, in, &out, NULL );
         VariantClear( &v );
         if (hr != S_OK)
         {
-            output_string( L"ERROR:\nDescription = 0x%08lx\n", hr );
+            output_call( L"ERROR:\nDescription = 0x%08lx\n", hr );
             ret = 1;
             continue;
         }
@@ -1002,11 +1031,11 @@ static int call_method( const WCHAR *class, const WCHAR *method, int argc, WCHAR
         if (out) IWbemClassObject_Release( out );
     }
     if (!found)
-        output_string( L"No Instance(s) Available.\n" );
+        output_call( L"No Instance(s) Available.\r\n" );
     goto done;
 
 failed:
-    output_string( L"ERROR:\nDescription = 0x%08lx\n", hr );
+    output_call( L"ERROR:\nDescription = 0x%08lx\n", hr );
 
 done:
     if (result) IEnumWbemClassObject_Release( result );

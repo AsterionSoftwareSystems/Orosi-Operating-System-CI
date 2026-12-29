@@ -780,6 +780,7 @@ list(APPEND KMTEST_SOURCE
     wfp/wfp_mode/wfp_mode_user.c
     wfp/wfp_owner/wfp_owner_user.c
     wfp/wfp_boot/wfp_boot_user.c
+    wfp/wfp_enum/wfp_enum_user.c
     wsk/wsk_echo_user.c
     ${COMMON_SOURCE}
 

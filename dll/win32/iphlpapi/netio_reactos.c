@@ -659,14 +659,35 @@ static DWORD fill_neighbor_set(IP6_NEIGHBOR_SET *Set, ULONG Operation, const MIB
     return NO_ERROR;
 }
 
-static void fill_ipv4_neighbor(MIB_IPNETROW *Entry, NET_IFINDEX Index, const MIB_IPNET_ROW2 *Row)
+/* Creates (1), changes (0) or deletes (3) the IPv4 neighbour entry for Address through NSI, as
+   Windows does; tcpip makes created and changed entries permanent. */
+static DWORD ip4_neighbour_write(DWORD Action, NET_IFINDEX Index, ULONG Address, const UCHAR *PhysicalAddress,
+                                 ULONG PhysicalAddressLength)
 {
-    memset(Entry, 0, sizeof(*Entry));
-    Entry->dwIndex = Index;
-    Entry->dwPhysAddrLen = min(Row->PhysicalAddressLength, MAXLEN_PHYSADDR);
-    memcpy(Entry->bPhysAddr, Row->PhysicalAddress, Entry->dwPhysAddrLen);
-    Entry->dwAddr = Row->Address.Ipv4.sin_addr.s_addr;
-    Entry->dwType = MIB_IPNET_TYPE_STATIC;
+    struct nsi_ipv4_neighbour_key Key;
+    struct nsi_ip_neighbour_rw Rw;
+    NET_LUID Luid;
+
+    if (ConvertInterfaceIndexToLuid(Index, &Luid) != NO_ERROR)
+        return ERROR_FILE_NOT_FOUND;
+    memset(&Key, 0, sizeof(Key));
+    Key.luid = Key.luid2 = Luid;
+    Key.addr.S_un.S_addr = Address;
+    if (Action == 3)
+        return NsiSetAllParameters(1, 3, &NPI_MS_IPV4_MODULEID, NSI_IP_NEIGHBOUR_TABLE, &Key, sizeof(Key), NULL, 0);
+    memset(&Rw, 0, sizeof(Rw));
+    memcpy(Rw.phys_addr, PhysicalAddress, min(PhysicalAddressLength, sizeof(Rw.phys_addr)));
+    return NsiSetAllParameters(1, Action, &NPI_MS_IPV4_MODULEID, NSI_IP_NEIGHBOUR_TABLE, &Key, sizeof(Key), &Rw, sizeof(Rw));
+}
+
+/* Empties the IPv4 neighbour table of one interface through NSI (action 4, keyed by the LUID) */
+static DWORD ip4_neighbour_flush(NET_IFINDEX Index)
+{
+    NET_LUID Luid;
+
+    if (ConvertInterfaceIndexToLuid(Index, &Luid) != NO_ERROR)
+        return ERROR_FILE_NOT_FOUND;
+    return NsiSetAllParameters(1, 4, &NPI_MS_IPV4_MODULEID, NSI_IP_NEIGHBOUR_TABLE, &Luid, sizeof(Luid), NULL, 0);
 }
 
 static BOOL neighbor_exists(const MIB_IPNET_ROW2 *Row, NET_IFINDEX Index)
@@ -681,7 +702,6 @@ static BOOL neighbor_exists(const MIB_IPNET_ROW2 *Row, NET_IFINDEX Index)
 DWORD WINAPI CreateIpNetEntry2(const MIB_IPNET_ROW2 *Row)
 {
     IP6_NEIGHBOR_SET Set;
-    MIB_IPNETROW Entry;
     NET_IFINDEX Index;
     DWORD Error;
 
@@ -691,12 +711,8 @@ DWORD WINAPI CreateIpNetEntry2(const MIB_IPNET_ROW2 *Row)
     if (Error)
         return Error;
     if (Row->Address.si_family == AF_INET)
-    {
-        if (neighbor_exists(Row, Index))
-            return ERROR_OBJECT_ALREADY_EXISTS;
-        fill_ipv4_neighbor(&Entry, Index, Row);
-        return CreateIpNetEntry(&Entry);
-    }
+        return ip4_neighbour_write(1, Index, Row->Address.Ipv4.sin_addr.s_addr, Row->PhysicalAddress,
+                                   Row->PhysicalAddressLength);
     if (IN6_IS_ADDR_MULTICAST(&Row->Address.Ipv6.sin6_addr))
         return NO_ERROR;
     return ip6_status_to_error(ip6_ioctl(IOCTL_IP6_SET_NEIGHBOR, &Set, sizeof(Set)), ERROR_FILE_NOT_FOUND);
@@ -705,7 +721,6 @@ DWORD WINAPI CreateIpNetEntry2(const MIB_IPNET_ROW2 *Row)
 DWORD WINAPI SetIpNetEntry2(PMIB_IPNET_ROW2 Row)
 {
     IP6_NEIGHBOR_SET Set;
-    MIB_IPNETROW Entry;
     NET_IFINDEX Index;
     DWORD Error;
 
@@ -715,12 +730,8 @@ DWORD WINAPI SetIpNetEntry2(PMIB_IPNET_ROW2 Row)
     if (Error)
         return Error;
     if (Row->Address.si_family == AF_INET)
-    {
-        if (!neighbor_exists(Row, Index))
-            return ERROR_NOT_FOUND;
-        fill_ipv4_neighbor(&Entry, Index, Row);
-        return SetIpNetEntry(&Entry);
-    }
+        return ip4_neighbour_write(0, Index, Row->Address.Ipv4.sin_addr.s_addr, Row->PhysicalAddress,
+                                   Row->PhysicalAddressLength);
     if (IN6_IS_ADDR_MULTICAST(&Row->Address.Ipv6.sin6_addr))
         return neighbor_exists(Row, Index) ? NO_ERROR : ERROR_NOT_FOUND;
     return ip6_status_to_error(ip6_ioctl(IOCTL_IP6_SET_NEIGHBOR, &Set, sizeof(Set)), ERROR_NOT_FOUND);
@@ -729,7 +740,6 @@ DWORD WINAPI SetIpNetEntry2(PMIB_IPNET_ROW2 Row)
 DWORD WINAPI DeleteIpNetEntry2(const MIB_IPNET_ROW2 *Row)
 {
     IP6_NEIGHBOR_SET Set;
-    MIB_IPNETROW Entry;
     NET_IFINDEX Index;
     DWORD Error;
 
@@ -739,12 +749,7 @@ DWORD WINAPI DeleteIpNetEntry2(const MIB_IPNET_ROW2 *Row)
     if (Error)
         return Error;
     if (Row->Address.si_family == AF_INET)
-    {
-        if (!neighbor_exists(Row, Index))
-            return ERROR_NOT_FOUND;
-        fill_ipv4_neighbor(&Entry, Index, Row);
-        return DeleteIpNetEntry(&Entry);
-    }
+        return ip4_neighbour_write(3, Index, Row->Address.Ipv4.sin_addr.s_addr, NULL, 0);
     return ip6_status_to_error(ip6_ioctl(IOCTL_IP6_SET_NEIGHBOR, &Set, sizeof(Set)), ERROR_NOT_FOUND);
 }
 
@@ -761,7 +766,13 @@ DWORD WINAPI FlushIpNetTable2(ADDRESS_FAMILY Family, NET_IFINDEX InterfaceIndex)
     if (InterfaceIndex && ConvertInterfaceIndexToLuid(InterfaceIndex, &Luid) != NO_ERROR)
         return ERROR_FILE_NOT_FOUND;
 
-    if (Family != AF_INET6)
+    if (Family != AF_INET6 && InterfaceIndex)
+    {
+        Error = ip4_neighbour_flush(InterfaceIndex);
+        if (Error)
+            return Error;
+    }
+    else if (Family != AF_INET6)
     {
         PMIB_IPNETTABLE Table = NULL;
         ULONG Size = 0, i, j;
@@ -778,7 +789,7 @@ DWORD WINAPI FlushIpNetTable2(ADDRESS_FAMILY Family, NET_IFINDEX InterfaceIndex)
                         continue;
                     for (j = 0; j < i && Table->table[j].dwIndex != Index; j++);
                     if (j == i)
-                        FlushIpNetTable(Index);
+                        ip4_neighbour_flush(Index);
                 }
             }
             HeapFree(GetProcessHeap(), 0, Table);

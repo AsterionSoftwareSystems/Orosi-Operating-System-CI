@@ -20,6 +20,7 @@ list(APPEND SOURCE
     NotifyIpInterfaceChange.c
     NotifyRouteChange.c
     SendARP.c
+    SetTcpEntry.c
     UnicastIpAddressChange.c
     UnicastIpAddressTimeChange.c
     testlist.c)

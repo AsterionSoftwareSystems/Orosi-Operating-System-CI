@@ -1719,6 +1719,33 @@ WfpStreamLayerData(
     return &Stream->IoPacket;
 }
 
+/* The endpoint of the TCP connection a flow handle names */
+BOOLEAN
+WfpFindStreamEndpoint(
+    _In_ UINT64 FlowId,
+    _Out_ PULONG64 EndpointId)
+{
+    PWFP_FLOW Flow;
+    PLIST_ENTRY Entry;
+    BOOLEAN Found = FALSE;
+    KIRQL OldIrql;
+
+    *EndpointId = 0;
+    KeAcquireSpinLock(&WfpLock, &OldIrql);
+    for (Entry = WfpFlows.Flink; Entry != &WfpFlows; Entry = Entry->Flink)
+    {
+        Flow = CONTAINING_RECORD(Entry, WFP_FLOW, Link);
+        if (Flow->Id == FlowId && Flow->Protocol == IPPROTO_TCP)
+        {
+            *EndpointId = Flow->EndpointId;
+            Found = TRUE;
+            break;
+        }
+    }
+    KeReleaseSpinLock(&WfpLock, OldIrql);
+    return Found;
+}
+
 BOOLEAN
 NTAPI
 WfpShimClassifyStream(

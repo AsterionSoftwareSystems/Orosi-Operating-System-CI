@@ -144,6 +144,8 @@ list(APPEND KMTEST_DRV_SOURCE
     ndis/NdisMiniportCharacteristics.c
     ndis/NdisRegisterDeviceEx.c
     netio/NetioIpHelper.c
+    tdi/TdiConnInfo.c
+    ${REACTOS_SOURCE_DIR}/drivers/network/tdihelpers/tdiconn.c
     npfs/NpfsConnect.c
     npfs/NpfsCreate.c
     npfs/NpfsFileInfo.c
@@ -590,6 +592,9 @@ if(ARCH_64BIT)
     set(KMTEST_KSR_APISET TRUE)
 endif()
 
+# the TDI helpers AFD and NETIO share, built with AFD's headers as in those drivers
+set_source_files_properties(${REACTOS_SOURCE_DIR}/drivers/network/tdihelpers/tdiconn.c PROPERTIES INCLUDE_DIRECTORIES
+    "${REACTOS_SOURCE_DIR}/drivers/network/afd/include;${REACTOS_SOURCE_DIR}/drivers/network/tdihelpers/include;${REACTOS_SOURCE_DIR}/sdk/include/reactos/drivers")
 add_library(kmtest_drv MODULE ${KMTEST_DRV_SOURCE})
 target_include_directories(kmtest_drv PRIVATE
     ${REACTOS_SOURCE_DIR}/drivers/bus/acpi

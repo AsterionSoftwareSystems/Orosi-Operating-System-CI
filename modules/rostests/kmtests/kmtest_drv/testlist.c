@@ -450,6 +450,7 @@ KMT_TESTFUNC Test_NdisLegacyHelpers;
 KMT_TESTFUNC Test_NdisMiniportCharacteristics;
 KMT_TESTFUNC Test_NdisRegisterDeviceEx;
 KMT_TESTFUNC Test_NetioGetIfEntry2;
+KMT_TESTFUNC Test_TdiConnInfo;
 KMT_TESTFUNC Test_NetioGetIpInterfaceEntry;
 KMT_TESTFUNC Test_NetioUnicastIpAddress;
 KMT_TESTFUNC Test_NetioGetIpForwardTable2;
@@ -1000,6 +1001,7 @@ const KMT_TEST TestList[] =
     { "NdisMiniportCharacteristics",        Test_NdisMiniportCharacteristics },
     { "NdisRegisterDeviceEx",               Test_NdisRegisterDeviceEx },
     { "NetioGetIfEntry2",                  Test_NetioGetIfEntry2 },
+    { "TdiConnInfo",                       Test_TdiConnInfo },
     { "NetioGetIpInterfaceEntry",          Test_NetioGetIpInterfaceEntry },
     { "NetioUnicastIpAddress",             Test_NetioUnicastIpAddress },
     { "NetioGetIpForwardTable2",           Test_NetioGetIpForwardTable2 },

@@ -436,6 +436,38 @@ static VOID CheckEarlyInterface(DEVINST Bus)
     SetRequest(L"EarlyInterface", 0);
 }
 
+/* A PDO that registers with WMI as it starts (a USB hub's child) is queried
+ * only once its stack has started: no REGINFO goes down the stack while the
+ * function driver above it still runs its IRP_MN_START_DEVICE */
+static VOID CheckWmiOrder(DEVINST Bus)
+{
+    WCHAR VetoName[MAX_PATH];
+    PNP_VETO_TYPE VetoType;
+    DWORD Value = 0, Start;
+    DEVINST Child;
+
+    if (CM_Get_Child(&Child, Bus, 0) != CR_SUCCESS)
+    {
+        ok(FALSE, "The bus has no child to restart\n");
+        return;
+    }
+
+    SetRequest(L"WmiOrder", 1);
+    ok_once(CM_Query_And_Remove_SubTreeW(Child, &VetoType, VetoName, RTL_NUMBER_OF(VetoName), CM_REMOVE_UI_NOT_OK),
+            (ULONG)CR_SUCCESS);
+    ok_once(CM_Setup_DevNode(Child, CM_SETUP_DEVNODE_READY), (ULONG)CR_SUCCESS);
+    ok(ChildStarted(Bus, 2000), "The child did not start again\n");
+
+    Start = GetTickCount();
+    while (!ReadValue(L"WmiRegInfos", &Value) && GetTickCount() - Start < 2000)
+        Sleep(10);
+    ok(ReadValue(L"WmiRegisterStatus", &Value) && Value == 0, "The child's WMI registration returned 0x%lx\n", Value);
+    ok(ReadValue(L"WmiRegInfos", &Value) && Value >= 1, "The child's WMI registration was not queried\n");
+    ok(!ReadValue(L"WmiRegInfoBeforeStart", &Value), "A WMI registration query went down the stack before its start completed\n");
+
+    SetRequest(L"WmiOrder", 0);
+}
+
 /* Sets the child's security property from an SDDL string, restarts the child and opens it for reading */
 static DWORD SecureChild(DEVINST Bus, PCWSTR Sddl)
 {
@@ -1275,6 +1307,7 @@ static VOID RunFixture(HDEVINFO Devices, PSP_DEVINFO_DATA Device, PCWSTR InfPath
         CheckReplug(Device->DevInst);
         CheckRemoveTwice(Device->DevInst);
         CheckEarlyInterface(Device->DevInst);
+        CheckWmiOrder(Device->DevInst);
         CheckDeviceSecurity(Device->DevInst);
         CheckEarlySecurity(Device->DevInst);
         CheckFailedStack(Device->DevInst);

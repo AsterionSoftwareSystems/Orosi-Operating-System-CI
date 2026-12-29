@@ -136,6 +136,7 @@ typedef struct _WFP_FLOW
     UCHAR Protocol;
     BOOLEAN Outbound;
     BOOLEAN Loopback;
+    BOOLEAN Aborted;
     LIST_ENTRY Contexts;
 } WFP_FLOW, *PWFP_FLOW;
 
@@ -418,6 +419,11 @@ WfpClassify(
 
 BOOLEAN
 WfpFindStreamEndpoint(
+    _In_ UINT64 FlowId,
+    _Out_ PULONG64 EndpointId);
+
+BOOLEAN
+WfpAbortStreamFlow(
     _In_ UINT64 FlowId,
     _Out_ PULONG64 EndpointId);
 

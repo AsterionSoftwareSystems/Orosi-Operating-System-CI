@@ -152,6 +152,23 @@ typedef struct _TI_IP4_NEIGHBOUR_WRITE
 
 NTSTATUS IfInfoIp4WriteNeighbour(const TI_IP4_NEIGHBOUR_WRITE *Write);
 
+/* The TCP connection an NSI DELETE_TCB names, as nsi-rs decided it (its TcpReset). Family is
+ * AF_INET or AF_INET6; ports in network byte order; an IPv4 address is in the first 4 bytes. */
+#define TI_TCP_RESET_AF_INET6 23 /* AF_INET6 */
+
+typedef struct _TI_TCP_RESET
+{
+    ULONG Family;
+    USHORT LocalPort;
+    USHORT RemotePort;
+    UCHAR Local[16];
+    UCHAR Remote[16];
+    ULONG LocalScopeId;
+    ULONG RemoteScopeId;
+} TI_TCP_RESET, *PTI_TCP_RESET;
+
+NTSTATUS IfInfoTcpReset(const TI_TCP_RESET *Reset);
+
 #define IFINFO_FAMILY_ANY 2
 #define IFINFO_PROTOCOL_ANY 0
 #define IFINFO_PROTOCOL_TCP 6

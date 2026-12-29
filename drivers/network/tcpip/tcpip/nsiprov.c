@@ -748,6 +748,9 @@ C_ASSERT(sizeof(TI_IP4_ROUTE_WRITE) == 32);
 INT32 __cdecl tcpip_nsi_ipv4_neighbour_decide(UINT32 Action, const UCHAR *Key, UINT32 KeySize, const UCHAR *Rw,
                                               UINT32 RwSize, TI_IP4_NEIGHBOUR_WRITE *Write);
 C_ASSERT(sizeof(TI_IP4_NEIGHBOUR_WRITE) == 44);
+INT32 __cdecl tcpip_nsi_tcp_reset_decide(UINT32 Action, const UCHAR *Key, UINT32 KeySize, UINT32 RwSize,
+                                         TI_TCP_RESET *Reset);
+C_ASSERT(sizeof(TI_TCP_RESET) == 48);
 
 /* Called by nsi-rs only if it panicked, which its build forbids: one controlled stop */
 VOID
@@ -2209,6 +2212,78 @@ TiNsiRegisterEndpoints(VOID)
     }
 }
 
+/* SetTcpEntry(MIB_TCP_STATE_DELETE_TCB): action 2 on the TCP connection table resets the
+ * connection the key names. nsi-rs decides the key; without it the table takes no writes. */
+static NTSTATUS NTAPI
+TiNsiTcpConnectionSetAll(
+    _In_opt_ PVOID Context,
+    _In_ ULONG Action,
+    _In_reads_bytes_(KeySize) const VOID *Key,
+    _In_ ULONG KeySize,
+    _In_reads_bytes_opt_(RwSize) const VOID *Rw,
+    _In_ ULONG RwSize)
+{
+#ifndef TCPIP_NSI_NO_RUST
+    TI_TCP_RESET Reset;
+    NTSTATUS Status;
+
+    PAGED_CODE();
+    UNREFERENCED_PARAMETER(Context);
+    UNREFERENCED_PARAMETER(Rw);
+
+    Status = tcpip_nsi_tcp_reset_decide(Action, Key, KeySize, RwSize, &Reset);
+    if (!NT_SUCCESS(Status))
+        return Status;
+    return IfInfoTcpReset(&Reset);
+#else
+    UNREFERENCED_PARAMETER(Context);
+    UNREFERENCED_PARAMETER(Action);
+    UNREFERENCED_PARAMETER(Key);
+    UNREFERENCED_PARAMETER(KeySize);
+    UNREFERENCED_PARAMETER(Rw);
+    UNREFERENCED_PARAMETER(RwSize);
+    return STATUS_NOT_SUPPORTED;
+#endif
+}
+
+/* A row of the connection table is a TCP connection: reads go to the all-connections table, which
+ * has the same key (the Context names it). Windows 11 enumeration of this table is not measured,
+ * so it has none. */
+static const NSI_PROVIDER_DISPATCH TiNsiTcpConnectionDispatch =
+{
+    sizeof(NSI_PROVIDER_DISPATCH),
+    { sizeof(struct nsi_tcp_conn_key), 0, sizeof(struct nsi_tcp_conn_dynamic), sizeof(struct nsi_tcp_conn_static) },
+    NULL,
+    TiNsiEndpointGetAll,
+    NULL,
+    TiNsiTcpConnectionSetAll
+};
+static PNSI_PROVIDER TiNsiTcpConnectionProvider;
+
+static VOID
+TiNsiRegisterTcpConnection(VOID)
+{
+    NTSTATUS Status;
+
+    Status = NsiRegisterProvider(&NPI_MS_TCP_MODULEID, NSI_TCP_CONNECTION_TABLE, &TiNsiTcpConnectionDispatch,
+                                 (PVOID)(ULONG_PTR)TI_NSI_TCP_ALL, &TiNsiTcpConnectionProvider);
+    if (!NT_SUCCESS(Status))
+    {
+        TiNsiTcpConnectionProvider = NULL;
+        DPRINT1("NSI: registering TCP table %lu failed, status 0x%08lx\n", NSI_TCP_CONNECTION_TABLE, Status);
+    }
+}
+
+static VOID
+TiNsiDeregisterTcpConnection(VOID)
+{
+    if (TiNsiTcpConnectionProvider != NULL)
+    {
+        NsiDeregisterProvider(TiNsiTcpConnectionProvider);
+        TiNsiTcpConnectionProvider = NULL;
+    }
+}
+
 static VOID
 TiNsiDeregisterEndpoints(VOID)
 {
@@ -2748,6 +2823,7 @@ TiNsiRegister(VOID)
     TiNsiRegisterIp6();
     TiNsiRegisterIp4();
     TiNsiRegisterEndpoints();
+    TiNsiRegisterTcpConnection();
     TiNsiRegisterStats();
     TiNsiNotifyStart();
 }
@@ -2770,6 +2846,7 @@ TiNsiDeregister(VOID)
 
     TiNsiNotifyStop();
     TiNsiDeregisterStats();
+    TiNsiDeregisterTcpConnection();
     TiNsiDeregisterEndpoints();
     TiNsiDeregisterIp4();
     TiNsiDeregisterIp6();

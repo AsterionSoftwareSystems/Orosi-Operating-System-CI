@@ -56,9 +56,34 @@ fn luid_index(luid: u64) -> u32 {
     ((luid >> 24) & 0x00ff_ffff) as u32
 }
 
-fn is_unicast(addr_be: u32) -> bool {
+/// An address no neighbour can have: the unspecified address, the loopback net and the
+/// reserved class E range. The limited broadcast sits inside class E but is a neighbour.
+fn is_refused(addr_be: u32) -> bool {
     let a = u32::from_be(addr_be);
-    a != 0 && a != u32::MAX && (a >> 28) != 0xe
+    a == 0 || (a >> 24) == 127 || ((a >> 28) == 0xf && a != u32::MAX)
+}
+
+/// The hardware address a broadcast or multicast neighbour is stored with. It comes from the
+/// address itself, and the one the caller gave is ignored.
+fn derived_phys_addr(addr_be: u32) -> Option<[u8; PHYS_ADDRESS_LENGTH]> {
+    let a = u32::from_be(addr_be);
+    let mut p = [0u8; PHYS_ADDRESS_LENGTH];
+    if a == u32::MAX {
+        p[..6].copy_from_slice(&[0xff; 6]);
+        return Some(p);
+    }
+    if (a >> 28) == 0xe {
+        p[..6].copy_from_slice(&[
+            0x01,
+            0x00,
+            0x5e,
+            ((a >> 16) & 0x7f) as u8,
+            ((a >> 8) & 0xff) as u8,
+            (a & 0xff) as u8,
+        ]);
+        return Some(p);
+    }
+    None
 }
 
 /// A flush of the interface named by `luid`.
@@ -76,11 +101,11 @@ pub fn decide(action: u32, key: &Ipv4NeighbourKey, rw: Option<&NeighbourRw>) -> 
         return Err(STATUS_NOT_SUPPORTED);
     }
     let if_index = luid_index(key.luid);
-    if if_index == 0 || !is_unicast(key.addr) {
+    if if_index == 0 || is_refused(key.addr) {
         return Err(STATUS_INVALID_PARAMETER);
     }
     let phys_addr = match rw {
-        Some(rw) => rw.phys_addr,
+        Some(rw) => derived_phys_addr(key.addr).unwrap_or(rw.phys_addr),
         None if action == NSI_SET_DELETE => [0; PHYS_ADDRESS_LENGTH],
         None => return Err(STATUS_INVALID_PARAMETER),
     };

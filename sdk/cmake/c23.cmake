@@ -85,4 +85,28 @@ function(orosi_apply_c23_modules)
     endforeach()
 endfunction()
 
+# Kernel C is C23 by default (owner rule 2026-12-29): the kernel and the HAL compile with the
+# C23 subset GCC and clang both accept. A target leaves through OROSI_C23_KERNEL_EXCLUDE; the
+# whole set leaves with -DOROSI_C23_KERNEL=OFF. A compiler that lacks the required features
+# keeps the targets at the global standard and says so, so that build still works.
+option(OROSI_C23_KERNEL "Compile the kernel and the HAL as C23" ON)
+set(OROSI_C23_KERNEL_TARGETS ntoskrnl hal lib_hal_generic lib_hal_acpi lib_hal_smp lib_hal_apic)
+set(OROSI_C23_KERNEL_EXCLUDE "" CACHE STRING "Kernel targets that stay at the global C standard")
+
+function(orosi_apply_c23_kernel)
+    if(NOT OROSI_C23_KERNEL)
+        message(STATUS "C23 kernel: off (OROSI_C23_KERNEL=OFF)")
+        return()
+    endif()
+    if(OROSI_C23_REQUIRED_MISSING)
+        message(STATUS "C23 kernel: kept at the global standard, ${CMAKE_C_COMPILER_ID} ${CMAKE_C_COMPILER_VERSION} lacks: ${OROSI_C23_REQUIRED_MISSING}")
+        return()
+    endif()
+    foreach(_module ${OROSI_C23_KERNEL_TARGETS})
+        if(TARGET ${_module} AND NOT _module IN_LIST OROSI_C23_KERNEL_EXCLUDE)
+            set_module_c_standard(${_module} 23)
+        endif()
+    endforeach()
+endfunction()
+
 orosi_c23_probe()

@@ -454,6 +454,7 @@ Enable this if the module uses typeid or dynamic_cast. You will probably need to
     add_subdirectory(win32ss)
 
     orosi_apply_c23_modules()
+    orosi_apply_c23_kernel()
 
     if(ARCH STREQUAL "arm64" AND ENABLE_FEX_ARM64EC AND FEX_ARM64EC_AVAILABLE AND NOT ARM64EC_RUNTIME)
         include(sdk/cmake/arm64ec.cmake)

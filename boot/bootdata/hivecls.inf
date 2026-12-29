@@ -629,6 +629,19 @@ HKCR,"themefile","",0x00000000,%THEMEFILE%
 HKCR,"themefile\DefaultIcon","","0x00020000","%SystemRoot%\system32\themeui.dll,-1"
 HKCR,"themefile\shell\open\command","",0x00020000,"%SystemRoot%\system32\rundll32.exe shell32.dll,Control_RunDLL %SystemRoot%\system32\desk.cpl desk,@Appearance /Action:OpenTheme /file:""%1"""
 
+; Disc image files: double-click mounts the image
+HKCR,".iso","",0x00000000,"Windows.IsoFile"
+HKCR,".iso\OpenWithProgids","Windows.IsoFile",0x00000000,""
+HKCR,".img","",0x00000000,"Windows.IsoFile"
+HKCR,".img\OpenWithProgids","Windows.IsoFile",0x00000000,""
+HKCR,"Windows.IsoFile","",0x00000000,%ISOFILE%
+HKCR,"Windows.IsoFile\shell","",0x00000000,"mount"
+HKCR,"Windows.IsoFile\shell\mount","ExplorerCommandHandler",0x00000000,"{9ab3b1c9-3225-4bb4-93b6-bfb3c0d93743}"
+HKCR,"Windows.IsoFile\shell\mount","CommandStateSync",0x00000000,""
+HKCR,"Windows.IsoFile\shell\mount","MultiSelectModel",0x00000000,"Document"
+HKCR,"Windows.IsoFile\shell\mount\command","",0x00020000,"%SystemRoot%\Explorer.exe"
+HKCR,"Windows.IsoFile\shell\mount\command","DelegateExecute",0x00000000,"{9ab3b1c9-3225-4bb4-93b6-bfb3c0d93743}"
+
 ; URL shortcuts (e.g. used in Favorites folder of IExplorer)
 HKCR,".url","",0x00000000,"InternetShortcut"
 
@@ -1018,6 +1031,7 @@ XSLFILE="XSL Stylesheet"
 ;; In themeui.dll
 MSSTYLESFILE="Visual Style File"
 THEMEFILE="Theme File"
+ISOFILE="Disc Image File"
 
 ;; In some multimedia exe/dll
 WAVFILE="Wave Sound"
@@ -1098,6 +1112,7 @@ XSLFILE="Hoja de estilos XSL"
 ;; In themeui.dll
 MSSTYLESFILE="Archivo de estilo visual"
 THEMEFILE="Archivo de tema"
+ISOFILE="Archivo de imagen de disco"
 
 ;; In some multimedia exe/dll
 WAVFILE="Archivo de audio"
@@ -1137,6 +1152,7 @@ XSLFILE="Feuille de style XSL"
 ;; In themeui.dll
 MSSTYLESFILE="Fichier de styles visuels"
 THEMEFILE="Fichier de thèmes"
+ISOFILE="Fichier image disque"
 
 ;; In some multimedia exe/dll
 WAVFILE="Son Wave"
@@ -1176,6 +1192,7 @@ XSLFILE="Foglio di stile XSL"
 ;; In themeui.dll
 MSSTYLESFILE="File di stili visivi"
 THEMEFILE="File di tema visivo"
+ISOFILE="File immagine disco"
 
 ;; In some multimedia exe/dll
 WAVFILE="Audio wave"
@@ -1215,6 +1232,7 @@ XSLFILE="Arkusz stylów XSL"
 ;; In themeui.dll
 MSSTYLESFILE="Plik stylu wizualnego"
 THEMEFILE="Plik motywu"
+ISOFILE="Plik obrazu dysku"
 
 ;; In some multimedia exe/dll
 WAVFILE="Dźwięk typu wave"
@@ -1255,6 +1273,7 @@ XSLFILE="Folha de estilos XSL"
 ;; In themeui.dll
 MSSTYLESFILE="Ficheiro de estilo visual"
 THEMEFILE="Ficheiro de temas"
+ISOFILE="Ficheiro de imagem de disco"
 
 ;; In some multimedia exe/dll
 WAVFILE="Ficheiro de audio"
@@ -1295,6 +1314,7 @@ XSLFILE="Foaie de stil XSL"
 ;; In themeui.dll
 MSSTYLESFILE="Fișier de stil vizual"
 THEMEFILE="Temă de interfață grafică"
+ISOFILE="Fișier imagine disc"
 
 ;; In some multimedia exe/dll
 WAVFILE="Fișier audio Wave"
@@ -1334,6 +1354,7 @@ XSLFILE="XSL таблица стилей"
 ;; In themeui.dll
 MSSTYLESFILE="Файл стиля оформления"
 THEMEFILE="Файл темы оформления"
+ISOFILE="Файл образа диска"
 
 ;; In some multimedia exe/dll
 WAVFILE="Файл аудио Wave"
@@ -1373,6 +1394,7 @@ XSLFILE="XSL 樣式表"
 ;; In themeui.dll
 MSSTYLESFILE="視覺樣式檔案"
 THEMEFILE="主題檔案"
+ISOFILE="Disc Image File"
 
 ;; In some multimedia exe/dll
 WAVFILE="WAVE 音訊"
@@ -1451,6 +1473,7 @@ XSLFILE="XSL 樣式表"
 ;; In themeui.dll
 MSSTYLESFILE="視覺樣式檔案"
 THEMEFILE="主題檔案"
+ISOFILE="Disc Image File"
 
 ;; In some multimedia exe/dll
 WAVFILE="WAVE 音訊"
@@ -1491,6 +1514,7 @@ XSLFILE="XSL スタイルシート"
 ;; In themeui.dll
 MSSTYLESFILE="視覚スタイル ファイル"
 THEMEFILE="テーマ ファイル"
+ISOFILE="Disc Image File"
 
 ;; In some multimedia exe/dll
 WAVFILE="Wave 音声"
@@ -1530,6 +1554,7 @@ XSLFILE="XSL 样式表"
 ;; In themeui.dll
 MSSTYLESFILE="可视化风格文件"
 THEMEFILE="主题文件"
+ISOFILE="Disc Image File"
 
 ;; In some multimedia exe/dll
 WAVFILE="波形声音"

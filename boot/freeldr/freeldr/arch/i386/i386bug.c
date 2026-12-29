@@ -116,8 +116,7 @@ i386PrintExceptionText(ULONG TrapIndex, PKTRAP_FRAME TrapFrame, PKSPECIAL_REGIST
     i386_ScreenPosX = 0;
     i386_ScreenPosY = 0;
 
-    PrintText("Orosi Boot Loader (" OROSI_KERNEL_IDENTITY_STR ") " KERNEL_VERSION_BUILD_STR "\n"
-              "Report this error on the ReactOS Bug Tracker: https://jira.reactos.org\n\n"
+    PrintText("Orosi Boot Loader (" OROSI_KERNEL_IDENTITY_STR ") " KERNEL_VERSION_BUILD_STR "\n\n"
               "0x%02lx: Exception %02X: %s\n\n",
               TrapIndex,
               TrapIndex,

@@ -882,3 +882,112 @@ Done:
     IPDereferenceInterface(Interface);
     return Status;
 }
+
+static BOOLEAN IfInfoConnectionIs(const ENDPOINT_ROW *Row, const TI_TCP_RESET *Reset)
+{
+    ULONG Length = Reset->Family == TI_TCP_RESET_AF_INET6 ? 16 : 4;
+
+    if (Row->LocalPort != Reset->LocalPort || Row->RemotePort != Reset->RemotePort ||
+        RtlCompareMemory(Row->LocalAddress, Reset->Local, Length) != Length ||
+        RtlCompareMemory(Row->RemoteAddress, Reset->Remote, Length) != Length)
+        return FALSE;
+    /* A link-local address names its interface too */
+    if (Reset->Family == TI_TCP_RESET_AF_INET6 &&
+        ((Reset->LocalScopeId && Row->LocalScopeId && Row->LocalScopeId != Reset->LocalScopeId) ||
+         (Reset->RemoteScopeId && Row->RemoteScopeId && Row->RemoteScopeId != Reset->RemoteScopeId)))
+        return FALSE;
+    return TRUE;
+}
+
+/* Resets the connection of one address file that matches, if any; TRUE when it did */
+static BOOLEAN IfInfoResetOn(PADDRESS_FILE AddrFile, const TI_TCP_RESET *Reset)
+{
+    PCONNECTION_ENDPOINT *Connections = NULL, Connection;
+    ENDPOINT_ROW Row;
+    ULONG Count = 0, i;
+    BOOLEAN Done = FALSE;
+
+    /* Pinned under the address file lock and queried after it, as IfInfoEmitEndpoints does */
+    LockObject(AddrFile);
+    for (Connection = AddrFile->Connection; Connection != NULL; Connection = Connection->Next)
+        Count++;
+    if (Count != 0)
+        Connections = ExAllocatePoolWithTag(NonPagedPool, Count * sizeof(*Connections), SNAPSHOT_TAG);
+    if (Connections != NULL)
+    {
+        Count = 0;
+        for (Connection = AddrFile->Connection; Connection != NULL; Connection = Connection->Next)
+        {
+            ReferenceObject(Connection);
+            Connections[Count++] = Connection;
+        }
+    }
+    UnlockObject(AddrFile);
+    if (Connections == NULL)
+        return FALSE;
+
+    for (i = 0; i < Count; i++)
+    {
+        if (!Done && Connections[i] != AddrFile->Listener && Connections[i]->SocketContext != NULL)
+        {
+            IfInfoFillAddressRow(AddrFile, &Row);
+            if (IfInfoFillConnectionRow(AddrFile, Connections[i], &Row) && IfInfoConnectionIs(&Row, Reset))
+            {
+                TCPDisconnect(Connections[i], TDI_DISCONNECT_ABORT, NULL, NULL, NULL, NULL, NULL);
+                Done = TRUE;
+            }
+        }
+        DereferenceObject(Connections[i]);
+    }
+    ExFreePoolWithTag(Connections, SNAPSHOT_TAG);
+    return Done;
+}
+
+/* Applies an NSI DELETE_TCB: aborts the TCP connection with these endpoints, so that its peer sees
+ * a reset. STATUS_NOT_FOUND when there is no such connection. */
+NTSTATUS IfInfoTcpReset(const TI_TCP_RESET *Reset)
+{
+    PADDRESS_FILE *Files;
+    PLIST_ENTRY Entry;
+    ULONG Family = Reset->Family == TI_TCP_RESET_AF_INET6 ? TI_NSI_FAMILY_IPV6 : TI_NSI_FAMILY_IPV4;
+    ULONG Total = 0, Taken = 0, i;
+    BOOLEAN Done = FALSE;
+    KIRQL OldIrql;
+
+    PAGED_CODE();
+
+    TcpipAcquireSpinLock(&AddressFileListLock, &OldIrql);
+    for (Entry = AddressFileListHead.Flink; Entry != &AddressFileListHead; Entry = Entry->Flink)
+    {
+        if (IfInfoEndpointWanted(CONTAINING_RECORD(Entry, ADDRESS_FILE, ListEntry), Family, IFINFO_PROTOCOL_TCP))
+            Total++;
+    }
+    TcpipReleaseSpinLock(&AddressFileListLock, OldIrql);
+    if (Total == 0)
+        return STATUS_NOT_FOUND;
+
+    Files = ExAllocatePoolWithTag(NonPagedPool, Total * sizeof(PADDRESS_FILE), SNAPSHOT_TAG);
+    if (!Files)
+        return STATUS_INSUFFICIENT_RESOURCES;
+    TcpipAcquireSpinLock(&AddressFileListLock, &OldIrql);
+    for (Entry = AddressFileListHead.Flink; Entry != &AddressFileListHead && Taken < Total; Entry = Entry->Flink)
+    {
+        PADDRESS_FILE AddrFile = CONTAINING_RECORD(Entry, ADDRESS_FILE, ListEntry);
+
+        if (IfInfoEndpointWanted(AddrFile, Family, IFINFO_PROTOCOL_TCP))
+        {
+            ReferenceObject(AddrFile);
+            Files[Taken++] = AddrFile;
+        }
+    }
+    TcpipReleaseSpinLock(&AddressFileListLock, OldIrql);
+
+    for (i = 0; i < Taken; i++)
+    {
+        if (!Done)
+            Done = IfInfoResetOn(Files[i], Reset);
+        DereferenceObject(Files[i]);
+    }
+    ExFreePoolWithTag(Files, SNAPSHOT_TAG);
+    return Done ? STATUS_SUCCESS : STATUS_NOT_FOUND;
+}

@@ -204,7 +204,33 @@ DWORD WINAPI CreateUnicastIpAddressEntry(const MIB_UNICASTIPADDRESS_ROW *Row)
         return Error;
 
     if (Row->Address.si_family == AF_INET)
-        return AddIPAddress(Row->Address.Ipv4.sin_addr.s_addr, ipv4_mask(Row->OnLinkPrefixLength), Index, &Context, &Instance);
+    {
+        Error = AddIPAddress(Row->Address.Ipv4.sin_addr.s_addr, ipv4_mask(Row->OnLinkPrefixLength),
+                             Index, &Context, &Instance);
+        if (Error != NO_ERROR)
+            return Error;
+
+        /* AddIPAddress takes no lifetime or origin at all, so a caller that
+         * asked for them is answered here. A row left as
+         * InitializeUnicastIpAddressEntry made it asks for nothing, and is not
+         * worth a second trip into the store. */
+        if (Row->PreferredLifetime != 0xFFFFFFFF || Row->ValidLifetime != 0xFFFFFFFF ||
+            Row->PrefixOrigin != IpPrefixOriginUnchanged || Row->SuffixOrigin != IpSuffixOriginUnchanged)
+        {
+            DWORD SetError = SetUnicastIpAddressEntry(Row);
+
+            if (SetError != NO_ERROR)
+            {
+                /* The address exists but does not hold what was asked for.
+                 * Leaving it would hand back a success for a row the caller
+                 * never requested, so take it away again and report why. */
+                DeleteUnicastIpAddressEntry(Row);
+                return SetError;
+            }
+        }
+
+        return NO_ERROR;
+    }
 
     fill_address_set(&Set, Ip6SetAdd, Index, Row);
     return ip6_status_to_error(ip6_ioctl(IOCTL_IP6_SET_ADDRESS, &Set, sizeof(Set)), ERROR_FILE_NOT_FOUND);
@@ -222,8 +248,6 @@ DWORD WINAPI SetUnicastIpAddressEntry(const MIB_UNICASTIPADDRESS_ROW *Row)
     Error = validate_unicast(Row, &Index, FALSE);
     if (Error)
         return Error;
-    if (Row->Address.si_family != AF_INET6)
-        return ERROR_NOT_SUPPORTED;
 
     Current = *Row;
     Current.InterfaceLuid.Value = 0;
@@ -232,6 +256,34 @@ DWORD WINAPI SetUnicastIpAddressEntry(const MIB_UNICASTIPADDRESS_ROW *Row)
         return ERROR_INVALID_PARAMETER;
     if (Row->ValidLifetime < Row->PreferredLifetime)
         return ERROR_INVALID_PARAMETER;
+
+    if (Row->Address.si_family == AF_INET)
+    {
+        struct nsi_ipv4_unicast_key Key;
+        struct nsi_ip_unicast_rw Rw;
+
+        memset( &Key, 0, sizeof(Key) );
+        Key.luid = Current.InterfaceLuid;
+        Key.addr = Row->Address.Ipv4.sin_addr;
+
+        /* The whole read-write section goes back, with the caller's changes
+         * overlaid on what the row holds now: the store applies only what
+         * differs, and the section has fields with no public name that have to
+         * return untouched. */
+        memset( &Rw, 0, sizeof(Rw) );
+        Rw.preferred_lifetime = Row->PreferredLifetime;
+        Rw.valid_lifetime = Row->ValidLifetime;
+        Rw.prefix_origin = Row->PrefixOrigin == IpPrefixOriginUnchanged ?
+                           Current.PrefixOrigin : Row->PrefixOrigin;
+        Rw.suffix_origin = Row->SuffixOrigin == IpSuffixOriginUnchanged ?
+                           Current.SuffixOrigin : Row->SuffixOrigin;
+        Rw.on_link_prefix = Row->OnLinkPrefixLength == 0xFF ?
+                            Current.OnLinkPrefixLength : Row->OnLinkPrefixLength;
+
+        return NsiSetAllParameters( 1, 0 /* NsiSetDefault */, &NPI_MS_IPV4_MODULEID,
+                                    NSI_IP_UNICAST_TABLE, &Key, sizeof(Key),
+                                    &Rw, sizeof(Rw) );
+    }
 
     fill_address_set(&Set, Ip6SetUpdate, Index, Row);
     if (Row->OnLinkPrefixLength == 0xFF)

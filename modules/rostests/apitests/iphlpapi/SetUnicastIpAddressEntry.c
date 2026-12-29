@@ -18,6 +18,9 @@
    value the initializer leaves, so a read-back cannot pass by accident. */
 #define TEST_PREFERRED      1200
 #define TEST_VALID          2400
+#define SHORT_ADDRESS_V4    0x0a4d0009  /* 10.77.0.9, used for the expiry */
+#define SHORT_VALID         3           /* seconds, short enough to watch */
+#define EXPIRY_GRACE        12000       /* ms to wait before calling it stuck */
 
 static NET_LUID TestLuid;
 
@@ -166,6 +169,86 @@ START_TEST(SetUnicastIpAddressEntry)
     FillRow(&Row, TEST_ADDRESS_V4);
     Error = DeleteUnicastIpAddressEntry(&Row);
     ok(Error == NO_ERROR, "DeleteUnicastIpAddressEntry returned %lu\n", Error);
+
+    /* A lifetime asked for at create has to be honoured there too. The create
+       path takes no lifetime of its own, so this is the check that it does not
+       quietly drop what the caller asked for. */
+    FillRow(&Row, TEST_ADDRESS_V4);
+    Row.PreferredLifetime = TEST_PREFERRED;
+    Row.ValidLifetime = TEST_VALID;
+    Error = CreateUnicastIpAddressEntry(&Row);
+    ok(Error == NO_ERROR, "create with lifetimes returned %lu\n", Error);
+    if (Error == NO_ERROR)
+    {
+        FillRow(&Read, TEST_ADDRESS_V4);
+        Error = GetUnicastIpAddressEntry(&Read);
+        ok(Error == NO_ERROR, "reading back the created address returned %lu\n", Error);
+        if (Error == NO_ERROR)
+        {
+            /* Read back as what is left rather than what was asked for, so a
+               second or two may already have gone. Anything near the asked-for
+               value is right; the constants are far enough apart that a
+               dropped lifetime shows up as 0xFFFFFFFF, not as a small drift. */
+            ok(Read.PreferredLifetime <= TEST_PREFERRED &&
+               Read.PreferredLifetime > TEST_PREFERRED - 60,
+               "PreferredLifetime after create read back as %lu, expected about %lu\n",
+               Read.PreferredLifetime, (ULONG)TEST_PREFERRED);
+            ok(Read.ValidLifetime <= TEST_VALID && Read.ValidLifetime > TEST_VALID - 60,
+               "ValidLifetime after create read back as %lu, expected about %lu\n",
+               Read.ValidLifetime, (ULONG)TEST_VALID);
+        }
+        FillRow(&Row, TEST_ADDRESS_V4);
+        DeleteUnicastIpAddressEntry(&Row);
+    }
+
+    /* A valid lifetime that runs out has to take the address with it. A stored
+       lifetime that is reported but never acted on is the same defect as a
+       create that did nothing: the caller is told something that is not so. */
+    FillRow(&Row, SHORT_ADDRESS_V4);
+    Row.PreferredLifetime = SHORT_VALID;
+    Row.ValidLifetime = SHORT_VALID;
+    Error = CreateUnicastIpAddressEntry(&Row);
+    ok(Error == NO_ERROR, "create with a short lifetime returned %lu\n", Error);
+    if (Error == NO_ERROR)
+    {
+        ULONG Waited = 0;
+        DWORD ReadError;
+
+        /* The address has to be there to begin with. Without this check the
+           loop below would end at once on an address that was never visible,
+           and report that as a working expiry. */
+        FillRow(&Read, SHORT_ADDRESS_V4);
+        ReadError = GetUnicastIpAddressEntry(&Read);
+        ok(ReadError == NO_ERROR,
+           "the short-lived address was not readable right after it was "
+           "created, GetUnicastIpAddressEntry returned %lu, so its expiry "
+           "cannot be told from it never having been there\n", ReadError);
+
+        /* Poll rather than sleep the whole grace period, so a working expiry
+           costs about its own lifetime and only a broken one costs the wait. */
+        while (ReadError == NO_ERROR)
+        {
+            if (Waited >= EXPIRY_GRACE)
+                break;
+            Sleep(500);
+            Waited += 500;
+            FillRow(&Read, SHORT_ADDRESS_V4);
+            ReadError = GetUnicastIpAddressEntry(&Read);
+        }
+
+        ok(ReadError != NO_ERROR,
+           "the address was still there %lu ms after a %u second valid "
+           "lifetime, GetUnicastIpAddressEntry returned %lu\n",
+           Waited, (unsigned)SHORT_VALID, ReadError);
+
+        if (ReadError == NO_ERROR)
+        {
+            /* It outlived its lifetime, so clean it up by hand rather than
+               leave it on the interface for whatever runs next. */
+            FillRow(&Row, SHORT_ADDRESS_V4);
+            DeleteUnicastIpAddressEntry(&Row);
+        }
+    }
 
     WSACleanup();
 }

@@ -11,6 +11,7 @@ list(APPEND SOURCE
     icmp.c
     icmp_echo.c
     InitializeIpInterfaceEntry.c
+    IpForwardEntry.c
     IpNetEntry.c
     IpReleaseRenew.c
     loopback_alias.c

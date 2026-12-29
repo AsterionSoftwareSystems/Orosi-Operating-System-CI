@@ -13,6 +13,14 @@ parser.add_argument('--cc', required=True)
 args = parser.parse_args()
 source = (pathlib.Path(args.root) / 'ntoskrnl/kd64/kdlog.c').read_text()
 writer = source[source.index('#define KDP_BOOT_LOG_CHUNK_SIZE'):source.index('static NTSTATUS KdpBootLogQueryDevice')]
+# The shutdown writer that rewrites the tail through the partition device
+# needs a device this fixture does not have: leave it out, and fail if the
+# thread ever starts it here.
+raw = writer.index('static NTSTATUS KdpBootLogTranslate(')
+thread = writer.index('static VOID NTAPI KdpBootLogThread')
+writer = (writer[:raw] +
+          'static VOID KdpBootLogRawLoop(PKDP_BOOT_LOG_STATE State) { (void)State; CHECK(!"raw loop without a device"); }\n\n' +
+          writer[thread:])
 
 fixture = r'''
 #include <setjmp.h>

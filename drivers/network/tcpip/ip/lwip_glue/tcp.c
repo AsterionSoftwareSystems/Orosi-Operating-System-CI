@@ -87,6 +87,7 @@ LibTCPEmptyQueue(PCONNECTION_ENDPOINT Connection)
 
         ExFreeToNPagedLookasideList(&QueueEntryLookasideList, qp);
     }
+    Connection->WfpInjectedBytes = 0;
 
     DereferenceObject(Connection);
 }
@@ -249,6 +250,8 @@ NTSTATUS LibTCPGetDataFromConnectionQueue(PCONNECTION_ENDPOINT Connection, PMDL 
             /* the window already took back what a stream callout took out and injected again */
             if (!Injected)
                 Credit += ReadLength;
+            else
+                Connection->WfpInjectedBytes -= ReadLength;
 
             if (qp != NULL)
             {
@@ -381,7 +384,7 @@ LibTCPWfpReceive(PCONNECTION_ENDPOINT Connection, struct pbuf *p)
     if (p->next == NULL)
         return WfpShimClassifyStream(Connection->WfpEndpointId, Flags, p->payload, p->len);
 
-    Buffer = ExAllocatePoolWithTag(NonPagedPool, p->tot_len, PACKET_BUFFER_TAG);
+    Buffer = ExAllocatePoolWithTag(NonPagedPoolNx, p->tot_len, PACKET_BUFFER_TAG);
     if (!Buffer)
         return TRUE;
 
@@ -393,7 +396,9 @@ LibTCPWfpReceive(PCONNECTION_ENDPOINT Connection, struct pbuf *p)
 
 /* Stream data a WFP callout injects (FwpsStreamInjectAsync0), owned by the lwIP thread from the
    callback on. A send injection that does not fit the send buffer waits on the connection, in
-   order, holding a reference, until the stack has sent enough or the connection goes away. */
+   order, holding a reference, until the stack has sent enough or the connection goes away.
+   Complete runs on the lwIP thread with the core held, so it must not close or disconnect the
+   connection from inside the call: that would wait on this thread and deadlock. */
 typedef struct _TCP_STREAM_INJECT
 {
     LIST_ENTRY Link;
@@ -409,6 +414,9 @@ typedef struct _TCP_STREAM_INJECT
 
 #define TCP_STREAM_INJECT_TAG 'jIcT'
 #define TCP_STREAM_INJECT_CHUNK 4096
+/* Injected receive data is queued for the reader with the window already credited at takeout, so
+   the stack holds it instead of the sender. One window's worth is the most it holds. */
+#define TCP_STREAM_INJECT_MAX TCP_WND
 
 static
 void
@@ -444,6 +452,12 @@ LibTCPStreamInjectWrite(PTCP_STREAM_INJECT Inject, PTCP_PCB pcb, NTSTATUS *Statu
                           TCP_WRITE_FLAG_COPY | ((Inject->Written + Chunk < Inject->Length) ? TCP_WRITE_FLAG_MORE : 0));
         if (Error == ERR_MEM)
         {
+            if (pcb->unsent == NULL && pcb->unacked == NULL)
+            {
+                /* nothing is in flight, so no sent callback will come to retry this */
+                *Status = STATUS_INSUFFICIENT_RESOURCES;
+                return TRUE;
+            }
             /* the send queue is full: what is queued goes out, and the sent callback comes back */
             tcp_output(pcb);
             return FALSE;
@@ -505,6 +519,15 @@ LibTCPStreamInjectReceive(PCONNECTION_ENDPOINT Connection, PTCP_STREAM_INJECT In
     ULONG Offset;
     u16_t Chunk;
 
+    LockObject(Connection);
+    if (Inject->Length > TCP_STREAM_INJECT_MAX - Connection->WfpInjectedBytes)
+    {
+        UnlockObject(Connection);
+        return STATUS_INSUFFICIENT_RESOURCES;
+    }
+    Connection->WfpInjectedBytes += Inject->Length;
+    UnlockObject(Connection);
+
     InitializeListHead(&Entries);
     for (Offset = 0; Offset < Inject->Length; Offset += Chunk)
     {
@@ -521,6 +544,9 @@ LibTCPStreamInjectReceive(PCONNECTION_ENDPOINT Connection, PTCP_STREAM_INJECT In
                 pbuf_free(qp->p);
                 ExFreeToNPagedLookasideList(&QueueEntryLookasideList, qp);
             }
+            LockObject(Connection);
+            Connection->WfpInjectedBytes -= Inject->Length;
+            UnlockObject(Connection);
             return STATUS_INSUFFICIENT_RESOURCES;
         }
         pbuf_take(p, Inject->Data + Offset, Chunk);
@@ -589,7 +615,7 @@ LibTCPWfpStreamInject(
     if (Length == 0 || Length > MAXULONG - FIELD_OFFSET(TCP_STREAM_INJECT, Data))
         return STATUS_INVALID_PARAMETER;
 
-    Inject = ExAllocatePoolWithTag(NonPagedPool, FIELD_OFFSET(TCP_STREAM_INJECT, Data) + Length, TCP_STREAM_INJECT_TAG);
+    Inject = ExAllocatePoolWithTag(NonPagedPoolNx, FIELD_OFFSET(TCP_STREAM_INJECT, Data) + Length, TCP_STREAM_INJECT_TAG);
     if (Inject == NULL)
         return STATUS_INSUFFICIENT_RESOURCES;
 
@@ -1063,6 +1089,14 @@ LibTCPSendCallback(void *arg)
         goto done;
     }
 
+    if (!IsListEmpty(&msg->Input.Send.Connection->WfpStreamInjects))
+    {
+        /* injected data goes first: the request waits for the send event, which writes the
+           waiting injections before it hands the event to the pending sends */
+        msg->Output.Send.Error = ERR_INPROGRESS;
+        goto done;
+    }
+
     SendFlags = TCP_WRITE_FLAG_COPY;
     SendLength = msg->Input.Send.DataLength;
     if (msg->Input.Send.Flags & TDI_SEND_EXPEDITED)
@@ -1248,6 +1282,12 @@ LibTCPShutdownCallback(void *arg)
                               WFP_SHIM_STREAM_SEND | WFP_SHIM_STREAM_DISCONNECT,
                               NULL,
                               0);
+    }
+
+    if (msg->Input.Shutdown.shut_tx)
+    {
+        /* the FIN ends the send side: an injection still waiting for send space cannot follow it */
+        LibTCPStreamInjectFlush(msg->Input.Shutdown.Connection);
     }
 
     if (msg->Input.Shutdown.shut_rx != msg->Input.Shutdown.shut_tx) {

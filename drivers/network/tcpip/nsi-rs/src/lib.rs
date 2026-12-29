@@ -75,6 +75,94 @@ pub struct InterfaceSettings {
     pub zone_indices: [u32; SCOPE_LEVEL_COUNT],
 }
 
+/// The read-write section of an NSI IP unicast address row
+/// (`struct nsi_ip_unicast_rw`).
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct UnicastRw {
+    pub preferred_lifetime: u32,
+    pub valid_lifetime: u32,
+    pub prefix_origin: u32,
+    pub suffix_origin: u32,
+    pub on_link_prefix: u32,
+    pub unk: [u32; 2],
+}
+
+/// What the C side writes to an address (TI_NSI_UNICAST_SETTINGS in nsiprov.c).
+#[repr(C)]
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
+pub struct UnicastSettings {
+    pub preferred_lifetime: u32,
+    pub valid_lifetime: u32,
+    pub prefix_origin: u32,
+    pub suffix_origin: u32,
+    pub on_link_prefix: u32,
+}
+
+/// A lifetime that never runs out.
+pub const LIFETIME_INFINITE: u32 = u32::MAX;
+/// The longest on-link prefix an IPv4 address can have.
+const IPV4_MAX_PREFIX: u32 = 32;
+/// `IpPrefixOriginUnchanged` / `IpSuffixOriginUnchanged`: leave the origin alone.
+const ORIGIN_UNCHANGED: u32 = 0xffff_ffff;
+
+/// Whether a write to a unicast address row can be applied at all.
+pub fn unicast_check_set(action: u32, key_size: u32, expected_key_size: u32, rw_size: u32) -> i32 {
+    if action != NSI_SET_DEFAULT {
+        STATUS_NOT_SUPPORTED
+    } else if key_size != expected_key_size || rw_size as usize != size_of::<UnicastRw>() {
+        STATUS_INVALID_PARAMETER
+    } else {
+        STATUS_SUCCESS
+    }
+}
+
+/// Applies the fields of `new` that differ from `old` (what a read returns now) to
+/// `settings`. Returns whether anything changed; on an error `settings` is untouched.
+///
+/// The duplicate-address-detection state is not here on purpose: Windows 11 26100
+/// ignores a caller-set DadState, so honouring one would be a difference from
+/// Windows rather than a feature.
+pub fn unicast_merge(
+    new: &UnicastRw,
+    old: &UnicastRw,
+    settings: &mut UnicastSettings,
+) -> Result<bool, i32> {
+    let mut s = *settings;
+    let mut any = false;
+
+    if new.preferred_lifetime != old.preferred_lifetime {
+        s.preferred_lifetime = new.preferred_lifetime;
+        any = true;
+    }
+    if new.valid_lifetime != old.valid_lifetime {
+        s.valid_lifetime = new.valid_lifetime;
+        any = true;
+    }
+    // An address cannot be preferred for longer than it is valid.
+    if s.valid_lifetime < s.preferred_lifetime {
+        return Err(STATUS_INVALID_PARAMETER);
+    }
+    if new.prefix_origin != old.prefix_origin && new.prefix_origin != ORIGIN_UNCHANGED {
+        s.prefix_origin = new.prefix_origin;
+        any = true;
+    }
+    if new.suffix_origin != old.suffix_origin && new.suffix_origin != ORIGIN_UNCHANGED {
+        s.suffix_origin = new.suffix_origin;
+        any = true;
+    }
+    if new.on_link_prefix != old.on_link_prefix {
+        if new.on_link_prefix > IPV4_MAX_PREFIX {
+            return Err(STATUS_INVALID_PARAMETER);
+        }
+        s.on_link_prefix = new.on_link_prefix;
+        any = true;
+    }
+
+    *settings = s;
+    Ok(any)
+}
+
 /// Whether a write with these sizes and this action can be applied at all.
 pub fn check_set(action: u32, key_size: u32, expected_key_size: u32, rw_size: u32) -> i32 {
     if action != NSI_SET_DEFAULT {
@@ -145,6 +233,55 @@ pub extern "C" fn tcpip_nsi_interface_check_set(
     rw_size: u32,
 ) -> i32 {
     check_set(action, key_size, expected_key_size, rw_size)
+}
+
+/// C ABI of [`unicast_check_set`].
+#[no_mangle]
+pub extern "C" fn tcpip_nsi_unicast_check_set(
+    action: u32,
+    key_size: u32,
+    expected_key_size: u32,
+    rw_size: u32,
+) -> i32 {
+    unicast_check_set(action, key_size, expected_key_size, rw_size)
+}
+
+/// C ABI of [`unicast_merge`]. `new` and `old` point to `rw_size` bytes each, which
+/// must be one `struct nsi_ip_unicast_rw`; `*changed` is set to 1 when a field changed.
+///
+/// # Safety
+/// `new` and `old` must be readable for `rw_size` bytes, `settings` and `changed` writable.
+#[no_mangle]
+pub unsafe extern "C" fn tcpip_nsi_unicast_merge(
+    new: *const u8,
+    old: *const u8,
+    rw_size: u32,
+    settings: *mut UnicastSettings,
+    changed: *mut u8,
+) -> i32 {
+    if new.is_null() || old.is_null() || settings.is_null() || changed.is_null() {
+        return STATUS_INVALID_PARAMETER;
+    }
+    if rw_size as usize != size_of::<UnicastRw>() {
+        return STATUS_INVALID_PARAMETER;
+    }
+    // SAFETY: the caller guarantees the sizes checked above; unaligned reads need no alignment.
+    let (n, o) = unsafe {
+        (
+            core::ptr::read_unaligned(new as *const UnicastRw),
+            core::ptr::read_unaligned(old as *const UnicastRw),
+        )
+    };
+    // SAFETY: the caller guarantees settings and changed are writable.
+    let (s, c) = unsafe { (&mut *settings, &mut *changed) };
+    *c = 0;
+    match unicast_merge(&n, &o, s) {
+        Ok(any) => {
+            *c = u8::from(any);
+            STATUS_SUCCESS
+        }
+        Err(e) => e,
+    }
 }
 
 /// C ABI of [`merge`]. `new` and `old` point to `rw_size` bytes each, which must be one

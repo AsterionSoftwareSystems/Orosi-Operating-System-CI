@@ -807,9 +807,22 @@ typedef struct _TI_NSI_INTERFACE_SETTINGS
     ULONG ZoneIndices[ScopeLevelCount];
 } TI_NSI_INTERFACE_SETTINGS;
 
+typedef struct _TI_NSI_UNICAST_SETTINGS TI_NSI_UNICAST_SETTINGS;
+
+/* interface.c: writes the fields of an existing IPv4 address that may change */
+NTSTATUS IPSetAddressRwV4(PIP4_ADDRESS_INFO Info);
+
+/* main.c: wakes the watchers of the old change event. Declared here rather
+ * than taken from tcpip.h, which this file keeps out on purpose. */
+VOID TiSignalChange(VOID);
+
 #ifndef TCPIP_NSI_NO_RUST
 /* nsi-rs: what a write of the interface read-write section means (see its lib.rs) */
 INT32 __cdecl tcpip_nsi_interface_check_set(UINT32 Action, UINT32 KeySize, UINT32 ExpectedKeySize, UINT32 RwSize);
+/* nsi-rs: and the same for a unicast address row */
+INT32 __cdecl tcpip_nsi_unicast_check_set(UINT32 Action, UINT32 KeySize, UINT32 ExpectedKeySize, UINT32 RwSize);
+INT32 __cdecl tcpip_nsi_unicast_merge(const UCHAR *New, const UCHAR *Old, UINT32 RwSize,
+                                      TI_NSI_UNICAST_SETTINGS *Settings, UCHAR *Changed);
 INT32 __cdecl tcpip_nsi_interface_merge(const UCHAR *New, const UCHAR *Old, UINT32 RwSize, UINT32 Family,
                                         TI_NSI_INTERFACE_SETTINGS *Settings, UCHAR *Changed);
 INT32 __cdecl tcpip_nsi_ipv4_forward_decide(UINT32 Action, const UCHAR *Key, UINT32 KeySize, const UCHAR *Rw,
@@ -1219,10 +1232,10 @@ TiNsiFillIp4Unicast(
     if (Rw != NULL)
     {
         RtlZeroMemory(Rw, sizeof(*Rw));
-        Rw->preferred_lifetime = ~0u;
-        Rw->valid_lifetime = ~0u;
-        Rw->prefix_origin = Key->Loopback ? IpPrefixOriginWellKnown : IpPrefixOriginManual;
-        Rw->suffix_origin = Key->Loopback ? IpSuffixOriginWellKnown : IpSuffixOriginManual;
+        Rw->preferred_lifetime = Row->PreferredLifetime;
+        Rw->valid_lifetime = Row->ValidLifetime;
+        Rw->prefix_origin = Key->Loopback ? IpPrefixOriginWellKnown : Row->PrefixOrigin;
+        Rw->suffix_origin = Key->Loopback ? IpSuffixOriginWellKnown : Row->SuffixOrigin;
         Rw->on_link_prefix = TiNsiPrefixLength(Row->Mask);
     }
     if (Dynamic != NULL)
@@ -1952,6 +1965,122 @@ TiNsiIp4NeighbourSetAll(
 #endif
 }
 
+/* What a write to a unicast address row may change. Mirrors UnicastSettings
+ * in nsi-rs, which decides what a given write actually alters. */
+struct _TI_NSI_UNICAST_SETTINGS
+{
+    ULONG PreferredLifetime;
+    ULONG ValidLifetime;
+    ULONG PrefixOrigin;
+    ULONG SuffixOrigin;
+    ULONG OnLinkPrefix;
+};
+
+static NTSTATUS
+TiNsiCheckUnicastSet(
+    _In_ ULONG Action,
+    _In_ ULONG KeySize,
+    _In_ ULONG RwSize)
+{
+#ifndef TCPIP_NSI_NO_RUST
+    return tcpip_nsi_unicast_check_set(Action, KeySize, sizeof(struct nsi_ipv4_unicast_key), RwSize);
+#else
+    UNREFERENCED_PARAMETER(Action);
+    UNREFERENCED_PARAMETER(KeySize);
+    UNREFERENCED_PARAMETER(RwSize);
+    return STATUS_NOT_SUPPORTED;
+#endif
+}
+
+static NTSTATUS
+TiNsiMergeUnicastRw(
+    _In_ const struct nsi_ip_unicast_rw *New,
+    _In_ const struct nsi_ip_unicast_rw *Old,
+    _Inout_ TI_NSI_UNICAST_SETTINGS *Settings,
+    _Out_ PBOOLEAN Changed)
+{
+#ifndef TCPIP_NSI_NO_RUST
+    UCHAR Any = 0;
+    NTSTATUS Status;
+
+    Status = tcpip_nsi_unicast_merge((const UCHAR *)New, (const UCHAR *)Old,
+                                     sizeof(*New), Settings, &Any);
+    *Changed = (BOOLEAN)(Any != 0);
+    return Status;
+#else
+    UNREFERENCED_PARAMETER(New);
+    UNREFERENCED_PARAMETER(Old);
+    UNREFERENCED_PARAMETER(Settings);
+    *Changed = FALSE;
+    return STATUS_NOT_SUPPORTED;
+#endif
+}
+
+/* Writes the read-write section of an IPv4 unicast address.
+ *
+ * The row is read first and only what the caller actually changed is applied,
+ * which is what the store expects and what lets a caller read a row, alter one
+ * field and write it back. An address that is not there is reported as such
+ * rather than created: a caller told nothing went wrong would believe the
+ * address it named now holds what it asked for. */
+static NTSTATUS
+NTAPI
+TiNsiIp4UnicastSetAll(
+    _In_opt_ PVOID Context,
+    _In_ ULONG Action,
+    _In_reads_bytes_(KeySize) const VOID *Key,
+    _In_ ULONG KeySize,
+    _In_reads_bytes_(RwSize) const VOID *Rw,
+    _In_ ULONG RwSize)
+{
+    const struct nsi_ipv4_unicast_key *AddrKey = Key;
+    struct nsi_ip_unicast_rw Old;
+    TI_NSI_UNICAST_SETTINGS Settings;
+    IP4_ADDRESS_INFO Info;
+    BOOLEAN Changed;
+    NTSTATUS Status;
+
+    PAGED_CODE();
+
+    if ((ULONG)(ULONG_PTR)Context != TI_NSI_IP4_UNICAST)
+        return STATUS_NOT_SUPPORTED;
+    Status = TiNsiCheckUnicastSet(Action, KeySize, RwSize);
+    if (!NT_SUCCESS(Status))
+        return Status;
+    Status = TiNsiIp4GetAll(Context, 0, Key, KeySize, &Old, NULL, NULL);
+    if (!NT_SUCCESS(Status))
+        return Status;
+
+    Settings.PreferredLifetime = Old.preferred_lifetime;
+    Settings.ValidLifetime = Old.valid_lifetime;
+    Settings.PrefixOrigin = Old.prefix_origin;
+    Settings.SuffixOrigin = Old.suffix_origin;
+    Settings.OnLinkPrefix = Old.on_link_prefix;
+
+    Status = TiNsiMergeUnicastRw(Rw, &Old, &Settings, &Changed);
+    if (!NT_SUCCESS(Status) || !Changed)
+        return Status;
+
+    RtlZeroMemory(&Info, sizeof(Info));
+    Info.Index = AddrKey->luid.Info.NetLuidIndex;
+    Info.Address = AddrKey->addr.S_un.S_addr;
+    Info.PreferredLifetime = Settings.PreferredLifetime;
+    Info.ValidLifetime = Settings.ValidLifetime;
+    Info.Origin = Settings.PrefixOrigin;
+    Info.SuffixOrigin = Settings.SuffixOrigin;
+    Status = IPSetAddressRwV4(&Info);
+    if (NT_SUCCESS(Status))
+    {
+        /* The store serves readers from a cached table, so a write that does
+         * not say it happened is a write nobody can see: the row keeps
+         * reporting what it held before. Every other setter signals its own
+         * table for the same reason. */
+        TiSignalChange();
+        TiNsiNotifyIpTable(TI_NSI_FAMILY_IPV4, TI_NSI_TABLE_UNICAST, TI_NSI_CHANGE_PARAMETER);
+    }
+    return Status;
+}
+
 static const NSI_PROVIDER_DISPATCH TiNsiIp4Dispatch[4] =
 {
     {
@@ -1967,7 +2096,8 @@ static const NSI_PROVIDER_DISPATCH TiNsiIp4Dispatch[4] =
         { sizeof(struct nsi_ipv4_unicast_key), sizeof(struct nsi_ip_unicast_rw), sizeof(struct nsi_ip_unicast_dynamic), sizeof(struct nsi_ip_unicast_static) },
         TiNsiIp4UnicastEnumerate,
         TiNsiIp4GetAll,
-        NULL
+        NULL,
+        TiNsiIp4UnicastSetAll
     },
     {
         sizeof(NSI_PROVIDER_DISPATCH),

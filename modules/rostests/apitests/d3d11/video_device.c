@@ -223,6 +223,20 @@ static void TestD3D11Adapter(IDXGIAdapter *Adapter, const DXGI_ADAPTER_DESC *Des
                     ok(hr == S_OK, "GetVideoDecoderCaps of a listed profile 0x%08lx\n", hr);
                     ok(!(Caps & D3D11_VIDEO_DECODER_CAPS_UNSUPPORTED), "a listed profile reported unsupported: 0x%x\n", Caps);
                     trace("  profile 0 caps 0x%x\n", Caps);
+                    {
+                        /* A size the driver has no configuration for is unsupported */
+                        D3D11_VIDEO_DECODER_DESC Huge = { Profile, 65536, 65536, DXGI_FORMAT_NV12 };
+                        UINT Configs = 0;
+                        if (SUCCEEDED(ID3D11VideoDevice_GetVideoDecoderConfigCount(Video, &Huge, &Configs)) && !Configs)
+                        {
+                            Caps = 0xdeadbeef;
+                            hr = ID3D11VideoDevice1_GetVideoDecoderCaps(Video1, &Profile, 65536, 65536, &Rate, 0, NULL, &Caps);
+                            ok(hr == S_OK && Caps == D3D11_VIDEO_DECODER_CAPS_UNSUPPORTED,
+                               "profile 0 at 65536x65536 (no configuration): 0x%08lx caps 0x%x\n", hr, Caps);
+                        }
+                        else
+                            skip("the driver has a configuration at 65536x65536 (%u)\n", Configs);
+                    }
                 }
                 ID3D11VideoDevice1_Release(Video1);
             }

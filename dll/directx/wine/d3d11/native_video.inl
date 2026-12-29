@@ -335,7 +335,23 @@ HRESULT STDMETHODCALLTYPE NativeVideoDevice::GetVideoDecoderCaps(const GUID *pro
         GUID listed;
         if (SUCCEEDED(GetVideoDecoderProfile(i, &listed)) && IsEqualGUID(listed, *profile))
         {
-            *caps = 0;
+            /* The driver tells which sizes it decodes only through its configurations: the profile is
+               supported at this size if some output format it accepts has a configuration there. */
+            static const DXGI_FORMAT formats[] = { DXGI_FORMAT_NV12, DXGI_FORMAT_P010, DXGI_FORMAT_P016,
+                    DXGI_FORMAT_420_OPAQUE, DXGI_FORMAT_YUY2, DXGI_FORMAT_AYUV, DXGI_FORMAT_Y210,
+                    DXGI_FORMAT_Y410, DXGI_FORMAT_Y216, DXGI_FORMAT_Y416 };
+            for (UINT f = 0; f < ARRAYSIZE(formats); ++f)
+            {
+                BOOL supported = FALSE;
+                D3D11_VIDEO_DECODER_DESC desc = { *profile, width, height, formats[f] };
+                UINT configs = 0;
+                if (FAILED(CheckVideoDecoderFormat(profile, formats[f], &supported)) || !supported) continue;
+                if (SUCCEEDED(GetVideoDecoderConfigCount(&desc, &configs)) && configs)
+                {
+                    *caps = 0;
+                    break;
+                }
+            }
             break;
         }
     }

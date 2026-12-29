@@ -12,7 +12,7 @@ include_directories(
 
 list(APPEND SOURCE
     netio.c
-    nmr_stubs.c
+    nmr.c
     nsi.c
     nsiconv.c
     mdlcopy.c

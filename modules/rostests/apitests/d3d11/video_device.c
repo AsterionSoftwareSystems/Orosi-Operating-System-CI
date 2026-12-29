@@ -9,6 +9,7 @@
 #include <windows.h>
 #include <initguid.h>
 #include <d3d11.h>
+#include <d3d11_1.h>
 #include <dxgi.h>
 #include <d3d9.h>
 #include <dxva2api.h>
@@ -179,6 +180,35 @@ static void TestD3D11Adapter(IDXGIAdapter *Adapter, const DXGI_ADAPTER_DESC *Des
         ok(hr == S_OK, "a device with a video device has a video context: 0x%08lx\n", hr);
         if (VideoContext)
             ID3D11VideoContext_Release(VideoContext);
+
+        /* Every video device is a version 1 video device (Windows 10 and later) */
+        {
+            ID3D11VideoDevice1 *Video1 = NULL;
+            ID3D11VideoDevice *Back = NULL;
+            hr = ID3D11Device_QueryInterface(Device, &IID_ID3D11VideoDevice1, (void **)&Video1);
+            ok(hr == S_OK, "QI ID3D11VideoDevice1 0x%08lx\n", hr);
+            if (Video1)
+            {
+                UINT Caps = 0xdeadbeef;
+                DXGI_RATIONAL Rate = { 30, 1 };
+                hr = ID3D11VideoDevice1_QueryInterface(Video1, &IID_ID3D11VideoDevice, (void **)&Back);
+                ok(hr == S_OK && Back == (ID3D11VideoDevice *)Video1, "VideoDevice1 to VideoDevice 0x%08lx %p %p\n",
+                   hr, Back, Video1);
+                if (Back)
+                    ID3D11VideoDevice_Release(Back);
+                hr = ID3D11VideoDevice1_GetVideoDecoderCaps(Video1, NULL, 1920, 1080, &Rate, 0, NULL, &Caps);
+                ok(hr == E_INVALIDARG, "GetVideoDecoderCaps without a profile 0x%08lx\n", hr);
+                if (ID3D11VideoDevice_GetVideoDecoderProfileCount(Video) &&
+                    SUCCEEDED(ID3D11VideoDevice_GetVideoDecoderProfile(Video, 0, &Profile)))
+                {
+                    hr = ID3D11VideoDevice1_GetVideoDecoderCaps(Video1, &Profile, 1920, 1080, &Rate, 0, NULL, &Caps);
+                    ok(hr == S_OK, "GetVideoDecoderCaps of a listed profile 0x%08lx\n", hr);
+                    ok(!(Caps & D3D11_VIDEO_DECODER_CAPS_UNSUPPORTED), "a listed profile reported unsupported: 0x%x\n", Caps);
+                    trace("  profile 0 caps 0x%x\n", Caps);
+                }
+                ID3D11VideoDevice1_Release(Video1);
+            }
+        }
 
         Count = ID3D11VideoDevice_GetVideoDecoderProfileCount(Video);
         trace("  decoder profiles %u\n", Count);

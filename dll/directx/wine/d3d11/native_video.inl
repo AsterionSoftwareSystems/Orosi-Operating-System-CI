@@ -57,9 +57,9 @@ bool NativeDevice::VideoFunctions()
 HRESULT STDMETHODCALLTYPE NativeVideoDevice::QueryInterface(REFIID iid, void **out)
 {
     if (!out) return E_INVALIDARG;
-    if (IsEqualGUID(iid, IID_ID3D11VideoDevice))
+    if (IsEqualGUID(iid, IID_ID3D11VideoDevice) || IsEqualGUID(iid, IID_ID3D11VideoDevice1))
     {
-        *out = static_cast<ID3D11VideoDevice *>(this);
+        *out = static_cast<ID3D11VideoDevice1 *>(this);
         AddRef();
         return S_OK;
     }
@@ -309,6 +309,56 @@ HRESULT STDMETHODCALLTYPE NativeVideoDevice::CreateCryptoSession(const GUID *, c
 {
     if (session) *session = NULL;
     return E_NOTIMPL;
+}
+
+/* No crypto session type is exposed, so there is no private data to size. */
+HRESULT STDMETHODCALLTYPE NativeVideoDevice::GetCryptoSessionPrivateDataSize(const GUID *crypto_type,
+        const GUID *, const GUID *key_exchange_type, UINT *input_size, UINT *output_size)
+{
+    if (!crypto_type || !key_exchange_type || !input_size || !output_size) return E_INVALIDARG;
+    *input_size = *output_size = 0;
+    return E_NOTIMPL;
+}
+
+/* A profile the driver lists decodes in real time at any size it accepts; profiles it does not list,
+   and any crypto type (none is exposed), are reported as unsupported. */
+HRESULT STDMETHODCALLTYPE NativeVideoDevice::GetVideoDecoderCaps(const GUID *profile, UINT width, UINT height,
+        const DXGI_RATIONAL *, UINT, const GUID *crypto_type, UINT *caps)
+{
+    if (!profile || !caps || !width || !height) return E_INVALIDARG;
+    *caps = D3D11_VIDEO_DECODER_CAPS_UNSUPPORTED;
+    static const GUID no_crypto = {};
+    if (crypto_type && !IsEqualGUID(*crypto_type, no_crypto)) return S_OK;
+    UINT count = GetVideoDecoderProfileCount();
+    for (UINT i = 0; i < count; ++i)
+    {
+        GUID listed;
+        if (SUCCEEDED(GetVideoDecoderProfile(i, &listed)) && IsEqualGUID(listed, *profile))
+        {
+            *caps = 0;
+            break;
+        }
+    }
+    return S_OK;
+}
+
+/* Decoder downsampling is a WDDM 2.0 driver feature that is not wired up: report it as unsupported. */
+HRESULT STDMETHODCALLTYPE NativeVideoDevice::CheckVideoDecoderDownsampling(const D3D11_VIDEO_DECODER_DESC *input_desc,
+        DXGI_COLOR_SPACE_TYPE, const D3D11_VIDEO_DECODER_CONFIG *input_config, const DXGI_RATIONAL *,
+        const D3D11_VIDEO_SAMPLE_DESC *output_desc, BOOL *supported, BOOL *real_time_hint)
+{
+    if (!input_desc || !input_config || !output_desc || !supported || !real_time_hint) return E_INVALIDARG;
+    *supported = FALSE;
+    *real_time_hint = FALSE;
+    return S_OK;
+}
+
+HRESULT STDMETHODCALLTYPE NativeVideoDevice::RecommendVideoDecoderDownsampleParameters(
+        const D3D11_VIDEO_DECODER_DESC *input_desc, DXGI_COLOR_SPACE_TYPE, const D3D11_VIDEO_DECODER_CONFIG *input_config,
+        const DXGI_RATIONAL *, D3D11_VIDEO_SAMPLE_DESC *recommended)
+{
+    if (!input_desc || !input_config || !recommended) return E_INVALIDARG;
+    return DXGI_ERROR_UNSUPPORTED;
 }
 
 HRESULT STDMETHODCALLTYPE NativeVideoDevice::CreateVideoDecoderOutputView(ID3D11Resource *resource,

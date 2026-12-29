@@ -200,6 +200,8 @@ static void TestProcessor(ID3D11Device *Device, ID3D11DeviceContext *Context, ID
     ID3D11VideoContext *VideoContext = NULL;
     ID3D11VideoContext1 *VideoContext1 = NULL;
     ID3D11VideoProcessorInputView *Input = NULL, *Nv12View = NULL;
+    ID3D11VideoProcessorInputView *Past[8];
+    UINT i;
     ID3D11VideoProcessorOutputView *Output = NULL, *Bad = NULL;
     ID3D11Texture2D *Source = NULL, *Target = NULL, *Staging = NULL, *Nv12 = NULL;
     DXGI_COLOR_SPACE_TYPE Space;
@@ -359,6 +361,26 @@ static void TestProcessor(ID3D11Device *Device, ID3D11DeviceContext *Context, ID
     }
     else
         skip("no NV12 decode texture\n");
+
+    /* Reference frames past the rate conversion caps of the processor are refused before any is read */
+    ID3D11VideoProcessor_GetRateConversionCaps(Processor, &Rate);
+    trace("  rate 0 past %u future %u\n", Rate.PastFrames, Rate.FutureFrames);
+    for (i = 0; i < ARRAYSIZE(Past); i++)
+        Past[i] = Input;
+    Stream.pInputSurface = Input;
+    if (Rate.PastFrames < ARRAYSIZE(Past))
+    {
+        Stream.PastFrames = Rate.PastFrames + 1;
+        Stream.ppPastSurfaces = Past;
+        hr = ID3D11VideoContext_VideoProcessorBlt(VideoContext, Processor, Output, 2, 1, &Stream);
+        ok(hr == E_INVALIDARG, "Blt of %u past frames 0x%08lx\n", Stream.PastFrames, hr);
+    }
+    Stream.PastFrames = 0x80000000;
+    Stream.ppPastSurfaces = Past;
+    hr = ID3D11VideoContext_VideoProcessorBlt(VideoContext, Processor, Output, 2, 1, &Stream);
+    ok(hr == E_INVALIDARG, "Blt of 0x80000000 past frames 0x%08lx\n", hr);
+    Stream.PastFrames = 0;
+    Stream.ppPastSurfaces = NULL;
 
 done:
     if (Nv12View) ID3D11VideoProcessorInputView_Release(Nv12View);

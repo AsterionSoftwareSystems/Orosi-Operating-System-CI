@@ -387,10 +387,12 @@ static ULONG ip4_forward_next_hop(const MIB_IPFORWARD_ROW2 *Row)
 }
 
 /* The legacy MIB_IPFORWARDROW calls (iphlpapi_main.c): the same NSI writes, with the prefix length
-   taken from a contiguous mask. */
+   taken from a contiguous mask. dwForwardMetric1 counts the interface metric too: as on Windows 11
+   26100, the route metric written is dwForwardMetric1 minus the interface metric. */
 DWORD iphlpapi_ip4_route_write(DWORD Action, const MIB_IPFORWARDROW *Route)
 {
-    ULONG Mask, Inverse;
+    MIB_IPINTERFACE_ROW Interface;
+    ULONG Mask, Inverse, Metric;
     UINT8 Length;
 
     if (!Route)
@@ -402,8 +404,17 @@ DWORD iphlpapi_ip4_route_write(DWORD Action, const MIB_IPFORWARDROW *Route)
     for (Length = 0; Length < 32 && (Mask & (0x80000000u >> Length)); Length++);
     if (ntohl(Route->dwForwardDest) & ~Mask)
         return ERROR_INVALID_PARAMETER;
+    Metric = Route->dwForwardMetric1;
+    if (Action != 3)
+    {
+        InitializeIpInterfaceEntry(&Interface);
+        Interface.Family = AF_INET;
+        Interface.InterfaceIndex = Route->dwForwardIfIndex;
+        if (GetIpInterfaceEntry(&Interface) == NO_ERROR)
+            Metric = Metric > Interface.Metric ? Metric - Interface.Metric : 0;
+    }
     return ip4_forward_write(Action, Route->dwForwardIfIndex, Route->dwForwardDest, Length, Route->dwForwardNextHop,
-                             Route->dwForwardMetric1, 0xFFFFFFFF);
+                             Metric, 0xFFFFFFFF);
 }
 
 DWORD WINAPI CreateIpForwardEntry2(const MIB_IPFORWARD_ROW2 *Row)

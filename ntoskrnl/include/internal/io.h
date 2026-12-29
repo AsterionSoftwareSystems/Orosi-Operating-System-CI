@@ -782,6 +782,11 @@ PiSetDevNodeState(
     _In_ PNP_DEVNODE_STATE NewState);
 
 VOID
+NTAPI
+WmipDeviceNodeStarted(
+    _In_ PDEVICE_OBJECT PhysicalDeviceObject);
+
+VOID
 PiSetDevNodeProblem(
     _In_ PDEVICE_NODE DeviceNode,
     _In_ UINT32 Problem);

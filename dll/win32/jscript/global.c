@@ -493,8 +493,83 @@ static HRESULT JSGlobal_unescape(script_ctx_t *ctx, jsval_t vthis, WORD flags, u
 static HRESULT JSGlobal_GetObject(script_ctx_t *ctx, jsval_t vthis, WORD flags, unsigned argc, jsval_t *argv,
         jsval_t *r)
 {
-    FIXME("\n");
-    return E_NOTIMPL;
+    jsstr_t *path_str = NULL, *class_str = NULL;
+    const WCHAR *path = NULL, *class = NULL;
+    IUnknown *unk = NULL;
+    IDispatch *disp;
+    HRESULT hres;
+
+    TRACE("\n");
+
+    if(argc >= 1 && !is_undefined(argv[0]) && !is_null(argv[0])) {
+        hres = to_flat_string(ctx, argv[0], &path_str, &path);
+        if(FAILED(hres))
+            return hres;
+        if(!*path)
+            path = NULL;
+    }
+    if(argc >= 2 && !is_undefined(argv[1]) && !is_null(argv[1])) {
+        hres = to_flat_string(ctx, argv[1], &class_str, &class);
+        if(FAILED(hres)) {
+            if(path_str) jsstr_release(path_str);
+            return hres;
+        }
+        if(!*class)
+            class = NULL;
+    }
+
+    if(!path && !class) {
+        hres = JS_E_INVALID_ACTION;
+    }else if(path && class) {
+        IPersistFile *pf;
+        CLSID clsid;
+
+        hres = CLSIDFromProgID(class, &clsid);
+        if(SUCCEEDED(hres))
+            hres = CoCreateInstance(&clsid, NULL, CLSCTX_ALL, &IID_IUnknown, (void**)&unk);
+        if(SUCCEEDED(hres))
+            hres = IUnknown_QueryInterface(unk, &IID_IPersistFile, (void**)&pf);
+        if(SUCCEEDED(hres)) {
+            hres = IPersistFile_Load(pf, path, STGM_READ);
+            IPersistFile_Release(pf);
+        }
+    }else if(path) {
+        IBindCtx *bctx;
+        IMoniker *mon;
+        ULONG eaten;
+
+        hres = CreateBindCtx(0, &bctx);
+        if(SUCCEEDED(hres)) {
+            hres = MkParseDisplayName(bctx, path, &eaten, &mon);
+            if(SUCCEEDED(hres)) {
+                hres = IMoniker_BindToObject(mon, bctx, NULL, &IID_IUnknown, (void**)&unk);
+                IMoniker_Release(mon);
+            }
+            IBindCtx_Release(bctx);
+        }
+    }else {
+        CLSID clsid;
+
+        hres = CLSIDFromProgID(class, &clsid);
+        if(SUCCEEDED(hres))
+            hres = GetActiveObject(&clsid, NULL, &unk);
+    }
+
+    if(path_str) jsstr_release(path_str);
+    if(class_str) jsstr_release(class_str);
+    if(hres == JS_E_INVALID_ACTION)
+        return hres;
+    if(FAILED(hres))
+        return JS_E_CANNOT_CREATE_OBJ;
+
+    hres = IUnknown_QueryInterface(unk, &IID_IDispatch, (void**)&disp);
+    IUnknown_Release(unk);
+    if(FAILED(hres))
+        return JS_E_CANNOT_CREATE_OBJ;
+
+    if(r) *r = jsval_disp(disp);
+    else  IDispatch_Release(disp);
+    return S_OK;
 }
 
 static HRESULT JSGlobal_ScriptEngine(script_ctx_t *ctx, jsval_t vthis, WORD flags, unsigned argc, jsval_t *argv,

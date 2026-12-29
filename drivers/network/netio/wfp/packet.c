@@ -1312,8 +1312,10 @@ FwpsStreamInjectAsync0(
     return STATUS_SUCCESS;
 }
 
-/* FwpsFlowAbort0: the stack aborts the TCP connection behind the flow, as its owner aborting it
-   would. Only TCP flows are known to the stream interface; any other handle is not found. */
+/* FwpsFlowAbort0: the stack drops the TCP connection behind the flow without a reset to the peer,
+   and the stream data of the flow, the data being classified included, goes nowhere. The local
+   owner sees the connection reset. Only TCP flows are known to the stream interface; any other
+   handle is not found. */
 NTSTATUS
 NTAPI
 FwpsFlowAbort0(
@@ -1323,7 +1325,7 @@ FwpsFlowAbort0(
     ULONG64 EndpointId;
     KIRQL OldIrql;
 
-    if (!WfpFindStreamEndpoint(flowId, &EndpointId))
+    if (!WfpAbortStreamFlow(flowId, &EndpointId))
     {
         return STATUS_FWP_NOT_FOUND;
     }

@@ -200,8 +200,50 @@ TestLookup(VOID)
     ok_eq_pointer(Process, (PEPROCESS)(ULONG_PTR)1);
 }
 
+static
+VOID
+NTAPI
+QuickThreadRoutine(
+    _In_ PVOID Context)
+{
+    UNREFERENCED_PARAMETER(Context);
+    PsTerminateSystemThread(STATUS_SUCCESS);
+}
+
+/* Ending the System process is refused, and refusing it leaves the process able to start
+   system threads */
+static
+VOID
+TestTerminateSystemProcess(VOID)
+{
+    OBJECT_ATTRIBUTES ObjectAttributes;
+    HANDLE ProcessHandle, ThreadHandle;
+    LARGE_INTEGER Timeout;
+    NTSTATUS Status;
+
+    Status = ObOpenObjectByPointer(PsInitialSystemProcess, OBJ_KERNEL_HANDLE, NULL, PROCESS_TERMINATE,
+                                   *PsProcessType, KernelMode, &ProcessHandle);
+    ok_eq_hex(Status, STATUS_SUCCESS);
+    if (!NT_SUCCESS(Status)) return;
+
+    Status = ZwTerminateProcess(ProcessHandle, STATUS_UNSUCCESSFUL);
+    ok_eq_hex(Status, STATUS_ACCESS_DENIED);
+    ZwClose(ProcessHandle);
+
+    InitializeObjectAttributes(&ObjectAttributes, NULL, OBJ_KERNEL_HANDLE, NULL, NULL);
+    Status = PsCreateSystemThread(&ThreadHandle, SYNCHRONIZE, &ObjectAttributes, NULL, NULL, QuickThreadRoutine, NULL);
+    ok_eq_hex(Status, STATUS_SUCCESS);
+    if (!NT_SUCCESS(Status)) return;
+
+    Timeout.QuadPart = -10 * 1000 * 1000 * 10;
+    Status = ZwWaitForSingleObject(ThreadHandle, FALSE, &Timeout);
+    ok_eq_hex(Status, STATUS_SUCCESS);
+    ZwClose(ThreadHandle);
+}
+
 START_TEST(PsSystemThread)
 {
+    TestTerminateSystemProcess();
     TestSystemThread();
     TestWaitReason();
     TestCurrentIdentity();

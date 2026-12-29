@@ -45,6 +45,11 @@ struct _NMRT_MODULE
     NTSTATUS RefuseStatus;    /* provider: status ProviderAttachClient returns, success when 0 */
     BOOLEAN PendDetach;       /* the detach callback returns STATUS_PENDING */
     BOOLEAN Reenter;          /* provider: call NmrClientAttachProvider again from inside its attach */
+    BOOLEAN AttachLate;       /* client: attach from another thread and return before that attach ends */
+    BOOLEAN BlockAttach;      /* provider: hold ProviderAttachClient until Release is set */
+    KEVENT Entered, Release, LateDone;
+    PKEVENT ReturnAfter;      /* client: with AttachLate, return from ClientAttachProvider once this is set */
+    NTSTATUS LateStatus;
     NTSTATUS ReenterStatus;
     NTSTATUS LastAttachStatus;
     LONG Offered, Attached, Detached, Cleaned;
@@ -69,6 +74,27 @@ static PNMRT_BINDING NmrtNewBinding(PNMRT_MODULE Module, HANDLE BindingHandle)
     return NULL;
 }
 
+static BOOLEAN NmrtWait(PKEVENT Event, ULONG Ms);
+
+static VOID NTAPI NmrtLateAttachThread(PVOID Context)
+{
+    PNMRT_BINDING Binding = Context;
+    PNMRT_MODULE Module = Binding->Module;
+    PVOID ProviderBindingContext = NULL;
+    CONST VOID *ProviderDispatch = NULL;
+
+    Module->LateStatus = NmrClientAttachProvider(Binding->BindingHandle, Binding, Module->Dispatch,
+                                                 &ProviderBindingContext, &ProviderDispatch);
+    if (NT_SUCCESS(Module->LateStatus))
+    {
+        Binding->PeerBindingContext = ProviderBindingContext;
+        Binding->PeerDispatch = ProviderDispatch;
+        InterlockedIncrement(&Module->Attached);
+    }
+    KeSetEvent(&Module->LateDone, IO_NO_INCREMENT, FALSE);
+    PsTerminateSystemThread(STATUS_SUCCESS);
+}
+
 static NTSTATUS NTAPI NmrtClientAttach(HANDLE BindingHandle, PVOID ClientContext, PNPI_REGISTRATION_INSTANCE ProviderInstance)
 {
     PNMRT_MODULE Module = ClientContext;
@@ -89,6 +115,20 @@ static NTSTATUS NTAPI NmrtClientAttach(HANDLE BindingHandle, PVOID ClientContext
         return STATUS_INSUFFICIENT_RESOURCES;
     if (ProviderInstance && ProviderInstance->ModuleId)
         Binding->PeerModuleId = *ProviderInstance->ModuleId;
+    if (Module->AttachLate)
+    {
+        HANDLE Thread;
+
+        Status = PsCreateSystemThread(&Thread, THREAD_ALL_ACCESS, NULL, NULL, NULL, NmrtLateAttachThread, Binding);
+        ok_eq_hex(Status, STATUS_SUCCESS);
+        if (!NT_SUCCESS(Status))
+            return Status;
+        ZwClose(Thread);
+        /* return once the provider is inside the attach the other thread started */
+        ok(NmrtWait(Module->ReturnAfter, NMRT_TIMEOUT_MS), "provider was not asked to attach\n");
+        ok(NmrtWait(&Module->LateDone, 0) == FALSE, "late attach ended early\n");
+        return STATUS_SUCCESS;
+    }
     Status = NmrClientAttachProvider(BindingHandle, Binding, Module->Dispatch, &ProviderBindingContext, &ProviderDispatch);
     Module->LastAttachStatus = Status;
     if (NT_SUCCESS(Status))
@@ -118,6 +158,11 @@ static NTSTATUS NTAPI NmrtProviderAttach(HANDLE BindingHandle, PVOID ProviderCon
         CONST VOID *Pd = NULL;
         /* the binding is still being attached: a second attach of the same offer must fail */
         Module->ReenterStatus = NmrClientAttachProvider(BindingHandle, NULL, NULL, &Pbc, &Pd);
+    }
+    if (Module->BlockAttach)
+    {
+        KeSetEvent(&Module->Entered, IO_NO_INCREMENT, FALSE);
+        KeWaitForSingleObject(&Module->Release, Executive, KernelMode, FALSE, NULL);
     }
     if (Module->RefuseStatus != STATUS_SUCCESS)
         return Module->RefuseStatus;
@@ -172,6 +217,9 @@ static VOID NmrtInit(PNMRT_MODULE Module, BOOLEAN IsProvider, const NPIID *NpiId
     Module->Dispatch[0] = 0x4e4d5200 | Tag;
     KeInitializeEvent(&Module->AttachEvent, SynchronizationEvent, FALSE);
     KeInitializeEvent(&Module->DetachEvent, SynchronizationEvent, FALSE);
+    KeInitializeEvent(&Module->Entered, NotificationEvent, FALSE);
+    KeInitializeEvent(&Module->Release, NotificationEvent, FALSE);
+    KeInitializeEvent(&Module->LateDone, NotificationEvent, FALSE);
     if (IsProvider)
     {
         Module->Provider.Length = sizeof(Module->Provider);
@@ -410,6 +458,39 @@ static VOID NmrtReentrantAttach(VOID)
     ok_eq_hex(NmrtDeregister(&Provider), STATUS_SUCCESS);
 }
 
+/* The client returns from ClientAttachProvider while another thread is still inside
+ * NmrClientAttachProvider: the attach that then succeeds must stay a binding, detached and
+ * cleaned up on both sides at deregistration. */
+static VOID NmrtLateAttach(VOID)
+{
+    static NMRT_MODULE Client, Provider;
+    LARGE_INTEGER Delay;
+
+    NmrtInit(&Client, FALSE, &NmrtNpiA, 17);
+    NmrtInit(&Provider, TRUE, &NmrtNpiA, 18);
+    Client.AttachLate = TRUE;
+    Client.LateStatus = STATUS_UNSUCCESSFUL;
+    Provider.BlockAttach = TRUE;
+    Client.ReturnAfter = &Provider.Entered;
+    ok_eq_hex(NmrtRegister(&Provider), STATUS_SUCCESS);
+    ok_eq_hex(NmrtRegister(&Client), STATUS_SUCCESS);
+    ok(NmrtWait(&Provider.Entered, NMRT_TIMEOUT_MS), "provider was not asked to attach\n");
+    /* let the offer end while the provider still holds the attach */
+    Delay.QuadPart = -10000LL * 200;
+    KeDelayExecutionThread(KernelMode, FALSE, &Delay);
+    KeSetEvent(&Provider.Release, IO_NO_INCREMENT, FALSE);
+    ok(NmrtWait(&Client.LateDone, NMRT_TIMEOUT_MS), "late attach did not return\n");
+    ok_eq_hex(Client.LateStatus, STATUS_SUCCESS);
+    ok_eq_long(Client.Attached, 1L);
+    ok_eq_long(Provider.Attached, 1L);
+    ok_eq_hex(NmrtDeregister(&Client), STATUS_SUCCESS);
+    ok_eq_long(Client.Detached, 1L);
+    ok_eq_long(Provider.Detached, 1L);
+    ok_eq_long(Client.Cleaned, 1L);
+    ok_eq_long(Provider.Cleaned, 1L);
+    ok_eq_hex(NmrtDeregister(&Provider), STATUS_SUCCESS);
+}
+
 #define NMRT_RACE_ROUNDS 64
 
 typedef struct _NMRT_RACE
@@ -502,5 +583,6 @@ START_TEST(NetioNmr)
     NmrtPendedDetach();
     NmrtTwoProviders();
     NmrtReentrantAttach();
+    NmrtLateAttach();
     NmrtDetachCompleteRace();
 }

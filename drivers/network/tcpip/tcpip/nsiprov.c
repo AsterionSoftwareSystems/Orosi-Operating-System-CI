@@ -2157,7 +2157,9 @@ static const NSI_PROVIDER_DISPATCH TiNsiEndpointDispatch[TI_NSI_ENDPOINT_TABLES]
         { sizeof(struct nsi_tcp_conn_key), 0, sizeof(struct nsi_tcp_conn_dynamic), sizeof(struct nsi_tcp_conn_static) },
         TiNsiTcpAllEnumerate,
         TiNsiEndpointGetAll,
-        NULL
+        NULL,
+        NULL,
+        NSI_PROVIDER_FLAG_NO_CHANGE_NOTIFICATION
     },
     {
         sizeof(NSI_PROVIDER_DISPATCH),
@@ -2178,7 +2180,9 @@ static const NSI_PROVIDER_DISPATCH TiNsiEndpointDispatch[TI_NSI_ENDPOINT_TABLES]
         { sizeof(struct nsi_udp_endpoint_key), 0, 0, sizeof(struct nsi_udp_endpoint_static) },
         TiNsiUdpEndpointEnumerate,
         TiNsiEndpointGetAll,
-        NULL
+        NULL,
+        NULL,
+        NSI_PROVIDER_FLAG_NO_CHANGE_NOTIFICATION
     },
     {
         sizeof(NSI_PROVIDER_DISPATCH),

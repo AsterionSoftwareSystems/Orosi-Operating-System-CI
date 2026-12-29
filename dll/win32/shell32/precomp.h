@@ -96,6 +96,7 @@
 #include "CCopyAsPathMenu.h"
 #include "CStartMenuPin.h"
 #include "CQuickAccessPin.h"
+#include "CIsoMount.h"
 #include "CEnumerableObjectCollection.h"
 #include "CDestinationList.h"
 #include "CAutomaticDestinations.h"

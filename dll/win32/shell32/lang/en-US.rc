@@ -1280,3 +1280,12 @@ BEGIN
     IDS_CHKDSK_NOT_SUPPORTED "The file system of this drive cannot be checked."
     IDS_CHKDSK_FAILED "There was a problem scanning this drive (error 0x%1!08lX!)."
 END
+
+/* Disc image mount verb */
+STRINGTABLE
+BEGIN
+    51610 "Mount"
+    51611 "Couldn't Mount File"
+    51612 "The disc image file is corrupted."
+    51613 "Sorry, there was a problem mounting the file."
+END

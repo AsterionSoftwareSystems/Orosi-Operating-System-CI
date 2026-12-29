@@ -763,3 +763,114 @@ NTSTATUS IfInfoUdpStats(ULONG Family, PUDP_STATS_ROW Row)
     }
     return IfInfoCountEndpoints(Family, IFINFO_PROTOCOL_UDP, &Row->NumAddrs, &Ignored);
 }
+
+/* Adds a permanent entry for Address with the interface's physical address length */
+static NTSTATUS IfInfoAddPermanentNeighbourV4(PIP_INTERFACE Interface, PIP_ADDRESS Address, const UCHAR *PhysicalAddress)
+{
+    PNEIGHBOR_CACHE_ENTRY NCE;
+
+    if (Interface->AddressLength == 0 || Interface->AddressLength > 32)
+        return STATUS_INVALID_PARAMETER;
+    NCE = NBAddNeighbor(Interface, Address, (PVOID)PhysicalAddress, Interface->AddressLength, NUD_PERMANENT, 0);
+    if (NCE == NULL)
+        return STATUS_INSUFFICIENT_RESOURCES;
+    NBDereferenceNeighbor(NCE);
+    return STATUS_SUCCESS;
+}
+
+/* Removes every neighbour entry of the interface, permanent ones too (FlushIpNetTable) */
+static NTSTATUS IfInfoFlushNeighboursV4(PIP_INTERFACE Interface)
+{
+    PIPARP_ENTRY Entries;
+    ULONG Count, Copied, i;
+    IP_ADDRESS Address;
+    PNEIGHBOR_CACHE_ENTRY NCE;
+
+    Count = NBCopyNeighbors(Interface, NULL, 0);
+    if (Count == 0)
+        return STATUS_SUCCESS;
+    Entries = ExAllocatePoolWithTag(PagedPool, Count * sizeof(*Entries), SNAPSHOT_TAG);
+    if (Entries == NULL)
+        return STATUS_INSUFFICIENT_RESOURCES;
+    Copied = NBCopyNeighbors(Interface, Entries, Count);
+    for (i = 0; i < Copied && i < Count; i++)
+    {
+        AddrInitIPv4(&Address, Entries[i].LogAddr);
+        NCE = NBLocateNeighbor(&Address, Interface);
+        if (NCE != NULL)
+        {
+            NBRemoveNeighbor(NCE);
+            NBDereferenceNeighbor(NCE);
+        }
+    }
+    ExFreePoolWithTag(Entries, SNAPSHOT_TAG);
+    return STATUS_SUCCESS;
+}
+
+/* Applies an NSI neighbour table write. A create of an address that has an entry fails with
+ * STATUS_DUPLICATE_OBJECTID (ERROR_OBJECT_ALREADY_EXISTS), a change or delete of one that has
+ * none with STATUS_NOT_FOUND. Created and changed entries are permanent. */
+NTSTATUS IfInfoIp4WriteNeighbour(const TI_IP4_NEIGHBOUR_WRITE *Write)
+{
+    PIP_INTERFACE Interface;
+    PNEIGHBOR_CACHE_ENTRY NCE = NULL;
+    IP_ADDRESS Address;
+    NTSTATUS Status;
+
+    PAGED_CODE();
+
+    Interface = IfInfoReferenceByIndex(Write->Index);
+    if (Interface == NULL)
+        return STATUS_NOT_FOUND;
+    if (Interface == Loopback)
+    {
+        Status = STATUS_INVALID_PARAMETER;
+        goto Done;
+    }
+    if (Write->Action == 4)
+    {
+        Status = IfInfoFlushNeighboursV4(Interface);
+        goto Done;
+    }
+    AddrInitIPv4(&Address, Write->Address);
+    /* The interface's own addresses are not neighbour entries */
+    if (IsInterfaceAddress(Interface, &Address))
+    {
+        Status = STATUS_INVALID_PARAMETER;
+        goto Done;
+    }
+    NCE = NBLocateNeighbor(&Address, Interface);
+    switch (Write->Action)
+    {
+        case 1:
+            Status = NCE != NULL ? STATUS_DUPLICATE_OBJECTID
+                                 : IfInfoAddPermanentNeighbourV4(Interface, &Address, Write->PhysicalAddress);
+            break;
+        case 0:
+            if (NCE == NULL)
+            {
+                Status = STATUS_NOT_FOUND;
+                break;
+            }
+            NBRemoveNeighbor(NCE);
+            Status = IfInfoAddPermanentNeighbourV4(Interface, &Address, Write->PhysicalAddress);
+            break;
+        case 3:
+            if (NCE == NULL)
+            {
+                Status = STATUS_NOT_FOUND;
+                break;
+            }
+            NBRemoveNeighbor(NCE);
+            Status = STATUS_SUCCESS;
+            break;
+        default:
+            Status = STATUS_NOT_SUPPORTED;
+            break;
+    }
+    if (NCE != NULL)
+        NBDereferenceNeighbor(NCE);
+Done:
+    IPDereferenceInterface(Interface);
+    return Status;
+}

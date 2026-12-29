@@ -363,6 +363,52 @@ static void TestCallFile(void)
     }
 }
 
+/* ExecutablePath of a process created with a full path, as on Windows 11 26100: the path as
+   it was given, in the caller's spelling, where Name is the file's own spelling */
+static void TestExecutablePath(BOOL Lower)
+{
+    char Path[MAX_PATH], Args[MAX_PATH + 96], Expected[MAX_PATH + 32], *Text, *Line, *End;
+    DWORD ExitCode, Size, ProcessId = 0;
+    HANDLE Process;
+
+    if (!GetWindowsDirectoryA(Path, MAX_PATH - 32))
+        return;
+    strcat(Path, "\\System32\\PiNg.ExE");
+    if (Lower)
+        _strlwr(Path);
+    sprintf(Args, "process call create \"%s -n 60 127.0.0.1\"", Path);
+    /* The child inherits the output of wmic: a pipe would stay open until it exits */
+    if (!RunWmicFile(Args, &Text, &Size))
+        return;
+    ok(strstr(Text, "ReturnValue = 0;") != NULL, "executable path %s: create failed\n", Path);
+    if ((Line = strstr(Text, "ProcessId = ")) != NULL)
+        ProcessId = strtoul(Line + 12, NULL, 10);
+    free(Text);
+    ok(ProcessId != 0, "executable path %s: no ProcessId\n", Path);
+    if (!ProcessId)
+        return;
+
+    sprintf(Args, "process where processid=%lu get executablepath /value", ProcessId);
+    if (RunWmic(Args, &Text, &ExitCode))
+    {
+        sprintf(Expected, "ExecutablePath=%s", Path);
+        Line = strstr(Text, "ExecutablePath=");
+        if (Line && (End = strpbrk(Line, "\r\n")) != NULL)
+            *End = 0;
+        ok(Line && strcmp(Line, Expected) == 0, "executable path: got '%s', expected '%s'\n",
+           Line ? Line : "(none)", Expected);
+        free(Text);
+    }
+
+    Process = OpenProcess(PROCESS_TERMINATE | SYNCHRONIZE, FALSE, ProcessId);
+    if (Process)
+    {
+        TerminateProcess(Process, 1);
+        WaitForSingleObject(Process, 10000);
+        CloseHandle(Process);
+    }
+}
+
 START_TEST(wmic)
 {
     /* Reason (documented: Win32_Process.Terminate(uint32 Reason)) becomes the exit code */
@@ -376,4 +422,6 @@ START_TEST(wmic)
     TestCallFile();
     TestCsvNoInstanceFile();
     TestCreate();
+    TestExecutablePath(FALSE);
+    TestExecutablePath(TRUE);
 }

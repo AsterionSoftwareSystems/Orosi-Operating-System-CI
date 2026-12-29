@@ -141,7 +141,12 @@ typedef struct _NSI_PROVIDER_DISPATCH
     PNSI_PROVIDER_GET_ALL GetAll;
     PNSI_PROVIDER_GET_PARAMETER GetParameter;
     PNSI_PROVIDER_SET_ALL SetAll;        /* optional; only read when Size covers it */
+    ULONG Flags;                         /* NSI_PROVIDER_FLAG_*; only read when Size covers it */
 } NSI_PROVIDER_DISPATCH, *PNSI_PROVIDER_DISPATCH;
+
+/* The table has no change notification: NsiRequestChangeNotification fails with
+ * STATUS_INVALID_PARAMETER, as Windows does for its TCP connection and UDP endpoint tables */
+#define NSI_PROVIDER_FLAG_NO_CHANGE_NOTIFICATION 0x00000001
 
 /* The smallest dispatch NsiRegisterProvider accepts (before SetAll existed) */
 #define NSI_PROVIDER_DISPATCH_SIZE_V1 \

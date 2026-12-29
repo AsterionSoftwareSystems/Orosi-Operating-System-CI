@@ -21,6 +21,7 @@ extern void func_NetioTables(void);
 extern void func_NotifyIpInterfaceChange(void);
 extern void func_NotifyRouteChange(void);
 extern void func_SendARP(void);
+extern void func_SetUnicastIpAddressEntry(void);
 extern void func_UnicastIpAddressChange(void);
 extern void func_UnicastIpAddressTimeChange(void);
 
@@ -45,6 +46,7 @@ const struct test winetest_testlist[] =
     { "NotifyIpInterfaceChange",    func_NotifyIpInterfaceChange },
     { "NotifyRouteChange",          func_NotifyRouteChange },
     { "SendARP",                    func_SendARP },
+    { "SetUnicastIpAddressEntry",   func_SetUnicastIpAddressEntry },
     { "UnicastIpAddressChange",     func_UnicastIpAddressChange },
     { "UnicastIpAddressTimeChange", func_UnicastIpAddressTimeChange },
 

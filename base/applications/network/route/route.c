@@ -973,6 +973,34 @@ done:
     return Error;
 }
 
+/* Windows' route.exe adds an IPv4 route through CreateIpForwardEntry2: the metric given
+ * is the route metric, and the interface metric is added on top of it, not taken out */
+static
+DWORD
+CreateIpv4Route(
+    _In_ const MIB_IPFORWARDROW *Legacy)
+{
+    MIB_IPFORWARD_ROW2 Row;
+    UINT8 PrefixLength;
+    DWORD Error;
+
+    Error = ConvertIpv4MaskToLength(Legacy->dwForwardMask, &PrefixLength);
+    if (Error != NO_ERROR)
+        return Error;
+
+    InitializeIpForwardEntry(&Row);
+    Row.InterfaceIndex = Legacy->dwForwardIfIndex;
+    Row.DestinationPrefix.Prefix.Ipv4.sin_family = AF_INET;
+    Row.DestinationPrefix.Prefix.Ipv4.sin_addr.s_addr = Legacy->dwForwardDest;
+    Row.DestinationPrefix.PrefixLength = PrefixLength;
+    Row.NextHop.Ipv4.sin_family = AF_INET;
+    Row.NextHop.Ipv4.sin_addr.s_addr = Legacy->dwForwardNextHop;
+    Row.Metric = Legacy->dwForwardMetric1;
+    Row.Protocol = MIB_IPPROTO_NETMGMT;
+
+    return CreateIpForwardEntry2(&Row);
+}
+
 static
 int
 AddRoute(
@@ -1000,7 +1028,7 @@ AddRoute(
     if (flags & DELETE_FLAG)
         DeleteCustomRoutes();
 
-    Error = CreateIpForwardEntry(&RowToAdd);
+    Error = CreateIpv4Route(&RowToAdd);
     if (Error == ERROR_SUCCESS && (flags & PERSISTENT_FLAG))
         Error = CreatePersistentIpForwardEntry(&RowToAdd);
     if (Error != ERROR_SUCCESS)

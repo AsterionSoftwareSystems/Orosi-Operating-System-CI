@@ -268,16 +268,29 @@ SeInitializeProcessAuditName(
         PWCHAR NameBuffer;
         ULONG Index, FsNameChars;
         USHORT OpenedChars;
+        NTSTATUS QueryStatus;
 
         QueryLength = sizeof(*FileNameInfo) + 1024 * sizeof(WCHAR);
         FileNameInfo = ExAllocatePoolWithTag(NonPagedPool, QueryLength, TAG_SEPA);
         if (FileNameInfo)
         {
-            if (NT_SUCCESS(IoQueryFileInformation(FileObject,
-                                                  FileNameInformation,
-                                                  QueryLength,
-                                                  FileNameInfo,
-                                                  &QueryLength)))
+            /* The normalized name spells each component as its directory
+               entry does; without it, fall back to the name as opened */
+            QueryStatus = IoQueryFileInformation(FileObject,
+                                                 FileNormalizedNameInformation,
+                                                 QueryLength,
+                                                 FileNameInfo,
+                                                 &QueryLength);
+            if (!NT_SUCCESS(QueryStatus))
+            {
+                QueryLength = sizeof(*FileNameInfo) + 1024 * sizeof(WCHAR);
+                QueryStatus = IoQueryFileInformation(FileObject,
+                                                     FileNameInformation,
+                                                     QueryLength,
+                                                     FileNameInfo,
+                                                     &QueryLength);
+            }
+            if (NT_SUCCESS(QueryStatus))
             {
                 /* The file system reports the full name length; clamp it to
                    what the returned length and our buffer actually hold */

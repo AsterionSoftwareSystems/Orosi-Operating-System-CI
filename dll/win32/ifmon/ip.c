@@ -2413,6 +2413,58 @@ IpStart(
 }
 
 
+static
+DWORD
+WINAPI
+Ipv4Start(
+    _In_ const GUID *pguidParent,
+    _In_ DWORD dwVersion)
+{
+    NS_CONTEXT_ATTRIBUTES ContextAttributes;
+
+    DPRINT1("Ipv4Start()\n");
+
+    /* The same commands as the "ip" context above, under the name that
+     * current scripts and instructions use. */
+    ZeroMemory(&ContextAttributes, sizeof(ContextAttributes));
+    ContextAttributes.dwVersion = 1;
+    ContextAttributes.pwszContext = L"ipv4";
+    ContextAttributes.guidHelper = GUID_IFMON_IPV4;
+
+    ContextAttributes.ulNumTopCmds = sizeof(IpTopCommands) / sizeof(CMD_ENTRY);
+    ContextAttributes.pTopCmds = IpTopCommands;
+
+    ContextAttributes.ulNumGroups = sizeof(IpGroups) / sizeof(CMD_GROUP_ENTRY);
+    ContextAttributes.pCmdGroups = IpGroups;
+
+    ContextAttributes.pfnDumpFn = IpDumpFn;
+
+    RegisterContext(&ContextAttributes);
+
+    return ERROR_SUCCESS;
+}
+
+
+DWORD
+WINAPI
+RegisterIpv4Helper(VOID)
+{
+    NS_HELPER_ATTRIBUTES HelperAttributes;
+    GUID guidParent = GUID_IFMON_INTERFACE;
+
+    DPRINT1("RegisterIpv4Helper()\n");
+
+    ZeroMemory(&HelperAttributes, sizeof(HelperAttributes));
+    HelperAttributes.dwVersion  = 1;
+    HelperAttributes.guidHelper = GUID_IFMON_IPV4;
+    HelperAttributes.pfnStart = Ipv4Start;
+    HelperAttributes.pfnStop = NULL;
+    RegisterHelper(&guidParent, &HelperAttributes);
+
+    return ERROR_SUCCESS;
+}
+
+
 DWORD
 WINAPI
 RegisterIpHelper(VOID)

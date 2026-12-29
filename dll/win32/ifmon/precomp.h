@@ -40,6 +40,10 @@ RegisterIpHelper(VOID);
 
 DWORD
 WINAPI
+RegisterIpv4Helper(VOID);
+
+DWORD
+WINAPI
 RegisterWinsockHelper(VOID);
 
 DWORD

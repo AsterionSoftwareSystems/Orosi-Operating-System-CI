@@ -9,9 +9,11 @@
 #include <apitest.h>
 
 extern void func_isoreg(void);
+extern void func_isoverb(void);
 
 const struct test winetest_testlist[] =
 {
     { "isoreg", func_isoreg },
+    { "isoverb", func_isoverb },
     { 0, 0 }
 };

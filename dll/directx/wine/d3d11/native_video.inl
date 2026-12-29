@@ -598,6 +598,27 @@ HRESULT STDMETHODCALLTYPE NativeContext::DecoderEndFrame(ID3D11VideoDecoder *dec
     return device->operation_error;
 }
 
+/* The version 1 description carries the same buffer fields; subsample mappings belong to a crypto
+   session, and none is exposed. */
+HRESULT STDMETHODCALLTYPE NativeContext::SubmitDecoderBuffers1(ID3D11VideoDecoder *decoder, UINT count,
+        const D3D11_VIDEO_DECODER_BUFFER_DESC1 *descs)
+{
+    D3D11_VIDEO_DECODER_BUFFER_DESC legacy[16];
+
+    if (!count || !descs || count > ARRAY_SIZE(legacy)) return E_INVALIDARG;
+    for (UINT i = 0; i < count; i++)
+    {
+        if (descs[i].pSubSampleMappingBlock || descs[i].SubSampleMappingCount) return E_INVALIDARG;
+        ZeroMemory(&legacy[i], sizeof(legacy[i]));
+        legacy[i].BufferType = descs[i].BufferType;
+        legacy[i].DataOffset = descs[i].DataOffset;
+        legacy[i].DataSize = descs[i].DataSize;
+        legacy[i].pIV = descs[i].pIV;
+        legacy[i].IVSize = descs[i].IVSize;
+    }
+    return SubmitDecoderBuffers(decoder, count, legacy);
+}
+
 /* Each description names a buffer by its type; the caller must have released it first. */
 HRESULT STDMETHODCALLTYPE NativeContext::SubmitDecoderBuffers(ID3D11VideoDecoder *decoder, UINT count,
         const D3D11_VIDEO_DECODER_BUFFER_DESC *descs)

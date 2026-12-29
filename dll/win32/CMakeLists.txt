@@ -598,6 +598,7 @@ add_subdirectory(xinput1_3)
 add_subdirectory(xinput1_4)
 add_subdirectory(xinput9_1_0)
 add_subdirectory(xmllite)
+add_subdirectory(virtdisk)
 add_subdirectory(xolehlp)
 
 if(DLL_EXPORT_VERSION GREATER_EQUAL 0x600)

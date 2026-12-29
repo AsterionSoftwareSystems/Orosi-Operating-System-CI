@@ -139,7 +139,9 @@ VOID IfInfoFillRow(PIP_INTERFACE Interface, PIF_INFO_ROW Row)
     RtlZeroMemory(Row, sizeof(*Row));
     Row->Index = Interface->Index;
     Row->Type = Interface == Loopback ? MIB_IF_TYPE_LOOPBACK : MIB_IF_TYPE_OTHER;
-    Row->Mtu = Interface->MTU;
+    /* The interface row reports the link MTU; the IP MTU (NlMtu) can be set lower and is reported
+       in the IP interface row instead, as on Windows. */
+    Row->Mtu = Interface->LinkMTU ? Interface->LinkMTU : Interface->MTU;
     Row->PhysAddrLength = Interface->AddressLength;
     Row->AdminStatus = MIB_IF_ADMIN_STATUS_UP;
     GetInterfaceConnectionStatus(Interface, &Row->OperStatus);

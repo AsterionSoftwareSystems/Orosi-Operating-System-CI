@@ -235,7 +235,7 @@ struct NativeRemovedEvent
 class NativeD3D10Device;
 
 /* ID3D11VideoDevice of a NativeDevice; shares the device's references (native_video.inl) */
-class NativeVideoDevice final : public ID3D11VideoDevice
+class NativeVideoDevice final : public ID3D11VideoDevice1
 {
 public:
     NativeDevice *device;
@@ -260,6 +260,12 @@ public:
     HRESULT STDMETHODCALLTYPE CheckCryptoKeyExchange(const GUID *, const GUID *, UINT, GUID *) override;
     HRESULT STDMETHODCALLTYPE SetPrivateData(REFGUID, UINT, const void *) override;
     HRESULT STDMETHODCALLTYPE SetPrivateDataInterface(REFGUID, const IUnknown *) override;
+    HRESULT STDMETHODCALLTYPE GetCryptoSessionPrivateDataSize(const GUID *, const GUID *, const GUID *, UINT *, UINT *) override;
+    HRESULT STDMETHODCALLTYPE GetVideoDecoderCaps(const GUID *, UINT, UINT, const DXGI_RATIONAL *, UINT, const GUID *, UINT *) override;
+    HRESULT STDMETHODCALLTYPE CheckVideoDecoderDownsampling(const D3D11_VIDEO_DECODER_DESC *, DXGI_COLOR_SPACE_TYPE,
+            const D3D11_VIDEO_DECODER_CONFIG *, const DXGI_RATIONAL *, const D3D11_VIDEO_SAMPLE_DESC *, BOOL *, BOOL *) override;
+    HRESULT STDMETHODCALLTYPE RecommendVideoDecoderDownsampleParameters(const D3D11_VIDEO_DECODER_DESC *, DXGI_COLOR_SPACE_TYPE,
+            const D3D11_VIDEO_DECODER_CONFIG *, const DXGI_RATIONAL *, D3D11_VIDEO_SAMPLE_DESC *) override;
 };
 
 class NativeDevice final : public ID3D11Device5, public IDXGIDevice4, public ID3D11Multithread,
@@ -2638,8 +2644,8 @@ HRESULT STDMETHODCALLTYPE NativeDevice::QueryInterface(REFIID iid, void **out)
         *out = on12;
     else if (IsEqualGUID(iid, NativeDevicePrivateGuid))
         *out = static_cast<ID3D11Device *>(this);
-    else if (IsEqualGUID(iid, IID_ID3D11VideoDevice) && VideoFunctions())
-        *out = static_cast<ID3D11VideoDevice *>(&video_device);
+    else if ((IsEqualGUID(iid, IID_ID3D11VideoDevice) || IsEqualGUID(iid, IID_ID3D11VideoDevice1)) && VideoFunctions())
+        *out = static_cast<ID3D11VideoDevice1 *>(&video_device);
     else if (d3d10_exposed && (IsEqualGUID(iid, IID_ID3D10Device) || IsEqualGUID(iid, IID_ID3D10Device1)
             || IsEqualGUID(iid, IID_ID3D10Multithread)))
         *out = NativeD3D10DeviceInterface(this, iid);

@@ -48,14 +48,19 @@ static BOOL FindLoopback(NET_LUID *Luid, NET_IFINDEX *Index)
     return found;
 }
 
-static void Arm(WATCH *Watch, const char *Name, const NPI_MODULEID *Module, DWORD Table)
+static void ArmExpecting(WATCH *Watch, const char *Name, const NPI_MODULEID *Module, DWORD Table, DWORD Expected)
 {
     memset(Watch, 0, sizeof(*Watch));
     Watch->Name = Name;
     Watch->Overlapped.hEvent = CreateEventW(NULL, FALSE, FALSE, NULL);
     Watch->Handle = NULL;
     Watch->Error = NsiRequestChangeNotification(0, Module, Table, &Watch->Overlapped, &Watch->Handle);
-    ok(Watch->Error == ERROR_IO_PENDING, "%s: request returned %lu\n", Name, Watch->Error);
+    ok(Watch->Error == Expected, "%s: request returned %lu\n", Name, Watch->Error);
+}
+
+static void Arm(WATCH *Watch, const char *Name, const NPI_MODULEID *Module, DWORD Table)
+{
+    ArmExpecting(Watch, Name, Module, Table, ERROR_IO_PENDING);
 }
 
 static DWORD WaitChange(WATCH *Watch, DWORD Timeout)
@@ -142,8 +147,10 @@ static void test_idle_tables(void)
 {
     WATCH tcp, udp;
 
-    Arm(&tcp, "tcp all", &NPI_MS_TCP_MODULEID, NSI_TCP_ALL_TABLE);
-    Arm(&udp, "udp endpoint", &NPI_MS_UDP_MODULEID, NSI_UDP_ENDPOINT_TABLE);
+    /* Windows 11 26100.1742 has no change notification for the TCP connection and UDP endpoint
+       tables: the request fails with ERROR_INVALID_PARAMETER */
+    ArmExpecting(&tcp, "tcp all", &NPI_MS_TCP_MODULEID, NSI_TCP_ALL_TABLE, ERROR_INVALID_PARAMETER);
+    ArmExpecting(&udp, "udp endpoint", &NPI_MS_UDP_MODULEID, NSI_UDP_ENDPOINT_TABLE, ERROR_INVALID_PARAMETER);
     if (tcp.Error == ERROR_IO_PENDING)
         ok(WaitForSingleObject(tcp.Overlapped.hEvent, 1200) == WAIT_TIMEOUT, "tcp table notification fired while idle\n");
     if (udp.Error == ERROR_IO_PENDING)

@@ -297,6 +297,8 @@ typedef struct _CONNECTION_ENDPOINT {
     BOOLEAN StatEstablished;    /* The connection reached the established state */
     BOOLEAN StatV6;             /* The connection is IPv6 */
 
+    LIST_ENTRY WfpStreamInjects;      /* WFP send injections waiting for send space (lwIP thread) */
+
     volatile LONG PendingRecvCredit;
     volatile LONG CreditFlushQueued;
     ULONG64 WfpEndpointId;

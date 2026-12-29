@@ -101,6 +101,7 @@ BOOLEAN LibTCPEnqueuePacket(PCONNECTION_ENDPOINT Connection, PTCP_PCB pcb, struc
 
     qp->p = p;
     qp->Offset = 0;
+    qp->Injected = FALSE;
     qp->Urgent = pcb->urg_in_data;
     qp->UrgentOffset = pcb->urg_offset;
     pcb->urg_in_data = 0;
@@ -178,10 +179,10 @@ NTSTATUS LibTCPGetDataFromConnectionQueue(PCONNECTION_ENDPOINT Connection, PMDL 
     PQUEUE_ENTRY qp;
     struct pbuf* p;
     NTSTATUS Status = STATUS_SUCCESS;
-    UINT ReadLength, PayloadLength, Offset, Copied;
+    UINT ReadLength, PayloadLength, Offset, Copied, Credit = 0;
     UINT RecvLen = MmGetMdlByteCount(RecvMdl);
     PUCHAR RecvBuffer;
-    BOOLEAN AtMark;
+    BOOLEAN AtMark, Injected;
 
     (*Received) = 0;
 
@@ -199,6 +200,7 @@ NTSTATUS LibTCPGetDataFromConnectionQueue(PCONNECTION_ENDPOINT Connection, PMDL 
         while ((qp = LibTCPDequeuePacket(Connection)) != NULL)
         {
             p = qp->p;
+            Injected = qp->Injected;
 
             /* Calculate the payload length first */
             PayloadLength = p->tot_len;
@@ -244,6 +246,9 @@ NTSTATUS LibTCPGetDataFromConnectionQueue(PCONNECTION_ENDPOINT Connection, PMDL 
             RecvLen -= ReadLength;
             RecvBuffer += ReadLength;
             (*Received) += ReadLength;
+            /* the window already took back what a stream callout took out and injected again */
+            if (!Injected)
+                Credit += ReadLength;
 
             if (qp != NULL)
             {
@@ -276,8 +281,8 @@ NTSTATUS LibTCPGetDataFromConnectionQueue(PCONNECTION_ENDPOINT Connection, PMDL 
 
     UnlockObject(Connection);
 
-    if (*Received != 0)
-        LibTCPRecved(Connection, *Received, safe);
+    if (Credit != 0)
+        LibTCPRecved(Connection, Credit, safe);
 
     return Status;
 }
@@ -386,6 +391,224 @@ LibTCPWfpReceive(PCONNECTION_ENDPOINT Connection, struct pbuf *p)
     return Permit;
 }
 
+/* Stream data a WFP callout injects (FwpsStreamInjectAsync0), owned by the lwIP thread from the
+   callback on. A send injection that does not fit the send buffer waits on the connection, in
+   order, holding a reference, until the stack has sent enough or the connection goes away. */
+typedef struct _TCP_STREAM_INJECT
+{
+    LIST_ENTRY Link;
+    ULONG64 EndpointId;
+    PCONNECTION_ENDPOINT Connection;
+    PWFP_SHIM_COMPLETE Complete;
+    PVOID Context;
+    BOOLEAN Send;
+    ULONG Length;
+    ULONG Written;
+    UCHAR Data[ANYSIZE_ARRAY];
+} TCP_STREAM_INJECT, *PTCP_STREAM_INJECT;
+
+#define TCP_STREAM_INJECT_TAG 'jIcT'
+#define TCP_STREAM_INJECT_CHUNK 4096
+
+static
+void
+LibTCPStreamInjectFinish(PTCP_STREAM_INJECT Inject, NTSTATUS Status)
+{
+    PCONNECTION_ENDPOINT Connection = Inject->Connection;
+
+    Inject->Complete(Inject->Context, Status);
+    ExFreePoolWithTag(Inject, TCP_STREAM_INJECT_TAG);
+    if (Connection)
+        DereferenceObject(Connection);
+}
+
+/* TRUE when the injection is written or failed (*Status); FALSE when it waits for send space */
+static
+BOOLEAN
+LibTCPStreamInjectWrite(PTCP_STREAM_INJECT Inject, PTCP_PCB pcb, NTSTATUS *Status)
+{
+    ULONG Space;
+    u16_t Chunk;
+    err_t Error;
+
+    while (Inject->Written < Inject->Length)
+    {
+        Space = tcp_sndbuf(pcb);
+        if (Space == 0)
+            return FALSE;
+
+        Chunk = (u16_t)min(min(Inject->Length - Inject->Written, Space), 0xFFFF);
+        Error = tcp_write(pcb,
+                          Inject->Data + Inject->Written,
+                          Chunk,
+                          TCP_WRITE_FLAG_COPY | ((Inject->Written + Chunk < Inject->Length) ? TCP_WRITE_FLAG_MORE : 0));
+        if (Error == ERR_MEM)
+        {
+            /* the send queue is full: what is queued goes out, and the sent callback comes back */
+            tcp_output(pcb);
+            return FALSE;
+        }
+        if (Error != ERR_OK)
+        {
+            *Status = TCPTranslateError(Error);
+            return TRUE;
+        }
+        Inject->Written += Chunk;
+    }
+
+    tcp_output(pcb);
+    *Status = STATUS_SUCCESS;
+    return TRUE;
+}
+
+/* Write the waiting send injections, in order, as far as the send buffer allows */
+static
+void
+LibTCPStreamInjectRetry(PCONNECTION_ENDPOINT Connection, PTCP_PCB pcb)
+{
+    PTCP_STREAM_INJECT Inject;
+    NTSTATUS Status;
+
+    while (!IsListEmpty(&Connection->WfpStreamInjects))
+    {
+        Inject = CONTAINING_RECORD(Connection->WfpStreamInjects.Flink, TCP_STREAM_INJECT, Link);
+        if (!LibTCPStreamInjectWrite(Inject, pcb, &Status))
+            break;
+
+        RemoveEntryList(&Inject->Link);
+        LibTCPStreamInjectFinish(Inject, Status);
+    }
+}
+
+/* The connection lost its pcb: the waiting send injections fail */
+static
+void
+LibTCPStreamInjectFlush(PCONNECTION_ENDPOINT Connection)
+{
+    PTCP_STREAM_INJECT Inject;
+
+    while (!IsListEmpty(&Connection->WfpStreamInjects))
+    {
+        Inject = CONTAINING_RECORD(RemoveHeadList(&Connection->WfpStreamInjects), TCP_STREAM_INJECT, Link);
+        LibTCPStreamInjectFinish(Inject, STATUS_CONNECTION_ABORTED);
+    }
+}
+
+/* Queue injected receive data for the application after the data already queued */
+static
+NTSTATUS
+LibTCPStreamInjectReceive(PCONNECTION_ENDPOINT Connection, PTCP_STREAM_INJECT Inject)
+{
+    LIST_ENTRY Entries;
+    PQUEUE_ENTRY qp;
+    struct pbuf *p;
+    ULONG Offset;
+    u16_t Chunk;
+
+    InitializeListHead(&Entries);
+    for (Offset = 0; Offset < Inject->Length; Offset += Chunk)
+    {
+        Chunk = (u16_t)min(Inject->Length - Offset, TCP_STREAM_INJECT_CHUNK);
+        p = pbuf_alloc(PBUF_RAW, Chunk, PBUF_RAM);
+        qp = p ? ExAllocateFromNPagedLookasideList(&QueueEntryLookasideList) : NULL;
+        if (qp == NULL)
+        {
+            if (p)
+                pbuf_free(p);
+            while (!IsListEmpty(&Entries))
+            {
+                qp = CONTAINING_RECORD(RemoveHeadList(&Entries), QUEUE_ENTRY, ListEntry);
+                pbuf_free(qp->p);
+                ExFreeToNPagedLookasideList(&QueueEntryLookasideList, qp);
+            }
+            return STATUS_INSUFFICIENT_RESOURCES;
+        }
+        pbuf_take(p, Inject->Data + Offset, Chunk);
+        qp->p = p;
+        qp->Offset = 0;
+        qp->UrgentOffset = 0;
+        qp->Urgent = FALSE;
+        qp->Injected = TRUE;
+        InsertTailList(&Entries, &qp->ListEntry);
+    }
+
+    LockObject(Connection);
+    while (!IsListEmpty(&Entries))
+        InsertTailList(&Connection->PacketQueue, RemoveHeadList(&Entries));
+    UnlockObject(Connection);
+
+    TCPRecvEventHandler(Connection);
+    return STATUS_SUCCESS;
+}
+
+static
+void
+LibTCPStreamInjectCallback(void *arg)
+{
+    PTCP_STREAM_INJECT Inject = arg;
+    PCONNECTION_ENDPOINT Connection;
+    PTCP_PCB pcb;
+    NTSTATUS Status;
+
+    /* looked up here: the connection may have closed since the injection was posted */
+    Connection = TCPReferenceWfpEndpoint(Inject->EndpointId);
+    Inject->Connection = Connection;
+    pcb = Connection ? Connection->SocketContext : NULL;
+    if (pcb == NULL || (Inject->Send && Connection->SendShutdown))
+    {
+        LibTCPStreamInjectFinish(Inject, STATUS_CONNECTION_INVALID);
+        return;
+    }
+
+    if (!Inject->Send)
+    {
+        LibTCPStreamInjectFinish(Inject, LibTCPStreamInjectReceive(Connection, Inject));
+        return;
+    }
+
+    if (IsListEmpty(&Connection->WfpStreamInjects) && LibTCPStreamInjectWrite(Inject, pcb, &Status))
+    {
+        LibTCPStreamInjectFinish(Inject, Status);
+        return;
+    }
+    InsertTailList(&Connection->WfpStreamInjects, &Inject->Link);
+}
+
+NTSTATUS
+NTAPI
+LibTCPWfpStreamInject(
+    ULONG64 EndpointId,
+    BOOLEAN Send,
+    const VOID *Data,
+    ULONG Length,
+    PWFP_SHIM_COMPLETE Complete,
+    PVOID Context)
+{
+    PTCP_STREAM_INJECT Inject;
+
+    if (Length == 0 || Length > MAXULONG - FIELD_OFFSET(TCP_STREAM_INJECT, Data))
+        return STATUS_INVALID_PARAMETER;
+
+    Inject = ExAllocatePoolWithTag(NonPagedPool, FIELD_OFFSET(TCP_STREAM_INJECT, Data) + Length, TCP_STREAM_INJECT_TAG);
+    if (Inject == NULL)
+        return STATUS_INSUFFICIENT_RESOURCES;
+
+    RtlZeroMemory(Inject, FIELD_OFFSET(TCP_STREAM_INJECT, Data));
+    Inject->EndpointId = EndpointId;
+    Inject->Send = Send;
+    Inject->Length = Length;
+    Inject->Complete = Complete;
+    Inject->Context = Context;
+    RtlCopyMemory(Inject->Data, Data, Length);
+
+    if (tcpip_callback_with_block(LibTCPStreamInjectCallback, Inject, 0) != ERR_OK)
+    {
+        ExFreePoolWithTag(Inject, TCP_STREAM_INJECT_TAG);
+        return STATUS_INSUFFICIENT_RESOURCES;
+    }
+    return STATUS_PENDING;
+}
+
 static
 err_t
 InternalSendEventHandler(void *arg, PTCP_PCB pcb, const u16_t space)
@@ -394,6 +617,7 @@ InternalSendEventHandler(void *arg, PTCP_PCB pcb, const u16_t space)
     if (!arg) return ERR_OK;
 
     LibTCPConfirmPath(pcb);
+    LibTCPStreamInjectRetry(arg, pcb);
     TCPSendEventHandler(arg, space);
 
     return ERR_OK;
@@ -445,6 +669,7 @@ InternalRecvEventHandler(void *arg, PTCP_PCB pcb, struct pbuf *p, const err_t er
         /* If we already did a send shutdown, we're in TIME_WAIT so we can't use this PCB anymore */
         if (Connection->SendShutdown)
         {
+            LibTCPStreamInjectFlush(Connection);
             Connection->SocketContext = NULL;
             tcp_arg(pcb, NULL);
         }
@@ -636,6 +861,7 @@ InternalErrorEventHandler(void *arg, const err_t err)
     if (!arg || Connection->SocketContext == NULL) return;
 
     /* The PCB is dead now */
+    LibTCPStreamInjectFlush(Connection);
     Connection->SocketContext = NULL;
 
     if (Connection->StatConnecting)
@@ -1059,6 +1285,7 @@ LibTCPShutdownCallback(void *arg)
             msg->Input.Shutdown.Connection->SendShutdown)
         {
             /* The PCB is not ours anymore */
+            LibTCPStreamInjectFlush(msg->Input.Shutdown.Connection);
             msg->Input.Shutdown.Connection->SocketContext = NULL;
             tcp_arg(pcb, NULL);
             TCPFinEventHandler(msg->Input.Shutdown.Connection, ERR_CLSD);
@@ -1114,6 +1341,8 @@ LibTCPAbortCallback(void *arg)
         LibTCPEstabResets[IP_IS_V6(&pcb->local_ip) != 0]++;
     Connection->StatConnecting = FALSE;
     Connection->StatEstablished = FALSE;
+
+    LibTCPStreamInjectFlush(Connection);
 
     Connection->SocketContext = NULL;
     Connection->ReceiveShutdown = TRUE;
@@ -1213,6 +1442,7 @@ LibTCPCloseCallback(void *arg)
     }
 
     /* Clear the PCB pointer and stop callbacks */
+    LibTCPStreamInjectFlush(msg->Input.Close.Connection);
     msg->Input.Close.Connection->SocketContext = NULL;
     tcp_arg(pcb, NULL);
 

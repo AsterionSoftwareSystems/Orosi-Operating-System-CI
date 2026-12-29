@@ -27,6 +27,11 @@ PORT_SET TCPPorts6;
 
 NPAGED_LOOKASIDE_LIST TdiBucketLookasideList;
 
+static const WFP_SHIM_STREAM_DISPATCH TCPWfpStreamDispatch =
+{
+    LibTCPWfpStreamInject
+};
+
 static
 IO_WORKITEM_ROUTINE
 DisconnectWorker;
@@ -133,6 +138,7 @@ PCONNECTION_ENDPOINT TCPAllocateConnectionEndpoint( PVOID ClientContext )
     InitializeListHead(&Connection->SendRequest);
     InitializeListHead(&Connection->ShutdownRequest);
     InitializeListHead(&Connection->PacketQueue);
+    InitializeListHead(&Connection->WfpStreamInjects);
 
     /* Initialize disconnect timer */
     KeInitializeTimer(&Connection->DisconnectTimer);
@@ -226,6 +232,36 @@ VOID TCPReceive(PIP_INTERFACE Interface, PIP_PACKET IPPacket)
     LibIPInsertPacket(Interface->TCPContext, IPPacket->Header, IPPacket->TotalSize);
 }
 
+/* The connection with this WFP endpoint id, referenced; not one whose last reference is gone */
+PCONNECTION_ENDPOINT
+TCPReferenceWfpEndpoint(ULONG64 EndpointId)
+{
+    PCONNECTION_ENDPOINT Connection, Found = NULL;
+    PLIST_ENTRY Entry;
+    KIRQL OldIrql;
+    LONG Count;
+
+    TcpipAcquireSpinLock(&ConnectionEndpointListLock, &OldIrql);
+    for (Entry = ConnectionEndpointListHead.Flink; Entry != &ConnectionEndpointListHead; Entry = Entry->Flink)
+    {
+        Connection = CONTAINING_RECORD(Entry, CONNECTION_ENDPOINT, ListEntry);
+        if (Connection->WfpEndpointId != EndpointId)
+            continue;
+
+        for (Count = Connection->RefCount; Count != 0; Count = Connection->RefCount)
+        {
+            if (InterlockedCompareExchange(&Connection->RefCount, Count + 1, Count) == Count)
+            {
+                Found = Connection;
+                break;
+            }
+        }
+        break;
+    }
+    TcpipReleaseSpinLock(&ConnectionEndpointListLock, OldIrql);
+    return Found;
+}
+
 NTSTATUS TCPStartup(VOID)
 /*
  * FUNCTION: Initializes the TCP subsystem
@@ -260,6 +296,7 @@ NTSTATUS TCPStartup(VOID)
 
     /* Register this protocol with IP layer */
     IPRegisterProtocol(IPPROTO_TCP, TCPReceive);
+    WfpShimRegisterStream(&TCPWfpStreamDispatch);
 
     TCPInitialized = TRUE;
 
@@ -277,6 +314,7 @@ NTSTATUS TCPShutdown(VOID)
     if (!TCPInitialized)
         return STATUS_SUCCESS;
 
+    WfpShimRegisterStream(NULL);
     ExDeleteNPagedLookasideList(&TdiBucketLookasideList);
 
     LibIPShutdown();

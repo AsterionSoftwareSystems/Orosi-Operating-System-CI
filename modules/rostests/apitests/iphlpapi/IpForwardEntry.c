@@ -52,7 +52,8 @@ START_TEST(IpForwardEntry)
 {
     MIB_IPFORWARD_ROW2 Default, Row;
     MIB_IPFORWARDROW Legacy;
-    ULONG Metric;
+    MIB_IPINTERFACE_ROW Interface;
+    ULONG Metric, InterfaceMetric;
     DWORD Error;
 
     if (!FindDefaultRoute(&Default))
@@ -84,7 +85,15 @@ START_TEST(IpForwardEntry)
     Error = ReadMetric(&Row, &Metric);
     ok(Error == NO_ERROR && Metric == 33, "after SetIpForwardEntry2: error %lu, metric %lu\n", Error, Metric);
 
-    /* The legacy SetIpForwardEntry changes it too */
+    /* The legacy SetIpForwardEntry changes it too. Its dwForwardMetric1 counts the interface metric
+       as well: Windows 11 26100 stores dwForwardMetric1 minus the interface metric as the route
+       metric (35 became 10 on an interface with metric 25). */
+    InitializeIpInterfaceEntry(&Interface);
+    Interface.Family = AF_INET;
+    Interface.InterfaceLuid = Default.InterfaceLuid;
+    Error = GetIpInterfaceEntry(&Interface);
+    ok(Error == NO_ERROR, "GetIpInterfaceEntry: %lu\n", Error);
+    InterfaceMetric = Error ? 0 : Interface.Metric;
     memset(&Legacy, 0, sizeof(Legacy));
     Legacy.dwForwardDest = TEST_PREFIX;
     Legacy.dwForwardMask = TEST_MASK;
@@ -92,7 +101,7 @@ START_TEST(IpForwardEntry)
     Legacy.dwForwardIfIndex = Default.InterfaceIndex;
     Legacy.dwForwardType = MIB_IPROUTE_TYPE_INDIRECT;
     Legacy.dwForwardProto = MIB_IPPROTO_NETMGMT;
-    Legacy.dwForwardMetric1 = 35;
+    Legacy.dwForwardMetric1 = InterfaceMetric + 35;
     Error = SetIpForwardEntry(&Legacy);
     ok(Error == NO_ERROR, "SetIpForwardEntry: %lu\n", Error);
     Error = ReadMetric(&Row, &Metric);

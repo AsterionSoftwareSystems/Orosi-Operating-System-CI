@@ -1,7 +1,7 @@
 /*
  * PROJECT:     LiberNT API tests
  * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
- * PURPOSE:     Direct3D 11 and DXVA2 video decode capabilities and decoders of each adapter
+ * PURPOSE:     Direct3D 11 and DXVA2 video decode capabilities, decoders and video processors of each adapter
  * COPYRIGHT:   Copyright 2026 LiberNT contributors
  */
 
@@ -140,6 +140,240 @@ static void TestDecoder(ID3D11Device *Device, ID3D11VideoDevice *Video, const GU
 
 /* A browser asks for its decode device this way: the adapter it renders with, BGRA and video
    support. The video device it then queries must list the adapter's decode profiles. */
+/* A presenter converts and scales a frame into a render target with the video processor; the
+   state it sets is the state it reads back. */
+static ID3D11Texture2D *CreateProcessorTexture(ID3D11Device *Device, UINT Width, UINT Height, DXGI_FORMAT Format,
+                                               UINT Bind, D3D11_USAGE Usage, UINT Cpu, const DWORD *Color)
+{
+    D3D11_TEXTURE2D_DESC TexDesc = { Width, Height, 1, 1, Format, { 1, 0 }, Usage, Bind, Cpu, 0 };
+    D3D11_SUBRESOURCE_DATA Data, *Init = NULL;
+    ID3D11Texture2D *Texture = NULL;
+    DWORD *Pixels = NULL;
+    UINT i;
+
+    if (Color)
+    {
+        Pixels = HeapAlloc(GetProcessHeap(), 0, Width * Height * sizeof(*Pixels));
+        if (!Pixels)
+            return NULL;
+        for (i = 0; i < Width * Height; i++)
+            Pixels[i] = *Color;
+        Data.pSysMem = Pixels;
+        Data.SysMemPitch = Width * sizeof(*Pixels);
+        Data.SysMemSlicePitch = 0;
+        Init = &Data;
+    }
+    if (FAILED(ID3D11Device_CreateTexture2D(Device, &TexDesc, Init, &Texture)))
+        Texture = NULL;
+    HeapFree(GetProcessHeap(), 0, Pixels);
+    return Texture;
+}
+
+static BOOL ColorClose(DWORD a, DWORD b)
+{
+    UINT Shift;
+    for (Shift = 0; Shift < 24; Shift += 8)
+    {
+        int Diff = (int)((a >> Shift) & 0xff) - (int)((b >> Shift) & 0xff);
+        if (Diff > 8 || Diff < -8)
+            return FALSE;
+    }
+    return TRUE;
+}
+
+static void TestProcessor(ID3D11Device *Device, ID3D11DeviceContext *Context, ID3D11VideoDevice *Video,
+                          const DXGI_ADAPTER_DESC *Desc)
+{
+    static const DWORD Blue = 0xff2050c0;
+    D3D11_VIDEO_PROCESSOR_CONTENT_DESC Content = { D3D11_VIDEO_FRAME_FORMAT_PROGRESSIVE, { 30, 1 }, 32, 32,
+                                                   { 30, 1 }, 64, 64, D3D11_VIDEO_USAGE_PLAYBACK_NORMAL };
+    D3D11_VIDEO_PROCESSOR_CONTENT_DESC Got;
+    D3D11_VIDEO_PROCESSOR_CAPS Caps;
+    D3D11_VIDEO_PROCESSOR_RATE_CONVERSION_CAPS Rate;
+    D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC InDesc = { 0, D3D11_VPIV_DIMENSION_TEXTURE2D, { { 0, 0 } } };
+    D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC OutDesc = { D3D11_VPOV_DIMENSION_TEXTURE2D, { { 0 } } };
+    D3D11_VIDEO_PROCESSOR_STREAM Stream;
+    D3D11_MAPPED_SUBRESOURCE Mapped;
+    ID3D11VideoProcessorEnumerator *Enum = NULL;
+    ID3D11VideoProcessorEnumerator1 *Enum1 = NULL;
+    ID3D11VideoProcessor *Processor = NULL;
+    ID3D11VideoContext *VideoContext = NULL;
+    ID3D11VideoContext1 *VideoContext1 = NULL;
+    ID3D11VideoProcessorInputView *Input = NULL, *Nv12View = NULL;
+    ID3D11VideoProcessorOutputView *Output = NULL, *Bad = NULL;
+    ID3D11Texture2D *Source = NULL, *Target = NULL, *Staging = NULL, *Nv12 = NULL;
+    DXGI_COLOR_SPACE_TYPE Space;
+    RECT Rect = { 0, 0, 32, 32 }, GotRect;
+    BOOL Enable, Supported;
+    UINT Flags;
+    HRESULT hr;
+
+    hr = ID3D11VideoDevice_CreateVideoProcessorEnumerator(Video, NULL, &Enum);
+    ok(hr == E_INVALIDARG, "CreateVideoProcessorEnumerator without a description 0x%08lx\n", hr);
+    hr = ID3D11VideoDevice_CreateVideoProcessorEnumerator(Video, &Content, &Enum);
+    trace("  video processor enumerator 0x%08lx\n", hr);
+    if (hr == E_NOTIMPL && Desc->VendorId == 0x1414)
+    {
+        skip("no video processor on the software adapter\n");
+        return;
+    }
+    ok(hr == S_OK, "'%ls': CreateVideoProcessorEnumerator 0x%08lx\n", Desc->Description, hr);
+    if (FAILED(hr))
+        return;
+
+    hr = ID3D11VideoProcessorEnumerator_GetVideoProcessorContentDesc(Enum, &Got);
+    ok(hr == S_OK && !memcmp(&Got, &Content, sizeof(Got)), "content description 0x%08lx\n", hr);
+    Flags = 0;
+    hr = ID3D11VideoProcessorEnumerator_CheckVideoProcessorFormat(Enum, DXGI_FORMAT_NV12, &Flags);
+    ok(hr == S_OK && (Flags & D3D11_VIDEO_PROCESSOR_FORMAT_SUPPORT_INPUT), "NV12 input 0x%08lx flags 0x%x\n", hr, Flags);
+    Flags = 0;
+    hr = ID3D11VideoProcessorEnumerator_CheckVideoProcessorFormat(Enum, DXGI_FORMAT_B8G8R8A8_UNORM, &Flags);
+    ok(hr == S_OK && (Flags & D3D11_VIDEO_PROCESSOR_FORMAT_SUPPORT_OUTPUT), "BGRA output 0x%08lx flags 0x%x\n", hr, Flags);
+    trace("  BGRA support 0x%x\n", Flags);
+    memset(&Caps, 0, sizeof(Caps));
+    hr = ID3D11VideoProcessorEnumerator_GetVideoProcessorCaps(Enum, &Caps);
+    ok(hr == S_OK && Caps.RateConversionCapsCount && Caps.MaxInputStreams,
+       "caps 0x%08lx: %u rates %u streams\n", hr, Caps.RateConversionCapsCount, Caps.MaxInputStreams);
+    trace("  processor caps device 0x%x feature 0x%x filter 0x%x rates %u streams %u states %u\n", Caps.DeviceCaps,
+          Caps.FeatureCaps, Caps.FilterCaps, Caps.RateConversionCapsCount, Caps.MaxInputStreams, Caps.MaxStreamStates);
+    hr = ID3D11VideoProcessorEnumerator_GetVideoProcessorRateConversionCaps(Enum, Caps.RateConversionCapsCount, &Rate);
+    ok(hr == E_INVALIDARG, "rate conversion caps past the end 0x%08lx\n", hr);
+    hr = ID3D11VideoProcessorEnumerator_GetVideoProcessorRateConversionCaps(Enum, 0, &Rate);
+    ok(hr == S_OK, "rate conversion caps 0 0x%08lx\n", hr);
+
+    hr = ID3D11VideoProcessorEnumerator_QueryInterface(Enum, &IID_ID3D11VideoProcessorEnumerator1, (void **)&Enum1);
+    ok(hr == S_OK, "QI ID3D11VideoProcessorEnumerator1 0x%08lx\n", hr);
+    if (Enum1)
+    {
+        Supported = FALSE;
+        hr = ID3D11VideoProcessorEnumerator1_CheckVideoProcessorFormatConversion(Enum1, DXGI_FORMAT_NV12,
+                DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P709, DXGI_FORMAT_B8G8R8A8_UNORM,
+                DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709, &Supported);
+        ok(hr == S_OK && Supported, "NV12 709 to BGRA sRGB 0x%08lx supported %d\n", hr, Supported);
+        ID3D11VideoProcessorEnumerator1_Release(Enum1);
+    }
+
+    hr = ID3D11VideoDevice_CreateVideoProcessor(Video, Enum, Caps.RateConversionCapsCount, &Processor);
+    ok(hr == E_INVALIDARG, "CreateVideoProcessor with a rate index past the end 0x%08lx\n", hr);
+    hr = ID3D11VideoDevice_CreateVideoProcessor(Video, Enum, 0, &Processor);
+    ok(hr == S_OK, "CreateVideoProcessor 0x%08lx\n", hr);
+    if (FAILED(hr))
+        goto done;
+    ID3D11VideoProcessor_GetContentDesc(Processor, &Got);
+    ok(!memcmp(&Got, &Content, sizeof(Got)), "processor content description differs\n");
+
+    hr = ID3D11DeviceContext_QueryInterface(Context, &IID_ID3D11VideoContext, (void **)&VideoContext);
+    ok(hr == S_OK, "QI ID3D11VideoContext 0x%08lx\n", hr);
+    hr = ID3D11DeviceContext_QueryInterface(Context, &IID_ID3D11VideoContext1, (void **)&VideoContext1);
+    ok(hr == S_OK, "QI ID3D11VideoContext1 0x%08lx\n", hr);
+    if (!VideoContext || !VideoContext1)
+        goto done;
+
+    /* The state set is the state read back */
+    ID3D11VideoContext1_VideoProcessorSetStreamColorSpace1(VideoContext1, Processor, 0,
+            DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P709);
+    Space = 0;
+    ID3D11VideoContext1_VideoProcessorGetStreamColorSpace1(VideoContext1, Processor, 0, &Space);
+    ok(Space == DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P709, "stream color space %u\n", Space);
+    ID3D11VideoContext1_VideoProcessorSetOutputColorSpace1(VideoContext1, Processor,
+            DXGI_COLOR_SPACE_RGB_STUDIO_G22_NONE_P709);
+    Space = 0;
+    ID3D11VideoContext1_VideoProcessorGetOutputColorSpace1(VideoContext1, Processor, &Space);
+    ok(Space == DXGI_COLOR_SPACE_RGB_STUDIO_G22_NONE_P709, "output color space %u\n", Space);
+    ID3D11VideoContext1_VideoProcessorSetOutputColorSpace1(VideoContext1, Processor,
+            DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709);
+    ID3D11VideoContext_VideoProcessorSetStreamSourceRect(VideoContext, Processor, 0, TRUE, &Rect);
+    Enable = FALSE;
+    memset(&GotRect, 0, sizeof(GotRect));
+    ID3D11VideoContext_VideoProcessorGetStreamSourceRect(VideoContext, Processor, 0, &Enable, &GotRect);
+    ok(Enable && EqualRect(&GotRect, &Rect), "source rect %d %s\n", Enable, wine_dbgstr_rect(&GotRect));
+    Enable = FALSE;
+    ID3D11VideoContext_VideoProcessorGetStreamAutoProcessingMode(VideoContext, Processor, 0, &Enable);
+    ok(Enable, "auto processing is on by default\n");
+    ID3D11VideoContext_VideoProcessorSetStreamAutoProcessingMode(VideoContext, Processor, 0, FALSE);
+    ID3D11VideoContext_VideoProcessorGetStreamAutoProcessingMode(VideoContext, Processor, 0, &Enable);
+    ok(!Enable, "auto processing after it was turned off\n");
+
+    /* Views: an enumerator is required and an output must be a render target */
+    Source = CreateProcessorTexture(Device, 32, 32, DXGI_FORMAT_B8G8R8A8_UNORM, D3D11_BIND_SHADER_RESOURCE,
+                                    D3D11_USAGE_DEFAULT, 0, &Blue);
+    Target = CreateProcessorTexture(Device, 64, 64, DXGI_FORMAT_B8G8R8A8_UNORM, D3D11_BIND_RENDER_TARGET,
+                                    D3D11_USAGE_DEFAULT, 0, NULL);
+    Staging = CreateProcessorTexture(Device, 64, 64, DXGI_FORMAT_B8G8R8A8_UNORM, 0, D3D11_USAGE_STAGING,
+                                     D3D11_CPU_ACCESS_READ, NULL);
+    ok(Source && Target && Staging, "textures %p %p %p\n", Source, Target, Staging);
+    if (!Source || !Target || !Staging)
+        goto done;
+    hr = ID3D11VideoDevice_CreateVideoProcessorInputView(Video, (ID3D11Resource *)Source, NULL, &InDesc, &Input);
+    ok(hr == E_INVALIDARG, "input view without an enumerator 0x%08lx\n", hr);
+    hr = ID3D11VideoDevice_CreateVideoProcessorOutputView(Video, (ID3D11Resource *)Source, Enum, &OutDesc, &Bad);
+    ok(hr == E_INVALIDARG, "output view of a texture that is no render target 0x%08lx\n", hr);
+    hr = ID3D11VideoDevice_CreateVideoProcessorInputView(Video, (ID3D11Resource *)Source, Enum, &InDesc, &Input);
+    ok(hr == S_OK, "BGRA input view 0x%08lx\n", hr);
+    hr = ID3D11VideoDevice_CreateVideoProcessorOutputView(Video, (ID3D11Resource *)Target, Enum, &OutDesc, &Output);
+    ok(hr == S_OK, "BGRA output view 0x%08lx\n", hr);
+    if (!Input || !Output)
+        goto done;
+
+    memset(&Stream, 0, sizeof(Stream));
+    Stream.Enable = TRUE;
+    Stream.pInputSurface = Input;
+    hr = ID3D11VideoContext_VideoProcessorBlt(VideoContext, Processor, Output, 0, 0, &Stream);
+    ok(hr == E_INVALIDARG, "Blt of no stream 0x%08lx\n", hr);
+    Stream.pInputSurface = NULL;
+    hr = ID3D11VideoContext_VideoProcessorBlt(VideoContext, Processor, Output, 0, 1, &Stream);
+    ok(hr == E_INVALIDARG, "Blt of an enabled stream without a surface 0x%08lx\n", hr);
+    Stream.pInputSurface = Input;
+    /* The 32x32 frame scaled to the whole 64x64 target */
+    ID3D11VideoContext1_VideoProcessorSetStreamColorSpace1(VideoContext1, Processor, 0,
+            DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709);
+    hr = ID3D11VideoContext_VideoProcessorBlt(VideoContext, Processor, Output, 0, 1, &Stream);
+    ok(hr == S_OK, "BGRA to BGRA Blt 0x%08lx\n", hr);
+    ID3D11DeviceContext_CopyResource(Context, (ID3D11Resource *)Staging, (ID3D11Resource *)Target);
+    hr = ID3D11DeviceContext_Map(Context, (ID3D11Resource *)Staging, 0, D3D11_MAP_READ, 0, &Mapped);
+    ok(hr == S_OK, "Map 0x%08lx\n", hr);
+    if (SUCCEEDED(hr))
+    {
+        DWORD Center = ((DWORD *)((BYTE *)Mapped.pData + 32 * Mapped.RowPitch))[32];
+        DWORD Corner = ((DWORD *)((BYTE *)Mapped.pData + 63 * Mapped.RowPitch))[63];
+        ok(ColorClose(Center, Blue), "center pixel 0x%08lx, expected about 0x%08lx\n", Center, Blue);
+        ok(ColorClose(Corner, Blue), "corner pixel 0x%08lx, expected about 0x%08lx\n", Corner, Blue);
+        trace("  processed pixels 0x%08lx 0x%08lx\n", Center, Corner);
+        ID3D11DeviceContext_Unmap(Context, (ID3D11Resource *)Staging, 0);
+    }
+
+    /* A decode target converted to the render target */
+    Nv12 = CreateProcessorTexture(Device, 32, 32, DXGI_FORMAT_NV12, D3D11_BIND_DECODER, D3D11_USAGE_DEFAULT, 0, NULL);
+    if (Nv12)
+    {
+        hr = ID3D11VideoDevice_CreateVideoProcessorInputView(Video, (ID3D11Resource *)Nv12, Enum, &InDesc, &Nv12View);
+        ok(hr == S_OK, "NV12 input view 0x%08lx\n", hr);
+        if (Nv12View)
+        {
+            ID3D11VideoContext1_VideoProcessorSetStreamColorSpace1(VideoContext1, Processor, 0,
+                    DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P709);
+            Stream.pInputSurface = Nv12View;
+            hr = ID3D11VideoContext_VideoProcessorBlt(VideoContext, Processor, Output, 1, 1, &Stream);
+            ok(hr == S_OK, "NV12 to BGRA Blt 0x%08lx\n", hr);
+        }
+    }
+    else
+        skip("no NV12 decode texture\n");
+
+done:
+    if (Nv12View) ID3D11VideoProcessorInputView_Release(Nv12View);
+    if (Nv12) ID3D11Texture2D_Release(Nv12);
+    if (Output) ID3D11VideoProcessorOutputView_Release(Output);
+    if (Input) ID3D11VideoProcessorInputView_Release(Input);
+    if (Staging) ID3D11Texture2D_Release(Staging);
+    if (Target) ID3D11Texture2D_Release(Target);
+    if (Source) ID3D11Texture2D_Release(Source);
+    if (VideoContext1) ID3D11VideoContext1_Release(VideoContext1);
+    if (VideoContext) ID3D11VideoContext_Release(VideoContext);
+    if (Processor) ID3D11VideoProcessor_Release(Processor);
+    ID3D11VideoProcessorEnumerator_Release(Enum);
+}
+
 static void TestD3D11Adapter(IDXGIAdapter *Adapter, const DXGI_ADAPTER_DESC *Desc)
 {
     static const D3D_FEATURE_LEVEL Levels[] = { D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0,
@@ -264,6 +498,7 @@ static void TestD3D11Adapter(IDXGIAdapter *Adapter, const DXGI_ADAPTER_DESC *Des
         }
         hr = ID3D11VideoDevice_GetVideoDecoderProfile(Video, Count, &Profile);
         ok(hr == E_INVALIDARG, "profile past the end: 0x%08lx\n", hr);
+        TestProcessor(Device, Context, Video, Desc);
         ID3D11VideoDevice_Release(Video);
     }
     ID3D11DeviceContext_Release(Context);

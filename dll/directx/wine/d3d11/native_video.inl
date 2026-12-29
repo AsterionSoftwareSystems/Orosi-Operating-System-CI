@@ -290,13 +290,6 @@ HRESULT STDMETHODCALLTYPE NativeVideoDevice::CreateVideoDecoder(const D3D11_VIDE
     return S_OK;
 }
 
-HRESULT STDMETHODCALLTYPE NativeVideoDevice::CreateVideoProcessor(ID3D11VideoProcessorEnumerator *, UINT,
-        ID3D11VideoProcessor **processor)
-{
-    if (processor) *processor = NULL;
-    return E_NOTIMPL;
-}
-
 HRESULT STDMETHODCALLTYPE NativeVideoDevice::CreateAuthenticatedChannel(D3D11_AUTHENTICATED_CHANNEL_TYPE,
         ID3D11AuthenticatedChannel **channel)
 {
@@ -425,27 +418,6 @@ HRESULT STDMETHODCALLTYPE NativeVideoDevice::CreateVideoDecoderOutputView(ID3D11
     object->created = true;
     *view = object;
     return S_OK;
-}
-
-HRESULT STDMETHODCALLTYPE NativeVideoDevice::CreateVideoProcessorInputView(ID3D11Resource *, ID3D11VideoProcessorEnumerator *,
-        const D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC *, ID3D11VideoProcessorInputView **view)
-{
-    if (view) *view = NULL;
-    return E_NOTIMPL;
-}
-
-HRESULT STDMETHODCALLTYPE NativeVideoDevice::CreateVideoProcessorOutputView(ID3D11Resource *, ID3D11VideoProcessorEnumerator *,
-        const D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC *, ID3D11VideoProcessorOutputView **view)
-{
-    if (view) *view = NULL;
-    return E_NOTIMPL;
-}
-
-HRESULT STDMETHODCALLTYPE NativeVideoDevice::CreateVideoProcessorEnumerator(const D3D11_VIDEO_PROCESSOR_CONTENT_DESC *,
-        ID3D11VideoProcessorEnumerator **enumerator)
-{
-    if (enumerator) *enumerator = NULL;
-    return E_NOTIMPL;
 }
 
 HRESULT STDMETHODCALLTYPE NativeVideoDevice::GetContentProtectionCaps(const GUID *, const GUID *,

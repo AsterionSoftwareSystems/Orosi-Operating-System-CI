@@ -147,6 +147,7 @@ list(APPEND KMTEST_DRV_SOURCE
     ndis/NdisRegisterDeviceEx.c
     netio/NetioIpHelper.c
     netio/NetioNmr.c
+    tcpip/TlNpi.c
     npfs/NpfsConnect.c
     npfs/NpfsCreate.c
     npfs/NpfsFileInfo.c

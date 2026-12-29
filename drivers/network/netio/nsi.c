@@ -176,32 +176,40 @@ NsiReferenceRegisteredProvider(
 }
 
 /* A section the caller does not ask for has size 0.
-   A single-row get takes a dynamic buffer that is larger than the row: the row's own length is
-   written and the rest is left untouched, so a caller built against a later version still reads
-   the table. A shorter buffer is refused with the length error. An enumeration keeps the exact
-   sizes, because its rows are packed at the stride the caller passed in.
-   Only the dynamic section is known to behave this way; rw and static stay exact until measured. */
+   Measured on Windows 11 26100 for a single-row get: the read-write section must match the row
+   exactly, and any other size is refused with the length error, a larger one as well as a smaller
+   one. The dynamic and static sections take any buffer at least as large as the row, so a caller
+   built against a later version still reads the table; a shorter one is refused with the same
+   error. An enumeration keeps every size exact, because its rows are packed at the stride the
+   caller passed in, and nothing else about it has been measured. */
 static NTSTATUS
 NsiCheckSizes(
     _In_ const NSI_PROVIDER *Provider,
     _In_ const NSI_ROW_SIZES *Sizes,
-    _In_ BOOLEAN DynamicMayBeLarger)
+    _In_ BOOLEAN SingleRow)
 {
     const NSI_ROW_SIZES *Own = &Provider->Dispatch.RowSizes;
 
-    if ((Sizes->Key != 0 && Sizes->Key != Own->Key) ||
-        (Sizes->Rw != 0 && Sizes->Rw != Own->Rw) ||
-        (Sizes->Static != 0 && Sizes->Static != Own->Static))
-    {
+    if (Sizes->Key != 0 && Sizes->Key != Own->Key)
         return STATUS_INVALID_PARAMETER;
-    }
-    if (Sizes->Dynamic != 0 && Sizes->Dynamic != Own->Dynamic)
+
+    if (!SingleRow)
     {
-        if (!DynamicMayBeLarger)
+        if ((Sizes->Rw != 0 && Sizes->Rw != Own->Rw) ||
+            (Sizes->Dynamic != 0 && Sizes->Dynamic != Own->Dynamic) ||
+            (Sizes->Static != 0 && Sizes->Static != Own->Static))
+        {
             return STATUS_INVALID_PARAMETER;
-        if (Sizes->Dynamic < Own->Dynamic)
-            return STATUS_BUFFER_TOO_SMALL;
+        }
+        return STATUS_SUCCESS;
     }
+
+    if (Sizes->Rw != 0 && Sizes->Rw != Own->Rw)
+        return STATUS_BUFFER_TOO_SMALL;
+    if (Sizes->Dynamic != 0 && Sizes->Dynamic < Own->Dynamic)
+        return STATUS_BUFFER_TOO_SMALL;
+    if (Sizes->Static != 0 && Sizes->Static < Own->Static)
+        return STATUS_BUFFER_TOO_SMALL;
     return STATUS_SUCCESS;
 }
 

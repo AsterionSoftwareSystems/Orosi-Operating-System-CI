@@ -175,19 +175,32 @@ NsiReferenceRegisteredProvider(
     return Found;
 }
 
+/* A section the caller does not ask for has size 0.
+   A single-row get takes a dynamic buffer that is larger than the row: the row's own length is
+   written and the rest is left untouched, so a caller built against a later version still reads
+   the table. A shorter buffer is refused with the length error. An enumeration keeps the exact
+   sizes, because its rows are packed at the stride the caller passed in.
+   Only the dynamic section is known to behave this way; rw and static stay exact until measured. */
 static NTSTATUS
 NsiCheckSizes(
     _In_ const NSI_PROVIDER *Provider,
-    _In_ const NSI_ROW_SIZES *Sizes)
+    _In_ const NSI_ROW_SIZES *Sizes,
+    _In_ BOOLEAN DynamicMayBeLarger)
 {
     const NSI_ROW_SIZES *Own = &Provider->Dispatch.RowSizes;
 
     if ((Sizes->Key != 0 && Sizes->Key != Own->Key) ||
         (Sizes->Rw != 0 && Sizes->Rw != Own->Rw) ||
-        (Sizes->Dynamic != 0 && Sizes->Dynamic != Own->Dynamic) ||
         (Sizes->Static != 0 && Sizes->Static != Own->Static))
     {
         return STATUS_INVALID_PARAMETER;
+    }
+    if (Sizes->Dynamic != 0 && Sizes->Dynamic != Own->Dynamic)
+    {
+        if (!DynamicMayBeLarger)
+            return STATUS_INVALID_PARAMETER;
+        if (Sizes->Dynamic < Own->Dynamic)
+            return STATUS_BUFFER_TOO_SMALL;
     }
     return STATUS_SUCCESS;
 }
@@ -527,7 +540,7 @@ NsiEnumerateAllParametersKm(
 
     if (Provider == NULL)
         return STATUS_NOT_FOUND;
-    Status = NsiCheckSizes(Provider, Sizes);
+    Status = NsiCheckSizes(Provider, Sizes, FALSE);
     if (NT_SUCCESS(Status))
     {
         if (Provider->Dispatch.Enumerate == NULL)
@@ -557,7 +570,7 @@ NsiGetAllParametersKm(
 
     if (Provider == NULL)
         return STATUS_NOT_FOUND;
-    Status = NsiCheckSizes(Provider, Sizes);
+    Status = NsiCheckSizes(Provider, Sizes, TRUE);
     if (NT_SUCCESS(Status) && KeySize != Provider->Dispatch.RowSizes.Key)
         Status = STATUS_INVALID_PARAMETER;
     if (NT_SUCCESS(Status))
@@ -790,7 +803,7 @@ NsiCacheRead(
     }
     if (Sizes != NULL)
     {
-        Status = NsiCheckSizes(Provider, Sizes);
+        Status = NsiCheckSizes(Provider, Sizes, TRUE);
         if (!NT_SUCCESS(Status))
         {
             NsiDereferenceProvider(Provider);

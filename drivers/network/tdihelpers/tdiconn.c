@@ -238,11 +238,15 @@ TdiBuildConnectionInfoInPlace
 ( PTDI_CONNECTION_INFORMATION ConnectionInfo,
   PTRANSPORT_ADDRESS Address ) {
     NTSTATUS Status = STATUS_SUCCESS;
+    ULONG Length;
 
     _SEH2_TRY {
-        RtlCopyMemory( ConnectionInfo->RemoteAddress,
-                       Address,
-                       ConnectionInfo->RemoteAddressLength );
+        /* The info is sized by the address type, the address only holds its own length (an
+         * AF_UNIX path can be shorter than the longest one): copy the address, zero the rest */
+        Length = min( ConnectionInfo->RemoteAddressLength, TaLengthOfTransportAddress( Address ) );
+        RtlCopyMemory( ConnectionInfo->RemoteAddress, Address, Length );
+        RtlZeroMemory( (PUCHAR)ConnectionInfo->RemoteAddress + Length,
+                       ConnectionInfo->RemoteAddressLength - Length );
     } _SEH2_EXCEPT(EXCEPTION_EXECUTE_HANDLER) {
         Status = _SEH2_GetExceptionCode();
     } _SEH2_END;

@@ -639,6 +639,7 @@ PFIB_ENTRY RouterCreateRoute(
 
         if(AddrIsEqual(NetworkAddress, &Current->NetworkAddress) &&
            AddrIsEqual(Netmask, &Current->Netmask) &&
+           AddrIsEqual(RouterAddress, &NCE->Address) &&
            NCE->Interface == Interface)
         {
             TI_DbgPrint(DEBUG_ROUTER,("Attempting to add duplicate route to %s\n", A2S(NetworkAddress)));
@@ -908,7 +909,6 @@ static NTSTATUS RouterWriteRouteOnInterfaceV4(PIP_INTERFACE Interface, const TI_
             AddrInitIPv4(&Address, Write->Destination);
             AddrInitIPv4(&Netmask, Write->Mask);
             AddrInitIPv4(&Router, Write->NextHop);
-            /* The FIB keeps one route per prefix and interface: a second next hop is refused */
             FIBE = RouterCreateRoute(&Address, &Netmask, &Router, Interface, Write->Metric);
             if (FIBE == NULL)
                 return STATUS_INSUFFICIENT_RESOURCES;

@@ -52,6 +52,7 @@ START_TEST(IpForwardEntry)
 {
     MIB_IPFORWARD_ROW2 Default, Row;
     MIB_IPFORWARDROW Legacy;
+    MIB_IPFORWARD_ROW2 SecondHop;
     MIB_IPINTERFACE_ROW Interface;
     ULONG Metric, InterfaceMetric;
     DWORD Error;
@@ -77,6 +78,24 @@ START_TEST(IpForwardEntry)
     ok(Error == NO_ERROR && Metric == 31, "after create: error %lu, metric %lu\n", Error, Metric);
     Error = CreateIpForwardEntry2(&Row);
     ok(Error == ERROR_OBJECT_ALREADY_EXISTS, "CreateIpForwardEntry2 again: %lu\n", Error);
+
+    /* The next hop is part of the key: the same prefix through another gateway is a second
+       route, and both stay in the table */
+    SecondHop = Row;
+    SecondHop.NextHop.Ipv4.sin_addr.s_addr = htonl(ntohl(Default.NextHop.Ipv4.sin_addr.s_addr) + 1);
+    SecondHop.Metric = 32;
+    Error = CreateIpForwardEntry2(&SecondHop);
+    ok(Error == NO_ERROR, "CreateIpForwardEntry2 with a second next hop: %lu\n", Error);
+    if (Error == NO_ERROR)
+    {
+        Error = ReadMetric(&SecondHop, &Metric);
+        ok(Error == NO_ERROR && Metric == 32, "second next hop: error %lu, metric %lu\n", Error, Metric);
+        Error = ReadMetric(&Row, &Metric);
+        ok(Error == NO_ERROR && Metric == 31, "first route after the second: error %lu, metric %lu\n",
+           Error, Metric);
+        Error = DeleteIpForwardEntry2(&SecondHop);
+        ok(Error == NO_ERROR, "DeleteIpForwardEntry2 of the second next hop: %lu\n", Error);
+    }
 
     /* SetIpForwardEntry2 changes the metric */
     Row.Metric = 33;

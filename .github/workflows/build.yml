@@ -637,6 +637,10 @@ jobs:
         done
         cp -v drivers/network/tests/netcxloop/netcxloop.inf drivers/network/tests/netcxloop/wifiloop.inf netcx-out/
         ls -l netcx-out
+        # All or nothing: a lab run needs every driver and the harness from the same commit.
+        for f in netcxloop.sys netcxloop23.sys wifiloop.sys netcxtest.exe; do
+          [ -s "netcx-out/$f" ] || { echo "::error::$f was not built"; exit 1; }
+        done
 
     - name: Upload the NetAdapterCx test binaries
       uses: actions/upload-artifact@v7

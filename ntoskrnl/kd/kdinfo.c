@@ -414,7 +414,7 @@ KdpInfoBuildSystem(VOID)
                   "revision=%s\nstage=%s\ntimestamp=%s\nnt=%lu.%lu.%lu\narchitecture=%u\n"
                   "processors=%lu\nmemory_mb=%lu\nuptime=%lu\n",
                   OROSI_VERSION_STR, OROSI_KERNEL_IDENTITY_STR, NtBuildLab, NtBuildLabEx, LBI_ATTEMPT_ID, LBI_INPUTS_DIGEST_SHORT,
-                  KERNEL_VERSION_COMMIT_HASH, OROSI_STAGE_STR, OROSI_BUILD_TIMESTAMP_STR,
+                  KERNEL_VERSION_COMMIT_HASH OROSI_COMMIT_SUFFIX_STR, OROSI_STAGE_STR, OROSI_BUILD_TIMESTAMP_STR,
                   SharedUserData->NtMajorVersion, SharedUserData->NtMinorVersion, NtBuildNumber & 0xFFFF,
                   KeProcessorArchitecture, KiNumberProcessors,
                   (ULONG)(((ULONGLONG)MmNumberOfPhysicalPages * PAGE_SIZE) >> 20),

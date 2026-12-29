@@ -27,9 +27,42 @@ PORT_SET TCPPorts6;
 
 NPAGED_LOOKASIDE_LIST TdiBucketLookasideList;
 
+static
+VOID
+TCPWfpFlowAbortWorker(PVOID Context)
+{
+    PCONNECTION_ENDPOINT Connection = Context;
+
+    TCPDisconnect(Connection, TDI_DISCONNECT_ABORT, NULL, NULL, NULL, NULL, NULL);
+    DereferenceObject(Connection);
+}
+
+PCONNECTION_ENDPOINT TCPReferenceWfpEndpoint(ULONG64 EndpointId);
+
+/* A WFP callout aborts the connection (FwpsFlowAbort0), at any IRQL up to DISPATCH_LEVEL: the
+   abort runs from a worker, the way an abortive disconnect from the owner does */
+static
+NTSTATUS
+NTAPI
+TCPWfpFlowAbort(ULONG64 EndpointId)
+{
+    PCONNECTION_ENDPOINT Connection = TCPReferenceWfpEndpoint(EndpointId);
+
+    if (!Connection)
+        return STATUS_FWP_NOT_FOUND;
+
+    if (!ChewCreate(TCPWfpFlowAbortWorker, Connection))
+    {
+        DereferenceObject(Connection);
+        return STATUS_INSUFFICIENT_RESOURCES;
+    }
+    return STATUS_SUCCESS;
+}
+
 static const WFP_SHIM_STREAM_DISPATCH TCPWfpStreamDispatch =
 {
-    LibTCPWfpStreamInject
+    LibTCPWfpStreamInject,
+    TCPWfpFlowAbort
 };
 
 static

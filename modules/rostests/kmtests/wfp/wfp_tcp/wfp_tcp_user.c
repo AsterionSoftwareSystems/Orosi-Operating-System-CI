@@ -132,6 +132,19 @@ START_TEST(WfpTcp)
     Error = KmtSendToDriver(IOCTL_WFPTCP_EXCHANGED);
     ok_eq_int(Error, ERROR_SUCCESS);
 
+    /* the driver takes these out of the stream and injects them back: they must still arrive */
+    Error = KmtSendToDriver(IOCTL_WFPTCP_ARM_INJECT);
+    ok_eq_int(Error, ERROR_SUCCESS);
+    if (Server != INVALID_SOCKET)
+    {
+        Send(Client, "TAKEN001");
+        Receive(Server, "TAKEN001");
+        Send(Server, "GIVEN001");
+        Receive(Client, "GIVEN001");
+    }
+    Error = KmtSendToDriver(IOCTL_WFPTCP_INJECTED);
+    ok_eq_int(Error, ERROR_SUCCESS);
+
     if (Server != INVALID_SOCKET)
     {
         ok(shutdown(Client, SD_SEND) == 0, "shutdown failed: %d\n", WSAGetLastError());

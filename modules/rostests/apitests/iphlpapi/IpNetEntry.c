@@ -95,7 +95,8 @@ START_TEST(IpNetEntry)
     Row.dwAddr = (IfAddr & IfMask) | (htonl(201) & ~IfMask);
     Row.dwType = MIB_IPNET_TYPE_STATIC;
 
-    /* Start from a clean cache entry; it does not exist normally */
+    /* Start from a clean cache entry; it does not exist normally. On Windows 11 a deleted entry
+       can stay listed as MIB_IPNET_TYPE_INVALID, so "gone" means neither static nor dynamic. */
     DeleteIpNetEntry(&Row);
 
     Error = CreateIpNetEntry(&Row);
@@ -109,39 +110,42 @@ START_TEST(IpNetEntry)
     ok(Type == MIB_IPNET_TYPE_STATIC, "created entry: type %lu\n", Type);
     ok(MacMatches, "created entry: wrong physical address\n");
 
-    Error = DeleteIpNetEntry(&Row);
-    ok(Error == NO_ERROR, "DeleteIpNetEntry: %lu\n", Error);
+    /* A static SetIpNetEntry changes the entry; Windows 11 keeps it static */
+    Row.bPhysAddr[5] ^= 0x0f;
+    Error = SetIpNetEntry(&Row);
+    ok(Error == NO_ERROR, "SetIpNetEntry(static): %lu\n", Error);
     Type = FindEntry(IfIndex, Row.dwAddr, &MacMatches);
-    ok(Type == 0, "deleted entry still listed with type %lu\n", Type);
+    ok(Type == MIB_IPNET_TYPE_STATIC, "changed entry: type %lu\n", Type);
+    ok(!MacMatches, "changed entry: physical address not changed\n");
+    Row.bPhysAddr[5] ^= 0x0f;
 
-    /* SetIpNetEntry adds or replaces; an invalid type deletes */
+    /* A dynamic SetIpNetEntry leaves an existing static entry alone */
     Row.dwType = MIB_IPNET_TYPE_DYNAMIC;
     Error = SetIpNetEntry(&Row);
     ok(Error == NO_ERROR, "SetIpNetEntry(dynamic): %lu\n", Error);
     Type = FindEntry(IfIndex, Row.dwAddr, &MacMatches);
-    ok(Type == MIB_IPNET_TYPE_DYNAMIC, "set entry: type %lu\n", Type);
-    Row.dwType = MIB_IPNET_TYPE_STATIC;
-    Error = SetIpNetEntry(&Row);
-    ok(Error == NO_ERROR, "SetIpNetEntry(static): %lu\n", Error);
-    Type = FindEntry(IfIndex, Row.dwAddr, &MacMatches);
-    ok(Type == MIB_IPNET_TYPE_STATIC, "replaced entry: type %lu\n", Type);
+    ok(Type == MIB_IPNET_TYPE_STATIC, "entry after SetIpNetEntry(dynamic): type %lu\n", Type);
+
+    /* An invalid type is not accepted by SetIpNetEntry */
     Row.dwType = MIB_IPNET_TYPE_INVALID;
     Error = SetIpNetEntry(&Row);
-    ok(Error == NO_ERROR, "SetIpNetEntry(invalid): %lu\n", Error);
+    ok(Error == ERROR_INVALID_PARAMETER, "SetIpNetEntry(invalid): %lu\n", Error);
     Type = FindEntry(IfIndex, Row.dwAddr, &MacMatches);
-    ok(Type == 0, "entry still listed after SetIpNetEntry(invalid), type %lu\n", Type);
+    ok(Type == MIB_IPNET_TYPE_STATIC, "entry after SetIpNetEntry(invalid): type %lu\n", Type);
+
+    Row.dwType = MIB_IPNET_TYPE_STATIC;
+    Error = DeleteIpNetEntry(&Row);
+    ok(Error == NO_ERROR, "DeleteIpNetEntry: %lu\n", Error);
+    Type = FindEntry(IfIndex, Row.dwAddr, &MacMatches);
+    ok(Type != MIB_IPNET_TYPE_STATIC && Type != MIB_IPNET_TYPE_DYNAMIC, "deleted entry still listed with type %lu\n", Type);
 
     /* FlushIpNetTable removes static entries of that interface too */
-    Row.dwType = MIB_IPNET_TYPE_STATIC;
     Error = CreateIpNetEntry(&Row);
     ok(Error == NO_ERROR, "CreateIpNetEntry again: %lu\n", Error);
+    Type = FindEntry(IfIndex, Row.dwAddr, &MacMatches);
+    ok(Type == MIB_IPNET_TYPE_STATIC, "created entry again: type %lu\n", Type);
     Error = FlushIpNetTable(IfIndex);
     ok(Error == NO_ERROR, "FlushIpNetTable: %lu\n", Error);
     Type = FindEntry(IfIndex, Row.dwAddr, &MacMatches);
-    ok(Type == 0, "entry still listed after FlushIpNetTable, type %lu\n", Type);
-
-    /* A deleted entry cannot be deleted twice */
-    Error = DeleteIpNetEntry(&Row);
-    ok(Error != NO_ERROR, "DeleteIpNetEntry of a missing entry succeeded\n");
-    trace("DeleteIpNetEntry of a missing entry: %lu\n", Error);
+    ok(Type != MIB_IPNET_TYPE_STATIC && Type != MIB_IPNET_TYPE_DYNAMIC, "entry still listed after FlushIpNetTable, type %lu\n", Type);
 }

@@ -98,6 +98,7 @@ list(APPEND SOURCE
     CCopyAsPathMenu.cpp
     CStartMenuPin.cpp
     CQuickAccessPin.cpp
+    CIsoMount.cpp
     CTextPreviewHandler.cpp
     CFileOperation.cpp
     CShellDispatch.cpp

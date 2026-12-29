@@ -340,6 +340,53 @@ TestIpv4Neighbour(IN_ADDR Gateway, NET_LUID Luid)
     ok(State == 0, "ipv4.neighbour: entry still there after the flush, state %lu\n", State);
 }
 
+/* SetTcpEntry(MIB_TCP_STATE_DELETE_TCB) on Windows 11 26100 is this one write: action 2 on the TCP
+   connection table, keyed by the local and remote addresses, with no read-write section. The
+   connection is reset and its peer sees WSAECONNRESET. */
+static void
+TestTcpReset(void)
+{
+    struct nsi_tcp_conn_key Key;
+    SOCKET Listener, Client, Server;
+    SOCKADDR_IN Address;
+    DWORD Error, Timeout = 5000;
+    WSADATA Data;
+    int Length, Result;
+    char Byte = 'x';
+
+    ok(WSAStartup(MAKEWORD(2, 2), &Data) == 0, "tcp.connection: WSAStartup failed\n");
+    Listener = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    Client = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    memset(&Address, 0, sizeof(Address));
+    Address.sin_family = AF_INET;
+    Address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    Length = sizeof(Address);
+    if (bind(Listener, (SOCKADDR *)&Address, sizeof(Address)) || listen(Listener, 1) ||
+        getsockname(Listener, (SOCKADDR *)&Address, &Length) || connect(Client, (SOCKADDR *)&Address, sizeof(Address)) ||
+        (Server = accept(Listener, NULL, NULL)) == INVALID_SOCKET)
+    {
+        ok(0, "tcp.connection: no loopback connection: %d\n", WSAGetLastError());
+        goto Cleanup;
+    }
+    setsockopt(Server, SOL_SOCKET, SO_RCVTIMEO, (char *)&Timeout, sizeof(Timeout));
+
+    memset(&Key, 0, sizeof(Key));
+    Length = sizeof(Key.local.Ipv4);
+    getsockname(Client, (SOCKADDR *)&Key.local.Ipv4, &Length);
+    Length = sizeof(Key.remote.Ipv4);
+    getpeername(Client, (SOCKADDR *)&Key.remote.Ipv4, &Length);
+    Error = SetAction(2, &NPI_MS_TCP_MODULEID, NSI_TCP_CONNECTION_TABLE, &Key, sizeof(Key), NULL, 0);
+    ok(Error == ERROR_SUCCESS, "tcp.connection: reset: %lu\n", Error);
+    Result = recv(Server, &Byte, 1, 0);
+    ok(Result == SOCKET_ERROR && WSAGetLastError() == WSAECONNRESET, "tcp.connection: peer recv after the reset: %d, error %d\n",
+       Result, WSAGetLastError());
+    closesocket(Server);
+Cleanup:
+    closesocket(Client);
+    closesocket(Listener);
+    WSACleanup();
+}
+
 START_TEST(setall)
 {
     struct nsi_ipv6_forward_key Key;
@@ -363,4 +410,6 @@ START_TEST(setall)
     memset(&Rw, 0, sizeof(Rw));
     Error = SetRw(&NPI_MS_IPV6_MODULEID, NSI_IP_FORWARD_TABLE, &Key, sizeof(Key), &Rw, sizeof(Rw));
     ok(Error == ERROR_NOT_SUPPORTED, "ipv6.forward: %lu\n", Error);
+
+    TestTcpReset();
 }

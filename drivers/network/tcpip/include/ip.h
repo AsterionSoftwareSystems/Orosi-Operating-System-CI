@@ -242,7 +242,20 @@ typedef struct _IP_NTE {
     BOOLEAN DadActive;
     ULONGLONG DadNext;
     LARGE_INTEGER Created;
+    /* When the address stops being preferred and when it stops being valid,
+     * as interrupt time rather than as a duration, so that reporting what is
+     * left is a subtraction and nothing has to be counted down. */
+    ULONGLONG PreferredUntil;
+    ULONGLONG ValidUntil;
+    ULONG PrefixOrigin;
+    ULONG SuffixOrigin;
+    BOOLEAN RemovalQueued;
 } IP_NTE, *PIP_NTE;
+
+/* An address that never expires. Both the stored instants and the lifetimes
+ * reported to a caller use the all-ones value for this, as Windows does. */
+#define NTE_LIFETIME_INFINITE   ((ULONGLONG)~0ULL)
+#define NTE_SECONDS_INFINITE    (~0u)
 
 typedef struct _IP_SET_ADDRESS {
     ULONG NteIndex;

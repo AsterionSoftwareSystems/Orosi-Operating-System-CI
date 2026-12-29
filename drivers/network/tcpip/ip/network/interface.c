@@ -15,6 +15,7 @@
 #include <ipifcons.h>
 #include <icmp.h>
 #include <nldef.h>
+#include <ifinfo.h>
 #include <tcpip_undoc.h>
 
 ULONG NextDefaultAdapter = 0;
@@ -718,6 +719,10 @@ NTSTATUS IPAddInterfaceAddress(PIP_INTERFACE Interface, IPv4_RAW_ADDRESS Address
     Nte->Interface = Interface;
     Nte->Context = Address;
     KeQuerySystemTime(&Nte->Created);
+    Nte->PreferredUntil = NTE_LIFETIME_INFINITE;
+    Nte->ValidUntil = NTE_LIFETIME_INFINITE;
+    Nte->PrefixOrigin = Interface == Loopback ? IpPrefixOriginWellKnown : IpPrefixOriginManual;
+    Nte->SuffixOrigin = Interface == Loopback ? IpSuffixOriginWellKnown : IpSuffixOriginManual;
     if (Interface != Loopback && Interface->DadTransmits)
     {
         Nte->DadState = IpDadStateTentative;
@@ -996,6 +1001,81 @@ IPv4AcceptDestination(PIP_INTERFACE Interface, PIP_ADDRESS Destination, PBOOLEAN
     return FALSE;
 }
 
+static VOID NteExpiryWorker(PVOID Context);
+
+/* Retires addresses whose lifetimes have run out. Past its preferred lifetime
+ * an address is deprecated: it stays usable for what is already bound to it,
+ * and reports a preferred lifetime of zero. Past its valid lifetime it is
+ * removed through the ordinary delete path, so anything bound to it sees the
+ * same thing it would see if the address had been deleted by hand - storing a
+ * lifetime and then never acting on it would make the whole field cosmetic.
+ *
+ * Only addresses that have finished duplicate address detection are
+ * deprecated, because the detection pass asserts that an active address is
+ * either tentative or preferred. */
+static VOID NteLifetimeTimeout(ULONGLONG Now)
+{
+    ULONG Expired[NTE_DAD_BATCH];
+    ULONG Count = 0, i;
+    PLIST_ENTRY Entry;
+    BOOLEAN Deprecated = FALSE;
+
+    TcpipAcquireSpinLockAtDpcLevel(&NetTableListLock);
+    for (Entry = NetTableListHead.Flink; Entry != &NetTableListHead; Entry = Entry->Flink)
+    {
+        PIP_NTE Nte = CONTAINING_RECORD(Entry, IP_NTE, ListEntry);
+
+        if (Nte->ValidUntil != NTE_LIFETIME_INFINITE && Now >= Nte->ValidUntil)
+        {
+            if (!Nte->RemovalQueued && Count < NTE_DAD_BATCH)
+            {
+                Nte->RemovalQueued = TRUE;
+                Expired[Count++] = Nte->Context;
+            }
+            continue;
+        }
+
+        if (Nte->PreferredUntil != NTE_LIFETIME_INFINITE && Now >= Nte->PreferredUntil &&
+            Nte->DadState == IpDadStatePreferred && !Nte->DadActive)
+        {
+            Nte->DadState = IpDadStateDeprecated;
+            Deprecated = TRUE;
+        }
+    }
+    TcpipReleaseSpinLockFromDpcLevel(&NetTableListLock);
+
+    /* Same reason as the write path: a reader is served from a cached table
+     * and would go on being told the address is preferred. */
+    if (Deprecated)
+    {
+        TiSignalChange();
+        TiNsiNotifyIpTable(TI_NSI_FAMILY_IPV4, TI_NSI_TABLE_UNICAST, TI_NSI_CHANGE_PARAMETER);
+    }
+
+    for (i = 0; i < Count; i++)
+    {
+        if (ChewCreate(NteExpiryWorker, (PVOID)(ULONG_PTR)Expired[i]))
+            continue;
+
+        /* The queue refused the item, so let the next tick try again rather
+         * than leave an address that is past its lifetime up for ever. The
+         * worst a racing writer can cause is one extra attempt, which the
+         * delete path already answers with "not found". */
+        TcpipAcquireSpinLockAtDpcLevel(&NetTableListLock);
+        for (Entry = NetTableListHead.Flink; Entry != &NetTableListHead; Entry = Entry->Flink)
+        {
+            PIP_NTE Nte = CONTAINING_RECORD(Entry, IP_NTE, ListEntry);
+
+            if (Nte->Context == Expired[i])
+            {
+                Nte->RemovalQueued = FALSE;
+                break;
+            }
+        }
+        TcpipReleaseSpinLockFromDpcLevel(&NetTableListLock);
+    }
+}
+
 VOID NteDadTimeout(VOID)
 {
     struct
@@ -1046,6 +1126,8 @@ VOID NteDadTimeout(VOID)
     }
     TcpipReleaseSpinLockFromDpcLevel(&NetTableListLock);
 
+    NteLifetimeTimeout(Now);
+
     for (i = 0; i < Count; i++)
     {
         ARPTransmitDad(Pending[i].Interface, Pending[i].Address, Pending[i].Announce);
@@ -1095,6 +1177,79 @@ VOID NteDadConflict(PIP_INTERFACE Interface, IPv4_RAW_ADDRESS Sender, IPv4_RAW_A
         TiSignalChange();
         TiNsiNotifyIpTable(TI_NSI_FAMILY_IPV4, TI_NSI_TABLE_UNICAST, TI_NSI_CHANGE_PARAMETER);
     }
+}
+
+/* Removing an address takes a mutex, and the lifetime check runs in a DPC, so
+ * the removal is handed to a worker. The address itself is the context: it is
+ * what IPDeleteInterfaceAddress takes and it fits in the pointer, so there is
+ * nothing to allocate and nothing to leak if the queue refuses the item. */
+static VOID NteExpiryWorker(PVOID Context)
+{
+    IPDeleteInterfaceAddress((ULONG)(ULONG_PTR)Context);
+}
+
+/* How much of a lifetime is left, in seconds, for a caller to read. An
+ * instant already past reads as zero rather than as a huge number, which is
+ * what a deprecated address should look like. */
+static ULONG NteSecondsLeft(ULONGLONG Until)
+{
+    ULONGLONG Now;
+
+    if (Until == NTE_LIFETIME_INFINITE)
+        return NTE_SECONDS_INFINITE;
+
+    Now = KeQueryInterruptTime();
+    if (Until <= Now)
+        return 0;
+
+    return (ULONG)min((Until - Now) / 10000000ULL, NTE_SECONDS_INFINITE - 1);
+}
+
+/* The reverse, for a lifetime a caller has asked for. */
+static ULONGLONG NteUntilFromSeconds(ULONG Seconds)
+{
+    if (Seconds == NTE_SECONDS_INFINITE)
+        return NTE_LIFETIME_INFINITE;
+
+    return KeQueryInterruptTime() + (ULONGLONG)Seconds * 10000000ULL;
+}
+
+/* Writes the fields of an existing address that a caller is allowed to
+ * change. The address has to be there already: this never creates one, and
+ * says so plainly rather than quietly doing nothing, because a caller told
+ * nothing went wrong will believe the address it named now holds what it
+ * asked for.
+ *
+ * The DAD state is deliberately not writable. Windows 11 26100 ignores a
+ * caller-set DadState, measured rather than assumed, so accepting one here
+ * would be a difference from Windows and not a feature. */
+NTSTATUS IPSetAddressRwV4(PIP4_ADDRESS_INFO Info)
+{
+    NTSTATUS Status = STATUS_NOT_FOUND;
+    PLIST_ENTRY Entry;
+    KIRQL OldIrql;
+
+    if (Info->ValidLifetime < Info->PreferredLifetime)
+        return STATUS_INVALID_PARAMETER;
+
+    TcpipAcquireSpinLock(&NetTableListLock, &OldIrql);
+    for (Entry = NetTableListHead.Flink; Entry != &NetTableListHead; Entry = Entry->Flink)
+    {
+        PIP_NTE Nte = CONTAINING_RECORD(Entry, IP_NTE, ListEntry);
+
+        if (Nte->Interface->Index != Info->Index || Nte->Unicast.Address.IPv4Address != Info->Address)
+            continue;
+
+        Nte->PreferredUntil = NteUntilFromSeconds(Info->PreferredLifetime);
+        Nte->ValidUntil = NteUntilFromSeconds(Info->ValidLifetime);
+        Nte->PrefixOrigin = Info->Origin;
+        Nte->SuffixOrigin = Info->SuffixOrigin;
+        Status = STATUS_SUCCESS;
+        break;
+    }
+    TcpipReleaseSpinLock(&NetTableListLock, OldIrql);
+
+    return Status;
 }
 
 NTSTATUS IPSetAddressV4(PIP4_ADDRESS_INFO Info)
@@ -1153,6 +1308,10 @@ NTSTATUS IPQueryAddressV4(PIP4_ADDRESS_INFO Info)
         {
             Info->DadState = Nte->DadState;
             Info->CreationTime = Nte->Created;
+            Info->PreferredLifetime = NteSecondsLeft(Nte->PreferredUntil);
+            Info->ValidLifetime = NteSecondsLeft(Nte->ValidUntil);
+            Info->Origin = Nte->PrefixOrigin;
+            Info->SuffixOrigin = Nte->SuffixOrigin;
             Status = STATUS_SUCCESS;
             break;
         }

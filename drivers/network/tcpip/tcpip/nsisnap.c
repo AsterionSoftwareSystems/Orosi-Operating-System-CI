@@ -149,10 +149,18 @@ NTSTATUS IfInfoIp4Addresses(UINT Index, PIP4_ADDRESS_ROW Rows, ULONG Capacity, P
         {
             Rows[i].DadState = Info.DadState;
             Rows[i].CreationTime = Info.CreationTime;
+            Rows[i].PreferredLifetime = Info.PreferredLifetime;
+            Rows[i].ValidLifetime = Info.ValidLifetime;
+            Rows[i].PrefixOrigin = Info.Origin;
+            Rows[i].SuffixOrigin = Info.SuffixOrigin;
         }
         else
         {
             Rows[i].DadState = IFINFO_DAD_PREFERRED;
+            Rows[i].PreferredLifetime = NTE_SECONDS_INFINITE;
+            Rows[i].ValidLifetime = NTE_SECONDS_INFINITE;
+            Rows[i].PrefixOrigin = IpPrefixOriginManual;
+            Rows[i].SuffixOrigin = IpSuffixOriginManual;
         }
     }
 

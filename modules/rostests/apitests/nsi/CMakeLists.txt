@@ -1,5 +1,6 @@
 
 list(APPEND SOURCE
+    backend.c
     notify.c
     setall.c
     tables.c

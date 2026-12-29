@@ -456,6 +456,7 @@ KMT_TESTFUNC Test_NetioGetIpForwardTable2;
 KMT_TESTFUNC Test_NetioNotifyRouteChange2;
 KMT_TESTFUNC Test_NetioNotifyIpInterfaceChange;
 KMT_TESTFUNC Test_NetioNotifyUnicastIpAddressChange;
+KMT_TESTFUNC Test_NetioNmr;
 KMT_TESTFUNC Test_NpfsConnect;
 KMT_TESTFUNC Test_NpfsCreate;
 KMT_TESTFUNC Test_NpfsFileInfo;
@@ -1006,6 +1007,7 @@ const KMT_TEST TestList[] =
     { "NetioNotifyRouteChange2",           Test_NetioNotifyRouteChange2 },
     { "NetioNotifyIpInterfaceChange",      Test_NetioNotifyIpInterfaceChange },
     { "NetioNotifyUnicastIpAddressChange",  Test_NetioNotifyUnicastIpAddressChange },
+    { "NetioNmr",                          Test_NetioNmr },
     { "NpfsConnect",                        Test_NpfsConnect },
     { "NpfsCreate",                         Test_NpfsCreate },
     { "NpfsFileInfo",                       Test_NpfsFileInfo },

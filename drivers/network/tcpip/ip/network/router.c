@@ -826,8 +826,7 @@ NTSTATUS RouterSetRouteV4(PIP4_ROUTE_INFO Info)
 }
 
 
-/* The interface with this index, or NULL. Interfaces live until tcpip unloads them with their
- * adapter, as for the TDI route path, which also holds no reference. */
+/* The interface with this index, referenced, or NULL */
 static PIP_INTERFACE RouterInterfaceByIndex(ULONG Index)
 {
     PIP_INTERFACE Found = NULL;
@@ -839,7 +838,7 @@ static PIP_INTERFACE RouterInterfaceByIndex(ULONG Index)
     {
         PIP_INTERFACE Interface = CONTAINING_RECORD(Entry, IP_INTERFACE, ListEntry);
 
-        if (Interface->Index == Index)
+        if (Interface->Index == Index && IPReferenceInterface(Interface))
         {
             Found = Interface;
             break;
@@ -867,19 +866,13 @@ static PFIB_ENTRY RouterFindExactRouteV4(PIP_INTERFACE Interface, ULONG Destinat
     return NULL;
 }
 
-/* Applies an NSI forward table write: creates, changes or deletes exactly the route it names.
- * A create of a route that exists fails with STATUS_DUPLICATE_OBJECTID (ERROR_OBJECT_ALREADY_EXISTS),
- * a change or delete of one that does not with STATUS_NOT_FOUND. */
-NTSTATUS RouterWriteRouteV4(const TI_IP4_ROUTE_WRITE *Write)
+/* RouterWriteRouteV4 on a referenced interface */
+static NTSTATUS RouterWriteRouteOnInterfaceV4(PIP_INTERFACE Interface, const TI_IP4_ROUTE_WRITE *Write)
 {
     IP_ADDRESS Address, Netmask, Router;
-    PIP_INTERFACE Interface;
     PFIB_ENTRY FIBE;
     KIRQL OldIrql;
 
-    Interface = RouterInterfaceByIndex(Write->Index);
-    if (Interface == NULL)
-        return STATUS_NOT_FOUND;
     /* As on the TDI path: the loopback interface has no configurable routes */
     if (Interface == Loopback)
         return STATUS_INVALID_PARAMETER;
@@ -937,6 +930,22 @@ NTSTATUS RouterWriteRouteV4(const TI_IP4_ROUTE_WRITE *Write)
     }
     TcpipReleaseSpinLock(&FIBLock, OldIrql);
     return STATUS_NOT_FOUND;
+}
+
+/* Applies an NSI forward table write: creates, changes or deletes exactly the route it names.
+ * A create of a route that exists fails with STATUS_DUPLICATE_OBJECTID (ERROR_OBJECT_ALREADY_EXISTS),
+ * a change or delete of one that does not with STATUS_NOT_FOUND. */
+NTSTATUS RouterWriteRouteV4(const TI_IP4_ROUTE_WRITE *Write)
+{
+    PIP_INTERFACE Interface;
+    NTSTATUS Status;
+
+    Interface = RouterInterfaceByIndex(Write->Index);
+    if (Interface == NULL)
+        return STATUS_NOT_FOUND;
+    Status = RouterWriteRouteOnInterfaceV4(Interface, Write);
+    IPDereferenceInterface(Interface);
+    return Status;
 }
 
 NTSTATUS RouterStartup(

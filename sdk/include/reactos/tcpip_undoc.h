@@ -35,6 +35,12 @@ typedef struct _IP4_ADDRESS_INFO
     ULONG DadState;
     ULONG Origin;
     LARGE_INTEGER CreationTime;
+    /* Seconds left, not absolute times, because that is what a caller of
+     * GetUnicastIpAddressEntry is given. ~0 means the address does not
+     * expire. */
+    ULONG PreferredLifetime;
+    ULONG ValidLifetime;
+    ULONG SuffixOrigin;
 } IP4_ADDRESS_INFO, *PIP4_ADDRESS_INFO;
 
 #define IOCTL_IP_QUERY_ROUTE _TCP_CTL_CODE(0x80C, METHOD_BUFFERED, FILE_ANY_ACCESS)

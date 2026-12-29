@@ -73,6 +73,10 @@ typedef struct _IP4_ADDRESS_ROW {
     ULONG Broadcast;
     ULONG DadState;
     LARGE_INTEGER CreationTime;
+    ULONG PreferredLifetime;
+    ULONG ValidLifetime;
+    ULONG PrefixOrigin;
+    ULONG SuffixOrigin;
 } IP4_ADDRESS_ROW, *PIP4_ADDRESS_ROW;
 
 typedef struct _IP4_ROUTE_ROW {

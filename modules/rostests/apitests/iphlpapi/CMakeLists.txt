@@ -1,5 +1,6 @@
 
 list(APPEND SOURCE
+    CreateUnicastIpAddressEntry.c
     GetAdaptersAddresses.c
     GetExtendedTcpTable.c
     GetExtendedUdpTable.c

@@ -102,17 +102,23 @@ NTSTATUS
     _Out_writes_bytes_(DataSize) PVOID Data,
     _In_ ULONG DataSize);
 
-/* Actions of NsiSetAllParameters. Only NsiSetDefault, which writes the
- * read-write section of an existing row, has a provider path today. */
+/* Actions of NsiSetAllParameters, with the values Windows passes: SetUnicast/
+ * SetIpForwardEntry2 write an existing row (0), the Create* calls add a row and
+ * fail on an existing one (1), the Delete* calls remove one and pass no
+ * read-write section (3). Value 2 is not produced by those calls and is not
+ * accepted. */
 typedef enum _NSI_SET_ACTION
 {
-    NsiSetDefault = 0
+    NsiSetDefault = 0,
+    NsiSetCreateOnly = 1,
+    NsiSetDelete = 3
 } NSI_SET_ACTION;
 
-/* Writes the read-write section of the row named by Key. Called at
- * PASSIVE_LEVEL with KeySize and RwSize equal to the provider's row sizes.
- * Fields equal to what a read returns now are left unchanged, so a caller can
- * read a row, change some fields and write it back. */
+/* Applies Action to the row named by Key. Called at PASSIVE_LEVEL with KeySize
+ * equal to the provider's key size and RwSize equal to its read-write size, or
+ * 0 for NsiSetDelete. For NsiSetDefault, fields equal to what a read returns
+ * now are left unchanged, so a caller can read a row, change some fields and
+ * write it back. */
 typedef
 NTSTATUS
 (NTAPI *PNSI_PROVIDER_SET_ALL)(

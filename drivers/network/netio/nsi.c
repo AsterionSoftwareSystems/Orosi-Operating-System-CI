@@ -14,7 +14,7 @@
 /* wfp/pend-rs nsi.rs: whether a write may go to the table provider */
 INT32 __cdecl netio_nsi_set_all_arguments(UCHAR ModulePresent, UCHAR KeyPresent, UINT32 KeySize,
                                           UCHAR RwPresent, UINT32 RwSize);
-INT32 __cdecl netio_nsi_set_all_for_provider(UINT32 Store, UCHAR ProviderHasSetAll, UINT32 KeySize,
+INT32 __cdecl netio_nsi_set_all_for_provider(UINT32 Store, UINT32 Action, UCHAR ProviderHasSetAll, UINT32 KeySize,
                                              UINT32 ProviderKeySize, UINT32 RwSize, UINT32 ProviderRwSize);
 #endif
 
@@ -946,7 +946,7 @@ NsiSetAllParameters(
         return STATUS_NOT_FOUND;
     Own = &Provider->Dispatch.RowSizes;
     /* Only the active store exists; a table without SetAll is read-only */
-    Status = netio_nsi_set_all_for_provider(Store, Provider->Dispatch.SetAll != NULL, KeySize, Own->Key,
+    Status = netio_nsi_set_all_for_provider(Store, Action, Provider->Dispatch.SetAll != NULL, KeySize, Own->Key,
                                             RwSize, Own->Rw);
     if (NT_SUCCESS(Status))
         Status = Provider->Dispatch.SetAll(Provider->Context, Action, Key, KeySize, Rw, RwSize);

@@ -131,16 +131,25 @@ endfunction()
 # (C_STANDARD 99 with extensions) and one with the C23 flag, and read __STDC_VERSION__
 # back out of the object, as CMake reads its own compiler id. The configure output then
 # states the standard in effect for C23 targets and for the rest, per compiler.
+# Reads __STDC_VERSION__ back with compile-only checks, so it works for cross toolchains and
+# for LTO objects, whose bytes cannot be searched for a string.
 function(_orosi_stdc_version _out _name)
     set(_dir ${CMAKE_BINARY_DIR}/CMakeFiles/orosi_stdc)
-    file(WRITE ${_dir}/stdc.c "#define OROSI_S2(x) #x\n#define OROSI_S(x) OROSI_S2(x)\n#ifdef __STDC_VERSION__\nchar const orosi_stdc_info[] = \"INFO:stdc[\" OROSI_S(__STDC_VERSION__) \"]\";\n#else\nchar const orosi_stdc_info[] = \"INFO:stdc[none]\";\n#endif\nint orosi_stdc_use(int i) { return orosi_stdc_info[i]; }\n")
     set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
-    try_compile(_ok ${_dir}/${_name} SOURCES ${_dir}/stdc.c ${ARGN} COPY_FILE ${_dir}/${_name}.bin)
-    set(_v "?")
-    if(_ok)
-        file(STRINGS ${_dir}/${_name}.bin _info REGEX "INFO:stdc\\[[^]]*\\]")
-        string(REGEX REPLACE ".*INFO:stdc\\[([^]]*)\\].*" "\\1" _v "${_info}")
-    endif()
+    set(_v "other")
+    foreach(_cand none 199409L 199901L 201112L 201710L 202000L 202311L 202312L)
+        if(_cand STREQUAL "none")
+            set(_test "#ifdef __STDC_VERSION__\n#error set\n#endif\n")
+        else()
+            set(_test "#if !defined(__STDC_VERSION__) || __STDC_VERSION__ != ${_cand}\n#error no\n#endif\n")
+        endif()
+        file(WRITE ${_dir}/${_name}_${_cand}.c "${_test}int orosi_stdc_probe;\n")
+        try_compile(_ok ${_dir}/${_name}_${_cand} SOURCES ${_dir}/${_name}_${_cand}.c ${ARGN})
+        if(_ok)
+            set(_v ${_cand})
+            break()
+        endif()
+    endforeach()
     set(${_out} "${_v}" PARENT_SCOPE)
 endfunction()
 

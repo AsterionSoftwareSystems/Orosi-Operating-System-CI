@@ -109,4 +109,29 @@ function(orosi_apply_c23_kernel)
     endforeach()
 endfunction()
 
+# The C standard a compiler really applies: compile one probe as the global setting does
+# (C_STANDARD 99 with extensions) and one with the C23 flag, and read __STDC_VERSION__
+# back out of the object, as CMake reads its own compiler id. The configure output then
+# states the standard in effect for C23 targets and for the rest, per compiler.
+function(_orosi_stdc_version _out _name)
+    set(_dir ${CMAKE_BINARY_DIR}/CMakeFiles/orosi_stdc)
+    file(WRITE ${_dir}/stdc.c "#define OROSI_S2(x) #x\n#define OROSI_S(x) OROSI_S2(x)\n#ifdef __STDC_VERSION__\nchar const orosi_stdc_info[] = \"INFO:stdc[\" OROSI_S(__STDC_VERSION__) \"]\";\n#else\nchar const orosi_stdc_info[] = \"INFO:stdc[none]\";\n#endif\nint orosi_stdc_use(int i) { return orosi_stdc_info[i]; }\n")
+    set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
+    try_compile(_ok ${_dir}/${_name} SOURCES ${_dir}/stdc.c ${ARGN} COPY_FILE ${_dir}/${_name}.bin)
+    set(_v "?")
+    if(_ok)
+        file(STRINGS ${_dir}/${_name}.bin _info REGEX "INFO:stdc\\[[^]]*\\]")
+        string(REGEX REPLACE ".*INFO:stdc\\[([^]]*)\\].*" "\\1" _v "${_info}")
+    endif()
+    set(${_out} "${_v}" PARENT_SCOPE)
+endfunction()
+
+function(orosi_stdc_report)
+    orosi_c23_flag(_flag)
+    _orosi_stdc_version(_global global C_STANDARD 99 C_EXTENSIONS ON)
+    _orosi_stdc_version(_c23 c23 COMPILE_DEFINITIONS ${_flag})
+    message(STATUS "C standard in effect (${CMAKE_C_COMPILER_ID} ${CMAKE_C_COMPILER_VERSION}): global setting __STDC_VERSION__=${_global}; C23 targets (${_flag}) __STDC_VERSION__=${_c23}")
+endfunction()
+
 orosi_c23_probe()
+orosi_stdc_report()

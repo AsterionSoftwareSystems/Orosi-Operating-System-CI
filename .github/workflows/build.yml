@@ -559,6 +559,12 @@ jobs:
             ninja -C "$OUT" "$t"
           fi
         done
+        # The NetAdapterCx test clients and their harness are not installed by the image; build them for the netcx artifact.
+        for t in netcxloop netcxloop23 wifiloop netcxtest; do
+          if ninja -C "$OUT" -t targets all | grep -q "^$t:"; then
+            ninja -C "$OUT" "$t"
+          fi
+        done
 
     - name: Collect the kmtests binaries
       # kmtest.exe + kmtest_drv.sys (and the standalone test drivers) for a lab
@@ -618,6 +624,25 @@ jobs:
       with:
         name: apitests-clang-amd64-${{github.sha}}
         path: apitests-out/
+        if-no-files-found: error
+
+    - name: Collect the NetAdapterCx test binaries
+      # netcxloop.sys (NetAdapterCx 2.5), netcxloop23.sys (2.3), wifiloop.sys (WiFiCx) with their INF files
+      # and the netcxtest.exe harness, for a lab run against the image of the same commit.
+      run: |
+        OUT=${{steps.configure.outputs.outdir}}
+        mkdir -p netcx-out
+        for f in netcxloop.sys netcxloop23.sys wifiloop.sys netcxtest.exe; do
+          find "$OUT/drivers/network/tests/netcxloop" -type f -name "$f" -exec cp -v {} netcx-out/ \;
+        done
+        cp -v drivers/network/tests/netcxloop/netcxloop.inf drivers/network/tests/netcxloop/wifiloop.inf netcx-out/
+        ls -l netcx-out
+
+    - name: Upload the NetAdapterCx test binaries
+      uses: actions/upload-artifact@v7
+      with:
+        name: netcx-clang-amd64-${{github.sha}}
+        path: netcx-out/
         if-no-files-found: error
 
     - name: Collect the winetests binaries

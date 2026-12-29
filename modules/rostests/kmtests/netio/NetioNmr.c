@@ -478,7 +478,7 @@ static VOID NmrtDetachCompleteRace(VOID)
         Race.BindingHandle = Client->Bindings[0].BindingHandle;
         KeInitializeDpc(&Race.Dpc, NmrtCompleteDpc, &Race);
         if (KeNumberProcessors > 1)
-            KeSetTargetProcessorDpc(&Race.Dpc, (CCHAR)((KeGetCurrentProcessorNumber() + 1 + Round) % KeNumberProcessors));
+            KeSetTargetProcessorDpc(&Race.Dpc, (CCHAR)((KeGetCurrentProcessorNumberEx(NULL) + 1 + Round) % KeNumberProcessors));
         KeInsertQueueDpc(&Race.Dpc, NULL, NULL);
         Good = Good && NmrtWait(&Waiter.Done, NMRT_TIMEOUT_MS) && Waiter.Status == STATUS_SUCCESS;
         Good = Good && NmrtWaitCount(&Client->Cleaned, 1) && NmrtWaitCount(&Provider->Cleaned, 1);

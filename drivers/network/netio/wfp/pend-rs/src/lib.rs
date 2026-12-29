@@ -33,6 +33,7 @@
 
 /// The management device's ioctl input (device.c): checked here before it is used.
 pub mod boot;
+pub mod filter_enum;
 pub mod ioctl;
 pub mod sd;
 

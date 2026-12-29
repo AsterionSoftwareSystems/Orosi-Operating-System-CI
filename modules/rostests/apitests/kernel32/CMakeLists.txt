@@ -174,6 +174,7 @@ list(APPEND SOURCE
     NamedPipeFsctl.c
     NlsStringApis.c
     NoBufferingCoherency.c
+    OpenSystemProcess.c
     NumaApis.c
     PerfConsumer.c
     PerfProvider.c

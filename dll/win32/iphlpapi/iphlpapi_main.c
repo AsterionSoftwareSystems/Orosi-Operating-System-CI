@@ -71,6 +71,7 @@ VOID ip_interface_extras( ADDRESS_FAMILY family, MIB_IPINTERFACE_ROW *row );
 DWORD iphlpapi_ip4_route_write(DWORD Action, const MIB_IPFORWARDROW *Route);
 DWORD iphlpapi_ip4_neighbour_write(DWORD Action, const MIB_IPNETROW *Row);
 DWORD iphlpapi_ip4_neighbour_flush(DWORD Index);
+DWORD iphlpapi_tcp_reset(const MIB_TCPROW *Row);
 
 WINE_DEFAULT_DEBUG_CHANNEL(iphlpapi);
 
@@ -4841,7 +4842,7 @@ DWORD WINAPI SetTcpEntry(PMIB_TCPROW pTcpRow)
 {
 #ifdef __REACTOS__
   TRACE("(pTcpRow %p)\n", pTcpRow);
-  return setTcpEntry(pTcpRow);
+  return iphlpapi_tcp_reset(pTcpRow);
 #else
   FIXME("(pTcpRow %p): stub\n", pTcpRow);
   return 0;

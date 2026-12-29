@@ -740,6 +740,28 @@ static DWORD ip4_neighbour_flush(NET_IFINDEX Index)
     return NsiSetAllParameters(1, 4, &NPI_MS_IPV4_MODULEID, NSI_IP_NEIGHBOUR_TABLE, &Luid, sizeof(Luid), NULL, 0);
 }
 
+/* SetTcpEntry (iphlpapi_main.c), as on Windows 11 26100: only MIB_TCP_STATE_DELETE_TCB is
+   accepted, and it becomes NSI action 2 on the TCP connection table, keyed by the local and
+   remote addresses; a failed write (Windows 11 shows this for a caller without the privilege)
+   comes back as ERROR_MR_MID_NOT_FOUND. */
+DWORD iphlpapi_tcp_reset(const MIB_TCPROW *Row)
+{
+    struct nsi_tcp_conn_key Key;
+
+    if (!Row || Row->dwState != MIB_TCP_STATE_DELETE_TCB)
+        return ERROR_INVALID_PARAMETER;
+    memset(&Key, 0, sizeof(Key));
+    Key.local.Ipv4.sin_family = AF_INET;
+    Key.local.Ipv4.sin_addr.s_addr = Row->dwLocalAddr;
+    Key.local.Ipv4.sin_port = (USHORT)Row->dwLocalPort;
+    Key.remote.Ipv4.sin_family = AF_INET;
+    Key.remote.Ipv4.sin_addr.s_addr = Row->dwRemoteAddr;
+    Key.remote.Ipv4.sin_port = (USHORT)Row->dwRemotePort;
+    if (NsiSetAllParameters(1, 2, &NPI_MS_TCP_MODULEID, NSI_TCP_CONNECTION_TABLE, &Key, sizeof(Key), NULL, 0))
+        return ERROR_MR_MID_NOT_FOUND;
+    return NO_ERROR;
+}
+
 /* FlushIpNetTable (iphlpapi_main.c): permanent entries go too, as on Windows 11 */
 DWORD iphlpapi_ip4_neighbour_flush(DWORD Index)
 {

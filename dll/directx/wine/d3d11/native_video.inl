@@ -119,8 +119,36 @@ HRESULT STDMETHODCALLTYPE NativeVideoDevice::GetVideoDecoderConfig(const D3D11_V
     return device->operation_error;
 }
 
-/* A decoder of the driver. The frames are decoded through the video context (later); the object
-   itself only owns the driver's decoder. */
+/* One buffer of each type the driver asked for, written by the caller between GetDecoderBuffer
+   and ReleaseDecoderBuffer and handed to the driver by SubmitDecoderBuffers. */
+struct NativeDecoderBuffer
+{
+    D3D11_1DDI_VIDEO_DECODER_BUFFER_INFO info;
+    NativeBuffer *buffer;
+    bool mapped;
+};
+
+static PFND3D10DDI_RESOURCEMAP NativeDecoderBufferMap(NativeDevice *device, UINT usage, D3D10_DDI_MAP *type)
+{
+    switch (usage)
+    {
+        case D3D10_DDI_USAGE_STAGING: *type = D3D10_DDI_MAP_WRITE; return device->functions.pfnStagingResourceMap;
+        case D3D10_DDI_USAGE_DYNAMIC: *type = D3D10_DDI_MAP_WRITE_DISCARD; return device->functions.pfnDynamicResourceMapDiscard;
+        default: *type = D3D10_DDI_MAP_WRITE; return device->functions.pfnResourceMap;
+    }
+}
+
+static PFND3D10DDI_RESOURCEUNMAP NativeDecoderBufferUnmap(NativeDevice *device, UINT usage)
+{
+    switch (usage)
+    {
+        case D3D10_DDI_USAGE_STAGING: return device->functions.pfnStagingResourceUnmap;
+        case D3D10_DDI_USAGE_DYNAMIC: return device->functions.pfnDynamicResourceUnmap;
+        default: return device->functions.pfnResourceUnmap;
+    }
+}
+
+/* A decoder of the driver with the buffers it decodes from. */
 class NativeVideoDecoder : public NativeChild<ID3D11VideoDecoder, &IID_ID3D11VideoDecoder>
 {
 public:
@@ -128,13 +156,32 @@ public:
     D3D11_VIDEO_DECODER_CONFIG config = {};
     D3D11_1DDI_HDECODE handle = {};
     bool created = false;
+    NativeDecoderBuffer buffers[16] = {};
+    UINT buffer_count = 0;
     explicit NativeVideoDecoder(NativeDevice *d) : NativeChild(d) {}
     ~NativeVideoDecoder()
     {
         NativeLock guard(device);
+        for (UINT i = 0; i < buffer_count; i++)
+        {
+            if (!buffers[i].buffer) continue;
+            if (buffers[i].mapped)
+            {
+                PFND3D10DDI_RESOURCEUNMAP unmap = NativeDecoderBufferUnmap(device, buffers[i].info.Usage);
+                if (unmap) unmap(device->driver_device, buffers[i].buffer->handle, 0);
+            }
+            buffers[i].buffer->Release();
+        }
         if (created) device->video_functions.pfnDestroyVideoDecoder(device->driver_device, handle);
         HeapFree(GetProcessHeap(), 0, handle.pDrvPrivate);
     }
+    NativeDecoderBuffer *Buffer(UINT type)
+    {
+        for (UINT i = 0; i < buffer_count; i++)
+            if (buffers[i].info.Type == type && buffers[i].buffer) return &buffers[i];
+        return NULL;
+    }
+    HRESULT CreateBuffers();
     HRESULT STDMETHODCALLTYPE GetCreationParameters(D3D11_VIDEO_DECODER_DESC *out_desc,
             D3D11_VIDEO_DECODER_CONFIG *out_config) override
     {
@@ -216,6 +263,12 @@ HRESULT STDMETHODCALLTYPE NativeVideoDevice::CreateVideoDecoder(const D3D11_VIDE
         return hr;
     }
     object->created = true;
+    if (FAILED(hr = object->CreateBuffers()))
+    {
+        WARN("Could not create the decoder buffers, hr %#lx.\n", hr);
+        object->Release();
+        return hr;
+    }
     *decoder = object;
     return S_OK;
 }
@@ -331,4 +384,181 @@ HRESULT STDMETHODCALLTYPE NativeVideoDevice::SetPrivateData(REFGUID guid, UINT s
 HRESULT STDMETHODCALLTYPE NativeVideoDevice::SetPrivateDataInterface(REFGUID guid, const IUnknown *data)
 {
     return device->SetPrivateDataInterface(guid, data);
+}
+
+/* The driver says which buffers a decoder of this description uses, their size and usage; the
+   runtime creates them as buffers bound for decoding. */
+HRESULT NativeVideoDecoder::CreateBuffers()
+{
+    const D3D11_1DDI_VIDEODEVICEFUNCS &video = device->video_functions;
+    const D3D11_1DDI_VIDEO_DECODER_DESC *ddi_desc = reinterpret_cast<const D3D11_1DDI_VIDEO_DECODER_DESC *>(&desc);
+    UINT count = 0;
+
+    if (!video.pfnGetVideoDecoderBufferTypeCount || !video.pfnGetVideoDecoderBufferInfo) return S_OK;
+    device->BeginCall();
+    video.pfnGetVideoDecoderBufferTypeCount(device->driver_device, ddi_desc, &count);
+    if (FAILED(device->operation_error)) return device->operation_error;
+    if (count > ARRAY_SIZE(buffers)) count = ARRAY_SIZE(buffers);
+    for (UINT i = 0; i < count; i++)
+    {
+        D3D11_1DDI_VIDEO_DECODER_BUFFER_INFO info = {};
+
+        device->BeginCall();
+        video.pfnGetVideoDecoderBufferInfo(device->driver_device, ddi_desc, i, &info);
+        if (FAILED(device->operation_error)) return device->operation_error;
+        if (!info.Size || Buffer(info.Type)) continue;
+
+        NativeBuffer *buffer = new NativeBuffer(device);
+        if (!buffer) return E_OUTOFMEMORY;
+        if (!buffer->runtime_handle.handle) { buffer->Release(); return E_OUTOFMEMORY; }
+        buffer->desc.ByteWidth = info.Size;
+        buffer->desc.Usage = static_cast<D3D11_USAGE>(info.Usage);
+        buffer->desc.BindFlags = D3D11_BIND_DECODER;
+        buffer->desc.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+
+        D3D10DDI_MIPINFO mip = {info.Size, 1, 1, info.Size, 1, 1};
+        D3D11DDIARG_CREATERESOURCE args = {};
+        args.pMipInfoList = &mip;
+        args.ResourceDimension = D3D10DDIRESOURCE_BUFFER;
+        args.Usage = info.Usage;
+        args.BindFlags = D3D11_BIND_DECODER;
+        args.MapFlags = D3D11_CPU_ACCESS_WRITE >> 16;
+        args.Format = DXGI_FORMAT_UNKNOWN;
+        args.SampleDesc.Count = 1;
+        args.MipLevels = args.ArraySize = 1;
+        args.DecoderBufferType = info.Type;
+        SIZE_T size = device->functions.pfnCalcPrivateResourceSize(device->driver_device, &args);
+        buffer->handle.pDrvPrivate = HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, size ? size : 1);
+        if (!buffer->handle.pDrvPrivate) { buffer->Release(); return E_OUTOFMEMORY; }
+        device->BeginCall();
+        device->functions.pfnCreateResource(device->driver_device, &args, buffer->handle, buffer->runtime_handle);
+        if (FAILED(device->operation_error)) { HRESULT hr = device->operation_error; buffer->Release(); return hr; }
+        buffer->created = true;
+        buffers[buffer_count].info = info;
+        buffers[buffer_count].buffer = buffer;
+        buffers[buffer_count].mapped = false;
+        buffer_count++;
+        TRACE("Decoder buffer type %u size %u usage %u.\n", info.Type, info.Size, info.Usage);
+    }
+    return S_OK;
+}
+
+static NativeVideoDecoder *NativeDecoderOf(ID3D11VideoDecoder *decoder, NativeDevice *device)
+{
+    if (!decoder) return NULL;
+    NativeVideoDecoder *object = static_cast<NativeVideoDecoder *>(decoder);
+    return object->device == device ? object : NULL;
+}
+
+HRESULT STDMETHODCALLTYPE NativeContext::GetDecoderBuffer(ID3D11VideoDecoder *decoder,
+        D3D11_VIDEO_DECODER_BUFFER_TYPE type, UINT *size, void **data)
+{
+    NativeVideoDecoder *object = NativeDecoderOf(decoder, device);
+    D3D10_DDI_MAP map_type;
+
+    if (!object || !size || !data) return E_INVALIDARG;
+    NativeLock guard(device);
+    /* The API buffer types are the DDI ones minus one */
+    NativeDecoderBuffer *buffer = object->Buffer(type + 1);
+    if (!buffer || buffer->mapped) return E_INVALIDARG;
+    PFND3D10DDI_RESOURCEMAP map = NativeDecoderBufferMap(device, buffer->info.Usage, &map_type);
+    if (!map) return E_NOTIMPL;
+    D3D10DDI_MAPPED_SUBRESOURCE mapped = {};
+    device->BeginCall();
+    map(device->driver_device, buffer->buffer->handle, 0, map_type, 0, &mapped);
+    if (FAILED(device->operation_error)) return device->operation_error;
+    if (!mapped.pData) return E_FAIL;
+    buffer->mapped = true;
+    *data = mapped.pData;
+    *size = buffer->info.Size;
+    return S_OK;
+}
+
+HRESULT STDMETHODCALLTYPE NativeContext::ReleaseDecoderBuffer(ID3D11VideoDecoder *decoder,
+        D3D11_VIDEO_DECODER_BUFFER_TYPE type)
+{
+    NativeVideoDecoder *object = NativeDecoderOf(decoder, device);
+
+    if (!object) return E_INVALIDARG;
+    NativeLock guard(device);
+    NativeDecoderBuffer *buffer = object->Buffer(type + 1);
+    if (!buffer || !buffer->mapped) return E_INVALIDARG;
+    PFND3D10DDI_RESOURCEUNMAP unmap = NativeDecoderBufferUnmap(device, buffer->info.Usage);
+    if (!unmap) return E_NOTIMPL;
+    device->BeginCall();
+    unmap(device->driver_device, buffer->buffer->handle, 0);
+    buffer->mapped = false;
+    return device->operation_error;
+}
+
+HRESULT STDMETHODCALLTYPE NativeContext::DecoderBeginFrame(ID3D11VideoDecoder *decoder,
+        ID3D11VideoDecoderOutputView *view, UINT key_size, const void *key)
+{
+    NativeVideoDecoder *object = NativeDecoderOf(decoder, device);
+
+    if (!object || !view || (key_size && !key)) return E_INVALIDARG;
+    if (!device->video_functions.pfnVideoDecoderBeginFrame) return E_NOTIMPL;
+    NativeVideoDecoderOutputView *target = static_cast<NativeVideoDecoderOutputView *>(view);
+    if (target->device != device) return E_INVALIDARG;
+    NativeLock guard(device);
+    D3D11_1DDIARG_VIDEODECODERBEGINFRAME args = {};
+    args.hOutputView = target->handle;
+    args.pContentKey = key;
+    args.ContentKeySize = key_size;
+    device->BeginCall();
+    HRESULT hr = device->video_functions.pfnVideoDecoderBeginFrame(device->driver_device, object->handle, &args);
+    return FAILED(hr) ? hr : device->operation_error;
+}
+
+HRESULT STDMETHODCALLTYPE NativeContext::DecoderEndFrame(ID3D11VideoDecoder *decoder)
+{
+    NativeVideoDecoder *object = NativeDecoderOf(decoder, device);
+
+    if (!object) return E_INVALIDARG;
+    if (!device->video_functions.pfnVideoDecoderEndFrame) return E_NOTIMPL;
+    NativeLock guard(device);
+    device->BeginCall();
+    device->video_functions.pfnVideoDecoderEndFrame(device->driver_device, object->handle);
+    return device->operation_error;
+}
+
+/* Each description names a buffer by its type; the caller must have released it first. */
+HRESULT STDMETHODCALLTYPE NativeContext::SubmitDecoderBuffers(ID3D11VideoDecoder *decoder, UINT count,
+        const D3D11_VIDEO_DECODER_BUFFER_DESC *descs)
+{
+    NativeVideoDecoder *object = NativeDecoderOf(decoder, device);
+    D3D11_1DDI_VIDEO_DECODER_BUFFER_DESC ddi[16];
+
+    if (!object || !count || !descs || count > ARRAY_SIZE(ddi)) return E_INVALIDARG;
+    if (!device->video_functions.pfnVideoDecoderSubmitBuffers) return E_NOTIMPL;
+    NativeLock guard(device);
+    for (UINT i = 0; i < count; i++)
+    {
+        const D3D11_VIDEO_DECODER_BUFFER_DESC &in = descs[i];
+        NativeDecoderBuffer *buffer = object->Buffer(in.BufferType + 1);
+
+        if (!buffer || buffer->mapped || in.DataOffset > buffer->info.Size
+                || in.DataSize > buffer->info.Size - in.DataOffset) return E_INVALIDARG;
+        ZeroMemory(&ddi[i], sizeof(ddi[i]));
+        ddi[i].hResource = buffer->buffer->handle;
+        ddi[i].BufferType = static_cast<D3D11_1DDI_VIDEO_DECODER_BUFFER_TYPE>(in.BufferType + 1);
+        ddi[i].BufferIndex = in.BufferIndex;
+        ddi[i].DataOffset = in.DataOffset;
+        ddi[i].DataSize = in.DataSize;
+        ddi[i].FirstMBaddress = in.FirstMBaddress;
+        ddi[i].NumMBsInBuffer = in.NumMBsInBuffer;
+        ddi[i].Width = in.Width;
+        ddi[i].Height = in.Height;
+        ddi[i].Stride = in.Stride;
+        ddi[i].ReservedBits = in.ReservedBits;
+        ddi[i].pIV = in.pIV;
+        ddi[i].IVSize = in.IVSize;
+        ddi[i].PartialEncryption = in.PartialEncryption;
+        ddi[i].EncryptedBlockInfo.NumEncryptedBytesAtBeginning = in.EncryptedBlockInfo.NumEncryptedBytesAtBeginning;
+        ddi[i].EncryptedBlockInfo.NumBytesInSkipPattern = in.EncryptedBlockInfo.NumBytesInSkipPattern;
+        ddi[i].EncryptedBlockInfo.NumBytesInEncryptPattern = in.EncryptedBlockInfo.NumBytesInEncryptPattern;
+    }
+    device->BeginCall();
+    HRESULT hr = device->video_functions.pfnVideoDecoderSubmitBuffers(device->driver_device, object->handle, count, ddi);
+    return FAILED(hr) ? hr : device->operation_error;
 }

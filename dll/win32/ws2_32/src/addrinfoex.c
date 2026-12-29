@@ -102,6 +102,8 @@ typedef struct _WS_ADDRINFOEX_REQUEST
     LPOVERLAPPED Overlapped;
     LPLOOKUPSERVICE_COMPLETION_ROUTINE CompletionRoutine;
     INT Error;
+    HANDLE Timer;           /* the caller's timeout, a one-shot timer-queue timer */
+    LONG TimerRefDropped;   /* the timer's reference is dropped exactly once */
 } WS_ADDRINFOEX_REQUEST, *PWS_ADDRINFOEX_REQUEST;
 
 #define WS_ADDRINFOEX_PENDING 0
@@ -153,17 +155,36 @@ WsAddrInfoExDereference(IN PWS_ADDRINFOEX_REQUEST Request)
 {
     if (InterlockedDecrement(&Request->RefCount) != 0) return;
 
+    /* the timer has run or will never run: delete it without waiting */
+    if (Request->Timer) DeleteTimerQueueTimer(NULL, Request->Timer, NULL);
     if (Request->Name) HeapFree(WsSockHeap, 0, Request->Name);
     if (Request->ServiceName) HeapFree(WsSockHeap, 0, Request->ServiceName);
     HeapFree(WsSockHeap, 0, Request);
 }
 
+static
+VOID
+WsAddrInfoExDropTimerRef(IN PWS_ADDRINFOEX_REQUEST Request)
+{
+    if (InterlockedExchange(&Request->TimerRefDropped, 1) == 0)
+        WsAddrInfoExDereference(Request);
+}
+
 /* Called once per request, by whichever side won the PENDING -> DONE transition */
 static
 VOID
-WsAddrInfoExDeliver(IN PWS_ADDRINFOEX_REQUEST Request)
+WsAddrInfoExDeliver(IN PWS_ADDRINFOEX_REQUEST Request,
+                    IN BOOL FromTimer)
 {
     LPOVERLAPPED Overlapped = Request->Overlapped;
+
+    /* A timeout that has not fired yet must not fire any more; wait for a callback in progress */
+    if ((Request->Timer) && !(FromTimer))
+    {
+        DeleteTimerQueueTimer(NULL, Request->Timer, INVALID_HANDLE_VALUE);
+        Request->Timer = NULL;
+        WsAddrInfoExDropTimerRef(Request);
+    }
 
     Overlapped->InternalHigh = 0;
     Overlapped->Internal = (ULONG_PTR)(LONG_PTR)Request->Error;
@@ -212,7 +233,7 @@ WsAddrInfoExWorker(IN PVOID Context)
     {
         *Request->ppResult = Result;
         Request->Error = ErrorCode;
-        WsAddrInfoExDeliver(Request);
+        WsAddrInfoExDeliver(Request, FALSE);
     }
     else
     {
@@ -225,6 +246,26 @@ WsAddrInfoExWorker(IN PVOID Context)
 }
 
 static
+VOID
+CALLBACK
+WsAddrInfoExTimeout(IN PVOID Context,
+                    IN BOOLEAN TimerOrWaitFired)
+{
+    PWS_ADDRINFOEX_REQUEST Request = Context;
+
+    UNREFERENCED_PARAMETER(TimerOrWaitFired);
+
+    /* The lookup took longer than the caller allowed: it completes now, its late result is dropped */
+    if (WsAddrInfoExClaim(Request))
+    {
+        *Request->ppResult = NULL;
+        Request->Error = WSAETIMEDOUT;
+        WsAddrInfoExDeliver(Request, TRUE);
+    }
+    WsAddrInfoExDropTimerRef(Request);
+}
+
+static
 INT
 WSAAPI
 GetAddrInfoExAsync(IN PCWSTR pName,
@@ -233,6 +274,7 @@ GetAddrInfoExAsync(IN PCWSTR pName,
                    OUT PADDRINFOEXW *ppResult,
                    IN LPOVERLAPPED lpOverlapped,
                    IN LPLOOKUPSERVICE_COMPLETION_ROUTINE lpCompletionRoutine,
+                   IN DWORD TimeoutMs,
                    OUT LPHANDLE lpHandle)
 {
     PWS_ADDRINFOEX_REQUEST Request;
@@ -274,8 +316,11 @@ GetAddrInfoExAsync(IN PCWSTR pName,
     Request->Overlapped = lpOverlapped;
     Request->CompletionRoutine = lpCompletionRoutine;
     Request->State = WS_ADDRINFOEX_PENDING;
-    /* One reference for the worker, one for the delivery */
-    Request->RefCount = 2;
+    /* One reference for the worker, one for the delivery, one for a timeout timer */
+    Request->RefCount = 3;
+    Request->TimerRefDropped = 0;
+    /* Windows points the overlapped at the caller's result pointer once the call pends */
+    lpOverlapped->Pointer = ppResult;
 
     WsAddrInfoExAcquire();
     if (++WsAddrInfoExNextId == 0) WsAddrInfoExNextId = 1;
@@ -285,6 +330,28 @@ GetAddrInfoExAsync(IN PCWSTR pName,
 
     if (lpHandle) *lpHandle = (HANDLE)(ULONG_PTR)Request->Id;
 
+    if ((TimeoutMs == INFINITE) ||
+        !CreateTimerQueueTimer(&Request->Timer, NULL, WsAddrInfoExTimeout, Request, TimeoutMs, 0, WT_EXECUTEONLYONCE))
+    {
+        /* no timeout, or no timer: the request just runs to its end (a failed timer is reported below) */
+        BOOL TimerFailed = (TimeoutMs != INFINITE);
+
+        Request->Timer = NULL;
+        WsAddrInfoExDropTimerRef(Request);
+        if (TimerFailed)
+        {
+            if (WsAddrInfoExClaim(Request))
+            {
+                if (lpHandle) *lpHandle = NULL;
+                lpOverlapped->Pointer = NULL;
+                lpOverlapped->Internal = WSA_NOT_ENOUGH_MEMORY;
+                WsAddrInfoExDereference(Request);
+                WsAddrInfoExDereference(Request);
+                return WSA_NOT_ENOUGH_MEMORY;
+            }
+        }
+    }
+
     if (!QueueUserWorkItem(WsAddrInfoExWorker, Request, WT_EXECUTELONGFUNCTION))
     {
         /* A cancel may already own the delivery; then the request still completes */
@@ -293,7 +360,14 @@ GetAddrInfoExAsync(IN PCWSTR pName,
             WsAddrInfoExDereference(Request);
             return WSA_IO_PENDING;
         }
+        if (Request->Timer)
+        {
+            DeleteTimerQueueTimer(NULL, Request->Timer, INVALID_HANDLE_VALUE);
+            Request->Timer = NULL;
+            WsAddrInfoExDropTimerRef(Request);
+        }
         if (lpHandle) *lpHandle = NULL;
+        lpOverlapped->Pointer = NULL;
         lpOverlapped->Internal = WSA_NOT_ENOUGH_MEMORY;
         WsAddrInfoExDereference(Request);
         WsAddrInfoExDereference(Request);
@@ -319,6 +393,7 @@ GetAddrInfoExW(IN PCWSTR pName,
     INT ErrorCode;
     ADDRINFOW Hints;
     PADDRINFOW HintsW = NULL;
+    DWORD TimeoutMs = INFINITE;
 
     DPRINT("GetAddrInfoExW: %S, %S, %lu, %p, %p\n", pName, pServiceName, dwNameSpace, ppResult, lpOverlapped);
 
@@ -338,11 +413,31 @@ GetAddrInfoExW(IN PCWSTR pName,
 
     *ppResult = NULL;
 
-    /* A completion routine or a cancel handle is only meaningful for an overlapped request */
+    /* A completion routine or a cancel handle is only meaningful for an overlapped request,
+     * a completion routine needs the handle that can cancel it, and a timeout only applies to an
+     * overlapped request and must not be zero */
     if (((lpCompletionRoutine) || (lpHandle)) && !(lpOverlapped))
     {
         SetLastError(WSAEINVAL);
         return WSAEINVAL;
+    }
+    if ((lpCompletionRoutine) && !(lpHandle))
+    {
+        SetLastError(WSAEINVAL);
+        return WSAEINVAL;
+    }
+    if (timeout)
+    {
+        ULONGLONG Ms;
+
+        if (!(lpOverlapped) || (timeout->tv_sec < 0) || (timeout->tv_usec < 0) ||
+            ((timeout->tv_sec == 0) && (timeout->tv_usec == 0)))
+        {
+            SetLastError(WSAEINVAL);
+            return WSAEINVAL;
+        }
+        Ms = (ULONGLONG)timeout->tv_sec * 1000 + ((ULONGLONG)timeout->tv_usec + 999) / 1000;
+        TimeoutMs = (Ms >= INFINITE) ? (INFINITE - 1) : (DWORD)Ms;
     }
 
     if (((dwNameSpace != NS_ALL) && (dwNameSpace != NS_DNS)) || (lpNspId))
@@ -359,6 +454,12 @@ GetAddrInfoExW(IN PCWSTR pName,
 
     if (hints)
     {
+        /* only the flags, family, socket type and protocol of the hints may be set */
+        if ((hints->ai_addrlen) || (hints->ai_canonname) || (hints->ai_addr) || (hints->ai_next))
+        {
+            SetLastError(WSANO_RECOVERY);
+            return WSANO_RECOVERY;
+        }
         RtlZeroMemory(&Hints, sizeof(Hints));
         Hints.ai_flags = hints->ai_flags;
         Hints.ai_family = hints->ai_family;
@@ -375,6 +476,7 @@ GetAddrInfoExW(IN PCWSTR pName,
                                        ppResult,
                                        lpOverlapped,
                                        lpCompletionRoutine,
+                                       TimeoutMs,
                                        lpHandle);
     }
     else
@@ -457,7 +559,7 @@ GetAddrInfoExCancel(IN LPHANDLE lpHandle)
     }
 
     /* As on Windows, the cancellation completes on the calling thread before we return */
-    WsAddrInfoExDeliver(Request);
+    WsAddrInfoExDeliver(Request, FALSE);
 
     return NO_ERROR;
 }

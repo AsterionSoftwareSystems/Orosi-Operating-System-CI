@@ -46,6 +46,7 @@ static BOOLEAN KdpBootLogStoragePrepared;
 static KEVENT KdpBootLogWake;
 static KEVENT KdpBootLogStopped;
 static volatile BOOLEAN KdpBootLogStopping;
+static volatile BOOLEAN KdpBootLogRawRunning;
 static PUCHAR KdpBootLogRawBuffer;
 static KEVENT KdpBootLogRawWritten;
 
@@ -390,7 +391,11 @@ static VOID NTAPI KdpBootLogThread(_In_ PVOID Context)
                 KdpBootLogPublish();
                 KeSetEvent(&KdpBootLogStopped, IO_NO_INCREMENT, FALSE);
                 if (KdpBootLogPublished != NULL)
+                {
+                    KdpBootLogRawRunning = TRUE;
                     KdpBootLogRawLoop(KdpBootLogPublished);
+                    KdpBootLogRawRunning = FALSE;
+                }
             }
             KeSetEvent(&KdpBootLogStopped, IO_NO_INCREMENT, FALSE);
             PsTerminateSystemThread(STATUS_SUCCESS);
@@ -625,14 +630,15 @@ VOID NTAPI KdShutdownBootLog(VOID)
     }
 }
 
-/* Right before the power request: two passes of the writer that both start after this call, bounded in time */
+/* Right before the power request: the second of two passes of the writer starts after this call, so a whole
+   pass covers what was printed before it. Each wait is bounded in time. */
 VOID NTAPI KdFlushBootLogAtShutdown(VOID)
 {
     LARGE_INTEGER Timeout;
     ULONG Pass;
     PAGED_CODE();
 
-    if (!KdpBootLogStopping || (KdpBootLogRawBuffer == NULL) || (KdpBootLogPublished == NULL))
+    if (!KdpBootLogStopping || !KdpBootLogRawRunning)
         return;
 
     Timeout.QuadPart = -10000LL * KDP_BOOT_LOG_FINAL_TIMEOUT_MS;
@@ -731,6 +737,7 @@ static VOID KdpKeepPreviousBootLog(_In_ PUNICODE_STRING FileName)
         return;
     }
 
+    /* Before the writer thread starts: the trim borrows its buffer */
     KdpTrimPreviousBootLog(FileHandle);
 
     RtlZeroMemory(Buffer, sizeof(Buffer));
@@ -769,6 +776,7 @@ VOID NTAPI KdStartBootLog(VOID)
     if (!NT_SUCCESS(Status))
         return;
 
+    /* Must stay before PsCreateSystemThread below: KdpTrimPreviousBootLog uses the writer's buffer */
     KdpKeepPreviousBootLog(&FileName);
     InitializeObjectAttributes(&ObjectAttributes, &FileName, OBJ_CASE_INSENSITIVE | OBJ_KERNEL_HANDLE, NULL, SeSystemFileSd);
     Status = ZwCreateFile(&KdpBootLogHandle, FILE_READ_DATA | FILE_WRITE_DATA | SYNCHRONIZE, &ObjectAttributes, &IoStatus, NULL, FILE_ATTRIBUTE_NORMAL, FILE_SHARE_READ, FILE_OVERWRITE_IF, FILE_NON_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT | FILE_SEQUENTIAL_ONLY | FILE_WRITE_THROUGH, NULL, 0);

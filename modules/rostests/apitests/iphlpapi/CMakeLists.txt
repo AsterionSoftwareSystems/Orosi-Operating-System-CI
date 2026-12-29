@@ -13,6 +13,7 @@ list(APPEND SOURCE
     InitializeIpInterfaceEntry.c
     IpForwardEntry.c
     IpNetEntry.c
+    IpNetEntry2.c
     IpReleaseRenew.c
     loopback_alias.c
     NetioTables.c

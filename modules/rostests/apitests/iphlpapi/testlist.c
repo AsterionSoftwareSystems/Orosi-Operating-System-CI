@@ -15,6 +15,7 @@ extern void func_icmp_echo(void);
 extern void func_InitializeIpInterfaceEntry(void);
 extern void func_IpForwardEntry(void);
 extern void func_IpNetEntry(void);
+extern void func_IpNetEntry2(void);
 extern void func_IpReleaseRenew(void);
 extern void func_loopback_alias(void);
 extern void func_NetioTables(void);
@@ -39,6 +40,7 @@ const struct test winetest_testlist[] =
     { "InitializeIpInterfaceEntry", func_InitializeIpInterfaceEntry },
     { "IpForwardEntry",             func_IpForwardEntry },
     { "IpNetEntry",                 func_IpNetEntry },
+    { "IpNetEntry2",                func_IpNetEntry2 },
     { "IpReleaseRenew",             func_IpReleaseRenew },
     { "loopback_alias",             func_loopback_alias },
     { "NetioTables",                func_NetioTables },

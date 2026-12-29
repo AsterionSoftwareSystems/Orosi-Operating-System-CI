@@ -1022,7 +1022,8 @@ FwpsQueryConnectionRedirectState0(
 
 /* The connect redirect classify pended: its request stays acquirable and applicable from a worker
    until the connect goes on (as on Windows 11 26100). Without memory the classify ends here, and
-   a later acquire fails. */
+   a later acquire fails. As on Windows, the request a worker acquired is valid only until it
+   completes the classify: it is freed when the connect goes on. */
 VOID
 WfpRedirectKeep(
     _Inout_ PWFP_CONNECT_REDIRECT Redirect,

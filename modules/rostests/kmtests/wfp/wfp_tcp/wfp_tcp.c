@@ -17,6 +17,10 @@
 #include "wfp_tcp.h"
 #include "../wfp_testmode.h"
 
+#ifndef AF_INET
+#define AF_INET 2
+#endif
+
 #define MAX_EVENTS 48
 
 DEFINE_GUID(TEST_SUBLAYER, 0x7c5a6f31, 0x2b4d, 0x4e8a, 0x91, 0x33, 0x5d, 0x0e, 0x61, 0xa2, 0xc4, 0x11);
@@ -82,6 +86,9 @@ static volatile LONG FlowCount;
 static UINT16 ClientPort;
 static UINT64 FlowHandles[2];
 static NDIS_HANDLE OwnListPool, OwnBufferPool;
+static HANDLE InjectionHandle;
+static volatile LONG InjectArmed, Absorbed, SelfSeen, Completed;
+static NTSTATUS InjectStatus[2], CompleteStatus[2];
 
 static
 BOOLEAN
@@ -291,6 +298,102 @@ CloneStreamData(
 static
 VOID
 NTAPI
+InjectComplete(
+    _In_ VOID *Context,
+    _Inout_ NET_BUFFER_LIST *NetBufferList,
+    _In_ BOOLEAN DispatchLevel)
+{
+    LONG Index = (LONG)(ULONG_PTR)Context;
+
+    if (Index >= 0 && Index < (LONG)RTL_NUMBER_OF(CompleteStatus))
+    {
+        CompleteStatus[Index] = NET_BUFFER_LIST_STATUS(NetBufferList);
+    }
+    FwpsDiscardClonedStreamData0(NetBufferList, 0, DispatchLevel);
+    InterlockedIncrement(&Completed);
+}
+
+/* While armed: take "TAKEN001" out of a send stream and "GIVEN001" out of a receive stream, as a
+   proxying callout does (block with no bytes enforced, keep a clone), and inject the clone back
+   into the same stream. Data this handle injected is permitted. TRUE when the classify is decided. */
+static
+BOOLEAN
+TakeForInjection(
+    _In_ const FWPS_INCOMING_METADATA_VALUES0 *Metadata,
+    _Inout_opt_ FWPS_STREAM_CALLOUT_IO_PACKET0 *Packet,
+    _Inout_ FWPS_CLASSIFY_OUT0 *ClassifyOut)
+{
+    FWPS_STREAM_DATA0 *Data = Packet != NULL ? Packet->streamData : NULL;
+    NET_BUFFER_LIST *Clone = NULL;
+    UCHAR Bytes[8];
+    SIZE_T Copied = 0;
+    UINT32 StreamFlags;
+    NTSTATUS Status;
+    LONG Index;
+
+    if (Data == NULL || Data->dataLength != sizeof(Bytes) || Data->netBufferListChain == NULL)
+    {
+        return FALSE;
+    }
+    if (FwpsQueryPacketInjectionState0(InjectionHandle, Data->netBufferListChain, NULL) == FWPS_PACKET_INJECTED_BY_SELF)
+    {
+        InterlockedIncrement(&SelfSeen);
+        ClassifyOut->actionType = FWP_ACTION_PERMIT;
+        return TRUE;
+    }
+    FwpsCopyStreamDataToBuffer0(Data, Bytes, sizeof(Bytes), &Copied);
+    if (Copied != sizeof(Bytes))
+    {
+        return FALSE;
+    }
+    if ((Data->flags & FWPS_STREAM_FLAG_SEND) && RtlEqualMemory(Bytes, "TAKEN001", sizeof(Bytes)))
+    {
+        StreamFlags = FWPS_STREAM_FLAG_SEND;
+    }
+    else if ((Data->flags & FWPS_STREAM_FLAG_RECEIVE) && RtlEqualMemory(Bytes, "GIVEN001", sizeof(Bytes)))
+    {
+        StreamFlags = FWPS_STREAM_FLAG_RECEIVE;
+    }
+    else
+    {
+        return FALSE;
+    }
+    Index = InterlockedIncrement(&Absorbed) - 1;
+    if (Index >= (LONG)RTL_NUMBER_OF(InjectStatus))
+    {
+        return FALSE;
+    }
+
+    ClassifyOut->actionType = FWP_ACTION_BLOCK;
+    ClassifyOut->rights &= ~FWPS_RIGHT_ACTION_WRITE;
+    Packet->countBytesEnforced = 0;
+    Packet->streamAction = FWPS_STREAM_ACTION_NONE;
+    Status = FwpsCloneStreamData0(Data, NULL, NULL, 0, &Clone);
+    if (NT_SUCCESS(Status))
+    {
+        Status = FwpsStreamInjectAsync0(InjectionHandle,
+                                        NULL,
+                                        0,
+                                        Metadata->flowHandle,
+                                        StreamCalloutId,
+                                        FWPS_LAYER_STREAM_V4,
+                                        StreamFlags,
+                                        Clone,
+                                        sizeof(Bytes),
+                                        InjectComplete,
+                                        (HANDLE)(ULONG_PTR)Index);
+        if (!NT_SUCCESS(Status))
+        {
+            FwpsDiscardClonedStreamData0(Clone, 0, KeGetCurrentIrql() == DISPATCH_LEVEL);
+        }
+    }
+    InjectStatus[Index] = Status;
+    return TRUE;
+}
+
+static
+VOID
+NTAPI
 StreamClassify(
     _In_ const FWPS_INCOMING_VALUES0 *Values,
     _In_ const FWPS_INCOMING_METADATA_VALUES0 *Metadata,
@@ -305,6 +408,11 @@ StreamClassify(
     FWPS_STREAM_DATA0 *Data;
 
     UNREFERENCED_PARAMETER(ClassifyContext);
+
+    if (InjectArmed && TakeForInjection(Metadata, Packet, ClassifyOut))
+    {
+        return;
+    }
 
     if (Event != NULL)
     {
@@ -384,6 +492,7 @@ AddFilter(
     _In_ const GUID *LayerKey,
     _In_ const GUID *CalloutKey,
     _In_opt_ const GUID *PortField,
+    _In_ FWP_ACTION_TYPE Action,
     _In_ UINT64 Context)
 {
     FWPM_FILTER_CONDITION0 Conditions[2];
@@ -395,7 +504,7 @@ AddFilter(
     Filter.layerKey = *LayerKey;
     Filter.displayData.name = L"LiberNT WFP stream test filter";
     Filter.displayData.description = L"LiberNT WFP stream test filter";
-    Filter.action.type = FWP_ACTION_CALLOUT_INSPECTION;
+    Filter.action.type = Action;
     Filter.action.calloutKey = *CalloutKey;
     Filter.subLayerKey = TEST_SUBLAYER;
     Filter.weight.type = FWP_EMPTY;
@@ -495,6 +604,9 @@ TestSetup(
     OwnBufferPool = NdisAllocateNetBufferPool(NULL, &BufferPool);
     ok(OwnListPool != NULL && OwnBufferPool != NULL, "pools %p %p\n", OwnListPool, OwnBufferPool);
 
+    Status = FwpsInjectionHandleCreate0(AF_INET, FWPS_INJECTION_TYPE_STREAM, &InjectionHandle);
+    ok_eq_hex(Status, STATUS_SUCCESS);
+
     Status = FwpmTransactionBegin0(EngineHandle, 0);
     ok_eq_hex(Status, STATUS_SUCCESS);
 
@@ -511,11 +623,12 @@ TestSetup(
     Status = AddCallout(DeviceObject, &TEST_STREAM_CALLOUT, &FWPM_LAYER_STREAM_V4, StreamClassify, TRUE, &StreamCalloutId);
     ok_eq_hex(Status, STATUS_SUCCESS);
 
-    Status = AddFilter(&FWPM_LAYER_ALE_FLOW_ESTABLISHED_V4, &TEST_FLOW_CALLOUT, &FWPM_CONDITION_IP_REMOTE_PORT, 1);
+    Status = AddFilter(&FWPM_LAYER_ALE_FLOW_ESTABLISHED_V4, &TEST_FLOW_CALLOUT, &FWPM_CONDITION_IP_REMOTE_PORT, FWP_ACTION_CALLOUT_INSPECTION, 1);
     ok_eq_hex(Status, STATUS_SUCCESS);
-    Status = AddFilter(&FWPM_LAYER_ALE_FLOW_ESTABLISHED_V4, &TEST_FLOW_CALLOUT, &FWPM_CONDITION_IP_LOCAL_PORT, 2);
+    Status = AddFilter(&FWPM_LAYER_ALE_FLOW_ESTABLISHED_V4, &TEST_FLOW_CALLOUT, &FWPM_CONDITION_IP_LOCAL_PORT, FWP_ACTION_CALLOUT_INSPECTION, 2);
     ok_eq_hex(Status, STATUS_SUCCESS);
-    Status = AddFilter(&FWPM_LAYER_STREAM_V4, &TEST_STREAM_CALLOUT, NULL, 3);
+    /* terminating: the callout takes data out of the stream when the test arms it */
+    Status = AddFilter(&FWPM_LAYER_STREAM_V4, &TEST_STREAM_CALLOUT, NULL, FWP_ACTION_CALLOUT_TERMINATING, 3);
     ok_eq_hex(Status, STATUS_SUCCESS);
 
     Status = FwpmTransactionCommit0(EngineHandle);
@@ -553,7 +666,8 @@ CheckCommon(
     ok(Event->FlowHandle != 0 && Event->Compartment == 1,
        "%s[%ld]: flow %I64x compartment %lu\n", Phase, Index, Event->FlowHandle, Event->Compartment);
     ok(Event->Irql <= DISPATCH_LEVEL, "%s[%ld]: IRQL %u\n", Phase, Index, Event->Irql);
-    ok(Event->FilterContext == FilterContext && Event->FilterAction == FWP_ACTION_CALLOUT_INSPECTION,
+    ok(Event->FilterContext == FilterContext &&
+       Event->FilterAction == (FilterContext == 3 ? FWP_ACTION_CALLOUT_TERMINATING : FWP_ACTION_CALLOUT_INSPECTION),
        "%s[%ld]: filter %I64u action %lx\n", Phase, Index, Event->FilterContext, Event->FilterAction);
     ok(Event->Rights == FWPS_RIGHT_ACTION_WRITE && Event->Action == 0,
        "%s[%ld]: rights %lx action %lx\n", Phase, Index, Event->Rights, Event->Action);
@@ -688,6 +802,38 @@ TestExchanged(VOID)
 
 static
 VOID
+TestArmInject(VOID)
+{
+    EventCount = 0;
+    InterlockedExchange(&InjectArmed, 1);
+}
+
+static
+VOID
+TestInjected(VOID)
+{
+    LARGE_INTEGER Delay;
+    ULONG Tries;
+
+    Delay.QuadPart = -10 * 1000 * 10;
+    for (Tries = 0; Tries < 300 && Completed < 2; Tries++)
+    {
+        KeDelayExecutionThread(KernelMode, FALSE, &Delay);
+    }
+    InterlockedExchange(&InjectArmed, 0);
+    ok_eq_long(Absorbed, 2L);
+    ok_eq_hex(InjectStatus[0], STATUS_SUCCESS);
+    ok_eq_hex(InjectStatus[1], STATUS_SUCCESS);
+    ok_eq_long(Completed, 2L);
+    ok_eq_hex(CompleteStatus[0], STATUS_SUCCESS);
+    ok_eq_hex(CompleteStatus[1], STATUS_SUCCESS);
+    /* whether Windows indicates the injected bytes to the injecting callout again is not measured */
+    trace("injected data indicated again to the injecting callout: %ld times\n", SelfSeen);
+    EventCount = 0;
+}
+
+static
+VOID
 TestShutdown(VOID)
 {
     ok_eq_long(EventCount, 4L);
@@ -724,6 +870,13 @@ TestTeardown(VOID)
     if (EngineHandle == NULL)
     {
         return;
+    }
+
+    if (InjectionHandle != NULL)
+    {
+        Status = FwpsInjectionHandleDestroy0(InjectionHandle);
+        ok_eq_hex(Status, STATUS_SUCCESS);
+        InjectionHandle = NULL;
     }
 
     Status = FwpmEngineClose0(EngineHandle);
@@ -808,6 +961,14 @@ TestMessageHandler(
 
         case IOCTL_WFPTCP_SHUTDOWN:
             TestShutdown();
+            break;
+
+        case IOCTL_WFPTCP_ARM_INJECT:
+            TestArmInject();
+            break;
+
+        case IOCTL_WFPTCP_INJECTED:
+            TestInjected();
             break;
 
         case IOCTL_WFPTCP_CLOSED:

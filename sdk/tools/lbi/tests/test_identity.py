@@ -35,6 +35,8 @@ class IdentityDefinition(unittest.TestCase):
         self.assertIn("${OROSI_VERSION_STR}${OROSI_STAGE_SUFFIX} - ${OROSI_ARCH}", text)
         self.assertIn('"Orosi NT Kernel - ', text)
         self.assertIn("-dirty", text)
+        # a fresh checkout or a touched file must not read as dirty
+        self.assertIn("update-index", text)
         self.assertIn("orosi_build_timestamp(", text)
 
 
@@ -90,6 +92,7 @@ class IdentityConsumers(unittest.TestCase):
         text = read("ntoskrnl/kd/kdinfo.c")
         self.assertIn('"os=Orosi %s\\nidentity=%s\\n', text)
         self.assertIn("OROSI_VERSION_STR, OROSI_KERNEL_IDENTITY_STR", text)
+        self.assertIn("KERNEL_VERSION_COMMIT_HASH OROSI_COMMIT_SUFFIX_STR", text)
 
     def test_sites_use_identity(self):
         for rel in self.SITES:

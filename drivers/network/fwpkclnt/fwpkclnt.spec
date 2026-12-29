@@ -199,7 +199,7 @@
 @ stdcall FwpsDereferenceNetBufferList0(ptr long) netio.FwpsDereferenceNetBufferList0
 @ stub FwpsDereferencevSwitchPacketContext0
 @ stdcall FwpsDiscardClonedStreamData0(ptr long long) netio.FwpsDiscardClonedStreamData0
-@ stub FwpsFlowAbort0
+@ stdcall FwpsFlowAbort0(int64) netio.FwpsFlowAbort0
 @ stdcall FwpsFlowAssociateContext0(int64 long long int64) netio.FwpsFlowAssociateContext0
 @ stdcall FwpsFlowRemoveContext0(int64 long long) netio.FwpsFlowRemoveContext0
 @ stub FwpsForceReclassifyLayer0

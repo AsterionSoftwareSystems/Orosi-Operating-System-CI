@@ -973,3 +973,122 @@ FwpsCopyStreamDataToBuffer0(
     }
     *bytesCopied = Copied;
 }
+
+/* Stream data clones (FwpsCloneStreamData0): one net buffer list holding a copy of the indicated
+   bytes, from the data offset on. A copy, not a reference: a callout that takes data out of the
+   stream keeps the clone after the classify that indicated the data has returned, and the stack
+   frees what it indicated then. The NBL's ProtocolReserved[0] points at the clone that owns the
+   NBL, its MDL and the bytes, so FwpsDiscardClonedStreamData0 refuses an NBL it did not make. */
+
+#define WFP_STREAM_CLONE_MAGIC 0x6e6c4353
+
+typedef struct _WFP_STREAM_CLONE
+{
+    ULONG Magic;
+    PMDL Mdl;
+    PNET_BUFFER_LIST NetBufferList;
+} WFP_STREAM_CLONE, *PWFP_STREAM_CLONE;
+
+NTSTATUS
+NTAPI
+FwpsCloneStreamData0(
+    _Inout_ FWPS_STREAM_DATA0 *calloutStreamData,
+    _In_opt_ NDIS_HANDLE netBufferListPoolHandle,
+    _In_opt_ NDIS_HANDLE netBufferPoolHandle,
+    _In_ ULONG allocateCloneFlags,
+    _Outptr_ NET_BUFFER_LIST **netBufferListChain)
+{
+    PWFP_STREAM_CLONE Clone;
+    NDIS_HANDLE Pool;
+    SIZE_T Length, Copied = 0;
+    PVOID Bytes;
+
+    UNREFERENCED_PARAMETER(netBufferPoolHandle);
+
+    if (netBufferListChain == NULL)
+    {
+        return STATUS_INVALID_PARAMETER;
+    }
+    *netBufferListChain = NULL;
+    /* allocateCloneFlags is reserved and must be zero */
+    if (calloutStreamData == NULL || allocateCloneFlags != 0 || calloutStreamData->dataLength == 0 ||
+        calloutStreamData->dataLength > MAXULONG)
+    {
+        return STATUS_INVALID_PARAMETER;
+    }
+    Pool = netBufferListPoolHandle != NULL ? netBufferListPoolHandle : WfpNblPool;
+    if (Pool == NULL)
+    {
+        return STATUS_INSUFFICIENT_RESOURCES;
+    }
+
+    Length = calloutStreamData->dataLength;
+    Clone = ExAllocatePoolWithTag(NonPagedPoolNx, sizeof(*Clone) + Length, WFP_TAG);
+    if (Clone == NULL)
+    {
+        return STATUS_INSUFFICIENT_RESOURCES;
+    }
+    RtlZeroMemory(Clone, sizeof(*Clone));
+    Bytes = Clone + 1;
+    FwpsCopyStreamDataToBuffer0(calloutStreamData, Bytes, Length, &Copied);
+    if (Copied != Length)
+    {
+        /* the indication describes fewer bytes than it says */
+        ExFreePoolWithTag(Clone, WFP_TAG);
+        return STATUS_INVALID_PARAMETER;
+    }
+
+    Clone->Mdl = IoAllocateMdl(Bytes, (ULONG)Length, FALSE, FALSE, NULL);
+    if (Clone->Mdl == NULL)
+    {
+        ExFreePoolWithTag(Clone, WFP_TAG);
+        return STATUS_INSUFFICIENT_RESOURCES;
+    }
+    MmBuildMdlForNonPagedPool(Clone->Mdl);
+
+    Clone->NetBufferList = NdisAllocateNetBufferAndNetBufferList(Pool, 0, 0, Clone->Mdl, 0, Length);
+    if (Clone->NetBufferList == NULL)
+    {
+        IoFreeMdl(Clone->Mdl);
+        ExFreePoolWithTag(Clone, WFP_TAG);
+        return STATUS_INSUFFICIENT_RESOURCES;
+    }
+    Clone->Magic = WFP_STREAM_CLONE_MAGIC;
+    Clone->NetBufferList->ProtocolReserved[0] = Clone;
+    NET_BUFFER_LIST_NEXT_NBL(Clone->NetBufferList) = NULL;
+
+    *netBufferListChain = Clone->NetBufferList;
+    return STATUS_SUCCESS;
+}
+
+VOID
+NTAPI
+FwpsDiscardClonedStreamData0(
+    _Inout_ NET_BUFFER_LIST *netBufferListChain,
+    _In_ UINT32 allocateCloneFlags,
+    _In_ BOOLEAN dispatchLevel)
+{
+    PNET_BUFFER_LIST NetBufferList, Next;
+    PWFP_STREAM_CLONE Clone;
+
+    UNREFERENCED_PARAMETER(allocateCloneFlags);
+    UNREFERENCED_PARAMETER(dispatchLevel);
+
+    for (NetBufferList = netBufferListChain; NetBufferList != NULL; NetBufferList = Next)
+    {
+        Next = NET_BUFFER_LIST_NEXT_NBL(NetBufferList);
+        Clone = NetBufferList->ProtocolReserved[0];
+        if (Clone == NULL || Clone->Magic != WFP_STREAM_CLONE_MAGIC || Clone->NetBufferList != NetBufferList)
+        {
+            /* not one of ours: a callout bug; leave it rather than free foreign memory */
+            ASSERT(FALSE);
+            continue;
+        }
+        Clone->Magic = 0;
+        NetBufferList->ProtocolReserved[0] = NULL;
+        NET_BUFFER_LIST_NEXT_NBL(NetBufferList) = NULL;
+        NdisFreeNetBufferList(NetBufferList);
+        IoFreeMdl(Clone->Mdl);
+        ExFreePoolWithTag(Clone, WFP_TAG);
+    }
+}

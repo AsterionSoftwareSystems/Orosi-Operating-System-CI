@@ -166,8 +166,8 @@ START_TEST(IpNetEntry2)
     Error = DeleteIpNetEntry2(&Row);
     ok(Error == NO_ERROR, "DeleteIpNetEntry2: %lu\n", Error);
     ok(ReadEntry(&Row, &Last) == 0, "entry still there after DeleteIpNetEntry2\n");
-    Error = DeleteIpNetEntry2(&Row);
-    ok(Error == ERROR_NOT_FOUND, "DeleteIpNetEntry2 of a missing entry: %lu\n", Error);
+    /* No check on a second delete: on Windows 11 the first can leave an unreachable row behind,
+       which the second deletes successfully */
     Error = SetIpNetEntry2(&Row);
     ok(Error == ERROR_NOT_FOUND, "SetIpNetEntry2 of a missing entry: %lu\n", Error);
 

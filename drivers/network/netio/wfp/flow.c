@@ -7,6 +7,9 @@
 
 #include "wfp.h"
 
+#define NDEBUG
+#include <reactos/debug.h>
+
 #define WFP_COMPARTMENT_ID 1
 #define WFP_ADDRESS_TYPE_UNICAST 1
 
@@ -1641,7 +1644,11 @@ WfpRedirectResume(
     {
         Go = FALSE;
     }
-    else if (CanRedirect && Kept->Applied && Kept->Remote.ss_family == AF_INET)
+    else if (Kept->Applied && !CanRedirect)
+    {
+        DPRINT("WFP: connect redirect after a pend not applied: the caller cannot redirect\n");
+    }
+    else if (Kept->Applied && Kept->Remote.ss_family == AF_INET)
     {
         SOCKADDR_IN *Address = (SOCKADDR_IN *)&Kept->Remote;
 

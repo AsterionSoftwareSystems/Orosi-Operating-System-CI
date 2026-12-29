@@ -39,12 +39,14 @@ typedef struct _NMR_MODULE
     PVOID Context;
     LIST_ENTRY Bindings;
     ULONG BindingCount;
+    LONG References;            /* the owner until its wait returns, and a signaller inside KeSetEvent */
     KEVENT Deregistered;
 } NMR_MODULE, *PNMR_MODULE;
 
 typedef enum _NMR_BINDING_STATE
 {
     NmrBindingOffered,  /* ClientAttachProvider is running */
+    NmrBindingAttaching, /* NmrClientAttachProvider is asking the provider */
     NmrBindingAttached,
     NmrBindingDetaching,
 } NMR_BINDING_STATE;
@@ -108,6 +110,25 @@ NmrSameNpi(PNMR_MODULE A, PNMR_MODULE B)
     return Ia->NpiId && Ib->NpiId && RtlEqualMemory(Ia->NpiId, Ib->NpiId, sizeof(NPIID));
 }
 
+static VOID
+NmrModuleRelease(PNMR_MODULE Module)
+{
+    if (InterlockedDecrement(&Module->References) == 0)
+    {
+        Module->Magic = 0;
+        ExFreePoolWithTag(Module, NMR_TAG);
+    }
+}
+
+/* The module's last binding is gone: wake its deregistration wait. The reference taken under the
+ * lock keeps the module alive until KeSetEvent has returned, whatever the waiter does meanwhile. */
+static VOID
+NmrSignalDeregistered(PNMR_MODULE Module)
+{
+    KeSetEvent(&Module->Deregistered, IO_NO_INCREMENT, FALSE);
+    NmrModuleRelease(Module);
+}
+
 /* Called with NmrLock held: the binding leaves both modules; returns the modules whose
  * deregistration this completes (NULL otherwise). */
 static VOID
@@ -119,6 +140,10 @@ NmrUnlinkBindingLocked(PNMR_BINDING Binding, PNMR_MODULE *DoneClient, PNMR_MODUL
     RemoveEntryList(&Binding->ProviderLink);
     *DoneClient = (--C->BindingCount == 0 && C->Deregistering) ? C : NULL;
     *DoneProvider = (--P->BindingCount == 0 && P->Deregistering) ? P : NULL;
+    if (*DoneClient)
+        InterlockedIncrement(&C->References);
+    if (*DoneProvider)
+        InterlockedIncrement(&P->References);
 }
 
 static VOID
@@ -141,9 +166,9 @@ NmrFinishBinding(PNMR_BINDING Binding, BOOLEAN RunCleanup)
     Binding->Magic = 0;
     ExFreePoolWithTag(Binding, NMR_TAG);
     if (DoneClient)
-        KeSetEvent(&DoneClient->Deregistered, IO_NO_INCREMENT, FALSE);
+        NmrSignalDeregistered(DoneClient);
     if (DoneProvider)
-        KeSetEvent(&DoneProvider->Deregistered, IO_NO_INCREMENT, FALSE);
+        NmrSignalDeregistered(DoneProvider);
 }
 
 static VOID NTAPI
@@ -257,6 +282,7 @@ NmrRegister(BOOLEAN IsProvider, PVOID Characteristics, PVOID Context, PHANDLE Ha
         Module->Provider = Characteristics;
     else
         Module->Client = Characteristics;
+    Module->References = 1;
     InitializeListHead(&Module->Bindings);
     KeInitializeEvent(&Module->Deregistered, NotificationEvent, FALSE);
 
@@ -363,7 +389,7 @@ NmrDeregister(HANDLE Handle, BOOLEAN IsProvider)
                 Binding = B;
                 break;
             }
-            if (B->State == NmrBindingOffered)
+            if (B->State == NmrBindingOffered || B->State == NmrBindingAttaching)
                 B->DetachQueued = TRUE;
         }
         if (!Binding)
@@ -374,10 +400,12 @@ NmrDeregister(HANDLE Handle, BOOLEAN IsProvider)
         KeAcquireSpinLock(&NmrLock, &OldIrql);
     }
     Done = (Module->BindingCount == 0);
+    if (Done)
+        InterlockedIncrement(&Module->References);
     KeReleaseSpinLock(&NmrLock, OldIrql);
     if (Done)
     {
-        KeSetEvent(&Module->Deregistered, IO_NO_INCREMENT, FALSE);
+        NmrSignalDeregistered(Module);
         return STATUS_SUCCESS;
     }
     return STATUS_PENDING;
@@ -391,8 +419,7 @@ NmrWaitDeregister(HANDLE Handle, BOOLEAN IsProvider)
     if (!Module || Module->Magic != NMR_MODULE_MAGIC || Module->IsProvider != IsProvider || !Module->Deregistering)
         return STATUS_INVALID_HANDLE;
     KeWaitForSingleObject(&Module->Deregistered, Executive, KernelMode, FALSE, NULL);
-    Module->Magic = 0;
-    ExFreePoolWithTag(Module, NMR_TAG);
+    NmrModuleRelease(Module);
     return STATUS_SUCCESS;
 }
 
@@ -401,6 +428,8 @@ NmrDetachComplete(HANDLE BindingHandle, BOOLEAN ClientSide)
 {
     PNMR_BINDING Binding = (PNMR_BINDING)BindingHandle;
 
+    /* A second completion of the same detach is caller misuse: the binding may already be freed, so
+     * the checks below only catch the cases where it is not; they log and change nothing. */
     if (!Binding || Binding->Magic != NMR_BINDING_MAGIC || Binding->State != NmrBindingDetaching ||
         (ClientSide ? Binding->ClientDetached : Binding->ProviderDetached))
     {
@@ -483,17 +512,29 @@ NmrClientAttachProvider(
         return STATUS_INVALID_PARAMETER;
     *ProviderBindingContext = NULL;
     *ProviderDispatch = NULL;
-    /* only from inside ClientAttachProvider, once per offer */
-    if (!Binding || Binding->Magic != NMR_BINDING_MAGIC || Binding->State != NmrBindingOffered ||
-        Binding->ClientBindingContext || Binding->ProviderBindingContext)
+    /* only from inside ClientAttachProvider, once per offer (a client may pass a NULL context, so
+     * the state, moved under the lock, is what makes a second or concurrent call fail) */
+    if (!Binding || Binding->Magic != NMR_BINDING_MAGIC)
         return STATUS_INVALID_DEVICE_STATE;
+    KeAcquireSpinLock(&NmrLock, &OldIrql);
+    if (Binding->State != NmrBindingOffered)
+    {
+        KeReleaseSpinLock(&NmrLock, OldIrql);
+        return STATUS_INVALID_DEVICE_STATE;
+    }
+    Binding->State = NmrBindingAttaching;
+    KeReleaseSpinLock(&NmrLock, OldIrql);
     P = Binding->ProviderModule;
     Status = P->Provider->ProviderAttachClient(NmrBindingHandle, P->Context,
                                                &Binding->ClientModule->Client->ClientRegistrationInstance,
                                                ClientBindingContext, ClientDispatch, &Pbc, &Pd);
-    if (!NT_SUCCESS(Status))
-        return Status;
     KeAcquireSpinLock(&NmrLock, &OldIrql);
+    if (!NT_SUCCESS(Status))
+    {
+        Binding->State = NmrBindingOffered;
+        KeReleaseSpinLock(&NmrLock, OldIrql);
+        return Status;
+    }
     Binding->ClientBindingContext = ClientBindingContext;
     Binding->ProviderBindingContext = Pbc;
     Binding->State = NmrBindingAttached;

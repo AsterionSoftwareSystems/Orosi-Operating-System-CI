@@ -142,6 +142,41 @@ static void test_shapes(void)
                                           s->StaticSize ? block : NULL, s->StaticSize);
                 ok(err == ERROR_INSUFFICIENT_BUFFER, "get with a smaller dynamic size: %lu\n", err);
             }
+            /* The static section follows the same rule as the dynamic one */
+            if (s->StaticSize)
+            {
+                err = NsiGetAllParameters(1, s->Module, s->Table, keyptr, s->KeySize,
+                                          s->RwSize ? block : NULL, s->RwSize,
+                                          s->DynamicSize ? block : NULL, s->DynamicSize,
+                                          over, s->StaticSize + 4);
+                ok(err == ERROR_SUCCESS, "get with a larger static size: %lu\n", err);
+                if (s->StaticSize > 4)
+                {
+                    err = NsiGetAllParameters(1, s->Module, s->Table, keyptr, s->KeySize,
+                                              s->RwSize ? block : NULL, s->RwSize,
+                                              s->DynamicSize ? block : NULL, s->DynamicSize,
+                                              block, s->StaticSize - 4);
+                    ok(err == ERROR_INSUFFICIENT_BUFFER, "get with a smaller static size: %lu\n", err);
+                }
+            }
+            /* The read-write section must match the row exactly, and any other size is refused with
+               the length error, a larger one as well as a smaller one */
+            if (s->RwSize)
+            {
+                err = NsiGetAllParameters(1, s->Module, s->Table, keyptr, s->KeySize,
+                                          over, s->RwSize + 4,
+                                          s->DynamicSize ? block : NULL, s->DynamicSize,
+                                          s->StaticSize ? block : NULL, s->StaticSize);
+                ok(err == ERROR_INSUFFICIENT_BUFFER, "get with a larger rw size: %lu\n", err);
+                if (s->RwSize > 4)
+                {
+                    err = NsiGetAllParameters(1, s->Module, s->Table, keyptr, s->KeySize,
+                                              block, s->RwSize - 4,
+                                              s->DynamicSize ? block : NULL, s->DynamicSize,
+                                              s->StaticSize ? block : NULL, s->StaticSize);
+                    ok(err == ERROR_INSUFFICIENT_BUFFER, "get with a smaller rw size: %lu\n", err);
+                }
+            }
         }
         winetest_pop_context();
     }

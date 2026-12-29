@@ -70,6 +70,7 @@ typedef struct _WX_DEVICE
     WX_TLV PhyTlv;
     FAST_MUTEX EngineMutex;
     EX_RUNDOWN_REF EngineRundown;
+    BOOLEAN EngineRundownComplete;
     PVOID volatile Engine;
     BOOLEAN EngineFailed;
     NETADAPTER_INIT *CreatingAdapterInit;
@@ -581,6 +582,7 @@ WxDestroyEngine(
     PVOID Engine;
 
     ExWaitForRundownProtectionRelease(&Dev->EngineRundown);
+    Dev->EngineRundownComplete = TRUE;
     Engine = InterlockedExchangePointer((PVOID volatile *)&Dev->Engine, NULL);
     if (Engine != NULL)
         NdisWdiEngineDestroy(Engine);
@@ -735,7 +737,12 @@ WxEvtPostPrepareHardware(
     ((PFN_NETADAPTEREXTENSIONINITSETOIDREQUESTPREPROCESSCALLBACK)
         NetFunctions[NetAdapterExtensionInitSetOidRequestPreprocessCallbackTableIndex])(
         NetDriverGlobals, ExtensionInit, WxPreprocessOid);
-    ExReInitializeRundownProtection(&Dev->EngineRundown);
+    /* Only a completed rundown may be reinitialized */
+    if (Dev->EngineRundownComplete)
+    {
+        ExReInitializeRundownProtection(&Dev->EngineRundown);
+        Dev->EngineRundownComplete = FALSE;
+    }
     Dev->EngineFailed = FALSE;
 
     Dev->CreatingAdapterInit = AdapterInit;

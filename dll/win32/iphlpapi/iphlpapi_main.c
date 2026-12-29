@@ -1828,8 +1828,14 @@ static void icmp_stats_ex_to_icmp_stats( MIBICMPSTATS_EX *stats_ex, MIBICMPSTATS
 DWORD WINAPI GetIcmpStatistics( MIB_ICMP *stats )
 {
     MIB_ICMP_EX stats_ex;
-    DWORD err = GetIcmpStatisticsEx( &stats_ex, AF_INET );
+    DWORD err;
 
+    /* The buffer handed to GetIcmpStatisticsEx is a local one, so the check inside it never sees the
+       caller's pointer and this entry point has to make it itself. The three sibling entry points pass
+       the caller's buffer straight through and are covered by the check in their own Ex function. */
+    if (!stats) return ERROR_INVALID_PARAMETER;
+
+    err = GetIcmpStatisticsEx( &stats_ex, AF_INET );
     if (err) return err;
 
     icmp_stats_ex_to_icmp_stats( &stats_ex.icmpInStats, &stats->stats.icmpInStats );

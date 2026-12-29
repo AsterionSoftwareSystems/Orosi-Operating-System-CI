@@ -128,6 +128,12 @@ KdShutdownBootLog(
     VOID
 );
 
+VOID
+NTAPI
+KdFlushBootLogAtShutdown(
+    VOID
+);
+
 BOOLEAN
 NTAPI
 KdShowShutdownLog(

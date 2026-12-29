@@ -15,6 +15,8 @@
 #define KDP_BOOT_LOG_POLL_MS 250
 #define KDP_BOOT_LOG_RESERVE_SIZE (128 * 1024)
 #define KDP_BOOT_LOG_STOP_TIMEOUT_MS 5000
+#define KDP_BOOT_LOG_RAW_POLL_MS 500
+#define KDP_BOOT_LOG_FINAL_TIMEOUT_MS 2000
 
 typedef struct _KDP_BOOT_LOG_STATE
 {
@@ -44,6 +46,8 @@ static BOOLEAN KdpBootLogStoragePrepared;
 static KEVENT KdpBootLogWake;
 static KEVENT KdpBootLogStopped;
 static volatile BOOLEAN KdpBootLogStopping;
+static PUCHAR KdpBootLogRawBuffer;
+static KEVENT KdpBootLogRawWritten;
 
 static ULONG64 KdpBootLogWritten;
 static ULONG64 KdpBootLogPosition;
@@ -219,6 +223,89 @@ static VOID KdpBootLogTrim(VOID)
     KdpBootLogReserveEnd = KdpBootLogWritten;
 }
 
+static NTSTATUS KdpBootLogTranslate(_In_ PRETRIEVAL_POINTERS_BUFFER Extents, _In_ ULONG64 FileOffset, _In_ ULONG Length, _Out_ PULONG64 DiskByteOffset, _Out_ PULONG ContiguousLength);
+
+/* Once the shutdown has closed the log, the output that follows goes straight to the clusters the
+ * file keeps in reserve, through the partition. No file system metadata changes, so the volume the
+ * file system has just marked clean stays clean. Each pass writes everything since the close. */
+static NTSTATUS KdpBootLogWriteTailRaw(_In_ PKDP_BOOT_LOG_STATE State)
+{
+    PIO_STACK_LOCATION Stack;
+    IO_STATUS_BLOCK IoStatus;
+    LARGE_INTEGER Offset;
+    ULONG64 DiskByteOffset;
+    ULONG64 Position;
+    ULONG64 Lost;
+    ULONG Prefix;
+    ULONG Length;
+    ULONG Total;
+    ULONG Done;
+    ULONG Chunk;
+    KEVENT Event;
+    PIRP Irp;
+    NTSTATUS Status;
+
+    if (State->ReserveEnd <= State->Written)
+        return STATUS_DISK_FULL;
+
+    Prefix = (ULONG)(State->Written % KdpBootLogSectorSize);
+    RtlCopyMemory(KdpBootLogRawBuffer, State->Tail, Prefix);
+    Position = State->RingPosition;
+    Length = KdpCopyPrintBufferFrom(&Position, (PCHAR)KdpBootLogRawBuffer + Prefix, (ULONG)min(State->ReserveEnd - State->Written, KDP_BOOT_LOG_RESERVE_SIZE), &Lost);
+    Total = ALIGN_UP_BY(Prefix + Length, KdpBootLogSectorSize);
+    RtlZeroMemory(KdpBootLogRawBuffer + Prefix + Length, Total - Prefix - Length);
+
+    for (Done = 0; Done < Total; Done += Chunk)
+    {
+        Status = KdpBootLogTranslate(State->Extents, State->Written - Prefix + Done, Total - Done, &DiskByteOffset, &Chunk);
+        if (!NT_SUCCESS(Status))
+            return Status;
+
+        Offset.QuadPart = DiskByteOffset - KdpBootLogPartitionOffset.QuadPart;
+        KeInitializeEvent(&Event, NotificationEvent, FALSE);
+        Irp = IoBuildSynchronousFsdRequest(IRP_MJ_WRITE, KdpBootLogDevice, KdpBootLogRawBuffer + Done, Chunk, &Offset, &Event, &IoStatus);
+        if (Irp == NULL)
+            return STATUS_INSUFFICIENT_RESOURCES;
+
+        /* The disk may lose power next: the data must not wait in its cache */
+        Stack = IoGetNextIrpStackLocation(Irp);
+        Stack->Flags |= SL_WRITE_THROUGH | SL_OVERRIDE_VERIFY_VOLUME;
+        Status = IoCallDriver(KdpBootLogDevice, Irp);
+        if (Status == STATUS_PENDING)
+        {
+            KeWaitForSingleObject(&Event, Executive, KernelMode, FALSE, NULL);
+            Status = IoStatus.Status;
+        }
+        if (!NT_SUCCESS(Status))
+            return Status;
+    }
+
+    return STATUS_SUCCESS;
+}
+
+/* Runs until the power goes off, or until the reserve is full */
+static VOID KdpBootLogRawLoop(_In_ PKDP_BOOT_LOG_STATE State)
+{
+    LARGE_INTEGER Interval;
+    NTSTATUS Status;
+    BOOLEAN Reported = FALSE;
+
+    Interval.QuadPart = -10000LL * KDP_BOOT_LOG_RAW_POLL_MS;
+    for (;;)
+    {
+        KeWaitForSingleObject(&KdpBootLogWake, Executive, KernelMode, FALSE, &Interval);
+        Status = KdpBootLogWriteTailRaw(State);
+        KeSetEvent(&KdpBootLogRawWritten, IO_NO_INCREMENT, FALSE);
+        if (Status == STATUS_DISK_FULL)
+            return;
+        if (!NT_SUCCESS(Status) && !Reported)
+        {
+            DPRINT1("KD: The boot log after the shutdown is not written (0x%08lx)\n", Status);
+            Reported = TRUE;
+        }
+    }
+}
+
 static VOID NTAPI KdpBootLogThread(_In_ PVOID Context)
 {
     IO_STATUS_BLOCK IoStatus;
@@ -231,6 +318,7 @@ static VOID NTAPI KdpBootLogThread(_In_ PVOID Context)
     BOOLEAN Dirty = FALSE;
     BOOLEAN Trimmed = FALSE;
     BOOLEAN First = TRUE;
+    BOOLEAN Raw = FALSE;
 
     UNREFERENCED_PARAMETER(Context);
 
@@ -266,7 +354,11 @@ static VOID NTAPI KdpBootLogThread(_In_ PVOID Context)
         {
             if (!Trimmed)
             {
-                if (KdpBootLogDevice != NULL)
+                /* With a place for the rest of the shutdown, the reserve stays: the next start
+                   trims the zeroes the shutdown did not fill (KdpTrimPreviousBootLog) */
+                Raw = (KdpBootLogDevice != NULL) && (KdpBootLogExtents != NULL) && (KdpBootLogRawBuffer != NULL) &&
+                      (KdpBootLogReserveEnd > KdpBootLogWritten);
+                if (!Raw && (KdpBootLogDevice != NULL))
                     KdpBootLogTrim();
                 Trimmed = TRUE;
                 Dirty = TRUE;
@@ -293,6 +385,13 @@ static VOID NTAPI KdpBootLogThread(_In_ PVOID Context)
              * system marks the volume clean (such a late append is exactly what
              * re-dirtied the volume in J30b). KdShutdownBootLog closes the handle
              * once this thread has terminated. */
+            if (Raw && !Dirty)
+            {
+                KdpBootLogPublish();
+                KeSetEvent(&KdpBootLogStopped, IO_NO_INCREMENT, FALSE);
+                if (KdpBootLogPublished != NULL)
+                    KdpBootLogRawLoop(KdpBootLogPublished);
+            }
             KeSetEvent(&KdpBootLogStopped, IO_NO_INCREMENT, FALSE);
             PsTerminateSystemThread(STATUS_SUCCESS);
             return;
@@ -352,6 +451,7 @@ static NTSTATUS KdpBootLogQueryDevice(VOID)
     KdpBootLogCrashBuffer = MmAllocateNonCachedMemory(KDP_BOOT_LOG_RESERVE_SIZE + PAGE_SIZE);
     if (KdpBootLogCrashBuffer == NULL)
         return STATUS_INSUFFICIENT_RESOURCES;
+    KdpBootLogRawBuffer = ExAllocatePoolWithTag(NonPagedPool, KDP_BOOT_LOG_RESERVE_SIZE + PAGE_SIZE, TAG_KDBG);
 
     KdpBootLogPartitionOffset = PartitionInfo.StartingOffset;
     KdpBootLogSectorSize = SizeInfo.BytesPerSector;
@@ -525,6 +625,26 @@ VOID NTAPI KdShutdownBootLog(VOID)
     }
 }
 
+/* Right before the power request: two passes of the writer that both start after this call, bounded in time */
+VOID NTAPI KdFlushBootLogAtShutdown(VOID)
+{
+    LARGE_INTEGER Timeout;
+    ULONG Pass;
+    PAGED_CODE();
+
+    if (!KdpBootLogStopping || (KdpBootLogRawBuffer == NULL) || (KdpBootLogPublished == NULL))
+        return;
+
+    Timeout.QuadPart = -10000LL * KDP_BOOT_LOG_FINAL_TIMEOUT_MS;
+    for (Pass = 0; Pass < 2; Pass++)
+    {
+        KeClearEvent(&KdpBootLogRawWritten);
+        KeSetEvent(&KdpBootLogWake, IO_NO_INCREMENT, FALSE);
+        if (KeWaitForSingleObject(&KdpBootLogRawWritten, Executive, KernelMode, FALSE, &Timeout) != STATUS_SUCCESS)
+            return;
+    }
+}
+
 VOID NTAPI KdInitializeBootLog(_In_ PLOADER_PARAMETER_BLOCK LoaderBlock)
 {
     PAGED_CODE();
@@ -545,6 +665,46 @@ VOID NTAPI KdInitializeBootLog(_In_ PLOADER_PARAMETER_BLOCK LoaderBlock)
     RtlStringCbPrintfA(KdpPreviousBootLogName, sizeof(KdpPreviousBootLogName), "\\ArcName\\%s\\lastboot.prev.log", LoaderBlock->ArcBootDeviceName);
     KeInitializeEvent(&KdpBootLogWake, SynchronizationEvent, FALSE);
     KeInitializeEvent(&KdpBootLogStopped, NotificationEvent, FALSE);
+    KeInitializeEvent(&KdpBootLogRawWritten, NotificationEvent, FALSE);
+}
+
+/* A boot that shut down or crashed leaves zeroes of its reserve after the text */
+static VOID KdpTrimPreviousBootLog(_In_ HANDLE FileHandle)
+{
+    FILE_END_OF_FILE_INFORMATION EndOfFile;
+    FILE_STANDARD_INFORMATION Standard;
+    IO_STATUS_BLOCK IoStatus;
+    LARGE_INTEGER Offset;
+    ULONG64 End;
+    ULONG64 Scanned = 0;
+    ULONG Length;
+    ULONG Index;
+    PAGED_CODE();
+
+    if (!NT_SUCCESS(ZwQueryInformationFile(FileHandle, &IoStatus, &Standard, sizeof(Standard), FileStandardInformation)))
+        return;
+
+    /* The writer thread is not running yet, so its buffer is free */
+    End = Standard.EndOfFile.QuadPart;
+    while ((End > 0) && (Scanned < 4 * KDP_BOOT_LOG_RESERVE_SIZE))
+    {
+        Length = (ULONG)min(End, sizeof(KdpBootLogBuffer));
+        Offset.QuadPart = End - Length;
+        if (!NT_SUCCESS(ZwReadFile(FileHandle, NULL, NULL, NULL, &IoStatus, KdpBootLogBuffer, Length, &Offset, NULL)) ||
+            (IoStatus.Information != Length))
+            break;
+        for (Index = Length; (Index > 0) && (KdpBootLogBuffer[Index - 1] == 0); Index--);
+        End -= Length - Index;
+        Scanned += Length;
+        if (Index != 0)
+            break;
+    }
+
+    if (End != (ULONG64)Standard.EndOfFile.QuadPart)
+    {
+        EndOfFile.EndOfFile.QuadPart = End;
+        ZwSetInformationFile(FileHandle, &IoStatus, &EndOfFile, sizeof(EndOfFile), FileEndOfFileInformation);
+    }
 }
 
 static VOID KdpKeepPreviousBootLog(_In_ PUNICODE_STRING FileName)
@@ -559,7 +719,7 @@ static VOID KdpKeepPreviousBootLog(_In_ PUNICODE_STRING FileName)
     PAGED_CODE();
 
     InitializeObjectAttributes(&ObjectAttributes, FileName, OBJ_CASE_INSENSITIVE | OBJ_KERNEL_HANDLE, NULL, NULL);
-    Status = ZwOpenFile(&FileHandle, DELETE | WRITE_DAC | SYNCHRONIZE, &ObjectAttributes, &IoStatus, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, FILE_NON_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT | FILE_OPEN_REPARSE_POINT);
+    Status = ZwOpenFile(&FileHandle, DELETE | WRITE_DAC | FILE_READ_DATA | FILE_WRITE_DATA | SYNCHRONIZE, &ObjectAttributes, &IoStatus, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, FILE_NON_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT | FILE_OPEN_REPARSE_POINT);
     if (!NT_SUCCESS(Status))
         return;
 
@@ -570,6 +730,8 @@ static VOID KdpKeepPreviousBootLog(_In_ PUNICODE_STRING FileName)
         ZwClose(FileHandle);
         return;
     }
+
+    KdpTrimPreviousBootLog(FileHandle);
 
     RtlZeroMemory(Buffer, sizeof(Buffer));
     Rename->ReplaceIfExists = TRUE;

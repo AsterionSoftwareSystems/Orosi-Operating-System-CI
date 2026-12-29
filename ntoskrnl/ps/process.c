@@ -3924,6 +3924,18 @@ NtOpenProcess(OUT PHANDLE ProcessHandle,
             return Status;
         }
 
+        /* A caller from user mode opens the System process only for limited queries and waits,
+           whatever its privileges */
+        if ((PreviousMode != KernelMode) && (Process == PsInitialSystemProcess) &&
+            ((AccessState.PreviouslyGrantedAccess | AccessState.RemainingDesiredAccess) &
+             ~(PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE)))
+        {
+            SeDeleteAccessState(&AccessState);
+            if (Thread) ObDereferenceObject(Thread);
+            ObDereferenceObject(Process);
+            return STATUS_ACCESS_DENIED;
+        }
+
         /* Open the Process Object */
         Status = ObOpenObjectByPointer(Process,
                                        Attributes,

@@ -124,8 +124,11 @@ static void ipv4_unicast_origin(const NET_LUID *luid, DWORD address, struct nsi_
     GUID guid;
     time_t now;
 
-    rw->preferred_lifetime = ~0u;
-    rw->valid_lifetime = ~0u;
+    /* The lifetimes are deliberately left as the provider reported them. This
+     * overlay exists for what the provider cannot see, which is the DHCP state
+     * in the registry below; the address's own lifetimes are the one thing it
+     * does know, and overwriting them here reported every address as never
+     * expiring however long a lifetime it had been given. */
     rw->prefix_origin = IpPrefixOriginManual;
     rw->suffix_origin = IpSuffixOriginManual;
 

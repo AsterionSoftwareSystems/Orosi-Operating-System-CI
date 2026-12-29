@@ -348,6 +348,9 @@ struct nsi_ip_interface_static
 /* Orosi extension: TCP addresses that are bound but neither listen nor connect (netstat -q),
  * with the nsi_tcp_conn_* layouts; the state is MIB_TCP_STATE_CLOSED */
 #define NSI_TCP_BOUND_TABLE                0x100
+/* Windows 11 26100: SetTcpEntry(MIB_TCP_STATE_DELETE_TCB) writes action 2 here, keyed by a
+ * struct nsi_tcp_conn_key, with no read-write section */
+#define NSI_TCP_CONNECTION_TABLE           0x10
 #endif
 
 struct nsi_tcp_stats_dynamic

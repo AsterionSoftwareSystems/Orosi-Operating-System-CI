@@ -1,0 +1,391 @@
+/*
+ * PROJECT:     LiberNT kernel-mode tests
+ * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
+ * PURPOSE:     Network Module Registrar of netio.sys: attach, detach, cleanup and deregistration
+ * COPYRIGHT:   Copyright 2026 Leeway Open Software
+ *
+ * Only the documented NMR contract is checked: a client and a provider of the same NPI are
+ * offered to each other, the client decides through NmrClientAttachProvider, either side's
+ * deregistration detaches every binding, a pended detach holds the deregistration until it is
+ * completed, the cleanup callbacks run once both sides have detached, and a provider that
+ * comes back is offered again. Whether the attach callback runs inside the register call is
+ * not part of the contract, so the test waits for it instead of assuming it.
+ */
+
+#include <kmt_test.h>
+#include <netioddk.h>
+
+#define NMRT_TIMEOUT_MS 2000
+
+static const NPIID NmrtNpiA = { 0x6d3a1c52, 0x8b1e, 0x4f7a, { 0x9a, 0x51, 0x10, 0x62, 0x30, 0x0a, 0xfd, 0x01 } };
+static const NPIID NmrtNpiB = { 0x6d3a1c52, 0x8b1e, 0x4f7a, { 0x9a, 0x51, 0x10, 0x62, 0x30, 0x0a, 0xfd, 0x02 } };
+
+typedef struct _NMRT_MODULE NMRT_MODULE, *PNMRT_MODULE;
+
+typedef struct _NMRT_BINDING
+{
+    PNMRT_MODULE Module;
+    HANDLE BindingHandle;
+    PVOID PeerBindingContext;
+    CONST VOID *PeerDispatch;
+    NPI_MODULEID PeerModuleId;
+    BOOLEAN Used;
+} NMRT_BINDING, *PNMRT_BINDING;
+
+struct _NMRT_MODULE
+{
+    BOOLEAN IsProvider;
+    NPI_CLIENT_CHARACTERISTICS Client;
+    NPI_PROVIDER_CHARACTERISTICS Provider;
+    NPI_MODULEID ModuleId;
+    HANDLE Handle;
+    ULONG Dispatch[4];
+    BOOLEAN Decline;          /* client: return STATUS_NOINTERFACE without attaching */
+    NTSTATUS RefuseStatus;    /* provider: status ProviderAttachClient returns, success when 0 */
+    BOOLEAN PendDetach;       /* the detach callback returns STATUS_PENDING */
+    NTSTATUS LastAttachStatus;
+    LONG Offered, Attached, Detached, Cleaned;
+    KEVENT AttachEvent, DetachEvent;
+    NMRT_BINDING Bindings[4];
+};
+
+static PNMRT_BINDING NmrtNewBinding(PNMRT_MODULE Module, HANDLE BindingHandle)
+{
+    ULONG i;
+    for (i = 0; i < RTL_NUMBER_OF(Module->Bindings); i++)
+    {
+        if (!Module->Bindings[i].Used)
+        {
+            RtlZeroMemory(&Module->Bindings[i], sizeof(Module->Bindings[i]));
+            Module->Bindings[i].Used = TRUE;
+            Module->Bindings[i].Module = Module;
+            Module->Bindings[i].BindingHandle = BindingHandle;
+            return &Module->Bindings[i];
+        }
+    }
+    return NULL;
+}
+
+static NTSTATUS NTAPI NmrtClientAttach(HANDLE BindingHandle, PVOID ClientContext, PNPI_REGISTRATION_INSTANCE ProviderInstance)
+{
+    PNMRT_MODULE Module = ClientContext;
+    PNMRT_BINDING Binding;
+    PVOID ProviderBindingContext = NULL;
+    CONST VOID *ProviderDispatch = NULL;
+    NTSTATUS Status;
+
+    InterlockedIncrement(&Module->Offered);
+    ok(ProviderInstance != NULL && ProviderInstance->NpiId != NULL, "no provider instance\n");
+    if (Module->Decline)
+    {
+        KeSetEvent(&Module->AttachEvent, IO_NO_INCREMENT, FALSE);
+        return STATUS_NOINTERFACE;
+    }
+    Binding = NmrtNewBinding(Module, BindingHandle);
+    if (!Binding)
+        return STATUS_INSUFFICIENT_RESOURCES;
+    if (ProviderInstance && ProviderInstance->ModuleId)
+        Binding->PeerModuleId = *ProviderInstance->ModuleId;
+    Status = NmrClientAttachProvider(BindingHandle, Binding, Module->Dispatch, &ProviderBindingContext, &ProviderDispatch);
+    Module->LastAttachStatus = Status;
+    if (NT_SUCCESS(Status))
+    {
+        Binding->PeerBindingContext = ProviderBindingContext;
+        Binding->PeerDispatch = ProviderDispatch;
+        InterlockedIncrement(&Module->Attached);
+    }
+    else
+    {
+        Binding->Used = FALSE;
+    }
+    KeSetEvent(&Module->AttachEvent, IO_NO_INCREMENT, FALSE);
+    return Status;
+}
+
+static NTSTATUS NTAPI NmrtProviderAttach(HANDLE BindingHandle, PVOID ProviderContext, PNPI_REGISTRATION_INSTANCE ClientInstance,
+                                        PVOID ClientBindingContext, CONST VOID *ClientDispatch,
+                                        PVOID *ProviderBindingContext, CONST VOID **ProviderDispatch)
+{
+    PNMRT_MODULE Module = ProviderContext;
+    PNMRT_BINDING Binding;
+
+    InterlockedIncrement(&Module->Offered);
+    if (Module->RefuseStatus != STATUS_SUCCESS)
+        return Module->RefuseStatus;
+    Binding = NmrtNewBinding(Module, BindingHandle);
+    if (!Binding)
+        return STATUS_INSUFFICIENT_RESOURCES;
+    Binding->PeerBindingContext = ClientBindingContext;
+    Binding->PeerDispatch = ClientDispatch;
+    if (ClientInstance && ClientInstance->ModuleId)
+        Binding->PeerModuleId = *ClientInstance->ModuleId;
+    *ProviderBindingContext = Binding;
+    *ProviderDispatch = Module->Dispatch;
+    InterlockedIncrement(&Module->Attached);
+    KeSetEvent(&Module->AttachEvent, IO_NO_INCREMENT, FALSE);
+    return STATUS_SUCCESS;
+}
+
+static NTSTATUS NmrtDetach(PVOID BindingContext)
+{
+    PNMRT_BINDING Binding = BindingContext;
+    PNMRT_MODULE Module = Binding->Module;
+
+    InterlockedIncrement(&Module->Detached);
+    KeSetEvent(&Module->DetachEvent, IO_NO_INCREMENT, FALSE);
+    return Module->PendDetach ? STATUS_PENDING : STATUS_SUCCESS;
+}
+
+static NTSTATUS NTAPI NmrtClientDetach(PVOID ClientBindingContext) { return NmrtDetach(ClientBindingContext); }
+static NTSTATUS NTAPI NmrtProviderDetach(PVOID ProviderBindingContext) { return NmrtDetach(ProviderBindingContext); }
+
+static VOID NmrtCleanup(PVOID BindingContext)
+{
+    PNMRT_BINDING Binding = BindingContext;
+    InterlockedIncrement(&Binding->Module->Cleaned);
+    Binding->Used = FALSE;
+}
+
+static VOID NTAPI NmrtClientCleanup(PVOID ClientBindingContext) { NmrtCleanup(ClientBindingContext); }
+static VOID NTAPI NmrtProviderCleanup(PVOID ProviderBindingContext) { NmrtCleanup(ProviderBindingContext); }
+
+static VOID NmrtInit(PNMRT_MODULE Module, BOOLEAN IsProvider, const NPIID *NpiId, UCHAR Tag)
+{
+    PNPI_REGISTRATION_INSTANCE Instance;
+
+    RtlZeroMemory(Module, sizeof(*Module));
+    Module->IsProvider = IsProvider;
+    Module->ModuleId.Length = sizeof(NPI_MODULEID);
+    Module->ModuleId.Type = MIT_GUID;
+    Module->ModuleId.Guid = NmrtNpiA;
+    Module->ModuleId.Guid.Data4[6] = 0xee;
+    Module->ModuleId.Guid.Data4[7] = Tag;
+    Module->Dispatch[0] = 0x4e4d5200 | Tag;
+    KeInitializeEvent(&Module->AttachEvent, SynchronizationEvent, FALSE);
+    KeInitializeEvent(&Module->DetachEvent, SynchronizationEvent, FALSE);
+    if (IsProvider)
+    {
+        Module->Provider.Length = sizeof(Module->Provider);
+        Module->Provider.ProviderAttachClient = NmrtProviderAttach;
+        Module->Provider.ProviderDetachClient = NmrtProviderDetach;
+        Module->Provider.ProviderCleanupBindingContext = NmrtProviderCleanup;
+        Instance = (PNPI_REGISTRATION_INSTANCE)&Module->Provider.ProviderRegistrationInstance;
+    }
+    else
+    {
+        Module->Client.Length = sizeof(Module->Client);
+        Module->Client.ClientAttachProvider = NmrtClientAttach;
+        Module->Client.ClientDetachProvider = NmrtClientDetach;
+        Module->Client.ClientCleanupBindingContext = NmrtClientCleanup;
+        Instance = (PNPI_REGISTRATION_INSTANCE)&Module->Client.ClientRegistrationInstance;
+    }
+    ((NPI_REGISTRATION_INSTANCE *)Instance)->Size = sizeof(NPI_REGISTRATION_INSTANCE);
+    ((NPI_REGISTRATION_INSTANCE *)Instance)->NpiId = (PNPIID)NpiId;
+    ((NPI_REGISTRATION_INSTANCE *)Instance)->ModuleId = &Module->ModuleId;
+}
+
+static NTSTATUS NmrtRegister(PNMRT_MODULE Module)
+{
+    if (Module->IsProvider)
+        return NmrRegisterProvider(&Module->Provider, Module, &Module->Handle);
+    return NmrRegisterClient(&Module->Client, Module, &Module->Handle);
+}
+
+static NTSTATUS NmrtDeregister(PNMRT_MODULE Module)
+{
+    NTSTATUS Status;
+
+    if (Module->IsProvider)
+    {
+        Status = NmrDeregisterProvider(Module->Handle);
+        ok(Status == STATUS_SUCCESS || Status == STATUS_PENDING, "NmrDeregisterProvider: 0x%lx\n", Status);
+        return NmrWaitForProviderDeregisterComplete(Module->Handle);
+    }
+    Status = NmrDeregisterClient(Module->Handle);
+    ok(Status == STATUS_SUCCESS || Status == STATUS_PENDING, "NmrDeregisterClient: 0x%lx\n", Status);
+    return NmrWaitForClientDeregisterComplete(Module->Handle);
+}
+
+static BOOLEAN NmrtWait(PKEVENT Event, ULONG Ms)
+{
+    LARGE_INTEGER Timeout;
+    Timeout.QuadPart = -10000LL * Ms;
+    return KeWaitForSingleObject(Event, Executive, KernelMode, FALSE, &Timeout) == STATUS_SUCCESS;
+}
+
+static VOID NmrtAttachPair(BOOLEAN ProviderFirst, BOOLEAN ProviderLeavesFirst)
+{
+    static NMRT_MODULE Client, Provider;
+    PNMRT_BINDING Cb, Pb;
+
+    NmrtInit(&Client, FALSE, &NmrtNpiA, 1);
+    NmrtInit(&Provider, TRUE, &NmrtNpiA, 2);
+    if (ProviderFirst)
+    {
+        ok_eq_hex(NmrtRegister(&Provider), STATUS_SUCCESS);
+        ok_eq_hex(NmrtRegister(&Client), STATUS_SUCCESS);
+    }
+    else
+    {
+        ok_eq_hex(NmrtRegister(&Client), STATUS_SUCCESS);
+        ok_eq_hex(NmrtRegister(&Provider), STATUS_SUCCESS);
+    }
+    ok(NmrtWait(&Client.AttachEvent, NMRT_TIMEOUT_MS), "client was not offered the provider\n");
+    ok_eq_long(Client.Offered, 1L);
+    ok_eq_long(Provider.Offered, 1L);
+    ok_eq_long(Client.Attached, 1L);
+    ok_eq_long(Provider.Attached, 1L);
+    ok_eq_hex(Client.LastAttachStatus, STATUS_SUCCESS);
+    Cb = &Client.Bindings[0];
+    Pb = &Provider.Bindings[0];
+    ok(Cb->Used && Pb->Used, "binding contexts not kept\n");
+    ok_eq_pointer(Cb->PeerBindingContext, Pb);
+    ok_eq_pointer(Cb->PeerDispatch, Provider.Dispatch);
+    ok_eq_pointer(Pb->PeerBindingContext, Cb);
+    ok_eq_pointer(Pb->PeerDispatch, Client.Dispatch);
+    ok(RtlEqualMemory(&Cb->PeerModuleId.Guid, &Provider.ModuleId.Guid, sizeof(GUID)), "client saw the wrong provider module id\n");
+    ok(RtlEqualMemory(&Pb->PeerModuleId.Guid, &Client.ModuleId.Guid, sizeof(GUID)), "provider saw the wrong client module id\n");
+
+    ok_eq_hex(NmrtDeregister(ProviderLeavesFirst ? &Provider : &Client), STATUS_SUCCESS);
+    ok_eq_long(Client.Detached, 1L);
+    ok_eq_long(Provider.Detached, 1L);
+    ok_eq_long(Client.Cleaned, 1L);
+    ok_eq_long(Provider.Cleaned, 1L);
+    ok_eq_hex(NmrtDeregister(ProviderLeavesFirst ? &Client : &Provider), STATUS_SUCCESS);
+    ok_eq_long(Client.Detached, 1L);
+    ok_eq_long(Provider.Detached, 1L);
+    ok_eq_long(Client.Attached, 1L);
+}
+
+static VOID NmrtNoMatch(VOID)
+{
+    static NMRT_MODULE Client, Provider;
+
+    NmrtInit(&Client, FALSE, &NmrtNpiB, 3);
+    NmrtInit(&Provider, TRUE, &NmrtNpiA, 4);
+    ok_eq_hex(NmrtRegister(&Provider), STATUS_SUCCESS);
+    ok_eq_hex(NmrtRegister(&Client), STATUS_SUCCESS);
+    ok(!NmrtWait(&Client.AttachEvent, 300), "client of another NPI was offered the provider\n");
+    ok_eq_long(Client.Offered, 0L);
+    ok_eq_long(Provider.Offered, 0L);
+    ok_eq_hex(NmrtDeregister(&Client), STATUS_SUCCESS);
+    ok_eq_hex(NmrtDeregister(&Provider), STATUS_SUCCESS);
+    ok_eq_long(Client.Detached + Provider.Detached, 0L);
+}
+
+static VOID NmrtDeclined(BOOLEAN ClientDeclines)
+{
+    static NMRT_MODULE Client, Provider;
+
+    NmrtInit(&Client, FALSE, &NmrtNpiA, 5);
+    NmrtInit(&Provider, TRUE, &NmrtNpiA, 6);
+    Client.Decline = ClientDeclines;
+    Provider.RefuseStatus = ClientDeclines ? STATUS_SUCCESS : STATUS_NOINTERFACE;
+    ok_eq_hex(NmrtRegister(&Provider), STATUS_SUCCESS);
+    ok_eq_hex(NmrtRegister(&Client), STATUS_SUCCESS);
+    ok(NmrtWait(&Client.AttachEvent, NMRT_TIMEOUT_MS), "client was not offered the provider\n");
+    ok_eq_long(Client.Offered, 1L);
+    ok_eq_long(Provider.Offered, ClientDeclines ? 0L : 1L);
+    if (!ClientDeclines)
+        ok_eq_hex(Client.LastAttachStatus, STATUS_NOINTERFACE);
+    ok_eq_long(Client.Attached + Provider.Attached, 0L);
+    ok_eq_hex(NmrtDeregister(&Provider), STATUS_SUCCESS);
+    ok_eq_hex(NmrtDeregister(&Client), STATUS_SUCCESS);
+    ok_eq_long(Client.Detached + Provider.Detached, 0L);
+    ok_eq_long(Client.Cleaned + Provider.Cleaned, 0L);
+}
+
+typedef struct _NMRT_WAITER
+{
+    PNMRT_MODULE Module;
+    NTSTATUS Status;
+    KEVENT Done;
+} NMRT_WAITER;
+
+static VOID NTAPI NmrtWaiterThread(PVOID Context)
+{
+    NMRT_WAITER *Waiter = Context;
+    Waiter->Status = NmrtDeregister(Waiter->Module);
+    KeSetEvent(&Waiter->Done, IO_NO_INCREMENT, FALSE);
+    PsTerminateSystemThread(STATUS_SUCCESS);
+}
+
+static VOID NmrtPendedDetach(VOID)
+{
+    static NMRT_MODULE Client, Provider;
+    static NMRT_WAITER Waiter;
+    HANDLE Thread;
+    NTSTATUS Status;
+
+    NmrtInit(&Client, FALSE, &NmrtNpiA, 7);
+    NmrtInit(&Provider, TRUE, &NmrtNpiA, 8);
+    Client.PendDetach = TRUE;
+    ok_eq_hex(NmrtRegister(&Provider), STATUS_SUCCESS);
+    ok_eq_hex(NmrtRegister(&Client), STATUS_SUCCESS);
+    ok(NmrtWait(&Client.AttachEvent, NMRT_TIMEOUT_MS), "client was not offered the provider\n");
+    ok_eq_long(Client.Attached, 1L);
+
+    Waiter.Module = &Provider;
+    Waiter.Status = STATUS_UNSUCCESSFUL;
+    KeInitializeEvent(&Waiter.Done, NotificationEvent, FALSE);
+    Status = PsCreateSystemThread(&Thread, THREAD_ALL_ACCESS, NULL, NULL, NULL, NmrtWaiterThread, &Waiter);
+    ok_eq_hex(Status, STATUS_SUCCESS);
+    if (!NT_SUCCESS(Status))
+        return;
+    ZwClose(Thread);
+    ok(NmrtWait(&Client.DetachEvent, NMRT_TIMEOUT_MS), "client was not asked to detach\n");
+    ok(!NmrtWait(&Waiter.Done, 300), "provider deregistration completed before the client finished its pended detach\n");
+    ok_eq_long(Client.Cleaned, 0L);
+    ok_eq_long(Provider.Cleaned, 0L);
+    NmrClientDetachProviderComplete(Client.Bindings[0].BindingHandle);
+    ok(NmrtWait(&Waiter.Done, NMRT_TIMEOUT_MS), "provider deregistration did not complete after the pended detach completed\n");
+    ok_eq_hex(Waiter.Status, STATUS_SUCCESS);
+    ok_eq_long(Client.Cleaned, 1L);
+    ok_eq_long(Provider.Cleaned, 1L);
+
+    /* the same client is offered a provider that registers again */
+    Client.PendDetach = FALSE;
+    NmrtInit(&Provider, TRUE, &NmrtNpiA, 9);
+    ok_eq_hex(NmrtRegister(&Provider), STATUS_SUCCESS);
+    ok(NmrtWait(&Client.AttachEvent, NMRT_TIMEOUT_MS), "client was not offered the provider that came back\n");
+    ok_eq_long(Client.Attached, 2L);
+    ok_eq_long(Provider.Attached, 1L);
+    ok_eq_hex(NmrtDeregister(&Client), STATUS_SUCCESS);
+    ok_eq_long(Provider.Detached, 1L);
+    ok_eq_long(Provider.Cleaned, 1L);
+    ok_eq_hex(NmrtDeregister(&Provider), STATUS_SUCCESS);
+}
+
+static VOID NmrtTwoProviders(VOID)
+{
+    static NMRT_MODULE Client, P1, P2;
+
+    NmrtInit(&Client, FALSE, &NmrtNpiA, 10);
+    NmrtInit(&P1, TRUE, &NmrtNpiA, 11);
+    NmrtInit(&P2, TRUE, &NmrtNpiA, 12);
+    ok_eq_hex(NmrtRegister(&P1), STATUS_SUCCESS);
+    ok_eq_hex(NmrtRegister(&P2), STATUS_SUCCESS);
+    ok_eq_hex(NmrtRegister(&Client), STATUS_SUCCESS);
+    ok(NmrtWait(&P1.AttachEvent, NMRT_TIMEOUT_MS) && NmrtWait(&P2.AttachEvent, NMRT_TIMEOUT_MS), "not offered both providers\n");
+    ok_eq_long(Client.Attached, 2L);
+    ok(Client.Bindings[0].BindingHandle != Client.Bindings[1].BindingHandle, "two bindings share one handle\n");
+    ok_eq_hex(NmrtDeregister(&P1), STATUS_SUCCESS);
+    ok_eq_long(Client.Detached, 1L);
+    ok_eq_long(P2.Detached, 0L);
+    ok_eq_hex(NmrtDeregister(&Client), STATUS_SUCCESS);
+    ok_eq_long(Client.Detached, 2L);
+    ok_eq_long(Client.Cleaned, 2L);
+    ok_eq_long(P2.Detached, 1L);
+    ok_eq_hex(NmrtDeregister(&P2), STATUS_SUCCESS);
+}
+
+START_TEST(NetioNmr)
+{
+    NmrtAttachPair(TRUE, FALSE);
+    NmrtAttachPair(FALSE, TRUE);
+    NmrtNoMatch();
+    NmrtDeclined(TRUE);
+    NmrtDeclined(FALSE);
+    NmrtPendedDetach();
+    NmrtTwoProviders();
+}

@@ -3510,7 +3510,7 @@ RETURN_CODE WCMD_start(WCHAR *args)
 #ifdef __REACTOS__
         /* Without /WAIT start.exe exits with its own status, not the program's */
         if (wait)
-            errorlevel = (exit_code == STILL_ACTIVE) ? NO_ERROR : exit_code;
+            errorlevel = exit_code;
         else if (exit_code != NO_ERROR)
             return_code = errorlevel = exit_code;
 #else

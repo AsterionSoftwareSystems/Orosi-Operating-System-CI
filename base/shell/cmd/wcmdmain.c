@@ -2216,6 +2216,12 @@ static RETURN_CODE run_external_full_path(const WCHAR *file, WCHAR *full_cmdline
         if (context || waitable)
             WaitForSingleObject(handle, INFINITE);
         GetExitCodeProcess(handle, &exit_code);
+#ifdef __REACTOS__
+        /* A program that was waited for has ended: 259 is then its exit code, not STILL_ACTIVE */
+        if (context || waitable)
+            errorlevel = exit_code;
+        else
+#endif
         errorlevel = (exit_code == STILL_ACTIVE) ? NO_ERROR : exit_code;
 
         CloseHandle(handle);

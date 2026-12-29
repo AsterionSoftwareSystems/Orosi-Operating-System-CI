@@ -131,7 +131,13 @@ AfdTransportAddressFits(PTRANSPORT_ADDRESS Address, ULONG Available)
         if (Available - Offset < FIELD_OFFSET(TA_ADDRESS, Address))
             return FALSE;
         TypeSize = TdiAddressSizeFromType(Entry->AddressType);
-        if (i == 0 && (!TypeSize || Entry->AddressLength < TypeSize))
+        if (i == 0 && Entry->AddressType == TDI_ADDRESS_TYPE_UNIX)
+        {
+            /* an AF_UNIX path is as long as the caller made it, empty for an unnamed bind */
+            if (Entry->AddressLength > TypeSize)
+                return FALSE;
+        }
+        else if (i == 0 && (!TypeSize || Entry->AddressLength < TypeSize))
             return FALSE;
         if (Available - Offset - FIELD_OFFSET(TA_ADDRESS, Address) < Entry->AddressLength)
             return FALSE;

@@ -143,11 +143,14 @@ START_TEST(WSAStartup)
 
     /* parameter checks */
     StartSeh()
+        /* the last error is WSANOTINITIALISED from IsWinsockInitialized; Windows 11 26100 clears it */
         Error = WSAStartup(0, NULL);
         ok_dec(Error, WSAVERNOTSUPPORTED);
-        ok_dec(WSAGetLastError(), WSANOTINITIALISED);
+        ok_dec(WSAGetLastError(), 0);
     EndSeh(STATUS_SUCCESS);
     StartSeh()
+        /* Windows leaves the last error alone here, it only never sets it itself */
+        WSASetLastError(WSANOTINITIALISED);
         Error = WSAStartup(MAKEWORD(2, 2), NULL);
         ok_dec(Error, WSAEFAULT);
         ok_dec(WSAGetLastError(), WSANOTINITIALISED);

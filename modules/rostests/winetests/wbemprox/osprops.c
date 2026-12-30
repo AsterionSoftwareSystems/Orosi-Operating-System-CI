@@ -261,7 +261,12 @@ static void test_mui_languages(void)
 
     ok( LCIDToLocaleName( MAKELCID( GetUserDefaultUILanguage(), SORT_DEFAULT ), name, ARRAY_SIZE(name), 0 ),
         "LCIDToLocaleName failed %lu\n", GetLastError() );
-    if (!get_prop( L"MUILanguages", CIM_STRING | CIM_FLAG_ARRAY, &val )) return;
+    if (!get_prop( L"MUILanguages", CIM_STRING | CIM_FLAG_ARRAY, &val ))
+    {
+        ok( 0, "MUILanguages is NULL\n" );
+        VariantClear( &val );
+        return;
+    }
     ok( V_VT( &val ) == (VT_ARRAY | VT_BSTR), "MUILanguages is variant type %#x\n", V_VT( &val ) );
     if (V_VT( &val ) == (VT_ARRAY | VT_BSTR))
     {

@@ -412,43 +412,69 @@ static const struct column col_networkadapterconfig[] =
 };
 static const struct column col_operatingsystem[] =
 {
-    { L"BootDevice",              CIM_STRING },
-    { L"BuildNumber",             CIM_STRING|COL_FLAG_DYNAMIC },
-    { L"BuildType",               CIM_STRING|COL_FLAG_DYNAMIC },
-    { L"Caption",                 CIM_STRING|COL_FLAG_DYNAMIC },
-    { L"CodeSet",                 CIM_STRING|COL_FLAG_DYNAMIC },
-    { L"CountryCode",             CIM_STRING|COL_FLAG_DYNAMIC },
-    { L"CSDVersion",              CIM_STRING|COL_FLAG_DYNAMIC },
-    { L"CSName",                  CIM_STRING|COL_FLAG_DYNAMIC },
-    { L"CurrentTimeZone",         CIM_SINT16 },
-    { L"FreePhysicalMemory",      CIM_UINT64 },
-    { L"FreeVirtualMemory",       CIM_UINT64 },
-    { L"InstallDate",             CIM_DATETIME|COL_FLAG_DYNAMIC },
-    { L"LastBootUpTime",          CIM_DATETIME|COL_FLAG_DYNAMIC },
-    { L"LocalDateTime",           CIM_DATETIME|COL_FLAG_DYNAMIC },
-    { L"Locale",                  CIM_STRING|COL_FLAG_DYNAMIC },
-    { L"Manufacturer",            CIM_STRING },
-    { L"Name",                    CIM_STRING|COL_FLAG_DYNAMIC },
-    { L"OperatingSystemSKU",      CIM_UINT32 },
-    { L"Organization",            CIM_STRING|COL_FLAG_DYNAMIC },
-    { L"OSArchitecture",          CIM_STRING },
-    { L"OSLanguage",              CIM_UINT32 },
-    { L"OSProductSuite",          CIM_UINT32 },
-    { L"OSType",                  CIM_UINT16 },
-    { L"Primary",                 CIM_BOOLEAN },
-    { L"ProductType",             CIM_UINT32 },
-    { L"RegisteredUser",          CIM_STRING|COL_FLAG_DYNAMIC },
-    { L"SerialNumber",            CIM_STRING|COL_FLAG_DYNAMIC },
-    { L"ServicePackMajorVersion", CIM_UINT16 },
-    { L"ServicePackMinorVersion", CIM_UINT16 },
-    { L"Status",                  CIM_STRING },
-    { L"SuiteMask",               CIM_UINT32 },
-    { L"SystemDirectory",         CIM_STRING|COL_FLAG_DYNAMIC },
-    { L"SystemDrive",             CIM_STRING|COL_FLAG_DYNAMIC },
-    { L"TotalVirtualMemorySize",  CIM_UINT64 },
-    { L"TotalVisibleMemorySize",  CIM_UINT64 },
-    { L"Version",                 CIM_STRING|COL_FLAG_DYNAMIC },
-    { L"WindowsDirectory",        CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"BootDevice",                                CIM_STRING },
+    { L"BuildNumber",                               CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"BuildType",                                 CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"Caption",                                   CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"CodeSet",                                   CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"CountryCode",                               CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"CreationClassName",                         CIM_STRING },
+    { L"CSCreationClassName",                       CIM_STRING },
+    { L"CSDVersion",                                CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"CSName",                                    CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"CurrentTimeZone",                           CIM_SINT16 },
+    { L"DataExecutionPrevention_32BitApplications", CIM_BOOLEAN },
+    { L"DataExecutionPrevention_Available",         CIM_BOOLEAN },
+    { L"DataExecutionPrevention_Drivers",           CIM_BOOLEAN },
+    { L"DataExecutionPrevention_SupportPolicy",     CIM_UINT8 },
+    { L"Debug",                                     CIM_BOOLEAN },
+    { L"Description",                               CIM_STRING },
+    { L"Distributed",                               CIM_BOOLEAN },
+    { L"EncryptionLevel",                           CIM_UINT32 },
+    { L"ForegroundApplicationBoost",                CIM_UINT8 },
+    { L"FreePhysicalMemory",                        CIM_UINT64 },
+    { L"FreeSpaceInPagingFiles",                    CIM_UINT64 },
+    { L"FreeVirtualMemory",                         CIM_UINT64 },
+    { L"InstallDate",                               CIM_DATETIME|COL_FLAG_DYNAMIC },
+    { L"LargeSystemCache",                          CIM_UINT32|COL_FLAG_NULLABLE },
+    { L"LastBootUpTime",                            CIM_DATETIME|COL_FLAG_DYNAMIC },
+    { L"LocalDateTime",                             CIM_DATETIME|COL_FLAG_DYNAMIC },
+    { L"Locale",                                    CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"Manufacturer",                              CIM_STRING },
+    { L"MaxNumberOfProcesses",                      CIM_UINT32 },
+    { L"MaxProcessMemorySize",                      CIM_UINT64 },
+    { L"Name",                                      CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"NumberOfLicensedUsers",                     CIM_UINT32 },
+    { L"NumberOfProcesses",                         CIM_UINT32 },
+    { L"NumberOfUsers",                             CIM_UINT32 },
+    { L"OperatingSystemSKU",                        CIM_UINT32 },
+    { L"Organization",                              CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"OSArchitecture",                            CIM_STRING },
+    { L"OSLanguage",                                CIM_UINT32 },
+    { L"OSProductSuite",                            CIM_UINT32 },
+    { L"OSType",                                    CIM_UINT16 },
+    { L"OtherTypeDescription",                      CIM_STRING },
+    { L"PAEEnabled",                                CIM_BOOLEAN|COL_FLAG_NULLABLE },
+    { L"PlusProductID",                             CIM_STRING },
+    { L"PlusVersionNumber",                         CIM_STRING },
+    { L"PortableOperatingSystem",                   CIM_BOOLEAN },
+    { L"Primary",                                   CIM_BOOLEAN },
+    { L"ProductType",                               CIM_UINT32 },
+    { L"RegisteredUser",                            CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"SerialNumber",                              CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"ServicePackMajorVersion",                   CIM_UINT16 },
+    { L"ServicePackMinorVersion",                   CIM_UINT16 },
+    { L"SizeStoredInPagingFiles",                   CIM_UINT64 },
+    { L"Status",                                    CIM_STRING },
+    { L"SuiteMask",                                 CIM_UINT32 },
+    { L"SystemDevice",                              CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"SystemDirectory",                           CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"SystemDrive",                               CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"TotalSwapSpaceSize",                        CIM_UINT64|COL_FLAG_NULLABLE },
+    { L"TotalVirtualMemorySize",                    CIM_UINT64 },
+    { L"TotalVisibleMemorySize",                    CIM_UINT64 },
+    { L"Version",                                   CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"WindowsDirectory",                          CIM_STRING|COL_FLAG_DYNAMIC },
 };
 static const struct column col_pagefileusage[] =
 {
@@ -1248,33 +1274,59 @@ struct record_operatingsystem
     const WCHAR *caption;
     const WCHAR *codeset;
     const WCHAR *countrycode;
+    const WCHAR *creationclassname;
+    const WCHAR *cscreationclassname;
     const WCHAR *csdversion;
     const WCHAR *csname;
     INT16        currenttimezone;
+    int          dep_32bitapplications;
+    int          dep_available;
+    int          dep_drivers;
+    UINT8        dep_supportpolicy;
+    int          debug;
+    const WCHAR *description;
+    int          distributed;
+    UINT32       encryptionlevel;
+    UINT8        foregroundapplicationboost;
     UINT64       freephysicalmemory;
+    UINT64       freespaceinpagingfiles;
     UINT64       freevirtualmemory;
     const WCHAR *installdate;
+    UINT32       largesystemcache;
     const WCHAR *lastbootuptime;
     const WCHAR *localdatetime;
     const WCHAR *locale;
     const WCHAR *manufacturer;
+    UINT32       maxnumberofprocesses;
+    UINT64       maxprocessmemorysize;
     const WCHAR *name;
+    UINT32       numberoflicensedusers;
+    UINT32       numberofprocesses;
+    UINT32       numberofusers;
     UINT32       operatingsystemsku;
     const WCHAR *organization;
     const WCHAR *osarchitecture;
     UINT32       oslanguage;
     UINT32       osproductsuite;
     UINT16       ostype;
+    const WCHAR *othertypedescription;
+    int          paeenabled;
+    const WCHAR *plusproductid;
+    const WCHAR *plusversionnumber;
+    int          portableoperatingsystem;
     int          primary;
     UINT32       producttype;
     const WCHAR *registereduser;
     const WCHAR *serialnumber;
     UINT16       servicepackmajor;
     UINT16       servicepackminor;
+    UINT64       sizestoredinpagingfiles;
     const WCHAR *status;
     UINT32       suitemask;
+    const WCHAR *systemdevice;
     const WCHAR *systemdirectory;
     const WCHAR *systemdrive;
+    UINT64       totalswapspacesize;
     UINT64       totalvirtualmemorysize;
     UINT64       totalvisiblememorysize;
     const WCHAR *version;
@@ -6560,17 +6612,105 @@ static WCHAR *get_oscaption( OSVERSIONINFOEXW *ver )
     return ret;
 }
 
+/* The caption, the Windows directory as the system spells it, and the partition it is on */
 static WCHAR *get_osname( const WCHAR *caption )
 {
-    static const WCHAR partitionW[] = L"|C:\\WINDOWS|\\Device\\Harddisk0\\Partition1";
-    int len = lstrlenW( caption );
-    WCHAR *ret;
+    WCHAR windir[MAX_PATH], volume[] = L"\\\\.\\C:", *ret;
+    STORAGE_DEVICE_NUMBER number = { 0 };
+    DWORD bytes, len;
+    HANDLE handle;
 
-    if (!(ret = malloc( len * sizeof(WCHAR) + sizeof(partitionW) ))) return NULL;
-    memcpy( ret, caption, len * sizeof(WCHAR) );
-    memcpy( ret + len, partitionW, sizeof(partitionW) );
+    if (!GetWindowsDirectoryW( windir, ARRAY_SIZE(windir) )) return NULL;
+    volume[4] = windir[0];
+    handle = CreateFileW( volume, 0, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL );
+    if (handle != INVALID_HANDLE_VALUE)
+    {
+        if (!DeviceIoControl( handle, IOCTL_STORAGE_GET_DEVICE_NUMBER, NULL, 0, &number, sizeof(number), &bytes,
+                              NULL ))
+            memset( &number, 0, sizeof(number) );
+        CloseHandle( handle );
+    }
+    len = lstrlenW( caption ) + lstrlenW( windir ) + 48;
+    if (!(ret = malloc( len * sizeof(WCHAR) ))) return NULL;
+    swprintf( ret, len, L"%s|%s|\\Device\\Harddisk%lu\\Partition%lu", caption, windir, number.DeviceNumber,
+              number.PartitionNumber );
     return ret;
 }
+
+/* The NT device behind the drive the system is on */
+static WCHAR *get_systemdevice(void)
+{
+    WCHAR windir[MAX_PATH], drive[] = L"C:", device[MAX_PATH];
+
+    if (!GetWindowsDirectoryW( windir, ARRAY_SIZE(windir) )) return NULL;
+    drive[0] = windir[0];
+    if (!QueryDosDeviceW( drive, device, ARRAY_SIZE(device) )) return NULL;
+    return wcsdup( device );
+}
+
+/* The user address space of a process, in kilobytes */
+static UINT64 get_maxprocessmemorysize(void)
+{
+    SYSTEM_INFO si;
+
+    GetSystemInfo( &si );
+    return ((ULONG_PTR)si.lpMaximumApplicationAddress - (ULONG_PTR)si.lpMinimumApplicationAddress + 1) / 1024;
+}
+
+/* The processes, and the sessions other than session 0 that have one */
+static void get_process_counts( UINT32 *processes, UINT32 *users )
+{
+    PROCESSENTRY32W entry = { sizeof(entry) };
+    DWORD sessions[64], session, count = 0, i;
+    HANDLE snap;
+
+    *processes = *users = 0;
+    snap = CreateToolhelp32Snapshot( TH32CS_SNAPPROCESS, 0 );
+    if (snap == INVALID_HANDLE_VALUE) return;
+    if (Process32FirstW( snap, &entry ))
+    {
+        do
+        {
+            (*processes)++;
+            if (!ProcessIdToSessionId( entry.th32ProcessID, &session ) || !session) continue;
+            for (i = 0; i < count && sessions[i] != session; i++) ;
+            if (i == count && count < ARRAY_SIZE(sessions)) sessions[count++] = session;
+        } while (Process32NextW( snap, &entry ));
+    }
+    CloseHandle( snap );
+    *users = count;
+}
+
+/* The low two bits of Win32PrioritySeparation; 2 when the value is not set */
+static UINT8 get_foregroundapplicationboost(void)
+{
+    DWORD value, type, size = sizeof(value);
+    UINT8 ret = 2;
+    HKEY key;
+
+    if (RegOpenKeyExW( HKEY_LOCAL_MACHINE, L"SYSTEM\\CurrentControlSet\\Control\\PriorityControl", 0,
+                       KEY_QUERY_VALUE, &key )) return ret;
+    if (!RegQueryValueExW( key, L"Win32PrioritySeparation", NULL, &type, (BYTE *)&value, &size ) &&
+        type == REG_DWORD)
+        ret = value & 3;
+    RegCloseKey( key );
+    return ret;
+}
+
+static void get_dep( struct record_operatingsystem *rec )
+{
+    UINT (WINAPI *pGetSystemDEPPolicy)(void) =
+        (void *)GetProcAddress( GetModuleHandleW( L"kernel32.dll" ), "GetSystemDEPPolicy" );
+    BOOL available = IsProcessorFeaturePresent( PF_NX_ENABLED );
+    UINT policy = pGetSystemDEPPolicy ? pGetSystemDEPPolicy() : 0;
+
+    rec->dep_available             = available ? -1 : 0;
+    rec->dep_drivers               = available ? -1 : 0;
+    rec->dep_32bitapplications     = available && policy ? -1 : 0; /* 0 is always off */
+    rec->dep_supportpolicy         = policy;
+}
+
+static void get_pagefile_totals( UINT64 *total_kb, UINT64 *free_kb );
 
 static WCHAR *get_osserialnumber(void)
 {
@@ -6642,6 +6782,27 @@ static enum fill_status fill_operatingsystem( struct table *table, const struct 
 
     rec = (struct record_operatingsystem *)table->data;
     rec->bootdevice             = L"\\Device\\HarddiskVolume1";
+    rec->creationclassname      = L"Win32_OperatingSystem";
+    rec->cscreationclassname    = L"Win32_ComputerSystem";
+    get_dep( rec );
+    rec->debug                  = GetSystemMetrics( SM_DEBUG ) ? -1 : 0;
+    rec->description            = NULL;
+    rec->distributed            = 0;
+    rec->encryptionlevel        = 256;
+    rec->foregroundapplicationboost = get_foregroundapplicationboost();
+    get_pagefile_totals( &rec->sizestoredinpagingfiles, &rec->freespaceinpagingfiles );
+    rec->largesystemcache       = WBEMPROX_NULL_UINT32;
+    rec->maxnumberofprocesses   = 0xffffffff;
+    rec->maxprocessmemorysize   = get_maxprocessmemorysize();
+    rec->numberoflicensedusers  = 0;
+    get_process_counts( &rec->numberofprocesses, &rec->numberofusers );
+    rec->othertypedescription   = NULL;
+    rec->paeenabled             = WBEMPROX_NULL_BOOLEAN;
+    rec->plusproductid          = NULL;
+    rec->plusversionnumber      = NULL;
+    rec->portableoperatingsystem = 0;
+    rec->systemdevice           = get_systemdevice();
+    rec->totalswapspacesize     = ~(UINT64)0;
     rec->buildnumber            = get_osbuildnumber( &ver );
     rec->buildtype              = get_osbuildtype();
     rec->caption                = get_oscaption( &ver );
@@ -6666,7 +6827,7 @@ static enum fill_status fill_operatingsystem( struct table *table, const struct 
     rec->organization           = get_organization();
     rec->osarchitecture         = get_osarchitecture();
     rec->oslanguage             = GetSystemDefaultLangID();
-    rec->osproductsuite         = 2461140; /* Windows XP Professional  */
+    rec->osproductsuite         = 256;     /* what Windows 11 26100 reports on a client system */
     rec->ostype                 = 18;      /* WINNT */
     rec->primary                = -1;
     rec->producttype            = 1;
@@ -9218,6 +9379,40 @@ struct pagefile_information
     ULONG          PeakUsage;
     UNICODE_STRING PageFileName;
 };
+
+/* The size of every page file and the space not in use in them, in kilobytes */
+static void get_pagefile_totals( UINT64 *total_kb, UINT64 *free_kb )
+{
+    const struct pagefile_information *info;
+    ULONG length = 0x1000, needed = 0, offset;
+    SYSTEM_INFO si;
+    NTSTATUS ret;
+    char *buf;
+
+    *total_kb = *free_kb = 0;
+    for (;;)
+    {
+        if (!(buf = malloc( length ))) return;
+        ret = NtQuerySystemInformation( WBEMPROX_SYSTEM_PAGEFILE_INFORMATION, buf, length, &needed );
+        if (ret != STATUS_INFO_LENGTH_MISMATCH || length >= 0x100000) break;
+        free( buf );
+        length *= 2;
+    }
+    if (!ret && needed >= sizeof(*info) && needed <= length)
+    {
+        GetSystemInfo( &si );
+        for (offset = 0;;)
+        {
+            info = (const struct pagefile_information *)(buf + offset);
+            *total_kb += (UINT64)info->TotalSize * si.dwPageSize / 1024;
+            *free_kb += (UINT64)(info->TotalSize - min( info->TotalInUse, info->TotalSize )) * si.dwPageSize / 1024;
+            if (!info->NextEntryOffset || info->NextEntryOffset > needed - offset ||
+                needed - offset - info->NextEntryOffset < sizeof(*info)) break;
+            offset += info->NextEntryOffset;
+        }
+    }
+    free( buf );
+}
 
 static UINT32 get_pagefile_megabytes( ULONG pages, DWORD page_size )
 {

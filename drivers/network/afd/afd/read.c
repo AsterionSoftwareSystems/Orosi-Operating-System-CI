@@ -512,13 +512,26 @@ AfdDisconnectEvent(
     PVOID DisconnectInformation,
     ULONG DisconnectFlags)
 {
-    PAFD_FCB FCB = (PAFD_FCB)TdiEventContext;
+    /* The socket this is about is named by the connection context, not by the
+       registration context. A disconnect registration lives on the address
+       object, and one address object covers a listener together with every
+       socket accepted from it, so the socket that registered is routinely not
+       the socket whose connection has gone. Acting on the registering socket
+       would discard a stranger's buffered data, which is worse than being told
+       late, so an indication that names no connection is not acted on at all.
+       The transport does not yet carry this context for every endpoint, and
+       the ones it leaves empty are its own internal listeners, which have no
+       socket behind them to tell. */
+    PAFD_FCB FCB = (PAFD_FCB)ConnectionContext;
 
-    UNREFERENCED_PARAMETER(ConnectionContext);
+    UNREFERENCED_PARAMETER(TdiEventContext);
     UNREFERENCED_PARAMETER(DisconnectDataLength);
     UNREFERENCED_PARAMETER(DisconnectData);
     UNREFERENCED_PARAMETER(DisconnectInformationLength);
     UNREFERENCED_PARAMETER(DisconnectInformation);
+
+    if (FCB == NULL)
+        return STATUS_SUCCESS;
 
     if (!(DisconnectFlags & TDI_DISCONNECT_ABORT))
         return STATUS_SUCCESS;

@@ -40,7 +40,12 @@ E1000InitializeOffloadCapabilities(
      */
 
     /* IPv4 TX Checksum */
-    OffloadCapabilities->Checksum.IPv4Transmit.Encapsulation = NDIS_ENCAPSULATION_NOT_SUPPORTED;
+    OffloadCapabilities->Checksum.IPv4Transmit.Encapsulation = NDIS_ENCAPSULATION_IEEE_802_3;
+    OffloadCapabilities->Checksum.IPv4Transmit.IpOptionsSupported = TRUE;
+    OffloadCapabilities->Checksum.IPv4Transmit.TcpOptionsSupported = TRUE;
+    OffloadCapabilities->Checksum.IPv4Transmit.TcpChecksum = TRUE;
+    OffloadCapabilities->Checksum.IPv4Transmit.UdpChecksum = TRUE;
+    OffloadCapabilities->Checksum.IPv4Transmit.IpChecksum = FALSE; /* the legacy descriptor cannot do it */
 
     /* IPv4 RX Checksum */
     OffloadCapabilities->Checksum.IPv4Receive.Encapsulation = NDIS_ENCAPSULATION_IEEE_802_3;
@@ -75,8 +80,8 @@ E1000InitializeOffloadCapabilities(
 
     /* Set default enabled state */
     Adapter->ChecksumOffload.TxIpChecksumEnabled = FALSE;
-    Adapter->ChecksumOffload.TxTcpChecksumEnabled = FALSE;
-    Adapter->ChecksumOffload.TxUdpChecksumEnabled = FALSE;
+    Adapter->ChecksumOffload.TxTcpChecksumEnabled = TRUE;
+    Adapter->ChecksumOffload.TxUdpChecksumEnabled = TRUE;
     Adapter->ChecksumOffload.RxIpChecksumEnabled = TRUE;
     Adapter->ChecksumOffload.RxTcpChecksumEnabled = TRUE;
     Adapter->ChecksumOffload.RxUdpChecksumEnabled = TRUE;

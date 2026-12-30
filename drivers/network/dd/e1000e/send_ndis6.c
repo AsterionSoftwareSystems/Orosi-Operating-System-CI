@@ -508,33 +508,22 @@ E1000TransmitNetBuffer(
     /* Check for checksum offload */
     ChecksumInfo.Value = NET_BUFFER_LIST_INFO(NetBufferList, TcpIpChecksumNetBufferListInfo);
 
-    if (ChecksumInfo.Transmit.TcpChecksum || ChecksumInfo.Transmit.UdpChecksum)
+    if (ChecksumInfo.Transmit.IsIPv4 &&
+        ((ChecksumInfo.Transmit.TcpChecksum && Adapter->ChecksumOffload.TxTcpChecksumEnabled) ||
+         (ChecksumInfo.Transmit.UdpChecksum && Adapter->ChecksumOffload.TxUdpChecksumEnabled)))
     {
-        /* Enable TCP/UDP checksum offload */
-        Command |= E1000_TXDESC_IDE;  /* Interrupt Delay Enable for better batching */
+        /* The legacy descriptor sums from CSS to the end of the frame and stores the result at CSO;
+           the protocol left the pseudo header sum in the checksum field. The IP header stays with the stack. */
+        ULONG Start = ChecksumInfo.Transmit.TcpHeaderOffset;
+        ULONG Field = Start + (ChecksumInfo.Transmit.TcpChecksum ? 16 : 6);
 
-        /* Set checksum start and offset based on protocol */
-        if (ChecksumInfo.Transmit.IsIPv4)
+        if (Start == 0)
+            Start = 14 + 20, Field = Start + (ChecksumInfo.Transmit.TcpChecksum ? 16 : 6);
+        if (Field + 2 <= DataLength && Start <= 0xFF && Field <= 0xFF)
         {
-            /* IPv4: Checksum starts at IP header (offset 14 for Ethernet) */
-            ChecksumStart = 14;  /* After Ethernet header */
-
-            if (ChecksumInfo.Transmit.TcpChecksum)
-            {
-                /* TCP checksum offset: IP header (20) + TCP checksum field offset (16) */
-                ChecksumOffset = (UCHAR)(14 + 20 + 16);
-            }
-            else if (ChecksumInfo.Transmit.UdpChecksum)
-            {
-                /* UDP checksum offset: IP header (20) + UDP checksum field offset (6) */
-                ChecksumOffset = (UCHAR)(14 + 20 + 6);
-            }
-        }
-
-        if (ChecksumInfo.Transmit.IpHeaderChecksum && Adapter->ChecksumOffload.TxIpChecksumEnabled)
-        {
-            /* Also request IP header checksum */
-            /* Note: Legacy descriptors have limited checksum support */
+            Command |= E1000_TXDESC_IC;
+            ChecksumStart = (UCHAR)Start;
+            ChecksumOffset = (UCHAR)Field;
         }
     }
 
@@ -560,11 +549,11 @@ E1000TransmitNetBuffer(
         TxDesc = &TxQueue->Descriptors[TxIndex];
         TxDesc->Address = PhysicalAddress.QuadPart;
         TxDesc->Length = (USHORT)SegmentLength;
-        TxDesc->ChecksumOffset = ChecksumOffset;
-        TxDesc->ChecksumStartField = ChecksumStart;
+        TxDesc->ChecksumOffset = 0;
+        TxDesc->ChecksumStartField = 0;
         TxDesc->Status = 0;
         TxDesc->Special = 0;
-        TxDesc->Command = Command;
+        TxDesc->Command = Command & ~E1000_TXDESC_IC; /* only the last descriptor of a frame carries it */
 
         if (Descriptor == 0)
         {
@@ -576,6 +565,9 @@ E1000TransmitNetBuffer(
             TxBuffer->NetBufferList = NetBufferList;
             TxBuffer->Flags |= E1000_TX_BUFFER_LAST_SEG;
             TxDesc->Command |= E1000_TXDESC_EOP;    /* End of Packet */
+            TxDesc->Command |= Command & E1000_TXDESC_IC;
+            TxDesc->ChecksumOffset = ChecksumOffset;
+            TxDesc->ChecksumStartField = ChecksumStart;
         }
 
         TxQueue->Tail = (TxIndex + 1) % TxQueue->Count;

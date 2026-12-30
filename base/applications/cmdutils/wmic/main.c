@@ -674,14 +674,12 @@ static int query_prop( const WCHAR *class, int argc, WCHAR *argv[] )
         {
             convert_to_bstr( &v, type );
             output_text( V_BSTR( &v ), (ULONG)i < widths_count ? widths[i] : width );
-            VariantClear( &v );
-            continue;
 #else
         while (IWbemClassObject_Next( obj, 0, NULL, &v, NULL, NULL ) == S_OK)
         {
             convert_to_bstr( &v );
-#endif
             output_text( V_BSTR( &v ), width );
+#endif
             VariantClear( &v );
         }
         output_newline();

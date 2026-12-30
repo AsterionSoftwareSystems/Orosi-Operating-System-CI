@@ -2698,72 +2698,21 @@ IoOpenDriverRegistryKey(
     return Status;
 }
 
-NTSTATUS
-NTAPI
-IoGetDriverDirectory(
-    _In_ PDRIVER_OBJECT DriverObject,
-    _In_ DRIVER_DIRECTORY_TYPE DirectoryType,
-    _In_ ULONG Flags,
-    _Out_ PHANDLE DriverDirectoryHandle)
-{
-    PLDR_DATA_TABLE_ENTRY LdrEntry;
-    OBJECT_ATTRIBUTES ObjectAttributes;
-    IO_STATUS_BLOCK IoStatusBlock;
-    UNICODE_STRING Directory;
-    USHORT Length;
-
-    PAGED_CODE();
-
-    if (DriverDirectoryHandle == NULL)
-        return STATUS_INVALID_PARAMETER;
-
-    *DriverDirectoryHandle = NULL;
-
-    if ((DriverObject == NULL) || (Flags != 0))
-        return STATUS_INVALID_PARAMETER;
-
-    if (DirectoryType != DriverDirectoryImage)
-        return STATUS_NOT_SUPPORTED;
-
-    LdrEntry = DriverObject->DriverSection;
-    if ((LdrEntry == NULL) || (LdrEntry->FullDllName.Buffer == NULL))
-        return STATUS_OBJECT_PATH_NOT_FOUND;
-
-    Directory = LdrEntry->FullDllName;
-    Length = Directory.Length / sizeof(WCHAR);
-    while ((Length != 0) && (Directory.Buffer[Length - 1] != L'\\'))
-        Length--;
-    if (Length == 0)
-        return STATUS_OBJECT_PATH_NOT_FOUND;
-    Directory.Length = Length * sizeof(WCHAR);
-
-    InitializeObjectAttributes(&ObjectAttributes,
-                               &Directory,
-                               OBJ_CASE_INSENSITIVE | OBJ_KERNEL_HANDLE,
-                               NULL,
-                               NULL);
-
-    return ZwOpenFile(DriverDirectoryHandle,
-                      FILE_LIST_DIRECTORY | FILE_TRAVERSE | SYNCHRONIZE,
-                      &ObjectAttributes,
-                      &IoStatusBlock,
-                      FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-                      FILE_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT);
-}
-
-/*
- * The directory is named after a GUID the PnP manager keeps on the device
- * instance. Windows also exposes that GUID as a string property on the PDO,
- * which is how a caller finds the directory again without this call.
- */
-static const DEVPROPKEY IopDeviceDirectoryGuidKey =
-    { { 0x83da6326, 0x97a6, 0x4088, { 0x94, 0x53, 0xa1, 0x92, 0x3f, 0x57, 0x3b, 0x29 } }, 21 };
-
-/* {xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx} and the terminator */
-#define IOP_DIRECTORY_GUID_CCH 39
-
 /* The part of a state directory's path that is there before we are */
 #define IOP_STATE_DIRECTORY_ROOT L"\\SystemRoot\\System32"
+
+/*
+ * The service state directories are NOT under System32, where the device
+ * ones are. Measured on Windows 11 26100.1742 with a driver that calls
+ * IoGetDriverDirectory and prints the handle name: the driver gets
+ * \\Device\\HarddiskVolumeN\\Windows\\ServiceState\\<service>\\Data, while
+ * IoGetDeviceDirectory on a PDO gets
+ * \\Device\\HarddiskVolumeN\\Windows\\System32\\DriverState\\Devices\\{guid}\\Data.
+ * System32\\ServiceState and System32\\drivers\\ServiceState do not exist
+ * there even after the call, and the recursive listing of
+ * System32\\DriverState holds only Devices.
+ */
+#define IOP_SERVICE_STATE_ROOT L"\\SystemRoot"
 
 /*
  * Open one state directory, creating it and anything above it that is still
@@ -2824,6 +2773,143 @@ IopOpenStateDirectory(
 
     return STATUS_OBJECT_PATH_NOT_FOUND;
 }
+
+NTSTATUS
+NTAPI
+IoGetDriverDirectory(
+    _In_ PDRIVER_OBJECT DriverObject,
+    _In_ DRIVER_DIRECTORY_TYPE DirectoryType,
+    _In_ ULONG Flags,
+    _Out_ PHANDLE DriverDirectoryHandle)
+{
+    static const UNICODE_STRING ServiceState =
+        RTL_CONSTANT_STRING(IOP_SERVICE_STATE_ROOT L"\\ServiceState\\");
+    static const UNICODE_STRING DataSuffix = RTL_CONSTANT_STRING(L"\\Data");
+    static const UNICODE_STRING SharedDataSuffix =
+        RTL_CONSTANT_STRING(L"\\SharedData");
+    const UNICODE_STRING *Suffix;
+    PLDR_DATA_TABLE_ENTRY LdrEntry;
+    OBJECT_ATTRIBUTES ObjectAttributes;
+    IO_STATUS_BLOCK IoStatusBlock;
+    UNICODE_STRING Directory, Path;
+    PUNICODE_STRING ServiceName;
+    HANDLE Handle;
+    USHORT Length;
+    NTSTATUS Status;
+
+    PAGED_CODE();
+
+    /*
+     * Nothing reaches the caller's handle until a directory is open, so a
+     * call that fails leaves the variable as the caller left it.
+     */
+    if ((DriverDirectoryHandle == NULL) ||
+        (DriverObject == NULL) ||
+        (Flags != 0))
+    {
+        return STATUS_INVALID_PARAMETER;
+    }
+
+    switch (DirectoryType)
+    {
+        case DriverDirectoryImage:
+            Suffix = NULL;
+            break;
+
+        case DriverDirectoryData:
+            Suffix = &DataSuffix;
+            break;
+
+#if (NTDDI_VERSION >= NTDDI_WIN10_FE)
+        case DriverDirectorySharedData:
+            Suffix = &SharedDataSuffix;
+            break;
+#endif
+
+        default:
+            return STATUS_INVALID_PARAMETER;
+    }
+
+    if (Suffix == NULL)
+    {
+        /* The image directory is wherever the driver was loaded from */
+        LdrEntry = DriverObject->DriverSection;
+        if ((LdrEntry == NULL) || (LdrEntry->FullDllName.Buffer == NULL))
+            return STATUS_OBJECT_PATH_NOT_FOUND;
+
+        Directory = LdrEntry->FullDllName;
+        Length = Directory.Length / sizeof(WCHAR);
+        while ((Length != 0) && (Directory.Buffer[Length - 1] != L'\\'))
+            Length--;
+        if (Length == 0)
+            return STATUS_OBJECT_PATH_NOT_FOUND;
+        Directory.Length = Length * sizeof(WCHAR);
+
+        InitializeObjectAttributes(&ObjectAttributes,
+                                   &Directory,
+                                   OBJ_CASE_INSENSITIVE | OBJ_KERNEL_HANDLE,
+                                   NULL,
+                                   NULL);
+
+        Status = ZwOpenFile(&Handle,
+                            FILE_LIST_DIRECTORY | SYNCHRONIZE,
+                            &ObjectAttributes,
+                            &IoStatusBlock,
+                            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                            FILE_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT);
+        if (!NT_SUCCESS(Status))
+            return Status;
+
+        *DriverDirectoryHandle = Handle;
+        return STATUS_SUCCESS;
+    }
+
+    /*
+     * The state directories belong to the service rather than to the image,
+     * and are made on demand the first time a driver asks for one.
+     */
+    if (DriverObject->DriverExtension == NULL)
+        return STATUS_INVALID_PARAMETER;
+
+    ServiceName = &DriverObject->DriverExtension->ServiceKeyName;
+    if ((ServiceName->Buffer == NULL) || (ServiceName->Length == 0))
+        return STATUS_OBJECT_NAME_NOT_FOUND;
+
+    Length = ServiceState.Length + ServiceName->Length + Suffix->Length;
+    Path.Buffer = ExAllocatePoolWithTag(PagedPool,
+                                        Length + sizeof(UNICODE_NULL),
+                                        TAG_IO);
+    if (Path.Buffer == NULL)
+        return STATUS_INSUFFICIENT_RESOURCES;
+
+    Path.Length = 0;
+    Path.MaximumLength = Length + sizeof(UNICODE_NULL);
+    RtlAppendUnicodeStringToString(&Path, &ServiceState);
+    RtlAppendUnicodeStringToString(&Path, ServiceName);
+    RtlAppendUnicodeStringToString(&Path, Suffix);
+    Path.Buffer[Path.Length / sizeof(WCHAR)] = UNICODE_NULL;
+
+    Status = IopOpenStateDirectory(&Path,
+                                   (USHORT)wcslen(IOP_SERVICE_STATE_ROOT),
+                                   &Handle);
+    ExFreePoolWithTag(Path.Buffer, TAG_IO);
+
+    if (NT_SUCCESS(Status))
+        *DriverDirectoryHandle = Handle;
+
+    return Status;
+}
+
+/*
+ * The directory is named after a GUID the PnP manager keeps on the device
+ * instance. Windows also exposes that GUID as a string property on the PDO,
+ * which is how a caller finds the directory again without this call.
+ */
+static const DEVPROPKEY IopDeviceDirectoryGuidKey =
+    { { 0x83da6326, 0x97a6, 0x4088, { 0x94, 0x53, 0xa1, 0x92, 0x3f, 0x57, 0x3b, 0x29 } }, 21 };
+
+/* {xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx} and the terminator */
+#define IOP_DIRECTORY_GUID_CCH 39
 
 /*
  * Read the device's directory GUID, naming one if this is the first time the

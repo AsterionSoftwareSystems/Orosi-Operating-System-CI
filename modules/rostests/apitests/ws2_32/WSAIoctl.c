@@ -204,8 +204,8 @@ void Test_WSAIoctl_GetInterfaceList()
         if (pRow->dwAddr == ntohl(INADDR_LOOPBACK))
         {
             iiFlagsExpected |= IFF_LOOPBACK;
-            /* on Windows 7 loopback has broadcast flag cleared */
-            //iiFlagsExpected &= ~IFF_BROADCAST;
+            /* Windows reports the loopback interface without the broadcast flag (Windows 7 and Windows 11 26100) */
+            iiFlagsExpected &= ~IFF_BROADCAST;
         }
 
         ok_hex(ifInfo[i1].iiFlags, iiFlagsExpected);

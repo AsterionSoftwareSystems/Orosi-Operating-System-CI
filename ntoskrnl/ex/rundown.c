@@ -170,10 +170,16 @@ ExfRundownCompleted(IN PEX_RUNDOWN_REF RunRef)
 {
     PAGED_CODE();
 
-    /* Sanity check */
-    ASSERT((RunRef->Count & EX_RUNDOWN_ACTIVE) != 0);
-
-    /* Mark the counter as active */
+    /* Whatever state the descriptor is in, it ends in the completed one.
+     * Windows 11 26100 does not check that it had been run down first:
+     * a fresh descriptor, one acquired and released, and one with a
+     * reference still outstanding all end completed, with every later
+     * acquisition failing until the descriptor is reinitialised, and a
+     * held reference dropped without a word. Driver Verifier /standard,
+     * DDI compliance checking included, is silent on all of them. A
+     * caller completing a rundown it never waited for has a bug, but
+     * taking the machine down here reports it to nobody and stops
+     * drivers that run on Windows. */
     ExpSetRundown(RunRef, EX_RUNDOWN_ACTIVE);
 }
 

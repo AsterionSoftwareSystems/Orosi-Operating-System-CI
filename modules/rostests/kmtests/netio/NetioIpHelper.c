@@ -399,6 +399,155 @@ Done:
     return Status;
 }
 
+/* GetBestRoute2 for IPv4 must answer from the same NSI tables GetIpForwardTable2
+ * and GetUnicastIpAddressTable report: the longest matching prefix, then the
+ * lowest metric, on an interface that has an address, returned row for row. */
+static const MIB_IPFORWARD_ROW2 *ExpectedBest4(PMIB_IPFORWARD_TABLE2 Routes, PMIB_UNICASTIPADDRESS_TABLE Addresses, ULONG Destination)
+{
+    const MIB_IPFORWARD_ROW2 *Best = NULL;
+    ULONG i, k, Mask;
+
+    for (i = 0; i < Routes->NumEntries; i++)
+    {
+        const MIB_IPFORWARD_ROW2 *Row = &Routes->Table[i];
+        UCHAR Prefix = Row->DestinationPrefix.PrefixLength;
+
+        if (Prefix > 32)
+            continue;
+        Mask = Prefix ? RtlUlongByteSwap(0xFFFFFFFFUL << (32 - Prefix)) : 0;
+        if ((Destination & Mask) != (Row->DestinationPrefix.Prefix.Ipv4.sin_addr.s_addr & Mask))
+            continue;
+        for (k = 0; k < Addresses->NumEntries; k++)
+            if (Addresses->Table[k].InterfaceIndex == Row->InterfaceIndex && Addresses->Table[k].Address.Ipv4.sin_addr.s_addr != 0)
+                break;
+        if (k == Addresses->NumEntries)
+            continue;
+        if (Best != NULL && (Prefix < Best->DestinationPrefix.PrefixLength ||
+                             (Prefix == Best->DestinationPrefix.PrefixLength && Row->Metric >= Best->Metric)))
+            continue;
+        Best = Row;
+    }
+    return Best;
+}
+
+static BOOLEAN SourceOnInterface(PMIB_UNICASTIPADDRESS_TABLE Addresses, NET_IFINDEX Index, ULONG Source)
+{
+    ULONG k;
+
+    for (k = 0; k < Addresses->NumEntries; k++)
+        if (Addresses->Table[k].InterfaceIndex == Index && Addresses->Table[k].Address.Ipv4.sin_addr.s_addr == Source)
+            return TRUE;
+    return FALSE;
+}
+
+static VOID CheckBestRoute4(ULONG Destination, PMIB_IPFORWARD_TABLE2 Routes, PMIB_UNICASTIPADDRESS_TABLE Addresses)
+{
+    const MIB_IPFORWARD_ROW2 *Expected = ExpectedBest4(Routes, Addresses, Destination);
+    SOCKADDR_INET Dest, Source;
+    MIB_IPFORWARD_ROW2 Row;
+    NTSTATUS Status;
+
+    RtlZeroMemory(&Dest, sizeof(Dest));
+    Dest.Ipv4.sin_family = AF_INET;
+    Dest.Ipv4.sin_addr.s_addr = Destination;
+    RtlFillMemory(&Row, sizeof(Row), 0xCC);
+    RtlFillMemory(&Source, sizeof(Source), 0xCC);
+    Status = GetBestRoute2(NULL, 0, NULL, &Dest, 0, &Row, &Source);
+    if (Expected == NULL)
+    {
+        ok_eq_hex(Status, STATUS_NOT_FOUND);
+        return;
+    }
+    ok_eq_hex(Status, STATUS_SUCCESS);
+    if (!NT_SUCCESS(Status))
+        return;
+    ok_eq_ulong(Row.InterfaceIndex, Expected->InterfaceIndex);
+    ok_eq_ulonglong(Row.InterfaceLuid.Value, Expected->InterfaceLuid.Value);
+    ok_eq_uint(Row.DestinationPrefix.PrefixLength, Expected->DestinationPrefix.PrefixLength);
+    ok_eq_hex(Row.DestinationPrefix.Prefix.Ipv4.sin_addr.s_addr, Expected->DestinationPrefix.Prefix.Ipv4.sin_addr.s_addr);
+    ok_eq_hex(Row.NextHop.Ipv4.sin_addr.s_addr, Expected->NextHop.Ipv4.sin_addr.s_addr);
+    ok_eq_ulong(Row.Metric, Expected->Metric);
+    ok_eq_int(Row.Protocol, Expected->Protocol);
+    ok_eq_int(Row.Origin, Expected->Origin);
+    ok_eq_uint(Source.si_family, AF_INET);
+    ok(SourceOnInterface(Addresses, Row.InterfaceIndex, Source.Ipv4.sin_addr.s_addr),
+       "source %lx is not an address of interface %lu\n", Source.Ipv4.sin_addr.s_addr, Row.InterfaceIndex);
+}
+
+static VOID TestGetBestRoute2(VOID)
+{
+    PMIB_IPFORWARD_TABLE2 Routes = NULL;
+    PMIB_UNICASTIPADDRESS_TABLE Addresses = NULL;
+    SOCKADDR_INET Dest, Source, Pinned;
+    MIB_IPFORWARD_ROW2 Row;
+    LARGE_INTEGER Delay;
+    ULONG IfIndex = 0, Try;
+    NTSTATUS Status;
+
+    RtlZeroMemory(&Dest, sizeof(Dest));
+    Dest.Ipv4.sin_family = AF_INET;
+    Dest.Ipv4.sin_addr.s_addr = RtlUlongByteSwap(0x7F000001);
+    ok_eq_hex(GetBestRoute2(NULL, 0, NULL, NULL, 0, &Row, &Source), STATUS_INVALID_PARAMETER);
+    ok_eq_hex(GetBestRoute2(NULL, 0, NULL, &Dest, 0, NULL, &Source), STATUS_INVALID_PARAMETER);
+
+    ok_eq_hex(GetIpForwardTable2(AF_INET, &Routes), STATUS_SUCCESS);
+    ok_eq_hex(GetUnicastIpAddressTable(AF_INET, &Addresses), STATUS_SUCCESS);
+    if (Routes == NULL || Addresses == NULL)
+        goto Done;
+
+    /* loopback, an off-link destination (default route if there is one) and an on-link one */
+    CheckBestRoute4(RtlUlongByteSwap(0x7F000001), Routes, Addresses);
+    CheckBestRoute4(RtlUlongByteSwap(0x08080808), Routes, Addresses);
+    if (Addresses->NumEntries != 0)
+    {
+        ULONG k;
+
+        for (k = 0; k < Addresses->NumEntries; k++)
+            if ((Addresses->Table[k].Address.Ipv4.sin_addr.s_addr & 0xFF) != 127)
+                break;
+        if (k < Addresses->NumEntries)
+            CheckBestRoute4(Addresses->Table[k].Address.Ipv4.sin_addr.s_addr ^ RtlUlongByteSwap(0x00000001), Routes, Addresses);
+        else
+            skip(FALSE, "no non-loopback IPv4 address\n");
+    }
+
+    /* a source address no interface owns cannot be honoured */
+    RtlZeroMemory(&Pinned, sizeof(Pinned));
+    Pinned.Ipv4.sin_family = AF_INET;
+    Pinned.Ipv4.sin_addr.s_addr = RtlUlongByteSwap(0xC0000201); /* 192.0.2.1 */
+    Dest.Ipv4.sin_addr.s_addr = RtlUlongByteSwap(0x7F000001);
+    ok_eq_hex(GetBestRoute2(NULL, 0, &Pinned, &Dest, 0, &Row, &Source), STATUS_NOT_FOUND);
+
+    /* a host route added to tcpip wins over every shorter prefix */
+    Status = SetTestRoute(TRUE, &IfIndex);
+    if (!NT_SUCCESS(Status))
+    {
+        skip(FALSE, "cannot add the test route: 0x%lx\n", Status);
+        goto Done;
+    }
+    Dest.Ipv4.sin_addr.s_addr = TEST_ROUTE_DEST;
+    Delay.QuadPart = -100LL * 10000;
+    for (Try = 0; Try < 30; Try++)
+    {
+        Status = GetBestRoute2(NULL, 0, NULL, &Dest, 0, &Row, &Source);
+        if (NT_SUCCESS(Status) && Row.DestinationPrefix.PrefixLength == 32)
+            break;
+        KeDelayExecutionThread(KernelMode, FALSE, &Delay);
+    }
+    ok_eq_hex(Status, STATUS_SUCCESS);
+    ok_eq_uint(Row.DestinationPrefix.PrefixLength, 32);
+    ok_eq_hex(Row.DestinationPrefix.Prefix.Ipv4.sin_addr.s_addr, TEST_ROUTE_DEST);
+    ok_eq_ulong(Row.InterfaceIndex, IfIndex);
+    /* pinned to another interface, the host route must not be chosen */
+    Status = GetBestRoute2(NULL, IfIndex + 1000, NULL, &Dest, 0, &Row, &Source);
+    ok(Status == STATUS_NOT_FOUND || (NT_SUCCESS(Status) && Row.DestinationPrefix.PrefixLength != 32),
+       "pinned interface: status 0x%lx prefix %u\n", Status, Row.DestinationPrefix.PrefixLength);
+    ok_eq_hex(SetTestRoute(FALSE, &IfIndex), STATUS_SUCCESS);
+Done:
+    if (Routes) FreeMibTable(Routes);
+    if (Addresses) FreeMibTable(Addresses);
+}
+
 static VOID TestNotifyRouteChange2(VOID)
 {
     PTEST_NOTIFY Test;
@@ -544,6 +693,7 @@ START_TEST(NetioGetIfEntry2) { TestGetIfEntry2(); }
 START_TEST(NetioGetIpInterfaceEntry) { TestGetIpInterfaceEntry(); }
 START_TEST(NetioUnicastIpAddress) { TestUnicastIpAddress(); }
 START_TEST(NetioGetIpForwardTable2) { TestGetIpForwardTable2(); }
+START_TEST(NetioGetBestRoute2) { TestGetBestRoute2(); }
 START_TEST(NetioNotifyRouteChange2) { TestNotifyRouteChange2(); }
 START_TEST(NetioNotifyIpInterfaceChange) { TestNotifyIpInterfaceChange(); }
 START_TEST(NetioNotifyUnicastIpAddressChange) { TestNotifyUnicastIpAddressChange(); }

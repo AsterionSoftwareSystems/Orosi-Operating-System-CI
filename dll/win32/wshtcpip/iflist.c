@@ -357,6 +357,9 @@ WSHIoctl_GetInterfaceList(
             pIntfInfo->iiBroadcastAddress.AddressIn.sin_family = AF_INET;
             pIntfInfo->iiBroadcastAddress.AddressIn.sin_port = 0;
             bCastAddr = (pIPAddrEntry->iae_bcastaddr == 0) ? 0 : 0xffffffff;
+            /* as on Windows, the loopback interface has no broadcast */
+            if (pIPAddrEntry->iae_addr == ntohl(INADDR_LOOPBACK))
+                bCastAddr = 0;
             pIntfInfo->iiBroadcastAddress.AddressIn.sin_addr.s_addr = bCastAddr;
 
             pIntfInfo->iiNetmask.AddressIn.sin_family = AF_INET;
@@ -365,7 +368,7 @@ WSHIoctl_GetInterfaceList(
 
             pIntfInfo->iiFlags = IFF_BROADCAST | IFF_MULTICAST;
             if (pIPAddrEntry->iae_addr == ntohl(INADDR_LOOPBACK))
-                pIntfInfo->iiFlags |= IFF_LOOPBACK;
+                pIntfInfo->iiFlags = IFF_LOOPBACK | IFF_MULTICAST;
 
             pIPAddrEntry++;
             pIntfInfo++;

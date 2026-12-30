@@ -1026,6 +1026,8 @@ static int call_method( const WCHAR *class, const WCHAR *method, int argc, WCHAR
         IEnumWbemClassObject_Next( result, WBEM_INFINITE, 1, &obj, &count );
         if (!count) break;
         found++;
+        /* A failed Get may leave the variant untouched, and it is cleared below */
+        VariantInit( &v );
         hr = IWbemClassObject_Get( obj, L"__PATH", 0, &v, NULL, NULL );
         IWbemClassObject_Release( obj );
         obj = NULL;

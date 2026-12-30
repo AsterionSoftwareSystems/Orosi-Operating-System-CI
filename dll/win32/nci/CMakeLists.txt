@@ -31,7 +31,10 @@ if(_nci_rust)
         USERMODE
         ALLOWED_EXTERNS
             memcpy memmove memset memcmp
-            ___chkstk_ms __chkstk_ms __chkstk _chkstk _alloca)
+            ___chkstk_ms __chkstk_ms __chkstk _chkstk _alloca
+            # The whole of the crate's FFI: the registry, and nothing else.
+            RegOpenKeyExW RegCloseKey RegSetValueExW RegQueryValueExW
+            RegEnumKeyExW)
     target_link_libraries(nci nci_um_rs)
 else()
     set_property(SOURCE nci.c APPEND PROPERTY COMPILE_DEFINITIONS NCI_NO_RUST)

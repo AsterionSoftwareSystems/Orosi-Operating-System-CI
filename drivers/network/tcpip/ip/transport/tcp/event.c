@@ -178,11 +178,111 @@ FlushAllQueues(PCONNECTION_ENDPOINT Connection, NTSTATUS Status)
     FlushShutdownQueue(Connection, Status);
 }
 
+/* A disconnect indication on its way to the client, carried out of the lwIP
+   thread. The handler belongs to another driver and is free to call back into
+   this one, so it must not be called with a transport lock held: a client such
+   as AFD takes its own per-socket lock in the handler, while its ordinary
+   paths take that same lock and then call down into the transport, so calling
+   it inline inverts the order. Measured: doing so bugchecks 0x133 during boot.
+
+   The address file is referenced for the life of the indication and the
+   registration is read again when the worker runs, rather than trusted from
+   when it was queued, so a client that closed in between is not called. */
+typedef struct _TCP_DISCONNECT_INDICATION
+{
+    PIO_WORKITEM WorkItem;
+    PADDRESS_FILE AddressFile;
+    PVOID ClientContext;
+    ULONG Flags;
+} TCP_DISCONNECT_INDICATION, *PTCP_DISCONNECT_INDICATION;
+
+static
+VOID
+NTAPI
+TCPDisconnectIndicationWorker(
+    PDEVICE_OBJECT DeviceObject,
+    PVOID Context)
+{
+    PTCP_DISCONNECT_INDICATION Indication = (PTCP_DISCONNECT_INDICATION)Context;
+    PTDI_IND_DISCONNECT Handler = NULL;
+    PVOID HandlerContext = NULL;
+
+    UNREFERENCED_PARAMETER(DeviceObject);
+
+    LockObject(Indication->AddressFile);
+    if (Indication->AddressFile->RegisteredDisconnectHandler)
+    {
+        Handler = Indication->AddressFile->DisconnectHandler;
+        HandlerContext = Indication->AddressFile->DisconnectHandlerContext;
+    }
+    UnlockObject(Indication->AddressFile);
+
+    if (Handler != NULL)
+    {
+        Handler(HandlerContext,
+                Indication->ClientContext,
+                0, NULL,
+                0, NULL,
+                Indication->Flags);
+    }
+
+    DereferenceObject(Indication->AddressFile);
+    IoFreeWorkItem(Indication->WorkItem);
+    ExFreePoolWithTag(Indication, DISCONNECT_IND_TAG);
+}
+
+/* Hands the client a disconnect indication once this thread is out of the
+   transport. Returns nothing because there is nothing the caller can do if it
+   does not happen: the connection still goes down, the client just learns of
+   it the old way, when a receive fails. That is a degradation under memory
+   pressure, not a failure of the disconnect itself.
+
+   Takes over the caller's reference on the address file in every case,
+   including the ones where it gives up. */
+static
+VOID
+TCPQueueDisconnectIndication(
+    PADDRESS_FILE AddressFile,
+    PVOID ClientContext,
+    ULONG Flags)
+{
+    PTCP_DISCONNECT_INDICATION Indication;
+
+    Indication = ExAllocatePoolWithTag(NonPagedPool,
+                                       sizeof(*Indication),
+                                       DISCONNECT_IND_TAG);
+    if (Indication == NULL)
+    {
+        DereferenceObject(AddressFile);
+        return;
+    }
+
+    Indication->WorkItem = IoAllocateWorkItem(TCPDeviceObject);
+    if (Indication->WorkItem == NULL)
+    {
+        ExFreePoolWithTag(Indication, DISCONNECT_IND_TAG);
+        DereferenceObject(AddressFile);
+        return;
+    }
+
+    Indication->AddressFile = AddressFile;
+    Indication->ClientContext = ClientContext;
+    Indication->Flags = Flags;
+
+    IoQueueWorkItem(Indication->WorkItem,
+                    TCPDisconnectIndicationWorker,
+                    DelayedWorkQueue,
+                    Indication);
+}
+
 VOID
 TCPFinEventHandler(void *arg, const err_t err)
 {
    PCONNECTION_ENDPOINT Connection = (PCONNECTION_ENDPOINT)arg, LastConnection;
    NTSTATUS Status = TCPTranslateError(err);
+   PADDRESS_FILE IndicateOn = NULL;
+   PVOID IndicateContext = NULL;
+   ULONG IndicateFlags = 0;
 
    ASSERT(Connection->SocketContext == NULL);
    ASSERT(Connection->AddressFile);
@@ -197,6 +297,23 @@ TCPFinEventHandler(void *arg, const err_t err)
    FlushAllQueues(Connection, Status);
 
    LockObject(Connection->AddressFile);
+
+   /* Tell the client the connection has gone, whether or not it had a request
+      posted for the news to arrive on. A client that keeps a receive buffer
+      stops reposting receives once that buffer is full, so without this an
+      endpoint whose buffer is full is never told at all. The indication is
+      queued here and delivered once this thread is out of the transport. */
+   if (Connection->AddressFile->RegisteredDisconnectHandler)
+   {
+       /* Referenced here and not at the point of queueing, because this
+          function drops its own reference on the address file further down,
+          and that one can be the last. */
+       ReferenceObject(Connection->AddressFile);
+       IndicateOn = Connection->AddressFile;
+       IndicateContext = Connection->ClientContext;
+       IndicateFlags = (err == ERR_RST) ? TDI_DISCONNECT_ABORT
+                                        : TDI_DISCONNECT_RELEASE;
+   }
 
    /* Unlink this connection from the address file */
    if (Connection->AddressFile->Connection == Connection)
@@ -228,6 +345,9 @@ TCPFinEventHandler(void *arg, const err_t err)
    Connection->AddressFile = NULL;
 
    UnlockObject(Connection);
+
+   if (IndicateOn != NULL)
+       TCPQueueDisconnectIndication(IndicateOn, IndicateContext, IndicateFlags);
 }
 
 NTSTATUS

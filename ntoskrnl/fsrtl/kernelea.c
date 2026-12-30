@@ -91,13 +91,36 @@ FsRtlpKernelEaRequest(
     KeInitializeEvent(&Event, NotificationEvent, FALSE);
 
     Irp->RequestorMode = KernelMode;
+    Irp->Flags = IRP_SYNCHRONOUS_API;
     Irp->Tail.Overlay.Thread = PsGetCurrentThread();
     Irp->Tail.Overlay.OriginalFileObject = FileObject;
-    Irp->AssociatedIrp.SystemBuffer = Buffer;
+
+    /*
+     * The buffer goes in UserBuffer and nowhere else. Measured on Windows 11
+     * 26100.1742: both of these send the caller's own pointer as UserBuffer
+     * with AssociatedIrp.SystemBuffer NULL and no MDL, for the query as well
+     * as the set. Filling the system buffer too, which this did, is not what
+     * a file system is given, and it is not harmless: a file system that
+     * prefers the system buffer when one is there would take a path Windows
+     * never sends it down. Nothing needs to be copied or mapped, because
+     * RequestorMode is KernelMode and the buffer is already in system space.
+     */
     Irp->UserBuffer = Buffer;
 
     Stack = IoGetNextIrpStackLocation(Irp);
     Stack->MajorFunction = MajorFunction;
+
+    /*
+     * A set is marked as a kernel call and a query is not. Measured in the
+     * same run: IRP_MJ_SET_EA arrives with MinorFunction 4, IRP_MN_KERNEL_CALL,
+     * while IRP_MJ_QUERY_EA arrives with 0, and ZwSetEaFile sends 0 as well.
+     * The mark is the only thing that tells a file system this set came from
+     * the kernel rather than through the system call, which is what lets it
+     * hold the $Kernel. prefix against an ordinary caller.
+     */
+    if (MajorFunction == IRP_MJ_SET_EA)
+        Stack->MinorFunction = IRP_MN_KERNEL_CALL;
+
     Stack->FileObject = FileObject;
     Stack->Flags = Flags;
 

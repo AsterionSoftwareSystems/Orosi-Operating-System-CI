@@ -1,5 +1,6 @@
 
 list(APPEND SOURCE
+    AccentColor.c
     CaptionGlyphs.c
     CloseThemeData.c
     ColorPreference.c

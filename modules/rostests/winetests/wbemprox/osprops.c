@@ -46,7 +46,10 @@ static BOOL get_number( const WCHAR *name, CIMTYPE want, ULONGLONG *ret )
     BOOL present = get_prop( name, want, &val );
 
     *ret = 0;
-    if (present)
+    if (present && V_VT( &val ) == VT_I4) *ret = (ULONG)V_I4( &val );
+    else if (present && V_VT( &val ) == VT_I2) *ret = (USHORT)V_I2( &val );
+    else if (present && V_VT( &val ) == VT_UI1) *ret = V_UI1( &val );
+    else if (present)
     {
         VariantInit( &str );
         present = VariantChangeType( &str, &val, 0, VT_BSTR ) == S_OK;

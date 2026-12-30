@@ -184,6 +184,7 @@ NTSTATUS TCPAccept ( PTDI_REQUEST Request,
 
         Bucket->Request.RequestNotifyObject = Complete;
         Bucket->Request.RequestContext = Context;
+        Bucket->AcceptRequest = (PTDI_REQUEST_KERNEL)Request;
         InsertTailList( &Listener->ListenRequest, &Bucket->Entry );
         if (!IsListEmpty(&Listener->PendingAccepts))
         {

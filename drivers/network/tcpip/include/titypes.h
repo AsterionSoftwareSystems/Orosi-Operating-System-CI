@@ -258,6 +258,14 @@ typedef struct _TDI_BUCKET {
     TDI_REQUEST Request;
     NTSTATUS Status;
     ULONG Information;
+    /* What the transport needs when it comes back to a request it pended: the buffer of a send or
+     * a receive, the flags of a send, and the parameters of an accept. The transport used to dig
+     * these out of the caller's IRP, which only a client that speaks TDI has; they are given with
+     * the request now, so a caller that is not a TDI client can pend one too. */
+    PVOID Buffer;                         /* a receive takes an MDL, a send takes the bytes */
+    ULONG BufferLength;
+    ULONG Flags;
+    PTDI_REQUEST_KERNEL AcceptRequest;    /* NULL when the caller asks about no peer in particular */
 } TDI_BUCKET, *PTDI_BUCKET;
 
 /* Transport connection context structure A.K.A. Transmission Control Block

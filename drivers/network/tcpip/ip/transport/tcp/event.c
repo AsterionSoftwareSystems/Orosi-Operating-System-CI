@@ -236,27 +236,25 @@ TCPAcceptEventHandler(void *arg, PTCP_PCB newpcb)
     PCONNECTION_ENDPOINT Connection = (PCONNECTION_ENDPOINT)arg;
     PTDI_BUCKET Bucket;
     PLIST_ENTRY Entry;
-    PIRP Irp;
     NTSTATUS Status = STATUS_PENDING;
 
     LockObject(Connection);
 
     while (!IsListEmpty(&Connection->ListenRequest))
     {
-        PIO_STACK_LOCATION IrpSp;
         PWFP_SHIM_IDENTITY OldIdentity;
 
         Entry = RemoveHeadList(&Connection->ListenRequest);
 
         Bucket = CONTAINING_RECORD( Entry, TDI_BUCKET, Entry );
 
-        Irp = Bucket->Request.RequestContext;
-        IrpSp = IoGetCurrentIrpStackLocation( Irp );
-
         TI_DbgPrint(DEBUG_TCP,("[IP, TCPAcceptEventHandler] Getting the socket\n"));
 
-        Status = TCPCheckPeerForAccept(newpcb,
-                                       (PTDI_REQUEST_KERNEL)&IrpSp->Parameters);
+        /* A caller that asked about no peer in particular takes the one that arrived; it is told
+         * which peer that was when its accept is completed. */
+        Status = Bucket->AcceptRequest != NULL
+                     ? TCPCheckPeerForAccept(newpcb, Bucket->AcceptRequest)
+                     : STATUS_SUCCESS;
 
         TI_DbgPrint(DEBUG_TCP,("Socket: Status: %x\n", Status));
 
@@ -321,9 +319,7 @@ TCPSendEventHandler(void *arg, const u16_t space)
     PCONNECTION_ENDPOINT Connection = (PCONNECTION_ENDPOINT)arg;
     PTDI_BUCKET Bucket;
     PLIST_ENTRY Entry;
-    PIRP Irp;
     NTSTATUS Status;
-    PMDL Mdl;
     ULONG BytesSent;
 
     ReferenceObject(Connection);
@@ -340,13 +336,8 @@ TCPSendEventHandler(void *arg, const u16_t space)
 
         Bucket = CONTAINING_RECORD( Entry, TDI_BUCKET, Entry );
 
-        Irp = Bucket->Request.RequestContext;
-        Mdl = Irp->MdlAddress;
-
-        TI_DbgPrint(DEBUG_TCP,
-                    ("Getting the user buffer from %x\n", Mdl));
-
-        NdisQueryBuffer( Mdl, &SendBuffer, &SendLen );
+        SendBuffer = Bucket->Buffer;
+        SendLen = Bucket->BufferLength;
 
         TI_DbgPrint(DEBUG_TCP,
                     ("Writing %d bytes to %x\n", SendLen, SendBuffer));
@@ -360,7 +351,7 @@ TCPSendEventHandler(void *arg, const u16_t space)
         Status = TCPTranslateError(LibTCPSend(Connection,
                                               SendBuffer,
                                               SendLen, &BytesSent,
-                                              ((PTDI_REQUEST_KERNEL_SEND)&IoGetCurrentIrpStackLocation(Irp)->Parameters)->SendFlags,
+                                              Bucket->Flags,
                                               TRUE));
 
         TI_DbgPrint(DEBUG_TCP,("TCP Bytes: %d\n", BytesSent));
@@ -409,7 +400,6 @@ TCPRecvEventHandler(void *arg)
     PCONNECTION_ENDPOINT Connection = (PCONNECTION_ENDPOINT)arg;
     PTDI_BUCKET Bucket;
     PLIST_ENTRY Entry;
-    PIRP Irp;
     PMDL Mdl;
     UINT Received;
     NTSTATUS Status;
@@ -421,8 +411,7 @@ TCPRecvEventHandler(void *arg)
         Entry = RemoveHeadList(&Connection->ReceiveRequest);
         Bucket = CONTAINING_RECORD( Entry, TDI_BUCKET, Entry );
 
-        Irp = Bucket->Request.RequestContext;
-        Mdl = Irp->MdlAddress;
+        Mdl = Bucket->Buffer;
 
         Status = LibTCPGetDataFromConnectionQueue(Connection, Mdl, &Received, TRUE);
         if (Status == STATUS_PENDING)

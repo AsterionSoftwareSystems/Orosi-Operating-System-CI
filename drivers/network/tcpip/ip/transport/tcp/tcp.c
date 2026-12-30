@@ -982,6 +982,9 @@ NTSTATUS TCPReceiveData
 
         Bucket->Request.RequestNotifyObject = Complete;
         Bucket->Request.RequestContext = Context;
+        Bucket->Buffer = Buffer;
+        Bucket->BufferLength = ReceiveLength;
+        Bucket->Flags = ReceiveFlags;
 
         ReferenceObject(Connection);
         LockObject(Connection);
@@ -1092,6 +1095,9 @@ NTSTATUS TCPSendData
 
         Bucket->Request.RequestNotifyObject = Complete;
         Bucket->Request.RequestContext = Context;
+        Bucket->Buffer = BufferData;
+        Bucket->BufferLength = SendLength;
+        Bucket->Flags = Flags;
 
         LockObject(Connection);
         InsertTailList( &Connection->SendRequest, &Bucket->Entry );

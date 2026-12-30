@@ -37,12 +37,58 @@ TestRundownBasic(VOID)
     ok_bool_true(Acquired, "acquire after reinit");
     ExReleaseRundownProtection(&Ref);
 
-    /* ExRundownCompleted must follow ExWaitForRundownProtectionRelease, which
-     * places the descriptor into the active (run-down) state. */
     ExWaitForRundownProtectionRelease(&Ref);
     ExRundownCompleted(&Ref);
     Acquired = ExAcquireRundownProtection(&Ref);
     ok_bool_false(Acquired, "acquire after completed");
+}
+
+/* ExRundownCompleted does not require the descriptor to have been run down
+ * first. Measured on Windows 11 26100.1742, plain and under Driver Verifier
+ * /standard, which includes DDI compliance checking: every case below
+ * returned, none stopped, and the results were the same with and without
+ * Verifier. It sets the descriptor to the completed state whatever state it
+ * was in, and a reference still outstanding is dropped without a word. */
+static
+VOID
+TestRundownCompletedWithoutWait(VOID)
+{
+    EX_RUNDOWN_REF Ref;
+    BOOLEAN Acquired;
+
+    /* A descriptor that was never acquired and never run down. */
+    ExInitializeRundownProtection(&Ref);
+    ExRundownCompleted(&Ref);
+    Acquired = ExAcquireRundownProtection(&Ref);
+    ok_bool_false(Acquired, "acquire after completed on a fresh ref");
+
+    /* And it can be brought back, which is the only way out of that state. */
+    ExReInitializeRundownProtection(&Ref);
+    Acquired = ExAcquireRundownProtection(&Ref);
+    ok_bool_true(Acquired, "acquire after reinit of a completed fresh ref");
+    ExReleaseRundownProtection(&Ref);
+
+    /* Acquired and released, back to no outstanding references, but still
+     * never run down. */
+    ExInitializeRundownProtection(&Ref);
+    Acquired = ExAcquireRundownProtection(&Ref);
+    ok_bool_true(Acquired, "acquire before completing");
+    ExReleaseRundownProtection(&Ref);
+    ExRundownCompleted(&Ref);
+    Acquired = ExAcquireRundownProtection(&Ref);
+    ok_bool_false(Acquired, "acquire after completed on a released ref");
+
+    /* Completed while a reference is still held. The outstanding reference
+     * is lost rather than waited for: that is what Windows does, and a
+     * caller doing this has a bug of its own, but it is not this routine's
+     * to report. */
+    ExInitializeRundownProtection(&Ref);
+    Acquired = ExAcquireRundownProtection(&Ref);
+    ok_bool_true(Acquired, "acquire before completing while held");
+    ExRundownCompleted(&Ref);
+    Acquired = ExAcquireRundownProtection(&Ref);
+    ok_bool_false(Acquired, "acquire after completed while a ref was held");
+    ExReInitializeRundownProtection(&Ref);
 }
 
 static EX_RUNDOWN_REF SharedRef;
@@ -202,6 +248,7 @@ Free:
 START_TEST(ExRundown)
 {
     TestRundownBasic();
+    TestRundownCompletedWithoutWait();
     TestRundownBlocking();
     TestCacheRundownBlocking();
 }

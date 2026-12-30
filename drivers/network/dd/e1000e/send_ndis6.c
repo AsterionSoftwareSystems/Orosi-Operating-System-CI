@@ -18,7 +18,8 @@
 static ULONG
 E1000FindTransportStart(
     _In_ PNET_BUFFER NetBuffer,
-    _In_ ULONG DataLength
+    _In_ ULONG DataLength,
+    _In_ UCHAR Protocol
     )
 {
     UCHAR Storage[64];
@@ -40,6 +41,8 @@ E1000FindTransportStart(
     if ((Frame[Offset] >> 4) != 4 || HeaderLength < 20 || Offset + HeaderLength > 0xFF)
         return 0;
     if ((Frame[Offset + 6] & 0x3F) != 0 || Frame[Offset + 7] != 0)
+        return 0;
+    if (Frame[Offset + 9] != Protocol)
         return 0;
 
     return Offset + HeaderLength;
@@ -556,7 +559,7 @@ E1000TransmitNetBuffer(
            answered by walking the headers in the frame. */
         if (Start == 0)
         {
-            Start = E1000FindTransportStart(NetBuffer, DataLength);
+            Start = E1000FindTransportStart(NetBuffer, DataLength, ChecksumInfo.Transmit.TcpChecksum ? 6 : 17);
         }
         Field = Start + (ChecksumInfo.Transmit.TcpChecksum ? 16 : 6);
 

@@ -1240,10 +1240,32 @@ NTSTATUS IPSetAddressRwV4(PIP4_ADDRESS_INFO Info)
         if (Nte->Interface->Index != Info->Index || Nte->Unicast.Address.IPv4Address != Info->Address)
             continue;
 
+        /* An address already queued for removal is on its way out, and the
+         * worker will delete it whatever is written here. Extending the
+         * lifetime of such an address reads back as a success that the next
+         * worker pass undoes, so it is refused instead. */
+        if (Nte->RemovalQueued)
+        {
+            Status = STATUS_NOT_FOUND;
+            break;
+        }
+
         Nte->PreferredUntil = NteUntilFromSeconds(Info->PreferredLifetime);
         Nte->ValidUntil = NteUntilFromSeconds(Info->ValidLifetime);
         Nte->PrefixOrigin = Info->Origin;
         Nte->SuffixOrigin = Info->SuffixOrigin;
+
+        /* Deprecation is what the preferred lifetime running out does, so a
+         * preferred lifetime that now ends in the future undoes it. Without
+         * this, the caller reads back a positive preferred lifetime on an
+         * address that is still deprecated, which is two answers to the same
+         * question. */
+        if (Nte->DadState == IpDadStateDeprecated &&
+            NteSecondsLeft(Nte->PreferredUntil) != 0)
+        {
+            Nte->DadState = IpDadStatePreferred;
+        }
+
         Status = STATUS_SUCCESS;
         break;
     }

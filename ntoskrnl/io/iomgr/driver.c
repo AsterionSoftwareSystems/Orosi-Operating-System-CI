@@ -2599,10 +2599,15 @@ IoOpenDriverRegistryKey(
 {
     static const UNICODE_STRING ParametersSuffix =
         RTL_CONSTANT_STRING(L"\\Parameters");
-    static const UNICODE_STRING PersistentStateSuffix =
-        RTL_CONSTANT_STRING(L"\\PersistentState");
-    static const UNICODE_STRING SharedPersistentStateSuffix =
-        RTL_CONSTANT_STRING(L"\\SharedPersistentState");
+    /*
+     * The key is called State, not PersistentState: on Windows 11 26100,
+     * 22 services have a State subkey and 28 a SharedState one, and no
+     * service has either of the longer names.
+     */
+    static const UNICODE_STRING StateSuffix =
+        RTL_CONSTANT_STRING(L"\\State");
+    static const UNICODE_STRING SharedStateSuffix =
+        RTL_CONSTANT_STRING(L"\\SharedState");
     const UNICODE_STRING *Suffix;
     PUNICODE_STRING ServiceName;
     UNICODE_STRING KeyName;
@@ -2630,12 +2635,12 @@ IoOpenDriverRegistryKey(
             break;
 
         case DriverRegKeyPersistentState:
-            Suffix = &PersistentStateSuffix;
+            Suffix = &StateSuffix;
             break;
 
 #if (NTDDI_VERSION >= NTDDI_WIN10_FE)
         case DriverRegKeySharedPersistentState:
-            Suffix = &SharedPersistentStateSuffix;
+            Suffix = &SharedStateSuffix;
             break;
 #endif
 

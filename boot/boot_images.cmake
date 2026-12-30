@@ -374,6 +374,7 @@ function(image_list_command _image _var)
         -DOPTIONAL=${CMAKE_CURRENT_BINARY_DIR}/${_image}.optional.$<CONFIG>.lst
         -DOUTPUT=${CMAKE_CURRENT_BINARY_DIR}/${_image}.effective.lst
         -DSYSTEM_DIR=Windows
+        -DNAMES=${REACTOS_SOURCE_DIR}/boot/bootdata/w11-names.txt
         -DINVENTORY=${CMAKE_CURRENT_BINARY_DIR}/${_image}.files
         "-DINVENTORY_HEADER=${OROSI_KERNEL_IDENTITY} (${KERNEL_VERSION_BUILD}-${REVISION})"
         -DINVENTORY_BUILD=${LIBERNT_BUILD_NUMBER}

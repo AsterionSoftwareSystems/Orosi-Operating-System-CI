@@ -289,9 +289,12 @@ DWORD WINAPI SetUnicastIpAddressEntry(const MIB_UNICASTIPADDRESS_ROW *Row)
         Key.addr = Row->Address.Ipv4.sin_addr;
 
         /* The whole read-write section goes back, with the caller's changes
-         * overlaid on what the row holds now: the store applies only what
-         * differs, and the section has fields with no public name that have to
-         * return untouched. */
+         * overlaid on what the row holds now, because the store applies only
+         * what differs. The section's fields with no public name are sent as
+         * zero rather than read back first: the store compares them against
+         * what it holds and ignores them, so nothing here can disturb them.
+         * If it ever starts acting on them, they have to be copied from the
+         * current row instead. */
         memset( &Rw, 0, sizeof(Rw) );
         Rw.preferred_lifetime = Row->PreferredLifetime;
         Rw.valid_lifetime = Row->ValidLifetime;

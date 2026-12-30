@@ -60,6 +60,19 @@ static BOOLEAN FindTestInterface(VOID)
             continue;
         if (Row->OperStatus != IfOperStatusUp)
             continue;
+        /*
+         * Up and not loopback is not enough. The table also carries rows for
+         * filter interfaces and for software interfaces that have no address
+         * binding at all, and on Windows 11 26100 one of those sorts ahead of
+         * the real adapter: adding an address to it fails with
+         * ERROR_NOT_FOUND, which this test would read as the machine refusing
+         * the family. A row that is real hardware and not a filter is the one
+         * an address can be put on.
+         */
+        if (Row->InterfaceAndOperStatusFlags.FilterInterface)
+            continue;
+        if (!Row->InterfaceAndOperStatusFlags.HardwareInterface)
+            continue;
 
         TestLuid = Row->InterfaceLuid;
         Found = TRUE;

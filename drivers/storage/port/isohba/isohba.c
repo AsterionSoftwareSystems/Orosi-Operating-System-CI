@@ -451,13 +451,14 @@ IsoHbaRestart(PISOHBA_EXTENSION Ext)
 
     InitializeObjectAttributes(&Attr, NULL, OBJ_KERNEL_HANDLE, NULL, NULL);
     Ext->Stop = FALSE;
+    /* the image is back before any worker can serve a request that was queued while it was gone */
+    IsoHbaTakeKept(Ext);
     Status = PsCreateSystemThread(&Ext->Thread, THREAD_ALL_ACCESS, &Attr, NULL, NULL, IsoHbaWorker, Ext);
     if (!NT_SUCCESS(Status))
     {
         Ext->Thread = NULL;
         return Status;
     }
-    IsoHbaTakeKept(Ext);
     /* requests queued while the worker was gone must not wait for the next one */
     KeSetEvent(&Ext->Wake, IO_NO_INCREMENT, FALSE);
     KeWaitForSingleObject(&g_Lock, Executive, KernelMode, FALSE, NULL);

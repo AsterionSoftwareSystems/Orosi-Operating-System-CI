@@ -443,6 +443,7 @@ static const struct column col_operatingsystem[] =
     { L"Manufacturer",                              CIM_STRING },
     { L"MaxNumberOfProcesses",                      CIM_UINT32 },
     { L"MaxProcessMemorySize",                      CIM_UINT64 },
+    { L"MUILanguages",                              CIM_STRING|CIM_FLAG_ARRAY|COL_FLAG_DYNAMIC },
     { L"Name",                                      CIM_STRING|COL_FLAG_DYNAMIC },
     { L"NumberOfLicensedUsers",                     CIM_UINT32 },
     { L"NumberOfProcesses",                         CIM_UINT32 },
@@ -1299,6 +1300,7 @@ struct record_operatingsystem
     const WCHAR *manufacturer;
     UINT32       maxnumberofprocesses;
     UINT64       maxprocessmemorysize;
+    const struct array *muilanguages;
     const WCHAR *name;
     UINT32       numberoflicensedusers;
     UINT32       numberofprocesses;
@@ -6630,6 +6632,8 @@ static WCHAR *get_osname( const WCHAR *caption )
             memset( &number, 0, sizeof(number) );
         CloseHandle( handle );
     }
+    /* no partition is number 0, so keep naming the first one when the volume does not say */
+    if (!number.PartitionNumber) number.PartitionNumber = 1;
     len = lstrlenW( caption ) + lstrlenW( windir ) + 48;
     if (!(ret = malloc( len * sizeof(WCHAR) ))) return NULL;
     swprintf( ret, len, L"%s|%s|\\Device\\Harddisk%lu\\Partition%lu", caption, windir, number.DeviceNumber,
@@ -6646,6 +6650,44 @@ static WCHAR *get_systemdevice(void)
     drive[0] = windir[0];
     if (!QueryDosDeviceW( drive, device, ARRAY_SIZE(device) )) return NULL;
     return wcsdup( device );
+}
+
+/* The system's user interface languages, by name */
+static struct array *get_muilanguages(void)
+{
+    ULONG count = 0, size = 0, i;
+    WCHAR *list, *p, **ptr;
+    struct array *ret;
+
+    if (!GetSystemPreferredUILanguages( MUI_LANGUAGE_NAME, &count, NULL, &size ) || !size) return NULL;
+    if (!(list = malloc( size * sizeof(WCHAR) ))) return NULL;
+    if (!GetSystemPreferredUILanguages( MUI_LANGUAGE_NAME, &count, list, &size ) || !count)
+    {
+        free( list );
+        return NULL;
+    }
+    if (!(ret = malloc( sizeof(*ret) )) || !(ptr = malloc( count * sizeof(*ptr) )))
+    {
+        free( ret );
+        free( list );
+        return NULL;
+    }
+    for (i = 0, p = list; i < count && *p; i++, p += wcslen( p ) + 1)
+    {
+        if (!(ptr[i] = wcsdup( p )))
+        {
+            while (i) free( ptr[--i] );
+            free( ptr );
+            free( ret );
+            free( list );
+            return NULL;
+        }
+    }
+    free( list );
+    ret->elem_size = sizeof(*ptr);
+    ret->count     = i;
+    ret->ptr       = ptr;
+    return ret;
 }
 
 /* The user address space of a process, in kilobytes */
@@ -6794,6 +6836,7 @@ static enum fill_status fill_operatingsystem( struct table *table, const struct 
     rec->largesystemcache       = WBEMPROX_NULL_UINT32;
     rec->maxnumberofprocesses   = 0xffffffff;
     rec->maxprocessmemorysize   = get_maxprocessmemorysize();
+    rec->muilanguages           = get_muilanguages();
     rec->numberoflicensedusers  = 0;
     get_process_counts( &rec->numberofprocesses, &rec->numberofusers );
     rec->othertypedescription   = NULL;

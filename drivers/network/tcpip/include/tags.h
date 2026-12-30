@@ -8,6 +8,7 @@
 #pragma once
 
 #define CONN_ENDPT_TAG 'pEnC'
+#define DISCONNECT_IND_TAG 'IcsD'
 #define ADDR_FILE_TAG 'FrdA'
 #define CONTROL_CHANNEL_TAG 'CnoC'
 #define TRANS_CONTEXT_TAG 'noCT'

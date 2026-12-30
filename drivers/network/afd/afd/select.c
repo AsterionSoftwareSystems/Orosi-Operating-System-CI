@@ -643,6 +643,11 @@ VOID PollReeval( PAFD_DEVICE_EXTENSION DeviceExt, PFILE_OBJECT FileObject ) {
     AFD_DbgPrint(MID_TRACE,("Called: DeviceExt %p FileObject %p\n",
                             DeviceExt, FileObject));
 
+    /* An endpoint that outlived its handle has no file object left, and
+       no select of its own either: everything that could have been
+       waiting on it was finished when the handle went. */
+    if( !FileObject ) return;
+
     KeAcquireSpinLock( &DeviceExt->Lock, &OldIrql );
 
     /* Take care of any event select signalling */

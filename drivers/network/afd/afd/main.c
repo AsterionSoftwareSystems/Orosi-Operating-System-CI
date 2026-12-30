@@ -600,6 +600,16 @@ AfdRundownTdi(PAFD_FCB FCB, PFILE_OBJECT FileObject)
 
     if( FCB->AddressFile.Object )
     {
+        /* Stop asking for disconnect events before the FCB they would be
+           reported against goes away. The transport reads the registration
+           again when it delivers, so clearing it here is what makes a
+           disconnect that was already on its way harmless rather than a
+           call into freed memory. */
+        TdiSetEventHandler(FCB->AddressFile.Object,
+                           TDI_EVENT_DISCONNECT,
+                           NULL,
+                           NULL);
+
         ObDereferenceObject(FCB->AddressFile.Object);
         FCB->AddressFile.Object = NULL;
     }

@@ -34,6 +34,23 @@ NTSTATUS WarmSocketForBind( PAFD_FCB FCB, ULONG ShareType, PHANDLE UserHandle ) 
     if (!NT_SUCCESS(Status))
         return Status;
 
+    /* Ask to be told when a connection goes. Without this the only word we
+       get of a reset is a receive failing, and a receive is only posted
+       while there is room to receive into, so an endpoint whose buffer is
+       full would not be told at all. A failure here is not fatal: the socket
+       still works, it just goes back to learning about a reset late, so it
+       is traced rather than failing the bind. */
+    if (!(FCB->Flags & AFD_ENDPOINT_CONNECTIONLESS))
+    {
+        NTSTATUS EventStatus = TdiSetEventHandler(FCB->AddressFile.Object,
+                                                  TDI_EVENT_DISCONNECT,
+                                                  (PVOID)AfdDisconnectEvent,
+                                                  (PVOID)FCB);
+        if (!NT_SUCCESS(EventStatus))
+            AFD_DbgPrint(MIN_TRACE,("Could not ask for disconnect events: %x\n",
+                                    EventStatus));
+    }
+
     /* Before the receive below starts, so that the address file can be closed on failure */
     if (UserHandle)
     {

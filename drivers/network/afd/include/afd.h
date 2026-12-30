@@ -503,6 +503,19 @@ NTSTATUS NTAPI
 AfdEnumEvents( PDEVICE_OBJECT DeviceObject, PIRP Irp,
 	       PIO_STACK_LOCATION IrpSp );
 VOID PollReeval( PAFD_DEVICE_EXTENSION DeviceObject, PFILE_OBJECT FileObject );
+
+/* Registered for TDI_EVENT_DISCONNECT so the transport can report a reset
+   without a receive being posted to carry it. */
+NTSTATUS
+NTAPI
+AfdDisconnectEvent(
+    PVOID TdiEventContext,
+    CONNECTION_CONTEXT ConnectionContext,
+    LONG DisconnectDataLength,
+    PVOID DisconnectData,
+    LONG DisconnectInformationLength,
+    PVOID DisconnectInformation,
+    ULONG DisconnectFlags);
 VOID KillSelectsForFCB( PAFD_DEVICE_EXTENSION DeviceExt,
                         PFILE_OBJECT FileObject, BOOLEAN ExclusiveOnly );
 VOID ZeroEvents( PAFD_HANDLE HandleArray,

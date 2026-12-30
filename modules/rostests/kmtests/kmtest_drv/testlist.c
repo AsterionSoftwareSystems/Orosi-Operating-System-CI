@@ -454,6 +454,7 @@ KMT_TESTFUNC Test_NetioGetIfEntry2;
 KMT_TESTFUNC Test_NetioGetIpInterfaceEntry;
 KMT_TESTFUNC Test_NetioUnicastIpAddress;
 KMT_TESTFUNC Test_NetioGetIpForwardTable2;
+KMT_TESTFUNC Test_NetioGetBestRoute2;
 KMT_TESTFUNC Test_NetioNotifyRouteChange2;
 KMT_TESTFUNC Test_NetioNotifyIpInterfaceChange;
 KMT_TESTFUNC Test_NetioNotifyUnicastIpAddressChange;
@@ -1005,6 +1006,7 @@ const KMT_TEST TestList[] =
     { "NetioGetIpInterfaceEntry",          Test_NetioGetIpInterfaceEntry },
     { "NetioUnicastIpAddress",             Test_NetioUnicastIpAddress },
     { "NetioGetIpForwardTable2",           Test_NetioGetIpForwardTable2 },
+    { "NetioGetBestRoute2",                Test_NetioGetBestRoute2 },
     { "NetioNotifyRouteChange2",           Test_NetioNotifyRouteChange2 },
     { "NetioNotifyIpInterfaceChange",      Test_NetioNotifyIpInterfaceChange },
     { "NetioNotifyUnicastIpAddressChange",  Test_NetioNotifyUnicastIpAddressChange },

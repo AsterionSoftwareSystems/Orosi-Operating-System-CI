@@ -14,6 +14,7 @@ extern "C"
 #include <commdlg.h>
 #include <shobjidl.h>
 #include <leewayui/display_backend.h>
+#include <reactos/accentcolor.h>
 #include <algorithm>
 
 #define PERSONALIZE_KEY L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize"
@@ -954,12 +955,6 @@ BuildBackground(PageBuilder &page)
 
 #define ACCENT_KEY L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Accent"
 
-static const BYTE DefaultAccentPalette[32] =
-{
-    0x99, 0xEB, 0xFF, 0x00, 0x4C, 0xC2, 0xFF, 0x00, 0x00, 0x91, 0xF8, 0x00, 0x00, 0x78, 0xD4, 0x00,
-    0x00, 0x67, 0xC0, 0x00, 0x00, 0x3E, 0x92, 0x00, 0x00, 0x1A, 0x68, 0x00, 0xF7, 0x63, 0x0C, 0x00,
-};
-
 static const COLORREF AccentColors[] =
 {
     RGB(0x00, 0x78, 0xD4), RGB(0x87, 0x64, 0xB8), RGB(0xE3, 0x00, 0x8C), RGB(0xD1, 0x34, 0x38),
@@ -972,46 +967,20 @@ static const UINT AccentNames[] =
     IDS_ACCENT_GREEN, IDS_ACCENT_GRAPHITE,
 };
 
-static COLORREF
-MixColor(COLORREF color, COLORREF with, UINT percent)
-{
-    return RGB((GetRValue(color) * (100 - percent) + GetRValue(with) * percent + 50) / 100,
-               (GetGValue(color) * (100 - percent) + GetGValue(with) * percent + 50) / 100,
-               (GetBValue(color) * (100 - percent) + GetBValue(with) * percent + 50) / 100);
-}
-
 static void
 SetAccentColor(UINT index)
 {
-    static const UINT Mix[] = { 70, 45, 20, 0, 15, 45, 70 };
-    BYTE palette[32];
-    HKEY key;
+    ACCENT_COLOR accent = {};
+    DWORD argb = 0, size = sizeof(argb);
 
-    if (index == 0)
-    {
-        CopyMemory(palette, DefaultAccentPalette, sizeof(palette));
-    }
-    else
-    {
-        ZeroMemory(palette, sizeof(palette));
-        for (UINT i = 0; i < 8; i++)
-        {
-            COLORREF color = AccentColors[index];
-
-            if (i < 3)
-                color = MixColor(color, RGB(0xFF, 0xFF, 0xFF), Mix[i]);
-            else if (i > 3 && i < 7)
-                color = MixColor(color, RGB(0x00, 0x00, 0x00), Mix[i]);
-            palette[i * 4] = GetRValue(color);
-            palette[i * 4 + 1] = GetGValue(color);
-            palette[i * 4 + 2] = GetBValue(color);
-        }
-    }
-    if (RegCreateKeyExW(HKEY_CURRENT_USER, ACCENT_KEY, 0, NULL, 0, KEY_SET_VALUE, NULL, &key, NULL) != ERROR_SUCCESS)
-        return;
-    RegSetValueExW(key, L"AccentPalette", 0, REG_BINARY, palette, sizeof(palette));
-    RegCloseKey(key);
-    BroadcastSetting(L"ImmersiveColorSet");
+    accent.Accent = AccentColors[index];
+    accent.Alpha = 0xC4;
+    if (RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\DWM", L"ColorizationColor",
+                     RRF_RT_REG_DWORD, NULL, &argb, &size) == ERROR_SUCCESS)
+        accent.Alpha = (BYTE)(argb >> 24);
+    accent.Prevalence = ACCENT_PREVALENCE_KEEP;
+    if (SUCCEEDED(AccentColorWrite(&accent)))
+        BroadcastSetting(L"ImmersiveColorSet");
 }
 
 static int

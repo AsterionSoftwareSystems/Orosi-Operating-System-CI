@@ -38,8 +38,9 @@ START_TEST(MulticastInterface)
     ok(!result && readback == inet_addr("127.0.0.1"), "failure changed selection\n");
     address.sin_addr.s_addr = inet_addr("239.255.0.1");
     address.sin_port = htons(49871);
+    /* Windows 11 26100 has no multicast route through the loopback interface */
     result = sendto(socket, "multicast", 9, 0, (struct sockaddr *)&address, sizeof(address));
-    ok(result == 9, "multicast send: %d/%d\n", result, WSAGetLastError());
+    ok(result == SOCKET_ERROR && WSAGetLastError() == WSAENETUNREACH, "multicast send: %d/%d\n", result, WSAGetLastError());
     value = 0;
     result = setsockopt(socket, IPPROTO_IP, IP_MULTICAST_IF, (char *)&value, sizeof(value));
     ok(!result, "clear selection: %d\n", WSAGetLastError());

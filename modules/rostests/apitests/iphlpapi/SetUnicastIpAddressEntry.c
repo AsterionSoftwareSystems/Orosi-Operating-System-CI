@@ -156,6 +156,36 @@ START_TEST(SetUnicastIpAddressEntry)
            Read.OnLinkPrefixLength, PrefixBefore);
     }
 
+    /* A prefix length the address does not have now. Reporting success and
+       leaving the old prefix in place is the silent success this suite
+       exists to catch, so the call has to either apply the new prefix or
+       say it will not. */
+    {
+        UINT8 NewPrefix = (PrefixBefore == 24) ? 25 : 24;
+
+        FillRow(&Row, TEST_ADDRESS_V4);
+        Row.PreferredLifetime = TEST_PREFERRED;
+        Row.ValidLifetime = TEST_VALID;
+        Row.OnLinkPrefixLength = NewPrefix;
+        Error = SetUnicastIpAddressEntry(&Row);
+
+        if (Error == NO_ERROR)
+        {
+            FillRow(&Read, TEST_ADDRESS_V4);
+            if (GetUnicastIpAddressEntry(&Read) == NO_ERROR)
+            {
+                ok(Read.OnLinkPrefixLength == NewPrefix,
+                   "the set reported success for prefix length %u but the "
+                   "address still has %u\n", NewPrefix,
+                   Read.OnLinkPrefixLength);
+            }
+        }
+        else
+        {
+            trace("a changed prefix length was refused with %lu\n", Error);
+        }
+    }
+
     /* A valid lifetime shorter than the preferred one is not a thing an
        address can be, so it has to be refused rather than stored. */
     FillRow(&Row, TEST_ADDRESS_V4);

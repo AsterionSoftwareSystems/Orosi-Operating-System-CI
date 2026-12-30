@@ -175,7 +175,7 @@ NTSTATUS TCPAccept ( PTDI_REQUEST Request,
 
     LockObject(Listener);
 
-    Bucket = ExAllocateFromNPagedLookasideList(&TdiBucketLookasideList);
+    Bucket = TdiAllocateBucket();
 
     if (Bucket)
     {
@@ -184,7 +184,9 @@ NTSTATUS TCPAccept ( PTDI_REQUEST Request,
 
         Bucket->Request.RequestNotifyObject = Complete;
         Bucket->Request.RequestContext = Context;
-        Bucket->AcceptRequest = (PTDI_REQUEST_KERNEL)Request;
+        /* The caller's parameters follow the request it passed, which is how TDI lays a kernel
+     * request out; the handler reads the peer it asks for from there. */
+    Bucket->AcceptRequest = (PTDI_REQUEST_KERNEL)Request;
         InsertTailList( &Listener->ListenRequest, &Bucket->Entry );
         if (!IsListEmpty(&Listener->PendingAccepts))
         {

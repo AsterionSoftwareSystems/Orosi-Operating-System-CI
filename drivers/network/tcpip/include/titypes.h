@@ -265,8 +265,17 @@ typedef struct _TDI_BUCKET {
     PVOID Buffer;                         /* a receive takes an MDL, a send takes the bytes */
     ULONG BufferLength;
     ULONG Flags;
-    PTDI_REQUEST_KERNEL AcceptRequest;    /* NULL when the caller asks about no peer in particular */
+    /* Borrowed, not copied: whoever fills this in keeps the parameters alive until the
+     * request completes, because the accept handler reads them, and writes the peer's
+     * address through them, when the connection arrives. A caller with none asks about no
+     * peer in particular and takes the one that arrives. */
+    PTDI_REQUEST_KERNEL AcceptRequest;
 } TDI_BUCKET, *PTDI_BUCKET;
+
+/* Takes a bucket from the lookaside list with the fields above emptied: the list hands out
+ * memory as it was last used, and a bucket whose request needs none of them must not carry
+ * what the last one left there. */
+PTDI_BUCKET TdiAllocateBucket(VOID);
 
 /* Transport connection context structure A.K.A. Transmission Control Block
    (TCB) in TCP terminology. The FileObject->FsContext2 field holds a pointer

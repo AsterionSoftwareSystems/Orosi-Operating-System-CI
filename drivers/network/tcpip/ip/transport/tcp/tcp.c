@@ -116,6 +116,22 @@ DisconnectWorker(
     DereferenceObject(Connection);
 }
 
+PTDI_BUCKET
+TdiAllocateBucket(VOID)
+{
+    PTDI_BUCKET Bucket = ExAllocateFromNPagedLookasideList(&TdiBucketLookasideList);
+
+    if (Bucket)
+    {
+        Bucket->Buffer = NULL;
+        Bucket->BufferLength = 0;
+        Bucket->Flags = 0;
+        Bucket->AcceptRequest = NULL;
+    }
+
+    return Bucket;
+}
+
 VOID
 NTAPI
 DisconnectTimeoutDpc(PKDPC Dpc,
@@ -768,7 +784,7 @@ static NTSTATUS TCPConnectStart
 
     LibIPAddressToLwip(RemoteAddress, &connaddr);
 
-    Bucket = ExAllocateFromNPagedLookasideList(&TdiBucketLookasideList);
+    Bucket = TdiAllocateBucket();
     if (!Bucket)
     {
         UnlockObject(Connection);
@@ -856,7 +872,7 @@ NTSTATUS TCPDisconnect
                 DereferenceObject(Connection);
 
                 if (Status == STATUS_SUCCESS &&
-                    (Bucket = ExAllocateFromNPagedLookasideList(&TdiBucketLookasideList)))
+                    (Bucket = TdiAllocateBucket()))
                 {
                     Bucket->Request.RequestNotifyObject = (PVOID)Complete;
                     Bucket->Request.RequestContext = Context;
@@ -898,7 +914,7 @@ NTSTATUS TCPDisconnect
                 }
 
                 /* We couldn't complete the request now because we need to wait for outstanding I/O */
-                Bucket = ExAllocateFromNPagedLookasideList(&TdiBucketLookasideList);
+                Bucket = TdiAllocateBucket();
                 if (!Bucket)
                 {
                     UnlockObject(Connection);
@@ -972,7 +988,7 @@ NTSTATUS TCPReceiveData
 
     if (Status == STATUS_PENDING)
     {
-        Bucket = ExAllocateFromNPagedLookasideList(&TdiBucketLookasideList);
+        Bucket = TdiAllocateBucket();
         if (!Bucket)
         {
             TI_DbgPrint(DEBUG_TCP,("[IP, TCPReceiveData] Failed to allocate bucket\n"));
@@ -1055,7 +1071,7 @@ NTSTATUS TCPSendData
      * receive it satisfied was completed. */
     if (Status == STATUS_SUCCESS && (Flags & TDI_SEND_EXPEDITED))
     {
-        Bucket = ExAllocateFromNPagedLookasideList(&TdiBucketLookasideList);
+        Bucket = TdiAllocateBucket();
         if (Bucket)
         {
             Bucket->Request.RequestNotifyObject = Complete;
@@ -1085,7 +1101,7 @@ NTSTATUS TCPSendData
     if (Status == STATUS_PENDING)
     {
         /* Freed in TCPSocketState */
-        Bucket = ExAllocateFromNPagedLookasideList(&TdiBucketLookasideList);
+        Bucket = TdiAllocateBucket();
         if (!Bucket)
         {
             DereferenceObject(Connection);

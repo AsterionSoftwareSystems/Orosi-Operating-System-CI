@@ -34,10 +34,9 @@ const ERROR_NULL_GUID_MEASURED: Dword = 6009;
 
 /// The longest name accepted, in characters, not counting the terminator.
 ///
-/// Windows accepted 256 characters and refused 399; the boundary between
-/// 257 and 398 was not measured. This takes the largest length known to be
-/// accepted, so nothing is refused that Windows is known to allow. If the
-/// boundary is measured later, this is the line to change.
+/// Measured: 255 and 256 are accepted, 257 is refused, and so is every
+/// length from there to 1024. So 256 is the limit itself and not merely the
+/// longest length anyone tried.
 const MAX_NAME_CHARS: usize = 256;
 
 /// SYSTEM\CurrentControlSet\Control\Network\{4D36E972-...}\{guid}\Connection,
@@ -189,8 +188,10 @@ unsafe fn guid_to_wide(guid: *const u8) -> [Wchar; 39] {
 
 /// ASCII-case-insensitive comparison of two NUL-terminated wide strings.
 ///
-/// Windows folds the whole of Unicode here; this folds ASCII, which covers
-/// the names this is asked about and is stated rather than implied.
+/// Measured: Windows folds ASCII only. Two connections whose names differ
+/// in ASCII case collide, and two whose names differ only in non-ASCII case
+/// do not: it refused "WG Soft Name" beside "wg soft name", and accepted
+/// both "Unï" beside "unï" and "Istanbul" with U+0130 beside "istanbul".
 fn wide_eq_ignore_ascii_case(a: &[Wchar], b: &[Wchar]) -> bool {
     let fold = |c: Wchar| {
         if (b'A' as Wchar..=b'Z' as Wchar).contains(&c) {

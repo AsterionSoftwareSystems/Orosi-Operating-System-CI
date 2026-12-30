@@ -17,10 +17,10 @@
 #define NETWORK_CLASS_KEY \
     L"SYSTEM\\CurrentControlSet\\Control\\Network\\{4D36E972-E325-11CE-BFC1-08002BE10318}"
 
-/* Windows accepted 256 characters and refused 399. The boundary between them
- * was not measured, so the test asks about the two lengths that were. */
+/* Measured: 256 characters are accepted and 257 are refused, as is every
+ * length from there to 1024, so this is the boundary itself. */
 #define MEASURED_ACCEPTED_CHARS 256
-#define MEASURED_REFUSED_CHARS  399
+#define MEASURED_REFUSED_CHARS  257
 
 /* What Windows answers for a null GUID. Reproduced because it was measured,
  * not because anyone here can explain it. */
@@ -36,10 +36,17 @@ static PNCI_SET_CONNECTION_NAME pNciSetConnectionName;
  * would not do: on this platform that is the adapter description, so a
  * restore would write the description into Name, and create Name where the
  * adapter had none. What was there, including nothing, is what goes back. */
+typedef enum _STORED_NAME_STATE
+{
+    StoredNamePresent,
+    StoredNameAbsent,
+    StoredNameUnknown
+} STORED_NAME_STATE;
+
 static GUID TestAdapter;
 static BOOL HaveTestAdapter;
-static WCHAR SavedName[256];
-static BOOL HadSavedName;
+static WCHAR SavedName[MEASURED_ACCEPTED_CHARS + 1];
+static STORED_NAME_STATE SavedState = StoredNameUnknown;
 
 /* Finds an adapter to rename, and gives back its GUID and its current name so
  * the test can put the name back. */
@@ -97,8 +104,14 @@ FindTestAdapter(
 }
 
 /* Reads the connection name straight out of the registry, which is where the
- * call was measured to put it. */
-static BOOL
+ * call was measured to put it.
+ *
+ * Only ERROR_FILE_NOT_FOUND means the adapter has no stored name. Any other
+ * failure, a value too long for the buffer or one of the wrong type
+ * included, means this does not know what is there, which is not the same
+ * thing: deleting a name on the strength of a failed read would be worse
+ * than leaving the test unable to restore it. */
+static STORED_NAME_STATE
 ReadStoredName(
     _In_ const GUID *Guid,
     _Out_writes_(NameChars) WCHAR *Name,
@@ -110,19 +123,37 @@ ReadStoredName(
     LONG Error;
 
     if (StringFromGUID2(Guid, GuidString, ARRAYSIZE(GuidString)) == 0)
-        return FALSE;
+        return StoredNameUnknown;
 
     StringCchPrintfW(Path, ARRAYSIZE(Path), L"%s\\%s\\Connection",
                      NETWORK_CLASS_KEY, GuidString);
 
     Error = RegOpenKeyExW(HKEY_LOCAL_MACHINE, Path, 0, KEY_QUERY_VALUE, &Key);
+    if (Error == ERROR_FILE_NOT_FOUND)
+        return StoredNameAbsent;
     if (Error != ERROR_SUCCESS)
-        return FALSE;
+    {
+        trace("opening the Connection key failed with %ld\n", Error);
+        return StoredNameUnknown;
+    }
 
     Error = RegQueryValueExW(Key, L"Name", NULL, &Type, (BYTE *)Name, &Size);
     RegCloseKey(Key);
 
-    return Error == ERROR_SUCCESS && Type == REG_SZ;
+    if (Error == ERROR_FILE_NOT_FOUND)
+        return StoredNameAbsent;
+    if (Error != ERROR_SUCCESS)
+    {
+        trace("reading the stored name failed with %ld\n", Error);
+        return StoredNameUnknown;
+    }
+    if (Type != REG_SZ)
+    {
+        trace("the stored name is of type %lu, not REG_SZ\n", Type);
+        return StoredNameUnknown;
+    }
+
+    return StoredNamePresent;
 }
 
 /* Puts the stored name back exactly as it was found, without going through
@@ -137,6 +168,13 @@ RestoreStoredName(void)
     if (!HaveTestAdapter)
         return TRUE;
 
+    /* Nothing is put back on a guess. */
+    if (SavedState == StoredNameUnknown)
+    {
+        trace("the stored name was not read, so it is left as it is\n");
+        return TRUE;
+    }
+
     if (StringFromGUID2(&TestAdapter, GuidString, ARRAYSIZE(GuidString)) == 0)
         return FALSE;
 
@@ -147,7 +185,7 @@ RestoreStoredName(void)
     if (Error != ERROR_SUCCESS)
         return FALSE;
 
-    if (HadSavedName)
+    if (SavedState == StoredNamePresent)
     {
         Error = RegSetValueExW(Key, L"Name", 0, REG_SZ, (const BYTE *)SavedName,
                                (DWORD)((wcslen(SavedName) + 1) * sizeof(WCHAR)));
@@ -198,7 +236,7 @@ static void
 TestRenameAndRestore(void)
 {
     static const WCHAR TestName[] = L"LiberNT Rename Test";
-    WCHAR Stored[256];
+    WCHAR Stored[MEASURED_ACCEPTED_CHARS + 1];
     DWORD Error;
 
     if (!HaveTestAdapter)
@@ -214,7 +252,7 @@ TestRenameAndRestore(void)
 
     /* Measured: the name lands in the Connection key's Name value. */
     Stored[0] = 0;
-    ok(ReadStoredName(&TestAdapter, Stored, ARRAYSIZE(Stored)),
+    ok(ReadStoredName(&TestAdapter, Stored, ARRAYSIZE(Stored)) == StoredNamePresent,
        "the Connection key should have a Name value after a rename\n");
     ok(wcscmp(Stored, TestName) == 0,
        "the stored name should be %S, got %S\n", TestName, Stored);
@@ -290,7 +328,9 @@ START_TEST(NciSetConnectionName)
     if (HaveTestAdapter)
     {
         SavedName[0] = 0;
-        HadSavedName = ReadStoredName(&TestAdapter, SavedName, ARRAYSIZE(SavedName));
+        SavedState = ReadStoredName(&TestAdapter, SavedName, ARRAYSIZE(SavedName));
+        if (SavedState == StoredNameUnknown)
+            skip("the stored name could not be read, so it will not be restored\n");
     }
 
     TestArgumentErrors();
@@ -298,17 +338,19 @@ START_TEST(NciSetConnectionName)
     TestNameLength();
 
     ok(RestoreStoredName(), "the stored name should go back as it was found\n");
-    if (HaveTestAdapter)
+    if (HaveTestAdapter && SavedState != StoredNameUnknown)
     {
-        WCHAR Stored[256];
-        BOOL Present;
+        WCHAR Stored[MEASURED_ACCEPTED_CHARS + 1];
+        STORED_NAME_STATE State;
 
         Stored[0] = 0;
-        Present = ReadStoredName(&TestAdapter, Stored, ARRAYSIZE(Stored));
-        ok(Present == HadSavedName,
+        State = ReadStoredName(&TestAdapter, Stored, ARRAYSIZE(Stored));
+        ok(State == SavedState,
            "the value should be %s again, and it is %s\n",
-           HadSavedName ? "there" : "absent", Present ? "there" : "absent");
-        if (HadSavedName && Present)
+           SavedState == StoredNamePresent ? "there" : "absent",
+           State == StoredNamePresent ? "there" :
+               (State == StoredNameAbsent ? "absent" : "unreadable"));
+        if (SavedState == StoredNamePresent && State == StoredNamePresent)
         {
             ok(wcscmp(Stored, SavedName) == 0,
                "the stored name should be back to %S, got %S\n", SavedName, Stored);

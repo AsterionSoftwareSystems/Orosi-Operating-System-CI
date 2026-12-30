@@ -13,6 +13,39 @@
 
 #include "e1000.h"
 
+/* The offset of the TCP or UDP header from the start of the frame, or 0 when the frame is not
+   an unfragmented IPv4 datagram that fits in the first 64 bytes of data. */
+static ULONG
+E1000FindTransportStart(
+    _In_ PNET_BUFFER NetBuffer,
+    _In_ ULONG DataLength
+    )
+{
+    UCHAR Storage[64];
+    PUCHAR Frame;
+    ULONG Offset = 14;
+    ULONG Length = DataLength < sizeof(Storage) ? DataLength : sizeof(Storage);
+    ULONG HeaderLength;
+
+    Frame = NdisGetDataBuffer(NetBuffer, Length, Storage, 1, 0);
+    if (Frame == NULL || Length < 14)
+        return 0;
+
+    if (Frame[12] == 0x81 && Frame[13] == 0x00)
+        Offset += 4;
+    if (Length < Offset + 20 || Frame[Offset - 2] != 0x08 || Frame[Offset - 1] != 0x00)
+        return 0;
+
+    HeaderLength = (Frame[Offset] & 0x0F) * 4;
+    if ((Frame[Offset] >> 4) != 4 || HeaderLength < 20 || Offset + HeaderLength > 0xFF)
+        return 0;
+    if ((Frame[Offset + 6] & 0x3F) != 0 || Frame[Offset + 7] != 0)
+        return 0;
+
+    return Offset + HeaderLength;
+}
+
+
 /* ============================================================================
  * Forward declarations
  * ============================================================================ */
@@ -513,9 +546,19 @@ E1000TransmitNetBuffer(
          (ChecksumInfo.Transmit.UdpChecksum && Adapter->ChecksumOffload.TxUdpChecksumEnabled)))
     {
         /* The legacy descriptor sums from CSS to the end of the frame and stores the result at CSO;
-           the protocol left the pseudo header sum in the checksum field. The IP header stays with the stack. */
+           the protocol left the pseudo header sum in the checksum field. The IP header stays with the stack.
+           The frame must end with the IP datagram (the stack hands it down so), and a UDP sum that
+           comes out as zero goes out as zero, which IPv4 reads as "no checksum". */
         ULONG Start = ChecksumInfo.Transmit.TcpHeaderOffset;
-        ULONG Field = Start + (ChecksumInfo.Transmit.TcpChecksum ? 16 : 6);
+        ULONG Field;
+
+        /* The offset field is documented for TCP only, so a request that leaves it zero is
+           answered by walking the headers in the frame. */
+        if (Start == 0)
+        {
+            Start = E1000FindTransportStart(NetBuffer, DataLength);
+        }
+        Field = Start + (ChecksumInfo.Transmit.TcpChecksum ? 16 : 6);
 
         /* A frame the hardware cannot be told about is refused: sending it would put a wrong checksum
            on the wire, where nothing reports it. */

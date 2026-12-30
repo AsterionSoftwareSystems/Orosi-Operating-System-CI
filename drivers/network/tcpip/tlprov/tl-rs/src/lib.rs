@@ -7,6 +7,12 @@
 //! transport: `tlprov.c` owns the pool memory, the dispatch tables it hands out, and the calls into
 //! this driver's own UDP and address-file code.
 //!
+//! Every function that crosses out of this crate, and every function pointer that crosses into it,
+//! carries the calling convention of the interface itself, which is what NTAPI means on each
+//! machine, because the client's completion routines and event handlers are written the way the
+//! interface describes them. On amd64 that is the convention this crate would use anyway; on i386
+//! it is not, and the two sides would not even link.
+//!
 //! Contract, as measured:
 //! * Every provider-level slot takes the client's binding handle and a request; every per-endpoint
 //!   slot takes the endpoint handle and a request. A request starts with the client's completion
@@ -57,11 +63,11 @@ pub const TLP_STOP_ENDPOINT_NULL: u32 = 1;
 pub const TLP_STOP_BAD_STATE: u32 = 2;
 
 pub type RequestComplete =
-    Option<unsafe extern "C" fn(*mut c_void, Status, *mut c_void, *const c_void)>;
+    Option<unsafe extern "system" fn(*mut c_void, Status, *mut c_void, *const c_void)>;
 pub type ReceiveMessages = Option<
-    unsafe extern "C" fn(*mut c_void, *mut MessageIndication, u32) -> Status,
+    unsafe extern "system" fn(*mut c_void, *mut MessageIndication, u32) -> Status,
 >;
-pub type ClientError = Option<unsafe extern "C" fn(*mut c_void, Status)>;
+pub type ClientError = Option<unsafe extern "system" fn(*mut c_void, Status)>;
 
 #[repr(C)]
 pub struct Request {
@@ -182,7 +188,7 @@ unsafe fn write_address(buffer: *mut c_void, port: u16, address: u32) {
     ptr::write_bytes(base.add(8), 0, 8);
 }
 
-extern "C" {
+extern "system" {
     fn TlpAllocateEndpoint() -> *mut c_void;
     fn TlpFreeEndpoint(endpoint: *mut c_void);
     fn TlpBaseDispatch() -> *const c_void;
@@ -235,13 +241,13 @@ unsafe fn complete(
 }
 
 #[no_mangle]
-pub extern "C" fn TlpEndpointSize() -> u32 {
+pub extern "system" fn TlpEndpointSize() -> u32 {
     core::mem::size_of::<Endpoint>() as u32
 }
 
 /// The shared handler of every slot a transport does not have.
 #[no_mangle]
-pub unsafe extern "C" fn TlpSlotNotSupported(_handle: *mut c_void, request: *mut c_void) -> Status {
+pub unsafe extern "system" fn TlpSlotNotSupported(_handle: *mut c_void, request: *mut c_void) -> Status {
     if request.is_null() {
         return STATUS_INVALID_PARAMETER;
     }
@@ -251,13 +257,13 @@ pub unsafe extern "C" fn TlpSlotNotSupported(_handle: *mut c_void, request: *mut
 
 /// QueryDispatch is the same shared default in every table.
 #[no_mangle]
-pub unsafe extern "C" fn TlpSlotQueryDispatch(handle: *mut c_void, request: *mut c_void) -> Status {
+pub unsafe extern "system" fn TlpSlotQueryDispatch(handle: *mut c_void, request: *mut c_void) -> Status {
     TlpSlotNotSupported(handle, request)
 }
 
 /// Slot 2: make a base endpoint. Synchronous, and the completion runs inside this call.
 #[no_mangle]
-pub unsafe extern "C" fn TlpSlotEndpoint(binding: *mut c_void, request: *mut c_void) -> Status {
+pub unsafe extern "system" fn TlpSlotEndpoint(binding: *mut c_void, request: *mut c_void) -> Status {
     if request.is_null() || binding.is_null() {
         return STATUS_INVALID_PARAMETER;
     }
@@ -308,7 +314,7 @@ pub unsafe extern "C" fn TlpSlotEndpoint(binding: *mut c_void, request: *mut c_v
 /// Slot 3: the datagram endpoint. The base endpoint is upgraded in place, so the same handle comes
 /// back with the message dispatch.
 #[no_mangle]
-pub unsafe extern "C" fn TlpSlotMessage(binding: *mut c_void, request: *mut c_void) -> Status {
+pub unsafe extern "system" fn TlpSlotMessage(binding: *mut c_void, request: *mut c_void) -> Status {
     if request.is_null() || binding.is_null() {
         return STATUS_INVALID_PARAMETER;
     }
@@ -361,7 +367,7 @@ pub unsafe extern "C" fn TlpSlotMessage(binding: *mut c_void, request: *mut c_vo
 
 /// Endpoint slot 1: control. bind and the local address live here, at the internal level.
 #[no_mangle]
-pub unsafe extern "C" fn TlpSlotControlEndpoint(
+pub unsafe extern "system" fn TlpSlotControlEndpoint(
     endpoint_handle: *mut c_void,
     request: *mut c_void,
 ) -> Status {
@@ -448,7 +454,7 @@ unsafe fn query_address(endpoint: &mut Endpoint, control: &mut ControlRequest) -
 
 /// Message slot 3: send a datagram. It completes when the transport is done with it.
 #[no_mangle]
-pub unsafe extern "C" fn TlpSlotSendMessages(
+pub unsafe extern "system" fn TlpSlotSendMessages(
     endpoint_handle: *mut c_void,
     request: *mut c_void,
 ) -> Status {
@@ -515,7 +521,7 @@ pub unsafe extern "C" fn TlpSlotSendMessages(
 
 /// Slot 6: the client gives the indicated buffers back.
 #[no_mangle]
-pub unsafe extern "C" fn TlpSlotReleaseIndications(
+pub unsafe extern "system" fn TlpSlotReleaseIndications(
     binding: *mut c_void,
     request: *mut c_void,
 ) -> Status {
@@ -549,7 +555,7 @@ pub unsafe extern "C" fn TlpSlotReleaseIndications(
 
 /// Endpoint slot 0: close. Synchronous, as measured.
 #[no_mangle]
-pub unsafe extern "C" fn TlpSlotCloseEndpoint(
+pub unsafe extern "system" fn TlpSlotCloseEndpoint(
     endpoint_handle: *mut c_void,
     request: *mut c_void,
 ) -> Status {
@@ -588,7 +594,7 @@ pub unsafe extern "C" fn TlpSlotCloseEndpoint(
 
 /// A datagram has arrived: indicate it, and leave it with the client until it is given back.
 #[no_mangle]
-pub unsafe extern "C" fn TlpIndicate(
+pub unsafe extern "system" fn TlpIndicate(
     endpoint_handle: *mut c_void,
     data: *mut c_void,
     data_length: u32,

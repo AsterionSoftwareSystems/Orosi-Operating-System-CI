@@ -169,10 +169,23 @@ START_TEST(SetUnicastIpAddressEntry)
         Row.OnLinkPrefixLength = NewPrefix;
         Error = SetUnicastIpAddressEntry(&Row);
 
+        /*
+         * One check either way, so this always runs. Written as two
+         * branches it reported nothing at all on a machine where the call
+         * was refused, and the suite's count moved with it: the silent
+         * success it exists to catch went unseen on every leg where the
+         * refusal path was taken.
+         */
         if (Error == NO_ERROR)
         {
+            Read.OnLinkPrefixLength = 0;
             FillRow(&Read, TEST_ADDRESS_V4);
-            if (GetUnicastIpAddressEntry(&Read) == NO_ERROR)
+            if (GetUnicastIpAddressEntry(&Read) != NO_ERROR)
+            {
+                ok(0, "the address could not be read back after its prefix "
+                      "length was set\n");
+            }
+            else
             {
                 ok(Read.OnLinkPrefixLength == NewPrefix,
                    "the set reported success for prefix length %u but the "
@@ -182,6 +195,11 @@ START_TEST(SetUnicastIpAddressEntry)
         }
         else
         {
+            /* Refusing is a legitimate answer; refusing with an error that
+             * says something else is not. */
+            ok(Error == ERROR_INVALID_PARAMETER,
+               "a changed prefix length was refused with %lu, where a "
+               "refusal of this is ERROR_INVALID_PARAMETER\n", Error);
             trace("a changed prefix length was refused with %lu\n", Error);
         }
     }

@@ -1316,7 +1316,9 @@ NtTerminateProcess(IN HANDLE ProcessHandle OPTIONAL,
                                        NULL);
     if (!NT_SUCCESS(Status)) return(Status);
 
-    /* The System process is never ended, and is not marked as being deleted */
+    /* The System process is never ended, and is not marked as being deleted.
+       This covers a NULL handle from a System thread too: such a thread ends
+       itself with PsTerminateSystemThread, never by ending its process. */
     if (Process == PsInitialSystemProcess)
     {
         ObDereferenceObject(Process);

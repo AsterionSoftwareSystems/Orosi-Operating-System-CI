@@ -128,8 +128,9 @@ NetioPrefixContains4(
 }
 
 /* Pick the source address for a route: the address the caller pinned, otherwise
- * an address on the route's interface, preferring one that is not tentative or
- * deprecated and then one whose on-link prefix holds the destination. */
+ * an address on the route's interface that is neither invalid nor a duplicate,
+ * preferring one that is not tentative or deprecated and then one whose
+ * on-link prefix holds the destination. */
 static
 const MIB_UNICASTIPADDRESS_ROW *
 NetioSource4(
@@ -154,6 +155,11 @@ NetioSource4(
                 return Row;
             continue;
         }
+        /* An address that failed duplicate detection, or is no longer valid,
+         * is not a source at all; tentative and deprecated are only less
+         * preferred than a preferred one. */
+        if (Row->DadState == IpDadStateInvalid || Row->DadState == IpDadStateDuplicate)
+            continue;
         Score = 1;
         if (Row->DadState == IpDadStatePreferred)
             Score += 2;

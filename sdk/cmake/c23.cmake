@@ -108,7 +108,7 @@ endfunction()
 # whole set leaves with -DOROSI_C23_KERNEL=OFF. A compiler that lacks the required features
 # keeps the targets at the global standard and says so, so that build still works.
 option(OROSI_C23_KERNEL "Compile the kernel and the HAL as C23" ON)
-set(OROSI_C23_KERNEL_TARGETS ntoskrnl hal lib_hal_generic lib_hal_acpi lib_hal_smp lib_hal_apic)
+set(OROSI_C23_KERNEL_TARGETS ntoskrnl hal halcommon lib_hal_generic lib_hal_acpi lib_hal_smp lib_hal_apic)
 set(OROSI_C23_KERNEL_EXCLUDE "" CACHE STRING "Kernel targets that stay at the global C standard")
 
 function(orosi_apply_c23_kernel)
@@ -121,7 +121,12 @@ function(orosi_apply_c23_kernel)
         return()
     endif()
     foreach(_module ${OROSI_C23_KERNEL_TARGETS})
-        if(TARGET ${_module} AND NOT _module IN_LIST OROSI_C23_KERNEL_EXCLUDE)
+        if(_module IN_LIST OROSI_C23_KERNEL_EXCLUDE)
+            message(STATUS "C23 kernel: ${_module} excluded (OROSI_C23_KERNEL_EXCLUDE)")
+        elseif(NOT TARGET ${_module})
+            # A renamed or misspelt target would otherwise drop out of C23 without a sign.
+            message(STATUS "C23 kernel: ${_module} skipped, no such target in this configuration")
+        else()
             set_module_c_standard(${_module} 23)
         endif()
     endforeach()

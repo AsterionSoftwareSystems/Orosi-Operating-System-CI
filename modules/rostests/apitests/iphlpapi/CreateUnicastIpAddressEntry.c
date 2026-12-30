@@ -138,6 +138,7 @@ static VOID TestFamily(_In_ ADDRESS_FAMILY Family, _In_ UINT8 PrefixLength,
     MIB_UNICASTIPADDRESS_ROW Row, Read;
     NL_DAD_STATE DadAfterCreate = (NL_DAD_STATE)-1;
     BOOLEAN BecamePreferred = FALSE, SawLeaveTentative = FALSE;
+    BOOLEAN AlreadyReported = FALSE;
     int BindError, BindErrorAfterWait = -1;
     ULONG Waited = 0, LeftTentative = 0;
     DWORD Error;
@@ -217,6 +218,7 @@ static VOID TestFamily(_In_ ADDRESS_FAMILY Family, _In_ UINT8 PrefixLength,
             {
                 ok(FALSE, "%s: the address stopped being readable after %lu ms\n",
                    Name, Waited);
+                AlreadyReported = TRUE;
                 break;
             }
 
@@ -231,23 +233,35 @@ static VOID TestFamily(_In_ ADDRESS_FAMILY Family, _In_ UINT8 PrefixLength,
                 /* Duplicate, deprecated or invalid is where it stays. Going
                    round again would report the same thing once per poll. */
                 if (!BecamePreferred)
+                {
+                    AlreadyReported = TRUE;
                     break;
+                }
             }
 
             BindErrorAfterWait = TryBind(Family);
             if (BindErrorAfterWait == 0)
                 break;
             if (BindErrorAfterWait < 0)
-                return;
+            {
+                /* Without a socket there is nothing further to learn here,
+                   but the address this test created is still this test's to
+                   remove, so this leaves by the same road as a success. */
+                AlreadyReported = TRUE;
+                break;
+            }
         }
 
         trace("%s: left tentative after %lu ms, bound after %lu ms\n",
               Name, LeftTentative, Waited);
 
-        ok(BindErrorAfterWait == 0,
-           "%s: the address never became usable: still %d after %lu ms, "
-           "DadState last read %d\n",
-           Name, BindErrorAfterWait, Waited, (int)Read.DadState);
+        /* Each way out of the wait has said what went wrong already, and
+           saying it again here would count one defect twice. */
+        if (!AlreadyReported)
+            ok(BindErrorAfterWait == 0,
+               "%s: the address never became usable: still %d after %lu ms, "
+               "DadState last read %d\n",
+               Name, BindErrorAfterWait, Waited, (int)Read.DadState);
     }
 
     FillRow(&Row, Family);

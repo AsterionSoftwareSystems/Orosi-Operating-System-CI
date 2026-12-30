@@ -10,6 +10,7 @@ NTSTATUS TdiConnect(
 
 NTSTATUS TdiOpenConnectionEndpointFile(
     PUNICODE_STRING DeviceName,
+    PVOID ConnectionContext,
     PHANDLE ConnectionHandle,
     PFILE_OBJECT * ConnectionObject);
 

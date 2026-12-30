@@ -2066,7 +2066,8 @@ WskSocket(
 
             if (Flags != WSK_FLAG_LISTEN_SOCKET)
             {
-                status = TdiOpenConnectionEndpointFile(&Socket->TdiName, &Socket->ConnectionHandle, &Socket->ConnectionFile);
+                status = TdiOpenConnectionEndpointFile(&Socket->TdiName, Socket,
+                                                       &Socket->ConnectionHandle, &Socket->ConnectionFile);
                 if (!NT_SUCCESS(status))
                 {
                     DPRINT1("Could not open TDI handle, status is %x\n", status);

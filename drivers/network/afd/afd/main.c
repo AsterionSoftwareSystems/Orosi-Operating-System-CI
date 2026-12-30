@@ -421,6 +421,7 @@ AfdCreateSocket(PDEVICE_OBJECT DeviceObject, PIRP Irp,
     }
 
     KeInitializeMutex( &FCB->Mutex, 0 );
+    ExInitializeRundownProtection( &FCB->DisconnectRundown );
 
     for( i = 0; i < MAX_FUNCTIONS; i++ ) {
         InitializeListHead( &FCB->PendingIrpList[i] );
@@ -904,7 +905,33 @@ AfdInitializeOrphans(VOID)
 static VOID
 AfdDestroyEndpoint(PAFD_FCB FCB, PFILE_OBJECT FileObject)
 {
+    PAFD_CONNECTION_COOKIE Cookie;
+    KIRQL OldIrql;
+
+    /* Stops the transport reaching this socket: the registration goes with the
+       address file here. */
     AfdRundownTdi(FCB, FileObject);
+
+    /* Take the cookie out of the list before anything is freed, so an
+       indication arriving from here on fails its lookup and goes no further,
+       and then wait for any indication already past that lookup to finish.
+       Only then can either the cookie or this block be freed: the cookie is
+       freed second because the indication reads it to reach the socket. */
+    Cookie = FCB->Connection.Cookie;
+    FCB->Connection.Cookie = NULL;
+
+    if (Cookie != NULL)
+    {
+        KeAcquireSpinLock(&AfdConnectionCookieLock, &OldIrql);
+        RemoveEntryList(&Cookie->ListEntry);
+        Cookie->Fcb = NULL;
+        KeReleaseSpinLock(&AfdConnectionCookieLock, OldIrql);
+    }
+
+    ExWaitForRundownProtectionRelease(&FCB->DisconnectRundown);
+
+    if (Cookie != NULL)
+        ExFreePoolWithTag(Cookie, TAG_AFD_CONNECTION_COOKIE);
 
     if( FCB->EventSelect )
         ObDereferenceObject( FCB->EventSelect );
@@ -1899,6 +1926,11 @@ AfdUnload(PDRIVER_OBJECT DriverObject)
         TdiDeregisterPnPHandlers(AfdTdiBindingHandle);
 }
 
+/* Every connection cookie currently handed out, so an indication can tell a
+   live one from a pointer that outlived its socket. */
+LIST_ENTRY AfdConnectionCookieList;
+KSPIN_LOCK AfdConnectionCookieLock;
+
 NTSTATUS NTAPI
 DriverEntry(PDRIVER_OBJECT DriverObject, PUNICODE_STRING RegistryPath)
 {
@@ -1909,6 +1941,10 @@ DriverEntry(PDRIVER_OBJECT DriverObject, PUNICODE_STRING RegistryPath)
     NTSTATUS Status;
 
     UNREFERENCED_PARAMETER(RegistryPath);
+
+    InitializeListHead(&AfdConnectionCookieList);
+    KeInitializeSpinLock(&AfdConnectionCookieLock);
+
     /* register driver routines */
     DriverObject->MajorFunction[IRP_MJ_CLOSE] = AfdDispatch;
     DriverObject->MajorFunction[IRP_MJ_CREATE] = AfdDispatch;

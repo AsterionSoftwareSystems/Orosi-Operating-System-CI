@@ -323,6 +323,8 @@ VOID AfdCloseConnection( PAFD_FCB FCB ) {
 NTSTATUS
 WarmSocketForConnection(PAFD_FCB FCB) {
     NTSTATUS Status;
+    PAFD_CONNECTION_COOKIE Cookie;
+    KIRQL OldIrql;
 
     if( !FCB->TdiDeviceName.Length || !FCB->TdiDeviceName.Buffer ) {
         AFD_DbgPrint(MIN_TRACE,("Null Device\n"));
@@ -335,10 +337,35 @@ WarmSocketForConnection(PAFD_FCB FCB) {
              !FCB->ReceiveIrp.InFlightRequest) );
     AfdCloseConnection( FCB );
 
+    /* The endpoint is told to hand this back with every indication it makes.
+       It is not the socket itself: a listener opens the endpoint, and the
+       socket that ends up owning it is whichever one accepts it later, which
+       cannot be known here. */
+    Cookie = ExAllocatePoolWithTag(NonPagedPool, sizeof(*Cookie),
+                                   TAG_AFD_CONNECTION_COOKIE);
+    if (!Cookie)
+        return STATUS_NO_MEMORY;
+
+    Cookie->Fcb = FCB;
+
+    KeAcquireSpinLock(&AfdConnectionCookieLock, &OldIrql);
+    InsertTailList(&AfdConnectionCookieList, &Cookie->ListEntry);
+    KeReleaseSpinLock(&AfdConnectionCookieLock, OldIrql);
+
     Status = TdiOpenConnectionEndpointFile(&FCB->TdiDeviceName,
-                                           FCB,
+                                           Cookie,
                                            &FCB->Connection.Handle,
                                            &FCB->Connection.Object );
+
+    if( !NT_SUCCESS(Status) ) {
+        KeAcquireSpinLock(&AfdConnectionCookieLock, &OldIrql);
+        RemoveEntryList(&Cookie->ListEntry);
+        KeReleaseSpinLock(&AfdConnectionCookieLock, OldIrql);
+        ExFreePoolWithTag(Cookie, TAG_AFD_CONNECTION_COOKIE);
+        return Status;
+    }
+
+    FCB->Connection.Cookie = Cookie;
 
     if( NT_SUCCESS(Status) ) {
         Status = TdiAssociateAddressFile( FCB->AddressFile.Handle,

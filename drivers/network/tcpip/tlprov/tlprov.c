@@ -37,6 +37,10 @@ NTSTATUS NTAPI TlpSlotReleaseIndications(PVOID Binding, PVOID Request);
 NTSTATUS NTAPI TlpSlotCloseEndpoint(PVOID Endpoint, PVOID Request);
 NTSTATUS NTAPI TlpSlotControlEndpoint(PVOID Endpoint, PVOID Request);
 NTSTATUS NTAPI TlpSlotSendMessages(PVOID Endpoint, PVOID Request);
+NTSTATUS NTAPI TlpSlotListen(PVOID Binding, PVOID Request);
+NTSTATUS NTAPI TlpSlotConnect(PVOID Binding, PVOID Request, PVOID Address);
+NTSTATUS NTAPI TlpSlotSendStream(PVOID Endpoint, PVOID Request);
+NTSTATUS NTAPI TlpSlotDisconnect(PVOID Endpoint, PVOID Request);
 ULONG NTAPI TlpEndpointSize(VOID);
 VOID NTAPI TlpEndpointInit(PVOID Endpoint, USHORT TransportKind, USHORT Protocol);
 NTSTATUS NTAPI TlpIndicate(PVOID Endpoint, PVOID Data, ULONG DataLength, ULONG RemoteAddress, USHORT RemotePort);
@@ -93,6 +97,42 @@ TLP_ENTRY(TlpEnterReleaseIndications, TlpSlotReleaseIndications)
 TLP_ENTRY(TlpEnterCloseEndpoint, TlpSlotCloseEndpoint)
 TLP_ENTRY(TlpEnterControlEndpoint, TlpSlotControlEndpoint)
 TLP_ENTRY(TlpEnterSendMessages, TlpSlotSendMessages)
+TLP_ENTRY(TlpEnterListen, TlpSlotListen)
+TLP_ENTRY(TlpEnterSendStream, TlpSlotSendStream)
+TLP_ENTRY(TlpEnterDisconnect, TlpSlotDisconnect)
+
+/* Connect is the one slot with three arguments, so it gets an entry of its own: the address the
+ * client passes is read while the call runs, which is where the expanded stack has to be too. */
+typedef struct _TLP_CONNECT_CALLOUT
+{
+    PVOID Handle;
+    PVOID Request;
+    PVOID Address;
+    NTSTATUS Status;
+} TLP_CONNECT_CALLOUT, *PTLP_CONNECT_CALLOUT;
+
+static VOID NTAPI TlpConnectCallout(PVOID Context)
+{
+    PTLP_CONNECT_CALLOUT Callout = Context;
+
+    Callout->Status = TlpSlotConnect(Callout->Handle, Callout->Request, Callout->Address);
+}
+
+static NTSTATUS NTAPI TlpEnterConnect(PVOID Handle, PVOID Request, PVOID Address)
+{
+    TLP_CONNECT_CALLOUT Callout;
+
+    if (KeGetCurrentIrql() > APC_LEVEL)
+        return TlpSlotConnect(Handle, Request, Address);
+
+    Callout.Handle = Handle;
+    Callout.Request = Request;
+    Callout.Address = Address;
+    Callout.Status = STATUS_UNSUCCESSFUL;
+    if (!NT_SUCCESS(KeExpandKernelStackAndCallout(TlpConnectCallout, &Callout, TL_PROVIDER_STACK_SIZE)))
+        return TlpSlotConnect(Handle, Request, Address);
+    return Callout.Status;
+}
 
 /* The per-object dispatch tables. Every table starts with the same three slots, and the slots a
  * transport does not have share one handler, as they do on Windows. */
@@ -108,6 +148,34 @@ static CONST TL_MESSAGE_DISPATCH TlpMessageDispatchTable =
     { TlpEnterCloseEndpoint, TlpEnterControlEndpoint, TlpEnterQueryDispatch },
     TlpEnterSendMessages,
 };
+
+/* A listener and a connection. The slots whose request this tree has not measured yet share the
+ * default that refuses: they are not empty, which is what the measured tables show, and they do
+ * not answer a request whose shape is unknown. Data reaches a client by indication, which is
+ * measured, so a connection that is only read from needs none of them. */
+static CONST TL_LISTENER_DISPATCH TlpListenerDispatchTable =
+{
+    { TlpEnterCloseEndpoint, TlpEnterControlEndpoint, TlpEnterQueryDispatch },
+    TlpEnterNotSupported,
+};
+
+static CONST TL_CONNECTION_DISPATCH TlpConnectionDispatchTable =
+{
+    { TlpEnterCloseEndpoint, TlpEnterControlEndpoint, TlpEnterQueryDispatch },
+    TlpEnterSendStream,
+    TlpEnterNotSupported,
+    TlpEnterDisconnect,
+};
+
+CONST VOID *NTAPI TlpListenerDispatch(VOID)
+{
+    return &TlpListenerDispatchTable;
+}
+
+CONST VOID *NTAPI TlpConnectionDispatch(VOID)
+{
+    return &TlpConnectionDispatchTable;
+}
 
 CONST VOID *NTAPI TlpBaseDispatch(VOID)
 {
@@ -141,8 +209,21 @@ VOID NTAPI TlpFreeEndpoint(PVOID Endpoint)
 /* An indicated datagram is one pool block: the indication, the address it came from and a copy of
  * the data. The client holds it until it gives the list back, so it cannot be the receive path's
  * own buffer, which is gone when that path returns. */
+/* What a client gives back is the indication alone, and the two kinds of indication have
+ * different shapes, so every block says which it is in a header in front of the indication. Both
+ * kinds put that header at the same distance, which is checked below, so it can be read without
+ * knowing the kind first. */
+typedef struct _TLP_INDICATION_HEADER
+{
+    ULONG Kind;
+} TLP_INDICATION_HEADER, *PTLP_INDICATION_HEADER;
+
+#define TLP_INDICATION_MESSAGE 1
+#define TLP_INDICATION_DATA    2
+
 typedef struct _TLP_INDICATION
 {
+    TLP_INDICATION_HEADER Header;
     TL_MESSAGE_INDICATION Indication;
     SOCKADDR_IN RemoteAddress;
     UCHAR Data[1];
@@ -166,6 +247,7 @@ PTL_MESSAGE_INDICATION NTAPI TlpBuildIndication(
 
     RtlZeroMemory(Block, FIELD_OFFSET(TLP_INDICATION, Data));
     RtlCopyMemory(Block->Data, Data, DataLength);
+    Block->Header.Kind = TLP_INDICATION_MESSAGE;
 
     Block->RemoteAddress.sin_family = AF_INET;
     Block->RemoteAddress.sin_port = RemotePort;
@@ -183,6 +265,54 @@ PTL_MESSAGE_INDICATION NTAPI TlpBuildIndication(
 VOID NTAPI TlpFreeIndication(PTL_MESSAGE_INDICATION Indication)
 {
     ExFreePoolWithTag(CONTAINING_RECORD(Indication, TLP_INDICATION, Indication), TLP_INDICATION_TAG);
+}
+
+/* An indicated piece of a stream is one pool block, like an indicated datagram and for the same
+ * reason: the client holds it until it gives the list back, and the buffer the transport wrote
+ * into is gone when the receive path returns. */
+typedef struct _TLP_DATA_BLOCK
+{
+    TLP_INDICATION_HEADER Header;
+    TL_DATA_INDICATION Indication;
+    UCHAR Data[1];
+} TLP_DATA_BLOCK, *PTLP_DATA_BLOCK;
+
+#define TLP_DATA_TAG 'DplT'
+
+C_ASSERT(FIELD_OFFSET(TLP_DATA_BLOCK, Indication) == FIELD_OFFSET(TLP_INDICATION, Indication));
+
+/* Which kind of indication a client is giving back, read from the block the provider allocated. */
+ULONG NTAPI TlpIndicationKind(PVOID Indication)
+{
+    PTLP_INDICATION_HEADER Header =
+        (PTLP_INDICATION_HEADER)((PUCHAR)Indication - FIELD_OFFSET(TLP_DATA_BLOCK, Indication));
+
+    return Header->Kind;
+}
+
+PTL_DATA_INDICATION NTAPI TlpBuildDataIndication(PVOID Data, ULONG DataLength, PVOID Endpoint)
+{
+    PTLP_DATA_BLOCK Block;
+    SIZE_T Size = FIELD_OFFSET(TLP_DATA_BLOCK, Data) + DataLength;
+
+    Block = ExAllocatePoolWithTag(NonPagedPool, Size, TLP_DATA_TAG);
+    if (Block == NULL)
+        return NULL;
+
+    RtlZeroMemory(Block, FIELD_OFFSET(TLP_DATA_BLOCK, Data));
+    RtlCopyMemory(Block->Data, Data, DataLength);
+    Block->Header.Kind = TLP_INDICATION_DATA;
+
+    Block->Indication.Data = Block->Data;
+    Block->Indication.DataLength = DataLength;
+    Block->Indication.ProviderContext = Endpoint;
+
+    return &Block->Indication;
+}
+
+VOID NTAPI TlpFreeDataIndication(PTL_DATA_INDICATION Indication)
+{
+    ExFreePoolWithTag(CONTAINING_RECORD(Indication, TLP_DATA_BLOCK, Indication), TLP_DATA_TAG);
 }
 
 /* Registration: one provider module per transport. */
@@ -259,6 +389,14 @@ static VOID TlpInitModule(
 
     if (TransportKind == TL_TRANSPORT_DATAGRAM || TransportKind == TL_TRANSPORT_RAW)
         Module->Dispatch.Message = TlpEnterMessage;
+
+    if (TransportKind == TL_TRANSPORT_STREAM)
+    {
+        Module->Dispatch.Listen = TlpEnterListen;
+        Module->Dispatch.Connect = (PTL_PROVIDER_SLOT)TlpEnterConnect;
+        /* Not empty on a stream transport, as measured, and not answered until its request is */
+        Module->Dispatch.ConnectAndSend = TlpEnterNotSupported;
+    }
 
     Module->Characteristics.Version = 0;
     Module->Characteristics.Length = sizeof(NPI_PROVIDER_CHARACTERISTICS);

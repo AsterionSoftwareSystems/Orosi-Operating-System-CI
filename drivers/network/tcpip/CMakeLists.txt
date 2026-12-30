@@ -74,7 +74,11 @@ if(ARCH STREQUAL "i386")
 else()
     set(_tl_prov_externs TlpAllocateEndpoint TlpFreeEndpoint TlpBaseDispatch TlpMessageDispatch
         TlpBindAddress TlpQueryAddress TlpSendDatagram TlpCloseAddress TlpAttachAddress TlpBuildIndication TlpFreeIndication
-        TlpFatalStop)
+        TlpFatalStop
+        TlpListenerDispatch TlpConnectionDispatch TlpCreateConnection TlpCloseConnection
+        TlpSetConnectionContext TlpQueryConnectionAddress TlpListenConnection TlpAcceptConnection
+        TlpConnectConnection TlpSendStream TlpReceiveStream TlpDisconnectStream
+        TlpBuildDataIndication TlpFreeDataIndication TlpIndicationKind)
 endif()
 add_rust_staticlib(tl_prov_rs
     MANIFEST_DIR ${CMAKE_CURRENT_SOURCE_DIR}/tlprov/tl-rs

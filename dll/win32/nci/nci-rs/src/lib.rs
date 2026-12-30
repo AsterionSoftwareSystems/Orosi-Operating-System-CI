@@ -48,9 +48,10 @@ const NETWORK_KEY: &str =
 const CONNECTION_SUBKEY: &str = "Connection";
 const NAME_VALUE: &str = "Name";
 
-/// Longest path this builds: the class key, a backslash, a braced GUID, a
-/// backslash, "Connection", and a terminator.
-const PATH_CHARS: usize = 128;
+/// Longest path this builds, with room to spare: the class key is 79
+/// characters, a backslash, a braced GUID is 38, a backslash, "Connection"
+/// is 10, and a terminator, which is 130 in all.
+const PATH_CHARS: usize = 160;
 
 extern "system" {
     fn RegOpenKeyExW(

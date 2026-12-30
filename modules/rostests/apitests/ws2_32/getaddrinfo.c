@@ -56,10 +56,10 @@ TestNodeName(VOID)
         { "0.0.0.0:80",                     NULL },
         { "0.0.0.0.0",                      NULL },
         { "1.1.1.256",                      NULL },
-        /* Not numeric, and a DNS server may still answer these as names, so only the parse is checked */
-        { "1.2.3",                          NULL,               0, AI_NUMERICHOST },
-        { "1.2.3.0x4",                      NULL,               0, AI_NUMERICHOST },
-        { "1.2.3.010",                      NULL,               0, AI_NUMERICHOST },
+        /* Windows 11 26100 also takes the short, hexadecimal and octal forms inet_addr takes */
+        { "1.2.3",                          "1.2.0.3",          AI_NUMERICHOST, AI_NUMERICHOST },
+        { "1.2.3.0x4",                      "1.2.3.4",          AI_NUMERICHOST, AI_NUMERICHOST },
+        { "1.2.3.010",                      "1.2.3.8",          AI_NUMERICHOST, AI_NUMERICHOST },
         /* let's just assume this one doesn't change any time soon ;) */
         { "google-public-dns-a.google.com", "8.8.8.8" },
     };

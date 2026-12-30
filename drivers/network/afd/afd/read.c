@@ -490,6 +490,65 @@ static NTSTATUS ReceiveActivity( PAFD_FCB FCB, PIRP Irp ) {
     return RetStatus;
 }
 
+/* The transport telling us a connection went, which it does whether or not
+   we have a receive posted against it. That is the whole point of being told
+   here: with the receive buffer full we stop reposting, so there is no
+   receive outstanding to carry a failure, and without this the endpoint
+   learns nothing until a reader has drained everything it had buffered -
+   handing out a stream the peer withdrew, and reporting the reset only once
+   the buffer runs dry.
+
+   A graceful disconnect is not acted on, because a receive that completes
+   with no data already reports that, and reporting it twice would make an
+   orderly end of stream race with itself. */
+NTSTATUS
+NTAPI
+AfdDisconnectEvent(
+    PVOID TdiEventContext,
+    CONNECTION_CONTEXT ConnectionContext,
+    LONG DisconnectDataLength,
+    PVOID DisconnectData,
+    LONG DisconnectInformationLength,
+    PVOID DisconnectInformation,
+    ULONG DisconnectFlags)
+{
+    PAFD_FCB FCB = (PAFD_FCB)TdiEventContext;
+
+    UNREFERENCED_PARAMETER(ConnectionContext);
+    UNREFERENCED_PARAMETER(DisconnectDataLength);
+    UNREFERENCED_PARAMETER(DisconnectData);
+    UNREFERENCED_PARAMETER(DisconnectInformationLength);
+    UNREFERENCED_PARAMETER(DisconnectInformation);
+
+    if (!(DisconnectFlags & TDI_DISCONNECT_ABORT))
+        return STATUS_SUCCESS;
+
+    /* Returns FALSE for an endpoint that is already gone. */
+    if (!SocketAcquireStateLock(FCB))
+        return STATUS_SUCCESS;
+
+    FCB->TdiReceiveClosed = TRUE;
+    FCB->LastReceiveStatus = STATUS_CONNECTION_RESET;
+
+    /* A reset withdraws the stream rather than ending it, so what was
+       buffered for a reader is not theirs to collect. */
+    FCB->Recv.Content = 0;
+    FCB->Recv.BytesUsed = 0;
+
+    FCB->PollState &= ~AFD_EVENT_RECEIVE;
+    FCB->PollState |= AFD_EVENT_ABORT;
+    FCB->PollStatus[FD_CLOSE_BIT] = STATUS_CONNECTION_RESET;
+    PollReeval(FCB->DeviceExt, FCB->FileObject);
+
+    /* Anyone already waiting to read is waiting for data that will not come
+       now, so finish them with the reset instead of leaving them queued. */
+    ReceiveActivity(FCB, NULL);
+
+    SocketStateUnlock(FCB);
+
+    return STATUS_SUCCESS;
+}
+
 NTSTATUS NTAPI ReceiveComplete
 ( PDEVICE_OBJECT DeviceObject,
   PIRP Irp,

@@ -168,8 +168,15 @@ WSAStartup(IN WORD wVersionRequested,
 
     if (lpWSAData == NULL)
     {
-        SetLastError(WSANOTINITIALISED);
-        return ErrorCode == ERROR_SUCCESS ? WSAEFAULT : ErrorCode;
+        if (ErrorCode != ERROR_SUCCESS)
+        {
+            /* Windows clears the last error when it turns the version down */
+            SetLastError(ERROR_SUCCESS);
+            return ErrorCode;
+        }
+
+        /* and leaves the one already there when all it finds is the missing WSADATA */
+        return WSAEFAULT;
     }
 
     /* Return the Version Requested, unless error */

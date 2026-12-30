@@ -10,7 +10,10 @@
 
 #define COBJMACROS
 #include <stdio.h>
+#include "ntstatus.h"
+#define WIN32_NO_STATUS
 #include "windows.h"
+#include "winternl.h"
 #include "winioctl.h"
 #include "ntddstor.h"
 #include "tlhelp32.h"
@@ -119,7 +122,7 @@ static void test_constants(void)
 
 static void test_name(void)
 {
-    WCHAR caption[256], windir[MAX_PATH], expected[512];
+    WCHAR caption[256], windir[MAX_PATH], expected[512], volume[] = L"\\\\.\\C:";
     STORAGE_DEVICE_NUMBER number;
     VARIANT val;
     HANDLE handle;
@@ -131,7 +134,8 @@ static void test_name(void)
     VariantClear( &val );
     GetWindowsDirectoryW( windir, ARRAY_SIZE(windir) );
 
-    handle = CreateFileW( L"\\\\.\\C:", 0, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL );
+    volume[4] = windir[0];
+    handle = CreateFileW( volume, 0, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL );
     ok( handle != INVALID_HANDLE_VALUE, "can't open the system volume %lu\n", GetLastError() );
     if (handle == INVALID_HANDLE_VALUE) return;
     ok( DeviceIoControl( handle, IOCTL_STORAGE_GET_DEVICE_NUMBER, NULL, 0, &number, sizeof(number), &bytes, NULL ),
@@ -146,9 +150,11 @@ static void test_name(void)
 
 static void test_system_device(void)
 {
-    WCHAR device[MAX_PATH];
+    WCHAR windir[MAX_PATH], drive[] = L"C:", device[MAX_PATH];
 
-    ok( QueryDosDeviceW( L"C:", device, ARRAY_SIZE(device) ), "QueryDosDevice failed %lu\n", GetLastError() );
+    GetWindowsDirectoryW( windir, ARRAY_SIZE(windir) );
+    drive[0] = windir[0];
+    ok( QueryDosDeviceW( drive, device, ARRAY_SIZE(device) ), "QueryDosDevice failed %lu\n", GetLastError() );
     expect_string( L"SystemDevice", device );
 }
 
@@ -162,13 +168,47 @@ static void test_memory_limits(void)
     expect_number( L"MaxProcessMemorySize", CIM_UINT64, user / 1024 );
 }
 
+/* SystemPageFileInformation, as ntdll returns it */
+struct pagefile_entry
+{
+    ULONG NextEntryOffset;
+    ULONG TotalSize;
+    ULONG TotalInUse;
+    ULONG PeakUsage;
+    UNICODE_STRING PageFileName;
+};
+
 static void test_paging_files(void)
 {
-    ULONGLONG size, free;
+    NTSTATUS (WINAPI *pNtQuerySystemInformation)( SYSTEM_INFORMATION_CLASS, void *, ULONG, ULONG * ) =
+        (void *)GetProcAddress( GetModuleHandleW( L"ntdll.dll" ), "NtQuerySystemInformation" );
+    ULONGLONG size, free, total = 0;
+    const struct pagefile_entry *entry;
+    ULONG needed = 0, offset = 0, files = 0;
+    static char buf[0x10000];
+    SYSTEM_INFO si;
+    NTSTATUS status;
 
     ok( get_number( L"SizeStoredInPagingFiles", CIM_UINT64, &size ), "SizeStoredInPagingFiles is NULL\n" );
     ok( get_number( L"FreeSpaceInPagingFiles", CIM_UINT64, &free ), "FreeSpaceInPagingFiles is NULL\n" );
     ok( free <= size, "free %I64u KB in paging files of %I64u KB\n", free, size );
+
+    /* the size is the sum of the page files the system has, so it is not 0 when there is one */
+    GetSystemInfo( &si );
+    status = pNtQuerySystemInformation( 18 /* SystemPageFileInformation */, buf, sizeof(buf), &needed );
+    ok( !status, "SystemPageFileInformation failed %#lx\n", status );
+    if (!status && needed >= sizeof(*entry))
+    {
+        for (;;)
+        {
+            entry = (const struct pagefile_entry *)(buf + offset);
+            total += (ULONGLONG)entry->TotalSize * si.dwPageSize / 1024;
+            files++;
+            if (!entry->NextEntryOffset || offset + entry->NextEntryOffset + sizeof(*entry) > needed) break;
+            offset += entry->NextEntryOffset;
+        }
+    }
+    ok( size == total, "SizeStoredInPagingFiles is %I64u KB, %lu page files hold %I64u KB\n", size, files, total );
     trace( "paging files: %I64u KB, %I64u KB free\n", size, free );
 }
 
@@ -211,6 +251,35 @@ static void test_debug_and_boost(void)
     expect_number( L"ForegroundApplicationBoost", CIM_UINT8, separation & 3 );
 }
 
+static void test_mui_languages(void)
+{
+    WCHAR name[LOCALE_NAME_MAX_LENGTH];
+    LONG lower, upper, i;
+    BOOL found = FALSE;
+    BSTR language;
+    VARIANT val;
+
+    ok( LCIDToLocaleName( MAKELCID( GetUserDefaultUILanguage(), SORT_DEFAULT ), name, ARRAY_SIZE(name), 0 ),
+        "LCIDToLocaleName failed %lu\n", GetLastError() );
+    if (!get_prop( L"MUILanguages", CIM_STRING | CIM_FLAG_ARRAY, &val )) return;
+    ok( V_VT( &val ) == (VT_ARRAY | VT_BSTR), "MUILanguages is variant type %#x\n", V_VT( &val ) );
+    if (V_VT( &val ) == (VT_ARRAY | VT_BSTR))
+    {
+        SafeArrayGetLBound( V_ARRAY( &val ), 1, &lower );
+        SafeArrayGetUBound( V_ARRAY( &val ), 1, &upper );
+        ok( upper >= lower, "MUILanguages is empty\n" );
+        for (i = lower; i <= upper; i++)
+        {
+            if (SafeArrayGetElement( V_ARRAY( &val ), &i, &language ) != S_OK) continue;
+            trace( "MUILanguages[%ld] %s\n", i, wine_dbgstr_w( language ) );
+            if (!wcsicmp( language, name )) found = TRUE;
+            SysFreeString( language );
+        }
+        ok( found, "the user interface language %s is not in MUILanguages\n", wine_dbgstr_w( name ) );
+    }
+    VariantClear( &val );
+}
+
 static void test_counts(void)
 {
     PROCESSENTRY32W entry = { sizeof(entry) };
@@ -236,7 +305,9 @@ static void test_counts(void)
     }
     CloseHandle( snap );
 
-    /* processes come and go between the two counts */
+    /* this process is one of them, and processes come and go between the two counts */
+    ok( processes >= 1 && processes >= counted / 2, "NumberOfProcesses is %I64u, counted %I64u\n", processes,
+        counted );
     ok( processes + 20 >= counted && processes <= counted + 20, "NumberOfProcesses is %I64u, counted %I64u\n",
         processes, counted );
     ok( users == nsessions, "NumberOfUsers is %I64u, sessions with processes %lu\n", users, nsessions );
@@ -281,6 +352,7 @@ START_TEST(osprops)
                 test_dep();
                 test_debug_and_boost();
                 test_counts();
+                test_mui_languages();
                 IWbemClassObject_Release( os );
             }
             IEnumWbemClassObject_Release( result );

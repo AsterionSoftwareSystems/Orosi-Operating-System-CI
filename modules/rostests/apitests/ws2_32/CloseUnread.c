@@ -762,6 +762,42 @@ static void test_what_a_reset_reports_with_a_full_buffer(void)
        "a receive after the peer reset returned %d error %d, expected a "
        "failure with %d" ESCNL, Received, Error, (int)WSAECONNRESET);
 
+    /* The two readiness views of the same socket at the same moment, both
+       measured on Windows 11 26100. select calls it readable, because a
+       failing receive is something a reader must be woken for, while WSAPoll
+       reports error and hangup and does NOT set POLLRDNORM, because there is
+       nothing there to read. A reset endpoint therefore has to answer those
+       two interfaces differently out of one state, and pinning both is the
+       point: satisfying one of them is what an implementation does when it
+       has understood only half of this. */
+    ok(ReadableResult == 1,
+       "select reported %d sockets readable on a reset endpoint, expected 1: "
+       "a reader has to be woken to collect the failure" ESCNL,
+       ReadableResult);
+    ok(ExceptionalResult == 0,
+       "select reported %d sockets exceptional on a reset endpoint, expected "
+       "0: a reset is reported to the reader, not as an out-of-band "
+       "condition" ESCNL, ExceptionalResult);
+
+    if (PollEntry != NULL)
+    {
+        ok((Poll.revents & (NRT_POLLERR | NRT_POLLHUP)) ==
+               (NRT_POLLERR | NRT_POLLHUP),
+           "WSAPoll gave revents 0x%04x on a reset endpoint, expected both "
+           "POLLERR and POLLHUP in it" ESCNL,
+           (unsigned)(USHORT)Poll.revents);
+        ok((Poll.revents & NRT_POLLRDNORM) == 0,
+           "WSAPoll gave revents 0x%04x on a reset endpoint, which claims "
+           "POLLRDNORM; a reset leaves nothing normal to read, so this must "
+           "not be set even though select calls the socket readable" ESCNL,
+           (unsigned)(USHORT)Poll.revents);
+    }
+    else
+    {
+        skip("WSAPoll is not exported here, so its two columns above are "
+             "not measurements" ESCNL);
+    }
+
     closesocket(Server);
 }
 

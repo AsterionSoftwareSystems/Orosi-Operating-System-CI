@@ -15,6 +15,7 @@
 #include <uxundoc.h>
 #include <vssym32.h>
 #include <reactos/colorscheme.h>
+#include <reactos/accentcolor.h>
 
 static const WCHAR g_CPColors[] = L"Control Panel\\Colors";
 static const WCHAR g_CPANewSchemes[] = L"Control Panel\\Appearance\\New Schemes";
@@ -1075,6 +1076,31 @@ ApplyThemeFileModes(LPCWSTR pwszFile)
     DwmSettingsBroadcastColorScheme();
 }
 
+/* [VisualStyles] ColorizationColor=0XAARRGGBB; a theme without it keeps the accent, AutoColorization=1 is not handled yet */
+static void
+ApplyThemeFileAccent(LPCWSTR pwszFile)
+{
+    WCHAR szColor[16], *pEnd;
+    ACCENT_COLOR accent;
+    ULONG argb;
+
+    if (GetPrivateProfileIntW(L"VisualStyles", L"AutoColorization", 0, pwszFile))
+        return;
+    GetPrivateProfileStringW(L"VisualStyles", L"ColorizationColor", L"", szColor, ARRAYSIZE(szColor), pwszFile);
+    if (!szColor[0])
+        return;
+    argb = wcstoul(szColor, &pEnd, 16);
+    if (pEnd == szColor || *pEnd)
+        return;
+    ZeroMemory(&accent, sizeof(accent));
+    accent.Accent = RGB((argb >> 16) & 0xFF, (argb >> 8) & 0xFF, argb & 0xFF);
+    accent.Alpha = (BYTE)(argb >> 24);
+    accent.Prevalence = ACCENT_PREVALENCE_KEEP;
+    if (SUCCEEDED(AccentColorWrite(&accent)))
+        SendMessageTimeoutW(HWND_BROADCAST, WM_SETTINGCHANGE, 0, (LPARAM)L"ImmersiveColorSet",
+                            SMTO_ABORTIFHUNG, 1000, NULL);
+}
+
 static BOOL
 ApplyThemeFileWallpaper(LPCWSTR pwszFile)
 {
@@ -1153,6 +1179,7 @@ BOOL ActivateThemeFile(LPCWSTR pwszFile)
             /* Every .theme applies its wallpaper and mode, with or without a [VisualStyles] Path. */
             ret = ApplyThemeFileWallpaper(pwszFile);
             ApplyThemeFileModes(pwszFile);
+            ApplyThemeFileAccent(pwszFile);
             /* Windows keeps the applied theme here; Settings marks that tile as in use, so only once it applied */
             if (ret &&
                 RegCreateKeyExW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes", 0, NULL, 0,

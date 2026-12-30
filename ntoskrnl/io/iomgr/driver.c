@@ -2751,6 +2751,225 @@ IoGetDriverDirectory(
                       FILE_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT);
 }
 
+/*
+ * The directory is named after a GUID the PnP manager keeps on the device
+ * instance. Windows also exposes that GUID as a string property on the PDO,
+ * which is how a caller finds the directory again without this call.
+ */
+static const DEVPROPKEY IopDeviceDirectoryGuidKey =
+    { { 0x83da6326, 0x97a6, 0x4088, { 0x94, 0x53, 0xa1, 0x92, 0x3f, 0x57, 0x3b, 0x29 } }, 21 };
+
+/* {xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx} and the terminator */
+#define IOP_DIRECTORY_GUID_CCH 39
+
+/* The part of a state directory's path that is there before we are */
+#define IOP_STATE_DIRECTORY_ROOT L"\\SystemRoot\\System32"
+
+/*
+ * Open one state directory, creating it and anything above it that is still
+ * missing. The first CreateFrom characters are taken to exist already.
+ */
+static
+NTSTATUS
+IopOpenStateDirectory(
+    _In_ PCUNICODE_STRING FullPath,
+    _In_ USHORT CreateFrom,
+    _Out_ PHANDLE DirectoryHandle)
+{
+    OBJECT_ATTRIBUTES ObjectAttributes;
+    IO_STATUS_BLOCK IoStatusBlock;
+    UNICODE_STRING Component;
+    HANDLE Handle;
+    USHORT Index, End;
+    NTSTATUS Status;
+
+    PAGED_CODE();
+
+    End = FullPath->Length / sizeof(WCHAR);
+    Component.Buffer = FullPath->Buffer;
+
+    for (Index = CreateFrom; Index <= End; Index++)
+    {
+        if ((Index != End) && (FullPath->Buffer[Index] != L'\\'))
+            continue;
+
+        Component.Length = Component.MaximumLength = Index * sizeof(WCHAR);
+        InitializeObjectAttributes(&ObjectAttributes,
+                                   &Component,
+                                   OBJ_CASE_INSENSITIVE | OBJ_KERNEL_HANDLE,
+                                   NULL,
+                                   NULL);
+        Status = ZwCreateFile(&Handle,
+                              FILE_LIST_DIRECTORY | SYNCHRONIZE,
+                              &ObjectAttributes,
+                              &IoStatusBlock,
+                              NULL,
+                              FILE_ATTRIBUTE_NORMAL,
+                              FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                              FILE_OPEN_IF,
+                              FILE_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT,
+                              NULL,
+                              0);
+        if (!NT_SUCCESS(Status))
+            return Status;
+
+        if (Index == End)
+        {
+            *DirectoryHandle = Handle;
+            return STATUS_SUCCESS;
+        }
+
+        ZwClose(Handle);
+    }
+
+    return STATUS_OBJECT_PATH_NOT_FOUND;
+}
+
+/*
+ * Read the device's directory GUID, naming one if this is the first time the
+ * device is asked for it.
+ */
+static
+NTSTATUS
+IopGetDeviceDirectoryGuid(
+    _In_ PDEVICE_OBJECT Pdo,
+    _Out_writes_(IOP_DIRECTORY_GUID_CCH) PWCHAR Buffer)
+{
+    UNICODE_STRING GuidString;
+    DEVPROPTYPE Type = DEVPROP_TYPE_EMPTY;
+    ULONG Required = 0;
+    GUID Guid;
+    NTSTATUS Status;
+
+    PAGED_CODE();
+
+    Status = IoGetDevicePropertyData(Pdo,
+                                     &IopDeviceDirectoryGuidKey,
+                                     0,
+                                     0,
+                                     IOP_DIRECTORY_GUID_CCH * sizeof(WCHAR),
+                                     Buffer,
+                                     &Required,
+                                     &Type);
+    if (NT_SUCCESS(Status) &&
+        (Type == DEVPROP_TYPE_STRING) &&
+        (Required == IOP_DIRECTORY_GUID_CCH * sizeof(WCHAR)))
+    {
+        return STATUS_SUCCESS;
+    }
+
+    Status = ExUuidCreate(&Guid);
+    if (!NT_SUCCESS(Status))
+        return Status;
+
+    Status = RtlStringFromGUID(&Guid, &GuidString);
+    if (!NT_SUCCESS(Status))
+        return Status;
+
+    if (GuidString.Length != (IOP_DIRECTORY_GUID_CCH - 1) * sizeof(WCHAR))
+    {
+        RtlFreeUnicodeString(&GuidString);
+        return STATUS_UNSUCCESSFUL;
+    }
+
+    RtlCopyMemory(Buffer, GuidString.Buffer, GuidString.Length);
+    Buffer[IOP_DIRECTORY_GUID_CCH - 1] = UNICODE_NULL;
+    RtlFreeUnicodeString(&GuidString);
+
+    /*
+     * Keeping it on the device is what makes the directory the same one next
+     * time, and what lets anyone else find it.
+     */
+    return IoSetDevicePropertyData(Pdo,
+                                   &IopDeviceDirectoryGuidKey,
+                                   0,
+                                   0,
+                                   DEVPROP_TYPE_STRING,
+                                   IOP_DIRECTORY_GUID_CCH * sizeof(WCHAR),
+                                   Buffer);
+}
+
+/*
+ * @implemented
+ */
+NTSTATUS
+NTAPI
+IoGetDeviceDirectory(
+    _In_ PDEVICE_OBJECT PhysicalDeviceObject,
+    _In_ DEVICE_DIRECTORY_TYPE DirectoryType,
+    _In_ ULONG Flags,
+    _In_ PVOID Reserved,
+    _Out_ PHANDLE DeviceDirectoryHandle)
+{
+    static const UNICODE_STRING Devices =
+        RTL_CONSTANT_STRING(IOP_STATE_DIRECTORY_ROOT L"\\DriverState\\Devices\\");
+    static const UNICODE_STRING Data = RTL_CONSTANT_STRING(L"\\Data");
+    PEXTENDED_DEVOBJ_EXTENSION DeviceObjectExtension;
+    WCHAR GuidBuffer[IOP_DIRECTORY_GUID_CCH];
+    UNICODE_STRING GuidString, Path;
+    HANDLE Handle;
+    USHORT Length;
+    NTSTATUS Status;
+
+    PAGED_CODE();
+
+    /*
+     * Everything is checked before the handle is written, so a caller that
+     * gets an error back finds its own variable as it left it.
+     */
+    if ((DeviceDirectoryHandle == NULL) ||
+        (PhysicalDeviceObject == NULL) ||
+        (DirectoryType != DeviceDirectoryData) ||
+        (Flags != 0) ||
+        (Reserved != NULL))
+    {
+        return STATUS_INVALID_PARAMETER;
+    }
+
+    /*
+     * The directory belongs to a device instance, and only a PDO has one. A
+     * driver that passes its own device object is asking for a directory
+     * that does not exist.
+     */
+    DeviceObjectExtension =
+        (PEXTENDED_DEVOBJ_EXTENSION)PhysicalDeviceObject->DeviceObjectExtension;
+    if ((DeviceObjectExtension == NULL) ||
+        (DeviceObjectExtension->DeviceNode == NULL))
+    {
+        return STATUS_INVALID_PARAMETER;
+    }
+
+    Status = IopGetDeviceDirectoryGuid(PhysicalDeviceObject, GuidBuffer);
+    if (!NT_SUCCESS(Status))
+        return Status;
+
+    RtlInitUnicodeString(&GuidString, GuidBuffer);
+
+    Length = Devices.Length + GuidString.Length + Data.Length;
+    Path.Buffer = ExAllocatePoolWithTag(PagedPool,
+                                        Length + sizeof(UNICODE_NULL),
+                                        TAG_IO);
+    if (Path.Buffer == NULL)
+        return STATUS_INSUFFICIENT_RESOURCES;
+
+    Path.Length = 0;
+    Path.MaximumLength = Length + sizeof(UNICODE_NULL);
+    RtlAppendUnicodeStringToString(&Path, &Devices);
+    RtlAppendUnicodeStringToString(&Path, &GuidString);
+    RtlAppendUnicodeStringToString(&Path, &Data);
+    Path.Buffer[Path.Length / sizeof(WCHAR)] = UNICODE_NULL;
+
+    Status = IopOpenStateDirectory(&Path,
+                                   (USHORT)wcslen(IOP_STATE_DIRECTORY_ROOT),
+                                   &Handle);
+    ExFreePoolWithTag(Path.Buffer, TAG_IO);
+
+    if (NT_SUCCESS(Status))
+        *DeviceDirectoryHandle = Handle;
+
+    return Status;
+}
+
 #endif /* NTDDI_VERSION >= NTDDI_WIN10_RS4 */
 
 /*

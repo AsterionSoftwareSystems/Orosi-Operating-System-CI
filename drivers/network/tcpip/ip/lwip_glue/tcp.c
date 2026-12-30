@@ -94,7 +94,32 @@ LibTCPEmptyQueue(PCONNECTION_ENDPOINT Connection)
     DereferenceObject(Connection);
 }
 
-BOOLEAN LibTCPEnqueuePacket(PCONNECTION_ENDPOINT Connection, PTCP_PCB pcb, struct pbuf *p)
+/* How much of the credit held back may be released now. Called with the object
+ * locked. Credit is released only while the queue is below its limit, so the
+ * peer can never be invited to send more than the limit of unread data plus the
+ * window it already had open when the queue filled. */
+static
+u32_t
+LibTCPTakeCredit(PCONNECTION_ENDPOINT Connection)
+{
+    u32_t Credit;
+
+    /* A limit of zero would hold every credit back and stall the connection
+     * without any error being reported, so fail loudly rather than quietly. */
+    ASSERT(Connection->ReceiveQueueLimit != 0);
+
+    if (Connection->QueuedBytes >= Connection->ReceiveQueueLimit)
+        return 0;
+
+    Credit = Connection->ReceiveQueueLimit - Connection->QueuedBytes;
+    if (Credit > Connection->DeferredCredit)
+        Credit = Connection->DeferredCredit;
+    Connection->DeferredCredit -= Credit;
+    return Credit;
+}
+
+BOOLEAN LibTCPEnqueuePacket(PCONNECTION_ENDPOINT Connection, PTCP_PCB pcb, struct pbuf *p,
+                            u32_t *Credit)
 {
     PQUEUE_ENTRY qp;
 
@@ -111,6 +136,9 @@ BOOLEAN LibTCPEnqueuePacket(PCONNECTION_ENDPOINT Connection, PTCP_PCB pcb, struc
 
     LockObject(Connection);
     InsertTailList(&Connection->PacketQueue, &qp->ListEntry);
+    Connection->QueuedBytes += p->tot_len;
+    Connection->DeferredCredit += p->tot_len;
+    *Credit = LibTCPTakeCredit(Connection);
     UnlockObject(Connection);
     return TRUE;
 }
@@ -182,7 +210,8 @@ NTSTATUS LibTCPGetDataFromConnectionQueue(PCONNECTION_ENDPOINT Connection, PMDL 
     PQUEUE_ENTRY qp;
     struct pbuf* p;
     NTSTATUS Status = STATUS_SUCCESS;
-    UINT ReadLength, PayloadLength, Offset, Copied, Credit = 0;
+    UINT ReadLength, PayloadLength, Offset, Copied;
+    u32_t Release;
     UINT RecvLen = MmGetMdlByteCount(RecvMdl);
     PUCHAR RecvBuffer;
     BOOLEAN AtMark, Injected;
@@ -249,10 +278,13 @@ NTSTATUS LibTCPGetDataFromConnectionQueue(PCONNECTION_ENDPOINT Connection, PMDL 
             RecvLen -= ReadLength;
             RecvBuffer += ReadLength;
             (*Received) += ReadLength;
-            /* the window already took back what a stream callout took out and injected again */
-            if (!Injected)
-                Credit += ReadLength;
-            else
+            /* Every byte leaving the queue makes room under the limit, whether or
+             * not the window was credited for it when it arrived. */
+            ASSERT(Connection->QueuedBytes >= ReadLength);
+            Connection->QueuedBytes -= ReadLength;
+            /* What a stream callout took out and injected again is still counted
+             * against what the stack will hold for a reader on its behalf. */
+            if (Injected)
                 Connection->WfpInjectedBytes -= ReadLength;
 
             if (qp != NULL)
@@ -284,10 +316,12 @@ NTSTATUS LibTCPGetDataFromConnectionQueue(PCONNECTION_ENDPOINT Connection, PMDL 
             Status = STATUS_PENDING;
     }
 
+    Release = LibTCPTakeCredit(Connection);
+
     UnlockObject(Connection);
 
-    if (Credit != 0)
-        LibTCPRecved(Connection, Credit, safe);
+    if (Release != 0)
+        LibTCPRecved(Connection, Release, safe);
 
     return Status;
 }
@@ -562,7 +596,14 @@ LibTCPStreamInjectReceive(PCONNECTION_ENDPOINT Connection, PTCP_STREAM_INJECT In
 
     LockObject(Connection);
     while (!IsListEmpty(&Entries))
-        InsertTailList(&Connection->PacketQueue, RemoveHeadList(&Entries));
+    {
+        qp = CONTAINING_RECORD(RemoveHeadList(&Entries), QUEUE_ENTRY, ListEntry);
+        /* Injected bytes count against the limit, because they occupy the queue,
+         * but they are not credited: the window was already credited for them
+         * when the callout took them out of the stream. */
+        Connection->QueuedBytes += qp->p->tot_len;
+        InsertTailList(&Connection->PacketQueue, &qp->ListEntry);
+    }
     UnlockObject(Connection);
 
     TCPRecvEventHandler(Connection);
@@ -678,8 +719,16 @@ InternalRecvEventHandler(void *arg, PTCP_PCB pcb, struct pbuf *p, const err_t er
 
         /* A segment that is refused stays with the stack, which offers it again */
         /* FIXME: the stream filter above then classifies the same segment a second time */
-        if (!LibTCPEnqueuePacket(Connection, pcb, p))
-            return ERR_MEM;
+        {
+            u32_t Credit = 0;
+
+            if (!LibTCPEnqueuePacket(Connection, pcb, p, &Credit))
+                return ERR_MEM;
+
+            /* On the lwIP thread already, so the credit goes in directly. */
+            if (Credit != 0)
+                LibTCPRecvedChunked(pcb, Credit);
+        }
 
         TCPRecvEventHandler(arg);
     }

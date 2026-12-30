@@ -172,6 +172,7 @@ PCONNECTION_ENDPOINT TCPAllocateConnectionEndpoint( PVOID ClientContext )
     InitializeListHead(&Connection->SendRequest);
     InitializeListHead(&Connection->ShutdownRequest);
     InitializeListHead(&Connection->PacketQueue);
+    Connection->ReceiveQueueLimit = TCP_RECEIVE_QUEUE_LIMIT;
     InitializeListHead(&Connection->WfpStreamInjects);
 
     /* Initialize disconnect timer */

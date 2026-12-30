@@ -280,6 +280,20 @@ typedef struct _CONNECTION_ENDPOINT {
     LIST_ENTRY ShutdownRequest;/* Queued shutdown requests */
 
     LIST_ENTRY PacketQueue;    /* Queued received packets waiting to be processed */
+    /* The receive window is credited when a segment is accepted onto PacketQueue,
+     * not when a read copies it out, so a reader that is merely between receives
+     * does not close the window behind it. The queue therefore has to bound
+     * itself: once it holds its limit the credit is held back in DeferredCredit
+     * and the window closes, which is the backpressure the window used to supply
+     * by accident. All three are written under the object lock. */
+    ULONG QueuedBytes;         /* Bytes currently on PacketQueue */
+    ULONG DeferredCredit;      /* Arrived bytes the window is not yet credited for */
+    ULONG ReceiveQueueLimit;   /* What PacketQueue may hold before the window shuts */
+#define TCP_RECEIVE_QUEUE_LIMIT 0x40000
+    /* The limit matches the receive window AFD allocates for a socket, so the
+     * transport is willing to hold what the layer above it is prepared to take.
+     * A connection whose reader never returns therefore costs this much, plus
+     * whatever the peer already had in flight when the queue filled. */
 
     /* Disconnect Timer */
     KTIMER DisconnectTimer;

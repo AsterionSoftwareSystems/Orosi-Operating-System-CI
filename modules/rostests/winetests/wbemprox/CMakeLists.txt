@@ -3,6 +3,7 @@ add_definitions(-DUSE_WINE_TODOS)
 
 list(APPEND SOURCE
     msinfo.c
+    osprops.c
     perf.c
     query.c
     services.c

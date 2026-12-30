@@ -2365,7 +2365,7 @@
 @ stdcall FsRtlPrepareToReuseEcp(ptr)
 @ stdcall -arch=win64 FsRtlQueryCachedVdl(ptr ptr)
 @ stdcall -arch=win64 FsRtlQueryInformationFile(ptr ptr long long ptr)
-@ stub -arch=win64 FsRtlQueryKernelEaFile
+@ stdcall -arch=win64 FsRtlQueryKernelEaFile(ptr ptr long long ptr long ptr long ptr)
 @ stub -arch=win64 FsRtlQueryMaximumVirtualDiskNestingLevel
 @ stub -arch=win64 FsRtlRegisterFltMgrCalls
 @ stub -arch=win64 FsRtlRegisterMupCalls
@@ -2380,7 +2380,7 @@
 @ stub -arch=win64 FsRtlSendModernAppTermination
 @ stub -arch=win64 FsRtlSetDriverBacking
 @ stdcall FsRtlSetEcpListIntoIrp(ptr ptr)
-@ stub -arch=win64 FsRtlSetKernelEaFile
+@ stdcall -arch=win64 FsRtlSetKernelEaFile(ptr ptr long)
 @ stdcall FsRtlTeardownPerFileContexts(ptr)
 @ stub -arch=win64 FsRtlTryToAcquireHeaderMutex
 @ stub -arch=win64 FsRtlUpperOplockFsctrl

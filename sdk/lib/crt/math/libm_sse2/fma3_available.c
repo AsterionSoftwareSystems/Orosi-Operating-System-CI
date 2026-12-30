@@ -57,13 +57,31 @@ _CRTALLOC(".CRT$XIC") static __attribute__((used)) _PIFV init_fma3 = __fma3_lib_
 _CRTALLOC(".CRT$XIC") static _PIFV init_fma3 = __fma3_lib_init;
 #endif
 
+static unsigned long long __fma3_read_xcr0(void)
+{
+#if defined(__GNUC__) || defined(__clang__)
+    unsigned int lo, hi;
+    __asm__ __volatile__("xgetbv" : "=a"(lo), "=d"(hi) : "c"(0));
+    return ((unsigned long long)hi << 32) | lo;
+#else
+    return _xgetbv(0);
+#endif
+}
+
 int __fma3_lib_init(void)
 {
     int CPUID[4]; // CPUID[2] is ECX;
 
     __fma3_is_available = 0;
     __cpuid(CPUID, 1);
-    if (CPUID[2] & (1 << 12)) {
+
+    /* The FMA3 paths are VEX-encoded: they need FMA and AVX from CPUID, and
+       the OS must have enabled XSAVE with the SSE and AVX state in XCR0,
+       otherwise every VEX instruction raises #UD. */
+    if ((CPUID[2] & (1 << 12)) &&      /* FMA */
+        (CPUID[2] & (1 << 27)) &&      /* OSXSAVE */
+        (CPUID[2] & (1 << 28)) &&      /* AVX */
+        ((__fma3_read_xcr0() & 6) == 6)) {
         __fma3_is_available = 1;
     }
 

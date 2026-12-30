@@ -275,7 +275,7 @@ NTSTATUS TiCreateFileObject(
             return STATUS_INVALID_PARAMETER;
         }
 
-        ClientContext = *((PVOID*)(EaInfo->EaName + EaInfo->EaNameLength));
+        ClientContext = *((PVOID*)(EaInfo->EaName + EaInfo->EaNameLength + 1)); //0-term
 
         /* Open connection endpoint file object */
 

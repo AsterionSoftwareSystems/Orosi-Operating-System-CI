@@ -801,6 +801,86 @@ static void test_what_a_reset_reports_with_a_full_buffer(void)
     closesocket(Server);
 }
 
+/* A reset that arrives after the handle is gone.
+
+   An endpoint that outlives its handle is the population this change is
+   about: it is still registered with the transport, so a disconnect can
+   still be indicated against it, and there is no handle left for that
+   indication to be delivered through. The report is handled on a work
+   item rather than on the thread that raised it, so the endpoint can be
+   on its way out while the report about it is still being acted on.
+
+   What this case pins is that the endpoint survives that overlap. There
+   is no Windows figure to compare against: the wait an endpoint is
+   granted after its handle closes is this driver's own bound, so the
+   overlap has no documented equivalent to measure. The observable is
+   that the stack is still serving sockets afterwards, and the kernel log
+   on the run says more than the assertion below does, because a teardown
+   that races the report writes into freed pool, which a later socket
+   call need not notice. */
+static void test_reset_arrives_after_the_handle_is_gone(void)
+{
+    SOCKET Client = INVALID_SOCKET, Server = INVALID_SOCKET;
+    SOCKET AfterClient = INVALID_SOCKET, AfterServer = INVALID_SOCKET;
+    CLOSE_CALL Call;
+    ULONG Pushed;
+    char Probe[16] = "after the reset";
+    char Echo[sizeof(Probe)];
+    int Moved = 0;
+
+    if (!MakePair(&Client, &Server))
+    {
+        skip("no loopback pair" ESCNL);
+        return;
+    }
+
+    Pushed = StuffSender(Client);
+    trace("orphan reset: the sender handed over %lu bytes, none of them read"
+          ESCNL, Pushed);
+
+    /* A default close while the peer is not reading: the endpoint keeps the
+       connection under it and outlives the handle. */
+    Call.SendDirectionOnly = FALSE;
+    if (!CloseWithin(Client, CLOSE_WAIT, &Call))
+    {
+        ok(0, "the closesocket that orphans the endpoint did not return within "
+              "%u ms" ESCNL, CLOSE_WAIT);
+        closesocket(Server);
+        return;
+    }
+    ok(Call.Result == 0, "the closesocket that orphans the endpoint returned %d,"
+       " error %d" ESCNL, Call.Result, Call.Error);
+
+    /* Reset it from the far end, with no handle left on this one. */
+    SetLinger(Server, 1, 0);
+    ok(closesocket(Server) == 0,
+       "the abortive close that resets the orphaned endpoint failed with %d"
+       ESCNL, WSAGetLastError());
+
+    /* Leave the report a moment of its own, so that it is acted on while the
+       endpoint is being taken down rather than long after it is gone. */
+    Sleep(500);
+
+    if (!MakePair(&AfterClient, &AfterServer))
+    {
+        ok(0, "no loopback pair could be made after the reset; the stack has to "
+              "keep serving sockets through it" ESCNL);
+        return;
+    }
+
+    if (send(AfterClient, Probe, sizeof(Probe), 0) == (int)sizeof(Probe))
+        Moved = recv(AfterServer, Echo, sizeof(Echo), 0);
+
+    ok(Moved == (int)sizeof(Probe) && memcmp(Echo, Probe, sizeof(Probe)) == 0,
+       "a loopback pair made after the reset moved %d of %u bytes; the stack has"
+       " to still carry traffic once a disconnect has been reported about an "
+       "endpoint whose handle was already gone" ESCNL,
+       Moved, (unsigned)sizeof(Probe));
+
+    closesocket(AfterClient);
+    closesocket(AfterServer);
+}
+
 START_TEST(CloseUnread)
 {
     WSADATA Data;
@@ -818,6 +898,7 @@ START_TEST(CloseUnread)
     test_default_close_returns_and_still_delivers();
     test_what_a_reset_reports_with_a_full_buffer();
     test_peer_sends_during_the_wait();
+    test_reset_arrives_after_the_handle_is_gone();
 
     /* Winsock is deliberately not shut down, and this is a worked-out
        decision rather than an omission.

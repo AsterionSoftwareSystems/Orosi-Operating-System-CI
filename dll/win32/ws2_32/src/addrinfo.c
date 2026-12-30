@@ -115,7 +115,8 @@ ParseV4Address(IN PCWSTR AddressString,
 
     if (!AddressString)
         return FALSE;
-    if (!NT_SUCCESS(RtlIpv4StringToAddressW(AddressString, TRUE, &Terminator, &Address)) ||
+    /* like Windows, take every form inet_addr takes: a.b.c, a.b, a, and octal or hexadecimal parts */
+    if (!NT_SUCCESS(RtlIpv4StringToAddressW(AddressString, FALSE, &Terminator, &Address)) ||
         *Terminator != UNICODE_NULL)
     {
         return FALSE;

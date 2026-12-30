@@ -40,6 +40,7 @@
 #define TAG_AFD_DATA_BUFFER                'BdfA'
 #define TAG_AFD_TRANSPORT_ADDRESS          'tdfA'
 #define TAG_AFD_SOCKET_CONTEXT             'XdfA'
+#define TAG_AFD_CONNECTION_COOKIE          'kcfA'
 #define TAG_AFD_CONNECT_DATA               'cdfA'
 #define TAG_AFD_DISCONNECT_DATA            'ddfA'
 
@@ -215,9 +216,29 @@ typedef struct _IRP_LIST {
     PIRP Irp;
 } IRP_LIST, *PIRP_LIST;
 
+/* What a connection endpoint is told to hand back with every indication it
+   makes. It is not the socket itself, because a connection is pre-opened by a
+   listener and only later handed to the socket that accepted it, and an
+   endpoint's context cannot be changed once it is open. The cookie can be
+   re-pointed instead.
+
+   A cookie is never dereferenced on the strength of the pointer alone. It is
+   looked up in the list below first, so a stale pointer from an indication
+   that outlived its socket is compared and discarded rather than followed. */
+struct _AFD_FCB;
+
+typedef struct _AFD_CONNECTION_COOKIE {
+    LIST_ENTRY ListEntry;
+    struct _AFD_FCB *Fcb;
+} AFD_CONNECTION_COOKIE, *PAFD_CONNECTION_COOKIE;
+
+extern LIST_ENTRY AfdConnectionCookieList;
+extern KSPIN_LOCK AfdConnectionCookieLock;
+
 typedef struct _AFD_TDI_OBJECT {
     PFILE_OBJECT Object;
     HANDLE Handle;
+    PAFD_CONNECTION_COOKIE Cookie;
 } AFD_TDI_OBJECT, *PAFD_TDI_OBJECT;
 
 typedef struct _AFD_TDI_OBJECT_QELT {
@@ -301,6 +322,10 @@ typedef struct _AFD_FCB {
     AFD_DATA_WINDOW Send, Recv;
     UINT ReceiveWindowAllocationSize, PendingReceiveWindowSize, ReportedReceiveWindowSize;
     KMUTEX Mutex;
+    /* Held by a disconnect indication while it works, and waited on before
+       this block is freed, because an indication is delivered from a work
+       item and can still be in flight when the socket goes. */
+    EX_RUNDOWN_REF DisconnectRundown;
     PKEVENT TdiRundownEvent;
     PKEVENT EventSelect;
     DWORD EventSelectTriggers;

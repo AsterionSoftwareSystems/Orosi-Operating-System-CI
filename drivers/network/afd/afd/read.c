@@ -522,7 +522,11 @@ AfdDisconnectEvent(
        The transport does not yet carry this context for every endpoint, and
        the ones it leaves empty are its own internal listeners, which have no
        socket behind them to tell. */
-    PAFD_FCB FCB = (PAFD_FCB)ConnectionContext;
+    PAFD_CONNECTION_COOKIE Cookie = (PAFD_CONNECTION_COOKIE)ConnectionContext;
+    PAFD_FCB FCB = NULL;
+    PLIST_ENTRY Entry;
+    KIRQL OldIrql;
+    BOOLEAN Held = FALSE;
 
     UNREFERENCED_PARAMETER(TdiEventContext);
     UNREFERENCED_PARAMETER(DisconnectDataLength);
@@ -530,15 +534,42 @@ AfdDisconnectEvent(
     UNREFERENCED_PARAMETER(DisconnectInformationLength);
     UNREFERENCED_PARAMETER(DisconnectInformation);
 
-    if (FCB == NULL)
+    if (Cookie == NULL)
         return STATUS_SUCCESS;
 
     if (!(DisconnectFlags & TDI_DISCONNECT_ABORT))
         return STATUS_SUCCESS;
 
-    /* Returns FALSE for an endpoint that is already gone. */
-    if (!SocketAcquireStateLock(FCB))
+    /* An indication is delivered from a work item, so the socket it names can
+       have closed since it was queued, taking the cookie with it. The pointer
+       is therefore looked up rather than followed: a cookie that has been
+       taken out of the list is compared and discarded, never read. Rundown is
+       taken while the list lock is still held, because that lock is what
+       guarantees the socket has not yet been freed; after that the rundown
+       holds it, and the socket's own teardown waits for it. */
+    KeAcquireSpinLock(&AfdConnectionCookieLock, &OldIrql);
+    for (Entry = AfdConnectionCookieList.Flink;
+         Entry != &AfdConnectionCookieList;
+         Entry = Entry->Flink)
+    {
+        if (CONTAINING_RECORD(Entry, AFD_CONNECTION_COOKIE, ListEntry) != Cookie)
+            continue;
+
+        FCB = Cookie->Fcb;
+        if (FCB != NULL)
+            Held = ExAcquireRundownProtection(&FCB->DisconnectRundown);
+        break;
+    }
+    KeReleaseSpinLock(&AfdConnectionCookieLock, OldIrql);
+
+    if (!Held)
         return STATUS_SUCCESS;
+
+    if (!SocketAcquireStateLock(FCB))
+    {
+        ExReleaseRundownProtection(&FCB->DisconnectRundown);
+        return STATUS_SUCCESS;
+    }
 
     FCB->TdiReceiveClosed = TRUE;
     FCB->LastReceiveStatus = STATUS_CONNECTION_RESET;
@@ -558,6 +589,8 @@ AfdDisconnectEvent(
     ReceiveActivity(FCB, NULL);
 
     SocketStateUnlock(FCB);
+
+    ExReleaseRundownProtection(&FCB->DisconnectRundown);
 
     return STATUS_SUCCESS;
 }

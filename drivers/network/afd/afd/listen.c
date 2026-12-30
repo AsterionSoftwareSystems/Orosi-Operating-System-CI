@@ -39,6 +39,18 @@ static NTSTATUS TakeConnection( PAFD_FCB FCB, PAFD_TDI_OBJECT_QELT Qelt ) {
     RemoveEntryList( &Qelt->ListEntry );
     FCB->Connection = Qelt->Object;
 
+    /* The endpoint was opened by the listener and is this socket's now, so
+       what the transport hands back about it has to name this socket. The
+       cookie travels with the connection, which is why it can be re-pointed
+       at all: an endpoint's own context cannot be changed once it is open. */
+    if( FCB->Connection.Cookie )
+    {
+        KIRQL OldIrql;
+        KeAcquireSpinLock( &AfdConnectionCookieLock, &OldIrql );
+        FCB->Connection.Cookie->Fcb = FCB;
+        KeReleaseSpinLock( &AfdConnectionCookieLock, OldIrql );
+    }
+
     RemoteAddress = TaCopyTransportAddress( Qelt->ConnInfo->RemoteAddress );
     if( !RemoteAddress )
         Status = STATUS_NO_MEMORY;

@@ -150,8 +150,11 @@ pub fn unicast_merge(
         if new.on_link_prefix > IPV4_MAX_PREFIX {
             return Err(STATUS_INVALID_PARAMETER);
         }
-        s.on_link_prefix = new.on_link_prefix;
-        any = true;
+        // Nothing below this carries a prefix length: the row the kernel
+        // applies has no field for it and the apply path never touches the
+        // mask. Accepting the change here would report a success that
+        // changed nothing, which is worse than saying it is not supported.
+        return Err(STATUS_NOT_SUPPORTED);
     }
 
     *settings = s;

@@ -3,6 +3,7 @@
 #include <apitest.h>
 
 extern void func_BufferedRecv(void);
+extern void func_RecvBuffering(void);
 extern void func_AsyncSelectOrder(void);
 extern void func_BusyLoopback(void);
 extern void func_CloseCompletion(void);
@@ -54,6 +55,7 @@ extern void func_WSCProviderInfo(void);
 const struct test winetest_testlist[] =
 {
     { "BufferedRecv", func_BufferedRecv },
+    { "RecvBuffering", func_RecvBuffering },
     { "AsyncSelectOrder", func_AsyncSelectOrder },
     { "BusyLoopback", func_BusyLoopback },
     { "CloseCompletion", func_CloseCompletion },

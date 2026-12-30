@@ -2710,12 +2710,12 @@ IoOpenDriverRegistryKey(
  * The service state directories are NOT under System32, where the device
  * ones are. Measured on Windows 11 26100.1742 with a driver that calls
  * IoGetDriverDirectory and prints the handle name: the driver gets
- * \\Device\\HarddiskVolumeN\\Windows\\ServiceState\\<service>\\Data, while
+ * \Device\HarddiskVolumeN\Windows\ServiceState\<service>\Data, while
  * IoGetDeviceDirectory on a PDO gets
- * \\Device\\HarddiskVolumeN\\Windows\\System32\\DriverState\\Devices\\{guid}\\Data.
- * System32\\ServiceState and System32\\drivers\\ServiceState do not exist
+ * \Device\HarddiskVolumeN\Windows\System32\DriverState\Devices\{guid}\Data.
+ * System32\ServiceState and System32\drivers\ServiceState do not exist
  * there even after the call, and the recursive listing of
- * System32\\DriverState holds only Devices.
+ * System32\DriverState holds only Devices.
  */
 #define IOP_SERVICE_STATE_ROOT L"\\SystemRoot"
 

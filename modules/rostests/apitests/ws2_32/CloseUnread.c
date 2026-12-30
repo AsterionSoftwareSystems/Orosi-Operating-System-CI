@@ -649,6 +649,122 @@ static void test_peer_sends_during_the_wait(void)
     closesocket(Server);
 }
 
+/* WSAPoll is not in every import library this test is built against, and a
+   platform without it should report that rather than fail to load. */
+typedef struct _NRT_POLLFD
+{
+    SOCKET fd;
+    SHORT events;
+    SHORT revents;
+} NRT_POLLFD;
+
+typedef int (WSAAPI *NRT_WSAPOLL)(NRT_POLLFD *, ULONG, INT);
+
+#define NRT_POLLRDNORM  0x0100
+#define NRT_POLLERR     0x0001
+#define NRT_POLLHUP     0x0002
+
+/* What a receiver can observe at the instant its peer resets a connection it
+   has not read from, with data still buffered for it.
+
+   This is the edge the notification is about. Our transport tells the socket
+   layer a connection was reset only by failing a receive that is posted
+   against it, and with a full buffer there is none posted, so the endpoint is
+   not told at all until a reader has drained everything. Whatever a reader
+   can see at this moment on Windows is therefore the contract the
+   notification has to produce, and each of the five things below is a
+   separate observable: how much the socket says is available, whether it
+   selects readable, whether it selects exceptional, what a poll reports, and
+   what a one-byte receive does.
+
+   Only the two that Windows 11 26100 is already known to produce are
+   asserted; the rest are traced, because this case exists to be measured on
+   Windows before the mechanism is designed, not to encode a guess about it. */
+static void test_what_a_reset_reports_with_a_full_buffer(void)
+{
+    SOCKET Client = INVALID_SOCKET, Server = INVALID_SOCKET;
+    CLOSE_CALL Call;
+    ULONG Pushed;
+    u_long Available = (u_long)-1;
+    fd_set Readable, Exceptional;
+    struct timeval Immediately;
+    NRT_WSAPOLL PollEntry;
+    NRT_POLLFD Poll;
+    int ReadableResult, ExceptionalResult, PollResult = -2, Received, Error;
+    char One;
+    HMODULE Ws2;
+
+    if (!MakePair(&Client, &Server))
+    {
+        skip("no loopback pair" ESCNL);
+        return;
+    }
+
+    SetLinger(Client, 1, 0);
+    Pushed = StuffSender(Client);
+    trace("reset-reports: the sender handed over %lu bytes, none read" ESCNL,
+          Pushed);
+
+    Call.SendDirectionOnly = FALSE;
+    if (!CloseWithin(Client, CLOSE_WAIT, &Call))
+    {
+        ok(0, "an abortive closesocket had not returned after %u ms" ESCNL,
+           CLOSE_WAIT);
+        closesocket(Server);
+        return;
+    }
+
+    /* Deliberately no wait here: the question is what is observable at once.
+       A delay would measure what the stack settles to, which is a different
+       question and one the drain in the other cases already answers. */
+    if (ioctlsocket(Server, FIONREAD, &Available) != 0)
+        Available = (u_long)-1;
+
+    FD_ZERO(&Readable);
+    FD_SET(Server, &Readable);
+    Immediately.tv_sec = 0;
+    Immediately.tv_usec = 0;
+    ReadableResult = select(0, &Readable, NULL, NULL, &Immediately);
+
+    FD_ZERO(&Exceptional);
+    FD_SET(Server, &Exceptional);
+    Immediately.tv_sec = 0;
+    Immediately.tv_usec = 0;
+    ExceptionalResult = select(0, NULL, NULL, &Exceptional, &Immediately);
+
+    Poll.fd = Server;
+    Poll.events = NRT_POLLRDNORM;
+    Poll.revents = 0;
+    Ws2 = GetModuleHandleW(L"ws2_32.dll");
+    PollEntry = Ws2 ? (NRT_WSAPOLL)GetProcAddress(Ws2, "WSAPoll") : NULL;
+    if (PollEntry != NULL)
+        PollResult = PollEntry(&Poll, 1, 0);
+
+    Received = recv(Server, &One, 1, 0);
+    Error = Received < 0 ? WSAGetLastError() : 0;
+
+    trace("reset-reports: FIONREAD %ld, select readable %d, select "
+          "exceptional %d, WSAPoll %d revents 0x%04x, recv %d error %d" ESCNL,
+          (long)Available, ReadableResult, ExceptionalResult, PollResult,
+          (unsigned)(USHORT)Poll.revents, Received, Error);
+
+    if (PollEntry == NULL)
+        trace("reset-reports: WSAPoll is not exported here, so its column "
+              "above is not a measurement" ESCNL);
+
+    /* The two Windows 11 26100 already answers, through the drain in
+       test_abortive_close_discards: nothing of the unread data survives a
+       reset, and a receive after one fails with it. */
+    ok(Available == 0,
+       "with a reset peer the socket says %ld bytes are available; a reset "
+       "leaves nothing to read" ESCNL, (long)Available);
+    ok(Received < 0 && Error == WSAECONNRESET,
+       "a receive after the peer reset returned %d error %d, expected a "
+       "failure with %d" ESCNL, Received, Error, (int)WSAECONNRESET);
+
+    closesocket(Server);
+}
+
 START_TEST(CloseUnread)
 {
     WSADATA Data;
@@ -664,6 +780,7 @@ START_TEST(CloseUnread)
     test_orphan_limit_ends_abortive();
     test_shutdown_send_returns_and_still_delivers();
     test_default_close_returns_and_still_delivers();
+    test_what_a_reset_reports_with_a_full_buffer();
     test_peer_sends_during_the_wait();
 
     /* Winsock is deliberately not shut down, and this is a worked-out

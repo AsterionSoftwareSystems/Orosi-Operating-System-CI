@@ -2,6 +2,7 @@
 #define STANDALONE
 #include <apitest.h>
 
+extern void func_AccentColor(void);
 extern void func_CaptionGlyphs(void);
 extern void func_ScrollGlyphKey(void);
 extern void func_CloseThemeData(void);
@@ -33,6 +34,7 @@ extern void func_TrustGate(void);
 
 const struct test winetest_testlist[] =
 {
+    { "AccentColor", func_AccentColor },
     { "CaptionGlyphs", func_CaptionGlyphs },
     { "ScrollGlyphKey", func_ScrollGlyphKey },
     { "CloseThemeData", func_CloseThemeData },

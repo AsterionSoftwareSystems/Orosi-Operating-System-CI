@@ -16,26 +16,6 @@
 #include <tcpip_undoc.h>
 
 #define NETIO_IPHLP_TAG 'hIeN'
-#define NETIO_MAX_ENTITIES 256
-#define NETIO_MAX_ROUTES 128
-#define NETIO_MAX_ADDRESSES 64
-
-typedef struct _NETIO_TDI_ROUTE
-{
-    ULONG Dest;
-    ULONG Index;
-    ULONG Metric1;
-    ULONG Metric2;
-    ULONG Metric3;
-    ULONG Metric4;
-    ULONG NextHop;
-    ULONG Type;
-    ULONG Proto;
-    ULONG Age;
-    ULONG Mask;
-    ULONG Metric5;
-    ULONG Info;
-} NETIO_TDI_ROUTE, *PNETIO_TDI_ROUTE;
 
 C_ASSERT(sizeof(MIB_IPFORWARD_ROW2) == 0x68);
 C_ASSERT(FIELD_OFFSET(MIB_IPFORWARD_ROW2, SitePrefixLength) == 0x48);
@@ -133,45 +113,134 @@ DeleteUnicastIpAddressEntry(
 }
 
 static
-NTSTATUS
-NetioTcpQuery(
-    _In_ HANDLE Tcp,
-    _In_ ULONG Entity,
-    _In_ ULONG Instance,
-    _In_ ULONG Class,
-    _In_ ULONG Id,
-    _Out_writes_bytes_(Length) PVOID Buffer,
-    _In_ ULONG Length,
-    _Out_ PULONG Returned)
+BOOLEAN
+NetioPrefixContains4(
+    _In_ ULONG Prefix,
+    _In_ ULONG PrefixLength,
+    _In_ ULONG Address)
 {
-    TCP_REQUEST_QUERY_INFORMATION_EX Request;
-    IO_STATUS_BLOCK Io;
+    ULONG Mask;
+
+    if (PrefixLength > 32)
+        return FALSE;
+    Mask = PrefixLength ? RtlUlongByteSwap(0xFFFFFFFFUL << (32 - PrefixLength)) : 0;
+    return (Address & Mask) == (Prefix & Mask);
+}
+
+/* Pick the source address for a route: the address the caller pinned, otherwise
+ * an address on the route's interface, preferring one that is not tentative or
+ * deprecated and then one whose on-link prefix holds the destination. */
+static
+const MIB_UNICASTIPADDRESS_ROW *
+NetioSource4(
+    _In_ const MIB_UNICASTIPADDRESS_TABLE *Addresses,
+    _In_ NET_IFINDEX InterfaceIndex,
+    _In_ ULONG Source,
+    _In_ ULONG Destination)
+{
+    const MIB_UNICASTIPADDRESS_ROW *Best = NULL;
+    ULONG i, Score, BestScore = 0;
+
+    for (i = 0; i < Addresses->NumEntries; i++)
+    {
+        const MIB_UNICASTIPADDRESS_ROW *Row = &Addresses->Table[i];
+        ULONG Address = Row->Address.Ipv4.sin_addr.s_addr;
+
+        if (Row->InterfaceIndex != InterfaceIndex || Address == 0)
+            continue;
+        if (Source != 0)
+        {
+            if (Address == Source)
+                return Row;
+            continue;
+        }
+        Score = 1;
+        if (Row->DadState == IpDadStatePreferred)
+            Score += 2;
+        if (NetioPrefixContains4(Address, Row->OnLinkPrefixLength, Destination))
+            Score += 1;
+        if (Score > BestScore)
+        {
+            Best = Row;
+            BestScore = Score;
+        }
+    }
+    return Best;
+}
+
+/* Longest prefix, then lowest route metric, over the routes whose interface has
+ * a usable source address. Both tables come from the NSI store. */
+static
+NTSTATUS
+NetioGetBestRoute4(
+    _In_ NET_IFINDEX InterfaceIndex,
+    _In_opt_ CONST SOCKADDR_INET *SourceAddress,
+    _In_ CONST SOCKADDR_INET *DestinationAddress,
+    _Out_ PMIB_IPFORWARD_ROW2 BestRoute,
+    _Out_ SOCKADDR_INET *BestSourceAddress)
+{
+    PMIB_IPFORWARD_TABLE2 Routes = NULL;
+    PMIB_UNICASTIPADDRESS_TABLE Addresses = NULL;
+    const MIB_IPFORWARD_ROW2 *Best = NULL;
+    const MIB_UNICASTIPADDRESS_ROW *BestSource = NULL, *Candidate;
+    ULONG Destination = DestinationAddress->Ipv4.sin_addr.s_addr;
+    ULONG Source = 0, i;
     NTSTATUS Status;
 
-    RtlZeroMemory(&Request, sizeof(Request));
-    Request.ID.toi_entity.tei_entity = Entity;
-    Request.ID.toi_entity.tei_instance = Instance;
-    Request.ID.toi_class = Class;
-    Request.ID.toi_type = INFO_TYPE_PROVIDER;
-    Request.ID.toi_id = Id;
+    if (SourceAddress != NULL && SourceAddress->si_family == AF_INET)
+        Source = SourceAddress->Ipv4.sin_addr.s_addr;
 
-    Status = ZwDeviceIoControlFile(Tcp, NULL, NULL, NULL, &Io, IOCTL_TCP_QUERY_INFORMATION_EX,
-                                   &Request, sizeof(Request), Buffer, Length);
-    *Returned = NT_SUCCESS(Status) ? (ULONG)Io.Information : 0;
+    Status = GetIpForwardTable2(AF_INET, &Routes);
+    if (!NT_SUCCESS(Status))
+        return Status;
+    Status = GetUnicastIpAddressTable(AF_INET, &Addresses);
+    if (!NT_SUCCESS(Status))
+        goto Done;
+
+    for (i = 0; i < Routes->NumEntries; i++)
+    {
+        const MIB_IPFORWARD_ROW2 *Row = &Routes->Table[i];
+        UCHAR Prefix = Row->DestinationPrefix.PrefixLength;
+
+        if (Row->DestinationPrefix.Prefix.si_family != AF_INET ||
+            !NetioPrefixContains4(Row->DestinationPrefix.Prefix.Ipv4.sin_addr.s_addr, Prefix, Destination))
+        {
+            continue;
+        }
+        if (InterfaceIndex != 0 && Row->InterfaceIndex != InterfaceIndex)
+            continue;
+        if (Best != NULL &&
+            (Prefix < Best->DestinationPrefix.PrefixLength ||
+             (Prefix == Best->DestinationPrefix.PrefixLength && Row->Metric >= Best->Metric)))
+        {
+            continue;
+        }
+        Candidate = NetioSource4(Addresses, Row->InterfaceIndex, Source, Destination);
+        if (Candidate == NULL)
+            continue;
+        Best = Row;
+        BestSource = Candidate;
+    }
+
+    if (Best == NULL)
+    {
+        Status = STATUS_NOT_FOUND;
+        goto Done;
+    }
+
+    *BestRoute = *Best;
+    RtlZeroMemory(BestSourceAddress, sizeof(*BestSourceAddress));
+    BestSourceAddress->si_family = AF_INET;
+    BestSourceAddress->Ipv4.sin_addr.s_addr = BestSource->Address.Ipv4.sin_addr.s_addr;
+    Status = STATUS_SUCCESS;
+
+Done:
+    if (Addresses != NULL)
+        FreeMibTable(Addresses);
+    FreeMibTable(Routes);
     return Status;
 }
 
-static
-ULONG
-NetioPrefixLength(
-    _In_ ULONG NetworkMask)
-{
-    ULONG Mask = RtlUlongByteSwap(NetworkMask), Length = 0;
-
-    while (Length < 32 && (Mask & (0x80000000UL >> Length)))
-        Length++;
-    return Length;
-}
 
 static
 NTSTATUS
@@ -242,21 +311,6 @@ GetBestRoute2(
     _Out_ PMIB_IPFORWARD_ROW2 BestRoute,
     _Out_ SOCKADDR_INET *BestSourceAddress)
 {
-    UNICODE_STRING Name = RTL_CONSTANT_STRING(L"\\Device\\Tcp");
-    OBJECT_ATTRIBUTES Attributes;
-    IO_STATUS_BLOCK Io;
-    HANDLE Tcp;
-    TDIEntityID *Entities;
-    PNETIO_TDI_ROUTE Routes;
-    IPAddrEntry *Addresses;
-    IPAddrEntry Address;
-    IP_BEST_SOURCE Query;
-    NETIO_TDI_ROUTE Best;
-    ULONG Destination, Returned, EntityCount, RouteCount, AddressCount, i, j, k, Prefix, BestPrefix = 0;
-    ULONG BestAddress = 0, BestIndex = 0;
-    BOOLEAN Found = FALSE;
-    NTSTATUS Status;
-
     UNREFERENCED_PARAMETER(AddressSortOptions);
 
     if (DestinationAddress == NULL || BestRoute == NULL || BestSourceAddress == NULL)
@@ -271,146 +325,7 @@ GetBestRoute2(
         InterfaceIndex = (NET_IFINDEX)InterfaceLuid->Info.NetLuidIndex;
     if (DestinationAddress->si_family == AF_INET6)
         return NetioGetBestRoute6(InterfaceIndex, SourceAddress, DestinationAddress, BestRoute, BestSourceAddress);
-
-    Destination = DestinationAddress->Ipv4.sin_addr.s_addr;
-
-    InitializeObjectAttributes(&Attributes, &Name, OBJ_KERNEL_HANDLE | OBJ_CASE_INSENSITIVE, NULL, NULL);
-    Status = ZwCreateFile(&Tcp, GENERIC_READ | SYNCHRONIZE, &Attributes, &Io, NULL, FILE_ATTRIBUTE_NORMAL,
-                          FILE_SHARE_READ | FILE_SHARE_WRITE, FILE_OPEN, FILE_SYNCHRONOUS_IO_NONALERT, NULL, 0);
-    if (!NT_SUCCESS(Status))
-        return Status;
-
-    if (InterfaceIndex == 0 &&
-        (SourceAddress == NULL || SourceAddress->si_family != AF_INET || SourceAddress->Ipv4.sin_addr.s_addr == 0))
-    {
-        RtlZeroMemory(&Query, sizeof(Query));
-        Query.Destination = Destination;
-        if (NT_SUCCESS(ZwDeviceIoControlFile(Tcp, NULL, NULL, NULL, &Io, IOCTL_IP_GET_BEST_SOURCE,
-                                             &Query, sizeof(Query), &Query, sizeof(Query))))
-        {
-            InterfaceIndex = Query.InterfaceIndex;
-        }
-    }
-
-    Entities = ExAllocatePoolWithTag(PagedPool, NETIO_MAX_ENTITIES * sizeof(TDIEntityID), NETIO_IPHLP_TAG);
-    Routes = ExAllocatePoolWithTag(PagedPool, NETIO_MAX_ROUTES * sizeof(NETIO_TDI_ROUTE), NETIO_IPHLP_TAG);
-    Addresses = ExAllocatePoolWithTag(PagedPool, NETIO_MAX_ADDRESSES * sizeof(IPAddrEntry), NETIO_IPHLP_TAG);
-    if (Entities == NULL || Routes == NULL || Addresses == NULL)
-    {
-        Status = STATUS_INSUFFICIENT_RESOURCES;
-        goto Done;
-    }
-
-    Status = NetioTcpQuery(Tcp, GENERIC_ENTITY, 0, INFO_CLASS_GENERIC, ENTITY_LIST_ID,
-                           Entities, NETIO_MAX_ENTITIES * sizeof(TDIEntityID), &Returned);
-    if (!NT_SUCCESS(Status))
-        goto Done;
-    EntityCount = Returned / sizeof(TDIEntityID);
-
-    for (i = 0; i < EntityCount; i++)
-    {
-        if (Entities[i].tei_entity != CL_NL_ENTITY)
-            continue;
-
-        if (!NT_SUCCESS(NetioTcpQuery(Tcp, CL_NL_ENTITY, Entities[i].tei_instance, INFO_CLASS_PROTOCOL,
-                                      IP_MIB_ADDRTABLE_ENTRY_ID, Addresses,
-                                      NETIO_MAX_ADDRESSES * sizeof(IPAddrEntry), &Returned)) ||
-            Returned > NETIO_MAX_ADDRESSES * sizeof(IPAddrEntry))
-        {
-            continue;
-        }
-        AddressCount = Returned / sizeof(IPAddrEntry);
-
-        for (k = 0; k < AddressCount; k++)
-        {
-            if (Addresses[k].iae_addr == 0)
-                continue;
-            if (SourceAddress != NULL && SourceAddress->si_family == AF_INET &&
-                SourceAddress->Ipv4.sin_addr.s_addr != 0 &&
-                SourceAddress->Ipv4.sin_addr.s_addr != Addresses[k].iae_addr)
-            {
-                continue;
-            }
-            break;
-        }
-        if (k == AddressCount)
-            continue;
-        Address = Addresses[k];
-        if (InterfaceIndex != 0 && Address.iae_index != InterfaceIndex)
-            continue;
-
-        if (!NT_SUCCESS(NetioTcpQuery(Tcp, CL_NL_ENTITY, Entities[i].tei_instance, INFO_CLASS_PROTOCOL,
-                                      IP_MIB_ARPTABLE_ENTRY_ID, Routes,
-                                      NETIO_MAX_ROUTES * sizeof(NETIO_TDI_ROUTE), &Returned)) ||
-            Returned > NETIO_MAX_ROUTES * sizeof(NETIO_TDI_ROUTE))
-        {
-            continue;
-        }
-        RouteCount = Returned / sizeof(NETIO_TDI_ROUTE);
-
-        for (j = 0; j < RouteCount; j++)
-        {
-            if ((Destination & Routes[j].Mask) != (Routes[j].Dest & Routes[j].Mask))
-                continue;
-            Prefix = NetioPrefixLength(Routes[j].Mask);
-            if (Found && (Prefix < BestPrefix || (Prefix == BestPrefix && Routes[j].Metric1 >= Best.Metric1)))
-                continue;
-            Best = Routes[j];
-            BestPrefix = Prefix;
-            BestAddress = Address.iae_addr;
-            BestIndex = Address.iae_index;
-            Found = TRUE;
-        }
-    }
-
-    if (!Found)
-    {
-        Status = STATUS_NOT_FOUND;
-        goto Done;
-    }
-
-    InitializeIpForwardEntry(BestRoute);
-    BestRoute->InterfaceIndex = BestIndex;
-    BestRoute->InterfaceLuid.Info.NetLuidIndex = BestIndex;
-    BestRoute->DestinationPrefix.Prefix.si_family = AF_INET;
-    BestRoute->DestinationPrefix.Prefix.Ipv4.sin_addr.s_addr = Best.Dest & Best.Mask;
-    BestRoute->DestinationPrefix.PrefixLength = (UINT8)BestPrefix;
-    BestRoute->NextHop.si_family = AF_INET;
-    BestRoute->NextHop.Ipv4.sin_addr.s_addr = Best.NextHop == BestAddress ? 0 : Best.NextHop;
-    BestRoute->Metric = Best.Metric1;
-    BestRoute->Protocol = MIB_IPPROTO_NETMGMT;
-    BestRoute->Loopback = (Best.Dest & 0xFF) == 127;
-    BestRoute->AutoconfigureAddress = FALSE;
-    BestRoute->Publish = FALSE;
-    BestRoute->Immortal = FALSE;
-
-    if (SourceAddress == NULL || SourceAddress->si_family != AF_INET || SourceAddress->Ipv4.sin_addr.s_addr == 0)
-    {
-        RtlZeroMemory(&Query, sizeof(Query));
-        Query.Destination = Destination;
-        Query.InterfaceIndex = BestIndex;
-        if (NT_SUCCESS(ZwDeviceIoControlFile(Tcp, NULL, NULL, NULL, &Io, IOCTL_IP_GET_BEST_SOURCE,
-                                             &Query, sizeof(Query), &Query, sizeof(Query))) &&
-            Query.Source != 0)
-        {
-            BestAddress = Query.Source;
-        }
-    }
-
-    RtlZeroMemory(BestSourceAddress, sizeof(*BestSourceAddress));
-    BestSourceAddress->si_family = AF_INET;
-    BestSourceAddress->Ipv4.sin_addr.s_addr = BestAddress;
-    Status = STATUS_SUCCESS;
-
-Done:
-    if (Addresses)
-        ExFreePoolWithTag(Addresses, NETIO_IPHLP_TAG);
-    if (Routes)
-        ExFreePoolWithTag(Routes, NETIO_IPHLP_TAG);
-    if (Entities)
-        ExFreePoolWithTag(Entities, NETIO_IPHLP_TAG);
-    ZwClose(Tcp);
-    return Status;
+    return NetioGetBestRoute4(InterfaceIndex, SourceAddress, DestinationAddress, BestRoute, BestSourceAddress);
 }
 
 NTSTATUS

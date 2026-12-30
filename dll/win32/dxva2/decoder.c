@@ -27,6 +27,10 @@
 #include "dxva2api.h"
 #include <reactos/dxva_surface_fence.h>
 
+#ifndef NT_SUCCESS
+#define NT_SUCCESS(status) (((NTSTATUS)(status)) >= 0)
+#endif
+
 #include "decoder.h"
 #include "wine/debug.h"
 
@@ -776,6 +780,92 @@ static void dxva2_umd_runtime_cleanup(struct dxva2_umd_runtime *runtime)
     runtime->kmt_adapter = 0;
 }
 
+/* Adapter callbacks of the user-mode driver: the runtime adapter handle it gets back is the
+   kernel adapter handle. A driver may call them while it opens the adapter. */
+static HRESULT APIENTRY dxva2_query_adapter_info_cb(HANDLE adapter, const D3DDDICB_QUERYADAPTERINFO *args)
+{
+    D3DKMT_QUERYADAPTERINFO query = {0};
+    NTSTATUS status;
+
+    if (!adapter || (ULONG_PTR)adapter > MAXDWORD || !args)
+        return E_INVALIDARG;
+    query.hAdapter = (D3DKMT_HANDLE)(ULONG_PTR)adapter;
+    query.Type = KMTQAITYPE_UMDRIVERPRIVATE;
+    query.pPrivateDriverData = args->pPrivateDriverData;
+    query.PrivateDriverDataSize = args->PrivateDriverDataSize;
+    status = D3DKMTQueryAdapterInfo(&query);
+    return NT_SUCCESS(status) ? S_OK : HRESULT_FROM_NT(status);
+}
+
+/* The adapter callbacks as a WDDM 2.4 driver reads them, whatever the interface version this file
+   is built for */
+struct dxva2_adapter_callbacks
+{
+    PFND3DDDI_QUERYADAPTERINFOCB query_adapter_info;
+    PFND3DDDI_GETMULTISAMPLEMETHODLISTCB get_multisample_method_list;
+    PFND3DDDI_QUERYADAPTERINFOCB2 query_adapter_info2;
+};
+
+C_ASSERT(FIELD_OFFSET(D3DDDI_ADAPTERCALLBACKS, pfnGetMultisampleMethodListCb)
+        == FIELD_OFFSET(struct dxva2_adapter_callbacks, get_multisample_method_list));
+
+static HRESULT APIENTRY dxva2_query_adapter_info_cb2(HANDLE adapter, const D3DDDICB_QUERYADAPTERINFO2 *args)
+{
+    D3DKMT_QUERYADAPTERINFO query = {0};
+    NTSTATUS status;
+
+    if (!adapter || (ULONG_PTR)adapter > MAXDWORD || !args)
+        return E_INVALIDARG;
+    if (args->QueryType == D3DDDI_QUERYADAPTERTYPE_APPLICATIONSPECIFICDRIVERBLOB)
+        return D3DDDIERR_NOTAVAILABLE;
+    if (!args->pPrivateDriverData || !args->PrivateDriverDataSize)
+        return E_INVALIDARG;
+    if (args->QueryType == D3DDDI_QUERYADAPTERTYPE_DRIVERPRIVATE)
+        query.Type = KMTQAITYPE_UMDRIVERPRIVATE;
+    else if (args->QueryType == D3DDDI_QUERYADAPTERTYPE_QUERYREGISTRY)
+        query.Type = (KMTQUERYADAPTERINFOTYPE)48; /* KMTQAITYPE_QUERYREGISTRY (WDDM 2.4) */
+    else
+        return E_INVALIDARG;
+    query.hAdapter = (D3DKMT_HANDLE)(ULONG_PTR)adapter;
+    query.pPrivateDriverData = args->pPrivateDriverData;
+    query.PrivateDriverDataSize = args->PrivateDriverDataSize;
+    status = D3DKMTQueryAdapterInfo(&query);
+    return NT_SUCCESS(status) ? S_OK : HRESULT_FROM_NT(status);
+}
+
+static HRESULT APIENTRY dxva2_get_multisample_method_list_cb(HANDLE adapter, D3DDDICB_GETMULTISAMPLEMETHODLIST *args)
+{
+    D3DKMT_GETMULTISAMPLEMETHODLIST list = {0};
+    D3DKMT_MULTISAMPLEMETHOD *methods = NULL;
+    NTSTATUS status;
+    UINT i;
+
+    if (!adapter || (ULONG_PTR)adapter > MAXDWORD || !args)
+        return E_INVALIDARG;
+    if (args->pMethodList && args->MethodCount
+            && !(methods = HeapAlloc(GetProcessHeap(), 0, args->MethodCount * sizeof(*methods))))
+        return E_OUTOFMEMORY;
+    list.hAdapter = (D3DKMT_HANDLE)(ULONG_PTR)adapter;
+    list.VidPnSourceId = args->VidPnSourceId;
+    list.Width = args->Width;
+    list.Height = args->Height;
+    list.Format = args->Format;
+    list.pMethodList = methods;
+    list.MethodCount = methods ? args->MethodCount : 0;
+    status = D3DKMTGetMultisampleMethodList(&list);
+    if (NT_SUCCESS(status) && methods)
+    {
+        for (i = 0; i < list.MethodCount && i < args->MethodCount; i++)
+        {
+            args->pMethodList[i].NumSamples = methods[i].NumSamples;
+            args->pMethodList[i].NumQualityLevels = methods[i].NumQualityLevels;
+        }
+    }
+    args->MethodCount = list.MethodCount;
+    HeapFree(GetProcessHeap(), 0, methods);
+    return NT_SUCCESS(status) ? S_OK : HRESULT_FROM_NT(status);
+}
+
 static HRESULT dxva2_umd_runtime_init(IDirect3DDevice9 *device, struct dxva2_umd_runtime *runtime)
 {
     PFN_D3DUMDRT_CREATE_DEVICE_CALLBACKS create_callbacks;
@@ -785,7 +875,7 @@ static HRESULT dxva2_umd_runtime_init(IDirect3DDevice9 *device, struct dxva2_umd
     D3DKMT_QUERYADAPTERINFO query_adapter;
     D3DKMT_UMDFILENAMEINFO umd_filename;
     D3DKMT_CREATEDEVICE create_kmt_device;
-    D3DDDI_ADAPTERCALLBACKS adapter_callbacks;
+    struct dxva2_adapter_callbacks adapter_callbacks;
     D3DDDI_DEVICECALLBACKS device_callbacks;
     D3DDDIARG_OPENADAPTER open_umd;
     D3DDDIARG_CREATEDEVICE create_umd_device;
@@ -879,11 +969,14 @@ static HRESULT dxva2_umd_runtime_init(IDirect3DDevice9 *device, struct dxva2_umd
     }
 
     memset(&adapter_callbacks, 0, sizeof(adapter_callbacks));
+    adapter_callbacks.query_adapter_info = dxva2_query_adapter_info_cb;
+    adapter_callbacks.get_multisample_method_list = dxva2_get_multisample_method_list_cb;
+    adapter_callbacks.query_adapter_info2 = dxva2_query_adapter_info_cb2;
     memset(&open_umd, 0, sizeof(open_umd));
     open_umd.hAdapter = (HANDLE)(ULONG_PTR)runtime->kmt_adapter;
     open_umd.Interface = D3D_UMD_INTERFACE_VERSION;
     open_umd.Version = D3D_UMD_INTERFACE_VERSION;
-    open_umd.pAdapterCallbacks = &adapter_callbacks;
+    open_umd.pAdapterCallbacks = (D3DDDI_ADAPTERCALLBACKS *)&adapter_callbacks;
     open_umd.pAdapterFuncs = &runtime->adapter_funcs;
     if (FAILED(hr = open_umd_adapter(&open_umd)))
         goto failed;

@@ -70,6 +70,7 @@ typedef struct _WX_DEVICE
     WX_TLV PhyTlv;
     FAST_MUTEX EngineMutex;
     EX_RUNDOWN_REF EngineRundown;
+    BOOLEAN EngineRundownComplete;
     PVOID volatile Engine;
     BOOLEAN EngineFailed;
     NETADAPTER_INIT *CreatingAdapterInit;
@@ -573,6 +574,8 @@ WxEnsureEngine(
     ExReleaseFastMutex(&Dev->EngineMutex);
 }
 
+/* Called only from WxAdapterCleanup and WxDeviceCleanup, which PnP
+ * serializes with WxEvtPostPrepareHardware */
 static
 VOID
 WxDestroyEngine(
@@ -581,6 +584,7 @@ WxDestroyEngine(
     PVOID Engine;
 
     ExWaitForRundownProtectionRelease(&Dev->EngineRundown);
+    Dev->EngineRundownComplete = TRUE;
     Engine = InterlockedExchangePointer((PVOID volatile *)&Dev->Engine, NULL);
     if (Engine != NULL)
         NdisWdiEngineDestroy(Engine);
@@ -735,7 +739,12 @@ WxEvtPostPrepareHardware(
     ((PFN_NETADAPTEREXTENSIONINITSETOIDREQUESTPREPROCESSCALLBACK)
         NetFunctions[NetAdapterExtensionInitSetOidRequestPreprocessCallbackTableIndex])(
         NetDriverGlobals, ExtensionInit, WxPreprocessOid);
-    ExReInitializeRundownProtection(&Dev->EngineRundown);
+    /* Only a completed rundown may be reinitialized */
+    if (Dev->EngineRundownComplete)
+    {
+        ExReInitializeRundownProtection(&Dev->EngineRundown);
+        Dev->EngineRundownComplete = FALSE;
+    }
     Dev->EngineFailed = FALSE;
 
     Dev->CreatingAdapterInit = AdapterInit;
@@ -755,7 +764,16 @@ WxEvtPostPrepareHardware(
         return STATUS_INVALID_DEVICE_STATE;
     }
 
-    return WxInitializeAdapterState(Dev);
+    Status = WxInitializeAdapterState(Dev);
+    if (!NT_SUCCESS(Status))
+        return Status;
+
+    /* WiFiCx is an adapter extension: NetAdapterCx starts the network
+     * interface only once every extension driver has started the adapter */
+    Status = NetAdapterStart(Dev->StationAdapter);
+    if (!NT_SUCCESS(Status))
+        DbgPrint("WifiCx: NetAdapterStart failed 0x%08lx\n", Status);
+    return Status;
 }
 
 static

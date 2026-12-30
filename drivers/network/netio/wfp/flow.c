@@ -7,6 +7,9 @@
 
 #include "wfp.h"
 
+#define NDEBUG
+#include <reactos/debug.h>
+
 #define WFP_COMPARTMENT_ID 1
 #define WFP_ADDRESS_TYPE_UNICAST 1
 
@@ -265,6 +268,8 @@ WfpShimEndpointClosed(
     _In_ ULONG64 EndpointId)
 {
     WfpPendCancelEndpoint(EndpointId);
+    WfpRedirectRecordsClose(EndpointId);
+    WfpRedirectDropEndpoint(EndpointId);
     if (!IsListEmpty(&WfpFlows))
     {
         WfpDeleteFlows(EndpointId);
@@ -952,6 +957,11 @@ WfpAuthorize(
         Metadata.currentMetadataValues |= FWPS_METADATA_FIELD_COMPLETION_HANDLE;
         Metadata.completionHandle = Context;
     }
+    if (Context != NULL && Context->RedirectRecords != NULL)
+    {
+        Metadata.currentMetadataValues |= FWPS_METADATA_FIELD_REDIRECT_RECORD_HANDLE;
+        Metadata.redirectRecords = Context->RedirectRecords;
+    }
 
     WfpClassifyEx(LayerId, Values, ValueCount, &Metadata, 0, NULL, NULL, Context, &ClassifyOut);
     WfpFreeProcessPath(Identity, &ProcessPath);
@@ -1116,6 +1126,7 @@ WfpAuthorizeConnect(
 {
     FWPS_INCOMING_VALUE0 Values[FWPS_FIELD_ALE_AUTH_CONNECT_V4_MAX];
     UINT64 Interface = (UINT64)Flow->InterfaceType << 48;
+    BOOLEAN Permitted;
 
     RtlZeroMemory(Values, sizeof(Values));
     WfpSetValue32(&Values[FWPS_FIELD_ALE_AUTH_CONNECT_V4_IP_LOCAL_ADDRESS], Flow->LocalAddress);
@@ -1136,15 +1147,27 @@ WfpAuthorizeConnect(
     WfpSetValue32(&Values[FWPS_FIELD_ALE_AUTH_CONNECT_V4_SUB_INTERFACE_INDEX], 0);
     WfpSetValue32(&Values[FWPS_FIELD_ALE_AUTH_CONNECT_V4_COMPARTMENT_ID], WFP_COMPARTMENT_ID);
 
-    return WfpAuthorize(FWPS_LAYER_ALE_AUTH_CONNECT_V4,
-                        Values,
-                        FWPS_FIELD_ALE_AUTH_CONNECT_V4_MAX,
-                        FWPS_FIELD_ALE_AUTH_CONNECT_V4_ALE_APP_ID,
-                        FWPS_FIELD_ALE_AUTH_CONNECT_V4_ALE_USER_ID,
-                        Flow->EndpointId,
-                        Flow->ProcessId,
-                        Flow->Identity,
-                        Context);
+    /* A connection redirected with a target process carries its redirect records here (as on
+       Windows 11 26100) */
+    if (Context != NULL)
+    {
+        Context->RedirectRecords = WfpRedirectRecordsFind(Flow->EndpointId);
+    }
+    Permitted = WfpAuthorize(FWPS_LAYER_ALE_AUTH_CONNECT_V4,
+                             Values,
+                             FWPS_FIELD_ALE_AUTH_CONNECT_V4_MAX,
+                             FWPS_FIELD_ALE_AUTH_CONNECT_V4_ALE_APP_ID,
+                             FWPS_FIELD_ALE_AUTH_CONNECT_V4_ALE_USER_ID,
+                             Flow->EndpointId,
+                             Flow->ProcessId,
+                             Flow->Identity,
+                             Context);
+    if (Context != NULL)
+    {
+        WfpRedirectRecordsRelease(Context->RedirectRecords);
+        Context->RedirectRecords = NULL;
+    }
+    return Permitted;
 }
 
 static
@@ -1203,15 +1226,25 @@ WfpInitClassifyContext(
 
 /* ALE_CONNECT_REDIRECT_V4, before ALE_AUTH_CONNECT. As on Windows 11 26100 its verdict does not
    decide the connect (a BLOCK there does not fail it); a callout may pend the classify there,
-   which holds the connect until the completion. Returns the pended handle, 0 = none. */
+   which holds the connect until the completion. Returns the pended handle, 0 = none. *Denied is
+   set when a callout applied the connect request without a target process: as on Windows 11
+   26100 the connect then fails at once, whatever the request says. Target, when given, receives
+   the remote of a request applied with a target process: as on Windows 11 26100 the connection
+   then goes there, whichever process the target names. */
 static
 UINT64
 WfpClassifyConnectRedirect(
-    _In_ const WFP_SHIM_FLOW *Flow)
+    _In_ const WFP_SHIM_FLOW *Flow,
+    _Out_ PBOOLEAN Denied,
+    _Out_opt_ PWFP_SHIM_REDIRECT Target)
 {
     FWPS_INCOMING_VALUE0 Values[FWPS_FIELD_ALE_CONNECT_REDIRECT_V4_MAX];
     WFP_CLASSIFY_CONTEXT Context;
+    WFP_CONNECT_REDIRECT Redirect;
+    SOCKADDR_IN *Address;
+    BOOLEAN Pended;
 
+    *Denied = FALSE;
     if (WfpLayerFilters[FWPS_LAYER_ALE_CONNECT_REDIRECT_V4] == 0 || Flow->Protocol != IPPROTO_TCP)
     {
         return 0;
@@ -1228,8 +1261,19 @@ WfpClassifyConnectRedirect(
                   Flow->Loopback ? FWP_CONDITION_FLAG_IS_LOOPBACK : 0);
     WfpSetValue32(&Values[FWPS_FIELD_ALE_CONNECT_REDIRECT_V4_COMPARTMENT_ID], WFP_COMPARTMENT_ID);
 
+    RtlZeroMemory(&Redirect, sizeof(Redirect));
+    Address = (SOCKADDR_IN *)&Redirect.Original.localAddressAndPort;
+    Address->sin_family = AF_INET;
+    Address->sin_port = RtlUshortByteSwap(Flow->LocalPort);
+    Address->sin_addr.s_addr = RtlUlongByteSwap(Flow->LocalAddress);
+    Address = (SOCKADDR_IN *)&Redirect.Original.remoteAddressAndPort;
+    Address->sin_family = AF_INET;
+    Address->sin_port = RtlUshortByteSwap(Flow->RemotePort);
+    Address->sin_addr.s_addr = RtlUlongByteSwap(Flow->RemoteAddress);
+
     WfpInitClassifyContext(&Context, Flow, TRUE);
     Context.Key.LayerId = FWPS_LAYER_ALE_CONNECT_REDIRECT_V4;
+    WfpRedirectBegin(&Redirect, &Context);
     (VOID)WfpAuthorize(FWPS_LAYER_ALE_CONNECT_REDIRECT_V4,
                        Values,
                        FWPS_FIELD_ALE_CONNECT_REDIRECT_V4_MAX,
@@ -1239,7 +1283,36 @@ WfpClassifyConnectRedirect(
                        Flow->ProcessId,
                        Flow->Identity,
                        &Context);
-    return (Context.Handle != 0 && WfpPendIsPended(&Context)) ? Context.Handle : 0;
+    Pended = Context.Handle != 0 && WfpPendIsPended(&Context);
+    if (Target != NULL && !Pended && Redirect.Applied && Redirect.TargetPid != 0 &&
+        Redirect.Remote.ss_family == AF_INET)
+    {
+        WfpRedirectRecordsCreate(&Redirect, Flow->EndpointId);
+    }
+    else
+    {
+        WfpRedirectRecordsClose(Flow->EndpointId);
+    }
+    if (Pended && Target != NULL)
+    {
+        /* A worker may still redirect the connection before it completes the classify */
+        WfpRedirectKeep(&Redirect, Context.Handle, Flow->EndpointId);
+    }
+    else
+    {
+        WfpRedirectEnd(&Redirect);
+    }
+    /* A classify that also pended waits for its completion as before */
+    *Denied = !Pended && Redirect.Applied && Redirect.TargetPid == 0;
+    if (Target != NULL && !Pended && Redirect.Applied && Redirect.TargetPid != 0 &&
+        Redirect.Remote.ss_family == AF_INET)
+    {
+        Address = (SOCKADDR_IN *)&Redirect.Remote;
+        Target->Redirected = TRUE;
+        Target->RemoteAddress = RtlUlongByteSwap(Address->sin_addr.s_addr);
+        Target->RemotePort = RtlUshortByteSwap(Address->sin_port);
+    }
+    return Pended ? Context.Handle : 0;
 }
 
 static
@@ -1467,18 +1540,38 @@ WfpAuthorizeConnectFirst(
     return Permitted;
 }
 
+/* Redirect NULL: a caller that cannot send the connection elsewhere; it goes on unchanged */
+static
 BOOLEAN
-NTAPI
-WfpShimAuthorizeConnect2(
+WfpAuthorizeConnectRedirected(
     _In_ const WFP_SHIM_FLOW *Flow,
-    _Out_ PULONG64 PendHandle)
+    _Out_ PULONG64 PendHandle,
+    _Out_opt_ PWFP_SHIM_REDIRECT Redirect)
 {
+    WFP_SHIM_FLOW Redirected;
     UINT64 Handle;
+    BOOLEAN Denied;
 
     *PendHandle = 0;
+    if (Redirect != NULL)
+    {
+        RtlZeroMemory(Redirect, sizeof(*Redirect));
+    }
     if (Flow->Outbound)
     {
-        Handle = WfpClassifyConnectRedirect(Flow);
+        Handle = WfpClassifyConnectRedirect(Flow, &Denied, Redirect);
+        if (Denied)
+        {
+            return FALSE;
+        }
+        if (Redirect != NULL && Redirect->Redirected)
+        {
+            /* ALE_AUTH_CONNECT is classified for the new remote only (as on Windows 11 26100) */
+            Redirected = *Flow;
+            Redirected.RemoteAddress = Redirect->RemoteAddress;
+            Redirected.RemotePort = Redirect->RemotePort;
+            Flow = &Redirected;
+        }
         if (Handle != 0)
         {
             WFP_PEND_RESUME Redirect;
@@ -1499,6 +1592,25 @@ WfpShimAuthorizeConnect2(
 
 BOOLEAN
 NTAPI
+WfpShimAuthorizeConnect2(
+    _In_ const WFP_SHIM_FLOW *Flow,
+    _Out_ PULONG64 PendHandle)
+{
+    return WfpAuthorizeConnectRedirected(Flow, PendHandle, NULL);
+}
+
+BOOLEAN
+NTAPI
+WfpShimAuthorizeConnect3(
+    _In_ const WFP_SHIM_FLOW *Flow,
+    _Out_ PULONG64 PendHandle,
+    _Out_ PWFP_SHIM_REDIRECT Redirect)
+{
+    return WfpAuthorizeConnectRedirected(Flow, PendHandle, Redirect);
+}
+
+BOOLEAN
+NTAPI
 WfpShimBeginConnectWait(
     _In_ ULONG64 PendHandle,
     _Inout_ PWFP_SHIM_CONNECT_WAIT Wait)
@@ -1509,19 +1621,59 @@ WfpShimBeginConnectWait(
     return WfpPendAttach(PendHandle, &Wait->Waiter);
 }
 
+/* A connect redirect classify that pended has been completed: what a worker applied meanwhile
+   takes effect now, as when the classify applies it before it returns. With a target process
+   the connection goes to the written remote and carries the redirect records (as on Windows 11
+   26100); without one the connect fails, as without the pend (not measured after a pend).
+   FALSE: the connect fails. */
+static
+BOOLEAN
+WfpRedirectResume(
+    _Inout_ PWFP_SHIM_FLOW Flow,
+    _In_ UINT64 Handle,
+    _In_ BOOLEAN CanRedirect)
+{
+    PWFP_CONNECT_REDIRECT Kept = WfpRedirectTake(Handle);
+    BOOLEAN Go = TRUE;
+
+    if (Kept == NULL)
+    {
+        return TRUE;
+    }
+    if (Kept->Applied && Kept->TargetPid == 0)
+    {
+        Go = FALSE;
+    }
+    else if (Kept->Applied && !CanRedirect)
+    {
+        DPRINT("WFP: connect redirect after a pend not applied: the caller cannot redirect\n");
+    }
+    else if (Kept->Applied && Kept->Remote.ss_family == AF_INET)
+    {
+        SOCKADDR_IN *Address = (SOCKADDR_IN *)&Kept->Remote;
+
+        Flow->RemoteAddress = RtlUlongByteSwap(Address->sin_addr.s_addr);
+        Flow->RemotePort = RtlUshortByteSwap(Address->sin_port);
+        WfpRedirectRecordsCreate(Kept, Flow->EndpointId);
+    }
+    WfpRedirectFree(Kept);
+    return Go;
+}
+
 /* The connect request is not blocked while a callout holds its verdict: the transport returns
    it pending (so the caller's locks are free and the request can be cancelled) and finishes it
    here once the waiter has been notified */
+static
 WFP_SHIM_CONNECT_RESULT
-NTAPI
-WfpShimFinishConnectWait(
-    _In_ const WFP_SHIM_FLOW *Flow,
-    _Inout_ PWFP_SHIM_CONNECT_WAIT Wait)
+WfpFinishConnectWait(
+    _Inout_ PWFP_SHIM_FLOW Flow,
+    _Inout_ PWFP_SHIM_CONNECT_WAIT Wait,
+    _In_ BOOLEAN CanRedirect)
 {
     WFP_PEND_OUTCOME Outcome;
     WFP_PEND_VERDICT Verdict;
     WFP_PEND_RESUME Resume;
-    UINT64 Handle;
+    UINT64 Handle, Pended = Wait->Handle;
 
     Outcome = WfpPendWait(Wait->Handle, FALSE, &Verdict, &Resume);
     switch (Outcome)
@@ -1531,7 +1683,11 @@ WfpShimFinishConnectWait(
             if (Resume.Redirect)
             {
                 /* The connect redirect classify ended, whatever its verdict: now the first
-                   ALE_AUTH_CONNECT classification */
+                   ALE_AUTH_CONNECT classification, for the remote a worker may have written */
+                if (!WfpRedirectResume(Flow, Pended, CanRedirect))
+                {
+                    return WfpShimConnectBlock;
+                }
                 if (WfpAuthorizeConnectFirst(Flow, &Handle))
                 {
                     return WfpShimConnectPermit;
@@ -1561,6 +1717,26 @@ WfpShimFinishConnectWait(
             /* Cancelled (endpoint closed, request cancelled, callout gone) */
             return WfpShimConnectBlock;
     }
+}
+
+WFP_SHIM_CONNECT_RESULT
+NTAPI
+WfpShimFinishConnectWait(
+    _In_ const WFP_SHIM_FLOW *Flow,
+    _Inout_ PWFP_SHIM_CONNECT_WAIT Wait)
+{
+    WFP_SHIM_FLOW Copy = *Flow;
+
+    return WfpFinishConnectWait(&Copy, Wait, FALSE);
+}
+
+WFP_SHIM_CONNECT_RESULT
+NTAPI
+WfpShimFinishConnectWait2(
+    _Inout_ PWFP_SHIM_FLOW Flow,
+    _Inout_ PWFP_SHIM_CONNECT_WAIT Wait)
+{
+    return WfpFinishConnectWait(Flow, Wait, TRUE);
 }
 
 VOID

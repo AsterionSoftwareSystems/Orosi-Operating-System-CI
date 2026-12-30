@@ -10,6 +10,8 @@
 
 #include <kmt_test.h>
 #include <winsock2.h>
+#include <ws2ipdef.h>
+#include <iphlpapi.h>
 
 #include "wfp_walk.h"
 
@@ -44,6 +46,8 @@ ResultName(
         case WFPWALK_RESULT_WRITABLE: return "writable layer data (flags 1: applied)";
         case WFPWALK_RESULT_STATE: return "redirect state (flags; status 1: records given)";
         case WFPWALK_RESULT_HARD_BLOCK: return "hard block filter added";
+        case WFPWALK_RESULT_PORT: return "port (flags)";
+        case WFPWALK_RESULT_STATE_OTHER: return "redirect state for another handle (flags; status bit 0: context, bit 1: the applied one)";
         case 0: return "-";
         case 0x1001: return "BLOCK";
         case 0x1002: return "PERMIT";
@@ -53,6 +57,203 @@ ResultName(
 
 /* WFPWALK_CASE_REDIRECT_WRITE: where the redirected connection goes */
 static SOCKET RedirectListener = INVALID_SOCKET;
+/* WFPWALK_CASE_WRITE_OTHER*: the second process, listening on WFPWALK_OTHER_PORT */
+static ULONG ChildPid;
+
+/* The write cases: the row of the client's connection in the TCP table */
+static
+VOID
+TraceTcpRow(
+    _In_ SOCKET Client,
+    _In_ PCSTR Name)
+{
+    struct sockaddr_in Local;
+    int LocalLength = sizeof(Local);
+    PMIB_TCPTABLE_OWNER_PID Table;
+    DWORD Size = 0, Index;
+
+    if (getsockname(Client, (struct sockaddr *)&Local, &LocalLength) != 0)
+    {
+        return;
+    }
+    GetExtendedTcpTable(NULL, &Size, FALSE, AF_INET, TCP_TABLE_OWNER_PID_CONNECTIONS, 0);
+    Table = HeapAlloc(GetProcessHeap(), 0, Size + 1024);
+    if (Table == NULL)
+    {
+        return;
+    }
+    Size += 1024;
+    if (GetExtendedTcpTable(Table, &Size, FALSE, AF_INET, TCP_TABLE_OWNER_PID_CONNECTIONS, 0) == NO_ERROR)
+    {
+        for (Index = 0; Index < Table->dwNumEntries; Index++)
+        {
+            if ((USHORT)Table->table[Index].dwLocalPort == Local.sin_port &&
+                Table->table[Index].dwOwningPid == GetCurrentProcessId())
+            {
+                trace("WfpWalk %s: the TCP table shows the client's connection to port %u (state %lu)\n", Name,
+                      ntohs((USHORT)Table->table[Index].dwRemotePort), Table->table[Index].dwState);
+            }
+        }
+    }
+    HeapFree(GetProcessHeap(), 0, Table);
+}
+
+/* The write cases: accept every connection that reached a listener of this process and say what
+   arrived on it. Stale: before the case, connections left from an earlier one. */
+static
+USHORT
+AcceptAll(
+    _In_ SOCKET Listener,
+    _In_ PCSTR Name,
+    _In_ BOOLEAN Stale,
+    _In_ char Mark)
+{
+    SOCKET Listeners[2];
+    ULONG Index, Round;
+    USHORT Landed = 0;
+
+    Listeners[0] = Listener;
+    Listeners[1] = RedirectListener;
+    for (Round = 0; Round < 4; Round++)
+    {
+        fd_set Set;
+        struct timeval Wait = { 0, Stale ? 0 : 300000 };
+        BOOLEAN Any = FALSE;
+
+        FD_ZERO(&Set);
+        for (Index = 0; Index < 2; Index++)
+        {
+            if (Listeners[Index] != INVALID_SOCKET)
+            {
+                FD_SET(Listeners[Index], &Set);
+            }
+        }
+        if (select(0, &Set, NULL, NULL, &Wait) < 1)
+        {
+            break;
+        }
+        for (Index = 0; Index < 2; Index++)
+        {
+            SOCKET Accepted;
+            fd_set Readable;
+            struct timeval ByteWait = { 0, 300000 };
+            char Byte = 0;
+
+            if (Listeners[Index] == INVALID_SOCKET || !FD_ISSET(Listeners[Index], &Set))
+            {
+                continue;
+            }
+            Accepted = accept(Listeners[Index], NULL, NULL);
+            if (Accepted == INVALID_SOCKET)
+            {
+                continue;
+            }
+            Any = TRUE;
+            FD_ZERO(&Readable);
+            FD_SET(Accepted, &Readable);
+            if (select(0, &Readable, NULL, NULL, &ByteWait) != 1 || recv(Accepted, &Byte, 1, 0) != 1)
+            {
+                Byte = 0;
+            }
+            trace("WfpWalk %s: %s connection accepted on port %u, first byte %d\n", Name,
+                  Stale ? "a stale" : "a", Index == 0 ? WFPWALK_SERVER_PORT : WFPWALK_REDIRECT_PORT, Byte);
+            if (!Stale && Mark != 0 && Byte == Mark)
+            {
+                Landed = Index == 0 ? WFPWALK_SERVER_PORT : WFPWALK_REDIRECT_PORT;
+            }
+            closesocket(Accepted);
+        }
+        if (!Any)
+        {
+            break;
+        }
+    }
+    return Landed;
+}
+
+static
+VOID
+RunCase(
+    _In_ SOCKET Listener,
+    _In_ const struct sockaddr_in *Server,
+    _In_ ULONG Case,
+    _In_ PCSTR Name);
+
+/* Starts wfpwalk_child.exe, next to kmtest.exe, and waits until it listens */
+static
+BOOLEAN
+StartChild(
+    _Out_ PPROCESS_INFORMATION Process)
+{
+    WCHAR Image[MAX_PATH], Command[MAX_PATH + 16];
+    STARTUPINFOW Startup;
+    HANDLE Ready;
+    PWCHAR Name;
+    DWORD Length;
+    BOOLEAN Started = FALSE;
+
+    ZeroMemory(Process, sizeof(*Process));
+    Length = GetModuleFileNameW(NULL, Image, MAX_PATH);
+    Name = (Length != 0 && Length < MAX_PATH) ? wcsrchr(Image, L'\\') : NULL;
+    if (Name == NULL)
+    {
+        ok(0, "GetModuleFileNameW failed: %lu\n", GetLastError());
+        return FALSE;
+    }
+    Name[1] = UNICODE_NULL;
+    _snwprintf(Command, RTL_NUMBER_OF(Command) - 1, L"\"%lswfpwalk_child.exe\"", Image);
+    Command[RTL_NUMBER_OF(Command) - 1] = UNICODE_NULL;
+    Ready = CreateEventW(NULL, TRUE, FALSE, WFPWALK_CHILD_READY);
+    ok(Ready != NULL, "CreateEventW failed: %lu\n", GetLastError());
+    ZeroMemory(&Startup, sizeof(Startup));
+    Startup.cb = sizeof(Startup);
+    if (Ready != NULL && CreateProcessW(NULL, Command, NULL, NULL, FALSE, 0, NULL, NULL, &Startup, Process))
+    {
+        Started = TRUE;
+        ok_eq_ulong(WaitForSingleObject(Ready, 5000), WAIT_OBJECT_0);
+    }
+    else
+    {
+        ok(0, "CreateProcessW(%ls) failed: %lu\n", Command, GetLastError());
+    }
+    if (Ready != NULL)
+    {
+        CloseHandle(Ready);
+    }
+    return Started;
+}
+
+/* WFPWALK_CASE_WRITE_OTHER*: a redirect to another process, as that process's id */
+static
+VOID
+RunOtherCase(
+    _In_ SOCKET Listener,
+    _In_ const struct sockaddr_in *Server,
+    _In_ ULONG Case,
+    _In_ PCSTR Name)
+{
+    PROCESS_INFORMATION Process;
+    DWORD ExitCode = MAXDWORD;
+
+    if (!StartChild(&Process))
+    {
+        return;
+    }
+    ChildPid = Process.dwProcessId;
+    trace("WfpWalk %s: the second process is %lu, listening on port %u\n", Name, ChildPid, WFPWALK_OTHER_PORT);
+    RunCase(Listener, Server, Case, Name);
+    ChildPid = 0;
+    /* It accepts for 5 s: exit code 0 if it accepted a connection, 2 if none came */
+    WaitForSingleObject(Process.hProcess, 8000);
+    GetExitCodeProcess(Process.hProcess, &ExitCode);
+    trace("WfpWalk %s: the second process %s (exit code %lu)\n", Name,
+          ExitCode == 0 ? "accepted the connection" : "accepted nothing", ExitCode);
+    /* The process the connection was redirected to accepts it; the other one sees nothing */
+    ok(ExitCode == (Case == WFPWALK_CASE_WRITE_OTHER ? 0 : 2), "%s: the second process exit code %lu\n", Name,
+       ExitCode);
+    CloseHandle(Process.hThread);
+    CloseHandle(Process.hProcess);
+}
 
 static
 VOID
@@ -70,11 +271,15 @@ RunCase(
     DWORD Start, Elapsed;
     int Result, Error;
     ULONG Index;
-    BOOLEAN SawAcquire = FALSE, SawAccept = FALSE;
+    BOOLEAN SawAcquire = FALSE, SawAccept = FALSE, FromChild = FALSE;
+    USHORT Landed = 0;
+    ULONG CaseData[2];
     int BindResult = 0;
     DWORD BindElapsed = 0;
 
-    ok_eq_int(KmtSendBufferToDriver(IOCTL_WFPWALK_CASE, &Case, sizeof(Case), &Length), ERROR_SUCCESS);
+    CaseData[0] = Case;
+    CaseData[1] = ChildPid;
+    ok_eq_int(KmtSendBufferToDriver(IOCTL_WFPWALK_CASE, CaseData, sizeof(CaseData), &Length), ERROR_SUCCESS);
     Client = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
     ok(Client != INVALID_SOCKET, "socket failed: %d\n", WSAGetLastError());
     if (Case == WFPWALK_CASE_BIND_BLOCK || Case == WFPWALK_CASE_BIND_PEND)
@@ -91,12 +296,16 @@ RunCase(
         trace("WfpWalk %s: bind %s (error %d) after %lu ms\n", Name, Result == 0 ? "succeeded" : "failed",
               BindResult, BindElapsed);
     }
+    if (WFPWALK_IS_WRITE_CASE(Case))
+    {
+        AcceptAll(Listener, Name, TRUE, 0);
+    }
     Start = GetTickCount();
     Result = connect(Client, (const struct sockaddr *)Server, sizeof(*Server));
     Error = Result ? WSAGetLastError() : 0;
     Elapsed = GetTickCount() - Start;
 
-    if (Case == WFPWALK_CASE_REDIRECT_WRITE)
+    if (WFPWALK_IS_WRITE_CASE(Case))
     {
         struct sockaddr_in Peer;
         int PeerLength = sizeof(Peer);
@@ -104,18 +313,50 @@ RunCase(
         RtlZeroMemory(&Peer, sizeof(Peer));
         getpeername(Client, (struct sockaddr *)&Peer, &PeerLength);
         trace("WfpWalk %s: the client's peer is port %u\n", Name, ntohs(Peer.sin_port));
+        if (Result == 0 && (Case == WFPWALK_CASE_WRITE_OTHER || Case == WFPWALK_CASE_WRITE_OTHER_PARENT))
+        {
+            fd_set Readable;
+            struct timeval Wait = { 1, 0 };
+            char Byte = 0;
+
+            /* The second process sends 'c' on the connection it accepts */
+            FD_ZERO(&Readable);
+            FD_SET(Client, &Readable);
+            if (select(0, &Readable, NULL, NULL, &Wait) == 1 && recv(Client, &Byte, 1, 0) == 1)
+            {
+                trace("WfpWalk %s: the client received '%c'\n", Name, Byte);
+                FromChild = Byte == 'c';
+            }
+            else
+            {
+                trace("WfpWalk %s: the client received nothing from the second process\n", Name);
+            }
+        }
+        if (Result == 0)
+        {
+            /* Marks the connection wherever it is accepted */
+            char Mark = (char)('A' + Case);
+
+            trace("WfpWalk %s: the client sends byte %d\n", Name, Mark);
+            send(Client, &Mark, 1, 0);
+            TraceTcpRow(Client, Name);
+        }
     }
     FD_ZERO(&Set);
     FD_SET(Listener, &Set);
-    if (Case == WFPWALK_CASE_REDIRECT_WRITE && RedirectListener != INVALID_SOCKET)
+    if (WFPWALK_IS_WRITE_CASE(Case))
     {
-        FD_SET(RedirectListener, &Set);
+        /* Every connection that reached this process, with the byte the client sent */
+        if (Result == 0)
+        {
+            Landed = AcceptAll(Listener, Name, FALSE, (char)('A' + Case));
+        }
     }
-    if (Result == 0 && select(0, &Set, NULL, NULL, &Timeout) >= 1)
+    else if (Result == 0 && select(0, &Set, NULL, NULL, &Timeout) >= 1)
     {
         SOCKET Ready = FD_ISSET(Listener, &Set) ? Listener : RedirectListener;
 
-        if (Case == WFPWALK_CASE_REDIRECT_WRITE)
+        if (WFPWALK_IS_WRITE_CASE(Case))
         {
             trace("WfpWalk %s: accepted on port %u\n", Name,
                   Ready == Listener ? WFPWALK_SERVER_PORT : WFPWALK_REDIRECT_PORT);
@@ -175,13 +416,104 @@ RunCase(
               ResultName(Trace.Events[Index].Result), (ULONG)Trace.Events[Index].Status);
     }
     ok(Trace.Count != 0, "%s: no callout was called\n", Name);
+    /* An apply with a target process, whichever it names and whatever the write right, sends the
+       connection to the remote the callout wrote, and ALE_AUTH_CONNECT is classified once, for
+       that remote only (as on Windows 11 26100). There the connection carries redirect records:
+       the redirecting handle reads REDIRECTED_BY_SELF (1) with the applied redirect context, any
+       other handle REDIRECTED_BY_OTHER (2). ALE_AUTH_RECV_ACCEPT gets no records. All of this
+       also holds when the callout pended the connect redirect classify and redirects from a
+       worker before it completes the classify. */
+    if (Case == WFPWALK_CASE_WRITE_PID || Case == WFPWALK_CASE_WRITE_OTHER ||
+        Case == WFPWALK_CASE_WRITE_OTHER_PARENT || Case == WFPWALK_CASE_WRITE_NO_RIGHT ||
+        Case == WFPWALK_CASE_WRITE_PID_CONTEXT || Case == WFPWALK_CASE_WRITE_PENDED)
+    {
+        ULONG Target = Case == WFPWALK_CASE_WRITE_OTHER ? WFPWALK_OTHER_PORT : WFPWALK_REDIRECT_PORT;
+        ULONG ForTarget = 0, ForOriginal = 0;
+        ULONG SelfState = MAXULONG, SelfRecords = 0, OtherState = MAXULONG, Contexts = MAXULONG;
+        ULONG AcceptRecords = 0;
+
+        for (Index = 0; Index < Trace.Count && Index < WFPWALK_MAX_EVENTS; Index++)
+        {
+            if (Trace.Events[Index].LayerId == WFPWALK_LAYER_TCP_RECV_ACCEPT &&
+                Trace.Events[Index].Result == WFPWALK_RESULT_STATE && Trace.Events[Index].Status != 0)
+            {
+                AcceptRecords++;
+            }
+            if (Trace.Events[Index].LayerId != WFPWALK_LAYER_CONNECT)
+            {
+                continue;
+            }
+            if (Trace.Events[Index].Result == WFPWALK_RESULT_STATE)
+            {
+                SelfState = Trace.Events[Index].Flags;
+                SelfRecords = Trace.Events[Index].Status;
+            }
+            if (Trace.Events[Index].Result == WFPWALK_RESULT_STATE_OTHER)
+            {
+                OtherState = Trace.Events[Index].Flags;
+                Contexts = Trace.Events[Index].Status;
+            }
+            if (Trace.Events[Index].Result == WFPWALK_RESULT_PORT && Trace.Events[Index].Flags == Target)
+            {
+                ForTarget++;
+            }
+            if (Trace.Events[Index].Which == WFPWALK_HIGH || Trace.Events[Index].Which == WFPWALK_MID ||
+                Trace.Events[Index].Which == WFPWALK_LOW)
+            {
+                ForOriginal++;
+            }
+        }
+        ok(Result == 0, "%s: connect failed (error %d)\n", Name, Error);
+        ok(ForTarget == 1, "%s: classified %lu times at layer %lu for port %lu, expected once\n", Name,
+           ForTarget, (ULONG)WFPWALK_LAYER_CONNECT, Target);
+        ok(ForOriginal == 0, "%s: %lu calls at layer %lu for the original port\n", Name, ForOriginal,
+           (ULONG)WFPWALK_LAYER_CONNECT);
+        ok(SelfRecords == 1, "%s: no redirect records at layer %lu\n", Name, (ULONG)WFPWALK_LAYER_CONNECT);
+        ok(SelfState == 1, "%s: redirect state %lu for the redirecting handle, expected 1\n", Name, SelfState);
+        ok(OtherState == 2, "%s: redirect state %lu for another handle, expected 2\n", Name, OtherState);
+        ok(Contexts == (Case == WFPWALK_CASE_WRITE_PID_CONTEXT ? 3UL : 0UL),
+           "%s: redirect context flags 0x%lx at layer %lu\n", Name, Contexts, (ULONG)WFPWALK_LAYER_CONNECT);
+        ok(AcceptRecords == 0, "%s: redirect records at layer %lu\n", Name, (ULONG)WFPWALK_LAYER_TCP_RECV_ACCEPT);
+        if (Case == WFPWALK_CASE_WRITE_OTHER)
+        {
+            ok(FromChild, "%s: the client received nothing from the second process\n", Name);
+        }
+        else
+        {
+            ok(Landed == WFPWALK_REDIRECT_PORT, "%s: the connection was accepted on port %u, expected %u\n",
+               Name, Landed, WFPWALK_REDIRECT_PORT);
+        }
+    }
+    /* Applying the writable connect request without a target process fails the connect at
+       once, before ALE_AUTH_CONNECT, whatever was changed (as on Windows 11 26100) */
+    if (Case == WFPWALK_CASE_REDIRECT_WRITE || Case == WFPWALK_CASE_WRITE_SAME ||
+        Case == WFPWALK_CASE_WRITE_NO_HANDLE || Case == WFPWALK_CASE_WRITE_CONTEXT)
+    {
+        BOOLEAN Applied = FALSE, Authorized = FALSE;
+
+        for (Index = 0; Index < Trace.Count && Index < WFPWALK_MAX_EVENTS; Index++)
+        {
+            if (Trace.Events[Index].Result == WFPWALK_RESULT_WRITABLE)
+            {
+                Applied = Trace.Events[Index].Flags == 1 && Trace.Events[Index].Status == STATUS_SUCCESS;
+            }
+            if (Trace.Events[Index].LayerId == WFPWALK_LAYER_CONNECT)
+            {
+                Authorized = TRUE;
+            }
+        }
+        ok(Applied, "%s: the writable connect request was not acquired and applied\n", Name);
+        ok(Result != 0 && Error == WSAEACCES, "%s: connect %s (error %d), expected WSAEACCES\n", Name,
+           Result == 0 ? "succeeded" : "failed", Error);
+        ok(!Authorized, "%s: classified at layer %lu after the apply\n", Name, (ULONG)WFPWALK_LAYER_CONNECT);
+    }
     /* The checks above had something to check */
     if (Case == WFPWALK_CASE_CLASSIFY)
     {
         ok(SawAcquire, "%s: the high callout did not try to acquire a classify handle\n", Name);
     }
     /* A redirected connection is accepted on the other port, which has no probe */
-    if (Server->sin_addr.s_addr == htonl(INADDR_LOOPBACK) && Case != WFPWALK_CASE_REDIRECT_WRITE)
+    if (Server->sin_addr.s_addr == htonl(INADDR_LOOPBACK) && !WFPWALK_IS_WRITE_CASE(Case))
     {
         ok(SawAccept, "%s: no call at layer %lu\n", Name, (ULONG)WFPWALK_LAYER_TCP_RECV_ACCEPT);
     }
@@ -566,6 +898,19 @@ START_TEST(WfpWalk)
            WSAGetLastError());
         ok(listen(RedirectListener, 4) == 0, "listen failed: %d\n", WSAGetLastError());
         RunCase(Listener, &Server, WFPWALK_CASE_REDIRECT_WRITE, "redirect write");
+        /* Question 11: which part of the written request makes the connect fail: the same
+           request unchanged, the port alone, then with the target process, then with a context */
+        RunCase(Listener, &Server, WFPWALK_CASE_WRITE_SAME, "write same");
+        RunCase(Listener, &Server, WFPWALK_CASE_WRITE_NO_HANDLE, "write no handle");
+        RunCase(Listener, &Server, WFPWALK_CASE_WRITE_PID, "write pid");
+        RunCase(Listener, &Server, WFPWALK_CASE_WRITE_CONTEXT, "write context");
+        RunCase(Listener, &Server, WFPWALK_CASE_WRITE_NO_RIGHT, "write no right");
+        RunCase(Listener, &Server, WFPWALK_CASE_WRITE_PID_CONTEXT, "write pid context");
+        RunCase(Listener, &Server, WFPWALK_CASE_WRITE_PENDED, "write pended");
+        /* Question 12: with another process as the target: is the connect redirected to it, and
+           does Windows check that the target owns the new port? */
+        RunOtherCase(Listener, &Server, WFPWALK_CASE_WRITE_OTHER, "write other");
+        RunOtherCase(Listener, &Server, WFPWALK_CASE_WRITE_OTHER_PARENT, "write other parent port");
         closesocket(RedirectListener);
         RedirectListener = INVALID_SOCKET;
     }

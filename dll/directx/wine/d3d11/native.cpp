@@ -234,6 +234,40 @@ struct NativeRemovedEvent
 
 class NativeD3D10Device;
 
+/* ID3D11VideoDevice of a NativeDevice; shares the device's references (native_video.inl) */
+class NativeVideoDevice final : public ID3D11VideoDevice1
+{
+public:
+    NativeDevice *device;
+    explicit NativeVideoDevice(NativeDevice *owner) : device(owner) {}
+    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID iid, void **out) override;
+    ULONG STDMETHODCALLTYPE AddRef() override;
+    ULONG STDMETHODCALLTYPE Release() override;
+    HRESULT STDMETHODCALLTYPE CreateVideoDecoder(const D3D11_VIDEO_DECODER_DESC *, const D3D11_VIDEO_DECODER_CONFIG *, ID3D11VideoDecoder **) override;
+    HRESULT STDMETHODCALLTYPE CreateVideoProcessor(ID3D11VideoProcessorEnumerator *, UINT, ID3D11VideoProcessor **) override;
+    HRESULT STDMETHODCALLTYPE CreateAuthenticatedChannel(D3D11_AUTHENTICATED_CHANNEL_TYPE, ID3D11AuthenticatedChannel **) override;
+    HRESULT STDMETHODCALLTYPE CreateCryptoSession(const GUID *, const GUID *, const GUID *, ID3D11CryptoSession **) override;
+    HRESULT STDMETHODCALLTYPE CreateVideoDecoderOutputView(ID3D11Resource *, const D3D11_VIDEO_DECODER_OUTPUT_VIEW_DESC *, ID3D11VideoDecoderOutputView **) override;
+    HRESULT STDMETHODCALLTYPE CreateVideoProcessorInputView(ID3D11Resource *, ID3D11VideoProcessorEnumerator *, const D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC *, ID3D11VideoProcessorInputView **) override;
+    HRESULT STDMETHODCALLTYPE CreateVideoProcessorOutputView(ID3D11Resource *, ID3D11VideoProcessorEnumerator *, const D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC *, ID3D11VideoProcessorOutputView **) override;
+    HRESULT STDMETHODCALLTYPE CreateVideoProcessorEnumerator(const D3D11_VIDEO_PROCESSOR_CONTENT_DESC *, ID3D11VideoProcessorEnumerator **) override;
+    UINT STDMETHODCALLTYPE GetVideoDecoderProfileCount() override;
+    HRESULT STDMETHODCALLTYPE GetVideoDecoderProfile(UINT, GUID *) override;
+    HRESULT STDMETHODCALLTYPE CheckVideoDecoderFormat(const GUID *, DXGI_FORMAT, BOOL *) override;
+    HRESULT STDMETHODCALLTYPE GetVideoDecoderConfigCount(const D3D11_VIDEO_DECODER_DESC *, UINT *) override;
+    HRESULT STDMETHODCALLTYPE GetVideoDecoderConfig(const D3D11_VIDEO_DECODER_DESC *, UINT, D3D11_VIDEO_DECODER_CONFIG *) override;
+    HRESULT STDMETHODCALLTYPE GetContentProtectionCaps(const GUID *, const GUID *, D3D11_VIDEO_CONTENT_PROTECTION_CAPS *) override;
+    HRESULT STDMETHODCALLTYPE CheckCryptoKeyExchange(const GUID *, const GUID *, UINT, GUID *) override;
+    HRESULT STDMETHODCALLTYPE SetPrivateData(REFGUID, UINT, const void *) override;
+    HRESULT STDMETHODCALLTYPE SetPrivateDataInterface(REFGUID, const IUnknown *) override;
+    HRESULT STDMETHODCALLTYPE GetCryptoSessionPrivateDataSize(const GUID *, const GUID *, const GUID *, UINT *, UINT *) override;
+    HRESULT STDMETHODCALLTYPE GetVideoDecoderCaps(const GUID *, UINT, UINT, const DXGI_RATIONAL *, UINT, const GUID *, UINT *) override;
+    HRESULT STDMETHODCALLTYPE CheckVideoDecoderDownsampling(const D3D11_VIDEO_DECODER_DESC *, DXGI_COLOR_SPACE_TYPE,
+            const D3D11_VIDEO_DECODER_CONFIG *, const DXGI_RATIONAL *, const D3D11_VIDEO_SAMPLE_DESC *, BOOL *, BOOL *) override;
+    HRESULT STDMETHODCALLTYPE RecommendVideoDecoderDownsampleParameters(const D3D11_VIDEO_DECODER_DESC *, DXGI_COLOR_SPACE_TYPE,
+            const D3D11_VIDEO_DECODER_CONFIG *, const DXGI_RATIONAL *, D3D11_VIDEO_SAMPLE_DESC *) override;
+};
+
 class NativeDevice final : public ID3D11Device5, public IDXGIDevice4, public ID3D11Multithread,
         public IWineDXGISwapChainFactory, public NativeAllocation
 {
@@ -310,6 +344,10 @@ public:
     UINT flags = 0;
     UINT exception_mode = 0;
     HRESULT operation_error = S_OK;
+    NativeVideoDevice video_device{this};
+    D3D11_1DDI_VIDEODEVICEFUNCS video_functions = {};
+    int video_state = 0;        /* 0 = not asked yet, 1 = the driver has a video table, -1 = none */
+    bool VideoFunctions();
     HRESULT removed_reason = S_OK;
     CRITICAL_SECTION lock;
     bool initialized = false;
@@ -568,16 +606,16 @@ public:
 };
 
 class NativeContext final : public ID3D11DeviceContext4, public ID3D11Multithread,
-        public ID3D11VideoContext, public NativeAllocation
+        public ID3D11VideoContext2, public NativeAllocation
 {
 public:
     NativeAnnotation annotation;
     BOOL hardware_protection = FALSE;
-    HRESULT STDMETHODCALLTYPE GetDecoderBuffer(ID3D11VideoDecoder *, D3D11_VIDEO_DECODER_BUFFER_TYPE, UINT *, void **) override { return E_INVALIDARG; }
-    HRESULT STDMETHODCALLTYPE ReleaseDecoderBuffer(ID3D11VideoDecoder *, D3D11_VIDEO_DECODER_BUFFER_TYPE) override { return E_INVALIDARG; }
-    HRESULT STDMETHODCALLTYPE DecoderBeginFrame(ID3D11VideoDecoder *, ID3D11VideoDecoderOutputView *, UINT, const void *) override { return E_INVALIDARG; }
-    HRESULT STDMETHODCALLTYPE DecoderEndFrame(ID3D11VideoDecoder *) override { return E_INVALIDARG; }
-    HRESULT STDMETHODCALLTYPE SubmitDecoderBuffers(ID3D11VideoDecoder *, UINT, const D3D11_VIDEO_DECODER_BUFFER_DESC *) override { return E_INVALIDARG; }
+    HRESULT STDMETHODCALLTYPE GetDecoderBuffer(ID3D11VideoDecoder *, D3D11_VIDEO_DECODER_BUFFER_TYPE, UINT *, void **) override;
+    HRESULT STDMETHODCALLTYPE ReleaseDecoderBuffer(ID3D11VideoDecoder *, D3D11_VIDEO_DECODER_BUFFER_TYPE) override;
+    HRESULT STDMETHODCALLTYPE DecoderBeginFrame(ID3D11VideoDecoder *, ID3D11VideoDecoderOutputView *, UINT, const void *) override;
+    HRESULT STDMETHODCALLTYPE DecoderEndFrame(ID3D11VideoDecoder *) override;
+    HRESULT STDMETHODCALLTYPE SubmitDecoderBuffers(ID3D11VideoDecoder *, UINT, const D3D11_VIDEO_DECODER_BUFFER_DESC *) override;
     HRESULT STDMETHODCALLTYPE DecoderExtension(ID3D11VideoDecoder *, const D3D11_VIDEO_DECODER_EXTENSION *) override { return E_INVALIDARG; }
     void STDMETHODCALLTYPE VideoProcessorSetOutputTargetRect(ID3D11VideoProcessor *, BOOL, const RECT *) override {}
     void STDMETHODCALLTYPE VideoProcessorSetOutputBackgroundColor(ID3D11VideoProcessor *, BOOL, const D3D11_VIDEO_COLOR *) override {}
@@ -631,6 +669,41 @@ public:
     HRESULT STDMETHODCALLTYPE ConfigureAuthenticatedChannel(ID3D11AuthenticatedChannel *, UINT, const void *, D3D11_AUTHENTICATED_CONFIGURE_OUTPUT *) override { return E_INVALIDARG; }
     void STDMETHODCALLTYPE VideoProcessorSetStreamRotation(ID3D11VideoProcessor *, UINT, BOOL, D3D11_VIDEO_PROCESSOR_ROTATION) override {}
     void STDMETHODCALLTYPE VideoProcessorGetStreamRotation(ID3D11VideoProcessor *, UINT, BOOL *, D3D11_VIDEO_PROCESSOR_ROTATION *) override {}
+    /* ID3D11VideoContext1 and ID3D11VideoContext2. No crypto session and no decoder downsampling is
+       exposed; the video processor state follows the version 0 methods above. */
+    HRESULT STDMETHODCALLTYPE SubmitDecoderBuffers1(ID3D11VideoDecoder *, UINT, const D3D11_VIDEO_DECODER_BUFFER_DESC1 *) override;
+    HRESULT STDMETHODCALLTYPE GetDataForNewHardwareKey(ID3D11CryptoSession *, UINT, const void *, UINT64 *) override { return E_NOTIMPL; }
+    HRESULT STDMETHODCALLTYPE CheckCryptoSessionStatus(ID3D11CryptoSession *, D3D11_CRYPTO_SESSION_STATUS *) override { return E_NOTIMPL; }
+    HRESULT STDMETHODCALLTYPE DecoderEnableDownsampling(ID3D11VideoDecoder *, DXGI_COLOR_SPACE_TYPE, const D3D11_VIDEO_SAMPLE_DESC *, UINT) override { return DXGI_ERROR_UNSUPPORTED; }
+    HRESULT STDMETHODCALLTYPE DecoderUpdateDownsampling(ID3D11VideoDecoder *, const D3D11_VIDEO_SAMPLE_DESC *) override { return DXGI_ERROR_UNSUPPORTED; }
+    void STDMETHODCALLTYPE VideoProcessorSetOutputColorSpace1(ID3D11VideoProcessor *, DXGI_COLOR_SPACE_TYPE) override {}
+    void STDMETHODCALLTYPE VideoProcessorSetOutputShaderUsage(ID3D11VideoProcessor *, BOOL) override {}
+    void STDMETHODCALLTYPE VideoProcessorGetOutputColorSpace1(ID3D11VideoProcessor *, DXGI_COLOR_SPACE_TYPE *space) override
+    { if (space) *space = DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709; }
+    void STDMETHODCALLTYPE VideoProcessorGetOutputShaderUsage(ID3D11VideoProcessor *, BOOL *usage) override { if (usage) *usage = FALSE; }
+    void STDMETHODCALLTYPE VideoProcessorSetStreamColorSpace1(ID3D11VideoProcessor *, UINT, DXGI_COLOR_SPACE_TYPE) override {}
+    void STDMETHODCALLTYPE VideoProcessorSetStreamMirror(ID3D11VideoProcessor *, UINT, BOOL, BOOL, BOOL) override {}
+    void STDMETHODCALLTYPE VideoProcessorGetStreamColorSpace1(ID3D11VideoProcessor *, UINT, DXGI_COLOR_SPACE_TYPE *space) override
+    { if (space) *space = DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P601; }
+    void STDMETHODCALLTYPE VideoProcessorGetStreamMirror(ID3D11VideoProcessor *, UINT, BOOL *enable, BOOL *horizontal, BOOL *vertical) override
+    {
+        if (enable) *enable = FALSE;
+        if (horizontal) *horizontal = FALSE;
+        if (vertical) *vertical = FALSE;
+    }
+    HRESULT STDMETHODCALLTYPE VideoProcessorGetBehaviorHints(ID3D11VideoProcessor *, UINT, UINT, DXGI_FORMAT, UINT,
+            const D3D11_VIDEO_PROCESSOR_STREAM_BEHAVIOR_HINT *, UINT *hints) override
+    {
+        if (!hints) return E_INVALIDARG;
+        *hints = 0;
+        return S_OK;
+    }
+    void STDMETHODCALLTYPE VideoProcessorSetOutputHDRMetaData(ID3D11VideoProcessor *, DXGI_HDR_METADATA_TYPE, UINT, const void *) override {}
+    void STDMETHODCALLTYPE VideoProcessorGetOutputHDRMetaData(ID3D11VideoProcessor *, DXGI_HDR_METADATA_TYPE *type, UINT, void *) override
+    { if (type) *type = DXGI_HDR_METADATA_TYPE_NONE; }
+    void STDMETHODCALLTYPE VideoProcessorSetStreamHDRMetaData(ID3D11VideoProcessor *, UINT, DXGI_HDR_METADATA_TYPE, UINT, const void *) override {}
+    void STDMETHODCALLTYPE VideoProcessorGetStreamHDRMetaData(ID3D11VideoProcessor *, UINT, DXGI_HDR_METADATA_TYPE *type, UINT, void *) override
+    { if (type) *type = DXGI_HDR_METADATA_TYPE_NONE; }
     NativeDevice *device;
     LONG references = 0;
     bool deferred = false;
@@ -2606,6 +2679,8 @@ HRESULT STDMETHODCALLTYPE NativeDevice::QueryInterface(REFIID iid, void **out)
         *out = on12;
     else if (IsEqualGUID(iid, NativeDevicePrivateGuid))
         *out = static_cast<ID3D11Device *>(this);
+    else if ((IsEqualGUID(iid, IID_ID3D11VideoDevice) || IsEqualGUID(iid, IID_ID3D11VideoDevice1)) && VideoFunctions())
+        *out = static_cast<ID3D11VideoDevice1 *>(&video_device);
     else if (d3d10_exposed && (IsEqualGUID(iid, IID_ID3D10Device) || IsEqualGUID(iid, IID_ID3D10Device1)
             || IsEqualGUID(iid, IID_ID3D10Multithread)))
         *out = NativeD3D10DeviceInterface(this, iid);
@@ -2670,8 +2745,9 @@ HRESULT STDMETHODCALLTYPE NativeContext::QueryInterface(REFIID iid, void **out)
         *out = static_cast<ID3D11Multithread *>(this);
     else if (IsEqualGUID(iid, IID_ID3DUserDefinedAnnotation))
         *out = static_cast<ID3DUserDefinedAnnotation *>(&annotation);
-    else if (IsEqualGUID(iid, IID_ID3D11VideoContext) && !deferred)
-        *out = static_cast<ID3D11VideoContext *>(this);
+    else if ((IsEqualGUID(iid, IID_ID3D11VideoContext) || IsEqualGUID(iid, IID_ID3D11VideoContext1)
+            || IsEqualGUID(iid, IID_ID3D11VideoContext2)) && !deferred)
+        *out = static_cast<ID3D11VideoContext2 *>(this);
     else return E_NOINTERFACE;
     AddRef();
     return S_OK;
@@ -5262,6 +5338,10 @@ extern "C" HRESULT d3d11_native_create_device(IDXGIAdapter *adapter, UINT flags,
     if (!device) return E_OUTOFMEMORY;
     HRESULT hr = device->Initialize(adapter, flags, levels, count);
     if (FAILED(hr)) { delete device; return hr; }
+    /* Retrieve the video table now, while the creator still runs with its full token: the driver
+       loads its video module on that call, and a sandboxed process lowers its token after it has
+       created its device but before it asks for the video device. */
+    device->VideoFunctions();
     *out = static_cast<ID3D11Device *>(device);
     return S_OK;
 }
@@ -9119,4 +9199,5 @@ void STDMETHODCALLTYPE NativeContext::RSGetScissorRects(UINT *count, D3D11_RECT 
 #include "native_uav.inl"
 #include "native_commands.inl"
 #include "native_device5.inl"
+#include "native_video.inl"
 #include "native_d3d10.inl"

@@ -877,6 +877,7 @@ static void adapters_addresses_free( IP_ADAPTER_ADDRESSES *info )
     {
         address_lists_iterate( aa, address_entry_free, NULL );
 #ifdef __REACTOS__
+        HeapFree( GetProcessHeap(), 0, aa->Dhcpv4Server.lpSockaddr );
         for (suffix = aa->FirstDnsSuffix; suffix; suffix = next)
         {
             next = suffix->Next;
@@ -905,6 +906,8 @@ static ULONG adapters_addresses_size( IP_ADAPTER_ADDRESSES *info )
         size = (size + align) & ~align;
         address_lists_iterate( aa, address_entry_size, &size );
 #ifdef __REACTOS__
+        if (aa->Dhcpv4Server.lpSockaddr)
+            size += (aa->Dhcpv4Server.iSockaddrLength + align) & ~align;
         for (suffix = aa->FirstDnsSuffix; suffix; suffix = suffix->Next)
             size += (sizeof(*suffix) + align) & ~align;
 #endif
@@ -992,6 +995,13 @@ static void adapters_addresses_copy( IP_ADAPTER_ADDRESSES *dst, IP_ADAPTER_ADDRE
             ptr += (sizeof(*suffix) + align) & ~align;
         }
         *next_suffix = NULL;
+
+        if (src[i]->Dhcpv4Server.lpSockaddr)
+        {
+            dst->Dhcpv4Server.lpSockaddr = (SOCKADDR *)ptr;
+            memcpy( ptr, src[i]->Dhcpv4Server.lpSockaddr, src[i]->Dhcpv4Server.iSockaddrLength );
+            ptr += (src[i]->Dhcpv4Server.iSockaddrLength + align) & ~align;
+        }
 #endif
 
         if (i < count - 1)
@@ -1485,6 +1495,27 @@ static DWORD adapters_addresses_alloc( ULONG family, ULONG flags, IP_ADAPTER_ADD
         memset( &dhcp, 0, sizeof(dhcp) );
         getDhcpInfoForAdapter( aa[i].AdapterName, &dhcp );
         if (dhcp.DhcpEnabled) aa[i].Flags |= IP_ADAPTER_DHCP_ENABLED;
+        if (dhcp.DhcpEnabled && dhcp.DhcpServer.IpAddress.String[0])
+        {
+            IN_ADDR server;
+            PCSTR end;
+            SOCKADDR_IN *sin;
+
+            /* The lease's server, as GetAdaptersInfo reports it */
+            if (!RtlIpv4StringToAddressA( dhcp.DhcpServer.IpAddress.String, TRUE, &end, &server ) && !*end &&
+                server.s_addr != INADDR_ANY && server.s_addr != INADDR_NONE)
+            {
+                if (!(sin = HeapAlloc( GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*sin) )))
+                {
+                    err = ERROR_NOT_ENOUGH_MEMORY;
+                    goto err;
+                }
+                sin->sin_family = AF_INET;
+                sin->sin_addr = server;
+                aa[i].Dhcpv4Server.lpSockaddr = (SOCKADDR *)sin;
+                aa[i].Dhcpv4Server.iSockaddrLength = sizeof(*sin);
+            }
+        }
 
         memset( &row, 0, sizeof(row) );
         row.Family = AF_INET;

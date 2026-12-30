@@ -930,6 +930,15 @@ if(CMAKE_HOST_WIN32)
     set(_preinstall_boot_fatten_fileargs -addfiles ${_preinstall_boot_list_file})
 endif()
 image_list_command(preinstall _preinstall_list_command)
+
+# The names of the files the preinstalled image lists, against the names Windows gives them.
+add_custom_target(check_image_names
+    COMMAND ${_preinstall_list_command}
+    COMMAND ${CMAKE_COMMAND}
+        -DLIST=${CMAKE_CURRENT_BINARY_DIR}/preinstall.effective.lst
+        -DNAMES=${REACTOS_SOURCE_DIR}/boot/bootdata/w11-names.txt
+        -P ${REACTOS_SOURCE_DIR}/sdk/cmake/check_image_names.cmake
+    VERBATIM)
 # An open $LogFile makes Orosi mount the system volume read-only (stop 0xC0000218)
 find_program(CHECK_NTFS_LOG_PYTHON NAMES python3 python REQUIRED NO_CMAKE_FIND_ROOT_PATH)
 add_custom_target(preinstall_partition

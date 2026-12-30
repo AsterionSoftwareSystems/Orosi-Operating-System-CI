@@ -104,6 +104,7 @@ list(APPEND SOURCE
     ${REACTOS_SOURCE_DIR}/ntoskrnl/fsrtl/cancelwait.c
     ${REACTOS_SOURCE_DIR}/ntoskrnl/fsrtl/filter.c
     ${REACTOS_SOURCE_DIR}/ntoskrnl/fsrtl/filtrctx.c
+    ${REACTOS_SOURCE_DIR}/ntoskrnl/fsrtl/kernelea.c
     ${REACTOS_SOURCE_DIR}/ntoskrnl/fsrtl/fsfilter.c
     ${REACTOS_SOURCE_DIR}/ntoskrnl/fsrtl/fsrtlpc.c
     ${REACTOS_SOURCE_DIR}/ntoskrnl/fsrtl/largemcb.c

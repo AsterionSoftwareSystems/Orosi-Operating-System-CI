@@ -517,14 +517,14 @@ E1000TransmitNetBuffer(
         ULONG Start = ChecksumInfo.Transmit.TcpHeaderOffset;
         ULONG Field = Start + (ChecksumInfo.Transmit.TcpChecksum ? 16 : 6);
 
-        if (Start == 0)
-            Start = 14 + 20, Field = Start + (ChecksumInfo.Transmit.TcpChecksum ? 16 : 6);
-        if (Field + 2 <= DataLength && Start <= 0xFF && Field <= 0xFF)
-        {
-            Command |= E1000_TXDESC_IC;
-            ChecksumStart = (UCHAR)Start;
-            ChecksumOffset = (UCHAR)Field;
-        }
+        /* A frame the hardware cannot be told about is refused: sending it would put a wrong checksum
+           on the wire, where nothing reports it. */
+        if (Start == 0 || Start > 0xFF || Field > 0xFF || Field + 2 > DataLength)
+            return NDIS_STATUS_INVALID_PACKET;
+
+        Command |= E1000_TXDESC_IC;
+        ChecksumStart = (UCHAR)Start;
+        ChecksumOffset = (UCHAR)Field;
     }
 
     E1000InitializeTxCursor(&Cursor, NetBuffer);

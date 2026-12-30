@@ -336,6 +336,7 @@ WarmSocketForConnection(PAFD_FCB FCB) {
     AfdCloseConnection( FCB );
 
     Status = TdiOpenConnectionEndpointFile(&FCB->TdiDeviceName,
+                                           FCB,
                                            &FCB->Connection.Handle,
                                            &FCB->Connection.Object );
 

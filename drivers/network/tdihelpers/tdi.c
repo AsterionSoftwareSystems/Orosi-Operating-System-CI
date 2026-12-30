@@ -261,14 +261,19 @@ NTSTATUS TdiQueryMaxDatagramLength(
 
 NTSTATUS TdiOpenConnectionEndpointFile(
     PUNICODE_STRING DeviceName,
+    PVOID ConnectionContext,
     PHANDLE ConnectionHandle,
     PFILE_OBJECT *ConnectionObject)
 /*!
  * @brief Opens a connection endpoint file object
  *
- * @param    DeviceName       = Pointer to counted string with name of device
- * @param    ConnectionHandle = Address of buffer to place connection endpoint file handle
- * @param    ConnectionObject = Address of buffer to place connection endpoint file object
+ * @param    DeviceName        = Pointer to counted string with name of device
+ * @param    ConnectionContext = The caller's context for this endpoint, handed
+ *                               back to it with every indication the transport
+ *                               makes about this connection. May be NULL where
+ *                               the caller has nothing to be told about.
+ * @param    ConnectionHandle  = Address of buffer to place connection endpoint file handle
+ * @param    ConnectionObject  = Address of buffer to place connection endpoint file object
  *
  * @return   Status of operation
  */
@@ -299,8 +304,7 @@ NTSTATUS TdiOpenConnectionEndpointFile(
                   TDI_CONNECTION_CONTEXT_LENGTH);
     EaInfo->EaValueLength = sizeof(PVOID);
     ContextArea = (PVOID*)(EaInfo->EaName + TDI_CONNECTION_CONTEXT_LENGTH + 1); /* 0-terminated */
-    /* FIXME: Allocate context area */
-    *ContextArea = NULL;
+    *ContextArea = ConnectionContext;
     Status = TdiOpenDevice(DeviceName,
                            EaLength,
                            EaInfo,

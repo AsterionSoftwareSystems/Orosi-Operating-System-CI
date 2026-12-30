@@ -18,6 +18,78 @@ static const DEVPROPKEY DeviceDirectoryKey =
 
 static UNICODE_STRING ServiceName;
 
+/*
+ * The object manager names a file handle after the volume it lives on, so a
+ * path cannot be written down ahead of time. Ask it once what it calls each
+ * root and anchor every expected directory to that, instead of checking the
+ * end of the name and accepting any parent.
+ *
+ * Two roots are needed, because Windows does not keep these in one place.
+ * Measured on Windows 11 26100.1742 with a driver that prints the name of
+ * every handle these calls return:
+ *   the driver state directories are \Windows\ServiceState\<service>\...
+ *   the device state directories are \Windows\System32\DriverState\...
+ */
+static UNICODE_STRING SystemRoot;
+static WCHAR SystemRootBuffer[260];
+static UNICODE_STRING System32;
+static WCHAR System32Buffer[260];
+
+static
+BOOLEAN
+QueryDirectoryName(
+    _In_ PCWSTR PathText,
+    _Out_ PUNICODE_STRING Result,
+    _Out_writes_bytes_(BufferSize) PWCHAR ResultBuffer,
+    _In_ USHORT BufferSize)
+{
+    static ULONG Buffer[512];
+    POBJECT_NAME_INFORMATION Name = (POBJECT_NAME_INFORMATION)Buffer;
+    UNICODE_STRING Path;
+    OBJECT_ATTRIBUTES Attributes;
+    IO_STATUS_BLOCK IoStatus;
+    ULONG Needed;
+    HANDLE Handle;
+    NTSTATUS Status;
+
+    RtlInitUnicodeString(&Path, PathText);
+    RtlInitEmptyUnicodeString(Result, ResultBuffer, BufferSize);
+    InitializeObjectAttributes(&Attributes, &Path,
+                              OBJ_CASE_INSENSITIVE | OBJ_KERNEL_HANDLE, NULL, NULL);
+    Status = ZwOpenFile(&Handle, FILE_LIST_DIRECTORY | SYNCHRONIZE, &Attributes, &IoStatus,
+                        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                        FILE_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT);
+    if (!NT_SUCCESS(Status))
+    {
+        trace("%wZ: 0x%08lx\n", &Path, Status);
+        return FALSE;
+    }
+
+    RtlZeroMemory(Buffer, sizeof(Buffer));
+    Status = ZwQueryObject(Handle, ObjectNameInformation, Buffer,
+                           sizeof(Buffer) - sizeof(WCHAR), &Needed);
+    ZwClose(Handle);
+    if (!NT_SUCCESS(Status) || Name->Name.Length > Result->MaximumLength)
+    {
+        trace("Name of %wZ: 0x%08lx\n", &Path, Status);
+        return FALSE;
+    }
+
+    RtlCopyUnicodeString(Result, &Name->Name);
+    trace("%wZ is %wZ\n", &Path, Result);
+    return TRUE;
+}
+
+static
+BOOLEAN
+QueryStateRoots(VOID)
+{
+    return QueryDirectoryName(L"\\SystemRoot", &SystemRoot, SystemRootBuffer,
+                              sizeof(SystemRootBuffer)) &&
+           QueryDirectoryName(L"\\SystemRoot\\System32", &System32, System32Buffer,
+                              sizeof(System32Buffer));
+}
+
 static
 BOOLEAN
 EndsWith(
@@ -37,6 +109,7 @@ static
 VOID
 CheckHandle(
     _In_ HANDLE Handle,
+    _In_opt_ PCUNICODE_STRING Anchor,
     _In_ PCWSTR Suffix,
     _In_opt_ PCUNICODE_STRING Middle,
     _In_ ACCESS_MASK Access,
@@ -58,7 +131,21 @@ CheckHandle(
 
     RtlStringCbPrintfW(Expected, sizeof(Expected), Suffix, Middle);
     RtlInitUnicodeString(&ExpectedString, Expected);
-    ok(EndsWith(&Name->Name, &ExpectedString), "%wZ does not end with %wZ\n", &Name->Name, &ExpectedString);
+    if (Anchor == NULL)
+    {
+        ok(EndsWith(&Name->Name, &ExpectedString),
+           "%wZ does not end with %wZ\n", &Name->Name, &ExpectedString);
+    }
+    else
+    {
+        WCHAR Whole[320];
+        UNICODE_STRING WholeString;
+
+        RtlStringCbPrintfW(Whole, sizeof(Whole), L"%wZ%wZ", Anchor, &ExpectedString);
+        RtlInitUnicodeString(&WholeString, Whole);
+        ok(RtlEqualUnicodeString(&Name->Name, &WholeString, TRUE),
+           "%wZ is not %wZ\n", &Name->Name, &WholeString);
+    }
 
     Status = ZwQueryObject(Handle, ObjectBasicInformation, &Basic, sizeof(Basic), &Needed);
     ok_eq_hex(Status, STATUS_SUCCESS);
@@ -98,7 +185,8 @@ TestDriverDirectory(VOID)
     ok_eq_hex(Status, STATUS_SUCCESS);
     if (NT_SUCCESS(Status))
     {
-        CheckHandle(Handle, L"\\ServiceState\\%wZ\\Data", &ServiceName, DIRECTORY_ACCESS, NULL);
+        CheckHandle(Handle, SystemRoot.Length ? &SystemRoot : NULL,
+                    L"\\ServiceState\\%wZ\\Data", &ServiceName, DIRECTORY_ACCESS, NULL);
         ZwClose(Handle);
     }
 
@@ -106,7 +194,8 @@ TestDriverDirectory(VOID)
     ok_eq_hex(Status, STATUS_SUCCESS);
     if (NT_SUCCESS(Status))
     {
-        CheckHandle(Handle, L"\\ServiceState\\%wZ\\SharedData", &ServiceName, DIRECTORY_ACCESS, NULL);
+        CheckHandle(Handle, SystemRoot.Length ? &SystemRoot : NULL,
+                    L"\\ServiceState\\%wZ\\SharedData", &ServiceName, DIRECTORY_ACCESS, NULL);
         ZwClose(Handle);
     }
 
@@ -147,7 +236,7 @@ TestDriverDirectory(VOID)
     ok_eq_hex(Status, STATUS_SUCCESS);
     if (NT_SUCCESS(Status))
     {
-        CheckHandle(Handle, L"%wZ", &ImageDirectory, DIRECTORY_ACCESS, NULL);
+        CheckHandle(Handle, NULL, L"%wZ", &ImageDirectory, DIRECTORY_ACCESS, NULL);
         ZwClose(Handle);
     }
 }
@@ -174,7 +263,7 @@ TestDriverRegistryKey(VOID)
     ok_eq_hex(Status, STATUS_SUCCESS);
     if (NT_SUCCESS(Status))
     {
-        CheckHandle(Handle, L"\\Services\\%wZ\\State", &ServiceName, KEY_READ, NULL);
+        CheckHandle(Handle, NULL, L"\\Services\\%wZ\\State", &ServiceName, KEY_READ, NULL);
         ZwClose(Handle);
     }
 
@@ -182,7 +271,7 @@ TestDriverRegistryKey(VOID)
     ok_eq_hex(Status, STATUS_SUCCESS);
     if (NT_SUCCESS(Status))
     {
-        CheckHandle(Handle, L"\\Services\\%wZ\\SharedState", &ServiceName, KEY_READ, NULL);
+        CheckHandle(Handle, NULL, L"\\Services\\%wZ\\SharedState", &ServiceName, KEY_READ, NULL);
         ZwClose(Handle);
     }
 
@@ -193,7 +282,7 @@ TestDriverRegistryKey(VOID)
     Status = IoOpenDriverRegistryKey(KmtDriverObject, DriverRegKeyParameters, KEY_READ, 0, &Handle);
     if (NT_SUCCESS(Status))
     {
-        CheckHandle(Handle, L"\\Services\\%wZ\\Parameters", &ServiceName, KEY_READ, NULL);
+        CheckHandle(Handle, NULL, L"\\Services\\%wZ\\Parameters", &ServiceName, KEY_READ, NULL);
         ZwClose(Handle);
         return;
     }
@@ -210,13 +299,14 @@ VOID
 TestDeviceDirectory(VOID)
 {
     UNICODE_STRING Disk = RTL_CONSTANT_STRING(L"\\Device\\Harddisk0\\DR0");
-    UNICODE_STRING Prefix = RTL_CONSTANT_STRING(L"\\System32\\DriverState\\Devices\\{");
-    UNICODE_STRING First, Second, Guid, Search;
+    UNICODE_STRING First, Second, Guid, Head;
     WCHAR FirstBuffer[260], SecondBuffer[260], Property[40];
+    WCHAR PrefixBuffer[320];
+    UNICODE_STRING Prefix;
     PDEVICE_OBJECT Top, Pdo;
     PFILE_OBJECT File;
     DEVPROPTYPE Type;
-    ULONG Required, Index;
+    ULONG Required;
     HANDLE Handle;
     NTSTATUS Status;
 
@@ -252,31 +342,39 @@ TestDeviceDirectory(VOID)
     ok_eq_hex(Status, STATUS_SUCCESS);
     if (NT_SUCCESS(Status))
     {
-        CheckHandle(Handle, L"}\\Data", NULL, DIRECTORY_ACCESS, &First);
+        CheckHandle(Handle, NULL, L"}\\Data", NULL, DIRECTORY_ACCESS, &First);
         ZwClose(Handle);
     }
     Status = IoGetDeviceDirectory(Pdo, DeviceDirectoryData, 0, NULL, &Handle);
     ok_eq_hex(Status, STATUS_SUCCESS);
     if (NT_SUCCESS(Status))
     {
-        CheckHandle(Handle, L"}\\Data", NULL, DIRECTORY_ACCESS, &Second);
+        CheckHandle(Handle, NULL, L"}\\Data", NULL, DIRECTORY_ACCESS, &Second);
         ZwClose(Handle);
     }
     ok(RtlEqualUnicodeString(&First, &Second, TRUE), "%wZ changed to %wZ\n", &First, &Second);
 
+    /*
+     * The directory is named after the device's own guid, so the whole name
+     * cannot be predicted, but everything above the guid can: it has to be
+     * the DriverState\\Devices of this System32 and no other.
+     */
+    RtlStringCbPrintfW(PrefixBuffer, sizeof(PrefixBuffer),
+                       L"%wZ\\DriverState\\Devices\\{", &System32);
+    RtlInitUnicodeString(&Prefix, PrefixBuffer);
+
     Guid.Buffer = NULL;
-    for (Index = 0; Index + Prefix.Length / sizeof(WCHAR) + 38 <= First.Length / sizeof(WCHAR); Index++)
+    Head = First;
+    if (System32.Length && Head.Length >= Prefix.Length + 38 * sizeof(WCHAR))
     {
-        Search.Buffer = First.Buffer + Index;
-        Search.Length = Search.MaximumLength = Prefix.Length;
-        if (RtlEqualUnicodeString(&Search, &Prefix, TRUE))
+        Head.Length = Head.MaximumLength = Prefix.Length;
+        if (RtlEqualUnicodeString(&Head, &Prefix, TRUE))
         {
-            Guid.Buffer = First.Buffer + Index + Prefix.Length / sizeof(WCHAR) - 1;
+            Guid.Buffer = First.Buffer + Prefix.Length / sizeof(WCHAR) - 1;
             Guid.Length = Guid.MaximumLength = 38 * sizeof(WCHAR);
-            break;
         }
     }
-    ok(Guid.Buffer != NULL, "%wZ is not under DriverState\\Devices\n", &First);
+    ok(Guid.Buffer != NULL, "%wZ does not start with %wZ\n", &First, &Prefix);
 
     RtlZeroMemory(Property, sizeof(Property));
     Type = DEVPROP_TYPE_EMPTY;
@@ -301,6 +399,8 @@ START_TEST(IoDriverState)
     ServiceName.Buffer = DriverName.Buffer + Index;
     ServiceName.Length = ServiceName.MaximumLength = DriverName.Length - Index * sizeof(WCHAR);
     trace("Service %wZ\n", &ServiceName);
+    if (!QueryStateRoots())
+        skip(FALSE, "Without the roots' names a directory's parent cannot be checked\n");
 
     TestDriverRegistryKey();
     TestDriverDirectory();

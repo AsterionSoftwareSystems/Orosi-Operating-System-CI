@@ -387,12 +387,19 @@ WarmSocketForConnection(PAFD_FCB FCB, BOOLEAN FcbOwnsConnection) {
 
     Cookie->Fcb = FcbOwnsConnection ? FCB : NULL;
 
+    /* The id is what the transport is given to hand back, never this
+       address. Ids come from one counter and are never reused, so an
+       indication queued against a connection that has since gone matches
+       nothing, where a pointer would match whatever took its place in the
+       pool. Allocated under the list lock, which the lookup also runs
+       under, so the id and the entry become visible together. */
     KeAcquireSpinLock(&AfdConnectionCookieLock, &OldIrql);
+    Cookie->Id = ++AfdConnectionCookieNextId;
     InsertTailList(&AfdConnectionCookieList, &Cookie->ListEntry);
     KeReleaseSpinLock(&AfdConnectionCookieLock, OldIrql);
 
     Status = TdiOpenConnectionEndpointFile(&FCB->TdiDeviceName,
-                                           Cookie,
+                                           (PVOID)Cookie->Id,
                                            &FCB->Connection.Handle,
                                            &FCB->Connection.Object );
 

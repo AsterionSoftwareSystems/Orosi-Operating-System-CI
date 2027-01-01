@@ -1982,6 +1982,7 @@ AfdUnload(PDRIVER_OBJECT DriverObject)
    live one from a pointer that outlived its socket. */
 LIST_ENTRY AfdConnectionCookieList;
 KSPIN_LOCK AfdConnectionCookieLock;
+ULONG_PTR AfdConnectionCookieNextId;
 
 NTSTATUS NTAPI
 DriverEntry(PDRIVER_OBJECT DriverObject, PUNICODE_STRING RegistryPath)
@@ -1995,6 +1996,9 @@ DriverEntry(PDRIVER_OBJECT DriverObject, PUNICODE_STRING RegistryPath)
     UNREFERENCED_PARAMETER(RegistryPath);
 
     InitializeListHead(&AfdConnectionCookieList);
+    /* The first id handed out is 1, so that 0 keeps meaning "this
+       indication names no connection of ours". */
+    AfdConnectionCookieNextId = 0;
     KeInitializeSpinLock(&AfdConnectionCookieLock);
 
     /* register driver routines */

@@ -394,6 +394,12 @@ static NTSTATUS NTAPI ListenComplete( PDEVICE_OBJECT DeviceObject,
         ZwClose( FCB->Connection.Handle );
     }
     FCB->Connection.Object = NULL;
+    /* The queue owns the reference now, so this endpoint must stop naming
+       it. Nothing releases through a cleared connection today, because every
+       release here is guarded by the object above, but leaving the pointer
+       behind means the guard is the only thing standing between a re-armed
+       listener and a release of a reference it handed away. */
+    FCB->Connection.DisconnectReg = NULL;
     FCB->Connection.Handle = INVALID_HANDLE_VALUE;
 
     /* Go on with the next waiting request if one did not use the connection */

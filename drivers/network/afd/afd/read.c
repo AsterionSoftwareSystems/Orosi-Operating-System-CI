@@ -522,7 +522,8 @@ AfdDisconnectEvent(
        The transport does not yet carry this context for every endpoint, and
        the ones it leaves empty are its own internal listeners, which have no
        socket behind them to tell. */
-    PAFD_CONNECTION_COOKIE Cookie = (PAFD_CONNECTION_COOKIE)ConnectionContext;
+    ULONG_PTR CookieId = (ULONG_PTR)ConnectionContext;
+    PAFD_CONNECTION_COOKIE Cookie;
     PAFD_FCB FCB = NULL;
     PLIST_ENTRY Entry;
     KIRQL OldIrql;
@@ -534,25 +535,31 @@ AfdDisconnectEvent(
     UNREFERENCED_PARAMETER(DisconnectInformationLength);
     UNREFERENCED_PARAMETER(DisconnectInformation);
 
-    if (Cookie == NULL)
+    if (CookieId == 0)
         return STATUS_SUCCESS;
 
     if (!(DisconnectFlags & TDI_DISCONNECT_ABORT))
         return STATUS_SUCCESS;
 
-    /* An indication is delivered from a work item, so the socket it names can
-       have closed since it was queued, taking the cookie with it. The pointer
-       is therefore looked up rather than followed: a cookie that has been
-       taken out of the list is compared and discarded, never read. Rundown is
-       taken while the list lock is still held, because that lock is what
-       guarantees the socket has not yet been freed; after that the rundown
-       holds it, and the socket's own teardown waits for it. */
+    /* An indication is delivered from a work item, so the connection it names
+       can have gone since it was queued, taking the cookie with it. What the
+       transport hands back is therefore an id rather than an address, and the
+       id is searched for: one belonging to a connection that has been dropped
+       is in no list entry and matches nothing. An address could not be used
+       for this - the block is freed when the connection is dropped, and the
+       next cookie is the same size and tag, so the very next connection is
+       likely to be allocated at it and would answer for a reset that was
+       never about it. Rundown is taken while the list lock is still held,
+       because that lock is what guarantees the socket has not yet been
+       freed; after that the rundown holds it, and the socket's own teardown
+       waits for it. */
     KeAcquireSpinLock(&AfdConnectionCookieLock, &OldIrql);
     for (Entry = AfdConnectionCookieList.Flink;
          Entry != &AfdConnectionCookieList;
          Entry = Entry->Flink)
     {
-        if (CONTAINING_RECORD(Entry, AFD_CONNECTION_COOKIE, ListEntry) != Cookie)
+        Cookie = CONTAINING_RECORD(Entry, AFD_CONNECTION_COOKIE, ListEntry);
+        if (Cookie->Id != CookieId)
             continue;
 
         FCB = Cookie->Fcb;

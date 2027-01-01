@@ -223,18 +223,24 @@ typedef struct _IRP_LIST {
    endpoint's context cannot be changed once it is open. The cookie can be
    re-pointed instead.
 
-   A cookie is never dereferenced on the strength of the pointer alone. It is
-   looked up in the list below first, so a stale pointer from an indication
-   that outlived its socket is compared and discarded rather than followed. */
+   What the endpoint is actually given is the id below, never this address.
+   Ids come from one counter and are never reused, so an indication that
+   outlived the connection it was about matches no entry in the list and is
+   dropped. An address would not do: the block is freed as soon as its
+   connection is dropped, and the next cookie has the same size and tag, so
+   whatever is allocated in its place would answer for a reset that was
+   never about it. The address therefore stays inside this driver. */
 struct _AFD_FCB;
 
 typedef struct _AFD_CONNECTION_COOKIE {
     LIST_ENTRY ListEntry;
     struct _AFD_FCB *Fcb;
+    ULONG_PTR Id;
 } AFD_CONNECTION_COOKIE, *PAFD_CONNECTION_COOKIE;
 
 extern LIST_ENTRY AfdConnectionCookieList;
 extern KSPIN_LOCK AfdConnectionCookieLock;
+extern ULONG_PTR AfdConnectionCookieNextId;
 
 /* The disconnect registration made on an address file, and how long it has
    to stay made.

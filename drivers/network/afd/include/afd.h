@@ -41,6 +41,7 @@
 #define TAG_AFD_TRANSPORT_ADDRESS          'tdfA'
 #define TAG_AFD_SOCKET_CONTEXT             'XdfA'
 #define TAG_AFD_CONNECTION_COOKIE          'kcfA'
+#define TAG_AFD_DISCONNECT_REG             'rdfA'
 #define TAG_AFD_CONNECT_DATA               'cdfA'
 #define TAG_AFD_DISCONNECT_DATA            'ddfA'
 
@@ -235,10 +236,40 @@ typedef struct _AFD_CONNECTION_COOKIE {
 extern LIST_ENTRY AfdConnectionCookieList;
 extern KSPIN_LOCK AfdConnectionCookieLock;
 
+/* The disconnect registration made on an address file, and how long it has
+   to stay made.
+
+   The registration is a property of the ADDRESS FILE, but the endpoints it
+   covers outlive the handle that created it: an accepted socket never binds,
+   so the only registration that covers it is the one the listener made, and
+   closing the listening handle must not stop a connection taken from it
+   being told about a reset. So the registration is refcounted and the
+   deregistration runs when the last user drops it, rather than when the
+   binding endpoint happens to be torn down.
+
+   Who owns a reference: the endpoint that bound the address file owns the
+   first one, and every connection endpoint associated with that address file
+   owns one more, taken where the association is made. Who releases one: the
+   binding endpoint releases its own when it runs down, and each connection
+   releases its own where it is disassociated. The reference travels with the
+   connection when a queued connection is handed to the socket that accepts
+   it, because the whole object is copied across; it is moved, not copied, so
+   no extra reference is taken and none is released for the queue entry.
+
+   The registration holds its own reference on the address file object. That
+   is what lets the last release still call into the transport to clear the
+   handler: without it the object could already be gone by the time the last
+   connection is torn down. */
+typedef struct _AFD_DISCONNECT_REG {
+    PFILE_OBJECT AddressFile;
+    LONG RefCount;
+} AFD_DISCONNECT_REG, *PAFD_DISCONNECT_REG;
+
 typedef struct _AFD_TDI_OBJECT {
     PFILE_OBJECT Object;
     HANDLE Handle;
     PAFD_CONNECTION_COOKIE Cookie;
+    PAFD_DISCONNECT_REG DisconnectReg;
 } AFD_TDI_OBJECT, *PAFD_TDI_OBJECT;
 
 typedef struct _AFD_TDI_OBJECT_QELT {
@@ -366,6 +397,9 @@ typedef struct _AFD_FCB {
 /* bind.c */
 
 NTSTATUS WarmSocketForBind( PAFD_FCB FCB, ULONG ShareType, PHANDLE UserHandle );
+PAFD_DISCONNECT_REG AfdCreateDisconnectReg( PFILE_OBJECT AddressFile );
+VOID AfdReferenceDisconnectReg( PAFD_DISCONNECT_REG Reg );
+VOID AfdReleaseDisconnectReg( PAFD_DISCONNECT_REG Reg );
 NTSTATUS NTAPI
 AfdBindSocket(PDEVICE_OBJECT DeviceObject, PIRP Irp,
 	      PIO_STACK_LOCATION IrpSp);

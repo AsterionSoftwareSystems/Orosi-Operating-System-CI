@@ -47,8 +47,30 @@ NTSTATUS WarmSocketForBind( PAFD_FCB FCB, ULONG ShareType, PHANDLE UserHandle ) 
                                                   (PVOID)AfdDisconnectEvent,
                                                   (PVOID)FCB);
         if (!NT_SUCCESS(EventStatus))
+        {
+            /* Braced on purpose: AFD_DbgPrint expands to a bare if with no
+               do/while wrapper, so an unbraced arm here swallows the else. */
             AFD_DbgPrint(MIN_TRACE,("Could not ask for disconnect events: %x\n",
                                     EventStatus));
+        }
+        else
+        {
+            /* The registration now has to outlive this endpoint's handle, so
+               it gets an object of its own to be counted on. This endpoint
+               owns the first reference and releases it when it runs down. */
+            FCB->AddressFile.DisconnectReg =
+                AfdCreateDisconnectReg(FCB->AddressFile.Object);
+            if (!FCB->AddressFile.DisconnectReg)
+            {
+                /* Nothing can hold the registration open, so it must not be
+                   left made: clear it here rather than leave a handler
+                   pointing at an endpoint nothing is keeping alive. */
+                TdiSetEventHandler(FCB->AddressFile.Object,
+                                   TDI_EVENT_DISCONNECT,
+                                   NULL,
+                                   NULL);
+            }
+        }
     }
 
     /* Before the receive below starts, so that the address file can be closed on failure */

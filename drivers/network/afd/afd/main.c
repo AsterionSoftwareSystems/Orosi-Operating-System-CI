@@ -511,6 +511,56 @@ AfdCreateSocket(PDEVICE_OBJECT DeviceObject, PIRP Irp,
     return Status;
 }
 
+/* The disconnect registration's lifetime. See AFD_DISCONNECT_REG in afd.h
+   for who owns and who releases each reference. */
+PAFD_DISCONNECT_REG AfdCreateDisconnectReg( PFILE_OBJECT AddressFile )
+{
+    PAFD_DISCONNECT_REG Reg;
+
+    Reg = ExAllocatePoolWithTag(NonPagedPool,
+                                sizeof(AFD_DISCONNECT_REG),
+                                TAG_AFD_DISCONNECT_REG);
+    if (!Reg)
+        return NULL;
+
+    /* The registration keeps the address file alive itself, so that the last
+       release can still clear the handler on it. */
+    ObReferenceObject(AddressFile);
+    Reg->AddressFile = AddressFile;
+    Reg->RefCount = 1;
+    return Reg;
+}
+
+VOID AfdReferenceDisconnectReg( PAFD_DISCONNECT_REG Reg )
+{
+    if (!Reg)
+        return;
+
+    InterlockedIncrement(&Reg->RefCount);
+}
+
+VOID AfdReleaseDisconnectReg( PAFD_DISCONNECT_REG Reg )
+{
+    if (!Reg)
+        return;
+
+    if (InterlockedDecrement(&Reg->RefCount) != 0)
+        return;
+
+    /* Last one out. This is the guard that used to run in AfdRundownTdi when
+       the binding endpoint was torn down: stop asking for disconnect events
+       before anything they would be reported against can go away. It is the
+       same call, made at the point where nothing is left that the transport
+       could still be asked to report about. */
+    TdiSetEventHandler(Reg->AddressFile,
+                       TDI_EVENT_DISCONNECT,
+                       NULL,
+                       NULL);
+
+    ObDereferenceObject(Reg->AddressFile);
+    ExFreePoolWithTag(Reg, TAG_AFD_DISCONNECT_REG);
+}
+
 static VOID
 AfdRundownTdi(PAFD_FCB FCB, PFILE_OBJECT FileObject)
 {
@@ -570,6 +620,8 @@ AfdRundownTdi(PAFD_FCB FCB, PFILE_OBJECT FileObject)
 
         /* We have to close all pending connections or the listen won't get closed */
         TdiDisassociateAddressFile(Qelt->Object.Object);
+        AfdReleaseDisconnectReg(Qelt->Object.DisconnectReg);
+        Qelt->Object.DisconnectReg = NULL;
         ObDereferenceObject(Qelt->Object.Object);
         ZwClose(Qelt->Object.Handle);
 
@@ -595,21 +647,31 @@ AfdRundownTdi(PAFD_FCB FCB, PFILE_OBJECT FileObject)
     if( FCB->Connection.Object )
     {
         TdiDisassociateAddressFile(FCB->Connection.Object);
+        AfdReleaseDisconnectReg(FCB->Connection.DisconnectReg);
+        FCB->Connection.DisconnectReg = NULL;
         ObDereferenceObject(FCB->Connection.Object);
         FCB->Connection.Object = NULL;
     }
 
     if( FCB->AddressFile.Object )
     {
-        /* Stop asking for disconnect events before the FCB they would be
-           reported against goes away. The transport reads the registration
-           again when it delivers, so clearing it here is what makes a
-           disconnect that was already on its way harmless rather than a
-           call into freed memory. */
-        TdiSetEventHandler(FCB->AddressFile.Object,
-                           TDI_EVENT_DISCONNECT,
-                           NULL,
-                           NULL);
+        /* The guard that used to clear the handler here has MOVED to the
+           last release of the registration, in AfdReleaseDisconnectReg. It
+           has not been weakened: clearing it here stopped the transport
+           reporting to THIS endpoint, but it also stopped it reporting to
+           every connection taken from this address file, which is how an
+           accepted socket lost its only registration the moment the
+           listening handle closed.
+
+           A disconnect already on its way still cannot reach freed memory.
+           The handler is cleared only when nothing holds the registration,
+           so while any endpoint it covers is alive the handler stays made
+           and the indication is delivered against an endpoint that exists;
+           the endpoint it names is found through the cookie list, which is
+           compared and never followed, and is held across the report by its
+           own rundown protection. */
+        AfdReleaseDisconnectReg(FCB->AddressFile.DisconnectReg);
+        FCB->AddressFile.DisconnectReg = NULL;
 
         ObDereferenceObject(FCB->AddressFile.Object);
         FCB->AddressFile.Object = NULL;

@@ -5,11 +5,11 @@
 
 set(MDL_CACHE_SOURCE ${CMAKE_CURRENT_BINARY_DIR}/mdlcache-generated.c)
 add_custom_command(OUTPUT ${MDL_CACHE_SOURCE}
-    COMMAND ${CMAKE_COMMAND} -DNTMDL_SOURCE=${MMCC_KERNEL_ROOT}/mm/nt/ntmdl.c
+    COMMAND ${CMAKE_COMMAND} -DNTMDL_SOURCE=${MMCC_KERNEL_ROOT}/nvs/nt/ntmdl.c
             -DFIXTURE=${CMAKE_CURRENT_SOURCE_DIR}/mdlcache-fixture.c.in
             -DOUTPUT=${MDL_CACHE_SOURCE}
             -P ${CMAKE_CURRENT_SOURCE_DIR}/make-mdlcache.cmake
-    DEPENDS ${MMCC_KERNEL_ROOT}/mm/nt/ntmdl.c ${CMAKE_CURRENT_SOURCE_DIR}/mdlcache-fixture.c.in
+    DEPENDS ${MMCC_KERNEL_ROOT}/nvs/nt/ntmdl.c ${CMAKE_CURRENT_SOURCE_DIR}/mdlcache-fixture.c.in
             ${CMAKE_CURRENT_SOURCE_DIR}/make-mdlcache.cmake
     VERBATIM)
 add_executable(mm_mdlcache ${MDL_CACHE_SOURCE})

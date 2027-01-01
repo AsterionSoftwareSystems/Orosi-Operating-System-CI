@@ -85,7 +85,10 @@ TiNsiFillRw(
     Rw->admin_status = NET_IF_ADMIN_STATUS_UP;
     TiNsiCountedString(&Rw->alias, Row);
     TiNsiPhysicalAddress(&Rw->phys_addr, Row);
-    TiNsiCountedString(&Rw->name2, Row);
+    /* name2 is left as the zeroing above put it. Windows reads it as an
+     * empty counted string on every interface, a renamed adapter included,
+     * so the description that used to be copied here was a second answer to
+     * a question this row already answers in its alias. */
 }
 
 static VOID

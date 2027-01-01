@@ -38,6 +38,60 @@ static int TcpConnect(int Family, USHORT Port)
     return Error;
 }
 
+/* The endpoint mapper's own port. Measured on Windows 11 26100 in
+ * c23/golden/lane6-netutil/w11-netstat-q/w11-netstat-q.txt, which shows
+ *     TCP    0.0.0.0:135            0.0.0.0:0              LISTENING
+ *     TCP    [::]:135               [::]:0                 LISTENING
+ * so both families answer there. 135 is the port this very library maps the
+ * mapper to, in the well-known endpoint table in rpc_epmap.c, which is what
+ * makes a client's ncacn_ip_tcp lookup go there in the first place: a
+ * mapper that does not listen on it cannot answer one.
+ */
+#define EPMAPPER_PORT 135
+
+START_TEST(TcpEpmapper)
+{
+    RPC_WSTR Binding = NULL;
+    RPC_BINDING_HANDLE Handle = NULL;
+    RPC_STATUS Status;
+    WSADATA Wsa;
+    int Error;
+
+    ok(WSAStartup(MAKEWORD(2, 2), &Wsa) == 0, "WSAStartup failed\n");
+
+    /* What the artifact measures is that something accepts a connection
+       there, so that is checked the same way, on both families. */
+    Error = TcpConnect(AF_INET, EPMAPPER_PORT);
+    ok(Error == 0, "127.0.0.1:%u refused (%d)\n", EPMAPPER_PORT, Error);
+    Error = TcpConnect(AF_INET6, EPMAPPER_PORT);
+    ok(Error == 0, "::1:%u refused (%d)\n", EPMAPPER_PORT, Error);
+
+    /* And that what answers there speaks RPC, rather than being anything
+       that happens to hold the port. The endpoint mapper's own inquiry
+       calls cannot be used for this: RpcMgmtEpEltInqDone and
+       RpcMgmtEpEltInqNextW are stubs in this tree, so asking an RPC server
+       whether it is listening is the question that can actually be put. */
+    Status = RpcStringBindingComposeW(NULL, (RPC_WSTR)L"ncacn_ip_tcp",
+                                      (RPC_WSTR)L"127.0.0.1",
+                                      (RPC_WSTR)L"135", NULL, &Binding);
+    ok(Status == RPC_S_OK, "RpcStringBindingComposeW: %ld\n", Status);
+    if (Status != RPC_S_OK)
+        return;
+
+    Status = RpcBindingFromStringBindingW(Binding, &Handle);
+    ok(Status == RPC_S_OK, "RpcBindingFromStringBindingW: %ld\n", Status);
+    RpcStringFreeW(&Binding);
+    if (Status != RPC_S_OK)
+        return;
+
+    Status = RpcMgmtIsServerListening(Handle);
+    ok(Status == RPC_S_OK,
+       "no RPC server answered at 127.0.0.1:%u: %ld\n", EPMAPPER_PORT,
+       Status);
+
+    RpcBindingFree(&Handle);
+}
+
 START_TEST(TcpListen)
 {
     RPC_BINDING_VECTOR *Vector;

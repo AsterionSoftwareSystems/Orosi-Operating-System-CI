@@ -469,9 +469,65 @@ HRESULT WINAPI DwmExtendFrameIntoClientArea(HWND hwnd, const MARGINS* margins)
  */
 HRESULT WINAPI DwmGetColorizationColor(DWORD *colorization, BOOL *opaque_blend)
 {
-    FIXME("(%p, %p) stub\n", colorization, opaque_blend);
+    DWORD color, balance, size, type, alpha;
+    HKEY key;
+    LONG error;
+    double scale, luma, value;
+    DWORD result = 0;
+    int shift;
 
-    return E_NOTIMPL;
+    TRACE("(%p, %p)\n", colorization, opaque_blend);
+
+    /* Windows answers E_INVALIDARG and writes neither output. */
+    if (!colorization || !opaque_blend)
+        return E_INVALIDARG;
+
+    error = RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\DWM", 0, KEY_QUERY_VALUE, &key);
+    if (error)
+        return HRESULT_FROM_WIN32(error);
+
+    /*
+     * With ColorizationColor and ColorizationColorBalance both deleted, Windows answers file-not-found and
+     * writes neither output. UNMEASURED: only one of the two missing.
+     */
+    size = sizeof(color);
+    error = RegQueryValueExW(key, L"ColorizationColor", NULL, &type, (BYTE *)&color, &size);
+    if (!error && type == REG_DWORD)
+    {
+        size = sizeof(balance);
+        error = RegQueryValueExW(key, L"ColorizationColorBalance", NULL, &type, (BYTE *)&balance, &size);
+    }
+    RegCloseKey(key);
+    if (error || type != REG_DWORD)
+        return HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND);
+
+    *opaque_blend = TRUE;
+
+    /*
+     * Alpha is exact: the balance times 2.55, or 0x2b for a balance above 100 (measured at 103 and 120, the
+     * stored alpha is ignored). The channel constants are a least-squares fit to results measured on Windows 11
+     * 26100 (worst error 8); they are not exact, do not correct them by hand. The scale of 0.265 above 100 is a
+     * fit to three colours at balance 103. Windows also mixes in ColorizationAfterglow, which is not modelled.
+     */
+    if (balance > 100)
+    {
+        scale = 0.265;
+        alpha = 0x2b;
+    }
+    else
+    {
+        scale = balance / 100.0;
+        alpha = (DWORD)(balance * 2.55 + 0.5);
+    }
+    luma = (0.2126 * (BYTE)(color >> 16) + 0.7152 * (BYTE)(color >> 8) + 0.0722 * (BYTE)color) / 255.0;
+    for (shift = 0; shift <= 16; shift += 8)
+    {
+        value = (1.0412 * (BYTE)(color >> shift) + 0.0317 * 255.0 * luma) * scale;
+        value = value < 0.0 ? 0.0 : value > 255.0 ? 255.0 : value;
+        result |= (DWORD)(value + 0.5) << shift;
+    }
+    *colorization = result | alpha << 24;
+    return S_OK;
 }
 
 /**********************************************************************

@@ -224,6 +224,22 @@ static void test_ifinfo_vs_iphlpapi(void)
         FreeMibTable(table);
     }
 
+    /* name2 is empty on Windows. Measured on 11 26100 across six
+       interfaces: the NIC, its three filter interfaces, the kernel-debug
+       adapter and loopback all read Length 0 with every byte of the string
+       zero, before and after renaming the adapter. Whatever the field is
+       for, it is not a second copy of the description: filling it with one
+       is a divergence a caller could read either way. */
+    for (i = 0; i < IfCount; i++)
+    {
+        ok(rw[i].name2.Length == 0,
+           "luid %I64x: name2 has %u bytes, where Windows leaves it empty: %ls\n",
+           IfLuids[i].Value, rw[i].name2.Length, rw[i].name2.String);
+        ok(rw[i].name2.String[0] == 0,
+           "luid %I64x: name2 is empty but its string starts %04x\n",
+           IfLuids[i].Value, rw[i].name2.String[0]);
+    }
+
     for (i = 0; i < IfCount; i++)
     {
         NET_LUID luid;

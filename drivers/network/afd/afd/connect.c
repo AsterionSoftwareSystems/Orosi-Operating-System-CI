@@ -308,6 +308,36 @@ AfdRouteSourceAddress(
     FCB->ConnectedSourceAddress = Source.Ipv4.sin_addr.s_addr;
 }
 
+/* A cookie lives exactly as long as the connection it was made for, and it
+   is dropped wherever that connection is. Unlinking happens under the list
+   lock, which is the lock the indication's lookup runs under, so once the
+   cookie is out of the list no later indication can find it. One already past
+   that lookup holds the socket's rundown and is finished with the cookie
+   itself: it reads the cookie only under that same lock and uses the socket
+   afterwards. The block is therefore safe to free as soon as it is unlinked,
+   and the socket's own rundown wait is what covers the socket.
+
+   Paired with the disassociate at every site, because a connection dropped
+   without being accepted used to leave its cookie allocated AND listed, with
+   Fcb still naming a socket that was freed later: a leak on every re-warm,
+   and an indication that could take rundown on freed memory. */
+VOID AfdFreeConnectionCookie( PAFD_TDI_OBJECT Connection ) {
+    PAFD_CONNECTION_COOKIE Cookie = Connection->Cookie;
+    KIRQL OldIrql;
+
+    if( !Cookie )
+        return;
+
+    Connection->Cookie = NULL;
+
+    KeAcquireSpinLock( &AfdConnectionCookieLock, &OldIrql );
+    RemoveEntryList( &Cookie->ListEntry );
+    Cookie->Fcb = NULL;
+    KeReleaseSpinLock( &AfdConnectionCookieLock, OldIrql );
+
+    ExFreePoolWithTag( Cookie, TAG_AFD_CONNECTION_COOKIE );
+}
+
 VOID AfdCloseConnection( PAFD_FCB FCB ) {
     if( FCB->Connection.Object ) {
         TdiDisassociateAddressFile( FCB->Connection.Object );
@@ -316,6 +346,7 @@ VOID AfdCloseConnection( PAFD_FCB FCB ) {
         ObDereferenceObject( FCB->Connection.Object );
         FCB->Connection.Object = NULL;
     }
+    AfdFreeConnectionCookie( &FCB->Connection );
     if( FCB->Connection.Handle != INVALID_HANDLE_VALUE ) {
         ZwClose( FCB->Connection.Handle );
         FCB->Connection.Handle = INVALID_HANDLE_VALUE;
@@ -323,7 +354,7 @@ VOID AfdCloseConnection( PAFD_FCB FCB ) {
 }
 
 NTSTATUS
-WarmSocketForConnection(PAFD_FCB FCB) {
+WarmSocketForConnection(PAFD_FCB FCB, BOOLEAN FcbOwnsConnection) {
     NTSTATUS Status;
     PAFD_CONNECTION_COOKIE Cookie;
     KIRQL OldIrql;
@@ -342,13 +373,19 @@ WarmSocketForConnection(PAFD_FCB FCB) {
     /* The endpoint is told to hand this back with every indication it makes.
        It is not the socket itself: a listener opens the endpoint, and the
        socket that ends up owning it is whichever one accepts it later, which
-       cannot be known here. */
+       cannot be known here. So it names a socket only when the caller is
+       that socket - an outbound connect owns what it opens. A listener does
+       not: its connection is queued for whichever accept takes it, and until
+       one does the cookie names nobody, so an indication arriving in that
+       window finds no socket to act on and is dropped. Naming the listener
+       here instead is what let a reset on a queued connection be applied to
+       the listening socket. */
     Cookie = ExAllocatePoolWithTag(NonPagedPool, sizeof(*Cookie),
                                    TAG_AFD_CONNECTION_COOKIE);
     if (!Cookie)
         return STATUS_NO_MEMORY;
 
-    Cookie->Fcb = FCB;
+    Cookie->Fcb = FcbOwnsConnection ? FCB : NULL;
 
     KeAcquireSpinLock(&AfdConnectionCookieLock, &OldIrql);
     InsertTailList(&AfdConnectionCookieList, &Cookie->ListEntry);
@@ -839,7 +876,7 @@ AfdStreamSocketConnect(PDEVICE_OBJECT DeviceObject, PIRP Irp,
             break;
         }
 
-        Status = WarmSocketForConnection( FCB );
+        Status = WarmSocketForConnection( FCB, TRUE );
 
         if( !NT_SUCCESS(Status) )
             break;
@@ -1002,7 +1039,7 @@ AfdStreamSocketSuperConnect(
             break;
         }
 
-        Status = WarmSocketForConnection(FCB);
+        Status = WarmSocketForConnection(FCB, TRUE);
         if (!NT_SUCCESS(Status))
             break;
 

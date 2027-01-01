@@ -408,7 +408,8 @@ AfdBindSocket(PDEVICE_OBJECT DeviceObject, PIRP Irp,
 
 NTSTATUS MakeSocketIntoConnection( PAFD_FCB FCB );
 VOID AfdCloseConnection( PAFD_FCB FCB );
-NTSTATUS WarmSocketForConnection( PAFD_FCB FCB );
+VOID AfdFreeConnectionCookie( PAFD_TDI_OBJECT Connection );
+NTSTATUS WarmSocketForConnection( PAFD_FCB FCB, BOOLEAN FcbOwnsConnection );
 NTSTATUS NTAPI
 AfdStreamSocketConnect(PDEVICE_OBJECT DeviceObject, PIRP Irp,
                        PIO_STACK_LOCATION IrpSp);

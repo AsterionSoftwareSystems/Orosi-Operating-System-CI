@@ -622,6 +622,7 @@ AfdRundownTdi(PAFD_FCB FCB, PFILE_OBJECT FileObject)
         TdiDisassociateAddressFile(Qelt->Object.Object);
         AfdReleaseDisconnectReg(Qelt->Object.DisconnectReg);
         Qelt->Object.DisconnectReg = NULL;
+        AfdFreeConnectionCookie(&Qelt->Object);
         ObDereferenceObject(Qelt->Object.Object);
         ZwClose(Qelt->Object.Handle);
 
@@ -649,6 +650,7 @@ AfdRundownTdi(PAFD_FCB FCB, PFILE_OBJECT FileObject)
         TdiDisassociateAddressFile(FCB->Connection.Object);
         AfdReleaseDisconnectReg(FCB->Connection.DisconnectReg);
         FCB->Connection.DisconnectReg = NULL;
+        AfdFreeConnectionCookie(&FCB->Connection);
         ObDereferenceObject(FCB->Connection.Object);
         FCB->Connection.Object = NULL;
     }
@@ -967,33 +969,21 @@ AfdInitializeOrphans(VOID)
 static VOID
 AfdDestroyEndpoint(PAFD_FCB FCB, PFILE_OBJECT FileObject)
 {
-    PAFD_CONNECTION_COOKIE Cookie;
-    KIRQL OldIrql;
-
     /* Stops the transport reaching this socket: the registration goes with the
        address file here. */
     AfdRundownTdi(FCB, FileObject);
 
     /* Take the cookie out of the list before anything is freed, so an
        indication arriving from here on fails its lookup and goes no further,
-       and then wait for any indication already past that lookup to finish.
-       Only then can either the cookie or this block be freed: the cookie is
-       freed second because the indication reads it to reach the socket. */
-    Cookie = FCB->Connection.Cookie;
-    FCB->Connection.Cookie = NULL;
-
-    if (Cookie != NULL)
-    {
-        KeAcquireSpinLock(&AfdConnectionCookieLock, &OldIrql);
-        RemoveEntryList(&Cookie->ListEntry);
-        Cookie->Fcb = NULL;
-        KeReleaseSpinLock(&AfdConnectionCookieLock, OldIrql);
-    }
+       and then wait for any indication already past that lookup to finish
+       before this block goes. The cookie itself is unlinked and freed in one
+       step, by the same helper every other drop site uses: it is read only
+       under the list lock, so being out of the list is already enough. The
+       rundown wait below is for the socket, which an indication does go on
+       using after it lets that lock go. */
+    AfdFreeConnectionCookie(&FCB->Connection);
 
     ExWaitForRundownProtectionRelease(&FCB->DisconnectRundown);
-
-    if (Cookie != NULL)
-        ExFreePoolWithTag(Cookie, TAG_AFD_CONNECTION_COOKIE);
 
     if( FCB->EventSelect )
         ObDereferenceObject( FCB->EventSelect );

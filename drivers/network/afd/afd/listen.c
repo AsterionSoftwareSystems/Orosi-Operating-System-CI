@@ -72,6 +72,7 @@ static NTSTATUS TakeConnection( PAFD_FCB FCB, PAFD_TDI_OBJECT_QELT Qelt ) {
         TdiDisassociateAddressFile( FCB->Connection.Object );
         AfdReleaseDisconnectReg( FCB->Connection.DisconnectReg );
         FCB->Connection.DisconnectReg = NULL;
+        AfdFreeConnectionCookie( &FCB->Connection );
         ObDereferenceObject( FCB->Connection.Object );
         FCB->Connection.Object = NULL;
         ZwClose( FCB->Connection.Handle );
@@ -390,10 +391,17 @@ static NTSTATUS NTAPI ListenComplete( PDEVICE_OBJECT DeviceObject,
         TdiDisassociateAddressFile( FCB->Connection.Object );
         AfdReleaseDisconnectReg( FCB->Connection.DisconnectReg );
         FCB->Connection.DisconnectReg = NULL;
+        AfdFreeConnectionCookie( &FCB->Connection );
         ObDereferenceObject( FCB->Connection.Object );
         ZwClose( FCB->Connection.Handle );
     }
     FCB->Connection.Object = NULL;
+    /* The queue entry copied the connection, cookie included, so the cookie
+       is the queue's to drop now. Leaving this endpoint naming it let a
+       re-arm that failed before replacing it keep a pointer to a cookie the
+       queue owns, which the listener's teardown would then unlink and free
+       out from under the queue entry or the socket that accepted it. */
+    FCB->Connection.Cookie = NULL;
     /* The queue owns the reference now, so this endpoint must stop naming
        it. Nothing releases through a cleared connection today, because every
        release here is guarded by the object above, but leaving the pointer
@@ -417,7 +425,7 @@ static NTSTATUS NTAPI ListenComplete( PDEVICE_OBJECT DeviceObject,
     }
 
     /* Launch new accept socket */
-    Status = WarmSocketForConnection( FCB );
+    Status = WarmSocketForConnection( FCB, FALSE );
 
     if (NT_SUCCESS(Status))
     {
@@ -484,7 +492,7 @@ NTSTATUS AfdListenSocket( PDEVICE_OBJECT DeviceObject, PIRP Irp,
 
     AFD_DbgPrint(MID_TRACE,("ADDRESSFILE: %p\n", FCB->AddressFile.Handle));
 
-    Status = WarmSocketForConnection( FCB );
+    Status = WarmSocketForConnection( FCB, FALSE );
 
     AFD_DbgPrint(MID_TRACE,("Status from warmsocket %x\n", Status));
 
@@ -535,6 +543,7 @@ NTSTATUS AfdListenSocket( PDEVICE_OBJECT DeviceObject, PIRP Irp,
         TdiDisassociateAddressFile(FCB->Connection.Object);
         AfdReleaseDisconnectReg(FCB->Connection.DisconnectReg);
         FCB->Connection.DisconnectReg = NULL;
+        AfdFreeConnectionCookie(&FCB->Connection);
         ObDereferenceObject(FCB->Connection.Object);
         FCB->Connection.Object = NULL;
         ZwClose(FCB->Connection.Handle);
@@ -829,6 +838,7 @@ NTSTATUS AfdDeferAccept( PDEVICE_OBJECT DeviceObject, PIRP Irp,
             TdiDisassociateAddressFile( Qelt->Object.Object );
             AfdReleaseDisconnectReg( Qelt->Object.DisconnectReg );
             Qelt->Object.DisconnectReg = NULL;
+            AfdFreeConnectionCookie( &Qelt->Object );
             ObDereferenceObject( Qelt->Object.Object );
             ZwClose( Qelt->Object.Handle );
             AfdFreeQueuedConnection( Qelt );

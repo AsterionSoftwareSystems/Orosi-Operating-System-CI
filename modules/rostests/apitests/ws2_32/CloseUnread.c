@@ -1126,6 +1126,130 @@ test_a_reset_while_queued_leaves_the_listener_alone(VOID)
     closesocket(Listener);
 }
 
+/* A reset must not follow the pool to the next connection.
+
+   What the transport hands back with an indication used to be the cookie's
+   address, and an indication can be queued from one thread and run from a
+   work item, so it can outlive the connection it was about. Once a dropped
+   connection frees its cookie, the next one is the same size and tag and is
+   likely to be allocated at the same address, so a stale reset could be
+   applied to whoever took that place. This walks the ordinary sequence that
+   makes it happen - a connection resets, the application closes it, and opens
+   another - and checks that the new connection is not told about the old
+   one's reset.
+
+   It is a probabilistic case, not a deterministic one: it needs the freed
+   block to come back AND the indication to run in that window. It is run many
+   times for that reason. If a run reports zero misdeliveries that is evidence
+   and not proof, which is why the count is traced rather than only asserted. */
+static VOID
+test_a_reset_does_not_follow_the_pool(VOID)
+{
+    static const int Iterations = 200;
+    static const int Payload = 64;
+    char Buffer[64];
+    SOCKET ClientA, ServerA, ClientB, ServerB, Listener, Queued;
+    struct sockaddr_in Address;
+    struct linger Hard;
+    USHORT Port = 0;
+    int Misdeliveries = 0;
+    int Short = 0;
+    int Ran = 0;
+    int ListenerRounds = 0;
+    int i;
+    int Got;
+
+    Hard.l_onoff = 1;
+    Hard.l_linger = 0;
+
+    for (i = 0; i < Iterations; i++)
+    {
+        if (!MakePair(&ClientA, &ServerA))
+            break;
+
+        /* The peer resets, and the application does what applications do with
+           a reset connection: closes it at once. That frees the cookie. */
+        setsockopt(ClientA, SOL_SOCKET, SO_LINGER, (char *)&Hard, sizeof(Hard));
+        closesocket(ClientA);
+        closesocket(ServerA);
+
+        /* And then opens another, which may well land on the same block. */
+        if (!MakePair(&ClientB, &ServerB))
+            break;
+
+        Ran++;
+
+        if (send(ClientB, Buffer, Payload, 0) == Payload)
+        {
+            Got = recv(ServerB, Buffer, Payload, 0);
+            if (Got < 0 && WSAGetLastError() == WSAECONNRESET)
+                Misdeliveries++;
+            else if (Got != Payload)
+                Short++;
+        }
+
+        closesocket(ClientB);
+        closesocket(ServerB);
+    }
+
+    /* The same shape with the connection reset while it is still QUEUED, and
+       the listener closed immediately afterwards, which is the work-item
+       window for a connection that was never accepted. */
+    for (i = 0; i < Iterations; i++)
+    {
+        Listener = MakeListener(&Port);
+        if (Listener == INVALID_SOCKET)
+            break;
+
+        ZeroMemory(&Address, sizeof(Address));
+        Address.sin_family = AF_INET;
+        Address.sin_addr.s_addr = inet_addr("127.0.0.1");
+        Address.sin_port = Port;
+
+        Queued = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+        if (Queued == INVALID_SOCKET)
+        {
+            closesocket(Listener);
+            break;
+        }
+
+        if (!connect(Queued, (struct sockaddr *)&Address, sizeof(Address)))
+        {
+            setsockopt(Queued, SOL_SOCKET, SO_LINGER, (char *)&Hard,
+                       sizeof(Hard));
+            closesocket(Queued);
+            closesocket(Listener);
+            ListenerRounds++;
+        }
+        else
+        {
+            closesocket(Queued);
+            closesocket(Listener);
+            break;
+        }
+    }
+
+    trace("pool-reuse: %d reset-then-reopen rounds, %d misdeliveries, "
+          "%d short reads; %d queued-reset-then-close-listener rounds" ESCNL,
+          Ran, Misdeliveries, Short, ListenerRounds);
+
+    ok(Misdeliveries == 0,
+       "%d of %d fresh connections were told about the PREVIOUS connection's "
+       "reset; a reset belongs to the connection it happened on and must not "
+       "follow the pool to the next one" ESCNL, Misdeliveries, Ran);
+
+    ok(Short == 0,
+       "%d of %d fresh connections lost data without reporting a reset, "
+       "which is the same fault arriving quietly" ESCNL, Short, Ran);
+
+    /* A run that did not actually exercise the window proves nothing, so say
+       so rather than let two passing counts look like coverage. */
+    ok(Ran >= Iterations / 2 && ListenerRounds >= Iterations / 2,
+       "only %d of %d reopen rounds and %d of %d listener rounds ran, so this "
+       "case did not exercise the window it exists for" ESCNL,
+       Ran, Iterations, ListenerRounds, Iterations);
+}
+
 START_TEST(CloseUnread)
 {
     WSADATA Data;
@@ -1146,6 +1270,7 @@ START_TEST(CloseUnread)
     test_reset_arrives_after_the_handle_is_gone();
     test_a_reset_reaches_a_connection_whose_listener_closed();
     test_a_reset_while_queued_leaves_the_listener_alone();
+    test_a_reset_does_not_follow_the_pool();
 
     /* Winsock is deliberately not shut down, and this is a worked-out
        decision rather than an omission.

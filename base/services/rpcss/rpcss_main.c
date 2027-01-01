@@ -627,16 +627,28 @@ static RPC_STATUS RPCSS_Initialize(void)
     static unsigned short epm_endpoint[] = L"\\pipe\\epmapper";
     static unsigned short epm_protseq_lrpc[] = L"ncalrpc";
     static unsigned short epm_endpoint_lrpc[] = L"epmapper";
+#ifdef __REACTOS__
+    static unsigned short epm_protseq_tcp[] = L"ncacn_ip_tcp";
+    static unsigned short epm_endpoint_tcp[] = L"135";
+#endif
     static unsigned short irpcss_protseq[] = IRPCSS_PROTSEQ;
     static unsigned short irpcss_endpoint[] = IRPCSS_ENDPOINT;
     static const struct protseq_map
     {
         unsigned short *protseq;
         unsigned short *endpoint;
+        BOOL optional;
     } protseqs[] =
     {
         { epm_protseq, epm_endpoint },
         { epm_protseq_lrpc, epm_endpoint_lrpc },
+#ifdef __REACTOS__
+        /* The endpoint mapper's own well-known port. A machine with no TCP
+         * stack, or one where something else already holds 135, still has a
+         * working local RPC, so this one not coming up is not a reason to
+         * leave the machine without an endpoint mapper at all. */
+        { epm_protseq_tcp, epm_endpoint_tcp, TRUE },
+#endif
         { irot_protseq, irot_endpoint },
         { irpcss_protseq, irpcss_endpoint },
     };
@@ -673,6 +685,14 @@ static RPC_STATUS RPCSS_Initialize(void)
 #ifdef __REACTOS__
         status = RpcServerUseProtseqEpW(protseqs[i].protseq, RPC_C_PROTSEQ_MAX_REQS_DEFAULT, protseqs[i].endpoint,
                 protseqs[i].endpoint == irpcss_endpoint || protseqs[i].endpoint == irot_endpoint ? low_sd : NULL);
+        if (status != RPC_S_OK && protseqs[i].optional)
+        {
+            WINE_ERR("%s on %s did not come up: %ld\n",
+                     wine_dbgstr_w(protseqs[i].protseq),
+                     wine_dbgstr_w(protseqs[i].endpoint), status);
+            status = RPC_S_OK;
+            continue;
+        }
 #else
         status = RpcServerUseProtseqEpW(protseqs[i].protseq, RPC_C_PROTSEQ_MAX_REQS_DEFAULT,
                 protseqs[i].endpoint, NULL);

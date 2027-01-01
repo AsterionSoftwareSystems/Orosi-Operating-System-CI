@@ -155,6 +155,16 @@ TestTableRange(VOID)
     CHECK(HalpAcpiCheckTable(BigTable, sizeof(BigTable), &Check) == HalpAcpiAccepted);
     CHECK(HalpAcpiCheckTable(BigTable, Available, &Check) == HalpAcpiBadLength);
     CHECK(Check.Length == 0x10000);
+
+    /* With no firmware range for it (phase 1 has no loader block) a table is
+       judged at its own length: one longer than the two header pages is
+       returned, not faulted. Only a real range may bound it */
+    CHECK(HalpAcpiTableBound(0, 0x3000) == 0x3000);
+    CHECK(HalpAcpiTableBound(0x1000, 0x3000) == 0x1000);
+    CHECK(HalpAcpiCheckTable(BigTable, HalpAcpiTableBound(0, sizeof(BigTable)), &Check) ==
+          HalpAcpiAccepted);
+    CHECK(HalpAcpiCheckTable(BigTable, HalpAcpiTableBound(0x1000, sizeof(BigTable)), &Check) ==
+          HalpAcpiBadLength);
 }
 
 static

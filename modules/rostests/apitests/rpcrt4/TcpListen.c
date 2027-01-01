@@ -51,9 +51,6 @@ static int TcpConnect(int Family, USHORT Port)
 
 START_TEST(TcpEpmapper)
 {
-    RPC_WSTR Binding = NULL;
-    RPC_BINDING_HANDLE Handle = NULL;
-    RPC_STATUS Status;
     WSADATA Wsa;
     int Error;
 
@@ -66,30 +63,14 @@ START_TEST(TcpEpmapper)
     Error = TcpConnect(AF_INET6, EPMAPPER_PORT);
     ok(Error == 0, "::1:%u refused (%d)\n", EPMAPPER_PORT, Error);
 
-    /* And that what answers there speaks RPC, rather than being anything
-       that happens to hold the port. The endpoint mapper's own inquiry
-       calls cannot be used for this: RpcMgmtEpEltInqDone and
-       RpcMgmtEpEltInqNextW are stubs in this tree, so asking an RPC server
-       whether it is listening is the question that can actually be put. */
-    Status = RpcStringBindingComposeW(NULL, (RPC_WSTR)L"ncacn_ip_tcp",
-                                      (RPC_WSTR)L"127.0.0.1",
-                                      (RPC_WSTR)L"135", NULL, &Binding);
-    ok(Status == RPC_S_OK, "RpcStringBindingComposeW: %ld\n", Status);
-    if (Status != RPC_S_OK)
-        return;
-
-    Status = RpcBindingFromStringBindingW(Binding, &Handle);
-    ok(Status == RPC_S_OK, "RpcBindingFromStringBindingW: %ld\n", Status);
-    RpcStringFreeW(&Binding);
-    if (Status != RPC_S_OK)
-        return;
-
-    Status = RpcMgmtIsServerListening(Handle);
-    ok(Status == RPC_S_OK,
-       "no RPC server answered at 127.0.0.1:%u: %ld\n", EPMAPPER_PORT,
-       Status);
-
-    RpcBindingFree(&Handle);
+    /* Asking what answers there whether it is an RPC server would say more
+       than a connection does, and it cannot be asked on this transport:
+       rpcrt4_conn_tcp_is_server_listening is a FIXME that returns
+       RPC_S_ACCESS_DENIED whatever the state of the port, so the answer is
+       the same with the mapper up and with nothing there at all. The
+       mapper's own inquiry calls are no better, RpcMgmtEpEltInqDone and
+       RpcMgmtEpEltInqNextW being stubs. What the capture measures is that
+       the port accepts connections, and that is what is checked above. */
 }
 
 START_TEST(TcpListen)

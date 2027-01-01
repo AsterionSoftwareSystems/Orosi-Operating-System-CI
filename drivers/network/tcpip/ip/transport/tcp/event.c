@@ -183,7 +183,7 @@ FlushAllQueues(PCONNECTION_ENDPOINT Connection, NTSTATUS Status)
    this one, so it must not be called with a transport lock held: a client such
    as AFD takes its own per-socket lock in the handler, while its ordinary
    paths take that same lock and then call down into the transport, so calling
-   it inline inverts the order. Measured: doing so bugchecks 0x133 during boot.
+   it inline inverts the order, which deadlocks the two against each other.
 
    The address file is referenced for the life of the indication and the
    registration is read again when the worker runs, rather than trusted from

@@ -559,6 +559,16 @@ jobs:
             ninja -C "$OUT" "$t"
           fi
         done
+        # netcxloop is the test-only NetAdapterCx client under drivers/network/tests, outside
+        # modules/rostests/all, so the line above never built it. Without it no image in this
+        # series has ANY NetAdapterCx client, netadaptercx.sys therefore never loads, and every
+        # NetioPktMonNmr run reports "0 tests executed, 1 skipped" instead of a result. The
+        # `-t targets` guard also covers i386, where netcxloop is deliberately not defined.
+        for t in netcxloop netcxloop23 wifiloop netcxtest; do
+          if ninja -C "$OUT" -t targets all | grep -q "^$t:"; then
+            ninja -C "$OUT" "$t"
+          fi
+        done
 
     - name: Collect the kmtests binaries
       # kmtest.exe + kmtest_drv.sys (and the standalone test drivers) for a lab
@@ -568,6 +578,14 @@ jobs:
         OUT=${{steps.configure.outputs.outdir}}
         mkdir -p kmtests-out
         find "$OUT/modules/rostests/kmtests" -type f \( -name '*.exe' -o -name '*.sys' -o -name '*.dll' -o -name '*.inf' \) -exec cp -v {} kmtests-out/ \;
+        # netcxloop builds outside modules/rostests, so the find above cannot see it. Ship it in
+        # this artifact: a NetAdapterCx test needs a NetAdapterCx client present to test against.
+        NETCX="$OUT/drivers/network/tests/netcxloop"
+        if [ -d "$NETCX" ]; then
+          find "$NETCX" -type f \( -name 'netcxloop*.sys' -o -name 'wifiloop.sys' -o -name '*.inf' -o -name 'netcxtest.exe' \) -exec cp -v {} kmtests-out/ \;
+        else
+          echo "netcxloop build dir absent (expected on i386, where netcxloop is not built)"
+        fi
         # Bugcheck Phase I test pair (crash driver + controller) for the VM milestone.
         cp -v "$OUT/modules/rostests/drivers/crashtest/crashtest.sys" "$OUT/modules/rostests/drivers/crashtest/crashctl.exe" kmtests-out/
         ls -l kmtests-out

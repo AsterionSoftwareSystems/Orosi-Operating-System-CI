@@ -18,4 +18,10 @@ target_include_directories(wifiloop PRIVATE ${REACTOS_SOURCE_DIR}/sdk/include/dd
 target_compile_definitions(wifiloop PRIVATE NETCXLOOP_WIFI WIFI_VERSION_MAJOR=1 WIFI_VERSION_MINOR=2)
 target_link_libraries(wifiloop wificxstub)
 
+# netcxtest installs these two INFs and looks for them in its own directory, but nothing
+# copied them out of the source tree, so a build output on its own could never install the
+# adapter. Same convention as the kmtests INFs.
+configure_file(netcxloop.inf netcxloop.inf COPYONLY)
+configure_file(wifiloop.inf wifiloop.inf COPYONLY)
+
 add_subdirectory(test)

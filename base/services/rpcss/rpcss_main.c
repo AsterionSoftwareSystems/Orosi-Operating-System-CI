@@ -619,6 +619,56 @@ static PSECURITY_DESCRIPTOR rpcss_low_label_sd(void)
 }
 #endif
 
+#ifdef __REACTOS__
+/* Offer the endpoint mapper on its own well-known port, once the transport
+ * that carries it exists.
+ *
+ * This service is up before the network is. Asked for ncacn_ip_tcp at that
+ * point, the runtime answers RPC_S_CANT_CREATE_ENDPOINT, which is not a
+ * refusal of the port but a statement that there is nothing yet to open it
+ * on: the same request succeeds a moment later, which is why an ordinary
+ * program can bind a TCP endpoint of its own long after boot. So the first
+ * answer is not taken as the final one.
+ *
+ * A port genuinely unavailable, held by something else, is a different
+ * answer and is reported once and left alone. The machine keeps a working
+ * endpoint mapper over named pipes and local RPC either way, which is why
+ * none of this is allowed to stop the service from starting.
+ */
+static DWORD WINAPI RPCSS_TcpEndpointThread(LPVOID Unused)
+{
+    static unsigned short protseq[] = L"ncacn_ip_tcp";
+    static unsigned short endpoint[] = L"135";
+    unsigned int Try;
+
+    for (Try = 0; Try < 120; ++Try)
+    {
+        RPC_STATUS status = RpcServerUseProtseqEpW(protseq,
+                RPC_C_PROTSEQ_MAX_REQS_DEFAULT, endpoint, NULL);
+
+        if (status == RPC_S_OK)
+        {
+            WINE_TRACE("the endpoint mapper is on %s after %u attempt(s)\n",
+                       wine_dbgstr_w(endpoint), Try + 1);
+            return 0;
+        }
+
+        if (status != RPC_S_CANT_CREATE_ENDPOINT)
+        {
+            WINE_ERR("the endpoint mapper cannot have %s: %ld\n",
+                     wine_dbgstr_w(endpoint), status);
+            return 0;
+        }
+
+        Sleep(1000);
+    }
+
+    WINE_ERR("the endpoint mapper never came up on %s\n",
+             wine_dbgstr_w(endpoint));
+    return 0;
+}
+#endif
+
 static RPC_STATUS RPCSS_Initialize(void)
 {
     static unsigned short irot_protseq[] = IROT_PROTSEQ;
@@ -627,28 +677,16 @@ static RPC_STATUS RPCSS_Initialize(void)
     static unsigned short epm_endpoint[] = L"\\pipe\\epmapper";
     static unsigned short epm_protseq_lrpc[] = L"ncalrpc";
     static unsigned short epm_endpoint_lrpc[] = L"epmapper";
-#ifdef __REACTOS__
-    static unsigned short epm_protseq_tcp[] = L"ncacn_ip_tcp";
-    static unsigned short epm_endpoint_tcp[] = L"135";
-#endif
     static unsigned short irpcss_protseq[] = IRPCSS_PROTSEQ;
     static unsigned short irpcss_endpoint[] = IRPCSS_ENDPOINT;
     static const struct protseq_map
     {
         unsigned short *protseq;
         unsigned short *endpoint;
-        BOOL optional;
     } protseqs[] =
     {
         { epm_protseq, epm_endpoint },
         { epm_protseq_lrpc, epm_endpoint_lrpc },
-#ifdef __REACTOS__
-        /* The endpoint mapper's own well-known port. A machine with no TCP
-         * stack, or one where something else already holds 135, still has a
-         * working local RPC, so this one not coming up is not a reason to
-         * leave the machine without an endpoint mapper at all. */
-        { epm_protseq_tcp, epm_endpoint_tcp, TRUE },
-#endif
         { irot_protseq, irot_endpoint },
         { irpcss_protseq, irpcss_endpoint },
     };
@@ -685,14 +723,6 @@ static RPC_STATUS RPCSS_Initialize(void)
 #ifdef __REACTOS__
         status = RpcServerUseProtseqEpW(protseqs[i].protseq, RPC_C_PROTSEQ_MAX_REQS_DEFAULT, protseqs[i].endpoint,
                 protseqs[i].endpoint == irpcss_endpoint || protseqs[i].endpoint == irot_endpoint ? low_sd : NULL);
-        if (status != RPC_S_OK && protseqs[i].optional)
-        {
-            WINE_ERR("%s on %s did not come up: %ld\n",
-                     wine_dbgstr_w(protseqs[i].protseq),
-                     wine_dbgstr_w(protseqs[i].endpoint), status);
-            status = RPC_S_OK;
-            continue;
-        }
 #else
         status = RpcServerUseProtseqEpW(protseqs[i].protseq, RPC_C_PROTSEQ_MAX_REQS_DEFAULT,
                 protseqs[i].endpoint, NULL);
@@ -704,6 +734,20 @@ static RPC_STATUS RPCSS_Initialize(void)
     status = RpcServerListen(1, RPC_C_LISTEN_MAX_CALLS_DEFAULT, TRUE);
     if (status != RPC_S_OK)
         goto fail;
+
+#ifdef __REACTOS__
+    /* Started after the server is listening, because a protocol sequence
+     * added later joins a server that is already up, and because nothing
+     * below this point should wait on the network. */
+    {
+        HANDLE Thread = CreateThread(NULL, 0, RPCSS_TcpEndpointThread, NULL, 0, NULL);
+
+        if (Thread)
+            CloseHandle(Thread);
+        else
+            WINE_ERR("no thread for the endpoint mapper's TCP port: %lu\n", GetLastError());
+    }
+#endif
 
     return RPC_S_OK;
 

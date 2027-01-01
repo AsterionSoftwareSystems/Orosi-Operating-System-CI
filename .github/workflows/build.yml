@@ -559,6 +559,13 @@ jobs:
             ninja -C "$OUT" "$t"
           fi
         done
+        # netcxloop, the test-only NetAdapterCx client, is under drivers/network/tests, outside
+        # modules/rostests/all; without it netadaptercx.sys has no client and never loads.
+        for t in netcxloop netcxloop23 wifiloop netcxtest; do
+          if ninja -C "$OUT" -t targets all | grep -q "^$t:"; then
+            ninja -C "$OUT" "$t"
+          fi
+        done
 
     - name: Collect the kmtests binaries
       # kmtest.exe + kmtest_drv.sys (and the standalone test drivers) for a lab
@@ -568,6 +575,17 @@ jobs:
         OUT=${{steps.configure.outputs.outdir}}
         mkdir -p kmtests-out
         find "$OUT/modules/rostests/kmtests" -type f \( -name '*.exe' -o -name '*.sys' -o -name '*.dll' -o -name '*.inf' \) -exec cp -v {} kmtests-out/ \;
+        # netcxloop builds outside modules/rostests, so the find above cannot see it; ship it
+        # here, because a NetAdapterCx test needs a client present to test against.
+        NETCX="$OUT/drivers/network/tests/netcxloop"
+        if [ -d "$NETCX" ]; then
+          find "$NETCX" -type f \( -name 'netcxloop*.sys' -o -name 'wifiloop.sys' -o -name '*.inf' -o -name 'netcxtest.exe' \) -exec cp -v {} kmtests-out/ \;
+        fi
+        # Outside the guard on purpose: this job is amd64-only, so an absent build directory is
+        # the failure, not an architecture difference, and a check inside it could never fire.
+        for f in netcxloop.sys netcxloop.inf netcxtest.exe; do
+          [ -s "kmtests-out/$f" ] || { echo "netcxloop collection produced no $f"; exit 1; }
+        done
         # Bugcheck Phase I test pair (crash driver + controller) for the VM milestone.
         cp -v "$OUT/modules/rostests/drivers/crashtest/crashtest.sys" "$OUT/modules/rostests/drivers/crashtest/crashctl.exe" kmtests-out/
         ls -l kmtests-out

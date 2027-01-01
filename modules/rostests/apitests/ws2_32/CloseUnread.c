@@ -14,6 +14,7 @@
 #define PUSH_CAP    (32 * 1024 * 1024)
 #define CLOSE_WAIT  5000        /* a close that has not returned by now is hung */
 #define DRAIN_WAIT  10000
+#define RESET_WAIT  5000        /* a reset not reported by now was not reported */
 
 /* closesocket is called on its own thread so that a close which never returns
  * fails this case instead of stopping the run. The thread is left behind when
@@ -129,6 +130,55 @@ MakePair(SOCKET *ClientOut, SOCKET *ServerOut)
 
     *ClientOut = Client;
     *ServerOut = Server;
+    return TRUE;
+}
+
+/* As MakePair, but the listener is handed back instead of being closed, so a
+   case can decide for itself whether the listening socket is still open when
+   the connection it produced is reset. MakePair closes it immediately after
+   accept, which makes every other case in this file a listener-already-closed
+   case without ever saying so. */
+static BOOLEAN
+MakePairKeepingListener(SOCKET *ClientOut, SOCKET *ServerOut, SOCKET *ListenerOut)
+{
+    SOCKET Listener, Client, Server;
+    struct sockaddr_in Address;
+    USHORT Port = 0;
+
+    Listener = MakeListener(&Port);
+    if (Listener == INVALID_SOCKET)
+        return FALSE;
+
+    Client = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    if (Client == INVALID_SOCKET)
+    {
+        closesocket(Listener);
+        return FALSE;
+    }
+
+    ZeroMemory(&Address, sizeof(Address));
+    Address.sin_family = AF_INET;
+    Address.sin_addr.s_addr = inet_addr("127.0.0.1");
+    Address.sin_port = Port;
+
+    if (connect(Client, (struct sockaddr *)&Address, sizeof(Address)))
+    {
+        closesocket(Client);
+        closesocket(Listener);
+        return FALSE;
+    }
+
+    Server = accept(Listener, NULL, NULL);
+    if (Server == INVALID_SOCKET)
+    {
+        closesocket(Client);
+        closesocket(Listener);
+        return FALSE;
+    }
+
+    *ClientOut = Client;
+    *ServerOut = Server;
+    *ListenerOut = Listener;
     return TRUE;
 }
 
@@ -881,6 +931,92 @@ static void test_reset_arrives_after_the_handle_is_gone(void)
     closesocket(AfterServer);
 }
 
+/* Does an accepted connection still learn of a reset once the socket that
+   accepted it has been closed?
+
+   An accepted socket never binds, so it has no address file of its own: the
+   registration that asks the transport for disconnect events belongs to the
+   address file the LISTENER bound. If that registration is torn down when the
+   listening handle closes, then every connection taken from that listener
+   stops being told about a reset the moment the listener goes away - which is
+   the ordinary shape of a server, and is also what MakePair does to every
+   other case in this file.
+
+   So the two cases below differ in one step and one step only: whether the
+   listening socket is closed before the peer resets. Both then ask the same
+   question of the accepted socket, and both must answer it the same way. A
+   difference between them is not a timing artefact; it says the reporting is
+   tied to a handle that has nothing to do with the connection.
+
+   Nothing is pushed through the connection first, deliberately. What is being
+   measured here is whether the reset is REPORTED, not what it does to data
+   already queued, and keeping the path empty means the answer cannot be
+   confused with a discard policy. The receive timeout is what keeps a missing
+   report from hanging the run: a reset that is never reported shows up as
+   WSAETIMEDOUT, which is a different answer from the wrong error rather than
+   no answer at all. */
+static void CheckAResetIsReported(SOCKET Server, const char *Listening)
+{
+    DWORD Timeout = RESET_WAIT;
+    char One;
+    int Received, Error;
+
+    setsockopt(Server, SOL_SOCKET, SO_RCVTIMEO, (char *)&Timeout,
+               sizeof(Timeout));
+
+    Received = recv(Server, &One, 1, 0);
+    Error = (Received < 0) ? WSAGetLastError() : 0;
+
+    ok(Received < 0 && Error == WSAECONNRESET,
+       "with the listening socket %s, recv on the reset connection answered "
+       "%d with error %d; it must answer -1 with %d. %d means the reset was "
+       "never reported to this endpoint at all, and a graceful 0 means it was "
+       "reported as an orderly end instead of a reset" ESCNL,
+       Listening, Received, Error, (int)WSAECONNRESET, (int)WSAETIMEDOUT);
+}
+
+static void test_a_reset_reaches_a_connection_whose_listener_closed(void)
+{
+    SOCKET Client = INVALID_SOCKET, Server = INVALID_SOCKET;
+    SOCKET Listener = INVALID_SOCKET;
+
+    /* First, with the listener still open. This is the case that has a
+       registration covering it either way, so it says whether the rest of
+       the path works before the ordering is changed under it. */
+    if (!MakePairKeepingListener(&Client, &Server, &Listener))
+    {
+        skip("no loopback pair" ESCNL);
+        return;
+    }
+
+    SetLinger(Client, 1, 0);
+    closesocket(Client);
+
+    CheckAResetIsReported(Server, "still open");
+
+    closesocket(Server);
+    closesocket(Listener);
+
+    /* Then the same thing with the listener closed first. Only the order of
+       the two closes differs from the case above. */
+    Client = Server = Listener = INVALID_SOCKET;
+    if (!MakePairKeepingListener(&Client, &Server, &Listener))
+    {
+        skip("no loopback pair for the listener-closed case" ESCNL);
+        return;
+    }
+
+    closesocket(Listener);
+    Listener = INVALID_SOCKET;
+
+    SetLinger(Client, 1, 0);
+    closesocket(Client);
+
+    CheckAResetIsReported(Server, "already closed");
+
+    closesocket(Server);
+}
+
 START_TEST(CloseUnread)
 {
     WSADATA Data;
@@ -899,6 +1035,7 @@ START_TEST(CloseUnread)
     test_what_a_reset_reports_with_a_full_buffer();
     test_peer_sends_during_the_wait();
     test_reset_arrives_after_the_handle_is_gone();
+    test_a_reset_reaches_a_connection_whose_listener_closed();
 
     /* Winsock is deliberately not shut down, and this is a worked-out
        decision rather than an omission.

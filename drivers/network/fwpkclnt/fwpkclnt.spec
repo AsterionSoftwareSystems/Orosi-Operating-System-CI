@@ -177,10 +177,10 @@
 @ stub FwppvSwitchRuntimeStateSaveNotify
 @ stdcall FwpsAcquireClassifyHandle0(ptr long ptr) netio.FwpsAcquireClassifyHandle0
 @ stdcall FwpsAcquireWritableLayerDataPointer0(int64 int64 long ptr ptr) netio.FwpsAcquireWritableLayerDataPointer0
-@ stub FwpsAleEndpointCreateEnumHandle0
-@ stub FwpsAleEndpointDestroyEnumHandle0
-@ stub FwpsAleEndpointEnum0
-@ stub FwpsAleEndpointGetById0
+@ stdcall FwpsAleEndpointCreateEnumHandle0(ptr ptr ptr)
+@ stdcall FwpsAleEndpointDestroyEnumHandle0(ptr ptr)
+@ stdcall FwpsAleEndpointEnum0(ptr ptr long ptr ptr)
+@ stdcall FwpsAleEndpointGetById0(ptr int64 ptr)
 @ stdcall FwpsAleEndpointGetSecurityInfo0(ptr long ptr ptr ptr ptr ptr)
 @ stdcall FwpsAleEndpointSetSecurityInfo0(ptr long ptr ptr ptr ptr)
 @ stub FwpsAleExplicitCredentialsQuery0

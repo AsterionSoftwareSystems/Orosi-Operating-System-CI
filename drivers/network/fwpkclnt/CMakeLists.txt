@@ -4,6 +4,7 @@ spec2def(fwpkclnt.sys fwpkclnt.spec ADD_IMPORTLIB)
 add_library(fwpkclnt MODULE
     fwpkclnt.c
     provctx.c
+    ale.c
     security.c
     fwpkclnt.rc
     ${CMAKE_CURRENT_BINARY_DIR}/fwpkclnt_stubs.c

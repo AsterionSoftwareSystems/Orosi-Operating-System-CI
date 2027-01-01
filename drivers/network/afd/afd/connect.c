@@ -311,6 +311,8 @@ AfdRouteSourceAddress(
 VOID AfdCloseConnection( PAFD_FCB FCB ) {
     if( FCB->Connection.Object ) {
         TdiDisassociateAddressFile( FCB->Connection.Object );
+        AfdReleaseDisconnectReg( FCB->Connection.DisconnectReg );
+        FCB->Connection.DisconnectReg = NULL;
         ObDereferenceObject( FCB->Connection.Object );
         FCB->Connection.Object = NULL;
     }
@@ -370,7 +372,16 @@ WarmSocketForConnection(PAFD_FCB FCB) {
     if( NT_SUCCESS(Status) ) {
         Status = TdiAssociateAddressFile( FCB->AddressFile.Handle,
                                           FCB->Connection.Object );
-        if( !NT_SUCCESS(Status) )
+        if( NT_SUCCESS(Status) ) {
+            /* This connection is now covered by the address file's
+               registration, so it owns a reference to it until it is
+               disassociated. Taken here, where the association is made, so
+               that the two are paired in one place. */
+            if( FCB->AddressFile.DisconnectReg ) {
+                AfdReferenceDisconnectReg( FCB->AddressFile.DisconnectReg );
+                FCB->Connection.DisconnectReg = FCB->AddressFile.DisconnectReg;
+            }
+        } else
             AfdCloseConnection( FCB );
     }
 

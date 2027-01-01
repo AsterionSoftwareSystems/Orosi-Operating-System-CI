@@ -70,6 +70,8 @@ static NTSTATUS TakeConnection( PAFD_FCB FCB, PAFD_TDI_OBJECT_QELT Qelt ) {
             ExFreePoolWithTag( RemoteAddress, TAG_AFD_TRANSPORT_ADDRESS );
 
         TdiDisassociateAddressFile( FCB->Connection.Object );
+        AfdReleaseDisconnectReg( FCB->Connection.DisconnectReg );
+        FCB->Connection.DisconnectReg = NULL;
         ObDereferenceObject( FCB->Connection.Object );
         FCB->Connection.Object = NULL;
         ZwClose( FCB->Connection.Handle );
@@ -386,6 +388,8 @@ static NTSTATUS NTAPI ListenComplete( PDEVICE_OBJECT DeviceObject,
     /* The queue owns the connection now. One that cannot be queued is closed */
     if( !NT_SUCCESS(Status) ) {
         TdiDisassociateAddressFile( FCB->Connection.Object );
+        AfdReleaseDisconnectReg( FCB->Connection.DisconnectReg );
+        FCB->Connection.DisconnectReg = NULL;
         ObDereferenceObject( FCB->Connection.Object );
         ZwClose( FCB->Connection.Handle );
     }
@@ -523,6 +527,8 @@ NTSTATUS AfdListenSocket( PDEVICE_OBJECT DeviceObject, PIRP Irp,
         FCB->ListenIrp.ConnectionReturnInfo = NULL;
 
         TdiDisassociateAddressFile(FCB->Connection.Object);
+        AfdReleaseDisconnectReg(FCB->Connection.DisconnectReg);
+        FCB->Connection.DisconnectReg = NULL;
         ObDereferenceObject(FCB->Connection.Object);
         FCB->Connection.Object = NULL;
         ZwClose(FCB->Connection.Handle);
@@ -815,6 +821,8 @@ NTSTATUS AfdDeferAccept( PDEVICE_OBJECT DeviceObject, PIRP Irp,
         if( DeferData->RejectConnection ) {
             RemoveEntryList( &Qelt->ListEntry );
             TdiDisassociateAddressFile( Qelt->Object.Object );
+            AfdReleaseDisconnectReg( Qelt->Object.DisconnectReg );
+            Qelt->Object.DisconnectReg = NULL;
             ObDereferenceObject( Qelt->Object.Object );
             ZwClose( Qelt->Object.Handle );
             AfdFreeQueuedConnection( Qelt );

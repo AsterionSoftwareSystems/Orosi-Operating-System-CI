@@ -57,3 +57,41 @@ static inline void MiPfnFreePage(int *p,ULONG x) { (void)p;(void)x; }
 static inline ULONG MiBalanceMemory(MI_SYSTEM *s,MI_PROCESS_MANAGER *m) { (void)s;(void)m;return 0; }
 static inline void MiWakeBalanceSetManager(void) {}
 static inline void KeWaitForSingleObject(KEVENT *e,int r,int m,int a,LARGE_INTEGER *t) { (void)e;(void)r;(void)m;(void)a;(void)t; }
+typedef const wchar_t *PCWSTR;
+typedef void *HANDLE, *PSECURITY_DESCRIPTOR;
+typedef KEVENT *PKEVENT;
+typedef struct { int Revision; } ACL, *PACL;
+typedef struct { int Header; } ACE;
+typedef struct { int Revision; } SECURITY_DESCRIPTOR;
+typedef struct { int Length; } UNICODE_STRING;
+typedef struct { int Attributes; } OBJECT_ATTRIBUTES;
+#define _Outptr_
+#define PagedPool 1
+#define PAGE_SHIFT 12
+#define STATUS_INSUFFICIENT_RESOURCES 2
+#define SECURITY_DESCRIPTOR_REVISION 1
+#define ACL_REVISION 2
+#define SYNCHRONIZE 1
+#define READ_CONTROL 2
+#define EVENT_QUERY_STATE 4
+#define EVENT_ALL_ACCESS 8
+#define OBJ_CASE_INSENSITIVE 1
+#define OBJ_PERMANENT 2
+#define OBJ_KERNEL_HANDLE 4
+#define InitializeObjectAttributes(p,n,a,r,s) ((void)(p),(void)(n),(void)(a),(void)(r),(void)(s))
+static void *SeWorldSid, *SeAliasAdminsSid, *SeLocalSystemSid, *ExEventObjectType;
+static ULONG MmNumberOfPhysicalPages;
+static ULONG64 MmAvailablePages;
+void MiUpdateMemoryNotification(ULONG64 AvailablePages);
+static inline ULONG RtlLengthSid(void *s) { (void)s;return 0; }
+static inline NTSTATUS RtlCreateSecurityDescriptor(void *d,int r) { (void)d;(void)r;return STATUS_SUCCESS; }
+static inline NTSTATUS RtlCreateAcl(PACL a,ULONG n,int r) { (void)a;(void)n;(void)r;return STATUS_SUCCESS; }
+static inline NTSTATUS RtlAddAccessAllowedAce(PACL a,int r,ULONG m,void *s) { (void)a;(void)r;(void)m;(void)s;return STATUS_SUCCESS; }
+static inline NTSTATUS RtlSetDaclSecurityDescriptor(void *d,BOOLEAN p,PACL a,BOOLEAN df) { (void)d;(void)p;(void)a;(void)df;return STATUS_SUCCESS; }
+static inline void RtlInitUnicodeString(UNICODE_STRING *u,PCWSTR s) { (void)u;(void)s; }
+static inline NTSTATUS ZwCreateEvent(HANDLE *h,ULONG m,OBJECT_ATTRIBUTES *o,int t,BOOLEAN s) { (void)h;(void)m;(void)o;(void)t;(void)s;return 1; }
+static inline NTSTATUS ObReferenceObjectByHandle(HANDLE h,ULONG m,void *t,int mode,PVOID *o,void *i) { (void)h;(void)m;(void)t;(void)mode;(void)o;(void)i;return 1; }
+static inline NTSTATUS ZwClose(HANDLE h) { (void)h;return STATUS_SUCCESS; }
+static inline LONG InterlockedExchange(volatile LONG *p,LONG v) { return __sync_lock_test_and_set(p,v); }
+static inline void KeClearEvent(PKEVENT e) { (void)e; }
+static inline LONG KeSetEvent(PKEVENT e,int b,BOOLEAN w) { (void)e;(void)b;(void)w;return 0; }

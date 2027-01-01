@@ -109,25 +109,6 @@ HalpAcpiFirmwareRangeLength(
 }
 
 static
-ULONG
-HalpAcpiAvailableForTable(
-    _In_opt_ PLOADER_PARAMETER_BLOCK LoaderBlock,
-    _In_ PHYSICAL_ADDRESS PhysicalAddress)
-{
-    ULONG Available;
-
-    Available = HalpAcpiFirmwareRangeLength(LoaderBlock, PhysicalAddress);
-    if (!Available)
-    {
-        /* Only the header mapping is known to be readable */
-        Available = (ULONG)((HALP_ACPI_HEADER_PAGES << PAGE_SHIFT) -
-                            (PhysicalAddress.QuadPart & (PAGE_SIZE - 1)));
-    }
-
-    return Available;
-}
-
-static
 BOOLEAN
 HalpAcpiTableWithinRange(
     _In_opt_ PLOADER_PARAMETER_BLOCK LoaderBlock,
@@ -328,7 +309,7 @@ HalpAcpiGetTableFromBios(
     PDESCRIPTION_HEADER Header;
     ULONG TableLength;
     ULONG Offset;
-    ULONG Available;
+    ULONG Available, RangeLength;
     ULONG EntryCount, CurrentEntry;
 
     /* Should not query the RSDT/XSDT by itself */
@@ -435,14 +416,21 @@ HalpAcpiGetTableFromBios(
         if (CurrentEntry == EntryCount) return NULL;
     }
 
-    /* A table may not map past the firmware range that holds it */
-    Available = HalpAcpiAvailableForTable(LoaderBlock, PhysicalAddress);
-    if (!HalpAcpiTableWithinRange(LoaderBlock, Header, Available)) return NULL;
+    /* A table may not map past the firmware range that holds it. Phase 1 has
+       no loader block and so no range: the table is then taken at its own
+       length, as it was before ranges were checked */
+    RangeLength = HalpAcpiFirmwareRangeLength(LoaderBlock, PhysicalAddress);
+    if (!HalpAcpiTableWithinRange(LoaderBlock, Header,
+                                  HalpAcpiTableBound(RangeLength, Header->Length)))
+        return NULL;
 
     /* Now map this table using its correct size */
     Header = HalpAcpiRemapTable(LoaderBlock, PhysicalAddress, Header, PageCount);
     if (!Header) return NULL;
 
+    Available = HalpAcpiTableBound(RangeLength,
+                                   (ULONG)(((ULONGLONG)*PageCount << PAGE_SHIFT) -
+                                           (PhysicalAddress.QuadPart & (PAGE_SIZE - 1))));
     HalpAcpiValidateChecksum(Header, Available);
 
     /* Return the table */
@@ -762,8 +750,10 @@ HalpAcpiTableCacheInit(IN PLOADER_PARAMETER_BLOCK LoaderBlock)
         KeBugCheckEx(MISMATCHED_HAL, 4, __LINE__, 0, 0);
     }
 
-    /* A root table may not map past the firmware range that holds it */
-    Available = HalpAcpiAvailableForTable(LoaderBlock, PhysicalAddress);
+    /* A root table may not map past the firmware range that holds it; one
+       that no range holds is taken at its own length */
+    Available = HalpAcpiTableBound(HalpAcpiFirmwareRangeLength(LoaderBlock, PhysicalAddress),
+                                   Rsdt->Header.Length);
     if (!HalpAcpiTableWithinRange(LoaderBlock, &Rsdt->Header, Available))
         return STATUS_ACPI_INVALID_DATA;
 

@@ -94,6 +94,15 @@ HalpAcpiRangeLength(
     return (Remaining > MAXULONG) ? MAXULONG : (ULONG)Remaining;
 }
 
+ULONG
+HalpAcpiTableBound(
+    _In_ ULONG RangeLength,
+    _In_ ULONG Length)
+{
+    /* No firmware range holds the table: nothing is known about its extent */
+    return RangeLength ? RangeLength : Length;
+}
+
 HALP_ACPI_VERDICT
 HalpAcpiCheckSubtables(
     _In_reads_bytes_(Length) const UCHAR *Table,

@@ -52,6 +52,18 @@ HalpAcpiRangeLength(
     _In_ ULONGLONG Address);
 
 /*
+ * Bytes a table may be judged against: the firmware range that holds it, or
+ * Length when no range is known. Without a range there is no evidence that
+ * the table is too long, so the caller passes what it would have used
+ * without one: the declared length when deciding to reject, the mapped size
+ * when checking the checksum.
+ */
+ULONG
+HalpAcpiTableBound(
+    _In_ ULONG RangeLength,
+    _In_ ULONG Length);
+
+/*
  * Walks the subtable chain that starts at First and ends at Length. Every
  * entry must be two bytes long at least and must fit before Length. Returns
  * the first offending offset and entry type through the optional outputs.

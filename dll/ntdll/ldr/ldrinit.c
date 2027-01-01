@@ -2096,7 +2096,7 @@ NTAPI
 LdrpInitializeExecutionOptions(PUNICODE_STRING ImagePathName, PPEB Peb, PHANDLE OptionsKey)
 {
     NTSTATUS Status;
-    HANDLE KeyHandle;
+    HANDLE KeyHandle = NULL;
     ULONG ExecuteOptions, MinimumStackCommit = 0, GlobalFlag;
 
     /* Return error if we were not provided a pointer where to save the options key handle */
@@ -2108,9 +2108,13 @@ LdrpInitializeExecutionOptions(PUNICODE_STRING ImagePathName, PPEB Peb, PHANDLE 
     /* Open the options key */
     Status = LdrOpenImageFileOptionsKey(ImagePathName, 0, &KeyHandle);
 
-    /* Save it if it was opened successfully */
+    /* Save it if it was opened successfully. A failed open does not always
+       write the handle: when the root key for the options cannot be opened
+       it is never touched, so it is cleared here rather than trusted. */
     if (NT_SUCCESS(Status))
         *OptionsKey = KeyHandle;
+    else
+        KeyHandle = NULL;
 
     if (KeyHandle)
     {

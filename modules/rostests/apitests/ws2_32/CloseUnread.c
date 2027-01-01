@@ -1017,6 +1017,115 @@ static void test_a_reset_reaches_a_connection_whose_listener_closed(void)
     closesocket(Server);
 }
 
+/* A connection that has arrived but has not been accepted belongs to no
+   socket yet. If its peer resets it in that window, the LISTENER must be
+   left alone: it is not the peer of anything, and a client that connects
+   and then vanishes - a scanner, or one that gives up waiting - is ordinary
+   traffic rather than an event on the listening socket.
+
+   Both halves are asserted because either alone can pass for the wrong
+   reason. A listener that reports no error might still have had its
+   receive side closed underneath, which only shows when it is asked to do
+   its job; and a listener that still accepts might have reported a spurious
+   hangup to a poll loop first, which is what a server actually watches. */
+static VOID
+test_a_reset_while_queued_leaves_the_listener_alone(VOID)
+{
+    SOCKET Listener, Client, Second, Taken;
+    struct sockaddr_in Address;
+    struct linger Hard;
+    USHORT Port = 0;
+    NRT_WSAPOLL PollEntry;
+    NRT_POLLFD Poll;
+    HMODULE Ws2;
+    int Tries;
+    BOOLEAN Accepted = FALSE;
+
+    Listener = MakeListener(&Port);
+    if (Listener == INVALID_SOCKET)
+    {
+        skip("no listener" ESCNL);
+        return;
+    }
+
+    ZeroMemory(&Address, sizeof(Address));
+    Address.sin_family = AF_INET;
+    Address.sin_addr.s_addr = inet_addr("127.0.0.1");
+    Address.sin_port = Port;
+
+    Client = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    if (Client == INVALID_SOCKET ||
+        connect(Client, (struct sockaddr *)&Address, sizeof(Address)))
+    {
+        if (Client != INVALID_SOCKET)
+            closesocket(Client);
+        closesocket(Listener);
+        skip("could not queue a connection" ESCNL);
+        return;
+    }
+
+    /* Deliberately NOT accepted: the connection sits in the queue, owned by
+       nobody, which is the window this case is about. */
+    Hard.l_onoff = 1;
+    Hard.l_linger = 0;
+    setsockopt(Client, SOL_SOCKET, SO_LINGER, (char *)&Hard, sizeof(Hard));
+    closesocket(Client);
+
+    /* The indication is delivered from a work item, so give it time to be
+       applied to whatever it names before asking the listener anything. */
+    Sleep(500);
+
+    Poll.fd = Listener;
+    Poll.events = NRT_POLLRDNORM;
+    Poll.revents = 0;
+    Ws2 = GetModuleHandleW(L"ws2_32.dll");
+    PollEntry = Ws2 ? (NRT_WSAPOLL)GetProcAddress(Ws2, "WSAPoll") : NULL;
+    if (PollEntry != NULL)
+        (void)PollEntry(&Poll, 1, 0);
+
+    trace("queued-reset: listener revents 0x%04x" ESCNL,
+          (unsigned)(USHORT)Poll.revents);
+
+    if (PollEntry != NULL)
+        ok((Poll.revents & (NRT_POLLERR | NRT_POLLHUP)) == 0,
+           "a reset on a connection that was never accepted gave the "
+           "LISTENER revents 0x%04x; the listener is not the peer of that "
+           "connection, so it must report neither error nor hangup" ESCNL,
+           (unsigned)(USHORT)Poll.revents);
+
+    /* And it must still do a listener's job afterwards. The reset entry may
+       still be queued ahead of this one, so the second connection is looked
+       for over both. */
+    Second = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    if (Second != INVALID_SOCKET &&
+        !connect(Second, (struct sockaddr *)&Address, sizeof(Address)))
+    {
+        for (Tries = 0; Tries < 2 && !Accepted; Tries++)
+        {
+            Taken = accept(Listener, NULL, NULL);
+            if (Taken != INVALID_SOCKET)
+            {
+                Accepted = TRUE;
+                closesocket(Taken);
+            }
+        }
+
+        ok(Accepted,
+           "after a reset on a queued connection the listener accepted "
+           "nothing in %d tries, error %d; a reset belonging to one "
+           "connection must not stop the socket that is listening" ESCNL,
+           Tries, WSAGetLastError());
+    }
+    else
+    {
+        skip("could not offer the listener a second connection" ESCNL);
+    }
+
+    if (Second != INVALID_SOCKET)
+        closesocket(Second);
+    closesocket(Listener);
+}
+
 START_TEST(CloseUnread)
 {
     WSADATA Data;
@@ -1036,6 +1145,7 @@ START_TEST(CloseUnread)
     test_peer_sends_during_the_wait();
     test_reset_arrives_after_the_handle_is_gone();
     test_a_reset_reaches_a_connection_whose_listener_closed();
+    test_a_reset_while_queued_leaves_the_listener_alone();
 
     /* Winsock is deliberately not shut down, and this is a worked-out
        decision rather than an omission.

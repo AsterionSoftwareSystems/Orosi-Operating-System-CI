@@ -392,9 +392,15 @@ WarmSocketForConnection(PAFD_FCB FCB, BOOLEAN FcbOwnsConnection) {
        indication queued against a connection that has since gone matches
        nothing, where a pointer would match whatever took its place in the
        pool. Allocated under the list lock, which the lookup also runs
-       under, so the id and the entry become visible together. */
+       under, so the id and the entry become visible together. Zero is
+       stepped over rather than handed out: it is the value that means an
+       indication names no connection of ours, so a connection given it
+       would have every reset about it ignored. On 32-bit that is the one
+       id a wrap would otherwise produce. */
     KeAcquireSpinLock(&AfdConnectionCookieLock, &OldIrql);
-    Cookie->Id = ++AfdConnectionCookieNextId;
+    if (++AfdConnectionCookieNextId == 0)
+        ++AfdConnectionCookieNextId;
+    Cookie->Id = AfdConnectionCookieNextId;
     InsertTailList(&AfdConnectionCookieList, &Cookie->ListEntry);
     KeReleaseSpinLock(&AfdConnectionCookieLock, OldIrql);
 

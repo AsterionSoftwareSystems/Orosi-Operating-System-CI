@@ -5,6 +5,7 @@ add_library(fwpkclnt MODULE
     fwpkclnt.c
     provctx.c
     ale.c
+    nblctx.c
     security.c
     fwpkclnt.rc
     ${CMAKE_CURRENT_BINARY_DIR}/fwpkclnt_stubs.c

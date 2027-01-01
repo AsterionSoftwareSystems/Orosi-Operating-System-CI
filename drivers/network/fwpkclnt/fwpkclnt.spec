@@ -215,11 +215,11 @@
 @ stub FwpsInjectvSwitchEthernetIngressAsync0
 @ stub FwpsL2DispatchTableAndGlobalsSet0
 @ stub FwpsL2DispatchTableClear0
-@ stub FwpsNetBufferListAssociateContext0
-@ stub FwpsNetBufferListAssociateContext1
-@ stub FwpsNetBufferListGetTagForContext0
-@ stub FwpsNetBufferListRemoveContext0
-@ stub FwpsNetBufferListRetrieveContext0
+@ stdcall FwpsNetBufferListAssociateContext0(ptr long int64 int64 ptr ptr ptr long)
+@ stdcall FwpsNetBufferListAssociateContext1(ptr long int64 int64 ptr ptr ptr long)
+@ stdcall FwpsNetBufferListGetTagForContext0()
+@ stdcall FwpsNetBufferListRemoveContext0(ptr int64 long)
+@ stdcall FwpsNetBufferListRetrieveContext0(ptr int64 long long ptr)
 @ stdcall FwpsPendClassify0(int64 int64 long ptr) netio.FwpsPendClassify0
 @ stdcall FwpsPendOperation0(ptr ptr) netio.FwpsPendOperation0
 @ stub FwpsProxiedEndpointClassifiableFieldGet

@@ -1031,15 +1031,16 @@ static void test_a_reset_reaches_a_connection_whose_listener_closed(void)
 static VOID
 test_a_reset_while_queued_leaves_the_listener_alone(VOID)
 {
-    SOCKET Listener, Client, Second, Taken;
+    SOCKET Listener, Client, Second, Dead, Healthy, Extra;
     struct sockaddr_in Address;
     struct linger Hard;
     USHORT Port = 0;
     NRT_WSAPOLL PollEntry;
     NRT_POLLFD Poll;
     HMODULE Ws2;
-    int Tries;
-    BOOLEAN Accepted = FALSE;
+    ULONG NonBlocking = 1;
+    char Buffer[64];
+    int DeadRecv, DeadError, ExtraError;
 
     Listener = MakeListener(&Port);
     if (Listener == INVALID_SOCKET)
@@ -1093,28 +1094,57 @@ test_a_reset_while_queued_leaves_the_listener_alone(VOID)
            "connection, so it must report neither error nor hangup" ESCNL,
            (unsigned)(USHORT)Poll.revents);
 
-    /* And it must still do a listener's job afterwards. The reset entry may
-       still be queued ahead of this one, so the second connection is looked
-       for over both. */
+    /* What the queue does with the dead entry, measured on Windows 11 26100
+       and asserted here rather than assumed: the reset connection is NOT
+       dropped. It is handed out by the first accept as a valid socket, and
+       it fails on first use with 10054; the healthy connection behind it
+       comes out next; a third accept finds nothing. The listener is put in
+       non-blocking mode first so a queue that is shorter than this cannot
+       hang the run. */
     Second = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
     if (Second != INVALID_SOCKET &&
         !connect(Second, (struct sockaddr *)&Address, sizeof(Address)))
     {
-        for (Tries = 0; Tries < 2 && !Accepted; Tries++)
+        Sleep(200);
+        ioctlsocket(Listener, FIONBIO, &NonBlocking);
+
+        Dead = accept(Listener, NULL, NULL);
+        ok(Dead != INVALID_SOCKET,
+           "the first accept after a queued connection was reset returned "
+           "nothing, error %d; the reset entry is still the queue's to hand "
+           "over" ESCNL, WSAGetLastError());
+
+        if (Dead != INVALID_SOCKET)
         {
-            Taken = accept(Listener, NULL, NULL);
-            if (Taken != INVALID_SOCKET)
-            {
-                Accepted = TRUE;
-                closesocket(Taken);
-            }
+            DeadRecv = recv(Dead, Buffer, sizeof(Buffer), 0);
+            DeadError = DeadRecv < 0 ? WSAGetLastError() : 0;
+            trace("queued-reset: accepted the reset connection, recv %d "
+                  "error %d" ESCNL, DeadRecv, DeadError);
+            ok(DeadRecv < 0 && DeadError == WSAECONNRESET,
+               "a receive on the accepted reset connection returned %d error "
+               "%d, expected a failure with %d: the socket that accepts a "
+               "connection already reset has to be told, since the reset "
+               "arrived before it owned it" ESCNL,
+               DeadRecv, DeadError, (int)WSAECONNRESET);
+            closesocket(Dead);
         }
 
-        ok(Accepted,
-           "after a reset on a queued connection the listener accepted "
-           "nothing in %d tries, error %d; a reset belonging to one "
-           "connection must not stop the socket that is listening" ESCNL,
-           Tries, WSAGetLastError());
+        Healthy = accept(Listener, NULL, NULL);
+        ok(Healthy != INVALID_SOCKET,
+           "the connection queued behind the reset one was not handed over, "
+           "error %d" ESCNL, WSAGetLastError());
+        if (Healthy != INVALID_SOCKET)
+            closesocket(Healthy);
+
+        Extra = accept(Listener, NULL, NULL);
+        ExtraError = Extra == INVALID_SOCKET ? WSAGetLastError() : 0;
+        if (Extra != INVALID_SOCKET)
+            closesocket(Extra);
+        ok(Extra == INVALID_SOCKET && ExtraError == WSAEWOULDBLOCK,
+           "a third accept gave socket %d error %d, expected none with %d: "
+           "the queue held exactly the reset connection and the healthy one"
+           ESCNL, (int)(Extra != INVALID_SOCKET), ExtraError,
+           (int)WSAEWOULDBLOCK);
     }
     else
     {

@@ -17,7 +17,7 @@
  * descriptor that does not exist would mean inventing one, so each of these refuses.
  *
  * The refusal is the point of this file. Without it these exports are generated stubs
- * that raise, and a raise at DISPATCH_LEVEL - where a callout may well be running - is a
+ * that raise, and a raise out of an export that callers do not wrap in SEH is a
  * bug check, not an error a caller can handle. STATUS_NOT_SUPPORTED lets a third-party
  * filter discover at run time that the object kind has no descriptor and carry on.
  *

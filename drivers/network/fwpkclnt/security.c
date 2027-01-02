@@ -7,8 +7,9 @@
 
 /*
  * The engine keeps a security descriptor for the objects it stores - the engine itself,
- * providers, sublayers, callouts, filters and provider contexts - and those entry points
- * live in netio beside that store.
+ * providers, sublayers, callouts and filters - and those entry points live in netio
+ * beside that store. Provider contexts are stored too but record no descriptor yet; their
+ * two entry points refuse in provctx.c until they do.
  *
  * The object kinds below are different: the engine has nowhere to keep a descriptor for
  * them, because it does not keep the objects either. Connections and ALE endpoints are

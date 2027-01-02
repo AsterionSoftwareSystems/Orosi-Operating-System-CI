@@ -253,6 +253,49 @@ TestReadBack(
     ok_eq_hex(Status, STATUS_FWP_PROVIDER_CONTEXT_NOT_FOUND);
 }
 
+/* Provider contexts keep no security descriptor on this stack. Asking for one must come back as a
+ * refusal the caller can handle - not the raising stub these entry points used to be, which takes the
+ * machine down - and a caller that ignores the status must not be left holding a pointer nobody
+ * wrote, so every output is poisoned first and must come back cleared. */
+static
+VOID
+TestSecurityRefused(
+    _In_ HANDLE Engine)
+{
+    PSID Owner = (PSID)(ULONG_PTR)WFPPCTX_POISON;
+    PSID Group = (PSID)(ULONG_PTR)WFPPCTX_POISON;
+    PACL Dacl = (PACL)(ULONG_PTR)WFPPCTX_POISON;
+    PACL Sacl = (PACL)(ULONG_PTR)WFPPCTX_POISON;
+    PSECURITY_DESCRIPTOR Descriptor = (PSECURITY_DESCRIPTOR)(ULONG_PTR)WFPPCTX_POISON;
+    NTSTATUS Status;
+
+    Status = FwpmProviderContextGetSecurityInfoByKey0(Engine,
+                                                      &WFPPCTX_CONTEXT1,
+                                                      OWNER_SECURITY_INFORMATION |
+                                                          GROUP_SECURITY_INFORMATION |
+                                                          DACL_SECURITY_INFORMATION,
+                                                      &Owner,
+                                                      &Group,
+                                                      &Dacl,
+                                                      &Sacl,
+                                                      &Descriptor);
+    ok_eq_hex(Status, STATUS_NOT_SUPPORTED);
+    ok_eq_pointer(Owner, NULL);
+    ok_eq_pointer(Group, NULL);
+    ok_eq_pointer(Dacl, NULL);
+    ok_eq_pointer(Sacl, NULL);
+    ok_eq_pointer(Descriptor, NULL);
+
+    Status = FwpmProviderContextSetSecurityInfoByKey0(Engine,
+                                                      &WFPPCTX_CONTEXT1,
+                                                      DACL_SECURITY_INFORMATION,
+                                                      NULL,
+                                                      NULL,
+                                                      NULL,
+                                                      NULL);
+    ok_eq_hex(Status, STATUS_NOT_SUPPORTED);
+}
+
 static
 VOID
 RunTests(
@@ -282,6 +325,8 @@ RunTests(
     TestBadDataBuffer(Engine, &EmptyId);
     TestHugeBlob(Engine);
     TestReadBack(Engine, Id, EmptyId);
+    /* Last: at the base of its commit these two are raising stubs as well. */
+    TestSecurityRefused(Engine);
 
     /* a dynamic session: its objects go with it */
     Status = FwpmEngineClose0(Engine);

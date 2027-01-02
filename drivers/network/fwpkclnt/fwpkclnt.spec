@@ -73,8 +73,8 @@
 @ stdcall FwpmCalloutEnum0(ptr ptr long ptr ptr) netio.FwpmCalloutEnum0
 @ stub FwpmCalloutGetById0
 @ stub FwpmCalloutGetByKey0
-@ stub FwpmCalloutGetSecurityInfoByKey0
-@ stub FwpmCalloutSetSecurityInfoByKey0
+@ stdcall FwpmCalloutGetSecurityInfoByKey0(ptr ptr long ptr ptr ptr ptr ptr) netio.FwpmCalloutGetSecurityInfoByKey0
+@ stdcall FwpmCalloutSetSecurityInfoByKey0(ptr ptr long ptr ptr ptr ptr) netio.FwpmCalloutSetSecurityInfoByKey0
 @ stub FwpmConnectionCreateEnumHandle0
 @ stub FwpmConnectionDestroyEnumHandle0
 @ stub FwpmConnectionEnum0
@@ -91,8 +91,8 @@
 @ stdcall FwpmFilterCreateEnumHandle0(ptr ptr ptr) netio.FwpmFilterCreateEnumHandle0
 @ stdcall FwpmFilterDestroyEnumHandle0(ptr ptr) netio.FwpmFilterDestroyEnumHandle0
 @ stdcall FwpmFilterEnum0(ptr ptr long ptr ptr) netio.FwpmFilterEnum0
-@ stub FwpmFilterGetSecurityInfoByKey0
-@ stub FwpmFilterSetSecurityInfoByKey0
+@ stdcall FwpmFilterGetSecurityInfoByKey0(ptr ptr long ptr ptr ptr ptr ptr) netio.FwpmFilterGetSecurityInfoByKey0
+@ stdcall FwpmFilterSetSecurityInfoByKey0(ptr ptr long ptr ptr ptr ptr) netio.FwpmFilterSetSecurityInfoByKey0
 @ stub FwpmIPsecS2STunnelAddConditions0
 @ stub FwpmIPsecS2STunnelRemoveConditions0
 @ stub FwpmIPsecTunnelAdd0
@@ -143,8 +143,8 @@
 @ stdcall FwpmSubLayerDestroyEnumHandle0(ptr ptr) netio.FwpmSubLayerDestroyEnumHandle0
 @ stdcall FwpmSubLayerEnum0(ptr ptr long ptr ptr) netio.FwpmSubLayerEnum0
 @ stdcall FwpmSubLayerGetByKey0(ptr ptr ptr) netio.FwpmSubLayerGetByKey0
-@ stub FwpmSubLayerGetSecurityInfoByKey0
-@ stub FwpmSubLayerSetSecurityInfoByKey0
+@ stdcall FwpmSubLayerGetSecurityInfoByKey0(ptr ptr long ptr ptr ptr ptr ptr) netio.FwpmSubLayerGetSecurityInfoByKey0
+@ stdcall FwpmSubLayerSetSecurityInfoByKey0(ptr ptr long ptr ptr ptr ptr) netio.FwpmSubLayerSetSecurityInfoByKey0
 @ stub FwpmvSwitchEventFire0
 @ stdcall FwpmvSwitchEventsGetSecurityInfo0(ptr long ptr ptr ptr ptr ptr)
 @ stdcall FwpmvSwitchEventsSetSecurityInfo0(ptr long ptr ptr ptr ptr)

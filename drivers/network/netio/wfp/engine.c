@@ -551,7 +551,7 @@ WfpCommit(VOID)
         Filter = CONTAINING_RECORD(Entry, WFP_FILTER, Link);
         if ((Filter->State & WFP_STATE_UNCOMMITTED) && !NT_SUCCESS(Filter->NotifyStatus))
         {
-            Filter->State |= WFP_STATE_DELETE_PENDING;
+            WfpMarkDeletePendingLocked(WFP_SD_FILTER, &Filter->Key, &Filter->State);
         }
 
         if (Filter->State & WFP_STATE_DELETE_PENDING)
@@ -965,7 +965,7 @@ FwpmEngineClose0(
             Filter = CONTAINING_RECORD(Entry, WFP_FILTER, Link);
             if (Filter->OwnerSession == Session->Id)
             {
-                Filter->State |= WFP_STATE_DELETE_PENDING;
+                WfpMarkDeletePendingLocked(WFP_SD_FILTER, &Filter->Key, &Filter->State);
             }
         }
         for (Entry = WfpCallouts.Flink; Entry != &WfpCallouts; Entry = Entry->Flink)
@@ -973,7 +973,7 @@ FwpmEngineClose0(
             Callout = CONTAINING_RECORD(Entry, WFP_CALLOUT, Link);
             if (Callout->OwnerSession == Session->Id && Callout->Added)
             {
-                Callout->State |= WFP_STATE_DELETE_PENDING;
+                WfpMarkDeletePendingLocked(WFP_SD_CALLOUT, &Callout->Key, &Callout->State);
             }
             else if (Callout->OwnerSession == Session->Id)
             {
@@ -986,7 +986,7 @@ FwpmEngineClose0(
             SubLayer = CONTAINING_RECORD(Entry, WFP_SUBLAYER, Link);
             if (SubLayer->OwnerSession == Session->Id && !WfpSubLayerInUseLocked(SubLayer))
             {
-                SubLayer->State |= WFP_STATE_DELETE_PENDING;
+                WfpMarkDeletePendingLocked(WFP_SD_SUBLAYER, &SubLayer->Key, &SubLayer->State);
             }
             else if (SubLayer->OwnerSession == Session->Id)
             {
@@ -1708,6 +1708,20 @@ FwpmSubLayerAdd0(
     {
         ExFreePoolWithTag(SubLayer, WFP_TAG);
     }
+    else
+    {
+        /*
+         * Reading the object's key with the lock dropped is safe here, and for the same reason in
+         * every other hook below: this thread holds the transaction lock until WfpEndOperation
+         * returns, and deleting an object requires an operation, which requires that lock. So no
+         * other thread can commit, abort or delete this object while the key is read. It is NOT
+         * safe merely because the object was just inserted.
+         *
+         * The descriptor is recorded here rather than later because it carries the ADDING
+         * caller's primary group, which no subsequent thread can recover.
+         */
+        WfpSecurityStoreAdd(WFP_SD_SUBLAYER, &SubLayer->Key);
+    }
     return WfpEndOperation(Implicit, Status);
 }
 
@@ -1750,7 +1764,7 @@ FwpmSubLayerDeleteByKey0(
     }
     else
     {
-        SubLayer->State |= WFP_STATE_DELETE_PENDING;
+        WfpMarkDeletePendingLocked(WFP_SD_SUBLAYER, &SubLayer->Key, &SubLayer->State);
     }
     KeReleaseSpinLock(&WfpLock, OldIrql);
 
@@ -1765,6 +1779,7 @@ FwpmCalloutAdd0(
     _In_opt_ PSECURITY_DESCRIPTOR sd,
     _Out_opt_ UINT32 *id)
 {
+    GUID AddedKey = { 0 };
     PWFP_CALLOUT Callout, New;
     PWFP_SESSION Session;
     PWFP_MGMT Mgmt;
@@ -1843,6 +1858,7 @@ FwpmCalloutAdd0(
         Callout->Mgmt = Mgmt;
         Mgmt = NULL;
         Callout->OwnerSession = (Session->Flags & FWPM_SESSION_FLAG_DYNAMIC) ? Session->Id : 0;
+        AddedKey = Callout->Key;
         if (id != NULL)
         {
             *id = Callout->Id;
@@ -1857,6 +1873,10 @@ FwpmCalloutAdd0(
     if (Mgmt != NULL)
     {
         ExFreePoolWithTag(Mgmt, WFP_TAG);
+    }
+    if (NT_SUCCESS(Status))
+    {
+        WfpSecurityStoreAdd(WFP_SD_CALLOUT, &AddedKey);
     }
     return WfpEndOperation(Implicit, Status);
 }
@@ -1901,7 +1921,9 @@ WfpDeleteCallout(
         }
         if (NT_SUCCESS(Status))
         {
-            Callout->State |= WFP_STATE_DELETE_PENDING;
+            /* Both the by-key and the by-id delete come through this one function, so marking it
+               here covers each of them; the object was resolved above whichever way it was named. */
+            WfpMarkDeletePendingLocked(WFP_SD_CALLOUT, &Callout->Key, &Callout->State);
         }
     }
     KeReleaseSpinLock(&WfpLock, OldIrql);
@@ -2444,6 +2466,10 @@ FwpmFilterAdd0(
     {
         WfpDereferenceFilter(Filter);
     }
+    else
+    {
+        WfpSecurityStoreAdd(WFP_SD_FILTER, &Filter->Key);
+    }
     return WfpEndOperation(Implicit, Status);
 }
 
@@ -2500,7 +2526,7 @@ WfpDeleteFilter(
     }
     else
     {
-        Filter->State |= WFP_STATE_DELETE_PENDING;
+        WfpMarkDeletePendingLocked(WFP_SD_FILTER, &Filter->Key, &Filter->State);
     }
     KeReleaseSpinLock(&WfpLock, OldIrql);
 

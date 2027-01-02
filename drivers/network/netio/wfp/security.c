@@ -880,3 +880,117 @@ FwpmProviderSetSecurityInfoByKey0(
 
     return STATUS_NOT_SUPPORTED;
 }
+
+NTSTATUS
+NTAPI
+FwpmSubLayerGetSecurityInfoByKey0(
+    _In_ HANDLE engineHandle,
+    _In_opt_ const GUID *key,
+    _In_ SECURITY_INFORMATION securityInfo,
+    _Outptr_result_maybenull_ PSID *sidOwner,
+    _Outptr_result_maybenull_ PSID *sidGroup,
+    _Outptr_result_maybenull_ PACL *dacl,
+    _Outptr_result_maybenull_ PACL *sacl,
+    _Outptr_ PSECURITY_DESCRIPTOR *securityDescriptor)
+{
+    return WfpSecurityGetByKey(engineHandle, WFP_SD_SUBLAYER, key, securityInfo, sidOwner, sidGroup,
+                               dacl, sacl, securityDescriptor);
+}
+
+NTSTATUS
+NTAPI
+FwpmSubLayerSetSecurityInfoByKey0(
+    _In_ HANDLE engineHandle,
+    _In_opt_ const GUID *key,
+    _In_ SECURITY_INFORMATION securityInfo,
+    _In_opt_ const SID *sidOwner,
+    _In_opt_ const SID *sidGroup,
+    _In_opt_ const ACL *dacl,
+    _In_opt_ const ACL *sacl)
+{
+    UNREFERENCED_PARAMETER(engineHandle);
+    UNREFERENCED_PARAMETER(key);
+    UNREFERENCED_PARAMETER(securityInfo);
+    UNREFERENCED_PARAMETER(sidOwner);
+    UNREFERENCED_PARAMETER(sidGroup);
+    UNREFERENCED_PARAMETER(dacl);
+    UNREFERENCED_PARAMETER(sacl);
+
+    return STATUS_NOT_SUPPORTED;
+}
+
+NTSTATUS
+NTAPI
+FwpmCalloutGetSecurityInfoByKey0(
+    _In_ HANDLE engineHandle,
+    _In_opt_ const GUID *key,
+    _In_ SECURITY_INFORMATION securityInfo,
+    _Outptr_result_maybenull_ PSID *sidOwner,
+    _Outptr_result_maybenull_ PSID *sidGroup,
+    _Outptr_result_maybenull_ PACL *dacl,
+    _Outptr_result_maybenull_ PACL *sacl,
+    _Outptr_ PSECURITY_DESCRIPTOR *securityDescriptor)
+{
+    return WfpSecurityGetByKey(engineHandle, WFP_SD_CALLOUT, key, securityInfo, sidOwner, sidGroup,
+                               dacl, sacl, securityDescriptor);
+}
+
+NTSTATUS
+NTAPI
+FwpmCalloutSetSecurityInfoByKey0(
+    _In_ HANDLE engineHandle,
+    _In_opt_ const GUID *key,
+    _In_ SECURITY_INFORMATION securityInfo,
+    _In_opt_ const SID *sidOwner,
+    _In_opt_ const SID *sidGroup,
+    _In_opt_ const ACL *dacl,
+    _In_opt_ const ACL *sacl)
+{
+    UNREFERENCED_PARAMETER(engineHandle);
+    UNREFERENCED_PARAMETER(key);
+    UNREFERENCED_PARAMETER(securityInfo);
+    UNREFERENCED_PARAMETER(sidOwner);
+    UNREFERENCED_PARAMETER(sidGroup);
+    UNREFERENCED_PARAMETER(dacl);
+    UNREFERENCED_PARAMETER(sacl);
+
+    return STATUS_NOT_SUPPORTED;
+}
+
+NTSTATUS
+NTAPI
+FwpmFilterGetSecurityInfoByKey0(
+    _In_ HANDLE engineHandle,
+    _In_opt_ const GUID *key,
+    _In_ SECURITY_INFORMATION securityInfo,
+    _Outptr_result_maybenull_ PSID *sidOwner,
+    _Outptr_result_maybenull_ PSID *sidGroup,
+    _Outptr_result_maybenull_ PACL *dacl,
+    _Outptr_result_maybenull_ PACL *sacl,
+    _Outptr_ PSECURITY_DESCRIPTOR *securityDescriptor)
+{
+    return WfpSecurityGetByKey(engineHandle, WFP_SD_FILTER, key, securityInfo, sidOwner, sidGroup,
+                               dacl, sacl, securityDescriptor);
+}
+
+NTSTATUS
+NTAPI
+FwpmFilterSetSecurityInfoByKey0(
+    _In_ HANDLE engineHandle,
+    _In_opt_ const GUID *key,
+    _In_ SECURITY_INFORMATION securityInfo,
+    _In_opt_ const SID *sidOwner,
+    _In_opt_ const SID *sidGroup,
+    _In_opt_ const ACL *dacl,
+    _In_opt_ const ACL *sacl)
+{
+    UNREFERENCED_PARAMETER(engineHandle);
+    UNREFERENCED_PARAMETER(key);
+    UNREFERENCED_PARAMETER(securityInfo);
+    UNREFERENCED_PARAMETER(sidOwner);
+    UNREFERENCED_PARAMETER(sidGroup);
+    UNREFERENCED_PARAMETER(dacl);
+    UNREFERENCED_PARAMETER(sacl);
+
+    return STATUS_NOT_SUPPORTED;
+}

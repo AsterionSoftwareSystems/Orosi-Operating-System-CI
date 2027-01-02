@@ -11,7 +11,11 @@ function(add_netcxloop _target _minor)
 endfunction()
 
 add_netcxloop(netcxloop 5)
+target_compile_definitions(netcxloop PRIVATE NETCXLOOP_LIGHTWEIGHT)
 add_netcxloop(netcxloop23 3)
+target_compile_definitions(netcxloop23 PRIVATE NETCXLOOP_MAC_LAST=0x53)
+add_netcxloop(netcxloop26 6)
+target_compile_definitions(netcxloop26 PRIVATE NETCXLOOP_MAC_LAST=0x56)
 
 add_netcxloop(wifiloop 5)
 target_include_directories(wifiloop PRIVATE ${REACTOS_SOURCE_DIR}/sdk/include/ddk/wificx/1.2)
@@ -21,6 +25,8 @@ target_link_libraries(wifiloop wificxstub)
 # netcxtest installs these INFs by path, and nothing copied them out of the source tree, so
 # a build output alone could not install the adapter. Same convention as the kmtests INFs.
 configure_file(netcxloop.inf netcxloop.inf COPYONLY)
+configure_file(netcxloop23.inf netcxloop23.inf COPYONLY)
+configure_file(netcxloop26.inf netcxloop26.inf COPYONLY)
 configure_file(wifiloop.inf wifiloop.inf COPYONLY)
 
 add_subdirectory(test)

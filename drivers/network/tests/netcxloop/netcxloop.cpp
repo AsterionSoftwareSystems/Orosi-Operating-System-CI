@@ -18,13 +18,18 @@
 #define LOOP_PEER_FRAMES 64
 #define LOOP_LINK_SPEED 1000000000ULL
 
+/* One MAC per build, so that drivers built against different NetAdapter versions can be
+ * installed side by side and netcxtest can tell their interfaces apart. */
 #ifdef NETCXLOOP_WIFI
 static const UCHAR LoopAdapterAddress[6] = { 0x02, 0x00, 0x4C, 0x4F, 0x4F, 0x57 };
+#elif defined(NETCXLOOP_MAC_LAST)
+static const UCHAR LoopAdapterAddress[6] = { 0x02, 0x00, 0x4C, 0x4F, 0x4F, NETCXLOOP_MAC_LAST };
 #else
 static const UCHAR LoopAdapterAddress[6] = { 0x02, 0x00, 0x4C, 0x4F, 0x4F, 0x50 };
 #endif
 static const UCHAR LoopPeerAddress[6] = { 0x02, 0x00, 0x4C, 0x4F, 0x4F, 0x51 };
-#ifndef NETCXLOOP_WIFI
+/* The lightweight interface GUID is global, so only one build may own it. */
+#ifdef NETCXLOOP_LIGHTWEIGHT
 static const UCHAR LoopLightweightAddress[6] = { 0x02, 0x00, 0x4C, 0x4F, 0x4F, 0x52 };
 static const GUID LoopLightweightInterface = { 0x4c4f4f50, 0x4c57, 0x4d00, { 0x80, 0x00, 0x4c, 0x4f, 0x4f, 0x50, 0x4c, 0x57 } };
 static NETADAPTER LoopLightweightAdapter;
@@ -725,7 +730,7 @@ LoopDriverUnload(
 {
     UNREFERENCED_PARAMETER(Driver);
 
-#ifndef NETCXLOOP_WIFI
+#ifdef NETCXLOOP_LIGHTWEIGHT
     if (LoopLightweightAdapter)
     {
         NetAdapterStop(LoopLightweightAdapter);
@@ -742,7 +747,7 @@ DriverEntry(
     _In_ PUNICODE_STRING RegistryPath)
 {
     WDF_DRIVER_CONFIG Config;
-#ifndef NETCXLOOP_WIFI
+#ifdef NETCXLOOP_LIGHTWEIGHT
     NETADAPTER_INIT *AdapterInit;
 #endif
     NTSTATUS Status;
@@ -753,7 +758,7 @@ DriverEntry(
     if (!NT_SUCCESS(Status))
         return Status;
 
-#ifndef NETCXLOOP_WIFI
+#ifdef NETCXLOOP_LIGHTWEIGHT
     AdapterInit = NetAdapterLightweightInitAllocate(&LoopLightweightInterface);
     if (AdapterInit)
         (VOID)LoopCreateAdapter(AdapterInit, LoopLightweightAddress, &LoopLightweightAdapter);

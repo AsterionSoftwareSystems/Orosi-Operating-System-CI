@@ -20,6 +20,8 @@
 static const UCHAR AdapterAddress[6] = { 0x02, 0x00, 0x4C, 0x4F, 0x4F, 0x50 };
 static const UCHAR LightweightAddress[6] = { 0x02, 0x00, 0x4C, 0x4F, 0x4F, 0x52 };
 static const UCHAR WifiAddress[6] = { 0x02, 0x00, 0x4C, 0x4F, 0x4F, 0x57 };
+static const UCHAR Version23Address[6] = { 0x02, 0x00, 0x4C, 0x4F, 0x4F, 0x53 };
+static const UCHAR Version26Address[6] = { 0x02, 0x00, 0x4C, 0x4F, 0x4F, 0x56 };
 static const WCHAR LightweightInterface[] = L"{4C4F4F50-4C57-4D00-8000-4C4F4F504C57}";
 
 static int Failures;
@@ -345,6 +347,59 @@ TestWifi(const WCHAR *WifiInfPath)
     }
 }
 
+/* The same adapter built against another NetAdapter version (netcxloop23, netcxloop26): the
+ * framework has to bind each client at the version it was compiled for. */
+static
+BOOL
+CheckNamed(BOOL Condition, const char *Name, const char *What)
+{
+    char Text[96];
+
+    _snprintf(Text, sizeof(Text) - 1, "%s %s", Name, What);
+    Text[sizeof(Text) - 1] = 0;
+    Check(Condition, Text);
+    return Condition;
+}
+
+static
+void
+TestVersion(const WCHAR *InfDir, const char *Name, const WCHAR *InfName, const WCHAR *HardwareId,
+            const UCHAR *Mac, const char *LocalIp, const char *PeerIp)
+{
+    WCHAR InfPath[MAX_PATH];
+    WCHAR InstanceId[MAX_DEVICE_ID_LEN];
+    MIB_IF_ROW2 Row;
+
+    lstrcpynW(InfPath, InfDir, ARRAYSIZE(InfPath));
+    lstrcatW(InfPath, InfName);
+    if (!CheckNamed(InstallDevice(InfPath, HardwareId, InstanceId), Name, "install"))
+        return;
+    if (!CheckNamed(WaitForInterface(Mac, TRUE, &Row), Name, "interface up"))
+    {
+        ReportInterfaceTable();
+        return;
+    }
+    ReportInterface(Name, &Row);
+    CheckNamed(Row.MediaConnectState == MediaConnectStateConnected, Name, "media connected");
+    CheckNamed(Row.Type == IF_TYPE_ETHERNET_CSMACD, Name, "ethernet type");
+    CheckNamed(Row.Mtu == 1500, Name, "mtu 1500");
+    CheckNamed(Row.TransmitLinkSpeed == 1000000000ULL, Name, "link speed 1 Gbps");
+    CheckNamed(AddAddress(Row.InterfaceLuid, LocalIp), Name, "address preferred");
+    CheckNamed(PingPeer(PeerIp, 4) >= 3, Name, "peer answers echo");
+    if (GetIfEntry2(&Row) == NO_ERROR)
+        ReportInterface(Name, &Row);
+    CheckNamed(Row.InOctets > 0 && Row.OutOctets > 0, Name, "traffic counted");
+
+    CheckNamed(SetDeviceEnabled(InstanceId, FALSE), Name, "disable");
+    CheckNamed(WaitForInterface(Mac, FALSE, &Row), Name, "interface removed after disable");
+    CheckNamed(SetDeviceEnabled(InstanceId, TRUE), Name, "enable");
+    if (CheckNamed(WaitForInterface(Mac, TRUE, &Row), Name, "interface up after enable"))
+    {
+        CheckNamed(AddAddress(Row.InterfaceLuid, LocalIp), Name, "address preferred after enable");
+        CheckNamed(PingPeer(PeerIp, 2) >= 1, Name, "peer answers echo after enable");
+    }
+}
+
 int
 wmain(int argc, WCHAR **argv)
 {
@@ -376,6 +431,22 @@ wmain(int argc, WCHAR **argv)
     if (argc > 2 && !_wcsicmp(argv[2], L"wifi"))
     {
         TestWifi(WifiInfPath);
+        Report("NETCXTEST: DONE %d failures", Failures);
+        return Failures ? 1 : 0;
+    }
+
+    if (argc > 2 && (!_wcsicmp(argv[2], L"v23") || !_wcsicmp(argv[2], L"v26")))
+    {
+        /* WifiInfPath holds the INF directory followed by wifiloop.inf; keep the directory. */
+        Slash = wcsrchr(WifiInfPath, L'\\');
+        if (Slash)
+            Slash[1] = 0;
+        if (!_wcsicmp(argv[2], L"v23"))
+            TestVersion(WifiInfPath, "v23", L"netcxloop23.inf", L"ROOT\\NETCXLOOP23\0", Version23Address,
+                        "10.234.0.1", "10.234.0.2");
+        else
+            TestVersion(WifiInfPath, "v26", L"netcxloop26.inf", L"ROOT\\NETCXLOOP26\0", Version26Address,
+                        "10.235.0.1", "10.235.0.2");
         Report("NETCXTEST: DONE %d failures", Failures);
         return Failures ? 1 : 0;
     }

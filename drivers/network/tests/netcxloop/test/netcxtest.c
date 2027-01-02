@@ -400,6 +400,144 @@ TestVersion(const WCHAR *InfDir, const char *Name, const WCHAR *InfName, const W
     }
 }
 
+/* Uninstalls every device whose first hardware id is HardwareId. Returns how many were
+ * removed, or -1 when one could not be. */
+static
+int
+RemoveDevices(const WCHAR *HardwareId)
+{
+    WCHAR Ids[256];
+    SP_DEVINFO_DATA Info;
+    HDEVINFO Set;
+    DWORD Index;
+    int Removed = 0;
+
+    Set = SetupDiGetClassDevsW(NULL, NULL, NULL, DIGCF_ALLCLASSES);
+    if (Set == INVALID_HANDLE_VALUE)
+    {
+        Report("NETCXTEST: SetupDiGetClassDevs error %lu", GetLastError());
+        return -1;
+    }
+    Info.cbSize = sizeof(Info);
+    for (Index = 0; SetupDiEnumDeviceInfo(Set, Index, &Info); Index++)
+    {
+        if (!SetupDiGetDeviceRegistryPropertyW(Set, &Info, SPDRP_HARDWAREID, NULL, (BYTE *)Ids,
+                                               sizeof(Ids) - sizeof(WCHAR), NULL) ||
+            _wcsicmp(Ids, HardwareId))
+            continue;
+        if (!SetupDiCallClassInstaller(DIF_REMOVE, Set, &Info))
+        {
+            Report("NETCXTEST: DIF_REMOVE error %lu", GetLastError());
+            Removed = -1;
+            break;
+        }
+        Removed++;
+    }
+    SetupDiDestroyDeviceInfoList(Set);
+    Report("NETCXTEST: removed %d device(s) with id '%ls'", Removed, HardwareId);
+    return Removed;
+}
+
+typedef struct _TRAFFIC
+{
+    const char *PeerIp;
+    volatile LONG Stop;
+    volatile LONG Sent;
+    volatile LONG Replies;
+} TRAFFIC;
+
+static
+DWORD
+WINAPI
+TrafficThread(void *Context)
+{
+    TRAFFIC *Traffic = Context;
+    char Reply[sizeof(ICMP_ECHO_REPLY) + 64 + 8];
+    char Data[64];
+    HANDLE Icmp;
+
+    Icmp = IcmpCreateFile();
+    if (Icmp == INVALID_HANDLE_VALUE)
+        return 1;
+    memset(Data, 'T', sizeof(Data));
+    while (!Traffic->Stop)
+    {
+        InterlockedIncrement(&Traffic->Sent);
+        if (IcmpSendEcho(Icmp, inet_addr(Traffic->PeerIp), Data, sizeof(Data), NULL, Reply, sizeof(Reply), 100) &&
+            ((PICMP_ECHO_REPLY)Reply)->Status == IP_SUCCESS)
+            InterlockedIncrement(&Traffic->Replies);
+        else
+            Sleep(10);
+    }
+    IcmpCloseHandle(Icmp);
+    return 0;
+}
+
+/* The datapath is torn down and rebuilt while echo traffic is in flight, and the device is
+ * uninstalled and installed again, three times. What this guards is the adapter's lifetime:
+ * a queue handle or a frame that outlives its queue turns into a bugcheck here. */
+static
+void
+TestCycles(const WCHAR *InfDir)
+{
+    static const WCHAR HardwareId[] = L"ROOT\\NETCXLOOP26\0";
+    const char *LocalIp = "10.235.0.1";
+    const char *PeerIp = "10.235.0.2";
+    WCHAR InfPath[MAX_PATH];
+    WCHAR InstanceId[MAX_DEVICE_ID_LEN];
+    MIB_IF_ROW2 Row;
+    TRAFFIC Traffic;
+    HANDLE Thread;
+    char Name[16];
+    int Cycle;
+
+    lstrcpynW(InfPath, InfDir, ARRAYSIZE(InfPath));
+    lstrcatW(InfPath, L"netcxloop26.inf");
+
+    /* An earlier run leaves its adapter installed, with the same MAC as this one. */
+    Check(RemoveDevices(HardwareId) >= 0, "cycles earlier devices removed");
+    Check(WaitForInterface(Version26Address, FALSE, &Row), "cycles no interface before the first install");
+
+    for (Cycle = 1; Cycle <= 3; Cycle++)
+    {
+        _snprintf(Name, sizeof(Name) - 1, "cycle %d", Cycle);
+        Name[sizeof(Name) - 1] = 0;
+        if (!CheckNamed(InstallDevice(InfPath, HardwareId, InstanceId), Name, "install"))
+            return;
+        if (!CheckNamed(WaitForInterface(Version26Address, TRUE, &Row), Name, "interface up"))
+        {
+            ReportInterfaceTable();
+            return;
+        }
+        CheckNamed(AddAddress(Row.InterfaceLuid, LocalIp), Name, "address preferred");
+        CheckNamed(PingPeer(PeerIp, 2) >= 1, Name, "peer answers echo");
+
+        Traffic.PeerIp = PeerIp;
+        Traffic.Stop = 0;
+        Traffic.Sent = 0;
+        Traffic.Replies = 0;
+        Thread = CreateThread(NULL, 0, TrafficThread, &Traffic, 0, NULL);
+        if (!CheckNamed(Thread != NULL, Name, "traffic started"))
+            return;
+        Sleep(500);
+        CheckNamed(SetDeviceEnabled(InstanceId, FALSE), Name, "disable under traffic");
+        CheckNamed(WaitForInterface(Version26Address, FALSE, &Row), Name, "interface removed after disable");
+        CheckNamed(SetDeviceEnabled(InstanceId, TRUE), Name, "enable under traffic");
+        if (CheckNamed(WaitForInterface(Version26Address, TRUE, &Row), Name, "interface up after enable"))
+            CheckNamed(AddAddress(Row.InterfaceLuid, LocalIp), Name, "address preferred after enable");
+        Sleep(500);
+        InterlockedExchange(&Traffic.Stop, 1);
+        WaitForSingleObject(Thread, INFINITE);
+        CloseHandle(Thread);
+        Report("NETCXTEST: %s traffic sent %ld replies %ld", Name, Traffic.Sent, Traffic.Replies);
+        CheckNamed(Traffic.Replies > 0, Name, "traffic answered around the restart");
+        CheckNamed(PingPeer(PeerIp, 2) >= 1, Name, "peer answers echo after enable");
+
+        CheckNamed(RemoveDevices(HardwareId) == 1, Name, "uninstall");
+        CheckNamed(WaitForInterface(Version26Address, FALSE, &Row), Name, "interface removed after uninstall");
+    }
+}
+
 int
 wmain(int argc, WCHAR **argv)
 {
@@ -431,6 +569,16 @@ wmain(int argc, WCHAR **argv)
     if (argc > 2 && !_wcsicmp(argv[2], L"wifi"))
     {
         TestWifi(WifiInfPath);
+        Report("NETCXTEST: DONE %d failures", Failures);
+        return Failures ? 1 : 0;
+    }
+
+    if (argc > 2 && !_wcsicmp(argv[2], L"cycles"))
+    {
+        Slash = wcsrchr(WifiInfPath, L'\\');
+        if (Slash)
+            Slash[1] = 0;
+        TestCycles(WifiInfPath);
         Report("NETCXTEST: DONE %d failures", Failures);
         return Failures ? 1 : 0;
     }

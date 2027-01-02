@@ -72,6 +72,7 @@ static EVT_WDF_DRIVER_DEVICE_ADD LoopDeviceAdd;
 static EVT_WDF_DRIVER_UNLOAD LoopDriverUnload;
 static EVT_NET_ADAPTER_CREATE_TXQUEUE LoopCreateTxQueue;
 static EVT_NET_ADAPTER_CREATE_RXQUEUE LoopCreateRxQueue;
+static EVT_WDF_OBJECT_CONTEXT_DESTROY LoopRxQueueDestroy;
 static EVT_NET_ADAPTER_SET_RECEIVE_FILTER LoopSetReceiveFilter;
 static EVT_PACKET_QUEUE_ADVANCE LoopTxAdvance;
 static EVT_PACKET_QUEUE_SET_NOTIFICATION_ENABLED LoopTxSetNotificationEnabled;
@@ -230,10 +231,11 @@ LoopPeerReceive(
     {
         InterlockedIncrement64(&Adapter->Dropped);
     }
-    KeReleaseSpinLock(&Adapter->Lock, OldIrql);
-
+    /* Under the lock: LoopRxQueueDestroy clears RxQueue under it, so a reply built by a
+     * transmit that races the datapath teardown never notifies a queue that is gone. */
     if (Queued && Adapter->RxQueue && InterlockedExchange(&Adapter->RxNotify, 0))
         NetRxQueueNotifyMoreReceivedPacketsAvailable(Adapter->RxQueue);
+    KeReleaseSpinLock(&Adapter->Lock, OldIrql);
 }
 
 static
@@ -462,6 +464,22 @@ LoopCreateTxQueue(
 }
 
 static
+void
+LoopRxQueueDestroy(
+    _In_ WDFOBJECT Object)
+{
+    LOOP_ADAPTER *Adapter = LoopGetQueue(Object)->Adapter;
+    KIRQL OldIrql;
+
+    if (!Adapter)
+        return;
+    KeAcquireSpinLock(&Adapter->Lock, &OldIrql);
+    if (Adapter->RxQueue == (NETPACKETQUEUE)Object)
+        Adapter->RxQueue = NULL;
+    KeReleaseSpinLock(&Adapter->Lock, OldIrql);
+}
+
+static
 NTSTATUS
 LoopCreateRxQueue(
     _In_ NETADAPTER NetAdapter,
@@ -474,12 +492,20 @@ LoopCreateRxQueue(
 
     NET_PACKET_QUEUE_CONFIG_INIT(&Config, LoopRxAdvance, LoopRxSetNotificationEnabled, LoopRxCancel);
     WDF_OBJECT_ATTRIBUTES_INIT_CONTEXT_TYPE(&Attributes, LOOP_QUEUE);
+    Attributes.EvtDestroyCallback = LoopRxQueueDestroy;
     Status = NetRxQueueCreate(RxQueueInit, &Attributes, &Config, &PacketQueue);
     if (!NT_SUCCESS(Status))
         return Status;
     Status = LoopInitializeQueue(NetAdapter, PacketQueue, NetRxQueueGetRingCollection(PacketQueue), FALSE);
     if (NT_SUCCESS(Status))
-        LoopGetAdapter(NetAdapter)->RxQueue = PacketQueue;
+    {
+        LOOP_ADAPTER *Adapter = LoopGetAdapter(NetAdapter);
+        KIRQL OldIrql;
+
+        KeAcquireSpinLock(&Adapter->Lock, &OldIrql);
+        Adapter->RxQueue = PacketQueue;
+        KeReleaseSpinLock(&Adapter->Lock, OldIrql);
+    }
     return Status;
 }
 

@@ -125,8 +125,8 @@
 @ stub FwpmProviderContextGetByKey1
 @ stub FwpmProviderContextGetByKey2
 @ stub FwpmProviderContextGetByKey3
-@ stub FwpmProviderContextGetSecurityInfoByKey0
-@ stub FwpmProviderContextSetSecurityInfoByKey0
+@ stdcall FwpmProviderContextGetSecurityInfoByKey0(ptr ptr long ptr ptr ptr ptr ptr)
+@ stdcall FwpmProviderContextSetSecurityInfoByKey0(ptr ptr long ptr ptr ptr ptr)
 @ stdcall FwpmProviderCreateEnumHandle0(ptr ptr ptr) netio.FwpmProviderCreateEnumHandle0
 @ stdcall FwpmProviderDestroyEnumHandle0(ptr ptr) netio.FwpmProviderDestroyEnumHandle0
 @ stdcall FwpmProviderEnum0(ptr ptr long ptr ptr) netio.FwpmProviderEnum0

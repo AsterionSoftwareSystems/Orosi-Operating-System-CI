@@ -477,6 +477,25 @@ WfpAcquireLockUnpinned(
     }
 }
 
+/*
+ * The one way to mark an object for deletion. Setting WFP_STATE_DELETE_PENDING without telling the
+ * descriptor store leaves the object's descriptor in the store, and the next object created with
+ * the same key inherits it - another session's access control, silently, with nothing in the object
+ * model to show for it. Both halves happen here, together, so a delete path added later cannot do
+ * one and forget the other, and there is deliberately no unlocked variant left to reach for.
+ *
+ * Requires WfpLock, which is also the lock the descriptor store runs under.
+ */
+static VOID
+WfpMarkDeletePendingLocked(
+    _In_ ULONG Type,
+    _In_ const GUID *Key,
+    _Inout_ PUCHAR State)
+{
+    *State |= WFP_STATE_DELETE_PENDING;
+    WfpSecurityStoreMarkDeleteLocked(Type, Key);
+}
+
 static
 NTSTATUS
 WfpCommit(VOID)
@@ -638,6 +657,10 @@ WfpCommit(VOID)
     {
         ExFreePoolWithTag(RemoveHeadList(&FreeList), WFP_TAG);
     }
+
+    /* The stored descriptors follow the objects: this is the one point both an explicit and an
+       implicit transaction commit through. */
+    WfpSecurityStoreCommit();
     return Status;
 }
 
@@ -746,6 +769,10 @@ WfpAbort(VOID)
     {
         ExFreePoolWithTag(RemoveHeadList(&FreeList), WFP_TAG);
     }
+
+    /* Drop the descriptors of the objects this abort removed. Beside the loop above rather than
+       inside it, because that one frees objects of a different type onto its own list. */
+    WfpSecurityStoreAbort();
 }
 
 static
@@ -972,7 +999,7 @@ FwpmEngineClose0(
             Provider = CONTAINING_RECORD(Entry, WFP_PROVIDER, Link);
             if (Provider->OwnerSession == Session->Id)
             {
-                Provider->State |= WFP_STATE_DELETE_PENDING;
+                WfpMarkDeletePendingLocked(WFP_SD_PROVIDER, &Provider->Key, &Provider->State);
             }
         }
         for (Entry = WfpProviderContexts.Flink; Entry != &WfpProviderContexts; Entry = Entry->Flink)
@@ -1440,6 +1467,14 @@ FwpmProviderAdd0(
     {
         ExFreePoolWithTag(Provider, WFP_TAG);
     }
+    else
+    {
+        /* Record the descriptor while the adding caller's token is still the current one: the
+           measured descriptor carries THAT caller's primary group, and no later thread knows it.
+           A failure to record does not fail the add - the object is then read as having no
+           stored descriptor, which is a refusal to answer rather than a claim it is open. */
+        WfpSecurityStoreAdd(WFP_SD_PROVIDER, &Provider->Key);
+    }
     return WfpEndOperation(Implicit, Status);
 }
 
@@ -1600,7 +1635,7 @@ FwpmProviderDeleteByKey0(
     }
     else
     {
-        Provider->State |= WFP_STATE_DELETE_PENDING;
+        WfpMarkDeletePendingLocked(WFP_SD_PROVIDER, &Provider->Key, &Provider->State);
     }
     KeReleaseSpinLock(&WfpLock, OldIrql);
 

@@ -66,6 +66,8 @@
 @ stdcall FwpmFreeMemory0(ptr)
 @ stdcall FwpmEngineGetSecurityInfo0(ptr long ptr ptr ptr ptr ptr)
 @ stdcall FwpmEngineSetSecurityInfo0(ptr long ptr ptr ptr ptr)
+@ stdcall FwpmProviderGetSecurityInfoByKey0(ptr ptr long ptr ptr ptr ptr ptr)
+@ stdcall FwpmProviderSetSecurityInfoByKey0(ptr ptr long ptr ptr ptr ptr)
 @ stdcall FwpsCalloutRegister3(ptr ptr ptr)
 @ stdcall FwpsFreeNetBufferList0(ptr)
 @ stdcall FwpsQueryPacketInjectionState0(ptr ptr ptr)

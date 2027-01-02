@@ -75,6 +75,10 @@ WfpSdEngineDescriptorBytes(VOID)
 static PUCHAR WfpEngineSd;
 static ULONG WfpEngineSdBytes;
 
+/* The stored objects' descriptors. Declared here because WfpSecurityInitialize, above the store
+   itself, initialises the list. */
+static LIST_ENTRY WfpSdStore;
+
 /*
  * WFP rights are specific, not generic: nothing in a descriptor built here carries a GENERIC_ bit.
  * A caller may still ask with one, so the mapping exists - and it maps generic-all to the full
@@ -104,11 +108,14 @@ WfpSecurityInitialize(VOID)
     PUCHAR Sd;
     NTSTATUS Status;
 
+    InitializeListHead(&WfpSdStore);
+
     if (Bytes == 0)
     {
         /*
          * No builder in this configuration, so there is no descriptor to publish, and a zero-byte
-         * allocation below would be a trap rather than an empty one.
+         * allocation below would be a trap rather than an empty one. The store above is still
+         * initialised: the delete and commit paths talk to it either way, it simply stays empty.
          */
         return;
     }
@@ -343,6 +350,528 @@ FwpmEngineSetSecurityInfo0(
     _In_opt_ const ACL *sacl)
 {
     UNREFERENCED_PARAMETER(engineHandle);
+    UNREFERENCED_PARAMETER(securityInfo);
+    UNREFERENCED_PARAMETER(sidOwner);
+    UNREFERENCED_PARAMETER(sidGroup);
+    UNREFERENCED_PARAMETER(dacl);
+    UNREFERENCED_PARAMETER(sacl);
+
+    return STATUS_NOT_SUPPORTED;
+}
+
+/* ======================= The descriptors of stored objects =======================
+ *
+ * An object's descriptor cannot live in the object's own allocation. Objects are allocated as a
+ * header plus their management data, sized once at add time, while a descriptor has to be
+ * replaceable by a larger one - and that allocation arithmetic is exactly what the provider-add
+ * overflow fix hardened, so it is the last place to start adding variable-length data to.
+ * Hanging a pointer off each object instead would touch every lifetime site, and the free paths
+ * are scattered across engine.c including deferred free lists.
+ *
+ * So the descriptors live here, in one list keyed by object type and key, and only the add,
+ * delete, commit and abort paths touch it.
+ *
+ * TRANSACTIONS. Objects are transactional: an add inside a transaction is marked uncommitted and
+ * an abort removes it. A descriptor stored for an object that never existed would be inherited by
+ * the next object created with the same key, which is someone else's policy applied to a
+ * stranger's object, so entries are marked uncommitted on the same terms and an abort drops them.
+ */
+
+typedef struct _WFP_SD_ENTRY
+{
+    LIST_ENTRY Link;
+    ULONG Type;
+    GUID Key;
+    BOOLEAN Uncommitted;
+    BOOLEAN DeletePending;
+    ULONG Bytes;
+    UCHAR Sd[ANYSIZE_ARRAY];
+} WFP_SD_ENTRY, *PWFP_SD_ENTRY;
+
+#ifndef WFP_PEND_NO_RUST
+/* sdbuild.rs */
+NTSTATUS __cdecl WfpSdBuildObjectDescriptor(PUCHAR Out, ULONG OutCap, const UCHAR *Group,
+                                            ULONG GroupLen, const UCHAR *ExplicitAces,
+                                            ULONG ExplicitLen, USHORT ExplicitCount,
+                                            PULONG OutLen);
+ULONG __cdecl WfpSdObjectDescriptorBytes(ULONG GroupLen, ULONG ExplicitLen);
+#else
+/* See the note on the engine builder above: this build records no descriptor, rather than
+   building one a second way. */
+static
+NTSTATUS
+WfpSdBuildObjectDescriptor(PUCHAR Out, ULONG OutCap, const UCHAR *Group,
+                           ULONG GroupLen, const UCHAR *ExplicitAces,
+                           ULONG ExplicitLen, USHORT ExplicitCount,
+                           PULONG OutLen)
+{
+    UNREFERENCED_PARAMETER(Out);
+    UNREFERENCED_PARAMETER(OutCap);
+    UNREFERENCED_PARAMETER(Group);
+    UNREFERENCED_PARAMETER(GroupLen);
+    UNREFERENCED_PARAMETER(ExplicitAces);
+    UNREFERENCED_PARAMETER(ExplicitLen);
+    UNREFERENCED_PARAMETER(ExplicitCount);
+
+    if (OutLen != NULL)
+    {
+        *OutLen = 0;
+    }
+    return STATUS_NOT_SUPPORTED;
+}
+
+static
+ULONG
+WfpSdObjectDescriptorBytes(ULONG GroupLen, ULONG ExplicitLen)
+{
+    UNREFERENCED_PARAMETER(GroupLen);
+    UNREFERENCED_PARAMETER(ExplicitLen);
+
+    return 0;
+}
+#endif
+
+/* Caller holds WfpLock. */
+static
+PWFP_SD_ENTRY
+WfpSdFindLocked(
+    _In_ ULONG Type,
+    _In_ const GUID *Key)
+{
+    PLIST_ENTRY Entry;
+    PWFP_SD_ENTRY Sd;
+
+    for (Entry = WfpSdStore.Flink; Entry != &WfpSdStore; Entry = Entry->Flink)
+    {
+        Sd = CONTAINING_RECORD(Entry, WFP_SD_ENTRY, Link);
+        if (Sd->Type == Type && RtlEqualMemory(&Sd->Key, Key, sizeof(GUID)))
+        {
+            return Sd;
+        }
+    }
+    return NULL;
+}
+
+/*
+ * The primary group of the thread adding the object.
+ *
+ * Measured: an object added with no descriptor carries the ADDING caller's primary group, not a
+ * fixed one. Only this thread knows it, which is why it is captured at add time and stored rather
+ * than worked out later when the descriptor is read.
+ *
+ * Runs at PASSIVE_LEVEL and allocates, so it must be called before the lock is taken.
+ */
+static
+NTSTATUS
+WfpSdCallerPrimaryGroup(
+    _Out_writes_bytes_to_(Capacity, *Length) PUCHAR Buffer,
+    _In_ ULONG Capacity,
+    _Out_ PULONG Length)
+{
+    SECURITY_SUBJECT_CONTEXT Subject;
+    PTOKEN_PRIMARY_GROUP Group = NULL;
+    NTSTATUS Status;
+    ULONG SidBytes;
+
+    PAGED_CODE();
+
+    *Length = 0;
+
+    SeCaptureSubjectContext(&Subject);
+    SeLockSubjectContext(&Subject);
+    Status = SeQueryInformationToken(SeQuerySubjectContextToken(&Subject),
+                                     TokenPrimaryGroup,
+                                     (PVOID *)&Group);
+    SeUnlockSubjectContext(&Subject);
+    SeReleaseSubjectContext(&Subject);
+
+    if (!NT_SUCCESS(Status))
+    {
+        return Status;
+    }
+    if (Group->PrimaryGroup == NULL || !RtlValidSid(Group->PrimaryGroup))
+    {
+        ExFreePool(Group);
+        return STATUS_INVALID_SID;
+    }
+
+    SidBytes = RtlLengthSid(Group->PrimaryGroup);
+    if (SidBytes > Capacity)
+    {
+        ExFreePool(Group);
+        return STATUS_BUFFER_TOO_SMALL;
+    }
+    RtlCopyMemory(Buffer, Group->PrimaryGroup, SidBytes);
+    ExFreePool(Group);
+
+    *Length = SidBytes;
+    return STATUS_SUCCESS;
+}
+
+/*
+ * Records the descriptor for an object being added, marked uncommitted.
+ *
+ * A caller-supplied descriptor is not accepted yet: the measured behaviour keeps the caller's
+ * aces AND appends the engine's inheritable ones, which needs the caller's acl to be validated
+ * and copied in kernel memory first. Until then the stored descriptor is the one Windows gives an
+ * object added with no descriptor, which is what the user-mode side currently permits anyway,
+ * since it refuses an explicit descriptor outright rather than ignoring it.
+ *
+ * A failure here does not fail the add. An object with no stored descriptor is read as having
+ * none, which is a refusal to answer rather than a claim that it is unprotected.
+ */
+NTSTATUS
+WfpSecurityStoreAdd(
+    _In_ ULONG Type,
+    _In_ const GUID *Key)
+{
+    UCHAR Group[SECURITY_MAX_SID_SIZE];
+    ULONG GroupLen = 0, Bytes, Written = 0;
+    PWFP_SD_ENTRY Entry, Stale;
+    KIRQL OldIrql;
+    NTSTATUS Status;
+
+    PAGED_CODE();
+
+    if (Type >= WFP_SD_OBJECT_MAX || Key == NULL)
+    {
+        return STATUS_INVALID_PARAMETER;
+    }
+
+    Status = WfpSdCallerPrimaryGroup(Group, sizeof(Group), &GroupLen);
+    if (!NT_SUCCESS(Status))
+    {
+        return Status;
+    }
+
+    Bytes = WfpSdObjectDescriptorBytes(GroupLen, 0);
+    Entry = ExAllocatePoolZero(NonPagedPoolNx, FIELD_OFFSET(WFP_SD_ENTRY, Sd) + Bytes, WFP_TAG);
+    if (Entry == NULL)
+    {
+        return STATUS_INSUFFICIENT_RESOURCES;
+    }
+
+    Status = WfpSdBuildObjectDescriptor(Entry->Sd, Bytes, Group, GroupLen, NULL, 0, 0, &Written);
+    if (!NT_SUCCESS(Status) || Written == 0)
+    {
+        ExFreePoolWithTag(Entry, WFP_TAG);
+        return NT_SUCCESS(Status) ? STATUS_UNSUCCESSFUL : Status;
+    }
+    Entry->Type = Type;
+    Entry->Key = *Key;
+    Entry->Bytes = Written;
+    Entry->Uncommitted = TRUE;
+
+    KeAcquireSpinLock(&WfpLock, &OldIrql);
+    /* A key may be reused after its object was deleted. Any descriptor still sitting under it
+       belongs to the object that is gone, and must not be inherited by this one. */
+    Stale = WfpSdFindLocked(Type, Key);
+    if (Stale != NULL)
+    {
+        RemoveEntryList(&Stale->Link);
+    }
+    InsertTailList(&WfpSdStore, &Entry->Link);
+    KeReleaseSpinLock(&WfpLock, OldIrql);
+
+    if (Stale != NULL)
+    {
+        ExFreePoolWithTag(Stale, WFP_TAG);
+    }
+    return STATUS_SUCCESS;
+}
+
+/*
+ * Marks the descriptor of an object being deleted.
+ *
+ * It is not dropped here. A delete only marks the object - WFP_STATE_DELETE_PENDING - and the
+ * object is not removed until the transaction commits. Dropping the descriptor now would lose it
+ * for an object that survives an abort, leaving a live object with no recorded protection.
+ */
+VOID
+WfpSecurityStoreMarkDeleteLocked(
+    _In_ ULONG Type,
+    _In_ const GUID *Key)
+{
+    PWFP_SD_ENTRY Entry;
+
+    if (Type >= WFP_SD_OBJECT_MAX || Key == NULL)
+    {
+        return;
+    }
+
+    Entry = WfpSdFindLocked(Type, Key);
+    if (Entry != NULL)
+    {
+        Entry->DeletePending = TRUE;
+    }
+}
+
+/*
+ * Applies a commit to the store: the objects added are now real, and the objects marked for
+ * deletion are gone, so their descriptors go with them.
+ *
+ * Called at the end of the engine's own commit, which is the single point both an explicit
+ * transaction and an implicit one pass through. Hooking the public transaction call instead would
+ * miss every add made outside an explicit transaction, leaving those entries uncommitted for ever
+ * and letting an unrelated abort delete them.
+ */
+VOID
+WfpSecurityStoreCommit(VOID)
+{
+    LIST_ENTRY Dead;
+    PLIST_ENTRY Entry, Next;
+    PWFP_SD_ENTRY Sd;
+    KIRQL OldIrql;
+
+    InitializeListHead(&Dead);
+
+    KeAcquireSpinLock(&WfpLock, &OldIrql);
+    for (Entry = WfpSdStore.Flink; Entry != &WfpSdStore; Entry = Next)
+    {
+        Next = Entry->Flink;
+        Sd = CONTAINING_RECORD(Entry, WFP_SD_ENTRY, Link);
+        if (Sd->DeletePending)
+        {
+            RemoveEntryList(&Sd->Link);
+            InsertTailList(&Dead, &Sd->Link);
+        }
+        else
+        {
+            Sd->Uncommitted = FALSE;
+        }
+    }
+    KeReleaseSpinLock(&WfpLock, OldIrql);
+
+    while (!IsListEmpty(&Dead))
+    {
+        Entry = RemoveHeadList(&Dead);
+        ExFreePoolWithTag(CONTAINING_RECORD(Entry, WFP_SD_ENTRY, Link), WFP_TAG);
+    }
+}
+
+/*
+ * Drops the descriptors of objects the abort removed.
+ *
+ * Called beside WfpAbort rather than inside it: that function collects the objects it unlinks on
+ * its own free list and frees them after dropping the lock, and these entries are not of that
+ * type. Doing the same thing here separately keeps both loops freeing only what they allocated.
+ */
+VOID
+WfpSecurityStoreAbort(VOID)
+{
+    LIST_ENTRY Dead;
+    PLIST_ENTRY Entry, Next;
+    PWFP_SD_ENTRY Sd;
+    KIRQL OldIrql;
+
+    InitializeListHead(&Dead);
+
+    KeAcquireSpinLock(&WfpLock, &OldIrql);
+    for (Entry = WfpSdStore.Flink; Entry != &WfpSdStore; Entry = Next)
+    {
+        Next = Entry->Flink;
+        Sd = CONTAINING_RECORD(Entry, WFP_SD_ENTRY, Link);
+        if (Sd->Uncommitted)
+        {
+            RemoveEntryList(&Sd->Link);
+            InsertTailList(&Dead, &Sd->Link);
+        }
+        else
+        {
+            /* The object survives the abort, so its descriptor must survive with it. */
+            Sd->DeletePending = FALSE;
+        }
+    }
+    KeReleaseSpinLock(&WfpLock, OldIrql);
+
+    while (!IsListEmpty(&Dead))
+    {
+        Entry = RemoveHeadList(&Dead);
+        ExFreePoolWithTag(CONTAINING_RECORD(Entry, WFP_SD_ENTRY, Link), WFP_TAG);
+    }
+}
+
+/*
+ * Reads a stored object's descriptor.
+ *
+ * The descriptor is COPIED OUT while the lock is held, rather than the pointer being carried past
+ * it. Unlike the engine's descriptor, which is published once and never freed, a stored entry is
+ * freed when its object is deleted, so a reader holding the pointer after the lock was dropped
+ * would be reading freed memory as soon as another thread deleted the object.
+ *
+ * The size is read first, the lock is dropped to allocate - allocating under a spin lock raises
+ * the bar on every other engine operation - and then the entry is looked up again and the size
+ * re-checked, because the object may have been deleted or replaced meanwhile. A mismatch is
+ * retried rather than assumed benign.
+ */
+static
+NTSTATUS
+WfpSecurityStoreCopy(
+    _In_ ULONG Type,
+    _In_ const GUID *Key,
+    _Outptr_result_maybenull_ PUCHAR *Copy,
+    _Out_ PULONG Bytes)
+{
+    PWFP_SD_ENTRY Entry;
+    PUCHAR Buffer = NULL;
+    ULONG Size = 0;
+    KIRQL OldIrql;
+    ULONG Attempt;
+
+    PAGED_CODE();
+
+    *Copy = NULL;
+    *Bytes = 0;
+
+    for (Attempt = 0; Attempt < 4; Attempt++)
+    {
+        KeAcquireSpinLock(&WfpLock, &OldIrql);
+        Entry = WfpSdFindLocked(Type, Key);
+        if (Entry == NULL)
+        {
+            KeReleaseSpinLock(&WfpLock, OldIrql);
+            if (Buffer != NULL)
+            {
+                ExFreePoolWithTag(Buffer, WFP_TAG);
+            }
+            return STATUS_NOT_FOUND;
+        }
+        if (Buffer != NULL && Entry->Bytes == Size)
+        {
+            RtlCopyMemory(Buffer, Entry->Sd, Size);
+            KeReleaseSpinLock(&WfpLock, OldIrql);
+            *Copy = Buffer;
+            *Bytes = Size;
+            return STATUS_SUCCESS;
+        }
+        Size = Entry->Bytes;
+        KeReleaseSpinLock(&WfpLock, OldIrql);
+
+        if (Buffer != NULL)
+        {
+            ExFreePoolWithTag(Buffer, WFP_TAG);
+        }
+        Buffer = ExAllocatePoolWithTag(NonPagedPoolNx, Size, WFP_TAG);
+        if (Buffer == NULL)
+        {
+            return STATUS_INSUFFICIENT_RESOURCES;
+        }
+    }
+
+    /* Four rounds of the size changing under us is not contention, it is something wrong. */
+    ExFreePoolWithTag(Buffer, WFP_TAG);
+    return STATUS_UNSUCCESSFUL;
+}
+
+/* The shared body of the per-type Get entry points. */
+static
+NTSTATUS
+WfpSecurityGetByKey(
+    _In_ HANDLE EngineHandle,
+    _In_ ULONG Type,
+    _In_opt_ const GUID *Key,
+    _In_ SECURITY_INFORMATION Information,
+    _Outptr_result_maybenull_ PSID *SidOwner,
+    _Outptr_result_maybenull_ PSID *SidGroup,
+    _Outptr_result_maybenull_ PACL *Dacl,
+    _Outptr_result_maybenull_ PACL *Sacl,
+    _Outptr_ PSECURITY_DESCRIPTOR *SecurityDescriptor)
+{
+    ACCESS_MASK Desired = 0;
+    PUCHAR Copy = NULL;
+    ULONG Bytes = 0;
+    NTSTATUS Status;
+    KIRQL OldIrql;
+
+    PAGED_CODE();
+
+    if (SecurityDescriptor == NULL)
+    {
+        return STATUS_INVALID_PARAMETER;
+    }
+    *SecurityDescriptor = NULL;
+    if (SidOwner != NULL) *SidOwner = NULL;
+    if (SidGroup != NULL) *SidGroup = NULL;
+    if (Dacl != NULL) *Dacl = NULL;
+    if (Sacl != NULL) *Sacl = NULL;
+
+    /* A null key asks for the type's own container descriptor rather than one object's. Nothing
+       here has measured what that carries, so it is refused instead of being answered with an
+       object descriptor that would look authoritative. */
+    if (Key == NULL)
+    {
+        return STATUS_NOT_SUPPORTED;
+    }
+
+    Status = WfpSecurityQueryAccess(Information, &Desired);
+    if (!NT_SUCCESS(Status))
+    {
+        return Status;
+    }
+
+    WfpInitialize();
+
+    KeAcquireSpinLock(&WfpLock, &OldIrql);
+    if (!WfpSessionExistsLocked(EngineHandle))
+    {
+        KeReleaseSpinLock(&WfpLock, OldIrql);
+        return STATUS_INVALID_HANDLE;
+    }
+    KeReleaseSpinLock(&WfpLock, OldIrql);
+
+    Status = WfpSecurityStoreCopy(Type, Key, &Copy, &Bytes);
+    if (!NT_SUCCESS(Status))
+    {
+        return Status;
+    }
+
+    /* The check runs against the copy, which is this thread's alone, so nothing can replace the
+       descriptor between the check and the answer. */
+    Status = WfpSecurityCheck(Copy, Desired);
+    if (NT_SUCCESS(Status))
+    {
+        Status = WfpSecurityCopyOut(Copy, Bytes, Information, SidOwner, SidGroup, Dacl, Sacl,
+                                    SecurityDescriptor);
+    }
+    ExFreePoolWithTag(Copy, WFP_TAG);
+    return Status;
+}
+
+NTSTATUS
+NTAPI
+FwpmProviderGetSecurityInfoByKey0(
+    _In_ HANDLE engineHandle,
+    _In_opt_ const GUID *key,
+    _In_ SECURITY_INFORMATION securityInfo,
+    _Outptr_result_maybenull_ PSID *sidOwner,
+    _Outptr_result_maybenull_ PSID *sidGroup,
+    _Outptr_result_maybenull_ PACL *dacl,
+    _Outptr_result_maybenull_ PACL *sacl,
+    _Outptr_ PSECURITY_DESCRIPTOR *securityDescriptor)
+{
+    return WfpSecurityGetByKey(engineHandle, WFP_SD_PROVIDER, key, securityInfo, sidOwner, sidGroup,
+                               dacl, sacl, securityDescriptor);
+}
+
+/*
+ * Writing a stored object's descriptor is not implemented, and refuses before any access check,
+ * for the same reason the engine's setter does: checking first and refusing afterwards would let
+ * a caller tell WRITE_DAC from its absence by the status it gets back, which is an oracle for the
+ * object's protection.
+ */
+NTSTATUS
+NTAPI
+FwpmProviderSetSecurityInfoByKey0(
+    _In_ HANDLE engineHandle,
+    _In_opt_ const GUID *key,
+    _In_ SECURITY_INFORMATION securityInfo,
+    _In_opt_ const SID *sidOwner,
+    _In_opt_ const SID *sidGroup,
+    _In_opt_ const ACL *dacl,
+    _In_opt_ const ACL *sacl)
+{
+    UNREFERENCED_PARAMETER(engineHandle);
+    UNREFERENCED_PARAMETER(key);
     UNREFERENCED_PARAMETER(securityInfo);
     UNREFERENCED_PARAMETER(sidOwner);
     UNREFERENCED_PARAMETER(sidGroup);

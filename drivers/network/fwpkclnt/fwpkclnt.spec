@@ -131,8 +131,8 @@
 @ stdcall FwpmProviderDestroyEnumHandle0(ptr ptr) netio.FwpmProviderDestroyEnumHandle0
 @ stdcall FwpmProviderEnum0(ptr ptr long ptr ptr) netio.FwpmProviderEnum0
 @ stdcall FwpmProviderGetByKey0(ptr ptr ptr) netio.FwpmProviderGetByKey0
-@ stub FwpmProviderGetSecurityInfoByKey0
-@ stub FwpmProviderSetSecurityInfoByKey0
+@ stdcall FwpmProviderGetSecurityInfoByKey0(ptr ptr long ptr ptr ptr ptr ptr) netio.FwpmProviderGetSecurityInfoByKey0
+@ stdcall FwpmProviderSetSecurityInfoByKey0(ptr ptr long ptr ptr ptr ptr) netio.FwpmProviderSetSecurityInfoByKey0
 @ stub FwpmSecureSocketAddAsync0
 @ stub FwpmSecureSocketDeleteByKeyAsync0
 @ stub FwpmSessionCreateEnumHandle0

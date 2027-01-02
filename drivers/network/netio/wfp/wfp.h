@@ -218,6 +218,15 @@ extern KSPIN_LOCK WfpLock;
 /* wfp/security.c: the engine's own security descriptor. */
 VOID WfpSecurityInitialize(VOID);
 
+/* wfp/security.c: the descriptors of stored objects, keyed by type and key. The types mirror the
+   object lists in engine.c; only providers are recorded so far. */
+#define WFP_SD_PROVIDER    0
+#define WFP_SD_OBJECT_MAX  1
+NTSTATUS WfpSecurityStoreAdd(_In_ ULONG Type, _In_ const GUID *Key);
+VOID WfpSecurityStoreMarkDeleteLocked(_In_ ULONG Type, _In_ const GUID *Key);
+VOID WfpSecurityStoreCommit(VOID);
+VOID WfpSecurityStoreAbort(VOID);
+
 /* engine.c: whether an engine handle names a live session. Caller holds WfpLock. */
 BOOLEAN WfpSessionExistsLocked(_In_ HANDLE Handle);
 extern LIST_ENTRY WfpCallouts;

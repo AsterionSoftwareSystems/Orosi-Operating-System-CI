@@ -219,13 +219,15 @@ extern KSPIN_LOCK WfpLock;
 VOID WfpSecurityInitialize(VOID);
 
 /* wfp/security.c: the descriptors of stored objects, keyed by type and key. The types mirror the
-   object lists in engine.c. Provider contexts are absent because this engine has no provider
-   context objects at all, so there is nothing to attach a descriptor to. */
+   object lists in engine.c. Provider contexts do not record a descriptor yet, but their deletes
+   already go through WfpMarkDeletePendingLocked with their own type, so the descriptor they gain
+   is dropped with them and no delete path has to be found and changed then. */
 #define WFP_SD_PROVIDER    0
 #define WFP_SD_SUBLAYER    1
 #define WFP_SD_CALLOUT     2
 #define WFP_SD_FILTER      3
-#define WFP_SD_OBJECT_MAX  4
+#define WFP_SD_PROVIDER_CONTEXT 4
+#define WFP_SD_OBJECT_MAX  5
 NTSTATUS WfpSecurityStoreAdd(_In_ ULONG Type, _In_ const GUID *Key);
 VOID WfpSecurityStoreMarkDeleteLocked(_In_ ULONG Type, _In_ const GUID *Key);
 VOID WfpSecurityStoreCommit(VOID);

@@ -1007,7 +1007,7 @@ FwpmEngineClose0(
             Context = CONTAINING_RECORD(Entry, WFP_PROVIDER_CONTEXT, Link);
             if (Context->OwnerSession == Session->Id)
             {
-                Context->State |= WFP_STATE_DELETE_PENDING;
+                WfpMarkDeletePendingLocked(WFP_SD_PROVIDER_CONTEXT, &Context->Key, &Context->State);
             }
         }
         KeReleaseSpinLock(&WfpLock, OldIrql);
@@ -1370,7 +1370,7 @@ FwpmProviderContextDeleteById0(
     }
     else
     {
-        Context->State |= WFP_STATE_DELETE_PENDING;
+        WfpMarkDeletePendingLocked(WFP_SD_PROVIDER_CONTEXT, &Context->Key, &Context->State);
     }
     KeReleaseSpinLock(&WfpLock, OldIrql);
 

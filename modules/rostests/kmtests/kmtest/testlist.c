@@ -116,6 +116,7 @@ KMT_TESTFUNC Test_WskName;
 KMT_TESTFUNC Test_WfpPend;
 KMT_TESTFUNC Test_WfpWalk;
 KMT_TESTFUNC Test_WfpSdProbe;
+KMT_TESTFUNC Test_WfpSdLeak;
 KMT_TESTFUNC Test_WfpTcp;
 KMT_TESTFUNC Test_WfpUdp;
 KMT_TESTFUNC Test_WfpUser;
@@ -232,6 +233,7 @@ const KMT_TEST TestList[] =
     { "WskName",                      Test_WskName },
     { "WfpPend",                      Test_WfpPend },
     { "WfpWalk",                      Test_WfpWalk },
+    { "WfpSdLeak",                    Test_WfpSdLeak },
     { "WfpSdProbe",                   Test_WfpSdProbe },
     { "WfpTcp",                       Test_WfpTcp },
     { "WfpUdp",                       Test_WfpUdp },

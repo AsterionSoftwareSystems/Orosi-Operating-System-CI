@@ -31,6 +31,10 @@
 #include "irpcss.h"
 #ifdef __REACTOS__
 #include <objbase.h>
+#ifdef __REACTOS__
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#endif
 #define ARRAY_SIZE(x) (sizeof(x) / sizeof((x)[0]))
 #endif
 
@@ -630,41 +634,98 @@ static PSECURITY_DESCRIPTOR rpcss_low_label_sd(void)
  * program can bind a TCP endpoint of its own long after boot. So the first
  * answer is not taken as the final one.
  *
+ * The runtime's answer covers both families at once: it is RPC_S_OK as soon
+ * as one of them is bound, and once the endpoint is registered asking again
+ * opens nothing. The IPv6 stack can come up after the IPv4 one, so an answer
+ * taken while only IPv4 can bind would leave [::]:135 closed for good. So the
+ * port is not asked for until both families can bind, and only once the
+ * bound is nearly spent is IPv4 alone accepted.
+ *
  * A port genuinely unavailable, held by something else, is a different
  * answer and is reported once and left alone. The machine keeps a working
  * endpoint mapper over named pipes and local RPC either way, which is why
  * none of this is allowed to stop the service from starting.
  */
+static BOOL RPCSS_FamilyCanBind(int Family)
+{
+    struct sockaddr_storage Address;
+    int Length;
+    SOCKET Sock;
+    BOOL Bound;
+
+    Sock = socket(Family, SOCK_STREAM, IPPROTO_TCP);
+    if (Sock == INVALID_SOCKET)
+        return FALSE;
+
+    ZeroMemory(&Address, sizeof(Address));
+    Address.ss_family = (ADDRESS_FAMILY)Family;
+    if (Family == AF_INET6)
+    {
+        DWORD V6Only = 1;
+        setsockopt(Sock, IPPROTO_IPV6, IPV6_V6ONLY, (const char *)&V6Only, sizeof(V6Only));
+        Length = sizeof(struct sockaddr_in6);
+    }
+    else
+    {
+        Length = sizeof(struct sockaddr_in);
+    }
+
+    /* Port 0: whether this family can take a listener at all, not whether
+       135 itself is free */
+    Bound = (bind(Sock, (struct sockaddr *)&Address, Length) == 0);
+    closesocket(Sock);
+    return Bound;
+}
+
 static DWORD WINAPI RPCSS_TcpEndpointThread(LPVOID Unused)
 {
     static unsigned short protseq[] = L"ncacn_ip_tcp";
     static unsigned short endpoint[] = L"135";
+    const unsigned int Tries = 120, Ipv4AloneFrom = Tries - 10;
     unsigned int Try;
+    WSADATA Wsa;
+    BOOL Probe;
 
-    for (Try = 0; Try < 120; ++Try)
+    Probe = (WSAStartup(MAKEWORD(2, 2), &Wsa) == 0);
+
+    for (Try = 0; Try < Tries; ++Try)
     {
-        RPC_STATUS status = RpcServerUseProtseqEpW(protseq,
+        RPC_STATUS status;
+
+        if (Probe && Try < Ipv4AloneFrom && !RPCSS_FamilyCanBind(AF_INET6))
+        {
+            Sleep(1000);
+            continue;
+        }
+
+        status = RpcServerUseProtseqEpW(protseq,
                 RPC_C_PROTSEQ_MAX_REQS_DEFAULT, endpoint, NULL);
 
         if (status == RPC_S_OK)
         {
+            if (Try >= Ipv4AloneFrom)
+                WINE_ERR("the endpoint mapper is on %s for IPv4; IPv6 never became available\n",
+                         wine_dbgstr_w(endpoint));
             WINE_TRACE("the endpoint mapper is on %s after %u attempt(s)\n",
                        wine_dbgstr_w(endpoint), Try + 1);
-            return 0;
+            break;
         }
 
         if (status != RPC_S_CANT_CREATE_ENDPOINT)
         {
             WINE_ERR("the endpoint mapper cannot have %s: %ld\n",
                      wine_dbgstr_w(endpoint), status);
-            return 0;
+            break;
         }
 
         Sleep(1000);
     }
 
-    WINE_ERR("the endpoint mapper never came up on %s\n",
-             wine_dbgstr_w(endpoint));
+    if (Try == Tries)
+        WINE_ERR("the endpoint mapper never came up on %s\n",
+                 wine_dbgstr_w(endpoint));
+    if (Probe)
+        WSACleanup();
     return 0;
 }
 #endif

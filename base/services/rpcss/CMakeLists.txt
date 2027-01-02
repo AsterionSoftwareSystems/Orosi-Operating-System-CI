@@ -21,6 +21,6 @@ add_executable(rpcss ${SOURCE} rpcss.rc)
 
 target_link_libraries(rpcss ${PSEH_LIB} wine)
 set_module_type(rpcss win32cui UNICODE)
-add_importlibs(rpcss advapi32 rpcrt4 msvcrt kernel32 ntdll)
+add_importlibs(rpcss advapi32 rpcrt4 ws2_32 msvcrt kernel32 ntdll)
 add_pch(rpcss precomp.h SOURCE)
 add_cd_file(TARGET rpcss DESTINATION reactos/system32 FOR all)

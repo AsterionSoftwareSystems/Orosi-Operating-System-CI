@@ -277,6 +277,89 @@ PingPeer(const char *Ip, int Count)
     return Replies;
 }
 
+/* Echo of a given payload size, the reply checked byte for byte. 1472 bytes fill a 1500-byte
+ * IP packet, the largest frame the adapter advertises. */
+static
+int
+PingPeerSized(const char *Ip, int Count, WORD Size)
+{
+    static UCHAR Reply[sizeof(ICMP_ECHO_REPLY) + 1472 + 8 + 64];
+    static char Data[1472];
+    PICMP_ECHO_REPLY Echo = (PICMP_ECHO_REPLY)Reply;
+    HANDLE Icmp;
+    DWORD Status;
+    int Replies = 0;
+    int i, j;
+
+    Icmp = IcmpCreateFile();
+    if (Icmp == INVALID_HANDLE_VALUE)
+    {
+        Report("NETCXTEST: IcmpCreateFile error %lu", GetLastError());
+        return 0;
+    }
+    for (i = 0; i < Count; i++)
+    {
+        for (j = 0; j < Size; j++)
+            Data[j] = (char)(i + j);
+        Status = IcmpSendEcho(Icmp, inet_addr(Ip), Data, Size, NULL, Reply, sizeof(Reply), 1000);
+        if (Status && Echo->Status == IP_SUCCESS && Echo->DataSize == Size && !memcmp(Echo->Data, Data, Size))
+            Replies++;
+        else
+            Report("NETCXTEST: echo size %u %d: count %lu status %lu size %u error %lu", Size, i, Status,
+                   Status ? Echo->Status : 0, Status ? Echo->DataSize : 0, Status ? 0 : GetLastError());
+    }
+    IcmpCloseHandle(Icmp);
+    return Replies;
+}
+
+/* RX and TX through the NdisWdf seam into tcpip, measured by what the stack counted: every size
+ * up to the MTU comes back intact, the counters grow by at least what was exchanged, and no
+ * error or discard counter moves. */
+static
+void
+TestDatapath(const UCHAR *Mac, const char *PeerIp)
+{
+    static const WORD Sizes[] = { 64, 512, 1472 };
+    MIB_IF_ROW2 Before, After;
+    ULONG64 Octets = 0;
+    int Replies = 0;
+    int Expected = 0;
+    char What[64];
+    int i, n;
+
+    if (!FindInterface(Mac, &Before))
+    {
+        Check(FALSE, "datapath interface present");
+        return;
+    }
+    for (i = 0; i < ARRAYSIZE(Sizes); i++)
+    {
+        n = PingPeerSized(PeerIp, 8, Sizes[i]);
+        _snprintf(What, sizeof(What) - 1, "datapath echo size %u 8/8", Sizes[i]);
+        What[sizeof(What) - 1] = 0;
+        Check(n == 8, What);
+        Replies += n;
+        Expected += 8;
+        /* An ICMP echo carries its payload plus 8 bytes of ICMP and 20 of IP header. */
+        Octets += (ULONG64)n * (Sizes[i] + 28);
+    }
+    if (!FindInterface(Mac, &After))
+    {
+        Check(FALSE, "datapath interface present after traffic");
+        return;
+    }
+    ReportInterface("datapath", &After);
+    Report("NETCXTEST: datapath replies %d/%d in +%I64u out +%I64u octets, in +%I64u out +%I64u unicast",
+           Replies, Expected, After.InOctets - Before.InOctets, After.OutOctets - Before.OutOctets,
+           After.InUcastPkts - Before.InUcastPkts, After.OutUcastPkts - Before.OutUcastPkts);
+    Check(After.InOctets - Before.InOctets >= Octets, "datapath receive octets counted");
+    Check(After.OutOctets - Before.OutOctets >= Octets, "datapath transmit octets counted");
+    Check(After.InUcastPkts - Before.InUcastPkts >= (ULONG64)Replies, "datapath receive packets counted");
+    Check(After.OutUcastPkts - Before.OutUcastPkts >= (ULONG64)Replies, "datapath transmit packets counted");
+    Check(After.InErrors == Before.InErrors && After.OutErrors == Before.OutErrors, "datapath no errors");
+    Check(After.InDiscards == Before.InDiscards && After.OutDiscards == Before.OutDiscards, "datapath no discards");
+}
+
 static
 BOOL
 SetDeviceEnabled(const WCHAR *InstanceId, BOOL Enable)
@@ -418,6 +501,7 @@ wmain(int argc, WCHAR **argv)
     if (GetIfEntry2(&Row) == NO_ERROR)
         ReportInterface("end", &Row);
     Check(Row.InOctets > 0 && Row.OutOctets > 0, "traffic counted");
+    TestDatapath(AdapterAddress, "10.231.0.2");
 
     if (WaitForInterface(LightweightAddress, TRUE, &Row))
     {
